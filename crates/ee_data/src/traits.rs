@@ -1,0 +1,120 @@
+//! What the running mods say of civilizations (docs/MODS.md "Civilizations"): the traits that civilizations with a tag
+//! have, the tags of the premade ones, and the premade ones that mods add. `ee_mods` fills it, the simulation reads it.
+//! Without mods it is empty.
+
+/// Everything of it, in the order the mods declared it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CivilizationMods {
+    pub traits: Vec<Trait>,
+    /// The tags mods gave premade civilizations: the premade's key (`tag_key` of its file's name) and the tag's.
+    pub tags: Vec<(String, String)>,
+    pub declared: Vec<DeclaredCivilization>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Trait {
+    /// Names it among all mods' traits, and in a saved game: `<mod's id>/<name>`.
+    pub name: String,
+    /// The keys of the tags that give it.
+    pub tags: Vec<String>,
+    pub replacements: Vec<Replacement>,
+    pub looks: Vec<Look>,
+}
+
+/// A unit that a player has in the place of another, by their unit types.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Replacement {
+    pub old: i32,
+    pub new: i32,
+}
+
+/// A unit drawn as something else.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Look {
+    pub unit: i32,
+    pub model: LookModel,
+    /// The epochs it is drawn so in, by their places, in order.
+    pub epochs: Vec<i32>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LookModel {
+    /// The model of another unit type.
+    Unit(i32),
+    /// A row of dbgraphics.
+    Graphic(i32),
+}
+
+/// A premade civilization that no file of the game's holds.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DeclaredCivilization {
+    /// Its file's name, without the extension.
+    pub file: String,
+    /// What the file would hold: a keyed text.
+    pub text: Vec<u8>,
+    /// The first and the last epoch, by their places, in which computer players take it.
+    pub computers: Option<(i32, i32)>,
+}
+
+/// A tag, or a premade civilization's file name, as tags are compared: in lower case, an underscore for each space.
+pub fn tag_key(tag: &str) -> String {
+    tag.to_ascii_lowercase().replace(' ', "_")
+}
+
+impl CivilizationMods {
+    pub fn is_empty(&self) -> bool {
+        self.traits.is_empty() && self.tags.is_empty() && self.declared.is_empty()
+    }
+
+    /// The text of the added civilization of that file name.
+    pub fn file(&self, name: &[u8]) -> Option<&[u8]> {
+        let declared = self.declared.iter().find(|d| d.file.as_bytes().eq_ignore_ascii_case(name));
+        declared.map(|d| d.text.as_slice())
+    }
+
+    /// The tags of a premade civilization, by its file's name: that name, and what mods gave it.
+    pub fn tags_of(&self, premade: &str) -> Vec<String> {
+        let own = tag_key(premade);
+        let given = self.tags.iter().filter(|(file, _)| *file == own).map(|(_, tag)| tag.clone());
+        std::iter::once(own.clone()).chain(given).collect()
+    }
+
+    /// The traits that these tags give.
+    pub fn traits_of<'a>(&'a self, tags: &'a [String]) -> impl Iterator<Item = &'a Trait> {
+        self.traits.iter().filter(|t| t.tags.iter().any(|tag| tags.contains(tag)))
+    }
+
+    /// The names of the civilizations that computer players may take in an epoch.
+    pub fn for_computers(&self, epoch: i32) -> impl Iterator<Item = &str> {
+        let fits = move |d: &&DeclaredCivilization| d.computers.is_some_and(|(from, to)| (from..=to).contains(&epoch));
+        self.declared.iter().filter(fits).map(|d| d.file.as_str())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_premade_civilization_has_its_file_s_name_and_what_mods_give_it() {
+        let named = |name: &str, tag: &str| Trait { name: name.into(), tags: vec![tag.into()], ..Default::default() };
+        let mods = CivilizationMods {
+            traits: vec![named("a/1", "great_britain"), named("a/2", "asian"), named("a/3", "island")],
+            tags: vec![("great_britain".into(), "island".into()), ("japan".into(), "island".into())],
+            ..Default::default()
+        };
+        let tags = mods.tags_of("Great Britain");
+        assert_eq!(tags, ["great_britain", "island"]);
+        assert_eq!(mods.traits_of(&tags).map(|t| t.name.as_str()).collect::<Vec<_>>(), ["a/1", "a/3"]);
+        assert_eq!(mods.traits_of(&mods.tags_of("China")).count(), 0);
+    }
+
+    #[test]
+    fn computers_take_an_added_civilization_in_its_epochs() {
+        let of = |file: &str, computers| DeclaredCivilization { file: file.into(), text: b"x".to_vec(), computers };
+        let mods =
+            CivilizationMods { declared: vec![of("Inca", Some((2, 4))), of("Moors", None)], ..Default::default() };
+        assert_eq!([1, 2, 4, 5].map(|epoch| mods.for_computers(epoch).count()), [0, 1, 1, 0]);
+        assert!(mods.file(b"INCA").is_some() && mods.file(b"Persia").is_none() && !mods.is_empty());
+    }
+}

@@ -348,3 +348,166 @@ fn a_mod_sees_the_mods_before_it_and_its_settings() {
     let loaded = run(root);
     assert_eq!(loaded.running.len(), 2, "{:?}", loaded.log);
 }
+
+#[test]
+fn an_upgrade_line_makes_what_the_game_s_own_upgrades_are_made_of() {
+    let loaded = run_one(
+        "upgrade_line",
+        r#"
+        local E = ee.epochs
+        ee.text("unit_missile_trooper_test", "Trooper")
+        unit("x13 Missile Trooper").name_string_id = "unit_missile_trooper_test"
+        local upgrade = ee.upgrade_line("AA10 - Stinger Soldier", "x13 Missile Trooper",
+            { epoch = E.nano, cost = { food = 115, gold = 120 } })
+        assert(upgrade:name() == "x13 Missile Trooper Upgrade" and upgrade.epoch:name() == "nano")
+        assert(upgrade.cost2 == 115 and upgrade.cost5 == 120 and upgrade.kind == 7 and not (upgrade.cost3 > 0))
+        assert(upgrade.name_id == "unit_missile_trooper_test_upgrade")
+        local new = technology "x Inf13 - Trooper Missile13"
+        assert(new.prerequisites[1] == upgrade.id and new.obsoleted_by_default == 0)
+        assert(new.hot_key == technology("AA10 - Stinger Soldier").hot_key)
+        local barracks, found = unit "b  Barracks", 0
+        for i = 1, barracks.num_attributes do
+            local id = barracks.attributes[i]
+            if id == upgrade.id or id == new.id then found = found + 1 end
+        end
+        assert(found == 2)
+
+        -- a second line out of a unit hides the first; a unit without a technology of its own gets one
+        local grenadier = technology "Grenadier Upgrade"
+        local second = ee.upgrade_line("Inf08 - Musketeer", "x04 Royal Guard", { epoch = E.industrial })
+        assert(second.cost2 == technology("Musketeer Upgrade").cost2 and #second.prerequisites == 1)
+
+        for _, wrong in ipairs {
+            function() ee.upgrade_line("Inf08 - Musketeer", "Inf08 - Musketeer", { epoch = E.nano }) end,
+            function() ee.upgrade_line("x13 Missile Trooper", "Inf08 - Musketeer", { epoch = E.stone }) end,
+            function() ee.upgrade_line("Inf08 - Musketeer", "x04 Royal Guard", {}) end,
+            function() ee.upgrade_line("Inf08 - Musketeer", "x04 Royal Guard", { epoch = E.nano, cost = 3 }) end,
+        } do
+            assert(not pcall(wrong))
+        end
+        "#,
+    );
+    compiles(&loaded);
+    assert!(text(&loaded, "dbevents").contains("x13 Missile Trooper Upgrade Researched"));
+    let said = loaded.log.iter().filter(|l| l.contains("it takes the place of the upgrade")).count();
+    assert_eq!(said, 1, "{:?}", loaded.log);
+}
+
+const JAPAN: &str = r#"
+    local japan = {
+        { "Spaceships", "cost_reduction" }, { "Spaceships", "build_time_decrease" },
+        { "Spaceships", "civ_bonus_speed" }, { "Mechs - Combat", "build_time_decrease" },
+        { "Mechs - Ultra", "cost_reduction" }, { "Civ - Citizens", "civ_bonus_speed" },
+        { "Civ - Economy", "iron_mining" }, { "Infantry - Ranged", "civ_bonus_speed" },
+        { "Infantry - Ranged", "civ_bonus_armor" }, { "Tanks", "civ_bonus_speed" },
+        { "Tanks", "build_time_decrease" }, { "Space Fighters", "civ_bonus_hit_points" },
+        { "Mechs - Combat", "cost_reduction" }, { "Civ - General", "civ_bonus_pop_cap" },
+        { "Special Powers", "cyber_ninja" }, { "No Such Category", "civ_bonus_speed" },
+    }
+"#;
+
+/// The upgrades are those of the game's Japan and the letters too, in another order: so is the sum the game knows it by.
+#[test]
+fn an_added_civilization_is_a_premade_one() {
+    let lua = format!(
+        r#"{JAPAN}
+        local E = ee.epochs
+        assert(ee.has_civilization("japan") and not ee.has_civilization("Napaj"))
+        ee.text("napaj", "Napaj")
+        ee.add_civilization("Napaj", {{
+            name = "napaj", era = "digital_age_to_nano_age", upgrades = japan,
+            computers = {{ from = E.digital, to = E.nano }},
+        }}):tag("Far East")
+        assert(ee.has_civilization("Napaj"))
+        ee.add_civilization("Japan", {{ name = "napaj", era = "digital_age_to_nano_age", upgrades = {{}} }})
+        assert(not pcall(ee.add_civilization, "A", {{ name = "napaj", upgrades = {{}} }}))
+        assert(not pcall(ee.add_civilization, "A/B", {{ name = "napaj", era = "napaj", upgrades = {{}} }}))
+        assert(not pcall(ee.civilization, "No Such"))
+        "#
+    );
+    let loaded = run_one("added_civilization", &lua);
+    compiles(&loaded);
+    let row = |file: &str| {
+        let rows = text(&loaded, "dbpremadecivs");
+        rows.lines().find(|l| l.contains(file)).unwrap().split(',').map(str::to_string).collect::<Vec<_>>()
+    };
+    assert!(row("Japan").contains(&"16738".to_string()) && row("Napaj").contains(&"16738".to_string()));
+    let [napaj] = &loaded.civilizations.declared[..] else { panic!("one civilization") };
+    assert_eq!((napaj.file.as_str(), napaj.computers), ("Napaj", Some((12, 13))));
+    let (name, keys) = ee_data::ffi::civ_read(&napaj.text, b"Napaj.civ").unwrap();
+    assert_eq!((name.as_slice(), keys.len()), (&b"Napaj"[..], 15));
+    assert_eq!(keys[0].0, b"spaceships.cost");
+    assert_eq!(keys[14].0, b"special_powers.cyber_ninja");
+    assert_eq!(loaded.civilizations.tags_of("Napaj"), ["napaj", "far_east"]);
+    let said = |part: &str| loaded.log.iter().any(|l| l.contains(part));
+    assert!(said("No Such Category") && said("Japan is left out: the game has it"), "{:?}", loaded.log);
+}
+
+#[test]
+fn traits_name_units_and_epochs_as_the_game_numbers_them() {
+    use ee_data::traits::{LookModel, Replacement};
+    let loaded = run_one(
+        "traits",
+        r#"
+        local E = ee.epochs
+        E.add("dawn", "Dawn", { before = E.paleo })
+        ee.trait("Royal Guard", {
+            tags = { "Great Britain", "england" },
+            replace_unit = { { "Inf04 - Short Sword", "x04 Royal Guard" }, { "Inf06 - LongSword", "x06 Housecarl" } },
+            look_of = { { "b  House", "x House - Asian", from = E.space },
+                        { "b  Temple", graphic(5), ages = { E.stone, E.paleo } } },
+        })
+        ee.civilization_tag("Asian"):replace_unit("Inf04 - Phalanx", unit "x04 Chinese Pikeman")
+            :look_of("b  House", "x House - Asian")
+        ee.civilization("China"):tag("asian"):tag("asian")
+        ee.civilization_tag("asian"):replace_unit("Inf06 - LongSword", "x06 Samurai")
+        for _, wrong in ipairs {
+            { "Royal guard", {} },
+            { "a", { replace_unit = { "x06 Samurai", "x06 Samurai" } } },
+            { "b", { replace_unit = { "x06 Samurai", "No Such" } } },
+            { "c", { look_of = { "b  House", "x Pagoda", from = E.stone, ages = { E.stone } } } },
+            { "d", { colour = "red" } },
+            { "e", { tags = { " " } } },
+        } do
+            assert(not pcall(ee.trait, wrong[1], wrong[2]))
+        end
+        "#
+        .replace("graphic(5)", "graphic \"#5\"")
+        .as_str(),
+    );
+    let mods = &loaded.civilizations;
+    let names: Vec<_> = mods.traits.iter().map(|t| t.name.as_str()).collect();
+    assert_eq!(names, ["one/royal_guard", "one/tag_asian"]);
+    let guard = &mods.traits[0];
+    assert_eq!(guard.tags, ["great_britain", "england"]);
+    let place = |id: &str| {
+        let objects = text(&loaded, "dbobjects");
+        let found = objects.lines().find(|l| l.split(',').nth(1) == Some(id)).map(|l| l.split(',').next().unwrap());
+        found.unwrap_or_else(|| panic!("{id}")).parse::<i32>().unwrap()
+    };
+    // (the epoch's change writes dbobjects too: its numbers are the places)
+    let new = place("x04_royal_guard");
+    assert_eq!(guard.replacements[0], Replacement { old: place("inf04_short_sword"), new });
+    assert_eq!(
+        (guard.looks[0].model, &guard.looks[0].epochs[..]),
+        (LookModel::Unit(place("x_house_asian")), &[15][..])
+    );
+    assert_eq!((guard.looks[1].model, &guard.looks[1].epochs[..]), (LookModel::Graphic(5), &[1, 2][..]));
+    let asian = &mods.traits[1];
+    assert_eq!((asian.replacements.len(), asian.looks[0].epochs.len()), (2, 16));
+    assert_eq!(mods.tags, [("china".to_string(), "asian".to_string())]);
+}
+
+#[test]
+fn what_a_failed_or_a_cosmetic_mod_declares_is_not_there() {
+    let trait_of = "ee.trait('A', { tags = { 'japan' }, replace_unit = { 'Inf04 - Phalanx', 'x04 Chinese Pikeman' } })";
+    let mods = [
+        ("a", "", format!("{trait_of} ee.civilization('China'):tag('b') error('no')")),
+        ("b", "Kind=cosmetic", trait_of.to_string()),
+    ];
+    let mods: Vec<_> = mods.iter().map(|(folder, ini, lua)| (*folder, *ini, lua.as_str())).collect();
+    let loaded = run(mods_folder("undeclared", &mods));
+    assert_eq!(loaded.left_out.len(), 2);
+    assert!(loaded.civilizations.is_empty() && loaded.texts.is_empty());
+    assert!(loaded.left_out[1].1.contains("a cosmetic mod changes nothing of a game"), "{}", loaded.left_out[1].1);
+}

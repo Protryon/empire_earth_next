@@ -147,9 +147,14 @@ impl Database {
         Ok(())
     }
 
+    /// One of the game's rules documents.
+    pub fn document(&mut self, name: &str) -> Result<Option<Node>, String> {
+        self.content.document(name).map_err(|e| failure_text(&e))
+    }
+
     /// The civilization attributes' levels by id (civbuilder.yaml), which dbcivilization's text names them by.
     pub fn attributes(&mut self) -> Result<BTreeMap<Vec<u8>, i64>, String> {
-        let doc = self.content.document("civbuilder").map_err(|e| failure_text(&e))?;
+        let doc = self.document("civbuilder")?;
         let listed = doc.as_ref().and_then(|d| d.find(b"attributes")).map_or(&[][..], |l| &l.items);
         let level = |a: &Node| std::str::from_utf8(&a.find(b"level")?.text).ok()?.trim().parse().ok();
         Ok(listed.iter().filter_map(|a| Some((a.find(b"id")?.text.to_vec(), level(a)?))).collect())

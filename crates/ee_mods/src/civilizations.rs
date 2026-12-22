@@ -1,0 +1,639 @@
+//! What scripts say of civilizations: `ee.trait`, `ee.civilization_tag`, `ee.civilization(file):tag(tag)` and
+//! `ee.add_civilization`. The simulation has no part in reading them: when every mod has run, `resolve` gives them in
+//! the numbers the game holds (`ee_data::traits`).
+
+use crate::database::{Database, TECH_TREE, UNITS};
+use crate::kinds::KindId;
+use crate::manifest::{find_file, Mod};
+use crate::table::{ModTable, Serial, Value};
+use crate::things::{Arg, Done, Key, RowRef, Things, EPOCH_GIVEN};
+use ee_data::node::{Kind, Node};
+use ee_data::traits::{tag_key, CivilizationMods, DeclaredCivilization, Look, LookModel, Replacement, Trait};
+use std::fs;
+
+pub const PREMADES: &str = "dbpremadecivs";
+const CATEGORIES: &str = "dbcivilization";
+const GRAPHICS: &str = "dbgraphics";
+/// How many letters a premade civilization's file name has at most.
+const LONGEST_FILE: usize = 99;
+const POWERS_LABEL: &str = "Special Powers";
+/// How many bits of an upgrade's number in a civilization file are its level's.
+const LEVEL_BITS: u32 = 6;
+
+/// What the mods have declared so far. A mod that fails takes its own back with it: this is copied before each runs.
+#[derive(Clone, Debug, Default)]
+pub struct Declarations {
+    traits: Vec<Declared>,
+    tags: Vec<(String, String)>,
+    civilizations: Vec<Civilization>,
+    /// The premade civilizations scripts have a handle of, by their files' names.
+    named: Vec<String>,
+}
+
+#[derive(Clone, Debug)]
+struct Declared {
+    owner: String,
+    name: String,
+    /// The tag whose own trait it is (`ee.civilization_tag`).
+    of_tag: bool,
+    tags: Vec<String>,
+    replacements: Vec<(RowRef, RowRef)>,
+    looks: Vec<Drawn>,
+}
+
+#[derive(Clone, Debug)]
+struct Drawn {
+    unit: RowRef,
+    model: RowRef,
+    epochs: Epochs,
+}
+
+#[derive(Clone, Debug)]
+enum Epochs {
+    Range(Option<Serial>, Option<Serial>),
+    Listed(Vec<Serial>),
+}
+
+#[derive(Clone, Debug)]
+struct Civilization {
+    /// The mod's folder.
+    owner: String,
+    file: String,
+    row: Serial,
+    upgrades: Upgrades,
+    computers: Option<(Serial, Serial)>,
+}
+
+#[derive(Clone, Debug)]
+enum Upgrades {
+    /// A category's label and the key of the level's name.
+    Named(Vec<(String, String)>),
+    /// `<category's id>.<attribute's id>`, as a keyed civilization file has them.
+    Keyed(Vec<String>),
+    /// A category's place and a level, as an old civilization file has them.
+    Numbered(Vec<u32>),
+}
+
+/// An upgrade that the merged tables have.
+struct Upgrade {
+    category: Category,
+    attribute: String,
+    level: i64,
+}
+
+#[derive(Clone, Copy)]
+struct Category {
+    /// Its place among the categories.
+    place: usize,
+    /// Its row; None for the special powers', which civbuilder.yaml has.
+    row: Option<usize>,
+}
+
+/// A handle of a trait that is a tag's own, by its place among the traits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TagTrait(pub usize);
+
+/// A handle of a premade civilization.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Premade(pub usize);
+
+/// The entries of `{ a, b, ... }` in order; what has a name is not among them.
+fn places(value: &Arg) -> Vec<&Arg> {
+    let Arg::Table(entries) = value else { return Vec::new() };
+    let at = |place: i64| entries.iter().find(|(key, _)| *key == Key::Place(place)).map(|(_, v)| v);
+    (1..).map_while(at).collect()
+}
+
+fn table<'a>(value: &'a Arg, what: &str) -> Done<&'a [(Key, Arg)]> {
+    if let Arg::Table(entries) = value {
+        Ok(entries)
+    } else {
+        Err(format!("{what} is a table"))
+    }
+}
+
+/// A field, or a list of such: the lists' own entries are lists.
+fn one_or_more(value: &Arg) -> Vec<&Arg> {
+    match places(value) {
+        list if matches!(list.first(), Some(Arg::Table(_))) => list,
+        _ => vec![value],
+    }
+}
+
+fn tag(value: &Arg, what: &str) -> Done<String> {
+    let key = value.text().map(|t| tag_key(&t)).filter(|key| !key.trim_matches('_').is_empty());
+    key.ok_or_else(|| format!("{what}: a tag is a text with a letter or a digit"))
+}
+
+fn simulation_only(m: &Mod, what: &str) -> Done<()> {
+    if m.cosmetic {
+        return Err(format!("{what}: a cosmetic mod changes nothing of a game (kind = simulation in its mod.ini)"));
+    }
+    Ok(())
+}
+
+fn units() -> KindId {
+    KindId::of(UNITS).expect("units are a kind")
+}
+
+impl Things {
+    // ---- premade civilizations
+
+    fn premade(&mut self, file: &str) -> Done<Option<usize>> {
+        let t = self.db.open(PREMADES)?;
+        let (at, _) = t.find_name("mFileName").ok_or("a premade civilization has no file name")?;
+        let is =
+            |i: &usize| matches!(t.get(*i, at, 0), Ok(Value::Text(name)) if name.eq_ignore_ascii_case(file.as_bytes()));
+        Ok((0..t.rows.len()).find(is))
+    }
+
+    pub fn has_civilization(&mut self, file: &str) -> Done<bool> {
+        self.premade(file).map(|row| row.is_some())
+    }
+
+    fn premade_handle(&mut self, file: &str) -> Premade {
+        self.declared.named.push(file.to_string());
+        Premade(self.declared.named.len() - 1)
+    }
+
+    /// `ee.civilization("Great Britain")`
+    pub fn civilization(&mut self, m: &Mod, file: &str) -> Done<Premade> {
+        simulation_only(m, "ee.civilization()")?;
+        if !self.has_civilization(file)? {
+            return Err(format!("ee.civilization(\"{file}\"): no premade civilization of that file"));
+        }
+        Ok(self.premade_handle(file))
+    }
+
+    /// `civilization:tag("england")`
+    pub fn add_tag(&mut self, civilization: Premade, value: &Arg) -> Done<()> {
+        let given = (tag_key(&self.declared.named[civilization.0]), tag(value, "civilization:tag()")?);
+        if !self.declared.tags.contains(&given) {
+            self.declared.tags.push(given);
+        }
+        Ok(())
+    }
+
+    /// `ee.add_civilization("Japan", { name = key, era = key, upgrades = { { category, level }, ... } })`: a premade
+    /// civilization, unless there is one of its file's name.
+    pub fn add_civilization(&mut self, m: &Mod, file: &str, options: &Arg, log: &mut Vec<String>) -> Done<Premade> {
+        let what = format!("ee.add_civilization(\"{file}\")");
+        simulation_only(m, &what)?;
+        if file.is_empty() || file.len() > LONGEST_FILE || file.contains(['\\', '/', ':', '*', '?', '"', '<', '>', '|'])
+        {
+            return Err(format!("{what}: a civilization is named by a file's name, of {LONGEST_FILE} letters at most"));
+        }
+        let (mut name, mut era, mut upgrades, mut computers) = (None, None, None, None);
+        for (key, value) in table(options, &format!("{what}: what the civilization is"))? {
+            let Key::Name(key) = key else { return Err(format!("{what}: an entry is name = value")) };
+            match key.as_str() {
+                "name" | "era" => {
+                    let id = value.text().and_then(|key| self.strings.find(&key));
+                    let id = id.ok_or_else(|| {
+                        format!(
+                            "{what}: {key} is a string's key (of the mod's Strings files, of ee.text or of the game)"
+                        )
+                    })?;
+                    *(if key == "name" { &mut name } else { &mut era }) = Some(id);
+                }
+                "upgrades" | "file" if upgrades.is_some() => {
+                    return Err(format!("{what}: a civilization has upgrades or a file, one of them"));
+                }
+                "upgrades" => {
+                    table(value, &format!("{what}: upgrades"))?;
+                    let pair = |pair: &Arg| match places(pair)[..] {
+                        [Arg::Text(_), Arg::Text(_)] => {
+                            let text = |at: usize| places(pair)[at].text().unwrap_or_default();
+                            Ok((text(0), text(1)))
+                        }
+                        _ => Err(format!("{what}: upgrades: one is {{ a category's name, a level's string key }}")),
+                    };
+                    let pairs: Done<Vec<_>> = places(value).into_iter().map(pair).collect();
+                    upgrades = Some(Upgrades::Named(pairs?));
+                }
+                "file" => upgrades = Some(read_file(m, value).map_err(|e| format!("{what}: {e}"))?),
+                "computers" => {
+                    table(value, &format!("{what}: computers"))?;
+                    let (from, to) = (self.age(value, "from", &what)?, self.age(value, "to", &what)?);
+                    let both = from.zip(to).ok_or_else(|| format!("{what}: computers has a from and a to"))?;
+                    computers = Some(both);
+                }
+                _ => return Err(format!("{what}: a civilization has no {key} (name, era, upgrades, file, computers)")),
+            }
+        }
+        let (Some(name), Some(era)) = (name, era) else {
+            return Err(format!("{what}: a civilization has a name and an era"));
+        };
+        let upgrades = upgrades.ok_or_else(|| format!("{what}: a civilization has upgrades or a file"))?;
+        if self.has_civilization(file)? {
+            let by = self.declared.civilizations.iter().find(|c| c.file.eq_ignore_ascii_case(file));
+            let by = by.map_or("the game", |c| c.owner.as_str());
+            log.push(format!("{}: its civilization {file} is left out: {by} has it", m.folder));
+            return Ok(self.premade_handle(file));
+        }
+        let t = self.db.open(PREMADES)?;
+        let numbers = |field: &str| (0..t.rows.len()).map(|i| t.number(i, field)).collect::<Vec<_>>();
+        let (eras, index) = (numbers("mEraNameID"), numbers("mIndex").into_iter().max().map_or(0, |last| last + 1));
+        // (its sum is made when its upgrades are found: `resolve_civilizations`)
+        let row = t.add_row(eras.iter().rposition(|e| *e == era).unwrap_or(eras.len().saturating_sub(1)));
+        let (at, _) = t.find_name("mFileName").ok_or("a premade civilization has no file name")?;
+        t.set(row, at, 0, &Value::Text(file.as_bytes().to_vec()))?;
+        for (field, value) in [("mIndex", index), ("mNameID", name), ("mEraNameID", era), ("mChecksum", 0)] {
+            t.set_number(row, field, value);
+        }
+        let row = t.rows[row].serial;
+        let made = Civilization { owner: m.folder.clone(), file: file.to_string(), row, upgrades, computers };
+        self.declared.civilizations.push(made);
+        Ok(self.premade_handle(file))
+    }
+
+    // ---- traits
+
+    /// `ee.trait(name, { tags = { ... }, replace_unit = ..., look_of = ... })`
+    pub fn add_trait(&mut self, m: &Mod, name: &str, options: &Arg) -> Done<()> {
+        let what = format!("ee.trait(\"{name}\")");
+        simulation_only(m, &what)?;
+        let same = |t: &Declared| t.owner == m.id && tag_key(&t.name) == tag_key(name);
+        if self.declared.traits.iter().any(same) {
+            return Err(format!("{what}: the mod declares a trait of that name already"));
+        }
+        let mut made = Declared {
+            owner: m.id.clone(),
+            name: name.to_string(),
+            of_tag: false,
+            tags: Vec::new(),
+            replacements: Vec::new(),
+            looks: Vec::new(),
+        };
+        for (key, value) in table(options, &format!("{what}: what the trait does"))? {
+            let Key::Name(key) = key else { return Err(format!("{what}: an entry is name = value")) };
+            match key.as_str() {
+                "tags" => {
+                    table(value, &format!("{what}: tags"))?;
+                    made.tags = places(value).into_iter().map(|v| tag(v, &what)).collect::<Done<_>>()?;
+                }
+                "replace_unit" => {
+                    for pair in one_or_more(value) {
+                        let [old, new] = places(pair)[..] else {
+                            return Err(format!("{what}: replace_unit is {{ the old unit, the new one }}, or a list"));
+                        };
+                        self.replace(&mut made, old, new, &what)?;
+                    }
+                }
+                "look_of" => {
+                    for look in one_or_more(value) {
+                        let [unit, model] = places(look)[..] else {
+                            return Err(format!(
+                                "{what}: look_of is {{ a unit, its look, from = epoch }}, or a list of such"
+                            ));
+                        };
+                        self.look(&mut made, unit, model, look, &what)?;
+                    }
+                }
+                _ => return Err(format!("{what}: a trait has no {key} (tags, replace_unit, look_of)")),
+            }
+        }
+        self.declared.traits.push(made);
+        Ok(())
+    }
+
+    /// `ee.civilization_tag("great_britain")`: the trait that every civilization with the tag has.
+    pub fn tag_trait(&mut self, m: &Mod, value: &Arg) -> Done<TagTrait> {
+        let what = "ee.civilization_tag()";
+        simulation_only(m, what)?;
+        let key = tag(value, what)?;
+        let same = |t: &Declared| t.of_tag && t.owner == m.id && t.tags == [key.clone()];
+        if let Some(at) = self.declared.traits.iter().position(same) {
+            return Ok(TagTrait(at));
+        }
+        self.declared.traits.push(Declared {
+            owner: m.id.clone(),
+            name: format!("tag {key}"),
+            of_tag: true,
+            tags: vec![key],
+            replacements: Vec::new(),
+            looks: Vec::new(),
+        });
+        Ok(TagTrait(self.declared.traits.len() - 1))
+    }
+
+    /// `tag:replace_unit("Grenadier", "British Infantry")`
+    pub fn tag_replace(&mut self, TagTrait(at): TagTrait, old: &Arg, new: &Arg) -> Done<()> {
+        let mut changed = self.declared.traits[at].clone();
+        self.replace(&mut changed, old, new, "civilization_tag:replace_unit(old, new)")?;
+        self.declared.traits[at] = changed;
+        Ok(())
+    }
+
+    /// `tag:look_of("b  House", "x House - Asian", { from = ee.epochs.middle })`
+    pub fn tag_look(&mut self, TagTrait(at): TagTrait, unit: &Arg, model: &Arg, options: &Arg) -> Done<()> {
+        let mut changed = self.declared.traits[at].clone();
+        self.look(&mut changed, unit, model, options, "civilization_tag:look_of(unit, look, { from = epoch })")?;
+        self.declared.traits[at] = changed;
+        Ok(())
+    }
+
+    fn named_row(&mut self, kind: KindId, value: &Arg, what: &str) -> Done<RowRef> {
+        let place = self.named(kind, value, what)?;
+        self.row_ref(kind, place)
+    }
+
+    fn replace(&mut self, into: &mut Declared, old: &Arg, new: &Arg, what: &str) -> Done<()> {
+        let (old, new) = (self.named_row(units(), old, what)?, self.named_row(units(), new, what)?);
+        if old == new {
+            return Err(format!("{what}: a unit replaced by itself"));
+        }
+        if into.replacements.iter().any(|(other, _)| *other == old) {
+            return Err(format!("{what}: {} is replaced already", self.row_name(old)?));
+        }
+        into.replacements.push((old, new));
+        Ok(())
+    }
+
+    fn look(&mut self, into: &mut Declared, unit: &Arg, model: &Arg, options: &Arg, what: &str) -> Done<()> {
+        let unit = self.named_row(units(), unit, what)?;
+        let graphics = KindId::of(GRAPHICS).expect("graphics are a kind");
+        let model = match model {
+            Arg::Row(row) if row.kind == graphics => *row,
+            _ => self.named_row(units(), model, what)?,
+        };
+        if unit == model {
+            return Err(format!("{what}: a unit drawn as itself"));
+        }
+        let mut listed = None;
+        for (key, value) in if let Arg::Table(entries) = options { &entries[..] } else { &[] } {
+            match key {
+                Key::Name(key) if key == "from" || key == "to" => {}
+                Key::Name(key) if key == "ages" => {
+                    let ages: Done<Vec<Serial>> =
+                        places(value).into_iter().map(|age| self.epoch_serial(age, what)).collect();
+                    listed = Some(ages?);
+                }
+                Key::Name(key) => return Err(format!("{what}: a look has no {key} (from, to, ages)")),
+                _ => {}
+            }
+        }
+        let (from, to) = (self.age(options, "from", what)?, self.age(options, "to", what)?);
+        let epochs = match listed {
+            Some(ages) if ages.is_empty() => return Err(format!("{what}: ages is a list of epochs")),
+            Some(_) if from.is_some() || to.is_some() => {
+                return Err(format!("{what}: a look has ages, or from and to, not both"));
+            }
+            Some(ages) => Epochs::Listed(ages),
+            None => Epochs::Range(from, to),
+        };
+        into.looks.push(Drawn { unit, model, epochs });
+        Ok(())
+    }
+
+    fn epoch_serial(&mut self, value: &Arg, what: &str) -> Done<Serial> {
+        self.epoch_number(value).ok_or_else(|| format!("{what}: {EPOCH_GIVEN}"))?;
+        if let Arg::Row(row) = value {
+            Ok(row.serial)
+        } else {
+            Err(format!("{what}: {EPOCH_GIVEN}"))
+        }
+    }
+
+    /// The epoch a table has under a name.
+    fn age(&mut self, options: &Arg, name: &str, what: &str) -> Done<Option<Serial>> {
+        let Arg::Table(entries) = options else { return Ok(None) };
+        let given = entries.iter().find(|(key, _)| matches!(key, Key::Name(key) if key == name));
+        given.map(|(_, value)| self.epoch_serial(value, &format!("{what}: {name}"))).transpose()
+    }
+
+    // ---- when every mod has run
+
+    /// Finds the added civilizations' upgrades in the tables as the mods left them, and gives their rows the sums by
+    /// which the game knows a premade civilization -> each one's upgrades, for `resolve`.
+    pub fn resolve_civilizations(&mut self, log: &mut Vec<String>) -> Done<Resolved> {
+        let civilizations = self.declared.civilizations.clone();
+        if civilizations.is_empty() {
+            return Ok(Resolved::default());
+        }
+        let rules = self.db.civilization_rules()?;
+        let mut resolved = Vec::new();
+        for c in civilizations {
+            let categories = self.db.open(CATEGORIES)?;
+            let mut upgrades = Vec::new();
+            let mut left_out = |upgrade: &str| {
+                log.push(format!("{}: its civilization {}: no upgrade {upgrade}, left out", c.owner, c.file));
+            };
+            match &c.upgrades {
+                Upgrades::Named(pairs) => {
+                    for (category, level) in pairs {
+                        let id = self.strings.find(level);
+                        let found = rules.category(categories, |t, row| {
+                            row.map_or(POWERS_LABEL.to_string(), |row| t.row_name(row)).eq_ignore_ascii_case(category)
+                        });
+                        let found = found
+                            .zip(id)
+                            .and_then(|(category, id)| rules.upgrade(categories, category, |a| a.name == id));
+                        match found {
+                            Some(upgrade) => upgrades.push(upgrade),
+                            None => left_out(&format!("{level} of the category \"{category}\"")),
+                        }
+                    }
+                }
+                Upgrades::Keyed(keys) => {
+                    for key in keys {
+                        let (category, attribute) = key.split_once('.').unwrap_or((key, ""));
+                        let found = rules.category(categories, |t, row| {
+                            row.map_or(Some(rules.powers_id.as_bytes()), |row| t.rows[row].id.as_deref())
+                                == Some(category.as_bytes())
+                        });
+                        let found = found.and_then(|c| rules.upgrade(categories, c, |a| a.id == attribute));
+                        match found {
+                            Some(upgrade) => upgrades.push(upgrade),
+                            None => left_out(key),
+                        }
+                    }
+                }
+                Upgrades::Numbered(numbers) => {
+                    for number in numbers {
+                        let place = (number >> LEVEL_BITS) as usize;
+                        let level = i64::from(number & ((1 << LEVEL_BITS) - 1));
+                        let category = rules.categories(categories).into_iter().find(|c| c.place == place);
+                        let found = category.and_then(|c| rules.upgrade(categories, c, |a| a.level == level));
+                        match found {
+                            Some(upgrade) => upgrades.push(upgrade),
+                            None => left_out(&number.to_string()),
+                        }
+                    }
+                }
+            }
+            let premades = self.db.open(PREMADES)?;
+            if let Some(row) = premades.find_serial(c.row) {
+                premades.set_number(row, "mChecksum", checksum(&c.file, &upgrades));
+            }
+            resolved.push((c, upgrades));
+        }
+        Ok(Resolved { civilizations: resolved, powers_id: rules.powers_id })
+    }
+}
+
+/// The added civilizations with the upgrades the tables have.
+#[derive(Default)]
+pub struct Resolved {
+    civilizations: Vec<(Civilization, Vec<Upgrade>)>,
+    powers_id: String,
+}
+
+/// What the declarations say in the numbers of the tables as they were written: the epochs in their order, the rows
+/// with their ids.
+pub fn resolve(
+    db: &Database,
+    declared: &Declarations,
+    civilizations: Resolved,
+    log: &mut Vec<String>,
+) -> CivilizationMods {
+    let number = |table: &str, row: Serial, field: &str| {
+        let t = db.tables.get(table)?;
+        t.find_serial(row).map(|row| t.number(row, field))
+    };
+    let unit = |row: RowRef| number(UNITS, row.serial, "mUnitType").map(|n| n as i32);
+    let epoch = |row: Serial| number(TECH_TREE, row, "mID").map(|n| n as i32);
+    let last = db.tables.get(TECH_TREE).map_or(0, |t| t.epochs().count() as i32 - 1);
+    let mut lost = |of: &Declared, what: &str| {
+        log.push(format!("{}: its trait \"{}\": {what} is not there any more, left out", of.owner, of.name));
+    };
+    let mut traits = Vec::new();
+    for t in &declared.traits {
+        let mut made =
+            Trait { name: format!("{}/{}", t.owner, tag_key(&t.name)), tags: t.tags.clone(), ..Trait::default() };
+        for (old, new) in &t.replacements {
+            match unit(*old).zip(unit(*new)) {
+                Some((old, new)) => made.replacements.push(Replacement { old, new }),
+                None => lost(t, "a unit it replaces"),
+            }
+        }
+        for look in &t.looks {
+            let model = if look.model.kind == units() {
+                unit(look.model).map(LookModel::Unit)
+            } else {
+                let place = db.tables.get(GRAPHICS).and_then(|t| t.find_serial(look.model.serial));
+                place.map(|at| LookModel::Graphic(at as i32))
+            };
+            let epochs: Vec<i32> = match &look.epochs {
+                Epochs::Listed(rows) => {
+                    let mut places: Vec<i32> = rows.iter().filter_map(|row| epoch(*row)).collect();
+                    places.sort_unstable();
+                    places.dedup();
+                    places
+                }
+                Epochs::Range(from, to) => {
+                    (from.and_then(epoch).unwrap_or(0)..=to.and_then(epoch).unwrap_or(last)).collect()
+                }
+            };
+            match unit(look.unit).zip(model) {
+                Some((unit, model)) => made.looks.push(Look { unit, model, epochs }),
+                None => lost(t, "a unit it draws"),
+            }
+        }
+        traits.push(made);
+    }
+    let powers_id = civilizations.powers_id;
+    let added = civilizations.civilizations.into_iter().map(|(c, upgrades)| {
+        let id = |category: Category| {
+            let row = category.row.and_then(|row| db.tables.get(CATEGORIES)?.rows[row].id.as_deref());
+            row.map_or_else(|| powers_id.clone(), |id| String::from_utf8_lossy(id).into_owned())
+        };
+        let keys = upgrades.iter().map(|u| format!("  - {}.{}\n", id(u.category), u.attribute));
+        let name = c.file.replace('"', "");
+        let upgrades: String = keys.collect();
+        let empty = if upgrades.is_empty() { " []" } else { "" };
+        DeclaredCivilization {
+            text: format!("eedata: civ\nname: \"{name}\"\nupgrades:{empty}\n{upgrades}").into_bytes(),
+            computers: c.computers.and_then(|(from, to)| epoch(from).zip(epoch(to))),
+            file: c.file,
+        }
+    });
+    let declared_civilizations = added.collect();
+    CivilizationMods { traits, tags: declared.tags.clone(), declared: declared_civilizations }
+}
+
+/// The sum by which the game knows a premade civilization's file: its upgrades' count and numbers and its letters.
+fn checksum(file: &str, upgrades: &[Upgrade]) -> i64 {
+    let letters: i64 = file.chars().map(|c| i64::from(c.to_string().as_bytes()[0] as i8)).sum();
+    let number = |u: &Upgrade| ((u.category.place as i64) << LEVEL_BITS) + u.level;
+    upgrades.len() as i64 + letters + upgrades.iter().map(number).sum::<i64>()
+}
+
+/// A civilization file of the mod's Data/Civilizations.
+fn read_file(m: &Mod, value: &Arg) -> Done<Upgrades> {
+    let wrong = "file is a file's name in the mod's Data/Civilizations";
+    let name = value.text().filter(|n| !n.is_empty() && !n.contains(['\\', '/', ':'])).ok_or(wrong)?;
+    let found = find_file(&m.directory, &format!("Data/Civilizations/{name}"));
+    let bytes = found.and_then(|p| fs::read(p).ok()).ok_or_else(|| format!("{wrong}: there is no \"{name}\""))?;
+    if bytes.starts_with(b"eedata") || bytes.first() == Some(&b'#') {
+        let (_, keys) =
+            ee_data::ffi::civ_read(&bytes, name.as_bytes()).map_err(|e| String::from_utf8_lossy(&e).into_owned())?;
+        return Ok(Upgrades::Keyed(keys.iter().map(|(key, _)| String::from_utf8_lossy(key).into_owned()).collect()));
+    }
+    let word = |at: usize| bytes.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    let numbers = word(0).and_then(|length| {
+        let at = 4 + length as usize;
+        (0..word(at)? as usize).map(|i| word(at + 4 + 4 * i)).collect::<Option<Vec<u32>>>()
+    });
+    numbers.map(Upgrades::Numbered).ok_or_else(|| format!("\"{name}\" is no civilization file"))
+}
+
+// ---- the civilization builder's rules
+
+struct Attribute {
+    id: String,
+    level: i64,
+    name: i64,
+    is_power: bool,
+}
+
+/// What civbuilder.yaml says of the upgrades: the levels' names, and the category of the special powers.
+pub struct CivilizationRules {
+    attributes: Vec<Attribute>,
+    powers_id: String,
+}
+
+impl Database {
+    fn civilization_rules(&mut self) -> Done<CivilizationRules> {
+        let doc = self.document("civbuilder")?;
+        let doc = doc.as_ref().ok_or("civbuilder.yaml is not there")?;
+        let text = |n: &Node, key: &str| n.find(key.as_bytes()).map(|v| String::from_utf8_lossy(&v.text).into_owned());
+        let number = |n: &Node, key: &str| text(n, key).and_then(|t| t.trim().parse().ok()).unwrap_or(0);
+        let is_power = |a: &Node| {
+            let applies = a.find(b"applies").filter(|l| l.kind == Kind::List).map_or(&[][..], |l| &l.items);
+            applies.iter().any(|apply| text(apply, "stat").as_deref() == Some("power"))
+        };
+        let attribute = |a: &Node| Attribute {
+            id: text(a, "id").unwrap_or_default(),
+            level: number(a, "level"),
+            name: number(a, "name"),
+            is_power: is_power(a),
+        };
+        let attributes = doc.find(b"attributes").map_or(&[][..], |l| &l.items).iter().map(attribute).collect();
+        let powers = doc.find(b"powers_category").and_then(|p| text(p, "id"));
+        Ok(CivilizationRules { attributes, powers_id: powers.unwrap_or_else(|| "special_powers".to_string()) })
+    }
+}
+
+impl CivilizationRules {
+    /// The categories as the game numbers them: those with an index, then the special powers'.
+    fn categories(&self, t: &ModTable) -> Vec<Category> {
+        let rows = (0..t.rows.len()).filter(|&i| t.number(i, "mIndex") > 0).map(Some);
+        rows.chain([None]).enumerate().map(|(place, row)| Category { place, row }).collect()
+    }
+
+    fn category(&self, t: &ModTable, is: impl Fn(&ModTable, Option<usize>) -> bool) -> Option<Category> {
+        self.categories(t).into_iter().find(|c| is(t, c.row))
+    }
+
+    /// The category's level that `is` tells, when the category has it.
+    fn upgrade(&self, t: &ModTable, category: Category, is: impl Fn(&Attribute) -> bool) -> Option<Upgrade> {
+        let levels = t.find_name("mLevels").map(|(at, _)| at)?;
+        let has = |a: &&Attribute| match category.row {
+            Some(row) => matches!(t.get(row, levels, 2 * (a.level - 1) as usize), Ok(Value::Number(v)) if v != 0.0),
+            None => a.is_power,
+        };
+        let found = self.attributes.iter().filter(|a| a.level > 0 && is(a)).find(has)?;
+        Some(Upgrade { category, attribute: found.id.clone(), level: found.level })
+    }
+}
