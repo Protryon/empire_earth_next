@@ -12,7 +12,7 @@ use crate::units::uck_kinds::game::update_effects;
 
 use super::rec::UnitRef;
 use super::unit_queries::UnitQueries;
-use super::update::{Action, Completion, MiningTick, Read, TickData, UpdateSequence, UpdateSteps};
+use super::update::{Completion, MiningTick, Read, TickData, UpdateSequence, UpdateSteps};
 use super::update_views::{UnitStore, UpdateTrace};
 
 use crate::units::ucp_people::game as people;
@@ -26,32 +26,28 @@ pub(super) struct Sequence {
     pub capture: Option<std::sync::Arc<crate::app::capture::Recording>>,
 }
 
-/// Only medics call a goal. Boxed, the call does not widen every other action.
-pub(super) type ClassAction = Action<Box<super::goal_obj::GoalCall>>;
-
 impl Sequence {
     fn queries(&self) -> UnitQueries<UnitRef> {
         UnitQueries { unit: self.target.unit, class: Some(self.class) }
     }
 
-    pub(super) fn prepare(&self, world: &mut crate::World, read: Read) -> ClassAction {
-        let mut tick = LiveTick { world, queries: self.queries(), capture: self.capture.as_deref() };
-        read.prepare(self.kind, &mut tick)
-    }
-
-    pub(super) fn run(
-        &self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        action: ClassAction,
-        sim_world: &mut crate::World,
-    ) -> Option<Read> {
-        let mut effects =
-            LiveUpdate { owner, queries: self.queries(), capture: self.capture.as_deref(), conversion_due: false };
-        let next = action.run(self.kind, self.target.frame, &mut effects, sim_world);
-        if effects.conversion_due {
-            people::convert_due(owner, Some(self.class), self.target.unit.handle, sim_world);
+    /// Alternate the reads and the actions they decide on until the update ends.
+    pub(super) fn run(&self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
+        let mut read = Read::Begin;
+        loop {
+            let mut tick = LiveTick { world: sim_world, queries: self.queries(), capture: self.capture.as_deref() };
+            let action = read.prepare(self.kind, &mut tick);
+            let mut effects =
+                LiveUpdate { owner, queries: self.queries(), capture: self.capture.as_deref(), conversion_due: false };
+            let next = action.run(self.kind, self.target.frame, &mut effects, sim_world);
+            if effects.conversion_due {
+                people::convert_due(owner, Some(self.class), self.target.unit.handle, sim_world);
+            }
+            match next {
+                Some(next) => read = next,
+                None => return,
+            }
         }
-        next
     }
 }
 
