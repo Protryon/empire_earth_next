@@ -353,18 +353,15 @@ pub struct EeScreensBuildGateFields {
 /// A tool may remain in use while a nested UI callback closes its tab.
 /// Read a snapshot before calling a host. Only local edits take the lock.
 #[derive(Clone, Debug)]
-pub struct Placement<T> {
-    editor_tab: Option<usize>,
-    state: Arc<Mutex<T>>,
-}
+pub struct Placement<T>(Arc<Mutex<T>>);
 
 impl<T: Copy> Placement<T> {
     pub(crate) fn new(value: T) -> Self {
-        Self { editor_tab: None, state: Arc::new(Mutex::new(value)) }
+        Self(Arc::new(Mutex::new(value)))
     }
 
     pub(crate) fn snapshot(&self) -> T {
-        *self.state.lock().unwrap()
+        *self.0.lock().unwrap()
     }
 
     pub(crate) fn get<R>(&self, read: impl FnOnce(&T) -> R) -> R {
@@ -372,60 +369,29 @@ impl<T: Copy> Placement<T> {
     }
 
     pub(crate) fn set(&self, edit: impl FnOnce(&mut T)) {
-        edit(&mut self.state.lock().unwrap());
+        edit(&mut self.0.lock().unwrap());
     }
 
-    pub(crate) fn editor_tab(&self) -> Option<usize> {
-        self.editor_tab
-    }
-}
-
-#[derive(Clone)]
-pub(crate) struct EeScreensSeUnitParts {
-    pub wall: Placement<EeScreensBuildWallFields>,
-    pub gate: Placement<EeScreensBuildGateFields>,
-}
-
-/// Owns the registration passed to a Units group during editor construction.
-/// Only the last group reference releases it, including when a new group
-/// replaces a previous one before the explicit remove operation.
-pub(crate) struct UnitPartsOwner(usize);
-
-impl UnitPartsOwner {
-    pub(crate) fn take(id: usize) -> Self {
-        Self(id)
-    }
-
-    pub(crate) fn id(&self) -> usize {
-        self.0
+    /// Whether both are the same tool.
+    pub(crate) fn is(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
     }
 }
 
-impl Drop for UnitPartsOwner {
-    fn drop(&mut self) {
-        let tools = EDITOR_TOOLS.lock().unwrap().remove(&self.0);
-        drop(tools);
-    }
+/// The scenario editor's build tools. Its Units tab owns them; a copy shares them, so a call that holds one can still
+/// finish after the tab is gone.
+#[derive(Clone, Debug)]
+pub struct UnitTools {
+    pub(crate) wall: Placement<EeScreensBuildWallFields>,
+    pub(crate) gate: Placement<EeScreensBuildGateFields>,
 }
 
-static EDITOR_TOOLS: Mutex<std::collections::BTreeMap<usize, EeScreensSeUnitParts>> =
-    Mutex::new(std::collections::BTreeMap::new());
-
-impl EeScreensSeUnitParts {
-    pub(crate) fn register() -> usize {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        static NEXT: AtomicUsize = AtomicUsize::new(1);
-        let id = NEXT.fetch_add(1, Ordering::Relaxed);
-        let mut wall = Placement::new(EeScreensBuildWallFields::new(true));
-        let mut gate = Placement::new(EeScreensBuildGateFields::new(true));
-        wall.editor_tab = Some(id);
-        gate.editor_tab = Some(id);
-        EDITOR_TOOLS.lock().unwrap().insert(id, Self { wall, gate });
-        id
-    }
-
-    pub(crate) fn lookup(id: usize) -> Option<Self> {
-        EDITOR_TOOLS.lock().unwrap().get(&id).cloned()
+impl UnitTools {
+    pub(crate) fn new() -> Self {
+        Self {
+            wall: Placement::new(EeScreensBuildWallFields::new(true)),
+            gate: Placement::new(EeScreensBuildGateFields::new(true)),
+        }
     }
 }
 

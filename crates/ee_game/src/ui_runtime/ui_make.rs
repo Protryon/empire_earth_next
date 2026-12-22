@@ -49,8 +49,8 @@ pub(crate) fn drop_form(form: usize, sim_world: &mut ee_sim::World) {
     state.dispatch(Slot::Destroy, sim_world);
     crate::ui_runtime::world_stack::forget(state.key());
     state.unregister();
-    if state.id() == crate::iced_ui::FORM_MAIN_GAME {
-        crate::hud::main_form_fields::remove_objects(state.key().get());
+    if let Some(hud) = state.hud.as_ref() {
+        hud.retire();
     }
 }
 

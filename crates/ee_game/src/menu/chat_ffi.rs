@@ -12,7 +12,7 @@ use crate::iced_ui::{
     FORM_CHAT_LOG,
 };
 use crate::menu::chat::*;
-use crate::menu::menus_ffi::{control_call, ControlCall, Form};
+use crate::menu::menus_ffi::{on_model, pick_on_model, Form};
 use crate::ui_host::{
     game_calls,
     game_cpp::{Cpp, EeScreensShimText, Ffi},
@@ -25,8 +25,8 @@ pub(crate) fn dispatch(host: &mut Form, event: u32, world: &mut World) -> Option
     crate::menu::chat::dispatch(host, event, world)
 }
 
-fn input(control: u32, call: ControlCall<'_>) -> u32 {
-    iced_ui::nav_top_form().map_or(0, |form| control_call(form, control, call).value())
+fn input<R: Default>(f: impl FnOnce(&mut Model) -> R) -> R {
+    iced_ui::nav_top_form().map_or_else(R::default, |form| on_model(form, f))
 }
 
 fn log(change: impl FnOnce(&mut Model)) {
@@ -44,7 +44,7 @@ impl ChatInputView for Form {
         game_view::chat_observer(world)
     }
     fn checked(&mut self, recipient: Recipient) -> bool {
-        input(recipient.control(), ControlCall::RadioChecked) != 0
+        input(|m| m.radio_checked(recipient.control()))
     }
 }
 
@@ -53,19 +53,21 @@ impl ChatInputHost for Form {
         self.add_hot_key(HotKey { key: HotKey::KEY_RETURN, modifier: HotKey::NO_MODIFIER, event });
     }
     fn add_hot_key(&mut self, key: HotKey) {
-        input(0, ControlCall::HotKey(key));
+        input(|m| m.add_hot_key(key));
     }
     fn clear_hot_keys(&mut self) {
-        input(0, ControlCall::ClearHotKeys);
+        input(|m| m.clear_hot_keys());
     }
     fn check(&mut self, recipient: Recipient) {
-        input(recipient.control(), ControlCall::CheckRadio);
+        if let Some(form) = iced_ui::nav_top_form() {
+            pick_on_model(form, |m| m.check_radio(recipient.control()));
+        }
     }
     fn on_check(&mut self, recipient: Recipient, event: u32) {
-        input(recipient.control(), ControlCall::Trigger(Trigger::Checked, event));
+        input(|m| m.set_trigger(recipient.control(), Trigger::Checked, event));
     }
     fn hide(&mut self, recipient: Recipient) {
-        input(recipient.control(), ControlCall::DisplayMode(0));
+        input(|m| m.set_display_mode(recipient.control(), 0));
     }
     // (iced owns the text input's focus; the recorded original's events are the replay's)
     fn focus_edit_box(&mut self) {}

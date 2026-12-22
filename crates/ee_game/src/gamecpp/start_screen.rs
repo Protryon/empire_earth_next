@@ -37,7 +37,7 @@ impl StartScreen {
             splash::reset();
             let quit = self.quit.clone();
             let thread = std::thread::spawn(move || {
-                splash::thread_main(&quit, start_screen_origin, super::startup::configure_thread_precision)
+                splash::thread_main(&quit, start_screen_origin, ee_base::util::fp::round_to_nearest)
             });
             while !splash::painted() && !thread.is_finished() {
                 std::thread::sleep(std::time::Duration::from_millis(1));

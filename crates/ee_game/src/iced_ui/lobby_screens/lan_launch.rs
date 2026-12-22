@@ -15,9 +15,8 @@ pub struct DirectLaunch {
     pub launch: Launch,
     /// The host's address as this player reached its pocket lobby.
     pub host: IpAddr,
-    /// The host's game datagram port and transfer port.
+    /// The host's game port.
     pub game_port: u16,
-    pub transfer_port: u16,
     /// The staging room at the launch (the slots and settings the game is made from).
     pub staging: Option<Staging>,
     /// This player's id in the LAN game.
@@ -38,7 +37,6 @@ pub fn direct_launch(
     Some(DirectLaunch {
         host: direct.host,
         game_port: direct.game_port,
-        transfer_port: direct.transfer_port,
         launch,
         staging: staging.cloned(),
         me: me.cloned(),
@@ -65,7 +63,7 @@ mod tests {
         assert_eq!(direct_launch(relayed, None, Some(&me), None), None);
         let file = ("Friday.ees".to_owned(), FileData::new(vec![1u8, 2, 3]));
         let got = direct_launch(direct.clone(), None, Some(&me), Some(&file)).expect("a direct route");
-        assert_eq!((got.host.to_string().as_str(), got.game_port, got.transfer_port), ("192.168.1.20", 33334, 33335));
+        assert_eq!((got.host.to_string().as_str(), got.game_port), ("192.168.1.20", 33334));
         assert_eq!((got.launch.peer, got.me.as_ref()), (1, Some(&me)));
         assert_eq!(got.launch, direct);
         assert_eq!(got.file.as_ref(), Some(&file), "the saved game travels with the launch");

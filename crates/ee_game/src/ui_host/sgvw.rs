@@ -15,7 +15,7 @@
 //!   `ee_screenscpp_seun`): its integers and floats before and after, and its answer.
 //!
 //! Each line ends `|L<r><w> t<n>`: the world lock's read and write holds by the reading thread when the read began
-//! (`ee_base::ts::held`), and the thread's number (1 for the first thread that read, and so on). A line equal to the
+//! (`sim_world::held_depths`), and the thread's number (1 for the first thread that read, and so on). A line equal to the
 //! one before it is not repeated: `R <n>` counts its repeats, written before the next different line.
 
 use std::fmt::Write as _;

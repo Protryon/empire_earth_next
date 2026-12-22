@@ -64,9 +64,8 @@ pub fn configure(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::Wo
         }
         Call::new(Op::SetSwitch).i(&[2, value]).go(owner, sim_world);
         host::stderr(&format!(
-            "TEST UI port offset {value} (TCP {}/{}, LAN broadcast {}, lobby {})\n",
+            "TEST UI port offset {value} (game {}, LAN broadcast {}, lobby {})\n",
             33334 + value,
-            33335 + value,
             8585 + value,
             8888 + value
         ));

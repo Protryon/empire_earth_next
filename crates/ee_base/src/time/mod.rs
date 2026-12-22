@@ -2,7 +2,6 @@
 //! and [`time_of_day`]. All read the platform's counter (`plat_core::time`), which counts nanoseconds.
 
 use std::cell::Cell;
-use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -71,8 +70,8 @@ pub enum TimerError {
     Busy,
     /// The timer does not run.
     NotRunning,
-    /// The timer has no callback or event to fire.
-    NoTarget,
+    /// The timer has no event to set.
+    NoEvent,
     /// The system timer could not be started.
     Refused,
 }
@@ -82,7 +81,7 @@ impl std::fmt::Display for TimerError {
         f.write_str(match self {
             TimerError::Busy => "the timer runs",
             TimerError::NotRunning => "the timer does not run",
-            TimerError::NoTarget => "the timer has no callback or event",
+            TimerError::NoEvent => "the timer has no event",
             TimerError::Refused => "the system timer could not be started",
         })
     }
@@ -90,130 +89,76 @@ impl std::fmt::Display for TimerError {
 
 impl std::error::Error for TimerError {}
 
-/// What a [`Timer`] fires.
-#[derive(Clone)]
-pub enum TimerTarget {
-    /// A callback, called on the timer's thread.
-    Callback(Arc<dyn Fn() + Send + Sync>),
-    /// An event to set.
-    Event(Arc<Event>),
-}
-
-impl std::fmt::Debug for TimerTarget {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            TimerTarget::Callback(_) => f.write_str("Callback"),
-            TimerTarget::Event(_) => f.write_str("Event"),
-        }
-    }
-}
-
 #[derive(Debug)]
 struct TimerInner {
-    target: Option<TimerTarget>,
+    event: Option<Arc<Event>>,
     interval: Duration,
-    repeating: bool,
     /// The running system timer.
     system: Option<SystemTimer>,
 }
 
-/// `TMTimer`: a system timer that calls a callback or sets an event, once or periodically, and measures the time
-/// since it last started. Its settings change only while it is stopped. Dropping it stops it.
+/// `TMTimer`: a system timer that sets an event periodically. Its settings change only while it is stopped. Dropping
+/// it stops it.
 #[derive(Debug)]
 pub struct Timer {
     inner: Mutex<TimerInner>,
-    /// [`plat::milliseconds`] when the timer started, or last fired a repeating callback.
-    start_time: Arc<AtomicU32>,
+}
+
+impl Default for Timer {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Timer {
-    /// A stopped timer with no callback or event.
-    pub fn new(interval: Duration, repeating: bool) -> Self {
-        Timer {
-            inner: Mutex::new(TimerInner { target: None, interval, repeating, system: None }),
-            start_time: Arc::new(AtomicU32::new(0)),
-        }
+    /// A stopped timer without an event.
+    pub fn new() -> Self {
+        Timer { inner: Mutex::new(TimerInner { event: None, interval: Duration::ZERO, system: None }) }
     }
 
     fn lock(&self) -> MutexGuard<'_, TimerInner> {
         self.inner.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The timer runs: started and not stopped, and not a one-shot timer that fired.
     pub fn is_running(&self) -> bool {
-        Self::running(&self.lock())
-    }
-
-    fn running(inner: &TimerInner) -> bool {
-        inner.system.as_ref().is_some_and(SystemTimer::is_running)
+        self.lock().system.is_some()
     }
 
     /// Runs `set` unless the timer runs.
     fn when_stopped(&self, set: impl FnOnce(&mut TimerInner)) -> Result<(), TimerError> {
         let mut inner = self.lock();
-        if Self::running(&inner) {
+        if inner.system.is_some() {
             return Err(TimerError::Busy);
         }
         set(&mut inner);
         Ok(())
     }
 
-    /// What the timer fires (none: it cannot start).
-    pub fn set_target(&self, target: Option<TimerTarget>) -> Result<(), TimerError> {
-        self.when_stopped(|inner| inner.target = target)
+    /// The event the timer sets (none: it cannot start).
+    pub fn set_event(&self, event: Option<Arc<Event>>) -> Result<(), TimerError> {
+        self.when_stopped(|inner| inner.event = event)
     }
-    pub fn set_callback(&self, callback: impl Fn() + Send + Sync + 'static) -> Result<(), TimerError> {
-        self.set_target(Some(TimerTarget::Callback(Arc::new(callback))))
-    }
-    pub fn set_event(&self, event: Arc<Event>) -> Result<(), TimerError> {
-        self.set_target(Some(TimerTarget::Event(event)))
-    }
+
     /// The interval (a system timer's is at least 1 ms).
     pub fn set_interval(&self, interval: Duration) -> Result<(), TimerError> {
         self.when_stopped(|inner| inner.interval = interval)
     }
-    pub fn set_repeating(&self, repeating: bool) -> Result<(), TimerError> {
-        self.when_stopped(|inner| inner.repeating = repeating)
-    }
 
-    /// Starts the system timer.
     pub fn start(&self) -> Result<(), TimerError> {
         let mut inner = self.lock();
-        if Self::running(&inner) {
+        if inner.system.is_some() {
             return Err(TimerError::Busy);
         }
-        let target = inner.target.clone().ok_or(TimerError::NoTarget)?;
-        self.start_time.store(plat::milliseconds(), Relaxed);
-        let (interval, repeating) = (inner.interval, inner.repeating);
-        let system = match target {
-            TimerTarget::Event(event) => SystemTimer::event(interval, repeating, event),
-            TimerTarget::Callback(callback) => {
-                let start_time = Arc::clone(&self.start_time);
-                SystemTimer::callback(interval, repeating, move || {
-                    if repeating {
-                        start_time.store(plat::milliseconds(), Relaxed); // the elapsed time from this firing
-                    }
-                    callback();
-                })
-            }
-        };
+        let event = inner.event.clone().ok_or(TimerError::NoEvent)?;
+        let system = SystemTimer::start(inner.interval, move || event.set());
         inner.system = Some(system.map_err(|_| TimerError::Refused)?);
         Ok(())
     }
 
-    /// Stops the timer.
     pub fn stop(&self) -> Result<(), TimerError> {
-        self.stop_elapsed().map(drop)
-    }
-
-    /// Stops the timer -> the time since it started (or last fired, repeating with a callback).
-    pub fn stop_elapsed(&self) -> Result<Duration, TimerError> {
-        let now = plat::milliseconds();
         let system = self.lock().system.take().ok_or(TimerError::NotRunning)?;
-        if !system.stop() {
-            return Err(TimerError::NotRunning);
-        }
-        Ok(Duration::from_millis(u64::from(now.wrapping_sub(self.start_time.load(Relaxed)))))
+        system.stop();
+        Ok(())
     }
 }
 
@@ -267,7 +212,6 @@ pub fn time_of_day() -> TimeOfDay {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::AtomicUsize;
 
     /// The counter at `ms` milliseconds.
     fn at(ms: i64) -> i64 {
@@ -319,90 +263,44 @@ mod tests {
         );
     }
 
-    /// Polls `done` every millisecond for up to 20 s (a loaded machine keeps timer threads off the CPU).
-    fn eventually(done: impl Fn() -> bool) -> bool {
-        let start = std::time::Instant::now();
-        while !done() {
-            if start.elapsed() > Duration::from_secs(20) {
-                return false;
-            }
-            std::thread::sleep(Duration::from_millis(1));
-        }
-        true
-    }
-
     #[test]
-    fn a_timer_is_busy_while_running_and_reports_its_elapsed_time() {
-        // the platform clock's tests set the harness factor and reset it, which moves `plat::milliseconds` under a
-        // running timer (an elapsed of -9.5 s wrapped to 4294957 s): hold the guard they hold
-        let _clock = crate::plat_core::test_globals();
-        let t = Timer::new(Duration::from_secs(3600), true);
-        assert_eq!(t.start(), Err(TimerError::NoTarget));
+    fn a_timer_is_busy_while_running() {
+        let t = Timer::new();
+        assert_eq!(t.start(), Err(TimerError::NoEvent));
         assert_eq!(t.stop(), Err(TimerError::NotRunning));
         let event = Arc::new(Event::new(false));
-        t.set_event(Arc::clone(&event)).unwrap();
+        t.set_event(Some(Arc::clone(&event))).unwrap();
+        t.set_interval(Duration::from_secs(3600)).unwrap();
         t.start().unwrap();
         assert!(t.is_running());
         assert_eq!(t.set_interval(Duration::from_millis(5)), Err(TimerError::Busy));
-        assert_eq!(t.set_repeating(false), Err(TimerError::Busy));
-        assert_eq!(t.set_target(None), Err(TimerError::Busy));
+        assert_eq!(t.set_event(None), Err(TimerError::Busy));
         assert_eq!(t.start(), Err(TimerError::Busy));
-        std::thread::sleep(Duration::from_millis(20));
-        let elapsed = t.stop_elapsed().unwrap();
-        assert!(elapsed >= Duration::from_millis(15) && elapsed < Duration::from_secs(60), "{elapsed:?}");
+        t.stop().unwrap();
         assert!(!t.is_running());
         assert_eq!(t.stop(), Err(TimerError::NotRunning));
         assert!(!event.wait_timeout(0), "an hour's timer did not fire");
     }
 
     #[test]
-    fn a_repeating_callback_timer_fires_until_stopped() {
-        let ticks = Arc::new(AtomicUsize::new(0));
-        let t = Timer::new(Duration::from_millis(2), true);
-        let theirs = Arc::clone(&ticks);
-        t.set_callback(move || {
-            theirs.fetch_add(1, Relaxed);
-        })
-        .unwrap();
+    fn a_timer_sets_its_event_until_stopped_or_dropped() {
+        let event = Arc::new(Event::new(false));
+        let t = Timer::new();
+        t.set_event(Some(Arc::clone(&event))).unwrap();
+        t.set_interval(Duration::from_millis(2)).unwrap();
         t.start().unwrap();
-        assert!(eventually(|| ticks.load(Relaxed) >= 3));
+        for _ in 0..3 {
+            assert!(event.wait_timeout(20_000));
+        }
         t.stop().unwrap();
-        let count = ticks.load(Relaxed);
-        std::thread::sleep(Duration::from_millis(30));
-        assert!(ticks.load(Relaxed) - count <= 1, "stopped (one may have been in flight)");
+        event.wait_timeout(30); // one may have been in flight
+        assert!(!event.wait_timeout(30), "stopped");
         // and starts again, with a new interval
         t.set_interval(Duration::from_millis(1)).unwrap();
         t.start().unwrap();
-        assert!(eventually(|| ticks.load(Relaxed) >= count + 3));
-    }
-
-    #[test]
-    fn a_one_shot_timer_is_stopped_once_it_fired() {
-        let event = Arc::new(Event::new(false));
-        let t = Timer::new(Duration::from_millis(1), false);
-        t.set_event(Arc::clone(&event)).unwrap();
-        t.start().unwrap();
         assert!(event.wait_timeout(20_000));
-        assert!(eventually(|| !t.is_running()));
-        assert_eq!(t.stop(), Err(TimerError::NotRunning));
-        t.start().unwrap(); // and can start again
-        assert!(event.wait_timeout(20_000));
-    }
-
-    #[test]
-    fn a_dropped_timer_stops() {
-        let ticks = Arc::new(AtomicUsize::new(0));
-        let t = Timer::new(Duration::from_millis(1), true);
-        let theirs = Arc::clone(&ticks);
-        t.set_callback(move || {
-            theirs.fetch_add(1, Relaxed);
-        })
-        .unwrap();
-        t.start().unwrap();
-        assert!(eventually(|| ticks.load(Relaxed) >= 1));
         drop(t);
-        let count = ticks.load(Relaxed);
-        std::thread::sleep(Duration::from_millis(30));
-        assert!(ticks.load(Relaxed) - count <= 1);
+        event.wait_timeout(30);
+        assert!(!event.wait_timeout(30), "dropped");
     }
 }

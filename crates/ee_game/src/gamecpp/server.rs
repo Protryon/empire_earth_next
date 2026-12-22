@@ -3,7 +3,6 @@
 //! Session decisions and message order live in ee_sim::netmsg::session.
 
 use crate::app::game_options::EeAppOptionsPlayerFields;
-use ee_base::fs::FileHandle;
 
 use ee_sim::ids::PlayerHandle;
 use ee_sim::netmsg::session::*;
@@ -52,23 +51,6 @@ pub(crate) fn set_header_versions(header: &super::persist_parts::Header) {
     });
 }
 
-/// Send a saved game or scenario to the client occupying this lobby slot.
-fn xfer_game_file(f: &session_objs::Frame, load_type: u32, slot: i64, sim_world: &ee_sim::World) {
-    if let Some(file) = sd::open_lobby_game_file(load_type == 2, sim_world) {
-        let header = super::persist_parts::Header::new(sim_world);
-        set_header_versions(&header);
-        let loaded = super::persist_parts::load_header_file(&header, file, sim_world) == 0;
-        if loaded && !crate::gamecpp::records::lobby_options(&sim_world.shared).mIsMultiplayer {
-            let send_to = session_objs::send_to_slot(f.comms, slot as u8);
-            let checksum = header.read(|f| f.mChecksum);
-            if let Some(s) = n(f).server {
-                // (nothing waits on the transfer's id; a slot that takes none gets no file)
-                s.xfer_file_to_client(file, checksum, send_to).ok();
-            }
-        }
-    }
-}
-
 /// EEClient::HandleSlotUpdate: this client booted from the canceled game when the host's slot (0) has become open
 /// (closed), else the slot's line refreshed.
 pub fn ee_gamecpp_client_slot_update(slot: u8, player: &EeAppOptionsPlayerFields, sim_world: &mut ee_sim::World) {
@@ -78,50 +60,6 @@ pub fn ee_gamecpp_client_slot_update(slot: u8, player: &EeAppOptionsPlayerFields
     } else {
         super::msg_direct::ui_lobby_update_player(slot as i64, 8);
     }
-}
-
-/// EEClient::CreateXferFile: the file a transfer writes (a saved game, scenario or campaign by its extension, under
-/// the data folder); None for another extension, a name under five characters, a file already there with the same
-/// checksum, or one that cannot be created and opened for writing.
-pub(crate) fn create_transfer_file(name: &[u8], size: u32, sim_world: &ee_sim::World) -> Option<FileHandle> {
-    let wide = WStr::from_text(name);
-    let name = wide.0;
-    let length = wstr::len(name);
-    if length < 5 {
-        return None;
-    }
-    let extension = sd::last_characters(name, length);
-    let file = super::file_spec_new();
-    sd::file_set_volume_startup(file);
-    let folder: &[u8] = match sd::extension_kind(&extension) {
-        Some(folder) => folder,
-        None => {
-            sd::file_free(file);
-            return None;
-        }
-    };
-    sd::file_set_data_directory(file, folder);
-    sd::file_set_file(file, &wstr::bytes(name));
-    let ok = if sd::file_open(file, 1) {
-        sd::file_close(file);
-        let header = super::persist_parts::Header::new(sim_world);
-        set_header_versions(&header);
-        super::persist_parts::load_header_file(&header, file, sim_world);
-        if header.read(|f| f.mChecksum) == size {
-            false
-        } else {
-            sd::file_delete_on_disk(file);
-            sd::file_create_write(file)
-        }
-    } else {
-        sd::file_delete_on_disk(file);
-        sd::file_create_write(file)
-    };
-    if !ok {
-        sd::file_free(file);
-        return None;
-    }
-    Some(file)
 }
 
 /// EEClient::HandleConnectionTimeoutWarning: the server migration's countdown in the chat log ("host not
@@ -439,8 +377,8 @@ impl SessHost for session_objs::Frame {
     fn local_input(&mut self, m: u64, slot: u8) {
         n(self).local_input(m as P, slot).ok();
     }
-    fn take_request(&mut self, m: u64, sim_world: &ee_sim::World) {
-        session_objs::take_connection_request(self.comms, m as P, sim_world);
+    fn take_request(&mut self, m: u64) {
+        session_objs::take_connection_request(self.comms, m as P);
     }
 
     fn player(&mut self, index: usize, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
@@ -546,18 +484,10 @@ impl SessHost for session_objs::Frame {
     fn erase_slot(&mut self, lobby: u8) {
         session_objs::with_seats(self.comms, |seats| seats.erase(lobby));
     }
-    fn abort_transfer(&mut self, id: u32) {
-        if let Some(s) = n(self).server {
-            s.abort_xfer(id).ok();
-        }
-    }
     fn remove_in_progress(&mut self, slot: u8, booted: bool, exiting: bool) {
         if let Some(s) = n(self).server {
             s.remove_player_from_game_in_progress(slot, booted, false, exiting).ok();
         }
-    }
-    fn transfer_game_file(&mut self, load_type: u32, slot: i64, sim_world: &ee_sim::World) {
-        xfer_game_file(self, load_type, slot, sim_world);
     }
     fn start_game(&mut self) {
         if let Some(s) = n(self).server {
@@ -572,13 +502,7 @@ impl SessHost for session_objs::Frame {
     fn become_client(&mut self) {
         let Some(world_cell) = self.owner() else { return };
         // the host removed: the server deleted, a client in its place
-        let host = net::global();
-        host.sv_set(EeNetSvSet::Ping, 0);
-        // ResetXfer: protocol 0's reset of the published server's transfer
-        if let Some(s) = host.server {
-            // (a freed server has no transfer to reset)
-            s.reset_xfer().ok();
-        }
+        net::global().sv_set(EeNetSvSet::Ping, 0);
         if let Some(s) = n(self).server {
             s.unregister_slot(SS_SLOT_SERVER as u8).ok();
             s.register_slot(SS_SLOT_SERVER as u8).ok();
@@ -688,9 +612,6 @@ impl SessHost for session_objs::Frame {
     }
     fn host_migrated(&mut self) {
         sd::ui_host_migrated();
-    }
-    fn transfer_progress(&mut self, slot: i64, percent: i64) {
-        sd::ui_transfer(slot, percent);
     }
     fn connect_status(&mut self, connected: bool) {
         sd::lobby_connect_status(connected);

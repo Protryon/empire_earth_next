@@ -730,7 +730,7 @@ mod tests {
     #[test]
     fn the_engine_sweep_shapes_are_the_capture_table() {
         // the capture's table before round 5 (type, fixed, strings, inputs), in type order
-        let table: [(u8, u32, u32, u8); 28] = [
+        let table: [(u8, u32, u32, u8); 26] = [
             (0x20, 1, 1, 0),
             (0x21, 0, 0, 0),
             (0x22, 1, 2, 0),
@@ -757,8 +757,6 @@ mod tests {
             (0x38, 9, 0, 0),
             (0x39, 0, 0, 0),
             (0x3a, 0, 0, 0),
-            (0x3b, 0x405, 0, 0),
-            (0x3c, 7, 0, 0),
         ];
         for (t, fixed, strings, inputs) in table {
             assert_eq!(ee_netmsg_engine_sweep_shape(t), EeNetMsgEngineSweepShape { fixed, strings, inputs }, "{t:#x}");

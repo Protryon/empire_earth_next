@@ -5,7 +5,7 @@
 //! leaves undefined drew before).
 
 use std::collections::BTreeMap;
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex};
 
 use crate::plat_core::utf8;
 
@@ -106,8 +106,6 @@ impl Registry {
         best.cloned()
     }
 }
-
-static REGISTRY: Mutex<Registry> = Mutex::new(Registry::new());
 
 /// Round as the C++ `Round`: `floorf(v + 0.5f)`.
 fn round(v: f32) -> i32 {
@@ -261,8 +259,7 @@ impl Font {
         underline: bool,
         antialiased: bool,
     ) -> Option<Font> {
-        let registry = REGISTRY.lock().unwrap_or_else(|e| e.into_inner());
-        create(&registry, face_name, height, bold, italic, underline, antialiased)
+        create(&builtin().0, face_name, height, bold, italic, underline, antialiased)
     }
 
     pub fn metrics(&self) -> FontMetrics {
@@ -462,26 +459,29 @@ fn builtin_faces() -> [&'static [u8]; 12] {
     )
 }
 
-/// Registers the twelve Liberation Sans/Serif/Mono faces built into the binary (Arial, Times New Roman, Courier New,
-/// each in its four styles, plus Tahoma and MS Sans Serif aliased to Arial) -> whether every face loaded.
-pub fn register_builtin_fonts() -> bool {
-    let names: [&[u8]; 3] = [b"Arial", b"Times New Roman", b"Courier New"];
-    let mut reg = REGISTRY.lock().unwrap_or_else(|e| e.into_inner());
-    let mut ok = true;
-    for (i, data) in builtin_faces().into_iter().enumerate() {
-        let (face, bold, italic) = (names[i / 4], i % 2 == 1, i % 4 >= 2);
-        ok &= reg.register(face, bold, italic, data);
-    }
-    reg.alias(b"Tahoma", b"Arial");
-    reg.alias(b"MS Sans Serif", b"Arial");
-    ok
-}
-
-/// Registers a face over its font file's bytes -> false when they are no font.
-pub fn register_font(face: &[u8], bold: bool, italic: bool, data: &'static [u8]) -> bool {
-    REGISTRY.lock().unwrap_or_else(|e| e.into_inner()).register(face, bold, italic, data)
-}
-
 #[cfg(test)]
 #[path = "font_tests.rs"]
 mod tests;
+
+/// The twelve Liberation Sans/Serif/Mono faces built into the binary (Arial, Times New Roman, Courier New, each in its
+/// four styles, plus Tahoma and MS Sans Serif aliased to Arial), read at the first use, and whether every face loaded.
+fn builtin() -> &'static (Registry, bool) {
+    static BUILTIN: LazyLock<(Registry, bool)> = LazyLock::new(|| {
+        let names: [&[u8]; 3] = [b"Arial", b"Times New Roman", b"Courier New"];
+        let mut registry = Registry::new();
+        let mut ok = true;
+        for (i, data) in builtin_faces().into_iter().enumerate() {
+            let (face, bold, italic) = (names[i / 4], i % 2 == 1, i % 4 >= 2);
+            ok &= registry.register(face, bold, italic, data);
+        }
+        registry.alias(b"Tahoma", b"Arial");
+        registry.alias(b"MS Sans Serif", b"Arial");
+        (registry, ok)
+    });
+    &BUILTIN
+}
+
+/// Whether every built-in face loaded.
+pub fn builtin_fonts_load() -> bool {
+    builtin().1
+}
