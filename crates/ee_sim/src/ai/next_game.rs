@@ -93,6 +93,15 @@ fn store_lua(store: &WorldStore, me: CpHandle, lua: LuaHost) {
     drop(edit_state(store, me, |s| s.lua.replace(lua)));
 }
 
+/// The host back to its seat after a turn.
+fn end_turn(session: &Session, store: &WorldStore, me: CpHandle, mut lua: LuaHost) {
+    if session.inputs().reload && edit_state(store, me, |s| s.park(&mut lua)) {
+        drop(lua);
+    } else {
+        store_lua(store, me, lua);
+    }
+}
+
 pub fn engine_ai_in(
     _owner: &dyn crate::world::game_hooks::GameWorld,
     me: CpHandle,
@@ -839,7 +848,7 @@ fn scan(world: &crate::World, g: &Seat<'_>, s: &mut NextState, now: i32) {
                 strength: if matches!(kind, SEEN_SOLDIER | SEEN_TOWER | SEEN_SHIP) { strength(&u) } else { 0 },
                 continent: if matches!(kind, SEEN_SOLDIER | SEEN_CITIZEN) {
                     crate::astar::world_view::search_terrain(world)
-                        .map_or(0, |cm| cm.unit_region_id_in(world, u.handle(), PathRegion::LandMass))
+                        .map_or(0, |cm| cm.unit_region_id_in(world, Some(u.key()), PathRegion::LandMass))
                 } else {
                     0
                 },
@@ -1188,7 +1197,7 @@ impl ViewInputs {
                 }
                 site.room = (site.capacity - site.workers).max(0);
             } else {
-                let t = crate::cp::place_game::strategy_center(world, g.me_handle.0.raw_u64(), k);
+                let t = crate::cp::place_game::strategy_center(world, g.me_handle.0, k);
                 site.x = t[0];
                 site.y = t[1];
             }
@@ -2278,11 +2287,11 @@ fn strategy_step(
     let ok = lua.entry(c"step", false, &value, 0, &mut orders, &mut found);
     if !ok {
         let (st, e) = last_error(&lua);
-        store_lua(store, me, lua);
+        end_turn(session, store, me, lua);
         script_error(session, store, me, "step", st, &e);
         return;
     }
-    store_lua(store, me, lua);
+    end_turn(session, store, me, lua);
     let has_shadow = edit_state(store, me, |s| s.shadow.is_some());
     trace_step(session, id, "step", &value, &orders);
     if has_shadow {

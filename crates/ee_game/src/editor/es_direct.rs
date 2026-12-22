@@ -145,11 +145,6 @@ pub fn gv_comms() -> bool {
     crate::gamecpp::net::present()
 }
 
-/// `EEScratch<unsigned long>(kScratchLobbyStartTime) = TMGetTime()`.
-pub fn lobby_start_time_now() {
-    slots::LOBBY_START_TIME.store(ee_base::time::current_time(), Ordering::Relaxed)
-}
-
 // ---- the saved main game form (0x563144, gSavedMainGameForm: only the screens read it)
 
 static SAVED_MAIN_FORM: AtomicUsize = AtomicUsize::new(0);
@@ -564,34 +559,6 @@ pub fn lobby_copy_exists() -> bool {
     lobby_copy() != 0
 }
 
-pub fn cem_spec_clear() {
-    slots::CAMPAIGN_EDITOR_SPEC.set(FileHandle::NULL)
-}
-
-pub fn cem_file_clear() {
-    slots::CAMPAIGN_EDITOR_FILE.set(FileHandle::NULL)
-}
-
-pub fn protocol_clear() {
-    slots::SHIM_PROTOCOL.set(0)
-}
-
-pub fn ll_check_clear() {
-    slots::LL_CHECK.set(FileHandle::NULL)
-}
-
-pub fn ll_check_file() -> FileHandle {
-    slots::LL_CHECK.get()
-}
-
-pub fn tt_adapters_protocol_clear() {
-    slots::ADAPTERS_PROTOCOL.set(0)
-}
-
-pub fn tt_adapters_has_protocol() -> bool {
-    slots::ADAPTERS_PROTOCOL.get() != 0
-}
-
 pub fn sc_dsu_clear() {
     slots::DEBUG_SOUND.set(ee_sim::world::unit_class_fields::SoundObjectHandle::NONE)
 }
@@ -602,11 +569,6 @@ pub fn sc_dsu_unit_clear() {
 
 pub fn sc_dsu_has_sound() -> bool {
     !slots::DEBUG_SOUND.get().is_null()
-}
-
-/// `EEScratch<unsigned char>(kScratchCEMByte)`.
-pub fn cem_file_byte() -> u32 {
-    u32::from(slots::CEM_BYTE.load(Ordering::Relaxed))
 }
 
 // ---- the chat log's colour
@@ -665,10 +627,9 @@ pub fn settings_window_mode() -> u32 {
 
 /// `gWorldTable.GetLongValue(kWorldCivilizationBuilderPoints)`.
 pub fn civ_builder_points() -> i32 {
-    ee_data::tables::world_entry_or_default(
-        ee_data::world_constants::EEWorldConstant::kWorldCivilizationBuilderPoints as u32,
-    )
-    .mLongValue
+    crate::gamecpp::database::data()
+        .entry(ee_data::world_constants::EEWorldConstant::kWorldCivilizationBuilderPoints as u32)
+        .mLongValue
 }
 
 /// Release the manager borrow before the file lookup.
@@ -738,7 +699,7 @@ pub fn gt_audio_device(out: EeScreensShimOut) {
 
 /// `gWorldTable`'s value of `id` (`GetFloatValue`, `GetFloatValue2`).
 fn world_entry(id: ee_data::world_constants::EEWorldConstant) -> ee_data::tables::EeDataWorldEntry {
-    ee_data::tables::world_entry_or_default(id as u32)
+    crate::gamecpp::database::data().entry(id as u32)
 }
 
 /// `gWorldTable.GetFloatValue(kWorldGameSpeedStep)`.
@@ -754,10 +715,10 @@ pub fn gv_speed_low() -> f32 {
 /// The in-game speed's highest: the rules' last speed (the lobby's list's last entry), else the world table's
 /// `GetFloatValue2(kWorldGameSpeedRange)`. The rules extend past the retail 2.5 once a faster speed is added.
 pub fn gv_speed_high() -> f32 {
-    let speeds = &ee_data::ffi::game_rules().game_options.speeds;
-    speeds.last().map_or_else(
-        || world_entry(ee_data::world_constants::EEWorldConstant::kWorldGameSpeedRange).mFloatValue2,
-        |s| s.factor.as_float(),
+    let data = crate::gamecpp::database::data();
+    data.rules.game_options.speeds.last().map_or_else(
+        || data.entry(ee_data::world_constants::EEWorldConstant::kWorldGameSpeedRange as u32).mFloatValue2,
+        |s| data.rule_float(&s.factor),
     )
 }
 
@@ -803,9 +764,9 @@ pub fn gv_rasterizer_is_current(index: u32) -> bool {
 /// Fixed-size output names shared between enumeration and selection.
 static OUTPUT_NAMES: std::sync::Mutex<[[u8; 128]; 16]> = std::sync::Mutex::new([[0; 128]; 16]);
 
-/// `SPIMGetOutputDevices(names, 16)`.
+/// The names of the playback devices, as [`OUTPUT_NAMES`] holds them; their count.
 pub fn tt_output_devices() -> u32 {
-    let devices = ee_audio::mixer::real::SPIMGetOutputDevices();
+    let devices = ee_audio::sound::engine::output_devices();
     let mut names = OUTPUT_NAMES.lock().unwrap_or_else(|e| e.into_inner());
     let count = devices.len().min(names.len());
     for (slot, name) in names.iter_mut().zip(devices) {
@@ -826,16 +787,6 @@ pub fn tt_output_device(index: u32, out: EeScreensShimOut) {
 fn out_c_string(out: EeScreensShimOut, text: &[u8]) {
     let length = text.iter().position(|&b| b == 0).unwrap_or(text.len());
     out.0.extend_from_slice(&text[..length]);
-}
-
-/// `EEShimOutC(out, EEScratch<char[32]>(kScratchServerHost))`.
-pub fn tt_server_host(out: EeScreensShimOut) {
-    out_c_string(out, &slots::SERVER.lock().unwrap().0);
-}
-
-/// `EEShimOutC(out, EEScratch<char[20]>(kScratchServerPort))`.
-pub fn tt_server_port(out: EeScreensShimOut) {
-    out_c_string(out, &slots::SERVER.lock().unwrap().1);
 }
 
 /// `first_selected_unit(&EEScratch<EEComplexUnit*>(kScratchDsuUnit))`.
@@ -1204,7 +1155,7 @@ pub fn player_is_human(index: u32, sim_world: &ee_sim::World) -> bool {
 
 /// `EEGetPlayerColor(player)`'s channel `k`.
 fn player_colour_channel(player: u32, k: usize) -> f32 {
-    let rgb = ee_data::tables::player_color(player as u32 as usize, 0);
+    let rgb = crate::gamecpp::database::data().player_color(player as u32 as usize, 0);
     rgb[k]
 }
 
@@ -1384,7 +1335,7 @@ pub fn tp_ui_manager() -> Option<crate::ui_runtime::ui_objects::ManagerKey> {
 
 /// The post-game summary's campaign name `EqualsIgnoreCase(name)` (`PlatMbsICmp`).
 fn pgs_campaign_is(global: &[u8]) -> bool {
-    ee_base::plat_core::utf8::compare_folded(&with_cfm(|m| m.campaign_name.clone()), global) == 0
+    ee_base::plat_core::utf8::compare_folded(&with_cfm(|m| m.campaign_name.clone()), global).is_eq()
 }
 
 /// `->mCampaignName.EqualsIgnoreCase(gCampaignEEDemo)`.

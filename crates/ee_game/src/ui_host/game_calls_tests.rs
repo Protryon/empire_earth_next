@@ -167,7 +167,7 @@ fn the_lobby_start_and_boot() {
     run(&mut f, EE_SCREENS_GAME_LE_START_SERVER, 3, 5, 0, sim_world);
     assert_eq!(
         f.calls(),
-        "lobby_info_reset()\nlobby_start_time_now()\nserver_allow_new_players(false)\nserver_set_game_state(2)\n\
+        "lobby_info_reset()\nserver_allow_new_players(false)\nserver_set_game_state(2)\n\
          server_set_load_responses(false)\nlobby_net()\nlobby_info_load()\nlobby_info_flags()\nlobby_info_set_flags(6)\n\
          lobby_info_set_players(5)\nlobby_info_set_humans(3)\nlobby_info_store()\nserver_stop_ping()\nserver_reset_xfer()\n\
          server_set_load_state(true)\nserver_allow_new_players(false)"

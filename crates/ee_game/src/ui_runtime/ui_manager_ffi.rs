@@ -1,32 +1,8 @@
 //! Game manager initialization and editor setup.
 use crate::ui_host::game_cpp::Ffi;
-use crate::ui_host::ui15a_direct;
 use crate::ui_runtime::ui_manager;
 use crate::ui_runtime::ui_manager_calls::ManagerCall;
 use crate::ui_runtime::ui_objects::{self, EeScreensUiManagerFields};
-use crate::ui_runtime::ui_thread::UiHost;
-
-impl UiHost for ManagerCall {
-    fn op(&mut self, op: u32, a: i64, _b: i64, _c: i64, sim_world: &mut ee_sim::World) -> i64 {
-        match op {
-            ui_manager::EE_SCREENS_UM_OP_FORMS => crate::ui_runtime::ui_objects_ffi::manager_forms(sim_world),
-            ui_manager::EE_SCREENS_UM_OP_MUSIC => ui15a_direct::um_music(),
-            ui_manager::EE_SCREENS_UM_OP_CITIZENS => {
-                return crate::ui_runtime::uit_lobby::world_long(
-                    ee_data::world_constants::EEWorldConstant::kWorldStartingCitizensDefault as u32,
-                )
-            }
-            _ => return self.dispatch(&mut Ffi, op, a, sim_world).unwrap_or_default(),
-        }
-        0
-    }
-}
-
-impl ui_manager::EditorHost for ManagerCall {
-    fn set_player(&mut self, player: ui_manager::EditorPlayer, sim_world: &ee_sim::World) {
-        self.install_player(&mut Ffi, player, sim_world);
-    }
-}
 
 /// Publish the record before constructor callbacks can look it up.
 pub(super) fn new_manager(
@@ -35,13 +11,13 @@ pub(super) fn new_manager(
     sim_world: &mut ee_sim::World,
 ) -> std::sync::Arc<EeScreensUiManagerFields> {
     let rec = ui_objects::new_manager(owner, session, sim_world);
-    ui_manager::construct(&mut ManagerCall::new(rec.key(), owner), sim_world);
+    ui_manager::construct(&mut ManagerCall::new(&mut Ffi, rec.key(), owner), sim_world);
     rec
 }
 
 pub(crate) fn start_editor(manager: ui_objects::ManagerKey, sim_world: &mut ee_sim::World) {
     if let Some(record) = ui_objects::manager_for(manager) {
-        ui_manager::start_scenario_editor(&mut ManagerCall::new(manager, record.owner), sim_world);
+        ui_manager::start_scenario_editor(&mut ManagerCall::new(&mut Ffi, manager, record.owner), sim_world);
     }
 }
 

@@ -72,14 +72,14 @@ pub fn entry_byte_sum(sum: u32, bytes: &[u8]) -> u32 {
 /// excluded name is case-insensitive. A missing directory contributes zero.
 pub(crate) fn directory_checksum(mut directory: FsFileMut<'_>, pattern: &CStr) -> u32 {
     let mut found = TempSpec::startup();
-    if directory.first_file(pattern, &mut found.0, &startup_path(false), &startup_path(true)).is_err() {
+    if directory.first_file(pattern, &mut found.0, startup_path(false), startup_path(true)).is_err() {
         return 0;
     }
     let excluded = entry_excluded_name();
     let mut files = Vec::new();
     loop {
         let name = found.0.file.bytes();
-        if ee_base::plat_core::utf8::compare_folded(name, excluded.as_bytes()) != 0 {
+        if ee_base::plat_core::utf8::compare_folded(name, excluded.as_bytes()).is_ne() {
             files.push(TempSpec::clone_from(&found.0));
         }
         if directory.next_file(&mut found.0).is_err() {
@@ -237,18 +237,8 @@ pub fn entry_is_command(argument: &[u8], command: &[u8]) -> bool {
 
 /// The tokens of `text` between `separators` as byte strings (UString::Tokenize; NestedTokenize with `"` quotes).
 pub fn entry_tokens(text: &[u8], separators: &[u8], quoted: bool) -> Vec<Vec<u8>> {
-    let pairs = if quoted { nested_tokenize(text, separators, b'"', b'"') } else { tokenize(text, separators) };
-    pairs
-        .into_iter()
-        .map(|(first, last)| {
-            let (first, end) = (first as usize, (last as usize).wrapping_add(1));
-            if first < end && end <= text.len() {
-                text[first..end].to_vec()
-            } else {
-                Vec::new()
-            }
-        })
-        .collect()
+    let tokens = if quoted { nested_tokenize(text, separators, b'"', b'"') } else { tokenize(text, separators) };
+    tokens.into_iter().map(<[u8]>::to_vec).collect()
 }
 
 /// What the command line asks (EEParseCommandLine's matches, in order).
@@ -527,7 +517,7 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
             world.command(|sim_world| crate::fixture::ffi::ee_fixture_configure(world, sim_world));
         }
         let mut splash = super::start_screen::StartScreen::new();
-        let sim = ee_base::plat_core::sim::SIM_MODE.get() != 0;
+        let sim = ee_base::plat_core::sim::SIM_MODE.get();
         // the simulation: any number of copies at once
         if sim || EECreateInstanceMutex() {
             // the window system: the window class "Empire Earth Expansion" with the game's icon, its events pumped by
@@ -545,17 +535,14 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
             ee_base::util::fp::set_precision(ee_base::lle_enums::FloatPrecision::Bits53 as u32);
             // (the original's UMFastMath::BuildSqrtTable here was empty: the square root table was not built)
             // (the original's first command-line pass here only chose whether to play the intro movies)
-            ee_base::error::initialize();
             // the game's directory is the data root (the executable's directory, or EE_DATA_ROOT), wherever it was
             // started from: its Data, Users and config.yaml are found relative to it (the original used the current
             // directory)
             let _ = enter_data_root();
             crate::cp_engine::load_manifest(&session.shared.log);
             session.ai.configure_modules(crate::cp_engine::lua_modules());
-            let (mut volume, mut directory) = (startup_path(false), startup_path(true));
-            ee_base::fs::spec::ee_fs_initialize(b"", &mut volume, &mut directory);
-            ee_base::ustring::set_startup_path(false, volume);
-            ee_base::ustring::set_startup_path(true, directory);
+            let (volume, directory) = ee_base::fs::spec::current_startup_paths();
+            ee_base::ustring::set_startup_paths(volume, directory);
             super::preferences::init_defaults();
             let loaded = world.command(|sim_world| {
                 super::preferences::load_g_prefs(world, &session.shared.graphic_effects, sim_world)

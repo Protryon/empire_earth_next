@@ -699,7 +699,7 @@ fn world_add_computers(owner: &crate::sim_world::WorldCell, w: P, _st: P, sim_wo
     let mut i: u32 = 0;
     while (i as usize) < super::state::players_len() {
         for c in 0..=16usize {
-            let col = ee_data::tables::player_color(c as usize, 0);
+            let col = crate::gamecpp::database::data().player_color(c as usize, 0);
             let pl_c = super::records::with_player(player(i, sim_world), |p| p.objects.mColor, sim_world);
             if col[0] == pl_c.red && col[1] == pl_c.green && col[2] == pl_c.blue {
                 used[c] = true;
@@ -1050,7 +1050,7 @@ pub(crate) fn start_game(
             continue;
         }
         if let Some(cp) = ee_sim::ai::CpHandle::resolve(sim_world, pl as u64) {
-            ee_sim::cp::player_game::refresh_resource_centers_in(owner, cp.player_handle().raw_u64(), sim_world);
+            ee_sim::cp::player_game::refresh_resource_centers_in(owner, cp.player_handle(), sim_world);
         } else {
             ee_sim::units::player_kind::refresh_town_groups_in(owner, pl as u64, sim_world);
         }
@@ -1065,7 +1065,7 @@ pub(crate) fn start_game(
         for i in 1..num_players(sim_world) {
             let pl = super::records::player_at(&sim_world.shared, i as usize);
             let color = super::records::with_player(pl, |p| p.objects.mColor, sim_world);
-            let idx = ee_data::tables::find_player_color(color.red, color.green, color.blue) as u32;
+            let idx = super::database::data().find_player_color([color.red, color.green, color.blue]) as u32;
             let slot = super::global_objects::opt_slot(super::records::world_options_ptr(w), (i - 1) as u32);
             super::records::edit_options_player(slot, |s| s.mColor = idx);
         }
@@ -1639,16 +1639,12 @@ pub(crate) mod direct {
         sim_world: &mut ee_sim::World,
     ) {
         #[cfg(not(test))]
-        crate::sim_world::WorldScope::outputs(sim_world).apply(|scope| {
-            let view = scope.view().expect("live scenario world");
-            crate::gamecpp::scenario_host::prepare_and_apply_pending(
-                view,
-                owner,
-                shared,
-                !crate::ui_runtime::ui_objects::in_scenario_editor(),
-                sim_world,
-            );
-        });
+        crate::gamecpp::scenario_host::prepare_and_apply_pending(
+            owner,
+            shared,
+            !crate::ui_runtime::ui_objects::in_scenario_editor(),
+            sim_world,
+        );
         #[cfg(test)]
         {
             let _ = shared;
@@ -1658,12 +1654,8 @@ pub(crate) mod direct {
     pub fn end_cinematic(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
         #[cfg(not(test))]
         {
-            let records = ee_sim::world::WorldRead::records_only(&owner.publication());
-            ee_sim::scenario::entry::end_current_cinematic(
-                owner,
-                records.view().expect("live scenario world"),
-                sim_world,
-            );
+            let header = sim_world.published().expect("live scenario world");
+            ee_sim::scenario::entry::end_current_cinematic(owner, header, sim_world);
         }
         #[cfg(test)]
         {

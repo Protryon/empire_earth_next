@@ -11,7 +11,7 @@
 
 use ee_base::random::float_to_long;
 
-use crate::sound::conductor::{ConductorError, Score};
+use crate::sound::conductor::ConductorError;
 
 /// An `EEMusicObject` handle (non-zero).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,6 +39,8 @@ const SONG_DELAY_RANGE: f32 = 120001.0;
 
 /// What the music manager asks of the C++ side. Nothing here calls back into this module.
 pub trait Host {
+    /// A loaded score of the conductor's.
+    type Score;
     // the manager's members
     fn music(&self) -> Option<Song>;
     fn set_music(&mut self, s: Option<Song>);
@@ -82,8 +84,8 @@ pub trait Host {
     fn volume(&self) -> f32;
     fn set_volume(&mut self, v: f32);
     fn stop(&mut self);
-    fn score(&mut self, id: i32) -> Option<Score>;
-    fn set_repeat_count(&mut self, s: Score, count: u32);
+    fn score(&mut self, id: i32) -> Option<Self::Score>;
+    fn set_repeat_count(&mut self, s: Self::Score, count: u32);
     fn conductor_set_intensity(&mut self, intensity: u32, immediate: bool);
     fn set_reverb_style(&mut self, reverb: [f32; 4]);
     fn play(&mut self, id: i32);

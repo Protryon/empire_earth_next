@@ -1,5 +1,44 @@
 # Classic AI campaign
 
+## Hospitals between raids
+
+Classic sends a [wounded home guard](CLASSIC_GUARD_CARE.md)
+to a nearby hospital when the town is quiet. A guard on a visit
+can still answer a defense call. In five matched encounters the
+first patients had a combined 607 HP two minutes later against
+250 without the visit. Across two sets of 16 games Classic lost
+132 fewer soldiers and 22 fewer boats, with two more land
+citizens lost. One map got substantially worse. The tests cover
+using a hospital the AI already built.
+
+## Settlement construction
+
+Classic now [checks the full foundation](CLASSIC_FOUNDATIONS.md)
+against a resource patch, including orders that waited in a queue.
+On 16 fresh maps, unfinished settlements lost at 1 HP fell from 113
+to one. Deliveries rose 4.4% and land citizen losses fell from
+1,301 to 1,062. One map accounted for 141 of those 239 lives.
+Soldier losses rose by 49, with worse military exchange value.
+
+## Upgraded soldiers
+
+Classic now [updates group membership](CLASSIC_ARMY_IDS.md) while old
+IDs still resolve. The change reduced land citizen losses from 1,072
+to 980, soldiers lost from 2,834 to 2,667 and buildings lost from
+757 to 596 across 16 openings. Individual outcomes stayed the same.
+One fewer town reached Middle. The [independent repair and recall
+tests](CLASSIC_SECOND_TOWER.md#fresh-maps-681696) on these openings
+did not earn a change to the default.
+
+## Retreat destinations and repairs
+
+On [665–680](CLASSIC_SECOND_TOWER.md#new-openings-665680), a second
+tower sometimes saved members of the first retreating group. The
+rest of town took more losses over the next 15 minutes. Keep the
+current withdrawal. Avoiding repairs near uncovered land attacks
+reduced early deaths again. A late collapse on 672 accounted for
+the overall increase in combat deaths. Retest that rule separately.
+
 ## Repair crews and metal storage
 
 On [649–664](CLASSIC_REPAIRS_AND_STORAGE.md#fresh-maps-649664),

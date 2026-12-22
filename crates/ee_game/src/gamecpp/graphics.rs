@@ -97,7 +97,8 @@ pub fn ee_gamecpp_gfx_handle_message(
     p2: P,
 ) {
     // The UI can be waiting for a pause or queue acknowledgement during
-    // an edit. Only scene changes and screenshots need the arena.
+    // an edit. Only scene changes need the arena here; a screenshot
+    // enters it for each camera move and each frame.
     match message {
         0x506 => {
             super::render_object::light_fade(owner, false, p1 as u32);
@@ -119,7 +120,7 @@ pub fn ee_gamecpp_gfx_handle_message(
             }
         }
         0x50b => crate::frame::request_redraw(),
-        0x505 => owner.command(|sim_world| screenshot(owner, g, p1, session, sim_world)),
+        0x505 => screenshot(owner, g, p1, session),
         0x501 => {}
         0x502 => {
             if let Some(state) = signals(g) {
@@ -158,13 +159,13 @@ pub fn ee_gamecpp_gfx_restore_surfaces(g: GraphicsId) -> i32 {
 }
 
 /// EEGraphics::SaveScreenShot: the capture rendered into the first free file EE###.bmp (or .jpg), or
-/// EEPostGame-M-D-Y-###.jpg for the post-game map, then the capture signalled done.
+/// EEPostGame-M-D-Y-###.jpg for the post-game map, then the capture signalled done. Call it with no World held: each
+/// frame's start reads it.
 fn screenshot(
     owner: &crate::sim_world::WorldCell,
     g: GraphicsId,
     id: usize,
     session: &ee_sim::world::game_hooks::SharedWorld,
-    sim_world: &mut ee_sim::World,
 ) {
     let Some(mut capture) = super::render_to::ScreenCapture::get(id) else { return };
     let file = super::OwnedSpec::new();
@@ -187,7 +188,7 @@ fn screenshot(
             break;
         }
     }
-    super::render_to::render_to(owner, g, &mut capture, session, sim_world);
+    super::render_to::render_to(owner, &mut capture, session, || super::render_to::render_frame(g));
     #[cfg(not(test))]
     {
         let jpg = super::global_objects::with_settings(|p| p.mTakeJPGScreenshots) || capture.post_game;

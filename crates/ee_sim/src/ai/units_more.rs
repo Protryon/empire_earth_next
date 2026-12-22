@@ -566,7 +566,7 @@ pub(super) fn lua_techs(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                     [false, true].map(|afford| {
                         crate::cp::player_game::can_produce_in(
                             edit.world,
-                            me_handle.0.raw_u64(),
+                            me_handle.0,
                             (did, first, 1),
                             afford,
                             3,
@@ -1583,7 +1583,7 @@ pub(super) fn lua_place(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                 site: site - 1,
                 units,
             };
-            Some(crate::cp::place_game::search_site(world, me_handle.0.raw_u64(), request))
+            Some(crate::cp::place_game::search_site(world, me_handle.0, request))
         })
     };
     if !admitted {
@@ -2063,7 +2063,7 @@ fn wall_path_tiles(s: StateRef, unit: u64, map: u64, ends: [[i32; 2]; 2]) -> i64
     let path = s.command().execute(|sim_world| {
         crate::astar::pm_entry::find_path(
             s.command().state().owner,
-            unit,
+            crate::ids::UnitHandle::from_u64(unit),
             map,
             from,
             to,

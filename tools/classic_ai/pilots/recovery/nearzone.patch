@@ -1,0 +1,16 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -904,12 +904,5 @@
+     if not targeted_retreat(memory) then return end
+     local x, y = view.town_x, view.town_y
+-    local hit = false
+-    for _, z in ipairs(memory.rm.danger) do
+-        if R.d2(z.x, z.y, x, y) <= (z.flee_radius2 or FLEE_RANGE * FLEE_RANGE) then
+-            hit = true
+-            break
+-        end
+-    end
+-    if not hit then return end
++    if not R.danger_at(memory, x, y) then return end
+     local town = {x = x, y = y}
+     local function safe(u)

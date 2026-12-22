@@ -207,7 +207,7 @@ pub(super) fn installed_technology(world: &crate::World, effect: &super::fields:
         let Some(epoch) = tree.epoch(i64::from(index)) else { return false };
         let Some(node) = store.tree_get(id, technology) else { return false };
         let Some(data) = store.node_data(node) else { return false };
-        if crate::tech::tree_objects::attached_player_in(world, id) != player.as_handle()
+        if crate::tech::tree_objects::attached_player_in(world, id) != Some(player.handle())
             || store.node_data(epoch).is_none_or(|d| d.fields.mID != index)
             || store.fields(epoch).mTree != Some(id)
             || store.fields(node).mTree != Some(id)
@@ -241,7 +241,7 @@ pub(super) fn installed_technology(world: &crate::World, effect: &super::fields:
 /// A queued replacement can detach the entire tree before obsolescence.
 pub(super) fn advance_technology(
     world: &mut crate::World,
-    player: u64,
+    player: Option<crate::ids::PlayerHandle>,
     source: Option<ScenarioElementId>,
     phase: TechnologyPhase,
 ) -> Option<TechnologyAction> {
@@ -304,8 +304,8 @@ fn change_technology(
     source: Option<ScenarioElementId>,
     slot: i32,
     change: TechnologyChange,
-    load_media: impl Fn(u64, i32, &mut crate::World),
-    replace_queued: impl Fn(u64, Option<crate::ids::UnitClassHandle>, &mut crate::World),
+    load_media: impl Fn(Option<crate::ids::PlayerHandle>, i32, &mut crate::World),
+    replace_queued: impl Fn(Option<crate::ids::PlayerHandle>, Option<crate::ids::UnitClassHandle>, &mut crate::World),
     sim_world: &mut crate::World,
 ) {
     let owner = scene.owner();
@@ -351,7 +351,7 @@ mod live {
                 change,
                 |handle, class, sim_world| {
                     crate::units::upgrade_media::UpgradeRequest::slot(
-                        handle,
+                        crate::ids::PlayerHandle::opt_u64(handle),
                         class as u32 as usize,
                         crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
                     )
@@ -360,7 +360,7 @@ mod live {
                 |handle, class, sim_world| {
                     crate::units::uu_body::replace_queued_technology(
                         &mut crate::units::uu_body::game::Game::for_owner(owner),
-                        handle,
+                        crate::ids::PlayerHandle::opt_u64(handle),
                         class,
                         100000,
                         sim_world,
@@ -526,25 +526,20 @@ mod tests {
             let mut p = Box::new(crate::world::Player::new());
             p.objects.mTechnologies = Some(trees[0].0);
             w.set_player(slot, p);
-            (w.player_handle(slot), source, class, trees)
+            (w.player_key(slot), source, class, trees)
         });
         let mut header = crate::world::view_tests::FakeWorld::default();
         header.rts.mNumPlayers = 2;
-        let manager = owner.update(|world| {
+        let (manager, published) = owner.update(|world| {
             header.rts.mPlayers[1] = world.player_mut(slot).unwrap().as_handle() as usize;
             let manager = world.scenario_mut().new_manager();
             header.fields.mScenarioManager = manager.to_raw() as usize;
-            let view = crate::world::WorldView::fixture(&header);
-            crate::world::game_hooks::GameSession::publish(world, view.fixture_records());
-            manager
+            (manager, header.publish_in(world))
         });
         let pending = |world: &crate::World| {
             world.scenario().manager(manager).unwrap().lists.list(ScenarioElementKind::Pending).len()
         };
-        let scene = super::super::world_views::ScenarioContext {
-            view: Some(crate::world::WorldView::fixture(&header)),
-            ..owner.scene()
-        };
+        let scene = super::super::world_views::ScenarioContext { header: Some(published), ..owner.scene() };
         owner.update(|sim_world| {
             change_technology(
                 scene,

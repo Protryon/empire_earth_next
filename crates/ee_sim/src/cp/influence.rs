@@ -14,6 +14,7 @@
 
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ids::PlayerHandle;
 use ee_base::random::float_to_long;
 
 use crate::world::{PlayerView, WorldView};
@@ -167,8 +168,8 @@ impl EeCpInfluence {
 pub fn enemy_indices(
     players: u32,
     with_first: bool,
-    me: Option<u64>,
-    slot: impl Fn(usize) -> Option<(u64, u32)>,
+    me: Option<PlayerHandle>,
+    slot: impl Fn(usize) -> Option<(PlayerHandle, u32)>,
     at_war: impl Fn(u32) -> bool,
 ) -> Option<Vec<usize>> {
     let me = me?;
@@ -194,8 +195,8 @@ pub fn world_enemies(
     enemy_indices(
         players,
         with_first,
-        me.as_ref().map(|p| p.handle()),
-        |i| world.player(i).map(|p| (p.handle(), p.id())),
+        me.as_ref().map(|p| p.key()),
+        |i| world.player(i).map(|p| (p.key(), p.id())),
         |id| me.as_ref().is_some_and(|p| p.enemy(id as usize) != 0),
     )
 }
@@ -327,10 +328,10 @@ impl EeCpInfluence {
         enemy_indices(
             self.players(),
             true,
-            Some(me.as_handle()),
+            Some(me.handle()),
             |i| {
                 let p = world.player(PlayerId::from_index(i)?)?;
-                Some((p.as_handle(), p.raw_id()))
+                Some((p.handle(), p.raw_id()))
             },
             |id| me.saved.mEnemies.get(id as usize).is_some_and(|&v| v != 0),
         )

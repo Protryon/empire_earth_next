@@ -9,6 +9,7 @@ import arrival_paths
 import game_log
 import granary_pairs
 import metal_crews
+import retreat_audit
 import worker_orders
 
 
@@ -22,7 +23,7 @@ def redirects(lines, seat, end):
                 yield ms, d
 
 
-def roster(lines, seat, ms, size, destination):
+def roster(lines, seat, ms, size, destination, *, outnumbered=True):
     """Read the specific militia order, including every accepted worker ID."""
     parts = []
     announced = False
@@ -32,14 +33,21 @@ def roster(lines, seat, ms, size, destination):
         d = game_log.kv(body)
         if not announced:
             if verb == "next.print" and body.startswith("classic_lua militia run "):
-                if (int(d["citizens"]) != size or int(d["soldiers"]) > 1 or int(d["raiders"]) <= size):
+                if int(d["citizens"]) != size or (outnumbered and
+                         (int(d["soldiers"]) > 1 or int(d["raiders"]) <= size)):
                     raise ValueError(f"wrong withdrawal at {ms}")
                 announced = True
             continue
         if verb == "next.members" and body.startswith("move "):
             parts.append((t, "move", d["ids"], tuple(map(int, d["units"].split(",")))))
         elif verb == "next.cmd" and body.startswith("move "):
-            crew = worker_orders.selection(parts, ms, "move", d)
+            if size == 1:
+                crew = [int(d["first"])]
+                if (parts or d["result"] != "ok" or d["n"] != "1"
+                        or d["ids"] != retreat_audit.fingerprint(crew)):
+                    raise ValueError(f"unconfirmed solo move at {ms}")
+            else:
+                crew = worker_orders.selection(parts, ms, "move", d)
             if len(crew) != size or destination != f'{d["a"]},{d["b"]}':
                 raise ValueError(f"wrong destination or group size at {ms}")
             return crew

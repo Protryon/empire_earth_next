@@ -1,0 +1,15 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -208,5 +208,4 @@
+         return (a * n - cx) * dx + (b * n - cy) * dy > 0
+     end
+-    if leaving(hx, hy) and ai.reach(x, y, hx, hy) then return end
+     local checked = 0
+     for _, id in ipairs(ai.units{category = "building", built = true, near = {x, y, DEFEND_RANGE}}) do
+@@ -434,5 +433,5 @@
+             print(string.format("classic_lua militia.focus at=%d,%d nearby=%d pulled=%d", x, y, nearby, #citizens))
+         end
+-        if tower and hx and #citizens > 0 and #raiders <= 64 and targeted_retreat(memory) then
++        if tower and hx and (tower.x ~= hx or tower.y ~= hy) and #citizens > 0 and #raiders <= 64 and targeted_retreat(memory) then
+             local next_tower = spare_tower(memory, citizens, raiders, victim, hx, hy)
+             if next_tower then

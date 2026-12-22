@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
-use crate::sound::conductor::{ConductorError, Score};
+use crate::sound::conductor::ConductorError;
 use crate::sound::music::{self, Host, Song};
 
 struct Fake<'g> {
@@ -28,6 +28,9 @@ struct Fake<'g> {
     player: bool,
     song_ids: BTreeMap<usize, i32>,
 }
+
+/// A score, by its id.
+struct Score(i32);
 
 fn song_label(s: Option<Song>) -> usize {
     s.map_or(0, |s| s.0)
@@ -55,6 +58,7 @@ impl<'g> Fake<'g> {
 }
 
 impl Host for Fake<'_> {
+    type Score = Score;
     fn music(&self) -> Option<Song> {
         self.music
     }
@@ -151,13 +155,13 @@ impl Host for Fake<'_> {
     }
     fn score(&mut self, id: i32) -> Option<Score> {
         match self.answer(&format!("get_score {id}")).as_str() {
-            "S" => Some(Score((id as isize + 1) as usize)),
+            "S" => Some(Score(id)),
             "none" => None,
             a => panic!("get_score {a}"),
         }
     }
     fn set_repeat_count(&mut self, s: Score, count: u32) {
-        self.print(format!("repeat S{} {count}", s.0 as isize - 1));
+        self.print(format!("repeat S{} {count}", s.0));
     }
     fn conductor_set_intensity(&mut self, intensity: u32, immediate: bool) {
         self.print(format!("intensity {intensity} {}", immediate as i32));
@@ -308,6 +312,7 @@ fn a_song_missing_for_the_epoch_stops_instead_of_crashing() {
     };
     // a host whose epoch has no songs: DoStart silences and asks to stop
     impl Host for NoSong<'_> {
+        type Score = Score;
         fn music(&self) -> Option<Song> {
             self.0.music()
         }

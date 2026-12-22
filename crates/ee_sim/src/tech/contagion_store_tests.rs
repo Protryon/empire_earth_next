@@ -15,7 +15,7 @@ fn unit_snapshot_distinguishes_a_part_from_its_complex_owner() {
     part.unit.mComplexUnit = Some(id);
     let (part_id, unit) = world.units_mut().insert(part, false);
     let snapshot = unit_in(&world, unit);
-    assert_eq!(snapshot, ContagionUnit { alive: true, complex: owner, id: 27, player: world.player_handle(pid) });
+    assert_eq!(snapshot, ContagionUnit { alive: true, complex: owner, id: 27, player: world.player_key(pid) });
     world.units_mut().get_mut(part_id).unwrap().unit.mHitPoints = 0;
     assert!(!unit_in(&world, unit).alive);
     world.units_mut().remove(part_id);

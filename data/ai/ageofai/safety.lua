@@ -168,6 +168,12 @@ end
 -- muster's rally group, memory.army.mustering; the claimed sites released through memory.eco.site_danger)
 local SPOTS = {}
 
+-- a loaded game: the raiders and the hurt spots of the last look
+function M.bind(memory)
+    local mem = memory.safety or {}
+    RAIDERS, SPOTS = mem.raiders or RAIDERS, mem.spots or SPOTS
+end
+
 function M.step(mem, memory, now)
     local army, eco = memory.army, memory.eco
     if not S.avoid_towers_citizens then
@@ -184,6 +190,7 @@ function M.step(mem, memory, now)
                 SPOTS[#SPOTS + 1] = h
             end
         end
+        mem.raiders, mem.spots = RAIDERS, SPOTS
         -- those sent back or fled earlier are released once their time is up
         local release = {}
         for _, id in ipairs(ai.keys(mem.sent_back)) do

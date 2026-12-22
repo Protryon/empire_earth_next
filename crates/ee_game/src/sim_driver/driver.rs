@@ -1317,8 +1317,7 @@ impl Driver {
     fn switches(&self) -> EeSimDriverSwitches {
         let o = self.opt();
         EeSimDriverSwitches {
-            seed_set: i32::from(o.load_save.is_empty()),
-            seed: o.seed as u32,
+            seed: o.load_save.is_empty().then_some(o.seed as u32),
             port_offset: if o.port_offset >= 0 { o.port_offset as i32 } else { -1 },
             scenario_dialogs: !o.scenario.is_empty() || !o.campaign.is_empty(),
         }

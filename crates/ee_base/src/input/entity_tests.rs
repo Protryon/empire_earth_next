@@ -10,12 +10,15 @@ fn system_keyboard_and_mouse_entities() {
     system::initialize(false, None, 250);
     let k = system::keyboard().unwrap();
     let m = system::mouse().unwrap();
-    assert_eq!(keyboard_lock().as_ref().map(|kb| kb.kind(0xe1)), Some(KeyKind::Extended(0x2a, 0x36)));
+    assert_eq!(with_keyboard(|kb| kb.kind(0xe1)), Some(KeyKind::Extended(0x2a, 0x36)));
     let shift = Entity::key(ScanCode(0xe1)).unwrap().unwrap();
     assert_eq!(shift, Entity::Key(0xe1));
     assert_eq!(Entity::key(ScanCode(0)), Ok(None));
     assert_eq!(Entity::key(ScanCode(300)), Err(InputError::BeyondEnd));
-    assert_eq!(shift.name(keyboard_lock().as_ref()).unwrap(), b"SHIFT key (left) and SHIFT key (right)");
+    assert_eq!(
+        with_keyboard(|kb| shift.name(Some(kb)).unwrap().to_vec()).unwrap(),
+        b"SHIFT key (left) and SHIFT key (right)"
+    );
     k.resume_at(0);
     system::handle_event(DeviceEvent::Key { scan_code: 0x36, down: true });
     k.refresh_at(10);

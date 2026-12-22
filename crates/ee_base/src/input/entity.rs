@@ -3,7 +3,7 @@
 
 use super::devices::{ButtonChange, Keyboard, Mouse, MOUSE_ENTITY_COUNT};
 use super::hotkey::{HotKeyEvent, ScanCode};
-use super::system::{keyboard_lock, mouse_lock};
+use super::system::{with_keyboard, with_mouse};
 use super::InputError;
 
 /// A keyboard key by its `DIK_*` scan code (0xe0..=0xe2 the either-side Control, Shift and Alt), or a mouse entity
@@ -22,16 +22,13 @@ impl Entity {
     /// `gISKeyboard->GetEntity(scan)`: the system keyboard's key with that scan code (`None` for a code without a
     /// key). A code past the table, or no system keyboard, is an error.
     pub fn key(scan: ScanCode) -> Result<Option<Entity>, InputError> {
-        let present = keyboard_lock().as_ref().ok_or(InputError::BeyondEnd)?.entity(scan.0)?;
+        let present = with_keyboard(|k| k.entity(scan.0)).ok_or(InputError::BeyondEnd)??;
         Ok(present.then_some(Entity::Key(scan.0 as u8)))
     }
 
     /// `gISMouse->GetEntity(index)`: the system mouse's axis or button (`None` without a mouse or past the table).
     pub fn mouse(index: u32) -> Option<Entity> {
-        if mouse_lock().is_none() {
-            return None;
-        }
-        Mouse::entity(index).ok()?.then_some(Entity::Mouse(index as u8))
+        with_mouse(|_| Mouse::entity(index))?.ok()?.then_some(Entity::Mouse(index as u8))
     }
 
     /// `GetIndex`: a key's scan code or a mouse entity's index.
@@ -61,9 +58,10 @@ impl Entity {
 
     fn read<T: Default>(self, key: impl FnOnce(&Keyboard, usize) -> T, button: impl FnOnce(&Mouse, usize) -> T) -> T {
         match self {
-            Entity::Key(i) => keyboard_lock().as_ref().map(|k| key(k, usize::from(i))).unwrap_or_default(),
-            Entity::Mouse(i) => mouse_lock().as_ref().map(|m| button(m, usize::from(i))).unwrap_or_default(),
+            Entity::Key(i) => with_keyboard(|k| key(k, usize::from(i))),
+            Entity::Mouse(i) => with_mouse(|m| button(m, usize::from(i))),
         }
+        .unwrap_or_default()
     }
 
     /// `GetValue`: a key or button 1 held, 0 not; an axis its motion since the last refresh.
@@ -109,9 +107,11 @@ impl Entity {
 /// `GetHotKeyName` of a shortcut: "Ctrl + Shift + A" from its modifiers' and key's names, copied under one keyboard
 /// lock so a keyboard replacement cannot change a name mid-copy. Empty when the key has no name.
 pub fn shortcut_name(modifiers: [Option<Entity>; 3], key: Option<Entity>) -> Vec<u8> {
-    let keyboard = keyboard_lock();
-    let name = |entity: Option<Entity>| entity?.name(keyboard.as_ref());
-    super::hotkey::hot_key_name(modifiers.map(name), name(key).unwrap_or_default())
+    let of = |keyboard: Option<&Keyboard>| {
+        let name = |entity: Option<Entity>| entity?.name(keyboard);
+        super::hotkey::hot_key_name(modifiers.map(name), name(key).unwrap_or_default())
+    };
+    with_keyboard(|keyboard| of(Some(keyboard))).unwrap_or_else(|| of(None))
 }
 
 #[cfg(test)]

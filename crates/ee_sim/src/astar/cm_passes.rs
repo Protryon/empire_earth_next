@@ -33,6 +33,7 @@ use crate::astar::search_note::{CaptureRun, TAG_TILE_RUN};
 use crate::astar::storage::AStarRect;
 use crate::astar::tile_kind::EeTileUnit;
 use crate::astar::world_view::EeAStarWorldView;
+use crate::ids::UnitHandle;
 use crate::world::{TileView, UnitView};
 
 // the kinds (ee/EEAIKindIDs.h)
@@ -2037,7 +2038,7 @@ pub(crate) fn unregister_player_area(world: &mut crate::World, handle: u64) {
 }
 
 /// Update the installed forest after the departing tree has stopped supplying wood.
-pub(crate) fn remove_player_forest_tile(world: &mut crate::World, unit: u64) {
+pub(crate) fn remove_player_forest_tile(world: &mut crate::World, unit: Option<UnitHandle>) {
     Cm::edit_terrain(world, |world, cm| cm_queries::remove_forest_tile(world, cm.rec_mut(), unit))
         .expect("installed continent manager");
 }

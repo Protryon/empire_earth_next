@@ -178,7 +178,7 @@ pub const UNITS_LIMITS: EeAiUnitsLimits = EeAiUnitsLimits {
     max_remembered: units_state::MAX_REMEMBERED as i32,
     max_trades: units_state::MAX_TRADES as i32,
     event_kind_min: units_state::EV_ATTACKED,
-    event_kind_max: units_state::EV_CONVERTED,
+    event_kind_max: units_state::EV_FLARE,
 };
 
 /// A computer player's blocks: `[block][bytes]`. What reads writes bytes that read to the same.

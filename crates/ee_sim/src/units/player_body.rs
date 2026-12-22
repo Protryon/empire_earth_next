@@ -850,7 +850,7 @@ impl RepairRecords for crate::World {
 #[must_use]
 pub struct RosterRepair {
     version: (u32, u32),
-    deferred: Option<Vec<(u64, i32)>>,
+    deferred: Option<Vec<(crate::ids::PlayerHandle, i32)>>,
 }
 
 impl RosterRepair {
@@ -1217,8 +1217,8 @@ pub(super) trait MapRules {
 impl MapRules for crate::World {
     fn is_local(&mut self, player: u64) -> bool {
         let participant = self.player_by_handle(player).map(crate::world::PlayerView::from_player);
-        let publication = crate::world::view::WorldPublication::for_player(participant).read();
-        publication.view().and_then(|view| view.current_player_handle()) == Some(player)
+        let publication = crate::world::view::WorldPublication::for_player(participant);
+        publication.view_in(self).and_then(|view| view.current_player_handle()) == Some(player)
     }
     fn restrict_docks(&mut self, player: u64, dock: Dock) -> bool {
         let forbidden = super::rec::order_map(self).is_some_and(|map| match dock {
@@ -1818,7 +1818,8 @@ pub mod game {
 
         pub fn advance(&mut self, world: &mut crate::World) -> RepairStep<'_, 'a> {
             if matches!(self.links.phase, LinkPhase::Units(0)) {
-                self.computer = crate::cp::player_game::computer_context(world, self.links.player);
+                self.computer = crate::ids::PlayerHandle::from_u64(self.links.player)
+                    .and_then(|player| crate::cp::player_game::computer_context(world, player));
                 if let Some(ctx) = &mut self.computer {
                     ctx.capture = ctx.session.recording.active();
                 }
@@ -1993,10 +1994,11 @@ pub mod game {
             FinishReset { handle: player, target: ResetTarget::Controller(kind), bind_tree: named }.finish(world);
             let mut warnings = crate::ai::personality::Warnings::default();
             if kind == NewKind::Computer {
+                let seat = crate::ids::PlayerHandle::from_u64(player).expect("registered player");
                 if let Some(level) = difficulty {
-                    crate::cp::player_game::construct_at_difficulty(world, player, &mut warnings, level);
+                    crate::cp::player_game::construct_at_difficulty(world, seat, &mut warnings, level);
                 } else {
-                    crate::cp::player_game::construct_in(world, player, &mut warnings);
+                    crate::cp::player_game::construct_in(world, seat, &mut warnings);
                 }
             }
             Break(Constructed { player, warnings })

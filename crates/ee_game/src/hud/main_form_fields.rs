@@ -252,18 +252,9 @@ mod tests {
 
     #[test]
     fn graphics_thread_polls_the_hud_timer_started_on_the_ui_thread() {
-        use ee_base::time::{Clock, TimePoll, TimeState, TimeUnit};
-        struct Millis(u32);
-        impl Clock for Millis {
-            fn counter_frequency(&self) -> i64 {
-                0
-            }
-            fn counter_ticks(&self) -> i64 {
-                unreachable!()
-            }
-            fn milliseconds(&self) -> u32 {
-                self.0
-            }
+        /// The counter at `ms` milliseconds.
+        fn at(ms: i64) -> i64 {
+            ms * ee_base::plat_core::time::COUNTER_FREQUENCY / 1000
         }
         let form = crate::ui_runtime::world_form::register_hud(
             crate::ui_runtime::world_form::FormSpec { form_id: crate::iced_ui::FORM_MAIN_GAME, ..Default::default() },
@@ -271,20 +262,20 @@ mod tests {
             Default::default(),
         );
         let address = form.get();
-        let time = TimeState::new();
         with_poll(address, |slot| {
             assert!(slot.is_none());
-            *slot = Some(TimePoll::new(&time, &Millis(10), 200, TimeUnit::Milliseconds, true));
+            slot.insert(ee_base::time::TimePoll::new(200)).start_at(at(10));
         })
         .unwrap();
         std::thread::scope(|s| {
             s.spawn(|| {
                 for (now, expected) in [(209, 0), (210, 1), (610, 2)] {
-                    assert_eq!(with_poll(address, |p| p.as_mut().unwrap().poll(&time, &Millis(now))), Some(expected));
+                    assert_eq!(with_poll(address, |p| p.as_mut().unwrap().poll_at(at(now))), Some(expected));
                 }
             });
         });
-        assert_eq!(with_poll(address, |p| p.unwrap().start_time), Some(610));
+        assert_eq!(with_poll(address, |p| p.as_mut().unwrap().poll_at(at(809))), Some(0));
+        assert_eq!(with_poll(address, |p| p.as_mut().unwrap().poll_at(at(810))), Some(1));
         crate::ui_runtime::world_form::get(form).unwrap().unregister();
         remove_objects(address);
         assert!(with_poll(address, |_| ()).is_none());

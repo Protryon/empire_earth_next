@@ -539,7 +539,7 @@ impl PlayerIdentity {
     }
 
     pub(crate) fn rgb(&self) -> [f32; 3] {
-        ee_data::tables::player_color(self.color as usize, 0)
+        crate::gamecpp::database::data().player_color(self.color as usize, 0)
     }
 
     pub(crate) fn name_row(id: u32) -> Option<usize> {

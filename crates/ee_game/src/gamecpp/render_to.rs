@@ -6,7 +6,10 @@
 //!
 //! Only a game with a window runs this (a screenshot, the post-game map); no gate reaches the post-game map.
 
+use super::camera_io::CameraIoHost;
+use crate::frame::FrameGuard;
 use crate::rts::graphics::GraphicsId;
+use crate::sim_world::{WorldCell, WorldScope};
 use ee_base::ts::Event;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -18,6 +21,7 @@ use ee_render::dx7::api::SurfaceDescription;
 use ee_render::ge::cppobj::HeldSurface;
 #[cfg(not(test))]
 use ee_render::ge::cppobj::SurfaceShell;
+use ee_sim::world::game_hooks::SharedWorld;
 
 /// RenderTo's constants (the unit's .rdata: the free camera's capture rectangle, scaled by 0.64; the floats widened)
 const RT_CAPTURE_LEFT: f32 = 0.0;
@@ -48,12 +52,12 @@ fn solve_for_z(line: &Ge3DLine, z: f32, point: &mut Ge3DPoint) {
     }
 }
 
-fn world_transformation(sim_world: &ee_sim::World) -> GeTransformation {
-    crate::gamecpp::records::world_rts(&sim_world.shared).mTransformation
+fn world_transformation(shared: &SharedWorld) -> GeTransformation {
+    crate::gamecpp::records::world_rts(shared).mTransformation
 }
 
-fn world_line(sim_world: &ee_sim::World) -> Ge3DLine {
-    crate::gamecpp::records::world_rts(&sim_world.shared).mLine
+fn world_line(shared: &SharedWorld) -> Ge3DLine {
+    crate::gamecpp::records::world_rts(shared).mLine
 }
 
 /// A viewport belongs to the rasterizer. A tiled capture instead receives one
@@ -193,25 +197,44 @@ fn ortho_rectangle() -> GeRectangle {
     super::rast::game_viewport().orthographic_rectangle
 }
 
-fn camera_changed(
-    owner: &crate::sim_world::WorldCell,
-    session: &ee_sim::world::game_hooks::SharedWorld,
-    sim_world: &mut ee_sim::World,
+/// One camera move in its own edit of the World: `change`, SetChanged, Update(0).
+fn move_camera(
+    owner: &WorldCell,
+    session: &SharedWorld,
+    change: impl FnOnce(&mut CameraIoHost<'_>, &mut ee_sim::World),
 ) {
-    super::camera_io::CameraIoHost::new(sim_world.shared.clone(), owner, &owner.camera).set_changed();
-    super::camera_host::update(owner, session, 0., sim_world);
+    owner.command(|sim_world| {
+        let mut camera = CameraIoHost::new(sim_world.shared.clone(), owner, &owner.camera);
+        change(&mut camera, sim_world);
+        camera.set_changed();
+        super::camera_host::update(owner, session, 0., sim_world);
+    });
 }
 
 /// SetLocation(location, false, true), SetChanged, Update(0).
-fn camera_to(
-    owner: &crate::sim_world::WorldCell,
-    session: &ee_sim::world::game_hooks::SharedWorld,
-    location: Ge3DPoint,
-    sim_world: &mut ee_sim::World,
-) {
-    super::camera_io::CameraIoHost::new(sim_world.shared.clone(), owner, &owner.camera)
-        .set_location(location, false, true, sim_world);
-    camera_changed(owner, session, sim_world);
+fn camera_to(owner: &WorldCell, session: &SharedWorld, location: Ge3DPoint) {
+    move_camera(owner, session, |camera, sim_world| camera.set_location(location, false, true, sim_world));
+}
+
+/// The World's gate and the frame's lock held together over the tiles of a map, so that nothing moves between them.
+/// The gate alone keeps the other threads out: the World itself is not borrowed, and every frame and camera move
+/// enters it. Another thread may hold either lock while it waits for the other, so this one never does.
+struct TileGuards {
+    _gate: WorldScope<'static>,
+    _frame: FrameGuard,
+}
+
+impl TileGuards {
+    fn hold() -> Self {
+        loop {
+            let gate = WorldScope::write_guard();
+            if let Some(frame) = FrameGuard::try_hold() {
+                return Self { _gate: gate, _frame: frame };
+            }
+            drop(gate);
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
 }
 
 fn width_of(r: &GeRectangle) -> f32 {
@@ -236,25 +259,27 @@ pub fn post_queue_barrier_and_wait(g: Option<GraphicsId>) {
     let _ = g;
 }
 
-/// `Render(false, false)`: one frame without the mouse pointer or the flip.
-fn render_frame(g: GraphicsId) {
+/// `Render(false, false)`: one frame without the mouse pointer or the flip, tried again while another thread has the
+/// World or the frame's lock.
+pub(crate) fn render_frame(g: GraphicsId) {
     #[cfg(not(test))]
-    crate::rts::graphics::render_direct(g, false, false);
+    while !crate::rts::graphics::render_direct(g, false, false) {
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
     #[cfg(test)]
     let _ = g;
 }
 
-/// EEGraphics::RenderTo (its member forwards here).
+/// EEGraphics::RenderTo (its member forwards here); `frame` draws one ([`render_frame`]). Call it with no World held.
 #[cfg_attr(test, allow(unused_assignments))]
 pub(crate) fn render_to(
-    owner: &crate::sim_world::WorldCell,
-    g: GraphicsId,
+    owner: &WorldCell,
     capture: &mut ScreenCapture,
-    session: &ee_sim::world::game_hooks::SharedWorld,
-    sim_world: &mut ee_sim::World,
+    session: &SharedWorld,
+    mut frame: impl FnMut(),
 ) {
     let targets = &owner.camera;
-    let mut camera = super::camera_io::CameraIoHost::new(sim_world.shared.clone(), owner, targets);
+    let tiles = (capture.width != -1).then(TileGuards::hold);
     let the_zoom = targets.zoom();
     let screen = super::global_objects::with_settings(|p| p.mScreenID) as i64;
     let saved_orthographic_view = super::orthographic();
@@ -262,13 +287,12 @@ pub(crate) fn render_to(
     let mut column: i32 = 0;
     let counted_own_frames = targets.counts_own_frames();
 
-    super::world_read_lock(true);
     targets.set_counts_own_frames(true);
     if capture.width == -1 {
-        render_frame(g);
+        frame();
         capture.surface = CaptureSurface::Viewport(screen as u32);
     } else {
-        let saved_location = camera.location();
+        let saved_location = CameraIoHost::new(owner.shared(), owner, targets).location();
         let saved_view = super::rast::game_viewport().view_rectangle;
         let saved_orthographic = ortho_rectangle();
         let mut source = GeRectangle::default();
@@ -287,32 +311,34 @@ pub(crate) fn render_to(
         }
         super::global_objects::with_settings_mut(|p| p.mB5D6 = true);
         super::rast::publish_projection(targets, &super::rast::game_viewport());
-        camera.set_zoom(1.0, sim_world);
-        camera_changed(owner, session, sim_world);
-        let mut transformation = world_transformation(sim_world);
+        move_camera(owner, session, |camera, sim_world| camera.set_zoom(1.0, sim_world));
+        let mut transformation = world_transformation(session);
         let orientation = transformation.orientation();
         let cos = um_cos(1.570_796_4_f32 - orientation.pitch * -1.0f32) as f64;
-        let map = super::map::rts(super::map::map_in(sim_world), sim_world);
-        let aspect = map.mL195610 as f64 / map.mL195614 as f64;
+        let (map_width, map_height) = owner.command(|sim_world| {
+            let map = super::map::rts(super::map::map_in(sim_world), sim_world);
+            (map.mL195610, map.mL195614)
+        });
+        let aspect = map_width as f64 / map_height as f64;
         if aspect > RT_ONE {
             capture.width = (capture.width as f64 / (aspect * cos)) as i32;
         }
         let view = ortho_rectangle();
         let mut view_width = width_of(&view) as f64;
         let mut view_height = height_of(&view) as f64;
-        let the_map_height = map.mL195614 as f64;
+        let the_map_height = map_height as f64;
         let mut ratio = capture.width as f64 / the_map_height;
         let mut tile_width = ratio * view_width * RT_TILE_FACTOR;
         let mut tile_height = tile_width * cos;
         while tile_width > window_width as f64 || (window_height as f64) < tile_height {
-            if targets.zoom() <= 0.0 {
+            let zoom = if targets.zoom() <= 0.0 {
                 capture.width /= 2;
                 ratio = capture.width as f64 / the_map_height;
-                camera.set_zoom(1.0, sim_world);
+                1.0
             } else {
-                camera.set_zoom(targets.zoom() - 0.1f32, sim_world);
-            }
-            camera_changed(owner, session, sim_world);
+                targets.zoom() - 0.1f32
+            };
+            move_camera(owner, session, |camera, sim_world| camera.set_zoom(zoom, sim_world));
             let view = ortho_rectangle();
             view_width = width_of(&view) as f64;
             view_height = height_of(&view) as f64;
@@ -353,27 +379,29 @@ pub(crate) fn render_to(
         super::viewport_set_view_rect(targets, &source);
         let mut destination = GeRectangle { bottom: tile_height_f, left: 0.0, right: tile_width_f, top: 0.0 };
 
-        let front = crate::gamecpp::map::terrain_in(sim_world).planes()[0];
-        let left = crate::gamecpp::map::terrain_in(sim_world).planes()[2];
+        let (front, left) = owner.command(|sim_world| {
+            let planes = crate::gamecpp::map::terrain_in(sim_world).planes();
+            (planes[0], planes[2])
+        });
         // GE3DLine's default: the origin, along +x (kept when the planes are parallel)
         let corner = left.intersects(&front).unwrap_or(Ge3DLine {
             start: Ge3DPoint::default(),
             direction: ee_base::math::types::GeVector { x: 1.0, y: 0.0, z: 0.0 },
         });
         let mut location = Ge3DPoint { x: corner.start.x, y: corner.start.y, z: 0.0 };
-        camera_to(owner, session, location, sim_world);
+        camera_to(owner, session, location);
 
-        transformation = world_transformation(sim_world);
+        transformation = world_transformation(session);
         let mut row_step = Ge3DPoint {
             x: (view_width * RT_HALF) as f32,
             y: 0.0,
             z: (super::rast::game_viewport().y_clipping_plane as f64 * view_height * RT_MINUS_HALF) as f32,
         };
         location = transformation.apply_point(row_step);
-        let mut line = world_line(sim_world);
+        let mut line = world_line(session);
         line.start = location;
         solve_for_z(&line, 0.0, &mut location);
-        camera_to(owner, session, location, sim_world);
+        camera_to(owner, session, location);
 
         let columns = um_ceil(description.mWidth as f32 / tile_width_f) as f32 as i32;
         let rows = um_ceil(description.mHeight as f32 / tile_height_f) as f32 as i32;
@@ -383,7 +411,7 @@ pub(crate) fn render_to(
                 targets.set_scene_current(false);
                 targets.set_following(false);
                 targets.set_lists_current(false);
-                render_frame(g);
+                frame();
                 if destination.bottom > description.mHeight as f32 {
                     destination.bottom = description.mHeight as f32;
                 }
@@ -403,12 +431,12 @@ pub(crate) fn render_to(
                 column += 1;
                 destination.left = (column as f64 * tile_width) as f32;
                 destination.right = ((column + 1) as f64 * tile_width) as f32;
-                transformation = world_transformation(sim_world);
+                transformation = world_transformation(session);
                 location = transformation.apply_point(column_step);
-                line = world_line(sim_world);
+                line = world_line(session);
                 line.start = location;
                 solve_for_z(&line, 0.0, &mut location);
-                camera_to(owner, session, location, sim_world);
+                camera_to(owner, session, location);
                 if column + 1 == columns && fraction_x > RT_EPSILON {
                     source.right = (fraction_x * tile_width) as f32;
                 }
@@ -427,20 +455,20 @@ pub(crate) fn render_to(
             if row + 1 == rows && fraction_y > RT_EPSILON {
                 source.bottom = (fraction_y * tile_height) as f32;
             }
-            line = world_line(sim_world);
+            line = world_line(session);
             line.start = corner.start;
             solve_for_z(&line, 0.0, &mut location);
-            camera_to(owner, session, location, sim_world);
+            camera_to(owner, session, location);
             row_step.z = (super::rast::game_viewport().y_clipping_plane as f64
                 * (row as f64 + RT_HALF)
                 * view_height
                 * RT_MINUS_ONE) as f32;
-            transformation = world_transformation(sim_world);
+            transformation = world_transformation(session);
             location = transformation.apply_point(row_step);
-            line = world_line(sim_world);
+            line = world_line(session);
             line.start = location;
             solve_for_z(&line, 0.0, &mut location);
-            camera_to(owner, session, location, sim_world);
+            camera_to(owner, session, location);
             if row >= rows {
                 break;
             }
@@ -450,15 +478,16 @@ pub(crate) fn render_to(
         super::gfxops_direct::set_viewport_ortho_rect(targets, &saved_orthographic);
         super::global_objects::with_settings_mut(|p| p.mB5D6 = saved_orthographic_view);
         super::rast::publish_projection(targets, &super::rast::game_viewport());
-        camera.set_zoom(the_zoom, sim_world);
-        camera.set_location(saved_location, false, true, sim_world);
-        camera_changed(owner, session, sim_world);
+        move_camera(owner, session, |camera, sim_world| {
+            camera.set_zoom(the_zoom, sim_world);
+            camera.set_location(saved_location, false, true, sim_world);
+        });
     }
     targets.set_scene_current(false);
     targets.set_following(false);
     targets.set_lists_current(false);
     targets.set_counts_own_frames(counted_own_frames);
-    super::world_read_lock(false);
+    drop(tiles);
 }
 
 #[cfg(test)]
@@ -489,6 +518,38 @@ mod tests {
         worker.join().unwrap();
         assert!(ScreenCapture::get(id).is_none());
         assert!(event.upgrade().is_none());
+    }
+
+    #[test]
+    fn a_capture_draws_with_the_world_free() {
+        let owner = WorldCell::isolated();
+        let id = ScreenCapture::request(-1);
+        let mut capture = ScreenCapture::get(id).unwrap();
+        let mut frames = 0;
+        render_to(&owner, &mut capture, &owner.shared(), || {
+            // a frame's start reads the World: an outer borrow or a held gate here would panic or shut others out
+            owner.inspect(std::panic::Location::caller(), |_| ());
+            assert!(!crate::sim_world::is_locked_on_current_thread());
+            frames += 1;
+        });
+        assert_eq!(frames, 1);
+        assert!(matches!(capture.surface, CaptureSurface::Viewport(_)));
+        ScreenCapture::remove(id);
+    }
+
+    #[test]
+    fn a_maps_tiles_keep_the_locks_but_leave_the_world_unborrowed() {
+        let _alone = crate::frame::LOCK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        let owner = WorldCell::isolated();
+        let guards = TileGuards::hold();
+        assert!(!std::thread::spawn(|| FrameGuard::try_hold().is_some()).join().unwrap());
+        owner.command(|_| ());
+        owner.inspect(std::panic::Location::caller(), |_| ());
+        // a frame takes and gives back both locks inside
+        let frame = FrameGuard::try_hold().unwrap();
+        drop(frame);
+        drop(guards);
+        assert!(!crate::sim_world::is_locked_on_current_thread());
     }
 
     #[test]

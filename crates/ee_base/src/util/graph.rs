@@ -12,8 +12,6 @@
 //! sorted by x then y (a total order: the sort's result is unique), `RemoveDataPoint`/`RemoveSeries` leaving the
 //! range as it was, and `CombineGraph`'s value lookup with the round 1 fix (the found point's value is kept).
 
-#![deny(unsafe_op_in_unsafe_fn)]
-
 /// `0x7fffffff`: the minimum of an empty range.
 const EMPTY_MIN: i32 = 0x7fff_ffff;
 /// `INT32_MIN` (0x80000000 in the 32-bit original): the maximum of an empty range.

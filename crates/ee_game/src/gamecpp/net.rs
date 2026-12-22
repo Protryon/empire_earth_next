@@ -212,6 +212,10 @@ impl Net {
         // No server (a client, no session, or a freed server): every field reads 0.
         self.server.and_then(|s| s.get(f)).unwrap_or(0)
     }
+    /// Whether this machine's server could not take its ports. It has no threads then, so it answers no message.
+    pub fn is_unpublished_server(self) -> bool {
+        self.is_server() && self.sv_get(EeNetSvGet::GameWasPublished) == 0
+    }
     /// The server's field setters (SetGameState, StartPing, StopPing, SetCurrentPhysicsTick, ...); nothing
     /// without a server.
     pub fn sv_set(self, f: EeNetSvSet, value: u32) {

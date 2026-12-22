@@ -334,3 +334,39 @@ standstore shorecover +
 guardstore shorecover +
 plangold goldretry +
 plantrace oretrace +
+surgewatch - militia@d75ce8945f +frontwatch +stepwatch
+secondpost - militia@d75ce8945f +
+closepost secondpost +
+postwatch secondpost +
+refugepair secondpost civ@f2a454d330 +fixwatch +fixfire +fixguard +shorecover
+firstbell secondpost +
+bellwatch firstbell +
+bellreach firstbell +
+drytower secondpost +
+drydrop drytower +
+nearzone drytower +
+drywatch nearzone +
+drysolo - militia@d75ce8945f +drytower
+rosterwatch - army@f6357610ca +
+keepup - army@f6357610ca +
+keeptrace keepup +
+keepbuilder - econ@f6357610ca +
+builderwatch keepbuilder +
+buildertrace keepbuilder +
+square - econ@f6357610ca +
+squaretrace square +
+squarewatch squaretrace +
+latesquare square +
+queueclear square build@f6357610ca +
+squarestaff square +
+clinicwatch - army@f6357610ca +
+guardrest - army@f6357610ca +
+wardline - army@f6357610ca +
+wardwatch wardline +
+wardstamp wardline +
+wardstampwatch wardstamp +
+clinicidwatch wardstampwatch +
+fieldcare keepup +
+fieldoffer fieldcare +
+homecare keepup +
+criticalcare homecare +

@@ -263,12 +263,13 @@ pub(crate) fn lobby_load<C: Cpp + ?Sized>(
         }
         LobbyLoad::Start => {
             let header = c.header_new(sim_world);
-            c.ll_check_clear();
-            let r = if c.ll_open_check(Text::of(file), Text::of(directory)).is_err() {
-                EE_SCREENS_LE_LOAD_NOT_FOUND
-            } else {
-                let spec = c.ll_check_file();
-                ll_check(c, header, spec, None, sim_world)
+            let r = match c.ll_open_check(Text::of(file), Text::of(directory)) {
+                Err(_) => EE_SCREENS_LE_LOAD_NOT_FOUND,
+                Ok(spec) => {
+                    let r = ll_check(c, header, spec, None, sim_world);
+                    c.spec_delete(spec);
+                    r
+                }
             };
             c.header_delete(header);
             r
@@ -289,23 +290,12 @@ fn ll_check<C: Cpp + ?Sized>(
     if c.header_load(header, spec, sim_world) != 0 {
         return EE_SCREENS_LE_LOAD_READ_ERROR;
     }
-    c.ll_options_from_header(header, sim_world);
-    c.ll_missing_clear();
-    let matched = match load_type {
-        None => c.ll_check_start(header, sim_world),
-        Some(t) => {
-            c.ll_current_from_game(sim_world);
-            c.ll_current_load_type(t, sim_world);
-            c.ll_check_load(header, sim_world)
-        }
-    };
-    if matched {
+    let mut problems = Vec::new();
+    c.ll_problems(header, load_type, &mut problems, sim_world);
+    if problems.is_empty() {
         return EE_SCREENS_LE_LOAD_OK;
     }
-    c.lobby_missing_clear();
-    for i in 0..c.ll_missing_count() {
-        c.lobby_missing_add(i);
-    }
+    c.lobby_missing_set(&problems);
     EE_SCREENS_LE_LOAD_MISMATCH
 }
 
@@ -478,16 +468,16 @@ mod tests {
         f.answer("ll_open_lobby", &[1]);
         assert_eq!(lobby_load(&mut f, b"a", b"b", LobbyLoad::Lobby(2), sim_world), EE_SCREENS_LE_LOAD_NOT_FOUND);
         let mut f = Fake::default();
-        f.answer("lobby_header", &[0x70]).answer("lobby_file", &[0x80]).answer("ll_missing_count", &[2]);
+        f.answer("lobby_header", &[0x70]).answer("lobby_file", &[0x80]);
+        f.text("ll_problems", b"a").text("ll_problems", b"b");
         assert_eq!(lobby_load(&mut f, b"a", b"b", LobbyLoad::Lobby(2), sim_world), EE_SCREENS_LE_LOAD_MISMATCH);
         let calls = f.calls();
-        assert!(calls.contains("header_load(112, FileHandle(128))\nll_options_from_header(112)\nll_missing_clear()"));
-        assert!(calls.contains("ll_current_load_type(2)\nll_check_load(112)\nlobby_missing_clear()"));
-        assert!(calls.ends_with("lobby_missing_add(0)\nlobby_missing_add(1)"));
+        assert!(calls.contains("header_load(112, FileHandle(128))\nll_problems(112, Some(2), []"), "{calls}");
+        assert!(calls.ends_with("lobby_missing_set([[97], [98]])"), "{calls}");
         let mut f = Fake::default();
-        f.answer("header_new", &[0x90]).answer("ll_check_file", &[0x91]).answer("ll_check_start", &[1]);
+        f.answer("header_new", &[0x90]).answer("ll_open_check", &[0x91]);
         assert_eq!(lobby_load(&mut f, b"a", b"b", LobbyLoad::Start, sim_world), EE_SCREENS_LE_LOAD_OK);
-        assert!(f.calls().ends_with("ll_check_start(144)\nheader_delete(144)"));
+        assert!(f.calls().ends_with("ll_problems(144, None, [])\nspec_delete(FileHandle(145))\nheader_delete(144)"));
         let mut f = Fake::default();
         f.answer("header_new", &[0x90]).answer("header_load", &[1]);
         assert_eq!(lobby_load(&mut f, b"a", b"b", LobbyLoad::Start, sim_world), EE_SCREENS_LE_LOAD_READ_ERROR);

@@ -443,10 +443,53 @@ impl PlayerKey for usize {
     }
 }
 
+/// What a unit lookup takes: a handle, a handle that may be missing, or the integer that code not yet converted
+/// passes on. The integer form goes with the last `unit: u64`. A handle outlives its unit and then finds nothing.
+pub trait UnitHandleKey: Copy {
+    fn key(self) -> Option<UnitHandle>;
+}
+
+impl UnitHandleKey for UnitHandle {
+    #[inline]
+    fn key(self) -> Option<UnitHandle> {
+        Some(self)
+    }
+}
+
+impl UnitHandleKey for Option<UnitHandle> {
+    #[inline]
+    fn key(self) -> Option<UnitHandle> {
+        self
+    }
+}
+
+impl UnitHandleKey for u64 {
+    #[inline]
+    fn key(self) -> Option<UnitHandle> {
+        UnitHandle::from_u64(self)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::BTreeSet;
+
+    /// Lists sorted by a unit's handle keep the order they had as `u64`, where 0 was "no unit".
+    #[test]
+    fn unit_handles_sort_as_their_numbers() {
+        let raw = [0, 1, 2, 9, 10, 0x1000, u64::from(u32::MAX), u64::from(u32::MAX) + 1, 1 << 63, u64::MAX];
+        for a in raw {
+            for b in raw {
+                let [x, y] = [a, b].map(UnitHandle::from_u64);
+                assert_eq!(x.cmp(&y), a.cmp(&b), "{a} and {b}");
+                if let (Some(x), Some(y)) = (x, y) {
+                    assert_eq!(x.cmp(&y), a.cmp(&b), "{a} and {b}");
+                }
+                assert_eq!(UnitHandle::opt_u64(x), a);
+            }
+        }
+    }
 
     #[test]
     fn class_id_round_trips() {

@@ -140,11 +140,17 @@ impl UpgradeRequest<'_> {
     pub fn validate(
         self,
         world: &crate::World,
-        requester: u64,
-        local: u64,
+        requester: Option<crate::ids::PlayerHandle>,
+        local: Option<crate::ids::PlayerHandle>,
         rules: RequestRules,
     ) -> Result<i32, crate::units::player_objects::CivRefusal> {
-        let refuse = || crate::units::player_objects::CivRefusal::snapshot(world, requester, local);
+        let refuse = || {
+            crate::units::player_objects::CivRefusal::snapshot(
+                world,
+                crate::ids::PlayerHandle::opt_u64(requester),
+                crate::ids::PlayerHandle::opt_u64(local),
+            )
+        };
         let player = world.player_by_handle(requester).ok_or_else(refuse)?;
         let game = rules.game.unwrap_or_default();
         let unrestricted = rules.editor || game.scenario;

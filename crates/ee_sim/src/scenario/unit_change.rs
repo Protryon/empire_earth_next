@@ -33,7 +33,7 @@ pub(super) struct ChangeState {
     pub complex: bool,
     pub complex_handle: u64,
     pub animation: Animation,
-    pub owner: u64,
+    pub owner: Option<crate::ids::PlayerHandle>,
     pub population: i64,
     pub hp: i32,
     pub max_hp: i32,
@@ -61,7 +61,7 @@ pub(super) struct ChangeState {
 pub(super) enum FollowUp {
     HitPoints(i32),
     Kill,
-    Depleted { owner: u64 },
+    Depleted { owner: Option<crate::ids::PlayerHandle> },
     RandomResource,
     Garrison { change: GarrisonChange, capacity: i32 },
     QueueLoad(u64),
@@ -133,7 +133,7 @@ pub(super) trait ChangeHost {
     fn random(&mut self, low: i32, high: i32, sim_world: &mut crate::World) -> i32;
     fn hit_points(&mut self, hp: i32, sim_world: &mut crate::World);
     fn kill(&mut self, sim_world: &mut crate::World);
-    fn resource_taken(&mut self, owner: u64, sim_world: &mut crate::World);
+    fn resource_taken(&mut self, owner: Option<crate::ids::PlayerHandle>, sim_world: &mut crate::World);
     fn kill_resource(&mut self, sim_world: &mut crate::World);
     fn add_garrison(&mut self, garrison: GarrisonChange, sim_world: &mut crate::World);
     fn queue_load(&mut self, complex: u64, sim_world: &mut crate::World);
@@ -370,7 +370,7 @@ mod tests {
         fn kill(&mut self, _sim_world: &mut crate::World) {
             self.log.push("kill".into())
         }
-        fn resource_taken(&mut self, _: u64, _sim_world: &mut crate::World) {
+        fn resource_taken(&mut self, _: Option<crate::ids::PlayerHandle>, _sim_world: &mut crate::World) {
             self.log.push("taken".into())
         }
         fn kill_resource(&mut self, _sim_world: &mut crate::World) {
