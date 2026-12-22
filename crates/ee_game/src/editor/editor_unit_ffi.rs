@@ -382,12 +382,11 @@ impl UnitHost for Host<'_> {
     }
 
     fn set_game_view(&mut self, beside_panel: bool, sim_world: &mut ee_sim::World) {
-        use crate::gamecpp::globals::set;
         let left = if beside_panel { 225.0 } else { 0.0 };
         crate::ui_host::cpp_direct::set_game_view(left, 0.0, crate::editor::editor_form::editor_width(), 606.0);
-        set!(gB529066, false);
+        self.session.camera.set_scene_current(false);
         self.session.camera.set_following(false);
-        set!(gB529068, false);
+        self.session.camera.set_lists_current(false);
         if sim_world.shared.minimap.installed() {
             crate::gamecpp::minimap::refresh_view(sim_world);
         }

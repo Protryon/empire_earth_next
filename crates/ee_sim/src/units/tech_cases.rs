@@ -375,13 +375,19 @@ enum ResearchStage {
 struct ResearchCommit {
     non_wall: bool,
     load: Option<UnitPreload>,
-    goal: Option<u64>,
+    /// The producer's goal once production ended; `Some(None)` when it had none.
+    goal: Option<Option<crate::ids::GoalId>>,
     completion: Option<CompletionPlan>,
 }
 
 impl ResearchChange {
     #[cfg(not(test))]
-    pub(super) fn run(self, owner: &dyn GameWorld, unit: u64, sim_world: &mut crate::World) -> Option<u64> {
+    pub(super) fn run(
+        self,
+        owner: &dyn GameWorld,
+        unit: u64,
+        sim_world: &mut crate::World,
+    ) -> Option<Option<crate::ids::GoalId>> {
         self.drive(owner, unit, sim_world).goal
     }
 
@@ -468,7 +474,7 @@ impl ResearchChange {
             Self::FinishProduction { technology } => {
                 if let Some(producer) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
                     producer.complex.mProductionTime = 0;
-                    commit.goal = Some(producer.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw));
+                    commit.goal = Some(producer.complex.mGoalState);
                 }
                 commit.completion = technology.and_then(|tech| Completion::Explicit(tech).plan(step.world, unit));
             }
@@ -700,7 +706,7 @@ mod slot_tests {
         let Break(done) = clear.advance(UnitStep::for_tick(&mut world, unit), ResearchStage::Released) else {
             panic!("expected cleared timer")
         };
-        assert_eq!(done.goal, Some(0));
+        assert_eq!(done.goal, Some(None));
         assert!(done.load.is_none());
         assert_eq!(done.completion.unwrap().player, world.player_handle(player));
         assert_eq!(world.units().get(key).unwrap().complex.mProductionTime, 0);
@@ -916,7 +922,7 @@ mod slot_tests {
         player.objects.mTechnologies = Some(tree);
         let pid = crate::ids::PlayerId::new(1).unwrap();
         world.set_player(pid, player);
-        header.rts.mPlayers[3] = std::ptr::from_ref(world.player(pid).unwrap()).addr();
+        header.rts.mPlayers[3] = world.player(pid).unwrap().as_handle() as usize;
         let records = crate::world::WorldView::fixture(&header).fixture_records();
         crate::world::game_hooks::GameSession::publish(&mut world, records);
         assert_eq!(carrier_fighter(&world, 1), None);

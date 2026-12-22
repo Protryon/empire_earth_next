@@ -727,7 +727,7 @@ fn installed_grants_wait_for_admission_and_respect_empty_publication() {
     let mut p = Box::new(crate::world::Player::new());
     p.rts.mPlayerID = u32::from(slot.raw());
     p.objects.mTechnologies = Some(world.tech_mut().create_player_tree());
-    let player = p.as_handle();
+    let player = world.name_player(&mut p);
     world.set_player(slot, p);
     let mut class = crate::world::UnitClass::new();
     class.fields.mTechnology = 1025;

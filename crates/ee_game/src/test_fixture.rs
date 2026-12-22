@@ -10,6 +10,7 @@ use crate::fixture::host::{EeFixtureCall, EeFixtureOp};
 use crate::gamecpp as gc;
 use crate::sim_driver::sed_host::EeSimDriverSed;
 use crate::sim_driver::sim_ops::EeSimDriverSim;
+use ee_sim::ids::GoalId;
 
 /// `kActionGetNextPatrolPoint` (unit_ids.h).
 const K_ACTION_GET_NEXT_PATROL_POINT: i32 = 8020;
@@ -21,16 +22,6 @@ mod sys {
 
     pub(crate) use ee_sim::combat::goal_objects::ground_target_point_for;
     pub(crate) use ee_sim::units::pm::ee_units_pm_step0;
-}
-
-#[inline]
-fn ptr<T>(h: usize) -> *mut T {
-    core::ptr::with_exposed_provenance_mut(h)
-}
-
-#[inline]
-fn cptr<T>(h: usize) -> *const T {
-    core::ptr::with_exposed_provenance(h)
 }
 
 /// Direct Rust answers for [`EeFixtureOp`] cases that previously bounced through `EETestFixture.cpp`'s
@@ -77,14 +68,14 @@ pub fn fixture_direct(
         }
         Op::FxMouseLock => {
             #[cfg(not(test))]
-            if !gc::globals::get!(gMouse).is_null() {
+            if crate::rts::mouse::present() {
                 crate::rts::ge_direct::mouse_input_enter();
             }
             0
         }
         Op::FxMouseUnlock => {
             #[cfg(not(test))]
-            if !gc::globals::get!(gMouse).is_null() {
+            if crate::rts::mouse::present() {
                 crate::rts::ge_direct::mouse_input_leave();
             }
             0
@@ -166,7 +157,7 @@ pub fn fixture_direct(
             if c.h == 0 {
                 return Some(0);
             }
-            ee_sim::combat::goal_attack::attack_of_for(owner, c.h, sim_world).target as i64
+            ee_sim::combat::goal_attack::attack_of_for(owner, GoalId::from_raw(c.h), sim_world).target as i64
         }
         Op::Chat => {
             gc::wstr::add_chat_text(b"TEST chat line: the chat display (EEUICChatLine)");
@@ -192,7 +183,7 @@ pub fn fixture_direct(
             }
             rec::try_with_unit_in(
                 c.h as usize,
-                |u| u.owned_goal_queue(0).and_then(|q| q.goals.last()).copied().unwrap_or(0) as i64,
+                |u| u.owned_goal_queue(0).and_then(|q| *q.goals.last()?).map_or(0, GoalId::to_raw) as i64,
                 sim_world,
             )
             .unwrap_or(0)
@@ -251,27 +242,29 @@ pub fn fixture_direct(
             c.f[4] = pick.position.z;
             i64::from(pick.hit)
         }
-        Op::FxGoalKind => {
-            if c.h == 0 {
-                0
-            } else {
-                gc::goal_kind(c.h as usize, sim_world) as i64
-            }
-        }
+        Op::FxGoalKind => GoalId::from_raw(c.h).map_or(0, |goal| gc::goal_kind(goal, sim_world) as i64),
         Op::FxGoalGatherResource | Op::FxGoalPatrolTarget | Op::FxGoalPatrolGroup if c.h == 0 => 0,
-        Op::FxGoalGatherResource => ee_sim::units::gather::gather_units(owner, c.h, sim_world).0 as i64,
-        Op::FxGoalPatrolTarget => {
-            goal_obj::invoke_in(owner, c.h, ee_sim::units::rust_goal::GoalAction::PatrolTarget, (0, 0), sim_world)
-        }
-        Op::FxGoalPatrolGroup => {
-            goal_obj::invoke_in(owner, c.h, ee_sim::units::rust_goal::GoalAction::PatrolGroup, (0, 0), sim_world)
-        }
+        Op::FxGoalGatherResource => ee_sim::units::gather::gather_units_in(sim_world, GoalId::from_raw(c.h)).0 as i64,
+        Op::FxGoalPatrolTarget => goal_obj::invoke_in(
+            owner,
+            GoalId::from_raw(c.h),
+            ee_sim::units::rust_goal::GoalAction::PatrolTarget,
+            (0, 0),
+            sim_world,
+        ),
+        Op::FxGoalPatrolGroup => goal_obj::invoke_in(
+            owner,
+            GoalId::from_raw(c.h),
+            ee_sim::units::rust_goal::GoalAction::PatrolGroup,
+            (0, 0),
+            sim_world,
+        ),
         Op::FxGoalLocationAt => {
             if c.h == 0 {
                 c.f[0] = 0.0;
                 return Some(0);
             }
-            let pt: Ge3DPoint = ee_sim::units::goal_calls::location_goal_point_in(sim_world, c.h);
+            let pt: Ge3DPoint = ee_sim::units::goal_calls::location_goal_point_in(sim_world, GoalId::from_raw(c.h));
             c.f[0] = if i[0] == 0 { pt.x } else { pt.y };
             0
         }
@@ -280,7 +273,7 @@ pub fn fixture_direct(
                 c.f[0] = 0.0;
                 return Some(0);
             }
-            let pt: Ge3DPoint = sys::ground_target_point_for(owner, c.h, sim_world);
+            let pt: Ge3DPoint = sys::ground_target_point_for(owner, GoalId::from_raw(c.h), sim_world);
             c.f[0] = if i[0] == 0 { pt.x } else { pt.y };
             0
         }
@@ -313,11 +306,11 @@ pub(super) fn ally(
     other: usize,
     sim_world: &mut ee_sim::World,
 ) {
-    if player == 0 || other == 0 {
+    if other == 0 {
         return;
     }
+    let Some(refs) = ee_sim::units::player::refs_of(owner, player as u64) else { return };
     let has_map = gc::records::world_rts(&sim_world.shared).mMap != 0;
-    let refs = ee_sim::units::player::ee_units_player_refs(owner, cptr(player));
     ee_sim::units::player_diplomacy::set_stance(
         owner,
         &refs,
@@ -337,9 +330,9 @@ pub(super) fn class_step(
     if class == 0 || unit == 0 {
         return;
     }
-    let model = gc::records::with_class(class, |rec| rec.links.mPhysicsModel, sim_world).raw();
-    if let Some(kind) = ee_sim::units::pm::model_kind_of_raw(model) {
-        sys::ee_units_pm_step0(owner, kind, ptr(unit), sim_world);
+    let kind = gc::records::with_class(class, |rec| rec.links.mPhysicsModel, sim_world);
+    if let Some((kind, unit)) = kind.zip(sim_world.units().id_of_handle(unit as u64)) {
+        sys::ee_units_pm_step0(owner, kind, unit, sim_world);
     }
 }
 
@@ -381,7 +374,7 @@ pub fn sim_direct(
             }
         }
         O::SetScenarioDialogs => {
-            gc::globals::set!(gScenarioSimDialogs, a[0] != 0);
+            sim_world.shared.ui.dialogs_answered.store(a[0] != 0, std::sync::atomic::Ordering::Release);
             0
         }
         O::DmCxWpCount => {
@@ -411,12 +404,12 @@ pub fn sim_direct(
 fn goal_probe(u: &ee_sim::world::unit::Unit, op: EeSimDriverSim, queue: i64, goal: i64) -> i64 {
     use EeSimDriverSim as O;
     if op == O::DmCxQueues {
-        return u.goal_queues().len() as i64;
+        return u.goal_queue_count() as i64;
     }
     let Some(q) = usize::try_from(queue).ok().and_then(|index| u.owned_goal_queue(index)) else { return 0 };
     match op {
         O::DmCxQueueSize => q.len() as i64,
-        O::DmCxGoal => usize::try_from(goal).ok().and_then(|index| q.goal(index)).unwrap_or(0) as i64,
+        O::DmCxGoal => usize::try_from(goal).ok().and_then(|index| q.goal(index)?).map_or(0, GoalId::to_raw) as i64,
         _ => 0,
     }
 }
@@ -436,7 +429,7 @@ fn unit_effect(
         gc::records::UnitKey::Handle(unit),
         |world, u| {
             let effects = if affecting { &u.complex.mAffectingAreaEffects } else { &u.complex.mAreaEffects };
-            effects.items().get(index).map(|item| world.area_effects.fields(item.raw()))
+            effects.items().get(index).map(|&item| world.area_effects.fields(item))
         },
         sim_world,
     )
@@ -493,7 +486,9 @@ pub fn sed_direct(
     let _ = s;
 
     let r = match op {
-        O::TriggerStoring => i64::from(gc::globals::get!(gB4C3220)),
+        O::TriggerStoring => {
+            i64::from(!sim_world.shared.editor.showing_trigger.load(std::sync::atomic::Ordering::Acquire))
+        }
         O::ClickSetMessage => {
             gc::game_actions_cpp_host::with_fields(p, |r| r.mMessage = core::num::NonZeroUsize::new(a[0] as usize));
             0
@@ -517,7 +512,7 @@ pub fn sed_direct(
         #[cfg(test)]
         O::PostAction => 0,
         O::MouseSetPosition => {
-            if !gc::globals::get!(gMouse).is_null() {
+            if crate::rts::mouse::present() {
                 crate::rts::mouse::with(|m| m.restore_position(Ge2DPoint { x: f[0], y: f[1] }));
             }
             0
@@ -660,14 +655,16 @@ mod tests {
     #[test]
     fn goal_probes_read_only_the_owned_queue_and_valid_index() {
         use EeSimDriverSim::{DmCxGoal, DmCxQueueSize, DmCxQueues};
+        let mut world = ee_sim::World::new();
+        let [first, last] = [22, 44].map(|time| world.goals_mut().alloc(1, false, time));
         let mut u = ee_sim::world::unit::Unit::new(true);
         u.push_owned_goal_queue(Box::new(ee_sim::units::goals::EeUnitsGoalQueue {
-            goals: vec![22, 0, 44],
+            goals: vec![Some(first), None, Some(last)],
             ..Default::default()
         }));
         assert_eq!(goal_probe(&u, DmCxQueues, 0, 0), 1);
         assert_eq!(goal_probe(&u, DmCxQueueSize, 0, 0), 3);
-        assert_eq!(goal_probe(&u, DmCxGoal, 0, 2), 44);
+        assert_eq!(goal_probe(&u, DmCxGoal, 0, 2), last.to_raw() as i64);
         for (queue, goal) in [(0, 1), (1, 0), (-1, 0), (0, -1), (0, 3)] {
             assert_eq!(goal_probe(&u, DmCxGoal, queue, goal), 0);
         }

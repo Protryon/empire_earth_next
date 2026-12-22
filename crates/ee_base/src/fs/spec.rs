@@ -15,7 +15,7 @@ use crate::ustring::find_backwards;
 
 use crate::fs::error::{Error, Result};
 use crate::fs::memfile::MemoryBuffer;
-use crate::plat_sys::game_file::{self, win32, FindEntry, MappedFile, Search, Stream};
+use crate::plat_sys::game_file::{self, win32, FindEntry, Search, Stream};
 
 /// `FSFileAccess`
 pub(crate) const FS_ACCESS_READ: u32 = 1;
@@ -971,11 +971,11 @@ impl FileSpec {
         self.write_bytes(data).map(drop)
     }
 
-    /// The open file mapped whole (`PlatFileMap`); `ERROR_INVALID_HANDLE` when no file is open.
-    pub fn map(&self) -> io::Result<MappedFile> {
+    /// The open file's bytes, whole (`PlatFileMap`); `ERROR_INVALID_HANDLE` when no file is open.
+    pub fn contents(&self) -> io::Result<Vec<u8>> {
         let file =
             self.file().ok_or_else(|| game_file::coded_error(io::ErrorKind::InvalidInput, win32::INVALID_HANDLE))?;
-        MappedFile::map(file)
+        game_file::contents(file)
     }
 }
 

@@ -1,16 +1,15 @@
 //! Live aircraft interactions. Each goal, path, animation or traffic call runs
 //! after any unit and class reads that supply its arguments have finished.
 use super::*;
-use crate::ids::AtcId;
+use crate::ids::{AtcId, GoalId};
 use crate::units::eu_more::UnitRecords;
 
-use crate::units::host_fwd::p;
 use crate::units::rust_goal::*;
 use crate::units::{atc, goal_calls, goal_obj, host_fwd, rec, ucn_noted};
 
 pub(super) fn explore_center_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    goal: u64,
+    goal: Option<GoalId>,
     sim_world: &mut crate::World,
 ) -> [f32; 3] {
     let mut target = [0.; 3];
@@ -26,7 +25,7 @@ pub(super) fn explore_center_in(
 
 pub(super) fn step_goal_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    goal: u64,
+    goal: Option<GoalId>,
     unit: u64,
     sim_world: &mut crate::World,
 ) {
@@ -35,7 +34,7 @@ pub(super) fn step_goal_in(
 
 pub(super) fn goal_location_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    goal: u64,
+    goal: Option<GoalId>,
     sim_world: &mut crate::World,
 ) -> [f32; 3] {
     let mut io = EeUnitsGoalIo::default();
@@ -46,7 +45,7 @@ pub(super) fn goal_location_in(
 pub(super) fn destination_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
     unit: u64,
-    goal: u64,
+    goal: Option<GoalId>,
     target: &mut [f32; 3],
     sim_world: &mut crate::World,
 ) {
@@ -65,7 +64,7 @@ pub(super) fn destination_in(
 
 pub(super) fn set_attack_target_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    goal: u64,
+    goal: Option<GoalId>,
     enemy: u64,
     sim_world: &mut crate::World,
 ) {
@@ -77,7 +76,7 @@ pub(super) fn new_location_in(
     target: [f32; 3],
     flag: bool,
     sim_world: &mut crate::World,
-) -> u64 {
+) -> GoalId {
     goal_calls::goal_new_location_in(
         owner,
         flag,
@@ -89,13 +88,13 @@ pub(super) fn new_location_in(
 pub(super) fn set_goal_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
     unit: u64,
-    goal: u64,
+    goal: GoalId,
     sim_world: &mut crate::World,
 ) {
     crate::units::goals::unit_set_goal_in(
         owner,
         unit,
-        crate::units::goals::QueueEntry { index: 0, goal },
+        crate::units::goals::QueueEntry { index: 0, goal: Some(goal) },
         false,
         sim_world,
     );
@@ -103,7 +102,7 @@ pub(super) fn set_goal_in(
 
 pub(super) fn goal_action_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    goal: u64,
+    goal: GoalId,
     sim_world: &mut crate::World,
 ) -> i32 {
     goal_obj::invoke_in(owner, goal, crate::units::rust_goal::GoalAction::StartAction, (0, 0), sim_world) as i32
@@ -114,15 +113,20 @@ pub(super) fn attack_ground_goal_in(
     target: [f32; 3],
     flag: bool,
     sim_world: &mut crate::World,
-) -> u64 {
+) -> GoalId {
     goal_calls::attack_ground_in(owner, flag, target, sim_world)
 }
 
 impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
-    fn flight_order(&mut self, actor: (u64, u64), retained: Option<u64>, sim_world: &crate::World) -> FlightOrder {
+    fn flight_order(
+        &mut self,
+        actor: (u64, u64),
+        retained: Option<Option<GoalId>>,
+        sim_world: &crate::World,
+    ) -> FlightOrder {
         self.map_records(|world| FlightOrder::read(world, actor, retained), sim_world)
     }
-    fn explore_center(&mut self, goal: u64, sim_world: &mut crate::World) -> [f32; 3] {
+    fn explore_center(&mut self, goal: Option<GoalId>, sim_world: &mut crate::World) -> [f32; 3] {
         explore_center_in(self.records.owner, goal, sim_world)
     }
     fn start_action(&mut self, unit: u64, action: i32, sim_world: &mut crate::World) {
@@ -133,13 +137,13 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
             sim_world,
         );
     }
-    fn step_goal(&mut self, goal: u64, unit: u64, sim_world: &mut crate::World) {
+    fn step_goal(&mut self, goal: Option<GoalId>, unit: u64, sim_world: &mut crate::World) {
         step_goal_in(self.records.owner, goal, unit, sim_world);
     }
-    fn goal_location(&mut self, goal: u64, sim_world: &mut crate::World) -> [f32; 3] {
+    fn goal_location(&mut self, goal: Option<GoalId>, sim_world: &mut crate::World) -> [f32; 3] {
         goal_location_in(self.records.owner, goal, sim_world)
     }
-    fn destination(&mut self, unit: u64, goal: u64, target: &mut [f32; 3], sim_world: &mut crate::World) {
+    fn destination(&mut self, unit: u64, goal: Option<GoalId>, target: &mut [f32; 3], sim_world: &mut crate::World) {
         destination_in(self.records.owner, unit, goal, target, sim_world);
     }
     fn drop_location(&mut self, unit: u64, target: &mut [f32; 3], sim_world: &mut crate::World) -> u64 {
@@ -149,8 +153,10 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
         rec::with_unit_and_class_in(self.records.owner, unit, Airfield::read, sim_world).unwrap_or_default()
     }
     fn remove_plane(&mut self, field: Airfield, unit: u64, sim_world: &mut crate::World) {
-        if let Some(id) = field.control {
-            atc::host_remove_plane(self.records.owner, id, p(field.home), p(unit), sim_world);
+        let units = sim_world.units();
+        let listed = (units.id_of_handle(field.home), units.id_of_handle(unit));
+        if let (Some(id), (Some(home), Some(plane))) = (field.control, listed) {
+            atc::host_remove_plane(self.records.owner, id, home, plane, sim_world);
         }
     }
     fn load_at_home(&mut self, unit: u64, sim_world: &mut crate::World) {
@@ -177,15 +183,20 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
             self.records.owner,
             unit,
             |world, aircraft, class| {
-                Airfield::read(world, aircraft, class)
-                    .control
-                    .map_or(0, |id| atc::nearest_airport(world, id, p(unit)) as u64)
+                let units = world.units();
+                let control = Airfield::read(world, aircraft, class).control;
+                let airport = control.zip(units.id_of_handle(unit));
+                units.handle_of_opt(airport.and_then(|(id, plane)| atc::nearest_airport(world, id, plane)))
             },
             sim_world,
         )
         .unwrap_or(0)
     }
-    fn secondary_target(&mut self, actor: (u64, u64), sim_world: &mut crate::World) -> Option<(u64, Option<u64>)> {
+    fn secondary_target(
+        &mut self,
+        actor: (u64, u64),
+        sim_world: &mut crate::World,
+    ) -> Option<(Option<GoalId>, Option<u64>)> {
         let unit = actor.1;
         let (goal, search) = self.records.records(
             |world| {
@@ -201,7 +212,7 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
         )?;
         Some((goal, search.map(|prepared| prepared.map_or(0, |s| s.run(self.records.owner, unit, sim_world)))))
     }
-    fn set_attack_target(&mut self, goal: u64, enemy: u64, sim_world: &mut crate::World) {
+    fn set_attack_target(&mut self, goal: Option<GoalId>, enemy: u64, sim_world: &mut crate::World) {
         set_attack_target_in(self.records.owner, goal, enemy, sim_world);
     }
     fn clear_goals(&mut self, unit: u64, sim_world: &mut crate::World) {
@@ -212,13 +223,13 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
             sim_world,
         );
     }
-    fn new_location(&mut self, target: [f32; 3], flag: bool, sim_world: &mut crate::World) -> u64 {
+    fn new_location(&mut self, target: [f32; 3], flag: bool, sim_world: &mut crate::World) -> GoalId {
         new_location_in(self.records.owner, target, flag, sim_world)
     }
-    fn set_goal(&mut self, unit: u64, goal: u64, sim_world: &mut crate::World) {
+    fn set_goal(&mut self, unit: u64, goal: GoalId, sim_world: &mut crate::World) {
         set_goal_in(self.records.owner, unit, goal, sim_world);
     }
-    fn goal_action(&mut self, goal: u64, sim_world: &mut crate::World) -> i32 {
+    fn goal_action(&mut self, goal: GoalId, sim_world: &mut crate::World) -> i32 {
         goal_action_in(self.records.owner, goal, sim_world)
     }
     fn action_changed(&mut self, class: u64, unit: u64, sim_world: &mut crate::World) {
@@ -297,9 +308,12 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
         );
     }
     fn queue_landing(&mut self, field: Airfield, unit: u64, sim_world: &mut crate::World) -> i32 {
-        field
-            .control
-            .map_or(0, |id| atc::host_queue_request(self.records.owner, id, p(field.home), p(unit), 1, sim_world))
+        let Some(id) = field.control else { return 0 };
+        let units = sim_world.units();
+        let listed = units.id_of_handle(field.home).zip(units.id_of_handle(unit));
+        // A plane without a home is refused like one naming an unlisted airport.
+        let Some((home, plane)) = listed else { return atc::REFUSED };
+        atc::host_queue_request(self.records.owner, id, home, plane, 1, sim_world)
     }
     fn attack_ground(&mut self, unit: u64, target: [f32; 3], flag: bool, sim_world: &mut crate::World) {
         let goal = attack_ground_goal_in(self.records.owner, target, flag, sim_world);
@@ -361,11 +375,7 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
         use crate::units::pm;
         self.records.records(
             |world| {
-                let model = world
-                    .unit_classes()
-                    .by_handle(class)
-                    .and_then(|c| crate::units::uc_view::physics_model_kind(c.links.mPhysicsModel.raw()))
-                    .and_then(pm::Kind::from_index);
+                let model = world.unit_classes().by_handle(class).and_then(|c| c.links.mPhysicsModel);
                 let Some((u, c)) = rec::unit_and_class_in(world, unit) else { return };
                 let max = world
                     .upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats))

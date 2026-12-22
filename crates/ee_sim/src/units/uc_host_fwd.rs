@@ -22,7 +22,7 @@ pub(super) fn new_unload(
     transport: u64,
     [x, y]: [i32; 2],
     sim_world: &mut crate::World,
-) -> u64 {
+) -> crate::ids::GoalId {
     crate::units::goal_calls::unload_in(owner, false, transport, [x, y], sim_world)
 }
 

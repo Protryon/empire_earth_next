@@ -26,9 +26,8 @@ pub(super) fn current_goal(
     owner: &dyn crate::world::game_hooks::GameWorld,
     unit: u64,
     sim_world: &crate::World,
-) -> u64 {
-    rec::with_unit_in(owner, unit, |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw), sim_world)
-        .unwrap_or_default()
+) -> Option<crate::ids::GoalId> {
+    rec::with_unit_in(owner, unit, |u| u.complex.mGoalState, sim_world).unwrap_or_default()
 }
 pub(super) fn set_flight_goal(
     owner: &dyn crate::world::game_hooks::GameWorld,
@@ -50,7 +49,7 @@ pub(super) fn set_flight_goal(
     crate::units::goals::unit_set_goal_in(
         owner,
         unit,
-        crate::units::goals::QueueEntry { index: 0, goal },
+        crate::units::goals::QueueEntry { index: 0, goal: Some(goal) },
         keep,
         sim_world,
     );
@@ -462,7 +461,7 @@ pub(super) enum ConditionAction {
 }
 type AttackSearch = (u8, Option<super::uu_search::game::PreparedSearch>);
 enum ConditionEffect {
-    Attack(u64, Option<Box<AttackSearch>>),
+    Attack(Option<crate::ids::GoalId>, Option<Box<AttackSearch>>),
     Launch(uai_cond::Departure),
     Select(super::ucn_noted::Selection),
 }
@@ -598,7 +597,7 @@ pub fn ee_units_cls_condition(
     };
     crate::combat::cg_goal::game::condition_for_owner(
         owner,
-        crate::combat::cg_goal::game::GoalConditionCall { kind, unit, event, goal: 0, class },
+        crate::combat::cg_goal::game::GoalConditionCall { kind, unit, event, goal: None, class },
         sim_world,
     )
 }

@@ -126,20 +126,20 @@ fn supports(class: &UnitClass) -> bool {
     if class.fields.mUnitType == crate::units::select::EE_UNIT_TYPE_PATH_POINT as u32 {
         return class.fields.mCategory == AMBIENT
             && class.fields.mIsComplex == 0
-            && class.links.mPhysicsModel.raw() == 0;
+            && class.links.mPhysicsModel.is_none();
     }
     if class.fields.mIsComplex != 1 {
         return false;
     }
-    let physics = pm::model_kind_of_raw(class.links.mPhysicsModel.raw());
+    let physics = class.links.mPhysicsModel;
     match class.fields.mCategory {
-        PROJECTILE => physics == Some(pm::Kind::Projectile as i32),
-        BUILDING | GATE => physics == Some(pm::Kind::Building as i32),
+        PROJECTILE => physics == Some(pm::Kind::Projectile),
+        BUILDING | GATE => physics == Some(pm::Kind::Building),
         SHIP | FISHER => {
-            class.fields.mDomains == crate::units::group::EE_MOVEMENT_SEA && physics == Some(pm::Kind::Naval as i32)
+            class.fields.mDomains == crate::units::group::EE_MOVEMENT_SEA && physics == Some(pm::Kind::Naval)
         }
         CITIZEN | TRANSPORT | LAND | PRIEST => {
-            class.fields.mDomains & EE_MOVEMENT_LAND != 0 && physics == Some(pm::Kind::Land as i32)
+            class.fields.mDomains & EE_MOVEMENT_LAND != 0 && physics == Some(pm::Kind::Land)
         }
         _ => super::flight::supports(class),
     }

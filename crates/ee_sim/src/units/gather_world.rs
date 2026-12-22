@@ -282,7 +282,7 @@ pub struct MineSearch {
 }
 
 impl MineSearch {
-    pub(super) fn try_resource(&mut self, mut step: super::step::UnitStep<'_>) -> Option<u64> {
+    pub(super) fn try_resource(&mut self, mut step: super::step::UnitStep<'_>) -> Option<crate::ids::GoalId> {
         let player = self.owner.get_or_insert_with(|| {
             let worker = crate::world::UnitView::from_world_handle(step.world, self.worker).expect("a unit handle");
             worker.player_in(step.world).map_or(0, |p| p.handle())
@@ -646,7 +646,7 @@ mod tests {
         assert_eq!(worker, h);
         let goal = world.units().get_by_handle(h).unwrap().owned_goal_queue(0).unwrap().goal(0).unwrap();
         assert_eq!(world.units().holders(key), Some(2));
-        assert_eq!(world.goals().get_raw(goal).unwrap().kind, crate::units::gather::GOAL_GATHER);
+        assert_eq!(world.goals().get(goal).unwrap().kind, crate::units::gather::GOAL_GATHER);
         world.player_mut(pid).unwrap().fields.mMiningLimit = 1;
         world.units_mut().get_by_handle_mut(h).unwrap().rts.mPlayer = Some(pid);
         assert!(!UnitStep::new(&mut world, r, false).open_spot(h, GatherSpace(2)));

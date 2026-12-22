@@ -8,6 +8,7 @@ use crate::combat::goal_objects::{
     goal_drop, ground_create, load_ground, read_goal, reserve_ground, save_ground, EeCombatGoalIo, EeCombatGoalTable,
     GoalCapture, GoalHost, TableHost, ACTION_CHECK_RANGE,
 };
+use crate::ids::GoalId;
 use crate::units::goal_obj::{GoalMutation, GoalRecord};
 use crate::units::rust_goal::GoalAction;
 
@@ -126,7 +127,7 @@ impl CombatRead {
     fn deliver(
         self,
         op: GoalAction,
-        goal: u64,
+        goal: Option<GoalId>,
         (a, b): (u64, u64),
         point: &mut [f32],
         h: &mut impl GoalHost,
@@ -177,7 +178,7 @@ impl CombatRead {
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
         op: GoalAction,
-        goal: u64,
+        goal: Option<GoalId>,
         targets: (u64, u64),
         io: &mut EeCombatGoalIo,
         table: &EeCombatGoalTable,
@@ -407,7 +408,7 @@ Target Health: {}/{} ({:.2}%)
 #[allow(clippy::too_many_arguments)]
 fn heal_body<H: GoalHost>(
     op: GoalAction,
-    goal: u64,
+    goal: Option<GoalId>,
     a: u64,
     b: u64,
     point: &mut [f32; 3],
@@ -450,13 +451,13 @@ fn heal_body<H: GoalHost>(
 /// The source record, allocation and constructor share one World. None
 /// of these constructors dispatches callbacks or releases an existing goal.
 pub(crate) enum CombatCopy {
-    Attack { kind: u8, source: u64, arg: bool },
-    Ground(u64, bool),
-    Heal(u64, bool),
+    Attack { kind: u8, source: Option<GoalId>, arg: bool },
+    Ground(Option<GoalId>, bool),
+    Heal(Option<GoalId>, bool),
 }
 
 impl CombatCopy {
-    pub(crate) fn for_kind(kind: u8, source: u64, arg: bool) -> Option<Self> {
+    pub(crate) fn for_kind(kind: u8, source: Option<GoalId>, arg: bool) -> Option<Self> {
         Some(match kind {
             GOAL_ATTACK_UNIT => Self::Attack { kind, source, arg },
             GOAL_ATTACK_GROUND => Self::Ground(source, arg),
@@ -467,8 +468,8 @@ impl CombatCopy {
 }
 
 impl GoalMutation for CombatCopy {
-    type Pending = u64;
-    fn prepare_in(self, world: &mut crate::World) -> u64 {
+    type Pending = GoalId;
+    fn prepare_in(self, world: &mut crate::World) -> GoalId {
         use crate::units::goal_obj::GoalSeed;
         let allocate = |world: &mut crate::World, kind, arg| {
             GoalSeed::Bare(kind).insert_in(world, arg).expect("combat goal allocation")
@@ -502,7 +503,7 @@ impl GoalMutation for CombatCopy {
 pub fn body<H: GoalHost>(
     op: GoalAction,
     kind: u8,
-    goal: u64,
+    goal: Option<GoalId>,
     a: u64,
     b: u64,
     point: &mut [f32; 3],
@@ -514,13 +515,6 @@ pub fn body<H: GoalHost>(
     if needs_snapshot(kind, op) {
         let plan = read_goal(h.session(), goal, |record| CombatRead::read(record, kind, op, a), sim_world);
         return plan.deliver(op, goal, (a, b), point, h, text, sim_world);
-    }
-    if op == GoalAction::Clone {
-        // Missing and unknown kinds inherit the attack handler while
-        // retaining their original kind in the newly allocated record.
-        let copy =
-            CombatCopy::for_kind(kind, goal, b != 0).unwrap_or(CombatCopy::Attack { kind, source: goal, arg: b != 0 });
-        return copy.commit_for(h.session(), sim_world) as i64;
     }
     if kind == GOAL_HEAL_UNIT {
         return heal_body(op, goal, a, b, point, h, sim_world);
@@ -602,11 +596,25 @@ pub fn body<H: GoalHost>(
     }
 }
 
+/// Copy a combat goal. Missing and unknown kinds inherit the attack handler
+/// while retaining their original kind in the newly allocated record.
+pub(super) fn clone_goal(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    kind: u8,
+    goal: Option<GoalId>,
+    arg: bool,
+    sim_world: &mut crate::World,
+) -> GoalId {
+    CombatCopy::for_kind(kind, goal, arg)
+        .unwrap_or(CombatCopy::Attack { kind, source: goal, arg })
+        .commit_for(owner, sim_world)
+}
+
 /// Safe internal dispatch for combat goal kinds.
 pub(crate) fn run_combat_goal(
     owner: &dyn crate::world::game_hooks::GameWorld,
     dispatch: (GoalAction, u8),
-    goal: u64,
+    goal: Option<GoalId>,
     targets: (u64, u64),
     io: &mut EeCombatGoalIo,
     table: &EeCombatGoalTable,
@@ -614,6 +622,10 @@ pub(crate) fn run_combat_goal(
 ) -> i64 {
     let (op, kind) = dispatch;
     let (a, b) = targets;
+    if op == GoalAction::Clone {
+        io.goal = Some(clone_goal(owner, kind, goal, b != 0, sim_world));
+        return 0;
+    }
     let mut h = TableHost(table, owner);
     let mut point = [io.f[0], io.f[1], io.f[2]];
     let mut texts: Vec<String> = Vec::new();

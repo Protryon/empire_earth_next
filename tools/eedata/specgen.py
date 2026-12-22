@@ -10,8 +10,8 @@ with MSVC x86 natural alignment; its size is checked against the source's static
           importer writes overlay.DEFAULTS or zero
   pad     alignment padding: not in the text, zero
 
-Which members the game reads is decided by the sources (tools/eedata/census.py lists every read of every record
-member); an exported field must have a real name, never an offset name (checked here).
+Which members the game reads is decided by the sources (docs/DATA_FORMATS.md 8.4);
+an exported field must have a real name, never an offset name (checked here).
 
 Field types: s8 u8 s16 u16 s32 u32 f32 bool (one byte), str (char[N], NUL-terminated text), raw (bytes; unused
 only), pad, pair_f32 (two floats). count > 1 makes an array (str: N).
@@ -327,7 +327,6 @@ def generate():
             if r.get('never'):
                 refs[fn]['never'] = True
         t['refs'] = refs
-        t['id_names'] = overlay.ID_NAMES.get(name, overlay.ID_DEFAULT)
         tables[name] = t
     return dict(format=FORMAT_VERSION, generator='tools/eedata/specgen.py', tables=tables,
                 row_names={t: {str(k): v for k, v in r.items()} for t, r in overlay.ROW_NAMES.items()},

@@ -580,8 +580,8 @@ mod sweep {
                 }
                 Resume::NextUnit => {}
             }
-            let Some((id, address, turn)) = sweep.units.next(world) else { return };
-            let unit = address as u64;
+            let Some((id, unit, turn)) = sweep.units.next(world) else { return };
+            let unit = unit as u64;
             // A pending player notification can replace this registration.
             // Keep the sampled handle across delivery in that case. Otherwise
             // begin AI while the world that resolved this slot is still borrowed.

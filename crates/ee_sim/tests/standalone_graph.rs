@@ -83,6 +83,8 @@ fn a_sector_with_two_subsectors_restores_both_paths_and_recaptures_identically()
     assert!(bytes.ends_with(&original));
 
     let mut target = World::new();
+    // Otherwise both worlds number their areas alike.
+    target.skip_handles(9);
     let second = TerrainArchive::decode(&bytes).unwrap().install(&mut target).unwrap();
     for kind in [Table::Continents, Table::PathSectors, Table::PathAreas, Table::PathSubSectors] {
         assert_eq!(first.table(kind).len(), second.table(kind).len());
@@ -491,6 +493,8 @@ fn herd_serial_rejoins_the_installed_terrain_even_before_the_first_birth() {
     let bytes = TerrainArchive::save_with_units(&source, &units).unwrap();
     let saved = units.encode().unwrap();
     let mut destination = World::new();
+    // Otherwise both worlds number their areas alike.
+    destination.skip_handles(9);
     setup(&mut destination);
     let terrain = TerrainArchive::decode(&bytes).unwrap().install(&mut destination).unwrap();
     assert_eq!(terrain.last_serial, 41);

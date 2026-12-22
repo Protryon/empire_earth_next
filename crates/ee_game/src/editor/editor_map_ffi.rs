@@ -33,7 +33,7 @@ pub(super) fn mount_map(form: usize, index: &mut u32) -> Arc<MapTab> {
     let model = crate::editor::editor_form_ffi::building_model(form);
     model.lock().map_start = Some(*index);
     *index += MapRow::ALL.len() as u32;
-    let rows = (0..ee_data::db_tables::terrains().len()).filter_map(|index| {
+    let rows = (0..crate::gamecpp::db_media::terrains_len() as usize).filter_map(|index| {
         let slot = crate::gamecpp::db_media::terrain_slot(index)?;
         let t = crate::gamecpp::records::terrain_record(slot);
         Some((t.mID, t.mNameID as u32, t.mIsInEditor))

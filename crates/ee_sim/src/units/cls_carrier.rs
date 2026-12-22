@@ -419,7 +419,7 @@ impl crate::units::step::UnitStep<'_> {
         if goal.movement().is_none() {
             return false;
         }
-        let handle = goal.handle;
+        let handle = goal.id;
         super::goal_calls::goal_set_location_point_any_in(self.world, handle, [deck.x, deck.y, deck.z]);
         true
     }

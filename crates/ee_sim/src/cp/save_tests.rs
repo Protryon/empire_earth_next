@@ -81,7 +81,7 @@ fn save_of(f: &EeCpFields, h: &mut Host, minor: u32, time: u32, sim_world: &mut 
 /// A record with lists: `centers` centres and the history.
 fn with_lists(mut f: EeCpFields, centers: usize, history: &[(u32, i32)]) -> EeCpFields {
     let l = crate::cp::lists::EeCpLists {
-        centers: (0..centers).map(|_| Box::default()).collect(),
+        centers: (0..centers).map(|_| crate::cp::lists::new_center()).collect(),
         history: history.iter().map(|&(a, b)| (a as u32, b as i32)).collect(),
         ..Default::default()
     };
@@ -307,8 +307,8 @@ fn first_tick_restores_favorites_before_running_state_only_for_the_loaded_player
         p.computer_mut().unwrap().fields.mLists = Some(Box::default());
         p
     };
-    let p = new_player();
-    let player = p.as_handle();
+    let mut p = new_player();
+    let player = world.name_player(&mut p);
     world.set_player(slot, p);
     let loaded = || {
         let mut snapshot = EeCpFields { mFavoriteLandType: 87, mLists: Some(Box::default()), ..Default::default() };
@@ -358,8 +358,8 @@ fn two_worlds_isolate_staged_and_installed_cp_selections_and_restores() {
         p
     };
 
-    let first_live = make_cp(11);
-    let first_live_handle = first_live.as_handle();
+    let mut first_live = make_cp(11);
+    let first_live_handle = first.name_player(&mut first_live);
     first.set_player(slot, first_live);
     let first_staged_handle = first.register_unplaced_player(make_cp(12));
 

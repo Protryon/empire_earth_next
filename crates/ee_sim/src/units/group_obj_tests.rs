@@ -11,6 +11,7 @@ use crate::astar::{
     pm::{EePathRequestRecord, RequestRecord},
     request,
 };
+use crate::ids::GoalId;
 use crate::ids::GroupId;
 use crate::units::player_body::{PlayerBodyHost, RepairRecords};
 use crate::units::player_lists::{ListOp, PlayerList};
@@ -478,7 +479,7 @@ impl GroupHost for World {
             self.player_groups_push(player, GroupList::Pending, group, sim_world);
         }
         let goal = (|world: &crate::World, _: &World| end.goal(world, group))(sim_world, self);
-        if goal != 0 {
+        if let Some(goal) = goal {
             self.delete_goal(goal, sim_world);
         }
         if let Some(player) = (|world: &mut crate::World| end.publish(world, group))(sim_world) {
@@ -504,14 +505,14 @@ impl GroupHost for World {
         }
         [9.5, 3.25, 0.0]
     }
-    fn delete_goal(&mut self, goal: u64, sim_world: &mut crate::World) {
-        self.log.push(format!("delete goal {goal:#x}"));
+    fn delete_goal(&mut self, goal: GoalId, sim_world: &mut crate::World) {
+        self.log.push(format!("delete goal {goal:#x}", goal = GoalId::tag(goal)));
         if let Some((g, unit)) = self.append_on_delete.take() {
             add(self, g, unit, sim_world);
         }
     }
-    fn goal_moves_together(_: &crate::World, goal: u64) -> bool {
-        goal == 0xaa
+    fn goal_moves_together(_: &crate::World, goal: Option<GoalId>) -> bool {
+        goal == Some(GoalId::fixture(0xaa))
     }
     fn refresh_outlines(
         &mut self,
@@ -849,7 +850,7 @@ fn fill_uses_the_original_limit_with_the_selection_sorted_after_goal_deletion() 
     let selection = w.arena.clone().edit(|sim_world| new(&mut w, GroupKind::Selected, PLAYER, 0, sim_world));
     let group = w.arena.clone().edit(|sim_world| new(&mut w, GroupKind::Active, PLAYER, 0, sim_world));
     w.arena.clone().edit(|sim_world| add(&mut w, selection, first, sim_world));
-    w.arena.clone().edit(|sim_world| set_goal_raw(&w, group, 0x77, sim_world));
+    w.arena.clone().edit(|sim_world| set_goal_raw(&w, group, Some(GoalId::fixture(0x77)), sim_world));
     w.append_on_delete = Some((selection, added));
     w.arena.clone().edit(|sim_world| fill(&mut w, group, selection, 0, 0, sim_world));
     assert!(w.append_on_delete.is_none());
@@ -892,7 +893,7 @@ fn an_active_group_fills_moves_members_and_finishes() {
         assert_eq!(w.inspect(|world, records| active_group_in(world, records, PLAYER, a)), Some(g2));
         w.lists.remove(&(PLAYER, GroupList::Pending));
         // the goal, the destinations, the finish
-        w.arena.clone().edit(|sim_world| set_goal(&mut w, g, 0xaa, true, sim_world));
+        w.arena.clone().edit(|sim_world| set_goal(&mut w, g, Some(GoalId::fixture(0xaa)), true, sim_world));
         assert!(
             w.inspect(|world, _| active_group_fields(world, g)).mIsQueued
                 && w.inspect(|world, _| active_group_fields(world, g)).mMovesTogether
@@ -961,13 +962,13 @@ fn path_requests_borrow_location_goals_but_resample_tiles_after_dispatch() {
         let id = goals.alloc(GOAL_LOCATION, false, 0);
         goals.get_mut(id).unwrap().state =
             crate::world::GoalKind::Location(EeUnitsLocationGoal { location: [12.75, 16.5, 1.], ..Default::default() });
-        id.to_raw()
+        id
     });
-    w.arena.clone().edit(|sim_world| set_goal_raw(&w, group, goal, sim_world));
+    w.arena.clone().edit(|sim_world| set_goal_raw(&w, group, Some(goal), sim_world));
     w.arena.clone().edit(|sim_world| request_all_paths(&mut w, group, sim_world));
     assert!(w.move_on_goal.is_some());
     assert_eq!(w.log, ["request 80 (1, 1) (12, 16)"]);
-    w.arena.clone().edit(|sim_world| set_goal_raw(&w, group, 0, sim_world));
+    w.arena.clone().edit(|sim_world| set_goal_raw(&w, group, None, sim_world));
     w.arena.clone().edit(|sim_world| request_all_paths(&mut w, group, sim_world));
     assert_eq!(w.log[1], "request 80 (31, 1) (9, 3)");
     assert!(w.move_on_goal.is_none());
@@ -1069,7 +1070,7 @@ fn path_requests_wait_follow_and_cancel() {
             f.mB5C = false;
             f.mOrientation = [[0.5; 4]; 4];
         });
-        w.arena.clone().edit(|sim_world| set_goal_raw(&w, g, 0x77, sim_world));
+        w.arena.clone().edit(|sim_world| set_goal_raw(&w, g, Some(GoalId::fixture(0x77)), sim_world));
         let members = w.inspect(|world, _| units(world, g));
         assert!(w.arena.clone().edit(|sim_world| request_paths(&mut w, g, &members, sim_world)));
         assert_eq!(w.log[0], "request 80 (2, 2) (9, 3)");
@@ -1290,7 +1291,7 @@ fn active_groups_save_load_and_restore() {
             f.mB5C = false;
             f.mOrientation = [[0.5; 4]; 4];
         });
-        w.arena.clone().edit(|sim_world| set_goal_raw(&w, g, 0x77, sim_world));
+        w.arena.clone().edit(|sim_world| set_goal_raw(&w, g, Some(GoalId::fixture(0x77)), sim_world));
         w.arena.clone().edit(|sim_world| request_all_paths(&mut w, g, sim_world));
         // Stale entries and non-active groups must not enter the stream.
         let stale = w.update_world(|world| detached(world, &[]));
@@ -2434,7 +2435,7 @@ fn live_validation_resumes_at_removed_member() {
     let mut validation = GroupValidation::single(idle);
     assert!(validation.advance(&mut world).is_none());
     let mut validation = GroupValidation::single(empty);
-    assert!(matches!(validation.advance(&mut world),Some(GroupAction::Finish{group,goal:0}) if group==empty));
+    assert!(matches!(validation.advance(&mut world),Some(GroupAction::Finish{group,goal:None}) if group==empty));
     let group = world.groups_mut().get_mut(id).unwrap();
     group.kind = GroupKind::Selected;
     group.units[0] = a;
@@ -2638,7 +2639,7 @@ fn teardown_observes_members_added_by_an_earlier_goal_destructor() {
     let first = w.arena.clone().edit(|sim_world| new(&mut w, GroupKind::Active, PLAYER, 0, sim_world));
     let second = w.arena.clone().edit(|sim_world| new(&mut w, GroupKind::Active, PLAYER, 0, sim_world));
     w.lists.insert((PLAYER, GroupList::Running), vec![first, second]);
-    w.arena.clone().edit(|sim_world| set_goal_raw(&w, first, 0x77, sim_world));
+    w.arena.clone().edit(|sim_world| set_goal_raw(&w, first, Some(GoalId::fixture(0x77)), sim_world));
     w.append_on_delete = Some((second, member));
     w.arena.clone().edit(|sim_world| release_running(&mut w, PLAYER, sim_world));
     assert!(w.append_on_delete.is_none());
@@ -2659,7 +2660,7 @@ fn group_removal_resumes_the_live_roster_after_goal_deletion() {
     w.u(member).player = player;
     let first = w.arena.clone().edit(|sim_world| new(&mut w, GroupKind::Active, player, 0, sim_world));
     let second = w.arena.clone().edit(|sim_world| new(&mut w, GroupKind::Active, player, 0, sim_world));
-    w.arena.clone().edit(|sim_world| set_goal_raw(&w, first, 0x77, sim_world));
+    w.arena.clone().edit(|sim_world| set_goal_raw(&w, first, Some(GoalId::fixture(0x77)), sim_world));
     w.append_on_delete = Some((second, member));
     let mut cleanup = w.update_world(|world| {
         world.player_by_handle_mut(player).unwrap().group_lists =

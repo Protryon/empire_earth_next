@@ -531,7 +531,7 @@ mod tests {
         let mut header = crate::world::view_tests::FakeWorld::default();
         header.rts.mNumPlayers = 2;
         let manager = owner.update(|world| {
-            header.rts.mPlayers[1] = std::ptr::from_mut(world.player_mut(slot).unwrap()).addr();
+            header.rts.mPlayers[1] = world.player_mut(slot).unwrap().as_handle() as usize;
             let manager = world.scenario_mut().new_manager();
             header.fields.mScenarioManager = manager.to_raw() as usize;
             let view = crate::world::WorldView::fixture(&header);

@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::GoalId;
 use std::collections::BTreeMap;
 
 #[derive(Debug, PartialEq)]
@@ -17,9 +18,9 @@ struct Mock {
     actions: Vec<(u64, i64)>,
     changed: Vec<(u64, u64)>,
     assigned: Vec<(u64, u64, Option<u64>)>,
-    attack_goal: u64,
+    attack_goal: Option<GoalId>,
     target: u64,
-    replacements: Vec<(u64, [u64; 2])>,
+    replacements: Vec<(Option<GoalId>, [u64; 2])>,
     reset: Vec<u64>,
     ignored: Vec<(u64, u64)>,
     searches: Vec<(u64, u64, [i32; 2], u8)>,
@@ -173,10 +174,10 @@ impl SiteData for Mock {
     fn tech_available(&self, _player: u64, _technology: i64) -> bool {
         false
     }
-    fn attack_goal(&self, _unit: u64) -> u64 {
+    fn attack_goal(&self, _unit: u64) -> Option<GoalId> {
         self.attack_goal
     }
-    fn attack_target(&self, _goal: u64) -> u64 {
+    fn attack_target(&self, _goal: Option<GoalId>) -> u64 {
         self.target
     }
     fn conversion_source(&self, unit: u64, index: i64) -> (u64, Purchases, ClassSummary) {
@@ -281,7 +282,7 @@ impl UbHost for Mock {
         self.assigned.push((worker, farm, repair_owner));
     }
 
-    fn replace_goal_target(&mut self, goal: u64, targets: [u64; 2], _sim_world: &mut crate::World) {
+    fn replace_goal_target(&mut self, goal: Option<GoalId>, targets: [u64; 2], _sim_world: &mut crate::World) {
         self.replacements.push((goal, targets));
     }
     fn reset_path(&mut self, unit: u64, _sim_world: &mut crate::World) {
@@ -633,6 +634,7 @@ fn tile_update_writes_a_snapped_model_before_movement_and_uses_the_live_waypoint
     let mut map = Box::new(crate::world::Map::new(1.));
     map.rts.mSize = 8;
     map.terrain.create_flat_mesh(4, 4);
+    world.name_map(&mut map);
     map.reserve_tiles(64);
     map.reset_grid(64);
     for x in 0..8 {
@@ -709,9 +711,7 @@ fn recompute_area_effects_skips_the_pending_list() {
         template: None,
         fields: EeAreaEffectFields { mKind: EE_AREA_EFFECT_MORALE_FROM_BUILDINGS, ..Default::default() },
     });
-    crate::units::uc_body::UnitEdit::AddGeneratedEffect(crate::ids::AreaEffectHandle::from_raw(effect).unwrap())
-        .apply_in(&mut world, handle)
-        .unwrap();
+    crate::units::uc_body::UnitEdit::AddGeneratedEffect(effect).apply_in(&mut world, handle).unwrap();
     let mut owner = Box::new(crate::world::Player::new());
     let mut lists = Box::<EeUnitsPlayerLists>::default();
     lists[PlayerList::Pending].push(handle);
@@ -888,12 +888,12 @@ fn the_class_graphic_follows_the_tile_size() {
 #[test]
 fn a_linked_target_hands_the_attack_to_its_next_live_piece() {
     let sim_world = &mut crate::World::new();
-    let mut h = Mock { attack_goal: 70, target: 60, ..Default::default() }
+    let mut h = Mock { attack_goal: Some(GoalId::fixture(70)), target: 60, ..Default::default() }
         .place(60, |p| p.next = 61)
         .place(61, |p| p.next = 62);
     find_new_target_near_old(&mut h, UNIT, 60, sim_world);
     assert_eq!(h.ignored, [(UNIT, 60)]);
-    assert_eq!(h.replacements, [(70, [60, 61])]);
+    assert_eq!(h.replacements, [(GoalId::tagged(70), [60, 61])]);
     assert_eq!(h.actions, [(UNIT, ACTION_CHECK_RANGE)]);
     assert_eq!(h.reset, [UNIT]);
     assert!(h.searches.is_empty());
@@ -1160,15 +1160,15 @@ fn gate_walk_rejects_a_reused_predecessor_and_compares_the_live_ends() {
     );
     world.units_mut().get_mut(last).unwrap().rts.mTileX = 6;
     world.units_mut().get_mut(middle).unwrap().rts.mTileY = 7;
-    assert_eq!(TargetSite::Linked(carrier).search(&world, origin, tail), (carrier, [0, 7], 1, 0));
+    assert_eq!(TargetSite::Linked(carrier).search(&world, origin, tail), (carrier, [0, 7], 1, None));
     let gate = crate::ids::ClassId::new(1);
     let mut class = crate::world::UnitClass::new();
     class.fields.mCategory = CATEGORY_GATE as u32;
     world.unit_classes_mut().insert(gate, class);
     world.units_mut().get_mut(last).unwrap().unit.mUnitClass = Some(gate);
-    assert_eq!(TargetSite::Linked(tail).search(&world, origin, tail), (tail, [6, 0], 1, 0));
+    assert_eq!(TargetSite::Linked(tail).search(&world, origin, tail), (tail, [6, 0], 1, None));
     world.units_mut().get_mut(middle).unwrap().physical_model.location.m[0][3] = 2.;
-    assert_eq!(TargetSite::Linked(tail).search(&world, origin, tail), (carrier, [0, 7], 1, 0));
+    assert_eq!(TargetSite::Linked(tail).search(&world, origin, tail), (carrier, [0, 7], 1, None));
     world.units_mut().remove(first).unwrap();
     world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let unit = world.units().get(last).unwrap();
@@ -1182,7 +1182,7 @@ fn adaptation_restores_the_recipient_even_if_the_source_loses_its_owner() {
     let mut player = Box::new(crate::world::Player::new());
     player.names.mName = crate::wide_text::WideText::from_bytes(b"after");
     player.objects.mColor.red = 0.25;
-    let recipient = player.as_handle();
+    let recipient = world.name_player(&mut player);
     world.set_player(owner, player);
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.rts.mPlayer = Some(owner);
@@ -1307,16 +1307,14 @@ fn attack_decision_follows_the_complex_link_and_rejects_a_retired_goal() {
     let (piece, target) = world.units_mut().insert(Box::new(Unit::new(true)), true);
     let (root, complex) = world.units_mut().insert(Box::new(Unit::new(true)), true);
     let id = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8, false, 0);
-    world
-        .goals_mut()
-        .set_kind_state(id.to_raw(), GoalKind::AttackUnit(EeCombatAttackGoal { target, ..Default::default() }));
+    world.goals_mut().set_kind_state(id, GoalKind::AttackUnit(EeCombatAttackGoal { target, ..Default::default() }));
     world.units_mut().get_mut(attacker).unwrap().complex.mActiveGoal = Some(id);
     world.units_mut().get_mut(piece).unwrap().unit.mComplexUnit = Some(root);
-    assert_eq!(world.attack_goal(unit), id.to_raw());
-    assert_eq!(world.attack_target(id.to_raw()), complex);
+    assert_eq!(world.attack_goal(unit), Some(id));
+    assert_eq!(world.attack_target(Some(id)), complex);
     world.goals_mut().remove(id);
-    assert_eq!(world.attack_goal(unit), 0);
-    assert_eq!(world.attack_target(id.to_raw()), 0);
+    assert_eq!(world.attack_goal(unit), None);
+    assert_eq!(world.attack_target(Some(id)), 0);
 }
 
 #[test]

@@ -91,11 +91,11 @@ pub fn lobby_game_returned() {
 }
 
 /// The Internet lobby service behind its screens (once, at the network start-up).
-pub fn start_lobby_service(handle: &ee_net::runtime::NetHandle) {
+pub fn start_lobby_service(handle: &ee_net::runtime::NetHandle, build: &crate::gamecpp::entry::BuildIdentity) {
     #[cfg(not(test))]
-    lobby_screens::protocol_live::start_service(handle);
+    lobby_screens::protocol_live::start_service(handle, build);
     #[cfg(test)]
-    let _ = handle;
+    let _ = (handle, build);
 }
 pub mod lobby_dialogs;
 pub mod lobby_internet;
@@ -943,7 +943,7 @@ fn activate_row_music(screen: ScreenId) {
 /// Play the screen's music independently of the toolkit's form stack.
 #[cfg(not(test))]
 fn play_row_music(screen: ScreenId) {
-    if let Some(sound) = crate::gamecpp::globals::sound_manager() {
+    if let Some(sound) = ee_audio::sound::managerobj::current() {
         ee_audio::sound::menu_music::select(sound, &row_music(screen));
     }
 }
@@ -1170,7 +1170,7 @@ fn map_cursor(m: &mailbox::Mailbox, point: Point) -> bool {
 /// Match the HUD's input routing. Reject order clicks when another screen is up,
 /// input is still starting, or the pointer is captured by the UI.
 pub(crate) fn fixture_mouseover() -> Option<i64> {
-    if crate::gamecpp::globals::get!(gMouse).is_null() {
+    if !crate::rts::mouse::present() {
         return None;
     }
     let pointer = crate::gamecpp::msg_direct::mouse_position();

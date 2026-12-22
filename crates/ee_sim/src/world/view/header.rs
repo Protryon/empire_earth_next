@@ -124,10 +124,11 @@ impl HeaderRef<'_> {
         match self {
             Self::Published(records) => match &records.source {
                 Source::Host { session, .. } => session.upgrade().map_or(0, |owner| owner.host_world_id()),
-                Source::Standalone(records) => Arc::as_ptr(records).addr(),
+                // A world publishes one header, so any handle but zero says all of it.
+                Source::Standalone(_) => 1,
             },
             #[cfg(test)]
-            Self::Fixture(f) => crate::world::view_tests::addr(f),
+            Self::Fixture(_) => crate::world::view_tests::FAKE_HEADER,
         }
     }
 
@@ -266,8 +267,8 @@ mod tests {
         let first = world.install_map(Box::new(Map::new(1.)));
         let active = world.install_map(Box::new(Map::new(1.)));
         assert_ne!(first, active);
-        let player = Box::new(Player::new());
-        let player_id = player.as_handle();
+        let mut player = Box::new(Player::new());
+        let player_id = world.name_player(&mut player);
         let mut rts = EeRtsWorldFields { mMap: first as usize, mNumPlayers: 2, ..Default::default() };
         rts.mPlayers[1] = player_id as usize;
         let fields = EeWorldFields { mCurrentPlayer: 1, ..Default::default() };

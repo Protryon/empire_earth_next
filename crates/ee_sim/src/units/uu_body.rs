@@ -2,6 +2,7 @@
 //! Queries return owned values so changes to units and scripted callbacks
 //! can run without retaining an arena borrow.
 
+use crate::ids::GoalId;
 use crate::units::upgrade_media::Request as MediaRequest;
 use crate::units::uu_note::Note;
 use crate::world::outputs::Acquired;
@@ -448,7 +449,7 @@ impl TargetSite {
         }
     }
 
-    fn search(self, world: &crate::World, unit: u64, target: u64) -> (u64, [i32; 2], u8, u64) {
+    fn search(self, world: &crate::World, unit: u64, target: u64) -> (u64, [i32; 2], u8, Option<GoalId>) {
         let units = world.units();
         let (selected, tile, radius) = self.center(
             target,
@@ -466,7 +467,7 @@ impl TargetSite {
             },
             |selected| units.get_by_handle(selected).map_or([0; 2], |u| [u.rts.mTileX, u.rts.mTileY]),
         );
-        let goal = units.get_by_handle(unit).and_then(|u| u.complex.mActiveGoal).map_or(0, crate::ids::GoalId::to_raw);
+        let goal = units.get_by_handle(unit).and_then(|u| u.complex.mActiveGoal);
         (selected, tile, radius, goal)
     }
 }
@@ -577,8 +578,8 @@ pub trait SiteData {
     fn target_site(&self, unit: u64) -> TargetSite;
     fn part_left_out(&self, unit: u64) -> bool;
     fn tech_available(&self, player: u64, technology: i64) -> bool;
-    fn attack_goal(&self, unit: u64) -> u64;
-    fn attack_target(&self, goal: u64) -> u64;
+    fn attack_goal(&self, unit: u64) -> Option<GoalId>;
+    fn attack_target(&self, goal: Option<GoalId>) -> u64;
     fn conversion_source(&self, unit: u64, index: i64) -> (u64, Purchases, ClassSummary);
     fn purchases(&self, player: u64) -> Purchases;
     fn adaptation_source(&self, unit: u64) -> Option<AdaptationSource>;
@@ -627,18 +628,12 @@ impl SiteData for crate::World {
     fn tech_available(&self, player: u64, technology: i64) -> bool {
         crate::units::tech_cases::technology_available(self, player, technology as i32)
     }
-    fn attack_goal(&self, unit: u64) -> u64 {
-        let Some(goal) = self.units().get_by_handle(unit).and_then(|u| u.complex.mActiveGoal) else { return 0 };
-        let goal = goal.to_raw();
-        if crate::units::goal_obj::goal_kind_at_in(self, goal as usize)
-            == crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8
-        {
-            goal
-        } else {
-            0
-        }
+    fn attack_goal(&self, unit: u64) -> Option<GoalId> {
+        let goal = self.units().get_by_handle(unit)?.complex.mActiveGoal?;
+        let kind = crate::units::goal_obj::goal_kind_at_in(self, goal);
+        (kind == crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8).then_some(goal)
     }
-    fn attack_target(&self, goal: u64) -> u64 {
+    fn attack_target(&self, goal: Option<GoalId>) -> u64 {
         let Some(crate::world::goal::GoalKind::AttackUnit(attack)) = self.goals().kind_state(goal) else { return 0 };
         crate::units::rec::complex_handle_in(self, attack.target)
     }
@@ -761,7 +756,7 @@ pub trait UbHost {
     fn action_changed(&mut self, class: u64, unit: u64, sim_world: &mut crate::World);
     fn restart_action(&mut self, unit: u64, action: i64, sim_world: &mut crate::World);
     fn assign_farm(&mut self, worker: u64, farm: u64, repair_owner: Option<u64>, sim_world: &mut crate::World);
-    fn replace_goal_target(&mut self, goal: u64, targets: [u64; 2], sim_world: &mut crate::World);
+    fn replace_goal_target(&mut self, goal: Option<GoalId>, targets: [u64; 2], sim_world: &mut crate::World);
     fn reset_path(&mut self, unit: u64, sim_world: &mut crate::World);
     fn ignore_target(&mut self, unit: u64, target: u64, sim_world: &mut crate::World);
     type Nearby;
@@ -1365,7 +1360,13 @@ pub fn work_farm<H: UbHost + ?Sized>(h: &mut H, farm: u32, worker: u32, sim_worl
 }
 
 /// `EERetargetAttack(unit, goal, target)`: the unit's attack goal moves on to the target and the attack restarts.
-pub fn retarget_attack<H: UbHost + ?Sized>(h: &mut H, unit: u64, goal: u64, target: u64, sim_world: &mut crate::World) {
+pub fn retarget_attack<H: UbHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    goal: Option<GoalId>,
+    target: u64,
+    sim_world: &mut crate::World,
+) {
     let old = h.read_site(|r| r.attack_target(goal), sim_world);
     restart_attack(h, unit, goal, [old, target], sim_world);
 }
@@ -1373,7 +1374,7 @@ pub fn retarget_attack<H: UbHost + ?Sized>(h: &mut H, unit: u64, goal: u64, targ
 fn restart_attack<H: UbHost + ?Sized>(
     h: &mut H,
     unit: u64,
-    goal: u64,
+    goal: Option<GoalId>,
     [old, target]: [u64; 2],
     sim_world: &mut crate::World,
 ) {
@@ -1535,8 +1536,8 @@ impl WaitingWorkers for super::uu_cases::View<'_> {
         if script::command_kind(w, complex.complex.mCommand) != WAIT_FOR_OPEN_POSITION {
             return None;
         }
-        let goal = complex.complex.mGoalState?.to_raw();
-        if goal_obj::goal_kind_at_in(w, goal as usize) != crate::unit_ids::EEUnitGoalKind::kGoalGather as u8 {
+        let goal = complex.complex.mGoalState?;
+        if goal_obj::goal_kind_at_in(w, goal) != crate::unit_ids::EEUnitGoalKind::kGoalGather as u8 {
             return None;
         }
         Some((complex.as_handle(), gather::resource_of_in(w, goal)))
@@ -1762,8 +1763,8 @@ pub(crate) fn mark_generated(world: &mut crate::World, player: u64) {
     let mut current = units.get_by_handle(first);
     while let Some(unit) = current {
         if let Some(part) = unit.unit.mComplexUnit.and_then(|id| units.get(id)) {
-            for effect in part.complex.mAreaEffects.items() {
-                areas.mark_dirty(effect.raw());
+            for &effect in part.complex.mAreaEffects.items() {
+                areas.mark_dirty(effect);
             }
         }
         current = unit.rts.mNext.and_then(|id| units.get(id));
@@ -2208,9 +2209,15 @@ pub mod game {
             } else {
                 goal_calls::gather_in(self.owner, false, farm, 0, sim_world)
             };
-            goals::unit_set_goal_in(self.owner, worker, goals::QueueEntry { index: 0, goal }, false, sim_world);
+            goals::unit_set_goal_in(
+                self.owner,
+                worker,
+                goals::QueueEntry { index: 0, goal: Some(goal) },
+                false,
+                sim_world,
+            );
         }
-        fn replace_goal_target(&mut self, goal: u64, [old, new]: [u64; 2], sim_world: &mut crate::World) {
+        fn replace_goal_target(&mut self, goal: Option<GoalId>, [old, new]: [u64; 2], sim_world: &mut crate::World) {
             crate::units::goal_calls::goal_call3_in(
                 self.owner,
                 crate::units::rust_goal::GoalAction::ReplaceUnit,
@@ -2238,7 +2245,8 @@ pub mod game {
                 sim_world,
             );
         }
-        type Nearby = (crate::units::uu_search::game::ScreenedSearch, crate::units::uu_search::TargetScreen, u64);
+        type Nearby =
+            (crate::units::uu_search::game::ScreenedSearch, crate::units::uu_search::TargetScreen, Option<GoalId>);
 
         fn prepare_nearby(world: &Self::Site, unit: u64, target: u64, site: TargetSite) -> Self::Nearby {
             use crate::units::uu_search::{game::ScreenedSearch, TargetScreen};

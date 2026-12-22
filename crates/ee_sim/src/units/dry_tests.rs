@@ -91,7 +91,7 @@ fn a_carrier_part_logs_the_complex_id_before_its_load_goal() {
     h.game.load_goals.insert(9, 0x7000);
     let carrier = h.load_carrier(5, GOAL_LOAD_TRANSPORT, sim_world).unwrap();
     assert_eq!((carrier.id, carrier.traits), (9, EE_UNITS_LOAD_TRANSPORT));
-    assert_eq!(h.load_goal(carrier.goal).real.raw(), 0x7000);
+    assert_eq!(h.load_goal(carrier.goal).real.index(), 0x7000);
     h.game.complex_of.insert(5, EE_UNIT_ID_NONE);
     assert!(h.load_carrier(5, GOAL_LOAD_TRANSPORT, sim_world).is_none());
     assert_eq!(

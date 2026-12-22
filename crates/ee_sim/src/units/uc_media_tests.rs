@@ -142,7 +142,7 @@ fn upgrade_media_detaches_research_order_and_retains_commands_without_a_tree() {
     let tree = world.tech_mut().new_tree();
     let mut player = Box::new(Player::new());
     player.objects.mTechnologies = Some(tree);
-    let handle = player.as_handle();
+    let handle = world.name_player(&mut player);
     world.set_player(PlayerId::new(2).unwrap(), player);
     let id = ClassId::new(8);
     let mut class = UnitClass::new();

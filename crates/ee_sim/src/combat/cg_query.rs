@@ -12,6 +12,7 @@
 
 #[cfg(test)]
 use crate::combat::damage::EeCombatDamageCall;
+use crate::ids::GoalId;
 
 /// A query call's context: the call's unit, goal and class, Attacked's goal and its helper's clone,
 /// ApplyHit's unit effect, Attacked's reach tile, FireShot's drop point, Attacked's units near, and
@@ -21,7 +22,7 @@ pub struct QueryContext {
     #[cfg(test)]
     pub(crate) fixture: Option<Box<crate::combat::world::tests::World>>,
     pub unit: u64,
-    pub goal: u64,
+    pub goal: Option<GoalId>,
 }
 
 /// Each record family suppresses only its own descendants. A shot update
@@ -109,13 +110,13 @@ pub trait Queries {
     fn is_seen_by(&mut self, unit: u64, player: Option<u64>, explored: bool, sim_world: &crate::World) -> bool;
     /// `ee_combat_still_reachable` over a host of `unit` and `goal`; then the unit's `mIgnoredTargets.size()`
     #[cfg(test)]
-    fn still_reachable(&mut self, unit: u64, goal: u64) -> (bool, u32);
+    fn still_reachable(&mut self, unit: u64, goal: Option<GoalId>) -> (bool, u32);
     /// the attack goal's `GetAttackTarget()`
     #[cfg(test)]
-    fn attack_target(&mut self, goal: u64) -> u64;
+    fn attack_target(&mut self, goal: Option<GoalId>) -> u64;
     /// the goal's `mPathAttempts`
     #[cfg(test)]
-    fn path_attempts(&mut self, goal: u64) -> u32;
+    fn path_attempts(&mut self, goal: Option<GoalId>) -> u32;
     /// `EECombatCaptureHostRead(func, unit, target, result, extra0, extra1)` (`which` 0) or `EECombatCaptureXRead`
     /// (1)
     #[cfg(test)]
@@ -167,7 +168,7 @@ pub fn faces_point<F: Facing + ?Sized>(f: &mut F, class: u64, unit: u64, x: f32,
 pub(crate) fn shot_target_in(world: &crate::World, unit: u64) -> u64 {
     let Some(goal) = world.units().get_by_handle(unit).and_then(|u| u.complex.mGoalState) else { return 0 };
     if world.goals().get(goal).is_some_and(|g| g.kind == GOAL_ATTACK_UNIT) {
-        super::goal_objects::GoalRecord::in_world(world, goal.to_raw()).attack().target
+        super::goal_objects::GoalRecord::in_world(world, goal).attack().target
     } else {
         0
     }
@@ -299,7 +300,12 @@ pub fn compute_damage<Q: Queries + ?Sized>(
 /// `EECombatIsStillReachable`: its CBQR record (the target before, the goal's path attempts and the ignored
 /// targets' count after) when the outermost host read.
 #[cfg(test)]
-pub(crate) fn still_reachable<Q: Queries + ?Sized>(scope: CaptureScope, q: &mut Q, unit: u64, goal: u64) -> bool {
+pub(crate) fn still_reachable<Q: Queries + ?Sized>(
+    scope: CaptureScope,
+    q: &mut Q,
+    unit: u64,
+    goal: Option<GoalId>,
+) -> bool {
     let target = q.attack_target(goal);
     let (reachable, ignored) = q.still_reachable(unit, goal);
     if !scope.query {
@@ -441,7 +447,7 @@ mod game {
             point: &mut [f32; 3],
             sim_world: &mut crate::World,
         ) -> u64 {
-            with(self.world, (unit, 0), 0, |h| {
+            with(self.world, (unit, None), 0, |h| {
                 crate::combat::leaves::host_find_drop_location(unit, target, h, point, sim_world)
             })
         }
@@ -453,12 +459,12 @@ mod game {
             y: f32,
             sim_world: &mut crate::World,
         ) -> f32 {
-            with(self.world, (unit, 0), 0, |h| {
+            with(self.world, (unit, None), 0, |h| {
                 crate::combat::leaves::host_hit_distance_squared(unit, target, x, y, h, sim_world)
             })
         }
         fn is_seen_by(&mut self, unit: u64, player: Option<u64>, explored: bool, sim_world: &crate::World) -> bool {
-            with(self.world, (0, 0), 0, |h| {
+            with(self.world, (0, None), 0, |h| {
                 crate::combat::leaves::host_is_seen_by(unit, player, explored, h, sim_world)
             })
         }
@@ -529,13 +535,13 @@ pub(crate) fn cgq_in_reach(
 #[derive(Clone, Copy)]
 pub(super) struct ReachCheck {
     unit: u64,
-    goal: u64,
+    goal: Option<GoalId>,
     target: u64,
     melee: bool,
 }
 
 impl ReachCheck {
-    pub(super) fn read(record: super::goal_objects::GoalRecord<'_>, unit: u64, goal: u64) -> Self {
+    pub(super) fn read(record: super::goal_objects::GoalRecord<'_>, unit: u64, goal: Option<GoalId>) -> Self {
         let melee = super::store::unit_of_in(record.world, unit)
             .is_some_and(|r| u32::from(r.class_flags) & super::reads::EE_COMBAT_CLASS_MELEE != 0);
         Self { unit, goal, target: record.attack().target, melee }
@@ -757,16 +763,16 @@ mod tests {
         fn is_seen_by(&mut self, _: u64, _: Option<u64>, _: bool, _sim_world: &crate::World) -> bool {
             false
         }
-        fn still_reachable(&mut self, unit: u64, goal: u64) -> (bool, u32) {
-            self.log.push(format!("still {unit} {goal}"));
+        fn still_reachable(&mut self, unit: u64, goal: Option<GoalId>) -> (bool, u32) {
+            self.log.push(format!("still {unit} {}", goal.unwrap().index()));
             (self.answer, self.ignored)
         }
-        fn attack_target(&mut self, goal: u64) -> u64 {
-            self.log.push(format!("target {goal}"));
-            goal + 100
+        fn attack_target(&mut self, goal: Option<GoalId>) -> u64 {
+            self.log.push(format!("target {}", goal.unwrap().index()));
+            u64::from(goal.unwrap().index()) + 100
         }
-        fn path_attempts(&mut self, goal: u64) -> u32 {
-            self.log.push(format!("attempts {goal}"));
+        fn path_attempts(&mut self, goal: Option<GoalId>) -> u32 {
+            self.log.push(format!("attempts {}", goal.unwrap().index()));
             3
         }
         fn capture_read(&mut self, which: u32, func: u32, unit: u64, target: u64, result: bool, extra: [u32; 2]) {
@@ -809,20 +815,20 @@ mod tests {
             w.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
             handle
         });
-        let goal = w.goals_mut().alloc(crate::combat::goal_dispatch::GOAL_ATTACK_UNIT, true, 0).to_raw();
+        let goal = w.goals_mut().alloc(crate::combat::goal_dispatch::GOAL_ATTACK_UNIT, true, 0);
         let attack = |target| {
             GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal { target, ..Default::default() })
         };
-        w.goals_mut().get_raw_mut(goal).unwrap().state = attack(target);
+        w.goals_mut().get_mut(goal).unwrap().state = attack(target);
         let path = || super::super::world::AttackRoute { target, reachable: true, tile: Some((0, 0)) };
-        let check = ReachCheck::read(GoalRecord::in_world(&w, goal), unit, goal);
+        let check = ReachCheck::read(GoalRecord::in_world(&w, goal), unit, Some(goal));
         assert!(!check.melee);
         let no_tile = super::super::world::AttackRoute { tile: None, ..path() };
         assert_eq!(no_tile.capture_from_zero(), (check.target, [0, 0, 0]));
-        w.goals_mut().get_raw_mut(goal).unwrap().path_attempts = 25;
+        w.goals_mut().get_mut(goal).unwrap().path_attempts = 25;
         assert!((check, Some(path())).prepare_in(&mut w));
-        let check = ReachCheck::read(GoalRecord::in_world(&w, goal), unit, goal);
-        let base = w.goals_mut().get_raw_mut(goal).unwrap();
+        let check = ReachCheck::read(GoalRecord::in_world(&w, goal), unit, Some(goal));
+        let base = w.goals_mut().get_mut(goal).unwrap();
         base.path_attempts = 26;
         base.state = attack(other);
         assert!(!(check, Some(path())).prepare_in(&mut w));
@@ -834,12 +840,12 @@ mod tests {
     #[test]
     fn still_reachable_records_the_target_before_and_the_counts_after() {
         let mut m = Mock { answer: true, ignored: 2, ..Default::default() };
-        assert!(still_reachable(CaptureScope::default(), &mut m, 5, 6));
+        assert!(still_reachable(CaptureScope::default(), &mut m, 5, Some(GoalId::fixture(6))));
         assert_eq!(m.log, ["target 6", "still 5 6", "attempts 6", "capture 2 5 106 true [3, 2]"]);
         // nested inside another host read: no record
         let mut m = Mock::default();
         let nested = CaptureScope::default().in_query();
-        assert!(!still_reachable(nested, &mut m, 5, 6));
+        assert!(!still_reachable(nested, &mut m, 5, Some(GoalId::fixture(6))));
         assert_eq!(m.log, ["target 6", "still 5 6"]);
     }
 
@@ -934,7 +940,7 @@ mod tests {
         let goal = world.goals_mut().alloc(2, false, 0);
         world.units_mut().get_by_handle_mut(unit).unwrap().complex.mGoalState = Some(goal);
         world.goals_mut().set_kind_state(
-            goal.to_raw(),
+            goal,
             crate::world::goal::GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
                 target,
                 ..Default::default()
@@ -942,7 +948,7 @@ mod tests {
         );
         use crate::combat::goal_objects::GoalRecord;
         use crate::combat::goals::CombatGoal;
-        let class_call = GoalRecord::in_world(&world, 0);
+        let class_call = GoalRecord::in_world(&world, None);
         for kind in [CombatGoal::Missile, CombatGoal::Projectile, CombatGoal::Torpedo] {
             assert_eq!(class_call.target(kind, unit), target);
         }
@@ -1011,8 +1017,8 @@ mod tests {
     fn nested_queries_execute_without_emitting_or_suppressing_the_next_record() {
         let mut m = Mock { answer: true, ..Default::default() };
         let scope = CaptureScope::default();
-        assert!(still_reachable(scope.in_query(), &mut m, 8, 6));
-        assert!(still_reachable(scope, &mut m, 8, 6));
+        assert!(still_reachable(scope.in_query(), &mut m, 8, Some(GoalId::fixture(6))));
+        assert!(still_reachable(scope, &mut m, 8, Some(GoalId::fixture(6))));
         assert_eq!(
             m.log,
             ["target 6", "still 8 6", "target 6", "still 8 6", "attempts 6", "capture 2 8 106 true [3, 0]"]

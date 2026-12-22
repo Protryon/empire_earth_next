@@ -287,7 +287,7 @@ mod tests {
         owner.inspect(|world| {
             let row = world.units().get(second).unwrap();
             assert_eq!(row.complex.mProjectileStart, at);
-            let goal = row.complex.mGoalState.unwrap().to_raw();
+            let goal = row.complex.mGoalState.unwrap();
             assert!(!crate::units::goal_obj::goal_b1c_in(world, goal));
             let state = crate::units::goal_obj::GoalRecord::in_world(world, goal).attack();
             assert_eq!(state.attacker, handle);

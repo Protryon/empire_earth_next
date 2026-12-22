@@ -29,9 +29,9 @@ impl TriggerHost for Host<'_> {
             FormCommand::SetView { rectangle: view, hidden: false },
             sim_world,
         );
-        crate::gamecpp::globals::set!(gB529066, false);
+        self.0.camera.set_scene_current(false);
         self.0.camera.set_following(false);
-        crate::gamecpp::globals::set!(gB529068, false);
+        self.0.camera.set_lists_current(false);
         if sim_world.shared.minimap.installed() {
             crate::gamecpp::minimap::refresh_view(sim_world);
         }
@@ -61,8 +61,8 @@ impl TriggerHost for Host<'_> {
             sub.set(entry, valid);
         }
     }
-    fn set_storing(&mut self, storing: bool) {
-        crate::gamecpp::globals::set!(gB4C3220, storing);
+    fn set_storing(&mut self, storing: bool, sim_world: &ee_sim::World) {
+        sim_world.shared.editor.showing_trigger.store(!storing, std::sync::atomic::Ordering::Release);
     }
     fn show_debug_ids(&mut self, sim_world: &ee_sim::World) -> bool {
         crate::editor::editor_world::current_manager(sim_world)

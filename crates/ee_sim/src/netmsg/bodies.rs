@@ -2470,8 +2470,8 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let (h, from) = market(300, 100);
         let to = h.simulation_owner().update(|world| {
-            let p = Box::new(crate::world::Player::new());
-            let handle = p.as_handle();
+            let mut p = Box::new(crate::world::Player::new());
+            let handle = world.name_player(&mut p);
             world.set_player(crate::ids::PlayerId::new(1).unwrap(), p);
             handle
         });
@@ -2526,7 +2526,7 @@ mod tests {
             player.rts.mSlot = 3;
             player.saved.mResourceCaps[2] = food;
             player.saved.mResourceCaps[5] = gold;
-            let sender = player.as_handle();
+            let sender = world.name_player(&mut player);
             assert!(world.set_player(crate::ids::PlayerId::new(2).unwrap(), player).is_none());
             sender
         });
@@ -2803,7 +2803,7 @@ mod tests {
         let players = [0, 1, 2, 3].map(|slot| {
             let mut p = Box::new(Player::new());
             p.rts.mPlayerID = slot;
-            header.rts.mPlayers[slot as usize] = std::ptr::from_mut(p.as_mut()).addr();
+            header.rts.mPlayers[slot as usize] = world.name_player(&mut p) as usize;
             world.register_unplaced_player(p)
         });
         h.answers.push((Question::Current, players[1] as i64));
@@ -2954,11 +2954,13 @@ mod tests {
             world.unit_classes_mut().insert(id, class);
             let mut airport = Box::new(crate::world::Unit::new(true));
             airport.unit.mUnitClass = Some(id);
+            world.units_mut().name(&mut airport);
             crate::units::goals::grow_unit_goal_queues(&mut airport, 2);
             let mut empty = Box::new(crate::world::Unit::new(true));
             empty.unit.mUnitClass = Some(id);
+            world.units_mut().name(&mut empty);
             crate::units::goals::grow_unit_goal_queues(&mut empty, 2);
-            airport.owned_goal_queue_mut(1).unwrap().goals.push(11);
+            airport.owned_goal_queue_mut(1).unwrap().goals.push(Some(crate::ids::GoalId::fixture(11)));
             let (a, first) = world.units_mut().insert(airport, false);
             let (b, second) = world.units_mut().insert(empty, false);
             let (_, third) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);

@@ -22,6 +22,7 @@
 // `c_long` is 32 bits on Windows and 64 on LP64 (the casts are needed there)
 #![allow(clippy::float_cmp, clippy::unnecessary_cast)]
 
+use crate::ids::GoalId;
 use crate::units::cls_air::Landing;
 use crate::units::kinds::*;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
@@ -165,7 +166,7 @@ pub enum Focus {
     Unit,
     Terrain,
     Orders,
-    GoalClock(u64),
+    GoalClock(GoalId),
     Motion,
     DeathAnimation,
     Attack,
@@ -182,7 +183,7 @@ pub struct TriggerState {
     pub(super) goal: Option<Goal>,
     pub(super) evaluation: Option<crate::units::goal_obj::GoalCall>,
     pub herd: Option<HerdTrigger>,
-    pub state_goal: u64,
+    pub state_goal: Option<GoalId>,
     pub power: i32,
     pub last_attacker: u64,
     pub cargo: usize,
@@ -233,7 +234,7 @@ fn has_secondary_target(world: &crate::World, u: &crate::world::Unit) -> bool {
 }
 
 /// Resolve both the goal and its target against the same unit generation.
-fn attack_goal(world: &crate::World, unit: u64, id: crate::ids::GoalId) -> Option<AttackGoal> {
+fn attack_goal(world: &crate::World, unit: u64, id: GoalId) -> Option<AttackGoal> {
     use crate::units::{cu_records::Query, rec};
     let goal = world.goals().get(id)?;
     if goal.kind != crate::combat::goal_dispatch::GOAL_ATTACK_UNIT {
@@ -309,7 +310,10 @@ impl TriggerState {
         if matches!(focus, Focus::Orders) {
             return TriggerState {
                 location_queued: location_queued(world, u),
-                fighter_goal: u.owned_goal_queue(1).and_then(|queue| queue.goals.first()).is_some_and(|&id| id != 0),
+                fighter_goal: u
+                    .owned_goal_queue(1)
+                    .and_then(|queue| queue.goals.first())
+                    .is_some_and(|&id| id.is_some()),
                 secondary_target: has_secondary_target(world, u),
                 ..Default::default()
             };
@@ -319,7 +323,7 @@ impl TriggerState {
         }
         let cx = &u.complex;
         let mut state = TriggerState {
-            state_goal: cx.mGoalState.map_or(0, crate::ids::GoalId::to_raw),
+            state_goal: cx.mGoalState,
             power: cx.mPower,
             last_attacker: world.units().handle_of_opt(cx.mLastAttacker),
             cargo: cx.mCargo.len(),
@@ -333,7 +337,7 @@ impl TriggerState {
                 };
                 if let Some(id) = id {
                     let link = crate::units::goal_obj::GoalLink::read(world, Some(id));
-                    state.goal = Some(Goal::from_record(link.handle, link.record));
+                    state.goal = Some(Goal::from_record(id, link.record));
                     if let Focus::Evaluate(event) = focus {
                         state.evaluation = Some(link.evaluate(u.as_handle(), event));
                     }
@@ -407,8 +411,9 @@ pub struct AttackGoal {
 }
 
 fn location_queued(world: &crate::World, u: &crate::world::Unit) -> bool {
-    u.owned_goal_queue(0)
-        .is_some_and(|queue| queue.goals.iter().any(|&id| Goal::from_world(world, id).is_unforced_location()))
+    u.owned_goal_queue(0).is_some_and(|queue| {
+        queue.goals.iter().any(|&id| id.is_some_and(|id| Goal::from_world(world, id).is_unforced_location()))
+    })
 }
 
 /// A queued attack move substitutes for targeting/pursuit permission and
@@ -440,7 +445,7 @@ impl OrderRule {
 
 #[derive(Clone, Copy)]
 pub struct NearbyRequest {
-    pub goal: u64,
+    pub goal: Option<GoalId>,
     pub check_targeting: bool,
 }
 
@@ -465,12 +470,12 @@ pub trait TriggerRecords {
     fn unit_snap(&mut self, obj: u64) -> CondUnit;
     fn goal_info(&mut self, unit: u64, state: bool) -> Option<Goal>;
     fn active(&mut self, unit: u64, event: u32, flags: bool) -> TriggerState;
-    fn goal_elapsed(&mut self, unit: u64, goal: u64, ms: u32) -> bool;
+    fn goal_elapsed(&mut self, unit: u64, goal: GoalId, ms: u32) -> bool;
     fn path_ready(&mut self, unit: u64, require_done: bool) -> bool;
     fn state(&mut self, unit: u64, focus: Focus) -> TriggerState;
     fn move_freely(&mut self, unit: u64) -> bool;
     fn permits(&mut self, unit: u64, rule: OrderRule) -> bool;
-    fn goal_target(&mut self, unit: u64, goal: u64) -> u64;
+    fn goal_target(&mut self, unit: u64, goal: GoalId) -> u64;
     fn combatant(&mut self, unit: u64) -> Combatant;
     fn can_damage(&mut self, target: &Combatant, ammo: i32) -> bool;
 }
@@ -516,7 +521,7 @@ impl TriggerRecords for &crate::World {
     fn active(&mut self, unit: u64, event: u32, _flags: bool) -> TriggerState {
         self.state(unit, Focus::Evaluate(event))
     }
-    fn goal_elapsed(&mut self, unit: u64, goal: u64, ms: u32) -> bool {
+    fn goal_elapsed(&mut self, unit: u64, goal: GoalId, ms: u32) -> bool {
         self.state(unit, Focus::GoalClock(goal)).elapsed >= ms
     }
     fn path_ready(&mut self, unit: u64, require_done: bool) -> bool {
@@ -534,7 +539,7 @@ impl TriggerRecords for &crate::World {
     fn permits(&mut self, unit: u64, rule: OrderRule) -> bool {
         rule.read(self, super::rec::unit_in(self, unit))
     }
-    fn goal_target(&mut self, _unit: u64, goal: u64) -> u64 {
+    fn goal_target(&mut self, _unit: u64, goal: GoalId) -> u64 {
         super::goal_obj::GoalRecord::in_world(self, goal).attack().target
     }
     fn combatant(&mut self, unit: u64) -> Combatant {
@@ -739,7 +744,7 @@ const GATE_CLOSED: f32 = 0.0;
 /// A goal's kind and flags.
 #[derive(Clone, Copy, Debug)]
 pub struct Goal {
-    pub(super) obj: u64,
+    pub(super) obj: GoalId,
     kind: u32,
     b1c: bool,
     forced: bool,
@@ -750,11 +755,11 @@ impl Goal {
         self.kind == GOAL_LOCATION && !self.forced
     }
 
-    pub(crate) fn from_world(world: &crate::World, obj: u64) -> Self {
-        Self::from_record(obj, world.goals().get_raw(obj))
+    pub(crate) fn from_world(world: &crate::World, obj: GoalId) -> Self {
+        Self::from_record(obj, world.goals().get(obj))
     }
 
-    pub(super) fn from_record(obj: u64, record: Option<&crate::world::Goal>) -> Self {
+    pub(super) fn from_record(obj: GoalId, record: Option<&crate::world::Goal>) -> Self {
         let Some(goal) = record else {
             return Self { obj, kind: 0, b1c: false, forced: false };
         };
@@ -880,7 +885,7 @@ fn finish_goal<H: CondHost + ?Sized>(
             if h.invoke_goal(x.unit, x.event, state, sim_world) {
                 // Only sample the current goal after the callback returned.
                 let current = h.assess(|r| r.state(x.unit, Focus::Unit).state_goal, sim_world);
-                GoalAnswer::Matched(if goal.obj != current { 2 } else { 1 })
+                GoalAnswer::Matched(if Some(goal.obj) != current { 2 } else { 1 })
             } else {
                 GoalAnswer::Fallback(goal)
             }
@@ -1412,7 +1417,7 @@ fn base_of<H: CondHost + ?Sized>(h: &mut H, x: &Condition, result: GoalAnswer, s
         TRIGGER_CAN_I_SEE_ENEMY | TRIGGER_ENEMY_UNIT_SPOTTED => h.attack_nearby(
             u,
             class,
-            NearbyRequest { goal: g.map_or(0, |g| g.obj), check_targeting: event == TRIGGER_CAN_I_SEE_ENEMY },
+            NearbyRequest { goal: g.map(|g| g.obj), check_targeting: event == TRIGGER_CAN_I_SEE_ENEMY },
             sim_world,
         ),
         _ => {

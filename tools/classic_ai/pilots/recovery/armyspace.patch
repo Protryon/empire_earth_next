@@ -1,0 +1,13 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -3972,7 +3972,9 @@
+     end
+     a.next_kill = view.time + KILL_MS
+     local cap = view.population_cap
+-    if cap <= 0 then
++    -- The worker share reserves room for the army. With empty
++    -- population slots there is no reason to delete a worker.
++    if cap <= 0 or (memory.t.personality.demand_split and view.population < cap) then
+         return
+     end
+     local ids = ai.units{category = "citizen"}

@@ -757,7 +757,7 @@ pub fn camera_step(m: &mut EeScenarioManagerFields, at: &mut [f32; 2], step: f32
 
 /// Trigger updates carry the computer difficulty preference for the duration of the round.
 pub struct EeScenarioRoundHost<'w> {
-    /// The world address stays fixed while triggers run. Read fields afresh after callbacks.
+    /// The world stays the same while triggers run. Read fields afresh after callbacks.
     pub(crate) scene: super::world_views::ScenarioContext<'w>,
     pub manager: crate::ids::ScenarioManagerId,
     difficulty: Option<i32>,

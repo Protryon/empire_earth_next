@@ -10,7 +10,6 @@ use crate::editor::editor_groups_ffi;
 use crate::editor::editor_unit_ffi::{send_unit_event, UnitEvent};
 use crate::editor::editor_whole::SewKind;
 use crate::editor::editor_world::current_manager;
-use crate::gamecpp::globals::set;
 use crate::rts::render_objects;
 use crate::sim_world::WorldCell;
 use crate::ui_host::game_cpp::{Cpp as _, Ffi};
@@ -329,8 +328,8 @@ impl EditorStage for Stage {
             fields.data.edges = GeRectangle { left: 0.0, top: 0.0, right, bottom };
         });
     }
-    fn set_editor_view(&mut self, on: bool) {
-        set!(gB529065, on);
+    fn set_editor_view(&mut self, camera: &CameraTargets, on: bool) {
+        camera.set_counts_own_frames(on);
     }
     fn view(&mut self) -> [f32; 4] {
         let view = crate::gamecpp::rast::game_viewport().view_rectangle;
@@ -340,9 +339,9 @@ impl EditorStage for Stage {
         Host.set_game_view(rectangle);
     }
     fn restart_view(&mut self, camera: &CameraTargets) {
-        set!(gB529066, false);
+        camera.set_scene_current(false);
         camera.set_following(false);
-        set!(gB529068, false);
+        camera.set_lists_current(false);
     }
     fn refresh_minimap(&mut self, sim_world: &mut ee_sim::World) {
         if sim_world.shared.minimap.installed() {

@@ -576,7 +576,7 @@ fn unit_change_keeps_signed_fields_and_writes_variables_without_a_length() {
         u.complex.mUnitVariables = vec![-8, 16];
         u.push_owned_goal_queue(Box::default());
         u.push_owned_goal_queue(Box::new(crate::units::goals::EeUnitsGoalQueue {
-            goals: vec![0, f.goal],
+            goals: vec![None, f.goal],
             ..Default::default()
         }));
     });

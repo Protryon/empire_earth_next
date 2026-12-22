@@ -559,7 +559,7 @@ fn arena_damage_binds_both_players_and_orders_factor_and_elevation_records() {
         player.rts.mPlayerID = u32::from(n);
         player.saved.mEnemies[2] = 1;
         w.set_player(slot, player);
-        header.rts.mPlayers[slot.index()] = std::ptr::from_ref(w.player(slot).unwrap()).addr();
+        header.rts.mPlayers[slot.index()] = w.player(slot).unwrap().as_handle() as usize;
         let mut u = Box::new(Unit::new(true));
         u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         u.rts.mPlayer = Some(slot);
@@ -601,7 +601,11 @@ fn arena_damage_binds_both_players_and_orders_factor_and_elevation_records() {
     let mut mover = UnitClass::new();
     mover.fields.mAmmoType = 3;
     mover.fields.mWeapon = 1;
-    assert_eq!(trample_in(&w, source, target, Some(&mover), 10.), (trample.out.hit != 0).then_some(trample.out.amount));
+    let mover = w.unit_classes_mut().insert(ClassId::new(2), mover);
+    assert_eq!(
+        trample_in(&w, source, target, w.unit_classes().by_handle(mover), 10.),
+        (trample.out.hit != 0).then_some(trample.out.amount)
+    );
     w.units_mut().remove(owner_id);
     let renewed = DamageSample::read(&w, class, [source, target], &direct(10.));
     assert_eq!(renewed.input.fanatic, 0);

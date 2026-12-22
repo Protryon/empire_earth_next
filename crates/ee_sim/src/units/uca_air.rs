@@ -1,6 +1,6 @@
 //! Aircraft and spaceship paths, landings, weapons and carrier loading.
 //! Flight operations use a typed host so no world borrow spans a goal or animation callback.
-use crate::ids::AtcId;
+use crate::ids::{AtcId, GoalId};
 use crate::unit_ids::EEUnitGoalKind as K;
 use crate::units::cls_air::runway_direction;
 use crate::units::uc_body::*;
@@ -30,7 +30,7 @@ pub struct FlightOrder {
     aircraft_tile: [i32; 2],
     targets_enemies: bool,
     cruise: f32,
-    goal: u64,
+    goal: Option<GoalId>,
     kind: u8,
     flag: bool,
     target: u64,
@@ -40,7 +40,7 @@ pub struct FlightOrder {
 
 impl FlightOrder {
     fn secondary_tile(&self) -> Option<Option<[i32; 2]>> {
-        if self.goal == 0 || self.kind != K::kGoalAttackUnit as u8 {
+        if self.goal.is_none() || self.kind != K::kGoalAttackUnit as u8 {
             return None;
         }
         Some((self.target != 0).then_some(if self.target_tile[0] == NO_TILE {
@@ -50,10 +50,10 @@ impl FlightOrder {
         }))
     }
 
-    fn read(world: &crate::World, (class, unit): (u64, u64), retained: Option<u64>) -> Self {
+    fn read(world: &crate::World, (class, unit): (u64, u64), retained: Option<Option<GoalId>>) -> Self {
         let aircraft = crate::units::rec::unit_and_class_in(world, unit);
-        let goal = retained.or_else(|| aircraft?.0.complex.mGoalState.map(crate::ids::GoalId::to_raw)).unwrap_or(0);
-        let record = world.goals().get_raw(goal);
+        let goal = retained.unwrap_or_else(|| aircraft?.0.complex.mGoalState);
+        let record = world.goals().get(goal);
         let kind = record.map_or(0, |g| g.kind);
         let state = world.goals().kind_state(goal);
         let target = match state {
@@ -250,15 +250,20 @@ pub struct AttackProfile {
 }
 
 pub trait UcaRust: UcHost {
-    fn flight_order(&mut self, actor: (u64, u64), retained: Option<u64>, sim_world: &crate::World) -> FlightOrder;
-    fn explore_center(&mut self, goal: u64, sim_world: &mut crate::World) -> [f32; 3];
+    fn flight_order(
+        &mut self,
+        actor: (u64, u64),
+        retained: Option<Option<GoalId>>,
+        sim_world: &crate::World,
+    ) -> FlightOrder;
+    fn explore_center(&mut self, goal: Option<GoalId>, sim_world: &mut crate::World) -> [f32; 3];
     fn start_action(&mut self, unit: u64, action: i32, sim_world: &mut crate::World);
-    fn step_goal(&mut self, goal: u64, unit: u64, sim_world: &mut crate::World);
+    fn step_goal(&mut self, goal: Option<GoalId>, unit: u64, sim_world: &mut crate::World);
     fn traffic_type(&mut self, unit: u64, sim_world: &crate::World) -> i32 {
         self.airfield(unit, sim_world).traffic_type
     }
-    fn goal_location(&mut self, goal: u64, sim_world: &mut crate::World) -> [f32; 3];
-    fn destination(&mut self, unit: u64, goal: u64, target: &mut [f32; 3], sim_world: &mut crate::World);
+    fn goal_location(&mut self, goal: Option<GoalId>, sim_world: &mut crate::World) -> [f32; 3];
+    fn destination(&mut self, unit: u64, goal: Option<GoalId>, target: &mut [f32; 3], sim_world: &mut crate::World);
     fn drop_location(&mut self, unit: u64, target: &mut [f32; 3], sim_world: &mut crate::World) -> u64;
     #[cfg(test)]
     fn tile_xy(&mut self, unit: u64) -> [i32; 2];
@@ -276,14 +281,18 @@ pub trait UcaRust: UcHost {
         self.airfield(unit, sim_world).home
     }
     #[cfg(not(test))]
-    fn secondary_target(&mut self, actor: (u64, u64), sim_world: &mut crate::World) -> Option<(u64, Option<u64>)>;
+    fn secondary_target(
+        &mut self,
+        actor: (u64, u64),
+        sim_world: &mut crate::World,
+    ) -> Option<(Option<GoalId>, Option<u64>)>;
     #[cfg(test)]
     fn nearby_target(&mut self, unit: u64, tile: [i32; 2], radius: f32) -> u64;
-    fn set_attack_target(&mut self, goal: u64, enemy: u64, sim_world: &mut crate::World);
+    fn set_attack_target(&mut self, goal: Option<GoalId>, enemy: u64, sim_world: &mut crate::World);
     fn clear_goals(&mut self, unit: u64, sim_world: &mut crate::World);
-    fn new_location(&mut self, target: [f32; 3], flag: bool, sim_world: &mut crate::World) -> u64;
-    fn set_goal(&mut self, unit: u64, goal: u64, sim_world: &mut crate::World);
-    fn goal_action(&mut self, goal: u64, sim_world: &mut crate::World) -> i32;
+    fn new_location(&mut self, target: [f32; 3], flag: bool, sim_world: &mut crate::World) -> GoalId;
+    fn set_goal(&mut self, unit: u64, goal: GoalId, sim_world: &mut crate::World);
+    fn goal_action(&mut self, goal: GoalId, sim_world: &mut crate::World) -> i32;
     fn action_changed(&mut self, class: u64, unit: u64, sim_world: &mut crate::World);
     fn assign_airport(
         &mut self,

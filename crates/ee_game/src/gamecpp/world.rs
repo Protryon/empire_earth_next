@@ -330,7 +330,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mut ee_sim
         crate::gamecpp::sim_calls::picker_reset(owner);
         drop(picker_guard);
     }
-    if crate::gamecpp::globals::have!(gUIManager) && super::editor_form() != 0 {
+    if crate::ui_runtime::ui_objects::ready_manager().is_some() && super::editor_form() != 0 {
         super::ui_editor_clear_selection(sim_world);
     }
     if super::wstr::len(
@@ -399,20 +399,20 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mut ee_sim
         super::records::with_player_mut(player(i, sim_world), |p| p.fields.mHackUnitClass = 0xffff_ffff, sim_world);
     }
     rts::clear(owner, w, sim_world);
-    if crate::gamecpp::globals::have!(gUserInterface) {
+    if crate::ui_runtime::ui_objects::ui().is_some() {
         ui_post_update_background();
     }
     super::startup::stop_sounds();
     crate::rts::minimap::remove(&session.minimap);
     super::app_direct::path_manager_call(2, sim_world, owner);
-    crate::gamecpp::globals::set!(gLocalPlayerOut, false);
+    session.local_player_out.store(false, std::sync::atomic::Ordering::Release);
     reset_active(owner, ee_sim::app::active::ActiveReset::default(), sim_world);
     set_calamity_helper(owner, 0, sim_world);
     sim_world.clear_influence_table();
     crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| {
         r.mLagStatus = 0;
     });
-    if let Some(sm) = super::globals::sound_manager() {
+    if let Some(sm) = ee_audio::sound::managerobj::current() {
         sm.set_muted(false);
     }
     crate::civilization::civ_whole::free_editable();
@@ -691,7 +691,7 @@ fn notify_departure(owner: &crate::sim_world::WorldCell, pl: P, sim_world: &mut 
 
 pub(super) fn local_player_out(sim_world: &ee_sim::World) {
     super::minimap::ee_gamecpp_minimap_redraw(sim_world);
-    crate::gamecpp::globals::set!(gLocalPlayerOut, true);
+    sim_world.shared.local_player_out.store(true, std::sync::atomic::Ordering::Release);
 }
 
 /// EEWorld::AddComputerPlayers: the empty slots after the state's players filled with computer players in unused
@@ -860,7 +860,6 @@ pub(crate) fn start_game(
         (regions, world.shared.clone())
     };
     let environment = &session.environment;
-    crate::gamecpp::globals::set!(gHerdUnreadValue, 0);
     sim_world.create_influence_table();
     progress(17);
     if crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::NumHumanPlayers) > 1 {
@@ -916,7 +915,7 @@ pub(crate) fn start_game(
     );
     let observer =
         super::records::player_rts(super::records::current_player_in(&sim_world.shared), sim_world).mObserverMode;
-    crate::gamecpp::globals::set!(gLocalPlayerOut, observer);
+    session.local_player_out.store(observer, std::sync::atomic::Ordering::Release);
     // the owning setters (SetScenarioManager 0x13a237, SetEnvironmentManager 0x13c1e3): the old one deleted
     super::app_direct_ops::w_delete_scenario(owner, sim_world);
     let state = crate::gamecpp::records::state_record(st);
@@ -1046,7 +1045,7 @@ pub(crate) fn start_game(
     // Complete scene setup before releasing the startup writer. The LAN
     // load response can immediately take that writer and wait for a graphics
     // pause. A queued scene edit ahead of the pause would need the same writer.
-    super::render_object::initialise_scene(&sim_world.shared.camera);
+    super::render_object::initialise_scene(owner, &sim_world.shared.camera);
     let picker_guard = super::picker::lock_default();
     crate::gamecpp::sim_calls::picker_reset(owner);
     drop(picker_guard);
@@ -1514,11 +1513,10 @@ pub fn move_to_slot(
     }
     super::records::with_player_mut(old, |p| p.rts.mSlot = own_slot, sim_world);
     let id = super::records::player_rts(pl, sim_world).mPlayerID as u8 as usize;
-    let comms = super::globals::get!(gCommunications) as P;
     if crate::gamecpp::net::global().is_server() {
-        super::session_objs::with_server_tail(comms, |t| t.mFastSelectionID = t.mFastSelection[id]);
+        super::session_objs::with_current_server(|t| t.mFastSelectionID = t.mFastSelection[id]);
     } else {
-        super::session_objs::with_client_tail(comms, |t| t.mFastSelectionID = t.mFastSelection[id]);
+        super::session_objs::with_current_client(|t| t.mFastSelectionID = t.mFastSelection[id]);
     }
     if crate::gamecpp::records::player_is_human(old, sim_world) {
         super::records::with_player_mut(old, |p| p.names.mHumanName.assign_bytes(&old_name), sim_world);

@@ -4,7 +4,6 @@
 //! `EEFormationSlot`s.
 
 use std::collections::HashMap;
-use std::ffi::c_void;
 
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
@@ -15,11 +14,11 @@ use crate::formations::capture::{replay_shape, shape_of, shape_words, Shape};
 use crate::formations::{EeFormationFrame, EeFormationSlot, Vec3};
 use std::sync::Arc;
 
-/// `EEFormationSlot` (ee/EEFormation.h): the position, the unit (an `EEComplexUnit*`) and the heading.
+/// `EEFormationSlot` (ee/EEFormation.h): the position, the unit and the heading.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeFormationUnitSlot {
     pub position: Vec3,
-    pub unit: *mut c_void,
+    pub unit: Option<crate::ids::UnitId>,
     pub heading: f32,
 }
 
@@ -115,7 +114,7 @@ fn place_into_in(
     for (dst, slot) in out.iter_mut().zip(slots.iter()) {
         *dst = EeFormationUnitSlot {
             position: slot.position,
-            unit: std::ptr::with_exposed_provenance_mut(units[slot.unit as usize] as usize),
+            unit: world.units().id_of_handle(units[slot.unit as usize]),
             heading: slot.heading,
         };
     }
@@ -372,8 +371,7 @@ pub fn formation_fields_mut_in(world: &mut crate::World, formation: u64) -> &mut
 pub fn formation_place_in(world: &crate::World, formation: u64, units: &[u64]) -> Vec<EeFormationUnitSlot> {
     let f = formation_fields_in(world, formation);
     let frame = frame_of(&GeTransformation { m: f.mOrientation }, f.mCenter, f.mHeading);
-    let mut out =
-        vec![EeFormationUnitSlot { position: [0.0; 3], unit: std::ptr::null_mut(), heading: 0.0 }; units.len()];
+    let mut out = vec![EeFormationUnitSlot { position: [0.0; 3], unit: None, heading: 0.0 }; units.len()];
     place_into_in(world, f, &frame, units, &mut out);
     out
 }

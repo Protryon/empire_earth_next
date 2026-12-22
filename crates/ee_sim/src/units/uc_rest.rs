@@ -2,7 +2,7 @@
 //! Each read is scoped so path, audio and combat callbacks can re-enter the simulation.
 
 use crate::combat::EeCombatElevationIn;
-use crate::ids::ClassId;
+use crate::ids::{ClassId, GoalId};
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use ee_base::math::types::GeTransformation;
@@ -168,7 +168,7 @@ pub trait PriestPath: UcHost {
     #[cfg(test)]
     fn drop_point(&mut self, unit: u64) -> [f32; 3];
     #[cfg(test)]
-    fn goal_destination(&mut self, goal: u64, unit: u64) -> [f32; 3];
+    fn goal_destination(&mut self, goal: Option<GoalId>, unit: u64) -> [f32; 3];
     #[cfg(test)]
     fn priest_destination(&mut self, unit: u64, point: &mut [f32; 3]);
     #[cfg(test)]
@@ -216,7 +216,7 @@ fn position_of(t: &GeTransformation) -> [f32; 3] {
 pub(super) fn explore_altitude<H: UcHost + ?Sized>(
     h: &mut H,
     class: u64,
-    goal: u64,
+    goal: Option<GoalId>,
     target: &mut [f32; 3],
     sim_world: &mut crate::World,
 ) {
@@ -225,11 +225,11 @@ pub(super) fn explore_altitude<H: UcHost + ?Sized>(
     }
 }
 
-pub(super) fn flight_origin(world: &crate::World, unit: u64) -> ([f32; 3], u64, u8) {
+pub(super) fn flight_origin(world: &crate::World, unit: u64) -> ([f32; 3], Option<GoalId>, u8) {
     let Some(u) = super::rec::unit_in(world, unit) else { return Default::default() };
     let m = &u.physical_model.location.m;
     let goal = super::goal_obj::GoalLink::read(world, u.complex.mGoalState);
-    ([m[0][3], m[1][3], m[2][3]], goal.handle, goal.record.map_or(0, |g| g.kind))
+    ([m[0][3], m[1][3], m[2][3]], goal.id, goal.record.map_or(0, |g| g.kind))
 }
 
 #[derive(Clone, Copy)]
@@ -248,7 +248,7 @@ enum Approach {
 impl Helicopter {
     /// Capture the aircraft origin and the operation together. Transports
     /// request a destination even for attack and healing orders.
-    fn prepare(self, world: &crate::World, unit: u64) -> ([f32; 3], u64, Approach) {
+    fn prepare(self, world: &crate::World, unit: u64) -> ([f32; 3], Option<GoalId>, Approach) {
         use super::rust_goal::GoalAction;
         let (origin, goal, kind) = flight_origin(world, unit);
         let order = super::goal_obj::GoalRecord::in_world(world, goal);

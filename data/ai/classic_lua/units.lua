@@ -193,25 +193,26 @@ function M.producers(view, class, built_only)
     return out
 end
 
--- IsInProduction: a producer researches or has queued the class (the item being made, `producing`, and the queue
--- behind it, `queued`)
-function M.in_production(view, class)
+-- Count paid training, both the current item and the queue behind it.
+local function production(view, class)
     local t = M.class_tech(view, class)
-    if t == nil then
-        return false
-    end
+    if not t then return 0 end
+    local count = 0
     for _, u in ipairs(M.producers(view, class, true)) do
         if u.producing == t.id then
-            return true
+            count = count + 1
         end
-        -- (IsResearchQueued: the queue behind the item being made counts too; the record's `queued`)
         for _, q in ipairs(u.queued or {}) do
             if q == t.id then
-                return true
+                count = count + 1
             end
         end
     end
-    return false
+    return count
+end
+
+function M.in_production(view, class)
+    return production(view, class) > 0
 end
 
 -- HasUnfinished: a building of the class not yet finished
@@ -422,8 +423,9 @@ function M.can_afford(view, memory, cost, n, class, is_epoch)
 end
 
 -- ---------------------------------------------------------------------------------------------------------------
--- GetWantedCitizens: the pop cap x the citizen percentage; the personality's floor: the held sites' capacity up to
--- max_citizen_share of the cap
+-- In the Low games eight workers covered nine out of ten construction
+-- and repair samples. Keep four more available for immediate replacements.
+local SPARE_CITIZENS = 12
 
 function M.wanted_citizens(view, memory)
     return R.memo("wanted_citizens", function()
@@ -431,9 +433,28 @@ function M.wanted_citizens(view, memory)
     end)
 end
 
+function M.hire_for_jobs(memory)
+    local t = memory.t
+    return t.personality.demand_split and not t.deathmatch and not t.island and not t.planets
+end
+
 function M.wanted_citizens_now(view, memory)
     local cap = view.population_cap
-    local wanted = cap * T.b(memory, "citizen_percentage_k") // 1000
+    local share_limit = cap * T.b(memory, "citizen_percentage_k") // 1000
+    if M.hire_for_jobs(memory) then
+        local patches, fields, hunt, wood = R.land_jobs(view, memory)
+        local land = patches + fields + hunt + wood + SPARE_CITIZENS
+        -- workers() includes fishing boats. Losing one must not open a land job.
+        local target = math.min(share_limit, land + view.boats)
+        if view.time % 60000 < 1000 then
+            print(string.format("classic_lua labor.jobs patches=%d fields=%d hunt=%d wood=%d boats=%d"
+                .. " spare=%d ceiling=%d land_target=%d", patches, fields, hunt, wood, view.boats,
+                SPARE_CITIZENS, share_limit, math.max(0, target - view.boats)))
+        end
+        return target
+    end
+    -- Original planner and scenarios with different staffing rules.
+    local wanted = share_limit
     local share = memory.t.personality.max_citizen_share_k or 0
     if share > 0 then
         local E = require("classic_lua.econ")
@@ -618,9 +639,19 @@ function M.update(view, memory)
     local um = M.state(memory)
     local inprod = in_production_count()
     local room = view.population_cap - inprod - view.population
+    -- A ten-citizen request may outlive the jobs that prompted it.
+    -- Remove only unpaid requests. Paid training always finishes.
+    local pending = um.waiting[C.citizen] or 0
+    local paid = production(view, C.citizen) + production(view, C.female_citizen)
+    if pending > 0 and M.hire_for_jobs(memory) then
+        local openings = math.max(0, M.wanted_citizens(view, memory) - M.workers(view, memory) - paid)
+        if pending > openings then
+            local cut = M.cancel_request(memory, C.citizen, pending - openings)
+            print(string.format("classic_lua labor.trim pending=%d paid=%d cut=%d", pending, paid, cut))
+        end
+    end
     local requested = M.is_requested(memory, C.citizen) or M.is_requested(memory, C.female_citizen)
-    local queued = M.in_production(view, C.citizen) or M.in_production(view, C.female_citizen)
-    if room > 0 and um.enabled and not requested and not queued then
+    if room > 0 and um.enabled and not requested and paid == 0 then
         local missing = M.wanted_citizens(view, memory) - M.workers(view, memory)
         if missing > 0 then
             local island = memory.t.island

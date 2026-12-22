@@ -1,6 +1,7 @@
 //! Test double for unit-class behavior. Records typed changes, creation events and model queries.
 
 use crate::combat::captured::FormulaTrace;
+use crate::ids::GoalId;
 use crate::units::uc_body::{PlacementSite, TickCall, UcHost, UnitActionHost, UnitEdit};
 use crate::units::uc_create::{CreationEvent, Placement, UcCreateRust};
 use crate::units::uc_produce::{FindPlacement, UcRust};
@@ -18,7 +19,7 @@ pub struct Mock {
     pub next_parts: BTreeMap<u64, u64>,
     pub previous_parts: BTreeMap<u64, u64>,
     pub group_inverse: Option<f32>,
-    pub assigned: Vec<(u64, u64)>,
+    pub assigned: Vec<(u64, GoalId)>,
     pub owners: Vec<(u64, u64)>,
     pub attacks: Vec<[f32; 3]>,
     pub sound_params: [f32; 3],
@@ -82,14 +83,14 @@ pub struct Mock {
     pub ground_calls: Vec<(u64, [f32; 3])>,
     pub locations_2d: Vec<[f32; 2]>,
     pub locations_3d: Vec<[f32; 3]>,
-    pub forced_move: u64,
-    pub new_goal_2d: u64,
+    pub forced_move: Option<GoalId>,
+    pub new_goal_2d: Option<GoalId>,
     pub start_actions: Vec<(u64, u32)>,
     pub class_actions: Vec<(u64, u64, usize, usize)>,
     pub changed_actions: Vec<u64>,
     pub action_at: usize,
-    pub goals_queued: Vec<(u64, u64)>,
-    pub copied_goal: u64,
+    pub goals_queued: Vec<(u64, Option<GoalId>)>,
+    pub copied_goal: Option<GoalId>,
     pub goal_cleared: Vec<u64>,
     pub sea: crate::units::ucg_sea::tests::Sea,
     pub coords: [i32; 2],
@@ -103,11 +104,11 @@ pub struct Mock {
     /// Unit, statements and edits completed when reading its transformation.
     pub transform_reads: Vec<(u64, usize, usize)>,
     pub queue_reads: Vec<(u64, usize)>,
-    pub first_goal: u64,
+    pub first_goal: Option<GoalId>,
     pub goal_location: Option<[f32; 3]>,
     pub goal_kind: u8,
-    pub goal_handle: u64,
-    pub goal_queries: Vec<u64>,
+    pub goal_handle: Option<GoalId>,
+    pub goal_queries: Vec<Option<GoalId>>,
     pub linked_unit: u64,
     pub complex_reads: Vec<u64>,
     pub animation_models: BTreeMap<u32, crate::units::animate::EeUnitsAnimateIn>,
@@ -119,7 +120,7 @@ pub struct Mock {
     pub eruption: Option<(u64, [f32; 3])>,
     pub creation: crate::units::uc_create::ClassProfile,
     pub allocations: Vec<(u64, u64, Placement)>,
-    pub attack_goal: u64,
+    pub attack_goal: Option<GoalId>,
     pub death_calls: Vec<(u64, u64)>,
     pub death_audio: u64,
     pub sounds_played: Vec<(u64, [f32; 3])>,
@@ -248,7 +249,7 @@ impl Mock {
         self.tile_results.extend(tiles);
         self
     }
-    pub fn with_first_goal(mut self, goal: u64) -> Self {
+    pub fn with_first_goal(mut self, goal: Option<GoalId>) -> Self {
         self.first_goal = goal;
         self
     }
@@ -256,7 +257,7 @@ impl Mock {
         self.goal_location = Some(location);
         self
     }
-    pub fn with_goal(mut self, goal: u64) -> Self {
+    pub fn with_goal(mut self, goal: Option<GoalId>) -> Self {
         self.goal_handle = goal;
         self
     }
@@ -467,7 +468,7 @@ impl crate::units::uc_body::UnitActionHost for Mock {
         self.planet_units.push(unit);
     }
 
-    fn attack_unit_target(&mut self, _goal: u64) -> u64 {
+    fn attack_unit_target(&mut self, _goal: Option<GoalId>) -> u64 {
         0
     }
     fn sound_parameters(&mut self, _: crate::units::uc_body::UnitSound, _sim_world: &crate::World) -> [f32; 3] {
@@ -486,7 +487,7 @@ impl UcHost for Mock {
     }
     fn centre_move(&mut self, unit: u64, sim_world: &mut crate::World) -> super::uc_create::CentreMove {
         use super::uc_create::CentreMove;
-        if self.current_goal(unit, sim_world) == 0 {
+        if self.current_goal(unit, sim_world).is_none() {
             self.edit_unit(unit, UnitEdit::PhysicsAction(0), sim_world);
             self.drop_unit_path(unit);
             let [x, y] = self.tile_coords(unit, sim_world).map(|v| v as f32 + 0.5);
@@ -520,12 +521,12 @@ impl UcHost for Mock {
     fn set_projectile_owner(&mut self, shot: u64, owner: u64) {
         self.owners.push((shot, owner));
     }
-    fn assign_unit_goal(&mut self, unit: u64, goal: u64, _sim_world: &mut crate::World) {
+    fn assign_unit_goal(&mut self, unit: u64, goal: GoalId, _sim_world: &mut crate::World) {
         self.assigned.push((unit, goal));
     }
-    fn ground_attack(&mut self, location: [f32; 3]) -> u64 {
+    fn ground_attack(&mut self, location: [f32; 3]) -> GoalId {
         self.attacks.push(location);
-        77
+        GoalId::fixture(77)
     }
 
     fn unit_audio(&self, _: u64) -> crate::units::audio::UnitAudio {
@@ -718,7 +719,7 @@ impl UcHost for Mock {
     }
     fn assign_projectile_goal(&mut self, shot: u64, target: u64, point: [f32; 3], sim_world: &mut crate::World) {
         let complex = self.complex_handle(shot, sim_world);
-        let goal = if target != 0 { self.attack_goal } else { self.ground_attack(point) };
+        let goal = if target != 0 { self.attack_goal.unwrap() } else { self.ground_attack(point) };
         self.assign_unit_goal(complex, goal, sim_world);
     }
     fn death_sound(&mut self, _: u64) -> crate::units::audio::Cue {
@@ -732,9 +733,9 @@ impl UcHost for Mock {
     ) {
         self.sounds_played.push((sound.handle, parameters));
     }
-    fn new_location(&mut self, p: [f32; 3], _sim_world: &mut crate::World) -> u64 {
+    fn new_location(&mut self, p: [f32; 3], _sim_world: &mut crate::World) -> GoalId {
         self.locations_3d.push(p);
-        self.forced_move
+        self.forced_move.unwrap()
     }
     fn is_land_building(&mut self, _: u64, _sim_world: &crate::World) -> bool {
         false
@@ -792,15 +793,15 @@ impl UcHost for Mock {
     fn read_transform(&mut self, unit: u64, _: &mut [[f32; 4]; 4], _sim_world: &crate::World) {
         self.transform_reads.push((unit, self.log.len(), self.edits.len()));
     }
-    fn queued_goal_at(&mut self, _: u64, _: (usize, usize), _sim_world: &mut crate::World) -> Option<u64> {
+    fn queued_goal_at(&mut self, _: u64, _: (usize, usize), _sim_world: &mut crate::World) -> Option<Option<GoalId>> {
         None
     }
-    fn first_queued_goal(&mut self, unit: u64, queue: usize, _sim_world: &mut crate::World) -> u64 {
+    fn first_queued_goal(&mut self, unit: u64, queue: usize, _sim_world: &mut crate::World) -> Option<GoalId> {
         self.queue_reads.push((unit, queue));
         self.first_goal
     }
 
-    fn read_goal_location(&mut self, _goal: u64, point: &mut [f32; 3], _sim_world: &mut crate::World) {
+    fn read_goal_location(&mut self, _goal: Option<GoalId>, point: &mut [f32; 3], _sim_world: &mut crate::World) {
         if let Some(p) = self.goal_location {
             *point = p;
         }
@@ -815,9 +816,9 @@ impl UcHost for Mock {
             *at = p;
         }
     }
-    fn new_location_2d(&mut self, xy: [f32; 2], _sim_world: &mut crate::World) -> u64 {
+    fn new_location_2d(&mut self, xy: [f32; 2], _sim_world: &mut crate::World) -> GoalId {
         self.locations_2d.push(xy);
-        self.new_goal_2d
+        self.new_goal_2d.unwrap()
     }
     fn start_unit_action(&mut self, unit: u64, action: u32, _sim_world: &mut crate::World) {
         self.action_at = self.log.len();
@@ -836,13 +837,13 @@ impl UcHost for Mock {
         false
     }
 
-    fn goal_suits(&mut self, _: u64, _: u64, _sim_world: &mut crate::World) -> bool {
-        self.copied_goal != 0
+    fn goal_suits(&mut self, _: Option<GoalId>, _: u64, _sim_world: &mut crate::World) -> bool {
+        self.copied_goal.is_some()
     }
-    fn clone_goal(&mut self, _: u64, _sim_world: &mut crate::World) -> u64 {
+    fn clone_goal(&mut self, _: Option<GoalId>, _sim_world: &mut crate::World) -> Option<GoalId> {
         self.copied_goal
     }
-    fn queue_goal(&mut self, unit: u64, goal: u64, _sim_world: &mut crate::World) {
+    fn queue_goal(&mut self, unit: u64, goal: Option<GoalId>, _sim_world: &mut crate::World) {
         self.goals_queued.push((unit, goal))
     }
     fn clear_goal_queue(&mut self, unit: u64, _sim_world: &mut crate::World) {
@@ -852,11 +853,11 @@ impl UcHost for Mock {
         self.complex_reads.push(unit);
         self.linked_unit
     }
-    fn current_goal(&mut self, _unit: u64, _sim_world: &crate::World) -> u64 {
+    fn current_goal(&mut self, _unit: u64, _sim_world: &crate::World) -> Option<GoalId> {
         self.shots.events.push(crate::units::ucs_shots::fixture::Event::Goal);
         self.goal_handle
     }
-    fn goal_type(&mut self, goal: u64, _sim_world: &crate::World) -> u8 {
+    fn goal_type(&mut self, goal: Option<GoalId>, _sim_world: &crate::World) -> u8 {
         self.goal_queries.push(goal);
         self.goal_kind
     }

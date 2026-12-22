@@ -2,6 +2,7 @@
 //! answers, and a log of the operations asked (the statements' order).
 
 use super::*;
+use crate::ids::GoalId;
 use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 use std::collections::BTreeMap;
 
@@ -78,7 +79,7 @@ struct Mock {
     floats: BTreeMap<(Trace, u64, u64, i64), f32>,
     points: BTreeMap<(Trace, u64), [f32; 3]>,
     landing: Option<Landing>,
-    goals: BTreeMap<u64, Goal>,
+    goals: BTreeMap<GoalId, Goal>,
     behavior: ee_data::tables::EeDataUnitBehaviorFields,
     owner: Owner,
     herd: Option<ee_data::tables::EeDataAnimalFields>,
@@ -151,10 +152,7 @@ impl TriggerRecords for Mock {
         CondUnit::read(&u.cx, &u.unit, Some(&u.class))
     }
     fn goal_info(&mut self, unit: u64, state: bool) -> Option<Goal> {
-        let obj = self.answer(Trace::Goal, unit, 0, i64::from(state)) as u64;
-        if obj == 0 {
-            return None;
-        }
+        let obj = GoalId::tagged(self.answer(Trace::Goal, unit, 0, i64::from(state)) as u64)?;
         self.log.push((Trace::GoalInfo, 0));
         Some(self.goals.get(&obj).copied().unwrap_or_else(|| Goal::from_record(obj, None)))
     }
@@ -163,7 +161,7 @@ impl TriggerRecords for Mock {
         let float = |step, target| self.floats.get(&(step, unit, target, 0)).copied().unwrap_or_default();
         let point = |step| self.points.get(&(step, unit)).copied().unwrap_or_default();
         let mut state = TriggerState {
-            state_goal: int(Trace::Goal, 1) as u64,
+            state_goal: GoalId::tagged(int(Trace::Goal, 1) as u64),
             power: self.units.get(&unit).map_or(0, |u| u.cx.mPower),
             last_attacker: int(Trace::LastAttacker, 0) as u64,
             cargo: int(Trace::Cargo, 0) as usize,
@@ -241,8 +239,8 @@ impl TriggerRecords for Mock {
         }
         state
     }
-    fn goal_elapsed(&mut self, unit: u64, goal: u64, ms: u32) -> bool {
-        let key = (Trace::GoalElapsed, unit, goal, i64::from(ms));
+    fn goal_elapsed(&mut self, unit: u64, goal: GoalId, ms: u32) -> bool {
+        let key = (Trace::GoalElapsed, unit, GoalId::tag(goal), i64::from(ms));
         self.log.push((key.0, key.3));
         self.answers.get(&key).copied().unwrap_or_default() != 0
     }
@@ -260,8 +258,7 @@ impl TriggerRecords for Mock {
         let goal = if flags {
             self.goal_info(unit, false)
         } else {
-            let active = self.answer(Trace::Goal, unit, 0, 0) as u64;
-            (active != 0).then(|| Goal::from_record(active, None))
+            GoalId::tagged(self.answer(Trace::Goal, unit, 0, 0) as u64).map(|active| Goal::from_record(active, None))
         };
         TriggerState {
             goal,
@@ -281,8 +278,8 @@ impl TriggerRecords for Mock {
             alive: u.unit.mHitPoints as i32 > 0,
         }
     }
-    fn goal_target(&mut self, unit: u64, goal: u64) -> u64 {
-        let key = (Trace::GoalTarget, unit, goal, 0);
+    fn goal_target(&mut self, unit: u64, goal: GoalId) -> u64 {
+        let key = (Trace::GoalTarget, unit, GoalId::tag(goal), 0);
         self.log.push((key.0, key.3));
         self.answers.get(&key).copied().unwrap_or_default() as u64
     }
@@ -320,7 +317,7 @@ impl CondHost for Mock {
         if let Some(timer) = self.reload_on_callback.take() {
             self.units.get_mut(&unit).unwrap().cx.mReloadTimer = timer;
         }
-        self.answer(Trace::GoalCondition, unit, active.goal.unwrap().obj, i64::from(event)) != 0
+        self.answer(Trace::GoalCondition, unit, GoalId::tag(active.goal.unwrap().obj), i64::from(event)) != 0
     }
     fn waypoint_step(&mut self, unit: u64, check: WaypointCheck, _sim_world: &mut crate::World) -> bool {
         let key = (Trace::WaypointStep, unit, 0, check as i64);
@@ -390,7 +387,7 @@ impl CondHost for Mock {
             return false;
         }
         let goal = request.goal;
-        let key = (Trace::AttackNearby, unit, class, goal as i64);
+        let key = (Trace::AttackNearby, unit, class, GoalId::tag(goal) as i64);
         self.log.push((key.0, key.3));
         self.answers.get(&key).copied().unwrap_or_default() != 0
     }
@@ -422,7 +419,9 @@ impl CondHost for Mock {
 const CLASS: u64 = 0x1000;
 const UNIT: u64 = 0x100;
 const ACTIVE_OBJ: u64 = 0x5000;
+const ACTIVE_GOAL: GoalId = GoalId::fixture(ACTIVE_OBJ as u32);
 const STATE_OBJ: u64 = 0x6000;
+const STATE_GOAL: GoalId = GoalId::fixture(STATE_OBJ as u32);
 
 fn with(category: u32) -> Mock {
     let mut m = Mock::default();
@@ -515,7 +514,7 @@ fn the_goal_triggers_read_its_kind_and_flags() {
     assert_eq!(answer(&mut m, TRIGGER_GOAL_IS_NOT_ATTACK, sim_world), 1);
     assert_eq!(answer(&mut m, TRIGGER_GOAL_IS_NOT_PLAYER_INITIATED, sim_world), 1);
     m.set(Trace::Goal, UNIT, 0, 0, ACTIVE_OBJ as i64);
-    m.goals.insert(ACTIVE_OBJ, Goal { obj: ACTIVE_OBJ, kind: GOAL_ATTACK_GROUND, b1c: true, forced: false });
+    m.goals.insert(ACTIVE_GOAL, Goal { obj: ACTIVE_GOAL, kind: GOAL_ATTACK_GROUND, b1c: true, forced: false });
     assert_eq!(answer(&mut m, TRIGGER_GOAL_IS_ATTACK_LOCATION, sim_world), 1);
     assert_eq!(answer(&mut m, TRIGGER_GOAL_IS_NOT_ATTACK, sim_world), 0);
     assert_eq!(answer(&mut m, TRIGGER_GOAL_IS_PLAYER_INITIATED, sim_world), 1);
@@ -523,9 +522,9 @@ fn the_goal_triggers_read_its_kind_and_flags() {
     assert_eq!(answer(&mut m, TRIGGER_ONE_AND_A_HALF_SECONDS_ELAPSED, sim_world), 1);
     assert_eq!(answer(&mut m, TRIGGER_TWO_SECONDS_ELAPSED, sim_world), 0);
     // a forced move does not attack-move; a land unit can
-    m.goals.insert(ACTIVE_OBJ, Goal { obj: ACTIVE_OBJ, kind: GOAL_LOCATION, b1c: false, forced: false });
+    m.goals.insert(ACTIVE_GOAL, Goal { obj: ACTIVE_GOAL, kind: GOAL_LOCATION, b1c: false, forced: false });
     assert_eq!(answer(&mut m, TRIGGER_ATTACK_MOVE_ENABLED, sim_world), 1);
-    m.goals.insert(ACTIVE_OBJ, Goal { obj: ACTIVE_OBJ, kind: GOAL_LOCATION, b1c: false, forced: true });
+    m.goals.insert(ACTIVE_GOAL, Goal { obj: ACTIVE_GOAL, kind: GOAL_LOCATION, b1c: false, forced: true });
     assert_eq!(answer(&mut m, TRIGGER_ATTACK_MOVE_ENABLED, sim_world), 0);
 }
 
@@ -616,7 +615,7 @@ fn retaliation_needs_a_hurtable_reachable_attacker_in_range() {
     // a player-initiated goal keeps its course
     m.setf(Trace::DamageFactor, 1, 4, 0, 0.5);
     m.set(Trace::Goal, UNIT, 0, 0, ACTIVE_OBJ as i64);
-    m.goals.insert(ACTIVE_OBJ, Goal { obj: ACTIVE_OBJ, kind: GOAL_LOCATION, b1c: true, forced: false });
+    m.goals.insert(ACTIVE_GOAL, Goal { obj: ACTIVE_GOAL, kind: GOAL_LOCATION, b1c: true, forced: false });
     assert_eq!(answer(&mut m, TRIGGER_SHOULD_I_RETALIATE, sim_world), 0);
 }
 
@@ -650,7 +649,7 @@ fn a_defenseless_building_target_leaves_the_unit_idle() {
     let bclass = m.class(0x3000, category(EE_CLASS_KIND_BUILDING, 0), 3);
     let target = m.unit(0x300, bclass);
     m.set(Trace::Goal, UNIT, 0, 0, ACTIVE_OBJ as i64);
-    m.goals.insert(ACTIVE_OBJ, Goal { obj: ACTIVE_OBJ, kind: GOAL_ATTACK_UNIT, b1c: false, forced: false });
+    m.goals.insert(ACTIVE_GOAL, Goal { obj: ACTIVE_GOAL, kind: GOAL_ATTACK_UNIT, b1c: false, forced: false });
     m.set(Trace::GoalTarget, UNIT, ACTIVE_OBJ, 0, target as i64);
     // a unit target: only while another hits it out of reach
     assert_eq!(answer(&mut m, TRIGGER_UNIT_IDLE_OR_ATTACKING_DEFENSELESS_BUILDING, sim_world), 0);
@@ -679,7 +678,7 @@ fn a_guard_closes_on_the_unit_that_hit_it() {
     assert_eq!(m.reads, 1, "the idle guard reads orders and behavior together");
     m.reads = 0;
     m.set(Trace::Goal, UNIT, 0, 0, ACTIVE_OBJ as i64);
-    m.goals.insert(ACTIVE_OBJ, Goal { obj: ACTIVE_OBJ, kind: GOAL_ATTACK_UNIT, b1c: false, forced: false });
+    m.goals.insert(ACTIVE_GOAL, Goal { obj: ACTIVE_GOAL, kind: GOAL_ATTACK_UNIT, b1c: false, forced: false });
     m.set(Trace::GoalTarget, UNIT, ACTIVE_OBJ, 0, attacker as i64);
     m.set(Trace::LastAttacker, UNIT, 0, 0, attacker as i64);
     assert_eq!(answer(&mut m, TRIGGER_CAN_I_MOVE_FREELY, sim_world), 1);
@@ -785,7 +784,7 @@ fn the_citizen_starts_its_next_build_and_its_goal_answers_its_triggers() {
     m.set(Trace::GoalCondition, UNIT, ACTIVE_OBJ, 4009, 1);
     assert_eq!(answer(&mut m, 4009, sim_world), 2);
     assert_eq!(answer(&mut m, TRIGGER_SMART_TASK_NOT_ASSIGNED, sim_world), 0, "no current goal");
-    m.goals.insert(ACTIVE_OBJ, Goal { obj: ACTIVE_OBJ, kind: GOAL_BUILD_REPAIR, b1c: false, forced: false });
+    m.goals.insert(ACTIVE_GOAL, Goal { obj: ACTIVE_GOAL, kind: GOAL_BUILD_REPAIR, b1c: false, forced: false });
     assert_eq!(answer(&mut m, TRIGGER_GOAL_IS_REPAIR_SITE, sim_world), 1);
 }
 
@@ -807,7 +806,7 @@ fn the_priests_conversion_triggers() {
     assert_eq!(answer(&mut m, TRIGGER_GOAL_IS_NOT_CONVERSION, sim_world), 1);
     assert_eq!(answer(&mut m, TRIGGER_GOAL_IS_CONVERSION, sim_world), 0);
     m.set(Trace::Goal, UNIT, 0, 1, STATE_OBJ as i64);
-    m.goals.insert(STATE_OBJ, Goal { obj: STATE_OBJ, kind: GOAL_ATTACK_UNIT, b1c: false, forced: false });
+    m.goals.insert(STATE_GOAL, Goal { obj: STATE_GOAL, kind: GOAL_ATTACK_UNIT, b1c: false, forced: false });
     m.attack = Some(AttackGoal { valid: true, ..Default::default() });
     assert_eq!(answer(&mut m, TRIGGER_GOAL_IS_CONVERSION, sim_world), 1);
     assert_eq!(answer(&mut m, TRIGGER_GOAL_IS_NOT_CONVERSION, sim_world), 0);
@@ -890,7 +889,7 @@ fn the_waypoint_and_location_statements_are_the_hosts() {
 fn goal_snapshot_requires_a_live_location_for_the_forced_flag() {
     let mut world = crate::World::new();
     let id = world.goals_mut().alloc(GOAL_LOCATION as u8, true, 0);
-    let raw = id.to_raw();
+    let raw = id;
     let location = crate::units::location::EeUnitsLocationGoal { forced_move: true, ..Default::default() };
     world.goals_mut().set_kind_state(raw, crate::world::GoalKind::Location(location));
     let g = Goal::from_world(&world, raw);
@@ -910,22 +909,22 @@ fn post_evaluation_reads_follow_current_orders_but_time_the_original_generation(
     world.goals_mut().get_mut(active).unwrap().start_time = 17;
     let current = world.goals_mut().alloc(GOAL_LOCATION as u8, false, 22);
     let waypoint = crate::units::location::EeUnitsLocationGoal { auto_waypoint: true, ..Default::default() };
-    world.goals_mut().set_kind_state(current.to_raw(), crate::world::GoalKind::Location(waypoint));
+    world.goals_mut().set_kind_state(current, crate::world::GoalKind::Location(waypoint));
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.complex.mGoalState = Some(current);
     unit.complex.mActiveGoal = Some(active);
     unit.push_owned_goal_queue(Box::new(EeUnitsGoalQueue {
-        goals: vec![current.to_raw(), active.to_raw()],
+        goals: vec![Some(current), Some(active)],
         ..Default::default()
     }));
     let (id, handle) = world.units_mut().insert(unit, false);
     let automatic = |world: &crate::World| crate::units::waypoints::auto_waypoint_queued(world, handle);
     let elapsed = |world: &crate::World| {
-        TriggerState::read(world, world.units().get_by_handle(handle), Focus::GoalClock(active.to_raw())).elapsed
+        TriggerState::read(world, world.units().get_by_handle(handle), Focus::GoalClock(active)).elapsed
     };
     assert!(automatic(&world));
     assert_eq!(elapsed(&world), 0u32.wrapping_sub(17));
-    assert_eq!(TriggerState::read(&world, None, Focus::GoalClock(active.to_raw())).elapsed, 0u32.wrapping_sub(17));
+    assert_eq!(TriggerState::read(&world, None, Focus::GoalClock(active)).elapsed, 0u32.wrapping_sub(17));
     world.units_mut().get_mut(id).unwrap().owned_goal_queue_mut(0).unwrap().goals.pop();
     assert!(!automatic(&world));
     world.goals_mut().remove(active);
@@ -940,7 +939,7 @@ fn order_snapshot_reads_both_queues_on_simple_units_and_drops_stale_links() {
     let mut world = crate::World::new();
     let goal = world.goals_mut().alloc(GOAL_LOCATION as u8, false, 0);
     let mut unit = Box::new(crate::world::Unit::new(false));
-    for goals in [vec![0, goal.to_raw()], vec![goal.to_raw()]] {
+    for goals in [vec![None, Some(goal)], vec![Some(goal)]] {
         unit.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { goals, ..Default::default() }));
     }
     let (id, handle) = world.units_mut().insert(unit, false);
@@ -1037,7 +1036,7 @@ fn evaluation_captures_the_active_goal_and_initial_attacker_before_callbacks() {
     assert!(TriggerState::read(&world, world.units().get_by_handle(handle), Focus::CurrentGoal).goal.is_none());
     let info = TriggerState::read(&world, world.units().get_by_handle(handle), Focus::ActiveGoal);
     assert!(info.evaluation.is_none());
-    assert_eq!(info.goal.unwrap().obj, active.to_raw());
+    assert_eq!(info.goal.unwrap().obj, active);
     world.units_mut().remove(foe);
     assert_eq!(TriggerState::read(&world, world.units().get_by_handle(handle), Focus::Unit).last_attacker, 0);
 }

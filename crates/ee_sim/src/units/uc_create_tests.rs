@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::GoalId;
 use crate::units::uc_mock::Mock;
 
 #[test]
@@ -218,13 +219,13 @@ fn a_shot_is_created_where_the_launch_puts_it_and_armed() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().with_tile(1).allocating(90).with_complex(91);
     h.projectile = 30;
-    h.attack_goal = 92;
+    h.attack_goal = Some(GoalId::fixture(92));
     h.creation.creation_effect = 1;
     h.velocity = 2.5;
     launch_shot(&mut h, 1, 2, 60, [5.0, 6.0, 0.0], 0, sim_world);
     assert_eq!(h.launch_tags, [TAG_CBLS]);
     assert!(h.notices.contains(&CreationEvent::Attach { unit: 90, effect: 1, keep: false }));
-    assert_eq!(h.assigned, [(91, 92)]);
+    assert_eq!(h.assigned, [(91, GoalId::fixture(92))]);
     assert!(h.edits.iter().any(|(_, _, e)| matches!(e, UnitEdit::Velocity(2.5))));
     assert!(h.edits[..h.launches[0].0]
         .iter()
@@ -244,7 +245,7 @@ fn a_carried_cargo_is_launched_instead_of_a_new_shot() {
     assert!(h.spawn_tiles.is_empty());
     assert_eq!(h.launches[0].1, 33);
     assert_eq!(h.attacks.len(), 1);
-    assert_eq!(h.assigned, [(77, 77)]);
+    assert_eq!(h.assigned, [(77, GoalId::fixture(77))]);
     assert_eq!(h.owners, [(77, 2)]);
 }
 
@@ -305,17 +306,18 @@ fn a_safe_location_is_sought_by_computer_players_only() {
     find_safe_location(&mut h, 2, sim_world);
     assert!(h.start_actions.is_empty() && h.path_drops.is_empty());
     let mut h = Mock { computer: true, ..Default::default() };
-    h.new_goal_2d = 44;
+    h.new_goal_2d = Some(GoalId::fixture(44));
     h.escape = Some([1.0, 2.0]);
     find_safe_location(&mut h, 2, sim_world);
     assert_eq!(h.start_actions[0].1, ACTION_PREPARE_TO_MOVE);
-    assert_eq!(h.assigned, [(2, 44)]);
+    assert_eq!(h.assigned, [(2, GoalId::fixture(44))]);
 }
 
 #[test]
 fn a_goalless_unit_walks_to_its_tile_centre() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().with_coords(4, 5).at_height(1.5);
+    h.forced_move = Some(GoalId::fixture(5));
     move_to_tile_centre(&mut h, 2, sim_world);
     assert_eq!(h.locations_3d[0], [4.5, 5.5, 1.5]);
     h.flying = Some(10.0);
@@ -326,7 +328,7 @@ fn a_goalless_unit_walks_to_its_tile_centre() {
 #[test]
 fn a_unit_with_a_goal_steps_toward_its_tile_centre() {
     let sim_world = &mut crate::World::new();
-    let mut h = Mock::default().with_goal(3).with_coords(4, 5).with_physical([4.5, 4.0, 0.0]);
+    let mut h = Mock::default().with_goal(Some(GoalId::fixture(3))).with_coords(4, 5).with_physical([4.5, 4.0, 0.0]);
     move_to_tile_centre(&mut h, 2, sim_world);
     assert_eq!(h.orientation(2).yaw, 0.0);
     assert_eq!(h.tile_updates, [(2, 1, [4.5, 6.25, 0.0])]);
@@ -754,6 +756,7 @@ fn a_weapon_on_a_part_binds_the_complex_owner_before_inheriting_motion() {
     let mut body = Box::new(Unit::new(true));
     body.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     body.unit.mStats = StatsHandle::from_u64(w.register_upgrade(UnitClassUpgrade::new(Some(class_id))));
+    w.units_mut().name(&mut body);
     crate::units::goals::grow_unit_goal_queues(&mut body, 1);
     let (id, complex) = w.units_mut().insert(body, false);
     let mut part = Box::new(Unit::new(false));
@@ -769,7 +772,7 @@ fn a_weapon_on_a_part_binds_the_complex_owner_before_inheriting_motion() {
         assert_eq!((c.mVelocity, c.mHeight), (0.625, 3.));
         assert_eq!(world.units().holders(launcher), Some(2));
         assert_eq!(world.units().holders(target_id), Some(2));
-        let goal = c.mActiveGoal.unwrap().to_raw();
+        let goal = c.mActiveGoal.unwrap();
         let Some(GoalKind::AttackUnit(a)) = world.goals().kind_state(goal) else { panic!("missing attack") };
         assert_eq!((a.attacker, a.target), (complex, target));
     });
@@ -787,6 +790,7 @@ fn death_spawn_reserves_its_ground_order_before_the_previous_owner_retires() {
     body.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     body.unit.mUnitClass = Some(crate::ids::ClassId::new(3));
     body.complex.mOwner = Some(previous);
+    w.units_mut().name(&mut body);
     crate::units::goals::grow_unit_goal_queues(&mut body, 1);
     let (id, shot) = w.units_mut().insert(body, false);
     let point = [1., 2., 0.3];
@@ -810,7 +814,7 @@ fn death_spawn_reserves_its_ground_order_before_the_previous_owner_retires() {
     assert_eq!(c.mOwner, Some(launcher));
     assert_eq!(w.units().holders(launcher), Some(2));
     assert_eq!(c.mProjectileStart, Ge3DPoint::new(1., 2., 0.3));
-    assert_eq!(c.mActiveGoal.unwrap().to_raw(), goal);
+    assert_eq!(c.mActiveGoal.unwrap(), goal);
 }
 
 #[test]

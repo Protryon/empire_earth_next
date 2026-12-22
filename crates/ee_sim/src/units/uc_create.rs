@@ -6,6 +6,7 @@
 
 use crate::combat::captured::FormulaTrace;
 use crate::combat::launch::{launch, launch_index, EeCombatLaunchIn, EeCombatLaunchOut};
+use crate::ids::GoalId;
 #[cfg(not(test))]
 use crate::units::eu_more::UnitRecords;
 use crate::units::uc_body::*;
@@ -68,7 +69,7 @@ impl ClassProfile {
             cruise: k.mCruiseAltitude,
             horse: k.mIsHorse,
             special_attack: k.mHasSpecialAttack,
-            physics: !record.links.mPhysicsModel.is_null(),
+            physics: record.links.mPhysicsModel.is_some(),
             unit_type: i64::from(k.mUnitType),
             domains: k.mDomains,
             pitch: k.mPitchesWithTerrain,
@@ -997,7 +998,7 @@ struct Arming {
     source: u64,
     shot: u64,
     point: [f32; 3],
-    ground: Option<u64>,
+    ground: Option<GoalId>,
 }
 
 impl Arming {
@@ -1607,7 +1608,7 @@ pub fn find_safe_location<H: EscapeHost + ?Sized>(h: &mut H, unit: u64, sim_worl
 
 /// The path and escape goal were prepared together. Assignment and action
 /// changes can invoke other systems and run after releasing the world.
-pub(super) fn start_escape(h: &mut (impl UcHost + ?Sized), unit: u64, goal: u64, sim_world: &mut crate::World) {
+pub(super) fn start_escape(h: &mut (impl UcHost + ?Sized), unit: u64, goal: GoalId, sim_world: &mut crate::World) {
     h.assign_unit_goal(unit, goal, sim_world);
     h.start_unit_action(unit, ACTION_PREPARE_TO_MOVE, sim_world);
     h.unit_action_changed(unit, sim_world);
@@ -1626,7 +1627,7 @@ pub(super) fn centre_pose(tile: [i32; 2], here: [f32; 3], stray: f32) -> (UnitEd
 
 pub enum CentreMove {
     Step(GeTransformation),
-    Assign(u64),
+    Assign(GoalId),
 }
 
 impl super::step::UnitStep<'_> {
@@ -1668,8 +1669,8 @@ impl TileCentre {
 }
 
 impl super::goal_obj::GoalMutation for TileCentre {
-    type Pending = u64;
-    fn prepare_in(self, world: &mut crate::World) -> u64 {
+    type Pending = GoalId;
+    fn prepare_in(self, world: &mut crate::World) -> GoalId {
         super::goal_obj::GoalSeed::Location(super::location::EeUnitsLocationGoal {
             location: self.point(world),
             forced_move: true,

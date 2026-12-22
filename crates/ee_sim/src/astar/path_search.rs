@@ -166,7 +166,7 @@ impl PathHost<'_> {
             bounds: if self.bounded { g.bounds } else { AStarRect::default() },
             goal_x: g.goal.x,
             goal_y: g.goal.y,
-            walker: g.unit as crate::astar::modifiers::Unit,
+            walker: self.view.world.units().id_of_handle(g.unit),
             modifier: self.modifier,
             continent_id: g.continent,
             check_corners: self.m.check_corners,

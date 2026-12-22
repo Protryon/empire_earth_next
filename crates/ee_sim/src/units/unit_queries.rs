@@ -357,7 +357,7 @@ mod tests {
         let id = world.goals_mut().alloc(K::kGoalLocation as u8, true, 9);
         let point = [12.5, 0., -0.];
         world.goals_mut().set_kind_state(
-            id.to_raw(),
+            id,
             crate::world::GoalKind::Location(crate::units::location::EeUnitsLocationGoal {
                 location: point,
                 yaw: 0.75,
@@ -436,6 +436,7 @@ mod tests {
             (owner as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
                 eu_more::Game::for_owner(owner).records(
                     |world| {
+                        world.skip_handles(unit_type);
                         let mut set = DbUnitSet { mID: 1, ..Default::default() };
                         set.mUnitTypes[0] = 7;
                         ReplaceSets(&[set]).apply_in(world);

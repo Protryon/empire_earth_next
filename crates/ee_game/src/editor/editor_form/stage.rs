@@ -11,12 +11,12 @@ pub(crate) trait EditorStage {
     fn pause_sounds(&mut self);
     /// The edge scroll's edges the window less a pixel.
     fn scroll_at_window_edges(&mut self, scroll: usize);
-    /// The game's flag of an editor view (`gB529065`).
-    fn set_editor_view(&mut self, on: bool);
+    /// The game's flag of an editor view (the camera counts its own frames).
+    fn set_editor_view(&mut self, camera: &CameraTargets, on: bool);
     /// The view rectangle (left, top, right, bottom).
     fn view(&mut self) -> [f32; 4];
     fn set_game_view(&mut self, rectangle: [f32; 4]);
-    /// The frame's passes over the view redone (`gB529066`, `gB529068`) and the camera following nothing.
+    /// The frame's passes over the view redone and the camera following nothing.
     fn restart_view(&mut self, camera: &CameraTargets);
     /// The mini map's view rectangle refreshed (if there is one), then the mini map.
     fn refresh_minimap(&mut self, sim_world: &mut ee_sim::World);
@@ -46,7 +46,7 @@ pub(crate) fn open_world<S: EditorStage>(
     stage.pause_sounds();
     stage.scroll_at_window_edges(scroll);
     camera.set_free(true);
-    stage.set_editor_view(true);
+    stage.set_editor_view(camera, true);
     let saved = stage.view();
     stage.set_game_view(editor_view(super::editor_width()));
     stage.restart_view(camera);
@@ -61,7 +61,7 @@ pub(crate) fn close<S: EditorStage>(stage: &mut S, camera: &CameraTargets, sim_w
     stage.restore_camera(sim_world);
     stage.base_render_list();
     stage.free_mouse();
-    stage.set_editor_view(false);
+    stage.set_editor_view(camera, false);
 }
 
 #[cfg(test)]
@@ -106,7 +106,7 @@ mod tests {
         fn scroll_at_window_edges(&mut self, scroll: usize) {
             self.step(Step::Edges(scroll));
         }
-        fn set_editor_view(&mut self, on: bool) {
+        fn set_editor_view(&mut self, _: &CameraTargets, on: bool) {
             self.step(Step::EditorView(on));
         }
         fn view(&mut self) -> [f32; 4] {

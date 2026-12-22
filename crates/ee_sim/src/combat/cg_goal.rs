@@ -33,6 +33,7 @@ pub(crate) mod game {
         store,
         world_views::stats_in,
     };
+    use crate::ids::GoalId;
     use crate::units::{cu_body::game::Game, step::UnitStep};
     use crate::world::game_hooks::GameWorld;
     use crate::world::view::UnitView;
@@ -42,7 +43,7 @@ pub(crate) mod game {
         pub kind: CombatGoal,
         pub unit: u64,
         pub event: u32,
-        pub goal: u64,
+        pub goal: Option<GoalId>,
         pub class: u64,
     }
 
@@ -50,7 +51,7 @@ pub(crate) mod game {
     pub(crate) struct GoalStepCall {
         pub kind: CombatGoal,
         pub unit: u64,
-        pub goal: u64,
+        pub goal: Option<GoalId>,
     }
 
     struct Context<'a> {
@@ -70,7 +71,7 @@ pub(crate) mod game {
     }
 
     struct Borrowed<'w> {
-        goal: u64,
+        goal: Option<GoalId>,
         state: GoalRecord<'w>,
         class: u64,
         unit: u64,
@@ -177,7 +178,7 @@ pub(crate) mod game {
                         kind: CombatGoal::Missile,
                         unit: self.unit,
                         event: self.event,
-                        goal: 0,
+                        goal: None,
                         class: self.class,
                     },
                     sim_world,
@@ -204,7 +205,7 @@ pub(crate) mod game {
     struct ActionContext<'a> {
         owner: &'a dyn GameWorld,
         unit: u64,
-        goal: u64,
+        goal: Option<GoalId>,
         turn: Option<i32>,
         frames: (i32, i32),
         path: Option<goals::PathEnd>,

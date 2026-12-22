@@ -12,6 +12,7 @@
 
 use ee_sim::app::capture::AreaTick;
 
+use ee_sim::ids::AreaEffectHandle;
 use ee_sim::tech::area_effect::{self as ae, EE_AREA_EFFECT_MORALE_FROM_BUILDINGS};
 
 use crate::ui_host::game_cpp::AreaCpp;
@@ -51,12 +52,16 @@ fn media_index<C: AreaCpp + ?Sized>(c: &mut C, media: usize) -> i64 {
     -2
 }
 
+fn listed(effect: usize) -> AreaEffectHandle {
+    AreaEffectHandle::from_raw(effect).expect("an effect in a unit's list")
+}
+
 /// An effect as its owner's id and its index in the owner's own list (the last match), and its kind.
 fn reference<C: AreaCpp + ?Sized>(
     _world: &crate::sim_world::WorldCell,
     c: &mut C,
     r: &mut Record,
-    effect: usize,
+    effect: AreaEffectHandle,
     sim_world: &ee_sim::World,
 ) {
     let snapshot = {
@@ -68,7 +73,7 @@ fn reference<C: AreaCpp + ?Sized>(
     if owner != 0 {
         let mut i = 0;
         while i < c.aes_own_count(owner, sim_world) {
-            if c.aes_own_at(owner, i, sim_world) == effect {
+            if c.aes_own_at(owner, i, sim_world) == effect.raw() {
                 index = i as i64;
             }
             i += 1;
@@ -80,7 +85,7 @@ fn reference<C: AreaCpp + ?Sized>(
 }
 
 /// An own effect's state.
-fn own(_world: &crate::sim_world::WorldCell, r: &mut Record, effect: usize, sim_world: &ee_sim::World) {
+fn own(_world: &crate::sim_world::WorldCell, r: &mut Record, effect: AreaEffectHandle, sim_world: &ee_sim::World) {
     ({
         let w = sim_world;
         let records = &w.area_effects;
@@ -200,13 +205,13 @@ pub(crate) fn tick<C: AreaCpp + ?Sized>(
                 let n = c.aes_own_count(u, sim_world);
                 r.u32(n as u32);
                 for i in 0..n {
-                    let effect = c.aes_own_at(u, i, sim_world);
+                    let effect = listed(c.aes_own_at(u, i, sim_world));
                     own(world, &mut r, effect, sim_world);
                 }
                 let n = c.aes_affecting_count(u, sim_world);
                 r.u32(n as u32);
                 for i in 0..n {
-                    let effect = c.aes_affecting_at(u, i, sim_world);
+                    let effect = listed(c.aes_affecting_at(u, i, sim_world));
                     reference(world, c, &mut r, effect, sim_world);
                 }
             }
@@ -357,7 +362,7 @@ mod tests {
         fake.answer("aes_unit_id", &[77]).answer("aes_own_at", &[40, effect.raw() as i64]);
         let mut r = Record::default();
         (&world as &dyn ee_sim::world::game_hooks::GameWorld)
-            .update(|sim_world| reference(&world, &mut fake, &mut r, effect.raw(), sim_world));
+            .update(|sim_world| reference(&world, &mut fake, &mut r, effect, sim_world));
         assert_eq!(r.0, [77, 0, 0, 0, 1, 0, 0, 0, 3, 0, 0, 0]);
     }
 
@@ -379,7 +384,7 @@ mod tests {
         });
         let mut record = Record::default();
         (&world as &dyn ee_sim::world::game_hooks::GameWorld)
-            .update(|sim_world| own(&world, &mut record, effect.raw(), sim_world));
+            .update(|sim_world| own(&world, &mut record, effect, sim_world));
         let (words, trailing) = record.0.as_chunks::<4>();
         assert!(trailing.is_empty());
         let words: Vec<_> = words.iter().copied().map(u32::from_le_bytes).collect();

@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::GoalId;
 
 use crate::units::unit_save::*;
 use crate::world::unit_fields::{EeUnitsEffectHandle, EeUnitsIgnoredTarget};
@@ -507,7 +508,11 @@ fn queue_load_stops_before_overflow_after_failure() {
     let (_, unit) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     let u = world.units_mut().get_by_handle_mut(unit).unwrap();
     for id in [0, 1] {
-        u.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { unit, goals: vec![id], ..Default::default() }));
+        u.push_owned_goal_queue(Box::new(EeUnitsGoalQueue {
+            unit,
+            goals: vec![GoalId::tagged(id)],
+            ..Default::default()
+        }));
     }
     let mut steps = Vec::new();
     let status = load_queues(
@@ -519,8 +524,8 @@ fn queue_load_stops_before_overflow_after_failure() {
         },
         |_, queue, _sim_world| {
             let q = queue.expect("no overflow reads after failure");
-            q.goals.push(9);
-            if q.goals[0] == 1 {
+            q.goals.push(Some(GoalId::fixture(9)));
+            if q.goals[0] == Some(GoalId::fixture(1)) {
                 5
             } else {
                 0
@@ -530,8 +535,8 @@ fn queue_load_stops_before_overflow_after_failure() {
     assert_eq!(status, 5);
     assert_eq!(steps, [Some(0), Some(1), None]);
     let u = world.units().get_by_handle(unit).unwrap();
-    assert_eq!(u.owned_goal_queue(0).unwrap().goals, [0, 9]);
-    assert_eq!(u.owned_goal_queue(1).unwrap().goals, [1, 9]);
+    assert_eq!(u.owned_goal_queue(0).unwrap().goals, [None, GoalId::tagged(9)]);
+    assert_eq!(u.owned_goal_queue(1).unwrap().goals, [1, 9].map(GoalId::tagged));
 }
 #[test]
 fn scenario_scale_and_action_resolution() {
@@ -565,9 +570,13 @@ fn queue_load_detaches_the_owner_and_distinguishes_an_extra_section() {
     let mut world = crate::World::new();
     let (_, unit) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     let u = world.units_mut().get_by_handle_mut(unit).unwrap();
-    u.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { unit, goals: vec![57, 91], ..Default::default() }));
+    u.push_owned_goal_queue(Box::new(EeUnitsGoalQueue {
+        unit,
+        goals: vec![Some(GoalId::fixture(57)), Some(GoalId::fixture(91))],
+        ..Default::default()
+    }));
     let old = TakeSavedQueue(0).apply(&mut world, unit).unwrap();
-    assert_eq!(old.goals, [57, 91]);
+    assert_eq!(old.goals, [57, 91].map(GoalId::tagged));
     let current = world.units().get_by_handle(unit).unwrap().owned_goal_queue(0).unwrap();
     assert!(current.goals.is_empty());
     assert_eq!(current.unit, unit);

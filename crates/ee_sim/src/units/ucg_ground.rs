@@ -36,7 +36,7 @@ pub struct Hull {
 
 pub trait ParatroopHost: UcHost + PathToward {
     fn create_plane(&mut self, class: u64, creator: u64, t: &GeTransformation, sim_world: &mut crate::World) -> u64;
-    fn unload_goal(&mut self, plane: u64, tile: [i32; 2], sim_world: &mut crate::World) -> u64;
+    fn unload_goal(&mut self, plane: u64, tile: [i32; 2], sim_world: &mut crate::World) -> crate::ids::GoalId;
 }
 #[cfg(test)]
 pub trait TileHost: UcHost {
@@ -149,7 +149,7 @@ pub fn call_paratroop_plane<H: ParatroopHost + ?Sized>(
     let goal = h.current_goal(unit, sim_world);
     h.read_goal_location(goal, &mut target, sim_world);
     let unload = h.unload_goal(plane, [target[0] as i32, target[1] as i32], sim_world);
-    h.queue_goal(plane, unload, sim_world);
+    h.queue_goal(plane, Some(unload), sim_world);
     h.edit_unit(plane, UnitEdit::FlightTime(1_000_000), sim_world);
     let start = [t.m[0][3], t.m[1][3], t.m[2][3]];
     h.path_toward(plane, start, target, true, sim_world);
@@ -193,7 +193,7 @@ pub fn naval_arrived<H: UcHost + UcgRust + ?Sized>(
             || hull.radius >= 2.0
             || (h.queued_goal_at(unit, (0, 1), sim_world).is_some() && {
                 let goal = h.current_goal(unit, sim_world);
-                goal != 0 && h.goal_type(goal, sim_world) == GOAL_LOCATION
+                goal.is_some() && h.goal_type(goal, sim_world) == GOAL_LOCATION
             }))
     {
         return !(hull.radius < value);
@@ -246,7 +246,7 @@ pub(crate) mod game {
             }
             plane
         }
-        fn unload_goal(&mut self, plane: u64, tile: [i32; 2], sim_world: &mut crate::World) -> u64 {
+        fn unload_goal(&mut self, plane: u64, tile: [i32; 2], sim_world: &mut crate::World) -> crate::ids::GoalId {
             crate::units::uc_host_fwd::new_unload(self.records.owner, plane, tile, sim_world)
         }
     }

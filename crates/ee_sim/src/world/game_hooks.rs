@@ -67,6 +67,9 @@ pub struct SharedWorld {
     /// Never wait on it while borrowing the arena.
     pub ghost_units: std::sync::LazyLock<Arc<crate::app::ghosts::GhostPreview>>,
     pub sounds: Arc<crate::units::audio::Sounds>,
+    /// The local player is out of the game or only watches it. The network threads read it to hold back the orders
+    /// such a player may not send.
+    pub local_player_out: std::sync::atomic::AtomicBool,
 }
 
 /// A manager can outlive the worker while releasing media. Its resources
@@ -169,6 +172,7 @@ impl Default for SharedWorld {
             camera: Default::default(),
             minimap: Default::default(),
             ghost_units: Default::default(),
+            local_player_out: Default::default(),
         }
     }
 }
@@ -552,7 +556,7 @@ impl dyn GameWorld + '_ {
 impl dyn GameWorld + '_ {
     /// Observations between edits refer to live compatibility records. Send
     /// under the usual guard after any earlier deferred messages. A standalone
-    /// session must never retain the address beyond this delivery point.
+    /// session must never retain one beyond this delivery point.
     pub(crate) fn deliver_immediate(&self, output: Output, sim_world: &mut crate::World) {
         self.flush_outputs_in(sim_world);
         if let Access::Connected { store, sink } = self.access(Location::caller()) {

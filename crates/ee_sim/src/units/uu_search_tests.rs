@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::GoalId;
 use std::collections::HashMap;
 
 #[derive(Debug, PartialEq)]
@@ -10,7 +11,7 @@ enum Event {
     CheckIgnored,
     Ignored(u64, u64, bool),
     Ignore(u64, u64),
-    Retarget(u64, u64, u64),
+    Retarget(u64, Option<GoalId>, u64),
     Screen(u64),
 }
 #[derive(Default)]
@@ -129,7 +130,7 @@ impl SrHost for Mock {
     fn ignore(&mut self, unit: u64, t: u64, _sim_world: &mut crate::World) {
         self.log.push(Event::Ignore(unit, t))
     }
-    fn retarget(&mut self, unit: u64, goal: u64, t: u64, _sim_world: &mut crate::World) {
+    fn retarget(&mut self, unit: u64, goal: Option<GoalId>, t: u64, _sim_world: &mut crate::World) {
         self.log.push(Event::Retarget(unit, goal, t))
     }
     fn distance_squared(&mut self, unit: u64, t: u64, x: f32, y: f32, _sim_world: &mut crate::World) -> f32 {
@@ -495,14 +496,23 @@ fn find_new_target_retargets_the_choice() {
     for candidate in [2, 1, 5] {
         grid.add(1, 2, candidate);
     }
-    assert!(find_new_target(&mut m, MELEE, (41, UNIT), (10, 20), 3, false, Some(&grid), sim_world));
+    assert!(find_new_target(
+        &mut m,
+        MELEE,
+        (Some(GoalId::fixture(41)), UNIT),
+        (10, 20),
+        3,
+        false,
+        Some(&grid),
+        sim_world
+    ));
     assert_eq!(m.reads, 3); // two eligibility checks, then all CBFT IDs
     assert_eq!(m.log[..3], [Event::Screen(5), Event::Screen(1), Event::Screen(2)]);
-    assert!(m.log.contains(&Event::Retarget(UNIT, 41, 2)));
+    assert!(m.log.contains(&Event::Retarget(UNIT, GoalId::tagged(41), 2)));
     let w = words(&m.records[0]);
     assert_eq!(w, vec![1000, 10, 20, 3, 0, 1, 2, 10, 20, 1, 20]);
     let mut m = Mock::default();
-    assert!(!find_new_target(&mut m, NEAR_OLD, (41, UNIT), (0, 0), 1, true, None, sim_world));
+    assert!(!find_new_target(&mut m, NEAR_OLD, (Some(GoalId::fixture(41)), UNIT), (0, 0), 1, true, None, sim_world));
     assert!(!m.log.iter().any(|e| matches!(e, Event::Retarget(..))));
 }
 

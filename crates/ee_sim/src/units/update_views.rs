@@ -419,6 +419,7 @@ mod tests {
 
         let setup = |ammunition: i32, heal_delay: f32, hp: i32| {
             let mut world = crate::World::new();
+            world.skip_handles(ammunition as u32);
             let class_slot = ClassId::new(7);
             let mut class = crate::world::UnitClass::new();
             class.fields.mAmmunition = ammunition;

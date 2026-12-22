@@ -339,6 +339,7 @@ mod tests {
         let (_, handle) = world.units_mut().insert(unit, false);
         let mut map = Box::new(crate::world::Map::new(1.));
         map.rts.mSize = 2;
+        world.name_map(&mut map);
         map.reserve_tiles(1);
         map.reset_grid(4);
         let (index, tile) = map.take_next_tile(0.).unwrap();

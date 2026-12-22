@@ -1,0 +1,55 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -614,6 +614,7 @@
+         or view.stock.wood < 2 * (U().cost(C.granary).wood or 0) then return end
+     local request = B().queue(view, memory, C.granary, true, false)
+     if request then
++        request.relief = true
+         wait.second = true
+         rm.granary_more_t = view.time
+         print(string.format("classic_lua granary.second id=%d age=%d", id, age))
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -541,7 +541,7 @@
+
+ -- Prefer a full ring near town. Search farther only when the inner ring
+ -- cannot fit seven fields. The engine checks the actual planting sites.
+-local function find_granary_site(view, memory)
++local function find_granary_site(view, memory, relief)
+     local retry = memory.bm and memory.bm.granary_retry
+     if retry then
+         if view.time < retry and require("classic_lua.econ").can_wait_for_fields(view, memory) then
+@@ -572,7 +572,11 @@
+     end
+     local near = math.min(13, limit)
+     search(4, near, true)
+-    if (plots or 0) < 7 and near < limit then search(near + 1, limit, true) end
++    if relief and (plots or 0) < 4 then search(4, near, false) end
++    if relief then
++        print(string.format("classic_lua granary.home plots=%d at=%d,%d", plots or 0, x or -1, y or -1))
++    end
++    if (plots or 0) < (relief and 4 or 7) and near < limit then search(near + 1, limit, true) end
+     local detail = ""
+     if (plots or 0) < 4 then
+         -- On a cramped coast try the exact footprints without an extra
+@@ -777,9 +781,9 @@
+ end
+
+ -- FindSite
+-function M.find_site(view, memory, class)
++function M.find_site(view, memory, class, relief)
+     if class == C.granary then
+-        return find_granary_site(view, memory)
++        return find_granary_site(view, memory, relief)
+     elseif class == C.dock or class == C.navy_yard then
+         return find_shore_site(view, memory, class)
+     elseif class == C.temple or class == C.settlement or class == C.university or class == C.hospital then
+@@ -828,7 +832,7 @@
+     local x, y, fid = req.x, req.y, nil
+     if x == 0 and y == 0 then
+         x, y = crew_tower_site(view, memory, class, req.guard)
+-        if not x then x, y, fid = M.find_site(view, memory, class) end
++        if not x then x, y, fid = M.find_site(view, memory, class, req.relief) end
+     end
+     if x == nil then
+         -- New (AI_RESEARCH 8.88): a farm request with no farm foundation left is done. Its foundation was built by

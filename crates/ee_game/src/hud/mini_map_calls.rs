@@ -85,7 +85,7 @@ pub(crate) mod ffi {
         let [left, top, right, bottom] =
             super::update_bounds(crate::ui_runtime::uit_direct::map_dimensions(sim_world), &matrix);
         crate::hud::mm_direct::mm_set_bounds(left, top, right, bottom);
-        crate::gamecpp::global_objects::set_minimap_transformation(inverse);
+        sim_world.shared.minimap.set_pixel_to_map(inverse);
     }
 }
 

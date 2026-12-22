@@ -47,7 +47,7 @@ impl Drop for SoundM {
 }
 
 fn sound_manager() -> Option<SoundManagerId> {
-    super::globals::sound_manager()
+    ee_audio::sound::managerobj::current()
 }
 
 /// The manager and a playing instance's node (`None` without either).
@@ -244,9 +244,8 @@ fn count_unit(c: &mut EeAppAmbientCounts, u: P, sim_world: &ee_sim::World) {
     let k =
         crate::gamecpp::records::with_class(crate::gamecpp::records::unit_class(u, sim_world), |c| c.fields, sim_world);
     count_class(c, &k);
-    let goal = crate::gamecpp::records::with_unit(u, |rec| rec.complex.mGoalState, sim_world)
-        .map_or(0, ee_sim::ids::GoalId::to_raw) as usize;
-    let goal_kind = (goal != 0).then(|| crate::gamecpp::goal_kind(goal, sim_world) as i64);
+    let goal = crate::gamecpp::records::with_unit(u, |rec| rec.complex.mGoalState, sim_world);
+    let goal_kind = goal.map(|goal| crate::gamecpp::goal_kind(goal, sim_world) as i64);
     if is_attacker(goal_kind, &k) {
         c.mNumAttackers += 1;
     }

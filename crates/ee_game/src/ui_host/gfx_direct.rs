@@ -2,12 +2,11 @@
 //! EEUserInterface.cpp on `gGraphics` and the render objects): the render objects' list, the UI's render object, the
 //! posts (fade in, screenshot, pause, resume).
 
-use crate::gamecpp::globals::get;
 use crate::rts::render_objects as ro;
 
-/// `gGraphics`.
+/// The graphics object's key (0: none).
 pub fn graphics() -> usize {
-    get!(gGraphics) as usize
+    crate::rts::graphics::GraphicsId::current().map_or(0, crate::rts::graphics::GraphicsId::raw)
 }
 
 /// `gGraphics->PostClearRenderObjects()`.

@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::GoalId;
 use crate::units::uc_mock::Mock;
 
 #[derive(Default)]
@@ -20,9 +21,9 @@ impl ParatroopHost for Mock {
         assert_eq!(caller, 2);
         40
     }
-    fn unload_goal(&mut self, plane: u64, tile: [i32; 2], _sim_world: &mut crate::World) -> u64 {
+    fn unload_goal(&mut self, plane: u64, tile: [i32; 2], _sim_world: &mut crate::World) -> GoalId {
         self.ground.unload = Some((plane, tile));
-        41
+        GoalId::fixture(41)
     }
 }
 impl TileHost for Mock {
@@ -95,7 +96,7 @@ fn the_paratroop_plane_comes_in_beyond_the_map() {
     assert_eq!(h.ground.plane, Some([1.0, 4.0, 3.0]));
     assert_eq!(h.ground.unload, Some((40, [7, 8])));
     assert!(h.edited(40, UnitEdit::FlightTime(1_000_000)));
-    assert_eq!(h.goals_queued, [(40, 41)]);
+    assert_eq!(h.goals_queued, [(40, GoalId::tagged(41))]);
     assert_eq!(h.ground.path, Some((40, true)));
     assert_eq!(h.start_actions, [(40, ACTION_FLY)]);
 }

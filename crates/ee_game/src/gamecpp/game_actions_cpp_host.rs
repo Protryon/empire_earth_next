@@ -980,6 +980,7 @@ mod hud_action_tests {
 
         let mut world = ee_sim::World::new();
         let mut map = Box::new(ee_sim::world::Map::new(1.0));
+        world.name_map(&mut map);
         map.reserve_tiles(1);
         let (index, key) = map.take_next_tile(0.0).unwrap();
         let tile = map.tile_by_array_index_mut(index as usize).unwrap();

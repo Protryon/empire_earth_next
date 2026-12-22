@@ -142,7 +142,7 @@ fn restore_drops_missing_and_duplicate_units_and_stops_at_the_first_missing_main
     let mut record = crate::world::view_tests::FakeWorld::default();
     let mut world = crate::World::new();
     let mut owner = Box::new(Player::new_computer());
-    let player = owner.as_handle();
+    let player = world.name_player(&mut owner);
     let mut insert = |id| {
         let mut u = Box::new(Unit::new(true));
         u.rts.mUnitID = id;
@@ -160,15 +160,15 @@ fn restore_drops_missing_and_duplicate_units_and_stops_at_the_first_missing_main
     world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(building, handle)], false);
     let f = &mut owner.computer_mut().unwrap().fields;
     f.mLists = Some(Box::default());
-    f.lists_mut().centers = vec![
-        Box::new(CpCenter { units: vec![resource, 999, resource], main: building, active: true }),
-        Box::new(CpCenter { units: vec![], main: 999, active: true }),
-        Box::new(CpCenter { units: vec![999], ..Default::default() }),
-    ];
+    f.lists_mut().centers.extend([
+        CpCenter { units: vec![resource, 999, resource], main: building, active: true },
+        CpCenter { units: vec![], main: 999, active: true },
+        CpCenter { units: vec![999], ..Default::default() },
+    ]);
     world.set_player(crate::ids::PlayerId::new(0).unwrap(), Box::new(Player::new()));
     world.set_player(crate::ids::PlayerId::new(1).unwrap(), owner);
     record.rts.mNumPlayers = 2;
-    record.rts.mPlayers[1] = std::ptr::from_ref(world.player_by_handle(player).unwrap()).addr();
+    record.rts.mPlayers[1] = world.player_by_handle(player).unwrap().as_handle() as usize;
     crate::world::game_hooks::GameSession::publish(&mut world, WorldView::fixture(&record).fixture_records());
     assert_eq!(restore_all(&mut world, player, (1, 1)), 3);
     let centers = &world.player_by_handle(player).unwrap().computer().unwrap().fields.lists().centers;
@@ -189,7 +189,7 @@ fn capture_load_before_listing_even_on_short_read() {
     bytes.u32(2).u32(7).u32(9).u32(42).b(true);
     let (r, c) = super::lists::load(0, minor, &mut test_file::file(&mut bytes), |word| words.push(word));
     assert_eq!(r, OK);
-    assert_eq!(*c, CpCenter { units: vec![7, 9], main: 42, active: true });
+    assert_eq!(c, CpCenter { units: vec![7, 9], main: 42, active: true });
     assert_eq!(words, [0, minor, 0, 2, 7, 9, 42, 1]);
 
     words.clear();
@@ -197,6 +197,6 @@ fn capture_load_before_listing_even_on_short_read() {
     short.u32(2).u32(7);
     let (r, c) = super::lists::load(0, minor, &mut test_file::file(&mut short), |word| words.push(word));
     assert_eq!(r, 0xa);
-    assert_eq!(*c, CpCenter { units: vec![7], ..Default::default() });
+    assert_eq!(c, CpCenter { units: vec![7], ..Default::default() });
     assert_eq!(words, [0, minor, 0xa, 1, 7, u32::MAX, 2]);
 }

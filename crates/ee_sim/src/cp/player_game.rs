@@ -12,6 +12,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::cp::Selection;
+use crate::ids::GoalId;
 use crate::units::player_econ::PopulationRules;
 use crate::units::player_views::TotalPopulation;
 
@@ -36,10 +37,6 @@ fn is_node_epoch(world: &crate::World, node: u64) -> bool {
     crate::ids::TechNodeId::from_raw(node)
         .and_then(|n| world.tech().node_data(n))
         .is_some_and(|d| (0..world.tech().epoch_count()).contains(&d.fields.mID))
-}
-
-fn ptr_mut<T>(h: u64) -> *mut T {
-    std::ptr::with_exposed_provenance_mut(h as usize)
 }
 
 /// Only the current call's context crosses a reentry point. A placement
@@ -282,7 +279,7 @@ pub(crate) fn construct_at_difficulty(
     computer.objects.placement = Some(std::sync::Arc::new(super::placement::EeCpPlacementObj::new(player)));
     pl.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
     pl.computer = Some(computer);
-    pl.objects.mComputerPlayer = crate::units::player_objects::ComputerPlayerHandle::from_ptr(ptr_mut(player));
+    pl.objects.mComputerPlayer = crate::units::player_objects::ComputerPlayerHandle::from_raw(player as usize);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1058,13 +1055,13 @@ pub(crate) fn pay_in(world: &mut crate::World, player: u64, tech: u64, unit_type
 /// Capture the action and the initial roster together with the original
 /// queue length. Clearing each passenger may change the live manifest.
 enum IdleTransport {
-    Load { goal: u64, roster: std::vec::IntoIter<crate::ids::UnitId>, changed: bool },
-    RetryUnload(u64),
+    Load { goal: GoalId, roster: std::vec::IntoIter<crate::ids::UnitId>, changed: bool },
+    RetryUnload(GoalId),
 }
 
 impl IdleTransport {
     fn read(world: &crate::World, owner: &crate::world::Player, unit: &UnitView<'_>) -> Option<Self> {
-        let goal = unit.active_goal_handle();
+        let goal = unit.active_goal_id()?;
         match unit.active_goal_in(world)?.0 {
             ops::GOAL_LOAD_TRANSPORT if !crate::units::load::passengers_in(world, goal).is_empty() => {
                 let roster: Vec<_> =
@@ -1082,9 +1079,9 @@ impl IdleTransport {
 /// Only operations that can call the game leave the unit step.
 pub(crate) enum GoalCallback {
     Passenger(u64),
-    ClearLoad(Option<u64>),
-    RetryUnload(u64),
-    Return { goal: u64 },
+    ClearLoad(Option<GoalId>),
+    RetryUnload(GoalId),
+    Return { goal: GoalId },
     ClearGoals,
     Leave(crate::ids::GroupId),
 }
@@ -1112,7 +1109,7 @@ impl GoalCallback {
                 let queued = crate::units::goals::append_and_set_owner_in(
                     owner,
                     unit,
-                    crate::units::goals::QueueEntry { index: 0, goal },
+                    crate::units::goals::QueueEntry { index: 0, goal: Some(goal) },
                     sim_world,
                 );
                 pending.expect("computer transport").returning = Some(ops::ReturnToBase { unit, queued });
@@ -1179,7 +1176,7 @@ impl GoalCallback {
                     crate::units::goals::unit_queue_goal_in(
                         owner,
                         unit,
-                        crate::units::goals::QueueEntry { index: 0, goal: new },
+                        crate::units::goals::QueueEntry { index: 0, goal: Some(new) },
                         sim_world,
                     );
                 }

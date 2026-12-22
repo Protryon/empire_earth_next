@@ -1,6 +1,7 @@
 //! Inputs for one simulation. Loading code captures these between database
 //! phases. Gameplay reads owned rows, never the loader's mutable tables.
-//! Addresses in a snapshot are opaque identities for links in legacy records.
+//! A behavior or upgrade is linked by its slot plus one, media and buttons by the key their table issued. Zero is no
+//! row.
 use super::*;
 use crate::db_tables::Button;
 use crate::rules::{RuleNumber, Rules};
@@ -43,6 +44,26 @@ impl Default for SimulationData {
     }
 }
 
+/// Why a simulation input was refused; nothing of the call was installed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum InputError {
+    /// This compiled table's row count and length disagree, or it has not the rows the game needs.
+    Table(&'static str),
+    /// gameoptions.yaml does not read: the reader's own message.
+    GameOptions(crate::text::Failure),
+}
+
+impl std::fmt::Display for InputError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            InputError::Table(name) => write!(f, "invalid {name} table"),
+            InputError::GameOptions(e) => write!(f, "invalid gameoptions document: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for InputError {}
+
 // Validate the entire counted table before any row reaches the fixed-layout
 // codecs. Those codecs also support partial records and zero-fill short reads.
 fn compiled_rows(bytes: &[u8], width: usize) -> Option<std::slice::ChunksExact<'_, u8>> {
@@ -54,10 +75,10 @@ fn compiled_rows(bytes: &[u8], width: usize) -> Option<std::slice::ChunksExact<'
 impl SimulationData {
     /// Weapon damage uses every row of dbweapontohit. Reject a partial
     /// matrix before replacing any factors in this session.
-    pub fn install_hit_factors(&mut self, bytes: &[u8]) -> Result<(), &'static str> {
+    pub fn install_hit_factors(&mut self, bytes: &[u8]) -> Result<(), InputError> {
         let mut rows = compiled_rows(bytes, std::mem::size_of::<DbToHit>())
             .filter(|rows| rows.len() == self.hit_factors.len())
-            .ok_or("invalid dbweapontohit table")?;
+            .ok_or(InputError::Table("dbweapontohit"))?;
         self.hit_factors =
             std::array::from_fn(|_| to_hit_factors(&DbToHit::from_bytes(rows.next().expect("validated weapon row"))));
         Ok(())
@@ -65,10 +86,10 @@ impl SimulationData {
 
     /// Target searches use the same three scoring rows as the loading host.
     /// Validate the complete compiled table before replacing any weights.
-    pub fn install_targeting(&mut self, bytes: &[u8]) -> Result<(), &'static str> {
+    pub fn install_targeting(&mut self, bytes: &[u8]) -> Result<(), InputError> {
         let rows = compiled_rows(bytes, std::mem::size_of::<DbAiTargeting>())
             .filter(|rows| rows.len() == 3)
-            .ok_or("invalid dbaiunittargeting table")?;
+            .ok_or(InputError::Table("dbaiunittargeting"))?;
         let mut weights = [0; 30];
         for (dest, row) in weights.as_chunks_mut::<10>().0.iter_mut().zip(rows) {
             *dest = ai_targeting_row(&DbAiTargeting::from_bytes(row));
@@ -78,18 +99,18 @@ impl SimulationData {
     }
 
     /// Install complete compiled dbunitbehavior, dbupgrade and dbanimals
-    /// tables before binding any classes. Standalone links use the slot
-    /// plus one within each table, with zero reserved for absent rows.
+    /// tables before binding any classes.
     /// Animals keep load order and have no presentation resources.
     pub fn install_class_inputs(
         &mut self,
         unit_behavior: &[u8],
         upgrades: &[u8],
         animals: &[u8],
-    ) -> Result<(), &'static str> {
-        let behaviors = compiled_rows(unit_behavior, DbUnitBehavior::SIZE).ok_or("invalid dbunitbehavior table")?;
-        let upgrades = compiled_rows(upgrades, DbUpgrade::SIZE).ok_or("invalid dbupgrade table")?;
-        let animals = compiled_rows(animals, DbAnimal::SIZE).ok_or("invalid dbanimals table")?;
+    ) -> Result<(), InputError> {
+        let behaviors =
+            compiled_rows(unit_behavior, DbUnitBehavior::SIZE).ok_or(InputError::Table("dbunitbehavior"))?;
+        let upgrades = compiled_rows(upgrades, DbUpgrade::SIZE).ok_or(InputError::Table("dbupgrade"))?;
+        let animals = compiled_rows(animals, DbAnimal::SIZE).ok_or(InputError::Table("dbanimals"))?;
         self.behaviors = behaviors
             .enumerate()
             .map(|(slot, bytes)| unit_behavior_fields(&DbUnitBehavior::from_bytes(bytes)).map(|row| (slot + 1, row)))
@@ -104,16 +125,16 @@ impl SimulationData {
 
     /// Game variants use a dense index after skipping disabled rows, just
     /// like the list populated by the connected database loader.
-    pub fn install_game_variants(&mut self, variants: &[u8]) -> Result<(), &'static str> {
+    pub fn install_game_variants(&mut self, variants: &[u8]) -> Result<(), InputError> {
         let rows =
-            compiled_rows(variants, std::mem::size_of::<DbGameVariant>()).ok_or("invalid dbgamevariant table")?;
+            compiled_rows(variants, std::mem::size_of::<DbGameVariant>()).ok_or(InputError::Table("dbgamevariant"))?;
         self.variants = rows.filter_map(|row| game_variant_fields(&DbGameVariant::from_bytes(row))).collect();
         Ok(())
     }
 
     /// Install compiled dbworld entries in constant ID order.
-    pub fn install_world_entries(&mut self, world: &[u8]) -> Result<(), &'static str> {
-        let rows = compiled_rows(world, EeDataWorldEntry::SIZE).ok_or("invalid dbworld table")?;
+    pub fn install_world_entries(&mut self, world: &[u8]) -> Result<(), InputError> {
+        let rows = compiled_rows(world, EeDataWorldEntry::SIZE).ok_or(InputError::Table("dbworld"))?;
         self.world_entries = rows.map(EeDataWorldEntry::from_bytes).collect();
         Ok(())
     }
@@ -121,9 +142,9 @@ impl SimulationData {
     /// Install a compiled dbcpbehavior table and the corresponding raw
     /// gameoptions.yaml before creating controllers. Neither input is
     /// published until both have passed the game's decoding rules.
-    pub fn install_computer_inputs(&mut self, behaviors: &[u8], options: &[u8]) -> Result<(), &'static str> {
-        let rows = compiled_rows(behaviors, EeDataCpBehavior::SIZE).ok_or("invalid dbcpbehavior table")?;
-        let options = crate::rules::game_options_from_bytes(options).map_err(|_| "invalid gameoptions document")?;
+    pub fn install_computer_inputs(&mut self, behaviors: &[u8], options: &[u8]) -> Result<(), InputError> {
+        let rows = compiled_rows(behaviors, EeDataCpBehavior::SIZE).ok_or(InputError::Table("dbcpbehavior"))?;
+        let options = crate::rules::game_options_from_bytes(options).map_err(InputError::GameOptions)?;
         let mut table = [EeDataCpBehavior::default(); EE_DATA_CP_BEHAVIORS];
         for row in rows {
             let bytes: [u8; EeDataCpBehavior::SIZE] = row.try_into().expect("validated CP behavior record");
@@ -135,14 +156,14 @@ impl SimulationData {
     }
 
     /// Called by the loading host, between table writes and outside World
-    /// borrows. Keep sparse slots and the addresses used by saved links.
+    /// borrows. Keep sparse slots and the keys the class links use.
     pub fn capture() -> Self {
         let rules = crate::ffi::game_rules().clone();
         let world_entries = WORLD.read().unwrap_or_else(|e| e.into_inner()).clone();
         let cp_behaviors = *cp_behaviors();
         let targeting = ai_targeting_table();
         let hit_factors = *WEAPON_TO_HIT_FACTORS.read().unwrap_or_else(|e| e.into_inner());
-        let media = crate::db_tables::media().snapshot().into_iter().map(|p| p as usize).collect();
+        let media = crate::db_tables::media().snapshot();
         let buttons = crate::db_tables::buttons().simulation_rows();
         let animals = crate::db_tables::animals().simulation_rows();
         let lists = tables();
@@ -162,15 +183,17 @@ impl SimulationData {
             .collect();
         let behaviors = lists[EeDataList::UnitBehaviors as usize]
             .iter()
-            .map(|row| match row.as_deref() {
-                Some(Entry::UnitBehavior(fields)) => Some((std::ptr::from_ref(fields) as usize, *fields)),
+            .enumerate()
+            .map(|(slot, row)| match row.as_deref() {
+                Some(Entry::UnitBehavior(fields)) => Some((slot + 1, *fields)),
                 _ => None,
             })
             .collect();
         let upgrades = lists[EeDataList::Upgrades as usize]
             .iter()
-            .map(|row| match row.as_deref() {
-                Some(Entry::Upgrade(fields)) => Some((std::ptr::from_ref(fields) as usize, *fields)),
+            .enumerate()
+            .map(|(slot, row)| match row.as_deref() {
+                Some(Entry::Upgrade(fields)) => Some((slot + 1, *fields)),
                 _ => None,
             })
             .collect();
@@ -223,8 +246,8 @@ impl SimulationData {
     pub fn upgrade_handle(&self, index: usize) -> usize {
         self.upgrades.get(index).and_then(Option::as_ref).map_or(0, |r| r.0)
     }
-    pub fn upgrade_by_addr(&self, addr: usize) -> Option<EeDataUpgradeFields> {
-        self.upgrades.iter().flatten().find(|r| r.0 == addr && addr != 0).map(|r| r.1)
+    pub fn upgrade_by_addr(&self, handle: usize) -> Option<EeDataUpgradeFields> {
+        self.upgrades.iter().flatten().find(|r| r.0 == handle && handle != 0).map(|r| r.1)
     }
     pub fn animal_handle(&self, slot: i32) -> u64 {
         if (slot as usize) < self.animals.len() {

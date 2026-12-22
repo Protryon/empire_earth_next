@@ -7,7 +7,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::BehaviorId;
+use crate::ids::{BehaviorId, GoalId};
 use crate::units::cu_body::*;
 #[cfg(test)]
 use crate::units::cu_records::Field;
@@ -338,16 +338,16 @@ impl CopyPair<'_> {
     fn shared_queue(&self, queue: usize) -> bool {
         let dst = &self.destination;
         let units = dst.world.units();
-        units.get_by_handle(self.source).is_some_and(|u| queue < u.goal_queues().len())
-            && dst.key.and_then(|id| units.get(id)).is_some_and(|u| queue < u.goal_queues().len())
+        units.get_by_handle(self.source).is_some_and(|u| queue < u.goal_queue_count())
+            && dst.key.and_then(|id| units.get(id)).is_some_and(|u| queue < u.goal_queue_count())
     }
 
-    fn goal(&self, queue: usize, index: usize) -> Option<(u64, Option<super::goal_obj::GoalCall>)> {
+    fn goal(&self, queue: usize, index: usize) -> Option<(Option<GoalId>, Option<super::goal_obj::GoalCall>)> {
         let world = &*self.destination.world;
         let goal = world.units().get_by_handle(self.source)?.owned_goal_queue(queue)?.goal(index)?;
         let unload = world
             .goals()
-            .get_raw(goal)
+            .get(goal)
             .filter(|r| r.kind == GOAL_UNLOAD_TRANSPORT && self.read(Query::SamePlayer(self.source)) != 0)
             .map(|r| {
                 super::goal_obj::GoalCall::from_record(goal, super::rust_goal::GoalAction::UnloadSetTransport, Some(r))
@@ -419,7 +419,7 @@ enum CopyCall {
     Camouflage(crate::app::minimap::live::UnitDot),
     Passengers(PassengerTransfer),
     Clear(usize),
-    Clone { queue: usize, index: usize, goal: u64, unload: Option<super::goal_obj::GoalCall> },
+    Clone { queue: usize, index: usize, goal: Option<GoalId>, unload: Option<super::goal_obj::GoalCall> },
     Research(i64),
     Release(super::cu_cargo::PassengerReplacement, super::cu_records::FinalRelease),
     Done(bool),
@@ -606,7 +606,7 @@ impl<H: CuHost + ?Sized> RecordedPair<'_, H> {
             && queue < self.host.unit_goal_queue_count(unit, unit, sim_world)
     }
 
-    fn goal(&mut self, queue: usize, index: usize, sim_world: &mut crate::World) -> Option<(u64, bool)> {
+    fn goal(&mut self, queue: usize, index: usize, sim_world: &mut crate::World) -> Option<(Option<GoalId>, bool)> {
         let [unit, source] = self.pair;
         if index >= self.host.unit_goal_count(source, queue, sim_world) {
             return None;
@@ -1481,24 +1481,19 @@ impl AsideRecords for super::unit_queries::Target<'_> {
     fn gather(&mut self, _world: &crate::World) -> Option<Self::Gather> {
         let goal = self.current_goal();
         goal.is_kind(crate::unit_ids::EEUnitGoalKind::kGoalGather).then(|| {
-            super::goal_obj::GoalCall::from_record(
-                goal.handle,
-                super::rust_goal::GoalAction::GatherFindSpot,
-                goal.record,
-            )
+            super::goal_obj::GoalCall::from_record(goal.id, super::rust_goal::GoalAction::GatherFindSpot, goal.record)
         })
     }
 }
 
 #[cfg(test)]
 impl<H: CuHost + ?Sized> AsideRecords for S<'_, H> {
-    type Gather = u64;
+    type Gather = GoalId;
     fn query<Q: super::cu_records::RecordQuery>(&mut self, query: Q, sim_world: &crate::World) -> Q::Value {
         self.h.read_record(self.unit, query, sim_world)
     }
     fn gather(&mut self, sim_world: &crate::World) -> Option<Self::Gather> {
-        let goal = self.h.gather_goal(self.unit, sim_world);
-        (goal != 0).then_some(goal)
+        self.h.gather_goal(self.unit, sim_world)
     }
 }
 
@@ -1510,9 +1505,9 @@ struct AsideTiles<'a> {
 
 #[cfg(not(test))]
 impl super::goal_obj::GoalMutation for AsideTiles<'_> {
-    type Pending = Option<u64>;
+    type Pending = Option<GoalId>;
 
-    fn prepare_in(self, world: &mut crate::World) -> Option<u64> {
+    fn prepare_in(self, world: &mut crate::World) -> Option<GoalId> {
         use super::uu::PlacementReader;
         let mut reader = super::uu_cases::View(world);
         let map = reader.map_handle();
@@ -1561,7 +1556,7 @@ pub fn step_aside<H: CuHost + ?Sized>(
             #[cfg(not(test))]
             let found = goal.invoke_in(h.world_owner(), (unit, 0), sim_world) != 0;
             #[cfg(test)]
-            let found = h.find_gather_spot(unit, goal, sim_world);
+            let found = h.find_gather_spot(unit, Some(goal), sim_world);
             if found {
                 h.start_action(unit, ACTION_MOVE_TO_WAITING_AREA, sim_world);
                 h.action_changed(unit, sim_world);
@@ -1605,7 +1600,7 @@ pub fn step_aside<H: CuHost + ?Sized>(
         };
         h.new_location_goal([fx as f32 + 0.5, fy as f32 + 0.5], sim_world)
     };
-    h.set_goal(unit, goal, (gathering, 0), sim_world);
+    h.set_goal(unit, Some(goal), (gathering, 0), sim_world);
     #[cfg(not(test))]
     super::cu_body::prepare_to_move_in(h.world_owner(), unit, sim_world);
     #[cfg(test)]
@@ -1761,7 +1756,7 @@ pub(super) fn diagnostic_checksum(world: &crate::World, source: &crate::world::U
     }
     let mut sum = 0u32;
     if flags & 0x20 != 0 {
-        for index in 0..source.goal_queues().len() {
+        for index in 0..source.goal_queue_count() {
             let Some(queue) = source.owned_goal_queue(index) else { continue };
             for &goal in &queue.goals {
                 sum = sum.wrapping_add(super::goal_obj::GoalRecord::in_world(world, goal).checksum() as u32);
@@ -1968,7 +1963,7 @@ impl LifeUpdate {
         };
         self.apply(&mut unit.complex);
         if let Some(len) = queues {
-            let current = unit.goal_queues().len();
+            let current = unit.goal_queue_count();
             if len < current {
                 return QueueCleanup::pop(unit, current - len);
             }

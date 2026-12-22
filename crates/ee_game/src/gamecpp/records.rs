@@ -732,6 +732,8 @@ mod tests {
 
         let first = crate::sim_world::WorldCell::isolated();
         let second = crate::sim_world::WorldCell::isolated();
+        // Otherwise both worlds issue the same handles, and a foreign one names a record of its own.
+        second.update(std::panic::Location::caller(), |world| world.skip_handles(9));
         let (first_src_id, first_src, first_cx_id, first_cx) = populate(&first, (100, 40, 10));
         let (second_src_id, second_src, second_cx_id, second_cx) = populate(&second, (100, 95, 25));
 

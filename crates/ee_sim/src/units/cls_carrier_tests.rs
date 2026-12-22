@@ -297,18 +297,15 @@ fn deck_update_never_moves_a_reused_goal_slot() {
     let kind = crate::unit_ids::EEUnitGoalKind::kGoalLocation as u8;
     let id = world.goals_mut().alloc(kind, false, 0);
     world.units_mut().get_mut(key).unwrap().complex.mGoalState = Some(id);
-    world.goals_mut().set_kind_state(id.to_raw(), crate::world::GoalKind::Location(EeUnitsLocationGoal::default()));
+    world.goals_mut().set_kind_state(id, crate::world::GoalKind::Location(EeUnitsLocationGoal::default()));
     let deck = Ge3DPoint { x: 3., y: 4., z: 5. };
     assert!(UnitStep::new(&mut world, unit, false).move_deck_goal(deck));
-    assert_eq!(crate::units::location::movement_in(&world, id.to_raw()).location, [3., 4., 5.]);
+    assert_eq!(crate::units::location::movement_in(&world, id).location, [3., 4., 5.]);
     world.goals_mut().remove(id);
     let other = world.goals_mut().alloc(kind, false, 0);
-    world.goals_mut().set_kind_state(other.to_raw(), crate::world::GoalKind::Location(EeUnitsLocationGoal::default()));
+    world.goals_mut().set_kind_state(other, crate::world::GoalKind::Location(EeUnitsLocationGoal::default()));
     assert!(!UnitStep::new(&mut world, unit, false).move_deck_goal(deck));
-    assert_eq!(
-        crate::units::location::movement_in(&world, other.to_raw()).location,
-        EeUnitsLocationGoal::default().location
-    );
+    assert_eq!(crate::units::location::movement_in(&world, other).location, EeUnitsLocationGoal::default().location);
 }
 
 #[test]

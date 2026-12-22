@@ -8,6 +8,7 @@
 use crate::combat::captured::FormulaTrace;
 use crate::combat::decide::{can_convert as decide_can_convert, EeCombatCanConvertIn, EeCombatCanConvertOut};
 use crate::combat::EeCombatConversionIn;
+use crate::ids::GoalId;
 use crate::units::cu_life::{PulseSample, PulseTint};
 use crate::units::uc_body::*;
 use crate::units::unit_queries::UnitQueries;
@@ -41,7 +42,7 @@ pub(super) fn queued_kind(world: &crate::World, unit: &crate::world::Unit, index
     let Some(&goal) = unit.owned_goal_queue(0).and_then(|q| q.goals.get(index)) else {
         return 0;
     };
-    crate::units::goal_obj::goal_kind_at_in(world, goal as usize)
+    crate::units::goal_obj::goal_kind_at_in(world, goal)
 }
 
 impl crate::units::step::UnitStep<'_> {
@@ -80,7 +81,7 @@ trait CitizenHost: UcHost {
         sound.one_shot(self.action_owner(), params, sim_world);
     }
     fn citizen_stage(&mut self, unit: u64, stage: CitizenStage, sim_world: &mut crate::World) -> CitizenAction;
-    fn work(&mut self, goal: u64, unit: u64, sim_world: &mut crate::World);
+    fn work(&mut self, goal: GoalId, unit: u64, sim_world: &mut crate::World);
 }
 
 fn idle_for_goal(kind: u8) -> bool {
@@ -174,7 +175,7 @@ enum CitizenStage {
 }
 
 enum CitizenAction {
-    Work { goal: u64, step: i32 },
+    Work { goal: GoalId, step: i32 },
     Sample(PulseSample),
     Research(i64),
     Effect { technology: i64, stop: Option<bool> },
@@ -188,13 +189,13 @@ impl CitizenAction {
     }
 }
 
-fn due_work(world: &mut crate::World, unit: u64) -> Option<(u64, i32)> {
+fn due_work(world: &mut crate::World, unit: u64) -> Option<(GoalId, i32)> {
     let id = world.units().id_of_handle(unit)?;
     let timer = world.units().get(id)?.complex.mWorkTimer;
     let tick = if timer > 0 { world.simulation_clock().map_or(0, |p| p.mTickTimeMs) } else { 0 };
     let fields = &mut world.units_mut().get_mut(id)?.complex;
     let step = advance_work_timer(timer, tick, |value| fields.mWorkTimer = value)?;
-    let goal = fields.mGoalState?.to_raw();
+    let goal = fields.mGoalState?;
     let action = crate::world::UnitView::from_world_handle(world, unit)?.command_type();
     is_work(action).then_some((goal, step))
 }
@@ -314,7 +315,7 @@ fn update_conversion<H: ConversionHost + ?Sized>(
         h.release(unit, sim_world);
         h.clear_goals(unit, sim_world);
         h.finish_conversion(UnitQueries { unit, class }, None, sim_world);
-        if h.current_goal(unit, sim_world) == 0 {
+        if h.current_goal(unit, sim_world).is_none() {
             h.start_unit_action(unit, ACTION_IDLE, sim_world);
         }
         h.class_action_changed(class, unit, sim_world);
@@ -1031,7 +1032,7 @@ pub mod game {
         fn citizen_stage(&mut self, unit: u64, stage: CitizenStage, sim_world: &mut crate::World) -> CitizenAction {
             self.records.records(|world| stage.advance(world, unit), sim_world)
         }
-        fn work(&mut self, goal: u64, unit: u64, sim_world: &mut crate::World) {
+        fn work(&mut self, goal: GoalId, unit: u64, sim_world: &mut crate::World) {
             crate::units::goal_obj::invoke_in(
                 self.records.owner,
                 goal,

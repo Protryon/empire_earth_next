@@ -99,6 +99,15 @@ fn new_record(bytes: Option<&'static [u8]>, size: usize) -> Vec<u8> {
     }
 }
 
+/// Room for `more` bytes, or the table's failure (`Content::row_slots`' words): the size follows the row count the
+/// text claims.
+fn reserve(buffer: &mut Vec<u8>, more: usize, table: &str) -> Res<()> {
+    if buffer.try_reserve(more).is_err() {
+        fail!(table, ": bad allocation");
+    }
+    Ok(())
+}
+
 /// A new record (the base bytes, or zeros) appended to `recs` -> its offset there.
 fn push_record(recs: &mut Vec<u8>, bytes: Option<&'static [u8]>, size: usize) -> usize {
     let at = recs.len();
@@ -423,6 +432,17 @@ fn parse_doc(t: &Table, text_bytes: Vec<u8>) -> Res<Doc> {
             bases.push(b);
             idx.push(i);
         }
+        // The trailing list may have any number of columns, but a list with a gap is no list (`build_list`): an
+        // element past the header's own column count has one, and is refused before the gap is built.
+        for (column, (base, path)) in bases.iter().zip(&idx).enumerate() {
+            let past = path.first().is_some_and(|&k| k >= csv.header.len());
+            if past
+                && t.list_name.is_some_and(|l| base == l.as_bytes())
+                && csv.rows.iter().any(|cells| !cells[column].is_empty())
+            {
+                fail!(name, ": column ", &csv.header[column], ": the list has a gap before it");
+            }
+        }
         csv_list = csv_records(&bases, &idx, csv.rows, &csv.row_lines);
         csv_lines = csv.row_lines;
     }
@@ -722,7 +742,11 @@ impl Content {
                     let level = a.find(b"level");
                     if let (Some(id), Some(level)) = (id, level) {
                         if present(Some(level)) {
-                            let n = text::node_int(Some(level), &At { what: "civbuilder", line: a.line }, "level")?;
+                            let where_ = At { what: "civbuilder", line: a.line };
+                            let n = text::node_int(Some(level), &where_, "level")?;
+                            if n < 1 {
+                                fail!(where_, ": level must be at least 1");
+                            }
                             map.insert(id.text.to_vec(), n);
                         }
                     }
@@ -1000,7 +1024,7 @@ impl Content {
                 let k64 = k as i64;
                 let at = Placed { pos: k64, list: layout.epochs.clone(), at: k, line: b.line };
                 recs.clear();
-                let _ = recs.try_reserve(t.record.size as usize * (b.nodes.len() + 1));
+                reserve(&mut recs, t.record.size as usize * (b.nodes.len() + 1), t.name)?;
                 let ep = self.build_row(te, &at, false, &EPOCH_KEYS, &mut recs)?;
                 for dv in te.derived {
                     if !present(layout.epoch(k).find(dv.field.as_bytes())) {
@@ -1020,7 +1044,7 @@ impl Content {
                     }
                     rows[p.pos as usize] = r;
                 }
-                let _ = out.try_reserve(8 + (rows.len() + 1) * (t.record.size as usize + 8));
+                reserve(&mut out, 8 + (rows.len() + 1) * (t.record.size as usize + 8), t.name)?;
                 put32(&mut out, rows.len() as u32);
                 Content::write_record(&ep, &hole, &recs, &mut out);
                 Content::write_list(&ep, &mut out);
@@ -1040,7 +1064,7 @@ impl Content {
             let mut rows = Content::row_slots(t.name, n)?;
             let mut listed = vec![false; n as usize];
             let mut recs: Vec<u8> = Vec::new();
-            let _ = recs.try_reserve(t.record.size as usize * d.rows.len());
+            reserve(&mut recs, t.record.size as usize * d.rows.len(), t.name)?;
             for p in &d.rows {
                 rows[p.pos as usize] = self.build_row(t, p, true, &[], &mut recs)?;
                 listed[p.pos as usize] = true;
@@ -1048,7 +1072,7 @@ impl Content {
             if t.epoch_flags.is_some() {
                 self.epoch_flags(t, &rows, &listed, &mut recs)?;
             }
-            let _ = out.try_reserve(4 + rows.len() * t.record.size as usize);
+            reserve(&mut out, 4 + rows.len() * t.record.size as usize, t.name)?;
             if t.container == Container::Count || t.container == Container::Lead {
                 put32(&mut out, rows.len() as u32);
             }
@@ -1322,6 +1346,29 @@ mod tests {
         let text = dbworld_csv("0,solo,2,0,0,0\n");
         assert!(compile_table(b"dbworld", text.as_bytes()).is_ok());
         assert!(compile_table(b"nosuch", b"").unwrap_err().text.starts_with(b"nosuch: not a db table"));
+    }
+
+    #[test]
+    fn a_list_column_far_past_the_others_is_refused() {
+        let t = table("dbtechtree");
+        let list = t.list_name.unwrap();
+        let head = format!("#eedata {}\n#format 3\nid,{list}[4294967295]\n", t.name);
+        let parse = |cell: &str| parse_doc(t, format!("{head}a,{cell}\n").into_bytes());
+        let e = parse("1").err().unwrap();
+        assert!(String::from_utf8_lossy(&e.text).contains("the list has a gap"), "{e:?}");
+        assert!(parse("").is_ok()); // an empty column is no element
+    }
+
+    #[test]
+    fn an_attribute_level_below_one_is_refused() {
+        let table_text =
+            "eedata: dbcivilization\nformat: 3\nrecords:\n  - id: x\n    levels:\n      - {attribute: a, value: 1}\n";
+        for level in ["0", "-1"] {
+            let civ = format!("attributes:\n  - id: a\n    level: {level}\n");
+            let mut c = content_of(&[("dbcivilization", table_text), ("civbuilder", &civ)]);
+            let e = err_text(c.compile(table("dbcivilization")));
+            assert!(e.contains("civbuilder line 2: level must be at least 1"), "{level}: {e}");
+        }
     }
 
     #[test]

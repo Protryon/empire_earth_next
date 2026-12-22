@@ -56,7 +56,6 @@ pub fn game_state_clear(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_
 #[test]
 fn game_clear_keeps_the_catalog_until_database_teardown() {
     let sim_world = &mut ee_sim::World::new();
-    use ee_sim::ids::AreaEffectHandle;
     use ee_sim::tech::area_effect::{EeAreaEffectCount, EeAreaEffectData, EeAreaEffectFields, EE_AREA_EFFECT_HEALING};
     use ee_sim::world::heads::AreaEffectHead;
 
@@ -77,7 +76,7 @@ fn game_clear_keeps_the_catalog_until_database_teardown() {
                 count: EeAreaEffectCount { mReferenceCount: 1 },
                 fields: EeAreaEffectFields::default(),
             });
-            w.active_area_effects.items.push(AreaEffectHandle::from_raw(effect).unwrap())
+            w.active_area_effects.items.push(effect)
         });
         ae_clear(&owner, effects_only, sim_world);
         ({

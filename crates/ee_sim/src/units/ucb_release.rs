@@ -8,6 +8,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ids::GoalId;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use ee_base::math::transform::RotationOrder;
@@ -51,7 +52,7 @@ pub struct Passenger {
     healed: bool,
     human: bool,
     detached: bool,
-    goal: u64,
+    goal: Option<GoalId>,
     family: i64,
     category: i64,
     paratrooper: bool,
@@ -97,7 +98,7 @@ pub trait UcbRust {
     fn queued_order(&self, unit: u64, slot: (usize, usize)) -> Option<RallyOrder>;
     #[cfg(test)]
     fn alive(&self, target: u64) -> bool;
-    fn unload_goal(&mut self, cargo: u64, at: [i32; 2], sim_world: &mut crate::World) -> u64;
+    fn unload_goal(&mut self, cargo: u64, at: [i32; 2], sim_world: &mut crate::World) -> GoalId;
     #[cfg(test)]
     fn exit(&self, unit: u64) -> Exit;
     #[cfg(test)]
@@ -157,7 +158,7 @@ fn passenger_state(w: &crate::World, u: &crate::world::Unit, class: Option<&crat
         healed: u.unit.mHitPoints as i64 == hp,
         human: player.is_some_and(|p| p.kind.mKind == crate::units::player_kind::EeUnitsPlayerKindTag::Human),
         detached: u.complex.mIsDetachedFromAI,
-        goal: u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw),
+        goal: u.complex.mGoalState,
         family: class.map_or(0, |c| i64::from(c.fields.mFamily)),
         category: class.map_or(0, |c| i64::from(c.fields.mCategory)),
         paratrooper: class.is_some_and(|c| c.fields.mIsParatrooperBomber),
@@ -169,7 +170,7 @@ fn passenger_state(w: &crate::World, u: &crate::world::Unit, class: Option<&crat
 /// A zero entry is distinct from running past the end of the queue.
 #[derive(Clone, Copy)]
 pub struct RallyOrder {
-    goal: u64,
+    goal: Option<GoalId>,
     rally: Rally,
     last: bool,
 }
@@ -179,7 +180,7 @@ impl RallyOrder {
         use crate::unit_ids::EEUnitGoalKind as K;
         let entries = super::rec::unit_in(world, unit)?.owned_goal_queue(queue)?;
         let goal = entries.goal(index)?;
-        let k = super::goal_obj::goal_kind_at_in(world, goal as usize);
+        let k = super::goal_obj::goal_kind_at_in(world, goal);
         let rally = if k == K::kGoalAttackUnit as u8 {
             Rally::Attack
         } else if k == K::kGoalExplore as u8 {
@@ -193,7 +194,7 @@ impl RallyOrder {
     }
 
     pub(super) fn first(world: &crate::World, unit: u64) -> Option<Rally> {
-        Self::read(world, unit, (1, 0)).filter(|order| order.goal != 0).map(|order| order.rally)
+        Self::read(world, unit, (1, 0)).filter(|order| order.goal.is_some()).map(|order| order.rally)
     }
 }
 
@@ -222,14 +223,14 @@ trait Garrison {
             if naval {
                 let ready = p.human
                     && [cargo, unit].into_iter().any(|h| self.first_rally(h).is_some_and(|r| r != Rally::Other));
-                if ready || (self.computer(unit) && p.goal != 0) {
+                if ready || (self.computer(unit) && p.goal.is_some()) {
                     return Some(Departure { cargo, id: Some(p.id), refresh: false, rally: None });
                 }
                 continue;
             }
             let leave = p.human && self.rally_ready(unit, family_queue(p.family, p.paratrooper));
-            let id = (leave || p.goal != 0).then_some(p.id);
-            let refresh = p.goal != 0 && p.human && !p.detached;
+            let id = (leave || p.goal.is_some()).then_some(p.id);
+            let refresh = p.goal.is_some() && p.human && !p.detached;
             let rally = if refresh { None } else { self.first_rally(cargo) };
             if id.is_some() || rally.is_some() {
                 return Some(Departure { cargo, id, refresh, rally });
@@ -258,7 +259,7 @@ impl Garrison for &crate::World {
             let shift = crate::world::UnitView::from_world_handle(self, q.unit)
                 .and_then(|u| u.player_in(self))
                 .is_some_and(|p| p.player().fields.mShiftMode);
-            !shift && q.goal(0).unwrap_or_default() != 0
+            !shift && q.goal(0).unwrap_or_default().is_some()
         })
         .unwrap_or(false)
     }
@@ -299,7 +300,7 @@ pub(super) fn finish_selection<H: UcHost + UcbRust + ?Sized>(
     #[cfg(test)]
     let rally = if refresh {
         h.clear_orders(cargo, true);
-        h.queued_order(cargo, (1, 0)).filter(|order| order.goal != 0).map(|order| order.rally)
+        h.queued_order(cargo, (1, 0)).filter(|order| order.goal.is_some()).map(|order| order.rally)
     } else {
         rally
     };
@@ -338,8 +339,8 @@ pub fn naval_select_to_release<H: UcHost + UcbRust + ?Sized>(
 }
 
 /// A suitable attack on a live target can be cloned. Otherwise issue a move order.
-fn attack_destination(world: &crate::World, goal: u64, suits: bool) -> Option<[i32; 2]> {
-    let target = world.goals().get_raw(goal).and_then(|g| match &g.state {
+fn attack_destination(world: &crate::World, goal: Option<GoalId>, suits: bool) -> Option<[i32; 2]> {
+    let target = world.goals().get(goal).and_then(|g| match &g.state {
         crate::world::GoalKind::AttackUnit(attack)
             if g.kind == crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8 =>
         {
@@ -362,9 +363,9 @@ fn copy_goal<H: crate::units::uc_body::UnitActionHost + UcbRust + ?Sized>(
     cargo: u64,
     position: &mut [f32; 3],
     sim_world: &mut crate::World,
-) -> u64 {
+) -> Option<GoalId> {
     let goal = order.goal;
-    if goal != 0 && order.rally == Rally::Attack {
+    if goal.is_some() && order.rally == Rally::Attack {
         let suits = h.goal_suits(goal, cargo, sim_world);
         // Suitability can change the target. Resolve the attack and the fallback tile together afterward.
         #[cfg(not(test))]
@@ -380,7 +381,7 @@ fn copy_goal<H: crate::units::uc_body::UnitActionHost + UcbRust + ?Sized>(
         };
         if let Some(tile) = destination {
             let [x, y] = tile.map(|v| v as f32);
-            h.new_location_2d([x, y], sim_world)
+            Some(h.new_location_2d([x, y], sim_world))
         } else {
             h.clone_goal(goal, sim_world)
         }
@@ -388,7 +389,7 @@ fn copy_goal<H: crate::units::uc_body::UnitActionHost + UcbRust + ?Sized>(
         h.clone_goal(goal, sim_world)
     } else {
         h.read_goal_location(goal, position, sim_world);
-        h.new_location(*position, sim_world)
+        Some(h.new_location(*position, sim_world))
     }
 }
 
@@ -399,7 +400,7 @@ fn drop_goal<H: UcHost + UcbRust + ?Sized>(
     target: [f32; 3],
     last: bool,
     sim_world: &mut crate::World,
-) -> u64 {
+) -> GoalId {
     if last && crate::units::uc_rest::tile_free(h, floor_unsigned(target[0]), floor_unsigned(target[1]), sim_world) {
         h.unload_goal(cargo, [target[0] as i32, target[1] as i32], sim_world)
     } else {
@@ -423,8 +424,8 @@ impl Exit {
 pub enum ReleaseOrders {
     Own(RallyOrder),
     Return,
-    Rally { queue: usize, goal: u64 },
-    Drop(u64),
+    Rally { queue: usize, goal: Option<GoalId> },
+    Drop(GoalId),
     Takeoff,
 }
 
@@ -447,11 +448,11 @@ impl ReleaseOrders {
         let p =
             super::rec::unit_and_class_in(world, cargo).map(|(u, c)| passenger_state(world, u, c)).unwrap_or_default();
         Self::for_passenger(exit, p, |queue| {
-            super::goals::with_queue_in(world, unit, queue, |q| q.goal(0)).flatten().unwrap_or(0)
+            super::goals::with_queue_in(world, unit, queue, |q| q.goal(0)).flatten().flatten()
         })
     }
 
-    fn for_passenger(exit: Exit, p: Passenger, first: impl FnOnce(usize) -> u64) -> Self {
+    fn for_passenger(exit: Exit, p: Passenger, first: impl FnOnce(usize) -> Option<GoalId>) -> Self {
         let carrier = matches!(exit.category, CATEGORY_NAVAL_BUILDING | CATEGORY_SPACE_BUILDING) && exit.traffic != 0;
         let queue = if carrier {
             1
@@ -462,19 +463,19 @@ impl ReleaseOrders {
         } else {
             0
         };
-        let mut goal = if queue == 0 { 0 } else { first(queue) };
-        if !p.human || goal == 0 {
-            if p.goal != 0 {
+        let mut goal = if queue == 0 { None } else { first(queue) };
+        if !p.human || goal.is_none() {
+            if p.goal.is_some() {
                 goal = p.goal;
             }
-            if goal == 0 {
+            if goal.is_none() {
                 return Self::Return;
             }
         }
-        if !p.detached && (p.human || p.goal == 0) {
+        if !p.detached && (p.human || p.goal.is_none()) {
             Self::Rally { queue, goal }
-        } else if !p.human && p.unit_type == UNIT_TYPE_PARATROOPER_PLANE && p.goal != 0 {
-            Self::Drop(p.goal)
+        } else if let Some(own) = p.goal.filter(|_| !p.human && p.unit_type == UNIT_TYPE_PARATROOPER_PLANE) {
+            Self::Drop(own)
         } else {
             Self::Takeoff
         }
@@ -626,10 +627,10 @@ pub fn release_unit<H: UcCreateRust + BuildingActions + ?Sized>(
             let mut i = 0usize;
             while let Some(rally) = next_order(h, unit, (queue, i), sim_world) {
                 if queue == 4 {
-                    if rally.goal != 0 {
+                    if rally.goal.is_some() {
                         let mut target = [0.0f32; 3];
                         h.read_goal_location(rally.goal, &mut target, sim_world);
-                        goal = drop_goal(h, cargo, target, rally.last, sim_world);
+                        goal = Some(drop_goal(h, cargo, target, rally.last, sim_world));
                     }
                 } else {
                     goal = copy_goal(h, rally, cargo, &mut position, sim_world);
@@ -641,9 +642,9 @@ pub fn release_unit<H: UcCreateRust + BuildingActions + ?Sized>(
         ReleaseOrders::Takeoff => {}
         ReleaseOrders::Drop(own) => {
             let mut target = [0.0f32; 3];
-            h.read_goal_location(own, &mut target, sim_world);
+            h.read_goal_location(Some(own), &mut target, sim_world);
             let copy = drop_goal(h, cargo, target, true, sim_world);
-            h.queue_goal(cargo, copy, sim_world);
+            h.queue_goal(cargo, Some(copy), sim_world);
         }
     }
     h.set_home(cargo, unit, sim_world);
@@ -1051,7 +1052,7 @@ pub(crate) mod game {
     }
 
     impl UcbRust for crate::units::uc_body::game::SessionGame<'_> {
-        fn unload_goal(&mut self, cargo: u64, at: [i32; 2], sim_world: &mut crate::World) -> u64 {
+        fn unload_goal(&mut self, cargo: u64, at: [i32; 2], sim_world: &mut crate::World) -> GoalId {
             crate::units::goal_calls::unload_in(self.records.owner, false, cargo, at, sim_world)
         }
         fn unload(

@@ -521,7 +521,7 @@ fn movement_reads_links_before_marking_and_only_changes_coordinates() {
         MoveOrigin {
             release: None,
             coords: (12, -17),
-            regions: 0,
+            regions: None,
             on_tile: false,
             complex: true,
             owner: 0,

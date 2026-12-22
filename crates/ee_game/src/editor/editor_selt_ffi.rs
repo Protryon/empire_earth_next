@@ -1,13 +1,12 @@
 //! Connect the editor load thread to the game world and dispatch owned localization jobs.
 
-use core::ffi::c_void;
-
 use crate::editor::editor_form::FormCommand;
 use crate::editor::editor_selt::*;
 use crate::sim_world::WorldScope;
 use crate::ui_runtime::ui_objects::{self, UiSignal};
 use ee_base::fs::FileHandle;
 use ee_base::util::fp;
+use ee_sim::units::player_objects::HumanPlayerHandle;
 use ee_sim::units::player_rest::EditorClassMedia;
 use ee_sim::units::upgrade_media::{Request, EE_UNITS_UPGRADE_MEDIA_LOAD};
 
@@ -190,7 +189,7 @@ impl LoadHost for Worker<'_> {
     }
 
     fn reset_rounding(&mut self) {
-        self.owner.command(|_| fp::set_rounding(0));
+        self.owner.command(|_| fp::round_to_nearest());
     }
 
     fn sleep(&mut self) {
@@ -248,7 +247,7 @@ impl LoadHost for Worker<'_> {
         use crate::tech_tree::objects::{ee_gamecpp_tech_obj_media, get, player_tree};
         self.owner.command(|world| {
             let node = get(player_tree(player, world), epoch as i32, world).expect("the tree's tech node");
-            ee_gamecpp_tech_obj_media(self.owner, node, player as *mut c_void, load, world);
+            ee_gamecpp_tech_obj_media(self.owner, node, HumanPlayerHandle::from_raw(player), load, world);
         });
     }
 

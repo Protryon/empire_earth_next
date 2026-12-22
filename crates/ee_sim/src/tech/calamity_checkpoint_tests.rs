@@ -25,7 +25,8 @@ fn classes(base: u64) -> [ClassSnapshot; 2] {
 }
 
 fn setup(base: u64) -> World {
-    let world = World::new();
+    let mut world = World::new();
+    world.skip_handles(base as u32);
     let [storm, infection] = classes(base);
     world.shared.environment.calamities.replace_classes(vec![None, Some(storm), Some(infection)]);
     world

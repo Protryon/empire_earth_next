@@ -306,14 +306,14 @@ mod live {
             else {
                 return;
             };
-            state.mUnitGoal = goal_calls::calamity_in(
+            state.mUnitGoal = Some(goal_calls::calamity_in(
                 scene.owner(),
                 true,
                 (goal.unit, goal.destination),
                 goal.tile,
                 goal.technology,
                 sim_world,
-            );
+            ));
             activate_cast(self, caster, sim_world);
         }
     }

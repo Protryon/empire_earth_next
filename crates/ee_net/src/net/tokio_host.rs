@@ -14,73 +14,58 @@ use std::time::Duration;
 
 use ee_base::net_info;
 use ee_net_tcp::host::{
-    Adapter, Event, Host, Sock, ANY, E_WOULD_BLOCK, MAX_BACKLOG, SOCK_DGRAM, SOCK_INVALID, SOCK_STREAM,
+    Adapter, Event, Host, Sock, SocketError, ANY, MAX_BACKLOG, SOCK_DGRAM, SOCK_INVALID, SOCK_STREAM,
 };
-use ee_net_tcp::plugin::{Connection, Server, Tcp, WOULD_BLOCK};
+use ee_net_tcp::plugin::{status_code, Connection, ProtocolError, Server, Tcp};
 use tokio::net::{TcpSocket, TcpStream, UdpSocket};
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 
 use crate::runtime::{NetHandle, NetRuntime};
 
-/// Winsock error constants for `Host::last_error`.
-const WSAEINTR: u32 = 10004;
-const WSAEACCES: u32 = 10013;
-const WSAEINVAL: u32 = 10022;
-const WSAENOTSOCK: u32 = 10038;
-const WSAEOPNOTSUPP: u32 = 10045;
-const WSAEADDRINUSE: u32 = 10048;
-const WSAEADDRNOTAVAIL: u32 = 10049;
-const WSAECONNABORTED: u32 = 10053;
-const WSAECONNRESET: u32 = 10054;
-const WSAENOTCONN: u32 = 10057;
-const WSAETIMEDOUT: u32 = 10060;
-const WSAECONNREFUSED: u32 = 10061;
-const WSAHOST_NOT_FOUND: u32 = 11001;
-
 thread_local! {
-    static LAST_ERROR: Cell<u32> = const { Cell::new(0) };
+    static LAST_ERROR: Cell<Option<SocketError>> = const { Cell::new(None) };
 }
 
-fn set_last_error(err: u32) {
-    LAST_ERROR.with(|c| c.set(err));
+fn set_last_error(err: SocketError) {
+    LAST_ERROR.with(|c| c.set(Some(err)));
 }
 
-fn get_last_error() -> u32 {
+fn get_last_error() -> Option<SocketError> {
     LAST_ERROR.with(Cell::get)
 }
 
-fn io_error_to_winsock(err: &io::Error) -> u32 {
+fn socket_error(err: &io::Error) -> SocketError {
     match err.kind() {
-        io::ErrorKind::WouldBlock => E_WOULD_BLOCK,
-        io::ErrorKind::Interrupted => WSAEINTR,
-        io::ErrorKind::PermissionDenied => WSAEACCES,
-        io::ErrorKind::InvalidInput => WSAEINVAL,
-        io::ErrorKind::Unsupported => WSAEOPNOTSUPP,
-        io::ErrorKind::AddrInUse => WSAEADDRINUSE,
-        io::ErrorKind::AddrNotAvailable => WSAEADDRNOTAVAIL,
-        io::ErrorKind::ConnectionAborted => WSAECONNABORTED,
-        io::ErrorKind::ConnectionReset | io::ErrorKind::BrokenPipe => WSAECONNRESET,
-        io::ErrorKind::NotConnected => WSAENOTCONN,
-        io::ErrorKind::TimedOut => WSAETIMEDOUT,
-        io::ErrorKind::ConnectionRefused => WSAECONNREFUSED,
-        _ => WSAEINVAL,
+        io::ErrorKind::WouldBlock => SocketError::WouldBlock,
+        io::ErrorKind::Interrupted => SocketError::Interrupted,
+        io::ErrorKind::PermissionDenied => SocketError::AccessDenied,
+        io::ErrorKind::InvalidInput => SocketError::InvalidArgument,
+        io::ErrorKind::Unsupported => SocketError::Unsupported,
+        io::ErrorKind::AddrInUse => SocketError::AddressInUse,
+        io::ErrorKind::AddrNotAvailable => SocketError::AddressNotAvailable,
+        io::ErrorKind::ConnectionAborted => SocketError::ConnectionAborted,
+        io::ErrorKind::ConnectionReset | io::ErrorKind::BrokenPipe => SocketError::ConnectionReset,
+        io::ErrorKind::NotConnected => SocketError::NotConnected,
+        io::ErrorKind::TimedOut => SocketError::TimedOut,
+        io::ErrorKind::ConnectionRefused => SocketError::ConnectionRefused,
+        _ => SocketError::InvalidArgument,
     }
 }
 
 /// A failed I/O call: `error`, also the last error.
-fn fail_with<T>(error: u32) -> Result<T, u32> {
+fn fail_with<T>(error: SocketError) -> Result<T, SocketError> {
     set_last_error(error);
     Err(error)
 }
 
-/// An I/O call's result, its error as a Winsock number (also the last error).
-fn io_result<T>(result: io::Result<T>) -> Result<T, u32> {
-    result.or_else(|e| fail_with(io_error_to_winsock(&e)))
+/// An I/O call's result, its error a [`SocketError`] (also the last error).
+fn io_result<T>(result: io::Result<T>) -> Result<T, SocketError> {
+    result.or_else(|e| fail_with(socket_error(&e)))
 }
 
 fn fail_io(err: &io::Error) -> bool {
-    set_last_error(io_error_to_winsock(err));
+    set_last_error(socket_error(err));
     false
 }
 
@@ -185,7 +170,7 @@ impl TokioHost {
     }
 
     /// Ensures a UDP socket is bound (auto-binding `UdpUnbound` to `0.0.0.0:0` as POSIX/Winsock do on `send_to`/`connect`).
-    fn ensure_udp_bound(&self, socket: Sock) -> Result<BoundUdp, u32> {
+    fn ensure_udp_bound(&self, socket: Sock) -> Result<BoundUdp, SocketError> {
         let (non_blocking, broadcast) = {
             let table = self.sockets.lock().unwrap_or_else(|e| e.into_inner());
             match table.get(&socket) {
@@ -193,16 +178,16 @@ impl TokioHost {
                     return Ok((Arc::clone(&u.socket), u.non_blocking, u.rearm.clone()));
                 }
                 Some(SocketEntry::UdpUnbound { non_blocking, broadcast }) => (*non_blocking, *broadcast),
-                Some(_) => return Err(WSAEINVAL),
-                None => return Err(WSAENOTSOCK),
+                Some(_) => return Err(SocketError::InvalidArgument),
+                None => return Err(SocketError::NotASocket),
             }
         };
 
         let bind_addr = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 0));
-        let udp = self.handle.block_on(UdpSocket::bind(bind_addr)).map_err(|e| io_error_to_winsock(&e))?;
-        ee_base::plat_sys::udp::ignore_port_unreachable(&udp).map_err(|e| io_error_to_winsock(&e))?;
+        let udp = self.handle.block_on(UdpSocket::bind(bind_addr)).map_err(|e| socket_error(&e))?;
+        ee_base::plat_sys::udp::ignore_port_unreachable(&udp).map_err(|e| socket_error(&e))?;
         if broadcast {
-            udp.set_broadcast(true).map_err(|e| io_error_to_winsock(&e))?;
+            udp.set_broadcast(true).map_err(|e| socket_error(&e))?;
         }
         let arc = Arc::new(udp);
 
@@ -218,8 +203,8 @@ impl TokioHost {
                 Ok((arc, non_blocking, None))
             }
             Some(SocketEntry::UdpBound(u)) => Ok((Arc::clone(&u.socket), u.non_blocking, u.rearm.clone())),
-            Some(_) => Err(WSAEINVAL),
-            None => Err(WSAENOTSOCK),
+            Some(_) => Err(SocketError::InvalidArgument),
+            None => Err(SocketError::NotASocket),
         }
     }
 
@@ -251,7 +236,7 @@ impl Host for TokioHost {
         true
     }
 
-    fn last_error(&self) -> u32 {
+    fn last_error(&self) -> Option<SocketError> {
         get_last_error()
     }
 
@@ -260,7 +245,7 @@ impl Host for TokioHost {
             SOCK_STREAM => SocketEntry::StreamUnbound { socket: None, non_blocking: false },
             SOCK_DGRAM => SocketEntry::UdpUnbound { non_blocking: false, broadcast: false },
             _ => {
-                set_last_error(WSAEINVAL);
+                set_last_error(SocketError::InvalidArgument);
                 return SOCK_INVALID;
             }
         };
@@ -278,7 +263,7 @@ impl Host for TokioHost {
                 true
             }
             None => {
-                set_last_error(WSAENOTSOCK);
+                set_last_error(SocketError::NotASocket);
                 false
             }
         }
@@ -311,16 +296,16 @@ impl Host for TokioHost {
                     if v4.ip().is_unspecified() && v4.port() == 0 {
                         return true;
                     }
-                    set_last_error(WSAEINVAL);
+                    set_last_error(SocketError::InvalidArgument);
                     return false;
                 }
                 Some(SocketEntry::UdpUnbound { non_blocking, broadcast }) => Some((*non_blocking, *broadcast)),
                 Some(_) => {
-                    set_last_error(WSAEINVAL);
+                    set_last_error(SocketError::InvalidArgument);
                     return false;
                 }
                 None => {
-                    set_last_error(WSAENOTSOCK);
+                    set_last_error(SocketError::NotASocket);
                     return false;
                 }
             }
@@ -351,11 +336,11 @@ impl Host for TokioHost {
                 true
             }
             Some(_) => {
-                set_last_error(WSAEINVAL);
+                set_last_error(SocketError::InvalidArgument);
                 false
             }
             None => {
-                set_last_error(WSAENOTSOCK);
+                set_last_error(SocketError::NotASocket);
                 false
             }
         }
@@ -368,17 +353,17 @@ impl Host for TokioHost {
             match table.get_mut(&socket) {
                 Some(SocketEntry::StreamUnbound { socket: slot, non_blocking }) => {
                     let Some(s) = slot.take() else {
-                        set_last_error(WSAEINVAL);
+                        set_last_error(SocketError::InvalidArgument);
                         return false;
                     };
                     (s, *non_blocking)
                 }
                 Some(_) => {
-                    set_last_error(WSAEINVAL);
+                    set_last_error(SocketError::InvalidArgument);
                     return false;
                 }
                 None => {
-                    set_last_error(WSAENOTSOCK);
+                    set_last_error(SocketError::NotASocket);
                     return false;
                 }
             }
@@ -394,7 +379,7 @@ impl Host for TokioHost {
         let local_addr = match listener.local_addr() {
             Ok(SocketAddr::V4(v4)) => v4,
             Ok(_) => {
-                set_last_error(WSAEINVAL);
+                set_last_error(SocketError::InvalidArgument);
                 return false;
             }
             Err(e) => return fail_io(&e),
@@ -450,13 +435,13 @@ impl Host for TokioHost {
             _ => {
                 closed.store(true, Ordering::SeqCst);
                 accept_task.abort();
-                set_last_error(WSAENOTSOCK);
+                set_last_error(SocketError::NotASocket);
                 false
             }
         }
     }
 
-    fn accept(&self, socket: Sock) -> Result<(Sock, SocketAddrV4), u32> {
+    fn accept(&self, socket: Sock) -> Result<(Sock, SocketAddrV4), SocketError> {
         let (non_blocking, event, incoming, notify, closed) = {
             let table = self.sockets.lock().unwrap_or_else(|e| e.into_inner());
             match table.get(&socket) {
@@ -467,8 +452,8 @@ impl Host for TokioHost {
                     Arc::clone(&l.notify),
                     Arc::clone(&l.closed),
                 ),
-                Some(_) => return fail_with(WSAEINVAL),
-                None => return fail_with(WSAENOTSOCK),
+                Some(_) => return fail_with(SocketError::InvalidArgument),
+                None => return fail_with(SocketError::NotASocket),
             }
         };
 
@@ -486,10 +471,10 @@ impl Host for TokioHost {
                 break conn;
             }
             if closed.load(Ordering::SeqCst) {
-                return fail_with(WSAENOTSOCK);
+                return fail_with(SocketError::NotASocket);
             }
             if non_blocking {
-                return fail_with(E_WOULD_BLOCK);
+                return fail_with(SocketError::WouldBlock);
             }
             self.handle.block_on(notify.notified());
         };
@@ -515,11 +500,11 @@ impl Host for TokioHost {
                 }
                 Some(SocketEntry::UdpUnbound { .. } | SocketEntry::UdpBound(_)) => ConnectKind::Udp,
                 Some(_) => {
-                    set_last_error(WSAEINVAL);
+                    set_last_error(SocketError::InvalidArgument);
                     return false;
                 }
                 None => {
-                    set_last_error(WSAENOTSOCK);
+                    set_last_error(SocketError::NotASocket);
                     return false;
                 }
             }
@@ -548,7 +533,7 @@ impl Host for TokioHost {
                         true
                     }
                     _ => {
-                        set_last_error(WSAENOTSOCK);
+                        set_last_error(SocketError::NotASocket);
                         false
                     }
                 }
@@ -578,11 +563,11 @@ impl Host for TokioHost {
                 Some(SocketEntry::StreamConnected(c)) => c.stream.local_addr(),
                 Some(SocketEntry::UdpBound(u)) => u.socket.local_addr(),
                 Some(_) => {
-                    set_last_error(WSAEINVAL);
+                    set_last_error(SocketError::InvalidArgument);
                     return None;
                 }
                 None => {
-                    set_last_error(WSAENOTSOCK);
+                    set_last_error(SocketError::NotASocket);
                     return None;
                 }
             }
@@ -590,7 +575,7 @@ impl Host for TokioHost {
         match local {
             Ok(SocketAddr::V4(v4)) => Some(v4),
             Ok(_) => {
-                set_last_error(WSAEINVAL);
+                set_last_error(SocketError::InvalidArgument);
                 None
             }
             Err(e) => {
@@ -609,7 +594,7 @@ impl Host for TokioHost {
             Some(SocketEntry::UdpUnbound { non_blocking: nb, .. }) => *nb = non_blocking,
             Some(SocketEntry::UdpBound(u)) => u.non_blocking = non_blocking,
             None => {
-                set_last_error(WSAENOTSOCK);
+                set_last_error(SocketError::NotASocket);
                 return false;
             }
         }
@@ -626,11 +611,11 @@ impl Host for TokioHost {
                 }
                 Some(SocketEntry::UdpBound(u)) => Arc::clone(&u.socket),
                 Some(_) => {
-                    set_last_error(WSAEINVAL);
+                    set_last_error(SocketError::InvalidArgument);
                     return false;
                 }
                 None => {
-                    set_last_error(WSAENOTSOCK);
+                    set_last_error(SocketError::NotASocket);
                     return false;
                 }
             }
@@ -641,7 +626,7 @@ impl Host for TokioHost {
         }
     }
 
-    fn send(&self, socket: Sock, data: &[u8]) -> Result<usize, u32> {
+    fn send(&self, socket: Sock, data: &[u8]) -> Result<usize, SocketError> {
         enum Target {
             Stream(Arc<TcpStream>, bool),
             Udp(Arc<UdpSocket>),
@@ -651,8 +636,8 @@ impl Host for TokioHost {
             match table.get(&socket) {
                 Some(SocketEntry::StreamConnected(c)) => Target::Stream(Arc::clone(&c.stream), c.non_blocking),
                 Some(SocketEntry::UdpBound(u)) => Target::Udp(Arc::clone(&u.socket)),
-                Some(_) => return fail_with(WSAENOTCONN),
-                None => return fail_with(WSAENOTSOCK),
+                Some(_) => return fail_with(SocketError::NotConnected),
+                None => return fail_with(SocketError::NotASocket),
             }
         };
 
@@ -673,7 +658,7 @@ impl Host for TokioHost {
         io_result(res)
     }
 
-    fn recv(&self, socket: Sock, data: &mut [u8]) -> Result<usize, u32> {
+    fn recv(&self, socket: Sock, data: &mut [u8]) -> Result<usize, SocketError> {
         enum Target {
             Stream(Arc<TcpStream>, bool, Option<Arc<Notify>>),
             Udp(Arc<UdpSocket>, bool, Option<Arc<Notify>>),
@@ -685,8 +670,8 @@ impl Host for TokioHost {
                     Target::Stream(Arc::clone(&c.stream), c.non_blocking, c.rearm.clone())
                 }
                 Some(SocketEntry::UdpBound(u)) => Target::Udp(Arc::clone(&u.socket), u.non_blocking, u.rearm.clone()),
-                Some(_) => return fail_with(WSAENOTCONN),
-                None => return fail_with(WSAENOTSOCK),
+                Some(_) => return fail_with(SocketError::NotConnected),
+                None => return fail_with(SocketError::NotASocket),
             }
         };
 
@@ -714,13 +699,13 @@ impl Host for TokioHost {
         io_result(res)
     }
 
-    fn peek(&self, socket: Sock, data: &mut [u8]) -> Result<usize, u32> {
+    fn peek(&self, socket: Sock, data: &mut [u8]) -> Result<usize, SocketError> {
         let (stream, rearm) = {
             let table = self.sockets.lock().unwrap_or_else(|e| e.into_inner());
             match table.get(&socket) {
                 Some(SocketEntry::StreamConnected(c)) => (Arc::clone(&c.stream), c.rearm.clone()),
-                Some(_) => return fail_with(WSAENOTCONN),
-                None => return fail_with(WSAENOTSOCK),
+                Some(_) => return fail_with(SocketError::NotConnected),
+                None => return fail_with(SocketError::NotASocket),
             }
         };
 
@@ -737,11 +722,11 @@ impl Host for TokioHost {
         }
         match res {
             Some(res) => io_result(res),
-            None => fail_with(E_WOULD_BLOCK),
+            None => fail_with(SocketError::WouldBlock),
         }
     }
 
-    fn send_to(&self, socket: Sock, data: &[u8], to: SocketAddrV4) -> Result<usize, u32> {
+    fn send_to(&self, socket: Sock, data: &[u8], to: SocketAddrV4) -> Result<usize, SocketError> {
         let (udp, _, _) = match self.ensure_udp_bound(socket) {
             Ok(v) => v,
             Err(code) => return fail_with(code),
@@ -751,13 +736,13 @@ impl Host for TokioHost {
         io_result(res)
     }
 
-    fn recv_from(&self, socket: Sock, data: &mut [u8]) -> Result<(usize, SocketAddrV4), u32> {
+    fn recv_from(&self, socket: Sock, data: &mut [u8]) -> Result<(usize, SocketAddrV4), SocketError> {
         let (udp, non_blocking, rearm) = {
             let table = self.sockets.lock().unwrap_or_else(|e| e.into_inner());
             match table.get(&socket) {
                 Some(SocketEntry::UdpBound(u)) => (Arc::clone(&u.socket), u.non_blocking, u.rearm.clone()),
-                Some(_) => return fail_with(WSAEINVAL),
-                None => return fail_with(WSAENOTSOCK),
+                Some(_) => return fail_with(SocketError::InvalidArgument),
+                None => return fail_with(SocketError::NotASocket),
             }
         };
 
@@ -843,11 +828,11 @@ impl Host for TokioHost {
                 true
             }
             Some(_) => {
-                set_last_error(WSAEINVAL);
+                set_last_error(SocketError::InvalidArgument);
                 false
             }
             None => {
-                set_last_error(WSAENOTSOCK);
+                set_last_error(SocketError::NotASocket);
                 false
             }
         }
@@ -882,7 +867,7 @@ impl Host for TokioHost {
         let found: Vec<Ipv4Addr> =
             net_info::resolve_ipv4(name).into_iter().map(|address| Ipv4Addr::from(address.to_ne_bytes())).collect();
         if found.is_empty() {
-            set_last_error(WSAHOST_NOT_FOUND);
+            set_last_error(SocketError::HostNotFound);
         }
         found
     }
@@ -890,7 +875,7 @@ impl Host for TokioHost {
     fn reverse_lookup(&self, address: Ipv4Addr) -> Option<Vec<u8>> {
         let found = net_info::reverse_lookup(u32::from_ne_bytes(address.octets()));
         if found.is_none() {
-            set_last_error(WSAHOST_NOT_FOUND);
+            set_last_error(SocketError::HostNotFound);
         }
         found
     }
@@ -969,7 +954,8 @@ static CHOSEN_HOST_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 /// Called before a network session's server or client is made: the protocol (and so the plug-in) is made once at
 /// start-up, so a host chosen with [`select_next_host`] since then replaces the plug-in here, and the session
-/// after a chosen one gets a fresh `TokioHost` plug-in again. Nothing changes for LAN sessions in a row.
+/// after a chosen one gets a fresh `TokioHost` plug-in again. Nothing changes for LAN sessions in a row. A plug-in
+/// that fails to activate says so through `is_valid`.
 pub fn begin_session() {
     let chosen = NEXT_HOST.lock().unwrap_or_else(|e| e.into_inner()).take();
     if chosen.is_none() && !CHOSEN_HOST_ACTIVE.load(Ordering::Acquire) {
@@ -987,10 +973,10 @@ pub fn begin_session() {
     let mut slot = TCP.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(old) = slot.as_ref() {
         if old.is_valid() {
-            old.deactivate();
+            let _ = old.deactivate();
         }
     }
-    instance.activate();
+    let _ = instance.activate();
     *slot = Some(instance);
 }
 
@@ -1007,12 +993,12 @@ pub fn end_chosen_host() {
     let instance = Arc::new(Tcp::new(Box::new(TokioHost::new(handle)) as Box<dyn Host>));
     let old = {
         let mut slot = TCP.lock().unwrap_or_else(|e| e.into_inner());
-        instance.activate();
+        let _ = instance.activate();
         slot.replace(instance)
     };
     if let Some(old) = old {
         if old.is_valid() {
-            old.deactivate();
+            let _ = old.deactivate();
         }
     }
     drop(pending);
@@ -1064,16 +1050,17 @@ fn with_handle_mut<T, R>(table: &Mutex<Vec<Option<Box<T>>>>, handle: usize, f: i
 }
 
 pub fn activate() -> i32 {
-    tcp().activate()
+    status_code(tcp().activate())
 }
 pub fn deactivate() -> i32 {
-    tcp().deactivate()
+    status_code(tcp().deactivate())
 }
 pub fn is_valid() -> bool {
     tcp().is_valid()
 }
 pub fn get_status() -> i32 {
-    tcp().get_status()
+    tcp().get_status();
+    status_code(Ok(()))
 }
 
 pub fn accept(server: usize) -> (i32, usize) {
@@ -1082,10 +1069,10 @@ pub fn accept(server: usize) -> (i32, usize) {
         let r = tcp().accept(s, &mut out);
         (r, out)
     }) else {
-        return (ee_net_tcp::plugin::UNAVAILABLE, 0);
+        return (ProtocolError::Unavailable.code(), 0);
     };
     let h = res.1.map_or(0, |c| alloc_handle(&CONNS, c));
-    (res.0, h)
+    (status_code(res.0), h)
 }
 
 pub fn accept_for_xfer(server: usize) -> (i32, usize) {
@@ -1094,10 +1081,10 @@ pub fn accept_for_xfer(server: usize) -> (i32, usize) {
         let r = tcp().accept_for_xfer(s, &mut out);
         (r, out)
     }) else {
-        return (ee_net_tcp::plugin::UNAVAILABLE, 0);
+        return (ProtocolError::Unavailable.code(), 0);
     };
     let h = res.1.map_or(0, |c| alloc_handle(&CONNS, c));
-    (res.0, h)
+    (status_code(res.0), h)
 }
 
 pub fn allow_new_connections(server: usize, allow: bool) {
@@ -1116,7 +1103,7 @@ pub fn close_connection(handle: usize) -> i32 {
             }
         }
     }
-    r
+    status_code(r)
 }
 
 pub fn close_server(handle: usize) -> i32 {
@@ -1131,7 +1118,7 @@ pub fn close_server(handle: usize) -> i32 {
             }
         }
     }
-    r
+    status_code(r)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1139,7 +1126,7 @@ pub fn connect(name: &[u8], host: &[u8], address: &[u8], kind: i32, event: &Even
     let mut out = None;
     let r = tcp().connect(name, host, address, kind, event, adapter, &mut out);
     let h = out.map_or(0, |c| alloc_handle(&CONNS, c));
-    (r, h)
+    (status_code(r), h)
 }
 
 pub fn connect_for_xfer(host: usize, mode: i32, event: &Event) -> (i32, usize) {
@@ -1147,12 +1134,15 @@ pub fn connect_for_xfer(host: usize, mode: i32, event: &Event) -> (i32, usize) {
     let mut out = None;
     let r = tcp().connect_for_xfer(host_copy.as_ref(), mode, event, &mut out);
     let h = out.map_or(0, |c| alloc_handle(&CONNS, c));
-    (r, h)
+    (status_code(r), h)
 }
 
 pub fn get_client_address(server: usize, index: u32) -> (i32, Vec<u8>) {
-    with_handle(&SERVERS, server, |s| tcp().get_client_address(s, index))
-        .unwrap_or((ee_net_tcp::plugin::UNAVAILABLE, Vec::new()))
+    let found = with_handle(&SERVERS, server, |s| tcp().get_client_address(s, index));
+    match found.unwrap_or(Err(ProtocolError::Unavailable)) {
+        Ok(address) => (status_code(Ok(())), address),
+        Err(error) => (error.code(), Vec::new()),
+    }
 }
 
 pub fn get_detected_game(index: u32) -> Option<ee_net_tcp::plugin::DetectedGame> {
@@ -1202,15 +1192,21 @@ pub fn publish(
         adapter,
     );
     let h = out.map_or(0, |s| alloc_handle(&SERVERS, s));
-    (r, h)
+    (status_code(r), h)
 }
 
 pub fn receive(connection: usize, buffer: &mut [u8], received: &mut u32) -> i32 {
-    with_handle(&CONNS, connection, |c| tcp().receive(c, buffer, received)).unwrap_or(WOULD_BLOCK)
+    status_code(
+        with_handle(&CONNS, connection, |c| tcp().receive(c, buffer, received))
+            .unwrap_or(Err(ProtocolError::WouldBlock)),
+    )
 }
 
 pub fn receive_from(server: usize, buffer: &mut [u8], received: &mut u32, index: &mut u32) -> i32 {
-    with_handle_mut(&SERVERS, server, |s| tcp().receive_from(s, buffer, received, index)).unwrap_or(WOULD_BLOCK)
+    status_code(
+        with_handle_mut(&SERVERS, server, |s| tcp().receive_from(s, buffer, received, index))
+            .unwrap_or(Err(ProtocolError::WouldBlock)),
+    )
 }
 
 pub fn reset_client_connection(server: usize, index: u32) {
@@ -1222,25 +1218,30 @@ pub fn reset_xfer(server: usize) {
 }
 
 pub fn search_for_game(name: &[u8], start: bool) -> i32 {
-    tcp().search_for_game(name, start)
+    status_code(tcp().search_for_game(name, start))
 }
 
 pub fn send(connection: usize, data: &mut [u8]) -> i32 {
-    with_handle(&CONNS, connection, |c| tcp().send(c, data)).unwrap_or(ee_net_tcp::plugin::UNAVAILABLE)
+    status_code(with_handle(&CONNS, connection, |c| tcp().send(c, data)).unwrap_or(Err(ProtocolError::Unavailable)))
 }
 
 pub fn send_single(host: &[u8], port: u32, data: &[u8]) -> i32 {
-    tcp().send_single(host, port as u16, data)
+    status_code(tcp().send_single(host, port as u16, data))
 }
 
 pub fn send_to(server: usize, index: u32, data: &mut [u8]) -> i32 {
-    with_handle(&SERVERS, server, |s| tcp().send_to(s, index, data)).unwrap_or(ee_net_tcp::plugin::UNAVAILABLE)
+    status_code(
+        with_handle(&SERVERS, server, |s| tcp().send_to(s, index, data)).unwrap_or(Err(ProtocolError::Unavailable)),
+    )
 }
 
 pub fn xfer_receive(buffer: &mut [u8], received: &mut u32) -> i32 {
-    tcp().xfer_receive(buffer, received)
+    status_code(tcp().xfer_receive(buffer, received))
 }
 
 pub fn xfer_send_to(server: usize, index: u32, data: &[u8]) -> i32 {
-    with_handle(&SERVERS, server, |s| tcp().xfer_send_to(s, index, data)).unwrap_or(ee_net_tcp::plugin::UNAVAILABLE)
+    status_code(
+        with_handle(&SERVERS, server, |s| tcp().xfer_send_to(s, index, data))
+            .unwrap_or(Err(ProtocolError::Unavailable)),
+    )
 }

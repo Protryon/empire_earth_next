@@ -34,7 +34,7 @@ impl UnitStep<'_> {
         let Some(unit) = self.key.and_then(|key| crate::world::UnitView::from_world_id(self.world, key)) else {
             return (0, 0);
         };
-        let model = unit.stats().map_or(0, |s| s.links().mModel.as_ptr() as u64);
+        let model = unit.stats().map_or(0, |s| s.links().mModel.raw() as u64);
         (model, unit.complex_fields().mAnimation as usize)
     }
 
@@ -534,7 +534,7 @@ fn local_actions_record_even_when_the_unit_is_gone() {
     goal_obj::goal_set_start_time_in(&mut world, goal, 55);
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    unit.complex.mGoalState = crate::ids::GoalId::from_raw(goal);
+    unit.complex.mGoalState = Some(goal);
     unit.complex.mAnimation = 3;
     unit.complex.mCollisionResolutionCount = 3.;
     let mut path = crate::units::waypoints::EeUnitsWaypoints::default();

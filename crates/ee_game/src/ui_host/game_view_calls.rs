@@ -38,7 +38,7 @@ pub(crate) fn view(
             v.difficulty = c.gv_difficulty();
             v.screen_active = c.gv_screen_active(sim_world);
             v.saved_main_form = c.gv_saved_main_form();
-            v.max_zoom = c.gv_max_zoom();
+            v.max_zoom = camera.map_or(ee_sim::world::camera_targets::DEFAULT_MAX_ZOOM, |camera| camera.max_zoom());
             v.hidden_mode = c.gv_hidden_mode();
             v.header_players = if c.gv_has_header() { c.gv_header_players() } else { 0 };
         }

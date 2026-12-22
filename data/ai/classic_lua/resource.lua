@@ -12,6 +12,7 @@ local C = T.C
 
 local M = {}
 
+M.HUNT_RANGE, M.HUNT_SLOTS = 45, 12
 M.RES = {"food", "wood", "stone", "gold", "iron"}
 local RES = M.RES
 local MINERALS = {stone = true, gold = true, iron = true}
@@ -884,14 +885,14 @@ end
 -- FindForestTarget: a tree of the forest nearest the town centre on the unit's land. DEVIATION: the port takes the
 -- explored tree nearest the town (the original walks the continent manager's forests nearest first, single trees
 -- only for fewer than 8 gatherers)
-function M.find_forest_target(view, memory, count, unit)
+function M.find_forest_target(view, memory, count, unit, inspect)
     local tx, ty = town(view)
     if tx == nil then
         return nil
     end
     for _, id in ipairs(ai.resources{kind = "wood", near = {tx, ty, 60}, limit = 12}) do
         local u = M.unit(id)
-        if u ~= nil and (unit == nil or ai.reach(unit.x, unit.y, u.x, u.y)) and not M.tower_risk(memory, unit, u) then
+        if u ~= nil and (unit == nil or ai.reach(unit.x, unit.y, u.x, u.y)) and not M.tower_risk(memory, unit, u, inspect) then
             return u
         end
     end
@@ -977,8 +978,8 @@ function M.nearest_dock(unit)
     return best
 end
 
-local function field_status(memory, u)
-    if u.built and M.gatherers(u.id) > 0 then return "staffed" end
+local function field_status(memory, u, assigned)
+    if u.built and (assigned or M.gatherers(u.id)) > 0 then return "staffed" end
     if M.danger_at(memory, u.x, u.y) then return "recent" end
     if M.enemy_near(u.x, u.y) then return "enemy" end
     return "free"
@@ -1088,6 +1089,78 @@ function M.send_to_gather(memory, id, res)
     return true
 end
 
+local function patch_status(memory, origin, c, u, n, limit)
+    if (u.amount or 0) <= 0 then return "empty" end
+    if not c.active then return "inactive" end
+    if n >= limit then return "full" end
+    local blocked, why = M.tower_risk(memory, origin, u, true)
+    if blocked then return why end
+    if M.danger_at(memory, u.x, u.y) then return "recent" end
+    if M.enemy_near(u.x, u.y) then return "enemy" end
+    if not ai.reach(origin.x, origin.y, u.x, u.y) then return "disconnected" end
+    return "open"
+end
+
+-- Count land jobs separately from fishing boats. An occupied job still
+-- counts during an alarm, but a lost worker leaves no opening at a
+-- dangerous site until it is safe to send a replacement.
+function M.land_jobs(view, memory)
+    local rm = M.state(memory)
+    local tx, ty = town(view)
+    if not tx then return 0, 0, 0, 0 end
+    local origin = {x = tx, y = ty}
+    local limit = T.b(memory, "mining_limit")
+    -- Take a private count. Rebalancing may free jobs later in this
+    -- step, before the assignment pass takes its own snapshot.
+    local assigned = ai.gatherers()
+    local patches, fields, hunt, wood = 0, 0, 0, 0
+    for _, c in ipairs(rm.centres) do
+        if c.active then
+            for _, id in ipairs(c.u) do
+                local u = M.unit(id)
+                if u and (u.amount or 0) > 0 and (u.kind ~= "food" or view.epoch <= 13) then
+                    local n = assigned[id] or 0
+                    local open = patch_status(memory, origin, c, u, n, limit) == "open"
+                    patches = patches + (open and limit or math.min(n, limit))
+                end
+            end
+        end
+    end
+    if view.epoch <= 13 then
+        local farm = memory.civ and memory.civ.farm_type or C.farm
+        for _, id in ipairs(M.of_type(farm)) do
+            local u = M.unit(id)
+            if u and u.built then
+                local status = field_status(memory, u, assigned[id] or 0)
+                if status == "staffed" or (status == "free" and ai.reach(tx, ty, u.x, u.y)) then
+                    fields = fields + 1
+                end
+            end
+        end
+        -- Same local hunting allowance as the food planner.
+        for _, id in ipairs(rm.mines) do
+            local u = M.unit(id)
+            if u and (u.amount or 0) > 0 and d2(tx, ty, u.x, u.y) <= M.HUNT_RANGE * M.HUNT_RANGE
+                and not M.herd_banned(memory, u.x, u.y) and not M.danger_at(memory, u.x, u.y)
+                and not M.enemy_near(u.x, u.y) and ai.reach(tx, ty, u.x, u.y) then
+                hunt = hunt + 1
+                if hunt == M.HUNT_SLOTS then break end
+            end
+        end
+    end
+    -- Allow for the forest before the opening scout finds it. Until
+    -- the stock recovers count active cutters up to four crews. Idle
+    -- workers sent to trees must not create unbounded hiring demand.
+    local p = memory.t.personality
+    if view.epoch == 0 or #rm.lists.wood > 0 or M.find_forest_target(view, memory, 0, origin, true) then
+        wood = p.wood_slots
+        if view.stock.wood < p.surplus then
+            wood = math.max(wood, math.min(#rm.lists.wood, 4 * p.wood_slots))
+        end
+    end
+    return patches, fields, hunt, wood
+end
+
 -- End-of-step snapshot. Read the same field exclusions and tower
 -- warnings the job search uses, without queuing work or consuming its
 -- rate-limited tower log. A route from town is a reference point only.
@@ -1116,17 +1189,6 @@ function M.supply(view, memory)
 
     local origin = {x = view.town_x, y = view.town_y}
     local limit = T.b(memory, "mining_limit")
-    local function status(c, u, n)
-        if (u.amount or 0) <= 0 then return "empty" end
-        if not c.active then return "inactive" end
-        if n >= limit then return "full" end
-        local blocked, why = M.tower_risk(memory, origin, u, true)
-        if blocked then return why end
-        if M.danger_at(memory, u.x, u.y) then return "recent" end
-        if M.enemy_near(u.x, u.y) then return "enemy" end
-        if not ai.reach(origin.x, origin.y, u.x, u.y) then return "disconnected" end
-        return "open"
-    end
     -- Centres are ordered by distance to town. Limit each line to
     -- eight sites and indicate when there are more beyond the sample.
     local sites = {gold = {}, iron = {}}
@@ -1140,7 +1202,7 @@ function M.supply(view, memory)
                 omitted[u.kind] = omitted[u.kind] + 1
             elseif out then
                 local n = M.gatherers(id)
-                out[#out + 1] = string.format("%d:%d,%d:%d:%s", id, u.x, u.y, n, status(c, u, n))
+                out[#out + 1] = string.format("%d:%d,%d:%d:%s", id, u.x, u.y, n, patch_status(memory, origin, c, u, n, limit))
             end
         end
     end

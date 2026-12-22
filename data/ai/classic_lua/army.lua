@@ -3972,7 +3972,9 @@ local function kill_for_military(view, memory)
     end
     a.next_kill = view.time + KILL_MS
     local cap = view.population_cap
-    if cap <= 0 then
+    -- The worker share reserves room for the army. With empty
+    -- population slots there is no reason to delete a worker.
+    if cap <= 0 or (memory.t.personality.demand_split and view.population < cap) then
         return
     end
     local ids = ai.units{category = "citizen"}

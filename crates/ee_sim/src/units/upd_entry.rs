@@ -84,13 +84,14 @@ mod tests {
     #[test]
     fn target_retains_the_original_unit_id_and_pre_animation_frame() {
         let mut unit = Box::new(crate::world::Unit::new(true));
+        let handle = crate::world::unit::Units::new().name(&mut unit);
         unit.rts.mUnitID = 33;
         unit.physical_model.frame = u32::MAX;
         let target = UpdateTarget::from_unit(&unit);
         unit.rts.mUnitID = 88;
         unit.physical_model.frame = 7;
         assert_eq!(target.id, 33);
-        assert_eq!(target.unit, unit.as_handle());
+        assert_eq!(target.unit, handle);
         assert_eq!(target.frame, u32::MAX);
     }
     #[test]

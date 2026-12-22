@@ -91,7 +91,7 @@ impl ChangeHost for LiveChange<'_> {
         crate::units::goals::unit_queue_goal_in(
             self.scene.owner(),
             cx,
-            crate::units::goals::QueueEntry { goal, index: 0 },
+            crate::units::goals::QueueEntry { goal: Some(goal), index: 0 },
             sim_world,
         );
     }

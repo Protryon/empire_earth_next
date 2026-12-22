@@ -94,7 +94,7 @@ fn host(state: usize, female: bool) -> Host {
         );
         let u = w.units_mut().get_mut(id).unwrap();
         u.unit.mComplexUnit = Some(id);
-        u.complex.mGoalState = ee_sim::ids::GoalId::from_raw(goal);
+        u.complex.mGoalState = Some(goal);
         if matches!(state, 2..=4) {
             u.complex.mCitizenBuildQueue.push(Some(target));
         }

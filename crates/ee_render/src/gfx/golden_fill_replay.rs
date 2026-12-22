@@ -401,7 +401,7 @@ fn build(g: &Golden, f: &KFrame) -> World {
         p.rts.mPlayerID = i as u32;
         p.objects.mColor = ee_base::math::types::GeColor { red: k.color[0], green: k.color[1], blue: k.color[2] };
         p.saved.mEnemies[..4].copy_from_slice(&k.enemies);
-        let h = p.as_handle();
+        let h = w.sim_world.name_player(&mut p);
         w.sim_world.set_player(ee_sim::ids::PlayerId::new(i as u8).unwrap(), p);
         w.players.push(h);
     }
@@ -455,7 +455,7 @@ fn build(g: &Golden, f: &KFrame) -> World {
             u.complex.mAnimation = c.animation;
             if c.goal >= 0 {
                 let goal = ee_sim::units::goal_obj::goal_new_in(&mut w.sim_world, c.goal as u8, false, 0);
-                u.complex.mActiveGoal = ee_sim::ids::GoalId::from_raw(goal);
+                u.complex.mActiveGoal = Some(goal);
             }
             if c.command >= 0 {
                 u.complex.mCommand = Some(ee_sim::units::script::fixture_command(&mut w.sim_world, c.command as u32));

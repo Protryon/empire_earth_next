@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::GoalId;
 use crate::units::uc_mock::Mock;
 
 const VOLCANO_RADII: i32 = -71;
@@ -34,7 +35,7 @@ impl PriestPath for Mock {
         self.rest.flight.push(Drop);
         [0.; 3]
     }
-    fn goal_destination(&mut self, _: u64, _: u64) -> [f32; 3] {
+    fn goal_destination(&mut self, _: Option<GoalId>, _: u64) -> [f32; 3] {
         self.rest.flight.push(Goal);
         [0.; 3]
     }
@@ -141,7 +142,7 @@ fn helicopter_orders_keep_the_issued_goal_and_release_the_world_before_reservati
         unit.physical_model.location.m[0][3] = 4.;
         let goal = world.goals_mut().alloc(crate::units::location::GOAL_LOCATION, false, 0);
         world.goals_mut().set_kind_state(
-            goal.to_raw(),
+            goal,
             GoalKind::Location(EeUnitsLocationGoal { location: [8., 9., 3.], ..Default::default() }),
         );
         unit.complex.mGoalState = Some(goal);
@@ -150,7 +151,7 @@ fn helicopter_orders_keep_the_issued_goal_and_release_the_world_before_reservati
     });
     let (origin, retained, request) = owner.inspect(|world| Helicopter::Transport.prepare(world, unit));
     assert_eq!(origin[0], 4.);
-    assert_eq!(retained, first.to_raw());
+    assert_eq!(retained, Some(first));
     let Approach::Destination { call, cast: false } = request else { panic!("expected transport order") };
     let mut point = owner.update(|sim_world| call.destination_for(owner, unit, sim_world));
     assert_eq!(point, [8., 9., 3.]);
@@ -160,7 +161,7 @@ fn helicopter_orders_keep_the_issued_goal_and_release_the_world_before_reservati
         world.units_mut().get_mut(id).unwrap().complex.mGoalState = Some(replacement);
         Altitude::Explore(retained).apply(world, class, &mut point);
         assert_eq!(point[2], 3.);
-        Altitude::Explore(replacement.to_raw()).apply(world, class, &mut point);
+        Altitude::Explore(Some(replacement)).apply(world, class, &mut point);
         assert_eq!(point[2], 7.);
         world.unit_classes_mut().get_mut(ClassId::new(1)).unwrap().fields.mCruiseAltitude = 11.;
         Altitude::Cruise.apply(world, class, &mut point);
@@ -171,7 +172,7 @@ fn helicopter_orders_keep_the_issued_goal_and_release_the_world_before_reservati
         assert!(matches!(Helicopter::Transport.prepare(world, unit).2, Approach::Destination { .. }));
         let heal = world.goals_mut().alloc(GOAL_HEAL_UNIT, false, 0);
         world.goals_mut().set_kind_state(
-            heal.to_raw(),
+            heal,
             GoalKind::Heal(crate::combat::goal_heal::EeCombatHealGoal { target: unit, ..Default::default() }),
         );
         world.units_mut().get_mut(id).unwrap().complex.mGoalState = Some(heal);
@@ -185,10 +186,10 @@ fn helicopter_orders_keep_the_issued_goal_and_release_the_world_before_reservati
 #[test]
 fn a_helicopter_priest_aims_at_its_attack_and_lands() {
     let sim_world = &mut crate::World::new();
-    let mut h = Mock::default().with_goal(9).with_goal_kind(GOAL_ATTACK_UNIT);
+    let mut h = Mock::default().with_goal(Some(GoalId::fixture(9))).with_goal_kind(GOAL_ATTACK_UNIT);
     helicopter_priest_path(&mut h, 1, 2, sim_world);
     assert_eq!(h.rest.flight, [Drop, Aim, Landing([1., 2., 3.]), Path(2, [1., 2., 3.], false)]);
-    let mut h = Mock::default().with_goal(9).with_goal_kind(GOAL_CAST_CALAMITY);
+    let mut h = Mock::default().with_goal(Some(GoalId::fixture(9))).with_goal_kind(GOAL_CAST_CALAMITY);
     helicopter_priest_path(&mut h, 1, 2, sim_world);
     assert_eq!(h.rest.flight[..2], [Goal, Priest]);
     let mut h = Mock::default().with_goal_kind(GOAL_EXPLORE).cruise(7.0);
@@ -281,8 +282,8 @@ fn resource_search_preserves_the_dispatch_and_reads_the_held_resource_before_sto
 
     use crate::units::{gather::Edit, rust_goal::Held};
     let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalGather as u8, false, 0);
-    Edit::Resource(Held::Object(30)).apply_in(world.goals_mut(), goal.to_raw());
-    Edit::Storage(Held::Object(40)).apply_in(world.goals_mut(), goal.to_raw());
+    Edit::Resource(Held::Object(30)).apply_in(world.goals_mut(), goal);
+    Edit::Storage(Held::Object(40)).apply_in(world.goals_mut(), goal);
     crate::units::rec::unit_mut_in(&mut world, unit).unwrap().complex.mGoalState = Some(goal);
     let (actor, class) = crate::units::rec::unit_and_class_in(&world, unit).unwrap();
     let read = || ResourceOrigin::read(&world, actor, class);

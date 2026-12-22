@@ -264,7 +264,7 @@ pub(super) struct FlightGoal {
     pub runway: bool,
 }
 impl super::goal_obj::GoalMutation for FlightGoal {
-    type Pending = (u64, bool);
+    type Pending = (crate::ids::GoalId, bool);
 
     fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
         use super::uu::PlacementReader;
@@ -706,9 +706,9 @@ pub(super) fn landing_condition(
             false
         }
         TRIGGER_REQUEST_STILL_VALID => plane.is_some_and(|u| {
-            air_control_in(world, u, class).is_some_and(|control| {
-                super::atc::request_queued(world, control, std::ptr::from_ref(u).cast_mut().cast())
-            })
+            air_control_in(world, u, class)
+                .zip(world.units().id_of_handle(u.as_handle()))
+                .is_some_and(|(control, plane)| super::atc::request_queued(world, control, plane))
         }),
         _ => return None,
     };
@@ -1028,7 +1028,7 @@ mod tests {
             let point = Ge3DPoint { x: 0.25, y: 0.5, z: 6. };
             let (goal, keep) = FlightGoal { unit, point, runway }.prepare_in(world);
             assert_eq!(keep, runway);
-            let crate::world::GoalKind::Location(location) = &world.goals().get_raw(goal).unwrap().state else {
+            let crate::world::GoalKind::Location(location) = &world.goals().get(goal).unwrap().state else {
                 panic!("expected a location")
             };
             assert_eq!(location.location, [0.25, 0.5, expected]);

@@ -98,7 +98,7 @@ fn turret_location_callback_rechecks_the_installed_graphic_before_applying_angle
     stats.links.mModel = GraphicObjectHandle::from_raw(handle);
     unit.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
     let (id, _) = world.units_mut().insert(unit, false);
-    assert_eq!(UnitStep::retained(&mut world, id).aim_turrets(None), Some(goal.to_raw()));
+    assert_eq!(UnitStep::retained(&mut world, id).aim_turrets(None), Some(goal));
     world.units_mut().get_mut(id).unwrap().unit.mStats = None;
     assert_eq!(UnitStep::retained(&mut world, id).aim_turrets(Some([8., 4.])), None);
     assert_eq!(UnitStep::retained(&mut world, id).aim_turrets(None), None);
@@ -113,7 +113,7 @@ fn turrets_aim_at_a_simple_target_tile() {
     let (_, target) = world.units_mut().insert(simple, false);
     let id = world.goals_mut().alloc(GOAL_ATTACK_UNIT, false, 0);
     world.goals_mut().set_kind_state(
-        id.to_raw(),
+        id,
         crate::world::GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
             target,
             ..Default::default()
@@ -124,7 +124,7 @@ fn turrets_aim_at_a_simple_target_tile() {
     assert_eq!(TurretAim::read(&world, Some(&unit)), TurretAim::Point([3., 7.]));
     let heal = world.goals_mut().alloc(GOAL_HEAL_UNIT, false, 0);
     unit.complex.mGoalState = Some(heal);
-    assert_eq!(TurretAim::read(&world, Some(&unit)), TurretAim::Location(heal.to_raw()));
+    assert_eq!(TurretAim::read(&world, Some(&unit)), TurretAim::Location(heal));
 }
 
 #[test]

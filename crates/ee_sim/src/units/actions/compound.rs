@@ -4,10 +4,7 @@ use super::{ActionNote, ActionReads};
 #[cfg(not(test))]
 use crate::units::rust_goal::GoalAction;
 #[cfg(not(test))]
-use crate::units::{
-    uai_fwd_view::{self as live, p},
-    ucn_noted,
-};
+use crate::units::{uai_fwd_view as live, ucn_noted};
 use ee_base::math::{
     types::{Ge3DPoint, GeTransformation, GeVector},
     um::um_arctan2,
@@ -62,14 +59,15 @@ pub(super) fn kill_chain(step: &mut crate::units::step::UnitStep<'_>) {
     }
 }
 
-fn takeoff(world: &crate::World, unit: &crate::world::Unit) -> Option<(crate::ids::AtcId, u64)> {
+fn takeoff(world: &crate::World, unit: &crate::world::Unit) -> Option<(crate::ids::AtcId, crate::ids::UnitId)> {
     let saved = i64::from(unit.complex.mExitingUnitID as u32);
-    let (_, airport) = crate::units::cu_records::passenger(world.units(), unit, saved)?;
-    let u = world.units().get_by_handle(airport)?;
+    let (_, plane) = crate::units::cu_records::passenger(world.units(), unit, saved)?;
+    let plane = world.units().id_of_handle(plane)?;
+    let u = world.units().get(plane)?;
     let owner = world.player_handle(u.rts.mPlayer?);
     let class = u.unit.mUnitClass.and_then(|id| world.class(id));
     let idx = class.map_or(1, |c| c.fields.mAirTrafficType as usize) - 1;
-    Some((world.player_by_handle(owner)?.objects.mAirTraffic[idx]?, airport))
+    Some((world.player_by_handle(owner)?.objects.mAirTraffic[idx]?, plane))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -91,7 +89,7 @@ impl Height {
 impl crate::units::step::UnitStep<'_> {
     /// Read the contact and allocate its waypoint before handing the new
     /// order to SetGoal, which can release the previous goal and re-enter.
-    fn return_goal(self) -> Option<u64> {
+    fn return_goal(self) -> Option<crate::ids::GoalId> {
         let contact = &self.world.units().get(self.key?)?.complex;
         let at = contact.mInitialContactLocation;
         let order = crate::units::location::EeUnitsLocationGoal {
@@ -163,7 +161,7 @@ impl ActionReads<'_> {
             if let Some(goal) = self.host.step(|step| step.return_goal(), sim_world) {
                 crate::units::goals::set_goal(
                     unit,
-                    goal,
+                    Some(goal),
                     queue,
                     0,
                     &mut crate::units::goals::ScopedGoals(self.owner),
@@ -242,7 +240,7 @@ impl ActionReads<'_> {
             let goal = crate::units::goal_calls::heal_in(self.owner, false, healee, sim_world);
             crate::units::goals::set_goal(
                 self.host.unit,
-                goal,
+                Some(goal),
                 queue,
                 0,
                 &mut crate::units::goals::ScopedGoals(self.owner),
@@ -263,7 +261,7 @@ impl ActionReads<'_> {
                 let goal = crate::units::goal_calls::gather_in(self.owner, false, 0, storage, sim_world);
                 crate::units::goals::set_goal(
                     self.host.unit,
-                    goal,
+                    Some(goal),
                     false,
                     0,
                     &mut crate::units::goals::ScopedGoals(self.owner),
@@ -284,9 +282,8 @@ impl ActionReads<'_> {
                         return None;
                     }
                     let crate::world::GoalKind::AttackUnit(attack) = &goal.state else { return None };
-                    (attack.target != 0).then(|| {
-                        (id.to_raw(), ucn_noted::nearest_target_building(world, self.host.class, attack.target))
-                    })
+                    (attack.target != 0)
+                        .then(|| (id, ucn_noted::nearest_target_building(world, self.host.class, attack.target)))
                 },
                 sim_world,
             );
@@ -322,8 +319,9 @@ impl ActionReads<'_> {
                 return;
             };
             self.note(ActionNote::QueueTakeoff, 0, 0);
-            if let Some((atc, airport)) = request {
-                crate::units::atc::host_queue_request(self.owner, atc, p(unit), p(airport), 0, sim_world);
+            let units = sim_world.units();
+            if let (Some((atc, plane)), Some(airport)) = (request, units.id_of_handle(unit)) {
+                crate::units::atc::host_queue_request(self.owner, atc, airport, plane, 0, sim_world);
             }
         }
     }
@@ -472,11 +470,11 @@ mod tests {
         let mut u = Box::new(crate::world::Unit::new(true));
         u.rts.mPlayer = Some(player);
         u.rts.mUnitID = 0xffff_1234;
-        let (id, object) = world.units_mut().insert(u, true);
+        let (id, _) = world.units_mut().insert(u, true);
         let mut carrier = crate::world::Unit::new(true);
         carrier.complex.mExitingUnitID = 0xffff_1234u32 as _;
         carrier.complex.mCargo.push(Some(id));
-        assert_eq!(takeoff(&world, &carrier), Some((control, object)));
+        assert_eq!(takeoff(&world, &carrier), Some((control, id)));
         world.units_mut().remove(id);
         assert!(takeoff(&world, &carrier).is_none());
     }

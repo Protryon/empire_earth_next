@@ -7,6 +7,7 @@
 #[cfg(not(test))]
 use super::cu_world::{ReleasePause, UnitRelease};
 use super::tech_cases::{Front, ProductionFront, ProductionTime};
+use crate::ids::GoalId;
 use crate::units::cu_records::{Change, ClassField, DeathSwap, Field, FloatField, Link, Query, RecordQuery};
 
 /// `kUnitTypePathPoint`, `kUnitTypeFarm`, `kUnitTypeCitizen`, `kUnitTypeFemaleCitizen`, the granaries
@@ -135,17 +136,23 @@ pub trait UnitProperties {
     #[cfg(test)]
     fn first_queue_len(&mut self, unit: u64, sim_world: &mut crate::World) -> usize;
     #[cfg(test)]
-    fn queue_front_goal(&mut self, unit: u64, queue: usize, sim_world: &mut crate::World) -> u64;
+    fn queue_front_goal(&mut self, unit: u64, queue: usize, sim_world: &mut crate::World) -> Option<GoalId>;
     #[cfg(test)]
     fn queue_goal_count(&mut self, unit: u64, queue: usize, sim_world: &mut crate::World) -> usize;
     #[cfg(test)]
     fn unit_goal_count(&mut self, other: u64, queue: usize, sim_world: &mut crate::World) -> usize;
     #[cfg(test)]
-    fn queue_goal_at(&mut self, unit: u64, slot: (usize, usize), sim_world: &mut crate::World) -> u64;
+    fn queue_goal_at(&mut self, unit: u64, slot: (usize, usize), sim_world: &mut crate::World) -> Option<GoalId>;
     #[cfg(test)]
-    fn unit_goal_at(&mut self, other: u64, slot: (usize, usize), sim_world: &mut crate::World) -> u64;
+    fn unit_goal_at(&mut self, other: u64, slot: (usize, usize), sim_world: &mut crate::World) -> Option<GoalId>;
     #[cfg(test)]
-    fn goal_changed(&mut self, unit: u64, goal: u64, slot: (usize, usize), sim_world: &mut crate::World) -> bool;
+    fn goal_changed(
+        &mut self,
+        unit: u64,
+        goal: Option<GoalId>,
+        slot: (usize, usize),
+        sim_world: &mut crate::World,
+    ) -> bool;
     #[cfg(test)]
     fn stats_area_template(&mut self, unit: u64, index: usize, sim_world: &mut crate::World) -> Option<AreaTemplate>;
     #[cfg(test)]
@@ -237,7 +244,7 @@ pub trait UnitProperties {
     #[cfg(test)]
     fn unit_player(&mut self, unit: u64, sim_world: &mut crate::World) -> u64;
     #[cfg(test)]
-    fn goal_kind_of(&mut self, unit: u64, goal: u64, sim_world: &mut crate::World) -> u8;
+    fn goal_kind_of(&mut self, unit: u64, goal: Option<GoalId>, sim_world: &mut crate::World) -> u8;
     #[cfg(test)]
     fn in_reach(&mut self, unit: u64, target: u64, sim_world: &mut crate::World) -> bool;
     #[cfg(test)]
@@ -255,7 +262,7 @@ pub trait UnitProperties {
     fn game_time(&mut self, unit: u64, sim_world: &mut crate::World) -> u32;
     #[cfg(test)]
     fn unit_goal_queue_count(&mut self, unit: u64, other: u64, sim_world: &mut crate::World) -> usize;
-    fn queued_goal(&mut self, unit: u64, index: i64, sim_world: &crate::World) -> u64;
+    fn queued_goal(&mut self, unit: u64, index: i64, sim_world: &crate::World) -> Option<GoalId>;
     fn refresh_goals(&mut self, unit: u64, sim_world: &mut crate::World);
 }
 
@@ -428,13 +435,13 @@ pub trait UnitActions {
     #[cfg(test)]
     fn release_gatherer(&mut self, unit: u64, sim_world: &crate::World) -> Option<u64>;
     fn append_goal_copy(&mut self, unit: u64, entry: crate::units::goals::QueueEntry, sim_world: &mut crate::World);
-    fn queue_goal(&mut self, unit: u64, entry: (u64, i64), sim_world: &mut crate::World);
-    fn set_goal(&mut self, unit: u64, goal: u64, options: (bool, i64), sim_world: &mut crate::World);
+    fn queue_goal(&mut self, unit: u64, entry: (Option<GoalId>, i64), sim_world: &mut crate::World);
+    fn set_goal(&mut self, unit: u64, goal: Option<GoalId>, options: (bool, i64), sim_world: &mut crate::World);
     fn flee_goal(&mut self, unit: u64, point: &mut [f32; 4], sim_world: &mut crate::World);
     #[cfg(test)]
-    fn new_location_goal(&mut self, point: [f32; 2], sim_world: &mut crate::World) -> u64;
+    fn new_location_goal(&mut self, point: [f32; 2], sim_world: &mut crate::World) -> GoalId;
     #[cfg(test)]
-    fn goal_replace(&mut self, unit: u64, goal: u64, replacement: (u64, u64), sim_world: &mut crate::World);
+    fn goal_replace(&mut self, unit: u64, goal: Option<GoalId>, replacement: (u64, u64), sim_world: &mut crate::World);
     #[cfg(test)]
     fn show_on_minimap(&mut self, unit: u64, sim_world: &mut crate::World);
     #[cfg(test)]
@@ -506,16 +513,16 @@ pub trait UnitActions {
     #[cfg(test)]
     fn queue_pop_front_goal(&mut self, unit: u64, index: usize, sim_world: &mut crate::World);
     #[cfg(test)]
-    fn gather_goal(&mut self, unit: u64, sim_world: &crate::World) -> u64;
+    fn gather_goal(&mut self, unit: u64, sim_world: &crate::World) -> Option<GoalId>;
     #[cfg(test)]
-    fn find_gather_spot(&mut self, unit: u64, goal: u64, sim_world: &mut crate::World) -> bool;
+    fn find_gather_spot(&mut self, unit: u64, goal: Option<GoalId>, sim_world: &mut crate::World) -> bool;
     #[cfg(test)]
-    fn set_unload_transport(&mut self, unit: u64, goal: u64, sim_world: &mut crate::World);
-    fn goal_clone(&mut self, unit: u64, goal: u64, sim_world: &mut crate::World) -> u64;
+    fn set_unload_transport(&mut self, unit: u64, goal: Option<GoalId>, sim_world: &mut crate::World);
+    fn goal_clone(&mut self, unit: u64, goal: Option<GoalId>, sim_world: &mut crate::World) -> Option<GoalId>;
     #[cfg(test)]
-    fn goal_suits(&mut self, unit: u64, goal: u64, sim_world: &mut crate::World) -> bool;
+    fn goal_suits(&mut self, unit: u64, goal: Option<GoalId>, sim_world: &mut crate::World) -> bool;
     #[cfg(test)]
-    fn goal_start(&mut self, unit: u64, goal: u64, sim_world: &mut crate::World);
+    fn goal_start(&mut self, unit: u64, goal: Option<GoalId>, sim_world: &mut crate::World);
     #[cfg(test)]
     fn abandon_goal(&mut self, unit: u64, index: usize, sim_world: &mut crate::World);
     #[cfg(test)]
@@ -735,10 +742,10 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
         self.record(
             crate::units::cu_records::Trace::TPmSetLocation,
             unit,
-            std::ptr::from_ref(m) as usize as u64,
             0,
             0,
-            &mut [0.0; 4],
+            0,
+            &mut [m[0][3], m[1][3], m[2][3], 0.0],
             sim_world,
         );
         true
@@ -753,9 +760,9 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
             crate::units::cu_records::Trace::UnitSetTransformation,
             unit,
             target,
-            std::ptr::from_ref(m) as usize as i64,
             0,
-            &mut [0.0; 4],
+            0,
+            &mut [m[0][3], m[1][3], m[2][3], 0.0],
             sim_world,
         );
     }
@@ -767,14 +774,13 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
     fn ballistic_pitch(&mut self, unit: u64, to: [f32; 3], sim_world: &mut crate::World) -> bool {
         let mut from = [0.; 4];
         self.record(crate::units::cu_records::Trace::GetPosition, unit, 0, 0, 0, &mut from, sim_world);
-        let points = [[from[0], from[1], from[2]], to];
         self.record(
             crate::units::cu_records::Trace::BallisticPitch,
             unit,
             0,
             0,
-            points.as_ptr() as usize as i64,
-            &mut [0.0; 4],
+            0,
+            &mut [to[0], to[1], to[2], 0.0],
             sim_world,
         ) != 0
     }
@@ -784,16 +790,7 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
     fn line_blocked(&mut self, unit: u64, x: i64, y: i64, sim_world: &crate::World) -> bool;
     #[cfg(test)]
     fn line_blocked(&mut self, unit: u64, x: i64, y: i64, sim_world: &mut crate::World) -> bool {
-        let mut out = [0u64; 2];
-        self.record(
-            crate::units::cu_records::Trace::LineBlocked,
-            unit,
-            out.as_mut_ptr() as usize as u64,
-            x,
-            y,
-            &mut [0.0; 4],
-            sim_world,
-        ) != 0
+        self.record(crate::units::cu_records::Trace::LineBlocked, unit, 0, x, y, &mut [0.0; 4], sim_world) != 0
     }
 
     /// `unit->UnloadCargoAt(index, *location)`.
@@ -811,10 +808,10 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
         self.record(
             crate::units::cu_records::Trace::UnloadCargoAt,
             unit,
-            std::ptr::from_ref(location) as usize as u64,
+            0,
             index,
             0,
-            &mut [0.0; 4],
+            &mut [location[0][3], location[1][3], location[2][3], 0.0],
             sim_world,
         ) as u64
     }
@@ -831,10 +828,10 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
         self.record(
             crate::units::cu_records::Trace::UnloadCargoAtIndex,
             unit,
-            std::ptr::from_ref(location) as usize as u64,
+            0,
             index,
             0,
-            &mut [0.0; 4],
+            &mut [location[0][3], location[1][3], location[2][3], 0.0],
             sim_world,
         ) as u64
     }
@@ -844,12 +841,11 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
     fn line_from_blocked(&mut self, units: [u64; 2], sim_world: &crate::World) -> bool;
     #[cfg(test)]
     fn line_from_blocked(&mut self, units: [u64; 2], sim_world: &mut crate::World) -> bool {
-        let mut out = [0u64; 2];
         self.record(
             crate::units::cu_records::Trace::LineFromBlocked,
             units[0],
             units[1],
-            out.as_mut_ptr() as usize as i64,
+            0,
             0,
             &mut [0.0; 4],
             sim_world,
@@ -862,7 +858,7 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
         &mut self,
         unit: u64,
         corners: bool,
-        out: &mut Vec<crate::units::uu_tiles::Tile>,
+        _out: &mut Vec<crate::units::uu_tiles::Tile>,
         sim_world: &mut crate::World,
     ) {
         let op = if corners {
@@ -870,7 +866,7 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
         } else {
             crate::units::cu_records::Trace::ScratchSquareRing
         };
-        self.record(op, unit, 0, std::ptr::from_mut(out) as usize as i64, 0, &mut [0.0; 4], sim_world);
+        self.record(op, unit, 0, 0, 0, &mut [0.0; 4], sim_world);
     }
 }
 
@@ -1959,8 +1955,10 @@ impl Completion {
                         let computer = {
                             let traffic = Query::Class(ClassField::AirTrafficType).get(step.world, self.part);
                             if traffic != 0 {
-                                if let Some(control) = super::uc_view::player_atc(step.world, player, traffic) {
-                                    super::atc::add_airport_in(step.world, control, super::host_fwd::p(self.part));
+                                let airport = step.world.units().id_of_handle(self.part);
+                                let control = super::uc_view::player_atc(step.world, player, traffic);
+                                if let Some((control, airport)) = control.zip(airport) {
+                                    super::atc::add_airport_in(step.world, control, airport);
                                 }
                             }
                             crate::cp::player_game::computer_context(step.world, player)
@@ -2457,7 +2455,7 @@ pub(super) enum ActionAnimation {
 
 #[derive(Clone, Copy)]
 pub(super) enum AfterAnimation {
-    Heal(u64),
+    Heal(GoalId),
     Dying,
 }
 

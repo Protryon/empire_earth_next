@@ -1,5 +1,6 @@
 use super::*;
 use crate::combat::captured::FormulaTrace;
+use crate::ids::GoalId;
 use std::collections::BTreeMap;
 
 /// Records the unit changes and ordered callbacks for one update.
@@ -10,7 +11,7 @@ struct Mock {
 
     healing_reads: Vec<u64>,
     next_parts: BTreeMap<u64, u64>,
-    pub assigned: Vec<(u64, u64)>,
+    pub assigned: Vec<(u64, GoalId)>,
     pub owners: Vec<(u64, u64)>,
     pub attacks: Vec<[f32; 3]>,
     playing: Option<u32>,
@@ -27,7 +28,7 @@ struct Mock {
     continued: Vec<u64>,
     produced: Vec<(u64, u64, u64)>,
     spawned: Vec<(u64, u64, [i32; 2], i32)>,
-    goal: u64,
+    goal: Option<GoalId>,
     path_dropped: bool,
     in_range: bool,
     graphic: Option<(u64, u32)>,
@@ -131,8 +132,8 @@ impl crate::units::uc_body::TileSpawn for Mock {
     }
 }
 impl Mock {
-    fn heal_target(&self, goal: u64) -> u64 {
-        assert_eq!(goal, 7);
+    fn heal_target(&self, goal: Option<GoalId>) -> u64 {
+        assert_eq!(goal, Some(GoalId::fixture(7)));
         if self.animations.is_empty() {
             9
         } else {
@@ -141,7 +142,7 @@ impl Mock {
     }
 }
 impl crate::units::uc_body::UnitActionHost for Mock {
-    fn start_heal_effect(&mut self, unit: u64, goal: u64) {
+    fn start_heal_effect(&mut self, unit: u64, goal: Option<GoalId>) {
         let Some(graphic) = self.graphic else { return };
         let created = if let Some(request) = heal_request(unit, graphic, || self.heal_target(goal)) {
             self.requests.push(request);
@@ -157,7 +158,7 @@ impl crate::units::uc_body::UnitActionHost for Mock {
         self.queries.push((class, unit, sound));
         [0.5, 0., 0.]
     }
-    fn can_reach_patient(&self, unit: u64, goal: u64) -> bool {
+    fn can_reach_patient(&self, unit: u64, goal: Option<GoalId>) -> bool {
         let target = self.heal_target(goal);
         assert!(self.path_dropped);
         assert_eq!((unit, target), (1, 9));
@@ -200,12 +201,12 @@ impl UcHost for Mock {
     fn set_projectile_owner(&mut self, shot: u64, owner: u64) {
         self.owners.push((shot, owner));
     }
-    fn assign_unit_goal(&mut self, unit: u64, goal: u64, _sim_world: &mut crate::World) {
+    fn assign_unit_goal(&mut self, unit: u64, goal: GoalId, _sim_world: &mut crate::World) {
         self.assigned.push((unit, goal));
     }
-    fn ground_attack(&mut self, location: [f32; 3]) -> u64 {
+    fn ground_attack(&mut self, location: [f32; 3]) -> GoalId {
         self.attacks.push(location);
-        77
+        GoalId::fixture(77)
     }
 
     fn unit_audio(&self, _: u64) -> crate::units::audio::UnitAudio {
@@ -256,13 +257,13 @@ impl UcHost for Mock {
         assert_eq!(unit, 8);
         9
     }
-    fn current_goal(&mut self, unit: u64, _sim_world: &crate::World) -> u64 {
+    fn current_goal(&mut self, unit: u64, _sim_world: &crate::World) -> Option<GoalId> {
         assert_eq!(unit, 1);
         assert!(!self.path_dropped);
         self.goal
     }
-    fn goal_type(&mut self, goal: u64, _sim_world: &crate::World) -> u8 {
-        assert_eq!(goal, 7);
+    fn goal_type(&mut self, goal: Option<GoalId>, _sim_world: &crate::World) -> u8 {
+        assert_eq!(goal, Some(GoalId::fixture(7)));
         crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8
     }
     fn drop_unit_path(&mut self, unit: u64) {
@@ -366,13 +367,13 @@ fn heal_step_drops_path_even_when_patient_has_moved_out_of_range() {
     let (target, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8, true, 9);
     world.goals_mut().set_kind_state(
-        goal.to_raw(),
+        goal,
         GoalKind::Heal(crate::combat::goal_heal::EeCombatHealGoal { target: handle, ..Default::default() }),
     );
     let mut healer = Box::new(Unit::new(true));
     healer.complex.mGoalState = Some(goal);
     let (id, unit) = world.units_mut().insert(healer, false);
-    assert_eq!(UnitStep::new(&mut world, unit, false).begin_heal(), Some(goal.to_raw()));
+    assert_eq!(UnitStep::new(&mut world, unit, false).begin_heal(), Some(goal));
     world.units_mut().get_mut(target).unwrap().physical_model.location.m[0][3] = 10.;
     world.units_mut().get_mut(id).unwrap().complex.mCollisionResolutionCount = 3.;
     assert_eq!(UnitStep::new(&mut world, unit, false).begin_heal(), None);
@@ -382,7 +383,7 @@ fn heal_step_drops_path_even_when_patient_has_moved_out_of_range() {
 #[test]
 fn heal_needs_a_goal_in_range() {
     let sim_world = &mut crate::World::new();
-    for goal in [0, 7] {
+    for goal in [None, Some(GoalId::fixture(7))] {
         let mut h = Mock { goal, ..Default::default() };
         heal(&mut h, 100, 1, sim_world);
         assert!(h.path_dropped);
@@ -394,7 +395,7 @@ fn heal_needs_a_goal_in_range() {
 fn heal_draws_its_effect_by_kind_and_keeps_the_handle() {
     let sim_world = &mut crate::World::new();
     let base = |kind| Mock {
-        goal: 7,
+        goal: Some(GoalId::fixture(7)),
         in_range: true,
         graphic: Some((30, kind)),
         created: EffectCreated { result: 0, handle: EffectHandle(55) },
@@ -552,7 +553,7 @@ fn the_death_unit_is_launched_from_the_ground() {
     };
     create_death_unit(&mut h, spawn, 1, sim_world);
     assert_eq!(h.spawned, [(40, 0, [5, 6], 3)]);
-    assert_eq!(h.assigned, [(9, 77)]);
+    assert_eq!(h.assigned, [(9, GoalId::fixture(77))]);
     assert_eq!(h.owners, [(9, 1)]);
     assert_eq!(h.started, [(9, 10003)]);
     assert_eq!(h.changed, [9]);
@@ -713,12 +714,10 @@ fn animal_and_priest_tick_retains_frame_and_health_before_physics() {
 #[test]
 fn remembered_physics_uses_the_dispatch_class_and_requires_a_live_tile() {
     use crate::units::step::UnitStep;
-    use crate::world::unit_class_fields::PhysicsModelHandle;
     let mut w = crate::World::new();
     let mut class = crate::world::UnitClass::new();
-    class.links.mPhysicsModel = PhysicsModelHandle::from_raw(crate::units::pm::ee_units_pm_model(1) as usize);
-    let active = class.as_handle();
-    w.unit_classes_mut().insert(crate::ids::ClassId::new(1), class);
+    class.links.mPhysicsModel = Some(crate::units::pm::Kind::Airplane);
+    let active = w.unit_classes_mut().insert(crate::ids::ClassId::new(1), class);
     let passive = crate::ids::ClassId::new(2);
     w.unit_classes_mut().insert(passive, crate::world::UnitClass::new());
     let mut u = Box::new(crate::world::Unit::new(true));
@@ -1005,9 +1004,7 @@ fn trail_uses_the_class_after_delivery_to_reset_its_delay() {
     };
     world.shared.graphic_effects.replace(vec![Some(row)]);
     let effect = world.shared.graphic_effects.get(0);
-    let class = crate::world::UnitClass::new();
-    let handle = class.as_handle();
-    world.unit_classes_mut().insert(crate::ids::ClassId::new(1), class);
+    let handle = world.unit_classes_mut().insert(crate::ids::ClassId::new(1), crate::world::UnitClass::new());
     let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     assert!(emit_trail_if_due(&mut world, handle, unit));
     assert_eq!(world.take_outputs().unwrap().len(), 1);
@@ -1025,14 +1022,12 @@ fn absent_heal_graphic_keeps_the_handle_but_an_unsupported_kind_clears_it() {
     use crate::world::unit_class_fields::GraphicEffectHandle;
     let mut world = crate::World::new();
     let class = crate::ids::ClassId::new(1);
-    let base = crate::world::UnitClass::new();
-    let handle = base.as_handle();
-    world.unit_classes_mut().insert(class, base);
+    let handle = world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
     let mut healer = Box::new(crate::world::Unit::new(true));
     healer.unit.mUnitClass = Some(class);
     healer.complex.mHealEffect.mValue = 42;
     let (key, unit) = world.units_mut().insert(healer, false);
-    UnitStep::for_tick(&mut world, unit).install_heal_effect(0);
+    UnitStep::for_tick(&mut world, unit).install_heal_effect(GoalId::fixture(1));
     assert_eq!(world.units().get(key).unwrap().complex.mHealEffect.mValue, 42);
     world.shared.graphic_effects.replace(vec![Some(EffectRow {
         fields: ee_data::tables::EeDataGraphicEffectFields { mKind: 0x11, ..Default::default() },
@@ -1041,7 +1036,7 @@ fn absent_heal_graphic_keeps_the_handle_but_an_unsupported_kind_clears_it() {
     })]);
     let effect = world.shared.graphic_effects.get(0);
     world.unit_classes_mut().by_handle_mut(handle).unwrap().links.mHealEffect = GraphicEffectHandle::from_raw(effect);
-    UnitStep::for_tick(&mut world, unit).install_heal_effect(0);
+    UnitStep::for_tick(&mut world, unit).install_heal_effect(GoalId::fixture(1));
     assert_eq!(world.units().get(key).unwrap().complex.mHealEffect.mValue, 0);
 }
 

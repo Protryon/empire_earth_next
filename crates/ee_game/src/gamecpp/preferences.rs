@@ -261,7 +261,7 @@ pub(crate) fn pack_texture_png(name: &str) -> Option<ee_base::png::PngTexture> {
 /// `EEApplyPortSettings`: the port's settings to the camera, the renderer and the mixer.
 pub(crate) fn apply_port(graphics: &ee_render::renderer::system::Graphics) {
     let s = gobj::settings_snapshot();
-    crate::gamecpp::globals::set!(gCameraMaxZoom, s.mMaximumZoomOut as f32 / 100.0f32);
+    graphics.media().camera.set_max_zoom(s.mMaximumZoomOut as f32 / 100.0f32);
     sys::render_percent(graphics, s.mRenderResolution as _);
     sys::frame_limit(graphics, s.mFrameRateLimit);
     sys::brightness(graphics, s.mBrightness as f32 / 100.0f32);

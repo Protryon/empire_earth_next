@@ -62,7 +62,7 @@ mod live {
     const TYPE_NAVY_YARD: u64 = 0x41;
 
     enum SweepGoal {
-        Ready(u64),
+        Ready(crate::ids::GoalId),
         Seed(GoalSeed),
     }
 
@@ -161,7 +161,7 @@ mod live {
                 };
                 let order = GroupOrder {
                     group: g,
-                    goal: Some(goal),
+                    goal: Some(Some(goal)),
                     queued: Some(queued),
                     action: (action >= 0).then_some(action as i32),
                     special_attack: special,
@@ -510,7 +510,7 @@ struct CapturePass<'a> {
     members: std::slice::Iter<'a, u64>,
     current: Option<u64>,
     queues: Option<std::ops::Range<usize>>,
-    goals: std::vec::IntoIter<u64>,
+    goals: std::vec::IntoIter<Option<crate::ids::GoalId>>,
 }
 
 enum CaptureStep {
@@ -558,7 +558,7 @@ impl<'a> CapturePass<'a> {
             let goal = if let Some(unit) = self.current {
                 let v = UnitView::from_world_handle(world, unit).expect("live sweep member");
                 let queues = self.queues.get_or_insert_with(|| {
-                    let n = v.goal_queues_in(world).len();
+                    let n = v.goal_queue_count_in(world);
                     r.u32(n as u32);
                     0..n
                 });
@@ -590,9 +590,9 @@ impl<'a> CapturePass<'a> {
                 self.current = Some(unit);
                 r.u32(v.id());
                 r.i32(v.hit_points() as i32);
-                v.goal_handle()
+                v.goal_id()
             };
-            if goal == 0 {
+            if goal.is_none() {
                 r.i32(-1);
                 continue;
             }

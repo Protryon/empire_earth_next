@@ -848,7 +848,7 @@ fn insurance_credits_live_totals_and_resumes_after_each_notice() {
     let mut world = crate::World::new();
     let key = crate::ids::PlayerId::new(1).unwrap();
     let mut player = Box::new(crate::world::Player::new());
-    let handle = player.as_handle();
+    let handle = world.name_player(&mut player);
     player.saved.mInsuranceRefunds = [99, 10, 0, 0, 0];
     player.saved.mResourceCaps = [1, 1, 10, 10, 10, 10, 10];
     world.set_player(key, player);
