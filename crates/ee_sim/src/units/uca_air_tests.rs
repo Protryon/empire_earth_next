@@ -616,7 +616,7 @@ fn an_airport_slot_uses_the_current_container_after_each_home_change() {
     let (a, first) = insert();
     let (b, second) = insert();
     let (plane, aircraft) = insert();
-    let slots = [first, second].map(|base| atc::Slot::new(std::ptr::with_exposed_provenance_mut(base as usize)));
+    let slots = [a, b].map(atc::Slot::new);
     let control = world.atcs_mut().insert(atc::EeUnitsAtc { slots: slots.into(), ..Default::default() });
     world.units_mut().get_mut(plane).unwrap().complex.mContainer = Some(a);
     assert_eq!(atc::airport_slot(&world, control, 0, aircraft), Some((first, first)));

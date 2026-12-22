@@ -1,11 +1,8 @@
 //! The data pre-loading thread's queue and media loader. The scheduler owns the
 //! worker registration. The preloader and its waiters share its events. The
-//! opaque gDataPreLoading value identifies the active worker but is never read
-//! as a pointer to a mutable record.
+//! session's queue names the active worker.
 
 use ee_sim::world::preload::{MediaPost, PreloadQueue, MESSAGE_LOAD_GAME, MESSAGE_QUEUE_DONE, MESSAGE_QUIT};
-use std::ffi::c_void;
-use std::ptr::null_mut;
 use std::sync::{Arc, Mutex};
 
 use ee_base::ts::{Event, MessageThread, SCHEDULER};
@@ -140,7 +137,7 @@ fn handle_message(dispatch: Dispatch<'_>, message: u32, parameter1: usize, param
                     crate::tech_tree::objects::ee_gamecpp_tech_obj_media(
                         dispatch.owner,
                         node,
-                        player as *mut std::ffi::c_void,
+                        ee_sim::units::player_objects::HumanPlayerHandle::from_raw(player),
                         message == MESSAGE_LOAD_TECHNOLOGY,
                         sim_world,
                     );
@@ -247,10 +244,7 @@ fn load_game(
         );
         net.local_input(response, SLOT_NONE).ok();
         if net.is_client() {
-            crate::gamecpp::session_objs::with_client_tail(
-                crate::gamecpp::globals::get!(gCommunications) as usize,
-                |t| t.mHasLoaded = true,
-            );
+            crate::gamecpp::session_objs::with_current_client(|t| t.mHasLoaded = true);
         }
     } else {
         owner.command(crate::gamecpp::utilities::exit_game);
@@ -307,7 +301,7 @@ fn ee_preload_main(dispatch: Dispatch<'_>) {
                 fp::set_precision(FP_PRECISION_53);
             }
             if fp::rounding() != 0 {
-                fp::set_rounding(0);
+                fp::round_to_nearest();
             }
             if result == 0 {
                 if state().queueing {
@@ -336,7 +330,7 @@ pub fn ee_preload_construct(
     shared: &Arc<ee_sim::world::game_hooks::SharedWorld>,
     priority: ee_base::ts::ThreadPriority,
     _sim_world: &mut ee_sim::World,
-) -> *mut c_void {
+) {
     use crate::gamecpp::gameops_direct::verify;
     let (created, done, queue_done) = (Event::new(true), Event::new(true), Event::new(true));
     ee_preload_reset();
@@ -353,18 +347,17 @@ pub fn ee_preload_construct(
         Ok(loader) => loader,
         Err(()) => {
             verify(false, 65);
-            return null_mut();
+            return;
         }
     };
     loader.thread.set_priority(priority);
     loader.created.wait();
     loader.thread.set_name("DataPreLd");
-    Arc::as_ptr(&loader).cast_mut().cast()
 }
 
-/// Unregister only the preloader that was shut down.
-pub fn ee_preload_destruct(preload: &PreloadQueue, p: *mut c_void) {
-    let old = preload.remove(p as usize);
+/// Unregister the preloader that was shut down.
+pub fn ee_preload_destruct(preload: &PreloadQueue) {
+    let old = preload.current().and_then(|worker| preload.remove(&worker));
     if let Some(loader) = old {
         ee_preload_reset();
         let _ = SCHEDULER.unregister(&loader.thread);
@@ -378,13 +371,14 @@ pub fn ee_preload_reset() {
     s.queue.clear();
 }
 
-/// `WaitForMessageQueue`: waits until the thread has handled every message posted so far -> the post's result.
+/// `WaitForMessageQueue`: waits until the session's thread has handled every message posted so far -> the post's
+/// result.
 ///
 /// If the calling thread currently holds [`crate::sim_world::WorldCell`]'s write lock (as `leave_map` and
 /// `reload_saved_game` do after pausing graphics and physics), temporarily releases it while waiting so queued
 /// class/tech media messages on the pre-loader thread can acquire [`crate::sim_world::WorldCell`] without deadlocking.
-pub fn ee_preload_wait_for_queue(queue: &PreloadQueue, p: *mut c_void) -> i64 {
-    let Some(loader) = queue.current().filter(|loader| Arc::as_ptr(loader).cast_mut().cast::<c_void>() == p) else {
+pub fn ee_preload_wait_for_queue(queue: &PreloadQueue) -> i64 {
+    let Some(loader) = queue.current() else {
         return i64::from(ee_sim::world::preload::POST_NOT_FOUND);
     };
     let (reads, writes) = crate::sim_world::held_depths();
@@ -412,13 +406,13 @@ mod tests {
     #[test]
     fn queue_wait_rejects_a_missing_worker_before_releasing_any_locks() {
         assert_eq!(
-            ee_preload_wait_for_queue(&PreloadQueue::default(), null_mut()),
+            ee_preload_wait_for_queue(&PreloadQueue::default()),
             i64::from(ee_sim::world::preload::POST_NOT_FOUND)
         );
     }
 
     #[test]
-    fn queue_wait_rejects_a_worker_from_another_session() {
+    fn queue_wait_ignores_a_worker_from_another_session() {
         let first = PreloadQueue::default();
         let second = PreloadQueue::default();
         let scheduler = ee_base::ts::Scheduler::new();
@@ -431,10 +425,13 @@ mod tests {
                 queue_done: Event::new(true),
             })
         };
-        let old = first.start(start).unwrap();
-        second.start(start).unwrap();
-        let handle = Arc::as_ptr(&old).cast_mut().cast();
-        assert_eq!(ee_preload_wait_for_queue(&second, handle), i64::from(ee_sim::world::preload::POST_NOT_FOUND));
+        let other = first.start(start).unwrap();
+        assert_eq!(ee_preload_wait_for_queue(&second), i64::from(ee_sim::world::preload::POST_NOT_FOUND));
+        // The first session's thread got no barrier: its own post is the next message.
+        assert_eq!(first.load_game(true, false), ee_sim::world::preload::POST_OK);
+        assert_eq!(thread.receive(&scheduler).unwrap().message, MESSAGE_LOAD_GAME);
+        ee_preload_destruct(&second);
+        assert!(first.current().is_some_and(|worker| Arc::ptr_eq(&worker, &other)));
         scheduler.shutdown();
     }
 

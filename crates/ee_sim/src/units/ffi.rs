@@ -6,8 +6,6 @@ use crate::netmsg::bodies::{Order, OrderResult};
 #[cfg(not(test))]
 use crate::units::host::{GameHost, GroupRef, PlayerRef};
 use std::collections::HashMap;
-#[cfg(test)]
-use std::ffi::c_void;
 
 /// Addresses are opaque identities. Each registration and its deferred references are
 /// updated under the same World borrow. Reload may temporarily install a second
@@ -71,11 +69,6 @@ impl UnitIds {
         }
         self.dying.iter().rev().find(|&&(key, _)| key == id).map_or(0, |&(_, unit)| unit)
     }
-}
-
-#[cfg(test)]
-pub fn ee_units_register(id: u32, unit: *mut c_void) {
-    crate::world::game_hooks::with_world_mut(|w| w.unit_ids.register(id, unit as usize));
 }
 
 /// During reload, old holders release the oldest live unit, not the incoming generation.

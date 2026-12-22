@@ -99,8 +99,8 @@ pub(crate) fn fpu_precision_is_53() -> bool {
 pub(crate) fn fpu_rounding_mode() -> u32 {
     ee_base::util::fp::rounding() as u32
 }
-pub(crate) fn fpu_set_rounding_mode(mode: u32) {
-    ee_base::util::fp::set_rounding(mode);
+pub(crate) fn fpu_round_to_nearest() {
+    ee_base::util::fp::round_to_nearest();
 }
 
 /// Refresh the stored client origin before a pointer update.

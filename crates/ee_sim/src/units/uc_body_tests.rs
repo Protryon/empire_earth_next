@@ -719,10 +719,9 @@ fn animal_and_priest_tick_retains_frame_and_health_before_physics() {
 #[test]
 fn remembered_physics_uses_the_dispatch_class_and_requires_a_live_tile() {
     use crate::units::step::UnitStep;
-    use crate::world::unit_class_fields::PhysicsModelHandle;
     let mut w = crate::World::new();
     let mut class = crate::world::UnitClass::new();
-    class.links.mPhysicsModel = PhysicsModelHandle::from_raw(crate::units::pm::ee_units_pm_model(1) as usize);
+    class.links.mPhysicsModel = Some(crate::units::pm::Kind::Airplane);
     let active = class.as_handle();
     w.unit_classes_mut().insert(crate::ids::ClassId::new(1), class);
     let passive = crate::ids::ClassId::new(2);

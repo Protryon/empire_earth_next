@@ -578,12 +578,9 @@ impl super::step::UnitStep<'_> {
         if let Some((record, Some(class))) = super::rec::unit_and_class_in(self.world, unit) {
             if class.fields.is_air_base() {
                 let traffic = i64::from(class.fields.mAirTrafficType);
-                if let Some(control) = super::atc::controller(self.world, record, traffic) {
-                    super::atc::add_airport_in(
-                        self.world,
-                        control,
-                        std::ptr::with_exposed_provenance_mut(unit as usize),
-                    );
+                let control = super::atc::controller(self.world, record, traffic);
+                if let Some((control, airport)) = control.zip(self.key) {
+                    super::atc::add_airport_in(self.world, control, airport);
                 }
             }
         }

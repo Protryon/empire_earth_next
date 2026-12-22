@@ -56,8 +56,9 @@ pub fn try_lock_frame(g: GraphicsId) -> bool {
 }
 
 pub fn ee_gamecpp_gfx_frame_starting(owner: &'static crate::sim_world::WorldCell, system: &mut System, g: GraphicsId) {
-    super::globals::set!(gB529066, false);
-    super::globals::set!(gB529068, false);
+    let camera = owner.shared().camera.clone();
+    camera.set_scene_current(false);
+    camera.set_lists_current(false);
     owner.inspect(std::panic::Location::caller(), |sim_world| {
         super::ro_views::take_render_snapshot(
             crate::sim_world::WorldScope::session(owner).view().expect("graphics world"),
@@ -100,21 +101,21 @@ pub fn ee_gamecpp_gfx_handle_message(
     // an edit. Only scene changes and screenshots need the arena.
     match message {
         0x506 => {
-            super::render_object::light_fade(false, p1 as u32);
+            super::render_object::light_fade(owner, false, p1 as u32);
         }
         0x507 => {
-            super::render_object::light_fade(true, p1 as u32);
+            super::render_object::light_fade(owner, true, p1 as u32);
         }
         0x508 => {
-            super::render_object::letterbox(false, p1 as u32);
+            super::render_object::letterbox(owner, false, p1 as u32);
         }
         0x509 => {
-            super::render_object::letterbox(true, p1 as u32);
+            super::render_object::letterbox(owner, true, p1 as u32);
         }
         0x504 => {
             // An empty scene has no effect references to release. Avoid a
             // redundant writer acquisition before the next queue barrier.
-            if super::render_object::scene_initialised() {
+            if super::render_object::scene_initialised(owner) {
                 owner.command(|world| super::render_object::release_scene(owner, world));
             }
         }

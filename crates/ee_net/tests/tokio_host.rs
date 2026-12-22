@@ -17,17 +17,21 @@ use ee_net::net::qhost::Wait;
 use ee_net::net::tokio_host::TokioHost;
 use ee_net::runtime::NetRuntime;
 use ee_net_tcp::host::{
-    Host, EVENT_ACCEPT, EVENT_READ, E_WOULD_BLOCK, MAX_BACKLOG, SOCK_DGRAM, SOCK_INVALID, SOCK_STREAM,
+    Host, SocketError, EVENT_ACCEPT, EVENT_READ, MAX_BACKLOG, SOCK_DGRAM, SOCK_INVALID, SOCK_STREAM,
 };
-use ee_net_tcp::plugin::{Tcp, NATIVE_ERROR, OK, WOULD_BLOCK};
+use ee_net_tcp::plugin::{ProtocolError, Status, Tcp};
+
+const OK: Status = Ok(());
+const NATIVE_ERROR: Status = Err(ProtocolError::Native);
+const WOULD_BLOCK: Status = Err(ProtocolError::WouldBlock);
 
 fn loopback_addr(port: u16) -> SocketAddrV4 {
     SocketAddrV4::new(Ipv4Addr::LOCALHOST, port)
 }
 
-// Readiness is advisory. A nonblocking peek or recv can still report E_WOULD_BLOCK,
+// Readiness is advisory. A nonblocking peek or recv can still report SocketError::WouldBlock,
 // which rearms the watcher. Require a fresh event for each retry within the original timeout.
-fn wait_for_tcp_read(event: &Event, reason: &str, mut read: impl FnMut() -> Result<usize, u32>) -> usize {
+fn wait_for_tcp_read(event: &Event, reason: &str, mut read: impl FnMut() -> Result<usize, SocketError>) -> usize {
     let deadline = Instant::now() + Duration::from_secs(2);
     loop {
         let remaining = deadline.saturating_duration_since(Instant::now());
@@ -40,7 +44,7 @@ fn wait_for_tcp_read(event: &Event, reason: &str, mut read: impl FnMut() -> Resu
         native::event_clear(event);
         match read() {
             Ok(n) => return n,
-            Err(error) => assert_eq!(error, E_WOULD_BLOCK, "unexpected socket error on {reason}"),
+            Err(error) => assert_eq!(error, SocketError::WouldBlock, "unexpected socket error on {reason}"),
         }
     }
 }
@@ -65,8 +69,8 @@ fn tcp_listen_accept_connect_send_recv_close_with_events() {
     assert!(host.listen(listener, MAX_BACKLOG));
     assert!(host.select_event(listener, &accept_ev, EVENT_ACCEPT));
 
-    // No connection yet -> E_WOULD_BLOCK
-    assert_eq!(host.accept(listener), Err(E_WOULD_BLOCK));
+    // No connection yet -> SocketError::WouldBlock
+    assert_eq!(host.accept(listener), Err(SocketError::WouldBlock));
 
     // 2. Client connects -> accept_ev fires from tokio accept loop
     let client = host.open(SOCK_STREAM);
@@ -83,11 +87,11 @@ fn tcp_listen_accept_connect_send_recv_close_with_events() {
     // 3. Register readability event on accepted connection
     assert!(host.select_event(server_conn, &read_ev, EVENT_READ));
     let mut buf = [0u8; 64];
-    assert_eq!(host.recv(server_conn, &mut buf), Err(E_WOULD_BLOCK));
+    assert_eq!(host.recv(server_conn, &mut buf), Err(SocketError::WouldBlock));
 
-    // Peek on open idle stream -> E_WOULD_BLOCK (is_alive == true)
+    // Peek on open idle stream -> SocketError::WouldBlock (is_alive == true)
     let mut peek_byte = [0u8; 1];
-    assert_eq!(host.peek(server_conn, &mut peek_byte), Err(E_WOULD_BLOCK));
+    assert_eq!(host.peek(server_conn, &mut peek_byte), Err(SocketError::WouldBlock));
 
     // 4. Client -> Server send/recv with event notification and peek
     let msg = b"hello tokio lockstep";
@@ -135,11 +139,11 @@ fn udp_datagram_exchange_and_readiness_event_rearm() {
 
     assert!(host.select_event(rx, &rx_ev, EVENT_READ));
 
-    // Empty initially -> E_WOULD_BLOCK
+    // Empty initially -> SocketError::WouldBlock
     let mut buf = [0u8; 64];
-    assert_eq!(host.recv_from(rx, &mut buf), Err(E_WOULD_BLOCK));
+    assert_eq!(host.recv_from(rx, &mut buf), Err(SocketError::WouldBlock));
 
-    // Send a burst of 3 datagrams, drain all 3 until E_WOULD_BLOCK
+    // Send a burst of 3 datagrams, drain all 3 until SocketError::WouldBlock
     for i in 0..3u8 {
         let payload = [b'p', b'k', b't', b'0' + i];
         assert_eq!(host.send_to(tx, &payload, rx_addr), Ok(payload.len()));
@@ -157,7 +161,7 @@ fn udp_datagram_exchange_and_readiness_event_rearm() {
                     got.push(buf[..n].to_vec());
                 }
                 Err(error) => {
-                    assert_eq!(error, E_WOULD_BLOCK);
+                    assert_eq!(error, SocketError::WouldBlock);
                     break;
                 }
             }
@@ -170,11 +174,15 @@ fn udp_datagram_exchange_and_readiness_event_rearm() {
     let mut after_drain = None;
     let deadline = Instant::now() + Duration::from_secs(2);
     while after_drain.is_none() && Instant::now() < deadline {
-        assert_eq!(native::event_wait(&rx_ev, 2_000), Wait::Set, "rx_ev must re-arm after E_WOULD_BLOCK drain");
+        assert_eq!(
+            native::event_wait(&rx_ev, 2_000),
+            Wait::Set,
+            "rx_ev must re-arm after SocketError::WouldBlock drain"
+        );
         native::event_clear(&rx_ev);
         match host.recv_from(rx, &mut buf) {
             Ok((n, _)) => after_drain = Some(buf[..n].to_vec()),
-            Err(error) => assert_eq!(error, E_WOULD_BLOCK),
+            Err(error) => assert_eq!(error, SocketError::WouldBlock),
         }
     }
     assert_eq!(after_drain.as_deref(), Some(b"after-drain".as_slice()));
@@ -236,8 +244,7 @@ fn tcp_plugin_lockstep_and_xfer_loopback() {
     // Both peers need the same offset for the adjacent UDP/TCP ports. The old fixed pair 50434/50435
     // is in Windows' ephemeral range. Spread attempts below that range and let publish bind the pair
     // directly so another process cannot claim it between a probe and the real bind.
-    const WSAEACCES: u32 = 10013; // Windows can reserve an entire port range.
-    const WSAEADDRINUSE: u32 = 10048;
+    // AccessDenied: Windows can reserve an entire port range.
     let mut attempt = 0;
     let (server_tcp, mut server, port_offset) = loop {
         let offset = 1 + ((std::process::id() % 14000 + attempt * 509) % 14000) as i32;
@@ -258,13 +265,16 @@ fn tcp_plugin_lockstep_and_xfer_loopback() {
             0,
         );
         let error = tcp.host.last_error();
-        if r == NATIVE_ERROR && matches!(error, WSAEADDRINUSE | WSAEACCES) && attempt < 15 {
+        if r == NATIVE_ERROR
+            && matches!(error, Some(SocketError::AddressInUse | SocketError::AccessDenied))
+            && attempt < 15
+        {
             // The host owns any UDP socket opened before a failed TCP bind. Drop it with this attempt.
             assert_eq!(tcp.deactivate(), OK);
             attempt += 1;
             continue;
         }
-        assert_eq!(r, OK, "publish failed at port offset {offset}, socket error {error}");
+        assert_eq!(r, OK, "publish failed at port offset {offset}, socket error {error:?}");
         break (tcp, server.expect("published server"), offset);
     };
     let client_tcp = Arc::new(Tcp::new(TokioHost::with_port_offset(rt.net_handle(), port_offset)));

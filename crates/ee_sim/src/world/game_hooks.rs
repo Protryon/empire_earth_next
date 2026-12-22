@@ -67,6 +67,9 @@ pub struct SharedWorld {
     /// is `WorldCell::ghost_section`.
     pub ghost_units: std::sync::LazyLock<Arc<crate::app::ghosts::GhostPreview>>,
     pub sounds: Arc<crate::units::audio::Sounds>,
+    /// The local player is out of the game or only watches it. The network threads read it to hold back the orders
+    /// such a player may not send.
+    pub local_player_out: std::sync::atomic::AtomicBool,
 }
 
 /// A manager can outlive the worker while releasing media. Its resources
@@ -169,6 +172,7 @@ impl Default for SharedWorld {
             camera: Default::default(),
             minimap: Default::default(),
             ghost_units: Default::default(),
+            local_player_out: Default::default(),
         }
     }
 }

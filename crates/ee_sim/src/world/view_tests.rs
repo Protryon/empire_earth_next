@@ -1,7 +1,6 @@
 //! World views over borrowed world records and owned player, class and unit fixtures.
 
 use super::check::{digest, EeWorldViewDigest};
-use super::player_fields::EePlayerHead;
 use super::unit::Unit;
 use super::unit_class::UnitClass;
 use super::unit_class_upgrade::UnitClassUpgrade;
@@ -12,7 +11,7 @@ use crate::records::{EeRtsWorldFields, EeWorldFields};
 #[derive(Default)]
 pub(crate) struct FakePlayer {
     /// the vtable pointer and the four record bases, as every `EEPlayer` starts (with its colours)
-    pub(crate) head: EePlayerHead,
+    pub(crate) head: crate::world::Player,
 }
 
 #[derive(Default)]

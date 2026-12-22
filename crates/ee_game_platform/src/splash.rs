@@ -27,6 +27,9 @@ static MEMORY_DC: AtomicPtr<core::ffi::c_void> = AtomicPtr::new(std::ptr::null_m
 static SIZE: AtomicIsize = AtomicIsize::new(0);
 
 /// Hides the cursor, skips background erases and paints the splash bitmap (flagging it painted).
+///
+/// # Safety
+/// Only Windows calls it, for a window of [`CLASS_NAME`]; it follows no pointer (a bad handle makes a call fail).
 unsafe extern "system" fn window_proc(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match message {
         WM_SETCURSOR => {
@@ -52,7 +55,10 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, wparam: WPARAM
 /// Loads the bitmap, shows it in a centred popup window and pumps messages until told to quit, then frees it.
 pub fn thread_main(quit: &AtomicBool, origin: fn(i32, i32, i32, i32) -> (i32, i32), configure_thread: fn()) {
     let instance = super::executable_module() as *mut core::ffi::c_void;
-    // SAFETY: Win32 calls on this thread's own window, bitmap and DCs
+    // SAFETY: the bitmap, the window and both DCs are made, used and freed on this thread; resource ids stand for
+    // names as `MAKEINTRESOURCE` does; the zeroed structures are plain data, passed with their own sizes. The window
+    // procedure runs only inside this thread's `PeekMessageA`/`DispatchMessageA`, after the statics it reads are set
+    // and before the bitmap and the memory DC go
     unsafe {
         let bitmap = LoadBitmapA(instance, 0x70 as *const u8);
         if bitmap.is_null() {

@@ -483,7 +483,7 @@ pub(crate) fn mf_caster_first(rec: &mut FormCallHead, sim_world: &ee_sim::World)
 }
 /// `gCommunications->GetIsGamePaused()`.
 pub(crate) fn mf_comms_paused() -> bool {
-    es_direct::server_paused(crate::gamecpp::globals::get!(gCommunications) as usize)
+    comms().get(EeNetCommsField::IsGamePaused) != 0
 }
 /// `(long)the local player's total population`.
 pub(crate) fn mf_population(sim_world: &ee_sim::World) -> i64 {
@@ -633,13 +633,11 @@ pub(crate) fn ev_load_unit(form: usize) {
 
 /// `static_cast<EEServer*>(gCommunications)->mNumLoadResponses = 0`.
 pub(crate) fn server_clear_load_responses() {
-    let comms = crate::gamecpp::globals::get!(gCommunications) as usize;
-    crate::gamecpp::session_objs::with_server_tail(comms, |t| t.mNumLoadResponses = 0);
+    crate::gamecpp::session_objs::with_current_server(|t| t.mNumLoadResponses = 0);
 }
 /// `static_cast<EEClient*>(gCommunications)->mServerLostAfterLoading`.
 pub(crate) fn ug_server_lost_after_loading() -> bool {
-    let comms = crate::gamecpp::globals::get!(gCommunications) as usize;
-    crate::gamecpp::session_objs::with_client_tail(comms, |t| t.mServerLostAfterLoading)
+    crate::gamecpp::session_objs::with_current_client(|t| t.mServerLostAfterLoading)
 }
 /// `gWorld.GetCurrentPlayer()->mGroups[group]`.
 pub(crate) fn player_group(group: u32, sim_world: &ee_sim::World) -> usize {
@@ -1462,7 +1460,7 @@ pub(crate) fn cur_t_tile_height(ctx: &CursorRead, sim_world: &ee_sim::World) -> 
 
 /// `gCommunications != NULL ? gCommunications->GetNumHumanPlayers() : 0`.
 pub(crate) fn ui_humans() -> i64 {
-    if crate::gamecpp::globals::have!(gCommunications) {
+    if crate::gamecpp::net::present() {
         comms().get(EeNetCommsField::NumHumanPlayers) as u8 as i64
     } else {
         0

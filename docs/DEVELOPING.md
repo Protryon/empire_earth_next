@@ -52,12 +52,11 @@ game):
 ```
 python -I tools/open_data.py build build/open_data/tree       # the tree (about 4 minutes)
 python -I tools/open_data.py sync build/open_data/tree        # Data/db and Data/ai from data/db and data/ai (seconds)
-python -I tools/open_data.py db-regen                         # data/db converted again from retail (tools/eedata)
 python -I tools/open_data.py pack build/ee-aoc-data.zip       # the bundle: the tree, fonts/, README.txt
 ```
 
-`python -I tools/eedata/eedata.py check` compares `data/db` with a fresh conversion of retail and lists every
-difference. The media are too large for git: GitHub Releases hold them, in two parts, the media (`pack --part
+`data/db` is the source of the tables and rules: edit it there, then run `python -I tools/eedata/eedata.py check`,
+which compiles and validates all of it. The media are too large for git: GitHub Releases hold them, in two parts, the media (`pack --part
 media`: models, the original textures, sounds, music, fonts) and the 4x textures (`Data/Textures-4x`,
 tools/upscale). `python -I tools/fetch_data.py` (a home-made git LFS) unpacks the newest of each straight into
 `data/`, beside `data/db` and `data/ai`, which it never touches; `data/.fetched.json` records each part's release

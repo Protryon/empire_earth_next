@@ -15,6 +15,8 @@ pub struct GameMedia {
     pub camera: Arc<ee_sim::world::camera_targets::CameraTargets>,
     /// Counts of the renderer's built models, changed by threads that do not hold the renderer.
     pub built_counts: Arc<BuiltCounts>,
+    /// What the 3D scene keeps between frames.
+    pub scene: Arc<crate::gfx::game_scene::GameScene>,
 }
 
 impl GameMedia {
@@ -39,5 +41,7 @@ mod tests {
         assert!(std::ptr::eq(a.raster_tables().models, first.models.as_ref()));
         assert!(std::ptr::eq(b.raster_tables().models, second.models.as_ref()));
         assert!(!Arc::ptr_eq(&a.media().models, &b.media().models));
+        assert!(Arc::ptr_eq(&a.media().scene, &first.scene));
+        assert!(!Arc::ptr_eq(&a.media().scene, &b.media().scene));
     }
 }

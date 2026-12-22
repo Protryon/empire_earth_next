@@ -21,7 +21,7 @@
 use std::ffi::c_void;
 
 use super::msg_direct as md;
-use super::session_objs::{with_client_tail, with_server_tail};
+use super::session_objs::{with_current_client, with_current_server};
 use super::wstr::{self, WStr};
 use super::P;
 use ee_base::math::types::Ge3DPoint;
@@ -48,6 +48,9 @@ fn message_sound_id(sound: MessageSound) -> i64 {
 /// `kSlotNone`, `kSlotServer`.
 const MSG_SLOT_NONE: u8 = 0xff;
 const MSG_SLOT_SERVER: u8 = 0xfe;
+/// The original's debug display of collision spheres. Nothing ever turns it on, so the message that would show the
+/// selected unit's sphere always reads 0.
+pub(crate) const COLLISION_SPHERE_MODE: i32 = 0;
 /// `kEECPChoiceClassic`.
 const ENGINE_CLASSIC: u32 = 0;
 /// the resource strings (ee/EEStringIDs.h; EEMessage.cpp static_asserts them)
@@ -271,7 +274,7 @@ fn load_main_screen(
     sim_world: &mut ee_sim::World,
 ) {
     if get_byte(m, 1) != 0 {
-        super::globals::graphics_post_resume();
+        super::gfx_resume_pause(true);
         loop {
             if !crate::rts::graphics::is_paused() {
                 break;
@@ -279,7 +282,7 @@ fn load_main_screen(
             ee_base::plat_core::time::sleep(1);
         }
     } else {
-        super::globals::graphics_post_pause();
+        super::gfx_resume_pause(false);
         let mut started = crate::rts::graphics::is_paused();
         while !started {
             ee_base::plat_core::time::sleep(1);
@@ -687,7 +690,7 @@ pub fn msg_world_act(
         WorldCommand::MigratingOff => {
             // the host migration over as the game restarts
             if super::net::present() && super::net::global().is_client() {
-                with_client_tail(super::globals::get!(gCommunications) as P, |t| t.mIsMigrating = false);
+                with_current_client(|t| t.mIsMigrating = false);
             } else if super::net::present() {
                 with_host_tail(|t| t.mIsMigrating = false);
             }
@@ -775,7 +778,7 @@ pub fn msg_world_act(
             with_host_tail(|t| t.mNumLoadResponses = count);
         }
         WorldCommand::SendToSlot { player, index } => {
-            let to = super::session_objs::ee_gamecpp_server_send_to_slot(index as u8) as i64;
+            let to = super::session_objs::current_send_to_slot(index as u8) as i64;
             if let Some(server) = super::net::global().server {
                 server.set_send_to_slot_for_player(player as u8, to as u8).ok();
             }
@@ -783,8 +786,7 @@ pub fn msg_world_act(
         WorldCommand::AllLoaded => {
             // every human has loaded: the slots sent, the main screen shown everywhere
             // EEServer::SendPlayerSlotInfo: the session's member on the host's server
-            let server = super::globals::get!(gCommunications) as P;
-            super::session_objs::send_slot_info(server, sim_world);
+            super::session_objs::send_slot_info(super::session_objs::current().expect("the host's session"), sim_world);
             with_host_tail(|t| t.mLoadState = 2);
             let message = super::mrecord::new_record(
                 ee_sim::message_ids::EEMessageID::kMessageLoadMainScreen as u8,
@@ -907,9 +909,9 @@ pub fn msg_player_act(
     }
 }
 
-/// The host's server's plain tail (`gCommunications`).
+/// The host's server's plain tail.
 fn with_host_tail<R>(f: impl FnOnce(&mut super::session_objs::EeGamecppServerTail) -> R) -> R {
-    with_server_tail(super::globals::get!(gCommunications) as P, f)
+    with_current_server(f)
 }
 
 /// The command captured the queue and destination. Only effect attachments

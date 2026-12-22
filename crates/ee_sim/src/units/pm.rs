@@ -1,7 +1,7 @@
 //! The physics models whole in Rust (the physics models' lane, round 1; were `EEPhysicsModel` 0x5543b7..0x556df8 and
 //! the twelve `EEPM*` subclasses, Physics Thread/EEPM*.cpp 0x556df8..0x56066d).
 //!
-//! The models are stateless singletons (`gPhysicsModels[12]`, one per kind; `EEUnitClass::mPhysicsModel` points at
+//! The models are stateless (the original's `gPhysicsModels[12]`, one per kind; `EEUnitClass::mPhysicsModel` names
 //! one): every value they read or write is the unit's. So the move is the classes' virtual dispatch and their bodies:
 //! `Step` (by the unit's physics action, then `AfterStep`), every `Step0`..`Step5`, `Move`, `Collide`, `Push`,
 //! `PushMoving`, `ClipStep`, the bobs, the turns, the speed and pitch modes and the displayed pitch and roll, each
@@ -668,8 +668,7 @@ impl StepInputs {
     /// Class dispatch can specify an override. Resolve that exact class in the
     /// same world as the unit and leave the unit's own class untouched.
     pub(super) fn for_class(world: &crate::World, class: u64, unit: impl Into<UnitRef>) -> Option<(Kind, Self)> {
-        let model = world.unit_classes().by_handle(class)?.links.mPhysicsModel.raw();
-        let kind = Kind::from_index(model_kind_of_raw(model)?)?;
+        let kind = world.unit_classes().by_handle(class)?.links.mPhysicsModel?;
         let input = unit.into().get_in(world.units()).map(Self::from_unit).unwrap_or_default();
         Some((kind, input))
     }
@@ -3317,18 +3316,18 @@ impl PhysicsStep {
 #[cfg(not(test))]
 pub fn ee_units_pm_step0(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    kind: i32,
-    obj: *mut std::ffi::c_void,
+    kind: Kind,
+    unit: crate::ids::UnitId,
     sim_world: &mut crate::World,
 ) {
-    if let Some(kind) = Kind::from_index(kind) {
-        PhysicsStep::First(kind).run(owner, (obj as u64).into(), sim_world);
+    if let Some(unit) = sim_world.units().handle_of(unit) {
+        PhysicsStep::First(kind).run(owner, unit.into(), sim_world);
     }
 }
 
-/// The twelve physics model singletons (the original's `gPhysicsModels[12]` of `new EEPM*`; game core round 27:
-/// Rust's): an `EEPhysicsModel` is its kind, its only member (a `long`), so each is that kind's index here.
-static MODELS: [Kind; 12] = [
+/// The twelve physics models in the original's `gPhysicsModels[12]` order. A model is its kind: `EEPhysicsModel` had
+/// no other member.
+const MODELS: [Kind; 12] = [
     Kind::Land,
     Kind::Airplane,
     Kind::Helicopter,
@@ -3342,23 +3341,6 @@ static MODELS: [Kind; 12] = [
     Kind::AirAnimal,
     Kind::Spaceship,
 ];
-
-/// `gPhysicsModels[kind]`: the kind's singleton (an `EEPhysicsModel*`, never written; `EEUnitClass::mPhysicsModel`
-/// points at one), NULL past the twelve.
-pub fn ee_units_pm_model(kind: i32) -> *mut std::ffi::c_void {
-    MODELS.get(kind as usize).map_or(std::ptr::null_mut(), |m| std::ptr::from_ref(m).cast_mut().cast())
-}
-
-/// Resolves a physics model singleton address (`ee_units_pm_model`) back to its kind index without dereferencing.
-pub fn model_kind_of_raw(raw: usize) -> Option<i32> {
-    let base = MODELS.as_ptr() as usize;
-    let offset = raw.checked_sub(base)?;
-    let stride = std::mem::size_of::<Kind>();
-    if offset % stride != 0 {
-        return None;
-    }
-    MODELS.get(offset / stride).map(|&k| k as i32)
-}
 
 /// `class->mPhysicsModel->Step(unit)`: the step of the class's model (its kind, the singleton's member).
 #[cfg(not(test))]

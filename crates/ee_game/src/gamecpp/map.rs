@@ -529,11 +529,11 @@ pub(super) fn map_save_tile(
 pub(super) fn pick_default_terrain(m: P, saved: bool, sim_world: &mut ee_sim::World) -> Option<db_media::TerrainIndex> {
     if saved {
         if db_media::terrain_get(fields(m, sim_world).mU195650 as i32).is_none() {
-            edit_map(m, |map| map.fields.mU195650 = db_media::default_terrain() as i32 as u32, sim_world);
+            edit_map(m, |map| map.fields.mU195650 = db_media::default_terrain() as u32, sim_world);
         }
         db_media::terrain_get(fields(m, sim_world).mU195650 as i32)
     } else {
-        let t = db_media::default_terrain() as i32;
+        let t = db_media::default_terrain();
         if t != -1 {
             db_media::terrain_get(t)
         } else {

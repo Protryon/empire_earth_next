@@ -105,6 +105,9 @@ mod win {
 
     const EXCEPTION_CONTINUE_SEARCH: i32 = 0;
 
+    /// # Safety
+    /// Only Windows calls it: `info` and what it points to are null or live until it returns. The stack pointer of
+    /// the fault is not trusted: it is read through `ReadProcessMemory`, which fails on an unmapped address.
     unsafe extern "system" fn handler(info: *mut EXCEPTION_POINTERS) -> i32 {
         let Some(info) = info.as_ref() else { return EXCEPTION_CONTINUE_SEARCH };
         let Some(record) = info.ExceptionRecord.as_ref() else { return EXCEPTION_CONTINUE_SEARCH };
@@ -159,7 +162,7 @@ mod win {
         // Give existing handlers the first chance to resolve a fault. In particular, ASan
         // commits shadow pages on demand. Walking the stack before ASan handles that page
         // fault can itself fault during COM initialization, before the game has started.
-        // SAFETY: the handler lives as long as the process.
+        // SAFETY: the handler has the type Windows calls and lives as long as the process.
         unsafe { AddVectoredExceptionHandler(0, Some(handler)) };
     }
 }
@@ -183,7 +186,7 @@ mod posix {
     use super::Line;
 
     extern "C" fn fault(signal: c_int, info: *mut libc::siginfo_t, _: *mut c_void) {
-        // SAFETY: kernel-supplied siginfo (or null), pthread_self, and stderr fd 2 write
+        // SAFETY: the kernel's siginfo (or null), live for the call; the line's own bytes and length for the write
         unsafe {
             #[cfg(target_os = "linux")]
             let at = if info.is_null() { std::ptr::null_mut() } else { (*info).si_addr() };
@@ -198,7 +201,8 @@ mod posix {
     }
 
     pub fn install() {
-        // SAFETY: a handler that lives as long as the process
+        // SAFETY: `sigaction` is plain data (zero is valid); the handler has the three arguments SA_SIGINFO passes and
+        // lives as long as the process
         unsafe {
             let mut action: libc::sigaction = std::mem::zeroed();
             action.sa_sigaction = fault as *const () as usize;

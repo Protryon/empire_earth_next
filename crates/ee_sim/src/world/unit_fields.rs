@@ -364,58 +364,6 @@ const _: fn() = || {
     assert_send::<crate::world::unit::Unit>();
 };
 
-/// The C++ classes the records' pointer members point to: opaque to Rust, written `class X` in the generated
-/// header (rust/cbindgen.toml's renames; they are excluded, so no `struct X;` is emitted: MSVC's mangling follows
-/// the tag of a class's last declaration).
-pub struct EeCxxUnitClass {
-    _opaque: [u8; 0],
-}
-pub struct EeCxxComplexUnit {
-    _opaque: [u8; 0],
-}
-pub struct EeCxxUnitClassUpgrade {
-    _opaque: [u8; 0],
-}
-pub struct EeCxxOrbital {
-    _opaque: [u8; 0],
-}
-pub struct EeCxxWheel {
-    _opaque: [u8; 0],
-}
-pub struct EeCxxActiveGroup {
-    _opaque: [u8; 0],
-}
-pub struct EeCxxUnitAction {
-    _opaque: [u8; 0],
-}
-pub struct EeCxxUnitGoal {
-    _opaque: [u8; 0],
-}
-pub struct EeCxxRtsUnit {
-    _opaque: [u8; 0],
-}
-pub struct EeCxxRtsUnitLink {
-    _opaque: [u8; 0],
-}
-pub struct EeCxxUnit {
-    _opaque: [u8; 0],
-}
-pub struct EeCxxHerd {
-    _opaque: [u8; 0],
-}
-pub struct EeCxxUnitBehavior {
-    _opaque: [u8; 0],
-}
-pub struct EeCxxSoundInstance {
-    _opaque: [u8; 0],
-}
-pub struct EeCxxComputerPlayer {
-    _opaque: [u8; 0],
-}
-pub struct EeCxxUnitSet {
-    _opaque: [u8; 0],
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

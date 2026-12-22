@@ -48,10 +48,10 @@ fn lookup(resource: &str, name: &str) -> Option<String> {
 
 /// Makes the LAN mode's lobby service on the game's network runtime (once, at the network start-up, beside the
 /// Internet's).
-pub fn start(handle: &NetHandle, version: &str) {
+pub fn start(handle: &NetHandle, version: &str, build: &crate::gamecpp::entry::BuildIdentity) {
     super::lan_launch::install(Box::new(super::lobby_launch::DirectLaunches));
     let service = LobbyService::lan(version, handle, LanSetup::game());
-    let backend = LanBackend::new(service, Some(crate::gamecpp::entry::lobby_identity()));
+    let backend = LanBackend::new(service, Some(crate::gamecpp::entry::lobby_identity(build)));
     let lobby = LanLobby::new(backend, lookup, lan::read_direct());
     *live() = Some(Live { lobby, net: handle.clone(), browser: None, browser_tried: None, pings: Pings::new(handle) });
 }

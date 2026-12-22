@@ -170,7 +170,6 @@ pub mod pm_note;
 mod pm_tests;
 pub mod rally;
 pub mod rec;
-pub mod registry;
 pub mod research;
 pub mod rts_player_save;
 pub mod rust_goal;
@@ -273,5 +272,3 @@ mod uu_world_tests;
 pub mod waypoints;
 pub mod world;
 pub mod world_save;
-
-pub use registry::Registry;

@@ -486,7 +486,7 @@ fn key_tile(k: u64) -> (i32, i32) {
 }
 
 #[test]
-fn the_kinds_are_the_singletons_order() {
+fn the_kinds_are_the_models_order() {
     assert_eq!(Kind::from_index(0), Some(Kind::Land));
     assert_eq!(Kind::from_index(3), Some(Kind::Hovercraft));
     assert_eq!(Kind::from_index(9), Some(Kind::SeaAnimal));
@@ -494,10 +494,7 @@ fn the_kinds_are_the_singletons_order() {
     assert_eq!(Kind::from_index(12), None);
     assert_eq!(Kind::from_index(-1), None);
     for index in 0..12 {
-        let address = ee_units_pm_model(index) as usize;
         assert_eq!(Kind::from_index(index).map(|k| k as i32), Some(index));
-        assert_eq!(model_kind_of_raw(address), Some(index));
-        assert_eq!(model_kind_of_raw(address + 1), None);
     }
     assert!(Kind::SeaAnimal.is_submerged() && Kind::SubmergedNaval.is_submerged() && !Kind::Naval.is_submerged());
 }
@@ -1353,10 +1350,9 @@ fn collision_rest_threshold_is_strict_for_mobile_units() {
 
 #[test]
 fn step_snapshot_uses_the_selected_model_and_the_live_units_action() {
-    use crate::world::unit_class_fields::PhysicsModelHandle;
     let mut world = crate::World::new();
     let mut class = crate::world::UnitClass::new();
-    class.links.mPhysicsModel = PhysicsModelHandle::from_raw(ee_units_pm_model(Kind::Naval as i32) as usize);
+    class.links.mPhysicsModel = Some(Kind::Naval);
     let selected = world.unit_classes_mut().insert(crate::ids::ClassId::new(5), class);
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.complex.mCurrentPhysicsAction = 3;

@@ -48,7 +48,7 @@ impl TriggerHost for Host<'_> {
             EE_SCREENS_SETS_OP_SET_SELECTION => self.0.pages.set_selection(i[0], i[1], i[2]),
             EE_SCREENS_SETS_OP_REDRAW => crate::editor::editor_hosts::redraw_all(),
             EE_SCREENS_SETS_OP_STORING => {
-                crate::gamecpp::globals::set!(gB4C3220, i[0] != 0);
+                sim_world.shared.editor.showing_trigger.store(i[0] == 0, std::sync::atomic::Ordering::Release);
             }
             EE_SCREENS_SETS_OP_DEBUG_IDS => {
                 return ee_sim::ids::ScenarioManagerId::from_raw(

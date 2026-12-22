@@ -151,7 +151,7 @@ impl TickData for LiveTick<'_> {
     }
     fn physics_model(&self) -> bool {
         let w = &*self.world;
-        w.unit_classes().by_handle(self.queries.class).is_some_and(|c| !c.links.mPhysicsModel.is_null())
+        w.unit_classes().by_handle(self.queries.class).is_some_and(|c| c.links.mPhysicsModel.is_some())
     }
     fn medic(&self) -> bool {
         self.inspect_class(|_, _, _, host| Some(host?.unit_class().fields.mIsMedic)).unwrap_or_default()

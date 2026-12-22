@@ -48,7 +48,7 @@ pub(super) const DECAY_MS: [i32; 2] = [40_000, 75_000];
 /// stats to both processes. Only the parent constructs the worker itself.
 pub(super) fn worker_definition(world: &mut World, slot: PlayerId) -> (ClassId, StatsHandle) {
     use ee_sim::units::{group::EE_MOVEMENT_LAND, pm};
-    use ee_sim::world::{unit_class_fields::PhysicsModelHandle, UnitClassUpgrade};
+    use ee_sim::world::UnitClassUpgrade;
     let id = ClassId::new(17);
     let mut script = Box::<script::Script>::default();
     let mut transition = |from: &[u8], event: &[u8], yes: &[u8], no: &[u8]| {
@@ -84,7 +84,7 @@ pub(super) fn worker_definition(world: &mut World, slot: PlayerId) -> (ClassId, 
     class.fields.mMaxVelocity = 0.25;
     class.fields.mInnerCollisionSphere = 0.25;
     class.links.mAIScript = script.install(world, b"worker");
-    class.links.mPhysicsModel = PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Land as i32).cast());
+    class.links.mPhysicsModel = Some(pm::Kind::Land);
     let mut stats = UnitClassUpgrade::new(Some(id));
     stats.fields.mMaxVelocity = class.fields.mMaxVelocity;
     stats.fields.mAcceleration = 2.;

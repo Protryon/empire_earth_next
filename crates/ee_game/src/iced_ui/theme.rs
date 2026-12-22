@@ -291,7 +291,7 @@ impl SoundCache {
         }
         #[cfg(not(test))]
         {
-            let manager = crate::gamecpp::globals::sound_manager();
+            let manager = ee_audio::sound::managerobj::current();
             self.play_with(
                 manager.is_some(),
                 sound_path,

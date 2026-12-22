@@ -700,11 +700,13 @@ pub(crate) fn cem_differs_print(t: EeScreensShimText, name: EeScreensShimText) {
         formatted_text(fmt, &[PrintArg::Text(until_nul(name.bytes())), PrintArg::Text(until_nul(t.bytes()))]);
 }
 
-/// `EEShimOutC(out, gGameVersion)` (Empire Earth.cpp's C++ string; LLE/UI round 12: was EEScreens.cpp's shim).
+/// The game version's text, from the game this interface belongs to.
 pub(crate) fn gt_game_version(o: EeScreensShimOut) {
     #[cfg(not(test))]
     {
-        o.0.extend(gobj::GAME_VERSION.read().iter().copied());
+        let ui = crate::ui_runtime::ui_objects::ui();
+        let build = ui.map_or(crate::gamecpp::entry::UNSUMMED_IDENTITY, |ui| ui.owner.build_identity());
+        o.0.extend_from_slice(&build.version);
     }
     #[cfg(test)]
     let _ = o;
