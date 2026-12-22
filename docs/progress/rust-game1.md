@@ -56,7 +56,7 @@ For 6 there is a second cure on the physics side: a thread waiting for the gate 
 | `editor_selt_ffi.rs` `LoadHost::sleep`, the World | 1 ms in each pass |
 | `lobby_launch.rs` `pump`, `PHASE` | nothing now: the UI thread owns the launch, the `lobby-launch` thread answers by a channel |
 | `protocol_live.rs` and `lan_protocol_live.rs` `with` | nothing now: only the UI thread has the lobby services |
-| `lobby/shell.rs` `help_state`, `SHELL` | nothing now: the help file is read outside |
+| `lobby/shell.rs` `help_state`, `SHELL` | nothing now: the shell is the UI thread's |
 | the renderer, the graphics system | a frame, with the store (`frame_starting`), the lobby lock and `MAILBOX` taken inside. Nothing that holds the store or the lobby lock may ask for the graphics system |
 
 ### Nested, in one order everywhere it was read
@@ -97,9 +97,8 @@ UI = the UI thread, G = the graphics thread, P = the physics thread, F = the fix
 | `ACTIONS` | `commands/runtime.rs` | all | one push or pop | the posted queue stays (a message queue); undo and redo are UI state |
 | `SCROLL_VELOCITY_X`, `_Y` | `commands/game_actions.rs` | UI | - | stay: two numbers, no lock |
 | `OPEN`, `SHOWN` | `lobby/shell.rs` | UI, G | - | stay |
-| `SHELL` | `lobby/shell.rs` | UI, F | nothing | UI state |
+| `SHELL` | `lobby/shell.rs` | thread local, UI | - | done: no lock. It has `WIDTH` and `HEIGHT` now |
 | `LOCK` | `lobby/shell.rs` | UI, G | the game's scene, or its showing | keeps the lobby from opening in the middle of a scene; G can read `SHOWN` once a frame instead. Goes with `RECORDS`: both are in `render()` |
-| `WIDTH`, `HEIGHT` | `lobby/shell.rs` | UI | - | fields of the shell |
 | `LOBBY` | `lobby/lobby_form_ffi.rs` | thread local, UI | - | done: no lock |
 | `STRINGS` | `lobby/strings.rs` | any | - | stays: set once |
 | `DRIVER` | `sim_driver` | driver, UI, P | - | stays: set once. `FIRST` is a field of it now, and it has three locks fewer (`chosen`, `game_index`, `left_game`) |
@@ -158,3 +157,7 @@ The first counts, on `d4fec742cd`: 143, 59, 25, 46 for all of ee_game, and 37, 2
 3. `rts/graphics.rs` `RECORDS`, after rust-ops2's change to the graphics thread is in. The mouse's two and `TILE_SIZE` are done.
 4. The UI-only ones: `ui_host/scratch`, `ui15a_direct.rs`, the scroll velocity.
 5. In `gamecpp`, once it is free: the record locks, the actions' table.
+
+Taken back on 2026-12-22: 86db3c6c2a (the lobby form's state without a lock). EE-SIM's driver clicks the lobby from its
+own thread, which found the state empty there, so no headless game could start. It can come again once the driver's
+clicks run on the UI thread.
