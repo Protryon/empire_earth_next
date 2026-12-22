@@ -591,3 +591,66 @@ also compare two full games with the updated Lua host.
 On 549 and 560 all 21,088 ticks and 189,541 log lines
 matched after removing save notifications. Resuming the
 two saves reproduced 5,333 and 7,235 ticks respectively.
+
+## All 32 Low starts
+
+The [second table](classic_workforce_zoneother.csv) completes
+the earlier block on seeds 536–551. It includes four pilots
+that used the scheduled seat. Seeds 543 and 546 were played
+again in the other seat. The two sets of 16 have no games in
+common. Only the second set of seeds, 552–567, was new when
+the rule was selected. See the [job counts](classic_workforce_zoneother_labor.csv),
+[orders and receipts](classic_workforce_zoneother_trips.csv)
+and [spending](classic_workforce_zoneother_spend.csv).
+
+In 18 of the 32 pairs, every tick matched. In the other
+14, Classic issued 402 accepted orders for 320 workers.
+All 402 original walks intersected a recent evacuation
+circle. These workers still chose a tree close to a drop
+site. The changed rule additionally checked the trip to
+the tree from the worker's current position. The first
+windows last five minutes or until the common cutoff.
+Two of the 30 workers had only 99 seconds on seed 550.
+
+| Across both blocks | Ordinary tree | Nearby tree |
+| --- | ---: | ---: |
+| First batch returned wood before another order | 7/30 | 15/30 |
+| Wood returned before another order | 165 | 405 |
+| Any resource returned during those windows | 18/30 | 26/30 |
+| Same workers lost during those windows | 2 | 4 |
+| Town deposits in those windows | 42,383 | 43,144 |
+| Land combat deaths in those windows | 53 | 101 |
+| Wins / losses / time limits | 3 / 7 / 22 | 3 / 6 / 23 |
+| Bronze / Dark / Middle or later | 24 / 19 / 16 | 23 / 21 / 16 |
+| On-map losses before first delivery | 661 | 599 |
+| Land losses / killed by opponent | 3,498 / 2,873 | 3,532 / 2,948 |
+| Fishing boats / military / buildings lost | 490 / 5,094 / 1,856 | 496 / 5,111 / 1,805 |
+| Own / opposing army at cutoff | 1,404 / 2,067 | 1,482 / 1,974 |
+| Military exchange | +15,340 | +27,030 |
+| Deposits / excluding wood | 2,711,590 / 1,933,522 | 2,696,409 / 1,917,349 |
+| Opponent deposits | 3,227,163 | 3,242,987 |
+
+The first workers returned more wood on six maps and
+the same amount on the rest. The town gained 761 in
+deposits during the first windows, 675 of it wood. The
+48 additional combat deaths in town include at least 44
+outside the first batch, even counting all four nearby
+cutters who died as combat losses. That comparison alone
+cannot establish why other workers died.
+
+By the common cutoffs, 549 had saved 195 land citizens
+and 567 had lost 202 extra. On 539 ordinary Classic
+reached Bronze at 132:52 and the nearby rule was still
+in Copper at 150 minutes. On the 23 maps where both got
+to Bronze, it came earlier once, later three times and
+at the same time on 19. The larger army and better early
+deliveries justify keeping the experiment reproducible.
+The loss of nonwood production across eight towns and the
+missed Bronze on 539 leave the default unchanged.
+
+[Reproduction and build checks](CLASSIC_RESERVE_TESTS.md#completing-the-32-wood-comparisons)
+cover the additional games and a second update to Sim.
+Repeating 549, 555 and 560 on `2e1867c3c2` reproduced
+31,632 full-game tick samples and 255,235 log lines after
+excluding save notifications. All 18,112 continuation
+samples matched the corresponding full games.

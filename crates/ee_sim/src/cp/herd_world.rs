@@ -8,9 +8,9 @@
 #[cfg_attr(test, allow(dead_code))]
 mod k {
     pub(super) const MOVEMENT_SEA: u8 = 4;
-    pub(super) const TYPE_FISHING_BOAT_STONE: u32 = 0x6c;
-    pub(super) const TYPE_FISHING_BOAT_BRONZE: u32 = 0x6d;
-    pub(super) const TYPE_FISHING_BOAT_MODERN: u32 = 0xd3;
+    pub(super) const TYPE_FISHING_BOAT_STONE: u32 = ee_data::known::unit::S02_FISHING_BOAT_STONE as u32;
+    pub(super) const TYPE_FISHING_BOAT_BRONZE: u32 = ee_data::known::unit::S04_FISHING_BOAT_BRONZE as u32;
+    pub(super) const TYPE_FISHING_BOAT_MODERN: u32 = ee_data::known::unit::S11_FISHING_BOAT_MODERN as u32;
     pub(super) const CATEGORY_SUBMERGED_NAVAL: u32 = 0xa;
     pub(super) const CATEGORY_SEA_ANIMAL: u32 = 0x1b;
     pub(super) const ACTION_INITIAL_ATTACK_STATE: i64 = 2016;

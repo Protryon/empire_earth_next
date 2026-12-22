@@ -45,15 +45,15 @@ pub const EE_COMBAT_CLASS_PARATROOPER_BOMBER: u32 = 4;
 pub const EE_COMBAT_CLASS_MELEE: u32 = 8;
 
 // the constants the bodies compare with (ee/EEUnitClassIDs.h, ee/EEUnitAction.h, EEUnitClass.cpp)
-const TYPE_FLAMING_ARROW: u32 = 0x2d5;
-const TYPE_SP15_CAPITAL_SHIP: i32 = 0x2da;
+const TYPE_FLAMING_ARROW: u32 = ee_data::known::unit::FLAMING_ARROW as u32;
+const TYPE_SP15_CAPITAL_SHIP: i32 = ee_data::known::unit::SP15_CAPITAL_SHIP;
 #[cfg(test)]
-const TYPE_ROMAN_LEGIONNAIRE: u32 = 0x2dc;
-const TYPE_PILUM: u32 = 0x2e4;
-const TYPE_ICBM: u32 = 0x2ee;
-const TYPE_METEOR: u32 = 0x325;
-const TYPE_CAPITAL_SHIP_YAMATO: i32 = 0x33c;
-const TYPE_RES_FISH: u32 = 0x13b;
+const TYPE_ROMAN_LEGIONNAIRE: u32 = ee_data::known::unit::X04_ROMAN_LEGIONNAIRE as u32;
+const TYPE_PILUM: u32 = ee_data::known::unit::PILUM as u32;
+const TYPE_ICBM: u32 = ee_data::known::unit::CP_ICBM as u32;
+const TYPE_METEOR: u32 = ee_data::known::unit::METEOR as u32;
+const TYPE_CAPITAL_SHIP_YAMATO: i32 = ee_data::known::unit::X_CAPITAL_SHIP_YAMATO;
+const TYPE_RES_FISH: u32 = ee_data::known::unit::RES_FISH as u32;
 const CATEGORY_BUILDING: u32 = 2;
 #[cfg(test)]
 const CATEGORY_PROJECTILE: u32 = 9;

@@ -14,6 +14,7 @@
 use std::collections::BTreeMap;
 
 use ee_base::random::float_to_long;
+use ee_data::era::Era;
 
 use super::fields::EeCpFields;
 use super::place_host::{distance_squared, CitizenTarget, EeCpUnitInfo, Layout, PlaceHost, Tile, CP_NO_TILE};
@@ -22,8 +23,8 @@ use super::placement::{CP_MAP_ISLANDS, CP_MAP_PLANETS, CP_RESOURCE_GOLD, CP_RESO
 /// cbindgen:ignore
 pub(crate) mod names {
     pub(crate) const CP_RESOURCE_STONE: i32 = 4;
-    pub(crate) const CP_TYPE_FORAGE: i32 = 0x37;
-    pub(crate) const CP_TYPE_FISH: i32 = 0x13b;
+    pub(crate) const CP_TYPE_FORAGE: i32 = ee_data::known::unit::RES_FORAGE_BUSH;
+    pub(crate) const CP_TYPE_FISH: i32 = ee_data::known::unit::RES_FISH;
     pub(crate) const CP_AI_KIND_NONE: i32 = 0;
     pub(crate) const CP_TECH_NONE: i32 = 100000;
     pub(crate) const CP_CATEGORY_LAND_CITIZEN: i32 = 6;
@@ -35,18 +36,26 @@ pub(crate) mod names {
     pub(crate) const CP_BEHAVIOR_POP_OTHER: i32 = 92;
     #[cfg(not(test))]
     pub(crate) const CP_BEHAVIOR_POP_OWN: i32 = 93;
-    /// the epochs (`kTechEpoch*`)
-    pub(crate) const CP_EPOCH_BRONZE: i32 = 3;
-    pub(crate) const CP_EPOCH_DARK: i32 = 4;
-    pub(crate) const CP_EPOCH_MIDDLE: i32 = 5;
-    pub(crate) const CP_EPOCH_INDUSTRIAL: i32 = 8;
-    pub(crate) const CP_EPOCH_WW1: i32 = 9;
-    pub(crate) const CP_EPOCH_MODERN: i32 = 11;
-    pub(crate) const CP_EPOCH_DIGITAL: i32 = 12;
-    pub(crate) const CP_EPOCH_SPACE: i32 = 14;
     /// the obsolete unit types the retire cheat kills
-    pub(crate) const CP_RETIRED_TYPES: [i32; 17] =
-        [0xb, 0xe, 0x10, 0x11, 0x19, 0x36, 0x40, 0x60, 0x69, 0x6b, 0x8b, 0x8e, 0x90, 0x135, 0x137, 0x138, 0x170];
+    pub(crate) const CP_RETIRED_TYPES: [i32; 17] = [
+        ee_data::known::unit::ARCH06_CAVALRY_ARCHER,
+        ee_data::known::unit::GUN_SPEAR04_STONE_THROWER,
+        ee_data::known::unit::ARCH05_CROSS_BOW,
+        ee_data::known::unit::ARCH06_LONG_BOW,
+        ee_data::known::unit::INF04_PHALANX,
+        ee_data::known::unit::B_ARCHERY_RANGE,
+        ee_data::known::unit::B_STABLE,
+        ee_data::known::unit::INF05_PILUM,
+        ee_data::known::unit::GUN_SIEGE06_TREBUCHET,
+        ee_data::known::unit::GUN_SIEGE09_SERPENTINE_CANNON,
+        ee_data::known::unit::CAV06_KNIGHT,
+        ee_data::known::unit::GUN_CANNON09_BRONZE_CANNON,
+        ee_data::known::unit::GUN_SPEAR06_BALISTAE,
+        ee_data::known::unit::S09_ROYAL_GALLEON,
+        ee_data::known::unit::CAV07_CARABINEERS_GUN,
+        ee_data::known::unit::CAV09_IMPERIAL_CUIRASSIER_SWORD,
+        ee_data::known::unit::INF08_HALBERDIER,
+    ];
 }
 pub(crate) use names::*;
 
@@ -393,34 +402,34 @@ pub(crate) const CP_CIVILIZATIONS: [&str; 23] = [
 ];
 
 /// The civilizations that fit an epoch (indices into [`CP_CIVILIZATIONS`], in the original's order).
-pub fn civilizations(epoch: i32, waterless: bool, space: bool) -> Vec<usize> {
-    let e = epoch;
-    let within = |a: i32, b: i32| e >= a && e <= b;
+pub fn civilizations(era: Option<Era>, waterless: bool, space: bool) -> Vec<usize> {
+    use Era::{AtomicModern, Bronze, Dark, Digital, Industrial, Middle, Prehistoric, Space};
+    let within = |a: Era, b: Era| era.is_some_and(|e| e >= a && e <= b);
     let rules: [(bool, usize); 21] = [
-        (within(0, CP_EPOCH_BRONZE), 0),
-        (within(0, CP_EPOCH_DARK) && !waterless, 1),
-        (within(0, CP_EPOCH_DARK) && !waterless, 2),
-        (within(0, CP_EPOCH_DARK), 3),
-        (within(0, CP_EPOCH_DARK), 4),
-        (within(0, CP_EPOCH_MIDDLE), 5),
-        (within(CP_EPOCH_DARK, CP_EPOCH_INDUSTRIAL) && !waterless, 6),
-        (within(CP_EPOCH_DARK, CP_EPOCH_INDUSTRIAL), 7),
-        (within(CP_EPOCH_DARK, CP_EPOCH_INDUSTRIAL) && !waterless, 8),
-        (within(CP_EPOCH_DARK, CP_EPOCH_INDUSTRIAL), 9),
-        (within(CP_EPOCH_DARK, CP_EPOCH_INDUSTRIAL), 10),
-        (within(CP_EPOCH_DARK, CP_EPOCH_INDUSTRIAL), 11),
-        (within(CP_EPOCH_INDUSTRIAL, CP_EPOCH_SPACE) && !waterless, 12),
-        (within(CP_EPOCH_INDUSTRIAL, CP_EPOCH_SPACE), 13),
-        (within(CP_EPOCH_INDUSTRIAL, CP_EPOCH_SPACE), 14),
-        (within(CP_EPOCH_INDUSTRIAL, CP_EPOCH_SPACE) && !waterless, 15),
-        (within(CP_EPOCH_INDUSTRIAL, CP_EPOCH_SPACE), 16),
-        (within(CP_EPOCH_INDUSTRIAL, CP_EPOCH_SPACE), 17),
-        (within(CP_EPOCH_MODERN, CP_EPOCH_SPACE), 18),
-        (within(CP_EPOCH_MODERN, CP_EPOCH_SPACE), 19),
-        (within(CP_EPOCH_DIGITAL, CP_EPOCH_SPACE), 20),
+        (within(Prehistoric, Bronze), 0),
+        (within(Prehistoric, Dark) && !waterless, 1),
+        (within(Prehistoric, Dark) && !waterless, 2),
+        (within(Prehistoric, Dark), 3),
+        (within(Prehistoric, Dark), 4),
+        (within(Prehistoric, Middle), 5),
+        (within(Dark, Industrial) && !waterless, 6),
+        (within(Dark, Industrial), 7),
+        (within(Dark, Industrial) && !waterless, 8),
+        (within(Dark, Industrial), 9),
+        (within(Dark, Industrial), 10),
+        (within(Dark, Industrial), 11),
+        (within(Industrial, Space) && !waterless, 12),
+        (within(Industrial, Space), 13),
+        (within(Industrial, Space), 14),
+        (within(Industrial, Space) && !waterless, 15),
+        (within(Industrial, Space), 16),
+        (within(Industrial, Space), 17),
+        (within(AtomicModern, Space), 18),
+        (within(AtomicModern, Space), 19),
+        (within(Digital, Space), 20),
     ];
     let mut out: Vec<usize> = rules.iter().filter(|r| r.0).map(|r| r.1).collect();
-    if within(CP_EPOCH_DIGITAL, CP_EPOCH_SPACE) && space {
+    if within(Digital, Space) && space {
         out.push(21);
         out.push(22);
     }
@@ -439,14 +448,11 @@ pub fn named_civilization(name: &str) -> Option<&'static [u8]> {
 /// `ChooseCivilization`'s pick: a random fitting civilization (None: none, or no epoch).
 pub fn choose_civilization(
     random: &ee_base::random::RandomStream,
-    epoch: i32,
+    era: Option<Era>,
     waterless: bool,
     space: bool,
 ) -> Option<&'static [u8]> {
-    if epoch == CP_TECH_NONE {
-        return None;
-    }
-    let list = civilizations(epoch, waterless, space);
+    let list = civilizations(era, waterless, space);
     if list.is_empty() {
         return None;
     }
@@ -470,7 +476,7 @@ pub(super) fn retirement_targets(world: &crate::World, player: u64, seat: u32) -
     };
     let epoch = player.objects.mTechnologies.and_then(|id| world.tech().tree(id)).map_or(0, |t| t.mCurrentEpoch);
     if !player.ai_session().switches_for(world.data().clone()).cheat_on(u64::from(seat), difficulty, CP_CHEAT_RETIRE)
-        || epoch < CP_EPOCH_WW1
+        || world.tech().era(epoch) < Some(Era::AtomicWw1)
     {
         return Vec::new();
     }

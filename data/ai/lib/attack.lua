@@ -6,7 +6,7 @@
 --                             guard keeps at home), enemy (the target's player; default the nearest known town)
 --
 -- The rules and where they come from:
--- - [owner, research §4.4] no attack before `from_epoch` (the Copper Age).
+-- - [owner, research §4.4] no attack before `from_era` (the Copper Age).
 -- - [research §4.4] the windows: within `window_ms` of the own epoch advance (new units), or of a failed enemy
 --   attack (a raid of `repel_n`+ soldiers in the town's zone gone while the guard kept most of its strength).
 -- - [research §4.4, ageofai attack.lua's 130%] go at `go_odds` (1.3 x) of what is known at the target (lib.scout's
@@ -16,13 +16,14 @@
 --   gatherers away from the towers: lib.groups' raid), not attacked.
 -- - [lib.groups] the force fights as an attack or raid group: targets by priority, melee never at ships, the raid's
 --   flight at 1.5 x.
+local ERA = require("lib.era")
 local G = require("lib.groups")
 local SC = require("lib.scout")
 
 local M = {}
 
 M.opts = {
-    from_epoch = 2,        -- the Copper Age
+    from_era = ERA.copper,
     window_ms = 300000,    -- a window lasts this long
     repel_n = 5,           -- a raid this large gone from the zone ...
     repel_keep = 70,       -- ... while the guard kept this share of its strength: a failed attack
@@ -77,7 +78,7 @@ local function windows(view, mem, guard)
     local now = view.time
     if mem.att_epoch ~= view.epoch then
         mem.att_epoch = view.epoch
-        if view.epoch >= o.from_epoch then
+        if view.era >= o.from_era then
             mem.att_window = now + o.window_ms
             print(string.format("attack window epoch=%d until=%d", view.epoch, mem.att_window // 1000))
         end
@@ -101,7 +102,7 @@ local function windows(view, mem, guard)
         end
         mem.att_raid.last = now
     elseif mem.att_raid ~= nil and now - (mem.att_raid.last or now) >= 30000 then
-        if gs * 100 >= mem.att_raid.gs * o.repel_keep and view.epoch >= o.from_epoch then
+        if gs * 100 >= mem.att_raid.gs * o.repel_keep and view.era >= o.from_era then
             mem.att_window = now + o.window_ms
             print(string.format("attack window repelled guard=%d/%d", gs, mem.att_raid.gs))
         end

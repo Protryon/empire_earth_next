@@ -163,6 +163,9 @@ pub(super) fn tuning(
     t.all_managers = options.mResources == 5;
     t.epoch_start = options.mEpochStart;
     t.epoch_end = options.mEpochEnd;
+    t.era_start = w.tech().era_number(options.mEpochStart);
+    t.era_end = w.tech().era_number(options.mEpochEnd);
+    t.epoch_count = w.tech().epoch_count();
     t.space = map.is_some_and(|m| m.terrain.is_space_map());
     let kind = map.map_or(0, |m| m.fields.mMapCharacteristics);
 

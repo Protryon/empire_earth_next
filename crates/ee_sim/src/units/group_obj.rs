@@ -820,9 +820,9 @@ const OK: i32 = 0;
 /// `kActionIdle`
 const ACTION_IDLE: i32 = 5000;
 /// `kUnitTypeS10NavalMine`, `kUnitTypeAirport`, `kUnitTypeSpaceDock`
-const TYPE_NAVAL_MINE: i64 = 0x182;
-const TYPE_AIRPORT: i64 = 0x42;
-const TYPE_SPACE_DOCK: i64 = 0x2d8;
+const TYPE_NAVAL_MINE: i64 = ee_data::known::unit::S10_NAVAL_MINE as i64;
+const TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
+const TYPE_SPACE_DOCK: i64 = ee_data::known::unit::B_SPACE_DOCK as i64;
 /// `kUnitCategoryBuilding`, `kUnitCategoryAirplane`, `kUnitCategoryPlanetSpaceship`
 const CATEGORY_BUILDING: i64 = 2;
 const CATEGORY_AIRPLANE: i64 = 3;
