@@ -690,11 +690,16 @@ impl Content {
         if r.never && v.text.as_ref() == b"never" {
             return Ok(self.get_index(target)?.keys.len() as u32); // the target's count: no row
         }
+        if r.from_one && v.text.as_ref() == b"none" {
+            return Ok(0);
+        }
+        let first = i64::from(r.from_one);
         if text::is_id(&v.text) {
             let idx = self.get_index(target)?;
             let Some(&key) = idx.keys.get(&v.text[..]) else {
                 fail!(where_, ": ", field, ": '", &v.text, "' is not an id of ", r.table);
             };
+            let key = key + first;
             let (lo, hi) = int_limits(ty);
             if key < lo || key > hi {
                 fail!(where_, ": ", field, ": '", &v.text, "' is key ", key, ", out of range");
@@ -704,7 +709,7 @@ impl Content {
         let n = parse_int(&v.text, ty).map_err(|e| Failure::new(msg!(where_, ": ", field, ": ", &e.text)))?;
         let none = r.none.iter().any(|&x| x as i64 == n);
         let idx = self.get_index(target)?;
-        if !none && (-2147483648..=2147483647).contains(&n) && idx.ids.contains_key(&n) {
+        if !none && (-2147483648..=2147483647).contains(&n) && idx.ids.contains_key(&(n - first)) {
             fail!(where_, ": ", field, ": ", &v.text, " names a row of ", r.table, ": write its id");
         }
         Ok(n as u32)
@@ -951,7 +956,7 @@ impl Content {
         let f = t.find_field(t.epoch_flags.expect("flags")).expect("the field is in the record");
         let key = t.epoch_key.expect("the epoch key");
         let layout = self.get_layout()?;
-        let self_ref = Ref { field: key, table: t.name, none: &[], never: false };
+        let self_ref = Ref { field: key, table: t.name, none: &[], never: false, from_one: false };
         for k in 0..layout.blocks.len().min(f.count as usize) {
             let v = layout.epoch(k).find(key.as_bytes());
             let where_ = At { what: "epochs", line: layout.blocks[k].line };

@@ -484,7 +484,7 @@ pub(crate) fn editor_slot(
             0
         }),
         Slot::Close => EDITORS.dispatch(world.key().get(), |editor| {
-            stage::close(&mut Stage, &editor.session.camera, sim_world);
+            stage::close(&mut Stage, &editor.owner.camera, sim_world);
             0
         }),
         Slot::CopyData => EDITORS.dispatch(world.key().get(), |editor| {

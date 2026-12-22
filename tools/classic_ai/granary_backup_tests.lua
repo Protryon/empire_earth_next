@@ -1,5 +1,7 @@
 -- From the repository root. Optional first argument is a Classic module directory.
 -- Run the real demand calculation, building queue and budget against a small map.
+package.path = "data/ai/?.lua;" .. package.path
+local ERA = require("lib.era")
 local root = arg[1] or "data/ai/classic_lua"
 local function load_classic(name)
     local module = dofile(root .. "/" .. name .. ".lua")
@@ -53,8 +55,8 @@ function ai.build(ids, kind, x, y)
     return "ok"
 end
 local function setup()
-    view = {time=100000, town_x=40, town_y=40, epoch=2, stock={food=0, wood=212, stone=0, gold=0, iron=0}}
-    memory = {cp={}, t={waterless=true, personality={claim_range=true, demand_split=true,
+    view = {time=100000, town_x=40, town_y=40, epoch=2, era=ERA.copper, stock={food=0, wood=212, stone=0, gold=0, iron=0}}
+    memory = {cp={}, t={epoch_count=ERA.space + 1, waterless=true, personality={claim_range=true, demand_split=true,
         floor_k={food=0, wood=0, stone=0, gold=0, iron=0}}}}
     rm = R.state(memory)
     rm.init, rm.next_assign, rm.next_check = true, 9999999, 9999999
@@ -136,7 +138,7 @@ end
 
 for _, prevent in ipairs({
     function() memory.t.deathmatch = true end,
-    function() view.epoch = 1 end,
+    function() view.epoch, view.era = 1, ERA.stone end,
     function() rm.uses_fishing = true end,
     function() view.stock.food = 750 end,
     function() vacancies = {1} end,

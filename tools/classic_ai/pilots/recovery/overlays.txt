@@ -263,3 +263,14 @@ firstwood sidewood resource@27006e662e +
 zonewood sidewood +
 zonemark zonewood +
 homewood zonewood +
+lookout - civ@35804a1427
+overlap lookout build@27006e662e +
+rampart lookout +
+bastion overlap +rampart
+redoubt bastion +
+bulwark - civ@d9be0b9dab build@ffa9bb8ac1
+citadel bulwark +
+foundation - build@ffa9bb8ac1
+keepstone bulwark +
+eraspace - build@f1ac24a243
+erarange eraspace civ@f1ac24a243

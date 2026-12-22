@@ -1,6 +1,7 @@
 //! Format gameplay notices using the receiving game's localized strings.
 use super::WorldCell;
-use ee_sim::world::{outputs::Acquired, ui_posts::ChatMessage};
+use crate::ui_runtime::ui_posts::ChatMessage;
+use ee_sim::world::outputs::Acquired;
 
 /// `sprintf(out, format, text)` for a format of `%s` and `%%` conversions (each `%s` takes `text`).
 fn format_result(format: &[u8], text: &[u8]) -> Vec<u8> {
@@ -102,9 +103,8 @@ impl WorldCell {
         let reason = resource(if won { VICTORIOUS } else { DEFEATED });
         let title = resource(GAME);
         let line = format_result(&reason, name);
-        let shared = self.shared();
-        let message = ChatMessage::announcement(shared.ui.chat_time(), [1.0; 3], &title, &line);
-        shared.ui.post_chat(message);
+        let message = ChatMessage::announcement(self.ui.chat_time(), [1.0; 3], &title, &line);
+        self.ui.post_chat(message);
     }
 
     pub(super) fn announce_adaptation(&self, colour: [f32; 3], name: &[u8], acquired: Acquired) {
@@ -116,13 +116,12 @@ impl WorldCell {
             Acquired::Unknown => Vec::new(),
         };
         let text = adaptation_message(&resource(32900).unwrap_or_default(), &label);
-        let shared = self.shared();
-        shared.ui.post_chat(ChatMessage::announcement(shared.ui.chat_time(), colour, name, &text));
+        self.ui.post_chat(ChatMessage::announcement(self.ui.chat_time(), colour, name, &text));
     }
 
     pub(super) fn announce_insurance(&self, colour: [f32; 3], resource: i64, shown: i32) {
         let text = insurance_text(resource, shown.into());
-        self.shared().ui.post_chat(ChatMessage::insurance(colour, text.strip_suffix(&[0]).unwrap_or(&text)));
+        self.ui.post_chat(ChatMessage::insurance(colour, text.strip_suffix(&[0]).unwrap_or(&text)));
     }
 }
 

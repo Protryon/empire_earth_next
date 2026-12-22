@@ -86,6 +86,7 @@ pub const FIXED: &[Fixed] = &[
             vec![b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\x40\0\0\0\x40\0\x08\x06\0\0\0\0\0\0\0\0\0\0\x10IDAT".to_vec()]
         },
     },
+    Fixed { id: "jpeg-dimensions", target: "jpeg", inputs: || vec![large_jpeg()] },
     Fixed { id: "quoted-delete", target: "numbers", inputs: || vec![b"\x7f".to_vec()] },
     Fixed { id: "table-row-number", target: "db_tables", inputs: || vec![far_row()] },
     Fixed { id: "archive-offset-overflow", target: "archive", inputs: || vec![long_member()] },
@@ -190,6 +191,15 @@ fn far_row() -> Vec<u8> {
     let seed = seeds.iter().find(|s| s[1..].starts_with(b"#eedata dbterrain\n")).expect("dbterrain");
     let text = String::from_utf8(seed.clone()).expect("a small index, then text");
     text.replacen("\n0,", "\n4000000,", 1).into_bytes()
+}
+
+/// The first JPEG seed, its frame header changed from 21 x 18 to 12,000 x 12,000 pixels.
+fn large_jpeg() -> Vec<u8> {
+    let mut data = crate::seeds::jpeg().swap_remove(0);
+    let size = [0, 18, 0, 21];
+    let at = data.windows(4).position(|bytes| bytes == size).expect("the frame's size");
+    data[at..at + 4].copy_from_slice(&[0x2e, 0xe0, 0x2e, 0xe0]);
+    data
 }
 
 /// The seed with an `EE_model` extension, some of its text replaced.

@@ -72,6 +72,7 @@
 --
 -- COST: one look a 5 s, one building a look, the census of its buildings and the territory list cached; the searches are
 -- the engine's (ai.find_site, ai.can_place) or a ring of 8 tiles round a granary; nobody scans all units every step.
+local ERA = require("lib.era")
 local V = require("lib.view")
 local S = require("ageofai.settings")
 local P = require("ageofai.priority")   -- [priority.c] the list every spender asks
@@ -128,7 +129,7 @@ local BD_NO_SITE_MS = 300000 -- a type the placement refused waits this long ...
 local BD_DROP_TRIES = 3      -- ... and after this many tries is dropped ...
 local BD_DROP_MS = 600000    -- ... for this long (upstream retry_dropped: 2 minutes, 5 tries)
 
-local FARM_EPOCH = 2
+local FARM_ERA = ERA.copper
 local FAMILY_ANIMAL, FAMILY_FISH = 0x11, 0x12   -- ai.class(...).family (verbs.lua's constants)
 local TOWER_CLASSES = {"b_guard_tower_paleo", "b_guard_tower_copper", "b_guard_tower_bronze", "b_guard_tower_middle",
                        "b_guard_tower_imperial", "b_guard_tower_ww1", "b_guard_tower_digital", "b_guard_tower_space"}
@@ -695,7 +696,7 @@ end
 
 local function lay_granary(ctx)
     local C, view, B = ctx.C, ctx.view, ctx.B
-    if view.epoch < FARM_EPOCH or not S.more_granaries or V.cost(view, "b_granary") == nil then
+    if view.era < FARM_ERA or not S.more_granaries or V.cost(view, "b_granary") == nil then
         return nil
     end
     if C.open_kind[1] > 0 or C.open_fields > 0 or fields_due(C) > 0 or #C.granaries >= BD_GRANARIES
@@ -955,7 +956,7 @@ end
 local function lay_herd(ctx)
     local view, B = ctx.view, ctx.B
     local keep = herd_keep()
-    if keep == nil or view.epoch >= FARM_EPOCH or not food_short(ctx) or V.cost(view, "b_settlement") == nil
+    if keep == nil or view.era >= FARM_ERA or not food_short(ctx) or V.cost(view, "b_settlement") == nil
             or ctx.C.open_kind[2] > 0 or (B.herd_t ~= nil and ctx.now - B.herd_t < BD_HERD_EVERY) then
         return nil
     end
@@ -1004,7 +1005,7 @@ end
 
 local function lay_forest(ctx)
     local view, B = ctx.view, ctx.B
-    if not S.forest_across or not S.expand_across or view.epoch < FARM_EPOCH
+    if not S.forest_across or not S.expand_across or view.era < FARM_ERA
             or (view.idle or 0) < BD_FOREST_IDLE or V.cost(view, "b_settlement") == nil or ctx.C.open_kind[2] > 0
             or (B.forest_t ~= nil and ctx.now - B.forest_t < BD_FOREST_EVERY)
             or (B.laid[2] ~= nil and ctx.now - B.laid[2].t < BD_WAIT) then

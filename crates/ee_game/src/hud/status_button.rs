@@ -98,7 +98,7 @@ pub trait ButtonHost {
     fn node_calamity(&mut self, world: &World) -> u32;
     /// The power the node's calamity costs.
     fn node_calamity_cost(&mut self, world: &World) -> i64;
-    fn calamity_cost(&mut self, calamity: u32) -> i32;
+    fn calamity_cost(&mut self, calamity: u32, world: &World) -> i32;
 
     // the class at a table index
     fn class_present(&mut self, class: i64, world: &World) -> bool;
@@ -360,7 +360,7 @@ pub fn copy_data(h: &mut impl ButtonHost, world: &mut World) {
         let calamity = h.node_calamity(world);
         let is_calamity = command_panel::tech_is_calamity(kind, calamity);
         if is_calamity {
-            facts.calamity_cost = h.calamity_cost(calamity);
+            facts.calamity_cost = h.calamity_cost(calamity, world);
         }
         command_panel::tech_test(is_calamity, facts.calamity_cost)
     };

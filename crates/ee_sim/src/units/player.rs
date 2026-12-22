@@ -197,9 +197,7 @@ pub trait PlayerHost {
     }
     #[cfg(test)]
     fn refresh_group(&mut self) {
-        if let Some(ui) = self.live().read(GroupRefresh) {
-            ui.refresh_group();
-        }
+        self.live().owner.update(|world| crate::world::ui_posts::UiPost::RefreshGroup.queue(world));
     }
     #[cfg(test)]
     fn foundation(&mut self, unit: u64) -> bool {
@@ -870,12 +868,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                 match PlayerEdit::run(self.h.live().owner, *player, |edit| edit.advance(unit_type), sim_world) {
                     improvement::Advance::Missing => false,
                     improvement::Advance::Empty => true,
-                    improvement::Advance::Started(ui) => {
-                        if let Some(ui) = ui {
-                            ui.refresh_group();
-                        }
-                        false
-                    }
+                    improvement::Advance::Started => false,
                 }
             }
             #[cfg(test)]
@@ -965,7 +958,6 @@ pub struct PlayState {
     pub game_screen: bool,
     pub clearing: bool,
     pub shutdown: bool,
-    pub interface: bool,
 }
 
 pub(super) struct CurrentPlay;
@@ -978,17 +970,7 @@ impl PlayerQuery for CurrentPlay {
             game_screen: view.as_ref().is_some_and(|w| w.game_screen_active()),
             clearing: view.as_ref().is_some_and(|w| w.clearing()),
             shutdown: world.shared.shutting_down(),
-            interface: world.shared.ui.current().is_some(),
         }
-    }
-}
-
-/// Hold only the endpoint while posting, never a world borrow.
-struct GroupRefresh;
-impl PlayerQuery for GroupRefresh {
-    type Output = Option<std::sync::Arc<crate::world::ui_posts::UiPosts>>;
-    fn read(self, world: &crate::World, _: u64) -> Self::Output {
-        world.shared.ui.current()
     }
 }
 
@@ -1038,14 +1020,6 @@ fn player_presentations_follow_their_own_world() {
     use std::sync::Arc;
     let first = crate::World::new();
     let second = crate::World::new();
-    let ui = Arc::new(crate::world::ui_posts::UiPosts::new(None));
-    first.shared.ui.register(&ui);
-    assert!(CurrentPlay.read(&first, 0).interface);
-    assert!(!CurrentPlay.read(&second, 0).interface);
-    assert!(Arc::ptr_eq(&GroupRefresh.read(&first, 0).unwrap(), &ui));
-    assert!(GroupRefresh.read(&second, 0).is_none());
-    first.shared.ui.unregister(&ui);
-    assert!(GroupRefresh.read(&first, 0).is_none());
     assert!(Arc::ptr_eq(&PlayerSounds.read(&first, 0), &first.shared.sounds));
     assert!(!Arc::ptr_eq(&PlayerSounds.read(&first, 0), &second.shared.sounds));
 }

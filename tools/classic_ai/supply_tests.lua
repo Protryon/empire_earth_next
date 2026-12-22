@@ -1,5 +1,7 @@
 -- Run from the repository root with Lua 5.5. The snapshot must leave
 -- the job search and its rate-limited warning untouched.
+package.path = "data/ai/?.lua;" .. package.path
+local ERA = require("lib.era")
 package.loaded["classic_lua.tune"] = {C = {farm = "farm"}, b = function(_, k)
     assert(k == "mining_limit")
     return 6
@@ -7,7 +9,7 @@ end}
 local busy = false
 package.loaded["lib.groups"] = {over_share = function() return busy end}
 local R = dofile("data/ai/classic_lua/resource.lua")
-local view = {town_x=30, town_y=30, time=61000, epoch=2}
+local view = {town_x=30, town_y=30, time=61000, epoch=2, era=ERA.copper}
 local rm = {danger={{x=50,y=80}}, lists={idle={1,2}, food={3}, wood={4}, iron={5}, gold={}, stone={}},
     wanted={food=1, wood=1, iron=1, gold=1, stone=0},
     centres={{active=true, u={11,12,13,14,15,16,17,18,19,20,21,22}}, {active=false, u={23}}}}
@@ -49,9 +51,9 @@ print = function(line) out[#out+1] = line end
 R.begin_step(view)
 busy = true
 R.supply(view, memory)
-busy, view.epoch = false, 1
+busy, view.epoch, view.era = false, 1, ERA.stone
 R.supply(view, memory)
-view.epoch, memory.t.deathmatch = 2, true
+view.epoch, view.era, memory.t.deathmatch = 2, ERA.copper, true
 R.supply(view, memory)
 memory.t.deathmatch = false
 assert(#out == 0)

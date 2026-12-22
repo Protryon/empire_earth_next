@@ -6,9 +6,9 @@
 use crate::ids::{GoalId, UnitClassHandle};
 use crate::units::{uc_body::*, unit_queries::UnitQueries};
 
-const UNIT_TYPE_CP_MISSILE_BASE: u32 = 0x2ed;
-const UNIT_TYPE_AIRPORT: i64 = 0x42;
-const UNIT_TYPE_NAVY_YARD: u32 = 0x41;
+const UNIT_TYPE_CP_MISSILE_BASE: u32 = ee_data::known::unit::CP_MISSILE_BASE as u32;
+const UNIT_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
+const UNIT_TYPE_NAVY_YARD: u32 = ee_data::known::unit::B_NAVY_YARD as u32;
 const CATEGORY_MISSILE: i64 = 0xc;
 const CATEGORY_PROJECTILE: i64 = 9;
 const CATEGORY_LAND_CITIZEN: i64 = 6;

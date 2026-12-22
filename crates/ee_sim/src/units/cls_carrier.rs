@@ -27,7 +27,7 @@ use ee_base::math::um::{lrintf, um_arctan2, um_cos, um_sin, um_tan};
 mod k {
     pub const ACTION_TAKEOFF: i32 = 1000;
     pub const ACTION_BRAKE: i32 = 1014;
-    pub const TYPE_SP15_SPACE_FIGHTER: u64 = 0x2f6;
+    pub const TYPE_SP15_SPACE_FIGHTER: u64 = ee_data::known::unit::SP15_SPACE_FIGHTER as u64;
     #[allow(clippy::approx_constant)] // the original's constant (0x447040)
     pub const LANDABLE_ANGLE: f32 = 0.523_598_8;
     pub const HALF_PI: f32 = 1.570_796_4;

@@ -15,6 +15,7 @@ ee_models = { path = "../ee_models", features = ["gltf"] }
 ee_net = { path = "../ee_net" }
 ee_net_tcp = { path = "../ee_net_tcp" }
 ee_sim = { path = "../ee_sim" }
+jpeg-encoder = "0.7.1" # the JPEG seeds
 serde = "1.0.229"
 serde_json = "1.0.143"
 

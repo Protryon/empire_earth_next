@@ -129,18 +129,18 @@ fn replays_the_golden() {
 
 /// A host that records the calls; every action undoable.
 #[derive(Default)]
-struct Record(Vec<(u32, Action)>, Vec<(usize, MinimapAction)>, Vec<(usize, LobbyTransition)>, Vec<f32>);
+struct Record(Vec<(u32, Action)>, Vec<(usize, MinimapAction)>, Vec<(usize, LobbyTransition)>, Vec<bool>);
 
 impl ActionHost for Record {
     fn lobby(&mut self, action: LobbyTransition, _sim_world: &ee_sim::World) {
         self.2.push((self.0.len(), action));
     }
     fn minimap(&mut self, action: MinimapAction, session: &SharedWorld, _sim_world: &mut ee_sim::World) {
-        self.3.push(session.camera.zoom());
+        self.3.push(session.camera.free());
         self.1.push((self.0.len(), action));
     }
     fn run(&mut self, action: Action, session: &SharedWorld, _: &mut ee_sim::World) {
-        self.3.push(session.camera.zoom());
+        self.3.push(session.camera.free());
         self.call(EE_SCREENS_ACTION_RUN, action);
     }
     fn retain(&mut self, action: Action) {
@@ -176,14 +176,13 @@ fn minimap_and_game_actions_read_the_dispatch_session_including_redo() {
     let mut host = Record::default();
     let first = SharedWorld::default();
     let second = SharedWorld::default();
-    first.camera.set_zoom(0.25);
-    second.camera.set_zoom(0.75);
+    second.camera.set_free(true);
     actions.post_minimap(MinimapAction::Camera(Ge2DPoint { x: 1., y: 2. }));
     actions.post(&mut host, 5);
     actions.process(&mut host, crate::sim_world::cell(), &first, sim_world);
     assert_eq!(actions.undo(&mut host, sim_world), 0);
     assert_eq!(actions.redo(&mut host, &second, sim_world), 0);
-    assert_eq!(host.3, [0.25, 0.25, 0.75]);
+    assert_eq!(host.3, [false, false, true]);
 }
 
 #[test]

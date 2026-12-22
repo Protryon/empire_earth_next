@@ -219,3 +219,45 @@ path = "fuzz_targets/relay_frame.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "commands"
+path = "fuzz_targets/commands.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "save_effects"
+path = "fuzz_targets/save_effects.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ai_blocks"
+path = "fuzz_targets/ai_blocks.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "input_batches"
+path = "fuzz_targets/input_batches.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "match_archive"
+path = "fuzz_targets/match_archive.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "jpeg"
+path = "fuzz_targets/jpeg.rs"
+test = false
+doc = false
+bench = false

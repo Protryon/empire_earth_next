@@ -50,12 +50,12 @@ const ACTION_OPENING: u32 = 15002;
 const ACTION_CLOSING: u32 = 15003;
 /// `kGoalHealUnit` (ee/EEUnitGoal.h; the twelfth round's 13 was wrong: a land medic never worked its heal goal)
 const GOAL_HEAL_UNIT: i32 = 15;
-const UNIT_TYPE_HOUSE: u32 = 0x25;
-const UNIT_TYPE_CAPITOL: u32 = 0x29;
-const UNIT_TYPE_RES_FISH: u32 = 0x13b;
-const UNIT_TYPE_CP_MISSILE_BASE: u32 = 0x2ed;
-const UNIT_TYPE_TELEPORTER: u32 = 0x313;
-const UNIT_TYPE_ROBOTIC_FARM: u32 = 0x33a;
+const UNIT_TYPE_HOUSE: u32 = ee_data::known::unit::B_HOUSE as u32;
+const UNIT_TYPE_CAPITOL: u32 = ee_data::known::unit::B_CAPITOL as u32;
+const UNIT_TYPE_RES_FISH: u32 = ee_data::known::unit::RES_FISH as u32;
+const UNIT_TYPE_CP_MISSILE_BASE: u32 = ee_data::known::unit::CP_MISSILE_BASE as u32;
+const UNIT_TYPE_TELEPORTER: u32 = ee_data::known::unit::B_TELEPORTER as u32;
+const UNIT_TYPE_ROBOTIC_FARM: u32 = ee_data::known::unit::B_ROBOTIC_FARM as u32;
 const FAMILY_WALLS: u32 = 0x2c;
 const RESOURCE_FOOD: i32 = 2;
 /// the flight state 5 (`mCurrentPhysicsOrder`), which the flight state machine enters and leaves at once

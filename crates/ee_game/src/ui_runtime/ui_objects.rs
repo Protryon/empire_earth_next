@@ -4,12 +4,12 @@
 
 #![allow(non_snake_case)]
 
+use super::ui_posts::UiPosts;
 use super::world_form::FormKey;
 use crate::menu::dialog::request::Answer;
 use ee_base::ts::{Event, MessageThread};
 use ee_data::keys::KeyIssuer;
 use ee_sim::scenario::elements::EESMDialogMessage;
-use ee_sim::world::ui_posts::UiPosts;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
@@ -29,8 +29,8 @@ pub struct EeScreensUiManagerFields {
     pub mU138: u32,
     _reserved_editor: u8,
     mB13D: AtomicBool,
-    /// Set by StartScenarioEditor, cleared by the main menu and shared with the simulation.
-    mInScenarioEditor: Arc<AtomicBool>,
+    /// Set by StartScenarioEditor, cleared by the main menu. The World has a copy (`World::editor`).
+    mInScenarioEditor: AtomicBool,
     pub(crate) owner: &'static crate::sim_world::WorldCell,
     /// Session that owns this manager's editor flag and the HUD opened during construction.
     pub(crate) session: Arc<ee_sim::world::game_hooks::SharedWorld>,
@@ -48,8 +48,9 @@ impl EeScreensUiManagerFields {
         self.ready.store(true, Ordering::Release);
     }
 
-    pub(crate) fn set_in_editor(&self, active: bool) {
+    pub(crate) fn set_in_editor(&self, active: bool, sim_world: &mut ee_sim::World) {
         self.mInScenarioEditor.store(active, Ordering::Release);
+        sim_world.editor.active = active;
     }
 
     pub(crate) fn editor_form(&self) -> Option<FormKey> {
@@ -377,20 +378,23 @@ impl ManagerRegistry {
         self.live.owner().filter(|owner| owner.key == key)
     }
 
-    fn install(&self, make: impl FnOnce(ManagerKey) -> EeScreensUiManagerFields) -> Arc<EeScreensUiManagerFields> {
+    fn install(
+        &self,
+        make: impl FnOnce(ManagerKey) -> EeScreensUiManagerFields,
+        sim_world: &mut ee_sim::World,
+    ) -> Arc<EeScreensUiManagerFields> {
         let key = self.keys.lock().unwrap_or_else(|e| e.into_inner()).issue();
         let owner = Arc::new(make(key));
-        let old = {
-            let mut manager = self.live.0.write().unwrap_or_else(|e| e.into_inner());
-            owner.session.editor.mode.register(&owner.mInScenarioEditor);
-            manager.replace(owner.clone())
-        };
+        sim_world.editor.active = false;
+        let old = self.live.0.write().unwrap_or_else(|e| e.into_inner()).replace(owner.clone());
         drop(old);
         owner
     }
 
-    fn detach(&self, rec: &EeScreensUiManagerFields) {
-        rec.session.editor.mode.unregister(&rec.mInScenarioEditor);
+    fn detach(&self, rec: &EeScreensUiManagerFields, sim_world: &mut ee_sim::World) {
+        if self.live.matching(rec).is_some() {
+            sim_world.editor.active = false;
+        }
         self.live.forget(rec);
     }
 }
@@ -399,22 +403,23 @@ impl ManagerRegistry {
 pub(super) fn new_manager(
     owner: &'static crate::sim_world::WorldCell,
     session: Arc<ee_sim::world::game_hooks::SharedWorld>,
+    sim_world: &mut ee_sim::World,
 ) -> Arc<EeScreensUiManagerFields> {
-    MANAGER.install(|key| EeScreensUiManagerFields::new(key, owner, session))
+    MANAGER.install(|key| EeScreensUiManagerFields::new(key, owner, session), sim_world)
 }
 
 /// The game keeps its own reference until form teardown returns. Reentrant
 /// callbacks must not unregister a manager installed in the meantime.
 #[cfg(not(test))]
-pub(super) fn forget_manager(rec: &EeScreensUiManagerFields) {
+pub(super) fn forget_manager(rec: &EeScreensUiManagerFields, sim_world: &mut ee_sim::World) {
     rec.mMainGameForm.store(0, Ordering::Release);
     crate::iced_ui::drop_form_managers();
-    MANAGER.detach(rec);
+    MANAGER.detach(rec, sim_world);
 }
 
-pub(crate) fn set_forms(rec: &EeScreensUiManagerFields, main_game: Option<FormKey>) {
+pub(crate) fn set_forms(rec: &EeScreensUiManagerFields, main_game: Option<FormKey>, sim_world: &mut ee_sim::World) {
     rec.mMainGameForm.store(FormKey::word(main_game), Ordering::Release);
-    rec.set_in_editor(false);
+    rec.set_in_editor(false, sim_world);
     rec.set_editor_form(None);
     rec.reset_b13d();
 }
@@ -582,27 +587,25 @@ mod tests {
     #[test]
     fn manager_forms_and_registry() {
         let registry = ManagerRegistry::new();
-        let m = registry.install(|key| EeScreensUiManagerFields {
-            mU138: 7,
-            ..EeScreensUiManagerFields::new(key, crate::sim_world::cell(), Default::default())
-        });
+        let world = &mut ee_sim::World::new();
+        let new = |key| EeScreensUiManagerFields::new(key, crate::sim_world::cell(), Default::default());
+        let m = registry.install(|key| EeScreensUiManagerFields { mU138: 7, ..new(key) }, world);
         assert!(std::ptr::eq(m.owner, crate::sim_world::cell()));
-        m.set_in_editor(true);
+        m.set_in_editor(true, world);
         m.set_editor_form(FormKey::from_word(0x30));
         m.mB13D.store(true, Ordering::Release);
-        set_forms(&m, FormKey::from_word(0x20));
+        set_forms(&m, FormKey::from_word(0x20), world);
         assert_eq!(m.mMainGameForm.load(Ordering::Acquire), 0x20);
         assert!(!m.mInScenarioEditor.load(Ordering::Acquire));
         assert!(!m.mB13D.load(Ordering::Acquire));
         assert!(m.editor_form().is_none());
-        m.set_in_editor(true);
-        assert!(m.session.editor.in_editor());
-        let replacement =
-            registry.install(|key| EeScreensUiManagerFields::new(key, crate::sim_world::cell(), Default::default()));
-        replacement.set_in_editor(true);
-        registry.detach(&m);
-        assert!(!m.session.editor.in_editor());
-        assert!(replacement.session.editor.in_editor());
+        m.set_in_editor(true, world);
+        assert!(world.editor.active);
+        let replacement = registry.install(new, world);
+        assert!(!world.editor.active);
+        replacement.set_in_editor(true, world);
+        registry.detach(&m, world);
+        assert!(world.editor.active);
         assert!(registry.live.matching(&m).is_none());
         assert!(registry.live.matching(&replacement).is_some());
         assert!(registry.keyed(m.key()).is_none());

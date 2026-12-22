@@ -179,7 +179,7 @@ fn check_object(
             // A location spell aimed at an object still prepares the group.
             // object_order then skips the cast. Unit casts require the caster's tech nodes.
             let key = ClassKey::Index(e.mTaskAction - 6);
-            let class = world.shared.environment.calamities.class(key).ok_or(unsupported)?;
+            let class = world.calamity_classes.class(key).ok_or(unsupported)?;
             if class.handle == 0 || target_kind(class.kind) != EE_CALAMITY_TARGET_LOCATION {
                 return Err(unsupported);
             }
@@ -436,8 +436,7 @@ fn check_placement(
         use crate::tech::{calamity_class::ClassKey, calamity_update::kind};
         // Row zero draws a random class, which can require other systems.
         // Do not consume that draw until all possible classes are supported.
-        let db = &world.shared.environment.calamities;
-        let class = db.class(ClassKey::Index(e.mPlacedEffect)).ok_or(unsupported)?;
+        let class = world.calamity_classes.class(ClassKey::Index(e.mPlacedEffect)).ok_or(unsupported)?;
         if e.mPlacedEffect == 0
             || !matches!(class.kind, kind::PLAGUE | kind::LEPROSY)
             || class.handle == 0
@@ -1040,7 +1039,6 @@ impl EffectCall {
                     offline: Some(trigger),
                     owner: Some(_owner),
                     shared: Some(shared),
-                    calamities: Some(&shared.environment.calamities),
                     recording: Some(&shared.recording),
                     ..Default::default()
                 };

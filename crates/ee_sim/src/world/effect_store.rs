@@ -471,8 +471,8 @@ impl IconFrame {
             let group = world.groups().get_raw(group)?;
             let has = |ty: u32| group.type_counts.contains_key(&i64::from(ty));
             // Town centers and capitols share a selection.
-            const TOWN: u32 = 0x23;
-            const CAPITOL: u32 = 0x29;
+            const TOWN: u32 = ee_data::known::unit::B_TOWN_CENTER as u32;
+            const CAPITOL: u32 = ee_data::known::unit::B_CAPITOL as u32;
             Some(has(kind) || (matches!(kind, TOWN | CAPITOL) && (has(TOWN) || has(CAPITOL))))
         }
 

@@ -2,6 +2,8 @@
 -- lookup are stubbed. Use the production Classic modules.
 local base = "data/ai/classic_lua/"
 local modules, ai, units, records, classes, tech = {}, {}, {}, {}, {}, {}
+local ERA = dofile("data/ai/lib/era.lua")
+modules["lib.era"] = ERA
 local env = setmetatable({
     require = function(key) return assert(modules[key], key) end,
     ai = ai, print = function() end,
@@ -27,10 +29,12 @@ local C = T.C
 local spear, boat = "inf02_spearman", T.fishing_boat_class(1)
 function U.class_tech(_, name) return tech[name] end
 local function fresh()
-    return {cp = {}, t = {epoch_end = 14, personality = {demand_split = true}, cheats = {},
+    return {cp = {}, t = {epoch_end = 14, era_end = ERA.space, epoch_count = 15,
+                          personality = {demand_split = true}, cheats = {},
                           behavior = {mining_limit = 6}}}
 end
-local view = {epoch = 0, time = 56, town_x = 76, town_y = 72, threat_strength = 0, boats = 0,
+local view = {epoch = 0, era = ERA.prehistoric, epoch_count = 15, time = 56,
+              town_x = 76, town_y = 72, threat_strength = 0, boats = 0,
               stock = {wood=400, stone=630}, civ="A renamed custom civilization"}
 tech[C.town_center] = {producible=true, epoch=0}
 tech[C.settlement] = {producible=true, epoch=0}
@@ -67,15 +71,15 @@ for _, key in ipairs({"island", "planets", "deathmatch"}) do
     S.start(view, m)
     assert(not m.spears)
 end
-for _, key in ipairs({"epoch_end", "personality"}) do
+for _, key in ipairs({"era_end", "personality"}) do
     local inactive = fresh()
-    inactive.t[key] = key == "epoch_end" and 0 or {demand_split=false}
+    inactive.t[key] = key == "era_end" and ERA.prehistoric or {demand_split=false}
     S.start(view, inactive)
     assert(not inactive.spears)
 end
-view.epoch = 1
+view.epoch, view.era = 1, ERA.stone
 assert(not start().spears)
-view.epoch = 0
+view.epoch, view.era = 0, ERA.prehistoric
 units[C.capitol] = nil
 R.begin_step(view)
 assert(not start().spears)
@@ -162,7 +166,7 @@ R.begin_step(view)
 U.request(view, queued, club, 6)
 local um = U.state(queued)
 assert(um.waiting[club] == 6)
-view.epoch = 1
+view.epoch, view.era = 1, ERA.stone
 tech[spear].producible = true
 S.stone(view, queued)
 assert(um.waiting[club] == 1 and um.waiting[spear] == 5)
@@ -207,7 +211,7 @@ do
     units[C.citizen] = {}
     for i = 1, 226 do units[C.citizen][i] = i end
     for epoch = 0, 14 do
-        view.epoch, view.boats = epoch, 17
+        view.epoch, view.era, view.boats = epoch, epoch, 17
         expected = changes[epoch] or expected
         assert(T.fishing_boat_class(epoch) == expected)
         R.begin_step(view)
@@ -221,7 +225,7 @@ do
             orders[#orders] = nil
         end
     end
-    units[C.citizen], view.epoch, view.boats = old, 1, 0
+    units[C.citizen], view.epoch, view.era, view.boats = old, 1, ERA.stone, 0
     R.begin_step(view)
 end
 
@@ -249,7 +253,7 @@ assert(R.find_fish(m, dock).id == 4, "respect the near patch's capacity")
 R.add_gatherers(4, 6)
 assert(not R.find_fish(m, dock))
 
-view.epoch = 2
+view.epoch, view.era = 2, ERA.copper
 tech[C.university] = {epoch=2, producible=true, counts_toward_epoch=true}
 classes[C.university] = {cost={wood=175, stone=50}}
 view.threat_strength = 20
@@ -267,7 +271,7 @@ view.threat_strength, view.time = 0, view.time + 180000
 assert(not S.save_materials(view, m, C.house, {wood=120}, 2))
 
 -- Check the first builders and the one-tower limit without any purchases.
-view.epoch = 0
+view.epoch, view.era = 0, ERA.prehistoric
 local tower = T.tower_class(0)
 units[C.citizen] = {}
 R.begin_step(view)
@@ -299,20 +303,20 @@ blocked = false
 rm.danger = {{x=80, y=72}}
 assert(mine().id == 7)
 rm.danger = {}
-view.epoch = 1
+view.epoch, view.era = 1, ERA.stone
 assert(mine().id == 7, "inactive mines only in Prehistoric")
 rm.centres[2].active = true
 assert(mine().id == 8)
-view.epoch = 2
+view.epoch, view.era = 2, ERA.copper
 assert(mine().id == 7, "ordinary selection resumes in Copper")
-view.epoch, records[8].x, records[7].amount = 0, 103, 0
+view.epoch, view.era, records[8].x, records[7].amount = 0, ERA.prehistoric, 103, 0
 assert(not mine())
 
 -- When the iron crew fled on 284, an order for nine citizens and
 -- two Barracks queues consumed the resources saved for Copper.
 local town = fresh()
 town.spears, town.t.personality.claim_needed = {}, true
-view.epoch, view.stock = 1, {food=1613, wood=12715, stone=80, gold=1785, iron=745}
+view.epoch, view.era, view.stock = 1, ERA.stone, {food=1613, wood=12715, stone=80, gold=1785, iron=745}
 R.begin_step(view)
 local lists = R.state(town).lists
 lists.iron = {}
@@ -336,9 +340,9 @@ view.stock.food = 1700
 assert(train(C.citizen, 2) and not train(C.citizen, 3), "surplus food can still fund a queue")
 view.stock.food, crew = 1613, 74
 assert(train(C.citizen, 9), "the initial workforce comes first")
-crew, view.epoch = 132, 2
+crew, view.epoch, view.era = 132, 2, ERA.copper
 assert(train(C.citizen, 9) and train(spear, 10), "keep the Copper exception")
-view.epoch, share = 1, 900
+view.epoch, view.era, share = 1, ERA.stone, 900
 assert(train(C.citizen, 9), "wait for the full advance request")
 share, lists.iron, producers[1].queue = 1000, {7}, 0
 assert(not train(spear, 1) and not train(C.citizen, 1), "restored mining protects the reserve")

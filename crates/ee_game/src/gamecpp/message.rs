@@ -267,7 +267,7 @@ pub(crate) fn civ_upgrades_requested(
 /// With the flag set, the graphics thread restarted and waited for; otherwise paused, the game (or scenario editor)
 /// screen shown and the server answered with a load-main-screen response.
 fn load_main_screen(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    owner: &crate::sim_world::WorldCell,
     m: P,
     session: &ee_sim::world::game_hooks::SharedWorld,
     sim_world: &mut ee_sim::World,
@@ -352,7 +352,7 @@ fn load_or_save_game(m: P, sim_world: &mut ee_sim::World, world_cell: &'static c
 }
 
 /// The sender's cheat unit class changed: the old class's data unloaded for every player and the new one preloaded.
-fn load_unit_data(m: P, shared: &ee_sim::world::game_hooks::SharedWorld, sim_world: &mut ee_sim::World) {
+fn load_unit_data(m: P, sim_world: &mut ee_sim::World) {
     let pl = sender(m, sim_world);
     let class = get_i32(m, 1) as u32;
     if super::records::with_player(pl, |p| p.fields.mHackUnitClass, sim_world) != class {
@@ -362,11 +362,12 @@ fn load_unit_data(m: P, shared: &ee_sim::world::game_hooks::SharedWorld, sim_wor
             }
             let players = super::records::PublishedWorld::from_world(sim_world);
             for i in 1..players.count {
-                shared.preload.post_media(
-                    ee_sim::world::preload::MediaPost::class(load),
-                    super::records::player_rts(players.at(i64::from(i)), sim_world).mPlayerID as i32,
-                    hack as i32,
-                );
+                ee_sim::world::preload::PreloadPost {
+                    kind: ee_sim::world::preload::MediaPost::class(load),
+                    player: super::records::player_rts(players.at(i64::from(i)), sim_world).mPlayerID as i32,
+                    value: hack as i32,
+                }
+                .post(sim_world);
             }
         };
         preload(false, super::records::with_player(pl, |p| p.fields.mHackUnitClass, sim_world), sim_world);
@@ -445,10 +446,9 @@ pub(super) fn apply_selection(
         if unit != 0 {
             if center_camera {
                 let location = crate::gamecpp::gameops_direct::unit_position(unit, sim_world);
-                let mut camera = super::camera_io::CameraIoHost::new(sim_world.shared.clone(), owner, &shared.camera);
+                let mut camera = super::camera_io::CameraIoHost::new(sim_world.shared.clone(), owner, &owner.camera);
                 camera.set_changed();
                 camera.set_location(location, false, true, sim_world);
-                super::minimap::ee_gamecpp_minimap_refresh(sim_world);
                 shared.camera.set_following(false);
             }
             // The UI and camera callbacks may have changed the selection.
@@ -622,7 +622,7 @@ pub fn msg_body(
         GameMessage::CivUpgradesRequested => civ_upgrades_requested(owner, m, sim_world),
         GameMessage::LoadMainScreen => load_main_screen(owner, m, shared, sim_world),
         GameMessage::LoadOrSaveGame => load_or_save_game(m, sim_world, owner),
-        GameMessage::LoadUnitData => load_unit_data(m, shared, sim_world),
+        GameMessage::LoadUnitData => load_unit_data(m, sim_world),
         GameMessage::MigrationSlotInfo => migration_slot_info(owner, m, sim_world),
         GameMessage::SendFlare => send_flare(owner, m, sim_world),
         GameMessage::StartLoading => {
@@ -697,7 +697,7 @@ pub fn msg_world_act(
             md::ui_set_load_percent(player as i32, percent as u32);
         }
         WorldCommand::Zoom { zoom } => {
-            super::camera_io::CameraIoHost::new(sim_world.shared.clone(), owner, &shared.camera)
+            super::camera_io::CameraIoHost::new(sim_world.shared.clone(), owner, &owner.camera)
                 .set_zoom(zoom, sim_world);
         }
         WorldCommand::RecordFrames { slow } => {

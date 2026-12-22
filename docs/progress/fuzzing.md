@@ -20,6 +20,7 @@ Defensive hardening of our own parsers (`docs/MODERNIZATION_PLAN.md` H15). Lane 
 cargo test -p ee_fuzz                                              # 1,500 cases per target, part of the gate
 cargo run -p ee_fuzz --example session -- all 200000 100           # target or all, cases, seed
 cargo run -p ee_fuzz --example session -- --input png some.png     # one file
+cargo run -p ee_fuzz --example session -- --corpus fuzz/corpus     # the seeds and words for cargo-fuzz
 cargo test -p ee_fuzz --test findings -- --ignored                 # the open findings: these fail
 cargo +nightly fuzz run png -- -max_len=65536 -timeout=30 -malloc_limit_mb=1024     # Linux
 ```
@@ -80,6 +81,20 @@ Later, on the same branch:
   it was read, and a recording that ended early ended the process. A message is read in 64 KiB pieces now, and the end
   of the file ends the playback. Nothing in the game starts a playback today.
 
+By lane rust-fuzz2, December 2026:
+
+- `jpeg-dimensions` (`jpeg`): 1,020 bytes that declared 12,000 x 12,000 pixels allocated over 512 MiB. A picture of more
+  than 2^24 samples needs a byte of file for each 4,096 of them now; Huffman coding needs at least three times that. A smaller
+  one that is cut short is still shown.
+- The `gltf` importer's product of vertices and frames: a morph target of three bytes (`{},`) holds every vertex again,
+  so 3 KB of them made 1,000 frames, and a mesh is read again for each node that names it. The numbers made of a file
+  count against one limit now, 2^24 and 64 for each byte of its buffers. The 861 `.gltf` models of the open tree need
+  at most 1.8% of theirs (calculated from the files). The test is in `ee_models/src/import.rs`.
+- The lobby's event stream (`ee_lobby_client/src/client/sse.rs`, read in the code; not a target, its tests are beside
+  it): a line was limited to 1 MiB but the sum of a message's `data` lines was not, so a server that never sent the
+  blank line filled the client's memory. A message is limited to 16 MiB. The last event id was copied into every
+  message after it (600 bytes after a 512 KiB id held 50 MB); they share it now.
+
 By this lane, in `ee_sim`'s save readers. Their tests are beside the readers.
 
 - A saved map with a NaN, infinite or near-largest f32 height ended the process in `terrain/field.rs`
@@ -115,7 +130,8 @@ By this lane, in `ee_sim`'s save readers. Their tests are beside the readers.
 ## Not covered
 
 - The live game's save loaders that need a loaded world: `units::player_save`, `cp::save`, `astar::pm`'s records.
-- `.ssa` archives beyond their tables, DLS and sound files, JPEG, fonts, and the Lua scripts.
+- `.ssa` archives beyond their tables, DLS and sound files, fonts, and the Lua scripts.
+- A glTF may name one outside buffer file many times, and each name reads it again.
 - The lobby server's and client's handling of a message once it is decoded.
 
 ## Sessions

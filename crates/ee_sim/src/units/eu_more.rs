@@ -418,12 +418,12 @@ pub mod game {
                 |world| {
                     let now = world.shared.clock.presentation_ms() as i32;
                     removal_media(world, unit, complex, now)
-                        .then(|| crate::units::tech_cases::UnitPreload::class(world, unit, false))
+                        .then(|| crate::world::preload::PreloadPost::class(world, unit, false))
                 },
                 sim_world,
             );
             if let Some(post) = deferred {
-                post.post();
+                post.post(sim_world);
             } else {
                 crate::units::upgrade_media::game::unit_class_media(
                     self.owner,
