@@ -2,8 +2,9 @@
 
 ## Raid targets and losses
 
-The [raid records](CLASSIC_RAID_TARGETS.md) link the soldiers
-in each party to combat hits and individual deaths. Seven groups
+Classic logs the soldiers in each party from Copper onward.
+The [raid report](CLASSIC_RAID_TARGETS.md) links those members
+to combat hits and individual deaths. Seven groups
 in the first 14 replays targeted unreachable water. Requiring a
 walkable destination increased citizen kills by raiders from 53
 to 59 in the first four tests and from 202 to 214 in another six.
