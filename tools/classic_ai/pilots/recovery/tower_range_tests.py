@@ -2,6 +2,7 @@
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import tower_range
@@ -36,6 +37,37 @@ class TowerRangeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "recorded 0"):
             self.read()
         self.assertEqual(self.read(False)["stone_reported"], 0)
+
+    def test_earlier_change_requires_a_matching_placement_run(self):
+        pair = (({"seed": "596"}, Path("old/game.log")),
+                ({"first_changed_tick_ms": "1000"}, Path("new/game.log")))
+        self.assertEqual(tower_range.purchase_tick(pair, 2000, None), "1000")
+        self.assertEqual(tower_range.purchase_tick(pair, 950, Path("extra")), "1000")
+
+        def rows(ms):
+            return [None, ({"first_changed_tick_ms": ms}, [])]
+
+        with patch.object(tower_range.granary_pairs.bank.exchange, "prices", return_value={}), \
+                patch.object(tower_range.granary_pairs, "compare", side_effect=[rows(999), rows(1000), rows(2010)]):
+            with self.assertRaisesRegex(ValueError, "placement alone"):
+                tower_range.purchase_tick(pair, 2000, Path("extra"))
+            self.assertEqual(tower_range.purchase_tick(pair, 2000, Path("extra")), 2010)
+
+    def test_losses_separate_foundations_from_completed_towers_and_walls(self):
+        def event(t, name, built, owner=1):
+            return f"EE-AI {t} p2 cp building.lost unit=b_{name} x=6 y=11 built={built} last_owner={owner}"
+
+        lines = [event(10, "guard_tower_paleo", 1), event(20, "wall", 1, -1),
+                 event(30, "farm", 0), event(40, "farm", 0), event(50, "farm", 1)]
+        lost = tower_range.building_losses(lines, 2, 40, 4)
+        self.assertEqual((lost["finished"], lost["finished_tower"], lost["finished_wall"]), (2, 1, 1))
+        self.assertEqual((lost["unfinished_farm"], lost["repeat_farm_site"]), (2, 1))
+        self.assertEqual(lost["repeat_farm_under_fire"], 1)
+        later = tower_range.building_losses([lines[2], event(125000, "farm", 0)], 2, 130000, 2)
+        self.assertEqual((later["repeat_farm_site"], later["repeat_farm_under_fire"]), (1, 0))
+        self.assertEqual((lost["finished_enemy"], lost["unfinished_enemy"]), (1, 2))
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            tower_range.building_losses(lines, 2, 40, 5)
 
     def test_payment_after_waiting_for_stone(self):
         self.lines[0] = self.lines[0].replace("310438", "10200").replace("s=482", "s=10")

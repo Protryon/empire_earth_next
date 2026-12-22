@@ -1,0 +1,12 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -630,6 +630,9 @@
+     if not quote then return end
+     local available = quote.level >= 1 and quote.level <= quote.max
+     if available then
++        -- Keep the next post funded until Bronze or minute 60.
++        if not civ.tower_class and view.epoch < 3 and view.time < 60 * 60000
++            and view.stock.stone < quote.stone + (U.cost(class).stone or 0) then return end
+         for _, res in ipairs(R.RES) do
+             if view.stock[res] < quote[res] then return end
+         end

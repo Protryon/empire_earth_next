@@ -1,5 +1,6 @@
 """Check Classic's tower upgrade, actual range and combat on matched starts."""
 import argparse
+from collections import Counter
 import csv
 from pathlib import Path
 import sys
@@ -86,14 +87,86 @@ def read(lines, seat, end, *, candidate, verify_spending=False):
                 citizen_kills=civilian, boat_kills=boats)
 
 
-def compare(inputs, verify_spending):
+def purchase_tick(pair, order, spacing):
+    """A civilization bonus can affect tower spacing before the purchase.
+
+    In that case compare with a third run. Its placement change must
+    explain the original divergence and it must match until payment.
+    """
+    (before, old_log), (after, new_log) = pair
+    first = after["first_changed_tick_ms"]
+    if not first or int(first) >= order or spacing is None:
+        return first
+    seed = before["seed"]
+    middle = spacing / seed
+    prices = granary_pairs.bank.exchange.prices()
+    rows = list(granary_pairs.compare(old_log.parent, middle, prices, modules=("build.lua",)))
+    if rows[1][0]["first_changed_tick_ms"] != int(first):
+        raise ValueError(f"placement alone did not explain the first change on {seed}")
+    rows = list(granary_pairs.compare(middle, new_log.parent, prices, modules=("civ.lua",)))
+    return rows[1][0]["first_changed_tick_ms"]
+
+
+def building_losses(lines, seat, end, expected):
+    """Split the engine's loss total into completed buildings and foundations."""
+    losses = Counter()
+    farms = {}
+    for line in lines:
+        if f" p{seat} cp building.lost " not in line:
+            continue
+        event = worker_orders.EVENT.match(line)
+        if not event:
+            raise ValueError(f"malformed building loss: {line!r}")
+        ms = int(event[1])
+        if ms > end:
+            break
+        d = game_log.kv(event[5])
+        if d["built"] not in ("0", "1"):
+            raise ValueError(f"invalid construction state: {line!r}")
+        name = d["unit"]
+        category = ("tower" if name.startswith("b_guard_tower_") else
+                    "wall" if name.startswith(("b_wall", "b_gate")) else
+                    "farm" if name in ("b_farm", "b_robotic_farm") else
+                    "granary" if name in ("b_granary", "b_granary_improved") else
+                    "settlement" if name == "b_settlement" else "other")
+        stage = "finished" if d["built"] == "1" else "unfinished"
+        losses[stage] += 1
+        losses[f"{stage}_{category}"] += 1
+        enemy = int(d["last_owner"]) == 3 - seat
+        if enemy:
+            losses[f"{stage}_enemy"] += 1
+        if category == "farm" and stage == "unfinished":
+            site = (int(d["x"]), int(d["y"]))
+            if site in farms:
+                previous, attacked = farms[site]
+                losses["repeat_farm_site"] += 1
+                if attacked and enemy and ms - previous <= 120_000:
+                    losses["repeat_farm_under_fire"] += 1
+            farms[site] = ms, enemy
+    if losses["finished"] + losses["unfinished"] != expected:
+        raise ValueError(f"incomplete building loss log for p{seat} at {end}")
+    fields = ("enemy", "tower", "wall", "farm", "granary", "settlement", "other")
+    keys = ["repeat_farm_site", "repeat_farm_under_fire"]
+    for stage in ("finished", "unfinished"):
+        keys.append(stage)
+        keys.extend(f"{stage}_{field}" for field in fields)
+    return {key: losses[key] for key in keys}
+
+
+def compare(inputs, verify_spending, *, spacing=None, losses=None):
     for pair in granary_pairs.score_pairs(inputs):
         for i, (position, log) in enumerate(pair):
             fields = {key: position[key] for key in ("seed", "seat", "policy", "last_sample_ms")}
             record = read(game_log.path_lines(log), int(fields["seat"]), int(fields["last_sample_ms"]),
                           candidate=i == 1, verify_spending=verify_spending)
             if i:
-                granary_pairs.check_change(record["order_ms"], position["first_changed_tick_ms"], fields["seed"])
+                tick = purchase_tick(pair, record["order_ms"], spacing)
+                granary_pairs.check_change(record["order_ms"], tick, fields["seed"])
+            if losses is not None:
+                count = int(position["lost_buildings"])
+                detail = building_losses(game_log.path_lines(log), int(fields["seat"]),
+                                         int(fields["last_sample_ms"]), count)
+                losses.append(dict(**fields, lost_buildings=count, **detail))
             yield dict(**fields, **record)
 
 
@@ -103,8 +176,14 @@ if __name__ == "__main__":
                         metavar=("CSV", "CONTROL", "CANDIDATE"))
     parser.add_argument("--verify-spending", action="store_true",
                         help="require the first payment to appear in the next improvement spending period")
+    parser.add_argument("--spacing-control", type=Path,
+                        help="require a placement-only run to verify any change before purchase")
+    parser.add_argument("--losses", type=Path, help="write a breakdown of buildings lost at the same cutoff")
     args = parser.parse_args()
-    rows = list(compare(args.scores, args.verify_spending))
+    detail = [] if args.losses else None
+    rows = list(compare(args.scores, args.verify_spending, spacing=args.spacing_control, losses=detail))
+    if args.losses:
+        granary_pairs.write(args.losses, detail)
     writer = csv.DictWriter(sys.stdout, fieldnames=rows[0], lineterminator="\n")
     writer.writeheader()
     writer.writerows(rows)
