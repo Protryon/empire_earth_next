@@ -613,7 +613,7 @@ mod tests {
                 references: 2, // registry and graphic
                 collision: Some(collision),
             });
-            table.by_name.insert(b"unit".to_vec(), model);
+            table.roots.insert(crate::geom::graphic::ModelKey::unshared(b"unit"), model);
             model
         };
         let mut unit = Box::new(crate::world::Unit::new(true));

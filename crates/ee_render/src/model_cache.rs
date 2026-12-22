@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use ee_sim::geom::collision::{CollisionModelId, CollisionStore};
+use ee_sim::geom::graphic::ModelKey;
 use ee_sim::geom::model_handle::ModelHandle;
 use parking_lot::Mutex;
 
@@ -366,35 +367,35 @@ impl ModelCache {
         }
     }
 
-    /// `LoadModel(name, shared)`: the cached root named `name`, else the model found on `path` (the data path's
-    /// `FSPath`) with the frames it shares (frame -> offset to the frame whose vertices it uses), stored and cached.
+    /// The cached root of `key`, else the model found on `path` (the data path's `FSPath`) with the frames it shares
+    /// (frame -> offset to the frame whose vertices it uses), stored and cached. The original looked for the name alone
+    /// (`LoadModel(name, shared)`), so a graphic could get the frame list of another one that had loaded first.
     pub fn load(
         &self,
         collision: &CollisionStore,
         path: Option<&std::sync::Mutex<ee_base::fs::path_obj::FsPath>>,
-        name: &[u8],
-        shared: &[(u32, i32)],
+        key: &ModelKey,
     ) -> Result<ModelHandle, LoadError> {
         let _loading = self.loading.lock();
-        if let Some(&h) = self.table.read().by_name.get(name) {
+        if let Some(&h) = self.table.read().roots.get(key) {
             return Ok(h);
         }
-        let model = crate::openformats::find::find_model_in_path(path, name, shared).map_err(LoadError::Find)?;
-        self.store(collision, name, &model, shared).map_err(LoadError::Model)
+        let model =
+            crate::openformats::find::find_model_in_path(path, &key.name, &key.frames).map_err(LoadError::Find)?;
+        self.store(collision, key, &model).map_err(LoadError::Model)
     }
 
-    /// A decoded model stored and cached as `name` (its nodes, their collision geometry, its record and, with the
+    /// A decoded model stored and cached as `key` (its nodes, their collision geometry, its record and, with the
     /// graphics device up, its renderer entry); nothing is kept when the model is refused.
     pub fn store(
         &self,
         collision: &CollisionStore,
-        name: &[u8],
+        key: &ModelKey,
         model: &CemModel,
-        shared: &[(u32, i32)],
     ) -> Result<ModelHandle, ee_sim::geom::model_store::ModelError> {
         let mut meshes = Vec::new();
-        collect_meshes(model, shared, &mut meshes);
-        let prepared = ModelTree::from_cem(model, shared).prepare(collision);
+        collect_meshes(model, &key.frames, &mut meshes);
+        let prepared = ModelTree::from_cem(model, &key.frames).prepare(collision);
         model.result?;
         self.release_retired();
         let mut table = self.table.write();
@@ -416,7 +417,7 @@ impl ModelCache {
         }
         let node = draws.get_mut(&root).expect("a stored root");
         node.loaded = model.counts.is_some();
-        table.by_name.insert(name.to_vec(), root);
+        table.roots.insert(key.clone(), root);
         Ok(root)
     }
 
@@ -459,10 +460,10 @@ impl ModelCache {
     pub fn dump_text(&self) -> Vec<u8> {
         let table = self.table.read();
         let mut text = DUMP_HEADER.to_vec();
-        for (name, &h) in &table.by_name {
+        for (key, &h) in &table.roots {
             let count = table.get(h).map_or(0, |n| n.references) as i32;
             text.extend(b"The ");
-            text.extend(ee_base::ustring::until_nul(name));
+            text.extend(ee_base::ustring::until_nul(&key.name));
             text.extend(format!(" model file is loaded in memory with a reference count of {count}.\n").bytes());
         }
         text

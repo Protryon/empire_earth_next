@@ -10,7 +10,6 @@
 #[cfg(test)]
 use ee_data::tables::GraphicFramePart;
 pub use ee_sim::geom::graphic::frame_maps;
-use ee_sim::geom::graphic::graphic_frames;
 
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_data::tables::{EeDataGraphicObjectFields, EE_DATA_GRAPHIC_STATES};
@@ -23,7 +22,7 @@ use crate::model_cache::ModelCache;
 use crate::openformats::model_info::ModelInfo;
 use crate::renderer::textures::AnimatedTextureId;
 pub use ee_sim::geom::graphic::PartModels;
-use ee_sim::geom::graphic::{is_turret_name, scan_parts};
+use ee_sim::geom::graphic::{is_turret_name, row_models, scan_parts, ModelKey};
 use ee_sim::geom::graphic_store::{EeOrbital, EeTurretPart, GraphicParts};
 use ee_sim::geom::model_handle::ModelHandle;
 use ee_sim::world::unit_fields::EeUnitsWheel;
@@ -203,8 +202,8 @@ impl PartModels for CacheParts<'_> {
     }
 }
 
-fn load_model(load: &EeGfxGobjLoad<'_>, name: &[u8], shared: &[(u32, i32)]) -> Option<ModelHandle> {
-    let model = load.models.load(load.collision, load.data_path, name, shared).ok()?;
+fn load_model(load: &EeGfxGobjLoad<'_>, key: &ModelKey) -> Option<ModelHandle> {
+    let model = load.models.load(load.collision, load.data_path, key).ok()?;
     load.models.reference(model);
     Some(model)
 }
@@ -246,12 +245,12 @@ impl GraphicMedia<'_> {
         let f = self.fields;
         let mut result = 0;
         let tags = self.tags.get_or_insert_with(Box::default);
-        let (frames, slots) = graphic_frames(f, self.model_names);
+        let (shared, named) = row_models(self.model_name, self.model_names, f);
         if self.model.is_none() && !self.model_name.is_empty() {
-            *self.model = load_model(load, self.model_name, &frames[PARTS]);
+            *self.model = load_model(load, &shared);
         }
         if self.shadow_model.is_none() && !self.shadow_model_name.is_empty() {
-            *self.shadow_model = load_model(load, self.shadow_model_name, &[]);
+            *self.shadow_model = load_model(load, &ModelKey::unshared(self.shadow_model_name));
             if self.shadow_model.is_none() {
                 result = 9;
             }
@@ -263,26 +262,23 @@ impl GraphicMedia<'_> {
         load_texture(host, self.texture, self.texture_name, &d);
         load_texture(host, self.shadow_texture, self.shadow_texture_name, &shadow);
         let identity = GeTransformation::IDENTITY;
-        for (part, &slot) in slots.iter().enumerate() {
+        for (part, own) in named.iter().enumerate() {
             if !self.texture_names[part].is_empty() {
                 load_texture(host, &mut self.textures[part], self.texture_names[part], &d);
             } else if self.texture.is_some() {
                 self.textures[part] = *self.texture;
             }
-            let name = self.model_names[part];
-            if !name.is_empty() {
-                let shares = f.mFrameCounts[part] > 4 && f.mSharesFrames[part];
-                let shared: &[(u32, i32)] = if shares { &frames[slot as usize] } else { &[] };
-                let model = load_model(load, name, shared);
-                self.models[part] = model;
-                if model.is_none() {
-                    result = 9;
+            self.models[part] = match own {
+                Some(key) => load_model(load, key),
+                None => {
+                    if let Some(shared_model) = *self.model {
+                        load.models.reference(shared_model);
+                    }
+                    *self.model
                 }
-            } else {
-                if let Some(shared_model) = *self.model {
-                    load.models.reference(shared_model);
-                }
-                self.models[part] = *self.model;
+            };
+            if self.models[part].is_none() && !self.model_names[part].is_empty() {
+                result = 9;
             }
             if let Some(model) = self.models[part] {
                 let mut out = ScanPoints { default_point: *self.default_point, top: *self.top_point, bar: *self.bar };

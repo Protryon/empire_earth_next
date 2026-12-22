@@ -222,7 +222,7 @@ fn a_lazy_static_registration_equals_the_eager_one() {
     let eager_id = eager.register_cem_model(&model, &[]).expect("eager");
     let cache = ModelCache::new();
     let owner = ee_sim::World::new();
-    let root = cache.store(&owner.shared.collision, b"tank", &model, &[]).expect("stored");
+    let root = cache.store(&owner.shared.collision, &ModelKey::unshared(b"tank"), &model).expect("stored");
     let view = cache.draw_view(root, true).expect("live");
     assert!(view.loaded);
     let mut lazy = Renderer::new();
@@ -260,7 +260,7 @@ fn a_lazy_static_registration_equals_the_eager_one() {
 fn the_nodes_hold_their_records_and_the_walks_find_root_and_path() {
     let cache = ModelCache::new();
     let owner = ee_sim::World::new();
-    let root = cache.store(&owner.shared.collision, b"root", &hierarchy(), &[]).expect("stored");
+    let root = cache.store(&owner.shared.collision, &ModelKey::unshared(b"root"), &hierarchy()).expect("stored");
     let models = cache.model_reader();
     let info = cache.info(root).unwrap();
     assert!(Arc::ptr_eq(&models.info(root).unwrap(), &info));
@@ -291,7 +291,7 @@ fn the_nodes_hold_their_records_and_the_walks_find_root_and_path() {
 fn collision_tree_and_release_stay_in_the_supplied_registry() {
     let original = CollisionStore::new();
     let cache = ModelCache::new();
-    let root = cache.store(&original.shared(), b"tree", &hierarchy(), &[]).unwrap();
+    let root = cache.store(&original.shared(), &ModelKey::unshared(b"tree"), &hierarchy()).unwrap();
     let child = cache.sub_model(root, 0).unwrap();
     let grandchild = cache.sub_model(child, 0).unwrap();
     let ids = [root, child, grandchild].map(|h| cache.collision_id(h));
@@ -308,7 +308,7 @@ fn simulation_placements_share_renderer_references_and_collision_ids() {
     let cache = ModelCache::new();
     let owner = ee_sim::World::new();
     let models = cache.model_reader();
-    let root = cache.store(&owner.shared.collision, b"placed", &hierarchy(), &[]).unwrap();
+    let root = cache.store(&owner.shared.collision, &ModelKey::unshared(b"placed"), &hierarchy()).unwrap();
     let id = cache.collision_id(root);
     assert!(!id.is_null());
     assert!(owner.collision().contains(id));
@@ -331,7 +331,7 @@ fn simulation_placements_share_renderer_references_and_collision_ids() {
 fn simulation_release_invalidates_geometry_before_draw_resources_are_reclaimed() {
     let cache = ModelCache::new();
     let world = ee_sim::World::with_models(cache.model_reader());
-    let root = cache.store(world.collision(), b"retired", &hierarchy(), &[]).unwrap();
+    let root = cache.store(world.collision(), &ModelKey::unshared(b"retired"), &hierarchy()).unwrap();
     let child = cache.sub_model(root, 0).unwrap();
     let collision = cache.collision_id(child);
     let root_mesh = Arc::downgrade(&cache.mesh(root).unwrap());
@@ -359,8 +359,8 @@ fn simulation_release_invalidates_geometry_before_draw_resources_are_reclaimed()
 fn cache_teardown_drains_simulation_releases_even_without_a_frame() {
     let cache = ModelCache::new();
     let world = ee_sim::World::with_models(cache.model_reader());
-    let first = cache.store(world.collision(), b"first", &hierarchy(), &[]).unwrap();
-    let second = cache.store(world.collision(), b"second", &hierarchy(), &[]).unwrap();
+    let first = cache.store(world.collision(), &ModelKey::unshared(b"first"), &hierarchy()).unwrap();
+    let second = cache.store(world.collision(), &ModelKey::unshared(b"second"), &hierarchy()).unwrap();
     world.shared.models.dereference(first);
     assert!(!cache.is_live(first));
     assert!(cache.is_live(second));
@@ -377,7 +377,7 @@ fn the_last_outside_dereference_uncaches_and_releases_the_root() {
     let cache = ModelCache::new();
     let owner = ee_sim::World::new();
     let models = cache.model_reader();
-    let root = cache.store(&owner.shared.collision, b"root", &hierarchy(), &[]).expect("stored");
+    let root = cache.store(&owner.shared.collision, &ModelKey::unshared(b"root"), &hierarchy()).expect("stored");
     let child = cache.sub_model(root, 0).unwrap();
     let collisions = [cache.collision_id(root), cache.collision_id(child)];
     cache.reference(root);
@@ -396,7 +396,7 @@ fn the_last_outside_dereference_uncaches_and_releases_the_root() {
         assert!(!owner.collision().contains(id));
     }
     // a load of the name again makes a new model; the stale handle stays stale
-    let again = cache.store(&owner.shared.collision, b"root", &hierarchy(), &[]).expect("stored");
+    let again = cache.store(&owner.shared.collision, &ModelKey::unshared(b"root"), &hierarchy()).expect("stored");
     assert_ne!(again, root);
     assert!(!cache.is_live(root));
     // a sub-model's dereference never uncaches anything
@@ -414,9 +414,12 @@ fn a_refused_model_is_not_kept_and_the_dump_lists_the_cache() {
     let cache = ModelCache::new();
     let owner = ee_sim::World::new();
     let refused = CemModel { result: Err(ModelError::Refused), ..hierarchy() };
-    assert_eq!(cache.store(&owner.shared.collision, b"refused", &refused, &[]), Err(ModelError::Refused));
-    let b = cache.store(&owner.shared.collision, b"b", &hierarchy(), &[]).unwrap();
-    let a = cache.store(&owner.shared.collision, b"a", &hierarchy(), &[]).unwrap();
+    assert_eq!(
+        cache.store(&owner.shared.collision, &ModelKey::unshared(b"refused"), &refused),
+        Err(ModelError::Refused)
+    );
+    let b = cache.store(&owner.shared.collision, &ModelKey::unshared(b"b"), &hierarchy()).unwrap();
+    let a = cache.store(&owner.shared.collision, &ModelKey::unshared(b"a"), &hierarchy()).unwrap();
     cache.reference(b);
     let text = String::from_utf8(cache.dump_text()).unwrap();
     assert!(text.starts_with("\n\n*********Model Manager"));
@@ -428,13 +431,35 @@ fn a_refused_model_is_not_kept_and_the_dump_lists_the_cache() {
     assert!(!cache.is_live(a) && !cache.is_live(b));
 }
 
+/// Graphics that name one model with different shared frames have a model each, in either order of their loads.
+#[test]
+fn a_model_is_cached_with_its_shared_frames() {
+    let (model, shared) = shared_frames();
+    let own = ModelKey::unshared(b"walk");
+    let sharing = ModelKey { frames: shared.to_vec(), ..own.clone() };
+    for order in [[&own, &sharing], [&sharing, &own]] {
+        let cache = ModelCache::new();
+        let world = ee_sim::World::new();
+        let stored = order.map(|key| cache.store(world.collision(), key, &model).unwrap());
+        assert_ne!(stored[0], stored[1]);
+        for (key, root) in order.into_iter().zip(stored) {
+            assert_eq!(cache.load(world.collision(), None, key), Ok(root));
+            let geometry = |id| world.collision().with_model(id, |model| model.frames.clone());
+            let slots = geometry(cache.collision_id(root)).unwrap();
+            assert_eq!(slots[1].vertex_slot == slots[0].vertex_slot, !key.frames.is_empty());
+        }
+    }
+}
+
 /// A frame sharing frame 0's vertices shows frame 0's vertex edit; the others keep their own.
 #[test]
 fn a_vertex_edit_reaches_the_frames_sharing_frame_0() {
     let (model, shared) = shared_frames();
     let cache = ModelCache::new();
     let owner = ee_sim::World::new();
-    let root = cache.store(&owner.shared.collision, b"shared", &model, &shared).unwrap();
+    let root = cache
+        .store(&owner.shared.collision, &ModelKey { name: b"shared".to_vec(), frames: shared.to_vec() }, &model)
+        .unwrap();
     let mesh = cache.mesh(root).unwrap();
     let (points, uvs) = mesh.frame0_vertices();
     let edit = an_edit(points, uvs);
@@ -454,7 +479,7 @@ fn a_released_roots_renderer_entries_go_at_the_next_frame() {
     use crate::renderer::Renderer;
     let cache = ModelCache::new();
     let owner = ee_sim::World::new();
-    let root = cache.store(&owner.shared.collision, b"tank", &tank(), &[]).expect("stored");
+    let root = cache.store(&owner.shared.collision, &ModelKey::unshared(b"tank"), &tank()).expect("stored");
     assert_eq!(cache.render_entries(root).map(|e| e.static_id), Some(None), "no renderer entry at the load");
     let mut renderer = Renderer::new();
     let view = cache.draw_view(root, true).expect("live");

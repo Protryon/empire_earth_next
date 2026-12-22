@@ -3,7 +3,7 @@ mod frames;
 use super::model_handle::ModelHandle;
 use super::model_info::ModelInfo;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
-pub use frames::{frame_maps, graphic_frames, row_models, ModelKey};
+pub use frames::{frame_maps, row_models, ModelKey};
 
 pub type Tag = (ModelHandle, u32);
 

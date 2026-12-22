@@ -1,5 +1,6 @@
 //! The model catalog against what a graphic's first use loads: the same models, triangles, tag points and scan points,
-//! row by row. Each row loads into a cache of its own, so that every one gets the frame list it asks for.
+//! row by row. All rows load into one cache, as in a session: each gets the frame lists it asks for, whatever loaded
+//! before it.
 
 use super::*;
 use crate::openformats::find::{find_model, FsPathHost, GraphicDefinitions};
@@ -166,15 +167,17 @@ fn a_catalog_row_holds_what_the_first_use_of_its_graphic_loads() {
     assert_ne!(walk_of(0), walk_of(1));
     assert_eq!(walk_of(1), walk_of(2));
     let mut mounts = 0;
-    for (index, row) in rows.iter().enumerate() {
-        let (cache, store) = (ModelCache::new(), CollisionStore::new());
-        let files = TestHost::new(&[("body.gltf", body.as_bytes()), ("walk.gltf", walk.as_bytes())]);
+    let files = TestHost::new(&[("body.gltf", body.as_bytes()), ("walk.gltf", walk.as_bytes())]);
+    let (cache, store) = (ModelCache::new(), CollisionStore::new());
+    for row in &rows {
         let (main, named) = row_models(&row.shared, std::array::from_fn(|i| &row.parts[i][..]), &row.fields);
         for key in std::iter::once(main).chain(named.into_iter().flatten()) {
             if let Ok(model) = find_model(&files, &key.name, &key.frames) {
-                cache.store(&store, &key.name, &model, &key.frames).unwrap();
+                cache.store(&store, &key, &model).unwrap();
             }
         }
+    }
+    for (index, row) in rows.iter().enumerate() {
         same_row(&load(row, None, &cache, &store), &catalog, index);
         mounts += catalog.row(index).unwrap().tags.weapon(0).map_or(0, |list| list.len());
     }
@@ -182,7 +185,7 @@ fn a_catalog_row_holds_what_the_first_use_of_its_graphic_loads() {
 }
 
 /// Opt in with EE_DATA_ROOT (absolute), started in that directory, with --nocapture: every row of the installed graphic
-/// table. It also names the models that a session gives a later row with the frame list of an earlier one.
+/// table. It also names the models that several rows use with different frame lists.
 #[test]
 fn the_catalog_of_the_installed_table_matches_every_rows_first_use() {
     let Some(root) = std::env::var_os("EE_DATA_ROOT") else { return };
@@ -201,8 +204,8 @@ fn the_catalog_of_the_installed_table_matches_every_rows_first_use() {
     eprintln!("{} rows, {} models, {:?}", catalog.row_count(), catalog.model_count(), start.elapsed());
     let mut lists: BTreeMap<Vec<u8>, BTreeMap<Vec<(u32, i32)>, Vec<usize>>> = BTreeMap::new();
     let mut compared = 0;
+    let (cache, store) = (ModelCache::new(), CollisionStore::new());
     for (index, row) in rows.iter().enumerate().filter(|(_, row)| row.fields.mMediaIndex != 0) {
-        let (cache, store) = (ModelCache::new(), CollisionStore::new());
         same_row(&load(row, Some(&path), &cache, &store), &catalog, index);
         compared += 1;
         let (main, named) = row_models(&row.shared, std::array::from_fn(|i| &row.parts[i][..]), &row.fields);

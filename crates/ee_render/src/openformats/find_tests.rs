@@ -971,7 +971,9 @@ impl ee_sim::geom::physical_walk::Models for CacheReferenceModels<'_> {
 fn verify_store_loaded_differential_collision(model: &CemModel, label: &str) -> (usize, usize) {
     let cache = crate::model_cache::ModelCache::new();
     let owner = ee_sim::World::new();
-    let root = cache.store(&owner.shared.collision, &model.name, model, &[]).expect("stored");
+    let root = cache
+        .store(&owner.shared.collision, &ee_sim::geom::graphic::ModelKey::unshared(&model.name), model)
+        .expect("stored");
     let cid = cache.collision_id(root);
     assert!(!cid.is_null(), "{label}: the store must populate World::collision");
     let reference = CacheReferenceModels(&cache);

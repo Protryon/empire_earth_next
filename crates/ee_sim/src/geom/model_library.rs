@@ -2,7 +2,7 @@
 //! A release removes geometry synchronously. The cache owner receives generational
 //! handles so it can recycle its own resources without running any of its code here.
 use super::collision::{CollisionModelId, CollisionStore};
-use super::graphic::{ModelFrame, Tag};
+use super::graphic::{ModelFrame, ModelKey, Tag};
 use super::model_handle::ModelHandle;
 use super::model_info::ModelInfo;
 use crate::units::uc_create::TagChain;
@@ -59,7 +59,7 @@ struct Slot {
 pub struct ModelTable {
     nodes: Vec<Slot>,
     free: Vec<u32>,
-    pub by_name: BTreeMap<Vec<u8>, ModelHandle>,
+    pub roots: BTreeMap<ModelKey, ModelHandle>,
 }
 
 impl ModelTable {
@@ -100,18 +100,18 @@ impl ModelTable {
         }
     }
 
-    fn remove_entry(&mut self, name: &[u8], h: ModelHandle, released: &mut Retired) -> bool {
+    fn remove_entry(&mut self, key: &ModelKey, h: ModelHandle, released: &mut Retired) -> bool {
         if self.get(h).is_none_or(|node| node.references != 1) {
             return false;
         }
         self.release(h, released);
-        self.by_name.remove(name);
+        self.roots.remove(key);
         true
     }
 
     fn remove_root(&mut self, h: ModelHandle, released: &mut Retired) -> Option<bool> {
-        let name = self.by_name.iter().find(|&(_, &c)| c == h).map(|(name, _)| name.clone())?;
-        Some(self.remove_entry(&name, h, released))
+        let key = self.roots.iter().find(|&(_, &c)| c == h).map(|(key, _)| key.clone())?;
+        Some(self.remove_entry(&key, h, released))
     }
 }
 
@@ -169,9 +169,9 @@ impl ModelLibrary {
         let mut removed = true;
         {
             let mut table = self.write();
-            let entries: Vec<_> = table.by_name.iter().map(|(name, &h)| (name.clone(), h)).collect();
-            for (name, h) in entries {
-                removed &= table.remove_entry(&name, h, &mut retired);
+            let entries: Vec<_> = table.roots.iter().map(|(key, &h)| (key.clone(), h)).collect();
+            for (key, h) in entries {
+                removed &= table.remove_entry(&key, h, &mut retired);
             }
         }
         self.owner().finish_release(retired);
@@ -206,7 +206,7 @@ impl ModelReader {
         let table = self.0.table.read().unwrap();
         let node = table.get(handle)?;
         if node.parent.is_some()
-            || table.by_name.values().any(|&named| named == handle)
+            || table.roots.values().any(|&root| root == handle)
             || node.collision.as_ref().is_some_and(|c| !c.store.shares_storage(store))
         {
             return None;
@@ -329,7 +329,7 @@ mod tests {
             let h = table.insert(node(None));
             let child = table.insert(node(Some(h)));
             table.get_mut(h).unwrap().subs.push(Some(child));
-            table.by_name.insert(b"root".to_vec(), h);
+            table.roots.insert(ModelKey::unshared(b"root"), h);
             (h, child)
         };
         let mut slot = None;
@@ -342,7 +342,7 @@ mod tests {
         assert_eq!(slot, Some(h));
         assert!(reader.info(h).is_none());
         assert!(reader.info(child).is_none());
-        assert!(library.read().by_name.is_empty());
+        assert!(library.read().roots.is_empty());
         assert_eq!(library.take_retired(), [h, child]);
         assert!(library.take_retired().is_empty());
     }
@@ -353,7 +353,7 @@ mod tests {
         let insert = |name: &[u8], info| {
             let mut table = models.write();
             let h = table.insert(ModelNode { info, parent: None, subs: vec![], references: 1, collision: None });
-            table.by_name.insert(name.to_vec(), h);
+            table.roots.insert(ModelKey::unshared(name), h);
             h
         };
         let reader = models.reader();

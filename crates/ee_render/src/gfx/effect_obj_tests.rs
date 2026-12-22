@@ -299,7 +299,13 @@ fn the_rain_releases_its_sounds_and_storm_model_in_the_original_order() {
     fx(e, |o| o.record.storm.sounds = [1, 2, 3]);
     // the storm's model: a loaded one the effect holds a reference to (the cache holds the other)
     let owner = ee_sim::World::new();
-    let storm = cache.store(owner.collision(), b"storm", &crate::model_cache::tests::hierarchy(), &[]).expect("stored");
+    let storm = cache
+        .store(
+            owner.collision(),
+            &ee_sim::geom::graphic::ModelKey::unshared(b"storm"),
+            &crate::model_cache::tests::hierarchy(),
+        )
+        .expect("stored");
     cache.reference(storm);
     fx(e, |o| o.record.storm.model = crate::gfx::raster::EeGfxModel::Loaded(storm));
     // SAFETY: the last reference
