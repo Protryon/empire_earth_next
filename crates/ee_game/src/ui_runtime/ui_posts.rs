@@ -1,5 +1,6 @@
 //! Non-owning access to the UI's TS queue, for the game's threads and for what the
 //! simulation posts (`Output::Ui`).
+use crate::menu::chat_log::ChatLog;
 use ee_base::ts::MessageThread;
 use ee_sim::world::ui_posts::UiPost;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -72,6 +73,8 @@ impl PendingChat {
 pub struct UiRegistration {
     target: RwLock<Weak<UiPosts>>,
     pending: Mutex<PendingChat>,
+    /// The lines shown last, saved with the game.
+    pub(crate) chat_log: Mutex<ChatLog>,
     group: RwLock<Weak<PanelReset>>,
     /// TEST ONLY: the simulation driver answers the scenario dialogs, so none is shown.
     pub dialogs_answered: AtomicBool,

@@ -265,15 +265,14 @@ mod tests {
     /// A restart from the pause menu swaps the game's form for the loading screen. Only the menu was replaced: when
     /// the load failed, the game's form was still there, read a player that was gone, and the game stopped.
     #[test]
-    fn a_swap_by_id_replaces_the_world_form_and_the_screens_over_it() {
+    fn the_loading_screen_replaces_the_world_form_and_the_screens_over_it() {
         use crate::iced_ui::{current_form_is, nav_pop, nav_push, FORM_PAUSE_MENU, FORM_SPLASH};
-        use crate::ui_runtime::ui_game::EE_SCREENS_UG_OP_SWAP_ID;
         let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
         let sim_world = &mut ee_sim::World::new();
         let game = world_form::register(world_form::FormSpec { form_id: 304, ..Default::default() });
         push(Some(game), sim_world);
         assert!(nav_push(FORM_PAUSE_MENU, sim_world));
-        crate::hud::hud_views::ui_game(EE_SCREENS_UG_OP_SWAP_ID, i64::from(FORM_SPLASH), 0, sim_world);
+        crate::ui_runtime::ui_game_calls::replace_game(FORM_SPLASH, sim_world);
         let left = on_stack(Some(game));
         assert!(current_form_is(FORM_SPLASH));
         assert!(nav_pop(sim_world));

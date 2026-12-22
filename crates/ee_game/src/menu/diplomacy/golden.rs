@@ -10,7 +10,6 @@
 use std::collections::BTreeMap;
 
 use super::*;
-use crate::menu::settings_form::EE_SCREENS_OP_CLOSE_FORM;
 
 const GOLDEN: &[u8] = include_bytes!("../golden_diplomacy.txt");
 
@@ -86,53 +85,86 @@ fn s(text: &[u8]) -> String {
     String::from_utf8(text.to_vec()).unwrap()
 }
 
+impl World {
+    /// The toolkit's trigger codes (`lle/UIControl.h`): 0x3e9 checked, 0x3ea unchecked, 0x3f0 a click, 0x3f6 a right one.
+    fn trigger(&mut self, control: u32, code: u32, event: u32) {
+        self.out.push(format!("  trigger {control} {code} {}", name_of(event)));
+    }
+}
+
 impl DiplomacyHost for World {
     fn shift_down(&mut self) -> bool {
         self.out.push("  keyentity 225".into());
         self.shift as i32 > 0
     }
 
-    fn call(&mut self, op: u32, a: u32, b: u32, c: u32, d: u32, _sim_world: &mut ee_sim::World) -> u32 {
-        match op {
-            EE_SCREENS_GAME_DS_PLAYERS => return self.players.len() as u32,
-            EE_SCREENS_GAME_DS_CURRENT => return self.current,
-            EE_SCREENS_GAME_DS_TEAMS_LOCKED => return self.locked as u32,
-            EE_SCREENS_OP_SET_CHECKBOX => {
-                self.out.push(format!("  set {a} {b}"));
-                self.checks.insert(a, b != 0);
-            }
-            EE_SCREENS_OP_CHECKBOX => return *self.checks.get(&a).unwrap_or(&false) as u32,
-            EE_SCREENS_OP_SHOW => self.out.push(format!("  mode {a} {b}")),
-            EE_SCREENS_OP_TRIGGER_HERE => self.out.push(format!("  trigger {a} {b} {}", name_of(c))),
-            EE_SCREENS_OP_ENTITY_INDEX => return self.entity,
-            EE_SCREENS_GAME_MG_HAS_PLAYER => {
-                return self.players.get(self.current as usize).is_some_and(|p| p.is_some()) as u32
-            }
-            EE_SCREENS_GAME_DS_RESOURCES => {
-                self.out.push(format!("  local 155 255 player {} resource {} amount {c} add {d}", a as i32, b as i32))
-            }
-            EE_SCREENS_GAME_DS_STANCE => {
-                self.out.push(format!("  local 153 255 player {} stance {}", a as i32, b as i32))
-            }
-            EE_SCREENS_GAME_DS_CHAT => self.out.push(format!("  local 162 255 player {} selected {b}", a as i32)),
-            EE_SCREENS_OP_CLOSE_FORM => {
-                self.out.push(format!("  closeform 0 -> {}", self.close));
-                return self.close as u32;
-            }
-            other => panic!("unexpected op {other:#x}"),
-        }
-        0
+    fn close_screen(&mut self) {
+        self.out.push(format!("  closeform 0 -> {}", self.close));
+    }
+
+    fn player_count(&mut self, _: &ee_sim::World) -> u32 {
+        self.players.len() as u32
+    }
+    fn current_player(&mut self, _: &ee_sim::World) -> u32 {
+        self.current
+    }
+    fn has_player(&mut self, _: &ee_sim::World) -> bool {
+        self.players.get(self.current as usize).is_some_and(|p| p.is_some())
+    }
+    fn teams_locked(&mut self, _: &ee_sim::World) -> bool {
+        self.locked
+    }
+    fn is_multiplayer(&mut self, _: &ee_sim::World) -> bool {
+        unreachable!("only the snapshot asks")
+    }
+    fn is_server(&mut self, _: &ee_sim::World) -> bool {
+        unreachable!("only the snapshot asks")
+    }
+
+    fn event_control(&mut self) -> u32 {
+        self.entity
+    }
+    fn hide(&mut self, control: u32) {
+        self.out.push(format!("  mode {control} 0"));
+    }
+    fn checked(&mut self, control: u32) -> bool {
+        *self.checks.get(&control).unwrap_or(&false)
+    }
+    fn set_checked(&mut self, control: u32, checked: bool) {
+        self.out.push(format!("  set {control} {}", checked as u32));
+        self.checks.insert(control, checked);
+    }
+    fn set_toggle_event(&mut self, control: u32, event: u32) {
+        self.trigger(control, 0x3e9, event);
+        self.trigger(control, 0x3ea, event);
+    }
+    fn set_click_event(&mut self, control: u32, event: u32) {
+        self.trigger(control, 0x3f0, event);
+    }
+    fn set_right_click_event(&mut self, control: u32, event: u32) {
+        self.trigger(control, 0x3f6, event);
+    }
+
+    fn change_resource(&mut self, player: u32, resource: u32, amount: u32, add: bool) {
+        self.out.push(format!(
+            "  local 155 255 player {} resource {} amount {amount} add {}",
+            player as i32, resource as i32, add as u32
+        ));
+    }
+    fn send_stance(&mut self, player: u32, hostile: bool) {
+        self.out.push(format!("  local 153 255 player {} stance {}", player as i32, hostile as u32));
+    }
+    fn send_custom_chat(&mut self, player: u32, selected: bool) {
+        self.out.push(format!("  local 162 255 player {} selected {}", player as i32, selected as u32));
     }
     fn player(&mut self, index: u32, _sim_world: &ee_sim::World) -> Option<EeScreensDiplomacyPlayer> {
         self.players.get(index as usize).cloned().flatten().map(|p| p.record)
     }
-    fn text(&mut self, which: u32, arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
-        let p = self.players[arg as usize].as_ref().unwrap();
-        match which {
-            EE_SCREENS_TEXT_DS_NAME => p.name.clone(),
-            EE_SCREENS_TEXT_DS_CIVILIZATION => p.civilization.clone(),
-            other => panic!("unexpected text {other:#x}"),
-        }
+    fn player_name(&mut self, index: u32, _: &mut ee_sim::World) -> Vec<u8> {
+        self.players[index as usize].as_ref().unwrap().name.clone()
+    }
+    fn civilization_name(&mut self, index: u32, _: &mut ee_sim::World) -> Vec<u8> {
+        self.players[index as usize].as_ref().unwrap().civilization.clone()
     }
     fn status_icon(&mut self, a: u32, icon: (f32, f32)) {
         let (b, c, d) = (icon.0.to_bits(), icon.1.to_bits(), 0.1875f32.to_bits());

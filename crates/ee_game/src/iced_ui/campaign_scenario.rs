@@ -11,9 +11,8 @@ use super::theme::{self, DESIGN};
 use super::toolkit_text::{self, Align, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
 use crate::menu::scenario_screens::{
-    ScenarioHost, EE_SCREENS_CS_BACK, EE_SCREENS_CS_DIFFICULTY, EE_SCREENS_CS_SELECT_SCENARIO, EE_SCREENS_CS_START,
-    EE_SCREENS_GAME_CAMPAIGN_ALL_OPEN_GET, EE_SCREENS_GAME_DIFFICULTY, EE_SCREENS_TEXT_CS_COMPLETED,
-    EE_SCREENS_TEXT_CS_DESCRIPTION, EE_SCREENS_TEXT_CS_PROGRESS, EE_SCREENS_TEXT_CS_SCENARIOS, SC_FORM_SELECT,
+    CampaignView, EE_SCREENS_CS_BACK, EE_SCREENS_CS_DIFFICULTY, EE_SCREENS_CS_SELECT_SCENARIO, EE_SCREENS_CS_START,
+    SC_FORM_SELECT,
 };
 
 /// Form ID (`dbuiforms.csv`, `campaign_scenario_select_form`).
@@ -126,7 +125,7 @@ impl Snapshot {
     }
 
     /// Read game state and localized labels outside the navigation lock.
-    pub fn read(host: &mut impl ScenarioHost, sim_world: &mut ee_sim::World) -> Snapshot {
+    pub(crate) fn read(host: &mut impl CampaignView, sim_world: &mut ee_sim::World) -> Snapshot {
         let mut string = |id: u32| String::from_utf8_lossy(&host.string(id, sim_world)).into_owned();
         let title = string(IDS_TITLE_FALLBACK);
         let select_label = string(IDS_SELECT_SCENARIO);
@@ -138,28 +137,21 @@ impl Snapshot {
         let difficulties: Vec<String> = IDS_DIFFICULTIES.iter().map(|&id| string(id)).collect();
         drop(string);
 
-        let description =
-            String::from_utf8_lossy(&host.text(FORM_CAMPAIGN_SCENARIO, EE_SCREENS_TEXT_CS_DESCRIPTION, 0, sim_world))
-                .into_owned();
-        let raw_diff = host.call(FORM_CAMPAIGN_SCENARIO, EE_SCREENS_GAME_DIFFICULTY, 0, 0, 0, 0, sim_world) as usize;
-        let difficulty = raw_diff.min(difficulties.len().saturating_sub(1));
+        let description = String::from_utf8_lossy(&host.description(sim_world)).into_owned();
+        let difficulty = (host.difficulty(sim_world) as usize).min(difficulties.len().saturating_sub(1));
 
-        let all_open =
-            host.call(FORM_CAMPAIGN_SCENARIO, EE_SCREENS_GAME_CAMPAIGN_ALL_OPEN_GET, 0, 0, 0, 0, sim_world) != 0;
-        let progress_label = if all_open {
+        let progress_label = if host.all_open(sim_world) {
             String::new()
         } else {
-            let count_nul = |bytes: &[u8]| bytes.split(|&b| b == 0).filter(|s| !s.is_empty()).count();
-            let total = count_nul(&host.text(FORM_CAMPAIGN_SCENARIO, EE_SCREENS_TEXT_CS_SCENARIOS, 0, sim_world));
-            let done = count_nul(&host.text(FORM_CAMPAIGN_SCENARIO, EE_SCREENS_TEXT_CS_COMPLETED, 0, sim_world));
+            let named = |names: Vec<Vec<u8>>| names.iter().filter(|name| !name.is_empty()).count();
+            let total = named(host.scenarios(sim_world));
+            let done = named(host.completed(sim_world));
             if done == 0 || total == 0 {
                 String::new()
             } else if done >= total {
                 String::from_utf8_lossy(&host.string(IDS_CAMPAIGN_COMPLETED, sim_world)).into_owned()
             } else {
-                let arg = (done as u32) << 16 | (total as u32);
-                String::from_utf8_lossy(&host.text(FORM_CAMPAIGN_SCENARIO, EE_SCREENS_TEXT_CS_PROGRESS, arg, sim_world))
-                    .into_owned()
+                String::from_utf8_lossy(&host.progress(done, total)).into_owned()
             }
         };
 

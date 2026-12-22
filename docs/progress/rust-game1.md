@@ -107,7 +107,7 @@ UI = the UI thread, G = the graphics thread, P = the physics thread, F = the fix
 | `DEPTH` | `app/map_capture.rs` | thread local | - | stays |
 | `BUILDER_CIV` | `ui_host/ui15a_direct.rs` | thread local, UI | - | a field of the civilization builder later |
 | (gone) `MF_TILES`, `PLACEMENT`, `SH_KEY`, the saved-game check's options and problems, the campaign editor's lists and files | `ui_host` | - | - | done: arguments and results |
-| `KEPT` | `ui_host/scratch/values.rs` | thread local, UI | - | done: no lock and no atomics. It took the place of `DEBUG_SOUND` and of three atomic handles that the census does not see (a macro made them) |
+| `KEPT` | `ui_host/scratch/values.rs` | thread local, UI | - | done: no lock and no atomics. It took the place of `DEBUG_SOUND` and of two atomic handles that the census does not see (a macro made them) |
 | the 8 cells; `EDITOR_PATHS`, `PICKER_PATH` | `ui_host/scratch` | thread local | - | return values |
 | `STRINGS`, `SPECS` | `ui_host/str_direct.rs`, `fs_direct.rs` | any | - | stay: set once |
 | `LOBBY_SAVE` | `ui_host/fs_direct.rs` | thread local, UI | - | the lobby's chosen save, which took the place of `HEADERS`, `LOBBY_HEADER` and `LOBBY_FILE`; a field of the lobby's form later |

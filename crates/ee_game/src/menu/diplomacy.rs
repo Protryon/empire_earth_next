@@ -8,10 +8,6 @@
 //! the icon, the custom chat check box, the name, the civilization, the stance, the allied check box and the five
 //! tribute buttons (food, wood, stone, gold, iron); 184 OK, 185 Clear Tributes, 186 Cancel.
 
-use crate::hud::main_game::EE_SCREENS_GAME_MG_HAS_PLAYER;
-use crate::menu::menus::{EE_SCREENS_OP_ENTITY_INDEX, EE_SCREENS_OP_SHOW};
-use crate::menu::settings_form::{EE_SCREENS_OP_CHECKBOX, EE_SCREENS_OP_SET_CHECKBOX, EE_SCREENS_OP_TRIGGER_HERE};
-
 // ---- the events (EEScreenEvent::mEvent)
 
 /// The form's open event (`EECreateFormEvent`'s `kFormEventDSOpen`).
@@ -30,18 +26,7 @@ pub fn is_diplomacy_event(event: u32) -> bool {
     (EE_SCREENS_DS_OPEN..=EE_SCREENS_DS_CANCEL).contains(&event)
 }
 
-// ---- the host's ops (ee_screenscpp_call on the diplomacy form)
-
-pub const EE_SCREENS_GAME_DS_PLAYERS: u32 = 0x270; // -> gWorld.GetNumPlayers()
-pub const EE_SCREENS_GAME_DS_CURRENT: u32 = 0x271; // -> gWorld.mCurrentPlayer
-pub const EE_SCREENS_GAME_DS_TEAMS_LOCKED: u32 = 0x272; // -> gWorld.GetTeamsLocked()
-pub const EE_SCREENS_GAME_DS_RESOURCES: u32 = 0x279; // (player, resource, amount, add) EEMAddRemoveResources
-pub const EE_SCREENS_GAME_DS_STANCE: u32 = 0x27a; // (player, enemy) EEMSetDiplomaticStance
-pub const EE_SCREENS_GAME_DS_CHAT: u32 = 0x27b; // (player, selected) EEMSelectCustomPlayerForChat
-pub const EE_SCREENS_GAME_DS_COMPUTER: u32 = 0x27c; // port: (player, engine, difficulty) EEMComputerAI
-/// Player names and civilizations.
-pub const EE_SCREENS_TEXT_DS_NAME: u32 = 0x7b; // (player) its name
-pub const EE_SCREENS_TEXT_DS_CIVILIZATION: u32 = 0x7c; // (player) its civilization's name
+// The numbers of the shared view's reads (`ui_host::game_view`).
 
 /// A player as the diplomacy form reads it (`ee_screenscpp_diplomacy_player`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -60,38 +45,44 @@ pub struct EeScreensDiplomacyPlayer {
     pub computer: Option<crate::computer_menu::ComputerChoice>,
 }
 
-// the controls (ee/EEUIManager.h), triggers (lle/UIControl.h), strings
+// the controls (ee/EEUIManager.h) and strings
 const DS_STATUS: u32 = 11;
 const DS_FIRST_ROW: u32 = 19;
 const DS_LAST_ROW_CONTROL: u32 = 183;
 const DS_OK: u32 = 184;
 const DS_CLEAR: u32 = 185;
 const DS_CANCEL: u32 = 186;
-const TRIGGER_CHECKED: u32 = 0x3e9;
-const TRIGGER_UNCHECKED: u32 = 0x3ea;
-const TRIGGER_BUTTON_UP: u32 = 0x3f0;
-const TRIGGER_RIGHT_BUTTON_UP: u32 = 0x3f6;
 const IDS_FRIENDLY: u32 = 29513;
 const IDS_HOSTILE: u32 = 29514;
 const SLOT_NONE: u8 = 0xff;
-const HIDDEN: u32 = 0;
 
-/// The toolkit's and the game's calls of the diplomacy form, on the event's form.
+/// What the diplomacy form reads and does.
 pub trait DiplomacyHost {
     fn shift_down(&mut self) -> bool;
-    #[cfg(not(test))]
-    fn close_screen(&mut self, world: &mut ee_sim::World);
-    #[cfg(test)]
-    fn close_screen(&mut self, world: &mut ee_sim::World) {
-        self.call(crate::menu::settings_form::EE_SCREENS_OP_CLOSE_FORM, 0, 0, 0, 0, world);
-    }
+    fn close_screen(&mut self);
 
-    /// `EE_SCREENS_OP_*` / `EE_SCREENS_GAME_*` with up to four arguments and an answer.
-    fn call(&mut self, op: u32, a: u32, b: u32, c: u32, d: u32, sim_world: &mut ee_sim::World) -> u32;
+    fn player_count(&mut self, world: &ee_sim::World) -> u32;
+    /// The local player's index.
+    fn current_player(&mut self, world: &ee_sim::World) -> u32;
+    fn has_player(&mut self, world: &ee_sim::World) -> bool;
+    fn teams_locked(&mut self, world: &ee_sim::World) -> bool;
+    fn is_multiplayer(&mut self, world: &ee_sim::World) -> bool;
+    fn is_server(&mut self, world: &ee_sim::World) -> bool;
     /// Player `index` of the world (`gWorld.GetPlayer`); `None` for an empty entry.
     fn player(&mut self, index: u32, sim_world: &ee_sim::World) -> Option<EeScreensDiplomacyPlayer>;
-    /// A text of the game.
-    fn text(&mut self, which: u32, arg: u32, sim_world: &mut ee_sim::World) -> Vec<u8>;
+    fn player_name(&mut self, index: u32, world: &mut ee_sim::World) -> Vec<u8>;
+    fn civilization_name(&mut self, index: u32, world: &mut ee_sim::World) -> Vec<u8>;
+
+    /// The control whose event runs.
+    fn event_control(&mut self) -> u32;
+    fn hide(&mut self, control: u32);
+    fn checked(&mut self, control: u32) -> bool;
+    fn set_checked(&mut self, control: u32, checked: bool);
+    /// The check box's change, either way, fires `event`.
+    fn set_toggle_event(&mut self, control: u32, event: u32);
+    /// The button's left click fires `event`.
+    fn set_click_event(&mut self, control: u32, event: u32);
+    fn set_right_click_event(&mut self, control: u32, event: u32);
     fn set_label(&mut self, control: u32, text: &[u8]);
     fn label_number(&mut self, control: u32) -> i32;
     fn tribute(&mut self, control: u32) -> i32;
@@ -104,6 +95,12 @@ pub trait DiplomacyHost {
     fn disable(&mut self, _control: u32) {}
     /// A resource string.
     fn string(&mut self, id: u32, sim_world: &mut ee_sim::World) -> Vec<u8>;
+    /// `amount` of `resource` (2 food, 3 wood, 4 stone, 5 gold, 6 iron) given to `player` or taken from it, sent.
+    fn change_resource(&mut self, player: u32, resource: u32, amount: u32, add: bool);
+    /// The local player's stance towards `player`, sent.
+    fn send_stance(&mut self, player: u32, hostile: bool);
+    /// Whether `player` gets the custom chat's messages, sent.
+    fn send_custom_chat(&mut self, player: u32, selected: bool);
     /// `EEMPayTribute` to player `to`: food, wood, gold, stone, iron (the message's argument order).
     fn pay_tribute(&mut self, to: u32, amounts: [u32; 5]);
     /// port: the AIs a computer's menu offers (crate::computer_menu; none: the dialog offers no change of AI)
@@ -116,9 +113,6 @@ pub trait DiplomacyHost {
     }
 }
 
-fn op<H: DiplomacyHost + ?Sized>(h: &mut H, op: u32, a: u32, sim_world: &mut ee_sim::World) -> u32 {
-    h.call(op, a, 0, 0, 0, sim_world)
-}
 /// A float's truncation as x64's `cvttss2si` (the original's `(long)` casts): out of range or NaN gives `i32::MIN`.
 fn truncate(value: f32) -> i32 {
     if value.is_nan() || value >= 2147483648.0 || value < -2147483648.0 {
@@ -128,7 +122,7 @@ fn truncate(value: f32) -> i32 {
     }
 }
 fn current<H: DiplomacyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) -> Option<EeScreensDiplomacyPlayer> {
-    let index = op(h, EE_SCREENS_GAME_DS_CURRENT, 0, sim_world);
+    let index = h.current_player(sim_world);
     h.player(index, sim_world)
 }
 /// The first control of player `player`'s row (the current player `local` has none).
@@ -154,7 +148,7 @@ const COMPUTER_COLOUR: [f32; 3] = [0.85, 0.85, 0.85];
 /// and a defeated player): icon, custom chat box, name, civilization, stance, allied box (disabled with the teams
 /// locked), five tribute buttons at 0.
 fn open<H: DiplomacyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
-    let current_index = op(h, EE_SCREENS_GAME_DS_CURRENT, 0, sim_world);
+    let current_index = h.current_player(sim_world);
     let Some(local) = h.player(current_index, sim_world) else { return };
     let local_slot = local.player_id;
     let mut opponent: u32 = 1;
@@ -169,10 +163,10 @@ fn open<H: DiplomacyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
     };
     h.status_icon(DS_STATUS, icon);
     h.background(DS_STATUS, HUMAN_COLOUR);
-    let name = h.text(EE_SCREENS_TEXT_DS_NAME, current_index, sim_world);
+    let name = h.player_name(current_index, sim_world);
     h.set_label(DS_STATUS + 1, &name);
     h.foreground(DS_STATUS + 1, current_index, false);
-    let civilization = h.text(EE_SCREENS_TEXT_DS_CIVILIZATION, current_index, sim_world);
+    let civilization = h.civilization_name(current_index, sim_world);
     h.set_label(DS_STATUS + 2, &civilization);
     h.foreground(DS_STATUS + 2, current_index, false);
     for (k, amount) in local.resources.iter().enumerate() {
@@ -180,27 +174,21 @@ fn open<H: DiplomacyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
         h.set_label(control, amount.to_string().as_bytes());
         h.foreground(control, current_index, false);
     }
-    h.call(EE_SCREENS_OP_TRIGGER_HERE, DS_OK, TRIGGER_BUTTON_UP, EE_SCREENS_DS_OK, 0, sim_world);
-    h.call(EE_SCREENS_OP_TRIGGER_HERE, DS_CLEAR, TRIGGER_BUTTON_UP, EE_SCREENS_DS_CLEAR, 0, sim_world);
-    h.call(EE_SCREENS_OP_TRIGGER_HERE, DS_CANCEL, TRIGGER_BUTTON_UP, EE_SCREENS_DS_CANCEL, 0, sim_world);
+    h.set_click_event(DS_OK, EE_SCREENS_DS_OK);
+    h.set_click_event(DS_CLEAR, EE_SCREENS_DS_CLEAR);
+    h.set_click_event(DS_CANCEL, EE_SCREENS_DS_CANCEL);
     let mut index = DS_FIRST_ROW;
     if opponent == local_slot {
         opponent += 1;
     }
     while index <= DS_LAST_ROW_CONTROL {
-        let other = if opponent < op(h, EE_SCREENS_GAME_DS_PLAYERS, 0, sim_world) {
-            h.player(opponent, sim_world)
-        } else {
-            None
-        };
+        let other = if opponent < h.player_count(sim_world) { h.player(opponent, sim_world) } else { None };
         let hide = match &other {
             None => true,
             Some(p) => p.observer || (p.human && p.slot == SLOT_NONE) || p.game_result == 2,
         };
         match &other {
-            None => {
-                h.call(EE_SCREENS_OP_SHOW, index, HIDDEN, 0, 0, sim_world);
-            }
+            None => h.hide(index),
             Some(p) => {
                 let icon = if p.game_result == 2 {
                     h.background(index, if p.human { HUMAN_COLOUR } else { COMPUTER_COLOUR });
@@ -222,9 +210,9 @@ fn open<H: DiplomacyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
                 h.status_icon(index, icon);
             }
         }
-        let hide_or_colour = |h: &mut H, control: u32, button: bool, sim_world: &mut ee_sim::World| {
+        let hide_or_colour = |h: &mut H, control: u32, button: bool| {
             if hide {
-                h.call(EE_SCREENS_OP_SHOW, control, HIDDEN, 0, 0, sim_world);
+                h.hide(control);
             } else {
                 h.foreground(control, opponent, button);
             }
@@ -232,22 +220,20 @@ fn open<H: DiplomacyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
         // the custom chat box
         index += 1;
         let chat = other.is_some() && local.send_chat[opponent as usize];
-        h.call(EE_SCREENS_OP_SET_CHECKBOX, index, chat as u32, 0, 0, sim_world);
+        h.set_checked(index, chat);
         if hide {
-            h.call(EE_SCREENS_OP_SHOW, index, HIDDEN, 0, 0, sim_world);
+            h.hide(index);
         }
-        h.call(EE_SCREENS_OP_TRIGGER_HERE, index, TRIGGER_CHECKED, EE_SCREENS_DS_CUSTOM_CHAT, 0, sim_world);
-        h.call(EE_SCREENS_OP_TRIGGER_HERE, index, TRIGGER_UNCHECKED, EE_SCREENS_DS_CUSTOM_CHAT, 0, sim_world);
+        h.set_toggle_event(index, EE_SCREENS_DS_CUSTOM_CHAT);
         // the name, the civilization, the stance
         index += 1;
-        let name = if other.is_some() { h.text(EE_SCREENS_TEXT_DS_NAME, opponent, sim_world) } else { Vec::new() };
+        let name = if other.is_some() { h.player_name(opponent, sim_world) } else { Vec::new() };
         h.set_label(index, &name);
-        hide_or_colour(h, index, false, sim_world);
+        hide_or_colour(h, index, false);
         index += 1;
-        let civilization =
-            if other.is_some() { h.text(EE_SCREENS_TEXT_DS_CIVILIZATION, opponent, sim_world) } else { Vec::new() };
+        let civilization = if other.is_some() { h.civilization_name(opponent, sim_world) } else { Vec::new() };
         h.set_label(index, &civilization);
-        hide_or_colour(h, index, false, sim_world);
+        hide_or_colour(h, index, false);
         index += 1;
         let stance: &[u8] = match &other {
             None => b"",
@@ -255,17 +241,16 @@ fn open<H: DiplomacyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
             Some(_) => &enemy,
         };
         h.set_label(index, stance);
-        hide_or_colour(h, index, false, sim_world);
+        hide_or_colour(h, index, false);
         // the allied box
         index += 1;
         let allied = other.is_some() && local.enemies[opponent as usize] == 0;
-        h.call(EE_SCREENS_OP_SET_CHECKBOX, index, allied as u32, 0, 0, sim_world);
+        h.set_checked(index, allied);
         if hide {
-            h.call(EE_SCREENS_OP_SHOW, index, HIDDEN, 0, 0, sim_world);
+            h.hide(index);
         }
-        if op(h, EE_SCREENS_GAME_DS_TEAMS_LOCKED, 0, sim_world) == 0 {
-            h.call(EE_SCREENS_OP_TRIGGER_HERE, index, TRIGGER_CHECKED, EE_SCREENS_DS_ALLIED, 0, sim_world);
-            h.call(EE_SCREENS_OP_TRIGGER_HERE, index, TRIGGER_UNCHECKED, EE_SCREENS_DS_ALLIED, 0, sim_world);
+        if !h.teams_locked(sim_world) {
+            h.set_toggle_event(index, EE_SCREENS_DS_ALLIED);
         } else {
             h.disable(index);
         }
@@ -273,16 +258,9 @@ fn open<H: DiplomacyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
         for _ in 0..5 {
             index += 1;
             h.set_tribute(index, 0);
-            hide_or_colour(h, index, true, sim_world);
-            h.call(EE_SCREENS_OP_TRIGGER_HERE, index, TRIGGER_BUTTON_UP, EE_SCREENS_DS_TRIBUTE_RAISE, 0, sim_world);
-            h.call(
-                EE_SCREENS_OP_TRIGGER_HERE,
-                index,
-                TRIGGER_RIGHT_BUTTON_UP,
-                EE_SCREENS_DS_TRIBUTE_LOWER,
-                0,
-                sim_world,
-            );
+            hide_or_colour(h, index, true);
+            h.set_click_event(index, EE_SCREENS_DS_TRIBUTE_RAISE);
+            h.set_right_click_event(index, EE_SCREENS_DS_TRIBUTE_LOWER);
         }
         index += 1;
         opponent += 1;
@@ -309,7 +287,7 @@ pub fn tribute_resource(control: u32) -> u32 {
 
 /// `AddTribute`: an amount (negative: removed) added to the player's shown resource, and that change posted.
 fn add_tribute<H: DiplomacyHost + ?Sized>(h: &mut H, resource: u32, amount: i32, sim_world: &mut ee_sim::World) {
-    if op(h, EE_SCREENS_GAME_MG_HAS_PLAYER, 0, sim_world) == 0 {
+    if !h.has_player(sim_world) {
         return;
     }
     let control = match resource {
@@ -320,7 +298,7 @@ fn add_tribute<H: DiplomacyHost + ?Sized>(h: &mut H, resource: u32, amount: i32,
     h.set_label(control, value.wrapping_add(amount).to_string().as_bytes());
     let Some(player) = current(h, sim_world) else { return };
     let magnitude = if amount > 0 { amount } else { amount.wrapping_neg() };
-    h.call(EE_SCREENS_GAME_DS_RESOURCES, player.player_id, resource, magnitude as u32, (amount > 0) as u32, sim_world);
+    h.change_resource(player.player_id, resource, magnitude as u32, amount > 0);
 }
 
 /// `RefundTributes`: the resources held in every row's tribute buttons, each with its fee, given back.
@@ -329,7 +307,7 @@ fn refund<H: DiplomacyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
     let local = player.player_id;
     let mut sums = [0i32; 5];
     let mut i = 1;
-    while i < op(h, EE_SCREENS_GAME_DS_PLAYERS, 0, sim_world) {
+    while i < h.player_count(sim_world) {
         if i != local {
             let first = row_of(i, local).wrapping_add(6);
             for (k, sum) in sums.iter_mut().enumerate() {
@@ -350,7 +328,7 @@ fn refund<H: DiplomacyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
 /// can afford, or lowered as much down to 0; the difference (with the fee) taken from or given back to the player.
 fn tribute_click<H: DiplomacyHost + ?Sized>(h: &mut H, raise: bool, sim_world: &mut ee_sim::World) {
     let step: i32 = if h.shift_down() { 500 } else { 100 };
-    let control = op(h, EE_SCREENS_OP_ENTITY_INDEX, 0, sim_world);
+    let control = h.event_control();
     let old = h.tribute(control);
     let amount = if raise {
         let fee = current(h, sim_world).map_or(0.0, |p| p.tribute_fee);
@@ -379,11 +357,11 @@ fn ok<H: DiplomacyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
     let Some(player) = current(h, sim_world) else { return };
     let local = player.player_id;
     let mut i = 1;
-    while i < op(h, EE_SCREENS_GAME_DS_PLAYERS, 0, sim_world) {
+    while i < h.player_count(sim_world) {
         if i != local {
             let row = row_of(i, local);
-            let custom = op(h, EE_SCREENS_OP_CHECKBOX, row.wrapping_add(1), sim_world) != 0;
-            let allied = op(h, EE_SCREENS_OP_CHECKBOX, row.wrapping_add(5), sim_world) != 0;
+            let custom = h.checked(row.wrapping_add(1));
+            let allied = h.checked(row.wrapping_add(5));
             let mut amounts = [0u32; 5];
             for (k, amount) in amounts.iter_mut().enumerate() {
                 *amount = h.tribute(row.wrapping_add(6 + k as u32)) as u32;
@@ -393,17 +371,16 @@ fn ok<H: DiplomacyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
                 h.pay_tribute(i, [food, wood, gold, stone, iron]);
             }
             let player = current(h, sim_world).unwrap_or(player);
-            if op(h, EE_SCREENS_GAME_DS_TEAMS_LOCKED, 0, sim_world) == 0 && allied != (player.enemies[i as usize] == 0)
-            {
-                h.call(EE_SCREENS_GAME_DS_STANCE, i, (!allied) as u32, 0, 0, sim_world);
+            if !h.teams_locked(sim_world) && allied != (player.enemies[i as usize] == 0) {
+                h.send_stance(i, !allied);
             }
             if custom != player.send_chat[i as usize] {
-                h.call(EE_SCREENS_GAME_DS_CHAT, i, custom as u32, 0, 0, sim_world);
+                h.send_custom_chat(i, custom);
             }
         }
         i += 1;
     }
-    h.close_screen(sim_world);
+    h.close_screen();
 }
 
 /// `EEUIEDSClearTribute`: the pending tributes given back, every tribute button at 0.
@@ -428,9 +405,9 @@ pub fn dispatch<H: DiplomacyHost + ?Sized>(h: &mut H, event: u32, sim_world: &mu
         EE_SCREENS_DS_OK => ok(h, sim_world),
         EE_SCREENS_DS_CLEAR => clear(h, sim_world),
         EE_SCREENS_DS_CANCEL => {
-            if op(h, EE_SCREENS_GAME_MG_HAS_PLAYER, 0, sim_world) != 0 {
+            if h.has_player(sim_world) {
                 refund(h, sim_world);
-                h.close_screen(sim_world);
+                h.close_screen();
             }
         }
         _ => return None,
