@@ -58,6 +58,10 @@ pub trait Game: Send + Sync {
     fn first_non_finite(&self) -> Option<String> {
         None
     }
+    /// The world borrows made inside physics ticks since the process started
+    fn tick_borrows(&self) -> u64 {
+        0
+    }
     fn dump_state(&self, path: &str);
     fn request_save(&self, name: &str);
     fn extension(&self, which: i32) -> String;
@@ -145,6 +149,9 @@ impl Game for CppGame {
     }
     fn first_non_finite(&self) -> Option<String> {
         super::finite::first_non_finite()
+    }
+    fn tick_borrows(&self) -> u64 {
+        crate::sim_world::tick_borrows()
     }
     fn dump_state(&self, path: &str) {
         super::dump::dump_state(path)

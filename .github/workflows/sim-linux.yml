@@ -79,6 +79,9 @@ jobs:
           python -I tools/sim_bench.py --name ci --data open --ai-scripts data/ai --seeds "$SEEDS" --repeat 2 \
             --jobs 2 --game-seconds "$GAME_SECONDS" --difficulty Medium
 
+      - name: World borrows a tick (tools/sim_borrows_expect.txt)
+        run: python -I tools/sim_perf.py borrows
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
