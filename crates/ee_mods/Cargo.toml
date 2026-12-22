@@ -18,3 +18,4 @@ path = "src/bin/ee_mods.rs"
 ee_base = { path = "../ee_base" }
 ee_data = { path = "../ee_data" }
 ee_lua = { path = "../ee_lua" }
+ee_models = { path = "../ee_models", features = ["gltf"] }
