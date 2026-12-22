@@ -1,0 +1,5 @@
+seed,seat,policy,from_ms,through_ms,since_ms,until_ms,orders,under_30,cancels,short_steps,short_orders,unpaid_trimmed,delete_steps,workers_deleted,room_above_50,targets,excess_wood,last_target,land_median,land_peak,land_last,limited,enough_land,full_reserve,above_target,reopened
+506,1,corehire,0,,0,,272,69,0,12,17,29,0,0,0,145,25,107,102,171,99,0,77,37,37,0
+518,1,corehire,0,,0,,175,77,1,6,7,9,0,0,0,145,43,121,111,170,117,0,59,45,45,0
+1323416794,2,corehire,0,,0,,161,78,1,4,6,27,0,0,0,115,39,80,85,118,72,0,67,39,38,0
+520,1,corehire,0,,0,,211,90,1,10,13,25,0,0,0,145,59,169,141,190,154,0,102,66,64,0
