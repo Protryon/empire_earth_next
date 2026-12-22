@@ -76,7 +76,7 @@ fn pump_one(sim_world: &mut ee_sim::World, world_cell: &'static crate::sim_world
     let Some(event) = poll_event() else { return false };
     static LOG: OnceLock<bool> = OnceLock::new();
     if *LOG.get_or_init(|| std::env::var_os("EE_WINDOW_EVENT_LOG").is_some()) {
-        let ui = super::globals::have!(gUserInterface);
+        let ui = crate::ui_runtime::ui_objects::ui().is_some();
         let window = crate::ui_host::obj_direct::game_window();
         let (width, height) = ee_render::ge::smallobj::window_client_size(window).unwrap_or_default();
         let line = log_line(&event, ui, u64::from(width), u64::from(height));

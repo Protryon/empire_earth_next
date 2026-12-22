@@ -155,9 +155,6 @@ macro_rules! ee_globals {
 ee_globals! {
     ptr gCommunications = "?gCommunications@@3PEAVNESynchronousCommunications@@EA";
     ptr gCheatCodes = "?gCheatCodes@@3PEAVEECheatCodes@@EA";
-    ptr gUIManager = "?gUIManager@@3PEAVUIManager@@EA";
-    ptr gUserInterface = "?gUserInterface@@3PEAVEEUserInterface@@EA";
-    ptr gDataPreLoading = "?gDataPreLoading@@3PEAVEEDataPreLoading@@EA";
     val gAOCRomanChecksum: i32 = 1 => "?gAOCRomanChecksum@@3JA";
     val gAOCPacificChecksum: i32 = 1 => "?gAOCPacificChecksum@@3JA";
     val gAOCAsianChecksum: i32 = 1 => "?gAOCAsianChecksum@@3JA";
@@ -252,7 +249,7 @@ mod tests {
 
     #[test]
     fn symbols_are_msvc_names() {
-        assert_eq!(NAMES.len(), 17);
+        assert_eq!(NAMES.len(), 14);
         for retired in [
             "gDataPath",
             "gPhysics",
@@ -280,6 +277,9 @@ mod tests {
             "gMouse",
             "gGraphics",
             "gGameWindow",
+            "gUIManager",
+            "gUserInterface",
+            "gDataPreLoading",
         ] {
             assert!(NAMES.iter().all(|(name, _)| *name != retired));
         }

@@ -583,6 +583,16 @@ pub(crate) fn preload_shutdown(preload: &ee_sim::world::preload::PreloadQueue) {
     crate::preload::shutdown(preload);
 }
 
+/// Waits until `queue`'s pre-loader has handled every message posted so far.
+pub(crate) fn wait_for_preload(queue: &ee_sim::world::preload::PreloadQueue) -> i64 {
+    crate::preload::ee_preload_wait_for_queue(queue, preload_worker(queue))
+}
+
+/// The address of `queue`'s worker (null: none). The pre-loader's calls refuse it once that worker is removed.
+pub(crate) fn preload_worker(queue: &ee_sim::world::preload::PreloadQueue) -> *mut std::ffi::c_void {
+    queue.current().map_or(core::ptr::null_mut(), |worker| std::sync::Arc::as_ptr(&worker).cast_mut().cast())
+}
+
 /// Write the same prefix as fputs, bounded by the borrowed string.
 pub(crate) fn write_dump_text(file: FileHandle, text: &str, sim_world: &mut ee_sim::World) {
     fwrite_bytes(file, text.split('\0').next().unwrap_or_default().as_bytes(), sim_world);
@@ -1063,7 +1073,7 @@ pub(crate) fn mouse_delete() {
     crate::rts::ge_direct::mouse_delete();
 }
 
-/// Creates `gUIManager`.
+/// Creates the UI manager.
 pub(crate) fn new_ui_manager(
     owner: &'static crate::sim_world::WorldCell,
     session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
@@ -1073,17 +1083,15 @@ pub(crate) fn new_ui_manager(
     let _ = (owner, session);
     #[cfg(not(test))]
     {
-        let mgr = crate::ui_runtime::ui_make::ui_manager_new(owner, session, sim_world);
-        globals::set!(gUIManager, mgr);
+        crate::ui_runtime::ui_make::ui_manager_new(owner, session, sim_world);
     }
 }
 
-/// Deletes `gUIManager`.
+/// Deletes the UI manager.
 pub(crate) fn delete_ui_manager(sim_world: &mut ee_sim::World) {
     #[cfg(not(test))]
     {
-        let mgr = globals::gUIManager.swap(core::ptr::null_mut(), core::sync::atomic::Ordering::Relaxed);
-        exec_host(HostCmd::DeleteUiManager(mgr), sim_world);
+        exec_host(HostCmd::DeleteUiManager(crate::ui_runtime::ui_objects::manager_address().cast()), sim_world);
     }
 }
 

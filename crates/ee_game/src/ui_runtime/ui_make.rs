@@ -102,7 +102,7 @@ pub(crate) fn ui_manager_new(
     crate::ui_runtime::ui_manager_ffi::new_manager(owner, session, sim_world).cast()
 }
 
-/// Retain the manager across editor and HUD teardown. The global was already taken.
+/// Retain the manager across editor and HUD teardown. A key that no longer names it does nothing.
 pub(crate) fn ui_manager_delete(mgr: *mut c_void, sim_world: &mut ee_sim::World) {
     let Some(manager) = crate::ui_runtime::ui_objects::manager_for(mgr as usize) else { return };
     um_delete_editor(mgr as usize, sim_world);

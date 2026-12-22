@@ -196,6 +196,12 @@ impl<T> UiRegistry<T> {
         drop(old);
     }
 
+    /// The registered record's address (null: none), for the calls that name a record by its address. `matching`
+    /// and `forget` refuse it once the record is replaced.
+    pub(crate) fn address(&self) -> *mut T {
+        self.owner().map_or(core::ptr::null_mut(), |owner| Arc::as_ptr(&owner).cast_mut())
+    }
+
     fn owner(&self) -> Option<Arc<T>> {
         self.0.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
@@ -208,6 +214,11 @@ impl<T> UiRegistry<T> {
 /// The live manager's record (None before the manager is made and after it is destroyed).
 pub(crate) fn manager() -> Option<Arc<EeScreensUiManagerFields>> {
     MANAGER.owner()
+}
+
+/// The live manager's address (null: none).
+pub(crate) fn manager_address() -> *mut EeScreensUiManagerFields {
+    MANAGER.address()
 }
 
 pub(crate) fn manager_for(identity: usize) -> Option<Arc<EeScreensUiManagerFields>> {
