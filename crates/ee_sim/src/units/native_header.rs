@@ -47,7 +47,6 @@ impl NativeHeader {
                 mIsReady: file.flag()?,
                 mB36: file.flag()?,
                 mEngine: file.number()?,
-                mTransferID: 0,
                 mComputerDifficulty: None,
             };
         }

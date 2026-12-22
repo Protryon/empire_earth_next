@@ -329,7 +329,7 @@ pub(crate) fn le_lobby_rejoin<C: Cpp + ?Sized>(c: &mut C) -> u32 {
 }
 
 pub(crate) fn le_start_server<C: Cpp + ?Sized>(c: &mut C, humans: u8, players: u8) {
-    // Start: the server closed to new players (WON's game told the humans and players), its transfers reset
+    // Start: the server closed to new players (WON's game told the humans and players)
     c.lobby_info_reset();
     c.server_allow_new_players(false);
     c.server_set_game_state(2);
@@ -343,7 +343,6 @@ pub(crate) fn le_start_server<C: Cpp + ?Sized>(c: &mut C, humans: u8, players: u
         c.lobby_info_store();
     }
     c.server_stop_ping();
-    c.server_reset_xfer();
     c.server_set_load_state(true);
     c.server_allow_new_players(false);
 }
@@ -359,17 +358,6 @@ pub(crate) fn le_find_generator<C: Cpp + ?Sized>(c: &mut C, index: u32, sim_worl
     let options = crate::lobby::lobby_calls::options_of(c, index, sim_world);
     let found = c.find_generator(options, OutUL::of(&mut line)) == 0;
     (line & 0x7fff_ffff) | if found { 0 } else { 0x8000_0000 }
-}
-
-pub(crate) fn le_xfer<C: Cpp + ?Sized>(c: &mut C, slot: u8, previous: u32) -> u32 {
-    // Cancel the previous transfer before assigning a new transfer ID to this slot.
-    if !c.lobby_has_file() {
-        return 0;
-    }
-    c.server_abort_xfer(previous);
-    let mut id: u32 = 0;
-    c.server_xfer_lobby_file(slot, OutUL::of(&mut id));
-    id
 }
 
 pub(crate) fn go_to_editor<C: Cpp + ?Sized>(c: &mut C, world_cell: &crate::sim_world::WorldCell) {

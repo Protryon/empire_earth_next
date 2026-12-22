@@ -1223,10 +1223,10 @@ pub(crate) fn update_command(
     use crate::input::input_direct;
     use crate::input::{command_units::gesture::Gesture, cu_direct as cu};
     use crate::ui_host::obj_direct;
-    use ee_base::input::bindings::{key, UiKey};
+    use ee_base::input::bindings::MouseButton;
     let at = crate::gamecpp::msg_direct::mouse_position();
     let mut drag = hud_model::command_drag();
-    let changes = key(UiKey::RightMouse).map(|button| button.button_changes()).unwrap_or_default();
+    let changes = MouseButton::Right.entity().map(|button| button.button_changes()).unwrap_or_default();
     if changes.is_empty() {
         if !input_direct::mouse_right_down() {
             drag.cancel();
@@ -1319,7 +1319,7 @@ pub(crate) fn update_selection(
     let Some(gesture) = crate::iced_ui::hud_model::with_selection(|s| s.update(at, input)) else {
         return;
     };
-    let mode = input_direct::map_modifiers(ee_base::input::bindings::UiKey::LeftMouse);
+    let mode = input_direct::map_modifiers(ee_base::input::bindings::MouseButton::Left);
     match gesture {
         Gesture::Begin => {
             tk_direct::mouse_set_bounds(view.left, view.top, view.right, view.bottom);

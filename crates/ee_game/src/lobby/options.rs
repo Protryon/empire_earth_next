@@ -296,8 +296,7 @@ pub const EE_SCREENS_START_ONE_PLAYER: u32 = 2;
 pub const EE_SCREENS_START_SAME_COLOUR: u32 = 3;
 pub const EE_SCREENS_START_SAME_TEAM: u32 = 4;
 pub const EE_SCREENS_START_NOT_READY: u32 = 5;
-pub const EE_SCREENS_START_TRANSFER: u32 = 6;
-/// The most messages one check shows (one per player count, colour clash, team, ready and transfer).
+/// The most messages one check shows (one per player count, colour clash, team and ready).
 pub const EE_SCREENS_START_MESSAGES: usize = 24;
 
 /// A slot as the start check reads it.
@@ -307,22 +306,19 @@ pub struct EeScreensLobbyStartSlot {
     pub color: u32,
     pub team: u32,
     pub ready: bool,
-    pub transfer: u32,
 }
 
-/// The start check's outcome: whether the game may start, its messages in order, and whether a loaded game's
-/// failed check hides the rows' controls 257..271.
+/// The start check's outcome: whether the game may start, and its messages in order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EeScreensLobbyStart {
     pub result: bool,
-    pub hide_rows: bool,
     pub count: u32,
     pub messages: [u32; EE_SCREENS_START_MESSAGES],
 }
 
 impl Default for EeScreensLobbyStart {
     fn default() -> Self {
-        EeScreensLobbyStart { result: true, hide_rows: false, count: 0, messages: [0; EE_SCREENS_START_MESSAGES] }
+        EeScreensLobbyStart { result: true, count: 0, messages: [0; EE_SCREENS_START_MESSAGES] }
     }
 }
 
@@ -342,8 +338,7 @@ const OBSERVER: u32 = 2;
 
 /// `LobbyCheckStart` after the load: a loaded game (`load_type` not 0) passes when its file loaded and matched
 /// (`load_ok`, the C++'s, with its own messages); a random map needs two players, one of them human, no two humans
-/// of one colour, and not everyone on the host's team. Then every human and observer ready (multiplayer) and no
-/// file transfer left.
+/// of one colour, and not everyone on the host's team. Then every human and observer ready (multiplayer).
 pub fn start_check(
     load_type: u32,
     load_ok: bool,
@@ -394,13 +389,6 @@ pub fn start_check(
     let plays = |p: &EeScreensLobbyStartSlot| p.kind == HUMAN || p.kind == OBSERVER;
     if out.result && multiplayer && slots.iter().any(|p| plays(p) && !p.ready) {
         out.fail(EE_SCREENS_START_NOT_READY);
-    }
-    if out.result {
-        if slots[1..].iter().any(|p| plays(p) && p.transfer > 0) {
-            out.fail(EE_SCREENS_START_TRANSFER);
-        }
-    } else if load_type != 0 {
-        out.hide_rows = true;
     }
     out
 }

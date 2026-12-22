@@ -253,8 +253,7 @@ pub trait GraphicsPlat {
         first: &mut usize,
         second: &mut usize,
     ) -> i32;
-    fn fp_precision24(&mut self);
-    fn fp_check24(&mut self);
+    fn round_to_nearest(&mut self);
     fn verify(&mut self, ok: bool, line: u32, expression: &'static [u8]);
 }
 
@@ -394,13 +393,12 @@ fn destruct<C: GraphicsCpp>(
     edit(key, |f| f.session = None);
 }
 
-/// `RTSGraphics::Main`'s start: the creation event set, single precision.
-pub fn main_start<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P, graphics: GraphicsId) {
+/// `RTSGraphics::Main`'s start: the creation event set.
+pub fn main_start<C: GraphicsCpp>(c: &mut C, graphics: GraphicsId) {
     let state = Arc::clone(&gf(c, graphics).signals);
     if let Some(created) = &state.created {
         created.set();
     }
-    p.fp_precision24();
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -472,7 +470,7 @@ pub fn main_pass<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P, graphics
     let (mut message, mut first, mut second) = (0u32, 0usize, 0usize);
     let thread = f.mThread.clone().expect("live graphics thread");
     let r = p.thread_receive(&thread, &mut message, &mut first, &mut second);
-    p.fp_check24();
+    p.round_to_nearest();
     if r == OK {
         c.handle_message(graphics, message, first);
     }
@@ -726,16 +724,8 @@ impl GraphicsPlat for Plat {
             Err(_) => 3,
         }
     }
-    fn fp_precision24(&mut self) {
-        ee_base::util::fp::set_precision(FP_PRECISION_24);
-    }
-    fn fp_check24(&mut self) {
-        if ee_base::util::fp::precision() != FP_PRECISION_24 {
-            ee_base::util::fp::set_precision(FP_PRECISION_24);
-        }
-        if ee_base::util::fp::rounding() != 0 {
-            ee_base::util::fp::round_to_nearest();
-        }
+    fn round_to_nearest(&mut self) {
+        ee_base::util::fp::round_to_nearest();
     }
     fn verify(&mut self, ok: bool, line: u32, expression: &'static [u8]) {
         if !ok {
@@ -743,10 +733,6 @@ impl GraphicsPlat for Plat {
         }
     }
 }
-
-/// `kFPPrecision24`'s `_PC_24`.
-#[cfg(not(test))]
-const FP_PRECISION_24: u32 = 0x20000;
 
 /// `EEGraphics::Main` (exported under its MSVC name on Windows x64 so `tools/harness/timeshim.c` caps frame rate by
 /// `Sleep`'s caller return address inside `EEGraphics::Main`).
@@ -758,7 +744,7 @@ const FP_PRECISION_24: u32 = 0x20000;
 #[inline(never)]
 pub fn ee_rtsgcpp_main(graphics: usize) -> u32 {
     let graphics = GraphicsId::from_raw(graphics).expect("a graphics object");
-    main_start(&mut Ffi, &mut Plat, graphics);
+    main_start(&mut Ffi, graphics);
     while main_pass(&mut Ffi, &mut Plat, graphics) {
         #[cfg(windows)]
         ee_game_platform::frame_sleep();

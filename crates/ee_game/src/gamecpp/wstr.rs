@@ -6,7 +6,6 @@ use ee_base::fs::ResultCode as _;
 
 use std::ffi::CString;
 
-use ee_base::plat_core::utf8;
 use ee_sim::wide_text::WideText;
 
 use super::P;
@@ -49,15 +48,6 @@ pub(crate) fn c_string(s: P) -> Option<CString> {
         return None;
     }
     with_handle(s, |value| (!value.is_null()).then(|| CString::new(value.bytes()).unwrap_or_default()))
-}
-
-/// The characters `first` through `last`, as far as the text has them.
-pub(crate) fn indexed_bytes(s: P, first: u32, last: u32) -> Vec<u8> {
-    with_handle(s, |value| {
-        let text = value.bytes();
-        let tail = &text[utf8::bytes_of_chars(text, first as usize)..];
-        tail[..utf8::bytes_of_chars(tail, last.wrapping_sub(first).wrapping_add(1) as usize)].to_vec()
-    })
 }
 
 /// `s = text` (the text cut at its first NUL).
@@ -233,22 +223,6 @@ mod tests {
         narrow::assign(narrow.0, b"retained");
         narrow::assign_from(narrow.0, narrow.0);
         assert_eq!(narrow::bytes(narrow.0), b"retained");
-    }
-
-    /// The indices count characters and may run past either end (a name shorter than the asked tail).
-    #[test]
-    fn indexed_bytes_count_characters_and_stop_at_the_text() {
-        let cases = [
-            ("m\u{e9}lee.scn", 5, 9, &b".scn"[..]),
-            ("m\u{e9}lee.scn", 1, 2, "\u{e9}l".as_bytes()),
-            ("abc", u32::MAX, 3, b""),
-            ("abc", 0, 4, b"abc"),
-            ("", 0, 0, b""),
-        ];
-        for (text, first, last, want) in cases {
-            let s = WStr::from_text(text.as_bytes());
-            assert_eq!(indexed_bytes(s.0, first, last), want, "{text} {first} {last}");
-        }
     }
 
     #[test]

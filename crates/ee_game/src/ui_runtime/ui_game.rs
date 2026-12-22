@@ -316,10 +316,8 @@ pub(crate) trait LoopHost: StartHost {
     fn create_render_object(&mut self) -> bool;
     /// Invalidate the first frame before resuming graphics.
     fn start_graphics(&mut self);
-    /// The FPU's 53 bits of precision.
-    fn set_fpu_precision(&mut self);
-    /// The FPU's precision and rounding put back when they changed.
-    fn restore_fpu(&mut self);
+    /// The thread's rounding mode put back to the nearest when a library changed it.
+    fn round_to_nearest(&mut self);
     /// Milliseconds.
     fn time(&mut self) -> u32;
     fn quitting(&mut self) -> bool;
@@ -373,13 +371,12 @@ pub(crate) fn run(h: &mut impl LoopHost, owner: &crate::sim_world::WorldCell) ->
         return 0;
     }
     owner.command(|_| h.start_graphics());
-    h.set_fpu_precision();
     let mut messages = Vec::new();
     while !h.quitting() {
         h.lock_queue();
         loop {
             let message = h.receive();
-            h.restore_fpu();
+            h.round_to_nearest();
             let Some(message) = message else { break };
             messages.push(message);
             h.sleep(1);
@@ -393,7 +390,7 @@ pub(crate) fn run(h: &mut impl LoopHost, owner: &crate::sim_world::WorldCell) ->
                 dispatch_queued(h, message, &mut ReleasedWorld::new(owner));
             });
         }
-        h.restore_fpu();
+        h.round_to_nearest();
         if h.updating() && !h.quitting() {
             // Menu actions can also run while processing the interface update.
             crate::gamecpp::net::before_local_delivery(|| {

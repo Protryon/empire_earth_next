@@ -310,11 +310,6 @@ pub fn ee_screens_lobby_update_form(sim_world: &mut ee_sim::World) {
     on_model(LobbyFormHost::new(0), |h, sim_world| update_form(h, &LOBBY, sim_world), sim_world);
 }
 
-/// `LobbyShowTransferProgress`: a client's file transfer on its row.
-pub fn ee_screens_lobby_show_transfer_progress(slot: u8, progress: u8, sim_world: &mut ee_sim::World) {
-    on_model(LobbyFormHost::new(0), |h, sim_world| show_transfer_progress(h, slot, progress, sim_world), sim_world);
-}
-
 /// An option of the lobby's options (`EEMGameOptions`' numbers, `EE_SCREENS_OPTION_*`; 0 the load type, 17 the
 /// victory flag) set to `value` (the C++ `long`'s: truncated to `c_long`; a flag is set when non-zero).
 pub fn ee_screens_lobby_set_option(option: u32, value: i64, sim_world: &ee_sim::World) {

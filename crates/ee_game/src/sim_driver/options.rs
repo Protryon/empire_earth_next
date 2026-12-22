@@ -693,8 +693,8 @@ own code without window, rendering or sound, as fast as the CPU allows, and writ
                          of the World to a FILE ending in .world; `xtask world-diff` compares two of them
   --rng-trace MS=FILE    every draw of the physics random stream after game ms MS with its callers (exe-relative
                          addresses, tools/sim.py resolve), at most 50,000 draws
-  --port-offset N        move the game's TCP ports 33334/33335 by N (default: none fixed, the system picks a
-                         free port at each bind)
+  --port-offset N        move the game's port 33334 by N (default: none fixed, the system picks a free port at
+                         each bind)
   --calamities           TEST ONLY: every five game minutes the computer players cast the next eighth of the
                          calamity classes (the capture's calamity game; ee/EETechCapture.h)
   --missile-sweep        TEST ONLY: with EE_SIM_CAPTURE, when the game ends the players' units fire every
