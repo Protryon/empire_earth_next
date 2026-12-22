@@ -299,15 +299,7 @@ pub fn animate<H: UnitActionHost + ?Sized>(
     #[cfg(test)]
     let i = animation_fields(h, class, unit, sim_world);
     let o = animate_clock(&i);
-    if o.set_paused {
-        h.edit_unit(row, UnitEdit::AnimationPaused(o.paused), sim_world);
-    }
-    if o.set_frame {
-        h.set_model_frame(unit, o.frame, sim_world);
-    }
-    if o.set_time {
-        h.edit_unit(row, UnitEdit::AnimationTime(o.time), sim_world);
-    }
+    h.apply_clock(row, &o, sim_world);
     if o.stop_sound {
         #[cfg(not(test))]
         super::audio::VoiceChange::StopAndClear { unless_looping: true }.apply(h.action_owner(), unit, sim_world);
