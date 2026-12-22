@@ -260,7 +260,8 @@ impl ActionHost for Host<'_> {
         })
     }
     fn random_map(&mut self, plan: &RandomMapPlan, world: &mut World) -> [f32; 3] {
-        let players: Vec<usize> = plan.players.iter().map(|&slot| player_at(world, slot)).collect();
+        let players: Vec<_> =
+            plan.players.iter().map(|&slot| ee_sim::ids::PlayerHandle::from_raw(player_at(world, slot))).collect();
         let (seed, catalog) = {
             let interface = crate::gamecpp::records::user_interface();
             (interface.seed(), interface.generators.clone())
@@ -282,14 +283,12 @@ impl ActionHost for Host<'_> {
         use ee_sim::units::player_units::{pending_unit, EditorPending};
         let owner = self.live_world();
         let player = player_at(world, slot);
-        if player == 0 {
-            return;
-        }
+        let Some(handle) = ee_sim::ids::PlayerHandle::from_raw(player) else { return };
         // Queuing a unit can add units to the list.
         let mut index = 0;
-        while let Some(unit) = pending_unit(world, player as u64, index) {
+        while let Some(unit) = pending_unit(world, handle, index) {
             load_pending(owner, unit, world);
-            EditorPending { player: player as u64, index }.queue_in(world);
+            EditorPending { player: handle, index }.queue_in(world);
             if let Some(class) = button_class(world, unit) {
                 crate::gamecpp::player_class_media(owner, player, class, LOAD_BUTTONS, world);
             }
@@ -313,7 +312,10 @@ impl ActionHost for Host<'_> {
         ee_sim::units::uu_ffi::plan_wall_in(
             owner,
             (wall.start.into(), wall.end.into()),
-            (ee_sim::ids::UnitClassHandle::from_raw(class), player as u64),
+            (
+                ee_sim::ids::UnitClassHandle::from_raw(class),
+                ee_sim::ids::PlayerHandle::from_raw(player).expect("a player with a technology tree"),
+            ),
             WallPlacement::Complete(&mut |unit, world| {
                 ee_sim::units::cu_body::game::set_built(owner, unit, true, false, true, world);
             }),

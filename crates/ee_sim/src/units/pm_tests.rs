@@ -671,7 +671,10 @@ fn motion_goal_keeps_the_linked_targets_position_and_facing_from_one_generation(
     patient.physical_model.location.m[2][3] = 5.;
     let (patient, target) = world.units_mut().insert(patient, false);
     let id = world.goals_mut().alloc(GOAL_HEAL_UNIT, false, 0);
-    world.goals_mut().set_kind_state(id, GoalKind::Heal(EeCombatHealGoal { target, ..Default::default() }));
+    world.goals_mut().set_kind_state(
+        id,
+        GoalKind::Heal(EeCombatHealGoal { target: crate::ids::UnitHandle::from_u64(target), ..Default::default() }),
+    );
     let mut actor = Box::new(crate::world::Unit::new(true));
     actor.complex.mGoalState = Some(id);
     actor.complex.mVelocity = 2.25;

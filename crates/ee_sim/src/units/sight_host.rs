@@ -3,6 +3,7 @@
 #![cfg(not(test))]
 
 use crate::app::sight_capture::Sight;
+use crate::ids::PlayerHandle;
 use crate::units::sight::{sight, BuildingSight, EeUnitsSightUnit, Footprint, Recipients, SightHost};
 use crate::units::tile_sight_host as ts;
 use crate::world::game_hooks::GameWorld;
@@ -91,7 +92,7 @@ struct NextSharer<'a> {
 
 impl super::player::PlayerQuery for NextSharer<'_> {
     type Output = Option<(u64, bool)>;
-    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+    fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
         use ee_data::world_constants::EEWorldConstant;
         let source = PlayerView::from_world_handle(world, player);
         self.building.advance(
@@ -105,7 +106,11 @@ impl super::player::PlayerQuery for NextSharer<'_> {
                 (sharers, radius)
             },
             |viewer| {
-                let local = if viewer == player { source } else { PlayerView::from_world_handle(world, viewer) };
+                let local = if viewer == PlayerHandle::opt_u64(player) {
+                    source
+                } else {
+                    PlayerView::from_world_handle(world, viewer)
+                };
                 local.is_some_and(|p| p.shared_los())
             },
         )
@@ -123,7 +128,7 @@ impl SightHost for OwnedGame<'_> {
         };
         // A footprint callback may update the remaining alliances.
         use super::player::PlayerQuery;
-        NextSharer { building, current }.read(sim_world, player)
+        NextSharer { building, current }.read(sim_world, PlayerHandle::from_u64(player))
     }
     fn circle(&mut self, on: bool, x: f32, y: f32, radius: f32, player: u64, sim_world: &mut crate::World) {
         // `EEAddSightCircle` / `EERemoveSightCircle` (kSightCircleAdd, kSightCircleRemove; units round 14: Rust's
@@ -184,7 +189,7 @@ impl SightChange {
                     SightPlan::Circle { player, path } => Some(SightDelivery::Circle {
                         player,
                         path,
-                        publication: ts::SightPublication.read(world, player),
+                        publication: ts::SightPublication.read(world, PlayerHandle::from_u64(player)),
                     }),
                     SightPlan::Footprint { at, on, remove } => {
                         let (prepared, point) = PreparedSight::complex(world, unit, at)?;

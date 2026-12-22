@@ -82,7 +82,7 @@ impl NativeSetup {
         self.retry_pending_paths()?;
         for (state, _) in &self.pending.players {
             let owner = state.staged.player.player;
-            let handle = self.world.player_handle(owner);
+            let handle = self.world.player_key(owner).ok_or("missing native unit player")?;
             let mut units = crate::units::player_rest::LoadUnits::new(handle, self.version);
             if units.advance(&mut self.world).is_some() {
                 return Err("legacy native foundation media required");
@@ -139,7 +139,7 @@ impl NativeSetup {
             for (state, _) in &self.pending.players {
                 let id = state.staged.player.player;
                 let player = self.world.player(id).ok_or("missing native restart player")?;
-                let handle = player.as_handle();
+                let handle = player.handle();
                 let pending = !player.lists.as_deref().ok_or("missing native restart lists")?[pass].is_empty();
                 if pass == PlayerList::Repatrol {
                     town_split::restart(&mut self.world, handle);
@@ -347,7 +347,7 @@ fn link(world: &mut World, owner: PlayerId, order: &[SavedUnitId]) -> Result<(),
     for (bucket, count) in player.buckets.iter_mut().zip(counts) {
         bucket.count = count;
     }
-    let handle = player.as_handle();
+    let handle = player.handle();
     player_roster::publish_order(world, handle, PlayerOrder { units, heads });
     Ok(())
 }

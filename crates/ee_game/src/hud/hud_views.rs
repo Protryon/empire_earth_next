@@ -149,7 +149,7 @@ fn current_handle(t: &WorldScope) -> u64 {
 
 /// Resolve the saved player-local ID and its arena generation in one read.
 pub(crate) fn local_unit(t: &WorldScope, id: u32, sim_world: &ee_sim::World) -> Option<(u64, ee_sim::ids::UnitId)> {
-    let player = current_handle(t);
+    let player = ee_sim::ids::PlayerHandle::from_u64(current_handle(t))?;
     (|world: &ee_sim::World| {
         let handle = ee_sim::units::player_units::player_unit_in(world, player, id)?.as_handle();
         Some((handle, world.units().id_of_handle(handle)?))

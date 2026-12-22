@@ -231,12 +231,11 @@ impl PlayerEffects for super::host::EeScenarioHost<'_> {
             };
             order
         } else {
-            let (players, map) = self
-                .scene
-                .view(sim_world)
-                .map(|view| (ids.map(|id| view.player_handle(id as usize).unwrap_or(0)), view.map_handle().is_some()))
-                .unwrap_or_default();
-            crate::units::player_diplomacy::WorldStance { ids, players, stance, map }
+            let Some(view) = self.scene.view(sim_world) else { return };
+            // A slot without a player has no stance.
+            let [Some(sender), Some(target)] = ids.map(|id| view.player_key(id as usize)) else { return };
+            let map = view.map_handle().is_some();
+            crate::units::player_diplomacy::WorldStance { ids, players: [sender, target], stance, map }
         };
         let owner = self.scene.owner();
         order.apply_with_redraw(

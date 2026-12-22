@@ -189,7 +189,7 @@ impl SelectionHost for Selection<'_> {
     }
     fn player_unit(&self, player: PlayerId, id: SavedUnitId, world: &World) -> Option<UnitId> {
         let player = player_at(world, player.index());
-        let unit = player_units::player_unit_in(world, player as u64, id.raw())?;
+        let unit = player_units::player_unit_in(world, ee_sim::ids::PlayerHandle::from_raw(player)?, id.raw())?;
         world.units().id_of_handle(unit.as_handle())
     }
     fn pick(&mut self, rectangle: GeRectangle, unit_type: i32, world: &World) -> Vec<SavedUnitId> {

@@ -460,8 +460,8 @@ pub(super) fn apply_selection(
 
 /// A flare shown at the tile to the sender and each ally, and each ally told it received one.
 fn send_flare(owner: &crate::sim_world::WorldCell, m: P, sim_world: &mut ee_sim::World) {
-    let pl = sender(m, sim_world);
-    let batch = ee_sim::units::player_events::EventBatch::flare(pl as u64, (get_i32(m, 1), get_i32(m, 2)));
+    let Some(sender) = ee_sim::ids::PlayerHandle::from_raw(sender(m, sim_world)) else { return };
+    let batch = ee_sim::units::player_events::EventBatch::flare(sender, (get_i32(m, 1), get_i32(m, 2)));
     super::player_hosts::deliver_events(owner, batch, sim_world);
 }
 

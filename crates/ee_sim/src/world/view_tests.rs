@@ -148,7 +148,7 @@ pub(crate) fn fixture_with_category(category: u32, sim_world: &mut crate::World)
     sim_player.objects.mViewedUnit = crate::units::player_objects::RtsUnitHandle::from_raw(0x55);
     sim_player.objects.mSelectedViewedUnit = crate::units::player_objects::RtsUnitHandle::from_raw(0x66);
     sim_player.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(tree_h as usize);
-    let player_addr = crate::world::game_hooks::with_world_mut(|w| w.name_player(&mut sim_player)) as usize;
+    let player_addr = crate::world::game_hooks::with_world_mut(|w| w.name_player(&mut sim_player)).raw();
 
     let map_addr = crate::world::game_hooks::with_world_mut(|w| {
         w.set_player(crate::ids::PlayerId::new(1).unwrap(), sim_player);
@@ -637,7 +637,7 @@ fn the_world_by_address_the_class_table_and_the_lane_s_members() {
     let mut p = Box::<FakePlayer>::default();
     p.head.objects.mComputerPlayer = crate::units::player_objects::ComputerPlayerHandle::from_raw(0x1234);
     let mut arena = crate::World::new();
-    w.rts.mPlayers[1] = arena.register_unplaced_player(Box::new(p.head)) as usize;
+    w.rts.mPlayers[1] = arena.register_unplaced_player(Box::new(p.head)).raw();
     let (classes_guard, classes) =
         crate::world::unit_class::install_test_classes(vec![Some(UnitClass::new()), None, Some(UnitClass::new())]);
     let world = WorldView::fixture(&w).in_arena(&arena);
@@ -790,7 +790,7 @@ fn bucket_cast_checks_the_entry_not_its_complex_link_or_allocation() {
     let mut player = Box::new(crate::world::Player::new());
     player.buckets[7].first = handle as usize;
     player.buckets[7].count = 1;
-    record.rts.mPlayers[1] = owner.register_unplaced_player(player) as usize;
+    record.rts.mPlayers[1] = owner.register_unplaced_player(player).raw();
     record.rts.mNumPlayers = 2;
     owner.publish(WorldView::fixture(&record).fixture_records());
 
@@ -882,7 +882,7 @@ fn ai_reads_follow_the_staged_and_installed_player_across_owners() {
     second.publish(WorldView::fixture(&b).fixture_records());
     let handle = first.register_unplaced_player(Box::new(crate::world::Player::new_computer()));
     let player = crate::ai::CpHandle::resolve(&first, handle).unwrap();
-    assert_eq!(player.player_handle().raw_u64(), handle);
+    assert_eq!(player.player_handle().raw_u64(), handle.raw_u64());
     assert!(crate::ai::CpHandle::resolve(&second, handle).is_none());
     assert!(crate::ai::CpHandle::resolve(&first, None).is_none());
     let plain = first.register_unplaced_player(Box::new(crate::world::Player::new()));
@@ -896,7 +896,7 @@ fn ai_reads_follow_the_staged_and_installed_player_across_owners() {
     assert_eq!(read(&first, player), Some(3));
     assert_eq!(read(&second, player), None);
     let slot = crate::ids::PlayerId::new(1).unwrap();
-    first.stage_player(slot, handle as usize);
+    first.stage_player(slot, handle.raw());
     assert_eq!(read(&first, player), Some(3));
     first.install_player_from_handle(slot, handle);
     assert_eq!(read(&first, player), Some(3));
@@ -931,11 +931,11 @@ fn player_view_validates_staged_slots_before_install() {
     world.stage_player(slot, crate::ids::PlayerHandle::fixture(1));
     assert!(PlayerView::from_slot_in(&world, slot).is_none());
     let addr = world.register_unplaced_player(Box::new(crate::world::player::Player::new()));
-    world.stage_player(slot, addr as usize);
+    world.stage_player(slot, addr.raw());
     assert!(PlayerView::from_world(&world, slot).is_none());
-    assert_eq!(PlayerView::from_slot_in(&world, slot).unwrap().handle(), addr);
+    assert_eq!(PlayerView::from_slot_in(&world, slot).unwrap().key(), addr);
     world.install_player_from_handle(slot, addr);
-    assert_eq!(PlayerView::from_slot_in(&world, slot).unwrap().handle(), addr);
+    assert_eq!(PlayerView::from_slot_in(&world, slot).unwrap().key(), addr);
 }
 
 #[test]
@@ -955,8 +955,8 @@ fn rebuilding_regions_uses_published_slots_and_reverse_herd_then_town_order() {
     lists[PlayerList::Towns] = vec![t1.raw_u64(), t2.raw_u64()];
     let mut second = Box::new(crate::world::Player::new());
     second.lists.get_or_insert_with(Default::default)[PlayerList::Herds] = vec![h3.raw_u64()];
-    record.rts.mPlayers[2] = owner.register_unplaced_player(second) as usize;
-    record.rts.mPlayers[0] = owner.register_unplaced_player(first) as usize;
+    record.rts.mPlayers[2] = owner.register_unplaced_player(second).raw();
+    record.rts.mPlayers[0] = owner.register_unplaced_player(first).raw();
     record.rts.mNumPlayers = 3;
     owner.publish(WorldView::fixture(&record).fixture_records());
     let mut manager = EeAStarCmRecord::new();

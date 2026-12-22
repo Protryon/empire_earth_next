@@ -229,7 +229,9 @@ impl Roster {
                     self.fields.mLoaded = true;
                 }
                 if last || status != PF_OK {
-                    ee_sim::units::player_diplomacy::restore_shared_sight(world, &self.players);
+                    let players: Vec<_> =
+                        self.players.iter().filter_map(|&player| ee_sim::ids::PlayerHandle::from_raw(player)).collect();
+                    ee_sim::units::player_diplomacy::restore_shared_sight(world, &players);
                 }
             });
         }
@@ -263,10 +265,9 @@ fn load_player(
         _ => 0,
     };
     // an unknown player type (a corrupt save) makes no player: the load fails instead of calling through NULL
-    r = if pl == 0 {
-        PF_FAILED
-    } else {
-        super::player_archive::load_player(owner, pl as u64, archive, sim_world) as i64
+    r = match ee_sim::ids::PlayerHandle::from_raw(pl) {
+        Some(player) => super::player_archive::load_player(owner, player, archive, sim_world) as i64,
+        None => PF_FAILED,
     };
     if r != PF_OK {
         return Err(r);
@@ -389,7 +390,7 @@ pub(super) fn save_players(helper: P, major: u32, minor: u32, file: FileHandle, 
         if r == PF_OK {
             r = super::player_archive::save_player(
                 owner,
-                pl as u64,
+                ee_sim::ids::PlayerHandle::from_raw(pl).expect("saved player"),
                 ee_sim::units::player_save::SaveFile {
                     file: file.0,
                     major,
@@ -1348,7 +1349,7 @@ mod tests {
                 player.rts.mPlayerID = id;
                 player.saved.mSharedLOS = true;
                 player.lists = Some(Box::default());
-                world.register_unplaced_player(player) as P
+                world.register_unplaced_player(player).raw()
             })
         });
         let helper = new_players(None);

@@ -49,7 +49,7 @@ fn gate_proximity_uses_installed_unit_regions_and_ground_distance() {
         u.physical_model.location.m[0][3] = x;
         u.physical_model.location.m[1][3] = y;
         let (_, handle) = w.units_mut().insert(u, false);
-        map.unit_regions_mut().unwrap().add(0, 0, handle);
+        map.unit_regions_mut().unwrap().add(0, 0, ee_sim::ids::UnitHandle::from_u64(handle));
         handle
     };
     let boundary = add(5.5, 3.);
@@ -311,7 +311,7 @@ impl Match {
             let mut map = Box::new(Map::new(1.));
             map.rts.mSize = 1;
             map.init_unit_regions(1, 1);
-            map.unit_regions_mut().unwrap().add(0, 0, handle);
+            map.unit_regions_mut().unwrap().add(0, 0, ee_sim::ids::UnitHandle::from_u64(handle));
             world.install_map(map);
             let manager = ee_sim::scenario::stream::new_offline_manager(world.scenario_mut());
             world.set_standalone_rate(2, 1.);

@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::PlayerHandle;
 use crate::units::player_kind::EeUnitsPlayerKindTag;
 use crate::world::{Player, Unit};
 
@@ -60,8 +61,8 @@ fn resignation_publishes_departure_before_result_and_ignores_an_observer() {
     header.options.mIsScenarioGame = true;
     let player = seat(&mut world, 2);
     player.rts.mSlot = 7;
-    let sender = player.as_handle();
-    header.rts.mPlayers[2] = sender as usize;
+    let sender = player.handle();
+    header.rts.mPlayers[2] = sender.raw();
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     let pending = AcceptedResignation { slot: 7 }.begin(&mut world).unwrap();
     assert_eq!(pending.departed, Some((2, sender)));
@@ -334,7 +335,7 @@ fn migration_only_loses_active_dropped_seats_and_releases_the_slot_after_chat() 
     assert!(Migration { seat: 2, slot: 7 }.begin(&mut world).is_none());
     let loss = Migration { seat: 2, slot: u8::MAX }.begin(&mut world).unwrap();
     let handle = seat(&mut world, 2).as_handle();
-    assert!(input().departure(2, LOST).record(&mut world, handle, 2));
+    assert!(input().departure(2, LOST).record(&mut world, PlayerHandle::from_u64(handle).unwrap(), 2));
     let posted = loss.advance(&mut world).unwrap();
     let p = seat(&mut world, 2);
     assert_eq!((p.rts.mSlot, p.saved.mGameResult), (7, 0));

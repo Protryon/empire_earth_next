@@ -636,7 +636,7 @@ fn present_outcome(frame: PhysicsFrame<'_>, mut check: VictoryCheck, sim_world: 
     loop {
         match check.advance(sim_world) {
             VictoryEvent::Departed { slot, player } => {
-                gc::world::publish_departure(frame.owner, slot, player, sim_world)
+                gc::world::publish_departure(frame.owner, slot, player.raw_u64(), sim_world)
             }
             VictoryEvent::Announcement { message, .. } => {
                 let (won, name) = message.announcement();
@@ -1585,8 +1585,9 @@ fn update_weather<'a>(step: WeatherStep<'a>, owner: &crate::sim_world::WorldCell
 }
 
 impl Physics {
-    /// `RunOwedTicks`: every owed tick, draining the input queue for more whenever none are left.
-    pub(crate) fn run_owed_ticks(&self) {
+    /// `RunOwedTicks`: every owed tick, draining the input queue for more whenever none are left. Each
+    /// tick takes the World for itself.
+    pub(crate) fn run_owed_ticks(&self, _: &mut crate::sim_world::ReleasedWorld<'_>) {
         let p = self.worker();
         if !p.members.mSaveGameLock.is_some() {
             return;

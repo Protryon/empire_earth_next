@@ -3,6 +3,7 @@ use super::db_media;
 use super::map_more as mx;
 use ee_base::fs::spec::TempSpec;
 use ee_base::ustring::startup_path;
+use ee_sim::ids::PlayerHandle;
 use ee_sim::rmap::game::EeRmapGameTerrainInfo;
 use ee_sim::rmap::generator::Step;
 use ee_sim::rmap::object::{sort_generators, Generator, GeneratorCatalog, MapGame, RandomMap, World};
@@ -20,7 +21,7 @@ struct RmapWorld<'a> {
 pub(crate) fn create_random_map(
     owner: &crate::sim_world::WorldCell,
     start_epoch: i32,
-    players: &[usize],
+    players: &[Option<PlayerHandle>],
     local_index: u32,
     generator: Option<&ee_sim::rmap::object::Generator>,
     (seed, map): (u32, usize),
@@ -177,17 +178,14 @@ impl MapGame for RmapWorld<'_> {
             t.members.mUnitClasses[index as usize]
         })
     }
-    fn max_starting_citizens(&self, player: usize, sim_world: &ee_sim::World) -> i32 {
-        if player == 0 {
-            0
-        } else {
-            super::records::with_player(player, |p| p.fields.mMaxStartingCitizens, sim_world)
-        }
+    fn max_starting_citizens(&self, player: Option<PlayerHandle>, sim_world: &ee_sim::World) -> i32 {
+        player.map_or(0, |player| super::records::with_player(player, |p| p.fields.mMaxStartingCitizens, sim_world))
     }
-    fn enemies(&self, player: usize, other: usize, sim_world: &ee_sim::World) -> bool {
-        let id = if other == 0 { 0 } else { super::records::player_rts(other, sim_world).mPlayerID };
-        player != 0
-            && super::records::player_saved(player, sim_world).mEnemies.get(id as usize).copied().unwrap_or(0) != 0
+    fn enemies(&self, player: Option<PlayerHandle>, other: Option<PlayerHandle>, sim_world: &ee_sim::World) -> bool {
+        let id = other.map_or(0, |other| super::records::player_rts(other, sim_world).mPlayerID);
+        player.is_some_and(|player| {
+            super::records::player_saved(player, sim_world).mEnemies.get(id as usize).copied().unwrap_or(0) != 0
+        })
     }
     fn script(&self, name: &[u8]) -> Option<Vec<u8>> {
         self.read_input(&[name, b".rmv"].concat())

@@ -27,6 +27,7 @@ use ee_base::math::{
     transform::RotationOrder,
     types::{GeTransformation, GeVector},
 };
+use ee_sim::ids::PlayerHandle;
 use ee_sim::units::player_body as pb;
 
 use super::{state::Start, P};
@@ -74,7 +75,7 @@ fn set_player(
         match binding {
             pb::TreeBinding::Keep => None,
             pb::TreeBinding::Bind => {
-                let change = pb::InstallPlayer { slot: None, handle: player as u64, binding };
+                let change = pb::InstallPlayer { slot: None, handle: PlayerHandle::from_u64(player as u64), binding };
                 let (_, tree) = {
                     let world = &mut *sim_world;
                     change.install(world)
@@ -151,7 +152,9 @@ mod rts {
 
     /// `EEPlayer::ReleasePendingUnits`.
     pub fn release_pending(owner: &crate::sim_world::WorldCell, pl: P, sim_world: &mut ee_sim::World) {
-        ee_sim::units::player_units::release_pending_units(owner, pl as u64, sim_world);
+        if let Some(player) = ee_sim::ids::PlayerHandle::from_raw(pl) {
+            ee_sim::units::player_units::release_pending_units(owner, player, sim_world);
+        }
     }
 }
 
@@ -292,7 +295,8 @@ pub fn set_player_game_result(
     sim_world: &mut ee_sim::World,
     world_cell: &crate::sim_world::WorldCell,
 ) {
-    finish_result(world_cell, ee_sim::units::game_over::SeatResult::set(player as u64, state), sim_world);
+    let Some(player) = PlayerHandle::from_raw(player) else { return };
+    finish_result(world_cell, ee_sim::units::game_over::SeatResult::set(player, state), sim_world);
 }
 
 pub(crate) fn finish_result(
@@ -428,22 +432,20 @@ pub fn sight_all(owner: &crate::sim_world::WorldCell, on: bool, sim_world: &mut 
         ee_sim::units::unit_calls::game::sight_here_in(owner, u as u64, on, sim_world);
         u = tile_next(u, sim_world);
     }
-    let player = super::records::current_player_in(sim_world) as u64;
-    ({
-        let world = &mut *sim_world;
-        pb::refresh_terrain_visibility(world, player)
-    });
+    if let Some(player) = PlayerHandle::from_raw(super::records::current_player_in(sim_world)) {
+        pb::refresh_terrain_visibility(sim_world, player);
+    }
 }
 
 /// The civilization's effects (including game-owned media) must run before
 /// any player repairs. Failed upgrades do not abort pointer repair.
 fn repair_loaded_player(
     owner: &crate::sim_world::WorldCell,
-    player: u64,
+    player: PlayerHandle,
     roster: &mut pb::RosterRepair,
     sim_world: &mut ee_sim::World,
 ) {
-    crate::civilization::reapply_purchased(owner, player, sim_world);
+    crate::civilization::reapply_purchased(owner, player.raw_u64(), sim_world);
     use ee_sim::units::player_body::game::{LoadedPlayerRepair, RepairProgress};
     let mut repair = LoadedPlayerRepair::new(owner, player, roster);
     loop {
@@ -480,9 +482,10 @@ fn world_replace_player(
     let old = player(index, sim_world);
     ee_sim::units::placement::flush_in(owner, sim_world);
     let new = super::player_alloc::new(owner, super::player_alloc::NewKind::Human, 0, 0, sim_world);
+    let [replaced, replacement] = [old, new].map(|player| PlayerHandle::from_raw(player).expect("replaced player"));
     super::player_archive::save_base(
         owner,
-        old as u64,
+        replaced,
         ee_sim::units::player_save::SaveFile {
             file,
             major,
@@ -494,7 +497,7 @@ fn world_replace_player(
     super::mem_file_rewind(memory.handle());
     super::player_archive::load_base(
         owner,
-        new as u64,
+        replacement,
         ee_sim::units::player_save::SaveFile {
             file,
             major,
@@ -503,19 +506,17 @@ fn world_replace_player(
         },
         sim_world,
     );
-    ee_sim::units::player_roster::kill_all(owner, old as u64, sim_world);
+    ee_sim::units::player_roster::kill_all(owner, replaced, sim_world);
     drop_queued(owner, sim_world);
-    let players: Vec<_> = (0..num_players(sim_world)).map(|i| player(i, sim_world) as u64).collect();
-    ({
-        let world = &mut *sim_world;
-        ee_sim::units::player_lists::transfer_allies(world, &players, old as u64, new as u64);
-    });
+    let players: Vec<_> =
+        (0..num_players(sim_world)).filter_map(|i| PlayerHandle::from_raw(player(i, sim_world))).collect();
+    ee_sim::units::player_lists::transfer_allies(sim_world, &players, replaced, replacement);
     if !media_loaded(sim_world) && super::records::player_rts(old, sim_world).mPlayerID > 0 {
         unload_foundations(owner, old, sim_world);
     }
     let tech = set_player(owner, w, index as i32, new, pb::TreeBinding::Bind, sim_world);
     let tree = ee_sim::tech::nodes::BoundTree::live(&owner.shared(), tech.expect("replacement technology tree"));
-    let mut pending = ee_sim::units::player_units::PlayerStartup::new(new as u64, tree, None);
+    let mut pending = ee_sim::units::player_units::PlayerStartup::new(replacement, tree, None);
     ({
         let world = &mut *sim_world;
         pending.resume_in(world, map_handle, false)
@@ -527,7 +528,7 @@ fn world_replace_player(
         load_foundations(owner, new, sim_world);
     }
     load_unit_media(owner, new, true, sim_world);
-    repair_loaded_player(owner, new as u64, &mut pb::RosterRepair::individual((major, minor)), sim_world);
+    repair_loaded_player(owner, replacement, &mut pb::RosterRepair::individual((major, minor)), sim_world);
 }
 
 /// EEWorld::RemoveAllUnits: every player's units (pending ones included) killed and removed, the queued placements
@@ -541,11 +542,9 @@ fn world_remove_all_units(owner: &crate::sim_world::WorldCell, sim_world: &mut e
     let count = num_players(sim_world);
     for n in 0..count {
         let pl = player(n, sim_world);
-        if pl == 0 {
-            continue;
-        }
+        let Some(handle) = PlayerHandle::from_raw(pl) else { continue };
         super::app_direct_ops::pl_add_pending_units(owner, pl, false, true, sim_world);
-        ee_sim::units::player_roster::kill_all(owner, pl as u64, sim_world);
+        ee_sim::units::player_roster::kill_all(owner, handle, sim_world);
     }
     drop_queued(owner, sim_world);
     ee_sim::units::placement::reset_in(sim_world);
@@ -572,11 +571,13 @@ pub fn set_stance(
     stance: i32,
     sim_world: &mut ee_sim::World,
 ) {
-    let pl = player(id, sim_world);
-    let ot = player(other as u32, sim_world);
+    let [Some(player), Some(target)] = [id, other as u32].map(|slot| PlayerHandle::from_raw(player(slot, sim_world)))
+    else {
+        return;
+    };
     ee_sim::units::player_diplomacy::WorldStance {
         ids: [id, other as u32],
-        players: [pl as u64, ot as u64],
+        players: [player, target],
         stance: stance as u32,
         map: map(sim_world) != 0,
     }
@@ -653,7 +654,7 @@ pub fn ee_gamecpp_world_remove_player(
             scenario: crate::gamecpp::records::world_options(w).mIsScenarioGame,
             time: if owner.try_physics().is_none() { 0 } else { arena.saved_physics().mGameTime as u32 },
         };
-        departure.record(arena, pl as u64, id).then_some(pl)
+        PlayerHandle::from_raw(pl).is_some_and(|player| departure.record(arena, player, id)).then_some(pl)
     };
     if let Some(pl) = removed {
         mark_options_out(id, sim_world);
@@ -718,10 +719,9 @@ fn world_add_computers(owner: &crate::sim_world::WorldCell, w: P, _st: P, sim_wo
             used[c] = true;
             break;
         }
-        ({
-            let world = &mut *sim_world;
-            ee_sim::units::player_rest::set_all_resources(world, pl as u64, 999999)
-        });
+        if let Some(player) = PlayerHandle::from_raw(pl) {
+            ee_sim::units::player_rest::set_all_resources(sim_world, player, 999999);
+        }
         set_player(owner, w, i as i32, pl, pb::TreeBinding::Keep, sim_world);
         if media_loaded(sim_world) || i == 0 {
             i += 1;
@@ -1020,13 +1020,11 @@ pub(crate) fn start_game(
     progress(27);
     for i in 1..num_players(sim_world) {
         let pl = super::records::player_at(sim_world, i as usize);
-        if pl == 0 {
-            continue;
-        }
-        if let Some(cp) = ee_sim::ai::CpHandle::resolve(sim_world, pl as u64) {
+        let Some(player) = PlayerHandle::from_raw(pl) else { continue };
+        if let Some(cp) = ee_sim::ai::CpHandle::resolve(sim_world, player) {
             ee_sim::cp::player_game::refresh_resource_centers_in(owner, cp.player_handle(), sim_world);
         } else {
-            ee_sim::units::player_kind::refresh_town_groups_in(owner, pl as u64, sim_world);
+            ee_sim::units::player_kind::refresh_town_groups_in(owner, player, sim_world);
         }
     }
     ({
@@ -1088,21 +1086,21 @@ pub(crate) fn start_game(
         );
     }
     for i in 0..num_players(sim_world) {
-        if player(i, sim_world) != 0 {
-            ee_sim::units::player_native::restart_towns_in(owner, player(i, sim_world) as u64, sim_world);
+        if let Some(player) = PlayerHandle::from_raw(player(i, sim_world)) {
+            ee_sim::units::player_native::restart_towns_in(owner, player, sim_world);
             ee_sim::units::player_body::restore_patrols(
                 &mut ee_sim::units::group_host::GameGroups::for_owner(owner),
-                player(i, sim_world) as u64,
+                player,
                 sim_world,
             );
         }
     }
     sim_world.world_record.mLoadingPlayerMedia = true;
     for i in 0..num_players(sim_world) {
-        if player(i, sim_world) != 0 {
+        if let Some(player) = PlayerHandle::from_raw(player(i, sim_world)) {
             ee_sim::units::player_body::kill_stranded_units(
                 &mut ee_sim::units::group_host::GameGroups::for_owner(owner),
-                player(i, sim_world) as u64,
+                player,
                 sim_world,
             );
         }
@@ -1155,13 +1153,14 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P, sim_wo
     let mut i: i64 = 0;
     while (i as usize) < super::state::players_len() {
         let pl = super::state::player(i as usize);
+        let player = PlayerHandle::from_raw(pl).expect("loaded player");
         let tree = set_player(owner, w, i as i32, pl, pb::TreeBinding::Bind, sim_world);
         let tree = ee_sim::tech::nodes::BoundTree::live(&owner.shared(), tree.expect("installed technology tree"));
         let epochs = {
             let options = crate::gamecpp::records::state_options(st);
             (options.mEpochStart, options.mEpochEnd)
         };
-        let mut startup = ee_sim::units::player_units::PlayerStartup::new(pl as u64, tree, Some(epochs));
+        let mut startup = ee_sim::units::player_units::PlayerStartup::new(player, tree, Some(epochs));
         loop {
             let (map, effects) = (
                 crate::gamecpp::records::state_record(st).mMap as u64,
@@ -1183,7 +1182,7 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P, sim_wo
         } else {
             super::app_direct_ops::pl_add_pending_units(owner, pl, false, true, sim_world);
         }
-        let mut restrictions = pb::MapRestrictions::new(pl as u64);
+        let mut restrictions = pb::MapRestrictions::new(player);
         while let std::ops::ControlFlow::Break(dock) = {
             let world = &mut *sim_world;
             restrictions.advance(world)
@@ -1211,16 +1210,17 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P, sim_wo
     super::app_direct_ops::pl_add_pending_units(owner, player(0, sim_world), false, false, sim_world);
     let version = (major as u32, minor as u32);
     if loaded {
-        let players: Vec<_> = (0..super::state::players_len()).map(|i| super::state::player(i) as u64).collect();
+        let players: Vec<_> =
+            (0..super::state::players_len()).filter_map(|i| PlayerHandle::from_raw(super::state::player(i))).collect();
         let mut roster = {
             let world = &*sim_world;
             pb::RosterRepair::new(world, version, &players)
         };
         let mut i = 0;
         while i < super::state::players_len() {
-            let pl = super::state::player(i) as u64;
-            repair_loaded_player(owner, pl, &mut roster, sim_world);
-            if pb::RosterRepair::needs_replacement(sim_world, pl) {
+            let player = PlayerHandle::from_raw(super::state::player(i)).expect("loaded player");
+            repair_loaded_player(owner, player, &mut roster, sim_world);
+            if pb::RosterRepair::needs_replacement(sim_world, player) {
                 world_replace_player(
                     owner,
                     w,
@@ -1243,7 +1243,9 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P, sim_wo
     let mut i: i64 = 0;
     while (i as usize) < super::state::loaded_len() {
         let pl = super::state::loaded(i as usize);
-        repair_loaded_player(owner, pl as u64, &mut pb::RosterRepair::individual(version), sim_world);
+        if let Some(player) = PlayerHandle::from_raw(pl) {
+            repair_loaded_player(owner, player, &mut pb::RosterRepair::individual(version), sim_world);
+        }
         super::player_alloc::delete(owner, super::state::loaded(i as usize), sim_world);
         i += 1;
     }
@@ -1357,9 +1359,8 @@ pub fn reset(world: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World)
 /// EEWorld::NotifyPlayersLoaded: every player finishes loading its units.
 fn world_notify_loaded(owner: &crate::sim_world::WorldCell, major: u32, minor: u32, sim_world: &mut ee_sim::World) {
     for i in 0..num_players(sim_world) {
-        let current = player(i, sim_world);
-        if current != 0 {
-            let mut units = ee_sim::units::player_rest::LoadUnits::new(current as u64, (major, minor));
+        if let Some(player) = PlayerHandle::from_raw(player(i, sim_world)) {
+            let mut units = ee_sim::units::player_rest::LoadUnits::new(player, (major, minor));
             while let Some(foundation) = {
                 let world = &mut *sim_world;
                 units.advance(world)
@@ -1467,7 +1468,9 @@ pub fn move_to_slot(
         super::minimap::ee_gamecpp_minimap_redraw(sim_world);
         ({
             let world = &mut *sim_world;
-            pb::refresh_terrain_visibility(world, pl as u64);
+            if let Some(player) = PlayerHandle::from_raw(pl) {
+                pb::refresh_terrain_visibility(world, player);
+            }
             let tree = ee_sim::tech::nodes::active_tree(world, pl as u64).expect("local player's technology tree");
             world.update_tech_interface(tree, true);
         });

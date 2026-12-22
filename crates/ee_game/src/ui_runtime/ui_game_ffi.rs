@@ -103,7 +103,7 @@ impl LoopHost for GameHost<'_, Ffi> {
     fn dispatch(&mut self, message: Posted, world: &mut World) {
         crate::ui_runtime::ui_thread_ffi::ee_screens_ui_message(self.ui, message, world);
     }
-    fn update_interface(&mut self, world: &mut World) {
+    fn update_interface(&mut self, world: &mut ReleasedWorld<'_>) {
         self.ui.session.clock.set_presentation_ms(ee_base::time::current_time());
         crate::ui_host::ui_calls_ffi::ee_screens_ui_update_interface(self.ui.owner, &self.ui.session, world);
     }

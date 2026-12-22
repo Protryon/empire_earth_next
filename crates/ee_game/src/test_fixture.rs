@@ -10,7 +10,7 @@ use crate::fixture::host::{EeFixtureCall, EeFixtureOp};
 use crate::gamecpp as gc;
 use crate::sim_driver::sed_host::EeSimDriverSed;
 use crate::sim_driver::sim_ops::EeSimDriverSim;
-use ee_sim::ids::GoalId;
+use ee_sim::ids::{GoalId, PlayerHandle};
 
 /// `kActionGetNextPatrolPoint` (unit_ids.h).
 const K_ACTION_GET_NEXT_PATROL_POINT: i32 = 8020;
@@ -140,7 +140,7 @@ pub fn fixture_direct(
             let Some(player) = ee_sim::world::WorldView::from_world(world).and_then(|v| v.current_player()) else {
                 return 0;
             };
-            ee_sim::units::player_lists::active_group(world, player.handle()).map_or(0, |group| group.to_raw() as i64)
+            ee_sim::units::player_lists::active_group(world, player.key()).map_or(0, |group| group.to_raw() as i64)
         })(sim_world),
         Op::FxGroupUnitCount => ee_sim::ids::GroupId::from_raw(c.h)
             .map_or(0, |group| ee_sim::units::group_obj::members(sim_world, group).len() as i64),
@@ -162,7 +162,8 @@ pub fn fixture_direct(
             if c.h == 0 {
                 return Some(0);
             }
-            ee_sim::combat::goal_attack::attack_of_for(owner, GoalId::from_raw(c.h), sim_world).target as i64
+            let attack = ee_sim::combat::goal_attack::attack_of_for(owner, GoalId::from_raw(c.h), sim_world);
+            ee_sim::ids::UnitHandle::opt_raw(attack.target) as i64
         }
         Op::Chat => {
             gc::wstr::add_chat_text(b"TEST chat line: the chat display (EEUICChatLine)");
@@ -170,15 +171,10 @@ pub fn fixture_direct(
         }
         #[cfg(not(test))]
         Op::PlayerUnit => {
-            if c.h == 0 {
-                0
-            } else {
-                {
-                    let world: &ee_sim::World = sim_world;
-                    ee_sim::units::player_units::player_unit_in(world, c.h, i[0] as u32)
-                        .map_or(0, |record| record.as_handle() as i64)
-                }
-            }
+            let world: &ee_sim::World = sim_world;
+            PlayerHandle::from_u64(c.h)
+                .and_then(|player| ee_sim::units::player_units::player_unit_in(world, player, i[0] as u32))
+                .map_or(0, |record| record.as_handle() as i64)
         }
         #[cfg(test)]
         Op::PlayerUnit => 0,
@@ -311,15 +307,13 @@ pub(super) fn ally(
     other: usize,
     sim_world: &mut ee_sim::World,
 ) {
-    if other == 0 {
-        return;
-    }
-    let Some(refs) = ee_sim::units::player::refs_of(owner, player as u64) else { return };
+    let Some(other) = PlayerHandle::from_raw(other) else { return };
+    let Some(refs) = ee_sim::units::player::refs_of(owner, PlayerHandle::from_u64(player as u64)) else { return };
     let has_map = sim_world.rts_record.mMap != 0;
     ee_sim::units::player_diplomacy::set_stance(
         owner,
         &refs,
-        other as u64,
+        other,
         0,
         has_map,
         gc::minimap::ee_gamecpp_minimap_redraw,

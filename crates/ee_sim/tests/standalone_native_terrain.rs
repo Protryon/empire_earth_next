@@ -82,7 +82,10 @@ fn check_placement(setup: &world_save::NativeSetup, roster: &world_save::NativeR
     }
     for (index, ids) in regions {
         let region = table.at(*index as usize).unwrap();
-        assert!(region.iter().copied().eq(ids.iter().map(handle)), "region {index}");
+        assert!(
+            region.iter().map(|&unit| ee_sim::ids::UnitHandle::opt_u64(unit)).eq(ids.iter().map(handle)),
+            "region {index}"
+        );
     }
 }
 

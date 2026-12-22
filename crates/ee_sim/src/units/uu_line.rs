@@ -264,7 +264,9 @@ fn line_to_unit_blocked<H: LfHost + ?Sized>(
         |w| {
             // A high shot passes a range check without tracing a line or
             // recording CBLB. Actual shots still check for obstructions.
-            if check == LineCheck::Range && crate::combat::leaves::through_walls(w, unit) {
+            if check == LineCheck::Range
+                && crate::combat::leaves::through_walls(w, crate::ids::UnitHandle::from_u64(unit))
+            {
                 return None;
             }
             let from = unit_in(w, unit);

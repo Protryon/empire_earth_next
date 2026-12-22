@@ -254,12 +254,12 @@ impl Spell {
         {
             use crate::units::player_econ::game::Purchase;
             let query = crate::cp::player_game::AffordQuery { node: self.node, unit_type: self.unit_type, count: 1 };
-            Purchase { query, base: false }.read(world, self.player.raw_u64())
+            Purchase { query, base: false }.read(world, Some(self.player))
         }
         #[cfg(test)]
         {
             crate::units::player::AffordQuote { node: self.node, unit_class: self.unit_type, count: 1 }
-                .read(world, self.player.raw_u64())
+                .read(world, Some(self.player))
                 .1
         }
     }
@@ -353,7 +353,7 @@ impl PreparedOrder {
         match self.0 {
             Order::Conscription(spell) => {
                 if let Some(Spell { target, player, node, unit_type }) = spell {
-                    player_kind::pay(owner, player.raw_u64(), node, unit_type, 1., sim_world);
+                    player_kind::pay(owner, player, node, unit_type, 1., sim_world);
                     cu_misc::play_effect(&mut Game::for_owner(owner), target, 0x138d, sim_world);
                     ucp_people::game::play_effect(owner, target, 0x138d, sim_world);
                 }
