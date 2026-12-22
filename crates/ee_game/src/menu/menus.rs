@@ -4,7 +4,7 @@
 //! identifiers at the boundary. Never hold the campaign cache lock over a
 //! host call because opening a screen may synchronously open another.
 
-use std::sync::Mutex;
+use std::cell::RefCell;
 
 use crate::menu::single_player::{self, EeScreensSinglePlayerSlot};
 
@@ -185,8 +185,9 @@ pub enum MenuText {
     Campaign(BuiltInCampaign),
 }
 
+/// The recording's numbers.
+#[cfg(test)]
 impl MenuText {
-    // Retain the shared view's identifiers for SGVW trace compatibility.
     pub(crate) fn view_request(self) -> (u32, u32) {
         match self {
             Self::Version => (EE_SCREENS_TEXT_VERSION, 0),
@@ -233,38 +234,40 @@ pub const EE_SCREENS_GAME_SHOW_SINGLE_PLAYER: u32 = 14; // EEShowSinglePlayerScr
 pub const EE_SCREENS_GAME_CAMPAIGN_ALL_OPEN: u32 = 15; // (open) the campaign form manager's mAllScenariosOpen
 
 /// The game's texts (MenuHost::text).
+#[cfg(test)]
 pub const EE_SCREENS_TEXT_VERSION: u32 = 1; // gGameVersion
+#[cfg(test)]
 pub const EE_SCREENS_TEXT_PLAYER: u32 = 2; // gPlayerName (put: sets it)
+#[cfg(test)]
 pub const EE_SCREENS_TEXT_CAMPAIGN: u32 = 8; // (0..3) gCampaignAOCRoman, ..Pacific, ..Asian, gCampaignEELearning
 
 // ---- the host's C calls (menus_ffi.rs; EEScreens.cpp): ee_screenscpp_call's toolkit ops (the game's are above),
 // ee_screenscpp_text's and ee_screenscpp_put_text's texts
 
+#[cfg(test)]
 pub const EE_SCREENS_OP_PUSH: u32 = 0x101; // (form)
+#[cfg(test)]
 pub const EE_SCREENS_OP_POP: u32 = 0x102;
 #[cfg(test)]
 pub const EE_SCREENS_OP_SWITCH: u32 = 0x103; // (form)
+#[cfg(test)]
 pub const EE_SCREENS_OP_OPEN_EVENT: u32 = 0x104; // (form, event)
+#[cfg(test)]
 pub const EE_SCREENS_OP_SHOW: u32 = 0x105; // (control, mode)
-pub const EE_SCREENS_OP_HOT_KEY: u32 = 0x106; // (key, modifier 1, modifier 2, event)
+#[cfg(test)]
 pub const EE_SCREENS_OP_CLOSE_EVENT: u32 = 0x107; // (form, event)
+#[cfg(test)]
 pub const EE_SCREENS_OP_TRIGGER: u32 = 0x108; // (form, control, trigger, event): SetTriggerEvent
 #[cfg(test)]
 pub const EE_SCREENS_OP_OPEN_FORM: u32 = 0x109; // (form): gUserInterface->OpenForm
+#[cfg(test)]
 pub const EE_SCREENS_OP_ENTITY_INDEX: u32 = 0x10a; // -> the event's entity's control index
-pub const EE_SCREENS_TEXT_EDIT: u32 = 3; // (control) an edit box's first line; put: its text
+#[cfg(test)]
 pub const EE_SCREENS_TEXT_STRING: u32 = 4; // (id) a resource string
+#[cfg(test)]
 pub const EE_SCREENS_TEXT_LABEL: u32 = 5; // put (control): a text label's text
+#[cfg(test)]
 pub const EE_SCREENS_TEXT_MESSAGE: u32 = 6; // put (the last flag): the message box
-pub const EE_SCREENS_TEXT_SERVER: u32 = 7; // put: the local server for the human of this name
-pub const EE_SCREENS_TEXT_STRING_CHECKED: u32 = 9; // (id) a resource string; usize::MAX when it is missing
-pub const EE_SCREENS_TEXT_LABEL_LINES: u32 = 10; // put (form << 16 | control): DeleteArray, then AppendText
-pub const EE_SCREENS_TEXT_CAMPAIGN_NAME: u32 = 11; // put: the campaign form manager's name
-pub const EE_SCREENS_TEXT_CAMPAIGN_DESCRIPTION: u32 = 12; // put: its description
-pub const EE_SCREENS_TEXT_CAMPAIGN_FIRST: u32 = 13; // put: its first scenario
-pub const EE_SCREENS_TEXT_CAMPAIGN_LOAD: u32 = 14; // put (a name): its file loaded -> 1
-pub const EE_SCREENS_TEXT_CAMPAIGN_LOADED: u32 = 15; // the loaded campaign's description
-pub const EE_SCREENS_TEXT_CAMPAIGN_CIV: u32 = 16; // the loaded campaign's required civilization (its first scenario)
 
 // the forms, controls, keys and strings the menus name (ee/EEUIManager.h, rust/base/lle_enums.h, ee/EEStringIDs.h)
 const FORM_GAME_SETTINGS: u32 = 5;
@@ -429,15 +432,11 @@ pub fn campaign_description(state: &Menus, campaign: usize) -> Vec<u8> {
     }
 }
 
-fn lock(state: &Mutex<Menus>) -> std::sync::MutexGuard<'_, Menus> {
-    state.lock().unwrap_or_else(|e| e.into_inner())
-}
-
 /// A campaign's description and first scenario from its file (`LoadCampaignInfo`); a campaign that does not load
 /// gets the no-description text and keeps its first scenario.
 fn load_campaign_info<H: MenuHost>(
     host: &mut H,
-    state: &Mutex<Menus>,
+    state: &RefCell<Menus>,
     campaign: BuiltInCampaign,
     sim_world: &mut ee_sim::World,
 ) {
@@ -445,13 +444,13 @@ fn load_campaign_info<H: MenuHost>(
     let index = campaign.index();
     match host.campaign_info(&name, sim_world) {
         Some((description, first)) => {
-            let mut s = lock(state);
+            let mut s = state.borrow_mut();
             s.descriptions[index] = description;
             s.first_scenarios[index] = first;
         }
         None => {
             let text = host.string(IDS_NO_DESCRIPTION_PROVIDED, sim_world);
-            lock(state).descriptions[index] = text;
+            state.borrow_mut().descriptions[index] = text;
         }
     }
 }
@@ -460,14 +459,14 @@ fn load_campaign_info<H: MenuHost>(
 /// the learning campaign), with Please wait while it opens (`StartCampaign`).
 fn start_campaign<H: MenuHost>(
     host: &mut H,
-    state: &Mutex<Menus>,
+    state: &RefCell<Menus>,
     campaign: BuiltInCampaign,
     sim_world: &mut ee_sim::World,
 ) {
     let name = host.text(MenuText::Campaign(campaign), sim_world);
     let index = campaign.index();
     let (description, first) = {
-        let s = lock(state);
+        let s = state.borrow();
         (s.descriptions[index].clone(), s.first_scenarios[index].clone())
     };
     host.set_campaign(CampaignField::Name, &name, sim_world);
@@ -486,13 +485,13 @@ fn start_campaign<H: MenuHost>(
 }
 
 /// Decode an event posted by the driver or a compatibility handler.
-pub fn dispatch<H: MenuHost>(host: &mut H, state: &Mutex<Menus>, event: u32, sim_world: &mut ee_sim::World) -> bool {
+pub fn dispatch<H: MenuHost>(host: &mut H, state: &RefCell<Menus>, event: u32, sim_world: &mut ee_sim::World) -> bool {
     let Some(command) = MenuCommand::from_event(event) else { return false };
     execute(host, state, command, sim_world);
     true
 }
 
-pub fn execute<H: MenuHost>(host: &mut H, state: &Mutex<Menus>, command: MenuCommand, sim_world: &mut ee_sim::World) {
+pub fn execute<H: MenuHost>(host: &mut H, state: &RefCell<Menus>, command: MenuCommand, sim_world: &mut ee_sim::World) {
     match command {
         MenuCommand::MainOpened => {
             // (the copyright label shown, the build label's version and the media dump's two hot keys are the main
@@ -667,7 +666,7 @@ mod tests {
 
     fn run(event: u32, typed: &str, sim_world: &mut ee_sim::World) -> Vec<String> {
         let mut h = Rec { box_text: typed.as_bytes().to_vec(), ..Default::default() };
-        assert!(dispatch(&mut h, &Mutex::default(), event, sim_world));
+        assert!(dispatch(&mut h, &RefCell::default(), event, sim_world));
         h.calls
     }
 
@@ -686,8 +685,8 @@ mod tests {
         let world = &mut ee_sim::World::new();
         let mut iced = Rec { box_text: b"Max".to_vec(), ..Default::default() };
         let mut posted = Rec { box_text: b"Max".to_vec(), ..Default::default() };
-        let direct_state = Mutex::default();
-        let posted_state = Mutex::default();
+        let direct_state = RefCell::default();
+        let posted_state = RefCell::default();
         for (command, event) in [
             (MenuCommand::MainOpened, EE_SCREENS_MAIN_OPEN),
             (MenuCommand::SinglePlayer, EE_SCREENS_MAIN_SINGLE_PLAYER),
@@ -701,7 +700,7 @@ mod tests {
             execute(&mut iced, &direct_state, command, world);
             assert!(dispatch(&mut posted, &posted_state, event, world));
             assert_eq!(iced.calls, posted.calls, "{command:?}");
-            assert_eq!(*lock(&direct_state), *lock(&posted_state), "{command:?}");
+            assert_eq!(*direct_state.borrow(), *posted_state.borrow(), "{command:?}");
         }
     }
 
@@ -730,10 +729,10 @@ mod tests {
     fn events_outside_the_menus_do_nothing() {
         let sim_world = &mut ee_sim::World::new();
         let mut h = Rec::default();
-        assert!(!dispatch(&mut h, &Mutex::default(), 0x0500, sim_world));
+        assert!(!dispatch(&mut h, &RefCell::default(), 0x0500, sim_world));
         assert!(!dispatch(
             &mut h,
-            &Mutex::default(),
+            &RefCell::default(),
             crate::menu::settings_form::EE_SCREENS_GS_OUT_OF_GAME_OPEN,
             sim_world
         ));
@@ -774,13 +773,13 @@ mod tests {
     #[test]
     fn the_play_campaign_screen() {
         let sim_world = &mut ee_sim::World::new();
-        let state = Mutex::default();
+        let state = RefCell::default();
         let mut h = Rec::default();
         // the descriptions are loaded on open (the Pacific campaign's file does not load), then shown and used
         assert!(dispatch(&mut h, &state, EE_SCREENS_PC_OPEN, sim_world));
-        assert_eq!(campaign_description(&state.lock().unwrap(), 1), b"S7124");
-        assert_eq!(campaign_description(&state.lock().unwrap(), 0), b"DT8.0");
-        assert_eq!(campaign_description(&state.lock().unwrap(), 3), b"");
+        assert_eq!(campaign_description(&state.borrow(), 1), b"S7124");
+        assert_eq!(campaign_description(&state.borrow(), 0), b"DT8.0");
+        assert_eq!(campaign_description(&state.borrow(), 3), b"");
         assert!(dispatch(&mut h, &state, EE_SCREENS_PC_CAMPAIGN_1, sim_world));
         assert_eq!(
             h.calls,
@@ -818,7 +817,7 @@ mod tests {
                 "ShowSinglePlayer"
             ]
         );
-        assert_eq!(state.lock().unwrap().first_scenarios[1], b"");
+        assert_eq!(state.borrow().first_scenarios[1], b"");
     }
 
     #[test]

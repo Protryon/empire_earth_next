@@ -121,39 +121,37 @@ pub fn selection_event(unit_type: i32, idle_workers: bool, idle_military: bool, 
 pub const EE_SCREENS_GAME_HK_SHIFT: u32 = 0x265;
 
 /// A unit of the current player's list as the hot keys see it. The unit's own fields (`unit_type`, `category`,
-/// `command`, `max_velocity`, `complex_id`, [`EE_SCREENS_HK_F_SELECTED`]) are filled for a complex, living unit on a tile; the
+/// `command`, `max_velocity`, `complex_id`, `selected`) are filled for a complex, living unit on a tile; the
 /// complex unit's (`c_*`, `distance`) for any unit with a complex unit, and `distance` only for the aircraft's
 /// snapshot (the squared distance from the point under the view's centre, z 0; a carried unit's its container's).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeScreensHotKeyUnit {
     pub unit_id: u32,
     pub complex_id: u32,
-    pub flags: u32,
+    pub has_complex: bool,
+    pub alive: bool,
+    pub on_tile: bool,
+    /// The selected group contains the complex unit.
+    pub selected: bool,
     pub unit_type: i32,
     pub category: u32,
     pub command: u32,
-    pub max_velocity: u32,
+    pub max_velocity: f32,
+    pub c_commandable: bool,
+    /// The complex unit's tile x is not -10000.
+    pub c_on_tile: bool,
+    pub c_contained: bool,
+    pub c_disabled: bool,
+    pub c_has_previous_part: bool,
     pub c_category: u32,
     pub c_hit_points: i32,
-    pub c_goal_kind: u32,
+    pub c_goal_kind: Option<u32>,
     pub c_family: u32,
     pub c_ammo: u32,
     pub c_type: i32,
     pub c_max_hit_points: i32,
-    pub distance: u32,
+    pub distance: f32,
 }
-
-/// [`EeScreensHotKeyUnit::flags`]
-pub const EE_SCREENS_HK_F_COMPLEX: u32 = 1; // the unit has a complex unit
-pub const EE_SCREENS_HK_F_ALIVE: u32 = 2; // the unit's hit points > 0
-pub const EE_SCREENS_HK_F_ON_TILE: u32 = 4; // the unit is on a tile
-pub const EE_SCREENS_HK_F_SELECTED: u32 = 8; // the selected group contains its complex unit
-pub const EE_SCREENS_HK_F_C_COMMANDABLE: u32 = 0x10;
-pub const EE_SCREENS_HK_F_C_TILE: u32 = 0x20; // the complex unit's tile x is not -10000
-pub const EE_SCREENS_HK_F_C_CONTAINER: u32 = 0x40;
-pub const EE_SCREENS_HK_F_C_DISABLED: u32 = 0x80;
-pub const EE_SCREENS_HK_F_C_PREVIOUS_PART: u32 = 0x100;
-pub const EE_SCREENS_HK_F_C_GOAL: u32 = 0x200;
 
 // the unit categories, types, families, actions and goals (ee/EEUnitClassIDs.h, ee/EEUnitGoal.h)
 const CATEGORY_LAND_CITIZEN: u32 = 6;
@@ -233,14 +231,13 @@ fn select_units<H: HotKeyHost + ?Sized>(
     // the candidates: (record index, complex unit's id, selected), once per matching rule as the original
     let mut units: Vec<(usize, u32, bool)> = Vec::new();
     let all = h.units(false, sim_world);
-    let want = EE_SCREENS_HK_F_COMPLEX | EE_SCREENS_HK_F_ALIVE | EE_SCREENS_HK_F_ON_TILE;
-    for (i, u) in all.iter().enumerate().filter(|(_, u)| u.flags & want == want) {
-        let entry = (i, u.complex_id, u.flags & EE_SCREENS_HK_F_SELECTED != 0);
+    for (i, u) in all.iter().enumerate().filter(|(_, u)| u.has_complex && u.alive && u.on_tile) {
+        let entry = (i, u.complex_id, u.selected);
         let citizen = u.category == CATEGORY_LAND_CITIZEN || u.category == CATEGORY_NAVAL_CITIZEN;
         if idle_workers && citizen && (u.command == ACTION_IDLE || u.command == ACTION_WAIT_FOR_OPEN_POSITION) {
             units.push(entry);
         }
-        if idle_military && !citizen && u.command == ACTION_IDLE && f32::from_bits(u.max_velocity) > 0.0 {
+        if idle_military && !citizen && u.command == ACTION_IDLE && u.max_velocity > 0.0 {
             units.push(entry);
         }
         if special && (u.unit_type == TYPE_CAPITOL || u.unit_type == TYPE_TOWN_CENTER) {
@@ -304,17 +301,15 @@ fn select_units<H: HotKeyHost + ?Sized>(
 /// `IsSelectableAircraft`: a living, commandable, free aircraft of the kind (bombers, atomic bombers, two fighter
 /// groups, space or planetary fighters); one inside a container only at full hit points.
 fn selectable_aircraft(u: &EeScreensHotKeyUnit, kind: Aircraft) -> bool {
-    if u.flags & EE_SCREENS_HK_F_COMPLEX == 0
-        || (u.c_category != CATEGORY_AIRPLANE && u.c_category != CATEGORY_PLANET_SPACESHIP)
-    {
+    if !u.has_complex || (u.c_category != CATEGORY_AIRPLANE && u.c_category != CATEGORY_PLANET_SPACESHIP) {
         return false;
     }
     let free = u.c_hit_points > 0
-        && u.flags & EE_SCREENS_HK_F_C_COMMANDABLE != 0
-        && u.flags & (EE_SCREENS_HK_F_C_TILE | EE_SCREENS_HK_F_C_CONTAINER) != 0
-        && u.flags & EE_SCREENS_HK_F_C_DISABLED == 0
-        && u.flags & EE_SCREENS_HK_F_C_PREVIOUS_PART == 0
-        && (u.flags & EE_SCREENS_HK_F_C_GOAL == 0 || u.c_goal_kind == GOAL_LOCATION);
+        && u.c_commandable
+        && (u.c_on_tile || u.c_contained)
+        && !u.c_disabled
+        && !u.c_has_previous_part
+        && u.c_goal_kind.is_none_or(|goal| goal == GOAL_LOCATION);
     if !free {
         return false;
     }
@@ -327,7 +322,7 @@ fn selectable_aircraft(u: &EeScreensHotKeyUnit, kind: Aircraft) -> bool {
         Aircraft::Space => u.c_type == TYPE_SPACE_FIGHTER,
         Aircraft::Planetary => u.c_type == TYPE_PLANETARY_FIGHTER,
     };
-    kind_matches && (u.flags & EE_SCREENS_HK_F_C_CONTAINER == 0 || u.c_hit_points == u.c_max_hit_points)
+    kind_matches && (!u.c_contained || u.c_hit_points == u.c_max_hit_points)
 }
 
 /// `EEUIESelectClosestAircraft`: the matching aircraft closest to the point under the view's centre (Shift: one not
@@ -337,10 +332,10 @@ fn select_aircraft<H: HotKeyHost + ?Sized>(h: &mut H, kind: Aircraft, sim_world:
     let units = h.units(true, sim_world);
     let mut closest: Option<(u32, f32)> = None;
     for u in &units {
-        if !selectable_aircraft(u, kind) || (!replace && u.flags & EE_SCREENS_HK_F_SELECTED != 0) {
+        if !selectable_aircraft(u, kind) || (!replace && u.selected) {
             continue;
         }
-        let distance = f32::from_bits(u.distance);
+        let distance = u.distance;
         if closest.is_none_or(|(_, best)| distance < best) {
             closest = Some((u.unit_id, distance));
         }

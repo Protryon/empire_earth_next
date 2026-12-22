@@ -1,79 +1,34 @@
 //! Each navigation entry owns a box's controls and request. The iced view supplies its layout.
 
-use crate::iced_ui::modal_dialog::{Action, DialogMode, ModalDialogHost, Snapshot, CTL_EDIT};
+use crate::iced_ui::modal_dialog::{Action, DialogMode, Snapshot, TextAlign};
 use crate::menu::dialog::{
-    self,
     request::{Answer, Request},
-    *,
+    Display,
 };
-
-/// Interpret the same Display plan as the toolkit. A button's packed text and callback must
-/// be decoded together so a translated caption cannot change which answer the button sends.
-struct Plan<'a, F> {
-    request: &'a mut Request,
-    string: F,
-    buttons: [(bool, String); 3],
-    edit: bool,
-    masked: bool,
-    alignment: u32,
-}
-
-impl<F: Fn(u32) -> String> DialogHost for Plan<'_, F> {
-    fn call(&mut self, op: u32, a: u32, b: u32) -> u32 {
-        match op {
-            EE_SCREENS_DLG_BUTTON => {
-                self.request.button(a, b);
-                self.buttons[a as usize - 1] = (true, (self.string)(b >> 2));
-            }
-            EE_SCREENS_DLG_SHOW if a == CTL_EDIT => self.edit = b != 0,
-            EE_SCREENS_DLG_SHOW => self.buttons[a as usize - 1].0 = b != 0,
-            EE_SCREENS_DLG_MESSAGE => self.alignment = a,
-            EE_SCREENS_DLG_PASSWORD => self.masked = a != 0,
-            _ => {}
-        }
-        0
-    }
-}
-
-impl<F> ModalDialogHost for Plan<'_, F> {
-    fn label_text(&mut self) -> String {
-        String::from_utf8_lossy(&self.request.message).into_owned()
-    }
-
-    fn label_alignment(&mut self) -> u32 {
-        self.alignment
-    }
-
-    fn button_state(&mut self, control: u32) -> (bool, String) {
-        self.buttons[control as usize - 1].clone()
-    }
-
-    fn edit_state(&mut self) -> (bool, String, bool) {
-        (self.edit, String::new(), self.masked)
-    }
-}
 
 pub(crate) struct Model {
     request: Request,
     pub(crate) snapshot: Snapshot,
-    visible: [bool; 3],
-    pressed: Option<usize>,
+    display: Display,
+    /// The pressed button (`CTL_OK`, `CTL_NO` or `CTL_CANCEL`).
+    pressed: Option<u32>,
 }
 
 impl Model {
-    pub(crate) fn new(mut request: Request, display: Display, string: impl Fn(u32) -> String) -> Self {
-        let mut plan = Plan {
-            request: &mut request,
-            string,
-            buttons: Default::default(),
-            edit: false,
-            masked: false,
-            alignment: 1,
+    pub(crate) fn new(request: Request, display: Display, string: impl Fn(u32) -> String) -> Self {
+        let [ok_label, no_label, cancel_label] =
+            display.buttons().map(|button| button.map_or_else(String::new, |button| string(button.caption)));
+        let snapshot = Snapshot {
+            mode: display.mode(),
+            message: String::from_utf8_lossy(&request.message).into_owned(),
+            align: TextAlign::Center,
+            ok_label,
+            no_label,
+            cancel_label,
+            edit_text: String::new(),
+            is_password: display == Display::Prompt { masked: true },
         };
-        dialog::show(&mut plan, display.mode, 1, display.flag);
-        let snapshot = Snapshot::read(&mut plan);
-        let visible = plan.buttons.map(|(visible, _)| visible);
-        Self { request, snapshot, visible, pressed: None }
+        Self { request, snapshot, display, pressed: None }
     }
 
     /// Display wrapped the message before Open resized the initial 280px label. Its
@@ -101,8 +56,8 @@ impl Model {
                 self.snapshot.edit_text = text.chars().take_while(|&c| c != '\0').take(0x32).collect();
                 false
             }
-            Action::TriggerButton(control @ 1..=3) if self.visible[control as usize - 1] => {
-                self.pressed = Some(control as usize);
+            Action::TriggerButton(control) if self.display.button(control).is_some() => {
+                self.pressed = Some(control);
                 true
             }
             _ => false,
@@ -110,31 +65,31 @@ impl Model {
     }
 
     pub(crate) fn finish(self) -> Option<Answer> {
-        self.request.finish(self.pressed, || self.snapshot.edit_text.into_bytes())
+        self.request.finish(self.display.reply(self.pressed), || self.snapshot.edit_text.into_bytes())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::iced_ui::modal_dialog::{TextAlign, CTL_CANCEL, CTL_NO, CTL_OK};
+    use crate::iced_ui::modal_dialog::{CTL_CANCEL, CTL_NO, CTL_OK};
 
-    fn model(mode: u32, flag: bool) -> Model {
-        Model::new(Request::new(b"one\ntwo".to_vec(), [None, None]), Display { mode, flag }, |id| id.to_string())
+    fn model(display: Display) -> Model {
+        Model::new(Request::new(b"one\ntwo".to_vec(), [None, None]), display, |id| id.to_string())
     }
 
     #[test]
     fn dialog_model_uses_display_captions_and_only_accepts_visible_buttons_once() {
-        for (kind, flag, mode, visible) in [
-            (EE_SCREENS_DIALOG_MESSAGE, false, DialogMode::Message { show_ok: false }, [false; 3]),
-            (EE_SCREENS_DIALOG_MESSAGE, true, DialogMode::Message { show_ok: true }, [true, false, false]),
-            (EE_SCREENS_DIALOG_QUESTION, false, DialogMode::Question, [true, true, false]),
-            (EE_SCREENS_DIALOG_YES_NO_CANCEL, false, DialogMode::YesNoCancel, [true; 3]),
-            (EE_SCREENS_DIALOG_PASSWORD, true, DialogMode::Password, [true, false, false]),
-            (EE_SCREENS_DIALOG_CANCEL, false, DialogMode::Cancel, [false, false, true]),
+        for (display, mode, visible) in [
+            (Display::Message { show_ok: false }, DialogMode::Message { show_ok: false }, [false; 3]),
+            (Display::Message { show_ok: true }, DialogMode::Message { show_ok: true }, [true, false, false]),
+            (Display::Question, DialogMode::Question, [true, true, false]),
+            (Display::YesNoCancel, DialogMode::YesNoCancel, [true; 3]),
+            (Display::Prompt { masked: true }, DialogMode::Password, [true, false, false]),
+            (Display::Cancel, DialogMode::Cancel, [false, false, true]),
         ] {
             for button in [CTL_OK, CTL_NO, CTL_CANCEL] {
-                let mut m = model(kind, flag);
+                let mut m = model(display);
                 let s = &m.snapshot;
                 assert_eq!(s.mode, mode);
                 assert_eq!(s.align, TextAlign::Center);
@@ -157,16 +112,16 @@ mod tests {
 
     #[test]
     fn dialog_model_preserves_text_while_covered_and_freezes_on_submit() {
-        let mut prompt = model(EE_SCREENS_DIALOG_PASSWORD, true);
+        let mut prompt = model(Display::Prompt { masked: true });
         assert!(prompt.snapshot.is_password);
         assert!(!prompt.apply(Action::SetEditText("é".repeat(51))));
-        let mut top = model(EE_SCREENS_DIALOG_CANCEL, false);
+        let mut top = model(Display::Cancel);
         assert!(top.apply(Action::TriggerButton(CTL_CANCEL)));
         assert!(top.finish().is_none());
         assert!(prompt.apply(Action::TriggerButton(CTL_OK)));
         assert!(!prompt.apply(Action::SetEditText("late".into())));
         assert_eq!(prompt.snapshot.edit_text, "é".repeat(50));
-        let mut plain = model(EE_SCREENS_DIALOG_PASSWORD, false);
+        let mut plain = model(Display::Prompt { masked: false });
         assert!(!plain.snapshot.is_password);
         assert!(!plain.apply(Action::SetEditText("typed\0tail".into())));
         assert_eq!(plain.snapshot.edit_text, "typed");

@@ -386,3 +386,44 @@ dryraid homecare +walkraid
 baywatch homecare +
 crosscrew baywatch +
 orecrew crosscrew +oreparty
+orderwatch queueclear +
+hullbatch queueclear +
+hullslots keepup +
+landreply keepup +
+fourfields queueclear +
+growfields queueclear +
+logcrew - resource@35237ed6f4 +
+portfund keepup +
+portroom keepup +
+sailready keepup +
+slotswatch keepup +
+closeslots keepup +
+dockwatch - units@35237ed6f4 +
+picket keepup +
+picketline keepup +
+currentclass keepup +
+retireclass currentclass units@35237ed6f4 build@35237ed6f4 +clearbook
+watchwater keepup +
+ageforce homecare +currentclass
+coverboats homecare +watchwater
+shipwatch homecare +
+landclass ageforce +
+readyclass ageforce +
+seaempty ageforce +
+shipaid homecare +
+patrolaid shipaid +
+metalbuffer - units@1bf0016232 +
+recentore - units@1bf0016232 +
+drymetalbuffer dryraid units@1bf0016232 +metalbuffer
+dryrecentore dryraid units@1bf0016232 +recentore
+defendore - units@1bf0016232 +
+drydefendore dryraid units@1bf0016232 +defendore
+singlebar - units@1bf0016232 +
+twobar - units@1bf0016232 +
+quickbar - units@1bf0016232 +
+copperwatch - units@1bf0016232 +
+brassfour - units@1bf0016232 +
+brassline brassfour +
+minutebar twobar +
+armedbar quickbar +
+minebar singlebar +

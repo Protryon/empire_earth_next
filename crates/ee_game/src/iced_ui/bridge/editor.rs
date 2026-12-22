@@ -253,6 +253,7 @@ fn dispatch_editor_minimap(input: scenario_editor::EditorMinimapInput, sim_world
     match hud_target(
         &mut crate::ui_host::game_cpp::Ffi,
         Some(&map.pixel_to_map),
+        &manager.owner.minimap.layout().bounds,
         input.event,
         input.size_fraction,
         MINIMAP_BORDER,

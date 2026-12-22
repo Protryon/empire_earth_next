@@ -31,15 +31,18 @@ use crate::lobby::players::{
     EE_SCREENS_LOBBY_LINE_NAME, EE_SCREENS_LOBBY_LINE_OPEN, EE_SCREENS_LOBBY_TEXT_COMPUTER, EE_SCREENS_LOBBY_TEXT_NAME,
     EE_SCREENS_LOBBY_TEXT_OPEN,
 };
+#[cfg(test)]
 use crate::menu::menus::{
     EE_SCREENS_OP_ENTITY_INDEX, EE_SCREENS_OP_OPEN_EVENT, EE_SCREENS_OP_POP, EE_SCREENS_OP_PUSH, EE_SCREENS_OP_SHOW,
     EE_SCREENS_OP_TRIGGER, EE_SCREENS_TEXT_LABEL, EE_SCREENS_TEXT_MESSAGE,
 };
+#[cfg(test)]
 use crate::menu::save_load::{
     EE_SCREENS_OP_CURRENT_FORM_IS, EE_SCREENS_OP_FORM_LIST_SELECTED, EE_SCREENS_TEXT_FILE_LIST,
     EE_SCREENS_TEXT_LOAD_SAVED_NAME, EE_SCREENS_TEXT_LOAD_SCENARIO_NAME, EE_SCREENS_TEXT_SAVED_EXTENSION,
     EE_SCREENS_TEXT_SCENARIO_EXTENSION,
 };
+#[cfg(test)]
 use crate::menu::settings_form::{
     EE_SCREENS_GAME_IS_SERVER, EE_SCREENS_OP_CHECKBOX, EE_SCREENS_OP_COMBO_CLEAR, EE_SCREENS_OP_COMBO_SELECT,
     EE_SCREENS_OP_SET_CHECKBOX, EE_SCREENS_OP_TRIGGER_HERE, EE_SCREENS_TEXT_COMBO_APPEND, EE_SCREENS_TEXT_COMBO_INSERT,
@@ -100,12 +103,19 @@ pub fn is_lobby_event(event: u32) -> bool {
 }
 
 // Remaining control and game-view operations.
+#[cfg(test)]
 pub const EE_SCREENS_GAME_LE_IS_CLIENT: u32 = 0x1c1; // -> gCommunications->IsClient()
+#[cfg(test)]
 pub const EE_SCREENS_OP_LE_COMBO_DELETE_LINE: u32 = 0x1c6; // (control, line) a combo box's DeleteLine
+#[cfg(test)]
 pub const EE_SCREENS_OP_LE_COMBO_LINES: u32 = 0x1c7; // (control) -> a combo box's list's GetLineCount
+#[cfg(test)]
 pub const EE_SCREENS_OP_LE_TYPE_SELECT: u32 = 0x1c8; // (control, select, line) the line without the change event
+#[cfg(test)]
 pub const EE_SCREENS_OP_LE_HAS_TRIGGER: u32 = 0x1c9; // (control, trigger) -> GetTriggerEvent != NULL
+#[cfg(test)]
 pub const EE_SCREENS_OP_LE_FORM_VISIBLE: u32 = 0x1d0; // (form) -> the manager's IsFormVisible
+#[cfg(test)]
 pub const EE_SCREENS_GAME_LE_HEADER_PLAYERS: u32 = 0x1e4; // -> the loaded header's mNumPlayers
 
 // Historical values used only by the reference traces.
@@ -135,16 +145,27 @@ mod recorded_calls {
 pub use recorded_calls::*;
 
 /// Texts (ee_screenscpp_text / _put_text).
+#[cfg(test)]
 pub const EE_SCREENS_TEXT_LE_MAP_TYPE: u32 = 0x60; // (source) the options' mMapType; put: the lobby's
+#[cfg(test)]
 pub const EE_SCREENS_TEXT_LE_SEND_MAP_TYPE: u32 = 0x61; // put (line): EEMGameOptions(2, line, name) sent
+#[cfg(test)]
 pub const EE_SCREENS_TEXT_LE_GENERATOR_DISPLAY: u32 = 0x63; // (line) a generator's display name
+#[cfg(test)]
 pub const EE_SCREENS_TEXT_LE_MAP_DISPLAY: u32 = 0x64; // (source) its map type's generator display name
+#[cfg(test)]
 pub const EE_SCREENS_TEXT_LE_GENERATOR_NAME: u32 = 0x65; // (line) a generator's name
+#[cfg(test)]
 pub const EE_SCREENS_TEXT_LE_ENGINE: u32 = 0x66; // (choice) an engine's text (Classic, Random, an AI's name)
+#[cfg(test)]
 pub const EE_SCREENS_TEXT_LE_CHECK_LOAD: u32 = 0x67; // put (file, directory): the start's load check -> LE_LOAD_*
+#[cfg(test)]
 pub const EE_SCREENS_TEXT_LE_OPEN_HEADER: u32 = 0x68; // put (file, directory; load type): the load's -> LE_LOAD_*
+#[cfg(test)]
 pub const EE_SCREENS_TEXT_LE_MISSING: u32 = 0x69; // the last check's missing lines, each ended by a line break
+#[cfg(test)]
 pub const EE_SCREENS_TEXT_LE_BOOT_QUESTION: u32 = 0x6a; // put: the boot question on the slot copy
+#[cfg(test)]
 pub const EE_SCREENS_TEXT_LE_CHECK_LABEL: u32 = 0x6b; // (control) a check box's text label's first line; none: missing
 /// The lock's kinds.
 pub const EE_SCREENS_LE_READ_LOCK: u32 = 0;
@@ -294,7 +315,7 @@ const LE_ENGINE: u32 = 275; // + slot
 const LE_ENGINE_LABEL: u32 = 291;
 const LE_LOAD_LOAD: u32 = 1;
 const LE_LOAD_CANCEL: u32 = 2;
-const LE_LOAD_LIST: u32 = 4;
+pub(crate) const LE_LOAD_LIST: u32 = 4;
 const LE_LOAD_TITLE: u32 = 6;
 const LE_SHOWN: u32 = 1;
 const LE_HIDDEN: u32 = 0;
@@ -444,8 +465,9 @@ pub enum LobbyCall {
     RandomMapOptions,
 }
 
+#[cfg(test)]
 impl LobbyCall {
-    /// Only operations still served by Form::op have a live numeric representation.
+    /// The control and screen operations of the recording; `None` for the game's.
     pub(crate) fn form_fields(self) -> Option<(u32, [u32; 4])> {
         Some(match self {
             Self::Show { control, mode } => (EE_SCREENS_OP_SHOW, [control, mode, 0, 0]),
@@ -482,7 +504,6 @@ impl LobbyCall {
     }
 
     /// The original recording includes game operations and boot answers too.
-    #[cfg(test)]
     pub(crate) fn host_fields(self) -> (u32, [u32; 4]) {
         match self {
             Self::Lock(value) => (EE_SCREENS_GAME_LE_LOCK, [value, 0, 0, 0]),
@@ -511,8 +532,7 @@ impl LobbyCall {
     }
 }
 
-/// Text lookups used by random map setup and the file picker. Only the
-/// adapter to the shared menu host needs to encode control and line numbers.
+/// Text lookups used by random map setup and the file picker.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LobbyText {
     Engine(u32),
@@ -529,6 +549,8 @@ pub enum LobbyText {
     ScenarioName,
 }
 
+/// The recording's numbers.
+#[cfg(test)]
 impl LobbyText {
     pub(crate) fn host_fields(self) -> (u32, u32) {
         match self {
@@ -565,6 +587,8 @@ pub enum TextTarget {
     FileList,
 }
 
+/// The recording's numbers.
+#[cfg(test)]
 impl TextTarget {
     pub(crate) fn host_fields(self) -> (u32, u32) {
         match self {

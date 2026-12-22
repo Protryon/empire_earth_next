@@ -84,7 +84,7 @@ const IDS_MOVE_DOWN: u32 = 7092;
 
 const IDS_BACK: u32 = 7063;
 const IDS_SCENARIO_EDITOR: u32 = 30202;
-/// `IDS_SE_MAP_NONE` (`<NONE>`), the background combo box's first line (`ControlOp::FillBackgrounds`).
+/// `IDS_SE_MAP_NONE` (`<NONE>`), the background combo box's first line (`fill_backgrounds`).
 const IDS_NONE: u32 = 20009;
 
 const LABEL_IDS: [u32; 11] = [

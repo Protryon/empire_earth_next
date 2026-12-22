@@ -9,20 +9,6 @@ use crate::ui_host::game_cpp::Cpp;
 /// A transformation's 2D entries (m00 m01 m03 m10 m11 m13), as `EEUIMiniMapMatrix` took them.
 pub(super) const MM_ENTRIES: [(u32, u32); 6] = [(0, 0), (0, 1), (0, 3), (1, 0), (1, 1), (1, 3)];
 
-fn scaled_point(c: &mut impl Cpp, mouse: Ge2DPoint, origin: Ge2DPoint, scale: (f32, f32), press: bool) -> Ge2DPoint {
-    let bounds = GeRectangle {
-        left: c.mm_bounds_edge(0),
-        top: c.mm_bounds_edge(1),
-        right: c.mm_bounds_edge(2),
-        bottom: c.mm_bounds_edge(3),
-    };
-    if press {
-        ee_render::gfx::minimap::press_point_scaled(mouse, origin, scale, &bounds)
-    } else {
-        ee_render::gfx::minimap::center_point_scaled(mouse, origin, scale, &bounds)
-    }
-}
-
 /// A camera jump and an order use the game's minimap coordinates. A flare uses a world tile.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum HudTarget {
@@ -31,10 +17,12 @@ pub(crate) enum HudTarget {
 }
 
 /// The HUD supplies a normalized point relative to the visible control. Never read back the form's
-/// mouse, recheck its capture or poll the keyboard after the event was queued.
+/// mouse, recheck its capture or poll the keyboard after the event was queued. `bounds`: the map's edges as last laid
+/// out.
 pub(crate) fn hud_target(
     c: &mut impl Cpp,
     pixel_to_map: Option<&ee_base::math::types::GeTransformation>,
+    bounds: &GeRectangle,
     event: ee_iced::MinimapEvent,
     size_fraction: (f32, f32),
     border: f32,
@@ -59,7 +47,12 @@ pub(crate) fn hud_target(
         let (x, y) = flare_tile(&matrix, [(local.x - border) / scale.0, (local.y - border) / scale.1]);
         return c.mm_tile_exists(x, y, sim_world).then_some(HudTarget::Flare { x, y });
     }
-    let point = scaled_point(c, local, Ge2DPoint { x: border, y: border }, scale, order);
+    let origin = Ge2DPoint { x: border, y: border };
+    let point = if order {
+        ee_render::gfx::minimap::press_point_scaled(local, origin, scale, bounds)
+    } else {
+        ee_render::gfx::minimap::center_point_scaled(local, origin, scale, bounds)
+    };
     Some(HudTarget::Queued(if order {
         let modifiers = u32::from(event.shift) | (u32::from(event.ctrl) << 1) | (u32::from(event.alt) << 2);
         MinimapAction::Order { point, modifiers }
@@ -85,8 +78,8 @@ pub(crate) mod ffi {
         let extent = ee_render::gfx::minimap::MapExtent { height: map.height, width: map.width, size: map.size };
         let transforms = ee_render::gfx::minimap::transforms(extent);
         let [left, top, right, bottom] = super::update_bounds(map, &transforms.map_to_pixel);
-        crate::hud::mm_direct::mm_set_bounds(left, top, right, bottom);
-        minimap.set_pixel_to_map(transforms.pixel_to_map);
+        let bounds = ee_base::math::types::GeRectangle { left, top, right, bottom };
+        minimap.set_layout(crate::rts::minimap::Layout { pixel_to_map: transforms.pixel_to_map, bounds });
     }
 }
 

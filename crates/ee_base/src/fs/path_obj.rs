@@ -160,15 +160,14 @@ impl FsPath {
         self.find_owned(name).is_ok()
     }
 
-    /// `GetFileArchiveStatus(inName, outArchived)`: false when the path lacks the file; else whether it was found in
+    /// `GetFileArchiveStatus`: None when the path lacks the file; else whether it was found in
     /// an archive (its volume, directory and file differ from the directory's it was found in).
-    pub fn archive_status(&self, name: &[u8], archived: &mut bool) -> bool {
+    pub fn is_archived(&self, name: &[u8]) -> Option<bool> {
         let mut directory = TempSpec::startup();
-        let Ok(mut found) = self.find_file(name, &mut directory.0) else { return false };
+        let mut found = self.find_file(name, &mut directory.0).ok()?;
         let d = &directory.0;
         let f = found.spec_mut();
-        *archived = (&f.volume, &f.directory, &f.file) != (&d.volume, &d.directory, &d.file);
-        true
+        Some((&f.volume, &f.directory, &f.file) != (&d.volume, &d.directory, &d.file))
     }
 
     /// `ListFiles`' searches into `out` (the list already cleared): every archive's matching members, then the

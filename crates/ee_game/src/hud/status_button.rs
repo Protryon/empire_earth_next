@@ -6,8 +6,7 @@
 use ee_sim::World;
 
 use crate::hud::command_panel::{
-    self, command_mode, EeScreensButtonFacts, EeScreensButtonUnit, EE_SCREENS_BUTTON_FANATIC, EE_SCREENS_BUTTON_JIT,
-    EE_SCREENS_BUTTON_POWER, EE_SCREENS_BUTTON_PRODUCE, EE_SCREENS_BUTTON_TRADE, EE_SCREENS_BUTTON_UNLOAD,
+    self, command_mode, ButtonIcon, ButtonTest, EeScreensButtonFacts, EeScreensButtonUnit,
 };
 
 /// A market trade: 100 of a resource (`mResourceCaps`' index) bought or sold for gold.
@@ -190,8 +189,8 @@ pub trait ButtonHost {
     fn look(&mut self) -> ButtonLook {
         ButtonLook::default()
     }
-    /// The face to draw (`EE_SCREENS_BUTTON_ICON_*`).
-    fn set_icon(&mut self, icon: u32);
+    /// The face to draw.
+    fn set_icon(&mut self, icon: Option<ButtonIcon>);
 }
 
 // the original's constants
@@ -365,7 +364,7 @@ pub fn copy_data(h: &mut impl ButtonHost, world: &mut World) {
         command_panel::tech_test(is_calamity, facts.calamity_cost)
     };
     match test {
-        EE_SCREENS_BUTTON_FANATIC | EE_SCREENS_BUTTON_UNLOAD | EE_SCREENS_BUTTON_POWER => {
+        ButtonTest::Fanatic | ButtonTest::Unload | ButtonTest::Power => {
             let count = h.group_count(world);
             facts.has_group = count.is_some();
             facts.unload_cost = h.unload_cost() as i32;
@@ -374,27 +373,27 @@ pub fn copy_data(h: &mut impl ButtonHost, world: &mut World) {
                 if unit.present {
                     unit.unit_type = h.unit_type(i, world) as u32;
                     unit.power = h.power(i, world) as i32;
-                    if test == EE_SCREENS_BUTTON_FANATIC {
+                    if test == ButtonTest::Fanatic {
                         unit.in_set = h.in_fanatic_set(unit.unit_type as i64, world);
                         unit.cloaked = h.is_cloaked(i, world);
-                    } else if test == EE_SCREENS_BUTTON_POWER {
+                    } else if test == ButtonTest::Power {
                         unit.in_node = h.node_contains(unit.unit_type as i64, world);
                     }
                 }
                 units.push(unit);
             }
         }
-        EE_SCREENS_BUTTON_TRADE => {
+        ButtonTest::Trade => {
             let button = h.button();
             facts.affordable = h.can_afford_trade(button, world);
         }
-        EE_SCREENS_BUTTON_JIT => {
+        ButtonTest::JustInTime => {
             facts.game_resources = h.game_resources(world);
             facts.clock = h.game_clock(world);
             facts.jit_delay = h.world_long(EE_SCREENS_SB_WORLD_JIT_DELAY) as u32;
         }
-        EE_SCREENS_BUTTON_PRODUCE => facts.can_produce = h.can_produce_quietly(world),
-        _ => {}
+        ButtonTest::Produce => facts.can_produce = h.can_produce_quietly(world),
+        ButtonTest::Always => {}
     }
     h.set_available(command_panel::available(test, &facts, &units));
     let has_object = h.has_object();

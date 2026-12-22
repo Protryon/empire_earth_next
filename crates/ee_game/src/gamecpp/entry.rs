@@ -178,8 +178,8 @@ impl BuildIdentity {
 /// computer players' AIs, the mods and the archives' timestamps), its low 13 bits appended to the game version. The executable
 /// is not summed. The session keeps the result (`WorldCell::build_identity`).
 pub fn ee_gamecpp_entry_initialize_network(net_handle: ee_net::runtime::NetHandle, cell: &crate::sim_world::WorldCell) {
-    let result = i64::from(ee_net::net::ffi_protocol::initialize_with_runtime(net_handle));
-    crate::gamecpp::gameops_direct::verify(result == ENTRY_OK, 1578);
+    let started = ee_net::net::protocol::initialize(net_handle);
+    crate::gamecpp::gameops_direct::verify(started.is_ok(), 1578);
     ee_base::util::system::register_shutdown(empty_shutdown);
     ee_base::time::current_time();
     // The original summed the executable (and, before that, the engine DLLs). Those bytes differ by
@@ -327,12 +327,14 @@ fn host_or_join(
     push_main_menu(sim_world);
     // the main menu's Multiplayer (its screen has no form: the menus' event over a host without one)
     #[cfg(not(test))]
-    crate::menu::menus::execute(
-        &mut crate::menu::menus_ffi::Form::model(),
-        &crate::menu::menus_ffi::MENUS,
-        crate::menu::menus::MenuCommand::Multiplayer,
-        sim_world,
-    );
+    crate::menu::menus_ffi::MENUS.with(|state| {
+        crate::menu::menus::execute(
+            &mut crate::menu::menus_ffi::Form::model(),
+            state,
+            crate::menu::menus::MenuCommand::Multiplayer,
+            sim_world,
+        )
+    });
     let action = {
         #[cfg(not(test))]
         {
