@@ -75,9 +75,6 @@ pub fn lobby_view_names() -> (&'static str, &'static str) {
     ("none", "none")
 }
 
-/// The LAN lobby's launch hand-off: the lobby launch code installs itself here.
-pub use lobby_screens::lan_launch;
-
 /// The game's client connected to a lobby game's host, or not (the launch waits for it).
 #[cfg(not(test))]
 pub fn lobby_connect_status(connected: bool) {
@@ -943,6 +940,9 @@ fn activate_row_music(screen: ScreenId) {
 /// Play the screen's music independently of the toolkit's form stack.
 #[cfg(not(test))]
 fn play_row_music(screen: ScreenId) {
+    if ee_audio::sound::managerobj::unheard() {
+        return;
+    }
     if let Some(sound) = ee_audio::sound::managerobj::current() {
         ee_audio::sound::menu_music::select(sound, &row_music(screen));
     }

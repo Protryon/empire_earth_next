@@ -75,7 +75,7 @@ fn restored_roster_rebinds_controllers_and_replays_stock_edits_independently() {
         let ai = world.player(id(2)).unwrap();
         assert_eq!(ai.objects.mComputerPlayer.raw() as u64, ai.as_handle());
         let cp = ai.computer().unwrap();
-        assert_eq!(cp.objects.placement.as_ref().unwrap().player, ai.as_handle());
+        assert_eq!(cp.objects.placement.as_ref().unwrap().player, ai.handle());
         assert!(cp.fields.mLists.is_some());
         for player in [human, ai] {
             assert!(player.lists.is_some() && player.group_lists.is_some());

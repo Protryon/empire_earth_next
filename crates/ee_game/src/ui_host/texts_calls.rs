@@ -7,7 +7,7 @@ use crate::lobby::lobby_form::{
     EE_SCREENS_TEXT_LE_ENGINE, EE_SCREENS_TEXT_LE_GENERATOR_DISPLAY, EE_SCREENS_TEXT_LE_GENERATOR_NAME,
     EE_SCREENS_TEXT_LE_MAP_TYPE, EE_SCREENS_TEXT_LE_SEND_MAP_TYPE,
 };
-use crate::menu::campaign_editor::{EE_SCREENS_TEXT_CE_QUESTION, EE_SCREENS_TEXT_CE_TRANSLATE};
+use crate::menu::campaign_editor::EE_SCREENS_TEXT_CE_QUESTION;
 use crate::menu::chat::EE_SCREENS_TEXT_CH_CHAT;
 use crate::menu::custom_campaign::{
     EE_SCREENS_TEXT_CAMPAIGN_BUILT_IN, EE_SCREENS_TEXT_CAMPAIGN_FILES, EE_SCREENS_TEXT_MESSAGE_NONE_FOUND,
@@ -102,13 +102,10 @@ pub(crate) fn text<C: Cpp + ?Sized>(
                 c.spec_delete(spec);
                 return Some(None);
             }
-            c.tt_spec_scan_server(spec);
+            let address = out_text(|o| c.tt_server_address(spec, o));
             c.spec_close(spec);
             c.spec_delete(spec);
-            let mut out = out_text(|o| c.tt_server_host(o));
-            out.push(0);
-            c.tt_server_port(Out::of(&mut out));
-            out
+            address
         }
         // the custom campaign form's (custom_campaign.rs): the files of data\Campaigns with the campaign extension
         EE_SCREENS_TEXT_CAMPAIGN_FILES => {
@@ -124,41 +121,15 @@ pub(crate) fn text<C: Cpp + ?Sized>(
             list(c, n, |c, i, o| c.tt_line(i, o))
         }
         // the settings' (settings_form.rs): the network adapters, the audio output devices
-        EE_SCREENS_TEXT_ADAPTERS => {
-            c.tt_list_clear();
-            c.tt_adapters_protocol_clear();
-            c.tt_adapters_protocol();
-            if c.tt_adapters_has_protocol() {
-                c.tt_adapters_enumerate();
-            }
-            let n = c.tt_list_count();
-            list(c, n, |c, i, o| c.tt_list_item(i, o))
-        }
+        EE_SCREENS_TEXT_ADAPTERS => out_text(|o| c.tt_adapters(o)),
         EE_SCREENS_TEXT_OUTPUT_DEVICES => {
             let n = c.tt_output_devices().min(16);
             list(c, n, |c, i, o| c.tt_output_device(i, o))
         }
         // the campaign scenario select's (scenario_screens.rs): the scenarios, the default user's completed ones
-        EE_SCREENS_TEXT_CS_SCENARIOS => {
-            c.tt_cs_scenarios();
-            let n = c.tt_list_count();
-            list(c, n, |c, i, o| c.tt_list_item(i, o))
-        }
-        EE_SCREENS_TEXT_CS_COMPLETED => {
-            c.tt_list_clear();
-            c.tt_cs_progress_new();
-            if c.tt_cs_progress_load(sim_world) == 0 {
-                c.tt_cs_progress_completed();
-            }
-            c.tt_cs_progress_delete();
-            let n = c.tt_list_count();
-            list(c, n, |c, i, o| c.tt_list_item(i, o))
-        }
-        EE_SCREENS_TEXT_CS_PROGRESS => {
-            c.tt_cs_progress_format();
-            c.tt_cs_progress_print(arg >> 16, arg & 0xffff);
-            out_text(|o| c.tt_text_out(o))
-        }
+        EE_SCREENS_TEXT_CS_SCENARIOS => out_text(|o| c.tt_cs_scenarios(o)),
+        EE_SCREENS_TEXT_CS_COMPLETED => out_text(|o| c.tt_cs_completed(o, sim_world)),
+        EE_SCREENS_TEXT_CS_PROGRESS => out_text(|o| c.tt_cs_progress(arg >> 16, arg & 0xffff, o)),
         // the lobby's (lobby_form.rs)
         EE_SCREENS_TEXT_LE_GENERATOR_DISPLAY => out_text(|o| c.tt_generator_display(arg, o)),
         EE_SCREENS_TEXT_LE_GENERATOR_NAME => out_text(|o| c.tt_generator_name(arg, o)),
@@ -280,9 +251,8 @@ pub(crate) fn put<C: Cpp + ?Sized>(
         }
         // the post-game summary's (post_game.rs)
         EE_SCREENS_TEXT_PGS_CAMPAIGN_LOAD => {
-            c.tp_pgs_file_name(t);
             c.tp_pgs_error_clear();
-            c.tp_pgs_campaign_load(sim_world)
+            c.tp_pgs_campaign_load(t, sim_world)
         }
         EE_SCREENS_TEXT_PGS_CAMPAIGN_NAME => {
             c.tp_pgs_campaign_name(t);
@@ -290,10 +260,6 @@ pub(crate) fn put<C: Cpp + ?Sized>(
         }
         EE_SCREENS_TEXT_CE_QUESTION => {
             c.tp_ce_question(form, arg % 5, t);
-            0
-        }
-        EE_SCREENS_TEXT_CE_TRANSLATE => {
-            crate::ui_runtime::ui_helpers::translate(c, text);
             0
         }
         _ => return None,
@@ -337,21 +303,19 @@ mod tests {
         assert!(f.calls().ends_with("tt_spec_fopen_read(FileHandle(9))\nspec_delete(FileHandle(9))"));
         let mut f = Fake::default();
         f.answer("spec_new", &[9]).answer("gv_comms", &[1]);
-        f.text("tt_server_host", b"h").text("tt_server_port", b"80");
+        f.text("tt_server_address", b"h\x0080");
         assert_eq!(text(&mut f, 0, EE_SCREENS_TEXT_PGS_SERVER, 0, sim_world), Some(Some(b"h\x0080".to_vec())));
         assert!(f
             .calls()
-            .contains("tt_spec_scan_server(FileHandle(9))\nspec_close(FileHandle(9))\nspec_delete(FileHandle(9))"));
+            .contains("tt_server_address(FileHandle(9), out)\nspec_close(FileHandle(9))\nspec_delete(FileHandle(9))"));
     }
 
     #[test]
     fn the_lists_end_each_item_with_a_zero() {
         let sim_world = &mut ee_sim::World::new();
         let mut f = Fake::default();
-        f.answer("tt_adapters_has_protocol", &[1]).answer("tt_list_count", &[2]);
-        f.text("tt_list_item", b"a").text("tt_list_item", b"bc");
+        f.text("tt_adapters", b"a\0bc\0");
         assert_eq!(text(&mut f, 0, EE_SCREENS_TEXT_ADAPTERS, 0, sim_world), Some(Some(b"a\0bc\0".to_vec())));
-        assert!(f.calls().contains("tt_adapters_protocol()\ntt_adapters_has_protocol()\ntt_adapters_enumerate()"));
         let mut f = Fake::default();
         f.answer("tt_output_devices", &[20]);
         assert_eq!(text(&mut f, 0, EE_SCREENS_TEXT_OUTPUT_DEVICES, 0, sim_world).unwrap().unwrap().len(), 16);
@@ -359,13 +323,13 @@ mod tests {
         f.answer("tt_lines_count", &[1]).text("tt_line", b"x.eec");
         assert_eq!(text(&mut f, 0, EE_SCREENS_TEXT_CAMPAIGN_FILES, 0, sim_world), Some(Some(b"x.eec\0".to_vec())));
         let mut f = Fake::default();
-        f.answer("tt_cs_progress_load", &[1]);
+        f.text("tt_cs_completed", b"First\0");
+        assert_eq!(text(&mut f, 0, EE_SCREENS_TEXT_CS_COMPLETED, 0, sim_world), Some(Some(b"First\0".to_vec())));
         assert_eq!(text(&mut f, 0, EE_SCREENS_TEXT_CS_COMPLETED, 0, sim_world), Some(Some(vec![])));
-        assert!(!f.calls().contains("tt_cs_progress_completed"));
         let mut f = Fake::default();
         text(&mut f, 0, EE_SCREENS_TEXT_CS_SCENARIOS, 0, sim_world);
         text(&mut f, 0, EE_SCREENS_TEXT_CS_PROGRESS, 0x0002_0005, sim_world);
-        assert!(f.calls().contains("tt_cs_progress_print(2, 5)\ntt_text_out(out)"));
+        assert!(f.calls().ends_with("tt_cs_progress(2, 5, out)"));
     }
 
     #[test]
@@ -433,7 +397,6 @@ mod tests {
             EE_SCREENS_TEXT_LE_MAP_TYPE,
             EE_SCREENS_TEXT_LE_SEND_MAP_TYPE,
             EE_SCREENS_TEXT_PGS_CAMPAIGN_NAME,
-            EE_SCREENS_TEXT_CE_TRANSLATE,
         ] {
             let mut f = Fake::default();
             assert!(put(&mut f, 0, which, 0, b"t", sim_world).is_some(), "{which}");

@@ -35,9 +35,9 @@ fn reach_world() -> crate::World {
         r.continent_ids = Some(vec![1, 2, 1, 2].into());
         r.sub_sector_ids = Some(vec![1, 1, 0, 0].into());
         let tables = &mut r.tables_mut().tables;
-        tables[Table::Continents as usize] = vec![0, first, second];
-        tables[Table::PathSubSectors as usize] = vec![0, sub];
-        tables[Table::PathAreas as usize] = vec![0, area];
+        tables[Table::Continents as usize] = vec![None, Some(first), Some(second)];
+        tables[Table::PathSubSectors as usize] = vec![None, Some(sub)];
+        tables[Table::PathAreas as usize] = vec![None, Some(area)];
     }
     world
 }
@@ -47,7 +47,7 @@ fn land() -> ReachInput {
         id: 41,
         reach: Reach { domains: 2, can_space: false, complex: Some((1, 2, 1)) },
         tile: (0, 0),
-        complex: 0x1234,
+        complex: Some(UnitHandle::fixture(0x1234)),
         complex_tile: (0, 0),
         planet: 0,
         space_map: false,
@@ -131,8 +131,8 @@ fn borrowed_region_checks_use_the_footprint_and_persist_a_planet_even_on_mismatc
     assert_eq!(footprint_region_in(&world, &tiles, PathRegion::WaterBody), 4);
     assert!(footprint_matches(&world, &tiles, (0, 1), PathRegion::WaterBody));
     assert!(!footprint_matches(&world, &tiles, (1, 0), PathRegion::Space));
-    let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-    assert!(!assign_and_check(&mut world, handle, (0, 1)));
+    let (id, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+    assert!(!assign_and_check(&mut world, Some(unit), (0, 1)));
     assert_eq!(world.units().get(id).unwrap().complex.mPlanetID, 1);
 }
 
@@ -181,18 +181,18 @@ fn reach_inputs_use_the_part_and_its_owner_in_the_supplied_world() {
     owner.rts.mTileX = 9;
     owner.complex.mPlanetID = 37;
     owner.unit.mUnitClass = Some(ClassId::new(1));
-    let (owner_id, owner_handle) = w.units_mut().insert(owner, false);
+    let (owner_id, owner_handle) = w.units_mut().insert_unit(owner, false);
     let mut part = Box::new(Unit::new(false));
     part.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
     part.rts.mUnitID = 41;
     part.rts.mTileY = 7;
     part.unit.mUnitClass = Some(ClassId::new(0));
     part.unit.mComplexUnit = Some(owner_id);
-    let (_, handle) = w.units_mut().insert(part, false);
+    let handle = Some(w.units_mut().insert_unit(part, false).1);
     let input = ReachInput::read(&w, handle).unwrap();
     assert_eq!(input.id, 41);
     assert_eq!(input.tile, (0, 7));
-    assert_eq!(input.complex, owner_handle);
+    assert_eq!(input.complex, Some(owner_handle));
     assert_eq!(input.complex_tile, (9, 0));
     assert_eq!(input.planet, 37);
     assert!(!input.space_map);

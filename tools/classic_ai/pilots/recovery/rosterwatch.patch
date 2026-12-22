@@ -1,0 +1,50 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4496,4 +4496,42 @@
+ end
+
++-- Record the distinction between script-held soldiers and those
++-- still represented by a live group entry.
++local function check_members(view, memory, a)
++    if view.time < (a.next_members or 0) or G.over_share(700) then return end
++    a.next_members = view.time + 30000
++    local used, stale, duplicates, listed, moved = {}, 0, 0, 0, 0
++    for _, g in ipairs(G.all(a)) do
++        if #g.units > 0 then
++            local cols = ai.get(g.units, {"id", "player"})
++            for k, old in ipairs(g.units) do
++                local id = cols.id[k]
++                if id and cols.player[k] == memory.me then
++                    listed = listed + 1
++                    if used[id] then duplicates = duplicates + 1 end
++                    used[id] = true
++                    if old ~= id then stale = stale + 1 end
++                elseif id then
++                    moved = moved + 1
++                end
++            end
++        end
++    end
++    local held = ai.units{category = "soldier", held = "lua"}
++    local missing, idle, first = 0, 0, nil
++    if #held > 0 then
++        local col = ai.get(held, {"action", "type", "hp", "inside"})
++        for k, id in ipairs(held) do
++            if not used[id] and (col.hp[k] or 0) > 0 and not col.inside[k] then
++                first = first or id
++                missing = missing + 1
++                if col.action[k] == "idle" then idle = idle + 1 end
++            end
++        end
++    end
++    print(string.format("classic_lua army.roster listed=%d stale=%d duplicate=%d moved=%d held=%d missing=%d idle=%d first=%d",
++        listed, stale, duplicates, moved, #held, missing, idle, first or -1))
++end
++
+ function M.step(view, memory)
+     local a = army(memory)
+@@ -4596,3 +4634,4 @@
+             slots, #ai.keys(a.packages), unit_allowance(view, memory), units_available(view, memory)))
+     end
++    check_members(view, memory, a)
+ end

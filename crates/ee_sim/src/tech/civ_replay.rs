@@ -18,7 +18,7 @@ pub enum ReplayKind {
 /// and the recipient's mutable records are bound anew after each effect.
 pub struct Replay {
     kind: ReplayKind,
-    player: u64,
+    player: crate::ids::PlayerHandle,
     target: i32,
     remaining: Option<std::vec::IntoIter<u32>>,
     deferred: Vec<u32>,
@@ -28,7 +28,7 @@ pub struct Replay {
 }
 
 impl Replay {
-    pub fn new(kind: ReplayKind, player: u64) -> Self {
+    pub fn new(kind: ReplayKind, player: crate::ids::PlayerHandle) -> Self {
         Self {
             kind,
             player,
@@ -73,7 +73,7 @@ impl Replay {
     ) -> ControlFlow<bool, PreparedUpgrade> {
         use std::ops::ControlFlow::{Break, Continue};
         use ReplayKind::*;
-        debug_assert_eq!(self.player, edit.player);
+        debug_assert_eq!(Some(self.player), edit.player);
         if self.remaining.is_none() {
             let Some(player) = edit.world.player_by_handle(edit.player) else { return Break(false) };
             // The player archive stores the effective bonus. Replaying purchases
@@ -138,7 +138,7 @@ mod tests {
         for item in [up(1, 1), up(2, 21), up(3, 2), up(4, 21)] {
             p.civilization.mPurchasedUpgrades.push(item);
         }
-        let player = world.register_unplaced_player(p);
+        let player = crate::ids::PlayerHandle::from_u64(world.register_unplaced_player(p)).unwrap();
         let mut replay = Replay::new(ReplayKind::Level21, player);
         for previous in [None, Some(false)] {
             let next =
@@ -158,7 +158,7 @@ mod tests {
             let mut p = Box::new(crate::world::Player::new());
             p.saved.mHighGroundBonus = 0.2;
             p.civilization.mPurchasedUpgrades.push(crate::tech::civ::make_upgrade(1, 1));
-            let player = world.register_unplaced_player(p);
+            let player = crate::ids::PlayerHandle::from_u64(world.register_unplaced_player(p)).unwrap();
             let mut replay = Replay::new(ReplayKind::Reapply, player);
             assert!(replay.prepare(CivilizationEdit::new(&mut world, player.into()), None).is_continue());
             world.player_by_handle_mut(player).unwrap().saved.mHighGroundBonus += 0.2;
@@ -177,7 +177,7 @@ mod tests {
         for item in list {
             p.civilization.mPurchasedUpgrades.push(item);
         }
-        let player = world.register_unplaced_player(p);
+        let player = crate::ids::PlayerHandle::from_u64(world.register_unplaced_player(p)).unwrap();
         let mut replay = Replay::new(ReplayKind::Reapply, player);
         assert!(replay.prepare(CivilizationEdit::new(&mut world, player.into()), None).is_continue());
         // Reentry may replace the live purchases. Keep the original order.

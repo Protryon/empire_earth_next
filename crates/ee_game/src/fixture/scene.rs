@@ -169,7 +169,7 @@ pub fn camera(x: f32, y: f32, sim_world: &mut ee_sim::World) {
     let Some(ui) = crate::ui_runtime::ui_objects::ui() else { return };
     if super::host::world_ready() {
         let point = ee_base::math::types::Ge3DPoint { x, y, z: 0.0 };
-        crate::gamecpp::camera_io::CameraIoHost::new(sim_world.shared.clone(), ui.owner, &ui.owner.camera)
+        crate::gamecpp::camera_io::CameraIoHost::new(sim_world, ui.owner, &ui.owner.camera)
             .set_location(point, true, true, sim_world);
         for _ in 0..CAMERA_UPDATES {
             crate::gamecpp::camera_host::update(ui.owner, &ui.session, 1.0, sim_world);

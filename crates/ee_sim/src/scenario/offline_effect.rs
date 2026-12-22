@@ -604,7 +604,7 @@ enum Call {
     #[cfg(not(test))]
     Unselect {
         effect: TimedEffect,
-        player: u64,
+        player: crate::ids::PlayerHandle,
     },
     #[cfg(not(test))]
     ReleaseSelection {
@@ -663,7 +663,7 @@ impl TimedEffect {
                         slot.index() >= entrance.next_slot
                             && player.objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw) != 0
                     })
-                    .map(|(slot, player)| (slot.index(), player.as_handle()))
+                    .map(|(slot, player)| (slot.index(), player.handle()))
                 else {
                     break;
                 };
@@ -962,7 +962,7 @@ impl TimedEffect {
                         }
                     }
                     if let Some(p) = world.player(slot).filter(|p| p.computer().is_some()) {
-                        let handle = p.as_handle();
+                        let handle = p.handle();
                         crate::cp::player_ops::set_active_in(world, handle, false);
                     }
                 }
@@ -1005,7 +1005,7 @@ impl EffectCall {
             #[cfg(not(test))]
             Call::Unselect { effect, player } => {
                 let mut groups = crate::units::group_host::GameGroups::for_owner(_owner);
-                crate::units::player_body::unselect_all_units(&mut groups, player, sim_world);
+                crate::units::player_body::unselect_all_units(&mut groups, player.raw_u64(), sim_world);
                 Some(effect)
             }
             #[cfg(not(test))]

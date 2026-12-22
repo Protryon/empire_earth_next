@@ -6,7 +6,8 @@ use crate::app::capture_record::{Geometry, Record};
 use crate::astar::area_geom;
 use crate::astar::area_ops::{self, points};
 use crate::astar::hull::EeHullPoint;
-use crate::astar::objects;
+use crate::astar::objects::{self, AreaKey};
+use crate::ids::AreaRef;
 
 /// `kAIAreaContinent`
 const CONTINENT: i32 = 1;
@@ -21,11 +22,12 @@ struct Pair<'w> {
 }
 
 impl<'w> Pair<'w> {
-    fn read(world: &'w crate::World, a: u64, b: u64) -> Option<Self> {
+    fn read(world: &'w crate::World, a: impl AreaKey, b: impl AreaKey) -> Option<Self> {
         let areas = world.areas();
+        let [a, b] = [a.find(areas, world.towns()), b.find(areas, world.towns())];
         let first = objects::area_ref_in(areas, world.towns(), a)?;
         let second = objects::area_ref_in(areas, world.towns(), b);
-        let shore = |h| match areas.payload(h) {
+        let shore = |area: Option<AreaRef>| match areas.payload(area.and_then(AreaRef::pathing)) {
             Some(objects::AreaPayload::Continent(c)) => c.rec.lists().map_or(&[][..], |l| l.shore()),
             _ => &[],
         };
@@ -73,8 +75,8 @@ impl Measurements {
     fn query<R: Default>(
         &mut self,
         w: &crate::World,
-        a: u64,
-        b: u64,
+        a: impl AreaKey,
+        b: impl AreaKey,
         kind: Geometry,
         body: impl FnOnce(Pair<'_>, Option<&mut Record>) -> R,
     ) -> R {
@@ -92,14 +94,19 @@ impl Measurements {
         result
     }
 
-    pub(crate) fn hull_distance_squared(&mut self, w: &crate::World, a: u64, b: u64) -> f32 {
+    pub(crate) fn hull_distance_squared(&mut self, w: &crate::World, a: impl AreaKey, b: impl AreaKey) -> f32 {
         self.query(w, a, b, Geometry::HullDistance, |pair, record| {
             let other = pair.second.expect("both hulls resolved");
             area_ops::measure_hulls(&pair.first.area, &other.area, record)
         })
     }
 
-    pub(crate) fn closest_points(&mut self, w: &crate::World, a: u64, b: u64) -> (bool, (EeHullPoint, EeHullPoint)) {
+    pub(crate) fn closest_points(
+        &mut self,
+        w: &crate::World,
+        a: impl AreaKey,
+        b: impl AreaKey,
+    ) -> (bool, (EeHullPoint, EeHullPoint)) {
         self.query(w, a, b, Geometry::ClosestPoints, |pair, record| pair.closest(record))
     }
 

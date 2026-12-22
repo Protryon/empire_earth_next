@@ -12,6 +12,7 @@
 // the record keeps the C++ member names; c_long/c_ulong are 32 bits on Windows
 #![allow(non_snake_case, clippy::unnecessary_cast)]
 
+use crate::ids::PlayerHandle;
 use crate::tech::contagion::{
     self, EeContagionParams, EE_CONTAGION_ALLIES_ONLY, EE_CONTAGION_BLOCKED_BY_IMMUNITY, EE_CONTAGION_SKIPS_SPREAD,
 };
@@ -40,7 +41,7 @@ pub struct ContagionUnit {
     /// `mUnitID`.
     pub id: u32,
     /// `mPlayer`.
-    pub player: u64,
+    pub player: Option<PlayerHandle>,
 }
 
 /// Read the arena once. The snapshot contains no references, so later
@@ -51,15 +52,13 @@ pub fn unit_in(world: &crate::World, unit: u64) -> ContagionUnit {
         alive: u.unit.mHitPoints > 0,
         complex: world.units().handle_of_opt(u.unit.mComplexUnit),
         id: u.rts.mUnitID,
-        player: crate::units::rec::player_handle_in(world, u.rts.mPlayer),
+        player: u.rts.mPlayer.and_then(|id| world.player_key(id)),
     }
 }
 
 /// Read the near player's relation to the held unit's player.
-pub fn enemies_in(world: &crate::World, player: u64, other_player: u64) -> bool {
-    let (Some(pid), Some(oid)) =
-        (world.player_id_of_addr(player as usize), world.player_id_of_addr(other_player as usize))
-    else {
+pub fn enemies_in(world: &crate::World, player: Option<PlayerHandle>, other_player: Option<PlayerHandle>) -> bool {
+    let (Some(pid), Some(oid)) = (world.player_id_of_addr(player), world.player_id_of_addr(other_player)) else {
         return false;
     };
     let (Some(p), Some(o)) = (world.player(pid), world.player(oid)) else { return false };
@@ -420,7 +419,7 @@ struct CandidateWalk {
     allies_only: bool,
     next_source: usize,
     held: u64,
-    player: u64,
+    player: Option<PlayerHandle>,
     nearby: Vec<u64>,
     index: usize,
     previous: Option<(u64, u32, f32)>,
@@ -440,7 +439,7 @@ impl CandidateWalk {
             allies_only: params.flags & EE_CONTAGION_ALLIES_ONLY != 0,
             next_source: 0,
             held: 0,
-            player: 0,
+            player: None,
             nearby: Vec::new(),
             index: 0,
             previous: None,

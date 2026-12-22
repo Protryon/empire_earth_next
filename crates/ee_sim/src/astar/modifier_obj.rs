@@ -9,6 +9,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
+use crate::astar::graph::Obj;
 use crate::astar::graph_search::EeAStarGraphGoalRec;
 use crate::astar::modifiers::{self, EeAStarStepGoal, EeAStarStorm};
 use crate::astar::path_search::EeAStarPathGoalRec;
@@ -17,6 +18,7 @@ use crate::astar::storage::AStarRect;
 use crate::astar::sub_sector_pass::GateCheck;
 use crate::astar::world_view::view_hill_at;
 use crate::astar::world_view::{EeAStarWorldView, SearchView};
+use crate::ids::UnitHandle;
 use crate::world::game_hooks::GameWorld;
 use crate::world::WorldView;
 
@@ -51,7 +53,7 @@ pub(crate) enum Kind {
     BoundedSpace,
     /// `EEAIBPGModifierEnemyIsAttackableByUnit`: the walker and its squared range
     Attackable {
-        unit: u64,
+        unit: UnitHandle,
         range_squared: f32,
     },
     /// `EEAIBPGModifierWallsDoNotBlock`
@@ -105,7 +107,7 @@ pub(super) fn new_for_machine(machine_type: i64, bounded: bool) -> Option<TilePl
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TileModifier {
     kind: Kind,
-    unit: u64,
+    unit: Option<UnitHandle>,
     start: crate::astar::continent_grid::TilePoint,
     avoid_units: bool,
     is_bounded: bool,
@@ -261,10 +263,10 @@ struct SectorStep {
 }
 
 impl SectorStep {
-    fn read(areas: &super::objects::AreaTable, from: u64, to: u64) -> Self {
+    fn read(areas: &super::objects::AreaTable, from: Obj, to: Obj) -> Self {
         let dest = areas.sub(to);
-        let a = areas.sub(from).map_or(0, |s| s.sector);
-        let b = dest.map_or(0, |s| s.sector);
+        let a = areas.sub(from).and_then(|s| s.sector);
+        let b = dest.and_then(|s| s.sector);
         let center = |h| areas.sector(h).map(|s| s.center).unwrap_or_default();
         let straight = if a == b {
             true
@@ -317,7 +319,7 @@ pub(super) fn has_passable_link(
     areas: &super::objects::AreaTable,
     flags: &[bool; 17],
     sector: &super::sector_rec::EeAStarSubSectorRecord,
-    from: u64,
+    from: Obj,
 ) -> bool {
     let id = areas.sub(from).map_or(0, |s| s.id);
     let links = sector.lists.links_of(id);
@@ -329,8 +331,8 @@ pub(super) fn has_passable_link(
 fn planner_can_enter(
     world: &crate::World,
     goal: &EeAStarGraphGoalRec,
-    sector: u64,
-    from: u64,
+    sector: Obj,
+    from: Obj,
     check: GateCheck,
     player: Option<crate::ids::PlayerId>,
 ) -> bool {
@@ -339,7 +341,7 @@ fn planner_can_enter(
     let kind = dest.rec.kind;
     let pass = goal.path_flags.get(kind as usize).copied().unwrap_or(false)
         || (kind == TILE_GATE && check.allows(world, dest, player));
-    pass && (from == 0
+    pass && (from.is_none()
         || dest.rec.lists.links.is_empty()
         || has_passable_link(areas, &goal.path_flags, &dest.rec, from))
 }
@@ -350,8 +352,8 @@ impl GraphPlanner {
         &self,
         world: &crate::World,
         goal: &EeAStarGraphGoalRec,
-        sector: u64,
-        from: u64,
+        sector: Obj,
+        from: Obj,
     ) -> bool {
         match *self {
             GraphPlanner::EnemyAvoidance(i) => planner_can_enter(
@@ -375,7 +377,7 @@ impl GraphPlanner {
     }
 
     /// The route planner's `GetCost(parent, to)` (slot +0x04; `from` the parent node's sub sector).
-    pub(crate) fn graph_cost(&self, world: &crate::World, from: u64, to: u64) -> i32 {
+    pub(crate) fn graph_cost(&self, world: &crate::World, from: Obj, to: Obj) -> i32 {
         let step = || SectorStep::read(world.areas(), from, to);
         match *self {
             GraphPlanner::EnemyAvoidance(i) => {
@@ -401,7 +403,7 @@ impl GraphPlanner {
                 let SectorStep { other, straight, kind, location: loc } = step();
                 let hill = snow
                     && (kind == TILE_LAND || kind == TILE_WALL || kind == TILE_GATE)
-                    && view_hill_at(world, loc.x as i32, loc.y as i32) != 0;
+                    && view_hill_at(world, loc.x as i32, loc.y as i32).is_some();
                 let cost = if snow {
                     crate::app::storm::snow_cost(other, straight, kind, &mut || hill)
                 } else {
@@ -444,11 +446,11 @@ pub(crate) fn from_saved(s: &EePathSavedGraph) -> Option<GraphPlanner> {
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn sub_sector_links_blocked(
     areas: &super::objects::AreaTable,
-    this: u64,
-    other: u64,
+    this: Obj,
+    other: Obj,
     flags: &[bool; 17],
 ) -> bool {
-    if other == 0 || other == this || areas.sub(this).is_none_or(|s| !s.lists.neighbors.contains(&other)) {
+    if other.is_none() || other == this || areas.sub(this).is_none_or(|s| !s.lists.neighbors.contains(&other)) {
         return true;
     }
     areas.sub(other).is_none_or(|dest| has_passable_link(areas, flags, dest, this))
@@ -460,12 +462,12 @@ pub(crate) fn sub_sector_links_blocked(
 /// Take both references while deciding that the search is required.
 #[must_use]
 pub(crate) struct AttackModifier {
-    units: [u64; 2],
+    units: [UnitHandle; 2],
     plan: TilePlan,
 }
 
 impl AttackModifier {
-    pub(crate) fn retain(world: &mut crate::World, unit: u64, target: u64) -> Self {
+    pub(crate) fn retain(world: &mut crate::World, unit: UnitHandle, target: UnitHandle) -> Self {
         let units = [unit, target];
         for handle in units {
             if let Some(key) = world.units().id_of_handle(handle) {
@@ -492,7 +494,7 @@ impl AttackModifier {
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| search(self.plan, world)));
         let mut groups = GameGroups::for_owner(owner);
         for unit in self.units {
-            groups.dereference_unit(unit, world);
+            groups.dereference_unit(unit.raw_u64(), world);
         }
         match result {
             Ok(value) => value,

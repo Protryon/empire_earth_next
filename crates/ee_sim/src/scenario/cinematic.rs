@@ -2,22 +2,22 @@
 use super::store::ScenarioManager;
 use crate::ids::{ScenarioElementId, ScenarioManagerId};
 use crate::scenario::ftol;
-use crate::world::outputs::CinematicCue;
+use crate::world::{outputs::CinematicCue, view::Header};
 
 /// Only the transition methods in this module can access the borrowed world.
-pub struct Transition<'a, 'view> {
+pub struct Transition<'a> {
     world: &'a mut crate::World,
     manager: ScenarioManagerId,
-    view: Option<crate::world::WorldView<'view>>,
+    header: Option<Header>,
 }
 
-impl<'a, 'view> Transition<'a, 'view> {
-    pub(super) fn new(
-        world: &'a mut crate::World,
-        manager: ScenarioManagerId,
-        view: Option<crate::world::WorldView<'view>>,
-    ) -> Self {
-        Self { world, manager, view }
+impl<'a> Transition<'a> {
+    pub(super) fn new(world: &'a mut crate::World, manager: ScenarioManagerId, header: Option<Header>) -> Self {
+        Self { world, manager, header }
+    }
+
+    fn view(&self) -> Option<crate::world::WorldView<'_>> {
+        self.header.map(|header| header.of(self.world))
     }
 
     fn manager(&mut self) -> &mut ScenarioManager {
@@ -27,8 +27,8 @@ impl<'a, 'view> Transition<'a, 'view> {
     /// A published slot can refer to a staged player. Require that its
     /// allocation still belongs to this world before following group links.
     pub(super) fn selection(&self, index: usize) -> Option<[Option<crate::ids::GroupId>; 2]> {
-        let player = match self.view {
-            Some(view) => self.world.player_by_handle(view.player_handle(index)?)?,
+        let player = match self.view() {
+            Some(view) => self.world.player_by_handle(view.player_key(index)?)?,
             None => self.world.player(crate::ids::PlayerId::from_index(index)?)?,
         };
         Some([player.objects.mSelectedGroup, player.objects.mActiveGroup])
@@ -73,7 +73,7 @@ impl<'a, 'view> Transition<'a, 'view> {
     /// selecting edit. Wait for that cue before shifting any timers.
     pub(super) fn timed_end(mut self, effect: ScenarioElementId) -> Option<i32> {
         let (elapsed, ending) = self.prepare_end(EndRequest::AfterDialogue(Some(effect)))?;
-        if !self.view?.in_cinematic() || ending {
+        if !self.view()?.in_cinematic() || ending {
             return None;
         }
         let elapsed = ftol(elapsed);
@@ -95,16 +95,14 @@ impl<'a, 'view> Transition<'a, 'view> {
         // A live publication can be a subset of the installed arena.
         // Standalone sessions have no publication and use all occupied slots.
         use crate::ids::PlayerId;
-        let slots = self.view.map_or(PlayerId::MAX_SLOTS, |view| view.num_players() as usize);
+        let slots = self.view().map_or(PlayerId::MAX_SLOTS, |view| view.num_players() as usize);
         for slot in 0..slots {
-            let handle = match self.view {
-                Some(view) => view.player_handle(slot),
-                None => {
-                    PlayerId::from_index(slot).and_then(|id| self.world.player(id)).map(|player| player.as_handle())
-                }
+            let handle = match self.view() {
+                Some(view) => view.player_key(slot),
+                None => PlayerId::from_index(slot).and_then(|id| self.world.player(id)).map(|player| player.handle()),
             };
             if let Some(handle) = handle {
-                crate::units::player_rest::WonderChange::Delay(elapsed).update(self.world, handle);
+                crate::units::player_rest::WonderChange::Delay(elapsed).update(self.world, handle.raw_u64());
             }
         }
         self.manager().fields.mCinematicStartTime = 0.;
@@ -138,13 +136,13 @@ enum EndRequest {
 }
 
 pub trait Cinematic {
-    fn transition<R>(&mut self, step: impl FnOnce(&mut Transition<'_, '_>) -> R, sim_world: &mut crate::World) -> R;
-    fn in_cinematic(&mut self) -> bool;
-    fn set_in_cinematic(&mut self, enabled: bool);
-    fn num_players(&mut self) -> u32;
+    fn transition<R>(&mut self, step: impl FnOnce(&mut Transition<'_>) -> R, sim_world: &mut crate::World) -> R;
+    fn in_cinematic(&mut self, sim_world: &crate::World) -> bool;
+    fn set_in_cinematic(&mut self, enabled: bool, sim_world: &mut crate::World);
+    fn num_players(&mut self, sim_world: &crate::World) -> u32;
     fn restore_camera(&mut self, sim_world: &mut crate::World);
     fn restore_game_speed(&mut self, sim_world: &mut crate::World);
-    fn save_game_speed(&mut self);
+    fn save_game_speed(&mut self, sim_world: &mut crate::World);
     fn save_camera(&mut self, sim_world: &mut crate::World);
     fn unselect(&mut self, index: u32, sim_world: &mut crate::World);
     fn copy_selection(&mut self, index: u32, sim_world: &mut crate::World);
@@ -194,7 +192,7 @@ pub(super) fn end_after_dialogue<H: Cinematic>(
 
 fn end<H: Cinematic>(h: &mut H, request: EndRequest, sim_world: &mut crate::World) {
     let Some((elapsed, ending)) = h.transition(|state| state.prepare_end(request), sim_world) else { return };
-    if !h.in_cinematic() || ending {
+    if !h.in_cinematic(sim_world) || ending {
         return;
     }
     let elapsed = ftol(elapsed);
@@ -263,7 +261,7 @@ pub(super) fn exit_offline(world: &mut crate::World, id: ScenarioManagerId, spee
 /// `EEScenarioManager::ExitCinematic`: after processing the request, the game speed, the main game form and the
 /// mouse back, faded in, the one-shot sounds stopped.
 pub fn exit_cinematic<H: Cinematic>(h: &mut H, sim_world: &mut crate::World) {
-    h.set_in_cinematic(false);
+    h.set_in_cinematic(false, sim_world);
     h.restore_game_speed(sim_world);
     h.transition(|state| present_exit(state.world), sim_world);
 }
@@ -277,7 +275,7 @@ pub(super) fn present_exit(world: &mut crate::World) {
 /// `EEScenarioManager::StartCinematic`: the game speed and camera saved, the main game form closed, the cursor
 /// locked, every player's units unselected, the non-cinematic dialog messages dropped, the screen letterboxed.
 pub fn start_cinematic<H: Cinematic>(h: &mut H, sim_world: &mut crate::World) {
-    if h.in_cinematic() {
+    if h.in_cinematic(sim_world) {
         return;
     }
     h.transition(|state| state.world.cinematic_cue(CinematicCue::AudioLatency(300)), sim_world);
@@ -288,8 +286,8 @@ pub fn start_cinematic<H: Cinematic>(h: &mut H, sim_world: &mut crate::World) {
         },
         sim_world,
     );
-    h.set_in_cinematic(true);
-    h.save_game_speed();
+    h.set_in_cinematic(true, sim_world);
+    h.save_game_speed(sim_world);
     h.transition(
         |state| {
             state.world.cinematic_cue(CinematicCue::CloseMainForm);
@@ -299,7 +297,7 @@ pub fn start_cinematic<H: Cinematic>(h: &mut H, sim_world: &mut crate::World) {
     );
     h.save_camera(sim_world);
     h.transition(|state| state.world.cinematic_cue(CinematicCue::EnterControls), sim_world);
-    let players = h.num_players();
+    let players = h.num_players(sim_world);
     for i in 1..players {
         h.unselect(i, sim_world);
         h.copy_selection(i, sim_world);

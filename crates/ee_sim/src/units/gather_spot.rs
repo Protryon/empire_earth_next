@@ -182,7 +182,7 @@ pub use game::{game_accessible, game_find_spot};
 #[cfg(not(test))]
 mod game {
     use super::*;
-    use crate::astar::cm::EeAStarCmTable;
+    use crate::ids::AreaHandle;
     use crate::units::{rec, uu_cases::View as Map};
     use crate::world::game_hooks::GameWorld;
 
@@ -194,19 +194,20 @@ mod game {
             ([l[0], l[1]], [x as i32, y as i32])
         }
         fn resource_sub_sector(&mut self, resource: u64) -> u64 {
-            rec::order_terrain(self.0).map_or(0, |r| crate::astar::cm_queries::sub_sector_at(self.0, r, resource))
+            AreaHandle::opt_u64(rec::order_terrain(self.0).and_then(|r| {
+                crate::astar::cm_queries::sub_sector_at(self.0, r, crate::ids::UnitHandle::from_u64(resource))
+            }))
         }
         fn sub_sector_at(&mut self, x: i32, y: i32) -> u64 {
-            let Some(r) = rec::order_terrain(self.0) else { return 0 };
-            match r.sub_sector_id_at_in(self.0, crate::astar::continent_grid::TilePoint { x, y }) {
-                0 => 0,
-                id => r.tables().tables[EeAStarCmTable::PathSubSectors as usize].get(id as usize).copied().unwrap_or(0),
-            }
+            let tile = crate::astar::continent_grid::TilePoint { x, y };
+            AreaHandle::opt_u64(rec::order_terrain(self.0).and_then(|r| r.sub_sector_at_in(self.0, tile)))
         }
         fn is_neighbor(&mut self, start: u64, other: u64) -> bool {
             start != 0
-                && crate::astar::objects::inspect_sub_in(self.0, start, |s, _| s.neighbors().contains(&other))
-                    .unwrap_or(false)
+                && crate::astar::objects::inspect_sub_in(self.0, start, |s, _| {
+                    s.neighbors().contains(&AreaHandle::from_u64(other))
+                })
+                .unwrap_or(false)
         }
         fn kind(&mut self, sub: u64) -> i64 {
             crate::astar::objects::inspect_sub_in(self.0, sub, |s, _| s.kind as i64).unwrap_or(0)
@@ -307,7 +308,12 @@ mod game {
                 let terrain = crate::world::UnitView::from_world_handle(world, resource)
                     .map(|r| r.tile_in(world).map_or(0, |tile| tile.terrain_type()));
                 if !compatible_terrain(category, terrain)
-                    || !crate::astar::cm_queries::in_same_continent(world, rec::order_terrain(world)?, unit, resource)
+                    || !crate::astar::cm_queries::in_same_continent(
+                        world,
+                        rec::order_terrain(world)?,
+                        crate::ids::UnitHandle::from_u64(unit),
+                        crate::ids::UnitHandle::from_u64(resource),
+                    )
                 {
                     return None;
                 }

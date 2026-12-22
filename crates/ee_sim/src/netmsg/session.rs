@@ -184,9 +184,9 @@ pub trait SessHost {
     fn current_pt(&self) -> u32;
     fn my_send_to_slot(&self) -> u8;
     fn num_players(&self) -> u8;
-    fn world_players(&self) -> u32;
+    fn world_players(&self, sim_world: &crate::World) -> u32;
     fn time(&self) -> u32;
-    fn screen_active(&self) -> bool;
+    fn screen_active(&self, sim_world: &crate::World) -> bool;
     fn engine_choices(&self) -> u32;
     fn form_is_current(&self, form: i64) -> bool;
     fn send_to_slot(&self, slot: u8) -> u8;
@@ -234,7 +234,7 @@ pub trait SessHost {
 
     // Player lookups and world updates
 
-    fn player(&mut self, index: usize) -> Option<PlayerHandle>;
+    fn player(&mut self, index: usize, sim_world: &crate::World) -> Option<PlayerHandle>;
     fn player_by_slot(&mut self, slot: i64, sim_world: &crate::World) -> Option<PlayerHandle>;
     fn human(&mut self, player: PlayerHandle, sim_world: &crate::World) -> bool;
     fn player_slot(&mut self, player: PlayerHandle, sim_world: &crate::World) -> u8;
@@ -734,13 +734,12 @@ pub fn server_remove<H: SessHost + ?Sized>(
         }
     } else {
         let text = if oos { IDS_PLAYER_IS_OUT_OF_SYNCH } else { IDS_PLAYER_HAS_DROPPED_OUT_OF_GAME };
-        let p = s.h.player(player as usize);
+        let p = s.h.player(player as usize, sim_world);
         s.h.chat_player(text, p, sim_world);
         if !booted {
-            let send_tick = s.h.acquire(Lock::CommunicationsTick);
+            // Not under the tick lock: the server takes that before the World, and this runs with the World held.
             let send_slot = s.h.player_send_to(player as u8, sim_world);
             s.h.unregister(send_slot);
-            drop(send_tick);
         }
         s.h.remove_player(player as u32, sim_world);
     }
@@ -975,7 +974,7 @@ fn start_game<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64, sim_world: &mut 
         s.h.set_mp_session(humans != 1);
         s.h.resume_graphics();
         s.h.start_game();
-        if !s.h.screen_active() {
+        if !s.h.screen_active(sim_world) {
             s.h.pause_game();
         } else {
             s.h.start_physics(sim_world);
@@ -992,8 +991,8 @@ fn start_game<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64, sim_world: &mut 
 /// the humans without a slot dropped, each announced
 fn drop_slotless<H: SessHost + ?Sized>(s: &mut Session<H>, sim_world: &mut crate::World) {
     let mut k = 1u32;
-    while k < s.h.world_players() {
-        let player = s.h.player(k as usize);
+    while k < s.h.world_players(sim_world) {
+        let player = s.h.player(k as usize, sim_world);
         if player.is_some_and(|p| s.h.human(p, sim_world) && s.h.player_slot(p, sim_world) == SLOT_NONE) {
             s.h.chat_player(IDS_PLAYER_HAS_DROPPED_OUT_OF_GAME, player, sim_world);
             s.h.remove_player(k, sim_world);
@@ -1014,7 +1013,7 @@ pub fn client_start_game<H: SessHost + ?Sized>(s: &mut Session<H>, sim_world: &m
 fn slot_info<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64, sim_world: &mut crate::World) {
     let r = s.record(m);
     let world_write = s.h.acquire(Lock::WriteWorld);
-    if let Some(p) = s.h.player(r.u8(1) as usize) {
+    if let Some(p) = s.h.player(r.u8(1) as usize, sim_world) {
         s.h.set_slot(p, r.u8(2), sim_world);
         if s.h.human(p, sim_world) {
             s.h.set_player_name(p, m, sim_world);
@@ -1141,7 +1140,7 @@ fn start_vote<H: SessHost + ?Sized>(s: &mut Session<H>, edict: u16, sim_world: &
     let mut index: u8 = 0;
     if s.h.server(|t| t.mVoteEdict != 0) {
         let mut i = s.h.server(|t| t.mNumVotes);
-        while s.h.world_players().wrapping_sub(1) > i as u32 {
+        while s.h.world_players(sim_world).wrapping_sub(1) > i as u32 {
             let mut j = index.wrapping_add(1) as u16;
             while j < 0x100 {
                 if s.h.server(|t| t.mVoted[j as usize]) {
@@ -1210,8 +1209,8 @@ pub fn reconnect_wait_timed_out<H: SessHost + ?Sized>(s: &mut Session<H>, sim_wo
     let ct = s.h.current_ct();
     s.h.set_lowest_cts(ct.wrapping_sub(1));
     let mut i = 1u32;
-    while i < s.h.world_players() {
-        let player = s.h.player(i as usize);
+    while i < s.h.world_players(sim_world) {
+        let player = s.h.player(i as usize, sim_world);
         if let Some(p) = player.filter(|&p| s.h.has_human(p, sim_world)) {
             let id = s.h.player_id(p, sim_world);
             let slot = s.h.player_slot(p, sim_world);
@@ -1271,8 +1270,8 @@ pub fn send_slot_info<H: SessHost + ?Sized>(s: &mut Session<H>, sim_world: &crat
     let mut index: u8 = 1;
     s.h.load_protocol();
     let mut i = 1u32;
-    while i < s.h.world_players() {
-        let player = s.h.player(i as usize);
+    while i < s.h.world_players(sim_world) {
+        let player = s.h.player(i as usize, sim_world);
         if let Some(p) = player.filter(|&p| s.h.has_human(p, sim_world)) {
             for j in 0..16i64 {
                 s.player = s.h.load_slot(j as usize);
@@ -1354,7 +1353,7 @@ pub fn client_remove<H: SessHost + ?Sized>(
         }
     } else {
         let text = if oos { IDS_PLAYER_IS_OUT_OF_SYNCH } else { IDS_PLAYER_HAS_DROPPED_OUT_OF_GAME };
-        let p = s.h.player(player as usize);
+        let p = s.h.player(player as usize, sim_world);
         s.h.chat_player(text, p, sim_world);
         s.h.remove_player(player as u32, sim_world);
     }
@@ -1491,6 +1490,9 @@ mod tests {
         responses: Vec<ConnectionReply>,
         sent_players: Vec<(LobbyPlayer, u8)>,
         registered: Option<u8>,
+        unregistered: Option<u8>,
+        /// The server's real tick lock, for a test with a second thread.
+        tick_lock: Option<std::sync::Arc<std::sync::Mutex<()>>>,
         saved_player: Option<(usize, LobbyPlayer)>,
         slots: [u8; 16],
         open_slot: Option<usize>,
@@ -1525,6 +1527,9 @@ mod tests {
         type Guard = RecordedGuard;
 
         fn acquire(&mut self, lock: Lock) -> RecordedGuard {
+            if let Some(tick) = self.tick_lock.as_ref().filter(|_| lock == Lock::CommunicationsTick) {
+                drop(tick.lock().unwrap());
+            }
             self.locks.borrow_mut().push((lock, true));
             RecordedGuard(self.locks.clone(), lock)
         }
@@ -1573,13 +1578,13 @@ mod tests {
         fn num_players(&self) -> u8 {
             self.players
         }
-        fn world_players(&self) -> u32 {
+        fn world_players(&self, sim_world: &crate::World) -> u32 {
             0
         }
         fn time(&self) -> u32 {
             0
         }
-        fn screen_active(&self) -> bool {
+        fn screen_active(&self, sim_world: &crate::World) -> bool {
             false
         }
         fn engine_choices(&self) -> u32 {
@@ -1691,7 +1696,7 @@ mod tests {
         fn local_input(&mut self, _: u64, _: u8) {}
         fn take_request(&mut self, _: u64, _sim_world: &crate::World) {}
 
-        fn player(&mut self, _: usize) -> Option<PlayerHandle> {
+        fn player(&mut self, _: usize, _: &crate::World) -> Option<PlayerHandle> {
             None
         }
         fn player_by_slot(&mut self, slot: i64, _sim_world: &crate::World) -> Option<PlayerHandle> {
@@ -1729,7 +1734,9 @@ mod tests {
         fn register(&mut self, slot: u8) {
             self.registered = Some(slot);
         }
-        fn unregister(&mut self, _: u8) {}
+        fn unregister(&mut self, slot: u8) {
+            self.unregistered = Some(slot);
+        }
         fn clear_slots(&mut self) {}
         fn insert_slot(&mut self, lobby: u8, slot: u8) {
             self.slots[lobby as usize] = slot;
@@ -1782,6 +1789,8 @@ mod tests {
             responses: Vec::new(),
             sent_players: Vec::new(),
             registered: None,
+            unregistered: None,
+            tick_lock: None,
             saved_player: None,
             slots: [0xff; 16],
             open_slot: None,
@@ -1936,6 +1945,41 @@ mod tests {
         let mut h = script();
         h.message_type = NE_DISCONNECTION;
         assert!(filter_input(&mut Session::new(&mut h, true), 77, |_| panic!("unexpected world edit")));
+    }
+
+    /// The server's send thread delivers a tick to the host under the tick lock and needs the World for it. The physics
+    /// thread executes a player's removal with the World held, so it must not ask for the tick lock.
+    #[test]
+    fn a_player_leaves_while_the_server_delivers_a_tick() {
+        use std::sync::{mpsc, Arc, Mutex};
+        let (tick, world) = (Arc::new(Mutex::new(())), Arc::new(Mutex::new(())));
+        let (done, finished) = mpsc::channel();
+        let (held, world_held) = mpsc::channel();
+        let (delivering, tick_held) = mpsc::channel();
+        let physics = (tick.clone(), world.clone(), done.clone());
+        std::thread::spawn(move || {
+            let (tick, world, done) = physics;
+            let _world = world.lock().unwrap();
+            held.send(()).unwrap();
+            tick_held.recv().unwrap();
+            let mut h = script();
+            h.tick_lock = Some(tick);
+            server_remove(&mut Session::new(&mut h, true), 2, false, false, false, &mut crate::World::new());
+            assert_eq!(h.unregistered, Some(0));
+            done.send("removal").unwrap();
+        });
+        std::thread::spawn(move || {
+            world_held.recv().unwrap();
+            let _tick = tick.lock().unwrap();
+            delivering.send(()).unwrap();
+            let _world = world.lock().unwrap();
+            done.send("tick").unwrap();
+        });
+        for _ in 0..2 {
+            finished
+                .recv_timeout(std::time::Duration::from_secs(10))
+                .expect("the removal and the tick wait for each other");
+        }
     }
 
     #[test]

@@ -115,7 +115,7 @@ impl GhostHost for Preview<'_> {
 
     fn ground(&mut self, sim_world: &ee_sim::World) -> (bool, [f32; 3]) {
         let pick = super::utilities::point_unit_or_tile_on(
-            super::records::world_rts(&self.owner.shared()).mMap as usize,
+            super::records::world_rts(&sim_world.shared).mMap as usize,
             self.screen,
             true,
             sim_world,
@@ -130,7 +130,7 @@ impl GhostHost for Preview<'_> {
 
     fn cursor_tile(&self, sim_world: &ee_sim::World) -> [i32; 2] {
         super::utilities::point_tile_xy_on(
-            super::records::world_rts(&self.owner.shared()).mMap as usize,
+            super::records::world_rts(&sim_world.shared).mMap as usize,
             self.screen,
             true,
             sim_world,

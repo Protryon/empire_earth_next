@@ -13,11 +13,11 @@ fn complex(world: &World, id: u32) -> Option<UnitId> {
         if slot >= view.num_players() as usize {
             return None;
         }
-        view.player(slot)?.handle()
+        view.player(slot)?.key()
     } else {
-        world.player(SavedUnitId::new(id).player()?)?.as_handle()
+        world.player(SavedUnitId::new(id).player()?)?.handle()
     };
-    let part = crate::units::player_units::player_unit_in(world, player, id)?;
+    let part = crate::units::player_units::player_unit_in(world, player.raw_u64(), id)?;
     let key = part.unit.mComplexUnit?;
     world.units().get(key).map(|_| key)
 }

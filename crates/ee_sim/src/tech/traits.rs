@@ -69,7 +69,7 @@ fn class_at(world: &crate::World, unit_type: i32) -> Option<&UnitClass> {
 
 impl crate::World {
     /// The units the player has in the place of others, in the order they were replaced.
-    pub(crate) fn replaced_units(&self, player: u64) -> &[ReplacedUnit] {
+    pub(crate) fn replaced_units(&self, player: impl crate::ids::PlayerKey) -> &[ReplacedUnit] {
         self.player_by_handle(player).map_or(&[], |p| &p.civilization.mReplacedUnits)
     }
 
@@ -89,6 +89,10 @@ impl crate::World {
         for &epoch in store.tree_fields(tree).epochs() {
             let nodes = store.lists(epoch).into_iter().flat_map(|lists| lists.nodes.values());
             for &node in std::iter::once(&epoch).chain(nodes) {
+                // most nodes fail on their own flag, before their data is read
+                if !store.node(node).is_some_and(|n| n.fields.mIsAvailable) {
+                    continue;
+                }
                 let Some(data) = store.node_data(node).map(|d| &d.fields).filter(|d| d.mMakesUnit) else { continue };
                 if !store.is_available(node) || store.is_obsolete(node) {
                     continue;
@@ -213,11 +217,10 @@ mod live {
 
     /// The button that the player's traits give the technology of a unit, unless it has none or has that one.
     fn show_button(owner: &dyn GameWorld, player: PlayerHandle, unit_type: i32, epoch: i32, world: &mut World) {
-        let handle = player.raw_u64();
-        let Some((p, class)) = world.player_by_handle(handle).zip(class_at(world, unit_type)) else { return };
+        let Some((p, class)) = world.player_by_handle(player).zip(class_at(world, unit_type)) else { return };
         let technology = world.technology_of(Some(p), class);
         let Some(button) = world.shown_button(p, unit_type, epoch) else { return };
-        let shown = active_tree(world, handle)
+        let shown = active_tree(world, player)
             .and_then(|tree| world.tech().tree_get(tree, technology))
             .map(|node| world.tech().fields(node).mButton.raw());
         let button_handle = usize::try_from(button).map_or(0, |b| world.data.button_handle(b));
@@ -228,12 +231,12 @@ mod live {
     }
 
     fn epoch_of(world: &World, player: PlayerHandle) -> Option<i32> {
-        Some(world.tech().tree_fields(active_tree(world, player.raw_u64())?).mCurrentEpoch)
+        Some(world.tech().tree_fields(active_tree(world, player)?).mCurrentEpoch)
     }
 
     /// The technology and its button, for a replacement that the player has (in `mReplacedUnits`) or has got now.
     fn replace(owner: &dyn GameWorld, player: PlayerHandle, made: ReplacedUnit, world: &mut World) -> bool {
-        let Some((tree, epoch)) = active_tree(world, player.raw_u64()).zip(epoch_of(world, player)) else {
+        let Some((tree, epoch)) = active_tree(world, player).zip(epoch_of(world, player)) else {
             return false;
         };
         let has = world.replace_technology(tree, made);
@@ -247,14 +250,14 @@ mod live {
     /// player's units become the new ones; without it they stay, as a saved game or a scenario has them.
     pub fn apply(owner: &dyn GameWorld, player: PlayerHandle, convert: bool, world: &mut World) {
         let mods = world.data.civilizations.clone();
-        let Some(p) = world.player_by_handle(player.raw_u64()) else { return };
+        let Some(p) = world.player_by_handle(player) else { return };
         let (index, wanted) = (p.raw_id(), wanted(&mods, p));
         for r in wanted {
             if class_at(world, r.old).is_none() || class_at(world, r.new).is_none() {
                 continue;
             }
             let made = ReplacedUnit { old: r.old, new: r.new };
-            if let Some(p) = world.player_by_handle_mut(player.raw_u64()) {
+            if let Some(p) = world.player_by_handle_mut(player) {
                 p.civilization.mReplacedUnits.push(made);
             }
             let has = replace(owner, player, made, world);
@@ -275,7 +278,7 @@ mod live {
     /// The technologies of the replaced units made again, in a tree that was copied from the database: before the
     /// saved research runs in it.
     pub(crate) fn restore(owner: &dyn GameWorld, player: PlayerHandle, world: &mut World) {
-        for made in world.replaced_units(player.raw_u64()).to_vec() {
+        for made in world.replaced_units(player).to_vec() {
             replace(owner, player, made, world);
         }
     }
@@ -283,7 +286,7 @@ mod live {
     /// The looks that the player's traits give in an epoch. The epoch's own events have run.
     pub(crate) fn show_epoch(owner: &dyn GameWorld, player: PlayerHandle, epoch: i32, world: &mut World) {
         let mods = world.data.civilizations.clone();
-        let Some(p) = world.player_by_handle(player.raw_u64()) else { return };
+        let Some(p) = world.player_by_handle(player) else { return };
         let mut units: Vec<i32> = Vec::new();
         for look in traits_of(&mods, p).into_iter().flat_map(|t| &t.looks) {
             if !units.contains(&look.unit) {
@@ -292,7 +295,7 @@ mod live {
         }
         for unit_type in units {
             show_button(owner, player, unit_type, epoch, world);
-            let drawn = world.player_by_handle(player.raw_u64()).and_then(|p| world.drawn_as(p, unit_type, epoch));
+            let drawn = world.player_by_handle(player).and_then(|p| world.drawn_as(p, unit_type, epoch));
             if drawn.is_some_and(|drawn| drawn.model.is_some()) {
                 set_model(owner, player, unit_type, epoch, world);
             }

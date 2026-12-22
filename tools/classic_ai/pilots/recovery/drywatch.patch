@@ -1,0 +1,21 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -920,4 +920,12 @@
+         end
+     end
++    local best, distance
++    for _, u in ipairs(R.drops(false)) do
++        local dd = R.d2(u.x, u.y, x, y)
++        if u.built and dd <= (2 * HOME_RANGE) ^ 2 and (not best or dd < distance) and safe(u) then
++            best, distance = u, dd
++        end
++    end
++    return best, "drop"
+ end
+
+@@ -1009,5 +1017,4 @@
+             print(string.format("classic_lua flee.refuge n=%d from=%d,%d to=%d,%d via=%s",
+                 #run, hx, hy, post.x, post.y, kind))
+-            hx, hy = post.x, post.y
+         end
+         retreat(memory, run, hx, hy, view.time, "danger",

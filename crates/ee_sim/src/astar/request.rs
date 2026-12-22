@@ -11,7 +11,7 @@
 use std::collections::BTreeMap;
 
 use crate::astar::pm::{EePathRequestRecord, RequestRecord};
-use crate::ids::PathRequestId;
+use crate::ids::{PathRequestId, UnitHandle};
 use crate::world::game_hooks::GameWorld;
 
 /// `EECPASGFlags`' layout (ee/EECPASGFlags.h): the player and the 17 walker flags.
@@ -155,12 +155,12 @@ pub struct NodeRequests {
 impl NodeRequests {
     /// A restored node and its machine own independent walker references.
     /// Keep missing-ID diagnostics on the existing release-and-bind path.
-    pub(super) fn bind_saved(self, world: &mut crate::World, walker: u64) -> Option<u32> {
+    pub(super) fn bind_saved(self, world: &mut crate::World, walker: Option<UnitHandle>) -> Option<u32> {
         use super::pm::EE_PATH_NO_UNIT;
-        if walker == 0 {
+        let Some(walker) = walker else {
             self.apply(world);
             return Some(EE_PATH_NO_UNIT);
-        }
+        };
         let key = world.units().id_of_handle(walker)?;
         let id = world.units().get(key)?.rts.mUnitID;
         if id == EE_PATH_NO_UNIT {
@@ -233,6 +233,22 @@ pub(crate) enum Attach {
 #[cfg(test)]
 pub(crate) type Observer = Box<dyn FnOnce(&dyn GameWorld, u64, &mut crate::World) + Send + Sync>;
 
+impl std::fmt::Debug for Attach {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Group { group, key } => f.debug_struct("Group").field("group", group).field("key", key).finish(),
+            Self::Wall { state, handle, placeholder } => f
+                .debug_struct("Wall")
+                .field("state", state)
+                .field("handle", handle)
+                .field("placeholder", placeholder)
+                .finish(),
+            #[cfg(test)]
+            Self::Observe(_) => f.write_str("Observe"),
+        }
+    }
+}
+
 impl Attach {
     pub(crate) fn resolve_in(
         self,
@@ -275,15 +291,9 @@ pub(super) fn resolve(owner: &dyn GameWorld, attach: Attach, request: u64, sim_w
     }
 }
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub(crate) struct Waits {
     awaited: BTreeMap<i64, Attach>,
-}
-
-impl std::fmt::Debug for Waits {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Waits").field("awaited", &self.awaited.keys()).finish()
-    }
 }
 
 /// Remove a duplicate before notifying it. The displaced group can reenter
@@ -425,8 +435,8 @@ pub(crate) fn probe_exploration(
                 let first = sub_sector_at(w, (last[0], last[1]));
                 let second = sub_sector_at(w, to);
                 first == second
-                    || (first != 0
-                        && second != 0
+                    || (first.is_some()
+                        && second.is_some()
                         && w.areas().sub(first).is_some_and(|s| s.lists.neighbors.contains(&second))
                         && crate::astar::modifier_obj::sub_sector_links_blocked(w.areas(), first, second, &flags.flags))
             });
@@ -494,14 +504,14 @@ mod tests {
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mUnitID = 17;
-        let (key, walker) = world.units_mut().insert(unit, false);
+        let (key, walker) = world.units_mut().insert_unit(unit, false);
         let previous = from_record_in(&mut world, RequestRecord::default());
         let next = from_record_in(&mut world, RequestRecord::default());
         let binding = NodeRequests { previous, next };
-        assert_eq!(binding.bind_saved(&mut world, u64::MAX), None);
+        assert_eq!(binding.bind_saved(&mut world, UnitHandle::from_raw(usize::MAX)), None);
         assert_eq!(get_in(&world, previous).unwrap().refs, 1);
         assert_eq!(get_in(&world, next).unwrap().refs, 1);
-        assert_eq!(binding.bind_saved(&mut world, walker), Some(17));
+        assert_eq!(binding.bind_saved(&mut world, Some(walker)), Some(17));
         assert_eq!(world.units().holders(key), Some(2));
         assert!(get_in(&world, previous).is_none());
         assert_eq!(get_in(&world, next).unwrap().refs, 2);

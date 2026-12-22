@@ -52,11 +52,7 @@ impl<C: Cpp> CampaignModelHost for CampaignFiles<C> {
             .collect()
     }
     fn set_scenarios(&mut self, lines: &[Vec<u8>]) {
-        self.0.cem_scenarios_clear();
-        for name in lines {
-            self.0.cem_scenarios_add(EeScreensShimText::of(name));
-        }
-        self.0.cem_set_scenarios();
+        self.0.cem_set_scenarios(lines);
     }
     fn load(&mut self, name: &[u8], sim_world: &mut ee_sim::World) -> (bool, Vec<u8>) {
         let mut file = b"Campaigns\\".to_vec();
@@ -69,18 +65,10 @@ impl<C: Cpp> CampaignModelHost for CampaignFiles<C> {
         (self.0.cem_save(sim_world) != 0, self.kept())
     }
     fn list(&mut self, sim_world: &mut ee_sim::World) -> (bool, Vec<u8>, Vec<Vec<u8>>) {
-        self.0.cem_lines_clear();
+        let mut lines = vec![];
         self.0.cem_kept_clear();
-        let ok = self.0.cem_list(sim_world) != 0;
-        let error = self.kept();
-        let lines = (0..self.0.cem_line_count())
-            .map(|i| {
-                let mut line = vec![];
-                self.0.cem_line(i, EeScreensShimOut::of(&mut line));
-                line
-            })
-            .collect();
-        (ok, error, lines)
+        let ok = self.0.cem_list(&mut lines, sim_world) != 0;
+        (ok, self.kept(), lines)
     }
     fn delete(&mut self, name: &[u8]) -> bool {
         let c = &mut self.0;
@@ -93,8 +81,6 @@ impl<C: Cpp> CampaignModelHost for CampaignFiles<C> {
     fn reset_begin(&mut self) {
         let c = &mut self.0;
         c.cem_files_clear();
-        c.cem_spec_clear();
-        c.cem_file_clear();
         c.cem_path_new(0);
         c.cem_path_new(1);
         c.cem_set_directory();
@@ -137,8 +123,6 @@ impl<C: Cpp> CampaignModelHost for CampaignFiles<C> {
         let c = &mut self.0;
         c.cem_path_dereference(0);
         c.cem_path_dereference(1);
-        c.cem_spec_delete();
-        c.cem_file_delete();
     }
 
     /// Show at most one checksum warning during a reset.
@@ -146,35 +130,32 @@ impl<C: Cpp> CampaignModelHost for CampaignFiles<C> {
         let c = &mut self.0;
         let t = EeScreensShimText::of(name);
         let mut warned = false;
-        if c.cem_find_campaign() != 0 {
-            return false;
-        }
-        let archive = c.cem_archive_new();
-        if c.cem_archive_open(archive).is_ok() && c.cem_archive_find(archive, t).is_ok() {
-            if c.cem_file_open().is_ok() {
-                if let Ok(length) = c.cem_file_length() {
-                    let mut sum: u32 = 0;
+        let Ok(campaign) = c.cem_find_campaign() else { return false };
+        let archive = c.cem_archive_new(campaign);
+        let found = c.cem_archive_open(archive).and_then(|()| c.cem_archive_find(archive, t));
+        if let Ok(file) = found {
+            if c.cem_file_open(file).is_ok() {
+                if let Ok(length) = c.cem_file_length(file) {
+                    // a byte that cannot be read counts as the one before it
+                    let (mut sum, mut byte) = (0u32, 0);
                     for _ in 0..length {
-                        c.cem_file_read();
-                        sum = sum.wrapping_add(c.cem_file_byte());
+                        byte = c.cem_file_byte(file).unwrap_or(byte);
+                        sum = sum.wrapping_add(byte);
                     }
                     if !quiet && sum as u64 != c.cem_file_checksum(t) {
-                        c.cem_differs_format();
-                        // the campaign's name, then the message printed (Rust's sprintf: str_direct.rs)
                         let mut name = Vec::new();
                         c.cem_name(EeScreensShimOut::of(&mut name));
-                        c.cem_differs_print(t, EeScreensShimText::of(&name));
-                        c.cem_differs_show();
+                        c.cem_differs_show(t, EeScreensShimText::of(&name));
                         warned = true;
                     }
                 }
             }
-            c.cem_file_close();
-            c.cem_file_delete();
-            c.cem_file_clear();
+            c.cem_file_close(file);
+            c.spec_delete(file);
         }
         c.cem_archive_close(archive);
         c.cem_archive_delete(archive);
+        c.spec_delete(campaign);
         warned
     }
 }

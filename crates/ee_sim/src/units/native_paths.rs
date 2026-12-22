@@ -24,6 +24,8 @@ impl NativeSetup {
             return Err("native graph search manager unavailable");
         }
         self.world.fixups.restore_technologies(tail.disabled_techs);
+        self.world.fixups.restore_world(crate::units::world_save::Pending::PlayerRules(tail.rules));
+        self.world.fixups.restore_world(crate::units::world_save::Pending::SharedFormations(tail.formations));
         Ok(())
     }
 

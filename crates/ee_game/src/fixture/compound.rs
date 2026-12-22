@@ -5,7 +5,7 @@
 //!
 //! Only harness sessions (the tour, gates.sh's games) run the fixture.
 
-use ee_base::plat_core::sim::{SIM_PORT_OFFSET, SIM_SEED, SIM_SEED_SET};
+use ee_base::plat_core::sim::{set_sim_seed, SIM_PORT_OFFSET};
 
 use super::host::{Call, EeFixtureCall, EeFixtureOp as Op, EeFixtureSink};
 use crate::gamecpp as gc;
@@ -46,8 +46,7 @@ pub(super) fn run(
     let result = match c.op {
         Op::SetSwitch => {
             if i[0] == 0 {
-                SIM_SEED.set(i[1] as u32);
-                SIM_SEED_SET.set(1);
+                set_sim_seed(Some(i[1] as u32));
             } else {
                 SIM_PORT_OFFSET.set(i[1] as i32);
             }
@@ -145,7 +144,7 @@ pub(super) fn run(
         Op::Physics => {
             let Some(physics) = fixture_owner.try_physics() else { return Some(0) };
             let worker = physics.worker();
-            let status = gc::records::PhysicsStatus::sample(&worker.shared.clock);
+            let status = gc::records::PhysicsStatus::of(sim_world);
             let ticks_per_second = worker.rts.mTicksPerSecond.get();
             c.i[..5].copy_from_slice(&[
                 i64::from(status.game_ms),

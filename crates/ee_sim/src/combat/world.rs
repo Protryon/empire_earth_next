@@ -4,7 +4,7 @@
 use super::damage::{HitKind, HitResult};
 use crate::astar::pm_entry::EePathWindow;
 use crate::combat::ceil;
-use crate::ids::UnitClassHandle;
+use crate::ids::{AreaHandle, UnitClassHandle};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AttackPath {
@@ -335,17 +335,17 @@ pub(crate) fn ignore_target(world: &mut crate::World, unit: u64, target: u64) {
 // ---- reach
 
 fn linked_reach(
-    from: u64,
-    to: u64,
-    adjacent: impl FnOnce(u64, u64) -> bool,
-    connected: impl FnOnce(u64, u64) -> bool,
+    from: Option<AreaHandle>,
+    to: Option<AreaHandle>,
+    adjacent: impl FnOnce(AreaHandle, AreaHandle) -> bool,
+    connected: impl FnOnce(AreaHandle, AreaHandle) -> bool,
 ) -> bool {
-    from != 0 && to != 0 && (adjacent(from, to) || connected(from, to))
+    from.zip(to).is_some_and(|(from, to)| adjacent(from, to) || connected(from, to))
 }
 
 // Resolve both positions and links against the same manager after direct pathfinding finishes.
 fn linked_reach_in(world: &crate::World, unit: &crate::world::Unit, target: u64) -> bool {
-    use crate::astar::{cm::EeAStarCmTable, continent_grid::TilePoint};
+    use crate::astar::continent_grid::TilePoint;
     let Some(r) = crate::units::rec::order_terrain(world) else { return false };
     let continent = |unit: &crate::world::Unit| {
         let (x, y) = (unit.rts.mTileX, unit.rts.mTileY);
@@ -354,15 +354,22 @@ fn linked_reach_in(world: &crate::World, unit: &crate::world::Unit, target: u64)
         }
         match r.continent_id_at_in(world, TilePoint { x, y }) {
             0 => None,
-            id => r.tables().tables[EeAStarCmTable::Continents as usize].get(id as usize).copied(),
+            id => r.continent_of_id(id),
         }
     };
-    let id = |handle| world.areas().continent(handle).map_or(0, |c| c.rec.id) as usize;
+    let id = |handle: AreaHandle| world.areas().continent(handle).map_or(0, |c| c.rec.id) as usize;
     linked_reach(
-        continent(unit).unwrap_or(0),
-        world.units().get_by_handle(target).and_then(continent).unwrap_or(0),
+        continent(unit),
+        world.units().get_by_handle(target).and_then(continent),
         |from, to| r.adjacent(id(from), id(to)),
-        |from, to| crate::astar::cm_unit::connected_for_unit_in(world, target, from, to),
+        |from, to| {
+            crate::astar::cm_unit::connected_for_unit_in(
+                world,
+                crate::ids::UnitHandle::from_u64(target),
+                Some(from),
+                Some(to),
+            )
+        },
     )
 }
 
@@ -606,7 +613,7 @@ impl AttackRoute {
 #[cfg(not(test))]
 pub(super) fn can_reach_unit_in(world: &mut crate::World, unit: u64, target: u64) -> bool {
     let tile = world.units().get_by_handle(target).map(|u| (u.rts.mTileX, u.rts.mTileY));
-    tile.is_some_and(|at| crate::astar::cm_unit::can_get_to_in(world, unit, at))
+    tile.is_some_and(|at| crate::astar::cm_unit::can_get_to_in(world, crate::ids::UnitHandle::from_u64(unit), at))
         || world.units().get_by_handle(unit).is_some_and(|source| linked_reach_in(world, source, target))
 }
 
@@ -614,7 +621,7 @@ pub(super) fn can_reach_unit_in(world: &mut crate::World, unit: u64, target: u64
 /// selected destination and both references through the path callbacks.
 #[cfg(not(test))]
 pub(super) struct AttackSearch {
-    unit: u64,
+    unit: crate::ids::UnitHandle,
     target: u64,
     path: AttackPath,
     range: f32,
@@ -632,7 +639,7 @@ impl AttackSearch {
         let first = modifier.search(owner, sim_world, |plan, sim_world| {
             crate::astar::pm_entry::find_path_visited(
                 owner,
-                unit,
+                Some(unit),
                 path.map,
                 path.from,
                 path.to,
@@ -666,11 +673,13 @@ impl AttackRoute {
     ) -> std::ops::ControlFlow<Self, AttackSearch> {
         use std::ops::ControlFlow::{Break, Continue};
         let unavailable = Self { target, reachable: false, tile: None };
+        let handles = [unit, target].map(crate::ids::UnitHandle::from_u64);
+        let [Some(walker), Some(enemy)] = handles else { return Break(unavailable) };
         let approach = match Destination::read(world, unit, target) {
             Destination::Unavailable => return Break(unavailable),
             Destination::Ready(approach) => approach,
             Destination::Flight((x, y)) => {
-                if !crate::astar::cm_unit::can_get_to_in(world, unit, (x as i32, y as i32))
+                if !crate::astar::cm_unit::can_get_to_in(world, Some(walker), (x as i32, y as i32))
                     && crate::units::cu_world::different_planet(world, unit, target)
                 {
                     return Break(unavailable);
@@ -680,11 +689,11 @@ impl AttackRoute {
         };
         match approach {
             Approach::Search(path, range) => Continue(AttackSearch {
-                unit,
+                unit: walker,
                 target,
                 path,
                 range,
-                modifier: crate::astar::modifier_obj::AttackModifier::retain(world, unit, target),
+                modifier: crate::astar::modifier_obj::AttackModifier::retain(world, walker, enemy),
             }),
             Approach::Contained | Approach::InRange => {
                 Break(Self { target, reachable: matches!(approach, Approach::InRange), tile: Some((0, 0)) })

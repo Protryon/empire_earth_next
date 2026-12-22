@@ -30,7 +30,7 @@ pub(crate) fn spec_reset(s: FileHandle) {
 
 /// `spec->SetVolume(gStartupVolume)`.
 pub(crate) fn set_volume_startup(s: FileHandle) {
-    s.with(|f| f.spec_mut().volume = startup_path(false));
+    s.with(|f| f.spec_mut().volume = startup_path(false).clone());
 }
 
 /// `spec->SetDirectory(gStartupDirectory + tail)`.
@@ -132,30 +132,59 @@ pub(crate) fn spec_new() -> FileHandle {
 pub(crate) fn spec_delete(s: FileHandle) {
     s.free();
 }
-/// `FSDeleteFile(EEScratch<FSFileSpec*>(kScratchCampaignEditorSpec))`.
-pub(crate) fn cem_spec_delete() {
-    spec_delete(slots::CAMPAIGN_EDITOR_SPEC.take());
-}
 
 use crate::gamecpp::persist_parts::Header;
-static HEADERS: crate::gamecpp::slots::Slots<Header> = crate::gamecpp::slots::Slots::new();
-pub(crate) fn header_new(sim_world: &ee_sim::World) -> usize {
-    HEADERS.insert(Header::new(sim_world))
-}
-pub(crate) fn header_delete(handle: usize) {
-    HEADERS.remove(handle);
-}
-pub(crate) fn with_header<R>(handle: usize, f: impl FnOnce(&Header) -> R) -> R {
-    f(&HEADERS.get(handle).expect("live save header"))
+
+pub(crate) fn header_new(sim_world: &ee_sim::World) -> Header {
+    Header::new(sim_world)
 }
 
-/// `EEScratch<EEPSaveGameHeader*>(kScratchLobbyHeader) = new EEPSaveGameHeader`.
-pub(crate) fn lobby_header_new(sim_world: &ee_sim::World) {
-    slots::LOBBY_HEADER.set(header_new(sim_world));
+// The save chosen for the lobby: its header, and its file once one was found. Only the UI thread reads it.
+thread_local! {
+    static LOBBY_SAVE: std::cell::RefCell<Option<(Header, FileHandle)>> = const { std::cell::RefCell::new(None) };
 }
-/// `delete EEScratch<EEPSaveGameHeader*>(kScratchLobbyHeader)`.
-pub(crate) fn lobby_header_delete() {
-    header_delete(slots::LOBBY_HEADER.take());
+
+/// Keeps `header` and `file` as the lobby's save, for its options, its slots and the transfers to the clients. (The
+/// file it replaces is not freed: a transfer still running may read it.)
+pub(crate) fn lobby_keep_save(header: Header, file: FileHandle) {
+    let replaced = LOBBY_SAVE.replace(Some((header, file)));
+    drop(replaced);
+}
+
+/// `f` on the lobby's save; `None` without one.
+pub(crate) fn with_lobby_save<R>(f: impl FnOnce(&Header, FileHandle) -> R) -> Option<R> {
+    LOBBY_SAVE.with_borrow(|save| save.as_ref().map(|(header, file)| f(header, *file)))
+}
+
+/// The options in the lobby's save.
+pub(crate) fn lobby_header_options() -> Option<usize> {
+    with_lobby_save(|header, _| header.options())
+}
+
+/// The number of players in the lobby's save; 0 without one.
+pub(crate) fn lobby_header_players() -> u32 {
+    with_lobby_save(|header, _| header.read(|f| f.mNumPlayers)).unwrap_or(0)
+}
+
+/// The lobby has a save whose file was found.
+pub(crate) fn lobby_has_file() -> bool {
+    with_lobby_save(|_, file| !file.is_null()).unwrap_or(false)
+}
+
+#[test]
+fn the_lobby_keeps_its_last_save() {
+    assert_eq!((lobby_header_options(), lobby_header_players(), lobby_has_file()), (None, 0, false));
+    let world = &ee_sim::World::new();
+    // no file was found: the header stays, for its options
+    let header = header_new(world);
+    let options = header.options();
+    header.edit(|f| f.mNumPlayers = 5);
+    lobby_keep_save(header, FileHandle::NULL);
+    assert_eq!((lobby_header_options(), lobby_header_players(), lobby_has_file()), (Some(options), 5, false));
+    let header = header_new(world);
+    let options = header.options();
+    lobby_keep_save(header, FileHandle::from_raw(7));
+    assert_eq!((lobby_header_options(), lobby_header_players(), lobby_has_file()), (Some(options), 3, true));
 }
 
 // ---- the game's other objects the screens make and delete (the game host's makers, gamecpp)
@@ -164,17 +193,6 @@ pub(crate) fn lobby_header_delete() {
 pub(crate) fn remove_player_new(slot: u8) -> usize {
     crate::gamecpp::app_direct::remove_player_action(slot, false)
 }
-pub(super) static TEXT_PROGRESS: std::sync::Mutex<Option<crate::campaign::EeCampaignProgress>> =
-    std::sync::Mutex::new(None);
-
-pub(crate) fn tt_cs_progress_new() {
-    *TEXT_PROGRESS.lock().unwrap() = Some(crate::campaign::EeCampaignProgress::default());
-}
-
-pub(crate) fn tt_cs_progress_delete() {
-    *TEXT_PROGRESS.lock().unwrap() = None;
-}
-
 /// `gDataPath->FindFile(UString(file), spec)`: the file found on the data path (its name cut at its first NUL).
 pub(crate) fn find_data_file(file: &[u8]) -> fs::Result<FileHandle> {
     let found =
@@ -208,12 +226,8 @@ pub(crate) fn archive_set_file(archive: ArchiveKey, s: FileHandle) {
     s.with(|file| file_archive::with(archive, |a| a.set_archive(file.spec())));
 }
 
-pub(crate) fn cem_archive_new() -> ArchiveKey {
-    let spec = slots::CAMPAIGN_EDITOR_SPEC.get();
-    if spec.is_null() {
-        return archive_new();
-    }
-    spec.with(|file| file_archive::create(Some(file.spec())))
+pub(crate) fn cem_archive_new(campaign: FileHandle) -> ArchiveKey {
+    campaign.with(|file| file_archive::create(Some(file.spec())))
 }
 
 pub(crate) fn cem_archive_open(archive: ArchiveKey) -> fs::Result<()> {
@@ -273,33 +287,22 @@ pub(crate) fn tt_cf_directory_campaigns() {
     set_directory_startup(spec_slot(S::kScratchTextDirectory), b"data\\Campaigns\\")
 }
 
-// ---- the campaign editor's scenario file (`EEScratch<FSMemoryFile*>(kScratchCampaignEditorFile)`: any C++ file)
+// ---- the campaign editor's scenario file, in the campaign's archive
 
-fn cem_file() -> FileHandle {
-    slots::CAMPAIGN_EDITOR_FILE.get()
+pub(crate) fn cem_file_open(file: FileHandle) -> fs::Result<()> {
+    file.open(1)
 }
 
-/// `file->Open(kFileAccessRead)`.
-pub(crate) fn cem_file_open() -> fs::Result<()> {
-    cem_file().open(1)
+pub(crate) fn cem_file_length(file: FileHandle) -> fs::Result<u32> {
+    file.length()
 }
 
-/// `file->GetLength(*length)`.
-pub(crate) fn cem_file_length() -> fs::Result<u32> {
-    cem_file().length()
+pub(crate) fn cem_file_byte(mut file: FileHandle) -> fs::Result<u32> {
+    file.read_u8().map(u32::from)
 }
 
-/// `file->Read(EEScratch<unsigned char>(kScratchCEMByte))`.
-pub(crate) fn cem_file_read() {
-    use std::sync::atomic::Ordering;
-    if let Ok(byte) = cem_file().read_u8() {
-        slots::CEM_BYTE.store(byte, Ordering::Relaxed);
-    }
-}
-
-/// `file->Close()`.
-pub(crate) fn cem_file_close() {
-    let _ = cem_file().close();
+pub(crate) fn cem_file_close(file: FileHandle) {
+    let _ = file.close();
 }
 
 /// Checksum of the editor's selected scenario file.

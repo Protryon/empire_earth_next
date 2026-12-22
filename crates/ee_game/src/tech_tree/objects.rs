@@ -155,11 +155,15 @@ pub fn ee_gamecpp_tech_obj_media(
     })(sim_world);
     match plan {
         #[cfg(not(test))]
-        Some(MediaPlan::Unload(media)) => media.apply(owner, player.raw(), sim_world),
+        Some(MediaPlan::Unload(media)) => {
+            media.apply(owner, ee_sim::ids::PlayerHandle::from_raw(player.raw()), sim_world)
+        }
         Some(MediaPlan::Epoch(nodes)) => {
             super::host::ee_gamecpp_tech_epoch_load_media(owner, node, player.raw(), nodes, sim_world)
         }
-        Some(MediaPlan::Node(media)) => media.apply(owner, player.raw(), true, sim_world),
+        Some(MediaPlan::Node(media)) => {
+            media.apply(owner, ee_sim::ids::PlayerHandle::from_raw(player.raw()), true, sim_world)
+        }
         None => (),
     }
 }

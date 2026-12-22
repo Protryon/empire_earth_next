@@ -59,7 +59,8 @@ fn find(s: &[u8], len: usize, m: &[u8]) -> usize {
     if len >= mlen {
         let mut at = 0;
         for i in 0..=last {
-            if utf8::compare_chars(&s[at..], m, mlen) == 0 {
+            let rest = &s[at..];
+            if rest[..utf8::bytes_of_chars(rest, mlen)] == *m {
                 return i;
             }
             at = utf8::next(s, at);

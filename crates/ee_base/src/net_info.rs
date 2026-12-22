@@ -7,9 +7,6 @@ use std::ffi::CStr;
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr, ToSocketAddrs};
 
-/// The value `inet_addr` gave for a text that is no address (`INADDR_NONE`), for callers that keep that sentinel.
-pub const INADDR_NONE: u32 = 0xFFFF_FFFF;
-
 /// This machine's host name (`gethostname`).
 pub fn host_name() -> Vec<u8> {
     gethostname::gethostname().to_string_lossy().into_owned().into_bytes()
@@ -104,11 +101,6 @@ pub fn parse_ipv4(text: &[u8]) -> Option<u32> {
         .map(|a| u32::from_ne_bytes(a.octets()))
 }
 
-/// Formats a network-order IPv4 address as `"a.b.c.d"`.
-pub fn format_ipv4(address: u32) -> Vec<u8> {
-    Ipv4Addr::from(address.to_ne_bytes()).to_string().into_bytes()
-}
-
 /// Enumerates up, non-loopback IPv4 network adapters as `(description, address, netmask)`.
 #[cfg(windows)]
 pub fn adapters_ipv4() -> io::Result<Vec<(String, Ipv4Addr, Ipv4Addr)>> {
@@ -156,12 +148,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parse_and_format_ipv4() {
+    fn parse_ipv4_texts() {
         let lo = 0x7F00_0001u32.to_be();
         assert_eq!(parse_ipv4(b"127.0.0.1"), Some(lo));
         assert_eq!(parse_ipv4(b"  127.0.0.1\t"), Some(lo));
         assert_eq!(parse_ipv4(b"127.0.0.1\0junk"), Some(lo));
-        assert_eq!(format_ipv4(lo), b"127.0.0.1");
         for bad in [&b""[..], b"127.1", b"256.0.0.1", b"not-an-ip"] {
             assert_eq!(parse_ipv4(bad), None);
         }

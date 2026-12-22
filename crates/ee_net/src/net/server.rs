@@ -1264,7 +1264,7 @@ impl<H: ServerHost> Server<H> {
                 });
             }
             MSG_CLIENT_DISCONNECTION_NOTIFICATION => {
-                // Disconnect can also unregister a slot under the tick lock.
+                // Tick delivery enters the world under this lock: the same order here.
                 let _tick = self.sct_lock.lock();
                 self.host.process_system_message(m);
             }

@@ -1,0 +1,9 @@
+seed,seat,policy,start_ms,end_ms,visits,near,well,time,site,lost,live_gain,patients,pending,restarted,first_at_ms,first_id,first_cls,first_site,first_x,first_y,first_hp,first_max,first_d,elapsed30,hp30,max30,cls30,d30,doing30,elapsed60,hp60,max60,cls60,d60,doing60,elapsed120,hp120,max120,cls120,d120,doing120
+714,1,control,0,9000017,0,0,0,0,0,0,0,0,0,0,,,,,,,,,,,,,,,,,,,,,,,,,,,
+714,1,criticalcare,0,9000017,2,2,2,0,0,0,132,2,0,0,4889348,16779550,arch03_simple_bowman,16779572,91,65,30,95,40,,,,,,,,,,,,,,,,,,
+717,2,control,0,9000017,0,0,0,0,0,0,0,0,0,0,,,,,,,,,,,,,,,,,,,,,,,,,,,
+717,2,criticalcare,0,9000017,1,1,0,1,0,0,144,1,0,0,8162801,33557669,inf06_longsword,33555222,49,38,126,480,65,,,,,,,,,,,,,,,,,,
+719,2,control,0,9000017,0,0,0,0,0,0,0,0,0,0,,,,,,,,,,,,,,,,,,,,,,,,,,,
+719,2,criticalcare,0,9000017,10,10,9,1,0,0,629,10,0,0,3262625,33554795,inf02_spearman,33555011,30,41,40,85,25,,,,,,,,,,,,,,,,,,
+720,1,control,0,9000017,0,0,0,0,0,0,0,0,0,0,,,,,,,,,,,,,,,,,,,,,,,,,,,
+720,1,criticalcare,0,9000017,6,6,1,5,0,0,970,6,0,0,5905088,16779544,cav04_war_elephant,16778793,55,96,16,720,82,,,,,,,,,,,,,,,,,,

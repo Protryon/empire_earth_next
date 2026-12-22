@@ -842,6 +842,16 @@ fn ordered<T: Copy, const N: usize>(assets: [T; N]) -> [Option<T>; 7] {
 }
 
 impl ClassSnapshot {
+    /// The target id a running cast holds, from the one in its save. A storm or a volcano is bound to its own unit
+    /// before the unit gets an id, so the cast names none. The save needs the id to find the unit again.
+    pub(super) fn named_target(&self, saved: u32) -> u32 {
+        if target_kind(self.kind) == EE_CALAMITY_TARGET_UNIT {
+            saved
+        } else {
+            u32::MAX
+        }
+    }
+
     pub fn assets(&self) -> impl Iterator<Item = ClassAsset> {
         use ClassAsset::*;
         let [e1, e2, e3, e4] = self.effects.map(Effect);

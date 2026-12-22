@@ -1,0 +1,39 @@
+--- a/crates/ee_sim/src/units/goal_calls.rs
++++ b/crates/ee_sim/src/units/goal_calls.rs
+@@ -45,5 +45,35 @@
+     pub(crate) fn site_taken(&self, world: &crate::World) -> bool {
+         self.site.is_some_and(|(player, ty)| {
+-            super::world::site_taken(&mut super::uu_cases::View(world), self.unit, player, ty)
++            let taken = super::world::site_taken(&mut super::uu_cases::View(world), self.unit, player, ty);
++            if taken {
++                use super::world::SiteRecords;
++                use std::io::Write;
++                if let Some(dest) = std::env::var_os("EE_TRACE_SITE") {
++                    let mut f = std::fs::OpenOptions::new().create(true).append(true).open(dest).unwrap();
++                    let get = |t| crate::world::UnitView::from_world_handle(world, t).unwrap();
++                    let mut reader = super::uu_cases::View(world);
++                    for (x, y) in reader.footprint_tiles(self.unit) {
++                        for id in reader.blocking_units(player, ty, x, y) {
++                            if id != self.unit {
++                                let u = get(id);
++                                writeln!(
++                                    f,
++                                    "target={} tile={},{} other={} class={} at={:?} size={} category={}",
++                                    get(self.unit).id(),
++                                    x,
++                                    y,
++                                    u.id(),
++                                    u.class_in(world).map_or(0, |c| c.unit_type()),
++                                    u.tile_xy(),
++                                    u.class_in(world).map_or(0, |c| c.tile_size()),
++                                    u.class_in(world).map_or(0, |c| c.category())
++                                )
++                                .unwrap();
++                            }
++                        }
++                    }
++                }
++            }
++            taken
+         })
+     }

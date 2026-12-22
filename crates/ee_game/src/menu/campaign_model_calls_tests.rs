@@ -11,8 +11,8 @@ fn the_fields_and_the_scenarios() {
     f.load(b"x", &mut ee_sim::World::new());
     assert_eq!(
         f.0.calls(),
-        "cem_set_email(\"a@b\")\ncem_scenarios_clear()\ncem_scenarios_add(\"one\")\ncem_scenarios_add(\"two\")\n\
-         cem_set_scenarios()\ncem_kept_clear()\ncem_load(\"Campaigns\\\\x\")\ncem_kept(out)"
+        "cem_set_email(\"a@b\")\ncem_set_scenarios([[111, 110, 101], [116, 119, 111]])\n\
+         cem_kept_clear()\ncem_load(\"Campaigns\\\\x\")\ncem_kept(out)"
     );
 }
 
@@ -32,15 +32,18 @@ fn the_files() {
 #[test]
 fn the_check_sums_the_archived_copy() {
     let mut f = CampaignFiles(Fake::default());
-    f.0.answer("cem_archive_new", &[9])
+    f.0.answer("cem_find_campaign", &[7])
+        .answer("cem_archive_new", &[9])
+        .answer("cem_archive_find", &[8])
         .answer("cem_file_length", &[3])
         .answer("cem_file_byte", &[1, 2, 3])
         .answer("cem_file_checksum", &[7]);
     assert!(f.check(false, b"s"));
     let calls = f.0.calls();
-    assert!(calls.contains("cem_differs_format()\ncem_name(out)\ncem_differs_print(\"s\", \"\")\ncem_differs_show()"));
+    assert!(calls.contains("cem_name(out)\ncem_differs_show(\"s\", \"\")"));
     assert!(calls.ends_with(
-        "cem_file_close()\ncem_file_delete()\ncem_file_clear()\ncem_archive_close(ArchiveKey(9))\ncem_archive_delete(ArchiveKey(9))"
+        "cem_file_close(FileHandle(8))\nspec_delete(FileHandle(8))\ncem_archive_close(ArchiveKey(9))\n\
+         cem_archive_delete(ArchiveKey(9))\nspec_delete(FileHandle(7))"
     ));
     let mut f = CampaignFiles(Fake::default());
     f.0.answer("cem_archive_new", &[9])
@@ -49,7 +52,7 @@ fn the_check_sums_the_archived_copy() {
         .answer("cem_file_checksum", &[7]);
     assert!(!f.check(false, b"s"));
     let mut f = CampaignFiles(Fake::default());
-    f.0.answer("cem_find_campaign", &[1]);
+    f.0.answer("cem_find_campaign", &[-1]);
     assert!(!f.check(false, b"s"));
     assert_eq!(f.0.calls(), "cem_find_campaign()");
 }
@@ -57,7 +60,7 @@ fn the_check_sums_the_archived_copy() {
 #[test]
 fn the_texts() {
     let mut f = CampaignFiles(Fake::default());
-    f.0.answer("cem_line_count", &[2]).text("cem_line", b"a").text("cem_line", b"bc");
+    f.0.text("cem_list", b"a").text("cem_list", b"bc");
     assert_eq!(f.list(&mut ee_sim::World::new()).2, [b"a".to_vec(), b"bc".to_vec()]);
     f.0.text("cem_scenario_extension", b".scn");
     assert_eq!(f.extension(Directory::Scenarios), b".scn");

@@ -1,21 +1,13 @@
 //! The UI thread's calls (`User Interface Thread/EEUserInterface.cpp`) in Rust (UI lane round 7): the members
 //! `ChangeRasterizer`, `ResizeGameScreen`, `PauseGraphics` and
 //! `UpdateInterface` (their C++ bodies forward here), and the multi-statement cases of the UI object's hosts
-//! (`ee_screenscpp_ui_game`, `ee_screenscpp_ui_message`, `ee_screenscpp_ui_event`), over the
+//! (`ee_screenscpp_ui_game`, `ee_screenscpp_ui_message`), over the
 //! one-statement shims of [`Cpp`] (`game_cpp.rs`). The hosts' adapters ask these before the C++ host.
-
-use std::sync::Mutex;
 
 use crate::ui_host::game_calls::string;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimOut as Out, EeScreensShimText as Text};
 use crate::ui_runtime::ui_game::*;
 use crate::ui_runtime::ui_thread::{
-    EE_SCREENS_UI_EV_CENTER_MOUSE, EE_SCREENS_UI_EV_FULL_SCREEN, EE_SCREENS_UI_EV_HAS, EE_SCREENS_UI_EV_KEYBOARD,
-    EE_SCREENS_UI_EV_LOBBY_OPEN, EE_SCREENS_UI_EV_LOBBY_SHOWN, EE_SCREENS_UI_EV_LOBBY_SHUTDOWN,
-    EE_SCREENS_UI_EV_MASTER_VOLUME, EE_SCREENS_UI_EV_MINIMIZE, EE_SCREENS_UI_EV_MOUSE, EE_SCREENS_UI_EV_MUSIC_VOLUME,
-    EE_SCREENS_UI_EV_MUTE, EE_SCREENS_UI_EV_MUTE_IN_BACKGROUND, EE_SCREENS_UI_EV_SET_MASTER_VOLUME,
-    EE_SCREENS_UI_EV_SET_MUSIC_VOLUME, EE_SCREENS_UI_GLOBAL_CONDUCTOR, EE_SCREENS_UI_GLOBAL_KEYBOARD,
-    EE_SCREENS_UI_GLOBAL_MOUSE, EE_SCREENS_UI_GLOBAL_SOUND, EE_SCREENS_UI_GLOBAL_WINDOW_AND_MOUSE,
     EE_SCREENS_UI_OP_DIALOG_LOG, EE_SCREENS_UI_OP_HOST_GONE, EE_SCREENS_UI_OP_LOCK, EE_SCREENS_UI_OP_QUICK_LOAD,
     EE_SCREENS_UI_OP_UNLOCK,
 };
@@ -27,9 +19,6 @@ const STRING_ENGLISH: u32 = 6;
 const STRING_SAVE_GAME_ISNT_VALID: u32 = 7153;
 /// cbindgen:ignore
 const STRING_THERE_WAS_ERROR_TRYING_TO_LOAD: u32 = 10047;
-const FORM_CIV_BUILDER: u32 = 7;
-/// The civilization builder's menu music while the builder runs (`EE_SCREENS_UG_OP_CB_MUSIC`'s static).
-static BUILDER_MUSIC: Mutex<Vec<u8>> = Mutex::new(Vec::new());
 
 /// `EEUserInterface::PauseGraphics`: the graphics thread paused, waited for.
 pub(crate) fn pause_graphics<C: Cpp + ?Sized>(c: &mut C) {
@@ -273,19 +262,6 @@ pub(crate) fn ui_game<C: Cpp + ?Sized>(
             c.chat_log_clear();
             0
         }
-        EE_SCREENS_UG_OP_CB_MUSIC => {
-            // (the UI thread's: the menus' music kept across the builder's run)
-            let mut music = BUILDER_MUSIC.lock().unwrap_or_else(|e| e.into_inner());
-            if a == 0 {
-                music.clear();
-                c.form_music(FORM_CIV_BUILDER, Out::of(&mut music));
-            } else if a == 1 {
-                c.form_set_music(FORM_CIV_BUILDER, Text::of(b""));
-            } else {
-                c.form_set_music(FORM_CIV_BUILDER, Text::of(&music));
-            }
-            0
-        }
         EE_SCREENS_UG_OP_CIV_CHOOSE => {
             c.civ_builder_button_blinking(false, sim_world);
             c.cbh_set_civ_chosen(true, sim_world);
@@ -347,76 +323,6 @@ pub(crate) fn ui_message<C: Cpp + ?Sized>(
                 c.delete_communications();
             }
             new_client(c, world_cell);
-            0
-        }
-        _ => return None,
-    })
-}
-
-/// `ee_screenscpp_ui_event`'s case `op`, `None` for one that is not here.
-pub(crate) fn ui_event<C: Cpp + ?Sized>(c: &mut C, op: u32, a: i64) -> Option<i64> {
-    Some(match op {
-        EE_SCREENS_UI_EV_MUSIC_VOLUME => {
-            let v = if c.conductor() != 0 { c.conductor_volume() } else { 0.0 };
-            v.to_bits() as i64
-        }
-        EE_SCREENS_UI_EV_MASTER_VOLUME => {
-            let v = if c.sound_manager().is_some() { c.master_volume() } else { 0.0 };
-            v.to_bits() as i64
-        }
-        EE_SCREENS_UI_EV_KEYBOARD => {
-            if a != 0 {
-                c.keyboard_resume();
-            } else {
-                c.keyboard_suspend();
-            }
-            0
-        }
-        EE_SCREENS_UI_EV_MOUSE => {
-            if a != 0 {
-                c.mouse_resume();
-            } else {
-                c.mouse_suspend();
-            }
-            0
-        }
-        // the one-call ops (the C++ host's switch until UI lane round 16)
-        EE_SCREENS_UI_EV_HAS => {
-            (match a {
-                EE_SCREENS_UI_GLOBAL_CONDUCTOR => c.conductor() != 0,
-                EE_SCREENS_UI_GLOBAL_SOUND => c.sound_manager().is_some(),
-                EE_SCREENS_UI_GLOBAL_KEYBOARD => c.ui_has_keyboard(),
-                EE_SCREENS_UI_GLOBAL_MOUSE => c.ui_has_mouse(),
-                EE_SCREENS_UI_GLOBAL_WINDOW_AND_MOUSE => c.ui_has_window_and_mouse(),
-                _ => c.ui_has_window(),
-            }) as i64
-        }
-        EE_SCREENS_UI_EV_LOBBY_SHOWN => c.lobby_shown() as i64,
-        EE_SCREENS_UI_EV_LOBBY_OPEN => c.ui_lobby_open() as i64,
-        EE_SCREENS_UI_EV_LOBBY_SHUTDOWN => {
-            c.ui_lobby_shutdown();
-            0
-        }
-        EE_SCREENS_UI_EV_SET_MUSIC_VOLUME => {
-            c.ui_set_music_volume(f32::from_bits(a as u32));
-            0
-        }
-        EE_SCREENS_UI_EV_SET_MASTER_VOLUME => {
-            c.ui_set_master_volume(f32::from_bits(a as u32));
-            0
-        }
-        EE_SCREENS_UI_EV_MUTE => {
-            c.ui_mute(a != 0);
-            0
-        }
-        EE_SCREENS_UI_EV_CENTER_MOUSE => {
-            c.ui_center_mouse();
-            0
-        }
-        EE_SCREENS_UI_EV_MUTE_IN_BACKGROUND => c.ui_mute_in_background() as i64,
-        EE_SCREENS_UI_EV_FULL_SCREEN => c.ui_full_screen() as i64,
-        EE_SCREENS_UI_EV_MINIMIZE => {
-            c.ui_minimize();
             0
         }
         _ => return None,

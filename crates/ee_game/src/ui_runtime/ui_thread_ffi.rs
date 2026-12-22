@@ -2,12 +2,8 @@
 
 use crate::ui_runtime::ui_objects::EeScreensUserInterfaceFields;
 
-use crate::ui_runtime::ui_thread::{event_kind, handle_event, handle_message, EventState, UiHost};
-
-/// cbindgen:ignore
-mod sys {
-    extern "C" {}
-}
+use crate::ui_runtime::ui_thread::{handle_message, UiHost};
+use crate::ui_runtime::window_events::{handle_event, WindowState};
 
 struct MessageHost<'a>(&'a EeScreensUserInterfaceFields);
 
@@ -68,17 +64,6 @@ impl UiHost for MessageHost<'_> {
     }
 }
 
-struct EventHost;
-
-impl UiHost for EventHost {
-    fn op(&mut self, op: u32, a: i64, _b: i64, _c: i64, _sim_world: &mut ee_sim::World) -> i64 {
-        if let Some(r) = crate::ui_runtime::ui_objects_ffi::ui_event(op, a) {
-            return r;
-        }
-        crate::ui_host::ui_calls::ui_event(&mut crate::ui_host::game_cpp::Ffi, op, a).unwrap_or(0)
-    }
-}
-
 /// `EEUserInterface::HandleMessage`: the thread message `posted` with its two parameters, on the UI object `ui`.
 pub(super) fn ee_screens_ui_message(
     ui: &EeScreensUserInterfaceFields,
@@ -88,10 +73,11 @@ pub(super) fn ee_screens_ui_message(
     handle_message(&mut MessageHost(ui), posted.message, posted.first as i64, posted.second as i64, sim_world);
 }
 
-static SCREENS_UI_EVENT_STATE: EventState = EventState::new();
+static WINDOW_STATE: WindowState = WindowState::new();
 
 /// Iced receives characters and preedit text in the window pump. Only window
 /// state changes need the game thread handler.
-pub fn ee_screens_ui_event(event: &ee_base::plat_ui::event::Event, sim_world: &mut ee_sim::World) {
-    handle_event(&mut EventHost, &SCREENS_UI_EVENT_STATE, event_kind(event), sim_world);
+pub fn ee_screens_ui_event(event: &ee_base::plat_ui::event::Event) {
+    let c = &mut crate::ui_host::game_cpp::Ffi;
+    handle_event(&mut crate::ui_runtime::window_events_calls::Host(c), &WINDOW_STATE, event);
 }
