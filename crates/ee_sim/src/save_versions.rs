@@ -240,8 +240,9 @@ pub fn EESaveHasUnitRoll(major: u32, minor: u32) -> bool {
     major > 0 || minor >= 297
 }
 
-/// Each player's population bonus and gatherer limit, which scenario triggers set, and its instant building cheat. A
-/// load before gave each player the values of its civilization, and no cheat.
+/// Each player's population bonus and gatherer limit, which scenario triggers set, its instant building cheat, and
+/// which technologies and epochs it is allowed and has available. A load before gave each player the values of its
+/// civilization and no cheat, unlocked an epoch under research, and gave out the next epoch's technologies early.
 pub fn EESaveHasPlayerRules(major: u32, minor: u32) -> bool {
     major > 0 || minor >= 298
 }

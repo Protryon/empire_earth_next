@@ -805,6 +805,28 @@ fn a_players_changed_rules_return_after_the_loads_own_passes() {
         let f = &w.player(PlayerId::from_index(slot).unwrap()).unwrap().fields;
         (f.mShareBonus, f.mMiningLimit, f.mInstantBuild)
     };
+    // An epoch under research is locked, and a technology of the next epoch still lacks the epoch.
+    let store = w.tech_mut();
+    let tree = store.new_tree();
+    let epoch = store.prepare_epoch(tree, 0);
+    let node = store.prepare_node(epoch);
+    store.node_data_mut(node).unwrap().fields.mID = 1000;
+    store.index_database_node(epoch, 0, node);
+    w.player_mut(PlayerId::from_index(3).unwrap()).unwrap().objects.mTechnologies = Some(tree);
+    let set = |w: &mut crate::World, states: [(bool, bool, u8); 2]| {
+        for (id, state) in [epoch, node].into_iter().zip(states) {
+            let f = w.tech_mut().fields_mut(id);
+            (f.mIsAllowed, f.mIsAvailable, f.mPrerequisiteFlags) = state;
+        }
+    };
+    let techs = |w: &crate::World| {
+        [epoch, node].map(|id| {
+            let f = w.tech().fields(id);
+            (f.mIsAllowed, f.mIsAvailable, f.mPrerequisiteFlags)
+        })
+    };
+    let (played, loaded) = ([(false, true, 0), (true, false, 30)], [(true, true, 0), (true, true, 31)]);
+    set(&mut w, played);
     for (feature, kept) in [(SaveFeature::GhostScale, false), (SaveFeature::PlayerRules, true)] {
         let mut file = sample();
         file.has_upto = Some(feature);
@@ -815,11 +837,14 @@ fn a_players_changed_rules_return_after_the_loads_own_passes() {
             let f = &mut w.player_mut(PlayerId::from_index(slot).unwrap()).unwrap().fields;
             (f.mShareBonus, f.mMiningLimit, f.mInstantBuild) = (7, 6, false);
         }
+        set(&mut w, loaded);
         for pending in file.after.drain(..).filter(|p| matches!(p, Pending::PlayerRules(_))) {
             assert!(pending.apply(&mut w).is_none());
         }
         let expected = if kept { [(12, 9, true), (-4, 2, false)] } else { [(7, 6, false); 2] };
         assert_eq!([rules(&w, 1), rules(&w, 3)], expected);
+        assert_eq!(techs(&w), if kept { played } else { loaded });
+        set(&mut w, played);
         // the next round saves the triggers' values again
         for (slot, value) in [(1, (12, 9, true)), (3, (-4, 2, false))] {
             let f = &mut w.player_mut(PlayerId::from_index(slot).unwrap()).unwrap().fields;

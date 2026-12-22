@@ -213,12 +213,55 @@ pub(crate) fn player_at(world: &crate::World, slot: usize) -> Option<crate::ids:
     id.filter(|&id| world.player(id).is_some())
 }
 
-/// The rules of a player that a scenario trigger or a cheat can change.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// The rules of a player that a scenario trigger or a cheat can change, and what it may research.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PlayerRules {
     pub population_bonus: i32,
     pub gatherer_limit: i32,
     pub instant_build: bool,
+    pub technologies: Vec<TechnologyState>,
+}
+
+/// The state of a technology or an epoch that the load's replay of the research does not give back: an epoch that is
+/// paid for stays locked, and the technologies of an epoch wait until it begins.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TechnologyState {
+    pub id: i32,
+    pub allowed: bool,
+    pub available: bool,
+    pub prerequisites: u8,
+}
+
+impl TechnologyState {
+    fn capture(world: &crate::World, tree: crate::ids::TechTreeId) -> Vec<Self> {
+        let tech = world.tech();
+        let state = |id| {
+            let fields = tech.fields(tech.tree_get(tree, id)?);
+            Some(Self {
+                id,
+                allowed: fields.mIsAllowed,
+                available: fields.mIsAvailable,
+                prerequisites: fields.mPrerequisiteFlags,
+            })
+        };
+        tech.tree_ids(tree).filter_map(state).collect()
+    }
+
+    fn flags(self) -> u32 {
+        u32::from(self.allowed) | u32::from(self.available) << 1 | u32::from(self.prerequisites) << 2
+    }
+
+    fn from_saved(id: i32, flags: u32) -> Self {
+        Self { id, allowed: flags & 1 != 0, available: flags & 2 != 0, prerequisites: (flags >> 2) as u8 }
+    }
+
+    fn restore(self, world: &mut crate::World, tree: crate::ids::TechTreeId) {
+        let Some(node) = world.tech().tree_get(tree, self.id) else { return };
+        let fields = world.tech_mut().fields_mut(node);
+        fields.mIsAllowed = self.allowed;
+        fields.mIsAvailable = self.available;
+        fields.mPrerequisiteFlags = self.prerequisites;
+    }
 }
 
 impl PlayerRules {
@@ -229,6 +272,10 @@ impl PlayerRules {
                     population_bonus: p.fields.mShareBonus,
                     gatherer_limit: p.fields.mMiningLimit,
                     instant_build: p.fields.mInstantBuild,
+                    technologies: p
+                        .objects
+                        .mTechnologies
+                        .map_or_else(Vec::new, |tree| TechnologyState::capture(world, tree)),
                 })
             })
             .collect()
@@ -245,6 +292,17 @@ impl PlayerRules {
             }
             if result == OK {
                 result = file.write_bool(row.instant_build);
+            }
+            if result == OK {
+                result = file.write_ulong(row.technologies.len() as u32);
+            }
+            for technology in &row.technologies {
+                if result == OK {
+                    result = file.write_long(technology.id);
+                }
+                if result == OK {
+                    result = file.write_ulong(technology.flags());
+                }
             }
         }
         result
@@ -263,6 +321,10 @@ impl PlayerRules {
                     return Err(status);
                 }
             }
+            for _ in 0..read_word(file)? {
+                let id = read_word(file)? as i32;
+                row.technologies.push(TechnologyState::from_saved(id, read_word(file)?));
+            }
             rows.push(row);
         }
         Ok(rows)
@@ -275,6 +337,10 @@ impl PlayerRules {
             fields.mShareBonus = row.population_bonus;
             fields.mMiningLimit = row.gatherer_limit;
             fields.mInstantBuild = row.instant_build;
+            let Some(tree) = player.objects.mTechnologies else { continue };
+            for technology in &row.technologies {
+                technology.restore(world, tree);
+            }
         }
     }
 }
@@ -1572,6 +1638,23 @@ pub(super) fn request_ghost(world: &mut crate::World, id: u32) -> GhostRequest {
     }
 }
 
+/// The dead unit that a saved cast still holds (0: the save has no record of it). A cast is repaired in a world that
+/// does not run yet, so a new unit has no action to end.
+pub(crate) fn cast_ghost(world: &mut crate::World, id: u32) -> u64 {
+    match request_ghost(world, id) {
+        GhostRequest::Ready(ghost) => ghost.unit,
+        GhostRequest::Create(init) => {
+            let unit = super::eu_more::publish_complex(world);
+            init.apply(world, unit).unit
+        }
+    }
+}
+
+/// Whether the save has a record of a dead unit with this id.
+pub(crate) fn has_ghost_record(world: &crate::World, id: u32) -> bool {
+    world.world_save_ghosts.records.iter().any(|ghost| ghost.id == id)
+}
+
 /// A live bucket entry wins if it satisfies the requested object kind.
 /// In particular a simple resource cannot stand in for complex storage.
 fn saved_goal_target(world: &mut crate::World, id: u32, live: u64, complex: bool) -> GhostRequest {
@@ -1638,23 +1721,6 @@ impl RestoreTarget {
             SavedTarget::Storage(_) => ghost.complex,
         };
         self.target.link(handle).apply_in(world.goals_mut(), self.goal);
-/// The dead unit that a saved cast still holds (0: the save has no record of it). A cast is repaired in a world that
-/// does not run yet, so a new unit has no action to end.
-pub(crate) fn cast_ghost(world: &mut crate::World, id: u32) -> u64 {
-    match request_ghost(world, id) {
-        GhostRequest::Ready(ghost) => ghost.unit,
-        GhostRequest::Create(init) => {
-            let unit = super::eu_more::publish_complex(world);
-            init.apply(world, unit).unit
-        }
-    }
-}
-
-/// Whether the save has a record of a dead unit with this id.
-pub(crate) fn has_ghost_record(world: &crate::World, id: u32) -> bool {
-    world.world_save_ghosts.records.iter().any(|ghost| ghost.id == id)
-}
-
         handle
     }
 }

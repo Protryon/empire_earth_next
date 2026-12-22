@@ -260,6 +260,8 @@ mod tests {
                 words(&mut data, count.as_slice());
                 words(&mut data, &[bonus, limit]);
                 data.push(u8::from(bonus != 0));
+                // One technology of the second seat: available, not allowed.
+                words(&mut data, if bonus == 0 { &[0] } else { &[1, 101, 2 | 0x1e << 2] });
             }
         }
         data
@@ -279,6 +281,16 @@ mod tests {
                 population_bonus,
                 gatherer_limit,
                 instant_build,
+                technologies: if instant_build {
+                    vec![super::super::TechnologyState {
+                        id: 101,
+                        allowed: false,
+                        available: true,
+                        prerequisites: 0x1e,
+                    }]
+                } else {
+                    Vec::new()
+                },
             };
             let expected = if version >= 298 { vec![rules(0, 6, false), rules(12, 9, true)] } else { Vec::new() };
             assert_eq!(roster.tail.rules, expected);
