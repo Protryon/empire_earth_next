@@ -825,7 +825,7 @@ fn filtered_impacts_run_through_to_the_next_output_and_trails_precede_ammo() {
     unit.complex.mAmmunition = 4;
     let (key, _) = world.units_mut().insert(unit, false);
     let mut events = [
-        ShotEvent::Impact(Obstruction::Unit(UnitHandle::fixture(0))),
+        ShotEvent::Impact(Obstruction::Unit(UnitHandle::fixture(99))), // no such unit
         ShotEvent::Muzzle,
         ShotEvent::Trail { target: None, point: [1., 2., 3.] },
         ShotEvent::Finish(Some(ShotEnd { tags: 4, uses_ammunition: true })),
