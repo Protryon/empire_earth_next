@@ -601,7 +601,7 @@ pub(crate) fn game_window() -> Option<ee_render::window::SharedWindow> {
 
 /// Read both published dimensions without borrowing the window during a platform call.
 pub(crate) fn published_window_size() -> Option<(u32, u32)> {
-    ee_render::window::window_client_size(game_window()?.key())
+    Some(game_window()?.client_size())
 }
 
 /// The previous window is returned to the caller for teardown.

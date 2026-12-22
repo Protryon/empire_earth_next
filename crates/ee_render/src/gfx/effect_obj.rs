@@ -467,7 +467,7 @@ fn begin_in(fx: &mut Effect, kind: EffectKind) {
         kind,
         kind::SHOCKWAVE | kind::CONFIRMATION | kind::PULSE_WAVE | kind::WATER_RIPPLE | kind::VORTEX | kind::DECAL
     );
-    let model = crate::gfx::effect_batch::plane_model(!ground);
+    let model = fx.graphics.media().scene.effect_plane(!ground);
     fx.head.model = model;
     match model {
         EeGfxModel::None => {}
@@ -2479,7 +2479,8 @@ pub fn queues_draw(system: &mut System, pass: u32) {
     let raster = world().raster;
     for (texture, effects) in entries {
         if pass != 3 {
-            crate::gfx::effect_batch::begin(resolve_texture(AnimatedTextureId::from_raw(texture)));
+            let texture = resolve_texture(AnimatedTextureId::from_raw(texture));
+            system.renderer().effect_batches_mut().begin(texture);
         }
         for queued in &effects {
             draw_queued_effect(system, queued, op, raster);

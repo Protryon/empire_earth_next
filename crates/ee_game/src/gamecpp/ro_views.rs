@@ -728,7 +728,9 @@ pub(super) fn rc_fill(
     unit_count: f32,
     sim_world: &ee_sim::World,
 ) {
-    if !rfil::active() {
+    let graphics = owner.graphics();
+    let media = graphics.media();
+    if !media.fill_capture.active() {
         return;
     }
     let ticks = owner.try_physics().map_or(0, |physics| physics.worker().rts.mTicksRun.get());
@@ -773,7 +775,7 @@ pub(super) fn rc_fill(
             unit_count,
             ..lists
         };
-        rfil::write(&owner.graphics().media().models, &classes, &f);
+        media.fill_capture.write(&media.models, &classes, &f);
     });
 }
 

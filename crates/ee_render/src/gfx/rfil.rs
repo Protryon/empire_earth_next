@@ -579,32 +579,36 @@ pub fn record(models: &crate::model_cache::ModelCache, classes: &ClassNames, f: 
     w.data
 }
 
-/// The capture file, opened at the first fill (`EE_RENDER_CAPTURE`, absolute: the game changes into its data root
-/// first); None without it.
-fn file() -> &'static Mutex<Option<std::fs::File>> {
-    static FILE: OnceLock<Mutex<Option<std::fs::File>>> = OnceLock::new();
-    FILE.get_or_init(|| {
-        let path = std::env::var_os("EE_RENDER_CAPTURE").filter(|p| !p.is_empty());
-        Mutex::new(path.and_then(|p| std::fs::File::create(p).ok()))
-    })
-}
+/// The capture file (`EE_RENDER_CAPTURE`, absolute: the game changes into its data root first), opened at the first
+/// fill; none without the variable.
+#[derive(Default)]
+pub struct FillCapture(OnceLock<Mutex<Option<std::fs::File>>>);
 
-/// Whether the capture is on (no frame is built otherwise).
-pub fn active() -> bool {
-    file().lock().unwrap().is_some()
-}
+impl FillCapture {
+    fn file(&self) -> &Mutex<Option<std::fs::File>> {
+        self.0.get_or_init(|| {
+            let path = std::env::var_os("EE_RENDER_CAPTURE").filter(|p| !p.is_empty());
+            Mutex::new(path.and_then(|p| std::fs::File::create(p).ok()))
+        })
+    }
 
-/// Writes the frame's record (tag, length, bytes) and flushes it.
-pub fn write(models: &crate::model_cache::ModelCache, classes: &ClassNames, frame: &EeGfxRfilFrame<'_>) {
-    let mut file = file().lock().unwrap();
-    let Some(out) = file.as_mut() else { return };
-    let data = record(models, classes, frame);
-    let mut bytes = Vec::with_capacity(data.len() + 8);
-    bytes.extend_from_slice(&EE_GFX_RFIL_TAG.to_le_bytes());
-    bytes.extend_from_slice(&(data.len() as u32).to_le_bytes());
-    bytes.extend_from_slice(&data);
-    let _ = out.write_all(&bytes);
-    let _ = out.flush();
+    /// Whether the capture is on (no frame is built otherwise).
+    pub fn active(&self) -> bool {
+        self.file().lock().unwrap().is_some()
+    }
+
+    /// Writes the frame's record (tag, length, bytes) and flushes it.
+    pub fn write(&self, models: &crate::model_cache::ModelCache, classes: &ClassNames, frame: &EeGfxRfilFrame<'_>) {
+        let mut file = self.file().lock().unwrap();
+        let Some(out) = file.as_mut() else { return };
+        let data = record(models, classes, frame);
+        let mut bytes = Vec::with_capacity(data.len() + 8);
+        bytes.extend_from_slice(&EE_GFX_RFIL_TAG.to_le_bytes());
+        bytes.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        bytes.extend_from_slice(&data);
+        let _ = out.write_all(&bytes);
+        let _ = out.flush();
+    }
 }
 
 #[cfg(test)]

@@ -241,9 +241,9 @@ fn load_unit_media(
 
 // ---- EEWorld
 
-/// The ctor's members (the world layout registered first; the ghost lock made; the statistics reset).
+/// The ctor's members (the effects' worlds registered first; the ghost lock made; the statistics reset).
 pub fn init(sim_world: &mut ee_sim::World) {
-    super::fx_world::register_gfx_layout();
+    super::fx_world::register_effect_worlds();
     crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| {
         r.mWindYaw = 0.0;
         r.mEffectManager = 0;

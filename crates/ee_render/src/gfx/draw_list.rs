@@ -65,7 +65,7 @@ pub struct SceneReads {
     pub camera_inverse: GeTransformation,
     pub camera_yaw: f32,
     pub camera_pitch: f32,
-    /// the standing plane model (`effect_batch::plane_model(true)`)
+    /// the standing plane model (`GameScene::effect_plane`)
     pub standing_plane: EeGfxModel,
     /// what the lighting set-ups read (the environment's colours and intensities, the light fade, the sun ...)
     pub lighting: EeGfxLightingInputs,

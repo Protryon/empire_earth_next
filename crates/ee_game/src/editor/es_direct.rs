@@ -191,24 +191,18 @@ pub fn lobby_rejoin_room(_flag: bool) -> bool {
 use ee_base::plat_winit::{self as plat, GameWindow};
 
 /// Fixes or frees the window's size against mode changes.
-pub fn window_set_fixed_size(window: usize, fixed: i32) {
-    if let Some(window) = GameWindow::from_raw(window) {
-        window.set_fixed_size(fixed != 0);
-    }
+pub fn window_set_fixed_size(window: GameWindow, fixed: i32) {
+    window.set_fixed_size(fixed != 0);
 }
 
 /// Enters or leaves fullscreen.
-pub fn window_set_fullscreen(window: usize, full: i32) {
-    if let Some(window) = GameWindow::from_raw(window) {
-        window.set_fullscreen(full != 0);
-    }
+pub fn window_set_fullscreen(window: GameWindow, full: i32) {
+    window.set_fullscreen(full != 0);
 }
 
 /// Requests a logical client size.
-pub fn window_set_size(window: usize, [width, height]: [i32; 2]) {
-    if let Some(window) = GameWindow::from_raw(window) {
-        window.set_size(width, height);
-    }
+pub fn window_set_size(window: GameWindow, [width, height]: [i32; 2]) {
+    window.set_size(width, height);
 }
 
 /// Read the primary display in logical units.

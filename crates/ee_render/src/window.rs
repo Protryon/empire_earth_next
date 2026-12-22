@@ -1,8 +1,8 @@
 //! The game window: the platform's window made for the display's style, its client size, and the size the
 //! other threads read.
 
-use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 
 use ee_base::plat_winit::{GameWindow as PlatformWindow, WindowOptions};
 
@@ -30,65 +30,50 @@ impl WindowPlatform for Platform {
     }
 }
 
-// Diagnostic readers run on other threads. They only have the GEWindow owner token, which can outlive its window
-// across display reactivation. Publish each size pair together and never hold this lock across a platform call.
-static CLIENT_SIZES: Mutex<BTreeMap<usize, (u32, u32)>> = Mutex::new(BTreeMap::new());
+/// A window's client size in game pixels, width and height published together. Other threads read it without the
+/// window's lock, which is held across platform calls.
+#[derive(Clone)]
+struct ClientSize(Arc<AtomicU64>);
 
-/// Client dimensions in game pixels for the live GEWindow identified by `owner`.
-pub fn window_client_size(owner: usize) -> Option<(u32, u32)> {
-    CLIENT_SIZES.lock().unwrap_or_else(|e| e.into_inner()).get(&owner).copied()
-}
+impl ClientSize {
+    fn new(width: u32, height: u32) -> Self {
+        Self(Arc::new(AtomicU64::new(Self::pack(width, height))))
+    }
 
-fn publish_size(owner: usize, width: u32, height: u32) {
-    if owner != 0 {
-        CLIENT_SIZES.lock().unwrap_or_else(|e| e.into_inner()).insert(owner, (width, height));
+    fn pack(width: u32, height: u32) -> u64 {
+        u64::from(width) << 32 | u64::from(height)
+    }
+
+    fn set(&self, width: u32, height: u32) {
+        self.0.store(Self::pack(width, height), Ordering::Release);
+    }
+
+    fn get(&self) -> (u32, u32) {
+        let size = self.0.load(Ordering::Acquire);
+        ((size >> 32) as u32, size as u32)
     }
 }
 
 /// The window.
 pub struct GameWindow {
     platform: &'static dyn WindowPlatform,
-    /// The `GEWindow*` the game holds (the key of its published size).
-    owner: usize,
     /// `mWindow`: the platform window.
     window: PlatformWindow,
-    width: u32,
-    height: u32,
+    size: ClientSize,
     /// `mIsFullScreen`: dropping the window destroys the platform window.
     full_screen: bool,
 }
 
 impl GameWindow {
-    /// `GEWindow(window, width, height, depth, full screen)` held by the game as `owner`; its size published.
+    /// `GEWindow(window, width, height, depth, full screen)`.
     pub fn new(
         platform: &'static dyn WindowPlatform,
-        owner: usize,
         window: PlatformWindow,
         width: u32,
         height: u32,
         full_screen: bool,
     ) -> Self {
-        publish_size(owner, width, height);
-        Self { platform, owner, window, width, height, full_screen }
-    }
-
-    /// `GetWidth()`.
-    pub fn width(&self) -> u32 {
-        self.width
-    }
-
-    /// `GetHeight()`.
-    pub fn height(&self) -> u32 {
-        self.height
-    }
-
-    /// `GetWidth()` (`height` false) or `GetHeight()`.
-    pub fn size(&self, height: bool) -> u32 {
-        if height {
-            self.height
-        } else {
-            self.width
-        }
+        Self { platform, window, size: ClientSize::new(width, height), full_screen }
     }
 
     /// `GetOSRepresentation()`: the platform window.
@@ -99,16 +84,13 @@ impl GameWindow {
     /// `Resize(width, height)`: the platform window's client area, then the stored size.
     pub fn resize(&mut self, width: u32, height: u32) {
         self.platform.set_size(self.window, width as i32, height as i32);
-        self.width = width;
-        self.height = height;
-        publish_size(self.owner, width, height);
+        self.size.set(width, height);
     }
 }
 
 impl Drop for GameWindow {
-    /// `~GEWindow`: the size unpublished; the platform window destroyed only in full-screen mode.
+    /// `~GEWindow`: the platform window destroyed only in full-screen mode.
     fn drop(&mut self) {
-        CLIENT_SIZES.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.owner);
         if self.full_screen {
             self.platform.destroy(self.window);
         }
@@ -118,23 +100,19 @@ impl Drop for GameWindow {
 /// The game window, shared: the last holder closes it.
 #[derive(Clone)]
 pub struct SharedWindow {
-    key: usize,
     window: Arc<parking_lot::Mutex<GameWindow>>,
+    size: ClientSize,
 }
 
 impl SharedWindow {
-    #[cfg(not(test))]
-    fn new(window: PlatformWindow, width: u32, height: u32) -> Self {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        static NEXT: AtomicUsize = AtomicUsize::new(1);
-        let key = NEXT.fetch_add(1, Ordering::Relaxed);
-        let window = GameWindow::new(&Platform, key, window, width, height, true);
-        Self { key, window: Arc::new(parking_lot::Mutex::new(window)) }
+    fn new(window: GameWindow) -> Self {
+        let size = window.size.clone();
+        Self { window: Arc::new(parking_lot::Mutex::new(window)), size }
     }
 
-    /// The window's key: what [`window_client_size`] takes. No two windows of a run have the same one.
-    pub fn key(&self) -> usize {
-        self.key
+    /// The window's client size in game pixels, without waiting for a call on the window.
+    pub fn client_size(&self) -> (u32, u32) {
+        self.size.get()
     }
 
     /// The window, for one call.
@@ -264,7 +242,7 @@ impl WindowCalls for PlatformCalls<'_> {
         ee_base::ts::dispatch_window_events();
     }
     fn new_window(&mut self, window: PlatformWindow, width: u32, height: u32, _style: u32) -> SharedWindow {
-        SharedWindow::new(window, width, height)
+        SharedWindow::new(GameWindow::new(&Platform, window, width, height, true))
     }
 }
 
@@ -278,6 +256,7 @@ pub fn create_game_window(x: f32, y: f32, width: u32, height: u32, title: &str, 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Mutex;
 
     #[derive(Default)]
     struct Fake(Mutex<Vec<String>>);
@@ -304,23 +283,19 @@ mod tests {
     #[test]
     fn window_resize_and_destruction() {
         static FAKE: std::sync::LazyLock<Fake> = std::sync::LazyLock::new(Fake::default);
-        let owner = 0x7000;
-        let mut w = GameWindow::new(&*FAKE, owner, window(0x400), 640, 480, true);
-        assert_eq!(window_client_size(0), None);
-        assert_eq!(window_client_size(owner), Some((640, 480)));
-        assert_eq!((w.width(), w.height(), w.size(true)), (640, 480, 480));
-        assert_eq!(w.os_window(), window(0x400));
-        w.resize(800, 600);
-        assert_eq!(std::thread::spawn(move || window_client_size(owner)).join().unwrap(), Some((800, 600)));
-        assert_eq!(w.width(), 800);
-        assert_eq!(FAKE.take(), ["position 0x400", "size 0x400 800 600"]);
+        let w = SharedWindow::new(GameWindow::new(&*FAKE, window(0x400), 640, 480, true));
+        assert_eq!(w.client_size(), (640, 480));
+        assert_eq!(w.get().os_window(), window(0x400));
+        w.get().resize(800, 600);
+        assert_eq!(FAKE.take(), ["size 0x400 800 600"]);
+        // another thread reads the size while a call holds the window
+        let held = w.get();
+        let reader = w.clone();
+        assert_eq!(std::thread::spawn(move || reader.client_size()).join().unwrap(), (800, 600));
+        drop(held);
         drop(w);
-        assert_eq!(window_client_size(owner), None);
         assert_eq!(FAKE.take(), ["destroy 0x400"]);
-        let v = GameWindow::new(&*FAKE, owner, window(0x500), 1, 1, false);
-        assert_eq!(window_client_size(owner), Some((1, 1)));
-        drop(v);
-        assert_eq!(window_client_size(owner), None);
+        drop(SharedWindow::new(GameWindow::new(&*FAKE, window(0x500), 1, 1, false)));
         assert!(FAKE.take().is_empty());
     }
 

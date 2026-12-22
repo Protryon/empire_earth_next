@@ -10,7 +10,7 @@ use ee_base::fs::FileHandle;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_render::gfx::effect_common::EeGfxEffectFile;
 use ee_render::gfx::effect_obj::{register_effect_world, EeGfxEffectTick, EeGfxEffectWorld};
-use ee_render::gfx::effect_reads::{EeGfxObjectLayout, GraphicEffectId};
+use ee_render::gfx::effect_reads::GraphicEffectId;
 use ee_render::gfx::effect_state::SaveVersion;
 use ee_render::gfx::manager_obj::{register_manager_world, EeGfxEffectArgs, EeGfxEffectManager, EeGfxManagerWorld};
 use ee_sim::world::effect_store::EffectEntry;
@@ -138,21 +138,8 @@ fn manager_world() -> EeGfxManagerWorld {
     }
 }
 
-/// Registers the effects' layout, world and manager world (was EEGraphics.cpp's `EEGfxObjectLayoutRegister`).
-/// Called once from `init` right after `EEWorldLayoutRegister`.
-pub(crate) fn register_gfx_layout() {
-    use ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeLinks as UpLinks;
-    use ee_sim::world::unit::Unit;
-    use ee_sim::world::unit_fields::EeUnitsComplexUnitFields as CuF;
-    use ee_sim::world::UnitClassUpgrade as Up;
-    use std::mem::{offset_of, size_of};
-
-    let layout = EeGfxObjectLayout {
-        size: size_of::<EeGfxObjectLayout>() as u64,
-        complex_turret_angles: (offset_of!(Unit, complex) + offset_of!(CuF, mTurretAngles)) as u64,
-        stats_model: (offset_of!(Up, links) + offset_of!(UpLinks, mModel)) as u64,
-    };
-    layout.install();
+/// Registers the effects' world and the manager's. `world::init` calls it.
+pub(crate) fn register_effect_worlds() {
     register_effect_world(Box::leak(Box::new(world())));
     register_manager_world(Box::leak(Box::new(manager_world())));
 }

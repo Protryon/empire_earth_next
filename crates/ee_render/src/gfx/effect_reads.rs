@@ -4,16 +4,15 @@
 //! units' `mPhysicalModel` (location, scale, frame) and turret angles. The FFI hosts (effect_rising.rs,
 //! effect_2d.rs) answer them here; the tests' hosts answer their own.
 //!
-//! A graphic object is read as its record ([`Gobj`]); a complex unit's turret angles and a class upgrade's
-//! model at the offsets [`EeGfxObjectLayout`] registers, the units through `ee_sim::world`'s views. One call stays the C++'s:
-//! a unit's graphic (`EEUnit::GetModel`, a virtual: a foundation shows its player's class graphic), asked through
+//! A graphic object is read as its record ([`Gobj`]), the units through `ee_sim::world`'s views. One call stays the
+//! game's: a unit's graphic (`EEUnit::GetModel`, a virtual: a foundation shows its player's class graphic), asked through
 //! the host before the views are opened.
 
 // the C long widths differ by target (LP64): the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
 use crate::gfx::effect_kinds::EffectKind;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeBoundingBox, GeTransformation, GeVector};
@@ -63,45 +62,6 @@ impl TagKind {
     /// the breath's mouths
     pub const MOUTH: Self = Self(0x16);
 }
-/// Where the members read here lie (offsets from a complex unit's and a class upgrade's records). The graphic objects
-/// are read as their records (`Gobj`), not at offsets.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct EeGfxObjectLayout {
-    /// `sizeof(EeGfxObjectLayout)` as the C++ compiled it
-    pub size: u64,
-    /// `EEComplexUnit`: `mTurretAngles`
-    pub complex_turret_angles: u64,
-    /// `EEUnitClassUpgrade::mModel` (the stats' graphic)
-    pub stats_model: u64,
-}
-
-static LAYOUT: OnceLock<EeGfxObjectLayout> = OnceLock::new();
-
-impl EeGfxObjectLayout {
-    /// Registers the layout (once; a second registration must be the same).
-    pub fn install(&self) {
-        let l = *self;
-        assert_eq!(l.size, std::mem::size_of::<EeGfxObjectLayout>() as u64, "ee_gfx: a stale EeGfxObjectLayout header");
-        let set = LAYOUT.get_or_init(|| l);
-        assert_eq!(*set, l, "ee_gfx: two object layouts");
-    }
-}
-
-/// Registers a layout for the tests (the first one wins).
-#[cfg(test)]
-pub(crate) fn set_test_layout(l: EeGfxObjectLayout) {
-    let _ = LAYOUT.set(l);
-}
-
-/// The registered layout.
-pub fn layout() -> &'static EeGfxObjectLayout {
-    l()
-}
-
-fn l() -> &'static EeGfxObjectLayout {
-    LAYOUT.get().expect("ee_gfx: the object layout is registered (EEGraphicObject::LoadTable)")
-}
-
 // ---- the models
 
 /// The model's record in `models` (its facts as loaded: R4.5b step 4; none's or a stale one's, a model's as

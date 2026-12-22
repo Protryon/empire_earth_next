@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use super::ids::{Id, Table};
 use super::models::{AddressMode, StageOp};
 use super::texture_files::{self, TextureFiles, TexturePack, TextureRequest};
+use crate::holder::{Held, Holder};
 
 /// An RGBA image, 8 bits a channel, top row first.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -512,22 +513,14 @@ pub struct TextureTables {
 #[derive(Default)]
 pub struct TextureLibrary {
     tables: parking_lot::Mutex<TextureTables>,
-    /// the thread holding the tables (its [`thread_key`]; 0 when none), to catch a lock again on that thread
-    holder: std::sync::atomic::AtomicUsize,
-}
-
-/// This thread's key: the address of a thread-local, unique among the live threads.
-fn thread_key() -> usize {
-    thread_local! {
-        static KEY: u8 = const { 0 };
-    }
-    KEY.with(|k| std::ptr::from_ref(k) as usize)
+    holder: Holder,
 }
 
 /// Part of the texture tables, held by this thread until dropped.
 pub struct TexturesHeld<'a, T> {
+    // dropped before the lock is released
+    _holder: Held<'a>,
     held: parking_lot::MappedMutexGuard<'a, T>,
-    holder: &'a std::sync::atomic::AtomicUsize,
 }
 
 impl<T> std::ops::Deref for TexturesHeld<'_, T> {
@@ -543,24 +536,11 @@ impl<T> std::ops::DerefMut for TexturesHeld<'_, T> {
     }
 }
 
-impl<T> Drop for TexturesHeld<'_, T> {
-    fn drop(&mut self) {
-        // released before the lock is (the guard drops after this): no other thread sees its own key here
-        self.holder.store(0, std::sync::atomic::Ordering::Release);
-    }
-}
-
 impl TextureLibrary {
     fn held<T>(&self, part: impl FnOnce(&mut TextureTables) -> &mut T) -> TexturesHeld<'_, T> {
-        use std::sync::atomic::Ordering;
-        let me = thread_key();
-        assert!(
-            self.holder.load(Ordering::Acquire) != me,
-            "the texture library is locked again on the thread that holds it"
-        );
+        self.holder.check("the texture library is locked again on the thread that holds it");
         let held = parking_lot::MutexGuard::map(self.tables.lock(), part);
-        self.holder.store(me, Ordering::Release);
-        TexturesHeld { held, holder: &self.holder }
+        TexturesHeld { _holder: self.holder.mark(), held }
     }
 
     /// Load a model texture. The read which chooses the pack and counts the frames has already

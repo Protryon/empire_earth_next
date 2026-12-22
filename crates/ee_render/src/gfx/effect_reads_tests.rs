@@ -1,10 +1,6 @@
-//! effect_reads.rs' tests: fake graphic objects, graphic effects and units at a layout this test registers (the
-//! world's is the fill replay's, the test binary's one), read as the effect hosts read them. The tag points'
-//! geometry over real lists is tags_tests.rs'; here the objects carry no tag store, so every reader takes its
+//! effect_reads.rs' tests: fake graphic objects, graphic effects and units, read as the effect hosts read them. The
+//! tag points' geometry over real lists is tags_tests.rs'; here the objects carry no tag store, so every reader takes its
 //! "no list" path (the unit's own location or position), as the C++ did for a model without such points.
-
-use std::mem::offset_of;
-use std::sync::Once;
 
 use super::*;
 
@@ -24,26 +20,11 @@ use crate::gfx::effect_obj::EeGfxEffectHead;
 use crate::gfx::effect_state::EeGfxEffectRecord;
 use crate::gfx::golden_fill_replay::{FClass, FStats};
 use ee_sim::world::unit::Unit;
-use ee_sim::world::unit_fields::EeUnitsComplexUnitFields;
 
 pub(crate) use ee_sim::geom::graphic_store::EeGameGraphicObject as FGobj;
 use ee_sim::geom::graphic_store::{EeOrbital, EeTurretPart, GraphicAllocation, GraphicParts, GraphicTable};
 
 use crate::gfx::geffect_table::TestEffect;
-
-pub(crate) fn register() {
-    static ONCE: Once = Once::new();
-    ONCE.call_once(|| {
-        set_test_layout(EeGfxObjectLayout {
-            size: std::mem::size_of::<EeGfxObjectLayout>() as u64,
-            complex_turret_angles: (offset_of!(Unit, complex) + offset_of!(EeUnitsComplexUnitFields, mTurretAngles))
-                as u64,
-            stats_model: (offset_of!(FStats, links)
-                + offset_of!(ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeLinks, mModel))
-                as u64,
-        });
-    });
-}
 
 thread_local! {
     static GRAPHIC: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
@@ -124,7 +105,6 @@ pub(crate) fn graphic_allocation(mut record: FGobj) -> ee_sim::geom::graphic_sto
 /// A complex unit (index 0) of class tile size 2 and a plain unit (index 1), the graphic object they show, the
 /// effect's graphic effect and its own object.
 fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: EffectKind) -> World<'_> {
-    register();
     let mut class = FClass::new();
     class.fields.mTileSize = 2;
     class.fields.mIsLandBuildingClass = true;

@@ -14,7 +14,7 @@ use ee_base::math::types::GeVector;
 
 use crate::gfx::capture::SwayClock;
 use crate::gfx::light::Light;
-use crate::gfx::raster::EeGfxTexture;
+use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
 use crate::gfx::ro_terrain::EeGfxTerrainTextures;
 use crate::gfx::scene::{self, EeGfxSceneFade};
 use crate::renderer::lights::LIGHT_SLOTS;
@@ -143,6 +143,9 @@ pub struct GameScene {
     environment: Mutex<SceneEnvironment>,
     clocks: Mutex<FrameClocks>,
     light: Mutex<SceneLight>,
+    /// The effects' shared plane models: on the ground facing up (0x4e8df4), then standing facing -y (0x4e8df8, the
+    /// 2D effects' quad).
+    effect_planes: Mutex<[EeGfxModel; 2]>,
     /// The space maps' cliff textures, loaded once and handed to each terrain mesh.
     cliffs: Mutex<Vec<Option<AnimatedTextureId>>>,
     /// The area effects' textures, from the sky models' creation to their release.
@@ -156,6 +159,7 @@ impl Default for GameScene {
             environment: Mutex::default(),
             clocks: Mutex::default(),
             light: Mutex::new(SceneLight { light: Light::new(), slot: 0 }),
+            effect_planes: Mutex::default(),
             cliffs: Mutex::default(),
             area: Mutex::default(),
         }
@@ -210,6 +214,16 @@ impl GameScene {
     pub fn update_light(&self, renderer: &mut Renderer) {
         let held = self.light.lock();
         renderer.scene_lights_mut().update(held.slot, held.light.scene_light());
+    }
+
+    /// The effects' standing or ground plane model (none before they are created).
+    pub fn effect_plane(&self, standing: bool) -> EeGfxModel {
+        self.effect_planes.lock()[usize::from(standing)]
+    }
+
+    /// The plane model replaced; returns the last one.
+    pub fn set_effect_plane(&self, standing: bool, model: EeGfxModel) -> EeGfxModel {
+        std::mem::replace(&mut self.effect_planes.lock()[usize::from(standing)], model)
     }
 
     pub fn cliff_textures(&self) -> Vec<Option<AnimatedTextureId>> {

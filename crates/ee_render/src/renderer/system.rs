@@ -5,6 +5,7 @@ use ee_base::math::types::GeRectangle;
 use ee_base::plat_winit::GameWindow;
 use parking_lot::Mutex;
 
+use crate::holder::Holder;
 use crate::renderer::display::Display;
 use crate::renderer::present::{Present, PresentStats, Presenter, Profile};
 use crate::renderer::settings::{DisplaySettings, FrameImage, PresentedFrame};
@@ -26,13 +27,14 @@ pub struct System {
 /// The graphics worker retains its run's owner. Startup and shutdown borrow the same owner.
 pub struct Graphics {
     system: Mutex<Option<System>>,
+    holder: Holder,
     media: crate::media::GameMedia,
     settings: Arc<DisplaySettings>,
 }
 
 impl Graphics {
     pub fn new(media: crate::media::GameMedia) -> Self {
-        Self { system: Mutex::new(None), media, settings: Arc::default() }
+        Self { system: Mutex::new(None), holder: Holder::default(), media, settings: Arc::default() }
     }
 
     pub fn settings(&self) -> &DisplaySettings {
@@ -44,18 +46,9 @@ impl Graphics {
     }
 
     pub fn access<R>(&self, f: impl FnOnce(&mut System) -> R) -> R {
-        thread_local! {
-            static HELD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-        }
-        struct Reset;
-        impl Drop for Reset {
-            fn drop(&mut self) {
-                HELD.set(false);
-            }
-        }
-        assert!(!HELD.replace(true), "the graphics system is locked again on this thread");
-        let _reset = Reset;
+        self.holder.check("the graphics system is locked again on this thread");
         let mut slot = self.system.lock();
+        let _held = self.holder.mark();
         f(slot.get_or_insert_with(|| System {
             renderer: Renderer::with_media(self.media.clone()),
             display: Display::new(self.settings.clone()),
@@ -146,6 +139,7 @@ impl System {
             self.presenter.forget(window);
         }
         self.display.close();
+        self.renderer.effect_batches_mut().release_vertices();
     }
 
     // ---- the frame

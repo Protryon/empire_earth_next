@@ -16,6 +16,7 @@ pub mod cformat;
 pub mod gestate;
 /// The graphics thread: the scene's draw lists, effects, picking.
 pub mod gfx;
+mod holder;
 /// The game's media (the model cache and the texture library), owned by the session.
 pub mod media;
 /// The loaded models' cache (R4.5b step 6: `GEModelManager` and `GEModel` whole): models by typed handle.

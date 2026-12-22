@@ -114,6 +114,8 @@ pub struct Renderer {
     scene_lights: lights::SceneLights,
     /// the 3D scene's draw state (the render states, ambient, fog, depth range and water clock the 3D draws set)
     scene_state: scene_state::SceneState,
+    /// the effects' quads gathered for the next draw
+    effect_batches: crate::gfx::effect_batch::Batches,
     /// the scene leaves the 3D world undrawn (the null 3D device between its key scenes: `EE_GX_NULL3D`, the
     /// harness's `--no-render`)
     world_skipped: bool,
@@ -604,6 +606,10 @@ impl Renderer {
     /// The 3D scene's draw state, to set.
     pub fn scene_state_mut(&mut self) -> &mut scene_state::SceneState {
         &mut self.scene_state
+    }
+
+    pub fn effect_batches_mut(&mut self) -> &mut crate::gfx::effect_batch::Batches {
+        &mut self.effect_batches
     }
 
     /// The state a 3D draw recorded now is drawn in (the scene's draw state, lit by the scene's lights).

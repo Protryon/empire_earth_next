@@ -7,7 +7,7 @@ use ee_base::fs::FileHandle;
 use std::sync::{Mutex, MutexGuard, Once};
 
 use super::*;
-use crate::gfx::effect_reads::tests::{register, FGobj};
+use crate::gfx::effect_reads::tests::FGobj;
 use crate::gfx::geffect_table::TestEffect;
 
 static LOCK: Mutex<()> = Mutex::new(());
@@ -107,7 +107,6 @@ fn terrain() -> &'static ee_sim::terrain::TerrainField {
 fn world_once() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
-        register();
         let w = Box::leak(Box::new(EeGfxEffectWorld {
             effect_graphic: |_, _, load| log(format!("load {load}")),
             media_load,
