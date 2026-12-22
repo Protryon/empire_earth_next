@@ -74,6 +74,7 @@ The queued editor actions; the second round typed them. Smaller leftovers in the
 | Command buttons (`ButtonHost`) | named methods, `Trade`, `ButtonMessage`, `HelpText`, `ButtonLook` |
 | Command panel of the selected unit (`GroupHost`) | named methods, `PanelUnit`, `UnitTraits`, `Behavior`, `HotKeyStep`, `BuildQueue` |
 | Cursor over the main view (`CursorHost`, 42 operations) | named methods, `FirstUnit`, `TargetOwner`, `Conversion` |
+| Main form, mouse modes and chat (`FormHost`, 186 operations and 19 fields) | `StatusHost`, `FormHost`, `MouseHost`, `ChatHost`, `MouseMode`, `KeyboardMode`, `AirportCommand` |
 
 - The statement list `editor_seax*.rs` is deleted, and `gamecpp/editor_actions_host.rs` no longer answers numbers.
 - The golden files are unchanged. Each golden test has a private `Numbered` trait that turns the typed calls back into the numbers in its file.
@@ -82,6 +83,16 @@ The cursor was done on another branch of the same name, from `183c9ea6aa`. Its l
 
 - Constants that name data stay: control and form ids, string ids, sounds, message and event codes, key codes, bit masks, saved values.
 - Two assertions of the cursor's tests are gone, because they can no longer be written: an unknown code answers `None`, and a function passes another function's code on.
+
+The main form, the mouse modes, the chat and one function of the command buttons shared one trait and one numbering, so they changed in one commit. `main_form_calls.rs` answers for all of them; `main_form_ffi.rs` keeps the entry points. The old numbers are only in `hud/main_form/golden.rs`, a test module, which turns the typed calls back into them for the recorded traces. Every old match arm was compared with its method by hand. No argument was swapped or lost.
+
+The recorded traces never ask for these, so only the scripted tests cover them:
+
+- the mouse and mode read, the key read and the cinematic's four actions (184 to 186);
+- whether the first selected unit is a caster;
+- reads of the fields 11, 13, 14, 16 and 18, and writes of the wall's state (6). The game did neither, so the wall's write and the reads of the building's technology and the tooltip's shadow are gone.
+
+Behaviour of the main form, where it can differ: a string that a language lacks leaves the last text in place, as before. A read of a form that is gone gives the default value.
 
 A module under `#[cfg(not(test))]` (most `*_ffi.rs` files) takes its tests out of the build with it, and the gate does not notice. The cursor's five tests did not run for one commit because of this. So put a live host and its tests in a module that test builds compile, keep only the entry points that need the running game behind the `cfg`, and compare the number of tests before and after. Two older tests are still dead this way: in `menu/debug_sound_ffi.rs` and `campaign_host.rs`.
 
@@ -96,7 +107,7 @@ Behaviour, where it can differ:
 These hosts still dispatch on a number. Take them in this order:
 
 1. Done on `rust-ops3`: the events of the main game form. See the [fourth round](#fourth-round-the-main-games-events).
-2. `hud/main_form.rs` (`FormHost::op`): the largest one left, about 100 operations with in/out arrays (`EeScreensMainFormIo`). `main_form_calls.rs`, `main_form_ffi.rs`, `main_form_fields::op`, `hud_direct::main_form`, `hud_views::main_form`, `main_form_toolkit` and `mouse_mode` answer it. The mouse modes in `input/` and the chat (`iced_ui/hud_chat.rs`) use the same trait. The command buttons' live host calls it through one private function, `form` in `status_button_ffi.rs`.
+2. Done: the main form, the mouse modes and the chat.
 3. `hud_views::ui_message_manager`, `ui_game`, `select_units` and `command_units`. Their callers are in `ui_runtime` and `ui_host`.
 4. Done on `rust-ops3`: the game's actions. See the [third round](#third-round-the-games-actions).
 
@@ -110,7 +121,7 @@ The other matches in `hud` are the golden tests' own numbered hosts. They stay a
 | --- | ---: | ---: |
 | `editor` | 46 | 16 |
 | `gamecpp/editor*` | 1 | 0 |
-| `hud` | 92 | 75 |
+| `hud` | 92 | 56 |
 | `commands` | 12 | 12 |
 
 The census patterns, base `6fbcf56c75` to this branch:

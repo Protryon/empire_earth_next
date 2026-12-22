@@ -100,9 +100,9 @@ pub(crate) fn set_blinking<C: Cpp + ?Sized>(c: &mut C, blinking: bool) {
     let form = c.sci_main_form();
     c.sci_set_info_blinking(form, blinking);
     if form != 0 {
-        c.hud_blink(EE_SCREENS_MF_CTL_BRIEFING as u32, blinking);
-        c.hud_visible(EE_SCREENS_MF_CTL_BRIEFING_ALERT as u32, blinking);
-        c.hud_blink(EE_SCREENS_MF_CTL_BRIEFING_ALERT as u32, blinking);
+        c.hud_blink(EE_SCREENS_MF_CTL_BRIEFING, blinking);
+        c.hud_visible(EE_SCREENS_MF_CTL_BRIEFING_ALERT, blinking);
+        c.hud_blink(EE_SCREENS_MF_CTL_BRIEFING_ALERT, blinking);
     }
 }
 

@@ -1,7 +1,7 @@
 //! GX: the subset of DirectDraw 7 and Direct3D 7 the old UI's 2D, the present and the last D3D draws (the effects'
 //! screen lines) still go through, on wgpu, until R4 deletes it (docs/progress/renderer-simplification-plan.md).
 //!
-//! Layout: `abi` (the descriptions and constants), `format`/`keys`/`uniform`/`modes`/`surface`/`stats`/`shaders` (pure
+//! Layout: `abi` (the descriptions and constants), `format`/`keys`/`uniform`/`modes`/`surface`/`shaders` (pure
 //! logic, unit tested against golden values from the C++), `gx`/`device`/`directdraw` (the object model over a `Backend`
 //! and a `Platform`, tested against fakes), `gpu` (the wgpu `Backend`, thin, on the device `renderer::gpu` chooses;
 //! device tests skip when no adapter is reachable), `plat` (the real `Platform`) and `ffi` (the objects by typed id
@@ -34,8 +34,6 @@ pub mod modes;
 pub mod plat;
 /// cbindgen:ignore
 pub mod shaders;
-/// cbindgen:ignore
-pub mod stats;
 /// cbindgen:ignore
 pub mod surface;
 /// cbindgen:ignore

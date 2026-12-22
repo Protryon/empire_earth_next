@@ -181,7 +181,7 @@ impl ActionReads<'_> {
                 .host
                 .inspect_target(
                     |t| {
-                        t.inspect_class(|world, unit, _, _| {
+                        t.inspect_class(|world, unit, _| {
                             Some(world.units().handle_of_opt(unit.complex_fields().mNextPart))
                         })
                     },
@@ -311,7 +311,7 @@ impl ActionReads<'_> {
             let Some(request) = self.host.inspect_target(
                 |order| {
                     let exiting =
-                        order.inspect_class(|_, u, _, _| Some(u.complex_fields().mExitingUnitID)).unwrap_or_default();
+                        order.inspect_class(|_, u, _| Some(u.complex_fields().mExitingUnitID)).unwrap_or_default();
                     (exiting != -1).then(|| order.unit().and_then(|u| takeoff(order.world, u)))
                 },
                 sim_world,

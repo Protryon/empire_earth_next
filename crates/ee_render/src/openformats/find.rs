@@ -175,8 +175,9 @@ impl<H: OpenFormatHost> GraphicDefinitions<H> {
     }
 }
 
-/// A texture on the path: `<name>.png` and its further frames `<name>@1.png`, ... (up to the first missing one),
-/// decoded. A frame that does not decode is reported under the first file's name.
+/// A texture on the path: `<name>.png` and its further frames `<name>@1.png`, ... (up to the first that is
+/// missing or empty: a mod's picture ends its frames with an empty file, so that those of a longer one behind it on
+/// the path do not follow), decoded. A frame that does not decode is reported under the first file's name.
 pub fn find_texture<H: OpenFormatHost>(host: &H, name: &[u8]) -> Result<PngTexture, FindError> {
     let mut first = name.to_vec();
     first.extend_from_slice(b".png");
@@ -185,7 +186,7 @@ pub fn find_texture<H: OpenFormatHost>(host: &H, name: &[u8]) -> Result<PngTextu
     for i in 1u32.. {
         let mut file = name.to_vec();
         file.extend_from_slice(format!("@{i}.png").as_bytes());
-        let Some(frame) = host.read(&file) else { break };
+        let Some(frame) = host.read(&file).filter(|f| !f.is_empty()) else { break };
         frames.push(frame);
     }
     let slices: Vec<&[u8]> = frames.iter().map(|f| f.as_slice()).collect();

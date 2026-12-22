@@ -486,7 +486,7 @@ pub fn fill_unit_fields<H: FillHost>(
 
 /// `UMFloor`: rounded to nearest (as fld/fistp), then down when above.
 fn um_floor(value: f32) -> i32 {
-    let mut r = value.round_ties_even() as i32;
+    let mut r = ee_base::math::um::rint(value) as i32;
     if r as f32 > value {
         r -= 1;
     }

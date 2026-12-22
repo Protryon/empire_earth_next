@@ -543,7 +543,7 @@ pub fn pursuer_of<H: SrHost + ?Sized>(h: &mut H, unit: u64, sim_world: &crate::W
 /// A melee hit query can resolve a drop through the current goal.
 /// Keep that callback outside the candidate read.
 enum ScreenCheck {
-    NearOld(crate::combat::cg_query::Measurement),
+    NearOld(crate::combat::cg_query::Measurement<6>),
     Melee { unit: u64, hp: i32, range: f32 },
 }
 

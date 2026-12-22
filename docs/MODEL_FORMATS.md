@@ -7,6 +7,10 @@ D9): sections 2 and 3 describe the retail files the importers read, and the load
 install's `Data\data.ssa` and the original game's `Data\data.ssa` (the AoC exe searches both, section 1), parsed end to
 end by `eemodel.py check`.
 
+A mod's `.cem` 2.0 models and `.sst`/`.tga` textures are converted by the game's own importer, not by these tools:
+`ee_models::cem` and `export` write a `.glb` and read it back to compare, `ee_mods::texture` writes PNG (docs/MODS.md).
+The game's 861 models, taken through it as `.cem` and as glTF, came out the same as the Python converter reads them.
+
 Field classes, as in DATA_FORMATS.md: **read** (a reader exists; named after it), **unread** (loaded or skipped, never
 used), **derived** (read, but always equal to a value computed from other fields).
 

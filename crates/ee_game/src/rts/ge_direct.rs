@@ -42,17 +42,6 @@ pub fn raster_restore_all(mut gx: &mut dyn Gx, rasterizer: Option<RasterizerId>,
 pub fn raster_secondary(rasterizer: Option<RasterizerId>, screen: u32) -> Option<SurfaceShell> {
     rs(rasterizer, screen).secondary_surface()
 }
-/// `SetWaitForVSync(inOn, inScreen)`.
-pub fn raster_vsync(rasterizer: Option<RasterizerId>, on: bool, screen: u32) {
-    rs(rasterizer, screen).set_wait_for_vsync(on);
-}
-/// `SetDisplayOverdrawMode` and `SetDisplayNoTextureMode`: empty in the renderer.
-pub fn raster_debug_mode(_rasterizer: Option<RasterizerId>, _on: bool, _screen: u32) {}
-/// `Clear(black, GetViewport(inScreen).GetViewRectangle(), inScreen)`.
-pub fn raster_clear_view(g: &mut ee_render::renderer::system::System, rasterizer: Option<RasterizerId>, screen: u32) {
-    let r = rs(rasterizer, screen).view_rectangle();
-    rs(rasterizer, screen).clear_black_on(&mut g.gx(), &r);
-}
 /// `BeginScene(inSurface, inScreen)`: the graphics' surface is always the screen's secondary one, its target.
 pub fn raster_begin(
     g: &mut ee_render::renderer::system::System,
@@ -97,11 +86,6 @@ pub fn raster_create_surface(
         .with_display(|display| display.create_surface(&mut gx, &mut RawHost, description, &mut surface))
         .expect("screen initialized");
     (result, surface.map(HeldSurface::adopt))
-}
-/// The text lock of the graphics' surface released: the screen's secondary surface, which the graphics draw on.
-pub fn raster_text_unlock(rasterizer: Option<RasterizerId>, screen: u32) {
-    let surface = rs(rasterizer, screen).secondary_surface().expect("the screen's secondary surface");
-    checked(surface).surface().text_unlock();
 }
 /// `GetWidth()` (logical).
 pub fn surf_width(surface: SurfaceShell) -> u32 {

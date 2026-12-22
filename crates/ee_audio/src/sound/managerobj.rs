@@ -374,6 +374,11 @@ pub fn sound_stats() -> bool {
     *ON.get_or_init(|| std::env::var_os("EE_SOUND_STATS").is_some_and(|v| !v.is_empty() && v != "0"))
 }
 
+/// Nobody hears the headless simulation's sounds. Only the statistics need them played.
+pub fn unheard() -> bool {
+    ee_base::plat_core::sim::SIM_MODE.get() != 0 && !sound_stats()
+}
+
 /// The scavenger thread: every second retires finished or silent channels, detaches the samples of silent paused
 /// instances and restarts the loudest paused instances on free channels; the one-shot sounds are updated every turn.
 fn scavenger(m: &Arc<EeSoundManager>) {
