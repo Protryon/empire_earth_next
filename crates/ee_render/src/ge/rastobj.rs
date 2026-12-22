@@ -8,7 +8,6 @@
 //! pins the layout). The viewport inside it is `GeViewport`, `GEViewport`'s mirror, so `GetViewport` still returns a
 //! reference.
 
-use ee_base::ustring::UString;
 use parking_lot::ReentrantMutex;
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -268,7 +267,7 @@ pub struct EeGeRasterizer {
     is_poly_area_profiling: bool,
     is_activated: bool,
     /// `mName`.
-    name: UString,
+    name: String,
     screen_id: u32,
 }
 
@@ -312,7 +311,6 @@ impl EeGeRasterizer {
     /// `GERasterizer(inName)`: the name, initially inactive, culling counter-clockwise, screen 1;
     /// `owner` is its `GERasterizer*`.
     pub fn new(host: &'static dyn RasterizerHost, owner: usize, name: &str) -> Box<Self> {
-        let name = UString::from_str_bytes(name);
         Box::new(EeGeRasterizer {
             host,
             owner,
@@ -321,7 +319,7 @@ impl EeGeRasterizer {
             culling: CULL_CCW,
             is_poly_area_profiling: false,
             is_activated: false,
-            name,
+            name: name.to_owned(),
             screen_id: 1,
         })
     }
@@ -379,7 +377,7 @@ impl EeGeRasterizer {
     }
 
     /// `GetName()`.
-    pub fn name(&self) -> &UString {
+    pub fn name(&self) -> &str {
         &self.name
     }
 

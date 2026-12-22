@@ -249,18 +249,12 @@ mod imp {
                 0
             }
             AppCmd::PrefSetRasterizerName => {
-                rast_on(0).with_name(|name| gobj::set_rasterizer_name(name.bytes()));
+                rast_on(0).with_name(|name| gobj::set_rasterizer_name(name.as_bytes()));
                 0
             }
             AppCmd::RasterizerIsPreferred => {
-                let eq = rast_on(0).with_name(|a| {
-                    let b = gobj::rasterizer_name();
-                    if a.is_allocated() && b.is_allocated() {
-                        a.bytes() == b.bytes()
-                    } else {
-                        !a.is_allocated() && !b.is_allocated()
-                    }
-                });
+                let preferred = gobj::rasterizer_name();
+                let eq = rast_on(0).with_name(|name| name.as_bytes() == preferred.bytes());
                 i64::from(eq)
             }
             AppCmd::RastActivateScreen(graphics, full, format) => {
