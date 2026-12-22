@@ -243,7 +243,7 @@ impl Relocation for OwnedLiveUnit<'_> {
                 }
                 let size = map
                     .unit_regions_ref()
-                    .filter(|_| map.unit_regions_handle() == origin.regions as usize)
+                    .filter(|_| map.unit_regions_id() == origin.regions)
                     .map_or(0, |r| r.size() as i32);
                 Some((
                     within_region(origin.coords, to, size)
