@@ -823,7 +823,7 @@ pub mod game {
             sim_world: &mut crate::World,
         ) {
             let notes = search.collect(sim_world, out);
-            notes.publish();
+            notes.publish(sim_world);
         }
 
         fn view_of<R>(
@@ -1358,7 +1358,7 @@ pub mod game {
                 },
                 sim_world,
             );
-            notes.publish();
+            notes.publish(sim_world);
             farm
         }
         fn can_take(&mut self, target: u32, unit: u32, sim_world: &crate::World) -> bool {

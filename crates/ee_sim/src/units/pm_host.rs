@@ -231,9 +231,9 @@ impl PmHost for Game<'_> {
     fn noting(&mut self) -> bool {
         self.recording.is_some()
     }
-    fn note(&mut self, kind: u32, id: u32, words: &[u32]) {
-        if let Some(owner) = self.recording {
-            owner.unit_notes().state(kind, id, words);
+    fn note(&mut self, kind: u32, id: u32, words: &[u32], sim_world: &crate::World) {
+        if self.recording.is_some() {
+            sim_world.unit_notes().state(kind, id, words);
         }
     }
     fn view(&mut self, obj: u64) -> EeUnitsPmUnit {

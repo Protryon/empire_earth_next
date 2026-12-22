@@ -507,8 +507,6 @@ impl World {
         // Persistent `EeGeModel`s outlive a single game; `CollisionStore` entries are freed individually
         // via `CollisionStore::remove` in `EeGeModel::destroy` rather than cleared here.
         self.unit_diagnostics = Default::default();
-        self.shared.recording.utilities.reset();
-        *self.shared.recording.unit_notes() = Default::default();
         self.logged_selections.clear();
         self.tick_count = 0;
         self.voting = Default::default();

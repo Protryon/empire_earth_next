@@ -83,18 +83,9 @@ impl StatusHost for UnitStep<'_> {
         let second = unit.complex.mU32C;
         let tick_ms = clock_in(world).tick_ms;
         let events = step::camouflage(timer, second, no_vital, tick_ms);
-        st::CamouflageStart {
-            capture: capture.then(|| world.shared.recording.clone()),
-            id,
-            unit_type,
-            timer,
-            second,
-            no_vital,
-            tick_ms,
-            events,
-        }
+        st::CamouflageStart { capture, id, unit_type, timer, second, no_vital, tick_ms, events }
     }
-    fn fade(&mut self, capitol: bool, capture: Option<(&crate::app::capture::Recording, u32)>) {
+    fn fade(&mut self, capitol: bool, capture: Option<u32>) {
         let world = &mut *self.world;
         let unit = self.handle;
         let (status, visible, clock) = world
@@ -110,10 +101,13 @@ impl StatusHost for UnitStep<'_> {
             })
             .unwrap_or_default();
         let (opacity, words) = st::fade_opacity(status, visible, clock);
-        if let Some((recording, id)) = capture {
-            recording.unit_notes().step(st::STEP_CLOAK_FADE, id, &words);
+        if let Some(id) = capture {
+            world.unit_notes().step(st::STEP_CLOAK_FADE, id, &words);
         }
         super::player_rest::CloakChange::Opacity(opacity).apply_in(world.units_mut(), unit);
+    }
+    fn note(&mut self, kind: u32, id: u32, words: &[u32]) {
+        self.world.unit_notes().step(kind, id, words);
     }
     fn cloaked_enemy(&self) -> bool {
         self.key

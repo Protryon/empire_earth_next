@@ -24,7 +24,7 @@ impl UpdateTarget {
 pub(crate) struct ActionEntry {
     target: Option<UpdateTarget>,
     session: std::sync::Weak<crate::world::game_hooks::SharedWorld>,
-    pub(crate) capture: Option<std::sync::Arc<crate::app::capture::Recording>>,
+    pub(crate) capture: bool,
 }
 
 #[cfg(not(test))]
@@ -34,7 +34,7 @@ impl ActionEntry {
         Self {
             target: source.unit().map(UpdateTarget::from_unit),
             session: std::sync::Arc::downgrade(shared),
-            capture: shared.recording.active().then(|| shared.recording.clone()),
+            capture: shared.recording.active(),
         }
     }
 
@@ -48,20 +48,19 @@ impl ActionEntry {
         let target = self.target.expect("a live unit");
         let host = crate::units::unit_queries::ActionQueries { unit: target.unit.handle, class, owner };
         let Some(session) = self.session.upgrade() else { return };
-        let capture = &self.capture;
+        let capture = self.capture;
         action_scope(
             target,
-            |id| {
-                if let Some(owner) = capture {
-                    owner.unit_notes().action_begin(id);
+            sim_world,
+            |id, world| {
+                if capture {
+                    world.unit_notes().action_begin(id);
                 }
             },
-            |_| {
-                sequence.run(host, owner, &session, capture.as_deref(), sim_world);
-            },
-            || {
-                if let Some(owner) = capture {
-                    owner.unit_notes().action_end();
+            |_, world| sequence.run(host, owner, &session, capture, world),
+            |world| {
+                if capture {
+                    world.unit_notes().action_end();
                 }
             },
         );
@@ -71,13 +70,14 @@ impl ActionEntry {
 /// Keep both notes around the entire action, including any early return.
 fn action_scope<R>(
     target: UpdateTarget,
-    begin: impl FnOnce(u32),
-    action: impl FnOnce(UpdateTarget) -> R,
-    end: impl FnOnce(),
+    world: &mut crate::World,
+    begin: impl FnOnce(u32, &crate::World),
+    action: impl FnOnce(UpdateTarget, &mut crate::World) -> R,
+    end: impl FnOnce(&crate::World),
 ) -> R {
-    begin(target.id);
-    let outcome = action(target);
-    end();
+    begin(target.id, world);
+    let outcome = action(target, world);
+    end(world);
     outcome
 }
 
@@ -103,12 +103,13 @@ mod tests {
         let target = UpdateTarget { unit: 32.into(), id: 33, frame: 17 };
         let handled = action_scope(
             target,
-            |id| events.borrow_mut().push(format!("begin {id}")),
-            |UpdateTarget { id, unit, .. }| {
+            &mut crate::World::new(),
+            |id, _| events.borrow_mut().push(format!("begin {id}")),
+            |UpdateTarget { id, unit, .. }, _| {
                 events.borrow_mut().push(format!("action {id} {}", unit.handle));
                 false
             },
-            || events.borrow_mut().push("end".to_owned()),
+            |_| events.borrow_mut().push("end".to_owned()),
         );
         assert!(!handled);
         assert_eq!(events.into_inner(), ["begin 33", "action 33 32", "end"]);

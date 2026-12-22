@@ -218,7 +218,6 @@ fn sound_kind(k: u64) -> SoundKind {
 /// releasing the world, then run priest visibility after the Doppler note.
 pub(crate) struct SpatialSound {
     sounds: std::sync::Arc<super::audio::Sounds>,
-    recording: std::sync::Arc<crate::app::capture::Recording>,
     point: [f32; 3],
     camera: Option<[f32; 3]>,
     motion: Option<Motion>,
@@ -276,32 +275,26 @@ impl SpatialSound {
             }
             _ => None,
         };
-        Self {
-            sounds: world.shared.sounds.clone(),
-            recording: world.shared.recording.clone(),
-            point,
-            camera,
-            motion,
-            visibility,
-        }
+        Self { sounds: world.shared.sounds.clone(), point, camera, motion, visibility }
     }
 
     pub(crate) fn parameters(self, world: &crate::World, sound: u64) -> [f32; 3] {
-        let mut params = self.render(&world.camera, sound);
+        let mut params = self.render(world, sound);
         if self.visibility.is_some_and(|unit| !crate::combat::leaves::seen_by_in(world, unit, None, true)) {
             params[0] = 0.;
         }
         params
     }
 
-    fn render(&self, view: &crate::world::camera_targets::CameraView, sound: u64) -> [f32; 3] {
-        use super::uu_note::{Note, Session};
+    fn render(&self, world: &crate::World, sound: u64) -> [f32; 3] {
         let volume = if sound == 0 { 1. } else { self.sounds.volume(sound) };
-        let [volume, pan, mut pitch] =
-            super::audio::project_audio(view, &self.recording, self.camera, volume, self.point);
+        let [volume, pan, mut pitch] = super::audio::project_audio(&world.camera, self.camera, volume, self.point);
         if let Some(motion) = &self.motion {
-            let n = Note::for_session(83, motion.noted_id.map(|_| Session::borrowed(&self.recording)));
-            n.i(motion.noted_id.unwrap_or(-2)).f(volume).f(pitch);
+            let n = motion.noted_id.map(|id| {
+                let n = super::uu_note::Note::begin(world, 83);
+                n.i(id).f(volume).f(pitch);
+                n
+            });
             if let Some(p) = super::uu_world::doppler_pitch(
                 volume,
                 motion.velocity,
@@ -310,7 +303,9 @@ impl SpatialSound {
             ) {
                 pitch = p;
             }
-            n.f(pitch);
+            if let Some(n) = n {
+                n.f(pitch);
+            }
         }
         [volume, pan, pitch]
     }
@@ -381,25 +376,31 @@ pub(super) fn adjust_population(world: &mut crate::World, unit: u64, cargo: u64,
 /// Building captures start before the first edit. Keep them alive through
 /// final releases and ambient kills, then read the resulting tile chains.
 struct FootprintNote {
-    note: super::uu_note::Note<'static>,
+    note: super::uu_note::OpenNote,
     at: [i32; 2],
     size: Option<i64>,
 }
 
 impl FootprintNote {
     fn begin(world: &crate::World, unit: u64, tag: u32) -> (super::uu::UuView, Self) {
-        use super::uu_note::{Note, Session};
         let record = super::uu::UuView(super::uu::unit_record(world, unit));
-        let note = Note::for_session(tag, Some(Session::from_world(world)));
+        let note = super::uu_note::Note::begin(world, tag);
         note.i(if record.obj() == 0 { -2 } else { i64::from(record.id()) });
         let size = record.0.class_fields.as_ref().map(|class| i64::from(class.mTileSize));
-        (record, Self { note, at: [record.tile_x(), record.tile_y()], size })
+        (record, Self { note: note.pause(), at: [record.tile_x(), record.tile_y()], size })
     }
 
-    fn finish(&self, world: &crate::World) {
+    /// Note the occupants of the footprint. The call stays open.
+    fn footprint(self, world: &crate::World) -> Self {
+        let note = self.note.resume(world);
         if let Some(size) = self.size {
-            self.note.foot(world, self.at[0].into(), self.at[1].into(), size);
+            note.foot(self.at[0].into(), self.at[1].into(), size);
         }
+        Self { note: note.pause(), ..self }
+    }
+
+    fn end(self, world: &crate::World) {
+        drop(self.note.resume(world));
     }
 }
 
@@ -502,7 +503,7 @@ pub(super) fn add_to_tiles(world: &mut crate::World, actor: super::unit_queries:
     let result = begin_tiles(world, actor, true, &mut capture);
     debug_assert!(matches!(result, TileWork::Done));
     if let Some(note) = capture {
-        note.finish(world);
+        note.footprint(world).end(world);
     }
 }
 
@@ -580,7 +581,7 @@ pub mod game {
     pub(in crate::units) fn stage_region(world: &mut crate::World, class: Option<UnitClassHandle>, unit: u64) {
         if let Some((record, note)) = begin_region(world, class, unit, true) {
             crate::units::uu_world::BuildingClearance::register(world, record, true);
-            note.finish(world);
+            note.footprint(world).end(world);
         }
     }
 
@@ -621,20 +622,22 @@ pub mod game {
                         state = begin_region(world, class, unit, add)
                             .map(|(record, note)| (note, BuildingClearance::begin(world, record, add)));
                     }
-                    if let Some((note, scan)) = state.as_mut() {
+                    if let Some((_, scan)) = state.as_mut() {
                         if let Some(ambient) = scan.as_mut().and_then(|s| s.next_removal(world)) {
                             return Boundary::Kill(ambient);
                         }
-                        if add {
-                            note.finish(world);
-                        }
                     }
+                    // The influence change belongs to the noted call.
+                    let note = state.take().map(|(note, _)| if add { note.footprint(world) } else { note });
                     if !matches!(change, InfluenceChange::Remove)
                         || crate::units::rec::unit_and_class_in(world, unit)
                             .and_then(|(_, c)| c)
                             .is_some_and(|c| c.fields.mInfluence != 0)
                     {
                         change.apply_in(world, unit);
+                    }
+                    if let Some(note) = note {
+                        note.end(world);
                     }
                     return Boundary::Done(None);
                 }
@@ -647,8 +650,8 @@ pub mod game {
                 };
                 match work {
                     TileWork::Done => {
-                        if let Some(note) = &capture {
-                            note.finish(world);
+                        if let Some(note) = capture.take() {
+                            note.footprint(world).end(world);
                         }
                         Boundary::Done(remaining_region(world, unit))
                     }

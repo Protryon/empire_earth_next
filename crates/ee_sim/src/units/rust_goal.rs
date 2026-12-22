@@ -1175,12 +1175,12 @@ impl ExploreHost for OpHost<'_> {
         search: &mut super::explore::Explore,
         sim_world: &mut crate::World,
     ) -> super::explore::RingOutcome {
-        let Some((rings, recording, shuffle)) = read_unit_for(
+        let Some((rings, shuffle)) = read_unit_for(
             self.owner,
             unit,
             |w, u| {
                 let rings = search.rings_in(w, u)?;
-                Some((rings, w.shared.recording.clone(), w.gameplay_shuffle()))
+                Some((rings, w.gameplay_shuffle()))
             },
             sim_world,
         ) else {
@@ -1193,7 +1193,7 @@ impl ExploreHost for OpHost<'_> {
             |host, (x, y), ring, sim_world| {
                 // Capture the ring before shuffling. Later rings retain the initial
                 // session even if a path check or draw observer reenters.
-                let mut tiles: Vec<_> = crate::units::uu_direct::square_ring_tiles(&recording, x, y, ring)
+                let mut tiles: Vec<_> = crate::units::uu_direct::square_ring_tiles(sim_world, x, y, ring)
                     .into_iter()
                     .map(|t| (t[0], t[1]))
                     .collect();
@@ -1274,7 +1274,7 @@ impl ExploreHost for OpHost<'_> {
         )?;
         if let Some(lighthouse) = lighthouse {
             #[cfg(not(test))]
-            let lighthouse = lighthouse.record() > 0;
+            let lighthouse = lighthouse.record(sim_world) > 0;
             search.lighthouse(lighthouse);
         }
         Some(search)
@@ -2679,7 +2679,7 @@ impl crate::units::gather_world::GatherWorldHost for OpHost<'_> {
     fn choose_farm(&mut self, search: super::gather_world::FarmChoice, sim_world: &mut crate::World) -> Option<u64> {
         use super::goal_obj::GoalMutation;
         let (target, notes) = search.commit_for(self.owner, sim_world);
-        notes.publish();
+        notes.publish(sim_world);
         target
     }
     fn find_mine(

@@ -175,7 +175,7 @@ pub(super) fn center_tile(
     main: u32,
     resolve: impl Fn(u32) -> Option<(Tile, i32)>,
     free: impl Fn(Tile) -> bool,
-    recording: Option<&crate::app::capture::Recording>,
+    noted: Option<&crate::World>,
 ) -> Option<Tile> {
     let mut tiles = Vec::new();
     if units.len() > 1 {
@@ -186,45 +186,39 @@ pub(super) fn center_tile(
         }
         let center = bounds.center();
         let radius = ((bounds.right - bounds.left) / 2).max(5) as u32;
-        center_radius(recording, center, radius, true, &mut tiles);
+        center_radius(noted, center, radius, true, &mut tiles);
         let keys = tiles.iter().map(|&t| distance_squared(t, center)).collect::<Vec<_>>();
         let order = super::place_world::sort_order(&keys);
         tiles = order.into_iter().map(|k| tiles[k as usize]).collect();
     } else {
         let (tile, size) = resolve(units.first().copied().unwrap_or(main))?;
-        block_ring(recording, tile, size, &mut tiles);
+        block_ring(noted, tile, size, &mut tiles);
     }
     tiles.iter().copied().find(|&t| free(t)).or_else(|| tiles.first().copied())
 }
 
-pub(super) fn block_ring(
-    recording: Option<&crate::app::capture::Recording>,
-    [x, y]: Tile,
-    size: i32,
-    tiles: &mut Vec<Tile>,
-) {
-    use crate::units::uu_note::{Note, Session};
+pub(super) fn block_ring(noted: Option<&crate::World>, [x, y]: Tile, size: i32, tiles: &mut Vec<Tile>) {
     let ring = super::place_host::square_block_ring_all(x, y, size);
-    if let Some(recording) = recording {
-        let n = Note::for_session(22, Some(Session::borrowed(recording)));
+    if let Some(world) = noted {
+        let n = crate::units::uu_note::Note::begin(world, 22);
         n.i(1).i(x.into()).i(y.into()).i(size.into()).b(false).t(tiles).t(&ring);
     }
     *tiles = ring;
 }
 
 pub(super) fn center_radius(
-    recording: Option<&crate::app::capture::Recording>,
+    noted: Option<&crate::World>,
     [x, y]: Tile,
     radius: u32,
     inclusive: bool,
     tiles: &mut Vec<Tile>,
 ) {
     #[cfg(not(test))]
-    if let Some(recording) = recording {
-        return crate::units::uu_ffi::tiles_in_radius(recording, x, y, radius, inclusive, tiles);
+    if let Some(world) = noted {
+        return crate::units::uu_ffi::tiles_in_radius(world, x, y, radius, inclusive, tiles);
     }
     #[cfg(test)]
-    assert!(recording.is_none());
+    assert!(noted.is_none());
     crate::units::uu_tiles::tiles_in_radius(x, y, radius, inclusive, tiles);
 }
 

@@ -696,7 +696,7 @@ fn the_timers_step_and_note_while_capturing() {
     expected.step(6, 42, &[3950, 3, 100, 50, 2]);
     TimerStep::HealSearch(500.0).apply_in(&mut w, handle, true).unwrap();
     expected.step(3, 42, &[1.5f32.to_bits(), 500.0f32.to_bits(), 1, 1.0f32.to_bits()]);
-    assert_eq!(w.shared.recording.unit_notes().commit(2), expected.commit(2));
+    assert_eq!(w.unit_notes().commit(2), expected.commit(2));
     let unit = w.units().get(id).unwrap();
     assert_eq!(unit.complex.mReloadTimer, 150);
     assert_eq!(unit.complex.mTargetSearchTimer, 0);
@@ -714,7 +714,7 @@ fn combat_timers_count_down_and_capture_in_order() {
     unit.complex.mTargetSearchTimer = 180;
     let (id, handle) = w.units_mut().insert(unit, false);
     TimerStep::Combat(0).apply_in(&mut w, handle, false).unwrap();
-    assert_eq!(w.shared.recording.unit_notes().commit(7), crate::units::notes::Notes::default().commit(7));
+    assert_eq!(w.unit_notes().commit(7), crate::units::notes::Notes::default().commit(7));
     assert_eq!(TimerStep::Combat(50).apply_in(&mut w, 0, true), None);
     TimerStep::Combat(50).apply_in(&mut w, handle, true).unwrap();
     let unit = w.units().get(id).unwrap();
@@ -722,7 +722,7 @@ fn combat_timers_count_down_and_capture_in_order() {
     let mut expected = crate::units::notes::Notes::default();
     expected.step(1, 21, &[25, 50, 1, 0]);
     expected.step(2, 21, &[180, 50, 1, 130]);
-    assert_eq!(w.shared.recording.unit_notes().commit(7), expected.commit(7));
+    assert_eq!(w.unit_notes().commit(7), expected.commit(7));
 }
 
 #[test]

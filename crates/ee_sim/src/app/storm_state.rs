@@ -164,14 +164,14 @@ impl StormState {
         self.tiles.len()
     }
 
-    pub(crate) fn candidate(&self, recording: &Recording, index: usize) -> [i32; 2] {
+    pub(crate) fn candidate(&self, world: &crate::World, index: usize) -> [i32; 2] {
         use crate::units::uu_note::{tile_direction, tile_in_direction};
         let [x, y] = self.tiles[index];
         let [cx, cy] = self.center;
         let to = self.path.last().copied().unwrap_or(self.route.goal);
         let target = (to[0].wrapping_add(x.wrapping_sub(cx)), to[1].wrapping_add(y.wrapping_sub(cy)));
-        let direction = tile_direction(recording, (x, y), target);
-        tile_in_direction(recording, x, y, direction, 1)
+        let direction = tile_direction(world, (x, y), target);
+        tile_in_direction(world, x, y, direction, 1)
     }
 
     /// Each recorded tile pair can replace the published map. With no
@@ -189,7 +189,7 @@ impl StormState {
             if recording.active() {
                 return StormAction::Tile(index);
             }
-            at = self.candidate(recording, index);
+            at = self.candidate(world, index);
         }
         self.recenter(self.center);
         StormAction::Draw { moved: true }
@@ -215,6 +215,7 @@ impl StormState {
     /// need a world. Only clipping consults the map after the candidate.
     pub(crate) fn prepare_step(
         &mut self,
+        world: &crate::World,
         time: u32,
         recording: &Recording,
     ) -> std::ops::ControlFlow<StormAction, StormInput> {
@@ -227,7 +228,7 @@ impl StormState {
                 if recording.active() {
                     Break(StormAction::Tile(index))
                 } else {
-                    Continue(StormInput::Clip { index, at: self.candidate(recording, index) })
+                    Continue(StormInput::Clip { index, at: self.candidate(world, index) })
                 }
             }
             4 => Break(StormAction::Draw { moved: false }),

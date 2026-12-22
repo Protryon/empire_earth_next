@@ -327,7 +327,6 @@ pub(super) fn bounded_kind(domains: u8) -> i32 {
 pub struct Escape {
     direction: i32,
     distance: i32,
-    recording: std::sync::Arc<crate::app::capture::Recording>,
 }
 
 impl Escape {
@@ -339,15 +338,14 @@ impl Escape {
         enemy: u64,
         sim_world: &mut crate::World,
     ) -> Option<Self> {
-        use super::uu_note::{tile_direction, Note, Session};
+        use super::uu_note::{tile_direction, Note};
         use crate::world::game_hooks::GameplayPair;
         let turn = |world: &mut crate::World, distance, spread: bool| {
             let tile = |handle| super::rec::unit_in(world, handle).map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY));
-            let recording = world.shared.recording.clone();
-            let direction = tile_direction(&recording, tile(unit), tile(enemy));
-            let note = Note::for_session(32, Some(Session::from_world(world)));
+            let direction = tile_direction(world, tile(unit), tile(enemy));
+            let note = Note::begin(world, 32);
             note.i(direction.into()).i(i64::from(spread));
-            (Self { direction, distance, recording }, spread, note, GameplayPair::begin(world))
+            (Self { direction, distance }, spread, note.pause(), GameplayPair::begin(world))
         };
         let distance = |draw| ee_base::random::RandomStream::integer_from_draw(draw, 1, 2);
         use crate::world::game_hooks::DrawStep::{Done, Wait};
@@ -370,7 +368,7 @@ impl Escape {
             sim_world,
         )?;
         escape.direction = super::uu::turn_away(draws.finish(owner, sim_world)?, escape.direction, i32::from(spread));
-        note.i(escape.direction.into());
+        note.resume(sim_world).i(escape.direction.into());
         Some(escape)
     }
 }
@@ -429,11 +427,11 @@ pub trait MoveHost {
     ) -> Vec<Tile>;
     fn move_in_direction(
         &mut self,
-        recording: &crate::app::capture::Recording,
         x: f32,
         y: f32,
         direction: i32,
         distance: i32,
+        sim_world: &crate::World,
     ) -> [f32; 2];
     fn pursuer_of(&mut self, unit: u64, sim_world: &crate::World) -> u64;
     /// the unit's `mGoalState`, `mActiveGoal`, `mBlockingUnit`, `mLastAttacker` (released and cleared by
@@ -1226,12 +1224,12 @@ fn flee_from<H: MoveHost + ?Sized>(
     old_goal: Option<GoalId>,
     sim_world: &mut crate::World,
 ) -> Option<()> {
-    let Escape { mut direction, distance, recording } = h.escape(unit, enemy, sim_world)?;
+    let Escape { mut direction, distance } = h.escape(unit, enemy, sim_world)?;
     let mut count = 0;
     let mut destination;
     loop {
         let here = h.unit(unit, sim_world).location;
-        destination = h.move_in_direction(&recording, here[0], here[1], direction, distance);
+        destination = h.move_in_direction(here[0], here[1], direction, distance, sim_world);
         direction = direction.wrapping_add(1) % 8;
         count += 1;
         if count > 7 {

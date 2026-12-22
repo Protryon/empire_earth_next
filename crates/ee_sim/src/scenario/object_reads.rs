@@ -55,9 +55,7 @@ pub(super) fn tiles(
     sim_world: &crate::World,
 ) -> Vec<(i32, i32)> {
     let list = match op {
-        TileQuery::Side(a, b, c) => {
-            crate::units::uu_direct::square_ring(scene.recording.expect("live scenario recording"), a, b, c, c, true)
-        }
+        TileQuery::Side(a, b, c) => crate::units::uu_direct::square_ring(sim_world, a, b, c, c, true),
         TileQuery::Corner(a, b, c) => {
             crate::units::uu_direct::ring_corners(scene.owner(), 0, a, b, c, c, true, sim_world)
         }
@@ -66,12 +64,7 @@ pub(super) fn tiles(
             // The live entry adds the capture note before invoking the geometry query.
 
             #[cfg(not(test))]
-            crate::units::uu_ffi::tiles_near_point_recorded(
-                scene.recording.expect("live scenario recording"),
-                [a as f32, b as f32, 0.0],
-                distance,
-                &mut list,
-            );
+            crate::units::uu_ffi::tiles_near_point_recorded(sim_world, [a as f32, b as f32, 0.0], distance, &mut list);
             #[cfg(test)]
             crate::units::uu_tiles::tiles_near_point(a as f32, b as f32, distance, &mut list);
             list
