@@ -261,55 +261,47 @@ pub fn face_toward_square<H: CuMoreHost + ?Sized>(
     h.face(unit, transform, yaw, sim_world);
 }
 
-/// `FaceTarget` for a unit that turns on its own tile, as a worker does every tick: the new location. Its tile, its
-/// contacts and its height then stay as they are, so only the matrix changes. `None` when the full placement has to
-/// decide: on another tile, or for a walking or swimming unit, whose animation it may switch.
-#[cfg(not(test))]
-fn turned_in_place(world: &crate::World, unit: &crate::world::Unit, target: u64) -> Option<[[f32; 4]; 4]> {
-    let target = world.units().get_by_handle(target)?;
-    let class = target.unit.mUnitClass.and_then(|id| world.class(id));
-    let point = match class.map_or(0, |c| c.fields.mTileSize as i32) {
-        size if size > 1 => {
-            let half = size as f32 * 0.5;
-            [target.rts.mTileX, target.rts.mTileY].map(|tile| floor(tile as f32 + half) as f32 + 0.5)
-        }
-        _ => {
-            let model = world.units().get(target.unit.mComplexUnit?)?;
-            let graphic = super::uu_body::linked_graphic(world, target, class).raw() as u64;
-            let at = match world.shared.graphics.top_point(graphic) {
-                Some([x, y, z]) => {
-                    let scale = model.physical_model.scale;
-                    let top = ee_base::math::types::Ge3DPoint::new(x * scale, y * scale, z);
-                    model.physical_model.location.apply_point(top)
-                }
-                None => {
-                    let m = &model.physical_model.location.m;
-                    ee_base::math::types::Ge3DPoint::new(m[0][3], m[1][3], m[2][3])
-                }
-            };
-            [at.x, at.y]
-        }
-    };
-    let mut transform = unit.physical_model.location;
-    let at = [transform.m[0][3], transform.m[1][3]];
+/// `FaceTarget` for a unit that turns on its own tile, as a worker does every tick: the way to the target. The full
+/// placement keeps the unit's own x, y and height too, whatever the ground does, and touches its tile, contacts and
+/// path only on a change of tile, so only the rotation changes. `None` when that placement has to decide: on another
+/// tile, or for a walking or swimming unit, whose animation it switches by the water there.
+fn turn_in_place(world: &crate::World, unit: &crate::world::Unit, target: u64) -> Option<[f32; 2]> {
+    let at = [0, 1].map(|axis: usize| unit.physical_model.location.m[axis][3]);
     if at.map(floor) != [unit.rts.mTileX, unit.rts.mTileY] {
         return None;
     }
     if matches!(i64::from(unit.complex.mAnimation), super::cu_world::ANIMATION_WALK | super::cu_world::ANIMATION_SWIM) {
         return None;
     }
-    let yaw = um_arctan2(-(point[0] - at[0]), point[1] - at[1]);
-    transform.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
-    Some(transform.m)
+    let target = world.units().get_by_handle(target)?;
+    let class = target.unit.mUnitClass.and_then(|id| world.class(id));
+    let tile = [target.rts.mTileX, target.rts.mTileY].map(|tile| tile as f32);
+    let size = class.map_or(0, |c| c.fields.mTileSize as i32);
+    let point = if size > 1 {
+        tile.map(|corner| floor(corner + size as f32 * 0.5) as f32 + 0.5)
+    } else if let Some(part) = target.unit.mComplexUnit {
+        let model = &world.units().get(part)?.physical_model;
+        let graphic = super::uu_body::linked_graphic(world, target, class).raw() as u64;
+        match world.shared.graphics.top_point(graphic) {
+            Some([x, y, z]) => {
+                let top = ee_base::math::types::Ge3DPoint::new(x * model.scale, y * model.scale, z);
+                let top = model.location.apply_point(top);
+                [top.x, top.y]
+            }
+            None => [model.location.m[0][3], model.location.m[1][3]],
+        }
+    } else {
+        tile.map(|corner| corner + 0.5)
+    };
+    Some([point[0] - at[0], point[1] - at[1]])
 }
 
 /// `FaceTarget(target)`: a large target's footprint centre, else its scaled top point (or its position).
 pub fn face_target<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, target: u64, sim_world: &mut crate::World) {
-    #[cfg(not(test))]
     if let Some(id) = sim_world.units().id_of_handle(unit) {
-        let turned = sim_world.units().get(id).and_then(|u| turned_in_place(sim_world, u, target));
-        if let (Some(m), Some(unit)) = (turned, sim_world.units_mut().get_mut(id)) {
-            unit.physical_model.location.m = m;
+        let way = sim_world.units().get(id).and_then(|u| turn_in_place(sim_world, u, target));
+        if let (Some(way), Some(unit)) = (way, sim_world.units_mut().get_mut(id)) {
+            unit.turn(way);
             return;
         }
     }
