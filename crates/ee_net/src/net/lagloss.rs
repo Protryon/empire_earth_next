@@ -136,8 +136,9 @@ impl<H: QHost> LagLoss<H> {
         self.new_event(&self.thread_exit);
         self.new_event(&self.thread_started);
         self.new_event(&self.thread_finished);
-        let me = Arc::clone(self);
-        self.thread.put(self.host.thread_new(THREAD_LAG, Box::new(move || me.lag_thread())));
+        let (me, lost) = (Arc::clone(self), Arc::clone(self));
+        let lost = move || [&lost.thread_started, &lost.thread_finished].into_iter().for_each(|e| e.set(&lost.host));
+        self.thread.put(self.host.thread_new(THREAD_LAG, thread_body(move || me.lag_thread(), lost)));
         self.thread_started.wait(&self.host, WAIT_INFINITE);
         self.thread.with(|t| self.host.thread_name(t, "CommLagLoss"));
     }

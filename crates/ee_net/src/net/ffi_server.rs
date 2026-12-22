@@ -760,6 +760,7 @@ mod tests {
     use crate::net::ffi::tests::{io, Call as QueueCall, Log as QueueLog};
     use crate::net::protocol::tests::unused_plugin;
     use crate::net::server::MsgFlag;
+    use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
     use std::sync::Mutex;
 
     /// One typed call the server or its message manager made on the game.
@@ -796,12 +797,14 @@ mod tests {
     }
 
     /// Logs every call in order; each answer is derived from the call so a wrong forward shows.
+    /// While the flag is set, the next call panics (and clears it).
     #[derive(Default)]
-    struct Log(Mutex<Vec<Call>>);
+    struct Log(Mutex<Vec<Call>>, AtomicBool);
 
     impl Log {
         fn push(&self, call: Call) {
             self.0.lock().unwrap().push(call);
+            assert!(!self.1.swap(false, SeqCst), "this call dies");
         }
     }
 
@@ -923,7 +926,7 @@ mod tests {
         (h, log, queue)
     }
 
-    fn server_on(plugin: &Arc<Plugin>, network: Option<NetworkGame>) -> ServerHandle {
+    fn server_on(plugin: &Arc<Plugin>, network: Option<NetworkGame>, services: Arc<Log>) -> ServerHandle {
         let args = EeNetSvArgs {
             max_players: 16,
             default_send_interval: 0x15e,
@@ -939,7 +942,7 @@ mod tests {
             name: b"game".to_vec(),
             network,
         };
-        let (services, queue) = (Arc::new(Log::default()), Arc::new(QueueLog::default()));
+        let queue = Arc::new(QueueLog::default());
         ServerHandle::new(plugin.clone(), Box::new(services), Box::new(queue), io(), &args, Arc::new(Comms::new(0)))
     }
 
@@ -951,15 +954,32 @@ mod tests {
         let sockets = crate::net::tokio_host::TokioHost::with_port_offset(runtime.net_handle(), offset);
         let plugin: Arc<Plugin> = Arc::new(plugin::Tcp::new(Box::new(sockets)));
 
-        let network = server_on(&plugin, Some(NetworkGame { announce: false, adapter: 0 }));
+        let network = server_on(&plugin, Some(NetworkGame { announce: false, adapter: 0 }), Arc::default());
         assert_eq!(network.get(EeNetSvGet::GameWasPublished), Some(0), "the port is taken");
         network.free();
 
-        let local = server_on(&plugin, None);
+        let local = server_on(&plugin, None, Arc::default());
         assert_eq!(local.get(EeNetSvGet::GameWasPublished), Some(1));
         assert_eq!(local.start_threads(), Ok(()));
         assert_eq!(local.stop_threads(), Ok(()));
         local.free();
+    }
+
+    /// The stop waited for the thread's last word, which one that panicked never gave.
+    #[test]
+    fn a_server_stops_although_one_of_its_threads_died() {
+        let log = Arc::new(Log::default());
+        let server = server_on(&unused_plugin(), None, log.clone());
+        assert_eq!(server.start_threads(), Ok(()));
+        log.1.store(true, SeqCst);
+        server.set_event(EeNetSvEvent::StartGame).unwrap();
+        let patience = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while log.1.load(SeqCst) {
+            assert!(std::time::Instant::now() < patience, "a tick of the running game asks the game");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(server.stop_threads(), Ok(()));
+        server.free();
     }
 
     /// Every call on a freed server's handle: reads `None`, operations [`NetError::Gone`], nothing done.
