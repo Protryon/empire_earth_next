@@ -1904,8 +1904,6 @@ shims! {
     fn uim_delete_error_data(data: usize) = ui14a_direct::uim_delete_error_data;
     fn uim_post_event(event: EventKey) = es_direct::post_event;
     @sim_world: &mut ee_sim::World; fn uim_select_tab(tab: u8, b: i64) = ui15a_direct::uim_select_tab;
-    fn uim_motd(a: usize, b: usize) = str_direct::uim_motd;
-    fn uim_delete_wstring(text: usize) = ui_make::uim_delete_wstring;
     // EEUserInterface.cpp's game host (ui_game_calls.rs)
     @sim_world: &ee_sim::World; fn ug_screen_active(active: bool) = uit_direct::ug_screen_active;
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn ug_path_reset() = ui15a_direct::ug_path_reset;

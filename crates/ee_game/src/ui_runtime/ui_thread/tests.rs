@@ -111,6 +111,10 @@ fn splash_by_id(recorded: Vec<[i64; 5]>) -> Vec<[i64; 5]> {
     out
 }
 
+/// Messages the original answered and nothing posts: the updating flag, the queue's end alone, the message of the day,
+/// the server picker.
+const RETIRED: [u32; 4] = [0x402, 0x431, 0x440, 0x441];
+
 /// `build/sc22/ui/driver.cpp 1 3000 golden`: per message, the new host's ops and answers; the driver checked them
 /// against the original's calls. The play-movie (0x41c) and movie-done (0x41d) messages' ops were taken out when movies
 /// left the game (2026-11-17): nothing posts them, and the thread ignores them. The window events, the `E` lines, are
@@ -123,7 +127,8 @@ fn golden_ui_thread() {
         let mut parts = line.split('|');
         let head: Vec<&str> = parts.next().unwrap().split(' ').collect();
         let rest: Vec<&str> = parts.collect();
-        let mut recorded = ops(&rest);
+        let message: u32 = head[1].parse().unwrap();
+        let mut recorded = if RETIRED.contains(&message) { Vec::new() } else { ops(&rest) };
         if head[1] == "1031" {
             recorded = current_form_compares(recorded);
         }
@@ -131,7 +136,7 @@ fn golden_ui_thread() {
             recorded = splash_by_id(recorded);
         }
         let mut h = Replay { ops: recorded, at: 0, line: k + 1, chat_key: None };
-        handle_message(&mut h, head[1].parse().unwrap(), head[2].parse().unwrap(), head[3].parse().unwrap(), sim_world);
+        handle_message(&mut h, message, head[2].parse().unwrap(), head[3].parse().unwrap(), sim_world);
         if head[1] == "1048" {
             assert_eq!(h.chat_key, Some(head[2].parse().unwrap()));
         }
@@ -149,9 +154,9 @@ fn golden_reaches_every_message() {
         seen.insert(line.split(' ').nth(1).unwrap().parse::<u32>().unwrap());
     }
     for m in [
-        0x12, 0x401, 0x402, 0x403, 0x404, 0x407, 0x408, 0x40a, 0x40b, 0x40c, 0x40d, 0x40e, 0x40f, 0x410, 0x411, 0x412,
-        0x413, 0x414, 0x415, 0x416, 0x417, 0x418, 0x419, 0x41b, 0x41e, 0x41f, 0x420, 0x421, 0x422, 0x424, 0x426, 0x427,
-        0x428, 0x429, 0x430, 0x431, 0x432, 0x435, 0x436, 0x437, 0x438, 0x439, 0x440, 0x441, 0x442, 0x443,
+        0x12, 0x401, 0x403, 0x404, 0x407, 0x408, 0x40a, 0x40b, 0x40c, 0x40d, 0x40e, 0x40f, 0x410, 0x411, 0x412, 0x413,
+        0x414, 0x415, 0x416, 0x417, 0x418, 0x419, 0x41b, 0x41e, 0x41f, 0x420, 0x421, 0x422, 0x424, 0x426, 0x427, 0x428,
+        0x429, 0x430, 0x432, 0x435, 0x436, 0x437, 0x438, 0x439, 0x442, 0x443,
     ] {
         assert!(seen.contains(&m), "message {m:#x} never in the golden");
     }

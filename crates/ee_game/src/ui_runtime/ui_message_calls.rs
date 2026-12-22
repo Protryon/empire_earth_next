@@ -1,8 +1,7 @@
 //! `ee_screenscpp_ui_message`'s cases whole in Rust over one-statement shims (UI lane round 11; the C++ host,
 //! `User Interface Thread/EEUserInterface.cpp`, is gone): the graphics' pause and resume, the
 //! resizes, the screen capture's wait, the error box's callbacks, the information, the icon bar's
-//! update, the rasterizer change, the posted events, the editor's tab, the saved groups, the server choice and the
-//! message of the day. `ui_thread_ffi.rs`' host answers the other ops before these.
+//! update, the rasterizer change, the posted events, the editor's tab and the saved groups. `ui_thread_ffi.rs`' host answers the other ops before these.
 
 use crate::hud::main_form::HudUpdate;
 use crate::ui_host::game_cpp::Cpp;
@@ -93,10 +92,6 @@ pub(crate) fn ui_message<C: Cpp + ?Sized>(
                 sim_world,
             );
         }
-        // The original server picker (form 38) has no sender in the current lobby.
-        EE_SCREENS_UI_OP_SELECT_SERVER => {}
-        EE_SCREENS_UI_OP_MOTD => c.uim_motd(p, b as usize),
-        EE_SCREENS_UI_OP_DELETE_WSTRING => c.uim_delete_wstring(p),
         _ => {}
     }
     0
@@ -134,22 +129,6 @@ mod tests {
         ui_message(&mut fake, &posts, EE_SCREENS_UI_OP_UPDATE_ICON_BAR, 0, 0, 0, sim_world);
         assert!(posts.icon_bar_once());
         assert_eq!(fake.calls(), "uim_has_manager()\nuim_main_form()\nhud_update(8, IconBar)");
-    }
-
-    #[test]
-    fn lobby_announcement_forwards_game_then_system() {
-        let sim_world = &mut ee_sim::World::new();
-        let mut fake = Fake::default();
-        ui_message(&mut fake, &UiPosts::new(None), EE_SCREENS_UI_OP_MOTD, 100, 200, 0, sim_world);
-        assert_eq!(fake.calls(), "uim_motd(100, 200)");
-    }
-
-    #[test]
-    fn retired_server_picker_message_does_not_touch_the_lobby() {
-        let sim_world = &mut ee_sim::World::new();
-        let mut fake = Fake::default();
-        assert_eq!(ui_message(&mut fake, &UiPosts::new(None), EE_SCREENS_UI_OP_SELECT_SERVER, 0, 0, 0, sim_world), 0);
-        assert!(fake.log.is_empty());
     }
 
     #[test]

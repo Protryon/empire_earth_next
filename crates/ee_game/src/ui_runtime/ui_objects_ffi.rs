@@ -142,12 +142,6 @@ pub(crate) fn ui_message(
         }
         EE_SCREENS_UI_OP_MAIN_FORM => ui_objects::main_game_word() as i64,
         EE_SCREENS_UI_OP_EDITOR_FORM => ui_objects::editor_word() as i64,
-        EE_SCREENS_UI_OP_SET_UPDATING => {
-            if let Some(rec) = UI.matching(owner) {
-                rec.mIsUpdating.store(a as u8, Ordering::Release);
-            }
-            0
-        }
         EE_SCREENS_UI_OP_SET_QUITTING => {
             if let Some(rec) = UI.matching(owner) {
                 rec.mIsQuitting.store(true, Ordering::Release);

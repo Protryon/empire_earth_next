@@ -74,8 +74,6 @@ pub const EE_SCREENS_UI_OP_POST_LOAD_GAME: u32 = 21;
 pub const EE_SCREENS_UI_OP_SHOW_EPOCH_NAME: u32 = 22;
 /// The main game form's `UpdateBackgroundMedia(true)`.
 pub const EE_SCREENS_UI_OP_BACKGROUND_MEDIA: u32 = 23;
-/// `this->mIsUpdating = a`.
-pub const EE_SCREENS_UI_OP_SET_UPDATING: u32 = 24;
 /// `this->mIsQuitting = true`.
 pub const EE_SCREENS_UI_OP_SET_QUITTING: u32 = 25;
 /// `this->LoadSavedGame(a)`.
@@ -152,12 +150,6 @@ pub const EE_SCREENS_UI_OP_SELECT_TAB: u32 = 69;
 pub const EE_SCREENS_UI_OP_RESTART: u32 = 70;
 /// The main game form's control a (an `EEUIBSavedGroup`): `Refresh()`.
 pub const EE_SCREENS_UI_OP_SAVED_GROUP: u32 = 71;
-/// `this->OpenSelectServer()`.
-pub const EE_SCREENS_UI_OP_SELECT_SERVER: u32 = 72;
-/// `this->ShowMessageOfTheDay(*a, *b)`.
-pub const EE_SCREENS_UI_OP_MOTD: u32 = 73;
-/// `delete` the wide string a.
-pub const EE_SCREENS_UI_OP_DELETE_WSTRING: u32 = 74;
 /// The lobby's updates: a = 0 `ee_screens_lobby_update_player(b, c)`, 1 `..._update_game_options()`,
 /// 2 `..._show_transfer_progress(b, c)`, 3 `..._update_form()`.
 pub const EE_SCREENS_UI_OP_LOBBY: u32 = 75;
@@ -282,9 +274,6 @@ pub fn handle_message(host: &mut impl UiHost, message: u32, p1: i64, p2: i64, si
             h.o(EE_SCREENS_UI_OP_BACKGROUND_MEDIA, sim_world);
             h.unlock(SCREENS_UI_LOCK_READ, sim_world);
             h.unlock(SCREENS_UI_LOCK_UI, sim_world);
-        }
-        0x402 => {
-            h.a(EE_SCREENS_UI_OP_SET_UPDATING, p1, sim_world);
         }
         // WM_QUIT, kThreadMessageQuit
         0x12 | 0x401 => {
@@ -512,18 +501,6 @@ pub fn handle_message(host: &mut impl UiHost, message: u32, p1: i64, p2: i64, si
             h.unlock(SCREENS_UI_LOCK_READ, sim_world);
             h.unlock(SCREENS_UI_LOCK_UI, sim_world);
         }
-        0x441 => {
-            h.o(EE_SCREENS_UI_OP_SELECT_SERVER, sim_world);
-        }
-        0x440 => {
-            h.ab(EE_SCREENS_UI_OP_MOTD, p1, p2, sim_world);
-            if p1 != 0 {
-                h.a(EE_SCREENS_UI_OP_DELETE_WSTRING, p1, sim_world);
-            }
-            if p2 != 0 {
-                h.a(EE_SCREENS_UI_OP_DELETE_WSTRING, p2, sim_world);
-            }
-        }
         0x41f => {
             h.0.op(EE_SCREENS_UI_OP_CIV_BUILDER, 0, 0, 1, sim_world);
         }
@@ -538,7 +515,7 @@ pub fn handle_message(host: &mut impl UiHost, message: u32, p1: i64, p2: i64, si
             h.0.op(EE_SCREENS_UI_OP_LOBBY, kind, a, b, sim_world);
             h.unlock(SCREENS_UI_LOCK_UI, sim_world);
         }
-        // 0x442 falls into 0x443, which falls into 0x431
+        // 0x442 falls into 0x443
         0x442 => {
             h.ab(EE_SCREENS_UI_OP_LAG, p1 as u16 as i64, (p2 as u32 != 0) as i64, sim_world);
             h.splash_status(p1.wrapping_add(0x14), p2, sim_world);
@@ -546,9 +523,6 @@ pub fn handle_message(host: &mut impl UiHost, message: u32, p1: i64, p2: i64, si
         }
         0x443 => {
             h.splash_status(p1.wrapping_add(0x14), p2, sim_world);
-            h.o(EE_SCREENS_UI_OP_QUEUE_DONE, sim_world);
-        }
-        0x431 => {
             h.o(EE_SCREENS_UI_OP_QUEUE_DONE, sim_world);
         }
         _ => {}
