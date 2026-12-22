@@ -312,9 +312,6 @@ impl Form {
         if let Some(r) = self.view(op, a, b, sim_world) {
             return r;
         }
-        if let Some(m) = crate::hud::hud_sends::screens(op, a, b, c, d) {
-            crate::hud::hud_sends::send(&m);
-        }
         // Unknown toolkit and view requests retain their original zero response.
         0
     }

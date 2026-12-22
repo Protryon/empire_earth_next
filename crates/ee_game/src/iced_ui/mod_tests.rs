@@ -1139,9 +1139,39 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn shift_down(&mut self) -> bool {
             false
         }
-        fn call(&mut self, _op: u32, _a: u32, _b: u32, _c: u32, _d: u32, _sim_world: &mut ee_sim::World) -> u32 {
+        fn player_count(&mut self, _: &ee_sim::World) -> u32 {
             0
         }
+        fn current_player(&mut self, _: &ee_sim::World) -> u32 {
+            0
+        }
+        fn has_player(&mut self, _: &ee_sim::World) -> bool {
+            false
+        }
+        fn teams_locked(&mut self, _: &ee_sim::World) -> bool {
+            false
+        }
+        fn is_multiplayer(&mut self, _: &ee_sim::World) -> bool {
+            false
+        }
+        fn is_server(&mut self, _: &ee_sim::World) -> bool {
+            false
+        }
+        fn event_control(&mut self) -> u32 {
+            0
+        }
+        fn hide(&mut self, _: u32) {}
+        fn checked(&mut self, _: u32) -> bool {
+            false
+        }
+        fn set_checked(&mut self, _: u32, _: bool) {}
+        fn set_toggle_event(&mut self, _: u32, _: u32) {}
+        fn set_click_event(&mut self, _: u32, _: u32) {}
+        fn set_right_click_event(&mut self, _: u32, _: u32) {}
+        fn change_resource(&mut self, _: u32, _: u32, _: u32, _: bool) {}
+        fn send_stance(&mut self, _: u32, _: bool) {}
+        fn send_custom_chat(&mut self, _: u32, _: bool) {}
+        fn close_screen(&mut self) {}
         fn player(
             &mut self,
             _index: u32,
@@ -1149,7 +1179,10 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         ) -> Option<crate::menu::diplomacy::EeScreensDiplomacyPlayer> {
             None
         }
-        fn text(&mut self, _which: u32, _arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
+        fn player_name(&mut self, _: u32, _: &mut ee_sim::World) -> Vec<u8> {
+            Vec::new()
+        }
+        fn civilization_name(&mut self, _: u32, _: &mut ee_sim::World) -> Vec<u8> {
             Vec::new()
         }
         fn set_label(&mut self, _control: u32, _text: &[u8]) {}

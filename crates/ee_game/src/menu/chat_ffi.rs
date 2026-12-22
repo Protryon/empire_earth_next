@@ -1,6 +1,7 @@
 //! Chat controls live in the iced navigation model. The shared host still
 //! serves world reads, network messages and game string lookups.
 
+use crate::hud::hud_sends;
 use crate::iced_ui::{
     self,
     chat_log::CTL_LOG,
@@ -61,7 +62,10 @@ impl ChatHost for Form {
             ChatOp::HasPlayer => self.op(crate::hud::main_game::EE_SCREENS_GAME_MG_HAS_PLAYER, 0, 0, 0, 0, world),
             ChatOp::Observer => self.op(EE_SCREENS_GAME_CH_OBSERVER, 0, 0, 0, 0, world),
             ChatOp::PlayerType => self.op(EE_SCREENS_GAME_CH_PLAYER_TYPE, 0, 0, 0, 0, world),
-            ChatOp::Recipient(recipient) => self.op(EE_SCREENS_GAME_CH_CHAT_TYPE, recipient, 0, 0, 0, world),
+            ChatOp::Recipient(recipient) => {
+                hud_sends::send(&hud_sends::chat_type(recipient));
+                0
+            }
             ChatOp::MouseInside => game_calls::ch_mouse_inside(&mut Ffi, self.word()),
             ChatOp::CloseInput => self.op(EE_SCREENS_GAME_CH_CLOSE, 0, 0, 0, 0, world),
             ChatOp::Cheats => self.op(EE_SCREENS_GAME_CH_CHEATS, 0, 0, 0, 0, world),

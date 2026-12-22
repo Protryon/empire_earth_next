@@ -17,10 +17,6 @@ use crate::hud::portrait::Cancellation;
 use crate::hud::status_button::ButtonMessage;
 use crate::input::hot_keys::{GroupAction, Selection};
 use crate::input::mouse_modes::AirportCommand;
-use crate::menu::chat::EE_SCREENS_GAME_CH_CHAT_TYPE;
-use crate::menu::diplomacy::{
-    EE_SCREENS_GAME_DS_CHAT, EE_SCREENS_GAME_DS_COMPUTER, EE_SCREENS_GAME_DS_RESOURCES, EE_SCREENS_GAME_DS_STANCE,
-};
 
 /// The message kinds (`kMessage*`, ee/EEMessageID.h; private: not the C interface's).
 const MSG_PAY_TRIBUTE: u8 = 0x44;
@@ -67,10 +63,6 @@ const MSG_COMPUTER_AI: u8 = 0xaf;
 pub(crate) struct Msg {
     pub kind: u8,
     pub values: Vec<ActionValue>,
-}
-
-fn msg(kind: u8, values: &[ActionValue]) -> Option<Msg> {
-    Some(Msg { kind, values: values.to_vec() })
 }
 
 /// An integer member (`long long`).
@@ -124,17 +116,30 @@ pub(crate) fn resign() -> Msg {
     Msg { kind: MSG_RESIGN, values: Vec::new() }
 }
 
-/// The messages of the chat and diplomacy screens, by their operation; the arguments are unsigned 32-bit.
-pub(crate) fn screens(op: u32, a: u32, b: u32, c: u32, d: u32) -> Option<Msg> {
-    let (a, b, c, d) = (a as i64, b as i64, c as i64, d as i64);
-    match op {
-        EE_SCREENS_GAME_CH_CHAT_TYPE => msg(MSG_SELECT_PLAYER_CHAT_TYPE, &[long(a)]),
-        EE_SCREENS_GAME_DS_RESOURCES => msg(MSG_ADD_REMOVE_RESOURCES, &[int(c), int(a), long(b), byte(d)]),
-        EE_SCREENS_GAME_DS_STANCE => msg(MSG_SET_DIPLOMATIC_STANCE, &[long(a), long(b)]),
-        EE_SCREENS_GAME_DS_CHAT => msg(MSG_SELECT_CUSTOM_PLAYER_FOR_CHAT, &[long(a), flag(b)]),
-        EE_SCREENS_GAME_DS_COMPUTER => msg(MSG_COMPUTER_AI, &[long(a), long(b), long(c)]),
-        _ => None,
-    }
+/// Whom the local player's chat reaches.
+pub(crate) fn chat_type(recipient: u32) -> Msg {
+    Msg { kind: MSG_SELECT_PLAYER_CHAT_TYPE, values: vec![long(recipient.into())] }
+}
+
+/// `amount` of `resource` added to `player`'s store or taken from it.
+pub(crate) fn change_resource(player: u32, resource: u32, amount: u32, add: bool) -> Msg {
+    let values = vec![int(amount.into()), int(player.into()), long(resource.into()), byte(add.into())];
+    Msg { kind: MSG_ADD_REMOVE_RESOURCES, values }
+}
+
+/// The local player's stance towards `player`.
+pub(crate) fn stance(player: u32, hostile: bool) -> Msg {
+    Msg { kind: MSG_SET_DIPLOMATIC_STANCE, values: vec![long(player.into()), long(hostile.into())] }
+}
+
+/// Whether `player` gets the local player's custom chat.
+pub(crate) fn custom_chat(player: u32, selected: bool) -> Msg {
+    Msg { kind: MSG_SELECT_CUSTOM_PLAYER_FOR_CHAT, values: vec![long(player.into()), flag(selected.into())] }
+}
+
+/// port: computer `player`'s new AI and difficulty.
+pub(crate) fn computer_ai(player: u32, engine: u8, difficulty: u8) -> Msg {
+    Msg { kind: MSG_COMPUTER_AI, values: vec![long(player.into()), long(engine.into()), long(difficulty.into())] }
 }
 
 /// The main game's events' messages; `player` is the current one.

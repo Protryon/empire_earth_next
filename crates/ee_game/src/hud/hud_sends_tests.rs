@@ -54,11 +54,17 @@ fn the_screens_sends() {
         let m = main_game(MainGameMessage::SetBehavior(behavior), 2);
         assert_eq!((m.kind, ints(&m)), (MSG_SET_UNIT_BEHAVIOR, vec![number]));
     }
-    let m = screens(EE_SCREENS_GAME_DS_RESOURCES, 1, 2, 3, 0x104).unwrap();
-    assert_eq!(ints(&m), vec![3, 1, 2, 4]);
+    let m = change_resource(1, 2, 3, true);
+    assert_eq!((m.kind, ints(&m)), (MSG_ADD_REMOVE_RESOURCES, vec![3, 1, 2, 1]));
+    let m = stance(4, true);
+    assert_eq!((m.kind, ints(&m)), (MSG_SET_DIPLOMATIC_STANCE, vec![4, 1]));
+    let m = custom_chat(4, false);
+    assert_eq!((m.kind, ints(&m)), (MSG_SELECT_CUSTOM_PLAYER_FOR_CHAT, vec![4, 0]));
+    let m = computer_ai(5, 2, 1);
+    assert_eq!((m.kind, ints(&m)), (MSG_COMPUTER_AI, vec![5, 2, 1]));
+    let m = chat_type(3);
+    assert_eq!((m.kind, ints(&m)), (MSG_SELECT_PLAYER_CHAT_TYPE, vec![3]));
     assert_eq!((resign().kind, resign().values), (MSG_RESIGN, vec![]));
-    // the other operations are not messages
-    assert!(screens(crate::menu::menus::EE_SCREENS_OP_SHOW, 0, 0, 0, 0).is_none());
 }
 
 #[test]

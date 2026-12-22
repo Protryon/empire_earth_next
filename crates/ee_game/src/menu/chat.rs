@@ -32,7 +32,6 @@ pub fn is_chat_event(event: u32) -> bool {
 
 // ---- the host's ops (ee_screenscpp_call on the event's form)
 
-pub const EE_SCREENS_GAME_CH_CHAT_TYPE: u32 = 0x240; // (type) EEMSelectPlayerChatType to the local input
 pub const EE_SCREENS_OP_CH_SEND_KEYS: u32 = 0x241; // (code) Enter: a hot key object and the edit box's Enter trigger
 pub const EE_SCREENS_OP_CH_HOT_KEY: u32 = 0x242; // (key, modifier, code) AddHotKey(key, modifier, none, none, ...)
 pub const EE_SCREENS_GAME_CH_OBSERVER: u32 = 0x243; // -> the current player observes

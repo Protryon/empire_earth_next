@@ -297,20 +297,13 @@ pub(super) fn run_in_game_action(action: InGameAction, sim_world: &mut ee_sim::W
             }
             // port: the changed computers sent (their AI and difficulty), then OK's event
             diplomacy::Action::Ok { computers } => {
-                use crate::menu::diplomacy::{DiplomacyHost, EE_SCREENS_DS_OK, EE_SCREENS_GAME_DS_COMPUTER};
-                let mut host = crate::menu::menus_ffi::Form::model();
+                use crate::hud::hud_sends;
                 for (player, c) in computers {
                     let Some(difficulty) = c.difficulty else { continue };
-                    host.call(
-                        EE_SCREENS_GAME_DS_COMPUTER,
-                        player,
-                        u32::from(c.engine),
-                        u32::from(difficulty),
-                        0,
-                        sim_world,
-                    );
+                    hud_sends::send(&hud_sends::computer_ai(player, c.engine, difficulty));
                 }
-                crate::menu::diplomacy_ffi::dispatch(&mut host, EE_SCREENS_DS_OK, sim_world);
+                let mut host = crate::menu::menus_ffi::Form::model();
+                crate::menu::diplomacy_ffi::dispatch(&mut host, crate::menu::diplomacy::EE_SCREENS_DS_OK, sim_world);
             }
         },
         InGameAction::DebugSound(message) => crate::menu::debug_sound_ffi::run(message, sim_world),
