@@ -206,8 +206,8 @@ pub fn prepare_local_ai(
         ));
     }
     if !options.opponent_civ.is_empty() {
-        let file =
-            ee_sim::cp::events::named_civilization(&options.opponent_civ).ok_or("unknown opponent civilization")?;
+        let file = ee_sim::cp::events::named_civilization(&options.opponent_civ, &world.data().civilizations)
+            .ok_or_else(|| format!("unknown premade opponent civilization '{}'", options.opponent_civ))?;
         let opponent = (1..view.num_players() as usize)
             .filter(|&i| i != id.index())
             .find_map(|i| view.player_handle(i))

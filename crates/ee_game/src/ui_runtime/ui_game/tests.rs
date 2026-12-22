@@ -466,8 +466,8 @@ fn loader_before_lock(mut ops: Vec<Vec<i64>>) -> Vec<Vec<i64>> {
     ops
 }
 
-/// The loop takes the messages that stop the game itself. The recorded loop handed them on like any other message, so
-/// they are replayed as another one.
+/// The loop itself takes the messages that wait for another thread: those that stop the game and the screen capture.
+/// The recorded loop handed them on like any other message, so they are replayed as another one.
 fn plain_message(op: &mut [i64]) {
     const OTHER: i64 = 0x401;
     let message = match op[0] {
@@ -475,7 +475,7 @@ fn plain_message(op: &mut [i64]) {
         x if x == Op::Handle as i64 => &mut op[1],
         _ => return,
     };
-    if [0x408, 0x410, 0x411, 0x412, 0x428].contains(message) {
+    if [0x408, 0x410, 0x411, 0x412, 0x41b, 0x428].contains(message) {
         *message = OTHER;
     }
 }
