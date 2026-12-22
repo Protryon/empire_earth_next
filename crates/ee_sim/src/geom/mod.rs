@@ -7,6 +7,7 @@
 #![allow(clippy::manual_range_contains, clippy::assign_op_pattern)]
 
 pub mod bounds;
+pub mod catalog;
 pub mod collision;
 #[cfg(test)]
 mod collision_tests;

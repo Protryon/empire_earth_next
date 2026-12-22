@@ -1,0 +1,38 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -413,4 +413,5 @@
+                             print(string.format("classic_lua settlement.order resource=%s x=%d y=%d patch=%d,%d workers=%d",
+                                 kind, x, y, res.x, res.y, R.gatherers(target)))
++                            if view.era >= ERA.copper and not memory.t.deathmatch then return ids[k] end
+                             return
+                         end
+@@ -964,5 +965,5 @@
+
+ -- AssignGatherers: every 10 s
+-local function assign_gatherers(view, memory)
++local function assign_gatherers(view, memory, builder)
+     release_boats(view, memory)
+     local rm = R.state(memory)
+@@ -972,5 +973,7 @@
+         local cols = ai.get(ids, {"action", "target", "category", "x", "y", "gathers", "inside", "waiting", "id"})
+         for k, id in ipairs(ids) do
+-            if cols.action[k] ~= nil then
++            -- The gatherer's accepted build can still look like an
++            -- available worker until the simulation processes the goal.
++            if id ~= builder and cols.action[k] ~= nil then
+                 records[id] = {id = id, action = cols.action[k], target = cols.target[k], category = cols.category[k],
+                                x = cols.x[k], y = cols.y[k], gathers = cols.gathers[k], inside = cols.inside[k],
+@@ -1461,5 +1464,5 @@
+     island_food(view, memory)
+     F().step(view, memory)
+-    settlement_for(view, memory)
++    local builder = settlement_for(view, memory)
+     if view.time >= rm.next_wanted then
+         update_wanted(view, memory)
+@@ -1467,5 +1470,5 @@
+     end
+     if view.time >= rm.next_assign then
+-        assign_gatherers(view, memory)
++        assign_gatherers(view, memory, builder)
+         rm.next_assign = view.time + 10000
+     end

@@ -245,7 +245,7 @@ impl PlayersHost for Host {
 
     fn apply_color(&mut self, player: u32, color: u32, sim_world: &mut ee_sim::World) -> bool {
         traced(sim_world, EE_SCREENS_SEPL_OP_APPLY_COLOR, [player as i32, color as i32, 0, 0], |world| {
-            let rgb = ee_data::tables::player_color(color as usize, 0);
+            let rgb = crate::gamecpp::database::data().player_color(color as usize, 0);
             let player = player_at(&world.shared, player as usize);
             if player == 0 {
                 return false;

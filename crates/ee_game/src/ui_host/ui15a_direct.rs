@@ -790,13 +790,13 @@ pub(crate) fn pt_improvement_level(unit: usize, kind: i64, sim_world: &ee_sim::W
 pub(crate) fn pt_improvement_time(kind: i64) -> i64 {
     let row =
         (ee_data::world_constants::EEWorldConstant::kWorldImprovementTimeAreaEffect as i64 + kind as i32 as i64) as u32;
-    ee_data::tables::world_entry_or_default(row).mLongValue as u32 as i64
+    crate::gamecpp::database::data().entry(row).mLongValue as u32 as i64
 }
 
 pub(crate) fn pt_improvement_time2(kind: i64) -> i64 {
     let row =
         (ee_data::world_constants::EEWorldConstant::kWorldImprovementTimeAreaEffect as i64 + kind as i32 as i64) as u32;
-    ee_data::tables::world_entry_or_default(row).mLongValue2 as u32 as i64
+    crate::gamecpp::database::data().entry(row).mLongValue2 as u32 as i64
 }
 
 pub(crate) fn pt_total_cost(unit: usize, sim_world: &ee_sim::World) -> i64 {
@@ -1520,10 +1520,9 @@ pub(crate) fn sb_verify_count() {
 
 pub(crate) fn sbt_conversion_cost(unit: usize, sim_world: &ee_sim::World) -> i64 {
     let cx = r::complex_of(unit, sim_world);
-    let base = ee_data::tables::world_entry_or_default(
-        ee_data::world_constants::EEWorldConstant::kWorldConversionFaithCost as u32,
-    )
-    .mLongValue;
+    let base = crate::gamecpp::database::data()
+        .entry(ee_data::world_constants::EEWorldConstant::kWorldConversionFaithCost as u32)
+        .mLongValue;
     let power = crate::gamecpp::records::with_upgrade(
         ee_sim::ids::StatsHandle::opt_raw(crate::gamecpp::records::with_unit(cx, |rec| rec.unit.mStats, sim_world)),
         |rec| rec.fields.mPower,
@@ -1664,19 +1663,14 @@ pub(crate) fn ug_save_error() {
     crate::gamecpp::server_direct::display_message(&message, false, true);
 }
 
-/// `reinterpret_cast<FSFile*>(file)->GetFile().GetLength()`.
-pub(crate) fn ug_file_name_length(file: FileHandle) -> u64 {
-    file.with(|f| f.spec().file.len() as u64)
-}
-
-/// `reinterpret_cast<FSFile*>(file)->GetFile().Find(gScenarioExtension, 0)`.
-pub(crate) fn ug_file_scenario_at(file: FileHandle) -> u64 {
-    file.with(|f| ee_base::ustring::find(&f.spec().file, gobj::gScenarioExtension, 0) as u64)
+/// Whether the file's name holds the scenario extension.
+pub(crate) fn ug_file_is_scenario(file: FileHandle) -> bool {
+    file.with(|f| ee_base::ustring::find(&f.spec().file, gobj::gScenarioExtension, 0).is_some())
 }
 
 /// `SIM_RUN`.
 pub(crate) fn ug_sim_run() -> bool {
-    ee_base::plat_core::sim::SIM_RUN.get() != 0
+    ee_base::plat_core::sim::SIM_RUN.get()
 }
 
 /// `EELoadSavedGameFile(UString("ScenDefault") + gScenarioExtension, true, true, UString("data\\Scenarios\\"), 0)`.

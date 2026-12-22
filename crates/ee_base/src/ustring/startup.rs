@@ -1,31 +1,19 @@
-//! The volume and directory the game started from (`gStartupVolume`, `gStartupDirectory`), for the whole process.
+//! The volume and directory the game started from (`gStartupVolume`, `gStartupDirectory`): found once, at the start.
 
-use std::sync::RwLock;
+use std::sync::OnceLock;
 
 use super::ByteText;
 
-/// The volume (`directory` false) and the directory (true).
-static STARTUP_PATHS: [RwLock<ByteText>; 2] = [const { RwLock::new(ByteText::new()) }; 2];
+/// The volume and the directory.
+static STARTUP_PATHS: OnceLock<[ByteText; 2]> = OnceLock::new();
 
-/// A copy of the startup volume (`false`) or directory (`true`).
-pub fn startup_path(directory: bool) -> ByteText {
-    STARTUP_PATHS[usize::from(directory)].read().unwrap_or_else(|e| e.into_inner()).clone()
+/// The startup volume (`directory` false) or directory (true); empty until [`set_startup_paths`].
+pub fn startup_path(directory: bool) -> &'static ByteText {
+    static UNSET: ByteText = ByteText::new();
+    STARTUP_PATHS.get().map_or(&UNSET, |paths| &paths[usize::from(directory)])
 }
 
-/// Replaces the startup volume (`false`) or directory (`true`).
-pub fn set_startup_path(directory: bool, value: ByteText) {
-    *STARTUP_PATHS[usize::from(directory)].write().unwrap_or_else(|e| e.into_inner()) = value;
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_startup_paths_are_copies() {
-        let mut copy = startup_path(true);
-        let before = copy.bytes().to_vec();
-        copy.append_bytes(b"\\ELSEWHERE\\");
-        assert_eq!(startup_path(true).bytes(), before);
-    }
+/// Sets both for the rest of the process (a second start keeps the first's).
+pub fn set_startup_paths(volume: ByteText, directory: ByteText) {
+    let _ = STARTUP_PATHS.set([volume, directory]);
 }

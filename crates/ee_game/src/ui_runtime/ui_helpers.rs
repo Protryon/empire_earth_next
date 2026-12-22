@@ -41,11 +41,10 @@ fn scan_unsigned(text: &[u8]) -> Option<u32> {
 /// `EEGetLanguageStringReference`: the string id of a "<string id>::text" reference (exactly two tokens between
 /// colons, the first a number).
 pub fn language_string_reference(text: &[u8]) -> Option<u32> {
-    let tokens = ee_base::ustring::tokenize(text, b"::");
-    if tokens.len() != 2 {
-        return None;
+    match ee_base::ustring::tokenize(text, b"::")[..] {
+        [id, _] => scan_unsigned(id),
+        _ => None,
     }
-    scan_unsigned(&text[tokens[0].0 as usize..=tokens[0].1 as usize])
 }
 
 /// `EETranslateString`: the reference's language string, else the text.

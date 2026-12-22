@@ -6,7 +6,8 @@ use crate::menu::file_archive::{self, ArchiveKey};
 use ee_base::fs::path_obj::{self, FsPath};
 use ee_base::fs::spec::{FileSpec, TempSpec};
 use ee_base::fs::{self, FileHandle};
-use ee_base::ustring::{load_text, save_wide_text, ByteText};
+use ee_base::plat_core::utf8::compare_folded;
+use ee_base::ustring::{find, load_text, save_wide_text, ByteText};
 use ee_data::keys::KeyIssuer;
 use std::collections::BTreeMap;
 use std::ffi::{CStr, CString};
@@ -73,10 +74,6 @@ fn h_impl(op: O<'_>, _: &mut Vec<u8>, _sim_world: &mut ee_sim::World) -> i64 {
 
 #[cfg(not(test))]
 use crate::campaign_host::answer as h_impl;
-
-fn mbs_icmp(a: &[u8], b: &[u8]) -> i32 {
-    ee_base::plat_core::utf8::compare_folded(a, b)
-}
 
 fn h(op: O<'_>, sim_world: &mut ee_sim::World) -> i64 {
     h_impl(op, &mut Vec::new(), sim_world)
@@ -380,7 +377,7 @@ impl EeCampaignProgress {
                             previous = completed[i - 1].clone();
                             available = self.points[i - 1] as u32;
                         }
-                        if mbs_icmp(&completed[i], scenario) == 0 {
+                        if compare_folded(&completed[i], scenario).is_eq() {
                             break;
                         }
                     }
@@ -461,7 +458,7 @@ impl EeCampaignProgress {
             while i < self.count as u32 {
                 let index = i as usize;
                 set(&indexed(SCENARIO_NAME_KEY, i), &self.completed[index]);
-                let points = if already && mbs_icmp(&self.completed[index], scenario) == 0 {
+                let points = if already && compare_folded(&self.completed[index], scenario).is_eq() {
                     available
                 } else {
                     self.points[index]
@@ -794,11 +791,6 @@ fn lower(text: &[u8]) -> Vec<u8> {
     v
 }
 
-/// `UString::Find(needle, 0)`: the first position, or the length.
-fn find(text: &[u8], needle: &[u8]) -> usize {
-    ee_base::ustring::find(text, needle, 0) as usize
-}
-
 /// `gResource->GetString(id, *error)`: a missing string leaves the text as it was.
 fn set_error(error: &mut ErrorText, id: i64) {
     if let Some(text) = crate::gamecpp::wstr::resource_text(id) {
@@ -875,7 +867,7 @@ fn new_spec(directory: &[u8], file: &[u8]) -> FileHandle {
     let spec = path_obj::spec_object_new();
     spec.with(|f| {
         let spec = f.spec_mut();
-        spec.volume = ee_base::ustring::startup_path(false);
+        spec.volume = ee_base::ustring::startup_path(false).clone();
         spec.directory.assign_bytes(list_name(directory));
         spec.file.assign_bytes(list_name(file));
     });
@@ -900,11 +892,10 @@ pub fn sound_file(name: &[u8], exists: &mut dyn FnMut(&[u8]) -> bool) -> Vec<u8>
 
 /// `inPrefixed`'s file name: the prefix inserted where the sound's name starts (unchanged when it is not there).
 pub fn prefixed_at(file: &[u8], name: &[u8], prefix: &[u8]) -> Vec<u8> {
-    let position = find(file, name);
-    if position == file.len() {
-        return file.to_vec();
+    match find(file, name, 0) {
+        Some(position) if position < file.len() => cat(&[&file[..position], prefix, &file[position..]]),
+        _ => file.to_vec(),
     }
-    cat(&[&file[..position], prefix, &file[position..]])
 }
 
 /// `ListEffectSound`: a play-sound or dialogue effect's sound (.wav or .mp3, optionally prefixed) into the list
@@ -1109,7 +1100,7 @@ fn copy_scenario_files(
             let Some(source) = sources.get(k) else { break };
             let Some(spec) = find_data(source, sim_world) else { break };
             let path = spec.with(|f| f.spec().full_path_bytes());
-            let position = find(&lower(&path), &lower(source)).min(path.len());
+            let position = find(&lower(&path), &lower(source), 0).map_or(path.len(), |at| at.min(path.len()));
             let destination = c_string(&cat(&[&path[..position], copy]));
             let failed = spec.with(|f| f.as_file_mut().copy(&destination, false, false)).is_err();
             spec.free();
@@ -1238,7 +1229,7 @@ pub fn built_in_campaign(name: &[u8], sim_world: &mut ee_sim::World) -> u32 {
     let mut result: u32 = 0;
     for index in 0..BUILT_IN_CAMPAIGNS {
         let built_in = text(O::BuiltInName(index), sim_world);
-        if mbs_icmp(name, &built_in) == 0 {
+        if compare_folded(name, &built_in).is_eq() {
             result = h(O::BuiltInChecksum(index), sim_world) as u32;
         }
     }
@@ -1475,8 +1466,6 @@ mod tests {
     fn the_prefix_goes_where_the_name_starts() {
         assert_eq!(prefixed_at(b"Sounds/a.wav", b"a", b"Pre_"), b"Sounds/Pre_a.wav");
         assert_eq!(prefixed_at(b"Sounds/b.wav", b"x", b"Pre_"), b"Sounds/b.wav");
-        assert_eq!(find(b"abcabc", b"c"), 2);
-        assert_eq!(find(b"abc", b"d"), 3);
     }
 
     #[test]

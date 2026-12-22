@@ -9,8 +9,6 @@
 //! record (`from_bytes`, `SIZE` bytes) and copies it with the `*_fields` functions here.
 #![allow(non_snake_case)]
 
-use std::sync::{RwLock, RwLockReadGuard};
-
 /// `kHeightEpsilon`: a percentage's factor.
 const PERCENT: f32 = 0.01;
 
@@ -241,22 +239,6 @@ pub fn to_hit_factors(r: &DbToHit) -> [f32; 6] {
     r.mPercents.map(|p| p as f32 * PERCENT)
 }
 
-static WEAPON_TO_HIT_FACTORS: RwLock<[[f32; 6]; 6]> = RwLock::new([[0.0; 6]; 6]);
-
-/// `gWeaponToHitFactors[weapon][kind]` (the table loaded before any game reads it).
-pub fn weapon_to_hit_factor(weapon: usize, kind: usize) -> f32 {
-    WEAPON_TO_HIT_FACTORS.read().unwrap_or_else(|e| e.into_inner())[weapon][kind]
-}
-
-/// `EEToHitTable::Load`'s row `index` (below 6) of `gWeaponToHitFactors` from one record.
-pub fn to_hit_load(index: usize, bytes: &[u8]) {
-    if index >= 6 {
-        return;
-    }
-    let row = to_hit_factors(&DbToHit::from_bytes(bytes));
-    WEAPON_TO_HIT_FACTORS.write().unwrap_or_else(|e| e.into_inner())[index] = row;
-}
-
 // ---- EEStartingResources (db\dbstartingresources)
 
 /// One record of dbstartingresources (`EEStartingResourcesRecord`, 132 bytes).
@@ -449,28 +431,6 @@ pub fn player_colors(r: &DbColor) -> EeDataPlayerColors {
     }
 }
 
-/// `EEColorTable`'s colour `which` (0 the main, 1 the second, 2 the dark shade, 3 the fourth) of player colour
-/// `index`; white (`GEColor()`, the class's `sColor`) past the table or for a row not loaded.
-pub fn player_color(index: usize, which: u32) -> [f32; 3] {
-    let t = tables();
-    match t[EeDataList::Colors as usize].get(index) {
-        Some(Some(e)) => match **e {
-            Entry::Color(c) => c.colors[(which as usize).min(3)],
-            _ => [1.0; 3],
-        },
-        _ => [1.0; 3],
-    }
-}
-
-/// `EEColorTable::FindIndex`: the first player colour whose main colour equals (red, green, blue), else 0.
-pub fn find_player_color(red: f32, green: f32, blue: f32) -> usize {
-    let t = tables();
-    t[EeDataList::Colors as usize]
-        .iter()
-        .position(|e| matches!(e.as_deref(), Some(Entry::Color(c)) if c.colors[0] == [red, green, blue]))
-        .unwrap_or(0)
-}
-
 // ---- EEAIUnitTargetingTable (db\dbaiunittargeting)
 
 /// One record of dbaiunittargeting (`EEAIUnitTargetingRecord`, 160 bytes): one row of the AI's targeting weights.
@@ -515,46 +475,6 @@ pub fn ai_targeting_row(r: &DbAiTargeting) -> [i32; 10] {
         r.mMaxValue,
     ]
     .map(|v| v)
-}
-
-/// `EEAIUnitTargetingTable::sTable`: the three rows of ten weights, held here since the game's leaves round 1 (None:
-/// not loaded, or the file had another count of records).
-static AI_TARGETING: std::sync::Mutex<Option<[[i32; 10]; 3]>> = std::sync::Mutex::new(None);
-
-fn ai_targeting() -> std::sync::MutexGuard<'static, Option<[[i32; 10]; 3]>> {
-    AI_TARGETING.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// `EEAIUnitTargetingTable::Load`'s start: the table is emptied; it is read only from three records (false: not read).
-pub fn ai_targeting_begin(count: usize) -> bool {
-    let mut t = ai_targeting();
-    *t = (count == 3).then_some([[0; 10]; 3]);
-    t.is_some()
-}
-
-/// `EEAIUnitTargetingTable::Load`'s row `index` (0..2) from one record.
-pub fn ai_targeting_load(index: usize, bytes: &[u8]) {
-    let row = ai_targeting_row(&DbAiTargeting::from_bytes(bytes));
-    if let Some(t) = ai_targeting().as_mut() {
-        if let Some(r) = t.get_mut(index) {
-            *r = row;
-        }
-    }
-}
-
-/// `EEAIUnitTargetingTable::Unload`
-pub fn ai_targeting_unload() {
-    *ai_targeting() = None;
-}
-
-/// The table's 30 weights, row by row (None: not loaded).
-pub fn ai_targeting_table() -> Option<[i32; 30]> {
-    let t = (*ai_targeting())?;
-    let mut out = [0; 30];
-    for (k, v) in t.iter().flatten().enumerate() {
-        out[k] = *v;
-    }
-    Some(out)
 }
 
 // ---- EETerrainTypeTable (db\dbterraintype)
@@ -2358,62 +2278,6 @@ pub struct DbAmbientSound {
 
 const _: () = assert!(core::mem::size_of::<DbAmbientSound>() == 152);
 
-/// `gWorldTable`'s rows (the C++ class is its inline readers since the game's leaves round 2).
-static WORLD: std::sync::RwLock<Vec<EeDataWorldEntry>> = std::sync::RwLock::new(Vec::new());
-
-/// `EEWorldTable::Clear`: no rows.
-pub fn world_clear() {
-    WORLD.write().unwrap_or_else(|e| e.into_inner()).clear();
-}
-
-/// A load's start: `count` zeroed rows.
-pub fn world_begin(count: usize) {
-    let mut w = WORLD.write().unwrap_or_else(|e| e.into_inner());
-    w.clear();
-    w.resize(count, EeDataWorldEntry::default());
-}
-
-/// Row `index` from its record (`EeDataWorldEntry::SIZE` bytes); past the rows it is dropped.
-pub fn world_load(index: usize, bytes: &[u8]) {
-    let e = EeDataWorldEntry::from_bytes(bytes);
-    if let Some(slot) = WORLD.write().unwrap_or_else(|e| e.into_inner()).get_mut(index) {
-        *slot = e;
-    }
-}
-
-/// Row `id` (`EEWorldConstant`); zero past the table (where the C++ read past its vector).
-pub fn world_entry_or_default(id: u32) -> EeDataWorldEntry {
-    world_entry(id).unwrap_or_default()
-}
-
-/// Distinguish a missing row from an explicitly configured zero.
-pub fn world_entry(id: u32) -> Option<EeDataWorldEntry> {
-    WORLD.read().unwrap_or_else(|e| e.into_inner()).get(id as usize).copied()
-}
-
-#[cfg(test)]
-mod world_tests {
-    use super::*;
-
-    #[test]
-    fn rows_load_in_place_and_read_zero_past_the_table() {
-        // (the only test of the world table)
-        world_begin(2);
-        assert_eq!(world_entry(0), Some(EeDataWorldEntry::default()));
-        assert_eq!(world_entry(2), None);
-        let e = EeDataWorldEntry { mFloatValue: 1.5, mLongValue: -3, mLongValue2: 7, ..Default::default() };
-        let bytes = e.to_bytes();
-        world_load(1, &bytes);
-        world_load(5, &bytes);
-        assert_eq!(world_entry_or_default(1), e);
-        assert_eq!(world_entry_or_default(0), EeDataWorldEntry::default());
-        assert_eq!(world_entry_or_default(5), EeDataWorldEntry::default());
-        world_clear();
-        assert_eq!(world_entry_or_default(1), EeDataWorldEntry::default());
-        assert_eq!(EeDataWorldEntry::SIZE, 28);
-    }
-}
-
 // ---- EECPBehavior (db\dbcpbehavior): the computer player behaviour table
 
 /// One record of dbcpbehavior (`EECPBehavior`, ee/EECPBehavior.h, 56 bytes): an AI attribute's values and the
@@ -2466,40 +2330,6 @@ pub enum EECPBehaviorID {
     kCPBehaviorMaximumAttackResponseRange = 48,
 }
 
-/// `gCPBehaviors` (the C++ declares it `extern "C" EECPBehavior gCPBehaviors[129]`, the same record): zeroed, as
-/// the record's constructor left it, until the table loads.
-///
-/// Aligned to 16: the C++ compiler aligns a large global so, and its vector loads of the records assume it (a
-/// `pshufd` from an unaligned table faulted: PORT_LEARNINGS "The game's leaves, round 2").
-static CP_BEHAVIORS: RwLock<[EeDataCpBehavior; EE_DATA_CP_BEHAVIORS]> = RwLock::new(
-    [EeDataCpBehavior {
-        mUnused1: 0,
-        mIndex: 0,
-        mIntValue1Min: 0,
-        mIntValue1Max: 0,
-        mIntValue1: 0,
-        mIntValue2Min: 0,
-        mIntValue2Max: 0,
-        mIntValue2: 0,
-        mUnused2: 0,
-        mFloatSliderMin: 0,
-        mFloatSliderMax: 0,
-        mFloatSliderScale: 0,
-        mFloatValue: 0.0,
-        mIsSettable: false,
-    }; EE_DATA_CP_BEHAVIORS],
-);
-
-/// Read lock on the `gCPBehaviors` table (129 records).
-pub fn cp_behaviors() -> RwLockReadGuard<'static, [EeDataCpBehavior; EE_DATA_CP_BEHAVIORS]> {
-    CP_BEHAVIORS.read().unwrap_or_else(|e| e.into_inner())
-}
-
-/// One row of `gCPBehaviors` by index.
-pub fn cp_behavior(index: usize) -> EeDataCpBehavior {
-    cp_behaviors()[index]
-}
-
 /// `EECPBehavior::Load`'s copy of one record into its slot of `table`: a record whose index is 0 or less, or past
 /// the table (new: the original wrote past the array), is skipped; record 48's float value is squared.
 pub fn cp_behavior_store(table: &mut [EeDataCpBehavior; EE_DATA_CP_BEHAVIORS], r: &EeDataCpBehavior) {
@@ -2513,28 +2343,13 @@ pub fn cp_behavior_store(table: &mut [EeDataCpBehavior; EE_DATA_CP_BEHAVIORS], r
     }
 }
 
-/// `EECPBehavior::Load`'s copy of one record (`EeDataCpBehavior::SIZE` bytes) into `CP_BEHAVIORS`.
 impl EeDataCpBehavior {
     /// The size of a record.
     pub const SIZE: usize = core::mem::size_of::<Self>();
-}
 
-pub fn cp_behavior_load(bytes: &[u8]) {
-    let mut raw = [0u8; 56];
-    let n = bytes.len().min(56);
-    raw[..n].copy_from_slice(&bytes[..n]);
-    let r = raw.into_record();
-    cp_behavior_store(&mut CP_BEHAVIORS.write().unwrap_or_else(|e| e.into_inner()), &r);
-}
-
-trait IntoCpBehavior {
-    fn into_record(self) -> EeDataCpBehavior;
-}
-
-impl IntoCpBehavior for [u8; 56] {
     /// The record's fields from its little-endian bytes (the bool from its byte at +0x34: non-zero is true).
-    fn into_record(self) -> EeDataCpBehavior {
-        let w = |k: usize| i32::from_le_bytes(self[k * 4..k * 4 + 4].try_into().unwrap());
+    pub fn from_bytes(bytes: &[u8; Self::SIZE]) -> Self {
+        let w = |k: usize| i32::from_le_bytes(bytes.as_chunks().0[k]);
         EeDataCpBehavior {
             mUnused1: w(0),
             mIndex: w(1),
@@ -2549,7 +2364,7 @@ impl IntoCpBehavior for [u8; 56] {
             mFloatSliderMax: w(10),
             mFloatSliderScale: w(11),
             mFloatValue: f32::from_bits(w(12) as u32),
-            mIsSettable: self[0x34] != 0,
+            mIsSettable: bytes[0x34] != 0,
         }
     }
 }
@@ -2565,238 +2380,22 @@ mod cp_behavior_tests {
         b[4..8].copy_from_slice(&48i32.to_le_bytes());
         b[48..52].copy_from_slice(&3.0f32.to_bits().to_le_bytes());
         b[0x34] = 1;
-        let r = b.into_record();
+        let r = EeDataCpBehavior::from_bytes(&b);
         assert!(r.mIsSettable);
         cp_behavior_store(&mut t, &r);
         assert_eq!(t[48].mFloatValue, 9.0);
         assert_eq!(t[48].mIndex, 48);
         b[4..8].copy_from_slice(&5i32.to_le_bytes());
-        cp_behavior_store(&mut t, &b.into_record());
+        cp_behavior_store(&mut t, &EeDataCpBehavior::from_bytes(&b));
         assert_eq!(t[5].mFloatValue, 3.0, "only record 48 is squared");
         for skipped in [0i32, -1, 129, 1000] {
             b[4..8].copy_from_slice(&skipped.to_le_bytes());
             let before = t;
-            cp_behavior_store(&mut t, &b.into_record());
+            cp_behavior_store(&mut t, &EeDataCpBehavior::from_bytes(&b));
             assert_eq!(t, before);
         }
         assert_eq!(core::mem::offset_of!(EeDataCpBehavior, mFloatValue), 0x30);
         assert_eq!(core::mem::offset_of!(EeDataCpBehavior, mIsSettable), 0x34);
-    }
-}
-
-// ---- the tables as Rust lists
-
-/// The db tables whose entries are only their records' members, held here (`ee/EEDbRecords.h` `EEDbList`: the
-/// classes' `sTable` reads them as the vectors they were).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EeDataList {
-    /// `EEStartingResources::sTable` (rows with a negative index skipped).
-    StartingResources = 0,
-    /// `gGameVariants` (rows with a negative index skipped).
-    GameVariants = 1,
-    /// `EEUnitBehavior::sTable` (a row with a negative index is NULL).
-    UnitBehaviors = 2,
-    /// `EEUCUpgradeTable::sTable` (likewise).
-    Upgrades = 3,
-    /// `EETerrainTypeTable::sTable` (every row).
-    TerrainTypes = 4,
-    /// `EEColorTable::sTable`: the player colours (every row; [`EeDataPlayerColors`]).
-    Colors = 5,
-}
-
-/// One entry of a list.
-enum Entry {
-    StartingResources(EeDataStartingResourcesFields),
-    GameVariant(EeDataGameVariantFields),
-    UnitBehavior(EeDataUnitBehaviorFields),
-    Upgrade(EeDataUpgradeFields),
-    TerrainType(EeDataTerrainTypeFields),
-    Color(EeDataPlayerColors),
-}
-
-const LISTS: usize = 6;
-type Lists = [Vec<Option<Box<Entry>>>; LISTS];
-static TABLES: std::sync::Mutex<Lists> =
-    std::sync::Mutex::new([Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new()]);
-
-fn tables() -> std::sync::MutexGuard<'static, Lists> {
-    TABLES.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// A record's entry for `list` (`None`: a skipped or NULL row), by the tables' copies above.
-fn entry_of(list: EeDataList, bytes: &[u8]) -> Option<Entry> {
-    match list {
-        EeDataList::StartingResources => {
-            starting_resources_fields(&DbStartingResources::from_bytes(bytes)).map(Entry::StartingResources)
-        }
-        EeDataList::GameVariants => game_variant_fields(&DbGameVariant::from_bytes(bytes)).map(Entry::GameVariant),
-        EeDataList::UnitBehaviors => unit_behavior_fields(&DbUnitBehavior::from_bytes(bytes)).map(Entry::UnitBehavior),
-        EeDataList::Upgrades => upgrade_fields(&DbUpgrade::from_bytes(bytes)).map(Entry::Upgrade),
-        EeDataList::TerrainTypes => Some(Entry::TerrainType(terrain_type_fields(&DbTerrainType::from_bytes(bytes)))),
-        EeDataList::Colors => Some(Entry::Color(player_colors(&DbColor::from_bytes(bytes)))),
-    }
-}
-
-/// Whether a list keeps a slot (NULL) for a row without an entry, rather than skipping it.
-fn slotted(list: EeDataList) -> bool {
-    matches!(list, EeDataList::UnitBehaviors | EeDataList::Upgrades | EeDataList::TerrainTypes | EeDataList::Colors)
-}
-
-impl EeDataList {
-    /// The size of a record of the list's table.
-    pub fn record_size(self) -> usize {
-        match self {
-            EeDataList::StartingResources => core::mem::size_of::<DbStartingResources>(),
-            EeDataList::GameVariants => core::mem::size_of::<DbGameVariant>(),
-            EeDataList::UnitBehaviors => core::mem::size_of::<DbUnitBehavior>(),
-            EeDataList::Upgrades => core::mem::size_of::<DbUpgrade>(),
-            EeDataList::TerrainTypes => core::mem::size_of::<DbTerrainType>(),
-            EeDataList::Colors => core::mem::size_of::<DbColor>(),
-        }
-    }
-
-    /// A load's start: a slotted list gets `count` slots (as `resize(count, NULL)` did: the first ones stay).
-    pub fn begin(self, count: usize) {
-        if slotted(self) {
-            let mut t = tables();
-            t[self as usize].resize_with(count, || None);
-        }
-    }
-
-    /// Row `index`'s record: a slotted list's slot gets its entry, another list appends it (a skipped row adds
-    /// nothing).
-    pub fn load(self, index: usize, bytes: &[u8]) {
-        let entry = entry_of(self, bytes).map(Box::new);
-        let mut t = tables();
-        let v = &mut t[self as usize];
-        if slotted(self) {
-            if index >= v.len() {
-                v.resize_with(index + 1, || None);
-            }
-            v[index] = entry;
-        } else if entry.is_some() {
-            v.push(entry);
-        }
-    }
-
-    /// The list's length.
-    pub fn count(self) -> usize {
-        tables()[self as usize].len()
-    }
-
-    /// Empties the list (its entries' pointers end).
-    pub fn clear(self) {
-        tables()[self as usize].clear();
-    }
-}
-
-/// Terrain type `index` (`EETerrainTypeTable::sTable[index]`), None for a NULL slot or past the end.
-pub fn terrain_type(index: usize) -> Option<EeDataTerrainTypeFields> {
-    let t = tables();
-    match t[EeDataList::TerrainTypes as usize].get(index)?.as_deref()? {
-        Entry::TerrainType(f) => Some(*f),
-        _ => None,
-    }
-}
-
-/// Records the colour set the map registered for terrain type `index` (`mColorSetID`); a NULL slot keeps none.
-pub fn set_terrain_type_color_set(index: usize, id: i32) {
-    let mut t = tables();
-    if let Some(Some(entry)) = t[EeDataList::TerrainTypes as usize].get_mut(index) {
-        if let Entry::TerrainType(f) = &mut **entry {
-            f.mColorSetID = id;
-        }
-    }
-}
-
-/// Safe typed read of a unit behavior entry from [`EeDataList::UnitBehaviors`].
-pub fn unit_behavior(index: usize) -> Option<EeDataUnitBehaviorFields> {
-    let t = tables();
-    match t[EeDataList::UnitBehaviors as usize].get(index)?.as_deref()? {
-        Entry::UnitBehavior(f) => Some(*f),
-        _ => None,
-    }
-}
-
-/// Copy a starting-resource preset while the table is locked. Skipped rows do not occupy a slot.
-pub fn starting_resources(index: usize) -> Option<EeDataStartingResourcesFields> {
-    let t = tables();
-    match t[EeDataList::StartingResources as usize].get(index)?.as_deref()? {
-        Entry::StartingResources(f) => Some(*f),
-        _ => None,
-    }
-}
-
-/// Safe typed read of a game variant entry from [`EeDataList::GameVariants`].
-pub fn game_variant(index: usize) -> Option<EeDataGameVariantFields> {
-    let t = tables();
-    match t[EeDataList::GameVariants as usize].get(index)?.as_deref()? {
-        Entry::GameVariant(f) => Some(*f),
-        _ => None,
-    }
-}
-
-#[cfg(test)]
-mod list_tests {
-    use super::*;
-
-    #[test]
-    fn the_player_colours_list_reads_and_finds() {
-        // (the only test of the Colors list)
-        EeDataList::Colors.clear();
-        EeDataList::Colors.begin(2);
-        let mut r = DbColor::zeroed();
-        (r.mColorRed, r.mColorGreen, r.mColor2Red) = (0.5, 0.25, 1.0);
-        EeDataList::Colors.load(1, &r.to_bytes());
-        assert_eq!(player_color(1, 2), [0.6, 0.0, 0.0]);
-        assert_eq!(player_color(0, 0), [1.0; 3], "a row not loaded reads white");
-        assert_eq!(player_color(5, 0), [1.0; 3], "past the table reads white");
-        assert_eq!(find_player_color(0.5, 0.25, 0.0), 1);
-        assert_eq!(find_player_color(0.5, 0.25, 0.1), 0);
-        assert_eq!(EeDataList::Colors.record_size(), 168);
-        EeDataList::Colors.clear();
-    }
-
-    #[test]
-    fn skipped_rows_and_null_slots() {
-        // the lists are process statics: this test is the only one using them
-        EeDataList::StartingResources.clear();
-        let mut r = DbStartingResources::zeroed();
-        for (i, index) in [0, -1, 2].into_iter().enumerate() {
-            r.mIndex = index;
-            r.mNameID = 900 + i as i32;
-            r.mFood = i as i32 * 10;
-            EeDataList::StartingResources.load(i, &r.to_bytes());
-        }
-        assert_eq!(EeDataList::StartingResources.count(), 2);
-        let preset = starting_resources(1).unwrap();
-        assert_eq!((preset.mNameID, preset.mAmounts[0]), (902, 20));
-        assert_eq!(starting_resources(2), None);
-        assert_eq!(starting_resources(usize::MAX), None);
-        match tables()[EeDataList::StartingResources as usize][1].as_deref() {
-            Some(Entry::StartingResources(f)) => assert_eq!(f.mAmounts[0], 20),
-            _ => panic!("expected StartingResources"),
-        }
-
-        EeDataList::UnitBehaviors.clear();
-        EeDataList::UnitBehaviors.begin(3);
-        let mut b = DbUnitBehavior::zeroed();
-        b.mIndex = 0;
-        b.mCanFlee = 1;
-        EeDataList::UnitBehaviors.load(2, &b.to_bytes());
-        b.mIndex = -1;
-        EeDataList::UnitBehaviors.load(0, &b.to_bytes());
-        assert_eq!(EeDataList::UnitBehaviors.count(), 3);
-        assert_eq!(unit_behavior(0), None);
-        assert_eq!(unit_behavior(1), None);
-        match tables()[EeDataList::UnitBehaviors as usize][2].as_deref() {
-            Some(Entry::UnitBehavior(f)) => assert!(f.mCanFlee),
-            _ => panic!("expected UnitBehavior"),
-        }
-        assert!(unit_behavior(2).is_some_and(|f| f.mCanFlee));
-        EeDataList::UnitBehaviors.clear();
-        assert_eq!(EeDataList::UnitBehaviors.count(), 0);
-        assert_eq!(EeDataList::Upgrades.record_size(), 240);
     }
 }
 
@@ -2845,22 +2444,6 @@ mod song_tests {
 #[cfg(test)]
 mod tests_more {
     use super::*;
-
-    #[test]
-    fn the_targeting_table_holds_three_rows_or_nothing() {
-        let mut r = DbAiTargeting::zeroed();
-        r.mAttackerBonus = 5;
-        r.mMaxValue = -7;
-        let bytes = r.to_bytes();
-        assert!(!ai_targeting_begin(2));
-        assert_eq!(ai_targeting_table(), None);
-        assert!(ai_targeting_begin(3));
-        ai_targeting_load(1, &bytes);
-        let out = ai_targeting_table().unwrap();
-        assert_eq!((out[0], out[10], out[19], out[20]), (0, 5, -7, 0));
-        ai_targeting_unload();
-        assert_eq!(ai_targeting_table(), None);
-    }
 
     #[test]
     fn upgrades_pair_cost_and_step_and_leave_factor_13() {
@@ -3250,4 +2833,4 @@ mod tests_round3 {
 
 #[path = "simulation_data.rs"]
 mod simulation_data;
-pub use simulation_data::{ButtonRef, SimulationData};
+pub use simulation_data::{hit_factors, linked, targeting_weights, ButtonRef, SimulationData};

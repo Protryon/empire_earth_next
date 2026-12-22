@@ -30,7 +30,7 @@ pub(crate) fn spec_reset(s: FileHandle) {
 
 /// `spec->SetVolume(gStartupVolume)`.
 pub(crate) fn set_volume_startup(s: FileHandle) {
-    s.with(|f| f.spec_mut().volume = startup_path(false));
+    s.with(|f| f.spec_mut().volume = startup_path(false).clone());
 }
 
 /// `spec->SetDirectory(gStartupDirectory + tail)`.

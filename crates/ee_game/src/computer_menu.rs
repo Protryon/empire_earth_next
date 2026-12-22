@@ -35,10 +35,10 @@ pub fn difficulty_locked(sim_world: &ee_sim::World) -> bool {
 
 /// The AIs the menu offers in its order ([`cp_engine::lobby_ais`]), each with the difficulties the rules list.
 pub fn ais() -> Vec<ComputerAi> {
-    let rules = ee_data::ffi::game_rules();
+    let data = crate::gamecpp::database::data();
     // a difficulty id's index in gameoptions.yaml (None: it lists no such difficulty)
     let difficulty = |id: &Vec<u8>| {
-        let index = rules.game_options.difficulties.iter().position(|d| d.id == *id)?;
+        let index = data.rules.game_options.difficulties.iter().position(|d| d.id == *id)?;
         u8::try_from(index).ok()
     };
     cp_engine::lobby_ais()

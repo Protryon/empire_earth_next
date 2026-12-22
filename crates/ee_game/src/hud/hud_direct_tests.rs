@@ -19,7 +19,7 @@ fn atoi_is_the_crt_s() {
 
 #[test]
 fn strings_differ_as_platmbscmp() {
-    let differs = |a: &[u8], b: &[u8]| ee_base::ustring::compare(a, b) != 0;
+    let differs = |a: &[u8], b: &[u8]| ee_base::ustring::compare(a, b).is_ne();
     assert!(!differs(b"abc", b"abc"));
     assert!(differs(b"abc", b"abd"));
     assert!(differs(b"", b"a"));
