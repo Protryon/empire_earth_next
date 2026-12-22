@@ -34,7 +34,7 @@ impl UnitSweepHost<'_> {
         crate::units::goals::unit_set_goal_in(
             self.0,
             unit,
-            crate::units::goals::QueueEntry { index: 0, goal },
+            crate::units::goals::QueueEntry { index: 0, goal: Some(goal) },
             false,
             sim_world,
         );

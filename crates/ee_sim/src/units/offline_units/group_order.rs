@@ -42,7 +42,7 @@ pub(super) struct GroupOrder {
 impl GroupOrder {
     pub fn capture(w: &World, group: &Group, ids: &UnitsById) -> Result<Self, &'static str> {
         let key = group.goal;
-        let goal = if key == 0 {
+        let goal = if key.is_none() {
             None
         } else {
             let base = goal_base_in(w, key).ok_or("missing group goal")?;
@@ -114,8 +114,8 @@ impl GroupOrder {
                 }
             })
     }
-    pub fn bind(&self, w: &mut World, ids: &UnitsById, members: &[SavedUnitId]) -> u64 {
-        let Some((b, ref plan)) = self.goal else { return 0 };
+    pub fn bind(&self, w: &mut World, ids: &UnitsById, members: &[SavedUnitId]) -> Option<crate::ids::GoalId> {
+        let (b, plan) = self.goal.as_ref()?;
         let key = w.goals_mut().alloc(b.kind, b.b1c, b.creation_time);
         let state = match plan {
             Plan::Location(g) => GoalKind::Location(*g),
@@ -142,7 +142,7 @@ impl GroupOrder {
             b1d: b.b1d,
             state,
         };
-        key.to_raw()
+        Some(key)
     }
 
     pub fn write(&self, f: &mut MemoryBuffer, extended: bool) -> ee_base::fs::Result<()> {

@@ -624,7 +624,7 @@ fn hud_reads_over_the_views() {
         let citizen = w.units_mut().get_mut(citizen_id).unwrap();
         citizen.rts.mNext = Some(dead_id);
         citizen.rts.mTile = Some(ee_sim::ids::TilePos::new(0, 0));
-        citizen.complex.mGoalState = ee_sim::ids::GoalId::from_raw(goal);
+        citizen.complex.mGoalState = Some(goal);
         citizen.complex.mCommand = Some(action);
         citizen.complex.mContainer = Some(container_id);
         citizen.complex.mIsCommandable = true;

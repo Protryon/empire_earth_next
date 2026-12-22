@@ -374,7 +374,7 @@ fn issue_movement_groups(source: &WorldStore) {
             )
         });
         source.update(|sim_world| set_group_movement_for(source, goal, true, sim_world));
-        source.update(|sim_world| group_obj::set_goal(&mut host, group, goal, id == B, sim_world));
+        source.update(|sim_world| group_obj::set_goal(&mut host, group, Some(goal), id == B, sim_world));
         source.update(|sim_world| host.player_groups_push(owner, list, group, sim_world));
     }
 }
@@ -480,7 +480,7 @@ fn finished_groups_retain_once_until_promoted_members_are_released() {
                 let g = w.groups().get(key).unwrap();
                 assert_eq!(g.references, 3);
                 assert!(g.fields.mIsFinished);
-                assert_eq!(g.goal, 0);
+                assert_eq!(g.goal, None);
             }
             (w.player_handle(slot()), [a, b])
         });
@@ -687,7 +687,7 @@ fn exploration_group_and_member_keep_independent_searches_and_script_ownership()
     source.update(|sim_world| host.player_groups_push(owner, GroupList::Pending, group, sim_world));
     source.update(|sim_world| group_obj::add_member(&mut host, group, actor, false, sim_world));
     let plan = source.update(|sim_world| goal_calls::explore_in(&source, true, sim_world));
-    source.update(|sim_world| group_obj::set_goal(&mut host, group, plan, false, sim_world));
+    source.update(|sim_world| group_obj::set_goal(&mut host, group, Some(plan), false, sim_world));
     let member = source.update(|sim_world| goal_obj::clone_goal_in(&source, plan, sim_world));
     source
         .update(|sim_world| unit_set_goal_in(&source, actor, QueueEntry { goal: member, index: 0 }, false, sim_world));
@@ -700,7 +700,7 @@ fn exploration_group_and_member_keep_independent_searches_and_script_ownership()
         cx.mIsDetachedFromAI = true;
         cx.mIsDeletable = true;
     });
-    for (goal, x, y) in [(plan, 3, 8), (member, 9, 11)] {
+    for (goal, x, y) in [(Some(plan), 3, 8), (member, 9, 11)] {
         let mut io = EeUnitsGoalIo::default();
         io.i[0] = x;
         io.i[1] = y;
@@ -874,7 +874,7 @@ fn group_gather_rebinds_two_holds_on_the_same_farm_and_releases_both() {
     let group = source.update(|sim_world| group_obj::new(&mut host, GroupKind::Active, owner, 0, sim_world));
     source.update(|sim_world| group_obj::add_member(&mut host, group, actor, false, sim_world));
     let goal = source.update(|sim_world| goal_calls::gather_in(&source, true, farm, farm, sim_world));
-    source.update(|sim_world| group_obj::set_goal(&mut host, group, goal, false, sim_world));
+    source.update(|sim_world| group_obj::set_goal(&mut host, group, Some(goal), false, sim_world));
     source.update(|sim_world| host.player_groups_push(owner, GroupList::Pending, group, sim_world));
     let bytes = save(&source);
     let archive = UnitArchive::decode(&bytes).unwrap();

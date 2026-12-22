@@ -2,6 +2,7 @@
 //! owned values so the world borrow ends before actions, sounds or effects run.
 
 use crate::combat::captured::FormulaTrace;
+use crate::ids::GoalId;
 use crate::world::effects::{EffectCreated, EffectHandle, EffectPlace, EffectRequest};
 
 /// The effect kinds `Heal` draws between the healer and its target, and those it puts on the target.
@@ -1052,20 +1053,20 @@ pub trait UcHost {
             .unwrap_or_default()
     }
     #[cfg(test)]
-    fn ground_attack(&mut self, location: [f32; 3]) -> u64 {
+    fn ground_attack(&mut self, location: [f32; 3]) -> GoalId {
         panic!("unexpected ground attack at {location:?}")
     }
-    fn assign_unit_goal(&mut self, unit: u64, goal: u64, sim_world: &mut crate::World) {
+    fn assign_unit_goal(&mut self, unit: u64, goal: GoalId, sim_world: &mut crate::World) {
         #[cfg(not(test))]
         crate::units::goals::unit_set_goal_in(
             self.action_owner(),
             unit,
-            crate::units::goals::QueueEntry { index: 0, goal },
+            crate::units::goals::QueueEntry { index: 0, goal: Some(goal) },
             false,
             sim_world,
         );
         #[cfg(test)]
-        panic!("unexpected goal {goal} on {unit}");
+        panic!("unexpected goal {goal} on {unit}", goal = GoalId::tag(goal));
     }
     #[cfg(test)]
     fn set_projectile_owner(&mut self, shot: u64, owner: u64) {
@@ -1118,7 +1119,7 @@ pub trait UcHost {
     }
 
     /// The forced move used to redirect produced and released units.
-    fn new_location(&mut self, [x, y, z]: [f32; 3], sim_world: &mut crate::World) -> u64 {
+    fn new_location(&mut self, [x, y, z]: [f32; 3], sim_world: &mut crate::World) -> GoalId {
         crate::units::goal_calls::goal_new_location_in(
             self.action_owner(),
             false,
@@ -1214,15 +1215,20 @@ pub trait UcHost {
         }
     }
     #[cfg(not(test))]
-    fn queued_goal_at(&mut self, unit: u64, slot: (usize, usize), sim_world: &mut crate::World) -> Option<u64>;
+    fn queued_goal_at(
+        &mut self,
+        unit: u64,
+        slot: (usize, usize),
+        sim_world: &mut crate::World,
+    ) -> Option<Option<GoalId>>;
     #[cfg(test)]
-    fn queued_goal_at(&mut self, _: u64, _: (usize, usize), _sim_world: &mut crate::World) -> Option<u64> {
+    fn queued_goal_at(&mut self, _: u64, _: (usize, usize), _sim_world: &mut crate::World) -> Option<Option<GoalId>> {
         unreachable!("unexpected queued goal read")
     }
-    fn first_queued_goal(&mut self, unit: u64, queue: usize, sim_world: &mut crate::World) -> u64 {
-        self.queued_goal_at(unit, (queue, 0), sim_world).unwrap_or(0)
+    fn first_queued_goal(&mut self, unit: u64, queue: usize, sim_world: &mut crate::World) -> Option<GoalId> {
+        self.queued_goal_at(unit, (queue, 0), sim_world).flatten()
     }
-    fn read_goal_location(&mut self, goal: u64, point: &mut [f32; 3], sim_world: &mut crate::World) {
+    fn read_goal_location(&mut self, goal: Option<GoalId>, point: &mut [f32; 3], sim_world: &mut crate::World) {
         crate::units::goal_calls::goal_point_in(
             self.action_owner(),
             crate::units::rust_goal::GoalAction::Location,
@@ -1250,7 +1256,7 @@ pub trait UcHost {
         #[cfg(test)]
         panic!("unexpected ground projection on {class} map {map:?}: {at:?}");
     }
-    fn new_location_2d(&mut self, [x, y]: [f32; 2], sim_world: &mut crate::World) -> u64 {
+    fn new_location_2d(&mut self, [x, y]: [f32; 2], sim_world: &mut crate::World) -> GoalId {
         self.new_location([x, y, 0.0], sim_world)
     }
     #[cfg(test)]
@@ -1326,7 +1332,7 @@ pub trait UcHost {
         )
         .unwrap_or_default()
     }
-    fn goal_suits(&mut self, goal: u64, unit: u64, sim_world: &mut crate::World) -> bool {
+    fn goal_suits(&mut self, goal: Option<GoalId>, unit: u64, sim_world: &mut crate::World) -> bool {
         crate::units::goal_obj::invoke_in(
             self.action_owner(),
             goal,
@@ -1335,12 +1341,12 @@ pub trait UcHost {
             sim_world,
         ) != 0
     }
-    fn clone_goal(&mut self, goal: u64, sim_world: &mut crate::World) -> u64 {
+    fn clone_goal(&mut self, goal: Option<GoalId>, sim_world: &mut crate::World) -> Option<GoalId> {
         crate::units::goal_obj::clone_unit_order_in(self.action_owner(), goal, sim_world)
     }
-    fn queue_goal(&mut self, unit: u64, goal: u64, sim_world: &mut crate::World) {
+    fn queue_goal(&mut self, unit: u64, goal: Option<GoalId>, sim_world: &mut crate::World) {
         #[cfg(test)]
-        panic!("unexpected queue of goal {goal} for unit {unit}");
+        panic!("unexpected queue of goal {goal} for unit {unit}", goal = GoalId::tag(goal));
         #[cfg(not(test))]
         crate::units::goals::unit_queue_goal_in(
             self.action_owner(),
@@ -1363,17 +1369,12 @@ pub trait UcHost {
     fn complex_handle(&mut self, unit: u64, sim_world: &crate::World) -> u64 {
         self.map_records(|world| crate::units::rec::complex_handle_in(world, unit), sim_world)
     }
-    fn current_goal(&mut self, unit: u64, sim_world: &crate::World) -> u64 {
-        crate::units::rec::with_unit_in(
-            self.action_owner(),
-            unit,
-            |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw),
-            sim_world,
-        )
-        .unwrap_or_default()
+    fn current_goal(&mut self, unit: u64, sim_world: &crate::World) -> Option<GoalId> {
+        crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.complex.mGoalState, sim_world)
+            .unwrap_or_default()
     }
     #[cfg(test)]
-    fn goal_type(&mut self, goal: u64, sim_world: &crate::World) -> u8 {
+    fn goal_type(&mut self, goal: Option<GoalId>, sim_world: &crate::World) -> u8 {
         crate::units::goal_obj::goal_base(goal, sim_world).map_or(0, |base| base.kind)
     }
 
@@ -1579,8 +1580,8 @@ pub trait UnitActionHost: UcHost {
         panic!("unexpected ripple sample for {unit}")
     }
     #[cfg(test)]
-    fn start_heal_effect(&mut self, unit: u64, goal: u64) {
-        panic!("unexpected heal effect for {unit} on goal {goal}")
+    fn start_heal_effect(&mut self, unit: u64, goal: Option<GoalId>) {
+        panic!("unexpected heal effect for {unit} on goal {goal}", goal = GoalId::tag(goal))
     }
     #[cfg(test)]
     fn transfer_passengers(&mut self, from: u64, to: u64) {
@@ -1593,8 +1594,8 @@ pub trait UnitActionHost: UcHost {
     }
 
     #[cfg(test)]
-    fn attack_unit_target(&mut self, goal: u64) -> u64 {
-        panic!("unexpected attack target query for {goal}")
+    fn attack_unit_target(&mut self, goal: Option<GoalId>) -> u64 {
+        panic!("unexpected attack target query for {goal}", goal = GoalId::tag(goal))
     }
     #[cfg(not(test))]
     fn update_horse_breath(&mut self, source: (u64, u64), state: u32, sim_world: &mut crate::World);
@@ -1622,8 +1623,8 @@ pub trait UnitActionHost: UcHost {
         panic!("unexpected sound parameters for {class} {unit} {sound}");
     }
     #[cfg(test)]
-    fn can_reach_patient(&self, unit: u64, goal: u64) -> bool {
-        panic!("unexpected range query on {unit} for goal {goal}");
+    fn can_reach_patient(&self, unit: u64, goal: Option<GoalId>) -> bool {
+        panic!("unexpected range query on {unit} for goal {goal}", goal = GoalId::tag(goal));
     }
 }
 
@@ -1678,7 +1679,8 @@ pub fn heal<H: UnitActionHost + ?Sized>(h: &mut H, _class: u64, unit: u64, sim_w
     #[cfg(test)]
     {
         let goal = h.current_goal(unit, sim_world);
-        let healing = goal != 0 && h.goal_type(goal, sim_world) == crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8;
+        let healing =
+            goal.is_some() && h.goal_type(goal, sim_world) == crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8;
         h.drop_unit_path(unit);
         if !healing || !h.can_reach_patient(unit, goal) {
             return;
@@ -1710,7 +1712,7 @@ fn heal_request(
 impl super::step::UnitStep<'_> {
     /// Effect reservation only queues output. Compare and install the result
     /// against the same healer generation after the animation callback.
-    pub(super) fn install_heal_effect(self, goal: u64) {
+    pub(super) fn install_heal_effect(self, goal: GoalId) {
         let Some(key) = self.key else { return };
         let Some(class) =
             self.world.units().get(key).and_then(|healer| healer.unit.mUnitClass).and_then(|id| self.world.class(id))
@@ -1735,14 +1737,12 @@ impl super::step::UnitStep<'_> {
         }
     }
 
-    pub(super) fn begin_heal(&mut self) -> Option<u64> {
+    pub(super) fn begin_heal(&mut self) -> Option<GoalId> {
         let goal = super::unit_queries::UnitQueries { unit: self.handle, class: 0 }.resolve(self.world).current_goal();
         let healing = goal.is_kind(crate::unit_ids::EEUnitGoalKind::kGoalHealUnit);
-        let handle = goal.handle;
+        let handle = goal.id.filter(|_| healing);
         self.drop_path();
-        if !healing {
-            return None;
-        }
+        let handle = handle?;
         let patient = super::goal_obj::GoalRecord::in_world(self.world, handle).heal().target;
         crate::combat::reads::heal_in_range(self.world, self.handle, patient).then_some(handle)
     }
@@ -2333,7 +2333,7 @@ pub(crate) mod game {
             unit: u64,
             (queue, index): (usize, usize),
             sim_world: &mut crate::World,
-        ) -> Option<u64> {
+        ) -> Option<Option<GoalId>> {
             self.records.records(
                 |world| crate::units::goals::with_queue_in(world, unit, queue, |q| q.goal(index)).flatten(),
                 sim_world,

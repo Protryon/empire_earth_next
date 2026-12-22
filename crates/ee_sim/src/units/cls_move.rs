@@ -19,6 +19,7 @@
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::unnecessary_cast)]
 
 use crate::combat::goal_attack::Sidestep;
+use crate::ids::GoalId;
 
 use crate::units::unit_fields::EeUnitsComplexUnitFields;
 use crate::units::uu::EeUnitsUuUnit;
@@ -132,7 +133,7 @@ impl super::step::UnitStep<'_> {
     /// with the current motion record but the original gather goal.
     pub(super) fn failed_detour(
         mut self,
-        goal: u64,
+        goal: Option<GoalId>,
         resume: Option<super::cu_body::LinkDrain>,
     ) -> Result<Option<i32>, (super::cu_body::LinkDrain, super::step::FinalRelease)> {
         use super::cu_body::LinkSlot;
@@ -153,7 +154,7 @@ impl super::step::UnitStep<'_> {
             motion.stop_for_collision();
         }
         const RESOURCE_WOOD: u32 = 3;
-        let link = super::goal_obj::GoalLink::read(self.world, crate::ids::GoalId::from_raw(goal));
+        let link = super::goal_obj::GoalLink::read(self.world, goal);
         let wood = link.is_kind(crate::unit_ids::EEUnitGoalKind::kGoalGather)
             && self
                 .world
@@ -164,7 +165,7 @@ impl super::step::UnitStep<'_> {
     }
 
     /// After dropping a path, the attack handle and route may both have changed.
-    pub(super) fn begin_route(self, class: u64, attack: u64) -> (i32, Option<Ge3DPoint>) {
+    pub(super) fn begin_route(self, class: u64, attack: Option<GoalId>) -> (i32, Option<Ge3DPoint>) {
         if self.world.goals().get(attack).is_some_and(|g| i32::from(g.kind) == MV_GOAL_ATTACK_UNIT) {
             Sidestep::Reset.apply_in(self.world, attack);
         }
@@ -173,12 +174,12 @@ impl super::step::UnitStep<'_> {
 }
 
 pub(super) struct FleeGoal {
-    pub previous: u64,
+    pub previous: Option<GoalId>,
     pub to: [f32; 2],
 }
 
 impl super::goal_obj::GoalMutation for FleeGoal {
-    type Pending = (u64, bool);
+    type Pending = (GoalId, bool);
 
     fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
         let keep = world.goals().get(self.previous).is_some_and(|goal| i32::from(goal.kind) == MV_GOAL_EXPLORE);
@@ -264,7 +265,7 @@ impl<'a> Route<'a> {
 
 /// Resolve the target after dropping the previous path. Its complex unit
 /// and the path goal can both have changed in the meantime.
-pub(super) fn retarget_candidate(world: &crate::World, attack: u64, goal: u64) -> Option<u64> {
+pub(super) fn retarget_candidate(world: &crate::World, attack: Option<GoalId>, goal: Option<GoalId>) -> Option<u64> {
     let target = match world.goals().kind_state(attack) {
         Some(crate::world::GoalKind::AttackUnit(a)) => a.target,
         _ => 0,
@@ -276,8 +277,8 @@ pub(super) fn retarget_candidate(world: &crate::World, attack: u64, goal: u64) -
 
 /// Capture the two goal handles with the actor's current collision geometry.
 pub struct PathInput {
-    pub(super) goal: u64,
-    pub(super) attack: u64,
+    pub(super) goal: Option<GoalId>,
+    pub(super) attack: Option<GoalId>,
     pub(super) position: Ge3DPoint,
     pub(super) radius: f32,
 }
@@ -378,12 +379,12 @@ pub trait MoveHost {
     fn start_detour(
         &mut self,
         actor: (u64, u64),
-        attack: u64,
-        approach: Option<(u64, Ge3DPoint, Ge3DPoint)>,
+        attack: Option<GoalId>,
+        approach: Option<(Option<GoalId>, Ge3DPoint, Ge3DPoint)>,
         sim_world: &mut crate::World,
     ) -> DetourStart;
     #[cfg(test)]
-    fn melee_approach(&mut self, unit: u64, attack: u64) -> Option<(f32, bool)>;
+    fn melee_approach(&mut self, unit: u64, attack: Option<GoalId>) -> Option<(f32, bool)>;
     #[cfg(test)]
     fn motion<R>(&mut self, obj: u64, f: impl FnOnce(Motion<'_>) -> R, sim_world: &crate::World) -> Option<R>;
     #[cfg(test)]
@@ -423,7 +424,7 @@ pub trait MoveHost {
     fn pursuer_of(&mut self, unit: u64, sim_world: &crate::World) -> u64;
     /// the unit's `mGoalState`, `mActiveGoal`, `mBlockingUnit`, `mLastAttacker` (released and cleared by
     /// `clear_last_attacker`)
-    fn goal(&mut self, unit: u64, sim_world: &crate::World) -> u64;
+    fn goal(&mut self, unit: u64, sim_world: &crate::World) -> Option<GoalId>;
     #[cfg(test)]
     fn detour(
         &mut self,
@@ -445,7 +446,7 @@ pub trait MoveHost {
     fn change_motion(&mut self, unit: u64, change: MotionChange, sim_world: &crate::World) {
         self.edit_cx(unit, |cx| change.apply(cx), sim_world);
     }
-    fn goal_and_attacker(&mut self, unit: u64, sim_world: &crate::World) -> (u64, u64);
+    fn goal_and_attacker(&mut self, unit: u64, sim_world: &crate::World) -> (Option<GoalId>, u64);
     fn clear_last_attacker(&mut self, unit: u64, sim_world: &mut crate::World);
     /// a goal's `mKind`, `GetGoalLocation`, `GetDestination(unit)`, `mB1C`, `mB1D`, `mPathAttempts += n`, the
     /// attack's `GetSidestepCount`/`SetSidestepCount`, `GetAttackTarget()->GetComplexUnit()`, the location goal's
@@ -454,22 +455,28 @@ pub trait MoveHost {
     fn begin_route(
         &mut self,
         dispatch: (u64, u64),
-        attack: u64,
+        attack: Option<GoalId>,
         sim_world: &mut crate::World,
     ) -> (i32, Option<Ge3DPoint>);
-    fn goal_location(&mut self, goal: u64, sim_world: &mut crate::World) -> Ge3DPoint;
+    fn goal_location(&mut self, goal: Option<GoalId>, sim_world: &mut crate::World) -> Ge3DPoint;
     /// `GetDestination` reads its out point as an input too (EEUGRust's `PointOut`): `from` is the point it is given
-    fn goal_destination(&mut self, goal: u64, unit: u64, from: Ge3DPoint, sim_world: &mut crate::World) -> Ge3DPoint;
-    fn sidestep(&mut self, attack: u64, change: Sidestep, sim_world: &mut crate::World);
+    fn goal_destination(
+        &mut self,
+        goal: Option<GoalId>,
+        unit: u64,
+        from: Ge3DPoint,
+        sim_world: &mut crate::World,
+    ) -> Ge3DPoint;
+    fn sidestep(&mut self, attack: Option<GoalId>, change: Sidestep, sim_world: &mut crate::World);
     #[cfg(test)]
-    fn retarget_candidate(&mut self, attack: u64, goal: u64) -> Option<u64>;
-    fn failed_detour(&mut self, unit: u64, goal: u64, sim_world: &mut crate::World);
+    fn retarget_candidate(&mut self, attack: Option<GoalId>, goal: Option<GoalId>) -> Option<u64>;
+    fn failed_detour(&mut self, unit: u64, goal: Option<GoalId>, sim_world: &mut crate::World);
     /// `IgnoreTarget(target)`, the melee retarget (`EEFindNewTarget` over `EEFOFindNewTargetInMeleeRange(unit,
     /// target)`, from the unit's tile, with the attack goal), `SetBlockingUnit`, `DropPath`, `AddWaypoint`, the
     /// waypoints' count and location `i`, `GetSecondWaypoint` (Some when 0), `NextWaypoint()`,
     /// `GetNextWaypointPoint`, `GetQueueGoals(0).size()`, `DistanceSquared3D`
     fn ignore_target(&mut self, unit: u64, target: u64, sim_world: &mut crate::World);
-    fn melee_retarget(&mut self, unit: u64, target: u64, attack: u64, sim_world: &mut crate::World) -> bool;
+    fn melee_retarget(&mut self, unit: u64, target: u64, attack: Option<GoalId>, sim_world: &mut crate::World) -> bool;
     fn set_blocking_unit(&mut self, unit: u64, blocker: u64, sim_world: &mut crate::World);
     #[cfg(test)]
     fn drop_path(&mut self, unit: u64);
@@ -483,9 +490,15 @@ pub trait MoveHost {
     fn action_changed(&mut self, class: u64, unit: u64, sim_world: &mut crate::World);
     /// Re-read the unit after GetDestination, then publish the resulting
     /// movement action after the path manager releases the queues.
-    fn route_to_goal(&mut self, dispatch: (u64, u64), goal: u64, point: Ge3DPoint, sim_world: &mut crate::World);
+    fn route_to_goal(
+        &mut self,
+        dispatch: (u64, u64),
+        goal: Option<GoalId>,
+        point: Ge3DPoint,
+        sim_world: &mut crate::World,
+    );
     /// `SetGoal(EEUGRust::NewLocation(GE2DPoint(x, y), true, true, false, 0, false, 0), keep, 0)`
-    fn flee_goal(&mut self, unit: u64, to: [f32; 2], previous: u64, sim_world: &mut crate::World);
+    fn flee_goal(&mut self, unit: u64, to: [f32; 2], previous: Option<GoalId>, sim_world: &mut crate::World);
 }
 
 pub enum MotionChange {
@@ -553,7 +566,7 @@ pub fn find_path<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64, sim_wor
     let PathInput { goal, attack, position, .. } = h.path_input(unit, sim_world);
     // the C++'s one point: the goal's location, later the destination's input
     let mut located = Ge3DPoint::default();
-    if goal != 0 {
+    if goal.is_some() {
         let goal_point = h.goal_location(goal, sim_world);
         located = goal_point;
         #[cfg(test)]
@@ -574,7 +587,7 @@ pub fn find_path<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64, sim_wor
     }
     #[cfg(not(test))]
     let (count, first) =
-        match h.start_detour((class, unit), attack, (goal != 0).then_some((goal, position, located)), sim_world) {
+        match h.start_detour((class, unit), attack, (goal.is_some()).then_some((goal, position, located)), sim_world) {
             DetourStart::Route(count, first) => (count, first),
             DetourStart::Sidestep(candidate) => {
                 return sidestep(h, class, unit, goal, attack, located, candidate, sim_world)
@@ -584,7 +597,7 @@ pub fn find_path<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64, sim_wor
     let (count, first) = h.begin_route((class, unit), attack, sim_world);
     let mut goal_point = if let Some(p) = first {
         p
-    } else if goal != 0 {
+    } else if goal.is_some() {
         h.goal_destination(goal, unit, located, sim_world)
     } else {
         h.path_input(unit, sim_world).position
@@ -709,8 +722,8 @@ fn sidestep<H: MoveHost + ?Sized>(
     h: &mut H,
     class: u64,
     unit: u64,
-    goal: u64,
-    attack: u64,
+    goal: Option<GoalId>,
+    attack: Option<GoalId>,
     mut goal_point: Ge3DPoint,
     candidate: Option<u64>,
     sim_world: &mut crate::World,
@@ -885,7 +898,7 @@ pub fn path_toward<H: MoveHost + ?Sized>(
 /// every turning step, while a bounded detour splices the old route first.
 pub enum RouteEdit {
     Detour { path: Vec<Ge3DPoint>, trim: bool },
-    Sidestep { points: [Ge3DPoint; 2], attack: u64, goal: u64 },
+    Sidestep { points: [Ge3DPoint; 2], attack: Option<GoalId>, goal: Option<GoalId> },
     Advance { blocked: bool },
     Flight { from: Option<Ge3DPoint>, to: Ge3DPoint, snap: bool },
 }
@@ -973,7 +986,7 @@ fn retry_final_leg(world: &crate::World, handle: u64, path: &mut Vec<Ge3DPoint>)
         || from != [unit.rts.mTileX, unit.rts.mTileY]
         || view.class_in(world).is_none_or(|c| c.domains() != MV_MOVEMENT_LAND)
         || view.goal_in(world).is_none_or(|g| g.0 != super::location::GOAL_LOCATION)
-        || super::location::get_in(world, view.goal_handle()).auto_waypoint
+        || super::location::get_in(world, view.goal_id()).auto_waypoint
     {
         return true;
     }
@@ -1117,7 +1130,11 @@ impl crate::units::step::UnitStep<'_> {
 
     /// Use the originally requested goal even if destination callbacks have
     /// changed the current queue. Never follow a recycled slot.
-    pub(super) fn begin_path_request(&mut self, goal: u64, location: &GeTransformation) -> (PathOrigin, PathOptions) {
+    pub(super) fn begin_path_request(
+        &mut self,
+        goal: Option<GoalId>,
+        location: &GeTransformation,
+    ) -> (PathOrigin, PathOptions) {
         let owner = self.key.and_then(|key| self.world.units_mut().get_mut(key)).and_then(|unit| {
             set_first_contact(&mut unit.complex, location);
             unit.rts.mPlayer
@@ -1147,7 +1164,7 @@ impl crate::units::step::UnitStep<'_> {
         (origin, options)
     }
 
-    pub(super) fn finish_path_request(&mut self, goal: u64) -> (i32, i32) {
+    pub(super) fn finish_path_request(&mut self, goal: Option<GoalId>) -> (i32, i32) {
         crate::units::goal_obj::goal_add_path_attempts_in(self.world, goal, 1);
         self.key.and_then(|id| self.world.units().get(id)).map_or((0, 0), |unit| (unit.rts.mTileX, unit.rts.mTileY))
     }
@@ -1177,7 +1194,7 @@ fn flee_from<H: MoveHost + ?Sized>(
     class: u64,
     unit: u64,
     enemy: u64,
-    old_goal: u64,
+    old_goal: Option<GoalId>,
     sim_world: &mut crate::World,
 ) -> Option<()> {
     let Escape { mut direction, distance, recording } = h.escape(unit, enemy, sim_world)?;

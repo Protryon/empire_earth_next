@@ -5,6 +5,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ids::GoalId;
 use crate::units::animate::{animate as animate_clock, EeUnitsAnimateIn};
 use crate::units::turret::{turn_turrets as turn, EeUnitsTurretsIn};
 use crate::units::uc_body::*;
@@ -370,7 +371,7 @@ pub fn fire_on_attack_frame<H: crate::units::uc_body::TickHost + ?Sized>(
 impl super::step::UnitStep<'_> {
     /// The catalog lookup pins a single immutable layout. It never takes
     /// the renderer's mutable storage lock or calls the goal under this borrow.
-    pub(super) fn aim_turrets(self, point: Option<[f32; 2]>) -> Option<u64> {
+    pub(super) fn aim_turrets(self, point: Option<[f32; 2]>) -> Option<GoalId> {
         let unit = self.world.units().get(self.key?)?;
         let class = unit.unit.mUnitClass.and_then(|id| self.world.class(id));
         let handle = super::uu_body::linked_graphic(self.world, unit, class).raw();
@@ -425,7 +426,7 @@ impl super::step::UnitStep<'_> {
 pub(super) enum TurretAim {
     Rest,
     Point([f32; 2]),
-    Location(u64),
+    Location(GoalId),
 }
 
 impl TurretAim {
@@ -452,12 +453,12 @@ impl TurretAim {
                     )
                 }
             }
-            GOAL_ATTACK_GROUND | GOAL_CAST_CALAMITY | GOAL_HEAL_UNIT => Self::Location(id.to_raw()),
+            GOAL_ATTACK_GROUND | GOAL_CAST_CALAMITY | GOAL_HEAL_UNIT => Self::Location(id),
             _ => Self::Rest,
         }
     }
 
-    fn input(self) -> Result<EeUnitsTurretsIn, u64> {
+    fn input(self) -> Result<EeUnitsTurretsIn, GoalId> {
         match self {
             Self::Rest => Ok(EeUnitsTurretsIn::default()),
             Self::Point([target_x, target_y]) => {
@@ -471,7 +472,7 @@ impl TurretAim {
     pub(super) fn turn<H: UnitActionHost + ?Sized>(self, h: &mut H, unit: u64, sim_world: &mut crate::World) {
         let input = self.input().unwrap_or_else(|goal| {
             let mut target = [0.; 3];
-            h.read_goal_location(goal, &mut target, sim_world);
+            h.read_goal_location(Some(goal), &mut target, sim_world);
             Self::Point([target[0], target[1]]).input().unwrap()
         });
         h.turn_mounts(unit, input, sim_world);

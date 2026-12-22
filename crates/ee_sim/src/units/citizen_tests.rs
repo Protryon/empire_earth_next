@@ -2,14 +2,15 @@
 //! logged.
 
 use super::*;
+use crate::ids::GoalId;
 use std::collections::BTreeMap;
 
 #[derive(Default)]
 struct Mock {
     units: BTreeMap<u64, EeUnitsCzUnit>,
     terrain: BTreeMap<(i32, i32), i32>,
-    goals: BTreeMap<u64, (u64, u64, bool)>,
-    walls: BTreeMap<u64, u32>,
+    goals: BTreeMap<Option<GoalId>, (u64, u64, bool)>,
+    walls: BTreeMap<Option<GoalId>, u32>,
     drop_sites: Vec<u64>,
     takes: bool,
     player_list: Vec<u64>,
@@ -100,11 +101,11 @@ impl CitizenRecords for Mock {
     fn path_area(&mut self, _x: i32, _y: i32) -> u16 {
         1
     }
-    fn gather_units(&mut self, g: u64) -> (u64, u64) {
+    fn gather_units(&mut self, g: Option<GoalId>) -> (u64, u64) {
         let (storage, resource, _) = self.goals[&g];
         (resource, storage)
     }
-    fn active_resource(&mut self, g: u64) -> u64 {
+    fn active_resource(&mut self, g: Option<GoalId>) -> u64 {
         let (_, resource, active) = self.goals[&g];
         if active {
             resource
@@ -112,7 +113,7 @@ impl CitizenRecords for Mock {
             0
         }
     }
-    fn wall_type(&mut self, g: u64) -> Option<u32> {
+    fn wall_type(&mut self, g: Option<GoalId>) -> Option<u32> {
         self.walls.get(&g).copied()
     }
     fn can_take(&mut self, storage: u64, kind: u32) -> bool {
@@ -199,7 +200,7 @@ fn gather_point_is_the_nearest_free_ring_tile_else_the_corner() {
 fn a_scouting_fishing_boat_can_use_a_school_surrounded_by_water() {
     let mut m = Mock::default();
     m.put(1, 6, 10, |u| {
-        u.goal_state = 77;
+        u.goal_state = Some(GoalId::fixture(77));
         u.goal_kind = i32::from(crate::units::rust_goal::GOAL_EXPLORE);
         u.category = crate::units::world::CATEGORY_NAVAL_CITIZEN as u32;
     });
@@ -217,7 +218,7 @@ fn a_scouting_fishing_boat_can_use_a_school_surrounded_by_water() {
 #[test]
 fn gather_point_adds_the_corners_for_a_non_gather_goal_on_water() {
     let mut m = Mock::default();
-    m.put(1, 0, 0, |u| (u.goal_state, u.goal_kind) = (77, GOAL_BUILD_REPAIR));
+    m.put(1, 0, 0, |u| (u.goal_state, u.goal_kind) = (Some(GoalId::fixture(77)), GOAL_BUILD_REPAIR));
     m.terrain.insert((10, 10), TERRAIN_DEEP_WATER);
     m.terrain.insert((11, 10), TERRAIN_DEEP_WATER);
     m.terrain.insert((9, 10), TERRAIN_DEEP_WATER);
@@ -225,7 +226,7 @@ fn gather_point_adds_the_corners_for_a_non_gather_goal_on_water() {
     // the corners (9, 9) and (11, 11) are land: the nearest to (0, 0) wins
     assert_eq!(find_gather_point(&mut m, 1, 10, 10, 1, 1), [9.5, 9.5, 0.9]);
     // a wall build drops the tiles of its own pieces
-    m.walls.insert(77, 0x99);
+    m.walls.insert(Some(GoalId::fixture(77)), 0x99);
     m.put(9, 9, 9, |u| (u.unit_type, u.foundation) = (0x99, 0));
     m.units.get_mut(&9).unwrap().category = CATEGORY_AMBIENT;
     assert_eq!(find_gather_point(&mut m, 1, 10, 10, 1, 1), [11.5, 11.5, 1.1]);
@@ -327,11 +328,13 @@ fn find_storage(m: &mut Mock, u: u64, any: bool) -> u64 {
 #[test]
 fn farm_storage_rechecks_sites_after_the_utility_callback() {
     let mut m = Mock::default();
-    m.put(1, 0, 0, |u| (u.category, u.goal_state, u.goal_kind) = (CATEGORY_LAND_CITIZEN, 50, GOAL_GATHER));
+    m.put(1, 0, 0, |u| {
+        (u.category, u.goal_state, u.goal_kind) = (CATEGORY_LAND_CITIZEN, Some(GoalId::fixture(50)), GOAL_GATHER)
+    });
     m.put(30, 2, 0, |u| u.unit_type = UNIT_TYPE_FARM);
     m.put(31, 3, 0, |_| {});
     m.put(32, 4, 0, |_| {});
-    m.goals.insert(50, (0, 30, true));
+    m.goals.insert(Some(GoalId::fixture(50)), (0, 30, true));
     let StoragePhase::Farm(search) = storage_search(&mut m, 1, false) else { panic!("expected farm") };
     assert_eq!(search.farm, 30);
     m.units.get_mut(&31).unwrap().disabled = 1;
@@ -349,8 +352,8 @@ fn storage_prefers_the_goal_then_the_nearest_drop_site() {
     m.takes = true;
     assert_eq!(find_storage(&mut m, 1, false), 21);
     // a gather goal's storage is kept unless asked for any
-    m.goals.insert(50, (20, 0, true));
-    m.units.get_mut(&1).unwrap().goal_state = 50;
+    m.goals.insert(Some(GoalId::fixture(50)), (20, 0, true));
+    m.units.get_mut(&1).unwrap().goal_state = Some(GoalId::fixture(50));
     m.units.get_mut(&1).unwrap().goal_kind = GOAL_GATHER;
     assert_eq!(find_storage(&mut m, 1, false), 21);
     m.takes = false;
@@ -364,8 +367,8 @@ fn storage_of_a_farm_is_its_drop_site_and_empties_a_load_it_does_not_take() {
     m.put(1, 0, 0, |u| (u.category, u.resource_type) = (CATEGORY_LAND_CITIZEN, 1));
     m.put(30, 2, 0, |u| u.unit_type = UNIT_TYPE_FARM);
     m.put(31, 4, 0, |u| (u.drop_site, u.resource_type) = (1, 6));
-    m.goals.insert(50, (0, 30, true));
-    m.units.get_mut(&1).unwrap().goal_state = 50;
+    m.goals.insert(Some(GoalId::fixture(50)), (0, 30, true));
+    m.units.get_mut(&1).unwrap().goal_state = Some(GoalId::fixture(50));
     m.units.get_mut(&1).unwrap().goal_kind = GOAL_GATHER;
     m.drop_sites = vec![31];
     m.player_list = vec![];
@@ -377,12 +380,13 @@ fn storage_of_a_farm_is_its_drop_site_and_empties_a_load_it_does_not_take() {
 fn later_sites_see_the_load_changed_by_an_unfinished_drop_site() {
     let mut m = Mock::default();
     m.put(1, 0, 0, |u| {
-        (u.category, u.resource_type, u.goal_state, u.goal_kind) = (CATEGORY_LAND_CITIZEN, 3, 50, GOAL_GATHER)
+        (u.category, u.resource_type, u.goal_state, u.goal_kind) =
+            (CATEGORY_LAND_CITIZEN, 3, Some(GoalId::fixture(50)), GOAL_GATHER)
     });
     m.put(30, 2, 0, |u| u.unit_type = UNIT_TYPE_FARM);
     m.put(31, 3, 0, |u| (u.resource_type, u.built) = (6, 0));
     m.put(32, 4, 0, |u| u.resource_type = 6);
-    m.goals.insert(50, (0, 30, true));
+    m.goals.insert(Some(GoalId::fixture(50)), (0, 30, true));
     m.drop_sites = vec![31, 32];
     assert_eq!(find_storage(&mut m, 1, false), 32);
     assert_eq!(m.log, ["empty 1 6"]);

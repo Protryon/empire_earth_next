@@ -349,7 +349,7 @@ fn detach(
         let queues = u.drain_owned_goal_queues();
         // Clearing an empty queue (or a null entry) calls no destructor.
         // Keep the complex kind until all actual goals have been deleted.
-        if queues.iter().all(|queue| queue.goals.iter().all(|&goal| goal == 0)) {
+        if queues.iter().all(|queue| queue.goals.iter().all(|&goal| goal.is_none())) {
             return Some(Detached::Base(BaseDestruction::begin(world, id)));
         }
         return Some(Detached::Queues(queues.into_iter()));
@@ -762,7 +762,7 @@ mod tests {
         actor.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
         actor.complex.mAffectingAreaEffects.items.push(crate::ids::AreaEffectHandle::from_raw(1).unwrap());
         actor.push_owned_goal_queue(Box::new(crate::units::goals::EeUnitsGoalQueue {
-            goals: vec![0],
+            goals: vec![None],
             ..Default::default()
         }));
         let (key, unit) = world.units_mut().insert(actor, true);
@@ -897,7 +897,7 @@ mod tests {
             u.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
             if queued {
                 u.push_owned_goal_queue(Box::new(crate::units::goals::EeUnitsGoalQueue {
-                    goals: vec![7],
+                    goals: vec![Some(crate::ids::GoalId::fixture(7))],
                     ..Default::default()
                 }));
             }
@@ -940,7 +940,7 @@ mod tests {
         u.physical_model.model = old;
         u.add_contact_head(7);
         u.push_owned_goal_queue(Box::new(crate::units::goals::EeUnitsGoalQueue {
-            goals: vec![7],
+            goals: vec![Some(crate::ids::GoalId::fixture(7))],
             ..Default::default()
         }));
         assert!(matches!(detach(&mut world, id, &mut effects, None), Some(Detached::Model(m,_)) if m == old));

@@ -446,14 +446,14 @@ enum PatrolPhase {
     },
     Install {
         group: crate::ids::GroupId,
-        goal: u64,
+        goal: Option<crate::ids::GoalId>,
     },
 }
 
 enum PatrolAction {
     Depart { group: crate::ids::GroupId, unit: u64, departure: go::Departure },
     Filter(crate::ids::GroupId),
-    Delete(u64),
+    Delete(crate::ids::GoalId),
     Plan(crate::ids::GroupId),
 }
 
@@ -490,11 +490,10 @@ impl PatrolRestore {
                     let goal = super::goal_obj::GoalSeed::PatrolRoute { group: target.patrol, target: target.point }
                         .insert_in(world, true)
                         .expect("a patrol accepts absent targets");
-                    self.phase = PatrolPhase::Install { group, goal };
+                    self.phase = PatrolPhase::Install { group, goal: Some(goal) };
                     // Filtering may have installed a goal. Its destructor
                     // must still see the old link and the new goal's holders.
-                    let old = go::goal_of(world, group);
-                    if old != 0 {
+                    if let Some(old) = go::goal_of(world, group) {
                         return Some(PatrolAction::Delete(old));
                     }
                 }
@@ -2701,18 +2700,18 @@ fn restored_patrol_retains_its_point_before_replacing_a_goal_installed_by_filter
     let route = world.patrol_groups_mut().alloc(Default::default());
     let (id, point) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let held = world.units().holders(id).unwrap();
-    let old = world.goals_mut().alloc(1, true, 0).to_raw();
-    world.groups_mut().get_mut(group).unwrap().goal = old;
+    let old = world.goals_mut().alloc(1, true, 0);
+    world.groups_mut().get_mut(group).unwrap().goal = Some(old);
     let target = PatrolTarget { unit: 0, point, patrol: route.to_raw() };
     let mut restore = PatrolRestore { remaining: Some(0), phase: PatrolPhase::Goal { group, target } };
     assert!(matches!(restore.advance::<GameGroups>(&mut world,player),Some(PatrolAction::Delete(goal)) if goal==old));
-    assert_eq!(go::goal_of(&world, group), old);
+    assert_eq!(go::goal_of(&world, group), Some(old));
     assert_eq!(world.units().holders(id), Some(held + 1));
     assert!(
         matches!(restore.advance::<GameGroups>(&mut world,player),Some(PatrolAction::Plan(planned)) if planned==group)
     );
     let goal = go::goal_of(&world, group);
-    assert_ne!(goal, old);
+    assert_ne!(goal, Some(old));
     assert_eq!(super::patrol::group_in(&world, goal), route.to_raw());
     let fields = go::active_group_fields(&world, group);
     assert_eq!(fields.mAction, ACTION_MOVE_TO_NEXT_PATROL_POINT);

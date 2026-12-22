@@ -3311,7 +3311,7 @@ fn order_edits_survive_absent_and_busy_queues() {
         issue_order(
             owner,
             |w| {
-                crate::units::goal_obj::goal_add_path_attempts_in(w, goal.to_raw(), 1);
+                crate::units::goal_obj::goal_add_path_attempts_in(w, goal, 1);
                 Some(PathCall::PathGoal { unit: 0 })
             },
             |w| assert!(w.goals().get(goal).unwrap().path_attempts > 0),
@@ -3340,7 +3340,7 @@ fn stationary_order_commits_edits_and_returns_the_queues_before_cleanup() {
         issue_order(
             owner,
             |world| {
-                crate::units::goal_obj::goal_add_path_attempts_in(world, goal.to_raw(), 1);
+                crate::units::goal_obj::goal_add_path_attempts_in(world, goal, 1);
                 None
             },
             |world| {
@@ -3602,7 +3602,7 @@ fn automatic_routes_keep_the_old_path_until_a_live_waypoint_is_available() {
         world.install_map(map);
         let goal = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
         let waypoint = EeUnitsLocationGoal { location: [2.75, 3.25, 0.], auto_waypoint: true, ..Default::default() };
-        world.goals_mut().set_kind_state(goal.to_raw(), crate::world::GoalKind::Location(waypoint));
+        world.goals_mut().set_kind_state(goal, crate::world::GoalKind::Location(waypoint));
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         unit.rts.mTileX = 1;

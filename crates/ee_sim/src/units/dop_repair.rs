@@ -1,7 +1,7 @@
 //! Resolve saved complex unit references in simulation order. World leases
 //! must end before a goal repair, media lookup or action can re-enter the game.
 
-use crate::ids::{BehaviorId, UnitId};
+use crate::ids::{BehaviorId, GoalId, UnitId};
 use crate::unit_ids::EEUnitGoalKind as Goal;
 use crate::units::dop_records::{RecordUpdate, UnitEdit};
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsProductionEntry};
@@ -245,7 +245,7 @@ fn behavior(
 /// fixes invokes media, goal destruction, or unit callbacks.
 #[derive(Clone, Copy)]
 pub(super) struct Repaired {
-    goal: u64,
+    goal: Option<GoalId>,
     version: Version,
     classed: bool,
     primary: bool,
@@ -263,7 +263,7 @@ enum FollowUp {
 
 impl Repaired {
     /// The native staging pass requires a class and rejects failed repairs.
-    pub(super) fn native(goal: u64, (major, minor): (u32, u32), primary: bool) -> Self {
+    pub(super) fn native(goal: Option<GoalId>, (major, minor): (u32, u32), primary: bool) -> Self {
         Self { goal, version: Version { major, minor }, classed: true, primary, success: true }
     }
 
@@ -350,19 +350,19 @@ impl GoalRepairs {
 }
 
 struct RepairResult {
-    goal: u64,
+    goal: Option<GoalId>,
     status: i32,
 }
 
 enum Returned {
     Start,
-    Goal { goal: u64, status: i32 },
+    Goal { goal: Option<GoalId>, status: i32 },
     Cleared(usize),
     Idled,
 }
 
 enum GoalWork {
-    Repair(u64, super::goal_obj::GoalCall),
+    Repair(Option<GoalId>, super::goal_obj::GoalCall),
     Clear(usize),
     Idle,
     Classless,

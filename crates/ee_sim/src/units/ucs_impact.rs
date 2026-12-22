@@ -18,7 +18,7 @@ struct ImpactTarget<'a> {
 impl<'a> ImpactTarget<'a> {
     fn read(world: &'a crate::World, unit: u64) -> Self {
         let goal = super::rec::unit_in(world, unit).and_then(|u| u.complex.mGoalState);
-        let target = match goal.and_then(|id| world.goals().kind_state(id.to_raw())) {
+        let target = match world.goals().kind_state(goal) {
             Some(crate::world::GoalKind::AttackUnit(attack)) => attack.target,
             _ => 0,
         };
@@ -123,7 +123,7 @@ struct ImpactRequest {
 }
 
 enum ImpactPhase {
-    Locate { goal: u64, request: ImpactRequest },
+    Locate { goal: Option<crate::ids::GoalId>, request: ImpactRequest },
     Ready(ImpactResult),
 }
 
@@ -171,10 +171,10 @@ impl ImpactRequest {
         } else {
             return None;
         }
-        let goal = actor.and_then(|u| u.complex.mGoalState).map_or(0, crate::ids::GoalId::to_raw);
+        let goal = actor.and_then(|u| u.complex.mGoalState);
         if matches!(input.kind, EE_COMBAT_IMPACT_PROJECTILE_GROUND | EE_COMBAT_IMPACT_MISSILE_GROUND) {
-            input.has_goal = i32::from(goal != 0);
-            input.goal_kind = i32::from(super::goal_obj::goal_kind_at_in(world, goal as usize));
+            input.has_goal = i32::from(goal.is_some());
+            input.goal_kind = i32::from(super::goal_obj::goal_kind_at_in(world, goal));
             input.shell_hole = i32::from(
                 actor
                     .and_then(|u| world.class(u.unit.mUnitClass?))
@@ -182,7 +182,7 @@ impl ImpactRequest {
             );
         }
         let request = Self { class, unit, input, trace: FormulaTrace::for_session(&world.shared) };
-        if input.kind == EE_COMBAT_IMPACT_MISSILE_GROUND && goal != 0 && missile_eligible(&input) {
+        if input.kind == EE_COMBAT_IMPACT_MISSILE_GROUND && goal.is_some() && missile_eligible(&input) {
             return Some(ImpactPhase::Locate { goal, request });
         }
         Some(ImpactPhase::Ready(request.resolve(world, None)))

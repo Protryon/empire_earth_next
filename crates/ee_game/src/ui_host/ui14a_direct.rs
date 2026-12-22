@@ -1444,7 +1444,7 @@ pub(crate) fn ib_goals_empty(unit: usize, sim_world: &ee_sim::World) -> bool {
     ee_sim::units::goals::queue_len(unit as u64, 1, sim_world).unwrap_or(0) == 0
 }
 pub(crate) fn ib_goal_front_none(unit: usize, sim_world: &ee_sim::World) -> bool {
-    ee_sim::units::goals::queued_goal_in(unit as u64, 1, sim_world) == 0
+    ee_sim::units::goals::queued_goal_in(unit as u64, 1, sim_world).is_none()
 }
 /// `mTarget->mTile->GetHeight()`.
 pub(crate) fn cur_t_tile_height(ctx: &CursorRead, sim_world: &ee_sim::World) -> f32 {

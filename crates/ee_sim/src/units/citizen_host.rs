@@ -3,6 +3,7 @@
 
 #![cfg(not(test))]
 
+use crate::ids::GoalId;
 use crate::units::citizen::{CitizenRecords, CzTile, EeUnitsCzUnit, StorageRecords};
 use std::ops::Deref;
 
@@ -74,13 +75,13 @@ impl<W: Deref<Target = crate::World>> CitizenRecords for Arena<W> {
     fn path_area(&mut self, x: i32, y: i32) -> u16 {
         crate::units::group_obj::GroupRecords::path_area_at(self.0.deref(), i64::from(x), i64::from(y))
     }
-    fn gather_units(&mut self, goal: u64) -> (u64, u64) {
+    fn gather_units(&mut self, goal: Option<GoalId>) -> (u64, u64) {
         crate::units::gather::gather_units_in(&self.0, goal)
     }
-    fn active_resource(&mut self, goal: u64) -> u64 {
+    fn active_resource(&mut self, goal: Option<GoalId>) -> u64 {
         crate::units::gather::active_resource_in(&self.0, goal)
     }
-    fn wall_type(&mut self, goal: u64) -> Option<u32> {
+    fn wall_type(&mut self, goal: Option<GoalId>) -> Option<u32> {
         let world = self.0.deref();
         let (kind, class) = crate::units::build::target_type_and_class_in(world, goal);
         crate::units::host_fwd::class_fields_in(world, class)
@@ -122,7 +123,7 @@ fn cz_unit_fields(world: &crate::World, u: &crate::world::UnitView) -> EeUnitsCz
         obj: u.handle(),
         complex: u.complex_unit_handle_in(world),
         player: u.player_in(world).map_or(0, |p| p.handle()),
-        goal_state: x.map_or(0, |x| x.goal_handle()),
+        goal_state: x.and_then(|x| x.goal_id()),
         goal_kind: x.and_then(|x| x.goal_in(world)).map_or(-1, |g| i32::from(g.0)),
         tile_x: tx as i32,
         tile_y: ty as i32,

@@ -1772,7 +1772,7 @@ mod tests {
         citizen.unit.mUnitClass = Some(cid);
         citizen.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         goals::grow_unit_goal_queues(&mut citizen, 1);
-        citizen.owned_goal_queue_mut(0).unwrap().goals.extend([1, 2]);
+        citizen.owned_goal_queue_mut(0).unwrap().goals.extend([1, 2].map(crate::ids::GoalId::tagged));
         let (key, unit) = w.units_mut().insert(citizen, false);
         let queries = UnitQueries { unit, class: 0 };
         let record = EeUnitRecord {
@@ -1839,7 +1839,7 @@ mod tests {
         use crate::units::{goals, rec};
         let mut citizen = Box::new(crate::world::unit::Unit::new(true));
         goals::grow_unit_goal_queues(&mut citizen, 1);
-        citizen.owned_goal_queue_mut(0).unwrap().goals.extend([1, 2]);
+        citizen.owned_goal_queue_mut(0).unwrap().goals.extend([1, 2].map(crate::ids::GoalId::tagged));
         let (id, object) = rec::with_units_mut(|units| units.insert(citizen, false));
         let record = EeUnitRecord {
             object,
@@ -1854,7 +1854,7 @@ mod tests {
         assert!(!ops(&m.log).contains(&ActionNote::ClearGoals));
         assert_eq!(m.queued_goals_reads, 0);
         // one goal: cleared
-        assert_eq!(goals::fixture_queue(object, 0, |q| q.goals.pop()), Some(Some(2)));
+        assert_eq!(goals::fixture_queue(object, 0, |q| q.goals.pop()), Some(Some(crate::ids::GoalId::tagged(2))));
         let mut m = unit(ACTION_IDLE);
         ActionSequence::Base.run(&mut m, Some(record), sim_world);
         assert!(ops(&m.log).contains(&ActionNote::ClearGoals));

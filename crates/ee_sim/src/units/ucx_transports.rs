@@ -255,7 +255,7 @@ pub fn space_tile<H: crate::units::ucg_ground::TileHost + ?Sized>(
 
 pub trait HelicopterPath: UcHost + crate::units::ucg_ground::PathToward {
     #[cfg(test)]
-    fn destination(&mut self, unit: u64, goal: u64) -> [f32; 3];
+    fn destination(&mut self, unit: u64, goal: Option<crate::ids::GoalId>) -> [f32; 3];
     #[cfg(test)]
     fn landing_point(&mut self, unit: u64, target: &mut [f32; 3]);
 }

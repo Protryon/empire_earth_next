@@ -9,6 +9,7 @@
 // `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ids::GoalId;
 use crate::world::game_hooks::{Access, GameWorld, ScriptCommand, WorldStore};
 use crate::world::unit::UnitKey;
 use std::marker::PhantomData;
@@ -806,25 +807,17 @@ impl<'t> UnitView<'t> {
     pub(crate) fn waypoint_count(&self) -> usize {
         self.unit_ref().waypoints.as_deref().map_or(0, |path| path.len())
     }
-    /// `mGoalState`'s [`crate::ids::GoalId`]
-    pub fn goal_id(&self) -> Option<crate::ids::GoalId> {
+    /// `mGoalState`'s [`GoalId`]
+    pub fn goal_id(&self) -> Option<GoalId> {
         self.complex_fields().mGoalState
-    }
-    /// `mGoalState`'s handle (an `EEUnitGoal*`, 0: none)
-    pub fn goal_handle(&self) -> u64 {
-        self.complex_fields().mGoalState.map_or(0, crate::ids::GoalId::to_raw)
     }
     /// `mGoalState`'s `mKind` and `mID` (None: no goal)
     pub fn goal(&self) -> Option<(u8, u32)> {
-        let goal = self.goal_handle() as usize;
-        if goal == 0 {
-            return None;
-        }
-        goal_kind_id_in(self.world, goal)
+        self.goal_in(self.world)
     }
     /// `mGoalState`'s `mKind` and `mID` resolved against `world` (no re-entrant lock).
     pub fn goal_in(&self, world: &crate::World) -> Option<(u8, u32)> {
-        goal_kind_id_in(world, self.goal_handle() as usize)
+        goal_kind_id_in(world, self.goal_id())
     }
     /// `mGoalQueues`' Rust queues in index order, resolved against `world`.
     pub fn goal_queues_in(&self, world: &crate::World) -> Vec<u64> {
@@ -843,24 +836,17 @@ impl<'t> UnitView<'t> {
         }
         self.unit_ref().goal_queues().iter().map(|&q| q as u64).collect()
     }
-    /// `mActiveGoal`'s [`crate::ids::GoalId`]
-    pub fn active_goal_id(&self) -> Option<crate::ids::GoalId> {
+    /// `mActiveGoal`'s [`GoalId`]
+    pub fn active_goal_id(&self) -> Option<GoalId> {
         self.complex_fields().mActiveGoal
-    }
-    pub fn active_goal_handle(&self) -> u64 {
-        self.complex_fields().mActiveGoal.map_or(0, crate::ids::GoalId::to_raw)
     }
     /// `mActiveGoal`'s `mKind` and `mID` (None: none)
     pub fn active_goal(&self) -> Option<(u8, u32)> {
-        let goal = self.active_goal_handle() as usize;
-        if goal == 0 {
-            return None;
-        }
-        goal_kind_id_in(self.world, goal)
+        self.active_goal_in(self.world)
     }
     /// `mActiveGoal`'s `mKind` and `mID` resolved against `world` (no re-entrant lock).
     pub fn active_goal_in(&self, world: &crate::World) -> Option<(u8, u32)> {
-        goal_kind_id_in(world, self.active_goal_handle() as usize)
+        goal_kind_id_in(world, self.active_goal_id())
     }
     /// `mActiveGroup`'s [`crate::ids::GroupId`]
     pub fn active_group_id(&self) -> Option<crate::ids::GroupId> {
@@ -1089,11 +1075,8 @@ impl<'t> UnitView<'t> {
 }
 
 /// A goal's `mKind` and `mID` resolved against `world` (None for 0).
-fn goal_kind_id_in(world: &crate::World, goal: usize) -> Option<(u8, u32)> {
-    if goal == 0 {
-        return None;
-    }
-    Some(world.goals().kind_id(goal as u64))
+fn goal_kind_id_in(world: &crate::World, goal: Option<GoalId>) -> Option<(u8, u32)> {
+    goal.map(|id| world.goals().kind_id(id))
 }
 
 // ============================================================================

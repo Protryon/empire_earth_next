@@ -3,6 +3,7 @@
 //! unit placed by the producer (a ship at its dock, by its queued goal's point), its yaw aligned, its cloak, and
 //! the producer's queued goals handed on (clones, build targets, garrisons, a location moved onto standable
 //! ground, a citizen's attack turned into gathering), the creation sound and effect.
+use crate::ids::GoalId;
 use crate::units::{uc_body::*, unit_queries::UnitQueries};
 
 const UNIT_TYPE_CP_MISSILE_BASE: u32 = 0x2ed;
@@ -143,18 +144,16 @@ impl Boarding {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Orientation {
     None,
-    Goal { first: u64, face: bool },
+    Goal { first: GoalId, face: bool },
     Attack([f32; 3]),
 }
 
 impl Orientation {
-    fn read(world: &crate::World, class: u64, first: u64) -> Self {
-        if first == 0 {
-            return Self::None;
-        }
+    fn read(world: &crate::World, class: u64, first: Option<GoalId>) -> Self {
+        let Some(first) = first else { return Self::None };
         let airport =
             world.unit_classes().by_handle(class).is_some_and(|c| i64::from(c.fields.mUnitType) == UNIT_TYPE_AIRPORT);
-        if !airport || super::goal_obj::goal_kind_at_in(world, first as usize) != GOAL_ATTACK_UNIT {
+        if !airport || super::goal_obj::goal_kind_at_in(world, first) != GOAL_ATTACK_UNIT {
             return Self::Goal { first, face: !airport };
         }
         let Some(crate::world::GoalKind::AttackUnit(attack)) = world.goals().kind_state(first) else {
@@ -242,7 +241,7 @@ impl ProductionRoute {
             1
         };
         let rings = if target.owner().is_some_and(crate::world::Player::is_human) { 1 } else { 5 };
-        let first = target.unit().and_then(|u| u.owned_goal_queue(queue)?.goal(0)).unwrap_or(0);
+        let first = target.unit().and_then(|u| u.owned_goal_queue(queue)?.goal(0)).unwrap_or(None);
         Some(Self::Place { queue, rings, orientation: Orientation::read(world, producer.class, first) })
     }
 }
@@ -251,17 +250,17 @@ impl ProductionRoute {
 pub enum Inheritance {
     Finished(Option<u32>),
     Build(u64),
-    Board(u64),
+    Board(Option<GoalId>),
     Approach([f32; 3]),
-    Copy(u64),
-    Move(u64),
+    Copy(Option<GoalId>),
+    Move(Option<GoalId>),
     Skip,
 }
 
 impl Inheritance {
     /// BuildFields and LoadFields only return held handles and populate scratch IO.
     /// Read those targets with the order, after Suits has finished.
-    fn suitable(world: &crate::World, queued: u64, created: u64) -> Self {
+    fn suitable(world: &crate::World, queued: Option<GoalId>, created: u64) -> Self {
         let Some(order) = world.goals().get(queued) else { return Self::Copy(queued) };
         match order.kind {
             GOAL_BUILD_REPAIR => Self::Build(match &order.state {
@@ -295,7 +294,7 @@ pub enum OrderStep<'a> {
 
 pub enum Adjustment {
     Place([f32; 3]),
-    Gather(u64),
+    Gather(GoalId),
     Keep,
 }
 
@@ -406,11 +405,17 @@ pub trait Production: UcRust + crate::units::uc_body::UnitActionHost {
         sim_world: &mut crate::World,
     ) -> Inheritance;
     fn inherit_build_target(&mut self, created: u64, target: u64, sim_world: &mut crate::World);
-    fn copy_order(&mut self, queued: u64, created: u64, board: bool, sim_world: &mut crate::World) -> u64;
+    fn copy_order(
+        &mut self,
+        queued: Option<GoalId>,
+        created: u64,
+        board: bool,
+        sim_world: &mut crate::World,
+    ) -> Option<GoalId>;
     fn adjust_order(
         &mut self,
         created: u64,
-        goal: u64,
+        goal: Option<GoalId>,
         step: OrderStep<'_>,
         sim_world: &mut crate::World,
     ) -> Adjustment;
@@ -444,7 +449,7 @@ pub fn produce_unit<H: Production + ?Sized>(
         let have_goal_point = match orientation {
             Orientation::None => false,
             Orientation::Goal { first, face } => {
-                h.read_goal_location(first, &mut goal_point, sim_world);
+                h.read_goal_location(Some(first), &mut goal_point, sim_world);
                 face
             }
             Orientation::Attack(point) => {
@@ -493,7 +498,7 @@ pub fn produce_unit<H: Production + ?Sized>(
         return false;
     }
     let live_queue = match route {
-        ProductionRoute::Place { queue, .. } if h.first_queued_goal(unit, queue, sim_world) != 0 => Some(queue),
+        ProductionRoute::Place { queue, .. } if h.first_queued_goal(unit, queue, sim_world).is_some() => Some(queue),
         _ => None,
     };
     if let Some(queue) = live_queue {
@@ -516,16 +521,16 @@ pub fn produce_unit<H: Production + ?Sized>(
                 Inheritance::Board(queued) => h.copy_order(queued, created, true, sim_world),
                 Inheritance::Approach(point) => {
                     goal_position = point;
-                    h.new_location(goal_position, sim_world)
+                    Some(h.new_location(goal_position, sim_world))
                 }
                 Inheritance::Skip => continue,
                 Inheritance::Copy(queued) => h.copy_order(queued, created, false, sim_world),
                 Inheritance::Move(queued) => {
                     h.read_goal_location(queued, &mut goal_position, sim_world);
-                    h.new_location(goal_position, sim_world)
+                    Some(h.new_location(goal_position, sim_world))
                 }
             };
-            if goal == 0 {
+            if goal.is_none() {
                 continue;
             }
             let mut adjustment = h.adjust_order(created, goal, OrderStep::Inspect(goal_position), sim_world);
@@ -540,14 +545,14 @@ pub fn produce_unit<H: Production + ?Sized>(
                 );
             }
             if let Adjustment::Gather(gather) = adjustment {
-                goal = gather;
+                goal = Some(gather);
                 h.edit_unit(created, UnitEdit::GatherBehavior, sim_world);
             }
             h.queue_goal(created, goal, sim_world);
         }
     } else if matches!(route, ProductionRoute::Place { .. }) {
         if let Some(goal) = default_fishing_order(sim_world, created) {
-            h.queue_goal(created, goal, sim_world);
+            h.queue_goal(created, Some(goal), sim_world);
             h.start_unit_action(created, super::gather::ACTION_FIND_NEW_RESOURCE as u32, sim_world);
             h.unit_action_changed(created, sim_world);
         }
@@ -561,7 +566,7 @@ pub fn produce_unit<H: Production + ?Sized>(
 
 /// Give a new human fishing boat one initial job when its dock has no
 /// rally orders. This is a launch decision, so Stop and move remain final.
-fn default_fishing_order(world: &mut crate::World, created: u64) -> Option<u64> {
+fn default_fishing_order(world: &mut crate::World, created: u64) -> Option<GoalId> {
     let (boat, class) = rec::unit_and_class_in(world, created)?;
     if i64::from(class?.fields.mCategory) != CATEGORY_NAVAL_CITIZEN
         || !world.player(boat.rts.mPlayer?)?.is_human()
@@ -575,7 +580,7 @@ fn default_fishing_order(world: &mut crate::World, created: u64) -> Option<u64> 
 use crate::units::{goal_obj, rec, rust_goal::GoalAction};
 enum QueueStep {
     Assign(Inheritance),
-    Test(u64, goal_obj::GoalCall),
+    Test(Option<GoalId>, goal_obj::GoalCall),
     Start(goal_obj::GoalCall),
 }
 impl QueueStep {
@@ -587,7 +592,7 @@ impl QueueStep {
         queue: usize,
         index: usize,
         created: u64,
-        accepted: Option<u64>,
+        accepted: Option<Option<GoalId>>,
     ) -> Self {
         if let Some(goal) = accepted {
             let order = Inheritance::suitable(world, goal, created);
@@ -599,9 +604,8 @@ impl QueueStep {
         if let Some(goal) = queued {
             return Self::Test(goal, goal_obj::GoalRecord::in_world(world, goal).prepare(goal, GoalAction::Suits).2);
         }
-        let goal =
-            rec::unit_in(world, created).and_then(|u| u.complex.mGoalState).map_or(0, crate::ids::GoalId::to_raw);
-        if goal == 0 {
+        let goal = rec::unit_in(world, created).and_then(|u| u.complex.mGoalState);
+        if goal.is_none() {
             return Self::Assign(Inheritance::Finished(None));
         }
         Self::Start(goal_obj::GoalRecord::in_world(world, goal).prepare(goal, GoalAction::StartAction).2)
@@ -612,14 +616,14 @@ impl QueueStep {
 pub(crate) mod game {
     use super::*;
 
-    fn active_load(world: &crate::World, queued: u64) -> Option<goal_obj::GoalCall> {
+    fn active_load(world: &crate::World, queued: Option<GoalId>) -> Option<goal_obj::GoalCall> {
         let source = world.goals().get(queued)?;
         let (GOAL_LOAD_GARRISON, crate::world::GoalKind::Load(manifest)) = (source.kind, &source.state) else {
             return None;
         };
-        let active = rec::unit_in(world, manifest.container())?.complex.mActiveGoal?.to_raw();
+        let active = rec::unit_in(world, manifest.container())?.complex.mActiveGoal?;
         let order = goal_obj::GoalRecord::in_world(world, active);
-        (order.base?.kind == GOAL_LOAD_GARRISON).then(|| order.prepare(active, GoalAction::LoadAddUnit).2)
+        (order.base?.kind == GOAL_LOAD_GARRISON).then(|| order.prepare(Some(active), GoalAction::LoadAddUnit).2)
     }
 
     fn gather_target(world: &crate::World, created: u64, order: goal_obj::GoalRecord<'_>) -> Option<u64> {
@@ -784,7 +788,13 @@ pub(crate) mod game {
                 }
             }
         }
-        fn copy_order(&mut self, queued: u64, created: u64, board: bool, sim_world: &mut crate::World) -> u64 {
+        fn copy_order(
+            &mut self,
+            queued: Option<GoalId>,
+            created: u64,
+            board: bool,
+            sim_world: &mut crate::World,
+        ) -> Option<GoalId> {
             let goal = self.clone_goal(queued, sim_world);
             let mut notify = Some(goal);
             let mut boarding = board.then_some(queued);
@@ -815,7 +825,7 @@ pub(crate) mod game {
         fn adjust_order(
             &mut self,
             created: u64,
-            goal: u64,
+            goal: Option<GoalId>,
             step: OrderStep<'_>,
             sim_world: &mut crate::World,
         ) -> Adjustment {

@@ -2958,7 +2958,7 @@ mod tests {
             let mut empty = Box::new(crate::world::Unit::new(true));
             empty.unit.mUnitClass = Some(id);
             crate::units::goals::grow_unit_goal_queues(&mut empty, 2);
-            airport.owned_goal_queue_mut(1).unwrap().goals.push(11);
+            airport.owned_goal_queue_mut(1).unwrap().goals.push(Some(crate::ids::GoalId::fixture(11)));
             let (a, first) = world.units_mut().insert(airport, false);
             let (b, second) = world.units_mut().insert(empty, false);
             let (_, third) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);

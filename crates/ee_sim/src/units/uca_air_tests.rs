@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::GoalId;
 use crate::units::uc_mock::Mock;
 
 #[derive(Debug, PartialEq)]
@@ -22,9 +23,9 @@ enum Event {
     Animation,
     Takeoff((i32, i32)),
     Search([i32; 2], f32),
-    Attack(u64, u64),
+    Attack(Option<GoalId>, u64),
     NewLocation([f32; 3], bool),
-    SetGoal(u64),
+    SetGoal(GoalId),
     Changed,
     Drop,
     DropPath,
@@ -32,7 +33,7 @@ enum Event {
     Kill,
     FlightTime(u64, i32),
     Ground(u64, [f32; 3], bool),
-    Patrol(u64),
+    Patrol(Option<GoalId>),
 }
 use Event::*;
 
@@ -90,8 +91,13 @@ impl UcaRust for Flight {
         let motion = crate::units::pm::MotionSample { max_roll: 0.75, ..Default::default() };
         self.edit_unit(unit, death_spin(spin, Some(crate::units::pm::Kind::Airplane), animal, 0.5, motion), sim_world);
     }
-    fn flight_order(&mut self, _: (u64, u64), retained: Option<u64>, _sim_world: &crate::World) -> FlightOrder {
-        let goal = retained.unwrap_or(if self.kind != 0 { 8 } else { 0 });
+    fn flight_order(
+        &mut self,
+        _: (u64, u64),
+        retained: Option<Option<GoalId>>,
+        _sim_world: &crate::World,
+    ) -> FlightOrder {
+        let goal = retained.unwrap_or(if self.kind != 0 { Some(GoalId::fixture(8)) } else { None });
         if self.kind == K::kGoalPatrol as u8 {
             self.events.push(Patrol(goal));
         }
@@ -114,23 +120,23 @@ impl UcaRust for Flight {
             },
         }
     }
-    fn explore_center(&mut self, _: u64, _sim_world: &mut crate::World) -> [f32; 3] {
+    fn explore_center(&mut self, _: Option<GoalId>, _sim_world: &mut crate::World) -> [f32; 3] {
         self.events.push(Explore);
         [0.; 3]
     }
     fn start_action(&mut self, _: u64, action: i32, _sim_world: &mut crate::World) {
         self.events.push(Start(action));
     }
-    fn step_goal(&mut self, _: u64, _: u64, _sim_world: &mut crate::World) {
+    fn step_goal(&mut self, _: Option<GoalId>, _: u64, _sim_world: &mut crate::World) {
         self.events.push(Step);
     }
     fn traffic_type(&mut self, _: u64, _sim_world: &crate::World) -> i32 {
         self.traffic_type
     }
-    fn goal_location(&mut self, _: u64, _sim_world: &mut crate::World) -> [f32; 3] {
+    fn goal_location(&mut self, _: Option<GoalId>, _sim_world: &mut crate::World) -> [f32; 3] {
         unreachable!()
     }
-    fn destination(&mut self, _: u64, _: u64, _: &mut [f32; 3], _sim_world: &mut crate::World) {
+    fn destination(&mut self, _: u64, _: Option<GoalId>, _: &mut [f32; 3], _sim_world: &mut crate::World) {
         unreachable!()
     }
     fn drop_location(&mut self, _: u64, target: &mut [f32; 3], _sim_world: &mut crate::World) -> u64 {
@@ -182,20 +188,20 @@ impl UcaRust for Flight {
         }
         self.nearby
     }
-    fn set_attack_target(&mut self, goal: u64, enemy: u64, _sim_world: &mut crate::World) {
+    fn set_attack_target(&mut self, goal: Option<GoalId>, enemy: u64, _sim_world: &mut crate::World) {
         self.events.push(Attack(goal, enemy));
     }
     fn clear_goals(&mut self, _: u64, _sim_world: &mut crate::World) {
         unreachable!()
     }
-    fn new_location(&mut self, target: [f32; 3], flag: bool, _sim_world: &mut crate::World) -> u64 {
+    fn new_location(&mut self, target: [f32; 3], flag: bool, _sim_world: &mut crate::World) -> GoalId {
         self.events.push(NewLocation(target, flag));
-        60
+        GoalId::fixture(60)
     }
-    fn set_goal(&mut self, _: u64, goal: u64, _sim_world: &mut crate::World) {
+    fn set_goal(&mut self, _: u64, goal: GoalId, _sim_world: &mut crate::World) {
         self.events.push(SetGoal(goal));
     }
-    fn goal_action(&mut self, _: u64, _sim_world: &mut crate::World) -> i32 {
+    fn goal_action(&mut self, _: GoalId, _sim_world: &mut crate::World) -> i32 {
         0
     }
     fn action_changed(&mut self, _: u64, _: u64, _sim_world: &mut crate::World) {
@@ -323,7 +329,7 @@ fn patrol_uses_one_signed_tile_pair() {
     let sim_world = &mut crate::World::new();
     let mut h = Flight { kind: K::kGoalPatrol as u8, tile: [-2, -9], cruise: 2., ..Default::default() };
     fly_to_goal(&mut h, 1, 2, [0.; 3], sim_world);
-    assert_eq!(h.events, [Patrol(8), Landing([-1.5, -8.5, 2.]), Path([-1.5, -8.5, 2.], true)]);
+    assert_eq!(h.events, [Patrol(Some(GoalId::fixture(8))), Landing([-1.5, -8.5, 2.]), Path([-1.5, -8.5, 2.], true)]);
 }
 
 #[test]
@@ -388,11 +394,14 @@ fn a_secondary_target_near_the_first_is_taken() {
     let sim_world = &mut crate::World::new();
     let mut h = Flight { kind: K::kGoalAttackUnit as u8, target: 30, tile: [4, 5], nearby: 31, ..Default::default() };
     choose_secondary_target(&mut h, (1, 2), sim_world);
-    assert_eq!(h.events, [Search([4, 5], 3.), Attack(8, 31)]);
+    assert_eq!(h.events, [Search([4, 5], 3.), Attack(Some(GoalId::fixture(8)), 31)]);
     h.nearby = 0;
     h.events.clear();
     choose_secondary_target(&mut h, (1, 2), sim_world);
-    assert_eq!(h.events, [Search([4, 5], 3.), NewLocation([4.5, 5.5, 0.], true), SetGoal(60), Start(0), Changed]);
+    assert_eq!(
+        h.events,
+        [Search([4, 5], 3.), NewLocation([4.5, 5.5, 0.], true), SetGoal(GoalId::fixture(60)), Start(0), Changed]
+    );
 }
 
 #[test]
@@ -540,7 +549,7 @@ fn a_plane_leaving_flies_off_the_map() {
             NewLocation([600.5, 800.5, 0.], true),
             DropPath,
             Waypoint(70, [600.5, 800.5, 0.], true),
-            SetGoal(60)
+            SetGoal(GoalId::fixture(60))
         ]
     );
     assert_eq!(h.base.start_actions, [(70, ACTION_FLY)]);
@@ -642,16 +651,16 @@ fn returning_from_a_callback_reads_the_retained_order_or_the_new_one() {
     plane.complex.mGoalState = Some(attack);
     let (id, unit) = world.units_mut().insert(plane, true);
     let initial = FlightOrder::read(&world, (0, unit), None);
-    assert_eq!((initial.goal, initial.kind, initial.target), (attack.to_raw(), K::kGoalAttackUnit as u8, 17));
+    assert_eq!((initial.goal, initial.kind, initial.target), (Some(attack), K::kGoalAttackUnit as u8, 17));
     let next = world.goals_mut().alloc(K::kGoalExplore as u8, false, 0);
     world.units_mut().get_mut(id).unwrap().complex.mGoalState = Some(next);
     let old = world.goals_mut().get_mut(attack).unwrap();
     old.b1c = false;
     let GoalKind::AttackUnit(order) = &mut old.state else { panic!() };
     order.target = 21;
-    let retained = FlightOrder::read(&world, (0, unit), Some(attack.to_raw()));
+    let retained = FlightOrder::read(&world, (0, unit), Some(Some(attack)));
     assert_eq!((retained.target, retained.flag), (21, false));
-    assert_eq!(FlightOrder::read(&world, (0, unit), None).goal, next.to_raw());
+    assert_eq!(FlightOrder::read(&world, (0, unit), None).goal, Some(next));
 }
 
 #[test]
@@ -734,7 +743,7 @@ fn launch_and_route_refresh_aircraft_and_target_after_a_callback() {
     world.units_mut().get_mut(key).unwrap().complex.mGoalState = None;
     world.units_mut().get_mut(id).unwrap().rts.mTileX = 15;
     assert!(!BombLaunch::read(&world, class, unit).attack);
-    assert_eq!(FlightOrder::read(&world, (class, unit), Some(goal.to_raw())).target_tile, [15, 5]);
+    assert_eq!(FlightOrder::read(&world, (class, unit), Some(Some(goal))).target_tile, [15, 5]);
 }
 
 #[test]
@@ -749,7 +758,10 @@ fn off_map_target_search_starts_at_plane_then_uses_fresh_target() {
         ..Default::default()
     };
     choose_secondary_target(&mut h, (1, 2), sim_world);
-    assert_eq!(h.events, [Search([2, 3], 3.), NewLocation([6.5, 9.5, 4.], true), SetGoal(60), Start(0), Changed]);
+    assert_eq!(
+        h.events,
+        [Search([2, 3], 3.), NewLocation([6.5, 9.5, 4.], true), SetGoal(GoalId::fixture(60)), Start(0), Changed]
+    );
 }
 
 #[test]
@@ -770,21 +782,21 @@ fn ground_order_copies_the_exact_point_from_the_retained_goal() {
     let target = [-0.0_f32, 18.5, -2.3].map(f32::to_bits);
     world.goals_mut().get_mut(goal).unwrap().state =
         crate::world::GoalKind::AttackGround(crate::combat::goal_objects::GroundGoal { target });
-    let order = FlightOrder::read(&world, (0, 0), Some(goal.to_raw()));
+    let order = FlightOrder::read(&world, (0, 0), Some(Some(goal)));
     assert_eq!(order.point.map(f32::to_bits), target);
 }
 
 #[test]
 fn patrol_order_reads_the_live_point_with_the_goal() {
     let mut world = crate::World::new();
-    let goal = world.goals_mut().alloc(K::kGoalPatrol as u8, false, 0).to_raw();
+    let goal = world.goals_mut().alloc(K::kGoalPatrol as u8, false, 0);
     let mut marker = Box::new(crate::world::Unit::new(false));
     marker.rts.mTileX = -8;
     marker.rts.mTileY = 6;
     let (id, point) = world.units_mut().insert(marker, false);
     crate::units::patrol::install_in(&mut world, goal, 0, point);
-    let first = FlightOrder::read(&world, (0, 0), Some(goal));
+    let first = FlightOrder::read(&world, (0, 0), Some(Some(goal)));
     assert_eq!(first.target_tile, [-8, 6]);
     world.units_mut().get_mut(id).unwrap().rts.mTileX = 3;
-    assert_eq!(FlightOrder::read(&world, (0, 0), Some(goal)).target_tile, [3, 6]);
+    assert_eq!(FlightOrder::read(&world, (0, 0), Some(Some(goal))).target_tile, [3, 6]);
 }

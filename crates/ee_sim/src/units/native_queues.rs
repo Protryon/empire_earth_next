@@ -72,13 +72,13 @@ impl NativeComplex {
             let goals = world.goals_mut();
             for (base, order) in &queue.goals {
                 let (kind, body) = order.saved_body();
-                let raw = goals.alloc(kind, false, base.creation_time).to_raw();
+                let goal = goals.alloc(kind, false, base.creation_time);
                 // The saved counter already includes this goal. Return the
                 // provisional ID even when allocation wrapped through zero.
-                goals.return_load_id(raw);
-                GoalUpdate::Restore(*base).apply_in(goals, raw);
-                goals.set_kind_state(raw, body);
-                staged.goals.push(raw);
+                goals.return_load_id(goal);
+                GoalUpdate::Restore(*base).apply_in(goals, goal);
+                goals.set_kind_state(goal, body);
+                staged.goals.push(Some(goal));
             }
             world.units_mut().get_mut(unit).expect("validated owner").push_owned_goal_queue(Box::new(staged));
         }
@@ -124,8 +124,9 @@ pub(super) fn repair_queues(world: &mut World, unit: UnitId, version: (u32, u32)
     Ok(auto)
 }
 
-fn repair_goal(world: &mut World, goal: u64, version: (u32, u32)) -> Result<(), &'static str> {
+fn repair_goal(world: &mut World, goal: Option<crate::ids::GoalId>, version: (u32, u32)) -> Result<(), &'static str> {
     use crate::units::gather::Edit;
+    let goal = goal.ok_or("missing native order")?;
     let record = world.goals().get(goal).ok_or("missing native order")?;
     match (record.kind, &record.state) {
         (GOAL_LOCATION, GoalKind::Location(_)) | (GOAL_EXPLORE, GoalKind::Explore(_)) => {}
@@ -142,7 +143,7 @@ fn repair_goal(world: &mut World, goal: u64, version: (u32, u32)) -> Result<(), 
             }
             attack.target = super::native_target(world, SavedUnitId::new(target), false)?;
             let restore = crate::combat::goal_attack::RestoreAttack {
-                goal,
+                goal: Some(goal),
                 live: crate::save_versions::EESaveHasLiveState(version.0, version.1),
             };
             if restore.publish(world, attack) != 0 {
@@ -302,8 +303,8 @@ mod tests {
         assert!(repair_queues(&mut world, owner, crate::save_versions::CURRENT).unwrap());
         let worker = world.units().get(owner).unwrap();
         let queue = &worker.owned_goal_queue(0).unwrap().goals;
-        assert_eq!(worker.complex.mGoalState.unwrap().to_raw(), queue[0]);
-        assert_eq!(worker.complex.mActiveGoal.unwrap().to_raw(), queue[1]);
+        assert_eq!(worker.complex.mGoalState, queue[0]);
+        assert_eq!(worker.complex.mActiveGoal, queue[1]);
         let GoalKind::AttackUnit(attack) = world.goals().kind_state(queue[1]).unwrap() else { panic!() };
         assert_eq!((attack.attacker, attack.target, attack.tile), (attacker, victim, [8, 3]));
         let order = worker.owned_goal_queue(2).unwrap().goals[0];

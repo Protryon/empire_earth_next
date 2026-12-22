@@ -22,10 +22,18 @@ mod stubs {
     pub(crate) fn has_tile_node(_: P, _: &ee_sim::World) -> bool {
         unreachable!("no C++ in the tests")
     }
-    pub(crate) fn pw_gather_goal(_: &dyn ee_sim::world::game_hooks::GameWorld, _: P, _: &ee_sim::World) -> P {
+    pub(crate) fn pw_gather_goal(
+        _: &dyn ee_sim::world::game_hooks::GameWorld,
+        _: Option<ee_sim::ids::GoalId>,
+        _: &ee_sim::World,
+    ) -> Option<ee_sim::ids::GoalId> {
         unreachable!("no C++ in the tests")
     }
-    pub(crate) fn pw_gather_units(_: &dyn ee_sim::world::game_hooks::GameWorld, _: P, _: &ee_sim::World) -> (P, P) {
+    pub(crate) fn pw_gather_units(
+        _: &dyn ee_sim::world::game_hooks::GameWorld,
+        _: ee_sim::ids::GoalId,
+        _: &ee_sim::World,
+    ) -> (P, P) {
         unreachable!("no C++ in the tests")
     }
     pub(crate) fn cx_num_goal_queues(_: P, _: &ee_sim::World) -> usize {
@@ -144,23 +152,19 @@ mod imp {
     /// `EEGatherGoalCast(goal)`: the goal when it is a gather goal (`kGoalGather`), else 0.
     pub(crate) fn pw_gather_goal(
         _owner: &dyn ee_sim::world::game_hooks::GameWorld,
-        goal: P,
+        goal: Option<ee_sim::ids::GoalId>,
         sim_world: &ee_sim::World,
-    ) -> P {
-        if goal != 0 && crate::gamecpp::goal_kind(goal, sim_world) == 6 {
-            goal
-        } else {
-            0
-        }
+    ) -> Option<ee_sim::ids::GoalId> {
+        goal.filter(|&goal| crate::gamecpp::goal_kind(goal, sim_world) == 6)
     }
 
     /// A gather goal's resource and storage (`GetGatherResource()`, `GetGatherStorage()`).
     pub(crate) fn pw_gather_units(
         _owner: &dyn ee_sim::world::game_hooks::GameWorld,
-        goal: P,
+        goal: ee_sim::ids::GoalId,
         sim_world: &ee_sim::World,
     ) -> (P, P) {
-        let (resource, storage) = ee_sim::units::goal_obj::gather_units_in(sim_world, goal as u64);
+        let (resource, storage) = ee_sim::units::goal_obj::gather_units_in(sim_world, goal);
         (resource as P, storage as P)
     }
 

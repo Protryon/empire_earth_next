@@ -51,14 +51,12 @@ pub(crate) fn wonder_started_chat(player: &[u8], name_id: i32) {
 }
 
 pub(crate) fn goal_dump(
-    goal: usize,
+    goal: Option<ee_sim::ids::GoalId>,
     sim_world: &mut ee_sim::World,
     world_cell: &crate::sim_world::WorldCell,
 ) -> String {
-    if goal == 0 {
-        return String::new();
-    }
+    let Some(goal) = goal else { return String::new() };
     let host = EeUnitsGoalHost::default();
-    ee_sim::units::goal_obj::dump_goal(world_cell, goal as u64, &host, sim_world);
+    ee_sim::units::goal_obj::dump_goal(world_cell, goal, &host, sim_world);
     host.context.dump.into_inner()
 }

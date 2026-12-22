@@ -276,35 +276,17 @@ impl GoalId {
     pub(crate) const fn fixture(tag: u32) -> Self {
         Self::from_parts(tag, u32::MAX)
     }
-}
 
-/// What the goal store and the goal queries take while the callers move from packed `u64` handles to [`GoalId`].
-/// The `u64` implementation goes with its last caller.
-pub trait GoalKey: Copy {
-    /// The key, or `None` when no goal is linked.
-    fn goal_id(self) -> Option<GoalId>;
-}
-
-impl GoalKey for GoalId {
-    fn goal_id(self) -> Option<GoalId> {
-        Some(self)
+    /// The number a test host's trace holds for a goal: the fixture's tag, 0 for no goal.
+    #[cfg(test)]
+    pub(crate) fn tag(goal: impl Into<Option<Self>>) -> u64 {
+        goal.into().map_or(0, |goal| u64::from(goal.index()))
     }
-}
 
-impl GoalKey for Option<GoalId> {
-    fn goal_id(self) -> Option<GoalId> {
-        self
-    }
-}
-
-impl GoalKey for u64 {
-    fn goal_id(self) -> Option<GoalId> {
-        // Test hosts use small numbers without a generation.
-        #[cfg(test)]
-        if self != 0 && self >> 32 == 0 {
-            return Some(GoalId::fixture(self as u32));
-        }
-        GoalId::from_raw(self)
+    /// The fixture a test trace's number stands for; 0 is no goal.
+    #[cfg(test)]
+    pub(crate) fn tagged(tag: u64) -> Option<Self> {
+        (tag != 0).then(|| Self::fixture(u32::try_from(tag).expect("a fixture tag has 32 bits")))
     }
 }
 

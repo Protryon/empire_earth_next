@@ -44,7 +44,7 @@ fn tick_keeps_the_original_group_list_but_observes_members_changed_during_remova
     world.player_by_handle_mut(player).unwrap().group_lists.as_mut().unwrap().running = vec![added];
     for expected in [first, later] {
         assert!(matches!(sweep.advance(&mut world,PlayerResume::Validate(player)),
-            Some((_,PlayerAction::Group(GroupAction::Finish{group,goal:0}))) if group==expected));
+            Some((_,PlayerAction::Group(GroupAction::Finish{group,goal:None}))) if group==expected));
     }
     assert!(matches!(
         sweep.advance(&mut world, PlayerResume::Validate(player)),

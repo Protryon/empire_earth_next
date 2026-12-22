@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::GoalId;
 use crate::units::player_units::EeUnitsPlayerUnit;
 /// The player's areas: towns and herds by address (towns 100.., herds 200..) with the units they hold or can take
 /// and their tile counts; the units (1..) as the bookkeeping's records; the random draw's answer; the log of the
@@ -21,7 +22,7 @@ struct World {
     groups: Vec<(u64, u64)>,
     reject: bool,
     points: Vec<u64>,
-    patrols: Vec<(u64, u64, u64)>,
+    patrols: Vec<(u64, GoalId, u64)>,
     log: Vec<String>,
 }
 
@@ -128,7 +129,7 @@ impl AreaRoster for World {
         }
         None
     }
-    fn next_patrol(&self, previous: u64) -> Option<(u64, u64)> {
+    fn next_patrol(&self, previous: u64) -> Option<(u64, GoalId)> {
         self.patrols.iter().find(|u| u.0 > previous).map(|u| (u.0, u.1))
     }
     fn herd_choice(&mut self, unit: u64) -> AreaChoice {
@@ -201,11 +202,11 @@ impl Areas for World {
     fn release(&mut self, group: u64, _sim_world: &mut crate::World) {
         self.log.push(format!("release {group}"));
     }
-    fn patrol_group(&self, goal: u64, _sim_world: &mut crate::World) -> u64 {
+    fn patrol_group(&self, goal: GoalId, _sim_world: &mut crate::World) -> u64 {
         self.patrols.iter().find(|u| u.1 == goal).unwrap().2
     }
-    fn set_patrol(&mut self, goal: u64, group: u64, _sim_world: &mut crate::World) {
-        self.log.push(format!("set {goal} {group}"));
+    fn set_patrol(&mut self, goal: GoalId, group: u64, _sim_world: &mut crate::World) {
+        self.log.push(format!("set {goal} {group}", goal = GoalId::tag(goal)));
     }
 }
 
@@ -228,7 +229,7 @@ fn of_several_towns_the_largest_merges_the_others() {
         takes: vec![(100, 1), (101, 1), (102, 1)],
         tiles: vec![(100, 5), (101, 9), (102, 5)],
         groups: vec![(100, 7), (101, 8)],
-        patrols: vec![(1, 3, 7)],
+        patrols: vec![(1, GoalId::fixture(3), 7)],
         ..Default::default()
     };
     assert!(w.add_unit_to_town(1, sim_world));
@@ -408,7 +409,12 @@ fn patrol_points_die_before_retaining_the_group_and_deleting_the_town() {
 #[test]
 fn patrol_goals_move_before_releasing_both_old_groups() {
     let sim_world = &mut crate::World::new();
-    let mut w = World { patrols: vec![(1, 100, 62), (2, 101, 63), (3, 102, 61)], ..Default::default() };
+    let mut w = World {
+        patrols: [(1, 100, 62), (2, 101, 63), (3, 102, 61)]
+            .map(|(id, goal, group)| (id, GoalId::fixture(goal), group))
+            .to_vec(),
+        ..Default::default()
+    };
     w.repatrol(10, &[61, 62], sim_world);
     assert!(w.log.is_empty());
     w.groups.push((10, 70));

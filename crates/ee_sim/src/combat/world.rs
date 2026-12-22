@@ -125,7 +125,7 @@ pub trait WorldHost: QueryHost {
         let _ = (unit, target, range, point);
         panic!("unexpected firing_ring")
     }
-    fn goal_location(&mut self, goal: u64, sim_world: &mut crate::World) -> Ge3DPoint {
+    fn goal_location(&mut self, goal: Option<crate::ids::GoalId>, sim_world: &mut crate::World) -> Ge3DPoint {
         #[cfg(not(test))]
         {
             crate::combat::cg_context::goal_location(self.action_session(), goal, sim_world)

@@ -11,6 +11,7 @@
 //! Reentrancy: a host call may come back into this goal (the settlements' search sets the storage through the goal's
 //! accessor), so every body reads and writes the record around its host calls instead of holding a copy across them.
 
+use crate::ids::GoalId;
 use crate::units::rust_goal::GoalAction;
 use ee_base::math::types::Ge3DPoint;
 
@@ -104,7 +105,7 @@ impl Gather {
 
 /// Live resource of a gather goal in the caller's world. Saved ids do not
 /// refer to live units until pointer repair has completed.
-pub(crate) fn resource_of_in(world: &crate::World, goal: u64) -> u64 {
+pub(crate) fn resource_of_in(world: &crate::World, goal: impl Into<Option<GoalId>>) -> u64 {
     match world.goals().kind_state(goal) {
         Some(GoalKind::Gather(g)) => g.resource.object(),
         _ => 0,
@@ -112,26 +113,26 @@ pub(crate) fn resource_of_in(world: &crate::World, goal: u64) -> u64 {
 }
 
 /// Resource and storage handles from one goal snapshot in `world`.
-pub fn gather_units_in(world: &crate::World, goal: u64) -> (u64, u64) {
+pub fn gather_units_in(world: &crate::World, goal: impl Into<Option<GoalId>>) -> (u64, u64) {
     state_in(world, goal).handles()
 }
 
 /// Resource and storage handles from one goal snapshot.
 pub fn gather_units(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    goal: u64,
+    goal: GoalId,
     sim_world: &crate::World,
 ) -> (u64, u64) {
     state_for(owner, goal, sim_world).handles()
 }
 
 /// Resource kind for the game log while walking the owning player's units.
-pub fn resource_type_in(world: &crate::World, goal: u64) -> u64 {
+pub fn resource_type_in(world: &crate::World, goal: impl Into<Option<GoalId>>) -> u64 {
     let Some(GoalKind::Gather(gather)) = world.goals().kind_state(goal) else { return 0 };
     world.units().get_by_handle(gather.handles().0).map_or(0, |resource| resource.unit.mResourceType as u64)
 }
 
-pub(super) fn state_in(world: &crate::World, goal: u64) -> Gather {
+pub(super) fn state_in(world: &crate::World, goal: impl Into<Option<GoalId>>) -> Gather {
     use crate::units::rust_goal::BodySnapshot;
     match GoalOrder::read_in(world.goals(), goal).body {
         BodySnapshot::Gather(state) => state,
@@ -139,7 +140,7 @@ pub(super) fn state_in(world: &crate::World, goal: u64) -> Gather {
     }
 }
 
-fn state_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, sim_world: &crate::World) -> Gather {
+fn state_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: GoalId, sim_world: &crate::World) -> Gather {
     use crate::units::rust_goal::BodySnapshot;
     match GoalOrder::read_for(owner, goal, sim_world).body {
         BodySnapshot::Gather(state) => state,
@@ -147,21 +148,21 @@ fn state_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, sim_wor
     }
 }
 
-fn state(host: &dyn GatherHost, goal: u64, sim_world: &crate::World) -> Gather {
+fn state(host: &dyn GatherHost, goal: GoalId, sim_world: &crate::World) -> Gather {
     state_for(host.world_owner(), goal, sim_world)
 }
 
 #[cfg(test)]
-fn get(goal: u64, sim_world: &crate::World) -> Gather {
+fn get(goal: GoalId, sim_world: &crate::World) -> Gather {
     state_for(crate::units::rust_goal::TEST_GOAL_OWNER, goal, sim_world)
 }
 
-fn put_for(host: &dyn GatherHost, goal: u64, state: Gather, sim_world: &mut crate::World) {
+fn put_for(host: &dyn GatherHost, goal: GoalId, state: Gather, sim_world: &mut crate::World) {
     Edit::Replace(state).apply_for(host, goal, sim_world);
 }
 
 #[cfg(test)]
-fn put(goal: u64, state: Gather, sim_world: &mut crate::World) {
+fn put(goal: GoalId, state: Gather, sim_world: &mut crate::World) {
     Edit::Replace(state).apply_owner(crate::units::rust_goal::TEST_GOAL_OWNER, goal, sim_world);
 }
 
@@ -184,19 +185,20 @@ pub(super) enum Edit {
 
 impl Edit {
     #[cfg(test)]
-    fn apply(self, goal: u64, sim_world: &mut crate::World) {
+    fn apply(self, goal: GoalId, sim_world: &mut crate::World) {
         self.apply_owner(crate::units::rust_goal::TEST_GOAL_OWNER, goal, sim_world);
     }
 
-    fn apply_for(self, host: &dyn GatherHost, goal: u64, sim_world: &mut crate::World) {
+    fn apply_for(self, host: &dyn GatherHost, goal: GoalId, sim_world: &mut crate::World) {
         self.apply_owner(host.world_owner(), goal, sim_world);
     }
 
-    fn apply_owner(self, owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, sim_world: &mut crate::World) {
+    fn apply_owner(self, owner: &dyn crate::world::game_hooks::GameWorld, goal: GoalId, sim_world: &mut crate::World) {
         GoalUpdate::Gather(self).apply_for(owner, goal, sim_world);
     }
 
-    pub(super) fn apply_in(self, goals: &mut crate::world::goal::Goals, goal: u64) {
+    pub(super) fn apply_in(self, goals: &mut crate::world::goal::Goals, goal: impl Into<Option<GoalId>>) {
+        let goal = goal.into();
         if let Some(GoalKind::Gather(g)) = goals.kind_state_mut(goal) {
             self.update(g);
         } else {
@@ -247,12 +249,12 @@ impl Edit {
 
 /// Finish the specified gather order, but reset attempts on the unit's
 /// current active order. A host call can leave them on different goals.
-pub(super) struct ResetPath(pub Option<u64>);
+pub(super) struct ResetPath(pub Option<GoalId>);
 impl crate::units::dop_records::RecordUpdate for ResetPath {
     type Output = ();
     fn apply(self, world: &mut crate::World, unit: u64) {
         if let Some(active) = world.units().get_by_handle(unit).and_then(|u| u.complex.mActiveGoal) {
-            crate::units::goal_obj::update_attempts(world.goals_mut(), active.to_raw(), 0, None, false);
+            crate::units::goal_obj::update_attempts(world.goals_mut(), active, 0, None, false);
         }
         if let Some(goal) = self.0 {
             Edit::Finish.apply_in(world.goals_mut(), goal);
@@ -260,7 +262,7 @@ impl crate::units::dop_records::RecordUpdate for ResetPath {
     }
 }
 
-fn forget(host: &dyn GatherHost, goal: u64, sim_world: &mut crate::World) -> Gather {
+fn forget(host: &dyn GatherHost, goal: GoalId, sim_world: &mut crate::World) -> Gather {
     match detach_for(host.world_owner(), goal, sim_world) {
         Some(GoalKind::Gather(g)) => g,
         _ => Gather::empty(),
@@ -269,7 +271,7 @@ fn forget(host: &dyn GatherHost, goal: u64, sim_world: &mut crate::World) -> Gat
 
 /// A gather point uses the resource footprint only during active gathering.
 #[cfg(not(test))]
-pub(super) fn active_resource_in(world: &crate::World, goal: u64) -> u64 {
+pub(super) fn active_resource_in(world: &crate::World, goal: impl Into<Option<GoalId>>) -> u64 {
     let state = state_in(world, goal);
     if state.gathering {
         state.resource.object()
@@ -280,7 +282,7 @@ pub(super) fn active_resource_in(world: &crate::World, goal: u64) -> u64 {
 
 /// What the gatherer's search results and world calls are (the FFI adapter; the tests' mock).
 pub trait GatherHost: BuildHost {
-    fn change_link(&mut self, goal: u64, link: GatherLink, unit: u64, sim_world: &mut crate::World) {
+    fn change_link(&mut self, goal: GoalId, link: GatherLink, unit: u64, sim_world: &mut crate::World) {
         use super::goal_obj::GoalMutation;
         let mut change = ChangeLink { goal, link, unit, resumed: false };
         loop {
@@ -295,7 +297,7 @@ pub trait GatherHost: BuildHost {
             change.resumed = true;
         }
     }
-    fn install_gather(&mut self, goal: u64, resource: u64, storage: u64, sim_world: &mut crate::World) {
+    fn install_gather(&mut self, goal: GoalId, resource: u64, storage: u64, sim_world: &mut crate::World) {
         use super::goal_obj::GoalMutation;
         NewGather { goal, resource, storage }.commit_for(self.world_owner(), sim_world);
     }
@@ -337,21 +339,21 @@ pub trait GatherHost: BuildHost {
     fn next_tree(&mut self, unit: u64, resource: u64, sim_world: &mut crate::World) -> u64;
     /// `BuildFarms`' search: a build goal for each unfinished own settlement or town centre in sight, each set as
     /// the goal's storage (through the goal's accessor)
-    fn build_farms(&mut self, unit: u64, goal: u64, sim_world: &mut crate::World);
+    fn build_farms(&mut self, unit: u64, goal: GoalId, sim_world: &mut crate::World);
     /// Clear movement on arrival and try to hunt a living animal using the current goal flag.
-    fn hunt(&mut self, unit: u64, goal_and_resource: (u64, u64), sim_world: &mut crate::World) -> bool;
+    fn hunt(&mut self, unit: u64, goal_and_resource: (GoalId, u64), sim_world: &mut crate::World) -> bool;
     /// the unit's `SetGatheredResource(resource)`
     fn set_gathered(&mut self, unit: u64, resource: u64, sim_world: &mut crate::World);
     /// Release any existing claim on arrival before looking for room.
     fn gather_room(&mut self, unit: u64, resource: u64, arrival: Option<Arrival>, sim_world: &mut crate::World)
         -> bool;
     /// Resolve the last waypoint and destination together, then publish the active flag.
-    fn path_taken(&mut self, goal: u64, unit: u64, sim_world: &mut crate::World);
+    fn path_taken(&mut self, goal: GoalId, unit: u64, sim_world: &mut crate::World);
     /// Resolve and install the link before its reference callback.
-    fn restore_target(&mut self, goal: u64, target: SavedTarget, sim_world: &mut crate::World) -> u64 {
+    fn restore_target(&mut self, goal: GoalId, target: SavedTarget, sim_world: &mut crate::World) -> u64 {
         use super::goal_obj::GoalMutation;
         use super::world_save::{RestoreTarget, TargetRestore};
-        let link = RestoreTarget { goal, target };
+        let link = RestoreTarget { goal: Some(goal), target };
         let owner = self.world_owner();
         match link.commit_for(owner, sim_world) {
             TargetRestore::Installed(handle) => handle,
@@ -383,9 +385,9 @@ pub trait GatherHost: BuildHost {
     /// `Work`: one gathering tick
     fn gather_work(&mut self, unit: u64, resource: u64, sim_world: &mut crate::World);
     /// `SearchNavalResource`'s world part: 0 idle, 1 another fish (the result), 2 nothing, 3 waits facing it
-    fn naval_search(&mut self, unit: u64, goal: u64, sim_world: &mut crate::World) -> (i64, u64);
+    fn naval_search(&mut self, unit: u64, goal: GoalId, sim_world: &mut crate::World) -> (i64, u64);
     /// the unit's active goal's `SetPathAttempts(0)`
-    fn reset_active_path(&mut self, unit: u64, finished: Option<u64>, sim_world: &mut crate::World);
+    fn reset_active_path(&mut self, unit: u64, finished: Option<GoalId>, sim_world: &mut crate::World);
 }
 
 #[derive(Clone, Copy)]
@@ -397,7 +399,7 @@ pub enum GatherLink {
 
 #[derive(Clone, Copy)]
 struct ChangeLink {
-    goal: u64,
+    goal: GoalId,
     link: GatherLink,
     unit: u64,
     resumed: bool,
@@ -454,17 +456,17 @@ impl super::goal_obj::GoalMutation for ChangeLink {
     }
 }
 
-fn set_resource(goal: u64, unit: u64, host: &mut dyn GatherHost, sim_world: &mut crate::World) {
+fn set_resource(goal: GoalId, unit: u64, host: &mut dyn GatherHost, sim_world: &mut crate::World) {
     host.change_link(goal, GatherLink::Resource, unit, sim_world);
 }
 
-fn set_storage(goal: u64, unit: u64, host: &mut dyn GatherHost, sim_world: &mut crate::World) {
+fn set_storage(goal: GoalId, unit: u64, host: &mut dyn GatherHost, sim_world: &mut crate::World) {
     host.change_link(goal, GatherLink::Storage, unit, sim_world);
 }
 
 /// `EEUGGather(inResource, inStorage, inArg)`: both referenced, the destination at the resource's tile (else the
 /// storage's), the waiting area there.
-pub fn create(goal: u64, resource: u64, storage: u64, host: &mut dyn GatherHost, sim_world: &mut crate::World) {
+pub fn create(goal: GoalId, resource: u64, storage: u64, host: &mut dyn GatherHost, sim_world: &mut crate::World) {
     host.install_gather(goal, resource, storage, sim_world);
 }
 
@@ -472,7 +474,7 @@ pub fn create(goal: u64, resource: u64, storage: u64, host: &mut dyn GatherHost,
 /// unit. Neither retain can re-enter, so initialize the waiting area
 /// before releasing the arena.
 pub(super) struct NewGather {
-    pub(super) goal: u64,
+    pub(super) goal: GoalId,
     pub(super) resource: u64,
     pub(super) storage: u64,
 }
@@ -501,7 +503,7 @@ impl super::goal_obj::GoalMutation for NewGather {
     }
 }
 
-fn destroy(goal: u64, host: &mut dyn GatherHost, sim_world: &mut crate::World) {
+fn destroy(goal: GoalId, host: &mut dyn GatherHost, sim_world: &mut crate::World) {
     let g = forget(host, goal, sim_world);
     release(g, host, sim_world);
 }
@@ -517,7 +519,7 @@ pub(super) fn release(g: Gather, host: &mut dyn GatherHost, sim_world: &mut crat
 
 /// `GetDestination`: the waiting area, the farm tile nearest the granary (or gatherer), a spot by the resource
 /// (wood and moving animals pass to the next one), a free tile by a storage (trying others); the group told.
-fn destination(goal: u64, unit: u64, out: &mut [f32; 3], host: &mut dyn GatherHost, sim_world: &mut crate::World) {
+fn destination(goal: GoalId, unit: u64, out: &mut [f32; 3], host: &mut dyn GatherHost, sim_world: &mut crate::World) {
     let g = state(host, goal, sim_world);
     let mut destination = super::rust_goal::Destination::GroupOnly;
     if g.waiting {
@@ -568,12 +570,12 @@ fn destination(goal: u64, unit: u64, out: &mut [f32; 3], host: &mut dyn GatherHo
 }
 
 /// `FindGatherSpot`: a waiting area by the resource (true when found).
-pub fn find_gather_spot(goal: u64, unit: u64, host: &mut dyn GatherHost, sim_world: &mut crate::World) -> bool {
+pub fn find_gather_spot(goal: GoalId, unit: u64, host: &mut dyn GatherHost, sim_world: &mut crate::World) -> bool {
     let resource = state(host, goal, sim_world).resource.object();
     find_spot_at(goal, unit, resource, host, sim_world)
 }
 
-fn find_spot_at(goal: u64, unit: u64, r: u64, host: &mut dyn GatherHost, sim_world: &mut crate::World) -> bool {
+fn find_spot_at(goal: GoalId, unit: u64, r: u64, host: &mut dyn GatherHost, sim_world: &mut crate::World) -> bool {
     match host.gather_spot(unit, r, sim_world) {
         Some(p) => {
             Edit::WaitingArea(p).apply_for(host, goal, sim_world);
@@ -590,7 +592,7 @@ enum Stop {
     Resume,
 }
 
-impl super::goal_obj::GoalMutation for (Stop, u64, u64) {
+impl super::goal_obj::GoalMutation for (Stop, GoalId, u64) {
     type Pending = u64;
     fn prepare_in(self, world: &mut crate::World) -> u64 {
         let (transition, goal, unit) = self;
@@ -606,7 +608,7 @@ impl super::goal_obj::GoalMutation for (Stop, u64, u64) {
 }
 
 impl Stop {
-    fn apply(self, goal: u64, unit: u64, host: &mut dyn GatherHost, sim_world: &mut crate::World) -> u64 {
+    fn apply(self, goal: GoalId, unit: u64, host: &mut dyn GatherHost, sim_world: &mut crate::World) -> u64 {
         use super::goal_obj::GoalMutation;
         #[cfg(test)]
         host.set_physics_action(unit, 0);
@@ -617,7 +619,7 @@ impl Stop {
 /// `ArriveAtResource`: at the waiting area (not for trees): hunts a living animal, else moves in when the resource
 /// has room and the gatherer is within 6 tiles or nearer than the waiting area; otherwise waits (idles with no
 /// gather spot).
-fn arrive(goal: u64, unit: u64, host: &mut dyn GatherHost, sim_world: &mut crate::World) {
+fn arrive(goal: GoalId, unit: u64, host: &mut dyn GatherHost, sim_world: &mut crate::World) {
     let r = state(host, goal, sim_world).resource.object();
     let ru = host.build_unit(r, sim_world);
     if ru.is_tree {
@@ -648,7 +650,7 @@ fn arrive(goal: u64, unit: u64, host: &mut dyn GatherHost, sim_world: &mut crate
 /// change. Read the worker and waiting area only after it returns.
 #[derive(Clone, Copy)]
 pub struct Arrival {
-    goal: u64,
+    goal: GoalId,
     center: [f32; 2],
 }
 
@@ -686,7 +688,7 @@ impl Arrival {
 }
 
 /// `Step`: the current command's handler.
-pub fn step(goal: u64, unit: u64, host: &mut dyn GatherHost, sim_world: &mut crate::World) {
+pub fn step(goal: GoalId, unit: u64, host: &mut dyn GatherHost, sim_world: &mut crate::World) {
     match host.unit_command(unit, sim_world) {
         command @ (ACTION_FIND_NEW_STORAGE | ACTION_FIND_STORAGE) => {
             // FindStorage
@@ -808,7 +810,7 @@ impl Gather {
 }
 
 /// `EvaluateCondition`: the gather triggers; others the base goal's.
-pub fn evaluate(goal: u64, unit: u64, event: i64, host: &mut dyn GatherHost, sim_world: &mut crate::World) -> bool {
+pub fn evaluate(goal: GoalId, unit: u64, event: i64, host: &mut dyn GatherHost, sim_world: &mut crate::World) -> bool {
     evaluate_state(state(host, goal, sim_world), unit, event, host, sim_world)
 }
 
@@ -883,7 +885,7 @@ fn evaluate_state(g: Gather, unit: u64, event: i64, host: &mut dyn GatherHost, s
 }
 
 /// `ReplaceUnit`: the storage replaced by the new unit when the same player owns it, else dropped.
-fn replace_unit(goal: u64, old: u64, new: u64, host: &mut dyn GatherHost, sim_world: &mut crate::World) {
+fn replace_unit(goal: GoalId, old: u64, new: u64, host: &mut dyn GatherHost, sim_world: &mut crate::World) {
     host.change_link(goal, GatherLink::ReplaceStorage(old), new, sim_world);
 }
 
@@ -920,7 +922,7 @@ fn id_or(unit: Held, none: u32, host: &mut dyn GatherHost, sim_world: &crate::Wo
 }
 
 /// The checksum after the base goal's: the waiting area's and destination's bits, the ids, the flags.
-pub fn checksum(goal: u64, host: &mut dyn GatherHost, sim_world: &crate::World) -> i64 {
+pub fn checksum(goal: GoalId, host: &mut dyn GatherHost, sim_world: &crate::World) -> i64 {
     checksum_of(state(host, goal, sim_world), |held| id_or(held, 0, host, sim_world))
 }
 
@@ -936,7 +938,7 @@ pub(super) fn checksum_of(g: Gather, mut id: impl FnMut(Held) -> u32) -> i64 {
 }
 
 /// The out-of-synch dump.
-pub fn dump(goal: u64, host: &mut dyn GatherHost, sim_world: &crate::World) {
+pub fn dump(goal: GoalId, host: &mut dyn GatherHost, sim_world: &crate::World) {
     let g = state(host, goal, sim_world);
     let p = "OUT OF SYNCH DUMP:  EEUGGather - ";
     for (name, point) in [("Waiting Area", g.waiting_area), ("Actual Destination", g.destination)] {
@@ -953,7 +955,7 @@ pub fn dump(goal: u64, host: &mut dyn GatherHost, sim_world: &crate::World) {
 }
 
 /// `GetDebugLine`: "gather" or "dropoff", the resource's id and tile (its type and amount when gathering).
-pub fn debug_line(goal: u64, host: &mut dyn GatherHost, sim_world: &crate::World) {
+pub fn debug_line(goal: GoalId, host: &mut dyn GatherHost, sim_world: &crate::World) {
     let g = state(host, goal, sim_world);
     host.append(if g.gathering { "gather" } else { "dropoff" });
     if let Held::Object(r) = g.resource {
@@ -972,7 +974,7 @@ pub fn debug_line(goal: u64, host: &mut dyn GatherHost, sim_world: &crate::World
 }
 
 /// `GetDebugText`: "Gathering" or "Dropping Off", the resource's name and tile (its type and amount when gathering).
-pub fn debug_text(goal: u64, host: &mut dyn GatherHost, sim_world: &crate::World) {
+pub fn debug_text(goal: GoalId, host: &mut dyn GatherHost, sim_world: &crate::World) {
     let g = state(host, goal, sim_world);
     host.append(if g.gathering { "Gathering\n" } else { "Dropping Off\n" });
     if let Held::Object(r) = g.resource {
@@ -1018,7 +1020,7 @@ fn load_point(p: &mut [f32; 3], host: &mut dyn GatherHost) -> i32 {
 
 /// `Save`'s part after the base goal's: the resource's and storage's ids (-1 out of the world before 0.272), the
 /// gathering flag, the waiting area, the waiting flag, the destination; the first failing status.
-pub fn save(goal: u64, major: u32, minor: u32, host: &mut dyn GatherHost, sim_world: &crate::World) -> i32 {
+pub fn save(goal: GoalId, major: u32, minor: u32, host: &mut dyn GatherHost, sim_world: &crate::World) -> i32 {
     let g = state(host, goal, sim_world);
     let ghosts = major > 0 || minor >= VERSION_GHOST_RESOURCES;
     let mut ids = [u32::MAX; 2];
@@ -1053,11 +1055,11 @@ pub fn save(goal: u64, major: u32, minor: u32, host: &mut dyn GatherHost, sim_wo
 }
 
 /// `Load`'s part after the base goal's (the ids resolved by `repair`).
-pub fn load(goal: u64, host: &mut dyn GatherHost, sim_world: &mut crate::World) -> i32 {
+pub fn load(goal: GoalId, host: &mut dyn GatherHost, sim_world: &mut crate::World) -> i32 {
     load_state(state(host, goal, sim_world), goal, host, sim_world)
 }
 
-pub(super) fn load_state(mut g: Gather, goal: u64, host: &mut dyn GatherHost, sim_world: &mut crate::World) -> i32 {
+pub(super) fn load_state(mut g: Gather, goal: GoalId, host: &mut dyn GatherHost, sim_world: &mut crate::World) -> i32 {
     let mut id = 0u32;
     let mut result = host.read_u32(&mut id);
     if result != 0 {
@@ -1087,7 +1089,7 @@ pub(super) fn load_state(mut g: Gather, goal: u64, host: &mut dyn GatherHost, si
 
 /// `RepairPointers`: the resource and the storage from their ids (or their loaded ghosts), referenced; 3 when one is
 /// gone (a missing resource leaves the storage cleared).
-pub fn repair(goal: u64, host: &mut dyn GatherHost, sim_world: &mut crate::World) -> i32 {
+pub fn repair(goal: GoalId, host: &mut dyn GatherHost, sim_world: &mut crate::World) -> i32 {
     let g = state(host, goal, sim_world);
     let mut result = 0;
     let id = g.resource.saved_id();
@@ -1168,7 +1170,7 @@ impl GatherRead {
                 let copy = host.new_goal(GOAL_GATHER, event != 0, sim_world);
                 create(copy, g.resource.object(), g.storage.object(), host, sim_world);
                 Edit::CopyMotion(g).apply_for(host, copy, sim_world);
-                return copy as i64;
+                io.goal = Some(copy);
             }
             Self::Evaluate => return i64::from(evaluate_state(g, unit, event as i64, host, sim_world)),
             Self::Fields => {
@@ -1195,7 +1197,7 @@ impl GatherRead {
 /// The goal's body `op` (rust_goal.rs `GoalAction`).
 pub fn body(
     op: GoalAction,
-    goal: u64,
+    goal: GoalId,
     a: u64,
     b: u64,
     io: &mut EeUnitsGoalIo,
@@ -1241,7 +1243,7 @@ mod tests {
     use crate::units::build::tests::{world, World, B, P, W};
     use crate::units::rust_goal::*;
 
-    fn change(goal: u64, f: impl FnOnce(&mut Gather), sim_world: &mut crate::World) {
+    fn change(goal: GoalId, f: impl FnOnce(&mut Gather), sim_world: &mut crate::World) {
         let mut g = get(goal, sim_world);
         f(&mut g);
         put(goal, g, sim_world);
@@ -1255,7 +1257,7 @@ mod tests {
     fn stopping_reads_the_current_resource_and_resuming_preserves_its_replacement() {
         use crate::units::goal_obj::GoalMutation;
         let mut world = crate::World::new();
-        let goal = world.goals_mut().alloc(GOAL_GATHER, false, 0).to_raw();
+        let goal = world.goals_mut().alloc(GOAL_GATHER, false, 0);
         let gather = Gather { resource: Held::Object(R), waiting: true, ..Gather::empty() };
         world.goals_mut().set_kind_state(goal, GoalKind::Gather(gather));
         let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
@@ -1274,7 +1276,7 @@ mod tests {
     #[test]
     fn path_activation_uses_the_last_waypoint_on_the_worker() {
         let mut world = crate::World::new();
-        let goal = world.goals_mut().alloc(GOAL_GATHER, false, 0).to_raw();
+        let goal = world.goals_mut().alloc(GOAL_GATHER, false, 0);
         let gather = Gather { waiting: true, waiting_area: [3., 4., 2.], ..Gather::empty() };
         world.goals_mut().set_kind_state(goal, GoalKind::Gather(gather));
         let mut worker = Box::new(crate::world::Unit::new(true));
@@ -1293,7 +1295,7 @@ mod tests {
     #[test]
     fn reservation_updates_the_original_gather_goal_even_if_the_unit_has_left_its_group() {
         let mut world = crate::World::new();
-        let goal = world.goals_mut().alloc(GOAL_GATHER, false, 0).to_raw();
+        let goal = world.goals_mut().alloc(GOAL_GATHER, false, 0);
         let gather = Gather { resource: Held::Object(R), ..Gather::empty() };
         world.goals_mut().set_kind_state(goal, GoalKind::Gather(gather));
         let (_, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
@@ -1327,7 +1329,7 @@ mod tests {
         let mut u = Box::new(crate::world::Unit::new(true));
         u.complex.mActiveGoal = Some(next);
         let (_, unit) = world.units_mut().insert(u, false);
-        ResetPath(Some(gather.to_raw())).apply(&mut world, unit);
+        ResetPath(Some(gather)).apply(&mut world, unit);
         let original = world.goals().get(gather).unwrap();
         assert_eq!(original.path_attempts, 5);
         assert!(matches!(&original.state,GoalKind::Gather(g) if g.resource==Held::Object(R2)&&g.waiting&&!g.gathering));
@@ -1335,7 +1337,7 @@ mod tests {
         assert_eq!(active.path_attempts, 0);
         assert!(matches!(&active.state,GoalKind::Gather(g) if g.gathering));
         world.goals_mut().remove(gather);
-        ResetPath(Some(gather.to_raw())).apply(&mut world, unit);
+        ResetPath(Some(gather)).apply(&mut world, unit);
         assert!(world.goals().get(gather).is_none());
     }
 
@@ -1343,7 +1345,7 @@ mod tests {
     fn resource_lookup_is_scoped_to_the_goal_arena() {
         let mut world = crate::World::new();
         let id = world.goals_mut().alloc(GOAL_GATHER, false, 0);
-        let goal = id.to_raw();
+        let goal = id;
         assert_eq!(resource_of_in(&world, goal), 0);
         for (resource, expected) in [(Held::Saved(42), 0), (Held::Object(R), R), (Held::None, 0)] {
             let gather = Gather { resource, ..Gather::empty() };
@@ -1360,7 +1362,7 @@ mod tests {
     }
 
     impl GatherHost for World {
-        fn change_link(&mut self, goal: u64, link: GatherLink, new: u64, sim_world: &mut crate::World) {
+        fn change_link(&mut self, goal: GoalId, link: GatherLink, new: u64, sim_world: &mut crate::World) {
             if let GatherLink::ReplaceStorage(old) = link {
                 let s = state(self, goal, sim_world).storage.object();
                 if s != old || old == 0 {
@@ -1388,7 +1390,7 @@ mod tests {
                 self.reference(new, sim_world);
             }
         }
-        fn install_gather(&mut self, goal: u64, resource: u64, storage: u64, sim_world: &mut crate::World) {
+        fn install_gather(&mut self, goal: GoalId, resource: u64, storage: u64, sim_world: &mut crate::World) {
             let mut g = Gather::empty();
             g.resource = Held::of(resource);
             g.storage = Held::of(storage);
@@ -1460,12 +1462,12 @@ mod tests {
         fn next_tree(&mut self, _u: u64, _r: u64, _sim_world: &mut crate::World) -> u64 {
             knob(self, "tree") as u64
         }
-        fn build_farms(&mut self, u: u64, g: u64, sim_world: &mut crate::World) {
+        fn build_farms(&mut self, u: u64, g: GoalId, sim_world: &mut crate::World) {
             self.log.push(format!("build farms {u:x}"));
             // the C++ sets the storage through the goal's accessor
             set_storage(g, S2, self, sim_world);
         }
-        fn hunt(&mut self, unit: u64, (goal, r): (u64, u64), sim_world: &mut crate::World) -> bool {
+        fn hunt(&mut self, unit: u64, (goal, r): (GoalId, u64), sim_world: &mut crate::World) -> bool {
             crate::units::rust_goal::GoalHost::set_physics_action(self, unit, 0);
             let a = self.goal_arg(goal, sim_world);
             self.log.push(format!("hunt {r:x} {a}"));
@@ -1486,14 +1488,14 @@ mod tests {
             Edit::Wait.apply(arrival.goal, sim_world);
             false
         }
-        fn path_taken(&mut self, goal: u64, _unit: u64, sim_world: &mut crate::World) {
+        fn path_taken(&mut self, goal: GoalId, _unit: u64, sim_world: &mut crate::World) {
             let active = match get(goal, sim_world).path_end([30.5, 40.5, 0.0], |_| false) {
                 PathEnd::Active(flag) => flag,
                 PathEnd::Resource(_) => true,
             };
             self.log.push(format!("active {active}"));
         }
-        fn restore_target(&mut self, goal: u64, target: SavedTarget, sim_world: &mut crate::World) -> u64 {
+        fn restore_target(&mut self, goal: GoalId, target: SavedTarget, sim_world: &mut crate::World) -> u64 {
             let (id, c) = target.request();
             let live = self.find_unit(id, c);
             let handle = if live != 0 {
@@ -1528,10 +1530,10 @@ mod tests {
         fn gather_work(&mut self, u: u64, r: u64, _sim_world: &mut crate::World) {
             self.log.push(format!("work {u:x} {r:x}"));
         }
-        fn naval_search(&mut self, _u: u64, _goal: u64, _sim_world: &mut crate::World) -> (i64, u64) {
+        fn naval_search(&mut self, _u: u64, _goal: GoalId, _sim_world: &mut crate::World) -> (i64, u64) {
             (knob(self, "naval"), R2)
         }
-        fn reset_active_path(&mut self, u: u64, finished: Option<u64>, sim_world: &mut crate::World) {
+        fn reset_active_path(&mut self, u: u64, finished: Option<GoalId>, sim_world: &mut crate::World) {
             self.log.push(format!("reset path {u:x}"));
             if let Some(goal) = finished {
                 Edit::Finish.apply(goal, sim_world);
@@ -1558,7 +1560,7 @@ mod tests {
         w
     }
 
-    fn goal(w: &mut World, sim_world: &mut crate::World) -> u64 {
+    fn goal(w: &mut World, sim_world: &mut crate::World) -> GoalId {
         let g = w.fresh_goal();
         create(g, R, B, w, sim_world);
         g
@@ -1568,7 +1570,7 @@ mod tests {
     fn last_resource_release_keeps_old_link_until_resume() {
         use crate::units::goal_obj::GoalMutation;
         let mut w = crate::World::new();
-        let goal = w.goals_mut().alloc(GOAL_GATHER, false, 0).to_raw();
+        let goal = w.goals_mut().alloc(GOAL_GATHER, false, 0);
         let (_, old) = w.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
         let (key, next) = w.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
         let before = w.units().holders(key).unwrap();
@@ -1602,7 +1604,7 @@ mod tests {
         let (key, unit) = w.units_mut().insert(u, false);
         let before = w.units().holders(key).unwrap();
         for (resource, inc) in [(0, 1), (unit, 3)] {
-            let goal = w.goals_mut().alloc(GOAL_GATHER, false, 0).to_raw();
+            let goal = w.goals_mut().alloc(GOAL_GATHER, false, 0);
             NewGather { goal, resource, storage: unit }.prepare_in(&mut w);
             let Some(GoalKind::Gather(g)) = w.goals().kind_state(goal) else { panic!("missing gather") };
             assert_eq!(g.handles(), (resource, unit));
@@ -1623,7 +1625,8 @@ mod tests {
         assert_eq!((w.refs[&R], w.refs[&B]), (1, 1));
         change(g, |s| s.gathering = true, sim_world);
         let mut io = EeUnitsGoalIo::default();
-        let copy = body(GoalAction::Clone, g, 0, 1, &mut io, &mut w, sim_world) as u64;
+        body(GoalAction::Clone, g, 0, 1, &mut io, &mut w, sim_world);
+        let copy = io.goal.unwrap();
         assert_eq!(get(copy, sim_world), get(g, sim_world));
         assert_eq!(w.refs[&R], 2);
         debug_line(g, &mut w, sim_world);
@@ -1751,7 +1754,7 @@ mod tests {
         let mut worker = Box::new(crate::world::Unit::new(true));
         worker.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         let (_, unit) = world.units_mut().insert(worker, true);
-        let goal = world.goals_mut().alloc(GOAL_GATHER, false, 0).to_raw();
+        let goal = world.goals_mut().alloc(GOAL_GATHER, false, 0);
         let arrival = Arrival { goal, center: [12., 0.] };
         Edit::WaitingArea([30., 0., 0.]).apply_in(world.goals_mut(), goal);
         crate::units::step::UnitStep::for_tick(&mut world, unit).acquire_resource(r);

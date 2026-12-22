@@ -76,7 +76,7 @@ fn only_a_missile_with_an_eligible_goal_yields_for_location() {
     let Some(ImpactPhase::Locate { goal: retained, request }) = ImpactRequest::start(&world, class, unit, false) else {
         panic!()
     };
-    assert_eq!(retained, goal.to_raw());
+    assert_eq!(retained, Some(goal));
     world.units_mut().get_mut(id).unwrap().complex.mFlightTime = 0;
     let result = request.resolve(&world, Some([1., 2., 3.]));
     assert_eq!(result.input.goal_location, [1., 2., 3.]);
@@ -165,7 +165,7 @@ fn attack_checks_the_whole_chain_even_when_the_goal_points_to_the_last_piece() {
     world.units_mut().get_mut(front).unwrap().complex.mNextPart = Some(tail);
     let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8, false, 0);
     world.goals_mut().set_kind_state(
-        goal.to_raw(),
+        goal,
         GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal { target, ..Default::default() }),
     );
     let mut shot = Box::new(Unit::new(true));

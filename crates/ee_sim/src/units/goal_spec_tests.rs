@@ -133,11 +133,16 @@ fn missing_required_target_does_not_allocate_a_goal() {
     let goal =
         crate::world::game_hooks::with_world_mut(|sim_world| new_goal(&EeGoalSpec::Explore { b1c: true }, sim_world))
             as usize as u64;
-    let fields = crate::world::game_hooks::with_world_mut(|sim_world| goal_obj::goal_base(goal, sim_world)).unwrap();
+    let fields = crate::world::game_hooks::with_world_mut(|sim_world| {
+        goal_obj::goal_base(crate::ids::GoalId::from_raw(goal), sim_world)
+    })
+    .unwrap();
     assert_eq!(fields.kind, GOAL_EXPLORE);
     assert!(fields.b1c);
     assert_eq!(goal_obj::ee_units_goal_counter(), before.wrapping_add(1));
-    crate::world::game_hooks::with_world_mut(|sim_world| goal_obj::dealloc(goal, sim_world));
+    crate::world::game_hooks::with_world_mut(|sim_world| {
+        goal_obj::dealloc(crate::ids::GoalId::from_raw(goal), sim_world)
+    });
 }
 
 #[test]
@@ -258,9 +263,9 @@ fn a_transport_uses_saved_cargo_but_assigns_the_live_complex_unit() {
     world.units_mut().get_mut(loaded).unwrap().complex.mCargo.push(Some(live));
     assert!(can_unload_in(&world, 42));
     assert!(!can_unload_in(&world, u32::MAX));
-    assert_eq!(transport_assignment(&world, 0, 42).1, actor);
+    assert_eq!(transport_assignment(&world, None, 42).1, actor);
     world.units_mut().remove(live);
-    assert_eq!(transport_assignment(&world, 0, 42).1, 0);
+    assert_eq!(transport_assignment(&world, None, 42).1, 0);
 }
 
 #[test]

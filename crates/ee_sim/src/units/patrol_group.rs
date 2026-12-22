@@ -8,7 +8,7 @@
 use super::goal_obj::GoalMutation;
 use super::player::PlayerMutation;
 use crate::arena::Arena;
-use crate::ids::PatrolGroupId;
+use crate::ids::{GoalId, PatrolGroupId};
 
 /// The patrol group's fields that the bodies read and write (`mID`, `mIsLoop`, `mIsTownPatrol`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -554,7 +554,7 @@ enum Resume {
 /// that case resume against the live order after SetPatrolGroup returns.
 enum RouteEdit<'a> {
     Single,
-    Register { owner: u64, goal: Option<u64> },
+    Register { owner: u64, goal: Option<GoalId> },
     Town(TownEdit<'a>),
 }
 
@@ -728,7 +728,7 @@ impl PatrolAppend {
 /// the allocation borrow. Subsequent phases always resume a live route.
 enum RouteCursor {
     Lone { owner: u64, at: [i32; 2] },
-    Goal { owner: u64, goal: u64, at: [i32; 2] },
+    Goal { owner: u64, goal: Option<GoalId>, at: [i32; 2] },
     Ordered { player: u64, command: PatrolAppend },
     Existing(u64, Resume),
 }
@@ -791,13 +791,13 @@ pub(super) fn game_new_lone(
 pub(super) fn game_goal_point(
     owner: &dyn crate::world::game_hooks::GameWorld,
     player: u64,
-    goal: u64,
+    goal: Option<GoalId>,
     at: [i32; 2],
     sim_world: &mut crate::World,
 ) {
     run_edit(
         owner,
-        RouteEdit::Register { owner: player, goal: Some(goal) },
+        RouteEdit::Register { owner: player, goal },
         RouteCursor::Goal { owner: player, goal, at },
         sim_world,
     );

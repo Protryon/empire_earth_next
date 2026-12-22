@@ -282,7 +282,7 @@ pub struct MineSearch {
 }
 
 impl MineSearch {
-    pub(super) fn try_resource(&mut self, mut step: super::step::UnitStep<'_>) -> Option<u64> {
+    pub(super) fn try_resource(&mut self, mut step: super::step::UnitStep<'_>) -> Option<crate::ids::GoalId> {
         let player = self.owner.get_or_insert_with(|| {
             let worker = crate::world::UnitView::from_world_handle(step.world, self.worker).expect("a unit handle");
             worker.player_in(step.world).map_or(0, |p| p.handle())

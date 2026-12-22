@@ -79,9 +79,9 @@ pub(super) fn keep_berths(world: &crate::World, slots: &mut [Slot]) {
         let goal = other
             .active_goal_in(world)
             .filter(|g| g.0 == super::location::GOAL_LOCATION)
-            .map(|_| other.active_goal_handle())
+            .and_then(|_| other.active_goal_id())
             .or_else(|| {
-                other.goal_in(world).filter(|g| g.0 == super::location::GOAL_LOCATION).map(|_| other.goal_handle())
+                other.goal_in(world).filter(|g| g.0 == super::location::GOAL_LOCATION).and_then(|_| other.goal_id())
             });
         let Some(goal) = goal else { continue };
         let order = super::location::get_in(world, goal);
@@ -601,7 +601,7 @@ mod tests {
             assert_eq!(slots, original);
             let goal = world.goals_mut().alloc(crate::units::location::GOAL_LOCATION, false, 0);
             world.goals_mut().set_kind_state(
-                goal.to_raw(),
+                goal,
                 crate::world::goal::GoalKind::Location(crate::units::location::EeUnitsLocationGoal {
                     location: slots[0].position,
                     ..Default::default()
@@ -674,7 +674,7 @@ mod tests {
                 let goal = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
                 let location = if near { [4.5, 5.5, 0.] } else { [4.25, 3.75, 0.] };
                 world.goals_mut().set_kind_state(
-                    goal.to_raw(),
+                    goal,
                     crate::world::goal::GoalKind::Location(EeUnitsLocationGoal {
                         location,
                         auto_waypoint: auto,

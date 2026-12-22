@@ -5,6 +5,7 @@
 #![allow(clippy::unnecessary_cast)]
 #![deny(unreachable_patterns, non_snake_case)]
 
+use crate::ids::GoalId;
 use crate::units::audio::{self, Playback};
 use crate::units::cu_body::CuHost;
 use std::os::raw::c_void;
@@ -461,7 +462,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     fn append_goal_copy(&mut self, unit: u64, entry: crate::units::goals::QueueEntry, sim_world: &mut crate::World) {
         crate::units::goals::append_copy(crate::units::cu_body::CuHost::world_owner(self), unit, entry, sim_world);
     }
-    fn queue_goal(&mut self, unit: u64, entry: (u64, i64), sim_world: &mut crate::World) {
+    fn queue_goal(&mut self, unit: u64, entry: (Option<GoalId>, i64), sim_world: &mut crate::World) {
         let (goal, queue) = entry;
         crate::units::goals::unit_queue_goal_in(
             crate::units::cu_body::CuHost::world_owner(self),
@@ -470,7 +471,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
             sim_world,
         );
     }
-    fn set_goal(&mut self, unit: u64, goal: u64, options: (bool, i64), sim_world: &mut crate::World) {
+    fn set_goal(&mut self, unit: u64, goal: Option<GoalId>, options: (bool, i64), sim_world: &mut crate::World) {
         let (keep, queue) = options;
         if let Ok(index) = usize::try_from(queue as i32) {
             crate::units::goals::unit_set_goal_in(
@@ -496,7 +497,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         crate::units::goals::unit_set_goal_in(
             crate::units::cu_body::CuHost::world_owner(self),
             unit,
-            crate::units::goals::QueueEntry { index: 0, goal },
+            crate::units::goals::QueueEntry { index: 0, goal: Some(goal) },
             false,
             sim_world,
         );
@@ -539,7 +540,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     fn goal_queue_clear(&mut self, unit: u64, index: usize, sim_world: &mut crate::World) {
         crate::units::goals::clear_queue_in(crate::units::cu_body::CuHost::world_owner(self), unit, index, sim_world);
     }
-    fn goal_clone(&mut self, _unit: u64, goal: u64, sim_world: &mut crate::World) -> u64 {
+    fn goal_clone(&mut self, _unit: u64, goal: Option<GoalId>, sim_world: &mut crate::World) -> Option<GoalId> {
         crate::units::goal_obj::clone_unit_order_in(crate::units::cu_body::CuHost::world_owner(self), goal, sim_world)
     }
     fn graphic_num_parts(

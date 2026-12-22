@@ -1533,7 +1533,7 @@ impl SavedTarget {
 
 #[derive(Clone, Copy)]
 pub(super) struct RestoreTarget {
-    pub goal: u64,
+    pub goal: Option<crate::ids::GoalId>,
     pub target: SavedTarget,
 }
 

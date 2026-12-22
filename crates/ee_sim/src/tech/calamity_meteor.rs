@@ -216,7 +216,7 @@ mod tests {
         probe.store.inspect(|world| {
             let shot = &world.units().get(key).unwrap().complex;
             assert_eq!((shot.mProjectileStart, shot.mVelocity), (start, 17.));
-            let goal = shot.mGoalState.unwrap().to_raw();
+            let goal = shot.mGoalState.unwrap();
             assert!(!goal_b1c_in(world, goal));
             let Some(GoalKind::AttackGround(state)) = world.goals().kind_state(goal) else { panic!("expected ground") };
             assert_eq!(state.target, [point.x, point.y, point.z].map(f32::to_bits));

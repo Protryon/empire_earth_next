@@ -178,7 +178,7 @@ impl QueueWriter for Writer<'_> {
     fn write_bool(&mut self, value: bool) -> i32 {
         self.write_u8(u8::from(value))
     }
-    fn prepare_entry(&self, _goal: u64) -> (u8, ()) {
+    fn prepare_entry(&self, _goal: Option<crate::ids::GoalId>) -> (u8, ()) {
         unreachable!("only timer records are offered")
     }
 }

@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::GoalId;
 use crate::units::uc_mock::Mock;
 
 #[derive(Default)]
@@ -12,7 +13,7 @@ struct Citizen {
     placed: Vec<u32>,
     sounds: Vec<(u64, [f32; 3])>,
     records: Option<Box<crate::World>>,
-    worked: Option<u64>,
+    worked: Option<GoalId>,
 }
 
 impl UcHost for Citizen {
@@ -48,7 +49,7 @@ impl UcHost for Citizen {
     fn world_position(&mut self, unit: u64, sim_world: &crate::World) -> [f32; 3] {
         self.base.world_position(unit, sim_world)
     }
-    fn current_goal(&mut self, unit: u64, sim_world: &crate::World) -> u64 {
+    fn current_goal(&mut self, unit: u64, sim_world: &crate::World) -> Option<GoalId> {
         self.base.current_goal(unit, sim_world)
     }
     fn edit_unit(&mut self, unit: u64, edit: UnitEdit, sim_world: &mut crate::World) {
@@ -123,7 +124,7 @@ impl CitizenHost for Citizen {
         });
         CitizenAction::Effect { technology, stop }
     }
-    fn work(&mut self, goal: u64, unit: u64, _sim_world: &mut crate::World) {
+    fn work(&mut self, goal: GoalId, unit: u64, _sim_world: &mut crate::World) {
         assert_eq!(self.worked.replace(goal), None);
         let world = self.records.as_mut().unwrap();
         let worker = world.units_mut().get_by_handle_mut(unit).unwrap();
@@ -213,7 +214,7 @@ fn work_callbacks_restart_the_timer_before_color_and_research() {
         let fields = &world.units().get(id).unwrap().complex;
         assert_eq!(fields.mWorkTimer, expected);
         assert_eq!(fields.mProductionTime, 0);
-        assert_eq!(h.worked, (command != ACTION_IDLE).then_some(goal.to_raw()));
+        assert_eq!(h.worked, (command != ACTION_IDLE).then_some(goal));
         if command == ACTION_IDLE {
             assert_eq!(world.fanaticism_colors.time, u32::MAX);
         } else {
@@ -297,7 +298,7 @@ impl UcHost for Priest {
     fn physical_position(&mut self, unit: u64, sim_world: &crate::World) -> [f32; 3] {
         self.base.physical_position(unit, sim_world)
     }
-    fn current_goal(&mut self, unit: u64, sim_world: &crate::World) -> u64 {
+    fn current_goal(&mut self, unit: u64, sim_world: &crate::World) -> Option<GoalId> {
         self.base.current_goal(unit, sim_world)
     }
     fn complex_handle(&mut self, unit: u64, sim_world: &crate::World) -> u64 {
@@ -750,7 +751,7 @@ fn queued_goal_kinds_follow_the_first_queue_without_mutating_it() {
     let a = crate::units::goal_obj::goal_new_in(&mut world, 1, false, 0);
     let b = crate::units::goal_obj::goal_new_in(&mut world, 4, false, 0);
     unit.push_owned_goal_queue(Box::new(crate::units::goals::EeUnitsGoalQueue {
-        goals: vec![a, 0, b],
+        goals: vec![Some(a), None, Some(b)],
         ..Default::default()
     }));
     assert_eq!(queued_kind(&world, &unit, 2), 4);
@@ -767,7 +768,7 @@ fn queued_goal_kinds_follow_the_first_queue_without_mutating_it() {
     assert_eq!(UnitStep::new(&mut world, handle, false).prepare_research(), Some(true));
     let unit = world.units().get(id).unwrap();
     assert_eq!(unit.unit.mResourceAmount, 0);
-    assert_eq!(unit.owned_goal_queue(0).unwrap().goals, [a, 0, b]);
+    assert_eq!(unit.owned_goal_queue(0).unwrap().goals, [Some(a), None, Some(b)]);
 }
 
 #[test]

@@ -264,7 +264,7 @@ pub(super) struct FlightGoal {
     pub runway: bool,
 }
 impl super::goal_obj::GoalMutation for FlightGoal {
-    type Pending = (u64, bool);
+    type Pending = (crate::ids::GoalId, bool);
 
     fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
         use super::uu::PlacementReader;

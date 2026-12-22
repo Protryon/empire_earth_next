@@ -448,8 +448,8 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
                 let unit = linked.unit(base.id).unwrap();
                 let behavior = unit.complex.mBehavior.unwrap();
                 assert!(source.data().behavior(behavior.index()).is_some());
-                let primary = unit.owned_goal_queue(0).and_then(|q| q.goal(0));
-                assert_eq!(unit.complex.mGoalState.map(|id| id.to_raw()), primary);
+                let primary = unit.owned_goal_queue(0).and_then(|q| q.goal(0)?);
+                assert_eq!(unit.complex.mGoalState, primary);
                 assert_eq!(unit.complex.mLastAttacker.is_some(), cx.refs.last_attacker != u32::MAX);
                 let saved = |key| linked.saved_id(key).unwrap().raw();
                 assert_eq!(

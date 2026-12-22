@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::GoalId;
 use crate::units::cu_records::{ClassField, Link, Query, Trace};
 use std::collections::BTreeMap;
 
@@ -161,15 +162,15 @@ fn replacement_walk_rechecks_the_live_slot_and_sees_appended_queues() {
     let mut unit = crate::world::Unit::new(true);
     let pairs = [(1, 2), (3, 4)];
     super::super::goals::grow_unit_goal_queues(&mut unit, 2);
-    unit.owned_goal_queue_mut(1).unwrap().goals.extend([11, 12]);
+    unit.owned_goal_queue_mut(1).unwrap().goals.extend([11, 12].map(GoalId::tagged));
     let mut walk = ReplacementWalk::default();
-    assert_eq!(walk.next(Some(&unit), &pairs), Some((11, pairs[0])));
-    unit.owned_goal_queue_mut(1).unwrap().goals[0] = 99;
-    assert_eq!(walk.next(Some(&unit), &pairs), Some((12, pairs[0])));
+    assert_eq!(walk.next(Some(&unit), &pairs), Some((GoalId::tagged(11), pairs[0])));
+    unit.owned_goal_queue_mut(1).unwrap().goals[0] = Some(GoalId::fixture(99));
+    assert_eq!(walk.next(Some(&unit), &pairs), Some((GoalId::tagged(12), pairs[0])));
     super::super::goals::grow_unit_goal_queues(&mut unit, 3);
-    unit.owned_goal_queue_mut(2).unwrap().goals.push(0);
-    assert_eq!(walk.next(Some(&unit), &pairs), Some((12, pairs[1])));
-    assert_eq!(walk.next(Some(&unit), &pairs), Some((0, pairs[0])));
+    unit.owned_goal_queue_mut(2).unwrap().goals.push(None);
+    assert_eq!(walk.next(Some(&unit), &pairs), Some((GoalId::tagged(12), pairs[1])));
+    assert_eq!(walk.next(Some(&unit), &pairs), Some((None, pairs[0])));
     // A null entry remains distinct from the end of the queue.
     unit.owned_goal_queue_mut(2).unwrap().goals.clear();
     assert_eq!(walk.next(Some(&unit), &pairs), None);
@@ -458,12 +459,12 @@ fn growth_scales_the_model_and_keeps_a_minimum_radius() {
 fn the_squadron_goals_are_cloned_past_the_first() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().answer(Trace::GoalClone, 9, 0, 10).answer(Trace::QueuedGoal, 0, 2, 1);
-    queue_squadron_goals(&mut h, U, 9, false, sim_world);
+    queue_squadron_goals(&mut h, U, Some(GoalId::fixture(9)), false, sim_world);
     assert!(h.asked(Trace::SetGoal, 9, 0));
     assert!(h.asked(Trace::QueueGoal, 10, 2));
     assert_eq!(h.count(Trace::GoalClone), 2);
     let mut h = Mock::default().answer(Trace::HasParatroopers, 0, 0, 1);
-    set_squadron_goals(&mut h, U, 9, true, sim_world);
+    set_squadron_goals(&mut h, U, Some(GoalId::fixture(9)), true, sim_world);
     assert_eq!(h.count(Trace::ClearGoalQueue), 4);
     assert_eq!(h.count(Trace::GoalClone), 4);
 }
@@ -1309,7 +1310,7 @@ fn last_attack_reads_the_current_goal_and_keeps_the_ground_radius_boundary() {
     let mut world = crate::World::new();
     let ground = world.goals_mut().alloc(K::kGoalAttackGround as u8, true, 0);
     world.goals_mut().set_kind_state(
-        ground.to_raw(),
+        ground,
         GoalKind::AttackGround(crate::combat::goal_objects::GroundGoal {
             target: [1.0_f32, 2.0, 99.0].map(f32::to_bits),
         }),
@@ -1332,7 +1333,7 @@ fn last_attack_reads_the_current_goal_and_keeps_the_ground_radius_boundary() {
     world.goals_mut().remove(ground);
     let direct = world.goals_mut().alloc(K::kGoalAttackUnit as u8, true, 0);
     world.goals_mut().set_kind_state(
-        direct.to_raw(),
+        direct,
         GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal { target: unit, ..Default::default() }),
     );
     assert_eq!(LastAttack.resolve(&world, unit), Threat::Forget);

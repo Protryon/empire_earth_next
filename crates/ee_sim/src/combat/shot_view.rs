@@ -3,6 +3,7 @@
 
 use super::shots::{AttackTarget, Flight, FlightTimer, IgnitionRoll, Impact, ImpactEffect, ShotAnimation, ShotEnd};
 use crate::combat::world_views::stats_in;
+use crate::ids::GoalId;
 use crate::units::{
     audio::{self, Playback},
     step::UnitStep,
@@ -24,7 +25,7 @@ pub(super) struct Shot<'a> {
     pub class: u64,
 }
 
-fn attack_target(world: &crate::World, goal: u64) -> u64 {
+fn attack_target(world: &crate::World, goal: Option<GoalId>) -> u64 {
     match world.goals().kind_state(goal) {
         Some(GoalKind::AttackUnit(a)) => a.target,
         _ => 0,
@@ -229,7 +230,7 @@ impl Shot<'_> {
         let w = &mut *step.world;
         let flight = Flight::read(w, step.handle);
         if flight.untints_target() {
-            let goal = UnitView::from_world_id(w, key).map_or(0, |u| u.goal_handle());
+            let goal = UnitView::from_world_id(w, key).and_then(|u| u.goal_id());
             let target = attack_target(w, goal);
             if UnitView::from_world_handle(w, target).is_some_and(|u| u.is_complex()) {
                 UnitEdit::Tinted(false).apply_in(w, target);
@@ -250,7 +251,7 @@ impl Shot<'_> {
         if i32::from(goal.kind) != super::shots::GOAL_ATTACK_UNIT {
             return false;
         }
-        let target = attack_target(w, cx.goal_handle());
+        let target = attack_target(w, cx.goal_id());
         let target_type = UnitView::from_world_handle(w, target)
             .and_then(|t| t.class_in(w))
             .map_or(0, |class| class.unit_type() as u32);
@@ -274,7 +275,7 @@ impl Shot<'_> {
             .and_then(|u| u.unit.mComplexUnit)
             .and_then(|id| w.units().get(id))
             .and_then(|cx| cx.complex.mGoalState);
-        let target = attack_target(w, goal.map_or(0, crate::ids::GoalId::to_raw));
+        let target = attack_target(w, goal);
         let tid = crate::units::rec::unit_in(w, target).map_or(0, |t| t.rts.mUnitID);
         Some(CastOrder { class: 0x18, caster: u32::MAX, player, target: CastTarget::Unit(tid) }.issue(w))
     }
@@ -331,7 +332,7 @@ impl Shot<'_> {
     }
     pub(super) fn target(source: &Target<'_>) -> AttackTarget {
         let w = source.world;
-        let goal = source.view().map_or(0, |u| u.goal_handle());
+        let goal = source.view().and_then(|u| u.goal_id());
         let target = UnitView::from_world_handle(w, attack_target(w, goal));
         let health = target.as_ref().map_or(0, |u| u.hit_points() as i32);
         let mut out = AttackTarget { goal, health, ..Default::default() };
@@ -491,10 +492,10 @@ impl Shot<'_> {
     pub(super) fn create_remains(&self, sim_world: &mut crate::World) {
         self.remains().spawn(self.owner, sim_world);
     }
-    pub(super) fn retarget(&self, goal: u64, target: u64, sim_world: &mut crate::World) {
+    pub(super) fn retarget(&self, goal: Option<GoalId>, target: u64, sim_world: &mut crate::World) {
         crate::units::goal_obj::invoke_in(self.owner, goal, GoalAction::SetTarget, (target, 0), sim_world);
     }
-    pub(super) fn switch_to_ground(&self, previous: u64, sim_world: &mut crate::World) {
+    pub(super) fn switch_to_ground(&self, previous: Option<GoalId>, sim_world: &mut crate::World) {
         let mut point = [0.; 3];
         crate::units::goal_calls::goal_point_in(
             self.owner,

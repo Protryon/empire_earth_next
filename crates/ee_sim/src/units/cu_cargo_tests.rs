@@ -424,7 +424,7 @@ fn repair_saves_the_interrupted_target_before_refreshing_live_goal_links() {
         record.complex.mGoalState = Some(linked);
         record.push_owned_goal_queue(Box::new(EeUnitsGoalQueue {
             unit,
-            goals: vec![current.to_raw()],
+            goals: vec![Some(current)],
             ..Default::default()
         }));
         let order = BuildOrder::Direct { unit, target };

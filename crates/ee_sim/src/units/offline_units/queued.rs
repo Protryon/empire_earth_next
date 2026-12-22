@@ -10,7 +10,7 @@ use crate::combat::{
     goal_objects::GroundGoal,
 };
 use crate::{
-    ids::{GoalId, SavedUnitId},
+    ids::SavedUnitId,
     units::{
         build::GOAL_BUILD_REPAIR,
         gather::GOAL_GATHER,
@@ -231,8 +231,8 @@ impl QueuedGoals {
                     return Err("goal queues require a complete roster");
                 }
                 let mut entries = Vec::new();
-                for &raw in &queue.goals {
-                    let key = GoalId::from_raw(raw).ok_or("invalid queued goal")?;
+                for &goal in &queue.goals {
+                    let key = goal.ok_or("invalid queued goal")?;
                     let goal = world.goals().get(key).ok_or("missing queued goal")?;
                     let body = match (&goal.state, goal.kind) {
                         (GoalKind::Patrol(patrol), GOAL_PATROL) => {
@@ -274,7 +274,7 @@ impl QueuedGoals {
                         },
                         _ => return Err("unsupported queued goal"),
                     };
-                    let base = goal_base_in(world, raw).ok_or("missing goal base")?;
+                    let base = goal_base_in(world, key).ok_or("missing goal base")?;
                     entries.push(Entry { base, body, current: current == Some(key), active: active == Some(key) });
                     if current == Some(key) {
                         current = None;
@@ -421,18 +421,11 @@ impl QueuedGoals {
             for (position, entry) in entries.iter().enumerate() {
                 let prior = world.units().get(key).unwrap().owned_goal_queue(index).unwrap().goal(position);
                 let base = entry.base;
-                let id = if let Some(raw) = prior {
-                    GoalId::from_raw(raw).expect("validated goal")
+                let id = if let Some(goal) = prior {
+                    goal.expect("validated goal")
                 } else {
                     let goal = world.goals_mut().alloc(base.kind, base.b1c, base.creation_time);
-                    world
-                        .units_mut()
-                        .get_mut(key)
-                        .unwrap()
-                        .owned_goal_queue_mut(index)
-                        .unwrap()
-                        .goals
-                        .push(goal.to_raw());
+                    world.units_mut().get_mut(key).unwrap().owned_goal_queue_mut(index).unwrap().goals.push(Some(goal));
                     goal
                 };
                 let state = match entry.body {

@@ -95,7 +95,7 @@ impl WorldHost for World {
         self.log.push(Ring(range));
         self.ring
     }
-    fn goal_location(&mut self, _: u64, _sim_world: &mut crate::World) -> Ge3DPoint {
+    fn goal_location(&mut self, _: Option<crate::ids::GoalId>, _sim_world: &mut crate::World) -> Ge3DPoint {
         self.log.push(Goal);
         point(self.goal)
     }
@@ -652,7 +652,7 @@ fn the_drop_location_without_a_target_asks_the_active_goal() {
     victim.rts.mUnitID = 83;
     let (_, target) = arena.units_mut().insert(victim, false);
     arena.goals_mut().set_kind_state(
-        goal.to_raw(),
+        goal,
         crate::world::goal::GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
             target,
             ..Default::default()
@@ -673,7 +673,7 @@ fn the_drop_location_without_a_target_asks_the_active_goal() {
     assert_eq!(host.captures[0].0, u32::from_le_bytes(*b"CBDP"));
     arena.goals_mut().get_mut(goal).unwrap().kind = 1;
     let plan = DropPlan::read(&arena, unit, 0);
-    assert!(matches!(plan,DropPlan::Goal(g) if g==goal.to_raw()));
+    assert!(matches!(plan,DropPlan::Goal(g) if g==Some(goal)));
     let mut w = dropping();
     w.goal = [5., 6., 7.];
     let (none, p) = plan.resolve(&mut w, sim_world);

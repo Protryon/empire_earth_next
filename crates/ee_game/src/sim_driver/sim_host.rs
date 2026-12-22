@@ -736,7 +736,7 @@ fn missile_sweep(
                 ee_sim::units::goals::unit_set_goal_in(
                     arena,
                     m as u64,
-                    ee_sim::units::goals::QueueEntry { goal, index: 0 },
+                    ee_sim::units::goals::QueueEntry { goal: Some(goal), index: 0 },
                     false,
                     sim_world,
                 );

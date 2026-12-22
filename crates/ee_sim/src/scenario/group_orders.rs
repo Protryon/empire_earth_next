@@ -147,7 +147,7 @@ impl PatrolPhase {
         use crate::units::{goal_calls, patrol, patrol_group};
         match self {
             Self::Begin { require_on_map } => {
-                state.mGroupGoal = goal_calls::empty_patrol_in(world, true);
+                state.mGroupGoal = Some(goal_calls::empty_patrol_in(world, true));
                 let first = group_obj::unit_at(world, state.task_group(), 0);
                 let start = world.units().get_by_handle(first).map(|u| [u.rts.mTileX, u.rts.mTileY]);
                 let tile = patrol_start(start, require_on_map)?;
@@ -504,7 +504,7 @@ impl GroupTask {
             }
         };
         if let Some(seed) = seed {
-            state.mGroupGoal = seed.insert_in(world, true).expect("a resolved scenario goal");
+            state.mGroupGoal = Some(seed.insert_in(world, true).expect("a resolved scenario goal"));
         }
         group_obj::install_goal::<GameGroups<'_>>(
             world,
@@ -529,7 +529,7 @@ impl crate::scenario::host::EeScenarioHost<'_> {
             group_obj::clear_goal(&mut groups, state.task_group(), sim_world);
         }
         if let Some(pending) = self.scene.edit(|edit| edit.install_group_task(state, task), sim_world) {
-            state.mGroupGoal = crate::units::goal_spec::finish(owner, pending, sim_world);
+            state.mGroupGoal = Some(crate::units::goal_spec::finish(owner, pending, sim_world));
             let action = if matches!(task, GroupTask::PatrolPoint(_)) {
                 group_obj::clear_goal(&mut groups, state.task_group(), sim_world);
                 Action::kActionMoveToNextPatrolPoint
@@ -868,7 +868,7 @@ mod tests {
         let attack = crate::units::goal_obj::GoalRecord::in_world(&world, goal).attack();
         assert_eq!((attack.attacker, attack.target, attack.convert), (unit, unit, 0));
         assert_eq!(world.units().holders(id), Some(holders + 1));
-        assert_ne!(goal, existing);
+        assert_ne!(Some(goal), existing);
         assert_eq!(world.groups().get(task).unwrap().goal, existing);
         // Patrol construction retains both references before the previous
         // group goal is cleared.

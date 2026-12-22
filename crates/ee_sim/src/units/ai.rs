@@ -151,7 +151,7 @@ impl UnitStep<'_> {
 fn inactive_action(world: &crate::World, goal: Option<crate::ids::GoalId>) -> Option<u32> {
     let id = goal?;
     let mut action = 0;
-    let active = crate::units::goal_obj::goal_base_in(world, id.to_raw())
+    let active = crate::units::goal_obj::goal_base_in(world, id)
         .is_some_and(|g| crate::units::goal_calls::is_active(&g, &mut action));
     (!active).then_some(action)
 }
@@ -474,7 +474,7 @@ mod tests {
         unit.complex.mIsCitizen = true;
         unit.complex.mNextTriggerTime = u32::MAX;
         let goal = crate::units::goal_obj::goal_new_in(&mut world, 6, false, 12);
-        unit.complex.mGoalState = crate::ids::GoalId::from_raw(goal);
+        unit.complex.mGoalState = Some(goal);
         let (id, _) = world.units_mut().insert(unit, true);
         let read = |w: &crate::World| AIUnit::read(w, crate::world::UnitView::from_world_id(w, id).unwrap());
         let first = read(&world);
@@ -528,7 +528,7 @@ mod tests {
         world.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         assert_eq!(inactive_action(&world, world.units().get(id).unwrap().complex.mGoalState), None);
         let goal = crate::units::goal_obj::goal_new_in(&mut world, crate::units::gather::GOAL_GATHER, false, 0);
-        world.units_mut().get_mut(id).unwrap().complex.mGoalState = crate::ids::GoalId::from_raw(goal);
+        world.units_mut().get_mut(id).unwrap().complex.mGoalState = Some(goal);
         assert_eq!(inactive_action(&world, world.units().get(id).unwrap().complex.mGoalState), None);
         world.goals_mut().get_mut(goal).unwrap().is_active = false;
         assert_eq!(
@@ -763,7 +763,7 @@ mod tests {
         let goal = crate::units::goal_obj::goal_new_in(&mut w, crate::units::gather::GOAL_GATHER, false, 0);
         w.goals_mut().get_mut(goal).unwrap().is_active = false;
         let cx = &mut w.units_mut().get_mut(id).unwrap().complex;
-        cx.mGoalState = crate::ids::GoalId::from_raw(goal);
+        cx.mGoalState = Some(goal);
         cx.mIsCitizen = true;
         let mut ai = AiStep::new();
         assert_eq!(ai.advance(UnitStep::for_tick(&mut w, handle), None), Some(Effect::Start(5000)));

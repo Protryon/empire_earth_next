@@ -1,10 +1,11 @@
 use super::*;
+use crate::ids::GoalId;
 use crate::units::uc_mock::Mock;
 
 #[derive(Default)]
 pub(crate) struct Building {
     passengers: Vec<(u64, Passenger)>,
-    queues: std::collections::BTreeMap<(u64, usize), Vec<u64>>,
+    queues: std::collections::BTreeMap<(u64, usize), Vec<Option<GoalId>>>,
     kind: Rally,
     exit: Exit,
     clears: Vec<(u64, bool)>,
@@ -54,10 +55,10 @@ impl Garrison for Mock {
     }
     fn rally_ready(&mut self, unit: u64, queue: usize) -> bool {
         let sim_world = &mut crate::World::new();
-        self.first_queued_goal(unit, queue, sim_world) != 0
+        self.first_queued_goal(unit, queue, sim_world).is_some()
     }
     fn first_rally(&self, unit: u64) -> Option<Rally> {
-        self.queued_order(unit, (1, 0)).filter(|o| o.goal != 0).map(|o| o.rally)
+        self.queued_order(unit, (1, 0)).filter(|o| o.goal.is_some()).map(|o| o.rally)
     }
 }
 
@@ -78,9 +79,9 @@ impl UcbRust for Mock {
     fn alive(&self, _: u64) -> bool {
         true
     }
-    fn unload_goal(&mut self, cargo: u64, at: [i32; 2], _sim_world: &mut crate::World) -> u64 {
+    fn unload_goal(&mut self, cargo: u64, at: [i32; 2], _sim_world: &mut crate::World) -> GoalId {
         self.building.drop = Some((cargo, at));
-        66
+        GoalId::fixture(66)
     }
     fn exit(&self, _: u64) -> Exit {
         self.building.exit
@@ -182,8 +183,8 @@ fn a_healed_unit_with_a_goal_is_picked_to_leave() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().with_passengers(2);
     h.building.passengers = vec![
-        (70, Passenger { goal: 8, ..Default::default() }),
-        (71, Passenger { id: 333, goal: 9, healed: true, ..Default::default() }),
+        (70, Passenger { goal: Some(GoalId::fixture(8)), ..Default::default() }),
+        (71, Passenger { id: 333, goal: Some(GoalId::fixture(9)), healed: true, ..Default::default() }),
     ];
     assert!(select_to_release(&mut h, 1, 2, sim_world));
     assert!(h.edited(2, UnitEdit::ExitingUnit(333)));
@@ -194,7 +195,7 @@ fn a_healed_unit_with_a_goal_is_picked_to_leave() {
 #[test]
 fn a_human_bomber_leaves_by_its_rally_queue() {
     let sim_world = &mut crate::World::new();
-    let mut h = Mock::default().with_passengers(1).with_first_goal(5);
+    let mut h = Mock::default().with_passengers(1).with_first_goal(Some(GoalId::fixture(5)));
     h.building.passengers.push((
         70,
         Passenger { healed: true, human: true, family: FAMILY_BOMBER, paratrooper: true, ..Default::default() },
@@ -216,7 +217,7 @@ fn a_human_ship_with_a_move_goal_leaves_the_dock() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().with_passengers(1);
     h.building.passengers.push((70, Passenger { id: 7, healed: true, human: true, ..Default::default() }));
-    h.building.queues.insert((70, 1), vec![44]);
+    h.building.queues.insert((70, 1), [44].map(GoalId::tagged).to_vec());
     h.building.kind = Rally::Location;
     assert!(naval_select_to_release(&mut h, 1, 2, sim_world));
     assert!(h.edited(2, UnitEdit::ExitingUnit(7)));
@@ -263,12 +264,12 @@ fn a_released_unit_without_goals_goes_back_in() {
 fn a_released_unit_copies_its_own_queue_and_takes_off() {
     let sim_world = &mut crate::World::new();
     let mut h = airfield(Mock::default());
-    h.copied_goal = 88;
+    h.copied_goal = Some(GoalId::fixture(88));
     h.building.exit.facing = 1;
-    h.building.queues.insert((70, 1), vec![42, 43]);
+    h.building.queues.insert((70, 1), [42, 43].map(GoalId::tagged).to_vec());
     release_unit(&mut h, 1, 2, sim_world);
     assert_eq!(h.orientation(70).yaw, std::f32::consts::PI);
-    assert_eq!(h.goals_queued, [(70, 88), (70, 88)]);
+    assert_eq!(h.goals_queued, [(70, GoalId::tagged(88)), (70, GoalId::tagged(88))]);
     assert_eq!(h.start_actions, [(70, ACTION_TAKEOFF)]);
     assert_eq!(h.building.home, Some((70, 2, h.action_at)));
 }
@@ -276,8 +277,8 @@ fn a_released_unit_copies_its_own_queue_and_takes_off() {
 #[test]
 fn a_paratrooper_rally_drops_where_the_last_tile_is_free() {
     let sim_world = &mut crate::World::new();
-    let mut h = airfield(Mock::default().with_first_goal(5).with_tile(9));
-    h.forced_move = 55;
+    let mut h = airfield(Mock::default().with_first_goal(Some(GoalId::fixture(5))).with_tile(9));
+    h.forced_move = Some(GoalId::fixture(55));
     h.building.passengers[0].1 = Passenger {
         id: 12,
         human: true,
@@ -286,9 +287,9 @@ fn a_paratrooper_rally_drops_where_the_last_tile_is_free() {
         paratrooper: true,
         ..Default::default()
     };
-    h.building.queues.insert((2, 4), vec![40, 41]);
+    h.building.queues.insert((2, 4), [40, 41].map(GoalId::tagged).to_vec());
     release_unit(&mut h, 1, 2, sim_world);
-    assert_eq!(h.goals_queued, [(70, 55), (70, 66)]);
+    assert_eq!(h.goals_queued, [(70, GoalId::tagged(55)), (70, GoalId::tagged(66))]);
     assert_eq!(h.building.drop, Some((70, [0, 0])));
 }
 
@@ -422,14 +423,14 @@ fn borrowed_selection_skips_damaged_cargo_and_refetches_rally_orders() {
     use crate::units::goals::grow_unit_goal_queues;
     use crate::world::Unit;
     let mut world = crate::World::new();
-    let goal = world.goals_mut().alloc(K::kGoalExplore as u8, false, 0).to_raw();
+    let goal = world.goals_mut().alloc(K::kGoalExplore as u8, false, 0);
     let mut damaged = Box::new(Unit::new(true));
     damaged.unit.mHitPoints = 1;
     let (damaged, _) = world.units_mut().insert(damaged, true);
     let mut plane = Box::new(Unit::new(true));
     plane.unit.mHitPoints = 0;
     grow_unit_goal_queues(&mut plane, 2);
-    plane.owned_goal_queue_mut(1).unwrap().goals.push(goal);
+    plane.owned_goal_queue_mut(1).unwrap().goals.push(Some(goal));
     let (plane_id, plane) = world.units_mut().insert(plane, true);
     let mut base = Box::new(Unit::new(true));
     base.complex.mCargo.extend([None, Some(damaged), Some(plane_id)]);
@@ -438,7 +439,7 @@ fn borrowed_selection_skips_damaged_cargo_and_refetches_rally_orders() {
     assert_eq!(choice.cargo, plane);
     assert_eq!(choice.rally, Some(Rally::Explore));
     assert!(RallyOrder::read(&world, plane, (1, 0)).unwrap().last);
-    world.units_mut().get_mut(plane_id).unwrap().owned_goal_queue_mut(1).unwrap().goals.insert(0, 0);
+    world.units_mut().get_mut(plane_id).unwrap().owned_goal_queue_mut(1).unwrap().goals.insert(0, None);
     assert!(!RallyOrder::read(&world, plane, (1, 0)).unwrap().last);
     assert!((&world).choose(base, false).is_none());
     assert_eq!(RallyOrder::read(&world, plane, (1, 1)).unwrap().rally, Rally::Explore);
@@ -467,7 +468,7 @@ fn release_rechecks_goals_after_the_passenger_has_been_unloaded() {
     assert!((passenger.complex.mOrientation.yaw - 0.5).abs() < 1e-5);
     world.units_mut().get_mut(key).unwrap().complex.mGoalState = None;
     assert!(matches!(ReleaseOrders::read(&world, unit, cargo), ReleaseOrders::Return));
-    world.units_mut().get_mut(key).unwrap().owned_goal_queue_mut(1).unwrap().goals.push(goal.to_raw());
+    world.units_mut().get_mut(key).unwrap().owned_goal_queue_mut(1).unwrap().goals.push(Some(goal));
     assert!(matches!(
         ReleaseOrders::read(&world, unit, cargo),
         ReleaseOrders::Own(RallyOrder { rally: Rally::Explore, .. })
@@ -551,11 +552,11 @@ fn rally_tile_follows_target_health_and_retains_the_issued_goal_id() {
     let kind = EEUnitGoalKind::kGoalAttackUnit as u8;
     let goal = world.goals_mut().alloc(kind, false, 0);
     let attack = crate::combat::goal_attack::EeCombatAttackGoal { target, ..Default::default() };
-    world.goals_mut().set_kind_state(goal.to_raw(), crate::world::GoalKind::AttackUnit(attack));
+    world.goals_mut().set_kind_state(goal, crate::world::GoalKind::AttackUnit(attack));
     world.units_mut().get_mut(id).unwrap().complex.mGoalState = Some(goal);
-    assert_eq!(crate::units::uc_rest::flight_origin(&world, target), ([4., 0., 0.], goal.to_raw(), kind));
-    assert_eq!(attack_destination(&world, goal.to_raw(), true), None);
-    assert_eq!(attack_destination(&world, goal.to_raw(), false), Some([9, 3]));
+    assert_eq!(crate::units::uc_rest::flight_origin(&world, target), ([4., 0., 0.], Some(goal), kind));
+    assert_eq!(attack_destination(&world, Some(goal), true), None);
+    assert_eq!(attack_destination(&world, Some(goal), false), Some([9, 3]));
     world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 0;
-    assert_eq!(attack_destination(&world, goal.to_raw(), true), Some([9, 3]));
+    assert_eq!(attack_destination(&world, Some(goal), true), Some([9, 3]));
 }

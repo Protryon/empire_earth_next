@@ -7,6 +7,7 @@
 #[cfg(not(test))]
 use super::cu_world::{ReleasePause, UnitRelease};
 use super::tech_cases::{Front, ProductionFront, ProductionTime};
+use crate::ids::GoalId;
 use crate::units::cu_records::{Change, ClassField, DeathSwap, Field, FloatField, Link, Query, RecordQuery};
 
 /// `kUnitTypePathPoint`, `kUnitTypeFarm`, `kUnitTypeCitizen`, `kUnitTypeFemaleCitizen`, the granaries
@@ -135,17 +136,23 @@ pub trait UnitProperties {
     #[cfg(test)]
     fn first_queue_len(&mut self, unit: u64, sim_world: &mut crate::World) -> usize;
     #[cfg(test)]
-    fn queue_front_goal(&mut self, unit: u64, queue: usize, sim_world: &mut crate::World) -> u64;
+    fn queue_front_goal(&mut self, unit: u64, queue: usize, sim_world: &mut crate::World) -> Option<GoalId>;
     #[cfg(test)]
     fn queue_goal_count(&mut self, unit: u64, queue: usize, sim_world: &mut crate::World) -> usize;
     #[cfg(test)]
     fn unit_goal_count(&mut self, other: u64, queue: usize, sim_world: &mut crate::World) -> usize;
     #[cfg(test)]
-    fn queue_goal_at(&mut self, unit: u64, slot: (usize, usize), sim_world: &mut crate::World) -> u64;
+    fn queue_goal_at(&mut self, unit: u64, slot: (usize, usize), sim_world: &mut crate::World) -> Option<GoalId>;
     #[cfg(test)]
-    fn unit_goal_at(&mut self, other: u64, slot: (usize, usize), sim_world: &mut crate::World) -> u64;
+    fn unit_goal_at(&mut self, other: u64, slot: (usize, usize), sim_world: &mut crate::World) -> Option<GoalId>;
     #[cfg(test)]
-    fn goal_changed(&mut self, unit: u64, goal: u64, slot: (usize, usize), sim_world: &mut crate::World) -> bool;
+    fn goal_changed(
+        &mut self,
+        unit: u64,
+        goal: Option<GoalId>,
+        slot: (usize, usize),
+        sim_world: &mut crate::World,
+    ) -> bool;
     #[cfg(test)]
     fn stats_area_template(&mut self, unit: u64, index: usize, sim_world: &mut crate::World) -> Option<AreaTemplate>;
     #[cfg(test)]
@@ -237,7 +244,7 @@ pub trait UnitProperties {
     #[cfg(test)]
     fn unit_player(&mut self, unit: u64, sim_world: &mut crate::World) -> u64;
     #[cfg(test)]
-    fn goal_kind_of(&mut self, unit: u64, goal: u64, sim_world: &mut crate::World) -> u8;
+    fn goal_kind_of(&mut self, unit: u64, goal: Option<GoalId>, sim_world: &mut crate::World) -> u8;
     #[cfg(test)]
     fn in_reach(&mut self, unit: u64, target: u64, sim_world: &mut crate::World) -> bool;
     #[cfg(test)]
@@ -255,7 +262,7 @@ pub trait UnitProperties {
     fn game_time(&mut self, unit: u64, sim_world: &mut crate::World) -> u32;
     #[cfg(test)]
     fn unit_goal_queue_count(&mut self, unit: u64, other: u64, sim_world: &mut crate::World) -> usize;
-    fn queued_goal(&mut self, unit: u64, index: i64, sim_world: &crate::World) -> u64;
+    fn queued_goal(&mut self, unit: u64, index: i64, sim_world: &crate::World) -> Option<GoalId>;
     fn refresh_goals(&mut self, unit: u64, sim_world: &mut crate::World);
 }
 
@@ -428,13 +435,13 @@ pub trait UnitActions {
     #[cfg(test)]
     fn release_gatherer(&mut self, unit: u64, sim_world: &crate::World) -> Option<u64>;
     fn append_goal_copy(&mut self, unit: u64, entry: crate::units::goals::QueueEntry, sim_world: &mut crate::World);
-    fn queue_goal(&mut self, unit: u64, entry: (u64, i64), sim_world: &mut crate::World);
-    fn set_goal(&mut self, unit: u64, goal: u64, options: (bool, i64), sim_world: &mut crate::World);
+    fn queue_goal(&mut self, unit: u64, entry: (Option<GoalId>, i64), sim_world: &mut crate::World);
+    fn set_goal(&mut self, unit: u64, goal: Option<GoalId>, options: (bool, i64), sim_world: &mut crate::World);
     fn flee_goal(&mut self, unit: u64, point: &mut [f32; 4], sim_world: &mut crate::World);
     #[cfg(test)]
-    fn new_location_goal(&mut self, point: [f32; 2], sim_world: &mut crate::World) -> u64;
+    fn new_location_goal(&mut self, point: [f32; 2], sim_world: &mut crate::World) -> GoalId;
     #[cfg(test)]
-    fn goal_replace(&mut self, unit: u64, goal: u64, replacement: (u64, u64), sim_world: &mut crate::World);
+    fn goal_replace(&mut self, unit: u64, goal: Option<GoalId>, replacement: (u64, u64), sim_world: &mut crate::World);
     #[cfg(test)]
     fn show_on_minimap(&mut self, unit: u64, sim_world: &mut crate::World);
     #[cfg(test)]
@@ -506,16 +513,16 @@ pub trait UnitActions {
     #[cfg(test)]
     fn queue_pop_front_goal(&mut self, unit: u64, index: usize, sim_world: &mut crate::World);
     #[cfg(test)]
-    fn gather_goal(&mut self, unit: u64, sim_world: &crate::World) -> u64;
+    fn gather_goal(&mut self, unit: u64, sim_world: &crate::World) -> Option<GoalId>;
     #[cfg(test)]
-    fn find_gather_spot(&mut self, unit: u64, goal: u64, sim_world: &mut crate::World) -> bool;
+    fn find_gather_spot(&mut self, unit: u64, goal: Option<GoalId>, sim_world: &mut crate::World) -> bool;
     #[cfg(test)]
-    fn set_unload_transport(&mut self, unit: u64, goal: u64, sim_world: &mut crate::World);
-    fn goal_clone(&mut self, unit: u64, goal: u64, sim_world: &mut crate::World) -> u64;
+    fn set_unload_transport(&mut self, unit: u64, goal: Option<GoalId>, sim_world: &mut crate::World);
+    fn goal_clone(&mut self, unit: u64, goal: Option<GoalId>, sim_world: &mut crate::World) -> Option<GoalId>;
     #[cfg(test)]
-    fn goal_suits(&mut self, unit: u64, goal: u64, sim_world: &mut crate::World) -> bool;
+    fn goal_suits(&mut self, unit: u64, goal: Option<GoalId>, sim_world: &mut crate::World) -> bool;
     #[cfg(test)]
-    fn goal_start(&mut self, unit: u64, goal: u64, sim_world: &mut crate::World);
+    fn goal_start(&mut self, unit: u64, goal: Option<GoalId>, sim_world: &mut crate::World);
     #[cfg(test)]
     fn abandon_goal(&mut self, unit: u64, index: usize, sim_world: &mut crate::World);
     #[cfg(test)]
@@ -2457,7 +2464,7 @@ pub(super) enum ActionAnimation {
 
 #[derive(Clone, Copy)]
 pub(super) enum AfterAnimation {
-    Heal(u64),
+    Heal(GoalId),
     Dying,
 }
 

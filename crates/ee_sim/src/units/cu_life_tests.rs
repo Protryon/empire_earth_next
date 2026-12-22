@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::GoalId;
 use crate::units::cu_records::{ClassField, Query, Trace};
 use std::collections::BTreeMap;
 
@@ -259,14 +260,15 @@ fn resetting_waypoints_and_queues_detaches_goals_before_destruction() {
     let path = u.waypoints.insert(Box::default());
     path.add([1.0; 3], [0.0; 3]);
     for id in 1..=2 {
+        let goal = GoalId::tagged(id);
         u.push_owned_goal_queue(Box::new(crate::units::goals::EeUnitsGoalQueue {
-            goals: vec![id],
+            goals: vec![goal],
             ..Default::default()
         }));
     }
     let QueueCleanup::Removed(queues) = LifeUpdate::ResetCollections.apply_to_unit(&mut u) else { panic!() };
-    assert_eq!(queues[0].goals, [1]);
-    assert_eq!(queues[1].goals, [2]);
+    assert_eq!(queues[0].goals, [GoalId::tagged(1)]);
+    assert_eq!(queues[1].goals, [GoalId::tagged(2)]);
     assert!(u.waypoints.as_ref().unwrap().is_empty());
     assert!(u.goal_queues().is_empty());
     assert!(matches!(LifeUpdate::ResetAppearance { queues: 3 }.apply_to_unit(&mut u), QueueCleanup::Done));
@@ -592,7 +594,7 @@ fn borrowed_goal_checksums_match_live_actions_for_every_order_kind() {
     let (_, handle) = world.units_mut().insert(unit, true);
     let mut cases = Vec::new();
     for kind in [1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 15] {
-        let goal = world.goals_mut().alloc(kind, false, 0).to_raw();
+        let goal = world.goals_mut().alloc(kind, false, 0);
         let mut state = empty_goal(&mut world, kind).unwrap();
         match &mut state {
             GoalKind::Location(movement) => movement.location = [1., -3., 2.],
@@ -609,12 +611,12 @@ fn borrowed_goal_checksums_match_live_actions_for_every_order_kind() {
             _ => {}
         }
         world.goals_mut().set_kind_state(goal, state);
-        cases.push((kind, goal));
+        cases.push((kind, Some(goal)));
     }
     let stale = world.goals_mut().alloc(1, false, 0);
     world.goals_mut().remove(stale);
-    cases.push((0, stale.to_raw()));
-    cases.push((0, 0));
+    cases.push((0, Some(stale)));
+    cases.push((0, None));
     let owner = TestOwner(std::sync::Mutex::new(world));
     for (kind, goal) in cases {
         let expected = (&owner as &dyn crate::world::game_hooks::GameWorld)
@@ -950,22 +952,22 @@ fn garrison_transfer_runs_before_a_missing_first_queue() {
 fn copied_goals_recheck_queue_bounds_after_callbacks_and_retain_each_live_link() {
     use crate::units::{goals, step::UnitStep};
     let mut w = crate::World::new();
-    let goal = w.goals_mut().alloc(GOAL_UNLOAD_TRANSPORT, false, 0).to_raw();
+    let goal = w.goals_mut().alloc(GOAL_UNLOAD_TRANSPORT, false, 0);
     let (owner, dst) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let (other, src) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     for id in [owner, other] {
         goals::grow_unit_goal_queues(w.units_mut().get_mut(id).unwrap(), 1);
     }
     let source = w.units_mut().get_mut(other).unwrap();
-    source.owned_goal_queue_mut(0).unwrap().goals = vec![goal, 0];
+    source.owned_goal_queue_mut(0).unwrap().goals = vec![Some(goal), None];
     source.complex.mHomeBase = Some(other);
     source.complex.mContainer = Some(other);
     let holders = w.units().holders(other).unwrap();
     {
         let mut records = CopyPair { destination: UnitStep::new(&mut w, dst, false), source: src };
         assert!(records.shared_queue(0));
-        assert_eq!(records.goal(0, 0).map(|(id, call)| (id, call.is_some())), Some((goal, true)));
-        assert!(matches!(records.goal(0, 1), Some((0, None))));
+        assert_eq!(records.goal(0, 0).map(|(id, call)| (id, call.is_some())), Some((Some(goal), true)));
+        assert!(matches!(records.goal(0, 1), Some((None, None))));
         assert!(records.goal(0, 2).is_none());
         records.copy(CopyStep::Production);
         assert_eq!(records.retain(Query::HomeBase), src);

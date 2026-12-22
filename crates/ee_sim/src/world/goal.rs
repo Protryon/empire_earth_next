@@ -11,7 +11,7 @@ use crate::arena::Arena;
 use crate::combat::goal_attack::EeCombatAttackGoal;
 use crate::combat::goal_heal::EeCombatHealGoal;
 use crate::combat::goal_objects::GroundGoal;
-use crate::ids::{GoalId, GoalKey};
+use crate::ids::GoalId;
 use crate::units::build::Build;
 use crate::units::calamity::Cast;
 use crate::units::explore::Explore;
@@ -138,22 +138,23 @@ impl Goals {
     }
 
     /// The live goal for `goal`, if one is linked and has not been retired.
-    pub fn get(&self, goal: impl GoalKey) -> Option<&Goal> {
-        self.arena.get(goal.goal_id()?)
+    pub fn get(&self, goal: impl Into<Option<GoalId>>) -> Option<&Goal> {
+        self.arena.get(goal.into()?)
     }
 
     /// The live goal for `goal`, to edit.
-    pub fn get_mut(&mut self, goal: impl GoalKey) -> Option<&mut Goal> {
-        self.arena.get_mut(goal.goal_id()?)
+    pub fn get_mut(&mut self, goal: impl Into<Option<GoalId>>) -> Option<&mut Goal> {
+        self.arena.get_mut(goal.into()?)
     }
 
-    pub(crate) fn kind_id(&self, goal: impl GoalKey) -> (u8, u32) {
+    pub(crate) fn kind_id(&self, goal: impl Into<Option<GoalId>>) -> (u8, u32) {
         self.get(goal).map_or((0, 0), |g| (g.kind, g.id))
     }
 
     /// Loading a goal should not consume a new ID. Its saved record supplies
     /// the real ID after the empty goal has been initialized.
-    pub(crate) fn return_load_id(&mut self, goal: impl GoalKey) {
+    pub(crate) fn return_load_id(&mut self, goal: impl Into<Option<GoalId>>) {
+        let goal = goal.into();
         let previous = self.counter_back();
         if let Some(goal) = self.get_mut(goal) {
             goal.id = previous;
@@ -161,8 +162,8 @@ impl Goals {
     }
 
     /// Removes and returns the live goal for `goal`, if present.
-    pub fn remove(&mut self, goal: impl GoalKey) -> Option<Goal> {
-        self.arena.remove(goal.goal_id()?)
+    pub fn remove(&mut self, goal: impl Into<Option<GoalId>>) -> Option<Goal> {
+        self.arena.remove(goal.into()?)
     }
 
     /// Returns the number of live goals in the arena.
@@ -200,8 +201,8 @@ impl Goals {
     }
 
     /// Reads a goal's [`GoalKind`] state.
-    pub fn kind_state(&self, goal: impl GoalKey) -> Option<&GoalKind> {
-        let id = goal.goal_id()?;
+    pub fn kind_state(&self, goal: impl Into<Option<GoalId>>) -> Option<&GoalKind> {
+        let id = goal.into()?;
         if let Some(g) = self.arena.get(id) {
             return Some(&g.state);
         }
@@ -213,8 +214,8 @@ impl Goals {
     }
 
     /// Borrow kind state for an in-place edit. A stale id never addresses its replacement.
-    pub(crate) fn kind_state_mut(&mut self, goal: impl GoalKey) -> Option<&mut GoalKind> {
-        let id = goal.goal_id()?;
+    pub(crate) fn kind_state_mut(&mut self, goal: impl Into<Option<GoalId>>) -> Option<&mut GoalKind> {
+        let id = goal.into()?;
         if let Some(g) = self.arena.get_mut(id) {
             return Some(&mut g.state);
         }
@@ -226,18 +227,22 @@ impl Goals {
     }
 
     /// Stores a goal's [`GoalKind`] state. An absent or stale goal is left alone.
-    pub fn set_kind_state(&mut self, goal: impl GoalKey, state: GoalKind) {
+    pub fn set_kind_state(&mut self, goal: impl Into<Option<GoalId>>, state: GoalKind) {
         let _ = self.replace_kind_state(goal, Some(state));
     }
 
     /// Resets a goal's [`GoalKind`] state to [`GoalKind::Empty`] and returns the previous state if any.
-    pub fn take_kind_state(&mut self, goal: impl GoalKey) -> Option<GoalKind> {
+    pub fn take_kind_state(&mut self, goal: impl Into<Option<GoalId>>) -> Option<GoalKind> {
         self.replace_kind_state(goal, None)
     }
 
     /// Install or clear a goal's state before returning the old references to the caller for release.
-    pub(crate) fn replace_kind_state(&mut self, goal: impl GoalKey, state: Option<GoalKind>) -> Option<GoalKind> {
-        let id = goal.goal_id()?;
+    pub(crate) fn replace_kind_state(
+        &mut self,
+        goal: impl Into<Option<GoalId>>,
+        state: Option<GoalKind>,
+    ) -> Option<GoalKind> {
+        let id = goal.into()?;
         if let Some(g) = self.arena.get_mut(id) {
             return Some(std::mem::replace(&mut g.state, state.unwrap_or_default()));
         }
@@ -253,7 +258,7 @@ impl Goals {
     }
 
     /// Resets a goal's [`GoalKind`] state to [`GoalKind::Empty`].
-    pub fn clear_kind_state(&mut self, goal: impl GoalKey) {
+    pub fn clear_kind_state(&mut self, goal: impl Into<Option<GoalId>>) {
         let _ = self.take_kind_state(goal);
     }
 }

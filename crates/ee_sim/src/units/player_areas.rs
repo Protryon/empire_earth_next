@@ -3,6 +3,7 @@
 //! simulation RNG only when a holder does not settle a multiple-herd tie.
 
 use super::player_rest::TownRefresh;
+use crate::ids::GoalId;
 use AreaKind::{Herd, Town};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -128,7 +129,7 @@ pub trait AreaRoster {
     fn tiles(&self, area: u64) -> i32;
     fn group(&self, town: u64) -> u64;
     fn missing_patrol(&mut self, mode: TownRefresh, scan: &mut super::player_rest::PatrolScan) -> Option<Self::Patrol>;
-    fn next_patrol(&self, previous: u64) -> Option<(u64, u64)>;
+    fn next_patrol(&self, previous: u64) -> Option<(u64, GoalId)>;
 
     /// Unregister first, then remove the original slot or find a merged town by handle.
     fn erase(&mut self, kind: AreaKind, area: u64, index: Option<usize>) -> bool;
@@ -188,8 +189,8 @@ pub trait Areas {
     fn kill(&mut self, point: u64, sim_world: &mut crate::World);
     fn queue_kill(&mut self, point: u64, sim_world: &mut crate::World);
     fn release(&mut self, group: u64, sim_world: &mut crate::World);
-    fn patrol_group(&self, goal: u64, sim_world: &mut crate::World) -> u64;
-    fn set_patrol(&mut self, goal: u64, group: u64, sim_world: &mut crate::World);
+    fn patrol_group(&self, goal: GoalId, sim_world: &mut crate::World) -> u64;
+    fn set_patrol(&mut self, goal: GoalId, group: u64, sim_world: &mut crate::World);
 
     /// Rebuild serials from the end of the saved list. Registration
     /// changes the continent tables only, leaving roster order intact.

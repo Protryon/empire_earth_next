@@ -629,7 +629,7 @@ fn point_creation_registers_the_goals_current_route_after_the_callback() {
     world.goals_mut().set_kind_state(goal, GoalKind::Patrol(Patrol::empty(old)));
     let mut edit = RouteEdit::Register { owner, goal: Some(goal) };
     let at = [3, 4];
-    let first = RouteCursor::Goal { owner, goal, at };
+    let first = RouteCursor::Goal { owner, goal: Some(goal), at };
     assert_eq!((first, &mut edit).prepare_in(&mut world), (old, Some(RouteAction::Create { at, after: 0, player: 7 })));
     assert!(world.player_by_handle(owner).unwrap().lists.as_ref().unwrap()[PlayerList::Patrols].is_empty());
     let unit = point(&mut world, 3, 4);

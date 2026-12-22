@@ -88,7 +88,7 @@ impl UnitCommand {
                     sim_world,
                 );
                 cu_small::clear_all_goal_queues(&mut game, unit, sim_world);
-                unit_queue_goal_in(owner, unit, QueueEntry { goal, index: 0 }, sim_world);
+                unit_queue_goal_in(owner, unit, QueueEntry { goal: Some(goal), index: 0 }, sim_world);
                 let copy = crate::units::goal_obj::clone_goal_in(owner, goal, sim_world);
                 unit_queue_goal_in(owner, unit, QueueEntry { goal: copy, index: 1 }, sim_world);
                 assert!(

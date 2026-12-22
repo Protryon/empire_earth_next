@@ -85,7 +85,7 @@ pub(super) struct Impact {
 
 #[derive(Default, Clone, Copy)]
 pub(super) struct AttackTarget {
-    pub goal: u64,
+    pub goal: Option<crate::ids::GoalId>,
     pub health: i32,
     pub tile: [f32; 3],
     pub container: u64,
@@ -321,7 +321,7 @@ impl ShotAction {
         let target = if flight.command == A_SELECT_NEW_TARGET {
             Shot::target(source)
         } else if flight.command == A_SWITCH_TO_ATTACK_GROUND {
-            AttackTarget { goal: source.view().map_or(0, |u| u.goal_handle()), ..Default::default() }
+            AttackTarget { goal: source.view().and_then(|u| u.goal_id()), ..Default::default() }
         } else {
             AttackTarget::default()
         };

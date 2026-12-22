@@ -357,7 +357,7 @@ mod tests {
         let id = world.goals_mut().alloc(K::kGoalLocation as u8, true, 9);
         let point = [12.5, 0., -0.];
         world.goals_mut().set_kind_state(
-            id.to_raw(),
+            id,
             crate::world::GoalKind::Location(crate::units::location::EeUnitsLocationGoal {
                 location: point,
                 yaw: 0.75,

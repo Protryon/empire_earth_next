@@ -276,7 +276,7 @@ pub fn submerged_has_arrived<H: UcHost + UcgRust + ?Sized>(
         && (count > 1
             || (h.queued_goal_at(unit, (0, 1), sim_world).is_some() && {
                 let goal = h.current_goal(unit, sim_world);
-                goal != 0 && h.goal_type(goal, sim_world) == GOAL_LOCATION
+                goal.is_some() && h.goal_type(goal, sim_world) == GOAL_LOCATION
             }))
     {
         return !(hull.radius < value);

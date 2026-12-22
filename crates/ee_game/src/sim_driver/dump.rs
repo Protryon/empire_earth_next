@@ -579,7 +579,7 @@ fn dump_unit(o: &mut Out, owner: &crate::sim_world::WorldCell, u: usize, sim_wor
         // each goal's own out-of-synch dump
         for g in 0..h(O::DmCxQueueSize, x, &[q], sim_world) {
             o.push(&format!("  unit {id} goal {q}.{g}\n"));
-            let goal = h(O::DmCxGoal, x, &[q, g], sim_world) as usize;
+            let goal = ee_sim::ids::GoalId::from_raw(h(O::DmCxGoal, x, &[q, g], sim_world) as u64);
             o.push(&gc::unit_ai_host::goal_dump(goal, sim_world, owner));
         }
     }

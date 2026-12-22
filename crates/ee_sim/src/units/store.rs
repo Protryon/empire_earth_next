@@ -184,8 +184,8 @@ fn refresh(r: &mut EeUnitRecord, units: &crate::world::unit::Units, tables: Reco
         r.cloak_timer = p.mCloaked as i64;
         r.cloakable = u8::from(p.mIsCloakable);
         r.cloaked = u8::from(p.mIsCloaked);
-        let goal = p.mGoalState.map_or(0, crate::ids::GoalId::to_raw);
-        if goal == 0 {
+        let goal = p.mGoalState;
+        if goal.is_none() {
             r.goal_kind = -1;
             r.goal_id = 0;
         } else {
@@ -1446,7 +1446,7 @@ mod tests {
             mActiveGroup: Some(crate::ids::GroupId::from_parts(1, 1)),
             mContainer: None,
             mCommand: crate::ids::ActionHandle::from_raw(action as usize),
-            mGoalState: crate::ids::GoalId::from_raw(goal),
+            mGoalState: Some(goal),
             mHerd: crate::ids::HerdHandle::from_raw(0x80),
             ..Default::default()
         };

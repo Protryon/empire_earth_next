@@ -671,9 +671,8 @@ fn exit_state_in(world: &crate::World, unit: u64) -> super::herd::ExitState {
     }
     let leaving = crate::units::goals::with_queue_in(world, unit, 0, |q| {
         q.goals.iter().rev().any(|&goal| {
-            if goal == 0
-                || crate::units::goal_obj::goal_kind_at_in(world, goal as usize)
-                    != crate::units::location::GOAL_LOCATION
+            if goal.is_none()
+                || crate::units::goal_obj::goal_kind_at_in(world, goal) != crate::units::location::GOAL_LOCATION
             {
                 return false;
             }
@@ -1157,7 +1156,14 @@ pub mod game {
 
         /// `GiveGoal` (0xa31b4): a live, enabled, placed animal takes the goal and starts the action; else the goal is
         /// deleted.
-        fn give_goal(&self, handle: u64, goal: u64, keep: bool, action: i64, sim_world: &mut crate::World) -> bool {
+        fn give_goal(
+            &self,
+            handle: u64,
+            goal: Option<crate::ids::GoalId>,
+            keep: bool,
+            action: i64,
+            sim_world: &mut crate::World,
+        ) -> bool {
             let ok = self
                 .with_unit(
                     handle,
@@ -1184,7 +1190,7 @@ pub mod game {
                 crate::units::uck_kinds::game::current_action(owner, handle, false, sim_world);
                 return true;
             }
-            if goal != 0 {
+            if goal.is_some() {
                 crate::units::goal_obj::goal_delete_in(self.owner, goal, sim_world);
             }
             false
@@ -1337,7 +1343,7 @@ pub mod game {
         }
         fn goal_attack(&mut self, u: u64, target: u64, sim_world: &mut crate::World) -> bool {
             let goal = crate::units::goal_calls::attack_in(self.owner, true, u, target, false, sim_world);
-            self.give_goal(u, goal, false, ACTION_INITIAL_ATTACK_STATE, sim_world)
+            self.give_goal(u, Some(goal), false, ACTION_INITIAL_ATTACK_STATE, sim_world)
         }
         fn goal_move(&mut self, u: u64, at: Ge3DPoint, move_goal: MoveGoal, sim_world: &mut crate::World) -> bool {
             let goal = crate::units::goal_calls::goal_new_location_in(
@@ -1352,7 +1358,7 @@ pub mod game {
                 },
                 sim_world,
             );
-            self.give_goal(u, goal, move_goal.keep, ACTION_PREPARE_TO_MOVE, sim_world)
+            self.give_goal(u, Some(goal), move_goal.keep, ACTION_PREPARE_TO_MOVE, sim_world)
         }
     }
 
@@ -1860,10 +1866,10 @@ mod tests {
         animal.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         animal.physical_model.location.m[0][3] = 0.5;
         animal.physical_model.location.m[1][3] = 0.5;
-        let goal = w.goals_mut().alloc(GOAL_LOCATION, false, 0).to_raw();
-        let other = w.goals_mut().alloc(2, false, 0).to_raw();
+        let goal = w.goals_mut().alloc(GOAL_LOCATION, false, 0);
+        let other = w.goals_mut().alloc(2, false, 0);
         animal.push_owned_goal_queue(Box::new(crate::units::goals::EeUnitsGoalQueue {
-            goals: vec![goal, 0, other],
+            goals: vec![Some(goal), None, Some(other)],
             ..Default::default()
         }));
         let (id, unit) = w.units_mut().insert(animal, false);

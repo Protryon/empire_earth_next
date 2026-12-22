@@ -152,7 +152,7 @@ enum StatusTick {
 }
 enum StatusPause {
     Camouflage(u64, st::Camouflage, Box<Output>),
-    Location(u64),
+    Location(crate::ids::GoalId),
 }
 impl StatusTick {
     fn advance(self, world: &mut crate::World, unit: u64) -> Option<StatusPause> {

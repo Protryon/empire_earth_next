@@ -11,6 +11,7 @@ use crate::combat::search_ffi::SearchCallbacks;
 use crate::combat::walks::{
     choose_target, units_in_area, EeCombatFindTargetIn, RegionCandidate, TargetCheck, TargetHost,
 };
+use crate::ids::GoalId;
 
 /// `EEFindNewTarget`'s screen (units round 19: was the C++ family EEFOFindNewTargetScreenBase, its virtual
 /// `Virtual04`/`Virtual08`, one ICF body in each class): which candidates the search may pick.
@@ -155,7 +156,7 @@ pub trait SrHost {
     fn can_convert(&mut self, unit: u64, t: u64, sim_world: &mut crate::World) -> bool;
     fn ignored(&mut self, unit: u64, t: u64, check_location: bool, sim_world: &mut crate::World) -> bool;
     fn ignore(&mut self, unit: u64, t: u64, sim_world: &mut crate::World);
-    fn retarget(&mut self, unit: u64, goal: u64, t: u64, sim_world: &mut crate::World);
+    fn retarget(&mut self, unit: u64, goal: Option<GoalId>, t: u64, sim_world: &mut crate::World);
     fn distance_squared(&mut self, unit: u64, t: u64, x: f32, y: f32, sim_world: &mut crate::World) -> f32;
     fn attack_factor(&mut self, unit: u64, t: u64, sim_world: &crate::World) -> f32;
     /// `EESimCaptureRecord::Active()`
@@ -606,7 +607,7 @@ fn target_bounds((x, y): (i32, i32), radius: i32) -> [i32; 4] {
 pub fn find_new_target<H: SrHost + ?Sized>(
     h: &mut H,
     screen: TargetScreen,
-    (goal, unit): (u64, u64),
+    (goal, unit): (Option<GoalId>, u64),
     tile: (i32, i32),
     radius: i32,
     skip_kind: bool,
@@ -708,7 +709,7 @@ pub mod game {
             self,
             owner: &dyn crate::world::game_hooks::GameWorld,
             screen: TargetScreen,
-            goal: u64,
+            goal: Option<GoalId>,
             unit: u64,
             skip_kind: bool,
             sim_world: &mut crate::World,
@@ -872,7 +873,7 @@ pub mod game {
         fn ignore(&mut self, unit: u64, t: u64, sim_world: &mut crate::World) {
             cu_small::ignore_target(&mut cu_body::game::Game::for_owner(self.owner), unit, t, sim_world)
         }
-        fn retarget(&mut self, unit: u64, goal: u64, t: u64, sim_world: &mut crate::World) {
+        fn retarget(&mut self, unit: u64, goal: Option<GoalId>, t: u64, sim_world: &mut crate::World) {
             uu_body::retarget_attack(&mut uu_body::game::Game::for_owner(self.owner), unit, goal, t, sim_world)
         }
         fn distance_squared(&mut self, unit: u64, t: u64, x: f32, y: f32, sim_world: &mut crate::World) -> f32 {

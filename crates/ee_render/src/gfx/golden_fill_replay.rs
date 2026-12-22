@@ -455,7 +455,7 @@ fn build(g: &Golden, f: &KFrame) -> World {
             u.complex.mAnimation = c.animation;
             if c.goal >= 0 {
                 let goal = ee_sim::units::goal_obj::goal_new_in(&mut w.sim_world, c.goal as u8, false, 0);
-                u.complex.mActiveGoal = ee_sim::ids::GoalId::from_raw(goal);
+                u.complex.mActiveGoal = Some(goal);
             }
             if c.command >= 0 {
                 u.complex.mCommand = Some(ee_sim::units::script::fixture_command(&mut w.sim_world, c.command as u32));

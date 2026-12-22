@@ -51,7 +51,7 @@ pub(crate) struct Fixture {
     /// The soldier's class (in the World's class table) and its plain members' address.
     pub(crate) class_addr: usize,
     stats: u64,
-    pub(crate) goal: u64,
+    pub(crate) goal: Option<crate::ids::GoalId>,
 
     pub(crate) map_addr: usize,
     pub(crate) player_addr: usize,
@@ -152,7 +152,7 @@ pub(crate) fn fixture_with_category(category: u32, sim_world: &mut crate::World)
         soldier_addr: soldier_h as usize,
         class_addr,
         stats: 0,
-        goal,
+        goal: Some(goal),
 
         map_addr,
         player_addr,
@@ -208,7 +208,7 @@ pub(crate) fn fixture_with_category(category: u32, sim_world: &mut crate::World)
         soldier.physical_model.location.m[1][3] = 20.0;
         soldier.physical_model.location.m[2][3] = 30.0;
         soldier.complex.mCommand = crate::ids::ActionHandle::from_raw(action_addr);
-        soldier.complex.mGoalState = crate::ids::GoalId::from_raw(f.goal);
+        soldier.complex.mGoalState = f.goal;
         soldier.complex.mContainer = Some(crate::ids::UnitId::from_parts(1, 1));
         soldier.complex.mBuildQueue = vec![
             crate::world::unit_fields::EeUnitsProductionEntry { mTechnology: 40, mFlag: 1 },

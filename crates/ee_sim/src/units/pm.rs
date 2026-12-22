@@ -451,7 +451,7 @@ impl MotionGoal {
             goal.wood = crate::world::UnitView::from_world_handle(target.world, goal.work_target)
                 .is_some_and(|u| u.resource_type() as u32 == RESOURCE_WOOD);
         }
-        let call = match goal.location_action(aim).filter(|_| link.handle != 0) {
+        let call = match goal.location_action(aim).filter(|_| link.id.is_some()) {
             Some(super::rust_goal::GoalAction::Location) => match link.stored_location() {
                 Some([x, y, z]) => {
                     goal.location = Ge3DPoint::new(x, y, z);
@@ -644,7 +644,7 @@ impl CollisionMotion {
             immune_until: cx.mPushImmuneUntil,
             max_velocity,
             melee: cls.is_some_and(|c| c.fields.mIsMelee),
-            goal_kind: cx.mGoalState.map_or(0, |id| crate::units::goal_obj::goal_kind_at_in(w, id.to_raw() as usize)),
+            goal_kind: cx.mGoalState.map_or(0, |id| crate::units::goal_obj::goal_kind_at_in(w, id)),
         }
     }
 }
@@ -2120,9 +2120,9 @@ impl super::step::UnitStep<'_> {
             cx.mAngularVelocity.yaw,
             || {
                 class.is_some_and(|c| c.fields.mIsMelee)
-                    && cx.mGoalState.is_some_and(|id| {
-                        super::goal_obj::goal_kind_at_in(self.world, id.to_raw() as usize) == GOAL_ATTACK_UNIT
-                    })
+                    && cx
+                        .mGoalState
+                        .is_some_and(|id| super::goal_obj::goal_kind_at_in(self.world, id) == GOAL_ATTACK_UNIT)
             },
             || {
                 crate::world::UnitView::from_world_handle(self.world, self.handle)
