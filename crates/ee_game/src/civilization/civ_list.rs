@@ -2,13 +2,13 @@
 //! tokens, an upgrade "category/name/bonus/id/cost/points/value text" or a category's header
 //! "category/cost/Category"; the lines kept sorted (the special powers first, then case-insensitively), a header per
 //! category with upgrades, the selection kept on upgrade lines, the points recomputed as the edited civilization's
-//! costs or refunds. The lists are the model-backed screens' (`civ_list_state::CivListBox`, the civilization choice's
-//! and the builder's; the screens draw them): these functions reach a list and the game through [`CbHost`] ops on
-//! the list (`p` the list's handle: `civ_list_state::OWN_LIST`, or the builder's list's control id).
+//! costs or refunds. The lists are the model-backed screens' ([`CivListBox`], the civilization choice's and the
+//! builder's; the screens draw them); the strings and the upgrades' levels and costs come from a [`CivCatalog`].
 
 use core::cmp::Ordering;
 
-use crate::civilization::civ_whole::*;
+use crate::civilization::civ_list_state::CivListBox;
+use crate::civilization::civ_whole::{editable, CivCatalog, LevelValues, IDS_SPECIAL_POWERS};
 
 /// The tokens of a line.
 pub const TOKEN_CATEGORY: usize = 0;
@@ -134,130 +134,72 @@ pub fn sorted(special: &[u8], lines: &[Vec<u8>]) -> Vec<Vec<u8>> {
     out
 }
 
-// ---------------------------------------------------------------------------------------------- the base's
+// ---------------------------------------------------------------------------------------------- the list's
 
-fn count<H: CbHost + ?Sized>(h: &mut H, l: usize, sim_world: &mut ee_sim::World) -> u32 {
-    h.v(EE_SCREENS_CBW_L_COUNT, l, 0, 0, 0, sim_world) as u32
+/// `GetNumber`'s reading of a token into a value the caller already has: a missing token clears it, one that does
+/// not scan leaves it. Whether it was read.
+fn read_number(line: &[u8], index: usize, value: &mut u32) -> bool {
+    let Some(t) = token(line, index) else {
+        *value = 0;
+        return false;
+    };
+    let scanned = scan_unsigned(&t);
+    if let Some(v) = scanned {
+        *value = v;
+    }
+    scanned.is_some()
 }
-
-/// The line at `index` (`GetData`).
-pub fn line_at<H: CbHost + ?Sized>(h: &mut H, l: usize, index: u32, sim_world: &mut ee_sim::World) -> Vec<u8> {
-    h.t(EE_SCREENS_CBW_L_LINE, l, index as i64, 0, 0, sim_world).1
-}
-
-/// `GetLine`: the line, `None` past the end.
-fn get_line<H: CbHost + ?Sized>(h: &mut H, l: usize, index: u32, sim_world: &mut ee_sim::World) -> Option<Vec<u8>> {
-    (index < count(h, l, sim_world)).then(|| line_at(h, l, index, sim_world))
-}
-
-/// Every line (`GetDataArray`).
-pub fn lines<H: CbHost + ?Sized>(h: &mut H, l: usize, sim_world: &mut ee_sim::World) -> Vec<Vec<u8>> {
-    (0..count(h, l, sim_world)).map(|i| line_at(h, l, i, sim_world)).collect()
-}
-
-fn append<H: CbHost + ?Sized>(h: &mut H, l: usize, line: &[u8], sim_world: &mut ee_sim::World) {
-    h.vt(EE_SCREENS_CBW_L_APPEND, l, 0, 0, line, sim_world);
-}
-
-fn base_select<H: CbHost + ?Sized>(
-    h: &mut H,
-    l: usize,
-    index: i64,
-    fire: bool,
-    scroll: bool,
-    sim_world: &mut ee_sim::World,
-) {
-    h.v(EE_SCREENS_CBW_L_SELECT, l, index, fire as i64, scroll as i64, sim_world);
-}
-
-/// `GetCurrentSelection`: the selected line, `None` without a selection.
-pub fn current_selection<H: CbHost + ?Sized>(h: &mut H, l: usize, sim_world: &mut ee_sim::World) -> Option<u32> {
-    let (r, values) = h.vs(EE_SCREENS_CBW_L_CURRENT, l, 0, 0, sim_world);
-    (r == 0).then(|| values.first().copied().unwrap_or(0) as u32)
-}
-
-fn flag<H: CbHost + ?Sized>(h: &mut H, l: usize, which: i64, sim_world: &mut ee_sim::World) -> bool {
-    h.v(EE_SCREENS_CBW_L_FLAG, l, which, 0, 0, sim_world) != 0
-}
-
-fn special_name<H: CbHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) -> Vec<u8> {
-    h.string(IDS_SPECIAL_POWERS, sim_world).1
-}
-
-// ---------------------------------------------------------------------------------------------- the class's
 
 /// `AddCategory`: the header of an upgrade line's category, once (then sorted).
-pub fn add_category<H: CbHost + ?Sized>(h: &mut H, l: usize, line: &[u8], sim_world: &mut ee_sim::World) -> bool {
+pub fn add_category<H: CivCatalog>(h: &mut H, l: &mut CivListBox, line: &[u8]) -> bool {
     let Some(category) = token(line, TOKEN_CATEGORY) else { return false };
-    if find_category(h, l, &category, sim_world).is_some() {
+    if find_category(l, &category).is_some() {
         return false;
     }
     let Some(cost) = token(line, TOKEN_COST) else { return false };
-    append(h, l, &header(&category, &cost), sim_world);
-    sort_lines(h, l, sim_world);
+    l.lines.push(header(&category, &cost));
+    sort_lines(h, l);
     true
 }
 
 /// `AddLine`: a line (and its category's header when new), sorted.
-pub fn add_line<H: CbHost + ?Sized>(h: &mut H, l: usize, line: &[u8], sim_world: &mut ee_sim::World) {
-    append(h, l, line, sim_world);
-    if !add_category(h, l, line, sim_world) {
-        sort_lines(h, l, sim_world);
-    }
-}
-
-/// `AppendStringArray`: each line added.
-pub fn append_lines<H: CbHost + ?Sized>(h: &mut H, l: usize, new_lines: &[Vec<u8>], sim_world: &mut ee_sim::World) {
-    for line in new_lines {
-        add_line(h, l, line, sim_world);
+pub fn add_line<H: CivCatalog>(h: &mut H, l: &mut CivListBox, line: &[u8]) {
+    l.lines.push(line.to_vec());
+    if !add_category(h, l, line) {
+        sort_lines(h, l);
     }
 }
 
 /// `ChangeSelectionIndex`: in upgrade-only mode a header passes the selection to the nearest upgrade line in the
 /// direction of travel (none with auto select); with that mode off the selection is reset.
-pub fn change_selection<H: CbHost + ?Sized>(
-    h: &mut H,
-    l: usize,
-    index: u32,
-    fire: bool,
-    scroll: bool,
-    sim_world: &mut ee_sim::World,
-) {
-    if !flag(h, l, EE_SCREENS_CBW_FLAG_UPGRADES_ONLY, sim_world) {
-        reset_selection(h, l, sim_world);
+pub fn change_selection(l: &mut CivListBox, index: u32, fire: bool) {
+    if !l.upgrades_only {
+        reset_selection(l);
         return;
     }
-    if is_upgrade_at(h, l, index, sim_world).is_some() {
-        base_select(h, l, index as i64, fire, scroll, sim_world);
+    if is_upgrade_at(l, index).is_some() {
+        l.select(index, fire);
         return;
     }
-    if h.v(EE_SCREENS_CBW_L_AUTO, l, 0, 0, 0, sim_world) != 0 {
+    if l.auto_select {
         return;
     }
-    let current = current_selection(h, l, sim_world).unwrap_or(0);
+    let current = l.current().unwrap_or(0);
     // the direction of travel first (the original's long loops from index + 1 and index - 1)
     let step = if current < index { 1 } else { -1 };
     let index = index as i32 as i64;
-    if !search(h, l, index + step, step, fire, scroll, sim_world) {
-        search(h, l, index - step, -step, fire, scroll, sim_world);
+    if !search(l, index + step, step, fire) {
+        search(l, index - step, -step, fire);
     }
 }
 
-/// The first upgrade line from `from` in the direction `step` selected (the base's); false when there is none.
-fn search<H: CbHost + ?Sized>(
-    h: &mut H,
-    l: usize,
-    from: i64,
-    step: i64,
-    fire: bool,
-    scroll: bool,
-    sim_world: &mut ee_sim::World,
-) -> bool {
+/// The first upgrade line from `from` in the direction `step` selected; false when there is none.
+fn search(l: &mut CivListBox, from: i64, step: i64, fire: bool) -> bool {
     let mut i = from;
     // (the backward loop is bounded by 0 only: a line past the end is no upgrade line)
-    while i >= 0 && (step < 0 || i < count(h, l, sim_world) as i32 as i64) {
-        if is_upgrade_at(h, l, i as u32, sim_world).is_some() {
-            base_select(h, l, i, fire, scroll, sim_world);
+    while i >= 0 && (step < 0 || i < l.lines.len() as i64) {
+        if is_upgrade_at(l, i as u32).is_some() {
+            l.select(i as u32, fire);
             return true;
         }
         i += step;
@@ -267,56 +209,49 @@ fn search<H: CbHost + ?Sized>(
 
 /// `SetUpgrades`: the list rebuilt from upgrades (a formatted line each, a header per category), sorted, the
 /// points recomputed (`buy`: costs, else refunds).
-pub fn set_upgrades<H: CbHost + ?Sized>(
+pub fn set_upgrades<H: CivCatalog>(
     h: &mut H,
-    l: usize,
+    l: &mut CivListBox,
     upgrades: &[u32],
     buy: bool,
-    sim_world: &mut ee_sim::World,
+    sim_world: &ee_sim::World,
 ) {
-    let sort = flag(h, l, EE_SCREENS_CBW_FLAG_SORT, sim_world);
-    h.v(EE_SCREENS_CBW_L_DELETE_ALL, l, 0, 0, 0, sim_world);
-    h.v(EE_SCREENS_CBW_L_SET_FLAG, l, EE_SCREENS_CBW_FLAG_SORT, 0, 0, sim_world);
+    l.delete_all();
     let mut categories: Vec<Vec<u8>> = Vec::new();
     for &u in upgrades {
         let Some(line) = format_upgrade(h, u, buy, 0, sim_world) else { continue };
-        append(h, l, &line, sim_world);
+        l.lines.push(line.clone());
         let Some(category) = token(&line, TOKEN_CATEGORY) else { continue };
         if categories.contains(&category) {
             continue;
         }
         let Some(cost) = token(&line, TOKEN_COST) else { continue };
-        append(h, l, &header(&category, &cost), sim_world);
+        l.lines.push(header(&category, &cost));
         categories.push(category);
     }
-    h.v(EE_SCREENS_CBW_L_SET_FLAG, l, EE_SCREENS_CBW_FLAG_SORT, sort as i64, 0, sim_world);
-    sort_lines(h, l, sim_world);
+    sort_lines(h, l);
     reformat(h, l, buy, sim_world);
 }
 
 /// `DeleteLine`: a line deleted, its category's header with it when no upgrade of that category is left.
-pub fn delete_line<H: CbHost + ?Sized>(h: &mut H, l: usize, index: u32, sim_world: &mut ee_sim::World) {
-    let Some(line) = get_line(h, l, index, sim_world) else { return };
-    if token(&line, TOKEN_CATEGORY).is_none() {
-        return;
-    }
-    h.v(EE_SCREENS_CBW_L_DELETE, l, index as i64, 0, 0, sim_world);
-    remove_category_if_empty(h, l, &line, sim_world);
+pub fn delete_line(l: &mut CivListBox, index: u32) {
+    let Some(category) = l.lines.get(index as usize).and_then(|line| token(line, TOKEN_CATEGORY)) else { return };
+    l.delete(index);
+    remove_category_if_empty(l, &category);
 }
 
 /// `ReformatUpgrades`: every upgrade line formatted again with its cost (`buy`) or refund given its place in its
 /// category.
-pub fn reformat<H: CbHost + ?Sized>(h: &mut H, l: usize, buy: bool, sim_world: &mut ee_sim::World) {
-    let mut index = 0i64;
-    for i in 0..count(h, l, sim_world) {
-        let line = line_at(h, l, i, sim_world);
-        if !is_upgrade_line(&line) {
+pub fn reformat<H: CivCatalog>(h: &mut H, l: &mut CivListBox, buy: bool, sim_world: &ee_sim::World) {
+    let mut index = 0;
+    for line in &mut l.lines {
+        if !is_upgrade_line(line) {
             index = 0;
             continue;
         }
-        if let Some(u) = number(&line, TOKEN_UPGRADE) {
+        if let Some(u) = number(line, TOKEN_UPGRADE) {
             if let Some(new) = format_upgrade(h, u, buy, index, sim_world) {
-                h.vt(EE_SCREENS_CBW_L_SET_LINE, l, i as i64, 0, &new, sim_world);
+                *line = new;
             }
             index += 1;
         }
@@ -325,50 +260,35 @@ pub fn reformat<H: CbHost + ?Sized>(h: &mut H, l: usize, buy: bool, sim_world: &
 
 /// `FormatUpgrade`: "category/name/bonus/id/cost/points/value", the points its cost (`buy`) or its refund less the
 /// category's cost per place before it; `None` for an upgrade without a level or names.
-pub fn format_upgrade<H: CbHost + ?Sized>(
+pub fn format_upgrade<H: CivCatalog>(
     h: &mut H,
     upgrade: u32,
     buy: bool,
-    index: i64,
-    sim_world: &mut ee_sim::World,
+    index: i32,
+    sim_world: &ee_sim::World,
 ) -> Option<Vec<u8>> {
     let (category, level) = (upgrade >> 16, upgrade & 0xffff);
-    let (found, levels) = h.vs(EE_SCREENS_CBW_LOOKUP_LEVEL, 0, upgrade as i64, 0, sim_world);
-    let value = f32::from_bits(levels.first().copied().unwrap_or(0) as u32);
-    let bonus = f32::from_bits(levels.get(1).copied().unwrap_or(0) as u32);
-    let cost = h.v(EE_SCREENS_CBW_EXTRA_COST, 0, upgrade as i64, 0, 0, sim_world);
-    if found == 0 || value == 0.0 {
-        return None;
-    }
-    let (has_name, ids) = h.vs(EE_SCREENS_CBW_CATEGORY_NAME_ID, 0, category as i64, 0, sim_world);
-    if has_name == 0 {
-        return None;
-    }
-    let (error, category_name) = h.string(ids.first().copied().unwrap_or(0), sim_world);
-    let mut points = 0i64;
-    if let Some(e) = editable() {
-        points = if buy {
-            e.cost(h, upgrade, sim_world) as i32 as i64
+    let LevelValues { value, bonus } = h.level(upgrade, sim_world).filter(|l| l.value != 0.0)?;
+    let cost = h.extra_cost(upgrade, sim_world);
+    let name_id = h.category_name_id(category, sim_world)?;
+    let category_name = h.string(name_id).found()?;
+    let points = editable().map_or(0, |e| {
+        if buy {
+            e.cost(h, upgrade, sim_world)
         } else {
-            (e.refund(h, upgrade, sim_world) as i32).wrapping_sub((cost as i32).wrapping_mul(index as i32)) as i64
-        };
-    }
-    if error != 0 {
-        return None;
-    }
-    let name_id = h.v(EE_SCREENS_CBW_LEVEL_NAME_ID, 0, level as i64, 0, 0, sim_world);
-    let (error, upgrade_name) = h.string(name_id, sim_world);
-    let (_, value_text) = h.t(EE_SCREENS_CBW_PERCENT, 0, (value * 100.0).to_bits() as i64, 0, 0, sim_world);
-    if error != 0 {
-        return None;
-    }
+            e.refund(h, upgrade, sim_world).wrapping_sub(cost.wrapping_mul(index))
+        }
+    });
+    let name_id = h.level_name_id(level, sim_world);
+    let upgrade_name = h.string(name_id);
+    let value_text = h.percent(value * 100.0);
     let mut out = category_name;
     for part in [
-        upgrade_name,
+        upgrade_name.found()?,
         ((bonus * 100.0) as i32).to_string().into_bytes(),
         (upgrade as i32).to_string().into_bytes(),
-        (cost as i32).to_string().into_bytes(),
-        (points as i32).to_string().into_bytes(),
+        cost.to_string().into_bytes(),
+        points.to_string().into_bytes(),
         value_text,
     ] {
         out.push(SEPARATOR);
@@ -378,159 +298,92 @@ pub fn format_upgrade<H: CbHost + ?Sized>(
 }
 
 /// `FindCategory`: the header line of a category.
-pub fn find_category<H: CbHost + ?Sized>(
-    h: &mut H,
-    l: usize,
-    category: &[u8],
-    sim_world: &mut ee_sim::World,
-) -> Option<u32> {
-    (0..count(h, l, sim_world)).find(|&i| {
-        let line = line_at(h, l, i, sim_world);
-        token(&line, TOKEN_BONUS).as_deref() == Some(CATEGORY)
-            && token(&line, TOKEN_CATEGORY).as_deref() == Some(category)
+pub fn find_category(l: &CivListBox, category: &[u8]) -> Option<usize> {
+    l.lines.iter().position(|line| {
+        token(line, TOKEN_BONUS).as_deref() == Some(CATEGORY)
+            && token(line, TOKEN_CATEGORY).as_deref() == Some(category)
     })
 }
 
 /// `IsUpgradeAt`: the line at `index` when it is an upgrade line.
-pub fn is_upgrade_at<H: CbHost + ?Sized>(
-    h: &mut H,
-    l: usize,
-    index: u32,
-    sim_world: &mut ee_sim::World,
-) -> Option<Vec<u8>> {
-    get_line(h, l, index, sim_world).filter(|line| is_upgrade_line(line))
+pub fn is_upgrade_at(l: &CivListBox, index: u32) -> Option<&[u8]> {
+    l.lines.get(index as usize).map(Vec::as_slice).filter(|line| is_upgrade_line(line))
 }
 
 /// `FindUpgrade`: the line of an upgrade.
-pub fn find_upgrade<H: CbHost + ?Sized>(
-    h: &mut H,
-    l: usize,
-    upgrade: u32,
-    sim_world: &mut ee_sim::World,
-) -> Option<u32> {
-    (0..count(h, l, sim_world)).find(|&i| number(&line_at(h, l, i, sim_world), TOKEN_UPGRADE) == Some(upgrade))
+pub fn find_upgrade(l: &CivListBox, upgrade: u32) -> Option<u32> {
+    l.lines.iter().position(|line| number(line, TOKEN_UPGRADE) == Some(upgrade)).map(|i| i as u32)
 }
 
-/// `GetSelectedUpgrade`: the selected line's upgrade, bonus and cost; `Err` with `GetCurrentSelection`'s error, or
-/// 3 on the first line. A line that does not read whole answers Ok with `init` for what it lacks (the original's
-/// out parameters were left as they were).
-pub fn selected_upgrade<H: CbHost + ?Sized>(
-    h: &mut H,
-    l: usize,
-    init: (u32, u32, u32),
-    sim_world: &mut ee_sim::World,
-) -> Result<(u32, u32, u32), i32> {
-    let (r, values) = h.vs(EE_SCREENS_CBW_L_CURRENT, l, 0, 0, sim_world);
-    if r != 0 {
-        return Err(r as i32);
-    }
-    let selection = values.first().copied().unwrap_or(0) as u32;
-    if selection == 0 {
-        return Err(ERROR_FAILED);
-    }
-    // GetUpgrade sets its value on success only; GetNumber sets 0 for a missing token, leaves it for one that does
-    // not scan
-    let scan = |line: &[u8], index: usize, value: &mut u32| -> bool {
-        match token(line, index) {
-            None => {
-                *value = 0;
-                false
-            }
-            Some(t) => match scan_unsigned(&t) {
-                Some(v) => {
-                    *value = v;
-                    true
-                }
-                None => false,
-            },
-        }
-    };
+/// An upgrade line's numbers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SelectedUpgrade {
+    pub upgrade: u32,
+    pub bonus: u32,
+    pub cost: u32,
+}
+
+/// `GetSelectedUpgrade`: the selected line's upgrade, bonus and cost; `None` without a selection or on the first
+/// line. A line that does not read whole keeps `init` for what it lacks (the original's out parameters were left as
+/// they were).
+pub fn selected_upgrade(l: &CivListBox, init: SelectedUpgrade) -> Option<SelectedUpgrade> {
+    let selection = l.current().filter(|&s| s != 0)?;
     let mut out = init;
-    if let Some(line) = get_line(h, l, selection, sim_world) {
-        if let Some(u) = number(&line, TOKEN_UPGRADE) {
-            out.0 = u;
-            if scan(&line, TOKEN_BONUS, &mut out.1) {
-                scan(&line, TOKEN_COST, &mut out.2);
+    if let Some(line) = l.lines.get(selection as usize) {
+        if let Some(u) = number(line, TOKEN_UPGRADE) {
+            out.upgrade = u;
+            if read_number(line, TOKEN_BONUS, &mut out.bonus) {
+                read_number(line, TOKEN_COST, &mut out.cost);
             }
         }
     }
-    Ok(out)
+    Some(out)
 }
 
 /// `SetUpgradesExcept`: every upgrade but the excluded ones, at their costs.
-pub fn set_upgrades_except<H: CbHost + ?Sized>(h: &mut H, l: usize, excluded: &[u32], sim_world: &mut ee_sim::World) {
-    if l == 0 {
-        return;
-    }
-    let (_, all) = h.vs(EE_SCREENS_CBW_ALL_UPGRADES, 0, 0, 0, sim_world);
-    let upgrades: Vec<u32> = all.into_iter().map(|v| v as u32).filter(|u| !excluded.contains(u)).collect();
+pub fn set_upgrades_except<H: CivCatalog>(h: &mut H, l: &mut CivListBox, excluded: &[u32], sim_world: &ee_sim::World) {
+    let mut upgrades = h.upgrades(sim_world);
+    upgrades.retain(|u| !excluded.contains(u));
     set_upgrades(h, l, &upgrades, true, sim_world);
 }
 
 /// `SetCivilizationUpgrades`: the civilization's upgrades, at their refunds.
-pub fn set_civilization_upgrades<H: CbHost + ?Sized>(
+pub fn set_civilization_upgrades<H: CivCatalog>(
     h: &mut H,
-    l: usize,
+    l: &mut CivListBox,
     upgrades: &[u32],
-    sim_world: &mut ee_sim::World,
+    sim_world: &ee_sim::World,
 ) {
-    if l == 0 {
-        return;
-    }
     set_upgrades(h, l, upgrades, false, sim_world);
 }
 
 /// `RemoveCategory`: the first line of a category (its header) deleted.
-pub fn remove_category<H: CbHost + ?Sized>(
-    h: &mut H,
-    l: usize,
-    category: &[u8],
-    sim_world: &mut ee_sim::World,
-) -> bool {
-    for i in 0..count(h, l, sim_world) {
-        if token(&line_at(h, l, i, sim_world), TOKEN_CATEGORY).as_deref() == Some(category) {
-            h.v(EE_SCREENS_CBW_L_DELETE, l, i as i64, 0, 0, sim_world);
-            return true;
-        }
+fn remove_category(l: &mut CivListBox, category: &[u8]) {
+    let header = l.lines.iter().position(|line| token(line, TOKEN_CATEGORY).as_deref() == Some(category));
+    if let Some(i) = header {
+        l.delete(i as u32);
     }
-    false
 }
 
-/// `RemoveCategoryIfEmpty`: a deleted line's category's header removed when no upgrade of it is left.
-pub fn remove_category_if_empty<H: CbHost + ?Sized>(
-    h: &mut H,
-    l: usize,
-    line: &[u8],
-    sim_world: &mut ee_sim::World,
-) -> bool {
-    let Some(category) = token(line, TOKEN_CATEGORY) else { return false };
-    for i in 0..count(h, l, sim_world) {
-        if let Some(other) = is_upgrade_at(h, l, i, sim_world) {
-            if token(&other, TOKEN_CATEGORY).as_deref() == Some(category.as_slice()) {
-                return false;
-            }
-        }
+/// `RemoveCategoryIfEmpty`: a category's header removed when no upgrade of it is left.
+fn remove_category_if_empty(l: &mut CivListBox, category: &[u8]) {
+    let used = |line: &Vec<u8>| is_upgrade_line(line) && token(line, TOKEN_CATEGORY).as_deref() == Some(category);
+    if !l.lines.iter().any(used) {
+        remove_category(l, category);
     }
-    remove_category(h, l, &category, sim_world)
 }
 
 /// `ResetSelection`: line 0 selected without an event.
-pub fn reset_selection<H: CbHost + ?Sized>(h: &mut H, l: usize, sim_world: &mut ee_sim::World) {
-    base_select(h, l, 0, false, false, sim_world);
+pub fn reset_selection(l: &mut CivListBox) {
+    l.select(0, false);
 }
 
 /// `SortLines`: the lines sorted when sorting is on.
-pub fn sort_lines<H: CbHost + ?Sized>(h: &mut H, l: usize, sim_world: &mut ee_sim::World) {
-    if !flag(h, l, EE_SCREENS_CBW_FLAG_SORT, sim_world) {
-        return;
-    }
-    let special = special_name(h, sim_world);
-    let old = lines(h, l, sim_world);
-    let new = sorted(&special, &old);
-    for (i, (a, b)) in old.iter().zip(new.iter()).enumerate() {
-        if a != b {
-            h.vt(EE_SCREENS_CBW_L_SET_LINE, l, i as i64, 0, b, sim_world);
-        }
+pub fn sort_lines<H: CivCatalog>(h: &mut H, l: &mut CivListBox) {
+    if l.sort {
+        // (the name even when the language lacks it: what the lookup left)
+        let special = h.string(IDS_SPECIAL_POWERS).text;
+        l.lines = sorted(&special, &l.lines);
     }
 }
 

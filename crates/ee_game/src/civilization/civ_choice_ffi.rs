@@ -28,7 +28,7 @@ pub(crate) fn dispatch(event: u32, sim_world: &mut ee_sim::World) -> Option<i32>
         return None;
     }
     crate::iced_ui::with_civ_choice(|state| {
-        let mut form = FormHost { game: &mut Ffi, cb: &mut Host::catalog(sim_world), form: &mut state.form };
+        let mut form = FormHost { game: &mut Ffi, cb: &mut Host::catalog(Ffi, sim_world), form: &mut state.form };
         civ_choice::dispatch(&mut form, &mut state.loads, event, sim_world)
     })
 }
@@ -46,9 +46,7 @@ pub(crate) fn event(event: u32, sim_world: &mut ee_sim::World) {
 
 /// A click on the civilization list's line `line`: its selection and button-down events.
 pub(crate) fn click_line(line: u32, sim_world: &mut ee_sim::World) {
-    let events = crate::iced_ui::with_civ_choice(|state| {
-        civ_choice::click_line(&mut Host::catalog(sim_world), &mut state.form, line, sim_world)
-    });
+    let events = crate::iced_ui::with_civ_choice(|state| civ_choice::click_line(&mut state.form, line));
     for event in events {
         dispatch(event, sim_world);
     }

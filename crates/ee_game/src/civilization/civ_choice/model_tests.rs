@@ -2,10 +2,7 @@
 //! game's host; the list's clicks ([`click_line`]). The decisions themselves are `golden.rs`'s (the original's calls).
 
 use super::*;
-use crate::civilization::civ_whole::{
-    EeScreensCbOut, EE_SCREENS_CBW_CATEGORY_NAME_ID, EE_SCREENS_CBW_EXTRA_COST, EE_SCREENS_CBW_IS_POWER_LEVEL,
-    EE_SCREENS_CBW_LEVEL_NAME_ID, EE_SCREENS_CBW_LOOKUP_LEVEL, EE_SCREENS_CBW_PERCENT, EE_SCREENS_CBW_STRING,
-};
+use crate::civilization::civ_whole::{LangString, LevelValues};
 use crate::menu::save_load::EE_SCREENS_OP_POST_EVENT;
 
 /// The game's calls, as the form hands them on.
@@ -72,48 +69,42 @@ struct Tables {
     loaded: Vec<u32>,
 }
 
-impl CbHost for Tables {
-    fn op(
-        &mut self,
-        op: u32,
-        _: usize,
-        a: i64,
-        _: i64,
-        _: i64,
-        _: &[u8],
-        out: &mut EeScreensCbOut,
-        _sim_world: &mut ee_sim::World,
-    ) -> i64 {
-        match op {
-            EE_SCREENS_CBW_STRING => {
-                out.text = match a {
-                    10 => b"Era 10".to_vec(),
-                    11 => b"Era 11".to_vec(),
-                    20 => b"Greeks".to_vec(),
-                    21 => b"Romans".to_vec(),
-                    102 => b"Cat 2".to_vec(),
-                    203 => b"Lvl 3".to_vec(),
-                    _ => return 3,
-                };
-                0
-            }
-            EE_SCREENS_CBW_LOOKUP_LEVEL => {
-                out.values = vec![0.25f32.to_bits() as i64, 0.1f32.to_bits() as i64];
-                1
-            }
-            EE_SCREENS_CBW_EXTRA_COST => 5,
-            EE_SCREENS_CBW_CATEGORY_NAME_ID => {
-                out.values = vec![100 + a];
-                1
-            }
-            EE_SCREENS_CBW_LEVEL_NAME_ID => 200 + a,
-            EE_SCREENS_CBW_PERCENT => {
-                out.text = b"25%".to_vec();
-                0
-            }
-            EE_SCREENS_CBW_IS_POWER_LEVEL => 0,
-            _ => panic!("op {op}"),
-        }
+impl CivCatalog for Tables {
+    fn string(&mut self, id: i32) -> LangString {
+        let text = match id {
+            10 => "Era 10",
+            11 => "Era 11",
+            20 => "Greeks",
+            21 => "Romans",
+            102 => "Cat 2",
+            203 => "Lvl 3",
+            _ => return LangString { error: 3, text: Vec::new() },
+        };
+        LangString { error: 0, text: text.into() }
+    }
+    fn percent(&mut self, _: f32) -> Vec<u8> {
+        b"25%".to_vec()
+    }
+    fn level(&mut self, _: u32, _: &ee_sim::World) -> Option<LevelValues> {
+        Some(LevelValues { value: 0.25, bonus: 0.1 })
+    }
+    fn extra_cost(&mut self, _: u32, _: &ee_sim::World) -> i32 {
+        5
+    }
+    fn base_cost(&mut self, _: u32, _: &ee_sim::World) -> i32 {
+        unreachable!("no civilization is edited")
+    }
+    fn category_name_id(&mut self, category: u32, _: &ee_sim::World) -> Option<i32> {
+        Some(100 + category as i32)
+    }
+    fn level_name_id(&mut self, level: u32, _: &ee_sim::World) -> i32 {
+        200 + level as i32
+    }
+    fn upgrades(&mut self, _: &ee_sim::World) -> Vec<u32> {
+        unreachable!("the form shows only a civilization's upgrades")
+    }
+    fn purchased_upgrades(&mut self, _: usize, _: &ee_sim::World) -> Vec<u32> {
+        unreachable!("no civilization is edited")
     }
 }
 
@@ -201,15 +192,15 @@ fn a_click_selects_a_civilization_and_fires_once() {
     let sim_world = &mut ee_sim::World::new();
     let (mut game, mut tables, mut state) = world();
     run(&mut game, &mut tables, &mut state, EE_SCREENS_PDCS_OPEN, sim_world);
-    assert_eq!(click_line(&mut tables, &mut state.form, 2, sim_world), [EE_SCREENS_PDCS_SELECT, EE_SCREENS_PDCS_CLEAR]);
+    assert_eq!(click_line(&mut state.form, 2), [EE_SCREENS_PDCS_SELECT, EE_SCREENS_PDCS_CLEAR]);
     assert_eq!(state.form.civs.current(), Some(2));
     // the same line again: no change, no selection event
-    assert_eq!(click_line(&mut tables, &mut state.form, 2, sim_world), [EE_SCREENS_PDCS_CLEAR]);
+    assert_eq!(click_line(&mut state.form, 2), [EE_SCREENS_PDCS_CLEAR]);
     // the header: the selection moves to the nearest civilization the other way
-    assert_eq!(click_line(&mut tables, &mut state.form, 0, sim_world), [EE_SCREENS_PDCS_SELECT, EE_SCREENS_PDCS_CLEAR]);
+    assert_eq!(click_line(&mut state.form, 0), [EE_SCREENS_PDCS_SELECT, EE_SCREENS_PDCS_CLEAR]);
     assert_eq!(state.form.civs.current(), Some(1));
     // past the lines: only the button's event
-    assert_eq!(click_line(&mut tables, &mut state.form, 9, sim_world), [EE_SCREENS_PDCS_CLEAR]);
+    assert_eq!(click_line(&mut state.form, 9), [EE_SCREENS_PDCS_CLEAR]);
 }
 
 #[test]

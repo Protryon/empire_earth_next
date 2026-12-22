@@ -1,13 +1,13 @@
 //! The civilization builder's events whole: the original `EECBUIEvents.cpp` (the builder form's and its load, save
 //! and name dialogs' 18 control events) and the builder form's open and close events (`EEUIECBShowOrHideButtons`,
 //! `EEUIECBCleanUp`, out of `EECBCivilizationFiles.cpp`), over a host ([`CivBuilderHost`]) whose calls are each one of
-//! the builder's helpers (`CivBuilder*`, which stay C++ with the edited civilization) or a toolkit call
-//! (`UI Events/EEScreens.cpp`). The one state of the original unit, whether the next accepted name change is the first
-//! one, is a [`CivBuilder`] record here.
+//! the builder's helpers (`civ_whole.rs`' `CivBuilder*`). The one state of the original unit, whether the next accepted
+//! name change is the first one, is a [`CivBuilder`] record here.
 
 use std::sync::Mutex;
 
-use crate::menu::save_load::EE_SCREENS_GAME_MULTIPLAYER_SESSION;
+use crate::civilization::civ_builder_model::{FileDialog, UpgradeList};
+use crate::civilization::civ_whole::{NameField, CTL_ACCEPT, FORM_LOAD};
 
 // ---- the events (EEScreenEvent::mEvent; the builder is form 7)
 
@@ -42,48 +42,40 @@ pub fn is_civ_builder_event(event: u32) -> bool {
         || (EE_SCREENS_CB_BUTTONS..EE_SCREENS_CB_BUTTONS + 32).contains(&event)
 }
 
-// ---- the host's ops (ee_screenscpp_call on the event's form)
-
-pub const EE_SCREENS_GAME_CB_SHOW_NAME_DIALOG: u32 = 0x2a0; // -> CivBuilderShowNameDialog
-pub const EE_SCREENS_GAME_CB_TYPED: u32 = 0x2a1; // (file) -> CivBuilderGetTypedName / GetTypedFileName; the text kept
-pub const EE_SCREENS_GAME_CB_ACCEPT_NAME: u32 = 0x2a2; // -> CivBuilderAcceptName
-pub const EE_SCREENS_GAME_CB_CLOSE: u32 = 0x2a3; // (apply) -> CivBuilderClose
-pub const EE_SCREENS_GAME_CB_SAVE_AS: u32 = 0x2a4; // -> CivBuilderSaveAs
-pub const EE_SCREENS_GAME_CB_SHOW_LOAD: u32 = 0x2a5; // -> CivBuilderShowLoad
-pub const EE_SCREENS_GAME_CB_SHOW_SAVE: u32 = 0x2a6; // -> CivBuilderShowSave
-/// (list: 0 CivBuilderGetLoadFileList, 1 the event form's save list) -> its GetCurrentSelection, or
-/// [`EE_SCREENS_CB_NO_LIST`]; the load list's selected file name kept
-pub const EE_SCREENS_GAME_CB_SELECTION: u32 = 0x2a7;
-pub const EE_SCREENS_GAME_CB_SET_NAME_FROM_CIVILIZATION: u32 = 0x2a8; // -> CivBuilderSetName(the edited one's name)
-pub const EE_SCREENS_GAME_CB_CLOSE_FORM: u32 = 0x2a9; // -> CivBuilderCloseForm
-pub const EE_SCREENS_GAME_CB_UNCHANGED: u32 = 0x2aa; // -> gEditableCivilization->GetIsUnchanged()
-pub const EE_SCREENS_GAME_CB_SAVE_NAME_SELECTED: u32 = 0x2ab; // -> CivBuilderSaveNameSelected
-pub const EE_SCREENS_GAME_CB_CAN_CHANGE: u32 = 0x2ac; // -> CivBuilderCanChange
-pub const EE_SCREENS_GAME_CB_RESET_AVAILABLE: u32 = 0x2ad; // -> CivBuilderResetAvailableSelection(form)
-pub const EE_SCREENS_GAME_CB_RESET_BOUGHT: u32 = 0x2ae; // -> CivBuilderResetBoughtSelection(form)
-pub const EE_SCREENS_GAME_CB_LOCKED: u32 = 0x2af; // -> the upgrade lists are read-only (gB565566)
-pub const EE_SCREENS_GAME_CB_BUY: u32 = 0x2b0; // -> CivBuilderBuyUpgrade(0)
-pub const EE_SCREENS_GAME_CB_RETURN: u32 = 0x2b1; // -> CivBuilderReturnUpgrade
-pub const EE_SCREENS_GAME_CB_POINTS_LEFT: u32 = 0x2b2; // -> gEditableCivilization->GetPointsLeft()
-pub const EE_SCREENS_GAME_CB_ASK_ACCEPT: u32 = 0x2b3; // -> CivBuilderAskAccept(form)
-pub const EE_SCREENS_GAME_CB_ACCEPT_CHANGES: u32 = 0x2b4; // CivBuilderAcceptChanges(NULL)
-pub const EE_SCREENS_GAME_CB_FORM_ID: u32 = 0x2b5; // -> the event form's id
-pub const EE_SCREENS_GAME_CB_ASK_DELETE: u32 = 0x2b6; // -> CivBuilderAskDelete(form, entity)
-pub const EE_SCREENS_GAME_CB_CLEAN_UP: u32 = 0x2b7; // gEditableCivilization deleted
-pub const EE_SCREENS_OP_CB_SHOW: u32 = 0x2b8; // (control << 1 | shown) the builder form's control shown or hidden
-pub const EE_SCREENS_GAME_CB_HIDE_POINTS: u32 = 0x2b9; // CivBuilderHidePoints
-/// Texts in (ee_screenscpp_text) and out (ee_screenscpp_put_text).
-pub const EE_SCREENS_TEXT_CB_NAME: u32 = 0x7e; // the kept text (typed, or the load list's file)
-pub const EE_SCREENS_TEXT_CB_CIVILIZATION_NAME: u32 = 0x7f; // put: CivBuilderSetCivilizationName
-pub const EE_SCREENS_TEXT_CB_SET_NAME: u32 = 0x80; // put -> CivBuilderSetName
-pub const EE_SCREENS_TEXT_CB_LOAD: u32 = 0x81; // put -> CivBuilderLoadCivilization
-
-/// `EE_SCREENS_GAME_CB_SELECTION`'s answer for no list.
-pub const EE_SCREENS_CB_NO_LIST: u32 = 0xffff_ffff;
 const ERROR_NOT_FOUND: i32 = 3;
-const FORM_LOAD_CIVILIZATION: u32 = 17;
-/// The builder form's accept, exit, load and save buttons (the open event's flags 0..3).
-const CB_BUTTONS: [u32; 4] = [17, 16, 2, 15];
+const ERROR_NOT_ALLOWED: i32 = 0xd;
+
+/// The builder form's buttons that its open event shows or hides.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BuilderButton {
+    Accept,
+    Exit,
+    Load,
+    Save,
+}
+
+impl BuilderButton {
+    /// In the order of the open event's flags 0..3.
+    const ALL: [Self; 4] = [Self::Accept, Self::Exit, Self::Load, Self::Save];
+
+    /// Its control on the builder form.
+    pub const fn control(self) -> i64 {
+        match self {
+            Self::Accept => CTL_ACCEPT,
+            Self::Exit => 212,
+            Self::Load => 198,
+            Self::Save => 211,
+        }
+    }
+}
+
+/// Why a file list names no file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoFile {
+    /// The event's form does not have that list.
+    NoList,
+    NoSelection,
+}
 
 /// The builder's events' state: whether the next accepted name change is the first one (the original's file static,
 /// initially true).
@@ -104,65 +96,85 @@ impl Default for CivBuilder {
     }
 }
 
-/// The builder's helpers and the toolkit's calls, on the event's form.
+/// The builder's helpers (`CivBuilder*`), on the event's form. An `i32` is the helper's result code, 0 for success.
 pub trait CivBuilderHost {
-    /// `EE_SCREENS_OP_*` / `EE_SCREENS_GAME_*` with an argument and an answer.
-    fn call(&mut self, op: u32, a: u32, sim_world: &mut ee_sim::World) -> u32;
-    /// A text of the game.
-    fn text(&mut self, which: u32) -> Vec<u8>;
-    /// A text into the game; its answer.
-    fn put_text(&mut self, which: u32, text: &[u8], sim_world: &mut ee_sim::World) -> u32;
-}
-
-fn result(value: u32) -> i32 {
-    value as i32
-}
-fn op<H: CivBuilderHost + ?Sized>(h: &mut H, op: u32, sim_world: &mut ee_sim::World) -> i32 {
-    result(h.call(op, 0, sim_world))
+    /// The event's form's id.
+    fn form(&self) -> i64;
+    fn is_multiplayer(&mut self) -> bool;
+    fn show_name_dialog(&mut self, sim_world: &mut ee_sim::World) -> i32;
+    /// `CivBuilderGetTypedName`, `CivBuilderGetTypedFileName`.
+    fn typed_name(&mut self, field: NameField) -> Result<Vec<u8>, i32>;
+    fn accept_name(&mut self) -> i32;
+    /// The builder closed, the edits applied when `apply`.
+    fn close(&mut self, apply: bool, sim_world: &mut ee_sim::World) -> i32;
+    fn save_as(&mut self, sim_world: &mut ee_sim::World) -> i32;
+    fn show_load(&mut self, sim_world: &mut ee_sim::World) -> i32;
+    fn show_save(&mut self, sim_world: &mut ee_sim::World) -> i32;
+    /// The file selected in the load dialog's list (`CivBuilderGetLoadFileList`), or in the event's form's save list.
+    fn selected_file(&mut self, dialog: FileDialog) -> Result<Vec<u8>, NoFile>;
+    /// The builder's title set to the edited civilization's name.
+    fn set_name_from_civilization(&mut self) -> i32;
+    fn close_form(&mut self) -> i32;
+    fn is_unchanged(&mut self, sim_world: &ee_sim::World) -> bool;
+    fn save_name_selected(&mut self) -> i32;
+    fn can_change(&mut self, sim_world: &ee_sim::World) -> bool;
+    /// `CivBuilderResetAvailableSelection`, `CivBuilderResetBoughtSelection`.
+    fn reset_selection(&mut self, list: UpgradeList) -> i32;
+    /// Whether the upgrade lists are read-only (gB565566).
+    fn is_locked(&mut self) -> bool;
+    /// The selected available upgrade bought.
+    fn buy(&mut self, sim_world: &ee_sim::World) -> i32;
+    /// The selected bought upgrade returned.
+    fn return_upgrade(&mut self, sim_world: &ee_sim::World) -> i32;
+    fn points_left(&mut self) -> u32;
+    fn ask_accept(&mut self) -> i32;
+    fn accept_changes(&mut self, sim_world: &mut ee_sim::World);
+    fn ask_delete(&mut self) -> i32;
+    /// The edited civilization deleted.
+    fn clean_up(&mut self);
+    fn show_button(&mut self, button: BuilderButton, shown: bool);
+    fn hide_points(&mut self);
+    /// `CivBuilderSetCivilizationName`: the edited civilization's name.
+    fn set_civilization_name(&mut self, name: &[u8]);
+    /// `CivBuilderSetName`: the builder's title.
+    fn set_name(&mut self, name: &[u8]) -> i32;
+    fn load_civilization(&mut self, file: &[u8], sim_world: &mut ee_sim::World) -> i32;
 }
 
 /// `EEUIECBAcceptChangeName`: the typed name the civilization's, the edits applied and the builder closed; after an
 /// unchanged civilization's save (the flag cleared) the file saved instead and the flag set again.
-fn accept_change_name<H: CivBuilderHost + ?Sized>(
-    h: &mut H,
-    state: &Mutex<CivBuilder>,
-    sim_world: &mut ee_sim::World,
-) -> i32 {
-    let r = result(h.call(EE_SCREENS_GAME_CB_TYPED, 0, sim_world));
-    if r != 0 {
-        return r;
-    }
-    let name = h.text(EE_SCREENS_TEXT_CB_NAME);
-    h.put_text(EE_SCREENS_TEXT_CB_CIVILIZATION_NAME, &name, sim_world);
-    let r = op(h, EE_SCREENS_GAME_CB_ACCEPT_NAME, sim_world);
+fn accept_change_name<H: CivBuilderHost>(h: &mut H, state: &Mutex<CivBuilder>, sim_world: &mut ee_sim::World) -> i32 {
+    let name = match h.typed_name(NameField::Civilization) {
+        Ok(name) => name,
+        Err(error) => return error,
+    };
+    h.set_civilization_name(&name);
+    let r = h.accept_name();
     if r != 0 {
         return r;
     }
     let first = state.lock().unwrap().first_change;
     if first {
-        result(h.call(EE_SCREENS_GAME_CB_CLOSE, 1, sim_world))
+        h.close(true, sim_world)
     } else {
-        let r = op(h, EE_SCREENS_GAME_CB_SAVE_AS, sim_world);
+        let r = h.save_as(sim_world);
         state.lock().unwrap().first_change = true;
         r
     }
 }
 
 /// `EEUIECBAcceptLoadCivilization`: the load list's selected file loaded, its name shown, the dialog closed.
-fn accept_load<H: CivBuilderHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) -> i32 {
-    let selection = h.call(EE_SCREENS_GAME_CB_SELECTION, 0, sim_world);
-    if selection == EE_SCREENS_CB_NO_LIST {
-        return ERROR_NOT_FOUND;
-    }
-    if selection != 0 {
-        return result(selection);
-    }
-    let file = h.text(EE_SCREENS_TEXT_CB_NAME);
-    let mut r = result(h.put_text(EE_SCREENS_TEXT_CB_LOAD, &file, sim_world));
+fn accept_load<H: CivBuilderHost>(h: &mut H, sim_world: &mut ee_sim::World) -> i32 {
+    let file = match h.selected_file(FileDialog::Load) {
+        Ok(file) => file,
+        Err(NoFile::NoList) => return ERROR_NOT_FOUND,
+        Err(NoFile::NoSelection) => return ERROR_NOT_ALLOWED,
+    };
+    let mut r = h.load_civilization(&file, sim_world);
     if r == 0 {
-        r = op(h, EE_SCREENS_GAME_CB_SET_NAME_FROM_CIVILIZATION, sim_world);
+        r = h.set_name_from_civilization();
         if r == 0 {
-            r = op(h, EE_SCREENS_GAME_CB_CLOSE_FORM, sim_world);
+            r = h.close_form();
         }
     }
     r
@@ -170,37 +182,58 @@ fn accept_load<H: CivBuilderHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::Wo
 
 /// `EEUIECBAcceptSaveCivilization`: the civilization saved; an unchanged one first takes the typed file name as its
 /// name (the first-change flag cleared).
-fn accept_save<H: CivBuilderHost + ?Sized>(h: &mut H, state: &Mutex<CivBuilder>, sim_world: &mut ee_sim::World) -> i32 {
-    if h.call(EE_SCREENS_GAME_CB_UNCHANGED, 0, sim_world) == 0 {
-        return op(h, EE_SCREENS_GAME_CB_SAVE_AS, sim_world);
+fn accept_save<H: CivBuilderHost>(h: &mut H, state: &Mutex<CivBuilder>, sim_world: &mut ee_sim::World) -> i32 {
+    if !h.is_unchanged(sim_world) {
+        return h.save_as(sim_world);
     }
-    let mut r = result(h.call(EE_SCREENS_GAME_CB_TYPED, 1, sim_world));
+    let name = match h.typed_name(NameField::File) {
+        Ok(name) => name,
+        Err(error) => return error,
+    };
+    h.set_civilization_name(&name);
+    let r = h.set_name(&name);
+    state.lock().unwrap().first_change = false;
     if r == 0 {
-        let name = h.text(EE_SCREENS_TEXT_CB_NAME);
-        h.put_text(EE_SCREENS_TEXT_CB_CIVILIZATION_NAME, &name, sim_world);
-        r = result(h.put_text(EE_SCREENS_TEXT_CB_SET_NAME, &name, sim_world));
-        state.lock().unwrap().first_change = false;
-        if r == 0 {
-            r = op(h, EE_SCREENS_GAME_CB_SAVE_AS, sim_world);
-        }
+        h.save_as(sim_world)
+    } else {
+        r
     }
-    r
 }
 
 /// `EEUIECBShowOrHideButtons`: the builder's accept, exit, load and save buttons shown or hidden, the points
 /// hidden with the fifth flag.
-fn show_or_hide_buttons<H: CivBuilderHost + ?Sized>(h: &mut H, flags: u32, sim_world: &mut ee_sim::World) {
-    for (bit, control) in CB_BUTTONS.iter().enumerate() {
-        // (the host takes the control and the flag)
-        h.call(EE_SCREENS_OP_CB_SHOW, control << 1 | (flags >> bit & 1), sim_world);
+fn show_or_hide_buttons<H: CivBuilderHost>(h: &mut H, flags: u32) {
+    for (bit, button) in BuilderButton::ALL.into_iter().enumerate() {
+        h.show_button(button, flags >> bit & 1 != 0);
     }
     if flags & 0x10 != 0 {
-        op(h, EE_SCREENS_GAME_CB_HIDE_POINTS, sim_world);
+        h.hide_points();
+    }
+}
+
+/// `EEUIECBAcceptChanges`: in multiplayer with points left over the player is asked first.
+fn accept_changes<H: CivBuilderHost>(h: &mut H, sim_world: &mut ee_sim::World) -> i32 {
+    let can_change = h.can_change(sim_world);
+    if h.is_multiplayer() && can_change && h.points_left() > 0 {
+        h.ask_accept()
+    } else {
+        h.accept_changes(sim_world);
+        0
+    }
+}
+
+/// `EEUIECBDelete`: the load or save dialog's selected file, when there is one, deleted if the player says so.
+fn delete<H: CivBuilderHost>(h: &mut H) -> i32 {
+    let dialog = if h.form() == FORM_LOAD { FileDialog::Load } else { FileDialog::Save };
+    if h.selected_file(dialog).is_ok() {
+        h.ask_delete()
+    } else {
+        0
     }
 }
 
 /// One of the builder's events; `None` for another form's, else its `ProcessEvent` result.
-pub fn dispatch<H: CivBuilderHost + ?Sized>(
+pub fn dispatch<H: CivBuilderHost>(
     h: &mut H,
     state: &Mutex<CivBuilder>,
     event: u32,
@@ -209,69 +242,32 @@ pub fn dispatch<H: CivBuilderHost + ?Sized>(
     if !is_civ_builder_event(event) {
         return None;
     }
-    let mut locked = |h: &mut H| h.call(EE_SCREENS_GAME_CB_LOCKED, 0, sim_world) != 0;
     Some(match event {
-        EE_SCREENS_CB_SHOW_CHANGE_NAME => op(h, EE_SCREENS_GAME_CB_SHOW_NAME_DIALOG, sim_world),
+        EE_SCREENS_CB_SHOW_CHANGE_NAME => h.show_name_dialog(sim_world),
         EE_SCREENS_CB_ACCEPT_CHANGE_NAME => accept_change_name(h, state, sim_world),
-        EE_SCREENS_CB_SHOW_LOAD => op(h, EE_SCREENS_GAME_CB_SHOW_LOAD, sim_world),
+        EE_SCREENS_CB_SHOW_LOAD => h.show_load(sim_world),
         EE_SCREENS_CB_ACCEPT_LOAD => accept_load(h, sim_world),
-        EE_SCREENS_CB_SHOW_SAVE => op(h, EE_SCREENS_GAME_CB_SHOW_SAVE, sim_world),
-        EE_SCREENS_CB_CANCEL_SAVE | EE_SCREENS_CB_CANCEL_LOAD | EE_SCREENS_CB_CANCEL_NAME => {
-            op(h, EE_SCREENS_GAME_CB_CLOSE_FORM, sim_world)
-        }
+        EE_SCREENS_CB_SHOW_SAVE => h.show_save(sim_world),
+        EE_SCREENS_CB_CANCEL_SAVE | EE_SCREENS_CB_CANCEL_LOAD | EE_SCREENS_CB_CANCEL_NAME => h.close_form(),
         EE_SCREENS_CB_ACCEPT_SAVE => accept_save(h, state, sim_world),
-        EE_SCREENS_CB_SAVE_NAME_SELECTED => op(h, EE_SCREENS_GAME_CB_SAVE_NAME_SELECTED, sim_world),
-        EE_SCREENS_CB_PURCHASED_SELECTED => {
-            if h.call(EE_SCREENS_GAME_CB_CAN_CHANGE, 0, sim_world) != 0 {
-                op(h, EE_SCREENS_GAME_CB_RESET_AVAILABLE, sim_world)
-            } else {
-                0
-            }
-        }
-        EE_SCREENS_CB_POTENTIAL_SELECTED => op(h, EE_SCREENS_GAME_CB_RESET_BOUGHT, sim_world),
-        EE_SCREENS_CB_PURCHASE => {
-            if locked(h) {
-                0
-            } else {
-                op(h, EE_SCREENS_GAME_CB_BUY, sim_world)
-            }
-        }
-        EE_SCREENS_CB_RETURNED => {
-            if locked(h) {
-                0
-            } else {
-                op(h, EE_SCREENS_GAME_CB_RETURN, sim_world)
-            }
-        }
-        EE_SCREENS_CB_UPDATE_CONTROLS => 0,
-        EE_SCREENS_CB_CANCEL_CHANGES => result(h.call(EE_SCREENS_GAME_CB_CLOSE, 0, sim_world)),
-        EE_SCREENS_CB_ACCEPT_CHANGES => {
-            // in multiplayer with points left over the player is asked first
-            let can_change = h.call(EE_SCREENS_GAME_CB_CAN_CHANGE, 0, sim_world) != 0;
-            if h.call(EE_SCREENS_GAME_MULTIPLAYER_SESSION, 0, sim_world) != 0
-                && can_change
-                && h.call(EE_SCREENS_GAME_CB_POINTS_LEFT, 0, sim_world) > 0
-            {
-                op(h, EE_SCREENS_GAME_CB_ASK_ACCEPT, sim_world)
-            } else {
-                op(h, EE_SCREENS_GAME_CB_ACCEPT_CHANGES, sim_world);
-                0
-            }
-        }
-        EE_SCREENS_CB_DELETE => {
-            let list = (h.call(EE_SCREENS_GAME_CB_FORM_ID, 0, sim_world) != FORM_LOAD_CIVILIZATION) as u32;
-            if h.call(EE_SCREENS_GAME_CB_SELECTION, list, sim_world) == 0 {
-                op(h, EE_SCREENS_GAME_CB_ASK_DELETE, sim_world)
-            } else {
-                0
-            }
-        }
+        EE_SCREENS_CB_SAVE_NAME_SELECTED => h.save_name_selected(),
+        EE_SCREENS_CB_PURCHASED_SELECTED if h.can_change(sim_world) => h.reset_selection(UpgradeList::Available),
+        EE_SCREENS_CB_POTENTIAL_SELECTED => h.reset_selection(UpgradeList::Bought),
+        EE_SCREENS_CB_PURCHASE if !h.is_locked() => h.buy(sim_world),
+        EE_SCREENS_CB_RETURNED if !h.is_locked() => h.return_upgrade(sim_world),
+        EE_SCREENS_CB_PURCHASED_SELECTED
+        | EE_SCREENS_CB_PURCHASE
+        | EE_SCREENS_CB_RETURNED
+        | EE_SCREENS_CB_UPDATE_CONTROLS => 0,
+        EE_SCREENS_CB_CANCEL_CHANGES => h.close(false, sim_world),
+        EE_SCREENS_CB_ACCEPT_CHANGES => accept_changes(h, sim_world),
+        EE_SCREENS_CB_DELETE => delete(h),
         EE_SCREENS_CB_CLEAN_UP => {
-            op(h, EE_SCREENS_GAME_CB_CLEAN_UP, sim_world);
+            h.clean_up();
             0
         }
         _ => {
-            show_or_hide_buttons(h, event - EE_SCREENS_CB_BUTTONS, sim_world);
+            show_or_hide_buttons(h, event - EE_SCREENS_CB_BUTTONS);
             0
         }
     })
