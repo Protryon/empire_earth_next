@@ -59,7 +59,7 @@ pub fn netmsg() -> Vec<Vec<u8>> {
     let types = TYPES.iter().chain(&ENGINE_TYPES);
     let mut seeds: Vec<Vec<u8>> = types.map(|&(kind, class)| message(kind, class, &[])).collect();
     let of_type = |kind: u8, inputs: &[Vec<u8>]| message(kind, ffi::ee_netmsg_class_of_type(kind), inputs);
-    let nested = [0x4c, 0x3c, 0x26].map(|kind| of_type(kind, &plain));
+    let nested = [0x4c, 0x24, 0x26].map(|kind| of_type(kind, &plain));
     seeds.extend([0x26, 0x27].map(|kind| of_type(kind, &nested)));
     seeds
 }
