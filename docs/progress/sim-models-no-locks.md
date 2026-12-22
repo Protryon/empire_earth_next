@@ -16,3 +16,16 @@ They are now one immutable `geom::farm::FieldMesh`, replaced whole at each sway 
   that frame lives: what a shot hits would depend on frame timing.
 - Fixed with it: an effect retired while still queued for drawing kept its field in the simulation until the renderer
   cleared the queue.
+
+## Slice 2: the catalog
+
+`geom::catalog::ModelCatalog` holds each model the graphic table names, once per name and list of shared frames, and
+each row's models, tag points and scan points. Nothing in the game reads it yet.
+
+- It is built from the models the table load decodes anyway, through the renderer's lookup
+  (`openformats::find::GraphicDefinitions`), so a mod's model wins in both.
+- Its ids come from the sorted keys, not from the order of decoding: a test builds it twice, with the rows decoded in a
+  different order, and compares.
+- Within one row a model takes the frames of the first animation that names it, as the media load does.
+- Tests compare it with what each row's first use loads. With `EE_DATA_ROOT` set, one does so for the installed table:
+  991 rows, 1,150 models.

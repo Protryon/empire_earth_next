@@ -81,9 +81,6 @@ pub(crate) fn append(s: P, text: &[u8]) {
 /// `gResource->GetString(id, ..)`'s text, or none and a native error.
 pub(crate) fn resource_text(id: i64) -> Option<Vec<u8>> {
     let text = ee_base::util::strings::resource_string_for_get(id as u16);
-    if text.is_none() {
-        ee_base::error::record_native_error(1814);
-    }
     text.map(|text| ee_base::ustring::until_nul(&text).to_vec())
 }
 

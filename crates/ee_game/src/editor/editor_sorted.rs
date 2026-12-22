@@ -13,7 +13,7 @@ use ee_sim::ids::ClassId;
 
 /// `UWCompare(a, b) < 0` (`PlatMbsCmp`).
 fn mbs_less(a: &[u8], b: &[u8]) -> bool {
-    ee_base::plat_core::utf8::compare(until_nul(a), until_nul(b)) < 0
+    until_nul(a) < until_nul(b)
 }
 
 /// Resolve each resource outside the World borrow. EESETSOUnitTypeNameLess compares against the
@@ -132,12 +132,11 @@ mod order {
     }
 
     pub fn less(list: &str, a: &Item, b: &Item) -> bool {
-        use ee_base::plat_core::utf8;
         let (x, y) = (ee_base::ustring::until_nul(&a.name), ee_base::ustring::until_nul(&b.name));
         match list {
-            "types" => a.first || utf8::compare(x, y) < 0,
-            "techs" | "techs2" => utf8::compare(x, y) < 0,
-            _ => utf8::compare_folded(x, y) < 0,
+            "types" => a.first || x < y,
+            "techs" | "techs2" => x < y,
+            _ => ee_base::plat_core::utf8::compare_folded(x, y).is_lt(),
         }
     }
 }

@@ -28,6 +28,33 @@ pub fn graphic_frames(f: &EeDataGraphicObjectFields, names: [&[u8]; PARTS]) -> (
     frame_maps(&parts)
 }
 
+/// One decoded model: its file and the frames that share another frame's vertices.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ModelKey {
+    pub name: Vec<u8>,
+    pub frames: Vec<(u32, i32)>,
+}
+
+/// The shared model of a graphic row, and the model of each animation that names one of its own (None: the shared
+/// model). A model is loaded for the first animation that names it, with that one's frames, and the later ones share it.
+pub fn row_models(
+    shared: &[u8],
+    parts: [&[u8]; PARTS],
+    fields: &EeDataGraphicObjectFields,
+) -> (ModelKey, [Option<ModelKey>; PARTS]) {
+    let (frames, slots) = graphic_frames(fields, parts);
+    let named = parts.map(|name| {
+        if name.is_empty() || name == shared {
+            return None;
+        }
+        let first = parts.iter().position(|&part| part == name)?;
+        let shares = fields.mFrameCounts[first] > 4 && fields.mSharesFrames[first];
+        let frames = if shares { frames[slots[first] as usize].clone() } else { Vec::new() };
+        Some(ModelKey { name: name.to_vec(), frames })
+    });
+    (ModelKey { name: shared.to_vec(), frames: frames[PARTS].clone() }, named)
+}
+
 impl GraphicGeometry {
     /// Each animation without a named model reuses the shared model. A
     /// missing named model contributes no tags. Turrets always belong to
@@ -38,21 +65,11 @@ impl GraphicGeometry {
         fields: &EeDataGraphicObjectFields,
         mut lookup: impl FnMut(&[u8], &[(u32, i32)]) -> GraphicGeometry,
     ) -> Self {
-        let (frames, slots) = graphic_frames(fields, parts);
-        let mut geometry = lookup(shared, &frames[PARTS]);
-        for (slot, name) in parts.into_iter().enumerate() {
-            if name.is_empty() || name == shared {
-                continue;
-            }
-            // A named model is loaded on the first matching slot. Later
-            // slots with the same name share its tag arrays.
-            let first = parts.iter().position(|&part| part == name).unwrap();
-            let map = if fields.mFrameCounts[first] > 4 && fields.mSharesFrames[first] {
-                frames[slots[first] as usize].as_slice()
-            } else {
-                &[]
-            };
-            let model = lookup(name, map);
+        let (main, named) = row_models(shared, parts, fields);
+        let mut geometry = lookup(&main.name, &main.frames);
+        for (slot, key) in named.iter().enumerate() {
+            let Some(key) = key else { continue };
+            let model = lookup(&key.name, &key.frames);
             geometry.targets.replace_part(slot, &model.targets);
             geometry.weapons[slot] = model.weapons[0].clone().for_separate_model(&geometry.layout);
             geometry.weapon_counts[slot] = model.weapon_counts[0];

@@ -274,6 +274,70 @@ citizens. The drop fallback cost 323 in the second set. Fewer
 repeated orders alone are a poor target. Test the tower destination
 independently of `secondpost` before considering it for general play.
 
+## Automatic recalls on their own
+
+The full comparison above changed the initial militia withdrawal.
+Remove that change. Keep just the fallback to an existing tower
+when town itself is inside the recall circle. `drysolo` uses the
+same checks as `drytower`. On the same 15 windows it cost three
+more fishing boats and saved 78 land citizens.
+
+| Replays | Land lost | Boats | Peak | Soldiers lost | Buildings lost | Deposits | Net |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| [First four](classic_pressure_alonefirst.csv) | 301 → 294 | 15 → 20 | 82 → 83 | 85 → 78 | 131 → 140 | 18,642 → 18,425 | −89,057 → −86,156 |
+| [Next six](classic_pressure_alonemore.csv) | 388 → 325 | 31 → 29 | 121 → 82 | 231 → 240 | 99 → 118 | 39,659 → 42,592 | −109,489 → −103,608 |
+| [Later five](classic_pressure_alonelater.csv) | 121 → 113 | 17 → 17 | 31 → 31 | 316 → 306 | 110 → 104 | 126,703 → 127,582 | −92,828 → −90,274 |
+
+Quick recalls fell in the [first set](classic_pressure_alonefirst_cycles.csv)
+from 543 to 136. In the [second](classic_pressure_alonemore_cycles.csv)
+they were 124 → 123 and in the [third](classic_pressure_alonelater_cycles.csv)
+40 → 31. The largest improvement in citizen losses came from the
+second set. Count both deaths and time away from work.
+
+## Fresh maps 681–696
+
+Run the controls and each independent change from Prehistoric through
+150 game minutes. The tested player is P1 on even seeds and P2 on
+odd seeds. Each row uses the earlier cutoff for that particular pair.
+
+| Rule | Wins / losses / caps | Bronze / Dark / Middle | Land lost | Boats | Soldiers lost | Buildings lost | Deposits | Net |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [Automatic recall](classic_pressure_automatic.csv) | 2/2/12 → 2/2/12 | 14/14/12 → 14/14/11 | 1,075 → 1,091 | 217 → 211 | 2,859 → 2,848 | 757 → 747 | 1,575,220 → 1,570,242 | +162,995 → +166,266 |
+| [Repair rule](classic_pressure_crewland.csv) | 2/2/12 → 3/2/11 | 14/14/12 → 13/12/12 | 1,075 → 1,227 | 217 → 279 | 2,853 → 2,783 | 756 → 815 | 1,568,609 → 1,523,064 | +156,718 → +91,131 |
+
+Only four maps changed with the automatic recall. It saved 21 land
+citizens on 692. It cost 34 on 693, where the AI missed Middle.
+The other two first changed after minute 144. Keep this idea for
+raids on home and leave the existing automatic destination in place
+for now. See [resource use](classic_pressure_automatic_spend.csv).
+
+With the repair rule, [recently hit sites](classic_pressure_crewland_sites.csv)
+received 461 → 245 offers. Combat deaths following those repairs fell
+from 112 to 43. Combat deaths following gathering rose from 447
+to 620. In the [five minutes following the first change](classic_pressure_crewland_near.csv)
+combat deaths across the 11 changed seats were 24 → 12, and
+enemy destruction of buildings 6 → 8. Over 15 minutes on the ten
+seats with enough time, the corresponding numbers were 47 → 21 and
+37 → 36. The [spending](classic_pressure_crewland_spend.csv) details
+show what each side could still afford to order.
+
+681 became a win. On 686 Bronze moved from minute 93.16 to
+112.66. On 693 it moved from 83.35 to beyond 150. Together 686
+and 693 added 230 land deaths. Both were still in Copper when the
+first order changed. The repair rule reduced deaths after work at recently hit sites in
+all three banks. Withholding the repair can also leave the site
+open to further damage as the enemy arrives. Treat those as separate
+outcomes. A useful next comparison is to withhold help only once
+the army can fight away from home.
+
+Across 649–696, split by the control's first Bronze time at the
+changed decision. 27 first changed before Bronze, 11 after, ten
+never changed. The earlier decisions went with +302 land deaths,
+−106 soldier losses and −37,099 deposits. The later ones went
+with −63 land deaths, −245 soldier losses and +775 deposits.
+This split was chosen after the runs. It cannot predict the outcome
+of waiting until Bronze on the first 27 maps.
+
 ## Reproduction
 
 Use the [duel and window functions](CLASSIC_BUILDING_PRESSURE.md#reproduction)
@@ -412,4 +476,25 @@ recalls() {
 recalls drycheck surge "$work"/surge/{drytower,drydrop,nearzone}/{634,635,639,643}
 recalls dryhold recheck "$work"/recheck/{drytower,drydrop}/{647,653,655,657,658,659}
 recalls drylater revisit "$work"/revisit/drytower/{670,672,675,676,679}
+```
+
+For the independent `drysolo` comparisons run `play_window` on
+the same fifteen saves used for `drytower`, under the same simulator
+and AI base in each case. Run the `recalls` function with
+`--base "$work/$folder/surgewatch"` and `drysolo` as the only
+alternative. All `surgewatch` traces must match the original
+continuations. For the 16 new starts use the `ff7724b1a5` executable.
+
+```bash
+set_base f6357610ca
+seeds=({681..696})
+bank=$work/crewtest
+for seed in "${seeds[@]}"; do
+    for tag in selfplan shorecover drysolo; do
+        play_pressure "$bank" "$tag" "$seed" "$((1+seed%2))" 9000
+    done
+done
+score_pair "$bank" selfplan shorecover crewland --module civ.lua
+score_pair "$bank" selfplan drysolo automatic --module militia.lua
+decision_windows crewland sites selfplan shorecover
 ```

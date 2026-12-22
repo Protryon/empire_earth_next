@@ -14,7 +14,7 @@
 use crate::plat_core::sim_clock;
 use crate::ts::Event;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 /// `DateTime`: local date and time fields.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -29,11 +29,6 @@ pub struct DateTime {
     pub milliseconds: u16,
 }
 
-/// FILETIME units (100 ns since 1601-01-01) of a Unix time.
-fn filetime_of_unix(seconds: u64, nanoseconds: u64) -> u64 {
-    (seconds + 11_644_473_600) * 10_000_000 + nanoseconds / 100
-}
-
 // ---- the real clocks
 
 static ORIGIN: OnceLock<Instant> = OnceLock::new();
@@ -44,7 +39,7 @@ fn real_nanoseconds() -> u64 {
 }
 
 /// The counter's ticks per second: it counts nanoseconds.
-const COUNTER_FREQUENCY: i64 = 1_000_000_000;
+pub const COUNTER_FREQUENCY: i64 = 1_000_000_000;
 
 pub fn milliseconds() -> u32 {
     match sim_clock::scale() {
@@ -58,11 +53,6 @@ pub fn milliseconds64() -> u64 {
         Some(scale) => scale.milliseconds64(real_nanoseconds() as i64),
         None => real_nanoseconds() / 1_000_000,
     }
-}
-
-/// Counter ticks per second (never 0).
-pub fn counter_frequency() -> i64 {
-    COUNTER_FREQUENCY
 }
 
 pub fn counter_ticks() -> i64 {
@@ -141,6 +131,7 @@ pub fn local_time() -> DateTime {
 /// The local date and time (never scaled).
 #[cfg(unix)]
 pub fn local_time() -> DateTime {
+    use std::time::{SystemTime, UNIX_EPOCH};
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
     let seconds = now.as_secs() as libc::time_t;
     // SAFETY: `tm` is plain data (zero is valid, and stays when the call fails); both pointers are to locals
@@ -159,13 +150,6 @@ pub fn local_time() -> DateTime {
         second: local.tm_sec.min(59) as u16, // no leap second
         milliseconds: now.subsec_millis() as u16,
     }
-}
-
-/// The wall clock in FILETIME units (100 ns since 1601-01-01, UTC; never scaled).
-pub fn wall_clock_100ns() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| filetime_of_unix(d.as_secs(), u64::from(d.subsec_nanos())))
 }
 
 // ---- system timers
@@ -338,14 +322,6 @@ mod tests {
     use std::sync::atomic::{AtomicU32, Ordering};
 
     #[test]
-    fn filetime_epoch_conversion() {
-        // 1970-01-01 is 116444736000000000 in FILETIME units
-        assert_eq!(filetime_of_unix(0, 0), 116_444_736_000_000_000);
-        assert_eq!(filetime_of_unix(1, 500), 116_444_736_010_000_005);
-        assert_eq!(filetime_of_unix(0, 99), 116_444_736_000_000_000);
-    }
-
-    #[test]
     fn periodic_due_times_keep_their_phase_without_catch_ups() {
         let t0 = Instant::now();
         let at = |ms: u64| t0 + Duration::from_millis(ms);
@@ -403,7 +379,7 @@ mod tests {
             let virtual_ms = milliseconds().wrapping_sub(ms);
             assert!(virtual_ms >= 950 && u128::from(virtual_ms) <= (real + 20) * 20, "{virtual_ms} virtual ms");
             assert!(milliseconds64() - ms64 >= 950);
-            assert!((counter_ticks() - ticks) * 1000 / counter_frequency() >= 950);
+            assert!((counter_ticks() - ticks) * 1000 / COUNTER_FREQUENCY >= 950);
         });
     }
 
@@ -466,13 +442,12 @@ mod tests {
     #[test]
     fn clocks_advance_with_a_sleep() {
         let _guard = crate::plat_core::test_globals();
-        assert!(counter_frequency() > 0);
         let (ms, ms64, ticks) = (milliseconds(), milliseconds64(), counter_ticks());
         sleep(60);
         let elapsed = milliseconds().wrapping_sub(ms);
         assert!((40..2000).contains(&elapsed), "{elapsed} ms");
         assert!((40..2000).contains(&(milliseconds64() - ms64)));
-        assert!((counter_ticks() - ticks) * 1000 / counter_frequency() >= 40);
+        assert!((counter_ticks() - ticks) * 1000 / COUNTER_FREQUENCY >= 40);
         sleep(0);
         begin_period(1);
         end_period(1);
@@ -485,9 +460,6 @@ mod tests {
         assert!(
             now.day_of_week <= 6 && now.hour <= 23 && now.minute <= 59 && now.second <= 59 && now.milliseconds <= 999
         );
-        // a FILETIME after 2020-01-01
-        let wall = wall_clock_100ns();
-        assert!(wall > 132_223_104_000_000_000);
     }
 
     #[test]
