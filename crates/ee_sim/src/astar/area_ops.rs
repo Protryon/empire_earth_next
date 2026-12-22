@@ -10,6 +10,7 @@ use crate::astar::area_geom::{self, EeHullRect};
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::ffi::SparsePoints;
 use crate::astar::hull::{self, EeHullPoint};
+use crate::astar::objects::AreaKey;
 use crate::astar::sparse::{PointList, SparseArray};
 use std::sync::Arc;
 
@@ -114,18 +115,23 @@ pub(crate) fn hull_closest_outline_point_with_capture(
     result
 }
 
-pub(crate) fn hull_contains_in(world: &crate::World, handle: u64, p: EeHullPoint) -> bool {
+pub(crate) fn hull_contains_in(world: &crate::World, handle: impl AreaKey, p: EeHullPoint) -> bool {
     super::objects::area_ref_in(world.areas(), world.towns(), handle)
         .is_some_and(|a| hull_contains(&world.shared.recording, &a.area, p))
 }
 
-pub(crate) fn closest_in(world: &crate::World, handle: u64, p: EeHullPoint) -> Option<EeHullPoint> {
+pub(crate) fn closest_in(world: &crate::World, handle: impl AreaKey, p: EeHullPoint) -> Option<EeHullPoint> {
     let area = super::objects::area_ref_in(world.areas(), world.towns(), handle)?;
     Some(closest_hull_point(&world.shared.recording, &area.area, p))
 }
 
 /// The fallback sector walk tests the hull before consulting its sparse tiles.
-pub(super) fn area_contains_in(world: &crate::World, handle: u64, p: TilePoint, capture: GeometryCapture) -> bool {
+pub(super) fn area_contains_in(
+    world: &crate::World,
+    handle: impl AreaKey,
+    p: TilePoint,
+    capture: GeometryCapture,
+) -> bool {
     let Some(area) = super::objects::area_ref_in(world.areas(), world.towns(), handle) else {
         return false;
     };
@@ -138,7 +144,7 @@ pub(super) fn area_contains_in(world: &crate::World, handle: u64, p: TilePoint, 
 /// Record against the same world that supplied the hull.
 pub(crate) fn town_outline(
     world: &crate::World,
-    town: u64,
+    town: impl AreaKey,
     p: EeHullPoint,
     capture: GeometryCapture,
 ) -> Option<EeHullPoint> {

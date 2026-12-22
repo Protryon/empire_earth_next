@@ -92,10 +92,7 @@ impl CampaignEditorHost for Editor {
         Ffi.tp_ce_question(0, prompt as u32, EeScreensShimText::of(text));
     }
     fn translate(&mut self, text: &[u8]) -> Vec<u8> {
-        crate::ui_runtime::ui_helpers::translate(&mut Ffi, text);
-        let mut bytes = vec![];
-        Ffi.gt_campaign_editor_translated(EeScreensShimOut::of(&mut bytes));
-        bytes
+        crate::ui_runtime::ui_helpers::translate(&mut Ffi, text)
     }
     fn message(&mut self, text: &[u8], close: bool) {
         Ffi.tp_message(EeScreensShimText::of(text), close);

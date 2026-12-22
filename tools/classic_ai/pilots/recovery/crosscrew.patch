@@ -1,0 +1,10 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4195,4 +4195,7 @@
+                      home_y = view.town_y})
+     G.add(a, g, ids)
++    -- A land raid has no transports. Use the same reachability
++    -- check as a party that has already landed on an island.
++    if view.era >= ERA.copper then g.same_land = true end
+     if x then
+         g.same_land = true

@@ -1,7 +1,6 @@
 //! Plain screen state. Each static fixes the type at the declaration site.
 //! Handle lifetimes still belong to the UI flow that created the object.
 use ee_base::fs::path_obj::FsPath;
-use ee_base::fs::FileHandle;
 use ee_sim::world::unit_class_fields::SoundObjectHandle;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -17,24 +16,14 @@ impl Handle {
     pub(crate) fn set(&self, value: usize) {
         self.0.store(value, Ordering::Release);
     }
-    pub(crate) fn take(&self) -> usize {
-        self.0.swap(0, Ordering::AcqRel)
-    }
 }
 macro_rules! handles {
     ($($name:ident),* $(,)?) => {$(pub(crate) static $name: Handle = Handle::new();)*};
 }
-handles!(LOBBY_HEADER, LOBBY_COPY, DSU_UNIT);
+handles!(LOBBY_COPY, DSU_UNIT);
 
 /// A value a screen keeps between calls.
 pub(crate) struct Slot<T>(Mutex<T>);
-/// A file a screen keeps between calls (`FileHandle::NULL`: none).
-pub(crate) type FileSlot = Slot<FileHandle>;
-impl Slot<FileHandle> {
-    pub(crate) const fn new() -> Self {
-        Self(Mutex::new(FileHandle::NULL))
-    }
-}
 impl<T: Copy + Default> Slot<T> {
     fn lock(&self) -> std::sync::MutexGuard<'_, T> {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
@@ -48,9 +37,6 @@ impl<T: Copy + Default> Slot<T> {
 }
 /// The unit model sound the debug screen has selected.
 pub(crate) static DEBUG_SOUND: Slot<SoundObjectHandle> = Slot(Mutex::new(SoundObjectHandle::NONE));
-/// The lobby's loaded file.
-pub(crate) static LOBBY_FILE: FileSlot = FileSlot::new();
-
 // Reset and the picker enumerate synchronously on the UI thread. Keep
 // the paths on that thread with their result lists and drop the copied
 // directory specs at the end of each enumeration.
@@ -83,14 +69,15 @@ mod tests {
     }
 
     #[test]
-    fn transferring_a_handle_clears_only_its_own_slot() {
+    fn setting_a_handle_changes_only_its_own_slot() {
         let a = Handle::new();
         let b = Handle::new();
         assert_eq!(a.get(), 0);
         a.set(10);
         b.set(11);
-        assert_eq!(a.take(), 10);
-        assert_eq!(a.take(), 0);
+        assert_eq!(a.get(), 10);
+        a.set(0);
+        assert_eq!(a.get(), 0);
         assert_eq!(b.get(), 11);
     }
 }

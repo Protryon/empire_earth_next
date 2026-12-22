@@ -59,7 +59,7 @@ impl External {
                 return Err(Error::Failed);
             }
             for &handle in terrain.table(EeAStarCmTable::PathSubSectors).iter().skip(1) {
-                if handle == 0 {
+                if handle.is_none() {
                     continue;
                 }
                 let sub = world.areas().sub(handle).ok_or(Error::Failed)?;

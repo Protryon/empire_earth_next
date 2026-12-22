@@ -9,6 +9,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
+use crate::astar::graph::Obj;
 use crate::astar::graph_search::EeAStarGraphGoalRec;
 use crate::astar::modifiers::{self, EeAStarStepGoal, EeAStarStorm};
 use crate::astar::path_search::EeAStarPathGoalRec;
@@ -262,10 +263,10 @@ struct SectorStep {
 }
 
 impl SectorStep {
-    fn read(areas: &super::objects::AreaTable, from: u64, to: u64) -> Self {
+    fn read(areas: &super::objects::AreaTable, from: Obj, to: Obj) -> Self {
         let dest = areas.sub(to);
-        let a = areas.sub(from).map_or(0, |s| s.sector);
-        let b = dest.map_or(0, |s| s.sector);
+        let a = areas.sub(from).and_then(|s| s.sector);
+        let b = dest.and_then(|s| s.sector);
         let center = |h| areas.sector(h).map(|s| s.center).unwrap_or_default();
         let straight = if a == b {
             true
@@ -318,7 +319,7 @@ pub(super) fn has_passable_link(
     areas: &super::objects::AreaTable,
     flags: &[bool; 17],
     sector: &super::sector_rec::EeAStarSubSectorRecord,
-    from: u64,
+    from: Obj,
 ) -> bool {
     let id = areas.sub(from).map_or(0, |s| s.id);
     let links = sector.lists.links_of(id);
@@ -330,8 +331,8 @@ pub(super) fn has_passable_link(
 fn planner_can_enter(
     world: &crate::World,
     goal: &EeAStarGraphGoalRec,
-    sector: u64,
-    from: u64,
+    sector: Obj,
+    from: Obj,
     check: GateCheck,
     player: Option<crate::ids::PlayerId>,
 ) -> bool {
@@ -340,7 +341,7 @@ fn planner_can_enter(
     let kind = dest.rec.kind;
     let pass = goal.path_flags.get(kind as usize).copied().unwrap_or(false)
         || (kind == TILE_GATE && check.allows(world, dest, player));
-    pass && (from == 0
+    pass && (from.is_none()
         || dest.rec.lists.links.is_empty()
         || has_passable_link(areas, &goal.path_flags, &dest.rec, from))
 }
@@ -351,8 +352,8 @@ impl GraphPlanner {
         &self,
         world: &crate::World,
         goal: &EeAStarGraphGoalRec,
-        sector: u64,
-        from: u64,
+        sector: Obj,
+        from: Obj,
     ) -> bool {
         match *self {
             GraphPlanner::EnemyAvoidance(i) => planner_can_enter(
@@ -376,7 +377,7 @@ impl GraphPlanner {
     }
 
     /// The route planner's `GetCost(parent, to)` (slot +0x04; `from` the parent node's sub sector).
-    pub(crate) fn graph_cost(&self, world: &crate::World, from: u64, to: u64) -> i32 {
+    pub(crate) fn graph_cost(&self, world: &crate::World, from: Obj, to: Obj) -> i32 {
         let step = || SectorStep::read(world.areas(), from, to);
         match *self {
             GraphPlanner::EnemyAvoidance(i) => {
@@ -402,7 +403,7 @@ impl GraphPlanner {
                 let SectorStep { other, straight, kind, location: loc } = step();
                 let hill = snow
                     && (kind == TILE_LAND || kind == TILE_WALL || kind == TILE_GATE)
-                    && view_hill_at(world, loc.x as i32, loc.y as i32) != 0;
+                    && view_hill_at(world, loc.x as i32, loc.y as i32).is_some();
                 let cost = if snow {
                     crate::app::storm::snow_cost(other, straight, kind, &mut || hill)
                 } else {
@@ -445,11 +446,11 @@ pub(crate) fn from_saved(s: &EePathSavedGraph) -> Option<GraphPlanner> {
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn sub_sector_links_blocked(
     areas: &super::objects::AreaTable,
-    this: u64,
-    other: u64,
+    this: Obj,
+    other: Obj,
     flags: &[bool; 17],
 ) -> bool {
-    if other == 0 || other == this || areas.sub(this).is_none_or(|s| !s.lists.neighbors.contains(&other)) {
+    if other.is_none() || other == this || areas.sub(this).is_none_or(|s| !s.lists.neighbors.contains(&other)) {
         return true;
     }
     areas.sub(other).is_none_or(|dest| has_passable_link(areas, flags, dest, this))

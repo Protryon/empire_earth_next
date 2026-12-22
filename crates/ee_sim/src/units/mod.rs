@@ -235,6 +235,7 @@ pub mod unit_geom;
 pub mod unit_load;
 pub(crate) mod unit_queries;
 pub use unit_queries::UnitMembership;
+pub mod shared_formations;
 pub mod unit_save;
 pub mod unit_save_views;
 pub mod unit_sweep;

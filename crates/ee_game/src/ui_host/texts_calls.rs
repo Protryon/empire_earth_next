@@ -7,7 +7,7 @@ use crate::lobby::lobby_form::{
     EE_SCREENS_TEXT_LE_ENGINE, EE_SCREENS_TEXT_LE_GENERATOR_DISPLAY, EE_SCREENS_TEXT_LE_GENERATOR_NAME,
     EE_SCREENS_TEXT_LE_MAP_TYPE, EE_SCREENS_TEXT_LE_SEND_MAP_TYPE,
 };
-use crate::menu::campaign_editor::{EE_SCREENS_TEXT_CE_QUESTION, EE_SCREENS_TEXT_CE_TRANSLATE};
+use crate::menu::campaign_editor::EE_SCREENS_TEXT_CE_QUESTION;
 use crate::menu::chat::EE_SCREENS_TEXT_CH_CHAT;
 use crate::menu::custom_campaign::{
     EE_SCREENS_TEXT_CAMPAIGN_BUILT_IN, EE_SCREENS_TEXT_CAMPAIGN_FILES, EE_SCREENS_TEXT_MESSAGE_NONE_FOUND,
@@ -251,9 +251,8 @@ pub(crate) fn put<C: Cpp + ?Sized>(
         }
         // the post-game summary's (post_game.rs)
         EE_SCREENS_TEXT_PGS_CAMPAIGN_LOAD => {
-            c.tp_pgs_file_name(t);
             c.tp_pgs_error_clear();
-            c.tp_pgs_campaign_load(sim_world)
+            c.tp_pgs_campaign_load(t, sim_world)
         }
         EE_SCREENS_TEXT_PGS_CAMPAIGN_NAME => {
             c.tp_pgs_campaign_name(t);
@@ -261,10 +260,6 @@ pub(crate) fn put<C: Cpp + ?Sized>(
         }
         EE_SCREENS_TEXT_CE_QUESTION => {
             c.tp_ce_question(form, arg % 5, t);
-            0
-        }
-        EE_SCREENS_TEXT_CE_TRANSLATE => {
-            crate::ui_runtime::ui_helpers::translate(c, text);
             0
         }
         _ => return None,
@@ -402,7 +397,6 @@ mod tests {
             EE_SCREENS_TEXT_LE_MAP_TYPE,
             EE_SCREENS_TEXT_LE_SEND_MAP_TYPE,
             EE_SCREENS_TEXT_PGS_CAMPAIGN_NAME,
-            EE_SCREENS_TEXT_CE_TRANSLATE,
         ] {
             let mut f = Fake::default();
             assert!(put(&mut f, 0, which, 0, b"t", sim_world).is_some(), "{which}");

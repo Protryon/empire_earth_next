@@ -1,0 +1,19 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4132,4 +4132,16 @@
+                 g.escape_t = view.time
+                 a.next_raid = view.time + o.gap_ms
++                -- Two retreats in the same area in six minutes are a poor
++                -- reason to send the same party straight back.
++                if view.era >= ERA.copper and g.cx and g.cy and U.hire_for_jobs(memory) then
++                    local last = a.last_escape
++                    if last and last.enemy == g.target and view.time - last.t <= 360000
++                            and d2(last.x, last.y, g.cx, g.cy) <= 100 then
++                        a.next_raid = view.time + 3 * o.gap_ms
++                        print(string.format("classic_lua party.wait id=%d at=%d,%d previous=%d,%d delay=%d",
++                            g.id, g.cx, g.cy, last.x, last.y, a.next_raid - view.time))
++                    end
++                    a.last_escape = {enemy = g.target, x = g.cx, y = g.cy, t = view.time}
++                end
+                 print(string.format("classic_lua army.raid escape id=%d units=%d", g.id, #g.units))
+             end

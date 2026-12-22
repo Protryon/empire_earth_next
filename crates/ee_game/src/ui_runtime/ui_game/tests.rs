@@ -34,13 +34,22 @@ impl<F: FnMut(u32, i64, i64, i64) -> i64> GameLoader for Log<F> {
     }
 }
 
-// Operations 89 and 90 are the original edit and create calls in the UI replay.
+// Operations 89 and 90 are the original edit and create calls in the UI replay, and operation 83 its music: 0 kept, 1
+// turned off, 2 put back.
 impl CivilizationBuilder for Replay {
     fn edit_civilization(&mut self, sim_world: &mut ee_sim::World) {
         self.op(89, 0, 0, 0, sim_world);
     }
     fn create_civilization(&mut self, civ: usize, reload: bool, sim_world: &mut ee_sim::World) {
         self.op(90, civ as i64, i64::from(reload), 0, sim_world);
+    }
+    fn builder_music(&mut self) -> Vec<u8> {
+        self.op(83, 0, 0, 0, &mut ee_sim::World::new());
+        b"menu.mp3".to_vec()
+    }
+    fn set_builder_music(&mut self, music: &[u8]) {
+        assert!(music.is_empty() || music == b"menu.mp3");
+        self.op(83, if music.is_empty() { 1 } else { 2 }, 0, 0, &mut ee_sim::World::new());
     }
 }
 

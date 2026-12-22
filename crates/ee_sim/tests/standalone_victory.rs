@@ -12,6 +12,7 @@ use ee_sim::{
     world::{game_hooks::WorldStore, view::WorldView, Player},
     World,
 };
+use std::rc::Rc;
 
 fn game() -> (World, OfflineVictory) {
     let mut world = World::new();
@@ -250,7 +251,6 @@ fn cinematic_exit_shifts_timers_once_and_exposes_a_win_after_the_scaled_tick() {
 #[test]
 fn admitted_ticks_resolve_the_scheduled_win_and_stop_on_the_terminal_clock() {
     use ee_sim::units::tick_driver::offline::{advance, Inputs};
-    use std::sync::Arc;
     let (mut world, victory) = game();
     for slot in [1, 5] {
         let id = PlayerId::new(slot).unwrap();
@@ -268,7 +268,7 @@ fn admitted_ticks_resolve_the_scheduled_win_and_stop_on_the_terminal_clock() {
     manager.timed.add(0, 1000, false);
     let mut round = OfflineRound { victory, difficulty: 1, time_of_day: 0., speed: 1. };
     world.set_standalone_rate(2, 1.);
-    let store = Arc::new(WorldStore::new(world));
+    let store = Rc::new(WorldStore::new(world));
     assert!(advance(&store, Inputs::default()).unwrap().is_none());
     store.update(|world| {
         world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 3, ..world.shared.clock.saved() })

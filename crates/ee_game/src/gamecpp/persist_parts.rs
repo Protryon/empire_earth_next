@@ -56,16 +56,16 @@ struct Roster {
 
 /// A new players chunk: for saving, the world's players (`source`), else for loading (three slots, local
 /// player 0).
-pub(super) fn new_players(source: Option<&'static crate::sim_world::WorldCell>) -> P {
+pub(super) fn new_players(source: Option<(&'static crate::sim_world::WorldCell, &ee_sim::World)>) -> P {
     let p = super::persistent::register(SaveChunk::Players(PlayerChunk {
         roster: std::sync::Mutex::new(Roster {
             players: Vec::new(),
             fields: EePPlayerHelperFields { mLocalPlayerIndex: 0, mMaxPlayers: 3, mIsForLoading: true, mLoaded: false },
         }),
-        source,
+        source: source.map(|(owner, _)| owner),
     }));
-    if let Some(owner) = source {
-        pph_from_world(p, &owner.shared());
+    if let Some((_, sim_world)) = source {
+        pph_from_world(p, sim_world);
     }
     p
 }
@@ -98,7 +98,8 @@ fn verify(ok: bool, line: u32, expression: &CStr) {
 }
 
 /// `EEPPlayerHelper(EEWorld&)`: for saving, the world's existing players, slot count and current player.
-fn pph_from_world(helper: P, shared: &ee_sim::world::game_hooks::SharedWorld) {
+fn pph_from_world(helper: P, sim_world: &ee_sim::World) {
+    let shared = &sim_world.shared;
     let found: Vec<P> = (0..17).map(|i| crate::gamecpp::records::player_at(shared, i)).filter(|&pl| pl != 0).collect();
     let (current, max) = (
         crate::gamecpp::records::world_fields(shared).mCurrentPlayer,

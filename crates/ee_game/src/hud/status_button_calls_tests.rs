@@ -7,7 +7,7 @@ use crate::ui_host::game_cpp::Fake;
 fn a_string_goes_into_the_chat() {
     let mut f = Fake::default();
     chat_string(&mut f, 33);
-    assert_eq!(f.calls(), "sbt_string_clear()\nsbt_string_load(33)\nsbt_chat_add_string()");
+    assert_eq!(f.calls(), "sbt_chat_add_string(33)");
 }
 
 #[test]

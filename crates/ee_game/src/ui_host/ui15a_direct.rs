@@ -144,32 +144,33 @@ pub(crate) fn sound_hot_key_alarm() -> SoundObjectHandle {
 // A distinct menu source for an editable civilization. Player and editor
 // identities refer to aligned allocations and cannot have this key.
 pub(crate) const MENU_CIV: usize = 1;
-static BUILDER_CIV: std::sync::LazyLock<std::sync::Mutex<EeGameCivFields>> = std::sync::LazyLock::new(|| {
-    std::sync::Mutex::new(EeGameCivFields {
+// Only the UI thread sets it and shows its builder.
+thread_local! {
+    static BUILDER_CIV: std::cell::RefCell<EeGameCivFields> = std::cell::RefCell::new(EeGameCivFields {
         mName: ee_sim::wide_text::WideText::new(),
         mNoPointsAdded: true,
         mUnchanged: true,
         ..Default::default()
-    })
-});
+    });
+}
 
 pub(crate) fn read_menu_civ<R>(read: impl FnOnce(&EeGameCivFields) -> R) -> R {
-    read(&BUILDER_CIV.lock().unwrap())
+    BUILDER_CIV.with_borrow(read)
 }
 
 pub(crate) fn civ_clear_upgrades() {
-    BUILDER_CIV.lock().unwrap().mPurchasedUpgrades.clear();
+    BUILDER_CIV.with_borrow_mut(|civ| civ.mPurchasedUpgrades.clear());
 }
 
 pub(crate) fn civ_reset_points() {
-    let mut civ = BUILDER_CIV.lock().unwrap();
-    civ.mAvailablePoints = civ.mMaxPoints;
+    BUILDER_CIV.with_borrow_mut(|civ| civ.mAvailablePoints = civ.mMaxPoints);
 }
 
 pub(crate) fn civ_set_points_and_max(points: i32) {
-    let mut civ = BUILDER_CIV.lock().unwrap();
-    civ.mMaxPoints = points as u32;
-    civ.mAvailablePoints = points as u32;
+    BUILDER_CIV.with_borrow_mut(|civ| {
+        civ.mMaxPoints = points as u32;
+        civ.mAvailablePoints = points as u32;
+    });
 }
 
 pub(crate) fn open_civ_builder() {
@@ -206,10 +207,8 @@ pub(crate) fn server_reset_xfer() {
 /// `static_cast<NESynchronousServer*>(gCommunications)->XferFileToClient(*lobby_file, lobby_header->mChecksum, send_to, *id, false)`.
 pub(crate) fn server_xfer_lobby_file(slot: u8, id: EeScreensShimULongOut) {
     let Some(sv) = net::global().server else { return };
-    // (the lobby's file is still kept as a number in the screens' slots)
-    let file = es_direct::lobby_file();
-    let header = es_direct::lobby_header();
-    let checksum = super::fs_direct::with_header(header, |h| h.read(|f| f.mChecksum));
+    let save = fs_direct::with_lobby_save(|header, file| (file, header.read(|f| f.mChecksum)));
+    let Some((file, checksum)) = save else { return };
     let send_to = crate::gamecpp::session_objs::current_send_to_slot(slot);
     // (a slot that takes no transfer leaves the id as it was)
     if let Ok(out_id) = sv.xfer_file_to_client(file, checksum, send_to) {
@@ -318,10 +317,8 @@ fn copy_intro_media(media: [Vec<u8>; 7]) {
 }
 
 /// `sci->mMediaStrings = header->mMediaStrings`.
-pub(crate) fn intro_media_from_header(header: usize) {
-    let strings =
-        super::fs_direct::with_header(header, |h| h.media(|media| media.each_ref().map(|s| s.bytes().to_vec())));
-    copy_intro_media(strings);
+pub(crate) fn intro_media_from_header(header: &crate::gamecpp::persist_parts::Header) {
+    copy_intro_media(header.media(|media| media.each_ref().map(|s| s.bytes().to_vec())));
 }
 
 /// `gCheatCodes->ParseCheatCode(EEShimText(text), *code, *parameter)`.
@@ -426,25 +423,20 @@ pub(crate) fn options_from_lobby_copy(sim_world: &ee_sim::World) {
     );
 }
 
-pub(crate) fn lobby_header_options(header: usize) -> usize {
-    super::fs_direct::with_header(header, |h| h.options())
-}
-
-/// The save game file as the lobby's loaded file (left as it was when the file is not found).
-pub(crate) fn ll_open_lobby(file: EeScreensShimText, directory: EeScreensShimText) -> ee_base::fs::Result<()> {
-    slots::LOBBY_FILE.set(find_save_game_file(file.bytes(), directory.bytes())?);
-    Ok(())
-}
-
-/// The save game file the start checks; the caller deletes it.
-pub(crate) fn ll_open_check(file: EeScreensShimText, directory: EeScreensShimText) -> ee_base::fs::Result<FileHandle> {
+/// The save game file of a lobby's check.
+pub(crate) fn ll_open(file: EeScreensShimText, directory: EeScreensShimText) -> ee_base::fs::Result<FileHandle> {
     find_save_game_file(file.bytes(), directory.bytes())
 }
 
 /// What keeps a save's players from the lobby's: against the lobby options with `load_type`, or as they are for the
 /// start's check.
-pub(crate) fn ll_problems(header: usize, load_type: Option<u32>, lines: &mut Vec<Vec<u8>>, sim_world: &ee_sim::World) {
-    let (options, players) = super::fs_direct::with_header(header, |h| (h.options(), h.read(|f| f.mNumPlayers)));
+pub(crate) fn ll_problems(
+    header: &crate::gamecpp::persist_parts::Header,
+    load_type: Option<u32>,
+    lines: &mut Vec<Vec<u8>>,
+    sim_world: &ee_sim::World,
+) {
+    let (options, players) = (header.options(), header.read(|f| f.mNumPlayers));
     let mut current = persist_save::Roster::read(r::lobby_options_ptr(&sim_world.shared));
     if let Some(load_type) = load_type {
         current.set_load_type(load_type);
@@ -518,9 +510,9 @@ pub(crate) fn sc_dsu_volume(volume: f32) {
     preload_media::sound_set_volume(slots::DEBUG_SOUND.get(), volume);
 }
 
-/// `EECampaignOf(kScratchPgsCampaign).Load(kScratchPgsFileName, kScratchPgsError, false)`.
-pub(crate) fn tp_pgs_campaign_load(sim_world: &mut ee_sim::World) -> u32 {
-    let name = str_direct::campaign_name();
+/// Loads the campaign named `campaign` as the active one.
+pub(crate) fn tp_pgs_campaign_load(campaign: EeScreensShimText, sim_world: &mut ee_sim::World) -> u32 {
+    let name = str_direct::campaign_file_name(campaign.bytes());
     let err = str_direct::scratch(S::kScratchPgsError);
     crate::campaign::with_error(err, |error| {
         crate::campaign::campaign_load(es_direct::active_campaign(), &name, error, false, sim_world)

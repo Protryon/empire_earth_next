@@ -124,7 +124,7 @@ impl Default for EeGfxEffectArgs<'_> {
 /// effects, the markers' lines), so the containers are cells, each borrowed only between effect calls.
 pub struct EeGfxEffectManager {
     pub(super) graphics: std::sync::Arc<crate::gfx::raster::Graphics>,
-    units: &'static obj::EffectOwner,
+    units: &'static obj::SharedOwner,
     session: Arc<EffectResources>,
     store: Mutex<EffectStore>,
     goals: Mutex<EeGfxGoalMarkers>,
@@ -261,7 +261,7 @@ impl EffectId {
     /// one).
     pub fn new_loaded(
         regions: Option<obj::EffectRegionsId>,
-        units: &'static obj::EffectOwner,
+        units: &'static obj::SharedOwner,
         graphics: std::sync::Arc<crate::gfx::raster::Graphics>,
         kind: EffectKind,
     ) -> Option<EffectId> {
@@ -401,7 +401,7 @@ pub(super) fn goal_move_icon(world: &ee_sim::world::WorldRead<'_>, handle: u32, 
 impl EeGfxEffectManager {
     /// A new manager: no effects, no queued destructions, no markers (`EEEffectManager`'s constructor).
     pub fn new(
-        units: &'static obj::EffectOwner,
+        units: &'static obj::SharedOwner,
         graphics: std::sync::Arc<crate::gfx::raster::Graphics>,
         session: Arc<EffectResources>,
     ) -> EeGfxEffectManager {
@@ -433,7 +433,7 @@ impl EeGfxEffectManager {
     }
 
     /// The effects' units.
-    pub(super) fn units(&self) -> &'static obj::EffectOwner {
+    pub(super) fn units(&self) -> &'static obj::SharedOwner {
         self.units
     }
 
