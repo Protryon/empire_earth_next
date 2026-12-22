@@ -308,7 +308,7 @@ fn collision_push_deadline_round_trips_only_in_new_saves() {
 
 #[test]
 fn the_roll_pack_and_shift_marks_round_trip_only_in_new_saves() {
-    for (minor, kept) in [(295, false), (296, true)] {
+    for (minor, kept) in [(296, false), (297, true)] {
         let input = EeUnitsUnitSaveIn { minor, ..NOW };
         let (_, _, mut cx) = records();
         (cx.mRoll, cx.mIsPacked, cx.mHasShiftQueuedBuild) = (-0.15, true, true);

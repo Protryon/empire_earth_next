@@ -275,7 +275,7 @@ pub fn work<H: GoalHost>(h: &mut H, goal: Option<GoalId>, unit: u64, sim_world: 
     capture.commit(h);
 }
 
-/// `Save`'s part after the base goal's: a has-target flag, then the target's id and the elapsed time, and from 0.296
+/// `Save`'s part after the base goal's: a has-target flag, then the target's id and the elapsed time, and from 0.297
 /// the location; the first error.
 pub(super) fn save_patient<H: GoalHost>(
     h: &mut H,
@@ -298,7 +298,7 @@ pub(super) fn save_patient<H: GoalHost>(
 }
 
 /// `Load`'s part after the base goal's: the has-target flag, then the target's saved id and the elapsed time, and from
-/// 0.296 the location; a failed read keeps what was read before it; the first error.
+/// 0.297 the location; a failed read keeps what was read before it; the first error.
 pub(super) fn load_patient<H: GoalHost>(
     h: &mut H,
     goal: Option<GoalId>,

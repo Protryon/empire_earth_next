@@ -48745,3 +48745,18 @@ first, its stack walk can fault again before ASan can resolve the original acces
   must write the unit's id to find the unit again, and the load kept that id in the calamity, where the out-of-synch
   checksum counts it. The load now clears it for these kinds. A field that a save fills in for its own use must not
   reach the loaded world.
+
+## A unit's own technology is not always the one that makes it (2026-12-22)
+
+- A mod's trait can put a unit in the place of another: the old unit's technology then makes the new unit. Code that
+  went from a class to `mTechnology` to the player's tree found the new unit's own technology, which is hidden. The
+  computer players lost the unit from their list without any error, and four whole games looked healthy.
+- Ask `World::technology_of(player, class)` whenever the answer is about what a player can make. The class's own
+  `mTechnology` is right only for the technology's kind and price.
+- What showed it was a test mod that replaces a unit the computers train in every game, not the mod that was the goal:
+  its units are rare enough that none in four games proved nothing.
+
+## A new string without a key takes a game string's number (2026-12-22)
+
+- Strings are found by key, and a mod's new ones get numbers after the last keyed one. Four of the game's own strings
+  had no key, so a mod's first strings would have replaced them. Every string has a key now.
