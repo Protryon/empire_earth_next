@@ -575,7 +575,7 @@ impl CameraHost for CameraIoHost<'_> {
             |world, unit| Some(world.units().get(unit.unit.mComplexUnit?)?.complex.mVelocity),
             sim_world,
         )?;
-        (!sim_world.world_record.mInCinematic).then(|| velocity * sim_world.rts_record.mGameSpeed)
+        (!sim_world.world_record.mInCinematic).then_some(velocity * sim_world.rts_record.mGameSpeed)
     }
     fn hidden(&mut self, id: u32, sim_world: &ee_sim::World) -> bool {
         let Some((unit, owner)) = self.read_active(
