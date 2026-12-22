@@ -2,20 +2,17 @@
 #[cfg(not(test))]
 use super::{calamity_class::ClassSnapshot, calamity_record::EeCalamityLinks};
 use crate::units::{cu_inline, pm, pm_flight, step::UnitStep};
-use ee_base::{
-    math::{
-        types::{Ge3DPoint, GeOrientation, GeTransformation, GeVector},
-        um::{um_arctan2, um_cos},
-    },
-    random::RandomStream,
+use ee_base::math::{
+    types::{Ge3DPoint, GeOrientation, GeTransformation, GeVector},
+    um::{um_arctan2, um_cos},
 };
 
 /// The original launch pitch is exactly minus 707 milliradians.
 const PITCH: f32 = -707. / 1000.;
 
-fn trajectory(at: Ge3DPoint, radius: f32, random: &RandomStream) -> (Ge3DPoint, Ge3DPoint) {
-    let dx = (0.5 - random.generate()) * radius;
-    let dy = (0.5 - random.generate()) * radius;
+fn trajectory(at: Ge3DPoint, radius: f32, world: &mut crate::World) -> (Ge3DPoint, Ge3DPoint) {
+    let dx = (0.5 - world.draw()) * radius;
+    let dy = (0.5 - world.draw()) * radius;
     // The seven-tile offset is added before the jitter on the launch tile.
     let start = Ge3DPoint::new(at.x + dx, dy + (at.y + 7.), at.z + 7.);
     let goal = Ge3DPoint::new(start.x, at.y + dy, at.z);
@@ -52,11 +49,10 @@ pub(super) fn launch(
     owner: &dyn crate::world::game_hooks::GameWorld,
     class: &ClassSnapshot,
     links: &EeCalamityLinks,
-    random: &RandomStream,
     sim_world: &mut crate::World,
 ) {
     // Both draws precede class lookup, creation and all effect callbacks.
-    let (start, goal) = trajectory(links.mTargetLocation, class.radius, random);
+    let (start, goal) = trajectory(links.mTargetLocation, class.radius, sim_world);
     #[cfg(not(test))]
     spawn(owner, class.unit_class, links.mCasterUnit as u64, start, goal, sim_world);
 }
@@ -92,10 +88,10 @@ mod tests {
     use super::*;
     #[test]
     fn launch_draws_x_then_y_and_rounds_the_launch_and_goal_y_separately() {
-        let random = RandomStream::default();
-        random.set_seed(10);
-        let (start, goal) = trajectory(Ge3DPoint::new(20., 3.125, 2.), 11., &random);
-        assert_eq!(random.seed(), 1_107_533_524);
+        let mut world = crate::World::new();
+        world.restore_gameplay_seed(10);
+        let (start, goal) = trajectory(Ge3DPoint::new(20., 3.125, 2.), 11., &mut world);
+        assert_eq!(world.gameplay_seed(), 1_107_533_524);
         assert_eq!(start, Ge3DPoint::new(25.476072, 9.951909, 9.));
         assert_eq!(goal, Ge3DPoint::new(start.x, 2.9519095, 2.));
         assert_ne!(start.y, goal.y + 7.);

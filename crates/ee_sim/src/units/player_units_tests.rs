@@ -704,12 +704,12 @@ fn the_slavery_power_makes_a_citizen_every_interval() {
     assert!(FreeUnitPower::Tick.advance(&mut world, player).is_none());
     assert_eq!(world.player_by_handle(player).unwrap().saved.mFreeUnitCounter, 1);
     use std::ops::ControlFlow::{Break, Continue};
-    let seed = world.shared.random.seed();
+    let seed = world.gameplay_seed();
     let mut phase = FreeUnitPower::Tick;
     for (producer, draw, made) in [(capitol.1, 0.7, TYPE_CITIZEN), (center.1, 0.2, TYPE_FEMALE_CITIZEN)] {
         let Some(Continue(cursor)) = phase.advance(&mut world, player) else { panic!("missing draw") };
         assert_eq!(cursor.previous, producer);
-        assert_eq!(world.shared.random.seed(), seed);
+        assert_eq!(world.gameplay_seed(), seed);
         let Some(Break(FreeUnitAction::Produce(cursor, order))) =
             FreeUnitPower::Drawn(cursor, draw).advance(&mut world, player)
         else {

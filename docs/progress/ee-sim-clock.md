@@ -81,6 +81,9 @@ and partial-load tests in game `physics.rs`, and the reentrant draw tests in
 
 ## Gameplay RNG ownership
 
+**Done 2026-12-22**: the generator is a private field of World and `SharedWorld.random` is gone
+(sim-no-locks.md, "The random stream"). What follows is the plan and its state before that.
+
 The gameplay generator still lives behind `SharedWorld.random`, an
 `Arc<RandomStream>` with a mutex in `ee_base/src/random/mod.rs`. A retained
 session, a path query or a media setup can still advance the canonical

@@ -1562,7 +1562,6 @@ pub(super) fn lua_place(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let admitted = crate::ai::lua_host::debit(l, cost);
     let found = {
         let command = s.command();
-        let random = command.script.as_ref().map(|script| script.resources().random.as_ref());
         command.execute(|world: &mut crate::World| {
             // The script keeps the submitted IDs even if its budget runs out.
             let st = world.ai_units_states_mut().get_mut(s.ctx).expect("live UnitsState");
@@ -1579,7 +1578,7 @@ pub(super) fn lua_place(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                 site: site - 1,
                 units,
             };
-            Some(crate::cp::place_game::search_site(world, me_handle.0, request, random))
+            Some(crate::cp::place_game::search_site(world, me_handle.0, request))
         })
     };
     if !admitted {

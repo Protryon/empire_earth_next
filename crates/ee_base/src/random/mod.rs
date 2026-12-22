@@ -97,134 +97,27 @@ impl LcgRandom {
     }
 }
 
-use std::sync::{Arc, Mutex};
-
-/// A single game-owned stream. Save/load and every draw use the same state.
-/// Tracing is specific to this stream and never intercepts other generators.
-#[derive(Default)]
+/// One game's gameplay stream. The World that owns it makes every draw and saves its seed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RandomStream {
-    state: Mutex<StreamState>,
-}
-
-mod trace;
-pub use trace::{DrawTrace, PublishedTime, UnitTrace};
-
-#[cfg(any(test, feature = "test-rng"))]
-type Observer = Arc<dyn Fn(&RandomStream, u32, &mut dyn std::any::Any) + Send + Sync>;
-/// A test observer of every draw: the stream and the seed it drew.
-#[cfg(any(test, feature = "test-rng"))]
-pub type TraceObserver = Arc<dyn Fn(&RandomStream, u32) + Send + Sync>;
-
-#[derive(Default)]
-struct StreamState {
     generator: LcgRandom,
-    trace: Option<Arc<Mutex<DrawTrace>>>,
-    #[cfg(any(test, feature = "test-rng"))]
-    observer: Option<Observer>,
-}
-
-impl std::fmt::Debug for RandomStream {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("RandomStream").field("seed", &self.seed()).finish_non_exhaustive()
-    }
 }
 
 impl RandomStream {
     pub fn seed(&self) -> u32 {
-        self.state.lock().unwrap_or_else(|e| e.into_inner()).generator.seed
+        self.generator.seed
     }
 
-    pub fn set_seed(&self, seed: u32) {
-        self.state.lock().unwrap_or_else(|e| e.into_inner()).generator.seed = seed;
+    /// Installs the raw word, zero included.
+    pub fn set_seed(&mut self, seed: u32) {
+        self.generator.seed = seed;
     }
 
-    /// Acquire once per sweep. A disabled trace costs no per-unit synchronization.
-    pub fn trace_units(&self) -> Option<UnitTrace> {
-        let trace = self.state.lock().unwrap_or_else(|e| e.into_inner()).trace.clone()?;
-        Some(UnitTrace::enter(trace))
+    pub fn generate(&mut self) -> f32 {
+        self.generator.generate()
     }
 
-    pub fn set_draw_trace(&self, trace: Option<DrawTrace>) {
-        let next = trace.map(|t| Arc::new(Mutex::new(t)));
-        let old = {
-            let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            std::mem::replace(&mut state.trace, next)
-        };
-        drop(old);
-    }
-
-    #[cfg(any(test, feature = "test-rng"))]
-    pub fn set_trace(&self, observer: Option<TraceObserver>) {
-        self.replace_observer(
-            observer.map(|f| Arc::new(move |s: &RandomStream, seed, _: &mut dyn std::any::Any| f(s, seed)) as Observer),
-        );
-    }
-
-    /// A test observer can edit the caller's context without acquiring a second borrow.
-    #[cfg(any(test, feature = "test-rng"))]
-    pub fn set_trace_in<T: 'static>(&self, f: impl Fn(&RandomStream, u32, &mut T) + Send + Sync + 'static) {
-        self.replace_observer(Some(Arc::new(move |s, seed, context| {
-            f(s, seed, context.downcast_mut().expect("draw context"))
-        })));
-    }
-
-    #[cfg(any(test, feature = "test-rng"))]
-    fn replace_observer(&self, observer: Option<Observer>) {
-        let old = {
-            let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            std::mem::replace(&mut state.observer, observer)
-        };
-        drop(old);
-    }
-
-    /// Advance under an existing simulation borrow only when no draw can
-    /// invoke a guest or record trace output. Checking and stepping together
-    /// keeps a concurrent trace installation on one side of the draw.
-    /// A refused draw leaves the seed untouched. The caller must release
-    /// its borrow before retrying with [Self::generate].
-    #[must_use]
-    pub fn try_unobserved_draw(&self) -> Option<f32> {
-        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        if state.trace.is_some() {
-            return None;
-        }
-        #[cfg(any(test, feature = "test-rng"))]
-        if state.observer.is_some() {
-            return None;
-        }
-        Some(state.generator.generate())
-    }
-
-    /// Commit one step while the caller owns its simulation state. Deliver
-    /// diagnostics after releasing the simulation borrow and before allowing
-    /// the next step. The observer is the one installed at draw time.
-    pub fn begin_draw(&self) -> (f32, DrawNotice<'_>) {
-        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        let draw = state.generator.generate();
-        let notice = DrawNotice {
-            stream: self,
-            seed: state.generator.seed,
-            trace: state.trace.clone(),
-            #[cfg(any(test, feature = "test-rng"))]
-            observer: state.observer.clone(),
-        };
-        (draw, notice)
-    }
-
-    /// Run a draw observer against the caller's current simulation state.
-    pub fn generate_in(&self, context: &mut dyn std::any::Any) -> f32 {
-        let (draw, notice) = self.begin_draw();
-        notice.deliver_in(context);
-        draw
-    }
-
-    pub fn generate(&self) -> f32 {
-        let (draw, notice) = self.begin_draw();
-        notice.deliver();
-        draw
-    }
-
-    pub fn generate_int(&self, min: i32, max: i32) -> i32 {
+    pub fn generate_int(&mut self, min: i32, max: i32) -> i32 {
         Self::integer_from_draw(self.generate(), min, max)
     }
 
@@ -238,52 +131,6 @@ impl RandomStream {
             max
         } else {
             result
-        }
-    }
-}
-
-/// The diagnostics for one already committed step. Delivery may reenter
-/// the owning simulation, replace the active trace, or trigger another draw.
-#[must_use = "deliver draw diagnostics after releasing the simulation borrow"]
-pub struct DrawNotice<'a> {
-    stream: &'a RandomStream,
-    seed: u32,
-    trace: Option<Arc<Mutex<DrawTrace>>>,
-    #[cfg(any(test, feature = "test-rng"))]
-    observer: Option<Observer>,
-}
-
-impl DrawNotice<'_> {
-    /// Only an observer can enter the simulation again. A file trace
-    /// writes the recorded seed and cannot replace the active session.
-    pub fn may_reenter(&self) -> bool {
-        #[cfg(any(test, feature = "test-rng"))]
-        {
-            self.observer.is_some()
-        }
-        #[cfg(not(any(test, feature = "test-rng")))]
-        {
-            false
-        }
-    }
-
-    pub fn deliver(self) {
-        self.deliver_in(&mut ());
-    }
-    pub fn deliver_in(self, _context: &mut dyn std::any::Any) {
-        if let Some(trace) = self.trace {
-            let active = trace.lock().unwrap_or_else(|e| e.into_inner()).record(self.seed);
-            if !active {
-                // Replacing a trace while the file was open must not cancel its successor.
-                let mut state = self.stream.state.lock().unwrap_or_else(|e| e.into_inner());
-                if state.trace.as_ref().is_some_and(|t| Arc::ptr_eq(t, &trace)) {
-                    state.trace = None;
-                }
-            }
-        }
-        #[cfg(any(test, feature = "test-rng"))]
-        if let Some(observer) = self.observer {
-            observer(self.stream, self.seed, _context);
         }
     }
 }
@@ -376,65 +223,8 @@ mod tests {
     }
 
     #[test]
-    fn a_borrowed_draw_defers_traced_steps_without_changing_the_series() {
-        let stream = RandomStream::default();
-        let mut expected = LcgRandom::default();
-        assert_eq!(stream.try_unobserved_draw(), Some(expected.generate()));
-        stream.set_trace(Some(Arc::new(|source, seed| {
-            assert_eq!(source.seed(), seed);
-            source.set_trace(None);
-        })));
-        assert_eq!(stream.try_unobserved_draw(), None);
-        assert_eq!(stream.seed(), expected.seed);
-        assert_eq!(stream.generate(), expected.generate());
-        assert_eq!(stream.try_unobserved_draw(), Some(expected.generate()));
-
-        let clock = Arc::new(PublishedTime::default());
-        stream.set_draw_trace(Some(DrawTrace::new(Default::default(), 0, &clock)));
-        assert_eq!(stream.try_unobserved_draw(), None);
-        assert_eq!(stream.seed(), expected.seed);
-        stream.set_draw_trace(None);
-        assert_eq!(stream.try_unobserved_draw(), Some(expected.generate()));
-        assert_eq!(stream.seed(), expected.seed);
-    }
-
-    #[test]
-    fn deferred_diagnostics_keep_the_observer_chosen_at_draw_time() {
-        let stream = RandomStream::default();
-        let mut expected = LcgRandom::default();
-        stream.set_trace(Some(Arc::new(|source, seed| {
-            assert_eq!(source.seed(), seed);
-            source.set_seed(0);
-        })));
-        let (draw, notice) = stream.begin_draw();
-        assert!(notice.may_reenter());
-        assert_eq!(draw, expected.generate());
-        assert_eq!(stream.seed(), expected.seed);
-        stream.set_trace(Some(Arc::new(|_, _| panic!("replacement observed an earlier draw"))));
-        notice.deliver();
-        assert_eq!(stream.seed(), 0);
-    }
-
-    #[test]
-    fn trace_can_disable_itself_after_observing_the_advanced_seed() {
-        let seen = Arc::new(Mutex::new(None));
-        let seen_by_trace = seen.clone();
-        let stream = RandomStream::default();
-        stream.set_trace(Some(Arc::new(move |source, seed| {
-            assert_eq!(source.seed(), seed);
-            *seen_by_trace.lock().unwrap() = Some(seed);
-            source.set_trace(None);
-        })));
-        stream.generate();
-        let first = stream.seed();
-        stream.generate();
-        assert_ne!(stream.seed(), first);
-        assert_eq!(*seen.lock().unwrap(), Some(first));
-    }
-
-    #[test]
     fn session_seed_restore_preserves_both_draw_forms_including_zero() {
-        let stream = RandomStream::default();
+        let mut stream = RandomStream::default();
         let other = RandomStream::default();
         let mut expected = LcgRandom { seed: 0, ..Default::default() };
         stream.set_seed(0);
@@ -451,7 +241,7 @@ mod tests {
 
     #[test]
     fn physics_integer_draw_uses_the_engine_conversion_at_the_signed_boundary() {
-        let stream = RandomStream::default();
+        let mut stream = RandomStream::default();
         // A value rounded to 2^31 wraps on the engine's lrintf path.
         let near_limit = i32::MAX - 1;
         assert_eq!(stream.generate_int(near_limit, near_limit), i32::MIN);

@@ -85,7 +85,7 @@ impl CaptureWorld for Table {
         }
     }
 
-    fn seed(&mut self) -> u32 {
+    fn seed(&mut self, _: &crate::World) -> u32 {
         self.seed
     }
     fn scene(&mut self) -> CaptureScene {
@@ -386,10 +386,10 @@ fn every_120th_round_records_the_saves_too() {
         world.scenario_mut().next_capture_round();
     }
     world.scenario_mut().manager_mut(mid).unwrap().fields.mTime = 2.5;
-    world.shared.random.set_seed(71);
+    world.restore_gameplay_seed(71);
     let first = round_in(&mut world, &mut files, mid, None, (0, 0));
     world.scenario_mut().manager_mut(mid).unwrap().fields.mTime = 3.5;
-    world.shared.random.set_seed(72);
+    world.restore_gameplay_seed(72);
     let mut second = round_in(&mut world, &mut files, mid, None, (0, 0));
     world.scenario_mut().remove_manager(mid);
     second.trigger = Some(Record::payload(tag(b"SMTE")));
@@ -803,7 +803,7 @@ fn capture_releases_effect_reads_before_pending_saves_and_commits_in_order() {
         (manager, pending)
     });
     let mut table = Table { manager: manager.to_raw(), seed: 91, ..Default::default() };
-    tokens(&mut table, b"raw", b"text", 7);
+    tokens(&mut table, b"raw", b"text", 7, &crate::World::new());
     crate::scenario::world_views::fixture_scene(None)
         .owner()
         .update(|sim_world| effect(&mut table, pending.to_raw(), false, 8, (0, 0), sim_world));

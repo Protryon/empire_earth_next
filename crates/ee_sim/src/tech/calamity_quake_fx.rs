@@ -51,11 +51,7 @@ pub(super) fn travel(step: &mut DisasterStep<'_>, from: Option<Ge3DPoint>, sim_w
     }
 }
 
-pub(super) fn cracks(
-    step: &mut DisasterStep<'_>,
-    random: &ee_base::random::RandomStream,
-    sim_world: &mut crate::World,
-) {
+pub(super) fn cracks(step: &mut DisasterStep<'_>, sim_world: &mut crate::World) {
     if step.capture {
         OrderObservation::Cracks.emit(step.owner, sim_world);
     }
@@ -68,8 +64,8 @@ pub(super) fn cracks(
     // Each angle rotates the previous transform. Keep the radial draw
     // before the angular one, and deliver the crack before the next pair.
     for _ in 0..count {
-        let radius = random.generate() - 0.5 + step.class.radius;
-        let yaw = (random.generate() * 0.5 - 0.25) * spacing + spacing;
+        let radius = sim_world.draw() - 0.5 + step.class.radius;
+        let yaw = (sim_world.draw() * 0.5 - 0.25) * spacing + spacing;
         transform.rotate(yaw, 0., 0.);
         let offset = transform.apply_vector(GeVector::new(0., radius, 0.));
         let to = Ge3DPoint::new(from.x + offset.x, offset.y + from.y, 0.);
@@ -80,12 +76,7 @@ pub(super) fn cracks(
     }
 }
 
-pub(super) fn camera(
-    step: &mut DisasterStep<'_>,
-    seconds: f32,
-    random: &ee_base::random::RandomStream,
-    sim_world: &mut crate::World,
-) {
+pub(super) fn camera(step: &mut DisasterStep<'_>, seconds: f32, sim_world: &mut crate::World) {
     let class = step.class;
     let (volume, minimum) = if step.fields.mBoolPlaceHolder1 {
         (class.quake_quake_volume, class.quake_quake_minimum_factor)
@@ -97,7 +88,7 @@ pub(super) fn camera(
     let mut timer = step.fields.mFloatPlaceHolder1 + seconds;
     let shake = if timer > class.quake_shake_interval {
         timer -= class.quake_shake_interval;
-        let value = random.generate();
+        let value = sim_world.draw();
         if step.capture {
             OrderObservation::RandomGenerate(value).emit(step.owner, sim_world);
         }
@@ -230,17 +221,16 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let store = WorldStore::new(World::new());
         let class = ClassSnapshot { crack_count: 3, quake_shake_interval: 0.5, ..Default::default() };
-        let stream = ee_base::random::RandomStream::default();
         let mut step = DisasterStep::fixture(&store, &class, CalamityHead::empty().links);
-        let random = ee_base::random::RandomStream::default();
+        let mut random = ee_base::random::RandomStream::default();
         random.set_seed(17);
-        stream.set_seed(17);
-        cracks(&mut step, &stream, sim_world);
-        camera(&mut step, 1., &stream, sim_world);
+        sim_world.restore_gameplay_seed(17);
+        cracks(&mut step, sim_world);
+        camera(&mut step, 1., sim_world);
         for _ in 0..7 {
             random.generate();
         }
-        assert_eq!(stream.seed(), random.seed());
+        assert_eq!(sim_world.gameplay_seed(), random.seed());
         assert!(store.update(World::take_outputs).is_none());
     }
 
@@ -264,17 +254,16 @@ mod tests {
         let from = Ge3DPoint::new(8., 6., 1.);
         let mut links = CalamityHead::empty().links;
         links.mTargetLocation = from;
-        let stream = ee_base::random::RandomStream::default();
         let mut step = DisasterStep::fixture(&scene, &class, links);
         step.capture = true;
-        stream.set_seed(361);
-        let random = ee_base::random::RandomStream::default();
+        sim_world.restore_gameplay_seed(361);
+        let mut random = ee_base::random::RandomStream::default();
         random.set_seed(361);
-        camera(&mut step, 0.5, &stream, sim_world);
-        assert_eq!(stream.seed(), 361);
-        cracks(&mut step, &stream, sim_world);
+        camera(&mut step, 0.5, sim_world);
+        assert_eq!(sim_world.gameplay_seed(), 361);
+        cracks(&mut step, sim_world);
         step.fields.mBoolPlaceHolder1 = true;
-        camera(&mut step, 1., &stream, sim_world);
+        camera(&mut step, 1., sim_world);
         assert_eq!(step.fields.mFloatPlaceHolder1, 1.);
         let mut rotation = GeTransformation::IDENTITY;
         let mut crack = || {
@@ -286,7 +275,7 @@ mod tests {
         let first = crack();
         let second = crack();
         let value = random.generate();
-        assert_eq!(stream.seed(), random.seed());
+        assert_eq!(sim_world.gameplay_seed(), random.seed());
         let camera_output = |volume, minimum, shake| {
             Output::OrderMedia(OrderMedia::QuakeCamera { handle: step.handle, volume, minimum, falloff: 0.5, shake })
         };

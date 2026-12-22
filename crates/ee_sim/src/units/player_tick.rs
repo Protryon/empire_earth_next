@@ -541,7 +541,8 @@ mod sweep {
         /// The unit whose class update is running, kept the same way.
         class: Option<(u32, Sequence)>,
         recording: &'a Recording,
-        trace: Option<ee_base::random::UnitTrace>,
+        /// The unit the draws before this sweep were for.
+        outer_label: Option<u32>,
         work: Option<Work>,
         resume: Resume,
     }
@@ -558,7 +559,7 @@ mod sweep {
             let sweep = self.sweep;
             assert!(std::ptr::eq(sweep.recording, world.shared.recording.as_ref()), "foreign unit recording");
             if matches!(sweep.resume, Resume::Player(PlayerResume::Start)) {
-                sweep.trace = world.shared.random.trace_units();
+                sweep.outer_label = Some(world.draw_label());
             }
             match std::mem::replace(&mut sweep.resume, Resume::NextUnit) {
                 Resume::Player(state) => {
@@ -590,9 +591,7 @@ mod sweep {
             // begin AI while the world that resolved this slot is still borrowed.
             sweep.work = Some(match turn {
                 UnitTurn::Ai if !world.has_outputs() => {
-                    if let Some(trace) = &sweep.trace {
-                        trace.set_unit(id);
-                    }
+                    world.label_draws(id);
                     sweep.ai.insert(ActiveAi::begin(id, unit)).advance(world, None)
                 }
                 _ => Work::Unit(id, unit, turn),
@@ -610,7 +609,7 @@ mod sweep {
                 class: None,
                 resume: Resume::NextUnit,
                 recording,
-                trace: None,
+                outer_label: None,
                 work: Some(Work::Begin),
             }
         }
@@ -618,16 +617,26 @@ mod sweep {
         /// Release the arena before every callback, including between a
         /// condition and the next evaluation of the live script.
         pub fn run(&mut self, owner: &dyn GameWorld, sim_world: &mut crate::World) -> Option<UnitPhase<'_, 'a>> {
-            self.resume = match self.work.take()? {
+            let Some(resume) = self.next_resume(owner, sim_world) else {
+                // A callback can run a sweep of its own inside another unit's turn.
+                if let Some(label) = self.outer_label.take() {
+                    sim_world.label_draws(label);
+                }
+                return None;
+            };
+            self.resume = resume;
+            Some(UnitPhase { sweep: self })
+        }
+
+        fn next_resume(&mut self, owner: &dyn GameWorld, sim_world: &mut crate::World) -> Option<Resume> {
+            Some(match self.work.take()? {
                 Work::Begin => Resume::Player(PlayerResume::Start),
                 Work::Player(player, action) => {
                     let tick = self.players.as_ref().expect("a started sweep").tick;
                     Resume::Player(tick.run_action(owner, player, *action, sim_world))
                 }
                 Work::Unit(id, unit, turn) => {
-                    if let Some(trace) = &self.trace {
-                        trace.set_unit(if unit.handle == 0 { 0 } else { id });
-                    }
+                    sim_world.label_draws(if unit.handle == 0 { 0 } else { id });
                     match turn {
                         UnitTurn::Ai => {
                             self.ai = Some(ActiveAi::begin(id, unit));
@@ -652,8 +661,7 @@ mod sweep {
                         }
                     }
                 }
-            };
-            Some(UnitPhase { sweep: self })
+            })
         }
 
         fn start_class(
@@ -677,8 +685,7 @@ mod sweep {
 
         /// Sample the admitted tick after the final unit callback. A staged
         /// session may have saved ticks even before publishing its clock.
-        pub fn finish(mut self, ticks: u32) -> Result<(), crate::app::capture::Divergence> {
-            drop(self.trace.take());
+        pub fn finish(self, ticks: u32) -> Result<(), crate::app::capture::Divergence> {
             notes::ee_units_note_step_commit(ticks, self.recording);
             Ok(())
         }

@@ -447,7 +447,7 @@ pub fn named_civilization(name: &str) -> Option<&'static [u8]> {
 
 /// `ChooseCivilization`'s pick: a random fitting civilization (None: none, or no epoch).
 pub fn choose_civilization(
-    random: &ee_base::random::RandomStream,
+    world: &mut crate::World,
     era: Option<Era>,
     waterless: bool,
     space: bool,
@@ -456,7 +456,7 @@ pub fn choose_civilization(
     if list.is_empty() {
         return None;
     }
-    let index = random.generate_int(0, list.len() as i32 - 1);
+    let index = world.draw_int(0, list.len() as i32 - 1);
     let bytes = CP_CIVILIZATIONS[list[index as usize]].as_bytes();
     Some(bytes.strip_suffix(&[0]).unwrap_or(bytes))
 }

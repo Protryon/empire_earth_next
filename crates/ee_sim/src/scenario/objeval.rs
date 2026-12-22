@@ -351,7 +351,7 @@ fn area_or_near(id: i32, fields: &EeScenarioObjectFields) -> Option<Boundary> {
 pub(super) trait ObjectHost: Host {
     #[cfg(test)]
     fn advance(&mut self, scan: &mut Scan, resume: Resume, sim_world: &crate::World) -> Boundary;
-    fn shuffle(&mut self, items: &mut [u32]);
+    fn shuffle(&mut self, items: &mut [u32], sim_world: &mut crate::World);
 }
 
 #[cfg(test)]
@@ -400,7 +400,7 @@ impl Boundary {
                 Resume::Near(near)
             }
             Boundary::Shuffle(mut items) => {
-                h.shuffle(&mut items);
+                h.shuffle(&mut items, sim_world);
                 Resume::Shuffled(items)
             }
         })
@@ -532,7 +532,7 @@ mod tests {
         fn advance(&mut self, scan: &mut Scan, resume: Resume, _sim_world: &crate::World) -> Boundary {
             scan.advance(self, resume)
         }
-        fn shuffle(&mut self, items: &mut [u32]) {
+        fn shuffle(&mut self, items: &mut [u32], _: &mut crate::World) {
             items.reverse();
             self.log.push("shuffle".into());
         }

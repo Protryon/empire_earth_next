@@ -285,6 +285,109 @@ See the [scores](classic_range_reserve.csv),
 [payments](classic_range_reserve_spend.csv) and
 [building losses](classic_range_reserve_losses.csv).
 
+## Mining for the upgrade
+
+We tested whether stone miners should see the unpaid range quote
+alongside the construction requests. Once a completed tower can
+order range, include its quote once in the first level of resource
+demand. Refresh it every five seconds and remove it as soon as the
+player can pay or the order ceases to be available. Construction
+can still spend the stone.
+
+The first comparison uses `bulwark` against `quarry`. Both buy
+range. The first eight maps were selected in two groups, 585,
+590, 593, 597 then 584, 587, 591, 599. The table includes all 16.
+On the second set both opponents have the range rule and the
+tested seat also has the boat retreat in both games. There we
+compare `breakwater` against `rangejobs`. Each column uses
+the last common sample for its own pairs. This matters when
+one policy ends a game much earlier.
+
+| 16 Low starts per set | 584–599 base | Add demand | 600–615 base | Add demand |
+| --- | ---: | ---: | ---: | ---: |
+| Wins, losses, time limits | 0, 1, 15 | 1, 0, 15 | 3, 1, 12 | 3, 1, 12 |
+| Copper, Bronze, Dark, Middle | 15, 15, 12, 10 | 16, 16, 15, 12 | 16, 14, 10, 9 | 16, 14, 12, 8 |
+| Tower kills, of which at least five tiles | 679, 252 | 769, 292 | 604, 212 | 831, 289 |
+| Land losses, of which combat | 1,121, 800 | 1,144, 818 | 1,074, 772 | 1,276, 956 |
+| Boats lost | 158 | 124 | 179 | 247 |
+| Military losses | 2,807 | 3,099 | 2,693 | 2,732 |
+| Buildings lost | 854 | 934 | 845 | 1,043 |
+| Workers, army | 1,913, 749 | 1,974, 476 | 2,127, 854 | 2,199, 618 |
+| Enemy army | 730 | 674 | 563 | 838 |
+| Stone deposited | 111,018 | 117,119 | 99,771 | 94,188 |
+| All deposits | 1,509,673 | 1,531,748 | 1,531,208 | 1,482,015 |
+| Enemy deposits | 1,664,174 | 1,628,600 | 1,428,599 | 1,517,478 |
+| Military exchange | +22,330 | +395 | +22,065 | +17,825 |
+
+All 64 tested seats paid once, recorded the correct stone debit
+and gained range. On 584–599 the extra demand brought 13 purchases
+forward, with a mean gain of 146 seconds across the set. It turned
+the loss on 586 into a time limit and the time limit on 592 into a
+win. Among 15 pairs reaching Bronze by the common cutoff the mean
+gain was 95 seconds. On 589 alone the player finished with 133
+fewer soldiers.
+
+On 600–615 ten purchases moved forward, five moved back and one
+was unchanged. The mean gain was 310 seconds and the median was
+190. The win moved from 607 to 615. Of 13 pairs reaching Bronze by
+their shared cutoff, seven were faster but the mean was 106 seconds
+slower. On 607 control reached Bronze three seconds after the shared
+sample just before winning. Counting the rest of that game would
+mix intervals of different lengths.
+
+The earlier upgrade and extra tower kills are real. The army and
+military exchange fell in both tests. On the newer maps the enemy
+also collected 88,879 more resources and the AI lost 184 more
+land workers in combat. Keep the regular purchase rule. Adding a
+request for miners every time the quote is unaffordable changes
+too much else in the economy.
+
+See [first set](classic_range_funding.csv),
+[payments](classic_range_funding_spend.csv),
+[range](classic_range_funding_coverage.csv),
+[fresh set](classic_range_jobs.csv),
+[payments](classic_range_jobs_spend.csv) and
+[range](classic_range_jobs_coverage.csv).
+
+## Second hospitals and universities
+
+Both players had range in the 16 new Low pairs. Three of the
+32 seats in the control games had more than one hospital or
+university standing before buying range. All three were in
+the opposite seat to the one tested for mining. We replayed
+them from Prehistory with the new boat response on both sides.
+In the test seat `campus` limits the desired count to one of
+each while a completed tower is waiting for payment. It allows
+the first of each, does not cancel orders and does not change
+mining demand. The other buildings can still consume stone.
+
+On 600 the third tower left 15 stone at 27:04. The player reached
+169 by 42:40 and put 40 into another house. Before paying the 175
+for range it spent 300 on the second and third hospitals and
+universities. With the new limit the fourth tower started at 66:18
+instead of 68:42, costing 175 stone. The range improvement itself
+came only 40 seconds earlier.
+
+| Seed and seat | Range order, base → test | Bronze, base → test | Change in land losses | Military losses | Buildings lost | Deposits |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 600, P2 | 72:30 → 71:50 | 88:49 → 141:23 | +58 | +55 | +37 | −7,050 |
+| 605, P1 | 67:00 → 60:40 | 108:52 → 89:50 | −81 | +30 | +27 | +5,120 |
+| 609, P1 | 51:05 → 53:55 | 73:19 → 73:22 | −2 | +10 | +2 | +7,901 |
+
+On 609 the first hospital took the place of a second university.
+The test player won both games, 12:28 sooner under the limit.
+The other two pairs reached their time limits. Across these
+three selected games land losses fell by 25, deposits rose by
+5,971 and the military exchange improved by 3,010. These results
+also include 95 more military deaths, 66 more building losses
+and one town that nearly missed Bronze. Leave the limit as an
+experiment. Neither delaying duplicate buildings nor assigning
+more stone miners guarantees earlier payment.
+
+See the [three pairs](classic_range_campus.csv),
+[spending](classic_range_campus_spend.csv) and
+[completed upgrades](classic_range_campus_coverage.csv).
+
 ## Replay checks
 
 Fifteen of the 16 original range games replayed from minute 60.
@@ -422,3 +525,42 @@ and replace `bulwark` and `foundation` with `erarange` and `eraspace`
 respectively. Use `1620000` on the High playtest map. Set the
 environment variable before launching any games so the spending
 and deposit reports are available.
+
+For the mining comparison use the `75a3235a9b` simulator
+for both `run_tower_game` calls, including seed 595. These pairs
+start fresh with no continuation. For the next set use the
+[coast setup](CLASSIC_COASTAL_DEFENSE.md#reproduction) with
+`f1ac24a243`, and repeat `run_coast rangejobs "$seed"` on 600–615.
+On 600 set the optional save time to `1806000` to verify reloading
+while the upgrade is still outstanding. It matched 8,425 checks.
+
+```bash
+score_mining() {
+    local folder=$1 before=$2 tag=$3 out=$4 seed
+    shift 4
+    local -a args=(--label "$tag" --module civ.lua --module econ.lua)
+    for seed in "$@"; do
+        args+=(--pair "$folder/$before/$seed" "$folder/$tag/$seed")
+    done
+    python3 -I "$pilot/granary_pairs.py" --balances "${args[@]}" \
+        --positions "$out.csv" --sites "$out-sites.csv"
+    python3 -I "$pilot/matched_spending.py" "${args[@]}" >"${out}_spend.csv"
+    python3 -I "$pilot/tower_range.py" --verify-spending --both-upgrade \
+        --scores "$out.csv" "$folder/$before" "$folder/$tag" >"${out}_coverage.csv"
+}
+```
+
+Use `score_mining "$work/final" bulwark quarry "$work/funding" {584..599}`
+and `score_mining "$work/recent" breakwater rangejobs "$work/jobs" {600..615}`.
+The first assignment can change before a purchase. `--both-upgrade`
+verifies the price, debit and live range on each side of the pair
+independently. The original purchase test still requires the first
+changed tick to agree with the order.
+
+For `campus` use `e99bef57a7` for the simulator and the archived
+`f1ac24a243` runner in `run_coast`. Replace the incumbent with
+the complete `f2a454d330:data/ai/classic_lua` script directory.
+Use a new folder, change the tested seat to `2-seed%2` and run
+`selfplan` and `campus` for 600, 605 and 609. Use `score_mining`
+with only `--module civ.lua`. The same payment and live range
+checks apply to both games.

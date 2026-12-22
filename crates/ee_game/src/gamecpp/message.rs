@@ -966,8 +966,11 @@ mod tests {
         let shared = owner.shared();
         let ui = crate::ui_runtime::ui_objects::construct(owner, None, 5, Default::default(), shared.clone());
         let other = crate::sim_world::WorldCell::isolated();
+        let seed = |cell: &crate::sim_world::WorldCell| {
+            (cell as &dyn ee_sim::world::game_hooks::GameWorld).inspect(|world| world.gameplay_seed())
+        };
         assert!(owner.update(std::panic::Location::caller(), |w| apply_start_seed(owner, &shared, Some(&ui), 0, w)));
-        assert_eq!((shared.random.seed(), ui.seed()), (0, 0));
+        assert_eq!((seed(owner), ui.seed()), (0, 0));
         assert!(other.update(std::panic::Location::caller(), |w| apply_start_seed(
             &other,
             &other.shared(),
@@ -975,12 +978,12 @@ mod tests {
             u32::MAX,
             w
         )));
-        assert_eq!(other.shared().random.seed(), u32::MAX);
+        assert_eq!(seed(&other), u32::MAX);
         assert!(!other.update(std::panic::Location::caller(), |w| apply_start_seed(&other, &shared, Some(&ui), 31, w)));
-        assert_eq!((shared.random.seed(), ui.seed()), (0, 0));
+        assert_eq!((seed(owner), ui.seed()), (0, 0));
         assert!(owner.update(std::panic::Location::caller(), |w| apply_start_seed(owner, &shared, None, 17, w)));
-        assert_eq!(shared.random.seed(), 17);
-        assert_eq!(other.shared().random.seed(), u32::MAX);
+        assert_eq!(seed(owner), 17);
+        assert_eq!(seed(&other), u32::MAX);
     }
 
     #[test]

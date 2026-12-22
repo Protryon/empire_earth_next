@@ -264,7 +264,7 @@ fn two_engines_restore_one_pending_request_and_resume_independent_memories() {
     assert_eq!(checkpoint.engine(id(3)), Some(b"second".as_slice()));
     let restored = install(&[2, 3]);
     restored.update(|world| world.install_legacy_physics(live.shared().clock.saved()));
-    restored.shared().random.set_seed(live.shared().random.seed());
+    restored.update(|world| world.restore_gameplay_seed(live.inspect(|world| world.gameplay_seed())));
     checkpoint.restore(&restored, Some(config())).unwrap();
     assert_eq!(restored.inspect(schedule::snapshot).next_player, 1);
     assert_eq!(restored.inspect(schedule::snapshot).next_time, 10000);
@@ -299,7 +299,7 @@ fn legacy_checkpoints_keep_the_supplied_seed_and_explicit_zero_replaces_it() {
         let restored = install(&[2, 3]);
         restored.update(|world| world.set_ai_seed(97));
         restored.update(|world| world.install_legacy_physics(live.shared().clock.saved()));
-        restored.shared().random.set_seed(live.shared().random.seed());
+        restored.update(|world| world.restore_gameplay_seed(live.inspect(|world| world.gameplay_seed())));
         AiCheckpoint::decode(checkpoint).unwrap().restore(&restored, Some(config())).unwrap();
         let current = AiCheckpoint::save(&restored).unwrap();
         assert_eq!(&current[..current.len() - 4], &bytes[..bytes.len() - 4]);
@@ -353,7 +353,7 @@ fn restored_micro_uses_all_team_pages_and_rechecks_after_diplomacy() {
     let roster = live.inspect(Roster::capture).unwrap().encode().unwrap();
     let restored = install_roster(Roster::decode(&roster).unwrap());
     restored.update(|world| world.install_legacy_physics(live.shared().clock.saved()));
-    restored.shared().random.set_seed(live.shared().random.seed());
+    restored.update(|world| world.restore_gameplay_seed(live.inspect(|world| world.gameplay_seed())));
     AiCheckpoint::decode(&saved).unwrap().restore(&restored, Some(config())).unwrap();
     for store in [&live, &restored] {
         let _ = tick(store, ReplyReplay::default());
@@ -392,7 +392,7 @@ fn computer_home_sites_and_repeat_raids_stay_with_their_own_seat() {
     assert!(AiCheckpoint::decode(&truncated).is_err());
     let restored = install(&[2, 3]);
     restored.update(|world| world.install_legacy_physics(live.shared().clock.saved()));
-    restored.shared().random.set_seed(live.shared().random.seed());
+    restored.update(|world| world.restore_gameplay_seed(live.inspect(|world| world.gameplay_seed())));
     AiCheckpoint::decode(&saved).unwrap().restore(&restored, Some(config())).unwrap();
     restored.inspect(|world| {
         let cp = world.computer_player(id(2)).unwrap();

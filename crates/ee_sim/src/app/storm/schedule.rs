@@ -1,7 +1,6 @@
 //! The environment clock advances once per complete storm sweep, even on an empty map.
 use super::{advance_wind, roll_for_rain, state::later_in, WindChange, WIND_MINIMUM, WIND_STEP_MAXIMUM};
 use crate::records::EeEnvironmentFields;
-use ee_base::random::RandomStream;
 
 /// Numeric simulation state, independent of the legacy manager's visual and archive data.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -46,9 +45,9 @@ impl From<&EeEnvironmentFields> for StormSchedule {
 impl StormSchedule {
     /// Preserve both draws on a successful rain probe. The original media
     /// lookup discarded its result and never created a storm.
-    pub(crate) fn draw(&mut self, random: &RandomStream, remaining: usize, world: &mut crate::World) {
-        roll_for_rain(|| random.generate_in(world), remaining, self.max_storms as u32);
-        match advance_wind(|| random.generate_in(world), self.wind, self.target, self.rate) {
+    pub(crate) fn draw(&mut self, remaining: usize, world: &mut crate::World) {
+        roll_for_rain(|| world.draw(), remaining, self.max_storms as u32);
+        match advance_wind(|| world.draw(), self.wind, self.target, self.rate) {
             WindChange::Step(value) => self.wind = value,
             WindChange::Target { target, rate } => {
                 self.target = target;
@@ -98,8 +97,7 @@ mod tests {
         header.rts.mGameSpeed = 1.5;
         let mut world = crate::World::new();
         let _session = GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
-        let random = world.shared.random.clone();
-        random.set_seed(17);
+        world.restore_gameplay_seed(17);
         let mut expected = ee_base::random::URandom::new(17);
         assert!(expected.generate() < 0.19);
         expected.generate();
@@ -108,9 +106,9 @@ mod tests {
         let before = schedule;
         assert!(!schedule.finish_in(&world, u32::MAX - 1, Some(2)));
         assert_eq!(schedule, before);
-        schedule.draw(&random, 2, &mut world);
+        schedule.draw(2, &mut world);
         assert!(schedule.finish_in(&world, u32::MAX - 1, None));
-        assert_eq!(random.seed(), expected.seed);
+        assert_eq!(world.gameplay_seed(), expected.seed);
         assert_eq!(schedule.target, target);
         assert_eq!(schedule.wind, WIND_MINIMUM);
         assert_eq!((schedule.state, schedule.next_step), (0, 2));
@@ -132,11 +130,11 @@ mod tests {
             mIsEnabled: true,
             ..Default::default()
         };
-        world.shared.random.set_seed(17);
+        world.restore_gameplay_seed(17);
         let mut schedule = StormSchedule::from(&fields);
         assert!(schedule.finish_in(&world, 11, Some(1)));
         schedule.publish(&mut fields);
-        assert_eq!(world.shared.random.seed(), 17);
+        assert_eq!(world.gameplay_seed(), 17);
         assert_eq!((fields.mState, fields.mWind, fields.mNextStep), (1, 1.75, 121));
         assert!(fields.mIsEnabled);
         assert_eq!(StormSchedule::from(&fields), schedule);

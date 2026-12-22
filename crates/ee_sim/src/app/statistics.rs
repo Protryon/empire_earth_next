@@ -10,7 +10,6 @@
 use crate::units::player_stats::{
     EeUnitsPlayerStats, EeUnitsStatsHistoryTail, EeUnitsStatsRecordTail, RecordContext, STATS_RECORD_CLEAR,
 };
-use ee_base::random::RandomStream;
 
 /// One player's end-of-game record (`EEStatisticsRecord`; record 0 is gaia's).
 #[derive(Clone, Debug, PartialEq)]
@@ -70,9 +69,11 @@ pub struct ScoreSettings<'a> {
 
 /// One snapshot of the published roster, including staged players during reload.
 /// No player reference or world borrow survives into the random draws.
-pub struct ScoreSheet<'session> {
+pub struct ScoreSheet {
     match_state: StatsWorld,
-    scoring: Scoring<'session>,
+    slots: Vec<ScoreData>,
+    time: u32,
+    flags: u32,
 }
 
 pub struct ArchiveSettings {
@@ -80,8 +81,8 @@ pub struct ArchiveSettings {
     pub recording: RecordContext,
 }
 
-pub struct FinalScores<'session> {
-    session: &'session RandomStream,
+pub struct FinalScores {
+    session: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
     slots: Vec<ScoreData>,
     scores: StatsResult,
     end_time: u32,
@@ -101,16 +102,10 @@ pub struct PlayerScore {
     pub tail: EeUnitsStatsRecordTail,
 }
 
-impl<'session> ScoreSheet<'session> {
+impl ScoreSheet {
     /// Slots follow the published RTS order, which can differ from the
     /// installed arena slots as an old world is being torn down.
-    pub fn capture(
-        world: &crate::World,
-        roster: &[u64],
-        settings: ScoreSettings<'_>,
-        random: &'session RandomStream,
-    ) -> Self {
-        assert!(std::ptr::eq(random, world.shared.random.as_ref()), "score session changed");
+    pub fn capture(world: &crate::World, roster: &[u64], settings: ScoreSettings<'_>) -> Self {
         let time = world.saved_physics().mGameTime as u32;
         let (players, slots) = roster
             .iter()
@@ -140,7 +135,9 @@ impl<'session> ScoreSheet<'session> {
                 base: settings.starting_resources,
                 level: settings.starting_resources,
             },
-            scoring: Scoring { slots, time, flags: settings.recording.flags(), random },
+            slots,
+            time,
+            flags: settings.recording.flags(),
         }
     }
 
@@ -148,19 +145,21 @@ impl<'session> ScoreSheet<'session> {
         self.match_state.end_time
     }
 
-    /// Draw from the initiating session only. A trace observer may inspect
-    /// the world here and must still see the unmodified player statistics.
-    pub fn calculate(mut self) -> FinalScores<'session> {
-        let scores = record_statistics(&mut self.scoring, &self.match_state);
-        FinalScores { session: self.scoring.random, slots: self.scoring.slots, scores, end_time: self.scoring.time }
+    /// Only draws from `world`. Its players keep their statistics until the scores are published.
+    pub fn calculate(self, world: &mut crate::World) -> FinalScores {
+        let Self { match_state, slots, time, flags } = self;
+        let session = world.shared.clone();
+        let mut scoring = Scoring { slots, time, flags, world };
+        let scores = record_statistics(&mut scoring, &match_state);
+        FinalScores { session, slots: scoring.slots, scores, end_time: time }
     }
 }
 
-impl FinalScores<'_> {
+impl FinalScores {
     /// Resolve the roster again after the draws. Publish all slots before
     /// taking the archive copies. Generated play times belong only to those copies.
     pub fn publish(self, world: &mut crate::World, roster: &[u64], archive: ArchiveSettings) -> ScoreHistory {
-        assert!(std::ptr::eq(self.session, world.shared.random.as_ref()), "score session changed");
+        assert!(std::sync::Arc::ptr_eq(&self.session, &world.shared), "score session changed");
         assert_eq!(self.slots.len(), roster.len(), "score roster size changed");
         for (&handle, data) in roster.iter().zip(self.slots) {
             let pl = world.player_by_handle_mut(handle).expect("scored player");
@@ -261,11 +260,11 @@ pub(super) struct Scoring<'a> {
     pub slots: Vec<ScoreData>,
     pub time: u32,
     pub flags: u32,
-    pub random: &'a RandomStream,
+    pub world: &'a mut crate::World,
 }
 impl StatsHost for Scoring<'_> {
     fn random(&mut self, lo: f32, hi: f32) -> f32 {
-        self.random.generate() * (hi - lo) + lo
+        self.world.draw() * (hi - lo) + lo
     }
     fn max(&self, slot: usize, series: u32) -> u32 {
         self.slots[slot].stats.max(series as usize)
