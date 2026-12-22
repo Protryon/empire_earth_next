@@ -49,9 +49,6 @@ impl PostGameHost for GameHost {
     fn stats_server(&mut self) -> Option<StatsServer> {
         post_game_calls::stats_server(&mut Ffi)
     }
-    fn start_protocol(&mut self) {
-        game_calls::pgs_protocol(&mut Ffi);
-    }
     fn send_report(&mut self, server: &StatsServer, message: &[u8]) {
         Ffi.pgs_send(EeScreensShimText::of(&server.host), server.port, EeScreensShimText::of(message));
     }

@@ -5,9 +5,9 @@ use crate::preload_media::EeGameMusicObject;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
-use ee_audio::sound::conductorobj::{ConductorError, ConductorId};
+use ee_audio::sound::conductorobj::{ConductorError, ConductorId, Embellishment};
 use ee_audio::sound::mixerobj::active_conductor;
-use ee_audio::sound::music::{self, Host, Song};
+use ee_audio::sound::music::{self, Host, Song, State, Wake};
 use ee_audio::sound::objects::Score;
 use ee_base::random::LcgRandom;
 use ee_base::ts::{Event, MessageThread, SCHEDULER};
@@ -49,9 +49,16 @@ impl Signals {
         }
     }
 
-    /// These indices are the wait codes interpreted by music::step.
-    fn wakeups(&self) -> [&Event; 5] {
-        [&self.exit, &self.pause, &self.intensity, &self.start, &self.stop]
+    /// Waits up to `ms` for one of the wake-ups; None when it timed out.
+    fn wait(&self, ms: u32) -> Option<Wake> {
+        let events = Wake::ALL.map(|wake| match wake {
+            Wake::Exit => &self.exit,
+            Wake::Pause => &self.pause,
+            Wake::Intensity => &self.intensity,
+            Wake::Start => &self.start,
+            Wake::Stop => &self.stop,
+        });
+        Event::wait_any(&events, ms).map(|i| Wake::ALL[i])
     }
 
     fn request_intensity(&self, level: u32) {
@@ -67,7 +74,7 @@ struct MusicHost {
     random: LcgRandom,
     selected: Option<Song>,
     score_id: i32,
-    state: i32,
+    state: State,
     intensity_delay: u32,
     requested_intensity: u32,
     time_to_next_song: u32,
@@ -89,7 +96,7 @@ impl MusicHost {
             random: LcgRandom { seed, multiplier: 0x343fd, modulus: 0x8000_0000, increment: 0x269ec3 },
             selected: None,
             score_id: 0,
-            state: 0,
+            state: State::Stopped,
             intensity_delay: 0,
             requested_intensity: 0,
             time_to_next_song: 600_000,
@@ -101,14 +108,14 @@ impl MusicHost {
         self.tracks.iter().find(|t| t.handle() == song.0).expect("song selected by this music thread")
     }
 
-    fn step(&mut self, result: i32, elapsed: u32) -> bool {
+    fn step(&mut self, wake: Option<Wake>, elapsed: u32) -> bool {
         // Auto-reset events can coalesce. Apply every pending change in order
         // before the wake-up decrements the intensity delay.
         let requests = std::mem::take(&mut *self.signals.requests.lock().unwrap());
         for level in requests {
             music::request_intensity(self, level);
         }
-        let done = music::step(self, result, elapsed);
+        let done = music::step(self, wake, elapsed);
         let selected = self.music();
         self.tracks.retain(|t| Some(Song(t.handle())) == selected);
         done
@@ -130,10 +137,10 @@ impl Host for MusicHost {
     fn set_score_id(&mut self, id: i32) {
         self.score_id = id;
     }
-    fn state(&self) -> i32 {
+    fn state(&self) -> State {
         self.state
     }
-    fn set_state(&mut self, s: i32) {
+    fn set_state(&mut self, s: State) {
         self.state = s;
     }
     fn intensity_delay(&self) -> u32 {
@@ -166,8 +173,6 @@ impl Host for MusicHost {
     fn request_stop(&mut self) {
         self.signals.stop.set();
     }
-    // The original read `PlatGetLastError` and dropped it; there is no last-error global any more.
-    fn last_error(&mut self) {}
     fn current_epoch(&mut self) -> Option<i32> {
         if !crate::sim_world::try_read_lock() {
             return None;
@@ -240,8 +245,8 @@ impl Host for MusicHost {
     fn play(&mut self, id: i32) {
         self.with_conductor(|c| c.play(id));
     }
-    fn transition_to(&mut self, id: i32, command: u32, _flags: u32) {
-        self.with_conductor(|c| c.transition_to(id, command));
+    fn transition_to(&mut self, id: i32, pattern: Embellishment) {
+        self.with_conductor(|c| c.transition_to(id, pattern));
     }
     fn global_set_intensity(&mut self, intensity: u32, immediate: bool) {
         if let Some(c) = active_conductor() {
@@ -305,7 +310,6 @@ fn run(mut host: MusicHost) {
     let mut last = ee_base::time::current_time();
     let signals = Arc::clone(&host.signals);
     signals.created.set();
-    let events = signals.wakeups();
     ee_base::util::fp::set_precision(PRECISION_53);
     loop {
         if ee_base::util::fp::precision() != PRECISION_53 {
@@ -314,11 +318,11 @@ fn run(mut host: MusicHost) {
         if ee_base::util::fp::rounding() != 0 {
             ee_base::util::fp::round_to_nearest();
         }
-        let result = Event::wait_any(&events, host.time_to_next_song()).map_or(-1, |i| i as i32);
+        let wake = signals.wait(host.time_to_next_song());
         let now = ee_base::time::current_time();
         let elapsed = now.wrapping_sub(last);
         last = now;
-        if host.step(result, elapsed) {
+        if host.step(wake, elapsed) {
             break;
         }
     }
@@ -394,9 +398,9 @@ mod tests {
         host.set_intensity_delay(1000);
         signals.request_intensity(4);
         signals.request_intensity(2);
-        let event = Event::wait_any(&signals.wakeups(), 1000).map_or(-1, |i| i as i32);
-        assert_eq!(event, 2);
-        assert!(!host.step(event, 250));
+        let wake = signals.wait(1000);
+        assert_eq!(wake, Some(Wake::Intensity));
+        assert!(!host.step(wake, 250));
         assert_eq!(host.requested_intensity(), 2);
         assert_eq!(host.intensity_delay(), 4750);
         assert_eq!(host.intensity(), 3);
@@ -410,6 +414,6 @@ mod tests {
         drop(worker);
         assert!(!SCHEDULER.is_registered(&thread));
         sender.stop.set();
-        assert_eq!(Event::wait_any(&sender.wakeups(), 1000), Some(4));
+        assert_eq!(sender.wait(1000), Some(Wake::Stop));
     }
 }

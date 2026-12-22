@@ -20,8 +20,6 @@ pub(super) trait LegacyHost: PostGameHost {
 pub(crate) mod numbers {
     /// (page) `gGamePreferences.mSettings.mLastOpenPostGameStatsPage = page`.
     pub const EE_SCREENS_GAME_PGS_SET_PAGE: u32 = 0x2d0;
-    /// `NEProtocol::GetProtocol(0)` for the reports.
-    pub const EE_SCREENS_GAME_PGS_PROTOCOL: u32 = 0x2f6;
     /// The end-game screenshots' setting.
     pub const EE_SCREENS_GAME_PGS_SCREENSHOTS: u32 = 0x2f7;
     /// `EEUISCIFormManager::Get()->DeleteObjects()`.

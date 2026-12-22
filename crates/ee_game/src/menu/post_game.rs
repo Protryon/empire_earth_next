@@ -161,8 +161,6 @@ pub trait PostGameHost {
 
     /// `None` without the report file or a session.
     fn stats_server(&mut self) -> Option<StatsServer>;
-    /// Before the reports are sent.
-    fn start_protocol(&mut self);
     fn send_report(&mut self, server: &StatsServer, message: &[u8]);
 
     fn clear_scenario(&mut self);
@@ -344,7 +342,6 @@ fn send_reports<H: PostGameHost + ?Sized>(
     game: &GameReport,
     reports: &[PlayerReport],
 ) {
-    h.start_protocol();
     h.send_report(server, &game_message(game));
     for report in reports {
         h.send_report(server, &player_message(report));

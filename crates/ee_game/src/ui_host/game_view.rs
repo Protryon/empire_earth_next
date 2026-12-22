@@ -246,18 +246,17 @@ pub(crate) fn conductor_volume<C: Cpp + ?Sized>(c: &mut C) -> f32 {
 }
 pub(crate) fn set_reverb<C: Cpp + ?Sized>(c: &mut C, enabled: bool) {
     if let Some(conductor) = conductor(c) {
-        let _ = conductor.set_reverb(enabled.into());
+        let _ = conductor.set_reverb(enabled);
     }
 }
-/// The music plays (its conductor's state 1) or is stopped (0).
+/// The music plays or is stopped.
 pub(crate) fn set_conductor_enabled<C: Cpp + ?Sized>(c: &mut C, enabled: bool) {
     if let Some(conductor) = conductor(c) {
-        let _ = conductor.set_state(enabled.into());
+        let _ = conductor.set_running(enabled);
     }
 }
 pub(crate) fn conductor_enabled<C: Cpp + ?Sized>(c: &mut C) -> bool {
-    value("conductor_state", 0, || conductor(c).map_or(0, |conductor| conductor.fields().unwrap_or_default().state))
-        == 1
+    value("conductor_state", 0, || conductor(c).is_some_and(|conductor| conductor.fields().unwrap_or_default().running))
 }
 /// The sounds' volume set: the engine's code.
 pub(crate) fn set_master_volume<C: Cpp + ?Sized>(c: &mut C, volume: f32) -> i32 {

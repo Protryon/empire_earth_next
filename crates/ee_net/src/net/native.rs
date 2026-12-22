@@ -1,6 +1,6 @@
 //! The engine's clock, events and threads, called directly by the game's server and client.
 
-use crate::net::qhost::{Wait, WaitAny};
+use crate::net::qhost::{ThreadBody, Wait, WaitAny};
 use ee_base::ts::{self, MessageThread, SCHEDULER};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
@@ -183,55 +183,9 @@ pub fn fpu_check() {
     sys::fp_check()
 }
 
-fn run_thread(kind: u32, obj: usize) {
-    match kind {
-        2 => {
-            if let Some(id) = crate::net::ffi_client::ClientId::from_raw(obj) {
-                id.lag_thread();
-            }
-        }
-        3 => {
-            if let Some(id) = crate::net::ffi_client::ClientId::from_raw(obj) {
-                id.playback_thread();
-            }
-        }
-        4 => {
-            if let Some(id) = crate::net::ffi_client::ClientId::from_raw(obj) {
-                id.main_thread();
-            }
-        }
-        5 => {
-            if let Some(id) = crate::net::ffi_client::ClientId::from_raw(obj) {
-                id.receive_thread();
-            }
-        }
-        6 => {
-            if let Some(id) = crate::net::ffi_server::ServerId::from_raw(obj) {
-                id.playback_thread();
-            }
-        }
-        7 => {
-            if let Some(id) = crate::net::ffi_server::ServerId::from_raw(obj) {
-                id.main_thread();
-            }
-        }
-        8 => {
-            if let Some(id) = crate::net::ffi_server::ServerId::from_raw(obj) {
-                id.send_thread();
-            }
-        }
-        9 => {
-            if let Some(id) = crate::net::ffi_server::ServerId::from_raw(obj) {
-                id.xfer_thread();
-            }
-        }
-        _ => {}
-    }
-}
-
-/// `TSScheduler::CreateThread(out, the kind's entry, obj, 0, false)`
-pub fn thread_new(kind: u32, obj: usize) -> Option<Thread> {
-    SCHEDULER.spawn(0, move || run_thread(kind, obj)).ok()
+/// `TSScheduler::CreateThread(out, the thread's body, 0, false)`
+pub fn thread_new(body: ThreadBody) -> Option<Thread> {
+    SCHEDULER.spawn(0, body).ok()
 }
 
 #[cfg(test)]

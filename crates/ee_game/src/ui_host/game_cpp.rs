@@ -1444,7 +1444,6 @@ shims! {
     @world_cell: &crate::sim_world::WorldCell; fn sc_mg_zoom_style() = scr_rec::sc_mg_zoom_style;
     fn sc_cam_freeze(frozen: bool) = scr_rec::sc_cam_freeze;
     fn sc_pgs_set_page(page: i32) = scr_rec::sc_pgs_set_page;
-    fn sc_pgs_protocol() = ui15a_direct::sc_pgs_protocol;
     fn sc_preferences_save() -> i32 = cpp_direct::sc_preferences_save;
     // (the shim sweep: Rust called directly, by its symbol)
     fn world_pause(pause: bool) -> i32 = crate::gamecpp::world::pause;

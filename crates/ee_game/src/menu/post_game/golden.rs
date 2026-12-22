@@ -71,6 +71,9 @@ fn decode_record(bytes: &[u8]) -> EeScreensPgsRecord {
     }
 }
 
+/// The recorded `NEProtocol::GetProtocol(0)`.
+const GONE_PROTOCOL: u32 = 0x2f6;
+
 struct Replay {
     hash: u64,
     history: Option<EeScreensPgsHistory>,
@@ -145,10 +148,12 @@ impl PostGameHost for Replay {
         let mut parts = server.splitn(2, |&c| c == 0);
         Some(StatsServer::new(parts.next().unwrap(), parts.next().unwrap_or_default()))
     }
-    fn start_protocol(&mut self) {
-        self.call(EE_SCREENS_GAME_PGS_PROTOCOL, 0, 0, 0, 0);
-    }
     fn send_report(&mut self, server: &StatsServer, message: &[u8]) {
+        // The original looked its network protocol up before a report, whose first message is the game's totals. The
+        // game has no such call any more.
+        if message.starts_with(&1000i32.to_le_bytes()) {
+            self.call(GONE_PROTOCOL, 0, 0, 0, 0);
+        }
         let text = [&server.host[..], &[0], message].concat();
         self.put_text(EE_SCREENS_TEXT_PGS_SEND, server.port, &text);
     }

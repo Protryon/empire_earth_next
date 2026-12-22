@@ -14,7 +14,6 @@ const SIZE: Size = Size::new(1024.0, 768.0);
 #[derive(Debug, PartialEq)]
 enum CampaignAction {
     Page(u32),
-    Protocol,
     Send(Vec<u8>),
     Cleanup,
     Save,
@@ -55,9 +54,6 @@ impl PostGameHost for FakePostGameHost {
     }
     fn stats_server(&mut self) -> Option<StatsServer> {
         self.server.clone()
-    }
-    fn start_protocol(&mut self) {
-        self.actions.push(CampaignAction::Protocol);
     }
     fn send_report(&mut self, server: &StatsServer, message: &[u8]) {
         assert_eq!(Some(server), self.server.as_ref());
@@ -434,7 +430,6 @@ fn summary_reports_finished_games_in_record_order_with_graph_maxima() {
     assert_eq!(
         host.actions,
         [
-            Protocol,
             packet([1000, 100, 600, 3, 2], b""),
             packet([1001, 100, 3, 7, 1], b"\x01Ann\0"),
             packet([1001, 100, 6, 5, 2], b"\x00CPU01\0"),

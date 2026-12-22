@@ -15,8 +15,7 @@ use std::sync::Arc;
 
 use crate::dmusic::loader::Resolve;
 use crate::mixer::{ChannelState, MixerCode, MixerPlugin, MusicSource, OutputSettings, Sample, SampleState};
-use crate::sound::conductor::result_code;
-use crate::sound::conductor::{ConductorFields, OK};
+use crate::sound::conductor::{embellishment, result_code, ConductorFields, OK};
 use crate::sound::conductorobj::*;
 use crate::sound::manager::result_code as sound_code;
 use crate::sound::manager::{FileSpec, NONE};
@@ -635,6 +634,8 @@ pub(crate) fn general_midi_set() -> &'static [u8] {
 // ---- the replay
 struct Replay {
     music: String,
+    /// Each conductor's last reverb number, by its handle's raw value.
+    reverbs: BTreeMap<usize, i64>,
     manager: Option<SoundManagerId>,
     nodes: [usize; 8],
     seed: u64,
@@ -1041,6 +1042,13 @@ impl Replay {
         }
     }
 
+    /// The number a conductor's reverb was last set to (1 when made). Only 1 is on; the replay sets 2 as well.
+    fn reverb_state(&self, c: Option<ConductorId>) -> i64 {
+        let state = c.filter(|c| c.fields().is_some()).and_then(|c| self.reverbs.get(&c.raw()).copied()).unwrap_or(1);
+        assert_eq!(fields(c).reverb, state == 1);
+        state
+    }
+
     fn conductor(&mut self, c: Option<ConductorId>, a: &[&str], i: impl Fn(usize) -> i64, expected: &str) -> String {
         match a[0] {
             "cload" => match c.ok_or(ConductorError::Invalid).and_then(|c| c.load_score(a[1].as_bytes())) {
@@ -1050,9 +1058,18 @@ impl Replay {
             "cplay" => format!("{}", conductor_status(c, |c| c.play(i(1) as i32))),
             "cqueue" => format!("{}", conductor_status(c, |c| c.queue(i(1) as i32))),
             "cstop" => format!("{}", conductor_status(c, ConductorId::stop)),
-            "ctrans" => format!("{}", conductor_status(c, |c| c.transition_to(i(1) as i32, i(2) as u32))),
+            "ctrans" => {
+                format!("{}", conductor_status(c, |c| c.transition_to(i(1) as i32, embellishment(i(2) as u32))))
+            }
             "cunload" => format!("{}", conductor_status(c, |c| c.unload_score(i(1) as i32))),
-            "cstate" => format!("{}", conductor_status(c, |c| c.set_state(i(1) as u32))),
+            "cstate" => {
+                // (the C++ started it again for a state above 1, running or not)
+                let r = conductor_status(c, |c| match i(1) {
+                    state @ 0..=1 => c.set_running(state == 1),
+                    _ => c.run(|t, h, f| t.initialize(h, f)).unwrap_or(Err(ConductorError::Invalid)),
+                });
+                r.to_string()
+            }
             "cint" => format!("{}", conductor_status(c, |c| c.set_intensity(i(1) as u32, a[2] == "1"))),
             "cvol" => format!("{}", conductor_status(c, |c| c.set_volume(h(a[1])))),
             "cfolder" => {
@@ -1075,8 +1092,11 @@ impl Replay {
                 format!("{r} {shown}")
             }
             "creverb" => {
-                let state = fields(c).reverb_state;
-                let r = conductor_status(c, |c| c.set_reverb(i(1) as u32));
+                let state = self.reverb_state(c);
+                let r = conductor_status(c, |c| c.set_reverb(i(1) == 1));
+                if let Some(c) = c.filter(|_| r == OK) {
+                    self.reverbs.insert(c.raw(), i(1));
+                }
                 format!("{r} {state}")
             }
             "cstyle" => "0".into(),
@@ -1108,7 +1128,14 @@ impl Replay {
             "cplaying" => format!("{}", c.and_then(ConductorId::playing).unwrap_or(-1)),
             "cget" => {
                 let f = fields(c);
-                format!("{} {} {} {} {}", f.state, f.intensity, bits(f.volume), f.reverb_state, f.channel_group_count)
+                format!(
+                    "{} {} {} {} {}",
+                    u8::from(f.running),
+                    f.intensity,
+                    bits(f.volume),
+                    self.reverb_state(c),
+                    f.channel_group_count
+                )
             }
             "crender" => match w(|w| w.music_source.take()) {
                 Some(mut source) => {
@@ -1138,7 +1165,7 @@ impl Replay {
 
 /// Replays the golden text; panics at the first line that differs. Returns the number of lines.
 fn replay(text: &str, music: &str) -> usize {
-    let mut r = Replay { music: music.to_string(), manager: None, nodes: [0; 8], seed: 0 };
+    let mut r = Replay { music: music.to_string(), manager: None, nodes: [0; 8], seed: 0, reverbs: BTreeMap::new() };
     let mut n = 0;
     for line in text.lines() {
         n += 1;
@@ -1215,7 +1242,7 @@ fn manager_handles() {
     never.set_muted(true);
     assert_eq!(never.muted(), None);
 
-    let mut r = Replay { music: String::new(), manager: None, nodes: [0; 8], seed: 0 };
+    let mut r = Replay { music: String::new(), manager: None, nodes: [0; 8], seed: 0, reverbs: BTreeMap::new() };
     w(|w| {
         w.fail_next = 0;
         w.busy.fill(0);
@@ -1261,7 +1288,7 @@ fn manager_handles() {
 
 fn menu_music_playback() {
     use crate::sound::menu_music;
-    let mut r = Replay { music: String::new(), manager: None, nodes: [0; 8], seed: 0 };
+    let mut r = Replay { music: String::new(), manager: None, nodes: [0; 8], seed: 0, reverbs: BTreeMap::new() };
     w(|w| {
         w.fail_next = 0;
         w.busy.fill(0);

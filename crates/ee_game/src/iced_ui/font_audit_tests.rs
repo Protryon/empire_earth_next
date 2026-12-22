@@ -376,7 +376,6 @@ impl crate::menu::post_game::PostGameHost for RealAuditHost {
     fn stats_server(&mut self) -> Option<crate::menu::post_game::StatsServer> {
         None
     }
-    fn start_protocol(&mut self) {}
     fn send_report(&mut self, _: &crate::menu::post_game::StatsServer, _: &[u8]) {}
     fn clear_scenario(&mut self) {}
     fn campaign_name(&mut self) -> Vec<u8> {
