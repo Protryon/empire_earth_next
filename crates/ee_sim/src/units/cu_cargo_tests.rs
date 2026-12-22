@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::PlayerHandle;
 
 use crate::units::cu_records::{ClassField, Link, Query, Trace};
 use std::collections::BTreeMap;
@@ -727,7 +728,7 @@ fn scenario_hero_admission_agrees_with_the_player_and_still_requires_an_allowed_
     let owner = world.player(slot).unwrap().as_handle();
     let order = ResearchAdmission(node.to_raw());
     let check = |w: &crate::World, scenario| {
-        assert_eq!(Scenario.read(w, owner), scenario);
+        assert_eq!(Scenario.read(w, PlayerHandle::from_u64(owner)), scenario);
         if scenario {
             assert!(matches!(order.resolve(w, unit), Eligibility::Allowed));
         } else {

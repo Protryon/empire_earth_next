@@ -7,6 +7,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
+use crate::ids::PlayerHandle;
 use std::thread::{self, ThreadId};
 
 use crate::units::player::{Player, PlayerHost, PlayerQuery, Rejection};
@@ -134,7 +135,7 @@ struct Participant {
 
 impl PlayerQuery for DecisionContext {
     type Output = Participant;
-    fn read(self, world: &crate::World, player: u64) -> Participant {
+    fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Participant {
         crate::units::player::with_player_in(world, player, |pl| Participant {
             computer: pl.is_computer(),
             recording: pl.recording().filter(|owner| owner.active()).cloned(),
@@ -159,7 +160,7 @@ pub(super) fn technology_id(world: &crate::World, node: u64) -> i32 {
 struct Receipt(Option<u64>);
 impl PlayerQuery for Receipt {
     type Output = Balance;
-    fn read(self, world: &crate::World, player: u64) -> Balance {
+    fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Balance {
         let technology = self.0.map(|node| technology_id(world, node));
         let (player, caps, population) =
             crate::units::player::with_player_in(world, crate::units::player::PlayerLookup::SlotOf(player), |pl| {
@@ -209,7 +210,7 @@ impl<H: PlayerHost + ?Sized, E: EconHost + ?Sized> Economy<'_, '_, H, E> {
         let (id, ok) = match &self.p.backing {
             crate::units::player::PlayerBacking::World(player) => {
                 let quote = crate::units::player::AffordQuote { node, unit_class: ty, count };
-                crate::units::player::refs_of(owner, *player).map_or((-1, false), |refs| refs.read(quote))
+                crate::units::player::refs_of(owner, Some(*player)).map_or((-1, false), |refs| refs.read(quote))
             }
             #[cfg(test)]
             crate::units::player::PlayerBacking::Test { .. } => {
@@ -387,19 +388,17 @@ impl<E: EconHost + ?Sized> Decision<'_, E> {
     }
 }
 
-pub(super) fn advance_queue(world: &mut crate::World, player: u64, key: u32) -> bool {
+pub(super) fn advance_queue(world: &mut crate::World, player: Option<PlayerHandle>, key: u32) -> bool {
     use crate::units::player::{Advance, PlayerEdit};
-    if player == 0 {
-        return false;
-    }
+    let Some(player) = player else { return false };
     #[cfg(not(test))]
-    let participant = DecisionContext.read(world, player);
+    let participant = DecisionContext.read(world, Some(player));
     let remove = match (PlayerEdit { world, player }).advance(key) {
         Advance::Missing | Advance::Started => false,
         Advance::Empty => true,
     };
     #[cfg(not(test))]
-    game::record_advance(world, player, participant, key, remove);
+    game::record_advance(world, Some(player), participant, key, remove);
     remove
 }
 
@@ -410,9 +409,9 @@ pub mod game {
     use crate::units::player::{with_ref, EeUnitsPlayerRefs};
 
     enum BalanceSource<'a> {
-        Live(&'a dyn crate::world::game_hooks::GameWorld, u64),
-        Borrowed(&'a crate::World, u64),
-        Production(u64),
+        Live(&'a dyn crate::world::game_hooks::GameWorld, Option<PlayerHandle>),
+        Borrowed(&'a crate::World, Option<PlayerHandle>),
+        Production(PlayerHandle),
     }
 
     pub struct GameEcon<'a> {
@@ -457,14 +456,14 @@ pub mod game {
                 // Apply and Advance can call back into the game before the receipt.
                 BalanceSource::Live(_owner, player) => Receipt(payment).read(sim_world, *player),
                 BalanceSource::Borrowed(world, player) => Receipt(payment).read(world, *player),
-                BalanceSource::Production(player) => Receipt(payment).read(sim_world, *player),
+                BalanceSource::Production(player) => Receipt(payment).read(sim_world, Some(*player)),
             }
         }
     }
 
     // CountQueued and Remove are separate PLEC records. Snapshot the first
     // balance before settling the refund, and the second one afterwards.
-    fn borrowed_host(world: &crate::World, player: u64) -> GameEcon<'_> {
+    fn borrowed_host(world: &crate::World, player: Option<PlayerHandle>) -> GameEcon<'_> {
         GameEcon {
             source: BalanceSource::Borrowed(world, player),
             owner: DecisionContext.read(world, player).recording,
@@ -478,17 +477,15 @@ pub mod game {
     /// PLEC stays suppressed, then sample the final balance in this edit.
     pub(crate) fn approved_production(
         world: &mut crate::World,
-        player: u64,
+        player: Option<PlayerHandle>,
         order: (i32, i32, i32),
         check: bool,
         wonder: i32,
         text: Option<&mut ByteText>,
     ) -> Option<i32> {
-        if player == 0 {
-            return None;
-        }
+        let player = player?;
         let mut host = GameEcon {
-            owner: DecisionContext.read(world, player).recording,
+            owner: DecisionContext.read(world, Some(player)).recording,
             source: BalanceSource::Production(player),
         };
         let decision = Decision::new(&mut host, world);
@@ -511,17 +508,15 @@ pub mod game {
     /// and final balance before the disband effect can reenter gameplay.
     pub(crate) fn refund_in(
         world: &mut crate::World,
-        player: u64,
+        player: Option<PlayerHandle>,
         technology: Option<crate::ids::TechNodeId>,
         kind: i32,
         fraction: f32,
     ) {
-        if player == 0 {
-            return;
-        }
+        let Some(player) = player else { return };
         let node = technology.map_or(0, crate::ids::TechNodeId::to_raw);
         crate::units::player::PlayerEdit { world, player }.refund_technology(node, kind, fraction);
-        let mut host = borrowed_host(world, player);
+        let mut host = borrowed_host(world, Some(player));
         Decision::new(&mut host, world).record(
             Trace::Refund,
             &[kind, fraction.to_bits() as i32],
@@ -532,7 +527,12 @@ pub mod game {
         );
     }
 
-    pub(crate) fn can_repair_in(world: &crate::World, player: u64, (unit, other): (u64, u64), amount: u32) -> bool {
+    pub(crate) fn can_repair_in(
+        world: &crate::World,
+        player: Option<PlayerHandle>,
+        (unit, other): (u64, u64),
+        amount: u32,
+    ) -> bool {
         let mut host = borrowed_host(world, player);
         let decision = Decision::new(&mut host, world);
         let (ty, other_type, ok) = crate::units::player::RepairCost { unit, other, amount }.read(world, player);
@@ -541,11 +541,11 @@ pub mod game {
 
     /// No economy call or callback occurs inside settlement. Like refund,
     /// record the technology and final balances after all ledger entries.
-    pub(crate) fn pay_in(world: &mut crate::World, player: u64, node: u64, unit_type: i32, fraction: f32) {
+    pub(crate) fn pay_in(world: &mut crate::World, player: PlayerHandle, node: u64, unit_type: i32, fraction: f32) {
         if node != 0 {
             crate::units::player::PlayerEdit { world, player }.pay_technology(node, unit_type, fraction);
         }
-        let mut host = borrowed_host(world, player);
+        let mut host = borrowed_host(world, Some(player));
         Decision::new(&mut host, world).record(
             Trace::Pay,
             &[unit_type, fraction.to_bits() as i32],
@@ -558,16 +558,16 @@ pub mod game {
 
     /// Queue is the outer PLEC decision. The nested payment emits only
     /// its own computer event, before the new entry is visible.
-    pub(crate) fn queue_in(world: &mut crate::World, player: u64, order: ImprovementOrder) {
+    pub(crate) fn queue_in(world: &mut crate::World, player: PlayerHandle, order: ImprovementOrder) {
         crate::units::player::PlayerEdit { world, player }.buy_and_queue(order);
-        let mut host = borrowed_host(world, player);
+        let mut host = borrowed_host(world, Some(player));
         Decision::new(&mut host, world).finish(Trace::Queue, &[order.unit_type as i32, order.index, 0, 0], 0, world);
     }
 
     /// Read-only decisions and their PLEC balances use one player snapshot.
     pub struct EconomyView<'a> {
         pub world: &'a crate::World,
-        pub player: u64,
+        pub player: Option<PlayerHandle>,
     }
     impl EconomyView<'_> {
         pub fn can_buy(
@@ -613,25 +613,40 @@ pub mod game {
         }
     }
 
-    pub(crate) fn can_buy_in(world: &crate::World, player: u64, order: ImprovementOrder, text: &mut ByteText) -> bool {
+    pub(crate) fn can_buy_in(
+        world: &crate::World,
+        player: Option<PlayerHandle>,
+        order: ImprovementOrder,
+        text: &mut ByteText,
+    ) -> bool {
         EconomyView { world, player }.can_buy(order.unit_type, order.index, Some(text), world)
     }
 
     /// ResearchAll needs the same traced CanImprove decision as the live
     /// economy, but the class walk already holds the player's world.
-    pub(crate) fn can_improve_in(world: &crate::World, player: u64, order: ImprovementOrder) -> bool {
+    pub(crate) fn can_improve_in(world: &crate::World, player: Option<PlayerHandle>, order: ImprovementOrder) -> bool {
         let mut host = borrowed_host(world, player);
         let decision = Decision::new(&mut host, world);
         let allowed = order.read(world, player).is_some_and(|offer| offer.can_improve());
         decision.finish(Trace::Improve, &[order.unit_type as i32, order.index, 0], allowed, world)
     }
 
-    pub(in crate::units) fn record_level(world: &crate::World, player: u64, order: ImprovementOrder, level: i32) {
+    pub(in crate::units) fn record_level(
+        world: &crate::World,
+        player: Option<PlayerHandle>,
+        order: ImprovementOrder,
+        level: i32,
+    ) {
         let mut host = borrowed_host(world, player);
         Decision::new(&mut host, world).finish(Trace::Level, &[order.unit_type as i32, order.index], level, world);
     }
 
-    pub(in crate::units) fn record_waiting(world: &crate::World, player: u64, order: ImprovementOrder, count: i32) {
+    pub(in crate::units) fn record_waiting(
+        world: &crate::World,
+        player: Option<PlayerHandle>,
+        order: ImprovementOrder,
+        count: i32,
+    ) {
         let mut host = borrowed_host(world, player);
         Decision::new(&mut host, world).finish(
             Trace::CountQueued,
@@ -643,7 +658,7 @@ pub mod game {
 
     pub(in crate::units) fn record_removal(
         world: &crate::World,
-        player: u64,
+        player: Option<PlayerHandle>,
         order: ImprovementOrder,
         not_running: bool,
     ) {
@@ -660,7 +675,7 @@ pub mod game {
     /// economy decision scope so a nested population query stays silent.
     pub(crate) fn population_in(
         world: &crate::World,
-        player: u64,
+        player: Option<PlayerHandle>,
         query: crate::units::player_views::TotalPopulation,
     ) -> i32 {
         let mut host = borrowed_host(world, player);
@@ -675,12 +690,12 @@ pub mod game {
 
     // Keep the decision trace and its final balances on the same player
     // record. Controller overrides bypass the base trace as before.
-    pub(crate) fn affordable(world: &crate::World, player: u64, query: AffordQuery) -> bool {
+    pub(crate) fn affordable(world: &crate::World, player: Option<PlayerHandle>, query: AffordQuery) -> bool {
         let AffordQuery { node, unit_type, count } = query;
         let mut host = borrowed_host(world, player);
         let decision = Decision::new(&mut host, world);
         let quote = crate::units::player::AffordQuote { node, unit_class: unit_type, count };
-        let (id, ok) = if player == 0 { (-1, false) } else { quote.read(world, player) };
+        let (id, ok) = if player.is_none() { (-1, false) } else { quote.read(world, player) };
         decision.finish(Trace::Afford, &[id, unit_type, count], ok, world)
     }
 
@@ -690,7 +705,7 @@ pub mod game {
     }
     impl PlayerQuery for Purchase {
         type Output = bool;
-        fn read(self, world: &crate::World, player: u64) -> bool {
+        fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> bool {
             if !self.base
                 && world
                     .player_by_handle(player)
@@ -705,7 +720,7 @@ pub mod game {
     pub(in crate::units) struct Heroes(pub HeroTotal);
     impl PlayerQuery for Heroes {
         type Output = i32;
-        fn read(self, world: &crate::World, player: u64) -> i32 {
+        fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> i32 {
             let participant = DecisionContext.read(world, player);
             let HeroTotal { living, orders } = self.0;
             if participant.computer {
@@ -720,7 +735,13 @@ pub mod game {
         }
     }
 
-    pub(super) fn record_advance(world: &crate::World, player: u64, participant: Participant, key: u32, remove: bool) {
+    pub(super) fn record_advance(
+        world: &crate::World,
+        player: Option<PlayerHandle>,
+        participant: Participant,
+        key: u32,
+        remove: bool,
+    ) {
         let mut host = GameEcon { source: BalanceSource::Borrowed(world, player), owner: participant.recording };
         Decision::new(&mut host, world).finish(Trace::Advance, &[key as i32], remove, world);
     }
@@ -730,10 +751,17 @@ pub mod game {
     pub(in crate::units) struct ImprovementTrace<'a, 's>(Decision<'a, GameEcon<'s>>);
 
     impl<'s> GameEcon<'s> {
-        pub(in crate::units) fn improvement(owner: &'s dyn crate::world::game_hooks::GameWorld, player: u64) -> Self {
+        pub(in crate::units) fn improvement(
+            owner: &'s dyn crate::world::game_hooks::GameWorld,
+            player: Option<PlayerHandle>,
+        ) -> Self {
             Self { source: BalanceSource::Live(owner, player), owner: None }
         }
-        pub(in crate::units) fn start(&mut self, world: &crate::World, player: u64) -> ImprovementTrace<'_, 's> {
+        pub(in crate::units) fn start(
+            &mut self,
+            world: &crate::World,
+            player: Option<PlayerHandle>,
+        ) -> ImprovementTrace<'_, 's> {
             self.owner = DecisionContext.read(world, player).recording;
             ImprovementTrace(Decision::new(self, world))
         }

@@ -12,14 +12,15 @@
 //! goal's for this kind), its `Start` does nothing, its `DumpOutOfSynch` and checksum add the base goal's only.
 //!
 //! Units are handles (the healee's names a complex unit). Between `Load` and
-//! `RepairPointers` the target holds the saved id. Determinism: plain copies; the work's arithmetic is shots.rs's
+//! `RepairPointers` the goal has no target but the saved id. Determinism: plain copies; the work's arithmetic is shots.rs's
 //! `heal_work` (the original's `Work` already called it).
 
 use crate::combat::goal_objects::{set_goal_kind_for, GoalCapture, GoalHost};
-use crate::ids::GoalId;
+use crate::ids::{GoalId, UnitHandle};
 use crate::units::goal_obj::{read_goal, GoalFile, GoalMutation, GoalRecord};
 use crate::units::step::UnitStep;
 use crate::world::goal::GoalKind;
+use std::num::NonZeroU32;
 
 // ---- the host's operations (goal_dispatch.rs's numbering goes on)
 
@@ -35,14 +36,16 @@ const NO_ID: u32 = 0xffff_ffff;
 pub struct EeCombatHealGoal {
     /// `EEUGLocation::mLocation` (float bits): where the healee was when the goal was made
     pub location: [u32; 3],
-    /// `mTarget`, the healee (a handle, referenced; the saved id between Load and RepairPointers)
-    pub target: u64,
+    /// `mTarget`, the healee (a handle, referenced)
+    pub target: Option<UnitHandle>,
+    /// The healee's loaded id, until RepairPointers finds the unit
+    pub saved: Option<NonZeroU32>,
     /// `mElapsedTime` (milliseconds since the last heal)
     pub elapsed: u32,
 }
 
 /// Both fresh and copied orders retain the patient and sample its current position.
-pub(crate) fn create_in(world: &mut crate::World, goal: GoalId, target: u64) {
+pub(crate) fn create_in(world: &mut crate::World, goal: GoalId, target: Option<UnitHandle>) {
     let result = (Some(goal), Patient::New(target)).prepare_in(world);
     debug_assert_eq!(result, 0);
 }
@@ -74,7 +77,7 @@ fn put(
     set_goal_kind_for(owner, goal, GoalKind::Heal(x), sim_world);
 }
 
-fn position(w: &crate::World, unit: u64) -> [u32; 3] {
+fn position(w: &crate::World, unit: Option<UnitHandle>) -> [u32; 3] {
     w.units().get_by_handle(unit).map_or([0; 3], |u| {
         let p = &u.physical_model.location;
         [p.x(), p.y(), p.z()].map(f32::to_bits)
@@ -82,7 +85,7 @@ fn position(w: &crate::World, unit: u64) -> [u32; 3] {
 }
 
 enum Patient {
-    New(u64),
+    New(Option<UnitHandle>),
     Saved,
 }
 
@@ -96,15 +99,13 @@ impl GoalMutation for (Option<GoalId>, Patient) {
         let mut status = 0;
         match patient {
             Patient::New(target) => {
-                state = EeCombatHealGoal { target, location: position(w, target), elapsed: 0 };
+                state = EeCombatHealGoal { target, saved: None, location: position(w, target), elapsed: 0 };
             }
             Patient::Saved => {
-                if state.target == 0 {
-                    return 0;
-                }
-                let handle = crate::units::ffi::UnitLookup::Held.resolve_in(w, state.target as u32) as u64;
-                state.target = crate::units::rec::complex_handle_in(w, handle);
-                if state.target == 0 {
+                let Some(id) = state.saved.take() else { return 0 };
+                let handle = crate::units::ffi::UnitLookup::Held.resolve_in(w, id.get());
+                state.target = crate::units::rec::complex_of(w, UnitHandle::from_raw(handle));
+                if state.target.is_none() {
                     status = 3;
                 }
             }
@@ -127,7 +128,7 @@ impl Patient {
     }
 }
 
-pub fn create<H: GoalHost>(h: &mut H, goal: Option<GoalId>, target: u64, sim_world: &mut crate::World) {
+pub fn create<H: GoalHost>(h: &mut H, goal: Option<GoalId>, target: Option<UnitHandle>, sim_world: &mut crate::World) {
     Patient::New(target).bind(h, goal, sim_world);
 }
 
@@ -147,23 +148,27 @@ pub(super) fn destroy_patient<H: GoalHost>(
     x: EeCombatHealGoal,
     sim_world: &mut crate::World,
 ) {
-    if x.target != 0 {
+    if x.target.is_some() {
         h.release_heal_effect(x.target, sim_world);
         h.dereference(x.target, sim_world);
     }
     super::goal_objects::goal_drop(h.session(), goal, sim_world);
 }
 
-pub fn replace_unit<H: GoalHost>(h: &mut H, goal: Option<GoalId>, old: u64, new: u64, sim_world: &mut crate::World) {
+pub fn replace_unit<H: GoalHost>(
+    h: &mut H,
+    goal: Option<GoalId>,
+    old: Option<UnitHandle>,
+    new: Option<UnitHandle>,
+    sim_world: &mut crate::World,
+) {
     super::goal_objects::GoalPatch::ReplacePatient { goal, old, new }.run(h.session(), sim_world);
 }
 
 pub(crate) fn current_location(record: GoalRecord<'_>, inout: [u32; 3]) -> [u32; 3] {
-    let target = record.heal().target;
-    if target == 0 {
-        inout
-    } else {
-        position(record.world, target)
+    match record.heal().target {
+        None => inout,
+        target => position(record.world, target),
     }
 }
 
@@ -176,7 +181,7 @@ pub fn location<H: GoalHost>(h: &mut H, goal: Option<GoalId>, inout: [u32; 3], s
 
 struct PatientReservation {
     goal: Option<GoalId>,
-    unit: u64,
+    unit: Option<UnitHandle>,
     fallback: [u32; 3],
 }
 
@@ -195,7 +200,7 @@ impl GoalMutation for PatientReservation {
 pub fn destination<H: GoalHost>(
     h: &mut H,
     goal: Option<GoalId>,
-    unit: u64,
+    unit: Option<UnitHandle>,
     inout: [u32; 3],
     sim_world: &mut crate::World,
 ) -> [u32; 3] {
@@ -224,15 +229,18 @@ pub(super) fn checksum_in(record: GoalRecord<'_>) -> i32 {
 
 struct HealTick {
     goal: Option<GoalId>,
-    unit: u64,
+    unit: Option<UnitHandle>,
 }
 
 enum HealResult {
     Capture(super::goal_objects::GoalObservation),
-    SetHealth { target: u64, hp: i32 },
+    SetHealth { target: Option<UnitHandle>, hp: i32 },
 }
 
-fn observation(record: super::goal_objects::GoalRecord<'_>, unit: u64) -> super::goal_objects::GoalObservation {
+fn observation(
+    record: super::goal_objects::GoalRecord<'_>,
+    unit: Option<UnitHandle>,
+) -> super::goal_objects::GoalObservation {
     let state = record.heal();
     record.observe(unit, state.target, GoalCapture::HealWork { elapsed: state.elapsed })
 }
@@ -263,7 +271,7 @@ impl GoalMutation for HealTick {
 
 /// Only a health change can reenter the goal. On clock-only ticks capture
 /// the target and elapsed time in the same borrow as the timer update.
-pub fn work<H: GoalHost>(h: &mut H, goal: Option<GoalId>, unit: u64, sim_world: &mut crate::World) {
+pub fn work<H: GoalHost>(h: &mut H, goal: Option<GoalId>, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
     let tick = HealTick { goal, unit };
     let capture = match tick.commit_for(h.session(), sim_world) {
         HealResult::Capture(capture) => capture,
@@ -282,7 +290,7 @@ pub(super) fn save_patient<H: GoalHost>(
     (x, id): (EeCombatHealGoal, u32),
     (major, minor): (u32, u32),
 ) -> i32 {
-    let has = x.target != 0;
+    let has = x.target.is_some();
     let mut file = h.file();
     let mut r = file.write_bool(has);
     if r == 0 && has {
@@ -318,7 +326,7 @@ pub(super) fn load_patient<H: GoalHost>(
             let mut id = NO_ID;
             r = file.read_u32(&mut id);
             if r == 0 {
-                x.target = u64::from(id);
+                (x.target, x.saved) = (None, NonZeroU32::new(id));
                 r = file.read_u32(&mut x.elapsed);
             }
         }

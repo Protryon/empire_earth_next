@@ -13,6 +13,7 @@ use super::dop_repair::{BeginRepair, PendingRepair};
 use super::player::PlayerQuery;
 use super::player_objects::EeRtsUnitBucket;
 use super::player_save::SavedUnit;
+use crate::ids::PlayerHandle;
 #[cfg(not(test))]
 use crate::units::player_save::SaveFile;
 use crate::world::{game_hooks::GameWorld, Player};
@@ -37,7 +38,7 @@ trait PlayerRecordIo {
     fn load_unit(
         &mut self,
         owner: &dyn GameWorld,
-        player: u64,
+        player: PlayerHandle,
         plan: UnitPlan,
         sim_world: &mut crate::World,
     ) -> (u64, i32);
@@ -53,19 +54,19 @@ trait PlayerRecordIo {
     fn write_section(
         &mut self,
         world: &crate::World,
-        player: u64,
+        player: PlayerHandle,
         unit: &SavedUnit,
         resume: Option<Self::Resume>,
     ) -> Result<Option<Self::Pause>, i32>;
     fn deliver(
         &mut self,
         owner: &dyn GameWorld,
-        player: u64,
+        player: PlayerHandle,
         unit: &SavedUnit,
         pause: Self::Pause,
         sim_world: &mut crate::World,
     ) -> Self::Resume;
-    fn add_pending(&mut self, owner: &dyn GameWorld, player: u64, sim_world: &mut crate::World);
+    fn add_pending(&mut self, owner: &dyn GameWorld, player: PlayerHandle, sim_world: &mut crate::World);
 }
 
 const OK: i32 = 0;
@@ -111,7 +112,7 @@ enum UnitPlan {
 
 impl UnitPlan {
     fn select(world: &mut crate::World, ty: u32, complex: bool) -> Self {
-        let slot = super::player_upgrades::SlotAt(ty as usize).read(world, 0);
+        let slot = super::player_upgrades::SlotAt(ty as usize).read(world, None);
         if super::player_save::class_fits(slot.details, complex) {
             Self::Class(slot.handle)
         } else if complex {
@@ -124,7 +125,7 @@ impl UnitPlan {
 
     /// Re-resolve the transferred unit even on a short read. A stand-in's
     /// saved ID must be recorded before repair can reenter the simulation.
-    fn finish(self, world: &mut crate::World, player: u64, unit: u64) -> Option<u64> {
+    fn finish(self, world: &mut crate::World, player: PlayerHandle, unit: u64) -> Option<u64> {
         let loaded = world.units().get_by_handle(unit);
         match self {
             Self::Class(_) => {
@@ -165,12 +166,12 @@ struct RosterLoad<'a, S> {
     result: i32,
 }
 
-impl<S: PlayerRecordIo> RecordUpdate for &mut RosterLoad<'_, S> {
+impl<S: PlayerRecordIo> RecordUpdate<PlayerHandle> for &mut RosterLoad<'_, S> {
     type Output = LoadAction;
 
     /// Consume consecutive scalar data in the current borrow. Only nested
     /// unit operations and pending registration need a callback boundary.
-    fn apply(self, world: &mut crate::World, player: u64) -> LoadAction {
+    fn apply(self, world: &mut crate::World, player: PlayerHandle) -> LoadAction {
         let stream = &mut *self.stream;
         if std::mem::take(&mut self.read_header) {
             let (major, minor) = self.version;
@@ -236,7 +237,7 @@ fn save_header(h: &mut impl PlayerRecordIo, player: &Player) -> ee_base::fs::Res
 
 /// The head's save can change the links. Resolve them after that callback,
 /// staying inside the bucket even when the chain continues into another.
-fn bucket_tail(world: &crate::World, player: u64, bucket: EeRtsUnitBucket) -> u64 {
+fn bucket_tail(world: &crate::World, player: PlayerHandle, bucket: EeRtsUnitBucket) -> u64 {
     (1..bucket.count)
         .fold(bucket.first as u64, |unit, _| super::player_units::next_unit_in(world, player, unit).unwrap_or(0))
 }
@@ -259,7 +260,8 @@ struct RosterSave<'a, S: PlayerRecordIo> {
 impl<S: PlayerRecordIo> PlayerQuery for &mut RosterSave<'_, S> {
     type Output = Result<Option<(SavedUnit, S::Pause)>, i32>;
 
-    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+    fn read(self, world: &crate::World, player: Option<PlayerHandle>) -> Self::Output {
+        let player = player.expect("saving player");
         loop {
             let (unit, resume) = match self.pending.take() {
                 Some((unit, resume)) => (unit, Some(resume)),
@@ -279,7 +281,7 @@ impl<S: PlayerRecordIo> RosterSave<'_, S> {
     /// Write the header once, then as many bucket counts as possible before
     /// the next nested transfer. The observer bit is the value from the header,
     /// even if a unit transfer changes the player.
-    fn next_unit(&mut self, world: &crate::World, player: u64) -> Result<Option<SavedUnit>, i32> {
+    fn next_unit(&mut self, world: &crate::World, player: PlayerHandle) -> Result<Option<SavedUnit>, i32> {
         let h = &mut *self.stream;
         if self.observer.is_none() {
             let pl = world.player_by_handle(player).expect("saving player");
@@ -366,7 +368,7 @@ impl PlayerRecordIo for PlayerRecord {
     fn load_unit(
         &mut self,
         owner: &dyn GameWorld,
-        player: u64,
+        player: PlayerHandle,
         plan: UnitPlan,
         sim_world: &mut crate::World,
     ) -> (u64, i32) {
@@ -376,7 +378,7 @@ impl PlayerRecordIo for PlayerRecord {
                 super::uc_create::create_at_point(
                     &mut super::uc_body::game::Game::for_owner(owner),
                     class,
-                    player,
+                    player.raw_u64(),
                     [off, off, 0.0],
                     -10000,
                     -10000,
@@ -408,7 +410,7 @@ impl PlayerRecordIo for PlayerRecord {
     fn write_section(
         &mut self,
         world: &crate::World,
-        player: u64,
+        player: PlayerHandle,
         unit: &SavedUnit,
         resume: Option<Self::Resume>,
     ) -> Result<Option<Self::Pause>, i32> {
@@ -420,14 +422,14 @@ impl PlayerRecordIo for PlayerRecord {
     fn deliver(
         &mut self,
         owner: &dyn GameWorld,
-        _: u64,
+        _: PlayerHandle,
         unit: &SavedUnit,
         pause: Self::Pause,
         sim_world: &mut crate::World,
     ) -> Self::Resume {
         pause.run(owner, unit.handle, self.0, sim_world)
     }
-    fn add_pending(&mut self, owner: &dyn GameWorld, player: u64, sim_world: &mut crate::World) {
+    fn add_pending(&mut self, owner: &dyn GameWorld, player: PlayerHandle, sim_world: &mut crate::World) {
         crate::units::player_units::add_pending_units(owner, player, true, false, sim_world);
     }
 }
@@ -435,7 +437,7 @@ impl PlayerRecordIo for PlayerRecord {
 #[cfg(not(test))]
 pub(super) fn ee_units_rts_player_load(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    player: u64,
+    player: PlayerHandle,
     file: SaveFile,
     sim_world: &mut crate::World,
 ) -> i32 {
@@ -444,7 +446,7 @@ pub(super) fn ee_units_rts_player_load(
 
 fn load_player(
     owner: &dyn GameWorld,
-    player: u64,
+    player: PlayerHandle,
     stream: &mut impl PlayerRecordIo,
     version: (u32, u32),
     sim_world: &mut crate::World,
@@ -477,7 +479,7 @@ fn load_player(
 #[cfg(not(test))]
 pub(super) fn ee_units_rts_player_save(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    player: u64,
+    player: PlayerHandle,
     file: SaveFile,
     sim_world: &mut crate::World,
 ) -> i32 {
@@ -486,14 +488,13 @@ pub(super) fn ee_units_rts_player_save(
 
 fn save_player(
     owner: &dyn GameWorld,
-    player: u64,
+    player: PlayerHandle,
     stream: &mut impl PlayerRecordIo,
     sim_world: &mut crate::World,
 ) -> i32 {
-    assert_ne!(player, 0, "saving player");
     let mut roster = RosterSave { stream, pending: None, observer: None, next_bucket: 0, link: None };
     loop {
-        let (unit, pause) = match roster.read(sim_world, player) {
+        let (unit, pause) = match roster.read(sim_world, Some(player)) {
             Ok(Some(unit)) => unit,
             Ok(None) => return OK,
             Err(result) => return result,
@@ -550,10 +551,10 @@ mod tests {
         world.units_mut().get_mut(a).unwrap().rts.mNext = Some(b);
         world.units_mut().get_mut(b).unwrap().rts.mNext = Some(c);
         let bucket = |count| EeRtsUnitBucket { count, first: head as usize };
-        assert_eq!(bucket_tail(&world, 0, bucket(2)), middle);
-        assert_eq!(bucket_tail(&world, 0, bucket(3)), end);
+        assert_eq!(bucket_tail(&world, PlayerHandle::fixture(999), bucket(2)), middle);
+        assert_eq!(bucket_tail(&world, PlayerHandle::fixture(999), bucket(3)), end);
         world.units_mut().remove(c);
-        assert_eq!(bucket_tail(&world, 0, bucket(3)), 0);
+        assert_eq!(bucket_tail(&world, PlayerHandle::fixture(999), bucket(3)), 0);
     }
 
     use crate::world::game_hooks::TestOwner;
@@ -584,20 +585,22 @@ mod tests {
             pl.buckets[5] = EeRtsUnitBucket { first: first as usize, count: count as u32 };
         }
         let player = world.register_unplaced_player(pl);
-        (TestOwner(std::sync::Mutex::new(world)), player, units)
+        (TestOwner(std::sync::Mutex::new(world)), player.raw_u64(), units)
     }
 
     fn load(file: &mut File, fields: &mut EeUnitsRtsPlayerFields, major: u32, minor: u32) -> i32 {
         let (owner, player, _) = roster(*fields, 0);
-        let result =
-            (&owner as &dyn GameWorld).update(|sim_world| load_player(&owner, player, file, (major, minor), sim_world));
+        let result = (&owner as &dyn GameWorld).update(|sim_world| {
+            load_player(&owner, PlayerHandle::from_u64(player).unwrap(), file, (major, minor), sim_world)
+        });
         *fields = owner.0.lock().unwrap().player_by_handle(player).unwrap().rts;
         result
     }
 
     fn save(file: &mut File, fields: &EeUnitsRtsPlayerFields) -> i32 {
         let (owner, player, _) = roster(*fields, fields.mUnitCount as usize);
-        (&owner as &dyn GameWorld).update(|sim_world| save_player(&owner, player, file, sim_world))
+        (&owner as &dyn GameWorld)
+            .update(|sim_world| save_player(&owner, PlayerHandle::from_u64(player).unwrap(), file, sim_world))
     }
 
     #[test]
@@ -606,8 +609,12 @@ mod tests {
             let (owner, player, mut units) = roster(sample(), count);
             let mut file = File::default();
             assert_eq!(
-                (&owner as &dyn crate::world::game_hooks::GameWorld)
-                    .update(|sim_world| save_player(&owner, player, &mut file, sim_world)),
+                (&owner as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| save_player(
+                    &owner,
+                    PlayerHandle::from_u64(player).unwrap(),
+                    &mut file,
+                    sim_world
+                )),
                 OK
             );
             if count > 1 {
@@ -618,8 +625,12 @@ mod tests {
         let (owner, player, units) = roster(sample(), 4);
         let mut file = File { fail_unit: Some(units[3]), ..Default::default() };
         assert_eq!(
-            (&owner as &dyn crate::world::game_hooks::GameWorld)
-                .update(|sim_world| save_player(&owner, player, &mut file, sim_world)),
+            (&owner as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| save_player(
+                &owner,
+                PlayerHandle::from_u64(player).unwrap(),
+                &mut file,
+                sim_world
+            )),
             7
         );
         assert_eq!(file.saved, [units[0], units[3]]);
@@ -631,8 +642,12 @@ mod tests {
         let (owner, player, units) = roster(sample(), 4);
         let mut file = File { relink: true, ..Default::default() };
         assert_eq!(
-            (&owner as &dyn crate::world::game_hooks::GameWorld)
-                .update(|sim_world| save_player(&owner, player, &mut file, sim_world)),
+            (&owner as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| save_player(
+                &owner,
+                PlayerHandle::from_u64(player).unwrap(),
+                &mut file,
+                sim_world
+            )),
             OK
         );
         assert_eq!(file.saved, [units[0], units[2], units[0], units[1]]);
@@ -712,7 +727,7 @@ mod tests {
         fn load_unit(
             &mut self,
             _owner: &dyn GameWorld,
-            player: u64,
+            player: PlayerHandle,
             plan: UnitPlan,
             sim_world: &mut crate::World,
         ) -> (u64, i32) {
@@ -760,7 +775,7 @@ mod tests {
         fn write_section(
             &mut self,
             _: &crate::World,
-            _: u64,
+            _: PlayerHandle,
             _: &SavedUnit,
             resume: Option<i32>,
         ) -> Result<Option<()>, i32> {
@@ -773,7 +788,7 @@ mod tests {
         fn deliver(
             &mut self,
             _owner: &dyn GameWorld,
-            player: u64,
+            player: PlayerHandle,
             unit: &SavedUnit,
             _: (),
             sim_world: &mut crate::World,
@@ -808,7 +823,7 @@ mod tests {
                 OK
             }
         }
-        fn add_pending(&mut self, _: &dyn GameWorld, _: u64, _sim_world: &mut crate::World) {
+        fn add_pending(&mut self, _: &dyn GameWorld, _: PlayerHandle, _sim_world: &mut crate::World) {
             self.log.push(AddPending);
         }
     }
@@ -847,7 +862,16 @@ mod tests {
         let (owner, player, _) = roster(Default::default(), 0);
         let session: &dyn GameWorld = &owner;
         session.update(|world| world.player_by_handle_mut(player).unwrap().lists = Some(Box::default()));
-        assert_eq!(session.update(|sim_world| load_player(session, player, &mut f, (0, 0x118), sim_world)), 7);
+        assert_eq!(
+            session.update(|sim_world| load_player(
+                session,
+                PlayerHandle::from_u64(player).unwrap(),
+                &mut f,
+                (0, 0x118),
+                sim_world
+            )),
+            7
+        );
         assert!(f.log.ends_with(&[LoadUnit, Repair, AddPending]));
         session.inspect(|world| {
             let pl = world.player_by_handle(player).unwrap();

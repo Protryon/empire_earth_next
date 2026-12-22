@@ -1,8 +1,10 @@
 //! UI-thread dispatch for game action IDs and owned lobby, minimap and simulation commands.
 
 use crate::gamecpp::game_actions_cpp_host as game;
+use crate::sim_world::ReleasedWorld;
 use ee_sim::world::game_hooks::SharedWorld;
 
+use crate::commands::game_actions::ActionKind;
 use crate::commands::queue::{Action, ActionHost, Actions, LobbyTransition, MinimapAction, Queue};
 
 /// The UI thread's queues (one user interface).
@@ -45,6 +47,15 @@ impl ActionHost for Host {
     fn with_batch(&mut self, run: impl FnOnce(&mut Self)) {
         crate::ui_host::ui_calls::with_action_batch(&mut crate::ui_host::game_cpp::Ffi, || run(self));
     }
+
+    // Before a new host is chosen the ticks still owed are played, and each takes the World.
+    fn needs_preparation(&mut self, action: Action) -> bool {
+        game::with_fields(action, |r| r.mKind == ActionKind::Migration).unwrap_or(false)
+    }
+
+    fn prepare(&mut self, _: Action, world: &mut ReleasedWorld<'_>) {
+        self.0.expect("action session").physics().run_owed_ticks(world);
+    }
 }
 
 /// Queue an action with a reference independent of the posting thread.
@@ -69,8 +80,12 @@ pub(crate) fn post_minimap(action: MinimapAction) {
 }
 
 /// `EEUserInterface::ProcessActions`: runs the queued actions under the UI copy lock and the world's write lock.
-pub fn process(owner: &'static crate::sim_world::WorldCell, session: &SharedWorld, sim_world: &mut ee_sim::World) {
-    ACTIONS.process(&mut Host(Some(owner)), owner, session, sim_world);
+pub(crate) fn process(
+    owner: &'static crate::sim_world::WorldCell,
+    session: &SharedWorld,
+    world: &mut ReleasedWorld<'_>,
+) {
+    ACTIONS.process(&mut Host(Some(owner)), owner, session, world);
 }
 
 /// `EEUserInterface::Undo`: 0, or 7 when there is nothing to undo.

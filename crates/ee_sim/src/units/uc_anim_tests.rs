@@ -111,7 +111,7 @@ fn turrets_aim_at_a_simple_target_tile() {
     world.goals_mut().set_kind_state(
         id,
         crate::world::GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
-            target,
+            target: crate::ids::UnitHandle::from_u64(target),
             ..Default::default()
         }),
     );
@@ -244,7 +244,7 @@ fn a_placed_unit_joins_the_region_of_its_tile() {
     assert!(members(&w).is_empty());
     w.units_mut().get_mut(id).unwrap().rts.mTileNode = crate::ids::TileNodeHandle::from_u64(id.to_raw());
     region(&mut w, handle, true);
-    assert_eq!(members(&w), [handle]);
+    assert_eq!(members(&w), [crate::ids::UnitHandle::from_u64(handle)]);
     region(&mut w, handle, false);
     assert!(members(&w).is_empty());
     for kind in [0x104, 0xdf] {

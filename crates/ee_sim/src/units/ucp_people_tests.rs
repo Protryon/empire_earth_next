@@ -451,7 +451,10 @@ fn conversion_uses_the_enemy_gameplay_id_and_rejects_a_retired_attack_goal() {
     let (_, target) = world.units_mut().insert(other, true);
     let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8, true, 0);
     world.goals_mut().get_mut(goal).unwrap().state =
-        GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal { target, ..Default::default() });
+        GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
+            target: crate::ids::UnitHandle::from_u64(target),
+            ..Default::default()
+        });
     let mut priest = Box::new(Unit::new(true));
     priest.rts.mPlayer = Some(mine);
     priest.complex.mGoalState = Some(goal);

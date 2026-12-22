@@ -6,9 +6,9 @@ use crate::combat::decide::{
     drop_point, EeCombatDropIn, DROP_KIND_GOAL, DROP_KIND_MODEL, DROP_KIND_NONE, DROP_KIND_TILE,
 };
 use crate::combat::reads::{QueryHost, Stored, EE_COMBAT_CLASS_MELEE, EE_COMBAT_CLASS_WALL};
+use crate::ids::{PlayerHandle, UnitHandle};
 
 use crate::combat::screen::{hit_distance as screen_hit_distance, EeCombatHitDistanceIn};
-use crate::combat::walks::EeCombatHandle;
 use crate::combat::world::WorldHost;
 use crate::combat::{can_reach, range, EeCombatRangeIn, EeCombatReachIn, CONTACT_MARGIN};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
@@ -50,21 +50,21 @@ fn capture<H: WorldHost, I: crate::combat::captured::CaptureBytes, O: crate::com
 }
 
 #[cfg(test)]
-fn hit_distance<H: WorldHost>(h: &mut H, target: EeCombatHandle, sim_world: &mut crate::World) -> f32 {
+fn hit_distance<H: WorldHost>(h: &mut H, target: Option<UnitHandle>, sim_world: &mut crate::World) -> f32 {
     h.hit_distance_squared(sim_world, target)
 }
 
-fn sphere(w: &crate::World, object: u64) -> f32 {
+fn sphere(w: &crate::World, object: Option<UnitHandle>) -> f32 {
     super::query_views::class_value(w, object, false, |_, c| c.unit_class().fields.mInnerCollisionSphere)
         .unwrap_or_default()
 }
 
-fn range_target(w: &crate::World, target: u64, input: &mut EeCombatRangeIn) {
+fn range_target(w: &crate::World, target: Option<UnitHandle>, input: &mut EeCombatRangeIn) {
     input.building = i32::from(super::store::unit_of_in(w, target).is_some_and(|u| u.land_building != 0));
     input.inner_sphere = if input.building != 0 { sphere(w, target) } else { 0. };
 }
 
-fn range_input(w: &crate::World, unit: u64, target: u64) -> EeCombatRangeIn {
+fn range_input(w: &crate::World, unit: Option<UnitHandle>, target: Option<UnitHandle>) -> EeCombatRangeIn {
     let source = super::store::unit_of_in(w, unit).unwrap_or_default();
     let mut input = EeCombatRangeIn {
         range: super::store::stats_of_in(w, source.stats).map_or(0., |s| f32::from_bits(s.range)),
@@ -79,7 +79,7 @@ fn range_input(w: &crate::World, unit: u64, target: u64) -> EeCombatRangeIn {
     input
 }
 
-pub(crate) fn through_walls(w: &crate::World, unit: u64) -> bool {
+pub(crate) fn through_walls(w: &crate::World, unit: Option<UnitHandle>) -> bool {
     super::query_views::class_value(w, unit, false, |_, c| c.unit_class().fields.mShootsHigh).unwrap_or_default()
         || super::store::unit_of_in(w, unit)
             .and_then(|r| super::store::stats_of_in(w, r.stats))
@@ -91,8 +91,8 @@ pub(crate) fn through_walls(w: &crate::World, unit: u64) -> bool {
 #[cfg(test)]
 pub fn in_range_to_hit<H: WorldHost>(
     h: &mut H,
-    unit: EeCombatHandle,
-    target: EeCombatHandle,
+    unit: Option<UnitHandle>,
+    target: Option<UnitHandle>,
     sim_world: &mut crate::World,
 ) -> bool {
     let input = {
@@ -114,8 +114,8 @@ pub fn in_range_to_hit<H: WorldHost>(
 fn finish_range<H: WorldHost>(
     #[cfg(not(test))] h: &mut Stored<'_, H>,
     #[cfg(test)] h: &mut H,
-    unit: u64,
-    target: u64,
+    unit: Option<UnitHandle>,
+    target: Option<UnitHandle>,
     input: EeCombatRangeIn,
     sim_world: &mut crate::World,
 ) -> bool {
@@ -131,7 +131,12 @@ fn finish_range<H: WorldHost>(
     // together with the line endpoints only after that call returns.
     #[cfg(not(test))]
     {
-        !crate::units::uu_line::game::range_blocked(h.action_session(), unit, target, sim_world)
+        !crate::units::uu_line::game::range_blocked(
+            h.action_session(),
+            UnitHandle::opt_u64(unit),
+            UnitHandle::opt_u64(target),
+            sim_world,
+        )
     }
     #[cfg(test)]
     {
@@ -139,7 +144,13 @@ fn finish_range<H: WorldHost>(
     }
 }
 
-fn contact_input(w: &crate::World, unit: u64, target: u64, distance: f32, radius: f32) -> EeCombatReachIn {
+fn contact_input(
+    w: &crate::World,
+    unit: Option<UnitHandle>,
+    target: Option<UnitHandle>,
+    distance: f32,
+    radius: f32,
+) -> EeCombatReachIn {
     let wall =
         super::store::unit_of_in(w, target).is_some_and(|r| u32::from(r.class_flags) & EE_COMBAT_CLASS_WALL != 0);
     EeCombatReachIn {
@@ -157,8 +168,8 @@ fn contact_input(w: &crate::World, unit: u64, target: u64, distance: f32, radius
 #[cfg(test)]
 pub fn in_contact_range<H: WorldHost>(
     h: &mut H,
-    unit: u64,
-    target: u64,
+    unit: Option<UnitHandle>,
+    target: Option<UnitHandle>,
     distance: f32,
     sim_world: &mut crate::World,
 ) -> bool {
@@ -184,8 +195,9 @@ pub fn in_contact_range<H: WorldHost>(
 }
 
 /// Calamity goals already hold their world while testing the range.
-pub(crate) fn goal_contact(world: &crate::World, unit: u64, target: u64) -> bool {
-    let distance = crate::units::goal_split::contact_distance(world, unit, target);
+pub(crate) fn goal_contact(world: &crate::World, unit: Option<UnitHandle>, target: Option<UnitHandle>) -> bool {
+    let distance =
+        crate::units::goal_split::contact_distance(world, UnitHandle::opt_u64(unit), UnitHandle::opt_u64(target));
     let input = contact_input(world, unit, target, distance, sphere(world, target));
     let out = can_reach(&input);
     super::captured::FormulaTrace::for_session(&world.shared).record(b"CBRC", &input, &out);
@@ -199,14 +211,14 @@ fn finish_contact(h: &mut impl WorldHost, input: EeCombatReachIn) -> bool {
 }
 
 /// `EEIsAttackedBy(unit, target)`: the target's complex unit attacks the unit (never for a tower).
-pub fn is_attacked_by(world: &crate::World, unit: EeCombatHandle, target: EeCombatHandle) -> bool {
+pub fn is_attacked_by(world: &crate::World, unit: Option<UnitHandle>, target: Option<UnitHandle>) -> bool {
     use super::query_views::class_value;
     if class_value(world, unit, false, |_, c| c.unit_class().fields.mIsTower).unwrap_or(false) {
         return false;
     }
     let Some(record) = super::store::unit_of_in(world, target) else { return false };
     let complex = super::reads::complex_in(world, target, record.complex);
-    complex != 0
+    complex.is_some()
         && class_value(world, complex, true, |u, _| u.goal_in(world).is_some_and(|g| g.0 == 2)).unwrap_or(false)
         && super::cg_query::shot_target_in(world, complex) == unit
 }
@@ -220,8 +232,8 @@ fn translation(t: &GeTransformation) -> Ge3DPoint {
 /// target's location. `out` is the caller's point (read by the map test when no root is found, as the original's).
 pub(super) fn lead_position(
     world: &crate::World,
-    attacker: EeCombatHandle,
-    complex: EeCombatHandle,
+    attacker: Option<UnitHandle>,
+    complex: Option<UnitHandle>,
     out: &mut Ge3DPoint,
 ) {
     let location = |handle| GeTransformation {
@@ -232,7 +244,7 @@ pub(super) fn lead_position(
     let transform = location(complex);
     let position = translation(&transform);
     let path = world.units().get_by_handle(complex).and_then(|u| u.waypoints.as_deref());
-    if let Some(path) = path.filter(|p| complex != 0 && attacker != 0 && p.len() as i32 > 1) {
+    if let Some(path) = path.filter(|p| complex.is_some() && attacker.is_some() && p.len() as i32 > 1) {
         let distance = from.distance_to(position);
         let speed = |handle| {
             world
@@ -287,7 +299,12 @@ pub(super) enum ReachUse {
 }
 
 impl ReachKind {
-    pub(super) fn read(w: &crate::World, unit: u64, target: u64, purpose: ReachUse) -> Self {
+    pub(super) fn read(
+        w: &crate::World,
+        unit: Option<UnitHandle>,
+        target: Option<UnitHandle>,
+        purpose: ReachUse,
+    ) -> Self {
         use super::query_views::class_value;
         let source = super::store::unit_of_in(w, unit).unwrap_or_default();
         let special = source.unit_type == Some(TYPE_ROMAN_LEGIONNAIRE)
@@ -323,8 +340,8 @@ impl ReachKind {
     #[cfg(test)]
     pub(super) fn recorded(
         h: &mut impl QueryHost,
-        unit: u64,
-        target: u64,
+        unit: Option<UnitHandle>,
+        target: Option<UnitHandle>,
         purpose: ReachUse,
         sim_world: &mut crate::World,
     ) -> Self {
@@ -352,7 +369,7 @@ pub(super) struct RangeSample {
     positions: (Ge3DPoint, HitAim),
 }
 impl RangeSample {
-    pub(super) fn read(w: &crate::World, unit: u64, target: u64) -> Self {
+    pub(super) fn read(w: &crate::World, unit: Option<UnitHandle>, target: Option<UnitHandle>) -> Self {
         Self { input: range_input(w, unit, target), positions: hit_positions(w, unit, target) }
     }
 
@@ -381,7 +398,12 @@ pub(super) enum ReachResult {
 }
 
 impl ReachSample {
-    pub(super) fn read(w: &crate::World, unit: u64, target: u64, purpose: ReachUse) -> Self {
+    pub(super) fn read(
+        w: &crate::World,
+        unit: Option<UnitHandle>,
+        target: Option<UnitHandle>,
+        purpose: ReachUse,
+    ) -> Self {
         match ReachKind::read(w, unit, target, purpose) {
             ReachKind::Unavailable => Self::Unavailable,
             ReachKind::Melee => {
@@ -398,8 +420,8 @@ impl ReachSample {
     pub(super) fn resolve(
         self,
         h: &mut Stored<'_, impl WorldHost>,
-        unit: u64,
-        target: u64,
+        unit: Option<UnitHandle>,
+        target: Option<UnitHandle>,
         purpose: ReachUse,
         sim_world: &mut crate::World,
     ) -> ReachResult {
@@ -431,7 +453,11 @@ impl ReachSample {
 
 /// Sample the origin and half-range with the two placement rings. The
 /// reachability query before this point may have changed the class.
-pub(crate) fn firing_ring_in(w: &crate::World, attacker: u64, target: u64) -> ([f32; 3], i32) {
+pub(crate) fn firing_ring_in(
+    w: &crate::World,
+    attacker: Option<UnitHandle>,
+    target: Option<UnitHandle>,
+) -> ([f32; 3], i32) {
     let reach = super::store::unit_of_in(w, attacker)
         .and_then(|r| super::store::stats_of_in(w, r.stats))
         .map_or(0, |s| f32::from_bits(s.range) as i32);
@@ -440,8 +466,9 @@ pub(crate) fn firing_ring_in(w: &crate::World, attacker: u64, target: u64) -> ([
     ([origin.x, origin.y, origin.z], reach.wrapping_sub(size).max(0) / 2)
 }
 
-fn physical_position(w: &crate::World, handle: u64) -> Ge3DPoint {
-    crate::units::rec::unit_in(w, handle)
+fn physical_position(w: &crate::World, unit: Option<UnitHandle>) -> Ge3DPoint {
+    w.units()
+        .get_by_handle(unit)
         .map_or_else(|| Ge3DPoint::new(0., 0., 0.), |u| translation(&u.physical_model.location))
 }
 
@@ -450,8 +477,8 @@ fn physical_position(w: &crate::World, handle: u64) -> Ge3DPoint {
 /// all callbacks. The tile fallback preserves the caller's height.
 pub(super) enum FiringPoint {
     Ready,
-    Model(u64),
-    Tile(u64),
+    Model(Option<UnitHandle>),
+    Tile(Option<UnitHandle>),
 }
 
 impl FiringPoint {
@@ -480,9 +507,9 @@ impl FiringPoint {
 pub(super) fn firing_position<H: WorldHost>(
     #[cfg(not(test))] h: &mut Stored<'_, H>,
     #[cfg(test)] h: &mut H,
-    attacker: EeCombatHandle,
-    target: EeCombatHandle,
-    #[cfg(not(test))] (target_unit, sample): (u64, ReachSample),
+    attacker: Option<UnitHandle>,
+    target: Option<UnitHandle>,
+    #[cfg(not(test))] (target_unit, sample): (Option<UnitHandle>, ReachSample),
     out: &mut Ge3DPoint,
     sim_world: &mut crate::World,
 ) -> FiringPoint {
@@ -521,7 +548,7 @@ pub(super) fn firing_position<H: WorldHost>(
     }
     #[cfg(not(test))]
     if !super::cg_world::firing_ring(h.action_session(), attacker, target, out, sim_world) {
-        return if target_unit == 0 { FiringPoint::Tile(target) } else { FiringPoint::Model(target_unit) };
+        return if target_unit.is_none() { FiringPoint::Tile(target) } else { FiringPoint::Model(target_unit) };
     }
     #[cfg(test)]
     {
@@ -529,7 +556,7 @@ pub(super) fn firing_position<H: WorldHost>(
         if h.firing_ring(attacker, target, range, out) {
             return FiringPoint::Ready;
         }
-        if target_unit != 0 {
+        if target_unit.is_some() {
             *out = h.position(target_unit, sim_world);
         } else {
             out.x = h.tile_x(target) as f32 + 0.5;
@@ -542,30 +569,35 @@ pub(super) fn firing_position<H: WorldHost>(
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Sight {
     Visible(bool),
-    Footprint(u64),
+    Footprint(PlayerHandle),
 }
 
 /// Resolve the viewer, cloak diplomacy and single-tile visibility together.
 /// Only a large unit or gate needs the separately recorded footprint call.
-pub(super) fn sight_in(world: &crate::World, unit: u64, viewer: Option<u64>, explored: bool) -> Sight {
+pub(super) fn sight_in(
+    world: &crate::World,
+    unit: Option<UnitHandle>,
+    viewer: Option<Option<PlayerHandle>>,
+    explored: bool,
+) -> Sight {
     use super::store::{player_of_in, unit_of_in, EE_COMBAT_STORED_COMPLEX_SELF};
     let tracked = || {
         world.map()?;
         let viewer = match viewer {
-            Some(player) => player,
-            None => crate::world::WorldView::from_world(world)?.current_player()?.handle(),
+            Some(player) => player?,
+            None => crate::world::WorldView::from_world(world)?.current_player()?.key(),
         };
-        world.player(world.player_id_of_addr(viewer as usize)?)?.rts.mSaveVisMap.then_some(viewer)
+        world.player(world.player_id_of_addr(viewer)?)?.rts.mSaveVisMap.then_some(viewer)
     };
     let Some(player) = tracked() else { return Sight::Visible(true) };
     let record = unit_of_in(world, unit).unwrap_or_default();
     if record.complex == EE_COMBAT_STORED_COMPLEX_SELF
         && record.cloakable != 0
         && record.cloaked != 0
-        && record.player != player
+        && record.player != Some(player)
     {
         let id = player_of_in(world, record.player).map_or(0, |p| p.id) as usize;
-        if player_of_in(world, player).is_some_and(|p| p.enemies.get(id).is_some_and(|&v| v != 0)) {
+        if player_of_in(world, Some(player)).is_some_and(|p| p.enemies.get(id).is_some_and(|&v| v != 0)) {
             return Sight::Visible(false);
         }
     }
@@ -576,26 +608,36 @@ pub(super) fn sight_in(world: &crate::World, unit: u64, viewer: Option<u64>, exp
     if large || record.category == CATEGORY_GATE {
         return Sight::Footprint(player);
     }
-    Sight::Visible(crate::units::tile_sight::sees_tile_in(world, player, [record.tile_x, record.tile_y], explored))
+    Sight::Visible(crate::units::tile_sight::sees_tile_in(
+        world,
+        player.raw_u64(),
+        [record.tile_x, record.tile_y],
+        explored,
+    ))
 }
 
 pub(super) fn footprint_seen(
     world: &crate::World,
-    player: u64,
+    player: PlayerHandle,
     tiles: impl IntoIterator<Item = [i32; 2]>,
     explored: bool,
 ) -> bool {
-    tiles.into_iter().any(|at| crate::units::tile_sight::sees_tile_in(world, player, at, explored))
+    tiles.into_iter().any(|at| crate::units::tile_sight::sees_tile_in(world, player.raw_u64(), at, explored))
 }
 
 /// Include the footprint capture in the same read as the single-tile test.
-pub(crate) fn seen_by_in(world: &crate::World, unit: u64, player: Option<u64>, explored: bool) -> bool {
+pub(crate) fn seen_by_in(
+    world: &crate::World,
+    unit: Option<UnitHandle>,
+    player: Option<Option<PlayerHandle>>,
+    explored: bool,
+) -> bool {
     sight_in(world, unit, player, explored).resolve(world, unit, explored)
 }
 
 /// Scenario admission is a query, before the actual visibility test.
 #[cfg(not(test))]
-pub(crate) fn preview_visibility(world: &crate::World, unit: u64, player: u64) -> bool {
+pub(crate) fn preview_visibility(world: &crate::World, unit: Option<UnitHandle>, player: Option<PlayerHandle>) -> bool {
     sight_in(world, unit, Some(player), false).resolve_in(
         world,
         unit,
@@ -605,14 +647,14 @@ pub(crate) fn preview_visibility(world: &crate::World, unit: u64, player: u64) -
 }
 
 impl Sight {
-    pub(super) fn resolve(self, world: &crate::World, unit: u64, explored: bool) -> bool {
+    pub(super) fn resolve(self, world: &crate::World, unit: Option<UnitHandle>, explored: bool) -> bool {
         self.resolve_in(world, unit, explored, crate::astar::area_ops::GeometryCapture::TopLevel)
     }
 
     fn resolve_in(
         self,
         world: &crate::World,
-        unit: u64,
+        unit: Option<UnitHandle>,
         explored: bool,
         capture: crate::astar::area_ops::GeometryCapture,
     ) -> bool {
@@ -621,8 +663,12 @@ impl Sight {
             Sight::Visible(seen) => seen,
             Sight::Footprint(viewer) => {
                 let tiles = match capture {
-                    GeometryCapture::TopLevel => crate::units::uu_direct::footprint_in(world, unit),
-                    GeometryCapture::Suppressed => crate::units::uu_direct::footprint_unrecorded(world, unit),
+                    GeometryCapture::TopLevel => {
+                        crate::units::uu_direct::footprint_in(world, UnitHandle::opt_u64(unit))
+                    }
+                    GeometryCapture::Suppressed => {
+                        crate::units::uu_direct::footprint_unrecorded(world, UnitHandle::opt_u64(unit))
+                    }
                 };
                 footprint_seen(world, viewer, tiles, explored)
             }
@@ -632,8 +678,8 @@ impl Sight {
 
 /// `EEIsSeenBy(unit, player, explored)` over `host`.
 pub fn host_is_seen_by(
-    unit: u64,
-    player: Option<u64>,
+    unit: Option<UnitHandle>,
+    player: Option<Option<PlayerHandle>>,
     explored: bool,
     host: &crate::combat::world::EeCombatWorldHost,
     sim_world: &crate::World,
@@ -670,8 +716,8 @@ impl crate::combat::captured::CaptureBytes for DropRecord {
 /// Collect model or terrain data before the drop calculation and its capture.
 pub(super) fn drop_input_in(
     world: &crate::World,
-    target: u64,
-    complex: u64,
+    target: Option<UnitHandle>,
+    complex: Option<UnitHandle>,
     offset: Option<[f32; 3]>,
 ) -> EeCombatDropIn {
     use super::store::{stats_of_in, unit_of_in};
@@ -708,17 +754,17 @@ pub(super) fn drop_input_in(
 #[derive(Clone, Copy)]
 pub(crate) enum DropPlan {
     Goal(Option<crate::ids::GoalId>),
-    Target { target: u64, id: i32, input: EeCombatDropIn },
+    Target { target: Option<UnitHandle>, id: i32, input: EeCombatDropIn },
 }
 
 enum DropRequest {
-    Target(u64),
+    Target(Option<UnitHandle>),
     StoredMissile,
 }
 
 impl DropPlan {
-    fn read(world: &crate::World, unit: u64, target: u64) -> Self {
-        let target = if target != 0 {
+    fn read(world: &crate::World, unit: Option<UnitHandle>, target: Option<UnitHandle>) -> Self {
+        let target = if target.is_some() {
             target
         } else {
             let source = crate::world::UnitView::from_world_handle(world, unit).filter(|u| u.is_complex());
@@ -743,22 +789,22 @@ impl DropPlan {
     /// arena borrow has ended, before unloading the first passenger.
     pub(crate) fn stored_missile(
         h: &mut Stored<'_, impl WorldHost>,
-        carrier: u64,
+        carrier: Option<UnitHandle>,
         sim_world: &mut crate::World,
-    ) -> Option<(u64, [f32; 3])> {
+    ) -> Option<(Option<UnitHandle>, [f32; 3])> {
         let (plan, _) = Self::predict(h, carrier, DropRequest::StoredMissile, |_| (), sim_world)?;
         let (target, at) = plan.resolve(h, sim_world);
         Some((target, [at.x, at.y, at.z]))
     }
 
-    fn target_input(world: &crate::World, target: u64) -> (i32, EeCombatDropIn) {
+    fn target_input(world: &crate::World, target: Option<UnitHandle>) -> (i32, EeCombatDropIn) {
         use super::store::{unit_of_in, EE_COMBAT_STORED_COMPLEX_SELF};
         let row = unit_of_in(world, target).unwrap_or_default();
         // Stored combat links identify the current model whenever a complex
         // link is present, including units that are parts of another unit.
-        let complex = if row.complex == EE_COMBAT_STORED_COMPLEX_SELF { target } else { 0 };
+        let complex = target.filter(|_| row.complex == EE_COMBAT_STORED_COMPLEX_SELF);
         #[cfg(not(test))]
-        let offset = if complex == 0 {
+        let offset = if complex.is_none() {
             None
         } else {
             let model = crate::units::host_fwd::UnitModel::linked(world, world.units().get_by_handle(target));
@@ -774,7 +820,7 @@ impl DropPlan {
     /// location goal can run gameplay, so defer reading the shooter's state.
     fn predict<R>(
         h: &mut Stored<'_, impl WorldHost>,
-        unit: u64,
+        unit: Option<UnitHandle>,
         request: DropRequest,
         source: impl FnOnce(&crate::World) -> R,
         sim_world: &crate::World,
@@ -787,7 +833,7 @@ impl DropPlan {
                         if w.units().get_by_handle(unit)?.complex.mCargo.is_empty() {
                             return None;
                         }
-                        0
+                        None
                     }
                 };
                 let plan = Self::read(w, unit, target);
@@ -803,11 +849,11 @@ impl DropPlan {
 
     pub(crate) fn aim<R>(
         h: &mut Stored<'_, impl WorldHost>,
-        unit: u64,
-        target: u64,
+        unit: Option<UnitHandle>,
+        target: Option<UnitHandle>,
         source: impl Fn(&crate::World) -> R,
         sim_world: &mut crate::World,
-    ) -> (u64, [f32; 3], R) {
+    ) -> (Option<UnitHandle>, [f32; 3], R) {
         let (plan, sample) = Self::predict(h, unit, DropRequest::Target(target), &source, sim_world)
             .expect("only an empty carrier skips prediction");
         let (victim, point) = plan.resolve(h, sim_world);
@@ -815,18 +861,22 @@ impl DropPlan {
         (victim, [point.x, point.y, point.z], sample)
     }
 
-    fn target_point(target: u64, id: i32, input: &EeCombatDropIn) -> (u64, i32, Ge3DPoint) {
+    fn target_point(
+        target: Option<UnitHandle>,
+        id: i32,
+        input: &EeCombatDropIn,
+    ) -> (Option<UnitHandle>, i32, Ge3DPoint) {
         if input.kind == DROP_KIND_NONE {
-            return (0, -1, Ge3DPoint::default());
+            return (None, -1, Ge3DPoint::default());
         }
         let p = drop_point(input);
-        (target, if target == 0 { -1 } else { id }, Ge3DPoint::new(p.x, p.y, p.z))
+        (target, if target.is_none() { -1 } else { id }, Ge3DPoint::new(p.x, p.y, p.z))
     }
 
     /// A spell with an explicit live victim cannot follow a location goal.
     /// Keep prediction and CBDP in the borrow that admitted the caster.
-    pub(crate) fn explicit_in(world: &crate::World, target: std::num::NonZeroU64) -> (u64, Ge3DPoint) {
-        let target = target.get();
+    pub(crate) fn explicit_in(world: &crate::World, target: UnitHandle) -> (Option<UnitHandle>, Ge3DPoint) {
+        let target = Some(target);
         let (id, input) = Self::target_input(world, target);
         let (victim, id, point) = Self::target_point(target, id, &input);
         super::captured::FormulaTrace::for_session(&world.shared).record(
@@ -837,11 +887,14 @@ impl DropPlan {
         (victim, point)
     }
 
-    fn resolve(self, h: &mut impl WorldHost, sim_world: &mut crate::World) -> (u64, Ge3DPoint) {
+    fn resolve(self, h: &mut impl WorldHost, sim_world: &mut crate::World) -> (Option<UnitHandle>, Ge3DPoint) {
         let (target, id, input, location) = match self {
-            Self::Goal(goal) => {
-                (0, -1, EeCombatDropIn { kind: DROP_KIND_GOAL, ..Default::default() }, h.goal_location(goal, sim_world))
-            }
+            Self::Goal(goal) => (
+                None,
+                -1,
+                EeCombatDropIn { kind: DROP_KIND_GOAL, ..Default::default() },
+                h.goal_location(goal, sim_world),
+            ),
             Self::Target { target, id, input } => {
                 let (victim, id, location) = Self::target_point(target, id, &input);
                 (victim, id, input, location)
@@ -852,7 +905,7 @@ impl DropPlan {
     }
 }
 
-fn hit_position(w: &crate::World, target: u64) -> Ge3DPoint {
+fn hit_position(w: &crate::World, target: Option<UnitHandle>) -> Ge3DPoint {
     let [x, y, z] = crate::world::UnitView::from_world_handle(w, target)
         .map(|u| {
             if u.is_complex() {
@@ -871,7 +924,7 @@ pub(super) enum HitAim {
     Ranged(DropPlan),
 }
 
-fn hit_positions(world: &crate::World, unit: u64, target: u64) -> (Ge3DPoint, HitAim) {
+fn hit_positions(world: &crate::World, unit: Option<UnitHandle>, target: Option<UnitHandle>) -> (Ge3DPoint, HitAim) {
     let [x, y, z] =
         crate::world::UnitView::from_world_handle(world, unit).map(|u| u.location_in(world)).unwrap_or_default();
     let melee =
@@ -904,12 +957,12 @@ fn hit_distance_squared(
 
 /// `EEFindDropLocation` of `unit` on `target` (0: its goal's) over `host`: the target out, the point in `point`.
 pub fn host_find_drop_location(
-    unit: u64,
-    target: u64,
+    unit: Option<UnitHandle>,
+    target: Option<UnitHandle>,
     host: &crate::combat::world::EeCombatWorldHost,
     point: &mut [f32; 3],
     sim_world: &mut crate::World,
-) -> u64 {
+) -> Option<UnitHandle> {
     let mut world = *host;
     let h = &mut Stored::new(&mut world);
     let (plan, _) = DropPlan::predict(h, unit, DropRequest::Target(target), |_| (), sim_world)
@@ -921,8 +974,8 @@ pub fn host_find_drop_location(
 
 /// `EEGetHitDistanceSquared(unit, target, x, y)` over `host`.
 pub fn host_hit_distance_squared(
-    unit: u64,
-    target: u64,
+    unit: Option<UnitHandle>,
+    target: Option<UnitHandle>,
     x: f32,
     y: f32,
     host: &crate::combat::world::EeCombatWorldHost,

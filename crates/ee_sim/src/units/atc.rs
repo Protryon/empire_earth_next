@@ -16,7 +16,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use super::player::PlayerMutation;
-use crate::ids::{AtcId, SavedUnitId, UnitId};
+use crate::ids::{AtcId, PlayerHandle, SavedUnitId, UnitId};
 use crate::world::game_hooks::GameWorld;
 use ee_base::math::types::GeTransformation;
 use std::collections::VecDeque;
@@ -1439,7 +1439,10 @@ pub(super) struct PendingTraffic {
 }
 impl PendingTraffic {
     pub(super) fn begin(world: &mut crate::World, player: u64) -> Option<Box<Self>> {
-        let mut job = PlayerTraffic::<Airports>::new(super::player::PlayerLookup::SlotOf(player), Default::default());
+        let mut job = PlayerTraffic::<Airports>::new(
+            super::player::PlayerLookup::SlotOf(PlayerHandle::from_u64(player)),
+            Default::default(),
+        );
         let callback = job.drain(world).break_value()?;
         Some(Box::new(Self { job, callback }))
     }

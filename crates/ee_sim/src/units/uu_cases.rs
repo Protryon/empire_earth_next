@@ -5,6 +5,7 @@
 // an arm's constant that is not in scope would bind everything: refuse it
 #![deny(non_snake_case, unreachable_patterns)]
 
+use crate::ids::PlayerHandle;
 use crate::units::rec::{player_handle_in, unit_in};
 use crate::units::step::UnitStep;
 use crate::world::WorldView;
@@ -54,7 +55,7 @@ impl crate::World {
         {
             let world = self;
             if let Some(regions) = world.map_mut().and_then(|map| map.unit_regions_mut()) {
-                regions.footprint(x, y, size, complex, add);
+                regions.footprint(x, y, size, crate::ids::UnitHandle::from_u64(complex), add);
             }
             add && playing(WorldView::header_of(world), world.native_restore)
         }
@@ -85,7 +86,7 @@ pub(crate) fn scenario_unit_in(world: &World, id: u32) -> u64 {
             let id = crate::ids::SavedUnitId::new(id);
             id.player()
                 .and_then(|slot| world.player(slot))
-                .and_then(|p| crate::units::player_units::player_unit_in(world, p.as_handle(), id.raw()))
+                .and_then(|p| crate::units::player_units::player_unit_in(world, p.handle(), id.raw()))
                 .map_or(0, crate::world::Unit::as_handle)
         }
     }
@@ -195,8 +196,11 @@ pub(super) fn gate_candidates(world: &World, link: &crate::world::Unit, attacker
 pub(super) struct Visibility(pub u64);
 impl crate::units::player::PlayerQuery for Visibility {
     type Output = u32;
-    fn read(self, w: &crate::World, player: u64) -> u32 {
-        let pid = w.player_id_of_addr(player as usize).and_then(|id| w.player(id)).map_or(0, |pl| pl.raw_id() as usize);
+    fn read(self, w: &crate::World, player: Option<crate::ids::PlayerHandle>) -> u32 {
+        let pid = w
+            .player_id_of_addr(PlayerHandle::opt_raw(player))
+            .and_then(|id| w.player(id))
+            .map_or(0, |pl| pl.raw_id() as usize);
         w.units()
             .get_by_handle(self.0)
             .and_then(|u| w.map()?.tile_at_pos(u.rts.mTile?))
@@ -224,7 +228,7 @@ impl Records for View<'_> {
     }
     fn tile_visibility(&mut self, unit: u64, player: u64) -> u32 {
         use crate::units::player::PlayerQuery;
-        Visibility(unit).read(self.0, player)
+        Visibility(unit).read(self.0, PlayerHandle::from_u64(player))
     }
 
     fn gate_positions(&mut self, gate: u64) -> [[f32; 3]; 2] {
@@ -593,7 +597,9 @@ mod game {
             );
         }
         fn pay(&mut self, class: Option<crate::ids::UnitClassHandle>, player: u64, sim_world: &mut crate::World) {
-            host_fwd::pay_class(self.0, player, class, sim_world);
+            if let Some(player) = crate::ids::PlayerHandle::from_u64(player) {
+                host_fwd::pay_class(self.0, player, class, sim_world);
+            }
         }
         fn finish_wall(&mut self, unit: u64, completed_by: Option<u64>, sim_world: &mut crate::World) {
             Installation::Wall { completed_by }.run(self.0, unit, sim_world);
@@ -674,10 +680,10 @@ mod tests {
         assert!(!View(&w).paid(b));
         w.units_mut().get_mut(source).unwrap().rts.mTileNode = crate::ids::TileNodeHandle::from_u64(source.to_raw());
         let mut pending = crate::units::player_units::PendingCursor::construction(Some(a));
-        assert_eq!(pending.next(&mut w, 0), None);
+        assert_eq!(pending.next(&mut w, crate::ids::PlayerHandle::fixture(999)), None);
         assert!(View(&w).paid(b));
         w.units_mut().get_mut(site).unwrap().complex.mIsPaidFor = false;
-        assert_eq!(pending.next(&mut w, 0), None);
+        assert_eq!(pending.next(&mut w, crate::ids::PlayerHandle::fixture(999)), None);
         assert!(!View(&w).paid(b));
         w.units_mut().remove(site);
         let (_, replacement) = w.units_mut().insert(Box::new(Unit::new(true)), true);

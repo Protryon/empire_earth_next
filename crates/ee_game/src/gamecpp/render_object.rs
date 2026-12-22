@@ -66,7 +66,7 @@ fn scaffolding_model(_owner: &crate::sim_world::WorldCell, class: P, player: usi
     };
     (|world: &ee_sim::World| {
         let Some(owner) = ee_sim::world::WorldView::from_world(world).and_then(|v| v.player(player)) else { return 0 };
-        let upgrade = ee_sim::units::player_upgrades::at(world, owner.handle(), usize::from(scaffolding.raw()));
+        let upgrade = ee_sim::units::player_upgrades::at(world, Some(owner.key()), usize::from(scaffolding.raw()));
         world.upgrade(upgrade).map_or(0, |u| u.links.mModel.raw())
     })(sim_world)
 }

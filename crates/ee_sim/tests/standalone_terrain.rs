@@ -187,7 +187,7 @@ fn place_unit(world: &mut World, size: u32) -> ee_sim::ids::UnitId {
     if size != 0 {
         map.init_unit_regions(12u32.div_ceil(size), size as i32);
         // Ordinary units contribute the no-complex-unit sentinel.
-        map.unit_regions_mut().unwrap().add(11 / size, 2 / size, 0);
+        map.unit_regions_mut().unwrap().add(11 / size, 2 / size, None);
     }
     key
 }
@@ -236,7 +236,7 @@ fn occupied_maps_require_the_matching_full_archive_and_rebuild_empty_grids_first
         let map = target.map().unwrap();
         assert_eq!(map.tile(11, 2).unwrap().units(), &[handle]);
         if let Some(table) = map.unit_regions_ref() {
-            assert_eq!(table.region(11 / size, 2 / size).unwrap().as_slice(), &[0]);
+            assert_eq!(table.region(11 / size, 2 / size).unwrap().as_slice(), &[None]);
         }
         assert_eq!(TerrainArchive::save_with_units(&target, &saved).unwrap(), bytes);
     }
@@ -251,7 +251,7 @@ fn empty_combat_regions_survive_terrain_only_but_orphan_entries_are_rejected() {
     TerrainArchive::decode(&bytes).unwrap().install(&mut target).unwrap();
     let grid = target.map().unwrap().unit_regions_ref().unwrap();
     assert_eq!((grid.count(), grid.size()), (9, 5));
-    target.map_mut().unwrap().unit_regions_mut().unwrap().add(1, 1, 0);
+    target.map_mut().unwrap().unit_regions_mut().unwrap().add(1, 1, None);
     assert!(TerrainArchive::save(&target).is_err());
     target.map_mut().unwrap().init_unit_regions(2, 5);
     assert!(TerrainArchive::save(&target).is_err());

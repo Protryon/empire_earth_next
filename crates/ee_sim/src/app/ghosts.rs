@@ -184,7 +184,7 @@ pub fn pop_in(w: &mut crate::World) -> Option<GhostId> {
 /// its last one. Both boundaries need the current player, class and camera.
 #[derive(Clone, Copy)]
 pub enum MediaStep {
-    Create { kind: usize, player: u64 },
+    Create { kind: usize, player: Option<crate::ids::PlayerHandle> },
     DestroyNext { finished: Option<GhostId> },
 }
 
@@ -202,7 +202,9 @@ impl MediaStep {
                 let mut obj = crate::units::obj_fields::GhostObj { preview_owned: true, ..Default::default() };
                 obj.reset();
                 obj.fields.mUnitClass = w.unit_classes().handle_at(kind).and_then(|h| w.unit_classes().id_of_handle(h));
-                obj.fields.mPlayer = crate::units::player_objects::HumanPlayerHandle::from_raw(player as usize);
+                obj.fields.mPlayer = crate::units::player_objects::HumanPlayerHandle::from_raw(
+                    crate::ids::PlayerHandle::opt_raw(player),
+                );
                 w.register_ghost(obj)
             }
             Self::DestroyNext { finished } => {
@@ -224,7 +226,7 @@ impl MediaStep {
                 // during registration, before handing off to reentrant media.
                 #[cfg(not(test))]
                 if let Self::Create { kind, player } = self {
-                    if p.free_camera {
+                    if let Some(player) = player.filter(|_| p.free_camera) {
                         crate::units::player_rest::media_check(w, player, kind as i32, false);
                     }
                 }
@@ -398,7 +400,7 @@ mod tests {
     #[test]
     fn clearing_a_mixed_preview_does_not_delete_borrowed_ghosts() {
         let (owned, borrowed) = with_world_mut(|world| {
-            let owned = MediaStep::Create { kind: 0, player: 0 }.prepare(world).unwrap().id;
+            let owned = MediaStep::Create { kind: 0, player: None }.prepare(world).unwrap().id;
             let borrowed = world.register_ghost(Default::default());
             push_in(world, owned);
             push_in(world, borrowed);
@@ -419,11 +421,11 @@ mod tests {
         owner.rts.mPlayerID = 9;
         let player = w.register_unplaced_player(owner);
         let GhostMedia { id, placement: snapshot, shutdown } =
-            MediaStep::Create { kind: 1, player }.prepare(&mut w).unwrap();
+            MediaStep::Create { kind: 1, player: Some(player) }.prepare(&mut w).unwrap();
         let session = Arc::downgrade(&w.shared);
         assert!(!shutdown.started());
         assert_eq!(snapshot.player_id, Some(9));
-        assert_eq!(snapshot.player, player);
+        assert_eq!(snapshot.player, player.raw_u64());
         assert!(w.ghost(id).is_some());
         assert_eq!(count_in(&w), 0);
         push_in(&mut w, id);
@@ -444,8 +446,8 @@ mod tests {
     #[test]
     fn destruction_skips_stale_ids_and_visits_a_reentrant_placement_first() {
         let mut w = crate::World::new();
-        let first = MediaStep::Create { kind: 0, player: 0 }.prepare(&mut w).unwrap().id;
-        let last = MediaStep::Create { kind: 0, player: 0 }.prepare(&mut w).unwrap().id;
+        let first = MediaStep::Create { kind: 0, player: None }.prepare(&mut w).unwrap().id;
+        let last = MediaStep::Create { kind: 0, player: None }.prepare(&mut w).unwrap().id;
         push_in(&mut w, first);
         push_in(&mut w, last);
         push_in(&mut w, last);
@@ -456,7 +458,7 @@ mod tests {
         let (removed, snapshot) = next_live(&mut w, None).unwrap();
         assert_eq!(removed, last);
         assert!(w.remove_ghost(last).is_some());
-        let extra = MediaStep::Create { kind: 0, player: 0 }.prepare(&mut w).unwrap().id;
+        let extra = MediaStep::Create { kind: 0, player: None }.prepare(&mut w).unwrap().id;
         push_in(&mut w, extra);
         assert!(snapshot.no_media);
         assert!(!w.ghost(extra).unwrap().fields.mNoMedia);

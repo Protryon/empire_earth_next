@@ -92,7 +92,7 @@ mod live {
             &mut self,
             units: &[u64],
             formation: i64,
-            prepare: impl FnOnce(&crate::World, u64) -> Option<T>,
+            prepare: impl FnOnce(&crate::World, crate::ids::PlayerHandle) -> Option<T>,
             sim_world: &mut crate::World,
         ) -> Option<(crate::ids::GroupId, T)> {
             self.build(units, formation, prepare, |_, _, target| target, sim_world)
@@ -102,7 +102,7 @@ mod live {
             &mut self,
             units: &[u64],
             formation: i64,
-            prepare: impl FnOnce(&crate::World, u64) -> Option<T>,
+            prepare: impl FnOnce(&crate::World, crate::ids::PlayerHandle) -> Option<T>,
             finish: impl FnOnce(&mut crate::World, crate::ids::GroupId, T) -> R,
             sim_world: &mut crate::World,
         ) -> Option<(crate::ids::GroupId, R)> {
@@ -114,7 +114,7 @@ mod live {
             loop {
                 let pending = (|world: &mut crate::World| {
                     if let Some(prepare) = prepare.take() {
-                        let target = prepare(world, self.player)?;
+                        let target = prepare(world, crate::ids::PlayerHandle::from_u64(self.player)?)?;
                         created = Some((go::new_active_group(world, self.player), target));
                     }
                     let group = created.as_ref()?.0;

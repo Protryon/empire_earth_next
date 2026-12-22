@@ -526,8 +526,7 @@ impl<'a> Run<'a> {
                     let player = seat();
                     report.write_losses(host, player);
                     let population = host.edit(|world| {
-                        let economy =
-                            crate::units::player_econ::game::EconomyView { world, player: player.0.raw_u64() };
+                        let economy = crate::units::player_econ::game::EconomyView { world, player: Some(player.0) };
                         i64::from(economy.total_population(true, true))
                     });
                     report.write(host, player, population);

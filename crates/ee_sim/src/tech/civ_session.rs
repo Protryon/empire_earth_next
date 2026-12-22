@@ -452,13 +452,7 @@ impl<'a> CivilizationEdit<'a> {
                         .get(unit as i32 as usize)
                         .copied()
                         .unwrap_or(0);
-                    if let Some(post) = HealthUpgrade::begin(
-                        world,
-                        upgrade,
-                        i64::from(unit as i32),
-                        value,
-                        PlayerHandle::opt_u64(player),
-                    ) {
+                    if let Some(post) = HealthUpgrade::begin(world, upgrade, i64::from(unit as i32), value, player) {
                         return Some(Resume::Health(post));
                     }
                 }
@@ -654,12 +648,9 @@ impl CivHost for Session<'_> {
             .run(&GameGroups::for_owner(self.owner), sim_world);
     }
     fn camouflage(&mut self, player: i32, sim_world: &mut crate::World) {
-        crate::units::player_body::camouflage(
-            &mut GameGroups::for_owner(self.owner),
-            PlayerHandle::opt_u64(self.player(player, sim_world)),
-            true,
-            sim_world,
-        );
+        if let Some(player) = self.player(player, sim_world) {
+            crate::units::player_body::camouflage(&mut GameGroups::for_owner(self.owner), player, true, sim_world);
+        }
     }
 }
 
@@ -740,7 +731,7 @@ mod tests {
         let mut player = Box::new(Player::new());
         player.rts.mPlayerID = 4;
         player.lists = Some(Box::default());
-        let buyer = PlayerHandle::from_u64(world.register_unplaced_player(player)).unwrap();
+        let buyer = world.register_unplaced_player(player);
         let ready = CivilizationEdit::new(&mut world, buyer.into())
             .purchase(1, None, Charge::Accepted { fallback_custom: true })
             .unwrap();
@@ -1048,7 +1039,7 @@ mod tests {
         let old = world.register_upgrade(crate::world::UnitClassUpgrade::new(Some(id)));
         let new = world.register_upgrade(crate::world::UnitClassUpgrade::new(Some(id)));
         player.objects.upgrades = vec![0, old];
-        let handle = PlayerHandle::from_u64(world.register_unplaced_player(player)).unwrap();
+        let handle = world.register_unplaced_player(player);
         let changes = [CivApply { stat: K_CIV_STAT_ATTACK, mode: K_CIV_MODE_ADD, ..Default::default() }];
         let batch = civ_apply::StatBatch { units: &[1, 1, 1], value: LevelValue::Fixed(2.), changes: &changes };
         let mut walk = StatWalk { batch, active: None };
@@ -1076,7 +1067,7 @@ mod tests {
         let mut p = Box::new(Player::new());
         p.objects.upgrades = vec![0, old];
         p.objects.mSelectedGroup = Some(crate::ids::GroupId::from_parts(73, 1));
-        let handle = PlayerHandle::from_u64(w.register_unplaced_player(p)).unwrap();
+        let handle = w.register_unplaced_player(p);
         let changes = [
             K_CIV_STAT_ATTACK,
             K_CIV_STAT_ATTACK,

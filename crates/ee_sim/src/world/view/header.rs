@@ -375,7 +375,7 @@ mod tests {
         let mut player = Box::new(Player::new());
         let player_id = world.name_player(&mut player);
         let mut rts = EeRtsWorldFields { mMap: first as usize, mNumPlayers: 2, ..Default::default() };
-        rts.mPlayers[1] = player_id as usize;
+        rts.mPlayers[1] = player_id.raw();
         let fields = EeWorldFields { mCurrentPlayer: 1, ..Default::default() };
         let published = PublishedWorld::new(
             WorldRecords::standalone(rts, fields, Default::default(), Default::default()),
@@ -385,11 +385,11 @@ mod tests {
         world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
         let token = WorldRead::borrowed(&world);
         let live = token.arena_view().unwrap();
-        assert_eq!(live.current_player().unwrap().handle(), player_id);
+        assert_eq!(live.current_player().unwrap().key(), player_id);
         assert_eq!(live.map().unwrap().handle(), first);
         let records = WorldRead::records_only(&published);
         let header = records.view().unwrap();
-        assert_eq!(header.current_player_handle(), Some(player_id));
+        assert_eq!(header.current_player_handle(), Some(player_id.raw_u64()));
         assert_eq!(header.map_handle(), Some(first));
         assert_eq!(header.in_arena(&world).map().unwrap().handle(), first);
         let other = crate::World::new();
