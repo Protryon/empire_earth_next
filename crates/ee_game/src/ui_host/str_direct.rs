@@ -84,9 +84,7 @@ struct ScreenText {
     campaign_name: Vec<u8>,
     translated: Vec<u8>,
     chat_line: Vec<u8>,
-    progress: Vec<u8>,
     campaign_message: Vec<u8>,
-    progress_format: &'static [u8],
     difference_format: &'static [u8],
     wonder_format: &'static [u8],
     status_suffix: &'static [u8],
@@ -289,15 +287,6 @@ pub(crate) fn uh_translate(t: EeScreensShimText, id: u32, reference: bool) {
     output.clear();
     output.extend_from_slice(text);
 }
-pub(crate) fn tt_cs_progress_format() {
-    if let Some(text) = resource(IDS_CAMPAIGN_IN_PROGRESS_OF_COMPLETED as u16) {
-        screen_text().progress_format = text;
-    }
-}
-pub(crate) fn tt_text_out(o: EeScreensShimOut) {
-    o.0.extend_from_slice(&screen_text().progress);
-}
-
 // ---- EEUserInterface.cpp's
 
 pub(crate) fn mf_wonder_format() {
@@ -689,9 +678,11 @@ fn portrait_help_does_not_reuse_the_previous_name() {
     assert_eq!(empty, research.replace("first", ""));
 }
 
-pub(crate) fn tt_cs_progress_print(a: u32, b: u32) {
-    let fmt = screen_text().progress_format;
-    screen_text().progress = formatted_text(fmt, &[PrintArg::Number(a as u64), PrintArg::Number(b as u64)]);
+/// The campaign's in-progress text: `completed` of its `scenarios`.
+pub(crate) fn tt_cs_progress(completed: u32, scenarios: u32, out: EeScreensShimOut) {
+    let format = resource(IDS_CAMPAIGN_IN_PROGRESS_OF_COMPLETED as u16).unwrap_or_default();
+    let numbers = [PrintArg::Number(completed.into()), PrintArg::Number(scenarios.into())];
+    out.0.extend_from_slice(&formatted_text(format, &numbers));
 }
 
 pub(crate) fn cem_differs_print(t: EeScreensShimText, name: EeScreensShimText) {

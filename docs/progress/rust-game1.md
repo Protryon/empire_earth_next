@@ -9,8 +9,8 @@ Everything about hangs below was found by reading. None of them was reproduced.
 
 | | lock | atomic | set once | thread local |
 |---|---|---|---|---|
-| All of ee_game | 140 | 56 | 25 | 48 |
-| This lane's directories | 34 | 19 | 6 | 19 |
+| All of ee_game | 137 | 55 | 25 | 48 |
+| This lane's directories | 31 | 18 | 6 | 19 |
 
 This lane's directories: `commands`, `sim_driver`, `rts`, `app`, `lobby` (not `launch.rs`), `iced_ui`, `ui_host`.
 
@@ -105,14 +105,14 @@ UI = the UI thread, G = the graphics thread, P = the physics thread, F = the fix
 | `DRIVER`, `FIRST`, `CLOCK` | `sim_driver` | driver, UI, P | - | `DRIVER` stays (set once); the other two become its fields |
 | `ROTATE`, `MOVE`, `PLACE` | `sim_driver/sed_steps.rs` | UI | - | one record of the script's run |
 | `DEPTH` | `app/map_capture.rs` | thread local | - | stays |
-| `BUILDER_CIV`, `LOBBY_OPTIONS`, `CURRENT_OPTIONS`, `PLACEMENT`, `SH_KEY`, `EDITOR_SCENARIOS`, `EDITOR_LINES`, `TEXT_LIST` | `ui_host/ui15a_direct.rs` | UI | nothing | locals or fields of the screen that uses them |
+| `BUILDER_CIV`, `LOBBY_OPTIONS`, `CURRENT_OPTIONS`, `PLACEMENT`, `SH_KEY`, `EDITOR_SCENARIOS`, `EDITOR_LINES` | `ui_host/ui15a_direct.rs` | UI | nothing | locals or fields of the screen that uses them |
 | `MF_TILES` | same | UI | a wall preview: World work | a local buffer |
 | `BUILDER_MUSIC` | `ui_host/ui_calls.rs` | UI | the music calls | a field of the civilization builder |
-| `DEBUG_SOUND`, `LOBBY_FILE`, `LL_CHECK`, `CAMPAIGN_EDITOR_SPEC`, `CAMPAIGN_EDITOR_FILE`, `CEM_BYTE`, `LOBBY_START_TIME`, `SERVER`, the six `handles!` | `ui_host/scratch/values.rs` | UI | nothing | locals of their callers: they stood for C++ stack variables |
+| `DEBUG_SOUND`, `LOBBY_FILE`, `LL_CHECK`, `CAMPAIGN_EDITOR_SPEC`, `CAMPAIGN_EDITOR_FILE`, `CEM_BYTE`, the four `handles!` | `ui_host/scratch/values.rs` | UI | nothing | locals of their callers: they stood for C++ stack variables |
 | the 9 cells; `EDITOR_PATHS`, `PICKER_PATH` | `ui_host/scratch` | thread local | - | return values |
 | `STRINGS`, `SPECS` | `ui_host/str_direct.rs`, `fs_direct.rs` | any | - | stay: set once |
 | `TEXT`, `EDITOR_FILES`, `CAMPAIGN_FILES` | `ui_host/str_direct.rs` | UI | nothing | fields of the screens |
-| `HEADERS`, `TEXT_PROGRESS` | `ui_host/fs_direct.rs` | UI | nothing | the header passed by value; the progress a return value |
+| `HEADERS` | `ui_host/fs_direct.rs` | UI | nothing | the header passed by value |
 | `SINK`, `THREADS`, `THREAD` | `ui_host/sgvw.rs` | any | one line written | stay: a trace that is off unless asked for |
 
 ## The statics of other lanes
@@ -147,6 +147,8 @@ Not edited here. "Set once" and test-only statics (`fixture/`) are left out.
 The verdicts here come from the types and the callers' names, not from every caller. Check the callers before a change.
 
 ## Order of work
+
+The first counts, on `d4fec742cd`: 143, 59, 25, 46 for all of ee_game, and 37, 22, 6, 17 for this lane.
 
 1. Done: `lobby_launch.rs`, no lock across network calls, the launch owned by the UI.
 2. Done: `protocol_live.rs`, `lan_protocol_live.rs`, `shell.rs`, no file read or second lock under theirs. `LAUNCHER` is gone.
