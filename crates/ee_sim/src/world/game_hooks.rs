@@ -413,6 +413,31 @@ pub enum ScenarioHeader {
     Daylight(f32),
 }
 
+/// The host of a tick's stages that let callbacks run between their edits. It has the World to itself for one edit at a
+/// time, and delivers what the edit queued after the World is free again.
+pub trait TickHost {
+    fn commit(&self, caller: &'static Location<'static>, edit: &mut dyn FnMut(&mut crate::World));
+}
+
+impl dyn TickHost + '_ {
+    /// Lock, edit, unlock, deliver. The only operation of a host.
+    #[track_caller]
+    pub(crate) fn edit<R>(&self, edit: impl FnOnce(&mut crate::World) -> R) -> R {
+        let (mut edit, mut result) = (Some(edit), None);
+        self.commit(Location::caller(), &mut |world| {
+            result = Some(edit.take().expect("a host runs each edit once")(world))
+        });
+        result.expect("a host runs each edit")
+    }
+}
+
+/// Standalone callers take the queued records themselves.
+impl TickHost for WorldStore {
+    fn commit(&self, caller: &'static Location<'static>, edit: &mut dyn FnMut(&mut crate::World)) {
+        self.write_at(caller, edit);
+    }
+}
+
 /// Output delivery can reenter gameplay. Bind any network destination
 /// before releasing the store, then consume the records without its lock.
 pub trait OutputSink {

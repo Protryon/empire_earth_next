@@ -1091,7 +1091,7 @@ fn advance_tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>, tick: TickDriver<'
     {
         chat(IDS_JUST_IN_TIME_MANUFANUFACTURING_IS_NOW);
     }
-    let area = update_weather(weather, frame.owner).after_weather_connected(frame.owner.tick_store(), frame.owner);
+    let area = update_weather(weather, frame.owner).after_weather_connected(frame.owner);
     if area.area_due {
         frame.owner.update(std::panic::Location::caller(), |sim_world| {
             sys::record_area_tick(frame.owner, &p.shared, PhysicsTick::AREA_PERIOD_MS, sim_world)
@@ -1194,7 +1194,7 @@ fn finish_tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>, tick_log: TickLog<'
     });
     frame.owner.update(std::panic::Location::caller(), |sim_world| present_outcome(frame, check, sim_world));
     let end_ms = time();
-    let game_started = completion.finish_connected(end_ms, frame.owner.tick_store(), frame.owner);
+    let game_started = completion.finish_connected(end_ms, frame.owner);
     if game_started {
         let options = *view.game_options().get();
         if (campaign_name_length(world_handle(&p.shared)) > 0 && options.mCampaignChecksum > 0)
@@ -1548,8 +1548,7 @@ fn update_weather<'a>(step: WeatherStep<'a>, owner: &crate::sim_world::WorldCell
             crate::gamecpp::records::with_environment(manager, |e| ee_sim::app::storm::StormSchedule::from(e));
         Some(WeatherManager::Installed { manager, schedule })
     };
-    let (storms, weather) =
-        step.weather_connected(fields.mTimeOfDay, fields.mWindYaw, input, owner.tick_store(), owner);
+    let (storms, weather) = step.weather_connected(fields.mTimeOfDay, fields.mWindYaw, input, owner);
     let (paths, update) = owner.update(std::panic::Location::caller(), |sim_world| {
         if let Some(next) = weather.daylight {
             crate::gamecpp::world::set_time_of_day(next, sim_world);

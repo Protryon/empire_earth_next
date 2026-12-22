@@ -31,7 +31,7 @@ use ee_sim::units::tick_driver::{offline, CivilizationInputs, TickDriver, Weathe
 use ee_sim::units::{player, script, world_save::OrderSection};
 use ee_sim::world::effect_store::EffectStore;
 use ee_sim::world::effects::{EffectHandle, EffectPlace};
-use ee_sim::world::game_hooks::{Access, GameWorld, OutputBatch, OutputSink, WorldStore};
+use ee_sim::world::game_hooks::{Access, GameWorld, OutputBatch, OutputSink, TickHost, WorldStore};
 use ee_sim::world::graphic_effects::EffectRow;
 use ee_sim::world::outputs::Output;
 use ee_sim::world::preload::PreloadPost;
@@ -228,6 +228,18 @@ pub(super) struct Driver {
     pub(super) time_of_day: f32,
     pub(super) yaw: f32,
     next_environment: u32,
+}
+
+/// A connected session as the host of a tick's stages.
+pub(super) struct Connected<'a>(pub(super) &'a dyn GameWorld);
+
+impl TickHost for Connected<'_> {
+    fn commit(&self, caller: &'static std::panic::Location<'static>, edit: &mut dyn FnMut(&mut World)) {
+        let Access::Connected { store, sink } = self.0.access(caller) else { panic!("expected a connected session") };
+        if let ((), Some(batch)) = store.commit_at(caller, edit) {
+            sink.deliver(batch);
+        }
+    }
 }
 
 impl GameWorld for Driver {
@@ -676,7 +688,7 @@ impl Driver {
                 assert!(ai.is_none(), "fixture has no computer seats");
                 let time_of_day = weather.daylight.unwrap_or(self.time_of_day);
                 if connected {
-                    completion.finish_connected(start + 9, &self.store, self);
+                    completion.finish_connected(start + 9, &Connected(self));
                 } else {
                     self.store.update(|sim_world| completion.finish(start + 9, sim_world));
                 }

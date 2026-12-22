@@ -176,9 +176,12 @@ it for a whole tick. Nothing needs that, and it would add waits.) The steps:
    `BindingOwner::Standalone`). Once `WorldStore` is not `Sync`, that makes the World not `Send`. Pass the owner to
    each call instead; `pcall_with` already takes it that way. The entry, load and memory calls, the replay check and the
    finalizers do not.
-2. **The tick functions** that take a `&WorldStore` and lock it several times (`weather_connected`,
-   `after_weather_connected`, `finish_connected`, the AI turn's `run`) get a host with one narrow operation: lock, edit,
-   unlock, deliver. `WorldCell::update` does not fit, because it also refreshes the camera and finishes releases.
+2. **The tick functions** (done, but for the AI turn's `run`). `weather_connected`, `after_weather_connected` and
+   `finish_connected` took a `&WorldStore` and locked it several times. They get a `TickHost`, which has one operation:
+   lock, edit, unlock, deliver. `WorldCell::update` does not fit, because it also refreshes the camera and finishes
+   releases. `a_connected_tick_delivers_its_outputs_in_order` holds the trace of the old code and passes on both. The one
+   difference: the wind draw, the end of the weather and the last check of the tick used to leave the outputs of other
+   edits in the queue, and now deliver them. In the game nothing queues any there, because each handler delivers its own.
 3. **The outputs.** `OutputBatch` loses its guard. The host binds the network route while it holds its mutex, then
    releases it and delivers.
 4. **The mutex** moves, `Access::Connected` keeps only the host, `borrowed_on_current_thread` asks the host's mutex,

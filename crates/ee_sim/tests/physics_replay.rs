@@ -520,7 +520,7 @@ fn pending_path_output_precedes_area_rebuild_and_can_retire_the_session() {
             owner.store.update(|sim_world| resources.after_civilization(sim_world).weather(0., 0., None, sim_world));
         let (paths, _) = owner.store.update(|sim_world| storms.advance_storms(sim_world));
         owner.store.update(|world| world.request_replant(1));
-        assert!(paths.after_weather_connected(&owner.store, &owner).area_due);
+        assert!(paths.after_weather_connected(&physics::Connected(&owner)).area_due);
         assert_eq!(owner.store.shared().clock.saved().mAreaEffectsClock, 300.);
         owner.store.inspect(|world| {
             assert_eq!(!world.active_area_effects.is_empty(), replace);
@@ -619,7 +619,7 @@ fn final_delivery_precedes_tick_completion() {
     let owner = Connected(WorldStore::default());
     let completion = through_log(&owner, &owner.0, 2, 11);
     owner.0.update(|world| world.request_replant(17));
-    assert!(completion.finish_connected(23, &owner.0, &owner));
+    assert!(completion.finish_connected(23, &physics::Connected(&owner)));
     let saved = owner.0.shared().clock.saved();
     assert_eq!(saved.mNumTicksDone, 1);
     assert!(!saved.mGameStarted);
@@ -1056,7 +1056,7 @@ fn pending_output_can_reseed_before_both_tick_and_wind_draws() {
     owner.0.update(|world| world.request_replant(456));
     expected.set_seed(456);
     let (yaw, wind) = shared.clock.saved().advance_wind(0., expected.generate());
-    let (storms, sample) = weather.weather_connected(0., 0., None, &owner.0, &owner);
+    let (storms, sample) = weather.weather_connected(0., 0., None, &physics::Connected(&owner));
     assert_eq!((sample.yaw, sample.wind), (yaw, wind));
     assert_eq!(owner.0.inspect(World::gameplay_seed), expected.seed());
     assert!(owner.0.update(|sim_world| storms.advance_storms(sim_world).1.is_none()));
@@ -1099,7 +1099,7 @@ fn replacing_the_arena_during_output_cancels_the_pending_draw() {
         owner.0.update(|world| world.request_replant(123));
         if let Some(weather) = weather {
             let manager = WeatherManager::Installed { manager: 1, schedule: Default::default() };
-            let (storms, sample) = weather.weather_connected(0.1, 0.25, Some(manager), &owner.0, &owner);
+            let (storms, sample) = weather.weather_connected(0.1, 0.25, Some(manager), &physics::Connected(&owner));
             assert_eq!((sample.yaw, sample.daylight, sample.environment_ms), (0.25, None, None));
             assert!(owner.0.update(|sim_world| storms.advance_storms(sim_world).1.is_none()));
         } else {
@@ -1255,11 +1255,11 @@ fn a_connected_tick_delivers_its_outputs_in_order() {
         host.edit(|world| tick.civilization(CivilizationInputs::default(), world).0.after_civilization(world));
     queue([1, 2]);
     let manager = WeatherManager::Installed { manager: 1, schedule: Default::default() };
-    let (storms, sample) = weather.weather_connected(0.1, 0.25, Some(manager), &host.store, &host);
+    let (storms, sample) = weather.weather_connected(0.1, 0.25, Some(manager), &physics::Connected(&host));
     host.note(&format!("weather {:08x}", sample.yaw.to_bits()));
     let (paths, _) = host.edit(|world| storms.advance_storms(world));
     queue([3, 4]);
-    let area = paths.after_weather_connected(&host.store, &host);
+    let area = paths.after_weather_connected(&physics::Connected(&host));
     assert!(area.area_due);
     host.note("after the areas");
     let (after, capture) = host.edit(|world| area.after_area(world).update_units(None, world));
@@ -1267,7 +1267,7 @@ fn a_connected_tick_delivers_its_outputs_in_order() {
     let (completion, ai) = host.edit(|world| after.after_effects().after_calamities(world).after_log(false, &0, world));
     assert!(ai.is_none());
     queue([5, 6]);
-    completion.finish_connected(23, &host.store, &host);
+    completion.finish_connected(23, &physics::Connected(&host));
     host.note("done");
     assert!(host.store.update(World::take_outputs).is_none());
     let trace = host.trace.into_inner().unwrap();

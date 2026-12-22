@@ -97,7 +97,7 @@ fn advance_started(
         return Ok(None);
     };
     let step = super::WeatherStep { tick, resources_due };
-    let weather = step.complete_sample(store, weather);
+    let weather = step.complete_sample(store.as_ref(), weather);
     let (step, weather) = store.update(|world| step.finish_weather(input.yaw, input.weather, weather, world));
     let (log, storms, area_due, shift_due) = store.update(|sim_world| -> Result<_, Error> {
         let (paths, storms) = step.advance_storms(sim_world);

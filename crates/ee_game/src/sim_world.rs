@@ -1052,6 +1052,17 @@ impl ee_sim::world::game_hooks::OutputSink for WorldCell {
     }
 }
 
+impl ee_sim::world::game_hooks::TickHost for WorldCell {
+    /// The World alone. [`Self::update`] also refreshes the camera and finishes releases, which would move work between
+    /// the stages of a tick.
+    fn commit(&self, caller: &'static Location<'static>, edit: &mut dyn FnMut(&mut World)) {
+        use ee_sim::world::game_hooks::OutputSink;
+        if let ((), Some(batch)) = self.tick_store().commit_at(caller, edit) {
+            self.deliver(batch);
+        }
+    }
+}
+
 #[cfg(not(test))]
 impl ee_sim::world::game_hooks::GameWorld for WorldCell {
     fn access(&self, caller: &'static Location<'static>) -> ee_sim::world::game_hooks::Access<'_> {
