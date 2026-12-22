@@ -932,21 +932,28 @@ pub fn filter_input<H: SessHost + ?Sized>(
 /// `EEServer::PrepareLocalInput`, `EEClient::HandleUserInput`: stamps the local input with the fast-selection
 /// number; a selection message takes a new number and runs at once.
 pub fn local_input<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64, sim_world: &mut crate::World) {
-    prepare_input(s, m, |host| host.execute_selection(m, sim_world));
+    prepare_input(s, m, |edit| edit(sim_world));
 }
 
-/// Only fast selections need immediate access to the simulation.
-pub fn prepare_input<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64, execute: impl FnOnce(&mut H)) {
+/// Only fast selections need immediate access to the simulation. They enter the World before they take the selection
+/// lock, because a tick holds the World while it takes that lock for each order it executes.
+pub fn prepare_input<H: SessHost + ?Sized>(
+    s: &mut Session<H>,
+    m: u64,
+    run_edit: impl FnOnce(&mut dyn FnMut(&mut crate::World)),
+) {
     let message_type = s.h.message_type(m);
     if SELECTION_TYPES.contains(&message_type) {
         if !s.migrating() {
-            let selection_lock = s.h.acquire(Lock::FastSelection);
-            let id = s.fast_id(true);
-            s.h.set_fast_id(m, id);
-            s.executing(true);
-            execute(s.h);
-            s.executing(false);
-            drop(selection_lock);
+            run_edit(&mut |sim_world| {
+                let selection_lock = s.h.acquire(Lock::FastSelection);
+                let id = s.fast_id(true);
+                s.h.set_fast_id(m, id);
+                s.executing(true);
+                s.h.execute_selection(m, sim_world);
+                s.executing(false);
+                drop(selection_lock);
+            });
         }
     } else if s.h.is_game(m) {
         let selection_lock = s.h.acquire(Lock::FastSelection);
@@ -1476,11 +1483,25 @@ mod tests {
         Leave(i64, Leave, u64),
     }
     type LockLog = std::rc::Rc<std::cell::RefCell<Vec<(Lock, bool)>>>;
-    struct RecordedGuard(LockLog, Lock);
+    struct RecordedGuard(LockLog, Lock, Option<std::sync::Arc<Section>>);
 
     impl Drop for RecordedGuard {
         fn drop(&mut self) {
             self.0.borrow_mut().push((self.1, false));
+            if let Some(section) = &self.2 {
+                *section.0.lock().unwrap() = false;
+                section.1.notify_all();
+            }
+        }
+    }
+
+    /// A lock whose guard has no lifetime.
+    #[derive(Default)]
+    struct Section(std::sync::Mutex<bool>, std::sync::Condvar);
+
+    impl Section {
+        fn enter(&self) {
+            *self.1.wait_while(self.0.lock().unwrap(), |held| *held).unwrap() = true;
         }
     }
 
@@ -1493,6 +1514,8 @@ mod tests {
         unregistered: Option<u8>,
         /// The server's real tick lock, for a test with a second thread.
         tick_lock: Option<std::sync::Arc<std::sync::Mutex<()>>>,
+        /// A real selection lock, for the same.
+        selection_lock: Option<std::sync::Arc<Section>>,
         saved_player: Option<(usize, LobbyPlayer)>,
         slots: [u8; 16],
         open_slot: Option<usize>,
@@ -1530,8 +1553,12 @@ mod tests {
             if let Some(tick) = self.tick_lock.as_ref().filter(|_| lock == Lock::CommunicationsTick) {
                 drop(tick.lock().unwrap());
             }
+            let section = self.selection_lock.clone().filter(|_| lock == Lock::FastSelection);
+            if let Some(section) = &section {
+                section.enter();
+            }
             self.locks.borrow_mut().push((lock, true));
-            RecordedGuard(self.locks.clone(), lock)
+            RecordedGuard(self.locks.clone(), lock, section)
         }
         fn multiplayer_game(&self) -> bool {
             self.multiplayer
@@ -1791,6 +1818,7 @@ mod tests {
             registered: None,
             unregistered: None,
             tick_lock: None,
+            selection_lock: None,
             saved_player: None,
             slots: [0xff; 16],
             open_slot: None,
@@ -2039,6 +2067,46 @@ mod tests {
         assert!(!h.client.mIsExecutingSelection);
         assert_eq!(h.server.mFastSelectionID, 7);
         assert_eq!(h.events, [Event::FastId(5, 0), Event::Selection(5)]);
+    }
+
+    /// The physics thread holds the World for a whole tick and takes the selection lock for each order in it. The UI
+    /// thread sends a selection with the World free, so it must not wait for the World with that lock in hand.
+    #[test]
+    fn a_unit_is_selected_while_a_tick_executes_an_order() {
+        use std::sync::{mpsc, Arc, Mutex};
+        let (selection, world) = (Arc::new(Section::default()), Arc::new(Mutex::new(())));
+        let (done, finished) = mpsc::channel();
+        let (held, world_held) = mpsc::channel();
+        let (waiting, selecting) = mpsc::channel();
+        let tick = (selection.clone(), world.clone(), done.clone());
+        std::thread::spawn(move || {
+            let (selection, world, done) = tick;
+            let _world = world.lock().unwrap();
+            held.send(()).unwrap();
+            selecting.recv().unwrap();
+            let mut h = script();
+            h.selection_lock = Some(selection);
+            drop(h.acquire(Lock::FastSelection));
+            done.send("order").unwrap();
+        });
+        std::thread::spawn(move || {
+            world_held.recv().unwrap();
+            let mut h = script();
+            h.selection_lock = Some(selection);
+            h.message_type = 0x4e;
+            prepare_input(&mut Session::new(&mut h, true), 5, |edit| {
+                waiting.send(()).unwrap();
+                let _world = world.lock().unwrap();
+                edit(&mut crate::World::new());
+            });
+            assert_eq!(h.events, [Event::FastId(5, 1), Event::Selection(5)]);
+            done.send("selection").unwrap();
+        });
+        for _ in 0..2 {
+            finished
+                .recv_timeout(std::time::Duration::from_secs(10))
+                .expect("the selection and the tick wait for each other");
+        }
     }
 
     #[test]
