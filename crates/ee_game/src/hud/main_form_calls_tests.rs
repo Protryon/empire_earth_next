@@ -242,10 +242,7 @@ fn the_rest_of_the_form() {
     f.answer("graphics", &[1]);
     run(&mut f, |h, _| h.post_ui_render_object());
     assert_eq!(f.calls(), "graphics()\ngfx_clear_render_objects()\ngfx_push_ui_render_object()");
-    assert_eq!(
-        calls(|h, world| h.hold_wonder_countdown(9, 30, world)),
-        "mf_wonder_format()\nmf_wonder_print(form, 9, 30)"
-    );
+    assert_eq!(calls(|h, world| h.hold_wonder_countdown(9, 30, world)), "mf_wonder_print(form, 9, 30)");
     // (the shims that take one call with the arguments passed on)
     for (name, seen) in [
         ("sc_mg_pointer(1)", calls(|h, _| h.set_pointer(1))),

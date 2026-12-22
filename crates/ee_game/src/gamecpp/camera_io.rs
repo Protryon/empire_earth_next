@@ -95,22 +95,12 @@ impl ScenarioCamera<'_> {
     }
 }
 
-/// Individual UI commands enter here. Physics and multi-stage updates
-/// reuse their session's targets through the entire operation.
-fn with_camera<R>(
-    owner: &crate::sim_world::WorldCell,
-    shared: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
-    body: impl FnOnce(&mut EeAppCameraFields, &mut CameraIoHost<'_>) -> R,
-) -> R {
-    CameraIoHost::new(shared, owner, &owner.camera).apply(body)
-}
-
 /// Apply one scenario command to the live camera.
 #[cfg(not(test))]
 fn scenario_camera(owner: &crate::sim_world::WorldCell, command: scenario::Command<'_>, sim_world: &mut ee_sim::World) {
     use scenario::Command as Cmd;
     let camera = &owner.camera;
-    let mut host = CameraIoHost::new(sim_world.shared.clone(), owner, camera);
+    let mut host = CameraIoHost::new(sim_world, owner, camera);
     match command {
         Cmd::SetOffset(pt) => host.apply(|c, h| camera::set_offset(c, h, *pt, true, sim_world)),
         Cmd::SetLocation(pt) => host.apply(|c, h| camera::set_location(c, h, *pt, true, false, sim_world)),
@@ -173,12 +163,12 @@ pub(crate) fn unit(
 
 /// `StartPath`.
 pub fn start_path(sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
-    with_camera(owner, sim_world.shared.clone(), |c, h| camera::start_path(c, h, sim_world));
+    CameraIoHost::new(sim_world, owner, &owner.camera).apply(|c, h| camera::start_path(c, h, sim_world));
 }
 
 /// `MoveTo`.
 pub fn move_to(m: &EeAppCameraMove, sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
-    with_camera(owner, sim_world.shared.clone(), |c, h| camera::move_to(c, h, m, sim_world));
+    CameraIoHost::new(sim_world, owner, &owner.camera).apply(|c, h| camera::move_to(c, h, m, sim_world));
 }
 
 /// `SetViewTurn`.
@@ -188,7 +178,8 @@ pub fn set_view_turn(
     sim_world: &mut ee_sim::World,
     owner: &crate::sim_world::WorldCell,
 ) {
-    with_camera(owner, sim_world.shared.clone(), |c, h| camera::set_view_turn(c, h, t, immediate, sim_world));
+    CameraIoHost::new(sim_world, owner, &owner.camera)
+        .apply(|c, h| camera::set_view_turn(c, h, t, immediate, sim_world));
 }
 
 /// `SetOffsetTurn`.
@@ -198,7 +189,8 @@ pub fn set_offset_turn(
     sim_world: &mut ee_sim::World,
     owner: &crate::sim_world::WorldCell,
 ) {
-    with_camera(owner, sim_world.shared.clone(), |c, h| camera::set_offset_turn(c, h, t, immediate, sim_world));
+    CameraIoHost::new(sim_world, owner, &owner.camera)
+        .apply(|c, h| camera::set_offset_turn(c, h, t, immediate, sim_world));
 }
 
 /// The offset turn that looks at this unit, or the no-unit target.
@@ -213,7 +205,7 @@ pub(super) fn unit_turn(
     } else {
         crate::rts::units::unit_handle_id(&super::records::with_unit(unit, |rec| rec.rts, sim_world))
     };
-    with_camera(owner, sim_world.shared.clone(), |c, h| camera::unit_turn(c, h, id, sim_world))
+    CameraIoHost::new(sim_world, owner, &owner.camera).apply(|c, h| camera::unit_turn(c, h, id, sim_world))
 }
 
 /// `SetChanged`.
@@ -223,12 +215,12 @@ pub fn set_changed(owner: &crate::sim_world::WorldCell) {
 
 /// `SetZoom` (`ResetZoom` is `set_zoom(1.0)`).
 pub fn set_zoom(zoom: f32, sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
-    with_camera(owner, sim_world.shared.clone(), |c, h| camera::set_zoom(c, h, zoom, sim_world));
+    CameraIoHost::new(sim_world, owner, &owner.camera).apply(|c, h| camera::set_zoom(c, h, zoom, sim_world));
 }
 
 /// `SetMode`.
 pub fn set_mode(mode: i32, sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
-    with_camera(owner, sim_world.shared.clone(), |c, h| camera::set_mode(c, h, mode, sim_world));
+    CameraIoHost::new(sim_world, owner, &owner.camera).apply(|c, h| camera::set_mode(c, h, mode, sim_world));
 }
 
 /// `GetLocation(mFraction, out)`.
@@ -244,9 +236,8 @@ pub fn set_location(
     sim_world: &mut ee_sim::World,
     owner: &crate::sim_world::WorldCell,
 ) {
-    with_camera(owner, sim_world.shared.clone(), |c, h| {
-        camera::set_location(c, h, *location, immediate, follow_terrain, sim_world)
-    });
+    CameraIoHost::new(sim_world, owner, &owner.camera)
+        .apply(|c, h| camera::set_location(c, h, *location, immediate, follow_terrain, sim_world));
 }
 
 /// `EECameraID`: a unit's handle id, or none.
@@ -270,7 +261,7 @@ pub fn follow(
 ) {
     let owner = world_cell;
     let id = unit_id(owner, unit, sim_world);
-    CameraIoHost::new(sim_world.shared.clone(), owner, &owner.camera)
+    CameraIoHost::new(sim_world, owner, &owner.camera)
         .apply(|c, h| camera::follow(c, h, id, flag, duration, yaw, pitch, sim_world));
 }
 
@@ -283,7 +274,7 @@ pub(crate) fn swap_unit(
     new: P,
     sim_world: &mut ee_sim::World,
 ) {
-    let mut host = CameraIoHost::new(sim_world.shared.clone(), owner, targets);
+    let mut host = CameraIoHost::new(sim_world, owner, targets);
     let (a, b) = {
         let w = &*sim_world;
         let resolve = |slot| ee_sim::units::ffi::UnitLookup::Live.resolve_in(w, targets.unit(slot));
@@ -367,7 +358,6 @@ pub fn switches(free: bool, far_rear: bool, cinematic: bool, orthographic: bool,
 
 /// Direct Rust [`CameraHost`] implementation for the world's `EECameraControl`.
 pub(crate) struct CameraIoHost<'a> {
-    shared: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     map: P,
     owner: &'a dyn ee_sim::world::game_hooks::GameWorld,
     targets: &'a GameCamera,
@@ -378,13 +368,12 @@ pub(crate) struct CameraIoHost<'a> {
 
 impl<'a> CameraIoHost<'a> {
     pub(crate) fn new(
-        shared: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
+        sim_world: &ee_sim::World,
         owner: &'a dyn ee_sim::world::game_hooks::GameWorld,
         targets: &'a GameCamera,
     ) -> Self {
         Self {
-            map: super::records::world_rts(&shared).mMap as P,
-            shared,
+            map: super::records::world_rts(&sim_world.shared).mMap as P,
             owner,
             targets,
             #[cfg(test)]
@@ -611,20 +600,20 @@ impl CameraHost for CameraIoHost<'_> {
     fn clear_keys(&mut self) {
         self.targets.keys().clear();
     }
-    fn flags(&mut self) -> u32 {
+    fn flags(&mut self, sim_world: &ee_sim::World) -> u32 {
         switches(
             self.targets.free(),
             super::records::with_settings(|s| s.mB5C6), // gFarRearClipping
-            crate::gamecpp::records::world_fields(&self.shared).mInCinematic,
+            crate::gamecpp::records::world_fields(&sim_world.shared).mInCinematic,
             super::orthographic(),
             self.map != 0,
         )
     }
-    fn world_transformation(&mut self) -> GeTransformation {
-        crate::gamecpp::records::world_rts(&self.shared).mTransformation
+    fn world_transformation(&mut self, sim_world: &ee_sim::World) -> GeTransformation {
+        crate::gamecpp::records::world_rts(&sim_world.shared).mTransformation
     }
-    fn world_camera_yaw(&mut self) -> f32 {
-        crate::gamecpp::records::world_rts(&self.shared).mCameraYaw
+    fn world_camera_yaw(&mut self, sim_world: &ee_sim::World) -> f32 {
+        crate::gamecpp::records::world_rts(&sim_world.shared).mCameraYaw
     }
     fn valid_tile(&mut self, x: f32, y: f32, sim_world: &ee_sim::World) -> bool {
         mesh_valid(self.map, x, y, true, sim_world)
@@ -730,6 +719,9 @@ mod reading_tests {
         fn shared(&self) -> std::sync::Arc<ee_sim::world::game_hooks::SharedWorld> {
             self.0.lock().shared()
         }
+        fn camera<'a>(&'a self, targets: &'a GameCamera) -> CameraIoHost<'a> {
+            self.0.lock().inspect(|world| CameraIoHost::new(world, self, targets))
+        }
     }
 
     impl ee_sim::world::game_hooks::GameWorld for TestOwner {
@@ -747,8 +739,8 @@ mod reading_tests {
         let world_b = TestOwner::new(ee_sim::World::new());
         let targets = GameCamera::default();
         let other = GameCamera::default();
-        let mut first = CameraIoHost::new(world_a.shared(), &world_a, &targets);
-        let second = CameraIoHost::new(world_b.shared(), &world_b, &other);
+        let mut first = world_a.camera(&targets);
+        let second = world_b.camera(&other);
         first.set_unit(EE_APP_CAMERA_UNIT_B, 73);
         targets.release(EE_APP_CAMERA_UNIT_B, |id| assert_eq!(id, 73));
         let mut fields = EeAppCameraFields {
@@ -845,8 +837,8 @@ mod reading_tests {
 
         let first_camera = GameCamera::new(first_shared.camera.clone());
         let second_camera = GameCamera::new(second_shared.camera.clone());
-        let mut first_host = CameraIoHost::new(first_world.shared(), &first_world, &first_camera);
-        let mut second_host = CameraIoHost::new(second_world.shared(), &second_world, &second_camera);
+        let mut first_host = first_world.camera(&first_camera);
+        let mut second_host = second_world.camera(&second_camera);
 
         // Identical unit IDs resolve independently in each owner.
         assert_eq!(
@@ -885,25 +877,13 @@ mod reading_tests {
             assert_eq!(verified, handle);
             *counts.borrow_mut().entry((id, handle)).or_default() += if is_ref { 1 } else { -1 };
             if !is_ref && id == shared_id && !switched.replace(true) {
-                let mut nested_host = CameraIoHost {
-                    shared: first_shared.clone(),
-                    map: 0,
-                    owner: first_owner,
-                    targets: &first_camera,
-                    refs: None,
-                };
+                let mut nested_host = CameraIoHost { map: 0, owner: first_owner, targets: &first_camera, refs: None };
                 // Re-entering clear_unit_a during dereference must not release shared_id twice.
                 assert_eq!(nested_host.unit(EE_APP_CAMERA_UNIT_A, sim_world), EE_APP_CAMERA_NO_UNIT);
                 camera::clear_unit_a(&mut nested_host, sim_world);
             }
         };
-        let mut first_host = CameraIoHost {
-            shared: first_shared.clone(),
-            map: 0,
-            owner: first_owner,
-            targets: &first_camera,
-            refs: Some(&callback),
-        };
+        let mut first_host = CameraIoHost { map: 0, owner: first_owner, targets: &first_camera, refs: Some(&callback) };
 
         second_host.set_unit(EE_APP_CAMERA_UNIT_A, shared_id);
         assert_eq!(

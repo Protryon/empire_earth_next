@@ -60,7 +60,7 @@ fn convert(
     if result != 0 {
         return result;
     }
-    super::camera_io::CameraIoHost::new(sim_world.shared.clone(), owner, &owner.camera).set_changed();
+    super::camera_io::CameraIoHost::new(sim_world, owner, &owner.camera).set_changed();
     super::camera_host::update(owner, session, 1., sim_world);
     // SaveGame(new_file, TMGetTime(), false, directory)
     super::persist_save::save_game(owner, new_file, current_time() as u32, false, directory, sim_world) as i64

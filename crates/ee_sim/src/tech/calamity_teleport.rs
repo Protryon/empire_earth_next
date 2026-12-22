@@ -347,7 +347,7 @@ mod tests {
 
     #[test]
     fn arrival_resamples_health_after_the_visual_and_ignores_a_recycled_slot() {
-        use crate::world::game_hooks::{Access, OutputBatch, OutputSink, WorldStore};
+        use crate::world::game_hooks::{Access, LocalHost, WorldStore};
 
         struct Session {
             store: WorldStore,
@@ -356,15 +356,15 @@ mod tests {
         }
         impl GameWorld for Session {
             fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
-                Access::Connected { store: &self.store, sink: self }
+                Access::Connected(self)
             }
         }
-        impl OutputSink for Session {
-            fn deliver(&self, batch: OutputBatch<'_>) {
-                self.store.update(|world| self.deliver_in(batch, world));
+        impl LocalHost for Session {
+            fn store(&self) -> &WorldStore {
+                &self.store
             }
-            fn deliver_in(&self, batch: OutputBatch<'_>, sim_world: &mut crate::World) {
-                assert!(matches!(batch.records(), [Output::Effect { .. }]));
+            fn deliver_in(&self, batch: Vec<Output>, sim_world: &mut crate::World) {
+                assert!(matches!(&batch[..], [Output::Effect { .. }]));
                 {
                     let world = &mut *sim_world;
                     {

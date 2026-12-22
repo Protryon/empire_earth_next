@@ -40,7 +40,7 @@ pub(crate) fn view(
             v.saved_main_form = c.gv_saved_main_form();
             v.max_zoom = camera.map_or(ee_sim::world::camera_targets::DEFAULT_MAX_ZOOM, |camera| camera.max_zoom());
             v.hidden_mode = c.gv_hidden_mode();
-            v.header_players = if c.gv_has_header() { c.gv_header_players() } else { 0 };
+            v.header_players = c.gv_header_players();
         }
         EE_SCREENS_VIEW_SESSION => {
             if c.gv_comms() {
@@ -108,7 +108,6 @@ pub(crate) fn texts(c: &mut impl Cpp, group: u32, arg: u32, sim_world: &ee_sim::
                 add(&mut |o| c.gt_load_saved_game_name(o));
                 add(&mut |o| c.gt_load_scenario_name(o));
                 add(&mut |o| c.gt_lobby_missing(o));
-                add(&mut |o| c.gt_campaign_editor_translated(o));
             }
             EE_SCREENS_VIEW_TEXTS_CAMPAIGN => {
                 add(&mut |o| c.gt_campaign_description(o));
@@ -157,7 +156,7 @@ mod tests {
     fn the_settings_find_the_current_rasterizer() {
         let mut f = Fake::default();
         f.answer("gv_rasterizer_count", &[3]).answer("gv_rasterizer_is_current", &[0, 1]);
-        f.answer("gv_has_header", &[1]).answer("gv_header_players", &[4]);
+        f.answer("gv_header_players", &[4]);
         let v = view(&ee_sim::World::new(), &mut f, EE_SCREENS_VIEW_SETTINGS, 0, None);
         assert_eq!((v.current_rasterizer, v.header_players), (1, 4));
         assert!(!f.calls().contains("gv_pgs"));
@@ -204,6 +203,6 @@ mod tests {
         assert_eq!(texts(&mut f, EE_SCREENS_VIEW_TEXTS_RECORD, 1, sim_world), b"r\0");
         assert!(texts(&mut f, EE_SCREENS_VIEW_TEXTS_RECORD, 2, sim_world).is_empty());
         assert_eq!(texts(&mut f, EE_SCREENS_VIEW_TEXTS_WORLD, 0, sim_world), b"\0");
-        assert_eq!(texts(&mut f, EE_SCREENS_VIEW_TEXTS_SETTINGS, 0, sim_world).len(), 19);
+        assert_eq!(texts(&mut f, EE_SCREENS_VIEW_TEXTS_SETTINGS, 0, sim_world).len(), 18);
     }
 }

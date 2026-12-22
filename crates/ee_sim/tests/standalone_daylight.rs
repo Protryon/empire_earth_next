@@ -3,14 +3,14 @@ use ee_sim::netmsg::bodies::DaylightCommand;
 use ee_sim::units::tick_driver::offline::{Server, Turn};
 use ee_sim::world::game_hooks::WorldStore;
 use ee_sim::World;
-use std::sync::Arc;
+use std::rc::Rc;
 
 const TOGGLE: u8 = 0x62;
 const SNAP: u8 = 0x63;
 
 #[test]
 fn wire_order_controls_the_daylight_applied_by_the_offline_tick() {
-    let store = Arc::new(WorldStore::new(World::new()));
+    let store = Rc::new(WorldStore::new(World::new()));
     let shared = store.shared();
     store.update(|world| {
         world.set_standalone_rate(2, 1.);
@@ -49,7 +49,7 @@ fn wire_order_controls_the_daylight_applied_by_the_offline_tick() {
 
 #[test]
 fn toggles_are_session_local_and_do_not_replace_a_pending_hour() {
-    let first = Arc::new(WorldStore::default());
+    let first = Rc::new(WorldStore::default());
     let other = World::new();
     let mut server = Server { time_of_day: 0.8, ..Default::default() };
     let toggle = DaylightCommand::decode(TOGGLE).unwrap();

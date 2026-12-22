@@ -9,8 +9,8 @@ Everything about hangs below was found by reading. None of them was reproduced.
 
 | | lock | atomic | set once | thread local |
 |---|---|---|---|---|
-| All of ee_game | 127 | 54 | 25 | 47 |
-| This lane's directories | 22 | 17 | 6 | 18 |
+| All of ee_game | 121 | 54 | 25 | 49 |
+| This lane's directories | 17 | 17 | 6 | 20 |
 
 This lane's directories: `commands`, `sim_driver`, `rts`, `app`, `lobby` (not `launch.rs`), `iced_ui`, `ui_host`.
 
@@ -51,7 +51,7 @@ For 6 there is a second cure on the physics side: a thread waiting for the gate 
 
 | Who holds what | For how long |
 |---|---|
-| `game_actions_ffi.rs` `reconnect`, the World | 7 s asleep, then a connect. Not a hang: the connect waits for no thread that needs the World. Left alone: with the World released, the old host's late messages would run in the middle of the migration, and the LAN driver plays two machines while this needs three |
+| `game_actions_ffi.rs` `reconnect`, the World | 7 s asleep, then a connect. **Stays.** Not a hang: the connect waits for no thread that needs the World, so the game freezes and goes on. Changing it is not safe without a test: with the World released, the old host's late messages would run in the middle of the migration, and the LAN driver plays two machines while this needs three |
 | `persist_save.rs` `mute`, the World | 642 ms asleep |
 | `editor_selt_ffi.rs` `LoadHost::sleep`, the World | 1 ms in each pass |
 | `lobby_launch.rs` `pump`, `PHASE` | nothing now: the UI thread owns the launch, the `lobby-launch` thread answers by a channel |
@@ -98,21 +98,19 @@ UI = the UI thread, G = the graphics thread, P = the physics thread, F = the fix
 | `SCROLL_VELOCITY_X`, `_Y` | `commands/game_actions.rs` | UI | - | stay: two numbers, no lock |
 | `OPEN`, `SHOWN` | `lobby/shell.rs` | UI, G | - | stay |
 | `SHELL` | `lobby/shell.rs` | UI, F | nothing | UI state |
-| `LOCK` | `lobby/shell.rs` | UI, G | a drawn lobby frame | goes when G draws the lobby from a snapshot |
+| `LOCK` | `lobby/shell.rs` | UI, G | the game's scene, or its showing | keeps the lobby from opening in the middle of a scene; G can read `SHOWN` once a frame instead. Goes with `RECORDS`: both are in `render()` |
 | `WIDTH`, `HEIGHT` | `lobby/shell.rs` | UI | - | fields of the shell |
 | `LOBBY` | `lobby/lobby_form_ffi.rs` | UI | nothing | UI state |
 | `STRINGS` | `lobby/strings.rs` | any | - | stays: set once |
 | `DRIVER`, `FIRST`, `CLOCK` | `sim_driver` | driver, UI, P | - | `DRIVER` stays (set once); the other two become its fields |
 | `ROTATE`, `MOVE`, `PLACE` | `sim_driver/sed_steps.rs` | UI | - | stay: numbers of the test driver, no lock |
 | `DEPTH` | `app/map_capture.rs` | thread local | - | stays |
-| `BUILDER_CIV` | `ui_host/ui15a_direct.rs` | UI | nothing | a field of the civilization builder |
+| `BUILDER_CIV` | `ui_host/ui15a_direct.rs` | thread local, UI | - | a field of the civilization builder later |
 | (gone) `MF_TILES`, `PLACEMENT`, `SH_KEY`, the saved-game check's options and problems, the campaign editor's lists and files | `ui_host` | - | - | done: arguments and results |
-| `BUILDER_MUSIC` | `ui_host/ui_calls.rs` | UI | the music calls | a field of the civilization builder |
-| `DEBUG_SOUND`, `LOBBY_FILE`, the four `handles!` | `ui_host/scratch/values.rs` | UI | nothing | locals of their callers: they stood for C++ stack variables |
+| `DEBUG_SOUND`, the three `handles!` | `ui_host/scratch/values.rs` | UI | nothing | locals of their callers: they stood for C++ stack variables |
 | the 8 cells; `EDITOR_PATHS`, `PICKER_PATH` | `ui_host/scratch` | thread local | - | return values |
 | `STRINGS`, `SPECS` | `ui_host/str_direct.rs`, `fs_direct.rs` | any | - | stay: set once |
-| `TEXT`, `EDITOR_FILES`, `CAMPAIGN_FILES` | `ui_host/str_direct.rs` | UI | nothing | fields of the screens |
-| `HEADERS` | `ui_host/fs_direct.rs` | UI | nothing | the header passed by value |
+| `LOBBY_SAVE` | `ui_host/fs_direct.rs` | thread local, UI | - | the lobby's chosen save, which took the place of `HEADERS`, `LOBBY_HEADER` and `LOBBY_FILE`; a field of the lobby's form later |
 | `SINK`, `THREADS`, `THREAD` | `ui_host/sgvw.rs` | any | one line written | stay: a trace that is off unless asked for |
 
 ## The statics of other lanes
@@ -139,7 +137,7 @@ Not edited here. "Set once" and test-only statics (`fixture/`) are left out.
 | `LIVE`, `HOT_KEYS`, `STATE` (`cu_direct.rs`), `GRABS`, `EDITOR_TOOLS` | `input` | UI | UI state |
 | the forms' states (`MENUS`, `SETTINGS`, `CHAT_LOG`, `SAVE_LOAD`, `SCENARIO_SCREENS`, `MAIN_GAME_OPTIONS`, `MODEL`, `INTRO_FORMS`, `SAVE`) | `menu` | UI | UI state |
 | `BOUNDS`; `OBJECTS` | `hud` | UI, G; UI | published with the HUD; UI state |
-| `EDITORS`, `REGISTRY`, `GROUPS`, `ACTIONS`, `RGB`, `OUTPUT_NAMES`, `INFO`, `SAVED_MAIN_FORM` | `editor` | UI; `REGISTRY` ScenEdit too | fields of the open editor; its loader's sender too |
+| `EDITORS`, `REGISTRY`, `GROUPS`, `ACTIONS`, `OUTPUT_NAMES`, `INFO`, `SAVED_MAIN_FORM` | `editor` | UI; `REGISTRY` ScenEdit too | fields of the open editor; its loader's sender too |
 | `CIV_BUILDER`, `STATE`, `EDITABLE`, `CHUNK`, `BYTES`, `PDCS_UPGRADES`, `CB_PLAYERS` | `civilization` | UI | fields of the open builder; the buffers locals |
 | `CAMPAIGNS`, two `STATE`s of random numbers | `campaign.rs`, `native_runtime.rs` | UI; UI | the UI's campaign; stay |
 | `LOAD` | `lobby/launch.rs` | UI, network | the network session |

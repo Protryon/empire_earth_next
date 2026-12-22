@@ -5,6 +5,7 @@ use ee_sim::{
     world::Player,
     World,
 };
+use std::rc::Rc;
 
 #[test]
 fn round_rebinds_manager_and_requires_saved_local_seat() {
@@ -96,7 +97,6 @@ fn dialog_completion_replays_in_an_empty_batch_without_a_ui() {
         units::tick_driver::offline::{Batch, RestoredBatch, Server, ServerError, Turn},
         world::{game_hooks::WorldStore, outputs::Output},
     };
-    use std::sync::Arc;
     let mut source = World::new();
     let manager = new_offline_manager(source.scenario_mut());
     let round = OfflineRound {
@@ -116,7 +116,7 @@ fn dialog_completion_replays_in_an_empty_batch_without_a_ui() {
     let image = round.checkpoint(&mut source).unwrap();
     let mut world = World::new();
     let mut copy = OfflineRound::restore(&mut world, &image).unwrap();
-    let store = Arc::new(WorldStore::new(world));
+    let store = Rc::new(WorldStore::new(world));
     let mut server = Server::default();
     let batch = Batch {
         header: TickHeader { inputs: 0, ticks: 0, speed_divisor: 2 },

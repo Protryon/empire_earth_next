@@ -40,7 +40,7 @@ fn the_check_sums_the_archived_copy() {
         .answer("cem_file_checksum", &[7]);
     assert!(f.check(false, b"s"));
     let calls = f.0.calls();
-    assert!(calls.contains("cem_differs_format()\ncem_name(out)\ncem_differs_print(\"s\", \"\")\ncem_differs_show()"));
+    assert!(calls.contains("cem_name(out)\ncem_differs_show(\"s\", \"\")"));
     assert!(calls.ends_with(
         "cem_file_close(FileHandle(8))\nspec_delete(FileHandle(8))\ncem_archive_close(ArchiveKey(9))\n\
          cem_archive_delete(ArchiveKey(9))\nspec_delete(FileHandle(7))"

@@ -27,7 +27,7 @@ const TRANSPORT_CATEGORIES: [u64; 5] = [0x10, 0x11, 0x12, 0x21, 0x1d];
 
 use crate::world::game_hooks::GameWorld;
 
-pub(super) fn sub_sectors_in(world: &crate::World) -> &[u64] {
+pub(super) fn sub_sectors_in(world: &crate::World) -> &[Obj] {
     search_terrain(world).map_or(&[], |r| r.tables().tables[EeAStarCmTable::PathSubSectors as usize].as_slice())
 }
 
@@ -209,8 +209,8 @@ fn can_move_on_terrain(world: &crate::World, u: &UnitView<'_>, terrain: i32) -> 
 }
 
 /// Resolve the grid or sparse sector list against the same world as the manager.
-pub(crate) fn sub_sector_at(world: &crate::World, (x, y): (i32, i32)) -> u64 {
-    search_terrain(world).map_or(0, |r| r.sub_sector_at_in(world, TilePoint { x, y }))
+pub(crate) fn sub_sector_at(world: &crate::World, (x, y): (i32, i32)) -> Obj {
+    search_terrain(world)?.sub_sector_at_in(world, TilePoint { x, y })
 }
 
 /// The unit id of a handle (`EEUnitHandleID`): reported once when the unit has none.
@@ -278,7 +278,7 @@ fn reference(owner: &dyn GameWorld, unit: UnitHandle, add: bool, sim_world: &mut
 
 pub(super) fn sector(world: &crate::World, obj: Obj) -> SubSector {
     let areas = world.areas();
-    let Some(s) = areas.sub(obj as u64) else { return SubSector::default() };
+    let Some(s) = areas.sub(obj) else { return SubSector::default() };
     let c = areas.sector(s.sector).map(|r| r.center).unwrap_or_default();
     SubSector {
         id: s.id as i32,
@@ -290,15 +290,15 @@ pub(super) fn sector(world: &crate::World, obj: Obj) -> SubSector {
     }
 }
 
-pub(super) fn neighbors(world: &crate::World, obj: Obj) -> &[u64] {
-    world.areas().sub(obj as u64).map_or(&[], |s| &s.lists.neighbors)
+pub(super) fn neighbors(world: &crate::World, obj: Obj) -> &[Obj] {
+    world.areas().sub(obj).map_or(&[], |s| &s.lists.neighbors)
 }
 
 /// Both sector lookups, including the no-grid fallback, share the map read.
 pub(super) fn graph_ends(world: &crate::World, tiles: [(i32, i32); 2]) -> [GraphEnd; 2] {
     tiles.map(|xy| {
         let tile = world.map().map_or(xy, |m| crate::astar::pm_apply::clamp(m, xy));
-        let handle = sub_sector_at(world, tile) as Obj;
+        let handle = sub_sector_at(world, tile);
         let sub = sector(world, handle);
         GraphEnd { tile, handle, id: sub.id, center: TilePoint { x: sub.center.0, y: sub.center.1 } }
     })
@@ -435,14 +435,14 @@ pub(super) fn path_budget(w: &crate::World, unit: Option<UnitHandle>, [from, to]
     budget
 }
 
-fn complex_unit(world: &crate::World, handle: u64) -> Option<UnitHandle> {
-    UnitView::from_world_handle(world, handle).filter(|u| u.is_complex()).map(|u| u.key())
+fn complex_unit(world: &crate::World, unit: Option<UnitHandle>) -> Option<UnitHandle> {
+    UnitView::from_world_handle(world, unit).filter(|u| u.is_complex()).map(|u| u.key())
 }
 
 /// Region pruning must follow the current owner bucket, not an older
 /// generation still retained by the path it is about to cancel.
 pub(super) fn saved_unit(world: &crate::World, id: u32) -> Option<UnitHandle> {
-    complex_unit(world, crate::units::uu_cases::saved_order_unit(world, id))
+    complex_unit(world, UnitHandle::from_u64(crate::units::uu_cases::saved_order_unit(world, id)))
 }
 
 impl TileRequest {
@@ -619,7 +619,9 @@ impl UnitStart {
             PathWalker::Saved(id) => StepUnit::Saved(id),
         };
         let step = UnitStep::resolve(world, source);
-        if matches!(walker, PathWalker::Saved(_)) && complex_unit(step.world, step.handle).is_none() {
+        if matches!(walker, PathWalker::Saved(_))
+            && complex_unit(step.world, UnitHandle::from_u64(step.handle)).is_none()
+        {
             return None;
         }
         Self::prepare(step, origin)
@@ -789,10 +791,10 @@ mod tests {
         let mut world = crate::World::new();
         let (_, sector) = world.areas_mut().alloc(EeAStarCmTable::PathSectors);
         let (_, sub) = world.areas_mut().alloc(EeAStarCmTable::PathSubSectors);
-        world.areas_mut().sector_mut(sector).unwrap().insert_sub(1, sub);
+        world.areas_mut().sector_mut(sector).unwrap().insert_sub(1, Some(sub));
         let entry = world.areas_mut().sub_mut(sub).unwrap();
         entry.rec.id = 1;
-        entry.rec.sector = sector;
+        entry.rec.sector = Some(sector);
         entry.tiles.set.create(&[TilePoint { x: 2, y: 3 }]);
         {
             let r = crate::astar::world_view::install_manager(&mut world);
@@ -800,15 +802,15 @@ mod tests {
             r.height = 8;
             r.sector_size = 8;
             r.sectors_x = 1;
-            r.tables_mut().tables[EeAStarCmTable::PathSectors as usize] = vec![0, sector];
-            r.tables_mut().tables[EeAStarCmTable::PathSubSectors as usize] = vec![0, sub];
+            r.tables_mut().tables[EeAStarCmTable::PathSectors as usize] = vec![None, Some(sector)];
+            r.tables_mut().tables[EeAStarCmTable::PathSubSectors as usize] = vec![None, Some(sub)];
         }
         let tiles = [(2, 3), (4, 5)];
         let ends = graph_ends(&world, tiles);
         assert_eq!(ends.map(|e| e.tile), tiles);
-        assert_eq!(ends.map(|e| e.handle), [sub as Obj, 0]);
+        assert_eq!(ends.map(|e| e.handle), [Some(sub), None]);
         assert_eq!(ends.map(|e| e.id), [1, 0]);
-        assert_eq!(graph_ends(&crate::World::new(), tiles).map(|e| e.handle), [0, 0]);
+        assert_eq!(graph_ends(&crate::World::new(), tiles).map(|e| e.handle), [None, None]);
         let mut saved = EePathSavedGraph::default();
         saved.goal[14..=16].copy_from_slice(&[-1, 1, -1]);
         saved.machine[7] = 3;
@@ -822,18 +824,19 @@ mod tests {
     #[test]
     fn graph_queries_borrow_only_the_given_world() {
         let mut world = crate::World::new();
+        let other = crate::ids::AreaHandle::from_raw(99);
         let (_, sector) = world.areas_mut().alloc(EeAStarCmTable::PathSectors);
         let (_, sub) = world.areas_mut().alloc(EeAStarCmTable::PathSubSectors);
         world.areas_mut().sector_mut(sector).unwrap().center = crate::astar::hull::EeHullPoint { x: 14, y: 23 };
         let rec = &mut world.areas_mut().sub_mut(sub).unwrap().rec;
-        rec.sector = sector;
+        rec.sector = Some(sector);
         rec.id = 19;
-        rec.lists.neighbors.push(99);
-        let facts = super::sector(&world, sub as Obj);
+        rec.lists.neighbors.push(other);
+        let facts = super::sector(&world, Some(sub));
         assert_eq!((facts.id, facts.neighbors, facts.center), (19, 1, (14, 23)));
-        assert!(neighbors(&world, sub as Obj).contains(&99));
-        assert_eq!(neighbors(&world, sub as Obj)[0], 99);
-        assert!(neighbors(&crate::World::new(), sub as Obj).is_empty());
+        assert!(neighbors(&world, Some(sub)).contains(&other));
+        assert_eq!(neighbors(&world, Some(sub))[0], other);
+        assert!(neighbors(&crate::World::new(), Some(sub)).is_empty());
     }
 
     #[test]
