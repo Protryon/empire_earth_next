@@ -9,8 +9,8 @@ Everything about hangs below was found by reading. None of them was reproduced.
 
 | | lock | atomic | set once | thread local |
 |---|---|---|---|---|
-| All of ee_game | 143 | 59 | 25 | 46 |
-| This lane's directories | 37 | 22 | 6 | 17 |
+| All of ee_game | 140 | 59 | 25 | 48 |
+| This lane's directories | 34 | 22 | 6 | 19 |
 
 This lane's directories: `commands`, `sim_driver`, `rts`, `app`, `lobby` (not `launch.rs`), `iced_ui`, `ui_host`.
 
@@ -54,9 +54,9 @@ For 6 there is a second cure on the physics side: a thread waiting for the gate 
 | `game_actions_ffi.rs` `reconnect`, the World | 7 s asleep, then a connect |
 | `persist_save.rs` `mute`, the World | 642 ms asleep |
 | `editor_selt_ffi.rs` `LoadHost::sleep`, the World | 1 ms in each pass |
-| `lobby_launch.rs` `pump`, `PHASE` | making or deleting a network session (2 above); the `lobby-launch` thread waits for it |
-| `protocol_live.rs` `with`, `SESSION`; `lan_protocol_live.rs` `with`, `LIVE` | the whole call: file reads, starting the LAN browser, the shell's and the preferences' locks |
-| `lobby/shell.rs` `help_state`, `SHELL` | reading the help file; the fixture's thread waits for it |
+| `lobby_launch.rs` `pump`, `PHASE` | nothing now: the UI thread owns the launch, the `lobby-launch` thread answers by a channel |
+| `protocol_live.rs` `with`, `SESSION`; `lan_protocol_live.rs` `with`, `LIVE` | a call on the lobby only: files are read, the LAN browser started and the other locks taken outside |
+| `lobby/shell.rs` `help_state`, `SHELL` | nothing now: the help file is read outside |
 | the renderer, the graphics system | a frame, with the store (`frame_starting`), the lobby lock and `MAILBOX` taken inside. Nothing that holds the store or the lobby lock may ask for the graphics system |
 
 ### Nested, in one order everywhere it was read
@@ -76,12 +76,10 @@ UI = the UI thread, G = the graphics thread, P = the physics thread, F = the fix
 
 | Static | File | Threads | Held across | Verdict |
 |---|---|---|---|---|
-| `PHASE` | `iced_ui/lobby_screens/lobby_launch.rs` | UI, L | network calls | the launch owned by the UI; L answers by a channel |
-| `PLAYING` | same | UI | nothing | a field beside the phase |
+| `PHASE`, `PLAYING` | `iced_ui/lobby_screens/lobby_launch.rs` | UI (thread local) | - | done: no lock |
 | `CONNECTION` | same | UI, network | - | stays: one flag from the network |
-| `LAUNCHER` | `iced_ui/lobby_screens/lan_launch.rs` | UI | `begin` | a direct call: there is one implementation |
-| `SESSION`, `LAUNCHED` | `iced_ui/lobby_screens/protocol_live.rs` | UI | file reads | UI state; first, no I/O under it |
-| `LIVE`, `LAUNCHED` | `iced_ui/lobby_screens/lan_protocol_live.rs` | UI | file reads, LAN start, other locks | the same |
+| `SESSION`, `LAUNCHED` | `iced_ui/lobby_screens/protocol_live.rs` | UI, F | nothing | UI state, once F reads what the UI publishes |
+| `LIVE`, `LAUNCHED` | `iced_ui/lobby_screens/lan_protocol_live.rs` | UI, F | nothing | the same |
 | `CURRENT` | `iced_ui/lobby_screens/banner.rs` | UI, G | nothing | a published picture (`Arc`) |
 | `MAILBOX` | `iced_ui/mailbox.rs` | UI, G, F | nothing | stays: it is the message box between UI and G |
 | `SPRITE` | `iced_ui/minimap_flare.rs` | G | nothing | a field of G's UI runtime |
@@ -100,7 +98,7 @@ UI = the UI thread, G = the graphics thread, P = the physics thread, F = the fix
 | `ACTIONS` | `commands/runtime.rs` | all | one push or pop | the posted queue stays (a message queue); undo and redo are UI state |
 | `SCROLL_VELOCITY_X`, `_Y` | `commands/game_actions.rs` | UI | - | a field of the camera's state |
 | `OPEN`, `SHOWN` | `lobby/shell.rs` | UI, G | - | stay |
-| `SHELL` | `lobby/shell.rs` | UI, F | the help file's read | UI state; first, no I/O under it |
+| `SHELL` | `lobby/shell.rs` | UI, F | nothing | UI state |
 | `LOCK` | `lobby/shell.rs` | UI, G | a drawn lobby frame | goes when G draws the lobby from a snapshot |
 | `WIDTH`, `HEIGHT` | `lobby/shell.rs` | UI | - | fields of the shell |
 | `LOBBY` | `lobby/lobby_form_ffi.rs` | UI | nothing | UI state |
@@ -151,8 +149,8 @@ The verdicts here come from the types and the callers' names, not from every cal
 
 ## Order of work
 
-1. `lobby_launch.rs`: no lock across network calls, then the launch owned by the UI.
-2. `protocol_live.rs`, `lan_protocol_live.rs`, `shell.rs`: no file read or second lock under theirs. `LAUNCHER` goes.
+1. Done: `lobby_launch.rs`, no lock across network calls, the launch owned by the UI.
+2. Done: `protocol_live.rs`, `lan_protocol_live.rs`, `shell.rs`, no file read or second lock under theirs. `LAUNCHER` is gone.
 3. `rts/graphics.rs` `RECORDS`, `GRID_MODE`, the mouse's two, `TILE_SIZE`.
 4. The UI-only ones: `ui_host/scratch`, `ui15a_direct.rs`, the scroll velocity.
 5. In `gamecpp`, once it is free: the record locks, the actions' table.
