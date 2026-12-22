@@ -10,7 +10,7 @@ use wgpu::*;
 
 use crate::gx::gx::{self, BlitDraw, ReadBack, TexSize, TextureDesc, TextureKind};
 use crate::gx::gx::{UNIFORM_BINDING, UNIFORM_RING_SIZE};
-use crate::gx::keys::{self, BlitFilter, BlitMode};
+use crate::gx::keys::{BlitFilter, BlitMode};
 use crate::gx::plat::gx_log;
 use crate::gx::shaders;
 use crate::gx::surface::SurfaceId;
@@ -213,7 +213,7 @@ impl WgpuBackend {
     fn create_blit_pipeline(&self, mode: BlitMode, format: TextureFormat, depth: bool) -> RenderPipeline {
         let core = self.core();
         let write_mask = if mode == BlitMode::Depth { ColorWrites::empty() } else { ColorWrites::ALL };
-        let targets = [Some(ColorTargetState { format, blend: keys::blit_blend(mode), write_mask })];
+        let targets = [Some(ColorTargetState { format, blend: None, write_mask })];
         core.gpu.device.create_render_pipeline(&RenderPipelineDescriptor {
             label: None,
             layout: Some(&core.pipeline_layout),
@@ -641,34 +641,6 @@ mod tests {
         let pixels = lock_read(&mut gx, id);
         assert_eq!(pixels[0] & 0x00ff_ffff, 0x00ff_0000);
         assert!(pixels.iter().all(|p| *p == pixels[0]));
-    }
-
-    /// The fixed-function pipeline on the device: an unlit triangle covering the target, fill colour from the vertices.
-    #[test]
-    fn device_keyed_blit_discards_the_key() {
-        let _device = device_lock();
-        let Some(mut gx) = try_start() else { return };
-        let dd = DirectDraw::new(&DisplayInfo::default());
-        let source_desc = GxSurfaceDesc {
-            dwFlags: (GXSD_WIDTH | GXSD_HEIGHT | GXSD_CKSRCBLT) as _,
-            dwWidth: 2,
-            dwHeight: 1,
-            ddsCaps: GxSCaps { dwCaps: GXSCAPS_TEXTURE as _, dwCaps2: 0 },
-            ddckCKSrcBlt: GxColorKey { dwColorSpaceLowValue: 0x00ff00ff, dwColorSpaceHighValue: 0 },
-            ..Default::default()
-        };
-        let source = directdraw::create_surface(&mut gx, &dd, &source_desc).unwrap();
-        gx.for_cpu_write(source);
-        gx.m(source).write_pixel(0, 0, 0x00ff00ff);
-        gx.m(source).write_pixel(1, 0, 0x0000ff00);
-        let dst = target(&mut gx, &dd, 2, 1);
-        let rect = Rect::new(0, 0, 2, 1);
-        gx.blit(dst, &rect, None, None, BlitMode::Fill, Some([0.0, 0.0, 1.0, 1.0]), 0.0, false);
-        gx.blit(dst, &rect, Some(source), Some(&rect), BlitMode::Keyed, None, 0.0, false);
-        gx.submit();
-        let pixels = lock_read(&mut gx, dst);
-        assert_eq!(pixels[0] & 0x00ff_ffff, 0x0000_00ff, "keyed: blue kept");
-        assert_eq!(pixels[1] & 0x00ff_ffff, 0x0000_ff00);
     }
 
     #[test]

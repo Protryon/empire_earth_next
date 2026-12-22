@@ -269,7 +269,7 @@ impl MapSource {
 
     fn published_handle(world: &crate::World) -> Option<u64> {
         // Only take the handle. The arena validates it before any map read.
-        Some(WorldView::from_world(world)?.rts().get().mMap as u64)
+        WorldView::from_world(world)?.map_handle()
     }
 
     pub(crate) fn select(self, world: &crate::World) -> Option<&crate::world::Map> {

@@ -7,10 +7,8 @@ use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
 
 use crate::gx::abi::*;
-use crate::gx::format::Format;
 use crate::gx::keys::{BlitFilter, BlitMode};
 use crate::gx::modes::{self, DisplayInfo};
-use crate::gx::stats::DrawStats;
 use crate::gx::surface::{cpu_blt, CpuTarget, CpuView, Surface, SurfaceId};
 use crate::gx::uniform::{self, BlitUniform};
 pub use ee_base::plat_winit::GameWindow;
@@ -19,7 +17,6 @@ pub const UNIFORM_RING_SIZE: u64 = 8 << 20;
 pub const UNIFORM_BINDING: u64 = 2048;
 
 const XRGB32: GxPixelFormat = GxPixelFormat::rgb(32, 0x00ff_0000, 0x0000_ff00, 0x0000_00ff);
-const ARGB32: GxPixelFormat = GxPixelFormat::rgba(32, 0x00ff_0000, 0x0000_ff00, 0x0000_00ff, 0xff00_0000);
 const RGB565: GxPixelFormat = GxPixelFormat::rgb(16, 0xf800, 0x07e0, 0x001f);
 
 pub fn mode_format(bits: u32) -> GxPixelFormat {
@@ -123,7 +120,7 @@ pub trait Backend {
         _draw: &mut dyn FnMut(&crate::renderer::FrameTargets<'_>),
     ) {
     }
-    /// The live GPU objects (`EE_GX_STATS`'s "GX live" line); a fake has none.
+    /// The live GPU objects (the device tests' leak check); a fake has none.
     fn live(&self) -> LiveCounts {
         LiveCounts::default()
     }
@@ -184,30 +181,6 @@ pub struct PresentFrame {
 pub struct Outcome {
     pub result: GxResult,
     pub present: Option<PresentRequest>,
-}
-
-#[cfg(test)]
-/// DrawText in progress.
-pub enum TextJob {
-    /// the GX call is over: this is its result
-    Done(GxResult),
-    /// the callback draws into `bits`
-    Pending(PendingText),
-}
-
-#[cfg(test)]
-/// The state DrawText keeps across the text callback.
-pub struct PendingText {
-    pub target: SurfaceId,
-    pub bounds: Rect,
-    pub bits: Vec<u8>,
-    pub before: Vec<u8>, // CPU path: the bounds' pixels before the callback
-    pub width: u32,
-    pub height: u32,
-    pub pitch: i32,
-    pub scale: f32,
-    /// GPU-resident: the callback draws premultiplied colour and coverage onto a transparent buffer
-    pub gpu: bool,
 }
 
 /// The display settings (`GXSetRenderPercent` and the others) and the requests the game's other threads leave for the
@@ -337,23 +310,15 @@ pub struct Gx<B: Backend, P: Platform> {
     // the display settings
     pub settings: Arc<DisplaySettings>,
     // diagnostics and caches of the environment
-    pub stats: DrawStats,
-    pub stats_every: i64,
     pub null3d_ms: i64,
     pub draw_scene: bool,
     pub next_key_scene: u64,
     render_scale_override: Option<Option<String>>,
-    check_present: Option<bool>,
-    check_frame: u32,
     last_present_size: (u32, u32),
     /// the surface the last present showed: the back buffer the overlay draws into
     last_present_source: Option<SurfaceId>,
     /// the target of the last 3D draw: the scene the new renderer's passes draw into
     pub scene_target: Option<SurfaceId>,
-    /// frames presented, and presents dropped because no swap chain image was acquired (`EE_GX_STATS`'s "GX live";
-    /// counted by the presenter, [`Gx::presented`])
-    pub presents: u64,
-    pub acquire_failures: u64,
 }
 
 impl<B: Backend, P: Platform> Gx<B, P> {
@@ -376,19 +341,13 @@ impl<B: Backend, P: Platform> Gx<B, P> {
             serial: 1,
             uniform_offset: 0,
             settings,
-            stats: DrawStats::default(),
-            stats_every: -2,
             null3d_ms: -2,
             draw_scene: true,
             next_key_scene: 0,
             render_scale_override: None,
-            check_present: None,
-            check_frame: 0,
             last_present_size: (0, 0),
             last_present_source: None,
             scene_target: None,
-            presents: 0,
-            acquire_failures: 0,
         }
     }
 
@@ -449,18 +408,8 @@ impl<B: Backend, P: Platform> Gx<B, P> {
             self.end_pass();
         }
         let attached = std::mem::take(&mut self.m(id).attached);
-        let (last_frame, window_image) = {
-            let s = self.m(id);
-            (s.last_frame.take(), s.window_image.take())
-        };
         for other in attached {
             self.release(other);
-        }
-        if let Some(last_frame) = last_frame {
-            self.release(last_frame);
-        }
-        if let Some(window_image) = window_image {
-            self.release(window_image);
         }
         self.remove_surface(id);
     }
@@ -607,11 +556,9 @@ impl<B: Backend, P: Platform> Gx<B, P> {
         if self.s(top).used_serial == self.serial {
             self.submit(); // the open encoder used the old pixels: keep them for it
         }
-        let keyed = self.s(top).is_texture && self.s(top).has_key;
-        let key = self.s(top).key;
         let (pixels, mip, size) = {
             let surface = self.s(level);
-            (surface.upload_pixels(keyed, key), surface.mip_level, TexSize::new(surface.width, surface.height))
+            (surface.upload_pixels(), surface.mip_level, TexSize::new(surface.width, surface.height))
         };
         self.backend.upload_level(top, mip, size, &pixels);
         self.m(level).gpu_valid = true;
@@ -728,20 +675,10 @@ impl<B: Backend, P: Platform> Gx<B, P> {
                 u.source[3] = 1.0;
             }
         }
-        if mode == BlitMode::Keyed {
-            if let Some(s) = source {
-                let surface = self.s(s);
-                let key = surface.format.to_bgra(surface.key);
-                u.key[0] = f32::from(key[2]) / 255.0;
-                u.key[1] = f32::from(key[1]) / 255.0;
-                u.key[2] = f32::from(key[0]) / 255.0;
-            }
-        }
         if let Some(c) = color {
             u.color = c;
         }
         u.mode[0] = match mode {
-            BlitMode::Keyed => 1,
             BlitMode::Fill | BlitMode::Depth => 2,
             _ => 0,
         };
@@ -1000,12 +937,6 @@ impl<B: Backend, P: Platform> Gx<B, P> {
             self.last_present_size = (source_width, source_height);
         }
         self.for_gpu_read(source);
-        if self.check_present.is_none() {
-            self.check_present = Some(self.plat.env("EE_GX_CHECK_PRESENT").is_some());
-        }
-        if self.check_present == Some(true) && self.s(source).cpu_valid && self.s(source).memory.is_some() {
-            self.check_present_copies(source);
-        }
         self.submit();
         Some(PresentFrame {
             window,
@@ -1015,50 +946,6 @@ impl<B: Backend, P: Platform> Gx<B, P> {
             gamma: self.settings.brightness(),
             frame_limit: self.settings.frame_limit(),
         })
-    }
-
-    /// The presenter's answer: a frame shown, or dropped for want of a swap chain image.
-    pub fn presented(&mut self, shown: bool) {
-        if shown {
-            self.presents += 1;
-        } else {
-            self.acquire_failures += 1;
-        }
-    }
-
-    /// `EE_GX_CHECK_PRESENT`: the GPU copy against the CPU copy of a frame about to be presented.
-    fn check_present_copies(&mut self, source: SurfaceId) {
-        let (width, height, bytes, pitch) = {
-            let s = self.s(source);
-            (s.width, s.height, (s.format.bits / 8) as usize, s.pitch as usize)
-        };
-        let cpu = self.s(source).memory().unwrap().to_vec();
-        self.m(source).cpu_valid = false;
-        self.download(source);
-        let (mut count, mut left, mut top, mut right, mut bottom) = (0u32, 1i64 << 30, 1i64 << 30, -1i64, -1i64);
-        {
-            let memory = self.s(source).memory().unwrap();
-            for y in 0..height as usize {
-                for x in 0..width as usize {
-                    let i = y * pitch + x * bytes;
-                    if cpu[i..i + bytes] != memory[i..i + bytes] {
-                        count += 1;
-                        left = left.min(x as i64);
-                        top = top.min(y as i64);
-                        right = right.max(x as i64);
-                        bottom = bottom.max(y as i64);
-                    }
-                }
-            }
-        }
-        self.m(source).memory = Some(cpu);
-        let frame = self.check_frame;
-        self.check_frame = frame.wrapping_add(1);
-        if count != 0 || frame.is_multiple_of(200) {
-            self.log(&format!(
-                "GX: present check: {count} pixels of {width}x{height} differ GPU vs CPU (bounds {left},{top}-{right},{bottom})"
-            ));
-        }
     }
 
     // ---- GXSurface
@@ -1158,183 +1045,48 @@ impl<B: Backend, P: Platform> Gx<B, P> {
             return done(GXERR_INVALIDPARAMS);
         };
         if self.s(target).is_primary {
-            let keyed = flags & GXBLT_KEYSRC != 0 && self.s(source).has_key;
-            return self.primary_blt(target, destination, source, source_rect, keyed);
-        }
-        if self.s(source).is_primary {
-            // a copy from the primary reads what the window shows, as DirectDraw read the screen (the mouse-pointer
-            // thread saves the screen under the pointer so): the window image while it holds partial blits, else the
-            // last whole frame, in that frame's coordinates. With nothing shown here (none yet, or full screen, whose
-            // Flip presents without primary_blt) the target is left as it was. The primary has no texture: sampling
-            // it drew white.
-            let primary = self.s(source);
-            let shown = match primary.window_image {
-                Some(image) if primary.window_image_current => Some(image),
-                _ => primary.last_frame,
-            };
-            let Some(shown) = shown.filter(|&shown| shown != target) else {
-                return done(GX_OK);
-            };
-            let (origin_x, origin_y) = (primary.origin_x, primary.origin_y);
-            let shown_rect = match source_rect {
-                Some(rect) => {
-                    Rect::new(rect.left - origin_x, rect.top - origin_y, rect.right - origin_x, rect.bottom - origin_y)
-                }
-                None => self.s(shown).whole(),
-            };
-            let destination = destination.unwrap_or_else(|| self.s(target).whole());
-            self.blit(target, &destination, Some(shown), Some(&shown_rect), BlitMode::Copy, None, 0.0, false);
-            return done(GX_OK);
+            // the window shows whole frames only
+            return Outcome { result: GX_OK, present: self.request_present(target, source, true) };
         }
         let source_rect = source_rect.unwrap_or_else(|| self.s(source).whole());
         let destination = destination.unwrap_or_else(|| self.s(target).whole());
-        let keyed = flags & GXBLT_KEYSRC != 0 && self.s(source).has_key;
         if !self.s(target).gpu_preferred()
             && self.s(source).cpu_valid
             && self.s(source).memory.is_some()
             && source != target
         {
             self.for_cpu_write(target);
-            self.cpu_blt_between(target, destination, source, source_rect, keyed);
+            self.cpu_blt_between(target, destination, source, source_rect);
         } else if source == target {
             // overlapping copy inside one surface: through the CPU
             self.for_cpu_write(source);
-            self.cpu_blt_self(target, destination, source_rect, keyed);
+            self.cpu_blt_self(target, destination, source_rect);
         } else {
-            let mode = if keyed { BlitMode::Keyed } else { BlitMode::Copy };
-            self.blit(target, &destination, Some(source), Some(&source_rect), mode, None, 0.0, false);
+            self.blit(target, &destination, Some(source), Some(&source_rect), BlitMode::Copy, None, 0.0, false);
         }
         done(GX_OK)
     }
 
-    fn cpu_blt_between(
-        &mut self,
-        target: SurfaceId,
-        destination: Rect,
-        source: SurfaceId,
-        source_rect: Rect,
-        keyed: bool,
-    ) {
+    fn cpu_blt_between(&mut self, target: SurfaceId, destination: Rect, source: SurfaceId, source_rect: Rect) {
         let mut memory = self.m(target).memory.take().expect("for_cpu_write allocated it");
         {
             let s = self.s(source);
-            let view = CpuView { memory: s.memory().expect("the source's CPU copy"), layout: s.layout(), key: s.key };
+            let view = CpuView { memory: s.memory().expect("the source's CPU copy"), layout: s.layout() };
             let target = CpuTarget { memory: &mut memory, layout: self.s(target).layout() };
-            cpu_blt(target, destination, &view, source_rect, keyed, false);
+            cpu_blt(target, destination, &view, source_rect, false);
         }
         self.m(target).memory = Some(memory);
     }
 
-    fn cpu_blt_self(&mut self, target: SurfaceId, destination: Rect, source_rect: Rect, keyed: bool) {
+    fn cpu_blt_self(&mut self, target: SurfaceId, destination: Rect, source_rect: Rect) {
         let mut memory = self.m(target).memory.take().expect("for_cpu_write allocated it");
         let copy = memory.clone();
         {
             let t = self.s(target);
-            let view = CpuView { memory: &copy, layout: t.layout(), key: t.key };
-            cpu_blt(
-                CpuTarget { memory: &mut memory, layout: t.layout() },
-                destination,
-                &view,
-                source_rect,
-                keyed,
-                true,
-            );
+            let view = CpuView { memory: &copy, layout: t.layout() };
+            cpu_blt(CpuTarget { memory: &mut memory, layout: t.layout() }, destination, &view, source_rect, true);
         }
         self.m(target).memory = Some(memory);
-    }
-
-    /// `PrimaryBlt`: a blit to the window (the primary surface). A whole frame is presented as it is and remembered;
-    /// anything smaller goes onto a copy of the last frame at its place, and that copy is presented.
-    fn primary_blt(
-        &mut self,
-        primary: SurfaceId,
-        destination: Option<Rect>,
-        source: SurfaceId,
-        source_rect: Option<Rect>,
-        keyed: bool,
-    ) -> Outcome {
-        let done = |result| Outcome { result, present: None };
-        let source_rect = source_rect.unwrap_or_else(|| self.s(source).whole());
-        let (width, height) = (source_rect.right - source_rect.left, source_rect.bottom - source_rect.top);
-        let (client_width, client_height) =
-            self.s(primary).window.map_or((0, 0), |window| self.plat.client_size(window));
-        let frame = source_rect.left == 0
-            && source_rect.top == 0
-            && width == self.s(source).width as i32
-            && height == self.s(source).height as i32
-            && width * 2 >= client_width
-            && height * 2 >= client_height;
-        if frame {
-            if let Some(destination) = destination {
-                let surface = self.m(primary);
-                surface.origin_x = destination.left;
-                surface.origin_y = destination.top;
-            }
-            self.add_ref(source);
-            if let Some(last) = self.m(primary).last_frame.take() {
-                self.release(last);
-            }
-            let surface = self.m(primary);
-            surface.last_frame = Some(source);
-            surface.window_image_current = false;
-            return Outcome { result: GX_OK, present: self.request_present(primary, source, true) };
-        }
-        let Some(last) = self.s(primary).last_frame else {
-            return done(GX_OK); // nothing shown yet to draw into
-        };
-        if width <= 0 || height <= 0 {
-            return done(GX_OK);
-        }
-        let image_matches = self.s(primary).window_image.is_some_and(|image| {
-            let (image, last) = (self.s(image), self.s(last));
-            image.width == last.width && image.height == last.height && image.scale == last.scale
-        });
-        if !image_matches {
-            if let Some(image) = self.m(primary).window_image.take() {
-                self.release(image);
-            }
-            let (w, h, scale) = (self.s(last).width, self.s(last).height, self.s(last).scale);
-            let image = self.add_surface(Surface {
-                width: w,
-                height: h,
-                scale,
-                pixel_format: ARGB32,
-                format: Format::set(&ARGB32),
-                is_render_target: true,
-                ..Default::default()
-            });
-            if !self.create_texture(image) {
-                self.release(image);
-                return done(GX_OK);
-            }
-            let surface = self.m(image);
-            surface.cpu_valid = false;
-            surface.gpu_valid = true;
-            let surface = self.m(primary);
-            surface.window_image = Some(image);
-            surface.window_image_current = false;
-        }
-        let image = self.s(primary).window_image.expect("just made");
-        if !self.s(primary).window_image_current {
-            let all = self.s(last).whole();
-            let image_rect = self.s(image).whole();
-            self.blit(image, &image_rect, Some(last), Some(&all), BlitMode::Copy, None, 0.0, false);
-            self.m(primary).window_image_current = true;
-        }
-        let mut placed = destination.unwrap_or_else(|| self.s(image).whole());
-        if destination.is_some() {
-            // screen coordinates -> the frame's
-            let (x, y) = (self.s(primary).origin_x, self.s(primary).origin_y);
-            placed.left -= x;
-            placed.right -= x;
-            placed.top -= y;
-            placed.bottom -= y;
-        }
-        if source != image {
-            let mode = if keyed { BlitMode::Keyed } else { BlitMode::Copy };
-            self.blit(image, &placed, Some(source), Some(&source_rect), mode, None, 0.0, false);
-        }
-        Outcome { result: GX_OK, present: self.request_present(primary, image, true) }
     }
 
     /// `GXSurface::Flip`.
@@ -1404,24 +1156,6 @@ impl<B: Backend, P: Platform> Gx<B, P> {
         GX_OK
     }
 
-    pub fn set_color_key(&mut self, id: SurfaceId, key: Option<u32>) -> GxResult {
-        match key {
-            Some(key) => {
-                let changed = !self.s(id).has_key || self.s(id).key != key;
-                let surface = self.m(id);
-                surface.has_key = true;
-                surface.key = key;
-                if changed && self.s(id).is_texture {
-                    // the key is baked into the texture's alpha
-                    self.for_cpu_read(id);
-                    self.m(id).gpu_valid = false;
-                }
-            }
-            None => self.m(id).has_key = false,
-        }
-        GX_OK
-    }
-
     pub fn surface_desc(&self, id: SurfaceId) -> GxSurfaceDesc {
         let s = self.s(id);
         GxSurfaceDesc {
@@ -1434,105 +1168,5 @@ impl<B: Backend, P: Platform> Gx<B, P> {
             ddsCaps: GxSCaps { dwCaps: s.caps as _, dwCaps2: s.caps2 as _ },
             ..Default::default()
         }
-    }
-
-    // ---- DrawText
-
-    /// `GXSurface::DrawText`, up to the callback.
-    #[cfg(test)]
-    pub fn draw_text_begin(&mut self, target: SurfaceId, bounds: Rect) -> TextJob {
-        let clipped = self.s(target).clip(bounds);
-        let (width, height) = (clipped.right - clipped.left, clipped.bottom - clipped.top);
-        if width <= 0 || height <= 0 {
-            return TextJob::Done(GX_OK);
-        }
-        let (mut width, mut height) = (width as u32, height as u32);
-        let surface = self.s(target);
-        if surface.is_primary || surface.is_z {
-            return TextJob::Done(GXERR_UNSUPPORTED);
-        }
-        let mut bits = vec![0u8; width as usize * height as usize * 4];
-        let mut scale = 0.0;
-        let gpu = !surface.cpu_valid;
-        if gpu {
-            // GPU-resident (a render target drawn into): the text goes onto a transparent buffer as premultiplied colour
-            // and coverage, which is blended onto the GPU copy (no read-back)
-            if surface.scale != 1.0 {
-                // a scaled target: the text at its scale, onto the same logical bounds (sharp, not stretched)
-                width = (width as f32 * surface.scale).ceil() as u32;
-                height = (height as f32 * surface.scale).ceil() as u32;
-                bits = vec![0u8; width as usize * height as usize * 4];
-                scale = surface.scale;
-            }
-        } else {
-            // the CPU copy: the text draws onto a 32-bit copy of the bounds and the pixels it changed are written back
-            // in the surface's format (alpha opaque), as the original's GDI text on the surface's DC
-            if !self.m(target).allocate_memory() {
-                return TextJob::Done(GXERR_OUTOFMEMORY); // a new CPU-side surface has no memory until first used
-            }
-            let surface = self.s(target);
-            for y in 0..height {
-                for x in 0..width {
-                    let pixel = surface.read_pixel(clipped.left as u32 + x, clipped.top as u32 + y);
-                    bits[(y as usize * width as usize + x as usize) * 4..][..4]
-                        .copy_from_slice(&surface.format.to_bgra(pixel));
-                }
-            }
-        }
-        let before = if gpu { Vec::new() } else { bits.clone() };
-        TextJob::Pending(PendingText {
-            target,
-            bounds: clipped,
-            bits,
-            before,
-            pitch: (width * 4) as i32,
-            width,
-            height,
-            scale,
-            gpu,
-        })
-    }
-
-    /// `GXSurface::DrawText` after the callback (`drawn`: its result).
-    #[cfg(test)]
-    pub fn draw_text_finish(&mut self, job: PendingText, drawn: bool) -> GxResult {
-        if !drawn {
-            return GXERR_GENERIC;
-        }
-        let PendingText { target, bounds, mut bits, before, width, height, gpu, .. } = job;
-        if gpu {
-            let any = bits.iter().skip(3).step_by(4).any(|&alpha| alpha != 0);
-            if !any {
-                return GX_OK;
-            }
-            let text = self.add_surface(Surface {
-                width,
-                height,
-                pixel_format: ARGB32,
-                format: Format::set(&ARGB32),
-                memory: Some(std::mem::take(&mut bits)),
-                pitch: (width * 4) as i32,
-                gpu_valid: false,
-                ..Default::default()
-            });
-            self.upload(text);
-            let source = Rect::whole(width, height);
-            self.blit(target, &bounds, Some(text), Some(&source), BlitMode::Premultiplied, None, 0.0, false);
-            self.remove_surface(text);
-            return GX_OK;
-        }
-        for y in 0..height {
-            for x in 0..width {
-                let i = (y as usize * width as usize + x as usize) * 4;
-                if before[i..i + 3] != bits[i..i + 3] {
-                    bits[i + 3] = 255;
-                    let surface = self.m(target);
-                    let pixel = surface.format.from_bgra(&bits[i..i + 4]);
-                    surface.write_pixel(bounds.left as u32 + x, bounds.top as u32 + y, pixel);
-                }
-            }
-        }
-        self.for_cpu_write(target);
-        GX_OK
     }
 }

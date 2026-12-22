@@ -68,7 +68,7 @@ pub struct SkyDraw {
 
 /// An ambient colour as the device got it: each channel `lrintf(c * 255)` (kept in 0..255).
 pub fn ambient_bytes(color: [f32; 3]) -> [u8; 3] {
-    color.map(|c| (c * 255.0).round_ties_even().clamp(0.0, 255.0) as u8)
+    color.map(|c| ee_base::math::um::rint(c * 255.0).clamp(0.0, 255.0) as u8)
 }
 
 impl SkyDraw {

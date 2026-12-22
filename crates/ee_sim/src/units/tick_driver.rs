@@ -508,7 +508,7 @@ impl<'a> PlayerUpdate<'a> {
         }
         // Only the capture footer needs the post-callback tick count.
         let result = if self.tick.recording.active() {
-            updates.finish(self.tick.clock.saved().mNumTicksDone)
+            updates.finish(self.tick.clock.saved().mNumTicksDone, sim_world)
         } else {
             drop(updates);
             Ok(())

@@ -757,7 +757,7 @@ fn refresh_phase(id: u32, tick: u32) -> bool {
 
 fn scheduled_sound(world: &crate::World, unit: UnitRef) -> Option<u64> {
     let u = unit.get_in(world.units())?;
-    let current = u.complex.mSound?;
+    let current = u.complex.mSound.filter(|_| !world.shared.sounds.unheard())?;
     let tick = world.simulation_clock().map_or(0, |p| p.mNumTicksDone);
     if !refresh_phase(u.rts.mUnitID, tick) {
         return None;

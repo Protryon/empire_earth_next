@@ -1,0 +1,8 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -892,4 +892,5 @@
+             print(string.format("classic_lua build.contested worker=%d class=%s pos=%d,%d attacker=%d enemy=%s"
+                 .. " from=%d,%d range=%d", w.id, class, x, y, enemy.id, enemy.type, enemy.x, enemy.y, enemy.range or 0))
++            return false
+         end
+         used(w.id)

@@ -450,11 +450,11 @@ pub(crate) fn place_at_in(
 
 /// `EEGetHeadingBetween` as the C++ sweep called it: the export, which keeps the leaf's note.
 #[cfg(not(test))]
-fn heading_between(recording: &Recording, from: Vec3, to: Vec3) -> f32 {
-    crate::units::uu_ffi::heading_between(recording, from, to)
+fn heading_between(world: &crate::World, from: Vec3, to: Vec3) -> f32 {
+    crate::units::uu_ffi::heading_between(world, from, to)
 }
 #[cfg(test)]
-fn heading_between(_recording: &Recording, from: Vec3, to: Vec3) -> f32 {
+fn heading_between(_world: &crate::World, from: Vec3, to: Vec3) -> f32 {
     crate::units::uu_world::heading_between(from, to)
 }
 
@@ -510,7 +510,8 @@ impl crate::world::view::PlayerUnitScan for FormationSweep {
 /// TEST ONLY: `EEFormationCaptureSweep`. With the capture on, EE-SIM calls this every few game minutes: every
 /// formation type places groups of each player's newest living units (their real radii and positions), so that
 /// lines and wedges, which the computer players never form, are captured too. Reads the world; changes nothing.
-pub fn capture_sweep(token: &crate::world::WorldRead) {
+pub fn capture_sweep(world: &crate::World) {
+    let token = crate::world::WorldRead::borrowed(world);
     let mut scan = FormationSweep::default();
     if !token.scan_player_units(crate::world::view::PlayerSlots::AllInstalled, 1, &mut scan) {
         return;
@@ -520,7 +521,7 @@ pub fn capture_sweep(token: &crate::world::WorldRead) {
         for &size in SWEEP_SIZES.iter().take_while(|&&s| s <= all.len()) {
             let units = &all[all.len() - size..];
             let (first, last) = (units[0].1, units[size - 1].1);
-            let yaw = heading_between(&owner, first, last);
+            let yaw = heading_between(world, first, last);
             let radii: Vec<f32> = units.iter().map(|u| u.2).collect();
             for kind in 0..8 {
                 let (frame, min_radius) = sweep_formation(kind, size, first, yaw);

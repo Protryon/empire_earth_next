@@ -529,7 +529,7 @@ impl Query {
                 return i64::from(crate::app::unit_sets::contains_handle_in(world, id, ty));
             }
             Self::NumPlayers => {
-                return crate::world::WorldView::from_world(world).map_or(0, |v| i64::from(v.rts().get().mNumPlayers));
+                return crate::world::WorldView::from_world(world).map_or(0, |v| v.num_players() as i64);
             }
             Self::PlayerAt(slot) => {
                 return crate::ids::PlayerId::from_index(usize::from(slot))
@@ -730,7 +730,7 @@ impl Query {
                 // of this technology continues off map.
                 !world.goals().get(id).is_some_and(|g| {
                     g.kind == crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity as u8
-                        && matches!(&g.state,crate::world::GoalKind::Calamity(c) if c.technology() as i32 == ee_data::known::tech::TELEPORT)
+                        && matches!(&g.state,crate::world::GoalKind::Calamity(c) if c.technology() == ee_data::known::tech::TELEPORT)
                 })
             })),
             Self::Disabled => i64::from(cx.mIsDisabled),

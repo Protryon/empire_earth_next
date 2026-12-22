@@ -187,16 +187,17 @@ pub(crate) fn shot_target_in(world: &crate::World, unit: u64) -> u64 {
     }
 }
 
-pub(crate) struct Measurement {
+/// An answer and the words of its record, which are written only while recording.
+pub(crate) struct Measurement<const WORDS: usize> {
     accepted: bool,
     tag: u32,
-    bytes: Vec<u8>,
+    words: [u32; WORDS],
 }
 
-impl Measurement {
+impl<const WORDS: usize> Measurement<WORDS> {
     pub(crate) fn finish(self, recording: Option<&crate::app::capture::Recording>) -> bool {
         if let Some(rec) = recording {
-            rec.commit(self.tag, &self.bytes);
+            rec.commit(self.tag, &self.words.map(u32::to_le_bytes).concat());
         }
         self.accepted
     }
@@ -218,9 +219,9 @@ const CBRT: u32 = u32::from_le_bytes(*b"CBRT");
 const UNIT_TYPE_ROBOTIC_FARM: u32 = ee_data::known::unit::B_ROBOTIC_FARM as u32;
 const CATEGORY_NAVAL_CITIZEN: u32 = 0x16;
 
-/// The reach record's bytes and the result (`EECombatCapture`'s payload).
-fn reach_bytes(i: &crate::combat::EeCombatReachIn, out: i32) -> Vec<u8> {
-    let words = [
+/// The reach record and the result (`EECombatCapture`'s payload).
+fn reach_words(i: &crate::combat::EeCombatReachIn, out: i32) -> [u32; 7] {
+    [
         i.distance_squared.to_bits(),
         i.radius.to_bits(),
         i.other_radius.to_bits(),
@@ -228,8 +229,7 @@ fn reach_bytes(i: &crate::combat::EeCombatReachIn, out: i32) -> Vec<u8> {
         i.flag_a as u32,
         i.flag_b as u32,
         out as u32,
-    ];
-    words.iter().flat_map(|w| w.to_le_bytes()).collect()
+    ]
 }
 
 /// Gathering receives the caller's distance. Work reach computes it from
@@ -239,7 +239,7 @@ fn reach_in(
     source: &crate::world::Unit,
     pair: [u64; 2],
     gather_distance: Option<f32>,
-) -> Measurement {
+) -> Measurement<7> {
     let [unit, target] = [source, world.units().get_by_handle(pair[1]).expect("a live unit")]
         .map(|unit| &unit.unit.mUnitClass.and_then(|id| world.class(id)).expect("a unit's class").fields);
     let mut input = crate::combat::EeCombatReachIn {
@@ -258,7 +258,7 @@ fn reach_in(
         input.flag_b = i32::from(target.mUnitType == UNIT_TYPE_ROBOTIC_FARM);
         (CBRW, crate::combat::work_reach(&input))
     };
-    Measurement { accepted: result != 0, tag, bytes: reach_bytes(&input, result) }
+    Measurement { accepted: result != 0, tag, words: reach_words(&input, result) }
 }
 
 /// "CBFS", as `EE_COMBAT_TAG` builds it (the first letter in the low byte)
@@ -271,7 +271,7 @@ pub(crate) fn near_old_in(
     source: &crate::world::Unit,
     pair: [u64; 2],
     range: f32,
-) -> Measurement {
+) -> Measurement<6> {
     let hit_points = source.unit.mHitPoints;
     let (accepted, read) = crate::combat::screen::screen_accepts(hit_points, range, || distance_squared(world, pair));
     let words = [
@@ -282,8 +282,7 @@ pub(crate) fn near_old_in(
         read.unwrap_or(0.0).to_bits(),
         u32::from(accepted),
     ];
-    let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
-    Measurement { accepted, tag: CBFS, bytes }
+    Measurement { accepted, tag: CBFS, words }
 }
 
 #[cfg(test)]
@@ -739,7 +738,12 @@ pub(crate) fn cgq_in_work_reach(world: &crate::World, unit: u64, target: u64) ->
 }
 
 /// `EEIsInGatherReach(distance, unit, target)` with its CBRT record
-pub(crate) fn cgq_in_gather_reach(world: &crate::World, distance_squared: f32, unit: u64, target: u64) -> Measurement {
+pub(crate) fn cgq_in_gather_reach(
+    world: &crate::World,
+    distance_squared: f32,
+    unit: u64,
+    target: u64,
+) -> Measurement<7> {
     let source = crate::units::rec::unit_in(world, unit).expect("a live unit");
     reach_in(world, source, [unit, target], Some(distance_squared))
 }
@@ -923,21 +927,17 @@ mod tests {
         assert_eq!(aim_target(&w, source), [0.5; 2]);
     }
 
-    fn words(b: &[u8]) -> Vec<u32> {
-        b.chunks(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect()
-    }
-
     #[test]
     fn the_near_old_screen_reads_the_distance_of_a_living_candidate_only() {
         let (mut world, pair) = measured_units();
         let result = near_old_in(&world, world.units().get_by_handle(pair[0]).unwrap(), pair, 25.);
         assert!(result.accepted);
         assert_eq!(result.tag, 0x5346_4243);
-        assert_eq!(words(&result.bytes), [1, 10, 25.0f32.to_bits(), 1, 9.0f32.to_bits(), 1]);
+        assert_eq!(result.words, [1, 10, 25.0f32.to_bits(), 1, 9.0f32.to_bits(), 1]);
         world.units_mut().get_by_handle_mut(pair[0]).unwrap().unit.mHitPoints = 0;
         let result = near_old_in(&world, world.units().get_by_handle(pair[0]).unwrap(), [pair[0], 0], 25.);
         assert!(!result.accepted);
-        assert_eq!(words(&result.bytes), [1, 0, 25.0f32.to_bits(), 0, 0, 0]);
+        assert_eq!(result.words, [1, 0, 25.0f32.to_bits(), 0, 0, 0]);
     }
 
     #[test]
@@ -946,14 +946,14 @@ mod tests {
         let work = reach_in(&world, world.units().get_by_handle(pair[0]).unwrap(), pair, None);
         assert_eq!(work.tag, CBRW);
         assert_eq!(
-            words(&work.bytes),
+            work.words,
             [9.0f32.to_bits(), 0.5f32.to_bits(), 1.0f32.to_bits(), 0, 1, 1, u32::from(work.accepted)]
         );
         world.units_mut().get_by_handle_mut(pair[1]).unwrap().unit.mComplexUnit = None;
         let gather = cgq_in_gather_reach(&world, 100., pair[0], pair[1]);
         assert_eq!(gather.tag, CBRT);
         assert_eq!(
-            words(&gather.bytes),
+            gather.words,
             [100.0f32.to_bits(), 0.5f32.to_bits(), 1.0f32.to_bits(), 0, 1, 1, u32::from(gather.accepted)]
         );
         assert!(!gather.finish(None));

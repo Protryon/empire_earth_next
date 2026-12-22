@@ -6,7 +6,6 @@ use crate::gx::abi::*;
 pub struct BlitUniform {
     pub destination: [f32; 4],
     pub source: [f32; 4],
-    pub key: [f32; 4],
     pub color: [f32; 4],
     pub mode: [u32; 4],
     pub misc: [f32; 4],
@@ -23,9 +22,9 @@ fn word_bytes<const N: usize>(words: impl IntoIterator<Item = u32>) -> [u8; N] {
 
 impl BlitUniform {
     /// The uniform block's bytes, in the shader's field order.
-    pub fn to_bytes(&self) -> [u8; 96] {
+    pub fn to_bytes(&self) -> [u8; 80] {
         let floats = |v: [f32; 4]| v.map(f32::to_bits);
-        let head = [self.destination, self.source, self.key, self.color].into_iter().flat_map(floats);
+        let head = [self.destination, self.source, self.color].into_iter().flat_map(floats);
         word_bytes(head.chain(self.mode).chain(floats(self.misc)))
     }
 }
@@ -71,6 +70,6 @@ mod tests {
         let blit = BlitUniform { destination: [1.0, 0.0, 0.0, 0.0], mode: [7, 0, 0, 0], ..BlitUniform::default() };
         let bytes = blit.to_bytes();
         assert_eq!(bytes[..4], 1.0f32.to_ne_bytes());
-        assert_eq!(bytes[64..68], 7u32.to_ne_bytes());
+        assert_eq!(bytes[48..52], 7u32.to_ne_bytes());
     }
 }

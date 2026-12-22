@@ -1,13 +1,11 @@
 //! TEST ONLY: the unit classes' bodies' record (UCBD; ee/EEUnitClassKinds.h `EEUCNote`; the units' lane, round 9:
-//! its state and fold in Rust, the notes' words still gathered by the C++ wrappers). The outermost note of a thread
+//! its state and fold in Rust, the notes' words still gathered by the C++ wrappers). The outermost note
 //! folds its words into the physics tick's FNV-1a 64; the record (the tick, the calls, the digest) is written when a
 //! later tick's first note ends. Every 20,000 ticks the kinds' counts go to stderr (`EE-UCBD-COUNT`). Nothing is
 //! noted unless the capture runs.
 
-use super::notes::{Active, NoteStream, Output};
-use crate::app::capture::Recording;
+use super::notes::{Call, CallNotes, Output};
 use crate::ids::UnitClassHandle;
-use std::sync::Arc;
 
 /// "UCBD"
 pub const UCBD: u32 = 0x4442_4355;
@@ -77,30 +75,29 @@ impl NoteWorld for crate::World {
     }
 }
 
-/// A note (`EEUCNote`): its words gathered while it is on (the thread's outermost note with the capture running), in
+/// A note (`EEUCNote`): its words gathered while it is on (the outermost note with the capture running), in
 /// the order the C++ wrote them; [`Note::end`] folds them.
 pub struct Note {
-    scope: Option<Active<64>>,
+    call: Option<Call>,
     words: Vec<u32>,
-    owner: Option<Arc<Recording>>,
 }
 
 impl Note {
     /// `EEUCNote theNote(kind)`.
-    pub(super) fn begin(stream: Option<&NoteStream<64>>, kind: u32) -> Note {
-        let mut n = Note { scope: stream.and_then(|stream| stream.enter(true)), words: Vec::new(), owner: None };
+    pub(super) fn begin(notes: Option<&CallNotes<64>>, kind: u32) -> Note {
+        let mut n = Note { call: notes.and_then(CallNotes::enter), words: Vec::new() };
         n.i(i64::from(kind));
         n
     }
     pub fn is_on(&self) -> bool {
-        self.scope.is_some()
+        self.call.is_some()
     }
     pub fn words(&self) -> &[u32] {
         &self.words
     }
     /// `I`: a value (its low 32 bits)
     pub fn i(&mut self, v: i64) -> &mut Self {
-        if self.scope.is_some() {
+        if self.call.is_some() {
             self.words.push(v as u32);
         }
         self
@@ -119,7 +116,7 @@ impl Note {
     }
     /// `U`: a unit's id (-2: none)
     pub fn u<N: NoteWorld + ?Sized>(&mut self, n: &N, unit: u64) -> &mut Self {
-        if self.scope.is_none() {
+        if self.call.is_none() {
             return self;
         }
         let v = if unit == 0 { -2 } else { i64::from(n.unit_id(unit)) };
@@ -127,7 +124,7 @@ impl Note {
     }
     /// `C`: a class's unit type (-2: none)
     pub fn c<N: NoteWorld + ?Sized>(&mut self, n: &N, class: Option<UnitClassHandle>) -> &mut Self {
-        if self.scope.is_none() {
+        if self.call.is_none() {
             return self;
         }
         let v = if class.is_none() { -2 } else { i64::from(n.class_type(class)) };
@@ -135,7 +132,7 @@ impl Note {
     }
     /// `Ts`: a tile vector's length and tiles
     pub fn ts(&mut self, tiles: &[[i32; 2]]) -> &mut Self {
-        if self.scope.is_none() {
+        if self.call.is_none() {
             return self;
         }
         self.i(tiles.len() as i64);
@@ -146,7 +143,7 @@ impl Note {
     }
     /// `Us` of a Rust list
     pub fn ul<N: NoteWorld + ?Sized>(&mut self, n: &N, units: &[u64]) -> &mut Self {
-        if self.scope.is_none() {
+        if self.call.is_none() {
             return self;
         }
         self.i(units.len() as i64);
@@ -157,7 +154,7 @@ impl Note {
     }
     /// `S`: a unit's path, location, goal kind (-1: none) and a location goal's point (-2: no unit)
     pub fn s<N: NoteWorld + ?Sized>(&mut self, n: &N, unit: u64) -> &mut Self {
-        if self.scope.is_none() || unit == 0 {
+        if self.call.is_none() || unit == 0 {
             return self.i(-2);
         }
         let path = n.path(unit);
@@ -182,7 +179,7 @@ impl Note {
     }
     /// `U` of the unit's home base
     pub fn home<N: NoteWorld + ?Sized>(&mut self, n: &N, unit: u64) -> &mut Self {
-        if self.scope.is_none() {
+        if self.call.is_none() {
             return self;
         }
         let base = n.home_base(unit);
@@ -190,39 +187,28 @@ impl Note {
     }
     /// `I(mResourceAmount).I((long)mResourceType)`
     pub fn resource<N: NoteWorld + ?Sized>(&mut self, n: &N, unit: u64) -> &mut Self {
-        if self.scope.is_none() {
+        if self.call.is_none() {
             return self;
         }
         let (amount, kind) = n.resource(unit);
         self.i(i64::from(amount)).i(i64::from(kind))
     }
     /// Fold only after the body and its nested callbacks return.
-    fn end(self, tick: u32) -> Option<Output<64>> {
-        Some(self.scope?.finish(tick, &self.words))
+    fn end(self, notes: &CallNotes<64>, tick: u32) -> Option<Output<64>> {
+        Some(notes.finish(self.call?, tick, &self.words))
     }
 
-    pub(crate) fn for_session(
-        kind: u32,
-        diagnostics: &crate::units::notes::Diagnostics,
-        recording: &Arc<Recording>,
-    ) -> Note {
-        if !recording.active() {
-            return Note::begin(None, kind);
-        }
-        let stream = diagnostics.class_bodies.get_or_init(Default::default);
-        let mut note = Note::begin(Some(stream), kind);
-        if note.is_on() {
-            note.owner = Some(recording.clone());
-        }
-        note
+    pub(crate) fn of(world: &crate::World, kind: u32) -> Note {
+        let notes = &world.unit_diagnostics.class_bodies;
+        Note::begin(world.shared.recording.active().then_some(notes), kind)
     }
 
-    pub(crate) fn commit(mut self) {
-        let Some(owner) = self.owner.take() else { return };
-        let tick = owner.unit_step.sample();
-        let Some(output) = self.end(tick) else { return };
+    pub(crate) fn commit(self, world: &crate::World) {
+        let recording = &world.shared.recording;
+        let tick = recording.unit_step.sample();
+        let Some(output) = self.end(&world.unit_diagnostics.class_bodies, tick) else { return };
         if let Some((previous, calls, digest)) = output.record {
-            let mut r = crate::app::capture_record::Record::for_recording(UCBD, owner);
+            let mut r = crate::app::capture_record::Record::for_recording(UCBD, recording.clone());
             r.u32(previous);
             r.u32(calls);
             r.u32(digest as u32);

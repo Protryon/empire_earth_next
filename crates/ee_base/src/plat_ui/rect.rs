@@ -51,7 +51,7 @@ impl UiRect {
 #[inline]
 pub fn float_to_long(value: f32) -> i32 {
     if (-2_147_483_648.0..=2_147_483_648.0).contains(&value) {
-        let rounded = value.round_ties_even();
+        let rounded = crate::math::um::rint(value);
         if rounded < 2_147_483_648.0 {
             rounded as i32
         } else {

@@ -19,7 +19,6 @@ use ee_base::plat_core::utf8;
 use ee_base::math::types::Ge2DPoint;
 use ee_base::random::URandom;
 
-use crate::app::capture::Recording;
 use crate::rmap::game::{
     grid_size, rings, EeRmapGameClass, EeRmapGameForest, EeRmapGameLists, EeRmapGamePlayer, EeRmapGameRadii,
     EeRmapGameRegion, EeRmapGameState, EeRmapGameTerrain, EeRmapGameTerrainInfo, EeRmapGameTile, EeRmapGameUnitName,
@@ -37,7 +36,7 @@ use crate::rmap::rmv::{
 };
 use crate::rmap::views;
 use crate::units::rec::MapSource;
-use crate::units::uu_note::{Note, Session};
+use crate::units::uu_note::Note;
 use crate::units::uu_tiles::{self, Tile};
 
 /// Preserve the last matching Space index across maps of this world.
@@ -86,7 +85,6 @@ pub struct RandomMap {
     /// Sparse database slots for terrain and footprint checks. Never keep
     /// a class address across the generator's game callbacks.
     classes: Vec<Option<views::Class>>,
-    recording: Option<std::sync::Arc<Recording>>,
     pub teams: Vec<Team>,
     pub objects: Vec<Object>,
     pub water_points: Vec<Point>,
@@ -308,7 +306,6 @@ impl World<'_> {
 struct PassHost<'a> {
     world: World<'a>,
     classes: &'a [Option<views::Class>],
-    recording: Option<&'a Recording>,
     water_points: &'a mut Vec<Point>,
 }
 
@@ -317,7 +314,8 @@ struct PassHost<'a> {
 struct TilePass<'a> {
     map: Option<&'a crate::world::Map>,
     water_points: &'a mut Vec<Point>,
-    recording: Option<&'a Recording>,
+    /// The World whose capture notes the wall lines.
+    noted: &'a crate::World,
 }
 
 use crate::units::uc_create::ClassProfile;
@@ -339,7 +337,7 @@ impl TileGrid for TilePass<'_> {
         self.water_points.push(point);
     }
     fn wall_tiles(&mut self, start: Point, end: Point, out: &mut Vec<(i32, i32)>) {
-        *out = wall_line_tiles(self.recording, start, end).iter().map(|t| (t[0], t[1])).collect();
+        *out = wall_line_tiles(self.noted, start, end).iter().map(|t| (t[0], t[1])).collect();
     }
 }
 
@@ -423,7 +421,7 @@ impl HeightMesh for Surface<'_> {
 impl PassHost<'_> {
     fn terrain_pass<R>(&mut self, mut pass: impl FnMut(&mut TilePass<'_>) -> R, sim_world: &crate::World) -> R {
         let mut run = |map: Option<&crate::world::Map>| {
-            pass(&mut TilePass { map, water_points: self.water_points, recording: self.recording })
+            pass(&mut TilePass { map, water_points: self.water_points, noted: sim_world })
         };
         MapSource::Installed(self.world.map as u64)
             .read(self.world.owner, |_, map| run(Some(map)), sim_world)
@@ -537,7 +535,7 @@ impl GameHost for PassHost<'_> {
     fn place_wall(&mut self, class: u32, start: Point, end: Point, player: u32, sim_world: &mut crate::World) {
         let player = self.world.player(player);
         let world = self.world;
-        let mut line = WallLine { tiles: wall_line_tiles(self.recording, start, end), ..Default::default() };
+        let mut line = WallLine { tiles: wall_line_tiles(sim_world, start, end), ..Default::default() };
         // Each building can change both occupancy and the class of the next piece.
         let source = MapSource::Installed(world.map as u64);
         while let Some(([x, y], corner, profile)) =
@@ -572,7 +570,7 @@ impl Site {
         match self {
             Self::Point(x, y) => {
                 let tile = |v: f32| {
-                    let r = v.round_ties_even() as u32;
+                    let r = ee_base::math::um::rint(v) as u32;
                     i64::from(if r as f32 > v { r.wrapping_sub(1) } else { r } as i32)
                 };
                 ([x, y, 0.0], [tile(x), tile(y)])
@@ -634,20 +632,20 @@ fn create_unit(
 /// A wall line's tiles (`EERMWallLineTiles`): a point every tile along the line, truncated to tiles, the diagonal
 /// corners dropped (a line only), then the repeats (the unit utilities' notes 15 and 46, as `ee_units_uu_drop_tiles`
 /// wrote them).
-pub fn wall_line_tiles(recording: Option<&Recording>, start: Point, end: Point) -> Vec<Tile> {
+pub fn wall_line_tiles(world: &crate::World, start: Point, end: Point) -> Vec<Tile> {
     let mut tiles: Vec<Tile> = Vec::new();
     if start != end {
         // GE2DPoint::InterpolateTo forwards to ee_base's (not the generator's copy in rmap::math)
         let (from, to) = (Ge2DPoint::new(start.x, start.y), Ge2DPoint::new(end.x, end.y));
         from.interpolate_to(to, 1.0, |p| tiles.push([p.x as i32, p.y as i32]));
-        let corners = Note::for_session(15, recording.map(Session::borrowed));
+        let corners = Note::begin(world, 15);
         corners.t(&tiles);
         uu_tiles::drop_diagonal_corners(&mut tiles);
         corners.t(&tiles);
     } else {
         tiles.push([start.x as i32, start.y as i32]);
     }
-    let repeats = Note::for_session(46, recording.map(Session::borrowed));
+    let repeats = Note::begin(world, 46);
     repeats.t(&tiles);
     uu_tiles::drop_repeated_tiles(&mut tiles);
     repeats.t(&tiles);
@@ -887,7 +885,6 @@ impl RandomMap {
     }
 
     fn bind_script_tables(&mut self, world: &mut crate::World) {
-        self.recording = Some(world.shared.recording.clone());
         self.classes = views::classes(world.unit_classes(), &mut self.unit_names);
         self.space_terrain = resolve_space_terrain(world, &self.terrain_names);
     }
@@ -1110,12 +1107,7 @@ impl RandomMap {
             forest_tree_types: &forest_tree_types,
             available_animals: &animals,
         };
-        let mut host = PassHost {
-            world,
-            recording: self.recording.as_deref(),
-            classes: &self.classes,
-            water_points: &mut self.water_points,
-        };
+        let mut host = PassHost { world, classes: &self.classes, water_points: &mut self.water_points };
         let (result, seeds) = {
             let mut game = Game::new(
                 &state,
@@ -1404,7 +1396,6 @@ mod tests {
         let mut host = PassHost {
             world: World { owner, game: &TestGame { hostile: false }, players: &[], map: installed },
             classes: &[],
-            recording: None,
             water_points: &mut Vec::new(),
         };
         let other = owner.update(|w| w.install_map(Box::new(crate::world::Map::new(1.0))));
@@ -1489,9 +1480,10 @@ mod tests {
 
     #[test]
     fn wall_line_tiles_truncate_and_drop_repeats() {
-        let tiles = wall_line_tiles(None, Point::new(1.5, 1.5), Point::new(1.5, 1.5));
+        let world = &crate::World::new();
+        let tiles = wall_line_tiles(world, Point::new(1.5, 1.5), Point::new(1.5, 1.5));
         assert_eq!(tiles, vec![[1, 1]]);
-        let tiles = wall_line_tiles(None, Point::new(0.0, 0.0), Point::new(3.0, 0.0));
+        let tiles = wall_line_tiles(world, Point::new(0.0, 0.0), Point::new(3.0, 0.0));
         assert_eq!(tiles, vec![[0, 0], [1, 0], [2, 0], [3, 0]]);
     }
 

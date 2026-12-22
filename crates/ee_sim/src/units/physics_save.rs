@@ -175,6 +175,37 @@ impl ClockState {
     }
 }
 
+impl crate::world::view::ArenaView<'_> {
+    /// [`WorldView::physics`](crate::world::WorldView::physics) with the World at hand, which answers for its own
+    /// clock without the publication.
+    pub fn physics(&self) -> Option<EeUnitsPhysicsSaved> {
+        let world = self.world();
+        if self.observes_clock(&world.shared.clock) {
+            world.live_timing().map(|_| world.saved_physics())
+        } else {
+            self.header().physics()
+        }
+    }
+
+    /// One timing field, 0 without a live clock. The waiting daylight input changes none of them.
+    fn timing_field(&self, field: impl Fn(&EeUnitsPhysicsSaved) -> i32) -> i64 {
+        let world = self.world();
+        if self.observes_clock(&world.shared.clock) {
+            world.live_timing().map_or(0, |p| field(p).into())
+        } else {
+            self.header().physics().map_or(0, |p| field(&p).into())
+        }
+    }
+
+    pub fn game_time(&self) -> i64 {
+        self.timing_field(|p| p.mGameTime)
+    }
+
+    pub fn tick_ms(&self) -> i64 {
+        self.timing_field(|p| p.mTickTimeMs)
+    }
+}
+
 impl SessionClock {
     /// Wall-clock seconds between timer callbacks. The simulation can
     /// change its multiplier independently of the host timer.
@@ -283,6 +314,12 @@ impl crate::World {
     /// Include live inputs at this boundary without consuming them.
     pub fn saved_physics(&self) -> EeUnitsPhysicsSaved {
         self.sampled_timing().saved
+    }
+
+    /// What this World's own [`SessionClock::snapshot`] holds, read without the publication: every edit of the
+    /// timing publishes it before the borrow ends. The daylight input that still waits is not applied.
+    fn live_timing(&self) -> Option<&EeUnitsPhysicsSaved> {
+        (self.timing.live && self.shared.clock.published.load(Ordering::Acquire)).then_some(&self.timing.saved)
     }
 
     pub(crate) fn standalone_speed(&self) -> Option<f32> {

@@ -1,0 +1,3 @@
+seed,seat,policy,first_sample_ms,last_sample_ms,ticks,changed_ms,pauses,first_pause_ms,naval_calls,empty,selected,choices,boats,tower_destinations,held,released,released_under_tower,first_ms,first_id,first_delay_ms,first_lost_5m,first_paid_5m,max_delay_ms,observed_1m,lost_1m,delivered_1m,food_1m,observed_5m,lost_5m,delivered_5m,food_5m
+1323416794,2,control,1620708,5400011,4433,1658189,0,,148,148,0,12,5,12,0,0,0,1657677,33554517,0,1,0,171,5,0,0,0,5,4,1,40
+1323416794,2,pier,1620708,5400011,4433,1658189,0,,57,56,1,36,21,36,0,27,27,1657677,33554517,0,0,0,228,21,15,1,20,6,2,3,100

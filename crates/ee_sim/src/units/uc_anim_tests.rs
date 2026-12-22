@@ -514,7 +514,9 @@ fn animation_uses_the_installed_tick_only_after_standalone_admission() {
     let mut unit = crate::world::Unit::new(true);
     unit.complex.mAnimation = 8;
     let (_, handle) = world.units_mut().insert(Box::new(unit), false);
-    let sample = |world: &crate::World| AnimationSnapshot::for_tick(|| AnimationSnapshot::sample(world, None, handle));
+    let sample = |world: &crate::World| {
+        AnimationSnapshot::for_tick(&world.shared.graphics, || AnimationSnapshot::sample(world, None, handle))
+    };
     world.set_physics_rate(10, 1.);
     assert_eq!(sample(&world).tick_ms, 0);
     world.set_standalone_rate(10, 1.);
@@ -526,20 +528,18 @@ fn animation_uses_the_installed_tick_only_after_standalone_admission() {
 #[test]
 fn animation_samples_stay_with_the_tick_session_across_a_frame_change() {
     use crate::world::game_hooks::{GameWorld, TestOwner};
-    use std::sync::{Arc, Mutex};
+    use std::sync::Mutex;
 
     let mut world = crate::World::new();
     let mut unit = crate::world::Unit::new(true);
     unit.complex.mAnimation = 8;
     unit.physical_model.frame = 11;
     let (id, handle) = world.units_mut().insert(Box::new(unit), false);
-    let graphics = world.shared.graphics.clone();
     let owner: &dyn GameWorld = &TestOwner(Mutex::new(world));
     let before = owner.inspect(|world| AnimationSnapshot::sample(world, None, handle));
     owner.update(|w| w.units_mut().get_mut(id).unwrap().physical_model.frame = 12);
     let after = owner.inspect(|world| AnimationSnapshot::sample(world, None, handle));
 
-    assert!(Arc::ptr_eq(&before.graphics, &graphics));
     assert_eq!((before.input.state, before.input.frame, after.input.frame), (8, 11, 12));
 }
 
@@ -548,7 +548,7 @@ fn missing_graphic_retries_the_state_then_reads_the_late_clock() {
     let world = crate::World::new();
     let mut unit = crate::world::Unit::new(true);
     let mut reads = 0;
-    let input = AnimationSnapshot::for_tick(|| {
+    let input = AnimationSnapshot::for_tick(&world.shared.graphics, || {
         reads += 1;
         unit.complex.mAnimation = reads;
         unit.physical_model.frame = reads + 5;

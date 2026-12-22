@@ -1,0 +1,42 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -708,6 +708,8 @@
+         end
+     end
+-    if cover then
+-        print(string.format("classic_lua sea.exposed boat=%d from=%d,%d to=%d,%d enemy=%s pos=%d,%d d=%d clear=%d attacker=%d tower=%d center=%d,%d range=%d sea=%d shot=%d speed=%d",
++    if cover and ai.move({boat.id}, bx, by, {forced = true}) == "ok" then
++        memory.boat_escape = memory.boat_escape or {}
++        memory.boat_escape[boat.id] = {tower = cover.id, until_ms = time + 45000}
++        print(string.format("classic_lua sea.withdraw boat=%d from=%d,%d to=%d,%d enemy=%s pos=%d,%d d=%d clear=%d attacker=%d tower=%d center=%d,%d range=%d sea=%d shot=%d speed=%d",
+             boat.id, boat.x, boat.y, bx, by, enemy.type, enemy.x, enemy.y, start, R.d2(bx, by, enemy.x, enemy.y),
+             enemy.id, cover.id, cover.x, cover.y, cover.range, here.sea, enemy.range, boat.speed))
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -937,4 +937,18 @@
+ -- AssignGatherers: every 10 s
+ local function assign_gatherers(view, memory)
++    if memory.boat_escape then
++        for _, id in ipairs(ai.keys(memory.boat_escape)) do
++            local escape = memory.boat_escape[id]
++            local tower, boat = ai.unit(escape.tower), ai.unit(id)
++            local safe = tower and boat and R.d2(tower.x, tower.y, boat.x, boat.y) * 10000 <= (tower.range or 0)^2
++            if not boat or not tower or safe or view.time >= escape.until_ms then
++                memory.boat_escape[id] = nil
++                if boat then
++                    print(string.format("classic_lua sea.arrival boat=%d tower=%d pos=%d,%d under=%d action=%s",
++                        id, escape.tower, boat.x, boat.y, safe and 1 or 0, boat.action or "-"))
++                end
++            end
++        end
++    end
+     local rm = R.state(memory)
+     local ids = R.refresh_lists(memory)
+@@ -985,5 +999,6 @@
+             if u ~= nil and u.inside == nil then
+                 if u.category == "boat" then
+-                    if key == "idle" then   -- (the classic: every boat of the idle list, whatever it does)
++                    -- Give a boat under fire time to finish an accepted withdrawal.
++                    if key == "idle" and not (memory.boat_escape and memory.boat_escape[id]) then
+                         boats[#boats + 1] = u
+                     end

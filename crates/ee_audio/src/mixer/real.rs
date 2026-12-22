@@ -86,9 +86,8 @@ pub fn activate_mixer() -> i32 {
         crate::mixer::device::Output::Device
     };
     let stats = crate::sound::managerobj::sound_stats();
-    // Nobody hears the headless simulation: its channels only have to end at the right game time. The statistics are
-    // of the levels, so they need the mix.
-    let unheard = output == crate::mixer::device::Output::GameClock && !stats;
+    // Unheard channels only have to end at the right game time. The statistics are of the levels, so they need the mix.
+    let unheard = crate::sound::managerobj::unheard();
     let mut frames = 0usize;
     let rate = crate::mixer::device::open(&name, output, move |buf| {
         if unheard {

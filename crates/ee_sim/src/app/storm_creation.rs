@@ -366,7 +366,7 @@ impl RoutePlan {
             search,
             |w| {
                 let map = match WorldView::from_world(w) {
-                    Some(view) => view.rts().get().mMap as u64,
+                    Some(view) => view.map_handle().unwrap_or(0),
                     None => storm_map(w).expect("storm map after step draw").as_handle(),
                 };
                 (map, w.shared.effect_handles.clone())
