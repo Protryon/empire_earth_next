@@ -297,10 +297,48 @@ impl crate::menu::main_game_options::OptionsHost for RealAuditHost {
     fn exit_game(&mut self, _: &mut ee_sim::World) {}
     fn post_event(&mut self, _: u32) {}
 
-    fn call(&mut self, _op: u32, _a: u32, _b: u32, _c: u32, _sim_world: &mut ee_sim::World) -> u32 {
+    fn resign(&mut self) {}
+    fn restart(&mut self) {}
+    fn open_screen(&mut self, _: u32, _: &mut ee_sim::World) -> i32 {
         0
     }
-    fn put_text(&mut self, _which: u32, _arg: u32, _text: &[u8], _sim_world: &mut ee_sim::World) {}
+    fn close_screen(&mut self, _: &mut ee_sim::World) -> i32 {
+        0
+    }
+    fn set_settings_open_event(&mut self, _: u32) {}
+    fn is_server(&mut self, _: &ee_sim::World) -> bool {
+        false
+    }
+    fn is_multiplayer(&mut self, _: &ee_sim::World) -> bool {
+        false
+    }
+    fn ticks_processed(&mut self, _: &ee_sim::World) -> u32 {
+        0
+    }
+    fn in_editor(&mut self) -> bool {
+        false
+    }
+    fn user_paused(&mut self, _: &ee_sim::World) -> bool {
+        false
+    }
+    fn resign_hidden(&mut self, _: &ee_sim::World) -> bool {
+        false
+    }
+    fn cannot_exit(&mut self, _: &ee_sim::World) -> bool {
+        false
+    }
+    fn has_briefing_screen(&mut self, _: &ee_sim::World) -> bool {
+        false
+    }
+    fn stop_options_blinking(&mut self) {}
+    fn clear_hot_keys(&mut self) {}
+    fn add_hot_key(&mut self, _: u32, _: u32) {}
+    fn set_button_event(&mut self, _: crate::menu::main_game_options::Button, _: u32) {}
+    fn show_button(&mut self, _: crate::menu::main_game_options::Button, _: bool) {}
+    fn set_button_text(&mut self, _: crate::menu::main_game_options::Button, _: &[u8]) {}
+    fn set_button_help(&mut self, _: crate::menu::main_game_options::Button, _: u32) {}
+    fn ask(&mut self, _: &[u8], _: u32) {}
+    fn message(&mut self, _: &[u8]) {}
     fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         self.real_str(id).into_bytes()
     }

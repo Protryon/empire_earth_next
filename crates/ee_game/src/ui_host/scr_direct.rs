@@ -174,8 +174,9 @@ pub(crate) fn tp_save_question(post: u32, t: EeScreensShimText) {
     );
 }
 
-pub(crate) fn tp_go_question(yes: u32, t: EeScreensShimText) {
-    question(text(t), [crate::menu::question_answers_ffi::options(yes), None])
+/// The options menu's question; yes runs its event `yes_event`.
+pub(crate) fn tp_go_question(yes_event: u32, t: EeScreensShimText) {
+    question(text(t), [Some(crate::menu::dialog::request::Question::Options(yes_event)), None])
 }
 pub(crate) fn tp_ce_question(_form: usize, index: u32, t: EeScreensShimText) {
     question(text(t), crate::menu::question_answers_ffi::campaign(index))

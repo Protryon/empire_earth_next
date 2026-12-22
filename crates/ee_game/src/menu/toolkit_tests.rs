@@ -91,9 +91,6 @@ fn control_events_belong_to_screen_models() {
         EE_SCREENS_OP_CH_TABBED_TO,
         EE_SCREENS_OP_HOT_KEY,
         EE_SCREENS_OP_CH_HOT_KEY,
-        crate::menu::main_game_options::EE_SCREENS_OP_GO_HOT_KEY,
-        crate::menu::main_game_options::EE_SCREENS_OP_GO_REMOVE_HOT_KEYS,
-        crate::menu::main_game_options::EE_SCREENS_OP_GO_STRING_ID,
     ] {
         assert_eq!(op(operation, 1, 2, sim_world), None, "{operation:#x}");
     }

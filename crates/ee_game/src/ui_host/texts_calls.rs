@@ -12,10 +12,6 @@ use crate::menu::chat::EE_SCREENS_TEXT_CH_CHAT;
 use crate::menu::custom_campaign::{
     EE_SCREENS_TEXT_CAMPAIGN_BUILT_IN, EE_SCREENS_TEXT_CAMPAIGN_FILES, EE_SCREENS_TEXT_MESSAGE_NONE_FOUND,
 };
-use crate::menu::main_game_options::{
-    EE_SCREENS_GO_RESIGN_YES, EE_SCREENS_GO_RESTART_YES, EE_SCREENS_GO_RETURN_TO_EDITOR_YES,
-    EE_SCREENS_TEXT_GO_QUESTION,
-};
 use crate::menu::menus::{
     EE_SCREENS_TEXT_CAMPAIGN_DESCRIPTION, EE_SCREENS_TEXT_CAMPAIGN_FIRST, EE_SCREENS_TEXT_CAMPAIGN_NAME,
     EE_SCREENS_TEXT_MESSAGE, EE_SCREENS_TEXT_PLAYER,
@@ -268,16 +264,6 @@ pub(crate) fn put<C: Cpp + ?Sized>(
             c.tp_le_send_map_type(arg, t);
             0
         }
-        EE_SCREENS_TEXT_GO_QUESTION => {
-            let yes = match arg {
-                EE_SCREENS_GO_RESIGN_YES => 0,
-                EE_SCREENS_GO_RESTART_YES => 1,
-                EE_SCREENS_GO_RETURN_TO_EDITOR_YES => 2,
-                _ => 3,
-            };
-            c.tp_go_question(yes, t);
-            0
-        }
         // the post-game summary's (post_game.rs)
         EE_SCREENS_TEXT_PGS_CAMPAIGN_LOAD => {
             c.tp_pgs_file_name(t);
@@ -393,14 +379,9 @@ mod tests {
     fn questions_keep_the_answer_and_callback_data_without_a_manager() {
         let sim_world = &mut ee_sim::World::new();
         let mut f = Fake::default();
-        put(&mut f, 0x10, EE_SCREENS_TEXT_GO_QUESTION, EE_SCREENS_GO_RESTART_YES, b"q", sim_world);
-        put(&mut f, 0, EE_SCREENS_TEXT_GO_QUESTION, 99, b"q", sim_world);
         put(&mut f, 0x10, EE_SCREENS_TEXT_CE_QUESTION, 7, b"q", sim_world);
         put(&mut f, 0, EE_SCREENS_TEXT_CE_QUESTION, EE_SCREENS_CE_ASK_MAIN, b"m", sim_world);
-        assert_eq!(
-            f.calls(),
-            "tp_go_question(1, \"q\")\ntp_go_question(3, \"q\")\ntp_ce_question(16, 2, \"q\")\ntp_ce_question(0, 2, \"m\")"
-        );
+        assert_eq!(f.calls(), "tp_ce_question(16, 2, \"q\")\ntp_ce_question(0, 2, \"m\")");
     }
 
     #[test]

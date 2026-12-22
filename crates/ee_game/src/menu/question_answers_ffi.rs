@@ -6,7 +6,6 @@ use crate::menu::dialog::request::Question;
 use crate::menu::campaign_editor::*;
 #[cfg(not(test))]
 use crate::menu::dialog::request::{PendingSave, SaveSlot};
-use crate::menu::main_game_options::*;
 #[cfg(not(test))]
 use crate::menu::menus_ffi::Form;
 #[cfg(not(test))]
@@ -26,13 +25,6 @@ pub(crate) fn submit_save(save: PendingSave, sim_world: &mut ee_sim::World) {
 }
 
 /// Each table stores event ids only. Campaign deletion deliberately has no negative action.
-pub(crate) fn options(index: u32) -> Option<Question> {
-    [EE_SCREENS_GO_RESIGN_YES, EE_SCREENS_GO_RESTART_YES, EE_SCREENS_GO_RETURN_TO_EDITOR_YES, EE_SCREENS_GO_EXIT_YES]
-        .get(index as usize)
-        .copied()
-        .map(Question::Options)
-}
-
 pub(crate) fn campaign(index: u32) -> [Option<Question>; 2] {
     let yes = [
         EE_SCREENS_CE_SAVE_BEFORE_OPEN,
@@ -85,7 +77,5 @@ mod tests {
         );
         assert_eq!(campaign(4), [Some(Question::Campaign(EE_SCREENS_CE_DELETE_YES)), None]);
         assert_eq!(campaign(9), [None, None]);
-        assert_eq!(options(1), Some(Question::Options(EE_SCREENS_GO_RESTART_YES)));
-        assert_eq!(options(u32::MAX), None);
     }
 }

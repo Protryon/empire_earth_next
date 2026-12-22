@@ -80,7 +80,7 @@ fn the_campaign_archive_and_header() {
 }
 
 #[test]
-fn the_cheats_and_buttons() {
+fn the_cheats() {
     let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
     put(&mut f, FORM, EE_SCREENS_TEXT_CH_CHEAT, 0, b"nothing", sim_world, crate::sim_world::cell());
@@ -89,10 +89,6 @@ fn the_cheats_and_buttons() {
     f.out("parse_cheat", 12).out("parse_cheat", -3);
     put(&mut f, FORM, EE_SCREENS_TEXT_CH_CHEAT, 0, b"code", sim_world, crate::sim_world::cell());
     assert_eq!(f.log[1], "send_cheat(12, -3)");
-    let mut f = Fake::default();
-    let button = crate::menu::main_game_options::EE_SCREENS_TEXT_GO_BUTTON;
-    assert_eq!(put(&mut f, FORM, button, 4, b"Resign", sim_world, crate::sim_world::cell()), None);
-    assert!(f.log.is_empty());
 }
 
 #[test]

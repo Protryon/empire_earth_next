@@ -56,7 +56,7 @@ fn the_screens_sends() {
     }
     let m = screens(EE_SCREENS_GAME_DS_RESOURCES, 1, 2, 3, 0x104).unwrap();
     assert_eq!(ints(&m), vec![3, 1, 2, 4]);
-    assert_eq!(screens(EE_SCREENS_GAME_GO_RESIGN, 0, 0, 0, 0).unwrap().values, vec![]);
+    assert_eq!((resign().kind, resign().values), (MSG_RESIGN, vec![]));
     // the other operations are not messages
     assert!(screens(crate::menu::menus::EE_SCREENS_OP_SHOW, 0, 0, 0, 0).is_none());
 }

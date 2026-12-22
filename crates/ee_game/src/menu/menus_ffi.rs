@@ -243,15 +243,19 @@ impl Form {
         FormKey::word(self.0)
     }
 
+    /// A call on control `control` of the top screen's model, for a host without a form.
+    pub(crate) fn on_top(&self, control: u32, call: ControlCall<'_>) {
+        if let (None, Some(form)) = (self.0, crate::iced_ui::nav_top_form()) {
+            control_call(form, control, call);
+        }
+    }
+
     pub(crate) fn op(&mut self, op: u32, a: u32, b: u32, c: u32, d: u32, sim_world: &mut ee_sim::World) -> u32 {
         if op == EE_SCREENS_OP_OPEN_EVENT && a == crate::lobby::lobby_form::LE_FORM_LOBBY {
             crate::lobby::lobby_form_ffi::set_open_event(b);
             return 0;
         }
         if self.0.is_none() {
-            use crate::menu::main_game_options::{
-                EE_SCREENS_OP_GO_HOT_KEY, EE_SCREENS_OP_GO_REMOVE_HOT_KEYS, EE_SCREENS_OP_GO_STRING_ID,
-            };
             use crate::menu::settings_form::EE_SCREENS_OP_TRIGGER_HERE;
             use crate::menu::settings_form::{EE_SCREENS_OP_CHECK_RADIO, EE_SCREENS_OP_RADIO};
             let top = || crate::iced_ui::nav_top_form();
@@ -262,16 +266,6 @@ impl Form {
                     let trigger = crate::iced_ui::nav::Trigger::of(b);
                     top().zip(trigger).map(|(f, t)| (f, a, ControlCall::Trigger(t, c)))
                 }
-                EE_SCREENS_OP_GO_STRING_ID => top().map(|f| (f, a, ControlCall::StringId(b))),
-                EE_SCREENS_OP_GO_HOT_KEY => {
-                    let hot_key = crate::iced_ui::nav::HotKey {
-                        key: a,
-                        modifier: crate::iced_ui::nav::HotKey::NO_MODIFIER,
-                        event: b,
-                    };
-                    top().map(|f| (f, 0, ControlCall::HotKey(hot_key)))
-                }
-                EE_SCREENS_OP_GO_REMOVE_HOT_KEYS => top().map(|f| (f, 0, ControlCall::ClearHotKeys)),
                 EE_SCREENS_OP_CHECK_RADIO => top().map(|f| (f, a, ControlCall::CheckRadio)),
                 EE_SCREENS_OP_RADIO => top().map(|f| (f, a, ControlCall::RadioChecked)),
                 _ => None,
@@ -311,10 +305,6 @@ impl Form {
         }
         if let Some(r) = crate::ui_runtime::ui_objects_ffi::screens(op, a, b) {
             return r;
-        }
-        if op == crate::menu::main_game_options::EE_SCREENS_GAME_GO_OPTIONS_BLINK_OFF {
-            crate::ui_host::ui_direct::options_button_seen();
-            return 0;
         }
         if let Some(r) = crate::menu::toolkit::op(op, a, b, sim_world) {
             return r;
@@ -384,10 +374,6 @@ impl Form {
         use crate::menu::save_load::{
             EE_SCREENS_TEXT_FILE_LIST, EE_SCREENS_TEXT_FORM_EDIT, EE_SCREENS_TEXT_QUESTION_DELETE,
         };
-        // The pause menu owns its button captions even if the opener still has a toolkit form.
-        if which == crate::menu::main_game_options::EE_SCREENS_TEXT_GO_BUTTON {
-            return control_call(crate::iced_ui::FORM_PAUSE_MENU, arg, ControlCall::SetLabel(text)).value();
-        }
         if self.0.is_none() && which == EE_SCREENS_TEXT_LABEL {
             if let Some(form) = crate::iced_ui::nav_top_form() {
                 return control_call(form, arg, ControlCall::SetLabel(text)).value();

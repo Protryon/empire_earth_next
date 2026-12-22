@@ -21,7 +21,6 @@ use crate::menu::chat::EE_SCREENS_GAME_CH_CHAT_TYPE;
 use crate::menu::diplomacy::{
     EE_SCREENS_GAME_DS_CHAT, EE_SCREENS_GAME_DS_COMPUTER, EE_SCREENS_GAME_DS_RESOURCES, EE_SCREENS_GAME_DS_STANCE,
 };
-use crate::menu::main_game_options::EE_SCREENS_GAME_GO_RESIGN;
 
 /// The message kinds (`kMessage*`, ee/EEMessageID.h; private: not the C interface's).
 const MSG_PAY_TRIBUTE: u8 = 0x44;
@@ -120,7 +119,12 @@ pub(crate) fn shortcut(selection: Selection) -> Msg {
     Msg { kind, values }
 }
 
-/// The messages of the chat, diplomacy and options screens, by their operation; the arguments are unsigned 32-bit.
+/// The local player's resignation.
+pub(crate) fn resign() -> Msg {
+    Msg { kind: MSG_RESIGN, values: Vec::new() }
+}
+
+/// The messages of the chat and diplomacy screens, by their operation; the arguments are unsigned 32-bit.
 pub(crate) fn screens(op: u32, a: u32, b: u32, c: u32, d: u32) -> Option<Msg> {
     let (a, b, c, d) = (a as i64, b as i64, c as i64, d as i64);
     match op {
@@ -129,7 +133,6 @@ pub(crate) fn screens(op: u32, a: u32, b: u32, c: u32, d: u32) -> Option<Msg> {
         EE_SCREENS_GAME_DS_STANCE => msg(MSG_SET_DIPLOMATIC_STANCE, &[long(a), long(b)]),
         EE_SCREENS_GAME_DS_CHAT => msg(MSG_SELECT_CUSTOM_PLAYER_FOR_CHAT, &[long(a), flag(b)]),
         EE_SCREENS_GAME_DS_COMPUTER => msg(MSG_COMPUTER_AI, &[long(a), long(b), long(c)]),
-        EE_SCREENS_GAME_GO_RESIGN => msg(MSG_RESIGN, &[]),
         _ => None,
     }
 }
