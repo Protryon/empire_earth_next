@@ -171,7 +171,7 @@ async fn read(
         };
         let messages = match parser.feed(&chunk) {
             Ok(messages) => messages,
-            Err(_) => return Outcome::Dropped("an overlong line in the event stream".to_owned()),
+            Err(_) => return Outcome::Dropped("an overlong line or message in the event stream".to_owned()),
         };
         if let Some(delay) = parser.retry() {
             *retry = Some(delay);
@@ -228,7 +228,7 @@ mod tests {
         let message = |event: &str, data: &str, id: Option<&str>| Message {
             event: event.to_owned(),
             data: data.to_owned(),
-            id: id.map(str::to_owned),
+            id: id.map(Into::into),
         };
         assert!(matches!(item(&message("reset", "{}", None)), Some(EventItem::ResyncNeeded)));
         let announcement = item(&message("announcement", r#"{"type":"announcement","text":"hi"}"#, Some("12")));

@@ -5,6 +5,7 @@
 //! ignored when it contains NUL); `retry` sets the reconnection delay; a blank line dispatches the message, unless
 //! it has no `data` (then only its `id` counts). Unknown fields are ignored.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 /// One dispatched message.
@@ -15,15 +16,18 @@ pub struct Message {
     /// The `data` lines, joined with LF.
     pub data: String,
     /// The last event id at dispatch (set by this message or an earlier one); `None` before any.
-    pub id: Option<String>,
+    pub id: Option<Arc<str>>,
 }
 
 /// A line longer than this ends the stream (a broken or hostile server cannot make the client buffer without end).
 pub const MAX_LINE: usize = 1 << 20;
 
-/// The line was longer than [`MAX_LINE`].
+/// A message whose `data` lines join to this much ends the stream too: only a blank line ends a message.
+pub const MAX_DATA: usize = 16 * MAX_LINE;
+
+/// A line was longer than [`MAX_LINE`], or a message reached [`MAX_DATA`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct LineTooLong;
+pub struct TooLong;
 
 /// The incremental parser; feed it chunks as they arrive.
 #[derive(Debug, Default)]
@@ -36,7 +40,8 @@ pub struct Parser {
     event: String,
     data: String,
     has_data: bool,
-    last_id: Option<String>,
+    /// Shared: a long id carries over to every message after it, however short they are.
+    last_id: Option<Arc<str>>,
     retry: Option<Duration>,
 }
 
@@ -56,7 +61,7 @@ impl Parser {
     }
 
     /// Parses `chunk`, returning the messages it completes.
-    pub fn feed(&mut self, mut chunk: &[u8]) -> Result<Vec<Message>, LineTooLong> {
+    pub fn feed(&mut self, mut chunk: &[u8]) -> Result<Vec<Message>, TooLong> {
         let mut messages = Vec::new();
         if self.after_cr {
             self.after_cr = false;
@@ -72,7 +77,7 @@ impl Parser {
             }
             chunk = &chunk[end + if crlf { 2 } else { 1 }..];
             let line = std::mem::take(&mut self.line);
-            if let Some(message) = self.line_done(&line) {
+            if let Some(message) = self.line_done(&line)? {
                 messages.push(message);
             }
         }
@@ -80,15 +85,15 @@ impl Parser {
         Ok(messages)
     }
 
-    fn push(&mut self, bytes: &[u8]) -> Result<(), LineTooLong> {
+    fn push(&mut self, bytes: &[u8]) -> Result<(), TooLong> {
         if self.line.len() + bytes.len() > MAX_LINE {
-            return Err(LineTooLong);
+            return Err(TooLong);
         }
         self.line.extend_from_slice(bytes);
         Ok(())
     }
 
-    fn line_done(&mut self, line: &[u8]) -> Option<Message> {
+    fn line_done(&mut self, line: &[u8]) -> Result<Option<Message>, TooLong> {
         let mut line = String::from_utf8_lossy(line);
         if !self.started {
             self.started = true;
@@ -97,10 +102,10 @@ impl Parser {
             }
         }
         if line.is_empty() {
-            return self.dispatch();
+            return Ok(self.dispatch());
         }
         if line.starts_with(':') {
-            return None;
+            return Ok(None);
         }
         let (field, value) = match line.split_once(':') {
             Some((field, value)) => (field, value.strip_prefix(' ').unwrap_or(value)),
@@ -109,17 +114,20 @@ impl Parser {
         match field {
             "event" => self.event = value.to_owned(),
             "data" => {
+                if self.data.len() + value.len() >= MAX_DATA {
+                    return Err(TooLong);
+                }
                 self.data.push_str(value);
                 self.data.push('\n');
                 self.has_data = true;
             }
-            "id" if !value.contains('\0') => self.last_id = Some(value.to_owned()),
+            "id" if !value.contains('\0') => self.last_id = Some(value.into()),
             "retry" if !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()) => {
                 self.retry = value.parse().ok().map(Duration::from_millis);
             }
             _ => {}
         }
-        None
+        Ok(None)
     }
 
     fn dispatch(&mut self) -> Option<Message> {
@@ -148,7 +156,7 @@ mod tests {
     }
 
     fn message(event: &str, data: &str, id: Option<&str>) -> Message {
-        Message { event: event.to_owned(), data: data.to_owned(), id: id.map(str::to_owned) }
+        Message { event: event.to_owned(), data: data.to_owned(), id: id.map(Arc::from) }
     }
 
     #[test]
@@ -221,6 +229,54 @@ mod tests {
         let mut parser = Parser::new();
         let chunk = vec![b'a'; MAX_LINE / 2 + 1];
         parser.feed(&chunk).unwrap();
-        assert_eq!(parser.feed(&chunk), Err(LineTooLong));
+        assert_eq!(parser.feed(&chunk), Err(TooLong));
+    }
+
+    #[test]
+    fn a_message_without_an_end_is_refused() {
+        let mut parser = Parser::new();
+        let line = [b"data: ".as_slice(), &vec![b'a'; MAX_LINE - 7], b"\n"].concat();
+        assert_eq!((0..15).map(|_| parser.feed(&line).unwrap().len()).sum::<usize>(), 0);
+        assert_eq!((0..3).find_map(|_| parser.feed(&line).err()), Some(TooLong));
+    }
+
+    #[test]
+    fn a_long_id_is_held_once() {
+        let id = "7".repeat(MAX_LINE / 2);
+        let (messages, _) = parse(&[format!("id: {id}\n").as_bytes(), &b"data\n\n".repeat(3)]);
+        let [a, b, c] = &messages[..] else { panic!("{} messages", messages.len()) };
+        let same = |m: &Message, n: &Message| Arc::ptr_eq(m.id.as_ref().unwrap(), n.id.as_ref().unwrap());
+        assert!(same(a, b) && same(b, c));
+    }
+
+    /// Any bytes, cut anywhere: no panic, and the same messages as from the whole.
+    #[test]
+    fn mutated_streams_read_the_same_however_cut() {
+        const PIECES: [&[u8]; 14] = [
+            b"data",
+            b"id",
+            b"event",
+            b"retry",
+            b":",
+            b": ",
+            b"\n",
+            b"\r",
+            b"\r\n",
+            b"\n\n",
+            b"\0",
+            b"\xef\xbb\xbf",
+            b"\xc3",
+            b"99999999999999999999",
+        ];
+        let mut state = 1u32;
+        let mut number = |below: usize| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (state >> 8) as usize % below
+        };
+        for _ in 0..2000 {
+            let text = (0..number(30)).map(|_| PIECES[number(PIECES.len())]).collect::<Vec<_>>().concat();
+            let whole = parse(&[&text]).0;
+            assert_eq!(parse(&text.chunks(1 + number(5)).collect::<Vec<_>>()).0, whole, "{}", text.escape_ascii());
+        }
     }
 }
