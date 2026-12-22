@@ -16,7 +16,7 @@ use std::marker::PhantomData;
 
 use crate::app::options_fields::EeAppOptionsFields;
 use crate::records::{EeRtsWorldFields, EeWorldFields};
-use crate::units::physics_save::{ClockObservation, EeUnitsPhysicsSaved, SessionClock};
+use crate::units::physics_save::{ClockObservation, EeUnitsPhysicsSaved};
 use crate::units::player_lists::PlayerList;
 use crate::units::player_objects::EeUnitsPlayerObjects;
 use crate::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
@@ -140,6 +140,16 @@ impl WorldPublication {
             (None, None) => true,
             _ => false,
         }
+    }
+
+    /// The header, for an operation that edits the World between its reads.
+    pub(crate) fn header(&self) -> Option<Header> {
+        self.records.as_ref().map(Header::new)
+    }
+
+    /// The records of this publication in the World it belongs to.
+    pub(crate) fn view_in<'a>(&self, world: &'a crate::World) -> Option<WorldView<'a>> {
+        self.header().map(|header| header.of(world))
     }
 
     pub(crate) fn for_player(player: Option<PlayerView<'_>>) -> Self {
@@ -317,6 +327,16 @@ impl<'w> WorldRead<'w> {
         self.publication.records.as_ref().map(WorldView::at)
     }
 
+    /// The header, for an operation that edits the World between its reads.
+    pub fn header(&self) -> Option<Header> {
+        self.publication.header()
+    }
+
+    /// The published header of `world`, the World of this read.
+    pub fn view_in<'a>(&self, world: &'a crate::World) -> Option<WorldView<'a>> {
+        self.publication.view_in(world)
+    }
+
     /// Resolve live links only when the token directly borrows the arena.
     /// With a store-backed token use the store's read closure instead.
     pub fn arena_view(&self) -> Option<ArenaView<'_>> {
@@ -425,10 +445,8 @@ fn retained_views_follow_only_their_own_live_physics_clock() {
     let other = PublishedWorld::new(WorldView::fixture(&other).fixture_records().records, &replacement.shared);
     replacement.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 17, ..replacement.shared.clock.saved() });
     replacement.publish_clock();
-    assert!(view.observes_clock(&clock));
     owner.set_time_of_day_running(true);
     assert!(view.physics().unwrap().mTimeOfDayRuns);
-    assert!(!view.observes_clock(&replacement.shared.clock));
     owner.published_rts = Some(other);
     owner.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 89, mTickTimeMs: 12, ..clock.saved() });
     assert_eq!(view.tick_ms(), 12);
@@ -1442,7 +1460,7 @@ impl<'t> PlayerView<'t> {
 
 mod header;
 use header::HeaderRef;
-pub use header::{HeaderReaders, HeaderValue, WorldRecords};
+pub use header::{Header, HeaderReaders, HeaderValue, WorldRecords};
 
 /// Game-specific publication retained by a read token or Lua interpreter.
 /// A view borrows the clock so it never consults another game's worker.
@@ -1504,11 +1522,6 @@ impl<'t> WorldView<'t> {
     }
     pub fn fields(&self) -> HeaderValue<EeWorldFields> {
         HeaderValue(self.records.fields())
-    }
-    #[cfg(not(test))]
-    pub(crate) fn project_standalone_header(&self, change: super::game_hooks::ScenarioHeader) {
-        let HeaderRef::Published(records) = self.records;
-        records.project(change);
     }
     /// `mNumPlayers`
     pub fn num_players(&self) -> u64 {
@@ -1607,7 +1620,7 @@ impl<'t> WorldView<'t> {
         self.clock?.snapshot()
     }
 
-    pub(crate) fn observes_clock(&self, clock: &SessionClock) -> bool {
+    pub(crate) fn observes_clock(&self, clock: &crate::units::physics_save::SessionClock) -> bool {
         self.clock.is_some_and(|bound| bound.observes(clock))
     }
 

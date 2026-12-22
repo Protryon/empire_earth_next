@@ -56,7 +56,7 @@ pub trait MediaEffects {
     fn deliver_message(&mut self, target: MessageTarget, sim_world: &mut crate::World);
     fn display_empty(&mut self, sim_world: &mut crate::World);
     fn chat_box(&mut self, sim_world: &mut crate::World);
-    fn in_cinematic(&mut self) -> bool;
+    fn in_cinematic(&mut self, sim_world: &crate::World) -> bool;
     fn start_cinematic(&mut self, sim_world: &mut crate::World);
     fn end_after_dialogue(&mut self, sim_world: &mut crate::World);
     fn camera_reset(&mut self, sim_world: &mut crate::World);
@@ -123,7 +123,7 @@ impl<T: super::host::Host> MediaEffects for T {
     fn chat_box(&mut self, _sim_world: &mut crate::World) {
         self.record(Trace::ChatBox, &[]);
     }
-    fn in_cinematic(&mut self) -> bool {
+    fn in_cinematic(&mut self, sim_world: &crate::World) -> bool {
         self.record(Trace::InCinematic, &[]) != 0
     }
     fn start_cinematic(&mut self, _sim_world: &mut crate::World) {
@@ -333,7 +333,7 @@ fn queue_dialogue(
     let mut path = scene.inputs.sound_prefix.to_vec();
     path.extend_from_slice(&file);
     message.mSound.assign_bytes(&path);
-    if let Some(manager) = scene.manager().and_then(|id| edit.manager(id)) {
+    if let Some(manager) = scene.manager(edit.world()).and_then(|id| edit.manager(id)) {
         manager.messages.items.push(message);
     }
 }
@@ -420,17 +420,17 @@ mod live {
             .expect("live dialogue");
         }
 
-        fn in_cinematic(&mut self) -> bool {
-            self.scene.cinematic()
+        fn in_cinematic(&mut self, sim_world: &crate::World) -> bool {
+            self.scene.cinematic(sim_world)
         }
 
         fn start_cinematic(&mut self, sim_world: &mut crate::World) {
-            cinematic::start_cinematic(&mut self.scene.round(), sim_world);
+            cinematic::start_cinematic(&mut self.scene.round(sim_world), sim_world);
         }
 
         fn end_after_dialogue(&mut self, sim_world: &mut crate::World) {
             let effect = self.ctx.effect();
-            cinematic::end_after_dialogue(&mut self.scene.round(), effect, sim_world);
+            cinematic::end_after_dialogue(&mut self.scene.round(sim_world), effect, sim_world);
         }
 
         fn camera_reset(&mut self, sim_world: &mut crate::World) {

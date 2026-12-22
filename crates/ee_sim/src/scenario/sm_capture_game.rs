@@ -63,10 +63,10 @@ impl CaptureWorld for Game<'_> {
     fn seed(&mut self, sim_world: &crate::World) -> u32 {
         self.scene.seed(sim_world)
     }
-    fn scene(&mut self) -> sm_capture::CaptureScene {
+    fn scene(&mut self, sim_world: &crate::World) -> sm_capture::CaptureScene {
         sm_capture::CaptureScene {
-            manager: self.scene.manager().map_or(0, |id| id.to_raw()),
-            cinematic: self.scene.cinematic(),
+            manager: self.scene.manager(sim_world).map_or(0, |id| id.to_raw()),
+            cinematic: self.scene.cinematic(sim_world),
         }
     }
     fn player_count(&mut self, sim_world: &crate::World) -> usize {
@@ -77,7 +77,8 @@ impl CaptureWorld for Game<'_> {
         // Sample the two presentation-only words at the original commit
         // point, after any camera command from the effect has completed.
         let owner = self.scene.owner();
-        if self.scene.view.is_some() && matches!(owner.access(std::panic::Location::caller()), Access::Connected { .. })
+        if self.scene.header.is_some()
+            && matches!(owner.access(std::panic::Location::caller()), Access::Connected { .. })
         {
             owner.deliver_immediate(Output::ScenarioEffectTrace(record.data), sim_world);
         } else {
