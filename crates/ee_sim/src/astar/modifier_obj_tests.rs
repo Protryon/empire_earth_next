@@ -208,33 +208,39 @@ fn avoidance_penalizes_only_hostile_neighbors_and_only_once() {
 #[test]
 fn storm_draws_follow_the_same_stream_as_weather_and_only_that_session() {
     let owner: &dyn GameWorld = &session();
-    let shaper =
-        TilePlan::storm(AStarRect::default(), AStarRect { left: 0, top: 0, right: 4, bottom: 4 }, 3, true, false);
     owner.update(|w| {
-        let mut map = Box::new(crate::world::Map::new(1.0));
-        map.rts.mSize = 5;
-        map.rts.mU19561C = 5;
-        map.reserve_tiles(25);
-        map.reset_grid(25);
-        for x in 1..=3 {
-            let (tile, _) = map.take_next_tile(0.0).unwrap();
-            map.set_grid_slot(x, 1, Some(tile));
-        }
-        w.install_map(map);
-        w.set_standalone_rate(1, 1.);
         w.restore_gameplay_seed(27);
         let mut expected = ee_base::random::LcgRandom { seed: 27, ..Default::default() };
         assert_eq!(w.draw().to_bits(), expected.generate().to_bits());
         let other = crate::World::new();
         let before = w.gameplay_seed();
-        let mut draws = super::super::world_view::SearchDraws::of(w);
-        let query = shaper.inputs(&EeAStarPathGoalRec::new()).query(w);
-        // Every tile of the outer ring takes one draw, in order.
-        for x in 1..=3 {
-            assert_eq!(query.can_enter(x, 1, &mut draws), expected.generate() <= modifiers::STORM_OUTER_CHANCE);
+        let outer = AStarRect { left: 1, top: 1, right: 4, bottom: 4 };
+        let storm = modifiers::EeAStarStorm {
+            inner: AStarRect { left: 0, top: 0, right: 0, bottom: 0 },
+            outer,
+            start_x: 0,
+            start_y: 0,
+            distance_squared: 0,
+            snow: false,
+            rain: true,
+        };
+        let mut view = super::super::world_view::EeAStarWorldView {
+            terrain_rows: vec![vec![0; 5]; 5],
+            draws: super::super::world_view::SearchDraws::of(w),
+            ..Default::default()
+        };
+        // Every tile of the outer ring takes one draw, in order, and one inside or off the map none.
+        for (x, y) in [(1, 1), (0, 0), (2, 3), (9, 9), (4, 4)] {
+            let enters = modifiers::storm_can_enter(&mut view.bind(w), &storm, x, y);
+            let expected = match x {
+                0 => true,
+                9 => false,
+                _ => expected.generate() <= modifiers::STORM_OUTER_CHANCE,
+            };
+            assert_eq!(enters, expected, "tile {x}, {y}");
         }
         assert_eq!(w.gameplay_seed(), before, "a search only reads the World");
-        draws.commit(w);
+        view.draws.commit(w);
         assert_eq!(w.gameplay_seed(), expected.seed);
         assert_eq!(other.gameplay_seed(), 1);
     });

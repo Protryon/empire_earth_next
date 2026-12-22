@@ -1168,7 +1168,6 @@ fn weather_cannot_reuse_a_manager_slot_from_a_replacement_world() {
     let weather = store.update(|sim_world| {
         tick.civilization(CivilizationInputs::default(), sim_world).0.after_civilization(sim_world)
     });
-    let original = store.inspect(|world| world.gameplay_seed());
     store.update(|world| {
         *world = World::new();
         world.storms.install_manager(1);
@@ -1182,6 +1181,5 @@ fn weather_cannot_reuse_a_manager_slot_from_a_replacement_world() {
     let (storms, sample) = store.update(|sim_world| weather.weather(0.1, 0.25, Some(manager), sim_world));
     assert_eq!((sample.yaw, sample.daylight, sample.environment_ms), (0.25, None, None));
     assert!(store.update(|sim_world| storms.advance_storms(sim_world).1.is_none()));
-    assert_eq!(store.inspect(|world| world.gameplay_seed()), original);
     assert_eq!(store.inspect(|world| (world.shared.clock.saved(), world.gameplay_seed())), before);
 }
