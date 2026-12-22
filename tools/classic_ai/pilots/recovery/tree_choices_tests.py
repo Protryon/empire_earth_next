@@ -76,6 +76,10 @@ class TreeTests(unittest.TestCase):
     def test_no_observations_on_loss_before_copper(self):
         self.assertTrue(all(v is None for v in trees.first_loads([], 2, None, {}).values()))
 
+    def test_late_redirect_has_no_five_minute_result(self):
+        self.assertTrue(all(v is None for v in trees.first_loads([move()], 1, 100, {8: 61}, cutoff=300099).values()))
+        self.assertEqual(trees.first_loads([move()], 1, 100, {8: 61}, cutoff=300100)["returned"], 0)
+
     def test_orders_can_change_before_unit_positions_differ(self):
         old, new = [move(8), move(tree=60)], [move(8), move()]
         first = (100, 8, 60, 61, True)

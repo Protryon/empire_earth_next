@@ -60,9 +60,9 @@ def until_next(orders, worker, start, target, end):
     return min(end + 1, orders[i]["ms"]) if i < len(orders) else end + 1
 
 
-def first_loads(lines, seat, start, targets):
+def first_loads(lines, seat, start, targets, *, cutoff=None):
     """Follow the first cutters for five minutes, with and without changes of orders."""
-    if not targets:
+    if not targets or (cutoff is not None and start + 300_000 > cutoff):
         return dict(returned=None, wood_before_reassignment=None, new_order_2m=None,
                     wood_in_two_minutes=None, wood_in_five_minutes=None)
     end = start + 300_000
@@ -245,7 +245,7 @@ def compare(control, candidate, prices, *, label="splitwood"):
         raise ValueError(f"simulation changed without an accepted redirect in {candidate}")
     if moves and (not new["copper_ms"] or int(new["copper_ms"]) > moves[0][0]):
         raise ValueError(f"redirect before Copper in {candidate}")
-    if ms is not None and ms > stop - 300_000:
+    if not local and ms is not None and ms > stop - 300_000:
         raise ValueError(f"invalid starting age or incomplete follow-up for {candidate}")
     batch = [r for r in accepted if r[0] == ms]
     if len({r[1] for r in batch}) != len(batch):
@@ -255,7 +255,7 @@ def compare(control, candidate, prices, *, label="splitwood"):
         result.update(first_redirect_ms=ms, first_batch=len(batch), requests=len(moves) if i else 0,
                       accepted=len(accepted) if i else 0, cutters=len({r[1] for r in accepted}) if i else 0)
         targets = {r[1]: r[2 + i] for r in batch}
-        result.update(first_loads(game_log.path_lines(log), seat, ms, targets))
+        result.update(first_loads(game_log.path_lines(log), seat, ms, targets, cutoff=stop))
         # Use the same start and cutoff as the paired scores, including early losses.
         _, _, sides, _ = economy_windows.local_duel.read(log)
         samples = sides[seat]
