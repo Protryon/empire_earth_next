@@ -37,6 +37,17 @@ class TowerRangeTests(unittest.TestCase):
             self.read()
         self.assertEqual(self.read(False)["stone_reported"], 0)
 
+    def test_payment_after_waiting_for_stone(self):
+        self.lines[0] = self.lines[0].replace("310438", "10200").replace("s=482", "s=10")
+        with self.assertRaisesRegex(ValueError, "missing recent stone"):
+            self.read()
+        self.lines.insert(1, "EE-AI 309980 p2 - deposit res=5 | f=3 w=1 s=482 g=1 i=2")
+        self.lines.insert(2, "EE-AI 310000 p1 - deposit res=5 | s=45")
+        self.assertEqual(self.read()["stone_debited"], 148)
+        self.lines[1] = self.lines[1].replace("s=482", "s=417")
+        with self.assertRaisesRegex(ValueError, "unexpected tower debit"):
+            self.read()
+
     def test_queue_does_not_prove_range_changed(self):
         self.lines[4] = self.lines[4].replace("range=500", "range=400")
         with self.assertRaisesRegex(ValueError, "gain range"):

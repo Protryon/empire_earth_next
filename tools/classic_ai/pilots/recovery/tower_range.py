@@ -1,4 +1,4 @@
-"""Check Classic's first tower purchase, actual range and combat on matched starts."""
+"""Check Classic's tower upgrade, actual range and combat on matched starts."""
 import argparse
 import csv
 from pathlib import Path
@@ -11,20 +11,28 @@ import worker_orders
 
 
 def read(lines, seat, end, *, candidate, verify_spending=False):
-    """Check a Prehistoric start with enough stone at the first completed tower."""
-    order = completed = first = cost = paid = original = None
+    """Require a single paid improvement and an observed increase in live range."""
+    order = completed = sample = cost = paid = original = None
+    balance = None
     recorded = None
     stats = {}
     towers = kills = civilian = boats = long_range = 0
     killer = f"killer={seat}:b_guard_tower_"
+    own = f" p{seat} "
     for line in lines:
-        if "guard_tower_" not in line and not (order and recorded is None and " cp spend " in line):
+        if "guard_tower_" not in line and not (candidate and recorded is None and own in line):
             continue
         event = worker_orders.EVENT.match(line)
         if not event or int(event[1]) > end:
             continue
         ms, player, verb = int(event[1]), int(event[2]), event[4]
         body, _, stock = event[5].partition(" | ")
+        # The range observation can precede an affordable purchase by many
+        # deposits. Compare adjacent balances, never the old quote.
+        if player == seat and order is None and stock and not body.startswith("classic_lua tower.range "):
+            stone = game_log.kv(stock).get("s")
+            if stone is not None:
+                balance = ms, int(stone)
         if player == seat and verb == "spend" and order and recorded is None:
             recorded = game_log.five(game_log.kv(body)["improve"])[2]
         if player == 3 - seat and verb in ("unit.death", "next.death") and killer in body:
@@ -44,26 +52,28 @@ def read(lines, seat, end, *, candidate, verify_spending=False):
             reach = int(d["range"])
             if not candidate or reach <= 0:
                 raise ValueError(f"unexpected range sample at {ms}")
-            if first is None:
-                first, before, original = (ms, d), int(game_log.kv(stock)["s"]), reach
-            if order is not None:
+            if order is None:
+                sample, original = d, reach
+            else:
                 if int(d["level"]) <= int(d["max"]):
                     raise ValueError(f"unpaid class after improvement at {ms}")
-                if completed is None and reach > original and d["class"] == first[1]["class"]:
+                if completed is None and reach > original and d["class"] == sample["class"]:
                     completed = ms
             stats[d["class"]] = reach
         elif body.startswith("classic_lua tower.range "):
             d = game_log.kv(body)
-            if order is not None or first is None or first[0] != ms or any(
-                    first[1][key] != d[key] for key in ("class", "id", "level")):
+            if order is not None or sample is None or any(
+                    sample[key] != d[key] for key in ("class", "id", "level")):
                 raise ValueError(f"unexpected purchase at {ms}")
+            if balance is None or not 0 <= ms - balance[0] < 5000:
+                raise ValueError(f"missing recent stone balance at {ms}")
             order = ms
             food, wood, cost, gold, iron = game_log.five(d["price"])
-            paid = before - int(game_log.kv(stock)["s"])
+            paid = balance[1] - int(game_log.kv(stock)["s"])
             if food or wood or gold or iron or cost <= 0 or paid <= 0 or abs(cost - paid) > 1:
                 raise ValueError(f"unexpected tower debit at {ms}")
     if candidate and (completed is None or not 0 < completed - order < 70_000):
-        raise ValueError("expected the first tower to gain range within 70 seconds of payment")
+        raise ValueError("expected the tower to gain range within 70 seconds of payment")
     if candidate and verify_spending and recorded != paid:
         raise ValueError(f"debited {paid} stone but recorded {recorded} in the next spending report")
     ranges = "/".join(f"{k.removeprefix('b_guard_tower_')}={v}" for k, v in stats.items())
