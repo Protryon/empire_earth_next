@@ -875,7 +875,8 @@ impl ee_net::net::ffi_server::ServerServices for GameServer {
         self.1.inspect_until(&self.2, |sim_world| reconnect_wait_timed_out(self.0, sim_world));
     }
     fn player_send_to_slot(&self, player: u8) -> u8 {
-        self.1.inspect_until(&self.2, |sim_world| player_send_to_slot(player, sim_world)).unwrap_or(SS_SLOT_NONE as u8)
+        // The game asks for this from inside its own edits too: never enter the World here.
+        self.1.present.send_slot(player)
     }
     fn filter_player_input(&self, m: usize) -> bool {
         logic::filter_input(&mut Frame::new(self.0, true).session(), m as u64, |edit| {
@@ -1237,6 +1238,35 @@ mod tests {
         server.process_system_message(refused);
         assert!(!crate::lle::netrecord::is_live(refused));
         sessions().live.remove(&id);
+    }
+
+    /// The host leaves, or an edict's last vote comes in: the game has the World and sends to every player.
+    #[test]
+    fn the_server_finds_a_players_slot_while_its_caller_edits_the_world() {
+        use ee_net::net::ffi_server::ServerServices;
+        let owner: &'static _ = Box::leak(Box::new(WorldCell::isolated()));
+        let server = GameServer(SessionId::from_raw(1).unwrap(), owner, Closing::default());
+        let player = owner.command(|world| {
+            let mut player = Box::new(ee_sim::world::Player::new());
+            player.rts.mSlot = 4;
+            let player = world.register_unplaced_player(player);
+            owner.edit_roster(
+                |roster| {
+                    roster.set_player(1, player.raw());
+                    roster.set_count(2);
+                },
+                world,
+            );
+            assert_eq!(server.player_send_to_slot(1), 0xff, "a player who has just come has no slot yet");
+            player
+        });
+        owner.command(|world| {
+            assert_eq!([0, 1, 2, 200].map(|player| server.player_send_to_slot(player)), [0xff, 4, 0xff, 0xff]);
+            super::super::records::with_player_mut(player, |player| player.rts.mSlot = 7, world);
+        });
+        assert_eq!(server.player_send_to_slot(1), 7);
+        owner.command(|world| owner.edit_roster(|roster| roster.set_player(1, 0), world));
+        assert_eq!(server.player_send_to_slot(1), 0xff);
     }
 
     /// Cancelling a join (or a restart, a load, a failed launch) deletes the session with the World held, and waits for

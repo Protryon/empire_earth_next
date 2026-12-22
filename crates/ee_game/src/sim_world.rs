@@ -933,6 +933,7 @@ impl WorldCell {
             crate::gamecpp::game_actions_cpp_host::finish_releases(world);
             self.minimap.note(world);
             self.status.note(world);
+            self.present.note(world);
             debug_assert!(
                 self.present.follows(&crate::gamecpp::records::world_rts(&world.shared)),
                 "the roster changed without its mask at {caller}"
