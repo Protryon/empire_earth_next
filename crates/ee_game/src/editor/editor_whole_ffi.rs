@@ -260,7 +260,11 @@ impl ActionHost for Host<'_> {
         })
     }
     fn random_map(&mut self, plan: &RandomMapPlan, world: &mut World) -> [f32; 3] {
-        let players: Vec<usize> = plan.players.iter().map(|&slot| player_at(&world.shared, slot)).collect();
+        let players: Vec<_> = plan
+            .players
+            .iter()
+            .map(|&slot| ee_sim::ids::PlayerHandle::from_raw(player_at(&world.shared, slot)))
+            .collect();
         let (seed, catalog) = {
             let interface = crate::gamecpp::records::user_interface();
             (interface.seed(), interface.generators.clone())

@@ -739,7 +739,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
         while i < player_count(st) {
             let pl = player_at(st, i);
             if !super::records::player_rts(pl, sim_world).mObserverMode {
-                rmap_players.push(pl);
+                rmap_players.push(ee_sim::ids::PlayerHandle::from_raw(pl));
                 if i as i32 == crate::gamecpp::records::state_record(st).mLocalPlayer {
                     local_index = (rmap_players.len() - 1) as u32;
                 }

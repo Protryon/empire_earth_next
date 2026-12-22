@@ -95,9 +95,10 @@ mod live {
         fn fill_members(&self, player: u64, ids: &[u32], slot: i64) -> crate::units::ffi::SelectedMembers {
             crate::units::ffi::Selection::Fill { player: Some(player), slot }.read(self, ids)
         }
-        type Layout<'a> = crate::formations::units::PathFormation<'a>;
-        fn path_layout<'a>(&self, formation: u64, units: &'a [u64]) -> Self::Layout<'a> {
-            crate::formations::units::PathFormation::new(self, formation, units)
+        type Layout = crate::formations::units::PathFormation;
+        fn path_layout(&self, formation: u64, units: &[u64]) -> Self::Layout {
+            use crate::formations::units::{members_of, PathFormation};
+            PathFormation::new(self, formation, members_of(units))
         }
 
         fn member_by_id(&self, id: u32) -> u64 {

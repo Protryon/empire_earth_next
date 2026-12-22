@@ -171,7 +171,7 @@ impl GroupRecords for World {
         let members = (0..ids.len() as u32).filter(|&i| slot == 0 || ids[i as usize] % 2 == 1).collect();
         crate::units::ffi::SelectedMembers::unrecorded(members)
     }
-    type Layout<'a> = TestLayout;
+    type Layout = TestLayout;
     fn path_layout(&self, _: u64, units: &[u64]) -> TestLayout {
         TestLayout(units.len(), self.slot_spacing.unwrap_or(1.))
     }

@@ -18,9 +18,9 @@ git grep -hP "$P" <commit> -- crates/ee_sim/src/astar | wc -l
 | --- | ---: | ---: | ---: | ---: |
 | `astar` | 249 | 12 | 122 | 0 |
 | `combat` | 362 | 1 | 326 | 0 |
-| `formations` | 6 | 6 | 6 | 6 |
-| `geom` | 16 | 17 | 1 | 1 |
-| `rmap` | 9 | 9 | 2 | 2 |
+| `formations` | 6 | 1 | 6 | 1 |
+| `geom` | 16 | 16 | 1 | 1 |
+| `rmap` | 9 | 1 | 2 | 1 |
 | `terrain` | 0 | 0 | 0 | 0 |
 
 The one left in `combat` is a test helper's player number. What is left in `astar` is the keys of searches and requests, which are none of these objects, and two test helpers that make a handle from a number.
@@ -33,6 +33,9 @@ The one left in `combat` is a test helper's player number. What is left in `asta
 
 3. `combat/` names units by `UnitHandle`, players by `PlayerHandle` and upgrades by `StatsHandle`. `EeCombatHandle` (a `u64` that could be any of these) is gone. An attack or heal goal used to hold the saved ids of its units in the handle fields between the load and `RepairPointers`. The ids are now in a field of their own, `saved`, and the handles are `None` until the repair. Where a missing record and a record that names no unit are two different answers (`stored_complex`, the player of `is_seen_by`), the type is `Option<Option<_>>`. The callers in `units/`, `cp/`, `scenario/`, `tech/`, `ai/` and `ee_game` convert in the call.
 
-## Next
+4. `formations/`, `geom/` and `rmap/` name units and players by their handles. A group still lists its units as `u64`, so `formations::units::members_of` turns such a list into handles: it goes when `Group::units` is typed. A path request owns its members now, instead of borrowing the group's list. The random map's players are `Option<PlayerHandle>`, up to the two callers in `ee_game` that build the list.
 
-4. `formations/`, `rmap/`, `geom/`.
+## Left for others
+
+- A formation is still named by a `u64` (`Group::formation`, 0 for none, written and read in `units/`), and a map by its handle's number.
+- `geom/graphic_store.rs` names a graphic object by a `u64` or `usize`. The model lanes own that file.
