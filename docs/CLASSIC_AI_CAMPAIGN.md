@@ -1,5 +1,15 @@
 # Classic AI campaign
 
+## Copper defense and missing miners
+
+On 745 the town spent 1,235 of its 1,241 gold when the
+miners left. [Holding both metals](CLASSIC_COPPER_GAPS.md)
+advanced Bronze by 22 minutes. On a second map a longer
+blockade made that policy costly. We also tested replacing
+soldiers from the reserve. It saved 37 land citizens across
+four early windows, then lost a town in the longer follow-up.
+Both spending rules remain experimental.
+
 ## Warships and army composition
 
 The [naval records](CLASSIC_FLEET_REQUESTS.md) distinguish a

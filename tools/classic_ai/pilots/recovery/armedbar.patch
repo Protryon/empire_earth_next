@@ -1,0 +1,14 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -444,5 +444,10 @@
+             and view.stock.iron * 4 >= (reserved.iron or 0) * 3 then
+             for _, r in ipairs({"gold", "iron"}) do
+-                if (reserved[r] or 0) > view.stock[r] and #rm.lists[r] == 0 and ((cost.gold or 0) > 0 or (cost.iron or 0) > 0) then
++                if (reserved[r] or 0) > view.stock[r] and #rm.lists[r] == 0
++                    and ((cost.gold or 0) > 0 or (cost.iron or 0) > 0) then
++                    -- Give an evacuated mine a chance to reopen. A lasting
++                    -- blockade needs the army more than the reserve.
++                    rm.first_ore_gap = rm.first_ore_gap or view.time
++                    if view.time - rm.first_ore_gap >= 60000 then return true end
+                     if (cost[r] or 0) == 0 and view.army_strength < view.threat_strength
+                         and class and R.class_of(class).category == "soldier" then
