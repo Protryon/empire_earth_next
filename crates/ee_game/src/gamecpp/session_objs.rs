@@ -249,6 +249,7 @@ struct Session {
     farms: Option<Arc<FarmTransport>>,
     net: Net,
     role: Role,
+    locks: SessionLocks,
     closing: bool,
 }
 
@@ -288,6 +289,7 @@ impl Sessions {
             world: Arc::downgrade(shared),
             net: Net { comms: Some(comms), server: None, client: None },
             role,
+            locks: SessionLocks::new(),
             closing: false,
             farms: None,
         };
@@ -391,19 +393,21 @@ pub(super) enum SessionLock {
     Attempt,
 }
 
-type SessionLocks = BTreeMap<(SessionId, SessionLock), Arc<ReentrantMutex<()>>>;
-static LOCKS: Mutex<SessionLocks> = Mutex::new(BTreeMap::new());
+type SessionLocks = BTreeMap<SessionLock, Arc<ReentrantMutex<()>>>;
 
 fn install_locks(key: SessionId, kinds: &[SessionLock]) {
+    let mut table = sessions();
+    let locks = &mut table.live.get_mut(&key).expect("new session").locks;
     for &kind in kinds {
-        let section = Arc::new(ReentrantMutex::new(()));
-        let previous = LOCKS.lock().unwrap().insert((key, kind), section);
+        let previous = locks.insert(kind, Arc::new(ReentrantMutex::new(())));
         assert!(previous.is_none());
     }
 }
 
 fn remove_locks(key: SessionId) {
-    LOCKS.lock().unwrap().retain(|&(id, _), _| id != key);
+    if let Some(session) = sessions().live.get_mut(&key) {
+        session.locks.clear();
+    }
 }
 
 pub(super) type SectionGuard = parking_lot::ArcReentrantMutexGuard<parking_lot::RawMutex, parking_lot::RawThreadId, ()>;
@@ -411,7 +415,7 @@ pub(super) type SectionGuard = parking_lot::ArcReentrantMutexGuard<parking_lot::
 pub(super) fn session_lock(key: SessionId, kind: SessionLock) -> SectionGuard {
     // Release the table before waiting. The guard retains this exact lock
     // even if a callback retires the session or replaces its transport.
-    let section = LOCKS.lock().unwrap().get(&(key, kind)).cloned().expect("session lock is live");
+    let section = sessions().live.get(&key).and_then(|s| s.locks.get(&kind).cloned()).expect("session lock is live");
     section.lock_arc()
 }
 
@@ -998,14 +1002,12 @@ mod tests {
 
     #[test]
     fn selection_locks_are_recursive_and_scoped_to_one_session() {
-        let [first, second] = [usize::MAX, usize::MAX - 1].map(|raw| SessionId::from_raw(raw).unwrap());
-        for key in [first, second] {
+        let [first, second] = [(), ()].map(|()| {
+            let (key, _) = create_session(crate::sim_world::cell(), CommsId::new(0), Role::Client(client_record()));
             install_locks(key, &[SessionLock::Fast]);
-        }
-        let weak = {
-            let locks = LOCKS.lock().unwrap();
-            Arc::downgrade(&locks[&(first, SessionLock::Fast)])
-        };
+            key
+        });
+        let weak = Arc::downgrade(&sessions().live[&first].locks[&SessionLock::Fast]);
         let outer = session_lock(first, SessionLock::Fast);
         let inner = session_lock(first, SessionLock::Fast);
         let other = session_lock(second, SessionLock::Fast);
@@ -1018,7 +1020,9 @@ mod tests {
         assert!(std::thread::spawn(move || retained.try_lock().is_some()).join().unwrap());
         assert!(weak.upgrade().is_none());
         drop(other);
-        remove_locks(second);
+        for key in [first, second] {
+            sessions().live.remove(&key);
+        }
     }
 
     #[test]
