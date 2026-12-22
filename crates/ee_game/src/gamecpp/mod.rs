@@ -459,12 +459,12 @@ pub(crate) fn set_volume_startup(spec: FileHandle) {
     let _ = spec;
 }
 
-/// Allocates a new `UWideString` handle.
+/// Registers a new empty text.
 pub(crate) fn str_new() -> P {
-    global_objects::WIDE.insert(ee_base::ustring::UWideString::new())
+    global_objects::WIDE.insert(ee_sim::wide_text::WideText::new())
 }
 
-/// Frees a `UWideString` handle allocated by `str_new`.
+/// Frees a text registered by `str_new`.
 pub(crate) fn str_free(p: P) {
     global_objects::WIDE.remove(p);
 }
@@ -995,7 +995,7 @@ pub(crate) fn ui_editor_clear_selection(sim_world: &mut ee_sim::World) {
     }
 }
 
-/// Sets a player's civilization name from a `UWideString` handle and marks it modified.
+/// Sets a player's civilization name from the text at `name` and marks it modified.
 pub(crate) fn pl_civ_set_name(pl: P, name: P, sim_world: &mut ee_sim::World) {
     let name = wstr::bytes(name);
     crate::civilization::profile::Change::Civilization(&name).apply(pl as u64, sim_world);

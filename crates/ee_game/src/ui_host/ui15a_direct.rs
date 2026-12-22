@@ -1770,12 +1770,12 @@ pub(crate) fn ug_save_error() {
 
 /// `reinterpret_cast<FSFile*>(file)->GetFile().GetLength()`.
 pub(crate) fn ug_file_name_length(file: FileHandle) -> u64 {
-    file.with(|f| f.spec().file.length() as u64)
+    file.with(|f| f.spec().file.len() as u64)
 }
 
 /// `reinterpret_cast<FSFile*>(file)->GetFile().Find(gScenarioExtension, 0)`.
 pub(crate) fn ug_file_scenario_at(file: FileHandle) -> u64 {
-    file.with(|f| ee_base::ustring::find(f.spec().file.text_bytes(), gobj::gScenarioExtension, 0) as u64)
+    file.with(|f| ee_base::ustring::find(&f.spec().file, gobj::gScenarioExtension, 0) as u64)
 }
 
 /// `SIM_RUN`.

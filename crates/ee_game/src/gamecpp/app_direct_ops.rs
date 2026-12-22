@@ -108,7 +108,7 @@ mod stubs {
 mod imp {
 
     use ee_base::fs::FileHandle;
-    use ee_base::ustring::{startup_path, UString};
+    use ee_base::ustring::startup_path;
     use ee_render::dx7::gx::RawHost;
 
     use super::super::global_objects as gobj;
@@ -124,10 +124,6 @@ mod imp {
         pub(crate) use ee_base::plat_core::message::show_message;
         pub(crate) use ee_base::plat_winit::primary_display_logical_size;
         pub(crate) use ee_render::gx::ffi::game_size;
-    }
-
-    fn startup(directory: bool) -> UString {
-        startup_path(directory)
     }
 
     /// `gGameWindow`, which these calls need made.
@@ -207,8 +203,8 @@ mod imp {
                 0
             }
             AppCmd::DataArchivePresent => {
-                let mut path = startup(false).bytes().to_vec();
-                path.extend_from_slice(startup(true).bytes());
+                let mut path = startup_path(false).to_vec();
+                path.extend_from_slice(&startup_path(true));
                 path.extend_from_slice(b"data\\data");
                 // `gU530B88`, the saved-game extension: set once to ".ssa" at start-up
                 path.extend_from_slice(b".ssa");
@@ -249,18 +245,12 @@ mod imp {
                 0
             }
             AppCmd::PrefSetRasterizerName => {
-                rast_on(0).with_name(|name| gobj::set_rasterizer_name(name.bytes()));
+                rast_on(0).with_name(|name| gobj::set_rasterizer_name(name.as_bytes()));
                 0
             }
             AppCmd::RasterizerIsPreferred => {
-                let eq = rast_on(0).with_name(|a| {
-                    let b = gobj::rasterizer_name();
-                    if a.is_allocated() && b.is_allocated() {
-                        a.bytes() == b.bytes()
-                    } else {
-                        !a.is_allocated() && !b.is_allocated()
-                    }
-                });
+                let preferred = gobj::rasterizer_name();
+                let eq = rast_on(0).with_name(|name| name.as_bytes() == preferred.bytes());
                 i64::from(eq)
             }
             AppCmd::RastActivateScreen(graphics, full, format) => {

@@ -83,6 +83,7 @@ History: what moved and why. Search here when a symbol's past matters.
 | [r6-won-the-lobby-screens.md](r6-won-the-lobby-screens.md) | R6 WON, the lobby screens |
 | [r6-won-the-rest.md](r6-won-the-rest.md) | R6 WON, the rest |
 | [scenario-editor.md](scenario-editor.md) | The scenario editor lane |
+| [strings.md](strings.md) | The ported string classes `UString` and `UWideString`, removed |
 | [ui-thread.md](ui-thread.md) | The UI thread lane (`User Interface Thread/`, `UI Events/`) |
 | [unit-classes.md](unit-classes.md) | The unit classes, data and calamities cluster (`src/Empire Earth/Units/EEUnitClass*.cpp`, Database, Tech Tree, Calamities, Scenario Manager, Map, Random Map) |
 | [vendor-audio.md](vendor-audio.md) | Lane: the vendored audio libraries replaced by Rust crates (branch rust-vendor-audio) |

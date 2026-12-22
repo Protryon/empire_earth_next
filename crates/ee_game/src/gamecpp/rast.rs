@@ -140,10 +140,10 @@ impl Rast {
     }
     /// `GetName()`: the rasterizer's name (its bytes).
     pub(crate) fn name(self) -> Vec<u8> {
-        self.with_name(|name| name.bytes().to_vec())
+        self.with_name(|name| name.as_bytes().to_vec())
     }
     /// `GetName()`, lent to `f`.
-    pub(crate) fn with_name<R>(self, f: impl FnOnce(&ee_base::ustring::UString) -> R) -> R {
+    pub(crate) fn with_name<R>(self, f: impl FnOnce(&str) -> R) -> R {
         self.with_base(|base| f(base.name()))
     }
     /// `GetScreen(screen)`: the screen.

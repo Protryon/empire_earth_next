@@ -4,19 +4,19 @@ use crate::hud::upgrade::{self, Change, Unit, UpgradeHost};
 use crate::iced_ui::hud_model::Improvement;
 use crate::ui_host::{ui14a_direct, ui15a_direct};
 use crate::ui_runtime::uit_direct;
-use ee_base::ustring::UWideString;
+use ee_base::ustring::ByteText;
 
 struct Call<'a> {
     owner: Option<&'static crate::sim_world::WorldCell>,
     improvement: &'a mut Improvement,
-    reason: UWideString,
+    reason: ByteText,
     world: &'a mut ee_sim::World,
     help: String,
 }
 
 impl<'a> Call<'a> {
     fn new(improvement: &'a mut Improvement, world: &'a mut ee_sim::World) -> Self {
-        Self { owner: None, improvement, reason: UWideString::new(), world, help: String::new() }
+        Self { owner: None, improvement, reason: ByteText::new(), world, help: String::new() }
     }
 
     fn selected(&self) -> Unit {
@@ -109,7 +109,7 @@ impl UpgradeHost for Call<'_> {
         );
     }
     fn has_reason(&mut self) -> bool {
-        self.reason.length() > 0
+        !self.reason.is_empty()
     }
     fn interval(&mut self) -> u32 {
         crate::ui_runtime::uit_lobby::refusal_interval()

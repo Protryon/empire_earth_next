@@ -99,8 +99,8 @@ fn read_tag<F: FsFile + ?Sized>(file: &mut F) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-/// `UString::Load`: a length (0 reads nothing and gives an empty string), then that many bytes up to the first NUL.
-fn read_ustring<F: FsFile + ?Sized>(file: &mut F) -> Result<Vec<u8>> {
+/// A narrow text as [`crate::ustring::load_text`] reads one, unconverted: a length (0 reads nothing and gives an empty string), then that many bytes up to the first NUL.
+fn read_name<F: FsFile + ?Sized>(file: &mut F) -> Result<Vec<u8>> {
     let length = file.read_u32()?;
     if length == 0 {
         return Ok(Vec::new());
@@ -112,7 +112,7 @@ fn read_ustring<F: FsFile + ?Sized>(file: &mut F) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-/// `UString::Tokenize("*")` on bytes: splits at `*`, skipping empty tokens.
+/// Splits at `*`, skipping empty tokens.
 pub fn tokenize_star(pattern: &[u8]) -> Vec<Vec<u8>> {
     let mut tokens = Vec::new();
     let mut start = None;
@@ -130,7 +130,7 @@ pub fn tokenize_star(pattern: &[u8]) -> Vec<Vec<u8>> {
     tokens
 }
 
-/// `UString::Find`: the first position at or after `start` where `needle` occurs, `haystack.len()` when not found.
+/// The first position at or after `start` where `needle` occurs, `haystack.len()` when not found.
 fn find_from(haystack: &[u8], needle: &[u8], start: usize) -> usize {
     if needle.len() <= haystack.len().wrapping_sub(start) {
         for i in start..=haystack.len() - needle.len() {
@@ -199,7 +199,7 @@ impl Archive {
         }
     }
 
-    /// `ComputeFATSize`: a dword plus, per file, the `UString` save size and three dwords.
+    /// `ComputeFATSize`: a dword plus, per file, the name's saved size and three dwords.
     pub fn fat_size(&self) -> u32 {
         let mut size: u32 = 4;
         for name in self.fat.keys() {
@@ -252,7 +252,7 @@ impl Archive {
     pub fn write_fat<F: FsWrite + ?Sized>(&self, file: &mut F) -> Result<()> {
         file.write_u32(self.fat_size() - 4)?;
         for (name, entry) in &self.fat {
-            // `UString::Save`: length with the terminator, then the bytes and the terminator
+            // the name: length with the terminator, then the bytes and the terminator
             let mut bytes = name.clone();
             bytes.push(0);
             file.write_u32(bytes.len() as u32)?;
@@ -271,7 +271,7 @@ impl Archive {
         let fat_size = file.read_u32()?;
         let mut position = 0u32;
         while position < fat_size {
-            let name = read_ustring(file)?;
+            let name = read_name(file)?;
             // the original's count: the name's strlen + 5 (not the stored length), then the three dwords
             position = position.wrapping_add(name.len() as u32).wrapping_add(5);
             let start = file.read_u32()? as i32;
@@ -584,7 +584,7 @@ mod tests {
     /// than one step.
     #[test]
     fn a_claimed_length_past_the_end_is_refused() {
-        for read in [read_ustring::<MemoryBuffer>, read_tag::<MemoryBuffer>] {
+        for read in [read_name::<MemoryBuffer>, read_tag::<MemoryBuffer>] {
             for length in [9u32, 0x7fff_ffff, u32::MAX] {
                 let mut data = length.to_le_bytes().to_vec();
                 data.extend(b"abc");

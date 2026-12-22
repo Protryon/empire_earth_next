@@ -294,7 +294,7 @@ impl SessHost for session_objs::Frame {
     fn load_slot(&self, slot: usize) -> LobbyPlayer {
         super::global_objects::with_lobby_options(&self.owner().expect("live session owner").shared(), |options| {
             let (fields, name) = options.lobby_slot_mut(slot);
-            LobbyPlayer { fields: *fields, name: name.bytes().to_vec() }
+            LobbyPlayer { fields: *fields, name: name.bytes_vec() }
         })
     }
     fn store_slot(&mut self, slot: usize, player: &LobbyPlayer) {

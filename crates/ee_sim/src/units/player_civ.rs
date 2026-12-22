@@ -1,7 +1,6 @@
 //! A player's civilization record (`EECivilization`, which `EEPlayer` holds as `mCivilization`; player/tech round 8).
 //! The class derives from [`EeGameCivFields`] and adds nothing: its two upgrade lists (were two
-//! `std::vector<EECivUpgrade>`) are Rust-owned arrays ([`EeCivUpgradeList`]), its name a `UWideString` handle
-//! (xtask split.rs `CPP_VALUES`: the handle's constructor and destructor run as the class's base does). The bodies
+//! `std::vector<EECivUpgrade>`) are Rust-owned arrays ([`EeCivUpgradeList`]), its name a [`WideText`]. The bodies
 //! are ee_game civilization.rs's; the lists' storage is here, freed by the class's destructor
 //! ([`ee_civ_free`]).
 
@@ -122,7 +121,7 @@ impl EeGameCivFields {
         self.mNoPointsAdded = f.read_bool()?;
         self.mUnchanged = f.read_bool()?;
         if major == 0 && minor < 0xd8 {
-            let mut old = ee_base::ustring::UString::new();
+            let mut old = ee_base::ustring::ByteText::new();
             let r = old.load(f);
             self.mName.assign_bytes(old.bytes());
             r

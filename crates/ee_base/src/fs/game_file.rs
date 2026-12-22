@@ -11,7 +11,6 @@ use bytemuck::TransparentWrapper;
 use crate::fs::error::{Error, Result};
 use crate::fs::file::{FsFile, FsWrite, TextDecoding};
 use crate::fs::spec::{FileSpec, FsFileMut, FsFileRef, MemoryFile, TempSpec};
-use crate::ustring::UString;
 
 // ---- Safe by-kind methods on FsFileRef / FsFileMut (FSFile virtual dispatch) ----
 
@@ -146,8 +145,8 @@ impl FsFileMut<'_> {
         &mut self,
         pattern: &CStr,
         out: &mut FileSpec,
-        startup_volume: &UString,
-        startup_directory: &UString,
+        startup_volume: &[u8],
+        startup_directory: &[u8],
     ) -> Result<()> {
         match self {
             FsFileMut::Mem(_) => Err(Error::Failed),

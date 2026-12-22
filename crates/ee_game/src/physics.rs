@@ -687,7 +687,7 @@ fn dump_out_of_synch(p: &EePhysicsObject, flags: u32, frame: PhysicsFrame<'_>, s
     // TempSpec starts with an empty directory, preserving the working-directory path.
     // Its destructor also closes the shared dump stream on early return.
     let mut dump = ee_base::fs::spec::TempSpec::new();
-    dump.0.file.assign_str(&name);
+    dump.0.file.assign_bytes(name.as_bytes());
     let opened = dump.0.fopen(c"w") == Ok(());
     crate::gamecpp::gameops_direct::verify(opened, 544);
     if !opened {

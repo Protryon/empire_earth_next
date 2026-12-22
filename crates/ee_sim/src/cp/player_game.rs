@@ -587,7 +587,7 @@ pub(crate) fn can_produce_in(
     (tech, class, count): (i32, i32, i32),
     check_cost: bool,
     wonder_mode: i32,
-    reason: Option<&mut ee_base::ustring::UWideString>,
+    reason: Option<&mut ee_base::ustring::ByteText>,
 ) -> bool {
     let buyer = world.player_by_handle(player).expect("computer player");
     let mut scope = pc::event_in(world, &buyer.ai_session().recording, player, cpev::CAN_PRODUCE);

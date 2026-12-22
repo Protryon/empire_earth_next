@@ -39,7 +39,7 @@ impl AcceptedImprovement {
         };
         let order = self.resolve(world)?;
         let request = ImprovementOrder { unit_type: order.ty, index: order.kind };
-        let mut reason = ee_base::ustring::UWideString::new();
+        let mut reason = ee_base::ustring::ByteText::new();
         if order.buyer != 0 && can_buy_in(world, order.buyer, request, &mut reason) {
             queue_in(world, order.buyer, request);
         } else if order.local {

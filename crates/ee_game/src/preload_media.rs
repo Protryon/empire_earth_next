@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use ee_audio::sound::conductorobj::{ConductorError, ConductorId};
 use ee_audio::sound::managerobj::{Node, SoundManagerId};
 use ee_base::fs::{FileHandle, FsFile};
-use ee_base::ustring::UString;
+use ee_base::ustring::ByteText;
 use ee_data::db_tables::media;
 use ee_data::keys::KeyIssuer;
 use ee_data::media::MediaUse;
@@ -879,7 +879,7 @@ pub fn read_new_music() -> ee_base::fs::Result<ee_data::tables::DbMusic> {
     let startup = TempSpec::startup();
     let mut file = TempSpec::new();
     // the original's "Data\Music\\" (sic: "\M" is an M)
-    directory.0.directory.append_str("DataMusic\\");
+    directory.0.directory.append_bytes(b"DataMusic\\");
     directory.0.first_file(c"New Music.txt", &mut file.0, &startup.0.volume, &startup.0.directory)?;
     file.0.fopen(c"r")?;
     let (name, reverb) = scan_new_music(&file.0.read_stream());
@@ -981,7 +981,7 @@ pub(crate) fn load_sounds(session: &ee_sim::world::game_hooks::SharedWorld, file
             true
         },
         |file, _| {
-            let mut name = UString::new();
+            let mut name = ByteText::new();
             let _ = name.load(file);
             Box::<[u8]>::from(name.bytes())
         },
@@ -998,7 +998,7 @@ pub(crate) fn load_sounds(session: &ee_sim::world::game_hooks::SharedWorld, file
 
 /// File, texture, fourteen pairs of part names, shadow model and texture.
 fn graphic_names(file: &mut dyn FsFile) -> Box<[Box<[u8]>; GRAPHIC_NAMES]> {
-    let mut name = UString::new();
+    let mut name = ByteText::new();
     let _ = name.load(file); // skipped name
     Box::new(std::array::from_fn(|_| {
         let _ = name.load(file);

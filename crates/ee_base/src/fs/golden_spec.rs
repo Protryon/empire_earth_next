@@ -12,7 +12,7 @@ use std::sync::Mutex;
 
 use crate::fs::error::{status_code, Result};
 use crate::fs::spec::*;
-use crate::ustring::UString;
+use crate::ustring::ByteText;
 
 const PATTERNS: [&str; 11] = ["*.*", "*", "*.txt", "a", "b.*", "s*", "?", "*.dat", "none*", "SUB*", "*."];
 const MODES: [&std::ffi::CStr; 6] = [c"r", c"rb", c"w", c"wb", c"a+", c"r+b"];
@@ -23,8 +23,8 @@ static LOCK: Mutex<()> = Mutex::new(());
 struct Replay {
     root_dir: String, // the root's directory part ("\...\")
     root: String,     // volume + directory
-    volume: crate::ustring::UString,
-    directory: crate::ustring::UString,
+    volume: ByteText,
+    directory: ByteText,
     slots: Vec<Option<TempSpec>>,
 }
 
@@ -44,12 +44,15 @@ fn unhex(s: &str) -> Vec<u8> {
     (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
 }
 
-fn mk(text: &[u8]) -> crate::ustring::UString {
-    crate::ustring::UString::from_bytes(text)
+fn mk(text: &[u8]) -> ByteText {
+    ByteText::from_bytes(text)
 }
 
-fn free(s: crate::ustring::UString) {
-    drop(s);
+/// A golden line without the names' buffer sizes (`256/256/256`): the original's strings had fixed buffers, the
+/// names here have none.
+fn without_capacities(line: &str) -> String {
+    let sizes = |w: &str| w.split('/').count() == 3 && w.bytes().all(|b| b == b'/' || b.is_ascii_digit());
+    line.split(' ').filter(|w| !sizes(w)).collect::<Vec<_>>().join(" ")
 }
 
 impl Replay {
@@ -107,13 +110,10 @@ impl Replay {
     fn state(&self, k: usize) -> String {
         let s = &self.slots[k].as_ref().unwrap().0;
         format!(
-            "= {} {} {} {}/{}/{} {} {} {} {} {}",
+            "= {} {} {} {} {} {} {} {}",
             self.hex(s.volume.bytes()),
             self.hex(s.directory.bytes()),
             self.hex(s.file.bytes()),
-            s.volume.capacity(),
-            s.directory.capacity(),
-            s.file.capacity(),
             s.file_access,
             s.version,
             s.is_open as i32,
@@ -202,7 +202,6 @@ impl Replay {
                         let p = mk(&self.decode(w[2]));
                         s.0.basic_init();
                         s.0.init_path(&p, &self.volume, &self.directory);
-                        free(p);
                         s
                     }
                     _ => TempSpec::clone_from(&self.slots[n(2) as usize].as_ref().unwrap().0),
@@ -428,6 +427,7 @@ fn replay(golden: &str, tag: &str) -> Result<usize, String> {
             let _ = n;
             continue;
         }
+        let line = without_capacities(line);
         let w: Vec<&str> = line.split(' ').collect();
         let mine = r.line(&w);
         let ne = LAST_NATIVE.with(|l| l.get());
@@ -444,8 +444,6 @@ fn replay(golden: &str, tag: &str) -> Result<usize, String> {
         r.drop_slot(k);
     }
     r.remove_root();
-    free(std::mem::replace(&mut r.volume, UString::unallocated()));
-    free(std::mem::replace(&mut r.directory, UString::unallocated()));
     Ok(sequences)
 }
 

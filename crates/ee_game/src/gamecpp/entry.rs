@@ -78,7 +78,7 @@ pub(crate) fn directory_checksum(mut directory: FsFileMut<'_>, pattern: &CStr) -
     let excluded = entry_excluded_name();
     let mut files = Vec::new();
     loop {
-        let name = found.0.file.as_cstr().to_bytes();
+        let name = found.0.file.bytes();
         if ee_base::plat_core::utf8::compare_folded(name, excluded.as_bytes()) != 0 {
             files.push(TempSpec::clone_from(&found.0));
         }
@@ -540,9 +540,8 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
             let _ = enter_data_root();
             crate::cp_engine::load_manifest(&session.shared.log);
             session.ai.configure_modules(crate::cp_engine::lua_modules());
-            let empty = ee_base::ustring::UString::with_capacity(0);
             let (mut volume, mut directory) = (startup_path(false), startup_path(true));
-            ee_base::fs::spec::ee_fs_initialize(&empty, &mut volume, &mut directory);
+            ee_base::fs::spec::ee_fs_initialize(b"", &mut volume, &mut directory);
             ee_base::ustring::set_startup_path(false, volume);
             ee_base::ustring::set_startup_path(true, directory);
             super::preferences::init_defaults();

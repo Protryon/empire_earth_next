@@ -93,9 +93,19 @@ pub(crate) fn build_chunks(owner: &crate::sim_world::WorldCell, sim_world: &ee_s
     list
 }
 
+/// The most bytes of player names a save's header holds.
+const PLAYER_NAMES_LENGTH: usize = 255;
+
+/// The header's player names, a space between them. A list too long for the header is cut there, inside a
+/// character if need be: saves have always held it like that.
+fn player_names_text(names: &[Vec<u8>]) -> Vec<u8> {
+    let mut text = names.join(&b' ');
+    text.truncate(PLAYER_NAMES_LENGTH);
+    text
+}
+
 /// FillSaveGameHeader: name, versions, player names, date, chunk tags, scenario media strings and game options.
 fn fill_header(name: &[u8], header: &super::persist_parts::Header, list: &[P], sim_world: &ee_sim::World) {
-    use ee_base::ustring as us;
     let players = super::message::num_players(sim_world);
     #[cfg(not(test))]
     let scenario = crate::gamecpp::records::world_fields(&sim_world.shared).mScenarioManager as P;
@@ -105,18 +115,10 @@ fn fill_header(name: &[u8], header: &super::persist_parts::Header, list: &[P], s
     let date = super::persist_text::date_text();
     header.edit(|f| {
         f.mName.assign_bytes(name);
-        f.mDescription.assign_str("No game description provided.");
+        f.mDescription.assign_bytes(b"No game description provided.");
         f.mMajorVersion = major() as u32;
         f.mMinorVersion = minor() as u32;
-        if f.mPlayerNames.is_allocated() {
-            f.mPlayerNames.assign(&us::UString::new());
-        }
-        for (k, player) in names.iter().enumerate() {
-            f.mPlayerNames.append_bytes(player);
-            if k + 1 < names.len() {
-                f.mPlayerNames.append_str(" ");
-            }
-        }
+        f.mPlayerNames.assign_bytes(&player_names_text(&names));
         f.mDate.assign_bytes(&date);
         f.mChunkTypes.clear();
         f.mChunkTypes.extend(list.iter().map(|&item| super::persistent::tag_of(item)));
@@ -385,7 +387,7 @@ fn open_save_file(file: &mut ee_base::fs::spec::FileSpec, loading: bool, name: &
     r
 }
 
-/// `&gLoadSaveErrorMessage` (Rust-owned `UWideString`: the last save/load error message).
+/// `&gLoadSaveErrorMessage` (a Rust-owned `WideText`: the last save/load error message).
 #[cfg(not(test))]
 pub(crate) fn error_message() -> P {
     static LOAD_SAVE_ERROR_MSG: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
@@ -1178,6 +1180,26 @@ fn delete_text_twin(s: &ee_base::fs::spec::FileSpec) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The saved bytes: the header was built in a fixed buffer, and saves hold what fitted.
+    #[test]
+    fn the_saved_player_names_stop_at_255_bytes() {
+        let long = |byte: &str, n: usize| byte.repeat(n).into_bytes();
+        let cut = vec![long("a", 200), long("b", 53), long("\u{e9}", 9), b"last".to_vec()];
+        let mut want = [long("a", 200), b" ".to_vec(), long("b", 53), b" ".to_vec()].concat();
+        assert_eq!(want.len(), 255);
+        assert_eq!(player_names_text(&cut), want);
+        let inside = vec![long("a", 200), long("b", 52), long("\u{e9}", 9)];
+        want.remove(253);
+        want.push(0xc3);
+        assert_eq!(player_names_text(&inside), want);
+        let exact = vec![long("a", 255), b"b".to_vec()];
+        assert_eq!(player_names_text(&exact), exact[0]);
+        assert_eq!(player_names_text(&[b"One".to_vec(), vec![], b"Two".to_vec()]), b"One  Two");
+        assert_eq!(player_names_text(&[]), b"");
+        let space = [long("a", 254), b" ".to_vec()].concat();
+        assert_eq!(player_names_text(&[long("a", 254), vec![], b"b".to_vec()]), space);
+    }
 
     #[test]
     fn save_tags_require_one_of_each_mandatory_chunk_and_allow_extensions() {

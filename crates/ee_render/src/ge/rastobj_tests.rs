@@ -56,7 +56,7 @@ fn a_rasterizer_starts_inactive_with_its_name() {
     calls();
     let r = rasterizer(0x10);
     assert_eq!((r.culling(), r.screen_id(), r.is_activated()), (2, 1, false));
-    assert_eq!(r.name().text_bytes(), b"name");
+    assert_eq!(r.name(), "name");
     drop(r);
     assert_eq!(calls(), []);
 }
