@@ -93,14 +93,20 @@ fn store_lua(store: &WorldStore, me: CpHandle, lua: LuaHost) {
     drop(edit_state(store, me, |s| s.lua.replace(lua)));
 }
 
+/// The host back to its seat after a turn.
+fn end_turn(session: &Session, store: &WorldStore, me: CpHandle, mut lua: LuaHost) {
+    if session.inputs().reload && edit_state(store, me, |s| s.park(&mut lua)) {
+        drop(lua);
+    } else {
+        store_lua(store, me, lua);
+    }
+}
+
 pub fn engine_ai_in(
     _owner: &dyn crate::world::game_hooks::GameWorld,
     me: CpHandle,
     sim_world: &crate::World,
 ) -> Vec<u8> {
-    if me.is_null() {
-        return Vec::new();
-    }
     LiveNext::existing_in(sim_world, me).map(|state| state.apply(|s| s.ai.clone())).unwrap_or_default()
 }
 
@@ -534,7 +540,7 @@ fn site_blocked(world: &crate::World, g: &Seat<'_>, s: &NextState, u: &UnitView<
         if g.is_me(&o) || o.enemy(g.me.id() as usize) != 0 {
             continue;
         }
-        let Some((px, py)) = next_host::area_hull(world, o.handle(), [x, y]) else {
+        let Some((px, py)) = next_host::area_hull(world, o.key(), [x, y]) else {
             continue;
         };
         let dx = px.wrapping_sub(x) as i64;
@@ -842,7 +848,7 @@ fn scan(world: &crate::World, g: &Seat<'_>, s: &mut NextState, now: i32) {
                 strength: if matches!(kind, SEEN_SOLDIER | SEEN_TOWER | SEEN_SHIP) { strength(&u) } else { 0 },
                 continent: if matches!(kind, SEEN_SOLDIER | SEEN_CITIZEN) {
                     crate::astar::world_view::search_terrain(world)
-                        .map_or(0, |cm| cm.unit_region_id_in(world, u.handle(), PathRegion::LandMass))
+                        .map_or(0, |cm| cm.unit_region_id_in(world, Some(u.key()), PathRegion::LandMass))
                 } else {
                     0
                 },
@@ -1282,7 +1288,7 @@ impl ViewInputs {
         let first = first.and_then(price);
         let second = second.and_then(price);
         let mut candidates = Vec::new();
-        for (c, node) in available_units(world, tr) {
+        for (c, node) in world.available_units(player, tr) {
             let Some(class) = crate::ai::names_db::class_at(world, c) else { continue };
             let Some(data) = store.node_data(node) else { continue };
             let cf = &class.unit_class().fields;
@@ -2054,8 +2060,7 @@ fn new_host(session: &Arc<Session>, seed: u64, me: CpHandle, scripts: Option<Scr
         }),
         check_memory: true,
         world: scripts.map(|s| (s.world.publication(), s.source.binding())),
-        open: scripts.map(|_| crate::ai::units_bind::ee_ai_units_open as lua_host::OpenFn),
-        open_player: scripts.map(|_| me).unwrap_or_default(),
+        open: scripts.map(|_| (crate::ai::units_bind::ee_ai_units_open as lua_host::OpenFn, me)),
     };
     LuaHost::new(config)
 }
@@ -2195,29 +2200,6 @@ fn run_orders(store: &WorldStore, session: &Session, me: CpHandle, orders: &Valu
     }
 }
 
-/// The classes `tree` can make now with the node that makes each, by class. A class's node is the one the tree has
-/// for its technology. The walk starts from the nodes: few of them pass, and a class is only looked at then.
-fn available_units(world: &crate::World, tree: crate::ids::TechTreeId) -> Vec<(i32, crate::ids::TechNodeId)> {
-    let store = world.tech();
-    let mut units = Vec::new();
-    for &epoch in store.tree_fields(tree).epochs() {
-        let nodes = store.lists(epoch).into_iter().flat_map(|lists| lists.nodes.values());
-        for &node in std::iter::once(&epoch).chain(nodes) {
-            let Some(data) = store.node_data(node).map(|d| &d.fields).filter(|d| d.mMakesUnit) else { continue };
-            if !store.is_available(node) || store.is_obsolete(node) {
-                continue;
-            }
-            let class = crate::ai::names_db::class_at(world, data.mUnitClass);
-            if class.is_some_and(|c| store.tree_get(tree, c.technology() as i32) == Some(node)) {
-                units.push((data.mUnitClass, node));
-            }
-        }
-    }
-    units.sort_by_key(|&(class, _)| class);
-    units.dedup();
-    units
-}
-
 /// Owned inputs for one strategy step. A VM can invoke arbitrary bindings
 /// during execution or destruction, so neither happens in the arena edit.
 struct StepInputs {
@@ -2305,11 +2287,11 @@ fn strategy_step(
     let ok = lua.entry(c"step", false, &value, 0, &mut orders, &mut found);
     if !ok {
         let (st, e) = last_error(&lua);
-        store_lua(store, me, lua);
+        end_turn(session, store, me, lua);
         script_error(session, store, me, "step", st, &e);
         return;
     }
-    store_lua(store, me, lua);
+    end_turn(session, store, me, lua);
     let has_shadow = edit_state(store, me, |s| s.shadow.is_some());
     trace_step(session, id, "step", &value, &orders);
     if has_shadow {
@@ -2576,7 +2558,7 @@ pub(crate) fn detach_native_strategies(world: &mut crate::World) -> Vec<super::u
     let seats: Vec<_> = world
         .players()
         .filter(|(_, seat)| seat.computer().is_some_and(|cp| cp.objects.has_strategy()))
-        .map(|(_, seat)| CpHandle::from(seat.as_handle()))
+        .map(|(_, seat)| CpHandle(seat.handle()))
         .collect();
     seats.into_iter().filter_map(|seat| Retirement::Reset.detach(seat, world)).collect()
 }
@@ -2673,7 +2655,9 @@ pub(crate) fn next_site_threat(world: &mut crate::World, me: CpHandle, [x, y]: [
             let player = PlayerView::from_world_handle(world, me.0);
             crate::world::view::WorldPublication::for_player(player).read().view().is_some()
         }
-        crate::ai::MatchRoster::Installed(_) => roster.player(slot as usize).is_some_and(|p| p.handle() == me.0),
+        crate::ai::MatchRoster::Installed(_) => {
+            roster.player(slot as usize).is_some_and(|p| p.handle() == me.0.raw_u64())
+        }
     };
     admitted && state.apply(|s| site_threat(world, s, x, y, false).0 != 0)
 }

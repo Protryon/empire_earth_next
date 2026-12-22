@@ -436,7 +436,7 @@ fn cast_holds_the_caster_before_media_and_samples_the_live_target_afterwards() {
     let start = admission.pending.expect("warp starts in simulation");
     assert!(w.take_outputs().is_none());
     let media = start.begin(&mut w).unwrap();
-    assert_eq!((media.head.links.mClass, media.player), (17, Some(w.player_handle(seat))));
+    assert_eq!((media.head.links.mClass, media.player), (17, Some(w.player_key(seat))));
     assert_eq!((w.units().holders(caster), w.units().holders(target)), (Some(2), Some(1)));
     let unit = w.units_mut().get_mut(target).unwrap();
     unit.rts.mTileX = 5;
@@ -507,7 +507,7 @@ fn sound_unload_selects_caster_before_the_consumer_can_transfer_it() {
     let first = PlayerId::new(1).unwrap();
     world.set_player(first, Box::new(Player::new()));
     world.set_player(PlayerId::new(2).unwrap(), Box::new(Player::new()));
-    let player = world.player_handle(first);
+    let player = world.player_key(first).unwrap();
     let (caster, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     world.units_mut().get_mut(caster).unwrap().rts.mPlayer = Some(first);
     let sample = Arc::new(SoundRecord::new(Default::default()));
@@ -516,13 +516,13 @@ fn sound_unload_selects_caster_before_the_consumer_can_transfer_it() {
     let class = ClassSnapshot { kind: kind::HURRICANE, unit_class: 4, sounds: [7, 0], ..Default::default() };
     (&owner as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| class.unload_assets(&owner, handle, sim_world));
-    assert_ne!(owner.store.inspect(|world| media_player(world, handle)), player);
+    assert_ne!(owner.store.inspect(|world| media_player(world, handle)), Some(player));
     assert_eq!(
         owner.events.into_inner().unwrap(),
         [
             Output::SoundMedia { handle: 7, load: false },
-            Output::UpgradeMedia(UpgradeRequest::slot(player, 4, Request::Unload)),
-            Output::UpgradeMedia(UpgradeRequest::slot(player, 4, Request::UnloadButtons))
+            Output::UpgradeMedia(UpgradeRequest::slot(player.raw_u64(), 4, Request::Unload)),
+            Output::UpgradeMedia(UpgradeRequest::slot(player.raw_u64(), 4, Request::UnloadButtons))
         ]
     );
 }
@@ -1904,4 +1904,36 @@ fn warp_stop_uses_post_observation_complex_and_commits_dead_target_immediately()
     world.units_mut().get_mut(new).unwrap().unit.mHitPoints = 0;
     assert_eq!(calamity_warp::prepare_stop(&mut world, &mut step), None);
     assert_eq!(world.active_casts.order(0).unwrap().2.mIntPlaceHolder2, -1);
+}
+
+/// The live checksum counts the id: a loaded storm must not name the unit the running one does not name.
+#[test]
+fn a_loaded_storm_names_no_target_and_a_loaded_cast_at_a_unit_does() {
+    use crate::tech::calamity_update::kind;
+    use crate::world::{Player, Unit};
+    for (kind, named) in [(kind::HURRICANE, false), (kind::VOLCANO, false), (kind::TIME_WARP, true)] {
+        let mut w = crate::World::new();
+        let seat = crate::ids::PlayerId::new(1).unwrap();
+        let mut unit = Box::new(Unit::new(true));
+        unit.rts.mPlayer = Some(seat);
+        unit.rts.mUnitID = 0x0100_0001;
+        let (key, handle) = w.units_mut().insert(unit, false);
+        let mut player = Box::new(Player::new());
+        player.buckets[1].first = handle as usize;
+        player.buckets[1].count = 1;
+        w.set_player(seat, player);
+        let class = ClassSnapshot { kind, handle: 17, ..Default::default() };
+        let mut head = Box::new(CalamityHead::empty());
+        head.fields.mHasTargetUnit = true;
+        head.fields.mTargetUnitID = 0x0100_0001;
+        let media = CastMedia { target: TargetBinding::Saved, class: &class, player: Some(None), head };
+        let cast = media.bind_target(&mut w);
+        assert!(!cast.missing_link);
+        let head = w.active_casts.head(cast.handle);
+        assert_eq!((head.links.mTargetUnit as u64, w.units().holders(key)), (handle, Some(2)));
+        assert_eq!(
+            (head.fields.mHasTargetUnit, head.fields.mTargetUnitID),
+            (true, if named { 0x0100_0001 } else { u32::MAX })
+        );
+    }
 }

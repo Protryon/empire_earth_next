@@ -197,7 +197,7 @@ impl Context<'_> {
     fn save_path(&mut self, sim_world: &mut crate::World) -> i32 {
         let goal = match crate::astar::pm::call(
             self.owner,
-            crate::astar::pm::PathCall::PathGoal { unit: self.unit },
+            crate::astar::pm::PathCall::PathGoal { unit: crate::ids::UnitHandle::from_u64(self.unit) },
             sim_world,
         ) {
             crate::astar::pm::PathReply::Goal(goal) => goal,
@@ -327,7 +327,12 @@ impl Loader for Context<'_> {
             (r.code(), pair)
         });
         if let Some([x, y]) = pending {
-            crate::astar::pm::restore_pending(self.owner, self.unit, (x, y), sim_world);
+            crate::astar::pm::restore_pending(
+                self.owner,
+                crate::ids::UnitHandle::from_u64(self.unit),
+                (x, y),
+                sim_world,
+            );
         }
         r
     }

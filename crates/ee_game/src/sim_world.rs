@@ -688,6 +688,24 @@ fn in_render_draw_pass() -> bool {
     IN_RENDER_DRAW_PASS.with(Cell::get)
 }
 
+/// A World this thread is not holding. Only [`Self::command`] lends the World, and it borrows this value mutably for
+/// as long as the edit lasts. Code that waits for a thread that needs the World itself (the physics' last tick, the
+/// network's workers, the media loader) takes a `&mut ReleasedWorld`, so calling it from inside an edit does not
+/// compile.
+pub struct ReleasedWorld<'a>(&'a WorldCell);
+
+impl<'a> ReleasedWorld<'a> {
+    pub(crate) fn new(owner: &'a WorldCell) -> Self {
+        assert!(!is_locked_on_current_thread(), "this thread still holds the World");
+        Self(owner)
+    }
+
+    #[track_caller]
+    pub(crate) fn command<R>(&mut self, edit: impl FnOnce(&mut World) -> R) -> R {
+        self.0.command(edit)
+    }
+}
+
 impl WorldCell {
     #[cfg(not(test))]
     pub(crate) fn can_pump_events(&self) -> bool {
@@ -1016,18 +1034,6 @@ impl WorldCell {
 }
 
 impl ee_sim::world::game_hooks::OutputSink for WorldCell {
-    fn scenario_header(&self, change: ee_sim::world::game_hooks::ScenarioHeader) {
-        use crate::gamecpp::records::{with_world_fields_mut, with_world_rts_mut};
-        use ee_sim::world::game_hooks::ScenarioHeader;
-        let session = self.shared();
-        match change {
-            ScenarioHeader::Cinematic(enabled) => with_world_fields_mut(&session, |f| f.mInCinematic = enabled),
-            ScenarioHeader::SavedSpeed(speed) => with_world_fields_mut(&session, |f| f.mSavedGameSpeed = speed),
-            ScenarioHeader::Speed(speed) => with_world_rts_mut(&session, |r| r.mGameSpeed = speed),
-            ScenarioHeader::Daylight(hour) => crate::gamecpp::world::set_time_of_day(hour, &session),
-        }
-    }
-
     fn deliver_in(&self, batch: ee_sim::world::game_hooks::OutputBatch<'_>, world: &mut ee_sim::World) {
         let transport = self.transport_for(batch.records());
         self.dispatch_in(PendingOutputs { outputs: batch.into_records(), transport }, world);
@@ -1079,24 +1085,6 @@ pub fn with_world_mut<R>(f: impl FnOnce(&mut World) -> R) -> R {
 mod tests {
     use super::*;
     use std::sync::{Arc, Barrier};
-
-    #[test]
-    fn scenario_header_changes_are_immediate_and_session_local() {
-        use crate::gamecpp::records::{world_fields, world_rts};
-        use ee_sim::world::game_hooks::{OutputSink, ScenarioHeader};
-        let first = WorldCell::isolated();
-        let second = WorldCell::isolated();
-        first.scenario_header(ScenarioHeader::Cinematic(true));
-        first.scenario_header(ScenarioHeader::SavedSpeed(1.5));
-        first.scenario_header(ScenarioHeader::Speed(0.5));
-        first.scenario_header(ScenarioHeader::Daylight(0.25));
-        let fields = world_fields(&first.shared());
-        assert!(fields.mInCinematic);
-        assert_eq!((fields.mSavedGameSpeed, fields.mTimeOfDay), (1.5, 0.25));
-        assert_eq!(world_rts(&first.shared()).mGameSpeed, 0.5);
-        assert!(!world_fields(&second.shared()).mInCinematic);
-        assert_eq!(world_rts(&second.shared()).mGameSpeed, 0.);
-    }
 
     #[test]
     fn renderer_and_environment_use_their_own_sessions_catalogs() {

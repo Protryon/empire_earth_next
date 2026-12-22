@@ -168,7 +168,8 @@ struct Producers(Option<UnitClassHandle>);
 impl crate::units::player::PlayerQuery for Producers {
     type Output = (i32, Vec<u32>);
     fn read(self, world: &crate::World, player: u64) -> Self::Output {
-        let technology = world.unit_classes().by_handle(self.0).map_or(0, |c| c.fields.mTechnology);
+        let class = world.unit_classes().by_handle(self.0);
+        let technology = class.map_or(0, |class| world.technology_of(world.player_by_handle(player), class));
         let classes = crate::tech::nodes::PlayerTechnology(technology)
             .read(world, player)
             .and_then(|node| world.tech().node_data(node))
@@ -218,7 +219,11 @@ impl AdaptationGrant {
                 (upgrade, name)
             }
         };
-        (crate::tech::civ_session::PreparedUpgrade::adaptation(world, self.player, upgrade), acquired)
+        (
+            crate::ids::PlayerHandle::from_u64(self.player)
+                .and_then(|player| crate::tech::civ_session::PreparedUpgrade::adaptation(world, player, upgrade)),
+            acquired,
+        )
     }
 
     /// An accepted upgrade runs effects before settlement. A refusal can
@@ -368,6 +373,8 @@ pub struct ClassSummary {
     pub(super) handle: Option<UnitClassHandle>,
     pub(super) kind: i64,
     category: i64,
+    /// its own (`World::technology_of` has a player's)
+    #[cfg(test)]
     pub(super) technology: i32,
     pub(super) wall: bool,
     tower: bool,
@@ -381,6 +388,7 @@ impl ClassSummary {
             handle: Some(class.as_handle()),
             kind: i64::from(f.mUnitType),
             category: i64::from(f.mCategory),
+            #[cfg(test)]
             technology: f.mTechnology,
             wall: f.mIsWall,
             tower: f.mIsTower,

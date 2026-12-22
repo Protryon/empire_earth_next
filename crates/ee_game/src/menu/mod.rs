@@ -14,6 +14,7 @@ pub mod chat_log;
 pub(crate) mod chat_log_ffi;
 pub mod custom_campaign;
 pub mod debug_sound;
+pub(crate) mod debug_sound_calls;
 #[cfg(not(test))]
 pub(crate) mod debug_sound_ffi;
 pub mod dialog;

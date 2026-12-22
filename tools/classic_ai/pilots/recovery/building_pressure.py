@@ -50,7 +50,7 @@ def recent(site, start, losses):
     return False
 
 
-def measure(lines, seat, end=None):
+def measure(lines, seat, end=None, *, offers=None):
     totals = Counter()
     starts, strikes, losses = {}, defaultdict(list), []
     flags = defaultdict(list)
@@ -120,6 +120,14 @@ def measure(lines, seat, end=None):
             d = game_log.kv(body)
             unit, target = int(d["worker"]), int(d["id"])
             flags[unit].append((ms, target))
+            if offers is not None:
+                key = unit, ms, target
+                if key in offers:
+                    raise ValueError(f"duplicate repair flag for {unit} at {ms}")
+                x, y = map(int, d["pos"].split(","))
+                a, b = map(int, d["from"].split(","))
+                offers[key] = dict(ms=ms, worker=unit, site=target, building=d["class"], built=d["built"],
+                                   enemy=d["enemy"], distance_squared=(a - x)**2 + (b - y)**2, death_ms=None)
             if crew_losses.wall(d["class"]):
                 walls.add((unit, ms, target))
         elif body.startswith("classic_lua build.site "):
@@ -191,6 +199,8 @@ def measure(lines, seat, end=None):
             if key in confirmed:
                 totals["after_flagged_repair"] += 1
                 totals["after_flagged_wall"] += key in walls
+                if offers is not None:
+                    offers[key]["death_ms"] = row["ms"]
             site = (row["site_before_recall"] if row["before_recall"] else row["site"]) or {}
             age = site.get("previous_hit_age_ms")
             if age is not None and age <= 10_000:
@@ -198,6 +208,8 @@ def measure(lines, seat, end=None):
             if crew_losses.wall(site.get("unit", "")):
                 totals["after_wall_repair"] += 1
 
+    if offers is not None and offers.keys() != confirmed:
+        raise ValueError("not all observed repair orders were accepted")
     keys = ("builds", "repairs", "repairs_after_hit", "lost", "enemy_lost", "unfinished",
             "unfinished_farms", "unfinished_builds", "repeat_lost", "repeat_unfinished", "repeat_support",
             "identified", "after_gather", "after_attack", "after_build", "after_repair", "recent_build",
@@ -274,12 +286,34 @@ def check_effect(watch, trial, seat, seed, first, tick):
     return effect
 
 
+def check_exempt(before, after, seat):
+    """The observer can log a repair the trial exempts. Keep every command and stock reading."""
+    def without_flags():
+        for line in before:
+            if f" p{seat} next next.print classic_lua repair.fire " in line and line.startswith("EE-AI "):
+                continue
+            yield line
+
+    for old, new in zip_longest(without_flags(), after):
+        if old != new:
+            raise ValueError(f"unexpected change on identical ticks: {old!r} vs {new!r}")
+
+
 def audit(watch, trial):
     """The observer must replay the save exactly and see the first changed decision."""
     (case, _), (changed, _) = arrivals.matched(watch, trial, observer=watch.parent.name, label=trial.parent.name)
     seat = case["seat"]
     first = next(triggers(game_log.path_lines(trial / "game.log"), seat), None)
-    tick, _ = granary_pairs.first_change(watch, trial)
+    granary_pairs.check_modules(*(territory_rows.modules(f, 3 - seat) for f in (watch, trial)), [])
+    if not first and any(name == "repair.fire" for _, name, _ in
+                         triggers(game_log.path_lines(watch / "game.log"), seat)):
+        if (watch / "ticks").read_bytes() != (trial / "ticks").read_bytes():
+            raise ValueError(f"unexplained change on {case['seed']}")
+        check_exempt(*(game_log.path_lines(f / "game.log") for f in (watch, trial)), seat)
+        granary_pairs.check_modules(*(territory_rows.modules(f, seat) for f in (watch, trial)), ["civ.lua"])
+        tick = None
+    else:
+        tick, _ = granary_pairs.first_change(watch, trial)
     effect = check_effect(watch, trial, seat, case["seed"], first, tick)
     if first:
         ms, verb, d = first
@@ -304,6 +338,15 @@ def full(games):
         end = json.loads((folder / "report.json").read_text())["game_ms"]
         for seat in (1, 2):
             yield dict(seed=seed, seat=seat, through_ms=end, **read(folder, seat, end))
+
+
+def observed(folders):
+    for folder in folders:
+        (case, _), = arrivals.matched(folder, None, observer=folder.parent.name, label=None)
+        rows = {}
+        measure(game_log.path_lines(folder / "game.log"), case["seat"], case["end_ms"], offers=rows)
+        for row in rows.values():
+            yield case | row
 
 
 def paired(scores):
@@ -333,6 +376,7 @@ if __name__ == "__main__":
     mode.add_argument("--trial", action="append", nargs=2, metavar=("LABEL", "FOLDER"))
     mode.add_argument("--scores", action="append", nargs=3, type=Path, metavar=("CSV", "CONTROL", "TRIAL"))
     mode.add_argument("--audit", action="append", nargs=2, type=Path, metavar=("OBSERVER", "TRIAL"))
+    mode.add_argument("--offers", action="append", type=Path, metavar="OBSERVER")
     args = parser.parse_args()
     if args.game:
         data = list(full(args.game))
@@ -340,6 +384,10 @@ if __name__ == "__main__":
         data = list(crew_losses.rows(args.trial, True, reader=read))
     elif args.audit:
         data = [audit(*pair) for pair in args.audit]
+    elif args.offers:
+        data = list(observed(args.offers))
+        if not data:
+            parser.error("no matching repair offers")
     else:
         data = list(paired(args.scores))
     writer = csv.DictWriter(sys.stdout, fieldnames=data[0], lineterminator="\n")

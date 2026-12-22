@@ -309,7 +309,7 @@ impl MediaRequest {
         owner: &dyn super::game_hooks::GameWorld,
         caster: Option<u64>,
         sim_world: &mut crate::World,
-    ) -> Option<u64> {
+    ) -> Option<Option<crate::ids::PlayerHandle>> {
         {
             let world = &mut *sim_world;
             let player = caster.map(|caster| crate::tech::calamity_record::media_player(world, caster));

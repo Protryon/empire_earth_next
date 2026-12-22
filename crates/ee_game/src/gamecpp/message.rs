@@ -220,8 +220,8 @@ pub(crate) fn civ_upgrades_requested(
 ) {
     use ee_sim::tech::civ_file::{RequestRules, UpgradeRequest};
     let index = get_byte(m, 1);
-    let requester = world_player(i64::from(index), sim_world) as u64;
-    let local = current(sim_world) as u64;
+    let requester = ee_sim::ids::PlayerHandle::from_raw(world_player(i64::from(index), sim_world));
+    let local = ee_sim::ids::PlayerHandle::from_raw(current(sim_world));
     let name = super::mrecord::string(m);
     let upgrades = civ_upgrades(m);
     let request = UpgradeRequest { name: &name, upgrades: &upgrades };
@@ -556,9 +556,9 @@ fn computer_ai(owner: &crate::sim_world::WorldCell, m: P, sim_world: &mut ee_sim
         res(&s, id);
         wstr::bytes(s.0)
     };
-    let civilization = crate::civilization::profile::Text::Civilization.read(player, sim_world);
+    let civilization = crate::civilization::profile::Text::Civilization.read(player.raw_u64(), sim_world);
     let player_name =
-        if civilization.is_empty() { crate::gamecpp::player_name(player as P, sim_world) } else { civilization };
+        if civilization.is_empty() { crate::gamecpp::player_name(player.raw(), sim_world) } else { civilization };
     let difficulty_name = string(i64::from(difficulty_id));
     let text = WStr::new();
     if switched {

@@ -677,7 +677,9 @@ impl<H: Host> MsgMgr<H> {
     }
 
     /// `UnregisterSlot`: the slot leaves the sent messages (an answer it owed no longer counted), the clients and
-    /// the transfers (its queued transfers closed and dropped), and its connection is reset
+    /// the transfers (its queued transfers closed and dropped), and its connection is reset. A slot is taken out once,
+    /// whoever asks first. The caller need not hold the server's tick lock: a tick being sent goes to the slots that
+    /// are left, and at most once more to the reset one, whose index the transport never gives to another client
     pub fn unregister_slot(&self, slot: u8) {
         let known = self.with_s(|s| {
             if !s.sent[0].responded.contains_key(&slot) {
@@ -691,6 +693,8 @@ impl<H: Host> MsgMgr<H> {
                 }
             }
             s.clients.remove(&slot);
+            // in the same step: a message stored next counts only the slots that are left
+            s.num_clients = s.num_clients.wrapping_sub(1);
             true
         });
         if !known {
@@ -706,7 +710,6 @@ impl<H: Host> MsgMgr<H> {
             }
             self.with_x(|x| x.xfers.remove(&slot));
         }
-        self.with_s(|s| s.num_clients = s.num_clients.wrapping_sub(1));
         self.host.reset_client_connection(slot);
     }
 

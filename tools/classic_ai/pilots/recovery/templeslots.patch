@@ -1,0 +1,8 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -618,4 +618,4 @@
+             class, count, free, n, #lists.gold, #lists.iron))
+     end
+-    return count
++    return n
+ end

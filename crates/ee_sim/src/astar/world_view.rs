@@ -12,7 +12,7 @@ use crate::astar::modifier_obj;
 use crate::astar::modifiers::{ModView, Skip};
 use crate::astar::path_goals::PathView;
 use crate::astar::search_note;
-use crate::ids::UnitId;
+use crate::ids::{GroupId, UnitHandle, UnitId};
 use crate::world::{Map, TileView, UnitView, WorldView};
 
 // ---- the C++ facts
@@ -242,12 +242,12 @@ pub(crate) fn height_level(height: f32, step: f32) -> i32 {
 }
 
 /// What the crowd cost and the step blockers read of a unit with a complex unit.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Mover {
-    pub handle: u64,
+    pub handle: UnitHandle,
     pub collidable: bool,
     pub foundation: bool,
-    pub active_group: u64,
+    pub active_group: Option<GroupId>,
     pub collision_radius: f32,
     pub command_type: u32,
     pub velocity: f32,
@@ -257,11 +257,16 @@ pub(crate) struct Mover {
 }
 
 /// One unit's part of `GetCrowdCost` for `walker` (its group and whether its class's inner sphere is small).
-pub(crate) fn crowd_step(u: &Mover, walker: u64, walker_group: u64, walker_small: bool) -> i32 {
-    if u.handle == walker || !u.collidable || u.foundation {
+pub(crate) fn crowd_step(
+    u: &Mover,
+    walker: Option<UnitHandle>,
+    walker_group: Option<GroupId>,
+    walker_small: bool,
+) -> i32 {
+    if Some(u.handle) == walker || !u.collidable || u.foundation {
         return 0;
     }
-    if u.active_group != 0 && u.active_group == walker_group && u.collision_radius < FULL {
+    if u.active_group.is_some() && u.active_group == walker_group && u.collision_radius < FULL {
         return 0;
     }
     if u.command_type != ACTION_IDLE && u.command_type != ACTION_ATTACK_ENEMY_UNIT {
@@ -279,25 +284,25 @@ fn submerged(category: u64) -> bool {
 }
 
 /// `EEAStarIsSeaBlocker` (the walker's handle, group and category).
-pub(crate) fn sea_blocker(u: &Mover, walker: u64, walker_group: u64, walker_category: u64) -> bool {
+pub(crate) fn sea_blocker(u: &Mover, walker: UnitHandle, walker_group: Option<GroupId>, walker_category: u64) -> bool {
     if u.velocity != 0.0 || u.handle == walker {
         return false;
     }
     if u.domains & MOVEMENT_SEA == 0 || !u.collidable {
         return false;
     }
-    (u.active_group == 0
+    (u.active_group.is_none()
         || u.active_group != walker_group
         || (u.category == CATEGORY_NAVAL_BUILDING && u.air_traffic_type != 0))
         && submerged(u.category) == submerged(walker_category)
 }
 
 /// `EEAStarIsLandBlocker` (the space walkers' step blocker).
-pub(crate) fn land_blocker(u: &Mover, walker: u64, walker_group: u64) -> bool {
+pub(crate) fn land_blocker(u: &Mover, walker: UnitHandle, walker_group: Option<GroupId>) -> bool {
     if u.velocity != 0.0 || u.handle == walker {
         return false;
     }
-    u.domains & MOVEMENT_SPACE != 0 && u.collidable && (u.active_group == 0 || u.active_group != walker_group)
+    u.domains & MOVEMENT_SPACE != 0 && u.collidable && (u.active_group.is_none() || u.active_group != walker_group)
 }
 
 // ---- the reads
@@ -439,11 +444,6 @@ pub(crate) fn write_world<R>(f: impl FnOnce(&mut crate::World) -> R) -> R {
     crate::scenario::world_views::write_world(f)
 }
 
-/// Resolves a unit handle to its typed [`crate::ids::UnitId`] against `w`.
-pub(crate) fn unit_id_in(w: &crate::World, handle: u64) -> Option<crate::ids::UnitId> {
-    crate::scenario::world_views::unit_id_in(w, handle)
-}
-
 impl<'a> SearchView<'a> {
     fn unit(&self, walker: Option<UnitId>) -> Option<&'a crate::world::Unit> {
         self.world.units().get(walker?)
@@ -454,8 +454,8 @@ impl<'a> SearchView<'a> {
     }
 
     /// The walker as the movers and the units' passability test name it.
-    fn walker_handle(&self, walker: Option<UnitId>) -> u64 {
-        self.world.units().handle_of_opt(walker)
+    fn walker_handle(&self, walker: Option<UnitId>) -> Option<UnitHandle> {
+        self.world.units().key_of(walker?)
     }
 }
 
@@ -499,10 +499,10 @@ fn mover(world: &crate::World, u: &UnitView<'_>) -> Mover {
     let f = c.map(|c| &c.unit_class().fields);
     let complex = u.complex_fields();
     Mover {
-        handle: u.handle(),
+        handle: u.key(),
         collidable: f.is_some_and(|f| f.mIsCollidable),
         foundation: foundation(u),
-        active_group: u.active_group_handle(),
+        active_group: complex.mActiveGroup,
         collision_radius: complex.mCollisionRadius,
         command_type: u.command_type(),
         velocity: complex.mVelocity,
@@ -660,7 +660,7 @@ impl ModView for SearchView<'_> {
             return true;
         }
         let world = self.world;
-        let other = self.walker_handle(walker);
+        let other = UnitHandle::opt_u64(self.walker_handle(walker));
         let a = self.selected_map.and_then(|m| m.tile(i64::from(x), i64::from(y))).is_none_or(|tile| {
             let tile = TileView::from_tile(tile);
             let mut occupants = tile.units_in(world).flatten().filter_map(|u| {
@@ -690,7 +690,7 @@ impl ModView for SearchView<'_> {
     fn step_blocker(&mut self, walker: Option<UnitId>, sea: bool, x: i32, y: i32) -> bool {
         let world = self.world;
         let Some(w) = self.walker(walker) else { return false };
-        let (handle, group) = (w.handle(), w.active_group_handle());
+        let (handle, group) = (w.key(), w.complex_fields().mActiveGroup);
         let category = w.class_in(world).map_or(0, |c| c.category());
         tile_movers(world, self, x, y).any(|m| {
             if sea {
@@ -731,8 +731,8 @@ impl ModView for SearchView<'_> {
     fn is_alone(&mut self, walker: Option<UnitId>) -> bool {
         let world = self.world;
         let Some(w) = self.walker(walker) else { return true };
-        let g = w.active_group_handle();
-        g == 0 || world.groups().get_raw(g).is_none_or(|g| g.units.len() <= 1)
+        let group = w.complex_fields().mActiveGroup.and_then(|id| world.groups().get(id));
+        group.is_none_or(|g| g.units.len() <= 1)
     }
 
     fn water_state(&mut self, walker: Option<UnitId>) -> i32 {
@@ -762,9 +762,9 @@ impl PathView for SearchView<'_> {
             return 0;
         }
         let world = self.world;
-        let (group, small, id) = self
-            .walker(walker)
-            .map_or((0, false, 0), |w| (w.active_group_handle(), walker_sphere(world, &w) < FULL, w.id() as i32));
+        let (group, small, id) = self.walker(walker).map_or((None, false, 0), |w| {
+            (w.complex_fields().mActiveGroup, walker_sphere(world, &w) < FULL, w.id() as i32)
+        });
         let handle = self.walker_handle(walker);
         let cost = tile_movers(world, self, x, y)
             .fold(0i32, |total, m| total.wrapping_add(crowd_step(&m, handle, group, small)));

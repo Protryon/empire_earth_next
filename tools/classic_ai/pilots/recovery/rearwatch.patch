@@ -1,0 +1,16 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -591,9 +591,9 @@
+ end
+
+--- An empty metal crew can open Bronze savings in Copper. Pay
+--- for an immediate Temple recruit, but leave the queue behind
+--- it unpaid until we can afford it out of surplus.
++-- Keep land defence available while a metal is short.
++-- Only pay for additional Temple and warship orders out of surplus.
+ local function temple_limit(view, memory, class, count, units)
+-    if view.era ~= ERA.copper or (class ~= "priest" and class ~= "prophet" and class ~= "emissary")
++    if view.era ~= ERA.copper or (class ~= "priest" and class ~= "prophet" and class ~= "emissary"
++        and R.class_of(class).category ~= "ship")
+         or not memory.civ or not memory.civ.advancing or not memory.t.personality.claim_needed
+         or memory.t.island or memory.t.planets or memory.t.deathmatch then return count end

@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::PlayerHandle;
 
 fn rect(left: i32, top: i32, right: i32, bottom: i32) -> EeCpRect {
     EeCpRect { left, top, right, bottom }
@@ -60,16 +61,16 @@ fn sums_clip_the_start_corner_only_for_the_others_and_the_enemies() {
 fn the_enemies_are_the_other_players_at_war_from_slot_one_unless_asked() {
     // slots: 0 nature (id 0), 1 me (id 1), 2 at war (id 2), 3 an ally (id 3), 4 empty
     let slot = |i: usize| match i {
-        0..=3 => Some((0x1000 + i as u64, i as u32)),
+        0..=3 => Some((PlayerHandle::fixture(0x1000 + i), i as u32)),
         _ => None,
     };
     let war = |id: u32| id == 0 || id == 2;
-    assert_eq!(enemy_indices(5, false, Some(0x1001), slot, war), Some(vec![2]));
-    assert_eq!(enemy_indices(5, true, Some(0x1001), slot, war), Some(vec![0, 2]));
+    assert_eq!(enemy_indices(5, false, Some(PlayerHandle::fixture(0x1001)), slot, war), Some(vec![2]));
+    assert_eq!(enemy_indices(5, true, Some(PlayerHandle::fixture(0x1001)), slot, war), Some(vec![0, 2]));
     // me at war with myself counts nothing
-    assert_eq!(enemy_indices(5, true, Some(0x1002), slot, |_| true), Some(vec![0, 1, 3]));
+    assert_eq!(enemy_indices(5, true, Some(PlayerHandle::fixture(0x1002)), slot, |_| true), Some(vec![0, 1, 3]));
     // the table's players bound the loop
-    assert_eq!(enemy_indices(2, true, Some(0x1001), slot, war), Some(vec![0]));
+    assert_eq!(enemy_indices(2, true, Some(PlayerHandle::fixture(0x1001)), slot, war), Some(vec![0]));
     assert_eq!(enemy_indices(5, true, None, slot, war), None);
 }
 

@@ -1,6 +1,7 @@
 //! The placement's unit tests over a fake world ([`Fake`]: land tiles, units, one continent, the threats and area
 //! effects a test sets), shared with `resource_center_tests`.
 
+use crate::ids::PlayerHandle;
 use std::collections::BTreeSet;
 
 use super::place_host::{
@@ -115,8 +116,8 @@ impl PlaceHost for Fake {
     fn player_id(&mut self) -> u32 {
         1
     }
-    fn player_handle(&mut self) -> u64 {
-        0x77
+    fn player_handle(&mut self) -> PlayerHandle {
+        PlayerHandle::fixture(0x77)
     }
     fn layout(&mut self) -> Layout {
         Layout {
@@ -506,7 +507,7 @@ fn can_build_at_open_land_and_border() {
 #[test]
 fn town_center_and_units_near() {
     let mut h = Fake::default();
-    let mut place = EeCpPlacementObj::new(42);
+    let mut place = EeCpPlacementObj::new(PlayerHandle::fixture(42));
     let house = h.add(CP_TYPE_HOUSE, [3, 3], true);
     h.units[house as usize - 1].land_building = 1;
     place.unit_added(h.unit(house), Some(0));
@@ -664,7 +665,7 @@ fn airport_end_and_wonder_rings() {
 #[test]
 fn placement_snapshots_survive_arrival_restore_and_reset() {
     use std::sync::Arc;
-    let mut current = Arc::new(EeCpPlacementObj::new(42));
+    let mut current = Arc::new(EeCpPlacementObj::new(PlayerHandle::fixture(42)));
     let unit = EeCpUnitInfo { has_class: 1, hit_points: 1, unit_type: 12, tile: [8, 9], ..Default::default() };
     Arc::make_mut(&mut current).unit_added(unit, Some(WATER));
     Arc::make_mut(&mut current).unit_added(unit, Some(0));
@@ -693,9 +694,9 @@ fn placement_snapshots_survive_arrival_restore_and_reset() {
 #[test]
 fn placement_object_layout() {
     use super::placement::EeCpPlacementObj;
-    let obj = EeCpPlacementObj::new(42);
+    let obj = EeCpPlacementObj::new(PlayerHandle::fixture(42));
     assert_eq!(obj.town_tile(), [CP_NO_TILE, CP_NO_TILE]);
-    assert_eq!(obj.player, 42);
+    assert_eq!(obj.player, PlayerHandle::fixture(42));
 }
 
 #[test]

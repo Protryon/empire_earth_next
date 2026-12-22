@@ -1,0 +1,51 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -899,4 +899,34 @@
+ -- EECPRMFleeRaids: recall gatherers for 30 s. Older saves and ordinary
+ -- raids use the original eight tiles. Local recalls use four.
++-- A recall to a raided town can leave workers in the same danger
++-- zone when they next get a job. Try another defended point at home.
++local function home_refuge(view, memory)
++    if not targeted_retreat(memory) then return end
++    local x, y = view.town_x, view.town_y
++    local hit = false
++    for _, z in ipairs(memory.rm.danger) do
++        if R.d2(z.x, z.y, x, y) <= (z.flee_radius2 or FLEE_RANGE * FLEE_RANGE) then
++            hit = true
++            break
++        end
++    end
++    if not hit then return end
++    local town = {x = x, y = y}
++    local function safe(u)
++        return not R.danger_at(memory, u.x, u.y) and ai.reach(x, y, u.x, u.y)
++            and not R.tower_risk(memory, town, u, true)
++            and #ai.seen{enemy = true, armed = true, near = {u.x, u.y, FLEE_RANGE}, limit = 1} == 0
++    end
++    local n = 0
++    for _, id in ipairs(ai.units{category = "building", built = true, near = {x, y, 2 * HOME_RANGE}}) do
++        local u = ai.unit(id)
++        if u and (u.hp or 0) > 0 and (u.attack or 0) > 0 and u.type:find("tower") then
++            if safe(u) then return u, "tower" end
++            n = n + 1
++            if n == 6 then break end
++        end
++    end
++end
++
+ function M.flee(view, memory)
+     end_pursuit(view, memory)
+@@ -981,5 +1011,12 @@
+     end
+     if #run > 0 then
+-        retreat(memory, run, view.town_x, view.town_y, view.time, "danger",
++        local hx, hy = view.town_x, view.town_y
++        local post, kind = home_refuge(view, memory)
++        if post then
++            print(string.format("classic_lua flee.refuge n=%d from=%d,%d to=%d,%d via=%s",
++                #run, hx, hy, post.x, post.y, kind))
++            hx, hy = post.x, post.y
++        end
++        retreat(memory, run, hx, hy, view.time, "danger",
+             string.format("classic_lua flee n=%d zones=%d", #run, #rm.danger))
+     end

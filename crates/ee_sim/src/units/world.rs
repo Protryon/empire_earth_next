@@ -559,7 +559,11 @@ impl crate::units::step::UnitStep<'_> {
             .and_then(|u| u.class_in(self.world))
             .is_some_and(|c| c.tree());
         if tree {
-            crate::astar::cm_world::Regrowth::begin(self.world, resource, self.handle)
+            crate::astar::cm_world::Regrowth::begin(
+                self.world,
+                crate::ids::UnitHandle::from_u64(resource),
+                crate::ids::UnitHandle::from_u64(self.handle),
+            )
         } else {
             None
         }
@@ -612,7 +616,7 @@ impl GatherStep {
                 step.gather_timer(resource, GatherCycle::Begin);
                 return None;
             }
-            Self::Created(tree, handle) => tree.created(step.world, handle),
+            Self::Created(tree, handle) => tree.created(step.world, crate::ids::UnitHandle::from_u64(handle)),
             Self::Credit => {
                 let change = step.credit_gatherer(resource);
                 if let Some((link, last)) = PendingLink::begin(UnitStep::for_tick(step.world, unit), change) {

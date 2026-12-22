@@ -36,6 +36,19 @@ fn player_view(p: &FakePlayer) -> PlayerView<'_> {
     PlayerView::from_player(&p.head)
 }
 
+impl FakeWorld {
+    /// Publish a copy of this header in `world`, as the header of its session.
+    pub(crate) fn publish_in(&self, world: &mut crate::World) -> crate::world::Header {
+        crate::world::game_hooks::GameSession::publish(world, WorldView::fixture(self).fixture_records());
+        world.published().unwrap()
+    }
+
+    /// Publish a copy of this header in the thread's test World.
+    pub(crate) fn publish_installed(&self) -> crate::world::Header {
+        crate::world::game_hooks::with_world_mut(|world| self.publish_in(world))
+    }
+}
+
 /// A small world: player 1 with an EEUnit (a tree) and a complex unit carrying cargo, a 2 x 2 map with one tile
 /// missing; the units and the player live in the installed world.
 pub(crate) struct Fixture {
@@ -868,9 +881,9 @@ fn ai_reads_follow_the_staged_and_installed_player_across_owners() {
     second.published_rts = Some(WorldView::fixture(&b).fixture_records());
     let handle = first.register_unplaced_player(Box::new(crate::world::Player::new_computer()));
     let player = crate::ai::CpHandle::resolve(&first, handle).unwrap();
-    assert_eq!(player.player_handle(), handle);
+    assert_eq!(player.player_handle().raw_u64(), handle);
     assert!(crate::ai::CpHandle::resolve(&second, handle).is_none());
-    assert!(crate::ai::CpHandle::resolve(&first, 0).is_none());
+    assert!(crate::ai::CpHandle::resolve(&first, None).is_none());
     let plain = first.register_unplaced_player(Box::new(crate::world::Player::new()));
     assert!(crate::ai::CpHandle::resolve(&first, plain).is_none());
     let read = |world: &crate::World, cp: crate::ai::CpHandle| {
@@ -889,7 +902,7 @@ fn ai_reads_follow_the_staged_and_installed_player_across_owners() {
     second.set_player(slot, first.take_player(slot).unwrap());
     assert_eq!(read(&second, player), Some(8));
     assert_eq!(read(&first, player), None);
-    assert_eq!(read(&first, crate::ai::CpHandle::default()), None);
+    assert_eq!(read(&first, crate::ai::CpHandle(crate::ids::PlayerHandle::fixture(0xdead_beef))), None);
 }
 
 #[test]

@@ -172,6 +172,12 @@ end
 -- [priority.c] the memory of the step under way, for the list's refusals (prio_refuses: a town's building is a
 -- building like any other; towns.c tn_run asks it before each project)
 local prio_memory = nil
+
+-- a loaded game: the list's memory before the towns' first step
+function M.bind(memory)
+    prio_memory = memory
+end
+
 local function can_pay(view, type)
     local c = V.cost(view, type)
     if c == nil then

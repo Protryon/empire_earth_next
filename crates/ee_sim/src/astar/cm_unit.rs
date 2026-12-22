@@ -28,6 +28,7 @@ pub struct Reach {
 
 use crate::astar::cm_query::PathRegion;
 use crate::astar::continent_grid::TilePoint;
+use crate::ids::UnitHandle;
 use crate::units::rec::order_terrain;
 
 /// Only assigning a missing planet or recording a footprint requires
@@ -35,8 +36,8 @@ use crate::units::rec::order_terrain;
 #[derive(Debug, PartialEq, Eq)]
 enum ReachDecision {
     Done(bool),
-    AssignPlanet(u64),
-    Footprint { unit: u64, kind: PathRegion },
+    AssignPlanet(Option<UnitHandle>),
+    Footprint { unit: Option<UnitHandle>, kind: PathRegion },
 }
 
 fn region_at(world: &crate::World, (x, y): (i32, i32), kind: PathRegion) -> u16 {
@@ -59,7 +60,7 @@ struct ReachInput {
     id: u32,
     reach: Reach,
     tile: (i32, i32),
-    complex: u64,
+    complex: Option<UnitHandle>,
     complex_tile: (i32, i32),
     planet: u16,
     space_map: bool,
@@ -102,7 +103,7 @@ impl ReachInput {
         Done(region_matches(world, id, to, PathRegion::Surface))
     }
 
-    fn read(world: &crate::World, unit: u64) -> Option<Self> {
+    fn read(world: &crate::World, unit: Option<UnitHandle>) -> Option<Self> {
         let u = crate::world::UnitView::from_world_handle(world, unit)?;
         let class = u.class_in(world);
         let complex = u.complex_unit_in(world);
@@ -127,7 +128,7 @@ impl ReachInput {
             id: u.id(),
             reach,
             tile: tile(u),
-            complex: complex.map_or(0, |c| c.handle()),
+            complex: complex.map(|c| c.key()),
             complex_tile: complex.map_or((0, 0), tile),
             planet: complex.filter(|c| c.is_complex()).map_or(0, |c| c.complex_fields().mPlanetID),
             space_map: world.map().is_some_and(|m| m.terrain.is_space_map()),
@@ -135,7 +136,7 @@ impl ReachInput {
     }
 }
 
-fn connection_flags(world: &crate::World, unit: u64) -> (i64, i32) {
+fn connection_flags(world: &crate::World, unit: Option<UnitHandle>) -> (i64, i32) {
     let Some(u) = crate::world::UnitView::from_world_handle(world, unit) else { return (-1, 0) };
     let flags = u.class_in(world).map_or(0, |c| {
         crate::units::cls_answers::passable_flags(
@@ -147,7 +148,7 @@ fn connection_flags(world: &crate::World, unit: u64) -> (i64, i32) {
 }
 
 /// `AreConnectedForUnit` with the unit's passable flags and its CNTQ record.
-pub(crate) fn connected_for_unit_in(world: &crate::World, unit: u64, first: u64, second: u64) -> bool {
+pub(crate) fn connected_for_unit_in(world: &crate::World, unit: Option<UnitHandle>, first: u64, second: u64) -> bool {
     use super::cm_capture::{Kind, Query};
     let (id, flags) = connection_flags(world, unit);
     let mut q = Query::in_world(world, Kind::ConnectedForUnit);
@@ -195,7 +196,7 @@ fn footprint_matches(world: &crate::World, tiles: &[[i32; 2]], to: (i32, i32), k
     id != 0 && id == grid.region(to, kind)
 }
 
-fn assign_and_check(world: &mut crate::World, unit: u64, to: (i32, i32)) -> bool {
+fn assign_and_check(world: &mut crate::World, unit: Option<UnitHandle>, to: (i32, i32)) -> bool {
     let planet = world
         .units()
         .id_of_handle(unit)
@@ -327,7 +328,7 @@ mod game {
     use crate::world::{game_hooks::GameWorld, UnitView};
 
     /// End the outer CNTQ only after any footprint and planet edits finish.
-    pub(crate) fn can_get_to_in(world: &mut crate::World, unit: u64, to: (i32, i32)) -> bool {
+    pub(crate) fn can_get_to_in(world: &mut crate::World, unit: Option<UnitHandle>, to: (i32, i32)) -> bool {
         let input = ReachInput::read(world, unit).expect("a live unit");
         let mut query = Query::in_world(world, Kind::CanGetTo);
         query.i(i64::from(input.id));
@@ -338,7 +339,7 @@ mod game {
             ReachDecision::Footprint { unit, kind } => {
                 let mut tiles = Vec::new();
                 // Commit UUTL before the nested region queries.
-                drop(footprint_note(world, unit, &mut tiles));
+                drop(footprint_note(world, UnitHandle::opt_u64(unit), &mut tiles));
                 footprint_matches(world, &tiles, to, kind)
             }
         };
@@ -347,7 +348,7 @@ mod game {
     }
 
     /// `CanGetTo(unit, x, y)` with its CNTQ record.
-    pub fn can_get_to_unit(world: &mut crate::World, unit: u64, x: i32, y: i32) -> bool {
+    pub fn can_get_to_unit(world: &mut crate::World, unit: Option<UnitHandle>, x: i32, y: i32) -> bool {
         can_get_to_in(world, unit, (x, y))
     }
 
@@ -360,7 +361,7 @@ mod game {
     /// `unit` a live complex unit.
     pub fn update_wall_unit(
         owner: &dyn crate::world::game_hooks::GameWorld,
-        unit: u64,
+        unit: Option<UnitHandle>,
         now: bool,
         sim_world: &mut crate::World,
     ) {
@@ -369,14 +370,14 @@ mod game {
 
     pub(crate) fn update_wall(
         owner: &dyn GameWorld,
-        unit: u64,
+        unit: Option<UnitHandle>,
         request: crate::units::player_units::WallUpdate,
         sim_world: &mut crate::World,
     ) {
         schedule_wall(
             owner,
             |world| {
-                let now = request.timing(world, unit)?;
+                let now = request.timing(world, UnitHandle::opt_u64(unit))?;
                 let u = UnitView::from_world_handle(world, unit);
                 let id = u.as_ref().map_or(-1, |u| i64::from(u.id()));
                 let ready = world.map().is_some()
@@ -398,7 +399,7 @@ mod game {
                     return Some((q, None));
                 }
                 let mut tiles = Vec::new();
-                let note = footprint_note(world, unit, &mut tiles);
+                let note = footprint_note(world, UnitHandle::opt_u64(unit), &mut tiles);
                 let points: Vec<_> =
                     tiles.into_iter().map(|[x, y]| crate::astar::hull::EeHullPoint::new(x, y)).collect();
                 drop(note);

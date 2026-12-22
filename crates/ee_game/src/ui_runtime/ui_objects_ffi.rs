@@ -142,12 +142,6 @@ pub(crate) fn ui_message(
         }
         EE_SCREENS_UI_OP_MAIN_FORM => ui_objects::main_game_word() as i64,
         EE_SCREENS_UI_OP_EDITOR_FORM => ui_objects::editor_word() as i64,
-        EE_SCREENS_UI_OP_SET_UPDATING => {
-            if let Some(rec) = UI.matching(owner) {
-                rec.mIsUpdating.store(a as u8, Ordering::Release);
-            }
-            0
-        }
         EE_SCREENS_UI_OP_SET_QUITTING => {
             if let Some(rec) = UI.matching(owner) {
                 rec.mIsQuitting.store(true, Ordering::Release);
@@ -174,12 +168,6 @@ pub(crate) fn ui_message(
             game.post_load(false, false);
             0
         }
-        EE_SCREENS_UI_OP_LOAD_SAVED_GAME => {
-            if let Some(file) = owner.take_saved_game() {
-                load_saved_game(game, ee_base::fs::FileHandle::own(file), sim_world);
-            }
-            0
-        }
         EE_SCREENS_UI_OP_SAVE_AND_TEST => {
             save_and_test_scenario(game, sim_world);
             0
@@ -188,24 +176,8 @@ pub(crate) fn ui_message(
             test_scenario(game, sim_world);
             0
         }
-        EE_SCREENS_UI_OP_CLOSE_EDITOR => {
-            close_scenario_editor(game, sim_world);
-            0
-        }
-        EE_SCREENS_UI_OP_ENTER_EDITOR => {
-            enter_editor_request(game, a != 0, sim_world);
-            0
-        }
-        EE_SCREENS_UI_OP_CANCEL_GAME => {
-            cancel_game(game, sim_world);
-            0
-        }
         EE_SCREENS_UI_OP_LOAD_FROM_EDITOR => {
             start_loading_from_editor(game, sim_world);
-            0
-        }
-        EE_SCREENS_UI_OP_RESTART => {
-            restart_game(game, sim_world);
             0
         }
         EE_SCREENS_UI_OP_CIV_BUILDER => {
@@ -239,27 +211,6 @@ pub(crate) fn ui_message(
                 2 => lobby::ee_screens_lobby_show_transfer_progress(b as u8, c as u8, sim_world),
                 _ => lobby::ee_screens_lobby_update_form(sim_world),
             }
-            0
-        }
-        _ => return None,
-    })
-}
-
-/// The window events' ops (`ee_screenscpp_ui_event`, `EE_SCREENS_UI_EV_*`) on the UI object and the manager;
-/// None for the C++'s.
-pub(crate) fn ui_event(op: u32, a: i64) -> Option<i64> {
-    use crate::ui_runtime::ui_thread::*;
-    Some(match op {
-        EE_SCREENS_UI_EV_HAS if a == EE_SCREENS_UI_GLOBAL_USER_INTERFACE => ui_objects::ui().is_some() as i64,
-        EE_SCREENS_UI_EV_QUITTING => ui_objects::ui().is_some_and(|u| u.mIsQuitting.load(Ordering::Acquire)) as i64,
-        EE_SCREENS_UI_EV_POST_QUIT => {
-            if let Some(u) = ui_objects::ui() {
-                UiSignal::ThreadQuit.post_to(&u);
-            }
-            0
-        }
-        EE_SCREENS_UI_EV_SLEEP => {
-            ee_base::plat_core::time::sleep(1);
             0
         }
         _ => return None,

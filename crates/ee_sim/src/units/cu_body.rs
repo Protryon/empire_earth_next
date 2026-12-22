@@ -1947,7 +1947,8 @@ impl Completion {
                                     super::atc::add_airport_in(step.world, control, airport);
                                 }
                             }
-                            crate::cp::player_game::computer_context(step.world, player)
+                            crate::ids::PlayerHandle::from_u64(player)
+                                .and_then(|p| crate::cp::player_game::computer_context(step.world, p))
                         };
                         return PartAction::Notify {
                             player,

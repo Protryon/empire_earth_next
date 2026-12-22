@@ -190,7 +190,7 @@ impl AreaMap for Geography<'_, '_> {
 pub struct AreaCache<'a, 'view> {
     continents: Option<&'view crate::astar::cm::EeAStarCmRecord>,
     world: &'a mut crate::World,
-    view: Option<crate::world::WorldView<'view>>,
+    header: Option<crate::world::view::Header>,
     id: crate::ids::ScenarioElementId,
 }
 
@@ -216,18 +216,19 @@ impl<'a> AreaCache<'a, 'a> {
 impl<'a, 'view> AreaCache<'a, 'view> {
     pub(super) fn new(
         world: &'a mut crate::World,
-        view: Option<crate::world::WorldView<'view>>,
+        header: Option<crate::world::view::Header>,
         id: crate::ids::ScenarioElementId,
         continents: Option<&'view crate::astar::cm::EeAStarCmRecord>,
     ) -> Self {
-        Self { world, view, id, continents }
+        Self { world, header, id, continents }
+    }
+
+    fn view(&self) -> Option<crate::world::WorldView<'_>> {
+        self.header.map(|header| header.of(self.world))
     }
 
     fn geography(&self) -> Geography<'_, '_> {
-        let view = match self.view {
-            Some(view) => Some(view),
-            None => crate::world::WorldView::header_of(self.world),
-        };
+        let view = self.view().or_else(|| crate::world::WorldView::header_of(self.world));
         Geography { continents: self.continents, ..Geography::new(self.world, view) }
     }
 
@@ -302,7 +303,7 @@ impl<'a, 'view> AreaCache<'a, 'view> {
         result: super::sm_capture::AreaResult,
     ) -> Option<crate::app::capture_record::Record> {
         let lists =
-            super::store::ScenarioLists::new(self.world.scenario(), super::world_views::published_manager(self.view));
+            super::store::ScenarioLists::new(self.world.scenario(), super::world_views::published_manager(self.view()));
         super::sm_capture::area(scope, &lists, self.id, result)
     }
 }

@@ -19,6 +19,30 @@ pub struct EeRtsMouseFields {
     pub desktop_height: u32,
     pub desktop_width: u32,
     pub signals: Arc<MouseSignals>,
+    /// The smallest raw moves seen, written under the mouse's input lock.
+    smallest: Smallest,
+}
+
+struct Smallest {
+    x: AtomicI32,
+    y: AtomicI32,
+}
+
+impl Default for Smallest {
+    fn default() -> Self {
+        let start = SmallestMove::default();
+        Self { x: start.x.into(), y: start.y.into() }
+    }
+}
+
+impl Smallest {
+    fn get(&self) -> SmallestMove {
+        SmallestMove { x: self.x.load(Ordering::Relaxed), y: self.y.load(Ordering::Relaxed) }
+    }
+    fn set(&self, smallest: SmallestMove) {
+        self.x.store(smallest.x, Ordering::Relaxed);
+        self.y.store(smallest.y, Ordering::Relaxed);
+    }
 }
 
 /// The live mouse's cursor state (its owner's, `ge_direct::live_mouse`): None before the mouse is made and after it
@@ -87,16 +111,13 @@ pub fn pointer_file(index: u32) -> Option<&'static str> {
     POINTER_FILES.get(index).or_else(|| EXTRA_POINTER_FILES.get(index.checked_sub(POINTER_FILES.len())?)).copied()
 }
 
-/// The smallest moves seen (`sMinXValue`, `sMinYValue`: 100 at the start).
-static MIN_X: AtomicI32 = AtomicI32::new(100);
-static MIN_Y: AtomicI32 = AtomicI32::new(100);
-
 /// Initialize the cursor before sharing it with the renderer.
 pub(crate) fn initial_fields((width, height): (i32, i32)) -> EeRtsMouseFields {
     EeRtsMouseFields {
         signals: Arc::new(MouseSignals::new(8, 1.0)),
         desktop_height: height as u32,
         desktop_width: width as u32,
+        smallest: Smallest::default(),
     }
 }
 
@@ -124,11 +145,9 @@ pub fn update<I: MouseInput>(mouse: &EeRtsMouseFields, input: &mut I, debug_out:
     let wheel = input.entity(AXIS_Z);
     if !signals.frozen() {
         let axes = [input.normalized(x), input.normalized(y)];
-        let smallest = SmallestMove { x: MIN_X.load(Ordering::Relaxed), y: MIN_Y.load(Ordering::Relaxed) };
-        let m = signals.move_by(desktop, axes, smallest);
+        let m = signals.move_by(desktop, axes, mouse.smallest.get());
         let (min_x, min_y) = (m.smallest.x, m.smallest.y);
-        MIN_X.store(min_x, Ordering::Relaxed);
-        MIN_Y.store(min_y, Ordering::Relaxed);
+        mouse.smallest.set(m.smallest);
         if m.min_x_changed {
             debug_out(&format!("!MinXValue now {min_x}\n"));
         }
@@ -176,7 +195,12 @@ mod tests {
         signals.set_pointer(3);
         signals.set_frozen(true);
         signals.set_shift_mode(true);
-        EeRtsMouseFields { desktop_height: 0, desktop_width: 0, signals: Arc::new(signals) }
+        EeRtsMouseFields {
+            desktop_height: 0,
+            desktop_width: 0,
+            signals: Arc::new(signals),
+            smallest: Smallest::default(),
+        }
     }
 
     #[test]

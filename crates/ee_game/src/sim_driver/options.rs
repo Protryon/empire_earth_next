@@ -359,13 +359,8 @@ pub fn game_option(args: &[String], index: &mut usize, o: &mut Options, make_dir
 }
 
 fn local_seat(o: &mut Options) -> Result<(), String> {
-    if !o.opponent_civ.is_empty() {
-        if o.local_ai.is_empty() || o.computers != 1 {
-            return Err("--opponent-civ needs --local-ai and --ai 1".into());
-        }
-        if ee_sim::cp::events::named_civilization(&o.opponent_civ).is_none() {
-            return Err(format!("unknown premade opponent civilization '{}'", o.opponent_civ));
-        }
+    if !o.opponent_civ.is_empty() && (o.local_ai.is_empty() || o.computers != 1) {
+        return Err("--opponent-civ needs --local-ai and --ai 1".into());
     }
     if o.local_ai.is_empty() {
         if !o.local_civ.is_empty() {
@@ -694,7 +689,8 @@ own code without window, rendering or sound, as fast as the CPU allows, and writ
   --dump-at MS=FILE      write the units' and players' state at the first tick at or after game ms MS (repeatable)
   --dump-load FILE       with --load-save: the same of the loaded state (at its first tick, before it runs)
   --dump-tick MS=FILE    the same after the first physics tick at or after game ms MS (repeatable; --dump-at
-                         writes after a communications tick's last physics tick)
+                         writes after a communications tick's last physics tick). Any of the three writes every field
+                         of the World to a FILE ending in .world; `xtask world-diff` compares two of them
   --rng-trace MS=FILE    every draw of the physics random stream after game ms MS with its callers (exe-relative
                          addresses, tools/sim.py resolve), at most 50,000 draws
   --port-offset N        move the game's TCP ports 33334/33335 by N (default: none fixed, the system picks a

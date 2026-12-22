@@ -114,7 +114,8 @@ fn installed_checksum_follows_owned_computer_records_without_live_links() {
     let mut p = Box::new(crate::world::Player::new_computer());
     p.rts.mPlayerID = 2;
     p.saved.mResourceCaps[6] = 5;
-    let mut place = crate::cp::placement::EeCpPlacementObj::new(w.name_player(&mut p));
+    let mut place =
+        crate::cp::placement::EeCpPlacementObj::new(crate::ids::PlayerHandle::from_u64(w.name_player(&mut p)).unwrap());
     place.town = [2, 3];
     p.computer_mut().unwrap().fields.mPopulationCap = 12;
     w.set_player(id, p);
@@ -161,7 +162,7 @@ fn sync_dump_uses_rts_slot_order_and_computer_only_fields() {
     published.rts.mPlayers[2] = b as usize;
     published.rts.mPlayers[3] = published.rts.mPlayers[0];
     let view = crate::world::WorldView::fixture(&published).in_arena(&world);
-    assert_eq!(computer_players(Some(view)), [super::CpHandle(a)]);
+    assert_eq!(computer_players(Some(view)), [super::CpHandle(crate::ids::PlayerHandle::from_u64(a).unwrap())]);
     assert!(computer_players(None).is_empty());
     let slots: Vec<_> = view.published_players().map(|p| p.handle()).collect();
     assert_eq!(slots, [a, b]);

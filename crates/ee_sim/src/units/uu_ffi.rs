@@ -1051,7 +1051,9 @@ pub fn plan_wall_in(
                 loop {
                     match plan.next(&mut super::uu_cases::View(world), skip_player_checks, world) {
                         Some(WallAction::CheckCost(class)) => {
-                            let tech = super::uu_body::ClassSummary::in_world(world, class).technology;
+                            let class = super::rec::ClassRef::from(class).resolve(world);
+                            let owner = world.player_by_handle(player);
+                            let tech = class.map_or(0, |class| world.technology_of(owner, class));
                             let allowed = super::player_kind::can_produce_in(
                                 world,
                                 player,

@@ -63,13 +63,15 @@ pub(crate) fn enemy(
         }
         Roster::Installed(_) => {
             // A micro-only installation may omit the computer's danger lists.
-            if owner.computer()?.fields.mLists.is_none() || roster.player(owner.raw_id() as usize)?.handle() != me.0 {
+            if owner.computer()?.fields.mLists.is_none()
+                || roster.player(owner.raw_id() as usize)?.handle() != me.0.raw_u64()
+            {
                 return None;
             }
         }
     }
     let other = roster.player(attacker as usize)?;
-    if other.handle() == me.0 || PlayerView::from_player(owner).enemy(other.id() as usize) == 0 {
+    if other.handle() == me.0.raw_u64() || PlayerView::from_player(owner).enemy(other.id() as usize) == 0 {
         return None;
     }
     Some((publication, other.player().is_human()))
@@ -117,8 +119,7 @@ impl PlayerMutation for CitizenHit<'_> {
         if militia {
             let mut enemies = Scan::new(&foe);
             let now = g.game_time_in(world);
-            let id = g.id();
-            if world.reflexes.too_soon(id, true, now, MILITIA_MS) {
+            if LiveNext::for_player(world, me).1.apply(|s| s.reflexes.too_soon(true, now, MILITIA_MS)) {
                 return None;
             }
             let g = &G::for_seat(t, me, world)?;
@@ -511,7 +512,7 @@ pub(crate) fn naval_flight_in(
         return None;
     }
     let (ax, ay) = xy(&attacker);
-    if world.reflexes.too_soon(id, false, time, NAVAL_FLEE_MS) {
+    if LiveNext::for_player(world, me).1.apply(|s| s.reflexes.too_soon(false, time, NAVAL_FLEE_MS)) {
         return None;
     }
     let docks = boat.then(|| {
