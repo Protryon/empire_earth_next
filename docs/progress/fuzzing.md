@@ -35,13 +35,7 @@ panic. A large allocation that the system grants is only slow and wasteful: the 
 and refuses it. "Confirmed" means the test reproduces it. How an input gets to the parser in the real game was read
 in the code, not tried, unless it says so.
 
-### Low
-
-**`recording-size`**, **`recording-truncated`** (`recording`). Confirmed: `00*8 ff*4`; an empty file, `00*8`,
-`00*8 01 00 00 00`.
-- Where: `ee_net/src/net/recplay.rs` `playback_thread`: `vec![0u8; size]` from the file, and verifies 142, 180 and 185
-  for a file that ends early.
-- Nothing in the game starts a playback today (`playback_mode_file` has no caller outside its module).
+None.
 
 ## Fixed
 
@@ -82,6 +76,9 @@ Later, on the same branch:
   about 3,700). Rows that are listed are not limited by it.
 - `archive-offset-overflow` (`archive`, dev profile only): the offsets of an archive's members past 2 GiB overflowed a
   signed sum. The file holds unsigned words, so the sum is unsigned now, with the release profile's results.
+- `recording-size`, `recording-truncated` (`recording`): a recorded message's size, up to 4 GiB, was allocated before
+  it was read, and a recording that ended early ended the process. A message is read in 64 KiB pieces now, and the end
+  of the file ends the playback. Nothing in the game starts a playback today.
 
 By this lane, in `ee_sim`'s save readers. Their tests are beside the readers.
 

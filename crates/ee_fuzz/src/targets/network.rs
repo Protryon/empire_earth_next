@@ -362,20 +362,19 @@ impl QHost for Engine {
     }
     fn file_read_u32(&self, (): (), value: &mut u32) -> ee_base::fs::Result<()> {
         let mut bytes = [0; 4];
-        self.file_read((), &mut bytes)?;
+        if self.file_read((), &mut bytes)? < bytes.len() {
+            return Err(ee_base::fs::Error::EndOfFile);
+        }
         *value = u32::from_le_bytes(bytes);
         Ok(())
     }
-    fn file_read(&self, (): (), out: &mut [u8]) -> ee_base::fs::Result<()> {
+    fn file_read(&self, (): (), out: &mut [u8]) -> ee_base::fs::Result<usize> {
         let mut file = self.file.lock().unwrap();
-        if file.len() < out.len() {
-            file.clear();
-            return Err(ee_base::fs::Error::EndOfFile);
+        let read = out.len().min(file.len());
+        for (byte, value) in out.iter_mut().zip(file.drain(..read)) {
+            *byte = value;
         }
-        for byte in out {
-            *byte = file.pop_front().expect("enough bytes");
-        }
-        Ok(())
+        Ok(read)
     }
 }
 

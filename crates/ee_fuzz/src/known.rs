@@ -2,7 +2,6 @@
 //! past these so that it can report new ones. With the fix of a finding, move its entry to [`FIXED`] and its test in
 //! `tests/findings.rs` to the fixed ones.
 
-use crate::runner::BASE_ALLOCATION;
 use ee_sim::netmsg::ffi::{self, Incoming};
 
 /// How a finding shows.
@@ -22,20 +21,7 @@ pub struct Known {
     pub inputs: fn() -> Vec<Vec<u8>>,
 }
 
-pub const KNOWN: &[Known] = &[
-    Known {
-        id: "recording-size",
-        targets: &["recording"],
-        shows: Shows::Skip(recording_size),
-        inputs: || vec![b"\0\0\0\0\0\0\0\0\xff\xff\xff\xff".to_vec()],
-    },
-    Known {
-        id: "recording-truncated",
-        targets: &["recording"],
-        shows: Shows::Panic(&[("verify", " 1:142"), ("verify", " 1:180"), ("verify", " 1:185")]),
-        inputs: || vec![Vec::new(), vec![0; 8], b"\0\0\0\0\0\0\0\0\x01\0\0\0".to_vec()],
-    },
-];
+pub const KNOWN: &[Known] = &[];
 
 /// A finding whose reader refuses it now.
 pub struct Fixed {
@@ -103,6 +89,12 @@ pub const FIXED: &[Fixed] = &[
     Fixed { id: "quoted-delete", target: "numbers", inputs: || vec![b"\x7f".to_vec()] },
     Fixed { id: "table-row-number", target: "db_tables", inputs: || vec![far_row()] },
     Fixed { id: "archive-offset-overflow", target: "archive", inputs: || vec![long_member()] },
+    Fixed { id: "recording-size", target: "recording", inputs: || vec![b"\0\0\0\0\0\0\0\0\xff\xff\xff\xff".to_vec()] },
+    Fixed {
+        id: "recording-truncated",
+        target: "recording",
+        inputs: || vec![Vec::new(), vec![0; 8], b"\0\0\0\0\0\0\0\0\x01\0\0\0".to_vec()],
+    },
 ];
 
 /// The open finding whose inputs must not be run, if `data` is one.
@@ -114,10 +106,6 @@ pub fn skipped(target: &str, data: &[u8]) -> Option<&'static str> {
 pub fn panicked(target: &str, what: &str) -> Option<&'static str> {
     let shows = |k: &Known| matches!(k.shows, Shows::Panic(pairs) if pairs.iter().any(|p| what.contains(p.0) && what.contains(p.1)));
     KNOWN.iter().find(|k| k.targets.contains(&target) && shows(k)).map(|k| k.id)
-}
-
-fn word(data: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(*data.get(at..)?.first_chunk()?))
 }
 
 /// The lockstep's tick, the message that carries other messages.
@@ -160,19 +148,6 @@ fn closed_transfer() -> Vec<u8> {
     data
 }
 
-fn recording_size(data: &[u8]) -> bool {
-    let mut at = 4;
-    while let Some(size) = word(data, at + 4) {
-        at += 8;
-        if size as usize > data.len() - at {
-            // a small one shows as `recording-truncated`
-            return too_long(size as usize);
-        }
-        at += size as usize;
-    }
-    false
-}
-
 fn archives() -> Vec<Vec<u8>> {
     use ee_base::fs::{Archive, FatEntry, MemoryBuffer};
     let file = |fat: &[u8]| {
@@ -206,11 +181,6 @@ fn long_member() -> Vec<u8> {
     archive.write_fat(&mut out).expect("a memory file");
     archive.write_tags(&mut out).expect("a memory file");
     out.contents().to_vec()
-}
-
-/// A length that is allocated before the read finds the file too short; a small one does no harm.
-fn too_long(length: usize) -> bool {
-    length > BASE_ALLOCATION / 2
 }
 
 /// The dbterrain table's seed, its one row at four million (the reader takes up to 16,777,215, but a child of 1 GiB

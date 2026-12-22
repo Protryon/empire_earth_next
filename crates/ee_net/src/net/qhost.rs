@@ -211,7 +211,11 @@ pub trait QHost {
     fn file_write_u32(&self, f: Self::File, value: u32) -> fs::Result<()>;
     /// `Read(unsigned long&)`: `value` keeps what it held where the read wrote nothing
     fn file_read_u32(&self, f: Self::File, value: &mut u32) -> fs::Result<()>;
-    fn file_read(&self, f: Self::File, buf: &mut [u8]) -> fs::Result<()>;
+    /// The playback's file ended inside its start time or a message (the original's verifications at `line` ended the
+    /// process). The playback goes on to the read that ends it.
+    fn record_cut_short(&self, _line: u32) {}
+    /// How many bytes the file had for `buf`.
+    fn file_read(&self, f: Self::File, buf: &mut [u8]) -> fs::Result<usize>;
 }
 
 /// `NETimestampedMessage::ExportMessage`: `[timestamp 4][message size 4][message]`, little-endian, the size from
