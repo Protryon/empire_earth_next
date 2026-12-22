@@ -251,8 +251,6 @@ enum HostCmd<'a> {
         ee_base::math::types::GeRectangle,
     ),
     #[cfg(not(test))]
-    DeleteUiManager(*mut std::ffi::c_void),
-    #[cfg(not(test))]
     UiEditorClearSelection,
     MessageShow(&'a std::ffi::CStr, &'a std::ffi::CStr, u32),
 }
@@ -266,11 +264,6 @@ fn exec_host(cmd: HostCmd<'_>, sim_world: &mut ee_sim::World) -> isize {
             let surface = surf.expect("a surface");
             let surface = surface.surface();
             graphics.with_gx(|gx| surface.fill(gx, &mut RawHost, Some(rect), [0.0; 3], 1.0));
-            0
-        }
-        #[cfg(not(test))]
-        HostCmd::DeleteUiManager(mgr) => {
-            crate::ui_runtime::ui_make::ui_manager_delete(mgr, sim_world);
             0
         }
         #[cfg(not(test))]
@@ -627,7 +620,7 @@ pub(crate) fn new_scenario_manager(owner: &crate::sim_world::WorldCell, sim_worl
     let _ = owner;
     #[cfg(not(test))]
     {
-        app_direct_ops::scenario_manager_new(owner, sim_world) as P
+        app_direct_ops::scenario_manager_new(owner, sim_world).to_raw() as P
     }
     #[cfg(test)]
     0
@@ -1073,7 +1066,7 @@ pub(crate) fn mouse_delete() {
     crate::rts::ge_direct::mouse_delete();
 }
 
-/// Creates `gUIManager`.
+/// Creates the UI manager. It is ready once its constructor has run.
 pub(crate) fn new_ui_manager(
     owner: &'static crate::sim_world::WorldCell,
     session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
@@ -1083,17 +1076,17 @@ pub(crate) fn new_ui_manager(
     let _ = (owner, session);
     #[cfg(not(test))]
     {
-        let mgr = crate::ui_runtime::ui_make::ui_manager_new(owner, session, sim_world);
-        globals::set!(gUIManager, mgr);
+        crate::ui_runtime::ui_make::ui_manager_new(owner, session, sim_world).set_ready();
     }
 }
 
-/// Deletes `gUIManager`.
+/// Deletes the UI manager.
 pub(crate) fn delete_ui_manager(sim_world: &mut ee_sim::World) {
     #[cfg(not(test))]
     {
-        let mgr = globals::gUIManager.swap(core::ptr::null_mut(), core::sync::atomic::Ordering::Relaxed);
-        exec_host(HostCmd::DeleteUiManager(mgr), sim_world);
+        if let Some(manager) = crate::ui_runtime::ui_objects::retire_manager() {
+            crate::ui_runtime::ui_make::ui_manager_delete(&manager, sim_world);
+        }
     }
 }
 

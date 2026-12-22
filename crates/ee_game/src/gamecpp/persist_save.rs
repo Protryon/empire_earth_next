@@ -575,7 +575,7 @@ fn reload_saved_game(
             super::ui_editor_clear_selection(sim_world);
         }
         let queue = owner.shared().preload.clone();
-        crate::preload::ee_preload_wait_for_queue(&queue, super::globals::get!(gDataPreLoading));
+        crate::preload::ee_preload_wait_for_queue(&queue);
         super::world::clear_g_world(owner, sim_world);
         super::world::start_game(owner, state, launch, sim_world);
         super::state::reset(state);

@@ -330,7 +330,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mut ee_sim
         crate::gamecpp::sim_calls::picker_reset(owner);
         drop(picker_guard);
     }
-    if crate::gamecpp::globals::have!(gUIManager) && super::editor_form() != 0 {
+    if crate::ui_runtime::ui_objects::ready_manager().is_some() && super::editor_form() != 0 {
         super::ui_editor_clear_selection(sim_world);
     }
     if super::wstr::len(
@@ -399,7 +399,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mut ee_sim
         super::records::with_player_mut(player(i, sim_world), |p| p.fields.mHackUnitClass = 0xffff_ffff, sim_world);
     }
     rts::clear(owner, w, sim_world);
-    if crate::gamecpp::globals::have!(gUserInterface) {
+    if crate::ui_runtime::ui_objects::ui().is_some() {
         ui_post_update_background();
     }
     super::startup::stop_sounds();

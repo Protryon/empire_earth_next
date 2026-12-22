@@ -342,7 +342,7 @@ pub fn initialize_services(
         let generators = create_game_objects(cell, session, sim_world);
         configure_thread_precision();
         super::app_direct_ops::new_user_interface(cell, generators, &session.shared);
-        verify(crate::gamecpp::globals::have!(gUserInterface), 853);
+        verify(crate::ui_runtime::ui_objects::ui().is_some(), 853);
     }
     initialized
 }
@@ -528,7 +528,7 @@ pub fn start_workers(owner: &'static crate::sim_world::WorldCell, sim_world: &mu
     super::app_direct_ops::new_graphics(owner, &shared);
     verify(crate::gamecpp::globals::have!(gGraphics), 2018);
     super::app_direct_ops::new_data_preloading(owner, &shared, sim_world);
-    verify(crate::gamecpp::globals::have!(gDataPreLoading), 2022);
+    verify(shared.preload.current().is_some(), 2022);
     let physics = crate::physics::new_physics(
         owner,
         crate::gamecpp::globals::get!(gGraphics) as usize,
@@ -636,7 +636,7 @@ pub fn clear_game(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::W
     super::render_object::release_scene(owner, sim_world);
     super::render_to::post_queue_barrier_and_wait(crate::rts::graphics::GraphicsId::current());
     let queue = owner.shared().preload.clone();
-    crate::preload::ee_preload_wait_for_queue(&queue, crate::gamecpp::globals::get!(gDataPreLoading));
+    crate::preload::ee_preload_wait_for_queue(&queue);
     if super::net::present() {
         super::comm_delete(true);
     }
@@ -1454,7 +1454,7 @@ pub fn create_game_objects(
     // create_unit_classes. Publish their cached IDs before starting AI.
     super::db_text::capture_ai_names(&session.ai);
     super::new_ui_manager(cell, session.shared.clone(), sim_world);
-    verify(crate::gamecpp::globals::have!(gUIManager), 0x50a);
+    verify(crate::ui_runtime::ui_objects::ready_manager().is_some(), 0x50a);
     ee_base::input::bindings::initialize_mouse_buttons(!super::global_objects::with_settings(|p| {
         p.mRightHandMouseOrientation
     }));

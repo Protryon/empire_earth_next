@@ -1,7 +1,5 @@
 //! Connect the editor load thread to the game world and dispatch owned localization jobs.
 
-use core::ffi::c_void;
-
 use crate::editor::editor_selt::*;
 use ee_sim::units::player_rest::EditorClassMedia;
 
@@ -349,7 +347,7 @@ pub(crate) fn run_worker(
                     ee_gamecpp_tech_obj_media(
                         owner,
                         node,
-                        p[1] as *mut c_void,
+                        ee_sim::units::player_objects::HumanPlayerHandle::from_raw(p[1]),
                         op == EE_SCREENS_SELTX_TECH_LOAD_MEDIA,
                         sim_world,
                     );
