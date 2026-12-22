@@ -2003,7 +2003,7 @@ impl FreeUnitPower {
                 }
                 Self::Drawn(cursor, draw) => {
                     let made = if draw >= 0.5 { TYPE_CITIZEN } else { TYPE_FEMALE_CITIZEN };
-                    let source = super::unit_queries::UnitQueries { unit: cursor.previous, class: 0 };
+                    let source = super::unit_queries::UnitQueries { unit: cursor.previous, class: None };
                     if let Some(order) = source.resolve(world).production(made as usize) {
                         return Some(Break(FreeUnitAction::Produce(cursor, order)));
                     }
@@ -2063,7 +2063,7 @@ pub(super) fn update_free_unit_power(
             Break(FreeUnitAction::Produce(cursor, order)) => {
                 if super::uc_produce::produce_unit(
                     &mut super::uc_body::game::Game::for_owner(owner),
-                    order.producer_class,
+                    Some(order.producer_class),
                     order.producer,
                     order.product_class,
                     false,

@@ -41,7 +41,11 @@ impl SpotMap for World {
         self.flags
     }
     fn placement(&mut self, unit: u64, tile: [i32; 2]) -> Option<Placement> {
-        (!self.no_tile.contains(&tile)).then_some(Placement { tile, class: unit, height: tile[0] as f32 * 0.25 })
+        (!self.no_tile.contains(&tile)).then_some(Placement {
+            tile,
+            class: UnitClassHandle::from_u64(unit),
+            height: tile[0] as f32 * 0.25,
+        })
     }
 }
 
@@ -55,7 +59,7 @@ impl SpotWorld for World {
         self.tiles.clone()
     }
     fn place_on_tile(&mut self, unit: u64, site: &Placement, io: &mut [f32; 3]) -> bool {
-        assert_eq!(unit, site.class);
+        assert_eq!(UnitClassHandle::from_u64(unit), site.class);
         let [x, y] = site.tile;
         self.placed.push(site.tile);
         if let Some((at, next)) = self.change_after_try.take() {

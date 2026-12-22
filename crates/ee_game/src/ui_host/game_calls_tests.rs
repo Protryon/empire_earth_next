@@ -61,7 +61,10 @@ fn the_sounds() {
     let mut f = Fake::default();
     f.answer("sound_object", &[40]);
     run(&mut f, EE_SCREENS_GAME_TEST_SOUND, 3, 0, 0, sim_world);
-    assert_eq!(f.calls(), "sound_object(3)\nsound_load_media(40)\nsound_play(40)");
+    assert_eq!(
+        f.calls(),
+        "sound_object(3)\nsound_load_media(SoundObjectHandle(40))\nsound_play(SoundObjectHandle(40))"
+    );
 }
 
 #[test]

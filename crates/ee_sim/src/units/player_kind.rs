@@ -221,7 +221,7 @@ pub fn can_produce(
     tech_cls_cnt: (i32, i32, i32),
     check_cost: bool,
     wonder_mode: i32,
-    reason: Option<&mut ee_base::ustring::UWideString>,
+    reason: Option<&mut ee_base::ustring::ByteText>,
     sim_world: &mut crate::World,
 ) -> bool {
     super::player::PlayerEdit::run(
@@ -240,7 +240,7 @@ pub(super) fn can_produce_in(
     order: (i32, i32, i32),
     check_cost: bool,
     wonder_mode: i32,
-    reason: Option<&mut ee_base::ustring::UWideString>,
+    reason: Option<&mut ee_base::ustring::ByteText>,
 ) -> bool {
     if world.player_by_handle(player).is_some_and(|p| p.is_computer()) {
         cp::can_produce_in(world, player, order, check_cost, wonder_mode, reason)

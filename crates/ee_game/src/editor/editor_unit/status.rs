@@ -51,20 +51,20 @@ impl UnitStatus {
 
 #[test]
 fn the_editor_status_panel_keeps_the_two_bars_and_the_fixed_order_of_rows() {
-    use crate::hud::status_box::*;
+    use crate::hud::status_box::{BoxBar, BoxControl};
     use crate::iced_ui::hud_model::{BarWrite, BoxWrite};
     let mut model = HudModel::default();
     let mut write = |slot, op| model.write_box(hud::FORM_MAIN_GAME, slot, op);
-    write(EE_SCREENS_BOX_CTL_PORTRAIT, BoxWrite::Visible(true));
-    write(EE_SCREENS_BOX_CTL_LEFT_BAR, BoxWrite::Visible(true));
-    write(EE_SCREENS_BOX_CTL_LEFT_BAR, BoxWrite::Bar(BarWrite::Range(100)));
-    write(EE_SCREENS_BOX_CTL_LEFT_BAR, BoxWrite::Bar(BarWrite::Value(37)));
-    write(EE_SCREENS_BOX_CTL_MIDDLE_BAR, BoxWrite::Bar(BarWrite::Value(13)));
-    write(EE_SCREENS_BOX_CTL_THIRD_BAR, BoxWrite::Visible(true));
-    write(5, BoxWrite::Visible(true));
-    write(5, BoxWrite::Icon { pressed: false, cell: 42 });
-    write(5, BoxWrite::CostLabel(EE_SCREENS_BOX_CTL_LABEL + 5));
-    write(5, BoxWrite::Cost("10+2".into()));
+    write(BoxControl::Portrait, BoxWrite::Visible(true));
+    write(BoxControl::Bar(BoxBar::HitPoints), BoxWrite::Visible(true));
+    write(BoxControl::Bar(BoxBar::HitPoints), BoxWrite::Bar(BarWrite::Range(100)));
+    write(BoxControl::Bar(BoxBar::HitPoints), BoxWrite::Bar(BarWrite::Value(37)));
+    write(BoxControl::Bar(BoxBar::Middle), BoxWrite::Bar(BarWrite::Value(13)));
+    write(BoxControl::Bar(BoxBar::Third), BoxWrite::Visible(true));
+    write(BoxControl::Icon(5), BoxWrite::Visible(true));
+    write(BoxControl::Icon(5), BoxWrite::Icon { pressed: false, cell: 42 });
+    write(BoxControl::Icon(5), BoxWrite::CostLabel(Some(5)));
+    write(BoxControl::Icon(5), BoxWrite::Cost("10+2".into()));
     model.set_label(hud::CTL_UNIT_NAME, "Citizen".into());
     let status = UnitStatus::read(&model);
     assert!(status.shown);

@@ -1,8 +1,8 @@
 use super::*;
-use crate::ids::ClassId;
+use crate::ids::{ClassId, UnitClassHandle};
 use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Map, UnitClass, WorldView};
 
-fn installed(unit_type: u64, size: i32) -> (World, u64, u64) {
+fn installed(unit_type: u64, size: i32) -> (World, Option<UnitClassHandle>, u64) {
     let mut world = World::new();
     let mut map = Box::new(Map::new(1.));
     map.rts.mSize = 32;
@@ -23,10 +23,10 @@ fn installed(unit_type: u64, size: i32) -> (World, u64, u64) {
     class.fields.mTileSize = size;
     let class = world.unit_classes_mut().insert(ClassId::new(1), class);
     world.shared.camera.set_following(true);
-    (world, class, mesh)
+    (world, Some(class), mesh)
 }
 
-fn fixture(unit_type: u64, size: i32) -> (Box<FakeWorld>, World, u64, u64) {
+fn fixture(unit_type: u64, size: i32) -> (Box<FakeWorld>, World, Option<UnitClassHandle>, u64) {
     let (mut world, class, mesh) = installed(unit_type, size);
     let mut header = Box::new(FakeWorld::default());
     header.rts.mMap = mesh as usize;
@@ -123,14 +123,14 @@ fn inactive_editor_mesh_does_not_change_tiles_on_either_map() {
 
 struct Construction<'a> {
     world: &'a World,
-    runway: u64,
+    runway: UnitClassHandle,
     log: Vec<String>,
 }
 
 impl RunwayHost for Construction<'_> {
     fn create_unit(
         &mut self,
-        class: u64,
+        class: Option<UnitClassHandle>,
         x: i64,
         y: i64,
         player: i64,
@@ -138,7 +138,7 @@ impl RunwayHost for Construction<'_> {
         creator: u64,
         _sim_world: &mut crate::World,
     ) -> u64 {
-        assert_eq!(class, self.runway);
+        assert_eq!(class, Some(self.runway));
         assert_eq!(player, 3);
         assert!(!foundation);
         assert!(self.world.shared.camera.following());

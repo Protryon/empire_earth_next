@@ -1,0 +1,63 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -591,6 +591,34 @@
+
+ -- StartProduction: the request's units round robin at the least busy built producers (ai.train one at a time);
+ -- -> how many were started
++-- In a partial round a producer may be idle while an equally busy
++-- neighbor under attack gets the next worker. Keep all full rounds,
++-- queue lengths and the total number of purchases unchanged.
++local function clear_slots(units, count)
++    local extra = count % #units
++    if extra == 0 or (units[extra].queue or 0) ~= (units[extra+1].queue or 0) then return end
++    local function exposed(u)
++        local half = (R.class_of(u.type).size or 0) // 2
++        return #ai.seen{enemy=true, armed=true, near={u.x+half,u.y+half,8}, limit=1} > 0
++    end
++    local back = extra + 1
++    local plan
++    for j = 1, extra do
++        if (units[j].queue or 0) == (units[extra].queue or 0) and exposed(units[j]) then
++            while back <= #units and (units[back].queue or 0) == (units[j].queue or 0) do
++                local spare = units[back]
++                back = back + 1
++                if not exposed(spare) then
++                    plan = plan or {}
++                    plan[count - extra + j] = spare
++                    break
++                end
++            end
++        end
++    end
++    return plan
++end
++
+ local function start_production(view, memory, q, count)
+     local units = M.producers(view, q.class, true)
+     if #units == 0 then
+@@ -602,14 +630,22 @@
+         end
+         return a.id < b.id
+     end)
++    local plan
++    if q.class == C.citizen and view.epoch >= 2 and M.hire_for_jobs(memory) then
++        plan = clear_slots(units, count)
++    end
+     local made, j = 0, 1
+-    for _ = 1, count do
+-        local code = ai.train(units[j].id, q.class, 1)
++    for i = 1, count do
++        local producer = plan and plan[i] or units[j]
++        local code = ai.train(producer.id, q.class, 1)
+         if code ~= "ok" then
+             break
+         end
+         -- The next request can use this same building in this step.
+-        R.touch(units[j].id)
++        if producer ~= units[j] then
++            print(string.format("classic_lua arrival.slot from=%d to=%d queue=%d", units[j].id, producer.id, producer.queue or 0))
++        end
++        R.touch(producer.id)
+         made = made + 1
+         j = j + 1
+         if j > #units then

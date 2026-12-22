@@ -7,7 +7,7 @@
 //! Discovery and localization supply an owned civilization before gameplay starts.
 //! The server validates requests separately over the incoming message snapshot.
 
-use crate::tech::civ::{self, EeTechCivUpgrade, CIV_OK};
+use crate::tech::civ::{self, EeTechCivUpgrade};
 
 /// `kErrorFailed`: a keyed text the game cannot read
 pub(crate) const CIV_FAILED: i32 = 9;
@@ -43,16 +43,9 @@ pub fn read_file(tables: &civ::CivTables, rules: &ee_data::rules::Rules, bytes: 
             return out;
         }
     };
-    if length == 0 {
-        out.name = Some(Vec::new());
-    } else {
-        // the original's 0x200-byte buffer, zeroed, then the name's bytes (a name read short is not set)
-        let mut name = vec![0u8; length as usize];
-        if r.bytes(&mut name) == CIV_OK {
-            let end = name.iter().position(|&b| b == 0).unwrap_or(name.len());
-            name.truncate(end);
-            out.name = Some(name);
-        }
+    // a name read short is not set, and the count is read from the same place
+    if let Ok(name) = r.take(length as usize) {
+        out.name = Some(ee_base::ustring::until_nul(name).to_vec());
     }
     let count = match r.u32() {
         Ok(n) => n,
@@ -183,5 +176,32 @@ impl UpgradeRequest<'_> {
             return Err(refuse());
         }
         Ok(name_id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read(bytes: &[u8]) -> CivFile {
+        let rules = ee_data::rules::Rules::default();
+        read_file(&civ::CivTables::default(), &rules, bytes, b"a.civ")
+    }
+
+    #[test]
+    fn a_legacy_name_ends_at_its_nul() {
+        let file = read(b"\x05\0\0\0Ro\0me\x01\0\0\0\x41\0\0\0");
+        assert_eq!((file.result, file.name), (0, Some(b"Ro".to_vec())));
+        assert_eq!(file.upgrades, [civ::from_legacy(0x41)]);
+        assert_eq!(read(b"\0\0\0\0\0\0\0\0").name, Some(Vec::new()));
+    }
+
+    /// The name's bytes are not there: no name, and the count is read where the name would have begun.
+    #[test]
+    fn a_name_longer_than_the_file_is_not_set() {
+        let file = read(b"\xff\xff\xff\xff\x01\0\0\0\x41\0\0\0");
+        assert_eq!((file.result, file.name), (0, None));
+        assert_eq!(file.upgrades, [civ::from_legacy(0x41)]);
+        assert_ne!(read(b"\xff\xff\xff\xff").result, 0);
     }
 }

@@ -376,7 +376,7 @@ impl Node {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Class {
-    pub(crate) handle: u64,
+    pub(crate) handle: Option<crate::ids::UnitClassHandle>,
     pub(crate) tech: i32,
     pub(crate) weight: i64,
     pub(crate) population: i32,
@@ -686,7 +686,12 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
 
     #[cfg(test)]
-    pub(super) fn pay_class_improvement(&mut self, class: u64, index: i32, sim_world: &mut crate::World) -> u32 {
+    pub(super) fn pay_class_improvement(
+        &mut self,
+        class: crate::ids::UnitClassHandle,
+        index: i32,
+        sim_world: &mut crate::World,
+    ) -> u32 {
         let session = self.h.live();
         PlayerEdit::run(session.owner, session.handle(), |edit| edit.pay_class(class, index), sim_world)
     }
@@ -763,7 +768,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             let points = queue
                 .into_iter()
                 .fold(improvement.total, |total, item| total.wrapping_add(self.h.queued_cost(unit_type, item as i32)));
-            return Some(Offer { class: class.handle, tech, improvement, level, points });
+            return Some(Offer { class: class.handle?, tech, improvement, level, points });
         }
         self.h.live().read(order)
     }
@@ -779,7 +784,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
 
     #[cfg(test)]
-    fn purchase_class(&mut self, order: Order, reason: &mut Option<Rejection>) -> Option<u64> {
+    fn purchase_class(&mut self, order: Order, reason: &mut Option<Rejection>) -> Option<crate::ids::UnitClassHandle> {
         let result = match &self.backing {
             PlayerBacking::World(_) => self.h.live().read(improvement::CheckBuy(order)),
             #[cfg(test)]

@@ -1,8 +1,5 @@
 //! Historical test host for the recorded dialog behavior.
-use core::ffi::{c_void, CStr};
-
-/// A C++ control (`UIControl*`).
-pub type Cpp = *mut c_void;
+use core::ffi::CStr;
 
 // ---- the shells' virtuals (the bit numbers of a kind's override mask)
 
@@ -69,36 +66,35 @@ pub const EE_SCREENS_SH_CLOSE_FORM: u32 = 0x96;
 pub const EE_SCREENS_SH_FIRE: u32 = 15;
 /// `GetId()`.
 pub const EE_SCREENS_SH_ID: u32 = 19;
-/// The shells' calls out: one op of `ee_screenscpp_shell` on the control `ctl`.
+/// The shells' calls out: one op of `ee_screenscpp_shell` on the shell's control.
 pub trait ShellHost {
-    fn call(&self, ctl: Cpp, op: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64;
+    fn call(&self, op: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64;
 }
 
-/// What a kind's method sees: its control and the host.
+/// What a kind's method sees: the host of its control.
 pub struct Ctx<'h> {
-    pub ctl: Cpp,
     pub host: &'h dyn ShellHost,
 }
 
 impl Ctx<'_> {
     pub fn call(&self, op: u32, a: i64, b: i64) -> i64 {
         let mut f = [0.0f32; 4];
-        self.host.call(self.ctl, op, a, b, &mut f)
+        self.host.call(op, a, b, &mut f)
     }
     pub fn call_f(&self, op: u32, a: i64, f: [f32; 4]) -> i64 {
         let mut f = f;
-        self.host.call(self.ctl, op, a, 0, &mut f)
+        self.host.call(op, a, 0, &mut f)
     }
     /// The base class's virtual `v`.
     pub fn base(&self, v: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64 {
-        self.host.call(self.ctl, EE_SCREENS_SH_BASE + v, a, b, f)
+        self.host.call(EE_SCREENS_SH_BASE + v, a, b, f)
     }
     pub fn base0(&self, v: u32) -> i64 {
         self.base(v, 0, 0, &mut [0.0; 4])
     }
     /// A form shell's `UIForm` virtual `v`.
     pub fn form_base(&self, v: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64 {
-        self.host.call(self.ctl, EE_SCREENS_SH_FORM_BASE + v, a, b, f)
+        self.host.call(EE_SCREENS_SH_FORM_BASE + v, a, b, f)
     }
     /// A form shell's own virtual `v` (a kind's override runs).
     pub fn form_self(&self, v: u32) -> i64 {

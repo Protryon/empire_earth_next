@@ -2,7 +2,7 @@
 //! `IsInAreaEffect`, `GetMinEffectRadius`, `FindResourceUnit`, `IsWithinRadius`, `AdoptDropSite`'s test, `Contains`
 //! and the saved game's `Load`, `Save` and `Restore`.
 //!
-//! Loaded centres keep their boxed addresses. Restore resolves saved IDs and
+//! Loaded centres keep their handles. Restore resolves saved IDs and
 //! retains the surviving units in the same world as the placement record.
 
 use ee_base::random::float_to_long;

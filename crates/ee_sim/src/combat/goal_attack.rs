@@ -4,7 +4,7 @@
 //! `GetDestination`, `Suits`, the checksum part, `Save` and `Load` after the base goal's, `RepairPointers`. The trigger
 //! test and the step are goals.rs's; the C++ formats the debug and out-of-synch texts.
 //!
-//! Units are handles (the `EEUnit*`'s address, 0 for none). Between `Load` and `RepairPointers` the target and attacker
+//! Units are handles (0 for none). Between `Load` and `RepairPointers` the target and attacker
 //! hold the saved ids (`USavedID`: the id in the pointer's place), as the original's members did.
 
 use super::goal_objects::{linked_parts, Attacker, GoalCapture, GoalObservation};
@@ -13,6 +13,7 @@ use super::leaves::FiringPoint;
 #[cfg(test)]
 use crate::combat::goal_objects::goal_drop;
 use crate::combat::goal_objects::{set_goal_kind_for, GoalHost};
+use crate::ids::GoalId;
 #[cfg(test)]
 use crate::units::goal_obj::read_goal;
 use crate::units::goal_obj::{GoalFile, GoalMutation, GoalRecord};
@@ -43,7 +44,7 @@ pub struct EeCombatAttackGoal {
 
 pub fn attack_of_for(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    goal: u64,
+    goal: Option<GoalId>,
     sim_world: &crate::World,
 ) -> EeCombatAttackGoal {
     super::goal_objects::read_goal(owner, goal, |r| r.attack(), sim_world)
@@ -51,7 +52,7 @@ pub fn attack_of_for(
 
 pub(crate) fn put(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    goal: u64,
+    goal: Option<GoalId>,
     a: EeCombatAttackGoal,
     sim_world: &mut crate::World,
 ) {
@@ -69,7 +70,7 @@ fn retain(world: &mut crate::World, unit: u64) {
 }
 
 impl EeCombatAttackGoal {
-    fn publish(self, world: &mut crate::World, goal: u64) {
+    fn publish(self, world: &mut crate::World, goal: Option<GoalId>) {
         world.goals_mut().replace_kind_state(goal, Some(GoalKind::AttackUnit(self)));
     }
 
@@ -84,12 +85,12 @@ impl EeCombatAttackGoal {
 }
 
 struct StartAttack {
-    goal: u64,
+    goal: Option<GoalId>,
     state: EeCombatAttackGoal,
 }
 
 impl StartAttack {
-    fn new(goal: u64, attacker: u64, target: u64, convert: bool) -> Self {
+    fn new(goal: Option<GoalId>, attacker: u64, target: u64, convert: bool) -> Self {
         let state = EeCombatAttackGoal { attacker, target, convert: u8::from(convert), ..Default::default() };
         Self { goal, state }
     }
@@ -126,7 +127,7 @@ impl GoalMutation for StartAttack {
 /// The destination follows the original target and the holder follows its part.
 pub fn create<H: GoalHost>(
     h: &mut H,
-    goal: u64,
+    goal: Option<GoalId>,
     attacker: u64,
     target: u64,
     convert: bool,
@@ -136,18 +137,22 @@ pub fn create<H: GoalHost>(
 }
 
 /// Construction and copying both start a fresh attack in the goal's arena.
-pub(crate) fn create_in(w: &mut crate::World, goal: u64, attacker: u64, target: u64, convert: bool) {
-    StartAttack::new(goal, attacker, target, convert).prepare_in(w);
+pub(crate) fn create_in(w: &mut crate::World, goal: GoalId, attacker: u64, target: u64, convert: bool) {
+    StartAttack::new(Some(goal), attacker, target, convert).prepare_in(w);
 }
 
 /// The empty goal of the load (`EEUGAttackUnit(inArg)`: no target, no sidestep; the rest as the load reads it).
-pub fn create_empty(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, sim_world: &mut crate::World) {
+pub fn create_empty(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    goal: Option<GoalId>,
+    sim_world: &mut crate::World,
+) {
     put(owner, goal, EeCombatAttackGoal::default(), sim_world);
 }
 
 /// Stop the attack before releasing the old target. The body remains
 /// visible until its last holder has finished retiring the unit.
-pub(super) fn end_attack(w: &mut crate::World, goal: u64) -> u64 {
+pub(super) fn end_attack(w: &mut crate::World, goal: Option<GoalId>) -> u64 {
     let a = GoalRecord::in_world(w, goal).attack();
     if a.attacker != 0 && a.target != 0 {
         AttackActivity::End.apply(w, a.attacker, a.target);
@@ -163,7 +168,7 @@ pub(super) fn end_attack(w: &mut crate::World, goal: u64) -> u64 {
 }
 
 /// Leave the goal visible through the last dereference of its target.
-pub fn destroy<H: GoalHost>(h: &mut H, goal: u64, sim_world: &mut crate::World) {
+pub fn destroy<H: GoalHost>(h: &mut H, goal: Option<GoalId>, sim_world: &mut crate::World) {
     super::goal_objects::GoalPatch::EndAttack(goal).run(h.session(), sim_world);
 }
 
@@ -195,7 +200,7 @@ pub(super) enum TargetChange {
 
 /// The old goal stays published if releasing the last holder calls unit cleanup.
 pub(super) struct TargetCommit {
-    goal: u64,
+    goal: Option<GoalId>,
     state: EeCombatAttackGoal,
     update_tile: bool,
 }
@@ -218,7 +223,7 @@ impl GoalMutation for TargetCommit {
 }
 
 impl TargetChange {
-    pub(super) fn resolve(self, w: &mut crate::World, goal: u64) -> Option<(u64, TargetCommit)> {
+    pub(super) fn resolve(self, w: &mut crate::World, goal: Option<GoalId>) -> Option<(u64, TargetCommit)> {
         let mut state = GoalRecord::in_world(w, goal).attack();
         let (next, update_tile) = match self {
             Self::Attacker(attacker) => {
@@ -252,22 +257,27 @@ impl TargetChange {
         Some((old, TargetCommit { goal, state, update_tile }))
     }
 
-    fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, sim_world: &mut crate::World) {
+    fn apply(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        goal: Option<GoalId>,
+        sim_world: &mut crate::World,
+    ) {
         super::goal_objects::GoalPatch::Target { goal, change: self }.run(owner, sim_world);
     }
 }
 
-pub fn set_target<H: GoalHost>(h: &mut H, goal: u64, target: u64, sim_world: &mut crate::World) {
+pub fn set_target<H: GoalHost>(h: &mut H, goal: Option<GoalId>, target: u64, sim_world: &mut crate::World) {
     TargetChange::Set(target).apply(h.session(), goal, sim_world);
 }
 
 /// `RetargetGatePart`: a gate target becomes the part `EEGetAttackPart` gives.
-pub fn retarget_gate_part<H: GoalHost>(h: &mut H, goal: u64, sim_world: &mut crate::World) {
+pub fn retarget_gate_part<H: GoalHost>(h: &mut H, goal: Option<GoalId>, sim_world: &mut crate::World) {
     TargetChange::GatePart.apply(h.session(), goal, sim_world);
 }
 
 struct UpdateDestination {
-    goal: u64,
+    goal: Option<GoalId>,
     kind: u8,
     unit: u64,
     location: [u32; 3],
@@ -303,7 +313,7 @@ impl UpdateDestination {
 }
 
 /// `ReplaceUnit(old, new)`: the attacker, or a target whose complex unit is the old unit (the reference moved).
-pub fn replace_unit<H: GoalHost>(h: &mut H, goal: u64, old: u64, new: u64, sim_world: &mut crate::World) {
+pub fn replace_unit<H: GoalHost>(h: &mut H, goal: Option<GoalId>, old: u64, new: u64, sim_world: &mut crate::World) {
     TargetChange::Replace { old, new }.apply(h.session(), goal, sim_world);
 }
 
@@ -357,7 +367,7 @@ impl GoalMutation for PlanDestination {
 /// target's tile; the unit's group told. Returns the point and capture to emit after the caller copies the point.
 pub(super) fn destination<H: GoalHost>(
     h: &mut H,
-    (goal, kind): (u64, u8),
+    (goal, kind): (Option<GoalId>, u8),
     unit: u64,
     inout: [u32; 3],
     sim_world: &mut crate::World,
@@ -377,7 +387,7 @@ pub(super) fn destination<H: GoalHost>(
             // Range checks, wall spots and retargeting can change the goal.
             // Publish against its current state only after those calls finish.
             #[cfg(not(test))]
-            let (point, source) = super::cg_context::with_stored_query_for(h.session(), attacker, 0, |host| {
+            let (point, source) = super::cg_context::with_stored_query_for(h.session(), attacker, None, |host| {
                 let [x, y, z] = inout.map(f32::from_bits);
                 let mut point = ee_base::math::types::Ge3DPoint::new(x, y, z);
                 // The reach sample was read before this query existed. Carry its session trace too.
@@ -425,7 +435,7 @@ impl AttackSnapshot {
 
 /// The checksum's own part: the location's raw bits, the attacker's and target's ids, the target's last tile.
 #[cfg(test)]
-pub fn checksum<H: GoalHost>(h: &mut H, goal: u64, sim_world: &crate::World) -> i32 {
+pub fn checksum<H: GoalHost>(h: &mut H, goal: Option<GoalId>, sim_world: &crate::World) -> i32 {
     read_goal(h.session(), goal, checksum_in, sim_world)
 }
 
@@ -474,7 +484,7 @@ pub(super) fn save_snapshot<H: GoalHost>(h: &mut H, snapshot: AttackSnapshot, li
 /// failed read keeps what was read before it; the first error is answered.
 pub(super) fn load_snapshot<H: GoalHost>(
     h: &mut H,
-    goal: u64,
+    goal: Option<GoalId>,
     mut a: EeCombatAttackGoal,
     (major, minor): (u32, u32),
     live: bool,
@@ -521,7 +531,7 @@ pub(super) fn load_snapshot<H: GoalHost>(
 
 #[derive(Clone, Copy)]
 pub(crate) struct RestoreAttack {
-    pub(crate) goal: u64,
+    pub(crate) goal: Option<GoalId>,
     pub(crate) live: bool,
 }
 
@@ -591,7 +601,7 @@ impl GoalMutation for RepairAttack {
     }
 }
 
-pub fn repair<H: GoalHost>(h: &mut H, goal: u64, live: bool, sim_world: &mut crate::World) -> i32 {
+pub fn repair<H: GoalHost>(h: &mut H, goal: Option<GoalId>, live: bool, sim_world: &mut crate::World) -> i32 {
     let restore = RestoreAttack { goal, live };
     let mut created = None;
     loop {
@@ -611,7 +621,7 @@ pub fn repair<H: GoalHost>(h: &mut H, goal: u64, live: bool, sim_world: &mut cra
 
 pub fn set_attacker(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    goal: u64,
+    goal: Option<GoalId>,
     attacker: u64,
     sim_world: &mut crate::World,
 ) {
@@ -623,10 +633,10 @@ pub fn set_attacker(
 pub enum Sidestep {
     Reset,
     Blocked,
-    Completed { path: u64 },
+    Completed { path: Option<GoalId> },
 }
 
-impl crate::units::goal_obj::GoalMutation for (u64, Sidestep) {
+impl crate::units::goal_obj::GoalMutation for (Option<GoalId>, Sidestep) {
     type Pending = ();
 
     fn prepare_in(self, world: &mut crate::World) {
@@ -635,7 +645,7 @@ impl crate::units::goal_obj::GoalMutation for (u64, Sidestep) {
 }
 
 impl Sidestep {
-    pub(crate) fn apply_in(self, world: &mut crate::World, attack: u64) {
+    pub(crate) fn apply_in(self, world: &mut crate::World, attack: Option<GoalId>) {
         // Resolve the attack after charging the path. The handles can alias.
         if let Self::Completed { path } = self {
             crate::units::goal_obj::goal_add_path_attempts_in(world, path, 8);

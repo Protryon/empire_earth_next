@@ -15,10 +15,12 @@ See [../PORTING.md](../PORTING.md) for how rounds work.
 | [game-leaves.md](game-leaves.md) | Game core lane |
 | [r6-won-internet-code.md](r6-won-internet-code.md) | WON lane (one paragraph per round) |
 | [deps.md](deps.md) | Dependencies lane (MODERNIZATION_PLAN) |
+| [fuzzing.md](fuzzing.md) | Fuzzing our parsers (MODERNIZATION_PLAN H15): how to run it, the open findings, the sessions |
 | [headers.md](headers.md) | The records pass and its recipe ("How to add a record") |
 | [crate-restructure.md](crate-restructure.md) | The nine-crate layout |
 | [sim-no-locks.md](sim-no-locks.md) | No locks in `ee_sim`: each lock, who touches it, its replacement, what remains |
 | [render-r4-handoff.md](render-r4-handoff.md) | Render R4 lanes: state at handoff, open work, how batches were run (start here) |
+| [rust-dx1.md](rust-dx1.md) | Retiring `dx7/`, `gx/` and `ge/`: the survey, the slices |
 | [renderer-simplification-plan.md](renderer-simplification-plan.md) | Idiomatic renderer: design notes and every R4 round |
 
 ## Finished steps and retired lanes
@@ -82,6 +84,7 @@ History: what moved and why. Search here when a symbol's past matters.
 | [r6-won-the-lobby-screens.md](r6-won-the-lobby-screens.md) | R6 WON, the lobby screens |
 | [r6-won-the-rest.md](r6-won-the-rest.md) | R6 WON, the rest |
 | [scenario-editor.md](scenario-editor.md) | The scenario editor lane |
+| [strings.md](strings.md) | The ported string classes `UString` and `UWideString`, removed |
 | [ui-thread.md](ui-thread.md) | The UI thread lane (`User Interface Thread/`, `UI Events/`) |
 | [unit-classes.md](unit-classes.md) | The unit classes, data and calamities cluster (`src/Empire Earth/Units/EEUnitClass*.cpp`, Database, Tech Tree, Calamities, Scenario Manager, Map, Random Map) |
 | [vendor-audio.md](vendor-audio.md) | Lane: the vendored audio libraries replaced by Rust crates (branch rust-vendor-audio) |

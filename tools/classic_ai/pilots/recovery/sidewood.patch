@@ -1,0 +1,86 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -889,6 +889,63 @@
+     end
+ end
+
++-- A new cutter can sometimes work beside its own drop instead of
++-- crossing a recent fight on the way to the town's preferred tree.
++local function crosses_fight(zones, worker, tree)
++    local dx, dy = tree.x - worker.x, tree.y - worker.y
++    local length2 = dx * dx + dy * dy
++    if length2 <= 144 then return false end
++    for _, z in ipairs(zones) do
++        local x, y = z.x - worker.x, z.y - worker.y
++        local along = dx * x + dy * y
++        local cross = dx * y - dy * x
++        if (along > 0 and along < length2 and cross * cross <= 64 * length2)
++            or R.d2(tree.x, tree.y, z.x, z.y) <= 64 then
++            return true
++        end
++    end
++    return false
++end
++
++local function quiet_tile(memory, u)
++    return not R.danger_at(memory, u.x, u.y)
++        and #ai.seen{enemy=true, armed=true, near={u.x,u.y,8}, limit=1} == 0
++end
++
++local function tree_for(view, memory, worker, first)
++    local zones = memory.rm.danger
++    if view.epoch < 2 or not zones or #zones == 0 or not U().hire_for_jobs(memory)
++        or not crosses_fight(zones, worker, first) or not quiet_tile(memory, worker) then
++        return first
++    end
++    local drop, best = nil, 65
++    for _, d in ipairs(R.drops(false)) do
++        local dist = R.d2(worker.x, worker.y, d.x, d.y)
++        if d.built and dist < best and quiet_tile(memory, d) then
++            drop, best = d, dist
++        end
++    end
++    if not drop then return first end
++    local near = R.memo("woodside_" .. drop.id, function()
++        local sites = {}
++        for _, id in ipairs(ai.resources{kind="wood", near={drop.x,drop.y,6}, limit=12}) do
++            local t = R.unit(id)
++            if t and quiet_tile(memory, t) then sites[#sites+1] = t end
++        end
++        return sites
++    end)
++    local limit = T.b(memory, "mining_limit")
++    for _, t in ipairs(near) do
++        if R.d2(t.x, t.y, worker.x, worker.y) <= 100 and R.gatherers(t.id) < limit
++            and ai.reach(worker.x, worker.y, t.x, t.y) and not R.tower_risk(memory, worker, t, true) then
++            print(string.format("classic_lua crew.near worker=%d at=%d,%d tree=%d dest=%d,%d to=%d localpos=%d,%d store=%d",
++                worker.id, worker.x, worker.y, first.id, first.x, first.y, t.id, t.x, t.y, drop.id))
++            return t
++        end
++    end
++    return first
++end
++
+ local function log_wood_order(rm, u, tree, pass)
+     local old = u.released
+     print(string.format("classic_lua crew.%s worker=%d kind=%s mine=%d tree=%d crew=%d want=%d wood=%d wantwood=%d tail=%s",
+@@ -918,6 +975,7 @@
+             local res = r == "wood" and R.find_forest_target(view, memory, 1, u)
+                 or R.find_resource_target(view, memory, r, u, false)
+             if res ~= nil then
++                if res.kind == "wood" then res = tree_for(view, memory, u, res) end
+                 if R.send_to_gather(memory, u.id, res) and u.released and res.kind == "wood" then
+                     log_wood_order(rm, u, res, "fallback")
+                 end
+@@ -1109,8 +1167,9 @@
+                         while n > 0 and #idle > 0 do
+                             if R.tower_risk(memory, idle[1], target) then break end
+                             local u = take()
+-                            if R.send_to_gather(memory, u.id, target) and u.released then
+-                                log_wood_order(rm, u, target, "demand")
++                            local tree = tree_for(view, memory, u, target)
++                            if R.send_to_gather(memory, u.id, tree) and u.released then
++                                log_wood_order(rm, u, tree, "demand")
+                             end
+                             n = n - 1
+                         end

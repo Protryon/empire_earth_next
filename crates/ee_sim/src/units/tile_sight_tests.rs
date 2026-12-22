@@ -25,7 +25,7 @@ fn fixture() -> (World, [u64; 5]) {
         p.saved.mSharedLOS = false;
         p.saved.mEnemies.fill(1);
         p.lists = Some(Box::<EeUnitsPlayerLists>::default());
-        let handle = p.as_handle();
+        let handle = w.name_player(&mut p);
         w.set_player(PlayerId::from_index(id).unwrap(), p);
         handle
     });
@@ -196,6 +196,7 @@ fn staged_owner_visibility_keeps_exploration_distinct_from_raw_tile_counts() {
     let mut map = Box::new(crate::world::Map::new(1.));
     map.rts.mSize = 1;
     map.rts.mU19561C = 2;
+    w.name_map(&mut map);
     map.reserve_tiles(1);
     map.reset_grid(1);
     let (index, _) = map.take_next_tile(0.).unwrap();

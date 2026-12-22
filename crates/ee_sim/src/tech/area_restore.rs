@@ -32,7 +32,7 @@ fn retain_refs(world: &mut World, refs: &[EeAreaEffectSavedRef], lost: &mut u64)
     for r in refs {
         let effect = usize::try_from(r.mIndex).ok().and_then(|index| generated(world, r.mOwner)?.get(index));
         if let Some(&effect) = effect {
-            world.area_effects.effects.retain(effect.raw());
+            world.area_effects.effects.retain(effect);
             items.push(effect);
         } else {
             *lost += 1;
@@ -73,8 +73,8 @@ impl AreaRestore {
                 self.lost += 1;
                 continue;
             };
-            for (effect, own) in items.iter().zip(&saved.own) {
-                areas.effects.update(effect.raw(), |record| {
+            for (&effect, own) in items.iter().zip(&saved.own) {
+                areas.effects.update(effect, |record| {
                     let f = &mut record.fields;
                     f.mLocation.x = own.mX;
                     f.mLocation.y = own.mY;

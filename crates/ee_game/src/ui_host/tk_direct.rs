@@ -130,30 +130,31 @@ pub(crate) fn mouse_input_lock_leave() {
 
 // ---- the main group's hot keys (a UIHotKey registered by the input layer)
 
-use crate::input::hotkeyobj::hotkey;
-use ee_base::input::hotkey::{HotKey, HotKeyEvent};
+use crate::input::hotkeyobj::{hotkey, HotKey};
+use crate::ui_runtime::game_event::EventKey;
+use ee_base::input::hotkey::HotKeyEvent;
 
-pub(crate) fn mg_hot_key_always_fire(key: usize) {
-    if let Some(k) = hotkey(HotKey(key)) {
+pub(crate) fn mg_hot_key_always_fire(key: HotKey) {
+    if let Some(k) = hotkey(key) {
         k.set_always_fire(true);
     }
 }
 /// `SetModifier(kKeyShift, 0)`.
-pub(crate) fn mg_hot_key_shift(key: usize) {
-    if let Some(k) = hotkey(HotKey(key)) {
+pub(crate) fn mg_hot_key_shift(key: HotKey) {
+    if let Some(k) = hotkey(key) {
         k.set_modifier(0xe1, 0);
     }
 }
-pub(crate) fn mg_hot_key_delete(key: usize) {
-    crate::input::hotkeyobj::EeUiHotKey::destroy(HotKey(key));
+pub(crate) fn mg_hot_key_delete(key: HotKey) {
+    crate::input::hotkeyobj::EeUiHotKey::destroy(key);
 }
-pub(crate) fn mg_hot_key_pressed_event(key: usize, event: usize) {
-    if let Some(k) = hotkey(HotKey(key)) {
+pub(crate) fn mg_hot_key_pressed_event(key: HotKey, event: Option<EventKey>) {
+    if let Some(k) = hotkey(key) {
         k.set_event(HotKeyEvent::JustPressed, event);
     }
 }
-pub(crate) fn mg_hot_key_unpressed_event(key: usize, event: usize) {
-    if let Some(k) = hotkey(HotKey(key)) {
+pub(crate) fn mg_hot_key_unpressed_event(key: HotKey, event: Option<EventKey>) {
+    if let Some(k) = hotkey(key) {
         k.set_event(HotKeyEvent::JustUnpressed, event);
     }
 }
@@ -181,10 +182,7 @@ pub(crate) fn mf_add_hot_key(
     m1: u32,
     m2: u32,
     m3: u32,
-    e1: usize,
-    e2: usize,
-    e3: usize,
-    e4: usize,
+    events: [Option<EventKey>; 4],
     group: u32,
     always: bool,
 ) {
@@ -192,7 +190,7 @@ pub(crate) fn mf_add_hot_key(
         group,
         key,
         [m1, m2, m3],
-        [e1, e2, e3, e4],
+        events,
         always,
     );
 }

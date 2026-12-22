@@ -1,5 +1,6 @@
 //! Adapt typed service calls to the test fixtures' ordered traces and scripted answers.
 use super::{CuHost, UnitActions, UnitProperties, UnitServices};
+use crate::ids::{GoalId, UnitClassHandle};
 use crate::units::cu_records::Trace;
 
 impl<H: CuHost + ?Sized> UnitProperties for H {
@@ -89,8 +90,8 @@ impl<H: CuHost + ?Sized> UnitProperties for H {
     fn first_queue_len(&mut self, unit: u64, sim_world: &mut crate::World) -> usize {
         self.record(Trace::FirstQueueLen, unit, 0, 0, 0, &mut [0.0; 4], sim_world) as usize
     }
-    fn queue_front_goal(&mut self, unit: u64, queue: usize, sim_world: &mut crate::World) -> u64 {
-        self.record(Trace::QueueFrontGoal, unit, 0, queue as i64, 0, &mut [0.0; 4], sim_world) as u64
+    fn queue_front_goal(&mut self, unit: u64, queue: usize, sim_world: &mut crate::World) -> Option<GoalId> {
+        GoalId::tagged(self.record(Trace::QueueFrontGoal, unit, 0, queue as i64, 0, &mut [0.0; 4], sim_world) as u64)
     }
     fn queue_goal_count(&mut self, unit: u64, queue: usize, sim_world: &mut crate::World) -> usize {
         self.record(Trace::QueueGoalCount, unit, 0, queue as i64, 0, &mut [0.0; 4], sim_world) as usize
@@ -98,17 +99,28 @@ impl<H: CuHost + ?Sized> UnitProperties for H {
     fn unit_goal_count(&mut self, other: u64, queue: usize, sim_world: &mut crate::World) -> usize {
         self.record(Trace::UnitGoalCount, 0, other, queue as i64, 0, &mut [0.0; 4], sim_world) as usize
     }
-    fn queue_goal_at(&mut self, unit: u64, slot: (usize, usize), sim_world: &mut crate::World) -> u64 {
+    fn queue_goal_at(&mut self, unit: u64, slot: (usize, usize), sim_world: &mut crate::World) -> Option<GoalId> {
         let (queue, index) = slot;
-        self.record(Trace::QueueGoalAt, unit, 0, queue as i64, index as i64, &mut [0.0; 4], sim_world) as u64
+        GoalId::tagged(
+            self.record(Trace::QueueGoalAt, unit, 0, queue as i64, index as i64, &mut [0.0; 4], sim_world) as u64
+        )
     }
-    fn unit_goal_at(&mut self, other: u64, slot: (usize, usize), sim_world: &mut crate::World) -> u64 {
+    fn unit_goal_at(&mut self, other: u64, slot: (usize, usize), sim_world: &mut crate::World) -> Option<GoalId> {
         let (queue, index) = slot;
-        self.record(Trace::UnitGoalAt, 0, other, queue as i64, index as i64, &mut [0.0; 4], sim_world) as u64
+        GoalId::tagged(
+            self.record(Trace::UnitGoalAt, 0, other, queue as i64, index as i64, &mut [0.0; 4], sim_world) as u64
+        )
     }
-    fn goal_changed(&mut self, unit: u64, goal: u64, slot: (usize, usize), sim_world: &mut crate::World) -> bool {
+    fn goal_changed(
+        &mut self,
+        unit: u64,
+        goal: Option<GoalId>,
+        slot: (usize, usize),
+        sim_world: &mut crate::World,
+    ) -> bool {
         let (queue, index) = slot;
-        self.record(Trace::GoalChanged, unit, goal, queue as i64, index as i64, &mut [0.0; 4], sim_world) != 0
+        self.record(Trace::GoalChanged, unit, GoalId::tag(goal), queue as i64, index as i64, &mut [0.0; 4], sim_world)
+            != 0
     }
     fn stats_area_template(
         &mut self,
@@ -311,8 +323,8 @@ impl<H: CuHost + ?Sized> UnitProperties for H {
     fn unit_player(&mut self, unit: u64, sim_world: &mut crate::World) -> u64 {
         self.record(Trace::UnitPlayer, unit, 0, 0, 0, &mut [0.0; 4], sim_world) as u64
     }
-    fn goal_kind_of(&mut self, unit: u64, goal: u64, sim_world: &mut crate::World) -> u8 {
-        self.record(Trace::GoalKindOf, unit, goal, 0, 0, &mut [0.0; 4], sim_world) as u8
+    fn goal_kind_of(&mut self, unit: u64, goal: Option<GoalId>, sim_world: &mut crate::World) -> u8 {
+        self.record(Trace::GoalKindOf, unit, GoalId::tag(goal), 0, 0, &mut [0.0; 4], sim_world) as u8
     }
     fn in_reach(&mut self, unit: u64, target: u64, sim_world: &mut crate::World) -> bool {
         self.record(Trace::InReach, unit, target, 0, 0, &mut [0.0; 4], sim_world) != 0
@@ -341,8 +353,8 @@ impl<H: CuHost + ?Sized> UnitProperties for H {
     fn unit_goal_queue_count(&mut self, unit: u64, other: u64, sim_world: &mut crate::World) -> usize {
         self.record(Trace::UnitGoalQueueCount, unit, other, 0, 0, &mut [0.0; 4], sim_world) as usize
     }
-    fn queued_goal(&mut self, unit: u64, index: i64, sim_world: &crate::World) -> u64 {
-        self.record(Trace::QueuedGoal, unit, 0, index, 0, &mut [0.0; 4], sim_world) as u64
+    fn queued_goal(&mut self, unit: u64, index: i64, sim_world: &crate::World) -> Option<GoalId> {
+        GoalId::tagged(self.record(Trace::QueuedGoal, unit, 0, index, 0, &mut [0.0; 4], sim_world) as u64)
     }
     fn refresh_goals(&mut self, unit: u64, sim_world: &mut crate::World) {
         self.record(Trace::RefreshGoals, unit, 0, 0, 0, &mut [0.0; 4], sim_world);
@@ -442,9 +454,9 @@ impl<H: CuHost + ?Sized> UnitServices for H {
     fn holder_release(&mut self, unit: u64, sim_world: &mut crate::World) {
         self.record(Trace::HolderRelease, unit, 0, 0, 0, &mut [0.0; 4], sim_world);
     }
-    fn unit_init(&mut self, unit: u64, identity: (u64, i64), sim_world: &mut crate::World) {
+    fn unit_init(&mut self, unit: u64, identity: (Option<UnitClassHandle>, i64), sim_world: &mut crate::World) {
         let (kind, player) = identity;
-        self.record(Trace::UnitInit, unit, kind, player, 0, &mut [0.0; 4], sim_world);
+        self.record(Trace::UnitInit, unit, UnitClassHandle::opt_u64(kind), player, 0, &mut [0.0; 4], sim_world);
     }
     fn sound_parameters(&mut self, unit: u64, sound: u64, parameters: &mut [f32; 4], sim_world: &mut crate::World) {
         self.record(Trace::SoundParameters, unit, sound, 0, 0, parameters, sim_world);
@@ -637,26 +649,29 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     }
     fn append_goal_copy(&mut self, unit: u64, entry: crate::units::goals::QueueEntry, sim_world: &mut crate::World) {
         let crate::units::goals::QueueEntry { goal, index: queue } = entry;
-        self.record(Trace::QueuePushGoal, unit, goal, queue as i64, 0, &mut [0.0; 4], sim_world);
-        self.record(Trace::GoalSetQueueOwner, unit, goal, queue as i64, 0, &mut [0.0; 4], sim_world);
+        self.record(Trace::QueuePushGoal, unit, GoalId::tag(goal), queue as i64, 0, &mut [0.0; 4], sim_world);
+        self.record(Trace::GoalSetQueueOwner, unit, GoalId::tag(goal), queue as i64, 0, &mut [0.0; 4], sim_world);
     }
-    fn queue_goal(&mut self, unit: u64, entry: (u64, i64), sim_world: &mut crate::World) {
+    fn queue_goal(&mut self, unit: u64, entry: (Option<GoalId>, i64), sim_world: &mut crate::World) {
         let (goal, queue) = entry;
-        self.record(Trace::QueueGoal, unit, goal, queue, 0, &mut [0.0; 4], sim_world);
+        self.record(Trace::QueueGoal, unit, GoalId::tag(goal), queue, 0, &mut [0.0; 4], sim_world);
     }
-    fn set_goal(&mut self, unit: u64, goal: u64, options: (bool, i64), sim_world: &mut crate::World) {
+    fn set_goal(&mut self, unit: u64, goal: Option<GoalId>, options: (bool, i64), sim_world: &mut crate::World) {
         let (keep, queue) = options;
-        self.record(Trace::SetGoal, unit, goal, i64::from(keep), queue, &mut [0.0; 4], sim_world);
+        self.record(Trace::SetGoal, unit, GoalId::tag(goal), i64::from(keep), queue, &mut [0.0; 4], sim_world);
     }
     fn flee_goal(&mut self, unit: u64, point: &mut [f32; 4], sim_world: &mut crate::World) {
         self.record(Trace::FleeGoal, unit, 0, 0, 0, point, sim_world);
     }
-    fn new_location_goal(&mut self, point: [f32; 2], sim_world: &mut crate::World) -> u64 {
-        self.record(Trace::NewLocationGoal, 0, 0, 0, 0, &mut [point[0], point[1], 0.0, 0.0], sim_world) as u64
+    fn new_location_goal(&mut self, point: [f32; 2], sim_world: &mut crate::World) -> GoalId {
+        GoalId::tagged(
+            self.record(Trace::NewLocationGoal, 0, 0, 0, 0, &mut [point[0], point[1], 0.0, 0.0], sim_world) as u64
+        )
+        .unwrap()
     }
-    fn goal_replace(&mut self, unit: u64, goal: u64, replacement: (u64, u64), sim_world: &mut crate::World) {
+    fn goal_replace(&mut self, unit: u64, goal: Option<GoalId>, replacement: (u64, u64), sim_world: &mut crate::World) {
         let (old, new) = replacement;
-        self.record(Trace::GoalReplace, unit, goal, old as i64, new as i64, &mut [0.0; 4], sim_world);
+        self.record(Trace::GoalReplace, unit, GoalId::tag(goal), old as i64, new as i64, &mut [0.0; 4], sim_world);
     }
     fn show_on_minimap(&mut self, unit: u64, sim_world: &mut crate::World) {
         self.record(Trace::ShowOnMinimap, unit, 0, 0, 0, &mut [0.0; 4], sim_world);
@@ -731,8 +746,8 @@ impl<H: CuHost + ?Sized> UnitActions for H {
             self.record(Trace::SetHeightAtPoint, unit, 0, 0, 0, &mut [p[0], p[1], p[2], 0.], sim_world);
         }
     }
-    fn initialize_collision(&mut self, unit: u64, class: u64, sim_world: &mut crate::World) {
-        self.record(Trace::InitializeCollision, unit, class, 0, 0, &mut [0.; 4], sim_world);
+    fn initialize_collision(&mut self, unit: u64, class: Option<UnitClassHandle>, sim_world: &mut crate::World) {
+        self.record(Trace::InitializeCollision, unit, UnitClassHandle::opt_u64(class), 0, 0, &mut [0.; 4], sim_world);
     }
 
     fn world_can_reach(&mut self, unit: u64, target: u64, sim_world: &mut crate::World) -> bool {
@@ -804,23 +819,23 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     fn queue_pop_front_goal(&mut self, unit: u64, index: usize, sim_world: &mut crate::World) {
         self.record(Trace::QueuePopFrontGoal, unit, 0, index as i64, 0, &mut [0.0; 4], sim_world);
     }
-    fn gather_goal(&mut self, unit: u64, sim_world: &crate::World) -> u64 {
-        self.record(Trace::GatherGoal, unit, 0, 0, 0, &mut [0.0; 4], sim_world) as u64
+    fn gather_goal(&mut self, unit: u64, sim_world: &crate::World) -> Option<GoalId> {
+        GoalId::tagged(self.record(Trace::GatherGoal, unit, 0, 0, 0, &mut [0.0; 4], sim_world) as u64)
     }
-    fn find_gather_spot(&mut self, unit: u64, goal: u64, sim_world: &mut crate::World) -> bool {
-        self.record(Trace::FindGatherSpot, unit, goal, 0, 0, &mut [0.0; 4], sim_world) != 0
+    fn find_gather_spot(&mut self, unit: u64, goal: Option<GoalId>, sim_world: &mut crate::World) -> bool {
+        self.record(Trace::FindGatherSpot, unit, GoalId::tag(goal), 0, 0, &mut [0.0; 4], sim_world) != 0
     }
-    fn set_unload_transport(&mut self, unit: u64, goal: u64, sim_world: &mut crate::World) {
-        self.record(Trace::SetUnloadTransport, unit, goal, 0, 0, &mut [0.0; 4], sim_world);
+    fn set_unload_transport(&mut self, unit: u64, goal: Option<GoalId>, sim_world: &mut crate::World) {
+        self.record(Trace::SetUnloadTransport, unit, GoalId::tag(goal), 0, 0, &mut [0.0; 4], sim_world);
     }
-    fn goal_clone(&mut self, unit: u64, goal: u64, sim_world: &mut crate::World) -> u64 {
-        self.record(Trace::GoalClone, unit, goal, 0, 0, &mut [0.0; 4], sim_world) as u64
+    fn goal_clone(&mut self, unit: u64, goal: Option<GoalId>, sim_world: &mut crate::World) -> Option<GoalId> {
+        GoalId::tagged(self.record(Trace::GoalClone, unit, GoalId::tag(goal), 0, 0, &mut [0.0; 4], sim_world) as u64)
     }
-    fn goal_suits(&mut self, unit: u64, goal: u64, sim_world: &mut crate::World) -> bool {
-        self.record(Trace::GoalSuits, unit, goal, 0, 0, &mut [0.0; 4], sim_world) != 0
+    fn goal_suits(&mut self, unit: u64, goal: Option<GoalId>, sim_world: &mut crate::World) -> bool {
+        self.record(Trace::GoalSuits, unit, GoalId::tag(goal), 0, 0, &mut [0.0; 4], sim_world) != 0
     }
-    fn goal_start(&mut self, unit: u64, goal: u64, sim_world: &mut crate::World) {
-        self.record(Trace::GoalStart, unit, goal, 0, 0, &mut [0.0; 4], sim_world);
+    fn goal_start(&mut self, unit: u64, goal: Option<GoalId>, sim_world: &mut crate::World) {
+        self.record(Trace::GoalStart, unit, GoalId::tag(goal), 0, 0, &mut [0.0; 4], sim_world);
     }
     fn abandon_goal(&mut self, unit: u64, index: usize, sim_world: &mut crate::World) {
         self.record(Trace::AbandonGoal, unit, 0, index as i64, 0, &mut [0.0; 4], sim_world);

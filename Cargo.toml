@@ -1,6 +1,8 @@
 # The game's Rust code: one static library, ee_rust, linked into the exe (docs/RUST_PLAN.md section 4).
 [workspace]
 members = ["crates/*"]
+# cargo-fuzz (Linux, nightly): a workspace of its own
+exclude = ["fuzz"]
 resolver = "2"
 
 [workspace.package]

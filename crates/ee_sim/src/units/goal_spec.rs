@@ -5,6 +5,7 @@
 //! [`plan`] is the pure part: what a spec makes (the kind, the argument, the body operation and its handles and
 //! block), the units resolved by id; [`make_in`] carries a plan out.
 
+use crate::ids::GoalId;
 use crate::units::rust_goal::GoalAction;
 
 use crate::units::build::GOAL_BUILD_REPAIR;
@@ -36,7 +37,7 @@ pub struct GoalPlan {
 }
 
 /// An allocated goal with an optional constructor awaiting its callbacks.
-pub(crate) type PendingGoal = (u64, Option<Constructor>);
+pub(crate) type PendingGoal = (GoalId, Option<Constructor>);
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Constructor {
@@ -247,7 +248,7 @@ pub(super) fn make_from(
     owner: &dyn crate::world::game_hooks::GameWorld,
     order: Construction<'_, impl super::unit_queries::UnitAddress>,
     sim_world: &mut crate::World,
-) -> Option<u64> {
+) -> Option<GoalId> {
     Some(finish(owner, order.commit_for(owner, sim_world)?, sim_world))
 }
 
@@ -256,7 +257,7 @@ pub(crate) fn finish(
     owner: &dyn crate::world::game_hooks::GameWorld,
     (goal, deferred): PendingGoal,
     sim_world: &mut crate::World,
-) -> u64 {
+) -> GoalId {
     match deferred {
         Some(Constructor::Plan(body)) => initialize(owner, goal, &body, sim_world),
         Some(Constructor::Unload(search)) => search.finish_placement(owner, goal, sim_world),
@@ -267,9 +268,8 @@ pub(crate) fn finish(
 
 /// Resolve all handles and allocate before any constructor can re-enter the World.
 #[cfg(test)]
-pub fn new_goal(spec: &EeGoalSpec, sim_world: &mut crate::World) -> Option<crate::ids::GoalId> {
+pub fn new_goal(spec: &EeGoalSpec, sim_world: &mut crate::World) -> Option<GoalId> {
     make_from(crate::units::rust_goal::TEST_GOAL_OWNER, Order::Spec(spec), sim_world)
-        .and_then(crate::ids::GoalId::from_raw)
 }
 
 /// Resolve all handles in `owner` and allocate before any constructor can re-enter the World.
@@ -277,12 +277,16 @@ pub fn new_goal_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
     spec: &EeGoalSpec,
     sim_world: &mut crate::World,
-) -> u64 {
-    make_from(owner, Order::Spec(spec), sim_world).unwrap_or(0)
+) -> Option<GoalId> {
+    make_from(owner, Order::Spec(spec), sim_world)
 }
 
 /// `goal->Clone()` in `owner`: the kind's clone with the goal's own argument.
-pub fn clone_in(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, sim_world: &mut crate::World) -> u64 {
+pub fn clone_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    goal: impl Into<Option<GoalId>>,
+    sim_world: &mut crate::World,
+) -> Option<GoalId> {
     crate::units::goal_obj::clone_goal_in(owner, goal, sim_world)
 }
 
@@ -306,35 +310,38 @@ pub(super) fn can_unload_in(world: &crate::World, unit: u32) -> bool {
 /// older generation during reload. Invoke only after releasing the arena.
 pub(super) fn transport_assignment(
     world: &crate::World,
-    goal: u64,
+    goal: impl Into<Option<GoalId>>,
     unit: u32,
 ) -> (crate::units::goal_obj::GoalCall, u64) {
+    let goal = goal.into();
     let units = world.units();
     let complex =
         crate::units::ffi::resolve_unit_in(world, unit).map_or(0, |u| units.handle_of_opt(u.unit.mComplexUnit));
-    let call = crate::units::goal_obj::GoalCall::from_record(
-        goal,
-        GoalAction::UnloadSetTransport,
-        world.goals().get_raw(goal),
-    );
+    let call =
+        crate::units::goal_obj::GoalCall::from_record(goal, GoalAction::UnloadSetTransport, world.goals().get(goal));
     (call, complex)
 }
 
 /// The unload goal's `CanUnloadAtDestination()` in `owner`.
 pub fn can_unload_goal_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    goal: u64,
+    goal: impl Into<Option<GoalId>>,
     sim_world: &mut crate::World,
 ) -> bool {
     crate::units::goal_obj::invoke_in(owner, goal, GoalAction::UnloadCanUnload, (0, 0), sim_world) != 0
 }
 
 /// Carries out a plan in `owner`.
-pub fn make_in(owner: &dyn crate::world::game_hooks::GameWorld, p: &GoalPlan, sim_world: &mut crate::World) -> u64 {
+pub fn make_in(owner: &dyn crate::world::game_hooks::GameWorld, p: &GoalPlan, sim_world: &mut crate::World) -> GoalId {
     make_from(owner, Order::Plan(p), sim_world).expect("a resolved plan has no missing inputs")
 }
 
-fn initialize(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, p: &GoalPlan, sim_world: &mut crate::World) {
+fn initialize(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    goal: GoalId,
+    p: &GoalPlan,
+    sim_world: &mut crate::World,
+) {
     let mut io = EeUnitsGoalIo::default();
     io.i[..4].copy_from_slice(&p.i);
     io.f[..4].copy_from_slice(&p.f);

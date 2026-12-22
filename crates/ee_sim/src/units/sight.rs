@@ -67,7 +67,7 @@ impl BuildingSight {
     }
 }
 
-/// The world the body acts on (players and tiles are their addresses).
+/// The world the body acts on (players and tiles are handles).
 pub trait SightHost {
     /// `gWorld.GetCurrentPlayer()`
     fn current_player(&mut self) -> u64;

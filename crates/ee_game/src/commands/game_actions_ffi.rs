@@ -134,7 +134,6 @@ fn record_case(
 ) -> Option<i64> {
     use crate::commands::game_actions::*;
     use crate::commands::game_actions_host::*;
-    use crate::gamecpp::{h, O};
     use ee_net::net::ffi_comms::EeNetCommsField;
     use ee_sim::units::{group_host::GameGroups, group_obj};
     use ee_sim::world::view::{ClassView, TileView};
@@ -186,7 +185,7 @@ fn record_case(
         }
         (EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_BUILT) => complex()?.is_built() as i64,
         (EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_TILE) => unit()?.tile().map_or(0, |t| t.handle() as i64),
-        (EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_CLASS_PTR) => class().map_or(0, |c| c.handle() as i64),
+        (EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_CLASS_PTR) => class().map_or(0, |c| c.handle().raw_u64() as i64),
         (EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_CONTAINER) => complex()?.container_handle() as i64,
         (EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_TILE_HEIGHT) => {
             f[0] = unit()?.tile()?.height();
@@ -233,7 +232,7 @@ fn record_case(
         (EE_SCREENS_GA_OP_CLASS, EE_SCREENS_GA_C_AIR_BASE) => i64::from(class()?.unit_class().fields.is_air_base()),
         _ if key == EE_SCREENS_GAH_K_CLASS_TILE_SIZE => {
             // SAFETY: the case's object is a live class
-            { ClassView::from_world_handle(sim_world, p as u64) }?.tile_size()
+            { ClassView::from_world_handle(sim_world, ee_sim::ids::UnitClassHandle::from_raw(p)) }?.tile_size()
         }
         // Resolve the player, group and member from the same arena. No
         // group operation below invokes a callback.
@@ -408,7 +407,10 @@ fn record_case(
             0
         }
         // the network's and the editor's statements the game's cases already make word for word
-        _ if key == EE_SCREENS_GAH_N_DELETE => h(O::EntryDeleteCommunicationsKeep, 0, &[]),
+        _ if key == EE_SCREENS_GAH_N_DELETE => {
+            crate::gamecpp::comm_delete(false);
+            0
+        }
         _ if key == EE_SCREENS_GAH_N_NEW_CLIENT => {
             crate::gamecpp::entry_new_client(screen.action_owner());
             0
@@ -465,7 +467,7 @@ fn tech(key: u32, i: &[i64; 8], sim_world: &ee_sim::World) -> Option<i64> {
                 .ok()
                 .and_then(ee_sim::units::rec::ClassRef::at)
                 .and_then(|key| key.resolve(world))
-                .map_or(0, |class| class.as_handle() as i64);
+                .map_or(0, |class| class.as_handle().raw_u64() as i64);
         }
         i64::from(data.contains_class(i[2] as i32))
     })(sim_world))
@@ -549,15 +551,15 @@ impl GaHost for CommandContext<'_> {
         crate::gamecpp::mrecord::action_record(kind, values)
     }
     fn editor_call(&mut self, call: GaEditorCall, sim_world: &mut ee_sim::World) -> i64 {
-        use crate::editor::{editor_actions as sea, editor_actions_ffi::Selection};
+        use crate::editor::editor_actions_ffi::Selection;
         match call {
-            GaEditorCall::Click(message) => sea::apply_click(&mut Selection(self.action_owner()), message, sim_world),
+            GaEditorCall::Click(message) => Selection(self.action_owner()).click(message, sim_world),
             GaEditorCall::ClickExecute { rotating } => {
-                return sea::click_execute(&mut Selection(self.action_owner()), rotating, sim_world) as i64
+                return Selection(self.action_owner()).click_message(rotating, sim_world) as i64
             }
             GaEditorCall::Lasso(message) => Selection(self.action_owner()).lasso(message, sim_world),
             GaEditorCall::LassoInRectangle { action, rectangle } => {
-                sea::lasso_in_rectangle(&mut Selection(self.action_owner()), action, rectangle, sim_world)
+                Selection(self.action_owner()).deselect_in(rectangle, action, sim_world)
             }
             GaEditorCall::PaintRun(paint) => paint.run(self.action_owner(), &self.action_session().camera, sim_world),
             GaEditorCall::PaintSetArea(paint, area) => return i64::from(paint.queue_area(area, sim_world)),

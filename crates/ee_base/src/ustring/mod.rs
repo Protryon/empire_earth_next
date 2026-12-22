@@ -1,46 +1,49 @@
-//! The game's strings: [`UString`] (bytes) and [`UWideString`] (UTF-8 measured in characters), owned values
-//! (`handle.rs`) over their storage (`record.rs`, `wide.rs`), with their searches and splits here and `Load`/`Save`
-//! in `fileio.rs`.
+//! The game's text as bytes: [`ByteText`], the saved form of a text (`fileio.rs`), the paths the game started from
+//! (`startup.rs`), and the searches, splits and comparisons of the original string classes.
 //!
-//! A string is searched as its bytes up to its length (`mLength`); the comparisons are the original's `strncmp`, so
-//! a NUL inside the length ends a comparison as it did. Arithmetic is the build's `unsigned long` (32 bits on
-//! Windows) that wraps, and `FindBackwards`' 32-bit `long` index.
+//! The searches work on a text's bytes up to its length. The comparisons are the original's `strncmp`: a NUL inside
+//! a text ends them. Positions are the original's 32-bit `unsigned long`, which wraps.
 //!
-//! Goldens: `golden_us.txt` (the searches, `tests/string/us_golden.cpp`, replayed by `golden.rs`) and
-//! `golden_store.txt` (every member, `tests/string/us_store_golden.cpp`, replayed by `golden_store.rs`), both
-//! traces of the original class; `golden_wide.txt` (`UWideString`, `tests/string/uws_golden.cpp`, replayed by
-//! `golden_wide.rs`).
+//! Goldens: `golden_us.txt` (the searches, replayed by `golden.rs`), `golden_store.txt` and `golden_wide.txt` (every
+//! member of the two classes, `UString` and `UWideString`, as far as it works on text alone, replayed by
+//! `golden_texts.rs`), all traces of the original classes.
 
-// `c_ulong` is the build's `unsigned long`: u32 on Windows, u64 on LP64, so its casts are needed on one of them
-#![allow(clippy::unnecessary_cast)]
-
-#[cfg(test)]
-mod golden;
-/// Serialises the golden replays (they set the process-wide default capacities).
-#[cfg(test)]
-static GOLDEN_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+mod byte_text;
 mod fileio;
 #[cfg(test)]
-mod golden_store;
+mod golden;
 #[cfg(test)]
-mod golden_wide;
-mod handle;
-mod record;
-mod wide;
+mod golden_texts;
+mod startup;
 
-pub use fileio::{load_wide_text, save_wide_text};
-pub use handle::*;
-#[cfg(test)]
-use record::set_default_allocation;
-use record::Record;
-pub use record::{compare, compare_count, CopySpan};
-#[cfg(test)]
-use wide::set_wide_default_allocation;
-use wide::WideRecord;
+pub use byte_text::ByteText;
+pub use fileio::{load_text, load_wide_text, save_wide_text};
+pub use startup::{set_startup_path, startup_path};
+
+use std::ffi::c_int;
 
 /// Borrow the prefix before the first NUL, or the entire slice if unterminated.
 pub fn until_nul(bytes: &[u8]) -> &[u8] {
     std::ffi::CStr::from_bytes_until_nul(bytes).map_or(bytes, std::ffi::CStr::to_bytes)
+}
+
+/// `strcmp`'s sign.
+pub fn compare(a: &[u8], b: &[u8]) -> c_int {
+    compare_count(a, b, usize::MAX)
+}
+
+/// `strncmp`'s sign over C strings' bytes (the terminator compares as 0).
+fn compare_count(a: &[u8], b: &[u8], n: usize) -> c_int {
+    for k in 0..n {
+        let (x, y) = (a.get(k).copied().unwrap_or(0), b.get(k).copied().unwrap_or(0));
+        if x != y {
+            return if x < y { -1 } else { 1 };
+        }
+        if x == 0 {
+            break;
+        }
+    }
+    0
 }
 
 /// `strncmp(a, b, n) == 0` over strings whose bytes past their slices read as the terminator.
@@ -176,6 +179,15 @@ mod tests {
         assert_eq!(find_backwards(b"abcabc", b"bc", 6), 4);
         assert_eq!(find_backwards(b"abcabc", b"bc", 3), 1);
         assert_eq!(find_backwards(b"ab", b"abc", 9), 2);
+    }
+
+    #[test]
+    fn comparisons_are_of_unsigned_bytes_and_stop_at_a_nul() {
+        assert_eq!(compare(b"a", b"b"), -1);
+        assert_eq!(compare(b"\xe9", b"a"), 1);
+        assert_eq!(compare(b"a\0b", b"a\0c"), 0);
+        assert_eq!(compare(b"a", b"ab"), -1);
+        assert_eq!(compare_count(b"abc", b"abd", 2), 0);
     }
 
     #[test]

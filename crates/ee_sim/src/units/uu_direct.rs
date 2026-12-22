@@ -5,6 +5,7 @@
 #![allow(clippy::missing_panics_doc)]
 #![cfg_attr(test, allow(unused_variables, unused_mut, unreachable_code))]
 
+use crate::ids::UnitClassHandle;
 use crate::units::uu_tiles::Tile;
 use crate::world::game_hooks::GameWorld;
 
@@ -246,7 +247,7 @@ pub fn resource_spots(world: &crate::World, resource: u64) -> Vec<Tile> {
 }
 
 /// Test one square at the proposed resource tile and discard the adjusted position.
-pub fn place_on_tile(world: &crate::World, unit: u64, class: u64, [x, y]: Tile) -> bool {
+pub fn place_on_tile(world: &crate::World, unit: u64, class: Option<UnitClassHandle>, [x, y]: Tile) -> bool {
     game!({
         let mut at = [0.; 3];
         ffi::find_place_on_tile_in(world, (unit, class), [x, y], 1, [x, y], 1, &mut at)

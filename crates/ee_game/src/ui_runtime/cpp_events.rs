@@ -41,7 +41,8 @@ pub(crate) fn event_args<C: Cpp>(
     })
 }
 
-use crate::ui_runtime::game_event::{event_new, Event};
+use crate::input::hotkeyobj::HotKey;
+use crate::ui_runtime::game_event::{event_new, Event, EventKey};
 
 #[derive(Debug)]
 struct ScreenEvent {
@@ -49,22 +50,20 @@ struct ScreenEvent {
     args: [usize; 2],
 }
 
-pub(crate) fn screen_event(code: u32, a: usize, b: usize) -> usize {
-    if code == 0 {
-        return 0;
-    }
-    event_new(3, code, ScreenEvent { code, args: [a, b] })
+/// The screen event `code` (none for 0).
+pub(crate) fn screen_event(code: u32, a: usize, b: usize) -> Option<EventKey> {
+    (code != 0).then(|| event_new(3, code, ScreenEvent { code, args: [a, b] }))
 }
 
 /// Dispatch a model-backed screen event without allocating a native event.
 #[cfg(not(test))]
 pub(crate) fn dispatch_nav_event(code: u32, sim_world: &mut ee_sim::World) {
     let event = ScreenEvent { code, args: [0; 2] };
-    event.process(0, 0, sim_world);
+    event.process(0, None, sim_world);
 }
 
 impl Event for ScreenEvent {
-    fn process(&self, form: usize, _entity: usize, sim_world: &mut ee_sim::World) -> i32 {
+    fn process(&self, form: usize, _trigger: Option<HotKey>, sim_world: &mut ee_sim::World) -> i32 {
         #[cfg(not(test))]
         {
             // A shortcut may outlive removal of the form it was bound to.
@@ -87,7 +86,7 @@ impl Event for ScreenEvent {
         }
         #[cfg(test)]
         {
-            let _ = (self.code, self.args, form, _entity);
+            let _ = (self.code, self.args, form);
             0
         }
     }
@@ -100,8 +99,8 @@ mod tests {
 
     #[test]
     fn a_screen_event_owns_its_arguments_and_zero_has_no_event() {
-        assert_eq!(screen_event(0, 10, 1), 0);
-        let handle = screen_event(EE_SCREENS_EV_HOT_KEY, 10, 1);
+        assert_eq!(screen_event(0, 10, 1), None);
+        let handle = screen_event(EE_SCREENS_EV_HOT_KEY, 10, 1).unwrap();
         let fields = crate::ui_runtime::game_event::lookup(handle).unwrap();
         assert_eq!(fields.diagnostics(), (3, EE_SCREENS_EV_HOT_KEY));
         let event = fields.handler::<ScreenEvent>().unwrap();

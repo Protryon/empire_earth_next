@@ -1,6 +1,7 @@
 //! Session-owned graphic effect rows. Active indices are replaced together,
 //! but running effects and units may retain detached records until release.
 use crate::geom::graphic_store::GraphicLibrary;
+use crate::ids::{IssuedKey, KeyIssuer, KeyKind};
 use ee_data::tables::EeDataGraphicEffectFields;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -11,6 +12,14 @@ pub const KINDS: usize = 0x48;
 /// An `EEGraphicEffect*`: a row handle in the session's graphic effect table (never 0).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct GraphicEffectId(std::num::NonZeroUsize);
+
+impl IssuedKey for GraphicEffectId {
+    const KIND: KeyKind = KeyKind::GraphicEffect;
+
+    fn from_issued(value: std::num::NonZeroUsize) -> Self {
+        Self(value)
+    }
+}
 
 impl GraphicEffectId {
     /// The id of a table handle (0: none).
@@ -55,21 +64,16 @@ impl GraphicEffectRecord {
         GraphicEffectId::from_handle(*self.linked.get(slot)?)
     }
 
-    fn from_row(row: &EffectRow) -> Box<Self> {
-        Box::new(Self {
-            fields: row.fields,
-            object: row.object,
-            linked: [0; 3],
-            references: 1,
-            loads: Default::default(),
-        })
+    fn from_row(row: &EffectRow) -> Self {
+        Self { fields: row.fields, object: row.object, linked: [0; 3], references: 1, loads: Default::default() }
     }
 }
 
 #[derive(Default)]
 struct Rows {
     indices: Vec<usize>,
-    records: BTreeMap<usize, Box<GraphicEffectRecord>>,
+    records: BTreeMap<usize, GraphicEffectRecord>,
+    keys: KeyIssuer<GraphicEffectId>,
 }
 
 #[derive(Default)]
@@ -116,7 +120,7 @@ impl GraphicEffects {
     }
 
     pub fn read<T>(&self, handle: usize, f: impl FnOnce(&GraphicEffectRecord) -> T) -> Option<T> {
-        self.rows.read().unwrap().records.get(&handle).map(|r| f(r))
+        self.rows.read().unwrap().records.get(&handle).map(f)
     }
     pub fn set_kind(&self, handle: usize, kind: GraphicKind) {
         if let Some(record) = self.rows.write().unwrap().records.get_mut(&handle) {
@@ -140,22 +144,21 @@ impl GraphicEffects {
 
     #[cfg(any(test, feature = "test-world"))]
     pub fn fixture(&self, fields: EeDataGraphicEffectFields, object: usize) -> usize {
-        let mut owner = GraphicEffectRecord::from_row(&EffectRow { fields, object, linked: [0; 3] });
-        let handle = std::ptr::from_mut(owner.as_mut()) as usize;
-        self.rows.write().unwrap().records.insert(handle, owner);
+        let owner = GraphicEffectRecord::from_row(&EffectRow { fields, object, linked: [0; 3] });
+        let mut rows = self.rows.write().unwrap();
+        let handle = rows.keys.issue().handle();
+        rows.records.insert(handle, owner);
         handle
     }
 
     pub fn replace(&self, rows: Vec<Option<EffectRow>>) {
-        let mut records: Vec<_> = rows.iter().map(|row| row.as_ref().map(GraphicEffectRecord::from_row)).collect();
-        let indices: Vec<_> = records
-            .iter_mut()
-            .map(|record| record.as_deref_mut().map_or(0, |r| std::ptr::from_mut(r) as usize))
-            .collect();
         let old = {
             let mut table = self.rows.write().unwrap();
-            for ((&handle, record), row) in indices.iter().zip(records).zip(rows) {
-                if let (Some(mut record), Some(row)) = (record, row) {
+            let indices: Vec<_> =
+                rows.iter().map(|row| row.as_ref().map_or(0, |_| table.keys.issue().handle())).collect();
+            for (&handle, row) in indices.iter().zip(rows) {
+                if let Some(row) = row {
+                    let mut record = GraphicEffectRecord::from_row(&row);
                     record.linked = row.linked.map(|index| indices.get(index as usize).copied().unwrap_or(0));
                     table.records.insert(handle, record);
                 }
@@ -165,6 +168,16 @@ impl GraphicEffects {
         for handle in old.into_iter().filter(|&handle| handle != 0) {
             self.release(handle);
         }
+    }
+
+    /// Number this table's rows in a catalog of their own, so their keys differ from every other catalog's. It must
+    /// happen before the first row. The catalog in use is returned.
+    pub fn enter_catalog(&self, catalog: u16) -> u16 {
+        let keys = &mut self.rows.write().unwrap().keys;
+        if keys.is_unused() && keys.catalog() == 0 {
+            *keys = KeyIssuer::in_catalog(catalog);
+        }
+        keys.catalog()
     }
 
     /// The current row at this database index. Vacant and missing rows have no id.

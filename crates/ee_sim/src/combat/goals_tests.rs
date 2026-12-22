@@ -563,7 +563,7 @@ fn path_end_resets_only_the_fields_owned_by_the_current_action() {
     unit.complex.mTargetSearchTimer = 17;
     unit.complex.mCollisionResolutionCount = 5.;
     let (id, _) = world.units_mut().insert(unit, false);
-    PathEnd::FaceGround.apply(UnitStep::retained(&mut world, id), goal.to_raw());
+    PathEnd::FaceGround.apply(UnitStep::retained(&mut world, id), Some(goal));
     let record = &world.units().get(id).unwrap().complex;
     assert_eq!(record.mCurrentPhysicsAction, 1);
     assert_eq!(record.mCollisionResolutionCount, 0.);
@@ -571,7 +571,7 @@ fn path_end_resets_only_the_fields_owned_by_the_current_action() {
     assert_eq!(world.goals().get(goal).unwrap().path_attempts, 3);
 
     world.units_mut().get_mut(id).unwrap().complex.mCurrentPhysicsAction = 2;
-    PathEnd::Attack.apply(UnitStep::retained(&mut world, id), goal.to_raw());
+    PathEnd::Attack.apply(UnitStep::retained(&mut world, id), Some(goal));
     let record = &world.units().get(id).unwrap().complex;
     assert_eq!(record.mCurrentPhysicsAction, 2);
     assert_eq!(record.mTargetSearchTimer, 0);

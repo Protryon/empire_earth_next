@@ -6,6 +6,7 @@
 //! from the goals' unit record ([`EeUnitsBuildUnit`]); the tile and radius queries, the tile standing test, the
 //! gathering's effects and the goal calls are host operations.
 
+use crate::ids::GoalId;
 use crate::units::build::BuildHost;
 use crate::units::gather::GatherHost;
 use crate::units::rust_goal::EeUnitsBuildUnit;
@@ -45,8 +46,8 @@ pub trait WorldHost: BuildHost {
     /// the unit's class's `ActionChanged(unit)`
     fn action_changed(&mut self, unit: u64, sim_world: &mut crate::World);
     /// `EEUGRust::NewBuildRepair(player, target, false)`; a gather goal's `SetGatherStorage(storage)`
-    fn new_build_goal(&mut self, player: u64, target: u64, sim_world: &mut crate::World) -> u64;
-    fn set_gather_storage(&mut self, goal: u64, storage: u64, sim_world: &mut crate::World);
+    fn new_build_goal(&mut self, player: u64, target: u64, sim_world: &mut crate::World) -> GoalId;
+    fn set_gather_storage(&mut self, goal: GoalId, storage: u64, sim_world: &mut crate::World);
 }
 
 /// 0x61eb31 `EEHelpBuildNearby`: the unit helps build the first unbuilt, paid-for land building of its player
@@ -67,7 +68,7 @@ pub fn help_build_nearby(h: &mut dyn WorldHost, unit: u64, target: u64, sim_worl
 
 /// 0x62333b `BuildFarms`' search: a build goal (queued, the gather goal's storage) for each unfinished living
 /// settlement or town centre of the gatherer's player within its line of sight, the list walked from its end
-pub fn build_farms(h: &mut dyn WorldHost, unit: u64, goal: u64, sim_world: &mut crate::World) {
+pub fn build_farms(h: &mut dyn WorldHost, unit: u64, goal: GoalId, sim_world: &mut crate::World) {
     let (u, units) = h.build_area(unit, BuildRange::Sight, sim_world);
     for &x in units.iter().rev() {
         let r = h.build_unit(x, sim_world);
@@ -254,12 +255,12 @@ mod tests {
         fn action_changed(&mut self, unit: u64, _sim_world: &mut crate::World) {
             self.log.push(format!("changed {unit:x}"));
         }
-        fn new_build_goal(&mut self, player: u64, target: u64, _sim_world: &mut crate::World) -> u64 {
+        fn new_build_goal(&mut self, player: u64, target: u64, _sim_world: &mut crate::World) -> GoalId {
             self.log.push(format!("build {player:x} {target:x}"));
-            0x8000 + target
+            GoalId::fixture(0x8000 + target as u32)
         }
-        fn set_gather_storage(&mut self, goal: u64, storage: u64, _sim_world: &mut crate::World) {
-            self.log.push(format!("storage {goal:x} {storage:x}"));
+        fn set_gather_storage(&mut self, goal: GoalId, storage: u64, _sim_world: &mut crate::World) {
+            self.log.push(format!("storage {goal:x} {storage:x}", goal = GoalId::tag(goal)));
         }
     }
 
@@ -322,7 +323,7 @@ mod tests {
         unit(&mut w, 0x14, P, UNIT_TYPE_SETTLEMENT, 0);
         unit(&mut w, 0x15, P, 7, 5);
         w.radius_units = vec![0x10, 0x11, 0x12, 0x13, 0x14, 0x15];
-        build_farms(&mut w, U, 0x9000, sim_world);
+        build_farms(&mut w, U, GoalId::fixture(0x9000), sim_world);
         assert_eq!(
             w.log,
             vec![
@@ -474,7 +475,7 @@ pub trait GatheringHost: WorldHost + GatherHost {
     /// the naval citizen class's `FindResourceOfKind(unit, fish, fish, its sight times 5, the fish's type, ...)`
     fn find_fish(&mut self, unit: u64, search: FishSearch, sim_world: &mut crate::World) -> u64;
     /// A waiting worker starts physics and faces the resource before the animation draw.
-    fn naval_start(&mut self, unit: u64, goal: u64, sim_world: &mut crate::World) -> NavalAction;
+    fn naval_start(&mut self, unit: u64, goal: GoalId, sim_world: &mut crate::World) -> NavalAction;
     fn can_fire_over_walls(&mut self, unit: u64, sim_world: &crate::World) -> bool;
 }
 
@@ -695,7 +696,7 @@ pub fn gather_work(h: &mut dyn GatheringHost, unit: u64, resource: u64, sim_worl
 
 /// 0x624250 `SearchNavalResource`'s world part: 0 idle (no resource, or a computer player's farm), 1 another fish
 /// (the result), 2 nothing, 3 waits facing the resource (animation 7 or 8 by the physics draw)
-pub fn naval_search(h: &mut dyn GatheringHost, unit: u64, goal: u64, sim_world: &mut crate::World) -> (i64, u64) {
+pub fn naval_search(h: &mut dyn GatheringHost, unit: u64, goal: GoalId, sim_world: &mut crate::World) -> (i64, u64) {
     match h.naval_start(unit, goal, sim_world) {
         NavalAction::Idle => (0, 0),
         NavalAction::FindFish(search) => {
@@ -770,7 +771,7 @@ mod gathering_tests {
         fn find_fish(&mut self, _unit: u64, _search: FishSearch, _sim_world: &mut crate::World) -> u64 {
             self.knobs.get("fish").copied().unwrap_or(0) as u64
         }
-        fn naval_start(&mut self, unit: u64, goal: u64, sim_world: &mut crate::World) -> NavalAction {
+        fn naval_start(&mut self, unit: u64, goal: GoalId, sim_world: &mut crate::World) -> NavalAction {
             use crate::units::{build::BuildHost, rust_goal::GoalHost};
             let resource = crate::units::gather::gather_units(self.world_owner(), goal, sim_world).0;
             if resource == 0 {

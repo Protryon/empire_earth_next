@@ -14,6 +14,7 @@
 // (`!(a > b)`) are kept as written: they differ from the flipped comparison for a NaN.
 #![allow(clippy::unnecessary_cast, clippy::neg_cmp_op_on_partial_ord)]
 
+use crate::ids::UnitClassHandle;
 use std::collections::BTreeMap;
 
 use crate::units::msvc_sort;
@@ -130,7 +131,7 @@ pub trait UuWorld: UnitEdits {
     #[allow(clippy::too_many_arguments)]
     fn make_wall_piece(
         &mut self,
-        class: u64,
+        class: Option<UnitClassHandle>,
         player: u64,
         x: i32,
         y: i32,
@@ -700,7 +701,7 @@ pub(crate) enum ClearanceSite {
 #[derive(Debug, PartialEq)]
 pub(super) struct SiteInputs {
     pub unit: u64,
-    pub class: u64,
+    pub class: Option<UnitClassHandle>,
     pub player: u64,
     pub at: Tile,
     pub force: bool,
@@ -714,7 +715,7 @@ impl ClearanceSite {
                 let (x, y) = u.tile_xy();
                 SiteInputs {
                     unit,
-                    class: u.class_in(world).map_or(0, |c| c.handle()),
+                    class: u.class_in(world).map(|c| c.handle()),
                     player: u.player_in(world).map_or(0, |p| p.handle()),
                     at: [x as i32, y as i32],
                     force: false,
@@ -731,13 +732,10 @@ impl ClearanceSite {
                 }
             }
             Self::Volcano { caster, kind, at } => {
-                let caster = super::unit_queries::UnitQueries { unit: caster, class: 0 }.resolve(world);
+                let caster = super::unit_queries::UnitQueries { unit: caster, class: None }.resolve(world);
                 SiteInputs {
                     unit: 0,
-                    class: usize::try_from(kind)
-                        .ok()
-                        .and_then(|index| world.unit_classes().handle_at(index))
-                        .unwrap_or(0),
+                    class: usize::try_from(kind).ok().and_then(|index| world.unit_classes().handle_at(index)),
                     player: super::rec::player_handle_in(world, caster.unit().and_then(|u| u.rts.mPlayer)),
                     at,
                     force: true,
@@ -752,14 +750,14 @@ impl ClearanceSite {
 pub(super) struct SiteClearance {
     site: SiteOccupants,
     player: u64,
-    class: u64,
+    class: Option<UnitClassHandle>,
     force: bool,
 }
 
 #[derive(Debug, PartialEq)]
 pub struct SiteMove {
     pub player: u64,
-    pub class: u64,
+    pub class: Option<UnitClassHandle>,
     pub force: bool,
     pub complex: u64,
     pub id: i32,
@@ -770,7 +768,7 @@ impl SiteClearance {
     pub(super) fn new(
         reader: &mut dyn PlacementReader,
         unit: u64,
-        (class, player, at): (u64, u64, Tile),
+        (class, player, at): (Option<UnitClassHandle>, u64, Tile),
         force: bool,
     ) -> Self {
         let tiles = if unit != 0 {
@@ -947,19 +945,19 @@ pub fn shape_wall<H: UnitEdits + ?Sized>(
 }
 
 pub(super) struct WallClass {
-    handle: u64,
+    handle: Option<UnitClassHandle>,
     unit_type: u32,
     capture: crate::units::uu_line::CombatCapture,
 }
 
 impl WallClass {
-    pub(super) fn read(reader: &mut dyn crate::units::uu::PlacementReader, handle: u64) -> Self {
+    pub(super) fn read(reader: &mut dyn crate::units::uu::PlacementReader, handle: Option<UnitClassHandle>) -> Self {
         let unit_type = UuClassView(reader.class_record_for(handle).fields, handle).unit_type();
         Self { handle, unit_type, capture: reader.capture() }
     }
 
     pub(super) fn record_type(&self) -> i64 {
-        if self.handle == 0 {
+        if self.handle.is_none() {
             -2
         } else {
             i64::from(self.unit_type)
@@ -972,7 +970,7 @@ impl WallClass {
 /// line and corners but recheck the live world after every placement or
 /// animation. Junctions are determined only after all pieces are in place.
 pub(super) struct WallPlan {
-    class: u64,
+    class: Option<UnitClassHandle>,
     unit_type: u32,
     player: u64,
     map: u64,
@@ -986,7 +984,7 @@ pub(super) struct WallPlan {
 }
 
 pub(super) enum WallAction {
-    CheckCost(u64),
+    CheckCost(Option<UnitClassHandle>),
     Place(Tile, i32),
     Shape(u64, i32, GeTransformation),
     Junction(u64),

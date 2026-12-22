@@ -1,12 +1,12 @@
 //! The continent manager's objects (areas, path sectors and sub sectors) owned by [`AreaTable`]
 //! (`Arena<AreaId, Area>` inside [`World`](crate::world::World); Phase 3 WP-C).
 //!
-//! Each entry owns a heap-allocated record whose stable address serves as the transitional `u64`
-//! handle for unmigrated callers (including `cp/herd.rs` and `cp/town.rs`, which share
-//! [`EeAStarAreaObj`]). Lookups use the handle as a table key. The embedded area can live
-//! anywhere in the allocation. Allocation order is tracked by [`AreaId`] slot index so
-//! continent passes (`assign_kind_ids`, H2) are independent of heap addresses.
+//! The table issues each area, herd and town a key when it is filed, and unmigrated callers
+//! (including `cp/herd.rs` and `cp/town.rs`, which share [`EeAStarAreaObj`]) hold that key as
+//! their handle. Allocation order is tracked by [`AreaId`] slot index, which the continent
+//! passes (`assign_kind_ids`, H2) follow.
 
+use crate::ids::{AreaHandle, HerdHandle, KeyIssuer, TownHandle};
 use std::collections::BTreeMap;
 
 use crate::arena::Arena;
@@ -131,19 +131,6 @@ impl AreaPayload {
         }
     }
 
-    fn expose_mut_addr(&mut self) -> usize {
-        match self {
-            Self::Continent(b) => std::ptr::from_mut(b.as_mut()).expose_provenance(),
-            Self::PathArea(b) => std::ptr::from_mut(b.as_mut()).expose_provenance(),
-            Self::Forest(b) => std::ptr::from_mut(b.as_mut()).expose_provenance(),
-            Self::Hill(b) => std::ptr::from_mut(b.as_mut()).expose_provenance(),
-            Self::Choke(b) => std::ptr::from_mut(b.as_mut()).expose_provenance(),
-            Self::Rect(b) => std::ptr::from_mut(b.as_mut()).expose_provenance(),
-            Self::Sector(b) => std::ptr::from_mut(b.as_mut()).expose_provenance(),
-            Self::SubSector(b) => std::ptr::from_mut(b.as_mut()).expose_provenance(),
-        }
-    }
-
     pub(super) fn area_base(&self) -> Option<&EeAStarAreaObj> {
         match self {
             Self::Continent(b) => Some(&b.base),
@@ -182,23 +169,13 @@ impl std::fmt::Debug for Area {
 }
 
 impl Area {
-    /// Allocates a new area object of table `table`'s kind.
-    pub fn new(table: EeAStarCmTable) -> Self {
-        Self::from_payload(AreaPayload::new(table))
-    }
-
-    fn from_payload(mut payload: AreaPayload) -> Self {
-        let handle = payload.expose_mut_addr() as u64;
-        Self { payload, handle }
-    }
-
     /// Table kind of this area.
     #[inline]
     pub fn kind(&self) -> EeAStarCmTable {
         self.payload.kind()
     }
 
-    /// Stable heap address of this area's boxed payload (for transitional `u64` handle callers).
+    /// The key this area's table gave it, for callers that still pass `u64` handles.
     #[inline]
     pub fn as_handle(&self) -> u64 {
         self.handle
@@ -225,6 +202,8 @@ pub struct AreaTable {
     by_handle: BTreeMap<u64, AreaId>,
     herds: Arena<AreaId, Box<EeCpHerdObj>>,
     herd_by_handle: BTreeMap<u64, AreaId>,
+    pub(crate) keys: KeyIssuer<AreaHandle>,
+    pub(crate) herd_keys: KeyIssuer<HerdHandle>,
 }
 
 impl std::fmt::Debug for AreaTable {
@@ -238,6 +217,7 @@ impl std::fmt::Debug for AreaTable {
 pub struct TownTable {
     towns: Arena<AreaId, Box<EeCpTownObj>>,
     town_by_handle: BTreeMap<u64, AreaId>,
+    pub(crate) keys: KeyIssuer<TownHandle>,
 }
 
 impl std::fmt::Debug for TownTable {
@@ -256,8 +236,8 @@ impl TownTable {
             mPlayer: crate::units::player_objects::HumanPlayerHandle::from_raw(player as usize),
             ..EeTownFields::default()
         };
-        let mut obj = Box::new(EeCpTownObj { area: EeAStarAreaObj::default(), town });
-        let handle = std::ptr::from_mut(obj.as_mut()).expose_provenance() as u64;
+        let obj = Box::new(EeCpTownObj { area: EeAStarAreaObj::default(), town });
+        let handle = self.keys.issue().raw_u64();
         let id = self.towns.insert(obj);
         self.town_by_handle.insert(handle, id);
         (id, handle)
@@ -277,8 +257,8 @@ impl TownTable {
         self.towns.get(id).map(Box::as_ref)
     }
 
-    /// A point callback can retire a town and reuse its handle. Only the
-    /// original generation receives the new group, keeping nested field edits.
+    /// A point callback can retire a town. Only the original one
+    /// receives the new group, keeping nested field edits.
     pub(crate) fn assign_patrol(&mut self, id: AreaId, group: crate::ids::PatrolGroupId) {
         if let Some(town) = self.towns.get_mut(id) {
             town.town.mPatrolGroup = Some(group);
@@ -299,12 +279,12 @@ impl AreaTable {
 
     /// Allocates a new area of table `table`'s kind, returning its generational [`AreaId`] and handle.
     pub fn alloc(&mut self, table: EeAStarCmTable) -> (AreaId, u64) {
-        self.insert(Area::new(table))
+        self.insert(AreaPayload::new(table))
     }
 
-    fn insert(&mut self, area: Area) -> (AreaId, u64) {
-        let handle = area.as_handle();
-        let id = self.arena.insert(area);
+    fn insert(&mut self, payload: AreaPayload) -> (AreaId, u64) {
+        let handle = self.keys.issue().raw_u64();
+        let id = self.arena.insert(Area { payload, handle });
         self.by_handle.insert(handle, id);
         (id, handle)
     }
@@ -481,8 +461,8 @@ impl AreaTable {
         let mut area = EeAStarAreaObj::default();
         area.area.area_type = area_type;
         let herd = EeHerdFields::default();
-        let mut obj = Box::new(EeCpHerdObj { area, herd });
-        let handle = std::ptr::from_mut(obj.as_mut()).expose_provenance() as u64;
+        let obj = Box::new(EeCpHerdObj { area, herd });
+        let handle = self.herd_keys.issue().raw_u64();
         let id = self.herds.insert(obj);
         self.herd_by_handle.insert(handle, id);
         (id, handle)
@@ -585,7 +565,7 @@ pub(super) fn publish_in(world: &mut crate::World, payload: AreaPayload) -> u64 
         AreaPayload::SubSector(sub) => Some((sub.rec.sector, sub.rec.id)),
         _ => None,
     };
-    let (_, handle) = world.areas_mut().insert(Area::from_payload(payload));
+    let (_, handle) = world.areas_mut().insert(payload);
     if let Some((sector, id)) = parent {
         with_sector_in(world, sector, |record| record.insert_sub(id, handle));
     }

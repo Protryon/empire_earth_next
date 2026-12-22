@@ -392,11 +392,11 @@ mod tests {
     // The final media object repeats the first graphic. Both acquisitions
     // must survive and must be balanced on unload, even without a renderer.
     fn install_area_template(world: &mut crate::World) -> [std::sync::Arc<crate::geom::graphic_store::GraphicRow>; 2] {
-        use crate::geom::graphic_store::{GraphicAllocation, GraphicTable};
+        use crate::geom::graphic_store::GraphicAllocation;
         use crate::tech::area_effect::EeAreaEffectData;
         use crate::world::graphic_effects::EffectRow;
         let shared = &world.shared;
-        let mut graphics = GraphicTable::default();
+        let mut graphics = shared.graphics.next_table(None);
         let handles = [1, 2].map(|index| {
             let mut allocation = GraphicAllocation {
                 record: Default::default(),

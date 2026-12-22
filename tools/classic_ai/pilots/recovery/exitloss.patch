@@ -1,0 +1,98 @@
+--- a/classic_lua/main.lua
++++ b/classic_lua/main.lua
+@@ -342,6 +342,7 @@
+             end
+         end
+     end
++    U.entry_losses(view, memory, list)
+     ARMY.on_events(view, memory, list)
+ end
+
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -589,6 +589,75 @@
+     return false
+ end
+
++-- Use the recruit's first observed position to identify its training site.
++-- A citizen may already be moving by the time the next step sees it.
++function M.entry_losses(view, memory, events)
++    if view.epoch < 2 or not M.hire_for_jobs(memory) then return end
++    local um = M.state(memory)
++    local new = um.new_citizens or {}
++    local losses = um.exit_losses or {}
++    for _, e in ipairs(events) do
++        if e.kind == "created" and (e.type == C.citizen or e.type == C.female_citizen) then
++            local u = ai.unit(e.unit)
++            if u then new[e.unit] = {x = u.x, y = u.y, time = e.time} end
++        elseif e.kind == "died" then
++            local b = new[e.unit]
++            new[e.unit] = nil
++            if b and e.killer and e.time - b.time <= 60000 then
++                local site, best = nil, 26
++                for _, u in ipairs(M.producers(view, C.citizen, true)) do
++                    local half = (R.class_of(u.type).size or 0) // 2
++                    local x, y = u.x + half, u.y + half
++                    local dist = R.d2(b.x, b.y, x, y)
++                    if dist < best then
++                        site, best = {id = u.id, x = x, y = y}, dist
++                    end
++                end
++                if site then
++                    losses[site.id] = e.time + 90000
++                    print(string.format("classic_lua arrival.loss id=%d at=%d,%d site=%d center=%d,%d age=%d",
++                        e.unit, b.x, b.y, site.id, site.x, site.y, e.time-b.time))
++                end
++            end
++        end
++    end
++    for id, b in pairs(new) do
++        if view.time - b.time > 60000 then new[id] = nil end
++    end
++    for id, expiry in pairs(losses) do
++        if view.time >= expiry then losses[id] = nil end
++    end
++    um.new_citizens, um.exit_losses = new, losses
++end
++
++local function safer_sites(view, memory, units)
++    local losses = M.state(memory).exit_losses
++    if not losses or #units < 2 then return units end
++    local avoid = {}
++    local function exposed(u)
++        local half = (R.class_of(u.type).size or 0) // 2
++        return #ai.seen{enemy=true, armed=true, near={u.x+half, u.y+half, 8}, limit=1} > 0
++    end
++    local n = 0
++    for _, u in ipairs(units) do
++        if losses[u.id] and exposed(u) then
++            avoid[u.id] = true
++            n = n + 1
++        end
++    end
++    if n == 0 or n == #units then return units end
++    local kept, clear = {}, false
++    for _, u in ipairs(units) do
++        if not avoid[u.id] then
++            kept[#kept+1] = u
++            if not clear and not exposed(u) then clear = true end
++        end
++    end
++    if not clear then return units end
++    print(string.format("classic_lua arrival.avoid dropped=%d kept=%d", n, #kept))
++    return kept
++end
++
+ -- StartProduction: the request's units round robin at the least busy built producers (ai.train one at a time);
+ -- -> how many were started
+ local function start_production(view, memory, q, count)
+@@ -602,6 +671,9 @@
+         end
+         return a.id < b.id
+     end)
++    if q.class == C.citizen and view.epoch >= 2 and M.hire_for_jobs(memory) then
++        units = safer_sites(view, memory, units)
++    end
+     local made, j = 0, 1
+     for _ = 1, count do
+         local code = ai.train(units[j].id, q.class, 1)

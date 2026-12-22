@@ -626,7 +626,7 @@ fn create_unit(
 ) -> views::Placement {
     let key = match class {
         PlacementClass::Slot(slot) => u64::from(slot),
-        PlacementClass::Wall(profile) => profile.handle,
+        PlacementClass::Wall(profile) => crate::ids::UnitClassHandle::opt_u64(profile.handle),
     };
     unreachable!("unit placement for class {key} requires the live simulation")
 }
@@ -1480,7 +1480,7 @@ mod tests {
         let original = world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
         let (tile, corner, profile) =
             line.next_piece(&world, world.map_by_handle(handle as u64).unwrap(), 0, 1).unwrap();
-        assert_eq!((tile, corner, profile.handle), ([1, 1], 0, original));
+        assert_eq!((tile, corner, profile.handle), ([1, 1], 0, Some(original)));
         assert_eq!(line.tiles, [[1, 1], [2, 1]]);
         world.map_mut().unwrap().tile_mut(2, 1).unwrap().add_unit_raw(913);
         assert!(line.next_piece(&world, world.map().unwrap(), 0, 1).is_none());

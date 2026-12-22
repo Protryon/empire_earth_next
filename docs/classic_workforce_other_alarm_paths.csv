@@ -1,0 +1,7 @@
+trial,seed,seat,policy,start_ms,end_ms,group,created,missing_location,delivered,lost,off_map,pending,median_first_ms,minute_deaths,withdrawn,three_withdrawals,free,exposed,close,unguarded,recent,home,full_minute,near_death,hit_5s,hit_20s,hit_before_order,no_order,no_gather,withdrew_first,quick_recall,first_repair,first_gather,last_repair,last_retreat
+openexit,518,1,handwatch,6600146,9000017,all,75,0,60,15,0,0,356136.0,0,50,48,75,17,2,12,11,54,75,0,0,1,0,0,0,2,9,0,72,4,19
+openexit,518,1,handwatch,6600146,9000017,delivered,60,0,60,0,0,0,356136.0,0,35,34,60,12,1,8,6,44,60,0,0,1,0,0,0,1,5,0,59,1,10
+openexit,518,1,handwatch,6600146,9000017,lost,15,0,0,15,0,0,,0,15,14,15,5,1,4,5,10,15,0,0,0,0,0,0,1,4,0,13,3,9
+openexit,518,1,openexit,6600146,9000017,all,75,0,60,15,0,0,356136.0,0,50,48,75,17,2,12,11,54,75,0,0,1,0,0,0,2,9,0,72,4,19
+openexit,518,1,openexit,6600146,9000017,delivered,60,0,60,0,0,0,356136.0,0,35,34,60,12,1,8,6,44,60,0,0,1,0,0,0,1,5,0,59,1,10
+openexit,518,1,openexit,6600146,9000017,lost,15,0,0,15,0,0,,0,15,14,15,5,1,4,5,10,15,0,0,0,0,0,0,1,4,0,13,3,9

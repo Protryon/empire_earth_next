@@ -497,7 +497,7 @@ mod tests {
                 let slot = crate::ids::PlayerId::new(1).expect("player slot 1");
                 let mut player = Box::new(crate::world::Player::new());
                 player.objects.mTechnologies = Some(tree);
-                let addr = player.as_handle() as usize;
+                let addr = w.name_player(&mut player) as usize;
                 w.set_player(slot, player);
                 addr
             });

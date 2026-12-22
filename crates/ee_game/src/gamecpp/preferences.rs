@@ -2,11 +2,11 @@
 //! game options' load and save, `SetLastGameOptions`, `IsNotKorean`, `EEApplyPortSettings`,
 //! `EESetTextureResolution`, `EEInitializeDefaultSettings` and the settings' string callback): config.yaml's rows
 //! (ee_game app settings.rs) over the C++ string members, each a one-statement case of EEGameLog.cpp's
-//! `EECore11OpB` ([`super::EeGameCpp`]'s `Ep` ops).
+//! `EECore11OpB`.
 //!
 //! `EEGamePreferences` and `EEGameSettings` keep their members in place (the UI, the lobby and EEGlobals.cpp's
 //! references read them): the plain ones are ee_game app settings.rs's `EeAppSettingsFields`, the base of
-//! `EEGameSettings`; the strings (`UWideString`, `UString`) are reached by address. The full-screen line of `Load`
+//! `EEGameSettings`; the strings are reached by address. The full-screen line of `Load`
 //! stays in C++ (the test profile's windowed overlay patches it: tools/build.py).
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
@@ -31,7 +31,7 @@ const IDS_GAME_UNKNOWN: i64 = 30491;
 /// The resources' and the system's Korean language id.
 const KOREAN: i64 = 0x412;
 
-/// A string member of the settings: its offset and whether it is a `UWideString` (else a `UString`).
+/// A string member of the settings: its offset and whether it is a wide one (else a narrow one).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Member {
     pub off: usize,
@@ -60,7 +60,7 @@ pub fn scenario_ai() -> Vec<u8> {
     get_text(gobj::prefs() + gobj::PREFS_SETTINGS + gobj::SET_SCENARIO_AI, false)
 }
 
-/// A string member's text (a `UString` through its `UWideString` conversion, as the callback read it).
+/// A string member's text.
 pub fn get_text(m: P, wide: bool) -> Vec<u8> {
     if wide {
         wstr::bytes(m)
@@ -69,18 +69,8 @@ pub fn get_text(m: P, wide: bool) -> Vec<u8> {
     }
 }
 
-fn ensure_string(m: P, wide: bool) {
-    if wide {
-        wstr::ensure(m);
-    } else {
-        narrow::ensure(m);
-    }
-}
-
-/// A string member set to a text (no NUL inside: the text ends at the first; a `UString` through a `UWideString`
-/// of the text, the same bytes).
+/// A string member set to a text, which ends at its first NUL.
 pub fn set_text(m: P, wide: bool, text: &[u8]) {
-    ensure_string(m, wide);
     if wide {
         wstr::assign(m, text)
     } else {
@@ -88,10 +78,8 @@ pub fn set_text(m: P, wide: bool, text: &[u8]) {
     }
 }
 
-/// A string member copied from another of the same kind (a member the fixed globals left unconstructed gets its
-/// record first: the simplified `EEGameSettings` has no string members for C++ to construct).
+/// A string member copied from another of the same kind.
 fn copy(m: P, wide: bool, from: P) {
-    ensure_string(m, wide);
     if wide {
         wstr::assign_from(m, from)
     } else {
@@ -225,10 +213,9 @@ pub fn texture_pack(resolution: i32) -> (Option<&'static CStr>, i32, i32) {
     }
 }
 
-/// `EESetTextureResolution`: the texture manager's pack (and the pack log's, `EE_TEXTURE_PACK_LOG`).
-pub fn apply_texture_resolution(resolution: i32) {
-    let (directory, shift, drop) = texture_pack(resolution);
-    super::texture_manager::set_pack(directory.map_or(&[][..], CStr::to_bytes), shift, drop);
+/// `EESetTextureResolution`: the pack's log (`EE_TEXTURE_PACK_LOG`) told of the resolution in force. The loads read the
+/// settings' ([`settings_texture_pack`]).
+pub fn log_texture_resolution(resolution: i32) {
     ee_render::renderer::texture_pack_log::set_pack(&resolution_texture_pack(resolution));
 }
 
@@ -240,12 +227,12 @@ pub(crate) fn resolution_texture_pack(resolution: i32) -> ee_render::renderer::t
     pack
 }
 
-/// The texture pack the settings' resolution asks for: the one a texture manager starts with.
+/// The texture pack the settings' resolution asks for: every load's.
 pub(crate) fn settings_texture_pack() -> ee_render::renderer::texture_files::TexturePack {
     resolution_texture_pack(gobj::with_settings(|live| live.mTextureResolution))
 }
 
-/// A `textures\<name>` picture read outside the texture manager (the mouse pointer, the mini map's flare): the pack's
+/// A `textures\<name>` picture read outside the texture library (the mouse pointer, the mini map's flare): the pack's
 /// file (`textures-4x\<name>`, exactly that name on the data path) while the settings' pack is on and has it. None
 /// otherwise: the caller reads the original. The picture's logical size is the original's (docs/DATA_FORMATS.md
 /// "Texture packs"): a caller that measures it must measure in logical pixels, not the file's.
@@ -327,7 +314,7 @@ pub fn load_g_prefs(
         narrow::upper(m);
     }
     apply_port(&owner.graphics());
-    apply_texture_resolution(gobj::with_settings(|live| live.mTextureResolution));
+    log_texture_resolution(gobj::with_settings(|live| live.mTextureResolution));
     read_settings(epochs, true);
     0
 }

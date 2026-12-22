@@ -1,6 +1,7 @@
 //! Load class assets in dependency order. Snapshot object identifiers before
 //! I/O and resolve technology nodes and related classes only as needed.
 
+use crate::ids::UnitClassHandle;
 use crate::world::unit_class_fields::{
     ButtonHandle, EeUnitsUnitClassLinks, GraphicObjectHandle, SoundObjectHandle, EE_UNIT_CLASS_EFFECTS,
 };
@@ -34,7 +35,7 @@ fn assets(links: &EeUnitsUnitClassLinks, load: bool, mut visit: impl FnMut(Asset
 /// Read the owner and the links as a single snapshot before starting any
 /// I/O. Unloading resolves the current class in the saved table slot.
 pub(super) enum ClassSource {
-    Handle(u64),
+    Handle(Option<UnitClassHandle>),
     Slot(usize),
 }
 
@@ -177,7 +178,7 @@ impl BaseMedia {
 
 pub(super) enum ClassAssets {
     Upgrade { handle: crate::ids::StatsHandle, buttons: bool },
-    AfterPriest { class: u64 },
+    AfterPriest { class: UnitClassHandle },
 }
 
 impl super::player::PlayerQuery for ClassAssets {
@@ -197,7 +198,7 @@ impl super::player::PlayerQuery for ClassAssets {
 /// Priest graphics can replace their class dependencies, and earlier buttons
 /// can modify later nodes. Both lookups must wait for the intervening callback.
 pub(super) enum ClassMedia {
-    Priest { class: u64 },
+    Priest { class: UnitClassHandle },
     Base(BaseMedia),
     Buttons(ResearchButtons),
 }

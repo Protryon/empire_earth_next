@@ -4,9 +4,9 @@
 
 use ee_base::fs::{FsFile, FsWrite};
 use ee_base::plat_core::utf8;
-use ee_base::ustring::{load_wide_text, save_wide_text, until_nul, UWideString};
+use ee_base::ustring::{load_wide_text, save_wide_text, until_nul};
 
-/// An owned `UWideString` value (None: unallocated).
+/// An owned text (None: unallocated).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct WideText(Option<Vec<u8>>);
 
@@ -69,6 +69,13 @@ impl WideText {
         self.assign_bytes(text.as_bytes());
     }
 
+    /// Appends `bytes` up to their first NUL (nothing for an unallocated text).
+    pub fn append_bytes(&mut self, bytes: &[u8]) {
+        if let Some(text) = &mut self.0 {
+            text.extend_from_slice(until_nul(bytes));
+        }
+    }
+
     /// `operator=(const UWideString&)` (nothing when either is unallocated).
     pub fn assign(&mut self, src: &WideText) {
         if let Some(from) = &src.0 {
@@ -80,15 +87,6 @@ impl WideText {
     pub fn clear(&mut self) {
         if let Some(text) = &mut self.0 {
             text.clear();
-        }
-    }
-
-    /// A [`UWideString`] holding a copy of the text (an unallocated text gives an unallocated one), for the
-    /// interfaces that still take one.
-    pub fn to_obj(&self) -> UWideString {
-        match &self.0 {
-            Some(text) => UWideString::from_bytes(text),
-            None => UWideString::unallocated(),
         }
     }
 
@@ -132,12 +130,24 @@ mod tests {
         assert_eq!(copy.bytes(), "h\u{e9}llo".as_bytes());
     }
 
+    /// Values from the trace of the original class (`ee_base/src/ustring/golden_wide.txt`, its `sum` lines). They go
+    /// into the synchronization checksums, invalid bytes and all.
     #[test]
-    fn the_checksum_is_the_records() {
-        for text in [&b""[..], b"Player 1", "h\u{e9}llo".as_bytes(), b"\xff\x80"] {
-            let record = UWideString::from_bytes(text);
-            assert_eq!(WideText::from_bytes(text).checksum(), record.checksum(), "{text:?}");
+    fn the_checksum_is_the_original_classs() {
+        for (text, checksum) in [
+            (&b""[..], 0u32),
+            (b",bbb", 5056),
+            (b"b,A", 1764),
+            (b"( ", 352),
+            (b"A\xe9", 122),
+            ("\u{e9}a(".as_bytes(), 15),
+            ("\u{20ac}|261".as_bytes(), 730),
+            ("a\u{20ac}\u{20ac}|858".as_bytes(), 4_294_949_418),
+            (b"A|-58bb\xe2\x82\xac\xe2\x82\xac\xe9(", 4_294_966_625),
+        ] {
+            assert_eq!(WideText::from_bytes(text).checksum(), checksum, "{text:?}");
         }
+        assert_eq!(WideText::null().checksum(), 0);
     }
 
     #[test]

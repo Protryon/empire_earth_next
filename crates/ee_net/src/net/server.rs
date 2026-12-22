@@ -502,7 +502,7 @@ impl<H: ServerHost> QHost for Back<H> {
     fn file_read_u32(&self, f: H::File, value: &mut u32) -> fs::Result<()> {
         self.s().host.file_read_u32(f, value)
     }
-    fn file_read(&self, f: H::File, buf: &mut [u8]) -> fs::Result<()> {
+    fn file_read(&self, f: H::File, buf: &mut [u8]) -> fs::Result<usize> {
         self.s().host.file_read(f, buf)
     }
 }

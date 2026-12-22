@@ -1,0 +1,7 @@
+seed,seat,policy,from_ms,through_ms,since_ms,until_ms,orders,under_30,cancels,short_steps,short_orders,unpaid_trimmed,delete_steps,workers_deleted,room_above_50,targets,excess_wood,last_target,land_median,land_peak,land_last,limited,enough_land,full_reserve,above_target,reopened
+506,1,shelterjobs,0,,0,,348,61,0,8,11,33,0,0,0,145,0,87,96,137,83,0,72,35,31,0
+511,2,shelterjobs,0,,0,,189,40,1,3,4,10,0,0,0,145,49,65,74,141,59,0,104,77,70,0
+514,1,shelterjobs,0,,0,,255,76,0,0,0,46,0,0,0,129,33,49,66,137,33,0,85,39,37,0
+517,2,shelterjobs,0,,0,,258,58,4,4,5,19,0,0,0,145,55,48,91,158,46,0,110,58,48,0
+518,1,shelterjobs,0,,0,,281,60,0,3,3,19,0,0,0,145,29,78,94,166,74,0,58,42,40,0
+1323416794,2,shelterjobs,0,,0,,169,100,0,3,5,46,0,0,0,115,44,82,92,128,72,0,63,42,42,0

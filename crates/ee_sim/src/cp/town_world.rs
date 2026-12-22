@@ -312,7 +312,8 @@ mod tests {
         let mut player = Box::new(crate::world::Player::new());
         player.lists = Some(Box::default());
         let towns = [(); 2].map(|_| {
-            let town = world.towns_mut().alloc_town(player.as_handle()).1;
+            let owner_handle = world.name_player(&mut player);
+            let town = world.towns_mut().alloc_town(owner_handle).1;
             let hull = &mut world.towns_mut().get_mut(town).unwrap().area.area.hull;
             hull.push(EeHullPoint::new(4, 1));
             hull.push(EeHullPoint::new(6, 3));

@@ -209,8 +209,8 @@ impl Projectiles {
 }
 
 /// Setup effects can precede the first standalone step. Keep the exact
-/// issuing generations until the corresponding output is consumed. Addresses
-/// alone could be reused before the server gets its first turn.
+/// issuing generations until the corresponding output is consumed. Saved
+/// IDs alone could be reused before the server gets its first turn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct QueuedEndpoints {
     index: usize,

@@ -12,81 +12,8 @@ use queue::{Command, Inbox};
 
 use crate::hud::hud_direct::{atoi, resource_string};
 
-// A statement carries two handles, two numeric arguments and an optional payload.
-
-/// The messages': `gUserInterface->LeaveScenarioEditor()`, `StartScenarioTest()`, `StartScenarioTest2()`,
-/// `PostEvent(p1, NULL)`, p1's `Dereference()`, `ShowLoadedObject(p1)`.
-pub const EE_SCREENS_SELTX_LEAVE_EDITOR: u32 = 20;
-pub const EE_SCREENS_SELTX_START_TEST: u32 = 21;
-pub const EE_SCREENS_SELTX_START_TEST2: u32 = 22;
-pub const EE_SCREENS_SELTX_POST_EVENT: u32 = 23;
-pub const EE_SCREENS_SELTX_DEREFERENCE: u32 = 24;
-pub const EE_SCREENS_SELTX_SHOW_LOADED: u32 = 25;
-/// The handlers': `gWorld.mLock`'s `ReadLock()`, `ReadUnlock()`, `WriteLock()`, `WriteUnlock()`; `gWorld.mPlayers[a0]`;
-/// `mChangeLoadText->Post(the text)`; player p1's `LoadAllClassMedia()`, `UnloadAllClassMedia()`, its
-/// `mTechnologies->Get(a0)`'s `LoadMedia(p1)` / `UnloadMedia(p1)`.
-pub const EE_SCREENS_SELTX_READ_LOCK: u32 = 30;
-pub const EE_SCREENS_SELTX_READ_UNLOCK: u32 = 31;
-pub const EE_SCREENS_SELTX_WRITE_LOCK: u32 = 32;
-pub const EE_SCREENS_SELTX_WRITE_UNLOCK: u32 = 33;
-pub const EE_SCREENS_SELTX_PLAYER: u32 = 34;
-pub const EE_SCREENS_SELTX_POST_TEXT: u32 = 35;
-pub const EE_SCREENS_SELTX_LOAD_ALL_MEDIA: u32 = 36;
-pub const EE_SCREENS_SELTX_UNLOAD_ALL_MEDIA: u32 = 37;
-pub const EE_SCREENS_SELTX_TECH_LOAD_MEDIA: u32 = 38;
-pub const EE_SCREENS_SELTX_TECH_UNLOAD_MEDIA: u32 = 39;
-/// Get the terrain and a snapshot of its media, then load or unload the mesh.
-pub const EE_SCREENS_SELTX_TERRAIN: u32 = 40;
-pub const EE_SCREENS_SELTX_MAP_EXISTS: u32 = 41;
-pub const EE_SCREENS_SELTX_TERRAIN_LOAD: u32 = 43;
-pub const EE_SCREENS_SELTX_TERRAIN_UNLOAD: u32 = 44;
-/// `gUnitClassTable[a0]`; player p1's `SetUnitClassMedia(a0, 0x7f)`, `LoadUnitClassButtons(a0)`,
-/// `UnloadUnitClassMedia(a0)`, `UnloadUnitClassButtons(a0)`; class p1's `mNameStringID`, `mUnitType`,
-/// `IsLandBuilding()`; `EEGhostUnit::Create(mEditor->GetMouseLocation(), a0, player p1, a1 != 0 (not a land
-/// building) ? the unit tab's angle (`ee_screens_seun_angle`) : 0, false)`.
-pub const EE_SCREENS_SELTX_CLASS: u32 = 50;
-pub const EE_SCREENS_SELTX_SET_CLASS_MEDIA: u32 = 51;
-pub const EE_SCREENS_SELTX_LOAD_CLASS_BUTTONS: u32 = 52;
-pub const EE_SCREENS_SELTX_UNLOAD_CLASS_MEDIA: u32 = 53;
-pub const EE_SCREENS_SELTX_UNLOAD_CLASS_BUTTONS: u32 = 54;
-pub const EE_SCREENS_SELTX_GHOST: u32 = 59;
-/// Player p1's `ReloadTechTree(a0 != 0)`, `gWorld.FlushQueuedPlacements()`, its `AddPendingUnits(0, 0)`,
-/// `RemoveKilledUnits()`, `ReleasePendingUnits()`.
-pub const EE_SCREENS_SELTX_RELOAD_TECH: u32 = 60;
-pub const EE_SCREENS_SELTX_FLUSH_PLACEMENTS: u32 = 61;
-pub const EE_SCREENS_SELTX_ADD_PENDING: u32 = 62;
-pub const EE_SCREENS_SELTX_REMOVE_KILLED: u32 = 63;
-pub const EE_SCREENS_SELTX_RELEASE_PENDING: u32 = 64;
-
-/// Operations on the text file opened for a single import or export.
-pub const EE_SCREENS_SELTX_FOPEN_W: u32 = 73;
-pub const EE_SCREENS_SELTX_FOPEN_R: u32 = 74;
-pub const EE_SCREENS_SELTX_CLOSE: u32 = 75;
-pub const EE_SCREENS_SELTX_FGETS: u32 = 77;
-pub const EE_SCREENS_SELTX_REFRESH_GROUP: u32 = 78;
-pub const EE_SCREENS_SELTX_RESUME_GROUP: u32 = 79;
-pub const EE_SCREENS_SELTX_WRITE_HEADER: u32 = 80;
-pub const EE_SCREENS_SELTX_TEXT_VERSION: u32 = 81;
-/// The manager's: `ExportText(*p1)`, `ImportTriggerText(*p1, a0, a1 != 0)`, `mImportErrors.size()`,
-/// `mImportErrors[a0]` (out), `UWideString(p1->GetFile()) != mExportFileName`, `mExportFileName = p1->GetFile()`.
-pub const EE_SCREENS_SELTX_EXPORT_TEXT: u32 = 82;
-pub const EE_SCREENS_SELTX_IMPORT_TEXT: u32 = 83;
-pub const EE_SCREENS_SELTX_ERROR_COUNT: u32 = 84;
-pub const EE_SCREENS_SELTX_ERROR: u32 = 85;
-pub const EE_SCREENS_SELTX_NAME_CHANGED: u32 = 86;
-pub const EE_SCREENS_SELTX_SET_EXPORT_NAME: u32 = 87;
-pub const EE_SCREENS_SELTX_MESSAGE: u32 = 90;
-pub const EE_SCREENS_SELTX_FORM_MESSAGE: u32 = 91;
-/// Submit a localization job, optionally after a confirmation dialog.
-pub const EE_SCREENS_SELTX_LOCALIZATION: u32 = 92;
-pub const EE_SCREENS_SELTX_RELEASE_EVENT: u32 = 93;
-pub const EE_SCREENS_SELTX_SPEC_NEW: u32 = 100;
-pub const EE_SCREENS_SELTX_SPEC_DELETE: u32 = 102;
-pub const EE_SCREENS_SELTX_SPEC_VOLUME: u32 = 103;
-pub const EE_SCREENS_SELTX_SPEC_DIRECTORY: u32 = 104;
-pub const EE_SCREENS_SELTX_SPEC_FILE: u32 = 105;
 /// The trigger text files' version (`{Version_1}`; the original's `gSETextVersion` 0x4c2cb8, .data = 1).
-pub const EE_SCREENS_SELT_TEXT_VERSION: i64 = 1;
+pub const EE_SCREENS_SELT_TEXT_VERSION: u32 = 1;
 /// A dialog and the resulting action each own the chosen scenario filename.
 /// The open file and its stream never cross a thread or outlive a single operation.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -95,48 +22,138 @@ pub enum Localization {
     Import { file: Vec<u8>, validate: bool },
 }
 
-impl Localization {
-    fn submit(self, x: &mut Seltx, prompt: Option<&[u8]>) {
-        x(EE_SCREENS_SELTX_LOCALIZATION, [0; 2], [0; 2], Transfer::Localization(self, prompt));
-    }
+/// The trigger text's file, the scenario it belongs to and the dialogs. A file is one that `new_file` made.
+pub trait TextHost {
+    /// The name typed on the Instructions page.
+    fn typed_name(&mut self, form: usize) -> Vec<u8>;
+    /// The file `name` of the scenarios' directory, not open yet.
+    fn new_file(&mut self, name: &[u8]) -> FileHandle;
+    fn delete_file(&mut self, file: FileHandle);
+    /// Whether the file opened.
+    fn open(&mut self, file: FileHandle, mode: OpenMode) -> bool;
+    fn close(&mut self, file: FileHandle);
+    /// The next line, `None` at the end of the file.
+    fn read_line(&mut self, file: FileHandle) -> Option<Vec<u8>>;
+    /// Whether the version header was written.
+    fn write_header(&mut self, file: FileHandle) -> bool;
 
-    pub fn run(&self, x: &mut Seltx) {
-        let spec = new_file(x);
-        let name = match self {
-            Self::Export(name) | Self::Import { file: name, .. } => name,
-        };
-        set_scenario_path(x, spec, name);
+    /// The scenario's text to the file and back; whether it succeeded.
+    fn export_text(&mut self, file: FileHandle) -> bool;
+    fn import_text(&mut self, file: FileHandle, version: u32, validate: bool) -> bool;
+    /// What the last import that failed found.
+    fn import_errors(&mut self) -> Vec<Vec<u8>>;
+    /// Whether the scenario's text was last exported to another file, and the file remembered.
+    fn is_new_export_name(&mut self, file: FileHandle) -> bool;
+    fn set_export_name(&mut self, file: FileHandle);
+    /// The active tab's edits stored before an export, and the tab filled again after an import.
+    fn store_group(&mut self);
+    fn resume_group(&mut self);
+
+    fn message(&mut self, text: &[u8]);
+    /// Queue the job now, or once the question is answered with yes.
+    fn post(&mut self, job: Localization);
+    fn ask(&mut self, job: Localization, question: &[u8]);
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OpenMode {
+    Read,
+    Write,
+}
+
+impl Localization {
+    pub fn run<H: TextHost + ?Sized>(&self, h: &mut H) {
         match self {
-            Self::Export(_) => export(x, spec),
-            Self::Import { validate, .. } => import(x, spec, name, *validate),
+            Self::Export(name) => {
+                let file = h.new_file(name);
+                export(h, file);
+                h.delete_file(file);
+            }
+            Self::Import { file: name, validate } => {
+                let file = h.new_file(name);
+                import(h, file, name, *validate);
+                h.delete_file(file);
+            }
         }
-        on_file(x, EE_SCREENS_SELTX_SPEC_DELETE, spec);
     }
 }
 
-/// The statements answered in Rust by the adapter: `UMGetFloatingPointPrecision() == kFPPrecision53`,
-/// `UMSetFloatingPointPrecision(kFPPrecision53)`, `UMGetFloatingPointRoundingMode()`,
-/// `UMSetFloatingPointRoundingMode(0)`, `PlatSleep(1)`; the form p0's control a0 (an edit box)'s `GetText(0)` (out).
-pub const EE_SCREENS_SELTX_R_FP_IS53: u32 = 900;
-pub const EE_SCREENS_SELTX_R_FP_SET53: u32 = 901;
-pub const EE_SCREENS_SELTX_R_FP_ROUNDING: u32 = 902;
-pub const EE_SCREENS_SELTX_R_FP_ROUND0: u32 = 903;
-pub const EE_SCREENS_SELTX_R_SLEEP: u32 = 904;
-pub const EE_SCREENS_SELTX_R_EDIT_TEXT: u32 = 905;
+/// Work for the load thread. An event or a loaded object stays referenced until the thread has handled it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LoadJob {
+    /// The editor closes. This and the tests end the thread.
+    Quit,
+    /// The scenario saved and tested, or tested as it was loaded.
+    TestFromEditor,
+    TestFromGame,
+    /// The placement ghost of a unit class, by its index.
+    Ghost {
+        class: u32,
+        player: u32,
+    },
+    ReloadTech {
+        player: u32,
+        full: bool,
+    },
+    /// The player's unit media and the first `count` epochs' technology media.
+    LoadEpochs {
+        player: u32,
+        count: u32,
+    },
+    UnloadEpochs {
+        player: u32,
+        count: u32,
+    },
+    LoadTerrain(u32),
+    UnloadTerrain(u32),
+    PostEvent(usize),
+    ShowLoaded(usize),
+}
+
+/// The world, the media and the user interface as the load thread uses them. A `player` is a player's handle.
+pub(crate) trait LoadHost {
+    /// The thread's floating-point rounding mode, 0 to the nearest.
+    fn rounding(&mut self) -> u32;
+    fn reset_rounding(&mut self);
+    fn sleep(&mut self);
+
+    /// Hold the world's read or write lock over the whole of `work`.
+    fn reading<R>(&mut self, work: impl FnOnce(&mut Self) -> R) -> R;
+    fn writing<R>(&mut self, work: impl FnOnce(&mut Self) -> R) -> R;
+    /// 0 for a slot without a player.
+    fn player(&mut self, slot: u32) -> usize;
+    fn class(&mut self, index: u32) -> Option<PlacementClass>;
+    fn terrain(&mut self, index: u32) -> Option<TerrainMedia>;
+    fn has_map(&mut self) -> bool;
+    fn epoch_titles(&mut self) -> ee_sim::tech::tech_ids::EpochTitles;
+
+    /// Load the media, or unload them.
+    fn all_media(&mut self, player: usize, load: bool);
+    fn epoch_media(&mut self, player: usize, epoch: u32, load: bool);
+    fn class_media(&mut self, player: usize, class: i32, load: bool);
+    fn class_buttons(&mut self, player: usize, class: i32, load: bool);
+    fn terrain_mesh(&mut self, terrain: usize, load: bool);
+
+    /// Make the ghost at the mouse, turned as the Units tab's when `turned`.
+    fn make_ghost(&mut self, player: usize, unit_type: i32, turned: bool);
+    fn reload_tech(&mut self, player: usize, full: bool);
+    fn flush_placements(&mut self);
+    fn add_pending_units(&mut self, player: usize);
+    fn remove_killed_units(&mut self, player: usize);
+    fn release_pending_units(&mut self, player: usize);
+
+    /// Show what is loading, nothing when empty.
+    fn show_progress(&mut self, text: &[u8]);
+    fn leave_editor(&mut self);
+    fn test_from_editor(&mut self);
+    fn test_from_game(&mut self);
+    fn post_event(&mut self, event: usize);
+    fn release_event(&mut self, event: usize);
+    fn show_loaded(&mut self, object: usize);
+    fn release_object(&mut self, object: usize);
+}
 
 // ---- the numbers
-/// The messages (`kThreadMessageQuit`, `kLoadThread*`).
-const MSG_QUIT: u32 = 0x401;
-const MSG_GHOST: u32 = 0x402;
-const MSG_RELOAD_TECH: u32 = 0x403;
-const MSG_START_TEST: u32 = 0x404;
-const MSG_START_TEST2: u32 = 0x405;
-const MSG_LOAD_EPOCHS: u32 = 0x406;
-const MSG_UNLOAD_EPOCHS: u32 = 0x407;
-const MSG_LOAD_TERRAIN: u32 = 0x408;
-const MSG_UNLOAD_TERRAIN: u32 = 0x409;
-const MSG_POST_EVENT: u32 = 0x40b;
-const MSG_SHOW_LOADED: u32 = 0x40c;
 /// The strings (ee/EEStringIDs.h; EESELoadThread.cpp asserts them).
 pub const EE_SCREENS_SELTX_IDS_LOADING_EPOCH_FOR_PLAYER: i64 = 30297;
 pub const EE_SCREENS_SELTX_IDS_LOADING_FOR_PLAYER: i64 = 30298;
@@ -153,77 +170,20 @@ pub const EE_SCREENS_SELTX_IDS_FOLLOWING_ERRORS_OCCURRED_WHILE_IMPORTING: i64 = 
 pub const EE_SCREENS_SELTX_IDS_LCL_FILE_HAS_INVALID_VERSION: i64 = 10057;
 /// The instructions screen's localization edit box (`kSEInstructionsLocalizationEditBox`).
 pub const EE_SCREENS_SELTX_LOCALIZATION_EDIT: i64 = 0x45b;
-/// `fgets`' buffer (0x200 bytes).
-const LINE_BUFFER: usize = 0x200;
-
-#[derive(Default)]
+/// A terrain type, the string of its name and the unit classes it needs.
+#[derive(Clone, Debug)]
 pub struct TerrainMedia {
+    pub terrain: usize,
     pub name_id: i32,
     pub classes: Box<[i32]>,
 }
 
 /// Values copied while holding the world read lock. No class borrow survives the unlock.
-#[derive(Default, Clone, Copy)]
+#[derive(Default, Clone, Copy, Debug)]
 pub struct PlacementClass {
     pub name_id: i64,
-    pub unit_type: i64,
+    pub unit_type: i32,
     pub land_building: bool,
-}
-
-/// Data transferred in one synchronous load-thread operation.
-pub enum Transfer<'a> {
-    Terrain(&'a mut TerrainMedia),
-    Class(&'a mut PlacementClass),
-    Localization(Localization, Option<&'a [u8]>),
-    None,
-    Text(&'a [u8]),
-    Output(&'a mut Vec<u8>),
-    /// A file statement's file (`_SPEC_*`, `_FOPEN_*`, `_CLOSE`, `_WRITE_HEADER`, the manager's text transfers).
-    File(FileHandle),
-    /// `_SPEC_FILE`: the file and its name.
-    FileName(FileHandle, &'a [u8]),
-    /// `_FGETS`: the file and the line read.
-    FileLine(FileHandle, &'a mut [u8; LINE_BUFFER]),
-    /// `_SPEC_NEW`: the new file.
-    NewFile(&'a mut FileHandle),
-}
-
-impl Transfer<'_> {
-    /// The file a file statement is on (none for the others).
-    pub fn file(&self) -> FileHandle {
-        match self {
-            Transfer::File(file) | Transfer::FileName(file, _) | Transfer::FileLine(file, _) => *file,
-            _ => FileHandle::NULL,
-        }
-    }
-}
-
-pub type Seltx<'a> = dyn FnMut(u32, [usize; 2], [i64; 2], Transfer<'_>) -> i64 + 'a;
-
-fn st(x: &mut Seltx, op: u32, p0: usize, p1: usize, a0: i64) -> i64 {
-    x(op, [p0, p1], [a0, 0], Transfer::None)
-}
-
-fn st_text(x: &mut Seltx, op: u32, p0: usize, p1: usize, a0: i64, text: &[u8]) -> i64 {
-    x(op, [p0, p1], [a0, 0], Transfer::Text(text))
-}
-
-/// A statement on the file `file`.
-fn on_file(x: &mut Seltx, op: u32, file: FileHandle) -> i64 {
-    x(op, [0; 2], [0; 2], Transfer::File(file))
-}
-
-/// `new FSFileSpec` (`_SPEC_NEW`).
-fn new_file(x: &mut Seltx) -> FileHandle {
-    let mut file = FileHandle::NULL;
-    x(EE_SCREENS_SELTX_SPEC_NEW, [0; 2], [0; 2], Transfer::NewFile(&mut file));
-    file
-}
-
-fn read_text(x: &mut Seltx, op: u32, p0: usize, p1: usize, a0: i64) -> Vec<u8> {
-    let mut text = Vec::new();
-    x(op, [p0, p1], [a0, 0], Transfer::Output(&mut text));
-    text
 }
 
 /// `gResource->GetString(id, out)`: the string, or `out` left as it was when there is none.
@@ -286,159 +246,122 @@ pub fn c_format(format: &[u8], args: &[EeScreensSeltArg]) -> Vec<u8> {
 
 // ------------------------------------------------------------------------------------------------ the load thread
 
-/// Return the references retained by the editor for messages that never ran.
-pub(crate) fn discard(x: &mut Seltx, t: usize, item: Command) {
-    let Command::Post { id, first, .. } = item else { return };
-    let release = match id {
-        MSG_POST_EVENT => EE_SCREENS_SELTX_RELEASE_EVENT,
-        MSG_SHOW_LOADED => EE_SCREENS_SELTX_DEREFERENCE,
-        _ => return,
-    };
-    st(x, release, t, first, 0);
+/// Return the references retained by the editor for a job that never ran.
+fn discard<H: LoadHost>(h: &mut H, item: Command) {
+    match item {
+        Command::Job(LoadJob::PostEvent(event)) => h.release_event(event),
+        Command::Job(LoadJob::ShowLoaded(object)) => h.release_object(object),
+        Command::Job(_) | Command::Barrier(_) => {}
+    }
 }
 
-/// Process one message per iteration with the editor's floating-point mode.
-pub(crate) fn main(x: &mut Seltx, inbox: Inbox, epoch_titles: &dyn Fn() -> ee_sim::tech::tech_ids::EpochTitles) {
-    let t = inbox.id();
-    st(x, EE_SCREENS_SELTX_R_FP_SET53, t, 0, 0);
+/// Run one job per iteration, rounding to the nearest.
+pub(crate) fn main<H: LoadHost>(h: &mut H, inbox: Inbox) {
     loop {
         let item = inbox.receive();
-        if st(x, EE_SCREENS_SELTX_R_FP_IS53, t, 0, 0) == 0 {
-            st(x, EE_SCREENS_SELTX_R_FP_SET53, t, 0, 0);
-        }
-        if st(x, EE_SCREENS_SELTX_R_FP_ROUNDING, t, 0, 0) != 0 {
-            st(x, EE_SCREENS_SELTX_R_FP_ROUND0, t, 0, 0);
+        if h.rounding() != 0 {
+            h.reset_rounding();
         }
         let mut done = false;
         match item {
-            Some(Command::Post { id, first, second }) => {
-                handle_message(x, t, id, first, second, epoch_titles);
-                done = matches!(id, MSG_QUIT | MSG_START_TEST | MSG_START_TEST2);
+            Some(Command::Job(job)) => {
+                run_job(h, job);
+                done = matches!(job, LoadJob::Quit | LoadJob::TestFromEditor | LoadJob::TestFromGame);
             }
             Some(Command::Barrier(reply)) => {
                 let _ = reply.send(());
             }
             None => {}
         }
-        st(x, EE_SCREENS_SELTX_R_SLEEP, t, 0, 0);
+        h.sleep();
         if done {
             break;
         }
     }
     inbox.close();
     while let Some(item) = inbox.receive() {
-        discard(x, t, item);
+        discard(h, item);
     }
 }
 
 /// `EESELoadThread::HandleMessage`.
-fn handle_message(
-    x: &mut Seltx,
-    t: usize,
-    message: u32,
-    p1: usize,
-    p2: usize,
-    epoch_titles: &dyn Fn() -> ee_sim::tech::tech_ids::EpochTitles,
-) {
-    match message {
-        MSG_QUIT => {
-            st(x, EE_SCREENS_SELTX_LEAVE_EDITOR, t, 0, 0);
+fn run_job<H: LoadHost>(h: &mut H, job: LoadJob) {
+    match job {
+        LoadJob::Quit => h.leave_editor(),
+        LoadJob::TestFromEditor => h.test_from_editor(),
+        LoadJob::TestFromGame => h.test_from_game(),
+        LoadJob::Ghost { class, player } => make_ghost(h, class, player),
+        LoadJob::ReloadTech { player, full } => reload_tech(h, player, full),
+        LoadJob::LoadEpochs { player, count } => load_epochs(h, player, count),
+        LoadJob::UnloadEpochs { player, count } => unload_epochs(h, player, count),
+        LoadJob::LoadTerrain(index) => load_terrain(h, index),
+        LoadJob::UnloadTerrain(index) => unload_terrain(h, index),
+        LoadJob::PostEvent(event) => {
+            h.post_event(event);
+            h.release_event(event);
         }
-        MSG_GHOST => handle_402(x, t, p1 as u32, p2 as u32),
-        MSG_LOAD_EPOCHS => handle_406(x, t, p1 as u32, p2 as u32, epoch_titles),
-        MSG_RELOAD_TECH => handle_403(x, t, p1 as u32, p2 != 0),
-        MSG_START_TEST => {
-            st(x, EE_SCREENS_SELTX_START_TEST, t, 0, 0);
+        LoadJob::ShowLoaded(object) => {
+            h.show_loaded(object);
+            h.release_object(object);
         }
-        MSG_POST_EVENT => {
-            st(x, EE_SCREENS_SELTX_POST_EVENT, t, p1, 0);
-            st(x, EE_SCREENS_SELTX_RELEASE_EVENT, t, p1, 0);
-        }
-        MSG_LOAD_TERRAIN => handle_408(x, t, p1 as u32, false),
-        MSG_SHOW_LOADED => {
-            st(x, EE_SCREENS_SELTX_SHOW_LOADED, t, p1, 0);
-            st(x, EE_SCREENS_SELTX_DEREFERENCE, t, p1, 0);
-        }
-        MSG_START_TEST2 => {
-            st(x, EE_SCREENS_SELTX_START_TEST2, t, 0, 0);
-        }
-        MSG_UNLOAD_EPOCHS => handle_407(x, t, p1 as u32, p2 as u32),
-        MSG_UNLOAD_TERRAIN => handle_408(x, t, p1 as u32, true),
-        _ => {}
     }
 }
 
-/// The player `index` read under the world's read lock.
-fn locked_player(x: &mut Seltx, t: usize, index: u32) -> usize {
-    st(x, EE_SCREENS_SELTX_READ_LOCK, t, 0, 0);
-    let player = st(x, EE_SCREENS_SELTX_PLAYER, t, 0, index as i64) as usize;
-    st(x, EE_SCREENS_SELTX_READ_UNLOCK, t, 0, 0);
-    player
-}
-
-fn post_text(x: &mut Seltx, t: usize, text: &[u8]) {
-    st_text(x, EE_SCREENS_SELTX_POST_TEXT, t, 0, 0, text);
-}
-
-/// `Handle406`: the player's unit media and the first `count` epochs' tech media loaded, "Loading <epoch>" shown.
-fn handle_406(
-    x: &mut Seltx,
-    t: usize,
-    player_index: u32,
-    count: u32,
-    epoch_titles: &dyn Fn() -> ee_sim::tech::tech_ids::EpochTitles,
-) {
+/// `Handle406`: "Loading <epoch>" is shown for each epoch.
+fn load_epochs<H: LoadHost>(h: &mut H, slot: u32, count: u32) {
     let (mut format, mut text, mut name) = (Vec::new(), Vec::new(), Vec::new());
-    let player = locked_player(x, t, player_index);
+    let player = h.reading(|h| h.player(slot));
     get_string(EE_SCREENS_SELTX_IDS_LOADING_EPOCH_FOR_PLAYER, &mut format);
-    let line =
-        |name: &[u8]| c_format(&format, &[EeScreensSeltArg::Text(name), EeScreensSeltArg::Number(player_index as i64)]);
-    let titles = (!format.is_empty()).then(epoch_titles);
+    let line = |name: &[u8]| c_format(&format, &[EeScreensSeltArg::Text(name), EeScreensSeltArg::Number(slot as i64)]);
+    let titles = (!format.is_empty()).then(|| h.epoch_titles());
     if let Some(titles) = &titles {
         get_string(i64::from(titles.title_id(0)), &mut name);
         text = line(&name);
     }
-    post_text(x, t, &text);
-    st(x, EE_SCREENS_SELTX_LOAD_ALL_MEDIA, t, player, 0);
-    for i in 0..count {
+    h.show_progress(&text);
+    h.all_media(player, true);
+    for epoch in 0..count {
         if let Some(titles) = &titles {
-            get_string(i64::from(titles.title_id(i as i32)), &mut name);
+            get_string(i64::from(titles.title_id(epoch as i32)), &mut name);
             text = line(&name);
         }
-        post_text(x, t, &text);
-        st(x, EE_SCREENS_SELTX_TECH_LOAD_MEDIA, t, player, i as i64);
+        h.show_progress(&text);
+        h.epoch_media(player, epoch, true);
     }
-    post_text(x, t, b"");
+    h.show_progress(b"");
 }
 
-/// `Handle408`: a terrain type and its unit classes' media and buttons loaded ("Loading <terrain>" shown) or
-/// unloaded for player 0.
-pub fn handle_408(x: &mut Seltx, t: usize, terrain_index: u32, unload: bool) {
-    let player = st(x, EE_SCREENS_SELTX_PLAYER, t, 0, 0) as usize;
-    let mut media = TerrainMedia::default();
-    let terrain =
-        x(EE_SCREENS_SELTX_TERRAIN, [t, 0], [terrain_index as i64, 0], Transfer::Terrain(&mut media)) as usize;
-    if terrain == 0 || st(x, EE_SCREENS_SELTX_MAP_EXISTS, t, 0, 0) == 0 {
-        return;
-    }
-    let (mesh, class_media, buttons) = if unload {
-        (EE_SCREENS_SELTX_TERRAIN_UNLOAD, EE_SCREENS_SELTX_UNLOAD_CLASS_MEDIA, EE_SCREENS_SELTX_UNLOAD_CLASS_BUTTONS)
-    } else {
-        let format = string(EE_SCREENS_SELTX_IDS_LOADING_TERRAIN);
-        let name = string(i64::from(media.name_id));
-        post_text(x, t, &c_format(&format, &[EeScreensSeltArg::Text(&name)]));
-        (EE_SCREENS_SELTX_TERRAIN_LOAD, EE_SCREENS_SELTX_SET_CLASS_MEDIA, EE_SCREENS_SELTX_LOAD_CLASS_BUTTONS)
-    };
-    st(x, mesh, t, terrain, 0);
+/// The terrain type, when there is one and a map to load it for.
+fn terrain<H: LoadHost>(h: &mut H, index: u32) -> Option<TerrainMedia> {
+    let media = h.terrain(index)?;
+    h.has_map().then_some(media)
+}
+
+/// `Handle408`: a terrain type and its unit classes' media and buttons loaded for player 0, "Loading <terrain>" shown.
+fn load_terrain<H: LoadHost>(h: &mut H, index: u32) {
+    let player = h.player(0);
+    let Some(media) = terrain(h, index) else { return };
+    let format = string(EE_SCREENS_SELTX_IDS_LOADING_TERRAIN);
+    let name = string(i64::from(media.name_id));
+    h.show_progress(&c_format(&format, &[EeScreensSeltArg::Text(&name)]));
+    terrain_media(h, player, &media, true);
+    h.show_progress(b"");
+}
+
+/// `Handle409`: the same unloaded.
+fn unload_terrain<H: LoadHost>(h: &mut H, index: u32) {
+    let player = h.player(0);
+    let Some(media) = terrain(h, index) else { return };
+    terrain_media(h, player, &media, false);
+}
+
+fn terrain_media<H: LoadHost>(h: &mut H, player: usize, media: &TerrainMedia, load: bool) {
+    h.terrain_mesh(media.terrain, load);
     for &class in media.classes.iter() {
-        let class = i64::from(class);
-        if st(x, EE_SCREENS_SELTX_CLASS, t, 0, class) != 0 {
-            st(x, class_media, t, player, class);
-            st(x, buttons, t, player, class);
+        if h.class(class as u32).is_some() {
+            h.class_media(player, class, load);
+            h.class_buttons(player, class, load);
         }
-    }
-    if !unload {
-        post_text(x, t, b"");
     }
 }
 
@@ -449,56 +372,47 @@ pub fn is_land_building(category: u32) -> bool {
 
 /// `Handle402`: a unit class's media loaded for a player, its placement ghost made at the mouse (turned as the unit
 /// tab's unless it is a land building), the media unloaded again.
-pub fn handle_402(x: &mut Seltx, t: usize, class_index: u32, player_index: u32) {
+fn make_ghost<H: LoadHost>(h: &mut H, class: u32, slot: u32) {
     let (mut format, mut name, mut text) = (Vec::new(), Vec::new(), Vec::new());
-    st(x, EE_SCREENS_SELTX_READ_LOCK, t, 0, 0);
-    let mut class = PlacementClass::default();
-    let exists = x(EE_SCREENS_SELTX_CLASS, [t, 0], [class_index as i64, 0], Transfer::Class(&mut class)) != 0;
-    let player = st(x, EE_SCREENS_SELTX_PLAYER, t, 0, player_index as i64) as usize;
-    st(x, EE_SCREENS_SELTX_READ_UNLOCK, t, 0, 0);
-    if !exists || player == 0 {
+    let (class, player) = h.reading(|h| (h.class(class), h.player(slot)));
+    let Some(class) = class else { return };
+    if player == 0 {
         return;
     }
     get_string(EE_SCREENS_SELTX_IDS_LOADING_FOR_PLAYER, &mut format);
     get_string(class.name_id, &mut name);
     if !format.is_empty() {
-        text = c_format(&format, &[EeScreensSeltArg::Text(&name), EeScreensSeltArg::Number(player_index as i64)]);
+        text = c_format(&format, &[EeScreensSeltArg::Text(&name), EeScreensSeltArg::Number(slot as i64)]);
     }
-    post_text(x, t, &text);
-    let unit_type = class.unit_type;
-    st(x, EE_SCREENS_SELTX_SET_CLASS_MEDIA, t, player, unit_type);
-    let turned = !class.land_building;
-    x(EE_SCREENS_SELTX_GHOST, [t, player], [unit_type, turned as i64], Transfer::None);
-    st(x, EE_SCREENS_SELTX_UNLOAD_CLASS_MEDIA, t, player, unit_type);
-    post_text(x, t, b"");
+    h.show_progress(&text);
+    h.class_media(player, class.unit_type, true);
+    h.make_ghost(player, class.unit_type, !class.land_building);
+    h.class_media(player, class.unit_type, false);
+    h.show_progress(b"");
 }
 
 /// `Handle403`: the player's tech tree reloaded under the world's write lock, its pending and killed units settled.
-pub fn handle_403(x: &mut Seltx, t: usize, player_index: u32, flag: bool) {
-    st(x, EE_SCREENS_SELTX_WRITE_LOCK, t, 0, 0);
-    let player = st(x, EE_SCREENS_SELTX_PLAYER, t, 0, player_index as i64) as usize;
-    st(x, EE_SCREENS_SELTX_RELOAD_TECH, t, player, flag as i64);
-    st(x, EE_SCREENS_SELTX_FLUSH_PLACEMENTS, t, 0, 0);
-    st(x, EE_SCREENS_SELTX_ADD_PENDING, t, player, 0);
-    st(x, EE_SCREENS_SELTX_REMOVE_KILLED, t, player, 0);
-    st(x, EE_SCREENS_SELTX_RELEASE_PENDING, t, player, 0);
-    st(x, EE_SCREENS_SELTX_WRITE_UNLOCK, t, 0, 0);
+fn reload_tech<H: LoadHost>(h: &mut H, slot: u32, full: bool) {
+    h.writing(|h| {
+        let player = h.player(slot);
+        h.reload_tech(player, full);
+        h.flush_placements();
+        h.add_pending_units(player);
+        h.remove_killed_units(player);
+        h.release_pending_units(player);
+    });
 }
 
 /// `Handle407`: the player's unit media and the first `count` epochs' tech media unloaded.
-pub fn handle_407(x: &mut Seltx, t: usize, player_index: u32, count: u32) {
-    let player = locked_player(x, t, player_index);
-    st(x, EE_SCREENS_SELTX_UNLOAD_ALL_MEDIA, t, player, 0);
-    for i in 0..count {
-        st(x, EE_SCREENS_SELTX_TECH_UNLOAD_MEDIA, t, player, i as i64);
+fn unload_epochs<H: LoadHost>(h: &mut H, slot: u32, count: u32) {
+    let player = h.reading(|h| h.player(slot));
+    h.all_media(player, false);
+    for epoch in 0..count {
+        h.epoch_media(player, epoch, false);
     }
 }
 
 // ------------------------------------------------------------------------------------------- the text actions
-
-fn message(x: &mut Seltx, text: &[u8]) {
-    st_text(x, EE_SCREENS_SELTX_MESSAGE, 0, 0, 0, text);
-}
 
 fn string(id: i64) -> Vec<u8> {
     let mut s = Vec::new();
@@ -508,93 +422,69 @@ fn string(id: i64) -> Vec<u8> {
 
 /// `EESEIAExport::Virtual4`: the scenario's text written to the chosen file under its version header, the success
 /// (and a changed file name) or a file error shown.
-fn export(x: &mut Seltx, file: FileHandle) {
+fn export<H: TextHost + ?Sized>(h: &mut H, file: FileHandle) {
     let mut error = Vec::new();
-    if on_file(x, EE_SCREENS_SELTX_FOPEN_W, file) == 0 {
-        st(x, EE_SCREENS_SELTX_REFRESH_GROUP, 0, 0, 0);
-        if on_file(x, EE_SCREENS_SELTX_WRITE_HEADER, file) != 0 {
-            if on_file(x, EE_SCREENS_SELTX_EXPORT_TEXT, file) != 0 {
-                get_string(EE_SCREENS_SELTX_IDS_FILE_ERROR, &mut error);
-                message(x, &error);
-            } else {
+    if h.open(file, OpenMode::Write) {
+        h.store_group();
+        if h.write_header(file) {
+            if h.export_text(file) {
                 let mut text = string(EE_SCREENS_SELTX_IDS_FILE_EXPORTED_SUCCESSFULLY);
-                if on_file(x, EE_SCREENS_SELTX_NAME_CHANGED, file) != 0 {
+                if h.is_new_export_name(file) {
                     get_string(EE_SCREENS_SELTX_IDS_EXPORTED_FILE_NAME_HAS_CHANGED, &mut error);
                     text.push(b'\n');
                     text.extend_from_slice(&error);
                 }
-                on_file(x, EE_SCREENS_SELTX_SET_EXPORT_NAME, file);
-                message(x, &text);
+                h.set_export_name(file);
+                h.message(&text);
+            } else {
+                get_string(EE_SCREENS_SELTX_IDS_FILE_ERROR, &mut error);
+                h.message(&error);
             }
-            on_file(x, EE_SCREENS_SELTX_CLOSE, file);
+            h.close(file);
             return;
         }
-        on_file(x, EE_SCREENS_SELTX_CLOSE, file);
+        h.close(file);
     }
     get_string(EE_SCREENS_SELTX_IDS_FILE_ERROR, &mut error);
-    message(x, &error);
-}
-
-fn set_scenario_path(x: &mut Seltx, spec: FileHandle, name: &[u8]) {
-    on_file(x, EE_SCREENS_SELTX_SPEC_VOLUME, spec);
-    on_file(x, EE_SCREENS_SELTX_SPEC_DIRECTORY, spec);
-    x(EE_SCREENS_SELTX_SPEC_FILE, [0; 2], [0; 2], Transfer::FileName(spec, name));
+    h.message(&error);
 }
 
 /// Bind the filename at the time of the click. A later edit must not change a pending answer.
-fn scenario_spec(x: &mut Seltx, form: usize, spec: FileHandle) -> Option<Vec<u8>> {
-    let mut name = read_text(x, EE_SCREENS_SELTX_R_EDIT_TEXT, form, 0, EE_SCREENS_SELTX_LOCALIZATION_EDIT);
+fn chosen_name<H: TextHost + ?Sized>(h: &mut H, form: usize) -> Option<Vec<u8>> {
+    let mut name = h.typed_name(form);
     if name.is_empty() {
-        st_text(
-            x,
-            EE_SCREENS_SELTX_FORM_MESSAGE,
-            form,
-            0,
-            0,
-            &string(EE_SCREENS_SELTX_IDS_YOU_MUST_ENTER_FILE_NAME_BEFORE),
-        );
+        h.message(&string(EE_SCREENS_SELTX_IDS_YOU_MUST_ENTER_FILE_NAME_BEFORE));
         return None;
     }
     name.extend_from_slice(b".lcl");
-    set_scenario_path(x, spec, &name);
     Some(name)
 }
 
-/// `EESEIEExport::ProcessEvent`: the export to `data\Scenarios\<name>.lcl`, asking first when the file exists; the
-/// open's result (nonzero when the file was new).
-pub fn export_event(x: &mut Seltx, form: usize) -> i64 {
-    let spec = new_file(x);
-    let mut result = 0;
-    if let Some(file) = scenario_spec(x, form, spec) {
-        result = on_file(x, EE_SCREENS_SELTX_FOPEN_R, spec);
-        if result == 0 {
-            on_file(x, EE_SCREENS_SELTX_CLOSE, spec);
-            Localization::Export(file).submit(x, Some(&string(EE_SCREENS_SELTX_IDS_REPLACE_FILE_ON_DISK)));
-        } else {
-            Localization::Export(file).submit(x, None);
-        }
+/// `EESEIEExport::ProcessEvent`: the export to `data\Scenarios\<name>.lcl`, asking first when the file exists.
+pub fn export_event<H: TextHost + ?Sized>(h: &mut H, form: usize) {
+    let Some(name) = chosen_name(h, form) else { return };
+    let file = h.new_file(&name);
+    if h.open(file, OpenMode::Read) {
+        h.close(file);
+        h.ask(Localization::Export(name), &string(EE_SCREENS_SELTX_IDS_REPLACE_FILE_ON_DISK));
+    } else {
+        h.post(Localization::Export(name));
     }
-    on_file(x, EE_SCREENS_SELTX_SPEC_DELETE, spec);
-    result
+    h.delete_file(file);
 }
 
-/// `EESEIEImport::ProcessEvent`: asks to confirm the import of `data\Scenarios\<name>.lcl` (validating first);
-/// the open's result.
-pub fn import_event(x: &mut Seltx, form: usize) -> i64 {
-    let spec = new_file(x);
-    let mut result = 0;
-    if let Some(file) = scenario_spec(x, form, spec) {
-        result = on_file(x, EE_SCREENS_SELTX_FOPEN_R, spec);
-        if result == 0 {
-            let text = string(EE_SCREENS_SELTX_IDS_IMPORTING_FILE_REPLACES_ALL_TEXT);
-            Localization::Import { file, validate: true }.submit(x, Some(&text));
-            on_file(x, EE_SCREENS_SELTX_CLOSE, spec);
-        } else {
-            st_text(x, EE_SCREENS_SELTX_FORM_MESSAGE, form, 0, 0, &string(EE_SCREENS_SELTX_IDS_FILE_NAME_NOT_FOUND));
-        }
+/// `EESEIEImport::ProcessEvent`: asks to confirm the import of `data\Scenarios\<name>.lcl` (validating first).
+pub fn import_event<H: TextHost + ?Sized>(h: &mut H, form: usize) {
+    let Some(name) = chosen_name(h, form) else { return };
+    let file = h.new_file(&name);
+    if h.open(file, OpenMode::Read) {
+        let question = string(EE_SCREENS_SELTX_IDS_IMPORTING_FILE_REPLACES_ALL_TEXT);
+        h.ask(Localization::Import { file: name, validate: true }, &question);
+        h.close(file);
+    } else {
+        h.message(&string(EE_SCREENS_SELTX_IDS_FILE_NAME_NOT_FOUND));
     }
-    on_file(x, EE_SCREENS_SELTX_SPEC_DELETE, spec);
-    result
+    h.delete_file(file);
 }
 
 /// The `{Version_n}` header's number: the text after the first `{Version_` up to the next `}`, `None` without both.
@@ -608,47 +498,32 @@ pub fn header_version(line: &[u8]) -> Option<u32> {
 
 /// `EESEIAImport::Virtual4`: the trigger text read from the file after its version header is checked; a validation
 /// run lists the errors and asks to import anyway; the file closed on every path.
-fn import(x: &mut Seltx, file: FileHandle, name: &[u8], validate: bool) {
+fn import<H: TextHost + ?Sized>(h: &mut H, file: FileHandle, name: &[u8], validate: bool) {
     let mut line = Vec::new();
-    if on_file(x, EE_SCREENS_SELTX_FOPEN_R, file) == 0 {
-        let mut buffer = [0u8; LINE_BUFFER];
-        let read = x(EE_SCREENS_SELTX_FGETS, [0; 2], [0; 2], Transfer::FileLine(file, &mut buffer)) != 0;
-        line = if read {
-            buffer[..buffer.iter().position(|&c| c == 0).unwrap_or(LINE_BUFFER)].to_vec()
-        } else {
-            Vec::new()
-        };
-        if let Some(version) = header_version(&line) {
-            if version <= st(x, EE_SCREENS_SELTX_TEXT_VERSION, 0, 0, 0) as u32 {
-                let failed =
-                    x(EE_SCREENS_SELTX_IMPORT_TEXT, [0; 2], [version as i64, validate as i64], Transfer::File(file))
-                        != 0;
-                if failed {
-                    if validate {
-                        get_string(EE_SCREENS_SELTX_IDS_FOLLOWING_ERRORS_OCCURRED_WHILE_IMPORTING, &mut line);
-                        line.extend_from_slice(b"\n\n");
-                        let mut i = 0;
-                        while i < st(x, EE_SCREENS_SELTX_ERROR_COUNT, 0, 0, 0) {
-                            line.extend_from_slice(&read_text(x, EE_SCREENS_SELTX_ERROR, 0, 0, i));
-                            line.extend_from_slice(b"\n\n");
-                            i += 1;
-                        }
-                        Localization::Import { file: name.to_vec(), validate: false }.submit(x, Some(&line));
-                    }
-                } else {
-                    message(x, &string(EE_SCREENS_SELTX_IDS_FILE_IMPORTED_SUCCESSFULLY));
+    if h.open(file, OpenMode::Read) {
+        line = h.read_line(file).unwrap_or_default();
+        if let Some(version) = header_version(&line).filter(|&v| v <= EE_SCREENS_SELT_TEXT_VERSION) {
+            if h.import_text(file, version, validate) {
+                h.message(&string(EE_SCREENS_SELTX_IDS_FILE_IMPORTED_SUCCESSFULLY));
+            } else if validate {
+                get_string(EE_SCREENS_SELTX_IDS_FOLLOWING_ERRORS_OCCURRED_WHILE_IMPORTING, &mut line);
+                line.extend_from_slice(b"\n\n");
+                for error in h.import_errors() {
+                    line.extend_from_slice(&error);
+                    line.extend_from_slice(b"\n\n");
                 }
-                st(x, EE_SCREENS_SELTX_RESUME_GROUP, 0, 0, 0);
-                on_file(x, EE_SCREENS_SELTX_CLOSE, file);
-                return;
+                h.ask(Localization::Import { file: name.to_vec(), validate: false }, &line);
             }
+            h.resume_group();
+            h.close(file);
+            return;
         }
         get_string(EE_SCREENS_SELTX_IDS_LCL_FILE_HAS_INVALID_VERSION, &mut line);
     } else {
         get_string(EE_SCREENS_SELTX_IDS_FILE_ERROR, &mut line);
     }
-    on_file(x, EE_SCREENS_SELTX_CLOSE, file);
-    message(x, &line);
+    h.close(file);
+    h.message(&line);
 }
 
 #[cfg(test)]

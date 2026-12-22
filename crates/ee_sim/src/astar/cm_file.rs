@@ -14,14 +14,27 @@ pub fn save(file: &mut impl FsWrite, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// The most [`read_sized`] reads at once.
+const PIECE: usize = 64 << 10;
+
+/// `size` bytes, or `None` when the file holds fewer. It reads piece by piece, so a damaged size allocates no more
+/// than the file holds.
+pub(super) fn read_sized(file: &mut impl FsFile, size: usize) -> Result<Option<Vec<u8>>> {
+    let mut bytes = Vec::new();
+    while bytes.len() < size {
+        let start = bytes.len();
+        bytes.resize(size.min(start + PIECE), 0);
+        if file.read_bytes(&mut bytes[start..])? != bytes.len() - start {
+            return Ok(None);
+        }
+    }
+    Ok(Some(bytes))
+}
+
 /// Reads a block: its size, then its bytes (a short read is `BeyondEnd`).
 pub fn load(file: &mut impl FsFile) -> Result<Vec<u8>> {
     let size = file.read_u32()?;
-    let mut bytes = vec![0; size as usize];
-    if size > 0 && file.read_bytes(&mut bytes)? != size as usize {
-        return Err(Error::BeyondEnd);
-    }
-    Ok(bytes)
+    read_sized(file, size as usize)?.ok_or(Error::BeyondEnd)
 }
 
 /// Capture the manager registered by this save's world and the areas it owns.
@@ -96,6 +109,36 @@ mod tests {
         save(&mut e, b"").unwrap();
         assert_eq!(e.data, [0, 0, 0, 0]);
         assert_eq!(load(&mut e), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn a_block_of_several_pieces_reads_back() {
+        for size in [PIECE - 1, PIECE, PIECE + 1, 2 * PIECE + 7] {
+            let bytes: Vec<u8> = (0..size).map(|i| ((i * 31) >> 3) as u8).collect();
+            let mut m = Mem { data: Vec::new(), at: 0 };
+            save(&mut m, &bytes).unwrap();
+            m.data.push(0xee);
+            assert_eq!(load(&mut m), Ok(bytes));
+            assert_eq!(m.at, 4 + size, "the next field is untouched");
+        }
+    }
+
+    /// Found by fuzzing (docs/progress/fuzzing.md): the declared size was allocated before a byte was read.
+    #[test]
+    fn a_damaged_size_reads_no_further_than_the_file() {
+        struct Longest(Mem, usize);
+        impl FsFile for Longest {
+            fn read_bytes(&mut self, out: &mut [u8]) -> Result<usize> {
+                self.1 = self.1.max(out.len());
+                self.0.read_bytes(out)
+            }
+            fn read_value(&mut self, out: &mut [u8]) -> Result<()> {
+                self.0.read_value(out)
+            }
+        }
+        let mut m = Longest(Mem { data: vec![0xff, 0xff, 0xff, 0xff, 1, 2, 3], at: 0 }, 0);
+        assert_eq!(load(&mut m), Err(Error::BeyondEnd));
+        assert_eq!(m.1, PIECE);
     }
 
     #[test]

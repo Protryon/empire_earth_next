@@ -582,7 +582,7 @@ pub(super) enum PathEnd {
 }
 
 impl PathEnd {
-    pub(super) fn apply(self, mut step: crate::units::step::UnitStep<'_>, goal: u64) {
+    pub(super) fn apply(self, mut step: crate::units::step::UnitStep<'_>, goal: Option<crate::ids::GoalId>) {
         if let Some(unit) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
             match self {
                 Self::Turn => {}

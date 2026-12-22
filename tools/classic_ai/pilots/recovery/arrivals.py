@@ -112,25 +112,30 @@ def source(folder):
     return config, int(a["seed"]), start, end
 
 
-def rows(watch, change=None, *, label="exitpost"):
+def matched(watch, change, *, observer, label):
+    """Use the same verified save and stop both policies at the earlier sample."""
     config, seed, start, end = source(watch)
     control = territory_rows.control_folder(config)
     if (watch / "ticks").read_bytes() != (control / "ticks").read_bytes():
         raise ValueError(f"observing arrivals changed the game in {watch}")
     seat = config["candidate_seat"]
-    cases = [("exitwatch", watch)]
+    cases = [(observer, watch)]
     if change:
         other, n, first, until = source(change)
         if (n, first) != (seed, start) or any(
                 other[k] != config[k] for k in ("source", "checkpoint", "candidate_seat")):
             raise ValueError(f"mismatched exit comparison for {seed}")
-        if not label or label == "exitwatch":
+        if not label or label == observer:
             raise ValueError("supply a distinct label for the training rule")
         cases.append((label, change))
         end = min(end, until)
     for policy, folder in cases:
-        yield dict(seed=seed, seat=seat, policy=policy, start_ms=config["checkpoint"]["at_ms"], end_ms=end,
-                   **measure(game_log.path_lines(folder / "game.log"), seat, end))
+        yield dict(seed=seed, seat=seat, policy=policy, start_ms=config["checkpoint"]["at_ms"], end_ms=end), folder
+
+
+def rows(watch, change=None, *, label="exitpost"):
+    for case, folder in matched(watch, change, observer="exitwatch", label=label):
+        yield case | measure(game_log.path_lines(folder / "game.log"), case["seat"], case["end_ms"])
 
 
 if __name__ == "__main__":

@@ -4,6 +4,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ids::{GoalId, UnitClassHandle};
 use crate::units::rust_goal::GoalAction;
 use std::cell::RefCell;
 
@@ -17,7 +18,7 @@ use crate::units::rec;
 
 pub(super) fn goal_location(
     owner: &dyn GameWorld,
-    goal: u64,
+    goal: Option<GoalId>,
     sim_world: &mut crate::World,
 ) -> ee_base::math::types::Ge3DPoint {
     let mut p = [0.; 3];
@@ -25,7 +26,7 @@ pub(super) fn goal_location(
     ee_base::math::types::Ge3DPoint::new(p[0], p[1], p[2])
 }
 
-pub(super) fn assist(owner: &dyn GameWorld, helper: u64, goal: u64, sim_world: &mut crate::World) {
+pub(super) fn assist(owner: &dyn GameWorld, helper: u64, goal: Option<GoalId>, sim_world: &mut crate::World) {
     let clone = crate::units::goal_obj::clone_goal_in(owner, goal, sim_world);
     // GetStartAction only queries the cloned goal. Resolve it outside the
     // helper's borrow, then check the script and class together.
@@ -59,7 +60,7 @@ pub(super) fn assist(owner: &dyn GameWorld, helper: u64, goal: u64, sim_world: &
 }
 
 /// `mHelpGoal->GetStartAction()`
-fn start_action(owner: &dyn GameWorld, help_goal: u64, sim_world: &mut crate::World) -> i32 {
+fn start_action(owner: &dyn GameWorld, help_goal: Option<GoalId>, sim_world: &mut crate::World) -> i32 {
     let what = GoalAction::StartAction;
     crate::units::goal_obj::invoke_in(owner, help_goal, what, (0, 0), sim_world) as i32
 }
@@ -67,8 +68,8 @@ fn start_action(owner: &dyn GameWorld, help_goal: u64, sim_world: &mut crate::Wo
 /// `body` over a new context and host of `unit`, `goal` and `class` (the call's).
 pub(super) fn with_context_for<R>(
     owner: &dyn GameWorld,
-    (unit, goal): (u64, u64),
-    class: u64,
+    (unit, goal): (u64, Option<GoalId>),
+    class: Option<UnitClassHandle>,
     body: impl FnOnce(&mut EeCombatWorldHost<'_>) -> R,
 ) -> R {
     let c = RefCell::new(QueryContext { unit, goal });
@@ -79,8 +80,8 @@ pub(super) fn with_context_for<R>(
 pub(crate) fn with_stored_query_for<R>(
     owner: &dyn GameWorld,
     unit: u64,
-    class: u64,
+    class: Option<UnitClassHandle>,
     body: impl FnOnce(&mut Stored<'_, EeCombatWorldHost<'_>>) -> R,
 ) -> R {
-    with_context_for(owner, (unit, 0), class, |host| body(&mut Stored::new(host)))
+    with_context_for(owner, (unit, None), class, |host| body(&mut Stored::new(host)))
 }

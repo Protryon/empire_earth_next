@@ -38,8 +38,8 @@ pub struct Group {
     pub kind: GroupKind,
     /// A hot-key group's index (`1..=20`, posted to the UI).
     pub index: i32,
-    /// An active group's owned goal handle (`GoalId::to_raw()`, 0 for none).
-    pub goal: u64,
+    /// An active group's owned goal, if it has one.
+    pub goal: Option<crate::ids::GoalId>,
     /// An active group's plain fields (action, speeds, flags).
     pub fields: EeUnitsActiveGroupFields,
     /// Reference count (`UReferenceCounter`, starts at 1).
@@ -161,6 +161,6 @@ fn group_members_and_goals_are_scoped_to_the_arena_generation() {
     assert!(a.groups_mut().remove(stale).is_none());
     assert!(GroupId::from_raw(0).is_none());
     assert_eq!(members(&a, current), [1, 7]);
-    assert_eq!(a.groups().get(current).unwrap().goal, 0);
+    assert_eq!(a.groups().get(current).unwrap().goal, None);
     assert_eq!(members(&b, other), [9, 8]);
 }

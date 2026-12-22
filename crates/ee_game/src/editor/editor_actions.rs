@@ -17,10 +17,14 @@ use std::collections::VecDeque;
 
 use ee_base::math::types::GeRectangle;
 use ee_base::random::URandom;
+use ee_sim::ids::{PlayerId, SavedUnitId, UnitId};
+use ee_sim::unit_ids::EEUnitTypeID::kUnitTypePathPoint;
+use ee_sim::world::unit::Unit;
+use ee_sim::World;
 
 use crate::editor::editor_elevation::ElevationTool;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct AmbientUnits {
     pub chance: i32,
     pub classes: i32,
@@ -48,28 +52,28 @@ const SEA_SLOPE_STEEP: f32 = 1.632_993_1;
 
 /// The world-edit host.
 pub trait SeaHost {
-    fn has_tile(&self, tile: [i32; 2], world: &ee_sim::World) -> bool;
-    fn point_height(&mut self, point: [i32; 2], world: &mut ee_sim::World) -> Option<f32>;
-    fn ambient(&mut self, terrain: i32, world: &mut ee_sim::World) -> AmbientUnits;
+    fn has_tile(&self, tile: [i32; 2], world: &World) -> bool;
+    fn point_height(&self, point: [i32; 2], world: &World) -> Option<f32>;
+    fn ambient(&self, terrain: i32) -> AmbientUnits;
     fn ambient_class(&self, terrain: i32, index: i32) -> i32;
     fn seed(&self) -> u32;
     fn elevation_tool(&self) -> ElevationTool;
-    fn raise(&mut self, area: SeaRect, change: ElevationChange, world: &mut ee_sim::World) -> SeaRect;
-    fn stop_follow(&mut self, world: &mut ee_sim::World);
-    fn paint(&mut self, area: SeaRect, terrain: i32, texture: i32, world: &mut ee_sim::World);
-    fn plant(&mut self, class: i32, tile: [i32; 2], world: &mut ee_sim::World);
-    fn cliffs(&mut self, area: SeaRect, world: &mut ee_sim::World);
-    fn remove_flat(&mut self, area: SeaRect, world: &mut ee_sim::World);
-    fn redraw(&mut self, area: SeaRect, world: &mut ee_sim::World);
-    fn refresh(&mut self, world: &mut ee_sim::World);
-    fn store_tile(&mut self, world: &mut ee_sim::World);
-    fn elevation_changed(&mut self, area: SeaRect, world: &mut ee_sim::World);
+    fn raise(&mut self, area: SeaRect, change: ElevationChange, world: &mut World) -> SeaRect;
+    fn stop_follow(&mut self, world: &mut World);
+    fn paint(&mut self, area: SeaRect, terrain: i32, texture: i32, world: &mut World);
+    fn plant(&mut self, class: i32, tile: [i32; 2], world: &mut World);
+    fn cliffs(&mut self, area: SeaRect, world: &mut World);
+    fn remove_flat(&mut self, area: SeaRect, world: &mut World);
+    fn redraw(&mut self, area: SeaRect, world: &mut World);
+    fn refresh(&mut self, world: &mut World);
+    fn store_tile(&mut self, world: &mut World);
+    fn elevation_changed(&mut self, area: SeaRect, world: &mut World);
     /// The units on the tile (x, y), each the first part of its unit and referenced, with whether it is a path
     /// point: in the tile's list order.
-    fn tile_units(&mut self, x: i32, y: i32, sim_world: &mut ee_sim::World) -> Vec<(usize, bool)>;
+    fn tile_units(&mut self, x: i32, y: i32, world: &mut World) -> Vec<(UnitId, bool)>;
     /// A unit removed as the bulldozer removes it (a resource emptied first, killed, taken from its player) and its
     /// reference released.
-    fn remove_unit(&mut self, unit: usize, sim_world: &mut ee_sim::World);
+    fn remove_unit(&mut self, unit: UnitId, world: &mut World);
 }
 
 /// An area in tiles (top >= bottom: the loops count y down).
@@ -127,7 +131,7 @@ impl PaintRef {
 
 impl core::fmt::Debug for PaintRef {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_tuple("PaintRef").field(&std::sync::Arc::as_ptr(&self.0)).finish()
+        f.debug_tuple("PaintRef").finish_non_exhaustive()
     }
 }
 
@@ -154,7 +158,7 @@ impl SePaint {
     }
 
     /// `SetArea`: queues the area when it changes anything; whether it queued.
-    pub fn set_area<H: SeaHost + ?Sized>(&mut self, h: &mut H, rect: SeaRect, sim_world: &mut ee_sim::World) -> bool {
+    pub fn set_area<H: SeaHost + ?Sized>(&mut self, h: &mut H, rect: SeaRect, sim_world: &mut World) -> bool {
         let SeaRect { left, top, right, bottom } = rect;
         let changed = match self.kind {
             // any of its tiles on the map
@@ -191,7 +195,7 @@ impl SePaint {
     }
 
     /// `Virtual4`: every queued area painted, the last queued first.
-    pub fn run<H: SeaHost + ?Sized>(&mut self, h: &mut H, sim_world: &mut ee_sim::World) {
+    pub fn run<H: SeaHost + ?Sized>(&mut self, h: &mut H, sim_world: &mut World) {
         match self.kind {
             SePaintKind::Terrain { terrain, texture } => self.run_terrain(h, terrain, texture, sim_world),
             SePaintKind::Elevation { level } => self.run_elevation(h, level, sim_world),
@@ -199,14 +203,8 @@ impl SePaint {
         }
     }
 
-    fn run_terrain<H: SeaHost + ?Sized>(
-        &mut self,
-        h: &mut H,
-        terrain: i32,
-        texture: i32,
-        sim_world: &mut ee_sim::World,
-    ) {
-        let ambients_only = h.ambient(terrain, sim_world).only;
+    fn run_terrain<H: SeaHost + ?Sized>(&mut self, h: &mut H, terrain: i32, texture: i32, sim_world: &mut World) {
+        let ambients_only = h.ambient(terrain).only;
         h.stop_follow(sim_world);
         while let Some(r) = self.pending.pop_back() {
             if !ambients_only {
@@ -219,7 +217,7 @@ impl SePaint {
         h.refresh(sim_world);
     }
 
-    fn run_elevation<H: SeaHost + ?Sized>(&mut self, h: &mut H, level: i8, sim_world: &mut ee_sim::World) {
+    fn run_elevation<H: SeaHost + ?Sized>(&mut self, h: &mut H, level: i8, sim_world: &mut World) {
         h.stop_follow(sim_world);
         let (height, raise, slope, plateau, roughness) = match h.elevation_tool() {
             ElevationTool::Hills => {
@@ -247,7 +245,7 @@ impl SePaint {
         h.refresh(sim_world);
     }
 
-    fn run_bulldozer<H: SeaHost + ?Sized>(&mut self, h: &mut H, sim_world: &mut ee_sim::World) {
+    fn run_bulldozer<H: SeaHost + ?Sized>(&mut self, h: &mut H, sim_world: &mut World) {
         h.stop_follow(sim_world);
         while let Some(r) = self.pending.pop_back() {
             let mut units = Vec::new();
@@ -264,7 +262,7 @@ impl SePaint {
 
 /// The units removed path points first, the others after them, each group in its gathered order (the original's
 /// `std::sort` with "a path point before a unit that is not": an order its ties leave to the library).
-pub fn remove_in_order<H: SeaHost + ?Sized>(h: &mut H, mut units: Vec<(usize, bool)>, sim_world: &mut ee_sim::World) {
+pub fn remove_in_order<H: SeaHost + ?Sized>(h: &mut H, mut units: Vec<(UnitId, bool)>, sim_world: &mut World) {
     units.sort_by_key(|&(_, path_point)| !path_point);
     for (unit, _) in units {
         h.remove_unit(unit, sim_world);
@@ -281,8 +279,8 @@ fn elevation_height<H: SeaHost + ?Sized>(h: &H, level: i8) -> f32 {
 
 /// `PlantTerrainUnits`: the terrain's ambient units over the area's tiles, one draw (1..100 against the chance) per
 /// tile on the map and one more for the class when it hits; the random seeded from the clock.
-pub fn plant_terrain_units<H: SeaHost + ?Sized>(h: &mut H, terrain: i32, r: SeaRect, sim_world: &mut ee_sim::World) {
-    let AmbientUnits { chance, classes, .. } = h.ambient(terrain, sim_world);
+pub fn plant_terrain_units<H: SeaHost + ?Sized>(h: &mut H, terrain: i32, r: SeaRect, sim_world: &mut World) {
+    let AmbientUnits { chance, classes, .. } = h.ambient(terrain);
     if chance <= 0 {
         return;
     }
@@ -307,237 +305,181 @@ pub fn area_rectangle(start_x: i32, start_y: i32, end_x: i32, end_y: i32) -> (i3
     (left, top, right, bottom)
 }
 
+/// Configure the save once, before the editor or the action queue can reference it.
+pub(crate) fn prepare_quick_save(fields: &mut crate::commands::game_actions::EeScreensGaFields) {
+    fields.mIsLoad = false;
+    fields.mWriteToFile = true;
+}
+
 // ---- group 2: the selection's actions (the click, the lasso, the rotation, the deletion)
 
-/// The selection host's ops (`ee_screenscpp_seu(op, unit, a, f)`; a unit is an `EEUnit*`, 0 for none).
-/// -> the editor's selection count.
-pub const EE_SCREENS_SEU_SELECTED_COUNT: u32 = 1;
-/// -> the selection's unit a (`GetSelectedUnit`).
-pub const EE_SCREENS_SEU_SELECTED: u32 = 2;
-/// -> the selection's first unit (`GetFirstSelectedUnit`, 0 when none).
-pub const EE_SCREENS_SEU_FIRST_SELECTED: u32 = 3;
-/// `ClearSelection`.
-pub const EE_SCREENS_SEU_CLEAR: u32 = 4;
-/// `DeselectFirstUnit`.
-pub const EE_SCREENS_SEU_DESELECT_FIRST: u32 = 5;
-/// `SelectUnit(unit)`.
-pub const EE_SCREENS_SEU_SELECT: u32 = 6;
-/// `DeselectUnit(unit)` (the unit may be NULL, as the click's toggle passes it).
-pub const EE_SCREENS_SEU_DESELECT: u32 = 7;
-/// The unit tab's `UpdateSelection`.
-pub const EE_SCREENS_SEU_UPDATE_SELECTION: u32 = 8;
-/// -> the world's unit of id a (`gWorld.GetUnit`).
-pub const EE_SCREENS_SEU_UNIT: u32 = 9;
-/// -> the unit of id a of the player whose index is `unit` (`gWorld.GetPlayer(index)->GetUnit(id)`).
-pub const EE_SCREENS_SEU_PLAYER_UNIT: u32 = 10;
-/// -> the unit's editor selection flag.
-pub const EE_SCREENS_SEU_IS_SELECTED: u32 = 11;
-/// -> whether the unit has a complex unit.
-pub const EE_SCREENS_SEU_HAS_COMPLEX: u32 = 12;
-/// -> whether the unit's class turns (angular acceleration above 0).
-pub const EE_SCREENS_SEU_TURNS: u32 = 13;
-/// The complex unit turned to the yaw f (its location's orientation, pitch and roll 0).
-pub const EE_SCREENS_SEU_ROTATE: u32 = 14;
-/// -> whether the unit is a path point.
-pub const EE_SCREENS_SEU_PATH_POINT: u32 = 15;
-/// -> whether the unit is off the map (its tile -10000, -10000).
-pub const EE_SCREENS_SEU_OFF_MAP: u32 = 16;
-/// -> whether the unit is on a tile's list (`mTileNode`: a complex unit's).
-pub const EE_SCREENS_SEU_ON_TILE: u32 = 17;
-/// A simple unit removed: a resource emptied, killed, taken from its player.
-pub const EE_SCREENS_SEU_REMOVE_SIMPLE: u32 = 18;
-/// -> the complex unit's player (`mPlayer`, an `EEPlayer*`).
-pub const EE_SCREENS_SEU_PLAYER: u32 = 19;
-/// An airport building leaves its player's air traffic list (when the unit is a land building with air traffic).
-pub const EE_SCREENS_SEU_LEAVE_AIR_TRAFFIC: u32 = 20;
-/// -> the complex unit's cargo count.
-pub const EE_SCREENS_SEU_CARGO_COUNT: u32 = 21;
-/// The complex unit's cargo killed (`KillCargo`).
-pub const EE_SCREENS_SEU_KILL_CARGO: u32 = 22;
-/// The complex unit killed and taken from the player a (an `EEPlayer*`: the first part's).
-pub const EE_SCREENS_SEU_KILL_PART: u32 = 23;
-/// -> the part after the complex unit (`mNextPart`).
-pub const EE_SCREENS_SEU_NEXT_PART: u32 = 24;
-/// -> the transport or building carrying the unit (`mContainer`).
-pub const EE_SCREENS_SEU_CONTAINER: u32 = 25;
-/// -> the container's cargo a.
-pub const EE_SCREENS_SEU_CARGO: u32 = 26;
-/// The container's cargo a unloaded at the container's location.
-pub const EE_SCREENS_SEU_UNLOAD: u32 = 27;
-/// -> the message's type (`unit`: an `EEMessage*`).
-pub const EE_SCREENS_SEU_MESSAGE_TYPE: u32 = 28;
-/// -> the message's unit id (an `EEMAddUnitToSelectedGroup`'s or `EEMSelectUnit`'s).
-pub const EE_SCREENS_SEU_MESSAGE_UNIT: u32 = 29;
-/// The message's reference released.
-pub const EE_SCREENS_SEU_MESSAGE_RELEASE: u32 = 30;
-/// -> the lasso message's unit type (`EEMSelectUnits::mL30`).
-pub const EE_SCREENS_SEU_MESSAGE_UNIT_TYPE: u32 = 31;
-/// -> the unit under the mouse, referenced (`gUnitPicker.PickUnit(gMouse->mPosition, 0)`), or 0.
-pub const EE_SCREENS_SEU_PICK_AT_MOUSE: u32 = 32;
-/// The unit's reference released.
-pub const EE_SCREENS_SEU_UNIT_RELEASE: u32 = 33;
-/// -> a new `EEMAddUnitToSelectedGroup` of the unit's id (an `EEMessage*`).
-pub const EE_SCREENS_SEU_NEW_TOGGLE: u32 = 34;
-/// -> a new `EEMUnselectAllUnits` (an `EEMessage*`).
-pub const EE_SCREENS_SEU_NEW_UNSELECT_ALL: u32 = 35;
-/// Post the selection action.
-pub const EE_SCREENS_SEU_POST: u32 = 37;
-
-/// The message types the click and the lasso apply (`EEMessageID.h`).
-pub const EE_SCREENS_SEU_MSG_SELECT_UNIT: usize = 0x48;
-pub const EE_SCREENS_SEU_MSG_ADD_UNIT: usize = 0x49;
-pub const EE_SCREENS_SEU_MSG_ALWAYS_ADD_UNIT: usize = 0x76;
-pub const EE_SCREENS_SEU_MSG_UNSELECT_ALL: usize = 0x4b;
-pub const EE_SCREENS_SEU_MSG_SELECT_UNITS: usize = 0x4e;
-pub const EE_SCREENS_SEU_MSG_ADD_UNITS: usize = 0x4f;
-pub const EE_SCREENS_SEU_MSG_ADD_REMOVE_UNITS: usize = 0x50;
-
-/// The selection host.
-pub trait SeuHost {
-    fn op(&mut self, op: u32, unit: usize, a: isize, f: f32, sim_world: &mut ee_sim::World) -> usize;
-    /// The ids of the units of `unit_type` picked in the screen rectangle (`gUnitPicker.PickUnitsInRectangle`; the
-    /// rectangle is in screen coordinates).
-    fn pick(&mut self, rectangle: GeRectangle, unit_type: i32, sim_world: &ee_sim::World) -> Vec<u32>;
+/// What a click does to the selection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Click {
+    /// Select this unit only.
+    Select(SavedUnitId),
+    /// Select the unit, or deselect it when it is selected.
+    Toggle(SavedUnitId),
+    Add(SavedUnitId),
+    Clear,
 }
 
-fn seu<H: SeuHost + ?Sized>(h: &mut H, op: u32, unit: usize, sim_world: &mut ee_sim::World) -> usize {
-    h.op(op, unit, 0, 0.0, sim_world)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LassoMode {
+    Replace,
+    Add,
+    Toggle,
+    /// Deselect the units.
+    Remove,
 }
 
-/// `EESEAMouseClick::Virtual4`: the click's message applied (select only the unit, toggle it, clear, always add),
-/// the unit tab refreshed, the message released (the caller forgets it).
-pub fn apply_click<H: SeuHost + ?Sized>(h: &mut H, message: usize, sim_world: &mut ee_sim::World) {
-    if message == 0 {
-        return;
+/// The units of a type in a rectangle of the screen (type 0: of every type).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lasso {
+    pub mode: LassoMode,
+    pub rectangle: GeRectangle,
+    pub unit_type: i32,
+}
+
+/// The editor's selection and the ways its actions change the selected units.
+pub trait SelectionHost {
+    fn selected_count(&self) -> usize;
+    /// The selected unit at `index`; none when it is gone.
+    fn selected(&self, index: usize, world: &World) -> Option<UnitId>;
+    fn select(&mut self, unit: UnitId, world: &mut World);
+    /// Without a unit, the first selected one that is gone is taken out.
+    fn deselect(&mut self, unit: Option<UnitId>, world: &mut World);
+    fn deselect_first(&mut self, world: &mut World);
+    fn clear_selection(&mut self, world: &mut World);
+    /// Show the selection in the unit tab again.
+    fn refresh_selection(&mut self, world: &mut World);
+
+    fn unit(&self, id: SavedUnitId, world: &World) -> Option<UnitId>;
+    fn player_unit(&self, player: PlayerId, id: SavedUnitId, world: &World) -> Option<UnitId>;
+    /// The units of `unit_type` picked in the screen rectangle.
+    fn pick(&mut self, rectangle: GeRectangle, unit_type: i32, world: &World) -> Vec<SavedUnitId>;
+    /// The unit under the mouse, referenced.
+    fn pick_at_mouse(&mut self, world: &mut World) -> Option<UnitId>;
+    fn release(&mut self, unit: UnitId, world: &mut World);
+
+    /// Turn a complex unit to `yaw`, its pitch and roll 0.
+    fn rotate(&mut self, unit: UnitId, yaw: f32, world: &mut World);
+    /// Remove a simple unit: a resource emptied, killed, taken from its player.
+    fn remove_simple(&mut self, unit: UnitId, world: &mut World);
+    /// Take an airport building off its player's air traffic list.
+    fn leave_air_traffic(&mut self, unit: UnitId, world: &mut World);
+    fn kill_cargo(&mut self, unit: UnitId, world: &mut World);
+    /// Kill a part and take it from `player`, the first part's.
+    fn kill_part(&mut self, unit: UnitId, player: Option<PlayerId>, world: &mut World);
+    /// Unload the cargo at `index` where the container stands.
+    fn unload(&mut self, container: UnitId, index: usize, world: &mut World);
+}
+
+fn read(world: &World, id: UnitId) -> &Unit {
+    world.units().get(id).expect("live editor unit")
+}
+
+fn is_selected(world: &World, id: UnitId) -> bool {
+    read(world, id).rts.mIsEditorSelected
+}
+
+/// A link to a unit that is still there.
+fn linked(world: &World, id: Option<UnitId>) -> Option<UnitId> {
+    id.filter(|&id| world.units().get(id).is_some())
+}
+
+fn class_fields(world: &World, id: UnitId) -> &ee_sim::world::unit_class_fields::EeUnitsUnitClassFields {
+    let class = read(world, id).unit.mUnitClass.and_then(|class| world.class(class));
+    &class.expect("live editor class").fields
+}
+
+/// The first part of the unit standing on a tile.
+pub(crate) fn first_part(world: &World, id: UnitId) -> UnitId {
+    let mut first = id;
+    if read(world, id).rts.mTileNode.is_some() {
+        let previous = |id: UnitId| {
+            let complex = linked(world, read(world, id).unit.mComplexUnit)?;
+            linked(world, read(world, complex).complex.mPreviousPart)
+        };
+        while let Some(part) = previous(first) {
+            first = part;
+        }
     }
-    let unit_of = |h: &mut H, sim_world: &mut ee_sim::World| {
-        let id = seu(h, EE_SCREENS_SEU_MESSAGE_UNIT, message, sim_world);
-        h.op(EE_SCREENS_SEU_UNIT, 0, id as isize, 0.0, sim_world)
-    };
-    match seu(h, EE_SCREENS_SEU_MESSAGE_TYPE, message, sim_world) {
-        EE_SCREENS_SEU_MSG_SELECT_UNIT => {
-            seu(h, EE_SCREENS_SEU_CLEAR, 0, sim_world);
-            let unit = unit_of(h, sim_world);
-            if unit != 0 {
-                seu(h, EE_SCREENS_SEU_SELECT, unit, sim_world);
-            }
-        }
-        EE_SCREENS_SEU_MSG_ADD_UNIT => {
-            let unit = unit_of(h, sim_world);
-            if unit != 0 && seu(h, EE_SCREENS_SEU_IS_SELECTED, unit, sim_world) == 0 {
-                seu(h, EE_SCREENS_SEU_SELECT, unit, sim_world);
-            } else {
-                seu(h, EE_SCREENS_SEU_DESELECT, unit, sim_world);
-            }
-        }
-        EE_SCREENS_SEU_MSG_UNSELECT_ALL => {
-            seu(h, EE_SCREENS_SEU_CLEAR, 0, sim_world);
-        }
-        EE_SCREENS_SEU_MSG_ALWAYS_ADD_UNIT => {
-            let unit = unit_of(h, sim_world);
-            if unit != 0 && seu(h, EE_SCREENS_SEU_IS_SELECTED, unit, sim_world) == 0 {
-                seu(h, EE_SCREENS_SEU_SELECT, unit, sim_world);
-            }
-        }
-        _ => {}
-    }
-    seu(h, EE_SCREENS_SEU_UPDATE_SELECTION, 0, sim_world);
-    seu(h, EE_SCREENS_SEU_MESSAGE_RELEASE, message, sim_world);
+    first
 }
 
-/// `EESEAMouseClick::Execute` (not while rotating): a selected unit under the mouse is toggled off (the toggle
-/// message), empty ground clears the selection (the unselect-all message), an unselected unit does nothing; the
-/// return the message to the owner for posting after releasing the picked unit.
-pub fn click_execute<H: SeuHost + ?Sized>(h: &mut H, rotating: bool, sim_world: &mut ee_sim::World) -> usize {
+pub(crate) fn is_path_point(world: &World, id: UnitId) -> bool {
+    class_fields(world, id).mUnitType == kUnitTypePathPoint as u32
+}
+
+/// `EESEAMouseClick::Virtual4`: the click applied and the unit tab refreshed.
+pub fn apply_click<H: SelectionHost + ?Sized>(h: &mut H, click: Option<Click>, world: &mut World) {
+    match click {
+        Some(Click::Select(id)) => {
+            h.clear_selection(world);
+            if let Some(unit) = h.unit(id, world) {
+                h.select(unit, world);
+            }
+        }
+        Some(Click::Toggle(id)) => match h.unit(id, world) {
+            Some(unit) if !is_selected(world, unit) => h.select(unit, world),
+            unit => h.deselect(unit, world),
+        },
+        Some(Click::Add(id)) => {
+            if let Some(unit) = h.unit(id, world).filter(|&unit| !is_selected(world, unit)) {
+                h.select(unit, world);
+            }
+        }
+        Some(Click::Clear) => h.clear_selection(world),
+        None => {}
+    }
+    h.refresh_selection(world);
+}
+
+/// `EESEAMouseClick::Execute` (not while rotating): a selected unit under the mouse is toggled off, empty ground
+/// clears the selection, an unselected unit does nothing. The owner posts the click.
+pub fn click_execute<H: SelectionHost + ?Sized>(h: &mut H, rotating: bool, world: &mut World) -> Option<Click> {
     if rotating {
-        return 0;
+        return None;
     }
-    let unit = seu(h, EE_SCREENS_SEU_PICK_AT_MOUSE, 0, sim_world);
-    let mut message = 0;
-    if unit != 0 {
-        if seu(h, EE_SCREENS_SEU_HAS_COMPLEX, unit, sim_world) != 0
-            && seu(h, EE_SCREENS_SEU_IS_SELECTED, unit, sim_world) != 0
-        {
-            message = seu(h, EE_SCREENS_SEU_NEW_TOGGLE, unit, sim_world);
-        }
-        seu(h, EE_SCREENS_SEU_UNIT_RELEASE, unit, sim_world);
-    } else {
-        message = seu(h, EE_SCREENS_SEU_NEW_UNSELECT_ALL, 0, sim_world);
-    }
-    message
+    let Some(id) = h.pick_at_mouse(world) else { return Some(Click::Clear) };
+    let unit = read(world, id);
+    let click = (unit.unit.mComplexUnit.is_some() && unit.rts.mIsEditorSelected)
+        .then(|| Click::Toggle(SavedUnitId::new(unit.rts.mUnitID)));
+    h.release(id, world);
+    click
 }
 
-/// `EESEALasso::SelectInRectangle`: the selected units in the rectangle deselected, the action (`action`: its
-/// `EEAction*`) posted (the original's second argument is unused).
-pub fn lasso_in_rectangle<H: SeuHost + ?Sized>(
-    h: &mut H,
-    action: usize,
-    rectangle: GeRectangle,
-    sim_world: &mut ee_sim::World,
-) {
-    lasso_select(h, rectangle, 0, true, true, sim_world);
-    seu(h, EE_SCREENS_SEU_POST, action, sim_world);
-}
-
-/// `EESEALasso::SelectUnits`: the units of the type picked in the rectangle selected when not yet (unless only
-/// deselecting), else deselected when asked.
-pub fn lasso_select<H: SeuHost + ?Sized>(
-    h: &mut H,
-    rectangle: GeRectangle,
-    unit_type: i32,
-    deselect: bool,
-    deselect_only: bool,
-    sim_world: &mut ee_sim::World,
-) {
-    for id in h.pick(rectangle, unit_type, sim_world) {
-        let unit = h.op(EE_SCREENS_SEU_UNIT, 0, id as isize, 0.0, sim_world);
-        if unit == 0 {
-            continue;
-        }
-        if seu(h, EE_SCREENS_SEU_IS_SELECTED, unit, sim_world) == 0 && !deselect_only {
-            seu(h, EE_SCREENS_SEU_SELECT, unit, sim_world);
-        } else if deselect {
-            seu(h, EE_SCREENS_SEU_DESELECT, unit, sim_world);
+/// `EESEALasso::SelectUnits`: the units of the type picked in the rectangle selected or deselected.
+pub fn lasso_select<H: SelectionHost + ?Sized>(h: &mut H, lasso: Lasso, world: &mut World) {
+    for id in h.pick(lasso.rectangle, lasso.unit_type, world) {
+        let Some(unit) = h.unit(id, world) else { continue };
+        match (lasso.mode, is_selected(world, unit)) {
+            (LassoMode::Replace | LassoMode::Add | LassoMode::Toggle, false) => h.select(unit, world),
+            (LassoMode::Replace | LassoMode::Add, true) => {}
+            (LassoMode::Toggle, true) | (LassoMode::Remove, _) => h.deselect(Some(unit), world),
         }
     }
 }
 
-/// `EESEALasso::Virtual4`: the lasso's message applied (replace the selection, add, or toggle the units in its
-/// rectangle; `rectangle` is the message's), the unit tab refreshed, the message released.
-pub fn apply_lasso<H: SeuHost + ?Sized>(
-    h: &mut H,
-    message: usize,
-    rectangle: GeRectangle,
-    sim_world: &mut ee_sim::World,
-) {
-    if message == 0 {
-        return;
-    }
-    let unit_type = seu(h, EE_SCREENS_SEU_MESSAGE_UNIT_TYPE, message, sim_world) as i32;
-    match seu(h, EE_SCREENS_SEU_MESSAGE_TYPE, message, sim_world) {
-        EE_SCREENS_SEU_MSG_SELECT_UNITS => {
-            seu(h, EE_SCREENS_SEU_CLEAR, 0, sim_world);
-            lasso_select(h, rectangle, unit_type, false, false, sim_world);
+/// `EESEALasso::Virtual4`: the lasso applied and the unit tab refreshed.
+pub fn apply_lasso<H: SelectionHost + ?Sized>(h: &mut H, lasso: Option<Lasso>, world: &mut World) {
+    if let Some(lasso) = lasso {
+        if lasso.mode == LassoMode::Replace {
+            h.clear_selection(world);
         }
-        EE_SCREENS_SEU_MSG_ADD_UNITS => lasso_select(h, rectangle, unit_type, false, false, sim_world),
-        EE_SCREENS_SEU_MSG_ADD_REMOVE_UNITS => lasso_select(h, rectangle, unit_type, true, false, sim_world),
-        _ => {}
+        lasso_select(h, lasso, world);
     }
-    seu(h, EE_SCREENS_SEU_UPDATE_SELECTION, 0, sim_world);
-    seu(h, EE_SCREENS_SEU_MESSAGE_RELEASE, message, sim_world);
+    h.refresh_selection(world);
 }
 
 /// `EESEARotateUnits::Virtual4`: every selected unit that can turn turned to the yaw.
-pub fn rotate_selection<H: SeuHost + ?Sized>(h: &mut H, yaw: f32, sim_world: &mut ee_sim::World) {
-    let count = seu(h, EE_SCREENS_SEU_SELECTED_COUNT, 0, sim_world);
-    for k in 0..count {
-        let unit = h.op(EE_SCREENS_SEU_SELECTED, 0, k as isize, 0.0, sim_world);
-        if seu(h, EE_SCREENS_SEU_HAS_COMPLEX, unit, sim_world) == 0
-            || seu(h, EE_SCREENS_SEU_TURNS, unit, sim_world) == 0
-        {
-            continue;
+pub fn rotate_selection<H: SelectionHost + ?Sized>(h: &mut H, yaw: f32, world: &mut World) {
+    for k in 0..h.selected_count() {
+        let Some(unit) = h.selected(k, world) else { continue };
+        if read(world, unit).unit.mComplexUnit.is_some() && class_fields(world, unit).mAngularAcceleration > 0.0 {
+            h.rotate(unit, yaw, world);
         }
-        h.op(EE_SCREENS_SEU_ROTATE, unit, 0, yaw, sim_world);
     }
 }
 
@@ -545,7 +487,7 @@ pub fn rotate_selection<H: SeuHost + ?Sized>(h: &mut H, yaw: f32, sim_world: &mu
 /// unit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SeuDelete {
-    Unit { player: i32, id: u32 },
+    Unit { player: PlayerId, id: SavedUnitId },
     Selection { group: bool },
 }
 
@@ -553,100 +495,88 @@ pub enum SeuDelete {
 /// first unit, deselected), path points first; off-map units skipped, units on a tile removed part by part
 /// (`DeleteComplexUnit`), the others emptied of resources and killed; the unit tab refreshed when a selected
 /// transport changed.
-pub fn delete_units<H: SeuHost + ?Sized>(h: &mut H, what: SeuDelete, sim_world: &mut ee_sim::World) {
-    let mut update = false;
-    let count = seu(h, EE_SCREENS_SEU_SELECTED_COUNT, 0, sim_world);
-    let mut units = Vec::new();
-    match what {
+pub fn delete_units<H: SelectionHost + ?Sized>(h: &mut H, what: SeuDelete, world: &mut World) {
+    const OFF_MAP: i32 = -10000;
+    let count = h.selected_count();
+    let units: Vec<UnitId> = match what {
         SeuDelete::Unit { player, id } => {
-            let unit = h.op(EE_SCREENS_SEU_PLAYER_UNIT, player as usize, id as isize, 0.0, sim_world);
-            units.push(unit);
-            if seu(h, EE_SCREENS_SEU_IS_SELECTED, unit, sim_world) != 0 {
-                seu(h, EE_SCREENS_SEU_DESELECT, unit, sim_world);
+            let unit = h.player_unit(player, id, world);
+            if let Some(unit) = unit.filter(|&unit| is_selected(world, unit)) {
+                h.deselect(Some(unit), world);
             }
+            unit.into_iter().collect()
         }
         SeuDelete::Selection { group: true } if count > 0 => {
-            for k in 0..count {
-                let unit = h.op(EE_SCREENS_SEU_SELECTED, 0, k as isize, 0.0, sim_world);
-                if unit != 0 {
-                    units.push(unit);
-                }
-            }
-            seu(h, EE_SCREENS_SEU_CLEAR, 0, sim_world);
+            let units = (0..count).filter_map(|k| h.selected(k, world)).collect();
+            h.clear_selection(world);
+            units
         }
         SeuDelete::Selection { group: false } if count > 0 => {
-            let unit = seu(h, EE_SCREENS_SEU_FIRST_SELECTED, 0, sim_world);
-            if unit != 0 {
-                units.push(unit);
-            }
-            seu(h, EE_SCREENS_SEU_DESELECT_FIRST, 0, sim_world);
+            let first = h.selected(0, world);
+            h.deselect_first(world);
+            first.into_iter().collect()
         }
-        SeuDelete::Selection { .. } => {}
-    }
+        SeuDelete::Selection { .. } => Vec::new(),
+    };
     // path points first (the original's std::sort with that order; ties in their gathered order)
-    let mut keyed: Vec<(usize, bool)> =
-        units.into_iter().map(|u| (u, seu(h, EE_SCREENS_SEU_PATH_POINT, u, sim_world) != 0)).collect();
-    keyed.sort_by_key(|&(_, path_point)| !path_point);
-    for (unit, _) in keyed {
-        if seu(h, EE_SCREENS_SEU_OFF_MAP, unit, sim_world) != 0 {
+    let mut units: Vec<(UnitId, bool)> = units.into_iter().map(|unit| (unit, is_path_point(world, unit))).collect();
+    units.sort_by_key(|&(_, path_point)| !path_point);
+    let mut update = false;
+    for (id, _) in units {
+        let unit = &read(world, id).rts;
+        if (unit.mTileX, unit.mTileY) == (OFF_MAP, OFF_MAP) {
             continue;
         }
-        if seu(h, EE_SCREENS_SEU_ON_TILE, unit, sim_world) != 0 {
-            delete_complex_unit(h, unit, &mut update, sim_world);
+        if unit.mTileNode.is_some() {
+            update |= delete_complex_unit(h, id, world);
         } else {
-            seu(h, EE_SCREENS_SEU_REMOVE_SIMPLE, unit, sim_world);
+            h.remove_simple(id, world);
         }
     }
     if update {
-        seu(h, EE_SCREENS_SEU_UPDATE_SELECTION, 0, sim_world);
+        h.refresh_selection(world);
     }
 }
 
 /// `DeleteComplexUnit`: an airport leaves the air traffic, then each part (the first part's player for all): its
-/// cargo killed, out of its container, killed.
-fn delete_complex_unit<H: SeuHost + ?Sized>(h: &mut H, first: usize, update: &mut bool, sim_world: &mut ee_sim::World) {
-    let player = seu(h, EE_SCREENS_SEU_PLAYER, first, sim_world);
-    seu(h, EE_SCREENS_SEU_LEAVE_AIR_TRAFFIC, first, sim_world);
-    let mut unit = first;
-    while unit != 0 {
-        if seu(h, EE_SCREENS_SEU_CARGO_COUNT, unit, sim_world) > 0 {
-            seu(h, EE_SCREENS_SEU_KILL_CARGO, unit, sim_world);
-            if seu(h, EE_SCREENS_SEU_IS_SELECTED, unit, sim_world) != 0 {
-                *update = true;
-            }
+/// cargo killed, out of its container, killed. Whether a selected transport changed.
+fn delete_complex_unit<H: SelectionHost + ?Sized>(h: &mut H, first: UnitId, world: &mut World) -> bool {
+    let mut update = false;
+    let player = read(world, first).rts.mPlayer;
+    h.leave_air_traffic(first, world);
+    let mut next = Some(first);
+    while let Some(part) = next {
+        if !read(world, part).complex.mCargo.is_empty() {
+            h.kill_cargo(part, world);
+            update |= is_selected(world, part);
         }
-        remove_from_container(h, unit, update, sim_world);
-        h.op(EE_SCREENS_SEU_KILL_PART, unit, player as isize, 0.0, sim_world);
-        unit = seu(h, EE_SCREENS_SEU_NEXT_PART, unit, sim_world);
+        update |= remove_from_container(h, part, world);
+        h.kill_part(part, player, world);
+        next = linked(world, world.units().get(part).and_then(|part| part.complex.mNextPart));
     }
+    update
 }
 
 /// `RemoveFromContainer`: the unit unloaded from the transport carrying it (the cargo count read again each turn).
-fn remove_from_container<H: SeuHost + ?Sized>(
-    h: &mut H,
-    unit: usize,
-    update: &mut bool,
-    sim_world: &mut ee_sim::World,
-) {
-    let container = seu(h, EE_SCREENS_SEU_CONTAINER, unit, sim_world);
-    if container == 0 {
-        return;
-    }
+/// Whether the transport is selected.
+fn remove_from_container<H: SelectionHost + ?Sized>(h: &mut H, unit: UnitId, world: &mut World) -> bool {
+    let Some(container) = linked(world, read(world, unit).complex.mContainer) else { return false };
+    let mut update = false;
     let mut k = 0;
-    while k < seu(h, EE_SCREENS_SEU_CARGO_COUNT, container, sim_world) {
-        if h.op(EE_SCREENS_SEU_CARGO, container, k as isize, 0.0, sim_world) == unit {
-            h.op(EE_SCREENS_SEU_UNLOAD, container, k as isize, 0.0, sim_world);
-            if seu(h, EE_SCREENS_SEU_IS_SELECTED, container, sim_world) != 0 {
-                *update = true;
-            }
+    while let Some(&cargo) = read(world, container).complex.mCargo.get(k) {
+        if cargo == Some(unit) {
+            h.unload(container, k, world);
+            update |= is_selected(world, container);
         }
         k += 1;
     }
+    update
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ee_sim::ids::ClassId;
 
     /// A recording host over a small diamond map: tiles where |x - y| < 4 and 4 <= x + y <= 20, points one more.
     #[derive(Default)]
@@ -654,7 +584,7 @@ mod tests {
         log: Vec<String>,
         mode: i32,
         heights: std::collections::HashMap<(i32, i32), f32>,
-        units: std::collections::HashMap<(i32, i32), Vec<(usize, bool)>>,
+        units: std::collections::HashMap<(i32, i32), Vec<(UnitId, bool)>>,
         chance: i32,
         ambients_only: bool,
         time: i32,
@@ -665,13 +595,13 @@ mod tests {
     }
 
     impl SeaHost for Rec {
-        fn has_tile(&self, [x, y]: [i32; 2], _: &ee_sim::World) -> bool {
+        fn has_tile(&self, [x, y]: [i32; 2], _: &World) -> bool {
             on_map(x, y)
         }
-        fn point_height(&mut self, [x, y]: [i32; 2], _: &mut ee_sim::World) -> Option<f32> {
+        fn point_height(&self, [x, y]: [i32; 2], _: &World) -> Option<f32> {
             (x >= 0 && y >= 0 && on_map(x, y)).then(|| *self.heights.get(&(x, y)).unwrap_or(&0.))
         }
-        fn ambient(&mut self, _: i32, _: &mut ee_sim::World) -> AmbientUnits {
+        fn ambient(&self, _: i32) -> AmbientUnits {
             AmbientUnits { chance: self.chance, only: self.ambients_only, classes: 3 }
         }
         fn ambient_class(&self, _: i32, index: i32) -> i32 {
@@ -683,7 +613,7 @@ mod tests {
         fn elevation_tool(&self) -> ElevationTool {
             ElevationTool::ALL[self.mode as usize]
         }
-        fn raise(&mut self, r: SeaRect, c: ElevationChange, _: &mut ee_sim::World) -> SeaRect {
+        fn raise(&mut self, r: SeaRect, c: ElevationChange, _: &mut World) -> SeaRect {
             self.log.push(format!(
                 "raise {:?} {:?}",
                 [r.left, r.right, r.top, r.bottom, i32::from(c.raise)],
@@ -691,44 +621,44 @@ mod tests {
             ));
             SeaRect { left: r.left - 1, ..r }
         }
-        fn stop_follow(&mut self, _: &mut ee_sim::World) {
+        fn stop_follow(&mut self, _: &mut World) {
             self.log.push("stop".into());
         }
-        fn paint(&mut self, r: SeaRect, t: i32, x: i32, _: &mut ee_sim::World) {
+        fn paint(&mut self, r: SeaRect, t: i32, x: i32, _: &mut World) {
             self.log.push(format!("paint {:?}", [r.left, r.right, r.top, r.bottom, t, x]));
         }
-        fn plant(&mut self, class: i32, [x, y]: [i32; 2], _: &mut ee_sim::World) {
+        fn plant(&mut self, class: i32, [x, y]: [i32; 2], _: &mut World) {
             self.log.push(format!("plant {:?}", [class, x, y]));
         }
-        fn cliffs(&mut self, r: SeaRect, _: &mut ee_sim::World) {
+        fn cliffs(&mut self, r: SeaRect, _: &mut World) {
             self.log.push(format!("cliffs {:?}", [r.left, r.right, r.bottom, r.top]));
         }
-        fn remove_flat(&mut self, r: SeaRect, _: &mut ee_sim::World) {
+        fn remove_flat(&mut self, r: SeaRect, _: &mut World) {
             self.log.push(format!("flat {:?}", [r.left, r.right, r.bottom, r.top]));
         }
-        fn redraw(&mut self, r: SeaRect, _: &mut ee_sim::World) {
+        fn redraw(&mut self, r: SeaRect, _: &mut World) {
             self.log.push(format!("redraw {:?}", [r.left, r.right, r.top, r.bottom]));
         }
-        fn refresh(&mut self, _: &mut ee_sim::World) {
+        fn refresh(&mut self, _: &mut World) {
             self.log.push("refresh".into());
         }
-        fn store_tile(&mut self, _: &mut ee_sim::World) {
+        fn store_tile(&mut self, _: &mut World) {
             self.log.push("store".into());
         }
-        fn elevation_changed(&mut self, r: SeaRect, _: &mut ee_sim::World) {
+        fn elevation_changed(&mut self, r: SeaRect, _: &mut World) {
             self.log.push(format!("changed {:?}", [r.left, r.top, r.right, r.bottom]));
         }
-        fn tile_units(&mut self, x: i32, y: i32, _sim_world: &mut ee_sim::World) -> Vec<(usize, bool)> {
+        fn tile_units(&mut self, x: i32, y: i32, _sim_world: &mut World) -> Vec<(UnitId, bool)> {
             self.units.get(&(x, y)).cloned().unwrap_or_default()
         }
-        fn remove_unit(&mut self, unit: usize, _sim_world: &mut ee_sim::World) {
-            self.log.push(format!("remove {unit}"));
+        fn remove_unit(&mut self, unit: UnitId, world: &mut World) {
+            self.log.push(format!("remove {}", world.units().get(unit).unwrap().rts.mUnitID));
         }
     }
 
     #[test]
     fn terrain_queues_only_areas_on_the_map() {
-        let sim_world = &mut ee_sim::World::new();
+        let sim_world = &mut World::new();
         let mut h = Rec::default();
         let mut p = SePaint::new(SePaintKind::Terrain { terrain: 3, texture: 7 });
         assert!(!p.set_area(&mut h, SeaRect { left: 30, top: 2, right: 32, bottom: 0 }, sim_world));
@@ -738,7 +668,7 @@ mod tests {
 
     #[test]
     fn terrain_paints_last_area_first_then_refreshes() {
-        let sim_world = &mut ee_sim::World::new();
+        let sim_world = &mut World::new();
         let mut h = Rec::default();
         let mut p = SePaint::new(SePaintKind::Terrain { terrain: 3, texture: 7 });
         p.set_area(&mut h, SeaRect { left: 5, top: 6, right: 6, bottom: 5 }, sim_world);
@@ -762,7 +692,7 @@ mod tests {
 
     #[test]
     fn ambients_only_plants_without_painting_and_draws_per_tile() {
-        let sim_world = &mut ee_sim::World::new();
+        let sim_world = &mut World::new();
         let mut h = Rec { chance: 100, ambients_only: true, time: 5000, ..Rec::default() };
         let mut p = SePaint::new(SePaintKind::Terrain { terrain: 41, texture: 2 });
         p.set_area(&mut h, SeaRect { left: 5, top: 6, right: 6, bottom: 5 }, sim_world);
@@ -782,7 +712,7 @@ mod tests {
 
     #[test]
     fn no_chance_no_draw() {
-        let sim_world = &mut ee_sim::World::new();
+        let sim_world = &mut World::new();
         let mut h = Rec { chance: 0, ..Rec::default() };
         plant_terrain_units(&mut h, 3, SeaRect { left: 5, top: 6, right: 6, bottom: 5 }, sim_world);
         assert!(h.log.is_empty());
@@ -790,7 +720,7 @@ mod tests {
 
     #[test]
     fn elevation_set_area_tests_the_points_one_beyond() {
-        let sim_world = &mut ee_sim::World::new();
+        let sim_world = &mut World::new();
         let mut h = Rec::default();
         let mut p = SePaint::new(SePaintKind::Elevation { level: 0 });
         h.mode = 2; // level ground: height 0 everywhere already
@@ -801,7 +731,7 @@ mod tests {
 
     #[test]
     fn elevation_modes_and_the_last_region() {
-        let sim_world = &mut ee_sim::World::new();
+        let sim_world = &mut World::new();
         for (mode, level, want) in [
             (0, 3i8, "raise [5, 6, 6, 5, 1] [0.6123724, 0.0, 0.40824828, 1.0]"),
             (1, 1, "raise [5, 6, 6, 5, 1] [0.81649655, 0.0, 1.6329931, 0.4]"),
@@ -826,7 +756,7 @@ mod tests {
 
     #[test]
     fn elevation_without_areas_tells_the_effects_an_empty_one() {
-        let sim_world = &mut ee_sim::World::new();
+        let sim_world = &mut World::new();
         let mut h = Rec::default();
         let mut p = SePaint::new(SePaintKind::Elevation { level: 1 });
         p.run(&mut h, sim_world);
@@ -835,10 +765,15 @@ mod tests {
 
     #[test]
     fn bulldozer_removes_path_points_first() {
-        let sim_world = &mut ee_sim::World::new();
+        let sim_world = &mut World::new();
         let mut h = Rec::default();
-        h.units.insert((5, 6), vec![(1, false), (2, true)]);
-        h.units.insert((6, 5), vec![(3, true), (4, false)]);
+        let [a, b, c, d] = [1, 2, 3, 4].map(|n| {
+            let mut unit = Box::new(Unit::new(false));
+            unit.rts.mUnitID = n;
+            sim_world.units_mut().insert(unit, false).0
+        });
+        h.units.insert((5, 6), vec![(a, false), (b, true)]);
+        h.units.insert((6, 5), vec![(c, true), (d, false)]);
         let mut p = SePaint::new(SePaintKind::Bulldozer);
         assert!(p.set_area(&mut h, SeaRect { left: 5, top: 6, right: 6, bottom: 5 }, sim_world));
         p.run(&mut h, sim_world);
@@ -860,277 +795,317 @@ mod tests {
         assert_eq!(area_rectangle(9, 4, 3, 12), (3, 4, 9, 12));
     }
 
-    // ---- group 2
-
-    #[derive(Clone, Default)]
-    struct U {
-        selected: bool,
-        complex: bool,
-        turns: bool,
-        path: bool,
-        off_map: bool,
-        on_tile: bool,
-        player: usize,
-        cargo: Vec<usize>,
-        container: usize,
-        next: usize,
+    #[test]
+    fn preparing_a_quick_save_overrides_load_flags_but_keeps_the_payload() {
+        let mut fields = crate::commands::game_actions::EeScreensGaFields::zeroed(
+            crate::commands::game_actions::ActionKind::EditorQuick,
+        );
+        fields.mIsLoad = true;
+        fields.mWriteToFile = false;
+        fields.mX = 23;
+        prepare_quick_save(&mut fields);
+        assert!(!fields.mIsLoad);
+        assert!(fields.mWriteToFile);
+        assert_eq!((fields.mKind, fields.mX), (crate::commands::game_actions::ActionKind::EditorQuick, 23));
     }
 
-    /// Units 1.. by handle; a message is 1000 + type with the unit id in `msg_unit`.
+    // ---- group 2
+
+    const SIMPLE: ClassId = ClassId::new(1);
+    const TURNS: ClassId = ClassId::new(2);
+    const PATH_POINT: ClassId = ClassId::new(kUnitTypePathPoint as u16);
+
+    fn sim_world() -> World {
+        let mut world = World::new();
+        for id in [SIMPLE, TURNS, PATH_POINT] {
+            let mut class = ee_sim::world::UnitClass::new();
+            class.fields.mUnitType = id.raw().into();
+            class.fields.mAngularAcceleration = if id == TURNS { 0.5 } else { 0.0 };
+            world.unit_classes_mut().insert(id, class);
+        }
+        world
+    }
+
+    fn unit(world: &mut World, class: ClassId, edit: impl FnOnce(&mut Unit)) -> UnitId {
+        let mut unit = Box::new(Unit::new(true));
+        unit.unit.mUnitClass = Some(class);
+        edit(&mut unit);
+        world.units_mut().insert(unit, false).0
+    }
+
+    fn complex(world: &mut World, class: ClassId, edit: impl FnOnce(&mut Unit)) -> UnitId {
+        let id = unit(world, class, edit);
+        world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+        id
+    }
+
+    /// The host's units are known by their place in `units`, from 1 on; their saved ids are the same numbers.
     #[derive(Default)]
     struct Sel {
-        units: Vec<U>,
-        selection: Vec<usize>,
-        msg_unit: usize,
+        units: Vec<UnitId>,
+        selection: Vec<UnitId>,
         picked: Vec<u32>,
+        /// The unit under the mouse.
+        mouse: Option<UnitId>,
         log: Vec<String>,
-        /// the unit under the mouse
-        mouse: usize,
     }
 
     impl Sel {
-        fn with(n: usize) -> Self {
-            Sel { units: vec![U::default(); n + 1], ..Sel::default() }
+        fn new(units: &[UnitId]) -> Self {
+            Self { units: units.to_vec(), ..Self::default() }
+        }
+        fn select_all(mut self, units: &[UnitId], world: &mut World) -> Self {
+            for &unit in units {
+                self.select(unit, world);
+            }
+            self.log.clear();
+            self
+        }
+        fn name(&self, unit: UnitId) -> usize {
+            self.units.iter().position(|&u| u == unit).unwrap() + 1
+        }
+        fn note(&mut self, what: &str, unit: UnitId) {
+            let name = self.name(unit);
+            self.log.push(format!("{what} {name}"));
+        }
+        fn chosen(&self) -> Vec<usize> {
+            self.selection.iter().map(|&unit| self.name(unit)).collect()
+        }
+        fn mark(world: &mut World, unit: UnitId, selected: bool) {
+            world.units_mut().get_mut(unit).unwrap().rts.mIsEditorSelected = selected;
         }
     }
 
-    impl SeuHost for Sel {
-        fn op(&mut self, op: u32, unit: usize, a: isize, f: f32, _sim_world: &mut ee_sim::World) -> usize {
-            let u = |s: &Sel| s.units[unit].clone();
-            match op {
-                EE_SCREENS_SEU_SELECTED_COUNT => self.selection.len(),
-                EE_SCREENS_SEU_SELECTED => self.selection[a as usize],
-                EE_SCREENS_SEU_FIRST_SELECTED => self.selection.first().copied().unwrap_or(0),
-                EE_SCREENS_SEU_UNIT => {
-                    if (a as usize) < self.units.len() {
-                        a as usize
-                    } else {
-                        0
-                    }
-                }
-                EE_SCREENS_SEU_PLAYER_UNIT => a as usize,
-                EE_SCREENS_SEU_IS_SELECTED => usize::from(u(self).selected),
-                EE_SCREENS_SEU_HAS_COMPLEX => usize::from(u(self).complex),
-                EE_SCREENS_SEU_TURNS => usize::from(u(self).turns),
-                EE_SCREENS_SEU_PATH_POINT => usize::from(u(self).path),
-                EE_SCREENS_SEU_OFF_MAP => usize::from(u(self).off_map),
-                EE_SCREENS_SEU_ON_TILE => usize::from(u(self).on_tile),
-                EE_SCREENS_SEU_PLAYER => u(self).player,
-                EE_SCREENS_SEU_CARGO_COUNT => u(self).cargo.len(),
-                EE_SCREENS_SEU_CARGO => u(self).cargo[a as usize],
-                EE_SCREENS_SEU_CONTAINER => u(self).container,
-                EE_SCREENS_SEU_NEXT_PART => u(self).next,
-                EE_SCREENS_SEU_MESSAGE_TYPE => unit - 1000,
-                EE_SCREENS_SEU_MESSAGE_UNIT => self.msg_unit,
-                EE_SCREENS_SEU_MESSAGE_UNIT_TYPE => 7,
-                EE_SCREENS_SEU_PICK_AT_MOUSE => self.mouse,
-                EE_SCREENS_SEU_NEW_TOGGLE => {
-                    self.log.push(format!("toggle message {unit}"));
-                    2000 + unit
-                }
-                EE_SCREENS_SEU_NEW_UNSELECT_ALL => {
-                    self.log.push("unselect-all message".into());
-                    3000
-                }
-                EE_SCREENS_SEU_SELECT => {
-                    self.units[unit].selected = true;
-                    self.selection.push(unit);
-                    self.log.push(format!("select {unit}"));
-                    0
-                }
-                EE_SCREENS_SEU_DESELECT => {
-                    if unit != 0 {
-                        self.units[unit].selected = false;
-                    }
-                    self.selection.retain(|&x| x != unit);
-                    self.log.push(format!("deselect {unit}"));
-                    0
-                }
-                EE_SCREENS_SEU_CLEAR => {
-                    for &x in &self.selection {
-                        self.units[x].selected = false;
-                    }
-                    self.selection.clear();
-                    self.log.push("clear".into());
-                    0
-                }
-                EE_SCREENS_SEU_DESELECT_FIRST => {
-                    let x = self.selection.remove(0);
-                    self.units[x].selected = false;
-                    self.log.push("deselect first".into());
-                    0
-                }
-                EE_SCREENS_SEU_UNLOAD => {
-                    let x = self.units[unit].cargo.remove(a as usize);
-                    self.units[x].container = 0;
-                    self.log.push(format!("unload {unit}.{a}"));
-                    0
-                }
-                EE_SCREENS_SEU_ROTATE => {
-                    self.log.push(format!("rotate {unit} {f}"));
-                    0
-                }
-                _ => {
-                    self.log.push(format!("op {op} {unit} {a}"));
-                    0
-                }
+    impl SelectionHost for Sel {
+        fn selected_count(&self) -> usize {
+            self.selection.len()
+        }
+        fn selected(&self, index: usize, _: &World) -> Option<UnitId> {
+            self.selection.get(index).copied()
+        }
+        fn select(&mut self, unit: UnitId, world: &mut World) {
+            Self::mark(world, unit, true);
+            self.selection.push(unit);
+            self.note("select", unit);
+        }
+        fn deselect(&mut self, unit: Option<UnitId>, world: &mut World) {
+            let Some(unit) = unit else { return self.log.push("deselect a lost unit".into()) };
+            Self::mark(world, unit, false);
+            self.selection.retain(|&u| u != unit);
+            self.note("deselect", unit);
+        }
+        fn deselect_first(&mut self, world: &mut World) {
+            Self::mark(world, self.selection.remove(0), false);
+            self.log.push("deselect first".into());
+        }
+        fn clear_selection(&mut self, world: &mut World) {
+            for unit in std::mem::take(&mut self.selection) {
+                Self::mark(world, unit, false);
             }
+            self.log.push("clear".into());
         }
-        fn pick(&mut self, rectangle: GeRectangle, unit_type: i32, _sim_world: &ee_sim::World) -> Vec<u32> {
+        fn refresh_selection(&mut self, _: &mut World) {
+            self.log.push("refresh".into());
+        }
+        fn unit(&self, id: SavedUnitId, _: &World) -> Option<UnitId> {
+            self.units.get(id.raw() as usize - 1).copied()
+        }
+        fn player_unit(&self, _: PlayerId, id: SavedUnitId, world: &World) -> Option<UnitId> {
+            self.unit(id, world)
+        }
+        fn pick(&mut self, rectangle: GeRectangle, unit_type: i32, _: &World) -> Vec<SavedUnitId> {
             self.log.push(format!("pick {} {unit_type}", rectangle.left));
-            self.picked.clone()
+            self.picked.iter().copied().map(SavedUnitId::new).collect()
         }
+        fn pick_at_mouse(&mut self, _: &mut World) -> Option<UnitId> {
+            self.mouse
+        }
+        fn release(&mut self, unit: UnitId, _: &mut World) {
+            self.note("release", unit);
+        }
+        fn rotate(&mut self, unit: UnitId, yaw: f32, _: &mut World) {
+            self.note(&format!("turn to {yaw}"), unit);
+        }
+        fn remove_simple(&mut self, unit: UnitId, _: &mut World) {
+            self.note("remove", unit);
+        }
+        fn leave_air_traffic(&mut self, unit: UnitId, _: &mut World) {
+            self.note("leave air traffic", unit);
+        }
+        fn kill_cargo(&mut self, unit: UnitId, _: &mut World) {
+            self.note("kill cargo", unit);
+        }
+        fn kill_part(&mut self, unit: UnitId, player: Option<PlayerId>, _: &mut World) {
+            self.note(&format!("player {} kills", player.unwrap().raw()), unit);
+        }
+        fn unload(&mut self, container: UnitId, index: usize, world: &mut World) {
+            world.units_mut().get_mut(container).unwrap().complex.mCargo.remove(index);
+            self.note(&format!("unload {index} of"), container);
+        }
+    }
+
+    fn id(n: u32) -> SavedUnitId {
+        SavedUnitId::new(n)
     }
 
     #[test]
-    fn click_messages() {
-        let sim_world = &mut ee_sim::World::new();
-        let mut h = Sel::with(4);
-        h.msg_unit = 2;
-        apply_click(&mut h, 1000 + EE_SCREENS_SEU_MSG_SELECT_UNIT, sim_world);
-        assert_eq!(h.selection, [2]);
-        h.msg_unit = 3;
-        apply_click(&mut h, 1000 + EE_SCREENS_SEU_MSG_ALWAYS_ADD_UNIT, sim_world);
-        apply_click(&mut h, 1000 + EE_SCREENS_SEU_MSG_ALWAYS_ADD_UNIT, sim_world);
-        assert_eq!(h.selection, [2, 3]);
-        apply_click(&mut h, 1000 + EE_SCREENS_SEU_MSG_ADD_UNIT, sim_world); // the toggle: off
-        assert_eq!(h.selection, [2]);
-        h.msg_unit = 99; // no such unit: the toggle deselects NULL, as the original
+    fn clicks_change_the_selection() {
+        let world = &mut sim_world();
+        let units: Vec<_> = (0..4).map(|_| unit(world, SIMPLE, |_| {})).collect();
+        let mut h = Sel::new(&units);
+        apply_click(&mut h, Some(Click::Select(id(2))), world);
+        assert_eq!(h.chosen(), [2]);
+        apply_click(&mut h, Some(Click::Add(id(3))), world);
+        apply_click(&mut h, Some(Click::Add(id(3))), world);
+        assert_eq!(h.chosen(), [2, 3]);
+        apply_click(&mut h, Some(Click::Toggle(id(3))), world);
+        assert_eq!(h.chosen(), [2]);
+        apply_click(&mut h, Some(Click::Toggle(id(4))), world);
+        assert_eq!(h.chosen(), [2, 4]);
         h.log.clear();
-        apply_click(&mut h, 1000 + EE_SCREENS_SEU_MSG_ADD_UNIT, sim_world);
-        assert_eq!(h.log, ["deselect 0", "op 8 0 0", "op 30 1073 0"]);
-        apply_click(&mut h, 1000 + EE_SCREENS_SEU_MSG_UNSELECT_ALL, sim_world);
+        apply_click(&mut h, Some(Click::Toggle(id(99))), world);
+        assert_eq!(h.log, ["deselect a lost unit", "refresh"]);
+        apply_click(&mut h, Some(Click::Clear), world);
         assert!(h.selection.is_empty());
         h.log.clear();
-        apply_click(&mut h, 0, sim_world);
-        assert!(h.log.is_empty());
+        // a message of another type
+        apply_click(&mut h, None, world);
+        assert_eq!(h.log, ["refresh"]);
     }
 
     #[test]
-    fn lasso_messages() {
-        let sim_world = &mut ee_sim::World::new();
-        let mut h = Sel::with(4);
+    fn lassos_replace_toggle_and_remove() {
+        let world = &mut sim_world();
+        let units: Vec<_> = (0..4).map(|_| unit(world, SIMPLE, |_| {})).collect();
+        let mut h = Sel::new(&units);
+        let rectangle = GeRectangle { left: 55.0, ..GeRectangle::default() };
+        let lasso = |mode| Lasso { mode, rectangle, unit_type: 7 };
         h.picked = vec![1, 2, 9];
-        apply_lasso(
-            &mut h,
-            1000 + EE_SCREENS_SEU_MSG_SELECT_UNITS,
-            GeRectangle { left: 55.0, ..GeRectangle::default() },
-            sim_world,
-        );
-        assert_eq!(h.selection, [1, 2]);
-        assert_eq!(h.log[0], "clear");
-        assert_eq!(h.log[1], "pick 55 7");
+        apply_lasso(&mut h, Some(lasso(LassoMode::Replace)), world);
+        assert_eq!(h.chosen(), [1, 2]);
+        assert_eq!(h.log, ["clear", "pick 55 7", "select 1", "select 2", "refresh"]);
         h.picked = vec![2, 3];
-        apply_lasso(
-            &mut h,
-            1000 + EE_SCREENS_SEU_MSG_ADD_REMOVE_UNITS,
-            GeRectangle { left: 55.0, ..GeRectangle::default() },
-            sim_world,
-        );
-        assert_eq!(h.selection, [1, 3]);
-        // SelectInRectangle: only the selected ones in the rectangle deselected
+        apply_lasso(&mut h, Some(lasso(LassoMode::Add)), world);
+        assert_eq!(h.chosen(), [1, 2, 3]);
+        apply_lasso(&mut h, Some(lasso(LassoMode::Toggle)), world);
+        assert_eq!(h.chosen(), [1]);
         h.picked = vec![1, 4];
-        lasso_select(&mut h, GeRectangle { left: 55.0, ..GeRectangle::default() }, 0, true, true, sim_world);
-        assert_eq!(h.selection, [3]);
-    }
-
-    #[test]
-    fn click_execute_returns_the_message_after_releasing_the_pick() {
-        let sim_world = &mut ee_sim::World::new();
-        let rel = EE_SCREENS_SEU_UNIT_RELEASE;
-        let mut h = Sel::with(3);
-        h.mouse = 1;
-        assert_eq!(click_execute(&mut h, true, sim_world), 0);
-        assert!(h.log.is_empty());
-        h.mouse = 0;
-        assert_eq!(click_execute(&mut h, false, sim_world), 3000);
-        assert_eq!(h.log, ["unselect-all message"]);
         h.log.clear();
-        h.units[2] = U { complex: true, selected: true, ..U::default() };
-        h.mouse = 2;
-        assert_eq!(click_execute(&mut h, false, sim_world), 2002);
-        assert_eq!(h.log, ["toggle message 2".to_string(), format!("op {rel} 2 0")]);
-        h.log.clear();
-        h.units[1] = U { complex: true, ..U::default() };
-        h.mouse = 1;
-        assert_eq!(click_execute(&mut h, false, sim_world), 0);
-        h.units[3] = U { selected: true, ..U::default() };
-        h.mouse = 3;
-        assert_eq!(click_execute(&mut h, false, sim_world), 0);
-        assert_eq!(h.log, [format!("op {rel} 1 0"), format!("op {rel} 3 0")]);
-    }
-
-    #[test]
-    fn lasso_in_rectangle_deselects_then_posts() {
-        let sim_world = &mut ee_sim::World::new();
-        let mut h = Sel::with(4);
-        h.units[1].selected = true;
-        h.units[2].selected = true;
-        h.selection = vec![1, 2];
-        h.picked = vec![2, 3];
-        lasso_in_rectangle(&mut h, 88, GeRectangle { left: 55.0, ..GeRectangle::default() }, sim_world);
-        assert_eq!(h.selection, [1]);
-        let post = EE_SCREENS_SEU_POST;
+        lasso_select(&mut h, lasso(LassoMode::Remove), world);
         // (the original deselects an unselected unit too: DeselectUnit on it does nothing)
-        assert_eq!(
-            h.log,
-            ["pick 55 0".to_string(), "deselect 2".to_string(), "deselect 3".to_string(), format!("op {post} 88 0")]
-        );
+        assert_eq!(h.log, ["pick 55 7", "deselect 1", "deselect 4"]);
+        h.log.clear();
+        apply_lasso(&mut h, None, world);
+        assert_eq!(h.log, ["refresh"]);
+    }
+
+    #[test]
+    fn a_click_at_the_mouse_releases_its_pick() {
+        let world = &mut sim_world();
+        let picked = |unit: &mut Unit| (unit.rts.mUnitID, unit.rts.mIsEditorSelected) = (20, true);
+        let units = [complex(world, SIMPLE, |_| {}), complex(world, SIMPLE, picked), unit(world, SIMPLE, picked)];
+        let mut h = Sel::new(&units);
+        h.mouse = Some(units[1]);
+        assert_eq!(click_execute(&mut h, true, world), None);
+        assert!(h.log.is_empty());
+        assert_eq!(click_execute(&mut h, false, world), Some(Click::Toggle(id(20))));
+        for other in [units[0], units[2]] {
+            h.mouse = Some(other);
+            assert_eq!(click_execute(&mut h, false, world), None);
+        }
+        assert_eq!(h.log, ["release 2", "release 1", "release 3"]);
+        h.mouse = None;
+        assert_eq!(click_execute(&mut h, false, world), Some(Click::Clear));
+        assert_eq!(h.log.len(), 3);
     }
 
     #[test]
     fn rotation_skips_units_that_cannot_turn() {
-        let sim_world = &mut ee_sim::World::new();
-        let mut h = Sel::with(3);
-        h.units[1] = U { complex: true, turns: true, ..U::default() };
-        h.units[2] = U { complex: true, ..U::default() };
-        h.units[3] = U { turns: true, ..U::default() };
-        h.selection = vec![1, 2, 3];
-        rotate_selection(&mut h, 0.75, sim_world);
-        assert_eq!(h.log, ["rotate 1 0.75"]);
+        let world = &mut sim_world();
+        let units = [complex(world, TURNS, |_| {}), complex(world, SIMPLE, |_| {}), unit(world, TURNS, |_| {})];
+        let mut h = Sel::new(&units).select_all(&units, world);
+        rotate_selection(&mut h, 0.75, world);
+        assert_eq!(h.log, ["turn to 0.75 1"]);
+    }
+
+    /// The unit stands on a tile, for the player.
+    fn placed(unit: &mut Unit, player: usize) {
+        unit.rts.mTileNode = ee_sim::ids::TileNodeHandle::from_u64(1);
+        unit.rts.mPlayer = PlayerId::from_index(player);
     }
 
     #[test]
     fn delete_one_unit_and_the_selection() {
-        let sim_world = &mut ee_sim::World::new();
-        let mut h = Sel::with(5);
-        h.units[1] = U { on_tile: true, selected: true, player: 77, ..U::default() };
-        h.selection = vec![1];
-        delete_units(&mut h, SeuDelete::Unit { player: 2, id: 1 }, sim_world);
-        assert_eq!(h.log, ["deselect 1", "op 20 1 0", "op 23 1 77"]);
+        let world = &mut sim_world();
+        let player = PlayerId::from_index(2).unwrap();
+        let one = [complex(world, SIMPLE, |unit| placed(unit, 7))];
+        let mut h = Sel::new(&one).select_all(&one, world);
+        delete_units(&mut h, SeuDelete::Unit { player, id: id(1) }, world);
+        assert_eq!(h.log, ["deselect 1", "leave air traffic 1", "player 7 kills 1"]);
+        // a unit removed before its deletion ran
+        h.log.clear();
+        delete_units(&mut h, SeuDelete::Unit { player, id: id(5) }, world);
+        assert!(h.log.is_empty());
         // the group: path points first, the off-map unit skipped, a simple unit removed whole
-        let mut h = Sel::with(5);
-        h.units[2] = U { off_map: true, ..U::default() };
-        h.units[3] = U { ..U::default() };
-        h.units[4] = U { path: true, ..U::default() };
-        h.selection = vec![2, 3, 4];
-        delete_units(&mut h, SeuDelete::Selection { group: true }, sim_world);
-        assert_eq!(h.log, ["clear", "op 18 4 0", "op 18 3 0"]);
+        let units = [
+            unit(world, SIMPLE, |unit| (unit.rts.mTileX, unit.rts.mTileY) = (-10000, -10000)),
+            unit(world, SIMPLE, |_| {}),
+            unit(world, PATH_POINT, |_| {}),
+        ];
+        let mut h = Sel::new(&units).select_all(&units, world);
+        delete_units(&mut h, SeuDelete::Selection { group: true }, world);
+        assert_eq!(h.log, ["clear", "remove 3", "remove 2"]);
         // the first only
-        let mut h = Sel::with(5);
-        h.selection = vec![3, 4];
-        delete_units(&mut h, SeuDelete::Selection { group: false }, sim_world);
-        assert_eq!(h.log, ["deselect first", "op 18 3 0"]);
-        assert_eq!(h.selection, [4]);
+        let mut h = Sel::new(&units).select_all(&units[1..], world);
+        delete_units(&mut h, SeuDelete::Selection { group: false }, world);
+        assert_eq!(h.log, ["deselect first", "remove 2"]);
+        assert_eq!(h.chosen(), [3]);
         // nothing selected: nothing
-        let mut h = Sel::with(2);
-        delete_units(&mut h, SeuDelete::Selection { group: true }, sim_world);
+        let mut h = Sel::new(&units);
+        delete_units(&mut h, SeuDelete::Selection { group: true }, world);
         assert!(h.log.is_empty());
     }
 
     #[test]
     fn delete_a_multi_part_transport_with_cargo() {
-        let sim_world = &mut ee_sim::World::new();
-        let mut h = Sel::with(6);
-        // 1 -> 2 parts; 1 carries 5 and is selected; 2 is in transport 6 (selected)
-        h.units[1] = U { on_tile: true, player: 9, cargo: vec![5], next: 2, selected: true, ..U::default() };
-        h.units[2] = U { container: 6, ..U::default() };
-        h.units[6] = U { cargo: vec![3, 2], selected: true, ..U::default() };
-        h.selection = vec![1];
-        delete_units(&mut h, SeuDelete::Selection { group: false }, sim_world);
+        let world = &mut sim_world();
+        // 1 -> 2 parts; 1 carries 4 and is selected; 2 is in transport 3 (selected)
+        let passenger = unit(world, SIMPLE, |_| {});
+        let second = complex(world, SIMPLE, |_| {});
+        let transport = complex(world, SIMPLE, |unit| unit.complex.mCargo.extend([Some(passenger), Some(second)]));
+        world.units_mut().get_mut(second).unwrap().complex.mContainer = Some(transport);
+        let first = complex(world, SIMPLE, |unit| {
+            placed(unit, 9);
+            unit.complex.mCargo.push(Some(passenger));
+            unit.complex.mNextPart = Some(second);
+        });
+        let mut h = Sel::new(&[first, second, transport, passenger]).select_all(&[first, transport], world);
+        delete_units(&mut h, SeuDelete::Selection { group: false }, world);
         assert_eq!(
             h.log,
-            ["deselect first", "op 20 1 0", "op 22 1 0", "op 23 1 9", "unload 6.1", "op 23 2 9", "op 8 0 0",]
+            [
+                "deselect first",
+                "leave air traffic 1",
+                "kill cargo 1",
+                "player 9 kills 1",
+                "unload 1 of 3",
+                "player 9 kills 2",
+                "refresh"
+            ]
         );
+    }
+
+    #[test]
+    fn the_bulldozer_takes_a_unit_by_its_first_part() {
+        let world = &mut sim_world();
+        let first = complex(world, SIMPLE, |_| {});
+        let middle = complex(world, SIMPLE, |unit| unit.complex.mPreviousPart = Some(first));
+        let last = complex(world, SIMPLE, |unit| {
+            placed(unit, 1);
+            unit.complex.mPreviousPart = Some(middle);
+        });
+        assert_eq!(first_part(world, last), first);
+        // off the tiles' lists a unit is its own
+        assert_eq!(first_part(world, middle), middle);
     }
 }

@@ -1,79 +1,26 @@
-//! Live status-box host operations. Iced handles attribute icons directly.
+//! The name the status box shows for its unit.
 use crate::hud::hud_direct::BoxCallHead;
-use crate::hud::status_box::*;
 use crate::ui_host::game_cpp::Cpp;
 
-/// Only these writes mutate the value, its range, either label or the enabled flag.
-pub(crate) fn written_bar(op: u32, slot: i64) -> Option<u32> {
-    match op {
-        EE_SCREENS_BOX_OP_BAR_RANGE
-        | EE_SCREENS_BOX_OP_BAR_VALUE
-        | EE_SCREENS_BOX_OP_BAR_ENABLED
-        | EE_SCREENS_BOX_OP_SET_VALUE => bar_control_index(slot),
-        _ => None,
+/// The call's text = the unit's name with the gate's lock state. A new selection compares the stats' name with the
+/// pooled empty string, a refresh with "".
+pub(crate) fn unit_name(c: &mut impl Cpp, call: &mut BoxCallHead, refresh: bool, world: &ee_sim::World) {
+    c.sb_suffix_clear();
+    let empty = if refresh { c.sb_name_empty(call, world) } else { c.sb_name_empty_fill(call, world) };
+    if empty {
+        c.sb_text_class_name(call, world);
+    } else {
+        c.sb_text_stats_name(call, world);
     }
-}
-
-pub(crate) fn bar_control_index(box_ctl: i64) -> Option<u32> {
-    match box_ctl {
-        EE_SCREENS_BOX_CTL_LEFT_BAR => Some(30),
-        EE_SCREENS_BOX_CTL_MIDDLE_BAR => Some(31),
-        EE_SCREENS_BOX_CTL_THIRD_BAR => Some(51),
-        EE_SCREENS_BOX_CTL_FOURTH_BAR => Some(50),
-        _ => None,
+    let gate = if refresh { c.sb_is_gate(call, world) } else { c.sb_is_gate_fill(call, world) };
+    if gate {
+        if c.sb_gate_locked(call, world) {
+            c.sb_suffix_locked();
+        } else {
+            c.sb_suffix_unlocked();
+        }
+        c.sb_text_append_suffix(call);
     }
-}
-
-/// One status box host op on the call record `call` (0 for an op the host does not know, as the C++'s).
-pub(crate) fn call(
-    c: &mut impl Cpp,
-    call: &mut BoxCallHead,
-    op: u32,
-    a: i64,
-    b: i64,
-    _cc: i64,
-    sim_world: &ee_sim::World,
-) -> i64 {
-    match op {
-        EE_SCREENS_BOX_OP_NAME => {
-            // Fill (a 0) compares the stats' name with the pooled empty string, Refresh with ""
-            c.sb_suffix_clear();
-            let empty = if a == 0 { c.sb_name_empty_fill(call, sim_world) } else { c.sb_name_empty(call, sim_world) };
-            if empty {
-                c.sb_text_class_name(call, sim_world);
-            } else {
-                c.sb_text_stats_name(call, sim_world);
-            }
-            let gate = if a == 0 { c.sb_is_gate_fill(call, sim_world) } else { c.sb_is_gate(call, sim_world) };
-            if gate {
-                if c.sb_gate_locked(call, sim_world) {
-                    c.sb_suffix_locked();
-                } else {
-                    c.sb_suffix_unlocked();
-                }
-                c.sb_text_append_suffix(call);
-            }
-        }
-        EE_SCREENS_BOX_OP_CIV => c.sb_text_civ(call, sim_world),
-        EE_SCREENS_BOX_OP_VERIFY => {
-            if a == 367 {
-                c.sb_verify_armor_count()
-            } else {
-                c.sb_verify_count()
-            }
-        }
-        EE_SCREENS_BOX_OP_ARMOR => {
-            return match b {
-                1 => c.sb_class_armor(call, a, sim_world),
-                2 => c.sb_stats_class_armor(call, a, sim_world),
-                _ => c.sb_stats_armor(call, a, sim_world).to_bits() as i64,
-            }
-        }
-        EE_SCREENS_BOX_OP_UNIT_TYPE => return c.sb_complex_unit_type(call, sim_world),
-        EE_SCREENS_BOX_OP_COUNT_QUEUED => return c.sb_count_queued(call, a, b, sim_world),
-        _ => {}
-    }
-    0
 }
 
 #[cfg(test)]

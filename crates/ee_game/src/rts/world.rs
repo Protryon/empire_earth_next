@@ -1,5 +1,5 @@
-//! `RTSWorld`'s bodies (LLE round 8, from `src/RTS Engine/RTS Engine/RTSWorld.cpp`): the world's construction and
-//! teardown, the population limit split, the players' and the map's clearing, the checksum, the player and unit
+//! `RTSWorld`'s bodies (LLE round 8, from `src/RTS Engine/RTS Engine/RTSWorld.cpp`): the world's construction,
+//! the population limit split, the players' and the map's clearing, the checksum, the player and unit
 //! lookups and the player slots. Simulation code (the oracle's seeds run every one of them).
 //!
 //! The class is `EEWorld` (`ee/EEWorld.h`: the original's pair EEWorld > RTSWorld folded into one class with no
@@ -8,8 +8,6 @@
 //! ([`WorldCpp`]); what were EEWorld's overrides are its Rust bodies, called directly. The record is borrowed from
 //! its owner through [`WorldRecord`]: gWorld's record lock in the game, the test's own record in the tests. Reads
 //! are copies; no player or map call runs while it is borrowed.
-
-use core::ffi::c_void;
 
 use ee_sim::records::EeRtsWorldFields;
 use ee_sim::units::player_body::TreeBinding;
@@ -126,19 +124,8 @@ fn count<C: WorldRecord>(c: &mut C, world: usize) -> u32 {
 }
 
 /// `RTSWorld::RTSWorld` initializes an empty world with the default population limit.
-pub fn construct<C: WorldRecord>(
-    c: &mut C,
-    world: usize,
-    new_lock: &mut dyn FnMut() -> Result<*mut c_void, i32>,
-    verify: &mut dyn FnMut(bool),
-) {
-    let lock = new_lock();
-    verify(lock.is_ok());
-    // the lock kept as it was when its creation failed; the rest reset
+pub fn construct<C: WorldRecord>(c: &mut C, world: usize) {
     c.edit_record(world, |r| {
-        if let Ok(lock) = lock {
-            r.mLock = lock as usize;
-        }
         r.mPlayers = [0; PLAYERS];
         r.mGameSpeed = 1.0;
         r.mCameraYaw = 0.0;
@@ -147,20 +134,6 @@ pub fn construct<C: WorldRecord>(
         r.mNumPlayers = 0;
         r.mPopulationLimit = crate::app::game_options::DEFAULT_UNIT_LIMIT as i32;
     });
-}
-
-/// `RTSWorld::~RTSWorld`: the lock, then the map.
-pub fn destruct<C: WorldCpp + WorldRecord>(
-    c: &mut C,
-    world: usize,
-    free_lock: &mut dyn FnMut(*mut c_void),
-    sim_world: &mut ee_sim::World,
-) {
-    free_lock(record(c, world).mLock as *mut c_void);
-    let map = record(c, world).mMap as usize;
-    if map != 0 {
-        c.map_delete(map, sim_world);
-    }
 }
 
 /// Preserve slot order, including holes, and exclude player zero.
@@ -324,17 +297,7 @@ pub(crate) mod ffi {
     /// `RTSWorld::RTSWorld`.
     pub fn construct_direct(world: usize, shared: &ee_sim::world::game_hooks::SharedWorld) {
         crate::sim_world::mark_lock_ready(true);
-        let mut lock = || Ok(core::ptr::null_mut());
-        let mut verify = |ok: bool| {
-            if !ok {
-                ee_base::error::verify(
-                    "C:\\EEX\\RTS Engine\\RTS Engine\\RTSWorld.cpp",
-                    49,
-                    "TSScheduler::CreateReadWriteLock(this->mLock) == keseOK",
-                );
-            }
-        };
-        construct(&mut SessionRecord(shared), world, &mut lock, &mut verify)
+        construct(&mut SessionRecord(shared), world)
     }
 
     struct WorldHost<'a>(&'a crate::sim_world::WorldCell);
@@ -511,7 +474,7 @@ mod tests {
             let (_, handle) = world.units_mut().insert(record, false);
             player.buckets[5].first = handle as usize;
             player.buckets[5].count = 1;
-            roster.mPlayers[3] = std::ptr::from_mut(player.as_mut()).addr();
+            roster.mPlayers[3] = world.name_player(&mut player) as usize;
             world.register_unplaced_player(player);
             handle
         });
@@ -560,24 +523,11 @@ mod tests {
     }
 
     #[test]
-    fn construction_and_teardown_borrow_the_record_once_at_a_time() {
-        let sim_world = &mut ee_sim::World::new();
-        let mut c = host(Box::default());
-        construct(&mut c, 1, &mut || Ok(0x40 as *mut _), &mut |ok| assert!(ok));
+    fn construction_leaves_an_empty_world_with_the_default_limit() {
+        let mut c = host(world());
+        construct(&mut c, 1);
         let r = **c.w.borrow();
-        assert_eq!((r.mLock as usize, r.mGameSpeed, r.mNumPlayers, r.mPopulationLimit), (0x40, 1.0, 0, 2000));
+        assert_eq!((r.mGameSpeed, r.mNumPlayers, r.mPopulationLimit), (1.0, 0, 2000));
         assert!(r.mMap == 0 && r.mPlayers.iter().all(|p| *p == 0));
-        let mut freed = 1;
-        destruct(&mut c, 1, &mut |lock| freed = lock as usize, sim_world);
-        assert_eq!((freed, c.c.count("map_delete")), (0x40, 0));
-        let mut built = host(world());
-        destruct(&mut built, 1, &mut |lock| freed = lock as usize, sim_world);
-        assert_eq!(freed, 0);
-        assert!(built.c.calls().contains("map_delete(112)"));
-        let mut failed = host(Box::default());
-        let mut verified = None;
-        construct(&mut failed, 1, &mut || Err(1), &mut |ok| verified = Some(ok));
-        assert_eq!(verified, Some(false));
-        assert!(failed.w.borrow().mLock == 0);
     }
 }

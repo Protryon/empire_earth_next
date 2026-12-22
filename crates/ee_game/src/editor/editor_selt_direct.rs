@@ -2,6 +2,7 @@
 //! native thread, the worker owns its inbox, and the UI holds only a queue id.
 
 use crate::editor::editor_selt::queue::{self, Command, Inbox};
+use crate::editor::editor_selt::LoadJob;
 use ee_base::ts::{MessageThread, ThreadPriority, SCHEDULER};
 use std::sync::Arc;
 
@@ -41,9 +42,10 @@ pub(crate) fn new(
     id
 }
 
-pub(crate) fn post_editor(message: u32, p1: usize, p2: usize, sim_world: &mut ee_sim::World) {
+/// Post to the live editor's load thread.
+pub(crate) fn post_editor(job: LoadJob, sim_world: &mut ee_sim::World) {
     use crate::editor::editor_form::EE_SCREENS_SEFM_LOAD_THREAD;
-    post(crate::editor::editor_form_ffi::active_handle(EE_SCREENS_SEFM_LOAD_THREAD), message, p1, p2, sim_world);
+    post(crate::editor::editor_form_ffi::active_handle(EE_SCREENS_SEFM_LOAD_THREAD), job, sim_world);
 }
 
 /// Flush pending work before the scripted editor reads loaded names and tech trees.
@@ -52,9 +54,8 @@ pub(crate) fn drain_editor_queue() {
     queue::drain(crate::editor::editor_form_ffi::editor_handle(EE_SCREENS_SEFM_LOAD_THREAD));
 }
 
-pub(crate) fn post(thread: usize, message: u32, p1: usize, p2: usize, sim_world: &mut ee_sim::World) {
-    let post = Command::Post { id: message, first: p1, second: p2 };
-    if let Err(item) = queue::send(thread, post) {
-        crate::editor::editor_selt_ffi::discard_post(thread, item, sim_world);
+pub(crate) fn post(thread: usize, job: LoadJob, sim_world: &mut ee_sim::World) {
+    if queue::send(thread, Command::Job(job)).is_err() {
+        crate::editor::editor_selt_ffi::discard_post(job, sim_world);
     }
 }

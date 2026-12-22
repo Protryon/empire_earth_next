@@ -47,144 +47,153 @@ struct World {
     multi: bool,
     files: [String; 2],
     civ: Option<String>,
-    kept: String,
-    form: u32,
+    form: i64,
     entity: bool,
     modes: [u32; 4],
 }
 
 impl World {
-    fn r(&mut self, name: &str) -> u32 {
-        let r = self.results[RESULT_NAMES.iter().position(|n| *n == name).unwrap()];
-        self.out.push(format!("  {name} -> {r}"));
-        r as u32
+    fn result_of(&self, name: &str) -> i32 {
+        self.results[RESULT_NAMES.iter().position(|n| *n == name).unwrap()]
+    }
+    /// The call `line` of the helper `name`, with its drawn result.
+    fn called(&mut self, name: &str, line: &str) -> i32 {
+        let r = self.result_of(name);
+        self.out.push(format!("  {line} -> {r}"));
+        r
+    }
+    fn r(&mut self, name: &str) -> i32 {
+        self.called(name, name)
     }
 }
 
 impl CivBuilderHost for World {
-    fn call(&mut self, op: u32, a: u32, _sim_world: &mut ee_sim::World) -> u32 {
-        let form = self.form;
-        match op {
-            EE_SCREENS_GAME_CB_SHOW_NAME_DIALOG => self.r("shownamedialog"),
-            EE_SCREENS_GAME_CB_TYPED => {
-                let (name, kind) = if a != 0 { ("typedfilename", 1) } else { ("typedname", 0) };
-                self.kept = self.typed[kind].clone();
-                let r = self.results[RESULT_NAMES.iter().position(|n| *n == name).unwrap()];
-                self.out.push(format!("  {name} '{}' -> {r}", self.kept));
-                r as u32
-            }
-            EE_SCREENS_GAME_CB_ACCEPT_NAME => self.r("acceptname"),
-            EE_SCREENS_GAME_CB_CLOSE => {
-                let r = self.results[4];
-                self.out.push(format!("  close {a} -> {r}"));
-                r as u32
-            }
-            EE_SCREENS_GAME_CB_SAVE_AS => self.r("saveas"),
-            EE_SCREENS_GAME_CB_SHOW_LOAD => self.r("showload"),
-            EE_SCREENS_GAME_CB_SHOW_SAVE => self.r("showsave"),
-            EE_SCREENS_GAME_CB_SELECTION => {
-                let k = a as usize;
-                if k == 0 {
-                    self.out.push(format!("  loadfilelist -> {}", self.lists[0] as i32));
-                } else {
-                    self.out.push(format!("  controlbyid {form} 420 -> {}", self.lists[1] as i32));
-                }
-                if !self.lists[k] {
-                    return EE_SCREENS_CB_NO_LIST;
-                }
-                self.out.push(format!("  currentselection {} -> {}", ["load", "save"][k], self.selected[k] as i32));
-                if !self.selected[k] {
-                    return 0xd;
-                }
-                if k == 0 {
-                    self.kept = self.files[0].clone();
-                }
-                0
-            }
-            EE_SCREENS_GAME_CB_SET_NAME_FROM_CIVILIZATION => {
-                let civ = self.civ.clone().unwrap();
-                self.out.push(format!("  civname '{civ}'"));
-                let r = self.results[9];
-                self.out.push(format!("  setname '{civ}' -> {r}"));
-                r as u32
-            }
-            EE_SCREENS_GAME_CB_CLOSE_FORM => self.r("closeform"),
-            EE_SCREENS_GAME_CB_UNCHANGED => {
-                self.out.push(format!("  unchanged -> {}", self.unchanged as i32));
-                self.unchanged as u32
-            }
-            EE_SCREENS_GAME_CB_SAVE_NAME_SELECTED => self.r("savenameselected"),
-            EE_SCREENS_GAME_CB_CAN_CHANGE => {
-                self.out.push(format!("  canchange -> {}", self.can_change as i32));
-                self.can_change as u32
-            }
-            EE_SCREENS_GAME_CB_RESET_AVAILABLE | EE_SCREENS_GAME_CB_RESET_BOUGHT | EE_SCREENS_GAME_CB_ASK_ACCEPT => {
-                let name = match op {
-                    EE_SCREENS_GAME_CB_RESET_AVAILABLE => "resetavailable",
-                    EE_SCREENS_GAME_CB_RESET_BOUGHT => "resetbought",
-                    _ => "askaccept",
-                };
-                let r = self.results[RESULT_NAMES.iter().position(|n| *n == name).unwrap()];
-                self.out.push(format!("  {name} {form} -> {r}"));
-                r as u32
-            }
-            EE_SCREENS_GAME_CB_LOCKED => self.locked as u32,
-            EE_SCREENS_GAME_CB_BUY => {
-                let r = self.results[14];
-                self.out.push(format!("  buy 0 -> {r}"));
-                r as u32
-            }
-            EE_SCREENS_GAME_CB_RETURN => self.r("return"),
-            EE_SCREENS_GAME_CB_POINTS_LEFT => self.points,
-            EE_SCREENS_GAME_MULTIPLAYER_SESSION => self.multi as u32,
-            EE_SCREENS_GAME_CB_ACCEPT_CHANGES => {
-                self.out.push("  acceptchanges null".into());
-                0
-            }
-            EE_SCREENS_GAME_CB_FORM_ID => form,
-            EE_SCREENS_GAME_CB_ASK_DELETE => {
-                let r = self.results[17];
-                self.out.push(format!("  askdelete {form} {} -> {r}", self.entity as i32));
-                r as u32
-            }
-            EE_SCREENS_GAME_CB_CLEAN_UP => {
-                self.civ = None;
-                0
-            }
-            EE_SCREENS_OP_CB_SHOW => {
-                let (control, shown) = (a >> 1, a & 1);
-                self.out.push(format!("  mode {control} {shown}"));
-                let slot = [2, 15, 16, 17].iter().position(|&c| c == control).unwrap();
-                self.modes[slot] = shown;
-                0
-            }
-            EE_SCREENS_GAME_CB_HIDE_POINTS => self.r("hidepoints"),
-            other => panic!("unexpected op {other:#x}"),
+    fn form(&self) -> i64 {
+        self.form
+    }
+    fn is_multiplayer(&mut self) -> bool {
+        self.multi
+    }
+    fn show_name_dialog(&mut self, _: &mut ee_sim::World) -> i32 {
+        self.r("shownamedialog")
+    }
+    fn typed_name(&mut self, field: NameField) -> Result<Vec<u8>, i32> {
+        let (name, text) = match field {
+            NameField::Civilization => ("typedname", self.typed[0].clone()),
+            NameField::File => ("typedfilename", self.typed[1].clone()),
+        };
+        match self.called(name, &format!("{name} '{text}'")) {
+            0 => Ok(text.into_bytes()),
+            error => Err(error),
         }
     }
-    fn text(&mut self, which: u32) -> Vec<u8> {
-        assert_eq!(which, EE_SCREENS_TEXT_CB_NAME);
-        self.kept.clone().into_bytes()
+    fn accept_name(&mut self) -> i32 {
+        self.r("acceptname")
     }
-    fn put_text(&mut self, which: u32, text: &[u8], _sim_world: &mut ee_sim::World) -> u32 {
-        let text = String::from_utf8(text.to_vec()).unwrap();
-        match which {
-            EE_SCREENS_TEXT_CB_CIVILIZATION_NAME => {
-                self.out.push(format!("  setcivilizationname '{text}'"));
-                0
-            }
-            EE_SCREENS_TEXT_CB_SET_NAME => {
-                let r = self.results[9];
-                self.out.push(format!("  setname '{text}' -> {r}"));
-                r as u32
-            }
-            EE_SCREENS_TEXT_CB_LOAD => {
-                let r = self.results[8];
-                self.out.push(format!("  loadcivilization '{text}' -> {r}"));
-                r as u32
-            }
-            other => panic!("unexpected put {other:#x}"),
+    fn close(&mut self, apply: bool, _: &mut ee_sim::World) -> i32 {
+        self.called("close", &format!("close {}", apply as i32))
+    }
+    fn save_as(&mut self, _: &mut ee_sim::World) -> i32 {
+        self.r("saveas")
+    }
+    fn show_load(&mut self, _: &mut ee_sim::World) -> i32 {
+        self.r("showload")
+    }
+    fn show_save(&mut self, _: &mut ee_sim::World) -> i32 {
+        self.r("showsave")
+    }
+    fn selected_file(&mut self, dialog: FileDialog) -> Result<Vec<u8>, NoFile> {
+        let (k, name) = match dialog {
+            FileDialog::Load => (0, "load"),
+            FileDialog::Save => (1, "save"),
+        };
+        let found = self.lists[k] as i32;
+        self.out.push(match dialog {
+            FileDialog::Load => format!("  loadfilelist -> {found}"),
+            FileDialog::Save => format!("  controlbyid {} 420 -> {found}", self.form),
+        });
+        if !self.lists[k] {
+            return Err(NoFile::NoList);
         }
+        self.out.push(format!("  currentselection {name} -> {}", self.selected[k] as i32));
+        if self.selected[k] {
+            Ok(self.files[k].clone().into_bytes())
+        } else {
+            Err(NoFile::NoSelection)
+        }
+    }
+    fn set_name_from_civilization(&mut self) -> i32 {
+        let civ = self.civ.clone().unwrap();
+        self.out.push(format!("  civname '{civ}'"));
+        self.set_name(civ.as_bytes())
+    }
+    fn close_form(&mut self) -> i32 {
+        self.r("closeform")
+    }
+    fn is_unchanged(&mut self, _: &ee_sim::World) -> bool {
+        self.out.push(format!("  unchanged -> {}", self.unchanged as i32));
+        self.unchanged
+    }
+    fn save_name_selected(&mut self) -> i32 {
+        self.r("savenameselected")
+    }
+    fn can_change(&mut self, _: &ee_sim::World) -> bool {
+        self.out.push(format!("  canchange -> {}", self.can_change as i32));
+        self.can_change
+    }
+    fn reset_selection(&mut self, list: UpgradeList) -> i32 {
+        let name = match list {
+            UpgradeList::Available => "resetavailable",
+            UpgradeList::Bought => "resetbought",
+        };
+        self.called(name, &format!("{name} {}", self.form))
+    }
+    fn is_locked(&mut self) -> bool {
+        self.locked
+    }
+    fn buy(&mut self, _: &ee_sim::World) -> i32 {
+        self.called("buy", "buy 0")
+    }
+    fn return_upgrade(&mut self, _: &ee_sim::World) -> i32 {
+        self.r("return")
+    }
+    fn points_left(&mut self) -> u32 {
+        self.points
+    }
+    fn ask_accept(&mut self) -> i32 {
+        self.called("askaccept", &format!("askaccept {}", self.form))
+    }
+    fn accept_changes(&mut self, _: &mut ee_sim::World) {
+        self.out.push("  acceptchanges null".into());
+    }
+    fn ask_delete(&mut self) -> i32 {
+        self.called("askdelete", &format!("askdelete {} {}", self.form, self.entity as i32))
+    }
+    fn clean_up(&mut self) {
+        self.civ = None;
+    }
+    fn show_button(&mut self, button: BuilderButton, shown: bool) {
+        // the driver's controls are the form table's indexes
+        let (control, slot) = match button {
+            BuilderButton::Load => (2, 0),
+            BuilderButton::Save => (15, 1),
+            BuilderButton::Exit => (16, 2),
+            BuilderButton::Accept => (17, 3),
+        };
+        self.out.push(format!("  mode {control} {}", shown as u32));
+        self.modes[slot] = shown as u32;
+    }
+    fn hide_points(&mut self) {
+        self.r("hidepoints");
+    }
+    fn set_civilization_name(&mut self, name: &[u8]) {
+        self.out.push(format!("  setcivilizationname '{}'", str::from_utf8(name).unwrap()));
+    }
+    fn set_name(&mut self, name: &[u8]) -> i32 {
+        self.called("setname", &format!("setname '{}'", str::from_utf8(name).unwrap()))
+    }
+    fn load_civilization(&mut self, file: &[u8], _: &mut ee_sim::World) -> i32 {
+        self.called("loadcivilization", &format!("loadcivilization '{}'", str::from_utf8(file).unwrap()))
     }
 }
 

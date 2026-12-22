@@ -280,8 +280,8 @@ pub(crate) enum RetirePlayer {
     Delete,
     Kills(Vec<u32>),
     Centers {
-        remaining: std::vec::IntoIter<Box<crate::cp::lists::CpCenter>>,
-        current: Option<Box<crate::cp::lists::CpCenter>>,
+        remaining: std::vec::IntoIter<crate::cp::lists::CpCenter>,
+        current: Option<crate::cp::lists::CpCenter>,
         index: usize,
     },
     Detach(Retirement),
@@ -1812,7 +1812,7 @@ mod tests {
             let cp = player.computer_mut().unwrap();
             cp.fields.mActive = i != 2;
             cp.objects.strategy = Some(Default::default());
-            let handle = CpHandle(player.as_handle());
+            let handle = CpHandle(world.name_player(&mut player));
             world.set_player(PlayerId::new(i).unwrap(), player);
             handles.push((handle, handle.ensure_units(&mut world)));
         }

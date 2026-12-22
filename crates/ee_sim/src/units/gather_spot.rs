@@ -1,6 +1,7 @@
 //! The gather goal's spot search, tile ordering and accessibility test
 //! (EEGatherFindSpot, EEGatherTileFarther, EEGatherAccessible).
 
+use crate::ids::UnitClassHandle;
 use crate::units::msvc_sort::sort_by;
 
 /// `kAITile*` (ee/EEAIKindIDs.h)
@@ -70,7 +71,7 @@ pub fn terrain_flags(
 /// Everything needed to try a placement after releasing the map.
 pub struct Placement {
     pub tile: [i32; 2],
-    pub class: u64,
+    pub class: Option<UnitClassHandle>,
     pub height: f32,
 }
 
@@ -271,7 +272,11 @@ mod game {
     }
 
     /// Class, optional unit-specific terrain mask and gate set share one owner.
-    pub(crate) fn class_terrain_flags_in(world: &crate::World, class: u64, unit: u64) -> [bool; 17] {
+    pub(crate) fn class_terrain_flags_in(
+        world: &crate::World,
+        class: Option<UnitClassHandle>,
+        unit: u64,
+    ) -> [bool; 17] {
         let site =
             (crate::units::unit_queries::UnitQueries { class, unit }).resolve(world).dispatch().expect("a live class");
         let stats = site.unit.and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)));
@@ -293,7 +298,7 @@ mod game {
         use crate::units::{host_fwd, kinds, ucn_noted, unit_queries::UnitQueries};
         // Resolve the citizen class for the UCBD note only if the route
         // passes both checks. The gather-point search can re-enter.
-        let class = (UnitQueries { unit, class: 0 }).inspect_target_for(
+        let class = (UnitQueries { unit, class: None }).inspect_target_for(
             owner,
             |actor| {
                 let world = actor.world;
@@ -306,11 +311,7 @@ mod game {
                 {
                     return None;
                 }
-                Some(host_fwd::class_of_kind_in(
-                    world,
-                    class.map_or(0, |c| c.handle()),
-                    kinds::EE_CLASS_KIND_BASIC_CITIZEN,
-                ))
+                Some(host_fwd::class_of_kind_in(world, class.map(|c| c.handle()), kinds::EE_CLASS_KIND_BASIC_CITIZEN))
             },
             sim_world,
         );

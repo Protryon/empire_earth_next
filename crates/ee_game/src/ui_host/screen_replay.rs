@@ -19,7 +19,9 @@ fn replay_chat_keys(c: &mut crate::ui_host::game_cpp::Fake, form: usize, a: u32)
     c.hot_key_set_key(key, KEY_RETURN);
     c.hot_key_set_just_pressed(key, event);
     c.chat_set_enter_trigger(form, event);
-    c.event_dereference(event);
+    if let Some(event) = event {
+        c.event_dereference(event);
+    }
     c.form_add_hot_key(form, key);
     c.hot_key_delete(key);
 }
@@ -287,10 +289,6 @@ pub(crate) fn call(
             pause(c);
             0
         }
-        EE_SCREENS_GAME_MIP_FILTER => {
-            mip_filter(c, a);
-            0
-        }
         EE_SCREENS_GAME_TEXTURE_RESOLUTION => {
             texture_resolution(c, a as i32);
             0
@@ -306,8 +304,9 @@ pub(crate) fn call(
             0
         }
         EE_SCREENS_GAME_DELETE_EDITOR => {
-            let manager = c.tp_ui_manager();
-            c.rc_delete_editor(manager, sim_world);
+            if let Some(manager) = c.tp_ui_manager() {
+                c.rc_delete_editor(manager, sim_world);
+            }
             0
         }
         EE_SCREENS_GAME_CREATE_EDITOR => {
@@ -482,7 +481,10 @@ mod tests {
         f.answer("tp_ui_manager", &[0x40, 0x40]);
         call(&mut f, 0x10, EE_SCREENS_GAME_CREATE_EDITOR, 0, 0, 0, 0, sim_world, crate::sim_world::cell());
         call(&mut f, 0, EE_SCREENS_GAME_START_EDITOR, 0, 0, 0, 0, sim_world, crate::sim_world::cell());
-        assert_eq!(f.calls(), "tp_ui_manager()\nrc_create_editor(64)\ntp_ui_manager()\nrc_start_editor(64)");
+        assert_eq!(
+            f.calls(),
+            "tp_ui_manager()\nrc_create_editor(ManagerKey(64))\ntp_ui_manager()\nrc_start_editor(ManagerKey(64))"
+        );
         let mut f = Fake::default();
         f.answer("rc_display_rasterizers", &[2, 2]).answer("rc_display_screens", &[3]);
         assert_eq!(run(&mut f, EE_SCREENS_GAME_SCREEN_COUNT, 1, 0, 0, sim_world), Some(3));
@@ -500,7 +502,6 @@ mod tests {
             EE_SCREENS_GAME_MOUSE_SENSITIVITY,
             EE_SCREENS_GAME_LEFT_HANDED,
             EE_SCREENS_GAME_PAUSE,
-            EE_SCREENS_GAME_MIP_FILTER,
             EE_SCREENS_GAME_TEXTURE_RESOLUTION,
             EE_SCREENS_GAME_AMBIENT,
             EE_SCREENS_GAME_SAVE,

@@ -2,7 +2,7 @@
 //! checksum of a directory's files (EEGetFileChecksum), the network's start and the game version's checksum suffix
 //! (EEInitializeNetwork), and the command line's commands (EEParseCommandLine: hostgame, joinbyip, update_saved_games,
 //! loadgame, balancer; the client and the main menu without one). Each C++ call or member is a case of Empire
-//! Earth.cpp's `EEStartupOp` ([`super::EeGameCpp`]); the C++ functions forward here.
+//! Earth.cpp's `EEStartupOp`; the C++ functions forward here.
 //!
 //! The checksum runs at every start (EE-SIM too: the oracle starts the network); the command line's no-command path
 //! at every game's start (the tour, gates.sh); its commands only from a command line no gate passes.
@@ -78,7 +78,7 @@ pub(crate) fn directory_checksum(mut directory: FsFileMut<'_>, pattern: &CStr) -
     let excluded = entry_excluded_name();
     let mut files = Vec::new();
     loop {
-        let name = found.0.file.as_cstr().to_bytes();
+        let name = found.0.file.bytes();
         if ee_base::plat_core::utf8::compare_folded(name, excluded.as_bytes()) != 0 {
             files.push(TempSpec::clone_from(&found.0));
         }
@@ -543,9 +543,8 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
             let _ = enter_data_root();
             crate::cp_engine::load_manifest(&session.shared.log);
             session.ai.configure_modules(crate::cp_engine::lua_modules());
-            let empty = ee_base::ustring::UString::with_capacity(0);
             let (mut volume, mut directory) = (startup_path(false), startup_path(true));
-            ee_base::fs::spec::ee_fs_initialize(&empty, &mut volume, &mut directory);
+            ee_base::fs::spec::ee_fs_initialize(b"", &mut volume, &mut directory);
             ee_base::ustring::set_startup_path(false, volume);
             ee_base::ustring::set_startup_path(true, directory);
             super::preferences::init_defaults();

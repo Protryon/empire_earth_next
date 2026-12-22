@@ -10,7 +10,6 @@
 
 use crate::netmsg::engine::{EE_NETMSG_ENGINE_BASE, ENGINE_CLASSES, ENGINE_TYPES};
 use crate::netmsg::schema::{Field, Kind, MsgClass};
-use std::ffi::c_char;
 
 /// `GetCountsTowardsPlayerInputThrottle` answers true (the base's answer; 20 types say no).
 pub const EE_NETMSG_NE_THROTTLE: u8 = 1;
@@ -39,8 +38,8 @@ pub struct EeNetMsgNeType {
     pub response_type: u8,
     pub response_mine: u8,
     pub response_theirs: u8,
-    /// `GetMessageLabel`: a static C string
-    pub label: *const c_char,
+    /// `GetMessageLabel`
+    pub label: &'static str,
 }
 
 struct TypeInfo {
@@ -63,38 +62,38 @@ const fn info(message_type: u8, flags: u8, label: &'static str) -> TypeInfo {
 
 /// The engine types: the original classes' overrides (`NEMessage.h`), in `ENGINE_TYPES`' order.
 static TYPE_INFO: [TypeInfo; 28] = [
-    info(0x20, T, "Add Player\0"),
-    info(0x21, 0, "Add Player Response\0"),
-    info(0x22, T, "Client Connection Request\0"),
-    info(0x23, 0, "Client Connection Request Response\0"),
-    info(0x24, T, "Client Disconnection Notification\0"),
-    info(0x25, 0, "Client Disconnection Notification Response\0"),
+    info(0x20, T, "Add Player"),
+    info(0x21, 0, "Add Player Response"),
+    info(0x22, T, "Client Connection Request"),
+    info(0x23, 0, "Client Connection Request Response"),
+    info(0x24, T, "Client Disconnection Notification"),
+    info(0x25, 0, "Client Disconnection Notification Response"),
     // the communications tick: its response is the tick response whose servers' tick is this tick
-    TypeInfo { response: (0x27, 0, 1), ..info(0x26, 0, "Communications Tick\0") },
-    info(0x27, 0, "Communications Tick Response\0"),
+    TypeInfo { response: (0x27, 0, 1), ..info(0x26, 0, "Communications Tick") },
+    info(0x27, 0, "Communications Tick Response"),
     // the physics tick's rate is never on the wire: only the local physics thread reads it
-    TypeInfo { local: &[Field::new("mPhysicsTicksPerSecond", Kind::U8)], ..info(0x28, 0, "Physics Tick\0") },
-    info(0x29, 0, "Player Connection Check\0"),
-    info(0x2a, 0, "Player Connection Check Response\0"),
-    info(0x2b, EE_NETMSG_NE_PAUSED, "Remove Player\0"),
-    info(0x2d, 0, "Start Game\0"),
-    info(0x2e, 0, "Start Game Response\0"),
-    info(0x2f, T, "Stop Game\0"),
-    info(0x30, 0, "Stop Game Response\0"),
-    info(0x31, 0, "World Database Checksum\0"),
-    info(0x32, T, "World Database Checksum Response\0"),
+    TypeInfo { local: &[Field::new("mPhysicsTicksPerSecond", Kind::U8)], ..info(0x28, 0, "Physics Tick") },
+    info(0x29, 0, "Player Connection Check"),
+    info(0x2a, 0, "Player Connection Check Response"),
+    info(0x2b, EE_NETMSG_NE_PAUSED, "Remove Player"),
+    info(0x2d, 0, "Start Game"),
+    info(0x2e, 0, "Start Game Response"),
+    info(0x2f, T, "Stop Game"),
+    info(0x30, 0, "Stop Game Response"),
+    info(0x31, 0, "World Database Checksum"),
+    info(0x32, T, "World Database Checksum Response"),
     // pause and unpause: their unique id first, the send-to-all-and-wait id second; answered by the response with
     // the same unique id
-    TypeInfo { s2aw_field: 1, response: (0x34, 0, 0), ..info(0x33, T, "Pause Game\0") },
-    info(0x34, 0, "Pause Game Response\0"),
-    TypeInfo { s2aw_field: 1, response: (0x36, 0, 0), ..info(0x35, T, "Un-Pause Game\0") },
-    info(0x36, 0, "Un-Pause Game Response\0"),
-    info(0x37, 0, "Client Reconnection Request\0"),
-    info(0x38, 0, "Client Reconnection Request Response\0"),
-    info(0x39, T, "Client Request Pause\0"),
-    info(0x3a, 0, "Server Is Alive\0"),
-    info(0x3b, 0, "Xfer Message\0"),
-    info(0x3c, 0, "Xfer Status\0"),
+    TypeInfo { s2aw_field: 1, response: (0x34, 0, 0), ..info(0x33, T, "Pause Game") },
+    info(0x34, 0, "Pause Game Response"),
+    TypeInfo { s2aw_field: 1, response: (0x36, 0, 0), ..info(0x35, T, "Un-Pause Game") },
+    info(0x36, 0, "Un-Pause Game Response"),
+    info(0x37, 0, "Client Reconnection Request"),
+    info(0x38, 0, "Client Reconnection Request Response"),
+    info(0x39, T, "Client Request Pause"),
+    info(0x3a, 0, "Server Is Alive"),
+    info(0x3b, 0, "Xfer Message"),
+    info(0x3c, 0, "Xfer Status"),
 ];
 
 fn find(message_type: u8) -> Option<(&'static MsgClass, u32, &'static TypeInfo)> {
@@ -129,7 +128,7 @@ pub fn type_info(message_type: u8) -> EeNetMsgNeType {
             response_type: 0,
             response_mine: 0,
             response_theirs: 0,
-            label: c"".as_ptr(),
+            label: "",
         };
     };
     EeNetMsgNeType {
@@ -142,7 +141,7 @@ pub fn type_info(message_type: u8) -> EeNetMsgNeType {
         response_type: info.response.0,
         response_mine: info.response.1,
         response_theirs: info.response.2,
-        label: info.label.as_ptr().cast::<c_char>(),
+        label: info.label,
     }
 }
 
@@ -228,7 +227,7 @@ mod tests {
     use super::*;
 
     fn label(t: u8) -> &'static str {
-        find(t).map_or("", |(_, _, info)| info.label.trim_end_matches('\0'))
+        find(t).map_or("", |(_, _, info)| info.label)
     }
 
     #[test]

@@ -67,7 +67,7 @@ impl PlayerHost for World {
     fn class(&mut self, t: i64) -> Option<Class> {
         let c = self.classes.iter().find(|c| c.0 == t)?;
         Some(Class {
-            handle: t as u64,
+            handle: crate::ids::UnitClassHandle::from_u64(t as u64),
             tech: c.1,
             weight: c.2,
             population: c.3,
@@ -668,7 +668,7 @@ fn improvement_progress_reads_the_current_queue_and_upgrade() {
 #[test]
 fn only_purchase_compares_wrapped_improvement_points_as_unsigned() {
     let offer = Offer {
-        class: 17,
+        class: crate::ids::UnitClassHandle::fixture(17),
         tech: 1,
         level: 1,
         points: i32::MAX,
@@ -708,7 +708,7 @@ fn granting_technology_rechecks_construction_after_enabling_the_original_class()
     unit.unit.mComplexUnit = Some(key);
     unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     unit.complex.mIsBuilt = false;
-    let source = crate::units::unit_queries::UnitQueries { unit: handle, class: 0 };
+    let source = crate::units::unit_queries::UnitQueries { unit: handle, class: None };
     let mut grant = UnitGrant::Begin;
     assert!(matches!(grant.next(source.resolve(&world), player), Some((_, GrantAction::Enable(1025)))));
     let unit = world.units_mut().get_mut(key).unwrap();
@@ -727,7 +727,7 @@ fn installed_grants_wait_for_admission_and_respect_empty_publication() {
     let mut p = Box::new(crate::world::Player::new());
     p.rts.mPlayerID = u32::from(slot.raw());
     p.objects.mTechnologies = Some(world.tech_mut().create_player_tree());
-    let player = p.as_handle();
+    let player = world.name_player(&mut p);
     world.set_player(slot, p);
     let mut class = crate::world::UnitClass::new();
     class.fields.mTechnology = 1025;
@@ -740,7 +740,7 @@ fn installed_grants_wait_for_admission_and_respect_empty_publication() {
     unit.unit.mComplexUnit = Some(key);
     unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     unit.complex.mIsBuilt = true;
-    let source = crate::units::unit_queries::UnitQueries { unit: handle, class: 0 };
+    let source = crate::units::unit_queries::UnitQueries { unit: handle, class: None };
     let research = |w: &crate::World| {
         let mut grant = UnitGrant::Begin;
         assert!(matches!(grant.next(source.resolve(w), player), Some((_, GrantAction::Enable(1025)))));

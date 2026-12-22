@@ -22,10 +22,18 @@ mod stubs {
     pub(crate) fn has_tile_node(_: P, _: &ee_sim::World) -> bool {
         unreachable!("no C++ in the tests")
     }
-    pub(crate) fn pw_gather_goal(_: &dyn ee_sim::world::game_hooks::GameWorld, _: P, _: &ee_sim::World) -> P {
+    pub(crate) fn pw_gather_goal(
+        _: &dyn ee_sim::world::game_hooks::GameWorld,
+        _: Option<ee_sim::ids::GoalId>,
+        _: &ee_sim::World,
+    ) -> Option<ee_sim::ids::GoalId> {
         unreachable!("no C++ in the tests")
     }
-    pub(crate) fn pw_gather_units(_: &dyn ee_sim::world::game_hooks::GameWorld, _: P, _: &ee_sim::World) -> (P, P) {
+    pub(crate) fn pw_gather_units(
+        _: &dyn ee_sim::world::game_hooks::GameWorld,
+        _: ee_sim::ids::GoalId,
+        _: &ee_sim::World,
+    ) -> (P, P) {
         unreachable!("no C++ in the tests")
     }
     pub(crate) fn cx_num_goal_queues(_: P, _: &ee_sim::World) -> usize {
@@ -37,19 +45,19 @@ mod stubs {
     pub(crate) fn cx_set_velocity(_: P, _: f32, _: &mut ee_sim::World) {
         unreachable!("no C++ in the tests")
     }
-    pub(crate) fn sound_object_get(_: u32) -> P {
+    pub(crate) fn sound_object_get(_: u32) -> ee_sim::world::unit_class_fields::SoundObjectHandle {
         unreachable!("no C++ in the tests")
     }
-    pub(crate) fn so_play_node(_: P, _: [f32; 3]) -> P {
+    pub(crate) fn so_play_node(_: ee_sim::world::unit_class_fields::SoundObjectHandle, _: [f32; 3]) -> P {
         unreachable!("no C++ in the tests")
     }
-    pub(crate) fn so_play(_: P, _: [f32; 3]) -> Option<u32> {
+    pub(crate) fn so_play(_: ee_sim::world::unit_class_fields::SoundObjectHandle, _: [f32; 3]) -> Option<u32> {
         unreachable!("no C++ in the tests")
     }
-    pub(crate) fn so_play_once(_: P, _: [f32; 3]) -> Option<u32> {
+    pub(crate) fn so_play_once(_: ee_sim::world::unit_class_fields::SoundObjectHandle, _: [f32; 3]) -> Option<u32> {
         unreachable!("no C++ in the tests")
     }
-    pub(crate) fn sound_unload_sample(_: P) {
+    pub(crate) fn sound_unload_sample(_: ee_sim::world::unit_class_fields::SoundObjectHandle) {
         unreachable!("no C++ in the tests")
     }
     pub(crate) fn sound_stop(_: P) {
@@ -58,7 +66,7 @@ mod stubs {
     pub(crate) fn so_set_params(_: P, _: [f32; 3]) {
         unreachable!("no C++ in the tests")
     }
-    pub(crate) fn so_volume(_: P) -> f32 {
+    pub(crate) fn so_volume(_: ee_sim::world::unit_class_fields::SoundObjectHandle) -> f32 {
         unreachable!("no C++ in the tests")
     }
 }
@@ -66,6 +74,7 @@ mod stubs {
 #[cfg(not(test))]
 mod imp {
     use ee_base::math::types::Ge3DPoint;
+    use ee_sim::world::unit_class_fields::SoundObjectHandle;
 
     use super::super::records as rec;
     use super::super::{map, P};
@@ -144,23 +153,19 @@ mod imp {
     /// `EEGatherGoalCast(goal)`: the goal when it is a gather goal (`kGoalGather`), else 0.
     pub(crate) fn pw_gather_goal(
         _owner: &dyn ee_sim::world::game_hooks::GameWorld,
-        goal: P,
+        goal: Option<ee_sim::ids::GoalId>,
         sim_world: &ee_sim::World,
-    ) -> P {
-        if goal != 0 && crate::gamecpp::goal_kind(goal, sim_world) == 6 {
-            goal
-        } else {
-            0
-        }
+    ) -> Option<ee_sim::ids::GoalId> {
+        goal.filter(|&goal| crate::gamecpp::goal_kind(goal, sim_world) == 6)
     }
 
     /// A gather goal's resource and storage (`GetGatherResource()`, `GetGatherStorage()`).
     pub(crate) fn pw_gather_units(
         _owner: &dyn ee_sim::world::game_hooks::GameWorld,
-        goal: P,
+        goal: ee_sim::ids::GoalId,
         sim_world: &ee_sim::World,
     ) -> (P, P) {
-        let (resource, storage) = ee_sim::units::goal_obj::gather_units_in(sim_world, goal as u64);
+        let (resource, storage) = ee_sim::units::goal_obj::gather_units_in(sim_world, goal);
         (resource as P, storage as P)
     }
 
@@ -170,7 +175,7 @@ mod imp {
             p,
             |unit| {
                 if unit.rts.mObjectKind.mValue == ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT {
-                    unit.goal_queues().len()
+                    unit.goal_queue_count()
                 } else {
                     0
                 }
@@ -192,27 +197,27 @@ mod imp {
         });
         rec::with_unit_mut(p, |rec| ee_sim::units::cu_inline::set_velocity(&mut rec.complex, bc, velocity), sim_world);
     }
-    pub(crate) fn sound_object_get(index: u32) -> P {
+    pub(crate) fn sound_object_get(index: u32) -> SoundObjectHandle {
         crate::preload_media::sound_get(index)
     }
-    pub(crate) fn so_play_node(p: P, [volume, pan, pitch]: [f32; 3]) -> P {
-        let Some(row) = crate::preload_media::sound_obj(p) else { return 0 };
+    pub(crate) fn so_play_node(sound: SoundObjectHandle, [volume, pan, pitch]: [f32; 3]) -> P {
+        let Some(row) = crate::preload_media::sound_obj(sound) else { return 0 };
         sound_manager()
             .and_then(|m| m.play_node(row.sample(), volume, pan, pitch, row.fields().mLooping))
             .map_or(0, |n| n.0 as P)
     }
-    fn play_sample(p: P, [volume, pan, pitch]: [f32; 3], once: bool) -> Option<u32> {
-        let row = crate::preload_media::sound_obj(p)?;
+    fn play_sample(sound: SoundObjectHandle, [volume, pan, pitch]: [f32; 3], once: bool) -> Option<u32> {
+        let row = crate::preload_media::sound_obj(sound)?;
         sound_manager()?.play(row.sample(), volume, pan, pitch, !once && row.fields().mLooping)
     }
-    pub(crate) fn so_play(p: P, params: [f32; 3]) -> Option<u32> {
-        play_sample(p, params, false)
+    pub(crate) fn so_play(sound: SoundObjectHandle, params: [f32; 3]) -> Option<u32> {
+        play_sample(sound, params, false)
     }
-    pub(crate) fn so_play_once(p: P, params: [f32; 3]) -> Option<u32> {
-        play_sample(p, params, true)
+    pub(crate) fn so_play_once(sound: SoundObjectHandle, params: [f32; 3]) -> Option<u32> {
+        play_sample(sound, params, true)
     }
-    pub(crate) fn sound_unload_sample(p: P) {
-        if let Some(row) = crate::preload_media::sound_obj(p) {
+    pub(crate) fn sound_unload_sample(sound: SoundObjectHandle) {
+        if let Some(row) = crate::preload_media::sound_obj(sound) {
             if let Some(m) = sound_manager() {
                 let _ = m.unload(row.sample());
             }
@@ -228,7 +233,7 @@ mod imp {
             let _ = m.node_set_parameters(n, volume, pan, pitch);
         }
     }
-    pub(crate) fn so_volume(p: P) -> f32 {
-        crate::preload_media::sound_fields(p).mVolume
+    pub(crate) fn so_volume(sound: SoundObjectHandle) -> f32 {
+        crate::preload_media::sound_fields(sound).mVolume
     }
 }

@@ -25,6 +25,33 @@ helped the first three towns. Across the ten verification
 maps it improved food deliveries and left the army smaller
 in six games. The default keeps the original batch limit
 and waits for paid training to finish before a fresh batch.
+The [first delivery study](CLASSIC_FIRST_DELIVERY.md)
+tracks training sites, cover along the way and what new
+workers did before their first deposit.
+
+The [tree assignment tests](CLASSIC_TREE_CREWS.md)
+show why both sides of the benchmark matter. Sending
+woodcutters to a different stand saved 653 land workers
+across the original 16 starts but cost 198 more against
+job-based Classic on the next 16. The [defense tests](CLASSIC_RESERVE_DEFENSE.md#sixteen-new-maps)
+try spending some of the age reserve on four soldiers when
+an enemy reaches an empty town. The win count stayed level
+and one town lost 106 more workers before their first load.
+The [miner histories](CLASSIC_MINE_TRANSFERS.md) show when
+citizens were pulled off metal to cut more wood and which
+withdrawal orders they received afterward.
+The [recruits under attack](CLASSIC_RECRUITS_UNDER_FIRE.md)
+study follows the same town to the first sighting of a raider.
+On 549, 96 of 98 recruits linked to a withdrawal before contact
+were already within estimated weapon range at the order.
+On [16 more maps](CLASSIC_RECRUITS_UNDER_FIRE.md#sixteen-fresh-games-with-the-evacuation-radius),
+offering a nearby tree when the ordinary walk crossed
+a recent fight got 13 of the first 22 workers to return
+wood before reassignment, up from seven. On 567 the
+two cutters fared better but their town lost 26 more
+citizens in combat in five minutes. The [short replays](CLASSIC_RECRUITS_UNDER_FIRE.md#keeping-the-new-trees-inside-town)
+test whether to restrict these assignments to the home
+area and separate fishing losses from land casualties.
 
 The [supply trace](CLASSIC_SUPPLY.md) compares the resource plan
 with actual jobs and shows which fields and mines were available.
@@ -260,15 +287,24 @@ The [territory tests](CLASSIC_TERRITORY.md) compare long repair trips,
 temporary cover at mines, orders to gather wood after a withdrawal,
 and changes to evacuation routes.
 
-1. **Mine staffing.** The arrival cap alone failed. Follow the next
-   assignment of the displaced worker. Compare a productive local
-   alternative with travel and waiting at the original site.
+1. **Mine staffing.** The arrival cap alone failed. On 518
+   [keeping a miner at work](CLASSIC_MINE_TRANSFERS.md#following-the-original-workers)
+   earned an extra 19 iron. He then appeared in 23 group
+   move orders before he died. Check what happens to the
+   workers who have to replace him as well as what the
+   original crew delivered.
 2. **Replacing losses.** On [518](CLASSIC_WORKER_ARRIVALS.md#choosing-the-training-building)
    avoiding exposed centers cut first-minute deaths from 53 to
    four. On 514 none of the 51 replacements delivered anything.
-   Check how much cover lasts through training and the walk
-   from the exit to the first job. Keep recording the time to
-   first delivery and losses among workers already in the field.
+   [Tracking their positions](CLASSIC_FIRST_DELIVERY.md#following-the-walk)
+   separated immediate exposure at a training site from
+   losing cover on the walk. On 506 the latter affected 24
+   of 46 losses before delivery. Compare the first job
+   and the army response on those routes. On 549 the
+   [four extra defenders](CLASSIC_RESERVE_DEFENSE.md#sixteen-new-maps)
+   changed the losses among new recruits long after the
+   soldiers were ordered. Keep counting losses among
+   workers already in the field.
 3. **When to return to a raided resource.** Track each attack, the
    nearby military response, tower coverage and deliveries between
    attacks. After a loss, give replacements safe work until the patch

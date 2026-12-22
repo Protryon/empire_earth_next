@@ -1,119 +1,33 @@
-//! status_button_calls.rs over the recording fake: each op's and member's C++ calls, in the C++ order.
+//! status_button_calls.rs over the recording fake: the calls in the original's order.
 
 use super::*;
 use crate::ui_host::game_cpp::Fake;
 
 #[test]
-fn unload_uses_the_selected_transport() {
-    let sim_world = &mut ee_sim::World::new();
+fn a_string_goes_into_the_chat() {
     let mut f = Fake::default();
-    call(
-        &mut f,
-        &mut FormCallHead::new(&crate::sim_world::WorldScope::read()),
-        EE_SCREENS_SB_OP_SEND,
-        EE_SCREENS_SB_SEND_UNLOAD,
-        0,
-        0,
-        sim_world,
-    );
-    assert_eq!(f.calls(), "sbt_send_unload(form)");
-}
-
-#[test]
-fn the_texts() {
-    let sim_world = &mut ee_sim::World::new();
-    let mut f = Fake::default();
-    call(
-        &mut f,
-        &mut FormCallHead::new(&crate::sim_world::WorldScope::read()),
-        EE_SCREENS_SB_OP_CHAT_STRING,
-        33,
-        0,
-        0,
-        sim_world,
-    );
+    chat_string(&mut f, 33);
     assert_eq!(f.calls(), "sbt_string_clear()\nsbt_string_load(33)\nsbt_chat_add_string()");
-    let mut f = Fake::default();
-    f.answer("sbt_text_length", &[2]);
-    assert_eq!(
-        call(
-            &mut f,
-            &mut FormCallHead::new(&crate::sim_world::WorldScope::read()),
-            EE_SCREENS_SB_OP_HELP_TEXT,
-            EE_SCREENS_SB_TEXT_STRING,
-            33,
-            0,
-            sim_world
-        ),
-        2
-    );
-    assert_eq!(f.calls(), "sbt_text_string(form, 33)\nsbt_text_length(form)");
 }
 
 #[test]
 fn the_units() {
-    let sim_world = &mut ee_sim::World::new();
+    let world = &World::new();
     let mut f = Fake::default();
     f.answer("sbt_unit", &[0, 5]).answer("sbt_unit_is_priest", &[1]);
-    assert_eq!(
-        call(
-            &mut f,
-            &mut FormCallHead::new(&crate::sim_world::WorldScope::read()),
-            EE_SCREENS_SB_OP_UNIT_PRIEST,
-            2,
-            0,
-            0,
-            sim_world
-        ),
-        0
-    );
-    assert_eq!(
-        call(
-            &mut f,
-            &mut FormCallHead::new(&crate::sim_world::WorldScope::read()),
-            EE_SCREENS_SB_OP_UNIT_PRIEST,
-            2,
-            0,
-            0,
-            sim_world
-        ),
-        1
-    );
+    assert!(!is_priest(&mut f, 2, world));
+    assert!(is_priest(&mut f, 2, world));
     let mut f = Fake::default();
     f.answer("sbt_class_is_land_building", &[1, 1]).answer("sbt_class_naval_building", &[1, 0]);
-    assert_eq!(
-        call(
-            &mut f,
-            &mut FormCallHead::new(&crate::sim_world::WorldScope::read()),
-            EE_SCREENS_SB_OP_CLASS_LAND_BUILDING,
-            1,
-            0,
-            0,
-            sim_world
-        ),
-        0
-    );
-    assert_eq!(
-        call(
-            &mut f,
-            &mut FormCallHead::new(&crate::sim_world::WorldScope::read()),
-            EE_SCREENS_SB_OP_CLASS_LAND_BUILDING,
-            1,
-            0,
-            0,
-            sim_world
-        ),
-        1
-    );
+    let scope = crate::sim_world::WorldScope::read();
+    let form = FormCallHead::new(&scope);
+    assert!(!class_is_land_building(&mut f, &form, 1, world));
+    assert!(class_is_land_building(&mut f, &form, 1, world));
+}
+
+#[test]
+fn the_main_panel_refills() {
     let mut f = Fake::default();
-    call(
-        &mut f,
-        &mut FormCallHead::new(&crate::sim_world::WorldScope::read()),
-        EE_SCREENS_SB_OP_MAIN_GROUP,
-        0,
-        0,
-        0,
-        sim_world,
-    );
+    refill_main_group(&mut f, true);
     assert_eq!(f.calls(), "sbt_main_group_l1c(1)\nsbt_main_group_reset()");
 }

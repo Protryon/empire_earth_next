@@ -117,7 +117,7 @@ pub fn filters_loaded() -> bool {
 /// (a leading `'!'` always passes and is not shown).
 pub fn debug_out(text: &[u8]) {
     let (volume, directory) = (crate::ustring::startup_path(false), crate::ustring::startup_path(true));
-    if !filters_loaded() && volume.length() != 0 && directory.length() != 0 {
+    if !filters_loaded() && !volume.is_empty() && !directory.is_empty() {
         let found = crate::fs::spec::read_text_file(&volume, &directory, b"Filter.txt");
         filters().load(found.as_deref());
     }

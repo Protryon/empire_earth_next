@@ -122,6 +122,10 @@ impl QHost for Replay {
     fn verify(&self, unit: u32, line: u32) {
         self.num(format!("1 {unit} {line}"));
     }
+    /// (the record was made when these were verifications)
+    fn record_cut_short(&self, line: u32) {
+        self.verify(1, line);
+    }
     fn fpu_start(&self) {
         self.num("2".into());
     }
@@ -225,12 +229,12 @@ impl QHost for Replay {
         *value = v.parse().unwrap();
         fs::Error::check(r.parse().unwrap())
     }
-    fn file_read(&self, f: File, buf: &mut [u8]) -> fs::Result<()> {
+    fn file_read(&self, f: File, buf: &mut [u8]) -> fs::Result<usize> {
         let answer = self.op(format!("25 f{f} {}", buf.len()));
         let (r, bytes) = answer.split_once(' ').unwrap();
         let bytes = unhex(bytes);
         buf[..bytes.len()].copy_from_slice(&bytes);
-        fs::Error::check(r.parse().unwrap())
+        fs::Error::check(r.parse().unwrap()).map(|()| bytes.len())
     }
 }
 
@@ -401,6 +405,9 @@ struct Log {
     clock: Mutex<u32>,
     /// The record-file answers in call order (Ok once none is left).
     files: Mutex<std::collections::VecDeque<fs::Result<()>>>,
+    /// The file being read, and the size of each read.
+    content: Mutex<Vec<u8>>,
+    reads: Mutex<Vec<usize>>,
 }
 
 #[derive(Clone, Default)]
@@ -459,7 +466,8 @@ impl QHost for Plain {
         buf.copy_from_slice(&[7, 8, 9]);
         3
     }
-    fn msg_from_bytes(&self, _data: Option<&[u8]>) -> Msg {
+    fn msg_from_bytes(&self, data: Option<&[u8]>) -> Msg {
+        self.log(format!("message {}", hex(data.unwrap())));
         0
     }
     fn deliver(&self, kind: u32, m: Msg) -> i32 {
@@ -483,11 +491,21 @@ impl QHost for Plain {
     fn file_write_u32(&self, _f: File, value: u32) -> fs::Result<()> {
         self.file(format!("write32 {value}"))
     }
-    fn file_read_u32(&self, _f: File, _value: &mut u32) -> fs::Result<()> {
-        fs::Error::check(1)
+    fn file_read_u32(&self, f: File, value: &mut u32) -> fs::Result<()> {
+        let mut bytes = [0; 4];
+        match self.file_read(f, &mut bytes) {
+            Ok(4) => *value = u32::from_le_bytes(bytes),
+            _ => return Err(fs::Error::EndOfFile),
+        }
+        Ok(())
     }
-    fn file_read(&self, _f: File, _buf: &mut [u8]) -> fs::Result<()> {
-        fs::Error::check(1)
+    fn file_read(&self, _f: File, buf: &mut [u8]) -> fs::Result<usize> {
+        self.0.reads.lock().unwrap().push(buf.len());
+        let mut content = self.0.content.lock().unwrap();
+        let read = buf.len().min(content.len());
+        buf[..read].copy_from_slice(&content[..read]);
+        content.drain(..read);
+        Ok(read)
     }
 }
 
@@ -541,6 +559,35 @@ fn a_record_is_time_size_message() {
         ]
     );
     assert_eq!(export_timestamped(&host, 7, 1), vec![1, 0, 0, 0, 3, 0, 0, 0, 7, 8, 9]);
+}
+
+/// A record cut short at any place ends the playback, as one that ends between two messages does.
+#[test]
+fn a_record_that_ends_early_ends_the_playback() {
+    let whole = [&[0; 4][..], &[0, 0, 0, 0, 3, 0, 0, 0, 7, 8, 9], &[0, 0, 0, 0, 2, 0, 0, 0, 5, 6]].concat();
+    for length in 0..=whole.len() {
+        let host = Plain::default();
+        *host.0.content.lock().unwrap() = whole[..length].to_vec();
+        let r = RecPlay::new(host.clone());
+        r.playback_mode_file(0, 4);
+        assert_eq!(r.playback_thread(), 0);
+        // a message whose size is there is passed on, whole or not
+        let messages = usize::from(length >= 12) + usize::from(length >= 23);
+        let ops = host.0.ops.lock().unwrap().clone();
+        assert_eq!(ops.iter().filter(|op| op.starts_with("message ")).count(), messages, "{length}: {ops:?}");
+        assert!(!ops.iter().any(|op| op.starts_with("verify")), "{length}: {ops:?}");
+    }
+}
+
+/// A size of 4 GiB is not believed: the file is read in pieces, and ends.
+#[test]
+fn a_records_size_is_read_in_pieces() {
+    let host = Plain::default();
+    *host.0.content.lock().unwrap() = [&[0; 8][..], &[0xff; 4], &[1; 70_000]].concat();
+    let r = RecPlay::new(host.clone());
+    r.playback_mode_file(0, 4);
+    assert_eq!(r.playback_thread(), 0);
+    assert_eq!(*host.0.reads.lock().unwrap(), [4, 4, 4, 1 << 16, 1 << 16, 4]);
 }
 
 #[test]

@@ -6,7 +6,7 @@
 
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
 
-use crate::ids::{GroupId, ScenarioElementId};
+use crate::ids::{GoalId, GroupId, ScenarioElementId};
 
 /// The run's values (`EESMEffectRun`'s second base): the calamity's point, the camera move's end and start, the task
 /// placement's point, the unit's transformation and the terrain's roll and pitch, the facing's transformation and
@@ -29,9 +29,9 @@ pub struct EeScenarioRunState {
     /// The calamity's class.
     pub mCalamity: u64,
     /// The load goal may be reused from the target unit.
-    pub mGoal: u64,
-    pub mGroupGoal: u64,
-    pub mUnitGoal: u64,
+    pub mGoal: Option<GoalId>,
+    pub mGroupGoal: Option<GoalId>,
+    pub mUnitGoal: Option<GoalId>,
     /// the run's Rust lists (allocated lazily on first use)
     lists: Option<Box<EeScenarioRunLists>>,
 }
@@ -78,9 +78,9 @@ impl Default for EeScenarioRunState {
             mCreateTransform: i,
             mGroup: None,
             mCalamity: 0,
-            mGoal: 0,
-            mGroupGoal: 0,
-            mUnitGoal: 0,
+            mGoal: None,
+            mGroupGoal: None,
+            mUnitGoal: None,
             lists: None,
         }
     }

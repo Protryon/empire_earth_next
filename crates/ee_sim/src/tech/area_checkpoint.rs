@@ -118,7 +118,7 @@ impl AreaCheckpoint {
                     if let Some(&slot) = slots.get(&handle) {
                         return Ok(slot);
                     }
-                    let record = records.effects.objects.get(&handle.raw()).ok_or(Error::InvalidReference)?;
+                    let record = records.effects.objects.get(&handle).ok_or(Error::InvalidReference)?;
                     let f = record.fields;
                     let template = record.template.as_ref().map(|t| t.read(Arc::clone));
                     let owner = ids.saved(world, f.mUnit.ok_or(Error::InvalidReference)?.raw_u64())?;
@@ -159,7 +159,7 @@ impl AreaCheckpoint {
         }
         let refs = checkpoint.references()?;
         for (handle, slot) in slots {
-            if records.effects.read(handle.raw(), |r| r.count.mReferenceCount) != refs[slot as usize] {
+            if records.effects.read(handle, |r| r.count.mReferenceCount) != refs[slot as usize] {
                 return Err(Error::InvalidReference);
             }
         }
@@ -251,7 +251,7 @@ impl AreaCheckpoint {
             if fields.mKind != e.kind || fields.mID != e.template_id || start == 0 {
                 return Err(Error::InvalidTemplate);
             }
-            let count = template_counts.entry(Arc::as_ptr(template)).or_insert(start);
+            let count = template_counts.entry(e.template).or_insert(start);
             *count = count.checked_add(1).ok_or(Error::HolderOverflow)?;
         }
         let mut media = Vec::new();
@@ -264,7 +264,7 @@ impl AreaCheckpoint {
                 .expect("validated area template");
             world.units_mut().add_holder(owner).expect("validated owner");
             let unit = AreaOwnerHandle::from_u64(world.units().handle_of(owner).unwrap());
-            world.area_effects.effects.update(handle.raw(), |r| {
+            world.area_effects.effects.update(handle, |r| {
                 r.count.mReferenceCount = count;
                 let f = &mut r.fields;
                 f.mUnit = unit;

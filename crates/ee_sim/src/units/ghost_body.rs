@@ -5,7 +5,7 @@ use super::obj_fields::{GhostEdit, GhostObj};
 /// Class data copied before running media or placement operations.
 #[derive(Default, Clone, Copy, Debug)]
 pub struct Class {
-    pub handle: u64,
+    pub handle: Option<crate::ids::UnitClassHandle>,
     pub kind: i64,
     pub category: i64,
     pub size: i64,
@@ -89,7 +89,7 @@ pub trait GhostRecords {
     fn class(&self, index: i64) -> Class {
         self.classes([index])[0]
     }
-    fn gate_class(&self, handle: u64) -> Class;
+    fn gate_class(&self, handle: Option<crate::ids::UnitClassHandle>) -> Class;
     fn wall_class(&self, player: u64, tech: i64) -> Class;
     fn farm_type(&self, player: u64) -> i64;
     fn orient_wall(&mut self, g: u64, corner: i32);

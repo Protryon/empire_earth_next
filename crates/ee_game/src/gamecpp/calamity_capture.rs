@@ -63,8 +63,8 @@ fn effect(table: &ee_sim::world::graphic_effects::GraphicEffects, r: &mut Record
     r.u32(fields.mTime1 as u32);
 }
 
-fn sound(r: &mut Record, s: P) {
-    if s == 0 {
+fn sound(r: &mut Record, s: ee_sim::world::unit_class_fields::SoundObjectHandle) {
+    if s.is_null() {
         r.i32(-1);
         return;
     }
@@ -142,8 +142,9 @@ fn media(table: &ee_sim::world::graphic_effects::GraphicEffects, r: &mut Record,
     for (i, e) in effects.iter().enumerate() {
         effect(table, r, if slots[i] { *e as P } else { 0 });
     }
-    sound(r, if slots[4] { crate::gamecpp::records::calamity_class(kl).mSound as P } else { 0 });
-    sound(r, if slots[5] { crate::gamecpp::records::calamity_class(kl).mSecondarySound as P } else { 0 });
+    let sounds = [k.mSound, k.mSecondarySound].map(ee_sim::world::unit_class_fields::SoundObjectHandle::from_raw);
+    sound(r, if slots[4] { sounds[0] } else { Default::default() });
+    sound(r, if slots[5] { sounds[1] } else { Default::default() });
     functor(table, r, if slots[6] { crate::gamecpp::records::calamity_class(kl).mFunctor as P } else { 0 });
 }
 

@@ -30,7 +30,6 @@ pub mod graphics;
 pub mod message;
 pub mod startup;
 pub mod state;
-pub(crate) mod texture_manager;
 pub mod unit_ai_host;
 pub mod unit_class_host;
 pub mod unit_complex_host;
@@ -207,20 +206,6 @@ use ee_base::fs::FileHandle;
 use ee_base::fs::ResultCode as _;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
-/// The host operations. Each names the C++ it runs (see Empire Earth.cpp for the exact call).
-#[repr(u32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EeGameCpp {
-    // Compatibility calls shared by game controllers.
-    CommDelete = 3,
-    CommDeleteDetached,
-    EntryClientStartThreads = 6,
-    EntryDeleteCommunicationsKeep,
-    OptPlayer,
-}
-
-pub use EeGameCpp as O;
-
 /// An object as the host passes it (a C++ pointer; 0 is NULL).
 pub type P = usize;
 
@@ -289,8 +274,14 @@ pub(crate) fn gfx_resume_pause(resume: bool) {
     #[cfg(test)]
     let _ = resume;
 }
-pub(crate) fn campaign_load_file(campaign: P, file_str: P, err: P, sim_world: &mut ee_sim::World) -> bool {
-    crate::campaign::campaign_load(campaign, &wstr::bytes(file_str), err, false, sim_world)
+pub(crate) fn campaign_load_file(
+    campaign: crate::campaign::CampaignKey,
+    file_str: P,
+    err: P,
+    sim_world: &mut ee_sim::World,
+) -> bool {
+    let file = wstr::bytes(file_str);
+    crate::campaign::with_error(err, |error| crate::campaign::campaign_load(campaign, &file, error, false, sim_world))
 }
 pub(crate) fn urandom_int(rng: &mut ee_base::random::LcgRandom, lo: i32, hi: i32) -> i32 {
     rng.generate_int(lo, hi)
@@ -300,10 +291,10 @@ pub(crate) fn release_surface(
     graphics: &ee_render::renderer::system::Graphics,
     surface: ee_render::ge::cppobj::HeldSurface,
 ) {
-    crate::rts::graphics::release(graphics, crate::rts::graphics::Release::Surface(surface));
+    crate::rts::graphics::release(graphics, surface);
 }
 
-/// Loads or unloads an `EEMedia` handle (`EEGraphicObject` / `EESoundObject` / etc.).
+/// Loads or unloads an `EEMedia` handle (an `EEGraphicObject` or `EEGraphicEffect`).
 pub(crate) fn media_load(p: P, load: bool) -> i32 {
     crate::preload_media::media_load_inner(p, load)
 }
@@ -311,8 +302,8 @@ pub(crate) fn media_load(p: P, load: bool) -> i32 {
 /// Loads or unloads a sound object by sound-table index.
 pub(crate) fn sound_object_load(id: i32, load: bool) {
     let s = crate::preload_media::sound_get(id as u32);
-    if s != 0 {
-        media_load(s, load);
+    if !s.is_null() {
+        crate::preload_media::sound_use(s, load);
     }
 }
 
@@ -399,79 +390,21 @@ pub(crate) fn calamity_io_call(
     result
 }
 
-pub fn h(op: O, p: P, a: &[i64]) -> i64 {
-    hf(op, p, a, &[])
-}
-
-/// An operation with integer and float arguments (retained for external game controllers).
-pub fn hf(op: O, p: P, a: &[i64], _f: &[f32]) -> i64 {
-    let a0 = a.first().copied().unwrap_or(0);
-    match op {
-        O::CommDelete | O::EntryDeleteCommunicationsKeep => {
-            comm_delete(false);
-            0
-        }
-        O::CommDeleteDetached => {
-            comm_delete(true);
-            0
-        }
-        O::EntryClientStartThreads => {
-            entry_client_start_threads();
-            0
-        }
-        O::OptPlayer => global_objects::opt_slot(p, a0 as u32) as i64,
-    }
-}
-
 /// `player->GetName()`: the player's name (empty for no player).
 pub fn player_name(pl: P, sim_world: &ee_sim::World) -> Vec<u8> {
     crate::civilization::profile::Text::Name.read(pl as u64, sim_world)
 }
 
-pub fn hp(op: O, p: P, a: &[i64]) -> P {
-    h(op, p, a) as P
-}
+/// A record its owner names by key and frees when it goes.
+pub(crate) struct OwnedPtr<K: Copy = P>(pub K, fn(K));
 
-/// A pointer to a Rust value the C++ reads or writes for the call's duration (as an argument).
-pub fn ptr<T>(x: &mut T) -> i64 {
-    x as *mut T as usize as i64
-}
-
-/// A pointer to a Rust value the C++ only reads.
-pub fn cptr<T>(x: &T) -> i64 {
-    x as *const T as usize as i64
-}
-
-/// A pointer argument.
-pub fn pa(p: P) -> i64 {
-    p as i64
-}
-
-/// A C++ object the Rust made (its `new` op) and deletes when it goes (its `delete` op, on the object).
-pub struct Owned(pub P, O);
-
-impl Owned {
-    pub fn new(make: O, delete: O) -> Owned {
-        Owned(hp(make, 0, &[]), delete)
-    }
-}
-
-impl Drop for Owned {
-    fn drop(&mut self) {
-        h(self.1, self.0, &[]);
-    }
-}
-
-/// An owned native handle freed by a direct typed Rust drop function.
-pub(crate) struct OwnedPtr(pub P, fn(P));
-
-impl OwnedPtr {
-    pub(crate) fn new(p: P, free_fn: fn(P)) -> Self {
+impl<K: Copy> OwnedPtr<K> {
+    pub(crate) fn new(p: K, free_fn: fn(K)) -> Self {
         Self(p, free_fn)
     }
 }
 
-impl Drop for OwnedPtr {
+impl<K: Copy> Drop for OwnedPtr<K> {
     fn drop(&mut self) {
         (self.1)(self.0);
     }
@@ -507,24 +440,6 @@ pub(crate) fn entry_options_write_lock(lock: bool, shared: &ee_sim::world::game_
     }
 }
 
-/// Allocates a new `FSArchive` handle.
-pub(crate) fn archive_new() -> P {
-    #[cfg(not(test))]
-    {
-        crate::ui_host::fs_direct::archive_new()
-    }
-    #[cfg(test)]
-    0
-}
-
-/// Frees an `FSArchive` handle.
-pub(crate) fn archive_delete(p: P) {
-    #[cfg(not(test))]
-    crate::ui_host::fs_direct::archive_delete(p);
-    #[cfg(test)]
-    let _ = p;
-}
-
 /// Allocates a new `FSFileSpec` handle.
 pub(crate) fn file_spec_new() -> FileHandle {
     ee_base::fs::path_obj::spec_object_new()
@@ -543,12 +458,12 @@ pub(crate) fn set_volume_startup(spec: FileHandle) {
     let _ = spec;
 }
 
-/// Allocates a new `UWideString` handle.
+/// Registers a new empty text.
 pub(crate) fn str_new() -> P {
-    global_objects::WIDE.insert(ee_base::ustring::UWideString::new())
+    global_objects::WIDE.insert(ee_sim::wide_text::WideText::new())
 }
 
-/// Frees a `UWideString` handle allocated by `str_new`.
+/// Frees a text registered by `str_new`.
 pub(crate) fn str_free(p: P) {
     global_objects::WIDE.remove(p);
 }
@@ -929,38 +844,18 @@ pub(crate) fn with_goal_queue<R>(
     ee_sim::units::goals::with_queue_in(sim_world, cx as u64, index, read).expect("live unit goal queue")
 }
 
-pub(crate) fn goal_kind(goal: P, sim_world: &ee_sim::World) -> u8 {
+pub(crate) fn goal_kind(goal: ee_sim::ids::GoalId, sim_world: &ee_sim::World) -> u8 {
     ee_sim::units::goal_obj::goal_kind_at_in(sim_world, goal)
 }
 
-/// `EERustGoalCast(goal, kind)`: returns `goal` when it is of `kind`, else 0.
+/// `EERustGoalCast(goal, kind)`: returns `goal` when it is of `kind`.
 pub(crate) fn goal_cast(
     _owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    goal: P,
+    goal: Option<ee_sim::ids::GoalId>,
     kind: u8,
     sim_world: &ee_sim::World,
-) -> P {
-    if goal != 0 && goal_kind(goal, sim_world) == kind {
-        goal
-    } else {
-        0
-    }
-}
-
-/// A packed snapshot of a locked 32-bit GE surface.
-pub(crate) fn surface_pixels(
-    graphics: &ee_render::renderer::system::Graphics,
-    surface: ee_render::ge::cppobj::SurfaceShell,
-) -> Option<Vec<u32>> {
-    #[cfg(not(test))]
-    {
-        crate::rts::ge_direct::surf_pixels(graphics, surface)
-    }
-    #[cfg(test)]
-    {
-        let _ = (graphics, surface);
-        None
-    }
+) -> Option<ee_sim::ids::GoalId> {
+    goal.filter(|&goal| goal_kind(goal, sim_world) == kind)
 }
 
 /// Render target pixel format (`ge_direct::desc(render_target(screen)).mPixelFormat`).
@@ -1014,7 +909,7 @@ pub(crate) fn post_action(action: P, sim_world: &mut ee_sim::World) {
 }
 
 /// Binds an archive to a file spec (`fs_direct::archive_set`).
-pub(crate) fn archive_set(archive: P, file: FileHandle) {
+pub(crate) fn archive_set(archive: crate::menu::file_archive::ArchiveKey, file: FileHandle) {
     #[cfg(not(test))]
     crate::ui_host::fs_direct::archive_set_file(archive, file);
     #[cfg(test)]
@@ -1083,7 +978,7 @@ pub(crate) fn ui_editor_clear_selection(sim_world: &mut ee_sim::World) {
     }
 }
 
-/// Sets a player's civilization name from a `UWideString` handle and marks it modified.
+/// Sets a player's civilization name from the text at `name` and marks it modified.
 pub(crate) fn pl_civ_set_name(pl: P, name: P, sim_world: &mut ee_sim::World) {
     let name = wstr::bytes(name);
     crate::civilization::profile::Change::Civilization(&name).apply(pl as u64, sim_world);
@@ -1128,8 +1023,6 @@ mod tests {
         set_position(&mut t, 1.0, 2.0, 3.0);
         assert_eq!(position(&t), Ge3DPoint::new(1.0, 2.0, 3.0));
         assert_eq!(t.m[3], [0.0, 0.0, 0.0, 1.0]);
-        let mut x = 5i32;
-        assert_eq!(ptr(&mut x) as usize, &x as *const i32 as usize);
     }
 
     #[test]

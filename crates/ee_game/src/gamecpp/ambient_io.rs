@@ -1,8 +1,7 @@
 //! The ambient sounds' host (game core lane, round 11, lane B; was EEAmbientSoundManager.cpp's `EEAmbientHost`,
 //! `Load`, `EEAmbientSound::Init` and the world analyzer's `CountUnit`, `CountTree` and `AddTree`): ee_game app
 //! ambient_ffi.rs's callback answered in Rust, the sound records read from their file and the rendered units
-//! counted, each C++ call or member a one-statement case of EEGameLog.cpp's `EECore11OpB` ([`super::EeGameCpp`]'s
-//! `Ea` ops). The context is the manager; a sound is its slot in the manager's vector.
+//! counted, each C++ call or member a one-statement case of EEGameLog.cpp's `EECore11OpB`. The context is the manager; a sound is its slot in the manager's vector.
 //!
 //! The ambient sounds run on the UI thread (EERenderObject::FillRenderLists counts the units it draws): the tour
 //! exercises them, no EE-SIM gate does.
@@ -22,26 +21,27 @@ use ee_data::era::Era;
 
 use super::P;
 use ee_base::fs::ResultCode as _;
+use ee_sim::world::unit_class_fields::SoundObjectHandle;
 
 /// An ambient sound (was the C++ class `EEAmbientSound`, ee/EEAmbientSound.h; game core round 25): its record, the
 /// sound object and its playing instance. A dropped sound unloads its sound object's media (the C++ destructor).
 #[allow(non_snake_case)]
 struct SoundM {
     fields: EeAppAmbientSoundFields,
-    mSound: P,
+    mSound: SoundObjectHandle,
     mInstance: usize,
 }
 
 impl SoundM {
     /// `EEAmbientSound()`: silent, no sound object, full probability, normal pitch.
     fn new() -> SoundM {
-        SoundM { fields: EeAppAmbientSoundFields::default(), mSound: 0, mInstance: 0 }
+        SoundM { fields: EeAppAmbientSoundFields::default(), mSound: SoundObjectHandle::NONE, mInstance: 0 }
     }
 }
 
 impl Drop for SoundM {
     fn drop(&mut self) {
-        if self.mSound != 0 {
+        if !self.mSound.is_null() {
             crate::preload_media::sound_unload_media(self.mSound);
         }
     }
@@ -56,9 +56,8 @@ fn instance(node: usize) -> Option<(SoundManagerId, Node)> {
     sound_manager().zip(Node::from_raw(node))
 }
 
-/// A sound object's `GetSampleID()` (`mSampleID` at the world layout's offset).
-fn sample_id(object: P) -> u32 {
-    // SAFETY: a live sound object's member
+/// A sound object's `GetSampleID()`.
+fn sample_id(object: SoundObjectHandle) -> u32 {
     crate::preload_media::sound_sample_id(object)
 }
 
@@ -142,12 +141,12 @@ impl AmbientHost for AmbientIoHost<'_> {
     }
     fn load_sound(&mut self, slot: usize) -> (bool, Option<bool>) {
         let s = &mut self.0.mSounds[slot];
-        let mut loaded = s.mSound != 0;
+        let mut loaded = !s.mSound.is_null();
         let mut looping = None;
         if !loaded {
             let index = s.fields.mSoundIndex as u32;
             s.mSound = crate::preload_media::sound_get(index);
-            if s.mSound != 0 {
+            if !s.mSound.is_null() {
                 loaded = true;
                 let _ = crate::preload_media::sound_load_media(s.mSound);
                 looping = Some(crate::preload_media::sound_fields(s.mSound).mLooping);
@@ -157,10 +156,10 @@ impl AmbientHost for AmbientIoHost<'_> {
     }
     fn unload_sound(&mut self, slot: usize) {
         let s = &mut self.0.mSounds[slot];
-        if s.mSound != 0 {
+        if !s.mSound.is_null() {
             crate::preload_media::sound_unload_media(s.mSound);
         }
-        s.mSound = 0;
+        s.mSound = SoundObjectHandle::NONE;
     }
     fn time_of_day(&mut self) -> f32 {
         self.2
@@ -205,7 +204,7 @@ fn load_sounds(m: &mut AmbientHead, file: FileHandle) -> i32 {
             let slot = i32_at(&record, RECORD_INDEX);
             if slot >= 0 {
                 let Some(s) = m.mSounds.get_mut(slot as usize) else { continue };
-                s.mSound = 0;
+                s.mSound = SoundObjectHandle::NONE;
                 let r = record_of(&record);
                 ambient::init(&mut s.fields, &r);
             }
@@ -241,9 +240,8 @@ fn count_unit(c: &mut EeAppAmbientCounts, u: P, sim_world: &ee_sim::World) {
     let k =
         crate::gamecpp::records::with_class(crate::gamecpp::records::unit_class(u, sim_world), |c| c.fields, sim_world);
     count_class(c, &k);
-    let goal = crate::gamecpp::records::with_unit(u, |rec| rec.complex.mGoalState, sim_world)
-        .map_or(0, ee_sim::ids::GoalId::to_raw) as usize;
-    let goal_kind = (goal != 0).then(|| crate::gamecpp::goal_kind(goal, sim_world) as i64);
+    let goal = crate::gamecpp::records::with_unit(u, |rec| rec.complex.mGoalState, sim_world);
+    let goal_kind = goal.map(|goal| crate::gamecpp::goal_kind(goal, sim_world) as i64);
     if is_attacker(goal_kind, &k, sim_world.tech().era(k.mEpoch)) {
         c.mNumAttackers += 1;
     }

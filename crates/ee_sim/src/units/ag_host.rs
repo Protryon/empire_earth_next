@@ -3,6 +3,7 @@
 #![cfg(not(test))]
 
 use super::goals::QueueEntry;
+use crate::ids::{GoalId, UnitClassHandle};
 use crate::units::uc_body::{EditTarget, UnitEdit};
 use crate::world::game_hooks::GameWorld;
 
@@ -41,11 +42,7 @@ impl ag::AgRecords for crate::World {
             self.groups().get(g).map(|group| (group.fields, group.goal, group.units.len() as u32)).unwrap_or_default();
         EeUnitsAgGroup {
             goal,
-            goal_kind: if goal == 0 {
-                -1
-            } else {
-                i32::from(crate::units::goal_obj::goal_kind_at_in(self, goal as usize))
-            },
+            goal_kind: if goal.is_none() { -1 } else { i32::from(crate::units::goal_obj::goal_kind_at_in(self, goal)) },
             action: f.mAction as i32,
             count,
             speed: f.mSpeed,
@@ -60,8 +57,8 @@ impl ag::AgRecords for crate::World {
     fn unit(&self, u: u64) -> EeUnitsAgUnit {
         ag_unit_fields(self, u)
     }
-    fn queued_goal(&self, u: u64, q: u32) -> u64 {
-        super::goals::with_queue_in(self, u, q as usize, |q| q.goals.first().copied().unwrap_or(0)).unwrap_or(0)
+    fn queued_goal(&self, u: u64, q: u32) -> Option<GoalId> {
+        super::goals::with_queue_in(self, u, q as usize, |q| q.goals.first().copied().flatten()).flatten()
     }
     fn can_take(&self, storage: u64, resource_type: u32) -> bool {
         const RESOURCE_ANY: u64 = 1;
@@ -83,7 +80,7 @@ impl ag::AgRecords for crate::World {
         let tile = map.tile(i64::from(x), i64::from(y))?;
         Some((tile.height(), tile.terrain_type()))
     }
-    fn can_attack_class(&self, u: u64, class: u64) -> bool {
+    fn can_attack_class(&self, u: u64, class: Option<UnitClassHandle>) -> bool {
         attack_class(self, u, class)
     }
     fn num_cargo(&self, u: u64) -> u32 {
@@ -113,27 +110,24 @@ impl ag::AgRecords for crate::World {
                     .is_some_and(|d| d.contains_class(ty.fields.mUnitType as i32))
             })
     }
-    fn location_fields(&self, goal: u64) -> LocationFields {
+    fn location_fields(&self, goal: Option<GoalId>) -> LocationFields {
         let (b1c, l) = super::location::with_argument_in(self, goal);
         LocationFields { b1c, forced: l.forced_move, should_face: l.should_face, yaw: l.yaw }
     }
-    fn goal_b1c(&self, goal: u64) -> bool {
+    fn goal_b1c(&self, goal: Option<GoalId>) -> bool {
         super::goal_obj::goal_b1c_in(self, goal)
     }
-    fn attack_target(&self, goal: u64) -> u64 {
+    fn attack_target(&self, goal: Option<GoalId>) -> u64 {
         super::goal_obj::GoalRecord::in_world(self, goal).attack().target
     }
-    fn is_convert_attack(&self, goal: u64) -> bool {
+    fn is_convert_attack(&self, goal: Option<GoalId>) -> bool {
         super::goal_obj::GoalRecord::in_world(self, goal).attack().convert != 0
     }
-    fn heal_target(&self, goal: u64) -> u64 {
+    fn heal_target(&self, goal: Option<GoalId>) -> u64 {
         super::goal_obj::GoalRecord::in_world(self, goal).heal().target
     }
-    fn gather_targets(&self, goal: u64) -> Option<(u64, u64)> {
-        if goal == 0 {
-            return None;
-        }
-        let record = self.goals().get_raw(goal)?;
+    fn gather_targets(&self, goal: Option<GoalId>) -> Option<(u64, u64)> {
+        let record = self.goals().get(goal?)?;
         if i32::from(record.kind) != ag::GOAL_GATHER {
             return None;
         }
@@ -142,10 +136,10 @@ impl ag::AgRecords for crate::World {
             _ => (0, 0),
         })
     }
-    fn has_action(&self, class: u64, action: i32) -> bool {
+    fn has_action(&self, class: Option<UnitClassHandle>, action: i32) -> bool {
         self.unit_classes().by_handle(class).is_some_and(|c| super::script::class_action(self, c, action) != 0)
     }
-    fn patrol_point(&self, goal: u64) -> u64 {
+    fn patrol_point(&self, goal: Option<GoalId>) -> u64 {
         super::patrol::order_point(self, goal)
     }
 }
@@ -180,11 +174,7 @@ pub(super) fn prepare_order(world: &mut crate::World, plan: &mut ag::Plan) -> Op
     if unload {
         go::GroupOrder { group: plan.group, together: Some(true), ..go::GroupOrder::new(plan.group) }.apply_in(world);
     }
-    Some(super::goal_obj::GoalCall::from_record(
-        goal,
-        super::rust_goal::GoalAction::Location,
-        world.goals().get_raw(goal),
-    ))
+    Some(super::goal_obj::GoalCall::from_record(goal, super::rust_goal::GoalAction::Location, world.goals().get(goal)))
 }
 
 struct Assignment {
@@ -197,8 +187,8 @@ struct Assignment {
 
 enum AssignmentPhase {
     Reset(Option<go::ResetPaths>),
-    Retire(Option<u64>),
-    Install(Option<u64>),
+    Retire(Option<GoalId>),
+    Install(Option<GoalId>),
 }
 
 enum AssignmentCall {
@@ -228,7 +218,7 @@ impl Assignment {
         let AssignmentPhase::Install(constructed) = self.phase else { unreachable!("retired order") };
         let goal = match (&self.goal, constructed) {
             (_, Some(goal)) => Some(goal),
-            (GroupGoal::Prepared(goal), None) => goal.as_ref().map(|g| g.raw()),
+            (GroupGoal::Prepared(goal), None) => goal.as_ref().map(|g| g.id()),
             (source, None) => {
                 let spec = match *source {
                     GroupGoal::Create(spec) => spec,
@@ -247,7 +237,7 @@ impl Assignment {
         };
         // A failed allocation still publishes the action, but keeps the queue and movement flags.
         if let Some(goal) = goal {
-            go::install_goal::<GameGroups<'_>>(world, group, goal, self.queued, Some(self.action));
+            go::install_goal::<GameGroups<'_>>(world, group, Some(goal), self.queued, Some(self.action));
         } else {
             go::GroupOrder { group, action: Some(self.action), ..go::GroupOrder::new(group) }.apply_in(world);
         }
@@ -387,7 +377,7 @@ impl AgHost for AgGame<'_> {
             let goal = seed.insert_in(world, true).expect("split goals accept absent targets");
             let queued = ag::AgRecords::group(&*world, g).queued != 0;
             let player = go::player_of_in(world, g);
-            go::install_goal::<GameGroups<'_>>(world, ng, goal, queued, Some(action));
+            go::install_goal::<GameGroups<'_>>(world, ng, Some(goal), queued, Some(action));
             crate::units::player::with_player_mut_in(world, player, |p| {
                 p.group_lists.as_mut().map(|lists| lists.get_mut(go::GroupList::Pending).push(ng))
             })
@@ -407,9 +397,14 @@ impl AgHost for AgGame<'_> {
         super::cu_life::clear_goals(&mut ComplexUnitGame::for_owner(self.owner), u, i64::from(q as i32), sim_world);
     }
     fn queue_goal(&mut self, u: u64, entry: QueueEntry, sim_world: &mut crate::World) {
-        goals::queue_and_refresh(self.owner, super::unit_queries::UnitQueries { unit: u, class: 0 }, entry, sim_world);
+        goals::queue_and_refresh(
+            self.owner,
+            super::unit_queries::UnitQueries { unit: u, class: None },
+            entry,
+            sim_world,
+        );
     }
-    fn set_flight_goal(&mut self, unit: u64, goal: u64, sim_world: &mut crate::World) -> i32 {
+    fn set_flight_goal(&mut self, unit: u64, goal: GoalId, sim_world: &mut crate::World) -> i32 {
         goals::QueuePass::flight(goal).run(self.owner, unit, sim_world).command() as i32
     }
     fn set_goal(&mut self, u: u64, entry: QueueEntry, sim_world: &mut crate::World) {
@@ -426,7 +421,7 @@ impl AgHost for AgGame<'_> {
         super::cu_body::start_action(&mut ComplexUnitGame::for_owner(self.owner), u, i64::from(action), sim_world);
         super::uck_kinds::game::current_action(self.owner, u, true, sim_world);
     }
-    fn squadron(&mut self, u: u64, goal: u64, flag: bool, queued: bool, sim_world: &mut crate::World) {
+    fn squadron(&mut self, u: u64, goal: Option<GoalId>, flag: bool, queued: bool, sim_world: &mut crate::World) {
         let mut game = ComplexUnitGame::for_owner(self.owner);
         if queued {
             cu_world::queue_squadron_goals(&mut game, u, goal, flag, sim_world);
@@ -450,7 +445,7 @@ impl AgHost for AgGame<'_> {
         group: &EeUnitsAgGroup,
         (index, rank): (u32, i32),
         sim_world: &mut crate::World,
-    ) -> (ag::FormationPlace, Option<u64>) {
+    ) -> (ag::FormationPlace, Option<GoalId>) {
         {
             let world = &mut *sim_world;
             let place = ag::FormationPlace::read(world, slot.unit, group, index);
@@ -482,29 +477,31 @@ impl AgHost for AgGame<'_> {
         // `U2DRectangle<float>::GetClosestPoint` (ee_base math u2d.rs)
         ee_base::math::u2d::rect_closest_point([r.left, r.top, r.right, r.bottom], p)
     }
-    fn clone_for_yard(&mut self, unit: u64, goal: u64, sim_world: &mut crate::World) -> (u64, bool) {
-        super::goal_obj::clone_order_for_owner(self.owner, goal, false, Some((unit, 2)), sim_world)
+    fn clone_for_yard(&mut self, unit: u64, goal: GoalId, sim_world: &mut crate::World) -> (Option<GoalId>, bool) {
+        let (copy, append) =
+            super::goal_obj::clone_order_for_owner(self.owner, goal, false, Some((unit, 2)), sim_world);
+        (copy, append)
     }
-    fn clone_goal(&mut self, goal: u64, sim_world: &mut crate::World) -> u64 {
+    fn clone_goal(&mut self, goal: Option<GoalId>, sim_world: &mut crate::World) -> Option<GoalId> {
         crate::units::goal_obj::clone_goal_in(self.owner, goal, sim_world)
     }
-    fn delete_goal(&mut self, goal: u64, sim_world: &mut crate::World) {
+    fn delete_goal(&mut self, goal: GoalId, sim_world: &mut crate::World) {
         crate::units::goal_obj::delete_goal_in(self.owner, goal, sim_world);
     }
-    fn new_location(&mut self, l: NewLocation, sim_world: &mut crate::World) -> u64 {
+    fn new_location(&mut self, l: NewLocation, sim_world: &mut crate::World) -> GoalId {
         // `EEUGRust::NewLocation(&point, b1c, forced, face, yaw, auto_waypoint, group_state)` (goal_calls.rs)
         crate::units::goal_calls::goal_new_location_in(self.owner, l.b1c, l.into(), sim_world)
     }
-    fn new_unload(&mut self, u: u64, [x, y]: [i32; 2], sim_world: &mut crate::World) -> u64 {
+    fn new_unload(&mut self, u: u64, [x, y]: [i32; 2], sim_world: &mut crate::World) -> GoalId {
         crate::units::goal_calls::unload_in(self.owner, true, u, [x, y], sim_world)
     }
-    fn can_unload_at_destination(&mut self, goal: u64, sim_world: &mut crate::World) -> bool {
+    fn can_unload_at_destination(&mut self, goal: GoalId, sim_world: &mut crate::World) -> bool {
         super::goal_obj::invoke_in(self.owner, goal, super::rust_goal::GoalAction::UnloadCanUnload, (0, 0), sim_world)
             != 0
     }
     fn prepare_formation_goal(
         &mut self,
-        goal: u64,
+        goal: GoalId,
         behind: bool,
         carrier: Option<(u64, u32)>,
         sim_world: &mut crate::World,
@@ -513,10 +510,10 @@ impl AgHost for AgGame<'_> {
             let world = &mut *sim_world;
             crate::units::rust_goal::GoalUpdate::Path(crate::units::location::PathEdit::Formation { behind })
                 .apply_in(world.goals_mut(), goal);
-            carrier.is_some_and(|(unit, queue)| ag::AgRecords::queued_goal(world, unit, queue) == 0)
+            carrier.is_some_and(|(unit, queue)| ag::AgRecords::queued_goal(world, unit, queue).is_none())
         }
     }
-    fn set_gather_storage(&mut self, goal: u64, storage: u64, sim_world: &mut crate::World) {
+    fn set_gather_storage(&mut self, goal: GoalId, storage: u64, sim_world: &mut crate::World) {
         super::goal_obj::invoke_in(
             self.owner,
             goal,
@@ -525,13 +522,13 @@ impl AgHost for AgGame<'_> {
             sim_world,
         );
     }
-    fn clear_attacker(&mut self, goal: u64, sim_world: &mut crate::World) {
+    fn clear_attacker(&mut self, goal: Option<GoalId>, sim_world: &mut crate::World) {
         crate::combat::goal_attack::set_attacker(self.owner, goal, 0, sim_world);
     }
-    fn suits(&mut self, goal: u64, u: u64, sim_world: &mut crate::World) -> bool {
+    fn suits(&mut self, goal: Option<GoalId>, u: u64, sim_world: &mut crate::World) -> bool {
         super::goal_obj::invoke_in(self.owner, goal, super::rust_goal::GoalAction::Suits, (u, 0), sim_world) != 0
     }
-    fn set_explore_tile(&mut self, goal: u64, [x, y]: [i32; 2], sim_world: &mut crate::World) {
+    fn set_explore_tile(&mut self, goal: Option<GoalId>, [x, y]: [i32; 2], sim_world: &mut crate::World) {
         let mut io = EeUnitsGoalIo::default();
         io.i[0] = x as i64;
         io.i[1] = y as i64;
@@ -597,7 +594,7 @@ fn ag_unit_fields(world: &crate::World, unit: u64) -> EeUnitsAgUnit {
     let (x, y) = u.tile_xy();
     let mut o = EeUnitsAgUnit {
         obj: u.handle(),
-        class_obj: class.map_or(0, |c| c.handle()),
+        class_obj: class.map(|c| c.handle()),
         complex: u.complex_unit_handle_in(world),
         player: u.player_in(world).map_or(0, |p| p.handle()),
         tile_x: x as i32,
@@ -611,7 +608,7 @@ fn ag_unit_fields(world: &crate::World, unit: u64) -> EeUnitsAgUnit {
     };
     if let Some(x) = u.complex_unit_in(world) {
         let c = x.complex_fields();
-        o.goal_state = x.goal_handle();
+        o.goal_state = x.goal_id();
         o.container = world.units().handle_of_opt(c.mContainer);
         o.power = x.power() as i32;
         o.formation_slot = x.formation_slot() as u32;

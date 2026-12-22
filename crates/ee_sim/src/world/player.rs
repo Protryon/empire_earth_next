@@ -5,7 +5,7 @@
 
 use crate::cp::fields::EeCpFields;
 use crate::cp::objects::EeCpObjects;
-use crate::ids::PlayerId;
+use crate::ids::{PlayerHandle, PlayerId};
 use crate::units::player_civ::EeGameCivFields;
 use crate::units::player_events::EeUnitsPlayerEventList;
 use crate::units::player_kind::{EeUnitsPlayerKind, EeUnitsPlayerKindTag};
@@ -59,6 +59,8 @@ pub struct Player {
     pub group_lists: Option<crate::units::group_obj::EeUnitsPlayerGroups>,
     /// Present for computer players (`kind.mKind == EeUnitsPlayerKindTag::Computer`).
     pub computer: Option<Box<ComputerPlayer>>,
+    /// Issued by the world that first took the player in.
+    pub(super) key: Option<PlayerHandle>,
 }
 
 impl Default for Player {
@@ -80,6 +82,7 @@ impl Default for Player {
             lists: None,
             group_lists: None,
             computer: None,
+            key: None,
         }
     }
 }
@@ -118,10 +121,12 @@ impl Player {
         PlayerId::new(self.rts.mPlayerID as u8)
     }
 
-    /// Stable address of this `Box<Player>` for transitional handle callers.
+    /// The handle the player got when a world took it in, for callers that do not take a [`PlayerId`] yet. A detached
+    /// player that never was in a world has none.
     #[inline]
     pub fn as_handle(&self) -> u64 {
-        std::ptr::from_ref(self) as usize as u64
+        debug_assert!(self.key.is_some(), "a player has no handle before a world registers it");
+        PlayerHandle::opt_u64(self.key)
     }
 
     /// Raw `mPlayerID` value.

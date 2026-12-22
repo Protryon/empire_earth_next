@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::UnitClassHandle;
 use std::{cell::Cell, collections::BTreeMap, rc::Rc};
 
 #[derive(Default)]
@@ -120,15 +121,15 @@ impl GhostRecords for Mock {
     }
     fn classes<const N: usize>(&self, indices: [i64; N]) -> [Class; N] {
         indices.map(|index| Class {
-            handle: index as u64,
+            handle: UnitClassHandle::from_u64(index as u64),
             kind: index,
             size: 1,
             fixed: index == UNIT_TYPE_ROBOTIC_FARM,
             ..Default::default()
         })
     }
-    fn gate_class(&self, handle: u64) -> Class {
-        self.class(handle as i64)
+    fn gate_class(&self, handle: Option<UnitClassHandle>) -> Class {
+        self.class(UnitClassHandle::opt_u64(handle) as i64)
     }
     fn wall_class(&self, _: u64, tech: i64) -> Class {
         self.class(tech)
@@ -314,7 +315,7 @@ fn the_preview_moves_each_ghost_and_refills_it() {
 fn the_gate_preview_takes_a_marked_walls_direction() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
-    crate::units::ghost_make::create_gate(&mut h, 0., 50, 9, sim_world);
+    crate::units::ghost_make::create_gate(&mut h, 0., Some(UnitClassHandle::fixture(50)), 9, sim_world);
     h.turns.clear();
     h.units = vec![31];
     h.terrain.insert([3, 4], TERRAIN_SHALLOW_WATER);

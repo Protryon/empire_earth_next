@@ -166,8 +166,10 @@ pub(crate) fn call<C: Cpp + ?Sized>(
             } else {
                 c.screen_event_new(EE_SCREENS_MG_PAUSE)
             };
-            c.post_event(event);
-            c.event_dereference(event);
+            if let Some(event) = event {
+                c.post_event(event);
+                c.event_dereference(event);
+            }
             0
         }
         EE_SCREENS_MF_OP_MD_START => {
@@ -321,25 +323,13 @@ pub(crate) fn call<C: Cpp + ?Sized>(
             0
         }
         EE_SCREENS_MF_OP_ADD_HOT_KEY => {
-            let mut events = [0usize; 4];
+            let mut events = [None; 4];
             for (i, e) in events.iter_mut().enumerate() {
                 let code = ((io.n[i / 2] as u64) >> (i % 2 * 32)) as u32;
-                *e = if code == EE_SCREENS_MF_NO_EVENT { 0 } else { c.screen_event_new(code) };
+                *e = if code == EE_SCREENS_MF_NO_EVENT { None } else { c.screen_event_new(code) };
             }
             let keys = [a & 0xffff, a >> 16 & 0xffff, a >> 32 & 0xffff, a >> 48 & 0xffff].map(|k| k as u32);
-            c.mf_add_hot_key(
-                rec,
-                keys[0],
-                keys[1],
-                keys[2],
-                keys[3],
-                events[0],
-                events[1],
-                events[2],
-                events[3],
-                b as u32,
-                (b >> 32) != 0,
-            );
+            c.mf_add_hot_key(rec, keys[0], keys[1], keys[2], keys[3], events, b as u32, (b >> 32) != 0);
             0
         }
         EE_SCREENS_MF_OP_UNIT => {

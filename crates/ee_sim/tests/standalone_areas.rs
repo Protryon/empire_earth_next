@@ -83,13 +83,20 @@ fn replace_healing_template(
     modify(&mut fields);
     let replacement = areas.template_from_parts(fields, t.links);
     world.area_templates[1] = Some(replacement.clone());
-    world.area_effects.effects.update(heal.raw(), |e| e.template = Some(replacement.into()));
+    world.area_effects.effects.update(heal, |e| e.template = Some(replacement.into()));
 }
 
 const ID: u32 = 0x0200_0007;
 
 fn session(graphic: Option<EffectRow>) -> (WorldStore, UnitId, [AreaEffectHandle; 2]) {
+    session_after(0, graphic)
+}
+
+/// Two worlds number their records alike, so a destination leaves out the first serials: a handle of the source is then
+/// foreign to it.
+fn session_after(serial: u32, graphic: Option<EffectRow>) -> (WorldStore, UnitId, [AreaEffectHandle; 2]) {
     let mut world = World::new();
+    world.skip_handles(serial);
     let mut data = ee_data::tables::SimulationData::default();
     data.variants.push(Default::default());
     world.install_data(data.into());
@@ -130,7 +137,7 @@ fn session(graphic: Option<EffectRow>) -> (WorldStore, UnitId, [AreaEffectHandle
     });
     // A repeated generated effect must resolve to its last index.
     store.update(|world| {
-        world.area_effects.effects.retain(effects[1].raw());
+        world.area_effects.effects.retain(effects[1]);
         world.units_mut().get_mut(key).unwrap().complex.mAreaEffects.items.push(effects[1]);
     });
     (store, key, effects)
@@ -144,7 +151,7 @@ fn resetting_the_arena_discards_area_holders_but_keeps_templates_for_restore() {
     let (store, key, [morale, heal]) = session(None);
     let (checkpoint, template) = store.update(|world| {
         for effect in [morale, heal, heal] {
-            world.area_effects.effects.retain(effect.raw());
+            world.area_effects.effects.retain(effect);
         }
         world.active_area_effects.items.extend([heal, morale]);
         world.units_mut().get_mut(key).unwrap().complex.mAffectingAreaEffects.items.push(heal);
@@ -167,8 +174,8 @@ fn resetting_the_arena_discards_area_holders_but_keeps_templates_for_restore() {
     store.inspect(|world| {
         assert_eq!(world.units().holders(key), Some(3));
         assert_eq!(AreaCheckpoint::capture(world).unwrap(), checkpoint);
-        for effect in world.active_area_effects.items() {
-            assert_eq!(world.area_effects.fields(effect.raw()).mUnit.unwrap().raw_u64(), handle);
+        for &effect in world.active_area_effects.items() {
+            assert_eq!(world.area_effects.fields(effect).mUnit.unwrap().raw_u64(), handle);
         }
     });
 }
@@ -184,14 +191,14 @@ fn encode(store: &WorldStore) -> MemoryFile {
 fn saved_active_and_affecting_links_rebind_in_order_and_release_the_new_owner_once() {
     let (source, key, [morale, heal]) = session(None);
     source.update(|world| {
-        world.area_effects.effects.update(morale.raw(), |effect| {
+        world.area_effects.effects.update(morale, |effect| {
             effect.fields.mDirty = true;
             effect.fields.mCount = 4;
             effect.fields.mLocation.x = 1.5;
             effect.fields.mLocation.y = -2.;
         });
         for effect in [morale, heal, morale, heal, morale] {
-            world.area_effects.effects.retain(effect.raw());
+            world.area_effects.effects.retain(effect);
         }
         world.active_area_effects.items.extend([morale, heal, morale]);
         world.units_mut().get_mut(key).unwrap().complex.mAffectingAreaEffects.items.extend([heal, morale]);
@@ -200,7 +207,7 @@ fn saved_active_and_affecting_links_rebind_in_order_and_release_the_new_owner_on
         assert_eq!(saved.units[0].affecting[0], EeAreaEffectSavedRef { mOwner: ID, mIndex: 2 });
     });
     let mut file = encode(&source);
-    let (target, key, [new_morale, new_heal]) = session(None);
+    let (target, key, [new_morale, new_heal]) = session_after(9, None);
     assert_ne!(morale, new_morale);
     drop(source);
 
@@ -218,11 +225,11 @@ fn saved_active_and_affecting_links_rebind_in_order_and_release_the_new_owner_on
         assert!(target.update(|sim_world| LoadQueue::records_for(&target, sim_world).next().is_none()));
         assert_eq!(encode(&target).state().contents(), file.state().contents());
         target.inspect(|world| {
-            let record = world.area_effects.fields(new_morale.raw());
+            let record = world.area_effects.fields(new_morale);
             assert_eq!((record.mDirty, record.mCount, record.mLocation.x, record.mLocation.y), (true, 4, 1.5, -2.));
             assert_eq!(world.active_area_effects.items, [new_morale, new_heal, new_morale]);
             for effect in [new_morale, new_heal] {
-                assert_eq!(world.area_effects.effects.read(effect.raw(), |e| e.count.mReferenceCount), 4);
+                assert_eq!(world.area_effects.effects.read(effect, |e| e.count.mReferenceCount), 4);
             }
         });
     }
@@ -612,7 +619,7 @@ fn turn_replay_rebinds_placements_and_releases_retiring_effects_on_the_original_
             assert_eq!(w.units().holders(game.generator), Some(if n < 12 { 3 } else { 1 }));
             assert_eq!(w.active_area_effects.items.len(), if (4..12).contains(&n) { 3 } else { 0 });
             if let Some(&effect) = w.active_area_effects.items.first() {
-                let fields = w.area_effects.fields(effect.raw());
+                let fields = w.area_effects.fields(effect);
                 assert_eq!(fields.mLocation.x, if n < 8 { 0.5 } else { 0.75 });
                 assert_eq!(fields.mUnit.unwrap().raw_u64(), w.units().handle_of(game.generator).unwrap());
             }

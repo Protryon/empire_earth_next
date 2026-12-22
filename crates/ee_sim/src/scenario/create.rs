@@ -543,7 +543,7 @@ pub(crate) fn installed_class(
     player: &crate::world::Player,
     class: &crate::world::UnitClass,
 ) -> bool {
-    if super::placement_effects::CreationView::new(world).is_wall(player.as_handle(), class.as_handle()) {
+    if super::placement_effects::CreationView::new(world).is_wall(player.as_handle(), Some(class.as_handle())) {
         return false;
     }
     player

@@ -1,12 +1,17 @@
 //! Copy only owned placement data before invoking game services.
+use crate::ids::UnitClassHandle;
+
 use super::ghost_body::*;
 use super::obj_fields::{GhostKey, GhostView};
 use crate::World;
 
 impl Class {
-    pub(super) fn from_fields(handle: u64, f: &crate::world::unit_class_fields::EeUnitsUnitClassFields) -> Self {
+    pub(super) fn from_fields(
+        handle: UnitClassHandle,
+        f: &crate::world::unit_class_fields::EeUnitsUnitClassFields,
+    ) -> Self {
         Self {
-            handle,
+            handle: Some(handle),
             kind: f.mUnitType as i32 as i64,
             category: f.mCategory as i64,
             size: f.mTileSize as i64,
@@ -16,8 +21,10 @@ impl Class {
         }
     }
     #[cfg(not(test))]
-    fn resolve(world: &crate::World, handle: u64) -> Self {
-        super::host_fwd::class_fields_in(world, handle).map_or_else(Self::default, |f| Self::from_fields(handle, &f))
+    fn resolve(world: &crate::World, handle: Option<UnitClassHandle>) -> Self {
+        handle
+            .and_then(|handle| Some(Self::from_fields(handle, &super::host_fwd::class_fields_in(world, Some(handle))?)))
+            .unwrap_or_default()
     }
 }
 
@@ -129,7 +136,7 @@ mod live {
                     .unwrap_or_default()
             })
         }
-        fn gate_class(&self, handle: u64) -> Class {
+        fn gate_class(&self, handle: Option<crate::ids::UnitClassHandle>) -> Class {
             Class::resolve(self, host_fwd::class_of_kind_in(self, handle, crate::units::kinds::EE_CLASS_KIND_GATE))
         }
         fn wall_class(&self, player: u64, tech: i64) -> Class {
@@ -281,20 +288,20 @@ mod tests {
         let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(3), cls);
         let id = world.register_ghost(GhostObj::default());
         let g = id.to_raw();
-        assert_eq!(Placement::read(&world, g).unwrap().class.handle, 0);
+        assert_eq!(Placement::read(&world, g).unwrap().class.handle, None);
         let cid = world.unit_classes().id_of_handle(class);
         world.ghost_mut(id).unwrap().fields.mUnitClass = cid;
         let p = Placement::read(&world, g).unwrap();
-        assert_eq!(p.class.handle, class);
+        assert_eq!(p.class.handle, Some(class));
         assert_eq!(p.class.size, 4);
         assert_eq!(p.class.overlap, 17);
         crate::app::ghosts::push_in(&mut world, id);
         let view = GhostKey::Index(0).read(&world).unwrap();
-        assert_eq!(Placement::from_view(view).class.handle, class);
+        assert_eq!(Placement::from_view(view).class.handle, Some(class));
         let snapshot = GhostKey::Index(0).read(&world).unwrap().snapshot();
         assert_eq!(snapshot.class.size, 4);
-        assert_eq!(snapshot.class.handle, class);
-        assert_eq!(GhostKey::Handle(g).read(&world).unwrap().snapshot().class.handle, class);
+        assert_eq!(snapshot.class.handle, Some(class));
+        assert_eq!(GhostKey::Handle(g).read(&world).unwrap().snapshot().class.handle, Some(class));
         assert!(GhostKey::Index(1).read(&world).is_none());
         world.remove_ghost(id).unwrap();
         let next = world.register_ghost(GhostObj::default());

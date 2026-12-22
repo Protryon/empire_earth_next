@@ -89,7 +89,7 @@ impl Height {
 impl crate::units::step::UnitStep<'_> {
     /// Read the contact and allocate its waypoint before handing the new
     /// order to SetGoal, which can release the previous goal and re-enter.
-    fn return_goal(self) -> Option<u64> {
+    fn return_goal(self) -> Option<crate::ids::GoalId> {
         let contact = &self.world.units().get(self.key?)?.complex;
         let at = contact.mInitialContactLocation;
         let order = crate::units::location::EeUnitsLocationGoal {
@@ -161,7 +161,7 @@ impl ActionReads<'_> {
             if let Some(goal) = self.host.step(|step| step.return_goal(), sim_world) {
                 crate::units::goals::set_goal(
                     unit,
-                    goal,
+                    Some(goal),
                     queue,
                     0,
                     &mut crate::units::goals::ScopedGoals(self.owner),
@@ -240,7 +240,7 @@ impl ActionReads<'_> {
             let goal = crate::units::goal_calls::heal_in(self.owner, false, healee, sim_world);
             crate::units::goals::set_goal(
                 self.host.unit,
-                goal,
+                Some(goal),
                 queue,
                 0,
                 &mut crate::units::goals::ScopedGoals(self.owner),
@@ -261,7 +261,7 @@ impl ActionReads<'_> {
                 let goal = crate::units::goal_calls::gather_in(self.owner, false, 0, storage, sim_world);
                 crate::units::goals::set_goal(
                     self.host.unit,
-                    goal,
+                    Some(goal),
                     false,
                     0,
                     &mut crate::units::goals::ScopedGoals(self.owner),
@@ -282,9 +282,8 @@ impl ActionReads<'_> {
                         return None;
                     }
                     let crate::world::GoalKind::AttackUnit(attack) = &goal.state else { return None };
-                    (attack.target != 0).then(|| {
-                        (id.to_raw(), ucn_noted::nearest_target_building(world, self.host.class, attack.target))
-                    })
+                    (attack.target != 0)
+                        .then(|| (id, ucn_noted::nearest_target_building(world, self.host.class, attack.target)))
                 },
                 sim_world,
             );

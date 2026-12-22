@@ -3,6 +3,7 @@
 
 #![cfg(not(test))]
 
+use crate::ids::UnitClassHandle;
 use ee_base::math::types::Ge2DPoint;
 use ee_base::math::types::GeTransformation;
 
@@ -493,7 +494,7 @@ pub fn can_stand_on_in(owner: &dyn GameWorld, tile: Tile, unit: u64, sim_world: 
 #[allow(clippy::too_many_arguments)]
 pub fn find_place_on_tile_in(
     world: &crate::World,
-    (unit, unit_class): (u64, u64),
+    (unit, unit_class): (u64, Option<UnitClassHandle>),
     [x, y]: Tile,
     size: i32,
     [to_x, to_y]: Tile,
@@ -504,7 +505,7 @@ pub fn find_place_on_tile_in(
     let actor = uu::PlacementActor::read(reader, unit, unit_class);
     let session = Session::from_world(reader.0);
     let n = Note::for_session(4, Some(session));
-    let class_id = if unit_class == 0 { -2 } else { i64::from(actor.class.unit_type()) };
+    let class_id = if unit_class.is_none() { -2 } else { i64::from(actor.class.unit_type()) };
     n.i(actor.unit.as_ref().map_or(-2, recorded_id))
         .i(class_id)
         .i(x.into())
@@ -624,7 +625,7 @@ pub(super) fn place_at(
     let unit_id = session.unit_id(reader.0, p.unit);
     let target_id = session.unit_id(reader.0, p.target);
     let n = Note::for_session(10, Some(session));
-    let class_id = if p.class == 0 { -2 } else { i64::from(search.class.unit_type()) };
+    let class_id = if p.class.is_none() { -2 } else { i64::from(search.class.unit_type()) };
     n.p(p.point).i(unit_id).i(class_id).i(p.x.into()).i(p.y.into()).i(p.size.into()).i(p.rings.into());
     n.i(i64::from(p.flags[0])).i(i64::from(p.flags[1])).i(i64::from(p.flags[2])).i(i64::from(p.flags[3])).i(target_id);
     let found = uu::find_placement(&mut reader.0, search, t, sim_world);
@@ -753,7 +754,7 @@ pub(crate) fn block_takes_at(
 pub fn dock_ship_placement_in(
     world: &mut crate::World,
     point: [f32; 3],
-    (unit_class, unit): (u64, u64),
+    (unit_class, unit): (Option<UnitClassHandle>, u64),
     (face_point, facing_only): (bool, bool),
     m: &mut [[f32; 4]; 4],
 ) -> bool {
@@ -762,7 +763,7 @@ pub fn dock_ship_placement_in(
     let site = uu_place::DockSite::read(reader, unit_class, unit);
     let session = Session::from_world(reader.0);
     let n = Note::for_session(9, Some(session));
-    let class_id = if unit_class == 0 { -2 } else { i64::from(site.class.unit_type()) };
+    let class_id = if unit_class.is_none() { -2 } else { i64::from(site.class.unit_type()) };
     n.p(point).i(class_id).i(recorded_id(&site.actor)).i(i64::from(face_point)).i(i64::from(facing_only));
     let mut t = GeTransformation { m: *m };
     let launch = uu_place::dock_ship_placement(reader, point, site, face_point, facing_only, &mut t);
@@ -977,10 +978,17 @@ pub(super) fn computer_escape_point(world: &crate::World, unit: u64) -> Option<[
 
 /// Record the unit, class and player in one visit. The movement calls run
 /// afterwards because they can change the site and its occupants.
-fn note_site(w: &crate::World, unit: u64, class: u64, player: u64, [x, y]: Tile, force: bool) -> Note<'static> {
+fn note_site(
+    w: &crate::World,
+    unit: u64,
+    class: Option<UnitClassHandle>,
+    player: u64,
+    [x, y]: Tile,
+    force: bool,
+) -> Note<'static> {
     let n = Note::for_session(71, Some(Session::from_world(w)));
     if n.on() {
-        let kind = if class == 0 {
+        let kind = if class.is_none() {
             -2
         } else {
             crate::world::ClassView::from_world_handle(w, class).map_or(0, |c| c.unit_type() as i64)
@@ -1021,12 +1029,12 @@ pub fn build_wall(owner: &dyn GameWorld, group: u64, pieces: &[u64], sim_world: 
 }
 
 pub enum WallSource {
-    Class { class: u64, player: u64 },
+    Class { class: Option<UnitClassHandle>, player: u64 },
     Technology { technology: i32, player: u64 },
 }
 
-impl From<(u64, u64)> for WallSource {
-    fn from((class, player): (u64, u64)) -> Self {
+impl From<(Option<UnitClassHandle>, u64)> for WallSource {
+    fn from((class, player): (Option<UnitClassHandle>, u64)) -> Self {
         Self::Class { class, player }
     }
 }
@@ -1292,7 +1300,7 @@ fn deposit_trace(
         return None;
     }
     let cp = crate::ai::CpHandle::for_player(pl)?;
-    let target = super::unit_queries::UnitQueries { unit: carrier, class: 0 }.resolve(world);
+    let target = super::unit_queries::UnitQueries { unit: carrier, class: None }.resolve(world);
     let unit = target.unit();
     let class = unit.and_then(|u| world.class(u.unit.mUnitClass?));
     let store = crate::units::rec::unit_in(world, container);
@@ -1421,7 +1429,7 @@ impl uu_reads::VolcanoSite {
             let class = world.class(actor.unit.mUnitClass.expect("displaced unit class")).expect("live class");
             let mut point = [x as f32 + 0.5, y as f32 + 0.5, z];
             if class.fields.mDomains & uu::k::UU_MOVEMENT_AIR != 0 {
-                point[2] = super::ucn_noted::height_at_in(world, class.as_handle(), unit, point);
+                point[2] = super::ucn_noted::height_at_in(world, Some(class.as_handle()), unit, point);
             } else if map.terrain.is_valid_tile(x as u32, y as u32) {
                 point[2] = map.terrain.mesh_z(point[0], point[1]);
             }

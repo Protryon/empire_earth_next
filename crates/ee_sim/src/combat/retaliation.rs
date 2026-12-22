@@ -111,10 +111,10 @@ fn available_in(world: &World, helper: u64) -> bool {
         return false;
     }
     let Some(goal) = world.units().get_by_handle(helper).and_then(|u| u.complex.mGoalState) else { return false };
-    if crate::units::goal_obj::goal_b1c_in(world, goal.to_raw()) {
+    if crate::units::goal_obj::goal_b1c_in(world, goal) {
         return false;
     }
-    let target = super::goal_objects::GoalRecord::in_world(world, goal.to_raw()).attack().target;
+    let target = super::goal_objects::GoalRecord::in_world(world, goal).attack().target;
     let Some(building) = unit_of_in(world, target) else { return false };
     building.land_building != 0 && stats_of_in(world, building.stats).is_none_or(|s| f32::from_bits(s.attack) == 0.)
 }
@@ -163,7 +163,7 @@ pub(crate) fn attacked(owner: &dyn crate::world::game_hooks::GameWorld, unit: u6
     }
 
     let mut response = None;
-    let mut goal = 0;
+    let mut goal = None;
     let mut candidates = None;
     let mut completed = None;
     let mut released = false;
@@ -221,7 +221,7 @@ pub(crate) fn attacked(owner: &dyn crate::world::game_hooks::GameWorld, unit: u6
             Next::Done(response.attacker_id)
         })(sim_world);
         if let Some(pending) = order {
-            goal = pending.finish(owner, sim_world);
+            goal = Some(pending.finish(owner, sim_world));
         }
         match next {
             Next::Resume => {}
@@ -384,8 +384,7 @@ mod tests {
         assert!(available_in(&w, helper));
         let goal = w.goals_mut().alloc(2, false, 0);
         w.units_mut().get_by_handle_mut(helper).unwrap().complex.mGoalState = Some(goal);
-        w.goals_mut()
-            .set_kind_state(goal.to_raw(), GoalKind::AttackUnit(EeCombatAttackGoal { target, ..Default::default() }));
+        w.goals_mut().set_kind_state(goal, GoalKind::AttackUnit(EeCombatAttackGoal { target, ..Default::default() }));
         assert!(!available_in(&w, helper));
         w.unit_classes_mut().get_mut(ClassId::new(2)).unwrap().fields.mIsLandBuildingClass = true;
         assert!(available_in(&w, helper));

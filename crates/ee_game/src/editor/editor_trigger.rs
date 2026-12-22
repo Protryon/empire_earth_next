@@ -6,47 +6,77 @@
 
 use std::sync::atomic::{AtomicI32, Ordering};
 
-use crate::editor::editor_object::*;
-use crate::editor::editor_players::*;
+use ee_sim::scenario::trigger_members::TriggerList;
 
-// ---- the trigger screen's host ops (`ee_screenscpp_setr`)
+use crate::editor::editor_effects::ListEdit;
 
-/// The triggers' list: i0 the operation (`EE_SCREENS_SEOB_SM_*`) on the trigger i1.
-pub const EE_SCREENS_SETR_OP_SM: u32 = 200;
-/// The trigger screen's description and alphabetical sort hidden / its description shown.
-pub const EE_SCREENS_SETR_OP_HIDE_TEXT: u32 = 203;
-pub const EE_SCREENS_SETR_OP_SHOW_TEXT: u32 = 204;
-/// -> whether the trigger i0 exists.
-pub const EE_SCREENS_SETR_OP_EXISTS: u32 = 205;
-/// The trigger i0's value i1 (`EE_SCREENS_SETR_V_*`) -> / set to i2.
-pub const EE_SCREENS_SETR_OP_GET: u32 = 206;
-pub const EE_SCREENS_SETR_OP_SET: u32 = 207;
-/// Copy the name and description between trigger i0 and the current draft.
-pub const EE_SCREENS_SETR_OP_TEXTS_FROM_SCREEN: u32 = 208;
-pub const EE_SCREENS_SETR_OP_TEXTS_TO_SCREEN: u32 = 209;
-/// The trigger i0's condition (i1 = 0) or effect (1) i2: -> its field i3 (`EE_SCREENS_SETR_W_*`; -1 when there is
-/// no such entry).
-pub const EE_SCREENS_SETR_OP_ENTRY: u32 = 210;
-/// The trigger i0's condition i1 set: not i2, the condition i3 (`SetCondition`) / its effect i1: delay f-less i2,
-/// the effect i3 (`SetEffect`).
-pub const EE_SCREENS_SETR_OP_SET_CONDITION: u32 = 211;
-pub const EE_SCREENS_SETR_OP_SET_EFFECT: u32 = 212;
-/// The trigger i0's condition (i1 = 0) or effect (1) i2's operator set to i3 (`SetConditionOperator`,
-/// `SetEffectOperator`) / deleted.
-pub const EE_SCREENS_SETR_OP_SET_OPERATOR: u32 = 213;
-pub const EE_SCREENS_SETR_OP_DELETE: u32 = 214;
-/// The trigger's values: on, the condition duration, looping, in cinematics; its condition and effect counts.
-pub const EE_SCREENS_SETR_V_ON: i32 = 0;
-pub const EE_SCREENS_SETR_V_DURATION: i32 = 1;
-pub const EE_SCREENS_SETR_V_LOOPING: i32 = 2;
-pub const EE_SCREENS_SETR_V_CINEMATIC: i32 = 3;
-pub const EE_SCREENS_SETR_V_CONDITIONS: i32 = 4;
-pub const EE_SCREENS_SETR_V_EFFECTS: i32 = 5;
+/// The trigger's own choices as the scenario holds them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TriggerSettings {
+    pub on: bool,
+    /// How long the conditions must hold, in seconds (0: no timer).
+    pub duration: u32,
+    pub looping: bool,
+    pub cinematic: bool,
+}
 
-/// An entry's fields: a condition's not, condition and operator; an effect's delay, effect and operator.
-pub const EE_SCREENS_SETR_W_FIRST: i32 = 0;
-pub const EE_SCREENS_SETR_W_VALUE: i32 = 1;
-pub const EE_SCREENS_SETR_W_OPERATOR: i32 = 2;
+/// One of a trigger's conditions: the scenario's condition `condition`, or its opposite.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ConditionClause {
+    pub negated: bool,
+    pub condition: u32,
+    pub operator: i32,
+}
+
+/// One of a trigger's effects: the scenario's effect `effect` after `delay` seconds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EffectClause {
+    pub delay: i32,
+    pub effect: u32,
+    pub operator: i32,
+}
+
+/// A trigger as the scenario holds it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StoredTrigger {
+    pub settings: TriggerSettings,
+    pub conditions: Vec<ConditionClause>,
+    pub effects: Vec<EffectClause>,
+}
+
+impl StoredTrigger {
+    fn count(&self, list: TriggerList) -> u32 {
+        match list {
+            TriggerList::Conditions => self.conditions.len() as u32,
+            TriggerList::Effects => self.effects.len() as u32,
+        }
+    }
+}
+
+/// The scenario's triggers, each named by its place in the scenario's list, and the trigger tab's text boxes.
+/// Nothing happens for a trigger that is not there.
+pub trait TriggerPageHost {
+    /// The trigger tab's text box and alphabetical sort hidden.
+    fn activate(&mut self, sim_world: &mut ee_sim::World);
+    fn edit_list(&mut self, edit: ListEdit, sim_world: &mut ee_sim::World);
+    fn trigger(&mut self, trigger: u32, sim_world: &ee_sim::World) -> Option<StoredTrigger>;
+    /// The trigger's name and text shown on the trigger tab / taken from it.
+    fn show_texts(&mut self, trigger: u32, sim_world: &mut ee_sim::World);
+    fn store_texts(&mut self, trigger: u32, sim_world: &mut ee_sim::World);
+    fn set_settings(&mut self, trigger: u32, settings: TriggerSettings, sim_world: &mut ee_sim::World);
+    /// The clause `index`'s condition / effect; its operator is kept.
+    fn set_condition(&mut self, trigger: u32, index: usize, clause: ConditionClause, sim_world: &mut ee_sim::World);
+    fn set_effect(&mut self, trigger: u32, index: usize, clause: EffectClause, sim_world: &mut ee_sim::World);
+    /// An operator on the last clause adds the next one.
+    fn set_operator(
+        &mut self,
+        trigger: u32,
+        clause: (TriggerList, usize),
+        operator: i32,
+        sim_world: &mut ee_sim::World,
+    );
+    fn delete_clause(&mut self, trigger: u32, clause: (TriggerList, usize), sim_world: &mut ee_sim::World);
+}
 
 /// `kSMTriggerOperatorEnd`, `And`, `Or`.
 pub const EE_SCREENS_SETR_END: i32 = 0;
@@ -162,14 +192,6 @@ impl StatementAction {
             _ => None,
         }
     }
-
-    pub fn command(self) -> (u32, u32) {
-        match self {
-            Self::Operator(id) => (EE_SCREENS_SETR_CHANGE_OPERATOR, id),
-            Self::Remove(id) => (EE_SCREENS_SETR_REMOVE_ENTRY, id),
-            Self::Step(direction) => (EE_SCREENS_SETR_STEP, direction),
-        }
-    }
 }
 
 /// Trigger-level choices, shared with iced and the scripted editor. The duration remains
@@ -216,45 +238,30 @@ pub struct Trigger {
     pub first_effect: AtomicI32,
 }
 
-fn trigger_get<H: SeplHost + ?Sized>(h: &mut H, t: u32, what: i32, sim_world: &mut ee_sim::World) -> i32 {
-    call(h, EE_SCREENS_SETR_OP_GET, [0; 3], [t as i32, what, 0, 0], sim_world)
-}
-
-fn trigger_set<H: SeplHost + ?Sized>(h: &mut H, t: u32, what: i32, to: i32, sim_world: &mut ee_sim::World) {
-    call(h, EE_SCREENS_SETR_OP_SET, [0; 3], [t as i32, what, to, 0], sim_world);
-}
-
-/// An entry's field (`EE_SCREENS_SETR_W_*`) of the trigger `t`'s condition (`effect` false) or effect `k`; `None`
-/// when there is no such entry.
-fn entry<H: SeplHost + ?Sized>(
-    h: &mut H,
-    t: u32,
-    effect: bool,
-    k: i32,
-    what: i32,
-    sim_world: &mut ee_sim::World,
-) -> Option<i32> {
-    let exists = call(h, EE_SCREENS_SETR_OP_ENTRY, [0; 3], [t as i32, effect as i32, k, -1], sim_world) != 0;
-    exists.then(|| call(h, EE_SCREENS_SETR_OP_ENTRY, [0; 3], [t as i32, effect as i32, k, what], sim_world))
-}
-
 impl Trigger {
     pub(crate) fn new(index: &mut u32, model: crate::editor::editor_form::SharedEditorModel) -> Trigger {
         *index += 37; // later pages still use the original logical indices
         Trigger { model, ..Default::default() }
     }
 
-    /// The triggers' list operations (`Sort`, `MoveDown`, `MoveUp`, `Delete`, `Duplicate`, `New`) on the trigger
-    /// `selection`; deleting, duplicating and adding show the rows from the start.
-    pub fn list_op<H: SeplHost + ?Sized>(&self, h: &mut H, op: i32, selection: u32, sim_world: &mut ee_sim::World) {
-        if op == EE_SCREENS_SEOB_SM_DELETE || op == EE_SCREENS_SEOB_SM_DUPLICATE || op == EE_SCREENS_SEOB_SM_NEW {
+    /// The first condition or effect the rows show.
+    fn first(&self, list: TriggerList) -> &AtomicI32 {
+        match list {
+            TriggerList::Conditions => &self.first_condition,
+            TriggerList::Effects => &self.first_effect,
+        }
+    }
+
+    /// The scenario's trigger list changed; deleting, duplicating and adding show the rows from the start.
+    pub fn edit_list<H: TriggerPageHost + ?Sized>(&self, h: &mut H, edit: ListEdit, sim_world: &mut ee_sim::World) {
+        if matches!(edit, ListEdit::Delete(_) | ListEdit::Duplicate(_) | ListEdit::New) {
             self.first_condition.store(0, Ordering::Relaxed);
             self.first_effect.store(0, Ordering::Relaxed);
         }
-        call(h, EE_SCREENS_SETR_OP_SM, [0; 3], [op, selection as i32, 0, 0], sim_world);
+        h.edit_list(edit, sim_world);
     }
 
-    pub fn activate<H: SeplHost + ?Sized>(
+    pub fn activate<H: TriggerPageHost + ?Sized>(
         &self,
         h: &mut H,
         conditions: Vec<String>,
@@ -264,44 +271,45 @@ impl Trigger {
         let rows =
             TriggerRows { condition_names: conditions.into(), effect_names: effects.into(), ..Default::default() };
         self.model.lock().trigger_rows = rows;
-        call(h, EE_SCREENS_SETR_OP_HIDE_TEXT, [0; 3], [0; 4], sim_world);
+        h.activate(sim_world);
     }
 
     /// Write the draft, flags and visible rows to the scenario. A disabled timer stores zero.
-    pub fn store<H: SeplHost + ?Sized>(&self, h: &mut H, selection: u32, sim_world: &mut ee_sim::World) {
-        let t = selection;
-        if call(h, EE_SCREENS_SETR_OP_EXISTS, [0; 3], [t as i32, 0, 0, 0], sim_world) == 0 {
-            return;
-        }
-        call(h, EE_SCREENS_SETR_OP_TEXTS_FROM_SCREEN, [0; 3], [t as i32, 0, 0, 0], sim_world);
+    pub fn store<H: TriggerPageHost + ?Sized>(&self, h: &mut H, selection: u32, sim_world: &mut ee_sim::World) {
+        let Some(stored) = h.trigger(selection, sim_world) else { return };
+        h.store_texts(selection, sim_world);
         let options = self.model.lock().trigger_options.clone();
-        trigger_set(h, t, EE_SCREENS_SETR_V_ON, options.on as i32, sim_world);
-        trigger_set(h, t, EE_SCREENS_SETR_V_DURATION, if options.timer { options.seconds() } else { 0 }, sim_world);
-        trigger_set(h, t, EE_SCREENS_SETR_V_LOOPING, options.looping as i32, sim_world);
-        trigger_set(h, t, EE_SCREENS_SETR_V_CINEMATIC, options.cinematic as i32, sim_world);
+        let settings = TriggerSettings {
+            on: options.on,
+            duration: if options.timer { options.seconds() as u32 } else { 0 },
+            looping: options.looping,
+            cinematic: options.cinematic,
+        };
+        h.set_settings(selection, settings, sim_world);
         let rows = self.model.lock().trigger_rows.clone();
-        for (effect, visible, first) in [
-            (false, rows.conditions, self.first_condition.load(Ordering::Relaxed)),
-            (true, rows.effects, self.first_effect.load(Ordering::Relaxed)),
-        ] {
-            for (slot, row) in visible.iter().enumerate() {
-                let k = first + slot as i32;
-                if entry(h, t, effect, k, EE_SCREENS_SETR_W_VALUE, sim_world).is_none() {
-                    continue;
-                }
-                let (op, value) = if effect {
-                    (EE_SCREENS_SETR_OP_SET_EFFECT, crate::campaign::atoi(row.delay.as_bytes()))
-                } else {
-                    (EE_SCREENS_SETR_OP_SET_CONDITION, row.negated as i32)
-                };
-                call(h, op, [0; 3], [t as i32, k, value, row.target as i32], sim_world);
+        // a row past the last clause has nothing to write to
+        let clause = |list, slot: usize| {
+            let index = self.first(list).load(Ordering::Relaxed) + slot as i32;
+            ((index as u32) < stored.count(list)).then_some(index as usize)
+        };
+        for (slot, row) in rows.conditions.iter().enumerate() {
+            if let Some(index) = clause(TriggerList::Conditions, slot) {
+                let clause = ConditionClause { negated: row.negated, condition: row.target, ..Default::default() };
+                h.set_condition(selection, index, clause, sim_world);
+            }
+        }
+        for (slot, row) in rows.effects.iter().enumerate() {
+            if let Some(index) = clause(TriggerList::Effects, slot) {
+                let delay = crate::campaign::atoi(row.delay.as_bytes());
+                let clause = EffectClause { delay, effect: row.target, ..Default::default() };
+                h.set_effect(selection, index, clause, sim_world);
             }
         }
     }
 
     /// `ChangeOperator`: the trigger stored, the changed row's operator set (the combo box's line + 1; a second
     /// row's change shows the rows one on), the trigger loaded.
-    pub fn change_operator<H: SeplHost + ?Sized>(
+    pub fn change_operator<H: TriggerPageHost + ?Sized>(
         &self,
         h: &mut H,
         selection: u32,
@@ -309,11 +317,11 @@ impl Trigger {
         sim_world: &mut ee_sim::World,
     ) {
         self.store(h, selection, sim_world);
-        let (effect, row, first) = match id {
-            EE_SCREENS_SETR_FIRST_CONDITION_OPERATOR => (false, 0, &self.first_condition),
-            EE_SCREENS_SETR_SECOND_CONDITION_OPERATOR => (false, 1, &self.first_condition),
-            EE_SCREENS_SETR_FIRST_EFFECT_OPERATOR => (true, 0, &self.first_effect),
-            EE_SCREENS_SETR_SECOND_EFFECT_OPERATOR => (true, 1, &self.first_effect),
+        let (list, row) = match id {
+            EE_SCREENS_SETR_FIRST_CONDITION_OPERATOR => (TriggerList::Conditions, 0),
+            EE_SCREENS_SETR_SECOND_CONDITION_OPERATOR => (TriggerList::Conditions, 1),
+            EE_SCREENS_SETR_FIRST_EFFECT_OPERATOR => (TriggerList::Effects, 0),
+            EE_SCREENS_SETR_SECOND_EFFECT_OPERATOR => (TriggerList::Effects, 1),
             _ => {
                 self.load(h, selection, sim_world);
                 return;
@@ -321,15 +329,14 @@ impl Trigger {
         };
         let operator = {
             let model = self.model.lock();
-            let rows = &model.trigger_rows;
-            if effect {
-                rows.effects[row].operator
-            } else {
-                rows.conditions[row].operator
+            match list {
+                TriggerList::Conditions => model.trigger_rows.conditions[row].operator,
+                TriggerList::Effects => model.trigger_rows.effects[row].operator,
             }
         };
-        let k = first.load(Ordering::Relaxed) + row as i32;
-        call(h, EE_SCREENS_SETR_OP_SET_OPERATOR, [0; 3], [selection as i32, effect as i32, k, operator], sim_world);
+        let first = self.first(list);
+        let index = first.load(Ordering::Relaxed) + row as i32;
+        h.set_operator(selection, (list, index as u32 as usize), operator, sim_world);
         if row == 1 {
             first.store(first.load(Ordering::Relaxed) + 1, Ordering::Relaxed);
         }
@@ -338,7 +345,13 @@ impl Trigger {
 
     /// The rows' steps (`EESEETriggerChangeIndex`: 0 conditions back, 1 on, 2 effects back, 3 on): stored, stepped,
     /// loaded.
-    pub fn step<H: SeplHost + ?Sized>(&self, h: &mut H, selection: u32, step: u32, sim_world: &mut ee_sim::World) {
+    pub fn step<H: TriggerPageHost + ?Sized>(
+        &self,
+        h: &mut H,
+        selection: u32,
+        step: u32,
+        sim_world: &mut ee_sim::World,
+    ) {
         self.store(h, selection, sim_world);
         let first = if step < 2 { &self.first_condition } else { &self.first_effect };
         first.store(
@@ -353,69 +366,59 @@ impl Trigger {
     }
 
     /// Reload both visible row pairs, resetting the window when it extends past the final clause.
-    pub fn load<H: SeplHost + ?Sized>(&self, h: &mut H, selection: u32, sim_world: &mut ee_sim::World) {
-        let t = selection;
-        if call(h, EE_SCREENS_SETR_OP_EXISTS, [0; 3], [t as i32, 0, 0, 0], sim_world) == 0 {
-            return;
-        }
-        call(h, EE_SCREENS_SETR_OP_SHOW_TEXT, [0; 3], [0; 4], sim_world);
-        call(h, EE_SCREENS_SETR_OP_TEXTS_TO_SCREEN, [0; 3], [t as i32, 0, 0, 0], sim_world);
-        // Read all host values before locking. Host calls may re-enter the editor.
-        let on = trigger_get(h, t, EE_SCREENS_SETR_V_ON, sim_world) != 0;
-        let duration = trigger_get(h, t, EE_SCREENS_SETR_V_DURATION, sim_world);
-        let looping = trigger_get(h, t, EE_SCREENS_SETR_V_LOOPING, sim_world) != 0;
-        let cinematic = trigger_get(h, t, EE_SCREENS_SETR_V_CINEMATIC, sim_world) != 0;
+    pub fn load<H: TriggerPageHost + ?Sized>(&self, h: &mut H, selection: u32, sim_world: &mut ee_sim::World) {
+        // Read the whole trigger before locking. Host calls may re-enter the editor.
+        let Some(stored) = h.trigger(selection, sim_world) else { return };
+        h.show_texts(selection, sim_world);
         {
             let mut model = self.model.lock();
+            let settings = stored.settings;
             model.trigger_options = TriggerOptions {
-                on,
-                timer: duration != 0,
-                duration: duration.to_string().into(),
-                looping,
-                cinematic,
+                on: settings.on,
+                timer: settings.duration != 0,
+                duration: (settings.duration as i32).to_string().into(),
+                looping: settings.looping,
+                cinematic: settings.cinematic,
                 visible: model.trigger_options.visible,
             };
         }
-        let conditions = trigger_get(h, t, EE_SCREENS_SETR_V_CONDITIONS, sim_world) as u32;
-        let effects = trigger_get(h, t, EE_SCREENS_SETR_V_EFFECTS, sim_world) as u32;
-        if self.first_condition.load(Ordering::Relaxed) as u32 >= conditions.wrapping_sub(1) {
-            self.first_condition.store(0, Ordering::Relaxed);
-        }
-        if self.first_effect.load(Ordering::Relaxed) as u32 >= effects.wrapping_sub(1) {
-            self.first_effect.store(0, Ordering::Relaxed);
-        }
-        let (fc, fe) = (self.first_condition.load(Ordering::Relaxed), self.first_effect.load(Ordering::Relaxed));
+        let window = |list| {
+            let (first, count) = (self.first(list), stored.count(list));
+            if first.load(Ordering::Relaxed) as u32 >= count.wrapping_sub(1) {
+                first.store(0, Ordering::Relaxed);
+            }
+            ClauseWindow { first: first.load(Ordering::Relaxed) as u32, count }
+        };
+        let (conditions, effects) = (window(TriggerList::Conditions), window(TriggerList::Effects));
         let mut rows = self.model.lock().trigger_rows.clone();
-        for (effect, visible, first, count) in
-            [(false, &mut rows.conditions, fc, conditions), (true, &mut rows.effects, fe, effects)]
-        {
-            for (slot, row) in visible.iter_mut().enumerate() {
-                let k = first + slot as i32;
-                if k as u32 >= count {
-                    *row = TriggerRow::default();
-                    continue;
+        for (slot, row) in rows.conditions.iter_mut().enumerate() {
+            match stored.conditions.get(conditions.first as usize + slot) {
+                Some(clause) => {
+                    row.negated = clause.negated;
+                    row.target = clause.condition;
+                    row.operator = clause.operator;
                 }
-                let Some(value) = entry(h, t, effect, k, EE_SCREENS_SETR_W_FIRST, sim_world) else { continue };
-                if effect {
-                    row.delay = value.to_string().into();
-                } else {
-                    row.negated = value != 0;
+                None => *row = TriggerRow::default(),
+            }
+        }
+        for (slot, row) in rows.effects.iter_mut().enumerate() {
+            match stored.effects.get(effects.first as usize + slot) {
+                Some(clause) => {
+                    row.delay = clause.delay.to_string().into();
+                    row.target = clause.effect;
+                    row.operator = clause.operator;
                 }
-                row.target = entry(h, t, effect, k, EE_SCREENS_SETR_W_VALUE, sim_world).unwrap_or(0) as u32;
-                row.operator = entry(h, t, effect, k, EE_SCREENS_SETR_W_OPERATOR, sim_world).unwrap_or(0);
+                None => *row = TriggerRow::default(),
             }
         }
         let mut model = self.model.lock();
         model.trigger_rows = rows;
-        model.trigger_statement = Some(TriggerStatement {
-            conditions: ClauseWindow { first: fc as u32, count: conditions },
-            effects: ClauseWindow { first: fe as u32, count: effects },
-        });
+        model.trigger_statement = Some(TriggerStatement { conditions, effects });
     }
 
     /// `RemoveEntry`: the trigger stored, the removed button's condition or effect deleted, the rows one back
     /// when the pair ran past the end, the trigger loaded.
-    pub fn remove_entry<H: SeplHost + ?Sized>(
+    pub fn remove_entry<H: TriggerPageHost + ?Sized>(
         &self,
         h: &mut H,
         selection: u32,
@@ -423,32 +426,22 @@ impl Trigger {
         sim_world: &mut ee_sim::World,
     ) {
         self.store(h, selection, sim_world);
-        let (effect, row) = match id {
-            EE_SCREENS_SETR_REMOVE_FIRST_CONDITION => (false, 0),
-            EE_SCREENS_SETR_REMOVE_SECOND_CONDITION => (false, 1),
-            EE_SCREENS_SETR_REMOVE_FIRST_EFFECT => (true, 0),
-            EE_SCREENS_SETR_REMOVE_SECOND_EFFECT => (true, 1),
+        let (list, row) = match id {
+            EE_SCREENS_SETR_REMOVE_FIRST_CONDITION => (TriggerList::Conditions, 0),
+            EE_SCREENS_SETR_REMOVE_SECOND_CONDITION => (TriggerList::Conditions, 1),
+            EE_SCREENS_SETR_REMOVE_FIRST_EFFECT => (TriggerList::Effects, 0),
+            EE_SCREENS_SETR_REMOVE_SECOND_EFFECT => (TriggerList::Effects, 1),
             _ => {
                 self.load(h, selection, sim_world);
                 return;
             }
         };
-        let first = if effect { &self.first_effect } else { &self.first_condition };
-        call(
-            h,
-            EE_SCREENS_SETR_OP_DELETE,
-            [0; 3],
-            [selection as i32, effect as i32, first.load(Ordering::Relaxed) + row, 0],
-            sim_world,
-        );
-        let count = trigger_get(
-            h,
-            selection,
-            if effect { EE_SCREENS_SETR_V_EFFECTS } else { EE_SCREENS_SETR_V_CONDITIONS },
-            sim_world,
-        );
+        let first = self.first(list);
+        let clause = (first.load(Ordering::Relaxed) + row) as u32 as usize;
+        h.delete_clause(selection, (list, clause), sim_world);
+        let count = h.trigger(selection, sim_world).map_or(0, |trigger| trigger.count(list));
         let index = first.load(Ordering::Relaxed) as u32;
-        if index.wrapping_add(1) == count as u32 && index > 0 {
+        if index.wrapping_add(1) == count && index > 0 {
             first.store(index as i32 - 1, Ordering::Relaxed);
         }
         self.load(h, selection, sim_world);
@@ -457,131 +450,104 @@ impl Trigger {
 
 // ---- the combo boxes' right click (`EESETSTriggerUIComboBox::MouseRButtonUp`, EESETSEScenarioComboBox's)
 
-/// The tab a combo box of the trigger screen opens on a right click and the entry it selects there: `kind` the
-/// combo's screen (0 trigger .. 4 area), `selection` its selected line (`u32::MAX`: none), `first_object` the index
-/// of the scenario's first object condition (`count` when there is none). The condition list starts with a
-/// leading line, the area list with two; object conditions (from the first object condition on) open the object tab.
-/// None when nothing opens.
-pub fn trigger_jump(kind: u64, selection: u64, first_object: u64, count: u64) -> Option<(u64, u64)> {
-    if selection as u32 == u32::MAX {
-        return None;
-    }
-    match kind {
-        0 => Some((0, selection)),
-        1 if first_object != count && first_object != 0 && selection >= first_object => {
-            Some((3, selection - first_object))
-        }
-        1..=3 if selection > 0 => Some((kind, selection - 1)),
-        4 if selection > 1 => Some((4, selection - 2)),
+/// The page a combo box of the trigger screen opens on a right click and the entry it selects there: `page` the
+/// combo's own page (`SUB_*`), `selection` its selected line, `first_object` the index of the scenario's first object
+/// condition. The condition list starts with a leading line, the area list with two; object conditions (from the
+/// first object condition on) open the object page. None when nothing opens.
+pub fn trigger_jump(page: usize, selection: Option<u32>, first_object: Option<u32>) -> Option<(usize, u32)> {
+    use crate::editor::editor_tsubs::{SUB_AREA, SUB_CONDITION, SUB_OBJECT, SUB_TRIGGER};
+    let selection = selection?;
+    match (page, first_object) {
+        (SUB_TRIGGER, _) => Some((SUB_TRIGGER, selection)),
+        (SUB_CONDITION, Some(first)) if first != 0 && selection >= first => Some((SUB_OBJECT, selection - first)),
+        (SUB_CONDITION..=SUB_OBJECT, _) if selection > 0 => Some((page, selection - 1)),
+        (SUB_AREA, _) if selection > 1 => Some((SUB_AREA, selection - 2)),
         _ => None,
     }
 }
-
-/// `EESETriggerJump`'s decision ([`trigger_jump`]): -1 for none, else the screen << 32 | the entry.
-pub fn ee_screens_trigger_jump(kind: u32, selection: u32, first_object: u32, count: u32) -> i64 {
-    trigger_jump(kind as u64, selection as u64, first_object as u64, count as u64)
-        .map_or(-1, |(screen, entry)| ((screen as i64) << 32) | (entry as u32 as i64))
-}
-
-/// A list operation (`a`: `EE_SCREENS_SEOB_SM_*`), `Activate`, `Store`, `Load`, `Hide`, `Show`,
-/// `ChangeOperator(a: the combo box's id)`, `RemoveEntry(a: the button's id)`, a rows' step (`a`: 0 conditions back,
-/// 1 on, 2 effects back, 3 on).
-pub const EE_SCREENS_SETR_LIST_OP: u32 = 1;
-pub const EE_SCREENS_SETR_ACTIVATE: u32 = 2;
-pub const EE_SCREENS_SETR_STORE: u32 = 3;
-pub const EE_SCREENS_SETR_LOAD: u32 = 4;
-pub const EE_SCREENS_SETR_HIDE: u32 = 5;
-pub const EE_SCREENS_SETR_SHOW: u32 = 6;
-pub const EE_SCREENS_SETR_CHANGE_OPERATOR: u32 = 7;
-pub const EE_SCREENS_SETR_REMOVE_ENTRY: u32 = 8;
-pub const EE_SCREENS_SETR_STEP: u32 = 9;
 
 #[cfg(test)]
 mod tests {
     #[test]
     fn the_combo_boxes_right_click_opens_the_entrys_tab() {
-        use super::{ee_screens_trigger_jump, trigger_jump};
-        let none = u32::MAX as u64;
-        assert_eq!(trigger_jump(0, none, 0, 0), None);
-        assert_eq!(trigger_jump(0, 0, 0, 0), Some((0, 0)));
-        assert_eq!(trigger_jump(0, 7, 0, 0), Some((0, 7)));
+        use super::trigger_jump;
+        assert_eq!(trigger_jump(0, None, None), None);
+        assert_eq!(trigger_jump(0, Some(0), None), Some((0, 0)));
+        assert_eq!(trigger_jump(0, Some(7), None), Some((0, 7)));
         // conditions: the leading line, then the object conditions from the first one on
-        assert_eq!(trigger_jump(1, 0, 3, 5), None);
-        assert_eq!(trigger_jump(1, 2, 3, 5), Some((1, 1)));
-        assert_eq!(trigger_jump(1, 3, 3, 5), Some((3, 0)));
-        assert_eq!(trigger_jump(1, 4, 3, 5), Some((3, 1)));
-        assert_eq!(trigger_jump(1, 4, 0, 5), Some((1, 3)));
-        assert_eq!(trigger_jump(1, 4, 5, 5), Some((1, 3)));
-        assert_eq!(trigger_jump(2, 0, 0, 0), None);
-        assert_eq!(trigger_jump(2, 1, 0, 0), Some((2, 0)));
-        assert_eq!(trigger_jump(3, 2, 0, 0), Some((3, 1)));
-        assert_eq!(trigger_jump(4, 1, 0, 0), None);
-        assert_eq!(trigger_jump(4, 3, 0, 0), Some((4, 1)));
-        assert_eq!(trigger_jump(9, 3, 0, 0), None);
-        assert_eq!(ee_screens_trigger_jump(4, 3, 0, 0), (4 << 32) | 1);
-        assert_eq!(ee_screens_trigger_jump(4, 1, 0, 0), -1);
+        assert_eq!(trigger_jump(1, Some(0), Some(3)), None);
+        assert_eq!(trigger_jump(1, Some(2), Some(3)), Some((1, 1)));
+        assert_eq!(trigger_jump(1, Some(3), Some(3)), Some((3, 0)));
+        assert_eq!(trigger_jump(1, Some(4), Some(3)), Some((3, 1)));
+        assert_eq!(trigger_jump(1, Some(4), Some(0)), Some((1, 3)));
+        assert_eq!(trigger_jump(1, Some(4), None), Some((1, 3)));
+        assert_eq!(trigger_jump(2, Some(0), None), None);
+        assert_eq!(trigger_jump(2, Some(1), None), Some((2, 0)));
+        assert_eq!(trigger_jump(3, Some(2), None), Some((3, 1)));
+        assert_eq!(trigger_jump(4, Some(1), None), None);
+        assert_eq!(trigger_jump(4, Some(3), None), Some((4, 1)));
+        assert_eq!(trigger_jump(9, Some(3), None), None);
     }
 
     use super::*;
-    use std::collections::HashMap;
 
-    /// The scenario's two lists and trigger fields, without any control handles.
+    /// A scenario with one trigger, without any control handles.
     #[derive(Default)]
     struct Rec {
-        entries: [Vec<[i32; 3]>; 2],
-        values: HashMap<i32, i32>,
-        log: Vec<(u32, [usize; 3], [i32; 4])>,
+        stored: StoredTrigger,
+        edits: Vec<ListEdit>,
+        shown: usize,
     }
 
-    impl SeplHost for Rec {
-        fn op(
-            &mut self,
-            op: u32,
-            p: [usize; 3],
-            i: &mut [i32; 4],
-            _f: &mut [f32; 4],
-            _sim_world: &mut ee_sim::World,
-        ) -> i32 {
-            match op {
-                EE_SCREENS_SETR_OP_EXISTS => (i[0] == 0) as i32,
-                EE_SCREENS_SETR_OP_GET => match i[1] {
-                    EE_SCREENS_SETR_V_CONDITIONS => self.entries[0].len() as i32,
-                    EE_SCREENS_SETR_V_EFFECTS => self.entries[1].len() as i32,
-                    v => *self.values.get(&v).unwrap_or(&0),
-                },
-                EE_SCREENS_SETR_OP_SET => {
-                    self.values.insert(i[1], i[2]);
-                    0
+    impl TriggerPageHost for Rec {
+        fn activate(&mut self, _: &mut ee_sim::World) {}
+        fn edit_list(&mut self, edit: ListEdit, _: &mut ee_sim::World) {
+            self.edits.push(edit);
+        }
+        fn trigger(&mut self, trigger: u32, _: &ee_sim::World) -> Option<StoredTrigger> {
+            (trigger == 0).then(|| self.stored.clone())
+        }
+        fn show_texts(&mut self, _: u32, _: &mut ee_sim::World) {
+            self.shown += 1;
+        }
+        fn store_texts(&mut self, _: u32, _: &mut ee_sim::World) {}
+        fn set_settings(&mut self, _: u32, settings: TriggerSettings, _: &mut ee_sim::World) {
+            self.stored.settings = settings;
+        }
+        fn set_condition(&mut self, _: u32, index: usize, clause: ConditionClause, _: &mut ee_sim::World) {
+            let operator = self.stored.conditions[index].operator;
+            self.stored.conditions[index] = ConditionClause { operator, ..clause };
+        }
+        fn set_effect(&mut self, _: u32, index: usize, clause: EffectClause, _: &mut ee_sim::World) {
+            let operator = self.stored.effects[index].operator;
+            self.stored.effects[index] = EffectClause { operator, ..clause };
+        }
+        fn set_operator(&mut self, _: u32, (list, index): (TriggerList, usize), operator: i32, _: &mut ee_sim::World) {
+            assert_eq!(list, TriggerList::Conditions);
+            let list = &mut self.stored.conditions;
+            list[index].operator = operator;
+            if index + 1 == list.len() && operator != EE_SCREENS_SETR_END {
+                list.push(ConditionClause::default());
+            }
+        }
+        fn delete_clause(&mut self, _: u32, (list, index): (TriggerList, usize), _: &mut ee_sim::World) {
+            match list {
+                TriggerList::Conditions => {
+                    self.stored.conditions.remove(index);
                 }
-                EE_SCREENS_SETR_OP_ENTRY => match self.entries[i[1] as usize].get(i[2] as usize) {
-                    None => 0,
-                    Some(_) if i[3] < 0 => 1,
-                    Some(e) => e[i[3] as usize],
-                },
-                EE_SCREENS_SETR_OP_SET_CONDITION | EE_SCREENS_SETR_OP_SET_EFFECT => {
-                    let k = (op == EE_SCREENS_SETR_OP_SET_EFFECT) as usize;
-                    self.entries[k][i[1] as usize][0] = i[2];
-                    self.entries[k][i[1] as usize][1] = i[3];
-                    0
-                }
-                EE_SCREENS_SETR_OP_SET_OPERATOR => {
-                    let list = &mut self.entries[i[1] as usize];
-                    list[i[2] as usize][2] = i[3];
-                    if i[2] as usize + 1 == list.len() && i[3] != 0 {
-                        list.push([0, 0, 0]);
-                    }
-                    0
-                }
-                EE_SCREENS_SETR_OP_DELETE => {
-                    self.entries[i[1] as usize].remove(i[2] as usize);
-                    0
-                }
-                _ => {
-                    self.log.push((op, p, *i));
-                    0
+                TriggerList::Effects => {
+                    self.stored.effects.remove(index);
                 }
             }
         }
+    }
+
+    fn condition(negated: bool, condition: u32, operator: i32) -> ConditionClause {
+        ConditionClause { negated, condition, operator }
+    }
+
+    fn effect(delay: i32, effect: u32, operator: i32) -> EffectClause {
+        EffectClause { delay, effect, operator }
     }
 
     fn made() -> (Rec, Trigger, u32) {
@@ -619,8 +585,9 @@ mod tests {
     fn load_shows_the_rows_and_store_writes_them_back() {
         let sim_world = &mut ee_sim::World::new();
         let (mut h, t, _) = made();
-        h.entries = [vec![[1, 4, 1], [0, 2, 0]], vec![[30, 7, 0]]];
-        h.values.insert(EE_SCREENS_SETR_V_DURATION, 12);
+        h.stored.conditions = vec![condition(true, 4, 1), condition(false, 2, 0)];
+        h.stored.effects = vec![effect(30, 7, 0)];
+        h.stored.settings.duration = 12;
         t.load(&mut h, 0, sim_world);
         let rows = t.model.lock().trigger_rows.clone();
         assert!(rows.conditions[0].negated);
@@ -639,30 +606,45 @@ mod tests {
         t.model.lock().trigger_options.timer = false;
         t.model.lock().trigger_options.cinematic = true;
         t.store(&mut h, 0, sim_world);
-        assert_eq!(h.entries[0][1], [1, 9, 0]);
-        assert_eq!(h.entries[1][0], [45, 7, 0]);
-        assert_eq!(h.values[&EE_SCREENS_SETR_V_DURATION], 0);
-        assert_eq!(h.values[&EE_SCREENS_SETR_V_CINEMATIC], 1);
+        assert_eq!(h.stored.conditions[1], condition(true, 9, 0));
+        assert_eq!(h.stored.effects[0], effect(45, 7, 0));
+        assert_eq!(h.stored.settings, TriggerSettings { cinematic: true, ..Default::default() });
+    }
+
+    #[test]
+    fn a_missing_trigger_is_neither_loaded_nor_stored() {
+        let sim_world = &mut ee_sim::World::new();
+        let (mut h, t, _) = made();
+        t.model.lock().trigger_options.on = true;
+        t.store(&mut h, 1, sim_world);
+        t.load(&mut h, 1, sim_world);
+        assert_eq!((h.stored, h.shown), (StoredTrigger::default(), 0));
+        assert_eq!(t.model.lock().trigger_statement, None);
     }
 
     #[test]
     fn a_second_rows_operator_steps_on_and_a_removal_steps_back() {
         let sim_world = &mut ee_sim::World::new();
         let (mut h, t, _) = made();
-        h.entries = [vec![[0, 1, 1], [0, 2, 0]], vec![[0, 3, 0]]];
+        h.stored.conditions = vec![condition(false, 1, 1), condition(false, 2, 0)];
+        h.stored.effects = vec![effect(0, 3, 0)];
         t.load(&mut h, 0, sim_world);
         t.model.lock().trigger_rows.edit(ClauseEdit::Select(0x9d1, 1));
         t.change_operator(&mut h, 0, EE_SCREENS_SETR_SECOND_CONDITION_OPERATOR, sim_world);
-        assert_eq!(h.entries[0].len(), 3);
-        assert_eq!(h.entries[0][1][2], 2);
+        assert_eq!(h.stored.conditions.len(), 3);
+        assert_eq!(h.stored.conditions[1].operator, 2);
         assert_eq!(t.first_condition.load(Ordering::Relaxed), 1);
         assert_eq!(t.model.lock().trigger_statement.unwrap().conditions, ClauseWindow { first: 1, count: 3 });
         t.remove_entry(&mut h, 0, EE_SCREENS_SETR_REMOVE_SECOND_CONDITION, sim_world);
-        assert_eq!(h.entries[0].len(), 2);
+        assert_eq!(h.stored.conditions.len(), 2);
         assert_eq!(t.first_condition.load(Ordering::Relaxed), 0);
         t.step(&mut h, 0, 3, sim_world);
         assert_eq!(t.first_effect.load(Ordering::Relaxed), 0); // a single effect: back at the start on the load
-        t.list_op(&mut h, EE_SCREENS_SEOB_SM_NEW, 0, sim_world);
-        assert_eq!(h.log.last().unwrap().2[0], EE_SCREENS_SEOB_SM_NEW);
+        t.first_condition.store(1, Ordering::Relaxed);
+        t.edit_list(&mut h, ListEdit::MoveUp(3), sim_world);
+        assert_eq!(t.first_condition.load(Ordering::Relaxed), 1);
+        t.edit_list(&mut h, ListEdit::New, sim_world);
+        assert_eq!(t.first_condition.load(Ordering::Relaxed), 0);
+        assert_eq!(h.edits, [ListEdit::MoveUp(3), ListEdit::New]);
     }
 }

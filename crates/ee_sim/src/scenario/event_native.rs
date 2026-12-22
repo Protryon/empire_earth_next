@@ -1,7 +1,7 @@
 //! Live effects on units, player upgrades, technologies and media.
 //! Unit and technology mutations may re-enter the event engine.
 
-use crate::ids::{StatsHandle, TechNodeId};
+use crate::ids::{StatsHandle, TechNodeId, UnitClassHandle};
 use crate::scenario::event::*;
 use crate::units::upgrade_media::MediaSlot;
 use std::num::NonZeroUsize;
@@ -84,7 +84,13 @@ impl EventEffects for EeScenarioEvGame<'_> {
     fn prerequisite(&mut self, target: TreeTarget<i32>, id: i32, sim_world: &mut crate::World) {
         target.tree.walk_in(self.scene.owner()).require(target.technology, id, sim_world);
     }
-    fn replace_queued(&mut self, player: u64, class: u64, technology: i32, sim_world: &mut crate::World) {
+    fn replace_queued(
+        &mut self,
+        player: u64,
+        class: Option<UnitClassHandle>,
+        technology: i32,
+        sim_world: &mut crate::World,
+    ) {
         crate::units::uu_body::replace_queued_technology(
             &mut crate::units::uu_body::game::Game::for_owner(self.scene.owner()),
             player,

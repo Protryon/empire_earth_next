@@ -20,6 +20,8 @@ use ee_sim::tech::calamity_class::{self as cc, EeCalamityClassFields, EeCalamity
 use ee_sim::tech::calamity_record::EeCalamityFields;
 use ee_sim::tech::contagion_functor::{Cast, ContagionFunctor, EeContagionFunctorFields};
 
+use ee_sim::world::unit_class_fields::SoundObjectHandle;
+
 use super::P;
 use crate::gamecpp::calamity_capture as cap;
 
@@ -32,6 +34,12 @@ pub(crate) fn functor_effect(fu: P, i: usize) -> P {
 
 fn caster(c: P) -> P {
     crate::gamecpp::records::calamity_links(c).mCasterUnit
+}
+
+/// The start sound of the calamity's class, or its `secondary` one.
+fn class_sound(c: P, secondary: bool) -> SoundObjectHandle {
+    let class = crate::gamecpp::records::calamity_class(class_of(c));
+    SoundObjectHandle::from_raw(if secondary { class.mSecondarySound } else { class.mSound })
 }
 
 /// The calamity's sound node member (`mSecondarySound` or `mSound`).
@@ -324,13 +332,14 @@ pub(crate) fn present_order(
             // Departure may fall back to the secondary sample, but always
             // keeps its node in the primary slot. Arrival uses slot two.
             let class = crate::gamecpp::records::calamity_class(class_of(handle));
-            let primary = class.mSound as P;
-            let sample = if departing && primary != 0 { primary } else { class.mSecondarySound as P };
+            let primary = SoundObjectHandle::from_raw(class.mSound);
+            let secondary = SoundObjectHandle::from_raw(class.mSecondarySound);
+            let sample = if departing && !primary.is_null() { primary } else { secondary };
             play_retained(handle, sample, [sample_volume(sample), 0., 1.], !departing);
         }
         UpdateWarpSounds { handle } => {
-            let sound = crate::gamecpp::records::calamity_class(class_of(handle)).mSecondarySound as P;
-            if sound != 0 {
+            let sound = class_sound(handle, true);
+            if !sound.is_null() {
                 calamity_class_update_sound(owner, handle, sound, -1., true, sim_world);
                 calamity_class_update_sound(owner, handle, sound, -1., false, sim_world);
             }
@@ -339,46 +348,33 @@ pub(crate) fn present_order(
             super::calamity::quake_camera(owner, handle, volume, minimum, falloff, shake, sim_world);
         }
         QuakeSound { handle, volume } => {
-            let sound = crate::gamecpp::records::calamity_class(class_of(handle)).mSound as P;
+            let sound = class_sound(handle, false);
             calamity_class_update_sound(owner, handle, sound, volume, true, sim_world);
         }
-        PlayAtTarget { handle } => play_at_target(
-            owner,
-            handle,
-            crate::gamecpp::records::calamity_class(class_of(handle)).mSound as P,
-            sim_world,
-        ),
-        StartSound { handle } => {
-            play_primary(handle, crate::gamecpp::records::calamity_class(class_of(handle)).mSound as P, None, sim_world)
-        }
-        StartAt { handle, at } => play_primary(
-            handle,
-            crate::gamecpp::records::calamity_class(class_of(handle)).mSound as P,
-            Some((owner, at)),
-            sim_world,
-        ),
+        PlayAtTarget { handle } => play_at_target(owner, handle, class_sound(handle, false), sim_world),
+        StartSound { handle } => play_primary(handle, class_sound(handle, false), None, sim_world),
+        StartAt { handle, at } => play_primary(handle, class_sound(handle, false), Some((owner, at)), sim_world),
         UpdateSound { handle, secondary } => {
-            let class = crate::gamecpp::records::calamity_class(class_of(handle));
-            let sound = (if secondary { class.mSecondarySound } else { class.mSound }) as P;
-            if sound != 0 {
+            let sound = class_sound(handle, secondary);
+            if !sound.is_null() {
                 // Morale uses the secondary sample's volume after the delay,
                 // but both phases adjust the primary node.
                 calamity_class_update_sound(owner, handle, sound, -1.0, true, sim_world);
             }
         }
         StartSecondary { handle } => {
-            let sound = crate::gamecpp::records::calamity_class(class_of(handle)).mSecondarySound as P;
+            let sound = class_sound(handle, true);
             play_retained(handle, sound, [sample_volume(sound), 0.0, 1.0], true);
         }
         UpdateSecondary { handle } => {
-            let sound = crate::gamecpp::records::calamity_class(class_of(handle)).mSecondarySound as P;
-            if sound != 0 {
+            let sound = class_sound(handle, true);
+            if !sound.is_null() {
                 calamity_class_update_sound(owner, handle, sound, -1.0, false, sim_world);
             }
         }
         PlaySecondary { handle } => {
-            let sound = crate::gamecpp::records::calamity_class(class_of(handle)).mSecondarySound as P;
-            if sound != 0 {
+            let sound = class_sound(handle, true);
+            if !sound.is_null() {
                 let volume = sample_volume(sound);
                 super::gameops_direct::so_play(sound, [volume, 0.0, 1.0]);
             }
@@ -464,7 +460,7 @@ fn release_class_media(table: &ee_sim::world::graphic_effects::GraphicEffects, k
                 table.release(effect as P);
             }
             cc::Release::Sample(sound) => {
-                crate::gamecpp::gameops_direct::sound_unload_sample(sound as P);
+                crate::gamecpp::gameops_direct::sound_unload_sample(SoundObjectHandle::from_raw(sound as usize));
             }
             cc::Release::Functor => {
                 functor_delete(table, crate::gamecpp::records::calamity_class(kl).mFunctor as P);
@@ -526,12 +522,12 @@ fn calamity_class_initialize(table: &ee_sim::world::graphic_effects::GraphicEffe
             }
         } else if i == 4 {
             {
-                let value = crate::gamecpp::gameops_direct::sound_object_get(id as u32);
+                let value = crate::gamecpp::gameops_direct::sound_object_get(id as u32).raw();
                 crate::gamecpp::records::edit_calamity_class(kl, |r| r.mSound = value)
             };
         } else {
             {
-                let value = crate::gamecpp::gameops_direct::sound_object_get(id as u32);
+                let value = crate::gamecpp::gameops_direct::sound_object_get(id as u32).raw();
                 crate::gamecpp::records::edit_calamity_class(kl, |r| r.mSecondarySound = value)
             };
         }
@@ -556,8 +552,8 @@ fn wmax(a: f32, b: f32) -> f32 {
     }
 }
 
-fn sample_volume(sound: P) -> f32 {
-    if sound == 0 {
+fn sample_volume(sound: SoundObjectHandle) -> f32 {
+    if sound.is_null() {
         0.0
     } else {
         super::gameops_direct::so_volume(sound)
@@ -566,7 +562,7 @@ fn sample_volume(sound: P) -> f32 {
 
 fn projected_sound(
     _owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    sound: P,
+    sound: SoundObjectHandle,
     at: Ge3DPoint,
     sim_world: &ee_sim::World,
 ) -> [f32; 3] {
@@ -578,7 +574,7 @@ fn projected_sound(
 pub fn calamity_class_update_sound(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     c: P,
-    sound: P,
+    sound: SoundObjectHandle,
     volume: f32,
     primary: bool,
     sim_world: &ee_sim::World,
@@ -599,7 +595,7 @@ pub fn calamity_class_update_sound(
 /// record the projected volume and pan when no sample can be played.
 pub(super) fn play_primary(
     handle: P,
-    sound: P,
+    sound: SoundObjectHandle,
     position: Option<(&crate::sim_world::WorldCell, Ge3DPoint)>,
     sim_world: &ee_sim::World,
 ) {
@@ -616,8 +612,8 @@ pub(super) fn play_primary(
 
 /// Keep teleport's arrival node independently of its departure node. Both
 /// slots take their own reference before releasing the playback reference.
-fn play_retained(handle: P, sound: P, params: [f32; 3], secondary: bool) {
-    let node = if sound == 0 { 0 } else { super::gameops_direct::so_play_node(sound, params) };
+fn play_retained(handle: P, sound: SoundObjectHandle, params: [f32; 3], secondary: bool) {
+    let node = if sound.is_null() { 0 } else { super::gameops_direct::so_play_node(sound, params) };
     calamity_set_sound(handle, node, secondary);
     let retained = sound_of(handle, secondary);
     if retained != 0 {
@@ -626,8 +622,13 @@ fn play_retained(handle: P, sound: P, params: [f32; 3], secondary: bool) {
 }
 
 /// Meteor audio is spatialized at the target and never owns a looping node.
-fn play_at_target(owner: &dyn ee_sim::world::game_hooks::GameWorld, handle: P, sound: P, sim_world: &ee_sim::World) {
-    if sound != 0 {
+fn play_at_target(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    handle: P,
+    sound: SoundObjectHandle,
+    sim_world: &ee_sim::World,
+) {
+    if !sound.is_null() {
         let params = projected_sound(owner, sound, target_location(handle), sim_world);
         crate::gamecpp::gameops_direct::so_play_once(sound, params);
     }

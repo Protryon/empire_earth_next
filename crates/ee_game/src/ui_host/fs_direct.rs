@@ -6,7 +6,7 @@
 //! delete are Rust-made (their file spec made and finished as `FSFileSpec`'s constructor and destructor do); the
 //! file specs the shims kept in scratch slots are made in place by [`make_spec`], as `FSFileSpec()`.
 
-use crate::menu::file_archive;
+use crate::menu::file_archive::{self, ArchiveKey};
 use ee_base::fs::path_obj::{self, FsPath};
 use ee_base::fs::spec::TempSpec;
 use ee_base::fs::{self, FileHandle, FsFile};
@@ -30,7 +30,7 @@ pub(crate) fn spec_reset(s: FileHandle) {
 
 /// `spec->SetVolume(gStartupVolume)`.
 pub(crate) fn set_volume_startup(s: FileHandle) {
-    s.with(|f| f.spec_mut().volume.assign(&startup_path(false)));
+    s.with(|f| f.spec_mut().volume = startup_path(false));
 }
 
 /// `spec->SetDirectory(gStartupDirectory + tail)`.
@@ -189,26 +189,26 @@ pub(crate) fn data_find_file(file: EeScreensShimText, out: EeScreensShimFileOut)
 }
 
 /// `gDataPath->AddArchive(*archive, true)`.
-pub(crate) fn data_add_archive(archive: usize, sim_world: &mut ee_sim::World) {
+pub(crate) fn data_add_archive(archive: ArchiveKey, sim_world: &mut ee_sim::World) {
     crate::gamecpp::app_direct_ops::data_add_archive(archive, sim_world);
 }
 
 // ---- the archives (Rust-made: `new FSArchive`, `new FSArchive(spec)`, `delete archive`)
 
-pub(crate) fn archive_new() -> usize {
+pub(crate) fn archive_new() -> ArchiveKey {
     file_archive::create(None)
 }
 
-pub(crate) fn archive_delete(archive: usize) {
+pub(crate) fn archive_delete(archive: ArchiveKey) {
     file_archive::delete(archive);
 }
 
 /// `archive->SetArchive(*spec)`.
-pub(crate) fn archive_set_file(archive: usize, s: FileHandle) {
+pub(crate) fn archive_set_file(archive: ArchiveKey, s: FileHandle) {
     s.with(|file| file_archive::with(archive, |a| a.set_archive(file.spec())));
 }
 
-pub(crate) fn cem_archive_new() -> usize {
+pub(crate) fn cem_archive_new() -> ArchiveKey {
     let spec = slots::CAMPAIGN_EDITOR_SPEC.get();
     if spec.is_null() {
         return archive_new();
@@ -216,11 +216,11 @@ pub(crate) fn cem_archive_new() -> usize {
     spec.with(|file| file_archive::create(Some(file.spec())))
 }
 
-pub(crate) fn cem_archive_open(archive: usize) -> fs::Result<()> {
+pub(crate) fn cem_archive_open(archive: ArchiveKey) -> fs::Result<()> {
     file_archive::with(archive, |a| a.open())
 }
 
-pub(crate) fn cem_archive_close(archive: usize) {
+pub(crate) fn cem_archive_close(archive: ArchiveKey) {
     file_archive::with(archive, |a| a.close());
 }
 

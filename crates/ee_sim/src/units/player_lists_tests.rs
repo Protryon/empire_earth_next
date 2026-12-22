@@ -222,7 +222,8 @@ fn scenario_towns_require_a_live_player_list_entry_and_town() {
     let vertex = crate::astar::hull::EeHullPoint::new(27, -4);
     let (player, town) = owner.update(|world| {
         let mut p = Box::new(crate::world::Player::new());
-        let town = world.towns_mut().alloc_town(p.as_handle()).1;
+        let owner_handle = world.name_player(&mut p);
+        let town = world.towns_mut().alloc_town(owner_handle).1;
         let record = world.towns_mut().get_mut(town).unwrap();
         record.area.area.hull_center.x = 19;
         record.area.area.hull.push(vertex);
@@ -299,7 +300,7 @@ fn list_edits_retain_additions_and_pause_replacements_for_the_outgoing_destructo
     let slot = crate::ids::PlayerId::new(2).unwrap();
     let mut player = Box::new(crate::world::Player::new());
     player.lists = Some(Box::default());
-    let owner = player.as_handle();
+    let owner = world.name_player(&mut player);
     world.set_player(slot, player);
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.rts.mPlayer = Some(slot);
@@ -326,7 +327,7 @@ fn list_edits_retain_additions_and_pause_replacements_for_the_outgoing_destructo
 fn wonder_swap_releases_before_retaining_and_cannot_repeat() {
     let mut world = crate::World::new();
     let mut player = Box::new(crate::world::Player::new());
-    let owner = player.as_handle();
+    let owner = world.name_player(&mut player);
     let mut lists = Box::<EeUnitsPlayerLists>::default();
     lists[PlayerList::Wonders].push(21);
     player.lists = Some(lists);

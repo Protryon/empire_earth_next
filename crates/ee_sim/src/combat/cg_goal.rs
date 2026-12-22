@@ -33,6 +33,7 @@ pub(crate) mod game {
         store,
         world_views::stats_in,
     };
+    use crate::ids::GoalId;
     use crate::units::{cu_body::game::Game, step::UnitStep};
     use crate::world::game_hooks::GameWorld;
     use crate::world::view::UnitView;
@@ -42,22 +43,22 @@ pub(crate) mod game {
         pub kind: CombatGoal,
         pub unit: u64,
         pub event: u32,
-        pub goal: u64,
-        pub class: u64,
+        pub goal: Option<GoalId>,
+        pub class: Option<crate::ids::UnitClassHandle>,
     }
 
     #[derive(Clone, Copy)]
     pub(crate) struct GoalStepCall {
         pub kind: CombatGoal,
         pub unit: u64,
-        pub goal: u64,
+        pub goal: Option<GoalId>,
     }
 
     struct Context<'a> {
         owner: &'a dyn GameWorld,
         kind: CombatGoal,
         unit: u64,
-        class: u64,
+        class: Option<crate::ids::UnitClassHandle>,
         event: u32,
         target: u64,
         ground: Option<[f32; 2]>,
@@ -70,9 +71,9 @@ pub(crate) mod game {
     }
 
     struct Borrowed<'w> {
-        goal: u64,
+        goal: Option<GoalId>,
         state: GoalRecord<'w>,
-        class: u64,
+        class: Option<crate::ids::UnitClassHandle>,
         unit: u64,
         target: u64,
         kind: CombatGoal,
@@ -106,7 +107,7 @@ pub(crate) mod game {
                 _ => AimAt::Target(self.target),
             };
             let class = UnitView::from_world_handle(w, self.unit)?.class_in(w)?.handle();
-            Some(Aim::read(w, (class, self.unit), w.units().get_by_handle(self.unit)?, at))
+            Some(Aim::read(w, (Some(class), self.unit), w.units().get_by_handle(self.unit)?, at))
         }
         fn line_of_sight(&mut self) -> f32 {
             let w = self.state.world;
@@ -155,7 +156,7 @@ pub(crate) mod game {
             match pending {
                 PendingReach::Path(check) => check.resolve(self.owner, sim_world),
                 PendingReach::Weapon(weapon) => {
-                    crate::combat::cg_context::with_stored_query_for(self.owner, self.unit, 0, |h| {
+                    crate::combat::cg_context::with_stored_query_for(self.owner, self.unit, None, |h| {
                         weapon.resolve(h, self.unit, self.target, Default::default(), sim_world)
                     })
                 }
@@ -177,7 +178,7 @@ pub(crate) mod game {
                         kind: CombatGoal::Missile,
                         unit: self.unit,
                         event: self.event,
-                        goal: 0,
+                        goal: None,
                         class: self.class,
                     },
                     sim_world,
@@ -204,7 +205,7 @@ pub(crate) mod game {
     struct ActionContext<'a> {
         owner: &'a dyn GameWorld,
         unit: u64,
-        goal: u64,
+        goal: Option<GoalId>,
         turn: Option<i32>,
         frames: (i32, i32),
         path: Option<goals::PathEnd>,
@@ -381,7 +382,7 @@ pub(crate) mod game {
             let w = step.world;
             let turn = matches!(action, StepAction::Face).then(|| {
                 let state = GoalRecord::in_world(w, goal);
-                let aim = Borrowed { goal, state, unit, target, kind, class: 0 }.aim(FacingCheck::Target);
+                let aim = Borrowed { goal, state, unit, target, kind, class: None }.aim(FacingCheck::Target);
                 (aim, animation)
             });
             let frames = if let StepAction::Fire(source) = action {

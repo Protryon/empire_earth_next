@@ -3,14 +3,13 @@
 //! settings fields directly instead of keeping a second set of pointers to them.
 #![allow(non_upper_case_globals, non_snake_case)]
 
-#[cfg(test)]
-use core::ffi::c_void;
 use core::mem::offset_of;
 use parking_lot::RwLock;
 use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock};
 
-use ee_base::ustring::{UString, UWideString};
+use ee_base::ustring::ByteText;
+use ee_sim::wide_text::WideText;
 
 use crate::app::game_options::{EeAppOptionsFields, EeAppOptionsPlayerFields};
 use crate::app::settings::EeAppSettingsFields;
@@ -122,31 +121,45 @@ pub static kSaveGameMinorVersion: u32 = ee_sim::save_versions::CURRENT.1;
 
 // ---- the members' paths: C-layout mirrors of the C++ classes, for the offsets only (never instantiated)
 
-/// `UString` (one pointer wide).
-type UStringM = UString;
-
-/// `UWideString` (one pointer wide).
-pub(crate) type UWideStringM = UWideString;
-
 /// `EEGameOptionsPlayer` (ee/EEGameOptions.h): its plain members' base, then the name.
 #[repr(C)]
-#[derive(Default)]
 struct GameOptionsPlayerM {
     base: EeAppOptionsPlayerFields,
-    mName: UWideStringM,
+    mName: WideText,
+}
+
+/// The texts are empty, not null: a null [`WideText`] would drop what is written to it.
+impl Default for GameOptionsPlayerM {
+    fn default() -> Self {
+        Self { base: Default::default(), mName: WideText::new() }
+    }
 }
 
 /// `EEGameOptions`: the plain members' base, the 16 slots, the four names, the lock.
 #[repr(C)]
-#[derive(Default)]
 pub(crate) struct GameOptionsM {
     base: EeAppOptionsFields,
     mPlayers: [GameOptionsPlayerM; 16],
-    mCampaignName: UWideStringM,
-    mScenarioName: UWideStringM,
-    mMapType: UWideStringM,
-    mMapName: UWideStringM,
+    mCampaignName: WideText,
+    mScenarioName: WideText,
+    mMapType: WideText,
+    mMapName: WideText,
     mLock: usize,
+}
+
+/// As a player's: every text is empty, not null.
+impl Default for GameOptionsM {
+    fn default() -> Self {
+        Self {
+            base: Default::default(),
+            mPlayers: Default::default(),
+            mCampaignName: WideText::new(),
+            mScenarioName: WideText::new(),
+            mMapType: WideText::new(),
+            mMapName: WideText::new(),
+            mLock: 0,
+        }
+    }
 }
 
 impl GameOptionsM {
@@ -156,11 +169,11 @@ impl GameOptionsM {
         if published {
             self.base.mLoadType = 1;
         }
-        self.mMapType.assign(&ee_base::ustring::UWideString::from_bytes(name));
+        self.mMapType.assign_bytes(name);
     }
 
     /// Session registers refer to a zero-based lobby slot.
-    pub(super) fn lobby_slot_mut(&mut self, index: usize) -> (&mut EeAppOptionsPlayerFields, &mut UWideStringM) {
+    pub(super) fn lobby_slot_mut(&mut self, index: usize) -> (&mut EeAppOptionsPlayerFields, &mut WideText) {
         let slot = &mut self.mPlayers[index];
         (&mut slot.base, &mut slot.mName)
     }
@@ -197,20 +210,20 @@ pub(crate) fn with_lobby_options<R>(
 struct GameSettingsM {
     base: EeAppSettingsFields,
     mGameOptions: GameOptionsM,
-    mHostGameName: UWideStringM,
-    mLoadGameName: UWideStringM,
-    mLastQuickSave: UWideStringM,
-    mLastAutoSave: UWideStringM,
-    mPlayerName: UWideStringM,
-    mSierraUserID: UWideStringM,
-    mSierraGameName: UWideStringM,
-    mRasterizerName: UStringM,
-    mInstalledFromVolume: UStringM,
-    mInstalledFromDirectory: UStringM,
-    mLastGameFile: UStringM,
-    mLastScenarioFile: UStringM,
-    mWonNetPassword: UStringM,
-    mScenarioAI: UStringM,
+    mHostGameName: WideText,
+    mLoadGameName: WideText,
+    mLastQuickSave: WideText,
+    mLastAutoSave: WideText,
+    mPlayerName: WideText,
+    mSierraUserID: WideText,
+    mSierraGameName: WideText,
+    mRasterizerName: ByteText,
+    mInstalledFromVolume: ByteText,
+    mInstalledFromDirectory: ByteText,
+    mLastGameFile: ByteText,
+    mLastScenarioFile: ByteText,
+    mWonNetPassword: ByteText,
+    mScenarioAI: ByteText,
 }
 
 /// `EEGamePreferences`: the settings.
@@ -223,7 +236,7 @@ struct GamePreferencesM {
 #[cfg(test)]
 #[repr(C)]
 struct PathManagerM {
-    mRust: *mut c_void,
+    mRust: Option<Box<()>>,
     mLC8: i32,
 }
 
@@ -233,7 +246,7 @@ struct GameStateM {
     fields: ee_sim::records::EeGameStateFields,
     mGameOptions: GameOptionsM,
     /// (an `ESChecksum`: its Rust set)
-    mChecksum: *mut ee_base::error::checksum::ErrorChecksum,
+    mChecksum: Option<Box<ee_base::error::checksum::ErrorChecksum>>,
 }
 
 /// `EEWorld` (ee/EEWorld.h): its two records, the reserved chain slot, the two options and camera control.
@@ -433,22 +446,42 @@ pub(crate) fn edit_tile<R>(
     edit(world.tile_by_handle_mut(tile as u64).expect("installed tile"))
 }
 static STRINGS: RecordLock = RecordLock::new("legacy string operations", &STRINGS_HELD);
-#[derive(Default)]
 struct Names {
-    mHostGameName: UWideStringM,
-    mLoadGameName: UWideStringM,
-    mLastQuickSave: UWideStringM,
-    mLastAutoSave: UWideStringM,
-    mPlayerName: UWideStringM,
-    mSierraUserID: UWideStringM,
-    mSierraGameName: UWideStringM,
-    mRasterizerName: UStringM,
-    mInstalledFromVolume: UStringM,
-    mInstalledFromDirectory: UStringM,
-    mLastGameFile: UStringM,
-    mLastScenarioFile: UStringM,
-    mWonNetPassword: UStringM,
-    mScenarioAI: UStringM,
+    mHostGameName: WideText,
+    mLoadGameName: WideText,
+    mLastQuickSave: WideText,
+    mLastAutoSave: WideText,
+    mPlayerName: WideText,
+    mSierraUserID: WideText,
+    mSierraGameName: WideText,
+    mRasterizerName: ByteText,
+    mInstalledFromVolume: ByteText,
+    mInstalledFromDirectory: ByteText,
+    mLastGameFile: ByteText,
+    mLastScenarioFile: ByteText,
+    mWonNetPassword: ByteText,
+    mScenarioAI: ByteText,
+}
+impl Default for Names {
+    /// As the options': every wide text is empty, not null.
+    fn default() -> Self {
+        Self {
+            mHostGameName: WideText::new(),
+            mLoadGameName: WideText::new(),
+            mLastQuickSave: WideText::new(),
+            mLastAutoSave: WideText::new(),
+            mPlayerName: WideText::new(),
+            mSierraUserID: WideText::new(),
+            mSierraGameName: WideText::new(),
+            mRasterizerName: ByteText::new(),
+            mInstalledFromVolume: ByteText::new(),
+            mInstalledFromDirectory: ByteText::new(),
+            mLastGameFile: ByteText::new(),
+            mLastScenarioFile: ByteText::new(),
+            mWonNetPassword: ByteText::new(),
+            mScenarioAI: ByteText::new(),
+        }
+    }
 }
 static NAMES: LazyLock<RwLock<Names>> = LazyLock::new(Default::default);
 static DEFAULT_NAMES: LazyLock<RwLock<Names>> = LazyLock::new(Default::default);
@@ -487,9 +520,9 @@ impl<T> OwnedRecords<T> {
 pub(super) static CAPTURES: OwnedRecords<ee_sim::world::heads::CalamityHead> = OwnedRecords::new();
 pub(super) static CLASSES: OwnedRecords<ee_sim::tech::calamity_class::EeCalamityClassFields> = OwnedRecords::new();
 pub(super) static FUNCTORS: OwnedRecords<ee_sim::tech::contagion_functor::ContagionFunctor> = OwnedRecords::new();
-pub(super) static WIDE: OwnedRecords<UWideString> = OwnedRecords::new();
-pub(super) static NARROW: OwnedRecords<UString> = OwnedRecords::new();
-pub(super) fn edit_wide<R>(address: usize, f: impl FnOnce(&mut UWideStringM) -> R) -> R {
+pub(super) static WIDE: OwnedRecords<WideText> = OwnedRecords::new();
+pub(super) static NARROW: OwnedRecords<ByteText> = OwnedRecords::new();
+pub(super) fn edit_wide<R>(address: usize, f: impl FnOnce(&mut WideText) -> R) -> R {
     assert!(address >= FIRST_KEY, "unregistered string key {address:#x}");
     if address.is_multiple_of(STRIDE) {
         return WIDE.edit(address, f);
@@ -522,7 +555,7 @@ pub(super) fn edit_wide<R>(address: usize, f: impl FnOnce(&mut UWideStringM) -> 
         _ => &mut options.mPlayers[player_index(offset, opt_slot_name(0, 0))].mName,
     })
 }
-pub(super) fn edit_narrow<R>(address: usize, f: impl FnOnce(&mut UString) -> R) -> R {
+pub(super) fn edit_narrow<R>(address: usize, f: impl FnOnce(&mut ByteText) -> R) -> R {
     assert!(address >= FIRST_KEY, "unregistered string key {address:#x}");
     if address.is_multiple_of(STRIDE) {
         return NARROW.edit(address, f);
@@ -544,7 +577,7 @@ pub(super) fn edit_narrow<R>(address: usize, f: impl FnOnce(&mut UString) -> R) 
 pub(super) fn default_fields() -> EeAppSettingsFields {
     Default::default()
 }
-pub(super) fn rasterizer_name() -> UString {
+pub(super) fn rasterizer_name() -> ByteText {
     edit_narrow(settings_addr() + SET_RASTERIZER_NAME, |s| s.clone())
 }
 pub(super) fn set_rasterizer_name(bytes: &[u8]) {
@@ -863,11 +896,6 @@ impl LoadName {
     }
 
     #[cfg(not(test))]
-    pub(crate) fn assign(self, value: &ee_base::ustring::UString) {
-        super::wstr::narrow::assign_record(self.slot(), value);
-    }
-
-    #[cfg(not(test))]
     pub(crate) fn assign_bytes(self, value: &[u8]) {
         super::wstr::narrow::assign(self.slot(), value);
     }
@@ -905,7 +933,7 @@ pub const SET_INSTALLED_DIRECTORY: usize = offset_of!(GameSettingsM, mInstalledF
 pub const SET_LAST_GAME_FILE: usize = offset_of!(GameSettingsM, mLastGameFile);
 pub const SET_LAST_SCENARIO_FILE: usize = offset_of!(GameSettingsM, mLastScenarioFile);
 pub const SET_WON_NET_PASSWORD: usize = offset_of!(GameSettingsM, mWonNetPassword);
-/// `EEGameSettings.mScenarioAI` (the `ai.scenario_engine` setting; a `UString`)
+/// `EEGameSettings.mScenarioAI` (the `ai.scenario_engine` setting)
 pub const SET_SCENARIO_AI: usize = offset_of!(GameSettingsM, mScenarioAI);
 /// the last game options' map type
 pub const SET_MAP_TYPE: usize = offset_of!(GameSettingsM, mGameOptions) + offset_of!(GameOptionsM, mMapType);
@@ -957,7 +985,7 @@ pub(crate) fn init_globals(camera: &ee_sim::world::camera_targets::CameraTargets
     let epochs = sim_world.tech().epoch_count();
     for key in [default_settings(), settings_addr()] {
         super::options::init(epochs, key + SET_OPTIONS);
-        edit_narrow(key + SET_RASTERIZER_NAME, |s| s.assign_str(DEFAULT_RASTERIZER_NAME));
+        edit_narrow(key + SET_RASTERIZER_NAME, |s| s.assign_bytes(DEFAULT_RASTERIZER_NAME.as_bytes()));
     }
     let w = world_key(&sim_world.shared);
     super::options::init(epochs, w + offset_of!(WorldM, mGameOptions));
@@ -988,7 +1016,7 @@ fn class_of(object: &str) -> &'static str {
 mod tests {
     #[test]
     fn editor_scenario_defaults_keep_the_load_flag_until_world_publication() {
-        let mut options = GameOptionsM { mMapType: UWideStringM::new(), ..GameOptionsM::default() };
+        let mut options = GameOptionsM::default();
         options.base.mLoadType = 3;
         options.select_default_scenario(false, b"ScenDefault.scn");
         assert_eq!(options.base.mLoadType, 3);
@@ -996,7 +1024,6 @@ mod tests {
         options.select_default_scenario(true, b"ScenDefault.scx\0ignored");
         assert_eq!(options.base.mLoadType, 1);
         assert_eq!(options.mMapType.bytes(), b"ScenDefault.scx");
-        crate::gamecpp::wstr::free_wide(&mut options.mMapType);
     }
 
     #[test]
@@ -1022,6 +1049,7 @@ mod tests {
         let mut first = ee_sim::World::new();
         let second = ee_sim::World::new();
         let mut map = Box::new(ee_sim::world::Map::new(1.0));
+        first.name_map(&mut map);
         map.reserve_tiles(1);
         let (_, key) = map.take_next_tile(3.0).unwrap();
         let id = first.install_map(map);
@@ -1300,11 +1328,6 @@ mod tests {
             // (EE_CONSTRUCT_GLOBAL's static_assert checks every size; the dump sees most of the classes)
             let Some(&(real, _)) = layout.get(class) else { continue };
             assert!(real as usize <= bytes * EE_GAME_STORAGE_FACTOR, "{name}: {class} is {real} bytes");
-        }
-        for (class, bytes) in [("UString", EE_GAME_SIZE_gSavedGameExtension), ("UWideString", EE_GAME_SIZE_gU52A280)] {
-            if layout.contains_key(class) {
-                assert_eq!(size(class), bytes as u64, "{class}");
-            }
         }
         if layout.contains_key("EEGameOptions") {
             assert_eq!(size("EEGameOptions"), core::mem::size_of::<GameOptionsM>() as u64);

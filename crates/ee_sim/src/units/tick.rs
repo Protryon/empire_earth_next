@@ -145,7 +145,7 @@ fn step_target(world: &mut World, index: usize) -> (u32, UnitRef, UnitTurn) {
 }
 
 /// The player sweep supplies the first borrow after its last callback. Only
-/// the remaining count crosses a unit callback, never a cached address.
+/// the remaining count crosses a unit callback, never a cached handle.
 #[derive(Default)]
 pub(super) struct UnitSweep {
     remaining: Option<usize>,

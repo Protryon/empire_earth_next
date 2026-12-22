@@ -3,7 +3,6 @@
 
 use crate::gamecpp as gc;
 use ee_base::math::types::GeTransformation;
-use std::ffi::c_void;
 
 /// The host operations (`p` the object, `a` and `f` the integer and float arguments, `s` a text). A pointer is
 /// answered as an integer.
@@ -70,13 +69,12 @@ fn call(op: O, p: usize, a: &[i64], f: &[f32], _s: Option<&str>, sim_world: &mut
 /// same call the C++ made (`None`: the C++ host's, EETestFixture.cpp).
 fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], sim_world: &mut ee_sim::World) -> Option<i64> {
     use gc::records as rec;
-    let cpp = p as *mut c_void;
     let r = match op {
         // the world, the network, the scenario
         O::NumPlayers => crate::gamecpp::records::world_rts(&sim_world.shared).mNumPlayers as i64,
         O::SendToAllAndWait => {
             if let Some(s) = gc::net::global().server {
-                s.send_to_all_and_wait(cpp as usize, 15000, 12).ok();
+                s.send_to_all_and_wait(p, 15000, 12).ok();
             }
             0
         }
@@ -101,9 +99,10 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], sim_world: &mut ee_sim::W
         O::ComplexOnMap => {
             i64::from(crate::gamecpp::records::with_unit(p, |rec| rec.rts.mTileNode.is_some(), sim_world))
         }
-        O::ComplexIsPriest => {
-            i64::from(ee_sim::units::uc_is::is_priest(rec::unit_class(p, sim_world) as u64, sim_world))
-        }
+        O::ComplexIsPriest => i64::from(ee_sim::units::uc_is::is_priest(
+            ee_sim::ids::UnitClassHandle::from_raw(rec::unit_class(p, sim_world)),
+            sim_world,
+        )),
         // the state dump's (dump.rs)
         O::DmUnitPlayerId => {
             let pl = rec::unit_player(p, sim_world);

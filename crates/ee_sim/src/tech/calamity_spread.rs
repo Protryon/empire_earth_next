@@ -123,7 +123,7 @@ mod tests {
     use super::*;
     use crate::{
         app::unit_sets::{DbUnitSet, ReplaceSets},
-        ids::{AreaEffectHandle, AreaGraphicHandle, PlayerId},
+        ids::{AreaGraphicHandle, PlayerId},
         tech::area_effect::{EeAreaEffectCount, EeAreaEffectData, EeAreaEffectFields},
         world::{game_hooks::GameSession, heads::AreaEffectHead, view_tests::FakeWorld, Player, Unit, WorldView},
     };
@@ -218,7 +218,7 @@ mod tests {
         let mut class = ClassSnapshot { kind: kind::AE_MIND_CONTROL, ..Default::default() };
         assert_eq!(next(&world, &class, caster, &mut vec![ally]), Some(Action::Infect(ally)));
         header.rts.mNumPlayers = 3;
-        header.rts.mPlayers[0] = std::ptr::from_ref(world.player(PlayerId::new(0).unwrap()).unwrap()).addr();
+        header.rts.mPlayers[0] = world.player(PlayerId::new(0).unwrap()).unwrap().as_handle() as usize;
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         assert_eq!(next(&world, &class, 0, &mut vec![ally, enemy]), Some(Action::Infect(ally)));
         class.unit_set = 1;
@@ -239,20 +239,11 @@ mod tests {
             count: EeAreaEffectCount { mReferenceCount: 1 },
             fields: EeAreaEffectFields::default(),
         });
-        world
-            .units_mut()
-            .get_by_handle_mut(unit)
-            .unwrap()
-            .complex
-            .mAffectingAreaEffects
-            .items
-            .push(AreaEffectHandle::from_raw(effect).unwrap());
+        world.units_mut().get_by_handle_mut(unit).unwrap().complex.mAffectingAreaEffects.items.push(effect);
         let mut class = ClassSnapshot { kind: kind::LEPROSY, ..Default::default() };
         class.cast.blocked_by_immunity = true;
         assert_eq!(next(&world, &class, caster, &mut vec![unit]), None);
-        world
-            .area_effects
-            .replace_graphic(AreaEffectHandle::from_raw(effect).unwrap(), AreaGraphicHandle::from_raw(91));
+        world.area_effects.replace_graphic(effect, AreaGraphicHandle::from_raw(91));
         assert_eq!(next(&world, &class, caster, &mut vec![unit]), Some(Action::ShowImmunity { unit, graphic: 91 }));
         class.cast.blocked_by_immunity = false;
         assert_eq!(next(&world, &class, caster, &mut vec![unit, caster]), Some(Action::Infect(caster)));

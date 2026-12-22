@@ -11,7 +11,6 @@ use ee_sim::world::game_hooks::GameWorld;
 use ee_audio::sound::managerobj::Node;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
-use ee_render::dx7::api::SurfaceDescription;
 use ee_render::gfx::effect_confirm::EeGfxConfirmGoal;
 use ee_render::gfx::effect_glow::EeGfxGlowArea;
 use ee_render::gfx::effect_obj::{set_transformation_for, EeGfxEffectAsk, EeGfxEffectHead};
@@ -277,38 +276,14 @@ fn volcano_build(
     let area = record.volcano.area;
     let sizes = ee_render::gfx::volcano::sizes(area.right - area.left);
     let mut colors = vec![EeGfxColor::default(); sizes.vertices as usize];
-    let mut description = SurfaceDescription {
-        mWidth: 19,
-        mHeight: 19,
-        mIs3DRenderable: false,
-        mIsTransparencyEnabled: false,
-        mPixelFormat: ee_render::gestate::PixelFormatId::A8R8G8B8,
-        mSurfaceVolatility: 0,
-        m14: 0,
-        mMipLevelCount: 0,
-        mType: ee_render::gestate::SurfaceType::SystemMemory,
-        mPixelDepth: 32,
-        mNoAlpha: false,
-    };
-    let (created, held) = super::gfxops_direct::create_surface(token.graphics, None, &mut description);
-    crate::gamecpp::gameops_direct::verify(created == 0, 233);
-    let loaded = super::gfxops_direct::load_texture(
-        token.graphics,
-        held.as_ref().map(|held| held.shell()),
-        c"textures\\Volcano.png",
-    );
-    crate::gamecpp::gameops_direct::verify(loaded.is_ok(), 238);
-    crate::gamecpp::gameops_direct::verify(loaded.is_ok(), 239);
-    // BuildModel historically returns the lookup status even when decoding fails.
-    let result = loaded.err().unwrap_or(0);
-    crate::gamecpp::gameops_direct::verify(result == 0, 241);
-    let pixels =
-        held.as_ref().and_then(|held| super::db_media::locked_pixels(token.graphics, held.shell())).unwrap_or_default();
     let row = ee_render::gfx::volcano::EE_GFX_VOLCANO_IMAGE_SIDE;
+    let loaded = super::db_media::data_picture("textures\\Volcano.png", row);
+    // BuildModel returns the lookup's status, and none for a picture that does not decode (its volcano is black, flat)
+    let not_found = ee_base::fs::Error::NotFound.code();
+    let result = if loaded == Err(not_found) { not_found } else { 0 };
+    crate::gamecpp::gameops_direct::verify(result == 0, 238);
+    let pixels = loaded.unwrap_or_default();
     ee_render::gfx::volcano::image(height_scale, sizes.side, &pixels, row, &mut colors, heights_slice);
-    if let Some(held) = held {
-        super::release_surface(token.graphics, held);
-    }
     let (polygons, vertices) = (sizes.polygons as u32, sizes.vertices as u32);
     let model = x.create_model(
         ee_render::renderer::built_models::ModelCounts { polygons, vertices, sub_models: 0 },
@@ -472,8 +447,8 @@ fn confirm_goal(ask: &EeGfxEffectAsk, queue: u32, [tx, ty]: [i32; 2], sim_world:
         |world, source| {
             let cx = world.units().get(source.unit.mComplexUnit?)?;
             let queue = cx.owned_goal_queue(queue as usize).expect("live unit goal queue");
-            let goal = queue.goals.last().copied().unwrap_or(0);
-            let location = world.goals().get_raw(goal).is_some_and(|g| i64::from(g.kind) == FX_GOAL_LOCATION);
+            let goal = queue.goals.last().copied().flatten();
+            let location = world.goals().get(goal).is_some_and(|g| i64::from(g.kind) == FX_GOAL_LOCATION);
             let unloading = cx
                 .complex
                 .mActiveGoal
@@ -644,7 +619,7 @@ impl ee_render::gfx::goal_markers::GoalQueries for Markers {
             on_tile,
             held: unit.complex.mContainer.is_some(),
             queue_count: if unit.rts.mObjectKind.mValue == ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT {
-                unit.goal_queues().len() as u32
+                unit.goal_queue_count() as u32
             } else {
                 0
             },
@@ -690,8 +665,8 @@ fn queued_build_sites<'a>(
 fn goal_step(world: &ee_sim::World, unit: &ee_sim::world::Unit, segment: GoalSegment) -> Option<EeGfxGoalStep> {
     use ee_sim::units::goal_calls;
     let queue = unit.owned_goal_queue(segment.queue as usize)?;
-    let goal = queue.goal(segment.goal as usize).unwrap_or(0);
-    let kind = world.goals().get_raw(goal).map_or(0, |r| i64::from(r.kind));
+    let goal = queue.goal(segment.goal as usize).flatten();
+    let kind = world.goals().get(goal).map_or(0, |r| i64::from(r.kind));
     let mut step = EeGfxGoalStep { kind: GoalKind::of(kind), ..Default::default() };
     if step.kind == GoalKind::Location && goal_calls::location_goal_of_in(world, goal).auto_waypoint {
         step.auto_waypoint = true;
@@ -711,7 +686,7 @@ fn goal_step(world: &ee_sim::World, unit: &ee_sim::world::Unit, segment: GoalSeg
         step.target = goal_calls::visual_target_in(world, goal);
     }
     step.from = match segment.previous {
-        Some(index) if queue.goal(index as usize) != Some(0) => location(index)?,
+        Some(index) if queue.goal(index as usize) != Some(None) => location(index)?,
         _ => {
             let at = if segment.on_tile { unit } else { world.units().get(unit.complex.mContainer?)? };
             position(&at.physical_model.location)
@@ -768,8 +743,8 @@ pub(super) fn sound_release(node: u64) {
 
 pub(super) fn sound_media(id: u32, load: bool) {
     let sound = crate::preload_media::sound_get(id);
-    if sound != 0 {
-        super::media_load(sound, load);
+    if !sound.is_null() {
+        crate::preload_media::sound_use(sound, load);
     }
 }
 
@@ -820,14 +795,14 @@ mod tests {
             world.units_mut().insert(site, false).0
         });
         world.units_mut().get_mut(dead).unwrap().rts.mIsValid = false;
-        let active = world.goals_mut().alloc(1, false, 0).to_raw();
+        let active = world.goals_mut().alloc(1, false, 0);
         world.goals_mut().set_kind_state(
             active,
             ee_sim::world::GoalKind::Location(EeUnitsLocationGoal { location: [3., 4., 0.], ..Default::default() }),
         );
         let mut worker = Box::new(ee_sim::world::Unit::new(true));
         set_position(&mut worker.physical_model.location, 1., 2., 0.);
-        worker.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { goals: vec![active], ..Default::default() }));
+        worker.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { goals: vec![Some(active)], ..Default::default() }));
         worker.push_owned_goal_queue(Box::default());
         worker.complex.mCitizenBuildQueue = vec![Some(first), None, Some(dead), Some(last)];
         let (key, handle) = world.units_mut().insert(worker, false);
@@ -913,11 +888,5 @@ mod tests {
             owner.update(|sim_world| gate_posts(source, sim_world)),
             Some((Ge3DPoint::new(4., 8., 2.), Ge3DPoint::new(5., 8., 2.)))
         );
-    }
-
-    #[test]
-    fn the_surface_description_is_the_cpp_one() {
-        let words = 8 * std::mem::size_of::<u32>();
-        assert_eq!(std::mem::size_of::<SurfaceDescription>(), words + std::mem::size_of::<u32>());
     }
 }

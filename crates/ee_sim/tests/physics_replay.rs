@@ -286,7 +286,7 @@ fn restored_computer_can_scan_before_collection_without_a_game_driver() {
         let mut world = World::new();
         let mut seat = Box::new(if computer { Player::new_computer() } else { Player::new() });
         use ee_sim::world::group::{Group, GroupKind};
-        let player = seat.as_handle();
+        let player = world.name_player(&mut seat);
         let mut group = |kind| world.groups_mut().alloc(Group { player, kind, ..Default::default() }).to_raw() as usize;
         seat.objects.mActiveGroup = ee_sim::ids::GroupId::from_raw(group(GroupKind::Selected) as u64);
         seat.objects.mSelectedGroup = ee_sim::ids::GroupId::from_raw(group(GroupKind::Selected) as u64);
@@ -416,8 +416,7 @@ fn empty_and_missing_slots_commit_one_tick_without_an_extra_unit_phase() {
     }
 }
 
-fn install_active_area(world: &mut World) -> usize {
-    use ee_sim::ids::AreaEffectHandle;
+fn install_active_area(world: &mut World) -> ee_sim::ids::AreaEffectHandle {
     use ee_sim::tech::area_effect::EeAreaEffectCount;
     use ee_sim::world::heads::AreaEffectHead;
 
@@ -428,13 +427,13 @@ fn install_active_area(world: &mut World) -> usize {
         fields: Default::default(),
     });
     world.area_effects.effects.retain(id);
-    world.active_area_effects.items.push(AreaEffectHandle::from_raw(id).unwrap());
+    world.active_area_effects.items.push(id);
     id
 }
 
 #[test]
 fn area_rebuild_releases_only_the_due_sessions_previous_list() {
-    fn session(clock_ms: f32) -> (WorldStore, usize) {
+    fn session(clock_ms: f32) -> (WorldStore, ee_sim::ids::AreaEffectHandle) {
         let store = WorldStore::new(World::new());
         store.update(|world| world.set_physics_rate(2, 1.));
         set_fixture_clock(&store, |clock| {

@@ -355,7 +355,7 @@ mod tests {
         let mut w = crate::World::new();
         let mut owner = Box::new(Player::new());
         owner.rts.mPlayerID = 1;
-        let handle = owner.as_handle();
+        let handle = w.name_player(&mut owner);
         w.set_player(PlayerId::new(1).unwrap(), owner);
         let mut killer = Box::new(Player::new_computer());
         killer.rts.mPlayerID = 2;

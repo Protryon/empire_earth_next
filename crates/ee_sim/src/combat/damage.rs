@@ -8,6 +8,7 @@ use crate::combat::reads::Stored;
 use crate::combat::walks::{AreaRead, AreaScan, EeCombatAreaIn};
 use crate::combat::world::WorldHost;
 use crate::combat::{ceil, damage, hit_factor, EeCombatDamageIn, DAMAGE_DIRECT, DAMAGE_SPLASH, DAMAGE_TRAMPLE};
+use crate::ids::UnitClassHandle;
 use ee_base::math::um::lrintf;
 
 const TYPE_VOLCANO_PROJECTILE: u32 = ee_data::known::unit::VOLCANO_PROJECTILE as u32;
@@ -49,7 +50,7 @@ impl DamageSample {
         Self { input, out: damage(&input), before, player, ..Default::default() }
     }
 
-    fn read(world: &crate::World, class: u64, pair: [u64; 2], call: &EeCombatDamageCall) -> Self {
+    fn read(world: &crate::World, class: Option<UnitClassHandle>, pair: [u64; 2], call: &EeCombatDamageCall) -> Self {
         use super::store::{player_of_in, stats_of_in, unit_of_in, EE_COMBAT_STORED_COMPLEX_SELF};
         let [unit, target] = pair;
         let source = unit_of_in(world, unit).unwrap_or_default();
@@ -276,7 +277,7 @@ impl HitCapture {
         world: &mut crate::World,
         plan: &mut HitPlan,
         trace: &mut Option<super::captured::FormulaTrace>,
-        class: u64,
+        class: Option<UnitClassHandle>,
         phase: (bool, Option<&Strike>),
         roll: Option<crate::units::cls_status::DamageRoll>,
     ) -> Result<HitStep, crate::units::cls_status::Recoil> {
@@ -317,7 +318,7 @@ impl HitPlan {
     }
 
     #[cfg(not(test))]
-    fn scan_in(&mut self, world: &mut crate::World, class: u64) -> HitStep {
+    fn scan_in(&mut self, world: &mut crate::World, class: Option<UnitClassHandle>) -> HitStep {
         let (unit, target) = (self.unit, self.target);
         let source = super::store::unit_of_in(world, unit).unwrap_or_default();
         if self.scan.is_none() {
@@ -392,28 +393,28 @@ pub struct HitClass {
 }
 
 /// The special weapon changes direct damage only. Splash remains the launcher's.
-fn hit_sources(class: u64, launcher: u64, special: Option<u64>) -> (u64, u64) {
-    let splash = if launcher == 0 { class } else { launcher };
+fn hit_sources(
+    class: Option<UnitClassHandle>,
+    launcher: Option<UnitClassHandle>,
+    special: Option<Option<UnitClassHandle>>,
+) -> (Option<UnitClassHandle>, Option<UnitClassHandle>) {
+    let splash = launcher.or(class);
     (special.unwrap_or(splash), splash)
 }
 
 #[cfg(not(test))]
-pub(super) fn hit_class(w: &crate::World, class: u64, unit: u64) -> HitClass {
+pub(super) fn hit_class(w: &crate::World, class: Option<UnitClassHandle>, unit: u64) -> HitClass {
     use crate::world::view::{ClassView, UnitView};
     let source = UnitView::from_world_handle(w, unit);
-    let launcher = source
-        .as_ref()
-        .and_then(|u| u.launcher_class_id())
-        .and_then(|id| w.unit_classes().handle_at(id.index()))
-        .unwrap_or(0);
+    let launcher =
+        source.as_ref().and_then(|u| u.launcher_class_id()).and_then(|id| w.unit_classes().handle_at(id.index()));
     let special = source
         .as_ref()
         .is_some_and(|u| u.class_in(w).is_some_and(|c| c.category() == 0x1f) && u.complex_fields().mIsSpecialAttack);
     let (hit, splash) = hit_sources(
         class,
         launcher,
-        special
-            .then(|| w.unit_classes().handle_at(ee_data::known::unit::CAPITAL_SHIP_SPECIAL_WEAPON as _).unwrap_or(0)),
+        special.then(|| w.unit_classes().handle_at(ee_data::known::unit::CAPITAL_SHIP_SPECIAL_WEAPON as _)),
     );
     let mut result = HitClass {
         dead_food_share: w.data.rules.combat.dead_food_share,
@@ -654,7 +655,7 @@ pub(crate) fn trample_in(
         weapon: class.map_or(0, |c| c.fields.mWeapon),
         ..Default::default()
     };
-    let sample = DamageSample::read(world, class.map_or(0, |c| c.as_handle()), [unit, target], &call);
+    let sample = DamageSample::read(world, class.map(crate::world::UnitClass::as_handle), [unit, target], &call);
     let trace = super::captured::FormulaTrace::for_session(&world.shared);
     sample.record(&trace);
     trace.record(b"CBDM", &sample.input, &sample.out);

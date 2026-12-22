@@ -200,8 +200,8 @@ are not sorted). A name loses a trailing `.NNN` (three digits: Blender's duplica
 Primitives must be triangle lists with the same number of morph targets; missing NORMAL/TEXCOORD_0 are zero. Frame
 f's values are float32(base + delta), then `frameFixes`. Each EE_model entry is used only when it is well-formed and
 consistent (the vertex starts reproduce the same vertices where ranges overlap; `lod0Ranges` counts equal the
-primitives'; every LOD range lies inside its index array and indexes inside its material's vertices; all LODs or
-none); a malformed `frameFixes` or `ee_textureIndex` is an error. Tag positions and transforms of frame f are sampled
+primitives' and the ranges end within their sum; every LOD range lies inside its index array and indexes inside its
+material's vertices; all LODs or none); a malformed `frameFixes` or `ee_textureIndex` is an error. Tag positions and transforms of frame f are sampled
 at time float32(f/10): STEP holds a key, LINEAR interpolates in double precision, CUBICSPLINE uses its key values.
 Bounding boxes are always computed. The texture name is the image's `name`, else its URI's file stem.
 
@@ -238,8 +238,8 @@ version-1 conversion, `GETexture`'s `.sst`/`.tga` reading and `Save`).
   MIP levels, dropped levels, frame formats and pixel packing). The stem and cache key is the name as given, or
   without its last extension when it contains `.sst` (`textures\x` and `textures\x.sst` are one texture, as they
   were one cached `textures\x.sst` before); the texture pack maps the stem (`textures-4x\x`).
-* The pictures read around the texture manager are PNG files read by `GESurface::LoadPNG` (`ee_openformats` `surface_file.rs`,
-  the same decoder as the textures'); `GESurface::LoadTGA` and `GEFindTargaFile` are gone.
+* The two pictures read as data (`ColorPalette.png`, `Volcano.png`) are decoded into pixels by `find_data_picture`
+  (`find.rs`), by the same decoder as the textures'; `GESurface::LoadTGA`, `LoadPNG` and `GEFindTargaFile` are gone.
 * A file that does not convert stops the game with its message (`ESVerify`). Nothing in a saved game names a model or
   texture file: the keys changed without a save format change.
 

@@ -375,7 +375,7 @@ fn placement_skips_closed_areas_and_resumes_at_the_first_unexamined_one() {
 }
 
 /// The placement's and centres' world. Units, players, towns, continents, choke points and resource centres are
-/// handles (the C++ objects' addresses; 0: none).
+/// handles (0: none).
 pub trait PlaceHost {
     // ---- the computer player
     /// `mPlayerID`

@@ -431,6 +431,7 @@ mod tests {
         use crate::world::restore::Restorable;
         let mut w = World::new();
         let mut map = Box::new(crate::world::Map::new(1.));
+        w.name_map(&mut map);
         map.reserve_tiles(2);
         map.take_next_tile(0.).unwrap();
         let (index, tile) = map.take_next_tile(0.).unwrap();

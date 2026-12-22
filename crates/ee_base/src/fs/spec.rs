@@ -4,14 +4,15 @@
 //! Each function follows the original member's steps: the same platform calls in the same order with the same
 //! arguments, and the same native errors recorded (their Win32 codes, [`game_file::error_code`]).
 
-use crate::ustring::UString;
+use crate::ustring::ByteText;
 use std::ffi::CStr;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 
 use bytemuck::TransparentWrapper;
 
-use crate::ustring::find_backwards;
+use crate::plat_core::utf8;
+use crate::ustring::{find, find_backwards, until_nul};
 
 use crate::fs::error::{Error, Result};
 use crate::fs::memfile::MemoryBuffer;
@@ -123,12 +124,12 @@ fn write_from(mut file: &File, data: &[u8]) -> (usize, Option<io::Error>) {
 }
 
 /// Process-lifetime startup volume string (`gStartupVolume`).
-pub(crate) fn startup_volume() -> UString {
+pub(crate) fn startup_volume() -> ByteText {
     crate::ustring::startup_path(false)
 }
 
 /// Process-lifetime startup directory string (`gStartupDirectory`).
-pub(crate) fn startup_directory() -> UString {
+pub(crate) fn startup_directory() -> ByteText {
     crate::ustring::startup_path(true)
 }
 
@@ -137,7 +138,7 @@ pub(crate) fn startup_directory() -> UString {
 /// An `FSMemoryFile`'s own state: its contents and the temporary disk copy `FOpen` made of them.
 pub(super) struct MemoryState {
     pub(super) state: MemoryBuffer,
-    pub(super) temporary_file_name: UString,
+    pub(super) temporary_file_name: ByteText,
 }
 
 /// An `FSMemoryFile`: a file spec whose contents are in memory. The same record as every other file (a
@@ -152,7 +153,7 @@ impl MemoryFile {
     }
 
     pub(super) fn with_spec(mut spec: TempSpec, state: MemoryBuffer) -> Self {
-        spec.0.memory = Some(Box::new(MemoryState { state, temporary_file_name: UString::new() }));
+        spec.0.memory = Some(Box::new(MemoryState { state, temporary_file_name: ByteText::new() }));
         Self(spec)
     }
 
@@ -220,9 +221,9 @@ impl MemoryFile {
 /// `FSFileSpec` (and its base `FSBasicFile`): a file named by volume, directory and file name, on disk or (with
 /// [`FileSpec::memory`]) in memory.
 pub struct FileSpec {
-    pub volume: UString,
-    pub directory: UString,
-    pub file: UString,
+    pub volume: ByteText,
+    pub directory: ByteText,
+    pub file: ByteText,
     /// `mFileAccess`: Open's access, 1 = read
     pub file_access: u32,
     pub version: u32,
@@ -382,9 +383,9 @@ impl FileSpec {
     }
 
     /// `FSFileSpec()`'s body: the startup volume and directory, no file name, closed, read access.
-    pub fn init(&mut self, startup_volume: &UString, startup_directory: &UString) {
-        self.volume.assign_bytes(startup_volume.bytes());
-        self.directory.assign_bytes(startup_directory.bytes());
+    pub fn init(&mut self, startup_volume: &[u8], startup_directory: &[u8]) {
+        self.volume.assign_bytes(startup_volume);
+        self.directory.assign_bytes(startup_directory);
         reset(self);
     }
 
@@ -395,33 +396,30 @@ impl FileSpec {
         abandon(self.stream.take());
     }
 
-    /// `FSFileSpec(const UString&)`'s body: a full path split into volume (2 bytes), directory (through the last
+    /// A full path split into volume (2 bytes), directory (through the last
     /// backslash) and file name; the startup directory when the path has 2 bytes or less or no backslash.
-    pub fn init_path(&mut self, in_path: &UString, startup_volume: &UString, startup_directory: &UString) {
-        if in_path.length() > 2 {
-            assign_substring(&mut self.volume, in_path, 0, 2);
-            let last_char = in_path.at((in_path.length() as i32).wrapping_sub(1));
-            if last_char == b'\\' as i8 {
-                assign_substring(&mut self.directory, in_path, 2, in_path.length().wrapping_sub(2));
-                self.file.assign_bytes(b"");
+    pub fn init_path(&mut self, in_path: &[u8], startup_volume: &[u8], startup_directory: &[u8]) {
+        let in_path = until_nul(in_path);
+        let length = in_path.len() as u32;
+        if length > 2 {
+            self.volume.assign_bytes(&in_path[..2]);
+            if in_path.last() == Some(&b'\\') {
+                self.directory.assign_bytes(&in_path[2..]);
+                self.file.clear();
             } else {
-                let index = find_backwards(in_path.bytes(), b"\\", u32::MAX);
-                if index != in_path.length() {
-                    assign_substring(&mut self.directory, in_path, 2, index.wrapping_sub(1));
-                    assign_substring(
-                        &mut self.file,
-                        in_path,
-                        index.wrapping_add(1),
-                        in_path.length().wrapping_sub(index).wrapping_sub(1),
-                    );
+                let index = find_backwards(in_path, b"\\", u32::MAX);
+                if index != length {
+                    // (a path whose only backslash is its first byte wraps to all the bytes after the volume)
+                    self.directory.assign_bytes(substring(in_path, 2, index.wrapping_sub(1)));
+                    self.file.assign_bytes(&in_path[index as usize + 1..]);
                 } else {
-                    self.volume.assign_bytes(startup_volume.bytes());
-                    self.directory.assign_bytes(startup_directory.bytes());
+                    self.volume.assign_bytes(startup_volume);
+                    self.directory.assign_bytes(startup_directory);
                 }
             }
         } else {
-            self.volume.assign_bytes(startup_volume.bytes());
-            self.directory.assign_bytes(startup_directory.bytes());
+            self.volume.assign_bytes(startup_volume);
+            self.directory.assign_bytes(startup_directory);
         }
         reset(self);
     }
@@ -460,9 +458,7 @@ impl FileSpec {
     /// exists, kErrorBadPath past `PLAT_MAX_PATH`. The handle is dropped (set NULL) first, as the original did.
     pub fn create(&mut self) -> Result<()> {
         let name = self.file.bytes();
-        let invalid = name.iter().position(|c| b":*?\"<>|".contains(c)).unwrap_or(name.len()) as u32;
-        let spaces = name.iter().position(|&c| c != b' ').unwrap_or(name.len()) as u32;
-        if invalid != self.file.length() || spaces == self.file.length() {
+        if name.iter().any(|c| b":*?\"<>|".contains(c)) || name.iter().all(|&c| c == b' ') {
             return Err(Error::Failed);
         }
         if !fits(&[&self.file, &self.volume, &self.directory]) {
@@ -552,7 +548,7 @@ impl FileSpec {
         if !fits(&[&self.volume, &self.directory]) {
             return Err(Error::BadPath);
         }
-        if equals(&self.directory, b"\\") {
+        if self.directory.bytes() == b"\\" {
             return Err(Error::Failed);
         }
         let p = path(&[&self.volume, &self.directory]);
@@ -673,8 +669,8 @@ impl FileSpec {
         &mut self,
         pattern: &CStr,
         out: &mut FileSpec,
-        startup_volume: &UString,
-        startup_directory: &UString,
+        startup_volume: &[u8],
+        startup_directory: &[u8],
     ) -> Result<()> {
         if !self.is_directory() {
             return Err(Error::Failed);
@@ -682,10 +678,8 @@ impl FileSpec {
         let mut p = path(&[&self.volume, &self.directory]);
         p.extend_from_slice(pattern.to_bytes());
         // FSFileSpec theSpec(thePath): only its volume and directory are read
-        let whole = crate::ustring::UString::from_bytes(&p);
         let mut spec = TempSpec::new();
-        spec.0.init_path(&whole, startup_volume, startup_directory);
-        drop(whole);
+        spec.0.init_path(&p, startup_volume, startup_directory);
         let started = Search::first(&p);
         let (search, entry) = match started {
             Ok((search, entry)) => (Handle::Search(search), Some(entry)),
@@ -758,13 +752,13 @@ impl FileSpec {
 
     /// `GetParentDirectory`: the directory above the spec's (the root stays the root), no file name, closed.
     pub fn parent(&self, out: &mut FileSpec) {
-        if equals(&self.directory, b"\\") {
+        if self.directory.bytes() == b"\\" {
             out.volume.assign_bytes(self.volume.bytes());
             out.directory.assign_bytes(self.directory.bytes());
         } else {
-            let index = find_backwards(self.directory.bytes(), b"\\", self.directory.length().wrapping_sub(2));
+            let index = find_backwards(&self.directory, b"\\", (self.directory.len() as u32).wrapping_sub(2));
             out.volume.assign_bytes(self.volume.bytes());
-            assign_substring(&mut out.directory, &self.directory, 0, index.wrapping_add(1));
+            out.directory.assign_bytes(substring(&self.directory, 0, index.wrapping_add(1)));
         }
         out.file.assign_bytes(b"");
         reset(out);
@@ -791,7 +785,7 @@ impl FileSpec {
 
     /// `IsDirectory`: the spec names an existing directory and no file.
     pub fn is_directory(&self) -> bool {
-        if self.file.length() != 0 || !fits(&[&self.volume, &self.directory]) {
+        if !self.file.is_empty() || !fits(&[&self.volume, &self.directory]) {
             return false;
         }
         let p = path(&[&self.volume, &self.directory]);
@@ -999,24 +993,24 @@ pub fn read_plat_file(path: &[u8]) -> Option<Vec<u8>> {
     (!contents.is_empty()).then_some(contents)
 }
 
-/// A temporary `FSFileSpec`. Drop closes an open file or search before freeing the names.
+/// A temporary `FSFileSpec`. Drop closes an open file or search.
 #[repr(transparent)]
 #[derive(bytemuck::TransparentWrapper)]
 pub struct TempSpec(pub FileSpec);
 
 impl FileSpec {
-    /// A closed spec with no names allocated: what a spec's place holds while its file is moved elsewhere.
+    /// A closed spec with no names: what a spec's place holds while its file is moved elsewhere.
     pub(crate) fn inert() -> FileSpec {
-        TempSpec::closed(UString::unallocated)
+        TempSpec::closed()
     }
 }
 
 impl TempSpec {
-    fn closed(name: impl Fn() -> UString) -> FileSpec {
+    fn closed() -> FileSpec {
         FileSpec {
-            volume: name(),
-            directory: name(),
-            file: name(),
+            volume: ByteText::new(),
+            directory: ByteText::new(),
+            file: ByteText::new(),
             file_access: FS_ACCESS_READ,
             version: 0,
             is_open: false,
@@ -1026,16 +1020,16 @@ impl TempSpec {
         }
     }
 
-    /// A scoped stream for an already-resolved path, with no name allocations.
+    /// A scoped stream for an already-resolved path, without names.
     pub(super) fn stream(path: &[u8], mode: &[u8]) -> io::Result<Self> {
-        let mut spec = Self(Self::closed(UString::unallocated));
+        let mut spec = Self(Self::closed());
         spec.0.open_stream(path, mode)?;
         Ok(spec)
     }
 
-    /// `FSBasicFile()`: three `UString(256)`, read access, version 0, closed.
+    /// `FSBasicFile()`: empty names, read access, version 0, closed.
     pub fn new() -> Self {
-        Self(Self::closed(|| UString::with_capacity(256)))
+        Self(Self::closed())
     }
 
     /// `FSFileSpec()` initialised with the process startup volume and directory.
@@ -1045,16 +1039,16 @@ impl TempSpec {
         s
     }
 
-    /// `FSFileSpec(const FSFileSpec&)`: `UString()` members (the default capacity) assigned from `from`'s, closed.
+    /// `FSFileSpec(const FSFileSpec&)`: `from`'s names, closed.
     pub fn clone_from(from: &FileSpec) -> Self {
-        let mut t = Self(Self::closed(UString::new));
+        let mut t = Self::new();
         t.0.init_copy(from);
         t
     }
 
-    /// The record, its strings no longer freed here (it becomes part of another record).
+    /// The record, no longer closed here (it becomes part of another record).
     pub fn into_inner(mut self) -> FileSpec {
-        // Leave an inert, allocation-free spec for Drop.
+        // Leave an inert spec for Drop.
         std::mem::replace(&mut self.0, FileSpec::inert())
     }
 }
@@ -1067,20 +1061,17 @@ impl Default for TempSpec {
 
 impl Drop for TempSpec {
     fn drop(&mut self) {
-        // ~FSFileSpec(): an open file or a search closed, then the strings freed
+        // ~FSFileSpec(): an open file or a search closed
         self.0.finish();
-        for name in [&mut self.0.volume, &mut self.0.directory, &mut self.0.file] {
-            *name = UString::unallocated();
-        }
     }
 }
 
 /// A path built as the original's local `thePath = a + b (+ c)`: only its text is used (a platform call's argument,
 /// which ends at a NUL).
-fn path(parts: &[&UString]) -> Vec<u8> {
+fn path(parts: &[&[u8]]) -> Vec<u8> {
     let mut p = Vec::with_capacity(MAX_PATH as usize + 1);
     for s in parts {
-        p.extend_from_slice(s.bytes());
+        p.extend_from_slice(s);
     }
     if let Some(nul) = p.iter().position(|&c| c == 0) {
         p.truncate(nul);
@@ -1089,22 +1080,15 @@ fn path(parts: &[&UString]) -> Vec<u8> {
 }
 
 /// `a.GetLength() + b.GetLength() (+ c.GetLength()) <= PLAT_MAX_PATH`, in `unsigned long`.
-fn fits(parts: &[&UString]) -> bool {
-    parts.iter().fold(0u32, |n, s| n.wrapping_add(s.length())) <= MAX_PATH
+fn fits(parts: &[&[u8]]) -> bool {
+    parts.iter().fold(0u32, |n, s| n.wrapping_add(s.len() as u32)) <= MAX_PATH
 }
 
-/// `out = s.GetSubstring(start, length)`
-fn assign_substring(out: &mut UString, s: &UString, start: u32, length: u32) {
-    let bytes = s.bytes();
-    let start = (start as usize).min(bytes.len());
-    let end = start.saturating_add(length as usize).min(bytes.len());
-    let sub = bytes[start..end].to_vec();
-    out.assign_bytes(&sub);
-}
-
-/// `a == "text"` (strcmp)
-fn equals(a: &UString, text: &[u8]) -> bool {
-    a.bytes() == text
+/// `length` bytes of `text` from `start`, as far as it has them.
+fn substring(text: &[u8], start: u32, length: u32) -> &[u8] {
+    let start = (start as usize).min(text.len());
+    let end = start.saturating_add(length as usize).min(text.len());
+    &text[start..end]
 }
 
 /// The fields every output spec of the original reset: closed, no handle or stream (dropped unclosed), read access.
@@ -1117,16 +1101,14 @@ fn reset(s: &mut FileSpec) {
 
 /// The search's entry into `out` (the original's two branches: a directory gets the name and a backslash on its
 /// directory, a file its name).
-fn found(out: &mut FileSpec, volume: &UString, directory: &UString, entry: &FindEntry) {
-    out.volume.assign_bytes(volume.bytes());
+fn found(out: &mut FileSpec, volume: &[u8], directory: &[u8], entry: &FindEntry) {
+    out.volume.assign_bytes(volume);
+    out.directory.assign_bytes(directory);
     if entry.attributes & game_file::ATTR_DIRECTORY > 0 {
-        let mut dir = directory.bytes().to_vec();
-        dir.extend_from_slice(&entry.name);
-        out.directory.assign_bytes(&dir);
+        out.directory.append_bytes(&entry.name);
         out.directory.append_bytes(b"\\");
         out.file.assign_bytes(b"");
     } else {
-        out.directory.assign_bytes(directory.bytes());
         out.file.assign_bytes(&entry.name);
     }
 }
@@ -1157,9 +1139,8 @@ fn lock_file(s: &FileSpec, on: bool) -> Result<()> {
 
 /// A file of a directory read whole as `FOpen("r")` and `fread` read it (text mode: CR LF comes back as LF), or
 /// `None` when it does not open (the Error System's `Filter.txt`; its native error is not recorded, as before).
-pub(crate) fn read_text_file(volume: &UString, directory: &UString, file: &[u8]) -> Option<Vec<u8>> {
-    let name = UString::from_bytes(file);
-    let parts = [volume, directory, &name];
+pub(crate) fn read_text_file(volume: &[u8], directory: &[u8], file: &[u8]) -> Option<Vec<u8>> {
+    let parts = [volume, directory, file];
     if !fits(&parts) {
         return None;
     }
@@ -1171,61 +1152,50 @@ pub(crate) fn read_text_file(volume: &UString, directory: &UString, file: &[u8])
 
 /// `FSGetVolumeAndDirectory`: the path's volume (its first two bytes, or a UNC `\\server` up to the next
 /// backslash) and directory (the rest, with a backslash added) into `out`'s volume and directory.
-pub fn volume_and_directory(in_path: &UString, out: &mut FileSpec) {
-    let mut volume = crate::ustring::UString::with_capacity(256);
-    let mut directory = crate::ustring::UString::with_capacity(256);
-    assign_substring(&mut volume, in_path, 0, 2);
-    if !equals(&volume, b"\\\\") {
-        assign_substring(&mut directory, in_path, 2, in_path.length().wrapping_sub(2));
-    } else {
-        let offset = crate::ustring::find(in_path.bytes(), b"\\", 2);
-        assign_substring(&mut volume, in_path, 0, offset);
-        assign_substring(&mut directory, in_path, offset, in_path.length().wrapping_sub(offset));
-    }
-    directory.append_bytes(b"\\");
-    out.volume.assign_bytes(volume.bytes());
-    out.directory.assign_bytes(directory.bytes());
+pub fn volume_and_directory(in_path: &[u8], out: &mut FileSpec) {
+    let in_path = until_nul(in_path);
+    let end = if in_path.starts_with(b"\\\\") { find(in_path, b"\\", 2) as usize } else { in_path.len().min(2) };
+    let (volume, directory) = in_path.split_at(end);
+    out.volume.assign_bytes(volume);
+    out.directory.assign_bytes(directory);
+    out.directory.append_bytes(b"\\");
 }
 
 /// `FSInitialize`: the startup volume and directory (upper case) from the path, or from the current directory when
 /// the path is empty or not a directory.
-pub fn ee_fs_initialize(in_path: &UString, startup_volume: &mut UString, startup_directory: &mut UString) {
+pub fn ee_fs_initialize(in_path: &[u8], startup_volume: &mut ByteText, startup_directory: &mut ByteText) {
     let mut spec = TempSpec::new();
     spec.0.init(startup_volume, startup_directory);
     let mut found = false;
-    if in_path.length() > 0 {
+    if !in_path.is_empty() {
         volume_and_directory(in_path, &mut spec.0);
         found = spec.0.is_directory();
     }
     if !found {
         // GetCurrentDirectory into a PLAT_MAX_PATH buffer: nothing when it fails or does not fit
         let current = game_file::current_directory().ok().filter(|c| c.len() < MAX_PATH as usize).unwrap_or_default();
-        let mut p = crate::ustring::UString::with_capacity(MAX_PATH);
-        p.assign_bytes(&current);
-        volume_and_directory(&p, &mut spec.0);
+        volume_and_directory(&current, &mut spec.0);
     }
     startup_volume.assign_bytes(spec.0.volume.bytes());
     startup_directory.assign_bytes(spec.0.directory.bytes());
-    startup_volume.change_case(true);
-    startup_directory.change_case(true);
+    startup_volume.change_case(utf8::upper);
+    startup_directory.change_case(utf8::upper);
 }
 
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
 
-    /// A spec as `FSFileSpec()` makes one over the given startup strings (the C++ members' `UString(256)`).
-    pub(crate) fn spec(volume: &UString, directory: &UString) -> TempSpec {
+    /// A spec as `FSFileSpec()` makes one over the given startup strings.
+    pub(crate) fn spec(volume: &[u8], directory: &[u8]) -> TempSpec {
         let mut s = TempSpec::new();
         s.0.basic_init();
         s.0.init(volume, directory);
         s
     }
 
-    pub(crate) fn text(s: &str) -> UString {
-        let mut r = UString::with_capacity(256);
-        r.assign_bytes(s.as_bytes());
-        r
+    pub(crate) fn text(s: &str) -> ByteText {
+        ByteText::from_bytes(s.as_bytes())
     }
 
     #[test]
@@ -1237,6 +1207,8 @@ pub(crate) mod tests {
             ("D:\\x", "D:", "\\", "x"),
             ("ab", "C:", "\\start\\", ""),
             ("abc.txt", "C:", "\\start\\", ""),
+            ("\\ab", "\\a", "b", "ab"),
+            ("a\\b", "a\\", "", "b"),
         ] {
             let mut s = spec(&v, &d);
             let p = text(input);
@@ -1245,6 +1217,24 @@ pub(crate) mod tests {
             assert_eq!(s.0.directory.bytes(), directory.as_bytes(), "{input}");
             assert_eq!(s.0.file.bytes(), file.as_bytes(), "{input}");
             assert!(!s.0.is_open && !s.0.has_handle() && s.0.file_access == FS_ACCESS_READ);
+        }
+    }
+
+    /// A directory of 255 bytes or more keeps its backslash: the fixed 256-byte buffer had no room for it, which left
+    /// a path that named nothing.
+    #[test]
+    fn a_working_directory_becomes_a_volume_and_a_directory_of_any_length() {
+        let long = [b"C:\\".to_vec(), vec![b'd'; 256]].concat();
+        for (input, volume, directory) in [
+            (&b"C:\\game"[..], &b"C:"[..], b"\\game\\".to_vec()),
+            (b"\\\\host\\share\\a", b"\\\\host", b"\\share\\a\\".to_vec()),
+            (b"\\\\host", b"\\\\host", b"\\".to_vec()),
+            (b"C", b"C", b"\\".to_vec()),
+            (&long, b"C:", [&long[2..], b"\\"].concat()),
+        ] {
+            let mut s = TempSpec::new();
+            volume_and_directory(input, &mut s.0);
+            assert_eq!((s.0.volume.bytes(), s.0.directory.bytes()), (volume, &directory[..]));
         }
     }
 

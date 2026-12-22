@@ -1,17 +1,13 @@
 //! The civilization builder's four forms as a model (docs/progress/iced-phase3-plan.md, "The pattern"): the builder
 //! (7), its name dialog (15), its save dialog (16) and its load dialog (17) are model-backed, so the toolkit creates
 //! none of them. What their controls held is [`CivBuilderForms`]: the two upgrade lists (control ids 203 and 204,
-//! which also name them as the lists' handle in the builder's host ops), the two file lists, the labels' and the edit
-//! boxes' texts, the controls' display modes, the forms' open and close events and the builder's music.
-//!
-//! [`form_op`] answers the builder's host ops (`EE_SCREENS_CBW_*`, `civ_whole.rs`) on these forms from the model; the
-//! ops that reach further (a push, a file list's fill or delete) come back as a [`FormOp`] for the host to run, and
-//! every other op is the toolkit's or the game's (`civ_host.rs`). A form is named by its id where the toolkit's ops
-//! took the form object (the events' form, a question's data).
+//! [`UpgradeList`]), the two file lists ([`FileDialog`]), the labels' and the edit boxes' texts, the controls' display
+//! modes, the forms' open and close events and the builder's music. The builder (`civ_whole.rs`) reads and changes them
+//! directly; a form is named by its id.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::civilization::civ_list_state::{CivListBox, OwnList};
+use crate::civilization::civ_list_state::CivListBox;
 use crate::civilization::civ_whole::*;
 
 /// The builder's forms.
@@ -22,13 +18,32 @@ pub fn is_builder_form(form: i64) -> bool {
     BUILDER_FORMS.contains(&form)
 }
 
-/// The builder form's control at table index `index` (`dbuicontrols`, `civbuilder_main_form`: ids 196.. in the
-/// table's order, the accept button 448 at 17).
-fn builder_control_of_index(index: i64) -> Option<i64> {
-    match index {
-        0..=16 => Some(196 + index),
-        17 => Some(CTL_ACCEPT),
-        _ => None,
+/// The builder form's two upgrade lists.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UpgradeList {
+    Available,
+    Bought,
+}
+
+/// The dialogs with a list of the saved civilization files.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileDialog {
+    Save,
+    Load,
+}
+
+impl FileDialog {
+    /// Its form's id.
+    pub const fn form(self) -> i64 {
+        match self {
+            FileDialog::Save => FORM_SAVE,
+            FileDialog::Load => FORM_LOAD,
+        }
+    }
+
+    /// The dialog whose form is `form`.
+    pub fn of_form(form: i64) -> Option<Self> {
+        [FileDialog::Save, FileDialog::Load].into_iter().find(|dialog| dialog.form() == form)
     }
 }
 
@@ -55,9 +70,6 @@ const HIDDEN_AT_FIRST: [(i64, i64); 3] = [(FORM_BUILDER, 197), (FORM_BUILDER, 20
 
 /// The builder form's music as its table row gives it (`dbuiforms`, `civbuilder_main_form`).
 const BUILDER_MUSIC: &[u8] = b"none";
-
-/// `GetCurrentSelection`'s error without a selection (`kErrorNotAllowed`).
-const ERROR_NOT_ALLOWED: i64 = 0xd;
 
 /// The four forms' controls' state.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -98,22 +110,23 @@ impl Default for CivBuilderForms {
     }
 }
 
-/// What the host runs for an op [`form_op`] answered.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum FormOp {
-    /// The op's answer.
-    Answer(i64),
-    /// The form pushed: its screen on the screen stack, then its open event.
-    Push(i64),
-    /// The timer requested the predefined civilization screen, which owns its own open event.
-    PushChoice,
-    /// The form's file list filled from the civilizations' directory.
-    Fill(i64),
-    /// The form's file list's selected file deleted (its answer the delete's).
-    Delete(i64),
-}
-
 impl CivBuilderForms {
+    /// The upgrade list `which`.
+    pub fn upgrades(&mut self, which: UpgradeList) -> &mut CivListBox {
+        match which {
+            UpgradeList::Available => &mut self.available,
+            UpgradeList::Bought => &mut self.bought,
+        }
+    }
+
+    /// The dialog's file list.
+    pub fn files(&mut self, dialog: FileDialog) -> &mut CivListBox {
+        match dialog {
+            FileDialog::Save => &mut self.save_files,
+            FileDialog::Load => &mut self.load_files,
+        }
+    }
+
     /// The upgrade list named `list` (its control id), if it is one.
     pub fn upgrade_list(&mut self, list: usize) -> Option<&mut CivListBox> {
         match list as i64 {
@@ -141,11 +154,22 @@ impl CivBuilderForms {
         }
     }
 
-    /// Edits from iced and from the builder's events target the same two text boxes.
-    pub fn set_edit_text(&mut self, form: i64, control: i64, text: &[u8]) {
-        if EDITS.contains(&(form, control)) {
+    /// Edits from iced and from the builder's events target the same two text boxes; whether it is one of them.
+    pub fn set_edit_text(&mut self, form: i64, control: i64, text: &[u8]) -> bool {
+        let found = EDITS.contains(&(form, control));
+        if found {
             self.edits.insert((form, control), text.to_vec());
         }
+        found
+    }
+
+    /// A text label's text; whether the control is one.
+    pub fn set_label(&mut self, form: i64, control: i64, text: &[u8]) -> bool {
+        let found = LABELS.contains(&(form, control));
+        if found {
+            self.labels.insert((form, control), text.to_vec());
+        }
+        found
     }
 
     /// Whether the control `control` (an id) of `form` is shown.
@@ -153,7 +177,8 @@ impl CivBuilderForms {
         !self.hidden.contains(&(form, control))
     }
 
-    fn set_display(&mut self, form: i64, control: i64, shown: bool) {
+    /// The control `control` (an id) of `form` shown or hidden.
+    pub fn set_shown(&mut self, form: i64, control: i64, shown: bool) {
         if shown {
             self.hidden.remove(&(form, control));
         } else {
@@ -165,104 +190,6 @@ impl CivBuilderForms {
     pub fn text(&self, form: i64, control: i64) -> Vec<u8> {
         let key = (form, control);
         self.labels.get(&key).or_else(|| self.edits.get(&key)).cloned().unwrap_or_default()
-    }
-}
-
-/// The builder's host op `op` on its forms (`EE_SCREENS_CBW_*`, with `civ_whole.rs`'s arguments), answered from `m`;
-/// `None` for an op that is not on them. `current` is the form id of the top screen of all (`CURRENT_IS`).
-#[allow(clippy::too_many_arguments)]
-pub fn form_op(
-    m: &mut CivBuilderForms,
-    current: Option<i64>,
-    op: u32,
-    p: usize,
-    a: i64,
-    b: i64,
-    c: i64,
-    text: &[u8],
-    out: &mut EeScreensCbOut,
-    sim_world: &mut ee_sim::World,
-) -> Option<FormOp> {
-    if (EE_SCREENS_CBW_L_COUNT..=EE_SCREENS_CBW_L_SET_FLAG).contains(&op) {
-        return m.upgrade_list(p).map(|list| {
-            FormOp::Answer(OwnList::<dyn CbHost> { host: None, list }.op(op, p, a, b, c, text, out, sim_world))
-        });
-    }
-    // the event's form (the toolkit's form object, here its id) or the form `a`
-    let event_form = p as i64;
-    let answer = |r: i64| Some(FormOp::Answer(r));
-    match op {
-        EE_SCREENS_CBW_IS_FORM if is_builder_form(a) => answer((event_form == a) as i64),
-        EE_SCREENS_CBW_FORM_ID if is_builder_form(event_form) => answer(event_form),
-        EE_SCREENS_CBW_FILE_SELECTION | EE_SCREENS_CBW_FILE_LINE => {
-            let form = if p != 0 { event_form } else { a };
-            if !is_builder_form(form) {
-                return None;
-            }
-            let Some(list) = m.file_list(form, b) else { return answer(-1) };
-            if op == EE_SCREENS_CBW_FILE_LINE {
-                out.text = list.lines.get(c as usize).cloned().unwrap_or_default();
-                return answer(0);
-            }
-            out.values.push(list.selection as i64);
-            answer(if list.current().is_some() { 0 } else { ERROR_NOT_ALLOWED })
-        }
-        EE_SCREENS_CBW_PUSH if a == FORM_CHOICE => Some(FormOp::PushChoice),
-        EE_SCREENS_CBW_CURRENT_IS if a == FORM_CHOICE => answer((current == Some(a)) as i64),
-        // The choice runs its open event on push and its close event has no effect.
-        EE_SCREENS_CBW_FORM_EVENTS if a == FORM_CHOICE => answer(0),
-        _ if !is_builder_form(a) => None,
-        EE_SCREENS_CBW_FORM_EXISTS => answer(1),
-        EE_SCREENS_CBW_EDIT_TEXT | EE_SCREENS_CBW_SET_EDIT_TEXT | EE_SCREENS_CBW_EDIT_SELECT => {
-            if !EDITS.contains(&(a, b)) {
-                return answer(ERROR_FAILED as i64);
-            }
-            match op {
-                EE_SCREENS_CBW_EDIT_TEXT => out.text = m.edits.get(&(a, b)).cloned().unwrap_or_default(),
-                EE_SCREENS_CBW_SET_EDIT_TEXT => {
-                    m.set_edit_text(a, b, text);
-                }
-                _ => m.focus = Some((a, b)),
-            }
-            answer(0)
-        }
-        EE_SCREENS_CBW_LABEL_TEXT | EE_SCREENS_CBW_SET_LABEL_TEXT | EE_SCREENS_CBW_SET_LABEL_NUMBER => {
-            if !LABELS.contains(&(a, b)) {
-                return answer(ERROR_FAILED as i64);
-            }
-            match op {
-                EE_SCREENS_CBW_LABEL_TEXT => out.text = m.labels.get(&(a, b)).cloned().unwrap_or_default(),
-                EE_SCREENS_CBW_SET_LABEL_TEXT => {
-                    m.labels.insert((a, b), text.to_vec());
-                }
-                _ => {
-                    m.labels.insert((a, b), (c as i32).to_string().into_bytes());
-                }
-            }
-            answer(0)
-        }
-        EE_SCREENS_CBW_DISPLAY => {
-            m.set_display(a, b, c != 0);
-            answer(0)
-        }
-        EE_SCREENS_CBW_DISPLAY_INDEX => {
-            if let Some(control) = (a == FORM_BUILDER).then(|| builder_control_of_index(b)).flatten() {
-                m.set_display(a, control, c != 0);
-            }
-            answer(0)
-        }
-        EE_SCREENS_CBW_PUSH => Some(FormOp::Push(a)),
-        EE_SCREENS_CBW_CURRENT_IS => answer((current == Some(a)) as i64),
-        EE_SCREENS_CBW_FILE_LIST_FILL => Some(FormOp::Fill(a)),
-        EE_SCREENS_CBW_FILE_DELETE => Some(FormOp::Delete(a)),
-        EE_SCREENS_CBW_LIST => {
-            answer(if a == FORM_BUILDER && (b == LIST_AVAILABLE || b == LIST_BOUGHT) { b } else { 0 })
-        }
-        EE_SCREENS_CBW_FORM_EVENTS => {
-            m.events.insert(a, (b, c));
-            answer(0)
-        }
-        _ => None,
     }
 }
 

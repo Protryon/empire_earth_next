@@ -58,7 +58,7 @@ impl UiHost for MessageHost<'_> {
         }
         crate::ui_runtime::ui_message_calls::ui_message(
             &mut crate::ui_host::game_cpp::Ffi,
-            core::ptr::from_ref(self.0) as usize,
+            &self.0.posts,
             op,
             a,
             b,

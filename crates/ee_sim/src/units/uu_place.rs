@@ -5,6 +5,7 @@
 // the C++'s negated float comparisons kept as written (a NaN); `c_long` casts needed on LP64
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::unnecessary_cast)]
 use crate::astar::cm_query::PathRegion;
+use crate::ids::UnitClassHandle;
 use crate::units::uu::k::{UU_MOVEMENT_SEA, UU_MOVEMENT_SPACE};
 use crate::units::uu::{
     can_stand_at, collect_standing, units_on_in, units_on_tiles_in, PlacementReader, SearchHost, SearchTerrain,
@@ -86,7 +87,7 @@ pub(super) fn check_site(
     if tile == 0 {
         return false;
     }
-    let cls = UuClassView(class.fields, 0);
+    let cls = UuClassView(class.fields, None);
     let continent = h.build_continent([x, y]);
     if !cls.terrain(TERRAIN_DEEP_WATER) && !cls.terrain(TERRAIN_SPACE) {
         if unit != 0 {
@@ -334,7 +335,11 @@ pub(super) struct DockSite {
 }
 
 impl DockSite {
-    pub(super) fn read(reader: &mut dyn crate::units::uu::PlacementReader, class: u64, unit: u64) -> Self {
+    pub(super) fn read(
+        reader: &mut dyn crate::units::uu::PlacementReader,
+        class: Option<UnitClassHandle>,
+        unit: u64,
+    ) -> Self {
         let class = UuClassView(reader.class_record_for(class).fields, class);
         let actor = reader.record(unit);
         let capture = reader.capture();

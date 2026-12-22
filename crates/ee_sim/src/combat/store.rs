@@ -10,7 +10,7 @@ use crate::combat::walks::EeCombatHandle;
 /// Fields used by combat queries and goal evaluation.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeCombatStoredUnit {
-    /// the `RTSUnit*` the record is of (the `EEUnit*`'s address)
+    /// the handle of the unit the record is of
     pub object: u64,
     /// `mPlayer` (the player object of the list that holds the unit: `RTSPlayer::InsertUnit` sets both)
     pub player: u64,
@@ -59,7 +59,7 @@ pub struct EeCombatStoredUnit {
     pub cloak_radius: i32,
     /// `EEUnit::mResourceAmount`
     pub resource_amount: i32,
-    /// `mStats` (the `EEUnitClassUpgrade*`'s address, 0: none): the stats table's key ([`stats_of_in`])
+    /// `mStats` (the upgrade's handle, 0: none): the stats table's key ([`stats_of_in`])
     pub stats: u64,
 }
 

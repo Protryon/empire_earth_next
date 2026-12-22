@@ -12,7 +12,7 @@ use std::thread::{self, ThreadId};
 
 use crate::units::player::{Player, PlayerHost, PlayerQuery, Rejection};
 
-use ee_base::ustring::UWideString;
+use ee_base::ustring::ByteText;
 
 /// The base limit is independent of the computer player's difficulty cap.
 /// Apply both bonuses with the same wrapping arithmetic as the saved fields.
@@ -184,8 +184,8 @@ pub trait EconHost {
     fn commit(&mut self, record: &[i32]);
     #[cfg(test)]
     fn node_id(&mut self, node: u64) -> i32;
-    /// a `UWideString`'s `GetLength()`
-    fn reason_text(&mut self, text: &mut UWideString, reason: Option<Rejection>) -> i32;
+    /// a `ByteText`'s `GetLength()`
+    fn reason_text(&mut self, text: &mut ByteText, reason: Option<Rejection>) -> i32;
     /// the player's id, resources 2..6 and population
     fn player_record(&mut self, payment: Option<u64>, sim_world: &crate::World) -> Balance;
 }
@@ -228,9 +228,9 @@ impl<H: PlayerHost + ?Sized, E: EconHost + ?Sized> Economy<'_, '_, H, E> {
         s.record(Trace::Pay, &[ty, fraction.to_bits() as i32], 0, None, Some(node), sim_world);
     }
     #[cfg(test)]
-    pub fn pay_improvement(self, class: u64, index: i32, sim_world: &mut crate::World) {
+    pub fn pay_improvement(self, class: Option<crate::ids::UnitClassHandle>, index: i32, sim_world: &mut crate::World) {
         let s = Decision::new(self.e);
-        let ty = if class != 0 { self.p.pay_class_improvement(class, index, sim_world) as i32 } else { -1 };
+        let ty = class.map_or(-1, |class| self.p.pay_class_improvement(class, index, sim_world) as i32);
         s.finish(Trace::PayImprovement, &[ty, index], 0, sim_world);
     }
     pub fn refund(
@@ -246,14 +246,14 @@ impl<H: PlayerHost + ?Sized, E: EconHost + ?Sized> Economy<'_, '_, H, E> {
         s.record(Trace::Refund, &[ty, fraction.to_bits() as i32], 0, None, Some(node), sim_world);
     }
     #[cfg(test)]
-    pub fn can_buy(self, ty: u32, index: i32, text: Option<&mut UWideString>, sim_world: &crate::World) -> bool {
+    pub fn can_buy(self, ty: u32, index: i32, text: Option<&mut ByteText>, sim_world: &crate::World) -> bool {
         let s = Decision::new(self.e);
         let mut why = None;
         let ok = self.p.can_buy(ty, index, &mut why);
         s.explain(Trace::Buy, &[ty as i32, index, text.is_some() as i32], ok, text, why, sim_world)
     }
     #[cfg(test)]
-    pub fn can_improve(self, ty: u32, index: i32, text: Option<&mut UWideString>, sim_world: &crate::World) -> bool {
+    pub fn can_improve(self, ty: u32, index: i32, text: Option<&mut ByteText>, sim_world: &crate::World) -> bool {
         let s = Decision::new(self.e);
         let ok = self.p.can_improve(ty, index);
         s.explain(Trace::Improve, &[ty as i32, index, text.is_some() as i32], ok, text, None, sim_world)
@@ -341,7 +341,7 @@ impl<E: EconHost + ?Sized> Decision<'_, E> {
         trace: Trace,
         args: &[i32],
         ok: bool,
-        mut text: Option<&mut UWideString>,
+        mut text: Option<&mut ByteText>,
         why: Option<Rejection>,
         sim_world: &crate::World,
     ) -> bool {
@@ -360,7 +360,7 @@ impl<E: EconHost + ?Sized> Decision<'_, E> {
         trace: Trace,
         args: &[i32],
         result: i32,
-        text: Option<&mut UWideString>,
+        text: Option<&mut ByteText>,
         payment: Option<u64>,
         sim_world: &crate::World,
     ) {
@@ -463,7 +463,7 @@ pub mod game {
             }
             r.commit();
         }
-        fn reason_text(&mut self, text: &mut UWideString, reason: Option<Rejection>) -> i32 {
+        fn reason_text(&mut self, text: &mut ByteText, reason: Option<Rejection>) -> i32 {
             let label = if let Some(rejection) = reason {
                 let Some(bytes) = ee_base::util::strings::resource_string_for_get(rejection as u16) else {
                     ee_base::error::record_native_error(1814);
@@ -476,7 +476,7 @@ pub mod game {
             if let Some(bytes) = label {
                 text.assign_bytes(&bytes[..bytes.len() - 1]);
             }
-            text.length() as i32
+            text.char_count() as i32
         }
         fn player_record(&mut self, payment: Option<u64>, sim_world: &crate::World) -> Balance {
             match &self.source {
@@ -508,7 +508,7 @@ pub mod game {
         order: (i32, i32, i32),
         check: bool,
         wonder: i32,
-        text: Option<&mut UWideString>,
+        text: Option<&mut ByteText>,
     ) -> Option<i32> {
         if player == 0 {
             return None;
@@ -593,7 +593,7 @@ pub mod game {
             &self,
             unit_type: u32,
             index: i32,
-            text: Option<&mut UWideString>,
+            text: Option<&mut ByteText>,
             sim_world: &crate::World,
         ) -> bool {
             let mut host = borrowed_host(self.world, self.player);
@@ -632,12 +632,7 @@ pub mod game {
         }
     }
 
-    pub(crate) fn can_buy_in(
-        world: &crate::World,
-        player: u64,
-        order: ImprovementOrder,
-        text: &mut UWideString,
-    ) -> bool {
+    pub(crate) fn can_buy_in(world: &crate::World, player: u64, order: ImprovementOrder, text: &mut ByteText) -> bool {
         EconomyView { world, player }.can_buy(order.unit_type, order.index, Some(text), world)
     }
 

@@ -110,7 +110,15 @@ fn class_and_upgrade_queries_distinguish_missing_slots_from_empty_upgrades() {
     let c = ClassAt(2).read(&w, p).unwrap();
     assert_eq!(
         c,
-        Class { handle, tech: 1025, weight: 2, population: 2, teleporter: true, hero: true, improvements: false }
+        Class {
+            handle: Some(handle),
+            tech: 1025,
+            weight: 2,
+            population: 2,
+            teleporter: true,
+            hero: true,
+            improvements: false
+        }
     );
     assert_eq!(UpgradeAt(3).read(&w, p), None);
     assert_eq!(UpgradeAt(1).read(&w, p), Some(None));
@@ -181,11 +189,11 @@ fn production_and_node_queries_copy_inputs_before_reentry() {
     unit.rts.mPlayer = Some(pid);
     unit.unit.mUnitClass = Some(source_id);
     unit.unit.mComplexUnit = Some(uid);
-    let source = crate::units::unit_queries::UnitQueries { unit: handle, class: 0 };
+    let source = crate::units::unit_queries::UnitQueries { unit: handle, class: None };
     let production = source.resolve(&world).production(4);
     let node = UnitTechnology(handle).read(&world, 0);
     world.units_mut().remove(uid);
-    assert_eq!(production, Some(Production { producer_class: class, producer: handle, product_class: made }));
+    assert_eq!(production, Some(Production { producer_class: class, producer: handle, product_class: Some(made) }));
     assert_eq!(source.resolve(&world).production(4), None);
     assert_eq!(node, Some((None, 1025)));
 }
@@ -217,9 +225,9 @@ fn table_bounds_and_class_presence_are_distinct_during_load() {
         w.register_unplaced_player(pl)
     };
     let hole = SlotAt(2).read(&w, owner);
-    assert_eq!((hole.count, hole.handle, hole.details, hole.upgrade), (4, 0, None, OLD_UPGRADE));
+    assert_eq!((hole.count, hole.handle, hole.details, hole.upgrade), (4, None, None, OLD_UPGRADE));
     let present = SlotAt(3).read(&w, 0);
-    assert_ne!(present.handle, 0);
+    assert!(present.handle.is_some());
     assert_eq!(present.details, Some((42, 1)));
     assert_eq!(SlotAt(4).read(&w, owner).upgrade, 0);
     assert_eq!(SlotAt(usize::MAX).read(&w, 0).details, None);
@@ -236,7 +244,7 @@ fn loaded_media_skips_holes_and_rechecks_counts_after_a_load() {
     p.objects.upgrades.push(up);
     let owner = w.register_unplaced_player(p);
     let media = next_loaded_media(&mut w, owner, None).unwrap();
-    assert_eq!(media, LoadedClass { index: 2, stats: up, class: w.class(id).unwrap().as_handle() });
+    assert_eq!(media, LoadedClass { index: 2, stats: up, class: Some(w.class(id).unwrap().as_handle()) });
     w.player_by_handle_mut(owner).unwrap().lists = Some(Box::default());
     w.unit_classes_mut().by_handle_mut(media.class).unwrap().fields.mUnitType = 42;
     let next = next_loaded_media(&mut w, owner, Some(media)).unwrap();

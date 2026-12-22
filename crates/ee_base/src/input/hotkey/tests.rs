@@ -144,22 +144,21 @@ struct Form<'a> {
 }
 
 impl HotKeyGroups for Form<'_> {
+    type Key = (usize, usize);
     fn groups(&self) -> usize {
         self.groups.len()
     }
     fn hot_keys(&self, g: usize) -> usize {
         self.groups[g].len()
     }
-    fn hot_key(&self, g: usize, j: usize) -> HotKey {
-        HotKey((g << 16) | j)
+    fn hot_key(&self, g: usize, j: usize) -> (usize, usize) {
+        (g, j)
     }
-    fn always_fire(&self, k: HotKey) -> bool {
-        let k = k.0;
-        self.groups[k >> 16][k & 0xffff].always
+    fn always_fire(&self, (g, j): (usize, usize)) -> bool {
+        self.groups[g][j].always
     }
-    fn fire(&mut self, k: HotKey) -> bool {
-        let k = k.0;
-        let hot = self.groups[k >> 16][k & 0xffff];
+    fn fire(&mut self, (g, j): (usize, usize)) -> bool {
+        let hot = self.groups[g][j];
         fire_events(&mut Firing { w: self.w, k: hot })
     }
 }

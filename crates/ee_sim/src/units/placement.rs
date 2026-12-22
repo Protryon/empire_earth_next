@@ -1,12 +1,12 @@
 //! The world's x-sorted unit chain. Link edits and their store updates are
 //! atomic with respect to readers. No game callbacks run under a world borrow.
+use crate::ids::UnitClassHandle;
 use crate::world::unit::{RtsUnitLink, Units};
 use core::ffi::CStr;
 
-/// The previous link of the first unit. Unit handles are aligned addresses,
-/// so the tagged value 1 is never a unit. It is not a pointer or a saved ID.
+/// The previous link of the first unit. An issued unit handle carries its kind
+/// in the upper bits, so 1 is never a unit. It is not a saved ID either.
 pub const HEAD: usize = 1;
-const _: () = assert!(core::mem::align_of::<crate::world::Unit>() > HEAD);
 
 pub(super) fn first_in(units: &Units) -> usize {
     units.first_placed().map_or(0, |unit| unit.as_handle() as usize)
@@ -338,7 +338,7 @@ impl PlacementBatch {
 #[derive(Debug, PartialEq)]
 struct PlacementEntry {
     unit: u64,
-    class: u64,
+    class: Option<UnitClassHandle>,
     x: i32,
     anchor: usize,
 }
@@ -362,7 +362,7 @@ impl PlacementEntry {
                 0
             }
         });
-        Some(Self { unit, class: cls.map_or(0, |c| c.as_handle()), x: u.rts.mTileX, anchor })
+        Some(Self { unit, class: cls.map(|c| c.as_handle()), x: u.rts.mTileX, anchor })
     }
 }
 
@@ -388,7 +388,7 @@ pub(crate) struct PlacedUnit(PlacementCall);
 
 #[cfg(not(test))]
 enum PlacementCall {
-    Tiles { unit: u64, dot: Option<crate::app::minimap::live::UnitDot>, region: Option<u64> },
+    Tiles { unit: u64, dot: Option<crate::app::minimap::live::UnitDot>, region: Option<Option<UnitClassHandle>> },
     Contacts { unit: u64, drain: super::cu_world::ContactDrain },
     Deliver,
 }
@@ -510,7 +510,7 @@ mod tests {
         w.units_mut().get_mut(first).unwrap().rts.mIsValid = false;
         w.units_mut().get_mut(second).unwrap().rts.mTileX = 73;
         queue_in(&mut w, b, 0);
-        assert_eq!(batch.next(&w), Some(PlacementEntry { unit: b, class: 0, x: 73, anchor: 0 }));
+        assert_eq!(batch.next(&w), Some(PlacementEntry { unit: b, class: None, x: 73, anchor: 0 }));
         assert_eq!(batch.next(&w), None);
         assert_eq!(batch.players, 3);
         assert_eq!(w.active_lists.placements.len(), 3);

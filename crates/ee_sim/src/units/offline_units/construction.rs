@@ -1,6 +1,7 @@
 //! A build order retains its site. Only workers that have actually begun
 //! work contribute to that site's builder count and second-tick adjustment.
 use super::UnitArchive;
+use crate::ids::UnitClassHandle;
 use crate::{
     ids::{ClassId, SavedUnitId},
     units::{
@@ -29,7 +30,7 @@ pub(super) struct Construction {
 
 struct Site {
     player: u64,
-    class: u64,
+    class: UnitClassHandle,
     node: u64,
     time: i32,
 }
@@ -72,7 +73,7 @@ impl Construction {
             repair: g.repair,
         };
         let site = order.site(w, owner, id)?;
-        if (g.player, g.class, g.node) != (site.player, site.class, site.node) {
+        if (g.player, g.class, g.node) != (site.player, Some(site.class), site.node) {
             return Err("stale building links");
         }
         order.build_time = site.time;
@@ -112,7 +113,7 @@ impl Construction {
             center: self.center,
             player: site.player,
             target: Held::Object(handle),
-            class: site.class,
+            class: Some(site.class),
             node: site.node,
             technology: self.technology,
             target_type: self.target_type,

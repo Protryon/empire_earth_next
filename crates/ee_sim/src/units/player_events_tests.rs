@@ -299,7 +299,7 @@ fn an_event_added_during_the_lists_own_operation_is_kept() {
     let (p, channel) = owner.update(|w| {
         let mut pl = Box::new(crate::world::player::Player::new());
         pl.events = EeUnitsPlayerEventList::new(w);
-        let result = (pl.as_handle(), pl.events.channel.unwrap());
+        let result = (w.name_player(&mut pl), pl.events.channel.unwrap());
         w.set_player(crate::ids::PlayerId::new(1).unwrap(), pl);
         result
     });
@@ -410,7 +410,7 @@ fn event_visibility_requires_two_present_allies_sharing_sight() {
         pl.rts.mPlayerID = id as _;
         pl.saved.mSharedLOS = true;
         pl.saved.mEnemies.fill(0);
-        let handle = pl.as_handle();
+        let handle = world.name_player(&mut pl);
         world.set_player(PlayerId::new(id).unwrap(), pl);
         handle
     });
@@ -430,8 +430,8 @@ fn event_visibility_requires_two_present_allies_sharing_sight() {
 fn alerts_resolve_owner_and_distinguish_a_projectile_from_a_converter() {
     use crate::world::{Player, Unit};
     let mut w = crate::World::new();
-    let player = Box::new(Player::new());
-    let handle = player.as_handle();
+    let mut player = Box::new(Player::new());
+    let handle = w.name_player(&mut player);
     let slot = crate::ids::PlayerId::new(1).unwrap();
     w.set_player(slot, player);
     let mut victim = Unit::new(false);
@@ -470,7 +470,7 @@ fn unit_alert_reserves_the_correct_list_and_defers_nested_messages() {
     use crate::world::{Player, Unit};
     let mut w = crate::World::new();
     let mut player = Box::new(Player::new());
-    let handle = player.as_handle();
+    let handle = w.name_player(&mut player);
     let slot = crate::ids::PlayerId::new(3).unwrap();
     player.events = EeUnitsPlayerEventList::new(&mut w);
     w.set_player(slot, player);
@@ -575,7 +575,7 @@ fn shared_alert_sight_immediately_updates_only_the_published_terrain() {
         player.saved.mSharedLOS = true;
         player.saved.mEnemies.fill(0);
         player.events.events = Some(Box::default());
-        let handle = player.as_handle();
+        let handle = world.name_player(&mut player);
         world.set_player(PlayerId::new(id).unwrap(), player);
         handle
     });
@@ -654,7 +654,7 @@ fn deferred_build_messages_follow_the_site_but_stay_with_the_builder() {
     let slot = crate::ids::PlayerId::new(1).unwrap();
     let mut builder = Box::new(crate::world::Player::new());
     builder.events.deferred = Some(Vec::new());
-    let owner = builder.as_handle();
+    let owner = world.name_player(&mut builder);
     world.set_player(slot, builder);
     let mut site = Box::new(crate::world::Unit::new(true));
     site.rts.mPlayer = crate::ids::PlayerId::new(2);
@@ -677,7 +677,7 @@ fn a_scenario_flare_and_a_unit_message_stay_in_their_original_order_during_reent
     let slot = crate::ids::PlayerId::new(2).unwrap();
     let mut player = Box::new(crate::world::Player::new());
     player.events.deferred = Some(Vec::new());
-    let handle = player.as_handle();
+    let handle = world.name_player(&mut player);
     world.set_player(slot, player);
     let mut u = Box::new(crate::world::Unit::new(false));
     u.rts.mPlayer = Some(slot);

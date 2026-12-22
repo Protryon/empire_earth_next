@@ -1,0 +1,18 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -396,6 +396,15 @@
+         -- Fall back to the group order in battles too large to check each
+         -- worker against each raider within the script instruction budget.
+         local nearby = #citizens
++        -- A group below the mass withdrawal threshold can face a much
++        -- larger force inside town. Test the same exposure and destination
++        -- checks separately while the inner defense is overrun.
++        local breached = fallback and hx ~= nil and nearby > DEFENDERS and nearby < LARGE_GROUP
++            and #soldiers <= 1 and #raiders > nearby and nearby * #raiders <= MAX_RANGE_CHECKS
++            and targeted_retreat(memory)
++        if breached then
++            hx, hy = away(citizens, raiders, x, y, hx, hy, memory)
++        end
+         local targeted = hx ~= nil and nearby >= LARGE_GROUP and nearby * #raiders <= MAX_RANGE_CHECKS
+             and targeted_retreat(memory)
+         if targeted then

@@ -124,7 +124,7 @@ fn copy_from_scales_the_health_fraction() {
 #[test]
 fn the_inits() {
     let mut h = Fixture::new();
-    let u = create_simple(&mut h.world, 0, [-2, 3], 0);
+    let u = create_simple(&mut h.world, None, [-2, 3], 0);
     let id = h.world.units().id_of_handle(u).unwrap();
     assert_eq!((h.unit(u).rts.mTileX, h.unit(u).rts.mTileY), (-2, 3));
     assert_eq!(h.unit(u).rts.mObjectKind.mValue, EE_OBJECT_UNIT);
@@ -134,7 +134,7 @@ fn the_inits() {
     assert_eq!(h.unit(u).unit.mComplexUnit, None);
     h.world.units_mut().set_holders(id, 2);
     h.log.clear();
-    init_complex(&mut h.world, u, 0, 0);
+    init_complex(&mut h.world, u, None, 0);
     assert!(h.log.is_empty());
     assert!(h.unit(u).rts.mIsValid);
     assert_eq!(h.unit(u).rts.mTileNode, crate::ids::TileNodeHandle::from_u64(id.to_raw()));

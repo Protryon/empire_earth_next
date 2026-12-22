@@ -439,26 +439,24 @@ fn a_gate_uses_the_attack_goal_target_and_its_first_parts_command() {
         world.units_mut().insert(u, false)
     });
     let goal = world.goals_mut().alloc(2, false, 0);
-    world
-        .goals_mut()
-        .set_kind_state(goal.to_raw(), GoalKind::AttackUnit(EeCombatAttackGoal { target, ..Default::default() }));
+    world.goals_mut().set_kind_state(goal, GoalKind::AttackUnit(EeCombatAttackGoal { target, ..Default::default() }));
     let gate = world.units_mut().get_mut(middle).unwrap();
     gate.unit.mComplexUnit = Some(middle);
     gate.complex.mPreviousPart = Some(head);
     gate.complex.mNextPart = Some(next);
     world.units_mut().get_mut(next).unwrap().complex.mNextPart = Some(tail);
-    assert!(gate_closed(crate::combat::goal_objects::GoalRecord::in_world(&world, goal.to_raw()), first));
+    assert!(gate_closed(crate::combat::goal_objects::GoalRecord::in_world(&world, goal), first));
     world.combat_records.put_unit(EeCombatStoredUnit { object: first, command: ACTION_CLOSED, ..Default::default() });
-    assert!(!gate_closed(crate::combat::goal_objects::GoalRecord::in_world(&world, goal.to_raw()), first));
+    assert!(!gate_closed(crate::combat::goal_objects::GoalRecord::in_world(&world, goal), first));
     world.combat_records.put_unit(EeCombatStoredUnit { object: first, command: 0, ..Default::default() });
-    assert!(gate_closed(crate::combat::goal_objects::GoalRecord::in_world(&world, goal.to_raw()), first));
+    assert!(gate_closed(crate::combat::goal_objects::GoalRecord::in_world(&world, goal), first));
     world.units_mut().get_mut(next).unwrap().complex.mNextPart = None;
-    assert!(!gate_closed(crate::combat::goal_objects::GoalRecord::in_world(&world, goal.to_raw()), first));
+    assert!(!gate_closed(crate::combat::goal_objects::GoalRecord::in_world(&world, goal), first));
     world.units_mut().get_mut(next).unwrap().complex.mNextPart = Some(tail);
     world.class_mut(class).unwrap().fields.mCategory = CATEGORY_BUILDING;
-    assert!(!gate_closed(crate::combat::goal_objects::GoalRecord::in_world(&world, goal.to_raw()), first));
+    assert!(!gate_closed(crate::combat::goal_objects::GoalRecord::in_world(&world, goal), first));
     world.goals_mut().remove(goal);
-    assert!(!gate_closed(crate::combat::goal_objects::GoalRecord::in_world(&world, goal.to_raw()), first));
+    assert!(!gate_closed(crate::combat::goal_objects::GoalRecord::in_world(&world, goal), first));
 }
 
 impl EnemyWalk for World {
@@ -846,7 +844,7 @@ fn projectile_reads_its_launcher_and_goal_together_and_stops_at_a_stale_part() {
     let goal = world.goals_mut().alloc(2, false, 0);
     world
         .goals_mut()
-        .set_kind_state(goal.to_raw(), GoalKind::AttackUnit(EeCombatAttackGoal { target: part, ..Default::default() }));
+        .set_kind_state(goal, GoalKind::AttackUnit(EeCombatAttackGoal { target: part, ..Default::default() }));
     world.units_mut().get_mut(middle).unwrap().complex.mPreviousPart = Some(head);
     let cx = &mut world.units_mut().get_mut(tail).unwrap().complex;
     cx.mOwner = Some(head);

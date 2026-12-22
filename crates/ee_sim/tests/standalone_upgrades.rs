@@ -46,7 +46,14 @@ fn bind(world: &mut World) -> [u64; 2] {
 }
 
 fn fixture() -> (World, [u64; 2]) {
+    fixture_after(0)
+}
+
+/// Two worlds number their records alike, so a destination leaves out the first serials: a handle of the source is then
+/// foreign to it.
+fn fixture_after(serial: u32) -> (World, [u64; 2]) {
     let mut world = World::new();
+    world.skip_handles(serial);
     let mut first = Seat::human(player(1));
     first.next_unit = 2;
     Roster { seats: vec![first, Seat::human(player(3))], teams: vec![] }.install(&mut world).unwrap();
@@ -127,7 +134,7 @@ fn upgrade_records_rebind_shared_slots_and_keep_destination_media_counts() {
     let store = WorldStore::new(source);
     let bytes = MatchArchive::save_with_progress(&store, &Server::default(), sections()).unwrap();
     let archive = MatchArchive::decode(&bytes).unwrap();
-    let (mut dest, [a, b]) = fixture();
+    let (mut dest, [a, b]) = fixture_after(9);
     assert_ne!(first, a);
     let upgrade = dest.upgrade_mut(a).unwrap();
     upgrade.links.set_media_slot(MediaSlot::Model, 97);
@@ -196,11 +203,17 @@ fn legacy_match_sections_leave_prepared_tables_intact() {
     assert_eq!(world.upgrade(first).unwrap().total_cost, 9);
 }
 
-fn graphics(world: &mut World, media: [i32; 2]) -> [u64; 2] {
+fn graphics(world: &mut World, spare: usize, media: [i32; 2]) -> [u64; 2] {
     use ee_sim::geom::graphic_store::{GraphicAllocation, GraphicTable};
     let mut table = GraphicTable::default();
     let mut data = (**world.data()).clone();
     data.media.push(0);
+    for _ in 0..spare {
+        table.push(
+            GraphicAllocation { record: Default::default(), names: Box::default(), parts: Default::default() },
+            world.collision(),
+        );
+    }
     for (id, frame_time) in media.into_iter().zip([40, 120]) {
         let mut row =
             GraphicAllocation { record: Default::default(), names: Box::default(), parts: Default::default() };
@@ -219,14 +232,14 @@ fn upgraded_animation_uses_the_saved_slot_even_when_media_ids_repeat() {
     use ee_sim::units::uc_anim::UnitGraphic;
 
     let (mut source, [shared, private]) = fixture();
-    let [original, researched] = graphics(&mut source, [37, 37]);
+    let [original, researched] = graphics(&mut source, 0, [37, 37]);
     source.upgrade_mut(shared).unwrap().links.set_media_slot(MediaSlot::Model, researched);
     source.upgrade_mut(private).unwrap().links.set_media_slot(MediaSlot::Model, original);
     let store = WorldStore::new(source);
     let bytes = MatchArchive::save_with_progress(&store, &Server::default(), sections()).unwrap();
     let archive = MatchArchive::decode(&bytes).unwrap();
-    let (mut dest, [shared, private]) = fixture();
-    let [first, second] = graphics(&mut dest, [37, 37]);
+    let (mut dest, [shared, private]) = fixture_after(9);
+    let [first, second] = graphics(&mut dest, 3, [37, 37]);
     assert_ne!(second, researched);
     dest.upgrade_mut(shared).unwrap().links.set_media_slot(MediaSlot::Model, first);
     archive.install_progress(&mut dest).unwrap();
@@ -246,14 +259,14 @@ fn upgraded_animation_uses_the_saved_slot_even_when_media_ids_repeat() {
 #[test]
 fn wrong_or_aliased_last_graphic_rejects_the_entire_upgrade_section() {
     let (mut source, [a, b]) = fixture();
-    let [first, second] = graphics(&mut source, [37, 37]);
+    let [first, second] = graphics(&mut source, 0, [37, 37]);
     source.upgrade_mut(a).unwrap().total_cost = 22;
     source.upgrade_mut(a).unwrap().links.set_media_slot(MediaSlot::Model, first);
     source.upgrade_mut(b).unwrap().links.set_media_slot(MediaSlot::Model, second);
     let bytes = save(source).unwrap();
     let archive = MatchArchive::decode(&bytes).unwrap();
     let (mut dest, [a, _]) = fixture();
-    graphics(&mut dest, [37, 38]);
+    graphics(&mut dest, 3, [37, 38]);
     assert_eq!(archive.install_progress(&mut dest), Err("upgrade model mismatch"));
     let mut data = (**dest.data()).clone();
     data.media[2] = data.media[1];
@@ -278,7 +291,7 @@ fn version_one_upgrade_records_keep_the_prepared_animation() {
     bytes[start + 4] = 1;
     let archive = MatchArchive::decode(&bytes).unwrap();
     let (mut dest, [a, _]) = fixture();
-    let [first, _] = graphics(&mut dest, [37, 38]);
+    let [first, _] = graphics(&mut dest, 3, [37, 38]);
     dest.upgrade_mut(a).unwrap().links.set_media_slot(MediaSlot::Model, first);
     archive.install_progress(&mut dest).unwrap();
     assert_eq!(dest.upgrade(a).unwrap().model_handle(), first);

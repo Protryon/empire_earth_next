@@ -45,11 +45,8 @@ pub struct Request {
     pub rebuild: Option<Lists>,
 }
 
+#[cfg(not(test))]
 impl Request {
-    pub fn query(&self) -> [i32; 4] {
-        [self.filter as i32, self.player as i32, 0, 0]
-    }
-    #[cfg(not(test))]
     pub fn run(self, sim_world: &ee_sim::World) -> Lists {
         if let Some(lists) = self.rebuild {
             return live::rebuild(
@@ -60,18 +57,12 @@ impl Request {
                 sim_world,
             );
         }
-        let mut result = Lists::default();
-        crate::editor::editor_world::host(
+        crate::editor::editor_world::traced(
             sim_world,
             super::EE_SCREENS_SEPL_OP_FILL_TECHS,
-            &mut self.query(),
-            &mut [0.0; 4],
-            |_, _, sim_world| {
-                result = live::fill(self.owner, self.filter, self.player, self.by_epoch, sim_world);
-                0
-            },
-        );
-        result
+            [self.filter as i32, self.player as i32, 0, 0],
+            |world| live::fill(self.owner, self.filter, self.player, self.by_epoch, world),
+        )
     }
 }
 

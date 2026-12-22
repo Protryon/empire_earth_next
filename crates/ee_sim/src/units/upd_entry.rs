@@ -1,5 +1,6 @@
 //! Entry points for class updates and action changes. Callers snapshot the unit
 //! identity before entering either sequence. Only the update may defer a conversion.
+
 /// The unit identity copied before dispatch. Updates and notes can re-enter the World.
 use super::rec::UnitRef;
 
@@ -40,7 +41,7 @@ impl ActionEntry {
     pub(crate) fn run(
         &self,
         owner: &dyn crate::world::game_hooks::GameWorld,
-        class: u64,
+        class: Option<crate::ids::UnitClassHandle>,
         sequence: crate::units::actions::ActionSequence,
         sim_world: &mut crate::World,
     ) {
@@ -86,13 +87,14 @@ mod tests {
     #[test]
     fn target_retains_the_original_unit_id_and_pre_animation_frame() {
         let mut unit = Box::new(crate::world::Unit::new(true));
+        let handle = crate::world::unit::Units::new().name(&mut unit);
         unit.rts.mUnitID = 33;
         unit.physical_model.frame = u32::MAX;
         let target = UpdateTarget::from_unit(&unit);
         unit.rts.mUnitID = 88;
         unit.physical_model.frame = 7;
         assert_eq!(target.id, 33);
-        assert_eq!(target.unit.handle, unit.as_handle());
+        assert_eq!(target.unit.handle, handle);
         assert_eq!(target.frame, u32::MAX);
     }
     #[test]

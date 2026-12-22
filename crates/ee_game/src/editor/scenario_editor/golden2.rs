@@ -9,6 +9,7 @@
 //! Its host log is `golden_scenario_editor2.txt` (seed 1): per case `case N code open-answer`, then the host calls
 //! `op a b answer`, the texts `t which arg hex` and the edit box's text set `p hex` (`-` for an empty text).
 
+use super::captured::*;
 use super::*;
 
 const GOLDEN: &str = include_str!("../golden_scenario_editor2.txt");
@@ -31,8 +32,8 @@ struct Replay<'a> {
     case: &'a str,
 }
 
-impl SeHost for Replay<'_> {
-    fn call(&mut self, op: u32, a: u32, b: u32, _sim_world: &mut ee_sim::World) -> u32 {
+impl NumberedLog for Replay<'_> {
+    fn call(&mut self, op: u32, a: u32, b: u32) -> u32 {
         match self.calls.next() {
             Some(Call::Op(want)) => {
                 assert_eq!([op, a, b], want[..3], "{}", self.case);
@@ -87,26 +88,26 @@ fn replays_the_golden() {
         let words: Vec<&str> = header.split(' ').collect();
         let code: u32 = words[2].parse().unwrap();
         let open: i32 = words[3].parse().unwrap();
-        let mut h = Replay { calls: expected.iter(), case: header };
+        let mut h = Captured::new(Replay { calls: expected.iter(), case: header });
         let want = if code == EE_SCREENS_SE_OPEN_CIV_BUILDER { open } else { 0 };
         if matches!(code, 0x2426 | 0x2427) {
             use crate::editor::{editor_effects_tests::replay_effect_radio, editor_tscreen::RadioAction};
             // Those two radios used to post form events. Replay their captured
             // entity and expected result through the direct effect handler.
-            assert_eq!(dispatch(&mut h, code, sim_world), None, "{header}");
-            let first = h.call(EE_SCREENS_SE_OP_ENTITY_ID, 0, 0, sim_world) == 0x988;
+            assert_eq!(dispatch_captured(&mut h, code, sim_world), None, "{header}");
+            let first = h.log.call(EE_SCREENS_SE_OP_ENTITY_ID, 0, 0) == 0x988;
             if code == 0x2426 {
                 let visible = u32::from(replay_effect_radio(RadioAction::Message, first, sim_world));
-                h.call(27, 0x983, visible, sim_world);
-                h.call(27, 0x96d, visible, sim_world);
+                h.log.call(27, 0x983, visible);
+                h.log.call(27, 0x96d, visible);
             } else {
                 let areas = replay_effect_radio(RadioAction::Place, first, sim_world);
-                h.call(36, u32::from(areas), 0, sim_world);
+                h.log.call(36, u32::from(areas), 0);
             }
         } else {
-            assert_eq!(dispatch(&mut h, code, sim_world), Some(want), "{header}");
+            assert_eq!(dispatch_captured(&mut h, code, sim_world), Some(want), "{header}");
         }
-        assert!(h.calls.next().is_none(), "{header}: calls left");
+        assert!(h.log.calls.next().is_none(), "{header}: calls left");
         *seen.entry(code).or_insert(0) += 1;
         sets += expected.iter().filter(|c| matches!(c, Call::Put(_))).count();
     }
@@ -122,8 +123,8 @@ struct Find {
     set: Option<Vec<u8>>,
 }
 
-impl SeHost for Find {
-    fn call(&mut self, op: u32, _: u32, _: u32, _sim_world: &mut ee_sim::World) -> u32 {
+impl NumberedLog for Find {
+    fn call(&mut self, op: u32, _: u32, _: u32) -> u32 {
         assert_eq!(op, EE_SCREENS_SE_OP_EDIT_LINES);
         self.lines.len() as u32
     }
@@ -140,9 +141,9 @@ impl SeHost for Find {
 }
 
 fn find(lines: &[&'static [u8]], sim_world: &mut ee_sim::World) -> Option<String> {
-    let mut h = Find { lines: lines.to_vec(), set: None };
-    dispatch(&mut h, EE_SCREENS_SE_FIND_TEXT, sim_world);
-    h.set.map(|s| String::from_utf8(s).unwrap())
+    let mut h = Captured::new(Find { lines: lines.to_vec(), set: None });
+    dispatch_captured(&mut h, EE_SCREENS_SE_FIND_TEXT, sim_world);
+    h.log.set.map(|s| String::from_utf8(s).unwrap())
 }
 
 #[test]

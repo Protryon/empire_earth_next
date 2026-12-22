@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::GoalId;
 use crate::units::uc_mock::Mock;
 
 #[derive(Default)]
@@ -14,8 +15,8 @@ pub(crate) struct Transport {
     event: Option<(u64, [i32; 2])>,
 }
 impl HelicopterPath for Mock {
-    fn destination(&mut self, unit: u64, goal: u64) -> [f32; 3] {
-        assert_eq!((unit, goal), (2, 5));
+    fn destination(&mut self, unit: u64, goal: Option<GoalId>) -> [f32; 3] {
+        assert_eq!((unit, goal), (2, GoalId::tagged(5)));
         [1.0, 2.0, 0.0]
     }
     fn landing_point(&mut self, unit: u64, target: &mut [f32; 3]) {
@@ -147,18 +148,18 @@ fn a_transport_helicopter_lifts_off_after_its_set_up() {
     h.read_transform(2, &mut pose.m, sim_world);
     Lift::HelicopterTransport.create(
         &mut h,
-        1,
+        Some(UnitClassHandle::fixture(1)),
         2,
         pose,
         |host| {
-            host.transport.resource_at_lift = host.edited(2, UnitEdit::ResourceFrom(1));
+            host.transport.resource_at_lift = host.edited(2, UnitEdit::ResourceFrom(Some(UnitClassHandle::fixture(1))));
             host.transport.height
         },
         sim_world,
     );
     let (unit, _, completed) = h.transform_reads[0];
     assert_eq!(unit, 2);
-    assert!(h.edits[completed..].iter().any(|e| e.2 == UnitEdit::HealDelayFrom(1)));
+    assert!(h.edits[completed..].iter().any(|e| e.2 == UnitEdit::HealDelayFrom(Some(UnitClassHandle::fixture(1)))));
     assert!(h.transport.resource_at_lift);
     assert_eq!(h.transform_writes[0].2, 6.0);
     assert!(h.edited(2, UnitEdit::Height(6.0)));
@@ -167,26 +168,28 @@ fn a_transport_helicopter_lifts_off_after_its_set_up() {
     h.read_transform(2, &mut pose.m, sim_world);
     Lift::SpaceTransport.create(
         &mut h,
-        1,
+        Some(UnitClassHandle::fixture(1)),
         2,
         pose,
         |host| {
-            host.transport.resource_at_lift = host.edited(2, UnitEdit::ResourceFrom(1));
+            host.transport.resource_at_lift = host.edited(2, UnitEdit::ResourceFrom(Some(UnitClassHandle::fixture(1))));
             host.transport.height
         },
         sim_world,
     );
     assert!(!h.transport.resource_at_lift);
-    assert!(h.edited(2, UnitEdit::ResourceFrom(1)));
-    assert_eq!(h.transform_writes, [(h.edit_at(UnitEdit::ResourceFrom(1)), 2, 0.0)]);
+    assert!(h.edited(2, UnitEdit::ResourceFrom(Some(UnitClassHandle::fixture(1)))));
+    assert_eq!(h.transform_writes, [(h.edit_at(UnitEdit::ResourceFrom(Some(UnitClassHandle::fixture(1)))), 2, 0.0)]);
 }
 
 #[test]
 fn the_helicopter_paths_to_its_landing_point() {
     let sim_world = &mut crate::World::new();
-    let mut h =
-        Mock::default().with_goal(5).with_goal_kind(crate::unit_ids::EEUnitGoalKind::kGoalExplore as u8).cruise(3.0);
-    helicopter_path(&mut h, 1, 2, sim_world);
+    let mut h = Mock::default()
+        .with_goal(Some(GoalId::fixture(5)))
+        .with_goal_kind(crate::unit_ids::EEUnitGoalKind::kGoalExplore as u8)
+        .cruise(3.0);
+    helicopter_path(&mut h, Some(UnitClassHandle::fixture(1)), 2, sim_world);
     assert_eq!(h.transport.landing, Some((2, [1.0, 2.0, 3.0])));
     assert_eq!(h.ground.path, Some((2, false)));
 }
@@ -195,8 +198,8 @@ fn the_helicopter_paths_to_its_landing_point() {
 fn a_space_transport_sits_on_its_own_tile() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().with_complex(8).with_tile(4);
-    space_tile(&mut h, 1, 2, true, sim_world);
-    space_tile(&mut h, 1, 2, false, sim_world);
+    space_tile(&mut h, Some(UnitClassHandle::fixture(1)), 2, true, sim_world);
+    space_tile(&mut h, Some(UnitClassHandle::fixture(1)), 2, false, sim_world);
     assert_eq!(h.ground.tiles, [(4, 8, true), (4, 8, false)]);
 }
 
@@ -204,7 +207,7 @@ fn a_space_transport_sits_on_its_own_tile() {
 fn a_fortress_clears_built_before_setting_its_timer() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
-    fortress_created(&mut h, 1, 2, sim_world);
+    fortress_created(&mut h, Some(UnitClassHandle::fixture(1)), 2, sim_world);
     assert_eq!(h.transport.cleared, Some((2, 0)));
     assert!(h.edited(2, UnitEdit::RegenerationTimer(1000)));
 }

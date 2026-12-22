@@ -118,10 +118,9 @@ fn new_client<C: Cpp + ?Sized>(c: &mut C, world_cell: &'static crate::sim_world:
     c.client_start_threads();
 }
 
-/// `ee_screenscpp_ui_game`'s case `op` on the UI object `ui`, `None` for one that is not here.
+/// `ee_screenscpp_ui_game`'s case `op`, `None` for one that is not here.
 pub(crate) fn ui_game<C: Cpp + ?Sized>(
     c: &mut C,
-    ui: usize,
     op: u32,
     a: i64,
     b: i64,
@@ -133,7 +132,7 @@ pub(crate) fn ui_game<C: Cpp + ?Sized>(
             if a != 0 {
                 pause_graphics(c);
             } else {
-                c.ui_resume_graphics(ui);
+                c.ui_resume_graphics();
             }
             0
         }
@@ -262,7 +261,6 @@ pub(crate) fn ui_game<C: Cpp + ?Sized>(
             if a == 0 {
                 c.physics_post_init(world_cell);
             } else {
-                c.physics_run_owed_ticks(world_cell);
                 c.physics_init(sim_world, world_cell);
             }
             0

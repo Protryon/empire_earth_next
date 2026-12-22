@@ -233,8 +233,10 @@ fn read_ids(h: &mut (impl PlayerSaveHost + ?Sized), count: u32) -> (Vec<i32>, i3
 }
 
 /// Sparse class tables can have gaps at the beginning.
-fn first_class(mut slot: impl FnMut(usize) -> Option<u64>) -> Option<u64> {
-    (0..).map_while(&mut slot).find(|&h| h != 0)
+fn first_class(
+    mut slot: impl FnMut(usize) -> Option<Option<crate::ids::UnitClassHandle>>,
+) -> Option<crate::ids::UnitClassHandle> {
+    (0..).map_while(&mut slot).find_map(|class| class)
 }
 
 /// Only the substitute upgrade propagates its read error.
@@ -548,11 +550,13 @@ pub fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32, sim_world: &mut
                 count = 0;
                 result = h.read_ulong(&mut count);
                 if result == OK {
-                    // The old loader resized first. Preserve both the partially
-                    // read record and the untouched default suffix on failure.
-                    let mut records = vec![EeUnitsOffMapInfo::default(); count as usize];
-                    for (index, record) in records.iter_mut().enumerate() {
-                        result = h.load_offmap(index as u32, record);
+                    // The old loader resized first. The count is the file's, so the records are made as they
+                    // are read. A failed load keeps the partially read one, but no default suffix after it.
+                    let mut records = Vec::new();
+                    for index in 0..count {
+                        let mut record = EeUnitsOffMapInfo::default();
+                        result = h.load_offmap(index, &mut record);
+                        records.push(record);
                         if result != OK {
                             break;
                         }

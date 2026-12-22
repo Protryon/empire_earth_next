@@ -7,149 +7,189 @@
 //!   goes where its ghost is (into a transport under the mouse, or on its tile pitched and levelled, an airport's
 //!   parts aligned); cancelled, the picked-up unit is deleted.
 //!
-//! Units are held by id (the original's `EEUnitHandle`s), referenced while held. The world is the host's
-//! ([`SepHost`]); every call in the original's order, the floats the original's.
+//! Units are held by their saved id and referenced while held. The world is the host's ([`PlacementHost`]).
 
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
+use ee_sim::ids::{ClassId, PlayerId, SavedUnitId, UnitId};
+use ee_sim::unit_ids::EEUnitTypeID::{
+    kUnitTypeAirport, kUnitTypeCameraObject, kUnitTypeGranary, kUnitTypeGranaryImproved,
+};
+use ee_sim::units::cls_dispatch::{class_flies_over, class_is_land_building};
+use ee_sim::world::Unit;
+use ee_sim::World;
 
-// ---- the host's ops (`ee_screenscpp_sep`: `t` a transformation, `i` up to 8 integers, `f` up to 4 floats)
+/// A placement ghost with the facts of its class.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ghost {
+    pub can_place: bool,
+    pub class: ClassId,
+    pub tile: [i32; 2],
+    pub tile_size: i32,
+    pub animation: i32,
+    pub t: GeTransformation,
+    /// Stands where the ghost is, not on a corner tile: at most one tile large and no land building.
+    pub small: bool,
+    pub airport: bool,
+    pub granary: bool,
+    /// The cruise altitude of a class that flies over.
+    pub altitude: Option<f32>,
+}
 
-/// -> the ghosts' count.
-pub const EE_SCREENS_SEP_GHOST_COUNT: u32 = 2;
-/// The ghost i0 -> whether it can be placed (0 also when there is no such ghost); i1 its class's type, i2, i3 its
-/// tile, i4 its class's tile size, i5 its animation, i6 flags ([`EE_SCREENS_SEP_F_CLASS`] ..), f0 the class's cruise altitude;
-/// t its transformation.
-pub const EE_SCREENS_SEP_GHOST: u32 = 3;
-/// -> whether the tile (i0, i1) is on the map; f0 its height.
-pub const EE_SCREENS_SEP_TILE_HEIGHT: u32 = 4;
-/// -> the unit tab's unit under the mouse (-1: none).
-pub const EE_SCREENS_SEP_UNDER_MOUSE: u32 = 5;
-/// The unit i0 (under the mouse) as a transport for a unit of type i2 of the player i1 (i1 -1: the player of the
-/// unit i3) -> whether it is one; i4 its id, referenced.
-pub const EE_SCREENS_SEP_BOARD: u32 = 6;
-/// The player i0 loads the media of the unit type i1.
-pub const EE_SCREENS_SEP_LOAD_MEDIA: u32 = 7;
-/// The action posted (p: its `EESEARust`).
-pub const EE_SCREENS_SEP_POST: u32 = 8;
-/// -> whether the unit type i0's class pitches with the terrain.
-pub const EE_SCREENS_SEP_PITCHES: u32 = 9;
-/// -> the terrain's pitch under t (`GetTerrainPitch`) in f0.
-pub const EE_SCREENS_SEP_TERRAIN_PITCH: u32 = 10;
-/// A unit of type i1 for the player i0 made at t (a camera object cloaked on t's nearest tile), its media released,
-/// a land building built with the animation i2, its power given; when i3 is a transport's id (not -1), loaded into
-/// it, the transport selected and the unit tab's selection updated, the transport released.
-pub const EE_SCREENS_SEP_CREATE: u32 = 11;
-/// The unit i0 released.
-pub const EE_SCREENS_SEP_RELEASE: u32 = 12;
-/// The unit i0 moved off the map (-10000, -10000).
-pub const EE_SCREENS_SEP_LIFT: u32 = 14;
-/// The ghosts cleared.
-pub const EE_SCREENS_SEP_CLEAR_GHOSTS: u32 = 15;
-/// The unit i0 -> flags ([`EE_SCREENS_SEP_U_EXISTS`] ..); t its complex unit's location.
-pub const EE_SCREENS_SEP_UNIT: u32 = 16;
-/// The unit i0's ghost made at the mouse turned to f0 (`EEGhostUnit::Create`, a move).
-pub const EE_SCREENS_SEP_GHOST_FOR: u32 = 17;
-/// The unit i0 loaded into the transport i1, the transport selected, the selection updated, the transport released.
-pub const EE_SCREENS_SEP_LOAD_INTO: u32 = 18;
-/// The unit i0 moved to the tile (i1, i2) (`MoveTo`, as its complex unit when it has one).
-pub const EE_SCREENS_SEP_MOVE_TO: u32 = 19;
-/// The unit i0's location set to t.
-pub const EE_SCREENS_SEP_SET_LOCATION: u32 = 20;
-/// The airport i0's parts turned to its facing quarter and their ground levelled (f0: the height in and out).
-pub const EE_SCREENS_SEP_AIRPORT: u32 = 21;
-/// The unit i0's class levels the ground at the tile (i1, i2) (f0: the height in and out).
-pub const EE_SCREENS_SEP_LEVEL: u32 = 22;
-/// The unit i0 deleted (`new EESEADeleteUnit(i0)`, posted).
-pub const EE_SCREENS_SEP_DELETE: u32 = 23;
+impl Default for Ghost {
+    /// What a moved part without a ghost of its own goes by: the map's corner.
+    fn default() -> Self {
+        Self {
+            can_place: false,
+            class: ClassId::new(0),
+            tile: [0; 2],
+            tile_size: 0,
+            animation: 0,
+            t: GeTransformation::IDENTITY,
+            small: false,
+            airport: false,
+            granary: false,
+            altitude: None,
+        }
+    }
+}
 
-/// [`EE_SCREENS_SEP_GHOST`]'s flags: the class exists (`gUnitClassTable`); it is small (tile size up to 1, no land
-/// building); an airport; a granary; it flies over.
-pub const EE_SCREENS_SEP_F_CLASS: i32 = 1;
-pub const EE_SCREENS_SEP_F_SMALL: i32 = 2;
-pub const EE_SCREENS_SEP_F_AIRPORT: i32 = 4;
-pub const EE_SCREENS_SEP_F_GRANARY: i32 = 8;
-pub const EE_SCREENS_SEP_F_FLIES: i32 = 16;
-/// [`EE_SCREENS_SEP_UNIT`]'s flags: the unit exists; it is a complex unit; its class flies over; pitches; an airport;
-/// a land building other than a camera object.
-pub const EE_SCREENS_SEP_U_EXISTS: i32 = 1;
-pub const EE_SCREENS_SEP_U_COMPLEX: i32 = 2;
-pub const EE_SCREENS_SEP_U_FLIES: i32 = 4;
-pub const EE_SCREENS_SEP_U_PITCHES: i32 = 8;
-pub const EE_SCREENS_SEP_U_AIRPORT: i32 = 16;
-pub const EE_SCREENS_SEP_U_BUILDING: i32 = 32;
+impl Ghost {
+    /// The ghost at `index`; none past the last one.
+    pub(crate) fn read(world: &World, index: usize) -> Option<Self> {
+        let ghost = ee_sim::units::obj_fields::GhostKey::Index(index).snapshot_in(world)?;
+        let id = ClassId::new(ghost.class.kind as u16);
+        let class = world.class(id)?;
+        let (fields, handle) = (&class.fields, class.as_handle());
+        let kind = fields.mUnitType;
+        Some(Self {
+            can_place: ghost.fields.mCanPlace,
+            class: id,
+            tile: [ghost.fields.mTileX, ghost.fields.mTileY],
+            tile_size: ghost.class.size as i32,
+            animation: ghost.fields.mAnimation,
+            t: ghost.transformation,
+            small: fields.mTileSize <= 1 && !class_is_land_building(Some(handle), world),
+            airport: kind == kUnitTypeAirport as u32,
+            granary: kind == kUnitTypeGranary as u32 || kind == kUnitTypeGranaryImproved as u32,
+            altitude: class_flies_over(Some(handle), world).then_some(fields.mCruiseAltitude),
+        })
+    }
+}
 
-/// No unit (`-1`).
-const SEP_NONE: i32 = -1;
+/// Whose transports a unit may board.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Boarding {
+    Player(PlayerId),
+    /// The player of this unit.
+    OwnerOf(SavedUnitId),
+}
 
-/// The world.
-pub trait SepHost {
+/// The complex unit of `under` when a unit of `class` may board it: a transport of `player` with room for the class.
+pub(crate) fn transport(world: &World, under: &Unit, player: Option<PlayerId>, class: ClassId) -> Option<UnitId> {
+    let id = under.unit.mComplexUnit?;
+    let carrier = world.units().get(id)?;
+    let passenger = &world.class(class)?.fields;
+    let fits = carrier.rts.mPlayer == player
+        && world.class(under.unit.mUnitClass?)?.fields.mTransportCapacity > 0
+        && carrier.complex.mCargoRoom >= passenger.mWeight
+        && ee_sim::units::cls_answers::ee_units_cls_can_enter(
+            passenger,
+            &world.class(carrier.unit.mUnitClass?)?.fields,
+        ) != 0;
+    fits.then_some(id)
+}
+
+/// The complex unit of a moved part, with the facts that say how it is put down.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MovedUnit {
+    pub location: GeTransformation,
+    /// Its class pitches with the terrain and does not fly over.
+    pub pitches: bool,
+    pub airport: bool,
+    /// A land building other than a camera object: the ground is levelled under it.
+    pub building: bool,
+}
+
+impl MovedUnit {
+    /// None for a simple unit.
+    pub(crate) fn read(world: &World, unit: &Unit) -> Option<Self> {
+        let class = unit.unit.mUnitClass.and_then(|class| world.class(class));
+        let complex = world.units().get(unit.unit.mComplexUnit?)?;
+        let complex_class = complex.unit.mUnitClass.and_then(|class| world.class(class));
+        let is = |kind: u32| complex_class.is_some_and(|class| class.fields.mUnitType == kind);
+        Some(Self {
+            location: complex.physical_model.location,
+            pitches: class.is_some_and(|class| {
+                class.fields.mPitchesWithTerrain && !class_flies_over(Some(class.as_handle()), world)
+            }),
+            airport: is(kUnitTypeAirport as u32),
+            building: complex_class.is_some_and(|class| class_is_land_building(Some(class.as_handle()), world))
+                && !is(kUnitTypeCameraObject as u32),
+        })
+    }
+}
+
+/// Every part of the unit, or the simple unit itself.
+pub(crate) fn parts(world: &World, unit: &Unit) -> Vec<UnitId> {
+    let Some(first) = unit.unit.mComplexUnit else {
+        return world.units().id_of_handle(unit.as_handle()).into_iter().collect();
+    };
+    std::iter::successors(Some(first), |&part| world.units().get(part)?.complex.mNextPart).collect()
+}
+
+/// The complex unit of a new unit with the power of the unit's own stats, when they have any: a linked part can carry
+/// stats of its own.
+pub(crate) fn unit_power(world: &World, id: UnitId) -> Option<(UnitId, i32)> {
+    let unit = &world.units().get(id)?.unit;
+    let power = world.upgrade(ee_sim::ids::StatsHandle::opt_u64(unit.mStats))?.fields.mPower;
+    (power > 0).then_some((unit.mComplexUnit?, power))
+}
+
+/// The world as a placement or a move needs it.
+pub trait PlacementHost {
     /// Hold this session's placement lock for the entire operation, including any post.
     fn with_placement<R: Default>(&mut self, work: impl FnOnce(&mut Self) -> R) -> R;
+    /// Post an action.
+    fn post(&mut self, action: usize);
 
-    /// Reference each returned unit part and write its id into the caller's slice.
-    fn parts(&mut self, id: i32, out: &mut [i32], sim_world: &mut ee_sim::World) -> usize;
+    fn ghost_count(&self, world: &World) -> usize;
+    fn ghost(&self, index: usize, world: &World) -> Option<Ghost>;
+    fn clear_ghosts(&mut self, world: &mut World);
+    /// Show the ghosts of `unit` at the mouse, turned to `yaw`.
+    fn show_ghost(&mut self, unit: SavedUnitId, yaw: f32, world: &mut World);
 
-    /// One op of the `EE_SCREENS_SEP_*` list; `p` a pointer, `t` a transformation in and out.
-    fn sep(
-        &mut self,
-        op: u32,
-        p: usize,
-        t: &mut GeTransformation,
-        i: &mut [i32; 8],
-        f: &mut [f32; 4],
-        sim_world: &mut ee_sim::World,
-    ) -> i32;
-}
+    /// The height of a tile on the map.
+    fn tile_height(&self, tile: [i32; 2], world: &World) -> Option<f32>;
+    fn class_pitches(&self, class: ClassId, world: &World) -> bool;
+    /// The terrain's pitch under `t`.
+    fn terrain_pitch(&self, t: &GeTransformation, world: &World) -> f32;
 
-fn op<H: SepHost + ?Sized>(h: &mut H, code: u32, ints: &[i32], sim_world: &mut ee_sim::World) -> i32 {
-    let mut i = [0i32; 8];
-    i[..ints.len()].copy_from_slice(ints);
-    h.sep(code, 0, &mut GeTransformation::IDENTITY.clone(), &mut i, &mut [0.0; 4], sim_world)
-}
+    /// The transport under the mouse that a unit of `class` may board, referenced.
+    fn board(&mut self, boarding: Boarding, class: ClassId, world: &mut World) -> Option<SavedUnitId>;
+    fn load_class_media(&mut self, player: PlayerId, class: ClassId, world: &mut World);
+    /// Make a queued unit, built and powered, inside its transport when it has one. The media and the transport are
+    /// released.
+    fn create(&mut self, unit: SepPlaced, world: &mut World);
 
-fn op_t<H: SepHost + ?Sized>(
-    h: &mut H,
-    code: u32,
-    t: &mut GeTransformation,
-    ints: &[i32],
-    f0: f32,
-    sim_world: &mut ee_sim::World,
-) -> (i32, f32) {
-    let mut i = [0i32; 8];
-    i[..ints.len()].copy_from_slice(ints);
-    let mut f = [f0, 0.0, 0.0, 0.0];
-    let r = h.sep(code, 0, t, &mut i, &mut f, sim_world);
-    (r, f[0])
-}
-
-/// A ghost as the host reads it.
-struct Ghost {
-    can_place: bool,
-    unit_type: i32,
-    tile: (i32, i32),
-    tile_size: i32,
-    animation: i32,
-    flags: i32,
-    cruise: f32,
-    t: GeTransformation,
-}
-
-fn ghost<H: SepHost + ?Sized>(h: &mut H, index: i32, sim_world: &mut ee_sim::World) -> Ghost {
-    let mut i = [index, 0, 0, 0, 0, 0, 0, 0];
-    let mut f = [0.0f32; 4];
-    let mut t = GeTransformation::IDENTITY;
-    let can_place = h.sep(EE_SCREENS_SEP_GHOST, 0, &mut t, &mut i, &mut f, sim_world) != 0;
-    Ghost {
-        can_place,
-        unit_type: i[1],
-        tile: (i[2], i[3]),
-        tile_size: i[4],
-        animation: i[5],
-        flags: i[6],
-        cruise: f[0],
-        t,
-    }
+    /// Reference every part of a unit; none when the unit is gone.
+    fn hold_parts(&mut self, unit: SavedUnitId, world: &mut World) -> Vec<SavedUnitId>;
+    fn release(&mut self, unit: SavedUnitId, world: &mut World);
+    /// Move a unit off the map.
+    fn lift(&mut self, unit: SavedUnitId, world: &mut World);
+    /// The unit's complex unit; none for a simple unit and for one that is gone.
+    fn moved_unit(&self, unit: SavedUnitId, world: &World) -> Option<MovedUnit>;
+    /// Load a unit into a transport, select the transport and release it.
+    fn load_into(&mut self, unit: SavedUnitId, transport: SavedUnitId, world: &mut World);
+    fn move_to(&mut self, unit: SavedUnitId, tile: [i32; 2], world: &mut World);
+    fn set_location(&mut self, unit: SavedUnitId, t: &GeTransformation, world: &mut World);
+    /// Turn an airport's parts to its facing quarter and level their ground, from the height `z` on; returns the last
+    /// height.
+    fn align_airport(&mut self, unit: SavedUnitId, z: f32, world: &mut World) -> f32;
+    /// Level the ground under a building on `tile`; returns its height.
+    fn level_ground(&mut self, unit: SavedUnitId, tile: [i32; 2], z: f32, world: &mut World) -> f32;
+    /// Post the deletion of a unit.
+    fn delete_unit(&mut self, unit: SavedUnitId, world: &mut World);
 }
 
 /// The tile a large ghost puts its unit on: `(unsigned long)(tile - (long)(size * 0.5f)) + 0.5f`.
@@ -164,28 +204,14 @@ fn set_position(t: &mut GeTransformation, x: f32, y: f32, z: f32) {
     t.m[2][3] = z;
 }
 
-/// The transport under the mouse a unit of `unit_type` boards (`player`, or -1 and the player of `unit`): its id,
-/// referenced.
-fn board<H: SepHost + ?Sized>(h: &mut H, player: i32, unit: i32, unit_type: i32, sim_world: &mut ee_sim::World) -> i32 {
-    let under = op(h, EE_SCREENS_SEP_UNDER_MOUSE, &[], sim_world);
-    if under == SEP_NONE {
-        return SEP_NONE;
-    }
-    let mut i = [under, player, unit_type, unit, 0, 0, 0, 0];
-    if h.sep(EE_SCREENS_SEP_BOARD, 0, &mut GeTransformation::IDENTITY.clone(), &mut i, &mut [0.0; 4], sim_world) != 0 {
-        i[4]
-    } else {
-        SEP_NONE
-    }
-}
-
 /// One queued unit (`EESEAPlacedUnit`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct SepPlaced {
-    pub container: i32,
+    /// The transport it goes into, referenced.
+    pub container: Option<SavedUnitId>,
     pub t: GeTransformation,
-    pub player: i32,
-    pub unit_type: i32,
+    pub player: PlayerId,
+    pub class: ClassId,
     pub animation: i32,
 }
 
@@ -197,96 +223,62 @@ pub struct SepPlace {
 
 impl SepPlace {
     /// `Place(player)`: a unit queued for each placeable ghost and the action (`owner`) posted; whether any was.
-    pub fn place<H: SepHost + ?Sized>(
+    pub fn place<H: PlacementHost + ?Sized>(
         &mut self,
         h: &mut H,
         owner: usize,
-        player: i32,
-        sim_world: &mut ee_sim::World,
+        player: PlayerId,
+        world: &mut World,
     ) -> bool {
         let mut placed = false;
         h.with_placement(|h| {
-            let count = op(h, EE_SCREENS_SEP_GHOST_COUNT, &[], sim_world);
+            let count = h.ghost_count(world);
             for k in 0..count {
-                let g = ghost(h, k, sim_world);
+                let Some(g) = h.ghost(k, world) else { continue };
                 if !g.can_place {
-                    if g.flags & EE_SCREENS_SEP_F_GRANARY != 0 && count > 1 {
+                    if g.granary && count > 1 {
                         self.units.clear();
                         placed = false;
                         break;
                     }
                     continue;
                 }
-                if g.flags & EE_SCREENS_SEP_F_CLASS == 0 {
-                    continue;
-                }
                 let mut t = g.t;
-                let (x, y, z);
-                if g.flags & EE_SCREENS_SEP_F_SMALL != 0 {
-                    (x, y, z) = (t.m[0][3], t.m[1][3], t.m[2][3]);
-                } else {
+                if !g.small {
                     // a ghost at the map's low edge has its corner tile off the map: skipped (the port's guard)
                     let offset = (g.tile_size as f32 * 0.5) as i32;
-                    if g.tile.0 < offset || g.tile.1 < offset {
+                    if g.tile[0] < offset || g.tile[1] < offset {
                         continue;
                     }
-                    x = snapped(g.tile.0, g.tile_size);
-                    y = snapped(g.tile.1, g.tile_size);
-                    let mut i = [x as i32, y as i32, 0, 0, 0, 0, 0, 0];
-                    let mut f = [0.0f32; 4];
-                    if h.sep(
-                        EE_SCREENS_SEP_TILE_HEIGHT,
-                        0,
-                        &mut GeTransformation::IDENTITY.clone(),
-                        &mut i,
-                        &mut f,
-                        sim_world,
-                    ) == 0
-                    {
-                        continue;
-                    }
-                    z = f[0];
+                    let [x, y] = g.tile.map(|v| snapped(v, g.tile_size));
+                    let Some(z) = h.tile_height([x as i32, y as i32], world) else { continue };
+                    set_position(&mut t, x, y, z);
                 }
-                set_position(&mut t, x, y, z);
-                let container = board(h, player, SEP_NONE, g.unit_type, sim_world);
-                op(h, EE_SCREENS_SEP_LOAD_MEDIA, &[player, g.unit_type], sim_world);
-                self.units.push(SepPlaced { container, t, player, unit_type: g.unit_type, animation: g.animation });
+                let container = h.board(Boarding::Player(player), g.class, world);
+                h.load_class_media(player, g.class, world);
+                self.units.push(SepPlaced { container, t, player, class: g.class, animation: g.animation });
                 placed = true;
-                if g.flags & EE_SCREENS_SEP_F_AIRPORT != 0 {
+                if g.airport {
                     break;
                 }
             }
             if placed {
-                h.sep(
-                    EE_SCREENS_SEP_POST,
-                    owner,
-                    &mut GeTransformation::IDENTITY.clone(),
-                    &mut [0; 8],
-                    &mut [0.0; 4],
-                    sim_world,
-                );
+                h.post(owner);
             }
             placed
         })
     }
 
     /// `Virtual4`: each queued unit made, the last queued first.
-    pub fn run<H: SepHost + ?Sized>(&mut self, h: &mut H, sim_world: &mut ee_sim::World) {
+    pub fn run<H: PlacementHost + ?Sized>(&mut self, h: &mut H, world: &mut World) {
         let mut pitch = 0.0f32;
         while let Some(mut e) = self.units.pop() {
-            if op(h, EE_SCREENS_SEP_PITCHES, &[e.unit_type], sim_world) != 0 {
-                pitch = op_t(h, EE_SCREENS_SEP_TERRAIN_PITCH, &mut e.t, &[], 0.0, sim_world).1;
+            if h.class_pitches(e.class, world) {
+                pitch = h.terrain_pitch(&e.t, world);
             }
             let yaw = e.t.orientation().yaw;
             e.t.set_orientation(RotationOrder::Ypr, yaw, pitch, 0.0);
-            op_t(
-                h,
-                EE_SCREENS_SEP_CREATE,
-                &mut e.t,
-                &[e.player, e.unit_type, e.animation, e.container],
-                0.0,
-                sim_world,
-            );
+            h.create(e, world);
         }
     }
 }
@@ -295,10 +287,9 @@ impl SepPlace {
 #[derive(Clone, Debug, PartialEq)]
 pub struct SepMoved {
     pub t: GeTransformation,
-    pub unit: i32,
-    pub container: i32,
-    pub tile: (i32, i32),
-    pub yaw: f32,
+    pub unit: SavedUnitId,
+    pub container: Option<SavedUnitId>,
+    pub tile: [i32; 2],
 }
 
 /// `EESEAMoveUnit`'s parts and state.
@@ -310,357 +301,372 @@ pub struct SepMove {
 
 impl SepMove {
     /// `PickUp(id)`: every part of the unit held and the move (`owner`) posted.
-    pub fn pick_up<H: SepHost + ?Sized>(&mut self, h: &mut H, owner: usize, id: u32, sim_world: &mut ee_sim::World) {
-        if id == u32::MAX {
+    pub fn pick_up<H: PlacementHost + ?Sized>(&mut self, h: &mut H, owner: usize, id: SavedUnitId, world: &mut World) {
+        let parts = h.hold_parts(id, world);
+        if parts.is_empty() {
             return;
         }
-        let mut parts = [0i32; 64];
-        let n = h.parts(id as i32, &mut parts, sim_world);
-        if n == 0 {
-            return;
-        }
-        for &unit in &parts[..n] {
-            self.entries.push(SepMoved {
-                t: GeTransformation::IDENTITY,
-                unit,
-                container: SEP_NONE,
-                tile: (0, 0),
-                yaw: 0.0,
-            });
-        }
+        self.entries.extend(parts.into_iter().map(|unit| SepMoved {
+            t: GeTransformation::IDENTITY,
+            unit,
+            container: None,
+            tile: [0; 2],
+        }));
         self.moving = true;
-        h.sep(
-            EE_SCREENS_SEP_POST,
-            owner,
-            &mut GeTransformation::IDENTITY.clone(),
-            &mut [0; 8],
-            &mut [0.0; 4],
-            sim_world,
-        );
+        h.post(owner);
     }
 
     /// `PutDown`: when the first ghost can be placed, each part's place from its ghost (and the transport under the
     /// mouse it may board), then the drop posted.
-    pub fn put_down<H: SepHost + ?Sized>(&mut self, h: &mut H, owner: usize, sim_world: &mut ee_sim::World) {
+    pub fn put_down<H: PlacementHost + ?Sized>(&mut self, h: &mut H, owner: usize, world: &mut World) {
         h.with_placement(|h| {
-            if ghost(h, 0, sim_world).can_place {
-                self.moving = false;
-                for (k, e) in self.entries.iter_mut().enumerate() {
-                    let g = ghost(h, k as i32, sim_world);
-                    e.container = SEP_NONE;
-                    e.t = g.t;
-                    if g.flags & EE_SCREENS_SEP_F_FLIES != 0 {
-                        e.t.m[2][3] = g.cruise;
-                    }
-                    if g.flags & EE_SCREENS_SEP_F_SMALL != 0 {
-                        e.tile = g.tile;
-                    } else {
-                        e.tile = (snapped(g.tile.0, g.tile_size) as i32, snapped(g.tile.1, g.tile_size) as i32);
-                    }
-                    e.yaw = g.t.orientation().yaw;
-                    e.container = board(h, -1, e.unit, g.unit_type, sim_world);
-                }
-                h.sep(
-                    EE_SCREENS_SEP_POST,
-                    owner,
-                    &mut GeTransformation::IDENTITY.clone(),
-                    &mut [0; 8],
-                    &mut [0.0; 4],
-                    sim_world,
-                );
+            if !h.ghost(0, world).is_some_and(|g| g.can_place) {
+                return;
             }
+            self.moving = false;
+            for (k, e) in self.entries.iter_mut().enumerate() {
+                let g = h.ghost(k, world).unwrap_or_default();
+                e.t = g.t;
+                if let Some(altitude) = g.altitude {
+                    e.t.m[2][3] = altitude;
+                }
+                e.tile = if g.small { g.tile } else { g.tile.map(|v| snapped(v, g.tile_size) as i32) };
+                e.container = h.board(Boarding::OwnerOf(e.unit), g.class, world);
+            }
+            h.post(owner);
         });
     }
 
     /// `Cancel`: the picked-up unit deleted, every part let go.
-    pub fn cancel<H: SepHost + ?Sized>(&mut self, h: &mut H, sim_world: &mut ee_sim::World) {
+    pub fn cancel<H: PlacementHost + ?Sized>(&mut self, h: &mut H, world: &mut World) {
         if !self.moving || self.entries.is_empty() {
             return;
         }
         let first = self.entries.remove(0);
-        op(h, EE_SCREENS_SEP_DELETE, &[first.unit], sim_world);
-        op(h, EE_SCREENS_SEP_RELEASE, &[first.unit], sim_world);
+        h.delete_unit(first.unit, world);
+        h.release(first.unit, world);
         while let Some(e) = self.entries.pop() {
-            if e.container != SEP_NONE {
-                op(h, EE_SCREENS_SEP_RELEASE, &[e.container], sim_world);
+            if let Some(container) = e.container {
+                h.release(container, world);
             }
-            op(h, EE_SCREENS_SEP_RELEASE, &[e.unit], sim_world);
+            h.release(e.unit, world);
         }
         self.moving = false;
     }
 
     /// `Virtual4`: lifting the parts and showing the first one's ghost, or putting each down.
-    pub fn run<H: SepHost + ?Sized>(&mut self, h: &mut H, sim_world: &mut ee_sim::World) {
+    pub fn run<H: PlacementHost + ?Sized>(&mut self, h: &mut H, world: &mut World) {
         h.with_placement(|h| {
             if self.moving {
-                for e in &self.entries {
-                    op(h, EE_SCREENS_SEP_LIFT, &[e.unit], sim_world);
-                }
-                if let Some(first) = self.entries.first() {
-                    let unit = first.unit;
-                    op(h, EE_SCREENS_SEP_CLEAR_GHOSTS, &[], sim_world);
-                    let mut t = GeTransformation::IDENTITY;
-                    let (flags, _) = op_t(h, EE_SCREENS_SEP_UNIT, &mut t, &[unit], 0.0, sim_world);
-                    let yaw = if flags & EE_SCREENS_SEP_U_COMPLEX != 0 { t.orientation().yaw } else { 0.0 };
-                    op_t(h, EE_SCREENS_SEP_GHOST_FOR, &mut t, &[unit], yaw, sim_world);
-                }
+                self.lift(h, world);
             } else {
-                // the height the levelling passes on (the original's one variable for every part)
-                let mut z = 0.0f32;
-                while let Some(mut e) = self.entries.pop() {
-                    let mut location = GeTransformation::IDENTITY;
-                    let (flags, _) = op_t(h, EE_SCREENS_SEP_UNIT, &mut location, &[e.unit], 0.0, sim_world);
-                    if flags & EE_SCREENS_SEP_U_COMPLEX != 0 {
-                        if e.container != SEP_NONE {
-                            op(h, EE_SCREENS_SEP_LOAD_INTO, &[e.unit, e.container], sim_world);
-                        } else {
-                            let yaw = e.t.orientation().yaw;
-                            let pitch = if flags & EE_SCREENS_SEP_U_FLIES == 0 && flags & EE_SCREENS_SEP_U_PITCHES != 0
-                            {
-                                op_t(h, EE_SCREENS_SEP_TERRAIN_PITCH, &mut e.t, &[], 0.0, sim_world).1
-                            } else {
-                                0.0
-                            };
-                            e.t.set_orientation(RotationOrder::Ypr, yaw, pitch, 0.0);
-                            op(h, EE_SCREENS_SEP_MOVE_TO, &[e.unit, e.tile.0, e.tile.1], sim_world);
-                            op_t(h, EE_SCREENS_SEP_SET_LOCATION, &mut e.t, &[e.unit], 0.0, sim_world);
-                            if flags & EE_SCREENS_SEP_U_AIRPORT != 0 {
-                                z = op_t(h, EE_SCREENS_SEP_AIRPORT, &mut e.t, &[e.unit], z, sim_world).1;
-                            }
-                            if flags & EE_SCREENS_SEP_U_BUILDING != 0 {
-                                z = e.t.m[2][3];
-                                z = op_t(
-                                    h,
-                                    EE_SCREENS_SEP_LEVEL,
-                                    &mut e.t,
-                                    &[e.unit, e.tile.0, e.tile.1],
-                                    z,
-                                    sim_world,
-                                )
-                                .1;
-                                e.t.m[2][3] = z;
-                                op_t(h, EE_SCREENS_SEP_SET_LOCATION, &mut e.t, &[e.unit], 0.0, sim_world);
-                            }
-                        }
-                    } else {
-                        // (long)x, (long)y: truncated
-                        op(h, EE_SCREENS_SEP_MOVE_TO, &[e.unit, e.t.m[0][3] as i32, e.t.m[1][3] as i32], sim_world);
-                    }
-                    op(h, EE_SCREENS_SEP_RELEASE, &[e.unit], sim_world);
-                }
-                op(h, EE_SCREENS_SEP_CLEAR_GHOSTS, &[], sim_world);
+                self.settle(h, world);
             }
         });
+    }
+
+    fn lift<H: PlacementHost + ?Sized>(&self, h: &mut H, world: &mut World) {
+        for e in &self.entries {
+            h.lift(e.unit, world);
+        }
+        if let Some(first) = self.entries.first() {
+            h.clear_ghosts(world);
+            let yaw = h.moved_unit(first.unit, world).map_or(0.0, |unit| unit.location.orientation().yaw);
+            h.show_ghost(first.unit, yaw, world);
+        }
+    }
+
+    fn settle<H: PlacementHost + ?Sized>(&mut self, h: &mut H, world: &mut World) {
+        // the height the levelling passes on (the original's one variable for every part)
+        let mut z = 0.0f32;
+        while let Some(mut e) = self.entries.pop() {
+            match (h.moved_unit(e.unit, world), e.container) {
+                // (long)x, (long)y: truncated
+                (None, _) => h.move_to(e.unit, [e.t.m[0][3] as i32, e.t.m[1][3] as i32], world),
+                (Some(_), Some(container)) => h.load_into(e.unit, container, world),
+                (Some(unit), None) => {
+                    let yaw = e.t.orientation().yaw;
+                    let pitch = if unit.pitches { h.terrain_pitch(&e.t, world) } else { 0.0 };
+                    e.t.set_orientation(RotationOrder::Ypr, yaw, pitch, 0.0);
+                    h.move_to(e.unit, e.tile, world);
+                    h.set_location(e.unit, &e.t, world);
+                    if unit.airport {
+                        z = h.align_airport(e.unit, z, world);
+                    }
+                    if unit.building {
+                        z = h.level_ground(e.unit, e.tile, e.t.m[2][3], world);
+                        e.t.m[2][3] = z;
+                        h.set_location(e.unit, &e.t, world);
+                    }
+                }
+            }
+            h.release(e.unit, world);
+        }
+        h.clear_ghosts(world);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ee_sim::unit_ids::EEUnitCategory;
+    use ee_sim::world::UnitClass;
 
-    /// can place, type, tile, tile size, flags, animation, position
-    type GhostRow = (bool, i32, (i32, i32), i32, i32, i32, [f32; 3]);
+    fn id(n: u32) -> SavedUnitId {
+        SavedUnitId::new(n)
+    }
 
+    fn player(n: usize) -> PlayerId {
+        PlayerId::from_index(n).unwrap()
+    }
+
+    const HOUSE: ClassId = ClassId::new(37);
+    const CITIZEN: ClassId = ClassId::new(32);
+
+    #[derive(Default)]
     struct Rec {
         log: Vec<String>,
-        ghosts: Vec<GhostRow>,
-        under: i32,
-        units: Vec<(i32, i32)>,
+        ghosts: Vec<Ghost>,
+        /// The unit under the mouse boards everything: as the transport 1000 above it.
+        under: Option<u32>,
+        parts: Vec<SavedUnitId>,
+        /// Simple units have no complex unit.
+        simple: bool,
+        building: Option<SavedUnitId>,
     }
 
-    impl SepHost for Rec {
+    impl Rec {
+        fn note(&mut self, line: impl std::fmt::Debug) {
+            self.log.push(format!("{line:?}"));
+        }
+        fn names(&self) -> Vec<&str> {
+            self.log.iter().map(|l| l.trim_matches(|c| "(\"".contains(c)).split('"').next().unwrap()).collect()
+        }
+    }
+
+    impl PlacementHost for Rec {
         fn with_placement<R: Default>(&mut self, work: impl FnOnce(&mut Self) -> R) -> R {
-            self.log.push("enter".into());
+            self.note("enter");
             let result = work(self);
-            self.log.push("leave".into());
+            self.note("leave");
             result
         }
-
-        fn parts(&mut self, id: i32, out: &mut [i32], _sim_world: &mut ee_sim::World) -> usize {
-            let mut n = 0;
-            for (slot, unit) in out.iter_mut().zip(self.units.iter().filter(|u| u.0 == id)) {
-                *slot = unit.1;
-                n += 1;
-            }
-            n
+        fn post(&mut self, action: usize) {
+            self.note(("post", action));
         }
-
-        fn sep(
-            &mut self,
-            op: u32,
-            _: usize,
-            t: &mut GeTransformation,
-            i: &mut [i32; 8],
-            f: &mut [f32; 4],
-            _sim_world: &mut ee_sim::World,
-        ) -> i32 {
-            match op {
-                EE_SCREENS_SEP_GHOST_COUNT => return self.ghosts.len() as i32,
-                EE_SCREENS_SEP_GHOST => {
-                    let Some(&(ok, ty, tile, size, flags, anim, pos)) = self.ghosts.get(i[0] as usize) else {
-                        return 0;
-                    };
-                    i[1] = ty;
-                    i[2] = tile.0;
-                    i[3] = tile.1;
-                    i[4] = size;
-                    i[5] = anim;
-                    i[6] = flags;
-                    f[0] = 30.0;
-                    *t = GeTransformation::IDENTITY;
-                    t.set_orientation(RotationOrder::Ypr, 0.5, 0.0, 0.0);
-                    set_position(t, pos[0], pos[1], pos[2]);
-                    return i32::from(ok);
-                }
-                EE_SCREENS_SEP_TILE_HEIGHT => {
-                    f[0] = 2.5;
-                    return 1;
-                }
-                EE_SCREENS_SEP_UNDER_MOUSE => return self.under,
-                EE_SCREENS_SEP_BOARD => {
-                    i[4] = i[0] + 1000;
-                    self.log.push(format!("board {} {} {} {}", i[0], i[1], i[2], i[3]));
-                    return 1;
-                }
-                EE_SCREENS_SEP_PITCHES => return 1,
-                EE_SCREENS_SEP_TERRAIN_PITCH => {
-                    f[0] = 0.25;
-                    return 0;
-                }
-                EE_SCREENS_SEP_UNIT => {
-                    return EE_SCREENS_SEP_U_EXISTS
-                        | EE_SCREENS_SEP_U_COMPLEX
-                        | EE_SCREENS_SEP_U_PITCHES
-                        | if i[0] == 7 { EE_SCREENS_SEP_U_BUILDING } else { 0 }
-                }
-                EE_SCREENS_SEP_LEVEL => {
-                    f[0] += 1.0;
-                }
-                _ => {}
-            }
-            self.log.push(format!("{op} {:?} {} {} {}", &i[..4], t.m[0][3], t.m[1][3], t.m[2][3]));
-            0
+        fn ghost_count(&self, _: &World) -> usize {
+            self.ghosts.len()
+        }
+        fn ghost(&self, index: usize, _: &World) -> Option<Ghost> {
+            self.ghosts.get(index).copied()
+        }
+        fn clear_ghosts(&mut self, _: &mut World) {
+            self.note("clear ghosts");
+        }
+        fn show_ghost(&mut self, unit: SavedUnitId, yaw: f32, _: &mut World) {
+            self.note(("show ghost", unit.raw(), yaw));
+        }
+        fn tile_height(&self, _: [i32; 2], _: &World) -> Option<f32> {
+            Some(2.5)
+        }
+        fn class_pitches(&self, _: ClassId, _: &World) -> bool {
+            true
+        }
+        fn terrain_pitch(&self, _: &GeTransformation, _: &World) -> f32 {
+            0.25
+        }
+        fn board(&mut self, boarding: Boarding, class: ClassId, _: &mut World) -> Option<SavedUnitId> {
+            let under = self.under?;
+            self.note(("board", under, boarding, class.raw()));
+            Some(id(under + 1000))
+        }
+        fn load_class_media(&mut self, player: PlayerId, class: ClassId, _: &mut World) {
+            self.note(("load media", player.raw(), class.raw()));
+        }
+        fn create(&mut self, unit: SepPlaced, _: &mut World) {
+            let container = unit.container.map(SavedUnitId::raw);
+            self.note(("create", unit.player.raw(), unit.class.raw(), unit.animation, container));
+        }
+        fn hold_parts(&mut self, _: SavedUnitId, _: &mut World) -> Vec<SavedUnitId> {
+            self.parts.clone()
+        }
+        fn release(&mut self, unit: SavedUnitId, _: &mut World) {
+            self.note(("release", unit.raw()));
+        }
+        fn lift(&mut self, unit: SavedUnitId, _: &mut World) {
+            self.note(("lift", unit.raw()));
+        }
+        fn moved_unit(&self, unit: SavedUnitId, _: &World) -> Option<MovedUnit> {
+            (!self.simple).then_some(MovedUnit {
+                location: GeTransformation::IDENTITY,
+                pitches: true,
+                airport: false,
+                building: self.building == Some(unit),
+            })
+        }
+        fn load_into(&mut self, unit: SavedUnitId, transport: SavedUnitId, _: &mut World) {
+            self.note(("load into", unit.raw(), transport.raw()));
+        }
+        fn move_to(&mut self, unit: SavedUnitId, tile: [i32; 2], _: &mut World) {
+            self.note(("move", unit.raw(), tile));
+        }
+        fn set_location(&mut self, unit: SavedUnitId, t: &GeTransformation, _: &mut World) {
+            self.note(("locate", unit.raw(), t.m[2][3]));
+        }
+        fn align_airport(&mut self, _: SavedUnitId, _: f32, _: &mut World) -> f32 {
+            unreachable!("no airport here")
+        }
+        fn level_ground(&mut self, unit: SavedUnitId, tile: [i32; 2], z: f32, _: &mut World) -> f32 {
+            self.note(("level", unit.raw(), tile));
+            z + 1.0
+        }
+        fn delete_unit(&mut self, unit: SavedUnitId, _: &mut World) {
+            self.note(("delete", unit.raw()));
         }
     }
 
-    fn rec() -> Rec {
-        Rec { log: Vec::new(), ghosts: Vec::new(), under: -1, units: Vec::new() }
+    /// A placeable ghost turned by half a radian.
+    fn ghost(class: ClassId, tile: [i32; 2], tile_size: i32, position: [f32; 3]) -> Ghost {
+        let mut g = Ghost { can_place: true, class, tile, tile_size, animation: 7, ..Ghost::default() };
+        g.t.set_orientation(RotationOrder::Ypr, 0.5, 0.0, 0.0);
+        set_position(&mut g.t, position[0], position[1], position[2]);
+        g
+    }
+
+    fn position(t: &GeTransformation) -> [f32; 3] {
+        [t.m[0][3], t.m[1][3], t.m[2][3]]
     }
 
     #[test]
     fn place_snaps_buildings_and_boards_transports() {
-        let sim_world = &mut ee_sim::World::new();
-        let mut h = rec();
-        // a house (size 2) at tile (10, 12); a citizen (small) at (4.5, 5.5, 1)
+        let world = &mut World::new();
+        let mut h = Rec { under: Some(42), ..Rec::default() };
         h.ghosts = vec![
-            (true, 37, (10, 12), 2, 0, 3, [0.0; 3]),
-            (true, 32, (4, 5), 1, EE_SCREENS_SEP_F_CLASS | EE_SCREENS_SEP_F_SMALL, 7, [4.5, 5.5, 1.0]),
+            Ghost { animation: 3, ..ghost(HOUSE, [10, 12], 2, [0.0; 3]) },
+            Ghost { small: true, ..ghost(CITIZEN, [4, 5], 1, [4.5, 5.5, 1.0]) },
         ];
-        h.ghosts[0].4 = EE_SCREENS_SEP_F_CLASS;
-        h.under = 42;
         let mut p = SepPlace::default();
-        assert!(p.place(&mut h, 0x77, 1, sim_world));
+        assert!(p.place(&mut h, 0x77, player(1), world));
         assert_eq!(p.units.len(), 2);
-        assert_eq!((p.units[0].t.m[0][3], p.units[0].t.m[1][3], p.units[0].t.m[2][3]), (9.5, 11.5, 2.5));
-        assert_eq!((p.units[1].t.m[0][3], p.units[1].t.m[1][3], p.units[1].t.m[2][3]), (4.5, 5.5, 1.0));
-        assert_eq!(p.units[1].container, 1042);
+        assert_eq!(position(&p.units[0].t), [9.5, 11.5, 2.5]);
+        assert_eq!(position(&p.units[1].t), [4.5, 5.5, 1.0]);
+        assert_eq!(p.units[1].container, Some(id(1042)));
         assert_eq!(p.units[0].animation, 3);
-        assert!(h.log.contains(&"board 42 1 32 -1".to_string()));
+        assert_eq!(h.names(), ["enter", "board", "load media", "board", "load media", "post", "leave"]);
+        assert!(h.log.contains(&format!("{:?}", ("board", 42, Boarding::Player(player(1)), 32))));
         h.log.clear();
-        p.run(&mut h, sim_world);
-        // the citizen first (the last queued), pitched
-        assert!(h.log[0].starts_with("11 [1, 32, 7, 1042]"), "{:?}", h.log);
+        p.run(&mut h, world);
+        // the citizen first (the last queued)
+        assert_eq!(h.log, [r#"("create", 1, 32, 7, Some(1042))"#, r#"("create", 1, 37, 3, Some(1042))"#]);
         assert!(p.units.is_empty());
     }
 
     #[test]
     fn a_blocked_granary_among_ghosts_cancels_and_an_airport_ends_the_list() {
-        let sim_world = &mut ee_sim::World::new();
-        let mut h = rec();
-        h.ghosts = vec![
-            (true, 32, (4, 5), 1, EE_SCREENS_SEP_F_CLASS | EE_SCREENS_SEP_F_SMALL, 7, [1.0; 3]),
-            (false, 5, (1, 1), 3, EE_SCREENS_SEP_F_GRANARY, 7, [0.0; 3]),
+        let world = &mut World::new();
+        let ghosts = vec![
+            Ghost { small: true, ..ghost(CITIZEN, [4, 5], 1, [1.0; 3]) },
+            Ghost { can_place: false, granary: true, ..ghost(ClassId::new(5), [1, 1], 3, [0.0; 3]) },
         ];
+        let mut h = Rec { ghosts, ..Rec::default() };
         let mut p = SepPlace::default();
-        assert!(!p.place(&mut h, 1, 1, sim_world));
+        assert!(!p.place(&mut h, 1, player(1), world));
         assert!(p.units.is_empty());
-        assert!(!h.log.iter().any(|l| l.starts_with("8 ")));
+        assert!(!h.names().contains(&"post"));
         h.ghosts = vec![
-            (true, 66, (20, 20), 4, EE_SCREENS_SEP_F_CLASS | EE_SCREENS_SEP_F_AIRPORT, 7, [0.0; 3]),
-            (true, 67, (24, 20), 2, EE_SCREENS_SEP_F_CLASS, 7, [0.0; 3]),
+            Ghost { airport: true, ..ghost(ClassId::new(66), [20, 20], 4, [0.0; 3]) },
+            ghost(ClassId::new(67), [24, 20], 2, [0.0; 3]),
         ];
-        assert!(p.place(&mut h, 1, 1, sim_world));
+        assert!(p.place(&mut h, 1, player(1), world));
         assert_eq!(p.units.len(), 1);
         // a large ghost at the low edge is skipped
         let mut q = SepPlace::default();
-        h.ghosts = vec![(true, 37, (0, 5), 2, EE_SCREENS_SEP_F_CLASS, 7, [0.0; 3])];
-        assert!(!q.place(&mut h, 1, 1, sim_world));
+        h.ghosts = vec![ghost(HOUSE, [0, 5], 2, [0.0; 3])];
+        assert!(!q.place(&mut h, 1, player(1), world));
     }
 
     #[test]
     fn move_picks_up_puts_down_and_cancels() {
-        let sim_world = &mut ee_sim::World::new();
-        let mut h = rec();
-        h.units = vec![(5, 5), (5, 6)];
+        let world = &mut World::new();
+        let mut h = Rec { parts: vec![id(5), id(6)], ..Rec::default() };
         let mut m = SepMove::default();
-        m.pick_up(&mut h, 9, 5, sim_world);
+        m.pick_up(&mut h, 9, id(5), world);
         assert!(m.moving);
-        assert_eq!(m.entries.iter().map(|e| e.unit).collect::<Vec<_>>(), [5, 6]);
+        assert_eq!(m.entries.iter().map(|e| e.unit).collect::<Vec<_>>(), h.parts);
         h.log.clear();
-        m.run(&mut h, sim_world);
-        let ops: Vec<&str> = h.log.iter().map(|l| l.split(' ').next().unwrap()).collect();
-        assert_eq!(ops, ["enter", "14", "14", "15", "17", "leave"]);
+        m.run(&mut h, world);
+        assert_eq!(h.names(), ["enter", "lift", "lift", "clear ghosts", "show ghost", "leave"]);
         // put down on placeable ghosts (a flier's altitude kept from its class)
         h.ghosts = vec![
-            (
-                true,
-                32,
-                (8, 9),
-                1,
-                EE_SCREENS_SEP_F_CLASS | EE_SCREENS_SEP_F_SMALL | EE_SCREENS_SEP_F_FLIES,
-                7,
-                [8.5, 9.5, 0.0],
-            ),
-            (true, 32, (8, 9), 2, EE_SCREENS_SEP_F_CLASS, 7, [0.0; 3]),
+            Ghost { small: true, altitude: Some(30.0), ..ghost(CITIZEN, [8, 9], 1, [8.5, 9.5, 0.0]) },
+            ghost(CITIZEN, [8, 9], 2, [0.0; 3]),
         ];
-        m.put_down(&mut h, 9, sim_world);
+        m.put_down(&mut h, 9, world);
         assert!(!m.moving);
-        assert_eq!(m.entries[0].tile, (8, 9));
+        assert_eq!(m.entries[0].tile, [8, 9]);
         assert_eq!(m.entries[0].t.m[2][3], 30.0);
-        assert_eq!(m.entries[1].tile, (7, 8));
-        assert_eq!(m.entries[0].yaw, m.entries[0].t.orientation().yaw);
+        assert_eq!(m.entries[1].tile, [7, 8]);
         h.log.clear();
-        m.run(&mut h, sim_world);
+        m.run(&mut h, world);
         assert!(m.entries.is_empty());
-        assert!(h.log.iter().any(|l| l.starts_with("19 [6, 7, 8, 0]")), "{:?}", h.log);
+        assert!(h.log.contains(&r#"("move", 6, [7, 8])"#.to_string()), "{:?}", h.log);
         // cancel deletes the first part and lets the rest go
         let mut c = SepMove::default();
-        c.pick_up(&mut h, 9, 5, sim_world);
+        c.pick_up(&mut h, 9, id(5), world);
         h.log.clear();
-        c.cancel(&mut h, sim_world);
-        let ops: Vec<&str> = h.log.iter().map(|l| l.split(' ').next().unwrap()).collect();
-        assert_eq!(ops, ["23", "12", "12"]);
+        c.cancel(&mut h, world);
+        assert_eq!(h.log, [r#"("delete", 5)"#, r#"("release", 5)"#, r#"("release", 6)"#]);
         assert!(!c.moving);
     }
 
     #[test]
-    fn a_building_put_down_is_levelled() {
-        let sim_world = &mut ee_sim::World::new();
-        let mut h = rec();
+    fn parts_board_the_transport_under_the_mouse_and_simple_units_go_to_their_ghost() {
+        let world = &mut World::new();
+        let mut h = Rec { parts: vec![id(5)], under: Some(42), ..Rec::default() };
+        h.ghosts = vec![Ghost { small: true, ..ghost(CITIZEN, [8, 9], 1, [8.5, 9.5, 0.0]) }];
         let mut m = SepMove::default();
-        m.entries.push(SepMoved {
-            t: GeTransformation::IDENTITY,
-            unit: 7,
-            container: SEP_NONE,
-            tile: (3, 4),
-            yaw: 0.0,
-        });
-        m.run(&mut h, sim_world);
-        assert!(h.log.iter().any(|l| l.starts_with("22 [7, 3, 4, 0]")));
+        m.pick_up(&mut h, 9, id(5), world);
+        m.put_down(&mut h, 9, world);
+        assert!(h.log.contains(&format!("{:?}", ("board", 42, Boarding::OwnerOf(id(5)), 32))));
+        h.log.clear();
+        let mut simple = m.clone();
+        m.run(&mut h, world);
+        assert_eq!(h.log[1], r#"("load into", 5, 1042)"#);
+        h.log.clear();
+        h.simple = true;
+        simple.run(&mut h, world);
+        assert_eq!(h.log[1], r#"("move", 5, [8, 9])"#);
+    }
+
+    #[test]
+    fn a_part_without_a_ghost_goes_to_the_corner_of_the_map() {
+        let world = &mut World::new();
+        let mut h = Rec { parts: vec![id(5), id(6)], ..Rec::default() };
+        h.ghosts = vec![ghost(CITIZEN, [8, 9], 2, [0.0; 3])];
+        let mut m = SepMove::default();
+        m.pick_up(&mut h, 9, id(5), world);
+        m.put_down(&mut h, 9, world);
+        assert_eq!((m.entries[1].tile, m.entries[1].t), ([0, 0], GeTransformation::IDENTITY));
+    }
+
+    #[test]
+    fn a_building_put_down_is_levelled() {
+        let world = &mut World::new();
+        let mut h = Rec { building: Some(id(7)), ..Rec::default() };
+        let mut m = SepMove::default();
+        m.entries.push(SepMoved { t: GeTransformation::IDENTITY, unit: id(7), container: None, tile: [3, 4] });
+        m.run(&mut h, world);
         // the level raised z by one: the second location has it
-        let sets: Vec<&String> = h.log.iter().filter(|l| l.starts_with("20 ")).collect();
-        assert_eq!(sets.len(), 2);
-        assert!(sets[1].ends_with(" 1"), "{sets:?}");
+        assert_eq!(
+            h.log[1..6],
+            [
+                r#"("move", 7, [3, 4])"#,
+                r#"("locate", 7, 0.0)"#,
+                r#"("level", 7, [3, 4])"#,
+                r#"("locate", 7, 1.0)"#,
+                r#"("release", 7)"#
+            ]
+        );
     }
 
     #[test]
@@ -668,5 +674,119 @@ mod tests {
         assert_eq!(snapped(10, 2), 9.5);
         assert_eq!(snapped(10, 3), 9.5);
         assert_eq!(snapped(10, 4), 8.5);
+    }
+
+    fn class(world: &mut World, id: u16, category: EEUnitCategory, edit: impl FnOnce(&mut UnitClass)) -> ClassId {
+        let mut class = UnitClass::new();
+        class.fields.mUnitType = id.into();
+        class.fields.mCategory = category as u32;
+        class.fields.mTileSize = 1;
+        edit(&mut class);
+        let id = ClassId::new(id);
+        world.unit_classes_mut().insert(id, class);
+        id
+    }
+
+    /// A complex unit made of itself.
+    fn complex(world: &mut World, class: ClassId, edit: impl FnOnce(&mut Unit)) -> UnitId {
+        let mut unit = Box::new(Unit::new(true));
+        unit.unit.mUnitClass = Some(class);
+        edit(&mut unit);
+        let (id, _) = world.units_mut().insert(unit, false);
+        world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+        id
+    }
+
+    #[test]
+    fn a_ghost_carries_the_facts_of_its_class() {
+        let mut world = World::new();
+        let airport = kUnitTypeAirport as u16;
+        class(&mut world, airport, EEUnitCategory::kUnitCategoryBuilding, |_| {});
+        class(&mut world, 9, EEUnitCategory::kUnitCategoryHelicopter, |class| class.fields.mCruiseAltitude = 9.0);
+        for kind in [airport, 9] {
+            let mut ghost = ee_sim::units::obj_fields::GhostObj::default();
+            ghost.fields.mUnitClass = Some(ClassId::new(kind));
+            ghost.fields.mCanPlace = true;
+            (ghost.fields.mTileX, ghost.fields.mTileY, ghost.fields.mAnimation) = (5, 6, 2);
+            ghost.transformation.m[0][3] = 42.0;
+            let id = world.register_ghost(ghost);
+            ee_sim::app::ghosts::push_in(&mut world, id);
+        }
+        let building = Ghost::read(&world, 0).unwrap();
+        assert!(building.can_place && building.airport && !building.small && !building.granary);
+        assert_eq!((building.tile, building.tile_size, building.animation), ([5, 6], 1, 2));
+        assert_eq!((building.altitude, building.t.m[0][3]), (None, 42.0));
+        let helicopter = Ghost::read(&world, 1).unwrap();
+        assert!(helicopter.small && !helicopter.airport);
+        assert_eq!(helicopter.altitude, Some(9.0));
+        assert_eq!(Ghost::read(&world, 2), None);
+    }
+
+    #[test]
+    fn only_the_players_own_transport_with_room_is_boarded() {
+        let mut world = World::new();
+        let land = class(&mut world, 1, EEUnitCategory::kUnitCategoryLand, |class| {
+            class.fields.mWeight = 2;
+            class.fields.mCanEnterLandTransports = true;
+        });
+        let carrier = class(&mut world, 2, EEUnitCategory::kUnitCategoryLandTransport, |class| {
+            class.fields.mTransportCapacity = 4;
+        });
+        let ship = complex(&mut world, carrier, |unit| {
+            unit.rts.mPlayer = Some(player(1));
+            unit.complex.mCargoRoom = 2;
+        });
+        let soldier = complex(&mut world, land, |unit| unit.rts.mPlayer = Some(player(1)));
+        let boards = |world: &World, under: UnitId, owner| {
+            transport(world, world.units().get(under).unwrap(), Some(player(owner)), land)
+        };
+        assert_eq!(boards(&world, ship, 1), Some(ship));
+        assert_eq!(boards(&world, ship, 2), None, "another player's");
+        assert_eq!(boards(&world, soldier, 1), None, "carries nothing");
+        world.units_mut().get_mut(ship).unwrap().complex.mCargoRoom = 1;
+        assert_eq!(boards(&world, ship, 1), None, "no room");
+    }
+
+    #[test]
+    fn a_moved_unit_and_its_parts() {
+        let mut world = World::new();
+        let airport = kUnitTypeAirport as u16;
+        let airport = class(&mut world, airport, EEUnitCategory::kUnitCategoryBuilding, |class| {
+            class.fields.mPitchesWithTerrain = true;
+        });
+        let camera = kUnitTypeCameraObject as u16;
+        let camera = class(&mut world, camera, EEUnitCategory::kUnitCategoryBuilding, |_| {});
+        let helicopter = class(&mut world, 9, EEUnitCategory::kUnitCategoryHelicopter, |class| {
+            class.fields.mPitchesWithTerrain = true;
+        });
+        let second = complex(&mut world, airport, |_| {});
+        let first = complex(&mut world, airport, |unit| unit.complex.mNextPart = Some(second));
+        let read = |world: &World, id| MovedUnit::read(world, world.units().get(id).unwrap()).unwrap();
+        let unit = read(&world, first);
+        assert!(unit.airport && unit.building && unit.pitches);
+        let camera = complex(&mut world, camera, |_| {});
+        assert!(!read(&world, camera).building, "no ground is levelled under a camera object");
+        let helicopter = complex(&mut world, helicopter, |_| {});
+        assert!(!read(&world, helicopter).pitches, "a flier keeps level");
+        assert_eq!(parts(&world, world.units().get(first).unwrap()), [first, second]);
+        let (simple, _) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+        let unit = world.units().get(simple).unwrap();
+        assert_eq!((MovedUnit::read(&world, unit), parts(&world, unit)), (None, vec![simple]));
+    }
+
+    #[test]
+    fn power_comes_from_the_selected_part_and_goes_to_its_complex_unit() {
+        let mut world = World::new();
+        let mut stats = ee_sim::world::UnitClassUpgrade::new(None);
+        stats.fields.mPower = 37;
+        let handle = world.register_upgrade(stats);
+        let (target, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let mut part = Box::new(Unit::new(false));
+        part.unit.mComplexUnit = Some(target);
+        part.unit.mStats = ee_sim::ids::StatsHandle::from_u64(handle);
+        let (source, _) = world.units_mut().insert(part, false);
+        assert_eq!(unit_power(&world, source), Some((target, 37)));
+        world.remove_upgrade(handle);
+        assert_eq!(unit_power(&world, source), None);
     }
 }

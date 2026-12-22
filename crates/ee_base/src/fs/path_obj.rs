@@ -1,7 +1,6 @@
 //! `FSPath` whole in Rust (LLE round 9): the search path's archives and directories in order, their adding and
 //! removing, and every search ([`path_find`], [`path_list_directories`]).
 
-use crate::ustring::UString;
 use std::ffi::{CStr, CString};
 use std::sync::{Arc, Mutex};
 
@@ -145,16 +144,12 @@ impl FsPath {
     /// `FindFile(inName, outFile, outDirectory)`: the directories first, then the archives; the file (a spec, or a
     /// memory file named after its archive), and its directory in `out_directory`; kErrorNotFound when neither has
     /// it.
-    pub fn find_file(&self, name: &UString, out_directory: &mut FileSpec) -> Result<FoundFile> {
-        path_find(&self.directories, &self.archives, name.bytes(), Some(out_directory)).map(FoundFile)
+    pub fn find_file(&self, name: &[u8], out_directory: &mut FileSpec) -> Result<FoundFile> {
+        path_find(&self.directories, &self.archives, name, Some(out_directory)).map(FoundFile)
     }
 
     pub fn find_owned(&self, name: &[u8]) -> Result<FoundFile> {
         path_find(&self.directories, &self.archives, name, None).map(FoundFile)
-    }
-
-    pub fn has_file(&self, name: &UString) -> bool {
-        self.has_file_bytes(name.bytes())
     }
 
     pub fn has_file_bytes(&self, name: &[u8]) -> bool {
@@ -163,14 +158,12 @@ impl FsPath {
 
     /// `GetFileArchiveStatus(inName, outArchived)`: false when the path lacks the file; else whether it was found in
     /// an archive (its volume, directory and file differ from the directory's it was found in).
-    pub fn archive_status(&self, name: &UString, archived: &mut bool) -> bool {
+    pub fn archive_status(&self, name: &[u8], archived: &mut bool) -> bool {
         let mut directory = TempSpec::startup();
         let Ok(mut found) = self.find_file(name, &mut directory.0) else { return false };
         let d = &directory.0;
         let f = found.spec_mut();
-        *archived = !(ustring_compare(f.volume.bytes(), d.volume.bytes()) == 0
-            && ustring_compare(f.directory.bytes(), d.directory.bytes()) == 0
-            && ustring_compare(f.file.bytes(), d.file.bytes()) == 0);
+        *archived = (&f.volume, &f.directory, &f.file) != (&d.volume, &d.directory, &d.file);
         true
     }
 
@@ -198,7 +191,7 @@ impl FsPath {
     }
 }
 
-/// Unique file names kept in the original `std::set<UString>` order.
+/// Unique file names kept in the original's order (`compare`).
 #[derive(Debug, Default)]
 pub struct FsNameList {
     names: Vec<CString>,
@@ -244,7 +237,7 @@ mod tests {
 
     fn spec(file: &str) -> TempSpec {
         let mut s = TempSpec::new();
-        s.0.file.assign_str(file);
+        s.0.file.assign_bytes(file.as_bytes());
         s
     }
 

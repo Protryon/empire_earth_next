@@ -60,6 +60,8 @@ fn restored_roster_rebinds_controllers_and_replays_stock_edits_independently() {
     credit(&mut live);
     let bytes = Roster::capture(&live).unwrap().encode().unwrap();
     let mut restored = World::new();
+    // Otherwise both worlds number their players alike.
+    restored.skip_handles(9);
     Roster::decode(&bytes).unwrap().install(&mut restored).unwrap();
     assert_eq!(Roster::capture(&restored).unwrap().encode().unwrap(), bytes);
     assert_ne!(live.player_handle(id(2)), restored.player_handle(id(2)));
@@ -94,7 +96,7 @@ fn staged_unit_loader_keeps_its_human_allocation_groups_and_tree() {
     player.rts.mPlayerID = 1;
     let tree = world.tech_mut().new_tree();
     player.objects.mTechnologies = Some(tree);
-    let handle = player.as_handle();
+    let handle = world.name_player(&mut player);
     world.set_player(id(1), player);
     world.initialize_player_groups(id(1));
     let group = world.player(id(1)).unwrap().objects.mActiveGroup.map_or(0, ee_sim::ids::GroupId::to_raw);

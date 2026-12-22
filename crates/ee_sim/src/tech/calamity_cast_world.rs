@@ -523,7 +523,7 @@ mod tests {
             let mut player = Box::new(Player::new());
             player.rts.mPlayerID = slot as u32;
             player.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
-            header.rts.mPlayers[slot] = std::ptr::from_ref(player.as_ref()).addr();
+            header.rts.mPlayers[slot] = world.name_player(&mut player) as usize;
             world.set_player(crate::ids::PlayerId::new(slot as u8).unwrap(), player);
         }
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());

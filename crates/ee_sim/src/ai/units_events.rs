@@ -286,8 +286,8 @@ mod tests {
     #[test]
     fn swapped_handles_follow_ownership_and_order_before_callbacks() {
         let mut world = World::new();
-        let player = Box::new(Player::new_computer());
-        let cp = CpHandle(player.as_handle());
+        let mut player = Box::new(Player::new_computer());
+        let cp = CpHandle(world.name_player(&mut player));
         let me = PlayerId::new(1).unwrap();
         world.set_player(me, player);
         let mut add = |id, owner| {
@@ -334,7 +334,7 @@ mod tests {
         let mut world = World::new();
         let slot = PlayerId::new(2).unwrap();
         let mut player = Box::new(Player::new_computer());
-        let cp = CpHandle(player.as_handle());
+        let cp = CpHandle(world.name_player(&mut player));
         player.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(cp.0 as usize);
         world.set_player(slot, player);
         let mut header = crate::world::view_tests::FakeWorld::default();
@@ -360,13 +360,13 @@ mod tests {
     #[test]
     fn player_events_keep_flare_coordinates_and_ignore_observers_and_absent_state() {
         let mut world = World::new();
-        let receiver = Box::new(Player::new_computer());
-        let cp = CpHandle(receiver.as_handle());
+        let mut receiver = Box::new(Player::new_computer());
+        let cp = CpHandle(world.name_player(&mut receiver));
         world.set_player(PlayerId::new(1).unwrap(), receiver);
         world.set_standalone_rate(1, 1.);
         let mut sender = Box::new(Player::new());
         sender.rts.mPlayerID = 3;
-        let from = sender.as_handle();
+        let from = world.name_player(&mut sender);
         world.set_player(PlayerId::new(3).unwrap(), sender);
         receive_flare(&mut world, cp.0, from, (11, 12));
         assert!(cp.units_in(&world).is_none());
@@ -405,7 +405,7 @@ mod tests {
                     p.saved.mEnemies[enemy] = 1;
                 }
             }
-            let cp = CpHandle(p.as_handle());
+            let cp = CpHandle(w.name_player(&mut p));
             if published {
                 p.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(cp.0 as usize);
                 header.rts.mPlayers[i] = cp.0 as usize;
@@ -445,7 +445,7 @@ mod tests {
         let mut player = Box::new(Player::new_computer());
         player.rts.mPlayerID = 1;
         player.saved.mEnemies[2] = 1;
-        let cp = CpHandle(player.as_handle());
+        let cp = CpHandle(world.name_player(&mut player));
         world.set_player(me, player);
         let mut other = Box::new(Player::new());
         other.rts.mPlayerID = 2;

@@ -142,7 +142,7 @@ mod tests {
         let mut world = crate::World::new();
         let mut p = Box::new(crate::world::Player::new());
         p.rts.mSlot = 5;
-        let player = p.as_handle();
+        let player = world.name_player(&mut p);
         let id = crate::ids::PlayerId::new(1).unwrap();
         world.set_player(id, p);
         // An empty published roster takes precedence over installed players.
@@ -183,7 +183,7 @@ mod tests {
         let mut p = Box::new(crate::world::Player::new());
         p.rts.mSlot = 7;
         p.objects.mActiveGroup = Some(group);
-        let player = p.as_handle();
+        let player = world.name_player(&mut p);
         let id = crate::ids::PlayerId::new(1).unwrap();
         world.set_player(id, p);
         let mut published = crate::world::view_tests::FakeWorld::default();
@@ -207,7 +207,7 @@ mod tests {
         buyer.saved.mResourceCaps[2] = 0;
         buyer.saved.mResourceCaps[5] = 10_000;
         buyer.saved.mResourceTrade[0] = 0;
-        let player = buyer.as_handle();
+        let player = world.name_player(&mut buyer);
         let id = crate::ids::PlayerId::new(2).unwrap();
         world.set_player(id, buyer);
         let mut competitor = Box::new(crate::world::Player::new());
@@ -215,7 +215,7 @@ mod tests {
         let mut published = crate::world::view_tests::FakeWorld::default();
         published.rts.mNumPlayers = 3;
         let rival = crate::ids::PlayerId::new(1).unwrap();
-        published.rts.mPlayers[1] = competitor.as_handle() as usize;
+        published.rts.mPlayers[1] = world.name_player(&mut competitor) as usize;
         world.set_player(rival, competitor);
         published.rts.mPlayers[2] = player as usize;
         let order = message(

@@ -6,7 +6,7 @@
 //! `SetDiplomaticStance`) and drops it with the player object (`~RTSPlayer`); the capture's USCK check compares the
 //! world's players with it.
 //!
-//! Determinism: a `BTreeMap` by the object's address, read by key only; plain stores of the C++ values.
+//! Determinism: a `BTreeMap` by the player's handle, read by key only; plain stores of the C++ values.
 
 use std::collections::BTreeMap;
 

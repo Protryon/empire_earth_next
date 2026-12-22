@@ -20,6 +20,7 @@
 //! Placement and completion can each change the arena, so the sweep
 //! passes stable unit IDs across those boundaries and resolves them again.
 
+use crate::ids::UnitClassHandle;
 use crate::world::{PlayerView, UnitView};
 
 #[derive(Clone, Copy, Default)]
@@ -34,7 +35,7 @@ pub struct ClassInfo {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Producer {
     pub unit: u64,
-    pub class: u64,
+    pub class: Option<UnitClassHandle>,
 }
 
 pub enum Order {
@@ -177,7 +178,7 @@ fn producer_plan(
     anchor: &crate::world::Unit,
     id: u32,
     index: usize,
-) -> Option<(u64, (i64, i64))> {
+) -> Option<(UnitClassHandle, (i64, i64))> {
     if producer_in(world, id) != 0 {
         return None;
     }
@@ -201,7 +202,7 @@ impl ProducerPlans {
         world: &crate::World,
         player: PlayerView<'_>,
         ids: &[u32; 5],
-    ) -> Option<(usize, i64, u64, (i64, i64))> {
+    ) -> Option<(usize, i64, UnitClassHandle, (i64, i64))> {
         let handle = *self.anchor.get_or_insert_with(|| anchor(world, player));
         let unit = world.units().get_by_handle(handle)?;
         while let Some(&ty) = PRODUCER_TYPES.get(self.next) {
@@ -219,7 +220,7 @@ impl ProducerPlans {
 /// following placement and order callbacks.
 #[derive(Debug, PartialEq)]
 pub struct Production {
-    pub class: u64,
+    pub class: UnitClassHandle,
     index: usize,
     domains: u8,
     pub producer: Producer,
@@ -295,7 +296,7 @@ fn next_production(
                     .units()
                     .get_by_handle(from)
                     .and_then(|u| world.class(u.unit.mUnitClass?))
-                    .map_or(0, |c| c.as_handle()),
+                    .map(|c| c.as_handle()),
             },
             before,
         }));
@@ -305,7 +306,12 @@ fn next_production(
 
 /// Production may have inserted several units or changed the list head. The sweep
 /// picks the last matching new complex unit in list order, not the highest ID.
-fn produced_unit(world: &crate::World, player: PlayerView<'_>, class: u64, before: u32) -> Option<(u64, bool)> {
+fn produced_unit(
+    world: &crate::World,
+    player: PlayerView<'_>,
+    class: UnitClassHandle,
+    before: u32,
+) -> Option<(u64, bool)> {
     let mut product = None;
     for unit in player.units_in(world) {
         if unit.id() > before && unit.class_in(world).is_some_and(|c| c.handle() == class) {

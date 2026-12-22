@@ -421,7 +421,7 @@ fn cast_holds_the_caster_before_media_and_samples_the_live_target_afterwards() {
         key
     });
     header.rts.mNumPlayers = 2;
-    header.rts.mPlayers[1] = std::ptr::from_mut(player.as_mut()).addr();
+    header.rts.mPlayers[1] = w.name_player(&mut player) as usize;
     w.set_player(seat, player);
     GameSession::publish(&mut w, WorldView::fixture(&header).fixture_records());
     let db = w.shared.environment.calamities.clone();
@@ -943,7 +943,7 @@ fn owned_order_addresses_and_slot_order_survive_growth_and_removal() {
     assert_eq!((handle, kind), (address, kind::SPECIAL_ATTACK));
     assert_eq!((fields.mPlayerNumber, links.mTargetUnit), (4, 103));
     let active = &db.active;
-    assert_eq!(Arc::as_ptr(&active[0].owned.data).addr(), address);
+    assert_eq!(active[0].owned.handle, address);
     db.clear_active();
     assert_eq!(db.active_count(), 0);
 }

@@ -8,7 +8,7 @@ use crate::ui_host::game_cpp::Cpp;
 pub(crate) fn sounds(c: &mut impl Cpp, load: bool) {
     for id in [EE_SCREENS_MF_SOUND_BUTTON1, EE_SCREENS_MF_SOUND_BUTTON2] {
         let sound = c.sound_object(id as u32);
-        if sound != 0 {
+        if !sound.is_null() {
             if load {
                 c.sound_load_media(sound);
             } else {
@@ -69,7 +69,7 @@ mod tests {
         sounds(&mut fake, true);
         play(&mut fake, Sound::Collect);
         sounds(&mut fake, false);
-        assert_eq!(fake.calls(), "sound_object(519)\nsound_object(520)\nsound_load_media(7)\nmf_play_sound(520)\nsound_object(519)\nsound_object(520)\nsound_unload_media(7)");
+        assert_eq!(fake.calls(), "sound_object(519)\nsound_object(520)\nsound_load_media(SoundObjectHandle(7))\nmf_play_sound(520)\nsound_object(519)\nsound_object(520)\nsound_unload_media(SoundObjectHandle(7))");
     }
 
     #[test]

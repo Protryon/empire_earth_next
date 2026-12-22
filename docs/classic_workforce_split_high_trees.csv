@@ -1,0 +1,3 @@
+seed,seat,policy,first_changed_tick_ms,first_redirect_ms,first_batch,requests,accepted,cutters,returned,wood_before_reassignment,new_order_2m,wood_in_two_minutes,wood_in_five_minutes,cutoff_ms,cutter_minutes,delivered_wood,net_wood_use,stock_wood
+1323416794,2,control,2907937,2874455,1,0,0,0,1,30,0,0,30,7200014,3208.471,18971,12625,8204
+1323416794,2,splitwood,2907937,2874455,1,435,435,119,1,30,0,0,30,7200014,3391.99,19653,11328,9946

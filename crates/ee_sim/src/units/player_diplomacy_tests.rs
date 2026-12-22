@@ -425,9 +425,9 @@ fn load_uses_each_staged_players_own_sight_setting_and_archive_order() {
 fn reconciliation_and_departure_use_the_borrowed_roster_and_leave_other_seats_live() {
     use crate::app::teams_ffi::all_in;
     let mut w = crate::World::new();
-    let first = Box::new(crate::world::Player::new());
+    let mut first = Box::new(crate::world::Player::new());
     let mut second = Box::new(crate::world::Player::new());
-    let (a, b) = (first.as_handle(), second.as_handle());
+    let (a, b) = (w.name_player(&mut first), w.name_player(&mut second));
     second.saved.mEnemies[1] = 1;
     w.set_player(crate::ids::PlayerId::from_index(1).unwrap(), first);
     w.set_player(crate::ids::PlayerId::from_index(2).unwrap(), second);
@@ -478,7 +478,7 @@ fn guard_blocks_only_a_local_loss_and_finishing_keeps_the_network_slot() {
     seat.rts.mObserverMode = false;
     seat.rts.mSlot = 9;
     seat.rts.mSeesAll = false;
-    let player = seat.as_handle();
+    let player = world.name_player(&mut seat);
     world.set_player(crate::ids::PlayerId::new(1).unwrap(), seat);
     crate::app::teams_ffi::append_in(&mut world, vec![vec![1]]);
     let finish = |local| Departure::Finished { won: false, scenario: true, local, time: 731 };

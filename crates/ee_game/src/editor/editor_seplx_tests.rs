@@ -4,33 +4,25 @@ use super::*;
 struct Rec {
     stems: Vec<Vec<u8>>,
     file: Vec<u8>,
-    writes: Vec<(i32, Vec<u8>)>,
-    applied: Vec<(i32, Vec<u8>)>,
+    writes: Vec<(u32, Vec<u8>)>,
+    applied: Vec<(u32, Vec<u8>)>,
 }
 
 impl CivHost for Rec {
-    fn step(&mut self, op: u32, player: i32, _sim_world: &mut ee_sim::World) -> i32 {
-        match op {
-            EE_SCREENS_SEPX_FILES_COUNT => self.stems.len() as i32,
-            EE_SCREENS_SEPX_FILES_CLEAR | EE_SCREENS_SEPX_FILES_LIST => 0,
-            EE_SCREENS_SEPX_PLAYER_APPLY_CIV => {
-                self.applied.push((player, self.file.clone()));
-                0
-            }
-            _ => panic!("unexpected step {op}"),
-        }
+    fn custom_files(&mut self) -> Vec<Vec<u8>> {
+        self.stems.clone()
     }
 
-    fn stem(&self, index: usize) -> Vec<u8> {
-        self.stems[index].clone()
+    fn apply_file(&mut self, player: u32, _sim_world: &mut ee_sim::World) {
+        self.applied.push((player, self.file.clone()));
     }
 
-    fn file(&self, player: i32, _sim_world: &ee_sim::World) -> Vec<u8> {
+    fn file(&self, player: u32, _sim_world: &ee_sim::World) -> Vec<u8> {
         assert_eq!(player, 2);
         self.file.clone()
     }
 
-    fn set_file(&mut self, player: i32, file: &[u8], _sim_world: &mut ee_sim::World) {
+    fn set_file(&mut self, player: u32, file: &[u8], _sim_world: &mut ee_sim::World) {
         self.file = file.to_vec();
         self.writes.push((player, self.file.clone()));
     }
@@ -38,7 +30,6 @@ impl CivHost for Rec {
 
 #[test]
 fn civ_catalog_keeps_built_in_and_custom_file_ids_separate_from_labels() {
-    let sim_world = &mut ee_sim::World::new();
     let mut r = Rec { stems: vec![b"My Civilization".to_vec()], ..Rec::default() };
     let premade = [b"a.civ", b"b.civ"].map(|name| {
         let mut entry = ee_sim::tech::civ::EeTechCivEntry::default();
@@ -46,7 +37,7 @@ fn civ_catalog_keeps_built_in_and_custom_file_ids_separate_from_labels() {
         entry.mFileName[6] = 1; // Bytes after the terminator are outside the filename.
         entry
     });
-    let catalog = civ_catalog(&mut r, &premade, sim_world);
+    let catalog = civ_catalog(&mut r, &premade);
     assert_eq!(catalog.entries.len(), 4);
     assert_eq!(catalog.entries[3].0, "My Civilization");
     let mut row = civs::Civilization::default();
@@ -96,9 +87,17 @@ fn long_non_utf8_file_stem_survives_catalog_and_apply() {
     let sim_world = &mut ee_sim::World::new();
     let name = vec![0xff; 777];
     let mut r = Rec { stems: vec![name.clone()], ..Rec::default() };
-    let catalog = civ_catalog(&mut r, &[], sim_world);
+    let catalog = civ_catalog(&mut r, &[]);
     assert_eq!(catalog.entries[1].1, name);
     assert!(civ_apply(&mut r, 2, Some(&catalog.entries[1].1), sim_world));
     assert_eq!(r.applied, [(2, name)]);
     assert!(!civ_apply(&mut r, 2, Some(&catalog.entries[1].1), sim_world));
+}
+
+#[test]
+fn technologies_sort_by_their_unit_class() {
+    assert_eq!(tech_filter(None), TechFilter::Technologies);
+    assert_eq!(tech_filter(Some((true, 0x1b))), TechFilter::Buildings, "a building before a hero");
+    assert_eq!(tech_filter(Some((false, 0x1b))), TechFilter::Heroes);
+    assert_eq!(tech_filter(Some((false, 3))), TechFilter::Units);
 }

@@ -342,7 +342,7 @@ mod tests {
     use super::*;
     use crate::{
         app::unit_sets::{DbUnitSet, ReplaceSets},
-        ids::{AreaEffectHandle, ClassId, PlayerId, UnitId},
+        ids::{ClassId, PlayerId, UnitId},
         tech::area_effect::{
             EeAreaEffectCount, EeAreaEffectData, EeAreaEffectFields, EE_AREA_EFFECT_CALAMITY_IMMUNITY,
         },
@@ -372,7 +372,7 @@ mod tests {
             world.set_player(PlayerId::new(slot).unwrap(), player);
         }
         header.rts.mNumPlayers = 3;
-        header.rts.mPlayers[0] = std::ptr::from_ref(world.player(PlayerId::new(0).unwrap()).unwrap()).addr();
+        header.rts.mPlayers[0] = world.player(PlayerId::new(0).unwrap()).unwrap().as_handle() as usize;
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         let (key, complex) = insert(&mut world, 1, 1);
         let (part, storm) = insert(&mut world, 2, 2);
@@ -424,14 +424,7 @@ mod tests {
             count: EeAreaEffectCount { mReferenceCount: 1 },
             fields: EeAreaEffectFields::default(),
         });
-        world
-            .units_mut()
-            .get_mut(part)
-            .unwrap()
-            .complex
-            .mAffectingAreaEffects
-            .items
-            .push(AreaEffectHandle::from_raw(effect).unwrap());
+        world.units_mut().get_mut(part).unwrap().complex.mAffectingAreaEffects.items.push(effect);
         let victim = Victim { unit, id: 2 };
         assert_eq!(impact(&world, unit, true), Some(Impact::Immune { victim, graphic: 0 }));
         assert_eq!(impact(&world, unit, false), Some(Impact::Damage(victim)));

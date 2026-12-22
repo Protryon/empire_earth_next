@@ -1,5 +1,6 @@
 use super::*;
 use crate::combat::captured::FormulaTrace;
+use crate::ids::{GoalId, UnitClassHandle};
 use std::collections::BTreeMap;
 
 /// Records the unit changes and ordered callbacks for one update.
@@ -10,7 +11,7 @@ struct Mock {
 
     healing_reads: Vec<u64>,
     next_parts: BTreeMap<u64, u64>,
-    pub assigned: Vec<(u64, u64)>,
+    pub assigned: Vec<(u64, GoalId)>,
     pub owners: Vec<(u64, u64)>,
     pub attacks: Vec<[f32; 3]>,
     playing: Option<u32>,
@@ -22,12 +23,12 @@ struct Mock {
     command_after_audio: Option<u32>,
 
     disabled: bool,
-    makes: Option<u64>,
+    makes: Option<Option<UnitClassHandle>>,
     researched: Vec<u64>,
     continued: Vec<u64>,
     produced: Vec<(u64, u64, u64)>,
     spawned: Vec<(u64, u64, [i32; 2], i32)>,
-    goal: u64,
+    goal: Option<GoalId>,
     path_dropped: bool,
     in_range: bool,
     graphic: Option<(u64, u32)>,
@@ -95,44 +96,50 @@ impl Mock {
 }
 
 impl BuildingHost for Mock {
-    fn complete_research(&mut self, unit: u64) -> Option<u64> {
+    fn complete_research(&mut self, unit: u64) -> Option<Option<UnitClassHandle>> {
         self.researched.push(unit);
         self.makes
     }
-    fn finish_production(&mut self, class: u64, unit: u64, made: u64, _sim_world: &mut crate::World) -> bool {
-        self.produced.push((class, unit, made));
+    fn finish_production(
+        &mut self,
+        class: Option<UnitClassHandle>,
+        unit: u64,
+        made: Option<UnitClassHandle>,
+        _sim_world: &mut crate::World,
+    ) -> bool {
+        self.produced.push((UnitClassHandle::opt_u64(class), unit, UnitClassHandle::opt_u64(made)));
         false
     }
 }
 
 impl crate::units::uc_body::TickHost for Mock {
-    fn step_physics(&mut self, class: u64, unit: u64, _sim_world: &mut crate::World) {
+    fn step_physics(&mut self, class: Option<UnitClassHandle>, unit: u64, _sim_world: &mut crate::World) {
         self.ticks.push(TickCall::Physics(class, unit));
     }
-    fn advance_camouflage(&mut self, class: u64, unit: u64, _sim_world: &mut crate::World) {
-        self.ticks.push(TickCall::Camouflage(class, unit));
+    fn advance_camouflage(&mut self, class: Option<UnitClassHandle>, unit: u64, _sim_world: &mut crate::World) {
+        self.ticks.push(TickCall::Camouflage(UnitClassHandle::opt_u64(class), unit));
     }
-    fn advance_effects(&mut self, class: u64, unit: u64, _sim_world: &mut crate::World) {
-        self.ticks.push(TickCall::Effects(class, unit));
+    fn advance_effects(&mut self, class: Option<UnitClassHandle>, unit: u64, _sim_world: &mut crate::World) {
+        self.ticks.push(TickCall::Effects(UnitClassHandle::opt_u64(class), unit));
     }
 }
 
 impl crate::units::uc_body::TileSpawn for Mock {
     fn spawn_on_tile(
         &mut self,
-        class: u64,
+        class: Option<UnitClassHandle>,
         creator: Option<u64>,
         tile: [i32; 2],
         player: i32,
         _sim_world: &mut crate::World,
     ) -> u64 {
-        self.spawned.push((class, creator.unwrap_or_default(), tile, player));
+        self.spawned.push((UnitClassHandle::opt_u64(class), creator.unwrap_or_default(), tile, player));
         8
     }
 }
 impl Mock {
-    fn heal_target(&self, goal: u64) -> u64 {
-        assert_eq!(goal, 7);
+    fn heal_target(&self, goal: Option<GoalId>) -> u64 {
+        assert_eq!(goal, Some(GoalId::fixture(7)));
         if self.animations.is_empty() {
             9
         } else {
@@ -141,7 +148,7 @@ impl Mock {
     }
 }
 impl crate::units::uc_body::UnitActionHost for Mock {
-    fn start_heal_effect(&mut self, unit: u64, goal: u64) {
+    fn start_heal_effect(&mut self, unit: u64, goal: Option<GoalId>) {
         let Some(graphic) = self.graphic else { return };
         let created = if let Some(request) = heal_request(unit, graphic, || self.heal_target(goal)) {
             self.requests.push(request);
@@ -154,10 +161,10 @@ impl crate::units::uc_body::UnitActionHost for Mock {
         }
     }
     fn sound_parameters(&mut self, UnitSound { class, unit, sound }: UnitSound, _sim_world: &crate::World) -> [f32; 3] {
-        self.queries.push((class, unit, sound));
+        self.queries.push((UnitClassHandle::opt_u64(class), unit, sound));
         [0.5, 0., 0.]
     }
-    fn can_reach_patient(&self, unit: u64, goal: u64) -> bool {
+    fn can_reach_patient(&self, unit: u64, goal: Option<GoalId>) -> bool {
         let target = self.heal_target(goal);
         assert!(self.path_dropped);
         assert_eq!((unit, target), (1, 9));
@@ -171,7 +178,7 @@ impl UcHost for Mock {
     }
     fn animation_clock(
         &mut self,
-        _: u64,
+        _: Option<UnitClassHandle>,
         unit: u64,
         input: &mut crate::units::animate::EeUnitsAnimateIn,
         sim_world: &crate::World,
@@ -200,12 +207,12 @@ impl UcHost for Mock {
     fn set_projectile_owner(&mut self, shot: u64, owner: u64) {
         self.owners.push((shot, owner));
     }
-    fn assign_unit_goal(&mut self, unit: u64, goal: u64, _sim_world: &mut crate::World) {
+    fn assign_unit_goal(&mut self, unit: u64, goal: GoalId, _sim_world: &mut crate::World) {
         self.assigned.push((unit, goal));
     }
-    fn ground_attack(&mut self, location: [f32; 3]) -> u64 {
+    fn ground_attack(&mut self, location: [f32; 3]) -> GoalId {
         self.attacks.push(location);
-        77
+        GoalId::fixture(77)
     }
 
     fn unit_audio(&self, _: u64) -> crate::units::audio::UnitAudio {
@@ -244,7 +251,7 @@ impl UcHost for Mock {
     fn continue_production(&mut self, unit: u64) {
         self.continued.push(unit);
     }
-    fn is_land_building(&mut self, _: u64, _sim_world: &crate::World) -> bool {
+    fn is_land_building(&mut self, _: Option<UnitClassHandle>, _sim_world: &crate::World) -> bool {
         false
     }
     fn unit_player_id(&mut self, unit: u64, _sim_world: &crate::World) -> u32 {
@@ -256,13 +263,13 @@ impl UcHost for Mock {
         assert_eq!(unit, 8);
         9
     }
-    fn current_goal(&mut self, unit: u64, _sim_world: &crate::World) -> u64 {
+    fn current_goal(&mut self, unit: u64, _sim_world: &crate::World) -> Option<GoalId> {
         assert_eq!(unit, 1);
         assert!(!self.path_dropped);
         self.goal
     }
-    fn goal_type(&mut self, goal: u64, _sim_world: &crate::World) -> u8 {
-        assert_eq!(goal, 7);
+    fn goal_type(&mut self, goal: Option<GoalId>, _sim_world: &crate::World) -> u8 {
+        assert_eq!(goal, Some(GoalId::fixture(7)));
         crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8
     }
     fn drop_unit_path(&mut self, unit: u64) {
@@ -350,7 +357,11 @@ impl UcHost for Mock {
     fn tile_coords(&mut self, _unit: u64, _sim_world: &crate::World) -> [i32; 2] {
         self.coords
     }
-    fn class_profile(&mut self, _: u64, _sim_world: &crate::World) -> crate::units::uc_create::ClassProfile {
+    fn class_profile(
+        &mut self,
+        _: Option<UnitClassHandle>,
+        _sim_world: &crate::World,
+    ) -> crate::units::uc_create::ClassProfile {
         crate::units::uc_create::ClassProfile { physics: self.physics, ..Default::default() }
     }
     fn edit_unit(
@@ -372,13 +383,13 @@ fn heal_step_drops_path_even_when_patient_has_moved_out_of_range() {
     let (target, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8, true, 9);
     world.goals_mut().set_kind_state(
-        goal.to_raw(),
+        goal,
         GoalKind::Heal(crate::combat::goal_heal::EeCombatHealGoal { target: handle, ..Default::default() }),
     );
     let mut healer = Box::new(Unit::new(true));
     healer.complex.mGoalState = Some(goal);
     let (id, unit) = world.units_mut().insert(healer, false);
-    assert_eq!(UnitStep::new(&mut world, unit, false).begin_heal(), Some(goal.to_raw()));
+    assert_eq!(UnitStep::new(&mut world, unit, false).begin_heal(), Some(goal));
     world.units_mut().get_mut(target).unwrap().physical_model.location.m[0][3] = 10.;
     world.units_mut().get_mut(id).unwrap().complex.mCollisionResolutionCount = 3.;
     assert_eq!(UnitStep::new(&mut world, unit, false).begin_heal(), None);
@@ -388,9 +399,9 @@ fn heal_step_drops_path_even_when_patient_has_moved_out_of_range() {
 #[test]
 fn heal_needs_a_goal_in_range() {
     let sim_world = &mut crate::World::new();
-    for goal in [0, 7] {
+    for goal in [None, Some(GoalId::fixture(7))] {
         let mut h = Mock { goal, ..Default::default() };
-        heal(&mut h, 100, 1, sim_world);
+        heal(&mut h, Some(UnitClassHandle::fixture(100)), 1, sim_world);
         assert!(h.path_dropped);
         assert!(h.animations.is_empty() && h.requests.is_empty() && h.emitted.is_empty());
     }
@@ -400,14 +411,14 @@ fn heal_needs_a_goal_in_range() {
 fn heal_draws_its_effect_by_kind_and_keeps_the_handle() {
     let sim_world = &mut crate::World::new();
     let base = |kind| Mock {
-        goal: 7,
+        goal: Some(GoalId::fixture(7)),
         in_range: true,
         graphic: Some((30, kind)),
         created: EffectCreated { result: 0, handle: EffectHandle(55) },
         ..Default::default()
     };
     let mut h = base(0x21);
-    heal(&mut h, 100, 1, sim_world);
+    heal(&mut h, Some(UnitClassHandle::fixture(100)), 1, sim_world);
     assert_eq!(
         h.requests,
         [EffectRequest { graphic_effect: 30, place: EffectPlace::BetweenUnits { from: 1, to: 10 } }]
@@ -417,7 +428,7 @@ fn heal_draws_its_effect_by_kind_and_keeps_the_handle() {
     assert_eq!(h.animations, [(1, 3)]);
     let mut h = base(0x2c);
     h.old_handle = EffectHandle(55);
-    heal(&mut h, 100, 1, sim_world);
+    heal(&mut h, Some(UnitClassHandle::fixture(100)), 1, sim_world);
     assert_eq!(
         h.requests,
         [EffectRequest {
@@ -428,12 +439,12 @@ fn heal_draws_its_effect_by_kind_and_keeps_the_handle() {
     assert!(h.heal_changes.is_empty(), "the same handle is not stored again");
     let mut h = base(0x14);
     h.created.result = 1;
-    heal(&mut h, 100, 1, sim_world);
+    heal(&mut h, Some(UnitClassHandle::fixture(100)), 1, sim_world);
     assert_eq!(h.requests.len(), 1);
     assert!(h.heal_changes.is_empty(), "a failed creation keeps the old handle");
     let mut h = base(0x11);
     h.old_handle = EffectHandle(99);
-    heal(&mut h, 100, 1, sim_world);
+    heal(&mut h, Some(UnitClassHandle::fixture(100)), 1, sim_world);
     assert!(h.requests.is_empty());
     assert_eq!(h.heal_changes, [(1, EffectHandle(0))]);
 }
@@ -442,22 +453,22 @@ fn heal_draws_its_effect_by_kind_and_keeps_the_handle() {
 fn building_production_counts_down_and_produces() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().with_production(30).with_life(&[true]).with_ms(50);
-    h.makes = Some(40);
-    update_building(&mut h, 100, 1, sim_world);
+    h.makes = Some(Some(UnitClassHandle::fixture(40)));
+    update_building(&mut h, Some(UnitClassHandle::fixture(100)), 1, sim_world);
     assert_eq!(h.produced, [(100, 1, 40)]);
     assert!(h.edits.contains(&(1, UnitEdit::ProductionTime(5000))), "a failed production waits 5 s");
     // the garrison's healing (uc_anim.rs) reads the healing points first: none here
     assert_eq!(h.healing_reads, [1]);
     // a technology is researched at once; a disabled living building does nothing
     let mut h = Mock::default().with_production(30).with_life(&[true]).with_instant_build();
-    update_building(&mut h, 100, 1, sim_world);
+    update_building(&mut h, Some(UnitClassHandle::fixture(100)), 1, sim_world);
     assert_eq!(h.researched, [1]);
     assert_eq!(h.stopped_effects, [1]);
     assert_eq!(h.continued, [1]);
     assert!(h.edits.contains(&(1, UnitEdit::ProductionTime(0))));
     let mut h = Mock::default().with_life(&[true]);
     h.disabled = true;
-    update_building(&mut h, 100, 1, sim_world);
+    update_building(&mut h, Some(UnitClassHandle::fixture(100)), 1, sim_world);
     assert!(h.continued.is_empty());
     assert!(h.ticks.is_empty());
     assert!(h.edits.is_empty() && h.healing_reads.is_empty());
@@ -470,7 +481,7 @@ fn a_rotting_building_rots_its_parts() {
     let mut h = Mock::default().with_command(6002);
     h.rot_time = 900;
     h.next_parts.extend([(1, 2), (2, 3)]);
-    update_building(&mut h, 100, 1, sim_world);
+    update_building(&mut h, Some(UnitClassHandle::fixture(100)), 1, sim_world);
     assert_eq!(h.edits, [(2, UnitEdit::RottingTime(900)), (3, UnitEdit::RottingTime(900))]);
 }
 
@@ -480,7 +491,7 @@ fn an_animal_fires_on_its_attack_frames() {
     let mut h = Mock::default().with_command(2021).with_coords(-10000, 0);
     h.frame = 12;
     h.physics = true;
-    update_animal(&mut h, 100, 1, sim_world);
+    update_animal(&mut h, Some(UnitClassHandle::fixture(100)), 1, sim_world);
     // The animation clock sees its model before the attack set is chosen and read.
     assert_eq!(h.attack_frame_reads, [(1, 1)]);
     assert_eq!(h.animation_models, [(1, 0), (1, 3)]);
@@ -508,7 +519,10 @@ fn voice_adjustment_precedes_the_command_and_decay_read() {
     let mut h = Mock { playing: Some(9), command_after_audio: Some(ACTION_UNIT_ROTTING), ..Default::default() }
         .with_count(21)
         .with_number(42);
-    assert_eq!(h.finish_tick(1.into(), Some(100), Some(CommandTick::Body), sim_world), ACTION_UNIT_ROTTING);
+    assert_eq!(
+        h.finish_tick(1.into(), Some(Some(UnitClassHandle::fixture(100))), Some(CommandTick::Body), sim_world),
+        ACTION_UNIT_ROTTING
+    );
     assert_eq!(h.adjusted.len(), 1);
     assert_eq!(h.ticks, [TickCall::Rot(1)]);
 }
@@ -517,9 +531,9 @@ fn voice_adjustment_precedes_the_command_and_decay_read() {
 fn silent_or_removed_units_need_no_audio_callback() {
     let mut world = crate::World::new();
     let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-    assert!(!refresh_voice(&mut world, unit.into(), 0));
+    assert!(!refresh_voice(&mut world, unit.into(), None));
     world.units_mut().remove(id);
-    assert!(!refresh_voice(&mut world, unit.into(), 0));
+    assert!(!refresh_voice(&mut world, unit.into(), None));
 }
 
 #[test]
@@ -527,22 +541,22 @@ fn the_sound_is_refreshed_on_its_ticks() {
     let sim_world = &mut crate::World::new();
     let base = || Mock { playing: Some(9), ..Default::default() }.with_count(21).with_number(42);
     let mut h = base();
-    refresh_sound(&mut h, 100, 1, sim_world);
+    refresh_sound(&mut h, Some(UnitClassHandle::fixture(100)), 1, sim_world);
     assert_eq!(h.audio_view_checks, 0, "42 and 21 agree mod 21");
     assert_eq!(h.queries, [(100, 1, 80)]);
     assert_eq!(h.adjusted, [(1, [0.5, 0., 0.])]);
     let mut h = base().with_count(22);
-    refresh_sound(&mut h, 100, 1, sim_world);
+    refresh_sound(&mut h, Some(UnitClassHandle::fixture(100)), 1, sim_world);
     assert_eq!((h.audio_view_checks, h.audio_samples), (0, 0), "not this unit's tick");
     let mut h = base().with_count(24);
-    refresh_sound(&mut h, 100, 1, sim_world);
+    refresh_sound(&mut h, Some(UnitClassHandle::fixture(100)), 1, sim_world);
     assert_eq!((h.audio_view_checks, h.audio_samples), (1, 0), "offscreen");
     h.audible = true;
     h.playing = Some(7);
-    refresh_sound(&mut h, 100, 1, sim_world);
+    refresh_sound(&mut h, Some(UnitClassHandle::fixture(100)), 1, sim_world);
     assert_eq!(h.queries, [(100, 1, 70)]);
     h.playing = None;
-    refresh_sound(&mut h, 100, 1, sim_world);
+    refresh_sound(&mut h, Some(UnitClassHandle::fixture(100)), 1, sim_world);
     assert_eq!(h.audio_view_checks, 2, "inactive voices skip the camera test");
 }
 
@@ -551,14 +565,14 @@ fn the_death_unit_is_launched_from_the_ground() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().with_coords(5, 6);
     let spawn = DeathSpawn {
-        class: 40,
+        class: UnitClassHandle::fixture(40),
         owner: Some(h.unit_player_id(1, sim_world)),
         position: h.physical_position(1, sim_world),
         tile: h.tile_coords(1, sim_world),
     };
     create_death_unit(&mut h, spawn, 1, sim_world);
     assert_eq!(h.spawned, [(40, 0, [5, 6], 3)]);
-    assert_eq!(h.assigned, [(9, 77)]);
+    assert_eq!(h.assigned, [(9, GoalId::fixture(77))]);
     assert_eq!(h.owners, [(9, 1)]);
     assert_eq!(h.started, [(9, 10003)]);
     assert_eq!(h.changed, [9]);
@@ -589,9 +603,11 @@ fn edits_resolve_the_live_class_and_stats_each_time() {
     unit.unit.mStats = StatsHandle::from_u64(stats);
     unit.unit.mUnitClass = Some(class);
     let (id, handle) = world.units_mut().insert(unit, false);
-    for change in
-        [UnitEdit::HealDelayFrom(class_handle), UnitEdit::RememberMaxHitPoints, UnitEdit::LoadoutFrom(class_handle)]
-    {
+    for change in [
+        UnitEdit::HealDelayFrom(Some(class_handle)),
+        UnitEdit::RememberMaxHitPoints,
+        UnitEdit::LoadoutFrom(Some(class_handle)),
+    ] {
         change.apply_in(&mut world, handle).unwrap();
     }
     let fields = &world.units().get(id).unwrap().complex;
@@ -639,10 +655,10 @@ fn class_edits_use_the_supplied_world_and_leave_unassigned_amounts_alone() {
     unit.unit.mResourceAmount = 18;
     unit.complex.mLauncherClass = Some(class);
     let (id, handle) = world.units_mut().insert(unit, false);
-    UnitEdit::ResourceFrom(source).apply_in(&mut world, handle).unwrap();
+    UnitEdit::ResourceFrom(Some(source)).apply_in(&mut world, handle).unwrap();
     assert_eq!(world.units().get(id).unwrap().unit.mResourceAmount, 18);
     world.unit_classes_mut().get_mut(class).unwrap().fields.mResourceType = 2;
-    for edit in [UnitEdit::ResourceFrom(source), UnitEdit::RaiseToCruise(source), UnitEdit::LaunchTimers] {
+    for edit in [UnitEdit::ResourceFrom(Some(source)), UnitEdit::RaiseToCruise(Some(source)), UnitEdit::LaunchTimers] {
         edit.apply_in(&mut world, handle).unwrap();
     }
     EditTarget::Direct(handle).edit(&mut world, UnitEdit::LaunchYaw(-0.0), sim_world).unwrap();
@@ -651,7 +667,7 @@ fn class_edits_use_the_supplied_world_and_leave_unassigned_amounts_alone() {
     assert_eq!((u.unit.mResourceType, u.unit.mResourceAmount), (2, 47));
     assert_eq!((u.complex.mHeight, u.complex.mFlightTime, u.complex.mCloaked), (4.0, 123, 300_000));
     world.units_mut().get_mut(id).unwrap().complex.mHeight = 7.0;
-    UnitEdit::RaiseToCruise(source).apply_in(&mut world, handle).unwrap();
+    UnitEdit::RaiseToCruise(Some(source)).apply_in(&mut world, handle).unwrap();
     assert_eq!(world.units().get(id).unwrap().complex.mHeight, 7.0);
 }
 
@@ -722,8 +738,7 @@ fn remembered_physics_uses_the_dispatch_class_and_requires_a_live_tile() {
     let mut w = crate::World::new();
     let mut class = crate::world::UnitClass::new();
     class.links.mPhysicsModel = Some(crate::units::pm::Kind::Airplane);
-    let active = class.as_handle();
-    w.unit_classes_mut().insert(crate::ids::ClassId::new(1), class);
+    let active = w.unit_classes_mut().insert(crate::ids::ClassId::new(1), class);
     let passive = crate::ids::ClassId::new(2);
     w.unit_classes_mut().insert(passive, crate::world::UnitClass::new());
     let mut u = Box::new(crate::world::Unit::new(true));
@@ -732,21 +747,30 @@ fn remembered_physics_uses_the_dispatch_class_and_requires_a_live_tile() {
     u.physical_model.frame = 6;
     u.unit.mHitPoints = 80;
     let (id, handle) = w.units_mut().insert(u, true);
-    assert_eq!(UnitStep::new(&mut w, handle, false).start_tick(active, TickStart::Armed), Some((6, true)));
+    assert_eq!(UnitStep::new(&mut w, handle, false).start_tick(Some(active), TickStart::Armed), Some((6, true)));
     let u = w.units_mut().get_mut(id).unwrap();
     assert_ne!(u.complex.mLastHitPoints, 80);
     u.complex.mIsDisabled = true;
-    assert_eq!(UnitStep::new(&mut w, handle, false).start_tick(active, TickStart::Armed), None);
-    assert_eq!(UnitStep::new(&mut w, handle, false).start_tick(active, TickStart::RememberHealth), Some((6, true)));
+    assert_eq!(UnitStep::new(&mut w, handle, false).start_tick(Some(active), TickStart::Armed), None);
+    assert_eq!(
+        UnitStep::new(&mut w, handle, false).start_tick(Some(active), TickStart::RememberHealth),
+        Some((6, true))
+    );
     let u = w.units_mut().get_mut(id).unwrap();
     assert_eq!(u.complex.mLastHitPoints, 80);
     u.rts.mTileX = -10000;
     u.unit.mHitPoints = 70;
-    assert_eq!(UnitStep::new(&mut w, handle, false).start_tick(active, TickStart::RememberHealth), Some((6, false)));
+    assert_eq!(
+        UnitStep::new(&mut w, handle, false).start_tick(Some(active), TickStart::RememberHealth),
+        Some((6, false))
+    );
     assert_eq!(w.units().get(id).unwrap().complex.mLastHitPoints, 70);
     w.units_mut().remove(id);
-    assert_eq!(UnitStep::new(&mut w, handle, false).start_tick(active, TickStart::RememberHealth), Some((0, true)));
-    assert_eq!(UnitStep::new(&mut w, handle, false).start_tick(active, TickStart::Armed), Some((0, true)));
+    assert_eq!(
+        UnitStep::new(&mut w, handle, false).start_tick(Some(active), TickStart::RememberHealth),
+        Some((0, true))
+    );
+    assert_eq!(UnitStep::new(&mut w, handle, false).start_tick(Some(active), TickStart::Armed), Some((0, true)));
 }
 
 #[test]
@@ -831,17 +855,17 @@ fn refueling_keeps_flight_stats_independent_of_the_dispatch_class() {
     let mut unit = Box::new(Unit::new(true));
     unit.complex.mFlightTime = 7;
     let (id, handle) = world.units_mut().insert(unit, false);
-    UnitEdit::Refuel(class).apply_in(&mut world, handle).unwrap();
+    UnitEdit::Refuel(Some(class)).apply_in(&mut world, handle).unwrap();
     let unit = world.units_mut().get_mut(id).unwrap();
     assert_eq!((unit.complex.mFlightTime, unit.complex.mAmmunition), (7, 12));
     unit.unit.mStats = StatsHandle::from_u64(stats);
     unit.complex.mAmmunition = 3;
     world.unit_classes_mut().by_handle_mut(class).unwrap().fields.mIsParatrooperBomber = true;
-    UnitEdit::Refuel(class).apply_in(&mut world, handle).unwrap();
+    UnitEdit::Refuel(Some(class)).apply_in(&mut world, handle).unwrap();
     let unit = world.units().get(id).unwrap();
     assert_eq!((unit.complex.mFlightTime, unit.complex.mAmmunition), (80, 3));
     world.upgrade_mut(stats).unwrap().fields.mFlightTime = -1;
-    UnitEdit::Refuel(0).apply_in(&mut world, handle).unwrap();
+    UnitEdit::Refuel(None).apply_in(&mut world, handle).unwrap();
     let unit = world.units().get(id).unwrap();
     assert_eq!((unit.complex.mFlightTime, unit.complex.mAmmunition), (-1, 3));
 }
@@ -943,7 +967,7 @@ fn linked_rot_time_and_class_loadout_use_live_records() {
     for id in [middle, tail] {
         assert_eq!(world.units().get(id).unwrap().complex.mRottingAwayTime, 313);
     }
-    crate::units::step::UnitStep::new(&mut world, unit, false).initialize_loadout(class);
+    crate::units::step::UnitStep::new(&mut world, unit, false).initialize_loadout(Some(class));
     assert_eq!(world.units().get(head).unwrap().complex.mAmmunition, 7);
 }
 
@@ -958,19 +982,19 @@ fn health_restoration_reads_the_units_current_upgrade() {
     record.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     record.unit.mHitPoints = 3;
     let (id, unit) = world.units_mut().insert(record, false);
-    assert!(crate::units::step::UnitStep::for_tick(&mut world, unit).initialize_health(class).is_none());
+    assert!(crate::units::step::UnitStep::for_tick(&mut world, unit).initialize_health(Some(class)).is_none());
     assert_eq!(world.units().get(id).unwrap().unit.mHitPoints, 3);
     let mut stats = crate::world::unit_class_upgrade::UnitClassUpgrade::new(None);
     stats.fields.mMaxHitPoints = 71;
     let stats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
     world.units_mut().get_mut(id).unwrap().unit.mStats = stats;
-    assert!(crate::units::step::UnitStep::for_tick(&mut world, unit).initialize_health(class).is_none());
+    assert!(crate::units::step::UnitStep::for_tick(&mut world, unit).initialize_health(Some(class)).is_none());
     let row = world.units().get(id).unwrap();
     assert_eq!(row.unit.mHitPoints, 71);
     assert_eq!(row.complex.mHealSearchTimer, 4.5);
     assert_ne!(row.complex.mAmmunition, 17);
     world.unit_classes_mut().by_handle_mut(class).unwrap().fields.mAmmunition = 31;
-    crate::units::step::UnitStep::for_tick(&mut world, unit).initialize_loadout(class);
+    crate::units::step::UnitStep::for_tick(&mut world, unit).initialize_loadout(Some(class));
     assert_eq!(world.units().get(id).unwrap().complex.mAmmunition, 31);
 }
 
@@ -1016,16 +1040,14 @@ fn trail_uses_the_class_after_delivery_to_reset_its_delay() {
     };
     world.shared.graphic_effects.replace(vec![Some(row)]);
     let effect = world.shared.graphic_effects.get(0);
-    let class = crate::world::UnitClass::new();
-    let handle = class.as_handle();
-    world.unit_classes_mut().insert(crate::ids::ClassId::new(1), class);
+    let handle = world.unit_classes_mut().insert(crate::ids::ClassId::new(1), crate::world::UnitClass::new());
     let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-    assert!(emit_trail_if_due(&mut world, handle, unit));
+    assert!(emit_trail_if_due(&mut world, Some(handle), unit));
     assert_eq!(world.take_outputs().unwrap().len(), 1);
     world.unit_classes_mut().by_handle_mut(handle).unwrap().links.mTrailEffect = GraphicEffectHandle::from_raw(effect);
-    UnitEdit::ResetTrailFrom(handle).apply_in(&mut world, unit).unwrap();
+    UnitEdit::ResetTrailFrom(Some(handle)).apply_in(&mut world, unit).unwrap();
     assert_eq!(world.units().get(id).unwrap().complex.mTrailEffectTimer, 75);
-    assert!(!emit_trail_if_due(&mut world, handle, unit));
+    assert!(!emit_trail_if_due(&mut world, Some(handle), unit));
     assert!(world.take_outputs().is_none());
 }
 
@@ -1036,14 +1058,12 @@ fn absent_heal_graphic_keeps_the_handle_but_an_unsupported_kind_clears_it() {
     use crate::world::unit_class_fields::GraphicEffectHandle;
     let mut world = crate::World::new();
     let class = crate::ids::ClassId::new(1);
-    let base = crate::world::UnitClass::new();
-    let handle = base.as_handle();
-    world.unit_classes_mut().insert(class, base);
+    let handle = world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
     let mut healer = Box::new(crate::world::Unit::new(true));
     healer.unit.mUnitClass = Some(class);
     healer.complex.mHealEffect.mValue = 42;
     let (key, unit) = world.units_mut().insert(healer, false);
-    UnitStep::for_tick(&mut world, unit).install_heal_effect(0);
+    UnitStep::for_tick(&mut world, unit).install_heal_effect(GoalId::fixture(1));
     assert_eq!(world.units().get(key).unwrap().complex.mHealEffect.mValue, 42);
     world.shared.graphic_effects.replace(vec![Some(EffectRow {
         fields: ee_data::tables::EeDataGraphicEffectFields { mKind: 0x11, ..Default::default() },
@@ -1052,7 +1072,7 @@ fn absent_heal_graphic_keeps_the_handle_but_an_unsupported_kind_clears_it() {
     })]);
     let effect = world.shared.graphic_effects.get(0);
     world.unit_classes_mut().by_handle_mut(handle).unwrap().links.mHealEffect = GraphicEffectHandle::from_raw(effect);
-    UnitStep::for_tick(&mut world, unit).install_heal_effect(0);
+    UnitStep::for_tick(&mut world, unit).install_heal_effect(GoalId::fixture(1));
     assert_eq!(world.units().get(key).unwrap().complex.mHealEffect.mValue, 0);
 }
 

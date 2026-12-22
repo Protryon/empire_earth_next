@@ -1,11 +1,12 @@
 use super::*;
+use crate::ids::GoalId;
 use crate::units::uc_mock::Mock;
 
 #[test]
 fn a_simple_unit_is_created_on_its_tile_and_queued() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().allocating(70);
-    let made = create_at_point(&mut h, 1, 50, [3.5, 4.5, 0.0], 3, 4, 9, 0.0, sim_world);
+    let made = create_at_point(&mut h, Some(UnitClassHandle::fixture(1)), 50, [3.5, 4.5, 0.0], 3, 4, 9, 0.0, sim_world);
     assert_eq!(made, 70);
     assert_eq!(h.creation_reads, [(0, 1)]);
     assert_eq!(h.allocations, [(1, 50, Placement::Tile { tile: [3, 4], initialize: true })]);
@@ -19,7 +20,7 @@ fn a_simple_unit_is_created_on_its_tile_and_queued() {
 fn pending_simple_load_without_a_map_leaves_health_and_resources_to_the_archive() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().allocating(70);
-    create_at_point(&mut h, 1, 50, [0.; 3], -10000, -10000, 0, 0.0, sim_world);
+    create_at_point(&mut h, Some(UnitClassHandle::fixture(1)), 50, [0.; 3], -10000, -10000, 0, 0.0, sim_world);
     assert_eq!(h.allocations, [(1, 50, Placement::Tile { tile: [-10000, -10000], initialize: false })]);
     assert_eq!(
         h.notices,
@@ -34,7 +35,7 @@ fn a_complex_unit_is_grounded_turned_and_levelled_on_the_map() {
     h.grounded = Some([3.5, 4.5, 2.25]);
     h.projected = Some([3.5, 4.5, 2.]);
     h.leveled = Some(2.5);
-    let made = create_at_point(&mut h, 1, 50, [3.5, 4.5, 0.0], 3, 4, 9, 1.0, sim_world);
+    let made = create_at_point(&mut h, Some(UnitClassHandle::fixture(1)), 50, [3.5, 4.5, 0.0], 3, 4, 9, 1.0, sim_world);
     assert_eq!(made, 80);
     assert_eq!(h.ground_calls, [(1, [3.5, 4.5, 2.])]);
     assert_eq!(h.pitch_maps, [9]);
@@ -52,10 +53,10 @@ fn placement_reads_the_current_class_and_only_reorients_tile_creations() {
     let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     world.units_mut().get_mut(id).unwrap().complex.mPlanetID = 9;
     let orientation = GeOrientation { yaw: 1.5, pitch: 0.25, roll: -0.5 };
-    settle_complex(&mut world, class, unit, Some(orientation));
+    settle_complex(&mut world, Some(class), unit, Some(orientation));
     assert_eq!(world.units().get(id).unwrap().complex.mPlanetID, 9);
     world.unit_classes_mut().by_handle_mut(class).unwrap().fields.mDomains = MOVEMENT_AIR as u8;
-    settle_complex(&mut world, class, unit, None);
+    settle_complex(&mut world, Some(class), unit, None);
     let placed = &world.units().get(id).unwrap().complex;
     assert_eq!(placed.mPlanetID, 1);
     assert_eq!(placed.mOrientation, orientation);
@@ -65,7 +66,7 @@ fn placement_reads_the_current_class_and_only_reorients_tile_creations() {
 fn base_create_unit_faces_pi_and_lists_the_shot() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().complex(1).allocating(80).unit_type(UNIT_TYPE_AIRPORT).domains(1);
-    let made = base_create_unit(&mut h, 1, 3, 4, 2, false, 0, sim_world);
+    let made = base_create_unit(&mut h, Some(UnitClassHandle::fixture(1)), 3, 4, 2, false, 0, sim_world);
     assert_eq!(made, 80);
     assert_eq!(h.projections[0][..2], [3.5, 4.5]);
     assert_eq!(h.orientation(80).yaw, YAW_PI);
@@ -96,7 +97,7 @@ fn base_create_unit_at_floors_the_point_and_keeps_the_foundation_unloaded() {
     m[0][3] = -0.5;
     m[1][3] = 7.25;
     let mut h = Mock::default().complex(0).allocating(70);
-    base_create_unit_at(&mut h, 1, m, 2, true, 0, sim_world);
+    base_create_unit_at(&mut h, Some(UnitClassHandle::fixture(1)), m, 2, true, 0, sim_world);
     assert_eq!(h.allocations[0].2, Placement::Tile { tile: [-1, 7], initialize: true });
     assert!(!h.notices.iter().any(|e| matches!(
         e,
@@ -123,7 +124,7 @@ fn replant_farm_plants_the_eight_plots_around_the_unit() {
 
 #[test]
 fn preview_counts_the_plots_the_granary_can_plant() {
-    let plot = FarmPlot { kind: 42, class: 0, center: [10, 20], size: 2, owner: 1, technology: 0 };
+    let plot = FarmPlot { kind: 42, class: None, center: [10, 20], size: 2, owner: 1, technology: 0 };
     let all = |_, _| true;
     let mut tested = Vec::new();
     assert_eq!(
@@ -146,7 +147,7 @@ fn preview_counts_the_plots_the_granary_can_plant() {
 #[test]
 fn preview_skips_occupancy_checks_for_any_partly_unexplored_plot() {
     for kind in [42, UNIT_TYPE_ROBOTIC_FARM] {
-        let plot = FarmPlot { kind, class: 0, center: [10, 20], size: 2, owner: 1, technology: 0 };
+        let plot = FarmPlot { kind, class: None, center: [10, 20], size: 2, owner: 1, technology: 0 };
         let count = plot.count_available(
             |x, y| (x, y) != (13, 23),
             |at| {
@@ -161,7 +162,7 @@ fn preview_skips_occupancy_checks_for_any_partly_unexplored_plot() {
 
 #[test]
 fn size_five_replant_preserves_the_double_offset_and_original_piece_indices() {
-    let plot = FarmPlot { kind: 42, class: 0, center: [10, 20], size: 5, owner: 0, technology: 0 };
+    let plot = FarmPlot { kind: 42, class: None, center: [10, 20], size: 5, owner: 0, technology: 0 };
     assert_eq!(
         plot.positions().collect::<Vec<_>>(),
         [
@@ -202,7 +203,13 @@ fn a_wall_farm_turns_its_pieces() {
 fn remains_rise_to_a_minimum_height() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock { placement: true, ..Default::default() };
-    let site = RemainsSite { class: 40, transform: GeTransformation::IDENTITY, tile: [0, 0], size: 1, human: true };
+    let site = RemainsSite {
+        class: UnitClassHandle::fixture(40),
+        transform: GeTransformation::IDENTITY,
+        tile: [0, 0],
+        size: 1,
+        human: true,
+    };
     let (request, mut transform) = site.placement(2);
     assert!(h.find_placement(&request, &mut transform.m, sim_world));
     spawn_placed_remains(&mut h, request, transform, sim_world);
@@ -217,14 +224,14 @@ fn remains_rise_to_a_minimum_height() {
 fn a_shot_is_created_where_the_launch_puts_it_and_armed() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().with_tile(1).allocating(90).with_complex(91);
-    h.projectile = 30;
-    h.attack_goal = 92;
+    h.projectile = Some(UnitClassHandle::fixture(30));
+    h.attack_goal = Some(GoalId::fixture(92));
     h.creation.creation_effect = 1;
     h.velocity = 2.5;
-    launch_shot(&mut h, 1, 2, 60, [5.0, 6.0, 0.0], 0, sim_world);
+    launch_shot(&mut h, Some(UnitClassHandle::fixture(1)), 2, 60, [5.0, 6.0, 0.0], 0, sim_world);
     assert_eq!(h.launch_tags, [TAG_CBLS]);
     assert!(h.notices.contains(&CreationEvent::Attach { unit: 90, effect: 1, keep: false }));
-    assert_eq!(h.assigned, [(91, 92)]);
+    assert_eq!(h.assigned, [(91, GoalId::fixture(92))]);
     assert!(h.edits.iter().any(|(_, _, e)| matches!(e, UnitEdit::Velocity(2.5))));
     assert!(h.edits[..h.launches[0].0]
         .iter()
@@ -239,12 +246,12 @@ fn a_carried_cargo_is_launched_instead_of_a_new_shot() {
     let mut h = Mock::default().with_complex(77);
     h.class_by_unit.insert(77, 33);
     h.velocity = 2.5;
-    launch_shot(&mut h, 1, 2, 0, [5.0, 6.0, 0.0], 77, sim_world);
+    launch_shot(&mut h, Some(UnitClassHandle::fixture(1)), 2, 0, [5.0, 6.0, 0.0], 77, sim_world);
     assert!(!h.projections_to_tile.is_empty());
     assert!(h.spawn_tiles.is_empty());
     assert_eq!(h.launches[0].1, 33);
     assert_eq!(h.attacks.len(), 1);
-    assert_eq!(h.assigned, [(77, 77)]);
+    assert_eq!(h.assigned, [(77, GoalId::fixture(77))]);
     assert_eq!(h.owners, [(77, 2)]);
 }
 
@@ -253,7 +260,7 @@ fn without_a_turret_part_the_turret_launch_is_a_plain_shot() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().with_tile(1);
     h.velocity = 2.5;
-    launch_from_turret(&mut h, 1, 2, 0, [1.0, 2.0, 0.0], sim_world);
+    launch_from_turret(&mut h, Some(UnitClassHandle::fixture(1)), 2, 0, [1.0, 2.0, 0.0], sim_world);
     assert_eq!(h.tag_reads, [2]);
     assert_eq!(h.launch_tags, [TAG_CBLS]);
 }
@@ -264,7 +271,7 @@ fn the_turret_launch_fires_from_the_part() {
     let mut h = Mock::default().allocating(90);
     h.turret = Some(2);
     h.velocity = 2.5;
-    launch_from_turret(&mut h, 1, 2, 0, [1.0, 2.0, 0.0], sim_world);
+    launch_from_turret(&mut h, Some(UnitClassHandle::fixture(1)), 2, 0, [1.0, 2.0, 0.0], sim_world);
     assert_eq!(h.spawn_points[0].1, 2);
     assert_eq!(h.turret_reads, [2]);
     assert_eq!(h.launch_tags, [TAG_CBLT]);
@@ -278,7 +285,7 @@ fn a_dying_unit_spawns_plays_and_stops() {
     let mut h = Mock { sound_params: [0.5, 0.25, 1.], ..Default::default() };
     h.death_audio = 7;
     h.creation.death_effect = 8;
-    unit_died(&mut h, 1, 2, sim_world);
+    unit_died(&mut h, Some(UnitClassHandle::fixture(1)), 2, sim_world);
     assert_eq!(h.death_calls, [(1, 2)]);
     assert!(h.notices.contains(&CreationEvent::Attach { unit: 2, effect: 8, keep: false }));
     assert_eq!(h.sounds_played, [(7, [0.5, 0.25, 1.])]);
@@ -293,7 +300,7 @@ fn an_icbm_dies_silently() {
     h.wall = true;
     h.death_audio = 7;
     h.creation.death_effect = 8;
-    unit_died(&mut h, 1, 2, sim_world);
+    unit_died(&mut h, Some(UnitClassHandle::fixture(1)), 2, sim_world);
     assert!(h.sounds_played.is_empty() && h.notices.is_empty());
     assert!(h.animations.is_empty());
 }
@@ -305,17 +312,18 @@ fn a_safe_location_is_sought_by_computer_players_only() {
     find_safe_location(&mut h, 2, sim_world);
     assert!(h.start_actions.is_empty() && h.path_drops.is_empty());
     let mut h = Mock { computer: true, ..Default::default() };
-    h.new_goal_2d = 44;
+    h.new_goal_2d = Some(GoalId::fixture(44));
     h.escape = Some([1.0, 2.0]);
     find_safe_location(&mut h, 2, sim_world);
     assert_eq!(h.start_actions[0].1, ACTION_PREPARE_TO_MOVE);
-    assert_eq!(h.assigned, [(2, 44)]);
+    assert_eq!(h.assigned, [(2, GoalId::fixture(44))]);
 }
 
 #[test]
 fn a_goalless_unit_walks_to_its_tile_centre() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().with_coords(4, 5).at_height(1.5);
+    h.forced_move = Some(GoalId::fixture(5));
     move_to_tile_centre(&mut h, 2, sim_world);
     assert_eq!(h.locations_3d[0], [4.5, 5.5, 1.5]);
     h.flying = Some(10.0);
@@ -326,7 +334,7 @@ fn a_goalless_unit_walks_to_its_tile_centre() {
 #[test]
 fn a_unit_with_a_goal_steps_toward_its_tile_centre() {
     let sim_world = &mut crate::World::new();
-    let mut h = Mock::default().with_goal(3).with_coords(4, 5).with_physical([4.5, 4.0, 0.0]);
+    let mut h = Mock::default().with_goal(Some(GoalId::fixture(3))).with_coords(4, 5).with_physical([4.5, 4.0, 0.0]);
     move_to_tile_centre(&mut h, 2, sim_world);
     assert_eq!(h.orientation(2).yaw, 0.0);
     assert_eq!(h.tile_updates, [(2, 1, [4.5, 6.25, 0.0])]);
@@ -336,17 +344,17 @@ fn a_unit_with_a_goal_steps_toward_its_tile_centre() {
 fn a_created_unit_is_set_up_in_order() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
-    base_unit_created(&mut h, 1, 2, sim_world);
+    base_unit_created(&mut h, Some(UnitClassHandle::fixture(1)), 2, sim_world);
     assert_eq!(h.restored, [2]);
     assert_eq!(h.class_actions, [(1, 2, 0, 4)]);
     assert_eq!(h.start_actions[0].1, ACTION_IDLE);
     assert_eq!(
         h.edits,
         [
-            (0, 2, UnitEdit::HealDelayFrom(1)),
+            (0, 2, UnitEdit::HealDelayFrom(Some(UnitClassHandle::fixture(1)))),
             (0, 2, UnitEdit::RememberMaxHitPoints),
             (0, 2, UnitEdit::Velocity(0.)),
-            (0, 2, UnitEdit::LoadoutFrom(1))
+            (0, 2, UnitEdit::LoadoutFrom(Some(UnitClassHandle::fixture(1))))
         ]
     );
 }
@@ -402,9 +410,9 @@ fn counting_an_unlisted_unit_publishes_it_in_the_same_world() {
     let class = w.unit_classes_mut().insert(crate::ids::ClassId::new(2), crate::world::UnitClass::new());
     let (id, unit) = w.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
     w.units_mut().get_mut(id).unwrap().rts.mUnitID = u32::MAX;
-    assert!(Publication::Count { unlisted: None }.publish(&mut w, class).is_none());
+    assert!(Publication::Count { unlisted: None }.publish(&mut w, Some(class)).is_none());
     assert!(!w.units().get(id).unwrap().rts.mInUnitStore);
-    assert!(Publication::Count { unlisted: Some(unit) }.publish(&mut w, class).is_none());
+    assert!(Publication::Count { unlisted: Some(unit) }.publish(&mut w, Some(class)).is_none());
     assert!(w.units().get(id).unwrap().rts.mInUnitStore);
     assert_eq!(w.unit_classes().by_handle(class).unwrap().fields.mNumUnits, 2);
     assert_eq!(w.unit_store.unlisted_objects(), [unit]);
@@ -432,14 +440,14 @@ fn remains_resolve_the_original_class_size_and_live_players_kind() {
     u.rts.mTileY = 5;
     u.physical_model.location.m[0][3] = 3.75;
     let (_, unit) = w.units_mut().insert(u, true);
-    let query = crate::units::unit_queries::UnitQueries { class: handle, unit };
+    let query = crate::units::unit_queries::UnitQueries { class: Some(handle), unit };
     assert!(query.resolve(&w).dispatch().unwrap().remains().is_none());
     let other = w.unit_classes_mut().insert(target, UnitClass::new());
     let site = query.resolve(&w).dispatch().unwrap().remains().unwrap();
     assert_eq!((site.class, site.tile, site.size), (other, [-1, 5], 3));
     assert_eq!(site.transform.m[0][3], 3.75);
     assert!(site.human);
-    let no_unit = crate::units::unit_queries::UnitQueries { class: handle, unit: 0 };
+    let no_unit = crate::units::unit_queries::UnitQueries { class: Some(handle), unit: 0 };
     let missing = no_unit.resolve(&w).dispatch().unwrap().remains().unwrap();
     assert!(!missing.human);
     assert_eq!(missing.tile, [0; 2]);
@@ -497,8 +505,8 @@ fn shot_resolves_launcher_projectile_and_source_separately_then_rechecks_special
     assert_eq!(UnitStep::new(&mut world, handle, false).inherit_motion(created), created);
     let launched = &world.units().get(shot_id).unwrap().complex;
     assert_eq!((launched.mVelocity, launched.mHeight), (0.625, 3.));
-    let shot = UnitStep::new(&mut world, handle, false).shot(class);
-    assert_eq!(shot.projectile, projectile);
+    let shot = UnitStep::new(&mut world, handle, false).shot(Some(class));
+    assert_eq!(shot.projectile, Some(projectile));
     assert_eq!(shot.unit_type, UNIT_TYPE_SP15_CAPITAL_SHIP);
     assert!(shot.has_special && shot.bomb && shot.building && !shot.special);
     assert_eq!((shot.scale, shot.tag, shot.location.m[1][3]), (0.75, 3, 3.25));
@@ -512,7 +520,7 @@ fn shot_resolves_launcher_projectile_and_source_separately_then_rechecks_special
     assert_eq!(UnitStep::new(&mut world, handle, false).special_shot(false), SpecialShot::Special);
     assert_eq!(
         UnitStep::new(&mut world, handle, false).special_shot(true),
-        SpecialShot::Flaming { class: fallback, player: 4 }
+        SpecialShot::Flaming { class: Some(fallback), player: 4 }
     );
     let power = crate::tech_consts::EECivPowerID::kCivPowerFlamingArrows as i32;
     let index = (power - crate::tech::civ::POWER_FIRST) as usize;
@@ -521,7 +529,7 @@ fn shot_resolves_launcher_projectile_and_source_separately_then_rechecks_special
         crate::tech::civ::EeTechCivPower { mID: power, mUnitType: 5, ..Default::default() };
     assert_eq!(
         UnitStep::new(&mut world, handle, false).special_shot(true),
-        SpecialShot::Flaming { class: projectile, player: 4 }
+        SpecialShot::Flaming { class: Some(projectile), player: 4 }
     );
 }
 
@@ -540,7 +548,7 @@ fn buffered_launches_never_retry_tile_selection_or_clear_a_new_special_attack() 
     source.complex.mIsSpecialAttack = true;
     let (key, unit) = world.units_mut().insert(source, true);
     let mut pass = ShotPass {
-        source: UnitQueries { unit, class: 0 },
+        source: UnitQueries { unit, class: None },
         target: 0,
         cargo: 0,
         launch: GeTransformation::IDENTITY,
@@ -558,7 +566,7 @@ fn buffered_launches_never_retry_tile_selection_or_clear_a_new_special_attack() 
     };
     assert!(!world.units().get(key).unwrap().complex.mIsSpecialAttack);
     world.units_mut().get_mut(key).unwrap().complex.mIsSpecialAttack = true;
-    assert!(matches!(pass.advance(&mut world, next), ShotCall::Spawn(0, 0)));
+    assert!(matches!(pass.advance(&mut world, next), ShotCall::Spawn(None, 0)));
     assert!(world.units().get(key).unwrap().complex.mIsSpecialAttack);
     assert!(world.has_outputs());
 }
@@ -571,14 +579,14 @@ fn a_death_effect_can_replace_the_sound_without_restarting_the_effect() {
     class.links.mDeathEffect = GraphicEffectHandle::from_raw(41);
     let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(2), class);
     let (key, unit) = world.units_mut().insert(Box::new(Unit::new(true)), true);
-    assert!(matches!(DeathMedia::read(&world, class, unit, false), DeathMedia::Effect(41)));
+    assert!(matches!(DeathMedia::read(&world, Some(class), unit, false), DeathMedia::Effect(41)));
     let mut stats = crate::world::UnitClassUpgrade::new(None);
     stats.links.mDeathSound = crate::world::unit_class_fields::SoundObjectHandle::from_raw(55);
     let handle = world.register_upgrade(stats);
     world.units_mut().get_mut(key).unwrap().unit.mStats = crate::ids::StatsHandle::from_u64(handle);
-    assert!(matches!(DeathMedia::read(&world,class,unit,true),DeathMedia::Sound(cue,_) if cue.handle==55));
+    assert!(matches!(DeathMedia::read(&world,Some(class),unit,true),DeathMedia::Sound(cue,_) if cue.handle==55));
     world.units_mut().get_mut(key).unwrap().unit.mStats = Default::default();
-    assert!(matches!(DeathMedia::read(&world, class, unit, true), DeathMedia::Done));
+    assert!(matches!(DeathMedia::read(&world, Some(class), unit, true), DeathMedia::Done));
 }
 
 #[test]
@@ -605,7 +613,7 @@ fn immediate_death_uses_the_installed_gaia_seat_only_for_active_matches() {
     dying.rts.mPlayer = PlayerId::new(1);
     dying.unit.mUnitClass = Some(ClassId::new(2));
     let (id, unit) = world.units_mut().insert(dying, true);
-    let query = crate::units::unit_queries::UnitQueries { class, unit };
+    let query = crate::units::unit_queries::UnitQueries { class: Some(class), unit };
     let mut gaia = Box::new(Player::new());
     gaia.rts.mPlayerID = 0;
     world.set_player(PlayerId::new(0).unwrap(), gaia);
@@ -638,7 +646,7 @@ fn death_spawn_takes_the_containers_position_but_the_dying_units_owner() {
     unit.unit.mUnitClass = Some(ClassId::new(2));
     unit.complex.mContainer = Some(carrier);
     let (_, u) = world.units_mut().insert(unit, true);
-    let query = crate::units::unit_queries::UnitQueries { class, unit: u };
+    let query = crate::units::unit_queries::UnitQueries { class: Some(class), unit: u };
     assert!(query.resolve(&world).dispatch().unwrap().spawn().is_none());
     let target = world.unit_classes_mut().insert(ClassId::new(3), UnitClass::new());
     let (record, source_class) = crate::units::rec::unit_and_class_in(&world, u).unwrap();
@@ -667,9 +675,9 @@ fn pending_and_placement_own_distinct_holders_in_the_creation_world() {
     let mut record = crate::world::UnitClass::new();
     record.links.mAttachedEffect = crate::world::unit_class_fields::GraphicEffectHandle::from_raw(55);
     let class = w.unit_classes_mut().insert(crate::ids::ClassId::new(2), record);
-    assert!(Publication::Pending { player, unit }.publish(&mut w, class).is_none());
+    assert!(Publication::Pending { player, unit }.publish(&mut w, Some(class)).is_none());
     assert!(Publication::Place { player, unit: second, creator: 0, complex: second, foundation: false, keep: true }
-        .publish(&mut w, class)
+        .publish(&mut w, Some(class))
         .is_none());
     assert_eq!(w.unit_classes().by_handle(class).unwrap().fields.mNumUnits, 1);
     use crate::world::{
@@ -696,7 +704,7 @@ fn pending_and_placement_own_distinct_holders_in_the_creation_world() {
     let (_, third) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let Airport { unit, keep, foundation, player: slot, plan } =
         Publication::Place { player, unit: third, creator: 0, complex: third, foundation: true, keep: false }
-            .publish(&mut w, class)
+            .publish(&mut w, Some(class))
             .unwrap();
     assert_eq!(
         (unit, keep, foundation, slot),
@@ -718,7 +726,7 @@ fn farm_plan_reads_the_requested_slot_and_signed_plot_position() {
     plot.rts.mTileY = 7;
     let (_, unit) = world.units_mut().insert(plot, true);
     let p = FarmPlot::read(&world, (unit, 0), 42).unwrap();
-    assert_eq!((p.kind, p.class, p.center, p.size, p.owner, p.technology), (42, handle, [-3, 7], 5, 0, 98));
+    assert_eq!((p.kind, p.class, p.center, p.size, p.owner, p.technology), (42, Some(handle), [-3, 7], 5, 0, 98));
     assert!(FarmPlot::read(&world, (unit, 0), 43).is_none());
 }
 
@@ -726,11 +734,11 @@ fn farm_plan_reads_the_requested_slot_and_signed_plot_position() {
 fn tile_creation_projects_only_units_that_need_a_transform() {
     let sim_world = &mut crate::World::new();
     let mut simple = Mock::default().allocating(79);
-    base_create_unit(&mut simple, 1, 2, 3, 2, false, 0, sim_world);
+    base_create_unit(&mut simple, Some(UnitClassHandle::fixture(1)), 2, 3, 2, false, 0, sim_world);
     assert!(simple.projections.is_empty());
     let mut path = Mock::default().allocating(80).unit_type(UNIT_TYPE_PATH_POINT);
     path.projected = Some([2.5, 3.5, 6.25]);
-    base_create_unit(&mut path, 1, 2, 3, 2, false, 0, sim_world);
+    base_create_unit(&mut path, Some(UnitClassHandle::fixture(1)), 2, 3, 2, false, 0, sim_world);
     assert_eq!(path.projections, [[2.5, 3.5, 0.]]);
     assert_eq!(path.levels, [6.25]);
 }
@@ -754,13 +762,14 @@ fn a_weapon_on_a_part_binds_the_complex_owner_before_inheriting_motion() {
     let mut body = Box::new(Unit::new(true));
     body.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     body.unit.mStats = StatsHandle::from_u64(w.register_upgrade(UnitClassUpgrade::new(Some(class_id))));
+    w.units_mut().name(&mut body);
     crate::units::goals::grow_unit_goal_queues(&mut body, 1);
     let (id, complex) = w.units_mut().insert(body, false);
     let mut part = Box::new(Unit::new(false));
     part.unit.mComplexUnit = Some(id);
     let (_, shot) = w.units_mut().insert(part, false);
     let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(w));
-    let weapon = Projectile::Weapon { class, target };
+    let weapon = Projectile::Weapon { class: Some(class), target };
     assert_eq!(owner.update(|sim_world| weapon.arm(owner, source, shot, [1., 2., 0.], sim_world)), complex);
     owner.inspect(|world| {
         let c = &world.units().get(id).unwrap().complex;
@@ -769,7 +778,7 @@ fn a_weapon_on_a_part_binds_the_complex_owner_before_inheriting_motion() {
         assert_eq!((c.mVelocity, c.mHeight), (0.625, 3.));
         assert_eq!(world.units().holders(launcher), Some(2));
         assert_eq!(world.units().holders(target_id), Some(2));
-        let goal = c.mActiveGoal.unwrap().to_raw();
+        let goal = c.mActiveGoal.unwrap();
         let Some(GoalKind::AttackUnit(a)) = world.goals().kind_state(goal) else { panic!("missing attack") };
         assert_eq!((a.attacker, a.target), (complex, target));
     });
@@ -787,6 +796,7 @@ fn death_spawn_reserves_its_ground_order_before_the_previous_owner_retires() {
     body.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     body.unit.mUnitClass = Some(crate::ids::ClassId::new(3));
     body.complex.mOwner = Some(previous);
+    w.units_mut().name(&mut body);
     crate::units::goals::grow_unit_goal_queues(&mut body, 1);
     let (id, shot) = w.units_mut().insert(body, false);
     let point = [1., 2., 0.3];
@@ -810,7 +820,7 @@ fn death_spawn_reserves_its_ground_order_before_the_previous_owner_retires() {
     assert_eq!(c.mOwner, Some(launcher));
     assert_eq!(w.units().holders(launcher), Some(2));
     assert_eq!(c.mProjectileStart, Ge3DPoint::new(1., 2., 0.3));
-    assert_eq!(c.mActiveGoal.unwrap().to_raw(), goal);
+    assert_eq!(c.mActiveGoal.unwrap(), goal);
 }
 
 #[test]
@@ -829,7 +839,7 @@ fn bomber_transfer_keeps_projectile_but_refreshes_effect_and_recipient() {
     let mut actor = Box::new(Unit::new(true));
     actor.unit.mUnitClass = Some(bomber);
     let (_, unit) = world.units_mut().insert(actor, false);
-    let source = UnitQueries { unit, class };
+    let source = UnitQueries { unit, class: Some(class) };
     let (id, shot) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
     let mut t = GeTransformation::IDENTITY;
@@ -839,7 +849,7 @@ fn bomber_transfer_keeps_projectile_but_refreshes_effect_and_recipient() {
     else {
         panic!("expected passenger handoff")
     };
-    assert_eq!((recipient, retained), (shot, projectile));
+    assert_eq!((recipient, retained), (shot, Some(projectile)));
     assert_ne!(world.units().get(id).unwrap().physical_model.location.m[0][3], 37.5);
 
     let links = &mut world.unit_classes_mut().by_handle_mut(class).unwrap().links;
@@ -852,7 +862,7 @@ fn bomber_transfer_keeps_projectile_but_refreshes_effect_and_recipient() {
     else {
         panic!("second passenger handoff")
     };
-    assert_eq!((actual, effect), (projectile, 9));
+    assert_eq!((actual, effect), (Some(projectile), 9));
     assert_eq!(world.units().get(new).unwrap().physical_model.location.m, t.m);
     assert_ne!(world.units().get(id).unwrap().physical_model.location.m[0][3], 37.5);
 }

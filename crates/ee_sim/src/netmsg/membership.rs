@@ -312,7 +312,7 @@ mod tests {
         let slot = PlayerId::new(1).unwrap();
         let mut p = Box::new(Player::new());
         p.rts.mSlot = 4;
-        let player = p.as_handle();
+        let player = w.name_player(&mut p);
         w.set_player(slot, p);
         let id = SavedUnitId::from_parts(slot, 9).raw();
         let kind = t::ADD_UNIT_TO_SELECTED_GROUP;

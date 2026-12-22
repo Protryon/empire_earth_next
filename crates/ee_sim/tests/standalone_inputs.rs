@@ -46,7 +46,14 @@ struct Session {
 
 impl Session {
     fn new() -> Self {
+        Self::after(0)
+    }
+
+    /// Two worlds number their records alike, so the second of two leaves out the first serials: a handle of one is
+    /// then foreign to the other.
+    fn after(serial: u32) -> Self {
         let mut world = World::new();
+        world.skip_handles(serial);
         let mut player = Box::new(Player::new());
         player.rts.mPlayerID = 1;
         player.rts.mSlot = 1;
@@ -810,10 +817,14 @@ fn server_replays_ground_attack_and_build_with_a_registered_citizen() {
 }
 
 fn land_session() -> (Session, u64) {
+    land_session_after(0)
+}
+
+fn land_session_after(serial: u32) -> (Session, u64) {
     use ee_sim::app::storm::{StormContinent, StormSector, StormTerrain};
     use ee_sim::app::{active::StepList, active_ffi::active_set_list_in};
     use ee_sim::astar::continent_grid::TilePoint;
-    let session = Session::new();
+    let session = Session::after(serial);
     let store = &session.store;
     store.update(|world| {
         world.set_standalone_rate(2, 1.);
@@ -950,7 +961,7 @@ fn standalone_ticks_complete_a_queued_land_route_and_release_the_walker() {
 fn standalone_land_checkpoint_rebinds_queued_and_delivered_routes() {
     use ee_sim::astar::pm::{call, land, PathCall, PathReply};
     let (a, first) = land_session();
-    let (b, second) = land_session();
+    let (b, second) = land_session_after(9);
     assert_ne!(first, second);
     queue_land(&a.store, first);
     let pending = a.store.inspect(land::checkpoint).unwrap();
@@ -990,8 +1001,8 @@ fn standalone_land_checkpoint_rebinds_queued_and_delivered_routes() {
 fn surface_ship_search_restores_its_water_modifier_and_releases_both_holders() {
     use ee_sim::astar::pm::{call, land, PathCall, PathReply};
     use ee_sim::units::group::EE_MOVEMENT_SEA;
-    let ship = || {
-        let (session, handle) = land_session();
+    let ship = |serial| {
+        let (session, handle) = land_session_after(serial);
         session.store.update(|world| {
             let map = world.map_mut().unwrap();
             map.init_unit_regions(8, 8);
@@ -1009,8 +1020,8 @@ fn surface_ship_search_restores_its_water_modifier_and_releases_both_holders() {
         });
         (session, handle)
     };
-    let (source, first) = ship();
-    let (target, second) = ship();
+    let (source, first) = ship(0);
+    let (target, second) = ship(9);
     assert_ne!(first, second);
     let holders = |store: &WorldStore, unit| store.inspect(|w| w.units().get_by_handle(unit).unwrap().reference_count);
     let before = holders(&target.store, second);
@@ -1040,7 +1051,7 @@ fn surface_ship_search_restores_its_water_modifier_and_releases_both_holders() {
     }
     let delivered = source.store.inspect(land::checkpoint).unwrap();
     assert_eq!(target.store.inspect(land::checkpoint).unwrap(), delivered);
-    let (resumed, third) = ship();
+    let (resumed, third) = ship(9);
     resumed.store.update(|world| land::restore(world, &delivered)).unwrap();
     assert_eq!(resumed.store.inspect(land::checkpoint).unwrap(), delivered);
     assert_eq!(holders(&resumed.store, third), before);
@@ -1104,7 +1115,7 @@ fn mixed_graph_and_land_routes_resume_under_separate_budgets() {
         request::{take_completed, EePathAsgFlags},
     };
     let (a, first) = land_session();
-    let (b, second) = land_session();
+    let (b, second) = land_session_after(9);
     a.store.update(|world| world.storms.install_manager(1));
     let schedule = StormSchedule::default();
     assert_eq!(schedule.checkpoint(&a.store, 1).unwrap(), schedule.checkpoint_with_routes(&a.store, 1, &[]).unwrap());

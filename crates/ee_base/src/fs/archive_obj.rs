@@ -2,7 +2,7 @@
 //! files, `archive.rs`) opened and read, its members found and decompressed, built from a directory walk or a
 //! list of files, extracted.
 
-use crate::ustring::UString;
+use crate::ustring::ByteText;
 use std::ffi::CStr;
 use std::io::Write as _;
 
@@ -13,6 +13,7 @@ use crate::fs::error::{Error, Result};
 use crate::fs::file::{FsFile, FsWrite};
 use crate::fs::memfile::MemoryBuffer;
 use crate::fs::spec::*;
+use crate::plat_core::utf8;
 
 const FILE: &CStr = c"C:\\EEX\\Low-Level Engine\\File System\\FSArchive.cpp";
 
@@ -54,36 +55,9 @@ impl FsWrite for SpecFile<'_> {
     }
 }
 
-/// A local `UString`, freed on drop.
-struct Local(crate::ustring::UString);
-
-impl Local {
-    fn capacity(capacity: u32) -> Local {
-        Local(crate::ustring::UString::with_capacity(capacity))
-    }
-    fn concat(a: &UString, b: &UString) -> Local {
-        let mut buf = Vec::with_capacity(a.bytes().len() + b.bytes().len());
-        buf.extend_from_slice(a.bytes());
-        buf.extend_from_slice(b.bytes());
-        Local(crate::ustring::UString::from_bytes(&buf))
-    }
-    fn concat_bytes(a: &UString, b: &[u8]) -> Local {
-        let mut buf = Vec::with_capacity(a.bytes().len() + b.len());
-        buf.extend_from_slice(a.bytes());
-        buf.extend_from_slice(b);
-        Local(crate::ustring::UString::from_bytes(&buf))
-    }
-    fn copy_of(a: &UString) -> Local {
-        Local(crate::ustring::UString::from_bytes(a.bytes()))
-    }
-    fn text(text: &[u8]) -> Local {
-        Local(crate::ustring::UString::from_bytes(text))
-    }
-}
-
 /// The startup strings `FSFileSpec`'s constructors read.
 #[derive(Clone, Copy)]
-struct Startup<'a>(&'a UString, &'a UString);
+struct Startup<'a>(&'a [u8], &'a [u8]);
 
 impl Startup<'_> {
     /// `FSFileSpec()`
@@ -93,11 +67,11 @@ impl Startup<'_> {
         s.0.init(self.0, self.1);
         s
     }
-    /// `FSFileSpec(const UString&)`
-    fn spec_of(self, path: &Local) -> TempSpec {
+    /// The spec of a full path.
+    fn spec_of(self, path: &[u8]) -> TempSpec {
         let mut s = TempSpec::new();
         s.0.basic_init();
-        s.0.init_path(&path.0, self.0, self.1);
+        s.0.init_path(path, self.0, self.1);
         s
     }
 }
@@ -138,17 +112,15 @@ fn compressed_length(file: &FileSpec, level: u32) -> u32 {
     length
 }
 
-/// `ComputeFATFilename`: the file's path relative to the root, into `out` (`Copy` without a resize).
-fn fat_name(root: &FileSpec, file: &FileSpec, out: &mut UString) {
-    let root_path = Local::concat(&root.volume, &root.directory);
-    let name = Local::concat(&file.volume, &file.directory);
-    let name = Local::concat(&name.0, &file.file);
-    let mut offset = find(name.0.bytes(), root_path.0.bytes(), 0);
+/// `ComputeFATFilename`: the file's path relative to the root.
+fn fat_name(root: &FileSpec, file: &FileSpec) -> ByteText {
+    let root_path = [root.volume.bytes(), &root.directory].concat();
+    let name = file.full_path_bytes();
+    let mut offset = find(&name, &root_path, 0) as usize;
     verify(offset == 0, 296, c"theOffset == 0");
-    offset = offset.wrapping_add(root_path.0.length());
-    verify(offset < name.0.length(), 298, c"theOffset < theFilename.GetLength()");
-    let start = (offset as usize).min(name.0.bytes().len());
-    out.assign_bytes(&name.0.bytes()[start..]);
+    offset += root_path.len();
+    verify(offset < name.len(), 298, c"theOffset < theFilename.GetLength()");
+    ByteText::from_bytes(&name[offset.min(name.len())..])
 }
 
 /// The C runtime's text-mode stdout the original printed to: on Windows a line ends in CR LF.
@@ -278,9 +250,7 @@ impl ArchiveFile {
     pub fn name_member(&self, member: &mut FileSpec, name: &[u8]) {
         let file = self.archive_file();
         member.volume.assign_bytes(file.volume.bytes());
-        let directory = Local::concat(&file.directory, &file.file);
-        let directory = Local::concat_bytes(&directory.0, b"\\");
-        member.directory.assign_bytes(directory.0.bytes());
+        member.directory.assign_bytes(&[file.directory.bytes(), &file.file, b"\\"].concat());
         member.file.assign_bytes(name);
     }
 
@@ -300,13 +270,11 @@ impl ArchiveFile {
     }
 
     /// The table entry for one file: its compressed length under its lower-cased relative name.
-    fn add_to_fat(&mut self, root: &FileSpec, file: &FileSpec, level: u32, name: &mut Local, line: u32) {
+    fn add_to_fat(&mut self, root: &FileSpec, file: &FileSpec, level: u32) {
         let length = compressed_length(file, level);
-        fat_name(root, file, &mut name.0);
-        let mut key = Local::copy_of(&name.0);
-        key.0.change_case(false);
-        verify(key.0.length() == name.0.length(), line, c"theKey.GetLength() == theFilename.GetLength()");
-        self.table.fat_insert(key.0.bytes(), FatEntry { start: 0, end: 0, length: length as i32 });
+        let mut key = fat_name(root, file);
+        key.change_case(utf8::fold);
+        self.table.fat_insert(&key, FatEntry { start: 0, end: 0, length: length as i32 });
     }
 
     /// `BuildFAT(root, directory, pattern, level, recursive)`: every file under the directory matching the pattern
@@ -320,7 +288,6 @@ impl ArchiveFile {
         recursive: bool,
         startup: Startup<'_>,
     ) -> Result<()> {
-        let mut name = Local::capacity(260);
         let mut dir = TempSpec::clone_from(directory);
         let mut file = startup.spec();
         if !dir.0.is_directory() {
@@ -329,7 +296,7 @@ impl ArchiveFile {
         let mut r = dir.0.first_file(pattern, &mut file.0, startup.0, startup.1);
         while r.is_ok() {
             if !file.0.is_directory() {
-                self.add_to_fat(root, &file.0, level, &mut name, 137);
+                self.add_to_fat(root, &file.0, level);
             }
             r = dir.0.next_file(&mut file.0);
         }
@@ -443,8 +410,8 @@ impl ArchiveFile {
         pattern: &CStr,
         level: u32,
         recursive: bool,
-        startup_volume: &UString,
-        startup_directory: &UString,
+        startup_volume: &[u8],
+        startup_directory: &[u8],
     ) -> Result<()> {
         self.reset();
         let startup = Startup(startup_volume, startup_directory);
@@ -453,25 +420,19 @@ impl ArchiveFile {
     }
 
     /// `Create(root, files, level)`: the archive built from the listed files under the root.
-    pub fn create_list(&mut self, root: &FileSpec, files: &[UString], level: u32) -> Result<()> {
+    pub fn create_list(&mut self, root: &FileSpec, files: &[ByteText], level: u32) -> Result<()> {
         self.reset();
-        let mut name = Local::capacity(260);
         let mut file = TempSpec::clone_from(root);
         for f in files {
-            file.0.file.assign_bytes(f.bytes());
-            self.add_to_fat(root, &file.0, level, &mut name, 213);
+            file.0.file.assign_bytes(f);
+            self.add_to_fat(root, &file.0, level);
         }
         self.finish_create(root, level)
     }
 
     /// `ExtractAll`: every member written below the destination (its directory made first), with progress lines on
     /// stdout; stops at the first failure.
-    pub fn extract_all(
-        &self,
-        destination: &FileSpec,
-        startup_volume: &UString,
-        startup_directory: &UString,
-    ) -> Result<()> {
+    pub fn extract_all(&self, destination: &FileSpec, startup_volume: &[u8], startup_directory: &[u8]) -> Result<()> {
         let _ = std::io::stdout().flush();
         let mut out = TextMode(std::io::stdout().lock());
         let result = self.extract_all_to(destination, startup_volume, startup_directory, &mut out);
@@ -483,8 +444,8 @@ impl ArchiveFile {
     pub fn extract_all_to(
         &self,
         destination: &FileSpec,
-        startup_volume: &UString,
-        startup_directory: &UString,
+        startup_volume: &[u8],
+        startup_directory: &[u8],
         out: &mut dyn std::io::Write,
     ) -> Result<()> {
         let startup = Startup(startup_volume, startup_directory);
@@ -494,9 +455,7 @@ impl ArchiveFile {
             let shown = |s: &[u8]| String::from_utf8_lossy(s).into_owned();
             let _ =
                 write!(out, "Extracting file {}{}{}...", shown(volume.bytes()), shown(directory.bytes()), shown(&name));
-            let name = Local::text(&name);
-            let path = Local::concat(volume, directory);
-            let path = Local::concat(&path.0, &name.0);
+            let path = [volume.bytes(), directory, &name].concat();
             let mut dir = startup.spec_of(&path);
             dir.0.file.assign_bytes(b"");
             if let Err(e) = dir.0.create_directory().or_else(existing) {
@@ -603,14 +562,13 @@ mod tests {
         drop(a);
         assert_eq!(path.archive(0).unwrap().get_tag(b"Name"), Some(&b"value"[..]));
         let mut source = startup.spec();
-        let name = crate::ustring::UString::from_bytes(b"A.TXT");
-        let found = path.find_file(&name, &mut source.0).expect("found in the archive");
+        let name = b"A.TXT";
+        let found = path.find_file(name, &mut source.0).expect("found in the archive");
         assert_eq!(source.0.file.bytes(), b"t.ssa");
         let mut owned = path.find_owned(b"A.TXT").unwrap();
         assert!(path.has_file_bytes(b"A.TXT\0ignored"));
-        assert!(path.has_file(&name));
         let mut archived = false;
-        assert!(path.archive_status(&name, &mut archived));
+        assert!(path.archive_status(name, &mut archived));
         assert!(archived);
         let (found_direct, status) =
             crate::fs::cppobj::archive_find_file(path.archive(0).unwrap(), b"A.TXT\0ignored").unwrap();

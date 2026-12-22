@@ -22,7 +22,11 @@ pub(super) fn launch(step: &DisasterStep<'_>, at: Ge3DPoint, sim_world: &mut cra
 /// A storm and a volcano both spawn at the corner of a square centred
 /// on the target. The caller supplies the height, independent of target Z.
 #[cfg(not(test))]
-fn spawn(step: &DisasterStep<'_>, height: f32, sim_world: &mut crate::World) -> Option<(u64, u64)> {
+fn spawn(
+    step: &DisasterStep<'_>,
+    height: f32,
+    sim_world: &mut crate::World,
+) -> Option<(Option<crate::ids::UnitClassHandle>, u64)> {
     let mut at = step.links.mTargetLocation;
     at.z = height;
     let created = uck_dispatch::game::create_centered(

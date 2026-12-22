@@ -1,21 +1,14 @@
-//! `UString::Load`/`Save` and `UWideString::Load`/`Save` (the inline bodies of `include/lle/FSFile.h`): a 32-bit
-//! length and the text through [`FsFile`] and [`FsWrite`].
+//! The saved form of a text, which the original's `UString` and `UWideString` shared: a 32-bit byte count with the
+//! terminator, then the bytes and the terminator.
 
-use super::{until_nul, Record, WideRecord};
+use super::until_nul;
 
 use crate::fs::{read_claimed, Error, FsFile, FsWrite, Result, TextDecoding};
 use crate::plat_core::utf8;
 
 /// Old saves explicitly use Windows-1252. Auto mode preserves valid UTF-8.
-pub(super) fn decode_legacy(text: &[u8], mode: TextDecoding) -> Option<Vec<u8>> {
+fn decode_legacy(text: &[u8], mode: TextDecoding) -> Option<Vec<u8>> {
     (mode == TextDecoding::Windows1252 || !utf8::is_valid(text)).then(|| utf8::from_cp1252(text))
-}
-
-fn read_payload(file: &mut dyn FsFile, out: &mut [u8]) -> Result<()> {
-    if file.read_text(out)? != out.len() {
-        return Err(Error::Failed);
-    }
-    Ok(())
 }
 
 fn write_payload(file: &mut dyn FsWrite, bytes: &[u8]) -> Result<()> {
@@ -26,27 +19,17 @@ fn write_payload(file: &mut dyn FsWrite, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-/// The longest text read straight into its string's buffer. A longer one is read piece by piece first
-/// ([`read_claimed`]), so that a damaged length does not reserve gigabytes (the largest, 0xffffffff, left no room
-/// for the terminator and ended the game).
-const DIRECT_LENGTH: u32 = 64 * 1024;
-
-/// A payload of more than [`DIRECT_LENGTH`] bytes.
-fn read_long(file: &mut dyn FsFile, length: u32) -> Result<Vec<u8>> {
-    if length == u32::MAX {
-        return Err(Error::Failed);
-    }
-    let mut bytes = Vec::new();
-    read_claimed(&mut bytes, length as usize, Error::Failed, |out| file.read_text(out))?;
-    Ok(bytes)
-}
-
 /// Load a saved wide string directly into a reusable buffer. Consume the entire
 /// payload even when it contains an early NUL. On failure the target is empty.
 pub fn load_wide_text(file: &mut dyn FsFile, text: &mut Vec<u8>) -> Result<()> {
     text.clear();
-    let size = file.read_u32()? as usize;
-    if let Err(error) = read_claimed(text, size, Error::Failed, |out| file.read_text(out)) {
+    let size = file.read_u32()?;
+    read_text_of(file, size, text)
+}
+
+/// The `size` bytes after a stored length, up to their first NUL, converted when the file or the bytes ask for it.
+fn read_text_of(file: &mut dyn FsFile, size: u32, text: &mut Vec<u8>) -> Result<()> {
+    if let Err(error) = read_claimed(text, size as usize, Error::Failed, |out| file.read_text(out)) {
         text.clear();
         return Err(error);
     }
@@ -55,6 +38,17 @@ pub fn load_wide_text(file: &mut dyn FsFile, text: &mut Vec<u8>) -> Result<()> {
         *text = converted;
     }
     Ok(())
+}
+
+/// Load a saved narrow string: [`load_wide_text`], except that a stored length of 0 is an empty string with no text
+/// to read. (A wide string asks its file for the 0 bytes, which fails at the end of a file.)
+pub fn load_text(file: &mut dyn FsFile, text: &mut Vec<u8>) -> Result<()> {
+    text.clear();
+    let length = file.read_u32()?;
+    if length == 0 {
+        return Ok(());
+    }
+    read_text_of(file, length, text)
 }
 
 /// Save the first NUL-delimited string. The byte count includes its terminator.
@@ -75,76 +69,43 @@ pub fn save_wide_text(file: &mut dyn FsWrite, text: &[u8]) -> Result<()> {
     write_payload(file, &payload)
 }
 
-/// `UString::Load(inFile)`: the stored length, then the text; on a failure the string is emptied.
-pub(crate) fn ustring_load(s: &mut Record, file: &mut dyn FsFile) -> Result<()> {
-    let result = file.read_u32().and_then(|length| {
-        if length > DIRECT_LENGTH {
-            let bytes = read_long(file, length)?;
-            s.load_buffer(length).copy_from_slice(&bytes);
-        } else if length != 0 {
-            read_payload(file, s.load_buffer(length))?;
-        }
-        Ok(length)
-    });
-    let length = *result.as_ref().unwrap_or(&0);
-    s.load_end(length != 0, length, file.text_decoding());
-    result.map(drop)
-}
-
-/// `UString::Save(inFile)`: the length with the terminator, then the text and its terminator.
-pub(crate) fn ustring_save(s: &Record, file: &mut dyn FsWrite) -> Result<()> {
-    let length = s.length.wrapping_add(1);
-    let bytes = if s.string.is_empty() { &[0u8][..] } else { &s.buf()[..length as usize] };
-    write_payload(file, bytes)
-}
-
-/// `UWideString::Load(inFile)`: the byte size, then the bytes; on a failure the string is cleared.
-pub(crate) fn uwstring_load(s: &mut WideRecord, file: &mut dyn FsFile) -> Result<()> {
-    let result = file.read_u32().and_then(|size| {
-        if size > DIRECT_LENGTH {
-            let bytes = read_long(file, size)?;
-            s.load_buffer(size).copy_from_slice(&bytes);
-            s.load_end(size, file.text_decoding());
-            return Ok(());
-        }
-        let read = file.read_text(s.load_buffer(size))?;
-        s.load_end(size, file.text_decoding());
-        if read != size as usize {
-            return Err(Error::Failed);
-        }
-        Ok(())
-    });
-    if result.is_err() {
-        s.clear();
-    }
-    result
-}
-
-/// `UWideString::Save` includes the terminal NUL in the stored size.
-pub(crate) fn uwstring_save(s: &WideRecord, file: &mut dyn FsWrite) -> Result<()> {
-    let size = s.bytes_to_save().wrapping_sub(4);
-    let bytes = if s.string.is_empty() { &[0u8][..] } else { &s.buf()[..size as usize] };
-    write_payload(file, bytes)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::fs::game_file::tests::with_file;
+    use crate::ustring::ByteText;
 
+    /// A stored length and the bytes after it.
+    fn stored(length: u32, text: &[u8]) -> Vec<u8> {
+        [&length.to_le_bytes()[..], text].concat()
+    }
+
+    /// The saved bytes and the calls that write them: the count with the terminator, then the text in one write.
     #[test]
-    fn borrowed_saves_match_legacy_payloads_and_write_boundaries() {
-        let _g = crate::ustring::GOLDEN_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        for src in [&b""[..], b"x\0unused", "😀".as_bytes(), b"\xff", &[42; 255], &[43; 256], &[44; 300]] {
-            let (status, bytes) = with_file(&[], |f| save_wide_text(f, src));
-            assert_eq!(status, Ok(()));
-            let (_, legacy) = with_file(&[], |f| uwstring_save(&WideRecord::from_bytes(src), f));
-            assert_eq!(bytes.data, legacy.data);
-            assert_eq!(bytes.log, legacy.log);
+    fn a_text_is_saved_with_its_terminator_in_two_writes() {
+        for (text, kept) in [
+            (&b""[..], 0),
+            (b"abc", 3),
+            (b"x\0unused", 1),
+            (b"\0", 0),
+            ("\u{1f600}".as_bytes(), 4),
+            (b"\xff", 1),
+            (&[42; 254], 254),
+            (&[42; 255], 255),
+            (&[43; 256], 256),
+            (&[44; 300], 300),
+            (&[45; 70_000], 70_000),
+        ] {
+            let count = kept as u32 + 1;
+            let want = stored(count, &[&text[..kept], b"\0"].concat());
+            let calls = [format!("write_u32 {count}"), format!("write_text {count}")];
+            let (result, file) = with_file(&[], |f| save_wide_text(f, text));
+            assert_eq!((result, &file.data), (Ok(()), &want));
+            assert_eq!(file.log, calls);
+            let (result, file) = with_file(&[], |f| ByteText::from_bytes(text).save(f));
+            assert_eq!((result, &file.data), (Ok(()), &want));
+            assert_eq!(file.log, calls);
         }
-        let (_, saved) = with_file(&[], |f| save_wide_text(f, "é".as_bytes()));
-        assert_eq!(saved.data, [3, 0, 0, 0, 0xc3, 0xa9, 0]);
-        assert_eq!(saved.log, ["write_u32 3", "write_text 3"]);
     }
 
     #[test]
@@ -169,7 +130,6 @@ mod tests {
     #[test]
     fn interleaved_saves_decode_header_and_chunk_text_from_their_own_files() {
         use crate::fs::{spec::MemoryFile, Chunk, GameFile, MemoryBuffer, TextDecoding};
-        let _g = crate::ustring::GOLDEN_LOCK.lock().unwrap_or_else(|e| e.into_inner());
 
         // The same bytes encode one UTF-8 character or two Windows-1252
         // characters. Both saves use the same chunk layout version.
@@ -187,98 +147,80 @@ mod tests {
         let mut new = make(TextDecoding::Auto);
         let old_file = GameFile::of_memory(&mut old);
         let new_file = GameFile::of_memory(&mut new);
-        let mut name = Record::new();
-        assert_eq!(ustring_load(&mut name, old_file), Ok(()));
-        assert_eq!(name.as_bytes(), "\u{c3}\u{a9}".as_bytes());
-        assert_eq!(ustring_load(&mut name, new_file), Ok(()));
-        assert_eq!(name.as_bytes(), "é".as_bytes());
+        let mut name = ByteText::new();
+        assert_eq!(name.load(old_file), Ok(()));
+        assert_eq!(name.bytes(), "\u{c3}\u{a9}".as_bytes());
+        assert_eq!(name.load(new_file), Ok(()));
+        assert_eq!(name.bytes(), "é".as_bytes());
 
         let mut old_chunk = Chunk::new();
         let mut new_chunk = Chunk::new();
         assert_eq!(old_chunk.load_from_file(old_file), Ok(()));
         assert_eq!(new_chunk.load_from_file(new_file), Ok(()));
-        let mut text = WideRecord::new();
+        let mut text = Vec::new();
         // A preview reads the payload directly even after the source goes away.
         drop(old);
-        assert_eq!(uwstring_load(&mut text, new_chunk.payload_mut().unwrap()), Ok(()));
-        assert_eq!(text.as_bytes(), "é".as_bytes());
-        assert_eq!(uwstring_load(&mut text, old_chunk.payload_mut().unwrap()), Ok(()));
-        assert_eq!(text.as_bytes(), "\u{c3}\u{a9}".as_bytes());
+        assert_eq!(load_wide_text(new_chunk.payload_mut().unwrap(), &mut text), Ok(()));
+        assert_eq!(text, "é".as_bytes());
+        assert_eq!(load_wide_text(old_chunk.payload_mut().unwrap(), &mut text), Ok(()));
+        assert_eq!(text, "\u{c3}\u{a9}".as_bytes());
     }
 
+    /// What each stored form loads as, and the reads that ask for it. The narrow and the wide form differ in one
+    /// case: for a length of 0 only the wide one goes on to read.
     #[test]
-    fn a_ustring_saves_and_loads_its_length_and_text() {
-        let _g = crate::ustring::GOLDEN_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let mut s = Record::from_str_bytes("abc");
-        let (r, m) = with_file(&[], |f| ustring_save(&s, f));
-        assert_eq!(r, Ok(()));
-        assert_eq!(m.data, [4, 0, 0, 0, b'a', b'b', b'c', 0]);
-        assert_eq!(m.log, ["write_u32 4", "write_text 4"]);
-        let mut t = Record::from_str_bytes("");
-        let (r, m) = with_file(&m.data, |f| ustring_load(&mut t, f));
-        assert_eq!((r, t.length), (Ok(()), 3));
-        assert_eq!(m.log, ["read_u32", "read_text 4"]);
-        // a short text fails and empties the string
-        let (r, _) = with_file(&[9, 0, 0, 0, b'x'], |f| ustring_load(&mut t, f));
-        assert_eq!((r, t.length), (Err(Error::Failed), 0));
-        // an empty file: the length's read fails
-        let (r, m) = with_file(&[], |f| ustring_load(&mut t, f));
-        assert_eq!((r, t.length, m.log.len()), (Err(Error::EndOfFile), 0, 1));
-        s.free_buffer();
-        t.free_buffer();
-    }
-
-    #[test]
-    fn a_wide_string_saves_and_loads_its_bytes() {
-        let _g = crate::ustring::GOLDEN_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let mut s = WideRecord::from_str_bytes("hello");
-        let (r, m) = with_file(&[], |f| uwstring_save(&s, f));
-        assert_eq!(r, Ok(()));
-        assert_eq!(&m.data[..4], &(m.data.len() as u32 - 4).to_le_bytes());
-        assert_eq!(m.log.len(), 2);
-        let mut t = WideRecord::from_str_bytes("");
-        let (r, _) = with_file(&m.data, |f| uwstring_load(&mut t, f));
-        assert_eq!((r, t.length), (Ok(()), 5));
-        let (r, _) = with_file(&[9, 0, 0, 0, b'x'], |f| uwstring_load(&mut t, f));
-        assert_eq!((r, t.length), (Err(Error::Failed), 0));
-        s.free_buffer();
-        t.free_buffer();
+    fn a_stored_text_loads_up_to_its_first_nul() {
+        for (data, text, asked) in [
+            (stored(1, b"\0"), &b""[..], 1),
+            (stored(4, b"abc\0"), b"abc", 4),
+            (stored(3, b"abc"), b"abc", 3),
+            (stored(6, b"ab\0cd\0next"), b"ab", 6),
+            (stored(4, "\u{e9}t\0".as_bytes()), "\u{e9}t".as_bytes(), 4),
+            // not UTF-8: read as Windows-1252
+            (stored(3, b"\xe9\xff\0"), "\u{e9}\u{ff}".as_bytes(), 3),
+            (stored(3, b"a\xe2\x82"), "a\u{e2}\u{201a}".as_bytes(), 3),
+        ] {
+            for load in [load_text, load_wide_text] {
+                let mut got = b"before".to_vec();
+                let (result, file) = with_file(&data, |f| load(f, &mut got));
+                assert_eq!((result, &got[..]), (Ok(()), text), "{data:?}");
+                assert_eq!(file.log, ["read_u32".to_owned(), format!("read_text {asked}")], "{data:?}");
+            }
+        }
+        let mut got = b"before".to_vec();
+        let (result, file) = with_file(&stored(0, b"next"), |f| load_text(f, &mut got));
+        assert_eq!((result, got.len(), file.log), (Ok(()), 0, vec!["read_u32".to_owned()]));
     }
 
     /// A string whose stored length runs past the file is an error and an empty string, whatever the length: the
     /// largest one panicked, and any large one allocated what it claimed.
     #[test]
     fn a_damaged_length_is_an_error() {
-        let _g = crate::ustring::GOLDEN_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        for length in [4u32, DIRECT_LENGTH, DIRECT_LENGTH + 1, i32::MAX as u32, u32::MAX - 1, u32::MAX] {
-            let mut data = length.to_le_bytes().to_vec();
-            data.extend(b"abc");
-            let mut narrow = Record::from_str_bytes("before");
-            let (r, _) = with_file(&data, |f| ustring_load(&mut narrow, f));
-            assert_eq!((r, narrow.as_bytes()), (Err(Error::Failed), &b""[..]), "{length:#x}");
-            let mut wide = WideRecord::from_str_bytes("before");
-            let (r, _) = with_file(&data, |f| uwstring_load(&mut wide, f));
-            assert_eq!((r, wide.as_bytes()), (Err(Error::Failed), &b""[..]), "{length:#x}");
-            let mut text = b"before".to_vec();
-            let (r, _) = with_file(&data, |f| load_wide_text(f, &mut text));
-            assert_eq!((r, text), (Err(Error::Failed), Vec::new()), "{length:#x}");
+        for length in [4u32, 64 * 1024, 64 * 1024 + 1, i32::MAX as u32, u32::MAX - 1, u32::MAX] {
+            for load in [load_text, load_wide_text] {
+                let mut text = b"before".to_vec();
+                let (result, _) = with_file(&stored(length, b"abc"), |f| load(f, &mut text));
+                assert_eq!((result, text), (Err(Error::Failed), Vec::new()), "{length:#x}");
+            }
+        }
+        for data in [vec![], vec![1, 0]] {
+            let mut text = ByteText::from_bytes(b"before");
+            let (result, file) = with_file(&data, |f| text.load(f));
+            assert_eq!((result, text.len(), file.log.len()), (Err(Error::EndOfFile), 0, 1));
         }
     }
 
     /// A long text is read whole, in pieces.
     #[test]
     fn a_long_text_is_read_in_pieces() {
-        let _g = crate::ustring::GOLDEN_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let text: Vec<u8> = (0..150_000).map(|i| b'a' + (i % 23) as u8).collect();
-        let mut data = (text.len() as u32).to_le_bytes().to_vec();
-        data.extend(&text);
-        let mut narrow = Record::new();
-        let (r, log) = with_file(&data, |f| ustring_load(&mut narrow, f));
-        assert_eq!((r, narrow.length), (Ok(()), 150_000));
-        assert_eq!(narrow.as_bytes(), text);
-        assert_eq!(log.log, ["read_u32", "read_text 65536", "read_text 65536", "read_text 18928"]);
-        let mut wide = WideRecord::new();
-        assert_eq!(with_file(&data, |f| uwstring_load(&mut wide, f)).0, Ok(()));
-        assert_eq!(wide.as_bytes(), text);
+        let data = stored(text.len() as u32, &text);
+        for load in [load_text, load_wide_text] {
+            let mut got = Vec::new();
+            let (result, file) = with_file(&data, |f| load(f, &mut got));
+            assert_eq!(result, Ok(()));
+            assert_eq!(got, text);
+            assert_eq!(file.log, ["read_u32", "read_text 65536", "read_text 65536", "read_text 18928"]);
+        }
     }
 }

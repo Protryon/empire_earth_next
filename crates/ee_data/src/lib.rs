@@ -14,6 +14,7 @@ pub mod dump;
 pub mod era;
 pub mod ffi;
 pub mod gate;
+pub mod keys;
 pub mod known;
 pub mod media;
 pub mod msg;

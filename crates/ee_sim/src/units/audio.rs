@@ -161,8 +161,12 @@ impl VoicePhase<'_> {
                 return None;
             }
             Self::Start(VoiceChange::Frame(sound)) => {
-                let params = super::uck_dispatch::SpatialSound::read(step.world, step.handle, None)
-                    .parameters(step.world, sound);
+                let params = super::uck_dispatch::SpatialSound::read(
+                    step.world,
+                    step.handle,
+                    super::unit_queries::DispatchClass::Own,
+                )
+                .parameters(step.world, sound);
                 let catalog = step.world.shared.sounds.clone();
                 if let Some(id) = catalog.start_in(step.world, sound as usize, params) {
                     return Some(Self::Played(id));

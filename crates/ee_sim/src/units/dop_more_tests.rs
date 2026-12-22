@@ -198,15 +198,16 @@ fn restore_links_retains_the_saved_source_and_publishes_the_simple_tile_before_m
     use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, WorldView};
     let mut world = crate::World::new();
     let mut map = Box::new(crate::world::Map::new(1.0));
+    world.name_map(&mut map);
     map.reserve_tiles(1);
     let (index, tile) = map.take_next_tile(0.0).unwrap();
     world.install_map(map);
     let mut player = Box::new(crate::world::Player::new());
     player.rts.mPlayerID = 1;
-    let viewer = player.as_handle();
+    let viewer = world.name_player(&mut player);
     let mut header = FakeWorld::default();
     header.rts.mNumPlayers = 2;
-    header.rts.mPlayers[1] = std::ptr::from_mut(player.as_mut()).addr();
+    header.rts.mPlayers[1] = world.name_player(&mut player) as usize;
     let mut source = Box::new(crate::world::Unit::new(true));
     source.rts.mUnitID = 0x0100_0001;
     let (key, unit) = world.units_mut().insert(source, true);

@@ -687,7 +687,7 @@ fn dump_out_of_synch(p: &EePhysicsObject, flags: u32, frame: PhysicsFrame<'_>, s
     // TempSpec starts with an empty directory, preserving the working-directory path.
     // Its destructor also closes the shared dump stream on early return.
     let mut dump = ee_base::fs::spec::TempSpec::new();
-    dump.0.file.assign_str(&name);
+    dump.0.file.assign_bytes(name.as_bytes());
     let opened = dump.0.fopen(c"w") == Ok(());
     crate::gamecpp::gameops_direct::verify(opened, 544);
     if !opened {
@@ -1643,9 +1643,10 @@ fn physics_draws_keep_the_live_rng_identity_and_seed_order() {
     let recorded = draws.clone();
     let physics = Arc::<EePhysicsObject>::default();
     let handle = physics.as_ref();
-    let stream = Arc::as_ptr(&physics.shared.random) as usize;
+    let stream = Arc::downgrade(&physics.shared.random);
     physics.shared.random.set_trace(Some(Arc::new(move |r, seed| {
-        recorded.lock().unwrap().push((std::ptr::from_ref(r) as usize, seed));
+        let live = stream.upgrade().is_some_and(|live| std::ptr::eq(&*live, r));
+        recorded.lock().unwrap().push((live, seed));
     })));
     let first = random(handle);
     let second = crate::rts::physics::random(handle);
@@ -1658,7 +1659,7 @@ fn physics_draws_keep_the_live_rng_identity_and_seed_order() {
     let second_seed = expected.seed;
     assert_eq!(third.to_bits(), expected.generate().to_bits());
     assert_eq!(physics.shared.random.seed(), expected.seed);
-    assert_eq!(*draws.lock().unwrap(), [(stream, first_seed), (stream, second_seed), (stream, expected.seed)]);
+    assert_eq!(*draws.lock().unwrap(), [(true, first_seed), (true, second_seed), (true, expected.seed)]);
     physics.destroy(sim_world);
 }
 
@@ -1673,7 +1674,7 @@ fn a_worker_can_return_after_the_shutdown_callback() {
     // may retire its own reference before the worker returns from it.
     {
         physics.destroy(&mut world);
-        assert!(core::ptr::eq(record, Arc::as_ptr(&worker)));
+        assert!(core::ptr::eq(record, &*worker));
         assert!(live.upgrade().is_some());
     }
     drop(worker);

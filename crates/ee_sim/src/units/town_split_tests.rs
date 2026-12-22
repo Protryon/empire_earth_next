@@ -154,7 +154,8 @@ fn saved_slot_reads_the_matching_fields_and_hull() {
     use crate::units::player_lists::PlayerList;
     let mut world = crate::World::new();
     let mut owner = Box::new(crate::world::Player::new());
-    let town = world.towns_mut().alloc_town(owner.as_handle()).1;
+    let owner_handle = world.name_player(&mut owner);
+    let town = world.towns_mut().alloc_town(owner_handle).1;
     let record = world.towns_mut().get_mut(town).unwrap();
     record.town.mTownID = 31;
     record.area.area.hull.push(crate::astar::hull::EeHullPoint::new(5, -11));

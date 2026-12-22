@@ -3,6 +3,7 @@
 //! so the decision layer keeps no arena borrow across them. Live goals carry an arena
 //! generation while dry runs use a local vector of simulated goals.
 
+use crate::ids::GoalId;
 use crate::units::commands::{CastCheck, CastRequest, Eligibility};
 use crate::units::group::RallySource;
 use crate::units::hack;
@@ -50,7 +51,33 @@ macro_rules! order_refs {
         }
     )*};
 }
-order_refs!(PlayerRef, PatrolRef, CalamityRef, LoadGoalRef);
+order_refs!(PlayerRef, PatrolRef, CalamityRef);
+
+/// A carrier's load goal, which its queue keeps: a live key, or a dry run's place in its own goal list.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LoadGoalRef(Option<GoalKey>);
+
+impl LoadGoalRef {
+    pub const MISSING: Self = Self(None);
+
+    #[cfg(not(test))]
+    fn live(goal: Option<GoalId>) -> Self {
+        Self(goal.map(GoalKey::Live))
+    }
+    #[cfg(not(test))]
+    fn id(self) -> Option<GoalId> {
+        self.0.map(|goal| goal.live())
+    }
+    pub(super) fn simulated(index: usize) -> Self {
+        Self(Some(GoalKey::Simulated(index)))
+    }
+    pub(super) fn index(self) -> usize {
+        self.0.expect("a load goal").simulated()
+    }
+    pub const fn is_missing(self) -> bool {
+        self.0.is_none()
+    }
+}
 
 /// Dry runs address a local vector while live orders retain the entire generation.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -133,21 +160,32 @@ pub struct LoadCarrier {
 #[derive(Debug, PartialEq, Eq)]
 pub struct GoalHandle(GoalKey);
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum GoalKey {
-    Live(crate::ids::GoalId),
+    Live(GoalId),
     Simulated(usize),
 }
 
+impl GoalKey {
+    #[cfg(not(test))]
+    fn live(self) -> GoalId {
+        let Self::Live(id) = self else { panic!("simulated goal in live order") };
+        id
+    }
+    fn simulated(self) -> usize {
+        let Self::Simulated(index) = self else { panic!("live goal in simulated order") };
+        index
+    }
+}
+
 impl GoalHandle {
-    fn live(raw: u64) -> Option<Self> {
-        crate::ids::GoalId::from_raw(raw).map(|id| Self(GoalKey::Live(id)))
+    fn live(goal: Option<GoalId>) -> Option<Self> {
+        goal.map(|id| Self(GoalKey::Live(id)))
     }
 
     #[cfg(not(test))]
-    pub(super) fn raw(&self) -> u64 {
-        let GoalKey::Live(id) = self.0 else { panic!("simulated goal in live order") };
-        id.to_raw()
+    pub(super) fn id(&self) -> GoalId {
+        self.0.live()
     }
 
     pub(super) fn simulated(index: usize) -> Self {
@@ -155,8 +193,7 @@ impl GoalHandle {
     }
 
     pub(super) fn index(&self) -> usize {
-        let GoalKey::Simulated(index) = self.0 else { panic!("live goal in simulated order") };
-        index
+        self.0.simulated()
     }
 }
 
@@ -884,7 +921,7 @@ pub mod game {
                 let first = *ids.first()?;
                 Order::Spec(&EeGoalSpec::Unload { first, tile, b1c: false }).prepare_in(w)
             })(sim_world)?;
-            GoalHandle::live(finish(self.owner, prepared, sim_world))
+            GoalHandle::live(Some(finish(self.owner, prepared, sim_world)))
         }
         fn read_group(
             &mut self,
@@ -917,7 +954,7 @@ pub mod game {
             GoalHandle::live(crate::units::goal_spec::new_goal_in(self.owner, spec, sim_world))
         }
         fn goal_release(&mut self, goal: GoalHandle, sim_world: &mut crate::World) {
-            crate::units::goal_obj::delete_goal_in(self.owner, goal.raw(), sim_world);
+            crate::units::goal_obj::delete_goal_in(self.owner, goal.id(), sim_world);
         }
         // SAFETY (each call below): the references are objects the host handed out (the sender, its selection, a
         // group from active_group_new) and live for the body's call
@@ -1131,7 +1168,7 @@ pub mod game {
             sim_world: &mut crate::World,
         ) {
             // a goal the host created and nothing consumed yet
-            uh::goal_patrol_add_point(&mut UhGame(self.owner), goal.raw(), x, y, player.raw(), sim_world)
+            uh::goal_patrol_add_point(&mut UhGame(self.owner), Some(goal.id()), x, y, player.raw(), sim_world)
         }
         fn group_spread_around_unit(
             &mut self,
@@ -1209,7 +1246,7 @@ pub mod game {
         ) -> Option<u32> {
             let (unit, assignment) = (|world: &crate::World| {
                 let id = ids.iter().copied().find(|&id| crate::units::goal_spec::can_unload_in(world, id))?;
-                let assignment = goal.map(|g| crate::units::goal_spec::transport_assignment(world, g.raw(), id));
+                let assignment = goal.map(|g| crate::units::goal_spec::transport_assignment(world, g.id(), id));
                 Some((id, assignment))
             })(sim_world)?;
             // SetTransport can release the old transport and re-enter the world.
@@ -1220,7 +1257,7 @@ pub mod game {
         }
         fn goal_can_unload(&mut self, goal: &GoalHandle, sim_world: &mut crate::World) -> bool {
             // SAFETY: as above
-            crate::units::goal_spec::can_unload_goal_in(self.owner, goal.raw(), sim_world)
+            crate::units::goal_spec::can_unload_goal_in(self.owner, goal.id(), sim_world)
         }
         fn building_technology(
             &mut self,
@@ -1348,7 +1385,7 @@ pub mod game {
         }
         fn unit_set_goal(&mut self, unit: u32, goal: GoalHandle, sim_world: &mut crate::World) {
             // the unit's SetGoal(goal, 0, 0) (goals.rs); the unit takes the goal
-            crate::units::goals::set_order_goal(self.owner, unit, goal.raw(), sim_world);
+            crate::units::goals::set_order_goal(self.owner, unit, goal.id(), sim_world);
         }
         fn finish_pending_group(&mut self, player: PlayerRef, group: GroupRef, sim_world: &mut crate::World) {
             GameGroups::for_owner(self.owner).end_order(
@@ -1415,7 +1452,7 @@ pub mod game {
         }
         fn goal_clone(&mut self, goal: &GoalHandle, sim_world: &mut crate::World) -> Option<GoalHandle> {
             // SAFETY: a goal the host created and nothing consumed
-            GoalHandle::live(crate::units::goal_spec::clone_in(self.owner, goal.raw(), sim_world))
+            GoalHandle::live(crate::units::goal_spec::clone_in(self.owner, goal.id(), sim_world))
         }
         fn group_remove_unit(&mut self, group: GroupRef, unit: u32, sim_world: &mut crate::World) {
             // `UnitOf(unit)->GetComplexUnit()`
@@ -1477,7 +1514,7 @@ pub mod game {
             units.find_map(|unit| {
                 let category = sim_world.rally_member_category(unit, building_type)?;
                 if crate::units::rally::needs_rally_queue(building_type, category)
-                    && sim_world.command_member(unit)?.goal_queues().len() < 2
+                    && sim_world.command_member(unit)?.goal_queue_count_in(sim_world) < 2
                 {
                     return None;
                 }
@@ -1505,7 +1542,7 @@ pub mod game {
             crate::units::goals::queue_and_refresh(
                 self.owner,
                 UnitQueries::order(unit),
-                crate::units::goals::QueueEntry { index: queue as i32 as usize, goal: goal.raw() },
+                crate::units::goals::QueueEntry { index: queue as i32 as usize, goal: Some(goal.id()) },
                 sim_world,
             )
         }
@@ -1519,10 +1556,7 @@ pub mod game {
         }
         fn unit_goal_clone(&mut self, unit: u32, sim_world: &mut crate::World) -> Option<GoalHandle> {
             // mGoalState->Clone()
-            let goal = self.view_of(unit, |_, u| u.goal_handle(), sim_world).unwrap_or(0);
-            if goal == 0 {
-                return None;
-            }
+            let goal = self.view_of(unit, |_, u| u.goal_id(), sim_world).flatten()?;
             // SAFETY: the unit's live goal
             GoalHandle::live(crate::units::goal_spec::clone_in(self.owner, goal, sim_world))
         }
@@ -1590,7 +1624,11 @@ pub mod game {
                         return None;
                     }
                     let carrier = UnitQueries::order(id).resolve(world);
-                    Some(LoadCarrier { id, goal: LoadGoalRef(carrier.load_goal(kind)), traits: carrier.load_traits() })
+                    Some(LoadCarrier {
+                        id,
+                        goal: LoadGoalRef::live(carrier.load_goal(kind)),
+                        traits: carrier.load_traits(),
+                    })
                 },
                 sim_world,
             )?
@@ -1599,9 +1637,10 @@ pub mod game {
             if units.is_empty() {
                 return;
             }
+            let Some(goal) = goal.id() else { return };
             crate::units::goal_calls::append_load_order(
                 self.owner,
-                crate::units::load::AddPassengers::Registered(goal.raw(), units),
+                crate::units::load::AddPassengers::Registered(goal, units),
                 sim_world,
             );
         }
@@ -1613,17 +1652,19 @@ pub mod game {
             flag: bool,
             sim_world: &mut crate::World,
         ) -> LoadGoalRef {
-            LoadGoalRef(crate::units::goal_calls::load_order(self.owner, kind, flag, carrier, units, sim_world))
+            LoadGoalRef::live(Some(crate::units::goal_calls::load_order(
+                self.owner, kind, flag, carrier, units, sim_world,
+            )))
         }
         fn load_goal_fields(&mut self, goal: LoadGoalRef, sim_world: &crate::World) -> (bool, i32, i32) {
-            crate::units::load::order_fields(self.owner, goal.raw(), sim_world)
+            crate::units::load::order_fields(self.owner, goal.id(), sim_world)
         }
         fn load_goal_clone(&mut self, goal: LoadGoalRef, sim_world: &mut crate::World) -> Option<GoalHandle> {
             // SAFETY: a live load goal the unit's queue holds
-            GoalHandle::live(crate::units::goal_spec::clone_in(self.owner, goal.raw(), sim_world))
+            GoalHandle::live(crate::units::goal_spec::clone_in(self.owner, goal.id(), sim_world))
         }
         fn unit_take_load_goal(&mut self, unit: u32, goal: LoadGoalRef, sim_world: &mut crate::World) {
-            crate::units::goals::set_order_goal(self.owner, unit, goal.raw(), sim_world);
+            crate::units::goals::set_order_goal(self.owner, unit, goal.id().expect("a load goal"), sim_world);
         }
         fn order_warning(
             &mut self,
@@ -1765,7 +1806,7 @@ pub mod game {
             if building == 0 {
                 return EE_UNIT_ID_NONE;
             }
-            UnitQueries { unit: building, class: 0 }.inspect_target_for(
+            UnitQueries { unit: building, class: None }.inspect_target_for(
                 self.owner,
                 |target| target.unit().map_or(0, |u| u.rts.mUnitID),
                 sim_world,
@@ -2711,11 +2752,11 @@ pub(crate) mod tests {
                 return None;
             }
             self.calls.push(Call::LoadGoal(id, kind));
-            let goal = LoadGoalRef::from(self.load_goals.get(&id).copied().unwrap_or(0));
+            let goal = self.load_goals.get(&id).map_or(LoadGoalRef::MISSING, |&at| LoadGoalRef::simulated(at));
             Some(LoadCarrier { id, goal, traits: self.unit_load_traits(id, sim_world) })
         }
         fn load_goal_add_units(&mut self, goal: LoadGoalRef, units: &[u32], _sim_world: &mut crate::World) {
-            self.calls.push(Call::AddLoadUnits(goal.0 as usize, units.to_vec()));
+            self.calls.push(Call::AddLoadUnits(goal.index(), units.to_vec()));
         }
         fn load_goal_new(
             &mut self,
@@ -2728,10 +2769,10 @@ pub(crate) mod tests {
             self.calls.push(Call::NewLoad(kind, carrier, units.to_vec(), flag));
             let at = 0x9001 + self.load_fields.len();
             self.load_fields.insert(at, self.new_load);
-            LoadGoalRef::from(at)
+            LoadGoalRef::simulated(at)
         }
         fn load_goal_fields(&mut self, goal: LoadGoalRef, _sim_world: &crate::World) -> (bool, i32, i32) {
-            self.load_fields.get(&(goal.0 as usize)).copied().unwrap_or((false, 0, 0))
+            self.load_fields.get(&goal.index()).copied().unwrap_or((false, 0, 0))
         }
         fn load_goal_clone(&mut self, _goal: LoadGoalRef, _sim_world: &mut crate::World) -> Option<GoalHandle> {
             self.calls.push(Call::Clone(7));
@@ -2739,7 +2780,7 @@ pub(crate) mod tests {
             Some(GoalHandle::simulated(7))
         }
         fn unit_take_load_goal(&mut self, unit: u32, goal: LoadGoalRef, _sim_world: &mut crate::World) {
-            self.calls.push(Call::TakeLoadGoal(unit, goal.0 as usize));
+            self.calls.push(Call::TakeLoadGoal(unit, goal.index()));
         }
         fn order_warning(
             &mut self,
@@ -2883,10 +2924,9 @@ pub(crate) mod tests {
 
     #[test]
     fn live_goals_preserve_generations_and_reject_simulated_indices() {
-        let id = crate::ids::GoalId::from_parts(17, 4);
-        let goal = GoalHandle::live(id.to_raw()).unwrap();
+        let id = GoalId::from_parts(17, 4);
+        let goal = GoalHandle::live(Some(id)).unwrap();
         assert_eq!(goal.0, GoalKey::Live(id));
-        assert!(GoalHandle::live(17).is_none());
         assert_ne!(goal, GoalHandle::simulated(17));
         assert_eq!(GoalHandle::simulated(0).index(), 0);
     }
@@ -2905,6 +2945,6 @@ pub(crate) mod tests {
         assert_eq!(host.goal_kind(&goal), 10);
         host.goal_release(goal, sim_world);
         assert_eq!(host.live, 0);
-        assert!(GoalHandle::live(0).is_none());
+        assert!(GoalHandle::live(None).is_none());
     }
 }

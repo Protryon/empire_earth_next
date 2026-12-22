@@ -32,15 +32,21 @@ fn the_files() {
 #[test]
 fn the_check_sums_the_archived_copy() {
     let mut f = CampaignFiles(Fake::default());
-    f.0.answer("cem_file_length", &[3]).answer("cem_file_byte", &[1, 2, 3]).answer("cem_file_checksum", &[7]);
+    f.0.answer("cem_archive_new", &[9])
+        .answer("cem_file_length", &[3])
+        .answer("cem_file_byte", &[1, 2, 3])
+        .answer("cem_file_checksum", &[7]);
     assert!(f.check(false, b"s"));
     let calls = f.0.calls();
     assert!(calls.contains("cem_differs_format()\ncem_name(out)\ncem_differs_print(\"s\", \"\")\ncem_differs_show()"));
     assert!(calls.ends_with(
-        "cem_file_close()\ncem_file_delete()\ncem_file_clear()\ncem_archive_close(0)\ncem_archive_delete(0)"
+        "cem_file_close()\ncem_file_delete()\ncem_file_clear()\ncem_archive_close(ArchiveKey(9))\ncem_archive_delete(ArchiveKey(9))"
     ));
     let mut f = CampaignFiles(Fake::default());
-    f.0.answer("cem_file_length", &[2]).answer("cem_file_byte", &[3, 4]).answer("cem_file_checksum", &[7]);
+    f.0.answer("cem_archive_new", &[9])
+        .answer("cem_file_length", &[2])
+        .answer("cem_file_byte", &[3, 4])
+        .answer("cem_file_checksum", &[7]);
     assert!(!f.check(false, b"s"));
     let mut f = CampaignFiles(Fake::default());
     f.0.answer("cem_find_campaign", &[1]);
