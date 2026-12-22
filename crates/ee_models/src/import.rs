@@ -23,6 +23,9 @@ type Matrix = [f64; 16];
 const IDENTITY: Matrix = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
 // the Z-up -> Y-up wrapper node eemodel writes above the model (gltf.py AXES)
 const AXES: Matrix = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+// The deepest a model may nest in others (the game's are two deep at most). Each level is a recursive call, here, in
+// the store and when the model is dropped: a chain of thousands would overflow the stack.
+const MAX_MODEL_DEPTH: usize = 64;
 const FRAMES_PER_SECOND: f64 = 10.0; // gltf.py FPS: frame i is keyframe time i / 10
 
 fn mat_mul(a: &Matrix, b: &Matrix) -> Matrix {
@@ -281,7 +284,10 @@ impl Importer<'_, '_> {
         &self.data.accessors[r as usize - 1]
     }
 
-    fn import_model(&self, node_index: usize, correction: Option<&Matrix>) -> Result<Model, Failure> {
+    fn import_model(&self, node_index: usize, correction: Option<&Matrix>, depth: usize) -> Result<Model, Failure> {
+        if depth > MAX_MODEL_DEPTH {
+            return fail("models nested too deep");
+        }
         let d = self.data;
         let node = &d.nodes[node_index];
         let ext = extension_data(node);
@@ -374,13 +380,11 @@ impl Importer<'_, '_> {
                 for i in 0..nmat {
                     vc = vc.max(at(i) + counts[i] as u64);
                 }
-                let mut slots: Vec<(usize, usize)> = Vec::new();
-                slots
-                    .try_reserve_exact(vc as usize)
-                    .map_err(|_| Failure(b"EE_model vertexStarts too large".to_vec()))?;
-                slots.resize(vc as usize, (usize::MAX, 0));
-                let mut ok = true;
-                'prims: for pi in 0..nmat {
+                // more slots than vertices leave one empty, so those starts are not used (and the starts are 32-bit
+                // numbers: the slots would not fit in memory)
+                let mut ok = vc <= counts.iter().map(|&n| n as u64).sum();
+                let mut slots = vec![(usize::MAX, 0); if ok { vc as usize } else { 0 }];
+                'prims: for pi in 0..if ok { nmat } else { 0 } {
                     let s = at(pi) as usize;
                     for i in 0..counts[pi] {
                         let slot = slots[s + i];
@@ -709,7 +713,7 @@ impl Importer<'_, '_> {
             }
         }
         for &c in &subs {
-            m.children.push(self.import_model(c, None)?);
+            m.children.push(self.import_model(c, None, depth + 1)?);
         }
         Ok(m)
     }
@@ -829,7 +833,7 @@ fn import(mut d: Data, mut resolve: Option<&mut Resolver>) -> Result<Model, Fail
             importer.channels.insert((ch.target_node as usize - 1, ch.target_path), sampler);
         }
     }
-    importer.import_model(root, correction.as_ref())
+    importer.import_model(root, correction.as_ref(), 1)
 }
 
 /// A .gltf or .glb -> the model `GEModel::StoreLoaded` stores (MODEL_FORMATS.md 4.3), with the frames the game
@@ -1074,6 +1078,47 @@ mod tests {
         assert_eq!(refused(doc, Some(&mut none)), b"buffer \"x.bin\" not found".to_vec());
         let mut short = |_: &[u8]| -> Option<Vec<u8>> { Some(vec![1]) };
         assert_eq!(refused(doc, Some(&mut short)), b"buffer \"x.bin\" is shorter than its byteLength".to_vec());
+    }
+
+    /// `count` models, each the child of the one before.
+    fn nested(count: usize) -> Vec<u8> {
+        let nodes: Vec<String> = (0..count)
+            .map(|i| match i + 1 {
+                last if last == count => r#"{"mesh":0}"#.to_owned(),
+                next => format!(r#"{{"mesh":0,"children":[{}]}}"#, next + 1), // (node 0 is the wrapper)
+            })
+            .collect();
+        format!(
+            concat!(
+                r#"{{"asset":{{"version":"2.0"}},"nodes":[{{"matrix":[1,0,0,0,0,0,-1,0,0,1,0,0,0,0,0,1],"#,
+                r#""children":[1]}},{}],"meshes":[{{"primitives":[{{"attributes":{{"POSITION":0}}}}]}}],"#,
+                r#""accessors":[{{"componentType":5126,"count":3,"type":"VEC3"}}]}}"#
+            ),
+            nodes.join(",")
+        )
+        .into_bytes()
+    }
+
+    /// Each nested model is a recursive call: a long chain of them ended the game with a stack overflow.
+    #[test]
+    fn models_nested_too_deep_are_refused() {
+        assert!(gltf_to_model(&nested(MAX_MODEL_DEPTH), None, SharedFrames(&[])).is_ok());
+        assert_eq!(refused(&nested(MAX_MODEL_DEPTH + 1), None), b"models nested too deep".to_vec());
+        assert_eq!(refused(&nested(20_000), None), b"models nested too deep".to_vec());
+    }
+
+    /// Vertex starts past the vertices leave a gap, so the default layout is used; no table that size is made.
+    #[test]
+    fn vertex_starts_past_the_vertices_are_not_used() {
+        let with = |starts: &str| {
+            let name = r#""name":"box.001","#;
+            let extension = format!(r#"{name}"extensions":{{"EE_model":{{"vertexStarts":[{starts}]}}}},"#);
+            String::from_utf8(triangle_gltf()).unwrap().replace(name, &extension)
+        };
+        let plain = gltf_to_model(&triangle_gltf(), None, SharedFrames(&[])).unwrap();
+        for starts in ["0", "1", "4294967295"] {
+            assert_eq!(gltf_to_model(with(starts).as_bytes(), None, SharedFrames(&[])).unwrap(), plain, "{starts}");
+        }
     }
 
     #[test]
