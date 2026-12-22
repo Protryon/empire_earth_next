@@ -79,7 +79,7 @@ To delete at the end:
 
 | What | Where | Goes when |
 | --- | --- | --- |
-| `impl UnitHandleKey for u64` | `ids.rs` | this count is 0 (3,968 now): `git grep -nP '\b(\w+_)?(unit\|target\|handle)s?\d?: *(u64\|usize)\b' -- crates/ee_sim/src/{units,combat,cp,scenario,tech,app,ai}` |
+| `impl UnitHandleKey for u64` | `ids.rs` | this count is 0 (3,848 now): `git grep -nP '\b(\w+_)?(unit\|target\|handle)s?\d?: *(u64\|usize)\b' -- crates/ee_sim/src/{units,combat,cp,scenario,tech,app,ai}` |
 
 The easiest way to find what still leans on it is to delete the impl and read the compiler's errors.
 
@@ -115,14 +115,15 @@ To delete at the end:
 - The stored player lists (`EeUnitsPlayerLists`, the allies and the sight sharers) still hold `u64` keys, because saves and tests write 0 and stale entries into them. They convert at the edge.
 - A file import in `tech/civ_session.rs` takes `impl Into<Roster>`: the campaign may call it without a player.
 
-Counts of `grep -rnE "\bplayer: u64" crates/ee_sim/src`: 1,096 at `306193242a`, 1,066 on `d03c25206b` with the network commands and `ai/` done, 911 with `cp/`, `scenario/` and `tech/`, 519 with the player files of `units/`, 398 with the groups and the selection.
+Counts of `grep -rnE "\bplayer: u64" crates/ee_sim/src`: 1,096 at `306193242a`, 1,066 on `d03c25206b` with the network commands and `ai/` done, 911 with `cp/`, `scenario/` and `tech/`, 519 with the player files of `units/`, 398 with the groups and the selection, 387 with the active group's planner.
 
 ### Groups and the selection
 
 - `Group.player` is an `Option<PlayerHandle>`: a detached group has no owner. `Group.units` is a `Vec<UnitHandle>`. A group being loaded keeps its saved unit ids in a field of their own, `saved_units`, until the links are repaired. They used to share `units`, so an id could be read as a handle.
 - A member can still be stale, but never 0. Old tests wrote 0 for a member that is gone; they now use `UnitHandle::fixture(999)`.
 - `first_unit`, `unit_at`, `member_at` and the `find_unit*` functions return `Option<UnitHandle>`. `UnitHandle::known([..])` gives the tests' expected lists.
-- The formations take their members as `&[UnitHandle]`. The formation's own handle is still a `u64`.
+- The formations take their members as `&[UnitHandle]`. A formation has a handle of its own, `FormationHandle`, so it cannot be passed for a unit.
+- In the active group's planner (`ag*.rs`) a command to a unit takes a `UnitHandle`. A slot, a target and a container are `Option<UnitHandle>`: they can be missing.
 - An order that names a unit without a complex unit adds nothing and the list goes on. `?` in such a loop would drop the rest of a player's selection message (`an_explicit_list_goes_on_after_a_unit_without_a_complex_unit`).
 
 ### Declared changes: calls without a player
