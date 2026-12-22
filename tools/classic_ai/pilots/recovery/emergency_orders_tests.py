@@ -1,4 +1,5 @@
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -32,6 +33,37 @@ class EmergencyOrders(unittest.TestCase):
             self.count(self.order, self.bought, self.order, self.bought)
         with self.assertRaisesRegex(ValueError, "producer"):
             self.count(self.blocked.replace("free=1", "free=0"))
+
+    def test_full_change_attribution(self):
+        orders.check_change(None, "", 12)
+        orders.check_change(50, "50", 12)
+        orders.check_change(50, "1049", 12)
+        for first, tick in [(None, "50"), (50, ""), (50, "49"), (50, "1050")]:
+            with self.assertRaisesRegex(ValueError, "disagree"):
+                orders.check_change(first, tick, 12)
+
+    def test_same_seat_same_cutoff_and_empty_defense(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            scores, old, new = root / "scores.csv", root / "old", root / "new"
+            first = self.bought.replace("n=2", "n=1")
+            for p in old, new:
+                (p / "12").mkdir(parents=True)
+            (old / "12/game.log").write_text(self.view)
+            log = new / "12/game.log"
+            log.write_text("\n".join((self.view, self.order, first)))
+            header = ("seed,seat,policy,last_sample_ms,first_changed_tick_ms,"
+                      "deposited,lost_land,land_off_map,land_combat_deaths\n")
+            scores.write_text(header + "12,1,control,60,55,0,0,0,0\n12,1,homeguard,60,55,0,0,0,0\n")
+            args = [(scores, old, new)], {"5402": "bow"}
+            with self.assertRaisesRegex(ValueError, "last soldier"):
+                list(orders.full_games(*args, start_empty=True))
+            log.write_text(log.read_text().replace("army=2", "army=0"))
+            a, b = orders.full_games(*args, start_empty=True)
+            self.assertEqual((a["guards"], b["guards"], b["pair"]), (0, 1, "homeguard"))
+            scores.write_text(scores.read_text().replace("control,60", "control,59"))
+            with self.assertRaisesRegex(ValueError, "invalid score pair"):
+                list(orders.full_games(*args))
 
 
 if __name__ == "__main__":
