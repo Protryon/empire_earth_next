@@ -350,9 +350,7 @@ impl Work {
         match self {
             Self::Reset(sender) => FastSelection::reset(store, sender, sim_world),
             Self::Player(PlayerStep::Notice(_)) => {}
-            Self::Player(PlayerStep::Stance(order)) => {
-                order.finish(store, |map, _| map.expect("installed stance").request_redraw(), sim_world)
-            }
+            Self::Player(PlayerStep::Stance(order)) => order.finish(store, |world| world.minimap.redraw(), sim_world),
             Self::Player(PlayerStep::Epoch(epoch)) => epoch.finish(store, sim_world),
             Self::Unit(work) => return work.deliver(store, sim_world).0,
             Self::Cheat(mut plan) => while plan.advance(store, sim_world).is_some() {},

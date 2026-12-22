@@ -169,7 +169,6 @@ pub(crate) fn ui_game<C: Cpp + ?Sized>(
         }
         EE_SCREENS_UG_OP_MINI_MAP => {
             c.mini_map_redraw(sim_world);
-            c.mini_map_refresh(sim_world);
             0
         }
         EE_SCREENS_UG_OP_GAME_VIEW => {

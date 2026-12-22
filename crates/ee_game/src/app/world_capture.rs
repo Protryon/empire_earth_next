@@ -65,7 +65,7 @@ fn snapshot_cell(
 fn snapshot_record(map: &EeAppMiniMap) -> Payload {
     let mut r = Payload::default();
     for idx in 0..0x1000 {
-        let pixel = map.cell_pixels[idx];
+        let pixel = map.pixels.cells[idx];
         snapshot_cell(&mut r, idx as u32, map.counts[idx], pixel, &map.dots[idx], &map.units[idx]);
     }
     r
@@ -114,8 +114,9 @@ mod tests {
     fn snapshot_cells_follow_column_order_and_preserve_unexplored_fog() {
         let mut map = EeAppMiniMap::default();
         map.counts[1] = 3;
-        map.cell_pixels[1] = 0x1234;
-        map.cell_pixels[64] = 0x5678;
+        let cells = std::sync::Arc::make_mut(&mut map.pixels.cells);
+        cells[1] = 0x1234;
+        cells[64] = 0x5678;
         let r = snapshot_record(&map);
         assert_eq!(r.0.len(), 4096 * 4);
         assert_eq!(&r.0[4..8], &[3, 0, 0x34, 0x12]);

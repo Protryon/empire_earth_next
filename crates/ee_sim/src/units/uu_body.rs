@@ -734,7 +734,7 @@ pub trait UbHost {
     fn read_site<R>(&self, read: impl FnOnce(&Self::Site) -> R, sim_world: &crate::World) -> R;
 
     fn utility_result(&self, unit: u64, sim_world: &crate::World) -> UtilityResult;
-    fn refresh_health(&mut self, refresh: <Self::Site as SiteEdit>::Refresh);
+    fn refresh_health(&mut self, refresh: <Self::Site as SiteEdit>::Refresh, sim_world: &mut crate::World);
     fn deselect(&mut self, source: Placement, sim_world: &mut crate::World);
     fn update_group(
         &mut self,
@@ -1191,7 +1191,7 @@ fn replace<H: ConstructionHost + ?Sized>(
         sim_world,
     );
     if let Some(refresh) = refresh {
-        h.refresh_health(refresh);
+        h.refresh_health(refresh, sim_world);
     }
     let (old, first_part) = h.swap_queues(unit, new, None, sim_world);
     if replace_children && first_part {
@@ -1282,7 +1282,7 @@ fn initialize_site(
             sim_world,
         );
         match event {
-            FoundationEvent::Refresh(post) => h.refresh_health(post),
+            FoundationEvent::Refresh(post) => h.refresh_health(post, sim_world),
             FoundationEvent::AddUnseen => h.add_unseen(unit, sim_world),
             FoundationEvent::Ready(kind) => return kind,
         }
@@ -1657,7 +1657,7 @@ impl HealthBatch {
         let mut records = Game::for_owner(owner);
         loop {
             let pending = post.map(|post| {
-                post.ui.deliver();
+                post.ui.deliver(sim_world);
                 post.walk
             });
             post = records.records(
@@ -2088,8 +2088,8 @@ pub mod game {
             )
         }
 
-        fn refresh_health(&mut self, refresh: crate::world::ui_posts::IconRefresh) {
-            refresh.deliver();
+        fn refresh_health(&mut self, refresh: crate::world::ui_posts::IconRefresh, sim_world: &mut crate::World) {
+            refresh.deliver(sim_world);
         }
         fn deselect(&mut self, source: Placement, sim_world: &mut crate::World) {
             crate::units::selection::deselect_unit(

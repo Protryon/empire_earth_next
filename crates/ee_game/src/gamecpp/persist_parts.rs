@@ -853,7 +853,6 @@ pub(super) fn pmh_save(
 /// `EEPCalamityHelper::Load`: the active calamities, then the contagion manager; the contagion manager's error.
 pub fn pch_load(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    db: &ee_sim::tech::calamity_record::Calamities,
     helper: P,
     major: u32,
     minor: u32,
@@ -866,8 +865,8 @@ pub fn pch_load(
     for _ in 0..count {
         let mut calamity = ee_sim::world::heads::CalamityHead::empty();
         // Load fills only the record. No address escapes the file operation.
-        super::calamity_io::ee_gamecpp_calamity_io(db, &mut calamity, file.0, true, sim_world);
-        list.push(db.stage_restore(calamity, (major, minor)));
+        super::calamity_io::ee_gamecpp_calamity_io(&mut calamity, file.0, true, sim_world);
+        list.push(sim_world.calamity_classes.stage_restore(calamity, (major, minor)));
     }
     // the chunk's contagion manager and the open file (EEContagionManager::Load)
     with_pch(helper, |c| {
@@ -885,21 +884,16 @@ pub fn pch_load(
 
 /// `EEPCalamityHelper::RepairPointers`: the loaded calamities reconnected to their caster and target units and their
 /// media loaded (those whose units are gone deleted); then the contagions reconnected.
-pub fn pch_repair(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    shared: &ee_sim::world::game_hooks::SharedWorld,
-    helper: P,
-    sim_world: &mut ee_sim::World,
-) -> i32 {
+pub fn pch_repair(owner: &dyn ee_sim::world::game_hooks::GameWorld, helper: P, sim_world: &mut ee_sim::World) -> i32 {
     let Some(staged) = with_pch(helper, |c| c.staged.take()) else {
         return 0;
     };
-    let mut list = RepairedCasts::repair(owner, shared, staged, sim_world);
-    let ids = list.handles();
+    let list = RepairedCasts::repair(owner, staged, sim_world);
+    let sources = list.sources(&sim_world.calamity_classes);
     // the chunk's contagion manager (EEContagionManager::RestorePointers)
     with_pch(helper, |c| {
         c.calamities = Some(list);
-        c.contagion_manager().restore(&mut crate::gamecpp::calamity_io::contagion(owner), &ids, sim_world);
+        c.contagion_manager().restore(&mut crate::gamecpp::calamity_io::contagion(owner), &sources, sim_world);
     });
     0
 }
@@ -909,16 +903,18 @@ pub fn pch_repair(
 pub fn pch_save(source: P, major: u32, minor: u32, file: Pf, sim_world: &ee_sim::World) -> i32 {
     let _source = with_pch(source, |c| c.save_source).expect("calamity save source");
     let world_helper = crate::gamecpp::records::world_fields(&sim_world.shared).mCalamityHelper as P;
-    let owner = calamity_owner(world_helper).filter(|env| env.calamities.loaded());
+    let owner = calamity_owner(world_helper).filter(|_| sim_world.calamity_classes.loaded());
     verify(owner.is_some(), 334, c"a[0] != 0");
-    let Some(owner) = owner else { return 0 };
+    if owner.is_none() {
+        return 0;
+    }
     // Contagion helpers refer to the indices of the same ordered cast list.
     // Capture both before entering the legacy file writer.
     let (list, contagions) = {
         let world = sim_world;
         (world.active_casts.active_handles(), world.contagions.archive(world.units()))
     };
-    save_active_calamities(&owner.calamities, &list, file, sim_world);
+    save_active_calamities(&list, file, sim_world);
     contagions.save(
         &mut crate::gamecpp::calamity_io::GameContagion,
         file.0,
@@ -930,22 +926,20 @@ pub fn pch_save(source: P, major: u32, minor: u32, file: Pf, sim_world: &ee_sim:
 /// The file writer obtains the current ID from the retained unit. A
 /// pending disaster unit can gain an ID after binding. Updating the cast's
 /// cached ID here would change the simulation checksum just by saving.
-fn save_active_calamities(
-    classes: &ee_sim::tech::calamity_record::Calamities,
-    list: &[P],
-    file: Pf,
-    sim_world: &ee_sim::World,
-) {
+fn save_active_calamities(list: &[P], file: Pf, sim_world: &ee_sim::World) {
     file.write_long(list.len() as i32);
     for &calamity in list {
-        let found = classes.class_index(crate::gamecpp::records::calamity_links(calamity).mClass as u64).is_some();
+        let found = sim_world
+            .calamity_classes
+            .class_index(super::records::calamity(calamity, sim_world).links.mClass as u64)
+            .is_some();
         verify(
             found,
             349,
             c"EECalamityManager::Instance()->GetCalamityClassOffsetToSave(theCurrentCalamityClass, theCurrentClassOffset)",
         );
         // SAFETY: a live calamity and the open file (EECalamity::Save)
-        super::calamity_io_call(classes, calamity, file.0, false, sim_world);
+        super::calamity_save(calamity, file.0, sim_world);
     }
 }
 
@@ -1259,7 +1253,6 @@ mod tests {
         let mut unit = Box::new(Unit::new(true));
         unit.rts.mUnitID = u32::MAX;
         let (key, target) = world.update(caller, |world| world.units_mut().insert(unit, false));
-        let db = world.shared().environment.calamities.clone();
         let mut storm = Box::new(CalamityHead::empty());
         storm.links.mClass = class;
         storm.links.mTargetUnit = target as usize;
@@ -1272,9 +1265,11 @@ mod tests {
         let file = Pf(memory.handle());
         let handles = world.update(caller, |world| world.active_casts.active_handles());
         assert_eq!(handles, [handle]);
-        world.command(|sim_world| save_active_calamities(&db, &handles, file, sim_world));
-        assert_eq!(crate::gamecpp::records::calamity_fields(handle).mTargetUnitID, u32::MAX);
-        assert_eq!(world.update(caller, |world| world.active_casts.sync_checksum()), checksum);
+        world.command(|sim_world| save_active_calamities(&handles, file, sim_world));
+        world.inspect(caller, |world| {
+            assert_eq!(world.active_casts.head(handle).fields.mTargetUnitID, u32::MAX);
+            assert_eq!(world.active_casts.sync_checksum(), checksum);
+        });
 
         crate::gamecpp::mem_file_rewind(file.0);
         let mut count = 0;
@@ -1283,7 +1278,6 @@ mod tests {
         let mut decoded = CalamityHead::empty();
         assert_eq!(
             world.command(|sim_world| crate::gamecpp::calamity_io::ee_gamecpp_calamity_io(
-                &db,
                 &mut decoded,
                 file.0,
                 true,
@@ -1303,24 +1297,21 @@ mod tests {
         let missing = ee_sim::world::heads::CalamityHead::empty();
         let mut missing_with_caster = ee_sim::world::heads::CalamityHead::empty();
         missing_with_caster.fields.mOriginatingUnitID = 123;
-        let shared = owner.shared();
-        let db = &shared.environment.calamities;
+        let db = &sim_world.calamity_classes;
         let staged = vec![db.stage_restore(missing, (0, 30)), db.stage_restore(missing_with_caster, (0, 30))];
         with_pch(helper, |c| c.staged = Some(staged));
-        assert_eq!(pch_repair(&owner, &owner.shared(), helper, sim_world), 0);
+        assert_eq!(pch_repair(&owner, helper, sim_world), 0);
         assert!(with_pch(helper, |c| c.staged.is_none()));
         assert_eq!(with_pch(helper, |c| c.calamities().unwrap().handles()), [0, 0]);
-        assert_eq!(pch_repair(&owner, &owner.shared(), helper, sim_world), 0);
+        assert_eq!(pch_repair(&owner, helper, sim_world), 0);
         assert_eq!(with_pch(helper, |c| c.calamities().unwrap().handles()), [0, 0]);
         delete_calamities(helper);
     }
 
     #[test]
     fn pre_030_contagions_do_not_resolve_casters_or_publish_helper_links() {
-        let sim_world = &mut ee_sim::World::new();
         let owner = crate::sim_world::WorldCell::isolated();
         let helper = new_calamities();
-        let db = owner.shared().environment.calamities.clone();
         let handle = crate::gamecpp::calamity_objects::install_test_class(
             &owner,
             EeCalamityClassFields { mClassEnum: 7, mID: 0, ..Default::default() },
@@ -1328,22 +1319,24 @@ mod tests {
         .handle as usize;
         let mut plague = ee_sim::world::heads::CalamityHead::empty();
         plague.links.mClass = handle;
-        let memory = crate::gamecpp::persistent::MemFile::new(512, 1);
-        let file = Pf(memory.handle());
-        assert_eq!(file.write_long(1), 0);
-        assert_eq!(crate::gamecpp::calamity_io::ee_gamecpp_calamity_io(&db, &mut plague, file.0, false, sim_world), 0);
-        // One helper referencing slot zero, one saved unit ID, helper ID
-        // and spread timer. Version 0.29 has no update timer or counter.
-        for word in [1, 0, 1, 123, 5, 0] {
-            assert_eq!(file.write_ulong(word), 0);
-        }
-        crate::gamecpp::mem_file_rewind(file.0);
-        assert_eq!(pch_load(&owner, &db, helper, 0, 29, file, sim_world), 0);
-        assert!(with_pch(helper, |c| matches!(c.staged.as_deref(), Some([None]))));
-        assert!(with_pch(helper, |c| c.contagion_manager().helper_mut(5).is_some()));
-        assert_eq!(pch_repair(&owner, &owner.shared(), helper, sim_world), 0);
-        assert_eq!(with_pch(helper, |c| c.calamities().unwrap().handles()), [0]);
-        assert!(with_pch(helper, |c| c.contagion_manager().helpers().next().is_none()));
+        owner.command(|sim_world| {
+            let memory = crate::gamecpp::persistent::MemFile::new(512, 1);
+            let file = Pf(memory.handle());
+            assert_eq!(file.write_long(1), 0);
+            assert_eq!(crate::gamecpp::calamity_io::ee_gamecpp_calamity_io(&mut plague, file.0, false, sim_world), 0);
+            // One helper referencing slot zero, one saved unit ID, helper ID
+            // and spread timer. Version 0.29 has no update timer or counter.
+            for word in [1, 0, 1, 123, 5, 0] {
+                assert_eq!(file.write_ulong(word), 0);
+            }
+            crate::gamecpp::mem_file_rewind(file.0);
+            assert_eq!(pch_load(&owner, helper, 0, 29, file, sim_world), 0);
+            assert!(with_pch(helper, |c| matches!(c.staged.as_deref(), Some([None]))));
+            assert!(with_pch(helper, |c| c.contagion_manager().helper_mut(5).is_some()));
+            assert_eq!(pch_repair(&owner, helper, sim_world), 0);
+            assert_eq!(with_pch(helper, |c| c.calamities().unwrap().handles()), [0]);
+            assert!(with_pch(helper, |c| c.contagion_manager().helpers().next().is_none()));
+        });
         delete_calamities(helper);
     }
 

@@ -249,12 +249,10 @@ fn dispatch_editor_minimap(input: scenario_editor::EditorMinimapInput, sim_world
     use crate::editor::editor_form::MINIMAP_BORDER;
     use crate::hud::mini_map_calls::{hud_target, HudTarget};
     let Some(manager) = crate::ui_runtime::ui_objects::manager() else { return };
-    if !manager.session.minimap.installed() {
-        return;
-    }
+    let Some(map) = manager.owner.minimap.latest() else { return };
     match hud_target(
         &mut crate::ui_host::game_cpp::Ffi,
-        &manager.session.minimap,
+        Some(&map.pixel_to_map),
         input.event,
         input.size_fraction,
         MINIMAP_BORDER,

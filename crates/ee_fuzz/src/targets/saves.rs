@@ -1,15 +1,21 @@
 //! Saved games and the containers they come in: the PK01 compression, a save chunk, the archive's tables, the
-//! standalone reader's sections (`ee_sim::units::world_save`), the path finder's storages and a civilization file.
+//! standalone reader's sections (`ee_sim::units::world_save`), the path finder's storages, the computer players'
+//! blocks, a headless match and a civilization file.
 //!
 //! The readers driven through the live game's file and world (`units::player_save`, `cp::save`, `astar::pm`) are not
 //! here: they need a loaded world.
 
 use ee_base::codec::compression;
 use ee_base::fs::{Archive, Chunk, FatEntry, MemoryBuffer};
+use ee_sim::ai::units_save::{self, EeAiUnitsLimits};
+use ee_sim::ai::{lua_value, next_save, next_value, units_state};
 use ee_sim::astar::graph::GraphKind;
 use ee_sim::astar::graph::GraphStorage;
 use ee_sim::astar::storage::{Storage, StorageKind};
+use ee_sim::units::tick_driver::offline::{AiCheckpoint, InputTape, MatchArchive, RestoredBatch};
 use ee_sim::units::world_save::{NativeChunks, NativeHeader, NativeRoster, NativeSeats, NativeStart, NativeTerrain};
+use ee_sim::world::game_hooks::WorldStore;
+use ee_sim::World;
 
 /// A file in memory over a copy of `data`.
 fn open(data: &[u8]) -> MemoryBuffer {
@@ -157,4 +163,74 @@ pub fn civ_file(data: &[u8]) {
     let rules = ee_data::rules::Rules::default();
     let civ = ee_sim::tech::civ_file::read_file(&tables, &rules, data, b"test.civ");
     assert!(civ.upgrades.len() <= data.len());
+}
+
+/// The saved effects of a save's last sections, in a world without units.
+pub fn effects(data: &[u8]) {
+    for version in [(0, 283), ee_sim::save_versions::CURRENT] {
+        let _ = World::new().restore_native_effects(data, version);
+    }
+}
+
+/// The limits `ee_sim::ai::units_state` reads its block with.
+pub const UNITS_LIMITS: EeAiUnitsLimits = EeAiUnitsLimits {
+    max_events: units_state::MAX_EVENTS as i32,
+    max_remembered: units_state::MAX_REMEMBERED as i32,
+    max_trades: units_state::MAX_TRADES as i32,
+    event_kind_min: units_state::EV_ATTACKED,
+    event_kind_max: units_state::EV_CONVERTED,
+};
+
+/// A computer player's blocks: `[block][bytes]`. What reads writes bytes that read to the same.
+pub fn ai_blocks(data: &[u8]) {
+    let Some((&block, bytes)) = data.split_first() else { return };
+    match block % 4 {
+        0 => {
+            // a script's memory has one form only
+            let mut end = 0;
+            if let Ok(value) = lua_value::decode(bytes, &mut end) {
+                let mut again = Vec::new();
+                lua_value::encode(&value, &mut again);
+                assert!(again == bytes[..end], "a script's memory");
+            }
+        }
+        1 => {
+            if let Some(state) = next_save::decode(bytes, next_value::MAX_ORDERS) {
+                let again = next_save::decode(&next_save::encode(&state), next_value::MAX_ORDERS);
+                assert_eq!(again, Some(state), "a second trip");
+            }
+        }
+        2 => {
+            if let Some(state) = units_save::decode(bytes, &UNITS_LIMITS) {
+                let again = units_save::decode(&units_save::encode(&state), &UNITS_LIMITS);
+                assert_eq!(again.map(|s| units_save::encode(&s)), Some(units_save::encode(&state)), "a second trip");
+            }
+        }
+        _ => {
+            let _ = AiCheckpoint::decode(bytes);
+        }
+    }
+}
+
+/// An admitted turn's inputs, and a tape of them.
+pub fn input_batches(data: &[u8]) {
+    let _ = RestoredBatch::restore(data);
+    let _ = InputTape::at_save(data, 0);
+}
+
+/// A headless match's archive, installed in a new world.
+pub fn match_archive(data: &[u8]) {
+    let _ = install_match(data);
+}
+
+pub fn install_match(data: &[u8]) -> Result<(), &'static str> {
+    let archive = MatchArchive::decode(data)?;
+    let mut world = World::new();
+    archive.roster.install(&mut world)?;
+    archive.install_rules(&mut world);
+    archive.install_progress(&mut world)?;
+    if let Some(units) = &archive.units {
+        units.install(&mut world)?;
+    }
+    archive.restore_turn(&WorldStore::new(world), None).map(drop)
 }

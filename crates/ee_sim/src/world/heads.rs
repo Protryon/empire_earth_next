@@ -54,15 +54,6 @@ pub type AreaTemplate = std::sync::Arc<AreaEffectTemplateHead>;
 pub struct AreaEffectTemplateHead {
     pub fields: EeAreaEffectTemplateFields,
     pub links: EeAreaEffectTemplateLinks,
-    pub(crate) graphics: std::sync::Arc<super::graphic_effects::GraphicEffects>,
-}
-
-impl Drop for AreaEffectTemplateHead {
-    fn drop(&mut self) {
-        for graphic in [self.links.mGraphicEffect, self.links.mGraphicEffect18].into_iter().flatten() {
-            self.graphics.release(graphic.raw());
-        }
-    }
 }
 
 /// The effect remains registered during owner and media callbacks. Its

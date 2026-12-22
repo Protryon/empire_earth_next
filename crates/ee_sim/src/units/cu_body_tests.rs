@@ -68,7 +68,7 @@ impl CuHost for Mock {
     fn cancel_paths(&mut self, _unit: u64) {
         self.cancelled = Some(self.log.len());
     }
-    fn post_jit(&mut self, _: ProductionNotice) {
+    fn post_jit(&mut self, _: ProductionNotice, _: &mut crate::World) {
         self.jit_count += 1;
     }
 

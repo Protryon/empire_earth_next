@@ -102,11 +102,12 @@ fn fields_digest(p: &Player) -> u64 {
 
 /// Record the player, statistics and events from a single world snapshot.
 /// The economy records (PLEC) come from this same tick thread.
-pub(crate) fn capture_player_state(owner: &super::capture::Recording, player: Option<&Player>, game_time: u32) {
+pub(crate) fn capture_player_state(world: &crate::World, player: Option<&Player>, game_time: u32) {
+    let owner = &world.shared.recording;
     if !owner.active() {
         return;
     }
-    owner.with_economy(crate::units::player_econ::EconCapture::note_tick);
+    world.capture_scopes.economy.borrow_mut().note_tick();
     let Some(pl) = player else { return };
     let Some(events) = pl.events.events.as_deref() else { return };
     let mut r = Vec::new();

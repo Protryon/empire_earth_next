@@ -20,7 +20,7 @@ impl Gesture {
     pub fn new(
         slot: u32,
         view: GeRectangle,
-        _camera: &std::sync::Arc<ee_sim::world::camera_targets::CameraTargets>,
+        #[cfg(not(test))] camera: &std::sync::Arc<ee_render::camera::GameCamera>,
         #[cfg(not(test))] graphics: std::sync::Arc<ee_render::renderer::system::Graphics>,
     ) -> Self {
         let rect = GeRectangle::new(view.left, view.top, view.left + 1.0, view.top + 1.0);
@@ -28,7 +28,7 @@ impl Gesture {
             slot: Some(slot),
             rect,
             #[cfg(not(test))]
-            arrow: Some(std::sync::Arc::new(crate::input::cu_direct::Arrow::new(graphics, _camera.clone()))),
+            arrow: Some(std::sync::Arc::new(crate::input::cu_direct::Arrow::new(graphics, camera.clone()))),
             ..Self::default()
         }
     }
@@ -84,7 +84,7 @@ mod tests {
 
     #[test]
     fn facing_latches_only_past_two_percent_and_resets_after_release() {
-        let mut g = Gesture::new(73, GeRectangle::new(0.0, 25.0, 900.0, 600.0), &Default::default());
+        let mut g = Gesture::new(73, GeRectangle::new(0.0, 25.0, 900.0, 600.0));
         let down = Ge2DPoint { x: 0.8, y: 33.2 };
         let origin = Ge3DPoint { x: 2., y: 3., z: 4. };
         let target = Ge3DPoint { x: 1., y: 3., z: 9. };

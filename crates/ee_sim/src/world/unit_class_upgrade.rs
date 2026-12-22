@@ -7,7 +7,6 @@
 use std::mem::offset_of;
 
 use crate::ids::ClassId;
-use crate::units::upgrade_media::PendingLoad;
 use crate::wide_text::WideText;
 use crate::world::heads::UnitClassUpgradeHead;
 use crate::world::stats_fields::{EeUnitsUnitClassUpgradeFields, EeUnitsUnitClassUpgradeLinks};
@@ -26,8 +25,9 @@ pub struct UnitClassUpgrade {
     pub total_cost: i32,
     /// `mName`: the upgraded class's name (a civilization's or a scenario's rename).
     name: WideText,
-    pub(crate) pending_media: Option<PendingLoad>,
-    pub(crate) pending_buttons: Option<PendingLoad>,
+    /// A load of its media or buttons has begun and not finished.
+    pub(crate) loading_media: bool,
+    pub(crate) loading_buttons: bool,
     /// The world's handle for this record while it is registered.
     pub(super) key: Option<crate::ids::StatsHandle>,
 }
@@ -55,8 +55,8 @@ impl UnitClassUpgrade {
             levels: [1; 16],
             total_cost: 0,
             name: WideText::new(),
-            pending_media: None,
-            pending_buttons: None,
+            loading_media: false,
+            loading_buttons: false,
             key: None,
         })
     }
