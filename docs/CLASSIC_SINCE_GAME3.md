@@ -7,6 +7,10 @@ separate. No player commands were replayed. The
 [original log](CLASSIC_GAME_3.md) remains the source for what
 happened in the human game.
 
+For the subsequent change from a population target to hiring
+against jobs, see the [workforce follow-up](CLASSIC_WORKFORCE.md#sixteen-low-starts).
+Its control uses the same `ab0824fb50` scripts tested here.
+
 ## Why the 15% drop needed another control
 
 At 91 minutes the old AI rematch had collected 42,235 in

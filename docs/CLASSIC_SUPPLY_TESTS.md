@@ -89,7 +89,7 @@ The [overlay recipes](../tools/classic_ai/pilots/recovery/overlays.txt)
 give the variant, its parent or `-`, and the steps in order.
 `module@revision` reads the committed file. `+` applies the
 patch for this variant and `+name` reuses another variant's patch.
-All 211 reconstructions matched the original script
+All 213 reconstructions matched the original script
 bytes. The tested seat inherits unchanged files from its control.
 The `game` saves use the 16-module template. The added module in
 the incumbent is inert, with no calls in its army or economy code.
@@ -2539,7 +2539,8 @@ files count the changed seat's orders over its whole game.
 workforce_full() {
     local tag=$1 series=$2 seed at run base seat_dir
     local table="${tag}_$series"
-    local pairs=() games=() options=() modules=()
+    local pairs=() games=() options=() modules=() checks=()
+    if [[ $tag == jobplan || $tag == jobspend ]]; then checks+=(--check-jobs); fi
     shift 2
     if [[ $series == high ]]; then
         base="$backup/whole-backupgrain"
@@ -2556,7 +2557,7 @@ workforce_full() {
     done
     if [[ $series == high ]]; then
         run="$labor/rematch/$tag"
-        if [[ $tag == jobtrim ]]; then options+=(--verify-save-at-ms 4860000); fi
+        if [[ $tag == jobtrim || $tag == jobplan ]]; then options+=(--verify-save-at-ms 4860000); fi
         python3 -I "$runner/local_duel.py" "$run" --exe "$simLiving" --seed 1323416794 --seconds 7200 \
             --incumbent "$danger/old" --candidate "$seat_dir" --candidate-seat 2 --resources high \
             --opponent-civ "Byzantine Rome" --local-player-limits "${options[@]}" || return 1
@@ -2567,6 +2568,7 @@ workforce_full() {
         do
             at=""
             if [[ $tag == jobtrim && $seed == 508 ]]; then at=6600000; fi
+            if [[ $tag == jobplan && $seed == 511 ]]; then at=6600000; fi
             low_start "$tag" "$seed" "$labor" "$at" || return 1
             pairs+=(--pair "$backup/low/backupgrain/$seed" "$labor/$tag/$seed")
             games+=(--game "$tag" "$labor/$tag/$seed")
@@ -2574,7 +2576,7 @@ workforce_full() {
     fi
     python3 -I "$recipes/granary_pairs.py" --balances --label "$tag" "${modules[@]}" "${pairs[@]}" \
         --positions "$labor/$table.csv" --sites "$labor/$table-sites.csv" || return 1
-    python3 -I "$recipes/labor.py" "${games[@]}" > "$labor/${table}_labor.csv" || return 1
+    python3 -I "$recipes/labor.py" "${checks[@]}" "${games[@]}" > "$labor/${table}_labor.csv" || return 1
     cmp "docs/classic_workforce_$table.csv" "$labor/$table.csv" || return 1
     cmp "docs/classic_workforce_${table}_labor.csv" "$labor/${table}_labor.csv"
 }
@@ -2587,6 +2589,123 @@ do
     workforce_full "$tag" low 506 508 511 517 || exit 1
 done
 workforce_full armyspace low 508 || exit 1
+```
+
+## Hiring against current jobs
+
+Continue with the same `labor` directory. The first group
+starts at minute 81 to separate planning food from paying for
+citizens. The two comparisons of tick streams are specific to
+this rematch. The next group starts in Pre. The `jobplan`
+cohort includes the four Low pilot maps. Check the seat's
+logs against the job formula and verify the saved games on
+the High rematch and on 511.
+
+```bash
+trials=()
+for tag in jobmeal jobfixed fixedmeal jobrate ratecrew
+do
+    labor_high "$tag" || exit 1
+    trials+=(--trial "$tag" "$labor/high/$tag")
+done
+workforce_trials budget "${trials[@]}" || exit 1
+cmp "$labor/high/jobfixed/ticks" "$labor/high/jobrate/ticks" || exit 1
+cmp "$labor/high/fixedmeal/ticks" "$labor/high/ratecrew/ticks" || exit 1
+for tag in jobrate jobmeal freshmeal jobspend
+do
+    workforce_full "$tag" high || exit 1
+    workforce_full "$tag" low 506 508 511 517 || exit 1
+done
+workforce_full jobplan high || exit 1
+workforce_full jobplan low {504..519} || exit 1
+```
+
+Use the last common sample of each pair for the order
+comparison. The full `jobplan_low_labor` report also checks
+the remaining decisions when one game runs longer. Run the
+workload calculation separately to see how the number of
+builders and cutters changed.
+
+```bash
+paired_orders() {
+    local positions=$1 control=$2 changed=$3 target=$4 seed cutoff count=0
+    while IFS=, read -r seed cutoff
+    do
+        python3 -I "$recipes/labor.py" --game control "$control/$seed" --game jobplan "$changed/$seed" \
+            --until-ms "$cutoff" > "$target.$seed" || return 1
+        if [[ $count == 0 ]]; then head -1 "$target.$seed" > "$target" || return 1; fi
+        tail -n +2 "$target.$seed" >> "$target" || return 1
+        count=$((count+1))
+    done < <(awk -F, '$2=="jobplan" {print $1 "," $5}' "$positions")
+    [[ $count == 16 ]]
+}
+paired_orders "$labor/jobplan_low.csv" "$backup/low/backupgrain" "$labor/jobplan" "$labor/paired_orders.csv" || exit 1
+cmp docs/classic_workforce_paired_orders.csv "$labor/paired_orders.csv" || exit 1
+games=()
+for seed in {504..519}
+do
+    games+=(--game low "$labor/jobplan/$seed")
+done
+python3 -I "$recipes/workload.py" "${games[@]}" --game high "$labor/rematch/jobplan" > "$labor/jobplan_load.csv" || exit 1
+cmp docs/classic_workforce_jobplan_load.csv "$labor/jobplan_load.csv" || exit 1
+
+python3 -I "$recipes/economy_windows.py" --seat 1 \
+    --game backupgrain "$backup/low/backupgrain/506/game.log" --game jobplan "$labor/jobplan/506/game.log" \
+    --window 4800 6000 --window 6000 7200 --window 7200 7800 --window 7800 8400 \
+    --window 8400 8700 --window 8700 9000 > "$labor/506_windows.csv" || exit 1
+cmp docs/classic_workforce_506_windows.csv "$labor/506_windows.csv" || exit 1
+```
+
+The defense report and the counts of requests under attack
+use each full game from minute 110. The final count on
+506 uses only accepted single-worker orders to the tree
+identified in `crew.demand` and `crew.fallback`.
+
+```bash
+games=()
+for seed in 506 514 518
+do
+    games+=(--game backupgrain "$backup/low/backupgrain/$seed" --game jobplan "$labor/jobplan/$seed")
+done
+python3 -I "$recipes/defense_window.py" --since-ms 6600000 "${games[@]}" > "$labor/exposed.csv" || exit 1
+python3 -I "$recipes/labor.py" --since-ms 6600000 "${games[@]}" > "$labor/exposed_labor.csv" || exit 1
+for table in exposed exposed_labor
+do
+    cmp "docs/classic_workforce_$table.csv" "$labor/$table.csv" || exit 1
+done
+awk '$1 == "EE-AI" && $2 > 8700000 && $3 == "p1" && $5 == "next.cmd" &&
+     $6 == "gather" && $7 == "n=1" && $8 == "a=317" && $12 == "result=ok" {
+         orders++
+         if (!seen[$11]++) workers++
+     }
+     END {print orders, workers; exit (orders != 201 || workers != 70)}' "$labor/jobplan/506/game.log" || exit 1
+```
+
+Five original games had worker deletions. Reuse the `armyspace`
+game on 508. Compare changing the army rule alone and then
+changing the hiring and food rules with the army rule fixed.
+
+```bash
+pairs=()
+games=()
+jobs=()
+for seed in 507 508 510 516 519
+do
+    if [[ $seed != 508 ]]; then low_start armyspace "$seed" "$labor" "" || exit 1; fi
+    pairs+=(--pair "$backup/low/backupgrain/$seed" "$labor/armyspace/$seed")
+    games+=(--game armyspace "$labor/armyspace/$seed")
+    jobs+=(--pair "$labor/armyspace/$seed" "$labor/jobplan/$seed")
+done
+python3 -I "$recipes/granary_pairs.py" --balances --label armyspace --module army.lua "${pairs[@]}" \
+    --positions "$labor/armyspace_five.csv" --sites "$labor/armyspace_five-sites.csv" || exit 1
+python3 -I "$recipes/labor.py" "${games[@]}" > "$labor/armyspace_five_labor.csv" || exit 1
+python3 -I "$recipes/granary_pairs.py" --balances --label jobplan \
+    --module resource.lua --module units.lua --module econ.lua "${jobs[@]}" \
+    --positions "$labor/jobplan_five.csv" --sites "$labor/jobplan_five-sites.csv" || exit 1
+for table in armyspace_five armyspace_five_labor jobplan_five
+do
+    cmp "docs/classic_workforce_$table.csv" "$labor/$table.csv" || exit 1
+done
 ```
 
 ## Answering field weapons
