@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::PlayerHandle;
 use crate::units::cu_records::{ClassField, Link, Query, Trace};
 use std::collections::BTreeMap;
 
@@ -279,7 +280,7 @@ fn insurance_uses_the_live_power_set_and_unrounded_amount() {
     world.units_mut().get_mut(uid).unwrap().complex.mIsBuilt = true;
     assert_eq!(Insurance.resolve(&world, unit), None, "without the purchased power");
     let player = world.player_handle(slot);
-    crate::units::player_civ::grant_for_test(&mut world, player, Insurance::POWER);
+    crate::units::player_civ::grant_for_test(&mut world, PlayerHandle::from_u64(player).unwrap(), Insurance::POWER);
     world.units_mut().get_mut(uid).unwrap().complex.mIsBuilt = false;
     assert_eq!(Insurance.resolve(&world, unit), None, "unbuilt farm");
     world.units_mut().get_mut(uid).unwrap().complex.mIsBuilt = true;
@@ -570,7 +571,7 @@ fn completion_restores_sight_then_notifies_and_replants_each_live_granary_before
         assert!(!world.units().get(key).unwrap().complex.mIsBuilt);
         assert_eq!(walk.resume(&mut world), PartAction::Sight { on: true });
         assert!(world.units().get(key).unwrap().complex.mIsBuilt);
-        assert_eq!(walk.resume(&mut world), PartAction::Notify { player });
+        assert_eq!(walk.resume(&mut world), PartAction::Notify { player: PlayerHandle::from_u64(player) });
         assert!(world.take_outputs().is_none());
         assert_eq!(walk.resume(&mut world), PartAction::Publish);
         assert!(
@@ -604,7 +605,7 @@ fn completion_resolves_the_live_granary_id_after_notification() {
     record.complex.mIsPaidFor = false;
     let (key, unit) = world.units_mut().insert(record, true);
     let mut walk = Completion { part: unit, phase: PartPhase::Inspect, update_sight: false };
-    assert_eq!(walk.resume(&mut world), PartAction::Notify { player });
+    assert_eq!(walk.resume(&mut world), PartAction::Notify { player: PlayerHandle::from_u64(player) });
     let class_id = crate::ids::ClassId::new(3);
     let mut class = crate::world::UnitClass::new();
     class.fields.mUnitType = UNIT_TYPE_GRANARY as u32;
@@ -850,13 +851,13 @@ fn insurance_credits_live_totals_and_resumes_after_each_notice() {
     player.saved.mInsuranceRefunds = [99, 10, 0, 0, 0];
     player.saved.mResourceCaps = [1, 1, 10, 10, 10, 10, 10];
     world.set_player(key, player);
-    let before = RefundBalances(handle).resolve(&world, 0);
+    let before = RefundBalances(handle.raw_u64()).resolve(&world, 0);
     let player = world.player_mut(key).unwrap();
     player.saved.mInsuranceRefunds[0] = 199;
     player.saved.mResourceCaps[2] = 120;
-    before.credit(&mut world, handle);
+    before.credit(&mut world, handle.raw_u64());
     assert_eq!(world.player(key).unwrap().saved.mInsuranceRefunds, [309, 10, 0, 0, 0]);
-    let mut notice = NextNotice { player: handle, before: before.totals, start: 0 };
+    let mut notice = NextNotice { player: handle.raw_u64(), before: before.totals, start: 0 };
     let first = notice.resolve(&world, 0).unwrap();
     assert_eq!((first.index, first.shown), (0, 300));
     assert_eq!(first.colour, Some(crate::world::PlayerView::from_player(world.player(key).unwrap()).color()));

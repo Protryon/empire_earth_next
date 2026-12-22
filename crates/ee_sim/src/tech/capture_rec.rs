@@ -543,7 +543,7 @@ mod tests {
         p.saved.mCivUpgradesPurchased = true;
         p.fields.mMiningLimit = 9;
         assert!(civilization_fields(Some(&p)).1);
-        let player = PlayerHandle::from_u64(world.register_unplaced_player(Box::new(p)));
+        let player = PlayerHandle::from_u64(world.register_unplaced_player(Box::new(p)).raw_u64());
         let before = words(&civilization_upgrades(&world, player, &[1, u32::MAX], UpgradePhase::Before));
         assert_eq!(before[0], 4);
         assert_eq!(&before[7..], &[9, 2, 1, 0, -1, 0]);

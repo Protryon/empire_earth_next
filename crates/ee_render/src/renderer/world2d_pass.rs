@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use ee_base::plat_ui::font::{draw_into, register_builtin_fonts, Font};
+use ee_base::plat_ui::font::{draw_into, Font};
 use wgpu::util::DeviceExt;
 
 use super::frame::{Rect, Rgba};
@@ -65,7 +65,6 @@ pub struct World2dPass {
     sampler_repeat: Option<wgpu::Sampler>,
     sampler_clamp: Option<wgpu::Sampler>,
     fonts: HashMap<(i32, bool), Option<Font>>,
-    fonts_registered: bool,
 }
 
 impl World2dPass {
@@ -219,10 +218,6 @@ impl World2dPass {
     }
 
     fn font(&mut self, height: i32, bold: bool) -> Option<&Font> {
-        if !self.fonts_registered {
-            let _ = register_builtin_fonts();
-            self.fonts_registered = true;
-        }
         let h = height.max(6);
         self.fonts
             .entry((h, bold))

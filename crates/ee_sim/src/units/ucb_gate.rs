@@ -63,7 +63,7 @@ const ARRIVED_SPEED: f32 = 0.05;
 
 #[derive(Clone, Copy)]
 pub struct GatePlan {
-    pub player: u64,
+    pub player: Option<crate::ids::PlayerHandle>,
     pub class: Option<UnitClassHandle>,
 }
 #[derive(Clone, Copy)]
@@ -537,8 +537,10 @@ pub mod game {
             };
             let space = space_gates(sim_world, tech_cases::GateResearch::BeforePlacement).unwrap_or_else(|| {
                 crate::units::placement::flush_in(owner, sim_world);
-                crate::units::player_units::add_pending_units(owner, player, false, true, sim_world);
-                crate::units::player_roster::remove_killed_units(owner, player, sim_world);
+                if let Some(player) = player {
+                    crate::units::player_units::add_pending_units(owner, player, false, true, sim_world);
+                    crate::units::player_roster::remove_killed_units(owner, player, sim_world);
+                }
                 space_gates(sim_world, tech_cases::GateResearch::AfterPlacement).expect("gate research after placement")
             });
             if let Some(complex) = space {

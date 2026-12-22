@@ -40,15 +40,16 @@ pub(crate) fn exchange_in(world: &mut crate::World, sender: Option<PlayerHandle>
         }
         let (quantity, gold) = (step.cost as i32, step.amount as i32);
 
-        let delta = if sell != 0 {
-            take_resource_in(world, PlayerHandle::opt_u64(sender), resource, quantity);
-            add_resource_in(world, PlayerHandle::opt_u64(sender), GOLD, gold);
-            quantity.wrapping_neg()
-        } else {
-            add_resource_in(world, PlayerHandle::opt_u64(sender), resource, quantity);
-            take_resource_in(world, PlayerHandle::opt_u64(sender), GOLD, gold);
-            quantity
-        };
+        if let Some(sender) = sender {
+            if sell != 0 {
+                take_resource_in(world, sender, resource, quantity);
+                add_resource_in(world, sender, GOLD, gold);
+            } else {
+                add_resource_in(world, sender, resource, quantity);
+                take_resource_in(world, sender, GOLD, gold);
+            }
+        }
+        let delta = if sell != 0 { quantity.wrapping_neg() } else { quantity };
         if let Some(player) = world.player_by_handle_mut(sender) {
             let balance = &mut player.saved.mResourceTrade[(resource - 2) as usize];
             *balance = balance.wrapping_add(delta);

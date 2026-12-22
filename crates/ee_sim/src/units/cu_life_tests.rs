@@ -600,12 +600,12 @@ fn borrowed_goal_checksums_match_live_actions_for_every_order_kind() {
         match &mut state {
             GoalKind::Location(movement) => movement.location = [1., -3., 2.],
             GoalKind::AttackUnit(attack) => {
-                attack.target = handle;
+                attack.target = crate::ids::UnitHandle::from_u64(handle);
                 attack.tile = [-17, 5];
             }
             GoalKind::AttackGround(ground) => ground.target = [u32::MAX, 1, 4],
             GoalKind::Heal(heal) => {
-                heal.target = handle;
+                heal.target = crate::ids::UnitHandle::from_u64(handle);
                 heal.elapsed = 93;
             }
             GoalKind::Calamity(cast) => cast.source = Held::Object(handle),

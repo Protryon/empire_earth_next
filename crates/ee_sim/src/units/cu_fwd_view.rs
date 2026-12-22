@@ -124,12 +124,14 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         );
     }
     fn player_clear_selected_viewed(&mut self, _part: u64, player: i64, sim_world: &mut crate::World) {
-        crate::units::player_body::set_selected_viewed_unit(
-            &mut crate::units::group_host::GameGroups::for_owner(self.world_owner()),
-            player as u64,
-            0,
-            sim_world,
-        );
+        if let Some(player) = crate::ids::PlayerHandle::from_u64(player as u64) {
+            crate::units::player_body::set_selected_viewed_unit(
+                &mut crate::units::group_host::GameGroups::for_owner(self.world_owner()),
+                player,
+                0,
+                sim_world,
+            );
+        }
     }
     fn kill_part(&mut self, part: u64, killed: bool, sim_world: &mut crate::World) {
         OwnedLiveUnit { owner: self.world_owner(), unit: part }.dispatch_death(killed, sim_world);
@@ -173,7 +175,9 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         OwnedLiveUnit { owner: self.world_owner(), unit }.taken(suppress, sim_world);
     }
     fn update_free_unit_power(&mut self, _unit: u64, player: u64, sim_world: &mut crate::World) {
-        super::player_units::update_free_unit_power(self.world_owner(), player, sim_world);
+        if let Some(player) = crate::ids::PlayerHandle::from_u64(player) {
+            super::player_units::update_free_unit_power(self.world_owner(), player, sim_world);
+        }
     }
     fn deselect(&mut self, unit: u64, part: u64, sim_world: &mut crate::World) {
         crate::units::selection::deselect_unit(
@@ -366,7 +370,8 @@ impl UnitLife for OwnedLiveUnit<'_> {
                             return Some(Pause::Exhausted(departing_dot(step.world, record)));
                         }
                         DepartureStart::OffMap { tile, player } => {
-                            let release = move_off_map(step.world, player, OffMapOp::Remove { unit });
+                            let release =
+                                player.and_then(|player| move_off_map(step.world, player, OffMapOp::Remove { unit }));
                             return Some(Pause::Remove(tile, release));
                         }
                         DepartureStart::Sight { tile, at } => {

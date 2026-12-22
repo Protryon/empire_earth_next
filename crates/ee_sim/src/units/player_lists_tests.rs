@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::PlayerHandle;
 use crate::units::save_prim::Primitive;
 use std::collections::{BTreeMap, VecDeque};
 
@@ -183,7 +184,7 @@ fn off_map_edits_follow_the_staged_owner_and_the_last_matching_entry() {
     p.lists = Some(lists);
     let handle = world.register_unplaced_player(p);
     assert_eq!(set_reason_in(&mut world, unit, -7), None);
-    world.stage_player(slot, handle as usize);
+    world.stage_player(slot, handle.raw());
     assert_eq!(set_reason_in(&mut world, unit, -7), Some(()));
     let records = &world.player_by_handle(handle).unwrap().lists.as_deref().unwrap().off_map;
     assert_eq!((records[0].mReason, records[1].mReason), (0, -7));
@@ -201,14 +202,14 @@ fn initial_chat_checks_staged_allies_and_ignores_stale_handles() {
     let ally = world.register_unplaced_player(ally);
     let mut player = Box::<crate::world::Player>::default();
     player.lists = Some(Box::default());
-    player.lists.as_mut().unwrap()[PlayerList::Allies].extend([0, ally]);
+    player.lists.as_mut().unwrap()[PlayerList::Allies].extend([0, ally.raw_u64()]);
     let player = world.register_unplaced_player(player);
     assert!(!has_human_ally(&world, player));
     world.player_by_handle_mut(ally).unwrap().kind.mKind = EeUnitsPlayerKindTag::Human;
     assert!(has_human_ally(&world, player));
-    let _removed = world.take_player_by_addr(ally as usize).unwrap();
+    let _removed = world.take_player_by_addr(ally.raw()).unwrap();
     assert!(!has_human_ally(&world, player));
-    assert!(!has_human_ally(&world, 0));
+    assert!(!has_human_ally(&world, PlayerHandle::fixture(999)));
 }
 
 #[test]
@@ -259,7 +260,7 @@ fn scenario_towns_require_a_live_player_list_entry_and_town() {
     assert!(owner.inspect(|world| player_area_snapshot(world, player).towns).is_empty());
     assert_eq!(snapshot[0].hull, [vertex]);
     owner.update(|world| {
-        world.take_player_by_addr(player as usize).unwrap();
+        world.take_player_by_addr(player.raw()).unwrap();
     });
     assert_eq!(center_x(1), None);
     assert_eq!(owner.inspect(|world| active_group(world, player)), None);
@@ -281,11 +282,11 @@ fn area_snapshot_keeps_patrol_point_order_and_null_or_stale_groups() {
     lists[PlayerList::Patrols].extend([0, patrol.to_raw()]);
     owner.lists = Some(Box::new(lists));
     let player = world.register_unplaced_player(owner);
-    let snap = Areas.read(&world, player);
+    let snap = Areas.read(&world, Some(player));
     world.patrol_groups_mut().remove_raw(patrol.to_raw()).unwrap();
     assert_eq!(snap.patrols.len(), 1);
     assert_eq!(snap.patrols[0].points, [(0xfe00_0005, -4, 19); 2]);
-    let stale = Areas.read(&world, player);
+    let stale = Areas.read(&world, Some(player));
     assert_eq!(stale.patrols.len(), 1);
     assert!(stale.patrols[0].points.is_empty());
 }
@@ -362,14 +363,16 @@ fn replacement_copies_allies_and_advances_after_the_first_matching_erase() {
     let old = register();
     let new = register();
     let peer = register();
-    for (handle, entries) in [(old, vec![peer]), (new, vec![11]), (peer, vec![old, old, 42])] {
+    for (handle, entries) in
+        [(old, vec![peer.raw_u64()]), (new, vec![11]), (peer, vec![old.raw_u64(), old.raw_u64(), 42])]
+    {
         world.player_by_handle_mut(handle).unwrap().lists.as_mut().unwrap()[PlayerList::Allies] = entries;
     }
     transfer_allies(&mut world, &[peer, old], old, new);
     let allies = |handle: u64| with_player_lists_in(&world, handle, |lists| lists[PlayerList::Allies].clone()).unwrap();
-    assert_eq!(allies(old), [peer]);
-    assert_eq!(allies(new), [11, peer]);
-    assert_eq!(allies(peer), [old, 42, new]);
+    assert_eq!(allies(old.raw_u64()), [peer.raw_u64()]);
+    assert_eq!(allies(new.raw_u64()), [11, peer.raw_u64()]);
+    assert_eq!(allies(peer.raw_u64()), [old.raw_u64(), 42, new.raw_u64()]);
 }
 
 #[test]

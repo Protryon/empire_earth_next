@@ -42,10 +42,8 @@ pub(super) struct ResearchOptions(pub i32);
 
 impl super::player::PlayerQuery for ResearchOptions {
     type Output = Option<ResearchProperties>;
-    fn read(self, world: &crate::World, player: u64) -> Self::Output {
-        if player == 0 {
-            return None;
-        }
+    fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
+        player?;
         let node = super::player::PlayerQuery::read(crate::tech::nodes::PlayerTechnology(self.0), world, player)?;
         let mut properties = ResearchProperties::from_node(world, node);
         properties.epoch = world.tech().is_epoch_id(self.0);
@@ -235,7 +233,12 @@ impl Target<'_> {
 
     pub(super) fn rally_attack(&self, id: u32, viewer: u64, aircraft: Option<u32>) -> bool {
         let world = self.world;
-        let seen = crate::combat::leaves::seen_by_in(world, self.handle, Some(viewer), true);
+        let seen = crate::combat::leaves::seen_by_in(
+            world,
+            crate::ids::UnitHandle::from_u64(self.handle),
+            Some(crate::ids::PlayerHandle::from_u64(viewer)),
+            true,
+        );
         rally_targetable(world, id, self.handle, seen)
             && aircraft.is_none_or(|actor| {
                 let Some(target) = world.command_member(id).and_then(|u| u.class_in(world)) else {
@@ -594,9 +597,11 @@ pub(crate) mod game {
             if player == 0 {
                 return None;
             }
-            (|world: &crate::World| crate::units::tech_cases::TechnologyCalamity(technology).read(world, player)?.1)(
-                sim_world,
-            )
+            (|world: &crate::World| {
+                crate::units::tech_cases::TechnologyCalamity(technology)
+                    .read(world, crate::ids::PlayerHandle::from_u64(player))?
+                    .1
+            })(sim_world)
         }
 
         fn create_on_ground(

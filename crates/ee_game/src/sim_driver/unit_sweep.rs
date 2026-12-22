@@ -40,7 +40,9 @@ impl PlacementHost for UnitSweepHost<'_> {
         ) as u64
     }
     fn add_pending(&mut self, player: u64, sim_world: &mut ee_sim::World) {
-        ee_sim::units::player_units::add_pending_units(self.0, player, false, true, sim_world);
+        if let Some(player) = ee_sim::ids::PlayerHandle::from_u64(player) {
+            ee_sim::units::player_units::add_pending_units(self.0, player, false, true, sim_world);
+        }
     }
     fn flush_placements(&mut self, sim_world: &mut ee_sim::World) {
         ee_sim::units::placement::flush_in(self.0, sim_world);

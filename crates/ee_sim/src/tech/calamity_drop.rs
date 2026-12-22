@@ -29,11 +29,19 @@ impl EeCalamityLinks {
     pub(crate) fn drop_site(&self, world: &crate::World, index: i32) -> Option<crate::units::uck_dispatch::DropSite> {
         use crate::units::{rec::ClassRef, uck_dispatch::DropSite};
         let creator = launcher(world, self)?;
-        let (target, at) =
-            crate::combat::leaves::DropPlan::explicit_in(world, std::num::NonZeroU64::new(self.mTargetUnit as u64)?);
+        let (target, at) = crate::combat::leaves::DropPlan::explicit_in(
+            world,
+            crate::ids::UnitHandle::from_u64(self.mTargetUnit as u64)?,
+        );
         let class = ClassRef::at(usize::try_from(index).ok()?)?;
         let player = world.player(world.units().get_by_handle(creator)?.rts.mPlayer?)?;
-        Some(DropSite { creator, target, at, class, player: player.raw_id() as i32 })
+        Some(DropSite {
+            creator,
+            target: crate::ids::UnitHandle::opt_u64(target),
+            at,
+            class,
+            player: player.raw_id() as i32,
+        })
     }
 }
 
@@ -254,10 +262,10 @@ mod tests {
         world.set_player(seat, player);
         world.units_mut().get_mut(complex).unwrap().rts.mPlayer = Some(seat);
         let (victim, at) =
-            crate::combat::leaves::DropPlan::explicit_in(&world, std::num::NonZeroU64::new(target).unwrap());
+            crate::combat::leaves::DropPlan::explicit_in(&world, crate::ids::UnitHandle::from_u64(target).unwrap());
         let drop = links.drop_site(&world, 1).unwrap();
         assert_eq!((drop.creator, drop.player), (dropper, 2));
-        assert_eq!((drop.target, drop.at), (victim, at));
+        assert_eq!((crate::ids::UnitHandle::from_u64(drop.target), drop.at), (victim, at));
         assert!(matches!(drop.class,crate::units::rec::ClassRef::Slot(id) if id == crate::ids::ClassId::new(1)));
         assert!(links.drop_site(&world, -1).is_none());
         world.units_mut().remove(target_id);
@@ -291,7 +299,7 @@ mod tests {
             let goal = row.complex.mGoalState.unwrap();
             assert!(!crate::units::goal_obj::goal_b1c_in(world, goal));
             let state = crate::units::goal_obj::GoalRecord::in_world(world, goal).attack();
-            assert_eq!(state.attacker, handle);
+            assert_eq!(state.attacker, crate::ids::UnitHandle::from_u64(handle));
         });
     }
 

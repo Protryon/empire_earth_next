@@ -6,6 +6,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use core::num::NonZeroUsize;
+use ee_sim::ids::PlayerHandle;
 
 use ee_base::time::TimePoll;
 use ee_base::ustring::ByteText;
@@ -19,7 +20,7 @@ use crate::hud::hud_direct::{BoxCallHead, EeScreensCursorRead as CursorRead, For
 use crate::hud::main_form::HudUpdate;
 use crate::hud::main_form_ffi;
 use crate::hud::main_form_fields::EeScreensMainFormObjects as MfO;
-use crate::hud::main_form_fields::{main_group_key, with_group, with_objects, with_poll};
+use crate::hud::main_form_fields::{action, main_group_key, with_group, with_objects, with_poll};
 use crate::hud::main_group_ffi::Panel;
 
 // ---- the objects the shims' arguments name
@@ -455,22 +456,17 @@ pub(crate) fn mf_calamity_new(rec: &FormCallHead) {
 }
 /// `mBuild->mTechnology = value`.
 pub(crate) fn mf_set_build_tech(rec: &FormCallHead, value: i64) {
-    with_objects(form(rec), |o| {
-        if o.mBuild.handle() != 0 {
-            o.mBuild.fields().mTechnology = value as i32;
-        }
-    });
+    if let Some(build) = action(form(rec), |o| &o.mBuild) {
+        build.fields().mTechnology = value as i32;
+    }
 }
 /// `mCalamity->SetCalamity(calamity, the call's class)`.
 pub(crate) fn mf_calamity_set(rec: &FormCallHead, calamity: i32) {
-    with_objects(form(rec), |o| {
-        if o.mCalamity.handle() == 0 {
-            return;
-        }
-        let mut a = o.mCalamity.fields();
+    if let Some(action) = action(form(rec), |o| &o.mCalamity) {
+        let mut a = action.fields();
         a.mTechnology = calamity;
         a.mCalamityClass = rec.o.mCalamity;
-    });
+    }
 }
 /// `mCalamity->SetCasterID(mCaster->mUnitID)`.
 pub(crate) fn mf_calamity_set_caster(rec: &FormCallHead, sim_world: &ee_sim::World) {
@@ -479,11 +475,9 @@ pub(crate) fn mf_calamity_set_caster(rec: &FormCallHead, sim_world: &ee_sim::Wor
         |rec| rec.rts.mUnitID,
         sim_world,
     ) as i32;
-    with_objects(form(rec), |o| {
-        if o.mCalamity.handle() != 0 {
-            o.mCalamity.fields().mCasterID = id;
-        }
-    });
+    if let Some(calamity) = action(form(rec), |o| &o.mCalamity) {
+        calamity.fields().mCasterID = id;
+    }
 }
 /// `(mFirst = the selected group's first unit) != NULL`.
 pub(crate) fn mf_first_from_group(rec: &mut FormCallHead, sim_world: &ee_sim::World) -> bool {
@@ -510,7 +504,7 @@ fn player_economy<R>(
 ) -> R {
     {
         let world = sim_world;
-        read(ee_sim::units::player_econ::game::EconomyView { world, player: player as u64 })
+        read(ee_sim::units::player_econ::game::EconomyView { world, player: PlayerHandle::from_u64(player as u64) })
     }
 }
 /// `mComplex->GetPlayer()`'s count of queued improvements.
@@ -561,8 +555,9 @@ fn player_register(
 ) {
     use ee_sim::units::player_areas::Areas;
     let world = r::PublishedWorld::from_world(sim_world);
-    ee_sim::units::player_native::OwnedPlayerAreas { player: world.at(player as i64) as u64, owner }
-        .register_areas(kind, sim_world)
+    if let Some(player) = PlayerHandle::from_raw(world.at(player as i64)) {
+        ee_sim::units::player_native::OwnedPlayerAreas { player, owner }.register_areas(kind, sim_world)
+    }
 }
 pub(crate) fn player_register_herds(player: u32, sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
     player_register(player, ee_sim::units::player_areas::AreaKind::Herd, sim_world, owner)
@@ -570,8 +565,9 @@ pub(crate) fn player_register_herds(player: u32, sim_world: &mut ee_sim::World, 
 pub(crate) fn player_assign_herds(player: u32, sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
     use ee_sim::units::player_areas::Areas;
     let world = r::PublishedWorld::from_world(sim_world);
-    ee_sim::units::player_native::OwnedPlayerAreas { owner, player: world.at(player as i64) as u64 }
-        .assign_herds(sim_world)
+    if let Some(player) = PlayerHandle::from_raw(world.at(player as i64)) {
+        ee_sim::units::player_native::OwnedPlayerAreas { owner, player }.assign_herds(sim_world)
+    }
 }
 pub(crate) fn player_register_towns(player: u32, sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
     player_register(player, ee_sim::units::player_areas::AreaKind::Town, sim_world, owner)
@@ -579,8 +575,9 @@ pub(crate) fn player_register_towns(player: u32, sim_world: &mut ee_sim::World, 
 pub(crate) fn player_assign_towns(player: u32, sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
     use ee_sim::units::player_areas::Areas;
     let world = r::PublishedWorld::from_world(sim_world);
-    ee_sim::units::player_native::OwnedPlayerAreas { owner, player: world.at(player as i64) as u64 }
-        .assign_towns(sim_world)
+    if let Some(player) = PlayerHandle::from_raw(world.at(player as i64)) {
+        ee_sim::units::player_native::OwnedPlayerAreas { owner, player }.assign_towns(sim_world)
+    }
 }
 /// `gResource->GetString(id, text)`: the text left alone without the string.
 fn load_string(id: i64, text: &mut ByteText) {
@@ -814,15 +811,8 @@ fn can_produce(
     reason: Option<&mut ByteText>,
     sim_world: &mut ee_sim::World,
 ) -> bool {
-    ee_sim::units::player_kind::can_produce(
-        owner,
-        es_direct::current_player(sim_world) as u64,
-        (technology, class, count),
-        true,
-        3,
-        reason,
-        sim_world,
-    )
+    let Some(player) = PlayerHandle::from_raw(es_direct::current_player(sim_world)) else { return false };
+    ee_sim::units::player_kind::can_produce(owner, player, (technology, class, count), true, 3, reason, sim_world)
 }
 pub(crate) fn can_produce_research(
     rec: &mut FormCallHead,
@@ -1214,10 +1204,10 @@ pub(crate) fn update_command(
     use crate::input::input_direct;
     use crate::input::{command_units::gesture::Gesture, cu_direct as cu};
     use crate::ui_host::obj_direct;
-    use ee_base::input::bindings::{key, UiKey};
+    use ee_base::input::bindings::MouseButton;
     let at = crate::gamecpp::msg_direct::mouse_position();
     let mut drag = hud_model::command_drag();
-    let changes = key(UiKey::RightMouse).map(|button| button.button_changes()).unwrap_or_default();
+    let changes = MouseButton::Right.entity().map(|button| button.button_changes()).unwrap_or_default();
     if changes.is_empty() {
         if !input_direct::mouse_right_down() {
             drag.cancel();
@@ -1310,7 +1300,7 @@ pub(crate) fn update_selection(
     let Some(gesture) = crate::iced_ui::hud_model::with_selection(|s| s.update(at, input)) else {
         return;
     };
-    let mode = input_direct::map_modifiers(ee_base::input::bindings::UiKey::LeftMouse);
+    let mode = input_direct::map_modifiers(ee_base::input::bindings::MouseButton::Left);
     match gesture {
         Gesture::Begin => {
             tk_direct::mouse_set_bounds(view.left, view.top, view.right, view.bottom);

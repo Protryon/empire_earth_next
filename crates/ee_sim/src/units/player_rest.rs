@@ -6,6 +6,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
+use crate::ids::PlayerHandle;
 use crate::units::player_lists::PlayerList;
 
 use ee_base::error::checksum::ErrorChecksum;
@@ -53,7 +54,7 @@ trait FootprintRecords {
 
 pub trait TownSearch {
     fn continent_id(&mut self, x: i32, y: i32) -> u16;
-    fn nearest_town(&mut self, player: u64, point: (i32, i32), continent: Option<u16>) -> u64;
+    fn nearest_town(&mut self, player: PlayerHandle, point: (i32, i32), continent: Option<u16>) -> u64;
 }
 
 /// Test runs may keep the idle local player in the game. Only a world
@@ -117,7 +118,7 @@ pub trait RestHost {
 
 /// `GetNearestArea(tile, same continent)`: the town nearest to the tile (the last of equals in the towns' order,
 /// walked from the end), 0 for none.
-pub fn nearest_area<H: TownSearch + ?Sized>(h: &mut H, p: u64, x: i32, y: i32, same: bool) -> u64 {
+pub fn nearest_area<H: TownSearch + ?Sized>(h: &mut H, p: PlayerHandle, x: i32, y: i32, same: bool) -> u64 {
     let continent = h.continent_id(x, y);
     h.nearest_town(p, (x, y), same.then_some(continent))
 }
@@ -145,7 +146,7 @@ struct NearestTown {
 }
 impl crate::units::player::PlayerQuery for NearestTown {
     type Output = u64;
-    fn read(self, world: &crate::World, player: u64) -> u64 {
+    fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> u64 {
         let lists = world.player_by_handle(player).and_then(|p| p.lists.as_deref()).expect("live player for mLists");
         let (x, y) = self.point;
         let point = ee_base::sparse::TilePoint { x, y };
@@ -173,8 +174,8 @@ impl PlayerChecksum {
 
 /// A staged player owns its saved numbers before it has a slot. The RTS
 /// header and tree only participate once the player has been installed.
-pub fn checksum(world: &crate::World, player: u64, out: &mut ErrorChecksum) -> PlayerChecksum {
-    let installed = world.player_id_of_addr(player as usize).and_then(|id| world.player(id));
+pub fn checksum(world: &crate::World, player: PlayerHandle, out: &mut ErrorChecksum) -> PlayerChecksum {
+    let installed = world.player_id_of_addr(player).and_then(|id| world.player(id));
     if let Some(pl) = installed {
         super::player_units::checksum(pl, out);
     }
@@ -188,16 +189,16 @@ pub fn checksum(world: &crate::World, player: u64, out: &mut ErrorChecksum) -> P
 }
 
 /// Remove the first matching ally for each player retained by the load.
-pub fn remove_ally(world: &mut crate::World, players: &[u64], other: u64) {
+pub fn remove_ally(world: &mut crate::World, players: &[u64], other: PlayerHandle) {
     for &player in players {
         let lists = world.player_by_handle_mut(player).and_then(|p| p.lists.as_deref_mut()).expect("live player lists");
-        lists.remove(PlayerList::Allies, other);
+        lists.remove(PlayerList::Allies, other.raw_u64());
     }
 }
 
 /// Finish the player's roster in list order after a save has loaded. A save up to version 0.200 did not say which
 /// buildings are foundations: `legacy` finds them.
-pub fn finish_units(world: &mut crate::World, player: u64, version: (u32, u32)) {
+pub fn finish_units(world: &mut crate::World, player: PlayerHandle, version: (u32, u32)) {
     use super::dop_records::{RecordEdit, RecordUpdate};
     let legacy = matches!(version, (0, 0..=200));
     let mut previous = 0;
@@ -257,7 +258,12 @@ impl super::step::UnitStep<'_> {
 
 /// Re-read each slot after the preceding town's refresh callback. During
 /// live-state repair a free route on the hull can replace the refresh.
-pub(super) fn town_needing_refresh(world: &mut crate::World, player: u64, index: usize, adopt: bool) -> Option<u64> {
+pub(super) fn town_needing_refresh(
+    world: &mut crate::World,
+    player: PlayerHandle,
+    index: usize,
+    adopt: bool,
+) -> Option<u64> {
     let lists = world.player_by_handle(player)?.lists.as_deref()?;
     let &town = lists[PlayerList::Towns].get(index)?;
     if town == 0 || world.towns().get(town).and_then(|t| t.town.mPatrolGroup).is_some() {
@@ -310,7 +316,7 @@ impl PatrolScan {
     pub(crate) fn advance(
         &mut self,
         world: &mut crate::World,
-        player: u64,
+        player: PlayerHandle,
         mode: TownRefresh,
     ) -> Option<crate::cp::town_world::PatrolPoints> {
         if let Some((town, group)) = self.pending.take() {
@@ -327,7 +333,12 @@ impl PatrolScan {
 }
 
 impl TownRefresh {
-    pub(super) fn next(self, world: &mut crate::World, player: u64, remaining: &mut Option<usize>) -> Option<u64> {
+    pub(super) fn next(
+        self,
+        world: &mut crate::World,
+        player: PlayerHandle,
+        remaining: &mut Option<usize>,
+    ) -> Option<u64> {
         if remaining.is_none() {
             let pl = world.player_by_handle(player)?;
             if matches!(self, Self::Normal) && pl.kind.mKind == super::player_kind::EeUnitsPlayerKindTag::Computer {
@@ -349,12 +360,12 @@ impl TownRefresh {
 
 #[derive(Clone, Copy)]
 pub enum WonderChange {
-    Restart { other: u64 },
+    Restart { other: PlayerHandle },
     Delay(i32),
 }
 
 impl WonderChange {
-    pub(crate) fn update(self, world: &mut crate::World, player: u64) {
+    pub(crate) fn update(self, world: &mut crate::World, player: PlayerHandle) {
         match self {
             Self::Restart { other } => {
                 let time = world.game_time_ms();
@@ -365,7 +376,7 @@ impl WonderChange {
             Self::Delay(amount) => Self::apply(world, player, |start| start.wrapping_add(amount as u32)),
         }
     }
-    fn apply(world: &mut crate::World, player: u64, change: impl Fn(u32) -> u32) {
+    fn apply(world: &mut crate::World, player: PlayerHandle, change: impl Fn(u32) -> u32) {
         let Some(lists) = world.player_by_handle(player).and_then(|p| p.lists.as_deref()) else { return };
         for unit in lists[PlayerList::Wonders].clone() {
             if let Some(wonder) = world.units_mut().get_by_handle_mut(unit) {
@@ -377,28 +388,28 @@ impl WonderChange {
 }
 
 /// `SetAllResources(value)`: resources 2..6.
-pub fn set_all_resources(world: &mut crate::World, player: u64, value: i32) {
+pub fn set_all_resources(world: &mut crate::World, player: PlayerHandle, value: i32) {
     world.player_by_handle_mut(player).expect("resource owner").saved.mResourceCaps[2..7].fill(value);
 }
 
 /// Silent results are stored immediately. Keep an owned name across
 /// chat delivery and resolve the player's allocation again for the write.
 pub struct GameResult {
-    player: u64,
+    player: PlayerHandle,
     state: u32,
     announcement: Vec<u8>,
 }
 
 impl GameResult {
-    fn prepare(world: &mut crate::World, player: u64, state: i32) -> Option<Self> {
+    fn prepare(world: &mut crate::World, player: PlayerHandle, state: i32) -> Option<Self> {
         use crate::world::{view::WorldPublication, PlayerView};
         let pl = world.player_by_handle(player).expect("game result player");
         let publication = WorldPublication::for_player(Some(PlayerView::from_player(pl)));
-        let local = publication.view_in(world).and_then(|w| w.current_player_handle()) == Some(player);
+        let local = publication.view_in(world).and_then(|w| w.current_player_handle()) == Some(player.raw_u64());
         Self::prepare_for(world, player, state, local)
     }
 
-    pub(super) fn prepare_for(world: &mut crate::World, player: u64, state: i32, local: bool) -> Option<Self> {
+    pub(super) fn prepare_for(world: &mut crate::World, player: PlayerHandle, state: i32, local: bool) -> Option<Self> {
         let pl = world.player_by_handle(player).expect("game result player");
         let state = state as u32;
         let announce = !local && matches!(state, 1 | 2) && pl.saved.mGameResult != state;
@@ -411,7 +422,7 @@ impl GameResult {
         }
         let announcement = {
             // Like the original name lookup, only installed slots supply names.
-            let installed = world.player_id_of_addr(player as usize).and_then(|id| world.player(id));
+            let installed = world.player_id_of_addr(player).and_then(|id| world.player(id));
             let name = installed.map(|p| p.names.mName.bytes_vec()).unwrap_or_default();
             if pl.is_human() {
                 name
@@ -431,7 +442,7 @@ impl GameResult {
 /// Resolve the allocation once before posting, then recheck that allocation
 /// in a fresh borrow for the commit. Silent changes need only the first edit.
 pub enum ResultChange {
-    Request { player: u64, state: i32 },
+    Request { player: PlayerHandle, state: i32 },
     Announced(GameResult),
 }
 impl ResultChange {
@@ -518,7 +529,7 @@ impl Clearance {
 /// installed generation after refresh and use its owner for the statistic.
 fn restore_epochs(
     world: &mut crate::World,
-    player: u64,
+    player: PlayerHandle,
     (start, end): (i32, i32),
 ) -> Option<(crate::tech::nodes::BoundTree, u64)> {
     let id = crate::tech::nodes::active_tree(world, player)?;
@@ -555,7 +566,7 @@ pub enum ReloadWork {
 /// The editor keeps only the original epoch range across
 /// callbacks. The player's installed tree can change at every boundary.
 pub struct TechTreeReload {
-    player: u64,
+    player: PlayerHandle,
     skip_research: bool,
     file: MemoryFile,
     step: ReloadStep,
@@ -571,7 +582,7 @@ pub enum ReloadProgress {
     Finished,
 }
 impl TechTreeReload {
-    pub fn new(player: u64, skip_research: bool) -> Self {
+    pub fn new(player: PlayerHandle, skip_research: bool) -> Self {
         Self {
             player,
             skip_research,
@@ -632,7 +643,7 @@ impl TechTreeReload {
         if !matches!(self.step, ReloadStep::Refresh) {
             super::player_body::finish_editor_reset(world, self.player);
         }
-        self.upgrade = self.refresh.advance(world, self.player);
+        self.upgrade = self.refresh.advance(world, self.player.raw_u64());
         ReloadWork::Refresh
     }
 
@@ -874,7 +885,7 @@ pub(super) fn death_series(world: &crate::World, unit: u64) -> i32 {
     dead_unit_statistic(c.category(), c.family(), c.unit_type(), velocity)
 }
 
-pub fn wonder_time(world: &crate::World, player: u64, index: usize) -> i32 {
+pub fn wonder_time(world: &crate::World, player: PlayerHandle, index: usize) -> i32 {
     world
         .player_by_handle(player)
         .and_then(|p| p.lists.as_deref())
@@ -1078,7 +1089,7 @@ pub mod game {
                 .expect("continent terrain must be installed")
                 .continent_id_at_in(self.0, ee_base::sparse::TilePoint { x, y })
         }
-        fn nearest_town(&mut self, player: u64, point: (i32, i32), continent: Option<u16>) -> u64 {
+        fn nearest_town(&mut self, player: PlayerHandle, point: (i32, i32), continent: Option<u16>) -> u64 {
             use crate::units::player::PlayerQuery;
             NearestTown { point, continent }.query_in(self.0, player)
         }

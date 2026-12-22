@@ -678,7 +678,7 @@ mod tests {
         world.unit_classes_mut().insert(class, UnitClass::new());
         let upgrade = world.register_upgrade(UnitClassUpgrade::new(Some(class)));
         let mut player = Box::new(Player::new());
-        let handle = crate::ids::PlayerHandle::from_u64(world.name_player(&mut player)).unwrap();
+        let handle = world.name_player(&mut player);
         player.objects.upgrades = vec![upgrade; 3];
         world.set_player(PlayerId::new(1).unwrap(), player);
         let portrait = |world: &crate::World, kind| dialog_portrait_for(world, kind, handle).map(|button| button.raw());

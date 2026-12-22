@@ -434,7 +434,7 @@ fn an_added_civilization_is_a_premade_one() {
     assert!(row("Japan").contains(&"16738".to_string()) && row("Napaj").contains(&"16738".to_string()));
     let [napaj] = &loaded.civilizations.declared[..] else { panic!("one civilization") };
     assert_eq!((napaj.file.as_str(), napaj.computers), ("Napaj", Some((12, 13))));
-    let (name, keys) = ee_data::ffi::civ_read(&napaj.text, b"Napaj.civ").unwrap();
+    let (name, keys) = ee_data::civ_text::civ_read(&napaj.text, b"Napaj.civ").unwrap();
     assert_eq!((name.as_slice(), keys.len()), (&b"Napaj"[..], 15));
     assert_eq!(keys[0].0, b"spaceships.cost");
     assert_eq!(keys[14].0, b"special_powers.cyber_ninja");

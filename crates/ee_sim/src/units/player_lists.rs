@@ -15,6 +15,7 @@
 
 #![allow(non_snake_case)]
 
+use crate::ids::PlayerHandle;
 use crate::units::player_objects::RtsUnitHandle;
 use crate::units::save_prim::SaveIo;
 
@@ -344,7 +345,7 @@ pub(super) fn off_map_save_id(r: &EeUnitsOffMapInfo, id: u32, f: &mut dyn SaveIo
 /// A single replacement in the player's construction and wonder lists.
 #[derive(Clone, Copy)]
 pub struct PlayerListSwap {
-    pub player: u64,
+    pub player: PlayerHandle,
     pub old: u64,
     pub new: u64,
 }
@@ -355,7 +356,7 @@ pub struct PlayerListSwap {
 pub(super) enum ListEdit {
     Swap(PlayerListSwap),
     Entry(super::player::PlayerLookup, PlayerList, ListOp),
-    OffMap(u64, OffMapOp),
+    OffMap(PlayerHandle, OffMapOp),
     RegisterSite(u64),
 }
 
@@ -471,7 +472,7 @@ pub struct WonderReleases {
 }
 
 impl WonderReleases {
-    pub(super) fn take(world: &mut crate::World, player: u64) -> Self {
+    pub(super) fn take(world: &mut crate::World, player: PlayerHandle) -> Self {
         let lists =
             world.player_by_handle_mut(player).and_then(|pl| pl.lists.as_deref_mut()).expect("live player lists");
         let units = std::mem::take(&mut lists[PlayerList::Wonders]).into_iter();
@@ -499,7 +500,7 @@ impl WonderReleases {
 /// The power walk resumes after the list drops its last unit reference.
 pub(super) fn change_wonder(
     world: &mut crate::World,
-    player: u64,
+    player: PlayerHandle,
     unit: u64,
     add: bool,
 ) -> Option<super::cu_records::FinalRelease> {
@@ -507,13 +508,17 @@ pub(super) fn change_wonder(
     unit_entry(world, player, PlayerList::Wonders, op)
 }
 
-pub(super) fn remove_site(world: &mut crate::World, player: u64, unit: u64) -> Option<super::cu_records::FinalRelease> {
+pub(super) fn remove_site(
+    world: &mut crate::World,
+    player: PlayerHandle,
+    unit: u64,
+) -> Option<super::cu_records::FinalRelease> {
     unit_entry(world, player, PlayerList::Sites, ListOp::Remove(unit))
 }
 
 fn unit_entry(
     world: &mut crate::World,
-    player: u64,
+    player: PlayerHandle,
     list: PlayerList,
     op: ListOp,
 ) -> Option<super::cu_records::FinalRelease> {
@@ -527,7 +532,7 @@ fn unit_entry(
 
 /// Stranded additions never release an existing entry. Keep the duplicate
 /// check and every successful retain in the same edit as the roster walk.
-pub(crate) fn append_stranded(world: &mut crate::World, player: u64, units: Vec<u64>) {
+pub(crate) fn append_stranded(world: &mut crate::World, player: PlayerHandle, units: Vec<u64>) {
     let mut changes = Vec::new();
     for unit in units {
         ListEdit::Entry(player.into(), PlayerList::Stranded, ListOp::Add(unit)).apply(world, &mut changes);
@@ -601,14 +606,14 @@ impl<'a> TownSlots<'a> {
 
 use super::player::PlayerQuery;
 
-fn town_slots(world: &crate::World, owner: u64) -> Option<TownSlots<'_>> {
+fn town_slots(world: &crate::World, owner: PlayerHandle) -> Option<TownSlots<'_>> {
     let pl = world.player_by_handle(owner)?;
     Some(TownSlots { handles: &pl.lists.as_deref()?[PlayerList::Towns], world })
 }
 
 /// Air-raid detection visits the last town first and stops at the first
 /// containing hull. Keep those geometry records in the owning session.
-pub fn town_contains_in(world: &crate::World, player: u64, point: crate::astar::hull::EeHullPoint) -> bool {
+pub fn town_contains_in(world: &crate::World, player: PlayerHandle, point: crate::astar::hull::EeHullPoint) -> bool {
     town_slots(world, player).is_some_and(|slots| {
         slots
             .live()
@@ -620,7 +625,7 @@ pub fn town_contains_in(world: &crate::World, player: u64, point: crate::astar::
 /// Read a town only while the exact player's list entry and town are live.
 pub(crate) fn town_area_in(
     world: &crate::World,
-    player: u64,
+    player: PlayerHandle,
     index: usize,
 ) -> Option<&crate::astar::area::EeAStarAreaRecord> {
     Some(&town_slots(world, player)?.get(index)?.area.area)
@@ -650,7 +655,7 @@ pub struct AreaSnapshot {
 struct Areas;
 impl PlayerQuery for Areas {
     type Output = AreaSnapshot;
-    fn read(self, world: &crate::World, owner: u64) -> AreaSnapshot {
+    fn read(self, world: &crate::World, owner: Option<crate::ids::PlayerHandle>) -> AreaSnapshot {
         let Some(lists) = world.player_by_handle(owner).and_then(|pl| pl.lists.as_deref()) else {
             return AreaSnapshot::default();
         };
@@ -689,16 +694,16 @@ impl PlayerQuery for Areas {
 }
 
 /// Capture towns, patrols and point units in list order from one generation.
-pub fn player_area_snapshot(world: &crate::World, player: u64) -> AreaSnapshot {
-    Areas.read(world, player)
+pub fn player_area_snapshot(world: &crate::World, player: PlayerHandle) -> AreaSnapshot {
+    Areas.read(world, Some(player))
 }
 
-pub(super) fn first_town_patrol(world: &crate::World, player: u64) -> Option<crate::ids::PatrolGroupId> {
+pub(super) fn first_town_patrol(world: &crate::World, player: PlayerHandle) -> Option<crate::ids::PatrolGroupId> {
     town_slots(world, player)?.first_patrol()
 }
 
 /// Resolve a published group through the player table, including staged players.
-pub fn active_group(world: &crate::World, player: u64) -> Option<crate::ids::GroupId> {
+pub fn active_group(world: &crate::World, player: PlayerHandle) -> Option<crate::ids::GroupId> {
     super::player::with_player_in(world, player, |pl| pl.objects.mActiveGroup).unwrap_or(None)
 }
 
@@ -706,7 +711,7 @@ pub fn active_group(world: &crate::World, player: u64) -> Option<crate::ids::Gro
 /// recent matching record using the same generation of the player table.
 pub fn set_reason_in(world: &mut crate::World, unit: u64, reason: i32) -> Option<()> {
     let id = super::rec::unit_in(world, unit)?.rts.mPlayer?;
-    let player = world.player_handle(id);
+    let player = world.player_key(id);
     let lists = world.player_by_handle_mut(player)?.lists.as_deref_mut()?;
     lists.off_map_find(unit)?.mReason = reason;
     Some(())
@@ -715,7 +720,7 @@ pub fn set_reason_in(world: &mut crate::World, unit: u64, reason: i32) -> Option
 /// One exclusive borrow covers the saved ID walk, arena retains and list
 /// repair. Retaining a unit only increments its holder count. Releases, which
 /// can run game callbacks, belong to the separate remove/clear paths.
-pub(super) fn repair_off_map(world: &mut crate::World, player: u64) -> Option<()> {
+pub(super) fn repair_off_map(world: &mut crate::World, player: PlayerHandle) -> Option<()> {
     let records = &world.player_by_handle(player)?.lists.as_deref()?.off_map;
     let mut repaired = Vec::with_capacity(records.len());
     for record in records.iter().rev() {
@@ -739,7 +744,7 @@ pub(super) fn repair_off_map(world: &mut crate::World, player: u64) -> Option<()
 /// looking up the unit again for collision and visibility.
 pub(super) fn move_off_map(
     world: &mut crate::World,
-    player: u64,
+    player: PlayerHandle,
     op: OffMapOp,
 ) -> Option<super::cu_records::FinalRelease> {
     assert!(!matches!(op, OffMapOp::Clear));
@@ -760,8 +765,8 @@ pub(super) fn register_site(world: &mut crate::World, unit: u64) {
 
 /// ReplacePlayer appends the new handle after removing the first matching
 /// ally. Advancing the index even after erasure matters for duplicate entries.
-pub fn transfer_allies(world: &mut crate::World, players: &[u64], old: u64, new: u64) {
-    fn allies(world: &mut crate::World, player: u64) -> &mut Vec<u64> {
+pub fn transfer_allies(world: &mut crate::World, players: &[PlayerHandle], old: PlayerHandle, new: PlayerHandle) {
+    fn allies(world: &mut crate::World, player: PlayerHandle) -> &mut Vec<u64> {
         &mut world
             .player_by_handle_mut(player)
             .expect("live player")
@@ -776,10 +781,10 @@ pub fn transfer_allies(world: &mut crate::World, players: &[u64], old: u64, new:
         } else {
             let entries = allies(world, handle);
             for index in 0..entries.len() {
-                if entries[index] == old {
-                    let first = entries.iter().position(|&ally| ally == old).unwrap();
+                if entries[index] == old.raw_u64() {
+                    let first = entries.iter().position(|&ally| ally == old.raw_u64()).unwrap();
                     entries.remove(first);
-                    entries.push(new);
+                    entries.push(new.raw_u64());
                 }
             }
         }
@@ -791,7 +796,7 @@ pub fn transfer_allies(world: &mut crate::World, players: &[u64], old: u64, new:
 pub struct StormTowns(Vec<u64>);
 
 impl StormTowns {
-    pub fn read(world: &crate::World, player: u64) -> Option<Self> {
+    pub fn read(world: &crate::World, player: PlayerHandle) -> Option<Self> {
         with_player_lists_in(world, player, |lists| {
             let towns = &lists[PlayerList::Towns];
             (!towns.is_empty()).then(|| Self(towns.clone()))
@@ -822,7 +827,7 @@ pub fn apply_vec(v: &mut Vec<u64>, list: PlayerList, op: ListOp) -> u64 {
 
 /// New games start in ally chat when at least one live ally is human.
 /// The list and the corresponding player kinds come from one roster.
-pub fn has_human_ally(world: &crate::World, player: u64) -> bool {
+pub fn has_human_ally(world: &crate::World, player: PlayerHandle) -> bool {
     use super::player_kind::{kind_of, EeUnitsPlayerKindTag};
     with_player_lists_in(world, player, |lists| {
         lists[PlayerList::Allies].iter().any(|&ally| kind_of(world, ally) == EeUnitsPlayerKindTag::Human)

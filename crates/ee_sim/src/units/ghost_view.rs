@@ -265,11 +265,11 @@ mod tests {
         let cid = world.unit_classes().id_of_handle(class);
         world.ghost_mut(id).unwrap().fields.mUnitClass = cid;
         assert!(Placement::read(&world, ghost).unwrap().model.is_none());
-        world.ghost_mut(id).unwrap().fields.mPlayer = HumanPlayerHandle::from_raw(handle as usize);
+        world.ghost_mut(id).unwrap().fields.mPlayer = HumanPlayerHandle::from_raw(handle.raw());
         let p = Placement::read(&world, ghost).unwrap();
         assert_eq!(p.model, Some(47));
         assert_eq!(p.player_id, Some(12));
-        assert_eq!(p.player, handle);
+        assert_eq!(p.player, handle.raw_u64());
         assert_eq!(p.class.kind, 1);
         world.remove_upgrade(stats).unwrap();
         assert!(Placement::read(&world, ghost).unwrap().model.is_none());

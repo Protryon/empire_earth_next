@@ -69,7 +69,7 @@ pub fn read_file(tables: &civ::CivTables, rules: &ee_data::rules::Rules, bytes: 
 /// A keyed text (`EEReadKeyedCivilization`): the name, then each key as an upgrade until one is not.
 fn read_keyed(tables: &civ::CivTables, rules: &ee_data::rules::Rules, bytes: &[u8], file: &[u8]) -> CivFile {
     let mut out = CivFile::default();
-    match ee_data::ffi::civ_read(bytes, file) {
+    match ee_data::civ_text::civ_read(bytes, file) {
         Ok((name, keys)) => {
             out.name = Some(ee_base::ustring::until_nul(&name).to_vec());
             for (key, line) in keys {
@@ -144,13 +144,7 @@ impl UpgradeRequest<'_> {
         local: Option<crate::ids::PlayerHandle>,
         rules: RequestRules,
     ) -> Result<i32, crate::units::player_objects::CivRefusal> {
-        let refuse = || {
-            crate::units::player_objects::CivRefusal::snapshot(
-                world,
-                crate::ids::PlayerHandle::opt_u64(requester),
-                crate::ids::PlayerHandle::opt_u64(local),
-            )
-        };
+        let refuse = || crate::units::player_objects::CivRefusal::snapshot(world, requester, local);
         let player = world.player_by_handle(requester).ok_or_else(refuse)?;
         let game = rules.game.unwrap_or_default();
         let unrestricted = rules.editor || game.scenario;

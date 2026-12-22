@@ -3,6 +3,7 @@
 
 use ee_base::math::types::Ge2DPoint;
 use ee_sim::app::ghosts::{self, GhostPreview};
+use ee_sim::ids::PlayerHandle;
 use ee_sim::units::ghost_body::{fill_square, Class, GhostHost, Placement};
 #[cfg(not(test))]
 use ee_sim::units::ghost_body::{preview_gate, preview_placement};
@@ -53,7 +54,7 @@ impl GhostHost for Preview<'_> {
         if class.handle.is_none() {
             return 0;
         }
-        ghosts::create_in(sim_world, class.kind as u32 as usize, player).to_raw()
+        ghosts::create_in(sim_world, class.kind as u32 as usize, PlayerHandle::from_u64(player)).to_raw()
     }
     fn wall_piece(&mut self, index: i32) -> (usize, bool) {
         let (part, corner) = ee_sim::units::ucb_release::wall_piece_part(i64::from(index));

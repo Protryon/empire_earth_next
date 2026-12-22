@@ -8,7 +8,7 @@ fn contact_rebuild_skips_replaced_units_and_retains_each_complex_peer_once() {
     player.rts.mPlayerID = 1;
     let mut header = FakeWorld::default();
     header.rts.mNumPlayers = 2;
-    header.rts.mPlayers[1] = world.name_player(&mut player) as usize;
+    header.rts.mPlayers[1] = world.name_player(&mut player).raw();
     let [unit, first, last, plain] = [1u32, 2, 3, 4].map(|index| {
         let mut record = Box::new(crate::world::Unit::new(index != 4));
         record.rts.mUnitID = 0x0100_0000 | index;

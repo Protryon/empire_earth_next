@@ -1212,10 +1212,11 @@ pub mod game {
             sim_world: &mut crate::World,
         ) -> Vec<u64> {
             let mut pieces = Vec::new();
+            let Some(player) = crate::ids::PlayerHandle::from_u64(player.raw()) else { return pieces };
             crate::units::uu_ffi::plan_wall_in(
                 self.owner,
                 ([start.0, start.1], [end.0, end.1]),
-                crate::units::uu_ffi::WallSource::Technology { player: player.raw(), technology },
+                crate::units::uu_ffi::WallSource::Technology { player, technology },
                 crate::units::uu_world::WallPlacement::Foundation,
                 false,
                 &mut pieces,
@@ -1267,11 +1268,11 @@ pub mod game {
             sim_world: &mut crate::World,
         ) -> Option<(u32, i32, i32)> {
             use std::ops::ControlFlow::{Break, Continue};
-            let player = player.raw();
+            let player = crate::ids::PlayerHandle::from_u64(player.raw())?;
             sim_world.prepare_update(|world| {
                 let Some(unit) = builder.first(|group| member_in(world, group, 0)) else { return Break(None) };
                 let Some((class, capitols)) =
-                    crate::units::commands::BuildingTechnology(technology).read(world, player)
+                    crate::units::commands::BuildingTechnology(technology).read(world, Some(player))
                 else {
                     return Break(None);
                 };
@@ -1412,7 +1413,7 @@ pub mod game {
         ) -> Option<(u32, bool)> {
             (|world: &crate::World| {
                 let request = request.resolve(|group, index| member_in(world, group, index))?;
-                Some((request.unit, request.read(world, player.raw())))
+                Some((request.unit, request.read(world, crate::ids::PlayerHandle::from_u64(player.raw()))))
             })(sim_world)
         }
         fn caster(
@@ -1425,7 +1426,8 @@ pub mod game {
         ) -> Option<Eligibility> {
             {
                 let world = sim_world;
-                crate::units::commands::Caster { unit, technology, check }.read(world, player.raw())
+                crate::units::commands::Caster { unit, technology, check }
+                    .read(world, crate::ids::PlayerHandle::from_u64(player.raw()))
             }
         }
         fn unit_player(&mut self, unit: u32, sim_world: &crate::World) -> PlayerRef {
@@ -1674,7 +1676,7 @@ pub mod game {
             sim_world: &mut crate::World,
         ) {
             use crate::units::{player::PlayerEdit, player_events::EventBatch};
-            let player = player.raw();
+            let Some(player) = crate::ids::PlayerHandle::from_u64(player.raw()) else { return };
             let mut batch = EventBatch::message(player, (x as i32, y as i32), warning.message());
             while let Some(boundary) = PlayerEdit::run(self.owner, player, |edit| batch.advance(edit.world), sim_world)
             {
@@ -1718,7 +1720,7 @@ pub mod game {
             request: hack::Request,
             sim_world: &crate::World,
         ) -> (i32, Option<hack::Placement>) {
-            request.read(sim_world, sender.raw())
+            request.read(sim_world, crate::ids::PlayerHandle::from_u64(sender.raw()))
         }
         fn hack_create_unit(&mut self, unit_type: i32, x: f32, y: f32, player_id: i64, sim_world: &mut crate::World) {
             uh::hack_create_unit(&mut UhGame(self.owner), unit_type, x, y, player_id, sim_world)
@@ -1733,11 +1735,12 @@ pub mod game {
         ) -> Option<crate::units::research::ResearchNode> {
             let world = *self;
             let player = player.raw();
-            let node = uh::ResearchOptions(technology).read(world, player)?;
+            let node = uh::ResearchOptions(technology).read(world, crate::ids::PlayerHandle::from_u64(player))?;
             Some(crate::units::research::ResearchNode {
                 kind: node.kind,
                 hero: node.hero,
-                scenario: node.hero && crate::units::player::Scenario.read(world, player),
+                scenario: node.hero
+                    && crate::units::player::Scenario.read(world, crate::ids::PlayerHandle::from_u64(player)),
                 bundeswehr: node.bundeswehr,
                 makes_unit: node.makes_unit,
                 epoch: node.epoch,
@@ -1796,13 +1799,9 @@ pub mod game {
             [x, y]: [i64; 2],
             sim_world: &mut crate::World,
         ) -> u32 {
-            let building = crate::units::uu_body::game::place(
-                self.owner,
-                player.raw(),
-                unit_type,
-                [x as i32, y as i32],
-                sim_world,
-            );
+            let Some(player) = crate::ids::PlayerHandle::from_u64(player.raw()) else { return EE_UNIT_ID_NONE };
+            let building =
+                crate::units::uu_body::game::place(self.owner, player, unit_type, [x as i32, y as i32], sim_world);
             if building == 0 {
                 return EE_UNIT_ID_NONE;
             }

@@ -232,8 +232,9 @@ pub struct UnitTab {
     /// Owning form for model updates even while the active editor changes.
     #[cfg_attr(test, allow(dead_code))]
     pub(crate) form: usize,
-    /// the C++ shell (its build tools)
-    pub shell: usize,
+    /// The wall and the gate being built.
+    #[cfg_attr(test, allow(dead_code))]
+    pub(crate) tools: crate::input::mouse_modes::UnitTools,
     model: crate::editor::editor_form::SharedEditorModel,
     pub mouse_click: usize,
     pub lasso: usize,
@@ -423,7 +424,7 @@ impl UnitTab {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new<H: UnitHost + ?Sized>(
         h: &mut H,
-        shell: usize,
+        tools: crate::input::mouse_modes::UnitTools,
         form: usize,
         index: &mut u32,
         model: crate::editor::editor_form::SharedEditorModel,
@@ -436,7 +437,7 @@ impl UnitTab {
             owner,
             form,
             model,
-            shell,
+            tools,
             session,
             under_mouse: AtomicI32::new(-1),
             mouse_click: 0,
@@ -1054,7 +1055,15 @@ mod tests {
     fn tab(r: &mut Rec, sim_world: &mut ee_sim::World) -> UnitTab {
         let mut index = 55;
         let session = Arc::new(ee_sim::world::game_hooks::SharedWorld::default());
-        let u = UnitTab::new(r, 1, 2, &mut index, Default::default(), session.clone(), sim_world);
+        let u = UnitTab::new(
+            r,
+            crate::input::mouse_modes::UnitTools::new(),
+            2,
+            &mut index,
+            Default::default(),
+            session.clone(),
+            sim_world,
+        );
         assert!(Arc::ptr_eq(&u.session, &session));
         u.model.lock().player_selector.reset(3);
         assert!(u.model.lock().player_selector.select(2));

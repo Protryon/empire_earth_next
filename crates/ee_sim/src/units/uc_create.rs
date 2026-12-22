@@ -6,7 +6,7 @@
 
 use crate::combat::captured::FormulaTrace;
 use crate::combat::launch::{launch, launch_index, EeCombatLaunchIn, EeCombatLaunchOut};
-use crate::ids::{GoalId, UnitClassHandle};
+use crate::ids::{GoalId, PlayerHandle, UnitClassHandle};
 #[cfg(not(test))]
 use crate::units::eu_more::UnitRecords;
 use crate::units::uc_body::*;
@@ -524,7 +524,12 @@ pub(super) fn create_placed<H: PlacementHost + ?Sized>(
     if kind.complex != 1 && kind.unit_type != UNIT_TYPE_PATH_POINT {
         let x = floor(t.m[0][3]);
         let y = floor(t.m[1][3]);
-        unit = h.allocate_unit(class, player, Placement::Tile { tile: [x, y], initialize: true }, sim_world);
+        unit = h.allocate_unit(
+            class,
+            PlayerHandle::opt_u64(player),
+            Placement::Tile { tile: [x, y], initialize: true },
+            sim_world,
+        );
     } else {
         let id = kind.goal_queues;
         let x = floor(t.m[0][3]);
@@ -533,11 +538,26 @@ pub(super) fn create_placed<H: PlacementHost + ?Sized>(
         let mut f = [t.m[2][3], 0.0, 0.0, 0.0];
         h.level_ground(class, map, [x, y], &mut f[0], sim_world);
         t.m[2][3] = f[0];
-        complex = h.allocate_unit(class, player, Placement::Complex { matrix: t.m, queues: id }, sim_world);
+        complex = h.allocate_unit(
+            class,
+            PlayerHandle::opt_u64(player),
+            Placement::Complex { matrix: t.m, queues: id },
+            sim_world,
+        );
         unit = complex;
         h.created(class, CreationEvent::ComplexCreated(complex), sim_world);
     }
-    add_created(h, class, player, unit, complex, foundation, creator, CreatedAt::Matrix, sim_world);
+    add_created(
+        h,
+        class,
+        PlayerHandle::opt_u64(player),
+        unit,
+        complex,
+        foundation,
+        creator,
+        CreatedAt::Matrix,
+        sim_world,
+    );
     h.created(class, CreationEvent::Publish(Publication::Count { unlisted: None }), sim_world);
     h.created(class, CreationEvent::Release(unit), sim_world);
     unit
@@ -569,8 +589,12 @@ pub fn base_create_unit<H: PlacementHost + ?Sized>(
     let unit;
     let kind = placement.profile;
     if !kind.needs_transform() {
-        unit =
-            h.allocate_unit(class, player, Placement::Tile { tile: [x as i32, y as i32], initialize: true }, sim_world);
+        unit = h.allocate_unit(
+            class,
+            PlayerHandle::opt_u64(player),
+            Placement::Tile { tile: [x as i32, y as i32], initialize: true },
+            sim_world,
+        );
     } else {
         let mut t = GeTransformation::IDENTITY;
         set_position(&mut t, point);
@@ -582,11 +606,26 @@ pub fn base_create_unit<H: PlacementHost + ?Sized>(
         let mut f = [t.m[2][3], 0.0, 0.0, 0.0];
         h.level_ground(class, 0, [x as i32, y as i32], &mut f[0], sim_world);
         t.m[2][3] = f[0];
-        complex = h.allocate_unit(class, player, Placement::Complex { matrix: t.m, queues: goal_count }, sim_world);
+        complex = h.allocate_unit(
+            class,
+            PlayerHandle::opt_u64(player),
+            Placement::Complex { matrix: t.m, queues: goal_count },
+            sim_world,
+        );
         unit = complex;
         h.created(class, CreationEvent::ComplexCreated(complex), sim_world);
     }
-    add_created(h, class, player, unit, complex, foundation, creator, CreatedAt::Tile(orientation), sim_world);
+    add_created(
+        h,
+        class,
+        PlayerHandle::opt_u64(player),
+        unit,
+        complex,
+        foundation,
+        creator,
+        CreatedAt::Tile(orientation),
+        sim_world,
+    );
     h.created(class, CreationEvent::Publish(Publication::Count { unlisted: Some(unit) }), sim_world);
     h.created(class, CreationEvent::Release(unit), sim_world);
     unit
@@ -620,7 +659,7 @@ pub(crate) struct FarmPlot {
 
 impl FarmPlot {
     #[cfg(not(test))]
-    pub(crate) fn approved(&self, world: &mut crate::World, player: u64) -> bool {
+    pub(crate) fn approved(&self, world: &mut crate::World, player: PlayerHandle) -> bool {
         super::player_kind::can_produce_in(
             world,
             player,

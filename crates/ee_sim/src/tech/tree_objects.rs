@@ -79,7 +79,7 @@ pub(crate) struct TreeOwner(pub(crate) TechTreeId);
 
 impl PlayerQuery for TreeOwner {
     type Output = Option<PlayerHandle>;
-    fn read(self, world: &crate::World, _: u64) -> Option<PlayerHandle> {
+    fn read(self, world: &crate::World, _: Option<PlayerHandle>) -> Option<PlayerHandle> {
         tree_owner_in(world, self.0)
     }
 }
@@ -92,7 +92,7 @@ pub fn build_time(world: &crate::World, node: TechNodeId) -> i32 {
     if !n.is_epoch() {
         return time;
     }
-    let owner = TreeOwner(n.fields.mTree.expect("live tech tree")).read(world, 0);
+    let owner = TreeOwner(n.fields.mTree.expect("live tech tree")).read(world, None);
     let human = i32::from(
         world
             .player_by_handle(owner)
@@ -225,7 +225,7 @@ mod tests {
         let h = w.register_unplaced_player(human);
         let t = w.tech_mut().new_tree();
         let tree = w.tech_mut().tree_mut(t).unwrap();
-        tree.mPlayer = HumanPlayerHandle::from_raw(h as usize);
+        tree.mPlayer = HumanPlayerHandle::from_raw(h.raw());
         tree.mPlayerIndex = -1;
         let epoch = w.tech_mut().new_node(true);
         let data = w.tech_mut().new_data();
@@ -233,10 +233,10 @@ mod tests {
         let fields = w.tech_mut().fields_mut(epoch);
         fields.mTree = Some(t);
         fields.mData = Some(data);
-        assert_eq!(TreeOwner(t).read(&w, 0), PlayerHandle::from_u64(h));
+        assert_eq!(TreeOwner(t).read(&w, None), Some(h));
         assert_eq!(build_time(&w, epoch), 321);
         w.tech_mut().tree_mut(t).unwrap().mPlayer = HumanPlayerHandle::NONE;
-        assert_eq!(TreeOwner(t).read(&w, 0), None);
+        assert_eq!(TreeOwner(t).read(&w, None), None);
         assert_eq!(build_time(&w, epoch), 160);
     }
 
@@ -312,7 +312,7 @@ mod tests {
                 let slot = crate::ids::PlayerId::new(1).expect("player slot 1");
                 let mut player = Box::new(crate::world::Player::new());
                 player.objects.mTechnologies = Some(tree);
-                let addr = w.name_player(&mut player) as usize;
+                let addr = w.name_player(&mut player).raw();
                 w.set_player(slot, player);
                 addr
             });

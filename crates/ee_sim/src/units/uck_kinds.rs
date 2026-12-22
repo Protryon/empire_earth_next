@@ -463,7 +463,15 @@ pub mod game {
                 Action::Missile => shots::Action::Missile,
                 Action::Projectile => shots::Action::Projectile,
             };
-            self.shot.expect("shot action").run(owner, scope, self.class, self.unit, &self.entry, kind, sim_world);
+            self.shot.expect("shot action").run(
+                owner,
+                scope,
+                self.class,
+                crate::ids::UnitHandle::from_u64(self.unit),
+                &self.entry,
+                kind,
+                sim_world,
+            );
         }
     }
 
@@ -508,7 +516,7 @@ pub mod game {
                 update.shot.expect("shot update").run(
                     owner,
                     Some(class),
-                    unit,
+                    crate::ids::UnitHandle::from_u64(unit),
                     update.capture.as_deref(),
                     tick,
                     sim_world,

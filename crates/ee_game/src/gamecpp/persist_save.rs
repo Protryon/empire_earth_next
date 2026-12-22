@@ -1079,10 +1079,9 @@ fn restore_players(state: StagedGame, helper: P, sim_world: &mut ee_sim::World) 
                     super::state::loaded_push(pl);
                     let retained: Vec<_> =
                         (0..super::state::players_len()).map(|j| super::state::player(j) as u64).collect();
-                    ({
-                        let world = &mut *sim_world;
-                        ee_sim::units::player_rest::remove_ally(world, &retained, pl as u64);
-                    });
+                    if let Some(player) = ee_sim::ids::PlayerHandle::from_raw(pl) {
+                        ee_sim::units::player_rest::remove_ally(sim_world, &retained, player);
+                    }
                     let options = crate::gamecpp::records::state_options_ptr(st);
                     crate::gamecpp::records::edit_options_player(
                         super::global_objects::opt_slot(options, i as u32 - 1),

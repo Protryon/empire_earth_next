@@ -548,7 +548,7 @@ impl EffectId {
             Retirement::Queued(units, links, farm) => {
                 // The simulation is done with the field now, not when the renderer has drawn it.
                 if let Some(farm) = farm {
-                    farm.end(links.unit.handle(), sim_world);
+                    farm.end(ee_sim::ids::UnitHandle::from_u64(links.unit.handle()), sim_world);
                 }
                 release_targets(units, &links, sim_world);
                 release_attachment(units, &links, sim_world);
@@ -587,7 +587,7 @@ fn destroy(e: EffectId, fx: &mut Effect, mut system: Option<&mut System>, sim_wo
     }
     if k == kind::FARM {
         if let Some(farm) = fx.farm.take() {
-            farm.end(fx.head.unit.handle(), sim_world);
+            farm.end(ee_sim::ids::UnitHandle::from_u64(fx.head.unit.handle()), sim_world);
         }
         models[1] = fx.record.farm.ground;
         models[2] = fx.record.farm.ground_copy;

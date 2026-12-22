@@ -102,6 +102,19 @@ impl RwGate {
         st.readers += 1;
     }
 
+    /// [`Self::enter_read`] for a thread that gives up when `closing` is set. Whether it entered.
+    fn enter_read_until(&self, closing: &AtomicBool) -> bool {
+        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        while !closing.load(Ordering::Acquire) {
+            if !st.writer_active && (st.writers_waiting == 0 || st.readers > 0) {
+                st.readers += 1;
+                return true;
+            }
+            st = self.cvar.wait(st).unwrap_or_else(|e| e.into_inner());
+        }
+        false
+    }
+
     fn try_enter_read(&self) -> bool {
         let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if st.writer_active || (st.writers_waiting > 0 && st.readers == 0) {
@@ -130,6 +143,30 @@ impl RwGate {
         st.writer_active = true;
     }
 
+    /// [`Self::enter_write`] for a thread that gives up when `closing` is set. Whether it entered.
+    fn enter_write_until(&self, closing: &AtomicBool) -> bool {
+        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        st.writers_waiting += 1;
+        while !closing.load(Ordering::Acquire) && (st.writer_active || st.readers > 0) {
+            st = self.cvar.wait(st).unwrap_or_else(|e| e.into_inner());
+        }
+        st.writers_waiting -= 1;
+        if closing.load(Ordering::Acquire) {
+            // Readers may have waited behind this writer.
+            self.cvar.notify_all();
+            return false;
+        }
+        st.writer_active = true;
+        true
+    }
+
+    /// Let the waiting threads look at their `closing` again.
+    fn wake(&self) {
+        // A thread between its look and its wait holds the state.
+        drop(self.state.lock().unwrap_or_else(|e| e.into_inner()));
+        self.cvar.notify_all();
+    }
+
     fn try_enter_write(&self) -> bool {
         let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if st.writer_active || st.readers > 0 {
@@ -144,6 +181,23 @@ impl RwGate {
         assert!(st.writer_active, "RwGate::leave_write with no active writer");
         st.writer_active = false;
         self.cvar.notify_all();
+    }
+}
+
+/// Whether the owner of some threads is closing. Such a thread enters the World with [`WorldCell::command_until`] or
+/// [`WorldCell::inspect_until`] and gives up once this is set, so the one who closes may wait for it with the World
+/// held.
+#[derive(Clone, Default)]
+pub(crate) struct Closing(std::sync::Arc<AtomicBool>);
+
+impl Closing {
+    pub(crate) fn close(&self) {
+        self.0.store(true, Ordering::Release);
+        GATE.wake();
+    }
+
+    pub(crate) fn is_closed(&self) -> bool {
+        self.0.load(Ordering::Acquire)
     }
 }
 
@@ -401,6 +455,8 @@ thread_local! {
     static IN_RENDER_DRAW_PASS: Cell<bool> = const { Cell::new(false) };
     static COUNTS: Cell<LockCounts> = const { Cell::new(LockCounts { reads: 0, writing: false }) };
     #[cfg(test)]
+    static TEST_READY: Cell<bool> = const { Cell::new(false) };
+    #[cfg(test)]
     static TEST_ENFORCE_OVERRIDE: Cell<Option<bool>> = const { Cell::new(None) };
 }
 
@@ -439,6 +495,19 @@ impl WorldCell {
     }
 }
 
+/// The gate works on this thread of a test, as in the game, until the guard drops.
+#[cfg(test)]
+pub(crate) fn ready_on_this_thread() -> impl Drop {
+    struct Ready;
+    impl Drop for Ready {
+        fn drop(&mut self) {
+            TEST_READY.with(|ready| ready.set(false));
+        }
+    }
+    TEST_READY.with(|ready| ready.set(true));
+    Ready
+}
+
 /// Marks whether `gWorld`'s lock lifecycle has been initialized (`RTSWorld::RTSWorld`).
 pub fn mark_lock_ready(ready: bool) {
     LOCK_READY.store(ready, Ordering::Release);
@@ -446,6 +515,10 @@ pub fn mark_lock_ready(ready: bool) {
 
 /// Returns whether `gWorld`'s lock lifecycle has been initialized.
 pub fn is_lock_ready() -> bool {
+    #[cfg(test)]
+    if TEST_READY.with(Cell::get) {
+        return true;
+    }
     LOCK_READY.load(Ordering::Acquire)
 }
 
@@ -639,6 +712,42 @@ impl WorldScope<'static> {
         Self::for_owner(Some(owner), guard)
     }
 
+    /// The gate for a thread whose owner may close while it waits: None then, also for a thread that has the gate.
+    fn write_guard_until(closing: &Closing) -> Option<Self> {
+        let guard = (is_lock_ready() && !is_locked_on_current_thread()).then(|| {
+            let entered = GATE.enter_write_until(&closing.0);
+            entered.then(|| {
+                COUNTS.with(|slot| slot.set(LockCounts { reads: 0, writing: true }));
+                AccessMode::Writer
+            })
+        });
+        Self::unless_closed(closing, guard)
+    }
+
+    /// [`Self::write_guard_until`] for a read.
+    fn read_guard_until(closing: &Closing) -> Option<Self> {
+        let guard = (is_lock_ready() && !is_locked_on_current_thread()).then(|| {
+            let entered = GATE.enter_read_until(&closing.0);
+            entered.then(|| {
+                COUNTS.with(|slot| slot.set(LockCounts { reads: 1, writing: false }));
+                AccessMode::Reader
+            })
+        });
+        Self::unless_closed(closing, guard)
+    }
+
+    /// `guard`: None when no gate is needed, `Some(None)` when it was refused.
+    fn unless_closed(closing: &Closing, guard: Option<Option<AccessMode>>) -> Option<Self> {
+        if closing.is_closed() {
+            return None;
+        }
+        let guard = match guard {
+            Some(entered) => Some(entered?),
+            None => None,
+        };
+        Some(Self { owner: None, token: ee_sim::world::WorldRead::unpublished(), _guard: guard })
+    }
+
     /// The gate for a thread that must not wait for its holder.
     #[cfg(not(test))]
     pub(crate) fn try_write_guard() -> Option<Self> {
@@ -767,6 +876,21 @@ impl WorldCell {
         self.update(Location::caller(), edit)
     }
 
+    /// [`Self::command`] for a thread whose owner may close and wait for it with the World held. None, and no edit, once
+    /// `closing` is set.
+    #[track_caller]
+    pub(crate) fn command_until<R>(&self, closing: &Closing, edit: impl FnOnce(&mut World) -> R) -> Option<R> {
+        let _gate = WorldScope::write_guard_until(closing)?;
+        Some(self.update(Location::caller(), edit))
+    }
+
+    /// [`Self::command_until`] for a read.
+    #[track_caller]
+    pub(crate) fn inspect_until<R>(&self, closing: &Closing, read: impl FnOnce(&World) -> R) -> Option<R> {
+        let _gate = WorldScope::read_guard_until(closing)?;
+        Some(self.inspect(Location::caller(), read))
+    }
+
     fn check_access(&self, caller: &'static Location<'static>) {
         debug_assert!(
             !in_render_draw_pass(),
@@ -805,6 +929,7 @@ impl WorldCell {
             crate::gamecpp::game_actions_cpp_host::finish_releases(world);
             self.minimap.note(world);
             self.status.note(world);
+            self.present.note(world);
             debug_assert!(
                 self.present.follows(&crate::gamecpp::records::world_rts(&world.shared)),
                 "the roster changed without its mask at {caller}"
@@ -1598,6 +1723,37 @@ mod tests {
         let _r = WorldScope::read_if(true);
         let _draw = enter_render_draw_pass();
         with_world(|_| {});
+    }
+
+    #[test]
+    fn a_closing_thread_leaves_the_gate_as_it_found_it() {
+        let gate = RwGate::new();
+        let closing = AtomicBool::new(false);
+        gate.enter_write();
+        std::thread::scope(|scope| {
+            let writer = scope.spawn(|| gate.enter_write_until(&closing));
+            let reader = scope.spawn(|| gate.enter_read_until(&closing));
+            while gate.state.lock().unwrap().writers_waiting == 0 {
+                std::thread::yield_now();
+            }
+            closing.store(true, Ordering::Release);
+            gate.wake();
+            // Both answer while the gate is still held.
+            assert!(!writer.join().unwrap());
+            assert!(!reader.join().unwrap());
+        });
+        gate.leave_write();
+        closing.store(false, Ordering::Release);
+        assert!(gate.enter_read_until(&closing));
+        assert!(gate.enter_read_until(&closing));
+        gate.leave_read();
+        gate.leave_read();
+        assert!(gate.enter_write_until(&closing));
+        gate.leave_write();
+        // With the gate free it still refuses a thread that is closing.
+        closing.store(true, Ordering::Release);
+        assert!(!gate.enter_write_until(&closing) && !gate.enter_read_until(&closing));
+        assert!(gate.try_enter_write());
     }
 
     #[test]

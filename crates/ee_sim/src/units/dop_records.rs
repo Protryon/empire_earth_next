@@ -2,7 +2,7 @@
 //! doppelganger. File I/O, saved-ID callbacks and action dispatch stay with
 //! the caller. Each edit uses the supplied unit or World for its whole lifetime.
 
-use crate::ids::{BehaviorId, HerdHandle, PatrolGroupId};
+use crate::ids::{BehaviorId, HerdHandle, PatrolGroupId, PlayerHandle};
 use crate::save_versions::LoadSource;
 use crate::units::obj_fields::{doppelganger_id, EeUnitsComplexDopFields};
 use crate::units::rec;
@@ -240,7 +240,7 @@ impl RecordUpdate for RestorePatrol {
             None
         } else {
             let player = rec::player_handle_in(world, unit.rts.mPlayer);
-            PatrolGroupId::from_raw(PatrolById(saved).read(world, player))
+            PatrolGroupId::from_raw(PatrolById(saved).read(world, PlayerHandle::from_u64(player)))
         };
         UnitEdit::Patrol(id).apply(rec::unit_mut_in(world, target).expect("live patrol unit"));
         if let Some(group) = id {

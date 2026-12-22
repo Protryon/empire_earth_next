@@ -608,13 +608,14 @@ impl World {
     }
 
     /// Give `player` the handle it will have in this world, for a header that names it before it is registered.
-    pub fn name_player(&mut self, player: &mut Player) -> u64 {
+    pub fn name_player(&mut self, player: &mut Player) -> PlayerHandle {
         let held = |key| {
             let mut owned = self.players.iter().flatten().chain(&self.unplaced_players);
             owned.any(|p| p.key == Some(key))
         };
-        player.key = Some(self.player_keys.admit(player.key, held));
-        player.as_handle()
+        let handle = self.player_keys.admit(player.key, held);
+        player.key = Some(handle);
+        handle
     }
 
     /// Installs an owned [`Player`] into slot `id`, returning any previously stored player in that slot.
@@ -634,7 +635,7 @@ impl World {
 
     /// Registers a newly constructed [`Player`] in `World` before it is assigned to a player slot, returning its
     /// handle.
-    pub fn register_unplaced_player(&mut self, mut player: Box<Player>) -> u64 {
+    pub fn register_unplaced_player(&mut self, mut player: Box<Player>) -> PlayerHandle {
         player.ai_session = Some(self.ai_session.clone());
         player.published_rts = self.published_rts.clone();
         let handle = self.name_player(&mut player);
@@ -656,12 +657,12 @@ impl World {
 
     /// Moves a registered unplaced [`Player`] (matching `handle`) into slot `id`, returning any previously stored
     /// player in that slot. If `handle` is already in slot `id`, returns `None`.
-    pub fn install_player_from_handle(&mut self, id: PlayerId, handle: u64) -> Option<Box<Player>> {
-        if self.players[id.index()].as_deref().is_some_and(|p| p.as_handle() == handle) {
+    pub fn install_player_from_handle(&mut self, id: PlayerId, handle: PlayerHandle) -> Option<Box<Player>> {
+        if self.players[id.index()].as_deref().is_some_and(|p| p.key == Some(handle)) {
             self.staging_players[id.index()] = None;
             return None;
         }
-        if let Some(pos) = self.unplaced_players.iter().position(|p| p.as_handle() == handle) {
+        if let Some(pos) = self.unplaced_players.iter().position(|p| p.key == Some(handle)) {
             let player = self.remove_unplaced(pos);
             return self.set_player(id, player);
         }
@@ -713,14 +714,15 @@ impl World {
     }
 
     /// Removes and returns the [`Player`] whose handle is `addr`, if stored in this `World`.
-    pub fn take_player_by_addr(&mut self, addr: usize) -> Option<Box<Player>> {
+    pub fn take_player_by_addr(&mut self, addr: impl PlayerKey) -> Option<Box<Player>> {
+        let handle = addr.key()?;
         for (i, slot) in self.players.iter_mut().enumerate() {
-            if slot.as_deref().is_some_and(|p| p.as_handle() == addr as u64) {
+            if slot.as_deref().is_some_and(|p| p.key == Some(handle)) {
                 self.staging_players[i] = None;
                 return slot.take();
             }
         }
-        if let Some(pos) = self.unplaced_players.iter().position(|p| p.as_handle() == addr as u64) {
+        if let Some(pos) = self.unplaced_players.iter().position(|p| p.key == Some(handle)) {
             return Some(self.remove_unplaced(pos));
         }
         None
@@ -1209,12 +1211,12 @@ mod tests {
         world.set_player(slot, Box::default());
         let placed = world.player_handle(slot);
         let unplaced = world.register_unplaced_player(Box::default());
-        for player in [placed, unplaced] {
+        for player in [placed, unplaced.raw_u64()] {
             world.unit_players.set(player, Default::default());
         }
         world.clear();
         assert!(world.unit_players.get(placed).is_none());
-        assert!(world.unit_players.get(unplaced).is_some());
+        assert!(world.unit_players.get(unplaced.raw_u64()).is_some());
     }
 
     #[test]
@@ -1224,19 +1226,19 @@ mod tests {
         let other = PlayerId::new(2).unwrap();
         let first = w.register_unplaced_player(Box::new(Player::new_computer()));
         let second = w.register_unplaced_player(Box::new(Player::new_computer()));
-        w.stage_player(slot, first as usize);
-        w.stage_player(other, second as usize);
-        let detached = w.take_player_by_addr(first as usize).unwrap();
+        w.stage_player(slot, first.raw());
+        w.stage_player(other, second.raw());
+        let detached = w.take_player_by_addr(first.raw()).unwrap();
         assert_eq!(w.player_handle(slot), 0);
-        assert_eq!(w.player_id_of_addr(first as usize), None);
+        assert_eq!(w.player_id_of_addr(first.raw()), None);
         assert_eq!(w.register_unplaced_player(detached), first);
-        assert_eq!(w.player_id_of_addr(first as usize), None);
-        assert_eq!(w.player_handle(other), second);
+        assert_eq!(w.player_id_of_addr(first.raw()), None);
+        assert_eq!(w.player_key(other), Some(second));
 
         w.install_player_from_handle(slot, second);
         assert_eq!(w.player_handle(other), 0);
-        assert_eq!(w.player_handle(slot), second);
-        assert_eq!(w.player_id_of_addr(second as usize), Some(slot));
+        assert_eq!(w.player_key(slot), Some(second));
+        assert_eq!(w.player_id_of_addr(second.raw()), Some(slot));
     }
 
     #[test]

@@ -2,7 +2,10 @@
 //! the live section without publishing a unit, starting its action, or
 //! looking up another unit before all of the saved IDs have been decoded.
 use crate::{
-    combat::{goal_attack::EeCombatAttackGoal, goal_dispatch::GOAL_ATTACK_UNIT},
+    combat::{
+        goal_attack::{EeCombatAttackGoal, SavedAttack},
+        goal_dispatch::GOAL_ATTACK_UNIT,
+    },
     units::{
         build::{Build, GOAL_BUILD_REPAIR},
         dop_load::{self, EeUnitsLiveState, Restore},
@@ -28,7 +31,7 @@ use ee_data::value_codecs as codec;
 #[derive(Debug, PartialEq)]
 pub enum NativeOrder {
     Location(EeUnitsLocationGoal),
-    /// The two links are still saved IDs, as in the live loader before pointer repair.
+    /// Its two links are still the saved IDs, as in the live loader before pointer repair.
     Attack(EeCombatAttackGoal),
     Build(Build),
     Gather(Gather),
@@ -78,8 +81,9 @@ impl NativeQueue {
                     group_path_state: file.number()?.try_into().map_err(|_| "invalid group path state")?,
                 }),
                 GOAL_ATTACK_UNIT => NativeOrder::Attack(EeCombatAttackGoal {
-                    target: file.number()?.into(),
-                    attacker: file.number()?.into(),
+                    target: None,
+                    attacker: None,
+                    saved: Some(SavedAttack { target: file.number()?, attacker: file.number()? }),
                     tile: [file.number()? as i32, file.number()? as i32],
                     convert: file.flag()?.into(),
                     location: [file.number()?, file.number()?, file.number()?],
@@ -375,7 +379,7 @@ mod tests {
             assert_eq!(order.location, [1., 2., 0.]);
             assert_eq!(order.group_path_state, 1);
             let NativeOrder::Attack(attack) = &queue.goals[1].1 else { panic!() };
-            assert_eq!((attack.target, attack.attacker, attack.sidestep), (88, 31, 4));
+            assert_eq!((attack.saved, attack.sidestep), (Some(SavedAttack { target: 88, attacker: 31 }), 4));
             bytes[4] = 255;
             assert_eq!(NativeQueue::read(&mut NativeFields(&bytes), (0, minor)), Err("unsupported active native goal"));
         }

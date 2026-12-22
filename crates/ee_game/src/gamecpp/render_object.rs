@@ -30,7 +30,7 @@ use ee_render::renderer::textures::AnimatedTextureId;
 use ee_render::renderer::Renderer;
 
 use super::map::terrain_in;
-use super::rast::{game_viewport, rast};
+use super::rast::game_viewport;
 use super::records::{dop, read_unit_in, UnitKey};
 use super::ro_lists::{
     insert_object, insert_unit, object_count, set_object_count, set_unit_count, unit_count, with_pools, Layer,
@@ -66,7 +66,7 @@ fn scaffolding_model(_owner: &crate::sim_world::WorldCell, class: P, player: usi
     };
     (|world: &ee_sim::World| {
         let Some(owner) = ee_sim::world::WorldView::from_world(world).and_then(|v| v.player(player)) else { return 0 };
-        let upgrade = ee_sim::units::player_upgrades::at(world, owner.handle(), usize::from(scaffolding.raw()));
+        let upgrade = ee_sim::units::player_upgrades::at(world, Some(owner.key()), usize::from(scaffolding.raw()));
         world.upgrade(upgrade).map_or(0, |u| u.links.mModel.raw())
     })(sim_world)
 }
@@ -332,7 +332,7 @@ pub fn frame_clocks_and_camera(
     let bars = scene::letterbox(step.zoom, height);
     let mut clear = |top: f32, bottom: f32| {
         let r = GeRectangle { bottom, left: 0.0, right: width, top };
-        rast().clear_black_on(&mut g.gx(), &r);
+        g.clear_color(&r, [0.0; 3]);
     };
     if step.clear_bars {
         clear(0.0, bars.top_bar_end);
@@ -360,8 +360,7 @@ pub fn frame_clocks_and_camera(
         *game
     });
     super::rast::publish_projection(camera, &game);
-    rast().set_viewport_in(g, &game);
-    super::rast::scene_viewport(g.renderer(), &game);
+    super::rast::scene_viewport(g, &game);
     camera.frame.publish(game);
     let direction = camera_direction(sim_world);
     let wind = crate::gamecpp::records::world_fields(&sim_world.shared).mWindDirection;

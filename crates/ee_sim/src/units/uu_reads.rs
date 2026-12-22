@@ -208,12 +208,17 @@ pub fn units_in_rectangle(
         for y in top..=bottom {
             let Some(region) = regions.region(x as u32, y as u32) else { continue };
             for &u in region.iter().rev() {
-                let ([tx, ty], _, size) = unit(u);
-                if tx >= rect.0 && tx <= rect.2 && ty >= rect.1 && ty <= rect.3 && keep(u) {
+                let ([tx, ty], _, size) = unit(crate::ids::UnitHandle::opt_u64(u));
+                if tx >= rect.0
+                    && tx <= rect.2
+                    && ty >= rect.1
+                    && ty <= rect.3
+                    && keep(crate::ids::UnitHandle::opt_u64(u))
+                {
                     if size > 1 {
                         multiple = true;
                     }
-                    out.push(u);
+                    out.push(crate::ids::UnitHandle::opt_u64(u));
                 }
             }
         }
@@ -308,7 +313,7 @@ mod tests {
         owner.rts.mPlayerID = 2;
         owner.saved.mEnemies[1] = 1;
         let owner = w.register_unplaced_player(owner);
-        w.stage_player(id, owner as usize);
+        w.stage_player(id, owner.raw());
         let mut other = Box::new(crate::world::Player::new());
         other.rts.mPlayerID = 1;
         let other = w.register_unplaced_player(other);
@@ -320,11 +325,11 @@ mod tests {
         unit.unit.mComplexUnit = Some(key);
         unit.rts.mPlayer = Some(id);
         unit.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(key.to_raw());
-        assert!(cloaked_enemy_in(&w, &unit, other));
-        assert!(!cloaked_enemy_in(&w, &unit, owner));
+        assert!(cloaked_enemy_in(&w, &unit, other.raw_u64()));
+        assert!(!cloaked_enemy_in(&w, &unit, owner.raw_u64()));
         assert!(!cloaked_enemy_in(&w, &unit, 0));
         w.units_mut().remove(key);
-        assert!(!cloaked_enemy_in(&w, &unit, other));
+        assert!(!cloaked_enemy_in(&w, &unit, other.raw_u64()));
     }
 
     #[test]
@@ -371,11 +376,11 @@ mod tests {
     fn the_collector_walks_regions_backwards_and_uniques_large_units() {
         // 2-tile regions on a 3 x 3 grid; units are their ids, tile (id, id), size 2 for id 7
         let mut r = EeCombatUnitRegions::new(3, 2);
-        r.add(0, 0, 1);
-        r.add(0, 0, 2);
-        r.add(1, 1, 3);
-        r.add(1, 1, 7);
-        r.add(0, 0, 7);
+        r.add(0, 0, crate::ids::UnitHandle::from_raw(1));
+        r.add(0, 0, crate::ids::UnitHandle::from_raw(2));
+        r.add(1, 1, crate::ids::UnitHandle::from_raw(3));
+        r.add(1, 1, crate::ids::UnitHandle::from_raw(7));
+        r.add(0, 0, crate::ids::UnitHandle::from_raw(7));
         let info = |u: u64| ([u as i32 % 6, u as i32 % 6], u as u32, if u == 7 { 2 } else { 1 });
         let mut out = Vec::new();
         assert_eq!(units_in_rectangle(&r, (0, 0, 3, 3), info, |_| true, &mut out), 4);

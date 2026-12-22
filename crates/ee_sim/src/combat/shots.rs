@@ -3,6 +3,7 @@
 #[cfg(not(test))]
 use super::shot_view::Shot;
 use crate::combat::{heal, heal_step, EeCombatHealIn, EeCombatHealStepIn};
+use crate::ids::UnitHandle;
 #[cfg(test)]
 use tests::Shot;
 
@@ -54,7 +55,7 @@ impl Flight {
         self.unit_type == TYPE_BOMB_FOR_SAS && self.goal == GOAL_ATTACK_UNIT
     }
 
-    pub(super) fn read(w: &crate::World, unit: u64) -> Self {
+    pub(super) fn read(w: &crate::World, unit: Option<UnitHandle>) -> Self {
         crate::combat::store::unit_of_in(w, unit).map_or_else(Self::default, Self::from_record)
     }
 
@@ -88,7 +89,7 @@ pub(super) struct AttackTarget {
     pub goal: Option<crate::ids::GoalId>,
     pub health: i32,
     pub tile: [f32; 3],
-    pub container: u64,
+    pub container: Option<UnitHandle>,
 }
 
 /// Only the current command's inputs are sampled on entry. Callbacks may
@@ -337,7 +338,7 @@ pub(crate) struct ShotTick {
 impl ShotTick {
     pub(crate) fn read(world: &crate::World, unit: &crate::world::Unit) -> Self {
         let before = if world.shared.recording.active() {
-            crate::world::UnitView::from_world_handle(world, unit.as_handle()).map_or(0, |u| u.command_type())
+            crate::world::UnitView::from_world_handle(world, unit.key()).map_or(0, |u| u.command_type())
         } else {
             0
         };
@@ -363,7 +364,7 @@ pub(crate) mod game {
             owner: &dyn GameWorld,
             scope: CaptureScope,
             class: Option<crate::ids::UnitClassHandle>,
-            unit: u64,
+            unit: Option<UnitHandle>,
             entry: &ActionEntry,
             kind: Action,
             sim_world: &mut crate::World,
@@ -386,7 +387,7 @@ pub(crate) mod game {
             self,
             owner: &dyn GameWorld,
             class: Option<crate::ids::UnitClassHandle>,
-            unit: u64,
+            unit: Option<UnitHandle>,
             recording: Option<&crate::app::capture::Recording>,
             timer: FlightTimer,
             sim_world: &mut crate::World,

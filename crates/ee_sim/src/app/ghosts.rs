@@ -180,11 +180,12 @@ pub fn pop_in(w: &mut crate::World) -> Option<GhostId> {
 }
 
 /// Register a placement ghost of the class at `kind`. It joins the list when its creator publishes it.
-pub fn create_in(w: &mut crate::World, kind: usize, player: u64) -> GhostId {
+pub fn create_in(w: &mut crate::World, kind: usize, player: Option<crate::ids::PlayerHandle>) -> GhostId {
     let mut obj = crate::units::obj_fields::GhostObj { preview_owned: true, ..Default::default() };
     obj.reset();
     obj.fields.mUnitClass = w.unit_classes().handle_at(kind).and_then(|h| w.unit_classes().id_of_handle(h));
-    obj.fields.mPlayer = crate::units::player_objects::HumanPlayerHandle::from_raw(player as usize);
+    obj.fields.mPlayer =
+        crate::units::player_objects::HumanPlayerHandle::from_raw(crate::ids::PlayerHandle::opt_raw(player));
     w.register_ghost(obj)
 }
 
@@ -354,7 +355,7 @@ mod tests {
     #[test]
     fn clearing_a_mixed_preview_does_not_delete_borrowed_ghosts() {
         let (owned, borrowed) = with_world_mut(|world| {
-            let owned = create_in(world, 0, 0);
+            let owned = create_in(world, 0, None);
             let borrowed = world.register_ghost(Default::default());
             push_in(world, owned);
             push_in(world, borrowed);
@@ -374,9 +375,9 @@ mod tests {
         let mut owner = Box::new(crate::world::Player::new());
         owner.rts.mPlayerID = 9;
         let player = w.register_unplaced_player(owner);
-        let id = create_in(&mut w, 1, player);
+        let id = create_in(&mut w, 1, Some(player));
         let placement = Placement::read(&w, id.to_raw()).unwrap();
-        assert_eq!((placement.player_id, placement.player), (Some(9), player));
+        assert_eq!((placement.player_id, placement.player), (Some(9), player.raw_u64()));
         assert_eq!(count_in(&w), 0);
         push_in(&mut w, id);
         clear_in(&mut w);
@@ -387,7 +388,7 @@ mod tests {
     #[test]
     fn clearing_skips_stale_and_repeated_ids() {
         let mut w = crate::World::new();
-        let [first, stale, last] = [0; 3].map(|kind| create_in(&mut w, kind, 0));
+        let [first, stale, last] = [0; 3].map(|kind| create_in(&mut w, kind, None));
         for id in [first, stale, last, last] {
             push_in(&mut w, id);
         }

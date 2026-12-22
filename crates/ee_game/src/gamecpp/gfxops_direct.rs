@@ -1,7 +1,6 @@
 //! The Graphics Thread's direct Rust helpers (were EEGraphics.cpp's EEGraphicsOp, EECore9OpA,
 //! EERoUnitsOp, EEPickOps and EECore9OpB cases): the render passes', the picker's and the effects'
-//! calls on the GE objects (the window, the rasterizer's screens and surfaces, the texts, lines,
-//! models and materials). Under `#[cfg(test)]`, stubbed out since unit tests run without a live
+//! calls on the window, the game's viewport and the unit lists. Under `#[cfg(test)]`, stubbed out since unit tests run without a live
 //! renderer.
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
@@ -30,20 +29,8 @@ mod stubs {
         GeRectangle { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 }
     }
     pub(crate) fn set_viewport_ortho_rect(_: &ee_render::camera::GameCamera, _: &GeRectangle) {}
-    pub(crate) fn create_surface(
-        _graphics: &ee_render::renderer::system::Graphics,
-        _: Option<u32>,
-        _: &mut ee_render::dx7::api::SurfaceDescription,
-    ) -> (i32, Option<ee_render::ge::cppobj::HeldSurface>) {
-        (0, None)
-    }
     pub(crate) fn gobj_frame_count(_: &ee_sim::world::game_hooks::SharedWorld, _: P, _: usize) -> u32 {
         0
-    }
-    pub(crate) fn dx7_screen_info(
-        _: super::super::rast::Rast,
-    ) -> (Vec<u8>, bool, Vec<(u32, super::super::utilities::EeGamecppVideoMode)>) {
-        (Vec::new(), false, Vec::new())
     }
     pub(crate) fn draw_unit_lists(
         _: &ee_render::gfx::raster::EeGfxRaster,
@@ -58,18 +45,8 @@ mod stubs {
 /// cbindgen:ignore
 #[cfg(not(test))]
 mod imp {
-    use super::super::global_objects as gobj;
     use super::super::{rast, P};
-    use crate::rts::ge_direct as ge;
     use ee_base::math::types::GeRectangle;
-
-    fn rasterizer() -> Option<ee_render::ge::rastobj::RasterizerId> {
-        crate::gamecpp::rast::current()
-    }
-
-    fn screen_index() -> u32 {
-        gobj::with_settings(|p| p.mScreenID as u32)
-    }
 
     pub(crate) fn show_all_backgrounds(show: bool, sim_world: &mut ee_sim::World) {
         crate::hud::main_form_ffi::apply_update(
@@ -92,32 +69,12 @@ mod imp {
         rast::publish_projection(camera, &vp);
     }
 
-    /// The status and the new surface (one reference, the caller's to give back).
-    pub(crate) fn create_surface(
-        graphics: &ee_render::renderer::system::Graphics,
-        screen: Option<u32>,
-        desc: &mut ee_render::dx7::api::SurfaceDescription,
-    ) -> (i32, Option<ee_render::ge::cppobj::HeldSurface>) {
-        graphics.with_gx(|gx| ge::raster_create_surface(gx, rasterizer(), screen.unwrap_or_else(screen_index), desc))
-    }
-
     pub(crate) fn window_size(height: bool) -> u32 {
         crate::gamecpp::published_window_size().map_or(0, |(w, h)| if height { h } else { w })
     }
     pub(crate) fn gobj_frame_count(session: &ee_sim::world::game_hooks::SharedWorld, gobj: P, idx: usize) -> u32 {
         let graphics = session.graphics.active();
         graphics.models().frame(graphics.model(gobj as u64, idx), 0).count
-    }
-    pub(crate) fn dx7_screen_info(
-        rasterizer: rast::Rast,
-    ) -> (Vec<u8>, bool, Vec<(u32, super::super::utilities::EeGamecppVideoMode)>) {
-        rasterizer
-            .with_display(|screen| {
-                let name = screen.name.as_bytes().to_vec();
-                let modes = (0..screen.mode_count()).map(|k| (k, screen.video_mode(k).into())).collect();
-                (name, screen.device32, modes)
-            })
-            .unwrap_or_default()
     }
     pub(crate) fn draw_unit_lists(
         raster: &ee_render::gfx::raster::EeGfxRaster,

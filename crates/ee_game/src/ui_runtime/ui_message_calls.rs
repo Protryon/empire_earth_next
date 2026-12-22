@@ -53,9 +53,6 @@ pub(crate) fn take_capture<C: Cpp + ?Sized>(c: &mut C, capture: usize, plain: bo
     c.uim_capture_post(capture);
     c.uim_capture_wait(capture);
     c.uim_capture_event_free(capture);
-    if c.uim_capture_width(capture) != -1 {
-        c.uim_capture_surface_release(capture);
-    }
     c.uim_capture_delete(capture);
     if !plain {
         c.uim_post_gfx_all();
@@ -96,8 +93,8 @@ impl<C: Cpp> MessageHost for Messages<'_, C> {
     fn sleep(&mut self) {
         self.0.c.sleep(1);
     }
-    fn change_rasterizer(&mut self, rasterizer: i32, screen: i32, world: &mut World) {
-        ui_calls::change_rasterizer(self.0.c, self.0.ui.owner, rasterizer, screen, world);
+    fn change_rasterizer(&mut self, _rasterizer: i32, _screen: i32, world: &mut World) {
+        ui_calls::change_rasterizer(self.0.c, world);
     }
 
     fn has_manager(&mut self) -> bool {
@@ -318,19 +315,18 @@ mod tests {
     }
 
     #[test]
-    fn the_capture_waits_then_frees_its_surface_unless_none() {
+    fn the_capture_waits_then_is_freed() {
         let mut fake = Fake::default();
-        fake.answer("uim_capture_event", &[1]).answer("uim_capture_width", &[-1]);
+        fake.answer("uim_capture_event", &[1]);
         take_capture(&mut fake, 5, true);
         assert_eq!(
             fake.calls(),
             "uim_capture_event(5)\nuim_capture_post(5)\nuim_capture_wait(5)\nuim_capture_event_free(5)\n\
-             uim_capture_width(5)\nuim_capture_delete(5)\nrequest_redraw()"
+             uim_capture_delete(5)\nrequest_redraw()"
         );
         let mut fake = Fake::default();
         take_capture(&mut fake, 5, true);
         assert!(fake.calls().starts_with("uim_capture_event(5)\nuim_verify(1956)"));
-        assert!(fake.calls().contains("uim_capture_surface_release(5)"));
     }
 
     #[test]

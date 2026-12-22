@@ -1,5 +1,5 @@
 //! Typed record operations. Only plain reads and stores run under the world borrow.
-use crate::ids::{PatrolGroupId, SoundInstanceHandle};
+use crate::ids::{PatrolGroupId, SoundInstanceHandle, UnitHandle};
 use crate::units::rec;
 use crate::world::unit_fields::EeUnitsProductionEntry;
 use crate::world::Player;
@@ -342,7 +342,7 @@ impl RecordQuery for LastAttack {
         let Some(record) = goal.record else { return Threat::Forget };
         if goal.is_kind(K::kGoalAttackUnit) {
             return match &record.state {
-                GoalKind::AttackUnit(attack) if attack.target == unit => Threat::Direct(last),
+                GoalKind::AttackUnit(attack) if attack.target == UnitHandle::from_u64(unit) => Threat::Direct(last),
                 _ => Threat::Forget,
             };
         }
@@ -921,11 +921,16 @@ impl Change {
         // The combat capture records attempts even after a callback has
         // removed the actor. Resolve both endpoints before checking its key.
         if let Self::IgnoreTarget(target) = self {
-            crate::combat::world::ignore_target(world, handle, target);
+            crate::combat::world::ignore_target(world, UnitHandle::from_u64(handle), UnitHandle::from_u64(target));
             return false;
         }
         if let Self::CheckIgnored { target, check_location } = self {
-            return crate::combat::world::is_target_ignored(world, handle, target, check_location);
+            return crate::combat::world::is_target_ignored(
+                world,
+                UnitHandle::from_u64(handle),
+                UnitHandle::from_u64(target),
+                check_location,
+            );
         }
         if let Self::PatrolGroup(route) = self {
             if let Some(unit) = id.and_then(|id| world.units_mut().get_mut(id)) {

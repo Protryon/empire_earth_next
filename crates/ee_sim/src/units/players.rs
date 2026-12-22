@@ -131,15 +131,18 @@ mod tests {
         let mut staged = Box::new(crate::world::Player::new());
         staged.rts.mPlayerID = 1;
         let staged = w.register_unplaced_player(staged);
-        reset_record(&mut w, staged);
-        assert_eq!(w.unit_players.enemy(staged, 1), Some(0));
-        assert_eq!(w.unit_players.enemy(staged, 2), Some(1));
-        load_stances(&mut w, staged, [9; 17], [false; 17]);
-        set_stance(&mut w, staged, 2, 7);
-        set_stance(&mut w, staged, 17, 99);
-        assert_eq!(w.unit_players.enemy(staged, 2), Some(7));
-        assert_eq!(w.unit_players.enemy(staged, 3), Some(9));
-        assert_eq!(w.unit_players.get(staged).unwrap().enemies, w.player_by_handle(staged).unwrap().saved.mEnemies);
+        reset_record(&mut w, staged.raw_u64());
+        assert_eq!(w.unit_players.enemy(staged.raw_u64(), 1), Some(0));
+        assert_eq!(w.unit_players.enemy(staged.raw_u64(), 2), Some(1));
+        load_stances(&mut w, staged.raw_u64(), [9; 17], [false; 17]);
+        set_stance(&mut w, staged.raw_u64(), 2, 7);
+        set_stance(&mut w, staged.raw_u64(), 17, 99);
+        assert_eq!(w.unit_players.enemy(staged.raw_u64(), 2), Some(7));
+        assert_eq!(w.unit_players.enemy(staged.raw_u64(), 3), Some(9));
+        assert_eq!(
+            w.unit_players.get(staged.raw_u64()).unwrap().enemies,
+            w.player_by_handle(staged).unwrap().saved.mEnemies
+        );
         assert!(!w.player_by_handle(staged).unwrap().saved.mSendChatMessage[2]);
         assert!(w.unit_players.get(live).is_none());
     }
@@ -177,7 +180,7 @@ mod tests {
         w.unit_players.set(0xfe00_0000, record);
         assert_eq!(w.unit_players.enemy(0xfe00_0000, 16), Some(16));
         assert_eq!(w.unit_players.check(&[(0xfe00_0000, record)]), 0);
-        assert_eq!(crate::units::us_fill::clear_player(&mut w, 0xfe00_0000), 0);
+        assert_eq!(crate::units::us_fill::clear_player(&mut w, crate::ids::PlayerHandle::fixture(0xfe00_0000)), 0);
         assert!(w.unit_players.is_empty());
     }
 }

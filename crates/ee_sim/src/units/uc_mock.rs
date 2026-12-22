@@ -9,6 +9,8 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub struct Mock {
+    /// The player whose units are placed.
+    pub placed_for: Option<crate::ids::PlayerHandle>,
     pub launch_tags: Vec<u64>,
     pub pitch_maps: Vec<u64>,
     pub roll_maps: Vec<u64>,
@@ -414,7 +416,7 @@ impl crate::units::uc_body::PlacementHost for Mock {
             PlacementSite::Mine(tile, height) => *height = self.ground_height_at(tile),
             PlacementSite::Matrix | PlacementSite::TileCenter(_) => {}
         }
-        crate::units::uc_body::PlacementWorld { profile, ..Default::default() }
+        crate::units::uc_body::PlacementWorld { profile, player: self.placed_for, ..Default::default() }
     }
 }
 impl crate::units::uc_body::TickHost for Mock {

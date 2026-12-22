@@ -75,33 +75,6 @@ pub fn valid_factor(num: u32, den: u32) -> bool {
     num != 0 && den != 0 && num as u64 <= MAX_FACTOR as u64 * den as u64 && den as u64 <= 1000 * num as u64
 }
 
-/// The factor parsed from text: "F", "N/D" or a decimal ("1.5") -> (num, den), reduced.
-pub fn parse_factor(text: &str) -> Option<(u32, u32)> {
-    let text = text.trim();
-    let (num, den) = if let Some((n, d)) = text.split_once('/') {
-        (n.trim().parse::<u64>().ok()?, d.trim().parse::<u64>().ok()?)
-    } else if let Some((whole, fraction)) = text.split_once('.') {
-        if fraction.len() > 3 || !fraction.bytes().all(|b| b.is_ascii_digit()) {
-            return None;
-        }
-        let scale = 10u64.pow(fraction.len() as u32);
-        let whole = if whole.is_empty() { 0 } else { whole.parse::<u64>().ok()? };
-        let fraction = if fraction.is_empty() { 0 } else { fraction.parse::<u64>().ok()? };
-        (whole.checked_mul(scale)?.checked_add(fraction)?, scale)
-    } else {
-        (text.parse::<u64>().ok()?, 1)
-    };
-    if num == 0 || den == 0 {
-        return None;
-    }
-    let (mut a, mut b) = (num, den);
-    while b != 0 {
-        (a, b) = (b, a % b);
-    }
-    let (num, den) = (u32::try_from(num / a).ok()?, u32::try_from(den / a).ok()?);
-    valid_factor(num, den).then_some((num, den))
-}
-
 /// Whether a time scale is currently active (fast path avoids taking the lock in real-time runs).
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 /// The scale in force; None for real time.
@@ -195,17 +168,9 @@ mod tests {
     }
 
     #[test]
-    fn factors_are_checked_and_parsed() {
+    fn factors_are_checked() {
         assert!(valid_factor(1, 1) && valid_factor(4096, 1) && valid_factor(1, 1000));
         assert!(!valid_factor(0, 1) && !valid_factor(1, 0) && !valid_factor(4097, 1) && !valid_factor(1, 1001));
-        assert_eq!(parse_factor("32"), Some((32, 1)));
-        assert_eq!(parse_factor(" 6/4 "), Some((3, 2)));
-        assert_eq!(parse_factor("1.5"), Some((3, 2)));
-        assert_eq!(parse_factor("0.25"), Some((1, 4)));
-        assert_eq!(parse_factor("2."), Some((2, 1)));
-        for bad in ["", "0", "x", "1/0", "5000", "1.2345", "-2", "1/2000"] {
-            assert_eq!(parse_factor(bad), None, "{bad}");
-        }
     }
 
     #[test]

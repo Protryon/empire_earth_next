@@ -1,7 +1,7 @@
 //! EEUnit construction and lifetime. Only record-only work happens inside
 //! the same world borrow. Callbacks and RNG draws remain in simulation order.
 
-use crate::ids::UnitClassHandle;
+use crate::ids::{PlayerHandle, UnitClassHandle};
 use crate::units::{
     kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT},
     player_upgrades, rec,
@@ -305,7 +305,7 @@ fn init_start(w: &mut crate::World, unit: u64, class: Option<UnitClassHandle>, p
         UnitEdit::ComplexSelf.apply_in(w, unit)
     }
     if class.is_some() {
-        player_upgrades::assign_stats_in(w, unit, player);
+        player_upgrades::assign_stats_in(w, unit, PlayerHandle::from_u64(player));
     }
     if linked {
         let u = rec::unit_mut_in(w, unit).expect("live unit");

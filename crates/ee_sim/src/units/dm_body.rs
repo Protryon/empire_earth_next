@@ -772,7 +772,7 @@ mod multi_world_tests {
         map.tile_by_array_index_mut(idx as usize).unwrap().add_unit_raw(unit);
         world.install_map(map);
 
-        (TestOwner(Mutex::new(WorldAccess::new(world))), Handles { unit_id, unit, tile, player })
+        (TestOwner(Mutex::new(WorldAccess::new(world))), Handles { unit_id, unit, tile, player: player.raw_u64() })
     }
 
     #[test]

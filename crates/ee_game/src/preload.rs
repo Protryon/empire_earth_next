@@ -41,8 +41,6 @@ const MESSAGE_START_QUEUEING: u32 = 0x407;
 const MESSAGE_FLUSH_QUEUE: u32 = 0x408;
 /// `kSlotNone`
 const SLOT_NONE: u8 = 0xff;
-/// `kFPPrecision53`.
-const FP_PRECISION_53: u32 = ee_base::lle_enums::FloatPrecision::Bits53 as u32;
 
 /// The pre-loader's state that was its `mQuit`, `mQueueing` and `mQueue`.
 struct State {
@@ -259,16 +257,10 @@ fn ee_preload_main(dispatch: Dispatch<'_>) {
     let Some(loader) = dispatch.queue.current() else { return };
     receive(&loader.thread);
     loader.created.set();
-    fp::set_precision(FP_PRECISION_53);
     while !state().quit {
         loop {
             let (result, message, parameter1, parameter2) = receive(&loader.thread);
-            if fp::precision() != FP_PRECISION_53 {
-                fp::set_precision(FP_PRECISION_53);
-            }
-            if fp::rounding() != 0 {
-                fp::round_to_nearest();
-            }
+            fp::round_to_nearest();
             if result == 0 {
                 if state().queueing {
                     queue_message(dispatch, message, parameter1, parameter2);

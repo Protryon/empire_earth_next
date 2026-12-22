@@ -21,7 +21,7 @@ use ee_render::renderer::terrain_state::TerrainRender;
 use ee_sim::terrain::TerrainField;
 use ee_sim::world::map_fields::EeMapColoredRectangle;
 
-use super::rast::{frame_viewport, rast, scene_in};
+use super::rast::{frame_viewport, scene_in};
 use super::render_object::apply_lighting;
 use super::ro_lists::Layer;
 use super::ro_raster::raster_table as raster;
@@ -76,7 +76,7 @@ pub fn ui_scene_starting(g: &mut System, camera: &ee_render::camera::GameCamera)
         right: zero.right,
         bottom: zero.bottom,
     };
-    rast().clear_z_on(&mut g.gx(), 0.0, &rectangle);
+    g.clear_depth(&rectangle, 0.0);
     if !RU_UNIT_PANEL_ACTIVE.load(Ordering::Relaxed) {
         return;
     }
@@ -84,7 +84,7 @@ pub fn ui_scene_starting(g: &mut System, camera: &ee_render::camera::GameCamera)
     rectangle.top = height * GU_PANEL_TOP;
     rectangle.right = width * GU_UNIT_PANEL_RIGHT;
     rectangle.bottom = zero.bottom;
-    rast().clear_z_on(&mut g.gx(), 0.0, &rectangle);
+    g.clear_depth(&rectangle, 0.0);
 }
 
 // ---- EEROWater

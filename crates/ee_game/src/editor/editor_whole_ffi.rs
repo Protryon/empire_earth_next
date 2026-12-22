@@ -228,7 +228,11 @@ impl ActionHost for Host<'_> {
         })
     }
     fn random_map(&mut self, plan: &RandomMapPlan, world: &mut World) -> [f32; 3] {
-        let players: Vec<usize> = plan.players.iter().map(|&slot| player_at(&world.shared, slot)).collect();
+        let players: Vec<_> = plan
+            .players
+            .iter()
+            .map(|&slot| ee_sim::ids::PlayerHandle::from_raw(player_at(&world.shared, slot)))
+            .collect();
         let (seed, catalog) = {
             let interface = crate::gamecpp::records::user_interface();
             (interface.seed(), interface.generators.clone())
@@ -249,13 +253,11 @@ impl ActionHost for Host<'_> {
     fn add_pending(&mut self, slot: usize, world: &mut World) {
         use ee_sim::units::player_units::{pending_unit, EditorPending};
         let player = player_at(&world.shared, slot);
-        if player == 0 {
-            return;
-        }
+        let Some(handle) = ee_sim::ids::PlayerHandle::from_raw(player) else { return };
         // Queuing a unit can add units to the list.
         let mut index = 0;
-        while pending_unit(world, player as u64, index).is_some() {
-            EditorPending { player: player as u64, index }.queue_in(world);
+        while pending_unit(world, handle, index).is_some() {
+            EditorPending { player: handle, index }.queue_in(world);
             index += 1;
         }
     }
@@ -270,7 +272,10 @@ impl ActionHost for Host<'_> {
         ee_sim::units::uu_ffi::plan_wall_in(
             owner,
             (wall.start.into(), wall.end.into()),
-            (ee_sim::ids::UnitClassHandle::from_raw(class), player as u64),
+            (
+                ee_sim::ids::UnitClassHandle::from_raw(class),
+                ee_sim::ids::PlayerHandle::from_raw(player).expect("a player with a technology tree"),
+            ),
             WallPlacement::Complete(&mut |unit, world| {
                 ee_sim::units::cu_body::game::set_built(owner, unit, true, false, world);
             }),

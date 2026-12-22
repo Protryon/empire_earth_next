@@ -56,7 +56,10 @@ fn install(
         let saved = SavedUnitId::new(raw);
         let owner = saved.player().ok_or("invalid native off-map owner")?;
         let key = world.units().id_by_saved(saved).ok_or("missing native off-map unit")?;
-        let member = player_unit_in(world, world.player_handle(owner), raw).ok_or("missing native off-map member")?;
+        let member = world
+            .player_key(owner)
+            .and_then(|owner| player_unit_in(world, owner, raw))
+            .ok_or("missing native off-map member")?;
         if member.rts.mPlayer != Some(owner) || world.units().handle_of(key) != Some(member.as_handle()) {
             return Err("inconsistent native off-map member");
         }
@@ -158,7 +161,7 @@ mod tests {
             player.saved.mSharedLOS = id != other;
             player.lists = Some(Box::default());
             world.set_player(id, player);
-            world.player_handle(id) as usize
+            world.player_key(id).unwrap()
         });
         player_diplomacy::restore_shared_sight(&mut world, &seats);
         let mut map = Box::new(Map::new(1.));

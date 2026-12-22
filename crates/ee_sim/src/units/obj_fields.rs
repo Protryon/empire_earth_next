@@ -221,8 +221,11 @@ pub(super) struct GhostView<'w> {
 impl GhostView<'_> {
     pub(super) fn snapshot(self) -> GhostSnapshot {
         let class = self.class.unwrap_or_default();
-        let upgrade =
-            super::player_upgrades::at(self.world, self.ghost.fields.mPlayer.raw() as u64, class.kind as u32 as usize);
+        let upgrade = super::player_upgrades::at(
+            self.world,
+            crate::ids::PlayerHandle::from_raw(self.ghost.fields.mPlayer.raw()),
+            class.kind as u32 as usize,
+        );
         GhostSnapshot { upgrade, fields: self.ghost.fields, transformation: self.ghost.transformation, class }
     }
 }
@@ -363,7 +366,7 @@ mod tests {
         player.objects.upgrades = vec![0, 41];
         let owner = w.register_unplaced_player(player);
         let mut ghost = GhostObj::default();
-        ghost.fields.mPlayer = HumanPlayerHandle::from_raw(owner as usize);
+        ghost.fields.mPlayer = HumanPlayerHandle::from_raw(owner.raw());
         ghost.fields.mUnitClass = Some(slot);
         let id = w.register_ghost(ghost).to_raw();
         let first = GhostKey::Handle(id).snapshot_in(&w).unwrap();

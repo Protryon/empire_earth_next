@@ -177,7 +177,7 @@ struct GpuMesh {
 /// What a pipeline holds: the target's format, the blending, the depth test and write, the culling.
 type PipelineKey = (wgpu::TextureFormat, Blend, Option<Compare>, bool, u32);
 
-/// GE's `kBlend*` as wgpu's factor (`dx7::state::blend_value`'s order).
+/// GE's `kBlend*` as wgpu's factor.
 fn blend_factor(ge: u32) -> wgpu::BlendFactor {
     use wgpu::BlendFactor as F;
     match ge {
@@ -220,7 +220,7 @@ pub fn compare_function(c: Compare) -> wgpu::CompareFunction {
     }
 }
 
-/// GE's culling as the faces wgpu culls (the classic's winding: GX's counter-clockwise front, clockwise culling
+/// GE's culling as the faces wgpu culls (the classic's winding: counter-clockwise front, clockwise culling
 /// the back).
 pub fn cull_face(culling: u32) -> Option<wgpu::Face> {
     match culling {

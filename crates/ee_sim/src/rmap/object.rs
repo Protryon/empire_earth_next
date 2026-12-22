@@ -19,6 +19,7 @@ use ee_base::plat_core::utf8;
 use ee_base::math::types::Ge2DPoint;
 use ee_base::random::URandom;
 
+use crate::ids::{PlayerHandle, UnitHandle};
 use crate::rmap::game::{
     grid_size, rings, EeRmapGameClass, EeRmapGameForest, EeRmapGameLists, EeRmapGamePlayer, EeRmapGameRadii,
     EeRmapGameRegion, EeRmapGameState, EeRmapGameTerrain, EeRmapGameTerrainInfo, EeRmapGameTile, EeRmapGameUnitName,
@@ -274,8 +275,8 @@ pub trait MapGame {
     fn paint_terrain(&self, tile: [i32; 2], texture: i32, sim_world: &mut crate::World);
     fn terrain(&self, texture: i32) -> Option<EeRmapGameTerrainInfo>;
     fn terrain_unit_class(&self, texture: i32, index: u32) -> i32;
-    fn max_starting_citizens(&self, player: usize, sim_world: &crate::World) -> i32;
-    fn enemies(&self, player: usize, other: usize, sim_world: &crate::World) -> bool;
+    fn max_starting_citizens(&self, player: Option<PlayerHandle>, sim_world: &crate::World) -> i32;
+    fn enemies(&self, player: Option<PlayerHandle>, other: Option<PlayerHandle>, sim_world: &crate::World) -> bool;
     /// Supply the same bytes for repeated requests during a map generation.
     fn script(&self, name: &[u8]) -> Option<Vec<u8>>;
 }
@@ -284,20 +285,20 @@ pub trait MapGame {
 pub struct World<'a> {
     pub owner: &'a dyn crate::world::game_hooks::GameWorld,
     pub game: &'a dyn MapGame,
-    pub players: &'a [usize],
+    pub players: &'a [Option<PlayerHandle>],
     /// the `EEMap*` (for the unit utilities' handles)
     pub map: usize,
 }
 
 impl World<'_> {
-    fn complete_building(&self, unit: usize, sim_world: &mut crate::World) {
+    fn complete_building(&self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
         #[cfg(not(test))]
-        crate::units::cu_body::game::complete_building(self.owner, unit as u64, false, sim_world);
+        crate::units::cu_body::game::complete_building(self.owner, UnitHandle::opt_u64(unit), false, sim_world);
         #[cfg(test)]
-        unreachable!("no live buildings in map tests: {unit}");
+        unreachable!("no live buildings in map tests: {unit:?}");
     }
 
-    fn player(&self, index: u32) -> usize {
+    fn player(&self, index: u32) -> Option<PlayerHandle> {
         self.players[index as usize]
     }
 }
@@ -502,7 +503,7 @@ impl GameHost for PassHost<'_> {
             sim_world,
         );
         let complex = u.complex;
-        if complex != 0 {
+        if complex.is_some() {
             self.world.complete_building(complex, sim_world);
             // SetBuilt marks every part paid after completion callbacks,
             // including units already built when they were placed.
@@ -546,9 +547,9 @@ impl GameHost for PassHost<'_> {
             world.complete_building(unit.complex, sim_world);
             line.placed.push([x, y]);
             // Completion can reshape the tile, so sample its slope afterwards.
-            shape_wall(world.owner, unit.complex as u64, world.map as u64, ([x, y], corner), sim_world);
+            shape_wall(world.owner, unit.complex, world.map as u64, ([x, y], corner), sim_world);
         }
-        make_wall_junctions(world.owner, &line.existing, &line.placed, player as u64, world.map as u64, sim_world);
+        make_wall_junctions(world.owner, &line.existing, &line.placed, player, world.map as u64, sim_world);
     }
 }
 
@@ -584,7 +585,7 @@ impl Site {
 fn create_unit(
     world: World,
     class: PlacementClass,
-    player: usize,
+    player: Option<PlayerHandle>,
     site: Site,
     heading: f32,
     sim_world: &mut crate::World,
@@ -602,7 +603,7 @@ fn create_unit(
     let unit = uc_create::place_pending_unit(
         &mut game,
         selected,
-        player as u64,
+        PlayerHandle::opt_u64(player),
         point,
         tile,
         world.map as u64,
@@ -617,7 +618,7 @@ fn create_unit(
 fn create_unit(
     _: World,
     class: PlacementClass,
-    _: usize,
+    _: Option<PlayerHandle>,
     _: Site,
     _: f32,
     _sim_world: &mut crate::World,
@@ -658,7 +659,7 @@ struct WallLine {
     tiles: Vec<Tile>,
     corners: Vec<i32>,
     next: usize,
-    existing: Vec<u64>,
+    existing: Vec<UnitHandle>,
     placed: Vec<Tile>,
 }
 
@@ -667,7 +668,7 @@ impl WallLine {
         &mut self,
         world: &crate::World,
         installed: &crate::world::Map,
-        player: usize,
+        player: Option<PlayerHandle>,
         class: u32,
     ) -> Option<(Tile, i32, ClassProfile)> {
         let map = installed.as_handle();
@@ -683,12 +684,8 @@ impl WallLine {
             self.next += 1;
             let Some((terrain, occupied)) = views::wall_site(world, installed, x.into(), y.into()) else { continue };
             if let Some(u) = occupied {
-                if u.player == player
-                    && u.ai_kind == AI_KIND_FORTIFICATION
-                    && u.complex != 0
-                    && u.animation != ANIMATION_WALL_BUILDING
-                {
-                    self.existing.push(u.complex as u64);
+                if u.player == player && u.ai_kind == AI_KIND_FORTIFICATION && u.animation != ANIMATION_WALL_BUILDING {
+                    self.existing.extend(u.complex);
                 }
             } else if terrain != TERRAIN_DEEP_WATER && terrain != TERRAIN_SHALLOW_WATER {
                 let profile = crate::units::rec::ClassRef::at(class as usize)
@@ -704,41 +701,44 @@ impl WallLine {
 /// Junctions and wall shaping, including the note 76 capture, run after the map borrow.
 #[cfg(not(test))]
 mod walls {
+    use crate::ids::{PlayerHandle, UnitHandle};
     use crate::units::uu;
     use crate::units::uu_host::Session;
     use crate::units::uu_tiles::Tile;
 
     pub fn make_wall_junctions(
         owner: &dyn crate::world::game_hooks::GameWorld,
-        units: &[u64],
+        units: &[UnitHandle],
         placed: &[Tile],
-        player: u64,
+        player: Option<PlayerHandle>,
         map: u64,
         sim_world: &mut crate::World,
     ) {
-        uu::make_wall_junctions(&mut Session(owner), units, placed, player, map, sim_world)
+        let units: Vec<u64> = units.iter().map(|unit| unit.raw_u64()).collect();
+        uu::make_wall_junctions(&mut Session(owner), &units, placed, PlayerHandle::opt_u64(player), map, sim_world)
     }
     pub fn shape_wall(
         owner: &dyn crate::world::game_hooks::GameWorld,
-        complex: u64,
+        complex: Option<UnitHandle>,
         map: u64,
         piece: (Tile, i32),
         sim_world: &mut crate::World,
     ) {
-        crate::units::uu_ffi::shape_wall_in(owner, complex, map, piece, sim_world);
+        crate::units::uu_ffi::shape_wall_in(owner, UnitHandle::opt_u64(complex), map, piece, sim_world);
     }
 }
 
 /// The tests run no C++.
 #[cfg(test)]
 mod walls {
+    use crate::ids::{PlayerHandle, UnitHandle};
     use crate::units::uu_tiles::Tile;
 
     pub fn make_wall_junctions(
         _: &dyn crate::world::game_hooks::GameWorld,
-        _: &[u64],
+        _: &[UnitHandle],
         _: &[Tile],
-        _: u64,
+        _: Option<PlayerHandle>,
         _: u64,
         _sim_world: &mut crate::World,
     ) {
@@ -746,7 +746,7 @@ mod walls {
     }
     pub fn shape_wall(
         _: &dyn crate::world::game_hooks::GameWorld,
-        _: u64,
+        _: Option<UnitHandle>,
         _: u64,
         _: (Tile, i32),
         _sim_world: &mut crate::World,
@@ -1328,11 +1328,16 @@ mod tests {
         fn terrain_unit_class(&self, _texture: i32, _index: u32) -> i32 {
             unreachable!()
         }
-        fn max_starting_citizens(&self, _player: usize, _sim_world: &crate::World) -> i32 {
+        fn max_starting_citizens(&self, _player: Option<PlayerHandle>, _sim_world: &crate::World) -> i32 {
             unreachable!()
         }
-        fn enemies(&self, player: usize, other: usize, _sim_world: &crate::World) -> bool {
-            assert_eq!((player, other), (41, 52));
+        fn enemies(
+            &self,
+            player: Option<PlayerHandle>,
+            other: Option<PlayerHandle>,
+            _sim_world: &crate::World,
+        ) -> bool {
+            assert_eq!([player, other], [41, 52].map(PlayerHandle::from_raw));
             self.hostile
         }
         fn script(&self, _: &[u8]) -> Option<Vec<u8>> {
@@ -1346,7 +1351,7 @@ mod tests {
         let allied = World {
             owner: &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())),
             game: &TestGame { hostile: false },
-            players: &[0, 41, 52],
+            players: &[0, 41, 52].map(PlayerHandle::from_raw),
             map: 0,
         };
         let hostile = World { game: &TestGame { hostile: true }, ..allied };
@@ -1470,11 +1475,11 @@ mod tests {
         let class = crate::ids::ClassId::new(1);
         let original = world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
         let (tile, corner, profile) =
-            line.next_piece(&world, world.map_by_handle(handle as u64).unwrap(), 0, 1).unwrap();
+            line.next_piece(&world, world.map_by_handle(handle as u64).unwrap(), None, 1).unwrap();
         assert_eq!((tile, corner, profile.handle), ([1, 1], 0, Some(original)));
         assert_eq!(line.tiles, [[1, 1], [2, 1]]);
         world.map_mut().unwrap().tile_mut(2, 1).unwrap().add_unit_raw(913);
-        assert!(line.next_piece(&world, world.map().unwrap(), 0, 1).is_none());
+        assert!(line.next_piece(&world, world.map().unwrap(), None, 1).is_none());
         assert!(line.existing.is_empty());
     }
 

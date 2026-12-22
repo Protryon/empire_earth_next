@@ -222,7 +222,7 @@ impl Loader {
                     drop(row);
                     release_retired(&graphics);
                     // Each line is a graphic that the preloader should have asked for.
-                    ee_render::gx::ffi::log_line(&format!(
+                    ee_render::renderer::system::log_line(&format!(
                         "graphic media: {name} loaded at its first drawing in {} ms",
                         start.elapsed().as_millis()
                     ));
