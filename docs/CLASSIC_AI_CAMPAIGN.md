@@ -20,6 +20,11 @@ repair and replacements. The [16-map comparison](CLASSIC_WORKFORCE.md#sixteen-lo
 tracks age progression, actual orders, casualties, army strength
 and the loss on 514. On [the High rematch](CLASSIC_WORKFORCE.md#starting-from-pre)
 the new rule reached Dark by 110:46.
+[Restoring trimmed requests](CLASSIC_WORKFORCE.md#ten-more-maps-and-the-full-comparison)
+helped the first three towns. Across the ten verification
+maps it improved food deliveries and left the army smaller
+in six games. The default keeps the original batch limit
+and waits for paid training to finish before a fresh batch.
 
 The [supply trace](CLASSIC_SUPPLY.md) compares the resource plan
 with actual jobs and shows which fields and mines were available.

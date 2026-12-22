@@ -89,7 +89,7 @@ The [overlay recipes](../tools/classic_ai/pilots/recovery/overlays.txt)
 give the variant, its parent or `-`, and the steps in order.
 `module@revision` reads the committed file. `+` applies the
 patch for this variant and `+name` reuses another variant's patch.
-All 213 reconstructions matched the original script
+All 222 reconstructions matched the original script
 bytes. The tested seat inherits unchanged files from its control.
 The `game` saves use the 16-module template. The added module in
 the incumbent is inert, with no calls in its army or economy code.
@@ -2768,4 +2768,207 @@ do
     python3 -I "$recipes/defense_window.py" "${contacts[@]}" > "$guns/$table.csv" || exit 1
     cmp "docs/classic_income_$table.csv" "$guns/$table.csv" || exit 1
 done
+```
+
+## Reopening jobs during a training batch
+
+Use the `jobplan` controls from [the hiring tests](#hiring-against-current-jobs).
+Both variants change only `units.lua`. They differ in whether
+they can restore a request when the only remaining citizens
+in the batch have already been paid for. Start from Pre to
+include short alarms during the opening. The extra three games
+also check a save at minute 110. Only `jobrefill` continues
+to the ten remaining Low maps.
+
+For that policy, `--audit-refills` checks games with identical
+ticks for matching commands by both seats. It allows changes
+in the tested seat's unpaid queue records and up to ten
+citizens' food in the needs ledger. The first manager to ask
+for the job count can change, so those reports are compared
+separately with timestamps intact. Recheck the formula in
+both cases. The [queue fixture](../tools/classic_ai/pilots/recovery/reopen_tests.lua)
+takes the pilot `units.lua` path and policy name, one of
+`jobplan`, `jobreopen` and `jobrefill`.
+
+```bash
+lua tools/classic_ai/workforce_tests.lua || exit 1
+for tag in jobplan jobreopen jobrefill
+do
+    lua "$recipes/reopen_tests.lua" "$moves/$tag/classic_lua/units.lua" "$tag" || exit 1
+done
+python3 -I "$recipes/granary_pairs_tests.py" || exit 1
+open_jobs() {
+    local tag=$1 series=$2 seed dir run at=""
+    local out="$labor/${tag}_$series"
+    local pairs=() games=() checks=()
+    shift 2
+    if [[ $tag == jobrefill ]]; then checks+=(--audit-refills); fi
+    if [[ $series == high ]]; then
+        dir="$labor/whole-$tag"
+        cp -R "$labor/whole-jobplan" "$dir" || return 1
+        cp "$moves/$tag/classic_lua/units.lua" "$dir/" || return 1
+        run="$labor/rematch/$tag"
+        python3 -I "$runner/local_duel.py" "$run" --exe "$simLiving" --seed 1323416794 --seconds 7200 \
+            --incumbent "$danger/old" --candidate "$dir" --candidate-seat 2 --resources high \
+            --opponent-civ "Byzantine Rome" --local-player-limits || return 1
+        pairs+=(--pair "$labor/rematch/jobplan" "$run")
+        games+=(--game "$tag" "$run")
+    else
+        dir="$labor/$tag-seat"
+        if [[ $series == low ]]; then
+            cp -R "$labor/jobplan-seat" "$dir" || return 1
+            cp "$moves/$tag/classic_lua/units.lua" "$dir/" || return 1
+        elif [[ $series == extra ]]; then
+            at=6600000
+        fi
+        for seed in "$@"
+        do
+            low_start "$tag" "$seed" "$labor" "$at" || return 1
+            pairs+=(--pair "$labor/jobplan/$seed" "$labor/$tag/$seed")
+            games+=(--game "$tag" "$labor/$tag/$seed")
+        done
+    fi
+    python3 -I "$recipes/granary_pairs.py" --balances "${checks[@]}" --label "$tag" --module units.lua "${pairs[@]}" \
+        --positions "$out.csv" --sites "$out-sites.csv" || return 1
+    python3 -I "$recipes/labor.py" --check-jobs "${games[@]}" > "${out}_labor.csv" || return 1
+    cmp "docs/classic_workforce_${tag}_$series.csv" "$out.csv" || return 1
+    cmp "docs/classic_workforce_${tag}_${series}_labor.csv" "${out}_labor.csv"
+}
+for tag in jobreopen jobrefill
+do
+    open_jobs "$tag" high || exit 1
+    open_jobs "$tag" low 506 514 517 || exit 1
+done
+open_jobs jobreopen extra 508 511 518 || exit 1
+open_jobs jobrefill extra 508 511 518 || exit 1
+open_jobs jobrefill held 504 505 507 509 510 512 513 515 516 519 || exit 1
+cmp "$labor/jobreopen/508/ticks" "$labor/jobrefill/508/ticks" || exit 1
+cmp "$labor/jobreopen/511/ticks" "$labor/jobplan/511/ticks" || exit 1
+cmp "$labor/jobrefill/511/ticks" "$labor/jobplan/511/ticks" || exit 1
+cmp "$labor/jobrefill/518/ticks" "$labor/jobplan/518/ticks" || exit 1
+for seed in 504 507 516
+do
+    cmp "$labor/jobrefill/$seed/ticks" "$labor/jobplan/$seed/ticks" || exit 1
+done
+```
+
+Match the final sample in each pair for the citizen counts.
+The full-game `_labor` tables above include every order
+through the actual ending in the changed seat.
+
+```bash
+out="$labor/refill_orders.csv"
+count=0
+while IFS=, read -r seed cutoff
+do
+    python3 -I "$recipes/labor.py" --check-jobs --game control "$labor/jobplan/$seed" \
+        --game jobrefill "$labor/jobrefill/$seed" --until-ms "$cutoff" > "$out.$seed" || exit 1
+    if [[ $count == 0 ]]; then head -1 "$out.$seed" > "$out" || exit 1; fi
+    tail -n +2 "$out.$seed" >> "$out" || exit 1
+    count=$((count+1))
+done < <(awk -F, '$2=="jobrefill" {print $1 "," $5}' "$labor"/jobrefill_{low,extra,held}.csv | sort -n)
+[[ $count == 16 ]] || exit 1
+cmp docs/classic_workforce_refill_orders.csv "$out" || exit 1
+```
+
+## Training centers and woodcutters under attack
+
+Use the same `jobplan` games. Four new saves need an
+additional run of the control. Require an exact match to the
+original tick stream before using the verified continuation.
+The High and 511 games already have the required saves.
+
+```bash
+cp -R "$labor/jobplan-seat" "$labor/jobcut-seat" || exit 1
+for seed in 504 506 514 518
+do
+    low_start jobcut "$seed" "$labor" 6600000 || exit 1
+    cmp "$labor/jobcut/$seed/ticks" "$labor/jobplan/$seed/ticks" || exit 1
+done
+d="$labor/woodchecks"
+work_site() {
+    local tag=$1 n=$2 src="$labor/jobcut/$2" at=6600000 seat=$((1 + $2 % 2))
+    local opponent="$danger/whole-livecash" base="$labor/jobplan-seat"
+    if [[ $n == 511 ]]; then src="$labor/jobplan/511"; fi
+    if [[ $n == 1323416794 ]]; then
+        src="$labor/rematch/jobplan"
+        at=4860000
+        seat=2
+        opponent="$danger/old"
+        base="$labor/whole-jobplan"
+    fi
+    python3 -I "$runner/local_trial.py" "$d/$tag/$n" --exe "$simLiving" --source "$src" \
+        --incumbent "$opponent" --control "$base" --candidate-seat "$seat" --at-ms "$at" \
+        --candidate "$moves/$tag/classic_lua" || return 1
+    if [[ $tag == woodsurvey || $tag == exitwatch ]]; then
+        cmp "$src/resume-$at/ticks" "$d/$tag/$n/ticks" || return 1
+    fi
+}
+for seed in 504 506 511 514 518 1323416794
+do
+    work_site exitwatch "$seed" || exit 1
+    if [[ $seed == 504 || $seed == 506 ]]; then
+        work_site timbercrew "$seed" || exit 1
+        work_site timberjobs "$seed" || exit 1
+    fi
+    if [[ $seed != 514 && $seed != 518 ]]; then
+        work_site woodsurvey "$seed" || exit 1
+        work_site timberpost "$seed" || exit 1
+    fi
+    if [[ $seed != 511 && $seed != 1323416794 ]]; then
+        work_site exitpost "$seed" || exit 1
+        work_site exitpair "$seed" || exit 1
+    fi
+done
+rg 'forest.options first=317 .* k=6 ' "$d/woodsurvey/506/game.log" | tail -2
+```
+
+Measure all worker orders, including restored orders after
+research, in `labor.py`. In `arrivals.py` separate those
+restorations, check the building and time of every ordinary
+purchase, and follow the new sightings to the last common
+sample. The sighting count can differ from the order count
+when a queue is already paid at the save or still running at
+the end.
+
+```bash
+score_sites() {
+    local table=$1 suffix
+    shift
+    python3 -I tools/classic_ai/territory_rows.py --deposits --withdrawals --metal --fishing --supply \
+        "$@" > "$labor/$table.csv" || return 1
+    python3 -I "$recipes/labor.py" --check-jobs "$@" > "$labor/${table}_labor.csv" || return 1
+    python3 -I "$recipes/defense_window.py" "$@" > "$labor/${table}_defense.csv" || return 1
+    for suffix in "" _labor _defense
+    do
+        cmp "docs/classic_workforce_${table}$suffix.csv" "$labor/${table}$suffix.csv" || return 1
+    done
+}
+trials=()
+for seed in 504 506
+do
+    for tag in timbercrew timberjobs timberpost exitpost
+    do
+        trials+=(--trial "$tag" "$d/$tag/$seed")
+    done
+done
+score_sites worksites "${trials[@]}" --trial timberpost "$d/timberpost/511" \
+    --trial exitpost "$d/exitpost/514" --trial exitpost "$d/exitpost/518" \
+    --trial timberpost "$d/timberpost/1323416794" || exit 1
+pairs=(--watch "$d/exitwatch/511" --watch "$d/exitwatch/1323416794")
+for seed in 504 506 514 518
+do
+    pairs+=(--pair "$d/exitwatch/$seed" "$d/exitpost/$seed")
+done
+python3 -I "$recipes/arrivals.py" "${pairs[@]}" > "$labor/arrivals.csv" || exit 1
+cmp docs/classic_workforce_arrivals.csv "$labor/arrivals.csv" || exit 1
+for seed in 504 506 518
+do
+    cmp "$d/exitpost/$seed/ticks" "$d/exitpair/$seed/ticks" || exit 1
+done
+score_sites exitpair --trial exitpair "$d/exitpair/514" || exit 1
+python3 -I "$recipes/arrivals.py" --label exitpair --pair "$d/exitwatch/514" "$d/exitpair/514" \
+    > "$labor/pair_arrivals.csv" || exit 1
+cmp docs/classic_workforce_pair_arrivals.csv "$labor/pair_arrivals.csv" || exit 1
+python3 -I "$recipes/arrivals_tests.py" || exit 1
 ```
