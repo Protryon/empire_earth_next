@@ -485,3 +485,6 @@ thinacre - econ@1bf0016232 +
 satedacre - econ@1bf0016232 +
 slowacre - econ@1bf0016232 +
 nearacre - econ@1bf0016232 +
+lightguard quickbar +
+lastguard quickbar +
+savepriests - units@1bf0016232 +

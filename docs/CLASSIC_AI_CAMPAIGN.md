@@ -40,6 +40,12 @@ soldiers from the reserve. It saved 37 land citizens across
 four early windows, then lost a town in the longer follow-up.
 Both spending rules remain experimental.
 
+The [same test with more maps](CLASSIC_COPPER_GAPS.md#who-paid-for-the-reserve)
+found a player with no army trying to pay for 13 Spearmen.
+Holding the iron for Bronze cost 59 extra combat deaths.
+In the 745 case the temple alone accounted for 1,075 gold.
+We are checking what these units do once trained.
+
 ## Warships and army composition
 
 The [naval records](CLASSIC_FLEET_REQUESTS.md) distinguish a
