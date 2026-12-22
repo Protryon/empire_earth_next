@@ -28,11 +28,7 @@ pub fn ee_screens_ui_pause_graphics() {
 pub fn ee_screens_ui_update_interface(
     owner: &'static crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::SharedWorld,
-    sim_world: &mut ee_sim::World,
+    world: &mut crate::sim_world::ReleasedWorld<'_>,
 ) {
-    ui_calls::update_interface(
-        &mut Ffi,
-        |_, sim_world| crate::commands::runtime::process(owner, session, sim_world),
-        sim_world,
-    );
+    ui_calls::update_interface(&mut Ffi, |_, world| crate::commands::runtime::process(owner, session, world), world);
 }

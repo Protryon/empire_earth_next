@@ -758,7 +758,6 @@ impl SessionHost for CommandContext<'_> {
     }
 
     fn begin_migration(&mut self) {
-        self.action_owner().physics().run_owed_ticks();
         session_objs::with_current_client(|client| client.mIsMigrating = true);
     }
     fn has_left_game(&mut self) -> bool {
