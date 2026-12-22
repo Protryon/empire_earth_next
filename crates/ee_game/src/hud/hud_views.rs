@@ -179,12 +179,12 @@ pub(crate) fn hot_key_group(index: u32, sim_world: &ee_sim::World) -> usize {
     current(t).map_or(0, |player| player.hot_key_group_handle(index as usize) as usize)
 }
 
-pub(crate) fn computer_player(index: u32, sim_world: &ee_sim::World) -> Option<u64> {
+pub(crate) fn computer_player(index: u32, sim_world: &ee_sim::World) -> Option<ee_sim::ids::PlayerHandle> {
     let t = &WorldScope::borrowed(sim_world, None);
     {
         let player =
             PlayerView::from_world_handle(sim_world, ScreenWorld::new(t).hud()?.player_handle(index as usize)?)?;
-        player.has_computer_player().then(|| player.computer_player_handle())
+        player.computer_player_key()
     }
 }
 

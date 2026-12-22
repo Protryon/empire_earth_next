@@ -5,6 +5,7 @@
 //! Loaded centres keep their handles. Restore resolves saved IDs and
 //! retains the surviving units in the same world as the placement record.
 
+use crate::ids::PlayerHandle;
 use ee_base::random::float_to_long;
 
 use super::file::{SaveFile, OK};
@@ -50,7 +51,8 @@ pub fn adopt_drop_site<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) -> b
     let radius = h.layout().drop_off_distance;
     let area = radius.wrapping_mul(radius);
     let i = h.unit(unit);
-    if main_unit(h, c) != 0 || i.player != h.player_handle() || i.drop_site == 0 || i.unit_type == CP_TYPE_GRANARY {
+    if main_unit(h, c) != 0 || i.player != Some(h.player_handle()) || i.drop_site == 0 || i.unit_type == CP_TYPE_GRANARY
+    {
         return false;
     }
     let ids = h.center_units(c);
@@ -594,7 +596,7 @@ pub(super) fn save(f: &mut SaveFile, record: &super::lists::CpCenter) -> i32 {
 /// Restore each centre in order. Loading overwrites old IDs without
 /// releasing them. Members follow the published player buckets, but
 /// the main building's reference follows the live, shadow-aware registry.
-pub(super) fn restore_all(world: &mut crate::World, player: u64, version: (u32, u32)) -> i32 {
+pub(super) fn restore_all(world: &mut crate::World, player: PlayerHandle, version: (u32, u32)) -> i32 {
     use super::{lists, place_capture, Selection};
     use crate::units::{ffi::UnitLookup, player_units::UnitQuery};
     let owner = world.player_by_handle(player).expect("registered player");

@@ -150,7 +150,9 @@ impl Seat {
             cp.fields.mLists = Some(Box::default());
             cp.fields.mPopulationCap = ai.population_cap;
             cp.fields.mNextPopulationTime = ai.next_population_time;
-            cp.objects.placement = Some(Arc::new(EeCpPlacementObj::new(handle)));
+            cp.objects.placement = Some(Arc::new(EeCpPlacementObj::new(
+                crate::ids::PlayerHandle::from_u64(handle).expect("registered player"),
+            )));
         } else {
             player.kind.mKind = Kind::Human;
             player.objects.mHumanPlayer = HumanPlayerHandle::from_raw(handle as usize);

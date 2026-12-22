@@ -117,6 +117,7 @@ pub enum SaveFeature {
     TechAllowed,
     TileTypes,
     GhostScale,
+    PlayerRules,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -188,6 +189,160 @@ pub enum Pending {
     RegionOrder(Vec<(u32, Vec<u32>)>),
     /// each player's unit ids in order
     PlayerUnitOrder(Vec<Vec<u32>>),
+    /// each player's rules, after the load's own passes gave it those of its civilization
+    PlayerRules(Vec<PlayerRules>),
+}
+
+/// The players a save lists. A headerless world can have gaps: its list goes through the last installed player.
+fn player_slots(world: &crate::World) -> usize {
+    crate::world::WorldView::from_world(world).map_or_else(
+        || world.players().last().map_or(0, |(slot, _)| slot.index() + 1),
+        |view| view.num_players() as usize,
+    )
+}
+
+/// The player a save's list has at `slot`.
+pub(crate) fn player_at(world: &crate::World, slot: usize) -> Option<crate::ids::PlayerId> {
+    let id = match crate::world::WorldView::from_world(world) {
+        Some(view) if slot < view.num_players() as usize => {
+            view.player(slot).and_then(|p| world.player_id_of_addr(p.handle() as usize))
+        }
+        Some(_) => None,
+        None => crate::ids::PlayerId::from_index(slot),
+    };
+    id.filter(|&id| world.player(id).is_some())
+}
+
+/// The rules of a player that a scenario trigger or a cheat can change, and what it may research.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PlayerRules {
+    pub population_bonus: i32,
+    pub gatherer_limit: i32,
+    pub instant_build: bool,
+    pub technologies: Vec<TechnologyState>,
+}
+
+/// The state of a technology or an epoch that the load's replay of the research does not give back: an epoch that is
+/// paid for stays locked, and the technologies of an epoch wait until it begins.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TechnologyState {
+    pub id: i32,
+    pub allowed: bool,
+    pub available: bool,
+    pub prerequisites: u8,
+}
+
+impl TechnologyState {
+    fn capture(world: &crate::World, tree: crate::ids::TechTreeId) -> Vec<Self> {
+        let tech = world.tech();
+        let state = |id| {
+            let fields = tech.fields(tech.tree_get(tree, id)?);
+            Some(Self {
+                id,
+                allowed: fields.mIsAllowed,
+                available: fields.mIsAvailable,
+                prerequisites: fields.mPrerequisiteFlags,
+            })
+        };
+        tech.tree_ids(tree).filter_map(state).collect()
+    }
+
+    fn flags(self) -> u32 {
+        u32::from(self.allowed) | u32::from(self.available) << 1 | u32::from(self.prerequisites) << 2
+    }
+
+    fn from_saved(id: i32, flags: u32) -> Self {
+        Self { id, allowed: flags & 1 != 0, available: flags & 2 != 0, prerequisites: (flags >> 2) as u8 }
+    }
+
+    fn restore(self, world: &mut crate::World, tree: crate::ids::TechTreeId) {
+        let Some(node) = world.tech().tree_get(tree, self.id) else { return };
+        let fields = world.tech_mut().fields_mut(node);
+        fields.mIsAllowed = self.allowed;
+        fields.mIsAvailable = self.available;
+        fields.mPrerequisiteFlags = self.prerequisites;
+    }
+}
+
+impl PlayerRules {
+    fn capture(world: &crate::World) -> Vec<Self> {
+        (0..player_slots(world))
+            .map(|slot| {
+                player_at(world, slot).and_then(|id| world.player(id)).map_or_else(Self::default, |p| Self {
+                    population_bonus: p.fields.mShareBonus,
+                    gatherer_limit: p.fields.mMiningLimit,
+                    instant_build: p.fields.mInstantBuild,
+                    technologies: p
+                        .objects
+                        .mTechnologies
+                        .map_or_else(Vec::new, |tree| TechnologyState::capture(world, tree)),
+                })
+            })
+            .collect()
+    }
+
+    fn save<F: SaveIo + ?Sized>(rows: &[Self], file: &mut F) -> i32 {
+        let mut result = file.write_ulong(rows.len() as u32);
+        for row in rows {
+            if result == OK {
+                result = file.write_long(row.population_bonus);
+            }
+            if result == OK {
+                result = file.write_long(row.gatherer_limit);
+            }
+            if result == OK {
+                result = file.write_bool(row.instant_build);
+            }
+            if result == OK {
+                result = file.write_ulong(row.technologies.len() as u32);
+            }
+            for technology in &row.technologies {
+                if result == OK {
+                    result = file.write_long(technology.id);
+                }
+                if result == OK {
+                    result = file.write_ulong(technology.flags());
+                }
+            }
+        }
+        result
+    }
+
+    pub(super) fn load<F: SaveIo + ?Sized>(file: &mut F) -> Result<Vec<Self>, i32> {
+        let mut rows = Vec::new();
+        for _ in 0..read_word(file)? {
+            let mut row = Self::default();
+            for status in [
+                file.read_long(&mut row.population_bonus),
+                file.read_long(&mut row.gatherer_limit),
+                file.read_bool(&mut row.instant_build),
+            ] {
+                if status != OK {
+                    return Err(status);
+                }
+            }
+            for _ in 0..read_word(file)? {
+                let id = read_word(file)? as i32;
+                row.technologies.push(TechnologyState::from_saved(id, read_word(file)?));
+            }
+            rows.push(row);
+        }
+        Ok(rows)
+    }
+
+    fn restore(rows: &[Self], world: &mut crate::World) {
+        for (slot, row) in rows.iter().enumerate() {
+            let Some(player) = player_at(world, slot).and_then(|id| world.player_mut(id)) else { continue };
+            let fields = &mut player.fields;
+            fields.mShareBonus = row.population_bonus;
+            fields.mMiningLimit = row.gatherer_limit;
+            fields.mInstantBuild = row.instant_build;
+            let Some(tree) = player.objects.mTechnologies else { continue };
+            for technology in &row.technologies {
+                technology.restore(world, tree);
+            }
+        }
+    }
 }
 
 /// The loaded ghosts' records and the units made from them, until the first tick.
@@ -279,14 +434,9 @@ impl OrderSection {
                 SavedOrder::Regions(crate::combat::regions::regions_order_in(world, regions))
             }
             Self::Players => {
-                // A headerless world can have gaps. Encode an empty list at
-                // every vacant index through the last installed player.
-                let count = crate::world::WorldView::from_world(world).map_or_else(
-                    || world.players().last().map_or(0, |(slot, _)| slot.index() + 1),
-                    |view| view.num_players() as usize,
-                );
+                // A vacant index gets an empty list.
                 SavedOrder::Players(
-                    (0..count).map(|index| super::player_roster::unit_ids(world, index as u32)).collect(),
+                    (0..player_slots(world)).map(|index| super::player_roster::unit_ids(world, index as u32)).collect(),
                 )
             }
         }
@@ -679,6 +829,12 @@ pub fn load_live<H: WorldHost + ?Sized>(h: &mut H, sim_world: &mut crate::World)
     if h.has(SaveFeature::TechAllowed) && h.load_part(WorldPart::TechAllowed, false, sim_world) != OK {
         return;
     }
+    if h.has(SaveFeature::PlayerRules) {
+        match PlayerRules::load(h) {
+            Ok(rows) => h.after_load(Pending::PlayerRules(rows), sim_world),
+            Err(_) => return,
+        }
+    }
     if h.has(SaveFeature::TileTypes) {
         h.load_part(WorldPart::TileTypes, false, sim_world);
     }
@@ -993,6 +1149,9 @@ pub fn save_live<H: WorldHost + ?Sized>(h: &mut H, sim_world: &mut crate::World)
     if h.has(SaveFeature::TechAllowed) {
         h.save_part(WorldPart::TechAllowed, sim_world);
     }
+    if h.has(SaveFeature::PlayerRules) {
+        PlayerRules::save(&PlayerRules::capture(sim_world), h);
+    }
     if h.has(SaveFeature::TileTypes) {
         h.save_part(WorldPart::TileTypes, sim_world);
     }
@@ -1273,6 +1432,7 @@ impl Pending {
                             "EEPWorldHelper: {other} map regions hold other units than the saved ones: their order is the load's");
                 }
             }
+            Self::PlayerRules(rows) => PlayerRules::restore(&rows, world),
             Self::PlayerUnitOrder(orders) => {
                 let count = crate::world::WorldView::from_world(world)
                     .map_or(crate::ids::PlayerId::MAX_SLOTS, |view| view.num_players() as usize);
@@ -1476,6 +1636,23 @@ pub(super) fn request_ghost(world: &mut crate::World, id: u32) -> GhostRequest {
         Some(init) => init.begin(world),
         None => GhostRequest::Ready(GhostHandle::default()),
     }
+}
+
+/// The dead unit that a saved cast still holds (0: the save has no record of it). A cast is repaired in a world that
+/// does not run yet, so a new unit has no action to end.
+pub(crate) fn cast_ghost(world: &mut crate::World, id: u32) -> u64 {
+    match request_ghost(world, id) {
+        GhostRequest::Ready(ghost) => ghost.unit,
+        GhostRequest::Create(init) => {
+            let unit = super::eu_more::publish_complex(world);
+            init.apply(world, unit).unit
+        }
+    }
+}
+
+/// Whether the save has a record of a dead unit with this id.
+pub(crate) fn has_ghost_record(world: &crate::World, id: u32) -> bool {
+    world.world_save_ghosts.records.iter().any(|ghost| ghost.id == id)
 }
 
 /// A live bucket entry wins if it satisfies the requested object kind.

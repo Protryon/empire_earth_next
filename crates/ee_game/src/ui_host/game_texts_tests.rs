@@ -182,7 +182,6 @@ fn the_rest() {
     assert_eq!(f.calls(), "pdcs_name_reset()\npdcs_upgrades_clear()\npdcs_load(\"civ\")");
     assert_eq!(load_civilization(&mut f, b"civ", sim_world), Ok(()));
     let mut f = Fake::default();
-    f.answer("ll_check_load", &[1]);
     assert_eq!(open_lobby_header(&mut f, 4, b"a\0b", sim_world), 3);
     assert!(f
         .calls()

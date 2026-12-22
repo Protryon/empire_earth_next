@@ -19,7 +19,7 @@ fn node_load_and_unload_balance_both_class_references_without_a_sink() {
         let fields = &mut tech.data_mut(data).unwrap().fields;
         fields.mMakesUnit = true;
         fields.mUnitClass = 1;
-        (world.player_handle(id) as usize, node, key)
+        (world.player_key(id), node, key)
     });
     for (load, count) in [(true, 1), (true, 2), (false, 1), (false, 0)] {
         let media = store.inspect(|world| NodeMedia::read(world.tech(), node));

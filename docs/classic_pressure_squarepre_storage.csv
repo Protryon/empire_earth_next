@@ -1,0 +1,7 @@
+seed,seat,policy,through_ms,starts,enemy,other,one_hp,deleted,matched,under_second,gold_delivered,searches,failed_tile_chosen,no_site,repeats,worst_tile,worst_count,new_stores,new_gold
+671,2,control,5580017,22,0,8,8,8,8,0,6201,0,0,0,3,"53,62",2,6,5916
+671,2,square,5580017,15,0,0,0,0,0,0,6715,0,0,0,0,,0,6,6259
+673,2,control,5280026,13,2,3,3,2,3,1,5080,0,0,0,2,"57,21",3,2,2610
+673,2,square,5280026,13,0,0,0,0,0,0,5330,0,0,0,0,,0,3,3050
+674,1,control,6180056,36,1,22,22,15,22,7,8118,0,0,0,12,"59,27",6,7,5861
+674,1,square,6180056,15,0,0,0,0,0,0,8136,0,0,0,0,,0,5,6639

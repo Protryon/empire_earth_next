@@ -27,7 +27,7 @@ struct CostSource {
     unit_class: i32,
     product: Option<i32>,
     wonder_epoch: Option<i32>,
-    owner: u64,
+    owner: Option<crate::ids::PlayerHandle>,
     player_index: i32,
     current_epoch: i32,
     epochs_advanced: Option<u32>,
@@ -44,7 +44,7 @@ impl CostSource {
             unit_class,
             product: d.fields.mMakesUnit.then_some(d.fields.mUnitClass),
             wonder_epoch: (d.fields.mKind == 4 && n.fields.mEpoch != 0).then_some(n.fields.mEpoch),
-            owner: tree.mPlayer.raw() as u64,
+            owner: crate::ids::PlayerHandle::from_raw(tree.mPlayer.raw()),
             player_index: tree.mPlayerIndex,
             current_epoch: tree.mCurrentEpoch,
             epochs_advanced: n.is_epoch().then(|| tree.mCurrentEpoch.wrapping_sub(tree.mStartEpoch) as u32),
@@ -80,13 +80,10 @@ impl CostSource {
         if let Some(product) = self.product {
             input.makes_unit = true;
             let roster = view.as_ref().map(|v| *v.rts().get());
-            let owner = if self.owner != 0 {
-                self.owner
-            } else if let Some(roster) = &roster {
-                roster.mPlayers.get(self.player_index as usize).copied().unwrap_or_default() as u64
-            } else {
-                crate::ids::PlayerId::from_index(self.player_index as usize).map_or(0, |id| world.player_handle(id))
-            };
+            let owner = self.owner.or_else(|| match &roster {
+                Some(roster) => crate::ids::PlayerHandle::from_raw(*roster.mPlayers.get(self.player_index as usize)?),
+                None => world.player_key(crate::ids::PlayerId::from_index(self.player_index as usize)?),
+            });
             let player = world.player_by_handle(owner);
             let stats = player.and_then(|p| p.objects.upgrades.get(product as usize)).copied().unwrap_or(0);
             if let Some(epoch) = self.wonder_epoch {
@@ -108,10 +105,12 @@ impl CostSource {
                 input.cost_scale = world.upgrade(stats).map_or(0.0, |s| s.fields.mCostScale);
             }
             let in_roster = match &roster {
-                Some(roster) => {
-                    roster.mPlayers.iter().take(roster.mNumPlayers as usize).any(|&slot| slot as u64 == owner)
-                }
-                None => owner != 0 && world.players().any(|(_, p)| p.as_handle() == owner),
+                Some(roster) => roster
+                    .mPlayers
+                    .iter()
+                    .take(roster.mNumPlayers as usize)
+                    .any(|&slot| crate::ids::PlayerHandle::from_raw(slot) == owner),
+                None => world.players().any(|(_, p)| Some(p.handle()) == owner),
             };
             input.jit = player.is_some_and(|p| p.fields.mJITManufacturing)
                 && in_roster
@@ -245,7 +244,7 @@ mod tests {
             unit_class: 2,
             product: Some(1),
             wonder_epoch: None,
-            owner: 0,
+            owner: None,
             player_index: 1,
             current_epoch: 0,
             epochs_advanced: None,
@@ -298,7 +297,7 @@ mod tests {
             unit_class: 2,
             product: None,
             wonder_epoch: None,
-            owner: 0,
+            owner: None,
             player_index: 0,
             current_epoch: 2,
             epochs_advanced: Some(1),

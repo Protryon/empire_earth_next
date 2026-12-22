@@ -12,7 +12,7 @@ use ee_base::fs::spec::TempSpec;
 use ee_base::fs::{FileHandle, FsFile, FsWrite};
 use ee_base::input::bindings::CachedBinding;
 use ee_base::input::hotkey::{HotKeyEvent, ScanCode};
-use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
+use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
 use ee_base::ustring::until_nul;
 use ee_net::net::ffi_protocol::{pr_get, pr_send_single};
 use ee_sim::units::player_civ::EeGameCivFields;
@@ -26,7 +26,9 @@ use crate::hud::main_form_ffi;
 use crate::menu::form_managers::with_sci;
 use crate::preload_media;
 use crate::ui_host::fs_direct;
-use crate::ui_host::game_cpp::{EeScreensShimLongOut, EeScreensShimOut, EeScreensShimText, EeScreensShimULongOut};
+use crate::ui_host::game_cpp::{
+    EditorKey, EeScreensShimLongOut, EeScreensShimOut, EeScreensShimText, EeScreensShimULongOut,
+};
 use crate::ui_host::scratch::WideSlot as S;
 use crate::ui_host::str_direct;
 use ee_base::fs::ResultCode as _;
@@ -89,40 +91,27 @@ pub(crate) fn cem_save(sim_world: &mut ee_sim::World) -> u32 {
     crate::campaign::with_error(err, |error| crate::campaign::campaign_save(editor_campaign(), error, sim_world)) as u32
 }
 
-/// `EEScratch<FSPath*[2]>(kScratchCampaignEditorPaths)[0]->FindFile(CEC.GetCampaignName() + gCampaignExtension, kScratchCampaignEditorSpec)`.
-pub(crate) fn cem_find_campaign() -> i64 {
+/// The editor's campaign file in the campaigns' folder; the caller deletes it.
+pub(crate) fn cem_find_campaign() -> ee_base::fs::Result<FileHandle> {
     let mut joined = Vec::new();
     es_direct::cem_name(EeScreensShimOut::of(&mut joined));
     joined.extend_from_slice(gobj::gCampaignExtension);
-    let status = slots::with_campaign_path(0, |path| match path.find_owned(&joined) {
-        Ok(found) => {
-            slots::CAMPAIGN_EDITOR_SPEC.set(found.into_handle());
-            0
-        }
-        Err(error) => error.code(),
-    });
-    i64::from(status)
+    slots::with_campaign_path(0, |path| path.find_owned(&joined)).map(|found| found.into_handle())
 }
 
-/// `archive->FindFile("Scenarios\\" + gU52A280 + EEShimText(text) + gScenarioExtension, kScratchCampaignEditorFile)`.
+/// The scenario `text` in the campaign's archive; the caller deletes it.
 pub(crate) fn cem_archive_find(
     archive: crate::menu::file_archive::ArchiveKey,
     text: EeScreensShimText,
-) -> ee_base::fs::Result<()> {
+) -> ee_base::fs::Result<FileHandle> {
     let mut joined = Vec::from(&b"Scenarios\\"[..]);
     joined.extend_from_slice(gobj::gU52A280);
     joined.extend_from_slice(until_nul(text.bytes()));
     joined.extend_from_slice(gobj::gScenarioExtension);
     crate::menu::file_archive::with(archive, |a| {
         let (found, status) = archive_find_file(a, &joined).ok_or(ee_base::fs::Error::NotFound)?;
-        slots::CAMPAIGN_EDITOR_FILE.set(found.into_handle());
-        status
+        status.map(|()| found.into_handle())
     })
-}
-
-/// `delete EEScratch<FSMemoryFile*>(kScratchCampaignEditorFile)`.
-pub(crate) fn cem_file_delete() {
-    fs_direct::spec_delete(slots::CAMPAIGN_EDITOR_FILE.take());
 }
 
 // ---- sounds (EEScreens.cpp)
@@ -307,30 +296,17 @@ pub(crate) fn tp_save_action(name: EeScreensShimText, description: EeScreensShim
     crate::menu::question_answers_ffi::SAVE.set(PendingSave::Action(action));
 }
 
-static MF_TILES: std::sync::Mutex<Vec<[i32; 2]>> = std::sync::Mutex::new(Vec::new());
-
-pub(crate) fn mf_tiles_clear() {
-    MF_TILES.lock().unwrap_or_else(|e| e.into_inner()).clear();
-}
-
-pub(crate) fn mf_tiles_add() {
-    let tile = geometry::WALL_TILE.get();
-    MF_TILES.lock().unwrap_or_else(|e| e.into_inner()).push(tile);
-}
-
-pub(crate) fn mf_preview_wall_call(rec: &FormCallHead, sim_world: &mut ee_sim::World) {
+pub(crate) fn mf_preview_wall_call(rec: &FormCallHead, tiles: &[[i32; 2]], sim_world: &mut ee_sim::World) {
     let (Some(owner), Some(session)) = (rec.owner, rec.session.as_deref()) else { return };
     let wall = rec.o.mWall.as_ref().expect("active wall placement").snapshot();
-    let tiles = MF_TILES.lock().unwrap_or_else(|e| e.into_inner());
-    preview_wall_rust(owner, session, &tiles, wall.technology as i32, wall.player as i32, sim_world);
+    preview_wall_rust(owner, session, tiles, wall.technology as i32, wall.player as i32, sim_world);
 }
 
-pub(crate) fn mf_preview_wall_form(rec: &FormCallHead, sim_world: &mut ee_sim::World) {
+pub(crate) fn mf_preview_wall_form(rec: &FormCallHead, tiles: &[[i32; 2]], sim_world: &mut ee_sim::World) {
     let (Some(owner), Some(session)) = (rec.owner, rec.session.as_deref()) else { return };
     let form = rec.o.mForm;
     let Some(wall) = crate::hud::main_form_fields::wall(form).map(|p| p.snapshot()) else { return };
-    let tiles = MF_TILES.lock().unwrap_or_else(|e| e.into_inner());
-    preview_wall_rust(owner, session, &tiles, wall.technology as i32, wall.player as i32, sim_world);
+    preview_wall_rust(owner, session, tiles, wall.technology as i32, wall.player as i32, sim_world);
 }
 
 fn copy_intro_media(media: [Vec<u8>; 7]) {
@@ -428,19 +404,12 @@ pub(crate) fn selected_group_take_formation(
     set_player_formation_in(es_direct::current_player(sim_world) as u64, FormationOrder::Menu(formation), sim_world);
 }
 
-// ---- lobby options scratch (`kScratchLobbyCopy`, `kScratchLLOptions`, `kScratchLLCurrent`)
-
-type OptionsSlot = std::sync::OnceLock<usize>;
-static LOBBY_OPTIONS: OptionsSlot = OptionsSlot::new();
-static CURRENT_OPTIONS: OptionsSlot = OptionsSlot::new();
+// ---- lobby options scratch (`kScratchLobbyCopy`)
 
 fn new_options(sim_world: &ee_sim::World) -> usize {
     let key = gobj::new_options();
     options::init(sim_world.tech().epoch_count(), key);
     key
-}
-fn options_slot(slot: &OptionsSlot, sim_world: &ee_sim::World) -> usize {
-    *slot.get_or_init(|| new_options(sim_world))
 }
 pub(crate) fn lobby_copy_new(sim_world: &ee_sim::World) {
     let p = new_options(sim_world);
@@ -473,64 +442,32 @@ pub(crate) fn lobby_header_options(header: usize) -> usize {
     super::fs_direct::with_header(header, |h| h.options())
 }
 
-/// The save game file into `slot` (left as it was when the file is not found).
-fn open_into(file: EeScreensShimText, directory: EeScreensShimText, slot: &slots::FileSlot) -> ee_base::fs::Result<()> {
-    slot.set(find_save_game_file(file.bytes(), directory.bytes())?);
+/// The save game file as the lobby's loaded file (left as it was when the file is not found).
+pub(crate) fn ll_open_lobby(file: EeScreensShimText, directory: EeScreensShimText) -> ee_base::fs::Result<()> {
+    slots::LOBBY_FILE.set(find_save_game_file(file.bytes(), directory.bytes())?);
     Ok(())
 }
 
-pub(crate) fn ll_open_lobby(file: EeScreensShimText, directory: EeScreensShimText) -> ee_base::fs::Result<()> {
-    open_into(file, directory, &slots::LOBBY_FILE)
+/// The save game file the start checks; the caller deletes it.
+pub(crate) fn ll_open_check(file: EeScreensShimText, directory: EeScreensShimText) -> ee_base::fs::Result<FileHandle> {
+    find_save_game_file(file.bytes(), directory.bytes())
 }
 
-pub(crate) fn ll_open_check(file: EeScreensShimText, directory: EeScreensShimText) -> ee_base::fs::Result<()> {
-    open_into(file, directory, &slots::LL_CHECK)
-}
-
-pub(crate) fn ll_options_from_header(header: usize, sim_world: &ee_sim::World) {
-    options::assign(
-        r::user_interface().owner,
-        options_slot(&LOBBY_OPTIONS, sim_world),
-        super::fs_direct::with_header(header, |h| h.options()),
-        sim_world,
-    );
-}
-
-fn header_max_players(header: usize) -> i32 {
-    super::fs_direct::with_header(header, |h| h.read(|f| f.mNumPlayers)).wrapping_sub(1) as i32
-}
-
-pub(crate) fn ll_check_start(header: usize, sim_world: &ee_sim::World) -> bool {
-    persist_save::check_saved_options(
-        persist_save::Roster::read(options_slot(&LOBBY_OPTIONS, sim_world)),
-        persist_save::Roster::read(r::lobby_options_ptr(&sim_world.shared)),
-        true,
-        header_max_players(header),
-    )
-}
-
-pub(crate) fn ll_current_from_game(sim_world: &ee_sim::World) {
-    options::assign(
-        r::user_interface().owner,
-        options_slot(&CURRENT_OPTIONS, sim_world),
-        r::lobby_options_ptr(&sim_world.shared),
-        sim_world,
-    );
-}
-
-pub(crate) fn ll_current_load_type(load_type: u32, sim_world: &ee_sim::World) {
-    crate::gamecpp::records::edit_options(options_slot(&CURRENT_OPTIONS, sim_world) as usize, |r| {
-        r.mLoadType = load_type
-    });
-}
-
-pub(crate) fn ll_check_load(header: usize, sim_world: &ee_sim::World) -> bool {
-    persist_save::check_saved_options(
-        persist_save::Roster::read(options_slot(&LOBBY_OPTIONS, sim_world)),
-        persist_save::Roster::read(options_slot(&CURRENT_OPTIONS, sim_world)),
-        false,
-        header_max_players(header),
-    )
+/// What keeps a save's players from the lobby's: against the lobby options with `load_type`, or as they are for the
+/// start's check.
+pub(crate) fn ll_problems(header: usize, load_type: Option<u32>, lines: &mut Vec<Vec<u8>>, sim_world: &ee_sim::World) {
+    let (options, players) = super::fs_direct::with_header(header, |h| (h.options(), h.read(|f| f.mNumPlayers)));
+    let mut current = persist_save::Roster::read(r::lobby_options_ptr(&sim_world.shared));
+    if let Some(load_type) = load_type {
+        current.set_load_type(load_type);
+    }
+    let count = players.wrapping_sub(1) as i32;
+    lines.extend(persist_save::saved_options_problems(
+        persist_save::Roster::read(options),
+        current,
+        load_type.is_none(),
+        count,
+    ));
 }
 
 // ---- display, screens calls, mouse entities, PDCS, debug sound, texts, editor start
@@ -720,17 +657,17 @@ pub(crate) fn remove_cargo(shell: usize, sim_world: &mut ee_sim::World) {
     }
 }
 
-// A placement edit copies the transform in, changes its orientation, then writes it back.
-// Keep the zero initial matrix and release the lock before calling into the simulation.
-static PLACEMENT: std::sync::Mutex<GeTransformation> = std::sync::Mutex::new(GeTransformation { m: [[0.0; 4]; 4] });
-
-pub(crate) fn sh_tr_orient(angle: f32) {
-    PLACEMENT.lock().unwrap_or_else(|e| e.into_inner()).set_orientation(
-        ee_base::math::transform::RotationOrder::Ypr,
-        angle,
-        0.0,
-        0.0,
-    );
+/// Turns a placed unit to `angle` where it stands.
+pub(crate) fn sh_turn_unit(
+    unit: usize,
+    angle: f32,
+    sim_world: &mut ee_sim::World,
+    world_cell: &crate::sim_world::WorldCell,
+) {
+    let mut placement = r::complex_location_in(unit, sim_world);
+    placement.set_orientation(ee_base::math::transform::RotationOrder::Ypr, angle, 0.0, 0.0);
+    let cx = r::complex_of(unit, sim_world);
+    ee_sim::units::u12a_small::game::set_transformation_of(world_cell, cx as u64, &placement.m, true, sim_world);
 }
 
 pub(crate) fn sh_editor_selected_count() -> u32 {
@@ -741,39 +678,29 @@ pub(crate) fn sh_editor_selected(index: u32, sim_world: &ee_sim::World) -> usize
     crate::editor::editor_form_ffi::selected_unit(index, sim_world)
 }
 
-pub(crate) fn sh_tr_from_unit(unit: usize, sim_world: &ee_sim::World) {
-    let loc = r::complex_location_in(unit, sim_world);
-    *PLACEMENT.lock().unwrap_or_else(|e| e.into_inner()) = loc;
+/// The key's binding; a key that is not found reads as released.
+fn sh_key(key: EditorKey) -> CachedBinding {
+    use ee_base::lle_enums::KeyCode;
+    let code = match key {
+        EditorKey::TurnLeft => KeyCode::Comma,
+        EditorKey::TurnRight => KeyCode::Period,
+        EditorKey::Level => KeyCode::Space,
+    };
+    let binding = CachedBinding::empty();
+    let _ = binding.bind_key(ScanCode(code as u32));
+    binding
 }
 
-pub(crate) fn sh_tr_to_unit(unit: usize, sim_world: &mut ee_sim::World, world_cell: &crate::sim_world::WorldCell) {
-    let cx = r::complex_of(unit, sim_world);
-    let m = PLACEMENT.lock().unwrap_or_else(|e| e.into_inner()).m;
-    ee_sim::units::u12a_small::game::set_transformation_of(world_cell, cx as u64, &m, true, sim_world);
+pub(crate) fn sh_key_just_pressed(key: EditorKey) -> bool {
+    sh_key(key).test(HotKeyEvent::JustPressed)
 }
 
-const SH_KEYS: [u32; 3] = [
-    ee_base::lle_enums::KeyCode::Comma as u32,
-    ee_base::lle_enums::KeyCode::Period as u32,
-    ee_base::lle_enums::KeyCode::Space as u32,
-];
-
-static SH_KEY: CachedBinding = CachedBinding::empty();
-
-pub(crate) fn sh_key_load(which: u32) -> i64 {
-    SH_KEY.bind_key(ScanCode(SH_KEYS[which as usize])).map_or_else(|e| i64::from(e.code()), |()| 0)
+pub(crate) fn sh_key_just_unpressed(key: EditorKey) -> bool {
+    sh_key(key).test(HotKeyEvent::JustUnpressed)
 }
 
-pub(crate) fn sh_key_just_pressed() -> bool {
-    SH_KEY.test(HotKeyEvent::JustPressed)
-}
-
-pub(crate) fn sh_key_just_unpressed() -> bool {
-    SH_KEY.test(HotKeyEvent::JustUnpressed)
-}
-
-pub(crate) fn sh_key_value() -> i64 {
-    i64::from(SH_KEY.value())
+pub(crate) fn sh_key_down(key: EditorKey) -> bool {
+    sh_key(key).value() > 0
 }
 
 pub(crate) fn sh_screen_line(x: f32, y: f32) {
@@ -1228,14 +1155,13 @@ pub(crate) fn mff_write_bool(mut file: FileHandle, value: bool) -> i64 {
 }
 
 pub(crate) fn mf_find_gate_wall(
+    tile: [i32; 2],
     direction: EeScreensShimLongOut,
     sim_world: &ee_sim::World,
     world_cell: &crate::sim_world::WorldCell,
 ) -> bool {
     use ee_sim::units::ucb_gate::{self, game::OwnedGate};
-    let Some(dir) =
-        ucb_gate::find_gate_wall(&mut OwnedGate(world_cell), geometry::WALL_TILE.get(), sim_world).filter(|d| *d >= 0)
-    else {
+    let Some(dir) = ucb_gate::find_gate_wall(&mut OwnedGate(world_cell), tile, sim_world).filter(|d| *d >= 0) else {
         return false;
     };
     *direction.0 = dir as i32;
@@ -1908,46 +1834,25 @@ pub(crate) fn open_save_game_file(
     Ok(())
 }
 
-// Staged names and the editor's media report are distinct.
-// No list lock may span file I/O or a callback to the simulation.
-type NameList = std::sync::Mutex<Vec<Vec<u8>>>;
-static EDITOR_SCENARIOS: NameList = NameList::new(Vec::new());
-static EDITOR_LINES: NameList = NameList::new(Vec::new());
-
-pub(crate) fn cem_scenarios_clear() {
-    EDITOR_SCENARIOS.lock().unwrap().clear();
-}
-pub(crate) fn cem_scenarios_add(text: EeScreensShimText) {
-    crate::campaign::list_push(&mut EDITOR_SCENARIOS.lock().unwrap(), text.bytes());
-}
-pub(crate) fn cem_set_scenarios() {
-    let names = EDITOR_SCENARIOS.lock().unwrap().clone();
+pub(crate) fn cem_set_scenarios(lines: &[Vec<u8>]) {
+    let mut names = Vec::with_capacity(lines.len());
+    for name in lines {
+        crate::campaign::list_push(&mut names, name);
+    }
     crate::campaign::replace_editor_scenarios(&names);
 }
-pub(crate) fn cem_lines_clear() {
-    EDITOR_LINES.lock().unwrap().clear();
-}
-pub(crate) fn cem_list(sim_world: &mut ee_sim::World) -> u32 {
+/// Appends to `lines`, even if a later file fails.
+pub(crate) fn cem_list(lines: &mut Vec<Vec<u8>>, sim_world: &mut ee_sim::World) -> u32 {
     let err = str_direct::scratch(S::kScratchCampaignEditorKept);
-    // ListScenarioFiles appends, deduplicating against previous entries even if a later file fails.
-    let mut lines = std::mem::take(&mut *EDITOR_LINES.lock().unwrap());
-    let result = crate::campaign::with_error(err, |error| {
-        crate::campaign::list_scenario_files(editor_campaign(), &mut lines, error, false, false, sim_world)
-    });
-    *EDITOR_LINES.lock().unwrap() = lines;
-    result as u32
+    crate::campaign::with_error(err, |error| {
+        crate::campaign::list_scenario_files(editor_campaign(), lines, error, false, false, sim_world)
+    }) as u32
 }
 pub(crate) fn cem_scenario_count() -> u32 {
     crate::campaign::scenario_count(editor_campaign()) as u32
 }
 pub(crate) fn cem_scenario(index: u32, out: EeScreensShimOut) {
     out.0.extend_from_slice(&crate::campaign::scenario_at(editor_campaign(), index as usize));
-}
-pub(crate) fn cem_line_count() -> u32 {
-    EDITOR_LINES.lock().unwrap().len() as u32
-}
-pub(crate) fn cem_line(index: u32, out: EeScreensShimOut) {
-    out.0.extend_from_slice(&EDITOR_LINES.lock().unwrap()[index as usize]);
 }
 
 /// Names as a text gives them: each ended by a 0 byte.

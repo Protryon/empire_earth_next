@@ -436,7 +436,7 @@ fn cast_holds_the_caster_before_media_and_samples_the_live_target_afterwards() {
     let start = admission.pending.expect("warp starts in simulation");
     assert!(w.take_outputs().is_none());
     let media = start.begin(&mut w).unwrap();
-    assert_eq!((media.head.links.mClass, media.player), (17, Some(w.player_handle(seat))));
+    assert_eq!((media.head.links.mClass, media.player), (17, Some(w.player_key(seat))));
     assert_eq!((w.units().holders(caster), w.units().holders(target)), (Some(2), Some(1)));
     let unit = w.units_mut().get_mut(target).unwrap();
     unit.rts.mTileX = 5;
@@ -507,7 +507,7 @@ fn sound_unload_selects_caster_before_the_consumer_can_transfer_it() {
     let first = PlayerId::new(1).unwrap();
     world.set_player(first, Box::new(Player::new()));
     world.set_player(PlayerId::new(2).unwrap(), Box::new(Player::new()));
-    let player = world.player_handle(first);
+    let player = world.player_key(first).unwrap();
     let (caster, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     world.units_mut().get_mut(caster).unwrap().rts.mPlayer = Some(first);
     let sample = Arc::new(SoundRecord::new(Default::default()));
@@ -516,13 +516,13 @@ fn sound_unload_selects_caster_before_the_consumer_can_transfer_it() {
     let class = ClassSnapshot { kind: kind::HURRICANE, unit_class: 4, sounds: [7, 0], ..Default::default() };
     (&owner as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| class.unload_assets(&owner, handle, sim_world));
-    assert_ne!(owner.store.inspect(|world| media_player(world, handle)), player);
+    assert_ne!(owner.store.inspect(|world| media_player(world, handle)), Some(player));
     assert_eq!(
         owner.events.into_inner().unwrap(),
         [
             Output::SoundMedia { handle: 7, load: false },
-            Output::UpgradeMedia(UpgradeRequest::slot(player, 4, Request::Unload)),
-            Output::UpgradeMedia(UpgradeRequest::slot(player, 4, Request::UnloadButtons))
+            Output::UpgradeMedia(UpgradeRequest::slot(player.raw_u64(), 4, Request::Unload)),
+            Output::UpgradeMedia(UpgradeRequest::slot(player.raw_u64(), 4, Request::UnloadButtons))
         ]
     );
 }
@@ -1926,7 +1926,7 @@ fn a_loaded_storm_names_no_target_and_a_loaded_cast_at_a_unit_does() {
         let mut head = Box::new(CalamityHead::empty());
         head.fields.mHasTargetUnit = true;
         head.fields.mTargetUnitID = 0x0100_0001;
-        let media = CastMedia { target: TargetBinding::Saved, class: &class, player: Some(0), head };
+        let media = CastMedia { target: TargetBinding::Saved, class: &class, player: Some(None), head };
         let cast = media.bind_target(&mut w);
         assert!(!cast.missing_link);
         let head = w.active_casts.head(cast.handle);
@@ -1936,4 +1936,58 @@ fn a_loaded_storm_names_no_target_and_a_loaded_cast_at_a_unit_does() {
             (true, if named { 0x0100_0001 } else { u32::MAX })
         );
     }
+}
+
+/// A storm goes on after its caster has died, so a load must not end it.
+#[test]
+fn a_loaded_cast_keeps_its_dead_caster_from_the_saves_ghosts() {
+    use crate::ids::{ClassId, PlayerId};
+    use crate::tech::calamity_update::kind;
+    use crate::units::world_save::{install_ghost_records, take_ghost_references, EeUnitsWorldGhost};
+    use crate::world::{view_tests::FakeWorld, Player, UnitClass, UnitClassUpgrade};
+    let mut world = crate::World::new();
+    let seat = PlayerId::new(1).unwrap();
+    let mut player = Box::new(Player::new());
+    player.rts.mPlayerID = 1;
+    let mut unit_class = UnitClass::new();
+    unit_class.fields.mUnitType = 3;
+    unit_class.fields.mIsComplex = 1;
+    world.unit_classes_mut().insert(ClassId::new(3), unit_class);
+    player.objects.upgrades.resize(4, 0);
+    player.objects.upgrades[3] = world.register_upgrade(UnitClassUpgrade::new(Some(ClassId::new(3))));
+    let mut header = FakeWorld::default();
+    header.rts.mNumPlayers = 2;
+    header.rts.mPlayers[1] = world.name_player(&mut player) as usize;
+    world.set_player(seat, player);
+    header.publish_in(&mut world);
+    let class = ClassSnapshot { kind: kind::CONSCRIPTION, handle: 27, ..Default::default() };
+    world.calamity_classes.replace_classes(vec![Some(class)]);
+    let saved = || {
+        let mut head = CalamityHead::empty();
+        head.links.mClass = 27;
+        head.fields.mOriginatingUnitID = 0x0100_0008;
+        vec![Some(head)]
+    };
+    let owner = CountEdits(std::sync::Mutex::new((crate::World::new(), 0)));
+    // Without a record of the unit the cast is dropped, as in saves from before.
+    assert!(RepairedCasts::repair(&owner, saved(), &mut world).0[0].is_none());
+    let dead = EeUnitsWorldGhost {
+        id: 0x0100_0008,
+        unit_type: 3,
+        player: 1,
+        is_complex: true,
+        is_built: true,
+        hit_points: -5,
+        resource_type: u32::MAX,
+        ..Default::default()
+    };
+    install_ghost_records(&mut world, vec![dead]);
+    let repaired = RepairedCasts::repair(&owner, saved(), &mut world);
+    let caster = repaired.0[0].as_ref().expect("the cast goes on").head.links.mCasterUnit as u64;
+    let key = world.units().id_of_handle(caster).unwrap();
+    let unit = world.units().get(key).unwrap();
+    assert_eq!((unit.rts.mUnitID, unit.unit.mHitPoints, unit.rts.mIsValid), (0x0100_0008, -5, false));
+    // The load's own reference goes at the first tick, the cast's stays.
+    assert_eq!(world.units().holders(key), Some(2));
+    assert_eq!(take_ghost_references(&mut world), [caster as usize]);
 }
