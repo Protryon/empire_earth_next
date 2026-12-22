@@ -21,6 +21,7 @@ mod editor_effects_tests;
 pub mod editor_elevation;
 #[cfg(not(test))]
 mod editor_elevation_ffi;
+mod editor_elevation_file;
 pub mod editor_events;
 pub mod editor_form;
 #[cfg(not(test))]
@@ -46,19 +47,14 @@ pub mod editor_object;
 mod editor_object_ffi;
 pub(crate) mod editor_paint;
 pub mod editor_place;
+#[cfg(not(test))]
+mod editor_place_host;
 pub mod editor_players;
 #[cfg(not(test))]
 pub(crate) mod editor_players_ffi;
 pub(crate) mod editor_records;
 #[cfg(not(test))]
 pub(crate) mod editor_scenario_lists;
-pub mod editor_seax;
-#[cfg(not(test))]
-mod editor_seax_ffi;
-#[cfg(not(test))]
-mod editor_seax_more;
-#[cfg(not(test))]
-mod editor_seax_native;
 pub mod editor_selt;
 #[cfg(not(test))]
 pub(crate) mod editor_selt_direct;

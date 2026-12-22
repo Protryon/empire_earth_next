@@ -65,11 +65,12 @@ fn the_tribute_and_the_hud_sends() {
     assert_eq!((m.kind, ints(&m)), (MSG_REMOVE_TECHNOLOGY, vec![77, 5, 1, 0]));
     let m = portrait(ee_sim::ids::SavedUnitId::new(u32::MAX), Cancellation::Improvement(6));
     assert_eq!((m.kind, ints(&m)), (MSG_REMOVE_IMPROVEMENT, vec![i64::from(u32::MAX), 6]));
-    let m = status_button(EE_SCREENS_SB_SEND_EXCHANGE, 7, 0).unwrap();
+    let trade = crate::hud::status_button::Trade { resource: 3, sell: true };
+    let m = status_button(ButtonMessage::Exchange { trade, shift: false }).unwrap();
     assert_eq!((m.kind, ints(&m)), (MSG_EXCHANGE_RESOURCES, vec![1, 3, 0]));
-    assert_eq!(ints(&status_button(EE_SCREENS_SB_SEND_PATROL, 0, 0).unwrap()), vec![-1]);
-    assert!(status_button(EE_SCREENS_SB_SEND_UNLOAD, 0, 0).is_none());
-    assert!(status_button(EE_SCREENS_SB_SEND_RESEARCH, 0, 0).is_none());
+    assert_eq!(ints(&status_button(ButtonMessage::Patrol).unwrap()), vec![-1]);
+    assert!(status_button(ButtonMessage::Unload).is_none());
+    assert!(status_button(ButtonMessage::Research { five: false }).is_none());
     let io = EeScreensMainFormIo { f: [1.5, 2.5, 0.0, 0.0], n: [3, 0x1ff] };
     let m = mouse_mode(EE_SCREENS_MF_SEND_AIRPORT, 4, &io).unwrap();
     assert_eq!((m.values[0].kind, m.values[0].f), (EE_SCREENS_GA_VALUE_POINT, [1.5, 2.5]));

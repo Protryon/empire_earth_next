@@ -551,15 +551,15 @@ impl GaHost for CommandContext<'_> {
         crate::gamecpp::mrecord::action_record(kind, values)
     }
     fn editor_call(&mut self, call: GaEditorCall, sim_world: &mut ee_sim::World) -> i64 {
-        use crate::editor::{editor_actions as sea, editor_actions_ffi::Selection};
+        use crate::editor::editor_actions_ffi::Selection;
         match call {
-            GaEditorCall::Click(message) => sea::apply_click(&mut Selection(self.action_owner()), message, sim_world),
+            GaEditorCall::Click(message) => Selection(self.action_owner()).click(message, sim_world),
             GaEditorCall::ClickExecute { rotating } => {
-                return sea::click_execute(&mut Selection(self.action_owner()), rotating, sim_world) as i64
+                return Selection(self.action_owner()).click_message(rotating, sim_world) as i64
             }
             GaEditorCall::Lasso(message) => Selection(self.action_owner()).lasso(message, sim_world),
             GaEditorCall::LassoInRectangle { action, rectangle } => {
-                sea::lasso_in_rectangle(&mut Selection(self.action_owner()), action, rectangle, sim_world)
+                Selection(self.action_owner()).deselect_in(rectangle, action, sim_world)
             }
             GaEditorCall::PaintRun(paint) => paint.run(self.action_owner(), &self.action_session().camera, sim_world),
             GaEditorCall::PaintSetArea(paint, area) => return i64::from(paint.queue_area(area, sim_world)),

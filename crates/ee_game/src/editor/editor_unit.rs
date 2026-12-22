@@ -354,7 +354,7 @@ pub trait UnitHost {
         at: ee_base::math::types::Ge2DPoint,
         height: f32,
     ) -> (ee_base::math::types::Ge3DPoint, f32);
-    fn rotate_units(&mut self, action: usize, angle: f32, sim_world: &mut ee_sim::World);
+    fn rotate_units(&mut self, action: usize, angle: f32);
     fn delete_at_mouse(&mut self, sim_world: &mut ee_sim::World);
     fn unit_view(&mut self) -> ee_base::math::types::GeRectangle;
     fn selection_bounds(&mut self, rect: Option<ee_base::math::types::GeRectangle>);
@@ -757,7 +757,7 @@ impl UnitTab {
             // UpdateMouse also runs while stationary. Dispatch a rotation only
             // when the drag changes direction, including its first facing.
             if let Some(changed) = angle.filter(|&yaw| previous != Some(yaw)) {
-                h.rotate_units(self.rotate_units, changed, sim_world);
+                h.rotate_units(self.rotate_units, changed);
             } else if released && angle.is_none() {
                 h.delete_at_mouse(sim_world);
             }
@@ -1032,7 +1032,7 @@ mod tests {
             assert_eq!(height, 4.0);
             (Ge3DPoint { x: at.x, y: at.y, z: height }, 1000.)
         }
-        fn rotate_units(&mut self, action: usize, angle: f32, _: &mut ee_sim::World) {
+        fn rotate_units(&mut self, action: usize, angle: f32) {
             self.rotations.push((action, angle));
         }
         fn delete_at_mouse(&mut self, _: &mut ee_sim::World) {

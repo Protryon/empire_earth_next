@@ -4,7 +4,6 @@
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
 use crate::editor::editor_players::{CAPPED_RESOURCES, EE_SCREENS_SEPL_AI_COUNT};
-use crate::editor::editor_seax::{EE_SCREENS_SEAX_PLAYER_OBSERVER, EE_SCREENS_SEAX_PLAYER_START_EPOCH};
 use crate::sim_world::WorldCell;
 use crate::tech_tree::objects as to;
 use ee_sim::cp::fields::EeCpFields;
@@ -139,18 +138,8 @@ pub(crate) fn owner_id(handle: usize, sim_world: &ee_sim::World) -> i32 {
     .unwrap_or(0)
 }
 
-/// The actions' statement `op` of `ee_screenscpp_seax` (`p` the player).
-pub(crate) fn seax(_owner: Option<&WorldCell>, op: u32, p: usize, sim_world: &ee_sim::World) -> Option<isize> {
-    Some(match op {
-        EE_SCREENS_SEAX_PLAYER_START_EPOCH => with_player_tree(p, |t| t.mStartEpoch as i32 as isize, sim_world),
-        EE_SCREENS_SEAX_PLAYER_OBSERVER => {
-            ({
-                let world = sim_world;
-                world.player_by_handle(p as u64).map(|player| isize::from(player.rts.mObserverMode))
-            })?
-        }
-        _ => return None,
-    })
+pub(crate) fn start_epoch(player: usize, sim_world: &ee_sim::World) -> i32 {
+    with_player_tree(player, |tree| tree.mStartEpoch, sim_world) as i32
 }
 
 #[cfg(test)]
@@ -168,40 +157,17 @@ mod tests {
     }
 
     #[test]
-    fn missing_player_has_no_observer_or_ai_record() {
+    fn missing_player_has_no_ai_record() {
         let sim_world = &mut ee_sim::World::new();
-        let owner = WorldCell::isolated();
-        assert_eq!(seax(Some(&owner), EE_SCREENS_SEAX_PLAYER_OBSERVER, 0, sim_world), None);
         assert_eq!(citizens(0, sim_world), 0.);
         assert!(!ai_flag(0, 1, sim_world));
     }
 
     #[test]
-    fn observer_lookup_accepts_only_a_player_from_the_editors_world() {
+    fn a_computer_whose_ai_is_detached_is_not_linked() {
         let owner = WorldCell::isolated();
-        let other = WorldCell::isolated();
         let mut player = Box::new(Player::new_computer());
-        player.rts.mObserverMode = true;
         owner.update(Location::caller(), |w| w.name_player(&mut player));
         assert!(!linked(&player));
-        let handle = owner.update(Location::caller(), |w| w.register_unplaced_player(player)) as usize;
-        assert_eq!(
-            (&owner as &dyn ee_sim::world::game_hooks::GameWorld).update(|sim_world| seax(
-                Some(&owner),
-                EE_SCREENS_SEAX_PLAYER_OBSERVER,
-                handle,
-                sim_world
-            )),
-            Some(1)
-        );
-        assert_eq!(
-            (&other as &dyn ee_sim::world::game_hooks::GameWorld).update(|sim_world| seax(
-                Some(&other),
-                EE_SCREENS_SEAX_PLAYER_OBSERVER,
-                handle,
-                sim_world
-            )),
-            None
-        );
     }
 }
