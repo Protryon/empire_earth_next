@@ -63,25 +63,6 @@ pub const KNOWN: &[Known] = &[
         },
     },
     Known {
-        id: "gltf-declared-counts",
-        targets: &["gltf", "glb"],
-        shows: Shows::Skip(gltf_counts),
-        inputs: || {
-            let one = |from: &str, to: &str| model_with(&[(from, to)]);
-            vec![
-                one(r#""lod0Ranges":[[0,"#, r#""lod0Ranges":[[100000000,"#),
-                one(r#"{"bufferView":4,"componentType":5123,"count":3"#, r#"{"componentType":5123,"count":120000000"#),
-                one(r#""buffers":[{"byteLength":"#, r#""buffers":[{"byteLength":900000"#),
-            ]
-        },
-    },
-    Known {
-        id: "gltf-cycle-check",
-        targets: &["gltf", "glb"],
-        shows: Shows::Skip(long_chain),
-        inputs: || vec![node_chain(40_000)],
-    },
-    Known {
         id: "table-row-number",
         targets: &["db_tables"],
         shows: Shows::Skip(row_number),
@@ -131,6 +112,19 @@ pub const FIXED: &[Fixed] = &[
         target: "gltf",
         inputs: || vec![model_with(&[(r#""vertexStarts":[0]"#, r#""vertexStarts":[50000000]"#)])],
     },
+    Fixed {
+        id: "gltf-declared-counts",
+        target: "gltf",
+        inputs: || {
+            let one = |from: &str, to: &str| model_with(&[(from, to)]);
+            vec![
+                one(r#""lod0Ranges":[[0,"#, r#""lod0Ranges":[[100000000,"#),
+                one(r#"{"bufferView":4,"componentType":5123,"count":3"#, r#"{"componentType":5123,"count":120000000"#),
+                one(r#""buffers":[{"byteLength":"#, r#""buffers":[{"byteLength":900000"#),
+            ]
+        },
+    },
+    Fixed { id: "gltf-cycle-check", target: "gltf", inputs: || vec![node_chain(40_000)] },
 ];
 
 /// The open finding whose inputs must not be run, if `data` is one.
@@ -311,18 +305,4 @@ fn node_chain(count: usize) -> Vec<u8> {
     let mut nodes: String = (1..count).map(|i| format!(r#"{{"mesh":0,"children":[{i}]}},"#)).collect();
     nodes += r#"{"mesh":0}"#;
     [&text[..from], &nodes, &text[to..]].concat().into_bytes()
-}
-
-/// Enough parents for a chain of them to take seconds.
-fn long_chain(data: &[u8]) -> bool {
-    let key = br#""children""#;
-    data.len() > 10_000 * key.len() && data.windows(key.len()).filter(|w| w == key).count() > 10_000
-}
-
-/// A number in the text that is far past the elements the text can hold.
-fn gltf_counts(data: &[u8]) -> bool {
-    let number = |d: &[u8]| d.iter().fold(0u64, |n, c| n.saturating_mul(10).saturating_add(u64::from(c - b'0')));
-    // past this the reader refuses the number itself, or the arithmetic of the sizes
-    let refused = 1 << 40;
-    data.split(|b| !b.is_ascii_digit()).map(number).any(|n| (1 << 19..refused).contains(&n))
 }

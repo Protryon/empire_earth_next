@@ -35,22 +35,6 @@ panic. A large allocation that the system grants is only slow and wasteful: the 
 and refuses it. "Confirmed" means the test reproduces it. How an input gets to the parser in the real game was read
 in the code, not tried, unless it says so.
 
-### Medium: a damaged or hostile file
-
-**`gltf-declared-counts`** (`gltf`, `glb`). Confirmed, three places, files of about 1.4 KB (a mod's model).
-- `ee_models/src/import.rs`: `EE_model.lod0Ranges` allocates up to 3.2 GB with `vec!`, which ends the process when
-  refused.
-- `ee_models/src/document.rs`: an accessor without a `bufferView` is `count` zeros (`floats`, `index_values`; safety1
-  limits it to 2^28 elements), and `decode_base64` reserves the declared `byteLength` whatever the URI's length. Both
-  reserve with `try_reserve_exact`, so a refusal there is an error.
-
-**`gltf-cycle-check`** (`gltf`, `glb`). Confirmed: 40,000 nodes, each the child of the one before (1.2 MB), take 4.8 s
-in the release profile, 10,000 take 0.4 s. The time grows with the square of the depth.
-- Where: `ee_models/src/document.rs`, "no cycle through parents": it walks to the root from every node. A deep file
-  that is refused straight after this loop took 10 s, a flat one with as many nodes 2 s (a busy machine, both).
-- The limit of 64 nested models comes later, in the import, so it does not help. Fix: refuse a depth over that limit
-  here, or mark the nodes already walked.
-
 ### Low
 
 **`table-row-number`** (`db_tables`). Confirmed: a `dbterrain` row numbered 4,000,000, 283 bytes, allocates over
@@ -95,11 +79,17 @@ By lane safety1. This lane found these on `5ddfb5eebf` too; their inputs are ord
 | `gltf-index-overflow` | `gltf` | A view at offset 2^64 - 1 panicked in the dev profile |
 | `gltf-vertex-starts` | `gltf` | `EE_model.vertexStarts` made up to 2^32 slots |
 
-After the lane, in `ee_game`:
+Later, on the same branch:
 
 - `undefined-message-type` (`packet_factory`): two bytes from another machine, a type inside the engine's or the
   game's range that names no message, ended the process through `verify`. Such a message is now dropped, like a type
   outside both ranges. Inside a tick it ends the list, and the inputs before it are kept.
+- `gltf-declared-counts` (`gltf`, `glb`): a model file of 1.4 KB allocated up to 3.2 GB, in three places. `lod0Ranges`
+  that reach past the triangles there are (a gap) are ignored now, as such `vertexStarts` are; no shipped model has
+  one. An accessor holds at most 16 values for each byte of its buffer, one without a view for each byte of the file
+  and its buffers. A base64 buffer longer than its text is refused before it is allocated.
+- `gltf-cycle-check` (`gltf`, `glb`): the search for a circle of nodes walked to the root from every node, 4.8 s for a
+  chain of 40,000. It walks each node once now.
 
 By this lane, in `ee_sim`'s save readers. Their tests are beside the readers.
 

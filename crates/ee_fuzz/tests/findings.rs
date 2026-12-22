@@ -74,8 +74,6 @@ open_findings! {
     archive_offset_overflow = "archive-offset-overflow",
     civ_name_length = "civ-name-length",
     png_dimensions = "png-dimensions",
-    gltf_declared_counts = "gltf-declared-counts",
-    gltf_cycle_check = "gltf-cycle-check",
     table_row_number = "table-row-number",
     quoted_delete = "quoted-delete",
 }
@@ -100,6 +98,8 @@ fixed_findings! {
     gltf_node_depth = "gltf-node-depth",
     gltf_index_overflow = "gltf-index-overflow",
     gltf_vertex_starts = "gltf-vertex-starts",
+    gltf_declared_counts = "gltf-declared-counts",
+    gltf_cycle_check = "gltf-cycle-check",
 }
 
 /// Every open finding has its test and is in the document, and the runner recognizes its inputs.
