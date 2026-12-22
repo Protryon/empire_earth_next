@@ -504,9 +504,11 @@ pub mod game {
     pub(crate) fn update_effects(
         owner: &dyn crate::world::game_hooks::GameWorld,
         class: u64,
-        unit: u64,
+        unit: impl Into<UnitRef>,
         sim_world: &mut crate::World,
     ) {
+        let row = unit.into();
+        let unit = row.handle;
         use crate::units::uc_view::ClassEffect;
         enum Emission {
             Trail(ClassEffect),
@@ -514,7 +516,7 @@ pub mod game {
             Projectile(ucs_shots::ProjectileEffects),
         }
         // Release the arena before consulting detail settings or emitting anything.
-        let effect = (crate::units::unit_queries::UnitQueries { class, unit }).inspect_target_for(
+        let effect = (crate::units::unit_queries::UnitQueries { class, unit: row }).inspect_target_for(
             owner,
             |target| {
                 let ctx = target.dispatch()?;
@@ -550,6 +552,8 @@ pub mod game {
                     Effect::Land => hp > 0,
                     _ => hp != 0,
                 };
+                // Most units stand on dry land: skip their effect's detail check.
+                let due = due && crate::units::uc_anim::RippleStep::on_water(ctx.world, u);
                 due.then(|| Emission::Ripples(ClassEffect::new(ctx.world, ripple.raw() as u64)))
             },
             sim_world,
@@ -560,7 +564,7 @@ pub mod game {
                 crate::units::uc_anim::update_trail(&mut Game::for_owner(owner), class, unit, sim_world)
             }
             Some(Emission::Ripples(link)) if link.detailed() => {
-                crate::units::uc_anim::update_ripples(&mut Game::for_owner(owner), class, unit, sim_world)
+                crate::units::uc_anim::update_ripples(&mut Game::for_owner(owner), class, row, sim_world)
             }
             _ => {}
         }

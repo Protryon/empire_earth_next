@@ -258,7 +258,7 @@ mod tests {
         ] {
             let note = Some((code, a, b));
             assert!(!edit.apply_in(&mut world, plain));
-            PendingStore::Ready(edit).commit_in(&mut world, handle, 0, note);
+            PendingStore::Ready(edit).commit_in(&mut world, handle.into(), 0, note);
         }
         expected.update(20, 0, 1);
         expected.action(ActionNote::SetWorkTimer as i32, -3, 0);
@@ -270,9 +270,14 @@ mod tests {
         assert!(target.mF220.is_sign_negative());
         world.units_mut().remove(id);
         assert!(!UnitStore::LastHitPoints.apply_in(&mut world, handle));
-        PendingStore::Ready(UnitStore::LastHitPoints).commit_in(&mut world, handle, 0, Some((20, 0, 1)));
+        PendingStore::Ready(UnitStore::LastHitPoints).commit_in(&mut world, handle.into(), 0, Some((20, 0, 1)));
         expected.update(20, 0, 1);
-        PendingStore::HealDelay.commit_in(&mut world, handle, 0, Some((ActionNote::ResetHealSearch as i32, 0, 0)));
+        PendingStore::HealDelay.commit_in(
+            &mut world,
+            handle.into(),
+            0,
+            Some((ActionNote::ResetHealSearch as i32, 0, 0)),
+        );
         expected.action(ActionNote::ResetHealSearch as i32, 0, 0);
         let mut actual = world.shared.recording.unit_notes();
         actual.action_end();
@@ -298,11 +303,11 @@ mod tests {
         let (last, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         world.units_mut().get_mut(root).unwrap().complex.mNextPart = Some(first);
         world.units_mut().get_mut(first).unwrap().complex.mNextPart = Some(last);
-        assert!(PendingStore::Ammunition.resolve(&world, handle, 0).is_none());
-        assert!(PendingStore::FlightTime.resolve(&world, handle, class).is_none());
+        assert!(PendingStore::Ammunition.resolve(&world, handle.into(), 0).is_none());
+        assert!(PendingStore::FlightTime.resolve(&world, handle.into(), class).is_none());
         let parts = UnitStore::PartsRotting(-42);
         for pending in [PendingStore::HealDelay, PendingStore::Ammunition, PendingStore::Ready(parts)] {
-            let edit = pending.resolve(&world, handle, class).unwrap();
+            let edit = pending.resolve(&world, handle.into(), class).unwrap();
             assert!(edit.apply_in(&mut world, handle));
         }
         let cx = &world.units().get(root).unwrap().complex;

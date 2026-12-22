@@ -353,7 +353,13 @@ impl UcHost for Mock {
     fn class_profile(&mut self, _: u64, _sim_world: &crate::World) -> crate::units::uc_create::ClassProfile {
         crate::units::uc_create::ClassProfile { physics: self.physics, ..Default::default() }
     }
-    fn edit_unit(&mut self, unit: u64, edit: UnitEdit, _sim_world: &mut crate::World) {
+    fn edit_unit(
+        &mut self,
+        unit: impl Into<crate::units::rec::UnitRef>,
+        edit: UnitEdit,
+        _sim_world: &mut crate::World,
+    ) {
+        let unit = unit.into().handle;
         self.edits.push((unit, edit));
     }
 }
@@ -502,7 +508,7 @@ fn voice_adjustment_precedes_the_command_and_decay_read() {
     let mut h = Mock { playing: Some(9), command_after_audio: Some(ACTION_UNIT_ROTTING), ..Default::default() }
         .with_count(21)
         .with_number(42);
-    assert_eq!(h.finish_tick(1, Some(100), Some(CommandTick::Body), sim_world), ACTION_UNIT_ROTTING);
+    assert_eq!(h.finish_tick(1.into(), Some(100), Some(CommandTick::Body), sim_world), ACTION_UNIT_ROTTING);
     assert_eq!(h.adjusted.len(), 1);
     assert_eq!(h.ticks, [TickCall::Rot(1)]);
 }
@@ -511,9 +517,9 @@ fn voice_adjustment_precedes_the_command_and_decay_read() {
 fn silent_or_removed_units_need_no_audio_callback() {
     let mut world = crate::World::new();
     let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-    assert!(!refresh_voice(&mut world, unit, 0));
+    assert!(!refresh_voice(&mut world, unit.into(), 0));
     world.units_mut().remove(id);
-    assert!(!refresh_voice(&mut world, unit, 0));
+    assert!(!refresh_voice(&mut world, unit.into(), 0));
 }
 
 #[test]
@@ -852,7 +858,13 @@ fn class_actions_read_links_and_edits_in_the_supplied_world() {
             &self.0
         }
 
-        fn edit_unit(&mut self, unit: u64, edit: UnitEdit, _sim_world: &mut crate::World) {
+        fn edit_unit(
+            &mut self,
+            unit: impl Into<crate::units::rec::UnitRef>,
+            edit: UnitEdit,
+            _sim_world: &mut crate::World,
+        ) {
+            let unit = unit.into().handle;
             self.action_owner().update(|world| edit.apply_in(world, unit)).unwrap();
         }
     }

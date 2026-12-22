@@ -51,7 +51,8 @@ impl UcHost for Citizen {
     fn current_goal(&mut self, unit: u64, sim_world: &crate::World) -> u64 {
         self.base.current_goal(unit, sim_world)
     }
-    fn edit_unit(&mut self, unit: u64, edit: UnitEdit, sim_world: &mut crate::World) {
+    fn edit_unit(&mut self, unit: impl Into<crate::units::rec::UnitRef>, edit: UnitEdit, sim_world: &mut crate::World) {
+        let unit = unit.into().handle;
         self.base.edit_unit(unit, edit, sim_world)
     }
 }
@@ -90,10 +91,16 @@ impl CitizenHost for Citizen {
     fn play_sound(&mut self, sound: crate::units::audio::Cue, params: [f32; 3], _sim_world: &mut crate::World) {
         self.sounds.push((sound.handle, params));
     }
-    fn citizen_stage(&mut self, unit: u64, stage: CitizenStage, sim_world: &mut crate::World) -> CitizenAction {
+    fn citizen_stage(
+        &mut self,
+        unit: crate::units::rec::UnitRef,
+        stage: CitizenStage,
+        sim_world: &mut crate::World,
+    ) -> CitizenAction {
         if let Some(world) = &mut self.records {
             return stage.advance(world, unit);
         }
+        let unit = unit.handle;
         let technology = match stage {
             CitizenStage::ExplicitEffect(technology) => technology,
             CitizenStage::Start => {
@@ -137,7 +144,7 @@ impl CitizenHost for Citizen {
 fn a_researched_effect_idles_a_unit_with_other_goals_and_spares_a_survivor() {
     let sim_world = &mut crate::World::new();
     let mut h = Citizen { base: Mock::default().with_life(&[true, true]), goals: vec![4, 1], ..Default::default() };
-    update_citizen(&mut h, 2, CitizenStage::ExplicitEffect(77), sim_world);
+    update_citizen(&mut h, 2.into(), CitizenStage::ExplicitEffect(77), sim_world);
     assert_eq!(h.base.start_actions, [(2, ACTION_IDLE)]);
     assert_eq!(h.completed, [77]);
     assert_eq!(h.base.stopped_effects, [2]);
@@ -153,7 +160,7 @@ fn a_unit_removed_by_its_research_gets_the_epoch_media() {
         goals: vec![2, 7, 10],
         ..Default::default()
     };
-    update_citizen(&mut h, 2, CitizenStage::ExplicitEffect(77), sim_world);
+    update_citizen(&mut h, 2.into(), CitizenStage::ExplicitEffect(77), sim_world);
     assert!(h.base.start_actions.is_empty());
     assert_eq!(h.placed, [8, 9]);
     assert_eq!(h.sounds, [(5, [0.5, 0., -1.]), (6, [0.5, 0., 1.])]);
@@ -208,7 +215,7 @@ fn work_callbacks_restart_the_timer_before_color_and_research() {
         });
         world.shared.graphic_effects.replace(rows);
         let mut h = Citizen { records: Some(world), ..Default::default() };
-        update_citizen(&mut h, unit, CitizenStage::Start, sim_world);
+        update_citizen(&mut h, unit.into(), CitizenStage::Start, sim_world);
         let world = h.records.as_ref().unwrap();
         let fields = &world.units().get(id).unwrap().complex;
         assert_eq!(fields.mWorkTimer, expected);
@@ -227,7 +234,7 @@ fn work_callbacks_restart_the_timer_before_color_and_research() {
 fn a_due_research_finishes_and_a_bundeswehr_tech_plays_its_effect() {
     let sim_world = &mut crate::World::new();
     let mut h = Citizen { research: 400, due: Some((400, true)), ..Default::default() };
-    update_citizen(&mut h, 2, CitizenStage::Start, sim_world);
+    update_citizen(&mut h, 2.into(), CitizenStage::Start, sim_world);
     assert!(h.completed.is_empty());
     assert!(!h.base.life_reads.is_empty());
     let mut h = Citizen {
@@ -236,7 +243,7 @@ fn a_due_research_finishes_and_a_bundeswehr_tech_plays_its_effect() {
         due: Some((400, true)),
         ..Default::default()
     };
-    update_citizen(&mut h, 2, CitizenStage::Start, sim_world);
+    update_citizen(&mut h, 2.into(), CitizenStage::Start, sim_world);
     assert_eq!(h.completed, [400]);
     let mut h = Citizen {
         base: Mock::default().with_production(5000).with_ms(100),
@@ -244,10 +251,10 @@ fn a_due_research_finishes_and_a_bundeswehr_tech_plays_its_effect() {
         due: Some((400, false)),
         ..Default::default()
     };
-    update_citizen(&mut h, 2, CitizenStage::Start, sim_world);
+    update_citizen(&mut h, 2.into(), CitizenStage::Start, sim_world);
     assert_eq!(h.due_reads, 0);
     h.base = h.base.with_instant_build();
-    update_citizen(&mut h, 2, CitizenStage::Start, sim_world);
+    update_citizen(&mut h, 2.into(), CitizenStage::Start, sim_world);
     assert_eq!(h.completed, [400]);
 }
 
@@ -303,7 +310,8 @@ impl UcHost for Priest {
     fn complex_handle(&mut self, unit: u64, sim_world: &crate::World) -> u64 {
         self.base.complex_handle(unit, sim_world)
     }
-    fn edit_unit(&mut self, unit: u64, edit: UnitEdit, sim_world: &mut crate::World) {
+    fn edit_unit(&mut self, unit: impl Into<crate::units::rec::UnitRef>, edit: UnitEdit, sim_world: &mut crate::World) {
+        let unit = unit.into().handle;
         match edit {
             UnitEdit::ConversionEffect(id) => self.indicator = id,
             UnitEdit::SpendFaith(cost) => self.events.push(Spend(cost)),
@@ -790,10 +798,10 @@ fn due_citizen_clears_the_timer_even_if_its_node_is_missing() {
     let c = &mut world.units_mut().get_mut(key).unwrap().complex;
     c.mCurrentResearch = 400;
     c.mProductionTime = 2;
-    assert_eq!(take_due_research(&mut world, unit), None);
+    assert_eq!(take_due_research(&mut world, unit.into()), None);
     assert_eq!(world.units().get(key).unwrap().complex.mProductionTime, 2);
     world.units_mut().get_mut(key).unwrap().complex.mProductionTime = 1;
-    assert_eq!(take_due_research(&mut world, unit), None);
+    assert_eq!(take_due_research(&mut world, unit.into()), None);
     assert_eq!(world.units().get(key).unwrap().complex.mProductionTime, 0);
 }
 

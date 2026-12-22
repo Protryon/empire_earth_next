@@ -9,6 +9,7 @@ use crate::combat::captured::FormulaTrace;
 use crate::combat::decide::{can_convert as decide_can_convert, EeCombatCanConvertIn, EeCombatCanConvertOut};
 use crate::combat::EeCombatConversionIn;
 use crate::units::cu_life::{PulseSample, PulseTint};
+use crate::units::rec::UnitRef;
 use crate::units::uc_body::*;
 use crate::units::unit_queries::UnitQueries;
 
@@ -79,7 +80,7 @@ trait CitizenHost: UcHost {
     fn play_sound(&mut self, sound: crate::units::audio::Cue, params: [f32; 3], sim_world: &mut crate::World) {
         sound.one_shot(self.action_owner(), params, sim_world);
     }
-    fn citizen_stage(&mut self, unit: u64, stage: CitizenStage, sim_world: &mut crate::World) -> CitizenAction;
+    fn citizen_stage(&mut self, unit: UnitRef, stage: CitizenStage, sim_world: &mut crate::World) -> CitizenAction;
     fn work(&mut self, goal: u64, unit: u64, sim_world: &mut crate::World);
 }
 
@@ -182,27 +183,27 @@ enum CitizenAction {
 }
 
 impl CitizenAction {
-    fn effect(world: &mut crate::World, unit: u64, technology: i64) -> Self {
+    fn effect(world: &mut crate::World, unit: UnitRef, technology: i64) -> Self {
         let stop = crate::units::step::UnitStep::for_tick(world, unit).prepare_research();
         Self::Effect { technology, stop }
     }
 }
 
-fn due_work(world: &mut crate::World, unit: u64) -> Option<(u64, i32)> {
-    let id = world.units().id_of_handle(unit)?;
+fn due_work(world: &mut crate::World, unit: UnitRef) -> Option<(u64, i32)> {
+    let id = unit.id_in(world.units())?;
     let timer = world.units().get(id)?.complex.mWorkTimer;
     let tick = if timer > 0 { world.simulation_clock().map_or(0, |p| p.mTickTimeMs) } else { 0 };
     let fields = &mut world.units_mut().get_mut(id)?.complex;
     let step = advance_work_timer(timer, tick, |value| fields.mWorkTimer = value)?;
     let goal = fields.mGoalState?.to_raw();
-    let action = crate::world::UnitView::from_world_handle(world, unit)?.command_type();
+    let action = crate::world::UnitView::from_world_id(world, id)?.command_type();
     is_work(action).then_some((goal, step))
 }
 
 impl CitizenStage {
     /// Work may restart the timer. Sampling the palette takes its own table
     /// lock. Carry only the data needed across those two boundaries.
-    fn advance(self, world: &mut crate::World, unit: u64) -> CitizenAction {
+    fn advance(self, world: &mut crate::World, unit: UnitRef) -> CitizenAction {
         use crate::units::step::UnitStep;
         match self {
             Self::ExplicitEffect(technology) => return CitizenAction::effect(world, unit, technology),
@@ -212,7 +213,8 @@ impl CitizenStage {
                 }
             }
             Self::AfterWork(step) => {
-                if let Some(worker) = crate::units::rec::unit_mut_in(world, unit) {
+                let id = unit.id_in(world.units());
+                if let Some(worker) = id.and_then(|id| world.units_mut().get_mut(id)) {
                     let timer = &mut worker.complex.mWorkTimer;
                     if let Some(value) = restarted_timer(*timer, step) {
                         *timer = value;
@@ -231,7 +233,7 @@ impl CitizenStage {
     }
 }
 
-fn research_action(world: &mut crate::World, unit: u64) -> CitizenAction {
+fn research_action(world: &mut crate::World, unit: UnitRef) -> CitizenAction {
     match take_due_research(world, unit) {
         None => CitizenAction::Done,
         Some((technology, false)) => CitizenAction::Research(technology),
@@ -253,7 +255,7 @@ fn research_due(production_time: i32, frame: i32, instant: bool) -> bool {
 
 /// The expired timer is cleared even when the node is missing or produces
 /// a unit. Effects and research callbacks run after this edit returns.
-fn take_due_research(world: &mut crate::World, unit: u64) -> Option<(i64, bool)> {
+fn take_due_research(world: &mut crate::World, unit: UnitRef) -> Option<(i64, bool)> {
     let source = crate::units::unit_queries::UnitQueries { unit, class: 0 }.resolve(world);
     let fields = &source.unit()?.complex;
     if i64::from(fields.mCurrentResearch) == TECH_NONE {
@@ -264,14 +266,14 @@ fn take_due_research(world: &mut crate::World, unit: u64) -> Option<(i64, bool)>
         return None;
     }
     UnitEdit::ProductionTime(0).apply_in(world, unit)?;
-    crate::units::tech_cases::due_research(world, unit)
+    crate::units::tech_cases::due_research(world, unit.handle)
 }
 
 /// `UpdateCitizen(unit)`: the work timer (the gather or repair goal worked when it runs out), then a due unit
 /// research finished (at once under instant build); a Bundeswehr technology goes through `EEPlayUnitEffect`.
 fn update_citizen<H: CitizenHost + ?Sized>(
     h: &mut H,
-    unit: u64,
+    unit: UnitRef,
     mut stage: CitizenStage,
     sim_world: &mut crate::World,
 ) {
@@ -279,19 +281,19 @@ fn update_citizen<H: CitizenHost + ?Sized>(
     loop {
         stage = match h.citizen_stage(unit, stage, sim_world) {
             CitizenAction::Work { goal, step } => {
-                h.work(goal, unit, sim_world);
+                h.work(goal, unit.handle, sim_world);
                 CitizenStage::AfterWork(step)
             }
             CitizenAction::Sample(sample) => CitizenStage::AfterPalette(sample.tint()),
-            CitizenAction::Research(technology) => return finish_citizen(h, unit, Some(technology), sim_world),
+            CitizenAction::Research(technology) => return finish_citizen(h, unit.handle, Some(technology), sim_world),
             CitizenAction::Effect { technology, stop } => {
                 if let Some(stop) = stop {
-                    play_unit_effect(h, unit, technology, stop, sim_world);
+                    play_unit_effect(h, unit.handle, technology, stop, sim_world);
                 }
                 // The normal citizen path always clears the production effect,
                 // even if the technology found a dead unit or killed it.
                 if queued {
-                    finish_citizen(h, unit, None, sim_world);
+                    finish_citizen(h, unit.handle, None, sim_world);
                 }
                 return;
             }
@@ -925,8 +927,8 @@ impl TimerStep {
     }
 
     #[cfg(not(test))]
-    fn apply(world: &mut crate::World, handle: u64, step: impl FnOnce(i32, f32) -> Self) -> i32 {
-        let frame = crate::units::step::UnitStep::for_tick(world, handle);
+    fn apply(world: &mut crate::World, unit: impl Into<UnitRef>, step: impl FnOnce(i32, f32) -> Self) -> i32 {
+        let frame = crate::units::step::UnitStep::for_tick(world, unit);
         // The session clock is published even when no game records are attached.
         let (ms, seconds) = frame.world.simulation_clock().map(|p| (p.mTickTimeMs, p.mTickTime)).unwrap_or_default();
         step(ms, seconds).advance(frame).unwrap_or(0)
@@ -1028,7 +1030,7 @@ pub mod game {
         fn sound_at(&self, at: [f32; 3], sim_world: &crate::World) -> [f32; 3] {
             crate::units::uu_ffi::compute_sound_in(1., at, sim_world)
         }
-        fn citizen_stage(&mut self, unit: u64, stage: CitizenStage, sim_world: &mut crate::World) -> CitizenAction {
+        fn citizen_stage(&mut self, unit: UnitRef, stage: CitizenStage, sim_world: &mut crate::World) -> CitizenAction {
             self.records.records(|world| stage.advance(world, unit), sim_world)
         }
         fn work(&mut self, goal: u64, unit: u64, sim_world: &mut crate::World) {
@@ -1238,14 +1240,18 @@ pub mod game {
     ) {
         update_citizen(
             &mut Game::for_owner(owner),
-            unit,
+            unit.into(),
             CitizenStage::ExplicitEffect(i64::from(technology)),
             sim_world,
         );
     }
 
-    pub(crate) fn citizen(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
-        update_citizen(&mut Game::for_owner(owner), unit, CitizenStage::Start, sim_world);
+    pub(crate) fn citizen(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: impl Into<UnitRef>,
+        sim_world: &mut crate::World,
+    ) {
+        update_citizen(&mut Game::for_owner(owner), unit.into(), CitizenStage::Start, sim_world);
     }
 
     pub(in crate::units) fn hide_effects(
@@ -1257,13 +1263,13 @@ pub mod game {
         host.finish_conversion(UnitQueries { unit, class }, None, sim_world);
     }
 
-    pub(crate) fn heal_search(world: &mut crate::World, unit: u64) {
+    pub(crate) fn heal_search(world: &mut crate::World, unit: impl Into<UnitRef>) {
         TimerStep::apply(world, unit, |_, seconds| TimerStep::HealSearch(seconds));
     }
-    pub(crate) fn rotting_time(world: &mut crate::World, unit: u64) -> i32 {
+    pub(crate) fn rotting_time(world: &mut crate::World, unit: impl Into<UnitRef>) -> i32 {
         TimerStep::apply(world, unit, |ms, _| TimerStep::Rotting(ms))
     }
-    pub(crate) fn resources_rotting(world: &mut crate::World, unit: u64) {
+    pub(crate) fn resources_rotting(world: &mut crate::World, unit: impl Into<UnitRef>) {
         TimerStep::apply(world, unit, |ms, _| TimerStep::ResourcesRotting(ms));
     }
 
@@ -1296,7 +1302,7 @@ pub mod game {
     }
 
     /// No host statement can intervene between a unit's reload and target-search countdowns.
-    pub(crate) fn combat_timers(world: &mut crate::World, unit: u64) {
+    pub(crate) fn combat_timers(world: &mut crate::World, unit: impl Into<UnitRef>) {
         TimerStep::apply(world, unit, |ms, _| TimerStep::Combat(ms));
     }
 
