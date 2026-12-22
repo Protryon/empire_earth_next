@@ -21,6 +21,7 @@ See [../PORTING.md](../PORTING.md) for how rounds work.
 | [crate-restructure.md](crate-restructure.md) | The nine-crate layout |
 | [sim-no-locks.md](sim-no-locks.md) | No locks in `ee_sim`: each lock, who touches it, its replacement, what remains |
 | [render-r4-handoff.md](render-r4-handoff.md) | Render R4 lanes: state at handoff, open work, how batches were run (start here) |
+| [rust-game1.md](rust-game1.md) | The locks and statics of `ee_game`: every one with its threads and verdict, and where a thread waits while it holds a lock |
 | [rust-dx1.md](rust-dx1.md) | Retiring `dx7/`, `gx/` and `ge/`: the survey, the slices |
 | [renderer-simplification-plan.md](renderer-simplification-plan.md) | Idiomatic renderer: design notes and every R4 round |
 
