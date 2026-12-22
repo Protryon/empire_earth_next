@@ -8,6 +8,7 @@ use super::{
     ucb_gate::GatePart,
     unit_queries::UnitQueries,
 };
+use crate::ids::UnitClassHandle;
 use crate::units::ucbd_note::Note;
 use crate::world::game_hooks::GameWorld;
 
@@ -97,7 +98,7 @@ fn begin(
 fn transport_input<R>(
     owner: &dyn GameWorld,
     kind: CaptureTag,
-    class: u64,
+    class: Option<UnitClassHandle>,
     inputs: impl FnOnce(&mut Note, &crate::World),
     body: impl FnOnce(&mut TransportView<'_>, Cls) -> R,
     sim_world: &crate::World,
@@ -128,7 +129,7 @@ impl ResultNote {
             let unit = match self {
                 Self::State(unit) | Self::Takeoff(unit) => unit,
             };
-            UnitQueries { unit, class: 0 }.inspect_target_for(
+            UnitQueries { unit, class: None }.inspect_target_for(
                 owner,
                 |target| {
                     let w = target.world;
@@ -182,7 +183,7 @@ pub(super) fn can_unload_at(
 /// and after filtering while the same transport and map are borrowed.
 pub(crate) fn filter_loadable_list(
     world: &crate::World,
-    class: u64,
+    class: Option<UnitClassHandle>,
     units: &mut Vec<u64>,
     transport: u64,
     rejected: &mut Vec<u64>,
@@ -207,7 +208,7 @@ pub(super) fn filter_order(
             let mut kept = super::uh_body::units_in(w, ids);
             let target = UnitQueries::order(carrier).resolve(w);
             let class =
-                target.unit().and_then(|u| w.class(u.unit.mUnitClass?)).map_or(0, super::cu_cargo::transport_handle);
+                target.unit().and_then(|u| w.class(u.unit.mUnitClass?)).and_then(super::cu_cargo::transport_handle);
             let mut rejected = Vec::new();
             filter_in(n, w, class, &mut kept, target.handle, &mut rejected);
             (super::uh_body::ids_of(w, &kept), super::uh_body::ids_of(w, &rejected))
@@ -221,7 +222,7 @@ pub(super) fn filter_order(
 fn filter_in(
     n: &mut Note,
     w: &crate::World,
-    class: u64,
+    class: Option<UnitClassHandle>,
     units: &mut Vec<u64>,
     transport: u64,
     rejected: &mut Vec<u64>,
@@ -330,7 +331,7 @@ pub(super) fn unload_tiles(
 }
 
 /// `GetHeightAt` (note 11).
-pub fn height_at_in(world: &crate::World, class: u64, unit: u64, point: [f32; 3]) -> f32 {
+pub fn height_at_in(world: &crate::World, class: Option<UnitClassHandle>, unit: u64, point: [f32; 3]) -> f32 {
     let mut n = note(world, CaptureTag::GetHeightAt);
     if n.is_on() {
         n.c(world, class).u(world, unit).p(point);
@@ -352,7 +353,7 @@ pub fn height_at_in(world: &crate::World, class: u64, unit: u64, point: [f32; 3]
 /// `GetSurroundingTiles` (note 31) records the caller’s tiles before and after the body.
 pub(super) fn surrounding_tiles_in(
     world: &crate::World,
-    (class, unit): (u64, u64),
+    (class, unit): (Option<UnitClassHandle>, u64),
     tiles: &mut Vec<[i32; 2]>,
     corners: i32,
     append: bool,
@@ -376,7 +377,7 @@ pub(super) fn has_arrived_in(world: &crate::World, unit: u64, value: f32) -> boo
 }
 
 /// `HasRoom` (note 10).
-pub(super) fn has_room_in(world: &mut crate::World, class: u64, unit: u64, cargo: u64) -> bool {
+pub(super) fn has_room_in(world: &mut crate::World, class: Option<UnitClassHandle>, unit: u64, cargo: u64) -> bool {
     let mut n = note(world, CaptureTag::HasRoom);
     if n.is_on() {
         n.c(world, class).u(world, unit).u(world, cargo);
@@ -401,7 +402,7 @@ pub(super) fn has_room_in(world: &mut crate::World, class: u64, unit: u64, cargo
 /// `SelectUnitToRelease` (note 30).
 pub(super) struct Selection(Note, Option<super::ucb_release::Departure>);
 impl Selection {
-    pub(super) fn prepare(world: &mut crate::World, class: u64, unit: u64) -> Self {
+    pub(super) fn prepare(world: &mut crate::World, class: Option<UnitClassHandle>, unit: u64) -> Self {
         let mut n = note(world, CaptureTag::SelectUnitToRelease);
         if n.is_on() {
             n.c(world, class).u(world, unit);
@@ -448,7 +449,7 @@ pub(super) fn return_to_airport(
 }
 
 /// `RouteDockWaypoint` (note 20).
-pub(super) fn dock_inputs(w: &crate::World, class: u64, unit: u64) -> Note {
+pub(super) fn dock_inputs(w: &crate::World, class: Option<UnitClassHandle>, unit: u64) -> Note {
     let mut n = note(w, CaptureTag::RouteDockWaypoint);
     if n.is_on() {
         n.c(w, class).s(w, unit).home(w, unit);
@@ -518,7 +519,7 @@ pub(super) enum FlightPlan {
 }
 
 impl Flight {
-    pub(super) fn prepare(self, step: super::step::UnitStep<'_>, class: u64) -> FlightPlan {
+    pub(super) fn prepare(self, step: super::step::UnitStep<'_>, class: Option<UnitClassHandle>) -> FlightPlan {
         use super::{
             cls_air, cls_carrier_host,
             uca_air::{Airfield, FlightRoute},
@@ -564,7 +565,7 @@ impl FlightPlan {
     pub(super) fn finish(
         self,
         owner: &dyn GameWorld,
-        class: u64,
+        class: Option<UnitClassHandle>,
         unit: u64,
         flight: Flight,
         sim_world: &mut crate::World,
@@ -700,8 +701,7 @@ impl<'a> ResourceCursor<'a> {
                 } else if let Some((center, range)) = fixed {
                     let (class, category) = super::rec::unit_and_class_in(world, unit)
                         .and_then(|(_, c)| c)
-                        .map(|c| (c.as_handle(), c.fields.mCategory))
-                        .unwrap_or_default();
+                        .map_or((None, 0), |c| (Some(c.as_handle()), c.fields.mCategory));
                     (class, category, center, range)
                 } else {
                     let origin = super::rec::unit_and_class_in(world, unit)
@@ -953,7 +953,7 @@ pub fn facing_quarter_in(world: &crate::World, x: i32, y: i32) -> i32 {
 }
 
 /// `FindNearestTargetBuilding` (note 35).
-pub(super) fn nearest_target_building(world: &crate::World, class: u64, unit: u64) -> u64 {
+pub(super) fn nearest_target_building(world: &crate::World, class: Option<UnitClassHandle>, unit: u64) -> u64 {
     let mut n = note(world, CaptureTag::FindNearestTargetBuilding);
     if n.is_on() {
         n.c(world, class).u(world, unit);
@@ -1036,7 +1036,7 @@ pub(crate) fn wall_gate_tiles_into(world: &crate::World, x: i32, y: i32, directi
 /// `AreEnemiesNear` (note 27) and `IsPasserNear` (note 28).
 pub(super) fn gate_near_in(
     view: &mut super::uu_cases::View<'_>,
-    class: u64,
+    class: Option<UnitClassHandle>,
     unit: u64,
     passers: bool,
     sim_world: &crate::World,
@@ -1095,7 +1095,7 @@ pub fn turn_gate_part(
 
 /// Resolve both effect posts in capture order before sampling either position.
 pub fn gate_posts(world: &crate::World, class: &crate::world::UnitClass, gate: &crate::world::Unit) -> [u64; 2] {
-    let query = UnitQueries { class: class.as_handle(), unit: gate.as_handle() };
+    let query = UnitQueries { class: Some(class.as_handle()), unit: gate.as_handle() };
     [GatePart::FirstPost, GatePart::SecondPost].map(|part| gate_part(world, query, part))
 }
 

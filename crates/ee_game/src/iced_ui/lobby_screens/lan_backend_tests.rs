@@ -215,7 +215,11 @@ fn a_protected_game_asks_for_its_password_and_a_saved_game_reaches_the_joiner() 
     host.share_file(ee_lobby_api::GameMode::SavedGame, "Friday.ees", b"saved".to_vec(), Some(&seats));
     wait(&mut [&mut host, &mut bob], &mut launches, "the saved game at Bob", |l, _| {
         l[1].state().game_file.as_ref().is_some_and(|(name, data)| name == "Friday.ees" && data.bytes() == b"saved")
-            && l[0].state().staging.as_ref().is_some_and(|s| s.slots.iter().filter(|s| s.has_files).count() == 3)
+            // the seats are set one by one, the closed ones last
+            && l[0].state().staging.as_ref().is_some_and(|s| {
+                s.slots.iter().filter(|s| s.has_files).count() == 3
+                    && s.slots.iter().skip(3).all(|s| s.kind == ee_lobby_api::SlotKind::Closed)
+            })
     });
     let staging = host.state().staging.as_ref().unwrap();
     let seats: Vec<_> = staging.slots.iter().take(4).map(|s| (s.kind, s.team, s.color)).collect();

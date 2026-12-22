@@ -123,7 +123,7 @@ pub(super) enum Restore {
     Resume(wonders::Pending),
 }
 pub(super) enum RestorePause {
-    Action(u64, u64),
+    Action(Option<crate::ids::UnitClassHandle>, u64),
     Wonder(wonders::Pause),
 }
 impl Restore {

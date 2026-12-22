@@ -118,7 +118,7 @@ mod live {
             let position = Ge2DPoint { x: m[0][3], y: m[1][3] };
             for index in 0..unit.complex.mAreaEffects.items.len() {
                 let effect = rec::unit_in(world, handle).unwrap().complex.mAreaEffects.items[index];
-                world.area_effects.effects.update(effect.raw(), |e| e.fields.mLocation = position);
+                world.area_effects.effects.update(effect, |e| e.fields.mLocation = position);
                 crate::tech::area_records::AreaEffects::recount_in(world, effect);
             }
         }
@@ -132,7 +132,7 @@ mod live {
             let Some(unit) = units.get_by_handle(handle) else { continue };
             if unit.complex.mIsBuilt {
                 for &effect in &unit.complex.mAreaEffects.items {
-                    areas.effects.retain(effect.raw());
+                    areas.effects.retain(effect);
                     active.items.push(effect);
                 }
             }
@@ -265,7 +265,7 @@ mod tests {
 
     #[test]
     fn healing_yields_for_selection_then_rechecks_the_effects_and_health() {
-        use crate::ids::{AreaEffectHandle, PlayerId, StatsHandle, TileNodeHandle};
+        use crate::ids::{PlayerId, StatsHandle, TileNodeHandle};
         use crate::tech::area_effect::{EeAreaEffectFields, EeAreaEffectTemplateFields, EE_AREA_EFFECT_HEALING};
         use crate::world::heads::AreaEffectHead;
 
@@ -287,7 +287,7 @@ mod tests {
         let mut player = Box::new(Player::new());
         player.objects.mSelectedGroup = Some(group);
         player.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
-        header.rts.mPlayers[1] = std::ptr::from_ref(player.as_ref()).addr();
+        header.rts.mPlayers[1] = world.name_player(&mut player) as usize;
         world.set_player(slot, player);
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
 
@@ -296,12 +296,11 @@ mod tests {
                 EeAreaEffectTemplateFields { mLevel: level, mKind: EE_AREA_EFFECT_HEALING, ..Default::default() },
                 Default::default(),
             );
-            AreaEffectHandle::from_raw(world.area_effects.effects.insert(AreaEffectHead {
+            world.area_effects.effects.insert(AreaEffectHead {
                 template: Some(template.clone().into()),
                 count: Default::default(),
                 fields: EeAreaEffectFields { mKind: EE_AREA_EFFECT_HEALING, ..Default::default() },
-            }))
-            .unwrap()
+            })
         };
         let (first, second, changed) = (make(4), make(10), make(20));
         let unit = world.units_mut().get_mut(id).unwrap();
@@ -333,7 +332,7 @@ mod tests {
             player.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
             // Slot 2 has been installed but is not in the published game yet.
             if slot != 2 {
-                header.rts.mPlayers[slot] = std::ptr::from_ref(player.as_ref()).addr();
+                header.rts.mPlayers[slot] = world.name_player(&mut player) as usize;
             }
             world.set_player(crate::ids::PlayerId::new(slot as u8).unwrap(), player);
             units.push((id, handle));

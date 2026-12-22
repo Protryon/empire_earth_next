@@ -10,7 +10,6 @@ use ee_audio::sound::managerobj::current as manager;
 /// `gSoundManager->Play(EESoundObject::Get(id)->GetSampleID(), 1.0f, 0.0f, 1.0f, false, NULL)`.
 fn play_object(id: u32) {
     let object = sound_object_get(id);
-    // SAFETY: a live sound object's member (the world layout's offset)
     let sample = crate::preload_media::sound_sample_id(object);
     if let Some(m) = manager() {
         m.play(sample, 1.0, 0.0, 1.0, false);

@@ -9,6 +9,7 @@
 // `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ids::{GoalId, UnitClassHandle};
 use crate::world::game_hooks::{Access, GameWorld, ScriptCommand, WorldStore};
 use crate::world::unit::UnitKey;
 use std::marker::PhantomData;
@@ -497,7 +498,7 @@ impl<'t> UnitView<'t> {
         Self::from_world_id(world, world.units().id_of_handle(handle)?)
     }
 
-    /// A retained address may have a generation from the original
+    /// A retained handle may have a generation from the original
     /// attachment or only a live handle after a repair.
     pub fn retained_in(world: &'t crate::World, handle: u64, id: Option<crate::ids::UnitId>) -> Option<Self> {
         if handle == 0 {
@@ -558,7 +559,7 @@ impl<'t> UnitView<'t> {
         );
     }
 
-    /// The unit's handle (its `RTSUnit*`'s address).
+    /// The unit's handle ([`Unit::as_handle`](crate::world::Unit::as_handle)).
     pub fn handle(&self) -> u64 {
         self.object as u64
     }
@@ -803,61 +804,36 @@ impl<'t> UnitView<'t> {
     pub(crate) fn waypoint_count(&self) -> usize {
         self.unit_ref().waypoints.as_deref().map_or(0, |path| path.len())
     }
-    /// `mGoalState`'s [`crate::ids::GoalId`]
-    pub fn goal_id(&self) -> Option<crate::ids::GoalId> {
+    /// `mGoalState`'s [`GoalId`]
+    pub fn goal_id(&self) -> Option<GoalId> {
         self.complex_fields().mGoalState
-    }
-    /// `mGoalState`'s handle (an `EEUnitGoal*`, 0: none)
-    pub fn goal_handle(&self) -> u64 {
-        self.complex_fields().mGoalState.map_or(0, crate::ids::GoalId::to_raw)
     }
     /// `mGoalState`'s `mKind` and `mID` (None: no goal)
     pub fn goal(&self) -> Option<(u8, u32)> {
-        let goal = self.goal_handle() as usize;
-        if goal == 0 {
-            return None;
-        }
-        goal_kind_id_in(self.world, goal)
+        self.goal_in(self.world)
     }
     /// `mGoalState`'s `mKind` and `mID` resolved against `world` (no re-entrant lock).
     pub fn goal_in(&self, world: &crate::World) -> Option<(u8, u32)> {
-        goal_kind_id_in(world, self.goal_handle() as usize)
+        goal_kind_id_in(world, self.goal_id())
     }
-    /// `mGoalQueues`' Rust queues in index order, resolved against `world`.
-    pub fn goal_queues_in(&self, world: &crate::World) -> Vec<u64> {
+    /// The number of goal queues, resolved against `world`; 0 for a unit that is not complex.
+    pub fn goal_queue_count_in(&self, world: &crate::World) -> usize {
         if !self.is_complex() {
-            return Vec::new();
+            return 0;
         }
-        if let Some(u) = world.units().get(self.unit_id) {
-            return u.goal_queues().iter().map(|&q| q as u64).collect();
-        }
-        self.unit_ref().goal_queues().iter().map(|&q| q as u64).collect()
+        world.units().get(self.unit_id).unwrap_or(self.unit_ref()).goal_queue_count()
     }
-    /// `mGoalQueues`' Rust queues in index order; none for a unit that is not complex.
-    pub fn goal_queues(&self) -> Vec<u64> {
-        if !self.is_complex() {
-            return Vec::new();
-        }
-        self.unit_ref().goal_queues().iter().map(|&q| q as u64).collect()
-    }
-    /// `mActiveGoal`'s [`crate::ids::GoalId`]
-    pub fn active_goal_id(&self) -> Option<crate::ids::GoalId> {
+    /// `mActiveGoal`'s [`GoalId`]
+    pub fn active_goal_id(&self) -> Option<GoalId> {
         self.complex_fields().mActiveGoal
-    }
-    pub fn active_goal_handle(&self) -> u64 {
-        self.complex_fields().mActiveGoal.map_or(0, crate::ids::GoalId::to_raw)
     }
     /// `mActiveGoal`'s `mKind` and `mID` (None: none)
     pub fn active_goal(&self) -> Option<(u8, u32)> {
-        let goal = self.active_goal_handle() as usize;
-        if goal == 0 {
-            return None;
-        }
-        goal_kind_id_in(self.world, goal)
+        self.active_goal_in(self.world)
     }
     /// `mActiveGoal`'s `mKind` and `mID` resolved against `world` (no re-entrant lock).
     pub fn active_goal_in(&self, world: &crate::World) -> Option<(u8, u32)> {
-        goal_kind_id_in(world, self.active_goal_handle() as usize)
+        goal_kind_id_in(world, self.active_goal_id())
     }
     /// `mActiveGroup`'s [`crate::ids::GroupId`]
     pub fn active_group_id(&self) -> Option<crate::ids::GroupId> {
@@ -1086,11 +1062,8 @@ impl<'t> UnitView<'t> {
 }
 
 /// A goal's `mKind` and `mID` resolved against `world` (None for 0).
-fn goal_kind_id_in(world: &crate::World, goal: usize) -> Option<(u8, u32)> {
-    if goal == 0 {
-        return None;
-    }
-    Some(world.goals().kind_id(goal as u64))
+fn goal_kind_id_in(world: &crate::World, goal: Option<GoalId>) -> Option<(u8, u32)> {
+    goal.map(|id| world.goals().kind_id(id))
 }
 
 // ============================================================================
@@ -1111,12 +1084,12 @@ impl<'t> ClassView<'t> {
     pub fn from_world(world: &'t crate::World, id: crate::ids::ClassId) -> Option<Self> {
         world.class(id).map(Self::from_class)
     }
-    /// Safe view of a unit class in `world` by its handle (`None` for 0 or an unknown handle).
-    pub fn from_world_handle(world: &'t crate::World, handle: u64) -> Option<Self> {
+    /// Safe view of a unit class in `world` by its handle (`None` for an unknown handle).
+    pub fn from_world_handle(world: &'t crate::World, handle: impl Into<Option<UnitClassHandle>>) -> Option<Self> {
         world.unit_classes().by_handle(handle).map(Self::from_class)
     }
-    pub fn handle(&self) -> u64 {
-        self.cls.as_handle() as u64
+    pub fn handle(&self) -> UnitClassHandle {
+        self.cls.as_handle()
     }
     /// The underlying [`UnitClass`](crate::world::unit_class::UnitClass).
     pub fn unit_class(&self) -> &'t crate::world::unit_class::UnitClass {
@@ -1201,7 +1174,7 @@ impl<'t> StatsView<'t> {
         world.upgrade(handle).map(Self::from_upgrade)
     }
     pub fn handle(&self) -> u64 {
-        std::ptr::from_ref(self.upgrade) as u64
+        crate::ids::StatsHandle::opt_u64(self.upgrade.key)
     }
     /// The underlying [`UnitClassUpgrade`](crate::world::unit_class_upgrade::UnitClassUpgrade).
     pub fn upgrade(&self) -> &'t crate::world::unit_class_upgrade::UnitClassUpgrade {
@@ -1737,7 +1710,7 @@ pub fn game_variant(world: &crate::World) -> Option<ee_data::tables::EeDataGameV
 // WP-C: Map, tiles and areas (`MapView`, `TileView`)
 // ============================================================================
 
-/// The map (`Map`; its handle is the `Map`'s stable heap address inside `World`).
+/// The map (`Map`; its handle is the one the `World` gave it).
 #[derive(Clone, Copy)]
 pub struct MapView<'t> {
     map: &'t crate::world::map::Map,
@@ -1793,7 +1766,7 @@ impl<'t> MapView<'t> {
     }
 }
 
-/// A map tile (`Tile`; its handle is the `Tile`'s stable address inside `Map`'s tile buffer).
+/// A map tile (`Tile`; its handle names the map and the tile's index in it).
 #[derive(Clone, Copy)]
 pub struct TileView<'t> {
     tile: &'t crate::world::map::Tile,

@@ -1,0 +1,39 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -898,8 +898,22 @@
+ -- AssignIdleGatherers: each idle citizen to the most under-served of gold, iron, stone, wood (the C++ port's order)
+ local IDLE_A_PASS = 12   -- the idle citizens placed a pass (every 10 s; the rest at the next: the instruction budget)
+
++-- Only revisit a spare wood order when the destination is in the
++-- observed firing range of an enemy. The worker can try another job.
++local function firing_at(x, y, margin)
++    for _, id in ipairs(ai.seen{armed=true, enemy=true, near={x, y, 16}, limit=16}) do
++        local enemy = R.unit(id)
++        if enemy then
++            local reach = (enemy.range or 0) + margin
++            if R.d2(x, y, enemy.x, enemy.y) * 10000 <= reach * reach then return id end
++        end
++    end
++end
++
+ local function assign_idle_gatherers(view, memory, idle)
+     local rm = R.state(memory)
++    local spare = view.epoch >= 2 and view.stock.wood >= 1000 and U().hire_for_jobs(memory)
++    local risks = {}
+     for k, u in ipairs(idle) do
+         if k > IDLE_A_PASS then
+             break
+@@ -917,6 +931,13 @@
+         for _, r in ipairs(order) do
+             local res = r == "wood" and R.find_forest_target(view, memory, 1, u)
+                 or R.find_resource_target(view, memory, r, u, false)
++            if spare and res and res.kind == "wood" and u.action == "idle" and #rm.lists.wood >= rm.wanted.wood then
++                if risks[res.id] == nil then risks[res.id] = firing_at(res.x, res.y, 0) or false end
++                if risks[res.id] and not R.danger_at(memory, u.x, u.y) and not firing_at(u.x, u.y, 200) then
++                    print(string.format("classic_lua crew.range worker=%d at=%d,%d tree=%d dest=%d,%d enemy=%d wood=%d want=%d",
++                        u.id, u.x, u.y, res.id, res.x, res.y, risks[res.id], #rm.lists.wood, rm.wanted.wood))
++                end
++            end
+             if res ~= nil then
+                 if R.send_to_gather(memory, u.id, res) and u.released and res.kind == "wood" then
+                     log_wood_order(rm, u, res, "fallback")

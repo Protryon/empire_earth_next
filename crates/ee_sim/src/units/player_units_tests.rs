@@ -691,11 +691,11 @@ fn the_slavery_power_makes_a_citizen_every_interval() {
     let mut pl = Box::new(crate::world::Player::new());
     pl.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(center.1 as usize);
     pl.saved.mFreeUnitInterval = 2;
-    let player = pl.as_handle();
+    let player = world.name_player(&mut pl);
     let mut header = FakeWorld::default();
     header.fields.mCurrentPlayer = 1;
     header.rts.mNumPlayers = 2;
-    header.rts.mPlayers[1] = std::ptr::from_mut(pl.as_mut()).addr();
+    header.rts.mPlayers[1] = world.name_player(&mut pl) as usize;
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     world.set_player(crate::ids::PlayerId::new(1).unwrap(), pl);
     assert!(FreeUnitPower::Tick.advance(&mut world, player).is_none());
@@ -716,7 +716,7 @@ fn the_slavery_power_makes_a_citizen_every_interval() {
             panic!("missing order")
         };
         assert_eq!(order.producer, producer);
-        assert_eq!(Some(order.product_class), world.unit_classes().handle_at(made as usize));
+        assert_eq!(order.product_class, world.unit_classes().handle_at(made as usize));
         phase = if producer == capitol.1 { FreeUnitPower::Search(cursor) } else { FreeUnitPower::Created };
     }
     let Some(Break(FreeUnitAction::Announce(sounds))) = phase.advance(&mut world, player) else {
@@ -1200,7 +1200,7 @@ fn deferred_owner_follows_staged_installed_and_removed_players() {
     u.rts.mPlayer = Some(slot);
     let (_, handle) = world.units_mut().insert(u, false);
     let source = || Roster::OwnerOf(handle);
-    let query = super::super::unit_queries::UnitQueries { unit: handle, class: 0 };
+    let query = super::super::unit_queries::UnitQueries { unit: handle, class: None };
 
     assert_eq!(source().resolve(&world), 0);
     assert_eq!(queue_kill_in(&mut world, source(), handle, false), None);

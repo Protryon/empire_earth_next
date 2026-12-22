@@ -56,6 +56,9 @@ fn session_with_module(
     test_spawn: bool,
 ) -> (Arc<WorldStore>, u64, Option<PublishedWorld>) {
     let mut world = World::new();
+    // Two worlds number their players alike. A test that restores into a session without a header leaves out the first
+    // serials there, so that a handle of the source is foreign to it.
+    world.skip_handles(if header.is_some() { 0 } else { 9 });
     world.ai_session().configure(Inputs { llm_available: true, test_spawn, ..Default::default() });
     let mut modules = LuaModules::default();
     modules.insert(
@@ -267,14 +270,14 @@ fn session_with_module(
     );
     world.ai_session().configure_modules(modules);
     let mut seat = Box::new(Player::new_computer());
-    let player = seat.as_handle();
+    let player = world.name_player(&mut seat);
     seat.computer_mut().unwrap().fields.mActive = true;
     seat.lists = Some(Box::default());
     seat.rts.mPlayerID = 1;
     let publication = header.map(|header| {
         seat.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(player as usize);
         header.rts.mNumPlayers = 2;
-        header.rts.mPlayers[1] = std::ptr::from_mut(seat.as_mut()).addr();
+        header.rts.mPlayers[1] = world.name_player(&mut seat) as usize;
         let publication = PublishedWorld::new(
             WorldRecords::standalone(header.rts, header.fields, header.options, header.lobby),
             &world.shared,
@@ -611,11 +614,11 @@ fn lua_chooses_a_human_tribute_recipient_from_the_active_roster() {
                 if *id == slots[1] {
                     p.kind.mKind = EeUnitsPlayerKindTag::Human;
                 } else {
-                    p.objects.mHumanPlayer = HumanPlayerHandle::from_raw(p.as_handle() as usize);
+                    p.objects.mHumanPlayer = HumanPlayerHandle::from_raw(world.name_player(&mut p) as usize);
                 }
                 if published {
                     header.rts.mNumPlayers = 4;
-                    header.rts.mPlayers[id.index()] = std::ptr::from_mut(p.as_mut()).addr();
+                    header.rts.mPlayers[id.index()] = world.name_player(&mut p) as usize;
                     publication.as_ref().unwrap().records.replace_standalone_rts(header.rts);
                 }
                 world.set_player(*id, p);
@@ -675,11 +678,11 @@ fn check_diplomacy(published: bool, ready: bool, wonder_with_rules: Option<bool>
         }
         p.saved.mEnemies[1] = 1;
         p.saved.mResourceCaps[2] = 0;
-        let handle = p.as_handle();
+        let handle = world.name_player(&mut p);
         if published {
             p.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(handle as usize);
             header.rts.mNumPlayers = 4;
-            header.rts.mPlayers[3] = std::ptr::from_mut(p.as_mut()).addr();
+            header.rts.mPlayers[3] = world.name_player(&mut p) as usize;
             publication.as_ref().unwrap().records.replace_standalone_rts(header.rts);
         }
         world.set_player(receiver, p);
@@ -1730,8 +1733,9 @@ fn citizen_fixture(width: usize, funded: bool, micro: Option<&str>, test_spawn: 
         unit.unit.mStats = StatsHandle::from_u64(worker_stats);
         unit.complex.mIsCommandable = true;
         unit.complex.mIsBuilt = true;
+        let queued = world.units_mut().name(&mut unit);
         unit.push_owned_goal_queue(Box::new(ee_sim::units::goals::EeUnitsGoalQueue {
-            unit: unit.as_handle(),
+            unit: queued,
             ..Default::default()
         }));
         let (key, worker) = world.units_mut().insert(unit, false);
@@ -1957,7 +1961,7 @@ fn installed_rally_updates_only_the_production_goal_queue() {
         assert!(producer.owned_goal_queue(0).unwrap().goals.is_empty());
         let queue = producer.owned_goal_queue(1).unwrap();
         assert_eq!(queue.goals.len(), 1);
-        let GoalKind::Location(location) = &world.goals().get_raw(queue.goals[0]).unwrap().state else {
+        let GoalKind::Location(location) = &world.goals().get(queue.goals[0]).unwrap().state else {
             panic!("expected a move goal")
         };
         assert_eq!([location.location[0], location.location[1]], [10.5, 9.5]);
@@ -2325,7 +2329,7 @@ fn installed_boarding_clones_the_carrier_order_for_its_passenger() {
                 let queue = unit.owned_goal_queue(0).unwrap();
                 assert_eq!(queue.goals.len(), 1, "{verb}: {handle}");
                 let goal = queue.goals[0];
-                assert_eq!(world.goals().get_raw(goal).unwrap().kind, kind);
+                assert_eq!(world.goals().get(goal).unwrap().kind, kind);
                 goal
             });
             assert_ne!(goals[0], goals[1]);
@@ -2578,7 +2582,7 @@ fn installed_smart_farmers_order_fields_or_return_carried_food() {
         assert!(values.contains(&(OwnedKey::Str(b"farm".to_vec()), Value::Bool(true))), "{values:?}");
         store.inspect(|world| {
             let actor = world.units().get_by_handle(worker).unwrap();
-            let goal = actor.complex.mActiveGoal.expect("smart farmer worker goal").to_raw();
+            let goal = actor.complex.mActiveGoal.expect("smart farmer worker goal");
             let kind = world.goals().kind_state(goal).unwrap();
             match plan {
                 Plan::Field => assert_eq!(gather::gather_units_in(world, goal), (preferred, 0)),
@@ -2629,12 +2633,9 @@ fn installed_dropoff_orders_distinguish_finished_storage_from_foundations() {
 /// CheckPreviousResource) the citizen walks back to the same resource.
 #[test]
 fn installed_dropoff_keeps_the_carriers_gather_goal_and_its_resource() {
-    use ee_sim::{
-        ids::GoalId,
-        units::{
-            gather, goal_calls,
-            player::{refs_of, with_ref},
-        },
+    use ee_sim::units::{
+        gather, goal_calls,
+        player::{refs_of, with_ref},
     };
     let (store, player, worker) = citizen_session(20, false);
     let granary = add_granary(&store, player, true);
@@ -2652,7 +2653,7 @@ fn installed_dropoff_keeps_the_carriers_gather_goal_and_its_resource() {
         let u = world.units_mut().get_by_handle_mut(worker).unwrap();
         u.unit.mResourceType = 3;
         u.unit.mResourceAmount = 5;
-        u.complex.mGoalState = GoalId::from_raw(goal);
+        u.complex.mGoalState = Some(goal);
     });
     let (end, ai) = turn(&store, 500);
     let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
@@ -2660,7 +2661,7 @@ fn installed_dropoff_keeps_the_carriers_gather_goal_and_its_resource() {
     store.update(|sim_world| end.finish(501, sim_world));
     store.inspect(|world| {
         let actor = world.units().get_by_handle(worker).unwrap();
-        let current = actor.complex.mGoalState.expect("the carrier keeps a goal").to_raw();
+        let current = actor.complex.mGoalState.expect("the carrier keeps a goal");
         assert_eq!(current, goal, "the carrier's own gather goal");
         assert_eq!(gather::gather_units_in(world, current), (resource, granary));
     });
@@ -2669,14 +2670,12 @@ fn installed_dropoff_keeps_the_carriers_gather_goal_and_its_resource() {
 
 #[test]
 fn installed_harvest_scan_counts_living_workers_and_only_uses_granaries_for_food() {
-    use ee_sim::{ids::GoalId, units::goal_calls};
+    use ee_sim::units::goal_calls;
     let (store, player, worker) = citizen_session(16, false);
     let resource = store.update(install_resource);
     let granary = add_granary(&store, player, true);
     let goal = store.update(|sim_world| goal_calls::gather_in(store.as_ref(), false, resource, granary, sim_world));
-    store.update(|world| {
-        world.units_mut().get_by_handle_mut(worker).unwrap().complex.mGoalState = GoalId::from_raw(goal)
-    });
+    store.update(|world| world.units_mut().get_by_handle_mut(worker).unwrap().complex.mGoalState = Some(goal));
     for tick in 1..=2 {
         if tick == 2 {
             store.update(|world| world.units_mut().get_by_handle_mut(worker).unwrap().unit.mHitPoints = 0);
@@ -2790,7 +2789,7 @@ fn installed_warship_hit_orders_a_retreat_and_respects_the_match_clock() {
             assert_eq!(zones.iter().map(|zone| zone.time).collect::<Vec<_>>(), expected);
             let queue = world.units().get_by_handle(worker).unwrap().owned_goal_queue(0).unwrap();
             assert!(queue.goals.iter().any(|&key| matches!(
-                &world.goals().get_raw(key).unwrap().state,
+                &world.goals().get(key).unwrap().state,
                 GoalKind::Location(location) if location.forced_move && location.location == [5.,4.,0.]
             )));
         });
@@ -2883,7 +2882,7 @@ fn installed_citizen_receives_a_forced_move_to_a_valid_tile() {
         let formation = ee_sim::formations::units::formation_fields_in(world, group.formation);
         assert_eq!(formation.mType, 5);
         assert!(formation.mB5C);
-        let ee_sim::world::GoalKind::Location(location) = &world.goals().get_raw(group.goal).unwrap().state else {
+        let ee_sim::world::GoalKind::Location(location) = &world.goals().get(group.goal).unwrap().state else {
             panic!("missing location order")
         };
         assert!(location.forced_move);
@@ -2906,7 +2905,7 @@ fn installed_citizen_receives_a_forced_move_to_a_valid_tile() {
             .goals
             .iter()
             .filter_map(|&key| {
-                let ee_sim::world::GoalKind::Location(location) = &world.goals().get_raw(key)?.state else {
+                let ee_sim::world::GoalKind::Location(location) = &world.goals().get(key)?.state else {
                     return None;
                 };
                 location.auto_waypoint.then_some([location.location[0], location.location[1]])
@@ -3369,7 +3368,7 @@ fn wonder_query_uses_current_victory_settings_and_hides_unexplored_tiles() {
             owner.objects.mTechnologies = Some(tree);
             if published {
                 header.rts.mNumPlayers = 5;
-                header.rts.mPlayers[4] = std::ptr::from_mut(owner.as_mut()).addr();
+                header.rts.mPlayers[4] = world.name_player(&mut owner) as usize;
                 publication.as_ref().unwrap().records.replace_standalone_rts(header.rts);
             }
             world.set_player(slot, owner);
@@ -3507,7 +3506,7 @@ fn loaded_selection_and_roster_repair_match_with_and_without_a_hud_notice() {
         let lists = player.lists.as_deref_mut().unwrap();
         lists[PlayerList::LoadedIds].push(9);
         lists[PlayerList::SiteIds].push(10);
-        let handle = player.as_handle();
+        let handle = world.name_player(&mut player);
         let slot = PlayerId::new(1).unwrap();
         world.set_player(slot, player);
         world.initialize_player_groups(slot);
@@ -3618,6 +3617,8 @@ fn scripted_move_crosses_restored_sub_sectors_with_identical_tick_history() {
     });
     let second = resumed.update(|world| {
         world.take_map().unwrap();
+        // Otherwise both worlds number their sub-sectors alike.
+        world.skip_handles(99);
         TerrainArchive::decode(&bytes).unwrap().install(world).unwrap()
     });
     for id in [1, 2] {
@@ -3647,7 +3648,7 @@ fn scripted_move_crosses_restored_sub_sectors_with_identical_tick_history() {
             let cx = &actor.complex;
             let goals = &actor.owned_goal_queue(0).unwrap().goals;
             let destination = goals.first().map(|&key| {
-                let ee_sim::world::GoalKind::Location(location) = &world.goals().get_raw(key).unwrap().state else {
+                let ee_sim::world::GoalKind::Location(location) = &world.goals().get(key).unwrap().state else {
                     panic!("expected a move goal")
                 };
                 location.location
@@ -4275,8 +4276,10 @@ fn match_centers_restore_each_resource_and_main_hold_after_units() {
     let computer = PlayerId::new(2).unwrap();
     let saved = SavedUnitId::from_parts(owner, 9);
     let class = ClassId::new(4);
-    let prepare = |roster: &Roster| {
+    // Two worlds number their units alike: the second one leaves out the first serials.
+    let prepare = |serial, roster: &Roster| {
         let mut world = World::new();
+        world.skip_handles(serial);
         roster.install(&mut world).unwrap();
         world.set_standalone_rate(1, 1.);
         world.start_offline_projectiles();
@@ -4294,7 +4297,7 @@ fn match_centers_restore_each_resource_and_main_hold_after_units() {
         ],
         teams: vec![],
     };
-    let mut world = prepare(&roster);
+    let mut world = prepare(0, &roster);
     let tree = world.tech_mut().new_tree();
     world.player_mut(owner).unwrap().objects.mTechnologies = Some(tree);
     let epoch = world.tech_mut().prepare_epoch(tree, 0);
@@ -4329,11 +4332,11 @@ fn match_centers_restore_each_resource_and_main_hold_after_units() {
     source.update(|w| w.units_mut().release_holder(key).unwrap());
     source.update(|sim_world| update_active_units(source.as_ref(), sim_world));
     let centers = vec![
-        Box::new(CpCenter { units: vec![saved.raw()], main: saved.raw(), active: true }),
-        Box::new(CpCenter { units: vec![saved.raw()], main: EE_CP_LISTS_NONE, active: false }),
+        CpCenter { units: vec![saved.raw()], main: saved.raw(), active: true },
+        CpCenter { units: vec![saved.raw()], main: EE_CP_LISTS_NONE, active: false },
     ];
     let references = source.update(|w| {
-        w.computer_player_mut(computer).unwrap().fields.lists_mut().centers.clone_from(&centers);
+        w.computer_player_mut(computer).unwrap().fields.lists_mut().centers.extend(centers.iter().cloned());
         for _ in 0..3 {
             w.units_mut().add_holder(key).unwrap();
         }
@@ -4346,7 +4349,7 @@ fn match_centers_restore_each_resource_and_main_hold_after_units() {
     let sections = MatchSections { units: MatchUnits::All, ai: true, terrain: false, round: None };
     let snapshot = MatchArchive::save(&source, &Server::default(), sections).unwrap();
     let archive = MatchArchive::decode(&snapshot).unwrap();
-    let mut dest = prepare(&archive.roster);
+    let mut dest = prepare(9, &archive.roster);
     archive.units.unwrap().install(&mut dest).unwrap();
     let other = dest.units().id_by_saved(saved).unwrap();
     assert_ne!(dest.units().handle_of(other), Some(handle));
@@ -4356,7 +4359,7 @@ fn match_centers_restore_each_resource_and_main_hold_after_units() {
     let _resumed = opponent::Opponent::install(&restored, Some(&ai)).unwrap();
     ai.restore(&restored, None).unwrap();
     restored.inspect(|w| {
-        assert_eq!(w.computer_player(computer).unwrap().fields.lists().centers, centers);
+        assert_eq!(w.computer_player(computer).unwrap().fields.lists().centers[..], centers);
         assert_eq!(w.units().holders(other), Some(references));
     });
     source.update(|w| w.computer_player_mut(computer).unwrap().fields.lists_mut().centers[1].units.push(193));

@@ -25,6 +25,7 @@
     clippy::field_reassign_with_default
 )]
 
+use crate::ids::UnitClassHandle;
 use crate::units::kinds::*;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::uu_tiles::Tile;
@@ -190,17 +191,30 @@ fn ground_height<H: HeightMap + ?Sized>(h: &mut H, unit: u64, location: Ge3DPoin
 pub trait FlightHost {
     /// Prefer the next waypoint, then fall back to the goal's current target.
     fn flight_turn(&mut self, unit: u64, sim_world: &crate::World) -> Option<FlightTurn>;
-    fn add_waypoint(&mut self, class: u64, unit: u64, point: Ge3DPoint, snap: bool, sim_world: &mut crate::World);
+    fn add_waypoint(
+        &mut self,
+        class: Option<UnitClassHandle>,
+        unit: u64,
+        point: Ge3DPoint,
+        snap: bool,
+        sim_world: &mut crate::World,
+    );
     fn path_toward(
         &mut self,
-        class: u64,
+        class: Option<UnitClassHandle>,
         unit: u64,
         from: Ge3DPoint,
         to: Ge3DPoint,
         snap: bool,
         sim_world: &mut crate::World,
     );
-    fn fly_to_goal(&mut self, class: u64, point: Ge3DPoint, unit: u64, sim_world: &mut crate::World);
+    fn fly_to_goal(
+        &mut self,
+        class: Option<UnitClassHandle>,
+        point: Ge3DPoint,
+        unit: u64,
+        sim_world: &mut crate::World,
+    );
     /// the runway's move goal: a new location goal at the point set as the unit's goal, the queue cleared unless
     /// its goal explores (then kept behind it)
     fn runway_goal(&mut self, unit: u64, at: [f32; 2], sim_world: &mut crate::World);
@@ -264,7 +278,7 @@ pub(super) struct FlightGoal {
     pub runway: bool,
 }
 impl super::goal_obj::GoalMutation for FlightGoal {
-    type Pending = (u64, bool);
+    type Pending = (crate::ids::GoalId, bool);
 
     fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
         use super::uu::PlacementReader;
@@ -287,7 +301,7 @@ impl super::goal_obj::GoalMutation for FlightGoal {
         .insert_in(world, false)
         .expect("a location needs no targets");
         let keep = self.runway
-            && super::unit_queries::UnitQueries { unit: self.unit, class: 0 }
+            && super::unit_queries::UnitQueries { unit: self.unit, class: None }
                 .resolve(world)
                 .current_goal()
                 .is_kind(crate::unit_ids::EEUnitGoalKind::kGoalExplore);
@@ -304,7 +318,7 @@ pub struct RunwayStart {
     navy_yard: bool,
 }
 impl RunwayStart {
-    pub(super) fn begin(mut step: super::step::UnitStep<'_>, class: u64, landing: bool) -> Self {
+    pub(super) fn begin(mut step: super::step::UnitStep<'_>, class: Option<UnitClassHandle>, landing: bool) -> Self {
         let mut start = Self::read(step.world, step.handle, class, landing);
         step.drop_path();
         if landing {
@@ -312,7 +326,7 @@ impl RunwayStart {
         }
         start
     }
-    fn read(world: &crate::World, unit: u64, class: u64, landing: bool) -> Self {
+    fn read(world: &crate::World, unit: u64, class: Option<UnitClassHandle>, landing: bool) -> Self {
         use super::uu::PlacementReader;
         let cruise = super::rec::ClassRef::Handle(class).resolve(world).map_or(0., |c| c.fields.mCruiseAltitude);
         let mut view = super::uu_cases::View(world);
@@ -339,7 +353,7 @@ impl RunwayStart {
 /// airport (a navy yard: its pier), then the airport its move goal.
 pub fn approach_runway<H: FlightHost + ?Sized>(
     h: &mut H,
-    class: u64,
+    class: Option<UnitClassHandle>,
     start: RunwayStart,
     unit: u64,
     dx: i32,
@@ -388,7 +402,7 @@ pub fn approach_runway<H: FlightHost + ?Sized>(
 /// flies to its goal.
 pub fn take_off_from_runway<H: FlightHost + ?Sized>(
     h: &mut H,
-    class: u64,
+    class: Option<UnitClassHandle>,
     start: RunwayStart,
     unit: u64,
     dx: i32,
@@ -579,7 +593,7 @@ pub(super) struct Approach {
 }
 
 impl Approach {
-    pub(super) fn read(world: &crate::World, class: u64, unit: &crate::world::unit::Unit) -> Self {
+    pub(super) fn read(world: &crate::World, class: Option<UnitClassHandle>, unit: &crate::world::unit::Unit) -> Self {
         let traffic = world.unit_classes().by_handle(class).map_or(0, |c| c.fields.mAirTrafficType as i32);
         let path = unit.waypoints.as_deref();
         let count = path.map_or(0, |p| p.len() as i32);
@@ -827,12 +841,19 @@ mod tests {
                 location: self.location(unit),
             })
         }
-        fn add_waypoint(&mut self, _class: u64, _unit: u64, p: Ge3DPoint, snap: bool, _sim_world: &mut crate::World) {
+        fn add_waypoint(
+            &mut self,
+            _class: Option<UnitClassHandle>,
+            _unit: u64,
+            p: Ge3DPoint,
+            snap: bool,
+            _sim_world: &mut crate::World,
+        ) {
             self.log.push(format!("add {} {} {} {}", p.x, p.y, p.z, snap));
         }
         fn path_toward(
             &mut self,
-            _class: u64,
+            _class: Option<UnitClassHandle>,
             _unit: u64,
             from: Ge3DPoint,
             to: Ge3DPoint,
@@ -841,7 +862,13 @@ mod tests {
         ) {
             self.log.push(format!("path {} {} -> {} {} {} {}", from.x, from.y, to.x, to.y, to.z, snap));
         }
-        fn fly_to_goal(&mut self, _class: u64, p: Ge3DPoint, _unit: u64, _sim_world: &mut crate::World) {
+        fn fly_to_goal(
+            &mut self,
+            _class: Option<UnitClassHandle>,
+            p: Ge3DPoint,
+            _unit: u64,
+            _sim_world: &mut crate::World,
+        ) {
             self.log.push(format!("fly {} {} {}", p.x, p.y, p.z));
         }
         fn runway_goal(&mut self, _unit: u64, [x, y]: [f32; 2], _sim_world: &mut crate::World) {
@@ -1028,7 +1055,7 @@ mod tests {
             let point = Ge3DPoint { x: 0.25, y: 0.5, z: 6. };
             let (goal, keep) = FlightGoal { unit, point, runway }.prepare_in(world);
             assert_eq!(keep, runway);
-            let crate::world::GoalKind::Location(location) = &world.goals().get_raw(goal).unwrap().state else {
+            let crate::world::GoalKind::Location(location) = &world.goals().get(goal).unwrap().state else {
                 panic!("expected a location")
             };
             assert_eq!(location.location, [0.25, 0.5, expected]);
@@ -1062,13 +1089,13 @@ mod tests {
         let mut path = crate::units::waypoints::EeUnitsWaypoints::default();
         path.push_back(Default::default());
         plane.waypoints = Some(Box::new(path));
-        let landing = RunwayStart::begin(crate::units::step::UnitStep::for_tick(&mut world, unit), class, true);
+        let landing = RunwayStart::begin(crate::units::step::UnitStep::for_tick(&mut world, unit), Some(class), true);
         assert!(world.units().get_by_handle(unit).unwrap().waypoints.as_ref().unwrap().is_empty());
         assert_eq!(landing.cruise, 5.5);
         assert!(landing.navy_yard);
-        assert!(!RunwayStart::read(&world, unit, class, false).navy_yard);
+        assert!(!RunwayStart::read(&world, unit, Some(class), false).navy_yard);
         world.units_mut().remove(base);
-        assert!(!RunwayStart::read(&world, unit, class, true).navy_yard);
+        assert!(!RunwayStart::read(&world, unit, Some(class), true).navy_yard);
     }
 
     #[test]
@@ -1076,7 +1103,7 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let mut m = mock(5);
         let start = m.runway(4.0);
-        approach_runway(&mut m, 9, start, 1, 0, 1, sim_world);
+        approach_runway(&mut m, Some(UnitClassHandle::fixture(9)), start, 1, 0, 1, sim_world);
         // the turning radius ceil(4) = 4: run 6, the turn 6 / tan(30) + 6
         let turn = 6.0 / ee_base::math::um::um_tan(APPROACH_ANGLE) + 6.0;
         assert_eq!(m.log[0], format!("path 2.5 3.5 -> 10.5 {} 4 true", turn + 17.5));
@@ -1100,7 +1127,7 @@ mod tests {
         m.base_class = class(0x15, 0.0);
         m.base_class.mUnitType = TYPE_NAVY_YARD as _;
         let start = m.runway(4.0);
-        approach_runway(&mut m, 9, start, 1, 1, 0, sim_world);
+        approach_runway(&mut m, Some(UnitClassHandle::fixture(9)), start, 1, 1, 0, sim_world);
         assert!(m.log.contains(&"add 21 10.5 1.2 true".to_string()), "{:?}", m.log);
         assert_eq!(m.log.last().unwrap(), "goal 12 10.5");
     }
@@ -1110,7 +1137,7 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let mut m = mock(5);
         let start = m.runway(4.0);
-        take_off_from_runway(&mut m, 9, start, 1, -1, 0, sim_world);
+        take_off_from_runway(&mut m, Some(UnitClassHandle::fixture(9)), start, 1, -1, 0, sim_world);
         assert_eq!(m.log, vec!["add -0.5 3.5 0.1 false", "add -4.5 3.5 3 false", "fly -4.5 3.5 3"]);
         assert_eq!(runway_direction(0), (0, 1));
         assert_eq!(runway_direction(7), (-1, 0));
@@ -1126,7 +1153,7 @@ mod tests {
         path.push_back(crate::units::waypoints::EeUnitsWaypoint { location: [2.9, 3.5, 9.], ..Default::default() });
         u.waypoints = Some(Box::new(path));
         let (id, _) = world.units_mut().insert(u, false);
-        let mut approach = Approach::read(&world, 0, world.units().get(id).unwrap());
+        let mut approach = Approach::read(&world, None, world.units().get(id).unwrap());
         assert!(approach.arrived(1.0, false));
         approach.target.x = 3.1;
         assert!(!approach.arrived(1.0, false));
@@ -1156,12 +1183,12 @@ mod tests {
         plane.complex.mVelocity = 1.;
         plane.complex.mAmmunition = 1;
         let (id, unit) = world.units_mut().insert(plane, true);
-        let query = crate::units::unit_queries::UnitQueries { unit, class };
+        let query = crate::units::unit_queries::UnitQueries { unit, class: Some(class) };
         let check = |world: &crate::World, event| landing_condition(query.resolve(world), event, false, sim_world);
         assert_eq!(check(&world, TRIGGER_UNIT_IN_WEAPON_RANGE), Some(Landing::CheckBomb));
         world.units_mut().get_mut(id).unwrap().complex.mAmmunition = 0;
         assert_eq!(check(&world, TRIGGER_UNIT_IN_WEAPON_RANGE), Some(Landing::Answer(true)));
-        let other = crate::units::unit_queries::UnitQueries { unit, class: 0 };
+        let other = crate::units::unit_queries::UnitQueries { unit, class: None };
         assert_eq!(landing_condition(other.resolve(&world), TRIGGER_UNIT_IN_WEAPON_RANGE, false, sim_world), None);
         assert_eq!(check(&world, TRIGGER_DYING_ANIMATION_FINISHED), Some(Landing::Answer(false)));
         assert_eq!(check(&world, TRIGGER_HOLDING_PATTERN_COMPUTED), Some(Landing::Answer(true)));
@@ -1203,7 +1230,7 @@ mod tests {
             .get_or_insert_with(Default::default)
             .push_back(super::super::waypoints::EeUnitsWaypoint { location: [1.5, 0.5, 3.], ..Default::default() });
         let (_, unit) = world.units_mut().insert(plane, true);
-        let query = crate::units::unit_queries::UnitQueries { class: 0, unit };
+        let query = crate::units::unit_queries::UnitQueries { class: None, unit };
         let state = WaypointState::read(query.resolve(&world), AltitudeCheck::Climb, sim_world);
         assert_eq!(state.climb, -1.);
         assert_eq!(state.count, 1);
@@ -1246,7 +1273,7 @@ mod tests {
         plane.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
         plane.complex.mHomeBase = Some(home);
         let (plane, unit) = world.units_mut().insert(plane, true);
-        let query = crate::units::unit_queries::UnitQueries { unit, class: 0 };
+        let query = crate::units::unit_queries::UnitQueries { unit, class: None };
         let check = |world: &crate::World, event| landing_condition(query.resolve(world), event, false, sim_world);
         assert_eq!(check(&world, TRIGGER_AIRTRAFFIC_CONTROLLER_MOVED), Some(Landing::Answer(false)));
         let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalLocation as u8, false, 0);

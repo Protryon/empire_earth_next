@@ -294,7 +294,7 @@ impl SessHost for session_objs::Frame {
     fn load_slot(&self, slot: usize) -> LobbyPlayer {
         super::global_objects::with_lobby_options(&self.owner().expect("live session owner").shared(), |options| {
             let (fields, name) = options.lobby_slot_mut(slot);
-            LobbyPlayer { fields: *fields, name: name.bytes().to_vec() }
+            LobbyPlayer { fields: *fields, name: name.bytes_vec() }
         })
     }
     fn store_slot(&mut self, slot: usize, player: &LobbyPlayer) {
@@ -665,9 +665,10 @@ impl SessHost for session_objs::Frame {
         post(super::app_direct::server_migration_action(), sim_world);
     }
     fn post_pause(&mut self) {
-        let event = sd::new_screen_event(crate::hud::main_game::EE_SCREENS_MG_PAUSE);
-        super::msg_direct::ui_post_event(event);
-        crate::ui_runtime::game_event::release(event);
+        if let Some(event) = sd::new_screen_event(crate::hud::main_game::EE_SCREENS_MG_PAUSE) {
+            super::msg_direct::ui_post_event(event);
+            crate::ui_runtime::game_event::release(event);
+        }
     }
     fn display(&mut self, text: i64, cancel: bool, flag: bool) {
         display(text, cancel, flag);
@@ -742,9 +743,7 @@ impl SessHost for session_objs::Frame {
         }
     }
     fn play_server_sound(&mut self, out_of_sync: bool) {
-        if sd::server_sound_load(out_of_sync) != u32::MAX {
-            sd::server_sound_play();
-        }
+        sd::play_server_sound(out_of_sync);
     }
     fn load_sound(&mut self, out_of_sync: bool) {
         sd::load_session_sound(out_of_sync);

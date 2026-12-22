@@ -77,12 +77,12 @@ pub(super) fn facts(
     sim_world: &mut crate::World,
 ) -> Option<i32> {
     f.reset();
-    let g = UnitView::from_world_handle(sim_world, handle)?.goal_handle();
+    let g = UnitView::from_world_handle(sim_world, handle)?.goal_id();
     // A goal can run its own unit logic. Finish the entire goal query
     // before the caller resumes pushing fields onto the Lua stack.
-    let command = (g != 0).then(|| state.command());
+    let command = g.is_some().then(|| state.command());
     let owner = command.as_ref().map_or(state.owner, |cmd| cmd.state().owner);
-    if g != 0 {
+    if g.is_some() {
         f.has_goal = true;
         let mut place = [0.0f32; 3];
         crate::units::goal_calls::goal_point_in(owner, GoalAction::Location, g, 0, &mut place, true, sim_world);
@@ -135,7 +135,7 @@ pub(super) fn facts(
             f.garrisoned = u.complex_fields().mGarrisonCount as i32;
             if let Some(class) = moving_class {
                 f.moves = true;
-                let crosses = crate::units::gather_spot::class_terrain_flags_in(w, class, u.handle());
+                let crosses = crate::units::gather_spot::class_terrain_flags_in(w, Some(class), u.handle());
                 f.crosses_forest = crosses[k::TILE_FOREST];
                 f.crosses_cliff = crosses[k::TILE_CLIFF];
             }

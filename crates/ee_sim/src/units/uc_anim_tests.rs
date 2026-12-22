@@ -7,7 +7,7 @@ fn a_paused_unit_only_counts_its_hold() {
     // a paused, non-looping state: the clock asks nothing more than the reads; no sound
     let mut h = Mock::default().with_ms(100);
     h.animation_paused = true;
-    let steps = animate(&mut h, 1, 2, sim_world);
+    let steps = animate(&mut h, Some(UnitClassHandle::fixture(1)), 2, sim_world);
     assert_eq!(steps, 0);
     assert!(h.foundation_reads.is_empty());
     assert!(h.velocity_reads.is_empty());
@@ -22,7 +22,7 @@ fn a_running_unit_steps_its_frames_and_sets_the_next() {
         0,
         EeUnitsAnimateIn { frame_time: 50, frame_count: 10, last_frame: 9, loops: true, ..Default::default() },
     );
-    animate(&mut h, 1, 2, sim_world);
+    animate(&mut h, Some(UnitClassHandle::fixture(1)), 2, sim_world);
     assert_eq!(h.model_reads, [(2, 0)]);
     assert!(h.edits.iter().any(|e| matches!(e.2, UnitEdit::AnimationFrame { .. })));
     assert!(h.foundation_reads.is_empty());
@@ -38,7 +38,7 @@ fn a_shot_fires_when_the_frame_crosses_the_sound_frame() {
             Mock { attack_frame: 3, animation_state: animation, animation_paused: paused, ..Default::default() }
                 .with_frame(4);
         h.animation_models.insert(3, EeUnitsAnimateIn { sound1_frame: 5, sound2_frame: 50, ..Default::default() });
-        fire_on_attack_frame(&mut h, 1, 2, steps, 6, sim_world);
+        fire_on_attack_frame(&mut h, Some(UnitClassHandle::fixture(1)), 2, steps, 6, sim_world);
         assert_eq!(h.model_reads, [(2, 3)]);
         assert_eq!(h.fired_shots, if fires { vec![(1, 2)] } else { vec![] });
     }
@@ -98,7 +98,7 @@ fn turret_location_callback_rechecks_the_installed_graphic_before_applying_angle
     stats.links.mModel = GraphicObjectHandle::from_raw(handle);
     unit.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
     let (id, _) = world.units_mut().insert(unit, false);
-    assert_eq!(UnitStep::retained(&mut world, id).aim_turrets(None), Some(goal.to_raw()));
+    assert_eq!(UnitStep::retained(&mut world, id).aim_turrets(None), Some(goal));
     world.units_mut().get_mut(id).unwrap().unit.mStats = None;
     assert_eq!(UnitStep::retained(&mut world, id).aim_turrets(Some([8., 4.])), None);
     assert_eq!(UnitStep::retained(&mut world, id).aim_turrets(None), None);
@@ -113,7 +113,7 @@ fn turrets_aim_at_a_simple_target_tile() {
     let (_, target) = world.units_mut().insert(simple, false);
     let id = world.goals_mut().alloc(GOAL_ATTACK_UNIT, false, 0);
     world.goals_mut().set_kind_state(
-        id.to_raw(),
+        id,
         crate::world::GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
             target,
             ..Default::default()
@@ -124,7 +124,7 @@ fn turrets_aim_at_a_simple_target_tile() {
     assert_eq!(TurretAim::read(&world, Some(&unit)), TurretAim::Point([3., 7.]));
     let heal = world.goals_mut().alloc(GOAL_HEAL_UNIT, false, 0);
     unit.complex.mGoalState = Some(heal);
-    assert_eq!(TurretAim::read(&world, Some(&unit)), TurretAim::Location(heal.to_raw()));
+    assert_eq!(TurretAim::read(&world, Some(&unit)), TurretAim::Location(heal));
 }
 
 #[test]
@@ -132,11 +132,11 @@ fn the_trail_timer_counts_down_then_fires() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().with_ms(100);
     h.trail = 30;
-    update_trail(&mut h, 1, 2, sim_world);
+    update_trail(&mut h, Some(UnitClassHandle::fixture(1)), 2, sim_world);
     assert!(h.edited(2, UnitEdit::TrailTimer(0)));
     assert!(h.trail_emissions.is_empty());
     let mut h = Mock { trail_duration: 75, ..Default::default() };
-    update_trail(&mut h, 1, 2, sim_world);
+    update_trail(&mut h, Some(UnitClassHandle::fixture(1)), 2, sim_world);
     assert_eq!(h.trail_emissions, [(1, 2, 0)]);
     assert!(h.edited(2, UnitEdit::TrailTimer(75)));
 }
@@ -145,19 +145,19 @@ fn the_trail_timer_counts_down_then_fires() {
 fn ripples_wait_on_land_and_count_on_water() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().on_tile(4);
-    update_ripples(&mut h, 1, 2, sim_world);
+    update_ripples(&mut h, Some(UnitClassHandle::fixture(1)), 2, sim_world);
     assert!(h.wake_reads.is_empty());
     let mut h = Mock::default().on_tile(4).with_ms(100);
     h.terrain = TERRAIN_DEEP_WATER;
     h.ripple_interval = [100, 1000];
-    update_ripples(&mut h, 1, 2, sim_world);
+    update_ripples(&mut h, Some(UnitClassHandle::fixture(1)), 2, sim_world);
     assert!(h.edited(2, UnitEdit::WakeTimer(100)));
     let mut h = Mock::default().on_tile(4).with_velocity(2.);
     h.terrain = TERRAIN_SHALLOW_WATER;
     h.ripple_interval = [100, 1000];
     h.group_inverse = Some(0.25);
     h.wake = 550;
-    update_ripples(&mut h, 1, 2, sim_world);
+    update_ripples(&mut h, Some(UnitClassHandle::fixture(1)), 2, sim_world);
     assert_eq!(h.ripple_sources, [2]);
     assert!(h.edited(2, UnitEdit::WakeTimer(0)));
 }
@@ -169,13 +169,13 @@ fn ripples_appear_only_under_water() {
     h.ripple_points = vec![[1., 2., -0.5], [3., 4., 0.], [5., 6., -0.25]];
     h.current_tile = 4;
     h.terrain = TERRAIN_DEEP_WATER;
-    update_ripples(&mut h, 1, 2, sim_world);
+    update_ripples(&mut h, Some(UnitClassHandle::fixture(1)), 2, sim_world);
     assert_eq!(h.tile_queries, [[1, 2], [3, 4], [5, 6]]);
     assert_eq!(h.ripple_emissions, [(1, [1., 2., -0.5]), (1, [5., 6., -0.25])]);
     let mut h = Mock { ripple_points: vec![[1., 2., -0.5]], ..Default::default() };
     h.current_tile = 4;
     h.terrain = TERRAIN_DEEP_WATER;
-    update_ripples(&mut h, 1, 2, sim_world);
+    update_ripples(&mut h, Some(UnitClassHandle::fixture(1)), 2, sim_world);
     assert!(h.transform_reads.is_empty());
 }
 
@@ -188,7 +188,7 @@ fn a_garrison_heals_each_due_tick_and_refreshes_the_panel() {
     h.regeneration =
         crate::combat::EeCombatRegenerateIn { tick_ms: 1, interval: 3, hit_points: 10, ..Default::default() };
     h.healing = crate::combat::EeCombatHealIn { hit_points: 2, healing: 5, max_hit_points: 10 };
-    heal_garrison(&mut h, 1, 2, sim_world);
+    heal_garrison(&mut h, Some(UnitClassHandle::fixture(1)), 2, sim_world);
     assert_eq!(h.health_changes, [(12, 7), (14, 7)]);
     assert_eq!(h.panel_resets, 1);
     assert!(h.edited(2, UnitEdit::RegenerationTimer(3)));
@@ -199,7 +199,7 @@ fn no_garrison_healing_in_a_cinematic() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().with_passengers(2).during_cinematic();
     h.healing.healing = 5;
-    heal_garrison(&mut h, 1, 2, sim_world);
+    heal_garrison(&mut h, Some(UnitClassHandle::fixture(1)), 2, sim_world);
     assert!(h.regeneration_reads.is_empty());
 }
 
@@ -217,15 +217,15 @@ fn regeneration_sets_the_hit_points_and_the_timer() {
         },
         ..Default::default()
     };
-    regenerate(&mut h, 1, 2, sim_world);
+    regenerate(&mut h, Some(UnitClassHandle::fixture(1)), 2, sim_world);
     assert_eq!(h.health_changes, [(2, 9)]);
     assert_eq!(h.panel_resets, 0);
     assert!(h.edited(2, UnitEdit::RegenerationTimer(4)));
     h.selected_unit = Some(2);
-    regenerate(&mut h, 1, 2, sim_world);
+    regenerate(&mut h, Some(UnitClassHandle::fixture(1)), 2, sim_world);
     assert_eq!(h.panel_resets, 1);
     h.regeneration.timer = 4;
-    regenerate(&mut h, 1, 2, sim_world);
+    regenerate(&mut h, Some(UnitClassHandle::fixture(1)), 2, sim_world);
     assert_eq!(h.panel_resets, 1);
 }
 
@@ -294,7 +294,7 @@ fn animation_snapshot_matches_statement_inputs_and_survives_unit_changes() {
     g.mSound2Frames[8] = 10;
     for paused in [false, true] {
         u.complex.mIsAnimationPaused = paused;
-        let snapshot = AnimationSnapshot::read(&world, Some(&u), class, Some(100));
+        let snapshot = AnimationSnapshot::read(&world, Some(&u), Some(class), Some(100));
         assert_eq!(snapshot.model, Some(47));
         u.complex.mIsAnimationPaused = !paused;
         let mut h = Mock::default().with_ms(100).with_frame(7).with_velocity(4.5);
@@ -319,18 +319,18 @@ fn animation_snapshot_matches_statement_inputs_and_survives_unit_changes() {
                 ..Default::default()
             },
         );
-        assert_eq!(snapshot.input(&g), animation_fields(&mut h, class, 1, sim_world));
+        assert_eq!(snapshot.input(&g), animation_fields(&mut h, Some(class), 1, sim_world));
     }
     u.complex.mIsFoundation = true;
-    assert!(AnimationSnapshot::read(&world, Some(&u), class, Some(100)).model.is_none());
+    assert!(AnimationSnapshot::read(&world, Some(&u), Some(class), Some(100)).model.is_none());
     u.complex.mAnimationTime = 99;
     let mut projected = EeUnitsAnimateIn { state: 4, speed_scaled: true, ..Default::default() };
-    AnimationSnapshot::read(&world, Some(&u), class, Some(120)).apply_clock(&mut projected);
+    AnimationSnapshot::read(&world, Some(&u), Some(class), Some(120)).apply_clock(&mut projected);
     assert_eq!((projected.state, projected.time, projected.tick_ms), (4, 99, 120));
     assert_eq!((projected.velocity, projected.max_velocity, projected.yaw_velocity), (4.5, 6., -2.));
     u.complex.mIsFoundation = false;
     world.remove_upgrade(stats);
-    assert!(AnimationSnapshot::read(&world, Some(&u), class, Some(100)).model.is_none());
+    assert!(AnimationSnapshot::read(&world, Some(&u), Some(class), Some(100)).model.is_none());
 }
 
 #[test]
@@ -441,7 +441,7 @@ fn foundation_graphic_uses_actual_class_while_clock_follows_late_dispatch_state(
     u.unit.mUnitClass = Some(ClassId::new(6));
     u.complex.mIsFoundation = true;
     u.complex.mAnimation = 3;
-    let snapshot = AnimationSnapshot::read(&w, Some(&u), dispatch, Some(10));
+    let snapshot = AnimationSnapshot::read(&w, Some(&u), Some(dispatch), Some(10));
     assert_eq!(snapshot.model, None);
     assert_eq!(snapshot.fallback_model, 81);
     let graphic = UnitGraphic::read(&w, &u);
@@ -449,7 +449,7 @@ fn foundation_graphic_uses_actual_class_while_clock_follows_late_dispatch_state(
     let mut input = EeUnitsAnimateIn { state: snapshot.input.state, speed_scaled: true, ..Default::default() };
     u.complex.mAnimation = 4;
     u.complex.mAnimationTime = 92;
-    AnimationSnapshot::read(&w, Some(&u), dispatch, Some(21)).complete_late(&mut input);
+    AnimationSnapshot::read(&w, Some(&u), Some(dispatch), Some(21)).complete_late(&mut input);
     assert!(input.foundation);
     assert_eq!((input.state, input.time, input.tick_ms, input.max_velocity), (3, 92, 21, 8.));
 }
@@ -498,12 +498,12 @@ fn only_a_due_idle_loop_draws_from_its_animation_stream() {
     h.animation_state = 7;
     h.animation_models.insert(7, EeUnitsAnimateIn { loops: true, hold_time: 101, ..Default::default() });
     h.animation_random.seed = 0x1234;
-    animate(&mut h, 1, 2, sim_world);
+    animate(&mut h, Some(UnitClassHandle::fixture(1)), 2, sim_world);
     assert_eq!(h.animation_random.seed, 0x1234);
     h.animation_models.get_mut(&7).unwrap().hold_time = 100;
     let mut expected = ee_base::random::URandom::new(0x1234);
     let index = if expected.generate() < 0.5 { 7 } else { 8 };
-    animate(&mut h, 1, 2, sim_world);
+    animate(&mut h, Some(UnitClassHandle::fixture(1)), 2, sim_world);
     assert_eq!(h.animations, [(2, index)]);
     assert_eq!(h.animation_random.seed, expected.seed);
 }
@@ -514,7 +514,7 @@ fn animation_uses_the_installed_tick_only_after_standalone_admission() {
     let mut unit = crate::world::Unit::new(true);
     unit.complex.mAnimation = 8;
     let (_, handle) = world.units_mut().insert(Box::new(unit), false);
-    let sample = |world: &crate::World| AnimationSnapshot::for_tick(|| AnimationSnapshot::sample(world, 0, handle));
+    let sample = |world: &crate::World| AnimationSnapshot::for_tick(|| AnimationSnapshot::sample(world, None, handle));
     world.set_physics_rate(10, 1.);
     assert_eq!(sample(&world).tick_ms, 0);
     world.set_standalone_rate(10, 1.);
@@ -535,9 +535,9 @@ fn animation_samples_stay_with_the_tick_session_across_a_frame_change() {
     let (id, handle) = world.units_mut().insert(Box::new(unit), false);
     let graphics = world.shared.graphics.clone();
     let owner: &dyn GameWorld = &TestOwner(Mutex::new(world));
-    let before = owner.inspect(|world| AnimationSnapshot::sample(world, 0, handle));
+    let before = owner.inspect(|world| AnimationSnapshot::sample(world, None, handle));
     owner.update(|w| w.units_mut().get_mut(id).unwrap().physical_model.frame = 12);
-    let after = owner.inspect(|world| AnimationSnapshot::sample(world, 0, handle));
+    let after = owner.inspect(|world| AnimationSnapshot::sample(world, None, handle));
 
     assert!(Arc::ptr_eq(&before.graphics, &graphics));
     assert_eq!((before.input.state, before.input.frame, after.input.frame), (8, 11, 12));
@@ -552,7 +552,7 @@ fn missing_graphic_retries_the_state_then_reads_the_late_clock() {
         reads += 1;
         unit.complex.mAnimation = reads;
         unit.physical_model.frame = reads + 5;
-        let mut sample = AnimationSnapshot::read(&world, Some(&unit), 0, Some(reads * 10));
+        let mut sample = AnimationSnapshot::read(&world, Some(&unit), None, Some(reads * 10));
         if reads == 1 {
             sample.model = Some(0);
         }

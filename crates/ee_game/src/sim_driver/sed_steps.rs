@@ -11,6 +11,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
 use ee_render::gx::cformat::{atof, strtoul_0};
+#[cfg(not(test))]
+use ee_sim::ids::{ClassId, PlayerId, SavedUnitId};
 
 use super::editor::Step;
 use super::options::c_atol;
@@ -562,7 +564,7 @@ fn with_command(
             let a = sea_new(SewKind::paint_area(l(1), l(2)), sim_world);
             #[cfg(not(test))]
             if let Some(action) = x::action_ref(a) {
-                action.area_corner([l(3), l(4)], sim_world);
+                action.area_corner([l(3), l(4)]);
             }
             x::deref(a, sim_world);
         }),
@@ -574,10 +576,10 @@ fn with_command(
             #[cfg(not(test))]
             if let Some(action) = x::action_ref(a) {
                 action.place_push(crate::editor::editor_place::SepPlaced {
-                    container: -1,
+                    container: None,
                     t,
-                    player: l(1),
-                    unit_type: l(2),
+                    player: PlayerId::from_index(l(1) as usize).expect("a player slot"),
+                    class: ClassId::new(l(2) as u16),
                     animation,
                 });
             }
@@ -648,12 +650,12 @@ fn with_command(
             let a = kept(&ROTATE, SewKind::Rotate { yaw: 0. }, sim_world);
             #[cfg(not(test))]
             if let Some(action) = x::action_ref(a) {
-                action.rotate(f(1), sim_world);
+                action.rotate(f(1));
             }
         }),
         "delete" => Box::new(|_, sim_world| {
             let kind = if w.len() > 2 {
-                SewKind::delete_selection(l(1), w[2] == "group")
+                SewKind::DeleteSelection { group: w[2] == "group" }
             } else {
                 SewKind::delete_unit(unit_ref(target().0, w1, sim_world))
             };
@@ -664,7 +666,7 @@ fn with_command(
             let a = kept(&MOVE, SewKind::MoveUnit(Default::default()), sim_world);
             #[cfg(not(test))]
             if let Some(action) = x::action_ref(a) {
-                action.pick_up(unit_ref(target().0, w1, sim_world) as u32, placement(), sim_world);
+                action.pick_up(SavedUnitId::new(unit_ref(target().0, w1, sim_world)), placement(), sim_world);
             }
         }),
         "putdown" => Box::new(|_, sim_world| {
@@ -795,7 +797,8 @@ fn with_command(
                 let a = kept(&PLACE, SewKind::PlaceUnit(Default::default()), sim_world);
                 #[cfg(not(test))]
                 {
-                    placed = x::action_ref(a).is_some_and(|action| action.place_unit(l(1), placement(), sim_world));
+                    let player = PlayerId::from_index(l(1) as usize).expect("a player slot");
+                    placed = x::action_ref(a).is_some_and(|action| action.place_unit(player, placement(), sim_world));
                 }
             }
             if let Some(tab) = &tab {
@@ -1272,9 +1275,8 @@ fn with_command(
             }
             // The retired area combo now selects the model mode directly, just as the iced dropdown does.
             if c == "combo" && strtoul_0(w1) == 0x898 {
-                let mode = l(2) as u32;
-                if mode < crate::editor::editor_area::AreaMode::ALL.len() as u32 {
-                    x::trigger_edit(4, crate::editor::editor_area::EE_SCREENS_SEAR_SET_MODE, mode, sim_world);
+                if let Some(&mode) = crate::editor::editor_area::AreaMode::ALL.get(l(2) as u32 as usize) {
+                    x::set_area_mode(mode);
                 }
                 return;
             }
@@ -1922,8 +1924,7 @@ fn with_command(
                 _ => strtoul_0(w1),
             };
             if let Some(action) = crate::editor::editor_trigger::StatementAction::from_control(id) {
-                let (what, arg) = action.command();
-                x::trigger_edit(0, what, arg, sim_world);
+                x::statement_action(action, sim_world);
                 return;
             }
             if strtoul_0(w1) == 0x89a {
@@ -2037,19 +2038,9 @@ fn with_command(
             // terrainmouse X Y | terrainmouse update: the tab's MouseMove or Update
             #[cfg(not(test))]
             {
-                use crate::editor::editor_form::{EE_SCREENS_SEFM_GROUP_MOUSE_MOVE, EE_SCREENS_SEFM_GROUP_UPDATE};
-                let t = x::tab_group(2);
-                if w1 == "update" {
-                    crate::editor::editor_groups_ffi::dispatch(t, EE_SCREENS_SEFM_GROUP_UPDATE, 0.0, 0.0, sim_world);
-                } else {
-                    crate::editor::editor_groups_ffi::dispatch(
-                        t,
-                        EE_SCREENS_SEFM_GROUP_MOUSE_MOVE,
-                        f(1),
-                        f(2),
-                        sim_world,
-                    );
-                }
+                use crate::editor::editor_form::GroupCall;
+                let call = if w1 == "update" { GroupCall::Update } else { GroupCall::MouseMove([f(1), f(2)]) };
+                crate::editor::editor_groups_ffi::dispatch(x::tab_group(2), call, sim_world);
             }
         }),
         "brushhl" => Box::new(|_, _| {

@@ -28,6 +28,8 @@ pub struct UnitClassUpgrade {
     name: WideText,
     pub(crate) pending_media: Option<PendingLoad>,
     pub(crate) pending_buttons: Option<PendingLoad>,
+    /// The world's handle for this record while it is registered.
+    pub(super) key: Option<crate::ids::StatsHandle>,
 }
 
 const _: () = {
@@ -55,6 +57,7 @@ impl UnitClassUpgrade {
             name: WideText::new(),
             pending_media: None,
             pending_buttons: None,
+            key: None,
         })
     }
 

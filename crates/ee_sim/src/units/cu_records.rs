@@ -163,9 +163,10 @@ pub enum Query {
     ProjectileClass,
     BuildQueueIndex(u64),
     Class(ClassField),
-    SelectedClass(u64, ClassField),
+    SelectedClass(Option<crate::ids::UnitClassHandle>, ClassField),
+    #[cfg(test)]
     LookupClass(i32),
-    AtcCargoRoom(u64),
+    AtcCargoRoom(Option<crate::ids::UnitClassHandle>),
     Stance(u64),
     EnemyState(u64),
     StanceToward(u64),
@@ -502,8 +503,8 @@ impl Query {
         let handle = unit.handle;
         // Explicit handles and table slots do not require a live source unit.
         let source = || unit.get_in(world.units());
-        let selected = |other| {
-            if other != 0 {
+        let selected = |other: Option<crate::ids::UnitClassHandle>| {
+            if other.is_some() {
                 world.unit_classes().by_handle(other)
             } else {
                 world.class(source()?.unit.mUnitClass?)
@@ -543,13 +544,14 @@ impl Query {
                     .and_then(|u| u.complex.mCitizenBuildQueue.iter().position(|&t| t == target))
                     .map_or(-1, |i| i as i64);
             }
-            Self::Class(field) => return selected(0).map_or(0, |cls| field.get(cls)),
+            Self::Class(field) => return selected(None).map_or(0, |cls| field.get(cls)),
             Self::SelectedClass(other, field) => return selected(other).map_or(0, |cls| field.get(cls)),
+            #[cfg(test)]
             Self::LookupClass(index) => {
                 return u16::try_from(index)
                     .ok()
                     .and_then(|id| world.class(crate::ids::ClassId::new(id)))
-                    .map_or(0, |cls| cls.as_handle() as i64);
+                    .map_or(0, |cls| cls.as_handle().raw_u64() as i64);
             }
             Self::InSpace => {
                 let tile = |axis: f32| i64::from(ee_base::math::um::floor_unsigned(axis) as i32);
@@ -614,7 +616,7 @@ impl Query {
                 .mUnitClass
                 .and_then(|id| world.class(id))
                 .and_then(|class| world.class(class.links.mProjectileClass?))
-                .map_or(0, |cls| cls.as_handle() as i64),
+                .map_or(0, |cls| cls.as_handle().raw_u64() as i64),
             Self::WorldClearing
             | Self::UnitSet(_)
             | Self::SetHasType(_)
@@ -624,9 +626,10 @@ impl Query {
             | Self::BuildQueueIndex(_)
             | Self::Class(_)
             | Self::SelectedClass(..)
-            | Self::LookupClass(_)
             | Self::InSpace
             | Self::AtcCargoRoom(..) => unreachable!(),
+            #[cfg(test)]
+            Self::LookupClass(_) => unreachable!(),
 
             Self::Stance(other) => stance(owner(), other_owner(other)),
             Self::StanceToward(handle) => stance(owner(), explicit(handle)),
@@ -804,7 +807,7 @@ pub enum Link {
 }
 
 pub enum Change {
-    InitializeClass(u64),
+    InitializeClass(Option<crate::ids::UnitClassHandle>),
     ReloadTimer {
         owner: Option<crate::ids::UnitId>,
         timer: i32,
@@ -1015,7 +1018,7 @@ impl Change {
                 }
             }
             Self::InitializeClass(handle) => {
-                let class = if handle == 0 {
+                let class = if handle.is_none() {
                     world.units().get(id).and_then(|u| u.unit.mUnitClass).and_then(|id| world.class(id))
                 } else {
                     world.unit_classes().by_handle(handle)
@@ -1624,12 +1627,12 @@ mod recording {
                     Query::ComplexLocation(0)
                 }
                 Query::SelectedClass(handle, field) => {
-                    a = handle;
-                    Query::SelectedClass(0, field)
+                    a = crate::ids::UnitClassHandle::opt_u64(handle);
+                    Query::SelectedClass(None, field)
                 }
                 Query::AtcCargoRoom(handle) => {
-                    a = handle;
-                    Query::AtcCargoRoom(0)
+                    a = crate::ids::UnitClassHandle::opt_u64(handle);
+                    Query::AtcCargoRoom(None)
                 }
                 Query::LookupClass(index) => {
                     b = i64::from(index);
@@ -1722,7 +1725,9 @@ mod recording {
                 Self::CheckIgnored { target, check_location } => {
                     (Trace::TargetIgnored, target, i64::from(check_location), 0)
                 }
-                Self::InitializeClass(class) => (Trace::InitializeClass, class, 0, 0),
+                Self::InitializeClass(class) => {
+                    (Trace::InitializeClass, crate::ids::UnitClassHandle::opt_u64(class), 0, 0)
+                }
                 Self::HeroesInProduction(x) => (Trace::HeroesInProduction, 0, i64::from(x), 0),
                 Self::PreviousNext(x) => (Trace::PreviousNext, 0, i64::from(x), 0),
                 Self::Stop => (Trace::Stop, 0, 0, 0),
@@ -1961,13 +1966,13 @@ mod tests {
         let mut unit = Box::new(Unit::new(true));
         unit.unit.mUnitClass = Some(id);
         let (uid, source) = world.units_mut().insert(unit, true);
-        Change::InitializeClass(selected).apply(&mut world, source);
+        Change::InitializeClass(Some(selected)).apply(&mut world, source);
         let unit = world.units().get(uid).unwrap();
         assert_eq!(unit.physical_model.scale, 2.0);
         assert!(unit.complex.mIsCitizen);
         assert!(!unit.complex.mIsDeletable);
         assert_eq!((unit.complex.mCargoRoom, unit.complex.mCollisionRadius), (6, 2.25));
-        Change::InitializeClass(0).apply(&mut world, source);
+        Change::InitializeClass(None).apply(&mut world, source);
         let unit = world.units().get(uid).unwrap();
         assert_eq!(unit.physical_model.scale, 1.5);
         assert!(unit.complex.mIsDeletable);
@@ -1981,14 +1986,14 @@ mod tests {
         class.fields.mUnitType = u32::MAX;
         class.fields.mWeight = -7;
         let handle = world.unit_classes_mut().insert(id, class);
-        assert_eq!(Query::LookupClass(2).get(&world, 0) as u64, handle);
+        assert_eq!(Query::LookupClass(2).get(&world, 0) as u64, handle.raw_u64());
         assert_eq!(Query::LookupClass(-1).get(&world, 0), 0);
-        assert_eq!(Query::SelectedClass(handle, ClassField::Weight).get(&world, 0), -7);
-        assert_eq!(Query::SelectedClass(0, ClassField::Weight).get(&world, 0), 0);
+        assert_eq!(Query::SelectedClass(Some(handle), ClassField::Weight).get(&world, 0), -7);
+        assert_eq!(Query::SelectedClass(None, ClassField::Weight).get(&world, 0), 0);
         let mut unit = Box::new(Unit::new(true));
         unit.unit.mUnitClass = Some(id);
         let (_, source) = world.units_mut().insert(unit, true);
-        assert_eq!(Query::SelectedClass(0, ClassField::Weight).get(&world, source), -7);
+        assert_eq!(Query::SelectedClass(None, ClassField::Weight).get(&world, source), -7);
         assert_eq!(Query::Class(ClassField::UnitType).get(&world, source), -1);
         assert_eq!(Query::Class(ClassField::UnsignedType).get(&world, source), i64::from(u32::MAX));
     }

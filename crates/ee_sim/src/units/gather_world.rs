@@ -5,6 +5,7 @@
 //! resource spots, the place on a tile) are the same entry points the C++ forwarders called, so every UUTL note is
 //! as before; the class's resource search (its UCBD note) and the goal calls stay host operations.
 
+use crate::ids::UnitClassHandle;
 use crate::units::world::WorldHost;
 
 /// `kActionMoveToWaitingArea`, `kActionMoveToResource`, `kActionMoveToRepairSite`
@@ -54,13 +55,13 @@ pub trait GatherWorldHost: WorldHost {
 
 /// A worker's distance, current tile and candidate placements must agree.
 pub(super) trait ResourceSite {
-    fn worker_tile(&mut self, unit: u64) -> (u64, (i32, i32));
+    fn worker_tile(&mut self, unit: u64) -> (Option<UnitClassHandle>, (i32, i32));
     /// `complex->DistanceSquaredToUnit(other)`
     fn squared_distance_to_unit(&mut self, complex: u64, other: u64) -> f32;
     /// `EEGetResourceSpots(resource, tiles)`
     fn resource_spots(&mut self, resource: u64) -> Vec<(i32, i32)>;
     /// `EEFindPlaceOnTile(unit, class, x, y, 1, x, y, 1, &zero)`
-    fn place_on_tile(&mut self, unit: u64, class: u64, x: i32, y: i32) -> bool;
+    fn place_on_tile(&mut self, unit: u64, class: Option<UnitClassHandle>, x: i32, y: i32) -> bool;
 }
 
 /// `EETileDistanceLess(center)(a, b)` on units: the farther tile first (the sort puts the nearest last)
@@ -282,7 +283,7 @@ pub struct MineSearch {
 }
 
 impl MineSearch {
-    pub(super) fn try_resource(&mut self, mut step: super::step::UnitStep<'_>) -> Option<u64> {
+    pub(super) fn try_resource(&mut self, mut step: super::step::UnitStep<'_>) -> Option<crate::ids::GoalId> {
         let player = self.owner.get_or_insert_with(|| {
             let worker = crate::world::UnitView::from_world_handle(step.world, self.worker).expect("a unit handle");
             worker.player_in(step.world).map_or(0, |p| p.handle())
@@ -324,10 +325,10 @@ pub fn gather_near_building(h: &mut dyn GatherWorldHost, unit: u64, target: u64,
 }
 
 impl ResourceSite for &crate::World {
-    fn worker_tile(&mut self, unit: u64) -> (u64, (i32, i32)) {
+    fn worker_tile(&mut self, unit: u64) -> (Option<UnitClassHandle>, (i32, i32)) {
         let worker = crate::world::UnitView::from_world_handle(self, unit).expect("a live gatherer");
         let (x, y) = worker.tile_xy();
-        (worker.class_in(self).map_or(0, |c| c.handle()), (x as i32, y as i32))
+        (worker.class_in(self).map(|c| c.handle()), (x as i32, y as i32))
     }
     fn squared_distance_to_unit(&mut self, complex: u64, other: u64) -> f32 {
         super::unit_geom::distance_squared_to_unit_of_in(self, complex, other)
@@ -335,7 +336,7 @@ impl ResourceSite for &crate::World {
     fn resource_spots(&mut self, resource: u64) -> Vec<(i32, i32)> {
         super::uu_direct::resource_spots(self, resource).into_iter().map(|[x, y]| (x, y)).collect()
     }
-    fn place_on_tile(&mut self, unit: u64, class: u64, x: i32, y: i32) -> bool {
+    fn place_on_tile(&mut self, unit: u64, class: Option<UnitClassHandle>, x: i32, y: i32) -> bool {
         super::uu_direct::place_on_tile(self, unit, class, [x, y])
     }
 }
@@ -446,7 +447,9 @@ mod tests {
         fn assign_mine(&mut self, search: &mut MineSearch, resource: u64, sim_world: &mut crate::World) -> bool {
             use crate::units::build::BuildHost;
             search.owner.get_or_insert_with(|| self.build_unit(search.worker, sim_world).player);
-            if resource == 0 || (self.unit(resource).unit_class == 0x900 && self.users as u32 >= 3) {
+            if resource == 0
+                || (self.unit(resource).unit_class == Some(UnitClassHandle::fixture(0x900)) && self.users as u32 >= 3)
+            {
                 return false;
             }
             self.assign_gather(search.worker, resource, search.storage, sim_world);
@@ -455,7 +458,7 @@ mod tests {
     }
 
     impl ResourceSite for World {
-        fn worker_tile(&mut self, unit: u64) -> (u64, (i32, i32)) {
+        fn worker_tile(&mut self, unit: u64) -> (Option<UnitClassHandle>, (i32, i32)) {
             let u = self.unit(unit);
             (u.unit_class, (u.tile_x, u.tile_y))
         }
@@ -465,7 +468,7 @@ mod tests {
         fn resource_spots(&mut self, _r: u64) -> Vec<(i32, i32)> {
             self.surrounding.clone()
         }
-        fn place_on_tile(&mut self, _u: u64, _c: u64, x: i32, y: i32) -> bool {
+        fn place_on_tile(&mut self, _u: u64, _c: Option<UnitClassHandle>, x: i32, y: i32) -> bool {
             self.log.push(format!("place {x},{y}"));
             true
         }
@@ -545,7 +548,7 @@ mod tests {
         w.footprint_units = vec![0x31, 0x32];
         w.users = 3;
         for m in [0x31, 0x32] {
-            *w.unit(m) = EeUnitsBuildUnit { unit_class: 0x900, ..Default::default() };
+            *w.unit(m) = EeUnitsBuildUnit { unit_class: Some(UnitClassHandle::fixture(0x900)), ..Default::default() };
         }
         gather_near_building(&mut w, 0xa, 0xb, sim_world);
         // two first searches (the original's repeat only when the first finds none: here one), each rejection a search
@@ -646,7 +649,7 @@ mod tests {
         assert_eq!(worker, h);
         let goal = world.units().get_by_handle(h).unwrap().owned_goal_queue(0).unwrap().goal(0).unwrap();
         assert_eq!(world.units().holders(key), Some(2));
-        assert_eq!(world.goals().get_raw(goal).unwrap().kind, crate::units::gather::GOAL_GATHER);
+        assert_eq!(world.goals().get(goal).unwrap().kind, crate::units::gather::GOAL_GATHER);
         world.player_mut(pid).unwrap().fields.mMiningLimit = 1;
         world.units_mut().get_by_handle_mut(h).unwrap().rts.mPlayer = Some(pid);
         assert!(!UnitStep::new(&mut world, r, false).open_spot(h, GatherSpace(2)));

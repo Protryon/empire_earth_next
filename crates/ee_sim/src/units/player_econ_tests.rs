@@ -71,7 +71,7 @@ impl EconHost for Econ {
             node as i32 - 1000
         }
     }
-    fn reason_text(&mut self, _: &mut UWideString, _: Option<Rejection>) -> i32 {
+    fn reason_text(&mut self, _: &mut ByteText, _: Option<Rejection>) -> i32 {
         12
     }
     fn player_record(&mut self, payment: Option<u64>, _sim_world: &crate::World) -> Balance {
@@ -198,7 +198,7 @@ fn a_classless_payment_records_minus_one() {
     with_player(|p| {
         let mut e = Econ { on: true, ..Default::default() };
         e.session.note_tick();
-        Economy { p, e: &mut e }.pay_improvement(0, 3, sim_world);
+        Economy { p, e: &mut e }.pay_improvement(None, 3, sim_world);
         assert_eq!(&e.records[0][..5], &[7, 3, -1, 3, 0]);
         assert!(p.h.calls.is_empty(), "no class: nothing paid");
     });
@@ -210,7 +210,7 @@ fn the_reason_text_is_measured_for_the_three_text_decisions() {
     with_player(|p| {
         let mut e = Econ { on: true, ..Default::default() };
         e.session.note_tick();
-        Economy { p, e: &mut e }.can_improve(1, 2, Some(&mut UWideString::unallocated()), sim_world);
+        Economy { p, e: &mut e }.can_improve(1, 2, Some(&mut ByteText::new()), sim_world);
         let r = &e.records[0];
         assert_eq!(r[2..5], [1, 2, 1]);
         assert_eq!(r[6], 12);

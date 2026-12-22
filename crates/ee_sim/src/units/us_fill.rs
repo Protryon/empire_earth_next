@@ -73,9 +73,9 @@ pub(super) fn publish_player(world: &mut crate::World, player: u64) {
 
 /// Clear this owner's membership and ID indexes before detaching the player.
 /// Its events and civilization must be released after the World borrow ends.
-pub fn detach_player(world: &mut crate::World, address: usize) -> Option<Box<crate::world::Player>> {
-    clear_player(world, address as u64);
-    world.take_player_by_addr(address)
+pub fn detach_player(world: &mut crate::World, player: usize) -> Option<Box<crate::world::Player>> {
+    clear_player(world, player as u64);
+    world.take_player_by_addr(player)
 }
 
 #[cfg(test)]
@@ -114,6 +114,7 @@ mod tests {
         let mut p = Player::new();
         p.rts.mPlayerID = 2;
         p.saved.mEnemies[3] = 1;
+        w.name_player(&mut p);
         let table = Roster::read(&p);
         assert_eq!((table.player, table.owner, table.enemies[3], table.enemies[0]), (p.as_handle(), 2, 1, 0));
         assert_eq!(table.first, 0);
@@ -147,7 +148,7 @@ mod tests {
         let player = crate::ids::PlayerId::new(1).unwrap();
         let mut p = Box::new(Player::new());
         p.rts.mPlayerID = 2;
-        let handle = p.as_handle();
+        let handle = w.name_player(&mut p);
         w.set_player(player, p);
         let (id, unit) = w.units_mut().insert(Box::new(Unit::new(false)), false);
         let u = w.units_mut().get_mut(id).unwrap();

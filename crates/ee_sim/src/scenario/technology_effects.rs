@@ -187,7 +187,7 @@ pub(super) enum TechnologyAction {
     Extend(BoundTree, i32, i32),
     LoadMedia(i32),
     Research(BoundTree, i32),
-    ReplaceQueued(u64),
+    ReplaceQueued(Option<crate::ids::UnitClassHandle>),
     Obsolete(BoundTree, i32),
 }
 
@@ -258,7 +258,7 @@ pub(super) fn advance_technology(
                 if let Some(class) =
                     usize::try_from(data.mUnitClass).ok().and_then(|i| world.unit_classes().handle_at(i))
                 {
-                    return Some(TechnologyAction::ReplaceQueued(class));
+                    return Some(TechnologyAction::ReplaceQueued(Some(class)));
                 }
             }
             return Some(TechnologyAction::Obsolete(BoundTree::resolve(world, id)?, technology));
@@ -305,7 +305,7 @@ fn change_technology(
     slot: i32,
     change: TechnologyChange,
     load_media: impl Fn(u64, i32, &mut crate::World),
-    replace_queued: impl Fn(u64, u64, &mut crate::World),
+    replace_queued: impl Fn(u64, Option<crate::ids::UnitClassHandle>, &mut crate::World),
     sim_world: &mut crate::World,
 ) {
     let owner = scene.owner();
@@ -531,7 +531,7 @@ mod tests {
         let mut header = crate::world::view_tests::FakeWorld::default();
         header.rts.mNumPlayers = 2;
         let manager = owner.update(|world| {
-            header.rts.mPlayers[1] = std::ptr::from_mut(world.player_mut(slot).unwrap()).addr();
+            header.rts.mPlayers[1] = world.player_mut(slot).unwrap().as_handle() as usize;
             let manager = world.scenario_mut().new_manager();
             header.fields.mScenarioManager = manager.to_raw() as usize;
             let view = crate::world::WorldView::fixture(&header);
@@ -582,7 +582,7 @@ mod tests {
                 TechnologyChange::Remove,
                 |_, _, _sim_world| panic!("removal loaded media"),
                 |handle, queued, _sim_world| {
-                    assert_eq!((handle, queued), (player, class));
+                    assert_eq!((handle, queued), (player, Some(class)));
                     {
                         let w = &mut *_sim_world;
                         assert_eq!(pending(w), 1);

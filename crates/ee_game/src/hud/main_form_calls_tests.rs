@@ -80,7 +80,7 @@ fn the_mouse_modes() {
     let mut f = Fake::default();
     f.answer("end_cinematic_event_new", &[9]);
     run(&mut f, EE_SCREENS_MF_OP_MD_CINEMATIC, EE_SCREENS_MF_CINE_END, 0, sim_world);
-    assert_eq!(f.calls(), "end_cinematic_event_new()\npost_event(9)\nevent_dereference(9)");
+    assert_eq!(f.calls(), "end_cinematic_event_new()\npost_event(EventKey(9))\nevent_dereference(EventKey(9))");
     let mut f = Fake::default();
     let (_, io) = {
         f.out("gate_preview", 3);
@@ -147,7 +147,8 @@ fn the_form() {
     );
     assert_eq!(
         f.calls(),
-        "screen_event_new(3)\nscreen_event_new(4)\nscreen_event_new(0)\nmf_add_hot_key(form, 1, 2, 3, 4, 0, 50, 51, 0, 9, true)"
+        "screen_event_new(3)\nscreen_event_new(4)\nscreen_event_new(0)\nmf_add_hot_key(form, 1, 2, 3, 4, \
+         [None, Some(EventKey(50)), Some(EventKey(51)), None], 9, true)"
     );
     let mut f = Fake::default();
     f.answer("mf_unit", &[5]).answer("unit_has_complex", &[1]);

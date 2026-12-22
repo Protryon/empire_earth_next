@@ -19,7 +19,6 @@ The left column is relative to `ee_game::screens` at `fdd72fbdd4`. The right col
 | `campaign_model_ffi` | [`menu::campaign_model_ffi`](../../crates/ee_game/src/menu/campaign_model_ffi.rs) |
 | `chat` | [`menu::chat`](../../crates/ee_game/src/menu/chat.rs) |
 | `chat_ffi` | [`menu::chat_ffi`](../../crates/ee_game/src/menu/chat_ffi.rs) |
-| `chat_line` | [`menu::chat_line`](../../crates/ee_game/src/menu/chat_line.rs) |
 | `chat_log` | [`menu::chat_log`](../../crates/ee_game/src/menu/chat_log.rs) |
 | `chat_log_ffi` | [`menu::chat_log_ffi`](../../crates/ee_game/src/menu/chat_log_ffi.rs) |
 | `civ_builder` | [`civilization::civ_builder`](../../crates/ee_game/src/civilization/civ_builder.rs) |

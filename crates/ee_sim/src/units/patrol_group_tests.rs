@@ -306,7 +306,8 @@ fn town_repair_adopts_the_first_free_matching_route_and_retains_it_once() {
 
     let mut world = crate::World::new();
     let mut pl = Box::new(crate::world::Player::new());
-    let town = world.towns_mut().alloc_town(pl.as_handle()).1;
+    let owner_handle = world.name_player(&mut pl);
+    let town = world.towns_mut().alloc_town(owner_handle).1;
     let other = world.towns_mut().alloc_town(pl.as_handle()).1;
     world.towns_mut().get_mut(town).unwrap().area.area.hull.push(EeHullPoint::new(3, 4));
     let mut u = Box::new(crate::world::Unit::new(true));
@@ -352,7 +353,7 @@ fn town_edits_restore_the_survivors_after_deletion_and_order_new_points() {
     let mut player = Box::new(crate::world::Player::new());
     player.rts.mPlayerID = 1;
     player.lists = Some(Box::default());
-    let owner = player.as_handle();
+    let owner = world.name_player(&mut player);
     world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
     let group = TownPatrol(owner).attach(&mut world).to_raw();
     let a = point(&mut world, 0, 0);
@@ -434,7 +435,7 @@ fn repair_keeps_the_resolved_prefix_and_retains_each_unit_once() {
         player.buckets[n as usize].count = 1;
     }
     header.rts.mNumPlayers = 2;
-    header.rts.mPlayers[1] = player.as_handle() as usize;
+    header.rts.mPlayers[1] = world.name_player(&mut player) as usize;
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
     let (group, result) =
@@ -527,7 +528,7 @@ fn removing_the_final_patrol_point_releases_its_link_and_the_list_reference() {
     let slot = crate::ids::PlayerId::new(1).unwrap();
     let mut player = Box::new(crate::world::Player::new());
     player.lists = Some(Box::default());
-    let owner = player.as_handle();
+    let owner = world.name_player(&mut player);
     world.set_player(slot, player);
     let group = TownPatrol(owner).attach(&mut world);
     let mut point = Box::new(crate::world::Unit::new(true));
@@ -594,7 +595,7 @@ fn ordered_points_resolve_the_saved_target_and_sender_before_creation() {
     let mut w = crate::World::new();
     let mut player = Box::new(crate::world::Player::new());
     player.rts.mPlayerID = 1;
-    let handle = player.as_handle();
+    let handle = w.name_player(&mut player);
     w.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
     let group = new_group_in(w.patrol_groups_mut());
     let a = point(&mut w, 0, 0);
@@ -629,7 +630,7 @@ fn point_creation_registers_the_goals_current_route_after_the_callback() {
     world.goals_mut().set_kind_state(goal, GoalKind::Patrol(Patrol::empty(old)));
     let mut edit = RouteEdit::Register { owner, goal: Some(goal) };
     let at = [3, 4];
-    let first = RouteCursor::Goal { owner, goal, at };
+    let first = RouteCursor::Goal { owner, goal: Some(goal), at };
     assert_eq!((first, &mut edit).prepare_in(&mut world), (old, Some(RouteAction::Create { at, after: 0, player: 7 })));
     assert!(world.player_by_handle(owner).unwrap().lists.as_ref().unwrap()[PlayerList::Patrols].is_empty());
     let unit = point(&mut world, 3, 4);

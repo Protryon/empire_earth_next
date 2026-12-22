@@ -30,8 +30,8 @@ struct Mock {
 }
 
 fn replace(h: &mut Mock, r: crate::units::uu_body::Replacement, _: &mut crate::World) -> u64 {
-    h.replaced.push((r.unit, r.player, r.class));
-    r.unit + if r.class == 42 { 10 } else { 20 }
+    h.replaced.push((r.unit, r.player, UnitClassHandle::opt_u64(r.class)));
+    r.unit + if r.class == Some(UnitClassHandle::fixture(42)) { 10 } else { 20 }
 }
 impl GateSite for Mock {
     fn gate_tiles(&mut self, tile: [i32; 2], direction: i32) -> Vec<[i32; 2]> {
@@ -63,7 +63,7 @@ impl GateConstruction for Mock {
         let walls = walls_on_site(self, tile, direction, sim_world);
         let &(_, kind) = walls.first()?;
         self.fits(tile, direction, kind, &mut Vec::new(), sim_world)
-            .then_some(GateSurvey { plan: GatePlan { player: 5, class: 42 }, walls })
+            .then_some(GateSurvey { plan: GatePlan { player: 5, class: Some(UnitClassHandle::fixture(42)) }, walls })
     }
     fn player_walls(&mut self, _: i32, _: u64, _sim_world: &crate::World) -> Vec<u64> {
         self.player_lists.pop_front().unwrap()
@@ -119,8 +119,8 @@ impl GateHost for Mock {
     fn start(&mut self, p: u64, a: u32, _sim_world: &mut crate::World) {
         self.actions.push((p, a))
     }
-    fn replacement(&mut self, _: u64, _sim_world: &crate::World) -> (u64, i32) {
-        (6, 3)
+    fn replacement(&mut self, _: u64, _sim_world: &crate::World) -> (Option<UnitClassHandle>, i32) {
+        (Some(UnitClassHandle::fixture(6)), 3)
     }
     fn complex(&mut self, u: u64) -> u64 {
         u
@@ -167,7 +167,7 @@ impl GateHost for Mock {
             0
         }
     }
-    fn append_part(&mut self, _: u64, u: u64, corners: i32, out: &mut Vec<[i32; 2]>) {
+    fn append_part(&mut self, _: Option<UnitClassHandle>, u: u64, corners: i32, out: &mut Vec<[i32; 2]>) {
         assert_eq!(corners, 1);
         self.visits.push(u);
         if u == 2 {
@@ -234,7 +234,10 @@ fn a_gate_is_built_from_the_five_walls() {
     );
     assert_eq!(h.health, Some((22, 0.5)));
     assert_eq!(h.posts, [(24, 20.), (20, 20.)]);
-    assert_eq!(completion.map(|(plan, g)| (plan.player, plan.class, g)), Some((5, 42, 22)));
+    assert_eq!(
+        completion.map(|(plan, g)| (plan.player, plan.class, g)),
+        Some((5, Some(UnitClassHandle::fixture(42)), 22))
+    );
 }
 #[test]
 fn no_wall_no_gate() {
@@ -250,7 +253,7 @@ fn no_wall_no_gate() {
 fn a_replaced_gate_piece_takes_its_four_pieces_along() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock { parts: [10, 11, 0, 13, 14], ..Default::default() };
-    gate_replaced(&mut h, UnitQueries { class: 1, unit: 2 }, 32, replace, sim_world);
+    gate_replaced(&mut h, UnitQueries { class: Some(UnitClassHandle::fixture(1)), unit: 2 }, 32, replace, sim_world);
     assert_eq!(h.queried, [0, 1, 3, 4]);
     assert_eq!(h.links, [(34, 30), (30, 33), (33, 31), (31, 32)]);
     assert_eq!(h.actions, [(34, ACTION_IDLE), (30, ACTION_IDLE), (33, 15002), (31, 15002)]);
@@ -259,7 +262,7 @@ fn a_replaced_gate_piece_takes_its_four_pieces_along() {
 fn a_missing_gate_piece_is_skipped() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock { parts: [10, 11, 0, 0, 14], ..Default::default() };
-    gate_replaced(&mut h, UnitQueries { class: 1, unit: 2 }, 32, replace, sim_world);
+    gate_replaced(&mut h, UnitQueries { class: Some(UnitClassHandle::fixture(1)), unit: 2 }, 32, replace, sim_world);
     assert_eq!(h.replaced, [(10, 1, 6), (11, 1, 6), (14, 1, 6)]);
     assert_eq!(h.links, [(34, 30), (31, 32)]);
     assert_eq!(h.actions, [(34, ACTION_IDLE), (30, ACTION_IDLE), (31, 15002)]);
@@ -268,7 +271,7 @@ fn a_missing_gate_piece_is_skipped() {
 fn a_broken_chain_does_not_take_the_gate_or_a_piece_twice() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock { parts: [10, 7, 0, 13, 10], ..Default::default() };
-    gate_replaced(&mut h, UnitQueries { class: 1, unit: 7 }, 32, replace, sim_world);
+    gate_replaced(&mut h, UnitQueries { class: Some(UnitClassHandle::fixture(1)), unit: 7 }, 32, replace, sim_world);
     assert_eq!(h.replaced, [(10, 1, 6), (13, 1, 6)]);
     assert_eq!(h.links, [(30, 33)]);
 }
@@ -302,29 +305,29 @@ fn the_nearest_target_building_is_found_ring_by_ring() {
 fn a_gate_lists_the_tiles_of_its_pieces_not_left_out() {
     let mut h = Mock::default();
     let mut tiles = vec![[7, 7]];
-    gate_surrounding(&mut h, 1, 3, &mut tiles, 1, false);
+    gate_surrounding(&mut h, Some(UnitClassHandle::fixture(1)), 3, &mut tiles, 1, false);
     assert_eq!(h.visits, [2, 3]);
     assert_eq!(tiles, [[0, 1], [3, 2], [1, 2]]);
     tiles.push([5, 2]);
-    gate_surrounding(&mut h, 1, 3, &mut tiles, 1, true);
+    gate_surrounding(&mut h, Some(UnitClassHandle::fixture(1)), 3, &mut tiles, 1, true);
     assert_eq!(tiles, [[0, 1], [5, 2], [3, 2], [1, 2]]);
 }
 #[test]
 fn gates_and_space_buildings_run_base_creation_first() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
-    gate_unit_created(&mut h, UnitQueries { class: 1, unit: 2 }, sim_world);
-    space_unit_created(&mut h, UnitQueries { class: 1, unit: 2 }, sim_world);
+    gate_unit_created(&mut h, UnitQueries { class: Some(UnitClassHandle::fixture(1)), unit: 2 }, sim_world);
+    space_unit_created(&mut h, UnitQueries { class: Some(UnitClassHandle::fixture(1)), unit: 2 }, sim_world);
     assert_eq!(h.events, ["building", "close", "building", "space"]);
 }
 #[test]
 fn a_space_building_arrives_on_its_waypoint_tile() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock { at: [3, 4], point: [3.5, 4.5, 0.], ..Default::default() };
-    assert!(space_arrived(&mut h, 1, 2, 1.0, sim_world));
+    assert!(space_arrived(&mut h, Some(UnitClassHandle::fixture(1)), 2, 1.0, sim_world));
     h.at = [0, 0];
-    assert!(space_arrived(&mut h, 1, 2, 0.05, sim_world));
-    assert!(!space_arrived(&mut h, 1, 2, 1.0, sim_world));
+    assert!(space_arrived(&mut h, Some(UnitClassHandle::fixture(1)), 2, 0.05, sim_world));
+    assert!(!space_arrived(&mut h, Some(UnitClassHandle::fixture(1)), 2, 1.0, sim_world));
 }
 
 #[test]

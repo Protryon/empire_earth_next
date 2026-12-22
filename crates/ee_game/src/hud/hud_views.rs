@@ -27,7 +27,7 @@ use crate::computer_menu::ComputerChoice;
 use crate::hud::attributes::EeScreensHudUnit;
 use crate::hud::icon_bar::IconUnit;
 use crate::hud::main_form::*;
-use crate::hud::status_button::*;
+use crate::hud::main_group::{PanelUnit, UnitTraits};
 
 use crate::input::hot_keys::*;
 use crate::menu::diplomacy::EeScreensDiplomacyPlayer;
@@ -241,48 +241,48 @@ pub(crate) fn unit_id(handle: i64, sim_world: &ee_sim::World) -> i64 {
     unit(t, handle).map_or(0, |u| u.id() as i64)
 }
 
-/// The main panel group's world reads. `unit` is a unit's handle; the complex ones answer for its complex unit.
-pub(crate) mod main_group {
-    use super::*;
-    use crate::hud::main_group::UnitKind;
-    use ee_sim::World;
+pub(crate) fn in_cinematic(world: &ee_sim::World) -> bool {
+    ScreenWorld::new(&WorldScope::borrowed(world, None)).in_cinematic()
+}
 
-    fn scope(world: &World) -> WorldScope<'_> {
-        WorldScope::borrowed(world, None)
+/// The current player's `mSelectedViewedUnit`.
+pub(crate) fn viewed_unit(world: &ee_sim::World) -> Option<PanelUnit> {
+    let scope = WorldScope::borrowed(world, None);
+    PanelUnit::from_handle(current(&scope)?.selected_viewed_unit_handle() as usize)
+}
+
+/// The current player's unit with this saved ID.
+pub(crate) fn player_unit(id: u32, world: &ee_sim::World) -> Option<PanelUnit> {
+    let (handle, _) = local_unit(&WorldScope::borrowed(world, None), id, world)?;
+    PanelUnit::from_handle(handle as usize)
+}
+
+/// The main panel group's reads of a unit. A unit that is gone reads as nothing.
+impl PanelUnit {
+    fn view(self, world: &ee_sim::World) -> Option<UnitView<'_>> {
+        UnitView::from_world_handle(world, self.handle() as u64)
     }
 
-    pub(crate) fn player_unit(id: u32, world: &World) -> i64 {
-        local_unit(&scope(world), id, world).map_or(0, |(handle, _)| handle as i64)
+    fn complex_view(self, world: &ee_sim::World) -> Option<UnitView<'_>> {
+        self.view(world)?.complex_unit()
     }
 
-    pub(crate) fn in_cinematic(world: &World) -> bool {
-        ScreenWorld::new(&scope(world)).in_cinematic()
+    pub(crate) fn hit_points(self, world: &ee_sim::World) -> i32 {
+        self.view(world).map_or(0, |unit| unit.hit_points() as i32)
     }
 
-    pub(crate) fn selected_count(world: &World) -> u32 {
-        group(&scope(world)).map_or(0, |g| g.len() as u32)
+    pub(crate) fn id(self, world: &ee_sim::World) -> u32 {
+        self.view(world).map_or(0, |unit| unit.id() as u32)
     }
 
-    pub(crate) fn selected_unit(index: u32, world: &World) -> i64 {
-        group(&scope(world)).map_or(0, |g| g.unit_handle(index as usize) as i64)
-    }
-
-    pub(crate) fn viewed_unit(world: &World) -> i64 {
-        current(&scope(world)).map_or(0, |p| p.selected_viewed_unit_handle() as i64)
-    }
-
-    pub(crate) fn unit_hit_points(handle: i64, world: &World) -> i32 {
-        unit(&scope(world), handle).map_or(0, |u| u.hit_points() as i32)
-    }
-
-    pub(crate) fn unit_kind(handle: i64, world: &World) -> UnitKind {
-        let local = current_handle(&scope(world));
+    pub(crate) fn traits(self, world: &ee_sim::World) -> UnitTraits {
+        let local = current_handle(&WorldScope::borrowed(world, None));
         crate::gamecpp::records::read_unit_in(
-            crate::gamecpp::records::UnitKey::Handle(handle as usize),
+            crate::gamecpp::records::UnitKey::Handle(self.handle()),
             |world, u| {
                 let owner = u.rts.mPlayer.map_or(0, |id| world.player_handle(id));
                 let class = u.unit.mUnitClass.and_then(|id| world.class(id));
-                Some(UnitKind {
+                Some(UnitTraits {
                     complex: world.units().handle_of_opt(u.unit.mComplexUnit) != 0,
                     local: owner == local,
                     land_citizen: class.is_some_and(|c| c.fields.mCategory as u64 == CATEGORY_LAND_CITIZEN),
@@ -294,54 +294,49 @@ pub(crate) mod main_group {
         .unwrap_or_default()
     }
 
-    pub(crate) fn unit_class_value(handle: i64, world: &World) -> i32 {
-        unit(&scope(world), handle).and_then(|u| u.class()).map_or(0, |c| c.unit_class().fields.mL294 as i32)
+    pub(crate) fn class_value(self, world: &ee_sim::World) -> i32 {
+        self.view(world).and_then(|unit| unit.class()).map_or(0, |class| class.unit_class().fields.mL294 as i32)
     }
 
-    pub(crate) fn on_map_and_local(handle: i64, world: &World) -> bool {
-        let t = &scope(world);
-        unit(t, handle).is_some_and(|u| u.has_tile_node() && is_local(t, &u))
+    pub(crate) fn on_map_and_local(self, world: &ee_sim::World) -> bool {
+        self.view(world).is_some_and(|unit| unit.has_tile_node() && is_local(&WorldScope::borrowed(world, None), &unit))
     }
 
-    pub(crate) fn is_airport(handle: i64, world: &World) -> bool {
-        complex(&scope(world), handle).is_some_and(|u| unit_type(&u) == TYPE_AIRPORT)
+    pub(crate) fn is_airport(self, world: &ee_sim::World) -> bool {
+        self.complex_view(world).is_some_and(|unit| unit_type(&unit) == TYPE_AIRPORT)
     }
 
-    pub(crate) fn complex_is_local(handle: i64, world: &World) -> bool {
-        let t = &scope(world);
-        complex(t, handle).is_some_and(|u| is_local(t, &u))
+    /// The complex unit is the current player's.
+    pub(crate) fn is_local(self, world: &ee_sim::World) -> bool {
+        self.complex_view(world).is_some_and(|unit| is_local(&WorldScope::borrowed(world, None), &unit))
     }
 
-    pub(crate) fn is_worker(handle: i64, world: &World) -> bool {
-        complex(&scope(world), handle)
-            .is_some_and(|u| matches!(category(&u), CATEGORY_LAND_CITIZEN | CATEGORY_NAVAL_CITIZEN))
+    pub(crate) fn is_worker(self, world: &ee_sim::World) -> bool {
+        self.complex_view(world)
+            .is_some_and(|unit| matches!(category(&unit), CATEGORY_LAND_CITIZEN | CATEGORY_NAVAL_CITIZEN))
     }
 
-    pub(crate) fn before_ww2(handle: i64, world: &World) -> bool {
-        complex(&scope(world), handle)
-            .and_then(|u| u.player())
-            .and_then(|p| p.player().objects.mTechnologies)
-            .is_some_and(|tree| i64::from(world.tech().tree_fields(tree).mCurrentEpoch) < EPOCH_ATOMIC_WW2)
-    }
-
-    pub(crate) fn command(handle: i64, slot: u32, world: &World) -> u32 {
-        complex(&scope(world), handle)
-            .and_then(|u| u.class())
-            .and_then(|c| c.unit_class().fields.mCommands.get(slot as usize).map(|&k| k as u32))
+    pub(crate) fn class_command(self, index: usize, world: &ee_sim::World) -> u32 {
+        self.complex_view(world)
+            .and_then(|unit| unit.class())
+            .and_then(|class| class.unit_class().fields.mCommands.get(index).map(|&command| command as u32))
             .unwrap_or(0)
     }
 
-    /// The production queue's length. A citizen's build queue is another one.
-    pub(crate) fn build_queue_len(handle: i64, world: &World) -> u32 {
-        complex(&scope(world), handle).map_or(0, |u| u.build_queue_len() as u32)
+    pub(crate) fn before_ww2(self, world: &ee_sim::World) -> bool {
+        self.complex_view(world)
+            .and_then(|unit| unit.player())
+            .and_then(|player| player.player().objects.mTechnologies)
+            .is_some_and(|tree| i64::from(world.tech().tree_fields(tree).mCurrentEpoch) < EPOCH_ATOMIC_WW2)
     }
 
-    pub(crate) fn build_queue_technology(handle: i64, index: u32, world: &World) -> i32 {
-        complex(&scope(world), handle).and_then(|u| u.build_queue_technology(index as usize)).unwrap_or(0) as i32
+    /// The production queue's length. A citizen's queued buildings are another queue.
+    pub(crate) fn production_len(self, world: &ee_sim::World) -> u32 {
+        self.complex_view(world).map_or(0, |unit| unit.build_queue_len() as u32)
     }
 
-    fn complex<'t>(t: &'t WorldScope<'t>, handle: i64) -> Option<UnitView<'t>> {
-        unit(t, handle)?.complex_unit()
+    pub(crate) fn production_technology(self, index: usize, world: &ee_sim::World) -> i32 {
+        self.complex_view(world).and_then(|unit| unit.build_queue_technology(index)).unwrap_or(0) as i32
     }
 }
 
@@ -405,15 +400,15 @@ pub(crate) fn portrait_research(handle: i64, world: &ee_sim::World) -> i64 {
     unit(&scope, handle).map_or(0, |u| u.current_research())
 }
 
-/// The command buttons' part of the form's host (`EEStatusButtonOp`): the selection's reads.
-pub(crate) fn status_button(t: &WorldScope, op: u32, a: i64) -> Option<i64> {
-    let selected = || group(t).and_then(|g| unit(t, g.unit_handle(a as usize) as i64));
-    Some(match op {
-        EE_SCREENS_SB_OP_GROUP_COUNT => group(t).map_or(-1, |g| g.len() as i64),
-        EE_SCREENS_SB_OP_UNIT => selected().is_some() as i64,
-        EE_SCREENS_SB_OP_UNIT_TYPE => selected().map_or(0, |u| unit_type(&u) as i64),
-        _ => return None,
-    })
+/// The selected group's size; `None` without a group.
+pub(crate) fn group_count(t: &WorldScope) -> Option<u32> {
+    group(t).map(|g| g.len() as u32)
+}
+
+/// The type of the selected group's unit; `None` when it is gone.
+pub(crate) fn group_unit_type(t: &WorldScope, index: u32) -> Option<i64> {
+    let unit = unit(t, group(t)?.unit_handle(index as usize) as i64)?;
+    Some(unit_type(&unit) as i64)
 }
 
 /// The mouse modes' reads of the picked unit (`picked`, an `EEUnit*`) and of the first selected unit (`first`, an

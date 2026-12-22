@@ -58,7 +58,7 @@ pub(super) fn classes(
         .map(|i| {
             let c = table.at(i)?;
             if c.fields.mIsEnabled {
-                if let Some(name) = super::rmv::script_name(c.name_ustring().text_bytes()) {
+                if let Some(name) = super::rmv::script_name(c.name_bytes()) {
                     names.push((name, i as i32, c.fields.mTileSize.max(1) as u32));
                 }
             }
@@ -158,7 +158,7 @@ mod tests {
             assert!(MapSource::Installed(u64::MAX).select(world).map(dimensions).is_none());
             assert_eq!(
                 crate::units::uc_create::ClassProfile::in_world(world, rec::ClassRef::at(0).unwrap()).unwrap().handle,
-                f.class_addr as u64
+                crate::ids::UnitClassHandle::from_u64(f.class_addr as u64)
             );
             let (_, tree_site) = wall_site(world, grid, 0, 0).unwrap();
             assert!(tree_site.is_some());

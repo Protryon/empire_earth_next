@@ -207,14 +207,22 @@ impl<'a> Reader<'a> {
         Reader { bytes, at: 0 }
     }
 
+    /// The next `length` bytes; past the end the read's error, and the place stays.
+    pub fn take(&mut self, length: usize) -> Result<&'a [u8], i32> {
+        let taken = self.bytes[self.at..].get(..length).ok_or(CIV_END_OF_FILE)?;
+        self.at += length;
+        Ok(taken)
+    }
+
     /// `out.len()` bytes into `out` (left as it was past the end); the read's result.
     pub fn bytes(&mut self, out: &mut [u8]) -> i32 {
-        if self.at + out.len() > self.bytes.len() {
-            return CIV_END_OF_FILE;
+        match self.take(out.len()) {
+            Ok(taken) => {
+                out.copy_from_slice(taken);
+                CIV_OK
+            }
+            Err(e) => e,
         }
-        out.copy_from_slice(&self.bytes[self.at..self.at + out.len()]);
-        self.at += out.len();
-        CIV_OK
     }
 
     /// A 4-byte word (`FSFile::Read(unsigned long&)`); the read's error past the end.

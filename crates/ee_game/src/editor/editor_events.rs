@@ -17,7 +17,7 @@ pub(crate) enum EditorEvent {
 
 impl EditorEvent {
     /// The shortcut registry owns the initial reference until unbinding.
-    pub(crate) fn into_handle(self) -> usize {
+    pub(crate) fn into_handle(self) -> game_event::EventKey {
         game_event::event_new(4, 0, self)
     }
 
@@ -31,7 +31,7 @@ impl EditorEvent {
 }
 
 impl game_event::Event for EditorEvent {
-    fn process(&self, _: usize, _: usize, world: &mut ee_sim::World) -> i32 {
+    fn process(&self, _: usize, _: Option<crate::input::hotkeyobj::HotKey>, world: &mut ee_sim::World) -> i32 {
         #[cfg(not(test))]
         {
             crate::editor::editor_form_ffi::deliver(*self, world)

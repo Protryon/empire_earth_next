@@ -722,7 +722,8 @@ def _import_model(doc, bufs, ni, channels, correction):
     # LOD 0: EE_model's ranges when they hold the primitives' triangle counts, else one after the other
     counts = [len(x) // 3 for x in pidx]
     r0 = ext.get('lod0Ranges')
-    if not (_is_pair_list(r0, nmat) and all(r[1] == c for r, c in zip(r0, counts))):
+    if not (_is_pair_list(r0, nmat) and all(r[1] == c for r, c in zip(r0, counts))
+            and max([s + c for s, c in r0] + [0]) <= sum(counts)):
         r0, cum = [], 0
         for c in counts:
             r0.append([cum, c])

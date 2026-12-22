@@ -6,7 +6,7 @@ use crate::World;
 fn install(world: &mut World, index: u8) -> u64 {
     let mut player = Box::new(Player::new());
     player.lists = Some(Box::default());
-    let handle = player.as_handle();
+    let handle = world.name_player(&mut player);
     world.set_player(PlayerId::new(index).unwrap(), player);
     init_groups(world, handle);
     handle
@@ -44,7 +44,7 @@ fn tick_keeps_the_original_group_list_but_observes_members_changed_during_remova
     world.player_by_handle_mut(player).unwrap().group_lists.as_mut().unwrap().running = vec![added];
     for expected in [first, later] {
         assert!(matches!(sweep.advance(&mut world,PlayerResume::Validate(player)),
-            Some((_,PlayerAction::Group(GroupAction::Finish{group,goal:0}))) if group==expected));
+            Some((_,PlayerAction::Group(GroupAction::Finish{group,goal:None}))) if group==expected));
     }
     assert!(matches!(
         sweep.advance(&mut world, PlayerResume::Validate(player)),
@@ -162,7 +162,7 @@ fn queued(entries: &[(u32, f32, Vec<u32>)]) -> (World, u64) {
     for (k, t, list) in entries {
         p.fields.mQueued.map.insert(*k, (*t, list.clone()));
     }
-    let handle = p.as_handle();
+    let handle = world.name_player(&mut p);
     world.set_player(PlayerId::new(1).unwrap(), p);
     (world, handle)
 }

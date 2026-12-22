@@ -218,18 +218,14 @@ pub type StatusFields = std::sync::Arc<std::sync::Mutex<EeScreensStatusBoxFields
 
 /// The status plan retains the attribute slots between Fill and Refresh. The rendered
 /// controls and their labels live entirely in the HUD or editor model.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeScreensStatusBoxFields {
-    pub mAttributes: [i32; 14],
-    pub mAttributeCount: i32,
-    pub mArmorAttributeCount: i32,
-    pub mIsResourceShown: bool,
-}
-
-impl Default for EeScreensStatusBoxFields {
-    fn default() -> Self {
-        Self { mAttributes: [-1; 14], mAttributeCount: 0, mArmorAttributeCount: 0, mIsResourceShown: false }
-    }
+    /// The icon that shows each attribute.
+    pub icons: [Option<u32>; 14],
+    pub icon_count: u32,
+    pub armor_icon_count: u32,
+    /// The carried resource has the icon after the attributes'.
+    pub resource_shown: bool,
 }
 
 /// `EE_SCREENS_MF_OP_FIELD` (`set` None) or `SET_FIELD` (`set` the value) of the field `id` on the record: the
@@ -477,8 +473,8 @@ mod tests {
         assert!(!old_reset.pending());
         assert!(with_group(first, |_| ()).is_none());
         assert_eq!(with_group(second, |g| g.fields.mMode), Some(0));
-        status.lock().unwrap().mAttributeCount = 4;
-        assert_eq!(with_group(second, |g| g.status.lock().unwrap().mAttributeCount), Some(0));
+        status.lock().unwrap().icon_count = 4;
+        assert_eq!(with_group(second, |g| g.status.lock().unwrap().icon_count), Some(0));
         replace_group(address, false);
         assert!(with_group(second, |_| ()).is_none());
         crate::ui_runtime::world_form::get(form).unwrap().unregister();

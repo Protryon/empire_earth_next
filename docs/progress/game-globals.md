@@ -18,6 +18,8 @@ git grep -nP "$P" <commit> -- 'crates/ee_game/src/gamecpp/*.rs' ':!*_tests.rs' |
 git grep -hP '^    (ptr|val) \w+' <commit> -- crates/ee_game/src/gamecpp/globals.rs | wc -l
 ```
 
+A later pass (base `6fbcf56c75`) took `gamecpp` from 69 to 66, `crates/ee_game/src` from 223 to 220 and `crates` from 365 to 362. The volumes to restore after a save or a load are passed from `mute` to `unmute`, and the server's warning sound is loaded and played in one call. `DEBUG_SOUND` in `ui_host/scratch/values.rs` is not new, but the pattern can now see it. The UI manager's registry is still a static, but its type name hides it from the pattern.
+
 The pattern also counts locks, id counters and tables whose type name it knows. It misses a static whose type starts on the next line. No new static was added in another crate to take a value: the audio crate's manager and mixer tables gained a field each.
 
 ## Inventory of `globals.rs`
@@ -103,12 +105,12 @@ Every added lock is a leaf. Its closure copies or edits fields and calls nothing
 
 ## What is left
 
-69 matches remain in `gamecpp`. The larger groups:
+66 matches remain in `gamecpp`. The larger groups:
 
 - `global_objects.rs`: the live and staged settings, the names, the legacy record tables and their family guards. The guards order callbacks across threads, so they need the design in [game ownership](game-ownership.md) before they can go.
 - The database tables in `db_media.rs`. They have process lifetime, but could join the installed game data.
 - `rast.rs` `CURRENT` and `GAME_VIEWPORT`, `ro_lists.rs`, `ro_views.rs` `SNAPSHOT` and `ro_units.rs` `RU_UNIT_PANEL_ACTIVE`: drawing state that could join `GameScene`.
-- `startup.rs`: the layout heights, the first video mode and the data path. `persist_save.rs`: the volumes held during a load.
+- `startup.rs`: the layout heights, the first video mode and the data path. `persist_save.rs`: the last error text and the list of missing files the lobby shows.
 - Id counters, debug switches read once and the capture events of the test builds.
 
 ## Paths that need a live run

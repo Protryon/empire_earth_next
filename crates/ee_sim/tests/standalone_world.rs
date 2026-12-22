@@ -36,8 +36,9 @@ fn standalone_physics_commits_only_the_issuing_worlds_pending_groups() {
         let mut player = Box::new(Player::new());
         player.lists = Some(Box::default());
         let (_, unit) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let holder = world.name_player(&mut player);
         let group = world.groups_mut().alloc(Group {
-            player: player.as_handle(),
+            player: holder,
             kind: GroupKind::Active,
             references: 1,
             units: vec![unit],
@@ -241,6 +242,8 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
 
     let first = WorldStore::default();
     let second = WorldStore::default();
+    // Otherwise both worlds issue the same handles, and a foreign one names a record of its own.
+    second.update(|world| world.skip_handles(9));
 
     let setup = |owner: &WorldStore, unit_type: u32| {
         owner.update(|w| {
@@ -253,7 +256,7 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
             let mut pl = Box::new(Player::new());
             pl.rts.mPlayerID = 1;
             pl.objects.mTechnologies = Some(tree);
-            let pl_handle = pl.as_handle();
+            let pl_handle = w.name_player(&mut pl);
             w.set_player(pid, pl);
             let mut u = Box::new(ee_sim::world::Unit::new(true));
             u.rts.mObjectKind.mValue = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
@@ -296,8 +299,8 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
 
     assert_eq!(first.inspect(|w| ClassRef::Slot(ClassId::new(1)).resolve(w).unwrap().fields.mUnitType), 111);
     assert_eq!(second.inspect(|w| ClassRef::Slot(ClassId::new(1)).resolve(w).unwrap().fields.mUnitType), 222);
-    assert!(first.inspect(|w| ClassRef::Handle(cls_b).resolve(w).is_none()));
-    assert!(second.inspect(|w| ClassRef::Handle(cls_a).resolve(w).is_none()));
+    assert!(first.inspect(|w| ClassRef::Handle(Some(cls_b)).resolve(w).is_none()));
+    assert!(second.inspect(|w| ClassRef::Handle(Some(cls_a)).resolve(w).is_none()));
 
     let mut groups_a = GameGroups::for_owner(&first);
     let mut groups_b = GameGroups::for_owner(&second);
@@ -443,7 +446,7 @@ mod goals {
         );
 
         // Clone while another session is borrowed. The copy has its own identity and movement state.
-        let copy = second.inspect(|_| first.update(|sim_world| clone_goal_in(&first, a, sim_world)));
+        let copy = second.inspect(|_| first.update(|sim_world| clone_goal_in(&first, a, sim_world))).unwrap();
         assert_ne!(copy, a);
         first.update(|sim_world| location_goal_set_point_for(&first, a, [21.0, 22.0, 23.0], sim_world));
         assert_eq!(first.update(|sim_world| capture_location_in(&first, a, sim_world).2), [21.0, 22.0, 23.0]);
@@ -458,7 +461,7 @@ mod goals {
         first.update(|sim_world| goal_delete_in(&first, a, sim_world));
         let replacement = first.update(|sim_world| goal_new_location_in(&first, false, other, sim_world));
         assert_ne!(replacement, a);
-        assert_eq!(first.update(|sim_world| clone_goal_in(&first, a, sim_world)), 0);
+        assert_eq!(first.update(|sim_world| clone_goal_in(&first, a, sim_world)), None);
         assert_eq!(
             first.update(|sim_world| capture_location_in(&first, replacement, sim_world)),
             (GOAL_LOCATION, 3, other.location)
@@ -507,7 +510,7 @@ mod goals {
         let current = add_unit(&first, 102, 7.5);
         first.update(|w| patrol_group::set_group_points(w, route, &[previous, current]));
         let order = first.update(|sim_world| patrol_in(&first, true, route, current, sim_world));
-        let copy = first.update(|sim_world| clone_goal_in(&first, order, sim_world));
+        let copy = first.update(|sim_world| clone_goal_in(&first, order, sim_world)).unwrap();
         assert_eq!(first.inspect(|world| patrol::group_in(world, copy)), route);
         assert_eq!(first.update(|sim_world| capture_location_in(&first, order, sim_world).2), [7.5, 0., 0.]);
         assert_eq!(first.update(|sim_world| capture_location_in(&first, copy, sim_world).2), [3.5, 0., 0.]);
@@ -540,7 +543,9 @@ mod goals {
         let target = [3.5, 4.25, -1.0];
         let attack = owner.update(|sim_world| attack_ground_in(&owner, false, target, sim_world));
         for goal in [gather, attack] {
-            owner.update(|sim_world| unit_queue_goal_in(&owner, worker, QueueEntry { index: 0, goal }, sim_world));
+            owner.update(|sim_world| {
+                unit_queue_goal_in(&owner, worker, QueueEntry { index: 0, goal: Some(goal) }, sim_world)
+            });
         }
         assert_eq!(owner.inspect(|sim_world| queue_len(worker, 0, sim_world)), Some(2));
         assert_eq!(
@@ -848,8 +853,9 @@ fn pending_granary(store: &WorldStore) -> (ee_sim::ids::PlayerId, ee_sim::ids::S
         player.lists = Some(Box::default());
         player.buckets[7].first = handle as usize;
         player.buckets[7].count = 1;
+        let holder = world.name_player(&mut player);
         let group = world.groups_mut().alloc(Group {
-            player: player.as_handle(),
+            player: holder,
             kind: GroupKind::Active,
             references: 1,
             units: vec![handle],

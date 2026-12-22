@@ -89,7 +89,7 @@ The [overlay recipes](../tools/classic_ai/pilots/recovery/overlays.txt)
 give the variant, its parent or `-`, and the steps in order.
 `module@revision` reads the committed file. `+` applies the
 patch for this variant and `+name` reuses another variant's patch.
-All 222 reconstructions matched the original script
+All 263 reconstructions matched the original script
 bytes. The tested seat inherits unchanged files from its control.
 The `game` saves use the 16-module template. The added module in
 the incumbent is inert, with no calls in its army or economy code.
@@ -2971,4 +2971,510 @@ python3 -I "$recipes/arrivals.py" --label exitpair --pair "$d/exitwatch/514" "$d
     > "$labor/pair_arrivals.csv" || exit 1
 cmp docs/classic_workforce_pair_arrivals.csv "$labor/pair_arrivals.csv" || exit 1
 python3 -I "$recipes/arrivals_tests.py" || exit 1
+```
+
+## From creation to first delivery
+
+Continue with `work_site`, `score_sites`, `recipes` and `d` as
+[defined above](#training-centers-and-woodcutters-under-attack).
+Keep the raw log and trace in the original game and replay
+directories. The controller must supply the saved AI memory
+records for both seats. Regenerating a save can change its file
+hash even when the control's tick stream and game log match.
+Use one freshly verified save per comparison.
+
+`handwatch` logs the creation event separately from script
+ownership. `roadwatch` also samples worker positions and
+the training queues. Compare both observers against the
+unmodified continuation before using the
+[route counts](CLASSIC_FIRST_DELIVERY.md#following-the-walk).
+
+```bash
+for test in tools/classic_ai/worker_orders_tests.py "$recipes"/{arrivals,arrival_paths,economy_windows}_tests.py
+do
+    python3 -I "$test" || exit 1
+done
+unchanged() {
+    local n=$1 src="$labor/jobcut/$1" at=6600000
+    if [[ $n == 511 ]]; then src="$labor/jobplan/511"; fi
+    if [[ $n == 1323416794 ]]; then src="$labor/rematch/jobplan"; at=4860000; fi
+    cmp "$src/resume-$at/ticks" "$d/$2/$1/ticks"
+}
+all=() origins=() roads=()
+for seed in 504 506 511 514 518 1323416794
+do
+    work_site handwatch "$seed" && unchanged "$seed" handwatch || exit 1
+    all+=(--watch "$d/handwatch/$seed")
+done
+for seed in 506 514 518
+do
+    work_site roadwatch "$seed" && unchanged "$seed" roadwatch || exit 1
+    origins+=(--watch "$d/handwatch/$seed")
+    roads+=("$d/roadwatch/$seed")
+done
+python3 -I "$recipes/arrival_paths.py" "${all[@]}" > "$labor/control_paths.csv" || exit 1
+python3 -I "$recipes/arrival_paths.py" --by at "${origins[@]}" > "$labor/origins_paths.csv" || exit 1
+python3 -I "$recipes/arrival_routes.py" "${roads[@]}" > "$labor/routes.csv" || exit 1
+for table in control_paths origins_paths routes
+do
+    cmp "$labor/$table.csv" "docs/classic_workforce_$table.csv" || exit 1
+done
+```
+
+Each pair uses its last common sample. The same control can
+appear more than once at different cutoffs. Use the seed,
+seat and cutoff as the key in the three `score_sites` tables.
+In the paths table the `trial` column names the changed
+policy for both rows, including the control.
+
+```bash
+first_jobs() {
+    local table=$1 seed tag
+    local trials=() paths=()
+    shift
+    while (( $# )); do
+        seed=$1
+        tag=$2
+        shift 2
+        work_site "$tag" "$seed" || return 1
+        trials+=(--trial "$tag" "$d/$tag/$seed")
+        paths+=(--pair "$tag" "$d/handwatch/$seed" "$d/$tag/$seed")
+    done
+    score_sites "$table" "${trials[@]}" || return 1
+    python3 -I "$recipes/arrival_paths.py" "${paths[@]}" > "$labor/${table}_paths.csv" || return 1
+    cmp "docs/classic_workforce_${table}_paths.csv" "$labor/${table}_paths.csv"
+}
+cases=()
+for seed in 506 514 518
+do
+    for tag in handlane slotclear exitloss homeward
+    do
+        cases+=("$seed" "$tag")
+    done
+done
+first_jobs entry "${cases[@]}" || exit 1
+unchanged 514 homeward || exit 1
+first_jobs split 504 splitlog 506 splitlog 514 splitlog 518 splitlog || exit 1
+```
+
+The [woodcutting comparison](CLASSIC_FIRST_DELIVERY.md#sharing-a-stand-of-trees)
+uses five-minute windows and one combined row per policy.
+On 514 the final window ends at the last shared sample.
+Measure activity between consecutive samples. Exclude a deposit
+exactly at the left boundary to keep it in just one interval.
+
+```bash
+for seed in 504 506 514 518
+do
+    spans=(--window 6600 9000)
+    for ((start=6600; start<9000; start+=300)); do
+        spans+=(--window "$start" "$((start+300))")
+    done
+    if [[ $seed == 514 ]]; then
+        spans=(--window 6600 7950 --window 6600 6900 --window 6900 7200 --window 7200 7500 --window 7500 7950)
+    fi
+    python3 -I "$recipes/economy_windows.py" --resumed --seat 1 \
+        --game "control$seed" "$labor/jobcut/$seed/resume-6600000/game.log" \
+        --game "splitlog$seed" "$d/splitlog/$seed/game.log" "${spans[@]}" > "$labor/forest.$seed" || exit 1
+done
+awk 'FNR==1 && NR!=1 {next} {print}' "$labor"/forest.{504,506,514,518} > "$labor/forest.csv"
+cmp docs/classic_workforce_forest.csv "$labor/forest.csv" || exit 1
+```
+
+## Where the replacements train
+
+The [home evacuation check](CLASSIC_FIRST_DELIVERY.md#hiring-during-a-home-evacuation)
+uses `evaclook` and `evacchain` with the creation observer.
+The equivalent modules for full games are `evacbirth` and
+`shelterjobs`. Each changes only `units.lua`. Repeat the
+[work-site setup](#training-centers-and-woodcutters-under-attack) through
+`first_jobs` before running the commands below.
+
+```bash
+for tag in evacbirth shelterjobs hireodds corehire exitsolo
+do
+    lua "$recipes/training_tests.lua" "$moves/$tag/classic_lua/units.lua" "$tag" || exit 1
+done
+first_jobs alarm 506 evaclook 514 evaclook 518 evaclook 518 evacchain || exit 1
+unchanged 506 evaclook && unchanged 514 evaclook || exit 1
+cmp "$d/exitpost/518/ticks" "$d/evacchain/518/ticks" || exit 1
+low_start jobcut 517 "$labor" 6600000 || exit 1
+cmp "$labor/jobcut/517/ticks" "$labor/jobplan/517/ticks" || exit 1
+work_site handwatch 517 && unchanged 517 handwatch || exit 1
+first_jobs alarm517 517 evaclook 517 evacchain || exit 1
+work_site roadwatch 517 && unchanged 517 roadwatch || exit 1
+python3 -I "$recipes/arrival_routes.py" "$d/roadwatch/517" > "$labor/517_routes.csv" || exit 1
+cmp docs/classic_workforce_517_routes.csv "$labor/517_routes.csv" || exit 1
+first_jobs local_alarm 514 exitodds 517 exitodds 518 exitodds || exit 1
+cmp "$d/evacchain/517/ticks" "$d/exitodds/517/ticks" || exit 1
+unchanged 514 exitodds || exit 1
+first_jobs core_alarm 506 exitcore 514 exitcore 517 exitcore 518 exitcore || exit 1
+first_jobs solo_alarm 506 exitsolo 514 exitsolo 518 exitsolo || exit 1
+```
+
+On 517 look at the original purchase and one citizen first
+seen just north of the producer. Keep the other players'
+receipts out of the group lookup. The same worker ID can
+mean someone else after histories diverge.
+
+```bash
+rg '^EE-AI 7186049 p2 next next.print classic_lua arrival.queue ' "$d/roadwatch/517/game.log"
+rg '^EE-AI .* p2 .*\b33557010\b' "$d/roadwatch/517/game.log"
+rg '^EE-AI 7216829 p2 next next.cmd garrison ' "$d/roadwatch/517/game.log"
+```
+
+## Comparing one changed module from Prehistoric
+
+These starts use the same full-game setup as the
+[job-based workforce](CLASSIC_WORKFORCE.md#sixteen-low-starts).
+The standard Low opponent remains fixed at `livecash`.
+Seed 1323416794 uses the High rematch setup. The four fresh
+maps in the first check and the next twelve use the same
+job-based control for both seats.
+The tests in `granary_pairs.py` check the staged script bytes
+for each seat and compare through the last common sample.
+
+```bash
+lua "$recipes/cutter_tests.lua" "$moves/splitwood/classic_lua/econ.lua" || exit 1
+python3 -I "$recipes/tree_choices_tests.py" || exit 1
+python3 -I "$recipes/matched_spending_tests.py" || exit 1
+compare_hires() {
+    local table=$1 tag=$2 module=$3 dir seed control run at
+    local out="$labor/$table" pairs=() games=()
+    shift 3
+    for seed in "$@"
+    do
+        if [[ $seed == 1323416794 ]]; then
+            dir="$labor/whole-$tag"
+            cp -R "$labor/whole-jobplan" "$dir" || return 1
+            cp "$moves/$tag/classic_lua/$module" "$dir/" || return 1
+            run="$labor/rematch/$tag"
+            control="$labor/rematch/jobplan"
+            python3 -I "$runner/local_duel.py" "$run" --exe "$simLiving" --seed "$seed" --seconds 7200 \
+                --incumbent "$danger/old" --candidate "$dir" --candidate-seat 2 --resources high \
+                --opponent-civ "Byzantine Rome" --local-player-limits || return 1
+        else
+            dir="$labor/$tag-seat"
+            if [[ ! -d $dir ]]; then
+                cp -R "$labor/jobplan-seat" "$dir" || return 1
+                cp "$moves/$tag/classic_lua/$module" "$dir/" || return 1
+            fi
+            control="$labor/jobplan/$seed"
+            run="$labor/$tag/$seed"
+            at=""
+            if [[ $tag == evacbirth || ( $seed == 517 && $tag != corehire ) ]]; then at=6600000; fi
+            if [[ $tag == shelterjobs && $seed == 518 ]]; then at=7620000; fi
+            low_start "$tag" "$seed" "$labor" "$at" || return 1
+        fi
+        pairs+=(--pair "$control" "$run")
+        games+=(--game "$tag" "$run")
+    done
+    score_hires
+}
+score_hires() {
+    local suffix
+    python3 -I "$recipes/granary_pairs.py" --balances --label "$tag" --module "$module" "${pairs[@]}" \
+        --positions "$out.csv" --sites "$out-sites.csv" || return 1
+    python3 -I "$recipes/labor.py" --check-jobs "${games[@]}" > "${out}_labor.csv" || return 1
+    for suffix in "" _labor
+    do
+        cmp "docs/classic_workforce_$table$suffix.csv" "$out$suffix.csv" || return 1
+    done
+    if [[ $tag == splitwood ]]; then
+        python3 -I "$recipes/tree_choices.py" "${pairs[@]}" > "${out}_trees.csv" || return 1
+        cmp "docs/classic_workforce_${table}_trees.csv" "${out}_trees.csv" || return 1
+        python3 -I "$recipes/matched_spending.py" --label "$tag" --module "$module" "${pairs[@]}" \
+            > "${out}_paid.csv" || return 1
+        cmp "docs/classic_workforce_${table}_paid.csv" "${out}_paid.csv" || return 1
+    fi
+}
+compare_hires early_alarm evacbirth units.lua 511 514 517 518 || exit 1
+compare_hires long_alarm shelterjobs units.lua 506 511 514 517 518 1323416794 || exit 1
+compare_hires core_pre corehire units.lua 517 518 || exit 1
+compare_hires forest_low splitwood econ.lua {504..519} || exit 1
+compare_hires split_high splitwood econ.lua 1323416794 || exit 1
+```
+
+For seeds 520–535, leave the control's candidate
+unset. Both control seats use identical scripts. Keep the
+same map and civilization draw and score the seat that
+changed, including seat two on the odd seeds.
+
+```bash
+current_forests() {
+    local seed table=current_forest tag=splitwood module=econ.lua
+    local out="$labor/current_forest" pairs=() games=() flags
+    for seed in {520..535}
+    do
+        flags=(--exe "$simLiving" --incumbent "$labor/whole-jobplan" --seed "$seed" --seconds 9000 --random-civ)
+        python3 -I "$runner/local_duel.py" "$labor/selfplan/$seed" "${flags[@]}" || return 1
+        python3 -I "$runner/local_duel.py" "$labor/selfsplit/$seed" "${flags[@]}" \
+            --candidate "$labor/splitwood-seat" --candidate-seat "$((1 + seed % 2))" || return 1
+        pairs+=(--pair "$labor/selfplan/$seed" "$labor/selfsplit/$seed")
+        games+=(--game "$tag" "$labor/selfsplit/$seed")
+    done
+    score_hires
+}
+current_forests || exit 1
+```
+
+Check the original and observed scripts against each other.
+The save on 518 in the longer trial occurs during the
+emergency at minute 127. Align the remainder of the minute
+110 trial by simulation time. The 517 continuation of
+`splitwood` tests the training rule with the new cutters.
+
+```bash
+cmp "$d/evaclook/517/ticks" "$labor/evacbirth/517/resume-6600000/ticks" || exit 1
+cmp "$d/evacchain/517/ticks" "$labor/shelterjobs/517/resume-6600000/ticks" || exit 1
+cmp "$d/evaclook/518/ticks" "$labor/evacbirth/518/resume-6600000/ticks" || exit 1
+python3 -I - "$labor/shelterjobs/518" "$d/evacchain/518" <<'PY' || exit 1
+from pathlib import Path
+import sys
+sys.path.insert(0, "tools/classic_ai")
+import copper
+assert copper.compare(*map(Path, sys.argv[1:])) == 2807
+PY
+```
+
+For the first five minutes of cutting, take the last
+half-minute boundary at or before the first accepted
+redirection. Use that boundary on both sides. The comparison
+includes all wood delivered by the seat, even when the
+cutters have moved or returned to the original tree.
+A game without a redirection contributes no such interval.
+
+```bash
+python3 -I - \
+    "$labor/forest_low_trees.csv" "$labor/jobplan" "$labor/splitwood" \
+    "$labor/split_high_trees.csv" "$labor/rematch/jobplan" "$labor/rematch/splitwood" \
+    "$labor/current_forest_trees.csv" "$labor/selfplan" "$labor/selfsplit" \
+    > "$labor/tree_starts.csv" <<'PY' || exit 1
+from pathlib import Path
+import csv, sys
+sys.path.insert(0, "tools/classic_ai/pilots/recovery")
+import economy_windows
+writer = None
+for table, root_a, root_b in zip(*[iter(sys.argv[1:])] * 3, strict=True):
+    with open(table) as f:
+        for row in csv.DictReader(f):
+            if not row["first_redirect_ms"]:
+                continue
+            seed, seat = row["seed"], int(row["seat"])
+            policy = row["policy"]
+            root = Path(root_a if policy == "control" else root_b)
+            folder = root if seed == "1323416794" else root / seed
+            start = int(row["first_redirect_ms"]) // 30000 * 30
+            window, = economy_windows.windows(folder / "game.log", seat, [(start, start + 300)])
+            if window["end_ms"] > int(row["cutoff_ms"]):
+                raise ValueError(seed)
+            record = dict(seed=seed, seat=seat, policy=policy, **window)
+            if writer is None:
+                writer = csv.DictWriter(sys.stdout, fieldnames=record, lineterminator="\n")
+                writer.writeheader()
+            writer.writerow(record)
+PY
+cmp "$labor/tree_starts.csv" docs/classic_workforce_tree_starts.csv || exit 1
+spans=()
+for ((t=1800; t<9000; t+=900)); do spans+=(--window "$t" "$((t+900))"); done
+python3 -I "$recipes/economy_windows.py" --seat 2 --game control "$labor/jobplan/517/game.log" \
+    --game splitwood "$labor/splitwood/517/game.log" "${spans[@]}" > "$labor/tree_food.csv" || exit 1
+cmp "$labor/tree_food.csv" docs/classic_workforce_tree_food.csv || exit 1
+```
+
+### Retesting the town alarm
+
+`exitcore` includes the creation observer and `corehire`
+leaves it out. First compare the combined policy with
+`splitwood` from Pre. These four maps plus the continuation
+of 517 had purchases close to a home evacuation. Change
+only `units.lua`. The label `corehire` in the combined
+comparison denotes the extra rule, with the wood change
+active in both versions.
+
+```bash
+combined_alarm() {
+    local table=combined_alarm tag=corehire module=units.lua seed run control
+    local out="$labor/combined_alarm" pairs=() games=()
+    cp -R "$labor/splitwood-seat" "$labor/coretrees-seat" || return 1
+    cp "$moves/$tag/classic_lua/units.lua" "$labor/coretrees-seat/" || return 1
+    for seed in 506 518
+    do
+        low_start coretrees "$seed" "$labor" "" || return 1
+        pairs+=(--pair "$labor/splitwood/$seed" "$labor/coretrees/$seed")
+        games+=(--game "$tag" "$labor/coretrees/$seed")
+    done
+    cp -R "$labor/whole-splitwood" "$labor/whole-coretrees" || return 1
+    cp "$moves/$tag/classic_lua/units.lua" "$labor/whole-coretrees/" || return 1
+    run="$labor/rematch/coretrees"
+    python3 -I "$runner/local_duel.py" "$run" --exe "$simLiving" --seed 1323416794 --seconds 7200 \
+        --incumbent "$danger/old" --candidate "$labor/whole-coretrees" --candidate-seat 2 --resources high \
+        --opponent-civ "Byzantine Rome" --local-player-limits || return 1
+    pairs+=(--pair "$labor/rematch/splitwood" "$run")
+    games+=(--game "$tag" "$run")
+    run="$labor/selfcore/520"
+    python3 -I "$runner/local_duel.py" "$run" --exe "$simLiving" --seed 520 --seconds 9000 --random-civ \
+        --incumbent "$labor/whole-jobplan" --candidate "$labor/coretrees-seat" --candidate-seat 1 || return 1
+    pairs+=(--pair "$labor/selfsplit/520" "$run")
+    games+=(--game "$tag" "$run")
+    score_hires
+}
+combined_alarm || exit 1
+```
+
+Then change the starting position. Use the [restored
+requests](CLASSIC_WORKFORCE.md#when-a-job-reopens) version
+on 518. The position, previous purchases and battle differ
+from the original 518 trial. `openexit` preserves that
+training policy. Both comparisons use the control's
+verified save, with no change to the other player.
+
+```bash
+check_alarm() {
+    local table=$1 base=$2 seed=$3 change=$4 seat=$((1 + $3 % 2)) tag
+    local root="$labor/$1" src="$labor/$2/$3"
+    for tag in handwatch "$change"
+    do
+        python3 -I "$runner/local_trial.py" "$root/$tag" --exe "$simLiving" --source "$src" \
+            --incumbent "$danger/whole-livecash" --control "$labor/$base-seat" --candidate-seat "$seat" \
+            --at-ms 6600000 --candidate "$moves/$tag/classic_lua" || return 1
+    done
+    cmp "$root/handwatch/ticks" "$src/resume-6600000/ticks" || return 1
+    score_sites "$table" --trial "$change" "$root/$change" || return 1
+    python3 -I "$recipes/arrival_paths.py" --pair "$change" "$root/handwatch" "$root/$change" \
+        > "$labor/${table}_paths.csv" || return 1
+    cmp "docs/classic_workforce_${table}_paths.csv" "$labor/${table}_paths.csv"
+}
+check_alarm tree_alarm splitwood 517 exitcore || exit 1
+check_alarm other_alarm jobreopen 518 openexit || exit 1
+```
+
+### Extra fields when the last ring is unsafe
+
+Start with `splitwood` on 504–519. Select the three
+longest runs of supply reports where wood is at least
+1,000, four or more plots are unfinished, none are open
+and the last demand report within 31 seconds cites the
+unfinished plots. Break a run after 40 seconds without a
+qualifying observation. This screen chooses the maps.
+The AI uses its own live queries.
+
+```bash
+python3 -I - "$labor/splitwood" <<'PY' || exit 1
+from pathlib import Path
+import sys
+largest = []
+for seed in range(504, 520):
+    spans, demand = [], None
+    with (Path(sys.argv[1]) / str(seed) / "game.log").open() as log:
+        for line in log:
+            if f" p{1 + seed % 2} next next.print classic_lua " not in line:
+                continue
+            if "granary=" not in line and " supply.fields " not in line:
+                continue
+            ms = int(line.split()[1])
+            data = dict(arg.split("=", 1) for arg in line.split() if "=" in arg)
+            if "granary" in data:
+                demand = ms if data["granary"] == "unfinished" else None
+            elif (demand and ms - demand <= 31000 and int(data["unfinished"]) >= 4
+                  and data["open"] == "0" and int(data["w"]) >= 1000):
+                if not spans or ms - spans[-1][1] > 40000:
+                    spans.append([ms, ms])
+                spans[-1][1] = ms
+    if spans:
+        largest.append((max(b - a for a, b in spans), seed))
+print(sorted(largest, reverse=True))
+assert [seed for length, seed in sorted(largest, reverse=True)[:3]] == [512, 518, 517]
+PY
+lua "$recipes/spareplots_tests.lua" "$moves/spareplots/classic_lua" || exit 1
+cp -R "$labor/splitwood-seat" "$labor/spareplots-seat" || exit 1
+cp "$moves/spareplots/classic_lua/"*.lua "$labor/spareplots-seat/" || exit 1
+pairs=() games=()
+for seed in 512 517 518
+do
+    low_start spareplots "$seed" "$labor" "" || exit 1
+    pairs+=(--pair "$labor/splitwood/$seed" "$labor/spareplots/$seed")
+    games+=(--game spareplots "$labor/spareplots/$seed")
+done
+python3 -I "$recipes/granary_pairs.py" --balances --label spareplots --module build.lua --module econ.lua \
+    "${pairs[@]}" --positions "$labor/spareplots.csv" --sites "$labor/spareplots-sites.csv" || exit 1
+python3 -I "$recipes/labor.py" --check-jobs "${games[@]}" > "$labor/spareplots_labor.csv" || exit 1
+for suffix in "" -sites _labor
+do
+    cmp "docs/classic_workforce_spareplots$suffix.csv" "$labor/spareplots$suffix.csv" || exit 1
+done
+```
+
+Use the last sample at or before the first backup request
+as the start of a fifteen-minute window. Also check the
+original low-food interval on 517. This second view overlaps
+the first and should be kept separate. Subtract `boat_deaths`
+from `lost_citizens` to count land workers in these windows.
+
+```bash
+python3 -I - "$labor" > "$labor/spareplots_food.csv" <<'PY' || exit 1
+from pathlib import Path
+import csv, sys
+sys.path.insert(0, "tools/classic_ai/pilots/recovery")
+import economy_windows
+root = Path(sys.argv[1])
+writer = None
+for seed in (512, 517, 518):
+    seat = 1 + seed % 2
+    log = root / "spareplots" / str(seed) / "game.log"
+    with log.open() as f:
+        orders = [int(line.split()[1]) for line in f
+                  if f" p{seat} next next.print classic_lua granary.blocked " in line]
+    start = orders[0] // 30000 * 30
+    spans = [(start, start + 900)]
+    if seed == 517:
+        spans.append((4500, 5400))
+    for tag in ("splitwood", "spareplots"):
+        for row in economy_windows.windows(root / tag / str(seed) / "game.log", seat, spans):
+            record = dict(seed=seed, seat=seat, policy=tag, request_ms=orders[0], **row)
+            if writer is None:
+                writer = csv.DictWriter(sys.stdout, fieldnames=record, lineterminator="\n")
+                writer.writeheader()
+            writer.writerow(record)
+PY
+cmp "$labor/spareplots_food.csv" docs/classic_workforce_spareplots_food.csv || exit 1
+```
+
+### Counting deaths before the first deposit over a whole game
+
+Use full logs from Prehistoric for every panel. This includes
+the initial workers and workers who only built or repaired.
+Require the total of all deposits and the counts of land,
+combat and off-map deaths to match the paired scores. For
+`spareplots` the control already has the wood change.
+
+```bash
+python3 -I - "$labor" > "$labor/before_delivery.csv" <<'PY' || exit 1
+import csv, sys
+from pathlib import Path
+sys.path.insert(0, "tools/classic_ai/pilots/recovery")
+import arrival_paths, game_log
+root = Path(sys.argv[1])
+writer = None
+for table, base, change in (
+    ("forest_low", "jobplan", "splitwood"),
+    ("split_high", "rematch/jobplan", "rematch/splitwood"),
+    ("current_forest", "selfplan", "selfsplit"),
+    ("spareplots", "splitwood", "spareplots"),
+):
+    with (root / (table + ".csv")).open() as scores:
+        for row in csv.DictReader(scores):
+            seat, seed = row["seat"], row["seed"]
+            folder = root / (base if row["policy"] == "control" else change)
+            if table != "split_high":
+                folder /= seed
+            counts = arrival_paths.before_delivery(game_log.path_lines(folder / "game.log"), row)
+            record = dict(panel=table, seed=seed, seat=seat, policy=row["policy"],
+                          until_ms=row["last_sample_ms"], **counts)
+            if writer is None:
+                writer = csv.DictWriter(sys.stdout, fieldnames=record, lineterminator="\n")
+                writer.writeheader()
+            writer.writerow(record)
+PY
+cmp "$labor/before_delivery.csv" docs/classic_workforce_before_delivery.csv || exit 1
 ```

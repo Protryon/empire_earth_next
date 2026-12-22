@@ -6,6 +6,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ids::UnitClassHandle;
 use crate::units::uc_body::*;
 #[cfg(test)]
 use crate::units::ucg_ground::UcgRust;
@@ -34,7 +35,7 @@ const SEA_ANIMAL_MAXIMUM_DEPTH_FACTOR: f32 = 0.81;
 pub trait SeaPlacement: SeabedHost + crate::units::uc_body::PlacementHost {
     fn create_at(
         &mut self,
-        class: u64,
+        class: Option<UnitClassHandle>,
         t: GeTransformation,
         player: i32,
         foundation: bool,
@@ -121,7 +122,7 @@ impl Projection {
 #[allow(clippy::too_many_arguments)]
 pub fn naval_citizen_create_unit<H: SeaPlacement + ?Sized>(
     h: &mut H,
-    class: u64,
+    class: Option<UnitClassHandle>,
     x: i32,
     y: i32,
     player: i64,
@@ -139,7 +140,7 @@ pub fn naval_citizen_create_unit<H: SeaPlacement + ?Sized>(
 /// `NavalPriestCreateUnitAt(t, player, foundation, creator)`: the unit at `t` on the water plane.
 pub fn naval_priest_create_unit_at<H: SeaPlacement + ?Sized>(
     h: &mut H,
-    class: u64,
+    class: Option<UnitClassHandle>,
     t: &[[f32; 4]; 4],
     player: i64,
     foundation: bool,
@@ -154,11 +155,11 @@ pub fn naval_priest_create_unit_at<H: SeaPlacement + ?Sized>(
 /// `BuildingGroundLocation(location)`: docks and navy yards on the water plane, the others just above the ground.
 pub fn building_ground_location<H: UcHost + ?Sized>(
     h: &mut H,
-    class: u64,
+    class: UnitClassHandle,
     location: &mut [f32; 3],
     sim_world: &mut crate::World,
 ) {
-    let unit_type = h.class_profile(class, sim_world).unit_type;
+    let unit_type = h.class_profile(Some(class), sim_world).unit_type;
     if unit_type == UNIT_TYPE_DOCK || unit_type == UNIT_TYPE_NAVY_YARD {
         location[2] = 0.0;
     } else {
@@ -197,7 +198,7 @@ fn to_seabed<H: UcHost + SeabedHost + ?Sized>(
 /// seabed.
 pub fn submerged_create_unit_at<H: SeaPlacement + ?Sized>(
     h: &mut H,
-    class: u64,
+    class: Option<UnitClassHandle>,
     t: &[[f32; 4]; 4],
     player: i64,
     foundation: bool,
@@ -220,7 +221,7 @@ pub fn submerged_create_unit_at<H: SeaPlacement + ?Sized>(
 #[allow(clippy::too_many_arguments)]
 pub fn submerged_create_unit<H: SeaPlacement + ?Sized>(
     h: &mut H,
-    class: u64,
+    class: Option<UnitClassHandle>,
     mut position: [f32; 3],
     player: i64,
     foundation: bool,
@@ -243,7 +244,7 @@ pub fn submerged_create_unit<H: SeaPlacement + ?Sized>(
 #[cfg(test)]
 pub fn submerged_add_to_tile<H: crate::units::ucg_ground::TileHost + ?Sized>(
     h: &mut H,
-    _class: u64,
+    _class: Option<UnitClassHandle>,
     unit: u64,
     sim_world: &crate::World,
 ) {
@@ -262,7 +263,7 @@ pub fn submerged_add_to_tile<H: crate::units::ucg_ground::TileHost + ?Sized>(
 #[cfg(test)]
 pub fn submerged_has_arrived<H: UcHost + UcgRust + ?Sized>(
     h: &mut H,
-    _class: u64,
+    _class: Option<UnitClassHandle>,
     unit: u64,
     value: f32,
     sim_world: &mut crate::World,
@@ -276,7 +277,7 @@ pub fn submerged_has_arrived<H: UcHost + UcgRust + ?Sized>(
         && (count > 1
             || (h.queued_goal_at(unit, (0, 1), sim_world).is_some() && {
                 let goal = h.current_goal(unit, sim_world);
-                goal != 0 && h.goal_type(goal, sim_world) == GOAL_LOCATION
+                goal.is_some() && h.goal_type(goal, sim_world) == GOAL_LOCATION
             }))
     {
         return !(hull.radius < value);
@@ -412,7 +413,7 @@ pub(crate) mod game {
     impl SeaPlacement for crate::units::uc_body::game::SessionGame<'_> {
         fn create_at(
             &mut self,
-            class: u64,
+            class: Option<UnitClassHandle>,
             t: GeTransformation,
             player: i32,
             foundation: bool,

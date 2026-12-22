@@ -88,7 +88,7 @@ impl UnitCommand {
                     sim_world,
                 );
                 cu_small::clear_all_goal_queues(&mut game, unit, sim_world);
-                unit_queue_goal_in(owner, unit, QueueEntry { goal, index: 0 }, sim_world);
+                unit_queue_goal_in(owner, unit, QueueEntry { goal: Some(goal), index: 0 }, sim_world);
                 let copy = crate::units::goal_obj::clone_goal_in(owner, goal, sim_world);
                 unit_queue_goal_in(owner, unit, QueueEntry { goal: copy, index: 1 }, sim_world);
                 assert!(
@@ -193,7 +193,7 @@ mod tests {
         player.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(head as usize);
         let mut header = FakeWorld::default();
         header.rts.mNumPlayers = 2;
-        header.rts.mPlayers[1] = player.as_handle() as usize;
+        header.rts.mPlayers[1] = world.name_player(&mut player) as usize;
         world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         change_sphere(&mut world, selected, 9, true);

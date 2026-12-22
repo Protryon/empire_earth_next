@@ -3,8 +3,6 @@
 //! C++ statement; game core round 24). Network code: only a LAN game runs most of it.
 #![cfg_attr(test, allow(dead_code))]
 
-use std::sync::atomic::{AtomicU32, Ordering};
-
 use ee_base::fs::FileHandle;
 use ee_base::ustring::startup_path;
 
@@ -205,20 +203,17 @@ pub(crate) fn sprintf(out: P, format: &[u8], args: &[Arg]) {
 // ---- the C++ objects the UI thread takes (EEARust actions and EEHumanPlayer's name stay Empire Earth.cpp's cases)
 
 /// `EECreateScreenEvent(code)`.
-pub(crate) fn new_screen_event(code: u32) -> P {
+pub(crate) fn new_screen_event(code: u32) -> Option<crate::ui_runtime::game_event::EventKey> {
     #[cfg(not(test))]
     return crate::ui_runtime::ui_make::ee_screenscpp_event_new(code);
     #[cfg(test)]
     {
         let _ = code;
-        0
+        None
     }
 }
 
 // ---- the sounds
-
-/// The server's last booted/out-of-synch sound (was EEServer.cpp's `sSample`).
-static SAMPLE: AtomicU32 = AtomicU32::new(u32::MAX);
 
 fn sound_name(out_of_synch: bool) -> &'static [u8] {
     if out_of_synch {
@@ -228,20 +223,13 @@ fn sound_name(out_of_synch: bool) -> &'static [u8] {
     }
 }
 
-/// `sSample = gSoundManager->Load(the sound, 0x31, 1)`.
-pub(crate) fn server_sound_load(out_of_synch: bool) -> u32 {
+/// Load the server's booted or out-of-synch sound and play it once.
+pub(crate) fn play_server_sound(out_of_synch: bool) {
     let raw = sound_name(out_of_synch);
     let name = raw.strip_suffix(b"\0").unwrap_or(raw);
-    // (none: u32::MAX, as the C++ kept it)
-    let s = ee_audio::sound::managerobj::current().and_then(|sm| sm.load(name, 0x31, 1)).unwrap_or(u32::MAX);
-    SAMPLE.store(s, Ordering::Relaxed);
-    s
-}
-
-/// `gSoundManager->Play(sSample, 1, 0, 1, false, NULL)`.
-pub(crate) fn server_sound_play() {
-    if let Some(sm) = ee_audio::sound::managerobj::current() {
-        sm.play(SAMPLE.load(Ordering::Relaxed), 1.0, 0.0, 1.0, false);
+    let Some(manager) = ee_audio::sound::managerobj::current() else { return };
+    if let Some(sample) = manager.load(name, 0x31, 1) {
+        manager.play(sample, 1.0, 0.0, 1.0, false);
     }
 }
 
@@ -281,7 +269,7 @@ pub(crate) fn extension_kind(extension: &[u8]) -> Option<&'static [u8]> {
 
 /// `file->SetVolume(gStartupVolume)`.
 pub(crate) fn file_set_volume_startup(file: FileHandle) {
-    file.with(|f| f.as_file_mut().as_spec_mut().volume.assign(&startup_path(false)));
+    file.with(|f| f.as_file_mut().as_spec_mut().volume = startup_path(false));
 }
 
 /// `file->SetDirectory(gStartupDirectory + "data\\" + folder)`.
@@ -290,7 +278,7 @@ pub(crate) fn file_set_data_directory(file: FileHandle, folder: &[u8]) {
     d.extend_from_slice(folder);
     file.with(|f| {
         let dir = &mut f.spec_mut().directory;
-        dir.assign(&startup_path(true));
+        *dir = startup_path(true);
         dir.append_bytes(&d);
     });
 }

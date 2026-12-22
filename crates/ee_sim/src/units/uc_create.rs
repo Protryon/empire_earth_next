@@ -6,6 +6,7 @@
 
 use crate::combat::captured::FormulaTrace;
 use crate::combat::launch::{launch, launch_index, EeCombatLaunchIn, EeCombatLaunchOut};
+use crate::ids::{GoalId, UnitClassHandle};
 #[cfg(not(test))]
 use crate::units::eu_more::UnitRecords;
 use crate::units::uc_body::*;
@@ -19,9 +20,9 @@ use std::f32::consts::{FRAC_PI_2, PI};
 /// Construction inputs read together. Re-read after callbacks such as UnitCreated.
 #[derive(Default, Clone, Copy)]
 pub struct ClassProfile {
-    pub handle: u64,
+    pub handle: Option<UnitClassHandle>,
     pub land_building: bool,
-    pub projectile: u64,
+    pub projectile: Option<UnitClassHandle>,
     pub complex: i32,
     pub category: i64,
     pub family: i64,
@@ -50,15 +51,15 @@ impl ClassProfile {
     #[cfg(test)]
     pub(crate) fn read(class: impl Into<super::rec::ClassRef>) -> Option<Self> {
         let key = class.into();
-        (super::unit_queries::UnitQueries { unit: 0, class: 0 })
+        (super::unit_queries::UnitQueries { unit: 0, class: None })
             .inspect_target(|target| Self::in_world(target.world, key))
     }
     pub(super) fn from_class(record: &crate::world::UnitClass, classes: &crate::world::UnitClassTable) -> Self {
         let k = &record.fields;
         Self {
-            handle: record.as_handle(),
+            handle: Some(record.as_handle()),
             land_building: k.mIsLandBuildingClass,
-            projectile: record.links.mProjectileClass.and_then(|id| classes.get(id)).map_or(0, |k| k.as_handle()),
+            projectile: record.links.mProjectileClass.and_then(|id| classes.get(id)).map(|k| k.as_handle()),
             complex: k.mIsComplex,
             category: i64::from(k.mCategory),
             family: i64::from(k.mFamily),
@@ -139,7 +140,7 @@ struct Airport {
 }
 
 impl Publication {
-    fn publish(self, world: &mut crate::World, class: u64) -> Option<Airport> {
+    fn publish(self, world: &mut crate::World, class: Option<UnitClassHandle>) -> Option<Airport> {
         let unlisted = match self {
             Self::Pending { player, unit } => {
                 add_pending(world, player, unit, None);
@@ -193,7 +194,7 @@ impl CreationEvent {
     pub(super) fn apply(
         self,
         host: &mut crate::units::uc_body::game::SessionGame<'_>,
-        class: u64,
+        class: Option<UnitClassHandle>,
         sim_world: &mut crate::World,
     ) {
         let records = &mut host.records;
@@ -317,7 +318,7 @@ impl TurretLaunch {
     }
 
     fn read(world: &crate::World, unit: u64, part: usize) -> (GeTransformation, f32, f32) {
-        let target = super::unit_queries::UnitQueries { unit, class: 0 }.resolve(world);
+        let target = super::unit_queries::UnitQueries { unit, class: None }.resolve(world);
         let Some(u) = target.unit() else { return (GeTransformation::IDENTITY, 0., 0.) };
         (u.physical_model.location, target.stats().map_or(0., |s| s.mScale), u.complex.mTurretAngles[part])
     }
@@ -328,7 +329,7 @@ pub trait UcCreateRust: UcHost {
     /// Resolve the model points and launcher fields from the same unit generation.
     fn prepare_launch(
         &mut self,
-        class: u64,
+        class: Option<UnitClassHandle>,
         unit: u64,
         prefer_turret: bool,
         sim_world: &mut crate::World,
@@ -340,7 +341,7 @@ pub trait UcCreateRust: UcHost {
 /// The unit and class passed to a group of related operations.
 pub(crate) struct UnitContext<'h, H: UcHost + ?Sized> {
     pub(crate) h: &'h mut H,
-    pub(crate) class: u64,
+    pub(crate) class: Option<UnitClassHandle>,
     pub(crate) unit: u64,
 }
 
@@ -373,7 +374,7 @@ fn reaches_planet(domains: i64, unit_type: i64) -> bool {
 #[allow(clippy::too_many_arguments)]
 pub fn create_at_point<H: PlacementHost + ?Sized>(
     h: &mut H,
-    class: u64,
+    class: Option<UnitClassHandle>,
     player: u64,
     point: [f32; 3],
     x: i64,
@@ -394,7 +395,7 @@ pub fn create_at_point<H: PlacementHost + ?Sized>(
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn place_pending_unit<H: PlacementHost + ?Sized>(
     h: &mut H,
-    (class, kind): (u64, ClassProfile),
+    (class, kind): (Option<UnitClassHandle>, ClassProfile),
     player: u64,
     point: [f32; 3],
     [x, y]: [i64; 2],
@@ -460,7 +461,12 @@ fn orient<H: UcHost + ?Sized>(
     (pitch, roll)
 }
 
-fn settle_complex(world: &mut crate::World, class: u64, unit: u64, orientation: Option<GeOrientation>) {
+fn settle_complex(
+    world: &mut crate::World,
+    class: Option<UnitClassHandle>,
+    unit: u64,
+    orientation: Option<GeOrientation>,
+) {
     if ClassProfile::in_world(world, class).is_some_and(ClassProfile::reaches_planet) {
         if let Some(id) = world.units().id_of_handle(unit) {
             super::uu_cloak::assign_planet(world, id);
@@ -481,7 +487,7 @@ enum CreatedAt {
 #[allow(clippy::too_many_arguments)]
 fn add_created<H: PlacementHost + ?Sized>(
     h: &mut H,
-    class: u64,
+    class: Option<UnitClassHandle>,
     player: u64,
     unit: u64,
     complex: u64,
@@ -513,7 +519,7 @@ fn add_created<H: PlacementHost + ?Sized>(
 /// player, added to the world (an airport gets its runways).
 pub fn base_create_unit_at<H: PlacementHost + ?Sized>(
     h: &mut H,
-    class: u64,
+    class: Option<UnitClassHandle>,
     transformation: [[f32; 4]; 4],
     player_id: i64,
     foundation: bool,
@@ -526,7 +532,7 @@ pub fn base_create_unit_at<H: PlacementHost + ?Sized>(
 
 pub(super) fn create_placed<H: PlacementHost + ?Sized>(
     h: &mut H,
-    class: u64,
+    class: Option<UnitClassHandle>,
     mut t: GeTransformation,
     placement: PlacementWorld,
     foundation: bool,
@@ -564,7 +570,7 @@ pub(super) fn create_placed<H: PlacementHost + ?Sized>(
 #[allow(clippy::too_many_arguments)]
 pub fn base_create_unit<H: PlacementHost + ?Sized>(
     h: &mut H,
-    class: u64,
+    class: Option<UnitClassHandle>,
     x: i64,
     y: i64,
     player_id: i64,
@@ -627,7 +633,7 @@ pub(super) fn farm_type_in(world: &crate::World, player: u64) -> u32 {
 /// change the player's upgrades or move the unit.
 pub(crate) struct FarmPlot {
     kind: u32,
-    class: u64,
+    class: Option<UnitClassHandle>,
     center: [i32; 2],
     size: i32,
     owner: u32,
@@ -711,7 +717,7 @@ impl FarmPlot {
         let owner = crate::world::PlayerView::from_world_handle(world, player).map_or(0, |p| p.id());
         Some(Self {
             kind,
-            class: class.as_handle(),
+            class: Some(class.as_handle()),
             center,
             size: class.fields.mTileSize,
             owner,
@@ -755,7 +761,7 @@ pub trait FarmHost: UcCreateRust + PlacementHost {
     fn farm_type(&mut self, player: u64) -> u32;
     fn block_takes(&mut self, player: u64, unit_type: i32, at: [i32; 2], size: i32, sim_world: &crate::World) -> bool;
     #[cfg(test)]
-    fn farm_owner(&mut self, player: u64, class: u64) -> Option<u32>;
+    fn farm_owner(&mut self, player: u64, class: Option<UnitClassHandle>) -> Option<u32>;
 }
 
 /// `ReplantFarm(unit, player)`: the player's farms planted on the free plots of the 3x3 grid around the unit, each
@@ -810,7 +816,7 @@ fn plant_grid<H: FarmHost + ?Sized>(h: &mut H, player: u64, plot: FarmPlot, sim_
 }
 
 pub struct RemainsSite {
-    pub class: u64,
+    pub class: UnitClassHandle,
     pub transform: GeTransformation,
     pub tile: [i32; 2],
     pub size: i32,
@@ -868,7 +874,7 @@ impl super::rec::ClassUnit<'_> {
         })
     }
 
-    pub(super) fn immediate(self) -> Option<(u64, i32, [i32; 2])> {
+    pub(super) fn immediate(self) -> Option<(UnitClassHandle, i32, [i32; 2])> {
         let unit = self.unit?;
         let class = self.world.class(self.class.links.mDeathClass?)?.as_handle();
         self.world.map()?.tile_at_pos(unit.rts.mTile?)?;
@@ -929,7 +935,7 @@ impl RemainsSite {
         let request = FindPlacement {
             point: position(&self.transform),
             unit: 0,
-            class: self.class,
+            class: Some(self.class),
             x: self.tile[0] as u32,
             y: self.tile[1] as u32,
             size: self.size,
@@ -976,7 +982,7 @@ fn unflatten(rows: &[f32; 16]) -> GeTransformation {
 /// A weapon resolves the target and inherits motion after the transfer.
 #[derive(Clone, Copy)]
 pub(super) enum Projectile {
-    Weapon { class: u64, target: u64 },
+    Weapon { class: Option<UnitClassHandle>, target: u64 },
     Death,
 }
 
@@ -997,7 +1003,7 @@ struct Arming {
     source: u64,
     shot: u64,
     point: [f32; 3],
-    ground: Option<u64>,
+    ground: Option<GoalId>,
 }
 
 impl Arming {
@@ -1100,17 +1106,17 @@ impl Projectile {
 /// Keep the original projectile class across that callback, but re-resolve
 /// the recipient and the launcher's creation effect after it returns.
 enum ShotPlacement {
-    Transfer { recipient: u64, projectile: u64 },
-    Ready { projectile: u64, effect: u64 },
+    Transfer { recipient: u64, projectile: Option<UnitClassHandle> },
+    Ready { projectile: Option<UnitClassHandle>, effect: u64 },
 }
 
 fn position_shot_in(
     world: &mut crate::World,
     source: UnitQueries,
     shot: u64,
-    carried_class: Option<u64>,
+    carried_class: Option<Option<UnitClassHandle>>,
     launch: GeTransformation,
-    transferred: Option<u64>,
+    transferred: Option<Option<UnitClassHandle>>,
 ) -> ShotPlacement {
     let profile = ClassProfile::in_world(world, source.class).unwrap_or_default();
     let projectile = transferred.or(carried_class).unwrap_or(profile.projectile);
@@ -1132,7 +1138,7 @@ fn arm_shot<H: UcCreateRust + ?Sized>(
     h: &mut H,
     UnitQueries { class, unit }: UnitQueries,
     shot: u64,
-    shot_class: u64,
+    shot_class: Option<UnitClassHandle>,
     effect: u64,
     target: u64,
     location: [f32; 3],
@@ -1180,7 +1186,7 @@ fn chained_launch<H: UcCreateRust + ?Sized>(
 /// The source's class supplies the unit type. The launcher, which may be
 /// another class, supplies the projectile and the building and special flags.
 pub struct Shot {
-    pub projectile: u64,
+    pub projectile: Option<UnitClassHandle>,
     pub unit_type: u32,
     pub special: bool,
     pub has_special: bool,
@@ -1229,7 +1235,7 @@ impl Shot {
 pub enum SpecialShot {
     Ordinary,
     Special,
-    Flaming { class: u64, player: i32 },
+    Flaming { class: Option<UnitClassHandle>, player: i32 },
 }
 
 impl super::step::UnitStep<'_> {
@@ -1245,13 +1251,13 @@ impl super::step::UnitStep<'_> {
         complex
     }
 
-    pub(super) fn shot(self, class: u64) -> Shot {
+    pub(super) fn shot(self, class: Option<UnitClassHandle>) -> Shot {
         let unit = self.key.and_then(|id| self.world.units().get(id));
         let launcher = self.world.unit_classes().by_handle(class);
         let projectile = launcher.and_then(|c| self.world.class(c.links.mProjectileClass?));
         let stats = unit.and_then(|u| self.world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)));
         Shot {
-            projectile: projectile.map_or(0, |c| c.as_handle()),
+            projectile: projectile.map(|c| c.as_handle()),
             unit_type: unit.and_then(|u| self.world.class(u.unit.mUnitClass?)).map_or(0, |c| c.fields.mUnitType),
             special: unit.is_some_and(|u| u.complex.mIsSpecialAttack),
             has_special: launcher.is_some_and(|c| c.fields.mHasSpecialAttack),
@@ -1274,7 +1280,7 @@ impl super::step::UnitStep<'_> {
         }
         let power = crate::tech_consts::EECivPowerID::kCivPowerFlamingArrows as i32;
         let ty = self.world.tech().civ.power(power).map_or(0, |p| p.mUnitType);
-        let class = self.world.unit_classes().handle_at(ty as usize).unwrap_or(0);
+        let class = self.world.unit_classes().handle_at(ty as usize);
         let player = crate::world::view::UnitView::from_world_id(self.world, id)
             .and_then(|u| u.player_in(self.world))
             .map_or(0, |p| p.id() as i32);
@@ -1286,7 +1292,7 @@ impl super::step::UnitStep<'_> {
 /// tag point toward the target or ground point (the launch, its tile and the special attack's choices ee_combat's).
 pub fn launch_shot<H: PlacementHost + UcCreateRust + ?Sized>(
     h: &mut H,
-    class: u64,
+    class: Option<UnitClassHandle>,
     unit: u64,
     target: u64,
     location: [f32; 3],
@@ -1301,7 +1307,7 @@ pub fn launch_shot<H: PlacementHost + UcCreateRust + ?Sized>(
 /// (ee_combat's launch_from_turret); without a turret part, a plain `LaunchShot`.
 pub fn launch_from_turret<H: PlacementHost + UcCreateRust + ?Sized>(
     h: &mut H,
-    class: u64,
+    class: Option<UnitClassHandle>,
     unit: u64,
     target: u64,
     location: [f32; 3],
@@ -1395,7 +1401,7 @@ struct ShotPass {
     launch: GeTransformation,
     tile: [i32; 2],
     created: u64,
-    carried: Option<u64>,
+    carried: Option<Option<UnitClassHandle>>,
 }
 
 enum ShotStage {
@@ -1404,15 +1410,15 @@ enum ShotStage {
     Attack,
     Clear,
     Choose,
-    Position(Option<u64>),
+    Position(Option<Option<UnitClassHandle>>),
 }
 
 enum ShotCall {
-    Flaming(u64, i32),
+    Flaming(Option<UnitClassHandle>, i32),
     Idle,
     Publish(ShotStage),
     Move,
-    Spawn(u64, i32),
+    Spawn(Option<UnitClassHandle>, i32),
     Place(ShotPlacement),
 }
 
@@ -1454,7 +1460,7 @@ impl ShotPass {
                 ShotStage::Choose if self.cargo != 0 => return ShotCall::Move,
                 ShotStage::Choose if self.created != 0 => ShotStage::Position(None),
                 ShotStage::Choose | ShotStage::Mount => {
-                    let projectile = ClassProfile::in_world(world, class).map_or(0, |p| p.projectile);
+                    let projectile = ClassProfile::in_world(world, class).and_then(|p| p.projectile);
                     return ShotCall::Spawn(projectile, spawn_owner_in(world, unit).unwrap_or_default() as i32);
                 }
                 ShotStage::Position(transferred) => {
@@ -1518,7 +1524,7 @@ enum DeathMedia {
 impl DeathMedia {
     /// A death effect may replace the unit's stats. Choose the sound with
     /// its spatial parameters after delivery, or immediately if there is no effect.
-    fn read(world: &crate::World, class: u64, unit: u64, after_effect: bool) -> Self {
+    fn read(world: &crate::World, class: Option<UnitClassHandle>, unit: u64, after_effect: bool) -> Self {
         if !after_effect {
             if super::rec::unit_and_class_in(world, unit)
                 .and_then(|(_, c)| c)
@@ -1535,14 +1541,24 @@ impl DeathMedia {
         if sound == 0 {
             return Self::Done;
         }
-        let params = super::uck_dispatch::SpatialSound::read(world, unit, Some(class)).parameters(world, sound);
+        let params = super::uck_dispatch::SpatialSound::read(
+            world,
+            unit,
+            crate::units::unit_queries::DispatchClass::Given(class),
+        )
+        .parameters(world, sound);
         Self::Sound(super::audio::Cue::new(world, sound), params)
     }
 }
 
 /// `UnitDied(unit)`: the death class spawned, the death effect and sound (not for ICBMs), the dying animation (not
 /// for walls); the unit uncommandable, its path dropped.
-pub fn unit_died<H: PlacementHost + ?Sized>(h: &mut H, class: u64, unit: u64, sim_world: &mut crate::World) {
+pub fn unit_died<H: PlacementHost + ?Sized>(
+    h: &mut H,
+    class: Option<UnitClassHandle>,
+    unit: u64,
+    sim_world: &mut crate::World,
+) {
     #[cfg(not(test))]
     super::uck_dispatch::game::create_death_class(h.placement_owner(), class, unit, sim_world);
     #[cfg(test)]
@@ -1607,7 +1623,7 @@ pub fn find_safe_location<H: EscapeHost + ?Sized>(h: &mut H, unit: u64, sim_worl
 
 /// The path and escape goal were prepared together. Assignment and action
 /// changes can invoke other systems and run after releasing the world.
-pub(super) fn start_escape(h: &mut (impl UcHost + ?Sized), unit: u64, goal: u64, sim_world: &mut crate::World) {
+pub(super) fn start_escape(h: &mut (impl UcHost + ?Sized), unit: u64, goal: GoalId, sim_world: &mut crate::World) {
     h.assign_unit_goal(unit, goal, sim_world);
     h.start_unit_action(unit, ACTION_PREPARE_TO_MOVE, sim_world);
     h.unit_action_changed(unit, sim_world);
@@ -1626,7 +1642,7 @@ pub(super) fn centre_pose(tile: [i32; 2], here: [f32; 3], stray: f32) -> (UnitEd
 
 pub enum CentreMove {
     Step(GeTransformation),
-    Assign(u64),
+    Assign(GoalId),
 }
 
 impl super::step::UnitStep<'_> {
@@ -1668,8 +1684,8 @@ impl TileCentre {
 }
 
 impl super::goal_obj::GoalMutation for TileCentre {
-    type Pending = u64;
-    fn prepare_in(self, world: &mut crate::World) -> u64 {
+    type Pending = GoalId;
+    fn prepare_in(self, world: &mut crate::World) -> GoalId {
         super::goal_obj::GoalSeed::Location(super::location::EeUnitsLocationGoal {
             location: self.point(world),
             forced_move: true,
@@ -1692,7 +1708,12 @@ pub fn move_to_tile_centre<H: PlacementHost + ?Sized>(h: &mut H, unit: u64, sim_
 }
 
 /// `BaseUnitCreated(unit)`: full hit points, ammunition, behaviour, heal timer, standing still and idle.
-pub fn base_unit_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, sim_world: &mut crate::World) {
+pub fn base_unit_created<H: UcHost + ?Sized>(
+    h: &mut H,
+    class: Option<UnitClassHandle>,
+    unit: u64,
+    sim_world: &mut crate::World,
+) {
     #[cfg(not(test))]
     super::cu_body::CommandChange::Created { unit, class }.run(h.action_owner(), sim_world);
     #[cfg(test)]
@@ -1712,7 +1733,7 @@ pub mod game {
     impl UcCreateRust for crate::units::uc_body::game::SessionGame<'_> {
         fn prepare_launch(
             &mut self,
-            class: u64,
+            class: Option<UnitClassHandle>,
             unit: u64,
             prefer_turret: bool,
             sim_world: &mut crate::World,

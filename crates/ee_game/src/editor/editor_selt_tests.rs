@@ -1,80 +1,144 @@
 use super::*;
-use std::collections::HashMap;
 
-fn epoch_titles() -> ee_sim::tech::tech_ids::EpochTitles {
-    ee_sim::tech::tech_ids::EpochTitles::sequential(15, 30145)
+/// What the load thread or a text action asked its host for. Reads that change nothing are not recorded.
+#[derive(Clone, Debug, PartialEq)]
+enum Step {
+    ResetRounding,
+    Sleep,
+    ReadLock,
+    ReadUnlock,
+    WriteLock,
+    WriteUnlock,
+    Player(u32),
+    AllMedia(usize, bool),
+    EpochMedia(usize, u32, bool),
+    ClassMedia(usize, i32, bool),
+    ClassButtons(usize, i32, bool),
+    TerrainMesh(usize, bool),
+    Ghost(usize, i32, bool),
+    ReloadTech(usize, bool),
+    FlushPlacements,
+    AddPending(usize),
+    RemoveKilled(usize),
+    ReleasePending(usize),
+    Progress(Vec<u8>),
+    LeaveEditor,
+    TestFromEditor,
+    TestFromGame,
+    PostEvent(usize),
+    ReleaseEvent(usize),
+    ShowLoaded(usize),
+    ReleaseObject(usize),
 }
+use Step::*;
 
-fn handle_message(x: &mut Seltx, t: usize, message: u32, p1: usize, p2: usize) {
-    super::handle_message(x, t, message, p1, p2, &epoch_titles);
-}
-
-/// A recording host: every statement's op and integers in order, the answers by op (0 otherwise), the texts posted.
+/// The load thread's host: the classes that exist, the terrain and the player it answers with.
 #[derive(Default)]
-struct Rec {
-    ops: Vec<(u32, [usize; 2], [i64; 2])>,
-    answers: HashMap<u32, Vec<i64>>,
-    texts: Vec<(u32, Vec<u8>)>,
-    out_text: Vec<u8>,
-    jobs: Vec<(Localization, bool)>,
-    classes: Vec<i32>,
-    class: PlacementClass,
+struct Loader {
+    log: Vec<Step>,
+    roundings: Vec<u32>,
+    player: usize,
+    classes: Vec<(u32, PlacementClass)>,
+    terrain: Option<TerrainMedia>,
+    title_reads: usize,
 }
 
-impl Rec {
-    fn answer(&mut self, op: u32, values: &[i64]) {
-        self.answers.insert(op, values.iter().rev().copied().collect());
+impl LoadHost for Loader {
+    fn rounding(&mut self) -> u32 {
+        self.roundings.pop().unwrap_or(0)
     }
-    fn run(&mut self, f: impl FnOnce(&mut Seltx)) {
-        let mut x = |op: u32, p: [usize; 2], a: [i64; 2], transfer: Transfer<'_>| -> i64 {
-            // a file statement is recorded with its file's number as p1 (the answer to `_SPEC_NEW` numbers it)
-            let file = transfer.file();
-            self.ops.push((op, if file.is_null() { p } else { [p[0], file.raw()] }, a));
-            let answers = &mut self.answers;
-            let mut next = || match answers.get_mut(&op) {
-                Some(v) if v.len() > 1 => v.pop().unwrap(),
-                Some(v) => v.first().copied().unwrap_or(0),
-                None => 0,
-            };
-            match transfer {
-                Transfer::Class(class) => *class = self.class,
-                Transfer::Terrain(media) => media.classes = self.classes.clone().into_boxed_slice(),
-                Transfer::Localization(job, prompt) => {
-                    self.jobs.push((job, prompt.is_some()));
-                    if let Some(text) = prompt {
-                        self.texts.push((op, text.to_vec()));
-                    }
-                }
-                Transfer::Text(text) | Transfer::FileName(_, text) => self.texts.push((op, text.to_vec())),
-                Transfer::Output(out) => out.clone_from(&self.out_text),
-                Transfer::NewFile(out) => {
-                    let n = next();
-                    *out = ee_base::fs::FileHandle::from_raw(n as usize);
-                    return n;
-                }
-                Transfer::FileLine(_, line) if !self.out_text.is_empty() => {
-                    let n = (line.len() - 1).min(self.out_text.len());
-                    line[..n].copy_from_slice(&self.out_text[..n]);
-                    line[n] = 0;
-                    return 1;
-                }
-                _ => {}
-            }
-            next()
-        };
-        f(&mut x);
+    fn reset_rounding(&mut self) {
+        self.log.push(ResetRounding);
     }
-    fn names(&self) -> Vec<u32> {
-        self.ops.iter().map(|o| o.0).collect()
+    fn sleep(&mut self) {
+        self.log.push(Sleep);
     }
-}
-
-#[test]
-fn reads_complete_error_text_in_one_host_call() {
-    let text = "échec\0エラー".repeat(80).into_bytes();
-    let mut r = Rec { out_text: text.clone(), ..Rec::default() };
-    r.run(|x| assert_eq!(read_text(x, EE_SCREENS_SELTX_ERROR, 0, 0, 3), text));
-    assert_eq!(r.ops, [(EE_SCREENS_SELTX_ERROR, [0, 0], [3, 0])]);
+    fn reading<R>(&mut self, work: impl FnOnce(&mut Self) -> R) -> R {
+        self.log.push(ReadLock);
+        let result = work(self);
+        self.log.push(ReadUnlock);
+        result
+    }
+    fn writing<R>(&mut self, work: impl FnOnce(&mut Self) -> R) -> R {
+        self.log.push(WriteLock);
+        let result = work(self);
+        self.log.push(WriteUnlock);
+        result
+    }
+    fn player(&mut self, slot: u32) -> usize {
+        self.log.push(Player(slot));
+        self.player
+    }
+    fn class(&mut self, index: u32) -> Option<PlacementClass> {
+        self.classes.iter().find(|(id, _)| *id == index).map(|(_, class)| *class)
+    }
+    fn terrain(&mut self, _: u32) -> Option<TerrainMedia> {
+        self.terrain.clone()
+    }
+    fn has_map(&mut self) -> bool {
+        true
+    }
+    fn epoch_titles(&mut self) -> ee_sim::tech::tech_ids::EpochTitles {
+        self.title_reads += 1;
+        ee_sim::tech::tech_ids::EpochTitles::sequential(15, 30145)
+    }
+    fn all_media(&mut self, player: usize, load: bool) {
+        self.log.push(AllMedia(player, load));
+    }
+    fn epoch_media(&mut self, player: usize, epoch: u32, load: bool) {
+        self.log.push(EpochMedia(player, epoch, load));
+    }
+    fn class_media(&mut self, player: usize, class: i32, load: bool) {
+        self.log.push(ClassMedia(player, class, load));
+    }
+    fn class_buttons(&mut self, player: usize, class: i32, load: bool) {
+        self.log.push(ClassButtons(player, class, load));
+    }
+    fn terrain_mesh(&mut self, terrain: usize, load: bool) {
+        self.log.push(TerrainMesh(terrain, load));
+    }
+    fn make_ghost(&mut self, player: usize, unit_type: i32, turned: bool) {
+        self.log.push(Ghost(player, unit_type, turned));
+    }
+    fn reload_tech(&mut self, player: usize, full: bool) {
+        self.log.push(ReloadTech(player, full));
+    }
+    fn flush_placements(&mut self) {
+        self.log.push(FlushPlacements);
+    }
+    fn add_pending_units(&mut self, player: usize) {
+        self.log.push(AddPending(player));
+    }
+    fn remove_killed_units(&mut self, player: usize) {
+        self.log.push(RemoveKilled(player));
+    }
+    fn release_pending_units(&mut self, player: usize) {
+        self.log.push(ReleasePending(player));
+    }
+    fn show_progress(&mut self, text: &[u8]) {
+        self.log.push(Progress(text.to_vec()));
+    }
+    fn leave_editor(&mut self) {
+        self.log.push(LeaveEditor);
+    }
+    fn test_from_editor(&mut self) {
+        self.log.push(TestFromEditor);
+    }
+    fn test_from_game(&mut self) {
+        self.log.push(TestFromGame);
+    }
+    fn post_event(&mut self, event: usize) {
+        self.log.push(PostEvent(event));
+    }
+    fn release_event(&mut self, event: usize) {
+        self.log.push(ReleaseEvent(event));
+    }
+    fn show_loaded(&mut self, object: usize) {
+        self.log.push(ShowLoaded(object));
+    }
+    fn release_object(&mut self, object: usize) {
+        self.log.push(ReleaseObject(object));
+    }
 }
 
 #[test]
@@ -100,341 +164,355 @@ fn header_version_reads_the_braces() {
 
 #[test]
 fn quit_cancels_late_barriers_and_releases_unprocessed_references() {
-    for stop in [MSG_QUIT, MSG_START_TEST, MSG_START_TEST2] {
+    for stop in [LoadJob::Quit, LoadJob::TestFromEditor, LoadJob::TestFromGame] {
         let inbox = Inbox::new();
         let t = inbox.id();
-        for (id, first) in [(stop, 0), (MSG_POST_EVENT, 41), (MSG_SHOW_LOADED, 42)] {
-            queue::send(t, Command::Post { id, first, second: 0 }).unwrap();
+        for job in [stop, LoadJob::PostEvent(41), LoadJob::ShowLoaded(42)] {
+            queue::send(t, Command::Job(job)).unwrap();
         }
         let (reply, wait) = std::sync::mpsc::channel();
         queue::send(t, Command::Barrier(reply)).unwrap();
-        let mut r = Rec::default();
-        r.run(|x| main(x, inbox, &epoch_titles));
-        assert!(r.ops.ends_with(&[
-            (EE_SCREENS_SELTX_RELEASE_EVENT, [t, 41], [0; 2]),
-            (EE_SCREENS_SELTX_DEREFERENCE, [t, 42], [0; 2]),
-        ]));
-        assert!(!r.names().contains(&EE_SCREENS_SELTX_POST_EVENT));
-        assert!(!r.names().contains(&EE_SCREENS_SELTX_SHOW_LOADED));
+        let mut h = Loader::default();
+        main(&mut h, inbox);
+        assert!(h.log.ends_with(&[ReleaseEvent(41), ReleaseObject(42)]));
+        assert!(!h.log.contains(&PostEvent(41)));
+        assert!(!h.log.contains(&ShowLoaded(42)));
         assert_eq!(wait.try_recv(), Err(std::sync::mpsc::TryRecvError::Disconnected));
     }
 }
 
 #[test]
-fn worker_preserves_precision_checks_for_each_message_and_acknowledges_barriers() {
-    let mut r = Rec::default();
+fn worker_checks_the_rounding_for_each_job_and_acknowledges_barriers() {
     let inbox = Inbox::new();
     let (reply, wait) = std::sync::mpsc::channel();
     queue::send(inbox.id(), Command::Barrier(reply)).unwrap();
-    queue::send(inbox.id(), Command::Post { id: MSG_QUIT, first: 0, second: 0 }).unwrap();
-    r.answer(EE_SCREENS_SELTX_R_FP_IS53, &[0, 1]);
-    r.answer(EE_SCREENS_SELTX_R_FP_ROUNDING, &[0, 2]);
-    r.run(|x| main(x, inbox, &epoch_titles));
+    queue::send(inbox.id(), Command::Job(LoadJob::Quit)).unwrap();
+    let mut h = Loader { roundings: vec![2, 0], ..Default::default() };
+    main(&mut h, inbox);
     assert_eq!(wait.try_recv(), Ok(()));
-    use EE_SCREENS_SELTX_R_FP_SET53 as SET53;
+    assert_eq!(h.log, [Sleep, ResetRounding, LeaveEditor, Sleep]);
+}
+
+#[test]
+fn the_jobs_dispatch() {
+    let mut h = Loader::default();
+    for job in
+        [LoadJob::Quit, LoadJob::PostEvent(44), LoadJob::ShowLoaded(45), LoadJob::TestFromEditor, LoadJob::TestFromGame]
+    {
+        run_job(&mut h, job);
+    }
     assert_eq!(
-        r.names(),
-        [
-            SET53,
-            EE_SCREENS_SELTX_R_FP_IS53,
-            SET53,
-            EE_SCREENS_SELTX_R_FP_ROUNDING,
-            EE_SCREENS_SELTX_R_SLEEP,
-            EE_SCREENS_SELTX_R_FP_IS53,
-            EE_SCREENS_SELTX_R_FP_ROUNDING,
-            EE_SCREENS_SELTX_R_FP_ROUND0,
-            EE_SCREENS_SELTX_LEAVE_EDITOR,
-            EE_SCREENS_SELTX_R_SLEEP,
-        ]
+        h.log,
+        [LeaveEditor, PostEvent(44), ReleaseEvent(44), ShowLoaded(45), ReleaseObject(45), TestFromEditor, TestFromGame,]
     );
 }
 
 #[test]
-fn the_messages_dispatch() {
-    let mut r = Rec::default();
-    r.run(|x| {
-        handle_message(x, 1, 0x401, 0, 0);
-        handle_message(x, 1, 0x40b, 44, 0);
-        handle_message(x, 1, 0x40c, 45, 0);
-        handle_message(x, 1, 0x404, 0, 0);
-        handle_message(x, 1, 0x405, 0, 0);
-        handle_message(x, 1, 0x999, 0, 0);
-    });
-    assert_eq!(
-        r.names(),
-        [
-            EE_SCREENS_SELTX_LEAVE_EDITOR,
-            EE_SCREENS_SELTX_POST_EVENT,
-            EE_SCREENS_SELTX_RELEASE_EVENT,
-            EE_SCREENS_SELTX_SHOW_LOADED,
-            EE_SCREENS_SELTX_DEREFERENCE,
-            EE_SCREENS_SELTX_START_TEST,
-            EE_SCREENS_SELTX_START_TEST2,
-        ]
-    );
-    assert_eq!(r.ops[2].1[1], 44);
-    assert_eq!(r.ops[4].1[1], 45);
-}
-
-#[test]
-fn handle_406_posts_the_epochs() {
-    let mut r = Rec::default();
-    r.answer(EE_SCREENS_SELTX_PLAYER, &[77]);
-    let reads = std::cell::Cell::new(0);
-    r.run(|x| {
-        super::handle_message(x, 1, 0x406, 2, 2, &|| {
-            reads.set(reads.get() + 1);
-            epoch_titles()
-        })
-    });
-    assert_eq!(reads.get(), 1);
-    assert_eq!(
-        r.names(),
-        [
-            EE_SCREENS_SELTX_READ_LOCK,
-            EE_SCREENS_SELTX_PLAYER,
-            EE_SCREENS_SELTX_READ_UNLOCK,
-            EE_SCREENS_SELTX_POST_TEXT,
-            EE_SCREENS_SELTX_LOAD_ALL_MEDIA,
-            EE_SCREENS_SELTX_POST_TEXT,
-            EE_SCREENS_SELTX_TECH_LOAD_MEDIA,
-            EE_SCREENS_SELTX_POST_TEXT,
-            EE_SCREENS_SELTX_TECH_LOAD_MEDIA,
-            EE_SCREENS_SELTX_POST_TEXT
-        ]
-    );
-    assert_eq!(r.ops[1].2[0], 2);
-    assert_eq!(r.ops[6].1[1], 77);
-    assert_eq!((r.ops[6].2[0], r.ops[8].2[0]), (0, 1));
-    // the format "Loading %s Epoch , for Player (%d)" with the epochs' titles, then an explicit clear
+fn loading_epochs_shows_each_title() {
+    let mut h = Loader { player: 77, ..Default::default() };
+    run_job(&mut h, LoadJob::LoadEpochs { player: 2, count: 2 });
+    assert_eq!(h.title_reads, 1);
     let format = resource_string(EE_SCREENS_SELTX_IDS_LOADING_EPOCH_FOR_PLAYER).unwrap();
     assert!(format.windows(2).any(|w| w == b"%s"));
-    assert_eq!(r.texts.len(), 4);
-    assert!(r.texts[..3].iter().all(|t| t.0 == EE_SCREENS_SELTX_POST_TEXT && t.1.ends_with(b"(2)")));
-    assert_eq!(r.texts[3], (EE_SCREENS_SELTX_POST_TEXT, Vec::new()));
-}
-
-#[test]
-fn handle_408_loads_and_unloads_the_terrain_s_classes() {
-    let mut r = Rec::default();
-    r.answer(EE_SCREENS_SELTX_PLAYER, &[10]);
-    r.answer(EE_SCREENS_SELTX_TERRAIN, &[20]);
-    r.answer(EE_SCREENS_SELTX_MAP_EXISTS, &[1]);
-    r.classes = vec![5, 6, 5, 7];
-    r.answer(EE_SCREENS_SELTX_CLASS, &[30, 0, 30, 31]);
-    r.run(|x| handle_message(x, 1, 0x408, 3, 0));
-    let n = r.names();
-    assert_eq!(n[..3], [EE_SCREENS_SELTX_PLAYER, EE_SCREENS_SELTX_TERRAIN, EE_SCREENS_SELTX_MAP_EXISTS]);
-    let loaded: Vec<_> = r.ops.iter().filter(|o| o.0 == EE_SCREENS_SELTX_SET_CLASS_MEDIA).map(|o| o.2[0]).collect();
-    assert_eq!(loaded, [5, 5, 7]);
-    assert!(n.contains(&EE_SCREENS_SELTX_TERRAIN_LOAD));
-    assert!(n.contains(&EE_SCREENS_SELTX_SET_CLASS_MEDIA) && n.contains(&EE_SCREENS_SELTX_LOAD_CLASS_BUTTONS));
-    assert_eq!(*n.last().unwrap(), EE_SCREENS_SELTX_POST_TEXT);
-    let mut r2 = Rec::default();
-    r2.answer(EE_SCREENS_SELTX_TERRAIN, &[20]);
-    r2.answer(EE_SCREENS_SELTX_MAP_EXISTS, &[1]);
-    r2.classes = vec![5];
-    r2.answer(EE_SCREENS_SELTX_CLASS, &[0]);
-    r2.run(|x| handle_message(x, 1, 0x409, 3, 0));
-    let n = r2.names();
-    assert!(n.contains(&EE_SCREENS_SELTX_TERRAIN_UNLOAD) && !n.contains(&EE_SCREENS_SELTX_UNLOAD_CLASS_MEDIA));
-    assert!(!n.contains(&EE_SCREENS_SELTX_POST_TEXT));
-    // no terrain: nothing past the reads
-    let mut r3 = Rec::default();
-    r3.run(|x| handle_message(x, 1, 0x408, 3, 0));
-    assert_eq!(r3.names(), [EE_SCREENS_SELTX_PLAYER, EE_SCREENS_SELTX_TERRAIN]);
-}
-
-#[test]
-fn handle_402_makes_the_ghost() {
-    let mut r = Rec::default();
-    r.answer(EE_SCREENS_SELTX_CLASS, &[30]);
-    r.answer(EE_SCREENS_SELTX_PLAYER, &[10]);
-    r.class.unit_type = 12;
-    r.run(|x| handle_message(x, 1, 0x402, 4, 1));
-    let n = r.names();
-    let ghost = n.iter().position(|&o| o == EE_SCREENS_SELTX_GHOST).unwrap();
-    assert_eq!(r.ops[ghost].2, [12, 1]);
-    assert_eq!(r.ops[ghost].1, [1, 10]);
-    assert_eq!(n[ghost + 1], EE_SCREENS_SELTX_UNLOAD_CLASS_MEDIA);
-    r.class.land_building = true;
-    r.run(|x| handle_message(x, 1, 0x402, 4, 1));
-    let second = r.ops.iter().rev().find(|op| op.0 == EE_SCREENS_SELTX_GHOST).unwrap();
-    assert_eq!(second.2, [12, 0]);
-    // a missing class: nothing after the unlock
-    let mut r2 = Rec::default();
-    r2.run(|x| handle_message(x, 1, 0x402, 4, 1));
-    assert_eq!(*r2.names().last().unwrap(), EE_SCREENS_SELTX_READ_UNLOCK);
-}
-
-#[test]
-fn handle_403_and_407() {
-    let mut r = Rec::default();
-    r.run(|x| {
-        handle_message(x, 1, 0x403, 2, 1);
-        handle_message(x, 1, 0x407, 2, 3);
-    });
-    let n = r.names();
+    let line = |epoch: i64| {
+        let title = resource_string(30145 + epoch).unwrap();
+        Progress(c_format(format, &[EeScreensSeltArg::Text(title), EeScreensSeltArg::Number(2)]))
+    };
     assert_eq!(
-        n[..8],
+        h.log,
         [
-            EE_SCREENS_SELTX_WRITE_LOCK,
-            EE_SCREENS_SELTX_PLAYER,
-            EE_SCREENS_SELTX_RELOAD_TECH,
-            EE_SCREENS_SELTX_FLUSH_PLACEMENTS,
-            EE_SCREENS_SELTX_ADD_PENDING,
-            EE_SCREENS_SELTX_REMOVE_KILLED,
-            EE_SCREENS_SELTX_RELEASE_PENDING,
-            EE_SCREENS_SELTX_WRITE_UNLOCK
+            ReadLock,
+            Player(2),
+            ReadUnlock,
+            line(0),
+            AllMedia(77, true),
+            line(0),
+            EpochMedia(77, 0, true),
+            line(1),
+            EpochMedia(77, 1, true),
+            Progress(Vec::new()),
         ]
     );
-    assert_eq!(r.ops[2].2[0], 1);
-    assert_eq!(n.iter().filter(|&&o| o == EE_SCREENS_SELTX_TECH_UNLOAD_MEDIA).count(), 3);
+}
+
+#[test]
+fn a_terrain_loads_and_unloads_its_classes() {
+    let class = PlacementClass::default();
+    let mut h = Loader { player: 10, classes: vec![(5, class), (7, class)], ..Default::default() };
+    // no terrain: nothing past the reads
+    run_job(&mut h, LoadJob::LoadTerrain(3));
+    assert_eq!(h.log, [Player(0)]);
+    h.log.clear();
+    // class 6 does not exist
+    h.terrain = Some(TerrainMedia { terrain: 20, name_id: 0, classes: [5, 6, 5, 7].into() });
+    run_job(&mut h, LoadJob::LoadTerrain(3));
+    assert!(matches!(h.log.remove(1), Progress(text) if !text.is_empty()));
+    let media = |load| {
+        [5, 5, 7].into_iter().flat_map(move |class| [ClassMedia(10, class, load), ClassButtons(10, class, load)])
+    };
+    let mut want = vec![Player(0), TerrainMesh(20, true)];
+    want.extend(media(true));
+    want.push(Progress(Vec::new()));
+    assert_eq!(h.log, want);
+    h.log.clear();
+    run_job(&mut h, LoadJob::UnloadTerrain(3));
+    let mut want = vec![Player(0), TerrainMesh(20, false)];
+    want.extend(media(false));
+    assert_eq!(h.log, want);
+}
+
+#[test]
+fn a_ghost_is_made_between_loading_and_unloading_its_media() {
+    let mut class = PlacementClass { unit_type: 12, ..Default::default() };
+    let mut h = Loader { player: 10, classes: vec![(4, class)], ..Default::default() };
+    run_job(&mut h, LoadJob::Ghost { class: 4, player: 1 });
+    assert!(matches!(h.log.remove(3), Progress(text) if text.ends_with(b"(1)")));
+    assert_eq!(
+        h.log,
+        [
+            ReadLock,
+            Player(1),
+            ReadUnlock,
+            ClassMedia(10, 12, true),
+            Ghost(10, 12, true),
+            ClassMedia(10, 12, false),
+            Progress(Vec::new()),
+        ]
+    );
+    // a land building is not turned
+    class.land_building = true;
+    h.classes = vec![(4, class)];
+    h.log.clear();
+    run_job(&mut h, LoadJob::Ghost { class: 4, player: 1 });
+    assert!(h.log.contains(&Ghost(10, 12, false)));
+    // a missing class: nothing after the unlock
+    h.log.clear();
+    run_job(&mut h, LoadJob::Ghost { class: 9, player: 1 });
+    assert_eq!(h.log, [ReadLock, Player(1), ReadUnlock]);
+}
+
+#[test]
+fn a_tech_reload_settles_the_units_under_one_lock() {
+    let mut h = Loader { player: 10, ..Default::default() };
+    run_job(&mut h, LoadJob::ReloadTech { player: 2, full: true });
+    assert_eq!(
+        h.log,
+        [
+            WriteLock,
+            Player(2),
+            ReloadTech(10, true),
+            FlushPlacements,
+            AddPending(10),
+            RemoveKilled(10),
+            ReleasePending(10),
+            WriteUnlock,
+        ]
+    );
+    h.log.clear();
+    run_job(&mut h, LoadJob::UnloadEpochs { player: 2, count: 3 });
+    assert_eq!(h.log[..4], [ReadLock, Player(2), ReadUnlock, AllMedia(10, false)]);
+    assert_eq!(h.log[4..], [EpochMedia(10, 0, false), EpochMedia(10, 1, false), EpochMedia(10, 2, false)]);
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum Text {
+    New(Vec<u8>),
+    Delete,
+    Open(OpenMode),
+    Close,
+    WriteHeader,
+    Export,
+    Import(u32, bool),
+    SetExportName,
+    StoreGroup,
+    ResumeGroup,
+    Message(Vec<u8>),
+    Post(Localization),
+    Ask(Localization, Vec<u8>),
+}
+
+/// The text actions' host. Everything succeeds unless it is in `fails`.
+#[derive(Default)]
+struct Files {
+    log: Vec<Text>,
+    name: Vec<u8>,
+    line: Option<Vec<u8>>,
+    errors: Vec<Vec<u8>>,
+    new_name: bool,
+    fails: Vec<Text>,
+}
+
+impl Files {
+    fn step(&mut self, step: Text) -> bool {
+        let ok = !self.fails.contains(&step);
+        self.log.push(step);
+        ok
+    }
+}
+
+impl TextHost for Files {
+    fn typed_name(&mut self, form: usize) -> Vec<u8> {
+        assert_eq!(form, 9);
+        self.name.clone()
+    }
+    fn new_file(&mut self, name: &[u8]) -> FileHandle {
+        self.step(Text::New(name.to_vec()));
+        FileHandle::from_raw(60)
+    }
+    fn delete_file(&mut self, file: FileHandle) {
+        assert_eq!(file.raw(), 60);
+        self.step(Text::Delete);
+    }
+    fn open(&mut self, _: FileHandle, mode: OpenMode) -> bool {
+        self.step(Text::Open(mode))
+    }
+    fn close(&mut self, _: FileHandle) {
+        self.step(Text::Close);
+    }
+    fn read_line(&mut self, _: FileHandle) -> Option<Vec<u8>> {
+        self.line.clone()
+    }
+    fn write_header(&mut self, _: FileHandle) -> bool {
+        self.step(Text::WriteHeader)
+    }
+    fn export_text(&mut self, _: FileHandle) -> bool {
+        self.step(Text::Export)
+    }
+    fn import_text(&mut self, _: FileHandle, version: u32, validate: bool) -> bool {
+        self.step(Text::Import(version, validate))
+    }
+    fn import_errors(&mut self) -> Vec<Vec<u8>> {
+        self.errors.clone()
+    }
+    fn is_new_export_name(&mut self, _: FileHandle) -> bool {
+        self.new_name
+    }
+    fn set_export_name(&mut self, _: FileHandle) {
+        self.step(Text::SetExportName);
+    }
+    fn store_group(&mut self) {
+        self.step(Text::StoreGroup);
+    }
+    fn resume_group(&mut self) {
+        self.step(Text::ResumeGroup);
+    }
+    fn message(&mut self, text: &[u8]) {
+        self.step(Text::Message(text.to_vec()));
+    }
+    fn post(&mut self, job: Localization) {
+        self.step(Text::Post(job));
+    }
+    fn ask(&mut self, job: Localization, question: &[u8]) {
+        self.step(Text::Ask(job, question.to_vec()));
+    }
+}
+
+fn camp() -> Vec<u8> {
+    b"camp.lcl".to_vec()
+}
+
+fn message(id: i64) -> Text {
+    Text::Message(resource_string(id).unwrap().to_vec())
+}
+
+/// A job's steps between making its file and deleting it.
+fn job_steps(h: &mut Files, job: Localization) -> Vec<Text> {
+    h.log.clear();
+    job.run(h);
+    assert_eq!((h.log.first(), h.log.last()), (Some(&Text::New(camp())), Some(&Text::Delete)));
+    h.log[1..h.log.len() - 1].to_vec()
 }
 
 #[test]
 fn export_reports_success_or_error() {
-    let mut r = Rec::default();
-    r.answer(EE_SCREENS_SELTX_WRITE_HEADER, &[14]);
-    r.answer(EE_SCREENS_SELTX_NAME_CHANGED, &[1]);
-    r.run(|x| export(x, ee_base::fs::FileHandle::from_raw(3)));
-    assert_eq!(
-        r.names(),
-        [
-            EE_SCREENS_SELTX_FOPEN_W,
-            EE_SCREENS_SELTX_REFRESH_GROUP,
-            EE_SCREENS_SELTX_WRITE_HEADER,
-            EE_SCREENS_SELTX_EXPORT_TEXT,
-            EE_SCREENS_SELTX_NAME_CHANGED,
-            EE_SCREENS_SELTX_SET_EXPORT_NAME,
-            EE_SCREENS_SELTX_MESSAGE,
-            EE_SCREENS_SELTX_CLOSE
-        ]
-    );
+    let mut h = Files { new_name: true, ..Default::default() };
     let ok = resource_string(EE_SCREENS_SELTX_IDS_FILE_EXPORTED_SUCCESSFULLY).unwrap();
     let changed = resource_string(EE_SCREENS_SELTX_IDS_EXPORTED_FILE_NAME_HAS_CHANGED).unwrap();
-    assert_eq!(r.texts[0].1, [ok, b"\n", changed].concat());
+    assert_eq!(
+        job_steps(&mut h, Localization::Export(camp())),
+        [
+            Text::Open(OpenMode::Write),
+            Text::StoreGroup,
+            Text::WriteHeader,
+            Text::Export,
+            Text::SetExportName,
+            Text::Message([ok, b"\n", changed].concat()),
+            Text::Close,
+        ]
+    );
+    let error = || message(EE_SCREENS_SELTX_IDS_FILE_ERROR);
+    h.fails = vec![Text::Export];
+    let steps = job_steps(&mut h, Localization::Export(camp()));
+    assert!(steps.ends_with(&[Text::Export, error(), Text::Close]));
     // A failed header closes the open stream and skips the body.
-    let mut r = Rec::default();
-    r.run(|x| export(x, ee_base::fs::FileHandle::from_raw(3)));
-    assert!(r.names().ends_with(&[EE_SCREENS_SELTX_WRITE_HEADER, EE_SCREENS_SELTX_CLOSE, EE_SCREENS_SELTX_MESSAGE]));
-    assert!(!r.names().contains(&EE_SCREENS_SELTX_EXPORT_TEXT));
+    h.fails = vec![Text::WriteHeader];
+    let steps = job_steps(&mut h, Localization::Export(camp()));
+    assert!(steps.ends_with(&[Text::WriteHeader, Text::Close, error()]));
     // a failed open: the file error, no close
-    let mut r = Rec::default();
-    r.answer(EE_SCREENS_SELTX_FOPEN_W, &[3]);
-    r.run(|x| export(x, ee_base::fs::FileHandle::from_raw(3)));
-    assert_eq!(r.names(), [EE_SCREENS_SELTX_FOPEN_W, EE_SCREENS_SELTX_MESSAGE]);
-    assert_eq!(r.texts[0].1, resource_string(EE_SCREENS_SELTX_IDS_FILE_ERROR).unwrap());
+    h.fails = vec![Text::Open(OpenMode::Write)];
+    let steps = job_steps(&mut h, Localization::Export(camp()));
+    assert_eq!(steps, [Text::Open(OpenMode::Write), error()]);
 }
 
 #[test]
-fn the_events_build_the_spec() {
-    // no name: the message, the spec freed
-    let mut r = Rec::default();
-    r.answer(EE_SCREENS_SELTX_SPEC_NEW, &[60]);
-    r.run(|x| assert_eq!(export_event(x, 9), 0));
-    assert_eq!(
-        r.names(),
-        [
-            EE_SCREENS_SELTX_SPEC_NEW,
-            EE_SCREENS_SELTX_R_EDIT_TEXT,
-            EE_SCREENS_SELTX_FORM_MESSAGE,
-            EE_SCREENS_SELTX_SPEC_DELETE
-        ]
-    );
+fn the_clicks_check_the_file_first() {
+    // no name: the message, no file
+    let mut h = Files::default();
+    export_event(&mut h, 9);
+    assert_eq!(h.log, [message(EE_SCREENS_SELTX_IDS_YOU_MUST_ENTER_FILE_NAME_BEFORE)]);
     // a new file: posted at once
-    let mut r = Rec { out_text: b"camp".to_vec(), ..Rec::default() };
-    r.answer(EE_SCREENS_SELTX_SPEC_NEW, &[60]);
-    r.answer(EE_SCREENS_SELTX_FOPEN_R, &[5]);
-    r.run(|x| assert_eq!(export_event(x, 9), 5));
-    assert_eq!(r.ops[1], (EE_SCREENS_SELTX_R_EDIT_TEXT, [9, 0], [EE_SCREENS_SELTX_LOCALIZATION_EDIT, 0]));
-    assert_eq!(
-        r.names(),
-        [
-            EE_SCREENS_SELTX_SPEC_NEW,
-            EE_SCREENS_SELTX_R_EDIT_TEXT,
-            EE_SCREENS_SELTX_SPEC_VOLUME,
-            EE_SCREENS_SELTX_SPEC_DIRECTORY,
-            EE_SCREENS_SELTX_SPEC_FILE,
-            EE_SCREENS_SELTX_FOPEN_R,
-            EE_SCREENS_SELTX_LOCALIZATION,
-            EE_SCREENS_SELTX_SPEC_DELETE
-        ]
-    );
-    assert_eq!(r.texts[0].1, b"camp.lcl");
-    assert_eq!(r.jobs, [(Localization::Export(b"camp.lcl".to_vec()), false)]);
-    assert_eq!(r.ops[7].1[1], 60);
-    // the import of an existing file: the question carrying the info, then the close
-    let mut r = Rec { out_text: b"camp".to_vec(), ..Rec::default() };
-    r.answer(EE_SCREENS_SELTX_SPEC_NEW, &[60]);
-    r.run(|x| assert_eq!(import_event(x, 9), 0));
-    let n = r.names();
-    let q = n.iter().position(|&o| o == EE_SCREENS_SELTX_LOCALIZATION).unwrap();
-    assert_eq!(r.jobs, [(Localization::Import { file: b"camp.lcl".to_vec(), validate: true }, true)]);
-    assert_eq!(n[q + 1..], [EE_SCREENS_SELTX_CLOSE, EE_SCREENS_SELTX_SPEC_DELETE]);
+    let mut h = Files { name: b"camp".to_vec(), fails: vec![Text::Open(OpenMode::Read)], ..Default::default() };
+    export_event(&mut h, 9);
+    let export = Localization::Export(camp());
+    assert_eq!(h.log, [Text::New(camp()), Text::Open(OpenMode::Read), Text::Post(export.clone()), Text::Delete]);
+    // a missing file cannot be imported
+    h.log.clear();
+    import_event(&mut h, 9);
+    assert_eq!(h.log[2..], [message(EE_SCREENS_SELTX_IDS_FILE_NAME_NOT_FOUND), Text::Delete]);
+    // an existing one asks, and the job keeps the name the question was about
+    h.fails.clear();
+    h.log.clear();
+    export_event(&mut h, 9);
+    let question = resource_string(EE_SCREENS_SELTX_IDS_REPLACE_FILE_ON_DISK).unwrap().to_vec();
+    assert_eq!(h.log[2..], [Text::Close, Text::Ask(export, question), Text::Delete]);
+    h.log.clear();
+    import_event(&mut h, 9);
+    let question = resource_string(EE_SCREENS_SELTX_IDS_IMPORTING_FILE_REPLACES_ALL_TEXT).unwrap().to_vec();
+    let import = Localization::Import { file: camp(), validate: true };
+    assert_eq!(h.log[2..], [Text::Ask(import, question), Text::Close, Text::Delete]);
 }
 
 #[test]
 fn import_checks_the_version() {
-    // a good header, a validation run with errors: the question with the error list
-    let mut r = Rec { out_text: b"{Version_1}\n".to_vec(), ..Rec::default() };
-    r.answer(EE_SCREENS_SELTX_FGETS, &[1]);
-    r.answer(EE_SCREENS_SELTX_TEXT_VERSION, &[1]);
-    r.answer(EE_SCREENS_SELTX_IMPORT_TEXT, &[1]);
-    r.answer(EE_SCREENS_SELTX_ERROR_COUNT, &[1]);
-    r.run(|x| import(x, ee_base::fs::FileHandle::from_raw(50), b"camp.lcl", true));
-    let n = r.names();
-    assert_eq!(n[..2], [EE_SCREENS_SELTX_FOPEN_R, EE_SCREENS_SELTX_FGETS]);
-    let q = n.iter().position(|&o| o == EE_SCREENS_SELTX_LOCALIZATION).unwrap();
-    assert_eq!(r.jobs, [(Localization::Import { file: b"camp.lcl".to_vec(), validate: false }, true)]);
-    assert_eq!(n[q + 1..], [EE_SCREENS_SELTX_RESUME_GROUP, EE_SCREENS_SELTX_CLOSE]);
+    let job = |validate| Localization::Import { file: camp(), validate };
+    let mut h = Files { line: Some(b"{Version_1}\n".to_vec()), ..Default::default() };
+    assert_eq!(
+        job_steps(&mut h, job(true)),
+        [
+            Text::Open(OpenMode::Read),
+            Text::Import(1, true),
+            message(EE_SCREENS_SELTX_IDS_FILE_IMPORTED_SUCCESSFULLY),
+            Text::ResumeGroup,
+            Text::Close,
+        ]
+    );
+    // a validation run with errors: the question with the whole error list
+    let error = "\u{e9}chec\0\u{30a8}\u{30e9}\u{30fc}".repeat(80).into_bytes();
+    h.errors = vec![error.clone(), b"line 2".to_vec()];
+    h.fails = vec![Text::Import(1, true), Text::Import(1, false)];
     let head = resource_string(EE_SCREENS_SELTX_IDS_FOLLOWING_ERRORS_OCCURRED_WHILE_IMPORTING).unwrap();
-    assert_eq!(r.texts[0].1, [head, b"\n\n{Version_1}\n\n\n"].concat());
-    // a newer version: the invalid version message after the close
-    let mut r = Rec { out_text: b"{Version_2}".to_vec(), ..Rec::default() };
-    r.answer(EE_SCREENS_SELTX_FGETS, &[1]);
-    r.answer(EE_SCREENS_SELTX_TEXT_VERSION, &[1]);
-    r.run(|x| import(x, ee_base::fs::FileHandle::from_raw(50), b"camp.lcl", true));
-    let n = r.names();
-    assert_eq!(n[n.len() - 2..], [EE_SCREENS_SELTX_CLOSE, EE_SCREENS_SELTX_MESSAGE]);
-    assert_eq!(r.texts[0].1, resource_string(EE_SCREENS_SELTX_IDS_LCL_FILE_HAS_INVALID_VERSION).unwrap());
-    // a success
-    let mut r = Rec { out_text: b"{Version_1}".to_vec(), ..Rec::default() };
-    r.answer(EE_SCREENS_SELTX_FGETS, &[1]);
-    r.answer(EE_SCREENS_SELTX_TEXT_VERSION, &[1]);
-    r.run(|x| import(x, ee_base::fs::FileHandle::from_raw(50), b"camp.lcl", true));
-    assert_eq!(r.texts[0].1, resource_string(EE_SCREENS_SELTX_IDS_FILE_IMPORTED_SUCCESSFULLY).unwrap());
-}
-
-#[test]
-fn overwrite_uses_original_filename_and_a_fresh_file_after_confirmation() {
-    let mut r = Rec { out_text: b"first".to_vec(), ..Rec::default() };
-    r.answer(EE_SCREENS_SELTX_SPEC_NEW, &[60]);
-    r.run(|x| {
-        export_event(x, 9);
-    });
-    let (job, prompted) = r.jobs.pop().unwrap();
-    assert!(prompted);
-    assert_eq!(r.names().last(), Some(&EE_SCREENS_SELTX_SPEC_DELETE));
-    let mut r = Rec { out_text: b"changed".to_vec(), ..Rec::default() };
-    r.answer(EE_SCREENS_SELTX_SPEC_NEW, &[61]);
-    r.answer(EE_SCREENS_SELTX_WRITE_HEADER, &[14]);
-    r.run(|x| job.run(x));
-    assert_eq!(r.texts[0], (EE_SCREENS_SELTX_SPEC_FILE, b"first.lcl".to_vec()));
-    assert_eq!(r.ops.last(), Some(&(EE_SCREENS_SELTX_SPEC_DELETE, [0, 61], [0; 2])));
-}
-
-#[test]
-fn import_retry_skips_validation_and_does_not_offer_another_retry() {
-    let mut r = Rec { out_text: b"{Version_1}".to_vec(), ..Rec::default() };
-    r.answer(EE_SCREENS_SELTX_SPEC_NEW, &[60]);
-    r.answer(EE_SCREENS_SELTX_TEXT_VERSION, &[1]);
-    r.answer(EE_SCREENS_SELTX_IMPORT_TEXT, &[1]);
-    let job = Localization::Import { file: b"first.lcl".to_vec(), validate: false };
-    r.run(|x| job.run(x));
-    assert!(r.jobs.is_empty());
-    assert!(r.ops.contains(&(EE_SCREENS_SELTX_IMPORT_TEXT, [0, 60], [1, 0])));
-    assert!(r.names().ends_with(&[EE_SCREENS_SELTX_CLOSE, EE_SCREENS_SELTX_SPEC_DELETE]));
+    let list = [head, b"\n\n", &error, b"\n\nline 2\n\n"].concat();
+    let steps = job_steps(&mut h, job(true));
+    assert_eq!(steps[2..], [Text::Ask(job(false), list), Text::ResumeGroup, Text::Close]);
+    // the retry does not validate and offers no other retry
+    let steps = job_steps(&mut h, job(false));
+    assert_eq!(steps[1..], [Text::Import(1, false), Text::ResumeGroup, Text::Close]);
+    // a newer version or no line: the invalid version message after the close
+    for line in [Some(b"{Version_2}".to_vec()), None] {
+        h.line = line;
+        let steps = job_steps(&mut h, job(true));
+        assert_eq!(steps[1..], [Text::Close, message(EE_SCREENS_SELTX_IDS_LCL_FILE_HAS_INVALID_VERSION)]);
+    }
 }
 
 #[test]

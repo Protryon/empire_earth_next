@@ -9,6 +9,7 @@
 //! (`(float)(dx * dx) + (float)(dy * dy)` of 32-bit wrapping products).
 
 use super::dop_repair::Version;
+use crate::ids::{GoalId, UnitClassHandle};
 use crate::units::goal_obj::GoalOrder;
 use crate::units::rust_goal::GoalHost;
 use crate::units::rust_goal::{base_condition, hex8, EeUnitsGoalIo, Held};
@@ -60,26 +61,26 @@ pub(super) const EMPTY: Unload =
     Unload { transport: Held::None, unload: (0, 0), first: (0, 0), destination: (0, 0), range: 0.0 };
 
 trait UnloadState {
-    fn get(&mut self, goal: u64, sim_world: &crate::World) -> Unload;
-    fn put(&mut self, goal: u64, state: Unload, sim_world: &mut crate::World);
-    fn take(&mut self, goal: u64, sim_world: &mut crate::World) -> Option<Unload>;
-    fn repair(&mut self, goal: u64, version: Version, sim_world: &mut crate::World) -> i32;
+    fn get(&mut self, goal: GoalId, sim_world: &crate::World) -> Unload;
+    fn put(&mut self, goal: GoalId, state: Unload, sim_world: &mut crate::World);
+    fn take(&mut self, goal: GoalId, sim_world: &mut crate::World) -> Option<Unload>;
+    fn repair(&mut self, goal: GoalId, version: Version, sim_world: &mut crate::World) -> i32;
 }
 
 impl UnloadState for crate::World {
-    fn repair(&mut self, goal: u64, version: Version, _sim_world: &mut crate::World) -> i32 {
+    fn repair(&mut self, goal: GoalId, version: Version, _sim_world: &mut crate::World) -> i32 {
         restore(self, goal, None, version)
     }
-    fn get(&mut self, goal: u64, _sim_world: &crate::World) -> Unload {
+    fn get(&mut self, goal: GoalId, _sim_world: &crate::World) -> Unload {
         match self.goals().kind_state(goal) {
             Some(GoalKind::Unload(u)) => *u,
             _ => EMPTY,
         }
     }
-    fn put(&mut self, goal: u64, state: Unload, _sim_world: &mut crate::World) {
+    fn put(&mut self, goal: GoalId, state: Unload, _sim_world: &mut crate::World) {
         self.goals_mut().set_kind_state(goal, GoalKind::Unload(state));
     }
-    fn take(&mut self, goal: u64, _sim_world: &mut crate::World) -> Option<Unload> {
+    fn take(&mut self, goal: GoalId, _sim_world: &mut crate::World) -> Option<Unload> {
         match self.goals_mut().take_kind_state(goal) {
             Some(GoalKind::Unload(u)) => Some(u),
             _ => None,
@@ -96,11 +97,11 @@ struct UnloadOrder<'a> {
 }
 
 impl UnloadState for UnloadOrder<'_> {
-    fn repair(&mut self, goal: u64, version: Version, sim_world: &mut crate::World) -> i32 {
+    fn repair(&mut self, goal: GoalId, version: Version, sim_world: &mut crate::World) -> i32 {
         super::goal_obj::GoalLinks::SavedUnload { snapshot: self.snapshot.take(), version }
             .run(self.owner, goal, sim_world)
     }
-    fn get(&mut self, goal: u64, sim_world: &crate::World) -> Unload {
+    fn get(&mut self, goal: GoalId, sim_world: &crate::World) -> Unload {
         if let Some(state) = self.snapshot.take() {
             return state;
         }
@@ -110,10 +111,10 @@ impl UnloadState for UnloadOrder<'_> {
         }
     }
 
-    fn put(&mut self, goal: u64, state: Unload, sim_world: &mut crate::World) {
+    fn put(&mut self, goal: GoalId, state: Unload, sim_world: &mut crate::World) {
         GoalUpdate::Unload(state).apply_for(self.owner, goal, sim_world);
     }
-    fn take(&mut self, goal: u64, sim_world: &mut crate::World) -> Option<Unload> {
+    fn take(&mut self, goal: GoalId, sim_world: &mut crate::World) -> Option<Unload> {
         match crate::units::goal_obj::detach_for(self.owner, goal, sim_world) {
             Some(GoalKind::Unload(u)) => Some(u),
             _ => None,
@@ -126,7 +127,7 @@ impl UnloadState for UnloadOrder<'_> {
 #[derive(Clone, Copy)]
 pub struct Carrier {
     pub unit: u64,
-    pub class: u64,
+    pub class: Option<UnitClassHandle>,
     pub kind: i64,
     pub teleporter: bool,
     pub(super) unloading: super::ucx_transports::UnloadPlan,
@@ -208,7 +209,7 @@ fn find_unload_tiles(u: &mut Unload, host: &mut dyn UnloadHost, sim_world: &mut 
 
 /// A loaded carrier may reenter through its class's tile search. Keep the
 /// goal body unpublished until that search returns, as in the constructor.
-pub(super) fn prepare_in(world: &mut crate::World, (goal, transport): (u64, u64), tile: [i32; 2]) -> Option<Unload> {
+pub(super) fn prepare_in(world: &mut crate::World, (goal, transport): (GoalId, u64), tile: [i32; 2]) -> Option<Unload> {
     let _ = super::step::UnitStep::for_tick(world, transport).retain();
     let view = crate::world::UnitView::from_world_handle(world, transport).expect("a unit handle");
     let carrier = super::rust_goal::carrier_in(world, transport, &view);
@@ -229,7 +230,7 @@ impl Unload {
     pub(super) fn finish_placement(
         mut self,
         owner: &dyn crate::world::game_hooks::GameWorld,
-        goal: u64,
+        goal: GoalId,
         sim_world: &mut crate::World,
     ) {
         let table = super::rust_goal::EeUnitsGoalHost::default();
@@ -243,7 +244,7 @@ impl Unload {
 /// carries cargo.
 fn create(
     state: &mut impl UnloadState,
-    goal: u64,
+    goal: GoalId,
     transport: u64,
     x: i32,
     y: i32,
@@ -260,12 +261,12 @@ fn create(
 }
 
 /// `EEUGUnloadTransport(inArg)`: no transport, every tile (0, 0), range 0.
-fn create_empty(state: &mut impl UnloadState, goal: u64, sim_world: &mut crate::World) {
+fn create_empty(state: &mut impl UnloadState, goal: GoalId, sim_world: &mut crate::World) {
     state.put(goal, EMPTY, sim_world);
 }
 
 /// The destructor: the transport released.
-fn destroy(state: &mut impl UnloadState, goal: u64, host: &mut dyn UnloadHost, sim_world: &mut crate::World) {
+fn destroy(state: &mut impl UnloadState, goal: GoalId, host: &mut dyn UnloadHost, sim_world: &mut crate::World) {
     let Some(u) = state.take(goal, sim_world) else { return };
     release(u, host, sim_world);
 }
@@ -277,14 +278,20 @@ pub(super) fn release(u: Unload, host: &mut dyn UnloadHost, sim_world: &mut crat
 }
 
 /// The transport (0: none), the unload tile.
-fn fields(state: &mut impl UnloadState, goal: u64, sim_world: &crate::World) -> (u64, Tile) {
+fn fields(state: &mut impl UnloadState, goal: GoalId, sim_world: &crate::World) -> (u64, Tile) {
     let u = state.get(goal, sim_world);
     (u.transport(), u.destination)
 }
 
 /// `Start`: a transport with cargo and an unload tile set starts moving; a computer player's transport carrying
 /// citizens first finds its unload tiles again.
-fn start(state: &mut impl UnloadState, goal: u64, unit: u64, host: &mut dyn UnloadHost, sim_world: &mut crate::World) {
+fn start(
+    state: &mut impl UnloadState,
+    goal: GoalId,
+    unit: u64,
+    host: &mut dyn UnloadHost,
+    sim_world: &mut crate::World,
+) {
     let mut u = state.get(goal, sim_world);
     if u.destination.0 == TILE_NONE || u.destination.1 == TILE_NONE || u.transport.object() != unit {
         return;
@@ -329,7 +336,13 @@ fn unload(u: &Unload, host: &mut dyn UnloadHost, sim_world: &mut crate::World) {
 }
 
 /// `Step`: the unload on the unload-transport action.
-fn step(state: &mut impl UnloadState, goal: u64, unit: u64, host: &mut dyn UnloadHost, sim_world: &mut crate::World) {
+fn step(
+    state: &mut impl UnloadState,
+    goal: GoalId,
+    unit: u64,
+    host: &mut dyn UnloadHost,
+    sim_world: &mut crate::World,
+) {
     if host.unit_command(unit, sim_world) == ACTION_UNLOAD_TRANSPORT {
         unload(&state.get(goal, sim_world), host, sim_world);
     }
@@ -339,7 +352,7 @@ fn step(state: &mut impl UnloadState, goal: u64, unit: u64, host: &mut dyn Unloa
 /// is not a teleporter, a place to unload near the tile.
 fn evaluate(
     state: &mut impl UnloadState,
-    goal: u64,
+    goal: GoalId,
     unit: u64,
     event: i64,
     host: &mut dyn UnloadHost,
@@ -373,7 +386,7 @@ fn evaluate(
 /// `SetTransport`: another transport, the reference moved, its range taken.
 fn set_transport(
     state: &mut impl UnloadState,
-    goal: u64,
+    goal: GoalId,
     transport: u64,
     host: &mut dyn UnloadHost,
     sim_world: &mut crate::World,
@@ -392,7 +405,7 @@ fn set_transport(
 /// that changed player and is alive goes idle.
 fn replace_unit(
     state: &mut impl UnloadState,
-    goal: u64,
+    goal: GoalId,
     old: u64,
     new: u64,
     host: &mut dyn UnloadHost,
@@ -414,7 +427,7 @@ fn replace_unit(
 }
 
 /// The checksum's part: the transport's id, the three tiles, the range's bits.
-fn checksum(state: &mut impl UnloadState, goal: u64, host: &mut dyn UnloadHost, sim_world: &crate::World) -> i64 {
+fn checksum(state: &mut impl UnloadState, goal: GoalId, host: &mut dyn UnloadHost, sim_world: &crate::World) -> i64 {
     checksum_of(state.get(goal, sim_world), |held| match held {
         Held::Object(handle) => host.unit_id(handle, sim_world),
         _ => 0,
@@ -431,7 +444,7 @@ pub(super) fn checksum_of(u: Unload, identity: impl FnOnce(Held) -> u32) -> i64 
 }
 
 /// The out-of-synch dump.
-fn dump(state: &mut impl UnloadState, goal: u64, host: &mut dyn UnloadHost, sim_world: &crate::World) {
+fn dump(state: &mut impl UnloadState, goal: GoalId, host: &mut dyn UnloadHost, sim_world: &crate::World) {
     let u = state.get(goal, sim_world);
     let id = match u.transport {
         Held::Object(t) => host.unit_id(t, sim_world),
@@ -457,7 +470,7 @@ fn dump(state: &mut impl UnloadState, goal: u64, host: &mut dyn UnloadHost, sim_
 }
 
 /// `GetDebugLine`: "unloadtransport (transport id ..., pointx ... pointy ...):".
-fn debug_line(state: &mut impl UnloadState, goal: u64, host: &mut dyn UnloadHost, sim_world: &crate::World) {
+fn debug_line(state: &mut impl UnloadState, goal: GoalId, host: &mut dyn UnloadHost, sim_world: &crate::World) {
     let u = state.get(goal, sim_world);
     let id = match u.transport {
         Held::Object(t) => host.unit_id(t, sim_world),
@@ -468,7 +481,7 @@ fn debug_line(state: &mut impl UnloadState, goal: u64, host: &mut dyn UnloadHost
 }
 
 /// `GetDebugText`: "UnLoad Transport", the transport's class name and the unload tile.
-fn debug_text(state: &mut impl UnloadState, goal: u64, host: &mut dyn UnloadHost, sim_world: &crate::World) {
+fn debug_text(state: &mut impl UnloadState, goal: GoalId, host: &mut dyn UnloadHost, sim_world: &crate::World) {
     let u = state.get(goal, sim_world);
     host.append("UnLoad Transport\n Transport:");
     if let Held::Object(t) = u.transport {
@@ -503,7 +516,7 @@ fn load_tile(t: &mut Tile, host: &mut dyn UnloadHost) -> i32 {
 
 /// `Save`'s part after the base goal's: the transport's id (-1: none), the unload tile, the first cargo tile, the
 /// stopping tile; the first failing status.
-fn save(state: &mut impl UnloadState, goal: u64, host: &mut dyn UnloadHost, sim_world: &crate::World) -> i32 {
+fn save(state: &mut impl UnloadState, goal: GoalId, host: &mut dyn UnloadHost, sim_world: &crate::World) -> i32 {
     let u = state.get(goal, sim_world);
     let id = match u.transport {
         Held::Object(t) => host.unit_id(t, sim_world),
@@ -529,7 +542,7 @@ fn save(state: &mut impl UnloadState, goal: u64, host: &mut dyn UnloadHost, sim_
 /// version 0.218, the first cargo and stopping tiles; the first failing status.
 fn load(
     state: &mut impl UnloadState,
-    goal: u64,
+    goal: GoalId,
     major: u32,
     minor: u32,
     host: &mut dyn UnloadHost,
@@ -557,7 +570,7 @@ fn load(
 
 /// `RepairPointers`: the transport from its id (the unit's complex unit, referenced) and its range; saves up to
 /// 0.218 take the unload tile for all three tiles; 0.
-pub(super) fn restore(world: &mut crate::World, goal: u64, snapshot: Option<Unload>, version: Version) -> i32 {
+pub(super) fn restore(world: &mut crate::World, goal: GoalId, snapshot: Option<Unload>, version: Version) -> i32 {
     let order = snapshot.unwrap_or_else(|| match world.goals().kind_state(goal) {
         Some(GoalKind::Unload(order)) => *order,
         _ => EMPTY,
@@ -583,7 +596,7 @@ fn repaired(mut u: Unload, carrier: Option<Carrier>, Version { major, minor }: V
 
 struct BodyReq {
     op: GoalAction,
-    goal: u64,
+    goal: GoalId,
     a: u64,
     b: u64,
 }
@@ -605,7 +618,7 @@ fn body_with(
             let u = state.get(goal, sim_world);
             let copy = host.new_goal(GOAL_UNLOAD_TRANSPORT, b != 0, sim_world);
             create(state, copy, u.transport.object(), u.destination.0, u.destination.1, host, sim_world);
-            return copy as i64;
+            io.goal = Some(copy);
         }
         GoalAction::Checksum => return checksum(state, goal, host, sim_world),
         GoalAction::Dump => dump(state, goal, host, sim_world),
@@ -660,7 +673,7 @@ fn body_with(
 pub(super) fn body_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
     op: GoalAction,
-    goal: u64,
+    goal: GoalId,
     (a, b): (u64, u64),
     io: &mut EeUnitsGoalIo,
     host: &mut dyn UnloadHost,
@@ -675,7 +688,7 @@ impl Unload {
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
         op: GoalAction,
-        goal: u64,
+        goal: GoalId,
         (a, b): (u64, u64),
         io: &mut EeUnitsGoalIo,
         host: &mut dyn UnloadHost,
@@ -748,7 +761,7 @@ mod tests {
         fn unit_command(&mut self, _u: u64, _sim_world: &crate::World) -> i64 {
             self.command
         }
-        fn reset_path_attempts(&mut self, _g: u64, _sim_world: &mut crate::World) {}
+        fn reset_path_attempts(&mut self, _g: GoalId, _sim_world: &mut crate::World) {}
         fn start_action(&mut self, u: u64, a: i64, _sim_world: &mut crate::World) {
             self.log.push(format!("start {u:x} {a}"));
         }
@@ -765,9 +778,9 @@ mod tests {
         fn set_physics_action(&mut self, _u: u64, _a: i64) {}
         fn set_animation(&mut self, _u: u64, _a: i64, _sim_world: &mut crate::World) {}
         fn drop_path(&mut self, _u: u64) {}
-        fn new_goal(&mut self, k: u8, a: bool, _sim_world: &mut crate::World) -> u64 {
+        fn new_goal(&mut self, k: u8, a: bool, _sim_world: &mut crate::World) -> GoalId {
             self.log.push(format!("new goal {k} {a}"));
-            0x0a10_0f00
+            GoalId::fixture(0x0a10_0f00)
         }
         fn file_open(&mut self) -> bool {
             true
@@ -810,7 +823,7 @@ mod tests {
         }
     }
 
-    fn repair(state: &mut crate::World, goal: u64, version: Version, host: &mut World) -> i32 {
+    fn repair(state: &mut crate::World, goal: GoalId, version: Version, host: &mut World) -> i32 {
         let order = match state.goals().kind_state(goal) {
             Some(GoalKind::Unload(u)) => *u,
             _ => EMPTY,
@@ -828,7 +841,7 @@ mod tests {
         fn carrier(&mut self, unit: u64, _sim_world: &crate::World) -> Carrier {
             Carrier {
                 unit,
-                class: 0,
+                class: None,
                 kind: self.kind,
                 teleporter: self.class_type == UNIT_TYPE_TELEPORTER,
                 unloading: super::super::ucx_transports::UnloadPlan::Transport { tower: false },
@@ -895,7 +908,7 @@ mod tests {
             order.run_in(
                 crate::units::rust_goal::TEST_GOAL_OWNER,
                 GoalAction::UnloadFields,
-                0,
+                GoalId::fixture(1),
                 (0, 0),
                 &mut io,
                 &mut host,
@@ -914,14 +927,14 @@ mod tests {
     fn creation_finds_the_tiles_and_the_unload_drops_the_cargo() {
         let sim_world = &mut crate::World::new();
         let mut sim = crate::World::new();
-        let goal = 0x0a10_0001u64;
+        let goal = GoalId::fixture(0x0a10_0001);
         let mut w = world();
         create(&mut sim, goal, T, 10, 20, &mut w, sim_world);
         assert_eq!(w.log, ["ref 7700", "can unload at (10, 20)", "find tiles [(10, 20), (0, 0), (0, 0), (0, 0)]"]);
         let u = sim.get(goal, sim_world);
         assert_eq!((u.destination, u.unload, u.first, u.range), ((11, 20), (9, 20), (8, 20), 9.0));
         // no cargo: no search; a tile it cannot unload at: no search either
-        let bare = 0x0a10_0002u64;
+        let bare = GoalId::fixture(0x0a10_0002);
         w.cargo = 0;
         w.log.clear();
         create(&mut sim, bare, T, 10, 20, &mut w, sim_world);
@@ -957,7 +970,7 @@ mod tests {
     fn the_triggers_and_the_start() {
         let sim_world = &mut crate::World::new();
         let mut sim = crate::World::new();
-        let goal = 0x0a10_0003u64;
+        let goal = GoalId::fixture(0x0a10_0003);
         let mut w = world();
         w.cargo = 0;
         create(&mut sim, goal, T, 10, 20, &mut w, sim_world);
@@ -1008,7 +1021,7 @@ mod tests {
     fn transport_changes_copy_texts() {
         let sim_world = &mut crate::World::new();
         let mut sim = crate::World::new();
-        let goal = 0x0a10_0004u64;
+        let goal = GoalId::fixture(0x0a10_0004);
         let mut w = world();
         w.cargo = 0;
         create(&mut sim, goal, T, -4, 5, &mut w, sim_world);
@@ -1034,12 +1047,12 @@ mod tests {
         assert!(w.log.is_empty());
         let mut io = EeUnitsGoalIo::default();
         w.log.clear();
-        let copy =
-            body_with(&mut sim, BodyReq { op: GoalAction::Clone, goal, a: 0, b: 1 }, &mut io, &mut w, sim_world) as u64;
+        body_with(&mut sim, BodyReq { op: GoalAction::Clone, goal, a: 0, b: 1 }, &mut io, &mut w, sim_world);
+        let copy = io.goal.unwrap();
         assert_eq!(w.log, ["new goal 8 true", "ref 7700"]);
         assert_eq!(fields(&mut sim, copy, sim_world), (T, (-4, 5)));
         // forgotten: no release at the destructor
-        let lone = 0x0a10_0009u64;
+        let lone = GoalId::fixture(0x0a10_0009);
         create(&mut sim, lone, T, 1, 1, &mut w, sim_world);
         body_with(
             &mut sim,
@@ -1121,12 +1134,12 @@ mod tests {
     fn save_load_repair_by_version() {
         let sim_world = &mut crate::World::new();
         let mut sim = crate::World::new();
-        let goal = 0x0a10_0005u64;
+        let goal = GoalId::fixture(0x0a10_0005);
         let mut w = world();
         create(&mut sim, goal, T, 10, 20, &mut w, sim_world);
         assert_eq!(save(&mut sim, goal, &mut w, sim_world), 0);
         assert_eq!(w.file, [0x0100_0077, 11, 20, 8, 20, 9, 20]);
-        let other = 0x0a10_0006u64;
+        let other = GoalId::fixture(0x0a10_0006);
         create_empty(&mut sim, other, sim_world);
         w.reads = w.file.clone();
         assert_eq!(load(&mut sim, other, 0, 0x10c, &mut w, sim_world), 0);
@@ -1137,7 +1150,7 @@ mod tests {
         let u = sim.get(other, sim_world);
         assert_eq!((u.destination, u.first, u.unload, u.range), ((11, 20), (8, 20), (9, 20), 6.25));
         // an old save (0.218): no tiles read; the repair takes the unload tile for all three
-        let old = 0x0a10_0007u64;
+        let old = GoalId::fixture(0x0a10_0007);
         create_empty(&mut sim, old, sim_world);
         w.reads = vec![0x77, 3, 4, 99];
         assert_eq!(load(&mut sim, old, 0, 0xda, &mut w, sim_world), 0);
@@ -1146,7 +1159,7 @@ mod tests {
         let u = sim.get(old, sim_world);
         assert_eq!((u.destination, u.first, u.unload), ((3, 4), (3, 4), (3, 4)));
         // a transport gone: none, 0; a short file: the failing status
-        let gone = 0x0a10_0008u64;
+        let gone = GoalId::fixture(0x0a10_0008);
         create_empty(&mut sim, gone, sim_world);
         w.reads = vec![0xffff_ffff, 1, 2, 3, 4, 5, 6];
         load(&mut sim, gone, 0, 0x10c, &mut w, sim_world);

@@ -1,0 +1,4 @@
+seed,seat,policy,from_ms,through_ms,since_ms,until_ms,orders,under_30,cancels,short_steps,short_orders,unpaid_trimmed,delete_steps,workers_deleted,room_above_50,targets,excess_wood,last_target,land_median,land_peak,land_last,limited,enough_land,full_reserve,above_target,reopened
+527,2,syncguard,0,,0,,217,91,0,5,9,143,0,0,0,145,9,91,87,121,90,0,54,21,20,0
+531,2,syncguard,0,,0,,155,119,0,19,32,125,0,0,0,145,34,84,90,142,72,0,82,32,29,0
+535,2,syncguard,0,,0,,196,59,0,2,2,72,0,0,0,145,0,61,69,133,57,0,65,11,11,0

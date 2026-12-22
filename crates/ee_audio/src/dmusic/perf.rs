@@ -235,14 +235,9 @@ fn embellishment_flags(cmd: u8) -> u32 {
 }
 
 /// `DmStyle_getRandomPattern` (its EE patch): of the patterns whose groove range holds the level, the longest that
-/// fits the measures left (random only among equals), else the longest; with none in range, the nearest range's.
-fn choose_pattern<'a>(
-    style: &'a Style,
-    groove: u32,
-    cmd: u8,
-    measures_left: u32,
-    rng: &mut Rng,
-) -> Option<&'a Pattern> {
+/// fits the measures left (random only among equals), else the longest; with none in range, the nearest range's. Its
+/// index in the style.
+fn choose_pattern(style: &Style, groove: u32, cmd: u8, measures_left: u32, rng: &mut Rng) -> Option<usize> {
     let embellishment = embellishment_flags(cmd);
     let mut best_distance = u32::MAX;
     let mut best_length = 0u32;
@@ -251,7 +246,7 @@ fn choose_pattern<'a>(
     for pass in 0..3 {
         let length = if best_fit != 0 { best_fit } else { best_length };
         let mut pick = if pass == 2 { rng.draw() % candidates } else { 0 };
-        for p in &style.patterns {
+        for (index, p) in style.patterns.iter().enumerate() {
             let e = u32::from(p.embellishment);
             if e != embellishment && e & embellishment == 0 {
                 continue;
@@ -278,7 +273,7 @@ fn choose_pattern<'a>(
                 if pass == 1 {
                     candidates += 1;
                 } else if pick == 0 {
-                    return Some(p);
+                    return Some(index);
                 } else {
                     pick -= 1;
                 }
@@ -622,7 +617,7 @@ impl<S: Sink> Performance<S> {
         else {
             return;
         };
-        self.play_pattern(&style, pattern);
+        self.play_pattern(&style, &style.patterns[pattern]);
     }
 
     /// `DmPerformance_playPattern`.
@@ -883,15 +878,12 @@ mod tests {
             ..Style::default()
         };
         let mut rng = Rng::new(1);
-        let p = |r: &mut Rng, groove, left| {
-            choose_pattern(&style, groove, COMMAND_GROOVE, left, r).map(|p| p as *const Pattern as usize)
-        };
-        let at = |i: usize| Some(&style.patterns[i] as *const Pattern as usize);
-        assert_eq!(p(&mut rng, 2, 100), at(0), "the longest that fits");
+        let p = |r: &mut Rng, groove, left| choose_pattern(&style, groove, COMMAND_GROOVE, left, r);
+        assert_eq!(p(&mut rng, 2, 100), Some(0), "the longest that fits");
         let four = p(&mut rng, 2, 7);
-        assert!(four == at(1) || four == at(2), "a 4-measure one");
-        assert_eq!(p(&mut rng, 2, 3), at(0), "none fits: the longest");
-        assert_eq!(p(&mut rng, 40, 100), at(3), "out of every range: the nearest");
+        assert!(four == Some(1) || four == Some(2), "a 4-measure one");
+        assert_eq!(p(&mut rng, 2, 3), Some(0), "none fits: the longest");
+        assert_eq!(p(&mut rng, 40, 100), Some(3), "out of every range: the nearest");
         assert!(choose_pattern(&Style::default(), 2, COMMAND_GROOVE, 9, &mut rng).is_none());
     }
 }

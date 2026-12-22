@@ -279,10 +279,10 @@ fn allocate(
     let class = class.as_handle();
     let handle = if complex.is_some() {
         let unit = eu_more::publish_complex(world);
-        eu_more::init_complex(world, unit, class, player);
+        eu_more::init_complex(world, unit, Some(class), player);
         unit
     } else {
-        eu_more::create_simple(world, class, [-10000; 2], player)
+        eu_more::create_simple(world, Some(class), [-10000; 2], player)
     };
     let key = world.units().id_of_handle(handle).ok_or("missing native allocation")?;
     let unit = world.units().get(key).ok_or("stale native allocation")?;

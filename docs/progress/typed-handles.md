@@ -1,0 +1,156 @@
+# Typed handles in the simulation
+
+Goals were the pilot. A goal used to travel through the simulation as a `u64` that packed a `GoalId`, and unit handles are `u64` too, so the two could be swapped without a compile error. Goals are now `GoalId`, and "no goal" is `Option<GoalId>`, from the arena out through `units/` and `combat/`. This page is for the lanes that will do the same for units, players and classes.
+
+The work is two commits on top of `5ddfb5eebf`: "Look up goals in the arena by their typed key" and "Carry goals through the simulation as GoalId instead of u64".
+
+## Counts
+
+Run from the repository root:
+
+```
+grep -rn "goal: u64" crates/ee_sim/src --include=*.rs | wc -l
+```
+
+| Where | Before (`5ddfb5eebf`) | After |
+| --- | ---: | ---: |
+| `crates/ee_sim/src` | 849 | 0 |
+| `crates/ee_game/src` | 3 | 2 |
+
+The two left in `ee_game` (`ui_host/game_cpp.rs`, `ui_host/ui15a_direct.rs`) are one function and its declaration. The value is a position in a unit's queue, not a goal.
+
+The search only sees parameters and fields with that exact name. The compiler is the real check: no goal lookup accepts a `u64` any more.
+
+## Where a packed goal remains
+
+- `ee_game/src/sim_driver/dump.rs` and `path_trace.rs`: the state dump and the path trace print the packed key.
+- `ee_game/src/test_fixture.rs` and `fixture/orders.rs`: the fixture's numbered calls carry every argument as an integer.
+- `ee_sim/src/units/goal_spec.rs`, `new_goal`: returns the packed key as a `usize`. Another lane was changing that signature, so it was left alone. Its test unpacks the result.
+
+Saves never held the packed key. They write each goal's kind and fields.
+
+## Recipe
+
+1. **Find out what the integer is.** Read where it is created, before touching any caller. A goal's `u64` was a packed `GoalId`, so `from_raw` recovered it. Units, players and classes are different: see the next section.
+2. **Start at the arena.** Make its lookups take `impl Into<Option<GoalId>>`. A caller with a definite key and a caller with an optional one can then both call it, and the functions do not split in two.
+3. **Let the old form through for one commit only.** A small trait accepted both `u64` and `GoalId` while the first commit landed. The second commit deleted it. Deleting it is what finds the remaining callers, because each one stops compiling.
+4. **Convert a whole call chain at once.** Changing one function in the middle adds a pack and an unpack around it. Change the field that stores the value, the functions that pass it on and the trait methods that return it together. The conversions then disappear.
+5. **Choose the type by what callers can pass.** A function that always has a goal takes `GoalId`. Queue entries, dispatch, and combat context take `Option<GoalId>`, because a unit without a goal reaches them.
+6. **Return new values in a typed field.** Cloning a goal used to return its key as the `i64` result of the numbered dispatch. It now fills `EeUnitsGoalIo::goal`.
+7. **Convert the tests in the same commit.** They are most of the work. See "Tests" below.
+
+## Units, players and classes are issued keys
+
+They used to be the addresses of the boxed records. They are now numbers that a table issues (`crates/ee_data/src/keys.rs`) and never issues twice, so a late handle finds nothing instead of the record that took its place. `crates/ee_sim/src/ids.rs` has a type for each: `UnitClassHandle`, `PlayerHandle` and `UnitHandle`. Each holds a number that is not zero, and "none" is an `Option`.
+
+Classes are done. `UnitClass::as_handle`, the class table's lookups, `ClassRef::Handle`, and the parameters, fields and locals that carry a class all use `UnitClassHandle`. It sorts as the old integer did.
+
+For players and units:
+
+- `UnitId` and `PlayerId` are other names for the same records, not the handle in another form. `UnitId::from_raw(handle)` is wrong. Convert with `units().id_of_handle(handle)`, and back with `handle_of(id)`.
+- `UnitView::retained_in` takes a handle and an ID, and falls back to the handle after a repair. Decide what that fallback means before removing the handle.
+- Some unit-like `u64`s hold a `GhostId` or a `DoppelgangerId` in packed form (`units/obj_fields.rs`, `app/ghosts.rs`, `units/dm_body.rs`). A field that can hold any of the three needs an enum, not a `UnitHandle`.
+- A player exists before it has a slot. `player_by_handle` also searches the unplaced players, and `player_handle` can return the handle of a staged one. `PlayerId` names a slot, so it cannot name an unplaced player. `PlayerHandle` can.
+- `HumanPlayerHandle` and the other wrappers in `units/player_objects.rs` hold an integer that may be 0. The loaded image of a unit keeps a saved player number in one until its links are repaired.
+
+Counts from `grep -rnE "class: u64" crates/ee_sim/src --include=*.rs | wc -l`, and the same for the other names:
+
+| Name | Before (`6fbcf56c75`) | After the class step |
+| --- | ---: | ---: |
+| `class: u64` | 545 | 4 |
+| `player: u64` | 1,097 | 1,097 |
+| `unit: u64` | 3,930 | 3,931 |
+
+The four left are not unit classes. `ag.rs` and two in `commands.rs` carry the class of a calamity (see "Traps"), and one in the test host `uc_mock.rs` is a graphic effect.
+
+## Traps
+
+- **The name does not decide the type.** Several integers called `goal` or something like it are not goals: the position in a queue, the index of a goal in a dry run, `goal_map` in the path search, a patrol group's key. `goal_target` and `attack_target` return units. `Gather` carries the resource unit.
+- **Null and absent can differ.** A queue can hold an entry that is null. `goal(i)` returns `Option<Option<GoalId>>`: `None` is past the end, `Some(None)` is a null entry. Flattening it changes which orders a unit skips.
+- **A class can be absent in two ways.** Several functions take "use the unit's own class", "no class" or a class. `DispatchClass` in `units/unit_queries.rs` names the three. Elsewhere it is `Option<Option<UnitClassHandle>>`, for example a research slot that makes a unit of a missing class.
+- **Calamity classes are not unit classes.** A cast order's `class` is the key of a calamity class (`tech/calamity_class.rs`). It has the same name and stays a `u64`.
+- **A handle of the wrong kind.** `uu_body.rs` looked a class up by a unit's handle, which found nothing. It now passes `None`, with the same result.
+- **Zero in dispatch.** A numbered call with goal 0 still ran and did nothing. The typed version must take the `Option` and do nothing for `None`, not unwrap it.
+- **Order.** `GoalId` sorts by index, then generation. The packed `u64` sorts by generation, then index. Nothing in the simulation sorts goals or keys a map by them, apart from tables in the tests. Look again for units: a `BTreeMap` or a sort keyed on the handle changes order with the type.
+- **Mixed comparisons.** `goal != 0` becomes `is_some()`. `a == b` on two zero goals was true, and `None == None` still is.
+- **Text edits and scripts.** Short names such as `g` and `u` mean different things in different files. A script that wrapped values in `Some` also changed unit targets and patrol group keys. The compiler caught most of them. Read the diff for the rest.
+
+## Tests
+
+Many test hosts invented goal numbers and used them in their logs. Three test-only helpers in `ids.rs` keep those logs unchanged:
+
+- `GoalId::fixture(n)` is a key that no arena issues. It resolves to nothing.
+- `GoalId::tag(goal)` gives back `n`, or 0 for no goal, for the log.
+- `GoalId::tagged(n)` is the reverse, and turns 0 into `None`.
+
+They exist only in the `ee_sim` unit tests. Integration tests and other crates allocate a real goal.
+
+The key types have `fixture(n)` as well. The recorder in `cu_recorder.rs` and the trace logs still hold plain integers: convert with `opt_u64` where a handle is written to one.
+
+Watch for mocks that returned 0 by default from a function that always creates a goal. The typed function cannot return "none", so the test has to supply a key. Two tests needed that. One more read a clone's key from the old return value.
+
+## What remains
+
+- Convert `new_goal` in `goal_spec.rs` once its other signature change has landed.
+- `goal_queues_buf` in `world/unit.rs` still holds the addresses of a unit's queues. These are queue handles, not goals.
+- Unit and player handles, as above. Class handles still pass through integers at the edges: the callers in `ee_game` and `ee_render`, and the recorder.
+
+## Validation
+
+The release simulation was built from the base commit and from the converted code. Both played 2,700 game seconds with two hard computer players and seed 2.
+
+| Game | Checksum ticks compared | Decision lines compared | Result |
+| --- | ---: | ---: | --- |
+| Standard, with autosaves | 3,086 | 5,861 | identical |
+| Standard, saved at 1,350 s | 3,086 | 5,857 | identical |
+| Large Islands, saved at 1,350 s | 3,086 | 6,121 | identical |
+| Late epoch, 3 computer players, saved at 1,350 s | 3,086 | 8,331 | identical |
+
+- Each save was also loaded and played on. The 1,544 ticks after loading match between the two builds and match the game that was never interrupted.
+- Save files cannot be compared as whole files. They hold the date, and two sections differ between two runs of the base build. In the converted build only those same two sections differ, by about as many bytes and in the same places give or take one 5-byte entry. What those bytes hold was not traced. Every other section is byte for byte the same.
+- Input recordings also vary between runs of one build, because an idle loop writes empty batches with no elapsed time. Without those, the 3,089 records in each recording are the same.
+- Only seed 2 was played.
+
+To repeat a comparison, use `tools/sim_oracle.py run` with `--exe`, `--seeds 2` and `--checksums` for each build, then `ticks`.
+
+## Keys in the game crate
+
+`crates/ee_game` no longer names an object by where it is in memory. Counts from the repository root, comment lines left out, `6fbcf56c75` against this change:
+
+| What | Before | After |
+| --- | ---: | ---: |
+| Lines with a raw pointer type in `ee_game` | 14 | 0 |
+| Lines with a raw pointer type in `ee_sim` | 3 | 1 |
+| Lines that turn an object's address into a value in `ee_game` | 15 | 0 |
+| `type X = usize` aliases outside tests in `ee_game` | 6 | 4 |
+| Uses of `P` in `campaign.rs`, `preload_media.rs`, `preload.rs`, `gamecpp/` | 31, 11, 3, 883 | 0, 4, 3, 824 |
+
+```
+git grep -nP '\*(mut|const) ' <commit> -- 'crates/ee_game/src/*.rs'
+git grep -nP '(as_ptr\(|from_ref\(|from_mut\(|as \*const).*as usize|\b(Arc|Rc)::as_ptr\(' <commit> -- 'crates/ee_game/src/*.rs'
+git grep -nP '^\s*(pub(\(\w+\))? )?type \w+ = usize;' <commit> -- 'crates/ee_game/src/*.rs'
+git grep -nP '(:\s*|-> |<|\bas )P\b' <commit> -- crates/ee_game/src/gamecpp
+```
+
+The line left in `ee_sim` is `open` in `ai/lua_host.rs`. It holds the identities Lua gives its tables (`lua_topointer`), to stop at a table that contains itself. The values are compared and never followed.
+
+| Object | Name now | Issued by |
+| --- | --- | --- |
+| UI event | `EventKey` | The event table in `ui_runtime/game_event.rs` |
+| Hot key | `HotKey` | The live hot key table in `input/hotkeyobj.rs` |
+| Game UI manager | `ManagerKey` | Its registry in `ui_runtime/ui_objects.rs` |
+| UI object | None. The one call that used its address gets that UI's queue. | |
+| Campaign record | `CampaignKey` | The campaign table in `campaign.rs` |
+| Temporary archive | `ArchiveKey` | `menu/file_archive.rs` |
+| Selected unit in the render lists | `UnitSlot`, `ObjectSlot` | Its place in the pool, `gamecpp/ro_lists.rs` |
+| Sound | `SoundObjectHandle`, the simulation's type | The sound table in `preload_media.rs` |
+
+A new kind of key goes in `KeyKind` (`crates/ee_data/src/keys.rs`). Keep the issuer inside the table that owns the objects, not in a static of its own. "None" is `Option<Key>`.
+
+What remains:
+
+- `gamecpp`'s `P`. Messages, wide and narrow strings, units, players, maps, options and calamities share it. Units, players and classes wait for typed handles from the simulation, strings for owned strings. Messages have their own table and could take a key at any time.
+- `preload_media.rs`: the graphic object and graphic effect handles. The render lists keep the same handle as `u64` (`EeGfxListUnit::head.source`), so both have to change together.
+- `preload.rs`: the player, with `player_class_media` and `records::player_at`.
+- `commands/queue.rs`'s `Action`.
+- The simulation still stores sounds as `usize` (`mSounds1`, the calamity class's `mSound`, `Audio`). The game crate converts where it reads them.

@@ -1,4 +1,5 @@
 //! Unit-class properties resolved from the live category and kind flags.
+use crate::ids::UnitClassHandle;
 use crate::units::kinds::*;
 
 /// Ordinary clicks ignore ambient objects. Group selection may include a path point.
@@ -37,7 +38,7 @@ pub fn flies_over(category: usize, domains: u8) -> bool {
     })
 }
 
-pub fn class_flies_over(class: u64, world: &crate::World) -> bool {
+pub fn class_flies_over(class: impl Into<Option<UnitClassHandle>>, world: &crate::World) -> bool {
     crate::world::ClassView::from_world_handle(world, class)
         .is_some_and(|c| flies_over(c.category() as usize, c.domains()))
 }
@@ -52,7 +53,7 @@ pub fn is_aircraft(c: &crate::world::UnitClass) -> bool {
         && !is_land_building(category as usize)
 }
 
-pub fn class_is_land_building(class: u64, world: &crate::World) -> bool {
+pub fn class_is_land_building(class: Option<UnitClassHandle>, world: &crate::World) -> bool {
     crate::world::ClassView::from_world_handle(world, class).is_some_and(|c| is_land_building(c.category() as usize))
 }
 

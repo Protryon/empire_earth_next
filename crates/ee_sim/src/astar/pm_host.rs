@@ -423,7 +423,7 @@ pub(super) fn path_budget(w: &crate::World, unit: u64, [from, to]: [Tile; 2]) ->
         && u.class_in(w).is_some_and(|c| matches!(c.domains(), MOVEMENT_SEA | crate::units::group::EE_MOVEMENT_SPACE))
         && u.goal_in(w).is_some_and(|g| g.0 == crate::units::location::GOAL_LOCATION)
     {
-        let order = crate::units::location::get_in(w, u.goal_handle());
+        let order = crate::units::location::get_in(w, u.goal_id());
         if !order.auto_waypoint && (order.location[0].floor() as i64, order.location[1].floor() as i64) == to {
             let blocked =
                 |x, y| w.map().and_then(|m| m.tile(x, y)).is_none_or(|t| !can_move_on_terrain(w, &u, t.terrain_type()));
@@ -582,7 +582,7 @@ impl PathUnits for PathServices<'_> {
         points: Option<&mut Vec<EePathPoint>>,
         sim_world: &crate::World,
     ) -> PathPosition {
-        crate::units::unit_queries::UnitQueries { unit, class: 0 }.inspect_link_for(
+        crate::units::unit_queries::UnitQueries { unit, class: None }.inspect_link_for(
             self.owner,
             |world, row| PathPosition::read(world.map().map_or(0, |m| m.size() as i32), row, points),
             sim_world,
@@ -641,7 +641,7 @@ impl PathRoute {
             from: (x as i32, y as i32),
             auto: auto_waypoint(w, &u),
             on_tile: u.tile_in(w).is_some(),
-            has_goal: u.goal_handle() != 0,
+            has_goal: u.goal_id().is_some(),
         })
     }
 }
@@ -650,7 +650,7 @@ fn auto_waypoint(world: &crate::World, u: &UnitView<'_>) -> Option<[f32; 3]> {
     if u.goal_in(world)?.0 != crate::units::location::GOAL_LOCATION {
         return None;
     }
-    let crate::world::goal::GoalKind::Location(g) = world.goals().kind_state(u.goal_handle())? else {
+    let crate::world::goal::GoalKind::Location(g) = world.goals().kind_state(u.goal_id())? else {
         return None;
     };
     g.auto_waypoint.then_some(g.location)
@@ -703,7 +703,7 @@ mod tests {
         let mut world = crate::World::new();
         let goal = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
         let waypoint = EeUnitsLocationGoal { location: [3.75, -2.5, 0.], auto_waypoint: true, ..Default::default() };
-        world.goals_mut().set_kind_state(goal.to_raw(), crate::world::goal::GoalKind::Location(waypoint));
+        world.goals_mut().set_kind_state(goal, crate::world::goal::GoalKind::Location(waypoint));
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         unit.complex.mGoalState = Some(goal);
@@ -756,7 +756,7 @@ mod tests {
             world.unit_classes_mut().insert(id, class);
             let goal = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
             let order = EeUnitsLocationGoal { location: [6.5, 6.5, 0.], ..Default::default() };
-            world.goals_mut().set_kind_state(goal.to_raw(), crate::world::goal::GoalKind::Location(order));
+            world.goals_mut().set_kind_state(goal, crate::world::goal::GoalKind::Location(order));
             let mut ship = Box::new(crate::world::Unit::new(true));
             ship.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             ship.unit.mUnitClass = Some(id);

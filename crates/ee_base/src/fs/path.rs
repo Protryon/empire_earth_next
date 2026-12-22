@@ -2,7 +2,6 @@
 //! the directories first, in order, then in the archives; `ListFiles` lists the archives' members and the files
 //! under each directory (relative to it).
 
-use crate::ustring::UString;
 use std::ffi::{CStr, CString};
 
 use crate::fs::archive_obj::ArchiveFile;
@@ -64,15 +63,15 @@ pub fn path_list_directories(
     pattern: &CStr,
     previous: Result<()>,
     sink: &mut impl FnMut(&CStr),
-    startup_volume: &UString,
-    startup_directory: &UString,
+    startup_volume: &[u8],
+    startup_directory: &[u8],
 ) -> Result<()> {
     let mut result = previous;
     let mut file = TempSpec::new();
     file.0.basic_init();
     file.0.init(startup_volume, startup_directory);
     for root in directories {
-        let root_length = (root.0.volume.length().wrapping_add(root.0.directory.length())) as usize;
+        let root_length = root.0.volume.len() + root.0.directory.len();
         let mut directory = TempSpec::clone_from(&root.0);
         result = directory.0.first_file(pattern, &mut file.0, startup_volume, startup_directory);
         while result.is_ok() {

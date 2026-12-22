@@ -1,6 +1,7 @@
 //! EEUnit construction and lifetime. Only record-only work happens inside
 //! the same world borrow. Callbacks and RNG draws remain in simulation order.
 
+use crate::ids::UnitClassHandle;
 use crate::units::{
     kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT},
     player_upgrades, rec,
@@ -298,7 +299,7 @@ pub(super) fn copy_from(w: &mut crate::World, unit: u64, other: u64) {
     }
 }
 
-fn init_start(w: &mut crate::World, unit: u64, class: u64, player: u64, linked: bool) {
+fn init_start(w: &mut crate::World, unit: u64, class: Option<UnitClassHandle>, player: u64, linked: bool) {
     initialize_rts(w, unit, linked);
     reset_unit(rec::unit_mut_in(w, unit).expect("live unit"));
     if let Some(id) = rec::unit_id_in(w, unit) {
@@ -311,7 +312,7 @@ fn init_start(w: &mut crate::World, unit: u64, class: u64, player: u64, linked: 
     if linked {
         UnitEdit::ComplexSelf.apply_in(w, unit)
     }
-    if class != 0 {
+    if class.is_some() {
         player_upgrades::assign_stats_in(w, unit, player);
     }
     if linked {
@@ -322,14 +323,19 @@ fn init_start(w: &mut crate::World, unit: u64, class: u64, player: u64, linked: 
     }
 }
 
-pub(super) fn init_complex(world: &mut crate::World, unit: u64, class: u64, player: u64) {
-    let class = if class == 0 { rec::unit_class_handle_in(world, unit) } else { class };
+pub(super) fn init_complex(world: &mut crate::World, unit: u64, class: Option<UnitClassHandle>, player: u64) {
+    let class = if class.is_none() { rec::unit_class_handle_in(world, unit) } else { class };
     init_start(world, unit, class, player, true)
 }
 
 /// No callbacks occur between simple-unit publication and its initial
 /// placement. Move without an update, preserving the off-map no-op.
-pub(super) fn create_simple(world: &mut crate::World, class: u64, [x, y]: [i32; 2], player: u64) -> u64 {
+pub(super) fn create_simple(
+    world: &mut crate::World,
+    class: Option<UnitClassHandle>,
+    [x, y]: [i32; 2],
+    player: u64,
+) -> u64 {
     let unit = publish_simple(world);
     init_start(world, unit, class, player, false);
     super::eu_body::begin_move(world, unit, (i64::from(x), i64::from(y)), false);

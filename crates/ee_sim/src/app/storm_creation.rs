@@ -633,7 +633,8 @@ fn standalone_routes_use_installed_towns_and_borrowed_continents_without_registr
     let slot = PlayerId::new(1).unwrap();
     let mut human = Box::<Player>::default();
     human.rts.mPlayerID = 1;
-    let (_, town) = world.towns_mut().alloc_town(human.as_handle());
+    let owner_handle = world.name_player(&mut human);
+    let (_, town) = world.towns_mut().alloc_town(owner_handle);
     world.towns_mut().get_mut(town).unwrap().area.tiles.set.create(&[TilePoint { x: 4, y: 6 }]);
     let mut lists = Box::<EeUnitsPlayerLists>::default();
     lists[PlayerList::Towns].push(town);

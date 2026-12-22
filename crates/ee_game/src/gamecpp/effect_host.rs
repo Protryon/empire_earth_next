@@ -474,8 +474,8 @@ fn confirm_goal(ask: &EeGfxEffectAsk, queue: u32, [tx, ty]: [i32; 2], sim_world:
         |world, source| {
             let cx = world.units().get(source.unit.mComplexUnit?)?;
             let queue = cx.owned_goal_queue(queue as usize).expect("live unit goal queue");
-            let goal = queue.goals.last().copied().unwrap_or(0);
-            let location = world.goals().get_raw(goal).is_some_and(|g| i64::from(g.kind) == FX_GOAL_LOCATION);
+            let goal = queue.goals.last().copied().flatten();
+            let location = world.goals().get(goal).is_some_and(|g| i64::from(g.kind) == FX_GOAL_LOCATION);
             let unloading = cx
                 .complex
                 .mActiveGoal
@@ -646,7 +646,7 @@ impl ee_render::gfx::goal_markers::GoalQueries for Markers {
             on_tile,
             held: unit.complex.mContainer.is_some(),
             queue_count: if unit.rts.mObjectKind.mValue == ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT {
-                unit.goal_queues().len() as u32
+                unit.goal_queue_count() as u32
             } else {
                 0
             },
@@ -692,8 +692,8 @@ fn queued_build_sites<'a>(
 fn goal_step(world: &ee_sim::World, unit: &ee_sim::world::Unit, segment: GoalSegment) -> Option<EeGfxGoalStep> {
     use ee_sim::units::goal_calls;
     let queue = unit.owned_goal_queue(segment.queue as usize)?;
-    let goal = queue.goal(segment.goal as usize).unwrap_or(0);
-    let kind = world.goals().get_raw(goal).map_or(0, |r| i64::from(r.kind));
+    let goal = queue.goal(segment.goal as usize).flatten();
+    let kind = world.goals().get(goal).map_or(0, |r| i64::from(r.kind));
     let mut step = EeGfxGoalStep { kind: GoalKind::of(kind), ..Default::default() };
     if step.kind == GoalKind::Location && goal_calls::location_goal_of_in(world, goal).auto_waypoint {
         step.auto_waypoint = true;
@@ -713,7 +713,7 @@ fn goal_step(world: &ee_sim::World, unit: &ee_sim::world::Unit, segment: GoalSeg
         step.target = goal_calls::visual_target_in(world, goal);
     }
     step.from = match segment.previous {
-        Some(index) if queue.goal(index as usize) != Some(0) => location(index)?,
+        Some(index) if queue.goal(index as usize) != Some(None) => location(index)?,
         _ => {
             let at = if segment.on_tile { unit } else { world.units().get(unit.complex.mContainer?)? };
             position(&at.physical_model.location)
@@ -770,8 +770,8 @@ pub(super) fn sound_release(node: u64) {
 
 pub(super) fn sound_media(id: u32, load: bool) {
     let sound = crate::preload_media::sound_get(id);
-    if sound != 0 {
-        super::media_load(sound, load);
+    if !sound.is_null() {
+        crate::preload_media::sound_use(sound, load);
     }
 }
 
@@ -822,14 +822,14 @@ mod tests {
             world.units_mut().insert(site, false).0
         });
         world.units_mut().get_mut(dead).unwrap().rts.mIsValid = false;
-        let active = world.goals_mut().alloc(1, false, 0).to_raw();
+        let active = world.goals_mut().alloc(1, false, 0);
         world.goals_mut().set_kind_state(
             active,
             ee_sim::world::GoalKind::Location(EeUnitsLocationGoal { location: [3., 4., 0.], ..Default::default() }),
         );
         let mut worker = Box::new(ee_sim::world::Unit::new(true));
         set_position(&mut worker.physical_model.location, 1., 2., 0.);
-        worker.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { goals: vec![active], ..Default::default() }));
+        worker.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { goals: vec![Some(active)], ..Default::default() }));
         worker.push_owned_goal_queue(Box::default());
         worker.complex.mCitizenBuildQueue = vec![Some(first), None, Some(dead), Some(last)];
         let (key, handle) = world.units_mut().insert(worker, false);

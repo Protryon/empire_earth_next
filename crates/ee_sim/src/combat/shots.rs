@@ -85,7 +85,7 @@ pub(super) struct Impact {
 
 #[derive(Default, Clone, Copy)]
 pub(super) struct AttackTarget {
-    pub goal: u64,
+    pub goal: Option<crate::ids::GoalId>,
     pub health: i32,
     pub tile: [f32; 3],
     pub container: u64,
@@ -321,7 +321,7 @@ impl ShotAction {
         let target = if flight.command == A_SELECT_NEW_TARGET {
             Shot::target(source)
         } else if flight.command == A_SWITCH_TO_ATTACK_GROUND {
-            AttackTarget { goal: source.view().map_or(0, |u| u.goal_handle()), ..Default::default() }
+            AttackTarget { goal: source.view().and_then(|u| u.goal_id()), ..Default::default() }
         } else {
             AttackTarget::default()
         };
@@ -362,7 +362,7 @@ pub(crate) mod game {
             self,
             owner: &dyn GameWorld,
             scope: CaptureScope,
-            class: u64,
+            class: Option<crate::ids::UnitClassHandle>,
             unit: u64,
             entry: &ActionEntry,
             kind: Action,
@@ -385,7 +385,7 @@ pub(crate) mod game {
         pub(crate) fn run(
             self,
             owner: &dyn GameWorld,
-            class: u64,
+            class: Option<crate::ids::UnitClassHandle>,
             unit: u64,
             recording: Option<&crate::app::capture::Recording>,
             timer: FlightTimer,

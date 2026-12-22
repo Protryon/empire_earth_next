@@ -321,6 +321,7 @@ mod tests {
     fn tile_lookup_checks_both_the_owner_and_dense_slot() {
         let mut world = crate::World::new();
         let mut map = Box::new(crate::world::map::Map::new(1.0));
+        world.name_map(&mut map);
         map.reserve_tiles(1);
         let (index, tile) = map.take_next_tile(0.0).unwrap();
         world.install_map(map);

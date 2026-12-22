@@ -2079,7 +2079,7 @@ fn lua_gatherers(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             if c.goal_in(world).is_none_or(|(kind, _)| kind != host_ops::GOAL_GATHER) {
                 continue;
             }
-            let target = crate::units::gather::resource_of_in(world, c.goal_handle());
+            let target = crate::units::gather::resource_of_in(world, c.goal_id());
             let id = UnitView::from_world_handle(world, target)
                 .filter(|unit| unit.valid())
                 .map_or(0, |unit| unit.id() as i32);

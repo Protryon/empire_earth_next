@@ -1,4 +1,5 @@
 use super::*;
+use crate::renderer::terrain_state::texture_of_key;
 
 #[test]
 fn fnv_and_names() {
@@ -27,10 +28,10 @@ fn pointers_are_named_by_first_use_in_the_record() {
 fn frame_class_names_keep_live_types_and_zero_retired_handles() {
     let mut world = ee_sim::World::new();
     let slot = ee_sim::ids::ClassId::new(6);
-    let retired = world.unit_classes_mut().insert(slot, ee_sim::world::UnitClass::new());
+    let retired = world.unit_classes_mut().insert(slot, ee_sim::world::UnitClass::new()).raw_u64();
     let mut class = ee_sim::world::UnitClass::new();
     class.fields.mUnitType = 77;
-    let live = world.unit_classes_mut().insert(slot, class);
+    let live = world.unit_classes_mut().insert(slot, class).raw_u64();
     let names = ClassNames::capture(&world, [retired, live, 0, live]);
     drop(world);
     assert_eq!(names.name(retired), 0);
@@ -40,19 +41,19 @@ fn frame_class_names_keep_live_types_and_zero_retired_handles() {
 
 #[test]
 fn pool_indices() {
-    assert_eq!(pool_index(0, 0x1000, 0x10, 4), -1);
-    assert_eq!(pool_index(0x1000, 0x1000, 0x10, 4), 0);
-    assert_eq!(pool_index(0x1030, 0x1000, 0x10, 4), 3);
-    assert_eq!(pool_index(0x1040, 0x1000, 0x10, 4), -2);
-    assert_eq!(pool_index(0x0ff0, 0x1000, 0x10, 4), -2);
+    assert_eq!(pool_index(None::<UnitSlot>, 4), -1);
+    assert_eq!(pool_index(Some(UnitSlot(0)), 4), 0);
+    assert_eq!(pool_index(Some(ObjectSlot(3)), 4), 3);
+    assert_eq!(pool_index(Some(ObjectSlot(4)), 4), -2);
 }
 
 #[test]
 fn texture_maps_name_keys_by_their_lowest_entry() {
-    // key 0x9 (entries 3, 1) and key 0x5 (entry 2), in the map's (address) order: 0x5 first
-    let entries = [(0x5, 0x1020), (0x9, 0x1030), (0x9, 0x1010)];
+    // key 0x9 (entries 3, 1) and key 0x5 (entry 2), in the map's (id) order: 0x5 first
+    let entry = |key, slot| EeGfxRfilPair { texture: texture_of_key(key), slot: UnitSlot(slot) };
+    let entries = [entry(0x5, 2), entry(0x9, 3), entry(0x9, 1)];
     let mut w = Writer::default();
-    texture_map(&mut w, &entries, 0x1000, 0x10, 4);
+    texture_map(&mut w, &entries, 4);
     let words: Vec<i32> = w.data.chunks(4).map(|c| i32::from_le_bytes(c.try_into().unwrap())).collect();
     // key 0x9 is named 1 and goes first, its entries in the map's order; then key 0x5 (named 2)
     assert_eq!(words, vec![3, 1, 3, 1, 1, 2, 2]);
@@ -77,12 +78,11 @@ fn a_frame_of_objects_writes_its_keys_pools_and_lists() {
         gap: [0; 3],
     };
     let shadows = [shadow];
-    let shadow_key = std::ptr::from_ref(&shadows[0]).addr();
-    let map = [EeGfxRfilPair { key: 0x77, value: shadow_key }];
-    let selected = [shadow_key];
+    let map = [EeGfxRfilPair { texture: texture_of_key(0x77), slot: ObjectSlot(0) }];
+    let selected = [ObjectSlot(0)];
     let ids: [u32; 2] = [5, 9];
-    let mut maps: [EeGfxRfilPairs; 6] = Default::default();
-    maps[5] = std::sync::Arc::new(map.to_vec());
+    let mut object_maps: [EeGfxRfilPairs<ObjectSlot>; 3] = Default::default();
+    object_maps[2] = std::sync::Arc::new(map.to_vec());
     let frame = EeGfxRfilFrame {
         frame: 11,
         ticks: 22,
@@ -96,12 +96,13 @@ fn a_frame_of_objects_writes_its_keys_pools_and_lists() {
         unit_count: 3.0,
         units: &[],
         shadows: &shadows,
-        maps,
+        unit_maps: Default::default(),
+        object_maps,
         selected_units: &[],
         selected_objects: &selected,
-        selected_unit: 0,
-        selected_object: shadow_key,
-        label_unit: 0,
+        selected_unit: None,
+        selected_object: Some(ObjectSlot(0)),
+        label_unit: None,
         label_name: &[],
         picked_ids: &ids,
         ghosts: &[],
@@ -109,8 +110,8 @@ fn a_frame_of_objects_writes_its_keys_pools_and_lists() {
         graphics: None,
     };
     let data = record(&Default::default(), &ClassNames::default(), &frame);
-    assert!(std::ptr::eq(frame.shadow_at(selected[0]).unwrap(), &shadows[0]));
-    assert!(frame.shadow_at(selected[0] + 1).is_none() && frame.unit_at(selected[0]).is_none());
+    assert!(std::ptr::eq(frame.object(selected[0]).unwrap(), &shadows[0]));
+    assert!(frame.object(ObjectSlot(1)).is_none() && frame.unit(UnitSlot(0)).is_none());
     let mut w = Writer::default();
     for v in [11u32, 22, 33] {
         w.u32(v);

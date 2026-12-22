@@ -85,9 +85,9 @@ pub struct Goals {
     execute_fixture_orders: bool,
     arena: Arena<GoalId, Goal>,
     counter: u32,
-    /// Unit-test fallback for synthetic non-arena `u64` goal handles passed directly to kind-table helpers.
+    /// Bodies stored by unit tests under [`GoalId::fixture`] keys, which have no arena record.
     #[cfg(test)]
-    test_fallback: std::collections::BTreeMap<u64, GoalKind>,
+    test_fallback: std::collections::BTreeMap<GoalId, GoalKind>,
 }
 
 impl Default for Goals {
@@ -137,48 +137,33 @@ impl Goals {
         })
     }
 
-    /// Returns a shared reference to the live goal for `id`, if present.
-    pub fn get(&self, id: GoalId) -> Option<&Goal> {
-        self.arena.get(id)
+    /// The live goal for `goal`, if one is linked and has not been retired.
+    pub fn get(&self, goal: impl Into<Option<GoalId>>) -> Option<&Goal> {
+        self.arena.get(goal.into()?)
     }
 
-    /// Returns a mutable reference to the live goal for `id`, if present.
-    pub fn get_mut(&mut self, id: GoalId) -> Option<&mut Goal> {
-        self.arena.get_mut(id)
+    /// The live goal for `goal`, to edit.
+    pub fn get_mut(&mut self, goal: impl Into<Option<GoalId>>) -> Option<&mut Goal> {
+        self.arena.get_mut(goal.into()?)
     }
 
-    /// Looks up a live goal by its transitional `u64` handle.
-    pub fn get_raw(&self, raw: u64) -> Option<&Goal> {
-        self.arena.get(GoalId::from_raw(raw)?)
-    }
-
-    pub(crate) fn kind_id(&self, raw: u64) -> (u8, u32) {
-        self.get_raw(raw).map_or((0, 0), |g| (g.kind, g.id))
+    pub(crate) fn kind_id(&self, goal: impl Into<Option<GoalId>>) -> (u8, u32) {
+        self.get(goal).map_or((0, 0), |g| (g.kind, g.id))
     }
 
     /// Loading a goal should not consume a new ID. Its saved record supplies
     /// the real ID after the empty goal has been initialized.
-    pub(crate) fn return_load_id(&mut self, raw: u64) {
+    pub(crate) fn return_load_id(&mut self, goal: impl Into<Option<GoalId>>) {
+        let goal = goal.into();
         let previous = self.counter_back();
-        if let Some(goal) = self.get_raw_mut(raw) {
+        if let Some(goal) = self.get_mut(goal) {
             goal.id = previous;
         }
     }
 
-    /// Mutably looks up a live goal by its transitional `u64` handle.
-    pub fn get_raw_mut(&mut self, raw: u64) -> Option<&mut Goal> {
-        self.arena.get_mut(GoalId::from_raw(raw)?)
-    }
-
-    /// Removes and returns the goal for `id`, if present.
-    pub fn remove(&mut self, id: GoalId) -> Option<Goal> {
-        self.arena.remove(id)
-    }
-
-    /// Removes a goal by its transitional `u64` handle.
-    pub fn remove_raw(&mut self, raw: u64) -> Option<Goal> {
-        let id = GoalId::from_raw(raw)?;
-        self.arena.remove(id)
+    /// Removes and returns the live goal for `goal`, if present.
+    pub fn remove(&mut self, goal: impl Into<Option<GoalId>>) -> Option<Goal> {
+        self.arena.remove(goal.into()?)
     }
 
     /// Returns the number of live goals in the arena.
@@ -215,65 +200,66 @@ impl Goals {
         self.counter
     }
 
-    /// Reads the [`GoalKind`] state for a transitional `u64` goal handle.
-    pub fn kind_state(&self, raw: u64) -> Option<&GoalKind> {
-        if let Some(g) = self.get_raw(raw) {
+    /// Reads a goal's [`GoalKind`] state.
+    pub fn kind_state(&self, goal: impl Into<Option<GoalId>>) -> Option<&GoalKind> {
+        let id = goal.into()?;
+        if let Some(g) = self.arena.get(id) {
             return Some(&g.state);
         }
         #[cfg(test)]
-        if let Some(s) = self.test_fallback.get(&raw) {
+        if let Some(s) = self.test_fallback.get(&id) {
             return Some(s);
         }
         None
     }
 
     /// Borrow kind state for an in-place edit. A stale id never addresses its replacement.
-    pub(crate) fn kind_state_mut(&mut self, raw: u64) -> Option<&mut GoalKind> {
-        if let Some(g) = GoalId::from_raw(raw).and_then(|id| self.arena.get_mut(id)) {
+    pub(crate) fn kind_state_mut(&mut self, goal: impl Into<Option<GoalId>>) -> Option<&mut GoalKind> {
+        let id = goal.into()?;
+        if let Some(g) = self.arena.get_mut(id) {
             return Some(&mut g.state);
         }
         #[cfg(test)]
-        if let Some(s) = self.test_fallback.get_mut(&raw) {
+        if let Some(s) = self.test_fallback.get_mut(&id) {
             return Some(s);
         }
         None
     }
 
-    /// Stores the [`GoalKind`] state for a transitional `u64` goal handle.
-    pub fn set_kind_state(&mut self, raw: u64, state: GoalKind) {
-        if let Some(g) = self.get_raw_mut(raw) {
-            g.state = state;
-        } else {
-            #[cfg(test)]
-            self.test_fallback.insert(raw, state);
-        }
+    /// Stores a goal's [`GoalKind`] state. An absent or stale goal is left alone.
+    pub fn set_kind_state(&mut self, goal: impl Into<Option<GoalId>>, state: GoalKind) {
+        let _ = self.replace_kind_state(goal, Some(state));
     }
 
-    /// Resets the [`GoalKind`] state for a transitional `u64` goal handle to [`GoalKind::Empty`] and returns the
-    /// previous state if any.
-    pub fn take_kind_state(&mut self, raw: u64) -> Option<GoalKind> {
-        self.replace_kind_state(raw, None)
+    /// Resets a goal's [`GoalKind`] state to [`GoalKind::Empty`] and returns the previous state if any.
+    pub fn take_kind_state(&mut self, goal: impl Into<Option<GoalId>>) -> Option<GoalKind> {
+        self.replace_kind_state(goal, None)
     }
 
     /// Install or clear a goal's state before returning the old references to the caller for release.
-    pub(crate) fn replace_kind_state(&mut self, raw: u64, state: Option<GoalKind>) -> Option<GoalKind> {
-        if let Some(g) = self.get_raw_mut(raw) {
+    pub(crate) fn replace_kind_state(
+        &mut self,
+        goal: impl Into<Option<GoalId>>,
+        state: Option<GoalKind>,
+    ) -> Option<GoalKind> {
+        let id = goal.into()?;
+        if let Some(g) = self.arena.get_mut(id) {
             return Some(std::mem::replace(&mut g.state, state.unwrap_or_default()));
         }
         #[cfg(test)]
         {
             match state {
-                Some(state) => self.test_fallback.insert(raw, state),
-                None => self.test_fallback.remove(&raw),
+                Some(state) => self.test_fallback.insert(id, state),
+                None => self.test_fallback.remove(&id),
             }
         }
         #[cfg(not(test))]
         None
     }
 
-    /// Resets the [`GoalKind`] state for a transitional `u64` goal handle to [`GoalKind::Empty`].
-    pub fn clear_kind_state(&mut self, raw: u64) {
-        let _ = self.take_kind_state(raw);
+    /// Resets a goal's [`GoalKind`] state to [`GoalKind::Empty`].
+    pub fn clear_kind_state(&mut self, goal: impl Into<Option<GoalId>>) {
+        let _ = self.take_kind_state(goal);
     }
 }
 
@@ -295,12 +281,12 @@ mod tests {
         let g2 = goals.get(id2).unwrap();
         assert_eq!(g2.id, 2);
 
-        goals.set_kind_state(id1.to_raw(), GoalKind::Location(EeUnitsLocationGoal { yaw: 1.25, ..Default::default() }));
-        assert!(matches!(goals.kind_state(id1.to_raw()), Some(GoalKind::Location(l)) if l.yaw == 1.25));
+        goals.set_kind_state(id1, GoalKind::Location(EeUnitsLocationGoal { yaw: 1.25, ..Default::default() }));
+        assert!(matches!(goals.kind_state(id1), Some(GoalKind::Location(l)) if l.yaw == 1.25));
 
         assert!(goals.remove(id1).is_some());
         assert!(goals.get(id1).is_none());
-        assert!(goals.get_raw(id1.to_raw()).is_none());
+        assert!(goals.get(id1).is_none());
 
         assert_eq!(goals.counter_back(), 1);
         goals.set_counter(42);

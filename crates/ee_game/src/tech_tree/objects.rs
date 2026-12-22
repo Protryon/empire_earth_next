@@ -191,14 +191,14 @@ pub(crate) fn class_at(i: i64, sim_world: &ee_sim::World) -> P {
     usize::try_from(i)
         .ok()
         .and_then(ee_sim::units::rec::ClassRef::at)
-        .and_then(|key| key.resolve(sim_world).map(|c| c.as_handle() as P))
+        .and_then(|key| key.resolve(sim_world).map(|c| c.as_handle().raw()))
         .unwrap_or(0)
 }
 
 #[cfg(not(test))]
 pub(crate) fn class_type(class: P, sim_world: &ee_sim::World) -> i64 {
     {
-        ee_sim::units::rec::ClassRef::Handle(class as u64)
+        ee_sim::units::rec::ClassRef::Handle(ee_sim::ids::UnitClassHandle::from_raw(class))
             .resolve(sim_world)
             .map_or(0, |c| i64::from(c.fields.mUnitType))
     }

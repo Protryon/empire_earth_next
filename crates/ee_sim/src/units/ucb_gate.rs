@@ -4,6 +4,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ids::UnitClassHandle;
 #[cfg(test)]
 use ee_base::math::um::floor;
 
@@ -63,7 +64,7 @@ const ARRIVED_SPEED: f32 = 0.05;
 #[derive(Clone, Copy)]
 pub struct GatePlan {
     pub player: u64,
-    pub class: u64,
+    pub class: Option<UnitClassHandle>,
 }
 #[derive(Clone, Copy)]
 pub enum WallFacing {
@@ -144,7 +145,7 @@ pub trait GateHost {
     fn rotate(&mut self, piece: u64, direction: i32, part: GatePart, sim_world: &mut crate::World);
     fn link_parts(&mut self, a: u64, b: u64, sim_world: &mut crate::World);
     fn start(&mut self, piece: u64, action: u32, sim_world: &mut crate::World);
-    fn replacement(&mut self, unit: u64, sim_world: &crate::World) -> (u64, i32);
+    fn replacement(&mut self, unit: u64, sim_world: &crate::World) -> (Option<UnitClassHandle>, i32);
     #[cfg(test)]
     fn complex(&mut self, unit: u64) -> u64;
     fn child(
@@ -174,7 +175,7 @@ pub trait GateHost {
     #[cfg(test)]
     fn next(&mut self, unit: u64) -> u64;
     #[cfg(test)]
-    fn append_part(&mut self, class: u64, unit: u64, corners: i32, out: &mut Vec<[i32; 2]>);
+    fn append_part(&mut self, class: Option<UnitClassHandle>, unit: u64, corners: i32, out: &mut Vec<[i32; 2]>);
     #[cfg(test)]
     fn sinking(&mut self, unit: u64) -> bool;
     #[cfg(test)]
@@ -397,7 +398,7 @@ fn targetable_building(world: &crate::World, unit: u64) -> bool {
 #[cfg(test)]
 pub fn gate_surrounding<H: GateHost + ?Sized>(
     h: &mut H,
-    class: u64,
+    class: Option<UnitClassHandle>,
     unit: u64,
     out: &mut Vec<[i32; 2]>,
     corners: i64,
@@ -452,7 +453,7 @@ pub(super) fn space_unit_created<H: GateConstruction + ?Sized>(
 #[cfg(test)]
 pub fn space_arrived<H: GateHost + ?Sized>(
     h: &mut H,
-    _class: u64,
+    _class: Option<UnitClassHandle>,
     unit: u64,
     value: f32,
     sim_world: &crate::World,
@@ -480,13 +481,17 @@ pub mod game {
             f: impl FnOnce(&crate::World, &crate::world::UnitView<'_>) -> R,
             sim_world: &crate::World,
         ) -> Option<R> {
-            UnitQueries { unit, class: 0 }.inspect_target_for(self.0, |t| t.view().map(|u| f(t.world, &u)), sim_world)
+            UnitQueries { unit, class: None }.inspect_target_for(
+                self.0,
+                |t| t.view().map(|u| f(t.world, &u)),
+                sim_world,
+            )
         }
     }
 
     pub(crate) fn collect_surrounding(
         world: &crate::World,
-        (class, unit): (u64, u64),
+        (class, unit): (Option<UnitClassHandle>, u64),
         corners: i32,
         append: bool,
         tiles: &mut Vec<[i32; 2]>,
@@ -682,7 +687,7 @@ pub mod game {
             )
         }
         fn rotate(&mut self, piece: u64, direction: i32, part: GatePart, sim_world: &mut crate::World) {
-            let (t, action) = UnitQueries { unit: piece, class: 0 }.inspect_link_for(
+            let (t, action) = UnitQueries { unit: piece, class: None }.inspect_link_for(
                 self.0,
                 |world, unit| {
                     let mut t = unit
@@ -699,7 +704,7 @@ pub mod game {
         }
         fn link_parts(&mut self, a: u64, b: u64, sim_world: &mut crate::World) {
             // Resolve both generations before link_part can release an old part.
-            let (piece, previous) = UnitQueries { unit: a, class: 0 }.inspect_link_for(
+            let (piece, previous) = UnitQueries { unit: a, class: None }.inspect_link_for(
                 self.0,
                 |world, first| {
                     let piece = world.units().handle_of_opt(first.and_then(|u| u.unit.mComplexUnit));
@@ -716,12 +721,12 @@ pub mod game {
                     .unwrap_or_default();
             cu_body::start_action(&mut Game::for_owner(self.0), complex, i64::from(action as i32), sim_world);
         }
-        fn replacement(&mut self, unit: u64, sim_world: &crate::World) -> (u64, i32) {
+        fn replacement(&mut self, unit: u64, sim_world: &crate::World) -> (Option<UnitClassHandle>, i32) {
             self.inspect_unit(
                 unit,
                 |w, u| {
                     (
-                        u.class_in(w).map_or(0, |c| c.handle()),
+                        u.class_in(w).map(|c| c.handle()),
                         u.complex_unit_in(w).map_or(0, |c| c.complex_fields().mGateDirection as i32),
                     )
                 },
@@ -744,7 +749,7 @@ pub mod game {
                     if old == 0 || old == complex {
                         return None;
                     }
-                    let id = UnitQueries { unit: replacement, class: 0 }
+                    let id = UnitQueries { unit: replacement, class: None }
                         .resolve(world)
                         .owner()
                         .map_or(0, crate::world::Player::raw_id);
@@ -755,7 +760,7 @@ pub mod game {
         }
         fn start_door(&mut self, piece: u64, gate: u64, sim_world: &mut crate::World) {
             // Starting one door may change the gate's command before the next.
-            let (complex, action) = UnitQueries { unit: gate, class: 0 }.inspect_target_for(
+            let (complex, action) = UnitQueries { unit: gate, class: None }.inspect_target_for(
                 self.0,
                 |target| {
                     let world = target.world;

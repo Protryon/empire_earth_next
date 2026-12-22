@@ -3,6 +3,7 @@
 
 #![allow(clippy::unnecessary_cast)]
 use crate::astar::cm_query::PathRegion;
+use crate::ids::UnitClassHandle;
 use std::collections::BTreeMap;
 
 use ee_base::math::types::GeTransformation;
@@ -134,7 +135,7 @@ impl SearchTerrain for World {
     fn linked(&mut self, _a: u64, _b: u64) -> bool {
         false
     }
-    fn passable_flags(&mut self, _class: u64, _unit: u64) -> i32 {
+    fn passable_flags(&mut self, _class: Option<UnitClassHandle>, _unit: u64) -> i32 {
         1
     }
     fn build_continent(&mut self, _at: Tile) -> u16 {
@@ -243,7 +244,7 @@ impl UuHost for World {
             unit: *u.unit,
             cx: Some(crate::units::uu::UuComplexFields::from_fields(&u.cx)),
             class_fields: Some(*u.class),
-            class_obj: obj + 1,
+            class_obj: UnitClassHandle::from_u64(obj + 1),
             complex: obj,
             player: u.player,
             tile: tile_handle(u.rts.mTileX as i32, u.rts.mTileY as i32),
@@ -257,19 +258,25 @@ impl UuHost for World {
     }
     fn class_of_type(&mut self, unit_type: i32, _sim_world: &crate::World) -> EeUnitsUuClass {
         match self.units.iter().position(|u| u.class.mUnitType as i32 == unit_type) {
-            Some(i) => {
-                EeUnitsUuClass { obj: (i as u64 + 1) * 0x100 + 1, fields: *self.units[i].class, ..Default::default() }
-            }
+            Some(i) => EeUnitsUuClass {
+                obj: UnitClassHandle::from_u64((i as u64 + 1) * 0x100 + 1),
+                fields: *self.units[i].class,
+                ..Default::default()
+            },
             None => EeUnitsUuClass::default(),
         }
     }
-    fn class(&mut self, class_obj: u64) -> EeUnitsUuClass {
-        EeUnitsUuClass { obj: class_obj, fields: *self.u(class_obj - 1).class, ..Default::default() }
+    fn class(&mut self, class_obj: Option<UnitClassHandle>) -> EeUnitsUuClass {
+        EeUnitsUuClass {
+            obj: class_obj,
+            fields: *self.u(UnitClassHandle::opt_u64(class_obj) - 1).class,
+            ..Default::default()
+        }
     }
     fn passable_by(&mut self, _obj: u64, _by: u64) -> bool {
         false
     }
-    fn can_move_on_terrain(&mut self, _class: u64, unit: u64, terrain: i32) -> bool {
+    fn can_move_on_terrain(&mut self, _class: Option<UnitClassHandle>, unit: u64, terrain: i32) -> bool {
         // the even units move on terrain 1
         terrain == 1 && h_of(unit).is_multiple_of(2)
     }
@@ -437,7 +444,7 @@ impl UuWorld for World {
     }
     fn make_wall_piece(
         &mut self,
-        _class: u64,
+        _class: Option<UnitClassHandle>,
         player: u64,
         x: i32,
         y: i32,
@@ -672,8 +679,8 @@ fn clearance_uses_the_replacement_footprint_but_records_the_source_tile() {
     let id = crate::ids::ClassId::new(4);
     let class = world.unit_classes_mut().insert(id, crate::world::UnitClass::new());
     let player = crate::ids::PlayerId::new(1).unwrap();
-    let owner = Box::new(crate::world::Player::new());
-    let handle = owner.as_handle();
+    let mut owner = Box::new(crate::world::Player::new());
+    let handle = world.name_player(&mut owner);
     world.set_player(player, owner);
 
     let mut old = Box::new(crate::world::Unit::new(true));
@@ -691,15 +698,15 @@ fn clearance_uses_the_replacement_footprint_but_records_the_source_tile() {
 
     assert_eq!(
         ClearanceSite::Unpack { source, replacement, player: 73 }.resolve(&world),
-        SiteInputs { unit: replacement, class, player: 73, at: [2, 3], force: true }
+        SiteInputs { unit: replacement, class: Some(class), player: 73, at: [2, 3], force: true }
     );
     assert_eq!(
         ClearanceSite::Current { unit: replacement }.resolve(&world),
-        SiteInputs { unit: replacement, class, player: handle, at: [6, 9], force: false }
+        SiteInputs { unit: replacement, class: Some(class), player: handle, at: [6, 9], force: false }
     );
     assert_eq!(
         ClearanceSite::Volcano { caster: replacement, kind: 4, at: [8, 7] }.resolve(&world),
-        SiteInputs { unit: 0, class, player: handle, at: [8, 7], force: true }
+        SiteInputs { unit: 0, class: Some(class), player: handle, at: [8, 7], force: true }
     );
 }
 
@@ -714,11 +721,11 @@ fn the_units_on_a_site_step_aside_unless_busy_or_hostile() {
     let flier = w.add(4, 4, 1, 1, |c| c.mCanFly = true);
     w.units[h_of(flier)].location[2] = 3.0;
     // the class's square around (4, 4): tiles 3..5
-    let mut site = SiteClearance::new(&mut w, 0, (class_unit + 1, 1, [4, 4]), false);
+    let mut site = SiteClearance::new(&mut w, 0, (UnitClassHandle::from_u64(class_unit + 1), 1, [4, 4]), false);
     let mover = site.next_move(&mut w).unwrap();
     assert_eq!((mover.complex, mover.at, mover.id), (idle, [3, 3], 20));
     assert_eq!(site.next_move(&mut w), None);
-    let mut forced = SiteClearance::new(&mut w, 0, (class_unit + 1, 1, [4, 4]), true);
+    let mut forced = SiteClearance::new(&mut w, 0, (UnitClassHandle::from_u64(class_unit + 1), 1, [4, 4]), true);
     let moved: Vec<_> = std::iter::from_fn(|| forced.next_move(&mut w)).map(|m| m.complex).collect();
     assert_eq!(moved, [idle, enemy, busy]);
     assert_eq!(w.placement_reads, 0);
@@ -730,7 +737,7 @@ fn movement_resumes_with_live_commands_but_the_original_tile_roster() {
     let class = w.add(0, 0, 0x60, 1, |c| c.mTileSize = 2) + 1;
     let first = w.add(3, 3, 1, 1, |_| {});
     let waiting = w.add(3, 3, 1, 1, |_| {});
-    let mut site = SiteClearance::new(&mut w, 0, (class, 1, [4, 4]), false);
+    let mut site = SiteClearance::new(&mut w, 0, (UnitClassHandle::from_u64(class), 1, [4, 4]), false);
     assert_eq!(site.next_move(&mut w).unwrap().complex, first);
     w.units[h_of(waiting)].command = 1;
     w.add(3, 3, 1, 1, |_| {});
@@ -774,7 +781,7 @@ fn build_foundation(w: &mut World, wall: WallClass, out: &mut Vec<u64>, sim_worl
     while let Some(action) = plan.next(w, true, sim_world) {
         match action {
             WallAction::CheckCost(class) => {
-                assert_ne!(class, 0);
+                assert!(class.is_some());
                 checks += 1;
                 assert!(checks <= 2, "a resumed wall must not repeat pricing");
                 plan.priced(true);
@@ -793,7 +800,7 @@ fn wall_resumes_with_the_price_decision_and_live_terrain() {
         c.mIsWall = true;
         c.mTerrainTypes[0] = true;
     });
-    let wall = WallClass::read(&mut w, class + 1);
+    let wall = WallClass::read(&mut w, UnitClassHandle::from_u64(class + 1));
     let mut plan = WallPlan::new(&mut w, [1.2, 2.0], [4.9, 2.0], wall, 1, true, sim_world);
     assert!(matches!(plan.next(&mut w, true, sim_world), Some(WallAction::CheckCost(_))));
     plan.priced(false);
@@ -814,7 +821,7 @@ fn a_planned_wall_places_its_pieces_and_reshapes_the_old() {
         c.mTerrainTypes[0] = true;
     });
     let mut out = Vec::new();
-    let wall = WallClass::read(&mut w, class + 1);
+    let wall = WallClass::read(&mut w, UnitClassHandle::from_u64(class + 1));
     assert_eq!(wall.record_type(), 0x60);
     build_foundation(&mut w, wall, &mut out, sim_world);
     // the mock's line has no ends: the two tiles between (2, 2) and (3, 2), each a new piece
@@ -823,7 +830,7 @@ fn a_planned_wall_places_its_pieces_and_reshapes_the_old() {
     // again: the pieces stand there now, so they are reshaped instead
     w.acts.clear();
     let mut again = Vec::new();
-    let wall = WallClass::read(&mut w, class + 1);
+    let wall = WallClass::read(&mut w, UnitClassHandle::from_u64(class + 1));
     assert_eq!(wall.record_type(), 0x60);
     build_foundation(&mut w, wall, &mut again, sim_world);
     assert!(again.is_empty());
@@ -902,7 +909,7 @@ fn deposit_uses_the_current_owner_and_keeps_the_load_until_after_tracing() {
     let mut owner = Box::new(crate::world::Player::new());
     owner.rts.mPlayerID = 1;
     owner.saved.mResourceCaps[2] = 0;
-    let handle = owner.as_handle();
+    let handle = world.name_player(&mut owner);
     world.set_player(player, owner);
     let (_, container) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     let mut unit = Box::new(crate::world::Unit::new(true));

@@ -3,9 +3,9 @@
 //! (`EEUnitAction.cpp` 0x22a509..0x22d95f: `EEGetScriptToken`, `EEStripScript`, `RegisterAll` for both tables,
 //! `GetActionID`/`GetTriggerID` and the names, `EELoadScript`, `AddTrigger`, `Link`, `GetScript`, `DeleteScripts`).
 //!
-//! Scripts own boxed actions at stable addresses until teardown. A command handle
-//! identifies an action, not a pointer to a standalone action number. The caller
-//! provides the archive-aware script source.
+//! Scripts own their actions until teardown. Publishing a script gives each of its
+//! actions a key that is never given again, and a unit's command is such a key. The
+//! caller provides the archive-aware script source.
 //!
 //! The parser is the original's, byte for byte: the comment strip and blank folding, the quote-aware tokens, the
 //! `anyof(`/`allof(` lists re-read with `", "` after rewinding the cursor, the `true(`/`false(` names cut as
@@ -14,10 +14,12 @@
 //! ignored, a single-event trigger replacing (or, with no actions, removing) the action's trigger on that event. The
 //! name tables keep the first registration of a name and of an id (`std::map::insert`): two triggers share 12007.
 
+use crate::ids::{ActionHandle, KeyIssuer};
+use crate::world::unit_class_fields::AiScriptHandle;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use crate::world::addr_map::AddrMap;
+use crate::world::handle_map::HandleMap;
 
 include!("script_names.rs");
 
@@ -63,18 +65,25 @@ pub(super) const DEPARTURE: u32 = crate::unit_ids::EEUnitActionID::kActionSendPa
 pub struct Action {
     pub kind: u32,
     pub triggers: Arc<Vec<Trigger>>,
+    /// Issued by the session that publishes the script.
+    key: Option<ActionHandle>,
 }
 
 impl Action {
     pub fn new(kind: u32) -> Self {
-        Self { kind, triggers: Arc::default() }
+        Self { kind, triggers: Arc::default(), key: None }
     }
 
     /// Append a trigger while the script is being made.
     pub fn push_trigger(&mut self, trigger: Trigger) {
         Arc::make_mut(&mut self.triggers).push(trigger);
     }
+
+    fn handle(&self) -> u64 {
+        ActionHandle::opt_u64(self.key)
+    }
 }
+
 fn new_action(kind: i32) -> Box<Action> {
     Box::new(Action::new(kind as u32))
 }
@@ -85,10 +94,18 @@ pub struct Script {
     pub actions: BTreeMap<i32, Box<Action>>,
 }
 
+#[derive(Debug)]
+struct PublishedScript {
+    key: AiScriptHandle,
+    script: Box<Script>,
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct Scripts {
-    by_name: BTreeMap<Vec<u8>, Box<Script>>,
-    by_action: AddrMap<Registered>,
+    by_name: BTreeMap<Vec<u8>, PublishedScript>,
+    by_action: HandleMap<Registered>,
+    pub(crate) keys: KeyIssuer<AiScriptHandle>,
+    pub(crate) action_keys: KeyIssuer<ActionHandle>,
 }
 
 /// What a command handle names: an action of a script.
@@ -209,10 +226,6 @@ pub trait ScriptSource {
     fn read(&mut self, name: &[u8]) -> Option<Vec<u8>>;
 }
 
-fn action_addr(a: &Action) -> u64 {
-    std::ptr::from_ref(a) as u64
-}
-
 fn ensure_action(script: &mut Script, id: i32) {
     script.actions.entry(id).or_insert_with(|| new_action(id));
 }
@@ -320,7 +333,8 @@ fn parse<E>(
     Ok(())
 }
 
-/// `EEUnitAction::Link` over the script: every trigger's actions resolved, an empty action made for one missing.
+/// The first half of `EEUnitAction::Link`: an empty action made for each one a trigger names and the script lacks.
+/// [`Script::bind`] resolves the triggers when the script is published.
 pub fn link(script: &mut Script) {
     let mut needed = Vec::new();
     for act in script.actions.values() {
@@ -335,17 +349,6 @@ pub fn link(script: &mut Script) {
     }
     for id in needed {
         ensure_action(script, id);
-    }
-    let addrs: BTreeMap<i32, u64> = script.actions.iter().map(|(&id, a)| (id, action_addr(a))).collect();
-    for act in script.actions.values_mut() {
-        for t in Arc::make_mut(&mut act.triggers) {
-            if t.true_id != 0 {
-                t.true_action = addrs[&t.true_id];
-            }
-            if t.false_id != 0 {
-                t.false_action = addrs[&t.false_id];
-            }
-        }
     }
 }
 
@@ -410,42 +413,68 @@ impl UnitScripts {
 }
 
 impl Script {
+    /// Give every action its key and resolve every trigger's actions to them.
+    fn bind(&mut self, keys: &mut KeyIssuer<ActionHandle>) {
+        for act in self.actions.values_mut() {
+            act.key = Some(keys.issue());
+        }
+        let handles: BTreeMap<i32, u64> = self.actions.iter().map(|(&id, a)| (id, a.handle())).collect();
+        for act in self.actions.values_mut() {
+            for t in Arc::make_mut(&mut act.triggers) {
+                if t.true_id != 0 {
+                    t.true_action = handles[&t.true_id];
+                }
+                if t.false_id != 0 {
+                    t.false_action = handles[&t.false_id];
+                }
+            }
+        }
+    }
+
     /// Install a prepared script in this session. A repeated name keeps
-    /// the existing commands and their addresses, as during class loading.
-    pub fn install(
-        self: Box<Self>,
-        world: &mut crate::World,
-        name: &[u8],
-    ) -> crate::world::unit_class_fields::AiScriptHandle {
-        let script = world.scripts.get_or_publish(name, Some(self)).expect("provided script");
-        crate::world::unit_class_fields::AiScriptHandle::from_raw(std::ptr::from_ref(script) as usize)
+    /// the existing commands and their keys, as during class loading.
+    pub fn install(self: Box<Self>, world: &mut crate::World, name: &[u8]) -> AiScriptHandle {
+        world.scripts.get_or_publish(name, Some(self)).expect("provided script").0
     }
 }
 
 impl Scripts {
     /// A cache miss lets the caller release the world for file access. A
     /// recursive load can register the name first, so keep its action index.
-    pub(super) fn get_or_publish(&mut self, name: &[u8], loaded: Option<Box<Script>>) -> Option<&Script> {
-        let Some(script) = loaded else {
-            return self.by_name.get(name).map(Box::as_ref);
+    pub(super) fn get_or_publish(
+        &mut self,
+        name: &[u8],
+        loaded: Option<Box<Script>>,
+    ) -> Option<(AiScriptHandle, &Script)> {
+        let entry = match loaded {
+            None => self.by_name.get(name)?,
+            Some(mut script) => self.by_name.entry(name.to_vec()).or_insert_with(|| {
+                script.bind(&mut self.action_keys);
+                for (&id, act) in &script.actions {
+                    let entry = Registered { script: name.to_vec(), id, triggers: act.triggers.clone() };
+                    self.by_action.insert(act.handle(), entry);
+                }
+                PublishedScript { key: self.keys.issue(), script }
+            }),
         };
-        let entry = self.by_name.entry(name.to_vec()).or_insert_with(|| {
-            for (&id, act) in &script.actions {
-                let entry = Registered { script: name.to_vec(), id, triggers: act.triggers.clone() };
-                self.by_action.insert(action_addr(act), entry);
-            }
-            script
-        });
-        Some(entry)
+        Some((entry.key, &entry.script))
+    }
+
+    /// Publish a script of one action whose triggers name actions of other scripts, and return the action.
+    #[cfg(test)]
+    pub(super) fn publish_action(&mut self, name: &[u8], script: Script, triggers: Vec<Trigger>) -> u64 {
+        self.get_or_publish(name, Some(Box::new(script)));
+        let action = self.by_name.get_mut(name).unwrap().script.actions.values_mut().next().unwrap();
+        action.triggers = Arc::new(triggers);
+        self.by_action.get_mut(action.handle()).unwrap().triggers = action.triggers.clone();
+        action.handle()
     }
 }
 
 #[cfg(test)]
 pub(super) fn get_script(name: &[u8], source: &mut (impl ScriptSource + ?Sized)) -> u64 {
     let publish = |loaded| {
-        crate::world::game_hooks::with_world_mut(|w| {
-            Some(std::ptr::from_ref(w.scripts.get_or_publish(name, loaded)?) as u64)
-        })
+        crate::world::game_hooks::with_world_mut(|w| Some(w.scripts.get_or_publish(name, loaded)?.0.raw() as u64))
     };
     publish(None).unwrap_or_else(|| publish(Some(prepare_script(name, source))).unwrap())
 }
@@ -457,13 +486,13 @@ pub fn class_action(world: &crate::World, class: &crate::world::UnitClass, id: i
 
 /// Register a leaf command with the same world that will execute the test unit.
 #[cfg(any(test, feature = "test-world"))]
-pub fn fixture_command(world: &mut crate::World, kind: u32) -> crate::ids::ActionHandle {
+pub fn fixture_command(world: &mut crate::World, kind: u32) -> ActionHandle {
     let mut script = Box::<Script>::default();
     let id = kind as i32;
     script.actions.insert(id, new_action(id));
     let script = script.install(world, format!("fixture command {kind}").as_bytes());
     let action = find_action_in(&world.scripts, script.raw() as u64, id);
-    crate::ids::ActionHandle::from_u64(action).expect("installed fixture command")
+    ActionHandle::from_u64(action).expect("installed fixture command")
 }
 
 #[cfg(test)]
@@ -478,23 +507,23 @@ fn find_action_in(scripts: &Scripts, script: u64, id: i32) -> u64 {
     scripts
         .by_name
         .values()
-        .find(|s| std::ptr::from_ref(s.as_ref()) as u64 == script)
-        .and_then(|s| s.actions.get(&id))
-        .map_or(0, |a| action_addr(a))
+        .find(|s| s.key.raw() as u64 == script)
+        .and_then(|s| s.script.actions.get(&id))
+        .map_or(0, |a| a.handle())
 }
 
 /// Bind a unit to the destination's linked script. Include the
 /// instruction order and branch targets in the definition fingerprint.
-/// Script addresses are checked locally but never written to the archive.
+/// Action keys are checked locally but never written to the archive.
 #[cfg(not(test))]
 pub(super) fn command_signature(
     world: &crate::World,
     class: &crate::world::UnitClass,
     kind: u32,
-) -> Option<(crate::ids::ActionHandle, u64)> {
+) -> Option<(ActionHandle, u64)> {
     let handle = class_action(world, class, kind as i32);
     let Registered { script: name, id, .. } = world.scripts.by_action.get(handle)?;
-    let script = world.scripts.by_name.get(name)?;
+    let script = &world.scripts.by_name.get(name)?.script;
     if name.is_empty() || *id != kind as i32 {
         return None;
     }
@@ -515,7 +544,7 @@ pub(super) fn command_signature(
                 hash.bytes(&condition.to_le_bytes());
             }
             for (target, link) in [(trigger.true_id, trigger.true_action), (trigger.false_id, trigger.false_action)] {
-                let expected = if target == 0 { 0 } else { action_addr(script.actions.get(&target)?) };
+                let expected = if target == 0 { 0 } else { script.actions.get(&target)?.handle() };
                 if expected != link {
                     return None;
                 }
@@ -523,7 +552,7 @@ pub(super) fn command_signature(
             }
         }
     }
-    Some((crate::ids::ActionHandle::from_u64(handle)?, hash.0))
+    Some((ActionHandle::from_u64(handle)?, hash.0))
 }
 
 /// Match a simple command against its class script. The archive can bind a
@@ -534,15 +563,15 @@ pub(super) fn leaf_command<'w>(
     world: &'w crate::World,
     class: &crate::world::UnitClass,
     kind: u32,
-) -> Option<(&'w [u8], crate::ids::ActionHandle)> {
+) -> Option<(&'w [u8], ActionHandle)> {
     let scripts = &world.scripts;
     let handle = class_action(world, class, kind as i32);
     let Registered { script: name, id, .. } = scripts.by_action.get(handle)?;
-    let action = scripts.by_name.get(name)?.actions.get(id)?;
+    let action = scripts.by_name.get(name)?.script.actions.get(id)?;
     if action.kind != kind || !action.triggers.is_empty() || action.kind == DEPARTURE {
         return None;
     }
-    Some((name, crate::ids::ActionHandle::from_u64(handle)?))
+    Some((name, ActionHandle::from_u64(handle)?))
 }
 
 /// The kind (`mType`) of a registered action handle (`None` for 0 or unknown), using a borrowed [`Scripts`].
@@ -554,12 +583,12 @@ pub(crate) fn action_kind_in(scripts: &Scripts, action: u64) -> Option<u32> {
 }
 
 /// The registered action, distinguishing an unknown command from action zero.
-pub fn registered_command(world: &crate::World, command: Option<crate::ids::ActionHandle>) -> Option<u32> {
-    action_kind_in(&world.scripts, crate::ids::ActionHandle::opt_u64(command))
+pub fn registered_command(world: &crate::World, command: Option<ActionHandle>) -> Option<u32> {
+    action_kind_in(&world.scripts, ActionHandle::opt_u64(command))
 }
 
 /// Resolve an optional unit command while its owning world is already borrowed.
-pub fn command_kind(world: &crate::World, command: Option<crate::ids::ActionHandle>) -> u32 {
+pub fn command_kind(world: &crate::World, command: Option<ActionHandle>) -> u32 {
     registered_command(world, command).unwrap_or(0)
 }
 
@@ -613,8 +642,11 @@ mod tests {
         let script = scripts.prepare(b"worker").unwrap();
         let branch = &script.actions[&ACTION_IDLE].triggers[0];
         assert_eq!(branch.true_id, action_id(b"MoveToRepairSite"));
+        let mut published = Scripts::default();
+        let script = published.get_or_publish(b"worker", Some(script)).unwrap().1;
+        let branch = &script.actions[&ACTION_IDLE].triggers[0];
         assert_ne!(branch.true_action, 0);
-        assert_eq!(branch.true_action, action_addr(&script.actions[&branch.true_id]));
+        assert_eq!(branch.true_action, script.actions[&branch.true_id].handle());
         scripts.insert(b"loop", br#"#include("Loop.tai")"#.to_vec()).unwrap();
         assert!(scripts.prepare(b"loop").is_err());
     }
@@ -628,7 +660,7 @@ mod tests {
     }
 
     fn script_action_kind(script: &Script, action: u64) -> u32 {
-        script.actions.values().find(|a| action_addr(a) == action).map_or(0, |a| a.kind)
+        script.actions.values().find(|a| a.handle() == action).map_or(0, |a| a.kind)
     }
 
     fn triggers(script: &Script, id: i32) -> Vec<Trigger> {
@@ -691,6 +723,7 @@ mod tests {
         let mut s = Script::default();
         load(b"main", &mut s, &mut files);
         link(&mut s);
+        s.bind(&mut KeyIssuer::default());
         assert_eq!(s.actions.keys().copied().collect::<Vec<_>>(), [4002, 5000, 8017]);
         let idle = triggers(&s, 5000);
         assert_eq!(idle.len(), 2);
@@ -742,24 +775,21 @@ mod tests {
         let name = b"recursive script";
         let first = prepare_script(name, &mut Files(vec![]));
         let second = prepare_script(name, &mut Files(vec![("recursive script", "GetNextPatrolPoint\n{\n}\n")]));
-        let discarded: Vec<u64> = second.actions.values().map(|a| action_addr(a)).collect();
-        let registered = std::ptr::from_ref(scripts.get_or_publish(name, Some(first)).unwrap());
-        assert_eq!(std::ptr::from_ref(scripts.get_or_publish(name, Some(second)).unwrap()), registered);
-        let idle = find_action_in(&scripts, registered as u64, ACTION_IDLE);
+        let registered = scripts.get_or_publish(name, Some(first)).unwrap().0;
+        assert_eq!(scripts.get_or_publish(name, Some(second)).unwrap().0, registered);
+        let idle = find_action_in(&scripts, registered.raw() as u64, ACTION_IDLE);
         assert_eq!(action_kind_in(&scripts, idle), Some(ACTION_IDLE as u32));
-        assert!(discarded.into_iter().all(|action| action_kind_in(&scripts, action).is_none()));
     }
 
     #[test]
     fn class_script_is_resolved_only_in_the_supplied_world() {
-        use crate::world::unit_class_fields::AiScriptHandle;
         let mut owner = crate::World::new();
         let mut class = crate::world::UnitClass::new();
         assert_eq!(class_action(&owner, &class, ACTION_IDLE), 0);
         let name = b"world-owned action";
-        let script = owner.scripts.get_or_publish(name, Some(prepare_script(name, &mut Files(vec![])))).unwrap();
-        class.links.mAIScript = AiScriptHandle::from_raw(std::ptr::from_ref(script) as usize);
-        let idle = action_addr(&script.actions[&ACTION_IDLE]);
+        let (key, script) = owner.scripts.get_or_publish(name, Some(prepare_script(name, &mut Files(vec![])))).unwrap();
+        class.links.mAIScript = key;
+        let idle = script.actions[&ACTION_IDLE].handle();
         assert_eq!(class_action(&owner, &class, ACTION_IDLE), idle);
         assert_eq!(class_action(&crate::World::new(), &class, ACTION_IDLE), 0);
     }
@@ -770,15 +800,16 @@ mod tests {
         let name = b"worker".to_vec();
         let mut script = Box::new(Script::default());
         ensure_action(&mut script, ACTION_IDLE);
-        let handle = std::ptr::from_ref(script.as_ref()) as u64;
-        let action = action_addr(&script.actions[&ACTION_IDLE]);
-        scripts
-            .by_action
-            .insert(action, Registered { script: name.clone(), id: ACTION_IDLE, triggers: Arc::default() });
-        scripts.by_name.insert(name, script);
+        let (key, script) = scripts.get_or_publish(&name, Some(script)).unwrap();
+        let handle = key.raw() as u64;
+        let action = script.actions[&ACTION_IDLE].handle();
         assert_eq!(find_action_in(&scripts, handle, ACTION_IDLE), action);
         delete_all(&mut scripts);
         assert_eq!(find_action_in(&scripts, handle, ACTION_IDLE), 0);
+        assert_eq!(action_kind_in(&scripts, action), None);
+        // The same script published again gets new keys, so the old ones stay dead.
+        let again = scripts.get_or_publish(&name, Some(prepare_script(&name, &mut Files(vec![])))).unwrap().0;
+        assert_ne!(again, key);
         assert_eq!(action_kind_in(&scripts, action), None);
     }
 
@@ -789,10 +820,10 @@ mod tests {
         assert_eq!(get_script(b"cached test script", &mut Files(vec![])), h);
         let idle = find_action(h, 5000);
         crate::world::game_hooks::with_world(|world| {
-            assert_eq!(registered_command(world, crate::ids::ActionHandle::from_u64(idle)), Some(5000));
+            assert_eq!(registered_command(world, ActionHandle::from_u64(idle)), Some(5000));
             assert_eq!(registered_command(world, None), None);
-            assert_eq!(registered_command(world, crate::ids::ActionHandle::from_u64(1)), None);
-            assert_eq!(command_kind(world, crate::ids::ActionHandle::from_u64(idle)), 5000);
+            assert_eq!(registered_command(world, ActionHandle::from_u64(1)), None);
+            assert_eq!(command_kind(world, ActionHandle::from_u64(idle)), 5000);
             assert_eq!(command_kind(world, None), 0);
             let triggers = action_triggers(world, idle).unwrap();
             assert_eq!(triggers.len(), 1);

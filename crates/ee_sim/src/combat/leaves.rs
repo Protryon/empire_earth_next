@@ -707,7 +707,7 @@ pub(super) fn drop_input_in(
 /// and its capture ID instead belong to the same borrowed prediction.
 #[derive(Clone, Copy)]
 pub(crate) enum DropPlan {
-    Goal(u64),
+    Goal(Option<crate::ids::GoalId>),
     Target { target: u64, id: i32, input: EeCombatDropIn },
 }
 
@@ -722,7 +722,7 @@ impl DropPlan {
             target
         } else {
             let source = crate::world::UnitView::from_world_handle(world, unit).filter(|u| u.is_complex());
-            let goal = source.as_ref().map_or(0, |u| u.active_goal_handle());
+            let goal = source.as_ref().and_then(|u| u.active_goal_id());
             let kind = source
                 .and_then(|u| {
                     u.class_in(world)?;

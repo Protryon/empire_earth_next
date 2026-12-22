@@ -1,7 +1,7 @@
 //! The game messages' own bodies that called the game's C++ (was EEMessage.cpp: the record types' Execute bodies
 //! the C++ kept, the world's, the units' and the players' actions and the fast selection of the messages' host,
 //! the group command's markers, the saved game's request). Most of their C++ calls are Rust since game core round 24
-//! (msg_direct.rs, wstr.rs); the rest are cases of Empire Earth.cpp's `EEGameStateOp` ([`super::EeGameCpp`]). The
+//! (msg_direct.rs, wstr.rs); the rest are cases of Empire Earth.cpp's `EEGameStateOp`. The
 //! decisions of the other types are ee_sim netmsg's (bodies.rs), which asks the C++ host for these.
 //!
 //! Single-player games execute these too (the local server hands the records straight to the physics); the network
@@ -17,8 +17,6 @@
     clippy::collapsible_match,
     clippy::manual_is_multiple_of
 )]
-
-use std::ffi::c_void;
 
 use super::msg_direct as md;
 use super::session_objs::{with_current_client, with_current_server};
@@ -399,13 +397,7 @@ fn migration_slot_info(owner: &crate::sim_world::WorldCell, m: P, sim_world: &mu
         let world = &mut *sim_world;
         migration.begin(world)
     } {
-        super::world::ee_gamecpp_world_remove_player(
-            owner,
-            world(sim_world) as *mut c_void,
-            false,
-            index as u32,
-            sim_world,
-        );
+        super::world::ee_gamecpp_world_remove_player(owner, false, index as u32, sim_world);
         super::world::finish_result(owner, loss, sim_world);
     }
     if index as u32 == super::records::player_rts(current(sim_world), sim_world).mPlayerID
@@ -480,7 +472,7 @@ pub(super) fn announce_stance(pl: P, m: P, sim_world: &ee_sim::World) {
     let ally = new_str();
     let enemy = new_str();
     let is_now = new_str();
-    let text = WStr::with_characters(0x400);
+    let text = WStr::new();
     res(&ally, IDS_HOSTILE);
     res(&enemy, IDS_FRIENDLY);
     res(&is_now, IDS_CHANGES_DIPLOMATIC_STANCE_TO);
@@ -567,7 +559,7 @@ fn computer_ai(owner: &crate::sim_world::WorldCell, m: P, sim_world: &mut ee_sim
     let player_name =
         if civilization.is_empty() { crate::gamecpp::player_name(player as P, sim_world) } else { civilization };
     let difficulty_name = string(i64::from(difficulty_id));
-    let text = WStr::with_characters(0x400);
+    let text = WStr::new();
     if switched {
         let ai_name = if choice == crate::cp_engine::CHOICE_CLASSIC { string(IDS_COMPUTER) } else { ai.name.clone() };
         format_into(text.0, &string(IDS_COMPUTER_AI), &[&player_name, &ai_name, &difficulty_name]);
@@ -754,10 +746,11 @@ pub fn msg_world_act(
             md::ui_lobby_update_player(slot_index, field);
         }
         WorldCommand::TimerExpired => {
-            let event =
-                super::server_direct::new_screen_event(crate::ui_runtime::cpp_events::EE_SCREENS_EV_TIMER_EXPIRED);
-            md::ui_post_event(event);
-            crate::ui_runtime::game_event::release(event);
+            let code = crate::ui_runtime::cpp_events::EE_SCREENS_EV_TIMER_EXPIRED;
+            if let Some(event) = super::server_direct::new_screen_event(code) {
+                md::ui_post_event(event);
+                crate::ui_runtime::game_event::release(event);
+            }
         }
         WorldCommand::StartGame => {
             // every human has shown the main screen: the start at the offset time
@@ -817,9 +810,9 @@ pub fn msg_world_act(
             let sound = if sender != local {
                 crate::gamecpp::gameops_direct::sound_object_get(SOUND_INCOMING_CHAT as u32)
             } else {
-                0
+                ee_sim::world::unit_class_fields::SoundObjectHandle::NONE
             };
-            if sound != 0 {
+            if !sound.is_null() {
                 md::sound_play(sound);
             }
         }
@@ -830,7 +823,7 @@ pub fn msg_world_act(
             // "<you tribute> <to> " (viewer 1) or "<from> <tributes you> ", the amounts
             let you = new_str();
             let name = new_str();
-            let text = WStr::with_characters(0x400);
+            let text = WStr::new();
             res(&you, if viewer == 1 { IDS_YOU_TRIBUTE } else { IDS_TRIBUTES_YOU });
             if viewer == 1 {
                 let (you, to) = (wstr::bytes(you.0), crate::gamecpp::player_name(to_player as P, sim_world));
@@ -875,7 +868,7 @@ pub fn msg_chat_text(text: ChatText, unless_empty: bool) {
 /// Play a loaded notice sound.
 pub fn msg_sound(cue: MessageSound) {
     let sound = crate::gamecpp::gameops_direct::sound_object_get(message_sound_id(cue) as u32);
-    if sound != 0 {
+    if !sound.is_null() {
         md::sound_play(sound);
     }
 }

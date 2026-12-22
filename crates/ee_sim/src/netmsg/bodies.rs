@@ -5,6 +5,7 @@
 //! Simulation code (RUST_PLAN 2.1): the original's world calls in its order, its reads where it read them; the
 //! conversions the C++ made (`(long)` of a float, a member's type) are made as it made them.
 
+use crate::ids::UnitClassHandle;
 use crate::netmsg::decisions::DecisionKind;
 use crate::netmsg::execute::ffi as decide;
 use crate::netmsg::records::{record_member, EE_NETMSG_RECORD_FIELD_NONE};
@@ -56,11 +57,11 @@ pub enum UnitCommand {
         y: i64,
     },
     Pack {
-        class: u64,
+        class: Option<UnitClassHandle>,
         player_id: i64,
     },
     Unpack {
-        class: u64,
+        class: Option<UnitClassHandle>,
         player_id: i64,
         owner: u64,
     },
@@ -930,7 +931,7 @@ impl SelectedOrders {
                         continue;
                     }
                     let class = v.packed_class(u);
-                    if class == 0 {
+                    if class.is_none() {
                         continue;
                     }
                     let request = Replacement { unit: u, player: id, class };
@@ -1716,7 +1717,7 @@ pub trait Simulation {
     fn max_hp(&mut self, handle: u64) -> i32;
     fn disband_source(&mut self, player: u64, handle: u64) -> Option<DisbandSource>;
     fn packed(&mut self, handle: u64) -> bool;
-    fn packed_class(&mut self, handle: u64) -> u64;
+    fn packed_class(&mut self, handle: u64) -> Option<UnitClassHandle>;
     fn flight_time(&mut self, handle: u64) -> i32;
     fn death_spawn(&mut self, handle: u64) -> bool;
     fn complex(&mut self, handle: u64) -> u64;
@@ -1816,12 +1817,11 @@ impl Simulation for View<'_> {
     fn packed(&mut self, handle: u64) -> bool {
         self.0.units().get_by_handle(handle).is_some_and(|u| u.complex.mIsPacked)
     }
-    fn packed_class(&mut self, handle: u64) -> u64 {
+    fn packed_class(&mut self, handle: u64) -> Option<UnitClassHandle> {
         self.0
             .units()
             .get_by_handle(handle)
             .and_then(|u| Some(self.0.class(self.0.class(u.unit.mUnitClass?)?.links.mPackedClass?)?.as_handle()))
-            .unwrap_or_default()
     }
     fn flight_time(&mut self, handle: u64) -> i32 {
         self.0.units().get_by_handle(handle).map_or(0, |u| u.complex.mFlightTime)
@@ -2017,8 +2017,8 @@ mod tests {
         fn packed(&mut self, _handle: u64) -> bool {
             self.answer(Question::Unit(UnitField::IsPacked)) != 0
         }
-        fn packed_class(&mut self, _handle: u64) -> u64 {
-            self.answer(Question::Unit(UnitField::PackedClass)) as u64
+        fn packed_class(&mut self, _handle: u64) -> Option<UnitClassHandle> {
+            UnitClassHandle::from_u64(self.answer(Question::Unit(UnitField::PackedClass)) as u64)
         }
         fn flight_time(&mut self, _handle: u64) -> i32 {
             self.answer(Question::Unit(UnitField::FlightTime)) as i32
@@ -2043,7 +2043,7 @@ mod tests {
         }
         fn can_unpack(&mut self, player: u64, request: &Replacement, map: PlacementMap) -> bool {
             assert!(matches!(map, PlacementMap::Published));
-            assert_eq!((player, request.unit, request.class), (0x50, 0x11, 0x33));
+            assert_eq!((player, request.unit, request.class), (0x50, 0x11, Some(UnitClassHandle::fixture(0x33))));
             self.answer(Question::CanPlace) != 0
         }
         fn observer(&mut self, _handle: u64) -> bool {
@@ -2470,8 +2470,8 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let (h, from) = market(300, 100);
         let to = h.simulation_owner().update(|world| {
-            let p = Box::new(crate::world::Player::new());
-            let handle = p.as_handle();
+            let mut p = Box::new(crate::world::Player::new());
+            let handle = world.name_player(&mut p);
             world.set_player(crate::ids::PlayerId::new(1).unwrap(), p);
             handle
         });
@@ -2526,7 +2526,7 @@ mod tests {
             player.rts.mSlot = 3;
             player.saved.mResourceCaps[2] = food;
             player.saved.mResourceCaps[5] = gold;
-            let sender = player.as_handle();
+            let sender = world.name_player(&mut player);
             assert!(world.set_player(crate::ids::PlayerId::new(2).unwrap(), player).is_none());
             sender
         });
@@ -2803,7 +2803,7 @@ mod tests {
         let players = [0, 1, 2, 3].map(|slot| {
             let mut p = Box::new(Player::new());
             p.rts.mPlayerID = slot;
-            header.rts.mPlayers[slot as usize] = std::ptr::from_mut(p.as_mut()).addr();
+            header.rts.mPlayers[slot as usize] = world.name_player(&mut p) as usize;
             world.register_unplaced_player(p)
         });
         h.answers.push((Question::Current, players[1] as i64));
@@ -2954,11 +2954,13 @@ mod tests {
             world.unit_classes_mut().insert(id, class);
             let mut airport = Box::new(crate::world::Unit::new(true));
             airport.unit.mUnitClass = Some(id);
+            world.units_mut().name(&mut airport);
             crate::units::goals::grow_unit_goal_queues(&mut airport, 2);
             let mut empty = Box::new(crate::world::Unit::new(true));
             empty.unit.mUnitClass = Some(id);
+            world.units_mut().name(&mut empty);
             crate::units::goals::grow_unit_goal_queues(&mut empty, 2);
-            airport.owned_goal_queue_mut(1).unwrap().goals.push(11);
+            airport.owned_goal_queue_mut(1).unwrap().goals.push(Some(crate::ids::GoalId::fixture(11)));
             let (a, first) = world.units_mut().insert(airport, false);
             let (b, second) = world.units_mut().insert(empty, false);
             let (_, third) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
@@ -3033,10 +3035,16 @@ mod tests {
         let mut h = h.on(Question::Unit(UnitField::IsPacked), 1);
         let mut unpack = record(t::PACK_UNPACK, &[(1, &[0])]);
         run(&mut h, t::PACK_UNPACK, &mut unpack, &[], sim_world);
-        assert_eq!(h.commands, [(0x11, UnitCommand::Pack { class: 0x33, player_id: 7 })]);
+        assert_eq!(
+            h.commands,
+            [(0x11, UnitCommand::Pack { class: Some(UnitClassHandle::fixture(0x33)), player_id: 7 })]
+        );
         let mut h = h.on(Question::CanPlace, 1);
         run(&mut h, t::PACK_UNPACK, &mut unpack, &[], sim_world);
-        assert_eq!(h.commands[1], (0x11, UnitCommand::Unpack { class: 0x33, player_id: 7, owner: 0x50 }));
+        assert_eq!(
+            h.commands[1],
+            (0x11, UnitCommand::Unpack { class: Some(UnitClassHandle::fixture(0x33)), player_id: 7, owner: 0x50 })
+        );
     }
 
     #[test]

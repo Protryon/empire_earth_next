@@ -220,3 +220,44 @@ timberjobs - econ@27006e662e resource@27006e662e +
 exitwatch - units@27006e662e +
 exitpost - units@27006e662e +
 exitpair exitpost +
+handwatch - main@27006e662e +
+handlane handwatch +
+slotclear handwatch units@27006e662e +
+exitloss handwatch units@27006e662e +
+homeward handwatch units@27006e662e +
+roadwatch handwatch units@27006e662e +
+splitlog handwatch econ@27006e662e +
+evacbirth - units@27006e662e +
+evaclook handwatch units@27006e662e +evacbirth
+splitwood - econ@27006e662e +splitlog
+evacchain evaclook +
+shelterjobs evacbirth +evacchain
+exitodds evacchain +
+hireodds shelterjobs +exitodds
+exitcore evacchain +
+corehire shelterjobs +exitcore
+openexit exitcore +
+exitsolo exitcore +
+spareplots splitwood build@27006e662e +clearplots +
+baseplots - econ@27006e662e build@27006e662e +clearplots +spareplots
+guardwatch - units@27006e662e +bankwatch
+lineguard - units@27006e662e +
+syncguard lineguard +
+firewatch - econ@27006e662e +
+crossfire firewatch +
+staymetal - econ@27006e662e +
+stayonly staymetal +
+homeguard lineguard +
+innerpull - militia@27006e662e +
+inneraway - militia@27006e662e +
+frontwatch roadwatch militia@27006e662e +
+guardwalk frontwatch units@27006e662e +lineguard +homeguard
+safebatch - units@27006e662e +
+batchwatch handwatch units@27006e662e +safebatch
+stepwatch frontwatch +
+stepguard guardwalk +stepwatch
+sidewood - econ@27006e662e +
+sidelog handwatch econ@27006e662e +sidewood
+sidemark sidelog +
+firstwood sidewood resource@27006e662e +
+zonewood sidewood +

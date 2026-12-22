@@ -527,10 +527,26 @@ fn a_splash_with_a_friendly_factor_hits_the_own_units() {
 
 #[test]
 fn direct_and_splash_classes_diverge_only_for_the_special_weapon() {
-    assert_eq!(hit_sources(3, 0, None), (3, 3));
-    assert_eq!(hit_sources(3, 40, None), (40, 40));
-    assert_eq!(hit_sources(3, 0, Some(50)), (50, 3));
-    assert_eq!(hit_sources(3, 40, Some(50)), (50, 40));
+    assert_eq!(
+        hit_sources(Some(UnitClassHandle::fixture(3)), None, None),
+        (Some(UnitClassHandle::fixture(3)), Some(UnitClassHandle::fixture(3)))
+    );
+    assert_eq!(
+        hit_sources(Some(UnitClassHandle::fixture(3)), Some(UnitClassHandle::fixture(40)), None),
+        (Some(UnitClassHandle::fixture(40)), Some(UnitClassHandle::fixture(40)))
+    );
+    assert_eq!(
+        hit_sources(Some(UnitClassHandle::fixture(3)), None, Some(Some(UnitClassHandle::fixture(50)))),
+        (Some(UnitClassHandle::fixture(50)), Some(UnitClassHandle::fixture(3)))
+    );
+    assert_eq!(
+        hit_sources(
+            Some(UnitClassHandle::fixture(3)),
+            Some(UnitClassHandle::fixture(40)),
+            Some(Some(UnitClassHandle::fixture(50)))
+        ),
+        (Some(UnitClassHandle::fixture(50)), Some(UnitClassHandle::fixture(40)))
+    );
 }
 
 #[test]
@@ -559,7 +575,7 @@ fn arena_damage_binds_both_players_and_orders_factor_and_elevation_records() {
         player.rts.mPlayerID = u32::from(n);
         player.saved.mEnemies[2] = 1;
         w.set_player(slot, player);
-        header.rts.mPlayers[slot.index()] = std::ptr::from_ref(w.player(slot).unwrap()).addr();
+        header.rts.mPlayers[slot.index()] = w.player(slot).unwrap().as_handle() as usize;
         let mut u = Box::new(Unit::new(true));
         u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         u.rts.mPlayer = Some(slot);
@@ -577,7 +593,7 @@ fn arena_damage_binds_both_players_and_orders_factor_and_elevation_records() {
     owner.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     owner.complex.mCloaked = 4;
     w.units_mut().get_by_handle_mut(source).unwrap().complex.mOwner = Some(owner_id);
-    let sample = DamageSample::read(&w, class, [source, target], &direct(10.));
+    let sample = DamageSample::read(&w, Some(class), [source, target], &direct(10.));
     let i = sample.input;
     assert_eq!((sample.before, sample.player, i.same_player, i.allied, i.fanatic), (12, 1, 0, 0, 1));
     assert_eq!((i.attack_factor, i.weapon_factor, i.armor), (1., 0.5, 2.5));
@@ -593,17 +609,25 @@ fn arena_damage_binds_both_players_and_orders_factor_and_elevation_records() {
     for record in &records {
         assert_eq!(replay(record), Some(Ok(true)));
     }
-    let empty = DamageSample::read(&w, class, [source, target], &direct(0.));
+    let empty = DamageSample::read(&w, Some(class), [source, target], &direct(0.));
     assert!(empty.factor.is_none() && empty.elevation.is_none());
-    let trample =
-        DamageSample::read(&w, class, [source, target], &EeCombatDamageCall { form: DAMAGE_TRAMPLE, ..direct(10.) });
+    let trample = DamageSample::read(
+        &w,
+        Some(class),
+        [source, target],
+        &EeCombatDamageCall { form: DAMAGE_TRAMPLE, ..direct(10.) },
+    );
     assert!(trample.factor.is_some() && trample.elevation.is_none());
     let mut mover = UnitClass::new();
     mover.fields.mAmmoType = 3;
     mover.fields.mWeapon = 1;
-    assert_eq!(trample_in(&w, source, target, Some(&mover), 10.), (trample.out.hit != 0).then_some(trample.out.amount));
+    let mover = w.unit_classes_mut().insert(ClassId::new(2), mover);
+    assert_eq!(
+        trample_in(&w, source, target, w.unit_classes().by_handle(mover), 10.),
+        (trample.out.hit != 0).then_some(trample.out.amount)
+    );
     w.units_mut().remove(owner_id);
-    let renewed = DamageSample::read(&w, class, [source, target], &direct(10.));
+    let renewed = DamageSample::read(&w, Some(class), [source, target], &direct(10.));
     assert_eq!(renewed.input.fanatic, 0);
 }
 

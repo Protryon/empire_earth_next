@@ -1,8 +1,7 @@
 //! The graphics thread object's own bodies (was EEGraphics.cpp): the frame's start and end under the world lock of
 //! the frame lock mode, the game's graphics messages, the surfaces' restore and the screenshot's file. The object's
 //! members are its record (rts graphics.rs `EeRtsGraphicsFields`, the class folded in LLE/UI round 8); the engine's
-//! bodies are called directly; each other C++ call is a case of EEGraphics.cpp's `EEGraphicsOp`
-//! ([`super::EeGameCpp`]).
+//! bodies are called directly; each other C++ call is a case of EEGraphics.cpp's `EEGraphicsOp`.
 //!
 //! Only a game with a window runs these (the tour, gates.sh): EE-SIM draws nothing.
 

@@ -102,3 +102,24 @@ impl Context<'_> {
         }
     }
 }
+
+#[test]
+fn a_handle_gives_its_words_back_and_nothing_else_does() {
+    let vm = Vm::new((), usize::MAX, 1);
+    let l = vm.context();
+    l.push_handle([7, u64::MAX]);
+    l.new_table();
+    l.push_integer(5);
+    l.set_field(-2, c"__metatable");
+    l.set_metatable(-2);
+    assert_eq!(l.to_handle(-1), Some([7, u64::MAX]));
+    assert_eq!(l.get_metafield(-1, c"__metatable"), LUA_TNUMBER);
+    l.set_top(1);
+    l.reserve_userdata(16);
+    l.new_table();
+    l.push_integer(7);
+    for other in 2..=4 {
+        assert_eq!(l.to_handle(other), None);
+    }
+    assert_eq!(l.get_top(), 4);
+}

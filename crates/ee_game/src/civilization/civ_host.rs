@@ -1,11 +1,10 @@
-//! The civilization builder's host whole (UI lane round 11): every op of the C++ `ee_screenscpp_cb`
-//! (`Civilization Builder/EECivilizationBuilder.cpp`) and of `EECBUIListBox::HostOp` (the list's half,
-//! `EE_SCREENS_CBW_L_*`) in Rust over one-statement C++ shims (`ee_screenscpp_cbh_*`, `ee_screenscpp_cbl_*`), with
-//! the civilization tables' queries read from `ee_sim::tech::civ` directly. `civ_whole_ffi.rs`' host calls
-//! [`op`] with the FFI shims; the tests run it on the recording fake.
+//! The civilization builder's host: the strings, the current player, the sounds, the messages and the saved file
+//! through the screens' calls ([`Cpp`]), with the civilization tables' queries read from `ee_sim::tech::civ` directly.
+//! `civ_whole_ffi.rs` adds the screen stack to it; the tests run it on the recording fake.
 
 use ee_sim::tech::capture_rec::CivilizationFiles;
 use ee_sim::tech::civ;
+use ee_sim::tech::civ_file::Civilization;
 
 use crate::civilization::civ_load::load_civilization;
 use crate::civilization::civ_whole::*;
@@ -13,296 +12,279 @@ use crate::ui_host::game_cpp::{Cpp, EeScreensShimOut, EeScreensShimText};
 
 /// One builder operation reads a single snapshot, initialized on the first
 /// database query. A subsequent operation observes any intervening reload.
-#[derive(Default)]
-pub(crate) struct Host {
-    pub(super) owner: Option<&'static crate::sim_world::WorldCell>,
+pub(crate) struct Host<C> {
+    io: C,
+    owner: Option<&'static crate::sim_world::WorldCell>,
     files: std::cell::OnceCell<CivilizationFiles>,
 }
 
-impl Host {
-    pub(super) fn catalog(world: &ee_sim::World) -> Self {
-        Self { owner: None, files: std::cell::OnceCell::from(CivilizationFiles::from_world(world)) }
+impl<C: Cpp> Host<C> {
+    pub(crate) fn new(io: C, owner: Option<&'static crate::sim_world::WorldCell>) -> Self {
+        Self { io, owner, files: std::cell::OnceCell::new() }
     }
+
+    /// A host whose tables are the world's as they are now.
+    #[cfg(not(test))]
+    pub(super) fn catalog(io: C, world: &ee_sim::World) -> Self {
+        Self { io, owner: None, files: std::cell::OnceCell::from(CivilizationFiles::from_world(world)) }
+    }
+    #[cfg(not(test))]
     pub(super) fn catalog_tables(&self) -> &civ::CivTables {
         self.files.get().expect("choice catalog").tables()
     }
-    pub(crate) fn for_owner(owner: &'static crate::sim_world::WorldCell) -> Self {
-        Self { owner: Some(owner), files: std::cell::OnceCell::new() }
-    }
 
-    /// A builder event can outlive the UI that posted it.
-    #[cfg(not(test))]
-    pub(super) fn for_event(world: &ee_sim::World) -> Option<Self> {
-        let manager = crate::ui_runtime::ui_objects::manager()?;
-        std::sync::Arc::ptr_eq(&manager.session, &world.shared).then(|| Self::for_owner(manager.owner))
-    }
-
-    pub(super) fn files(&self, world: &ee_sim::World) -> &CivilizationFiles {
+    fn files(&self, world: &ee_sim::World) -> &CivilizationFiles {
         self.files.get_or_init(|| CivilizationFiles::from_world(world))
     }
-    pub(super) fn tables(&self, world: &ee_sim::World) -> &civ::CivTables {
+    fn tables(&self, world: &ee_sim::World) -> &civ::CivTables {
         self.files(world).tables()
+    }
+
+    /// A call's text into a fresh buffer.
+    fn read(&mut self, call: impl FnOnce(&mut C, EeScreensShimOut)) -> Vec<u8> {
+        let mut out = Vec::new();
+        call(&mut self.io, EeScreensShimOut::of(&mut out));
+        out
+    }
+    /// The builder's string (`kScratchCBString`): the last string looked up, formatted or loaded.
+    fn builder_string(&mut self) -> Vec<u8> {
+        self.read(|io, out| io.cbh_string_out(out))
     }
 }
 
 use ee_base::ustring::until_nul as c_str;
 
-/// The main game form's civilization builder button (0) or the large builder alert (else) (`EECBMainButton`).
-fn main_button(which: i64) -> u32 {
+/// A text for a call that takes a C string.
+fn shim(text: &[u8]) -> EeScreensShimText<'_> {
+    EeScreensShimText::of(c_str(text))
+}
+
+fn main_control(control: MainControl) -> u32 {
     use crate::iced_ui::hud::{CTL_CIV_BUILDER, CTL_LARGE_CIV_BUILDER_ALERT};
-    if which == 0 {
-        CTL_CIV_BUILDER
-    } else {
-        CTL_LARGE_CIV_BUILDER_ALERT
+    match control {
+        MainControl::BuilderButton => CTL_CIV_BUILDER,
+        MainControl::LargeAlert => CTL_LARGE_CIV_BUILDER_ALERT,
     }
 }
 
-/// The op `op` (`EE_SCREENS_CBW_*`) on `p` with `a`, `b`, `cc` and `text`; its texts and values in `out`.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn op<C: Cpp + ?Sized>(
-    c: &mut C,
-    host: &Host,
-    op: u32,
-    p: usize,
-    a: i64,
-    b: i64,
-    cc: i64,
-    text: &[u8],
-    out: &mut EeScreensCbOut,
-    sim_world: &mut ee_sim::World,
-) -> i64 {
-    let t = EeScreensShimText::of(c_str(text));
-    match op {
-        EE_SCREENS_CBW_CLOSE_FORM => c.cbh_close_form() as i64,
-        EE_SCREENS_CBW_STRING => {
-            let result = c.cbh_string_load(a as u32);
-            c.cbh_string_out(EeScreensShimOut::of(&mut out.text));
-            result as i64
+impl<C: Cpp> CivCatalog for Host<C> {
+    fn string(&mut self, id: i32) -> LangString {
+        let error = self.io.cbh_string_load(id as u32);
+        LangString { error, text: self.builder_string() }
+    }
+    fn percent(&mut self, value: f32) -> Vec<u8> {
+        self.io.cbh_format_percent();
+        self.io.cbh_print_float(value);
+        self.builder_string()
+    }
+    fn level(&mut self, upgrade: u32, sim_world: &ee_sim::World) -> Option<LevelValues> {
+        let level = self.tables(sim_world).category_level(upgrade >> 16, upgrade & 0xffff)?;
+        Some(LevelValues { value: level.mValue, bonus: level.mBonus })
+    }
+    fn extra_cost(&mut self, upgrade: u32, sim_world: &ee_sim::World) -> i32 {
+        self.tables(sim_world).extra_cost(upgrade)
+    }
+    fn base_cost(&mut self, upgrade: u32, sim_world: &ee_sim::World) -> i32 {
+        ee_sim::tech::civilization::ee_tech_civ_base_cost(self.tables(sim_world), upgrade)
+    }
+    fn category_name_id(&mut self, category: u32, sim_world: &ee_sim::World) -> Option<i32> {
+        self.tables(sim_world).category(category).map(|category| category.mNameID)
+    }
+    fn level_name_id(&mut self, level: u32, sim_world: &ee_sim::World) -> i32 {
+        civ::level_name_id(self.files(sim_world).rules(), level)
+    }
+    fn upgrades(&mut self, sim_world: &ee_sim::World) -> Vec<u32> {
+        self.tables(sim_world).upgrades()
+    }
+    fn purchased_upgrades(&mut self, civ: usize, sim_world: &ee_sim::World) -> Vec<u32> {
+        let count = self.io.cbh_civ_purchased_count(civ, sim_world);
+        (0..count).map(|i| self.io.cbh_civ_purchased(civ, i, sim_world)).collect()
+    }
+}
+
+impl<C: Cpp> CivGame for Host<C> {
+    fn reserved_name_message(&mut self, file: &[u8], sim_world: &ee_sim::World) -> Option<Vec<u8>> {
+        let name = c_str(file);
+        let reserved = self.tables(sim_world).civilizations.iter().any(|entry| {
+            let file: Vec<u8> = entry.mFileName.iter().take_while(|&&b| b != 0).map(|&b| b as u8).collect();
+            file.eq_ignore_ascii_case(name)
+        });
+        reserved.then(|| {
+            self.io.cbh_format_reserved();
+            self.io.cbh_print_text(EeScreensShimText::of(name));
+            self.builder_string()
+        })
+    }
+    fn upgrade_key(&mut self, upgrade: u32, sim_world: &ee_sim::World) -> Option<Vec<u8>> {
+        self.tables(sim_world).upgrade_key(self.files(sim_world).rules(), upgrade)
+    }
+    fn quote(&mut self, text: &[u8]) -> Vec<u8> {
+        self.read(|io, out| io.cbh_quote(EeScreensShimText::of(text), out))
+    }
+
+    fn available_points(&mut self, civ: usize, sim_world: &ee_sim::World) -> i32 {
+        self.io.cbh_civ_available(civ, sim_world)
+    }
+    fn max_points(&mut self, civ: usize, sim_world: &ee_sim::World) -> i32 {
+        self.io.cbh_civ_max(civ, sim_world)
+    }
+    fn is_unchanged(&mut self, civ: usize, sim_world: &ee_sim::World) -> bool {
+        self.io.cbh_civ_unchanged(civ, sim_world) != 0
+    }
+    fn civilization_name(&mut self, civ: usize, sim_world: &ee_sim::World) -> Vec<u8> {
+        self.read(|io, out| io.cbh_civ_name(civ, out, sim_world))
+    }
+    fn request_upgrades(&mut self, player: u8, name: &[u8], upgrades: &[u32], sim_world: &mut ee_sim::World) {
+        let upgrades: Vec<u8> = upgrades.iter().flat_map(|u| u.to_le_bytes()).collect();
+        let message = self.io.cbh_request_new(player, shim(name), EeScreensShimText::of(&upgrades));
+        if self.io.cbh_multiplayer() {
+            self.io.cbh_send_server(message);
+        } else {
+            let owner = self.owner.expect("local civilization purchase session");
+            self.io.civ_request_execute(message, sim_world, owner);
+            self.io.cbh_message_release(message);
         }
-        EE_SCREENS_CBW_PERCENT => {
-            c.cbh_format_percent();
-            c.cbh_print_float(f32::from_bits(a as u32));
-            c.cbh_string_out(EeScreensShimOut::of(&mut out.text));
-            0
+    }
+
+    fn is_multiplayer(&mut self) -> bool {
+        self.io.cbh_multiplayer()
+    }
+    fn game_result(&mut self, sim_world: &ee_sim::World) -> i32 {
+        self.io.cbh_game_result(sim_world)
+    }
+    fn pause(&mut self) -> i32 {
+        self.io.cbh_pause()
+    }
+    fn unpause(&mut self) {
+        self.io.cbh_unpause();
+    }
+    fn player_civilization(&mut self, sim_world: &ee_sim::World) -> Option<usize> {
+        let player = self.io.cbh_current_player(sim_world);
+        (player != 0).then(|| self.io.cbh_player_civ(player))
+    }
+    fn player_id(&mut self, sim_world: &ee_sim::World) -> u8 {
+        self.io.cbh_player_id(sim_world)
+    }
+    fn civilization_chosen(&mut self, sim_world: &ee_sim::World) -> bool {
+        self.io.cbh_civ_chosen(sim_world)
+    }
+    fn civilization_locked(&mut self, sim_world: &ee_sim::World) -> bool {
+        self.io.cbh_civ_locked(sim_world)
+    }
+    fn set_civilization_chosen(&mut self, sim_world: &mut ee_sim::World) {
+        self.io.cbh_set_civ_chosen(true, sim_world);
+    }
+    fn set_civilization_locked(&mut self, sim_world: &mut ee_sim::World) {
+        self.io.cbh_set_civ_locked(true, sim_world);
+    }
+    fn can_buy_civilization(&mut self, sim_world: &ee_sim::World) -> bool {
+        self.io.cbh_can_buy(sim_world)
+    }
+    fn campaign_name(&mut self, sim_world: &ee_sim::World) -> Option<Vec<u8>> {
+        self.io.cbh_string_clear();
+        self.io.cbh_campaign_name(sim_world).then(|| self.builder_string())
+    }
+    fn allows_custom_civilizations(&mut self, sim_world: &ee_sim::World) -> bool {
+        self.io.cbh_custom_civs(sim_world)
+    }
+
+    fn load_sound(&mut self, sound: BuilderSound) -> u32 {
+        let name: &[u8] = match sound {
+            BuilderSound::Moved => b"sounds\\button1.wav",
+            BuilderSound::Refused => b"sounds\\button2.wav",
+        };
+        self.io.cbh_sound_load(EeScreensShimText::of(name))
+    }
+    fn unload_sound(&mut self, sound: u32) {
+        self.io.cbh_sound_unload(sound);
+    }
+    fn play_sound(&mut self, sound: u32) {
+        self.io.cbh_sound_play(sound);
+    }
+    fn message(&mut self, text: &[u8]) {
+        self.io.cbh_message(shim(text));
+    }
+    fn ask(&mut self, text: &[u8], question: CivQuestion, form: i64) {
+        self.io.cbh_question(shim(text), form as usize, question.code());
+    }
+
+    fn set_main_form_blinking(&mut self, blinking: bool) {
+        self.io.cbh_set_blink_flag(blinking);
+    }
+    fn has_main_form(&mut self) -> bool {
+        self.io.sci_main_form() != 0
+    }
+    fn set_main_control_blinking(&mut self, control: MainControl, blinking: bool) {
+        self.io.hud_blink(main_control(control), blinking);
+    }
+    fn set_main_control_shown(&mut self, control: MainControl, shown: bool) {
+        self.io.hud_visible(main_control(control), shown);
+    }
+
+    fn set_file_directory(&mut self, directory: &[u8]) {
+        self.io.cbh_f_volume();
+        self.io.cbh_f_directory(shim(directory));
+    }
+    fn set_file_name(&mut self, name: &[u8]) {
+        self.io.cbh_f_name(shim(name));
+    }
+    fn file_name(&mut self) -> Vec<u8> {
+        self.read(|io, out| io.cbh_f_file(out))
+    }
+    fn open_file(&mut self, access: FileAccess) -> i32 {
+        match access {
+            FileAccess::Read => self.io.cbh_f_open_read(),
+            FileAccess::Write => self.io.cbh_f_open_write(),
         }
-        EE_SCREENS_CBW_RESERVED => {
-            let name = c_str(text);
-            let reserved = host.tables(sim_world).civilizations.iter().any(|entry| {
-                let file: Vec<u8> = entry.mFileName.iter().take_while(|&&b| b != 0).map(|&b| b as u8).collect();
-                file.eq_ignore_ascii_case(name)
-            });
-            if !reserved {
-                return 0;
-            }
-            c.cbh_format_reserved();
-            c.cbh_print_text(t);
-            c.cbh_string_out(EeScreensShimOut::of(&mut out.text));
-            1
-        }
-        EE_SCREENS_CBW_LOOKUP_LEVEL => {
-            let upgrade = a as u32;
-            let level = host.tables(sim_world).category_level(upgrade >> 16, upgrade & 0xffff);
-            let (value, bonus) = level.as_ref().map_or((0.0f32, 0.0f32), |l| (l.mValue, l.mBonus));
-            out.values.push(value.to_bits() as i64);
-            out.values.push(bonus.to_bits() as i64);
-            level.is_some() as i64
-        }
-        EE_SCREENS_CBW_EXTRA_COST | EE_SCREENS_CBW_C_EXTRA_COST => host.tables(sim_world).extra_cost(a as u32) as i64,
-        EE_SCREENS_CBW_CATEGORY_NAME_ID => {
-            let id = host.tables(sim_world).category(a as u32).map(|category| category.mNameID);
-            out.values.push(id.unwrap_or(0) as i64);
-            id.is_some() as i64
-        }
-        EE_SCREENS_CBW_LEVEL_NAME_ID => civ::level_name_id(host.files(sim_world).rules(), a as u32) as i64,
-        EE_SCREENS_CBW_IS_POWER_LEVEL => civ::is_power_level(host.files(sim_world).rules(), a as u32) as i64,
-        EE_SCREENS_CBW_ALL_UPGRADES => {
-            let upgrades = host.tables(sim_world).upgrades();
-            out.values.extend(upgrades.into_iter().map(|u| u as i64));
-            0
-        }
-        EE_SCREENS_CBW_UPGRADE_KEY => {
-            let key = host.tables(sim_world).upgrade_key(host.files(sim_world).rules(), a as u32);
-            out.text.extend_from_slice(key.as_deref().unwrap_or_default());
-            key.is_some() as i64
-        }
-        EE_SCREENS_CBW_QUOTE => {
-            c.cbh_quote(EeScreensShimText::of(text), EeScreensShimOut::of(&mut out.text));
-            0
-        }
-        // the civilization's cost members (ee/EECivilization.h: the manager's tables, its purchased upgrades)
-        EE_SCREENS_CBW_C_BASE_COST => {
-            ee_sim::tech::civilization::ee_tech_civ_base_cost(host.tables(sim_world), a as u32) as i32 as i64
-        }
-        EE_SCREENS_CBW_C_COMPUTE => (a as i32).wrapping_add((b as i32).wrapping_mul(cc as i32)) as i64,
-        EE_SCREENS_CBW_C_COUNT => {
-            let list: Vec<u32> =
-                (0..c.cbh_civ_purchased_count(p, sim_world)).map(|i| c.cbh_civ_purchased(p, i, sim_world)).collect();
-            civ::ee_tech_civ_count_in_category(a as u32, &list) as i64
-        }
-        EE_SCREENS_CBW_C_AVAILABLE => c.cbh_civ_available(p, sim_world) as i64,
-        EE_SCREENS_CBW_C_UNCHANGED => c.cbh_civ_unchanged(p, sim_world) as i64,
-        EE_SCREENS_CBW_C_MAX => c.cbh_civ_max(p, sim_world) as i64,
-        EE_SCREENS_CBW_C_PURCHASED => {
-            let count = c.cbh_civ_purchased_count(p, sim_world);
-            for i in 0..count {
-                let upgrade = c.cbh_civ_purchased(p, i, sim_world);
-                out.values.push(upgrade as i64);
-            }
-            0
-        }
-        EE_SCREENS_CBW_C_NAME => {
-            c.cbh_civ_name(p, EeScreensShimOut::of(&mut out.text), sim_world);
-            0
-        }
-        // the name's bytes, then the upgrades (little-endian u32s)
-        EE_SCREENS_CBW_REQUEST => {
-            let split = (b as usize).min(text.len());
-            let name = c_str(&text[..split]);
-            let upgrades = &text[split..split + (text.len() - split) / 4 * 4];
-            let message = c.cbh_request_new(a as u8, EeScreensShimText::of(name), EeScreensShimText::of(upgrades));
-            if c.cbh_multiplayer() {
-                c.cbh_send_server(message);
-            } else {
-                c.civ_request_execute(message, sim_world, host.owner.expect("local civilization purchase session"));
-                c.cbh_message_release(message);
-            }
-            0
-        }
-        EE_SCREENS_CBW_MULTIPLAYER => c.cbh_multiplayer() as i64,
-        EE_SCREENS_CBW_GAME_RESULT => c.cbh_game_result(sim_world) as i64,
-        EE_SCREENS_CBW_PAUSE => c.cbh_pause() as i64,
-        EE_SCREENS_CBW_UNPAUSE => c.cbh_unpause() as i64,
-        EE_SCREENS_CBW_PLAYER_CIV => {
-            let player = c.cbh_current_player(sim_world);
-            if player == 0 {
-                0
-            } else {
-                c.cbh_player_civ(player) as i64
-            }
-        }
-        EE_SCREENS_CBW_PLAYER_ID => c.cbh_player_id(sim_world) as i64,
-        EE_SCREENS_CBW_PLAYER_FLAG => {
-            if a == 0 {
-                c.cbh_civ_chosen(sim_world) as i64
-            } else {
-                c.cbh_civ_locked(sim_world) as i64
-            }
-        }
-        EE_SCREENS_CBW_SET_PLAYER_FLAG => {
-            if a == 0 {
-                c.cbh_set_civ_chosen(b != 0, sim_world);
-            } else {
-                c.cbh_set_civ_locked(b != 0, sim_world);
-            }
-            0
-        }
-        EE_SCREENS_CBW_CAN_BUY => c.cbh_can_buy(sim_world) as i64,
-        EE_SCREENS_CBW_CAMPAIGN_NAME => {
-            c.cbh_string_clear();
-            let found = c.cbh_campaign_name(sim_world);
-            if found {
-                c.cbh_string_out(EeScreensShimOut::of(&mut out.text));
-            }
-            found as i64
-        }
-        EE_SCREENS_CBW_CUSTOM_CIVS => c.cbh_custom_civs(sim_world) as i64,
-        EE_SCREENS_CBW_SOUND_LOAD => {
-            let name: &[u8] = if a != 0 { b"sounds\\button2.wav" } else { b"sounds\\button1.wav" };
-            c.cbh_sound_load(EeScreensShimText::of(name)) as i64
-        }
-        EE_SCREENS_CBW_SOUND_UNLOAD => {
-            c.cbh_sound_unload(a as u32);
-            0
-        }
-        EE_SCREENS_CBW_SOUND_PLAY => {
-            c.cbh_sound_play(a as u32);
-            0
-        }
-        EE_SCREENS_CBW_MESSAGE => {
-            c.cbh_message(t);
-            0
-        }
-        EE_SCREENS_CBW_QUESTION => {
-            let answer = match a {
-                EE_SCREENS_CBW_ANSWER_WRITE => 0,
-                EE_SCREENS_CBW_ANSWER_DELETE => 1,
-                _ => 2,
-            };
-            c.cbh_question(t, p, answer);
-            0
-        }
-        EE_SCREENS_CBW_BLINK_FLAG => {
-            c.cbh_set_blink_flag(a != 0);
-            0
-        }
-        EE_SCREENS_CBW_MAIN_BUTTON => (c.sci_main_form() != 0) as i64,
-        EE_SCREENS_CBW_MAIN_BLINK => {
-            c.hud_blink(main_button(a), b != 0);
-            0
-        }
-        EE_SCREENS_CBW_MAIN_DISPLAY => {
-            c.hud_visible(main_button(a), b != 0);
-            0
-        }
-        EE_SCREENS_CBW_F_DIRECTORY => {
-            c.cbh_f_volume();
-            c.cbh_f_directory(t);
-            0
-        }
-        EE_SCREENS_CBW_F_NAME => {
-            c.cbh_f_name(t);
-            0
-        }
-        EE_SCREENS_CBW_F_OPEN => {
-            if a != 0 {
-                c.cbh_f_open_write() as i64
-            } else {
-                c.cbh_f_open_read() as i64
+    }
+    fn close_file(&mut self) -> i32 {
+        self.io.cbh_f_close()
+    }
+    fn delete_file(&mut self) {
+        self.io.cbh_f_delete();
+    }
+    fn create_file(&mut self) -> i32 {
+        self.io.cbh_f_create()
+    }
+    fn write_file(&mut self, bytes: &[u8]) -> i32 {
+        self.io.cbh_f_write(EeScreensShimText::of(bytes))
+    }
+    fn startup_directory(&mut self) -> Vec<u8> {
+        self.read(|io, out| io.cbh_startup_directory(out))
+    }
+    fn reload_players(&mut self, file: &[u8], sim_world: &mut ee_sim::World) {
+        let c = &mut self.io;
+        c.cbh_players_clear();
+        let mut found = false;
+        let players = c.cbh_num_players(sim_world);
+        for i in 1..players {
+            if c.cbh_player_civ_file_is(i, shim(file), sim_world) {
+                c.cbh_players_push(i);
+                found = true;
             }
         }
-        EE_SCREENS_CBW_F_CLOSE => c.cbh_f_close() as i64,
-        EE_SCREENS_CBW_F_DELETE => c.cbh_f_delete() as i64,
-        EE_SCREENS_CBW_F_CREATE => c.cbh_f_create() as i64,
-        EE_SCREENS_CBW_F_WRITE => c.cbh_f_write(EeScreensShimText::of(text)) as i64,
-        EE_SCREENS_CBW_F_FILE => {
-            c.cbh_f_file(EeScreensShimOut::of(&mut out.text));
-            0
+        if found {
+            let action = c.cbh_reset_players_new();
+            c.cbh_post_action(action, sim_world);
+            c.cbh_action_release(action, sim_world);
         }
-        EE_SCREENS_CBW_STARTUP_DIRECTORY => {
-            c.cbh_startup_directory(EeScreensShimOut::of(&mut out.text));
-            0
+    }
+    // the game's file, else (into the same name and upgrades) the user's
+    fn load_civilization_file(&mut self, name: &[u8], sim_world: &ee_sim::World) -> Result<Civilization, i32> {
+        self.io.cbh_string_clear();
+        let mut upgrades = Vec::new();
+        let out_name = self.io.cbh_string_at();
+        let files = self.files.get_or_init(|| CivilizationFiles::from_world(sim_world));
+        let mut result = load_civilization(&mut self.io, files, name, false, out_name, &mut upgrades);
+        if result != 0 {
+            result = load_civilization(&mut self.io, files, name, true, out_name, &mut upgrades);
         }
-        EE_SCREENS_CBW_RELOAD_PLAYERS => {
-            c.cbh_players_clear();
-            let mut count = 0i64;
-            let players = c.cbh_num_players(sim_world);
-            for i in 1..players {
-                if c.cbh_player_civ_file_is(i, t, sim_world) {
-                    c.cbh_players_push(i);
-                    count += 1;
-                }
-            }
-            if count > 0 {
-                let action = c.cbh_reset_players_new();
-                c.cbh_post_action(action, sim_world);
-                c.cbh_action_release(action, sim_world);
-            }
-            count
+        let name = self.builder_string();
+        if result == 0 {
+            Ok(Civilization { name, upgrades })
+        } else {
+            Err(result)
         }
-        // the game's file, else (into the same name and upgrades) the user's
-        EE_SCREENS_CBW_LOAD_CIVILIZATION => {
-            c.cbh_string_clear();
-            let mut upgrades = Vec::new();
-            let name = c.cbh_string_at();
-            let mut result = load_civilization(c, host.files(sim_world), text, false, name, &mut upgrades);
-            if result != 0 {
-                result = load_civilization(c, host.files(sim_world), text, true, name, &mut upgrades);
-            }
-            c.cbh_string_out(EeScreensShimOut::of(&mut out.text));
-            out.values.extend(upgrades.iter().map(|&u| u as i64));
-            result as i64
-        }
-        _ => 0,
     }
 }
 
@@ -311,40 +293,27 @@ mod tests {
     use super::*;
     use crate::ui_host::game_cpp::Fake;
 
-    #[allow(clippy::too_many_arguments)]
-    fn run(
-        fake: &mut Fake,
-        op_: u32,
-        p: usize,
-        a: i64,
-        b: i64,
-        cc: i64,
-        text: &[u8],
-        sim_world: &mut ee_sim::World,
-    ) -> (i64, EeScreensCbOut) {
-        let mut out = EeScreensCbOut::default();
-        let r = op(fake, &Host::for_owner(crate::sim_world::cell()), op_, p, a, b, cc, text, &mut out, sim_world);
-        (r, out)
+    fn host(fake: Fake) -> Host<Fake> {
+        Host::new(fake, Some(crate::sim_world::cell()))
     }
 
     #[test]
-    fn the_request_splits_the_name_and_the_upgrades_and_runs_it_alone() {
+    fn the_request_takes_the_name_and_the_upgrades_and_runs_it_alone() {
         let sim_world = &mut ee_sim::World::new();
         let mut fake = Fake::default();
         fake.answer("cbh_request_new", &[77]);
-        let mut text = b"Rome".to_vec();
-        text.extend_from_slice(&0x0002_0003u32.to_le_bytes());
-        text.extend_from_slice(&5u32.to_le_bytes());
-        run(&mut fake, EE_SCREENS_CBW_REQUEST, 0, 2, 4, 0, &text, sim_world);
+        let mut h = host(fake);
+        h.request_upgrades(2, b"Rome", &[0x0002_0003, 5], sim_world);
         assert_eq!(
-            fake.calls(),
+            h.io.calls(),
             "cbh_request_new(2, \"Rome\", \"\\u{3}\\0\\u{2}\\0\\u{5}\\0\\0\\0\")\n\
              cbh_multiplayer()\nciv_request_execute(77)\ncbh_message_release(77)"
         );
         let mut fake = Fake::default();
         fake.answer("cbh_request_new", &[77]).answer("cbh_multiplayer", &[1]);
-        run(&mut fake, EE_SCREENS_CBW_REQUEST, 0, 2, 4, 0, b"Rome", sim_world);
-        assert!(fake.calls().ends_with("cbh_multiplayer()\ncbh_send_server(77)"));
+        let mut h = host(fake);
+        h.request_upgrades(2, b"Rome", &[], sim_world);
+        assert!(h.io.calls().ends_with("cbh_multiplayer()\ncbh_send_server(77)"));
     }
 
     #[test]
@@ -353,25 +322,31 @@ mod tests {
         let mut fake = Fake::default();
         fake.answer("cbh_num_players", &[4]).answer("cbh_player_civ_file_is", &[1, 0, 1]);
         fake.answer("cbh_reset_players_new", &[50]);
-        let (r, _) = run(&mut fake, EE_SCREENS_CBW_RELOAD_PLAYERS, 0, 0, 0, 0, b"a.civ\0junk", sim_world);
-        assert_eq!(r, 2);
+        let mut h = host(fake);
+        h.reload_players(b"a.civ\0junk", sim_world);
         assert_eq!(
-            fake.calls(),
+            h.io.calls(),
             "cbh_players_clear()\ncbh_num_players()\ncbh_player_civ_file_is(1, \"a.civ\")\ncbh_players_push(1)\n\
              cbh_player_civ_file_is(2, \"a.civ\")\ncbh_player_civ_file_is(3, \"a.civ\")\ncbh_players_push(3)\n\
              cbh_reset_players_new()\ncbh_post_action(50)\ncbh_action_release(50)"
         );
+        // nobody plays it: no action
+        let mut fake = Fake::default();
+        fake.answer("cbh_num_players", &[2]);
+        let mut h = host(fake);
+        h.reload_players(b"a.civ", sim_world);
+        assert!(h.io.calls().ends_with("cbh_player_civ_file_is(1, \"a.civ\")"));
     }
 
     #[test]
     fn the_load_tries_the_users_directory_after_the_games() {
-        let sim_world = &mut ee_sim::World::new();
+        let sim_world = &ee_sim::World::new();
         let mut fake = Fake::default();
         // the game's file does not open; the user's is read into the same name
         fake.answer("cbh_string_at", &[21]).answer("civl_open", &[3, 4]).text("cbh_string_out", b"Name");
-        let (r, out) = run(&mut fake, EE_SCREENS_CBW_LOAD_CIVILIZATION, 0, 0, 0, 0, b"x", sim_world);
-        assert_eq!((r, out.text, out.values), (4, b"Name".to_vec(), vec![]));
-        let calls = fake.calls();
+        let mut h = host(fake);
+        assert_eq!(h.load_civilization_file(b"x", sim_world), Err(4));
+        let calls = h.io.calls();
         let (game, user) = (calls.find("civl_directory(false, out)").unwrap(), calls.find("civl_directory(true, out)"));
         assert!(
             calls.starts_with("cbh_string_clear()\ncbh_string_at()\n") && user.is_some_and(|u| u > game),
@@ -385,33 +360,45 @@ mod tests {
     }
 
     #[test]
+    fn a_loaded_file_answers_its_name_and_upgrades() {
+        let mut fake = Fake::default();
+        let bytes: Vec<u8> = [0u32, 2, 9, 7].iter().flat_map(|v| v.to_le_bytes()).collect();
+        fake.out("civl_length", 0).text("civl_buffer", &bytes).text("cbh_string_out", b"Name");
+        let mut h = host(fake);
+        let loaded = h.load_civilization_file(b"x", &ee_sim::World::new());
+        assert_eq!(loaded, Ok(Civilization { name: b"Name".to_vec(), upgrades: vec![9, 7] }));
+        assert!(!h.io.calls().contains("civl_directory(true, out)"), "the game's own file is enough");
+    }
+
+    #[test]
     fn the_main_buttons_the_builder_on_its_form_and_the_alert() {
-        let sim_world = &mut ee_sim::World::new();
         let mut fake = Fake::default();
         fake.answer("sci_main_form", &[10]);
-        assert_eq!(run(&mut fake, EE_SCREENS_CBW_MAIN_BUTTON, 0, 0, 0, 0, b"", sim_world).0, 1);
-        run(&mut fake, EE_SCREENS_CBW_MAIN_BLINK, 0, 0, 1, 0, b"", sim_world);
-        run(&mut fake, EE_SCREENS_CBW_MAIN_DISPLAY, 0, 1, 0, 0, b"", sim_world);
-        run(&mut fake, EE_SCREENS_CBW_MAIN_BLINK, 0, 1, 0, 0, b"", sim_world);
-        assert_eq!(fake.calls(), "sci_main_form()\nhud_blink(5, true)\nhud_visible(234, false)\nhud_blink(234, false)");
+        let mut h = host(fake);
+        assert!(h.has_main_form());
+        h.set_main_control_blinking(MainControl::BuilderButton, true);
+        h.set_main_control_shown(MainControl::LargeAlert, false);
+        h.set_main_control_blinking(MainControl::LargeAlert, false);
+        assert_eq!(h.io.calls(), "sci_main_form()\nhud_blink(5, true)\nhud_visible(234, false)\nhud_blink(234, false)");
     }
 
     #[test]
     fn the_sound_names_and_the_question_answers() {
-        let sim_world = &mut ee_sim::World::new();
-        let mut fake = Fake::default();
-        run(&mut fake, EE_SCREENS_CBW_SOUND_LOAD, 0, 1, 0, 0, b"", sim_world);
-        run(&mut fake, EE_SCREENS_CBW_QUESTION, 5, EE_SCREENS_CBW_ANSWER_DELETE, 0, 0, b"Delete?", sim_world);
-        assert_eq!(fake.calls(), "cbh_sound_load(\"sounds\\\\button2.wav\")\ncbh_question(\"Delete?\", 5, 1)");
+        let mut h = host(Fake::default());
+        h.load_sound(BuilderSound::Refused);
+        h.ask(b"Delete?", CivQuestion::Delete, 5);
+        assert_eq!(h.io.calls(), "cbh_sound_load(\"sounds\\\\button2.wav\")\ncbh_question(\"Delete?\", 5, 1)");
+        for question in [CivQuestion::Overwrite, CivQuestion::Delete, CivQuestion::Accept] {
+            assert_eq!(CivQuestion::from_code(question.code().into()), question);
+        }
     }
 
     #[test]
     fn the_percent_prints_the_value_through_the_format() {
-        let sim_world = &mut ee_sim::World::new();
         let mut fake = Fake::default();
         fake.text("cbh_string_out", b" 12.5%");
-        let (_, out) = run(&mut fake, EE_SCREENS_CBW_PERCENT, 0, 12.5f32.to_bits() as i64, 0, 0, b"", sim_world);
-        assert_eq!(out.text, b" 12.5%");
-        assert_eq!(fake.calls(), "cbh_format_percent()\ncbh_print_float(12.5)\ncbh_string_out(out)");
+        let mut h = host(fake);
+        assert_eq!(h.percent(12.5), b" 12.5%");
+        assert_eq!(h.io.calls(), "cbh_format_percent()\ncbh_print_float(12.5)\ncbh_string_out(out)");
     }
 }

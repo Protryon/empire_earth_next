@@ -826,8 +826,8 @@ impl UpgradeAction {
 fn installing_a_view_publishes_the_same_unit_it_retains() {
     use crate::units::step::UnitStep;
     let mut world = crate::World::new();
-    let owner = Box::new(crate::world::Player::new());
-    let player = owner.as_handle();
+    let mut owner = Box::new(crate::world::Player::new());
+    let player = world.name_player(&mut owner);
     world.set_player(crate::ids::PlayerId::new(1).unwrap(), owner);
     let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     let count = world.units().holders(id).unwrap();
@@ -871,7 +871,7 @@ fn upgrade_resumes_after_the_panel_and_refreshes_later_members_after_area_effect
     });
     world.units_mut().get_mut(first).unwrap().rts.mNext = Some(second);
     let mut pl = Box::new(crate::world::Player::new());
-    let player = pl.as_handle();
+    let player = world.name_player(&mut pl);
     pl.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
     let selected = go::new_in(&mut world, GroupKind::Selected, player, 0);
     world.groups_mut().get_mut(selected).unwrap().units.push(handle);
@@ -879,7 +879,7 @@ fn upgrade_resumes_after_the_panel_and_refreshes_later_members_after_area_effect
     let mut header = FakeWorld::default();
     header.fields.mCurrentPlayer = 1;
     header.rts.mNumPlayers = 2;
-    header.rts.mPlayers[1] = std::ptr::from_mut(pl.as_mut()).addr();
+    header.rts.mPlayers[1] = world.name_player(&mut pl) as usize;
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     world.set_player(slot, pl);
 

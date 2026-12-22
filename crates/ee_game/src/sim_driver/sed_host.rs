@@ -127,22 +127,31 @@ mod live {
     }
 
     pub(crate) fn sub_selection(page: u32) -> (i32, bool) {
-        fwd!(triggers().and_then(|tab| tab.sub(page)).unwrap_or_default())
+        fwd!({
+            let (entry, valid) = triggers().and_then(|tab| tab.sub(page as usize)).unwrap_or_default();
+            (entry as i32, valid)
+        })
     }
 
     pub(crate) fn trigger_call(command: crate::editor::editor_tscreen::TriggerCommand, world: &mut ee_sim::World) {
         crate::editor::editor_calls::send_trigger(tab_group(4), command, world)
     }
 
-    pub(crate) fn trigger_edit(page: u32, what: u32, arg: u32, world: &mut ee_sim::World) {
+    pub(crate) fn statement_action(action: crate::editor::editor_trigger::StatementAction, world: &mut ee_sim::World) {
         fwd!(if let Some(tab) = triggers() {
-            tab.sub_op(page, what, arg, 0, world);
+            tab.statement_action(action, world);
+        })
+    }
+
+    pub(crate) fn set_area_mode(mode: crate::editor::editor_area::AreaMode) {
+        fwd!(if let Some(tab) = triggers() {
+            tab.set_area_mode(mode);
         })
     }
 
     pub(crate) fn refresh_trigger_page(page: u32, world: &mut ee_sim::World) {
         fwd!(if let Some(tab) = triggers() {
-            tab.sub_call(page, crate::editor::editor_tscreen::EE_SCREENS_SETS_SCREEN_REFRESH, 0.0, 0.0, world);
+            tab.page_event(page as usize, crate::editor::editor_tsubs::PageEvent::Refresh, world);
         })
     }
 
@@ -872,7 +881,7 @@ pub fn spec_in(dir: &str) -> FileHandle {
     gc::set_volume_startup(spec);
     spec.with(|file| {
         if let ee_base::fs::spec::FsFileMut::Spec(spec) = file.as_file_mut() {
-            spec.directory.assign(&ee_base::ustring::startup_path(true));
+            spec.directory = ee_base::ustring::startup_path(true);
             spec.directory.append_bytes(dir.as_bytes());
         }
     });

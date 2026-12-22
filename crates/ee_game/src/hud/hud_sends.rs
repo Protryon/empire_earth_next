@@ -17,7 +17,7 @@ use crate::hud::icon_bar::Order;
 use crate::hud::main_form::EeScreensMainFormIo;
 use crate::hud::main_game::*;
 use crate::hud::portrait::Cancellation;
-use crate::hud::status_button::*;
+use crate::hud::status_button::ButtonMessage;
 use crate::input::hot_keys::{GroupAction, Selection};
 use crate::input::mouse_modes::*;
 use crate::menu::chat::EE_SCREENS_GAME_CH_CHAT_TYPE;
@@ -182,23 +182,24 @@ pub(crate) fn portrait(unit: ee_sim::ids::SavedUnitId, action: Cancellation) -> 
     }
 }
 
-/// The command buttons' `EE_SCREENS_SB_OP_SEND` of the kind `which` (`EE_SCREENS_SB_SEND_*`) and its arguments
-/// (the unload, the research and its cancel read the first unit or the button: the C++'s).
-pub(crate) fn status_button(which: i64, b: i64, c: i64) -> Option<Msg> {
-    match which {
-        EE_SCREENS_SB_SEND_STOP => msg(MSG_STOP_ACTIVE_GROUP, &[]),
-        EE_SCREENS_SB_SEND_DISBAND => msg(MSG_DISBAND, &[]),
-        EE_SCREENS_SB_SEND_SELF_DESTRUCT => msg(MSG_SELF_DESTRUCT, &[]),
-        EE_SCREENS_SB_SEND_PATROL => msg(MSG_PATROL, &[int(-1)]),
-        EE_SCREENS_SB_SEND_REPLANT => msg(MSG_REPLANT_FARMS, &[int(-1)]),
-        EE_SCREENS_SB_SEND_CLEAR_AIRPORT => msg(MSG_CLEAR_AIRPORT_COMMANDS, &[]),
-        EE_SCREENS_SB_SEND_EXPLORE => msg(MSG_EXPLORE, &[]),
-        EE_SCREENS_SB_SEND_LOCK => msg(MSG_LOCK_UNLOCK, &[flag(b)]),
-        EE_SCREENS_SB_SEND_PACK => msg(MSG_PACK_UNPACK, &[flag(b)]),
-        EE_SCREENS_SB_SEND_FANATIC => msg(MSG_GO_FANATIC, &[]),
-        EE_SCREENS_SB_SEND_JIT => msg(MSG_JIT_MANUFACTURING, &[]),
-        EE_SCREENS_SB_SEND_EXCHANGE => msg(MSG_EXCHANGE_RESOURCES, &[flag(b & 1), long(b >> 1), flag(c)]),
-        _ => None,
+/// The command buttons' messages; `None` for those that read the first unit or the button's technology.
+pub(crate) fn status_button(message: ButtonMessage) -> Option<Msg> {
+    match message {
+        ButtonMessage::Stop => msg(MSG_STOP_ACTIVE_GROUP, &[]),
+        ButtonMessage::Disband => msg(MSG_DISBAND, &[]),
+        ButtonMessage::SelfDestruct => msg(MSG_SELF_DESTRUCT, &[]),
+        ButtonMessage::Patrol => msg(MSG_PATROL, &[int(-1)]),
+        ButtonMessage::ReplantFarms => msg(MSG_REPLANT_FARMS, &[int(-1)]),
+        ButtonMessage::ClearAirport => msg(MSG_CLEAR_AIRPORT_COMMANDS, &[]),
+        ButtonMessage::Explore => msg(MSG_EXPLORE, &[]),
+        ButtonMessage::Lock(lock) => msg(MSG_LOCK_UNLOCK, &[flag(lock.into())]),
+        ButtonMessage::Pack(pack) => msg(MSG_PACK_UNPACK, &[flag(pack.into())]),
+        ButtonMessage::GoFanatic => msg(MSG_GO_FANATIC, &[]),
+        ButtonMessage::JustInTime => msg(MSG_JIT_MANUFACTURING, &[]),
+        ButtonMessage::Exchange { trade, shift } => {
+            msg(MSG_EXCHANGE_RESOURCES, &[flag(trade.sell.into()), long(trade.resource), flag(shift.into())])
+        }
+        ButtonMessage::Unload | ButtonMessage::Research { .. } | ButtonMessage::CancelResearch { .. } => None,
     }
 }
 

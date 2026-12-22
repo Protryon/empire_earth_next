@@ -64,20 +64,6 @@ impl FormHost for Host<'_, '_> {
                 return 0;
             }
         }
-        // the command buttons' ops: Rust over the C++ shims (status_button_calls.rs)
-        if op >= crate::hud::status_button::EE_SCREENS_MF_OP_SB {
-            let sb = op - crate::hud::status_button::EE_SCREENS_MF_OP_SB;
-            let rec = &mut *self.0;
-            return crate::hud::status_button_calls::call(
-                &mut crate::ui_host::game_cpp::Ffi,
-                rec,
-                sb,
-                a,
-                b,
-                io.n[0],
-                sim_world,
-            );
-        }
         if let Some(r) = crate::hud::main_form_calls::call(
             &mut crate::ui_host::game_cpp::Ffi,
             self.0,

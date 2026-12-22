@@ -7,10 +7,6 @@ pub fn physics_post_init(owner: &crate::sim_world::WorldCell) {
     owner.physics().post_init();
 }
 
-pub fn physics_run_owed_ticks(owner: &crate::sim_world::WorldCell) {
-    owner.physics().run_owed_ticks();
-}
-
 pub fn physics_init(sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
     owner.physics().init(sim_world);
 }
@@ -21,11 +17,8 @@ pub fn sc_mg_show_dialog() -> u32 {
 
 /// `EEUIManager::CreateScenarioEditor` on the ready manager.
 pub fn ug_create_editor(sim_world: &mut ee_sim::World) {
-    crate::ui_runtime::ui_manager_calls::create_editor(
-        &mut crate::ui_host::game_cpp::Ffi,
-        crate::ui_runtime::ui_objects::ready_manager().map_or(0, |m| m.identity()),
-        sim_world,
-    );
+    let Some(manager) = crate::ui_runtime::ui_objects::ready_manager() else { return };
+    crate::ui_runtime::ui_manager_calls::create_editor(&mut crate::ui_host::game_cpp::Ffi, manager.key(), sim_world);
 }
 
 /// `set_data_paths()`.
@@ -130,6 +123,6 @@ pub fn rc_mouse_sensitivity(value: f32) {
 }
 
 /// `EECreateScreenEvent(event)` (EEScreens.cpp's event maker, shared with the toolkit's).
-pub fn screen_event_new(event: u32) -> usize {
+pub fn screen_event_new(event: u32) -> Option<crate::ui_runtime::game_event::EventKey> {
     crate::gamecpp::server_direct::new_screen_event(event)
 }

@@ -1,8 +1,7 @@
-//! The main panel group in Rust over one-statement C++ shims (UI lane round 8; the shims are `ee_screenscpp_mg_*`
-//! in `User Interface Thread/EEUIFMGMainGroup.cpp`): the parts of its host that take more than one
-//! call, `ShowCommands` (the panel's buttons for the selected unit; the layout itself is
-//! `command_panel.rs`'), the hot keys of a status button (`EEMainGroupHotKey`) and the hot key event's
-//! `ProcessEvent`. `group` is a command panel key, units are `EEUnit*`, buttons are HUD slots.
+//! The main panel group over one-statement calls: `ShowCommands` (the panel's buttons for the selected unit; the layout
+//! itself is `command_panel.rs`'), the hot keys of a status button (`EEMainGroupHotKey`), the hot key event's
+//! `ProcessEvent` and the two host calls that take more than one statement. `group` is a command panel key, buttons are
+//! HUD slots.
 
 // `c_ulong` is `u32` on Windows and `u64` on LP64: the casts to the shims' `u32` stay
 #![allow(clippy::unnecessary_cast)]
@@ -11,6 +10,7 @@ use crate::hud::command_panel::*;
 use crate::hud::main_group::*;
 use crate::hud::status_button::{CommandTarget, Research};
 use crate::iced_ui::hud_model::bind_command;
+use crate::input::hotkeyobj::HotKey;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimText, EeScreensShimULongOut};
 use crate::ui_runtime::ui_ids::EEMainGameControl;
 
@@ -24,35 +24,25 @@ pub(crate) const EE_SCREENS_MGC_TIMED_RALLIES: [u32; 3] = [
     EEMainGameControl::kMainGameTimedAtomicBomberRally as u32,
 ];
 
-pub(crate) fn set_cloaked(c: &mut impl Cpp, unit: i64, cloaked: bool, sim_world: &mut ee_sim::World) {
-    if cloaked {
-        c.mg_add_cloak(unit as usize, sim_world);
-    } else {
-        c.mg_remove_cloak(unit as usize, sim_world);
-    }
+/// The unit's complex unit's behavior, asked in the order of the faces.
+pub(crate) fn behavior(c: &mut impl Cpp, unit: PanelUnit, world: &ee_sim::World) -> Option<Behavior> {
+    [(0, Behavior::Scout), (1, Behavior::StandGround), (2, Behavior::Guard), (5, Behavior::Aggressive)]
+        .into_iter()
+        .find(|(number, _)| c.mg_unit_behavior_is(unit.handle(), *number, world))
+        .map(|(_, behavior)| behavior)
 }
 
-/// The unit's behaviour, asked in the original's order.
-pub(crate) fn behavior(c: &mut impl Cpp, unit: i64, sim_world: &ee_sim::World) -> Option<u32> {
-    [0, 1, 2, 5].into_iter().find(|&k| c.mg_unit_behavior_is(unit as usize, k.into(), sim_world))
-}
-
-/// A button's text = the time as "m:ss", shown.
-pub(crate) fn show_timer(c: &mut impl Cpp, group: usize, control: u32, time: u32, sim_world: &ee_sim::World) {
+/// An airport's countdown on its button, as `gPhysics->GetMinutesAndSeconds` splits it.
+pub(crate) fn show_timer(c: &mut impl Cpp, group: usize, control: u32, time: u32, world: &ee_sim::World) {
     let (mut minutes, mut seconds): (u32, u32) = (0, 0);
-    c.mg_minutes_seconds(
-        time,
-        EeScreensShimULongOut::of(&mut minutes),
-        EeScreensShimULongOut::of(&mut seconds),
-        sim_world,
-    );
+    c.mg_minutes_seconds(time, EeScreensShimULongOut::of(&mut minutes), EeScreensShimULongOut::of(&mut seconds), world);
     let text = format!("{minutes}:{seconds:02}");
     c.mg_show(group, control);
     c.mg_timer_text(group, control, EeScreensShimText::of(text.as_bytes()));
 }
 
-/// `EEMainGroupHotKey`: the hot key `key` pressing the status button `button`.
-pub(crate) fn hot_key(c: &mut impl Cpp, group: usize, key: usize, button: usize, step: HotKeyStep) {
+/// `EEMainGroupHotKey`: one step for the hot key `key` of the status button `button`.
+pub(crate) fn hot_key(c: &mut impl Cpp, group: usize, key: HotKey, button: usize, step: HotKeyStep) {
     match step {
         HotKeyStep::Press => {
             c.mg_hot_key_always_fire(key);
@@ -70,13 +60,17 @@ pub(crate) fn hot_key(c: &mut impl Cpp, group: usize, key: usize, button: usize,
 }
 
 /// A hot key's pressed and released events (`EEUIEMGHotKeyStatusButton`) on the button.
-fn hot_key_events(c: &mut impl Cpp, key: usize, button: usize) {
+fn hot_key_events(c: &mut impl Cpp, key: HotKey, button: usize) {
     let event = c.mg_hot_key_event_new(button, true);
     c.mg_hot_key_pressed_event(key, event);
-    c.event_dereference(event);
+    if let Some(event) = event {
+        c.event_dereference(event);
+    }
     let event = c.mg_hot_key_event_new(button, false);
     c.mg_hot_key_unpressed_event(key, event);
-    c.event_dereference(event);
+    if let Some(event) = event {
+        c.event_dereference(event);
+    }
 }
 
 /// `EEUIEMGHotKeyStatusButton::ProcessEvent` (now the screen event `EE_SCREENS_EV_HOT_KEY`, cpp_events.rs): the
@@ -104,10 +98,11 @@ pub(crate) trait CommandPanel: GroupHost {
 pub(crate) fn show_commands(
     c: &mut impl Cpp,
     group: usize,
-    unit: usize,
+    shown: Option<PanelUnit>,
     host: &mut impl CommandPanel,
     sim_world: &mut ee_sim::World,
 ) {
+    let unit = shown.map_or(0, PanelUnit::handle);
     let complex = if unit != 0 { c.mg_unit_complex(unit, sim_world) } else { 0 };
     c.mg_remove_hot_keys(group);
     crate::iced_ui::hud_model::clear_commands();
@@ -181,7 +176,7 @@ pub(crate) fn show_commands(
     let capacity = 8 + 2 + 9 + research.len() + 1;
     for entry in panel_buttons(&view, &research).into_iter().take(capacity) {
         if entry.kind == EE_SCREENS_PANEL_COMMAND {
-            show_command_button(host, unit as i64, entry.button, entry.control, sim_world);
+            show_command_button(host, shown, entry.button, entry.control, sim_world);
         } else if entry.kind == EE_SCREENS_PANEL_STOP {
             bind_command(EE_SCREENS_MGC_ACTION_BUTTON1, CommandTarget::Button(3));
             c.mg_show(group, EE_SCREENS_MGC_ACTION_BUTTON1);
@@ -197,16 +192,17 @@ pub(crate) fn show_commands(
                 CommandTarget::Research(Research { technology: technology as i32, unit_id: id, unit_type: kind }),
             );
             c.mg_show(group, control);
-            if c.sbt_node_hot_key(node, sim_world) != 0 {
+            if let Some(key) = c.sbt_node_hot_key(node, sim_world) {
                 for step in [HotKeyStep::Press, HotKeyStep::AddShifted, HotKeyStep::Add] {
-                    let key = c.sbt_node_hot_key(node, sim_world);
                     hot_key(c, group, key, button, step);
                 }
             }
         }
     }
     if c.mg_complex_airport(complex, sim_world) {
-        show_special_buttons(host, unit as i64, sim_world);
+        if let Some(unit) = shown {
+            show_special_buttons(host, unit, sim_world);
+        }
     }
 }
 

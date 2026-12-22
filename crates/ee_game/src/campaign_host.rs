@@ -3,12 +3,11 @@
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use ee_base::fs::FileHandle;
-use ee_base::ustring::{startup_path, UString};
+use ee_base::ustring::startup_path;
 
-use crate::campaign::{path_find_file, EeCampaignCpp as O};
+use crate::campaign::{path_find_file, CampaignKey, EeCampaignCpp as O};
 use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::startup::{startup_strtoul, with_data_path};
-use crate::gamecpp::wstr;
 
 /// The string resources that name the built-in campaigns' checksums, in `BuiltInName`'s order.
 const BUILT_IN_CHECKSUM_IDS: [u16; 5] = [0x32, 0x33, 0x34, 0x37, 0x36];
@@ -21,48 +20,13 @@ fn built_in_checksum(index: usize) -> i32 {
 }
 
 /// The editor keeps one selection across screen transitions and scenario saves.
-pub(crate) fn editor_campaign() -> usize {
-    static EDITOR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+pub(crate) fn editor_campaign() -> CampaignKey {
+    static EDITOR: std::sync::OnceLock<CampaignKey> = std::sync::OnceLock::new();
     *EDITOR.get_or_init(crate::campaign::campaign_new)
 }
 
-const IDS_FILE_COULDNT_BE_OPENED: i64 = 7152;
-const IDS_THERE_WAS_ERROR_READING_TAG: i64 = 7164;
-
-/// `sprintf(out, format, first, second)` where `format` has at most two `%s` specifiers.
-fn format_two_s(format: &[u8], first: &[u8], second: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(format.len() + first.len() + second.len());
-    let mut i = 0;
-    let mut arg = 0u8;
-    while i < format.len() {
-        if format[i] == b'%' && i + 1 < format.len() {
-            match format[i + 1] {
-                b's' => {
-                    match arg {
-                        0 => out.extend_from_slice(first),
-                        1 => out.extend_from_slice(second),
-                        _ => {}
-                    }
-                    arg += 1;
-                    i += 2;
-                    continue;
-                }
-                b'%' => {
-                    out.push(b'%');
-                    i += 2;
-                    continue;
-                }
-                _ => {}
-            }
-        }
-        out.push(format[i]);
-        i += 1;
-    }
-    out
-}
-
 /// Answers one [`crate::campaign::EeCampaignCpp`] operation.
-pub(crate) fn answer(op: O<'_>, p: usize, output: &mut Vec<u8>, sim_world: &mut ee_sim::World) -> i64 {
+pub(crate) fn answer(op: O<'_>, output: &mut Vec<u8>, sim_world: &mut ee_sim::World) -> i64 {
     match op {
         O::StartupVolume => {
             output.extend_from_slice(startup_path(false).bytes());
@@ -113,18 +77,6 @@ pub(crate) fn answer(op: O<'_>, p: usize, output: &mut Vec<u8>, sim_world: &mut 
         O::DataPathExists(value) => {
             i64::from(with_data_path(|path| path.has_file_bytes(value.to_bytes())) == Some(true))
         }
-        O::ErrorReadingTag => {
-            wstr::resource(p, IDS_THERE_WAS_ERROR_READING_TAG);
-            0
-        }
-        O::ErrorCouldntOpen => {
-            wstr::resource(p, IDS_FILE_COULDNT_BE_OPENED);
-            0
-        }
-        O::WideAppend(value) => {
-            wstr::append(p, value.to_bytes());
-            0
-        }
         O::ScenarioExtension => {
             output.extend_from_slice(gobj::gScenarioExtension);
             0
@@ -137,19 +89,8 @@ pub(crate) fn answer(op: O<'_>, p: usize, output: &mut Vec<u8>, sim_world: &mut 
             output.extend_from_slice(gobj::gU52A280);
             0
         }
-        O::ResourceString(id) => {
-            wstr::resource(p, id as i32 as i64);
-            0
-        }
-        O::Sprintf(format, first, second) => {
-            let fmt = wstr::bytes(format);
-            let out = format_two_s(&fmt, first.to_bytes(), second.to_bytes());
-            wstr::assign(p, &out);
-            0
-        }
         O::ArchiveStatus(name, archived) => {
-            let name = UString::from_bytes(name.to_bytes());
-            with_data_path(|path| path.archive_status(&name, archived));
+            with_data_path(|path| path.archive_status(name.to_bytes(), archived));
             0
         }
         O::BuiltInName(index) => {

@@ -150,10 +150,10 @@ pub trait FillHost {
     fn parts(&mut self, out: &mut EeGfxListUnit, unit: UnitId);
     /// the complex unit's stats' name
     fn stats_name(&mut self, unit: UnitId) -> Vec<u8>;
-    /// the render lists: a selected unit, the pointed-at unit; the debug label's unit and its owner's name
-    fn select(&mut self, out: &EeGfxListUnit);
-    fn point_at(&mut self, out: &EeGfxListUnit);
-    fn label(&mut self, out: &EeGfxListUnit, player: u64);
+    /// the render lists, for the unit being filled: it is selected, or pointed at; its owner's name is the debug label
+    fn select(&mut self);
+    fn point_at(&mut self);
+    fn label(&mut self, player: u64);
     /// the strength of the first morale area effect on the complex unit (none: no such effect)
     fn morale(&mut self, unit: UnitId) -> Option<u32>;
     /// the scaffolding's model: `gWorld.mPlayers[player]->GetUpgrade(class->mScaffoldingClass's type)->mModel`, 0
@@ -299,7 +299,7 @@ pub fn fill_unit_fields<H: FillHost>(
     let category = class.category();
     let food = unit.resource_type() == EE_GFX_FILL_RESOURCE_FOOD && unit.resource_amount() > 0;
     let fogged = owned_food(food, complex.is_some(), category as u32 as i32, owner.id() as i32);
-    out.head.info = class.handle();
+    out.head.info = class.handle().raw_u64();
     out.head.grid_size = tile_size(class);
     out.head.player_color = owner.color();
     out.head.category = category as i32;
@@ -365,18 +365,18 @@ pub fn fill_unit_fields<H: FillHost>(
             || (frame.free_camera && editor_selected)
             || picked(frame, unit.id());
         if selected {
-            if !host.land_building(class.handle()) || unit.hit_points() != 0 {
+            if !host.land_building(class.handle().raw_u64()) || unit.hit_points() != 0 {
                 out.head.selection_size = class_fields.mSelectionSize;
                 bars(world, unit, c, current, out);
-                host.select(out);
+                host.select();
             }
         } else if frame.pointed == unit.handle() {
             out.set_name(&host.stats_name(ch));
             bars(world, unit, c, current, out);
-            host.point_at(out);
+            host.point_at();
             let gaia = frame.world_player;
             if owner.handle() != gaia && owner.handle() != current.handle() {
-                host.label(out, owner.handle());
+                host.label(owner.handle());
             }
         } else if frame.collision_spheres {
             out.set_name(&host.stats_name(ch));
@@ -435,7 +435,7 @@ pub fn fill_unit_fields<H: FillHost>(
         {
             out.head.health = -1.0;
             out.health_bars.clear();
-            host.select(out);
+            host.select();
         }
         let mut point = [
             out.head.grid_size as f32 * 0.5 + tile_x as i32 as f32,
@@ -460,7 +460,7 @@ pub fn fill_unit_fields<H: FillHost>(
                 }
             }
         }
-        point = host.ground_location(class.handle(), point);
+        point = host.ground_location(class.handle().raw_u64(), point);
         if path_marker && tile.expect("a unit's tile").height() < frame.sea_level {
             point[2] = frame.sea_level;
         }

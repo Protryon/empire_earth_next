@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::UnitClassHandle;
 #[derive(Default)]
 struct Mock {
     hp: i32,
@@ -89,8 +90,8 @@ impl Relocation for Moves<'_> {
         }
         self.destination
     }
-    fn enter_region(&mut self, class: u64, _: (i64, i64), _sim_world: &mut crate::World) {
-        assert_ne!(class, 0);
+    fn enter_region(&mut self, class: Option<UnitClassHandle>, _: (i64, i64), _sim_world: &mut crate::World) {
+        assert!(class.is_some());
         self.log.push("enter region");
         if let Some(action) = &mut self.on_entry {
             action();
@@ -325,7 +326,10 @@ fn death_clears_resources_only_after_the_last_media_callback() {
     stats.links.mDeathSound = crate::world::unit_class_fields::SoundObjectHandle::from_raw(55);
     let stats = world.register_upgrade(stats);
     world.units_mut().get_mut(id).unwrap().unit.mStats = crate::ids::StatsHandle::from_u64(stats);
-    assert!(matches!(UnitStep::new(&mut world, unit, false).mark_dead(true), DeathPhase::Sound { link: 55, class: 0 }));
+    assert!(matches!(
+        UnitStep::new(&mut world, unit, false).mark_dead(true),
+        DeathPhase::Sound { link: 55, class: None }
+    ));
     let u = world.units_mut().get_mut(id).unwrap();
     assert_eq!((u.unit.mHitPoints, u.unit.mResourceAmount), (0, 42));
     u.unit.mUnitClass = Some(class);
@@ -462,7 +466,7 @@ fn gathering_uses_the_current_target_and_player_records() {
     let (_, target) = world.units_mut().insert(Box::new(resource), true);
     assert_eq!(
         gather_class_in(&world, (actor, target), (0, 0), (true, true)),
-        Some(world.class(worker).unwrap().as_handle())
+        Some(Some(world.class(worker).unwrap().as_handle()))
     );
     assert_eq!(gather_class_in(&world, (actor, target), (0, 0), (true, false)), None);
 }
@@ -521,7 +525,7 @@ fn movement_reads_links_before_marking_and_only_changes_coordinates() {
         MoveOrigin {
             release: None,
             coords: (12, -17),
-            regions: 0,
+            regions: None,
             on_tile: false,
             complex: true,
             owner: 0,

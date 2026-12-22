@@ -8,6 +8,7 @@
 
 use super::cu_transition::{Pause, UnitTransition};
 use crate::astar::cm_query::PathRegion;
+use crate::ids::GoalId;
 use crate::tech::area_effect::{EeAreaEffectList, UnitEffectList};
 use crate::tech::area_records::AreaLinks;
 use crate::units::cu_body::*;
@@ -104,23 +105,23 @@ struct ReplacementWalk {
     queue: usize,
     index: usize,
     pair: usize,
-    previous: Option<u64>,
+    previous: Option<Option<GoalId>>,
 }
 
 trait ReplacementQueues {
     fn count(&mut self) -> usize;
-    fn goal(&mut self, slot: (usize, usize)) -> Option<u64>;
-    fn changed(&mut self, slot: (usize, usize), goal: u64) -> bool;
+    fn goal(&mut self, slot: (usize, usize)) -> Option<Option<GoalId>>;
+    fn changed(&mut self, slot: (usize, usize), goal: Option<GoalId>) -> bool;
 }
 
 impl ReplacementQueues for Option<&crate::world::Unit> {
     fn count(&mut self) -> usize {
-        self.map_or(0, |u| u.goal_queues().len())
+        self.map_or(0, |u| u.goal_queue_count())
     }
-    fn goal(&mut self, (queue, index): (usize, usize)) -> Option<u64> {
+    fn goal(&mut self, (queue, index): (usize, usize)) -> Option<Option<GoalId>> {
         self.as_ref()?.owned_goal_queue(queue)?.goal(index)
     }
-    fn changed(&mut self, (queue, index): (usize, usize), goal: u64) -> bool {
+    fn changed(&mut self, (queue, index): (usize, usize), goal: Option<GoalId>) -> bool {
         self.and_then(|u| u.owned_goal_queue(queue)).is_some_and(|q| q.goal(index) != Some(goal))
     }
 }
@@ -130,17 +131,21 @@ impl<H: CuHost + ?Sized> ReplacementQueues for (&mut H, u64, &mut crate::World) 
     fn count(&mut self) -> usize {
         self.0.goal_queue_count(self.1, self.2)
     }
-    fn goal(&mut self, (queue, index): (usize, usize)) -> Option<u64> {
+    fn goal(&mut self, (queue, index): (usize, usize)) -> Option<Option<GoalId>> {
         (index < self.0.queue_goal_count(self.1, queue, self.2))
             .then(|| self.0.queue_goal_at(self.1, (queue, index), self.2))
     }
-    fn changed(&mut self, slot: (usize, usize), goal: u64) -> bool {
+    fn changed(&mut self, slot: (usize, usize), goal: Option<GoalId>) -> bool {
         self.0.goal_changed(self.1, goal, slot, self.2)
     }
 }
 
 impl ReplacementWalk {
-    fn next(&mut self, mut queues: impl ReplacementQueues, pairs: &[(u64, u64)]) -> Option<(u64, (u64, u64))> {
+    fn next(
+        &mut self,
+        mut queues: impl ReplacementQueues,
+        pairs: &[(u64, u64)],
+    ) -> Option<(Option<GoalId>, (u64, u64))> {
         if let Some(goal) = self.previous.take() {
             if !queues.changed((self.queue, self.index), goal) && self.pair < pairs.len() {
                 let pair = pairs[self.pair];
@@ -189,7 +194,7 @@ pub(super) fn replace_player_units(
         if unit == 0 {
             return None;
         }
-        let source = super::unit_queries::UnitQueries { unit, class: 0 }.resolve(world);
+        let source = super::unit_queries::UnitQueries { unit, class: None }.resolve(world);
         let Some((goal, pair)) = walk.next(source.unit(), pairs) else {
             let cargo = Query::CargoCount.get(world, unit) > 0 || Query::Container.get(world, unit) != 0;
             return Some(Break((unit, cargo)));
@@ -473,7 +478,10 @@ enum TileReach {
 fn ballistic(mut read: impl FnMut(Query) -> i64) -> bool {
     let projectile = read(Query::ProjectileClass) as u64;
     projectile != 0
-        && matches!(read(Query::SelectedClass(projectile, ClassField::Category)), CATEGORY_PROJECTILE | CATEGORY_BOMB)
+        && matches!(
+            read(Query::SelectedClass(crate::ids::UnitClassHandle::from_u64(projectile), ClassField::Category)),
+            CATEGORY_PROJECTILE | CATEGORY_BOMB
+        )
 }
 
 impl TileReach {
@@ -550,7 +558,7 @@ impl ReachDestination {
             let (reach, continent) = match self {
                 Self::Unit(other) => (None, Continent::target(world, unit, other)),
                 Self::Tile(tile) => {
-                    let actor = super::unit_queries::UnitQueries { unit, class: 0 }.resolve(world);
+                    let actor = super::unit_queries::UnitQueries { unit, class: None }.resolve(world);
                     let (reach, continent) =
                         TileReach::read(&actor, tile).plan(|| Continent::read(world, unit, tile.into()));
                     (Some(reach), continent)
@@ -1045,14 +1053,14 @@ impl super::cu_records::RecordQuery for SquadronQueues {
 pub fn queue_squadron_goals<H: CuHost + ?Sized>(
     h: &mut H,
     unit: u64,
-    goal: u64,
+    goal: Option<GoalId>,
     clone: bool,
     sim_world: &mut crate::World,
 ) {
     let s = &mut S { h, unit };
     for i in s.h.read_record(s.unit, SquadronQueues, sim_world) {
         let g = if !clone && i <= 1 { goal } else { s.h.goal_clone(s.unit, goal, sim_world) };
-        if s.h.queued_goal(s.unit, i, sim_world) != 0 {
+        if s.h.queued_goal(s.unit, i, sim_world).is_some() {
             s.h.queue_goal(s.unit, (g, i), sim_world);
         } else {
             s.h.set_goal(s.unit, g, (false, i), sim_world);
@@ -1064,7 +1072,7 @@ pub fn queue_squadron_goals<H: CuHost + ?Sized>(
 pub fn set_squadron_goals<H: CuHost + ?Sized>(
     h: &mut H,
     unit: u64,
-    goal: u64,
+    goal: Option<GoalId>,
     clone: bool,
     sim_world: &mut crate::World,
 ) {

@@ -188,7 +188,7 @@ engine/cache, and `ee_sim` network I/O are all removed.)
 ### D. Lua: `mlua-sys` → `mlua`
 
 About 980 raw `lua_*`/`luaL_*` calls in `ee_sim/src/ai` (`units_bind.rs` 3,502 lines, `units_more.rs` 2,024,
-`lua_host.rs` 1,633, `units_lua.rs` 709, `lua_sort.rs` 270). `mlua` on the same vendored Lua 5.5.
+`lua_host.rs` 1,633, `units_lua.rs` 709, `ee_lua::sort` 270). `mlua` on the same vendored Lua 5.5.
 - Port one binding file at a time.
 - **Verify:** the cost per call on the hot unit bindings (benchmark with `sim_bench` before and after).
 - Keep deterministic: table iteration (`lua_next`, 3 uses) must not decide sim order, and the AI goldens and
@@ -272,7 +272,7 @@ Lockstep between Windows x86_64, macOS arm64 and Linux needs every peer's sim to
   - a fixed string hash seed;
   - `each` iterates in sorted order;
   - `math.random`/`randomseed` and the transcendental functions are removed;
-  - a deterministic `tostring` and its own sort (`lua_sort.rs`).
+  - a deterministic `tostring` and its own sort (`ee_lua::sort`).
 - No wall clock in the sim. The one `Instant::now` (`ai/next_schedule.rs`) only times the AI profile trace.
 - No `HashMap` iteration in the sim (`scenario/placement.rs`'s `HashSet` is lookups only); no sim threads.
 - The lobby refuses a joiner whose build or data differs (`ee_game/src/gamecpp/entry.rs`: the commit plus the
@@ -371,7 +371,7 @@ something, only on what std's documentation specifies. Enforce with clippy `disa
   - `Iterator::min_by`/`max_by` (documented: the first minimum, the last maximum);
   - `dedup`, `partition_point`.
 - Vendored C (Lua through `mlua-sys`) is pinned by `Cargo.lock`. The Lua host already uses its own sort
-  (`lua_sort.rs`), not Lua's `table.sort`.
+  (`ee_lua::sort`), not Lua's `table.sort`.
 
 ## H. Further ideas (not yet scheduled)
 

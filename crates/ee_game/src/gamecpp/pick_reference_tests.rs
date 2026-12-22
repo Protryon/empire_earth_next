@@ -94,7 +94,7 @@ fn host(state: usize, female: bool) -> Host {
         );
         let u = w.units_mut().get_mut(id).unwrap();
         u.unit.mComplexUnit = Some(id);
-        u.complex.mGoalState = ee_sim::ids::GoalId::from_raw(goal);
+        u.complex.mGoalState = Some(goal);
         if matches!(state, 2..=4) {
             u.complex.mCitizenBuildQueue.push(Some(target));
         }
@@ -162,34 +162,15 @@ fn command_pick_preferences_always_take_one_holder() {
 
 #[test]
 fn editor_pick_takes_one_holder_for_its_matching_release() {
-    use crate::editor::{editor_actions::*, editor_seax::*};
     let h = host(0, false);
     h.owner.update(Location::caller(), |w| {
         let before = h.count(w);
         super::super::picker::TEST_HIT.set(Some((h.hit, 0)));
-        let picked = super::super::editor_actions_host::seax(
-            Some(h.owner),
-            EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_PICK_AT_MOUSE,
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-            None,
-            &[],
-            &[],
-            w,
-        );
+        let picked = super::super::editor_actions_host::pick_at_mouse(h.owner, w);
         super::super::picker::TEST_HIT.set(None);
-        assert_eq!(picked as usize, h.hit);
+        assert_eq!(picked, w.units().id_of_handle(h.hit as u64));
         assert_eq!(h.count(w), before + 1);
-        super::super::editor_actions_host::seax(
-            Some(h.owner),
-            EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_UNIT_RELEASE,
-            picked as *mut _,
-            std::ptr::null_mut(),
-            None,
-            &[],
-            &[],
-            w,
-        );
+        super::super::unit_dereference(h.owner, h.hit, w);
         assert_eq!(h.count(w), before);
     });
 }

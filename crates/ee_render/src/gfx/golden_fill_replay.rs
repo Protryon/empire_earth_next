@@ -386,7 +386,7 @@ fn build(g: &Golden, f: &KFrame) -> World {
         c.fields.mFacesCamera = k.faces;
         c.fields.mIsLandBuildingClass = k.land;
         let h = w.sim_world.unit_classes_mut().insert(ee_sim::ids::ClassId::new(i as u16), c);
-        w.classes.push(h);
+        w.classes.push(h.raw_u64());
     }
     for k in &g.stats {
         let mut s = FStats::new(None);
@@ -401,7 +401,7 @@ fn build(g: &Golden, f: &KFrame) -> World {
         p.rts.mPlayerID = i as u32;
         p.objects.mColor = ee_base::math::types::GeColor { red: k.color[0], green: k.color[1], blue: k.color[2] };
         p.saved.mEnemies[..4].copy_from_slice(&k.enemies);
-        let h = p.as_handle();
+        let h = w.sim_world.name_player(&mut p);
         w.sim_world.set_player(ee_sim::ids::PlayerId::new(i as u8).unwrap(), p);
         w.players.push(h);
     }
@@ -455,7 +455,7 @@ fn build(g: &Golden, f: &KFrame) -> World {
             u.complex.mAnimation = c.animation;
             if c.goal >= 0 {
                 let goal = ee_sim::units::goal_obj::goal_new_in(&mut w.sim_world, c.goal as u8, false, 0);
-                u.complex.mActiveGoal = ee_sim::ids::GoalId::from_raw(goal);
+                u.complex.mActiveGoal = Some(goal);
             }
             if c.command >= 0 {
                 u.complex.mCommand = Some(ee_sim::units::script::fixture_command(&mut w.sim_world, c.command as u32));
@@ -579,13 +579,13 @@ impl FillHost for Host<'_> {
         let stats = self.unit_by_id(unit).stats;
         self.g.stats[stats].name.clone().into_bytes()
     }
-    fn select(&mut self, _out: &EeGfxListUnit) {
+    fn select(&mut self) {
         self.out.selected = true;
     }
-    fn point_at(&mut self, _out: &EeGfxListUnit) {
+    fn point_at(&mut self) {
         self.out.pointed = true;
     }
-    fn label(&mut self, _out: &EeGfxListUnit, player: u64) {
+    fn label(&mut self, player: u64) {
         let i = self.w.players.iter().position(|&p| p == player).unwrap();
         let p = &self.g.players[i];
         self.out.label = Some(if !p.human && !p.unchanged { p.civ.clone() } else { p.name.clone() });

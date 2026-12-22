@@ -448,9 +448,9 @@ fn sample(
                     }
                 }
                 let tower = u.class().is_some_and(|k| k.unit_class().fields.mIsTower);
-                let goal = x.active_goal_handle();
+                let goal = x.active_goal_id();
                 let goal_kind = x.active_goal().map(|g| g.0);
-                let goal_kind = if goal == 0 { None } else { goal_kind.or(Some(0xff)) };
+                let goal_kind = if goal.is_none() { None } else { goal_kind.or(Some(0xff)) };
                 count(&mut c, kind, x.is_built(), tower, goal_kind, || {
                     let resource = ee_sim::units::gather::resource_type_in(world, goal);
                     if resource == 2 {

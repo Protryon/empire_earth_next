@@ -224,9 +224,12 @@ fn a_start_unselects_every_player_but_nature() {
     assert_eq!(l.manager().fields.mSavedCameraMode, 4);
 }
 
-fn published_player(player: &crate::world::Player) -> crate::world::view_tests::FakeWorld {
+fn published_player(
+    world: &mut crate::World,
+    player: &mut crate::world::Player,
+) -> crate::world::view_tests::FakeWorld {
     let mut scene = crate::world::view_tests::FakeWorld::default();
-    scene.rts.mPlayers[1] = player.as_handle() as usize;
+    scene.rts.mPlayers[1] = world.name_player(player) as usize;
     scene.rts.mNumPlayers = 2;
     scene
 }
@@ -237,7 +240,7 @@ fn a_human_plays_unless_observing() {
     let mut player = Box::new(crate::world::Player::new());
     player.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Human;
     let id = crate::ids::PlayerId::new(1).unwrap();
-    let scene = published_player(&player);
+    let scene = published_player(&mut world, &mut player);
     let view = crate::world::WorldView::fixture(&scene);
     assert!(!human_playing(&world, view));
     world.set_player(id, player);
@@ -271,7 +274,7 @@ fn cinematic_cleanup_uses_published_wonders_and_preserves_other_messages() {
     let (unit, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     let mut player = Box::new(crate::world::Player::new());
     player.lists.get_or_insert_with(Default::default)[PlayerList::Wonders].push(handle);
-    let scene = published_player(&player);
+    let scene = published_player(world, &mut player);
     world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
     let (other, second) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     let mut unpublished = Box::new(crate::world::Player::new());

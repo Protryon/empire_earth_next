@@ -69,7 +69,7 @@ pub(crate) fn load() -> Tables {
             c.mIsInEditor.then_some(Colour { index, id: c.mID })
         })
         .collect();
-    let rows = (0..ee_data::db_tables::terrains().len())
+    let rows = (0..crate::gamecpp::db_media::terrains_len() as usize)
         .filter_map(terrain)
         .filter_map(|row| {
             let t = crate::gamecpp::records::terrain_record(table(row.table));

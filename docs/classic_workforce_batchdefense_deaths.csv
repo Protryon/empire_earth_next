@@ -1,0 +1,7 @@
+seed,seat,policy,from_ms,through_ms,lost_land,land_off_map,land_combat_deaths,deposited,without_delivery,combat_without_delivery
+543,1,control,6600146,7830035,98,0,98,2205,32,32
+543,1,batchwatch,6600146,7830035,86,0,86,2205,20,20
+546,2,control,4200161,9000017,265,13,252,17860,47,47
+546,2,batchwatch,4200161,9000017,335,7,328,20436,148,148
+549,2,control,6600146,9000017,264,15,249,6994,113,113
+549,2,batchwatch,6600146,9000017,254,16,238,7367,100,100

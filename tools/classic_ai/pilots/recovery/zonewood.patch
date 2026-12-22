@@ -1,0 +1,33 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -891,7 +891,7 @@
+
+ -- A new cutter can sometimes work beside its own drop instead of
+ -- crossing a recent fight on the way to the town's preferred tree.
+-local function crosses_fight(zones, worker, tree)
++local function crosses_fight(zones, worker, tree, now)
+     local dx, dy = tree.x - worker.x, tree.y - worker.y
+     local length2 = dx * dx + dy * dy
+     if length2 <= 144 then return false end
+@@ -899,8 +899,10 @@
+         local x, y = z.x - worker.x, z.y - worker.y
+         local along = dx * x + dy * y
+         local cross = dx * y - dy * x
+-        if (along > 0 and along < length2 and cross * cross <= 64 * length2)
+-            or R.d2(tree.x, tree.y, z.x, z.y) <= 64 then
++        -- The militia only recalls workers within four tiles on a local alert.
++        local radius2 = z.flee_radius2 or 64
++        if now - z.t <= 30000 and ((along > 0 and along < length2 and cross * cross <= radius2 * length2)
++            or R.d2(tree.x, tree.y, z.x, z.y) <= radius2) then
+             return true
+         end
+     end
+@@ -915,7 +917,7 @@
+ local function tree_for(view, memory, worker, first)
+     local zones = memory.rm.danger
+     if view.epoch < 2 or not zones or #zones == 0 or not U().hire_for_jobs(memory)
+-        or not crosses_fight(zones, worker, first) or not quiet_tile(memory, worker) then
++        or not crosses_fight(zones, worker, first, view.time) or not quiet_tile(memory, worker) then
+         return first
+     end
+     local drop, best = nil, 65

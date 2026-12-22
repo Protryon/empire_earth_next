@@ -7,6 +7,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ids::UnitClassHandle;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use crate::units::uc_produce::*;
@@ -142,7 +143,7 @@ pub(super) fn boarding_location<H: TransportCargo + ?Sized>(
     let p = FindPlacement {
         point: position,
         unit: transport,
-        class: 0,
+        class: None,
         x,
         y,
         size,
@@ -156,7 +157,12 @@ pub(super) fn boarding_location<H: TransportCargo + ?Sized>(
 }
 
 /// `TransportUnitCreated(unit)`: a new transport set up as any unit, with its class's resource type and amount.
-pub fn transport_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, sim_world: &mut crate::World) {
+pub fn transport_created<H: UcHost + ?Sized>(
+    h: &mut H,
+    class: Option<UnitClassHandle>,
+    unit: u64,
+    sim_world: &mut crate::World,
+) {
     base_unit_created(&mut *h, class, unit, sim_world);
     h.edit_unit(unit, UnitEdit::ResourceFrom(class), sim_world);
 }
@@ -202,7 +208,7 @@ impl Lift {
     pub(super) fn create<H: UcHost + ?Sized>(
         self,
         h: &mut H,
-        class: u64,
+        class: Option<UnitClassHandle>,
         unit: u64,
         mut pose: GeTransformation,
         #[cfg(test)] height: impl FnOnce(&mut H) -> f32,
@@ -240,7 +246,7 @@ impl Lift {
 #[cfg(test)]
 pub fn space_tile<H: crate::units::ucg_ground::TileHost + ?Sized>(
     h: &mut H,
-    _class: u64,
+    _class: Option<UnitClassHandle>,
     unit: u64,
     add: bool,
     sim_world: &crate::World,
@@ -255,14 +261,19 @@ pub fn space_tile<H: crate::units::ucg_ground::TileHost + ?Sized>(
 
 pub trait HelicopterPath: UcHost + crate::units::ucg_ground::PathToward {
     #[cfg(test)]
-    fn destination(&mut self, unit: u64, goal: u64) -> [f32; 3];
+    fn destination(&mut self, unit: u64, goal: Option<crate::ids::GoalId>) -> [f32; 3];
     #[cfg(test)]
     fn landing_point(&mut self, unit: u64, target: &mut [f32; 3]);
 }
 
 /// `EEHelicopterTransportPathToGoal(class, unit)`: the path to the goal's destination (an explore goal's at the
 /// cruise altitude), at its landing point.
-pub fn helicopter_path<H: HelicopterPath + ?Sized>(h: &mut H, class: u64, unit: u64, sim_world: &mut crate::World) {
+pub fn helicopter_path<H: HelicopterPath + ?Sized>(
+    h: &mut H,
+    class: Option<UnitClassHandle>,
+    unit: u64,
+    sim_world: &mut crate::World,
+) {
     #[cfg(not(test))]
     super::uc_rest::Helicopter::Transport.approach(h, class, unit, sim_world);
     #[cfg(test)]
@@ -278,7 +289,12 @@ pub fn helicopter_path<H: HelicopterPath + ?Sized>(h: &mut H, class: u64, unit: 
 }
 
 /// `FortressUnitCreated(unit)`: a new fortress set up as built, with a 1 s regeneration timer.
-pub fn fortress_created<H: UcxRust + ?Sized>(h: &mut H, class: u64, unit: u64, sim_world: &mut crate::World) {
+pub fn fortress_created<H: UcxRust + ?Sized>(
+    h: &mut H,
+    class: Option<UnitClassHandle>,
+    unit: u64,
+    sim_world: &mut crate::World,
+) {
     h.clear_built(unit, sim_world);
     base_unit_created(&mut *h, class, unit, sim_world);
     h.edit_unit(unit, UnitEdit::RegenerationTimer(1000), sim_world);

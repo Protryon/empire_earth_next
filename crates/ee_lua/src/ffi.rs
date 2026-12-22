@@ -54,12 +54,11 @@ extern "C" {
     pub fn lua_topointer(L: *mut lua_State, idx: i32) -> *const c_void;
 
     pub fn lua_pushnil(L: *mut lua_State);
+    pub fn lua_pushnumber(L: *mut lua_State, n: lua_Number);
     pub fn lua_pushinteger(L: *mut lua_State, n: lua_Integer);
     pub fn lua_pushlstring(L: *mut lua_State, s: *const c_char, len: usize) -> *const c_char;
-    pub fn lua_pushstring(L: *mut lua_State, s: *const c_char) -> *const c_char;
     pub fn lua_pushcclosure(L: *mut lua_State, f: lua_CFunction, n: i32);
     pub fn lua_pushboolean(L: *mut lua_State, b: i32);
-    pub fn lua_pushlightuserdata(L: *mut lua_State, p: *mut c_void);
 
     pub fn lua_getfield(L: *mut lua_State, idx: i32, k: *const c_char) -> i32;
     pub fn lua_rawget(L: *mut lua_State, idx: i32) -> i32;
@@ -69,7 +68,9 @@ extern "C" {
     pub fn lua_compare(L: *mut lua_State, idx1: i32, idx2: i32, op: i32) -> i32;
     pub fn lua_createtable(L: *mut lua_State, narr: i32, nrec: i32);
     pub fn lua_newuserdatauv(L: *mut lua_State, sz: usize, nuvalue: i32) -> *mut c_void;
+    pub fn lua_getiuservalue(L: *mut lua_State, idx: i32, n: i32) -> i32;
     pub fn lua_getmetatable(L: *mut lua_State, objindex: i32) -> i32;
+    pub fn lua_setmetatable(L: *mut lua_State, objindex: i32) -> i32;
     pub fn lua_setfield(L: *mut lua_State, idx: i32, k: *const c_char);
     pub fn lua_rawset(L: *mut lua_State, idx: i32);
     pub fn lua_rawseti(L: *mut lua_State, idx: i32, n: lua_Integer);
