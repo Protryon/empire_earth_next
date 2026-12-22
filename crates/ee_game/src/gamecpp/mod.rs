@@ -543,12 +543,12 @@ pub(crate) fn set_volume_startup(spec: FileHandle) {
     let _ = spec;
 }
 
-/// Allocates a new `UWideString` handle.
+/// Registers a new empty text.
 pub(crate) fn str_new() -> P {
-    global_objects::WIDE.insert(ee_base::ustring::UWideString::new())
+    global_objects::WIDE.insert(ee_sim::wide_text::WideText::new())
 }
 
-/// Frees a `UWideString` handle allocated by `str_new`.
+/// Frees a text registered by `str_new`.
 pub(crate) fn str_free(p: P) {
     global_objects::WIDE.remove(p);
 }

@@ -779,12 +779,7 @@ fn upgrade_owner(unit: i64, sim_world: &ee_sim::World) -> (usize, u32) {
         crate::gamecpp::records::with_class(class_of(unit as usize, sim_world), |rec| rec.fields.mUnitType, sim_world);
     (r::unit_player(unit as usize, sim_world), ty)
 }
-pub(crate) fn can_buy_improvement(
-    unit: i64,
-    attribute: i64,
-    reason: &mut ByteText,
-    sim_world: &ee_sim::World,
-) -> i64 {
+pub(crate) fn can_buy_improvement(unit: i64, attribute: i64, reason: &mut ByteText, sim_world: &ee_sim::World) -> i64 {
     let (player, ty) = upgrade_owner(unit, sim_world);
     i64::from(player_economy(player, |e| e.can_buy(ty, attribute as i32, Some(reason), sim_world), sim_world))
 }

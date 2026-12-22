@@ -632,12 +632,7 @@ pub mod game {
         }
     }
 
-    pub(crate) fn can_buy_in(
-        world: &crate::World,
-        player: u64,
-        order: ImprovementOrder,
-        text: &mut ByteText,
-    ) -> bool {
+    pub(crate) fn can_buy_in(world: &crate::World, player: u64, order: ImprovementOrder, text: &mut ByteText) -> bool {
         EconomyView { world, player }.can_buy(order.unit_type, order.index, Some(text), world)
     }
 

@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use ee_audio::sound::conductorobj::{result_code, ConductorError, ConductorId};
 use ee_audio::sound::managerobj::{Node, SoundManagerId};
 use ee_base::fs::{FileHandle, FsFile};
-use ee_base::ustring::UString;
+use ee_base::ustring::ByteText;
 use ee_data::db_tables::media;
 use ee_data::keys::KeyIssuer;
 use ee_data::media::MediaUse;
@@ -980,7 +980,7 @@ pub(crate) fn load_sounds(session: &ee_sim::world::game_hooks::SharedWorld, file
             true
         },
         |file, _| {
-            let mut name = UString::new();
+            let mut name = ByteText::new();
             let _ = name.load(file);
             Box::<[u8]>::from(name.bytes())
         },
@@ -997,7 +997,7 @@ pub(crate) fn load_sounds(session: &ee_sim::world::game_hooks::SharedWorld, file
 
 /// File, texture, fourteen pairs of part names, shadow model and texture.
 fn graphic_names(file: &mut dyn FsFile) -> Box<[Box<[u8]>; GRAPHIC_NAMES]> {
-    let mut name = UString::new();
+    let mut name = ByteText::new();
     let _ = name.load(file); // skipped name
     Box::new(std::array::from_fn(|_| {
         let _ = name.load(file);

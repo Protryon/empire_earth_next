@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex};
 
 use ee_base::fs::FileHandle;
 use ee_base::math::types::GeColor;
-use ee_base::ustring::UString;
+use ee_base::ustring::ByteText;
 use ee_data::db_tables::{animals, buttons, Animal};
 use ee_data::media::{self, MediaUse};
 use ee_data::tables::{
@@ -59,9 +59,9 @@ const DB_TEXTURE_NAME_ROOM: usize = 256;
 /// `EETerrainTable`'s members after its records.
 #[allow(non_snake_case)]
 pub struct EeGameTerrainMembers {
-    pub mName: UString,
+    pub mName: ByteText,
     /// The lead string: the texture file, numbered _1 .. _n.
-    pub mTextureName: UString,
+    pub mTextureName: ByteText,
     pub mColor: GeColor,
     /// The renderer's textures, `[mColumns * row + column]` (mRows * mColumns; empty while unloaded). The media
     /// load and unload change them on a published terrain, so they are behind a lock.
@@ -88,7 +88,7 @@ pub struct EeGameTerrain {
 /// `EECliffTerrainTable`'s members after its record.
 #[allow(non_snake_case)]
 pub struct EeGameCliffMembers {
-    pub mName: UString,
+    pub mName: ByteText,
 }
 
 /// An `EECliffTerrainTable` (db\dbcliffterrain.dat's row).
@@ -112,17 +112,11 @@ pub struct EeGameTerrainColor {
     pub mColor: GeColor,
 }
 
-/// A new string handle (`UString()`).
-fn new_string() -> UString {
-    UString::new()
-}
-
-/// `EEDbCopyName(name, from)`: the record's name copied in (`Copy(text, 0, length, 0, true)`).
-fn copy_name(name: &mut UString, from: &EeDataName) {
+/// The record's name copied in; an empty one leaves `name` as it was.
+fn copy_name(name: &mut ByteText, from: &EeDataName) {
     let b = from.as_bytes();
-    if !b.is_empty() && name.is_allocated() {
+    if !b.is_empty() {
         name.assign_bytes(b);
-        name.compact();
     }
 }
 
@@ -372,8 +366,7 @@ pub(super) fn cliff_fields(i: u32) -> Option<EeDataCliffTerrainFields> {
 }
 pub(super) fn cliff_name(i: u32) -> Option<Vec<u8>> {
     let rows = CLIFFS.read().unwrap();
-    let name = &rows.get(i as usize)?.as_ref()?.members.mName;
-    name.is_allocated().then(|| name.text_bytes().to_vec())
+    Some(rows.get(i as usize)?.as_ref()?.members.mName.to_vec())
 }
 
 /// Each nonzero range is inclusive. Repeated classes affect the editor's
@@ -397,8 +390,8 @@ fn terrain_new(library: std::sync::Arc<ee_render::renderer::textures::TextureLib
         fields,
         usage: MediaUse::default(),
         members: EeGameTerrainMembers {
-            mName: new_string(),
-            mTextureName: new_string(),
+            mName: ByteText::new(),
+            mTextureName: ByteText::new(),
             mColor: GeColor { red: 1.0, green: 1.0, blue: 1.0 },
             mTextures: Default::default(),
             mFirstTexture: 0,
@@ -406,13 +399,6 @@ fn terrain_new(library: std::sync::Arc<ee_render::renderer::textures::TextureLib
             mUnitClasses: Box::default(),
         },
     })
-}
-
-/// Release the native strings. The terrain owns its textures and ambient class list.
-fn terrain_free(mut t: EeGameTerrain) {
-    let m = &mut t.members;
-    super::wstr::free_narrow(&mut m.mName);
-    super::wstr::free_narrow(&mut m.mTextureName);
 }
 
 /// The terrain's texture of index `i` (`mTextures[i]`; none while unloaded).
@@ -439,12 +425,8 @@ pub fn terrain_load(file: FileHandle, library: &std::sync::Arc<ee_render::render
             let mut t = terrain_new(library.clone());
             let m = &mut t.members;
             m.mFirstTexture = base.get();
-            if m.mTextureName.is_allocated() {
-                let _ = m.mTextureName.load(&mut { file });
-            }
-            if let Some(stray) = terrain.replace(Some(t)) {
-                terrain_free(*stray);
-            }
+            let _ = m.mTextureName.load(&mut { file });
+            terrain.set(Some(t));
         },
         &mut |i, record| {
             let mut terrain = terrain.take().expect("a terrain read before its record");
@@ -456,7 +438,7 @@ pub fn terrain_load(file: FileHandle, library: &std::sync::Arc<ee_render::render
             m.mUnitClasses = ambient_classes(&extra);
             m.mColor = GeColor { red: extra.color[0], green: extra.color[1], blue: extra.color[2] };
             let fields = terrain.fields;
-            let named = m.mName.length() > 0;
+            let named = !m.mName.is_empty();
             let ambient = TerrainAmbient::capture(&terrain);
             let old = terrain_rows_mut().get_mut(i as usize).and_then(|slot| slot.replace(Arc::from(terrain)));
             drop(old);
@@ -663,7 +645,7 @@ pub fn cliff_load(file: FileHandle) -> i32 {
         &mut |i, record| {
             let mut cliff = EeGameCliff {
                 fields: EeDataCliffTerrainFields::default(),
-                members: EeGameCliffMembers { mName: new_string() },
+                members: EeGameCliffMembers { mName: ByteText::new() },
             };
             let record = DbCliffTerrain::from_bytes(record);
             let p = if let Some(fields) = cliff_terrain_fields(&record) {
@@ -1062,7 +1044,7 @@ mod tests {
         assert_eq!(terrain.fields.mColorType, -1);
         let m = &mut terrain.members;
         assert_eq!((m.mColor.red, m.mColor.green, m.mColor.blue), (1.0, 1.0, 1.0));
-        assert_eq!(m.mName.length(), 0);
+        assert!(m.mName.is_empty());
         assert!(m.mTextures.get_mut().unwrap().is_empty() && m.mUnitClasses.is_empty());
         copy_name(&mut m.mName, &EeDataName(b"grass".to_vec()));
         assert_eq!(m.mName.bytes(), b"grass");
@@ -1110,6 +1092,5 @@ mod tests {
         assert_eq!(classes.as_ref(), &[7, 8, 9, 2, 8, 9]);
         *classes = ambient_classes(&EeDataTerrainExtra { first: [0, 1, 5], last: [2, 0, 4], ..Default::default() });
         assert!(classes.is_empty());
-        terrain_free(*terrain);
     }
 }

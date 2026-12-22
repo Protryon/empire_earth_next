@@ -1456,7 +1456,8 @@ pub fn last_quick_save(o: EeScreensShimOut) {
 
 /// `spec->SetDirectory(gGamePreferences.GetSettings().mInstalledFromDirectory)`.
 pub fn tt_spec_installed_directory(spec: FileHandle) {
-    spec.with(|f| wstr::narrow::copy_to(settings_member(gobj::SET_INSTALLED_DIRECTORY), &mut f.spec_mut().directory));
+    let directory = wstr::narrow::bytes(settings_member(gobj::SET_INSTALLED_DIRECTORY));
+    spec.with(|f| f.spec_mut().directory.assign_bytes(&directory));
 }
 
 /// `EEScreensMedia::Prefix(EEUISCIFormManager::Get()->mMediaStrings)` (the same shim as the UI helpers').
@@ -1534,14 +1535,12 @@ pub fn world_dump_media(
 
 // ---- the names and map types taken from a file spec (LLE/UI round 12: were EEScreens.cpp's shims)
 
-/// `*target = file.GetIndexedSubstring(0, file.GetLength() - 5)` (the file name without its extension).
+/// The file name without its extension (its last four bytes), kept as `target`. A spec that names no file leaves
+/// the target as it was.
 fn name_from_file(target: gobj::LoadName, spec: FileHandle) {
-    let name = spec.with(|f| {
-        let name = &f.spec().file;
-        name.is_allocated().then(|| name.indexed_substring(0, name.length().wrapping_sub(5)))
-    });
-    if let Some(name) = name {
-        target.assign(&name);
+    let name = spec.with(|f| f.spec().file.bytes().to_vec());
+    if !name.is_empty() {
+        target.assign_bytes(&name[..name.len().saturating_sub(4)]);
     }
 }
 

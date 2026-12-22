@@ -480,7 +480,7 @@ pub(super) fn announce_stance(pl: P, m: P, sim_world: &ee_sim::World) {
     let ally = new_str();
     let enemy = new_str();
     let is_now = new_str();
-    let text = WStr::with_characters(0x400);
+    let text = WStr::new();
     res(&ally, IDS_HOSTILE);
     res(&enemy, IDS_FRIENDLY);
     res(&is_now, IDS_CHANGES_DIPLOMATIC_STANCE_TO);
@@ -567,7 +567,7 @@ fn computer_ai(owner: &crate::sim_world::WorldCell, m: P, sim_world: &mut ee_sim
     let player_name =
         if civilization.is_empty() { crate::gamecpp::player_name(player as P, sim_world) } else { civilization };
     let difficulty_name = string(i64::from(difficulty_id));
-    let text = WStr::with_characters(0x400);
+    let text = WStr::new();
     if switched {
         let ai_name = if choice == crate::cp_engine::CHOICE_CLASSIC { string(IDS_COMPUTER) } else { ai.name.clone() };
         format_into(text.0, &string(IDS_COMPUTER_AI), &[&player_name, &ai_name, &difficulty_name]);
@@ -830,7 +830,7 @@ pub fn msg_world_act(
             // "<you tribute> <to> " (viewer 1) or "<from> <tributes you> ", the amounts
             let you = new_str();
             let name = new_str();
-            let text = WStr::with_characters(0x400);
+            let text = WStr::new();
             res(&you, if viewer == 1 { IDS_YOU_TRIBUTE } else { IDS_TRIBUTES_YOU });
             if viewer == 1 {
                 let (you, to) = (wstr::bytes(you.0), crate::gamecpp::player_name(to_player as P, sim_world));

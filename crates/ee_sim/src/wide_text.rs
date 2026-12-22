@@ -69,6 +69,13 @@ impl WideText {
         self.assign_bytes(text.as_bytes());
     }
 
+    /// Appends `bytes` up to their first NUL (nothing for an unallocated text).
+    pub fn append_bytes(&mut self, bytes: &[u8]) {
+        if let Some(text) = &mut self.0 {
+            text.extend_from_slice(until_nul(bytes));
+        }
+    }
+
     /// `operator=(const UWideString&)` (nothing when either is unallocated).
     pub fn assign(&mut self, src: &WideText) {
         if let Some(from) = &src.0 {

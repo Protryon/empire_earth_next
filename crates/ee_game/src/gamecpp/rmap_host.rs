@@ -207,10 +207,7 @@ impl RmapWorld<'_> {
         (0..db_media::terrains_len())
             .filter_map(|i| {
                 let p = db_media::terrain_get(i as i32)?;
-                let name = db_media::with_terrain(p, |t| {
-                    let name = &t.members.mName;
-                    name.is_allocated().then(|| name.text_bytes().to_vec())
-                })?;
+                let name = db_media::with_terrain(p, |t| t.members.mName.to_vec());
                 Some((script_name(&name)?, i as i32))
             })
             .collect()

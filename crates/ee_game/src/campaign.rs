@@ -6,7 +6,7 @@ use crate::menu::file_archive;
 use ee_base::fs::path_obj::{self, FsPath};
 use ee_base::fs::spec::{FileSpec, TempSpec};
 use ee_base::fs::{self, FileHandle};
-use ee_base::ustring::UString;
+use ee_base::ustring::{load_text, save_wide_text, ByteText, UString};
 use std::collections::BTreeMap;
 use std::ffi::{CStr, CString};
 use std::sync::Mutex;
@@ -213,9 +213,9 @@ fn remove_file(spec: FileHandle) {
 /// Match FSArchive::FindFile's case conversion. The returned file owns
 /// the decompressed bytes, even after the archive is closed.
 fn archive_member(archive: P, name: &CStr) -> Result<ee_base::fs::MemoryBuffer, i32> {
-    let mut lower = UString::from_bytes(name.to_bytes());
-    lower.change_case(false);
-    match file_archive::with(archive, |a| a.find_member(lower.bytes())) {
+    let mut lower = ByteText::from_bytes(name.to_bytes());
+    lower.change_case(ee_base::plat_core::utf8::fold);
+    match file_archive::with(archive, |a| a.find_member(&lower)) {
         None => Err(ee_base::fs::Error::NotFound.code()),
         Some((member, Ok(()))) => Ok(member),
         Some((_, Err(e))) => Err(e.code()),
@@ -234,13 +234,12 @@ fn create_archive<'a>(archive: P, directory: &FileSpec, names: impl IntoIterator
 }
 
 fn read_scenario_line(file: &mut dyn ee_base::fs::FsFile) -> Option<Vec<u8>> {
-    let mut line = UString::from_bytes(b"");
-    line.load(file).is_ok().then(|| line.bytes().to_vec())
+    let mut line = Vec::new();
+    load_text(file, &mut line).is_ok().then_some(line)
 }
 
 fn write_scenario_line(file: &mut dyn ee_base::fs::FsWrite, name: &[u8]) -> fs::Result<()> {
-    let line = UString::from_bytes(list_name(name));
-    line.save(file)
+    save_wide_text(file, name)
 }
 
 fn user_file(user: &[u8], tail: &[&[u8]], sim_world: &mut ee_sim::World) -> Vec<u8> {
@@ -1166,10 +1165,10 @@ pub(crate) fn campaign_checksum(campaign_name: &[u8], sim_world: &mut ee_sim::Wo
     let Some(spec) = find_data(&cat(&[b"Campaigns\\", &name]), sim_world) else {
         return 0;
     };
-    let pattern = UString::from_bytes(list_name(&name));
+    let pattern = CString::new(list_name(&name)).unwrap_or_default();
     let checksum = spec.with(|directory| {
         directory.spec_mut().file.assign_bytes(b"");
-        crate::gamecpp::entry::directory_checksum(directory.as_file_mut(), pattern.as_cstr())
+        crate::gamecpp::entry::directory_checksum(directory.as_file_mut(), &pattern)
     });
     spec.free();
     checksum
