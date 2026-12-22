@@ -8,6 +8,7 @@ use std::sync::Mutex;
 
 use crate::menu::menus::*;
 use crate::menu::single_player::EeScreensSinglePlayerSlot;
+use crate::ui_host::game_cpp::{Cpp, EeScreensShimText, Ffi};
 
 /// The menus' state (the UI thread's; locked only around its own reads and writes).
 pub(crate) static MENUS: Mutex<Menus> = Mutex::new(Menus {
@@ -276,12 +277,7 @@ impl Form {
         }
         // a model-backed screen's form (`a`): its controls are its model's
         if model_backed(a) {
-            use crate::menu::custom_campaign::*;
             let call = match op {
-                EE_SCREENS_OP_FORM_LIST_CLEAR => Some(ControlCall::ListClear),
-                EE_SCREENS_OP_FORM_LIST_COUNT => Some(ControlCall::ListCount),
-                EE_SCREENS_OP_FORM_LIST_SELECT => Some(ControlCall::ListSelect(c)),
-                EE_SCREENS_OP_FORM_LIST_SELECTION => Some(ControlCall::ListSelection),
                 EE_SCREENS_OP_TRIGGER if c == TRIGGER_SELECTION_CHANGED => Some(ControlCall::SetSelectionEvent(d)),
                 // a button's trigger: nothing to hang (its press is the iced screen's)
                 EE_SCREENS_OP_TRIGGER => return 0,
@@ -337,11 +333,7 @@ impl Form {
             }
         }
         {
-            use crate::menu::custom_campaign::EE_SCREENS_TEXT_FORM_LIST_DATA;
             let call = match which {
-                EE_SCREENS_TEXT_FORM_LIST_DATA if model_backed(arg >> 24) => {
-                    Some((arg >> 24, arg >> 16 & 0xff, ControlCall::ListLine(arg & 0xffff)))
-                }
                 // the event's form's list line and edit box (the load and save screens')
                 crate::menu::settings_form::EE_SCREENS_TEXT_LIST_DATA => {
                     event_form(self).map(|f| (f, arg >> 16, ControlCall::ListLine(arg & 0xffff)))
@@ -378,23 +370,13 @@ impl Form {
                 return control_call(form, arg, ControlCall::SetLabel(text)).value();
             }
         }
-        if model_backed(arg >> 16) {
-            let call = match which {
-                crate::menu::custom_campaign::EE_SCREENS_TEXT_FORM_LIST_APPEND => Some(ControlCall::ListAppend(text)),
-                EE_SCREENS_TEXT_LABEL_LINES => Some(ControlCall::SetLabel(text)),
-                // (extension\0directory\0name: the files listed, the name chosen)
-                EE_SCREENS_TEXT_FILE_LIST => {
-                    let mut parts = text.split(|&b| b == 0);
-                    let (extension, directory) = (parts.next().unwrap_or_default(), parts.next().unwrap_or_default());
-                    let name = parts.next().unwrap_or_default();
-                    crate::menu::save_load_ffi::fill_files(arg >> 16, arg & 0xffff, directory, extension, name);
-                    return 0;
-                }
-                _ => None,
-            };
-            if let Some(call) = call {
-                return control_call(arg >> 16, arg & 0xffff, call).value();
-            }
+        // (extension\0directory\0name: the files listed, the name chosen)
+        if which == EE_SCREENS_TEXT_FILE_LIST && model_backed(arg >> 16) {
+            let mut parts = text.split(|&b| b == 0);
+            let (extension, directory) = (parts.next().unwrap_or_default(), parts.next().unwrap_or_default());
+            let name = parts.next().unwrap_or_default();
+            crate::menu::save_load_ffi::fill_files(arg >> 16, arg & 0xffff, directory, extension, name);
+            return 0;
         }
         if let Some(form) = event_form(self).filter(|&f| model_backed(f)) {
             // the event's form's label (the lobby's load screen titles form 4)
@@ -425,14 +407,14 @@ impl crate::menu::custom_campaign::CustomCampaignHost for Form {
             model.list_clear(CTL_CAMPAIGN_LIST);
         });
     }
-    fn files(&mut self, world: &mut ee_sim::World) -> Vec<u8> {
-        self.get(crate::menu::custom_campaign::EE_SCREENS_TEXT_CAMPAIGN_FILES, 0, world)
+    fn files(&mut self, _: &mut ee_sim::World) -> Vec<Vec<u8>> {
+        crate::ui_host::texts_calls::campaign_files(&mut Ffi)
     }
     fn extension(&mut self, world: &mut ee_sim::World) -> Vec<u8> {
         self.get(crate::menu::custom_campaign::EE_SCREENS_TEXT_CAMPAIGN_EXTENSION, 0, world)
     }
     fn built_in(&mut self, name: &[u8], world: &mut ee_sim::World) -> bool {
-        self.put(crate::menu::custom_campaign::EE_SCREENS_TEXT_CAMPAIGN_BUILT_IN, 0, name, world) != 0
+        Ffi.tp_campaign_built_in(EeScreensShimText::of(name), world) != 0
     }
     fn append(&mut self, name: &[u8]) {
         crate::iced_ui::with_nav_model(FORM_CUSTOM_CAMPAIGN, |model| model.list_append(CTL_CAMPAIGN_LIST, name));
@@ -473,8 +455,8 @@ impl crate::menu::custom_campaign::CustomCampaignHost for Form {
             model.set_label(crate::menu::custom_campaign::CC_DESCRIPTION, text)
         });
     }
-    fn no_campaigns(&mut self, text: &[u8], world: &mut ee_sim::World) {
-        self.put(crate::menu::custom_campaign::EE_SCREENS_TEXT_MESSAGE_NONE_FOUND, 0, text, world);
+    fn no_campaigns(&mut self, text: &[u8], _: &mut ee_sim::World) {
+        Ffi.tp_message_none_found(EeScreensShimText::of(text));
     }
     fn prepare_scenarios(&mut self, world: &mut ee_sim::World) {
         self.apply(MenuEffect::UnlockScenarios(false), world);
@@ -535,7 +517,6 @@ impl MenuHost for Form {
         self.get(which, arg, sim_world)
     }
     fn set_campaign(&mut self, field: CampaignField, text: &[u8], _sim_world: &mut ee_sim::World) {
-        use crate::ui_host::game_cpp::{Cpp, EeScreensShimText, Ffi};
         let text = EeScreensShimText::of(text);
         match field {
             CampaignField::Name => Ffi.tp_campaign_name(text),
@@ -544,7 +525,7 @@ impl MenuHost for Form {
         }
     }
     fn campaign_info(&mut self, name: &[u8], sim_world: &mut ee_sim::World) -> Option<(Vec<u8>, Vec<u8>)> {
-        if self.put(EE_SCREENS_TEXT_CAMPAIGN_LOAD, 0, name, sim_world) == 0 {
+        if !crate::ui_host::game_texts::load_campaign(&mut Ffi, name, sim_world) {
             return None;
         }
         Some((
@@ -557,7 +538,6 @@ impl MenuHost for Form {
     }
     fn apply(&mut self, effect: MenuEffect, sim_world: &mut ee_sim::World) {
         use crate::ui_host::game_calls;
-        use crate::ui_host::game_cpp::{Cpp, Ffi};
         use crate::ui_runtime::ui_objects;
         let mut game = Ffi;
         match effect {

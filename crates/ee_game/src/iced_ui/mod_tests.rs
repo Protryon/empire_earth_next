@@ -1104,37 +1104,45 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn start_local_server(&mut self, _human: &[u8], _sim_world: &mut ee_sim::World) {}
     }
 
-    impl crate::menu::scenario_screens::ScenarioHost for RealStringHost {
-        fn call(
-            &mut self,
-            _form: u32,
-            _op: u32,
-            _a: u32,
-            _b: u32,
-            _c: u32,
-            _d: u32,
-            _sim_world: &mut ee_sim::World,
-        ) -> u32 {
-            0
-        }
-        fn text(&mut self, _form: u32, _which: u32, _arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
-            Vec::new()
-        }
-        fn put_text(
-            &mut self,
-            _form: u32,
-            _which: u32,
-            _arg: u32,
-            _text: &[u8],
-            _sim_world: &mut ee_sim::World,
-        ) -> u32 {
-            0
-        }
-        fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
+    impl crate::menu::scenario_screens::CampaignView for RealStringHost {
+        fn string(&mut self, id: u32, _: &mut ee_sim::World) -> Vec<u8> {
             self.resolve(id).into_bytes()
         }
-        fn combo_selection(&mut self, _form: u32, _control: u32) -> u32 {
+        fn difficulty(&mut self, _: &ee_sim::World) -> u32 {
             0
+        }
+        fn all_open(&mut self, _: &ee_sim::World) -> bool {
+            false
+        }
+        fn scenarios(&mut self, _: &mut ee_sim::World) -> Vec<Vec<u8>> {
+            Vec::new()
+        }
+        fn completed(&mut self, _: &mut ee_sim::World) -> Vec<Vec<u8>> {
+            Vec::new()
+        }
+        fn progress(&mut self, _: usize, _: usize) -> Vec<u8> {
+            Vec::new()
+        }
+        fn description(&mut self, _: &mut ee_sim::World) -> Vec<u8> {
+            Vec::new()
+        }
+    }
+
+    impl crate::menu::scenario_screens::IntroView for RealStringHost {
+        fn string(&mut self, id: u32, _: &mut ee_sim::World) -> Vec<u8> {
+            self.resolve(id).into_bytes()
+        }
+        fn text(&mut self, _: crate::menu::scenario_screens::IntroPage, _: &mut ee_sim::World) -> Vec<u8> {
+            Vec::new()
+        }
+        fn flags(&mut self, _: &ee_sim::World) -> crate::menu::scenario_screens::IntroFlags {
+            Default::default()
+        }
+        fn open_map(&mut self) -> bool {
+            false
+        }
+        fn open_sound(&mut self) -> bool {
+            false
         }
     }
 

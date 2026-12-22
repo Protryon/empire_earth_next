@@ -10,12 +10,7 @@ use crate::lobby::lobby_form::{
     EE_SCREENS_TEXT_LE_CHECK_LOAD, EE_SCREENS_TEXT_LE_MAP_DISPLAY, EE_SCREENS_TEXT_LE_OPEN_HEADER,
 };
 use crate::menu::chat::EE_SCREENS_TEXT_CH_CHEAT;
-use crate::menu::menus::{
-    EE_SCREENS_TEXT_CAMPAIGN_LOAD, EE_SCREENS_TEXT_SERVER, EE_SCREENS_TEXT_STRING, EE_SCREENS_TEXT_STRING_CHECKED,
-};
-use crate::menu::scenario_screens::{
-    EE_SCREENS_TEXT_CS_ARCHIVE, EE_SCREENS_TEXT_CS_SCENARIO_HEADER, EE_SCREENS_TEXT_CS_START,
-};
+use crate::menu::menus::{EE_SCREENS_TEXT_SERVER, EE_SCREENS_TEXT_STRING, EE_SCREENS_TEXT_STRING_CHECKED};
 use crate::menu::settings_form::{
     EE_SCREENS_TEXT_DISPLAY_RASTERIZER, EE_SCREENS_TEXT_DISPLAY_SCREEN, EE_SCREENS_TEXT_RASTERIZER_NAME,
 };
@@ -109,54 +104,6 @@ pub(crate) fn put<C: Cpp + ?Sized>(
 ) -> Option<u32> {
     let t = Text::of(text);
     Some(match which {
-        EE_SCREENS_TEXT_CS_ARCHIVE => {
-            // the campaign's file on the data path; a valid one's archive added to it
-            let p = parts(text);
-            let archive = c.archive_new();
-            let mut file = FileHandle::NULL;
-            let found = c.data_find_file(Text::of(p[0]), OutFile::of(&mut file));
-            let added = found.is_ok() && arg != 0;
-            if added {
-                c.archive_set(archive, file);
-                c.data_add_archive(archive, sim_world);
-                c.set_data_paths();
-            }
-            if !file.is_null() {
-                c.spec_delete(file);
-            }
-            c.archive_delete(archive);
-            added as u32
-        }
-        EE_SCREENS_TEXT_CS_SCENARIO_HEADER | EE_SCREENS_TEXT_CS_START => {
-            // a campaign scenario's header: for Start, its media strings (the campaign's prefix on the sound and map)
-            // and file into the intro form's manager (2; 1: the header does not load, 0: no file)
-            let header = c.header_new(sim_world);
-            let prefix = out_text(|o| c.scenario_prefix(o));
-            let extension = out_text(|o| c.scenario_extension(o));
-            let name = [&b"Scenarios\\"[..], &prefix, cut(text), &extension].concat();
-            let mut file = FileHandle::NULL;
-            let r = if c.data_find_file(Text::of(&name), OutFile::of(&mut file)).is_err() {
-                if !file.is_null() {
-                    c.spec_delete(file);
-                }
-                0
-            } else if c.header_load(header, file, sim_world) != 0 {
-                c.spec_delete(file);
-                (which == EE_SCREENS_TEXT_CS_START) as u32
-            } else if which == EE_SCREENS_TEXT_CS_SCENARIO_HEADER {
-                c.spec_delete(file);
-                1
-            } else {
-                c.campaign_update_checksum(sim_world);
-                c.intro_media_from_header(header);
-                c.intro_prefix_media();
-                c.intro_set_file(file);
-                c.intro_set_flag(crate::ui_host::game_cpp::IntroFlag::Campaign, true);
-                2
-            };
-            c.header_delete(header);
-            r
-        }
         EE_SCREENS_TEXT_CH_CHEAT => {
             let (mut code, mut parameter): (i32, i32) = (0, 0);
             c.parse_cheat(t, OutL::of(&mut code), OutL::of(&mut parameter), sim_world, world_cell);
@@ -164,12 +111,6 @@ pub(crate) fn put<C: Cpp + ?Sized>(
                 c.send_cheat(code, parameter);
             }
             0
-        }
-        EE_SCREENS_TEXT_CAMPAIGN_LOAD => {
-            let extension = out_text(|o| c.campaign_extension(o));
-            let file = [&b"Campaigns\\"[..], cut(text), &extension].concat();
-            c.campaign_error_reset();
-            c.campaign_load(Text::of(&file), sim_world) as u32
         }
         EE_SCREENS_TEXT_SERVER => {
             // the random map's local server (the old communications deleted) and the human's connection request
@@ -199,9 +140,77 @@ pub(crate) fn put<C: Cpp + ?Sized>(
     })
 }
 
-/// The text up to its first 0 byte (the C++ cases' `UWideString(const char*)` of the whole text).
-fn cut(text: &[u8]) -> &[u8] {
-    &text[..text.iter().position(|b| *b == 0).unwrap_or(text.len())]
+/// The campaign `name` loaded from the data path; the reason why not is the campaign error's.
+pub(crate) fn load_campaign<C: Cpp + ?Sized>(c: &mut C, name: &[u8], sim_world: &mut ee_sim::World) -> bool {
+    let extension = out_text(|o| c.campaign_extension(o));
+    let file = [&b"Campaigns\\"[..], name, &extension].concat();
+    c.campaign_error_reset();
+    c.campaign_load(Text::of(&file), sim_world)
+}
+
+/// The campaign's file on the data path, a valid one's archive added to it: whether it was added.
+pub(crate) fn add_campaign_archive<C: Cpp + ?Sized>(
+    c: &mut C,
+    valid: bool,
+    name: &[u8],
+    sim_world: &mut ee_sim::World,
+) -> bool {
+    let archive = c.archive_new();
+    let mut file = FileHandle::NULL;
+    let found = c.data_find_file(Text::of(name), OutFile::of(&mut file));
+    let added = found.is_ok() && valid;
+    if added {
+        c.archive_set(archive, file);
+        c.data_add_archive(archive, sim_world);
+        c.set_data_paths();
+    }
+    if !file.is_null() {
+        c.spec_delete(file);
+    }
+    c.archive_delete(archive);
+    added
+}
+
+/// The current campaign's scenario `name` found and its header loaded; `keep` takes the loaded header and the file,
+/// which is deleted without it. Whether the header loaded.
+fn campaign_scenario<C: Cpp + ?Sized>(
+    c: &mut C,
+    name: &[u8],
+    keep: Option<fn(&mut C, usize, FileHandle, &mut ee_sim::World)>,
+    sim_world: &mut ee_sim::World,
+) -> bool {
+    let header = c.header_new(sim_world);
+    let prefix = out_text(|o| c.scenario_prefix(o));
+    let extension = out_text(|o| c.scenario_extension(o));
+    let name = [&b"Scenarios\\"[..], &prefix, name, &extension].concat();
+    let mut file = FileHandle::NULL;
+    let loaded = c.data_find_file(Text::of(&name), OutFile::of(&mut file)).is_ok()
+        && c.header_load(header, file, sim_world) == 0;
+    match keep {
+        Some(keep) if loaded => keep(c, header, file, sim_world),
+        _ if !file.is_null() => c.spec_delete(file),
+        _ => {}
+    }
+    c.header_delete(header);
+    loaded
+}
+
+/// Whether the current campaign has the scenario `name` and its header loads.
+pub(crate) fn campaign_scenario_loads<C: Cpp + ?Sized>(c: &mut C, name: &[u8], sim_world: &mut ee_sim::World) -> bool {
+    campaign_scenario(c, name, None, sim_world)
+}
+
+/// The current campaign's scenario `name` for the intro form: its media strings (the campaign's prefix on the sound
+/// and map) and its file into the form's manager. False when it is not found or its header does not load.
+pub(crate) fn prepare_campaign_intro<C: Cpp + ?Sized>(c: &mut C, name: &[u8], sim_world: &mut ee_sim::World) -> bool {
+    let keep = |c: &mut C, header: usize, file: FileHandle, sim_world: &mut ee_sim::World| {
+        c.campaign_update_checksum(sim_world);
+        c.intro_media_from_header(header);
+        c.intro_prefix_media();
+        c.intro_set_file(file);
+        c.intro_set_flag(crate::ui_host::game_cpp::IntroFlag::Campaign, true);
+    };
+    campaign_scenario(c, name, Some(keep), sim_world)
 }
 
 /// A saved game's or a scenario's load posted: whether the file was found.

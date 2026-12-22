@@ -106,7 +106,7 @@ pub(crate) fn open_civ_builder() {
 }
 
 pub(crate) fn screens(op: u32, a: u32, b: u32) -> Option<u32> {
-    use crate::menu::{chat::*, save_load::*, scenario_screens::*};
+    use crate::menu::{chat::*, save_load::*};
     use crate::menu::{settings_form::*, splash::*};
     Some(match op {
         EE_SCREENS_GAME_CH_CLOSE => {
@@ -119,10 +119,6 @@ pub(crate) fn screens(op: u32, a: u32, b: u32) -> Option<u32> {
         }
         EE_SCREENS_GAME_CHANGE_RASTERIZER => {
             UiSignal::ChangeRasterizer(a as i32, b as i32).post();
-            0
-        }
-        EE_SCREENS_OP_SLEEP => {
-            ee_base::plat_core::time::sleep(a);
             0
         }
         EE_SCREENS_GAME_IN_EDITOR => ui_objects::in_scenario_editor() as u32,

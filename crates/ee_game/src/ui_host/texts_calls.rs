@@ -9,18 +9,8 @@ use crate::lobby::lobby_form::{
 };
 use crate::menu::campaign_editor::{EE_SCREENS_TEXT_CE_QUESTION, EE_SCREENS_TEXT_CE_TRANSLATE};
 use crate::menu::chat::EE_SCREENS_TEXT_CH_CHAT;
-use crate::menu::custom_campaign::{
-    EE_SCREENS_TEXT_CAMPAIGN_BUILT_IN, EE_SCREENS_TEXT_CAMPAIGN_FILES, EE_SCREENS_TEXT_MESSAGE_NONE_FOUND,
-};
-use crate::menu::menus::{
-    EE_SCREENS_TEXT_CAMPAIGN_DESCRIPTION, EE_SCREENS_TEXT_CAMPAIGN_FIRST, EE_SCREENS_TEXT_CAMPAIGN_NAME,
-    EE_SCREENS_TEXT_MESSAGE, EE_SCREENS_TEXT_PLAYER,
-};
+use crate::menu::menus::{EE_SCREENS_TEXT_MESSAGE, EE_SCREENS_TEXT_PLAYER};
 use crate::menu::save_load::{EE_SCREENS_TEXT_LOAD_SAVED_NAME, EE_SCREENS_TEXT_LOAD_SCENARIO_NAME};
-use crate::menu::scenario_screens::{
-    EE_SCREENS_TEXT_CS_COMPLETED, EE_SCREENS_TEXT_CS_PROGRESS, EE_SCREENS_TEXT_CS_SCENARIOS,
-    EE_SCREENS_TEXT_CS_SCENARIO_NAME, EE_SCREENS_TEXT_MESSAGE_CLOSE_CAMPAIGN,
-};
 use crate::menu::settings_form::{
     EE_SCREENS_TEXT_ADAPTERS, EE_SCREENS_TEXT_AUDIO_DEVICE, EE_SCREENS_TEXT_OUTPUT_DEVICES, EE_SCREENS_TEXT_QUESTION,
     EE_SCREENS_TEXT_RASTERIZER_SETTING,
@@ -67,6 +57,48 @@ fn list<C: Cpp + ?Sized>(c: &mut C, count: u32, item: impl Fn(&mut C, u32, Out))
     out
 }
 
+/// The names in the shims' list.
+fn listed<C: Cpp + ?Sized>(c: &mut C) -> Vec<Vec<u8>> {
+    (0..c.tt_list_count()).map(|i| out_text(|o| c.tt_list_item(i, o))).collect()
+}
+
+/// The current campaign's scenarios.
+pub(crate) fn campaign_scenarios<C: Cpp + ?Sized>(c: &mut C) -> Vec<Vec<u8>> {
+    c.tt_cs_scenarios();
+    listed(c)
+}
+
+/// The scenarios of the current campaign the default user has completed, none when the progress does not load.
+pub(crate) fn completed_scenarios<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) -> Vec<Vec<u8>> {
+    c.tt_list_clear();
+    c.tt_cs_progress_new();
+    if c.tt_cs_progress_load(sim_world) == 0 {
+        c.tt_cs_progress_completed();
+    }
+    c.tt_cs_progress_delete();
+    listed(c)
+}
+
+/// The campaign's progress line.
+pub(crate) fn campaign_progress<C: Cpp + ?Sized>(c: &mut C, completed: usize, scenarios: usize) -> Vec<u8> {
+    c.tt_cs_progress_format();
+    c.tt_cs_progress_print(completed as u32, scenarios as u32);
+    out_text(|o| c.tt_text_out(o))
+}
+
+/// The files of data\Campaigns with the campaign extension.
+pub(crate) fn campaign_files<C: Cpp + ?Sized>(c: &mut C) -> Vec<Vec<u8>> {
+    c.tt_cf_files_clear();
+    c.tt_cf_directory_reset();
+    c.tt_cf_path_new();
+    c.tt_cf_directory_volume();
+    c.tt_cf_directory_campaigns();
+    c.tt_cf_path_add();
+    c.tt_cf_list_campaigns();
+    c.tt_cf_path_dereference();
+    (0..c.tt_lines_count()).map(|i| out_text(|o| c.tt_line(i, o))).collect()
+}
+
 /// The text `which` (its argument `arg`): `Some(None)` for a missing one, `None` for a text that is not here.
 pub(crate) fn text<C: Cpp + ?Sized>(
     c: &mut C,
@@ -79,19 +111,6 @@ pub(crate) fn text<C: Cpp + ?Sized>(
         // the loading screen's (splash.rs): the decrypted lines
         EE_SCREENS_TEXT_SS_TITLE => decrypted(TT_TITLE),
         EE_SCREENS_TEXT_SS_COPYRIGHT => decrypted(TT_COPYRIGHT),
-        // the custom campaign form's (custom_campaign.rs): the files of data\Campaigns with the campaign extension
-        EE_SCREENS_TEXT_CAMPAIGN_FILES => {
-            c.tt_cf_files_clear();
-            c.tt_cf_directory_reset();
-            c.tt_cf_path_new();
-            c.tt_cf_directory_volume();
-            c.tt_cf_directory_campaigns();
-            c.tt_cf_path_add();
-            c.tt_cf_list_campaigns();
-            c.tt_cf_path_dereference();
-            let n = c.tt_lines_count();
-            list(c, n, |c, i, o| c.tt_line(i, o))
-        }
         // the settings' (settings_form.rs): the network adapters, the audio output devices
         EE_SCREENS_TEXT_ADAPTERS => {
             c.tt_list_clear();
@@ -106,27 +125,6 @@ pub(crate) fn text<C: Cpp + ?Sized>(
         EE_SCREENS_TEXT_OUTPUT_DEVICES => {
             let n = c.tt_output_devices().min(16);
             list(c, n, |c, i, o| c.tt_output_device(i, o))
-        }
-        // the campaign scenario select's (scenario_screens.rs): the scenarios, the default user's completed ones
-        EE_SCREENS_TEXT_CS_SCENARIOS => {
-            c.tt_cs_scenarios();
-            let n = c.tt_list_count();
-            list(c, n, |c, i, o| c.tt_list_item(i, o))
-        }
-        EE_SCREENS_TEXT_CS_COMPLETED => {
-            c.tt_list_clear();
-            c.tt_cs_progress_new();
-            if c.tt_cs_progress_load(sim_world) == 0 {
-                c.tt_cs_progress_completed();
-            }
-            c.tt_cs_progress_delete();
-            let n = c.tt_list_count();
-            list(c, n, |c, i, o| c.tt_list_item(i, o))
-        }
-        EE_SCREENS_TEXT_CS_PROGRESS => {
-            c.tt_cs_progress_format();
-            c.tt_cs_progress_print(arg >> 16, arg & 0xffff);
-            out_text(|o| c.tt_text_out(o))
         }
         // the lobby's (lobby_form.rs)
         EE_SCREENS_TEXT_LE_GENERATOR_DISPLAY => out_text(|o| c.tt_generator_display(arg, o)),
@@ -167,20 +165,6 @@ pub(crate) fn put<C: Cpp + ?Sized>(
             c.tp_audio_device(t);
             0
         }
-        // (its number: the checksum the built-in campaign must have)
-        EE_SCREENS_TEXT_CAMPAIGN_BUILT_IN => c.tp_campaign_built_in(t, sim_world),
-        EE_SCREENS_TEXT_MESSAGE_NONE_FOUND => {
-            c.tp_message_none_found(t);
-            0
-        }
-        EE_SCREENS_TEXT_MESSAGE_CLOSE_CAMPAIGN => {
-            c.tp_message_close_campaign(t);
-            0
-        }
-        EE_SCREENS_TEXT_CS_SCENARIO_NAME => {
-            c.tp_cs_scenario_name(t);
-            0
-        }
         EE_SCREENS_TEXT_QUESTION => {
             c.tp_question(t);
             0
@@ -191,18 +175,6 @@ pub(crate) fn put<C: Cpp + ?Sized>(
         }
         EE_SCREENS_TEXT_CH_CHAT => {
             c.tp_ch_chat(t);
-            0
-        }
-        EE_SCREENS_TEXT_CAMPAIGN_NAME => {
-            c.tp_campaign_name(t);
-            0
-        }
-        EE_SCREENS_TEXT_CAMPAIGN_DESCRIPTION => {
-            c.tp_campaign_description(t);
-            0
-        }
-        EE_SCREENS_TEXT_CAMPAIGN_FIRST => {
-            c.tp_campaign_first(t);
             0
         }
         // the load and save screens' (save_load.rs)
@@ -263,7 +235,7 @@ mod tests {
     }
 
     #[test]
-    fn the_lists_end_each_item_with_a_zero() {
+    fn the_lists_and_the_campaigns_progress() {
         let sim_world = &mut ee_sim::World::new();
         let mut f = Fake::default();
         f.answer("tt_adapters_has_protocol", &[1]).answer("tt_list_count", &[2]);
@@ -275,14 +247,15 @@ mod tests {
         assert_eq!(text(&mut f, 0, EE_SCREENS_TEXT_OUTPUT_DEVICES, 0, sim_world).unwrap().unwrap().len(), 16);
         let mut f = Fake::default();
         f.answer("tt_lines_count", &[1]).text("tt_line", b"x.eec");
-        assert_eq!(text(&mut f, 0, EE_SCREENS_TEXT_CAMPAIGN_FILES, 0, sim_world), Some(Some(b"x.eec\0".to_vec())));
+        assert_eq!(campaign_files(&mut f), [b"x.eec"]);
         let mut f = Fake::default();
         f.answer("tt_cs_progress_load", &[1]);
-        assert_eq!(text(&mut f, 0, EE_SCREENS_TEXT_CS_COMPLETED, 0, sim_world), Some(Some(vec![])));
+        assert!(completed_scenarios(&mut f, sim_world).is_empty());
         assert!(!f.calls().contains("tt_cs_progress_completed"));
         let mut f = Fake::default();
-        text(&mut f, 0, EE_SCREENS_TEXT_CS_SCENARIOS, 0, sim_world);
-        text(&mut f, 0, EE_SCREENS_TEXT_CS_PROGRESS, 0x0002_0005, sim_world);
+        f.answer("tt_list_count", &[2]).text("tt_list_item", b"a").text("tt_list_item", b"bc");
+        assert_eq!(campaign_scenarios(&mut f), [b"a".to_vec(), b"bc".to_vec()]);
+        campaign_progress(&mut f, 2, 5);
         assert!(f.calls().contains("tt_cs_progress_print(2, 5)\ntt_text_out(out)"));
     }
 
@@ -323,16 +296,9 @@ mod tests {
             EE_SCREENS_TEXT_PLAYER,
             EE_SCREENS_TEXT_RASTERIZER_SETTING,
             EE_SCREENS_TEXT_AUDIO_DEVICE,
-            EE_SCREENS_TEXT_CAMPAIGN_BUILT_IN,
-            EE_SCREENS_TEXT_MESSAGE_NONE_FOUND,
-            EE_SCREENS_TEXT_MESSAGE_CLOSE_CAMPAIGN,
-            EE_SCREENS_TEXT_CS_SCENARIO_NAME,
             EE_SCREENS_TEXT_QUESTION,
             EE_SCREENS_TEXT_MESSAGE,
             EE_SCREENS_TEXT_CH_CHAT,
-            EE_SCREENS_TEXT_CAMPAIGN_NAME,
-            EE_SCREENS_TEXT_CAMPAIGN_DESCRIPTION,
-            EE_SCREENS_TEXT_CAMPAIGN_FIRST,
             EE_SCREENS_TEXT_LOAD_SAVED_NAME,
             EE_SCREENS_TEXT_LOAD_SCENARIO_NAME,
             EE_SCREENS_TEXT_LE_MAP_TYPE,

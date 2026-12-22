@@ -1,6 +1,6 @@
 use super::*;
 use crate::menu::save_load::EE_SCREENS_OP_POST_EVENT;
-use crate::menu::{chat::*, scenario_screens::EE_SCREENS_OP_TAB_STOP, settings_form::*};
+use crate::menu::{chat::*, settings_form::*};
 
 #[test]
 fn retired_settings_operations_stay_out_of_the_toolkit() {
@@ -58,7 +58,6 @@ fn keyboard_focus_belongs_to_the_models() {
         EE_SCREENS_OP_CH_KEYBOARD_CAPTURED,
         EE_SCREENS_OP_CH_KEYBOARD_EVENT,
         EE_SCREENS_OP_CH_TAB_STOP,
-        EE_SCREENS_OP_TAB_STOP,
         EE_SCREENS_OP_GROUP,
     ] {
         assert_eq!(op(operation, 1, 1, sim_world), None, "{operation:#x}");

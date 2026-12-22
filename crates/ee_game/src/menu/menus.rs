@@ -258,11 +258,6 @@ pub const EE_SCREENS_TEXT_LABEL: u32 = 5; // put (control): a text label's text
 pub const EE_SCREENS_TEXT_MESSAGE: u32 = 6; // put (the last flag): the message box
 pub const EE_SCREENS_TEXT_SERVER: u32 = 7; // put: the local server for the human of this name
 pub const EE_SCREENS_TEXT_STRING_CHECKED: u32 = 9; // (id) a resource string; usize::MAX when it is missing
-pub const EE_SCREENS_TEXT_LABEL_LINES: u32 = 10; // put (form << 16 | control): DeleteArray, then AppendText
-pub const EE_SCREENS_TEXT_CAMPAIGN_NAME: u32 = 11; // put: the campaign form manager's name
-pub const EE_SCREENS_TEXT_CAMPAIGN_DESCRIPTION: u32 = 12; // put: its description
-pub const EE_SCREENS_TEXT_CAMPAIGN_FIRST: u32 = 13; // put: its first scenario
-pub const EE_SCREENS_TEXT_CAMPAIGN_LOAD: u32 = 14; // put (a name): its file loaded -> 1
 pub const EE_SCREENS_TEXT_CAMPAIGN_LOADED: u32 = 15; // the loaded campaign's description
 pub const EE_SCREENS_TEXT_CAMPAIGN_CIV: u32 = 16; // the loaded campaign's required civilization (its first scenario)
 

@@ -43,39 +43,41 @@ fn the_campaign_archive_and_header() {
     let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
     f.answer("archive_new", &[9]).out("data_find_file", 30);
-    assert_eq!(
-        put(&mut f, FORM, EE_SCREENS_TEXT_CS_ARCHIVE, 1, b"c.eec\0x", sim_world, crate::sim_world::cell()),
-        Some(1)
-    );
+    assert!(add_campaign_archive(&mut f, true, b"c.eec", sim_world));
     assert_eq!(
         f.calls(),
         "archive_new()\ndata_find_file(\"c.eec\", out)\narchive_set(ArchiveKey(9), FileHandle(30))\ndata_add_archive(ArchiveKey(9))\nset_data_paths()\n\
          spec_delete(FileHandle(30))\narchive_delete(ArchiveKey(9))"
     );
+    // a file that is not the built-in campaign's: found, not added
+    let mut f = Fake::default();
+    f.answer("archive_new", &[9]).out("data_find_file", 30);
+    assert!(!add_campaign_archive(&mut f, false, b"c.eec", sim_world));
+    assert_eq!(
+        f.calls(),
+        "archive_new()\ndata_find_file(\"c.eec\", out)\nspec_delete(FileHandle(30))\narchive_delete(ArchiveKey(9))"
+    );
     // the start: the media into the intro's manager, the file handed to it
     let mut f = Fake::default();
     f.answer("header_new", &[5]).text("scenario_prefix", b"P_").text("scenario_extension", b".scn");
     f.out("data_find_file", 31);
-    assert_eq!(put(&mut f, FORM, EE_SCREENS_TEXT_CS_START, 0, b"one", sim_world, crate::sim_world::cell()), Some(2));
+    assert!(prepare_campaign_intro(&mut f, b"one", sim_world));
     assert_eq!(
         f.calls(),
         "header_new()\nscenario_prefix(out)\nscenario_extension(out)\ndata_find_file(\"Scenarios\\\\P_one.scn\", out)\n\
          header_load(5, FileHandle(31))\ncampaign_update_checksum()\nintro_media_from_header(5)\nintro_prefix_media()\n\
          intro_set_file(FileHandle(31))\nintro_set_flag(Campaign, true)\nheader_delete(5)"
     );
-    // a header that does not load: 1 for Start, 0 for the header's question
-    for (which, r) in [(EE_SCREENS_TEXT_CS_START, 1), (EE_SCREENS_TEXT_CS_SCENARIO_HEADER, 0)] {
+    // a header that does not load
+    for load in [prepare_campaign_intro::<Fake>, campaign_scenario_loads] {
         let mut f = Fake::default();
         f.out("data_find_file", 31).answer("header_load", &[3]);
-        assert_eq!(put(&mut f, FORM, which, 0, b"one", sim_world, crate::sim_world::cell()), Some(r));
+        assert!(!load(&mut f, b"one", sim_world));
         assert!(f.calls().ends_with("header_load(0, FileHandle(31))\nspec_delete(FileHandle(31))\nheader_delete(0)"));
     }
     let mut f = Fake::default();
     f.out("data_find_file", 31);
-    assert_eq!(
-        put(&mut f, FORM, EE_SCREENS_TEXT_CS_SCENARIO_HEADER, 0, b"one", sim_world, crate::sim_world::cell()),
-        Some(1)
-    );
+    assert!(campaign_scenario_loads(&mut f, b"one", sim_world));
     assert!(f.calls().ends_with("spec_delete(FileHandle(31))\nheader_delete(0)"));
 }
 
@@ -177,24 +179,10 @@ fn the_rest() {
     let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
     f.text("campaign_extension", b".eec").answer("campaign_load", &[1]);
-    assert_eq!(
-        put(&mut f, FORM, EE_SCREENS_TEXT_CAMPAIGN_LOAD, 0, b"Mine", sim_world, crate::sim_world::cell()),
-        Some(1)
-    );
+    assert!(load_campaign(&mut f, b"Mine", sim_world));
     assert_eq!(f.log[1..], ["campaign_error_reset()", "campaign_load(\"Campaigns\\\\Mine.eec\")"]);
     let mut f = Fake::default();
-    assert_eq!(
-        put(
-            &mut f,
-            FORM,
-            crate::menu::menus::EE_SCREENS_TEXT_LABEL_LINES,
-            0x0001_0002,
-            b"L",
-            sim_world,
-            crate::sim_world::cell()
-        ),
-        None
-    );
+    assert_eq!(put(&mut f, FORM, 0xffff_fff0, 0x0001_0002, b"L", sim_world, crate::sim_world::cell()), None);
     assert!(f.calls().is_empty());
     let mut f = Fake::default();
     f.answer("pdcs_load", &[4]);
