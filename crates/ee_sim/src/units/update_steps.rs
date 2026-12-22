@@ -25,7 +25,8 @@ pub(super) struct Sequence {
     pub capture: Option<std::sync::Arc<crate::app::capture::Recording>>,
 }
 
-pub(super) type ClassAction = Action<super::goal_obj::GoalCall>;
+/// Only medics call a goal. Boxed, the call does not widen every other action.
+pub(super) type ClassAction = Action<Box<super::goal_obj::GoalCall>>;
 
 impl Sequence {
     fn queries(&self) -> UnitQueries<UnitRef> {
@@ -127,13 +128,13 @@ impl TickData for LiveTick<'_> {
     fn calamity_camouflage(&self) -> bool {
         self.world.active_casts.is_active(crate::tech::calamity_update::kind::CLOAKING)
     }
-    type Heal = super::goal_obj::GoalCall;
+    type Heal = Box<super::goal_obj::GoalCall>;
     fn prepare_heal(&mut self) -> Self::Heal {
         let step = super::step::UnitStep::for_tick(self.world, self.queries.unit);
         if step.capture {
             step.world.shared.recording.unit_notes().update(36, 0, 0);
         }
-        step.current_goal_call(super::rust_goal::GoalAction::Work)
+        Box::new(step.current_goal_call(super::rust_goal::GoalAction::Work))
     }
     fn production_pending(&mut self) -> bool {
         self.timer_note(41);
@@ -359,7 +360,7 @@ impl TickData for LiveTick<'_> {
 }
 
 impl UpdateSteps for LiveUpdate<'_> {
-    type Heal = super::goal_obj::GoalCall;
+    type Heal = Box<super::goal_obj::GoalCall>;
     fn goal_queues(&mut self, sim_world: &mut crate::World) {
         self.note(51, 0, 0);
         crate::units::goals::tick(self.owner, &self.by_handle(), sim_world);

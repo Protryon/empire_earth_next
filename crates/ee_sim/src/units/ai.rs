@@ -281,9 +281,13 @@ impl ScriptCursor {
 
 #[cfg_attr(test, derive(Debug, PartialEq, Eq))]
 pub(super) enum Effect {
-    Check { class: u64, trigger: u32 },
+    Check {
+        class: u64,
+        trigger: u32,
+    },
     Start(u32),
-    Changed(ActionChange),
+    /// Boxed: most effects are checks, and the sweep moves every effect.
+    Changed(Box<ActionChange>),
     DropGoals,
     Camouflage(u64),
 }
@@ -407,11 +411,11 @@ impl AiStep {
                     if check_idle {
                         self.phase = Phase::CheckIdle;
                     }
-                    return Some(Effect::Changed(ActionChange::for_unit(step.world, step.unit())));
+                    return Some(Effect::Changed(Box::new(ActionChange::for_unit(step.world, step.unit()))));
                 }
                 Phase::AfterCamouflage(action) => {
                     self.phase = Phase::CheckIdle;
-                    return Some(Effect::Changed(step.change_command(action)));
+                    return Some(Effect::Changed(Box::new(step.change_command(action))));
                 }
                 Phase::CheckIdle => {
                     let state = step.read_ai(Some(self.id), 0).unit.state;
@@ -661,7 +665,7 @@ mod tests {
         w.units_mut().get_mut(id).unwrap().unit.mUnitClass = None;
         assert_eq!(
             ai.advance(UnitStep::new(&mut w, handle, true), None),
-            Some(Effect::Changed(ActionChange::for_unit(&w, handle)))
+            Some(Effect::Changed(ActionChange::for_unit(&w, handle).into()))
         );
         assert_eq!(crate::world::UnitView::from_world_id(&w, id).unwrap().command_handle(), idle);
         assert_eq!(ai.advance(UnitStep::new(&mut w, handle, true), None), None);
@@ -711,7 +715,7 @@ mod tests {
         assert_eq!(ai.advance(UnitStep::for_tick(&mut w, handle), None), Some(Effect::Camouflage(idle)));
         assert_eq!(
             ai.advance(UnitStep::for_tick(&mut w, handle), None),
-            Some(Effect::Changed(ActionChange::for_unit(&w, handle)))
+            Some(Effect::Changed(ActionChange::for_unit(&w, handle).into()))
         );
         // The action notification changes the command again before the idle check.
         UnitEdit::Command(command).apply_in(&mut w, handle);
@@ -735,7 +739,7 @@ mod tests {
         UnitEdit::Command(idle).apply_in(&mut w, handle);
         assert_eq!(
             ai.advance(UnitStep::for_tick(&mut w, handle), None),
-            Some(Effect::Changed(ActionChange::for_unit(&w, handle)))
+            Some(Effect::Changed(ActionChange::for_unit(&w, handle).into()))
         );
         assert_eq!(ai.advance(UnitStep::for_tick(&mut w, handle), None), None);
         assert_eq!((ai.out.first, ai.out.second), (2, u32::MAX));
@@ -772,7 +776,7 @@ mod tests {
         assert_eq!(ai.advance(UnitStep::for_tick(&mut w, handle), None), Some(Effect::Start(5000)));
         assert_eq!(
             ai.advance(UnitStep::for_tick(&mut w, handle), None),
-            Some(Effect::Changed(ActionChange::for_unit(&w, handle)))
+            Some(Effect::Changed(ActionChange::for_unit(&w, handle).into()))
         );
         assert_eq!(ai.advance(UnitStep::for_tick(&mut w, handle), None), None);
         assert_eq!((ai.out.path, ai.out.action), (1, 5000));
