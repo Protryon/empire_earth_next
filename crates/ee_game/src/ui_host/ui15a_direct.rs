@@ -660,7 +660,7 @@ pub(crate) fn choose_player_count(line: usize, sim_world: &mut ee_sim::World) {
 }
 
 fn se_player_call(
-    run: impl FnOnce(&crate::editor::editor_players::Players, &mut dyn crate::editor::editor_players::SeplHost),
+    run: impl FnOnce(&crate::editor::editor_players::Players, &mut dyn crate::editor::editor_players::PlayersHost),
 ) {
     let group = crate::editor::editor_form_ffi::editor_handle(
         crate::editor::editor_form::EE_SCREENS_SEFM_GROUP + crate::editor::editor_groups::TAB_PLAYERS,

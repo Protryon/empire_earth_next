@@ -5,11 +5,11 @@
 
 pub(crate) use real::*;
 
-use crate::editor::editor_players::{Players, SeplHost};
+use crate::editor::editor_players::{Players, PlayersHost};
 
 /// Take a shared reference to the Players tab before invoking the host. A page
 /// change may immediately read this tab again while populating a tech list.
-pub(crate) fn with_players<T: Default>(group: usize, run: impl FnOnce(&Players, &mut dyn SeplHost) -> T) -> T {
+pub(crate) fn with_players<T: Default>(group: usize, run: impl FnOnce(&Players, &mut dyn PlayersHost) -> T) -> T {
     #[cfg(not(test))]
     if let Some(tab) = crate::editor::editor_groups_ffi::players_tab(group) {
         let mut host = tab.host;

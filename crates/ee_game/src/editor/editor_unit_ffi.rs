@@ -1,8 +1,7 @@
 //! Connect the Units tab to placement actions, the world picker and the editor model.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-use crate::editor::editor_players::SeplHost;
-use crate::editor::editor_unit::{classes, RotationInput, UnitSort, UnitTab, EE_SCREENS_SEUN_OP_LIST_ADD};
+use crate::editor::editor_unit::{classes, RotationInput, UnitHost, UnitSort, UnitTab, EE_SCREENS_SEUN_OP_LIST_ADD};
 
 pub(crate) fn rotate(form: usize, input: RotationInput, sim_world: &mut ee_sim::World) {
     if let Some((angle, owner, session)) = crate::editor::editor_form_ffi::rotate_units(form, input) {
@@ -232,7 +231,7 @@ fn sew(
     0
 }
 
-impl SeplHost for Host<'_> {
+impl UnitHost for Host<'_> {
     fn command_press(
         &mut self,
         listener: usize,
@@ -403,9 +402,6 @@ impl SeplHost for Host<'_> {
                 let Some((unit_type, flags)) = facts else { return 0 };
                 i[1] = unit_type;
                 return flags;
-            }
-            if op < 300 {
-                return crate::editor::editor_direct::sepl(Some(self.1), op, p, i, f, sim_world);
             }
             // The two synchronous callbacks share a single exclusive reborrow.
             let edit = std::cell::RefCell::new(&mut *sim_world);

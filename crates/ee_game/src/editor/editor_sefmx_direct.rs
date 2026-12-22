@@ -64,17 +64,3 @@ pub(crate) fn seunx(
     }
     Some(0)
 }
-
-/// The shared maker's statements answered in Rust (were `ee_screenscpp_sepx` cases: p0 the control or the action, p1
-/// a label, a control or an event; a made object's handle into i0 and i1); None for the C++ host's.
-pub(crate) fn sepx(op: u32, p: [usize; 3], sim_world: &mut ee_sim::World) -> Option<i32> {
-    use crate::editor::editor_sepl::*;
-    match op {
-        EE_SCREENS_SEPX_POST_ACTION => crate::commands::runtime::post(p[0]),
-        EE_SCREENS_SEPX_ACTION_RELEASE => Ffi.action_dereference(p[0], sim_world),
-        EE_SCREENS_SEPX_MINIMAP => return Some(sim_world.shared.minimap.installed() as i32),
-        EE_SCREENS_SEPX_MINIMAP_REDRAW => crate::gamecpp::minimap::ee_gamecpp_minimap_redraw(sim_world),
-        _ => return None,
-    }
-    Some(0)
-}

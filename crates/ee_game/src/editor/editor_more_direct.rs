@@ -14,67 +14,6 @@ pub(crate) fn unit_wall(tab: usize) -> Placement<EeScreensBuildWallFields> {
     EeScreensSeUnitParts::lookup(tab).expect("live unit tab").wall
 }
 
-/// Direct world updates from the Players page.
-pub(crate) fn sepl(op: u32, _i: &mut [i32; 4], sim_world: &ee_sim::World) -> Option<i32> {
-    use crate::editor::editor_players::*;
-    match op {
-        EE_SCREENS_SEPL_OP_MINIMAP_RECOLOR => crate::gamecpp::minimap::ee_gamecpp_minimap_recolor(sim_world),
-        _ => return None,
-    }
-    Some(0)
-}
-
-/// Player color, civilization and technology updates.
-pub(crate) fn sepx(op: u32, i: &[i32; 4], sim_world: &mut ee_sim::World) -> Option<i32> {
-    use crate::editor::editor_sepl::*;
-    match op {
-        EE_SCREENS_SEPX_SET_PLAYER_COLOR => {
-            let rgb = ee_data::tables::player_color(i[1] as usize, 0);
-            let player = crate::gamecpp::records::player_at(&sim_world.shared, i[0] as usize);
-            if player == 0 {
-                return Some(0);
-            }
-            let changed = crate::gamecpp::records::with_player_mut(
-                player,
-                |p| {
-                    let pl = &mut p.objects;
-                    let changed = [pl.mColor.red, pl.mColor.green, pl.mColor.blue] != rgb;
-                    ee_sim::units::player_rest::set_player_color(&mut pl.mColor, &mut pl.mShadeColor, rgb);
-                    changed
-                },
-                sim_world,
-            );
-            return Some(i32::from(changed));
-        }
-        EE_SCREENS_SEPX_POST_406 | EE_SCREENS_SEPX_POST_407 => {
-            let pl = crate::gamecpp::records::player_at(&sim_world.shared, i[0] as usize);
-            let epoch = crate::tech_tree::objects::with_tree(
-                crate::tech_tree::objects::player_tree(pl, sim_world),
-                |t| t.mStartEpoch as isize as usize,
-                sim_world,
-            );
-            let msg = if op == EE_SCREENS_SEPX_POST_406 { 0x406 } else { 0x407 };
-            crate::editor::editor_selt_direct::post_editor(msg, i[0] as isize as usize, epoch, sim_world);
-        }
-        // `GetLoadThread()->Post403((void*)(uintptr_t)i0, i1 != 0)`: a player's tech tree to reload
-        EE_SCREENS_SEPX_POST_403 => crate::editor::editor_selt_direct::post_editor(
-            0x403,
-            i[0] as isize as usize,
-            (i[1] != 0) as usize,
-            sim_world,
-        ),
-        EE_SCREENS_SEPX_TT_LAND_BUILDING => {
-            let check = |class: ee_sim::world::view::ClassView<'_>| {
-                i32::from(crate::editor::editor_selt::is_land_building(class.category() as u32))
-            };
-            let res = crate::gamecpp::records::with_class_at_in(sim_world, i[0] as usize, check);
-            return Some(res.unwrap_or(0));
-        }
-        _ => return None,
-    }
-    Some(0)
-}
-
 /// Quick loads read the scenario from disk. Keep the save's in-memory file
 /// and the load's mode independent even when both requests are queued.
 pub(crate) fn editor_quick_action(load: bool) -> usize {

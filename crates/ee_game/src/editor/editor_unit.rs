@@ -335,7 +335,42 @@ pub(crate) struct UnitState {
     pub gate_held: bool,
 }
 
-fn op<H: SeplHost + ?Sized>(
+/// The tab's world, tools, mouse and action queue.
+pub trait UnitHost {
+    /// The world actions a gesture or a build needs.
+    fn unit_handle(&mut self, request: UnitHandle, sim_world: &mut ee_sim::World) -> usize;
+    fn command_press(
+        &mut self,
+        listener: usize,
+        at: ee_base::math::types::Ge2DPoint,
+        sim_world: &mut ee_sim::World,
+    ) -> Option<ee_base::math::types::Ge3DPoint>;
+    fn command_target(
+        &mut self,
+        at: ee_base::math::types::Ge2DPoint,
+        height: f32,
+    ) -> (ee_base::math::types::Ge3DPoint, f32);
+    fn rotate_units(&mut self, action: usize, angle: f32, sim_world: &mut ee_sim::World);
+    fn delete_at_mouse(&mut self, sim_world: &mut ee_sim::World);
+    fn unit_view(&mut self) -> ee_base::math::types::GeRectangle;
+    fn selection_bounds(&mut self, rect: Option<ee_base::math::types::GeRectangle>);
+    fn select_world(
+        &mut self,
+        action: usize,
+        rect: Option<ee_base::math::types::GeRectangle>,
+        sim_world: &mut ee_sim::World,
+    );
+    fn unit_status(&mut self, _unit: usize, _sim_world: &ee_sim::World) -> status::UnitStatus {
+        Default::default()
+    }
+    fn cargo_row(&mut self, carrier: i32, index: i32, sim_world: &ee_sim::World) -> Option<(u32, Vec<u8>)>;
+    fn class_row(&mut self, id: i32, _sort: UnitSort, _sim_world: &ee_sim::World) -> classes::ClassRow {
+        classes::ClassRow { id, ..Default::default() }
+    }
+    fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4], sim_world: &mut ee_sim::World) -> i32;
+}
+
+fn op<H: UnitHost + ?Sized>(
     h: &mut H,
     op: u32,
     p: [usize; 3],
@@ -353,11 +388,11 @@ pub enum UnitHandle {
     WallPlayer(usize),
 }
 
-fn clear_ghosts<H: SeplHost + ?Sized>(h: &mut H, locked: bool, sim_world: &mut ee_sim::World) {
+fn clear_ghosts<H: UnitHost + ?Sized>(h: &mut H, locked: bool, sim_world: &mut ee_sim::World) {
     op(h, EE_SCREENS_SEUN_OP_CLEAR_GHOSTS, [0; 3], [locked as i32, 0, 0, 0], [0.0; 4], sim_world);
 }
 
-fn lock<H: SeplHost + ?Sized>(h: &mut H, enter: bool, sim_world: &mut ee_sim::World) {
+fn lock<H: UnitHost + ?Sized>(h: &mut H, enter: bool, sim_world: &mut ee_sim::World) {
     op(h, EE_SCREENS_SEUN_OP_LOCK, [0; 3], [enter as i32, 0, 0, 0], [0.0; 4], sim_world);
 }
 
@@ -404,7 +439,7 @@ impl UnitTab {
 
     /// Create the placement tools while preserving the form's logical control slots.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn new<H: SeplHost + ?Sized>(
+    pub(crate) fn new<H: UnitHost + ?Sized>(
         h: &mut H,
         shell: usize,
         form: usize,
@@ -463,7 +498,7 @@ impl UnitTab {
     }
 
     /// Cancel outstanding gestures and release the placement and selection actions.
-    pub fn destroy<H: SeplHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
+    pub fn destroy<H: UnitHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         self.release_gestures(h);
         for a in [
             self.mouse_click,
@@ -489,13 +524,13 @@ impl UnitTab {
     }
 
     /// `PlaceWall`: the wall from the build tool's start to its end for the tab's player.
-    pub fn place_wall<H: SeplHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
+    pub fn place_wall<H: UnitHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         let player = self.current_player();
         op(h, EE_SCREENS_SEUN_OP_PLACE_WALL, [self.shell, self.place_wall, 0], [player, 0, 0, 0], [0.0; 4], sim_world);
     }
 
     /// `EndWall`: the ghosts cleared, the placement ended.
-    pub fn end_wall<H: SeplHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
+    pub fn end_wall<H: UnitHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         clear_ghosts(h, false, sim_world);
         {
             let mut model = self.model.lock();
@@ -506,7 +541,7 @@ impl UnitTab {
 
     /// `Update` (each frame): the unit ghost at the mouse, the wall ghosts, or a gate on the wall under the mouse.
     /// The original's early-out tested the move action, never NULL: it always runs.
-    pub fn update<H: SeplHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
+    pub fn update<H: UnitHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         let state = self.state();
         if !state.placing && self.move_unit == 0 {
             return;
@@ -522,13 +557,13 @@ impl UnitTab {
     }
 
     /// `PlaceGate`: the gate on the build tool's tile and direction for the tab's player.
-    pub fn place_gate<H: SeplHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
+    pub fn place_gate<H: UnitHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         let player = self.current_player();
         op(h, EE_SCREENS_SEUN_OP_PLACE_GATE, [self.shell, self.place_gate, 0], [player, 0, 0, 0], [0.0; 4], sim_world);
     }
 
     /// `EndGate`: the ghosts cleared, the placement ended, the player's walls' colour restored.
-    pub fn end_gate<H: SeplHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
+    pub fn end_gate<H: UnitHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         clear_ghosts(h, false, sim_world);
         {
             let mut model = self.model.lock();
@@ -541,7 +576,7 @@ impl UnitTab {
 
     /// The gate tool's `Cancel` (`gate` the C++ `EESEUIBuildGate`): its player read, `EndGate`, the gate class's
     /// media unloaded for that player.
-    pub fn cancel_gate<H: SeplHost + ?Sized>(&self, h: &mut H, gate: usize, sim_world: &mut ee_sim::World) {
+    pub fn cancel_gate<H: UnitHost + ?Sized>(&self, h: &mut H, gate: usize, sim_world: &mut ee_sim::World) {
         let player = h.unit_handle(UnitHandle::GatePlayer(gate), sim_world);
         self.end_gate(h, sim_world);
         op(h, EE_SCREENS_SEUN_OP_UNLOAD_GATE, [0, player, gate], [0; 4], [0.0; 4], sim_world);
@@ -549,14 +584,14 @@ impl UnitTab {
 
     /// The wall tool's `Cancel` (`wall` the C++ `EESEUIBuildWall`): its player read, `EndWall`, the wall
     /// technology's class media unloaded for that player.
-    pub fn cancel_wall<H: SeplHost + ?Sized>(&self, h: &mut H, wall: usize, sim_world: &mut ee_sim::World) {
+    pub fn cancel_wall<H: UnitHost + ?Sized>(&self, h: &mut H, wall: usize, sim_world: &mut ee_sim::World) {
         let player = h.unit_handle(UnitHandle::WallPlayer(wall), sim_world);
         self.end_wall(h, sim_world);
         op(h, EE_SCREENS_SEUN_OP_UNLOAD_WALL, [0, player, wall], [0; 4], [0.0; 4], sim_world);
     }
 
     /// `ReselectUnitType`: the list's class picked again while placing.
-    pub fn reselect_unit_type<H: SeplHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
+    pub fn reselect_unit_type<H: UnitHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         if self.state().placing {
             self.select_unit_type(h, sim_world);
         }
@@ -564,7 +599,7 @@ impl UnitTab {
 
     /// `Leave`: the full game view, the player combo hidden, the selection cleared, a move cancelled, the
     /// placement ended and its ghosts cleared.
-    pub fn leave<H: SeplHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
+    pub fn leave<H: UnitHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         self.release_gestures(h);
         op(h, EE_SCREENS_SEUN_OP_GAME_VIEW, [0; 3], [0; 4], [0.0; 4], sim_world);
         self.model.lock().player_selector.visible = false;
@@ -586,7 +621,7 @@ impl UnitTab {
     }
 
     /// `ShowUnitStatus`: the upgrade panel shows the unit (0: none).
-    pub fn show_unit_status<H: SeplHost + ?Sized>(&self, h: &mut H, unit: usize, sim_world: &ee_sim::World) {
+    pub fn show_unit_status<H: UnitHost + ?Sized>(&self, h: &mut H, unit: usize, sim_world: &ee_sim::World) {
         let mut panel = h.unit_status(unit, sim_world);
         let mut state = self.model.lock();
         if unit == 0 {
@@ -606,7 +641,7 @@ impl UnitTab {
 
     /// `Enter`: the game view right of the panel, the player combo under the owner radios (shown with Players
     /// checked), the class list refreshed.
-    pub fn enter<H: SeplHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
+    pub fn enter<H: UnitHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         op(h, EE_SCREENS_SEUN_OP_GAME_VIEW, [0; 3], [1, 0, 0, 0], [0.0; 4], sim_world);
         {
             let mut state = self.model.lock();
@@ -618,7 +653,7 @@ impl UnitTab {
 
     /// `SelectUnitType`: the list's class picked for placing by the tab's player when it may place it (a wall
     /// technology starts the wall tool, a gate the gate tool), then posted to the load thread (its ghost).
-    pub fn select_unit_type<H: SeplHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
+    pub fn select_unit_type<H: UnitHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         let Some(line) = self.model.lock().unit_classes.selected else { return };
         let line = line as i32;
         self.cancel_builds(h, sim_world);
@@ -654,7 +689,7 @@ impl UnitTab {
         op(h, EE_SCREENS_SEUN_OP_POST_GHOST, [self.form, self.form, 0], [line, id, 0, 0], [0.0; 4], sim_world);
     }
 
-    fn cancel_builds<H: SeplHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
+    fn cancel_builds<H: UnitHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         if self.state().placing_gate {
             op(h, EE_SCREENS_SEUN_OP_CANCEL_BUILD, [self.shell, 0, 0], [1, 0, 0, 0], [0.0; 4], sim_world);
         }
@@ -665,7 +700,7 @@ impl UnitTab {
 
     /// `UpdateSelection`: the cargo list refilled from the selected units' cargo, its selected line kept where it
     /// can be (else the last line).
-    pub fn update_selection<H: SeplHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
+    pub fn update_selection<H: UnitHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         let count = op(h, EE_SCREENS_SEUN_OP_SELECTED_COUNT, [0, self.form, 0], [0; 4], [0.0; 4], sim_world);
         let mut entries = Vec::new();
         for k in 0..count {
@@ -681,7 +716,7 @@ impl UnitTab {
 
     /// `RefreshUnitList`: when the palette, owner or sort changed, any placement cancelled and the classes the
     /// editor lists, the owner may place and the palette holds listed (sorted by the list's comparator).
-    pub fn refresh_unit_list<H: SeplHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
+    pub fn refresh_unit_list<H: UnitHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         let (mode, filters, listed) = {
             let model = self.model.lock();
             (model.unit_palette as i32, model.unit_filters, model.unit_state)
@@ -711,7 +746,7 @@ impl UnitTab {
         model.unit_state.type_mode = mode;
     }
 
-    fn release_gestures<H: SeplHost + ?Sized>(&self, h: &mut H) {
+    fn release_gestures<H: UnitHost + ?Sized>(&self, h: &mut H) {
         let was_active = {
             let mut model = self.model.lock();
             model.unit_command.cancel();
@@ -725,7 +760,7 @@ impl UnitTab {
     /// `MouseMove` over the game view at `x`, `y`: without a placement, selects (left), commands (right) or picks
     /// up a unit (a double click; a gate is held for re-placing); while placing a unit, tracks the unit under the
     /// mouse, places (left) or cancels (right release); the wall and gate tools follow the mouse.
-    pub fn mouse_move<H: SeplHost + ?Sized>(&self, h: &mut H, x: f32, y: f32, sim_world: &mut ee_sim::World) {
+    pub fn mouse_move<H: UnitHost + ?Sized>(&self, h: &mut H, x: f32, y: f32, sim_world: &mut ee_sim::World) {
         let xy = [x, y, 0.0, 0.0];
         let in_view = |h: &mut H, sim_world: &mut ee_sim::World| {
             op(h, EE_SCREENS_SEUN_OP_IN_VIEW, [0; 3], [0; 4], xy, sim_world) != 0
@@ -873,7 +908,7 @@ impl UnitTab {
     }
 
     /// `UpdateKeys`: Delete deletes the selected units (Shift: the action's group flag).
-    pub fn update_keys<H: SeplHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
+    pub fn update_keys<H: UnitHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         if op(h, EE_SCREENS_SEUN_OP_SELECTED_COUNT, [0; 3], [0; 4], [0.0; 4], sim_world) as u32 > 0 {
             let keys = op(h, EE_SCREENS_SEUN_OP_KEYS, [0; 3], [0; 4], [0.0; 4], sim_world);
             if keys & 1 != 0 {
@@ -903,7 +938,7 @@ mod tests {
         log: Vec<(u32, [i32; 4])>,
     }
 
-    impl SeplHost for Rec {
+    impl UnitHost for Rec {
         fn command_press(
             &mut self,
             _: usize,

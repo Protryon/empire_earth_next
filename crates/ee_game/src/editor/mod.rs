@@ -11,7 +11,6 @@ pub(crate) mod editor_calls;
 pub mod editor_conditions;
 #[cfg(test)]
 mod editor_cpp_consts_tests;
-mod editor_direct;
 pub mod editor_effects;
 mod editor_effects_ids;
 pub mod editor_effects_more;
@@ -67,7 +66,6 @@ pub mod editor_selt;
 pub(crate) mod editor_selt_direct;
 #[cfg(not(test))]
 pub(crate) mod editor_selt_ffi;
-pub mod editor_sepl;
 pub mod editor_seplx;
 pub mod editor_setnx;
 pub mod editor_seunx;
