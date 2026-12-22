@@ -92,10 +92,10 @@ impl crate::units::player::PlayerMutation for RecountMorale {
         let effect = unit.and_then(|u| pw::morale_effect(u, &world.area_effects));
         let radius = effect.map_or(0., |e| world.area_effects.radius_in(world, e));
         let morale = effect.map(|effect| {
-            world.area_effects.mark_dirty(effect.raw());
+            world.area_effects.mark_dirty(effect);
             crate::tech::area_records::AreaEffects::recount_in(world, effect);
             let records = &world.area_effects;
-            (records.level_in(world, effect), records.max_level(effect.raw()), records.radius_in(world, effect))
+            (records.level_in(world, effect), records.max_level(effect), records.radius_in(world, effect))
         });
         super::resource_center::Housing::collect(
             main,

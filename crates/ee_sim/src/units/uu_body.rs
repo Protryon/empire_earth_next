@@ -1762,8 +1762,8 @@ pub(crate) fn mark_generated(world: &mut crate::World, player: u64) {
     let mut current = units.get_by_handle(first);
     while let Some(unit) = current {
         if let Some(part) = unit.unit.mComplexUnit.and_then(|id| units.get(id)) {
-            for effect in part.complex.mAreaEffects.items() {
-                areas.mark_dirty(effect.raw());
+            for &effect in part.complex.mAreaEffects.items() {
+                areas.mark_dirty(effect);
             }
         }
         current = unit.rts.mNext.and_then(|id| units.get(id));

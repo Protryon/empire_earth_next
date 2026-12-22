@@ -425,7 +425,7 @@ mod game {
             .items()
             .iter()
             .copied()
-            .find(|e| records.fields(e.raw()).mKind as i64 == AREA_EFFECT_MORALE_FROM_BUILDINGS)
+            .find(|&e| records.fields(e).mKind as i64 == AREA_EFFECT_MORALE_FROM_BUILDINGS)
     }
 }
 

@@ -403,9 +403,9 @@ fn native_effects_bind_in_slot_order_before_retiring_only_trailing_waypoints() {
     assert_eq!(world.units().holders(id), Some(before + 2));
     let generated = record.complex.mAreaEffects.items();
     assert_eq!(generated.len(), 2);
-    let morale = world.area_effects.fields(generated[0].raw());
+    let morale = world.area_effects.fields(generated[0]);
     assert_eq!((morale.mKind, morale.mMax), (EE_AREA_EFFECT_MORALE_FROM_BUILDINGS, 8));
-    assert_eq!(world.area_effects.fields(generated[1].raw()).mKind, EE_AREA_EFFECT_HEALING);
+    assert_eq!(world.area_effects.fields(generated[1]).mKind, EE_AREA_EFFECT_HEALING);
     assert_eq!(record.owned_goal_queue(0).unwrap().goals, goals[..2]);
     assert_eq!(record.complex.mActiveGoal, crate::ids::GoalId::from_raw(goals[1]));
     for (slot, goal) in goals.into_iter().enumerate() {

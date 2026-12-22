@@ -709,7 +709,7 @@ fn recompute_area_effects_skips_the_pending_list() {
         template: None,
         fields: EeAreaEffectFields { mKind: EE_AREA_EFFECT_MORALE_FROM_BUILDINGS, ..Default::default() },
     });
-    crate::units::uc_body::UnitEdit::AddGeneratedEffect(crate::ids::AreaEffectHandle::from_raw(effect).unwrap())
+    crate::units::uc_body::UnitEdit::AddGeneratedEffect(effect)
         .apply_in(&mut world, handle)
         .unwrap();
     let mut owner = Box::new(crate::world::Player::new());

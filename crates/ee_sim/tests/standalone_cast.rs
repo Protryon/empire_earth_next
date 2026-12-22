@@ -824,9 +824,9 @@ impl Session {
             let generated = caster.complex.mAreaEffects.items();
             assert_eq!(generated.len(), usize::from(active));
             if active {
-                let fields = areas.fields(generated[0].raw());
+                let fields = areas.fields(generated[0]);
                 assert_eq!(fields.mKind, EE_AREA_EFFECT_CLOAKING);
-                assert!(areas.effects.read(generated[0].raw(), |e| e
+                assert!(areas.effects.read(generated[0], |e| e
                     .template
                     .as_ref()
                     .unwrap()

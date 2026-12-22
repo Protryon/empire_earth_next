@@ -342,7 +342,7 @@ mod tests {
     use super::*;
     use crate::{
         app::unit_sets::{DbUnitSet, ReplaceSets},
-        ids::{AreaEffectHandle, ClassId, PlayerId, UnitId},
+        ids::{ClassId, PlayerId, UnitId},
         tech::area_effect::{
             EeAreaEffectCount, EeAreaEffectData, EeAreaEffectFields, EE_AREA_EFFECT_CALAMITY_IMMUNITY,
         },
@@ -431,7 +431,7 @@ mod tests {
             .complex
             .mAffectingAreaEffects
             .items
-            .push(AreaEffectHandle::from_raw(effect).unwrap());
+            .push(effect);
         let victim = Victim { unit, id: 2 };
         assert_eq!(impact(&world, unit, true), Some(Impact::Immune { victim, graphic: 0 }));
         assert_eq!(impact(&world, unit, false), Some(Impact::Damage(victim)));

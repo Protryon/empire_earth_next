@@ -1014,18 +1014,16 @@ fn random_heading_is_drawn_once_even_without_a_class() {
 #[test]
 fn effect_checksum_wraps_across_both_lists() {
     use crate::{
-        ids::AreaEffectHandle,
         tech::area_effect::{EeAreaEffectCount, EeAreaEffectFields},
         world::heads::AreaEffectHead,
     };
     let mut world = crate::World::new();
     let mut effect = |player| {
-        AreaEffectHandle::from_raw(world.area_effects.effects.insert(AreaEffectHead {
+        world.area_effects.effects.insert(AreaEffectHead {
             template: None,
             count: EeAreaEffectCount { mReferenceCount: 1 },
             fields: EeAreaEffectFields { mPlayer: player, ..Default::default() },
-        }))
-        .unwrap()
+        })
     };
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;

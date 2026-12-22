@@ -123,7 +123,7 @@ mod tests {
     use super::*;
     use crate::{
         app::unit_sets::{DbUnitSet, ReplaceSets},
-        ids::{AreaEffectHandle, AreaGraphicHandle, PlayerId},
+        ids::{AreaGraphicHandle, PlayerId},
         tech::area_effect::{EeAreaEffectCount, EeAreaEffectData, EeAreaEffectFields},
         world::{game_hooks::GameSession, heads::AreaEffectHead, view_tests::FakeWorld, Player, Unit, WorldView},
     };
@@ -246,13 +246,13 @@ mod tests {
             .complex
             .mAffectingAreaEffects
             .items
-            .push(AreaEffectHandle::from_raw(effect).unwrap());
+            .push(effect);
         let mut class = ClassSnapshot { kind: kind::LEPROSY, ..Default::default() };
         class.cast.blocked_by_immunity = true;
         assert_eq!(next(&world, &class, caster, &mut vec![unit]), None);
         world
             .area_effects
-            .replace_graphic(AreaEffectHandle::from_raw(effect).unwrap(), AreaGraphicHandle::from_raw(91));
+            .replace_graphic(effect, AreaGraphicHandle::from_raw(91));
         assert_eq!(next(&world, &class, caster, &mut vec![unit]), Some(Action::ShowImmunity { unit, graphic: 91 }));
         class.cast.blocked_by_immunity = false;
         assert_eq!(next(&world, &class, caster, &mut vec![unit, caster]), Some(Action::Infect(caster)));

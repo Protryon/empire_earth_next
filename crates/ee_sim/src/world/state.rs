@@ -446,7 +446,7 @@ impl World {
         // A wholesale reset discards all area holders together with the unit
         // arena. Normal retirement delivers callbacks before this point.
         self.active_area_effects.clear();
-        self.area_effects = Default::default();
+        self.area_effects.effects.clear();
         // Queues retain both live handles and saved IDs. Discard them before
         // a replacement unit can acquire either the address or the ID.
         self.active_lists = Default::default();

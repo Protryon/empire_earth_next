@@ -409,7 +409,7 @@ mod tests {
             action: 0,
             group_action: Some(77),
             goal: None,
-            affecting: vec![AreaEffectHandle::from_raw(effect).unwrap()],
+            affecting: vec![effect],
             generated: Vec::new(),
         };
         let calls = std::cell::RefCell::new(Vec::new());

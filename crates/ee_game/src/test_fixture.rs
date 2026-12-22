@@ -426,7 +426,7 @@ fn unit_effect(
         gc::records::UnitKey::Handle(unit),
         |world, u| {
             let effects = if affecting { &u.complex.mAffectingAreaEffects } else { &u.complex.mAreaEffects };
-            effects.items().get(index).map(|item| world.area_effects.fields(item.raw()))
+            effects.items().get(index).map(|&item| world.area_effects.fields(item))
         },
         sim_world,
     )
