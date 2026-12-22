@@ -277,7 +277,7 @@ fn saved_and_network_selections_resume_shared_formation_orders() {
             link_in(w, handle, after);
             after = handle as usize;
         }
-        w.player_handle(slot())
+        w.player_key(slot()).unwrap()
     });
     let pristine = UnitArchive::decode(&save(&source)).unwrap();
     select(&source, SELECT, A);
