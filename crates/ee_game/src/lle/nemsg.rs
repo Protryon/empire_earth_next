@@ -6,7 +6,7 @@
 //! disjoint from even game message IDs. No message ID is a memory address.
 //! The last release destroys the record matching its type. Exported bytes stay in Rust vectors.
 
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 
 use ee_base::fs::{self, FileHandle, FsFile, FsWrite};
 use ee_net::msgid::{NEMessageID, NESlot};
@@ -272,11 +272,11 @@ fn import_transfer(data: &[u8]) -> usize {
 
 /// The response of a kind (tick, pause, unpause) to the server's message `sent`, from the server's slot: the tick's
 /// carries the server's physics counts.
-pub(crate) fn new_response(server: usize, kind: u8, sent: usize) -> usize {
+pub(crate) fn new_response(server: crate::gamecpp::session_objs::SessionId, kind: u8, sent: usize) -> usize {
     // the sent message's first member: the tick's tick, the pause's or unpause's unique ID
     let sent = value(sent, 0) as u32;
     let response = if kind == NEMessageID::kNetMessageCommunicationsTick as u8 {
-        let comms = crate::gamecpp::net::net(server as *const c_void);
+        let comms = crate::gamecpp::session_objs::handles(server);
         let values = [
             comms.get(EeNetCommsField::CtsProcessed),
             sent,

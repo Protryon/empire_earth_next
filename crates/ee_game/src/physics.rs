@@ -354,7 +354,7 @@ impl<'t> PhysicsFrame<'t> {
 
 /// The client's `mHasLeftGame` (gCommunications an `EEClient`).
 fn client_has_left() -> bool {
-    gc::session_objs::with_client_tail(gc::globals::get!(gCommunications) as usize, |t| t.mHasLeftGame)
+    gc::session_objs::with_current_client(|t| t.mHasLeftGame)
 }
 
 /// The host's auto-save request to every client and itself (`SendToAllAndWait(new EEMRecord(kMessageLoadOrSaveGame,

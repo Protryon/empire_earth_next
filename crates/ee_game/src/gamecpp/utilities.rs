@@ -425,7 +425,7 @@ pub(super) fn point_unit_or_tile_on(
 pub fn exit_game(sim_world: &mut ee_sim::World) {
     if super::net::global().is_client() {
         if super::net::global().client.and_then(|c| c.connection()).is_some_and(|c| c != 0) {
-            if super::session_objs::with_client_tail(super::globals::get!(gCommunications) as P, |t| t.mIsServerLost) {
+            if super::session_objs::with_current_client(|t| t.mIsServerLost) {
                 let me = crate::gamecpp::records::world_fields(&sim_world.shared).mCurrentPlayer;
                 super::session_objs::remove_player(me as u8, false, false, true, sim_world);
             } else {

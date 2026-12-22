@@ -8,7 +8,6 @@ use super::fx_world::EffectSite;
 use crate::app::camera::{EeAppCameraMove, EE_APP_CAMERA_NO_UNIT};
 use crate::gamecpp::camera_io;
 use crate::gamecpp::global_objects as gobj;
-use crate::gamecpp::globals as g;
 use crate::gamecpp::records::player_at;
 use crate::gamecpp::wstr;
 
@@ -221,7 +220,7 @@ pub(crate) fn show_dialog(
 }
 
 fn dialog_paused() -> bool {
-    !g::have!(gCommunications)
+    !crate::gamecpp::net::present()
         || crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::IsGamePaused) != 0
 }
 

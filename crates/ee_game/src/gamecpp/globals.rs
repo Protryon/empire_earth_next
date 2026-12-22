@@ -153,7 +153,6 @@ macro_rules! ee_globals {
 }
 
 ee_globals! {
-    ptr gCommunications = "?gCommunications@@3PEAVNESynchronousCommunications@@EA";
     ptr gCheatCodes = "?gCheatCodes@@3PEAVEECheatCodes@@EA";
     val gAOCRomanChecksum: i32 = 1 => "?gAOCRomanChecksum@@3JA";
     val gAOCPacificChecksum: i32 = 1 => "?gAOCPacificChecksum@@3JA";
@@ -249,7 +248,7 @@ mod tests {
 
     #[test]
     fn symbols_are_msvc_names() {
-        assert_eq!(NAMES.len(), 14);
+        assert_eq!(NAMES.len(), 13);
         for retired in [
             "gDataPath",
             "gPhysics",
@@ -280,6 +279,7 @@ mod tests {
             "gUIManager",
             "gUserInterface",
             "gDataPreLoading",
+            "gCommunications",
         ] {
             assert!(NAMES.iter().all(|(name, _)| *name != retired));
         }

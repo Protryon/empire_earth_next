@@ -648,17 +648,18 @@ pub(crate) fn entry_new_client(world_cell: &'static crate::sim_world::WorldCell)
     session_objs::client_new(world_cell);
 }
 
-/// Creates a new server communications object in `gCommunications`.
+/// Creates a new server and makes its session the current one.
 pub(crate) fn entry_new_server(world_cell: &'static crate::sim_world::WorldCell) {
     let adapter = global_objects::with_settings(|p| p.mNetworkAdapter as u32);
     session_objs::server_new(b"EEName", adapter, 0, 0, true, true, world_cell);
 }
 
-/// Deletes `gCommunications` (clearing the global when `detach` is true).
+/// Deletes the current network session (which stays current unless `detach` is true).
 pub(crate) fn comm_delete(detach: bool) {
-    let c =
-        if detach { globals::swap!(gCommunications, core::ptr::null_mut()) } else { globals::get!(gCommunications) };
-    session_objs::comms_delete(c as P);
+    let session = if detach { session_objs::take_current() } else { session_objs::current() };
+    if let Some(session) = session {
+        session_objs::comms_delete(session);
+    }
 }
 
 pub(crate) use crate::campaign::{campaign_delete, campaign_new};

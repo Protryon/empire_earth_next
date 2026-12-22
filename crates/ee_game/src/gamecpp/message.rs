@@ -21,7 +21,7 @@
 use std::ffi::c_void;
 
 use super::msg_direct as md;
-use super::session_objs::{with_client_tail, with_server_tail};
+use super::session_objs::{with_current_client, with_current_server};
 use super::wstr::{self, WStr};
 use super::P;
 use ee_base::math::types::Ge3DPoint;
@@ -690,7 +690,7 @@ pub fn msg_world_act(
         WorldCommand::MigratingOff => {
             // the host migration over as the game restarts
             if super::net::present() && super::net::global().is_client() {
-                with_client_tail(super::globals::get!(gCommunications) as P, |t| t.mIsMigrating = false);
+                with_current_client(|t| t.mIsMigrating = false);
             } else if super::net::present() {
                 with_host_tail(|t| t.mIsMigrating = false);
             }
@@ -786,8 +786,7 @@ pub fn msg_world_act(
         WorldCommand::AllLoaded => {
             // every human has loaded: the slots sent, the main screen shown everywhere
             // EEServer::SendPlayerSlotInfo: the session's member on the host's server
-            let server = super::globals::get!(gCommunications) as P;
-            super::session_objs::send_slot_info(server, sim_world);
+            super::session_objs::send_slot_info(super::session_objs::current().expect("the host's session"), sim_world);
             with_host_tail(|t| t.mLoadState = 2);
             let message = super::mrecord::new_record(
                 ee_sim::message_ids::EEMessageID::kMessageLoadMainScreen as u8,
@@ -910,9 +909,9 @@ pub fn msg_player_act(
     }
 }
 
-/// The host's server's plain tail (`gCommunications`).
+/// The host's server's plain tail.
 fn with_host_tail<R>(f: impl FnOnce(&mut super::session_objs::EeGamecppServerTail) -> R) -> R {
-    with_server_tail(super::globals::get!(gCommunications) as P, f)
+    with_current_server(f)
 }
 
 /// The command captured the queue and destination. Only effect attachments

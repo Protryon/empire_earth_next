@@ -62,7 +62,12 @@ pub(crate) fn connection_request(behind_firewall: bool, name: &[u8]) -> P {
 
 /// `new NEMRecord(kNetMessageClientConnectionRequestResponse, {error, second, first, the current CT},
 /// {gGameVersion})` (the members' order the C++ case had: its a2 before its a1).
-pub(crate) fn new_connection_response(server: P, error: i64, first: i64, second: i64) -> P {
+pub(crate) fn new_connection_response(
+    server: super::session_objs::SessionId,
+    error: i64,
+    first: i64,
+    second: i64,
+) -> P {
     let ct = super::session_objs::handles(server).current_ct();
     crate::lle::netrecord::new_filled(
         ee_net::msgid::NEMessageID::kNetMessageClientConnectionRequestResponse as u8,
@@ -105,7 +110,7 @@ pub(crate) fn new_slot_info(player: u8, slot: u8, address: P) -> P {
 }
 
 /// `server->GetClientAddress(slot, out)`.
-pub(crate) fn client_address(server: P, slot: u8, out: P) {
+pub(crate) fn client_address(server: super::session_objs::SessionId, slot: u8, out: P) {
     // No live server: no client has an address.
     let Some(engine) = super::session_objs::handles(server).server else {
         return;

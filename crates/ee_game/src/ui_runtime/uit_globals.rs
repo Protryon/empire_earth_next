@@ -3,19 +3,18 @@
 //! export of another Rust module (the ghosts, the tech tree, the button objects, the physics' clock, the computer
 //! players). Each is the shim's statement; the logic over [`Cpp`](crate::ui_host::game_cpp::Cpp) is unchanged.
 
-use crate::gamecpp::globals::{get, have};
 use crate::ui_host::game_cpp::EeScreensShimULongOut;
 
 // ---- the globals
 
 pub(crate) fn communications() -> usize {
-    get!(gCommunications) as usize
+    crate::gamecpp::session_objs::current().map_or(0, |session| session.raw())
 }
 pub(crate) fn comms_present() -> bool {
-    have!(gCommunications)
+    crate::gamecpp::net::present()
 }
 pub(crate) fn ug_has_communications() -> bool {
-    have!(gCommunications)
+    crate::gamecpp::net::present()
 }
 pub(crate) fn conductor() -> usize {
     ee_audio::sound::mixerobj::active().map_or(0, |m| m.raw())

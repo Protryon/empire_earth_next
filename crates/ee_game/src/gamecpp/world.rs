@@ -1513,11 +1513,10 @@ pub fn move_to_slot(
     }
     super::records::with_player_mut(old, |p| p.rts.mSlot = own_slot, sim_world);
     let id = super::records::player_rts(pl, sim_world).mPlayerID as u8 as usize;
-    let comms = super::globals::get!(gCommunications) as P;
     if crate::gamecpp::net::global().is_server() {
-        super::session_objs::with_server_tail(comms, |t| t.mFastSelectionID = t.mFastSelection[id]);
+        super::session_objs::with_current_server(|t| t.mFastSelectionID = t.mFastSelection[id]);
     } else {
-        super::session_objs::with_client_tail(comms, |t| t.mFastSelectionID = t.mFastSelection[id]);
+        super::session_objs::with_current_client(|t| t.mFastSelectionID = t.mFastSelection[id]);
     }
     if crate::gamecpp::records::player_is_human(old, sim_world) {
         super::records::with_player_mut(old, |p| p.names.mHumanName.assign_bytes(&old_name), sim_world);
