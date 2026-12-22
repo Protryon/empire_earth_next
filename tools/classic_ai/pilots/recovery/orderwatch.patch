@@ -1,0 +1,31 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -648,4 +648,22 @@
+ -- EECPRMSplitByDemand: half the personality's floors first, the rest by the shortfall (demand less stock) plus a
+ -- quarter of the demand, capped by the capacity; what the caps leave goes to the heaviest with room
++-- Read the already assembled request queues at each demand sample.
++local function orders(view, memory)
++    local function describe(entries, kind)
++        for step, q in ipairs(entries) do
++            for k, req in ipairs(q) do
++                local n = req.n or 1
++                local c = U().cost(req.class)
++                if c then
++                    print(string.format("classic_lua demand.queue kind=%s epoch=%d idx=%d class=%s n=%d cost=%d/%d/%d/%d/%d",
++                        kind, step - 1, k, req.class, n, c.food or 0, c.wood or 0, c.stone or 0, c.gold or 0, c.iron or 0))
++                end
++            end
++        end
++    end
++    describe(U().state(memory).req, "units")
++    describe(B().state(memory).q, "build")
++end
++
+ local function split_by_demand(view, memory)
+     local rm = R.state(memory)
+@@ -745,4 +763,5 @@
+     end
+     if log_demand then
++        orders(view, memory)
+         local function row(t)
+             return string.format("%d/%d/%d/%d/%d", t.food, t.wood, t.stone, t.gold, t.iron)

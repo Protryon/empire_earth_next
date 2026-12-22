@@ -4194,12 +4194,21 @@ local function raid_step(view, memory)
     g = G.create(a, {task = o.task, role = "raid", target = e.player, x = x or -1, y = y or -1, home_x = view.town_x,
                      home_y = view.town_y})
     G.add(a, g, ids)
+    -- A land raid has no transports. Use the same reachability
+    -- check as a party that has already landed on an island.
+    if view.era >= ERA.copper then g.same_land = true end
     if x then
         g.same_land = true
         print(string.format("classic_lua spear.party n=%d x=%d y=%d", n, x, y))
     end
     g.route, g.route_avoid = true, RAID_ROUTE_AVOID   -- (lib.groups: the legs by ai.route round the known towers)
     g.raid_n, g.raid_sent = #ids, view.time
+    if view.era >= ERA.copper then
+        for k = 1, #g.units, 20 do
+            print(string.format("classic_lua party.sent id=%d n=%d phase=%d members=%s",
+                g.id, #g.units, view.epoch, table.concat(g.units, ",", k, math.min(k + 19, #g.units))))
+        end
+    end
     if warning then
         warning.answered, g.same_land = true, true
         print(string.format("classic_lua army.raid response id=%d tower=%d,%d", g.id, warning.x, warning.y))
@@ -4509,6 +4518,9 @@ local function refresh_members(view, memory, a)
                 if id and id ~= old and cols.player[k] == memory.me then
                     g.units[k] = id
                     g.aims[old] = nil
+                    if g.role == "raid" then
+                        print(string.format("classic_lua party.swap id=%d old=%d new=%d", g.id, old, id))
+                    end
                 end
             end
         end
