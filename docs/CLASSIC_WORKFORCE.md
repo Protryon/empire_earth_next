@@ -472,3 +472,8 @@ matched all 2,807. All 15 Lua modules in each of the 17 test
 seats matched the committed scripts after applying the seat's
 module prefix. See [the commands](CLASSIC_SUPPLY_TESTS.md#hiring-against-current-jobs)
 to rebuild the runs.
+
+The [arrival study](CLASSIC_WORKER_ARRIVALS.md) follows newly
+observed workers to their first delivery. It tests safer training
+centers on 514 and 518, and compares hiring more woodcutters
+with choosing a different tree on 506.

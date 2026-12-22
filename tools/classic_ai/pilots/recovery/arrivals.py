@@ -68,7 +68,7 @@ def measure(lines, seat, end):
         elif verb == "next.death" and body.startswith("unit=citizen "):
             d = game_log.kv(body)
             if d.get("id") in arrivals:
-                deaths[d["id"]] = ms, int(d["x"]) >= 0 and int(d["y"]) >= 0
+                deaths[d["id"]] = ms, not game_log.off_map_citizen(body + " ")
 
     if receipt is not None or not arrivals:
         raise ValueError("incomplete center or citizen trace")

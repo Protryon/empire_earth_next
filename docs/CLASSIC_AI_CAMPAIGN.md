@@ -258,10 +258,12 @@ and changes to evacuation routes.
 1. **Mine staffing.** The arrival cap alone failed. Follow the next
    assignment of the displaced worker. Compare a productive local
    alternative with travel and waiting at the original site.
-2. **Replacing losses.** The tests of priority hiring split by map.
-   A local refill after a confirmed death made no change in four
-   traces. Check the production building, its queue, a safe job at
-   the exit and the time to the replacement's first delivery.
+2. **Replacing losses.** On [518](CLASSIC_WORKER_ARRIVALS.md#choosing-the-training-building)
+   avoiding exposed centers cut first-minute deaths from 53 to
+   four. On 514 none of the 51 replacements delivered anything.
+   Check how much cover lasts through training and the walk
+   from the exit to the first job. Keep recording the time to
+   first delivery and losses among workers already in the field.
 3. **When to return to a raided resource.** Track each attack, the
    nearby military response, tower coverage and deliveries between
    attacks. After a loss, give replacements safe work until the patch
