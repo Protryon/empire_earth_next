@@ -10,6 +10,7 @@ use ee_sim::ids::{GroupId, PlayerId, UnitId};
 use crate::ui_runtime::world_form;
 
 use crate::hud::main_form::*;
+use crate::hud::status_box::IconCount;
 
 // ------------------------------------------------------------------------------------------------ the strings
 
@@ -307,57 +308,26 @@ pub(crate) struct BoxCallHead {
     pub(crate) text: CallText,
 }
 
-/// Lock the shared status fields for one GET or SET only. All other operations
-/// may call back into the UI without holding the lock.
-pub(crate) fn status_box(
-    call: &mut BoxCallHead,
-    op: u32,
-    a: i64,
-    b: i64,
-    c: i64,
-    sim_world: &ee_sim::World,
-) -> Option<i64> {
-    use crate::hud::status_box::*;
-    if op == EE_SCREENS_BOX_OP_FORMAT {
-        let (b, c) = (b as i32, c as i32);
-        call.text.assign_bytes(
-            match a {
-                EE_SCREENS_BOX_FMT_PAIR => format!("{b}/{c}"),
-                EE_SCREENS_BOX_FMT_BONUS => format!("+ {b}"),
-                EE_SCREENS_BOX_FMT_SUM => format!("{b}+{c}"),
-                EE_SCREENS_BOX_FMT_ONE => format!("{b}"),
-                _ => String::new(),
-            }
-            .as_bytes(),
-        );
-        return Some(0);
+/// Each call locks the shared status fields once and lets go: the box's other calls may call back into the UI.
+impl BoxCallHead {
+    pub(crate) fn fields(&self) -> crate::hud::main_form_fields::EeScreensStatusBoxFields {
+        *self.o.mBox.lock().expect("status fields")
     }
-    if op == EE_SCREENS_BOX_OP_IN_CINEMATIC {
-        // SAFETY: the UI thread holds the world's lock over the box's update
-        return Some(ee_sim::world::WorldView::from_world(sim_world).is_some_and(|w| w.in_cinematic()) as i64);
+    pub(crate) fn edit_fields(&self, edit: impl FnOnce(&mut crate::hud::main_form_fields::EeScreensStatusBoxFields)) {
+        edit(&mut self.o.mBox.lock().expect("status fields"))
     }
-    if !matches!(op, EE_SCREENS_BOX_OP_GET | EE_SCREENS_BOX_OP_SET) {
-        return None;
-    }
-    let mut rec = call.o.mBox.lock().expect("status fields");
-    Some(match op {
-        EE_SCREENS_BOX_OP_GET => match a {
-            EE_SCREENS_BOX_FIELD_COUNT => rec.mAttributeCount as i64,
-            EE_SCREENS_BOX_FIELD_ARMOR_COUNT => rec.mArmorAttributeCount as i64,
-            EE_SCREENS_BOX_FIELD_RESOURCE_SHOWN => rec.mIsResourceShown as i64,
-            _ => *rec.mAttributes.get((a - EE_SCREENS_BOX_FIELD_ATTRIBUTES) as usize)? as i64,
-        },
-        EE_SCREENS_BOX_OP_SET => {
-            match a {
-                EE_SCREENS_BOX_FIELD_COUNT => rec.mAttributeCount = b as i32,
-                EE_SCREENS_BOX_FIELD_ARMOR_COUNT => rec.mArmorAttributeCount = b as i32,
-                EE_SCREENS_BOX_FIELD_RESOURCE_SHOWN => rec.mIsResourceShown = b != 0,
-                _ => *rec.mAttributes.get_mut((a - EE_SCREENS_BOX_FIELD_ATTRIBUTES) as usize)? = b as i32,
-            }
-            0
+    pub(crate) fn count(&self, which: IconCount) -> u32 {
+        match which {
+            IconCount::All => self.fields().icon_count,
+            IconCount::Armor => self.fields().armor_icon_count,
         }
-        _ => return None,
-    })
+    }
+    pub(crate) fn set_count(&self, which: IconCount, count: u32) {
+        self.edit_fields(|fields| match which {
+            IconCount::All => fields.icon_count = count,
+            IconCount::Armor => fields.armor_icon_count = count,
+        })
+    }
 }
 
 // ---------------------------------------------------------------------------------- the main game form's events

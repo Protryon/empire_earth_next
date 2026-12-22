@@ -1525,7 +1525,7 @@ pub(crate) fn mg_box_hide(group: usize, sim_world: &ee_sim::World) {
         0,
         0,
         |c| {
-            crate::hud::status_box_ffi::ee_screens_status_box_hide_backgrounds(c, sim_world);
+            crate::hud::status_box_ffi::ee_screens_status_box_hide_backgrounds(c);
         },
         sim_world,
     );
