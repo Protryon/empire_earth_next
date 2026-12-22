@@ -47,7 +47,7 @@ impl TriggerHost for Host<'_> {
             SUB_AREA => NameList::UserAreas,
             _ => return Vec::new(),
         };
-        crate::editor::editor_trigx_ffi::display_names(self.0.owner, list, sim_world)
+        crate::editor::editor_scenario_lists::display_names(self.0.owner, list, sim_world)
     }
 
     fn page_event(&mut self, page: usize, event: PageEvent, sim_world: &mut ee_sim::World) {

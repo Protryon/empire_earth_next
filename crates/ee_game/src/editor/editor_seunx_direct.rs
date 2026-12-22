@@ -205,24 +205,6 @@ pub(crate) fn seunx(
     Some(0)
 }
 
-/// Name of a selected unit.
-pub(crate) fn seobx(
-    op: u32,
-    _p: [usize; 3],
-    i: &mut [i32; 4],
-    _f: &mut [f32; 4],
-    sim_world: &ee_sim::World,
-) -> Option<i32> {
-    use crate::editor::editor_trigx::*;
-    match op {
-        EE_SCREENS_SEOBX_SELECTED_NAME_ID => {
-            let unit = crate::editor::editor_form_ffi::selected_unit(i[0] as u32, sim_world);
-            Some(crate::ui_runtime::uit_direct::sh_unit_name_id(unit, sim_world) as i32)
-        }
-        _ => None,
-    }
-}
-
 // ---- the player tab's shared maker (were `ee_screenscpp_sepx` cases)
 
 thread_local! {

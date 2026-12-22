@@ -11,7 +11,7 @@ use crate::editor::editor_form::{SharedEditorModel, EE_SCREENS_SEFM_EDGE_SCROLL}
 use crate::editor::editor_form_ffi::{active_handle, editor_snapshot, set_trigger_text};
 use crate::editor::editor_hosts::trigger_command;
 use crate::editor::editor_records::{Edit, Fields, RecordText};
-use crate::editor::editor_trigx_ffi::{edit_scenario_list, scenario_element};
+use crate::editor::editor_scenario_lists::{edit_scenario_list, scenario_element};
 use crate::editor::editor_tscreen::TriggerCommand;
 use crate::editor::editor_tsubs::PageEvent;
 use crate::gamecpp::{map, map_more};

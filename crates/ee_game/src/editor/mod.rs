@@ -51,6 +51,8 @@ pub mod editor_players;
 #[cfg(not(test))]
 pub(crate) mod editor_players_ffi;
 pub(crate) mod editor_records;
+#[cfg(not(test))]
+pub(crate) mod editor_scenario_lists;
 pub mod editor_seax;
 #[cfg(not(test))]
 mod editor_seax_ffi;
@@ -83,9 +85,6 @@ pub(crate) mod editor_terrain_ffi;
 pub mod editor_trigger;
 #[cfg(not(test))]
 pub(crate) mod editor_trigger_ffi;
-pub mod editor_trigx;
-#[cfg(not(test))]
-pub(crate) mod editor_trigx_ffi;
 pub mod editor_tscreen;
 #[cfg(not(test))]
 pub(crate) mod editor_tscreen_ffi;

@@ -3,7 +3,7 @@
 use crate::editor::editor_effects::{DetailHost, ListEdit, ScenarioElementId};
 use crate::editor::editor_form::SharedEditorModel;
 use crate::editor::editor_records::RecordText;
-use crate::editor::editor_trigx_ffi::{edit_scenario_list, scenario_element};
+use crate::editor::editor_scenario_lists::{edit_scenario_list, scenario_element};
 use crate::editor::editor_tsubs::PageEvent;
 use ee_sim::scenario::lists::ScenarioElementKind;
 
@@ -47,7 +47,7 @@ impl DetailHost for LiveDetails<'_> {
     }
 
     fn target_names(&mut self, kind: ee_sim::scenario::lists::NameList, sim_world: &mut ee_sim::World) -> Vec<Vec<u8>> {
-        crate::editor::editor_trigx_ffi::scenario_names(self.owner, kind, sim_world)
+        crate::editor::editor_scenario_lists::scenario_names(self.owner, kind, sim_world)
     }
 
     fn string(&mut self, id: u32) -> Vec<u8> {

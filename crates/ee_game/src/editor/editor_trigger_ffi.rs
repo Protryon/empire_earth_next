@@ -12,8 +12,8 @@ use crate::editor::editor_form::SharedEditorModel;
 use crate::editor::editor_form_ffi::{editor_snapshot, set_trigger_text};
 use crate::editor::editor_hosts::{trigger_command, trigger_tab};
 use crate::editor::editor_records::{Edit, RecordText};
+use crate::editor::editor_scenario_lists::{display_names, edit_scenario_list, scenario_element};
 use crate::editor::editor_trigger::*;
-use crate::editor::editor_trigx_ffi::{display_names, edit_scenario_list, scenario_element};
 use crate::editor::editor_tscreen::{TriggerCommand, EE_SCREENS_SETS_TAB_FIRST};
 use crate::editor::editor_tsubs::PageEvent;
 

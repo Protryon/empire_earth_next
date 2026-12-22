@@ -1,10 +1,21 @@
 //! Trigger object selection dispatches a separate action per gesture.
-use crate::editor::editor_form::SharedEditorModel;
+use ee_base::ustring::until_nul;
+use ee_sim::scenario::fields::EeScenarioObjectFields;
+use ee_sim::scenario::lists::ScenarioElementKind;
 
+use crate::editor::editor_effects::ListEdit;
+use crate::editor::editor_form::{FormCommand, SharedEditorModel};
+use crate::editor::editor_form_ffi::{
+    editor_snapshot, selected_unit, selected_unit_count, selected_unit_id, set_trigger_text,
+};
+use crate::editor::editor_hosts::trigger_command;
 use crate::editor::editor_object::selection::{Button, Gesture, Pointer};
 use crate::editor::editor_object::*;
-use crate::editor::editor_players::SeplHost;
+use crate::editor::editor_records::{Edit, Fields, RecordText};
+use crate::editor::editor_scenario_lists::{display_names, edit_scenario_list, scenario_element};
+use crate::editor::editor_tscreen::TriggerCommand;
 use crate::editor::editor_tsubs::PageEvent;
+use crate::hud::hud_direct::resource_string;
 use crate::ui_host::game_cpp::{Cpp as _, Ffi};
 
 use crate::ui_host::ui14a_direct;
@@ -16,19 +27,80 @@ fn scenario_object(
     entry: u32,
     sim_world: &ee_sim::World,
 ) -> Option<ee_sim::ids::ScenarioElementId> {
-    crate::editor::editor_trigx_ffi::scenario_element(
-        owner,
-        ee_sim::scenario::lists::ScenarioElementKind::Objects,
-        entry,
-        sim_world,
-    )
+    scenario_element(owner, ScenarioElementKind::Objects, entry, sim_world)
+}
+
+impl Host {
+    fn commit(&self, entry: u32, edit: Edit<'_>, sim_world: &mut ee_sim::World) {
+        if let Some(id) = scenario_object(self.0, entry, sim_world) {
+            edit.commit(self.0, id, sim_world);
+        }
+    }
 }
 
 impl ObjectHost for Host {
-    fn store_units(&mut self, entry: u32, ids: &[u32], sim_world: &mut ee_sim::World) {
-        if let Some(id) = scenario_object(self.0, entry, sim_world) {
-            crate::editor::editor_records::Edit::Units(ids).commit(self.0, id, sim_world);
+    fn activate(&mut self, sim_world: &mut ee_sim::World) {
+        trigger_command(TriggerCommand::ShowText(false), sim_world);
+        trigger_command(TriggerCommand::ShowAlphaSort(true), sim_world);
+    }
+    fn edit_list(&mut self, edit: ListEdit, sim_world: &mut ee_sim::World) {
+        edit_scenario_list(ScenarioElementKind::Objects, edit, sim_world);
+    }
+    fn fields(&mut self, entry: u32, sim_world: &ee_sim::World) -> EeScenarioObjectFields {
+        scenario_object(self.0, entry, sim_world)
+            .and_then(|id| Fields::read(self.0, id, sim_world)?.object())
+            .unwrap_or_default()
+    }
+    fn edit(&mut self, entry: u32, edit: &mut dyn FnMut(&mut EeScenarioObjectFields), sim_world: &mut ee_sim::World) {
+        let Some(id) = scenario_object(self.0, entry, sim_world) else { return };
+        if let Some(object) = sim_world.scenario_mut().element_mut(id).and_then(|element| element.as_object_mut()) {
+            edit(&mut object.mFields);
         }
+    }
+    fn set_parent(&mut self, entry: u32, parent: u32, sim_world: &mut ee_sim::World) {
+        if let Some(id) = scenario_object(self.0, entry, sim_world) {
+            ee_sim::scenario::entry::object_set_parent_for(sim_world, id, parent as i32);
+        }
+    }
+    fn name(&mut self, entry: u32, sim_world: &ee_sim::World) -> Option<Vec<u8>> {
+        let id = scenario_object(self.0, entry, sim_world)?;
+        let mut name = RecordText::ObjectName.read(self.0, id, sim_world).unwrap_or_default();
+        name.truncate(until_nul(&name).len());
+        Some(name)
+    }
+    fn show_name(&mut self, entry: u32, sim_world: &ee_sim::World) {
+        if let Some(name) = self.name(entry, sim_world) {
+            set_trigger_text(false, &name);
+        }
+    }
+    fn store_name(&mut self, entry: u32, sim_world: &mut ee_sim::World) {
+        let name = editor_snapshot().trigger_draft.name;
+        self.commit(entry, Edit::Text(RecordText::ObjectName, until_nul(&name)), sim_world);
+    }
+    fn rename(&mut self, entry: u32, name: &[u8], sim_world: &mut ee_sim::World) {
+        self.commit(entry, Edit::Text(RecordText::ObjectName, until_nul(name)), sim_world);
+        self.show_name(entry, sim_world);
+    }
+
+    fn clear_selection(&mut self, sim_world: &mut ee_sim::World) {
+        crate::editor::editor_calls::run_form_command(FormCommand::ClearSelection, sim_world);
+    }
+    fn selected_ids(&mut self) -> Vec<u32> {
+        (0..selected_unit_count()).map(selected_unit_id).collect()
+    }
+    fn selected_class_name(&mut self, index: u32, sim_world: &ee_sim::World) -> Option<Vec<u8>> {
+        let id = crate::ui_runtime::uit_direct::sh_unit_name_id(selected_unit(index, sim_world), sim_world);
+        resource_string(i64::from(id as u32)).map(|name| until_nul(name).to_vec())
+    }
+    fn player_count(&mut self) -> u32 {
+        crate::editor::editor_hosts::player_count().max(0) as u32
+    }
+    fn string(&mut self, id: u32) -> Vec<u8> {
+        resource_string(i64::from(id)).unwrap_or_default().to_vec()
+    }
+
+    fn store_units(&mut self, entry: u32, ids: &[u32], sim_world: &mut ee_sim::World) {
+        self.commit(entry, Edit::Units(ids), sim_world);
     }
 
     fn restore_units(&mut self, entry: u32, sim_world: &mut ee_sim::World) {
@@ -42,10 +114,7 @@ impl ObjectHost for Host {
         for id in ids {
             let unit = Ffi.world_unit(u64::from(id), sim_world);
             if unit != 0 {
-                crate::editor::editor_calls::run_form_command(
-                    crate::editor::editor_form::FormCommand::Select(unit),
-                    sim_world,
-                );
+                crate::editor::editor_calls::run_form_command(FormCommand::Select(unit), sim_world);
             }
         }
     }
@@ -113,43 +182,7 @@ impl ObjectHost for Host {
         kind: ee_sim::scenario::lists::NameList,
         sim_world: &mut ee_sim::World,
     ) -> Vec<String> {
-        crate::editor::editor_trigx_ffi::display_names(self.0, kind, sim_world)
-    }
-}
-
-impl SeplHost for Host {
-    fn op(
-        &mut self,
-        op: u32,
-        args: [usize; 3],
-        i: &mut [i32; 4],
-        f: &mut [f32; 4],
-        sim_world: &mut ee_sim::World,
-    ) -> i32 {
-        self.trigger(op, &mut crate::editor::editor_trigx::Statement { args, ..Default::default() }, i, f, sim_world)
-    }
-
-    fn trigger(
-        &mut self,
-        op: u32,
-        call: &mut crate::editor::editor_trigx::Statement<'_>,
-        i: &mut [i32; 4],
-        f: &mut [f32; 4],
-        sim_world: &mut ee_sim::World,
-    ) -> i32 {
-        if op >= 100 {
-            if let Some(r) = crate::editor::editor_direct::seob(op, call, i) {
-                return r;
-            }
-            if let Some(r) = crate::editor::editor_trigx_ffi::seob(self.0, op, call, i, f, sim_world) {
-                return r;
-            }
-            crate::editor::editor_hosts::seobx(op, call.args, i, f, sim_world)
-        } else {
-            crate::editor::editor_world::host(sim_world, op, i, f, |i, f, sim_world| {
-                crate::editor::editor_direct::sepl(Some(self.0), op, call.args, i, f, sim_world)
-            })
-        }
+        display_names(self.0, kind, sim_world)
     }
 }
 
@@ -168,8 +201,8 @@ impl ObjectPage {
     pub(super) fn event(&self, event: PageEvent, selection: u32, sim_world: &mut ee_sim::World) {
         let o = &self.0;
         let h = &mut Host(self.1);
-        if let Some(op) = list_number(event) {
-            return o.list_op(h, op, selection, sim_world);
+        if let Some(edit) = event.list_edit(selection.wrapping_add(1)) {
+            return o.edit_list(h, edit, sim_world);
         }
         match event {
             PageEvent::Deactivate => o.deactivate(h, sim_world),
@@ -214,19 +247,6 @@ impl Drop for ObjectPage {
             reset_bounds();
         }
     }
-}
-
-/// The object page's host still numbers the list changes.
-fn list_number(event: PageEvent) -> Option<i32> {
-    Some(match event {
-        PageEvent::Sort => EE_SCREENS_SEOB_SM_SORT,
-        PageEvent::MoveDown => EE_SCREENS_SEOB_SM_DOWN,
-        PageEvent::MoveUp => EE_SCREENS_SEOB_SM_UP,
-        PageEvent::Delete => EE_SCREENS_SEOB_SM_DELETE,
-        PageEvent::Duplicate => EE_SCREENS_SEOB_SM_DUPLICATE,
-        PageEvent::New => EE_SCREENS_SEOB_SM_NEW,
-        _ => return None,
-    })
 }
 
 fn reset_bounds() {

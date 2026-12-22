@@ -34,15 +34,6 @@ mod real {
     pub fn sefm_selected_count() -> u32 {
         editor_form_ffi::selected_unit_count()
     }
-    /// Only the effects and trigger statement hosts still send numbered messages.
-    pub fn sets_call(tab: usize, what: u32, sim_world: &mut ee_sim::World) {
-        let command = match what {
-            11 | 12 => TriggerCommand::ShowText(what == 12),
-            13 | 14 => TriggerCommand::ShowAlphaSort(what == 14),
-            _ => return,
-        };
-        send_trigger(tab, command, sim_world);
-    }
     pub fn send_trigger(group: usize, command: TriggerCommand, sim_world: &mut ee_sim::World) {
         if let Some(tab) = editor_groups_ffi::trigger_tab(group) {
             tab.handle(command, sim_world);

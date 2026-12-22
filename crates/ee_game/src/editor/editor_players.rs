@@ -355,18 +355,6 @@ pub trait SeplHost {
         String::new()
     }
 
-    /// Trigger pages borrow text and object lists only during a synchronous request.
-    fn trigger(
-        &mut self,
-        op: u32,
-        call: &mut crate::editor::editor_trigx::Statement<'_>,
-        i: &mut [i32; 4],
-        f: &mut [f32; 4],
-        sim_world: &mut ee_sim::World,
-    ) -> i32 {
-        self.op(op, call.args, i, f, sim_world)
-    }
-
     fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4], sim_world: &mut ee_sim::World) -> i32;
 }
 
