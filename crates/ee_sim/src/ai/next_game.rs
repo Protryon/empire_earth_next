@@ -2740,7 +2740,7 @@ impl crate::units::player::PlayerMutation for NearbyEnemy<'_> {
         let remembered = state.apply(|s| {
             (!s.capabilities.is_some_and(|c| c.sees_all)).then(|| site_threat(shared, s, x, y, false).0 != 0)
         });
-        remembered.unwrap_or_else(|| crate::ai::units_bind::world_ops::enemy_near_all(world, actor, x, y) > 0)
+        remembered.unwrap_or_else(|| crate::ai::units_bind::world_ops::enemy_near_all(world, actor, x, y))
     }
 }
 
