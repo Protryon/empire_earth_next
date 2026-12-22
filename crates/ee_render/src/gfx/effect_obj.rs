@@ -453,7 +453,7 @@ fn begin_in(fx: &mut Effect, kind: EffectKind) {
     fx.head.model = model;
     match model {
         EeGfxModel::None => {}
-        EeGfxModel::Loaded(h) => fx.graphics.media().models.reference(h),
+        EeGfxModel::Loaded(_) => unreachable!("a plane is built"),
         EeGfxModel::Built(id) => fx.graphics.media().built_counts.reference(id),
     }
     if kind == kind::PARTICLE_2D {
@@ -461,15 +461,14 @@ fn begin_in(fx: &mut Effect, kind: EffectKind) {
     }
 }
 
-/// A model's `Dereference` (none: nothing): a loaded model through its originating cache, a built one in the
-/// renderer: the held graphics system's (`system`), else queued for it. The simulation calls this inside a tick, so it
-/// must not wait for the renderer, which is held for a whole frame.
+/// A built model's `Dereference`: in the held graphics system (`system`), else queued for it. The simulation calls this
+/// inside a tick, so it must not wait for the renderer, which is held for a whole frame.
 fn release_model(graphics: &crate::gfx::raster::Graphics, m: EeGfxModel, system: Option<&mut System>) {
     match (m, system) {
-        (EeGfxModel::Loaded(h), _) => graphics.media().models.dereference(h),
         (EeGfxModel::Built(id), Some(g)) => g.renderer().raster_tables().dereference_built(id),
         (EeGfxModel::Built(id), None) => graphics.media().built_counts.dereference(id),
         (EeGfxModel::None, _) => {}
+        (EeGfxModel::Loaded(_), _) => unreachable!("an effect keeps only built models"),
     }
 }
 

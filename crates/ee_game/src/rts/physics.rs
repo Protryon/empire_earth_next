@@ -609,6 +609,8 @@ trait TickDriver: PhysicsCpp {
 #[cfg(not(test))]
 impl TickDriver for Ffi {
     fn tick(&mut self, physics: &Physics, scope: &WorldScope) {
+        // EE-SIM has no other thread that draws.
+        let _tick = (!ee_base::plat_core::sim::SIM_MODE.get()).then(ee_render::media::Ticking::start);
         physics.tick(scope)
     }
     fn signal_render_now(&mut self, physics: &EePhysicsObject) {

@@ -142,6 +142,7 @@ impl GraphicMedia {
 
     /// Held only to read or to replace what is loaded, never during a load.
     pub fn loaded(&self) -> MutexGuard<'_, Option<LoadedGraphic>> {
+        crate::media::not_in_a_tick("a graphic's media");
         self.loaded.lock().unwrap()
     }
 

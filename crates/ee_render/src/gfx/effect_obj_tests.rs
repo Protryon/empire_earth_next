@@ -267,23 +267,22 @@ fn an_effect_is_made_attached_and_destroyed_on_its_last_reference() {
 
 #[test]
 fn the_rain_releases_its_sounds_and_storm_model_in_the_original_order() {
+    use crate::renderer::built_models::{BuiltModels, ModelCounts};
     let sim_world = &mut ee_sim::World::new();
     let (_l, _g, _o) = setup();
     let owner_graphics = std::sync::Arc::new(crate::gfx::raster::Graphics::default());
-    let cache = owner_graphics.media().models.clone();
-    let e = EffectId::new(regions(), &MockUnits, owner_graphics);
+    let mut built = BuiltModels::default();
+    let storm = built.create(ModelCounts { polygons: 1, vertices: 3, sub_models: 0 }, "drop", true);
+    built.reference(storm);
+    let e = EffectId::new(regions(), &MockUnits, owner_graphics.clone());
     e.begin(kind::RAIN);
     fx(e, |o| o.head.sound = 0x51);
     fx(e, |o| o.head.rumble = 0x52);
-    // the storm's model: a loaded one the effect holds a reference to (the cache holds the other)
-    let storm = cache
-        .store(&ee_sim::geom::graphic::ModelKey::unshared(b"storm"), &crate::model_cache::tests::hierarchy())
-        .expect("stored");
-    cache.reference(storm);
-    fx(e, |o| o.record.storm.model = crate::gfx::raster::EeGfxModel::Loaded(storm));
+    fx(e, |o| o.record.storm.model = crate::gfx::raster::EeGfxModel::Built(storm));
     // SAFETY: the last reference
     e.release(sim_world);
-    assert!(!cache.is_live(storm), "the storm's model released (the cache's reference with it)");
+    let _ = owner_graphics.media().built_counts.apply(&mut built);
+    assert!(!built.contains(storm), "the storm's model released");
     assert_eq!(take(), ["sound- 51", "sound- 52"]);
 }
 

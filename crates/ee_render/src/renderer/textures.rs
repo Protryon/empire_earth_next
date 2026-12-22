@@ -559,6 +559,7 @@ impl TextureLibrary {
             self.holder.load(Ordering::Acquire) != me,
             "the texture library is locked again on the thread that holds it"
         );
+        crate::media::not_in_a_tick("the texture tables");
         let held = parking_lot::MutexGuard::map(self.tables.lock(), part);
         self.holder.store(me, Ordering::Release);
         TexturesHeld { held, holder: &self.holder }

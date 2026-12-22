@@ -53,6 +53,7 @@ impl Graphics {
         }
         assert!(!HELD.replace(true), "the graphics system is locked again on this thread");
         let _reset = Reset;
+        crate::media::not_in_a_tick("the graphics system");
         let mut slot = self.system.lock();
         f(slot.get_or_insert_with(|| System {
             renderer: Renderer::with_media(self.media.clone()),
