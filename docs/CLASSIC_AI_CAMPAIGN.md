@@ -1,5 +1,18 @@
 # Classic AI campaign
 
+## A late save and the faster simulator
+
+The [minute 121 reload on 804](CLASSIC_SAVE_REPLAY.md)
+changed bow damage 16 minutes later. Save 0.300 preserves
+the values of improved classes through research replay.
+All four replays on 795 and 804 now match through minute
+150. With identical saves and checksums, the latest
+performance batch through `60307e5944` ran the simulation
+26.2% faster in the two late battles. The new
+[town search](CLASSIC_TOWN_SEARCH.md) also replayed
+through victory from a save made while pairs were looking
+for the last opponent.
+
 ## Sixteen more towns
 
 The [fresh games on 793–808](CLASSIC_TOWN_DEFENSE.md)
