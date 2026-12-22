@@ -40,12 +40,13 @@ fn terrain_entry(table: usize) -> (String, String) {
     let terrain = crate::gamecpp::records::terrain_record(crate::editor::editor_setnx::table(table));
     let Some(name) = resource(terrain.mNameID) else { return Default::default() };
     let index = terrain.mTerrainType as usize;
-    let category = ee_data::tables::terrain_type(index).and_then(|t| resource(t.mNameID)).unwrap_or_default();
+    let category =
+        crate::gamecpp::database::data().terrain_type(index).and_then(|t| resource(t.mNameID)).unwrap_or_default();
     (name, category)
 }
 
 fn colour_ramp(index: usize) -> Vec<[f32; 3]> {
-    let Some(ty) = ee_data::tables::terrain_type(index) else { return Vec::new() };
+    let Some(ty) = crate::gamecpp::database::data().terrain_type(index) else { return Vec::new() };
     (ty.mFirstColor..=ty.mLastColor).map(|i| crate::gamecpp::db_media::terrain_color_at(i as u32)).collect()
 }
 

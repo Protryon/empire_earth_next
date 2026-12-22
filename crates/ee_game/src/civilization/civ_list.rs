@@ -84,13 +84,9 @@ fn prefix(text: &[u8], count: usize) -> &[u8] {
     &text[..utf8::bytes_of_chars(before_nul(text), count)]
 }
 
-fn mbs_icmp(left: &[u8], right: &[u8]) -> i32 {
-    utf8::compare_folded(before_nul(left), before_nul(right))
-}
-
 /// Two texts compared with the case folded (`PlatMbsICmp`: the list boxes' alphabetical order).
 pub fn compare_no_case(left: &[u8], right: &[u8]) -> Ordering {
-    mbs_icmp(left, right).cmp(&0)
+    utf8::compare_folded(left, right)
 }
 
 /// `EECBLineSorter`: whether `left` goes before `right`: the lines that start with the special powers' name
@@ -106,7 +102,7 @@ pub fn line_less(special: &[u8], left: &[u8], right: &[u8]) -> bool {
     } else if !l_special && r_special {
         false
     } else {
-        mbs_icmp(left, right) < 0
+        compare_no_case(left, right).is_lt()
     }
 }
 

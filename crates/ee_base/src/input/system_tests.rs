@@ -7,7 +7,7 @@ use crate::input::hotkey::{HotKeyEvent, ScanCode};
 #[test]
 fn initialize_and_shutdown() {
     let _guard = test_system();
-    RELATIVE_CALLS.lock().unwrap().clear();
+    RELATIVE_CALLS.lock().clear();
     initialize(true, None, 300);
     let k = keyboard().unwrap();
     let m = mouse().unwrap();
@@ -62,8 +62,7 @@ fn initialize_and_shutdown() {
     assert_eq!(UiKey::LeftMouse.value(), 0);
     assert_eq!(UiKey::RightMouse.value(), 0);
     shutdown(); // nothing left: only the devices again
-    assert_eq!(*RELATIVE_CALLS.lock().unwrap(), vec![true, false, true, false]);
-    set_double_press_delay(250);
+    assert_eq!(*RELATIVE_CALLS.lock(), vec![true, false, true, false]);
 }
 
 #[test]
@@ -85,9 +84,9 @@ fn the_key_names_come_from_the_strings_and_a_missing_one_repeats() {
 #[test]
 fn headless_input_never_changes_window_capture() {
     let _guard = test_system();
-    RELATIVE_CALLS.lock().unwrap().clear();
+    RELATIVE_CALLS.lock().clear();
     initialize(false, None, 250);
     mouse().unwrap().resume();
     shutdown();
-    assert!(RELATIVE_CALLS.lock().unwrap().is_empty());
+    assert!(RELATIVE_CALLS.lock().is_empty());
 }

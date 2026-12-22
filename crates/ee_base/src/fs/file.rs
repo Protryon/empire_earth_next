@@ -1,8 +1,6 @@
 //! The `FSFile` seam: `FSMemoryFile`, `FSChunk`, `FSArchive` and the save and load code read and write files through
 //! these traits ([`crate::fs::GameFile`] and [`crate::fs::FileHandle`] at runtime, or a test double in unit tests).
 
-#![deny(unsafe_op_in_unsafe_fn)]
-
 use crate::fs::error::{Error, Result};
 
 /// Save versions before 0.255 store Windows-1252 even when a byte sequence

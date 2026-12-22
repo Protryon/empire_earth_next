@@ -136,6 +136,11 @@ impl ModelTree {
         &self.info
     }
 
+    /// The facts, the triangles (their child IDs unset) and the sub-models in file order.
+    pub(in crate::geom) fn into_parts(self) -> (Arc<ModelInfo>, Option<CollisionModel>, Vec<ModelTree>) {
+        (self.info, self.collision, self.children)
+    }
+
     /// Install once per model in a standalone world. An unnamed root is
     /// pinned for the registry's lifetime, including between placements.
     pub fn install(&self, world: &mut crate::World) -> ModelHandle {

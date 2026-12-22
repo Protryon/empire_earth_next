@@ -1,0 +1,9 @@
+seed,seat,policy,start_ms,end_ms,visits,near,well,time,site,lost,live_gain,patients,pending,restarted,first_at_ms,first_id,first_cls,first_site,first_x,first_y,first_hp,first_max,first_d,elapsed30,hp30,max30,cls30,d30,doing30,elapsed60,hp60,max60,cls60,d60,doing60,elapsed120,hp120,max120,cls120,d120,doing120
+682,1,control,0,9000017,0,0,0,0,0,0,0,0,0,0,,,,,,,,,,,,,,,,,,,,,,,,,,,
+682,1,fieldcare,0,9000017,15,12,8,4,0,0,1024,14,3,0,3803509,16777606,inf02_spearman,16777634,86,56,42,109,40,30645,74,109,inf02_spearman,2,idle,61290,109,109,inf02_spearman,2,idle,122580,109,109,inf02_spearman,2,idle
+687,2,control,0,9000017,0,0,0,0,0,0,0,0,0,0,,,,,,,,,,,,,,,,,,,,,,,,,,,
+687,2,fieldcare,0,9000017,0,0,0,0,0,0,0,0,0,0,,,,,,,,,,,,,,,,,,,,,,,,,,,
+690,1,control,0,9000017,0,0,0,0,0,0,0,0,0,0,,,,,,,,,,,,,,,,,,,,,,,,,,,
+690,1,fieldcare,0,9000017,0,0,0,0,0,0,0,0,0,0,,,,,,,,,,,,,,,,,,,,,,,,,,,
+692,1,control,0,9000017,0,0,0,0,0,0,0,0,0,0,,,,,,,,,,,,,,,,,,,,,,,,,,,
+692,1,fieldcare,0,9000017,8,7,7,1,0,0,381,6,0,0,3200824,16777608,inf02_spearman,16777670,31,50,29,85,29,30645,69,85,inf02_spearman,1,idle,61290,85,85,inf02_spearman,1,idle,122580,85,85,inf02_spearman,1,idle

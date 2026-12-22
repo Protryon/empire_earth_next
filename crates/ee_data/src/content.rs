@@ -10,6 +10,7 @@
 use crate::msg;
 use crate::msg::{At, Part};
 use crate::node::{present, Bytes, Kind, Node};
+use crate::rules::Overrides;
 use crate::spec::{find_table, table, Container, Field, Ref, Table, Type};
 use crate::text::{
     self, elems, number, parse_csv, parse_int, parse_yaml_shared, scalar_text, text_value, text_value_into, Failure,
@@ -83,9 +84,7 @@ struct Row {
 }
 
 fn put_le(buf: &mut [u8], off: usize, v: u32, size: usize) {
-    for k in 0..size {
-        buf[off + k] = (v >> (8 * k)) as u8;
-    }
+    buf[off..off + size].copy_from_slice(&v.to_le_bytes()[..size]);
 }
 
 fn put32(out: &mut Vec<u8>, v: u32) {
@@ -330,14 +329,13 @@ fn place_list<W: Part + ?Sized>(
     total: i64,
     where_: &W,
 ) -> Res<Vec<Placed>> {
-    let mut pos = vec![-1i64; ats.len()];
+    let mut rows: Vec<Option<i64>> = vec![None; ats.len()];
     let mut next = 0i64;
-    for k in 0..ats.len() {
-        let m = &list.items[ats[k]];
+    for (k, ((&at, &line), row)) in ats.iter().zip(lines).zip(&mut rows).enumerate() {
+        let m = &list.items[at];
         if m.kind != Kind::Map {
             fail!(where_, " item ", k as i64, ": not a mapping");
         }
-        let line = lines[k];
         let Some(v) = m.find(b"row") else { continue };
         if v.is_missing() {
             continue;
@@ -345,22 +343,22 @@ fn place_list<W: Part + ?Sized>(
         if v.kind != Kind::Scalar {
             fail!(where_, " line ", line, ": row: not a number");
         }
-        pos[k] = parse_int(&v.text, Type::S32)
+        let pos = parse_int(&v.text, Type::S32)
             .map_err(|e| Failure::new(msg!(where_, " line ", line, ": row: ", &e.text)))?;
-        if pos[k] < next {
-            fail!(where_, " line ", line, ": row ", pos[k], " is not after the previous row (", next - 1, ")");
+        if pos < next {
+            fail!(where_, " line ", line, ": row ", pos, " is not after the previous row (", next - 1, ")");
         }
-        next = pos[k] + 1;
+        *row = Some(pos);
+        next = pos + 1;
     }
     let mut free = total.max(next);
     let mut out = Vec::with_capacity(ats.len());
-    for k in 0..ats.len() {
-        let mut p = pos[k];
-        if p < 0 {
-            p = free;
+    for ((&at, &line), row) in ats.iter().zip(lines).zip(rows) {
+        let pos = row.unwrap_or_else(|| {
             free += 1;
-        }
-        out.push(Placed { pos: p, list: list.clone(), at: ats[k], line: lines[k] });
+            free - 1
+        });
+        out.push(Placed { pos, list: list.clone(), at, line });
     }
     Ok(out)
 }
@@ -394,7 +392,7 @@ fn take_records(doc: &mut Node) -> Option<Node> {
 
 fn parse_doc(t: &Table, text_bytes: Vec<u8>) -> Res<Doc> {
     let name = t.name;
-    let mut head: [Option<Node>; 3] = [None, None, None];
+    let head: [Option<Node>; 3];
     const HEAD: [&[u8]; 3] = [b"eedata", b"format", b"rows"];
     let mut csv_lines: Vec<i64> = Vec::new();
     let mut doc = Node::default();
@@ -410,9 +408,7 @@ fn parse_doc(t: &Table, text_bytes: Vec<u8>) -> Res<Doc> {
                 fail!(name, ": unknown top-level key ", k);
             }
         }
-        for i in 0..3 {
-            head[i] = doc.find(HEAD[i]).cloned();
-        }
+        head = HEAD.map(|key| doc.find(key).cloned());
     } else {
         let csv = parse_csv(&text_bytes)?;
         // Rows own the decoded buffer. Release the raw file before expanding them into nodes.
@@ -422,11 +418,7 @@ fn parse_doc(t: &Table, text_bytes: Vec<u8>) -> Res<Doc> {
                 fail!(name, ": unknown directive ", key);
             }
         }
-        for i in 0..3 {
-            if let Some(v) = csv.directives.get(HEAD[i]) {
-                head[i] = Some(Node::scalar(v.clone(), true, 0));
-            }
-        }
+        head = HEAD.map(|key| csv.directives.get(key).map(|v| Node::scalar(v.clone(), true, 0)));
         let known = csv_columns(t);
         let mut bases: Vec<Bytes> = Vec::with_capacity(csv.header.len());
         let mut idx = Vec::with_capacity(csv.header.len());
@@ -500,6 +492,8 @@ pub struct Content {
     layout: Option<Rc<Layout>>,
     attributes: Option<Rc<HashMap<Vec<u8>, i64>>>,
     scratch: Scratch,
+    /// The values put into the rules documents (EE-SIM's `--set`); each learns here what became of it.
+    pub overrides: Overrides,
 }
 
 /// Buffers a row's build reuses from row to row (its place, its key marks, a string field's bytes).
@@ -519,6 +513,7 @@ impl Content {
             layout: None,
             attributes: None,
             scratch: Scratch::default(),
+            overrides: Overrides::default(),
         }
     }
 
@@ -589,9 +584,8 @@ impl Content {
             groups[at].push(n);
             lines[at].push(m.line);
         }
-        for k in 0..blocks.len() {
-            blocks[k].nodes =
-                place_list(&nodes, &groups[k], &lines[k], blocks[k].slots, &msg!("dbtechtree epoch ", k))?;
+        for (k, ((block, group), lines)) in blocks.iter_mut().zip(&groups).zip(&lines).enumerate() {
+            block.nodes = place_list(&nodes, group, lines, block.slots, &msg!("dbtechtree epoch ", k))?;
         }
         drop(index);
         let rc = Rc::new(Layout { epochs: eps, blocks });
@@ -957,9 +951,9 @@ impl Content {
         let key = t.epoch_key.expect("the epoch key");
         let layout = self.get_layout()?;
         let self_ref = Ref { field: key, table: t.name, none: &[], never: false, from_one: false };
-        for k in 0..layout.blocks.len().min(f.count as usize) {
+        for (k, block) in layout.blocks.iter().take(f.count as usize).enumerate() {
             let v = layout.epoch(k).find(key.as_bytes());
-            let where_ = At { what: "epochs", line: layout.blocks[k].line };
+            let where_ = At { what: "epochs", line: block.line };
             let Some(v) = v.filter(|v| present(Some(v))) else { continue };
             if v.kind != Kind::List {
                 fail!(where_, ": ", key, " must be a list");
@@ -988,13 +982,13 @@ impl Content {
     }
 
     fn write_lead(r: &Row, count: usize, out: &mut Vec<u8>) {
-        for k in 0..count {
-            if r.filled {
-                put32(out, r.lead[k].len() as u32);
-                out.extend_from_slice(&r.lead[k]);
-            } else {
-                put32(out, 0);
+        if r.filled {
+            for text in &r.lead[..count] {
+                put32(out, text.len() as u32);
+                out.extend_from_slice(text);
             }
+        } else {
+            out.resize(out.len() + 4 * count, 0); // empty texts
         }
     }
 
@@ -1105,11 +1099,11 @@ impl Content {
     }
 
     /// A document of the data path parsed: a rules document, or a db table's text read for its text-only keys.
-    /// None when the reader has no such text; the rules overrides are applied (EE-SIM --set).
+    /// None when the reader has no such text; the content's overrides are applied.
     pub fn document(&mut self, name: &str) -> Res<Option<Node>> {
         let Some(text) = (self.read)(name) else { return Ok(None) };
         let mut doc = Self::parse_document(name, Bytes::from(text))?;
-        crate::rules::apply_overrides(name, &mut doc);
+        self.overrides.apply(name, &mut doc);
         Ok(Some(doc))
     }
 
