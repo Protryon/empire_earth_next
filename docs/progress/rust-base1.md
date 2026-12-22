@@ -36,6 +36,8 @@ What changed beside the statics:
   lock of the engine is held across a call into a mixer, a conductor or a manager.
 - **A free node cannot be freed twice**: a reference too many given back put the node into the pool twice, and two sounds
   then shared it.
+- **States are types.** Whether the conductor runs, its reverb and its playing score; the music thread's state and the
+  event that woke it; where a sound instance is (off, on a channel, paused) were numbers with values set aside for none.
 
 The goldens (`golden_*.txt`, `mixer/golden.txt`) are unchanged. Events only the C++ had (the pool's own lock, the dead
 plug-in entries) are printed by the replay itself and marked "gone" there. The test of the reentrant section went with
