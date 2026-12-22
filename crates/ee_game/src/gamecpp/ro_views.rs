@@ -47,17 +47,14 @@ pub fn ui_frame_starting(_owner: &dyn ee_sim::world::game_hooks::GameWorld, sim_
     crate::ui_runtime::ui_objects::copy_forms(sim_world);
     let player = crate::gamecpp::map::local_player(sim_world);
     let active = player != 0
-        && (super::message::with_selected_members(
-            player,
-            |members| members.first().copied().unwrap_or(0) != 0,
-            sim_world,
-        ) || super::records::with_player(
-            crate::gamecpp::map::local_player(sim_world),
-            |p| p.objects.mSelectedViewedUnit,
-            sim_world,
-        )
-        .raw()
-            != 0);
+        && (super::message::with_selected_members(player, |members| !members.is_empty(), sim_world)
+            || super::records::with_player(
+                crate::gamecpp::map::local_player(sim_world),
+                |p| p.objects.mSelectedViewedUnit,
+                sim_world,
+            )
+            .raw()
+                != 0);
     RU_UNIT_PANEL_ACTIVE.store(active, Ordering::Relaxed);
 }
 
@@ -758,7 +755,7 @@ pub(super) fn rc_fill(
         } else {
             world.units().get_by_handle(info.picked_unit as u64).expect("live picked unit").rts.mUnitID as i32
         };
-        let world_key = super::render_object::world_key(owner, world, player, group);
+        let world_key = super::render_object::world_key(owner, world, player.raw_u64(), group);
         (picked, world_key, rfil::ClassNames::capture(world, handles))
     };
     let session = owner.shared();

@@ -146,7 +146,7 @@ pub fn fixture_direct(
             .map_or(0, |group| ee_sim::units::group_obj::members(sim_world, group).len() as i64),
         Op::FxGroupUnit => ee_sim::ids::GroupId::from_raw(c.h)
             .and_then(|group| ee_sim::units::group_obj::members(sim_world, group).get(i[0] as i32 as usize))
-            .map_or(0, |&unit| unit as i64),
+            .map_or(0, |&unit| unit.raw_u64() as i64),
         Op::FxNearestTown => {
             if c.h == 0 {
                 0

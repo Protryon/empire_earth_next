@@ -1,6 +1,7 @@
 //! AGPL capture checks for goal sampling, publication order, reservations and the final random draw.
 
 use super::*;
+use crate::ids::PlayerHandle;
 
 use std::sync::Arc;
 
@@ -113,7 +114,7 @@ fn spread_skips_pending_and_attack_publishes_before_plan() {
     player.group_lists = Some(Default::default());
     world.set_player(id, player);
     let owner = world.player_handle(id);
-    let group = go::new_active_group(&mut world, owner);
+    let group = go::new_active_group(&mut world, PlayerHandle::from_u64(owner));
     let pending = |w: &crate::World| w.player_by_handle(owner).unwrap().group_lists.as_ref().unwrap().pending.clone();
     publish::<GameGroups>(
         &mut world,
@@ -140,7 +141,7 @@ fn spread_skips_pending_and_attack_publishes_before_plan() {
 #[test]
 fn reserves_all_members_in_id_order_but_probes_the_first_five_in_roster_order() {
     let mut world = crate::World::new();
-    let group = go::new_active_group(&mut world, 0);
+    let group = go::new_active_group(&mut world, None);
     let mut members = Vec::new();
     for id in (1..=6).rev() {
         let mut unit = Box::new(crate::world::Unit::new(true));

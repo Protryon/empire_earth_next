@@ -3,6 +3,7 @@
 //! must own its link back to the group before the checkpoint.
 //! Neither a group arena key nor a formation registry handle crosses worlds.
 use super::{attacks::Attack, group_lists::GroupLists, group_order::GroupOrder, UnitArchive};
+use crate::ids::PlayerHandle;
 use crate::{
     formations::units::{self as formations, EeFormationFields, FormationSource},
     ids::{GroupId, PlayerId, SavedUnitId},
@@ -113,7 +114,7 @@ impl Selection {
                 (GroupKind::Saved, i as i32 - 1)
             };
             if !seen.insert(key)
-                || group.player != p.as_handle()
+                || group.player != Some(p.handle())
                 || (group.kind, group.index) != expected
                 || group.references as usize
                     != 1 + if active { group.units.len() + usize::from(lists.finished(i - SLOTS)) } else { 0 }
@@ -147,7 +148,7 @@ impl Selection {
             let mut members = Vec::new();
             let mut flags = 0;
             for &unit in &group.units {
-                let id = saved(unit)?;
+                let id = saved(unit.raw_u64())?;
                 if active
                     && w.units().get_by_handle(unit).and_then(|u| u.complex.mActiveGroup) != GroupId::from_raw(key)
                 {
@@ -359,7 +360,7 @@ impl Selections {
             if let Some(selection) = desired {
                 for (i, slot) in selection.slots[SLOTS..].iter().enumerate() {
                     let order = slot.order.as_ref().unwrap();
-                    let key = crate::units::group_obj::new_active_group(w, owner);
+                    let key = crate::units::group_obj::new_active_group(w, PlayerHandle::from_u64(owner));
                     let goal = order.bind(w, ids, &slot.members);
                     let group = w.groups_mut().get_mut(key).unwrap();
                     group.fields = order.fields;
@@ -420,7 +421,7 @@ impl Selections {
                     let row = w.units().get(unit).unwrap();
                     let class = w.class(row.unit.mUnitClass.unwrap()).unwrap();
                     *counts.entry(i64::from(class.fields.mUnitType as i32)).or_default() += 1;
-                    members.push(row.as_handle());
+                    members.extend(row.key());
                 }
                 let group = w.groups_mut().get_raw_mut(key).unwrap();
                 group.units = members;

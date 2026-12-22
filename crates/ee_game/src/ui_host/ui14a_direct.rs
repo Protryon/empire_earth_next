@@ -68,7 +68,7 @@ fn id_of(unit: usize, sim_world: &ee_sim::World) -> V<'static> {
 }
 /// The cursor's selected unit `i` (`ee_units_group_unit(mGroup, i)`, an `EEComplexUnit*`).
 fn selected(ctx: &CursorRead, i: u32, sim_world: &ee_sim::World) -> usize {
-    ctx.members(sim_world).get(i as usize).copied().unwrap_or(0) as usize
+    ctx.members(sim_world).get(i as usize).map_or(0, |unit| unit.raw())
 }
 /// A `(long)` message value of a 64-bit argument.
 fn long(v: i64) -> V<'static> {

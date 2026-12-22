@@ -1609,7 +1609,7 @@ fn lay_out_formation<H: AgHost + ?Sized>(
         let compact = sim_world.groups().get(g).is_some_and(|group| {
             group.formation != 0
                 && crate::formations::units::formation_fields_in(sim_world, group.formation)
-                    .compact_land_line(sim_world, &crate::formations::units::members_of(&group.units))
+                    .compact_land_line(sim_world, &group.units)
         });
         super::ag_destinations::adjust(sim_world, &mut slots, compact);
         if !queued {

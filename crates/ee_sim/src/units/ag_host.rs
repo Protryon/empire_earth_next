@@ -3,7 +3,7 @@
 #![cfg(not(test))]
 
 use super::goals::QueueEntry;
-use crate::ids::{GoalId, PlayerHandle, UnitClassHandle};
+use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::units::uc_body::{EditTarget, UnitEdit};
 use crate::world::game_hooks::GameWorld;
 
@@ -52,7 +52,7 @@ impl ag::AgRecords for crate::World {
         }
     }
     fn group_unit(&self, g: crate::ids::GroupId, i: u32) -> u64 {
-        self.groups().get(g).and_then(|gr| gr.units.get(i as usize)).copied().unwrap_or(0)
+        UnitHandle::opt_u64(self.groups().get(g).and_then(|gr| gr.units.get(i as usize)).copied())
     }
     fn unit(&self, u: u64) -> EeUnitsAgUnit {
         ag_unit_fields(self, u)
@@ -179,7 +179,7 @@ struct Assignment {
     goal: GroupGoal,
     action: i32,
     queued: bool,
-    pending: Option<u64>,
+    pending: Option<PlayerHandle>,
     phase: AssignmentPhase,
 }
 
@@ -269,7 +269,7 @@ impl AgGame<'_> {
         let (phase, pending) = match start {
             GroupStart::Replace => (AssignmentPhase::Retire(None), None),
             GroupStart::ResetPaths => (AssignmentPhase::Reset(None), None),
-            GroupStart::Publish(player) => (AssignmentPhase::Install(None), Some(player.raw())),
+            GroupStart::Publish(player) => (AssignmentPhase::Install(None), PlayerHandle::from_u64(player.raw())),
         };
         let mut plan = ag::Plan::new(group);
         self.advance_order(&mut plan, Some(Assignment { goal, action, queued, pending, phase }), sim_world);
@@ -307,9 +307,12 @@ impl AgHost for AgGame<'_> {
         sim_world: &mut crate::World,
     ) -> Option<(u64, ag::Departure)> {
         go::next_departure(&mut GameGroups::for_owner(self.owner), walk, groups, sim_world)
+            .map(|(unit, departure)| (unit.raw_u64(), departure))
     }
     fn remove(&mut self, g: crate::ids::GroupId, u: u64, sim_world: &mut crate::World) {
-        go::remove_unit(&mut GameGroups::for_owner(self.owner), g, u, sim_world)
+        if let Some(u) = UnitHandle::from_u64(u) {
+            go::remove_unit(&mut GameGroups::for_owner(self.owner), g, u, sim_world)
+        }
     }
     fn finish(&mut self, g: crate::ids::GroupId, sim_world: &mut crate::World) {
         go::finish(&mut GameGroups::for_owner(self.owner), g, sim_world)
@@ -318,7 +321,8 @@ impl AgHost for AgGame<'_> {
         go::request_all_paths(&mut GameGroups::for_owner(self.owner), g, sim_world)
     }
     fn request_paths(&mut self, g: crate::ids::GroupId, units: &[u64], sim_world: &mut crate::World) {
-        go::request_paths(&mut GameGroups::for_owner(self.owner), g, units, sim_world);
+        let units: Vec<_> = units.iter().filter_map(|&unit| UnitHandle::from_u64(unit)).collect();
+        go::request_paths(&mut GameGroups::for_owner(self.owner), g, &units, sim_world);
     }
     fn send_command(&mut self, g: crate::ids::GroupId, marker: ag::PlannerMarker, sim_world: &mut crate::World) {
         if self.markers {
@@ -348,6 +352,7 @@ impl AgHost for AgGame<'_> {
         route: ag::SplitRoute,
         sim_world: &mut crate::World,
     ) {
+        let Some(unit) = UnitHandle::from_u64(unit) else { return };
         go::AdmissionPass::Split { groups, unit, route }.run(&mut GameGroups::for_owner(self.owner), sim_world);
     }
     fn launch(&mut self, g: crate::ids::GroupId, order: crate::units::ag::SplitOrder, sim_world: &mut crate::World) {
@@ -386,7 +391,12 @@ impl AgHost for AgGame<'_> {
         plan.location = call.map(|call| call.location_for_owner(self.owner, sim_world));
         ag::plan_from(self, plan, sim_world);
         self.send_command(ng, marker, sim_world);
-        crate::units::selection::acknowledge_group(self.owner, player, ng, sim_world);
+        crate::units::selection::acknowledge_group(
+            self.owner,
+            player.expect("the split group has an owner"),
+            ng,
+            sim_world,
+        );
     }
     fn clear_goal_queue(&mut self, u: u64, q: u32, sim_world: &mut crate::World) {
         cu_misc::clear_goal_queue(&mut ComplexUnitGame::for_owner(self.owner), u, i64::from(q), sim_world);
@@ -475,7 +485,9 @@ impl AgHost for AgGame<'_> {
         crate::units::uu_body::game::can_priest_convert(self.owner, u, target, sim_world)
     }
     fn dereference(&mut self, u: u64, sim_world: &mut crate::World) {
-        GameGroups::for_owner(self.owner).dereference_unit(u, sim_world)
+        if let Some(u) = UnitHandle::from_u64(u) {
+            GameGroups::for_owner(self.owner).dereference_unit(u, sim_world)
+        }
     }
     fn rect_closest(&mut self, r: Rect, p: [f32; 2]) -> [f32; 2] {
         // `U2DRectangle<float>::GetClosestPoint` (ee_base math u2d.rs)

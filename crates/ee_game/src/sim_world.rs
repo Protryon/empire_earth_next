@@ -1608,7 +1608,10 @@ mod tests {
         with_world_mut(World::clear);
         let (goal_id, group_id) = with_world_mut(|w| {
             let gid = w.goals_mut().alloc(6, true, 500);
-            let grid = w.groups_mut().alloc(ee_sim::world::Group { units: vec![42, 99], ..Default::default() });
+            let grid = w.groups_mut().alloc(ee_sim::world::Group {
+                units: [42, 99].map(|unit| ee_sim::ids::UnitHandle::from_raw(unit).unwrap()).to_vec(),
+                ..Default::default()
+            });
             (gid, grid)
         });
         with_world(|w| {

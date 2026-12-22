@@ -14,6 +14,7 @@ use ee_base::input::bindings::CachedBinding;
 use ee_base::input::hotkey::{HotKeyEvent, ScanCode};
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
 use ee_base::ustring::until_nul;
+use ee_sim::ids::UnitHandle;
 use ee_sim::units::player_civ::EeGameCivFields;
 
 use crate::commands::game_actions::ActionKind;
@@ -386,7 +387,8 @@ pub(crate) fn selected_group_take_formation(
     sim_world: &mut ee_sim::World,
 ) {
     use ee_sim::units::group_obj::{set_player_formation_in, FormationOrder};
-    set_player_formation_in(es_direct::current_player(sim_world) as u64, FormationOrder::Menu(formation), sim_world);
+    let Some(player) = ee_sim::ids::PlayerHandle::from_raw(es_direct::current_player(sim_world)) else { return };
+    set_player_formation_in(player, FormationOrder::Menu(formation), sim_world);
 }
 
 // ---- lobby options scratch (`kScratchLobbyCopy`)
@@ -894,7 +896,13 @@ pub(crate) fn cur_can_gather(ctx: &CursorRead, flags: u32, sim_world: &ee_sim::W
             let tile = (i64::from(unit.rts.mTileX), i64::from(unit.rts.mTileY));
             let worker = ee_sim::units::group_obj::find_unit_with_flags(world, group, flags);
             Some(
-                ee_sim::units::eu_body::gather_class_in(world, (worker, target as u64), tile, (false, false)).is_some(),
+                ee_sim::units::eu_body::gather_class_in(
+                    world,
+                    (UnitHandle::opt_u64(worker), target as u64),
+                    tile,
+                    (false, false),
+                )
+                .is_some(),
             )
         },
         sim_world,
@@ -905,7 +913,7 @@ pub(crate) fn cur_can_gather(ctx: &CursorRead, flags: u32, sim_world: &ee_sim::W
 pub(crate) fn cur_convert(ctx: &CursorRead, index: u32, sim_world: &mut ee_sim::World) -> bool {
     let target_cx = r::complex_of(ctx.target_handle(sim_world), sim_world);
     let owner = ctx.owner.unwrap_or_else(|| r::user_interface().owner);
-    let u = ctx.members(sim_world).get(index as usize).copied().unwrap_or(0);
+    let u = ctx.members(sim_world).get(index as usize).map_or(0, |unit| unit.raw_u64());
     let (result, shielded) = ee_sim::units::ucp_people::game::conversion(owner, u, target_cx as u64, sim_world);
     if let Some(value) = shielded {
         crate::ui_host::obj_direct::cur_set_shielded(value);
@@ -1271,7 +1279,7 @@ pub(crate) fn md_can_convert(call: &FormCallHead, unit: i64, sim_world: &mut ee_
     let owner = call.owner.or(call.scope.owner).expect("live conversion owner");
     let u = crate::gamecpp::message::with_selected_members(
         pl,
-        |members| members.get(unit as u32 as usize).copied().unwrap_or(0),
+        |members| members.get(unit as u32 as usize).map_or(0, |unit| unit.raw_u64()),
         sim_world,
     );
     let picked_cx = r::complex_of(r::unit_handle_opt(call.o.mPicked, sim_world), sim_world);

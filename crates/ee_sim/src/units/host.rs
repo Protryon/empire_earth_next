@@ -962,7 +962,7 @@ pub mod game {
             GroupRef::Live(go::new(
                 &mut GameGroups::for_owner(self.owner),
                 crate::world::group::GroupKind::Active,
-                player.raw(),
+                crate::ids::PlayerHandle::from_u64(player.raw()),
                 0,
                 sim_world,
             ))
@@ -977,13 +977,14 @@ pub mod game {
             let GroupRef::Live(selection) = selection else {
                 return None;
             };
+            let player = crate::ids::PlayerHandle::from_u64(player.raw())?;
             let (group, resource) =
-                go::form_group(&mut GameGroups::for_owner(self.owner), player.raw(), selection, formation, sim_world)?;
+                go::form_group(&mut GameGroups::for_owner(self.owner), player, selection, formation, sim_world)?;
             if let Some(target) = resource {
                 crate::units::ag::spread_around_resource(
                     &mut AgGame { owner: self.owner, markers: self.markers },
                     group,
-                    target,
+                    target.raw_u64(),
                     sim_world,
                 );
             }
@@ -993,8 +994,9 @@ pub mod game {
             go::dereference(&mut GameGroups::for_owner(self.owner), group.id(), sim_world)
         }
         fn pending_push(&mut self, player: PlayerRef, group: GroupRef, sim_world: &mut crate::World) {
+            let Some(player) = crate::ids::PlayerHandle::from_u64(player.raw()) else { return };
             GameGroups::for_owner(self.owner).player_groups_push(
-                player.raw(),
+                player,
                 crate::units::group_obj::GroupList::Pending,
                 group.id(),
                 sim_world,
@@ -1020,7 +1022,8 @@ pub mod game {
             game.issue(group.id(), goal, queued, action, start, sim_world);
         }
         fn acknowledge_group(&mut self, player: PlayerRef, group: GroupRef, sim_world: &mut crate::World) {
-            crate::units::selection::acknowledge_group(self.owner, player.raw(), group.id(), sim_world);
+            let Some(player) = crate::ids::PlayerHandle::from_u64(player.raw()) else { return };
+            crate::units::selection::acknowledge_group(self.owner, player, group.id(), sim_world);
         }
         // SAFETY (each call below): plain values, and objects the host handed out as above; a unit id the host
         // resolves through the registry (the units a body names are alive for its call)
@@ -1060,11 +1063,8 @@ pub mod game {
             }
         }
         fn acknowledge_unit(&mut self, player: PlayerRef, unit: u32, sim_world: &mut crate::World) {
-            crate::units::selection::Speaker::Live(unit).play(
-                &mut GameGroups::for_owner(self.owner),
-                player.raw(),
-                sim_world,
-            )
+            let Some(player) = crate::ids::PlayerHandle::from_u64(player.raw()) else { return };
+            crate::units::selection::Speaker::Live(unit).play(&mut GameGroups::for_owner(self.owner), player, sim_world)
         }
         fn patrol_leader(
             &mut self,
@@ -1389,11 +1389,8 @@ pub mod game {
             crate::units::goals::set_order_goal(self.owner, unit, goal.id(), sim_world);
         }
         fn finish_pending_group(&mut self, player: PlayerRef, group: GroupRef, sim_world: &mut crate::World) {
-            GameGroups::for_owner(self.owner).end_order(
-                group.id(),
-                go::OrderEnd::FinishPending(player.raw()),
-                sim_world,
-            );
+            let Some(player) = crate::ids::PlayerHandle::from_u64(player.raw()) else { return };
+            GameGroups::for_owner(self.owner).end_order(group.id(), go::OrderEnd::FinishPending(player), sim_world);
         }
         fn calamity_of(
             &mut self,
@@ -1458,8 +1455,10 @@ pub mod game {
         }
         fn group_remove_unit(&mut self, group: GroupRef, unit: u32, sim_world: &mut crate::World) {
             // `UnitOf(unit)->GetComplexUnit()`
-            let complex = self.view_of(unit, |world, u| u.complex_unit_handle_in(world), sim_world).unwrap_or(0);
-            go::remove_unit(&mut GameGroups::for_owner(self.owner), group.id(), complex, sim_world)
+            let complex = self.view_of(unit, |world, u| u.complex_unit_handle_in(world), sim_world);
+            if let Some(complex) = complex.and_then(crate::ids::UnitHandle::from_u64) {
+                go::remove_unit(&mut GameGroups::for_owner(self.owner), group.id(), complex, sim_world)
+            }
         }
         fn unit_clear_goals(&mut self, unit: u32, sim_world: &mut crate::World) {
             crate::units::cu_life::clear_actor_goals(

@@ -75,7 +75,11 @@ const IDS_COMPUTER: i64 = 30241;
 const RESOURCE_NAMES: [i64; 7] = [0, 0, 30116, 30117, 30118, 30119, 30120];
 
 /// Use a single borrow for the player, the selection and its members.
-pub(crate) fn with_selected_members<R>(pl: P, read: impl FnOnce(&[u64]) -> R, world: &ee_sim::World) -> R {
+pub(crate) fn with_selected_members<R>(
+    pl: P,
+    read: impl FnOnce(&[ee_sim::ids::UnitHandle]) -> R,
+    world: &ee_sim::World,
+) -> R {
     let selected = ee_sim::units::player::with_player_in(world, pl as u64, |p| p.objects.mSelectedGroup).flatten();
     read(selected.map_or(&[], |id| group_obj::members(world, id)))
 }
@@ -442,7 +446,7 @@ pub(super) fn apply_selection(
         super::records::with_main_form(|f| {
             f.mIsCursorLocked = false;
         });
-        let unit = with_selected_members(pl, |members| members.first().copied().unwrap_or(0) as P, sim_world);
+        let unit = with_selected_members(pl, |members| members.first().map_or(0, |unit| unit.raw()), sim_world);
         if unit != 0 {
             if center_camera {
                 let location = crate::gamecpp::gameops_direct::unit_position(unit, sim_world);
@@ -902,7 +906,10 @@ pub fn msg_player_act(
             }
         }
         PlayerCommand::Acknowledge { unit } => {
-            selection::play_acknowledgement(&mut gh::GameGroups::for_owner(owner), pl as u64, unit as u64, sim_world);
+            let player = ee_sim::ids::PlayerHandle::from_raw(pl);
+            if let Some((player, unit)) = player.zip(ee_sim::ids::UnitHandle::from_u64(unit)) {
+                selection::play_acknowledgement(&mut gh::GameGroups::for_owner(owner), player, unit, sim_world);
+            }
         }
     }
 }

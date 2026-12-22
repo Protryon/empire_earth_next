@@ -2099,10 +2099,11 @@ pub mod game {
             refresh.deliver(sim_world);
         }
         fn deselect(&mut self, source: Placement, sim_world: &mut crate::World) {
+            let Some(player) = PlayerHandle::from_u64(source.player) else { return };
             crate::units::selection::deselect_unit(
                 &mut crate::units::group_host::GameGroups::for_owner(self.owner),
-                source.player,
-                source.complex,
+                player,
+                UnitHandle::from_u64(source.complex),
                 sim_world,
             );
         }
@@ -2116,8 +2117,9 @@ pub mod game {
         ) {
             use crate::units::{group_host::GameGroups, group_obj};
             let mut groups = GameGroups::for_owner(self.owner);
+            let Some(unit) = UnitHandle::from_u64(replacement.unwrap_or(unit)) else { return };
             match replacement {
-                Some(new) => group_obj::add(&mut groups, group, new, sim_world),
+                Some(_) => group_obj::add(&mut groups, group, unit, sim_world),
                 None => group_obj::remove_unit(&mut groups, group, unit, sim_world),
             }
         }

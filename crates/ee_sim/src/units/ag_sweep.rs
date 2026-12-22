@@ -44,6 +44,7 @@ pub use live::ee_units_ag_sweep;
 mod live {
     use super::*;
     use crate::app::capture::Recording;
+    use crate::ids::PlayerHandle;
     use crate::units::{ag, ag_host, goal_calls};
     use crate::world::{game_hooks::GameWorld, WorldView};
     use std::sync::Arc;
@@ -115,10 +116,10 @@ mod live {
                 let pending = (|world: &mut crate::World| {
                     if let Some(prepare) = prepare.take() {
                         let target = prepare(world, crate::ids::PlayerHandle::from_u64(self.player)?)?;
-                        created = Some((go::new_active_group(world, self.player), target));
+                        created = Some((go::new_active_group(world, PlayerHandle::from_u64(self.player)), target));
                     }
                     let group = created.as_ref()?.0;
-                    for unit in members.by_ref() {
+                    for unit in members.by_ref().filter_map(crate::ids::UnitHandle::from_u64) {
                         if crate::units::rec::unit_in(world, unit)
                             .is_some_and(|v| v.unit.mHitPoints > 0 && v.rts.mIsValid)
                         {

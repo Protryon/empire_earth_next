@@ -1140,6 +1140,7 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::UnitHandle;
 
     #[test]
     fn a_new_map_keeps_the_ones_installed_before_until_each_is_removed() {
@@ -1280,7 +1281,10 @@ mod tests {
         assert_eq!(w.goal_kind(gid), Some(4));
         assert_eq!(w.goal_counter(), 1);
 
-        let group_id = w.groups_mut().alloc(crate::world::Group { units: vec![1, 2, 3], ..Default::default() });
+        let group_id = w.groups_mut().alloc(crate::world::Group {
+            units: vec![UnitHandle::fixture(1), UnitHandle::fixture(2), UnitHandle::fixture(3)],
+            ..Default::default()
+        });
         assert_eq!(w.group_len(group_id), Some(3));
 
         let pg_id = w.patrol_groups_mut().alloc(crate::units::patrol_group::EeUnitsPatrolGroup::default());

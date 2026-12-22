@@ -115,10 +115,11 @@ pub(crate) fn owner_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u6
 
 impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'_> {
     fn player_update_selection(&mut self, _part: u64, player: i64, sim_world: &mut crate::World) {
+        let Some(player) = crate::ids::PlayerHandle::from_u64(player as u64) else { return };
         crate::units::selection::update_selection(
             &mut crate::units::group_host::GameGroups::for_owner(self.world_owner()),
-            player as u64,
-            0,
+            player,
+            None,
             true,
             sim_world,
         );
@@ -180,10 +181,12 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         }
     }
     fn deselect(&mut self, unit: u64, part: u64, sim_world: &mut crate::World) {
+        let owner = owner_in(self.world_owner(), unit, sim_world);
+        let Some(player) = crate::ids::PlayerHandle::from_u64(owner) else { return };
         crate::units::selection::deselect_unit(
             &mut crate::units::group_host::GameGroups::for_owner(self.world_owner()),
-            owner_in(self.world_owner(), unit, sim_world),
-            part,
+            player,
+            crate::ids::UnitHandle::from_u64(part),
             sim_world,
         );
     }

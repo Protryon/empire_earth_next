@@ -375,8 +375,7 @@ impl<'a> PlayerSweep<'a> {
         if unselect {
             return PlayerAction::Unselect;
         }
-        let validation =
-            self.validation.get_or_insert_with(|| super::group_obj::GroupValidation::begin(world, player.raw_u64()));
+        let validation = self.validation.get_or_insert_with(|| super::group_obj::GroupValidation::begin(world, player));
         if let Some(action) = validation.advance(world) {
             return PlayerAction::Group(action);
         }
@@ -444,13 +443,7 @@ impl PlayerTick {
         use super::group_host::GameGroups;
         match action {
             PlayerAction::Unview => {
-                super::selection::update_selection(
-                    &mut GameGroups::for_owner(owner),
-                    player.raw_u64(),
-                    0,
-                    true,
-                    sim_world,
-                );
+                super::selection::update_selection(&mut GameGroups::for_owner(owner), player, None, true, sim_world);
                 PlayerResume::Unviewed(player)
             }
             PlayerAction::Unselect => {

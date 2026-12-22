@@ -320,7 +320,10 @@ pub(crate) fn selected_panel_in(
     }
     let group = world.player_by_handle(local)?.objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw);
     let members = &world.groups().get_raw(group as u64)?.units;
-    (members.contains(&unit) || (passenger != 0 && members.contains(&passenger)))
+    [unit, passenger]
+        .into_iter()
+        .filter_map(crate::ids::UnitHandle::from_u64)
+        .any(|unit| members.contains(&unit))
         .then(crate::world::ui_posts::IconRefresh::new)
 }
 

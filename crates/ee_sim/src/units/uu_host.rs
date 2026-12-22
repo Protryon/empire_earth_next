@@ -5,7 +5,7 @@
 #![cfg(not(test))]
 
 use crate::astar::cm_query::PathRegion;
-use crate::ids::{AreaHandle, UnitClassHandle};
+use crate::ids::{AreaHandle, UnitClassHandle, UnitHandle};
 use crate::units::uu_world_ops;
 
 use ee_base::math::types::GeTransformation;
@@ -322,7 +322,7 @@ impl super::uu_world::WorldSearch for super::uu_cases::View<'_> {
         super::uu_note::event(self.0, words);
     }
     fn group_unit(&mut self, group: u64, index: i32) -> u64 {
-        self.0.groups().get_raw(group).and_then(|g| g.units.get(index as usize)).copied().unwrap_or(0)
+        UnitHandle::opt_u64(self.0.groups().get_raw(group).and_then(|g| g.units.get(index as usize)).copied())
     }
     fn line_of_sight(&mut self, complex: u64) -> f32 {
         let u = crate::world::UnitView::from_world_handle(self.0, complex).expect("a live unit");

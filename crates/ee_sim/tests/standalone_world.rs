@@ -38,10 +38,10 @@ fn standalone_physics_commits_only_the_issuing_worlds_pending_groups() {
         let (_, unit) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let holder = world.name_player(&mut player);
         let group = world.groups_mut().alloc(Group {
-            player: holder.raw_u64(),
+            player: Some(holder),
             kind: GroupKind::Active,
             references: 1,
-            units: vec![unit],
+            units: vec![ee_sim::ids::UnitHandle::from_u64(unit).unwrap()],
             ..Default::default()
         });
         player.group_lists = Some(EeUnitsPlayerGroups { pending: vec![group], ..Default::default() });
@@ -305,13 +305,17 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
     let mut groups_a = GameGroups::for_owner(&first);
     let mut groups_b = GameGroups::for_owner(&second);
     let group_a =
-        first.update(|sim_world| group_obj::new(&mut groups_a, GroupKind::Active, player_a.raw_u64(), 0, sim_world));
+        first.update(|sim_world| group_obj::new(&mut groups_a, GroupKind::Active, Some(player_a), 0, sim_world));
     let group_b =
-        second.update(|sim_world| group_obj::new(&mut groups_b, GroupKind::Active, player_b.raw_u64(), 0, sim_world));
+        second.update(|sim_world| group_obj::new(&mut groups_b, GroupKind::Active, Some(player_b), 0, sim_world));
     assert_eq!(first.inspect(|w| group_obj::len(w, group_a)), 0);
     assert_eq!(second.inspect(|w| group_obj::len(w, group_b)), 0);
-    first.update(|sim_world| group_obj::add(&mut groups_a, group_a, unit_a, sim_world));
-    second.update(|sim_world| group_obj::add(&mut groups_b, group_b, unit_b, sim_world));
+    first.update(|sim_world| {
+        group_obj::add(&mut groups_a, group_a, ee_sim::ids::UnitHandle::from_u64(unit_a).unwrap(), sim_world)
+    });
+    second.update(|sim_world| {
+        group_obj::add(&mut groups_b, group_b, ee_sim::ids::UnitHandle::from_u64(unit_b).unwrap(), sim_world)
+    });
     assert_eq!(first.inspect(|w| group_obj::len(w, group_a)), 1);
     assert_eq!(second.inspect(|w| group_obj::len(w, group_b)), 1);
     first.update(|sim_world| group_obj::clear(&mut groups_a, group_a, sim_world));
@@ -863,10 +867,10 @@ fn pending_granary(store: &WorldStore) -> (ee_sim::ids::PlayerId, ee_sim::ids::S
         player.buckets[7].count = 1;
         let holder = world.name_player(&mut player);
         let group = world.groups_mut().alloc(Group {
-            player: holder.raw_u64(),
+            player: Some(holder),
             kind: GroupKind::Active,
             references: 1,
-            units: vec![handle],
+            units: vec![ee_sim::ids::UnitHandle::from_u64(handle).unwrap()],
             ..Default::default()
         });
         player.group_lists = Some(EeUnitsPlayerGroups { pending: vec![group], ..Default::default() });

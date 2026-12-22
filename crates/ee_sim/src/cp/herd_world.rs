@@ -852,7 +852,9 @@ impl PlayerMutation for CirclePlacement<'_> {
             Self::Resume(circle, radius) => (circle, radius),
         };
         formations::formation_fields_mut_in(w, circle.handle).mMinRadius = radius;
-        let slots = formations::formation_place_in(w, circle.handle, &formations::members_of(&circle.members));
+        let members: Vec<_> =
+            circle.members.iter().filter_map(|&unit| crate::ids::UnitHandle::from_u64(unit)).collect();
+        let slots = formations::formation_place_in(w, circle.handle, &members);
         if !circle.retain {
             formations::formation_dereference_in(w, circle.handle);
         }

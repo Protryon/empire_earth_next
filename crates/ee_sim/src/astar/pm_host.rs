@@ -270,9 +270,9 @@ fn reference(owner: &dyn GameWorld, unit: UnitHandle, add: bool, sim_world: &mut
     use crate::units::group_obj::GroupHost;
     let mut groups = crate::units::group_host::GameGroups::for_owner(owner);
     if add {
-        groups.reference_unit(unit.raw_u64(), sim_world);
+        groups.reference_unit(unit, sim_world);
     } else {
-        groups.dereference_unit(unit.raw_u64(), sim_world);
+        groups.dereference_unit(unit, sim_world);
     }
 }
 

@@ -501,10 +501,9 @@ impl EventRoster for crate::World {
             .and_then(|handle| self.groups().get((*handle)?))
             .and_then(|group| group.units.first())
             .is_some_and(|&first| {
-                first != 0
-                    && crate::world::UnitView::from_world_handle(self, first)
-                        .and_then(|u| u.class_in(self))
-                        .is_some_and(|class| class.handle() == target.class)
+                crate::world::UnitView::from_world_handle(self, first)
+                    .and_then(|u| u.class_in(self))
+                    .is_some_and(|class| class.handle() == target.class)
             })
     }
 }

@@ -792,10 +792,11 @@ pub fn rc_save_post(sim_world: &mut ee_sim::World) {
 // ---- the selection
 
 pub fn sc_hk_update_selection(sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
+    let Some(player) = ee_sim::ids::PlayerHandle::from_raw(current_player(sim_world)) else { return };
     ee_sim::units::selection::update_selection(
         &mut ee_sim::units::group_host::GameGroups::for_owner(owner),
-        current_player(sim_world) as u64,
-        0,
+        player,
+        None,
         true,
         sim_world,
     );

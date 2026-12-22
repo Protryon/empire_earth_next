@@ -41,12 +41,9 @@ pub(crate) fn complex_of(w: &crate::World, unit: Option<UnitHandle>) -> Option<U
     UnitKey::ComplexOf(unit?.raw_u64()).resolve(w)?.1.key()
 }
 
-/// Looks up the arena [`Unit`] for `handle` in `w`, returning `None` if `handle == 0` or not in `Units`.
+/// Looks up the arena [`Unit`] for `handle` in `w`, returning `None` without a handle or if it is not in `Units`.
 #[inline]
-pub fn unit_in(w: &crate::World, handle: u64) -> Option<&Unit> {
-    if handle == 0 {
-        return None;
-    }
+pub fn unit_in(w: &crate::World, handle: impl crate::ids::UnitHandleKey) -> Option<&Unit> {
     w.units().get_by_handle(handle)
 }
 

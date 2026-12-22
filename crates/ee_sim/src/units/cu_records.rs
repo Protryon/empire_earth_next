@@ -652,7 +652,8 @@ impl Query {
                 let selected = owner().and_then(|p| {
                     world.groups().get_raw(p.objects.mSelectedGroup.map_or(0, crate::ids::GroupId::to_raw))
                 });
-                i64::from(selected.is_some_and(|group| group.units.contains(&units.handle_of_opt(x.unit.mComplexUnit))))
+                let complex = x.unit.mComplexUnit.and_then(|id| units.key_of(id));
+                i64::from(selected.zip(complex).is_some_and(|(group, complex)| group.units.contains(&complex)))
             }
             #[cfg(test)]
             Self::TownCount => lists().map_or(0, |l| {
@@ -1926,7 +1927,7 @@ mod tests {
         let mut p = Box::new(Player::new());
         let (cid, member) = w.units_mut().insert(Box::new(Unit::new(true)), true);
         let group = w.groups_mut().alloc(Default::default());
-        w.groups_mut().get_mut(group).unwrap().units.push(member);
+        w.groups_mut().get_mut(group).unwrap().units.push(UnitHandle::from_u64(member).unwrap());
         p.objects.mSelectedGroup = Some(group);
         w.set_player(pid, p);
         let mut source = Box::new(Unit::new(true));
@@ -1936,7 +1937,7 @@ mod tests {
         assert_eq!(Query::Selected.get(&w, handle), 1);
         w.groups_mut().remove(group);
         let replacement = w.groups_mut().alloc(Default::default());
-        w.groups_mut().get_mut(replacement).unwrap().units.push(member);
+        w.groups_mut().get_mut(replacement).unwrap().units.push(UnitHandle::from_u64(member).unwrap());
         assert_eq!(Query::Selected.get(&w, handle), 0);
     }
 

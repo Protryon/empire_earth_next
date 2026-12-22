@@ -182,6 +182,7 @@ impl MarkerOrder {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::UnitHandle;
     use crate::units::location::EeUnitsLocationGoal;
     use crate::world::{outputs::Output, Group};
 
@@ -199,7 +200,11 @@ mod tests {
         unit.owned_goal_queue_mut(1).unwrap().goals.push(Some(goal));
         let (id, handle) = world.units_mut().insert(unit, false);
         let formation = crate::formations::units::formation_new_in(&mut world, 0);
-        let group = world.groups_mut().alloc(Group { formation, units: vec![handle], ..Default::default() });
+        let group = world.groups_mut().alloc(Group {
+            formation,
+            units: vec![UnitHandle::from_u64(handle).unwrap()],
+            ..Default::default()
+        });
         (world, group, id, handle, goal)
     }
 
@@ -255,7 +260,7 @@ mod tests {
     #[test]
     fn unload_markers_keep_formation_filter_and_limit() {
         let (mut world, group, id, handle, _) = fixture();
-        world.groups_mut().get_mut(group).unwrap().units = vec![handle; 12];
+        world.groups_mut().get_mut(group).unwrap().units = vec![UnitHandle::from_u64(handle).unwrap(); 12];
         assert_eq!(
             MarkerOrder { group, target: 0, player_id: 3, command: 0xbb, queue: 1 }.collect(&world),
             vec![

@@ -220,19 +220,19 @@ impl OrderHost for CommandContext<'_> {
         selected_group(world).map_or(0, |group| group_obj::count_units_of_kind(world, group, category as i64) as usize)
     }
     fn group_unit(&mut self, index: usize, world: &World) -> Option<UnitHandle> {
-        handle(group_obj::unit_at(world, selected_group(world)?, index))
+        group_obj::unit_at(world, selected_group(world)?, index)
     }
     fn group_type_count(&mut self, unit_type: i64, world: &World) -> i64 {
         selected_group(world).map_or(0, |group| group_obj::unit_type_count(world, group, unit_type))
     }
     fn group_first_of(&mut self, category: EEUnitCategory, world: &World) -> Option<UnitHandle> {
-        handle(group_obj::find_unit_of_category(world, selected_group(world)?, category as i64))
+        group_obj::find_unit_of_category(world, selected_group(world)?, category as i64)
     }
     fn group_first_with(&mut self, kind: EEUnitKindFlag, world: &World) -> Option<UnitHandle> {
-        handle(group_obj::find_unit_with_flags(world, selected_group(world)?, kind as u32))
+        group_obj::find_unit_with_flags(world, selected_group(world)?, kind as u32)
     }
     fn group_contains(&mut self, unit: Option<UnitHandle>, world: &World) -> bool {
-        selected_group(world).is_some_and(|group| group_obj::contains(world, group, UnitHandle::opt_u64(unit)))
+        selected_group(world).is_some_and(|group| group_obj::contains(world, group, unit))
     }
     fn group_enters_forest(&mut self, world: &World) -> bool {
         const FOREST: usize = 4;
@@ -241,13 +241,14 @@ impl OrderHost for CommandContext<'_> {
     fn group_center(&mut self, world: &World) -> [f32; 2] {
         let mut bounds = [0.0; 4];
         if selected_group(world).is_some() {
-            let player = current_player(world).map_or(0, |player| player.handle());
-            group_obj::selected_bounds(world, player, &mut bounds);
+            if let Some(player) = current_player(world) {
+                group_obj::selected_bounds(world, player.key(), &mut bounds);
+            }
         }
         game_actions_host::bounds_center(bounds)
     }
     fn group_first_id(&mut self, world: &World) -> u32 {
-        let first = selected_group(world).map_or(0, |group| group_obj::first_unit(world, group));
+        let first = selected_group(world).and_then(|group| group_obj::first_unit(world, group));
         world.units().get_by_handle(first).map_or(0, |unit| unit.rts.mUnitID)
     }
     fn first_selected(&mut self, world: &World) -> Option<UnitHandle> {
@@ -308,13 +309,7 @@ impl OrderHost for CommandContext<'_> {
     fn is_seen(&mut self, unit: UnitHandle, world: &World) -> bool {
         let player = records::current_player_in(&world.shared) as u64;
         self.owner.is_some_and(|owner| {
-            ee_sim::combat::cg_query::is_seen_by_for(
-                owner,
-                UnitHandle::from_u64(unit.raw_u64()),
-                PlayerHandle::from_u64(player),
-                true,
-                world,
-            )
+            ee_sim::combat::cg_query::is_seen_by_for(owner, Some(unit), PlayerHandle::from_u64(player), true, world)
         })
     }
     fn footprint_visible(&mut self, unit: UnitHandle, world: &World) -> bool {
@@ -493,7 +488,7 @@ impl CalamityHost for CommandContext<'_> {
         active_group(world).map_or(0, |group| group_obj::len(world, group))
     }
     fn active_group_unit(&mut self, index: usize, world: &World) -> Option<UnitHandle> {
-        handle(group_obj::unit_at(world, active_group(world)?, index))
+        group_obj::unit_at(world, active_group(world)?, index)
     }
 }
 

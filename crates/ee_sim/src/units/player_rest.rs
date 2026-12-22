@@ -744,7 +744,7 @@ impl TechTreeReload {
         if !matches!(self.step, ReloadStep::Refresh) {
             super::player_body::finish_editor_reset(world, self.player);
         }
-        self.upgrade = self.refresh.advance(world, self.player.raw_u64());
+        self.upgrade = self.refresh.advance(world, self.player);
         ReloadWork::Refresh
     }
 

@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::{PlayerHandle, PlayerId, UnitId};
+use crate::ids::{PlayerHandle, PlayerId, UnitHandle, UnitId};
 use crate::world::Player;
 use crate::World;
 
@@ -14,7 +14,10 @@ fn install(world: &mut World, index: u8) -> u64 {
 
 fn init_groups(world: &mut World, player: u64) {
     use crate::world::group::{Group, GroupKind};
-    let mut group = |kind| world.groups_mut().alloc(Group { player, kind, ..Default::default() }).to_raw() as usize;
+    let mut group = |kind| {
+        world.groups_mut().alloc(Group { player: PlayerHandle::from_u64(player), kind, ..Default::default() }).to_raw()
+            as usize
+    };
     let active = crate::ids::GroupId::from_raw(group(GroupKind::Selected) as u64);
     let selected = crate::ids::GroupId::from_raw(group(GroupKind::Selected) as u64);
     let hot_keys = std::array::from_fn(|_| crate::ids::GroupId::from_raw(group(GroupKind::Saved) as u64));
@@ -31,15 +34,15 @@ fn tick_keeps_the_original_group_list_but_observes_members_changed_during_remova
     use super::super::group_obj::{new_active_group, GroupAction};
     let mut world = World::new();
     let player = install(&mut world, 1);
-    let first = new_active_group(&mut world, player);
-    let later = new_active_group(&mut world, player);
-    let added = new_active_group(&mut world, player);
+    let first = new_active_group(&mut world, PlayerHandle::from_u64(player));
+    let later = new_active_group(&mut world, PlayerHandle::from_u64(player));
+    let added = new_active_group(&mut world, PlayerHandle::from_u64(player));
     let (_, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-    world.groups_mut().get_mut(first).unwrap().units.push(unit);
+    world.groups_mut().get_mut(first).unwrap().units.push(UnitHandle::from_u64(unit).unwrap());
     world.player_by_handle_mut(player).unwrap().group_lists.as_mut().unwrap().running = vec![first, later];
     let mut sweep = PlayerSweep::new(TICK, None);
     assert!(matches!(sweep.advance(&mut world,PlayerResume::Start),
-        Some((_,PlayerAction::Group(GroupAction::Remove{group,unit:u}))) if group==first && u==unit));
+        Some((_,PlayerAction::Group(GroupAction::Remove{group,unit:u}))) if group==first && u==UnitHandle::from_u64(unit).unwrap()));
     world.groups_mut().get_mut(first).unwrap().units.clear();
     world.player_by_handle_mut(player).unwrap().group_lists.as_mut().unwrap().running = vec![added];
     for expected in [first, later] {
@@ -353,7 +356,7 @@ fn selection_refresh_breaks_the_borrow_and_resumes_from_the_changed_link() {
     GameSession::publish(&mut w, WorldView::fixture(&header).fixture_records());
     let member = w.units().handle_of(ids[0]).unwrap();
     let group = w.groups_mut().alloc(Default::default());
-    w.groups_mut().get_mut(group).unwrap().units.push(member);
+    w.groups_mut().get_mut(group).unwrap().units.push(UnitHandle::from_u64(member).unwrap());
     w.player_by_handle_mut(p).unwrap().objects.mSelectedGroup = Some(group);
     let u = w.units_mut().get_mut(ids[0]).unwrap();
     u.rts.mPlayer = PlayerId::new(1);

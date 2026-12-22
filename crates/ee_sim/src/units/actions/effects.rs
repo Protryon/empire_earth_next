@@ -260,13 +260,13 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            let player = self
-                .host
-                .inspect_link(|w, u| crate::units::rec::player_handle_in(w, u.and_then(|u| u.rts.mPlayer)), sim_world);
+            let player =
+                self.host.inspect_link(|w, u| u.and_then(|u| u.rts.mPlayer).and_then(|id| w.player_key(id)), sim_world);
+            let Some(player) = player else { return };
             crate::units::selection::deselect_unit(
                 &mut crate::units::group_host::GameGroups::for_owner(self.owner),
                 player,
-                unit,
+                crate::ids::UnitHandle::from_u64(unit),
                 sim_world,
             );
         }

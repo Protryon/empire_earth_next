@@ -170,7 +170,7 @@ impl Session {
             // Taking a unit off the map deselects it from both live groups.
             let owner = world.name_player(&mut player);
             let mut selection = || {
-                let group = Group { player: owner.raw_u64(), kind: GroupKind::Selected, ..Default::default() };
+                let group = Group { player: Some(owner), kind: GroupKind::Selected, ..Default::default() };
                 Some(world.groups_mut().alloc(group))
             };
             player.objects.mActiveGroup = selection();

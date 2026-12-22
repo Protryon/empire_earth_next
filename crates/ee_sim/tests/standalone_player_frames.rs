@@ -1,5 +1,5 @@
 //! Inputs outside the fixed record apply at their original batch index.
-use ee_sim::ids::{ClassId, PlayerId};
+use ee_sim::ids::{ClassId, PlayerHandle, PlayerId};
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::netmsg::batch::TickHeader;
 use ee_sim::netmsg::bodies::replay::{Cursor, Error, LocalInputs, Message, Rules, Supplement};
@@ -78,10 +78,19 @@ fn collision_mode_is_sampled_per_message_and_propagates_to_other_owners_sea_unit
             let mut alloc = |kind, units| {
                 world
                     .groups_mut()
-                    .alloc(Group { player: owner, kind, references: 1, units, ..Default::default() })
+                    .alloc(Group {
+                        player: PlayerHandle::from_u64(owner),
+                        kind,
+                        references: 1,
+                        units,
+                        ..Default::default()
+                    })
                     .to_raw() as usize
             };
-            let active = ee_sim::ids::GroupId::from_raw(alloc(GroupKind::Selected, vec![handle]) as u64);
+            let active = ee_sim::ids::GroupId::from_raw(alloc(
+                GroupKind::Selected,
+                vec![ee_sim::ids::UnitHandle::from_u64(handle).unwrap()],
+            ) as u64);
             let selected = ee_sim::ids::GroupId::from_raw(alloc(GroupKind::Selected, vec![]) as u64);
             let saved = std::array::from_fn(|_| ee_sim::ids::GroupId::from_raw(alloc(GroupKind::Saved, vec![]) as u64));
             let p = world.player_mut(player(seat)).unwrap();

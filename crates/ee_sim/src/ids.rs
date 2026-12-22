@@ -272,6 +272,14 @@ define_generational_id! {
     GhostId;
 }
 
+impl UnitHandle {
+    /// The handles of units a test made, none of them 0.
+    #[cfg(test)]
+    pub(crate) fn known<const N: usize>(units: [u64; N]) -> [Self; N] {
+        units.map(|unit| Self::from_u64(unit).expect("0 is no handle"))
+    }
+}
+
 impl GoalId {
     /// A key no arena hands out, for test hosts that never store the goal. It resolves to nothing, like a stale key.
     #[cfg(test)]
