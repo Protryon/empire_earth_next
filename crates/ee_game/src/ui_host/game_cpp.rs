@@ -1566,7 +1566,6 @@ shims! {
     fn rc_music_stop() = cpp_direct::rc_music_stop;
     fn rc_mouse_sensitivity(value: f32) = cpp_direct::rc_mouse_sensitivity;
     fn rc_left_handed(left: bool) = ee_base::input::bindings::set_mouse_left_handed;
-    fn rc_mip_filter(mode: u32) = es_direct::rc_mip_filter;
     fn rc_texture_resolution(value: i32) = cpp_direct::rc_texture_resolution;
     fn rc_ambient(enabled: bool) = crate::gamecpp::ambient_io::game_set_enabled;
     fn rc_display_rasterizers() -> u32 = es_direct::rc_display_rasterizers;

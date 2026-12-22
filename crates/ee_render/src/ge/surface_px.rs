@@ -1,12 +1,11 @@
 //! `GESurface`'s image-file pixel loops (R4.3, tenth part): a locked surface's rows as the 3-byte pixels the BMP
 //! and JPEG writers take (blue, green, red for a BMP; red, green, blue or the alpha three times for a JPEG or a
-//! JPG2's alpha image), and a decoded PNG into the surface's top left. The files and the codecs are surface_file.rs's, the
+//! JPG2's alpha image). The files and the codecs are surface_file.rs's, the
 //! surface's virtuals C++'s (the renderer's DX7Surface implements them); each row's conversion is here.
 //!
-//! A 32-bit surface is written as A8R8G8B8 whatever its format (the original's `(a << 24) | (r << 16) | ...`); a
-//! 16-bit one through `GEPackColor` (`pixel::pack`). Pixels are read and written unaligned, in the machine's order.
+//! Pixels are read unaligned, in the machine's order.
 
-use crate::ge::pixel::{pack, unpack_alpha, unpack_blue, unpack_green, unpack_red};
+use crate::ge::pixel::{unpack_alpha, unpack_blue, unpack_green, unpack_red};
 
 /// The 3-byte order of `row_out`.
 #[repr(u32)]
@@ -28,17 +27,6 @@ fn read(row: &[u8], depth32: bool, x: usize) -> u32 {
     } else {
         let i = x * 2;
         u32::from(u16::from_ne_bytes([row[i], row[i + 1]]))
-    }
-}
-
-/// Writes pixel `x` of a row.
-fn write(row: &mut [u8], depth32: bool, x: usize, value: u32) {
-    if depth32 {
-        let i = x * 4;
-        row[i..i + 4].copy_from_slice(&value.to_ne_bytes());
-    } else {
-        let i = x * 2;
-        row[i..i + 2].copy_from_slice(&(value as u16).to_ne_bytes());
     }
 }
 
@@ -73,33 +61,6 @@ pub fn row_out(
                 o[1] = a;
                 o[2] = a;
             }
-        }
-    }
-}
-
-/// `LoadPNG`'s store: the decoded picture (`width` x `height`, blue, green, red, alpha a pixel, top row first) into
-/// the locked surface's top left (`depth` 32, else 16 bits; `no_alpha`: opaque).
-#[allow(clippy::too_many_arguments)]
-pub fn store_png(
-    format: crate::gestate::PixelFormatId,
-    depth: u32,
-    no_alpha: bool,
-    src: &[u8],
-    width: u32,
-    height: u32,
-    memory: &mut [u8],
-    bytes_per_row: u32,
-) {
-    let depth32 = depth == 32;
-    let mut s = 0usize;
-    for y in 0..height as usize {
-        let row = &mut memory[y * bytes_per_row as usize..];
-        for x in 0..width as usize {
-            let (b, g, r) = (u32::from(src[s]), u32::from(src[s + 1]), u32::from(src[s + 2]));
-            let a = if no_alpha { 0xff } else { u32::from(src[s + 3]) };
-            let v = if depth32 { (a << 24) | (r << 16) | (g << 8) | b } else { pack(format, r, g, b, a) };
-            write(row, depth32, x, v);
-            s += 4;
         }
     }
 }

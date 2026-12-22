@@ -3,15 +3,13 @@
 //! `SetFog`, `SetLighting`, `SetZBuffer`, ..., `ClearZBuffer`, `Clear`, `GetFog`) are calls of those objects'
 //! functions here. [`rast`] asks the host once for the current rasterizer's two objects and the screen
 //! (`gRasterizer`, `gScreenIndex`); each method is the member's one statement. Only a game with a window draws (the
-//! tour). The textures' stage setters and `Reference` likewise (`tex_*`), and the
-//! terrain render state's reads.
+//! tour).
 
 use ee_base::math::types::GeRectangle;
 use ee_render::dx7::gx::SystemGx;
 use ee_render::dx7::rastobj::EeDx7Rasterizer;
 use ee_render::ge::cppobj;
 use ee_render::ge::rastobj::{EeGeRastScreen, EeGeRastState, EeGeRasterizer, RasterizerId, RasterizerRecord};
-pub(crate) use ee_render::ge::texobj_tex::StageSetting;
 use ee_render::geval::viewport::GeViewport;
 use ee_render::renderer::scene_state::SceneState;
 use ee_render::renderer::terrain_state::TerrainRender;
@@ -265,16 +263,6 @@ pub(crate) fn clear_rect(r: &GeRectangle) -> [f32; 4] {
 /// viewport is separate and can have a different projection while drawing.
 pub(crate) fn publish_projection(camera: &ee_sim::world::camera_targets::CameraTargets, viewport: &GeViewport) {
     camera.set_projection(*viewport, super::orthographic());
-}
-
-// ---- a texture's stage (GETexture's inline setters over its Rust object; the stage argument is unused)
-
-/// `texture->SetStage...(value, -1)` for each setting, in order.
-pub(crate) fn set_texture_stages(texture: cppobj::TextureShell, settings: &[StageSetting]) {
-    let mut texture = texture.get();
-    for &setting in settings {
-        texture.set_stage(setting);
-    }
 }
 
 /// The active and staged maps can coexist. Their drawing resources belong

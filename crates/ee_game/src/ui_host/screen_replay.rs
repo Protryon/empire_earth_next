@@ -289,10 +289,6 @@ pub(crate) fn call(
             pause(c);
             0
         }
-        EE_SCREENS_GAME_MIP_FILTER => {
-            mip_filter(c, a);
-            0
-        }
         EE_SCREENS_GAME_TEXTURE_RESOLUTION => {
             texture_resolution(c, a as i32);
             0
@@ -506,7 +502,6 @@ mod tests {
             EE_SCREENS_GAME_MOUSE_SENSITIVITY,
             EE_SCREENS_GAME_LEFT_HANDED,
             EE_SCREENS_GAME_PAUSE,
-            EE_SCREENS_GAME_MIP_FILTER,
             EE_SCREENS_GAME_TEXTURE_RESOLUTION,
             EE_SCREENS_GAME_AMBIENT,
             EE_SCREENS_GAME_SAVE,

@@ -44,6 +44,14 @@ The [recruits under attack](CLASSIC_RECRUITS_UNDER_FIRE.md)
 study follows the same town to the first sighting of a raider.
 On 549, 96 of 98 recruits linked to a withdrawal before contact
 were already within estimated weapon range at the order.
+On [16 more maps](CLASSIC_RECRUITS_UNDER_FIRE.md#sixteen-fresh-games-with-the-evacuation-radius),
+offering a nearby tree when the ordinary walk crossed
+a recent fight got 13 of the first 22 workers to return
+wood before reassignment, up from seven. On 567 the
+two cutters fared better but their town lost 26 more
+citizens in combat in five minutes. The [short replays](CLASSIC_RECRUITS_UNDER_FIRE.md#keeping-the-new-trees-inside-town)
+test whether to restrict these assignments to the home
+area and separate fishing losses from land casualties.
 
 The [supply trace](CLASSIC_SUPPLY.md) compares the resource plan
 with actual jobs and shows which fields and mines were available.

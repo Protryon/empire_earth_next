@@ -47,6 +47,15 @@ class TreeTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 list(trees.redirects([line.replace(old, new), move()], 1, 200, local=True))
 
+    def test_home_drop_and_tree_are_checked_independently(self):
+        line = ("EE-AI 100 p1 next next.print classic_lua crew.near worker=8 at=1,3 tree=60 "
+                "dest=1,16 to=61 localpos=7,3 store=20 site=8,3 home=19,3")
+        self.assertEqual(list(trees.redirects([line, move()], 1, 100, local=True, home=True)),
+                         [(100, 8, 60, 61, True)])
+        for field, invalid in (("7,3", "6,3"), ("8,3", "6,3"), ("19,3", "-1,-1")):
+            with self.assertRaisesRegex(ValueError, "outside town"):
+                list(trees.redirects([line.replace(field, invalid), move()], 1, 100, local=True, home=True))
+
     def test_wood_after_order_until_next_known_assignment(self):
         lines = [move(), move(worker=9), deposit(100), deposit(101, res=4), deposit(102, worker=7),
                  move(103, result="failed"), deposit(110), move(120, tree=72), deposit(120),
@@ -79,6 +88,22 @@ class TreeTests(unittest.TestCase):
     def test_late_redirect_has_no_five_minute_result(self):
         self.assertTrue(all(v is None for v in trees.first_loads([move()], 1, 100, {8: 61}, cutoff=300099).values()))
         self.assertEqual(trees.first_loads([move()], 1, 100, {8: 61}, cutoff=300100)["returned"], 0)
+
+    def test_first_crew_stays_together_for_other_jobs_and_partial_windows(self):
+        lines = [deposit(100), move(), move(200, tree=9), deposit(201, res=4),
+                 deposit(202, worker=10), deposit(203).replace("p1", "p2"),
+                 "EE-AI 60100 p1 next next.death unit=citizen x=6 y=8 d=12 killer=2:archer:s now=move id=9",
+                 "EE-AI 60200 p1 next next.death unit=citizen x=6 y=8 d=13 killer=2:archer:s now=build id=10",
+                 "EE-AI 60300 p1 next next.death unit=citizen x=-10000 y=-10000 d=0 killer=2:archer:s now=move id=7",
+                 deposit(300100), deposit(300101)]
+        crew = {8: 61, 9: 61}
+        self.assertTrue(all(x is None for x in trees.first_crew(lines, 1, None, {}, 500000).values()))
+        self.assertEqual(trees.first_crew(lines, 1, 100, crew, 60099),
+                         dict(follow_ms=59999, first_minute_lost=None, group_lost=0, group_paid=1, group_deposit=15,
+                              town_combat=0, home_combat=0, moving_combat=0, town_deposit=30, town_wood=15))
+        self.assertEqual(trees.first_crew(lines, 1, 100, crew, 500000),
+                         dict(follow_ms=300000, first_minute_lost=1, group_lost=1, group_paid=1, group_deposit=30,
+                              town_combat=2, home_combat=1, moving_combat=1, town_deposit=45, town_wood=30))
 
     def test_orders_can_change_before_unit_positions_differ(self):
         old, new = [move(8), move(tree=60)], [move(8), move()]

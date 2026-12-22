@@ -43,7 +43,7 @@ pub fn gv_not_korean() -> bool {
 
 /// The texture resolution preference set.
 pub fn rc_texture_resolution(value: i32) {
-    crate::gamecpp::preferences::apply_texture_resolution(value);
+    crate::gamecpp::preferences::log_texture_resolution(value);
 }
 
 /// Release grab scrolling for the HUD.
