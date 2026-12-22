@@ -20,7 +20,7 @@ They are now one immutable `geom::farm::FieldMesh`, replaced whole at each sway 
 ## Slice 2: the catalog
 
 `geom::catalog::ModelCatalog` holds each model the graphic table names, once per name and list of shared frames, and
-each row's models, tag points and scan points. Nothing in the game reads it yet.
+each row's models, tag points and scan points.
 
 - It is built from the models the table load decodes anyway, through the renderer's lookup
   (`openformats::find::GraphicDefinitions`), so a mod's model wins in both.
@@ -29,3 +29,24 @@ each row's models, tag points and scan points. Nothing in the game reads it yet.
 - Within one row a model takes the frames of the first animation that names it, as the media load does.
 - Tests compare it with what each row's first use loads. With `EE_DATA_ROOT` set, one does so for the installed table:
   991 rows, 1,150 models.
+
+## Slice 3: the simulation reads the catalog
+
+- **Each row has its own shared frames.** A model file can be named by several rows, each with its own list of the
+  frames that animations share. The caches knew a model by its name alone, so the list of the row loaded first counted
+  for all of them. A model is now keyed by its name and list (`ModelKey`), in the renderer and in the simulation, so
+  what is drawn and what is hit are the same frames.
+- **The simulation's models are always there.** Before, a row had tag points, radii and triangles only while its media
+  was loaded, so a rule could depend on what the renderer happened to hold.
+- **`GraphicTable` is immutable.** A row holds its definition, its geometry and its models, and `ee_sim` takes no lock
+  to read them. The textures, meshes and use counts belong to the renderer (`ee_render::gfx::gobj_media::GraphicMedia`).
+  They travel with the row as `Box<dyn RowMedia>`, which the simulation never opens.
+- **One table per tick.** The `World` holds the `Arc<GraphicTable>` its ticks read. A load appends its table to the
+  session's `GraphicLibrary` and gives it to the `World` (`World::install_graphics`), which asserts that the `World` has
+  neither a map nor a unit. Tests: `a_table_is_added_only_while_no_match_is_in_the_world`,
+  `the_keys_of_a_table_follow_every_earlier_one`.
+- The renderer reads the library's newest table. A queued drawing keeps its own row, and a row's media is released when
+  only the library still holds the row.
+- Appended tables stay until the session ends. A session loads its table at the start and empties it at the end.
+
+`tools/port/sim_locks.py`: from 30 names in 6 files to 11 in 3. None of the model files has a lock.
