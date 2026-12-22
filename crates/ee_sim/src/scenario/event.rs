@@ -1302,7 +1302,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         actor: &EventActor,
         sim_world: &mut crate::World,
     ) -> i32 {
-        let published = self.h.published_player(actor.player_index);
+        let published = self.h.published_player(actor.player_index, sim_world);
         let (to, from) = self.h.edit_event(
             |edit| {
                 let player = edit.0.conversion_owner(actor.player_index, actor.player, published).unwrap_or_default();
@@ -2163,7 +2163,7 @@ fn trait_host<R>(
     let read = publication.read_for(owner);
     let mut host = EeScenarioEvGame {
         native_restore: sim_world.native_restore,
-        scene: super::world_views::ScenarioContext { owner: Some(owner), view: read.view(), ..Default::default() },
+        scene: super::world_views::ScenarioContext { owner: Some(owner), header: read.header(), ..Default::default() },
         recording: sim_world.shared.recording.clone(),
         unit_steps: Default::default(),
     };
