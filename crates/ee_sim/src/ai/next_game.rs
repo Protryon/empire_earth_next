@@ -2265,7 +2265,7 @@ fn available_units(world: &crate::World, tree: crate::ids::TechTreeId) -> Vec<(i
             }
         }
     }
-    units.sort_unstable_by_key(|&(class, _)| class);
+    units.sort_by_key(|&(class, _)| class);
     units.dedup();
     units
 }
