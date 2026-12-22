@@ -95,7 +95,7 @@ over 4 GiB, since every level copies what is inside it. On a 1 MiB stack 3,000 a
 
 ## Fixed
 
-By lane safety1. The fuzzer found these on `5ddfb5eebf` too; their inputs are ordinary tests now.
+By lane safety1. This lane found these on `5ddfb5eebf` too; their inputs are ordinary tests now.
 
 | Finding | Target | What it was |
 | --- | --- | --- |
@@ -133,21 +133,21 @@ The first two were read, not reproduced. The YAML ones were seen, but do no harm
 
 ## Sessions
 
-All on 2026-12-21, Windows, stable 1.99.1, open findings stepped past. No other failure in any of them. "Skipped" is
-the share of release cases not run because they match an open finding, a measure of what is hidden until it is fixed.
+On the merged tree, 2026-12-21, Windows, stable 1.99.1: no new failure in any of them. "Open" is the share of the
+1,000,000 cases that match an open finding, a measure of what is hidden until it is fixed.
 
-| Target | Dev: cases, seed | Release: cases, seed | Skipped |
+| Target | Dev: cases, seed | Release: cases, seed | Open |
 | --- | --- | --- | ---: |
 | `netmsg` | 200,000, 100 | 1,000,000, 200 | 0.0% |
 | `packet_factory` | 200,000, 100 | 1,000,000, 200 | 4.5% |
 | `unit_lists` | 200,000, 100 | 1,000,000, 200 | 0.0% |
 | `tcp_datagrams` | 200,000, 100 | 1,000,000, 200 | 0.0% |
-| `client_receive` | 200,000, 100 | - | - |
-| `recording` | 200,000, 100 | - | - |
+| `client_receive` | 200,000, 100 | 1,000,000, 200 | 0.0% |
+| `recording` | 200,000, 100; 1,000,000, 200 | - | 48.8% |
 | `discovery` | 200,000, 100 | 1,000,000, 200 | 0.0% |
 | `compression` | 200,000, 100 | 1,000,000, 200 | 0.0% |
-| `chunk` | 200,000, 100 | 1,000,000, 200 | 2.8% |
-| `archive` | 200,000, 100 | 1,000,000, 200 | 42.0% |
+| `chunk` | 200,000, 100 | 1,000,000, 200 | 0.0% |
+| `archive` | 200,000, 100 | 1,000,000, 200 | 0.0% |
 | `save_header` | 200,000, 100 | 1,000,000, 200 | 0.0% |
 | `save_file` | 200,000, 100 | 1,000,000, 200 | 0.0% |
 | `save_start` | 200,000, 100 | 1,000,000, 200 | 0.0% |
@@ -159,19 +159,20 @@ the share of release cases not run because they match an open finding, a measure
 | `civ_file` | 200,000, 100 | 1,000,000, 200 | 21.7% |
 | `yaml` | 200,000, 100 | 1,000,000, 200 | 0.0% |
 | `csv` | 200,000, 100 | 1,000,000, 200 | 0.0% |
-| `numbers` | 200,000, 100 | - | - |
+| `numbers` | 200,000, 100; 1,000,000, 200 | - | 1.1% |
 | `db_tables` | 200,000, 100 | 1,000,000, 200 | 9.5% |
 | `rules` | 200,000, 100 | 1,000,000, 200 | 0.0% |
 | `png` | 200,000, 100 | 1,000,000, 200 | 28.0% |
-| `gltf` | 200,000, 100 | 1,000,000, 200 | 25.1% |
+| `gltf` | 200,000, 100 | 1,000,000, 200 | 25.0% |
 | `glb` | 200,000, 100 | 1,000,000, 200 | 0.3% |
 | `lobby_json` | 200,000, 100 | 1,000,000, 200 | 0.0% |
 | `relay_frame` | 200,000, 100 | 1,000,000, 200 | 0.0% |
 
-- `client_receive`, `recording` and `numbers` have no release session: their open findings are panics, which the
-  release profile cannot step past. They ran 1,000,000 dev cases with seed 200 as well; a third of `client_receive`'s
-  and about half of `recording`'s cases ended in an open finding.
-- `gltf` and `glb` were run again after their allowance was raised from 8 to 64 KiB per byte: a 65,535-vertex
-  accessor without a view, 255 bytes, is `gltf-declared-counts` at a harmless size.
+- `recording` and `numbers` have no release session: their open findings are panics, which the release profile cannot
+  step past.
+- The runner steps past a glTF text with a number from 2^19 to 2^40 in it, and a table text with one from 4,096 to
+  2^24, whether or not the number is a count. That is wider than the findings.
+- `gltf` and `glb` are allowed 64 KiB per byte: a 65,535-vertex accessor without a view, 255 bytes, is
+  `gltf-declared-counts` at a harmless size.
 - "Clean" is only as deep as the seeds. `tests/seeds.rs` checks that the readers accept the seeds of the saves,
   storages, pictures, models, tables and rules. It does not check the network, archive, compression and lobby seeds.
