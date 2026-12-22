@@ -72,7 +72,7 @@ impl<'a> Cp<'a> {
         self.ctx.player
     }
     pub(super) fn cp_handle(&self) -> crate::ai::CpHandle {
-        crate::ai::CpHandle(self.ctx.player)
+        crate::ai::CpHandle(crate::ids::PlayerHandle::from_u64(self.ctx.player).expect("registered player"))
     }
     pub(crate) fn session(&self) -> &std::sync::Arc<crate::ai::Session> {
         &self.ctx.session
@@ -159,7 +159,6 @@ pub(super) fn controller(world: &crate::World, player: &crate::world::Player) ->
     player.computer()?;
     Some(EeCpPlaceCtx {
         data: world.data().clone(),
-        random: world.shared.random.clone(),
         session: player.ai_session().clone(),
         player: player.as_handle(),
         player_id: player.raw_id(),
@@ -228,9 +227,8 @@ impl<'a> Scope<'a> {
 
 impl Drop for Scope<'_> {
     fn drop(&mut self) {
-        if let Some(scope) = self.s.get_mut().take() {
-            scope.cancel();
-        }
+        // Closing takes the World. Only a panic may leave a scope open.
+        debug_assert!(self.s.get_mut().is_none() || std::thread::panicking(), "a capture scope was not closed");
     }
 }
 
@@ -430,7 +428,7 @@ fn group_resources_in(world: &mut crate::World, ctx: &EeCpPlaceCtx, rebuild: boo
     let recording = &ctx.session.recording;
     let event = pc::event_in(world, recording, ctx.player, method);
     let player = world.player_by_handle(ctx.player).expect("registered player");
-    if let Some(resources) = pg::group_resources(world, player, recording, ctx.capture) {
+    if let Some(resources) = pg::group_resources(world, player, ctx.capture) {
         pg::apply_groups(world, ctx, resources, rebuild);
     }
     if let Some(scope) = event {
@@ -522,7 +520,7 @@ pub(crate) fn strategy_population(world: &mut crate::World, me: crate::ai::CpHan
     use std::ops::ControlFlow::{Break, Continue};
     let count = crate::units::player_econ::game::population_in(
         world,
-        me.0,
+        me.0.raw_u64(),
         TotalPopulation { pending: true, garrisoned: false },
     );
     let player = world.player_by_handle(me.0).expect("live player");
@@ -541,7 +539,7 @@ pub(crate) fn record_pending_epoch(
     me: crate::ai::CpHandle,
     pending: i32,
 ) {
-    if let Some(mut scope) = pc::event_in(world, &session.recording, me.0, cpev::PENDING_EPOCH) {
+    if let Some(mut scope) = pc::event_in(world, &session.recording, me.0.raw_u64(), cpev::PENDING_EPOCH) {
         scope.word(pending as u32);
         scope.finish_event(world);
     }
@@ -659,7 +657,7 @@ impl PlayerMutation for ArrivalNotice<'_> {
             UnitArrival::Placed(recording) => {
                 let p = world.player_by_handle(player.0).expect("registered player");
                 if p.computer().expect("computer player").fields.mActive {
-                    ops::unit_added(world, player.0, unit, recording);
+                    ops::unit_added(world, player.0.raw_u64(), unit, recording);
                 }
             }
             UnitArrival::Completed(ctx) => {
@@ -668,7 +666,7 @@ impl PlayerMutation for ArrivalNotice<'_> {
                     .and_then(|u| u.class_in(world))
                     .is_some_and(|c| c.land_building())
                 {
-                    let centers = ops::building_centers(world, player.0);
+                    let centers = ops::building_centers(world, player.0.raw_u64());
                     pg::centers_adopt_in(world, ctx, &centers, unit);
                 }
             }
@@ -760,7 +758,11 @@ impl PlayerMutation for &mut UnitDeparture<'_> {
     type Output = std::ops::ControlFlow<Option<crate::units::FinalRelease>, crate::ai::next_game::trace::DeathTrace>;
     fn apply_in(self, world: &mut crate::World) -> Self::Output {
         use std::ops::ControlFlow::{Break, Continue};
-        let (player, unit, phase) = (crate::ai::CpHandle(self.ctx.player), self.unit, self.phase);
+        let (player, unit, phase) = (
+            crate::ai::CpHandle(crate::ids::PlayerHandle::from_u64(self.ctx.player).expect("registered player")),
+            self.unit,
+            self.phase,
+        );
         if let Some(releases) = &mut self.releases {
             return Break(releases.advance(world, self.ctx, unit));
         }
@@ -790,7 +792,7 @@ impl PlayerMutation for &mut UnitDeparture<'_> {
         if !class.land_building() {
             return Break(None);
         }
-        let centers = ops::building_centers(world, player.0);
+        let centers = ops::building_centers(world, player.0.raw_u64());
         let releases = self.releases.insert(pg::CenterReleases::new(centers));
         Break(releases.advance(world, self.ctx, unit))
     }
@@ -850,7 +852,11 @@ impl SwapNotifications {
             if let Some(note) = self.scope.as_mut() {
                 note.word(self.pairs.len() as u32);
             }
-            crate::ai::units_bind::swaps_notice(crate::ai::CpHandle(ctx.player), &self.pairs).apply_in(world);
+            crate::ai::units_bind::swaps_notice(
+                crate::ai::CpHandle(crate::ids::PlayerHandle::from_u64(ctx.player).expect("registered player")),
+                &self.pairs,
+            )
+            .apply_in(world);
             ctx.capture = ctx.session.recording.active();
             let mut remaining = 0..self.pairs.len();
             while let Some((new, centers)) = ops::next_drop_site(world, player, &self.pairs, &mut remaining) {
@@ -902,7 +908,7 @@ impl DamageTaken {
             record.word(view.map_or(0xffff_fffe, |u| u.id()));
         }
         let notice = crate::ai::units_bind::DamageNotice {
-            me: crate::ai::CpHandle(player),
+            me: crate::ai::CpHandle(crate::ids::PlayerHandle::from_u64(player).expect("registered player")),
             attacker_player: attacker,
             amount,
             unit,
@@ -914,7 +920,7 @@ impl DamageTaken {
     }
 
     pub(crate) fn advance_in(&mut self, world: &mut crate::World) -> Option<DamageResponse> {
-        let me = crate::ai::CpHandle(self.ctx.player);
+        let me = crate::ai::CpHandle(crate::ids::PlayerHandle::from_u64(self.ctx.player).expect("registered player"));
         let id = self.ctx.player_id as u64;
         for step in self.steps.by_ref() {
             match step {
@@ -997,19 +1003,63 @@ impl DamageTaken {
     }
 }
 
+/// Keep only the balances when spending traces are enabled. The actual
+/// debits include cost scaling and payments made with the other metal.
+struct Spending {
+    owner: super::Owner,
+    before: [i32; 7],
+}
+
+impl Spending {
+    fn start(world: &crate::World, buyer: &crate::world::Player) -> Option<Self> {
+        let id = buyer.raw_id();
+        let session = buyer.ai_session();
+        (id < 64
+            && crate::ai::personality::trace_on(session)
+            && session.switches_for(world.data().clone()).experiment(u64::from(id), "spending"))
+        .then(|| Self { owner: super::Owner::Player(buyer.as_handle()), before: buyer.saved.mResourceCaps })
+    }
+
+    fn finish(self, world: &crate::World, kind: i32) {
+        let buyer = self.owner.select_in(world).expect("payment owner");
+        let after = buyer.saved.mResourceCaps;
+        let cost = std::array::from_fn(|r| self.before[r + 2].wrapping_sub(after[r + 2]));
+        crate::ai::next_game::trace::trace_spend(world, buyer.raw_id(), kind, &cost);
+    }
+}
+
 /// The payment notification closes before the purchased improvement is queued.
+/// Event capture and the game log can each be enabled independently.
+pub(crate) struct ImprovementPayment {
+    capture: Option<EeCpPlaceScope>,
+    spending: Option<Spending>,
+}
+
+impl ImprovementPayment {
+    pub(crate) fn finish_event(self, world: &crate::World) {
+        if let Some(spending) = self.spending {
+            spending.finish(world, 6); // improve in the spending report
+        }
+        if let Some(capture) = self.capture {
+            capture.finish_event(world);
+        }
+    }
+}
+
 pub(crate) fn improvement_scope(
     world: &crate::World,
     player: u64,
     class: UnitClassHandle,
     index: i32,
-) -> Option<EeCpPlaceScope> {
+) -> Option<ImprovementPayment> {
     let buyer = world.player_by_handle(player).filter(|p| p.is_computer())?;
-    let mut scope = pc::event_in(world, &buyer.ai_session().recording, player, cpev::PAY_IMPROVEMENT)?;
-    let unit_type = ClassView::from_world_handle(world, class).map_or(-1, |c| c.unit_type() as i32);
-    scope.word(unit_type as u32);
-    scope.word(index as u32);
-    Some(scope)
+    let mut capture = pc::event_in(world, &buyer.ai_session().recording, player, cpev::PAY_IMPROVEMENT);
+    if let Some(scope) = &mut capture {
+        let unit_type = ClassView::from_world_handle(world, class).map_or(-1, |c| c.unit_type() as i32);
+        scope.word(unit_type as u32);
+        scope.word(index as u32);
+    }
+    Some(ImprovementPayment { capture, spending: Spending::start(world, buyer) })
 }
 
 /// A payment cannot invoke a controller callback. Resolve the override,
@@ -1031,18 +1081,12 @@ pub(crate) fn pay_in(world: &mut crate::World, player: u64, tech: u64, unit_type
         {
             return;
         }
-        (id < 64
-            && crate::ai::personality::trace_on(session)
-            && session.switches_for(world.data().clone()).experiment(u64::from(id), "spending"))
-        .then_some((id, epoch, buyer.saved.mResourceCaps))
+        Spending::start(world, buyer).map(|payment| (payment, epoch))
     } else {
         None
     };
     crate::units::player_econ::game::pay_in(world, player, tech, unit_type, fraction);
-    let Some((id, epoch, before)) = trace else { return };
-    let buyer = world.player_by_handle(player).expect("payment owner");
-    let after = buyer.saved.mResourceCaps;
-    let cost = std::array::from_fn(|r| before[r + 2].wrapping_sub(after[r + 2]));
+    let Some((payment, epoch)) = trace else { return };
     let facts = crate::tech::tree_objects::from_handle(tech as i64)
         .and_then(|id| world.tech().node_data(id))
         .map(|data| data.fields.mUnitClass)
@@ -1053,7 +1097,7 @@ pub(crate) fn pay_in(world: &mut crate::World, player: u64, tech: u64, unit_type
             let military = f.mIsAttackUnit || f.mIsDefenseUnit;
             (f.mCategory, super::player_world::building(f.mCategory), military)
         });
-    crate::ai::next_game::trace::trace_spend(world, id, ops::pay_kind(epoch, facts), &cost);
+    payment.finish(world, ops::pay_kind(epoch, facts));
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1209,10 +1253,9 @@ fn nearest_base(world: &mut crate::World, slot: i32, uid: crate::ids::UnitId) ->
     };
     let mut sorted = ops::base_tiles(world, slot as usize, base);
     let tile = (u.rts_fields().mTileX, u.rts_fields().mTileY);
-    let session = crate::units::uu_note::Session::from_world(world);
     // PlayerUnitsOfType records the unsorted ids, including an empty result.
     {
-        let note = crate::units::uu_note::Note::for_session(40, Some(session));
+        let note = crate::units::uu_note::Note::begin(world, 40);
         note.i(base.into()).i(slot.into()).ids(std::iter::empty());
         note.i(i64::from(sorted.len() as i32)).ids(sorted.iter().map(|u| u.id));
     }
@@ -1273,7 +1316,7 @@ impl GoalDone {
             note.word(u.id());
         }
         Self {
-            player: crate::ai::CpHandle(player),
+            player: crate::ai::CpHandle(crate::ids::PlayerHandle::from_u64(player).expect("registered player")),
             slot: owner.raw_id() as i32,
             unit: step.handle,
             uid,
@@ -1518,8 +1561,10 @@ impl<'t> Update<'t> {
         let ScheduledPlayer { mut ctx, starting, .. } = seat;
         ctx.capture = ctx.session.recording.active();
         let cp = Cp { owner: scripts.owner, ctx };
-        let saved = store.inspect(|world| scope(world, "cp"));
-        pc::ee_cp_capture_thread(&cp.ctx.session.recording);
+        let saved = store.inspect(|world| {
+            pc::ee_cp_capture_thread(world);
+            scope(world, "cp")
+        });
         Self {
             cp,
             saved,
@@ -1565,7 +1610,8 @@ impl<'t> Update<'t> {
                 let scope = Scope::event(world, &self.cp, cpev::CHOOSE_CIVILIZATION);
                 // Keep the normal random draw even when the lobby names
                 // a premade opponent for a playtest comparison.
-                let draw = super::events::choose_civilization(&self.cp.ctx.random, map.epoch, map.waterless, map.space);
+                let era = world.tech().era(map.epoch);
+                let draw = super::events::choose_civilization(world, era, map.waterless, map.space);
                 let file = world
                     .player_by_handle_mut(player)
                     .and_then(|p| p.computer_mut())
@@ -1683,7 +1729,8 @@ fn restore_centers(world: &mut crate::World, ctx: &EeCpPlaceCtx, roster: &Restor
     }
     if let Some(mut scope) = scope {
         scope.word(0);
-        scope.finish_placement(placement.as_deref());
+        scope.record_state(placement.as_deref());
+        scope.finish_placement(world);
     }
     let now = clock(world);
     let p = world.player_by_handle_mut(ctx.player).expect("registered player");
@@ -1811,7 +1858,7 @@ pub(crate) fn stage_managers(
     let roster = RestoreRoster::new(&ctx, version, ManagerLinks::Staged);
     let mut pass = FavoritePass::new(&ctx, Some((0, roster)));
     while let Some(lines) = (&mut pass).apply_in(world) {
-        pass.selected = Some(lines.draw(&ctx.random));
+        pass.selected = Some(lines.draw(world));
     }
     if pass.result != 0 {
         return Err("native manager restore failed");
@@ -1822,7 +1869,7 @@ pub(crate) fn stage_managers(
 fn choose_favorites(cp: &Cp<'_>, load: Option<(i32, RestoreRoster)>, sim_world: &mut crate::World) -> i32 {
     let mut pass = FavoritePass::new(&cp.ctx, load);
     while let Some(lines) = cp.notify(&mut pass, sim_world) {
-        pass.selected = Some(lines.draw(&cp.ctx.random));
+        pass.selected = Some(lines.draw(sim_world));
     }
     for unit in pass.retirements.into_iter().rev() {
         crate::units::unit_calls::game::kill_for(cp.owner, unit, true, false, false, sim_world);

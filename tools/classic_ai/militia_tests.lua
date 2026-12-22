@@ -1,4 +1,6 @@
 -- Run from the repository root with Lua 5.5.
+package.path = "data/ai/?.lua;" .. package.path
+local ERA = require("lib.era")
 local function d2(x, y, a, b)
     return (x - a)^2 + (y - b)^2
 end
@@ -91,7 +93,7 @@ for _, id in ipairs(soldiers) do
         x=id == 6 and 9 or 2, y=1}
 end
 m = start()
-m.cp = {epoch=2}
+m.cp = {epoch=2, era=ERA.copper}
 hit(m, 0, 100, "fight 4,5")
 assert(m.militia.fight[4] == 20000 and m.militia.fight[5] == 20000)
 assert(m.militia.fight[6] == nil)
@@ -99,7 +101,7 @@ hit(m, 4000, 300, "fight 4,5,6")
 assert(m.militia.fight[6] == 24000)
 
 m = start()
-m.cp = {epoch=1}
+m.cp = {epoch=1, era=ERA.stone}
 hit(m, 0, 100, "fight 6,5,4")
 
 -- Optional first argument selects the staged soldier-only trial.
@@ -115,7 +117,7 @@ if arg and arg[1] and not breach then
     end
     local function defend(epoch, near_hp, far_hp, expected)
         local memory = start()
-        memory.cp = {epoch=epoch}
+        memory.cp = {epoch=epoch, era=epoch}
         units[7].hp = far_hp
         hit(memory, 0, near_hp, expected)
     end
@@ -173,7 +175,7 @@ end
 local function raid(count, epoch, deathmatch, builder, foes)
     local memory = start()
     memory.town_x, memory.town_y = 36, 20
-    memory.cp, memory.t.deathmatch = {epoch=epoch}, deathmatch
+    memory.cp, memory.t.deathmatch = {epoch=epoch, era=epoch}, deathmatch
     memory.rm = nil
     local rm = resources.state(memory)
     rm.mine_orders = {}
@@ -235,7 +237,7 @@ end
 local function naval_zone(x, epoch, deathmatch)
     local memory = start()
     memory.town_x, memory.town_y = 36, 20
-    memory.cp, memory.t.deathmatch = {epoch=epoch}, deathmatch
+    memory.cp, memory.t.deathmatch = {epoch=epoch, era=epoch}, deathmatch
     memory.t.personality.naval_flee = true
     units[901] = {id=901, player=2, x=x, y=20, category="boat"}
     units[902] = {id=902, player=3, x=x, y=15, category="ship"}
@@ -256,7 +258,7 @@ local function escape(sites, opts)
     opts = opts or {}
     local memory = start()
     memory.town_x, memory.town_y = 40, 40
-    memory.cp, memory.t.deathmatch = {epoch=opts.epoch or 2}, opts.deathmatch
+    memory.cp, memory.t.deathmatch = {epoch=opts.epoch or 2, era=opts.epoch or 2}, opts.deathmatch
     memory.t.personality.militia_towers = opts.tower
     memory.rm = nil
     resources.state(memory).danger = opts.danger

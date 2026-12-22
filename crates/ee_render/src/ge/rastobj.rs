@@ -18,40 +18,15 @@ use crate::dx7::api::Gx;
 use crate::ge::cppobj::{ScreenShell, SurfaceShell};
 use crate::ge::viewport::GeViewport;
 
-/// `GEColor`: red, green, blue.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct EeGeRastColor {
-    pub red: f32,
-    pub green: f32,
-    pub blue: f32,
-}
-
-/// `GEColor()`: white.
-const WHITE: EeGeRastColor = EeGeRastColor { red: 1.0, green: 1.0, blue: 1.0 };
-
-/// `GERFogAttributes` (sizeof 0x20 on Windows).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct EeGeRastFog {
-    pub color: EeGeRastColor,
-    pub kind: u32,
-    pub density: f32,
-    pub start: f32,
-    pub end: f32,
-    /// `1 / (end - start)`.
-    pub scale: f32,
-}
-
 /// `GERScreenState`: one screen's render state, in the C++'s member order.
 #[derive(Clone, Copy, Debug)]
 pub struct EeGeRastScreen {
     pub viewport: GeViewport,
-    pub fog: EeGeRastFog,
     pub screen: ScreenShell,
     pub primary_surface: Option<SurfaceShell>,
     pub secondary_surface: Option<SurfaceShell>,
     pub render_target: Option<SurfaceShell>,
     pub window: Option<crate::ge::cppobj::WindowShell>,
-    pub alpha_testing_ref_value: f32,
     pub drawn_poly_area: f32,
     pub drawn_poly_area_per_frame: f32,
     pub drawn_poly_area_per_second: f32,
@@ -61,44 +36,24 @@ pub struct EeGeRastScreen {
     pub scene_polys_per_frame: f32,
     pub scene_polys_per_second: f32,
     pub total_texture_changes_per_frame: f32,
-    pub alpha_testing: u32,
-    pub alpha_testing_compare_state: u32,
-    pub anti_aliasing: u32,
-    pub blend_source: u32,
-    pub blend_destination: u32,
-    pub color_keying: u32,
-    pub dithering: u32,
-    pub draw_style: u32,
-    pub fog_state: u32,
-    pub lighting: u32,
-    pub projection_mode: u32,
-    pub shading: u32,
-    pub shading_color_source: u32,
-    pub specular: u32,
-    pub z_buffer: u32,
-    pub z_compare: u32,
     pub drawn_poly_count: u32,
     /// The plug-in's frame counters (frames, scene polygons, the last time, texture changes).
     pub counters: [u32; 4],
-    /// The plug-in's "a texture is set".
-    pub has_texture: bool,
     pub is_screen_activated: bool,
     pub wait_for_vsync: bool,
 }
 
 impl EeGeRastScreen {
-    /// `GERScreenState(inScreen)`: a default viewport and fog, no surfaces, zero statistics, waiting for the vertical
-    /// sync. The render states and the alpha reference the original left unset are 0.
+    /// `GERScreenState(inScreen)`: a default viewport, no surfaces, zero statistics, waiting for the vertical
+    /// sync.
     pub(crate) fn new(screen: ScreenShell) -> EeGeRastScreen {
         EeGeRastScreen {
             viewport: GeViewport::default(),
-            fog: EeGeRastFog { color: WHITE, kind: 0, density: 1.0, start: 0.0, end: 1.0, scale: 1.0 },
             screen,
             primary_surface: None,
             secondary_surface: None,
             render_target: None,
             window: None,
-            alpha_testing_ref_value: 0.0,
             drawn_poly_area: 0.0,
             drawn_poly_area_per_frame: 0.0,
             drawn_poly_area_per_second: 0.0,
@@ -108,25 +63,8 @@ impl EeGeRastScreen {
             scene_polys_per_frame: 0.0,
             scene_polys_per_second: 0.0,
             total_texture_changes_per_frame: 0.0,
-            alpha_testing: 0,
-            alpha_testing_compare_state: 0,
-            anti_aliasing: 0,
-            blend_source: 0,
-            blend_destination: 0,
-            color_keying: 0,
-            dithering: 0,
-            draw_style: 0,
-            fog_state: 0,
-            lighting: 0,
-            projection_mode: 0,
-            shading: 0,
-            shading_color_source: 0,
-            specular: 0,
-            z_buffer: 0,
-            z_compare: 0,
             drawn_poly_count: 0,
             counters: [0; 4],
-            has_texture: false,
             is_screen_activated: false,
             wait_for_vsync: true,
         }
@@ -220,37 +158,6 @@ impl RasterizerHost for GameRasterizerHost {
     }
 }
 
-/// A render state of one screen (`EeGeRastScreen::set_state`): the base's setters.
-#[repr(u32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EeGeRastState {
-    AlphaTesting = 1,
-    AlphaTestingCompareState,
-    /// Bits of a float.
-    AlphaTestingRefValue,
-    AntiAliasing,
-    ColorKeying,
-    Dithering,
-    DrawStyle,
-    /// `SetFog`.
-    FogState,
-    /// `SetFogType`.
-    FogType,
-    /// `SetFogValue`: bits of a float.
-    FogDensity,
-    Lighting,
-    ProjectionMode,
-    Shading,
-    ShadingColorSource,
-    Specular,
-    /// A bool.
-    WaitForVSync,
-    ZBuffer,
-    ZCompare,
-}
-
-/// `kCullCCW`.
-const CULL_CCW: u32 = 2;
 /// `kErrorOK`.
 const ERROR_OK: isize = 0;
 
@@ -262,9 +169,6 @@ pub struct EeGeRasterizer {
     /// `mScreenStates`: each record boxed, its address handed to the plug-in.
     #[allow(clippy::vec_box)] // the plug-in retains screen addresses across vector growth
     screens: Vec<Box<EeGeRastScreen>>,
-    ambient_intensity: f32,
-    culling: u32,
-    is_poly_area_profiling: bool,
     is_activated: bool,
     /// `mName`.
     name: String,
@@ -308,16 +212,13 @@ static RASTERIZERS: Mutex<Vec<RasterizerId>> = Mutex::new(Vec::new());
 static ACTIVE: AtomicUsize = AtomicUsize::new(0);
 
 impl EeGeRasterizer {
-    /// `GERasterizer(inName)`: the name, initially inactive, culling counter-clockwise, screen 1;
+    /// `GERasterizer(inName)`: the name, initially inactive, screen 1;
     /// `owner` is its `GERasterizer*`.
     pub fn new(host: &'static dyn RasterizerHost, owner: usize, name: &str) -> Box<Self> {
         Box::new(EeGeRasterizer {
             host,
             owner,
             screens: Vec::new(),
-            ambient_intensity: 0.0,
-            culling: CULL_CCW,
-            is_poly_area_profiling: false,
             is_activated: false,
             name: name.to_owned(),
             screen_id: 1,
@@ -344,31 +245,6 @@ impl EeGeRasterizer {
         }
         ACTIVE.store(0, Ordering::SeqCst);
         self.is_activated = false;
-    }
-
-    /// `mAmbientIntensity`.
-    pub fn ambient_intensity(&self) -> f32 {
-        self.ambient_intensity
-    }
-
-    /// `GetCulling()`.
-    pub fn culling(&self) -> u32 {
-        self.culling
-    }
-
-    /// `SetCulling(culling)` (the base's).
-    pub fn set_culling(&mut self, culling: u32) {
-        self.culling = culling;
-    }
-
-    /// `IsPolyAreaProfiling()`.
-    pub fn is_poly_area_profiling(&self) -> bool {
-        self.is_poly_area_profiling
-    }
-
-    /// `SetPolyAreaProfiling(on)`.
-    pub fn set_poly_area_profiling(&mut self, on: bool) {
-        self.is_poly_area_profiling = on;
     }
 
     /// `IsActivated()`.
@@ -404,45 +280,6 @@ impl EeGeRasterizer {
 
     pub fn screen_mut(&mut self, screen: u32) -> &mut EeGeRastScreen {
         &mut self.screens[screen as usize]
-    }
-}
-
-impl EeGeRastScreen {
-    /// Base render state, with floating point values stored as their bits.
-    pub fn set_state(&mut self, state: EeGeRastState, value: isize) {
-        let v = value as u32;
-        let f = f32::from_bits(value as u32);
-        match state {
-            EeGeRastState::AlphaTesting => self.alpha_testing = v,
-            EeGeRastState::AlphaTestingCompareState => self.alpha_testing_compare_state = v,
-            EeGeRastState::AlphaTestingRefValue => self.alpha_testing_ref_value = f,
-            EeGeRastState::AntiAliasing => self.anti_aliasing = v,
-            EeGeRastState::ColorKeying => self.color_keying = v,
-            EeGeRastState::Dithering => self.dithering = v,
-            EeGeRastState::DrawStyle => self.draw_style = v,
-            EeGeRastState::FogState => self.fog_state = v,
-            EeGeRastState::FogType => self.fog.kind = v,
-            EeGeRastState::FogDensity => self.fog.density = f,
-            EeGeRastState::Lighting => self.lighting = v,
-            EeGeRastState::ProjectionMode => self.projection_mode = v,
-            EeGeRastState::Shading => self.shading = v,
-            EeGeRastState::ShadingColorSource => self.shading_color_source = v,
-            EeGeRastState::Specular => self.specular = v,
-            EeGeRastState::WaitForVSync => self.wait_for_vsync = value != 0,
-            EeGeRastState::ZBuffer => self.z_buffer = v,
-            EeGeRastState::ZCompare => self.z_compare = v,
-        }
-    }
-
-    pub fn set_blending(&mut self, source: u32, destination: u32) {
-        self.blend_source = source;
-        self.blend_destination = destination;
-    }
-
-    pub fn set_fog_range(&mut self, start: f32, end: f32) {
-        self.fog.start = start;
-        self.fog.end = end;
-        self.fog.scale = 1.0 / (end - start);
     }
 }
 

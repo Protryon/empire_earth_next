@@ -1,14 +1,14 @@
 //! The texture manager's decisions in the renderer (R4.5b step 5, part 2; were `GETextureManager::LoadTexture` and
-//! `GETexture::Load`'s, `ge/texobj.rs`, `ge/texobj_tex.rs`, `ge/managers.rs`): a texture's cache name, the texture
+//! `GETexture::Load`'s): a texture's cache name, the texture
 //! pack (its settings, a texture's name in it, a pack file's MIP decisions), whether a surface ignores its file's
 //! alpha, and an animated texture's frames' files. [`texture_files`] gives a texture's files and loads as the
-//! renderer decodes them ([`super::textures::Textures`]); the GE texture manager, while it lives, makes the same
-//! decisions through these functions.
+//! renderer decodes them ([`super::textures::Textures`]).
 //!
 //! The game sees the original name and logical load. The renderer uses the selected file's frames
 //! (`<name>`, `<name>@1`, ...) at the pack's resolution when available.
 
 use super::textures::TextureLoad;
+use std::collections::BTreeSet;
 
 /// `GETextureStem`: the length of a texture's cache name within its name. The name as given, or without its last
 /// extension when it holds ".sst" (the original cached "<name>.tga"/"<name>.sst" and loaded those files; the stems are
@@ -34,6 +34,8 @@ pub struct TexturePack {
     pub enabled: bool,
     pub scale_shift: i32,
     pub mip_levels_to_drop: i32,
+    /// Pictures the pack does not stand in for (a mod's own), by name in lower case.
+    pub kept: Option<&'static BTreeSet<Vec<u8>>>,
 }
 
 /// `sTexturePackDirectory`'s size: the directory, its separator and the NUL must fit.
@@ -61,6 +63,7 @@ impl TexturePack {
     /// name outside "textures\" (compared without case), with no pack directory, or for a data picture.
     pub fn pack_name(&self, name: &[u8]) -> Option<Vec<u8>> {
         if self.directory.is_empty()
+            || self.kept.is_some_and(|kept| kept.contains(&name.to_ascii_lowercase()))
             || name.len() <= TEXTURES.len()
             || !name[..TEXTURES.len()].eq_ignore_ascii_case(TEXTURES)
         {

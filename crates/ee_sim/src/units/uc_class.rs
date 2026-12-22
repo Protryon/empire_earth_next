@@ -248,22 +248,8 @@ impl ClassRows {
     }
 }
 
-fn retained_effects(
-    ids: [u32; EFFECTS],
-    mut lookup: impl FnMut(u32) -> u64,
-    mut retain: impl FnMut(usize),
-) -> [usize; EFFECTS] {
-    ids.map(|id| {
-        let handle = lookup(id) as usize;
-        if handle != 0 {
-            retain(handle)
-        }
-        handle
-    })
-}
-
 /// A cache miss retains this row's inputs across script I/O. No World
-/// reference escapes and we retain each effect exactly once per row.
+/// reference escapes.
 pub struct Pending<'a> {
     row: &'a ClassRow,
     name: std::borrow::Cow<'a, str>,
@@ -340,8 +326,7 @@ pub mod game {
                 ..Default::default()
             };
             let catalog = &world.shared.graphic_effects;
-            let effects = retained_effects(media.effects, |id| catalog.get(id) as u64, |h| catalog.retain(h));
-            for (i, effect) in effects.into_iter().enumerate() {
+            for (i, effect) in media.effects.map(|id| catalog.get(id)).into_iter().enumerate() {
                 *links.effect_slot(i) = GraphicEffectHandle::from_raw(effect);
             }
             Self { row, name: row.script_name(), links, tree, animal, epoch, complex: model_id >= 0 }

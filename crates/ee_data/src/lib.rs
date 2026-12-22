@@ -11,9 +11,11 @@
 pub mod content;
 pub mod db_tables;
 pub mod dump;
+pub mod era;
 pub mod ffi;
 pub mod gate;
 pub mod keys;
+pub mod known;
 pub mod media;
 pub mod msg;
 pub mod node;
@@ -21,6 +23,7 @@ pub mod pixel;
 /// The records C++ classes derive from or embed (include/rust/data/records.h, declaring no function).
 pub mod records;
 pub mod rules;
+pub mod saved_rows;
 pub mod spec;
 pub mod tables;
 mod tables_codec;

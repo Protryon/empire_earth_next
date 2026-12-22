@@ -6,20 +6,19 @@ use crate::ids::UnitClassHandle;
 const EVENT_BUILD_TARGET: i32 = 1;
 const EVENT_RESTART: i32 = 2;
 /// `kUnitTypePathPoint`
-const TYPE_PATH_POINT: i32 = 0xdf;
+const TYPE_PATH_POINT: i32 = ee_data::known::unit::PATHPOINT;
 /// `kUnitCategoryGate`
 const CATEGORY_GATE: i32 = 0x19;
 /// a gate's rise
 const GATE_RISE_Z: f32 = 1.2;
 /// `kUnitTypeWallSpace`
-const TYPE_WALL_SPACE: i32 = 0x2fe;
+const TYPE_WALL_SPACE: i32 = ee_data::known::unit::B_WALL_SPACE;
 
 /// Read-only unit data for one uninterrupted part of an operation.
 /// Calls that may change the world are unavailable until this borrow ends.
 pub trait Records {
     fn top_point(&mut self, unit: u64) -> Option<[f32; 3]>;
     fn box_top(&mut self, unit: u64) -> [f32; 3];
-    fn utility_stream(&self) -> Option<super::notes::NoteStream<128>>;
     fn unit_id(&mut self, unit: u64) -> i32;
     fn class_type(&mut self, unit: u64) -> i32;
     fn space_wall_available(&mut self, player: u64) -> bool;
@@ -75,27 +74,22 @@ pub trait UuOps {
     fn pay(&mut self, class: Option<UnitClassHandle>, player: u64, sim_world: &mut crate::World);
     fn finish_wall(&mut self, unit: u64, completed_by: Option<u64>, sim_world: &mut crate::World);
     /// `UUEvent(a, b, c)` (TEST ONLY: UUTL)
-    fn note_event(&mut self, stream: Option<super::notes::NoteStream<128>>, words: [i32; 3]) {
-        super::uu_note::event(stream, words);
+    fn note_event(&mut self, words: [i32; 3], sim_world: &crate::World) {
+        super::uu_note::event(sim_world, words);
     }
     /// `ee_units_uu_shape_wall(complex, corner, raised)`
     fn shape_new_wall(&mut self, piece: u64, at: [i32; 2], corner: i32, sim_world: &mut crate::World) -> u64;
 }
 
 /// Capture both IDs while the group's live slot is still borrowed.
-pub(super) fn build_target_note(
-    records: &mut dyn Records,
-    unit: u64,
-    piece: u64,
-) -> (Option<super::notes::NoteStream<128>>, [i32; 3]) {
-    let words = [records.unit_id(unit), records.unit_id(piece), EVENT_BUILD_TARGET];
-    (records.utility_stream(), words)
+pub(super) fn build_target_note(records: &mut dyn Records, unit: u64, piece: u64) -> [i32; 3] {
+    [records.unit_id(unit), records.unit_id(piece), EVENT_BUILD_TARGET]
 }
 
 /// the goals cleared and the idle action restarted, with its UUTL note
 pub fn restart_idle<H: UuOps + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crate::World) {
-    let (a, stream) = h.read(|r| (r.unit_id(unit), r.utility_stream()), sim_world);
-    h.note_event(stream, [a, 0, EVENT_RESTART]);
+    let a = h.read(|r| r.unit_id(unit), sim_world);
+    h.note_event([a, 0, EVENT_RESTART], sim_world);
     h.clear_goals(unit, sim_world);
     h.start_idle(unit, sim_world);
     h.action_changed(unit, sim_world);
@@ -115,14 +109,9 @@ pub(super) fn kill_ambient(h: &mut impl UuOps, unit: u64, sim_world: &mut crate:
     h.player_kill(unit, sim_world);
 }
 
-pub(super) fn step_aside(
-    h: &mut impl UuOps,
-    movement: super::uu_world::SiteMove,
-    stream: Option<super::notes::NoteStream<128>>,
-    sim_world: &mut crate::World,
-) {
+pub(super) fn step_aside(h: &mut impl UuOps, movement: super::uu_world::SiteMove, sim_world: &mut crate::World) {
     let [x, y] = movement.at;
-    h.note_event(stream, [movement.id, x, y]);
+    h.note_event([movement.id, x, y], sim_world);
     h.step_aside(movement, sim_world);
 }
 

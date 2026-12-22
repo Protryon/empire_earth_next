@@ -24,11 +24,11 @@ const CATEGORY_BOMB: i64 = 0xb;
 /// `kActionClosed`
 const ACTION_CLOSED: i64 = 15001;
 /// `kUnitTypeX04TrojanHorse`, the space types that keep their planet, `kUnitTypeSp15SpaceFighter`
-const UNIT_TYPE_X04_TROJAN_HORSE: i64 = 0xd1;
-const UNIT_TYPE_SPACE_DOCK: i64 = 0x2d8;
-const UNIT_TYPE_SPACE_TURRET: i64 = 0x302;
-const UNIT_TYPE_ORBITAL_SPACE_STATION: i64 = 0x31f;
-const UNIT_TYPE_SP15_SPACE_FIGHTER: i64 = 0x2f6;
+const UNIT_TYPE_X04_TROJAN_HORSE: i64 = ee_data::known::unit::X04_TROJAN_HORSE as i64;
+const UNIT_TYPE_SPACE_DOCK: i64 = ee_data::known::unit::B_SPACE_DOCK as i64;
+const UNIT_TYPE_SPACE_TURRET: i64 = ee_data::known::unit::B_SPACE_TURRET as i64;
+const UNIT_TYPE_ORBITAL_SPACE_STATION: i64 = ee_data::known::unit::W_ORBITAL_SPACE_STATION as i64;
+const UNIT_TYPE_SP15_SPACE_FIGHTER: i64 = ee_data::known::unit::SP15_SPACE_FIGHTER as i64;
 /// `kMovementAir`, `kMovementSpace`
 const MOVEMENT_AIR: i64 = 1;
 const MOVEMENT_SPACE: i64 = 8;

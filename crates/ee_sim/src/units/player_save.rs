@@ -249,7 +249,7 @@ fn read_upgrade(real: u64, stand_in: u64, read: impl FnOnce(u64) -> i32) -> i32 
     }
 }
 
-const TYPE_PATH_POINT: u32 = 0xdf;
+const TYPE_PATH_POINT: u32 = ee_data::known::unit::PATHPOINT as u32;
 pub(super) fn class_fits(details: Option<(u32, i32)>, complex: bool) -> bool {
     details.is_some_and(
         |(ty, flag)| if complex { ty == TYPE_PATH_POINT || flag == 1 } else { ty != TYPE_PATH_POINT && flag == 0 },

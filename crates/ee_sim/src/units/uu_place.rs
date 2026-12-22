@@ -21,8 +21,8 @@ const TERRAIN_SPACE: i32 = 12;
 const CONTINENT_WATER: u8 = 2;
 const CONTINENT_SPACE: u8 = 4;
 const GOAL_ATTACK_UNIT: i32 = 2;
-const TYPE_NAVY_YARD: u32 = 0x41;
-const TYPE_DOCK: u32 = 0x24;
+const TYPE_NAVY_YARD: u32 = ee_data::known::unit::B_NAVY_YARD as u32;
+const TYPE_DOCK: u32 = ee_data::known::unit::B_DOCK as u32;
 const FAMILY_FISH: u32 = 0x12;
 const TWO_PI: f32 = 6.283_185_5;
 const HALF_PI: f32 = 1.570_796_4;
@@ -168,10 +168,8 @@ pub(super) fn naval_occupied([x, y]: [i32; 2], size: i32, mut count: impl FnMut(
 /// UUTL 1 encloses the entire smoothing walk, including every CBTL
 /// line. Close the note before publishing the adjusted waypoints.
 pub(super) fn adjust_naval_path(world: &crate::World, unit: u64, path: &mut Vec<[f32; 3]>, smooth: bool) {
-    use super::uu_note::{Note, Session};
-    let session = Session::from_world(world);
-    let id = session.unit_id(world, unit);
-    let n = Note::for_session(1, Some(session));
+    let id = super::uu_note::noted_unit(world, unit);
+    let n = super::uu_note::Note::begin(world, 1);
     n.i(id).ps(path).i(i64::from(smooth));
     if smooth {
         let kept = naval_path(&mut super::uu_cases::View(world), unit, path);

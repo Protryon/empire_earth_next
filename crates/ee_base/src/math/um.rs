@@ -274,7 +274,7 @@ mod tests {
                 }
             }
             for step in 0..4096 {
-                check(top << 23 | step * 2039 & 0x7f_ffff);
+                check(top << 23 | ((step * 2039) & 0x7f_ffff));
             }
         }
     }

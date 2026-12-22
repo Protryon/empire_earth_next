@@ -9,7 +9,7 @@ use crate::ui_runtime::ui_thread::UiHost;
 impl UiHost for ManagerCall {
     fn op(&mut self, op: u32, a: i64, _b: i64, _c: i64, sim_world: &mut ee_sim::World) -> i64 {
         match op {
-            ui_manager::EE_SCREENS_UM_OP_FORMS => crate::ui_runtime::ui_objects_ffi::manager_forms(),
+            ui_manager::EE_SCREENS_UM_OP_FORMS => crate::ui_runtime::ui_objects_ffi::manager_forms(sim_world),
             ui_manager::EE_SCREENS_UM_OP_MUSIC => ui15a_direct::um_music(),
             ui_manager::EE_SCREENS_UM_OP_CITIZENS => {
                 return crate::ui_runtime::uit_lobby::world_long(
@@ -34,7 +34,7 @@ pub(super) fn new_manager(
     session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     sim_world: &mut ee_sim::World,
 ) -> std::sync::Arc<EeScreensUiManagerFields> {
-    let rec = ui_objects::new_manager(owner, session);
+    let rec = ui_objects::new_manager(owner, session, sim_world);
     ui_manager::construct(&mut ManagerCall::new(rec.key(), owner), sim_world);
     rec
 }

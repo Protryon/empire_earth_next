@@ -5,11 +5,11 @@
 use crate::ids::UnitClassHandle;
 use crate::units::{ghost_body::*, obj_fields::GhostEdit};
 /// `kUnitTypeAirport`, `kUnitTypeAirportRunway`, the granaries, `kUnitTypeRoboticFarm`
-const UNIT_TYPE_AIRPORT: i64 = 0x42;
-const UNIT_TYPE_AIRPORT_RUNWAY: i64 = 0xf0;
-const UNIT_TYPE_GRANARY: i64 = 0x34;
-const UNIT_TYPE_GRANARY_IMPROVED: i64 = 0x2ba;
-const UNIT_TYPE_ROBOTIC_FARM: i64 = 0x33a;
+const UNIT_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
+const UNIT_TYPE_AIRPORT_RUNWAY: i64 = ee_data::known::unit::B_AIRPORT_RUNWAY as i64;
+const UNIT_TYPE_GRANARY: i64 = ee_data::known::unit::B_GRANARY as i64;
+const UNIT_TYPE_GRANARY_IMPROVED: i64 = ee_data::known::unit::B_GRANARY_IMPROVED as i64;
+const UNIT_TYPE_ROBOTIC_FARM: i64 = ee_data::known::unit::B_ROBOTIC_FARM as i64;
 /// `kUnitCategoryMiningBuilding`
 const CATEGORY_MINING_BUILDING: i64 = 0x18;
 /// .rdata 0x446dc0: the four facing yaws

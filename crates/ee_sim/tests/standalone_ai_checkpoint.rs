@@ -96,7 +96,7 @@ fn start(store: &WorldStore) {
         .update(|world| schedule::restore_installed_players(world, SavedSchedule { next_player: 1, next_time: 10000 }))
         .unwrap();
     for (slot, entry) in [2, 3].into_iter().zip(catalog()) {
-        let cp = CpHandle::from(store.inspect(|world| world.player_handle(id(slot))));
+        let cp = CpHandle::from(store.inspect(|world| world.player_key(id(slot)).unwrap()));
         store.update(|sim_world| next_game::next_state_set_ai(store, cp, &entry.id, sim_world));
         let mut memory = b"EELM\x01".to_vec();
         memory.extend(u64::from(slot).to_le_bytes());
@@ -158,7 +158,7 @@ fn fresh_roster_opens_the_due_engine_without_advancing_a_later_seat() {
         world.population_rules =
             Some(PopulationRules { player_limit: 50, deathmatch: false, lobby_difficulty: 0, wonders_to_win: 1 });
         schedule::start_installed_players(world).unwrap();
-        [2, 3].map(|slot| CpHandle::from(world.player_handle(id(slot))))
+        [2, 3].map(|slot| CpHandle::from(world.player_key(id(slot)).unwrap()))
     });
     store.update(|sim_world| next_game::next_state_set_ai(store.as_ref(), first, b"first", sim_world));
     store.update(|sim_world| next_game::next_state_set_ai(store.as_ref(), second, b"missing", sim_world));
@@ -195,7 +195,7 @@ fn inactive_seat_keeps_unit_state_absent_until_activation() {
     let live = dormant();
     live.update(schedule::start_installed_players).unwrap();
     for (slot, entry) in [2, 3].into_iter().zip(catalog()) {
-        let player = live.inspect(|world| world.player_handle(id(slot)));
+        let player = live.inspect(|world| world.player_key(id(slot)).unwrap());
         live.update(|sim_world| {
             next_game::next_state_set_ai(live.as_ref(), CpHandle::from(player), &entry.id, sim_world)
         });
@@ -203,7 +203,7 @@ fn inactive_seat_keeps_unit_state_absent_until_activation() {
     // A real unit layer on another inactive seat must still round-trip
     // and undergo full validation in the same archive.
     live.update(|world| {
-        let cp = CpHandle::from(world.player_handle(id(2)));
+        let cp = CpHandle::from(world.player_key(id(2)).unwrap());
         let units = units_save::UnitsSave { memory_ms: 2000, ..Default::default() };
         assert!(units_bind::units_load(world, cp, &units_save::encode(&units)));
     });
@@ -264,7 +264,7 @@ fn two_engines_restore_one_pending_request_and_resume_independent_memories() {
     assert_eq!(checkpoint.engine(id(3)), Some(b"second".as_slice()));
     let restored = install(&[2, 3]);
     restored.update(|world| world.install_legacy_physics(live.shared().clock.saved()));
-    restored.shared().random.set_seed(live.shared().random.seed());
+    restored.update(|world| world.restore_gameplay_seed(live.inspect(|world| world.gameplay_seed())));
     checkpoint.restore(&restored, Some(config())).unwrap();
     assert_eq!(restored.inspect(schedule::snapshot).next_player, 1);
     assert_eq!(restored.inspect(schedule::snapshot).next_time, 10000);
@@ -299,7 +299,7 @@ fn legacy_checkpoints_keep_the_supplied_seed_and_explicit_zero_replaces_it() {
         let restored = install(&[2, 3]);
         restored.update(|world| world.set_ai_seed(97));
         restored.update(|world| world.install_legacy_physics(live.shared().clock.saved()));
-        restored.shared().random.set_seed(live.shared().random.seed());
+        restored.update(|world| world.restore_gameplay_seed(live.inspect(|world| world.gameplay_seed())));
         AiCheckpoint::decode(checkpoint).unwrap().restore(&restored, Some(config())).unwrap();
         let current = AiCheckpoint::save(&restored).unwrap();
         assert_eq!(&current[..current.len() - 4], &bytes[..bytes.len() - 4]);
@@ -353,7 +353,7 @@ fn restored_micro_uses_all_team_pages_and_rechecks_after_diplomacy() {
     let roster = live.inspect(Roster::capture).unwrap().encode().unwrap();
     let restored = install_roster(Roster::decode(&roster).unwrap());
     restored.update(|world| world.install_legacy_physics(live.shared().clock.saved()));
-    restored.shared().random.set_seed(live.shared().random.seed());
+    restored.update(|world| world.restore_gameplay_seed(live.inspect(|world| world.gameplay_seed())));
     AiCheckpoint::decode(&saved).unwrap().restore(&restored, Some(config())).unwrap();
     for store in [&live, &restored] {
         let _ = tick(store, ReplyReplay::default());
@@ -392,7 +392,7 @@ fn computer_home_sites_and_repeat_raids_stay_with_their_own_seat() {
     assert!(AiCheckpoint::decode(&truncated).is_err());
     let restored = install(&[2, 3]);
     restored.update(|world| world.install_legacy_physics(live.shared().clock.saved()));
-    restored.shared().random.set_seed(live.shared().random.seed());
+    restored.update(|world| world.restore_gameplay_seed(live.inspect(|world| world.gameplay_seed())));
     AiCheckpoint::decode(&saved).unwrap().restore(&restored, Some(config())).unwrap();
     restored.inspect(|world| {
         let cp = world.computer_player(id(2)).unwrap();

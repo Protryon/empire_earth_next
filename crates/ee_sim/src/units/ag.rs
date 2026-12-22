@@ -40,13 +40,13 @@ const CATEGORY_AIRPLANE: u32 = 3;
 const CATEGORY_PLANET_SPACESHIP: u32 = 0x22;
 const CATEGORY_LAND_CITIZEN: u32 = 6;
 const CATEGORY_NAVAL_CITIZEN: u32 = 0x16;
-const UNIT_TYPE_AIRPORT: u32 = 0x42;
-const UNIT_TYPE_NAVY_YARD: u32 = 0x41;
-const UNIT_TYPE_HURRICANE: u32 = 0xb6;
-const UNIT_TYPE_ANTI_MATTER_STORM: u32 = 0x294;
-const UNIT_TYPE_BALLOON09_HOT_AIR_BALLOON: u32 = 0x1ff;
-const UNIT_TYPE_BALLOON10_OBSERVATION_BALLOON: u32 = 0x5a;
-const UNIT_TYPE_CP_MISSILE_BASE: u32 = 0x2ed;
+const UNIT_TYPE_AIRPORT: u32 = ee_data::known::unit::B_AIRPORT as u32;
+const UNIT_TYPE_NAVY_YARD: u32 = ee_data::known::unit::B_NAVY_YARD as u32;
+const UNIT_TYPE_HURRICANE: u32 = ee_data::known::unit::HURRICANE as u32;
+const UNIT_TYPE_ANTI_MATTER_STORM: u32 = ee_data::known::unit::ANTI_MATTER_STORM as u32;
+const UNIT_TYPE_BALLOON09_HOT_AIR_BALLOON: u32 = ee_data::known::unit::A_BALLOON09_HOT_AIR_BALLOON as u32;
+const UNIT_TYPE_BALLOON10_OBSERVATION_BALLOON: u32 = ee_data::known::unit::A_BALLOON10_OBSERVATION_BALLOON as u32;
+const UNIT_TYPE_CP_MISSILE_BASE: u32 = ee_data::known::unit::CP_MISSILE_BASE as u32;
 const TERRAIN_SPACE: i32 = 12;
 const RESOURCE_WOOD: u32 = 3;
 const FAMILY_ANIMAL: u32 = 0x11;
@@ -221,7 +221,6 @@ impl FormationScan {
 /// The formation and its source geometry after contained aircraft have left.
 /// Assignment and angle captures use these values without borrowing the group.
 pub struct Arrangement {
-    pub recording: std::sync::Arc<crate::app::capture::Recording>,
     pub slots: Vec<Slot>,
     pub members: Vec<FormationMember>,
     pub speed: f32,
@@ -1539,7 +1538,7 @@ fn lay_out_formation<H: AgHost + ?Sized>(
         _ => FormationFacing::Current,
     };
     let mut scan = FormationScan::default();
-    let Arrangement { recording, mut slots, members, speed, moves_together } = loop {
+    let Arrangement { mut slots, members, speed, moves_together } = loop {
         let Some(step) = h.arrange(g, location, facing, &mut scan, sim_world) else { return };
         let (u, has_goal) = match step {
             FormationStep::Ready(formation) => break formation,
@@ -1600,7 +1599,7 @@ fn lay_out_formation<H: AgHost + ?Sized>(
         if !bounds.contains(target[0], target[1]) && distance > size * size {
             assign_across(&members, &mut slots, [slot_x, slot_y], [center_x, center_y]);
         } else {
-            assign_nearest(&recording, &members, &mut slots, location);
+            assign_nearest(sim_world, &members, &mut slots, location);
         }
     }
     if kind == GOAL_LOCATION {
@@ -1652,12 +1651,7 @@ fn assign_across(members: &[FormationMember], slots: &mut [Slot], slot_mean: [f3
 
 /// Near the units: each unit (slower first, then larger, then by index, ascending when most units are ahead)
 /// takes the nearest free slot.
-fn assign_nearest(
-    recording: &crate::app::capture::Recording,
-    members: &[FormationMember],
-    slots: &mut [Slot],
-    location: [f32; 3],
-) {
+fn assign_nearest(world: &crate::World, members: &[FormationMember], slots: &mut [Slot], location: [f32; 3]) {
     let n = members.len();
     // (index, unit, class max velocity, inner sphere)
     let mut order: Vec<(u32, u64, f32, f32)> = vec![(0, 0, 0.0, 0.0); n];
@@ -1666,7 +1660,7 @@ fn assign_nearest(
         let s = &members[k];
         order[k] = (k as u32, s.unit, s.max_velocity, s.inner_sphere);
         let p = s.position;
-        if super::uu_note::angle_from_north(recording, p, location) <= QUARTER_TURN {
+        if super::uu_note::angle_from_north(world, p, location) <= QUARTER_TURN {
             near += 1;
         }
     }

@@ -28,7 +28,7 @@ impl ViewHost for Form {
             &mut crate::ui_host::game_cpp::Ffi,
             group,
             arg,
-            manager.as_ref().map(|m| m.session.camera.as_ref()),
+            manager.as_ref().map(|m| m.owner.camera.as_ref()),
         );
         // Resolve the player and the selected airport from one published roster.
         if group == EE_SCREENS_VIEW_WORLD || group == EE_SCREENS_VIEW_PLAYER {

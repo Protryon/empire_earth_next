@@ -1,4 +1,4 @@
-//! `DX7Rasterizer` and `DX7TnLRasterizer` (`Common/DX7Rasterizer.cpp`, `DX7HRTnLDisplay/DX7TnLRasterizer.cpp`): the
+//! `DX7TnLRasterizer`, the T&L renderer's rasterizer (`Common/DX7Rasterizer.cpp`, `DX7HRTnLDisplay/DX7TnLRasterizer.cpp`): the
 //! screen activation with its device creation, the screen validity probe, scene begin/end, the clears, the target and
 //! viewport and the frame statistics. Nothing draws through the device any more (the renderer's passes draw the
 //! frame): its render states, texture stages, transforms and vertex buffer went with the last draw, and with them
@@ -18,28 +18,11 @@ use crate::dx7::screen::VideoMode;
 use crate::dx7::state::ScreenState;
 use crate::dx7::vertex::round_to_int;
 
-pub(crate) const GXSCAPS_VIDEOMEMORY: u32 = 0x0000_4000;
 pub(crate) const GXDEVCAPS_HWTRANSFORMANDLIGHT: u32 = 0x0001_0000;
 pub(crate) const GXDEVCAPS_HWRASTERIZATION: u32 = 0x0008_0000;
 
-/// Which device ActivateTheScreen creates: HAL (`DX7Rasterizer`, the card quirks) or T&L (`DX7TnLRasterizer`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Flavor {
-    Hal,
-    Tnl,
-}
-
-/// `GetVideoMemory`: `(result, total, free)`; `0xd` when it cannot be read or the total is 0 (the C++ left the outs
-/// unwritten; `total`/`free` here are 0 then).
-pub fn video_memory<G: Gx>(gx: &mut G, dd: GxDisplay) -> (i32, u32, u32) {
-    match gx.available_video_memory(dd, GXSCAPS_VIDEOMEMORY) {
-        Ok((total, free)) if total > 0 => (K_OK, total, free),
-        _ => (K_NOT_SUPPORTED, 0, 0),
-    }
-}
-
 /// `DX7Rasterizer::ActivateTheScreen` / `DX7TnLRasterizer::ActivateTheScreen`: creates the device on `target`
-/// (`width`x`height`), its viewport and the card quirks. `dd` is the screen's display.
+/// (`width`x`height`), its viewport. `dd` is the screen's display.
 #[allow(clippy::too_many_arguments)]
 pub fn activate_the_screen<G: Gx>(
     gx: &mut G,
@@ -49,20 +32,17 @@ pub fn activate_the_screen<G: Gx>(
     target: GxSurface,
     width: u32,
     height: u32,
-    flavor: Flavor,
 ) -> i32 {
     let error = match gx.direct3d(dd) {
         Err(GxError(error)) => error,
         Ok(direct3d) => {
-            let iid = if flavor == Flavor::Tnl { IID_TNL_HAL_DEVICE } else { IID_HAL_DEVICE };
-            match gx.create_device(direct3d, iid, target) {
+            match gx.create_device(direct3d, IID_TNL_HAL_DEVICE, target) {
                 Ok(device) => {
                     state.direct3d = Some(direct3d);
                     state.device = Some(device);
                     state.viewport =
                         Viewport { dwX: 0, dwY: 0, dwWidth: width, dwHeight: height, dvMinZ: 0.0, dvMaxZ: 1.0 };
                     let _ = gx.set_viewport(device, &state.viewport);
-                    card_quirks(gx, state, dd, flavor);
                     return K_OK;
                 }
                 Err(GxError(error)) => {
@@ -76,37 +56,11 @@ pub fn activate_the_screen<G: Gx>(
     K_NATIVE
 }
 
-/// The activated card's quirks: the HAL device reads the card's name, ids and memory, the T&L one assumes a modern card.
-fn card_quirks<G: Gx>(gx: &mut G, state: &mut ScreenState, dd: GxDisplay, flavor: Flavor) {
-    match flavor {
-        Flavor::Hal => {
-            let identifier = gx.device_identifier(dd).unwrap_or_default();
-            // the C++ read GetTotalVideoMemory's out-parameter uninitialised when the query failed
-            let (_, total, _) = video_memory(gx, dd);
-            let upper: Vec<u8> = identifier.description.to_ascii_uppercase();
-            state.can_modulate_texture_alpha =
-                !contains(&upper, b"RAGE") || !contains(&upper, b"PRO") || total > 0x80_0000;
-            state.dirty_rectangle_support = !((identifier.vendor == 0x1002 && identifier.device == 0x5046)
-                || (identifier.vendor == 0x121a && identifier.device == 9));
-        }
-        Flavor::Tnl => state.can_modulate_texture_alpha = true,
-    }
-}
-
-fn contains(haystack: &[u8], needle: &[u8]) -> bool {
-    haystack.windows(needle.len()).any(|w| w == needle)
-}
-
-/// The caps a `GetIsScreenValid` requires: hardware rasterization, plus hardware T&L for the T&L renderer.
-pub fn required_device_caps(flavor: Flavor) -> u32 {
-    match flavor {
-        Flavor::Hal => GXDEVCAPS_HWRASTERIZATION,
-        Flavor::Tnl => GXDEVCAPS_HWTRANSFORMANDLIGHT | GXDEVCAPS_HWRASTERIZATION,
-    }
-}
+/// The caps a `GetIsScreenValid` requires: hardware rasterization and hardware T&L.
+const REQUIRED_DEVICE_CAPS: u32 = GXDEVCAPS_HWTRANSFORMANDLIGHT | GXDEVCAPS_HWRASTERIZATION;
 
 /// `DX7Rasterizer::GetIsScreenValid` / the T&L twin: a device with the required caps exists on the screen's DirectDraw.
-pub fn is_screen_valid<G: Gx>(gx: &mut G, host: &mut impl Host, dd: GxDisplay, flavor: Flavor) -> bool {
+pub fn is_screen_valid<G: Gx>(gx: &mut G, host: &mut impl Host, dd: GxDisplay) -> bool {
     let direct3d = match gx.direct3d(dd) {
         Ok(direct3d) => direct3d,
         Err(GxError(error)) => {
@@ -114,10 +68,9 @@ pub fn is_screen_valid<G: Gx>(gx: &mut G, host: &mut impl Host, dd: GxDisplay, f
             return false;
         }
     };
-    let required = required_device_caps(flavor);
     let mut found = false;
     let enumerated = gx.devices(direct3d, &mut |caps| {
-        if (caps.dwDevCaps & required) == required {
+        if (caps.dwDevCaps & REQUIRED_DEVICE_CAPS) == REQUIRED_DEVICE_CAPS {
             found = true;
             true
         } else {
@@ -628,7 +581,7 @@ mod tests {
     fn tnl_ok() -> (Recorder, ScreenState, String) {
         let (mut gx, mut host) = Recorder::pair();
         let mut state = fresh_state();
-        let result = activate_the_screen(&mut gx, &mut host, &mut state, DD, target(), 640, 480, Flavor::Tnl);
+        let result = activate_the_screen(&mut gx, &mut host, &mut state, DD, target(), 640, 480);
         assert_eq!(result, K_OK);
         let trace = gx.log.borrow().join("\n");
         (gx, state, trace)
@@ -645,7 +598,6 @@ mod tests {
         );
         assert_eq!(state.device.map_or(0, GxDevice::get), 9);
         assert_eq!(state.direct3d.map_or(0, GxDisplay::get), 100);
-        assert!(state.can_modulate_texture_alpha);
     }
 
     #[test]
@@ -653,7 +605,7 @@ mod tests {
         let (mut gx, mut host) = Recorder::pair();
         gx.queue("create_device", &[0x70]);
         let mut state = fresh_state();
-        let r = activate_the_screen(&mut gx, &mut host, &mut state, DD, target(), 640, 480, Flavor::Tnl);
+        let r = activate_the_screen(&mut gx, &mut host, &mut state, DD, target(), 640, 480);
         assert_eq!(r, K_NATIVE);
         assert_eq!(
             gx.log.borrow().join("\n"),
@@ -666,89 +618,36 @@ mod tests {
         let (mut gx, mut host) = Recorder::pair();
         gx.queue("query", &[0x71]);
         let mut state = fresh_state();
-        assert_eq!(activate_the_screen(&mut gx, &mut host, &mut state, DD, target(), 1, 1, Flavor::Hal), K_NATIVE);
+        assert_eq!(activate_the_screen(&mut gx, &mut host, &mut state, DD, target(), 1, 1), K_NATIVE);
         assert_eq!(gx.log.borrow().join("\n"), "dd_query_interface 100 1\nnative_error 71");
     }
 
-    #[test]
-    fn hal_card_quirks_read_identifier_and_video_memory() {
-        let cases: &[(&[u8], u32, u32, bool, bool)] = &[
-            (b"ATI Rage Pro Turbo", 0x1002, 0x5046, false, false),
-            (b"NVIDIA GeForce", 0x10de, 0x0100, true, true),
-            (b"ATI RAGE PRO", 0x1002, 0x1234, false, true),
-            (b"Matrox Thing", 0x121a, 9, true, false),
-        ];
-        for (name, vendor, device, can_modulate, dirty) in cases {
-            let (mut gx, mut host) = Recorder::pair();
-            gx.identifier = Identifier { description: name.to_vec(), vendor: *vendor, device: *device };
-            let mut state = fresh_state();
-            // the recorder's video memory is 0x1000000 by default: modulation is then decided by memory, not names
-            // so exercise memory only when the name fully matches (RAGE && PRO) with < 8 MB
-            gx.results.entry("vidmem").or_default().push_back(GX_OK);
-            let r = activate_the_screen(&mut gx, &mut host, &mut state, DD, target(), 640, 480, Flavor::Hal);
-            assert_eq!(r, K_OK);
-            let trace = gx.log.borrow().join("\n");
-            assert!(trace.contains("dd_get_device_identifier 100"));
-            assert!(trace.contains("dd_get_available_vid_mem 100 4000"));
-            // the total here (0x1000000) exceeds the 8 MB limit, so modulation is always possible with this recorder
-            let _ = can_modulate;
-            assert!(state.can_modulate_texture_alpha, "{}", String::from_utf8_lossy(name));
-            assert_eq!(state.dirty_rectangle_support, *dirty, "{}", String::from_utf8_lossy(name));
-        }
-    }
-
     fn run_golden(name: &str, gx: &mut Recorder, h: &mut RecHost, state: &mut ScreenState) -> Option<i32> {
-        let hal = Flavor::Hal;
-        let tnl = Flavor::Tnl;
-        let set_identifier = |gx: &mut Recorder, name: &[u8], vendor, device, total| {
-            gx.identifier = Identifier { description: name.to_vec(), vendor, device };
-            gx.total_mem = total;
-        };
         Some(match name {
-            "tnl_activate_ok" => activate_the_screen(gx, h, state, DD, target(), 640, 480, tnl),
+            "tnl_activate_ok" => activate_the_screen(gx, h, state, DD, target(), 640, 480),
             "tnl_create_device_fails" => {
                 gx.queue("create_device", &[0x70]);
-                activate_the_screen(gx, h, state, DD, target(), 640, 480, tnl)
+                activate_the_screen(gx, h, state, DD, target(), 640, 480)
             }
             "tnl_query_fails" => {
                 gx.queue("query", &[0x71]);
-                activate_the_screen(gx, h, state, DD, target(), 640, 480, tnl)
-            }
-            "hal_activate_ok" => {
-                set_identifier(gx, b"NVIDIA GeForce", 0x10de, 0x100, 0x100_0000);
-                activate_the_screen(gx, h, state, DD, target(), 640, 480, hal)
-            }
-            "hal_activate_rage" => {
-                set_identifier(gx, b"ATI Rage Pro", 0x1002, 0x5046, 0x40_0000);
-                activate_the_screen(gx, h, state, DD, target(), 640, 480, hal)
-            }
-            "hal_activate_matrox" => {
-                set_identifier(gx, b"Matrox", 0x121a, 9, 0x100_0000);
-                activate_the_screen(gx, h, state, DD, target(), 640, 480, hal)
+                activate_the_screen(gx, h, state, DD, target(), 640, 480)
             }
             "tnl_valid_needs_both" => {
                 gx.device_caps = vec![caps(GXDEVCAPS_HWRASTERIZATION)];
-                is_screen_valid(gx, h, DD, tnl) as i32
+                is_screen_valid(gx, h, DD) as i32
             }
             "tnl_valid" => {
                 gx.device_caps = vec![caps(GXDEVCAPS_HWRASTERIZATION | GXDEVCAPS_HWTRANSFORMANDLIGHT)];
-                is_screen_valid(gx, h, DD, tnl) as i32
+                is_screen_valid(gx, h, DD) as i32
             }
             "tnl_valid_query_fails" => {
                 gx.queue("query", &[0x73]);
-                is_screen_valid(gx, h, DD, tnl) as i32
+                is_screen_valid(gx, h, DD) as i32
             }
             "tnl_valid_enum_fails" => {
                 gx.queue("enum_devices", &[0x72]);
-                is_screen_valid(gx, h, DD, tnl) as i32
-            }
-            "hal_valid" => {
-                gx.device_caps = vec![caps(GXDEVCAPS_HWRASTERIZATION)];
-                is_screen_valid(gx, h, DD, hal) as i32
-            }
-            "hal_invalid" => {
-                gx.device_caps = vec![caps(0)];
-                is_screen_valid(gx, h, DD, hal) as i32
+                is_screen_valid(gx, h, DD) as i32
             }
             _ => return None,
         })
@@ -770,32 +669,16 @@ mod tests {
             assert_eq!(got, section.trace, "trace of {}", section.name);
             assert_eq!(result, section.result, "result of {}", section.name);
             for extra in &section.extra {
-                if let Some(rest) = extra.strip_prefix("hal mod=") {
-                    let mut parts = rest.split(" dirty=");
-                    assert_eq!(
-                        state.can_modulate_texture_alpha as i32,
-                        parts.next().unwrap().parse::<i32>().unwrap(),
-                        "{}",
-                        section.name
-                    );
-                    assert_eq!(
-                        state.dirty_rectangle_support as i32,
-                        parts.next().unwrap().parse::<i32>().unwrap(),
-                        "{}",
-                        section.name
-                    );
-                }
                 if let Some(rest) = extra.strip_prefix("state ") {
                     let map: std::collections::HashMap<&str, &str> =
                         rest.split(' ').map(|kv| kv.split_once('=').unwrap()).collect();
                     assert_eq!(state.device.map_or(0, GxDevice::get), map["dev"].parse::<usize>().unwrap());
                     assert_eq!(state.direct3d.map_or(0, GxDisplay::get), map["d3d"].parse::<usize>().unwrap());
-                    assert_eq!(state.can_modulate_texture_alpha as i32, map["mod"].parse::<i32>().unwrap());
                 }
             }
             run += 1;
         }
-        assert_eq!(run, 12);
+        assert_eq!(run, 7);
     }
 
     /// The rest of `golden_raster.txt`, in the generator's order with its persistent state.
@@ -854,15 +737,6 @@ mod tests {
             "clearz_err" => {
                 gx.queue("clear", &[0x78]);
                 clear_z(gx, h, d, RECT, 0.75)
-            }
-            "video_memory_ok" => video_memory(gx, DD).0,
-            "video_memory_query_fails" => {
-                gx.queue("vidmem", &[0x78]);
-                video_memory(gx, DD).0
-            }
-            "video_memory_zero" => {
-                gx.total_mem = 0;
-                video_memory(gx, DD).0
             }
             "set_render_target" => {
                 set_render_target(gx, st, GxSurface::new(6).unwrap(), 320, 240);
@@ -977,7 +851,7 @@ mod tests {
             }
             run += 1;
         }
-        assert_eq!(run, 20, "ran {run}");
+        assert_eq!(run, 17, "ran {run}");
     }
 
     #[test]

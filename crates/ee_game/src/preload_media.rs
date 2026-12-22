@@ -822,7 +822,11 @@ impl Voices {
         self.0.clear();
     }
 
+    /// The simulation keeps its voices itself and learns nothing from the device, so unheard ones stay undelivered.
     pub(crate) fn deliver(&self, catalog: &Sounds, request: Audio) {
+        if catalog.unheard() {
+            return;
+        }
         let row = |handle| {
             let record = catalog.record(handle)?;
             sound_obj(SoundObjectHandle::from_raw(handle)).filter(|sound| Arc::ptr_eq(&sound.record, &record))
@@ -1215,7 +1219,7 @@ pub(crate) fn media_load_inner(handle: P, load: bool) -> i32 {
         return graphic_request(&graphics, row, load);
     }
     if let Some(effects) = rows.effects.upgrade() {
-        for row in effects.media_rows(&graphics, handle, load, false) {
+        for row in effects.media_rows(&graphics, handle, false) {
             effect_graphic(&graphics, row, load);
         }
     }
@@ -1234,7 +1238,7 @@ pub(crate) fn effect_batch(environment: &Environment, indices: impl IntoIterator
 
 pub(crate) fn effect_media(environment: &Environment, effect: P, loading: bool) {
     let graphics = environment.graphics();
-    for row in environment.graphic_effects().media_rows(graphics, effect, loading, false) {
+    for row in environment.graphic_effects().media_rows(graphics, effect, false) {
         effect_graphic(graphics, row, loading);
     }
 }
@@ -1570,12 +1574,12 @@ mod tests {
         skipped.record.fields.mMediaIndex = 0;
         table.push(skipped, &registry);
         assert_eq!(table.row_count(), 1);
-        assert!(table.indices().is_empty());
+        assert_eq!(table.handles().count(), 0);
         assert!(table.lookup(0).is_none());
         let mut owner = make();
         owner.record.fields.mMediaIndex = 7;
         table.push(owner, &registry);
-        let handle = *table.indices().keys().next().unwrap();
+        let handle = table.handles().next().unwrap();
         for _ in 0..32 {
             table.push(make(), &registry);
         }

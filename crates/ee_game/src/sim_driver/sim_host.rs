@@ -309,12 +309,12 @@ pub(crate) fn configure_defeat_guard(
 /// by another process (another sim, a connection's ephemeral port) before the random-map screen's local server bound
 /// it; that server then was not published and its first input crashed (NERecordPlayback::Process on its NULL
 /// recorder).
-pub fn set_switches(s: &EeSimDriverSwitches, sim_world: &mut ee_sim::World) {
+pub fn set_switches(owner: &crate::sim_world::WorldCell, s: &EeSimDriverSwitches) {
     use ee_base::plat_core::sim as plat;
     plat::SIM_MODE.set(1);
     plat::SIM_SEED_SET.set(s.seed_set); // a loaded game: the file's seed, as the game loads it
     plat::SIM_SEED.set(s.seed);
-    h(O::SetScenarioDialogs, 0, &[s.scenario_dialogs as i64], sim_world);
+    owner.ui.dialogs_answered.store(s.scenario_dialogs, std::sync::atomic::Ordering::Release);
     // kPlatSimAnyPort (-1): every port the protocol binds 0
     plat::SIM_PORT_OFFSET.set(if s.port_offset >= 0 { s.port_offset } else { -1 });
 }
@@ -850,7 +850,7 @@ pub(super) fn capture_five_minutes(
     shared: &ee_sim::world::game_hooks::SharedWorld,
     sim_world: &mut ee_sim::World,
 ) {
-    ee_sim::formations::units::capture_sweep(&ee_sim::world::WorldRead::borrowed(sim_world));
+    ee_sim::formations::units::capture_sweep(sim_world);
     if let Some(view) = token.view() {
         combat_capture_sweep(owner, view, shared, sim_world);
     }
@@ -860,8 +860,8 @@ pub(super) fn capture_five_minutes(
         .and_then(|view| crate::gamecpp::persist_parts::calamity_owner(view.fields().get().mCalamityHelper as usize));
     let sweep = {
         let world = &*sim_world;
-        if let Some(env) = environment.as_ref() {
-            ee_sim::tech::calamity_cast_world::capture_sweep(world, &env.calamities);
+        if environment.is_some() {
+            ee_sim::tech::calamity_cast_world::capture_sweep(world);
         }
         ee_sim::netmsg::decisions::UnitSweep::read(world)
     };
@@ -879,12 +879,17 @@ pub(super) fn capture_five_minutes(
     crate::sim_world::check_capture(&shared.recording, sweep.capture(owner, &rates, sim_world));
 }
 
-pub(super) fn capture_minute(sim_world: &mut ee_sim::World, shared: &ee_sim::world::game_hooks::SharedWorld) {
+pub(super) fn capture_minute(
+    owner: &crate::sim_world::WorldCell,
+    map: &mut crate::rts::minimap::WorkingMap,
+    sim_world: &mut ee_sim::World,
+    shared: &ee_sim::world::game_hooks::SharedWorld,
+) {
     let recording = shared.recording.as_ref();
-    if recording.active() {
-        shared.minimap.visit(|map| {
-            crate::app::world_capture::ee_app_capture_minimap_snapshot(recording, &map.layers);
-        });
+    if recording.active() && sim_world.minimap.installed() {
+        // The driver's own changes since the tick show as well.
+        map.draw(&owner.minimap, sim_world);
+        crate::app::world_capture::ee_app_capture_minimap_snapshot(recording, map.layers());
     }
     let token = ee_sim::world::WorldRead::for_outputs(sim_world);
     ee_sim::app::sight_capture::whole(&token, Some(recording), SIGHT_SNAPSHOT, 0, sim_world, |_| {});
@@ -893,7 +898,7 @@ pub(super) fn capture_minute(sim_world: &mut ee_sim::World, shared: &ee_sim::wor
 /// One automatic dismissal per communications tick, using the same ordered
 /// acceptance as the HUD without needing a UI queue or timer.
 pub(super) fn close_scenario_dialog(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-    if !sim_world.shared.ui.dialogs_answered.load(std::sync::atomic::Ordering::Acquire) {
+    if !owner.ui.dialogs_answered.load(std::sync::atomic::Ordering::Acquire) {
         return;
     }
     crate::sim_world::WorldScope::outputs(sim_world).apply(|scope| {

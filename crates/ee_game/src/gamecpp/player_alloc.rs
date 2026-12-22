@@ -36,7 +36,7 @@ pub(crate) fn reset_scripts(
     player: ee_sim::ai::CpHandle,
     sim_world: &mut ee_sim::World,
 ) {
-    drop(retire(owner, PlayerRetirement::reset_scripts(player.player_handle()), sim_world));
+    drop(retire(owner, PlayerRetirement::reset_scripts(player.player_handle().raw_u64()), sim_world));
 }
 
 #[cfg(not(test))]

@@ -89,6 +89,7 @@ pub struct Threat {
 pub struct Enemy {
     pub player: i32,
     pub epoch: i32,
+    pub era: i32,
     pub seen_army: i32,
     pub seen_strength: i32,
     pub last_seen: i32,
@@ -132,6 +133,10 @@ pub struct View {
     pub epoch: i32,
     pub epoch_start: i32,
     pub last_epoch: i32,
+    /// How many epochs the data has.
+    pub epoch_count: i32,
+    /// The era of `epoch` (`TechStore::era_number`).
+    pub era: i32,
     pub advancing: i32,
     pub stock: [i32; RESOURCES],
     pub income: [i32; RESOURCES],
@@ -301,7 +306,7 @@ const BLOCKED: [&CStr; 6] = [c"", c"unexplored", c"enemy_near", c"danger", c"are
 fn write_view<'a>(view: &'a View, results: &'a [OrderResult], class: impl Fn(i32) -> &'a [u8], out: &mut impl Table) {
     let class = |t| Scalar::Str(class(t));
     let has_wood = view.wood_x >= 0;
-    out.map(41 + usize::from(has_wood));
+    out.map(43 + usize::from(has_wood));
     out.fields(&[
         (c"advancing", flag(view.advancing)),
         (c"army_count", int(view.army_count)),
@@ -352,7 +357,7 @@ fn write_view<'a>(view: &'a View, results: &'a [OrderResult], class: impl Fn(i32
     out.close_field(c"costs");
     out.array(view.enemies.len());
     for (i, n) in view.enemies.iter().enumerate() {
-        out.map(13);
+        out.map(14);
         out.fields(&[
             (c"army_x", int(n.army_x)),
             (c"army_y", int(n.army_y)),
@@ -360,6 +365,7 @@ fn write_view<'a>(view: &'a View, results: &'a [OrderResult], class: impl Fn(i32
             (c"citizen_y", int(n.citizen_y)),
             (c"citizens_seen", int(n.citizens_seen)),
             (c"epoch", int(n.epoch)),
+            (c"era", int(n.era)),
             (c"last_seen", int(n.last_seen)),
             (c"player", int(n.player)),
             (c"seen_army", int(n.seen_army)),
@@ -373,7 +379,11 @@ fn write_view<'a>(view: &'a View, results: &'a [OrderResult], class: impl Fn(i32
     out.close_field(c"enemies");
     out.fields(&[(c"epoch", int(view.epoch))]);
     resources(out, c"epoch2_cost", &view.epoch2_cost);
-    out.fields(&[(c"epoch_start", int(view.epoch_start))]);
+    out.fields(&[
+        (c"epoch_count", int(view.epoch_count)),
+        (c"epoch_start", int(view.epoch_start)),
+        (c"era", int(view.era)),
+    ]);
     out.array(view.events.len());
     for (i, e) in view.events.iter().enumerate() {
         let kind = (c"kind", text(names::event_name(e.kind as i64, c"unknown")));

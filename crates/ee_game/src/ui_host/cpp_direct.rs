@@ -43,7 +43,7 @@ pub fn gv_not_korean() -> bool {
 
 /// The texture resolution preference set.
 pub fn rc_texture_resolution(value: i32) {
-    crate::gamecpp::preferences::apply_texture_resolution(value);
+    crate::gamecpp::preferences::log_texture_resolution(value);
 }
 
 /// Release grab scrolling for the HUD.
@@ -103,7 +103,7 @@ pub fn sc_preferences_save() -> i32 {
 pub fn set_game_view(left: f32, top: f32, right: f32, bottom: f32) {
     let r = ee_base::math::types::GeRectangle { bottom, left, right, top };
     if let Some(manager) = crate::ui_runtime::ui_objects::manager() {
-        crate::gamecpp::startup::set_game_view(&manager.session.camera, r);
+        crate::gamecpp::startup::set_game_view(&manager.owner.camera, r);
     }
 }
 

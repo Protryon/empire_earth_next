@@ -544,10 +544,7 @@ impl AreaRecords {
         fields: EeAreaEffectTemplateFields,
         links: ae::EeAreaEffectTemplateLinks,
     ) -> AreaTemplate {
-        for graphic in [links.mGraphicEffect, links.mGraphicEffect18].into_iter().flatten() {
-            self.graphic_effects.retain(graphic.raw());
-        }
-        std::sync::Arc::new(AreaEffectTemplateHead { fields, links, graphics: self.graphic_effects.clone() })
+        std::sync::Arc::new(AreaEffectTemplateHead { fields, links })
     }
 
     pub fn capture_template(&self, template: &AreaTemplate) -> (EeAreaEffectTemplateFields, [i32; 2], usize) {
@@ -924,7 +921,9 @@ impl AreaEffects {
         };
         let planet = match kind {
             // Only a space dock or turret can use its carrier's planet.
-            0x2d8 | 0x302 => u.complex_unit_in(w).map(|c| c.complex_fields().mPlanetID as i32),
+            k if [ee_data::known::unit::B_SPACE_DOCK, ee_data::known::unit::B_SPACE_TURRET].contains(&(k as i32)) => {
+                u.complex_unit_in(w).map(|c| c.complex_fields().mPlanetID as i32)
+            }
             _ => None,
         };
         let tech_kind4 = e.mKind == ae::EE_AREA_EFFECT_CLOAKING
@@ -1168,7 +1167,7 @@ mod tests {
     }
 
     #[test]
-    fn template_rows_keep_empty_slots_and_retain_each_graphic_until_release() {
+    fn template_rows_keep_empty_slots_and_their_graphics_outlive_a_new_table() {
         use crate::world::graphic_effects::EffectRow;
         let records = AreaRecords::default();
         let graphic = || Some(EffectRow { fields: Default::default(), object: 0, linked: [0; 3] });
@@ -1206,10 +1205,9 @@ mod tests {
         assert_eq!(empty.links, EeAreaEffectTemplateLinks::default());
         drop(empty);
         records.graphic_effects.replace(Vec::new());
-        let live = || effects.map(|effect| records.graphic_effects.read(effect, |_| ()).is_some());
-        assert_eq!(live(), [true, true]);
+        let live = effects.map(|effect| records.graphic_effects.read(effect, |_| ()).is_some());
+        assert_eq!(live, [true, true]);
         drop(template);
-        assert_eq!(live(), [false, false]);
     }
 
     #[test]
@@ -1531,7 +1529,6 @@ mod tests {
         assert_eq!(unit, Some(owner));
         assert_eq!(world.area_effects.fields(effect).mUnit, Some(owner));
         assert!(weak.upgrade().is_none());
-        assert!(records.graphic_effects.read(g.raw(), |_| ()).is_none());
         events.borrow_mut().push(None);
         media(links, false, record);
         assert!(cursor.advance(&mut world.area_effects.effects).is_none());

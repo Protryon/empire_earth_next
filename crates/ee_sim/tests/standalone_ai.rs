@@ -9,7 +9,7 @@ use ee_sim::{
         next_game, next_save, units_bind, units_save, CpHandle, Inputs, LuaModules,
     },
     app::options_fields::EeAppOptionsFields,
-    ids::PlayerId,
+    ids::{PlayerHandle, PlayerId},
     records::{EeRtsWorldFields, EeWorldFields},
     units::{
         player_body::game::PlayerRetirement,
@@ -35,7 +35,7 @@ struct Header {
     lobby: EeAppOptionsFields,
 }
 
-fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<PublishedWorld>) {
+fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, PlayerHandle, Option<PublishedWorld>) {
     session_with_micro(header, None, false)
 }
 
@@ -43,7 +43,7 @@ fn session_with_micro(
     header: Option<&mut Header>,
     micro: Option<&str>,
     test_spawn: bool,
-) -> (Arc<WorldStore>, u64, Option<PublishedWorld>) {
+) -> (Arc<WorldStore>, PlayerHandle, Option<PublishedWorld>) {
     let module = micro.map(|body| {
         format!("return {{step=function() return {{}} end, micro=function(info,memory) {body} end}}").into_bytes()
     });
@@ -54,7 +54,7 @@ fn session_with_module(
     header: Option<&mut Header>,
     module: Option<Vec<u8>>,
     test_spawn: bool,
-) -> (Arc<WorldStore>, u64, Option<PublishedWorld>) {
+) -> (Arc<WorldStore>, PlayerHandle, Option<PublishedWorld>) {
     let mut world = World::new();
     // Two worlds number their players alike. A test that restores into a session without a header leaves out the first
     // serials there, so that a handle of the source is foreign to it.
@@ -270,12 +270,12 @@ fn session_with_module(
     );
     world.ai_session().configure_modules(modules);
     let mut seat = Box::new(Player::new_computer());
-    let player = world.name_player(&mut seat);
+    let player = PlayerHandle::from_u64(world.name_player(&mut seat)).unwrap();
     seat.computer_mut().unwrap().fields.mActive = true;
     seat.lists = Some(Box::default());
     seat.rts.mPlayerID = 1;
     let publication = header.map(|header| {
-        seat.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(player as usize);
+        seat.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(player.raw());
         header.rts.mNumPlayers = 2;
         header.rts.mPlayers[1] = world.name_player(&mut seat) as usize;
         let publication = PublishedWorld::new(
@@ -500,8 +500,8 @@ fn restored_micro_consumes_only_the_admitted_turns_reply() {
     retire(&store, player);
 }
 
-fn retire(store: &WorldStore, player: u64) {
-    let mut retire = Some(PlayerRetirement::reset_scripts(player));
+fn retire(store: &WorldStore, player: PlayerHandle) {
+    let mut retire = Some(PlayerRetirement::reset_scripts(player.raw_u64()));
     while let Some(step) = retire {
         retire = store.update(|sim_world| step.advance(sim_world).continue_value().unwrap().resume(store, sim_world));
     }
@@ -513,7 +513,7 @@ struct ScriptSave {
     units: Vec<u8>,
 }
 
-fn script_save(store: &WorldStore, player: u64) -> ScriptSave {
+fn script_save(store: &WorldStore, player: PlayerHandle) -> ScriptSave {
     let cp = CpHandle::from(player);
     let mut saved = ScriptSave { strategy: Vec::new(), units: Vec::new() };
     assert!(store.inspect(|sim_world| next_game::next_save(store, cp, &mut saved.strategy, sim_world)));
@@ -678,9 +678,9 @@ fn check_diplomacy(published: bool, ready: bool, wonder_with_rules: Option<bool>
         }
         p.saved.mEnemies[1] = 1;
         p.saved.mResourceCaps[2] = 0;
-        let handle = world.name_player(&mut p);
+        let handle = PlayerHandle::from_u64(world.name_player(&mut p)).unwrap();
         if published {
-            p.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(handle as usize);
+            p.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(handle.raw());
             header.rts.mNumPlayers = 4;
             header.rts.mPlayers[3] = world.name_player(&mut p) as usize;
             publication.as_ref().unwrap().records.replace_standalone_rts(header.rts);
@@ -753,7 +753,7 @@ fn scripted_replay_continues_in_a_fresh_world_with_a_pending_reply() {
     assert_eq!(checkpoint.encode().unwrap(), bytes);
     let saved = script_save(&live, player);
     let clock = live.shared().clock.saved();
-    let seed = live.shared().random.seed();
+    let seed = live.inspect(|world| world.gameplay_seed());
 
     // A different arena installs the content independently. Restore the
     // production player save blocks, never the original Lua interpreter.
@@ -762,7 +762,7 @@ fn scripted_replay_continues_in_a_fresh_world_with_a_pending_reply() {
     assert!(resumed.inspect(|world| ee_sim::world::WorldView::from_world(world).is_none()));
     assert_ne!(player, other);
     resumed.update(|world| world.install_legacy_physics(clock));
-    resumed.shared().random.set_seed(seed);
+    resumed.update(|world| world.restore_gameplay_seed(seed));
     let cp = CpHandle::from(other);
     assert!(resumed.update(|sim_world| next_game::next_load(resumed.as_ref(), cp, &saved.strategy, sim_world)));
     resumed.update(|world| {
@@ -820,7 +820,7 @@ fn scripted_replay_continues_in_a_fresh_world_with_a_pending_reply() {
     retire(&resumed, other);
 }
 
-fn unstarted_seat(scenario: bool) -> (Arc<WorldStore>, u64) {
+fn unstarted_seat(scenario: bool) -> (Arc<WorldStore>, PlayerHandle) {
     use ee_sim::{ai::next_game::schedule, cp::placement::EeCpPlacementObj, world::Map};
     let slot = PlayerId::new(1).unwrap();
     let (store, player, _) = session(None);
@@ -860,7 +860,7 @@ fn unstarted_seat(scenario: bool) -> (Arc<WorldStore>, u64) {
         cp.fields.mIsStarted = false;
         cp.fields.mExtraResources = 7;
         cp.fields.mLists = Some(Box::default());
-        cp.objects.placement = Some(Arc::new(EeCpPlacementObj::new(player)));
+        cp.objects.placement = Some(Arc::new(EeCpPlacementObj::new(player.raw_u64())));
         assert!(schedule::start_installed_players(world).is_err());
         world.population_rules = Some(PopulationRules { lobby_difficulty: 1, ..POPULATION });
         world.standalone_options = Some(EeAppOptionsFields {
@@ -880,7 +880,7 @@ fn restored_inactive_seat_defers_only_its_first_start_until_activation() {
     for started in [false, true] {
         let (store, player) = unstarted_seat(true);
         store.update(|world| {
-            set_active_in(world, player, false);
+            set_active_in(world, player.raw_u64(), false);
             let cp = world.player_mut(slot).unwrap().computer_mut().unwrap();
             cp.fields.mIsStarted = started;
             let placement = cp.objects.placement.take();
@@ -898,7 +898,7 @@ fn restored_inactive_seat_defers_only_its_first_start_until_activation() {
             });
         }
         assert_eq!(store.inspect(schedule::snapshot).next_time, 2500);
-        store.update(|world| set_active_in(world, player, true));
+        store.update(|world| set_active_in(world, player.raw_u64(), true));
         for tick in 4..=7 {
             play(&store, tick, &mut ReplyReplay::default());
             store.inspect(|world| {
@@ -1220,7 +1220,7 @@ fn portable_danger_grid_survives_between_scans_and_is_local_to_the_match() {
         ids::ClassId,
         world::{Map, UnitClass, UnitClassUpgrade},
     };
-    fn match_with_attack(attack: f32) -> (Arc<WorldStore>, u64) {
+    fn match_with_attack(attack: f32) -> (Arc<WorldStore>, PlayerHandle) {
         let (store, player, _) = session(None);
         store.update(|world| {
             let mut map = Box::new(Map::new(1.));
@@ -1253,7 +1253,7 @@ fn portable_danger_grid_survives_between_scans_and_is_local_to_the_match() {
         (store, player)
     }
 
-    fn assert_layers(store: &WorldStore, player: u64, threat: i64) {
+    fn assert_layers(store: &WorldStore, player: PlayerHandle, threat: i64) {
         let saved = script_save(store, player);
         let state = next_save::decode(&saved.strategy, 0).unwrap();
         let mut at = 13;
@@ -1295,7 +1295,7 @@ fn portable_danger_grid_survives_between_scans_and_is_local_to_the_match() {
     let cp = CpHandle::from(restored);
     assert!(resumed.update(|sim_world| next_game::next_load(resumed.as_ref(), cp, &saved.strategy, sim_world)));
     resumed.update(|world| world.install_legacy_physics(original.shared().clock.saved()));
-    resumed.shared().random.set_seed(original.shared().random.seed());
+    resumed.update(|world| world.restore_gameplay_seed(original.inspect(|world| world.gameplay_seed())));
     resumed.update(|world| {
         let before = checkpoint::save(world, slot).unwrap();
         for end in [0, 5, 13, bytes.len() - 1] {
@@ -1473,7 +1473,7 @@ fn installed_placement_uses_the_worker_footprint_and_remembered_threats() {
         let (store, player, worker) = citizen_session(14, false);
         store.update(|world| {
             let p = world.player_by_handle_mut(player).unwrap();
-            let mut sites = EeCpPlacementObj::new(player);
+            let mut sites = EeCpPlacementObj::new(player.raw_u64());
             sites.town = [7, 7];
             p.computer_mut().unwrap().objects.placement = Some(Arc::new(sites));
             world.units_mut().get_by_handle_mut(worker).unwrap().rts.mTile = Some(ee_sim::ids::TilePos::new(2, 2));
@@ -1555,7 +1555,7 @@ fn installed_aircraft_choose_a_reachable_holding_side_before_drawing_a_tie_break
     let (key, handle) = world.units_mut().insert(unit, false);
     world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
     let store = WorldStore::new(world);
-    store.shared().random.set_seed(123);
+    store.update(|world| world.restore_gameplay_seed(123));
     for (x, side) in [(0, Some(0)), (11, Some(1)), (5, None)] {
         store.update(|world| {
             let plane = world.units_mut().get_mut(key).unwrap();
@@ -1567,25 +1567,15 @@ fn installed_aircraft_choose_a_reachable_holding_side_before_drawing_a_tie_break
         let order = store.inspect(|world| world.units().get(key).unwrap().complex.mCurrentPhysicsOrder);
         if let Some(chosen) = side {
             assert_eq!(order, chosen);
-            assert_eq!(store.shared().random.seed(), 123);
+            assert_eq!(store.inspect(|world| world.gameplay_seed()), 123);
         } else {
             assert!(order <= 1);
-            assert_ne!(store.shared().random.seed(), 123);
+            assert_ne!(store.inspect(|world| world.gameplay_seed()), 123);
         }
     }
 }
 
-#[test]
-fn installed_wall_route_keeps_the_old_request_until_another_is_admitted() {
-    let script = r#"
-        local first = ai.wall_route(2, 2, 3, 5, 3)
-        local refused = ai.wall_route(3, 2, 3, 5, 3)
-        memory.kept = first ~= nil and refused == nil and ai.wall_route_result(first) ~= false
-        local second = ai.wall_route(2, 5, 3, 2, 3)
-        local third = ai.wall_route(2, 2, 3, 5, 3)
-        memory.replaced = second ~= nil and third ~= nil and third ~= second
-            and ai.wall_route_result(second) == false and ai.wall_route_result(third) ~= false
-    "#;
+fn wall_route_session(script: &str) -> (Arc<WorldStore>, PlayerHandle) {
     let (store, player, _) = citizen_with_micro(12, true, Some(script));
     store.update(|world| {
         let slot = PlayerId::new(2).unwrap();
@@ -1596,6 +1586,22 @@ fn installed_wall_route_keeps_the_old_request_until_another_is_admitted() {
         world.initialize_player_groups(slot);
         graph::install(world, 12);
     });
+    (store, player)
+}
+
+#[test]
+fn installed_wall_route_keeps_the_old_request_until_another_is_admitted() {
+    let (store, player) = wall_route_session(
+        r#"
+        local first = ai.wall_route(2, 2, 3, 5, 3)
+        local refused = ai.wall_route(3, 2, 3, 5, 3)
+        memory.kept = first ~= nil and refused == nil and ai.wall_route_result(first) ~= false
+        local second = ai.wall_route(2, 5, 3, 2, 3)
+        local third = ai.wall_route(2, 2, 3, 5, 3)
+        memory.replaced = second ~= nil and third ~= nil and third ~= second
+            and ai.wall_route_result(second) == false and ai.wall_route_result(third) ~= false
+    "#,
+    );
     play(&store, 1, &mut ReplyReplay::default());
     let saved = script_save(&store, player);
     let state = next_save::decode(&saved.strategy, 0).unwrap();
@@ -1608,6 +1614,69 @@ fn installed_wall_route_keeps_the_old_request_until_another_is_admitted() {
 }
 
 #[test]
+fn wall_route_survives_a_save_between_completion_and_lua_collection() {
+    use ee_sim::ai::units_bind::checkpoint;
+
+    let slot = PlayerId::new(1).unwrap();
+    let script = r#"
+        memory.turns = (memory.turns or 0) + 1
+        if not memory.route then
+            memory.route = ai.wall_route(2, 2, 3, 5, 8)
+        elseif memory.turns <= 4 then
+            return
+        elseif not memory.collected then
+            local path = ai.wall_route_result(memory.route)
+            memory.collected = type(path) == "table" and #path > 0
+            memory.once = ai.wall_route_result(memory.route) == false
+        elseif not memory.next then
+            memory.next = ai.wall_route(2, 2, 3, 5, 8) == 2
+        end
+    "#;
+    let (live, player) = wall_route_session(script);
+    for tick in 1..=4 {
+        play(&live, tick, &mut ReplyReplay::default());
+    }
+    let bytes = live.inspect(|w| checkpoint::save(w, slot)).unwrap();
+    assert!(bytes.starts_with(b"EADG\x02\x01\0\0\0\x01"));
+    assert_eq!(live.inspect(|w| checkpoint::save_player(live.as_ref(), w, CpHandle::from(player))).unwrap(), bytes);
+    let saved = script_save(&live, player);
+    let legacy = saved.units;
+    let clock = live.shared().clock.saved();
+    retire(&live, player);
+
+    let (restored, other) = wall_route_session(script);
+    let me = CpHandle::from(other);
+    restored.update(|world| {
+        world.install_legacy_physics(clock);
+        assert!(next_game::next_load(restored.as_ref(), me, &saved.strategy, world));
+        assert!(checkpoint::restore_player(world, me, &bytes));
+        for n in 0..bytes.len() {
+            assert!(!checkpoint::restore(world, slot, &bytes[..n]), "accepted a {n}-byte prefix");
+        }
+        assert_eq!(checkpoint::save(world, slot).unwrap(), bytes);
+        assert!(checkpoint::restore(world, slot, &legacy));
+        assert_eq!(checkpoint::save(world, slot).unwrap(), legacy);
+        assert!(checkpoint::restore(world, slot, &bytes));
+    });
+    play(&restored, 1, &mut ReplyReplay::default());
+    // A consumed request leaves just the counter. Preserve it on another load.
+    restored.update(|world| {
+        let consumed = checkpoint::save(world, slot).unwrap();
+        assert!(consumed.starts_with(b"EADG\x02\x01\0\0\0\0"));
+        assert!(checkpoint::restore_player(world, me, &legacy));
+        assert!(checkpoint::restore_player(world, me, &consumed));
+    });
+    play(&restored, 2, &mut ReplyReplay::default());
+    let state = next_save::decode(&script_save(&restored, other).strategy, 0).unwrap();
+    let mut at = 13;
+    let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else { panic!("missing memory") };
+    for key in ["collected", "once", "next"] {
+        assert!(values.contains(&(OwnedKey::Str(key.as_bytes().to_vec()), Value::Bool(true))), "{values:?}");
+    }
+    retire(&restored, other);
+}
+
+#[test]
 fn installed_citizen_checks_sites_and_routes_walls_to_its_own_group() {
     check_wall_order(false);
 }
@@ -1617,15 +1686,20 @@ fn installed_citizen_places_and_pays_for_one_wall_foundation() {
     check_wall_order(true);
 }
 
-fn citizen_session(width: usize, funded: bool) -> (Arc<WorldStore>, u64, u64) {
+fn citizen_session(width: usize, funded: bool) -> (Arc<WorldStore>, PlayerHandle, u64) {
     citizen_with_micro(width, funded, None)
 }
 
-fn citizen_with_micro(width: usize, funded: bool, micro: Option<&str>) -> (Arc<WorldStore>, u64, u64) {
+fn citizen_with_micro(width: usize, funded: bool, micro: Option<&str>) -> (Arc<WorldStore>, PlayerHandle, u64) {
     citizen_fixture(width, funded, micro, false)
 }
 
-fn citizen_fixture(width: usize, funded: bool, micro: Option<&str>, test_spawn: bool) -> (Arc<WorldStore>, u64, u64) {
+fn citizen_fixture(
+    width: usize,
+    funded: bool,
+    micro: Option<&str>,
+    test_spawn: bool,
+) -> (Arc<WorldStore>, PlayerHandle, u64) {
     use ee_sim::{
         ids::{ClassId, StatsHandle},
         units::{
@@ -1742,7 +1816,7 @@ fn citizen_fixture(width: usize, funded: bool, micro: Option<&str>, test_spawn: 
         world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
         worker
     });
-    with_ref(&refs_of(store.as_ref(), player).unwrap(), |p| {
+    with_ref(&refs_of(store.as_ref(), player.raw_u64()).unwrap(), |p| {
         store.update(|sim_world| p.add_unit(store.as_ref(), worker, true, sim_world))
     });
     (store, player, worker)
@@ -1818,7 +1892,7 @@ fn installed_gather_orders_require_explored_registered_resources() {
     }
 }
 
-fn add_granary(store: &WorldStore, player: u64, built: bool) -> u64 {
+fn add_granary(store: &WorldStore, player: PlayerHandle, built: bool) -> u64 {
     use ee_sim::{
         ids::{ClassId, TilePos},
         units::{
@@ -1849,13 +1923,13 @@ fn add_granary(store: &WorldStore, player: u64, built: bool) -> u64 {
         world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
         granary
     });
-    with_ref(&refs_of(store, player).unwrap(), |p| {
+    with_ref(&refs_of(store, player.raw_u64()).unwrap(), |p| {
         store.update(|sim_world| p.add_unit(store, granary, true, sim_world))
     });
     granary
 }
 
-fn add_producer(store: &WorldStore, player: u64, built: bool) -> u64 {
+fn add_producer(store: &WorldStore, player: PlayerHandle, built: bool) -> u64 {
     use ee_sim::{ids::ClassId, unit_ids::EEUnitCategory};
     let building = add_granary(store, player, built);
     store.update(|world| {
@@ -1969,11 +2043,11 @@ fn installed_rally_updates_only_the_production_goal_queue() {
     retire(&store, player);
 }
 
-fn run_order_probe(store: &Arc<WorldStore>, player: u64, accepted: bool) {
+fn run_order_probe(store: &Arc<WorldStore>, player: PlayerHandle, accepted: bool) {
     run_order_with_manifest(store, player, accepted, false);
 }
 
-fn run_order_with_manifest(store: &Arc<WorldStore>, player: u64, accepted: bool, fills_garrison: bool) {
+fn run_order_with_manifest(store: &Arc<WorldStore>, player: PlayerHandle, accepted: bool, fills_garrison: bool) {
     let (end, ai) = turn(store, 500);
     let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), fills_garrison, ..Default::default() }];
     ai.replay(store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
@@ -2009,23 +2083,17 @@ fn lua_group_orders_borrow_the_stream_only_after_admission() {
         prepare_group_actor(&store, worker);
         let (end, ai) = turn(&store, 500);
         let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
-        let shared = store.shared();
-        let stream = Arc::downgrade(&shared.random);
-        let refs = stream.strong_count();
-        shared.random.set_seed(41);
-        shared.random.set_trace_in(move |_, _, world: &mut ee_sim::World| {
-            // A draw must be able to reenter after the group read. No
-            // draw-specific Arc is needed while the command owns its store.
-            assert_eq!(stream.strong_count(), refs);
-            assert!(world.player_by_handle(player).is_some());
+        store.update(|world| {
+            world.restore_gameplay_seed(41);
+            world.observe_draws(move |_, world| assert!(world.player_by_handle(player).is_some()));
         });
         ai.replay(&store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
-        shared.random.set_trace(None);
+        store.update(|world| world.ignore_draws());
         // Refused orders consume nothing. A single-member selection still
         // draws exactly once, for the attacker or the acknowledgement.
         let mut expected = ee_base::random::URandom::new(41);
         expected.generate();
-        assert_eq!(shared.random.seed(), expected.seed);
+        assert_eq!(store.inspect(|world| world.gameplay_seed()), expected.seed);
         store.update(|sim_world| end.finish(501, sim_world));
         let saved = next_save::decode(&script_save(&store, player).strategy, 0).unwrap();
         let mut at = 13;
@@ -2258,7 +2326,7 @@ fn installed_delete_refunds_only_a_paid_foundation() {
     }
 }
 
-fn boarding_fixture(script: &str, garrison: bool) -> (Arc<WorldStore>, u64, u64, u64) {
+fn boarding_fixture(script: &str, garrison: bool) -> (Arc<WorldStore>, PlayerHandle, u64, u64) {
     use ee_sim::{
         ids::{ClassId, StatsHandle, TileNodeHandle, TilePos},
         unit_ids::EEUnitCategory,
@@ -2398,7 +2466,7 @@ fn placement_budget_failure_releases_the_command_and_keeps_prior_unit_edits() {
     let (end, ai) = turn(&store, 500);
     let catalog =
         [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), fills_garrison: true, ..Default::default() }];
-    let seed = store.shared().random.seed();
+    let seed = store.inspect(|world| world.gameplay_seed());
     ai.replay(&store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
     store.update(|sim_world| end.finish(501, sim_world));
     // Every attempted site search costs over 22,000 of the 300,000
@@ -2406,7 +2474,7 @@ fn placement_budget_failure_releases_the_command_and_keeps_prior_unit_edits() {
     store.inspect(|world| {
         assert!(world.units().get_by_handle(worker).unwrap().complex.mIsDetachedFromAI);
         assert_eq!(world.units().get_by_handle(carrier).unwrap().complex.mGarrisonCount, 2);
-        assert_eq!(world.shared.random.seed(), seed);
+        assert_eq!(world.gameplay_seed(), seed);
     });
     retire(&store, player);
     drop(store);
@@ -2433,7 +2501,7 @@ fn installed_garrison_grant_respects_manifest_permission_and_capacity() {
     }
 }
 
-fn install_sight_spell(world: &mut World, player: u64, worker: u64, installed: bool) {
+fn install_sight_spell(world: &mut World, player: PlayerHandle, worker: u64, installed: bool) {
     use ee_sim::tech::calamity_class::{ClassSnapshot, EeCalamityClassFields};
     let tree = world.player_by_handle(player).unwrap().objects.mTechnologies.unwrap();
     let epoch = world.tech().tree_fields(tree).epochs()[0];
@@ -2447,7 +2515,7 @@ fn install_sight_spell(world: &mut World, player: u64, worker: u64, installed: b
         // A global sight spell permits both forms of the order.
         let fields =
             EeCalamityClassFields { mClassEnum: 25, mCost: 5, mLifeTime: 1000., mSightBonus: 3., ..Default::default() };
-        world.shared.environment.calamities.replace_classes(vec![Some(ClassSnapshot::read(1, &fields))]);
+        world.calamity_classes.replace_classes(vec![Some(ClassSnapshot::read(1, &fields))]);
     }
     world.units_mut().get_by_handle_mut(worker).unwrap().complex.mPower = 5;
 }
@@ -2492,7 +2560,7 @@ fn installed_cast_links_the_caster_and_only_a_known_target() {
     assert_eq!(target_holders[1], target_holders[0] + 1);
 }
 
-fn add_field(store: &WorldStore, player: u64, id: u32, [x, y]: [u16; 2], built: bool) -> u64 {
+fn add_field(store: &WorldStore, player: PlayerHandle, id: u32, [x, y]: [u16; 2], built: bool) -> u64 {
     use ee_sim::{
         ids::{ClassId, StatsHandle, TileNodeHandle, TilePos},
         units::{
@@ -2528,7 +2596,9 @@ fn add_field(store: &WorldStore, player: u64, id: u32, [x, y]: [u16; 2], built: 
         world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
         farm
     });
-    with_ref(&refs_of(store, player).unwrap(), |p| store.update(|sim_world| p.add_unit(store, farm, true, sim_world)));
+    with_ref(&refs_of(store, player.raw_u64()).unwrap(), |p| {
+        store.update(|sim_world| p.add_unit(store, farm, true, sim_world))
+    });
     store.update(|world| {
         let key = world.units().id_of_handle(farm).unwrap();
         world.units_mut().get_mut(key).unwrap().rts.mTileNode = TileNodeHandle::from_u64(key.to_raw());
@@ -2757,7 +2827,7 @@ fn installed_warship_hit_orders_a_retreat_and_respects_the_match_clock() {
         let defender = world.player_by_handle_mut(player).unwrap();
         defender.kind.mKind = EeUnitsPlayerKindTag::Computer;
         defender.saved.mEnemies[5] = 1;
-        let mut placement = EeCpPlacementObj::new(player);
+        let mut placement = EeCpPlacementObj::new(player.raw_u64());
         placement.town = [5, 4];
         defender.computer_mut().unwrap().objects.placement = Some(Arc::new(placement));
         let mut class = UnitClass::new();
@@ -2953,7 +3023,7 @@ fn check_wall_order(funded: bool) {
         assert_eq!(groups.running.len(), 1);
         let wall = world.groups().get(groups.running[0]).unwrap();
         assert_eq!(wall.units, [worker]);
-        assert_eq!(wall.player, player);
+        assert_eq!(wall.player, player.raw_u64());
         let mut pieces = world.units().iter().filter(|(_, unit)| unit.unit.mUnitClass == Some(ClassId::new(32)));
         if funded {
             let (key, piece) = pieces.next().expect("first wall foundation");
@@ -3015,14 +3085,14 @@ fn computer_epoch_payment_uses_installed_difficulty_until_the_lobby_is_published
             (epoch.to_raw(), research.to_raw())
         });
         let wood = || store.inspect(|world| world.player(slot).unwrap().saved.mResourceCaps[3]);
-        store.update(|sim_world| pay(store.as_ref(), player, epoch, 32, 1., sim_world));
+        store.update(|sim_world| pay(store.as_ref(), player.raw_u64(), epoch, 32, 1., sim_world));
         let after_epoch = if live { 40 } else { 50 };
         assert_eq!(wood(), after_epoch);
-        store.update(|sim_world| pay(store.as_ref(), player, research, 32, 0.5, sim_world));
+        store.update(|sim_world| pay(store.as_ref(), player.raw_u64(), research, 32, 0.5, sim_world));
         assert_eq!(wood(), after_epoch - 5);
         // A staged human with computer data still attached pays the ordinary price.
         store.update(|world| world.player_mut(slot).unwrap().kind.mKind = EeUnitsPlayerKindTag::Human);
-        store.update(|sim_world| pay(store.as_ref(), player, epoch, 32, 1., sim_world));
+        store.update(|sim_world| pay(store.as_ref(), player.raw_u64(), epoch, 32, 1., sim_world));
         assert_eq!(wood(), after_epoch - 15);
         store.update(|world| world.player_mut(slot).unwrap().kind.mKind = EeUnitsPlayerKindTag::Computer);
         retire(&store, player);
@@ -3055,7 +3125,7 @@ fn production_rechecks_cost_and_honors_the_live_controller_before_charging() {
         node
     });
     let allowed = |id, check| {
-        store.update(|sim_world| can_produce(store.as_ref(), player, (id, 32, 1), check, 3, None, sim_world))
+        store.update(|sim_world| can_produce(store.as_ref(), player.raw_u64(), (id, 32, 1), check, 3, None, sim_world))
     };
     // Computer players accept epochs even when the tree lacks the entry.
     assert!(allowed(14, true));
@@ -3289,7 +3359,7 @@ fn offline_match_restores_lua_cooldown_and_market_after_the_first_purchase() {
     assert!(offline::AiCheckpoint::decode(&bytes[..bytes.len() - 1]).is_err());
     let resumed = roster(Some(&seats));
     resumed.update(|world| world.install_legacy_physics(live.shared().clock.saved()));
-    resumed.shared().random.set_seed(live.shared().random.seed());
+    resumed.update(|world| world.restore_gameplay_seed(live.inspect(|world| world.gameplay_seed())));
     let saved = offline::AiCheckpoint::decode(&bytes).unwrap();
     let mut restored = Opponent::install(&resumed, Some(&saved)).unwrap();
     saved.restore(&resumed, None).unwrap();
@@ -3506,7 +3576,7 @@ fn loaded_selection_and_roster_repair_match_with_and_without_a_hud_notice() {
         let lists = player.lists.as_deref_mut().unwrap();
         lists[PlayerList::LoadedIds].push(9);
         lists[PlayerList::SiteIds].push(10);
-        let handle = world.name_player(&mut player);
+        let handle = PlayerHandle::from_u64(world.name_player(&mut player)).unwrap();
         let slot = PlayerId::new(1).unwrap();
         world.set_player(slot, player);
         world.initialize_player_groups(slot);
@@ -3515,8 +3585,9 @@ fn loaded_selection_and_roster_repair_match_with_and_without_a_hud_notice() {
         let saved = player.objects.mGroups[2].map_or(0, ee_sim::ids::GroupId::to_raw);
         world.groups_mut().get_raw_mut(active).unwrap().saved_group = 2;
         let store = WorldStore::new(world);
-        let mut roster = store.inspect(|w| ee_sim::units::player_body::RosterRepair::new(w, (0, 260), &[handle]));
-        let mut load = LoadedPlayerRepair::new(&store, handle, &mut roster);
+        let mut roster =
+            store.inspect(|w| ee_sim::units::player_body::RosterRepair::new(w, (0, 260), &[handle.raw_u64()]));
+        let mut load = LoadedPlayerRepair::new(&store, handle.raw_u64(), &mut roster);
         let mut blinks = 0;
         loop {
             let step = store.update(|world| load.advance(world));
@@ -3672,7 +3743,7 @@ fn scripted_move_crosses_restored_sub_sectors_with_identical_tick_history() {
             prepare_walker(world, handle);
             world.set_standalone_rate(10, 1.);
         });
-        store.shared().random.set_seed(37);
+        store.update(|world| world.restore_gameplay_seed(37));
     }
     let (mut a, mut b) = (ReplyReplay::default(), ReplyReplay::default());
     let mut visited = Vec::new();
@@ -3682,7 +3753,7 @@ fn scripted_move_crosses_restored_sub_sectors_with_identical_tick_history() {
         play(&resumed, tick, &mut b);
         let sample = observe(&live, actor, &first);
         assert_eq!(sample, observe(&resumed, copy, &second), "tick {tick}");
-        assert_eq!(live.shared().random.seed(), resumed.shared().random.seed());
+        assert_eq!(live.inspect(|world| world.gameplay_seed()), resumed.inspect(|world| world.gameplay_seed()));
         if visited.last() != Some(&sample.sub) {
             visited.push(sample.sub);
         }

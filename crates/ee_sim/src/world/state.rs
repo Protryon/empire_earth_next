@@ -16,7 +16,10 @@ use crate::ai::units_state::{UnitsState, UnitsStateId};
 use crate::arena::Arena;
 use crate::astar::objects::{Area, AreaTable, TownTable};
 use crate::geom::collision::CollisionStore;
-use crate::ids::{AreaId, AtcId, ClassId, DoppelgangerId, GhostId, GoalId, GroupId, PlayerId, SavedUnitId, UnitId};
+use crate::ids::{
+    AreaId, AtcId, ClassId, DoppelgangerId, GhostId, GoalId, GroupId, PlayerHandle, PlayerId, PlayerKey, SavedUnitId,
+    UnitId,
+};
 use crate::scenario::store::ScenarioStore;
 use crate::units::atc::EeUnitsAtc;
 use crate::units::obj_fields::{DoppelgangerObj, GhostObj};
@@ -38,11 +41,11 @@ pub struct World {
     pub(crate) live_influence: Option<crate::cp::influence::EeCpInfluence>,
     // ---- WP-A: Unit classes and stats (ClassId -> UnitClass) ----
     unit_classes: UnitClassTable,
-    /// Shared across all upgrades and game resets, like the database they protect.
-    pub(crate) upgrade_locks: std::sync::Arc<crate::units::upgrade_media::UpgradeLocks>,
     /// Whether the current selection message may update the local UI and play sounds.
     pub executing_local_selection: bool,
     pub(super) outputs: Vec<super::outputs::Output>,
+    /// What the game has still to draw on the minimap.
+    pub minimap: crate::app::minimap::Changes,
     #[cfg(not(test))]
     pub(super) queued_endpoints: Vec<super::effect_store::offline::QueuedEndpoints>,
     #[cfg(not(test))]
@@ -64,10 +67,14 @@ pub struct World {
     unplaced_players: Vec<Box<Player>>,
     /// Handles of the players staged in `EEGameState` during map generation or save loading,
     /// before `set_player` transfers ownership into `players`.
-    staging_players: [u64; PlayerId::MAX_SLOTS],
+    staging_players: [Option<PlayerHandle>; PlayerId::MAX_SLOTS],
     /// Kept by [`World::clear`], so no player or map gets the handle of an earlier one.
     player_keys: crate::ids::KeyIssuer<crate::ids::PlayerHandle>,
     map_keys: crate::ids::KeyIssuer<crate::ids::MapHandle>,
+    /// Its seed is the World's until a save, a start message or a checkpoint installs another.
+    pub(super) random: super::random::GameplayRandom,
+    /// The capture's open scopes. They span games with the recording.
+    pub(crate) capture_scopes: crate::app::capture::Scopes,
     /// Computer-player experiment timers and resource-claim state (moved from `cp::timers::STATE`).
     pub cp_timers: crate::cp::timers::State,
 
@@ -150,6 +157,12 @@ pub struct World {
     /// Test-run policy survives map clear until the driver begins its next game.
     pub defeat_guard: crate::units::player_rest::DefeatGuard,
     pub active_casts: crate::tech::calamity_record::ActiveCasts,
+    /// The loaded calamity classes. Clearing the world for another game keeps them.
+    pub calamity_classes: crate::tech::calamity_record::CalamityClasses,
+    /// Not part of a match: a cleared World keeps it.
+    pub editor: super::ui_posts::EditorInput,
+    /// Where the player looks from, for placing sounds. A cleared World keeps it too.
+    pub camera: super::camera_targets::CameraView,
     /// Installed contagions. A staged load has a separate manager until the world switches.
     pub contagions: crate::tech::contagion_store::EeContagionManager,
 
@@ -252,7 +265,6 @@ impl World {
     /// World retains the tables across match resets. Work already admitted
     /// can finish on its own snapshot. The UI needs only its display interval.
     pub fn install_data(&mut self, data: std::sync::Arc<ee_data::tables::SimulationData>) {
-        self.shared.ui.set_chat_time(super::ui_posts::chat_time(&data));
         self.data = data;
         self.reload_range = None;
     }
@@ -286,10 +298,10 @@ impl World {
         let ai_session =
             std::sync::Arc::new(crate::ai::Session::with_outputs(shared.recording.clone(), shared.log.clone()));
         Self {
-            unit_classes: UnitClassTable::with_effects(shared.graphic_effects.clone()),
-            upgrade_locks: Default::default(),
+            unit_classes: Default::default(),
             executing_local_selection: false,
             outputs: Vec::new(),
+            minimap: Default::default(),
             #[cfg(not(test))]
             queued_endpoints: Vec::new(),
             #[cfg(not(test))]
@@ -301,7 +313,7 @@ impl World {
             upgrade_keys: Default::default(),
             players: std::array::from_fn(|_| None),
             unplaced_players: Vec::new(),
-            staging_players: [0; PlayerId::MAX_SLOTS],
+            staging_players: [None; PlayerId::MAX_SLOTS],
             player_keys: Default::default(),
             map_keys: Default::default(),
             cp_timers: crate::cp::timers::State::new(),
@@ -316,6 +328,8 @@ impl World {
             area_templates: Default::default(),
             tech: crate::tech::store::TechStore::default(),
             doppelgangers: Arena::new(),
+            random: Default::default(),
+            capture_scopes: Default::default(),
             restorables: Default::default(),
             ghosts: Arena::new(),
             atcs: Arena::new(),
@@ -344,6 +358,9 @@ impl World {
             scenario: ScenarioStore::new(),
             defeat_guard: Default::default(),
             active_casts: Default::default(),
+            calamity_classes: Default::default(),
+            editor: Default::default(),
+            camera: Default::default(),
             contagions: Default::default(),
             tick_count: 0,
             active_lists: crate::app::active::ActiveLists::new(),
@@ -432,7 +449,7 @@ impl World {
                 self.unit_players.drop_player(player.as_handle());
             }
         }
-        self.staging_players = [0; PlayerId::MAX_SLOTS];
+        self.staging_players = [None; PlayerId::MAX_SLOTS];
         self.cp_timers = crate::cp::timers::State::new();
         self.ai_inbox = Default::default();
         self.ai_game_seed = 0;
@@ -490,8 +507,6 @@ impl World {
         // Persistent `EeGeModel`s outlive a single game; `CollisionStore` entries are freed individually
         // via `CollisionStore::remove` in `EeGeModel::destroy` rather than cleared here.
         self.unit_diagnostics = Default::default();
-        self.shared.recording.utilities.reset();
-        *self.shared.recording.unit_notes() = Default::default();
         self.logged_selections.clear();
         self.tick_count = 0;
         self.voting = Default::default();
@@ -570,10 +585,9 @@ impl World {
             return None;
         }
         let mut upgrade = self.upgrades.remove(handle)?;
-        // A callback may retain the removed upgrade. Release waiters now,
-        // since the loader can no longer find it to publish completion.
-        upgrade.pending_media = None;
-        upgrade.pending_buttons = None;
+        // The loader can no longer find it to finish.
+        upgrade.loading_media = false;
+        upgrade.loading_buttons = false;
         Some(upgrade)
     }
 
@@ -614,7 +628,7 @@ impl World {
         player.ai_session = Some(self.ai_session.clone());
         player.published_rts = self.published_rts.clone();
         self.name_player(&mut player);
-        self.staging_players[id.index()] = 0;
+        self.staging_players[id.index()] = None;
         self.players[id.index()].replace(player)
     }
 
@@ -638,10 +652,9 @@ impl World {
     // Installation can select a different slot from the one reserved during setup.
     fn remove_unplaced(&mut self, index: usize) -> Box<Player> {
         let player = self.unplaced_players.swap_remove(index);
-        let handle = player.as_handle();
         for staged in &mut self.staging_players {
-            if *staged == handle {
-                *staged = 0;
+            if *staged == player.key {
+                *staged = None;
             }
         }
         player
@@ -651,7 +664,7 @@ impl World {
     /// player in that slot. If `handle` is already in slot `id`, returns `None`.
     pub fn install_player_from_handle(&mut self, id: PlayerId, handle: u64) -> Option<Box<Player>> {
         if self.players[id.index()].as_deref().is_some_and(|p| p.as_handle() == handle) {
-            self.staging_players[id.index()] = 0;
+            self.staging_players[id.index()] = None;
             return None;
         }
         if let Some(pos) = self.unplaced_players.iter().position(|p| p.as_handle() == handle) {
@@ -661,47 +674,47 @@ impl World {
         None
     }
 
-    /// Shared access to a live [`Player`] by transitional handle (placed in `players` or `unplaced_players`).
-    pub fn player_by_handle(&self, handle: u64) -> Option<&Player> {
-        if handle == 0 {
-            return None;
-        }
+    /// Shared access to a live [`Player`] by its handle (placed in `players` or `unplaced_players`).
+    pub fn player_by_handle(&self, handle: impl PlayerKey) -> Option<&Player> {
+        let handle = handle.key()?;
         self.players
             .iter()
             .filter_map(|slot| slot.as_deref())
-            .find(|p| p.as_handle() == handle)
-            .or_else(|| self.unplaced_players.iter().map(|p| &**p).find(|p| p.as_handle() == handle))
+            .chain(self.unplaced_players.iter().map(|p| &**p))
+            .find(|p| p.key == Some(handle))
     }
 
-    /// Mutable access to a live [`Player`] by transitional handle (placed in `players` or `unplaced_players`).
-    pub fn player_by_handle_mut(&mut self, handle: u64) -> Option<&mut Player> {
-        if handle == 0 {
-            return None;
-        }
-        if let Some(pl) =
-            self.players.iter_mut().filter_map(|slot| slot.as_deref_mut()).find(|p| p.as_handle() == handle)
-        {
-            return Some(pl);
-        }
-        self.unplaced_players.iter_mut().map(|p| &mut **p).find(|p| p.as_handle() == handle)
+    /// Mutable access to a live [`Player`] by its handle (placed in `players` or `unplaced_players`).
+    pub fn player_by_handle_mut(&mut self, handle: impl PlayerKey) -> Option<&mut Player> {
+        let handle = handle.key()?;
+        self.players
+            .iter_mut()
+            .filter_map(|slot| slot.as_deref_mut())
+            .chain(self.unplaced_players.iter_mut().map(|p| &mut **p))
+            .find(|p| p.key == Some(handle))
     }
 
     /// Records the handle of a player staged in `EEGameState` before ownership moves to [`World`].
-    pub fn stage_player(&mut self, id: PlayerId, addr: usize) {
+    pub fn stage_player(&mut self, id: PlayerId, player: impl PlayerKey) {
         if self.players[id.index()].is_none() {
-            self.staging_players[id.index()] = addr as u64;
+            self.staging_players[id.index()] = player.key();
         }
     }
 
     /// Returns the transitional `u64` handle for player slot `id` (`0` if neither owned nor staged).
     pub fn player_handle(&self, id: PlayerId) -> u64 {
+        PlayerHandle::opt_u64(self.player_key(id))
+    }
+
+    /// The handle of the player in slot `id`, or of the one staged for it.
+    pub fn player_key(&self, id: PlayerId) -> Option<PlayerHandle> {
         let idx = id.index();
-        self.players[idx].as_deref().map_or(self.staging_players[idx], Player::as_handle)
+        self.players[idx].as_deref().map_or(self.staging_players[idx], |p| p.key)
     }
 
     /// Removes and returns the [`Player`] in slot `id`, if present.
     pub fn take_player(&mut self, id: PlayerId) -> Option<Box<Player>> {
-        self.staging_players[id.index()] = 0;
+        self.staging_players[id.index()] = None;
         self.players[id.index()].take()
     }
 
@@ -709,7 +722,7 @@ impl World {
     pub fn take_player_by_addr(&mut self, addr: usize) -> Option<Box<Player>> {
         for (i, slot) in self.players.iter_mut().enumerate() {
             if slot.as_deref().is_some_and(|p| p.as_handle() == addr as u64) {
-                self.staging_players[i] = 0;
+                self.staging_players[i] = None;
                 return slot.take();
             }
         }
@@ -720,20 +733,11 @@ impl World {
     }
 
     /// Returns the [`PlayerId`] of the stored or staged player whose handle is `addr`, if any.
-    pub fn player_id_of_addr(&self, addr: usize) -> Option<PlayerId> {
-        for (i, slot) in self.players.iter().enumerate() {
-            if slot.as_deref().is_some_and(|p| p.as_handle() == addr as u64) {
-                return PlayerId::from_index(i);
-            }
-        }
-        if addr != 0 {
-            for (i, &staged) in self.staging_players.iter().enumerate() {
-                if staged == addr as u64 {
-                    return PlayerId::from_index(i);
-                }
-            }
-        }
-        None
+    pub fn player_id_of_addr(&self, addr: impl PlayerKey) -> Option<PlayerId> {
+        let handle = addr.key()?;
+        let placed = self.players.iter().position(|slot| slot.as_deref().is_some_and(|p| p.key == Some(handle)));
+        let slot = placed.or_else(|| self.staging_players.iter().position(|&staged| staged == Some(handle)));
+        PlayerId::from_index(slot?)
     }
 
     /// Iterates over all occupied `(PlayerId, &Player)` slots in slot order (`0..17`).
@@ -867,7 +871,7 @@ impl World {
             previous.standalone_influence = None;
         }
         map.standalone_influence = None;
-        map.sight_display = Some(crate::app::minimap::SightDisplay::new(self));
+        map.recording = Some(self.shared.recording.clone());
         let handle = self.name_map(&mut map);
         self.maps.push(map);
         handle

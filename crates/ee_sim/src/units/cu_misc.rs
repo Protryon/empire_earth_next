@@ -29,7 +29,7 @@ pub(super) fn water_or_space(terrain: i32) -> bool {
 const MOVEMENT_SEA_OR_SPACE: i64 = 4 | 8;
 const CATEGORY_LAND_CITIZEN: i64 = 6;
 const CATEGORY_GATE: i64 = 0x19;
-const UNIT_TYPE_MARKET_CP: i64 = 0x321;
+const UNIT_TYPE_MARKET_CP: i64 = ee_data::known::unit::B_MARKET_CP as i64;
 
 /// A refresh can change the selected view or the rest of the roster. Keep
 /// only the player's handle and the next slot across that callback.
@@ -153,8 +153,7 @@ impl CleanupEnd {
             Self::Cargo { carrier, method } => {
                 method.apply(step.world, carrier, unit);
                 if matches!(method, super::cu_cargo::Stow::Load { .. }) {
-                    return super::player_units::selected_panel_in(step.world, carrier, unit)
-                        .map(|ui| ui.icon_refresh());
+                    return super::player_units::selected_panel_in(step.world, carrier, unit);
                 }
             }
         }
@@ -380,7 +379,7 @@ impl UnitTransition for CleanupOperation {
             CleanupCall::Commit => {}
             CleanupCall::Done(panel) => {
                 if let Some(panel) = panel {
-                    panel.deliver();
+                    panel.deliver(sim_world);
                 }
                 return Some(true);
             }
@@ -1051,7 +1050,7 @@ where
             #[cfg(not(test))]
             ClaimCall::Search(search, wait) => {
                 // Finish both captures before the draw, even on an empty list.
-                let (old, units) = search.record();
+                let (old, units) = search.record(sim_world);
                 let Some(sample) = wait.finish(owner, sim_world) else { return Some(Ok(None)) };
                 self.stage = ClaimStage::Detach(Some(WaitingSearch { old, units, sample }));
             }

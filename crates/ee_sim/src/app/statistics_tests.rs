@@ -169,9 +169,9 @@ fn the_epochs_score_by_time() {
 fn owned_scoring_tracks_top_ups_and_respects_recording_gates() {
     let mut w = world();
     w.players.truncate(3);
-    let random = ee_base::random::RandomStream::default();
-    let mut scoring = Scoring { slots: vec![ScoreData::default(); 3], time: 57, flags: 0, random: &random };
-    scoring.random.set_seed(27);
+    let mut arena = crate::World::new();
+    arena.restore_gameplay_seed(27);
+    let mut scoring = Scoring { slots: vec![ScoreData::default(); 3], time: 57, flags: 0, world: &mut arena };
     scoring.set(1, 7, 1000);
     scoring.set_cap(1, 2, 300);
     scoring.set(2, 7, 100);
@@ -183,17 +183,15 @@ fn owned_scoring_tracks_top_ups_and_respects_recording_gates() {
     scoring.flags = crate::units::player_stats::EE_UNITS_STATS_LOADING;
     scoring.set(2, 7, 2500);
     assert_eq!(scoring.last(2, 7), 557);
-    assert_eq!(scoring.random.seed(), 1_565_832_209);
+    assert_eq!(scoring.world.gameplay_seed(), 1_565_832_209);
 }
 
 #[test]
 fn session_scoring_preserves_draw_order_and_confines_computer_time_to_the_archive() {
     use crate::units::player_kind::EeUnitsPlayerKindTag::{Computer, Human};
-    use crate::world::game_hooks::TestOwner;
     use std::sync::{Arc, Mutex};
     let mut arena = crate::World::new();
-    let random = arena.shared.random.clone();
-    random.set_seed(27);
+    arena.restore_gameplay_seed(27);
     arena.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
         mGameTime: 10_000,
         ..arena.shared.clock.saved()
@@ -216,7 +214,6 @@ fn session_scoring_preserves_draw_order_and_confines_computer_time_to_the_archiv
         }
         arena.register_unplaced_player(player)
     });
-    let owner = Arc::new(TestOwner(Mutex::new(arena)));
     let settings = ScoreSettings {
         current: 1,
         is_scenario: false,
@@ -224,22 +221,19 @@ fn session_scoring_preserves_draw_order_and_confines_computer_time_to_the_archiv
         default_name: Some(b"Computer"),
         recording: Default::default(),
     };
-    let sheet = ScoreSheet::capture(&owner.0.lock().unwrap(), &players, settings, &random);
+    let sheet = ScoreSheet::capture(&arena, &players, settings);
     assert_eq!(sheet.end_time(), 10_000);
-    let probe = owner.clone();
     let draws = Arc::new(Mutex::new(Vec::new()));
     let trace = draws.clone();
-    random.set_trace(Some(Arc::new(move |_, seed| {
-        let world = probe.0.try_lock().expect("draw with live player borrow");
+    arena.observe_draws(move |seed, world| {
         assert_eq!(world.player_by_handle(players[2]).unwrap().stats_store.last(7), 100);
         trace.lock().unwrap().push(seed);
-    })));
-    let scores = sheet.calculate();
-    random.set_trace(None);
+    });
+    let scores = sheet.calculate(&mut arena);
+    arena.ignore_draws();
     let mut reference = ee_base::random::URandom::new(27);
     let expected: Vec<_> = (0..22).map(|_| reference.next_in_series()).collect();
     assert_eq!(*draws.lock().unwrap(), expected);
-    let mut arena = owner.0.lock().unwrap();
     let history =
         scores.publish(&mut arena, &players, ArchiveSettings { teams: [3; 16], recording: Default::default() });
     let human = &history.records[history.current_index.unwrap()];
@@ -256,13 +250,13 @@ fn session_scoring_preserves_draw_order_and_confines_computer_time_to_the_archiv
     assert_eq!(live.stats_store.last(7), 557);
     assert_eq!(live.saved.mResourceCaps[2], 284);
     assert_eq!(ai.tail.resources[2], 284);
-    assert_eq!(random.seed(), reference.seed);
+    assert_eq!(arena.gameplay_seed(), reference.seed);
 }
 
 #[test]
 #[should_panic(expected = "score session changed")]
 fn scoring_cannot_publish_to_a_replacement_session() {
-    let original = crate::World::new();
+    let mut original = crate::World::new();
     let settings = ScoreSettings {
         current: 0,
         is_scenario: false,
@@ -270,8 +264,8 @@ fn scoring_cannot_publish_to_a_replacement_session() {
         default_name: None,
         recording: Default::default(),
     };
-    let sheet = ScoreSheet::capture(&original, &[], settings, &original.shared.random);
-    let scores = sheet.calculate();
+    let sheet = ScoreSheet::capture(&original, &[], settings);
+    let scores = sheet.calculate(&mut original);
     let mut other = crate::World::new();
     scores.publish(&mut other, &[], ArchiveSettings { teams: [0; 16], recording: Default::default() });
 }

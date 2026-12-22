@@ -6,8 +6,8 @@ use super::{audio::Cue, cu_records::RecordQuery, rec};
 use crate::world::game_hooks::GameWorld;
 
 pub(super) use super::goal_split::RESOURCE_ANY;
-const UNIT_TYPE_WALL_SPACE: i64 = 0x2fe;
-const TECH_WALL_SPACE: i32 = 15013;
+const UNIT_TYPE_WALL_SPACE: i64 = ee_data::known::unit::B_WALL_SPACE as i64;
+const TECH_WALL_SPACE: i32 = ee_data::known::tech::B_WALL_SPACE;
 const SOUND_WONDER_CLOCK: i64 = 0x3be;
 
 pub(super) fn play_unit_sound(world: &mut crate::World, unit: u64, id: i64) {
@@ -127,7 +127,7 @@ impl FoundationEffect {
         match self {
             Self::Wonder(target) => Some(Foundation::AfterWonder(target)),
             Self::Selected(unit, ui) => {
-                ui.deliver();
+                ui.deliver(sim_world);
                 Some(Foundation::AfterSelection(unit))
             }
             Self::Load { unit, child } => {
@@ -158,11 +158,11 @@ fn load_media(owner: &dyn GameWorld, unit: u64, child: bool, sim_world: &mut cra
         owner,
         |t| {
             let sight = if child { super::sight_host::PreparedSight::complex(t.world, unit, None) } else { None };
-            (super::tech_cases::UnitPreload::class(t.world, unit, false), sight)
+            (crate::world::preload::PreloadPost::class(t.world, unit, false), sight)
         },
         sim_world,
     );
-    unload.post();
+    unload.post(sim_world);
     if let Some((prepared, point)) = sight {
         prepared.run(owner, point, true, sim_world);
     }

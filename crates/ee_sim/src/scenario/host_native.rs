@@ -16,7 +16,7 @@ pub(crate) fn read(
     use crate::scenario::host::*;
 
     match op {
-        ScenarioRead::Random(a, b) => scene.draw(a, b) as i64,
+        ScenarioRead::Random(a, b) => scene.draw(a, b, sim_world) as i64,
         ScenarioRead::PopulationLimit(slot) => {
             i64::from(scene.edit(|edit| edit.population_limit(slot, scene.inputs.population), sim_world))
         }
@@ -25,7 +25,7 @@ pub(crate) fn read(
         }
         ScenarioRead::CaptureSeed => {
             if scene.capturing() {
-                scene.seed() as i64
+                scene.seed(sim_world) as i64
             } else {
                 -1
             }
@@ -49,8 +49,8 @@ impl ChangeHost for LiveChange<'_> {
     fn advance(&mut self, phase: ChangePhase, sim_world: &mut crate::World) -> Option<FollowUp> {
         self.scene.edit_unit(self.unit, phase, sim_world)
     }
-    fn random(&mut self, low: i32, high: i32) -> i32 {
-        self.scene.draw(low, high)
+    fn random(&mut self, low: i32, high: i32, sim_world: &mut crate::World) -> i32 {
+        self.scene.draw(low, high, sim_world)
     }
     fn hit_points(&mut self, hp: i32, sim_world: &mut crate::World) {
         crate::units::eu_body::game::set_hit_points_in(self.scene.owner(), self.unit, i64::from(hp), sim_world);

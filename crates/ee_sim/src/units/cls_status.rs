@@ -26,7 +26,7 @@ mod k {
     pub const STEP_POWER: u32 = 4;
     pub const STEP_CAMOUFLAGE: u32 = 7;
     pub const STEP_CLOAK_FADE: u32 = 8;
-    pub const T_CAPITOL: u64 = 0x29;
+    pub const T_CAPITOL: u64 = ee_data::known::unit::B_CAPITOL as u64;
 }
 pub(super) use k::STEP_CLOAK_FADE;
 use k::*;
@@ -82,6 +82,14 @@ pub struct StatusFields {
     regen_timer: i32,
 }
 
+impl StatusFields {
+    /// Neither camouflage timer runs and the unit cannot cloak: [`Camouflage`] would end without an event, a note
+    /// or a fade.
+    pub(super) fn no_camouflage(&self) -> bool {
+        self.timer & 0x7fff_ffff == 0 && self.second == 0 && !self.cloakable
+    }
+}
+
 impl From<&EeUnitsComplexUnitFields> for StatusFields {
     fn from(cx: &EeUnitsComplexUnitFields) -> Self {
         Self {
@@ -100,7 +108,7 @@ impl From<&EeUnitsComplexUnitFields> for StatusFields {
 
 /// Read together before consulting the clock or applying any events.
 pub struct CamouflageStart {
-    pub capture: Option<std::sync::Arc<crate::app::capture::Recording>>,
+    pub capture: bool,
     pub id: u32,
     pub unit_type: u64,
     pub timer: u32,
@@ -117,13 +125,11 @@ pub(super) trait StatusHost {
     fn apply_events(&mut self, events: &[CamouflageEvent]);
     fn cloak_source(&self) -> Option<CloakSource>;
     fn camouflage_start(&mut self) -> CamouflageStart;
-    fn fade(&mut self, capitol: bool, capture: Option<(&crate::app::capture::Recording, u32)>);
+    fn fade(&mut self, capitol: bool, capture: Option<u32>);
     fn cloaked_enemy(&self) -> bool;
     fn mini_map_move(&mut self, show: bool) -> Option<Self::Output>;
     fn set_cloaked_chain(&mut self, on: bool);
-    fn note(&mut self, recording: &crate::app::capture::Recording, kind: u32, id: u32, words: &[u32]) {
-        recording.unit_notes().step(kind, id, words);
-    }
+    fn note(&mut self, kind: u32, id: u32, words: &[u32]);
     fn cloak_radius(&self, class: Option<UnitClassHandle>) -> i64;
     fn area_radius(&self, pass: &mut ModifierPass) -> ControlFlow<Self::Output, Option<i64>>;
     fn camouflage_range(&self) -> Option<(f32, f32)>;
@@ -146,7 +152,7 @@ impl Words {
 
 pub(super) struct Fade {
     capitol: bool,
-    capture: Option<std::sync::Arc<crate::app::capture::Recording>>,
+    capture: bool,
     id: u32,
 }
 
@@ -203,12 +209,10 @@ impl Camouflage {
                         h.apply_events(&events[next..]);
                     }
                     let status = h.status();
-                    if let Some(recording) =
-                        start.capture.as_deref().filter(|_| (start.timer & 0x7fff_ffff) > 0 || start.second > 0)
-                    {
+                    if start.capture && ((start.timer & 0x7fff_ffff) > 0 || start.second > 0) {
                         note.add(status.timer);
                         note.add(status.second);
-                        h.note(recording, STEP_CAMOUFLAGE, start.id, &note.0);
+                        h.note(STEP_CAMOUFLAGE, start.id, &note.0);
                     }
                     if !status.cloakable {
                         return None;
@@ -230,7 +234,7 @@ impl Camouflage {
                     Self::Fade(fade)
                 }
                 Self::Fade(fade) => {
-                    h.fade(fade.capitol, fade.capture.as_deref().map(|r| (r, fade.id)));
+                    h.fade(fade.capitol, fade.capture.then_some(fade.id));
                     return None;
                 }
             }
@@ -345,7 +349,7 @@ impl UnitStep<'_> {
                     words[12] = u.complex.mPowerRegenTimer as u32;
                 }
             }
-            world.shared.recording.unit_notes().step(STEP_POWER, id, &words);
+            world.unit_notes().step(STEP_POWER, id, &words);
         }
     }
 }
@@ -591,7 +595,7 @@ mod tests {
         }
         fn camouflage_start(&mut self) -> CamouflageStart {
             CamouflageStart {
-                capture: Some(Default::default()),
+                capture: true,
                 id: self.rts.mUnitID,
                 unit_type: self.class.mUnitType as u64,
                 timer: self.cx.mCamouflageTimer,
@@ -601,12 +605,12 @@ mod tests {
                 events: self.events.clone(),
             }
         }
-        fn fade(&mut self, capitol: bool, capture: Option<(&crate::app::capture::Recording, u32)>) {
+        fn fade(&mut self, capitol: bool, capture: Option<u32>) {
             let status = self.status();
             let visible = capitol && self.stats.mPower > 0 && !self.cloaked_enemy();
             let (opacity, words) = fade_opacity(status, visible, TEST_CLOCK);
-            if let Some((recording, id)) = capture {
-                self.note(recording, STEP_CLOAK_FADE, id, &words);
+            if let Some(id) = capture {
+                self.note(STEP_CLOAK_FADE, id, &words);
             }
             self.log.push(format!("opacity {opacity}"));
         }
@@ -630,7 +634,7 @@ mod tests {
             }
             None
         }
-        fn note(&mut self, _: &crate::app::capture::Recording, kind: u32, _id: u32, words: &[u32]) {
+        fn note(&mut self, kind: u32, _id: u32, words: &[u32]) {
             self.notes.push((kind, words.to_vec()));
         }
     }
@@ -727,7 +731,7 @@ mod tests {
         m.class.mCloakRadius = 3;
         m.graphic_pending = true;
         let detection = Detection::begin(&mut m, None).unwrap();
-        let fade = Fade { capitol: false, capture: Some(Default::default()), id: 5 };
+        let fade = Fade { capitol: false, capture: true, id: 5 };
         let (next, _) = Camouflage::Detect(fade, detection).advance(&mut m, None).unwrap();
         assert_eq!(m.log, ["cloaked true"]);
         m.class.mCloakRadius = 20;
@@ -784,7 +788,7 @@ mod tests {
         assert_eq!(unit.complex.mPower, 6);
         assert_eq!(unit.complex.mPowerRegenTimer, 5000);
         expected.step(STEP_POWER, 13, &[2, 10, 0, 1, 1, 4, 100, 125, 5000, 1, 1, 6, 5000]);
-        assert_eq!(world.shared.recording.unit_notes().commit(2), expected.commit(2));
+        assert_eq!(world.unit_notes().commit(2), expected.commit(2));
     }
 
     #[test]
@@ -857,7 +861,7 @@ mod tests {
         victim.unit.mUnitClass = Some(id);
         victim.unit.mComplexUnit = Some(complex);
         let (victim, _) = world.units_mut().insert(victim, false);
-        world.shared.random.set_seed(1);
+        world.restore_gameplay_seed(1);
         (world, complex, victim)
     }
 
@@ -921,7 +925,7 @@ mod tests {
                         // No visual step and no signal from the renderer.
                         None
                     };
-                    owner.inspect(|w| assert_eq!(w.shared.random.seed(), 1));
+                    owner.inspect(|w| assert_eq!(w.gameplay_seed(), 1));
                     owner.update(|sim_world| update.finish_step(owner, finished, sim_world));
                     if !is_beam && index == 3 {
                         assert_eq!(update.advance(&mut store), Some(EffectAction::Release(11)));
@@ -931,7 +935,7 @@ mod tests {
                     owner.inspect(|w| {
                         let roll = w.units().get(complex).unwrap().complex.mRoll;
                         let expected = if index == 3 { (1_210_316_419, 0.2) } else { (1, 0.1) };
-                        assert_eq!((w.shared.random.seed(), roll), expected);
+                        assert_eq!((w.gameplay_seed(), roll), expected);
                     });
                 }
             }
@@ -986,7 +990,7 @@ mod tests {
                 owner.inspect(|w| {
                     let roll = w.units().get(complex).unwrap().complex.mRoll;
                     let expected = if rebind { (1_210_316_419, 0.2) } else { (1, 0.1) };
-                    assert_eq!((w.shared.random.seed(), roll), expected);
+                    assert_eq!((w.gameplay_seed(), roll), expected);
                 });
             }
         }
@@ -1000,7 +1004,7 @@ mod tests {
         let id = crate::ids::ClassId::new(2);
         owner.update(|sim_world| notify_damage(owner, victim, sim_world));
         owner.update(|world| {
-            assert_eq!(world.shared.random.seed(), 1_210_316_419);
+            assert_eq!(world.gameplay_seed(), 1_210_316_419);
             let unit = world.units_mut().get_mut(complex).unwrap();
             assert_eq!(unit.complex.mRoll, 0.2);
             unit.complex.mRoll = 0.0;
@@ -1014,30 +1018,25 @@ mod tests {
         owner.update(|sim_world| notify_damage(owner, victim, sim_world));
         owner.inspect(|world| {
             assert_eq!(world.units().get(complex).unwrap().complex.mRoll, 0.0);
-            assert_eq!(world.shared.random.seed(), 1_210_316_419);
+            assert_eq!(world.gameplay_seed(), 1_210_316_419);
         });
     }
 
     #[test]
     fn recoil_observer_can_replace_the_seed_between_direction_and_magnitude() {
         use crate::world::game_hooks::WorldStore;
-        use std::sync::Arc;
-        let (world, complex, victim) = moving_space_unit();
+        let (mut world, complex, victim) = moving_space_unit();
+        world.observe_draws(|_, world| {
+            world.ignore_draws();
+            world.restore_gameplay_seed(37);
+        });
         let owner = &WorldStore::new(world);
-        let session = owner.shared();
-        let random = Arc::downgrade(&session.random);
-        let before = random.strong_count();
-        session.random.set_trace(Some(Arc::new(move |stream, _| {
-            assert_eq!(random.strong_count(), before);
-            stream.set_trace(None);
-            stream.set_seed(37);
-        })));
         owner.update(|w| w.units_mut().get_mut(complex).unwrap().complex.mRoll = 0.);
         owner.update(|sim_world| notify_damage(owner, victim, sim_world));
         let mut expected = ee_base::random::LcgRandom { seed: 37, ..Default::default() };
         let delta = expected.generate() * (DamageRoll::MAX - DamageRoll::MIN) + DamageRoll::MIN;
         owner.inspect(|w| {
-            assert_eq!(w.shared.random.seed(), expected.seed);
+            assert_eq!(w.gameplay_seed(), expected.seed);
             assert_eq!(w.units().get(complex).unwrap().complex.mRoll, delta);
         });
     }
@@ -1047,30 +1046,25 @@ mod tests {
         use crate::world::game_hooks::WorldStore;
         use std::sync::Arc;
         for replace_at in [1, 2] {
-            let (world, complex, victim) = moving_space_unit();
-            let store = Arc::new(WorldStore::new(world));
-            let session = store.shared();
+            let (mut world, complex, victim) = moving_space_unit();
             let mut expected = ee_base::random::LcgRandom::default();
             for _ in 0..replace_at {
                 expected.next_in_series();
             }
 
-            session.random.set_trace_in(move |stream, seed, world: &mut crate::World| {
+            world.observe_draws(move |seed, world| {
                 if seed == expected.seed {
-                    stream.set_trace(None);
+                    world.ignore_draws();
                     let (replacement, key, _) = moving_space_unit();
                     assert_eq!(key, complex);
-                    {
-                        let world = &mut *world;
-                        *world = replacement
-                    };
+                    *world = replacement;
                 }
             });
+            let store = Arc::new(WorldStore::new(world));
             (store.as_ref() as &dyn crate::world::game_hooks::GameWorld)
                 .update(|sim_world| notify_damage(store.as_ref(), victim, sim_world));
-            assert_eq!(session.random.seed(), expected.seed);
             store.inspect(|world| {
-                assert_eq!(world.shared.random.seed(), 1);
+                assert_eq!(world.gameplay_seed(), 1);
                 assert_eq!(world.units().get(complex).unwrap().complex.mRoll, 0.1);
             });
         }
@@ -1080,19 +1074,18 @@ mod tests {
     fn tracer_adds_to_the_live_roll_after_the_random_observer_returns() {
         use crate::world::game_hooks::{GameWorld, TestOwner};
         use std::sync::{Arc, Mutex};
-        let (world, complex, victim) = moving_space_unit();
-        let random = world.shared.random.clone();
-        let owner = Arc::new(TestOwner(Mutex::new(world)));
-        random.set_trace_in(move |stream, _, _sim_world: &mut crate::World| {
-            stream.set_trace(None);
-            _sim_world.units_mut().get_mut(complex).unwrap().complex.mRoll = -0.2;
+        let (mut world, complex, victim) = moving_space_unit();
+        world.observe_draws(move |_, world| {
+            world.ignore_draws();
+            world.units_mut().get_mut(complex).unwrap().complex.mRoll = -0.2;
         });
+        let owner = Arc::new(TestOwner(Mutex::new(world)));
         let owner: &dyn GameWorld = owner.as_ref();
         owner.update(|sim_world| notify_damage(owner, victim, sim_world));
         owner.inspect(|w| {
             let roll = w.units().get(complex).unwrap().complex.mRoll;
             assert!(roll > -0.2 && roll <= 0.);
-            assert_eq!(w.shared.random.seed(), 1_210_316_419);
+            assert_eq!(w.gameplay_seed(), 1_210_316_419);
         });
     }
 
@@ -1100,25 +1093,21 @@ mod tests {
     fn a_trace_can_reuse_the_address_without_rocking_the_replacement() {
         use crate::world::game_hooks::{GameWorld, TestOwner};
         use std::sync::{Arc, Mutex};
-        let (world, complex, victim) = moving_space_unit();
-        let random = world.shared.random.clone();
+        let (mut world, complex, victim) = moving_space_unit();
         let handle = world.units().handle_of(complex).unwrap();
-        let owner = Arc::new(TestOwner(Mutex::new(world)));
-        random.set_trace_in(move |stream, _, _sim_world: &mut crate::World| {
-            stream.set_trace(None);
-            {
-                let world = &mut *_sim_world;
-                let unit = world.units_mut().remove(complex).unwrap().unit;
-                let (new_key, new_handle) = world.units_mut().insert(unit, false);
-                assert_ne!(new_key, complex);
-                assert_eq!(new_handle, handle);
-            }
+        world.observe_draws(move |_, world| {
+            world.ignore_draws();
+            let unit = world.units_mut().remove(complex).unwrap().unit;
+            let (new_key, new_handle) = world.units_mut().insert(unit, false);
+            assert_ne!(new_key, complex);
+            assert_eq!(new_handle, handle);
         });
+        let owner = Arc::new(TestOwner(Mutex::new(world)));
         let owner: &dyn GameWorld = owner.as_ref();
         owner.update(|sim_world| notify_damage(owner, victim, sim_world));
         owner.inspect(|world| {
             assert_eq!(world.units().get_by_handle(handle).unwrap().complex.mRoll, 0.1);
-            assert_eq!(world.shared.random.seed(), 1_210_316_419);
+            assert_eq!(world.gameplay_seed(), 1_210_316_419);
         });
     }
 }

@@ -114,7 +114,7 @@ impl<'a> Cast<'a> {
             player_index,
             player_id: owner.map_or(0, |p| p.raw_id() as usize),
             sees_all: owner.is_some_and(|p| p.rts.mSeesAll),
-            radio_man: unit.is_some_and(|u| unit_type(w, u) == 0x2ef),
+            radio_man: unit.is_some_and(|u| unit_type(w, u) as i32 == ee_data::known::unit::INF10_RADIO_MAN),
             hit_points: unit.map_or(0, |u| u.unit.mHitPoints),
             power: unit
                 .and_then(|u| u.unit.mComplexUnit)
@@ -206,8 +206,11 @@ impl CastQueries for Cast<'_> {
                 out.value = out.id as i32;
             }
             Op::NearStorm => {
-                out.ok = rec::unit_in(self.world, self.near[c.index as usize])
-                    .is_some_and(|u| u.unit.mHitPoints > 0 && matches!(unit_type(self.world, u), 0xb6 | 0x294));
+                out.ok = rec::unit_in(self.world, self.near[c.index as usize]).is_some_and(|u| {
+                    u.unit.mHitPoints > 0
+                        && [ee_data::known::unit::HURRICANE, ee_data::known::unit::ANTI_MATTER_STORM]
+                            .contains(&(unit_type(self.world, u) as i32))
+                });
             }
             Op::TileSize => out.value = self.tile_size,
             Op::EdgeTile => {
@@ -235,7 +238,7 @@ impl CastQueries for Cast<'_> {
 impl<'a> Cast<'a> {
     /// Both the class and all subsequent queries belong to this world.
     pub fn prepare(world: &'a World, [handle, caster, target]: [u64; 3]) -> Option<Self> {
-        let class = world.shared.environment.calamities.class(ClassKey::Handle(handle))?;
+        let class = world.calamity_classes.class(ClassKey::Handle(handle))?;
         Some(Self::read(world, class, caster, target, true))
     }
 
@@ -364,7 +367,9 @@ fn probes(
 
 /// The five-minute CCAS sweep follows the published roster, which can
 /// differ from the installed slots during loading.
-pub fn capture_sweep(world: &World, db: &super::calamity_record::Calamities) {
+pub fn capture_sweep(world: &World) {
+    let db = &world.calamity_classes;
+    let recording = &world.shared.environment.calamities.recording;
     if !db.loaded() {
         return;
     }
@@ -379,7 +384,7 @@ pub fn capture_sweep(world: &World, db: &super::calamity_record::Calamities) {
         let global = cc::target_kind(class.kind) == cc::EE_CALAMITY_TARGET_GLOBAL;
         for (player, other) in players.iter().zip(players.iter().cycle().skip(1)) {
             if let (Some(own), Some(other)) = (player, other) {
-                probes(size, *own, *other, global, |probe| probe.run(world, &class, &db.recording));
+                probes(size, *own, *other, global, |probe| probe.run(world, &class, recording));
             }
         }
     }
@@ -402,11 +407,7 @@ impl CastSweep {
         Self { rows: (first..64).step_by(8), count: None, class: 0, kind: cc::EE_CALAMITY_TARGET_NONE, slots: 0..0 }
     }
 
-    fn next(
-        &mut self,
-        world: &World,
-        db: &super::calamity_record::Calamities,
-    ) -> Option<super::calamity_record::CastOrder> {
+    fn next(&mut self, world: &World) -> Option<super::calamity_record::CastOrder> {
         use super::calamity_record::{CastOrder, CastTarget};
         let view = WorldView::from_world(world)?;
         let n = *self.count.get_or_insert_with(|| view.num_players() as usize);
@@ -426,7 +427,9 @@ impl CastSweep {
                 return Some(CastOrder { class: self.class, caster: caster.rts.mUnitID, player: player.id(), target });
             }
             let row = self.rows.next()?;
-            let Some(class) = db.class(ClassKey::Index(row)).filter(|c| c.handle != 0) else { continue };
+            let Some(class) = world.calamity_classes.class(ClassKey::Index(row)).filter(|c| c.handle != 0) else {
+                continue;
+            };
             self.class = row;
             self.kind = cc::target_kind(class.kind);
             self.slots = 2..n;
@@ -435,12 +438,8 @@ impl CastSweep {
 
     /// Return None only when the sweep is exhausted. Finish each admission
     /// outside this borrow since rejected orders can also emit capture records.
-    pub fn advance(
-        &mut self,
-        world: &mut World,
-        db: &super::calamity_record::Calamities,
-    ) -> Option<super::calamity_record::CastAdmission> {
-        let order = self.next(world, db)?;
+    pub fn advance(&mut self, world: &mut World) -> Option<super::calamity_record::CastAdmission> {
+        let order = self.next(world)?;
         Some(order.issue(world))
     }
 }
@@ -473,11 +472,11 @@ mod tests {
     #[test]
     fn sweep_writes_direct_then_sweep_with_the_same_signed_tile_and_missing_ids() {
         use crate::app::capture::{record_bytes, tests::recorded_on};
-        let world = World::new();
+        let mut world = World::new();
         let fields = cc::EeCalamityClassFields { mClassEnum: kind::CLOAKING, ..Default::default() };
         let class = ClassSnapshot::read(8, &fields);
         let db = &world.shared.environment.calamities;
-        db.replace_classes(vec![Some(class)]);
+        world.calamity_classes.replace_classes(vec![Some(class)]);
         let bytes = recorded_on("CCAS", world.shared.recording.clone(), |_| {
             Probe { tile: [4, -2], units: [0, 0], check: true }.run(&world, &class, &db.recording);
         });
@@ -528,24 +527,24 @@ mod tests {
         let class = ClassSnapshot::read(8, &fields);
         let env = world.shared.environment.clone();
         let db = &env.calamities;
-        db.replace_classes(vec![None, Some(class)]);
-        assert!(CastSweep::new(0).next(&world, db).is_none());
+        world.calamity_classes.replace_classes(vec![None, Some(class)]);
+        assert!(CastSweep::new(0).next(&world).is_none());
         let mut sweep = CastSweep::new(9);
-        let first_order = sweep.next(&world, db).unwrap();
+        let first_order = sweep.next(&world).unwrap();
         assert_eq!((first_order.caster, first_order.player, first_order.class), (42, 2, 1));
         world.units_mut().get_mut(second).unwrap().rts.mUnitID = 55;
-        assert_eq!(sweep.next(&world, db).unwrap().caster, 55);
-        assert!(sweep.next(&world, db).is_none());
+        assert_eq!(sweep.next(&world).unwrap().caster, 55);
+        assert!(sweep.next(&world).is_none());
 
         // Without a map neither volcano can resolve its location. A refusal
         // for the first player must still let the next player attempt a cast.
         let fields = cc::EeCalamityClassFields { mClassEnum: kind::VOLCANO, ..Default::default() };
-        db.replace_classes(vec![None, Some(ClassSnapshot::read(8, &fields))]);
+        world.calamity_classes.replace_classes(vec![None, Some(ClassSnapshot::read(8, &fields))]);
         let mut sweep = CastSweep::new(9);
         for _ in 0..2 {
-            assert!(!sweep.advance(&mut world, db).expect("attempt for a living caster").accepted());
+            assert!(!sweep.advance(&mut world).expect("attempt for a living caster").accepted());
         }
-        assert!(sweep.advance(&mut world, db).is_none());
+        assert!(sweep.advance(&mut world).is_none());
     }
 
     #[test]

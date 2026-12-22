@@ -457,14 +457,12 @@ fn dolphin_path_releases_each_observed_draw_before_publishing_once() {
     dolphin.complex.mIsPathDone = false;
     let (key, unit) = world.units_mut().insert(dolphin, false);
     world.restore_gameplay_seed(35);
-    let random = world.shared.random.clone();
-    let owner = Arc::new(crate::world::game_hooks::TestOwner(Mutex::new(world)));
-
-    random.set_trace_in(move |_, _, world: &mut crate::World| {
+    world.observe_draws(move |_, world| {
         let unit = world.units().get(key).unwrap();
         assert!(!unit.complex.mIsPathDone);
         assert!(unit.waypoints.as_ref().unwrap().is_empty());
     });
+    let owner = Arc::new(crate::world::game_hooks::TestOwner(Mutex::new(world)));
     let delivery = PathDelivery::Found(&path);
     let mut expected = ee_base::random::URandom::new(35);
     for _ in 0..7 {
@@ -473,8 +471,7 @@ fn dolphin_path_releases_each_observed_draw_before_publishing_once() {
     assert!((owner.as_ref() as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| publish_route(owner.as_ref(), unit, delivery, sim_world))
         .is_none());
-    random.set_trace(None);
-    let world = owner.0.lock().unwrap();
+    let mut world = owner.0.lock().unwrap();
     let dolphin = world.units().get(key).unwrap();
     assert!(dolphin.complex.mIsPathDone);
     assert_eq!(dolphin.waypoints.as_ref().unwrap().locations().len(), 3);
@@ -482,10 +479,7 @@ fn dolphin_path_releases_each_observed_draw_before_publishing_once() {
 
     // The replacement's matching key must not receive the pending path,
     // consume another draw, or have its outputs drained.
-    drop(world);
-
-    random.set_trace_in(move |stream, _, world: &mut crate::World| {
-        stream.set_trace(None);
+    world.observe_draws(move |_, world| {
         let mut replacement = crate::World::new();
         let mut dolphin = Box::new(crate::world::Unit::new(true));
         dolphin.waypoints = Some(Box::default());
@@ -495,6 +489,7 @@ fn dolphin_path_releases_each_observed_draw_before_publishing_once() {
         replacement.request_replant(7);
         *world = replacement;
     });
+    drop(world);
     assert!((owner.as_ref() as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| publish_route(owner.as_ref(), unit, delivery, sim_world))
         .is_none());

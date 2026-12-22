@@ -136,13 +136,13 @@ impl super::world::SiteRecords for super::uu_cases::View<'_> {
     fn blocking_units(&mut self, player: u64, unit_type: i32, x: i32, y: i32) -> Vec<u64> {
         game!({
             let tile = super::rec::TileSource::Order(x.into(), y.into());
-            ffi::standing_units(self, (player, tile), (unit_type, 2), false, self.0).finish().1
+            ffi::standing_units(self, (player, tile), (unit_type, 2), false, self.0).finish(self.0).1
         })
     }
     fn movable_units(&mut self, player: u64, unit_type: i32, x: i32, y: i32) -> Vec<u64> {
         game!({
             let tile = super::rec::TileSource::Order(x.into(), y.into());
-            ffi::standing_units(self, (player, tile), (unit_type, 1), false, self.0).finish().1
+            ffi::standing_units(self, (player, tile), (unit_type, 1), false, self.0).finish(self.0).1
         })
     }
     fn tile_standing(&mut self, unit: u64, player: u64, unit_type: i32, sim_world: &crate::World) -> i32 {
@@ -170,16 +170,8 @@ pub fn player_units_of_type(owner: &dyn GameWorld, unit_type: i32, index: i32, s
 }
 
 /// `EEGetSquareRing` (19; `square`: `EEGetSideTiles`, 20).
-pub(crate) fn square_ring(
-    recording: &crate::app::capture::Recording,
-    x: i32,
-    y: i32,
-    width: i32,
-    height: i32,
-    square: bool,
-) -> Vec<Tile> {
-    use super::uu_note::{Note, Session};
-    let n = Note::for_session(if square { 20 } else { 19 }, Some(Session::borrowed(recording)));
+pub(crate) fn square_ring(world: &crate::World, x: i32, y: i32, width: i32, height: i32, square: bool) -> Vec<Tile> {
+    let n = super::uu_note::Note::begin(world, if square { 20 } else { 19 });
     n.i(x.into()).i(y.into()).i(width.into());
     if !square {
         n.i(height.into());
@@ -196,8 +188,7 @@ pub(super) fn corners_in(
     [width, height]: Tile,
     square: bool,
 ) -> Vec<Tile> {
-    use super::uu_note::{Note, Session};
-    let n = Note::for_session(if square { 25 } else { 24 }, Some(Session::borrowed(&world.shared.recording)));
+    let n = super::uu_note::Note::begin(world, if square { 25 } else { 24 });
     n.i(corners.into()).i(x.into()).i(y.into()).i(width.into());
     if !square {
         n.i(height.into());
@@ -223,8 +214,8 @@ pub fn ring_corners(
 }
 
 /// `EEGetSquareRingTiles`.
-pub fn square_ring_tiles(recording: &crate::app::capture::Recording, x: i32, y: i32, radius: i32) -> Vec<Tile> {
-    game!(ffi::square_ring_tiles(recording, x, y, radius))
+pub fn square_ring_tiles(world: &crate::World, x: i32, y: i32, radius: i32) -> Vec<Tile> {
+    game!(ffi::square_ring_tiles(world, x, y, radius))
 }
 
 /// `EEAIRandomShuffle(first, last)`: Dinkum's `random_shuffle` with the AI's generator (`GetRandom(0, count - 1)`

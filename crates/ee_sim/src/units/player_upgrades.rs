@@ -178,7 +178,7 @@ impl PlayerQuery for ClassAt {
             tech: f.mTechnology,
             weight: f.mWeight as i64,
             population: f.mWeight,
-            teleporter: f.mUnitType == 0x313,
+            teleporter: f.mUnitType == ee_data::known::unit::B_TELEPORTER as u32,
             hero: f.mAIKind == 0x1b,
             improvements: class.links.mImprovements.raw() != 0,
         })

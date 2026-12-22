@@ -192,25 +192,16 @@ pub(crate) fn lp_set_b36(p: usize, v: bool) {
 
 // ---- the settings, the camera, the mouse
 
-/// `gWorld.mCameraControl.mMode` (0 before the camera exists).
-fn camera_mode(sim_world: &ee_sim::World) -> i32 {
-    sim_world.shared.camera.snapshot().map_or(0, |s| s.mode)
-}
-
 pub(crate) fn gv_settings_zoom() -> bool {
     global_objects::with_settings(|s| s.mZoomEnabled)
 }
-/// `mZoomStyle = gWorld.mCameraControl.mMode`.
-pub(crate) fn sc_mg_zoom_style(sim_world: &ee_sim::World) {
-    let mode = camera_mode(sim_world);
+/// `mZoomStyle = gWorld.mCameraControl.mMode` (0 before the camera exists).
+pub(crate) fn sc_mg_zoom_style(owner: &crate::sim_world::WorldCell) {
+    let mode = owner.camera.snapshot().map_or(0, |s| s.mode);
     global_objects::with_settings_mut(|s| s.mZoomStyle = mode);
 }
 pub(crate) fn sc_pgs_set_page(page: i32) {
     global_objects::with_settings_mut(|s| s.mLastOpenPostGameStatsPage = page);
-}
-/// `(int32_t)gWorld.mCameraControl.mMode`.
-pub(crate) fn gv_camera_mode(sim_world: &ee_sim::World) -> i32 {
-    camera_mode(sim_world)
 }
 pub(crate) fn sc_cam_freeze(frozen: bool) {
     crate::rts::mouse::with(|m| m.set_frozen(frozen));

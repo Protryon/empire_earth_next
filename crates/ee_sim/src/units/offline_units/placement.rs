@@ -230,7 +230,10 @@ impl Placement {
             let size = self.region_size;
             if size == 0
                 || kinds & (EE_CLASS_KIND_MISSILE | EE_CLASS_KIND_PROJECTILE) != 0
-                || (!building(kinds) && class.is_some_and(|c| matches!(c.kind, 0x104 | 0xdf)))
+                || (!building(kinds)
+                    && class.is_some_and(|c| {
+                        [ee_data::known::unit::WAYPOINT, ee_data::known::unit::PATHPOINT].contains(&(c.kind as i32))
+                    }))
             {
                 continue;
             }

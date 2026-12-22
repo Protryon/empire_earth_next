@@ -2,7 +2,7 @@
 //! resolve the same wire positions against the roster at the point of execution.
 use super::{t, PlayerNotice, Record, SelectionEdit};
 use crate::ai::command_trade::{exchange_in, Exchange};
-use crate::ids::PlayerId;
+use crate::ids::{PlayerHandle, PlayerId};
 use crate::netmsg::decisions::DecisionKind;
 use crate::netmsg::records::EE_NETMSG_RECORD_BYTES;
 use crate::units::{
@@ -33,11 +33,13 @@ pub(crate) fn linked_unit(world: &World, id: u32) -> Option<u64> {
         if u64::from(slot) >= view.num_players() {
             return None;
         }
-        view.player(slot as usize)?.handle()
+        view.player(slot as usize)?.key()
     } else {
-        world.player(crate::ids::SavedUnitId::new(id).player()?)?.as_handle()
+        world.player(crate::ids::SavedUnitId::new(id).player()?)?.handle()
     };
-    crate::units::player_units::UnitQuery::ById { player, id }.resolve(world).filter(|&handle| handle != 0)
+    crate::units::player_units::UnitQuery::ById { player: player.raw_u64(), id }
+        .resolve(world)
+        .filter(|&handle| handle != 0)
 }
 
 /// Only commands already admitted by the transport and fast-selection checks.
@@ -91,19 +93,19 @@ impl AcceptedCommand {
     pub(super) fn apply_with_notice(self, world: &mut World) -> Option<PlayerNotice> {
         match self.order {
             Order::ShiftMode(enabled) => {
-                let sender = sender(world, self.slot)?.as_handle();
+                let sender = sender(world, self.slot)?.handle();
                 world.player_by_handle_mut(sender)?.fields.mShiftMode = enabled;
                 return Some(PlayerNotice::ShiftMode { sender, enabled });
             }
             Order::Visibility => {
-                let sender = sender(world, self.slot)?.as_handle();
+                let sender = sender(world, self.slot)?.handle();
                 let player = world.player_by_handle_mut(sender)?;
                 player.rts.mSeesAll = !player.rts.mSeesAll;
                 return Some(PlayerNotice::Visibility { sender });
             }
             Order::Report { first, second } => {
-                let sender = sender(world, self.slot)?.as_handle();
-                crate::units::player_stats::report(world, sender, first, second);
+                let sender = sender(world, self.slot)?.handle();
+                crate::units::player_stats::report(world, sender.raw_u64(), first, second);
             }
             Order::ProposeEdict(edict) => world.propose_edict(edict),
             Order::Local(order) => {
@@ -114,9 +116,9 @@ impl AcceptedCommand {
             Order::Attack { slot, defend } => crate::ai::units_events::attack_players(world, slot, defend),
             Order::Stock { index, resource, amount, add } => {
                 let player = if let Some(roster) = WorldView::from_world(world) {
-                    roster.player(index).map_or(0, |p| p.handle())
+                    roster.player(index).map(|p| p.key())
                 } else {
-                    PlayerId::from_index(index).and_then(|id| world.player(id)).map_or(0, Player::as_handle)
+                    PlayerId::from_index(index).and_then(|id| world.player(id)).map(Player::handle)
                 };
                 // The take's test compares unsigned, as on Windows. An add reads nothing.
                 let have = if add != 0 {
@@ -136,8 +138,8 @@ impl AcceptedCommand {
                     &[i64::from(add), i64::from(amount), have, decision as i64],
                 );
                 match decision {
-                    AddRemove::Add => add_resource_in(world, player, resource, amount as i32),
-                    AddRemove::Take => take_resource_in(world, player, resource, amount as i32),
+                    AddRemove::Add => add_resource_in(world, PlayerHandle::opt_u64(player), resource, amount as i32),
+                    AddRemove::Take => take_resource_in(world, PlayerHandle::opt_u64(player), resource, amount as i32),
                     AddRemove::Nothing => {}
                 }
             }
@@ -147,7 +149,7 @@ impl AcceptedCommand {
 }
 
 struct Sender {
-    player: u64,
+    player: Option<PlayerHandle>,
     group: u64,
 }
 
@@ -168,14 +170,14 @@ impl Sender {
             let mut view = View(world);
             let member = view.group_unit(self.group, i);
             if view.unit_type(member) == unit_type && view.hp(member) > 0 && view.complex(member) != 0 {
-                order.cancel_next(world, self.player);
+                order.cancel_next(world, PlayerHandle::opt_u64(self.player));
             }
         }
     }
 
     fn snapshot(source: Option<&Player>) -> Self {
         Self {
-            player: source.map_or(0, Player::as_handle),
+            player: source.map(Player::handle),
             group: source.map_or(0, |p| p.objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw)),
         }
     }
@@ -213,7 +215,7 @@ impl LocalOrder {
         match self {
             Self::Collision(command) => world.collision_settings.apply(command),
             Self::Exchange(order) => exchange_in(world, player, order),
-            Self::Formation(order) => order.apply_in(world, player),
+            Self::Formation(order) => order.apply_in(world, PlayerHandle::opt_u64(player)),
             Self::RemoveImprovement { target, index } => {
                 sender.cancel_selected(world, target, index);
             }
@@ -223,7 +225,7 @@ impl LocalOrder {
 }
 
 impl Record<'_> {
-    pub(crate) fn apply_local(&self, world: &mut World, sender: Option<u64>) -> bool {
+    pub(crate) fn apply_local(&self, world: &mut World, sender: Option<PlayerHandle>) -> bool {
         let Some(order) = LocalOrder::decode(self) else { return false };
         let resolved = Sender::snapshot(sender.and_then(|p| world.player_by_handle(p)));
         order.apply_in(world, resolved);

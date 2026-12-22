@@ -236,7 +236,7 @@ mod sys {
     pub fn physics_load(_: &super::EePhysicsObject, _: usize, _: &mut ee_sim::World) -> i32 {
         panic!("no engine in the tests")
     }
-    pub fn physics_save(_: &super::EePhysicsObject, _: usize) -> i32 {
+    pub fn physics_save(_: &super::EePhysicsObject, _: usize, _seed: u32) -> i32 {
         panic!("no engine in the tests")
     }
     pub(super) fn check_store(_: &crate::sim_world::WorldCell, _: u64, _: Option<u32>, _sim_world: &mut ee_sim::World) {
@@ -253,17 +253,6 @@ mod sys {
     pub fn ee_screens_cb_set_blinking(_: bool, _sim_world: &mut ee_sim::World) -> i32 {
         panic!("no UI in the tests")
     }
-}
-
-#[cfg(test)]
-fn random(p: &EePhysicsObject) -> f32 {
-    // Generate in place so the trace sees the same physics stream as RTS draws.
-    crate::rts::physics::random(p)
-}
-
-/// `mRandom.GetSeed()`
-fn random_seed(p: &EePhysicsObject) -> u32 {
-    p.shared.random.seed()
 }
 
 pub(crate) fn show_dialog(
@@ -494,7 +483,7 @@ impl ee_sim::units::physics_save::PhysicsSave for SaveFile<'_> {
         sys::physics_load(self.physics, self.file.0.raw(), self.world)
     }
     fn save_rts(&mut self) -> i32 {
-        sys::physics_save(self.physics, self.file.0.raw())
+        sys::physics_save(self.physics, self.file.0.raw(), self.world.gameplay_seed())
     }
 }
 
@@ -547,9 +536,8 @@ pub(crate) fn load_multiplayer(
     if result != 0 {
         return Err(result);
     }
-    let seed = random_seed(p);
     let counters = network_counters(&mut c)?;
-    sim_world.set_loaded_seed(Some(seed));
+    sim_world.set_loaded_seed(Some(sim_world.gameplay_seed()));
     Ok(counters)
 }
 
@@ -813,7 +801,7 @@ fn write_out_of_synch(
         file,
         &format!(
             "OUT OF SYNCH DUMP: ******* this->mRandomNumberGenerator.GetSeed(): {} *******\n",
-            random_seed(p) as i32
+            sim_world.gameplay_seed() as i32
         ),
         sim_world,
     );
@@ -974,7 +962,7 @@ impl Physics {
                 WorldScope::outputs(sim_world).apply(|scope| {
                     if let Some(view) = scope.view().filter(|view| {
                         view.fields().get().mScenarioManager != 0
-                            && !p.shared.ui.dialogs_answered.load(std::sync::atomic::Ordering::Acquire)
+                            && !p.owner.ui.dialogs_answered.load(std::sync::atomic::Ordering::Acquire)
                     }) {
                         let owner = p.owner;
                         if let Some(id) = owner.dialog_for(key) {
@@ -1057,7 +1045,7 @@ fn tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>) {
         if saved.mTicksToProcess != 0
             || gc::net::global().get(EeNetCommsField::IsGamePaused) != 0
             || saved.mGameOver
-            || crate::gamecpp::camera_io::unit(frame.owner, &session.camera, 0, sim_world) == 0
+            || crate::gamecpp::camera_io::unit(frame.owner, &frame.owner.camera, 0, sim_world) == 0
         {
             crate::gamecpp::camera_host::update(frame.owner, &session, p.shared.clock.timer_seconds(), sim_world);
         }
@@ -1180,7 +1168,7 @@ fn finish_tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>, tick_log: TickLog<'
                             crate::civilization::civ_whole_ffi::apply_civilization_file(
                                 p.owner,
                                 path,
-                                player as usize,
+                                player.raw(),
                                 sim_world,
                             )
                         });
@@ -1193,10 +1181,6 @@ fn finish_tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>, tick_log: TickLog<'
                     }
                 }
             }
-        });
-        let shared = p.shared.clone();
-        frame.owner.update(std::panic::Location::caller(), |sim_world| {
-            crate::gamecpp::minimap::flush_redraw(&shared.minimap, &shared.camera, sim_world)
         });
     }
     #[cfg(not(test))]
@@ -1482,7 +1466,7 @@ pub(crate) fn swap_camera(
         pair.handles(world)
     })
     .expect("held swap units");
-    crate::gamecpp::camera_io::swap_unit(owner, &owner.shared().camera, old as usize, new as usize, sim_world);
+    crate::gamecpp::camera_io::swap_unit(owner, &owner.camera, old as usize, new as usize, sim_world);
 }
 
 /// Scenario references have changed, but the swap queue has yet to release its holders.
@@ -1636,34 +1620,6 @@ fn game_clock_keeps_hours_past_two_digits() {
 }
 
 #[test]
-fn physics_draws_keep_the_live_rng_identity_and_seed_order() {
-    let sim_world = &mut ee_sim::World::new();
-    use std::sync::{Arc, Mutex};
-    let draws = Arc::new(Mutex::new(Vec::new()));
-    let recorded = draws.clone();
-    let physics = Arc::<EePhysicsObject>::default();
-    let handle = physics.as_ref();
-    let stream = Arc::downgrade(&physics.shared.random);
-    physics.shared.random.set_trace(Some(Arc::new(move |r, seed| {
-        let live = stream.upgrade().is_some_and(|live| std::ptr::eq(&*live, r));
-        recorded.lock().unwrap().push((live, seed));
-    })));
-    let first = random(handle);
-    let second = crate::rts::physics::random(handle);
-    let third = physics.shared.random.generate();
-    physics.shared.random.set_trace(None);
-    let mut expected = ee_base::random::LcgRandom::default();
-    assert_eq!(first.to_bits(), expected.generate().to_bits());
-    let first_seed = expected.seed;
-    assert_eq!(second.to_bits(), expected.generate().to_bits());
-    let second_seed = expected.seed;
-    assert_eq!(third.to_bits(), expected.generate().to_bits());
-    assert_eq!(physics.shared.random.seed(), expected.seed);
-    assert_eq!(*draws.lock().unwrap(), [(true, first_seed), (true, second_seed), (true, expected.seed)]);
-    physics.destroy(sim_world);
-}
-
-#[test]
 fn a_worker_can_return_after_the_shutdown_callback() {
     let physics = Arc::<EePhysicsObject>::default();
     let live = Arc::downgrade(&physics);
@@ -1780,7 +1736,7 @@ fn physics_is_borrowed_shared_nested_and_from_two_threads() {
 }
 
 #[test]
-fn physics_owns_independent_queues_and_has_the_original_random_seed() {
+fn physics_owns_independent_queues_and_a_world_has_the_original_random_seed() {
     let sim_world = &mut ee_sim::World::new();
     let a = Arc::<EePhysicsObject>::default();
     let b = Arc::<EePhysicsObject>::default();
@@ -1788,10 +1744,10 @@ fn physics_owns_independent_queues_and_has_the_original_random_seed() {
     assert!(b.members.requests.lock().unwrap().is_empty());
     let mut expected =
         ee_base::random::LcgRandom { seed: 1, multiplier: 0x343fd, modulus: 0x8000_0000, increment: 0x269ec3 };
-    assert_eq!(a.shared.random.seed(), expected.seed);
-    assert_eq!(a.shared.random.generate().to_bits(), expected.generate().to_bits());
-    assert_eq!(a.shared.random.seed(), expected.seed);
-    assert_eq!(b.shared.random.seed(), 1);
+    assert_eq!(sim_world.gameplay_seed(), expected.seed);
+    assert_eq!(sim_world.draw().to_bits(), expected.generate().to_bits());
+    assert_eq!(sim_world.gameplay_seed(), expected.seed);
+    assert_eq!(ee_sim::World::new().gameplay_seed(), 1);
     a.rts.mTicksRun.set(7);
     assert_ne!(a.rts.mTicksRun.get(), b.rts.mTicksRun.get());
     a.destroy(sim_world);
@@ -1909,7 +1865,7 @@ mod tests {
         assert!(input.pending());
         assert_eq!(other.shared.clock.saved(), Default::default());
         other.restore_loaded_seed();
-        assert_eq!(other.shared.random.seed(), 17);
+        assert_eq!(other.gameplay_seed(), 17);
         assert!(physics.reset_clock(&mut world, 111, 112));
         let reset = physics.timing_snapshot_in(&mut world).unwrap();
         assert_eq!((reset.mTickStartTime, reset.mPreviousTickStartTime), (111, 112));
@@ -1935,14 +1891,14 @@ mod tests {
         destination.set_loaded_seed(Some(77));
         assert!(begin_load(&physics, &mut ee_sim::World::new()).is_err());
         destination.restore_loaded_seed();
-        assert_eq!(destination.shared.random.seed(), 77);
+        assert_eq!(destination.gameplay_seed(), 77);
         destination.set_loaded_seed(Some(88));
         begin_load(&physics, &mut destination).unwrap();
         for len in 0..8 {
             assert_eq!(network_counters(&mut Counters(len)), Err(17));
         }
         destination.restore_loaded_seed();
-        assert_eq!(destination.shared.random.seed(), 77);
+        assert_eq!(destination.gameplay_seed(), 77);
         assert_eq!(network_counters(&mut Counters(8)), Ok([8, 7, 6, 5, 4, 3, 2, 1]));
     }
 
@@ -1951,15 +1907,15 @@ mod tests {
         let mut physics = ee_sim::World::new();
         let mut other = ee_sim::World::new();
         physics.set_loaded_seed(Some(77));
-        physics.shared.random.generate();
+        physics.draw();
         other.restore_loaded_seed();
-        assert_eq!(other.shared.random.seed(), 1);
+        assert_eq!(other.gameplay_seed(), 1);
         physics.restore_loaded_seed();
-        assert_eq!(physics.shared.random.seed(), 77);
-        physics.shared.random.generate();
-        let advanced = physics.shared.random.seed();
+        assert_eq!(physics.gameplay_seed(), 77);
+        physics.draw();
+        let advanced = physics.gameplay_seed();
         physics.restore_loaded_seed();
-        assert_eq!(physics.shared.random.seed(), advanced);
+        assert_eq!(physics.gameplay_seed(), advanced);
         assert_ne!(advanced, 77);
     }
 

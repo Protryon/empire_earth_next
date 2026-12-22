@@ -1,9 +1,7 @@
-//! `texture_files.rs`'s tests: the cache name and the texture pack (moved with them from `ge/managers.rs`), and each
-//! decision of a load pinned against the GE texture manager's (`ge/managers.rs`'s surface format, `ge/texobj.rs`'s
-//! load order; the GE texture's own facts after a load are pinned in `ge/texobj_tex_tests.rs`).
+//! `texture_files.rs`'s tests: the cache name, the texture pack and each decision of a load, as the GE texture manager
+//! made them (deleted; rust-dx1).
 
 use super::*;
-use crate::ge::managers::surface_format;
 
 #[test]
 fn the_stem_drops_the_last_extension_only_of_sst_names() {
@@ -98,10 +96,10 @@ fn pack(extra_drop: i32) -> TexturePack {
 
 #[test]
 fn no_alpha_is_the_surface_descriptions() {
-    for depth in [0, 8, 16, 24, 32] {
-        for alpha in [false, true] {
-            assert_eq!(no_alpha(depth, alpha), surface_format(depth, alpha).2, "{depth} bits, alpha {alpha}");
-        }
+    // 16 bits: A4R4G4B4 with alpha, else R5G6B5, whose flag stays false; any other depth is A8R8G8B8
+    assert!(!no_alpha(16, true) && !no_alpha(16, false));
+    for depth in [0, 8, 24, 32] {
+        assert!(!no_alpha(depth, true) && no_alpha(depth, false), "{depth} bits");
     }
 }
 
@@ -121,6 +119,15 @@ fn a_still_texture_is_its_cache_name_with_the_callers_load() {
     );
     let missing = texture_files("textures\\x", &request(16, true, false, 0), &TexturePack::default(), |_| None);
     assert_eq!(missing, None);
+}
+
+#[test]
+fn a_mods_picture_is_not_the_packs() {
+    static KEPT: std::sync::LazyLock<std::collections::BTreeSet<Vec<u8>>> =
+        std::sync::LazyLock::new(|| [b"textures\\bear".to_vec()].into());
+    let pack = TexturePack { kept: Some(&KEPT), ..pack(0) };
+    let from_pack = |name| texture_files(name, &request(16, true, true, 0), &pack, |_| Some(1)).unwrap().from_pack;
+    assert!(!from_pack("textures\\Bear") && !from_pack("textures\\bear.sst") && from_pack("textures\\bears"));
 }
 
 #[test]

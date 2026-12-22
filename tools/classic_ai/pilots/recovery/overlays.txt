@@ -261,3 +261,54 @@ sidelog handwatch econ@27006e662e +sidewood
 sidemark sidelog +
 firstwood sidewood resource@27006e662e +
 zonewood sidewood +
+zonemark zonewood +
+homewood zonewood +
+lookout - civ@35804a1427
+overlap lookout build@27006e662e +
+rampart lookout +
+bastion overlap +rampart
+redoubt bastion +
+bulwark - civ@d9be0b9dab build@ffa9bb8ac1
+citadel bulwark +
+foundation - build@ffa9bb8ac1
+keepstone bulwark +
+eraspace - build@f1ac24a243
+erarange eraspace civ@f1ac24a243
+quarry bulwark econ@3483d3b760 +
+pierwatch - militia@3483d3b760 +
+pier pierwatch econ@3483d3b760 +
+equalwatch pierwatch +equalpier
+equalpier pier +
+inletwatch pierwatch +
+inlet inletwatch econ@3483d3b760 +pier +
+breakwater - militia@f2a454d330 econ@f2a454d330
+rangejobs breakwater civ@f1ac24a243 +
+yardhold breakwater units@f1ac24a243 +
+dockfire breakwater units@f1ac24a243 +
+dwell breakwater +
+moored breakwater +
+berth breakwater +
+campus - civ@f2a454d330 +
+fixwatch - civ@f2a454d330 +
+fixfire fixwatch +
+fixfort fixfire +
+fixwall fixfire +
+pairfix fixfire +
+fixguard fixfire +
+sitewatch - build@f2a454d330 +
+sitefire sitewatch +
+sitehome sitefire +
+siteroom sitehome +
+nextsite sitefire +
+sitewait sitefire +
+safecampus sitewait +
+safestudy - build@f2a454d330 +
+safeplants - build@f2a454d330 +
+safeyards safestudy +safeplants
+siteheat - build@f2a454d330 +
+yardsheat safeyards +siteheat
+guardyards fixguard build@f2a454d330 +safestudy +safeplants
+rallywatch - militia@f2a454d330 +
+rallyguard rallywatch +
+patrolwatch - militia@f2a454d330 +
+patrolrelief patrolwatch +

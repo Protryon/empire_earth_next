@@ -1,0 +1,48 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -328,13 +328,26 @@
+     return false
+ end
+
++local base_range = {
++    b_guard_tower_paleo = 4,
++    b_guard_tower_copper = 4,
++    b_guard_tower_bronze = 5,
++    b_guard_tower_middle = 5,
++    b_guard_tower_imperial = 6,
++    b_guard_tower_ww1 = 7,
++    b_guard_tower_digital = 8,
++    b_guard_tower_space = 9,
++    b_guard_tower_palisades = 5,
++    b_guard_tower_bamboo = 7,
++}
++
+ -- FindBuildSite(tower): by a worked centre's gold and iron (and its food while active: the port's rule of the C++
+ -- classic), ring by ring from 2 to below the tower's range, a site not within the tower spacing of another tower and
+ -- with no enemy near (CanBuildAt's HasEnemyNear: ai.enemy_near). DEVIATION: the first placeable tile of each ring
+ -- (the classic tries every tile of the ring, nearest the drop site first, skipping the nearest three)
+ local function centre_tower_site(view, memory, c, class)
+     local cls = ai.class(class)
+-    local range = cls ~= nil and (cls.range or 0) // 100 or 0
++    local range = base_range[class] or 0
+     if range < 3 then
+         range = 3
+     end
+@@ -359,7 +372,7 @@
+ -- random one
+ local function tower_reach2(class)
+     local cls = ai.class(class)
+-    local range = cls ~= nil and (cls.range or 0) // 100 or 0
++    local range = base_range[class] or 0
+     if range < 3 then
+         range = 3
+     end
+@@ -470,7 +483,7 @@
+         return
+     end
+     local info = R.class_of(class)
+-    local range = (info.range or 0) // 100
++    local range = base_range[class] or 0
+     if range < 3 then return end
+     local offset = (info.size or 0) // 2
+     local spacing = T.b(memory, "tower_spacing_k") * range // 1000

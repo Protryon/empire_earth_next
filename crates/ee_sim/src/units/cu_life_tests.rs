@@ -1007,12 +1007,12 @@ fn random_heading_is_drawn_once_even_without_a_class() {
     actor.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     let handle = world.units_mut().insert(actor, true).1;
     let mut expected = ee_base::random::URandom::new(23);
-    world.shared.random.set_seed(expected.seed);
+    world.restore_gameplay_seed(expected.seed);
     let pending = UnitReset::Init(1).advance(&mut world, handle, ResetStage::Effects { released: None });
     assert!(matches!(pending, Some(ResetBoundary::Model(_))));
     let heading = world.units().get_by_handle(handle).unwrap().complex.mF220;
     assert_eq!(heading.to_bits(), (expected.generate() * TWO_PI).to_bits());
-    assert_eq!(world.shared.random.seed(), expected.seed);
+    assert_eq!(world.gameplay_seed(), expected.seed);
 }
 
 #[test]
@@ -1156,7 +1156,7 @@ fn reset_yields_to_effect_destructors_and_samples_the_live_class_after_the_draw(
     let unit = world.units().get(key).unwrap();
     assert!(unit.complex.mAreaEffects.items.is_empty());
     assert_eq!(unit.complex.mUnitVariables, [19]);
-    world.shared.random.set_trace(Some(std::sync::Arc::new(|stream, _| stream.set_trace(None))));
+    world.observe_draws(|_, world| world.ignore_draws());
     let ResetBoundary::Draw { has_class, has_stats, wait } =
         advance(ResetStage::Effects { released: Some(Affecting) }, &mut world)
     else {
@@ -1196,11 +1196,11 @@ fn reset_yields_to_effect_destructors_and_samples_the_live_class_after_the_draw(
 fn empty_reset_reaches_model_cleanup_in_one_borrow_without_drawing() {
     let mut world = crate::World::new();
     let (_, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-    let before = world.shared.random.seed();
+    let before = world.gameplay_seed();
     let stage = ResetStage::Start { identity: None };
     let result = stage.advance(super::super::step::UnitStep::for_tick(&mut world, handle), 1, false);
     assert!(matches!(result, Some(ResetBoundary::Model(_))));
-    assert_eq!(world.shared.random.seed(), before);
+    assert_eq!(world.gameplay_seed(), before);
     assert_eq!(world.units().get_by_handle(handle).unwrap().complex.mF220, TWO_PI);
 }
 
@@ -1210,7 +1210,7 @@ fn fresh_and_pooled_construction_finish_holder_reset_after_model_release() {
     for mut operation in [UnitReset::Construct, UnitReset::Create] {
         let pool = matches!(operation, UnitReset::Create);
         let mut world = crate::World::new();
-        let seed = world.shared.random.seed();
+        let seed = world.gameplay_seed();
         let unit = publish_complex(&mut world);
         let key = world.units().id_of_handle(unit).unwrap();
         let Some(ResetBoundary::Model(reset)) =
@@ -1243,7 +1243,7 @@ fn fresh_and_pooled_construction_finish_holder_reset_after_model_release() {
             assert_eq!(world.units().get(key).unwrap().unit.mHitPoints, 15);
         }
         assert_eq!(world.units().get(key).unwrap().goal_queue_count(), 1);
-        assert_eq!(world.shared.random.seed(), seed);
+        assert_eq!(world.gameplay_seed(), seed);
     }
 }
 

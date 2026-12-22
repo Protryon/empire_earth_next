@@ -1,6 +1,6 @@
-//! `DX7Rasterizer` (`Common/DX7Rasterizer*.cpp`; `DX7TnLRasterizer` is its T&L flavour): the per-screen DX7 records
+//! `DX7Rasterizer` (`Common/DX7Rasterizer*.cpp`, as `DX7TnLRasterizer`): the per-screen DX7 records
 //! and what the game still asks of the class (the screens' activation and deactivation, the scene's begin and end,
-//! the clears, the render target and viewport, the presentation, the video memory and the card's quirks), over the
+//! the clears, the render target and viewport, the presentation), over the
 //! GERasterizer base's Rust object (`ge::rastobj`: its screen records and statics are read and written here
 //! directly). The screens, surfaces and windows it holds are handles to their Rust objects (`ge::cppobj`), called
 //! through the typed functions of [`objects`].
@@ -12,13 +12,13 @@
 use std::ffi::CString;
 
 use crate::ge::cppobj::made::OwnedScreen;
-use crate::ge::cppobj::{ManagerShell, ScreenShell, SurfaceShell, WindowShell};
+use crate::ge::cppobj::{ScreenShell, SurfaceShell, WindowShell};
 use crate::ge::rastobj::{set_active, EeGeRasterizer, RasterizerId};
 use crate::ge::viewport::GeViewport;
 
 use crate::dx7::api::*;
 use crate::dx7::gx::{direct_draw_enumerate, RawHost};
-use crate::dx7::raster::{self, EnumerationHost, Flavor, FrameStats, RasterHost};
+use crate::dx7::raster::{self, EnumerationHost, FrameStats, RasterHost};
 use crate::dx7::screen::VideoMode;
 use crate::dx7::state::ScreenState;
 
@@ -26,7 +26,6 @@ use crate::dx7::state::ScreenState;
 pub struct EeDx7Rasterizer {
     /// The C++ rasterizer (`this`): the active rasterizer once activated.
     owner: usize,
-    flavor: Flavor,
     /// `mDX7ScreenStates`.
     screens: Vec<ScreenState>,
 }
@@ -43,7 +42,7 @@ mod objects {
     use crate::dx7::gx::RawHost;
     use crate::dx7::screen::VideoMode;
     use crate::dx7::scrobj::EeDx7Screen;
-    use crate::ge::cppobj::{self, ManagerShell, ScreenShell, SurfaceShell, WindowShell};
+    use crate::ge::cppobj::{self, ScreenShell, SurfaceShell, WindowShell};
 
     fn display<R>(screen: ScreenShell, f: impl FnOnce(&mut EeDx7Screen) -> R) -> R {
         f(screen.get().dx7.as_deref_mut().expect("screen initialized"))
@@ -96,11 +95,6 @@ mod objects {
         (result as i32, surface)
     }
 
-    /// `manager->SetScreen(screen)` (the screen's `SetTextureManager` kept a pointer nothing read).
-    pub(super) fn join_texture_manager(screen: ScreenShell, manager: ManagerShell) {
-        manager.get().set_screen(Some(screen));
-    }
-
     /// `surface->GetAttachedSurface(0)`.
     pub(super) fn surface_attached(s: SurfaceShell) -> Option<SurfaceShell> {
         s.surface().first_attached()
@@ -135,9 +129,9 @@ mod objects {
 }
 
 impl EeDx7Rasterizer {
-    /// `DX7Rasterizer(inName)` (after the base's constructor); `tnl` makes it the `DX7TnLRasterizer`.
-    pub fn create(owner: usize, tnl: bool) -> Box<Self> {
-        Box::new(EeDx7Rasterizer { owner, flavor: if tnl { Flavor::Tnl } else { Flavor::Hal }, screens: Vec::new() })
+    /// `DX7TnLRasterizer(inName)` (after the base's constructor).
+    pub fn create(owner: usize) -> Box<Self> {
+        Box::new(EeDx7Rasterizer { owner, screens: Vec::new() })
     }
 
     fn device_of(&self, screen: u32) -> GxDevice {
@@ -164,14 +158,13 @@ impl EeDx7Rasterizer {
         self.screens.push(ScreenState { screen: Some(screen), ..Default::default() });
     }
 
-    /// `ActivateScreen(screen, manager, window, ...)`: `width`, `height` are the window's.
+    /// `ActivateScreen(screen, window, ...)`: `width`, `height` are the window's.
     #[allow(clippy::too_many_arguments)]
     pub fn activate_screen<G: Gx>(
         &mut self,
         gx: &mut G,
         base: &mut EeGeRasterizer,
         screen: u32,
-        manager: ManagerShell,
         window: WindowShell,
         width: u32,
         height: u32,
@@ -179,31 +172,29 @@ impl EeDx7Rasterizer {
         z_buffer: bool,
         z_format: crate::gestate::PixelFormatId,
     ) -> i32 {
-        let mut activation = Activation { rasterizer: self, base, gx, screen, manager, window };
+        let mut activation = Activation { rasterizer: self, base, gx, screen, window };
         raster::activate_screen(&mut activation, width, height, back_buffers, z_buffer, z_format)
     }
 
     /// `ActivateTheScreen`: the device on the secondary surface (a `DX7Surface`).
     fn activate_the_screen<G: Gx>(&mut self, gx: &mut G, screen: u32, secondary: SurfaceShell) -> i32 {
-        let flavor = self.flavor;
         let state = &mut self.screens[screen as usize];
         let dd = objects::screen_display(state.shell());
         let (target, (width, height)) = (objects::surface_gx(secondary), objects::surface_size(secondary));
-        raster::activate_the_screen(gx, &mut RawHost, state, dd, target, width, height, flavor)
+        raster::activate_the_screen(gx, &mut RawHost, state, dd, target, width, height)
     }
 
-    /// The activation's commit: the texture manager and the screen joined, the base record's surfaces and window, the
+    /// The activation's commit: the base record's surfaces and window, the
     /// render target (referenced).
     fn commit_activation<G: Gx>(
         &mut self,
         gx: &mut G,
         base: &mut EeGeRasterizer,
-        activation: (u32, ManagerShell, WindowShell),
+        activation: (u32, WindowShell),
         surfaces: [SurfaceShell; 2],
     ) {
-        let ((screen, manager, window), [primary, secondary]) = (activation, surfaces);
+        let ((screen, window), [primary, secondary]) = (activation, surfaces);
         let g = base.screen_mut(screen);
-        objects::join_texture_manager(g.screen, manager);
         g.primary_surface = Some(primary);
         g.render_target = None;
         g.secondary_surface = Some(secondary);
@@ -213,11 +204,10 @@ impl EeDx7Rasterizer {
         self.target_secondary(gx, base, screen);
     }
 
-    /// `Deactivate`: each screen's lights, device and Direct3D released and its screen deleted, then the base's.
+    /// `Deactivate`: each screen's device and Direct3D released and its screen deleted, then the base's.
     pub fn deactivate<G: Gx>(&mut self, gx: &mut G, base: &mut EeGeRasterizer) {
         for state in &mut self.screens {
             if let Some(device) = state.device.take() {
-                gx.remove_all_lights(device);
                 gx.release_device(device);
             }
             if let Some(direct3d) = state.direct3d.take() {
@@ -231,7 +221,7 @@ impl EeDx7Rasterizer {
         base.deactivate(gx);
     }
 
-    // ---- scene, clears, memory ---------------------------------------------------------------------------------------
+    // ---- scene, clears ---------------------------------------------------------------------------------------
 
     /// `BeginScene(secondary)`: the screen's secondary surface (the game's only render target) the target, then the
     /// scene (9 when the surface is lost).
@@ -253,20 +243,6 @@ impl EeDx7Rasterizer {
     /// `ClearZBuffer`.
     pub fn clear_z<G: Gx>(&self, gx: &mut G, rect: [f32; 4], z: f32, screen: u32) -> i32 {
         raster::clear_z(gx, &mut RawHost, self.device_of(screen), rect, z)
-    }
-
-    /// `GetTotalVideoMemory`: the bytes, or the error when the card's memory cannot be read.
-    pub fn total_video_memory<G: Gx>(&self, gx: &mut G, screen: u32) -> Result<u32, i32> {
-        let dd = objects::screen_display(self.screens[screen as usize].shell());
-        match raster::video_memory(gx, dd) {
-            (K_OK, total, _) => Ok(total),
-            (error, _, _) => Err(error),
-        }
-    }
-
-    /// `GetCanModulateTextureAlpha`.
-    pub fn can_modulate_texture_alpha(&self, screen: u32) -> bool {
-        self.screens[screen as usize].can_modulate_texture_alpha
     }
 
     // ---- target, viewport ------------------------------------------------------------------------------------------
@@ -361,13 +337,12 @@ impl EeDx7Rasterizer {
     }
 }
 
-/// `ActivateScreen`'s host: the rasterizer in its activation (`ActivateScreen`'s screen, texture manager and window).
+/// `ActivateScreen`'s host: the rasterizer in its activation (`ActivateScreen`'s screen and window).
 struct Activation<'a, G: Gx> {
     rasterizer: &'a mut EeDx7Rasterizer,
     base: &'a mut EeGeRasterizer,
     gx: &'a mut G,
     screen: u32,
-    manager: ManagerShell,
     window: WindowShell,
 }
 
@@ -409,7 +384,7 @@ impl<G: Gx> RasterHost for Activation<'_, G> {
         self.rasterizer.activate_the_screen(self.gx, self.screen, secondary.expect("a secondary surface"))
     }
     fn commit_activation(&mut self, primary: SurfaceShell, secondary: Option<SurfaceShell>) {
-        let activation = (self.screen, self.manager, self.window);
+        let activation = (self.screen, self.window);
         self.rasterizer.commit_activation(
             self.gx,
             self.base,
@@ -442,7 +417,7 @@ impl EnumerationHost for Enumeration<'_> {
     }
     fn screen_is_valid<G: Gx>(&mut self, gx: &mut G, screen: &OwnedScreen) -> bool {
         let dd = objects::screen_display(screen.shell());
-        raster::is_screen_valid(gx, &mut RawHost, dd, self.0.flavor)
+        raster::is_screen_valid(gx, &mut RawHost, dd)
     }
     fn add_valid_screen(&mut self, screen: OwnedScreen) {
         self.0.add_valid_screen(screen);

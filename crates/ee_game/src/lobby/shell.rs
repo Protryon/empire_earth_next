@@ -97,6 +97,45 @@ impl Shell {
             game_done: false,
         }
     }
+
+    fn driving(&self) -> bool {
+        self.run != Run::Stopped
+    }
+
+    /// Pops the top dialog when `matches` takes it.
+    fn answer(&mut self, matches: impl FnOnce(&Dialog) -> bool) -> bool {
+        if !self.dialogs.last().is_some_and(matches) {
+            return false;
+        }
+        self.dialogs.pop();
+        true
+    }
+
+    /// Asks a driven run to end. False when none is driven or its end is already asked for.
+    fn end_run(&mut self, end: End) -> bool {
+        if self.run != Run::Running {
+            return false;
+        }
+        self.run = Run::Ending(end);
+        true
+    }
+
+    /// The run's end (at the end of a pump), if one was asked for.
+    fn take_end(&mut self) -> Option<End> {
+        let Run::Ending(end) = self.run else { return None };
+        self.run = Run::Stopped;
+        // the dialogs do not outlive the run
+        self.dialogs.clear();
+        if let End::Launched { .. } = end {
+            self.return_after_game = true;
+            self.game_done = false;
+        }
+        Some(end)
+    }
+
+    fn take_game_return(&mut self) -> bool {
+        std::mem::take(&mut self.return_after_game)
+    }
 }
 
 fn shell() -> MutexGuard<'static, Shell> {
@@ -116,7 +155,7 @@ pub fn is_shown() -> bool {
 
 /// The game's pump drives the lobby (it is open and no game is played).
 pub fn driving() -> bool {
-    shell().run != Run::Stopped
+    shell().driving()
 }
 
 pub fn page() -> Page {
@@ -202,16 +241,6 @@ pub fn end_dialog() {
     shell().dialogs.pop();
 }
 
-/// Pops the top dialog when `matches` takes it.
-fn answer(matches: impl FnOnce(&Dialog) -> bool) -> bool {
-    let mut s = shell();
-    if !s.dialogs.last().is_some_and(matches) {
-        return false;
-    }
-    s.dialogs.pop();
-    true
-}
-
 pub fn ask_lan_name() {
     ask(Dialog::LanName);
 }
@@ -222,7 +251,7 @@ pub fn ask_lan_port() {
 
 /// The LAN name dialog's OK: the name chosen. False when that dialog is not open.
 pub fn submit_lan_name(name: &str) -> bool {
-    let answered = answer(|d| *d == Dialog::LanName);
+    let answered = shell().answer(|d| *d == Dialog::LanName);
     if answered {
         prefs::set_lan_name(name);
     }
@@ -231,7 +260,7 @@ pub fn submit_lan_name(name: &str) -> bool {
 
 /// The LAN port dialog's OK. False when that dialog is not open.
 pub fn submit_lan_port(port: u16) -> bool {
-    let answered = answer(|d| *d == Dialog::LanPort);
+    let answered = shell().answer(|d| *d == Dialog::LanPort);
     if answered {
         prefs::set_lan_port(port);
     }
@@ -275,21 +304,13 @@ pub fn help_action(action: HelpAction) {
 
 /// Leaves the lobby for the main menu (at the end of this pump).
 pub fn exit() {
-    let mut s = shell();
-    if s.run == Run::Running {
-        s.run = Run::Ending(End::Leave);
-    }
+    shell().end_run(End::Leave);
 }
 
 /// Ends the run into a game the lobby launched (its network session made, its players connected): at the end of
 /// this pump the host's start is posted and the lobby hidden until the game returns. False when no run is driven.
 pub fn launch_external(hosted: bool) -> bool {
-    let mut s = shell();
-    if s.run != Run::Running {
-        return false;
-    }
-    s.run = Run::Ending(End::Launched { hosted });
-    true
+    shell().end_run(End::Launched { hosted })
 }
 
 /// Convert a system cursor in client pixels to the scene's back-buffer coordinates.
@@ -318,7 +339,7 @@ pub fn observe_input(event: &ee_base::plat_ui::event::Event) {
 
 /// The game's form closed: true once after a launched game (the lobby comes back).
 pub fn take_game_return() -> bool {
-    std::mem::take(&mut shell().return_after_game)
+    shell().take_game_return()
 }
 
 /// `EESetQuitFlag`: the game ended while the lobby was hidden (said when it shows again).
@@ -326,25 +347,6 @@ pub fn set_quit_flag() {
     if !is_shown() {
         shell().game_done = true;
     }
-}
-
-/// The run's end (at the end of a pump), if one was asked for.
-fn take_end() -> Option<End> {
-    let mut s = shell();
-    let Run::Ending(end) = s.run else { return None };
-    s.run = Run::Stopped;
-    // the dialogs do not outlive the run
-    s.dialogs.clear();
-    if let End::Launched { .. } = end {
-        s.return_after_game = true;
-        s.game_done = false;
-    }
-    Some(end)
-}
-
-/// The lobby's state back to an opened lobby's.
-fn reset(run: Run) {
-    *shell() = Shell { run, ..Shell::new() };
 }
 
 /// `EELobbyLock()`: the lobby's lock (shared with the graphics thread).
@@ -370,7 +372,7 @@ pub use game::{dispatch, open, post_return_from_game, return_from_game, run_tran
 mod game {
     use std::sync::atomic::{AtomicI32, Ordering};
 
-    use super::{lobby_lock, lobby_unlock, prefs, reset, shell, take_end, Dialog, End, Run, OPEN, SHOWN};
+    use super::{lobby_lock, lobby_unlock, prefs, shell, Dialog, End, Run, Shell, OPEN, SHOWN};
     use crate::commands::queue::LobbyTransition;
     use ee_base::input::system as input;
     use ee_base::plat_winit::{self as plat, GameWindow};
@@ -493,7 +495,7 @@ mod game {
         if OPEN.swap(true, Ordering::AcqRel) {
             return;
         }
-        reset(Run::Stopped);
+        *shell() = Shell::new();
         show();
         lobby_music(prefs::flag(crate::lobby::types::LobbyOptionFlag::LobbyMusic));
         shell().run = Run::Running;
@@ -506,7 +508,7 @@ mod game {
         }
         hide();
         OPEN.store(false, Ordering::Release);
-        reset(Run::Stopped);
+        *shell() = Shell::new();
         plat::show_cursor(false);
         music_volume(menu_volume());
     }
@@ -518,7 +520,8 @@ mod game {
 
     /// Once a pump, after the screens: a run asked to end ends.
     pub fn dispatch() {
-        match take_end() {
+        let end = shell().take_end();
+        match end {
             None => {}
             Some(End::Leave) => close(),
             Some(End::Launched { hosted }) => {
@@ -590,27 +593,24 @@ mod tests {
 
     #[test]
     fn a_run_ends_once_and_a_launch_returns_once() {
-        reset(Run::Running);
-        assert!(driving());
-        assert!(launch_external(true));
-        assert!(!launch_external(false), "one end a run");
-        exit();
-        assert_eq!(take_end(), Some(End::Launched { hosted: true }));
-        assert!(!driving());
-        assert_eq!(take_end(), None);
-        assert!(take_game_return());
-        assert!(!take_game_return());
-        reset(Run::Stopped);
+        let mut shell = Shell { run: Run::Running, ..Shell::new() };
+        assert!(shell.driving());
+        assert!(shell.end_run(End::Launched { hosted: true }));
+        assert!(!shell.end_run(End::Launched { hosted: false }), "one end a run");
+        assert!(!shell.end_run(End::Leave));
+        assert_eq!(shell.take_end(), Some(End::Launched { hosted: true }));
+        assert!(!shell.driving());
+        assert_eq!(shell.take_end(), None);
+        assert!(shell.take_game_return());
+        assert!(!shell.take_game_return());
     }
 
     #[test]
     fn dialogs_are_answered_by_their_own_kind() {
-        reset(Run::Stopped);
-        shell().dialogs.push(Dialog::LanPort);
+        let mut shell = Shell { dialogs: vec![Dialog::LanPort], ..Shell::new() };
         assert_eq!(Dialog::LanPort.name(), "lan_port");
-        assert!(!answer(|d| *d == Dialog::LanName));
-        assert!(answer(|d| *d == Dialog::LanPort));
-        assert!(shell().dialogs.is_empty());
-        reset(Run::Stopped);
+        assert!(!shell.answer(|d| *d == Dialog::LanName));
+        assert!(shell.answer(|d| *d == Dialog::LanPort));
+        assert!(shell.dialogs.is_empty());
     }
 }

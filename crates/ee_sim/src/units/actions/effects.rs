@@ -9,7 +9,7 @@ use crate::units::{uca_air, ucb_release};
 impl UnitStep<'_> {
     pub(super) fn note_action(&mut self, tag: ActionNote) {
         if self.capture {
-            self.world.shared.recording.unit_notes().action(tag as i32, 0, 0);
+            self.world.unit_notes().action(tag as i32, 0, 0);
         }
     }
 
@@ -72,7 +72,7 @@ impl IdleTail {
         &mut self,
         step: &mut UnitStep<'_>,
         class: Option<UnitClassHandle>,
-        mut note: impl FnMut(ActionNote),
+        mut note: impl FnMut(ActionNote, &crate::World),
     ) -> bool {
         if let Self::Path(hold) = *self {
             step.finish_path(hold);
@@ -86,7 +86,7 @@ impl IdleTail {
             let actor = crate::units::unit_queries::UnitQueries { unit: step.handle, class }.resolve(step.world);
             let input = super::ActionInput { host: actor };
             if input.domains() & super::MOVEMENT_SEA_OR_SPACE != 0 {
-                note(ActionNote::UpdateWaterState);
+                note(ActionNote::UpdateWaterState, step.world);
                 step.update_water_state(false);
                 if step.world.has_outputs() {
                     return false;
@@ -94,7 +94,7 @@ impl IdleTail {
             }
         }
         if let Self::Goal = self {
-            note(ActionNote::UnitGoalDone);
+            note(ActionNote::UnitGoalDone, step.world);
             *self = Self::Computer;
         }
         true
@@ -102,16 +102,19 @@ impl IdleTail {
 }
 
 impl ActionReads<'_> {
-    pub(super) fn note(&mut self, tag: ActionNote, a: i64, b: i64) {
+    pub(super) fn note(&mut self, tag: ActionNote, a: i64, b: i64, world: &crate::World) {
         #[cfg(test)]
-        self.host.log.push((tag, a, b));
+        {
+            let _ = world;
+            self.host.log.push((tag, a, b));
+        }
         #[cfg(not(test))]
-        if let Some(owner) = self.capture {
-            owner.unit_notes().action(tag as i32, a, b);
+        if self.capture {
+            world.unit_notes().action(tag as i32, a, b);
         }
     }
     pub(super) fn unit_died(&mut self, sim_world: &mut crate::World) {
-        self.note(ActionNote::UnitDied, 0, 0);
+        self.note(ActionNote::UnitDied, 0, 0, sim_world);
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
@@ -125,12 +128,12 @@ impl ActionReads<'_> {
         }
     }
     pub(super) fn find_safe_location(&mut self, sim_world: &mut crate::World) {
-        self.note(ActionNote::FindSafeLocation, 0, 0);
+        self.note(ActionNote::FindSafeLocation, 0, 0, sim_world);
         #[cfg(not(test))]
         crate::units::cls_move_host::RoutePlan::Escape.apply(self.owner, self.host.unit, sim_world);
     }
     pub(super) fn release_unit(&mut self, sim_world: &mut crate::World) {
-        self.note(ActionNote::ReleaseUnit, 0, 0);
+        self.note(ActionNote::ReleaseUnit, 0, 0, sim_world);
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
@@ -144,14 +147,14 @@ impl ActionReads<'_> {
         }
     }
     pub(super) fn attacked(&mut self, sim_world: &mut crate::World) {
-        self.note(ActionNote::Attacked, 0, 0);
+        self.note(ActionNote::Attacked, 0, 0, sim_world);
         #[cfg(not(test))]
         {
             crate::combat::world::attacked(self.owner, self.host.unit, sim_world);
         }
     }
     pub(super) fn flee_attacker(&mut self, sim_world: &mut crate::World) {
-        self.note(ActionNote::FleeAttacker, 0, 0);
+        self.note(ActionNote::FleeAttacker, 0, 0, sim_world);
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
@@ -160,7 +163,7 @@ impl ActionReads<'_> {
         }
     }
     pub(super) fn path_to_goal(&mut self, sim_world: &mut crate::World) {
-        self.note(ActionNote::PathToGoal, 0, 0);
+        self.note(ActionNote::PathToGoal, 0, 0, sim_world);
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
@@ -169,7 +172,7 @@ impl ActionReads<'_> {
         }
     }
     pub(super) fn call_paratroop_plane(&mut self, sim_world: &mut crate::World) {
-        self.note(ActionNote::CallParatroopPlane, 0, 0);
+        self.note(ActionNote::CallParatroopPlane, 0, 0, sim_world);
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
@@ -178,7 +181,7 @@ impl ActionReads<'_> {
         }
     }
     pub(super) fn return_to_airport(&mut self, sim_world: &mut crate::World) {
-        self.note(ActionNote::ReturnToAirport, 0, 0);
+        self.note(ActionNote::ReturnToAirport, 0, 0, sim_world);
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
@@ -192,7 +195,7 @@ impl ActionReads<'_> {
         }
     }
     pub(super) fn air_animal_path(&mut self, sim_world: &mut crate::World) {
-        self.note(ActionNote::AirAnimalPath, 0, 0);
+        self.note(ActionNote::AirAnimalPath, 0, 0, sim_world);
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
@@ -206,12 +209,12 @@ impl ActionReads<'_> {
         }
     }
     pub(super) fn fly_off_map(&mut self, sim_world: &mut crate::World) {
-        self.note(ActionNote::FlyOffMap, 0, 0);
+        self.note(ActionNote::FlyOffMap, 0, 0, sim_world);
         #[cfg(not(test))]
         uca_air::game::depart(self.host, sim_world);
     }
     pub(super) fn circle_side(&mut self, sim_world: &mut crate::World) {
-        self.note(ActionNote::CircleSide, 0, 0);
+        self.note(ActionNote::CircleSide, 0, 0, sim_world);
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
@@ -223,9 +226,9 @@ impl ActionReads<'_> {
         {
             self.drop_path_after(hold, sim_world);
             if self.domains() & super::MOVEMENT_SEA_OR_SPACE != 0 {
-                self.note(ActionNote::UpdateWaterState, 0, 0);
+                self.note(ActionNote::UpdateWaterState, 0, 0, sim_world);
             }
-            self.note(ActionNote::UnitGoalDone, 0, 0);
+            self.note(ActionNote::UnitGoalDone, 0, 0, sim_world);
         }
         #[cfg(not(test))]
         {
@@ -236,7 +239,7 @@ impl ActionReads<'_> {
             loop {
                 let callback = actor.step(
                     |mut step| {
-                        if !phase.prepare(&mut step, actor.class, |tag| self.note(tag, 0, 0)) {
+                        if !phase.prepare(&mut step, actor.class, |tag, world| self.note(tag, 0, 0, world)) {
                             return Continue(());
                         }
                         Break(step.advance_goal(&mut computer))
@@ -253,7 +256,7 @@ impl ActionReads<'_> {
         }
     }
     pub(super) fn deselect(&mut self, sim_world: &mut crate::World) {
-        self.note(ActionNote::Deselect, 0, 0);
+        self.note(ActionNote::Deselect, 0, 0, sim_world);
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
@@ -269,7 +272,7 @@ impl ActionReads<'_> {
         }
     }
     pub(super) fn kill(&mut self, visible: bool, sim_world: &mut crate::World) {
-        self.note(ActionNote::Kill, i64::from(visible), 0);
+        self.note(ActionNote::Kill, i64::from(visible), 0, sim_world);
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
@@ -279,7 +282,7 @@ impl ActionReads<'_> {
     pub(super) fn place_track_decal(&mut self, sim_world: &mut crate::World) {
         #[cfg(test)]
         if self.host.blood_stain() {
-            self.note(ActionNote::PlaceTrackDecal, 0, 0);
+            self.note(ActionNote::PlaceTrackDecal, 0, 0, sim_world);
         }
         #[cfg(not(test))]
         {
@@ -300,7 +303,7 @@ impl ActionReads<'_> {
                         },
                     };
                     if request.graphic_effect != 0 {
-                        self.note(ActionNote::PlaceTrackDecal, 0, 0);
+                        self.note(ActionNote::PlaceTrackDecal, 0, 0, world);
                         world.emit_effect(request);
                     }
                     Some(())
@@ -312,8 +315,8 @@ impl ActionReads<'_> {
     pub(super) fn random_animation_time(&mut self, sim_world: &mut crate::World) -> Option<u32> {
         #[cfg(test)]
         {
-            self.note(ActionNote::PauseAnimation, 0, 0);
-            self.note(ActionNote::RandomAnimationTime, 0, 0);
+            self.note(ActionNote::PauseAnimation, 0, 0, sim_world);
+            self.note(ActionNote::RandomAnimationTime, 0, 0, sim_world);
             Some(0)
         }
         #[cfg(not(test))]
@@ -329,14 +332,14 @@ impl ActionReads<'_> {
     pub(super) fn begin_space_fade(&mut self, sim_world: &mut crate::World) {
         #[cfg(test)]
         {
-            self.note(ActionNote::CloakChain, 0, 0);
-            self.note(ActionNote::OpaqueChain, 0, 0);
+            self.note(ActionNote::CloakChain, 0, 0, sim_world);
+            self.note(ActionNote::OpaqueChain, 0, 0, sim_world);
         }
         #[cfg(not(test))]
         self.host.step(|step| step.begin_space_fade(), sim_world);
     }
     pub(super) fn move_to_tile_centre(&mut self, sim_world: &mut crate::World) {
-        self.note(ActionNote::MoveToTileCentre, 0, 0);
+        self.note(ActionNote::MoveToTileCentre, 0, 0, sim_world);
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
@@ -348,7 +351,7 @@ impl ActionReads<'_> {
         }
     }
     pub(super) fn flee(&mut self, sim_world: &mut crate::World) {
-        self.note(ActionNote::Flee, 0, 0);
+        self.note(ActionNote::Flee, 0, 0, sim_world);
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
@@ -357,7 +360,7 @@ impl ActionReads<'_> {
         }
     }
     pub(super) fn find_path(&mut self, sim_world: &mut crate::World) {
-        self.note(ActionNote::FindPath, 0, 0);
+        self.note(ActionNote::FindPath, 0, 0, sim_world);
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
@@ -366,7 +369,7 @@ impl ActionReads<'_> {
         }
     }
     pub(super) fn next_waypoint(&mut self, sim_world: &mut crate::World) {
-        self.note(ActionNote::NextWaypoint, 0, 0);
+        self.note(ActionNote::NextWaypoint, 0, 0, sim_world);
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
@@ -375,7 +378,7 @@ impl ActionReads<'_> {
         }
     }
     pub(super) fn heal(&mut self, sim_world: &mut crate::World) {
-        self.note(ActionNote::Heal, 0, 0);
+        self.note(ActionNote::Heal, 0, 0, sim_world);
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
@@ -389,7 +392,7 @@ impl ActionReads<'_> {
         }
     }
     pub(super) fn hide_conversion_effects(&mut self, sim_world: &mut crate::World) {
-        self.note(ActionNote::HideConversionEffects, 0, 0);
+        self.note(ActionNote::HideConversionEffects, 0, 0, sim_world);
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
@@ -403,7 +406,7 @@ impl ActionReads<'_> {
         }
     }
     pub(super) fn class_action_changed(&mut self, sim_world: &mut crate::World) {
-        self.note(ActionNote::ClassActionChanged, 0, 0);
+        self.note(ActionNote::ClassActionChanged, 0, 0, sim_world);
         #[cfg(not(test))]
         crate::units::uck_kinds::game::action_changed_in(self.owner, self.host.class, self.host.unit, sim_world);
     }
@@ -418,7 +421,7 @@ impl ActionReads<'_> {
     }
     pub(super) fn goal_step(&mut self, sim_world: &mut crate::World) {
         #[cfg(test)]
-        self.note(ActionNote::GoalStep, 0, 0);
+        self.note(ActionNote::GoalStep, 0, 0, sim_world);
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
@@ -429,7 +432,7 @@ impl ActionReads<'_> {
     pub(super) fn face_yaw(&mut self, sim_world: &mut crate::World) -> bool {
         #[cfg(test)]
         {
-            self.note(ActionNote::FaceYaw, 0, 0);
+            self.note(ActionNote::FaceYaw, 0, 0, sim_world);
             self.host.face_yaw
         }
         #[cfg(not(test))]
@@ -441,12 +444,12 @@ impl ActionReads<'_> {
     }
     pub(super) fn goal_start_time(&mut self, sim_world: &mut crate::World) {
         #[cfg(test)]
-        self.note(ActionNote::GoalStartTime, 0, 0);
+        self.note(ActionNote::GoalStartTime, 0, 0, sim_world);
         #[cfg(not(test))]
         self.host.step(|step| step.start_action_goal(), sim_world);
     }
     pub(super) fn release_heal_effect(&mut self, sim_world: &mut crate::World) {
-        self.note(ActionNote::ReleaseHealEffect, 0, 0);
+        self.note(ActionNote::ReleaseHealEffect, 0, 0, sim_world);
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
@@ -458,7 +461,7 @@ impl ActionReads<'_> {
         }
     }
     pub(super) fn animation(&mut self, animation: i32, flag: bool, sim_world: &mut crate::World) {
-        self.note(ActionNote::SetAnimation, i64::from(animation), i64::from(flag));
+        self.note(ActionNote::SetAnimation, i64::from(animation), i64::from(flag), sim_world);
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
@@ -473,7 +476,7 @@ impl ActionReads<'_> {
         }
     }
     pub(super) fn clear_goals(&mut self, sim_world: &mut crate::World) {
-        self.note(ActionNote::ClearGoals, 0, 0);
+        self.note(ActionNote::ClearGoals, 0, 0, sim_world);
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
@@ -486,7 +489,7 @@ impl ActionReads<'_> {
         }
     }
     pub(super) fn start_action(&mut self, command: u32, sim_world: &mut crate::World) {
-        self.note(ActionNote::StartAction, i64::from(command), 0);
+        self.note(ActionNote::StartAction, i64::from(command), 0, sim_world);
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
@@ -499,7 +502,7 @@ impl ActionReads<'_> {
         }
     }
     pub(super) fn release_conversion_effect(&mut self, sim_world: &mut crate::World) {
-        self.note(ActionNote::ReleaseConversionEffect, 0, 0);
+        self.note(ActionNote::ReleaseConversionEffect, 0, 0, sim_world);
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
@@ -511,7 +514,7 @@ impl ActionReads<'_> {
         }
     }
     pub(super) fn flee_after_calamity(&mut self, sim_world: &mut crate::World) {
-        self.note(ActionNote::FleeAfterCalamity, 0, 0);
+        self.note(ActionNote::FleeAfterCalamity, 0, 0, sim_world);
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
@@ -544,7 +547,7 @@ fn local_actions_record_even_when_the_unit_is_gone() {
     let (key, handle) = world.units_mut().insert(unit, true);
     let mut expected = crate::units::notes::Notes::default();
     expected.action_begin(42);
-    world.shared.recording.unit_notes().action_begin(42);
+    world.unit_notes().action_begin(42);
     UnitStep::new(&mut world, handle, true)
         .prepare_goal_action(ActionNote::GoalStep, crate::units::rust_goal::GoalAction::Step);
     UnitStep::new(&mut world, handle, true).start_action_goal();
@@ -592,8 +595,8 @@ fn local_actions_record_even_when_the_unit_is_gone() {
         expected.action(tag as i32, 0, 0);
     }
     expected.action_end();
-    world.shared.recording.unit_notes().action_end();
-    assert_eq!(world.shared.recording.unit_notes().commit(99), expected.commit(99));
+    world.unit_notes().action_end();
+    assert_eq!(world.unit_notes().commit(99), expected.commit(99));
 }
 
 #[test]
@@ -611,14 +614,14 @@ fn idle_rechecks_domains_after_delivery_without_repeating_the_hold() {
     world.announce_result(false, vec![]);
     let mut phase = IdleTail::Path(Some(41));
     let mut notes = Vec::new();
-    assert!(!phase.prepare(&mut UnitStep::for_tick(&mut world, handle), None, |tag| notes.push(tag)));
+    assert!(!phase.prepare(&mut UnitStep::for_tick(&mut world, handle), None, |tag, _| notes.push(tag)));
     assert_eq!(world.units().get(key).unwrap().complex.mAnimationTime, 41);
     assert!(notes.is_empty());
     assert_eq!(world.take_outputs().unwrap().len(), 1);
     world.units_mut().get_mut(key).unwrap().complex.mAnimationTime = 9;
     stage(&mut world, EeUnitRecord { domains: 4, ..record });
     for _ in 0..2 {
-        assert!(phase.prepare(&mut UnitStep::for_tick(&mut world, handle), None, |tag| notes.push(tag)));
+        assert!(phase.prepare(&mut UnitStep::for_tick(&mut world, handle), None, |tag, _| notes.push(tag)));
     }
     assert_eq!(world.units().get(key).unwrap().complex.mAnimationTime, 9);
     assert_eq!(notes, [ActionNote::UpdateWaterState, ActionNote::UnitGoalDone]);

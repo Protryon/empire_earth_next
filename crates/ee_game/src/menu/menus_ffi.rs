@@ -312,27 +312,30 @@ impl Form {
         if let Some(r) = crate::ui_runtime::ui_objects_ffi::screens(op, a, b) {
             return r;
         }
-        if let Some(r) = crate::ui_host::ui_direct::screens(op, a, b) {
+        if op == crate::menu::main_game_options::EE_SCREENS_GAME_GO_OPTIONS_BLINK_OFF {
+            crate::ui_host::ui_direct::options_button_seen();
+            return 0;
+        }
+        if let Some(r) = crate::menu::toolkit::op(op, a, b, sim_world) {
             return r;
         }
-        if let Some(r) = crate::menu::toolkit::op(self.0, op, a, b, sim_world) {
+        if let Some(r) = self.view(op, a, b, sim_world) {
             return r;
         }
-        let begun = crate::ui_host::sgvw::begin();
-        if let Some(r) = crate::ui_host::game_view::op(self, op, a, b, sim_world) {
-            if let Some(g) = begun {
-                crate::ui_host::sgvw::record(g, &format!("V {op} {a} {b} -> {r}"));
-            }
-            return r;
-        }
-        if let Some(m) = crate::hud::hud_sends::screens(op, a, b, c, d, || {
-            ee_sim::world::WorldView::from_world(sim_world).map_or(0, |w| w.current_player_index())
-        }) {
-            let r = crate::hud::hud_sends::send(&m);
-            return if crate::hud::hud_sends::screens_answers(op) { r as u32 } else { 0 };
+        if let Some(m) = crate::hud::hud_sends::screens(op, a, b, c, d) {
+            crate::hud::hud_sends::send(&m);
         }
         // Unknown toolkit and view requests retain their original zero response.
         0
+    }
+    /// A read of the shared view, on the world trace's record; `None` for an operation the view does not answer.
+    pub(crate) fn view(&mut self, op: u32, a: u32, b: u32, sim_world: &ee_sim::World) -> Option<u32> {
+        let begun = crate::ui_host::sgvw::begin();
+        let r = crate::ui_host::game_view::op(self, op, a, b, sim_world)?;
+        if let Some(g) = begun {
+            crate::ui_host::sgvw::record(g, &format!("V {op} {a} {b} -> {r}"));
+        }
+        Some(r)
     }
     /// A text, `None` when the host says it is missing (`usize::MAX`).
     pub(crate) fn get_checked(&mut self, which: u32, arg: u32, sim_world: &mut ee_sim::World) -> Option<Vec<u8>> {
@@ -588,7 +591,7 @@ impl MenuHost for Form {
             MenuEffect::OpenLobby => game.rc_external_lobby(),
             MenuEffect::LeaveEditor => {
                 if let Some(manager) = ui_objects::manager() {
-                    manager.set_in_editor(false);
+                    manager.set_in_editor(false, sim_world);
                 }
             }
             MenuEffect::Multiplayer(enabled) => game.sc_game_state_multiplayer(enabled),

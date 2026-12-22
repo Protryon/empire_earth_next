@@ -19,6 +19,7 @@
 
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ids::PlayerHandle;
 use std::collections::VecDeque;
 
 use crate::units::save_prim::SaveIo;
@@ -549,7 +550,12 @@ fn flare_allies(world: &crate::World, sender: u64) -> Vec<u64> {
 pub fn notify_flare(world: &mut crate::World, sender: u64, tile: (i32, i32)) -> usize {
     let allies = flare_allies(world, sender);
     for &player in &allies {
-        crate::ai::units_events::receive_flare(world, player, sender, tile);
+        crate::ai::units_events::receive_flare(
+            world,
+            PlayerHandle::from_u64(player),
+            PlayerHandle::from_u64(sender),
+            tile,
+        );
     }
     allies.len()
 }
@@ -566,7 +572,12 @@ impl Flare {
         loop {
             // Notify even when the event list was absent or already busy.
             if let Some(ally) = self.notify.take() {
-                crate::ai::units_events::receive_flare(world, ally, self.sender, self.tile);
+                crate::ai::units_events::receive_flare(
+                    world,
+                    PlayerHandle::from_u64(ally),
+                    PlayerHandle::from_u64(self.sender),
+                    self.tile,
+                );
             }
             let player = if let Some(allies) = &mut self.allies {
                 let Some(ally) = allies.next() else { return (None, None) };
@@ -604,7 +615,8 @@ struct SightCall {
     player: u64,
     sight: Sight,
     source: Option<(u64, crate::world::view::WorldPublication)>,
-    display: Option<crate::app::minimap::SightDisplay>,
+    /// The viewer sees what this player sees.
+    shown: bool,
 }
 
 impl Sight {
@@ -621,12 +633,7 @@ impl Sight {
             None => None,
         };
         let source = tile.map(|tile| (tile, crate::world::view::WorldPublication::from_world(world)));
-        SightCall {
-            player,
-            sight: self,
-            source,
-            display: shared.then(|| crate::app::minimap::SightDisplay::new(world)),
-        }
+        SightCall { player, sight: self, source, shown: shared }
     }
 
     fn finish(self, world: &mut crate::World) {
@@ -649,15 +656,8 @@ impl SightCall {
                 show,
                 sim_world,
             );
-            #[cfg(not(test))]
-            if let Some(display) = self.display {
-                crate::app::minimap::live::count_cell(
-                    &display,
-                    token.view().map(|v| v.in_arena(sim_world)),
-                    coords[0],
-                    coords[1],
-                    show,
-                );
+            if self.shown {
+                sim_world.minimap.count_cell(coords, show);
             }
         }
     }
@@ -857,7 +857,7 @@ impl EventBatch {
                     match effect {
                         Effect::Sight(change) => {
                             let call = change.prepare(world, *player);
-                            self.terrain = call.display.is_some().then_some(change);
+                            self.terrain = call.shown.then_some(change);
                             return Some(EventBoundary(Some(call)));
                         }
                         Effect::Alert(alert) => {
