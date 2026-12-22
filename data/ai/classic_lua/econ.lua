@@ -28,7 +28,7 @@ end
 -- wood the personality's wood_slots; food also what works farms, fish and game (forage_patches: the game near home
 -- up to 12), and the coast boats to come. nil: the sum
 
-local HUNT_RANGE, HUNT_SLOTS = 45, 12
+local HUNT_RANGE, HUNT_SLOTS = R.HUNT_RANGE, R.HUNT_SLOTS
 
 -- the food gatherers outside the centres: boats, farmers, hunters; the game within 45 tiles (EECPRMFoodOutsideCenters)
 local function food_outside(view, memory)
@@ -521,8 +521,13 @@ local function demand(view, memory)
         end
     end
     local um = U().state(memory)
-    local missing = U().wanted_citizens(view, memory) - U().workers(view, memory)
-    add(1, U().cost(C.citizen), math.min(missing, PRIORITY_CITIZENS))
+    -- Keep food production ready for the next batch of replacements.
+    -- This affects gatherer demand only. Hiring still requires openings.
+    local batch = PRIORITY_CITIZENS
+    if not U().hire_for_jobs(memory) then
+        batch = math.min(batch, U().wanted_citizens(view, memory) - U().workers(view, memory))
+    end
+    add(1, U().cost(C.citizen), batch)
     local fav = memory.cp.favorite_land
     if fav ~= nil then
         local target = memory.t.personality.standing_army_k * U().workers(view, memory) // 1000

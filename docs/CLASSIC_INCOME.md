@@ -210,3 +210,162 @@ These are receipts immediately following a price allowance.
 A citizen or soldier might have been purchased later under
 the old rule. Adding up receipts measures what was approved,
 without answering what other purchases they displaced.
+
+## A full set of Low starts
+
+The [16 paired games](classic_income_final.csv) ran from
+Prehistoric with Classic on both sides. The only change was
+`syncpay` for the test seat. Each pair uses the same cutoff,
+the last complete sample before either game ended. The
+results and end times cover the whole games. Bronze and later
+ages count here only if reached by the common cutoff.
+
+| Total for the test seats | Standard | Rolling allowance | Difference |
+| --- | ---: | ---: | ---: |
+| Worker deliveries | 1,751,643 | 1,963,472 | +211,829 |
+| Food | 652,205 | 734,382 | +82,177 |
+| Wood | 671,593 | 780,342 | +108,749 |
+| Gold + iron | 337,623 | 354,064 | +16,441 |
+| Opposing deliveries | 1,772,390 | 1,734,592 | −37,798 |
+| Land citizens lost | 1,796 | 1,529 | −267 |
+| Boats lost | 297 | 292 | −5 |
+| Military units lost | 2,901 | 3,705 | +804 |
+| Military exchange at resource cost | −8,375 | −32,315 | −23,940 |
+| Delivery advantage after unit losses | −42,397 | +219,540 | +261,937 |
+| Gathering at cutoff | 3,065 | 3,282 | +217 |
+| Army at cutoff | 718 | 1,073 | +355 |
+
+Deliveries rose 12.1%, with gains on 13 maps. Food rose on
+14 maps. The delivery advantage after losses rose on 11 and
+fell on four. Both sides of the comparison had a win on 509,
+a loss on 513 and 14 games at the time limit. The win came
+29:08 earlier with the allowance.
+
+The [training receipts](classic_income_final_orders.csv) show
+2,906 offers across 47 saving periods. Of those, 1,250 paid
+for citizens and 1,655 for soldiers. One was unused. The
+purchases used 104,045 food, 31,072 gold and 29,855 iron.
+None spent the limiting resource or broke the calculated floor.
+
+Bronze came later on 12 of 13 maps where both reached it.
+The median delay was 2:13. On 515 it was 66:15. The allowance
+gained Bronze on 517 and lost it on 511. Dark came a median
+11:43 later across 11 pairs and one town no longer reached it.
+This makes the arithmetic useful for judging a purchase. It
+also makes the current rule a poor default for deciding **how
+many** units to buy. A permanently high population target can
+consume every new allowance.
+
+## Limiting the extra purchases
+
+* `firstdate` keeps the first forecast as the latest deadline.
+* `grossrate` counts new income against the initial shortfall.
+  Buying a soldier cannot by itself create more time to spend.
+* `standrate` ends extra military spending once the standing
+  army is at target and there is no stronger local threat.
+* `afterbronze` starts the allowance one age later.
+
+[Early](classic_income_limits_early.csv) and
+[late](classic_income_limits_late.csv) replays on 517,
+[late Low saves](classic_income_limits_guards.csv) and
+[the High save](classic_income_limits_high.csv) compare the
+first three limits with the original rolling estimate. They
+begin in existing positions. The following tests play the High
+map from the start. Times for payment and arrival differ by
+the research duration.
+
+| Rule | Paid for Bronze | Arrived | Land lost | Army lost | Delivered | Working |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Standard | 79:57 | 81:16 | 88 | 142 | 58,730 | 136 |
+| [Rolling](classic_income_game3.csv) | 114:32 | 115:39 | 146 | 198 | 55,393 | 80 |
+| [First date](classic_income_date.csv) · [orders](classic_income_date_orders.csv) | 85:07 | 86:14 | 147 | 141 | 63,006 | 136 |
+| [Gross receipts](classic_income_gross.csv) · [orders](classic_income_gross_orders.csv) | 92:47 | 93:54 | 74 | 176 | 56,179 | 125 |
+| [Standing force](classic_income_stand.csv) · [orders](classic_income_stand_orders.csv) | 90:53 | 92:00 | 140 | 158 | 61,849 | 149 |
+| [After Bronze](classic_income_after.csv) · [orders](classic_income_after_orders.csv) | 79:57 | 81:16 | 88 | 143 | 59,737 | 176 |
+
+On three Low maps chosen for heavy raids, all three limits
+reached Bronze on 517 and lost it on 511. All three delivered
+more in total while ending with fewer active gatherers. See
+[first date](classic_income_firstdate_low.csv) and its
+[receipts](classic_income_firstdate_low_orders.csv),
+[gross receipts](classic_income_grossrate_low.csv) and its
+[orders](classic_income_grossrate_low_orders.csv), and
+[standing force](classic_income_standrate_low.csv) and its
+[orders](classic_income_standrate_low_orders.csv).
+
+The [defense audit](classic_income_mid.csv) identifies another
+cause of losses. The standard High run lost no workers to field
+weapons. With a rolling allowance they killed 21. With a standing
+force limit they killed 46, with a deadline 47. Those losses
+call for a separate defense check.
+
+## Does holding a retreat order solve the loss on 511?
+
+In [the last ten minutes](classic_income_last511.csv) of
+`syncpay` on 511, 212 land citizens died within twelve tiles of
+home. Of these, 210 were withdrawing before fatal contact.
+The militia sent 159 distinct workers back toward their first
+destination after an intervening change of direction. There
+were 2,816 selections of 245 individuals. These are overlapping
+counts. The original control lost 16 near home and had no such
+reversals in the same interval.
+
+We [replayed the attack](classic_income_flight.csv) from
+138:10. With at least 20 attackers and at most four defenders
+in the local response, keep moving workers on their previous
+course if they are still at least four tiles from their goal.
+The [last ten minutes](classic_income_flight_deaths.csv) show
+why looking at nearby deaths alone can be misleading.
+
+| Rule | Workers who reversed | Deaths within 12 tiles | At 13–24 tiles | Total land lost from save |
+| --- | ---: | ---: | ---: | ---: |
+| Control and trace only | 159 | 212 | 25 | 254 |
+| Keep all such orders | 40 | 207 | 42 | 266 |
+| Keep only when asked to turn back | 65 | 179 | 67 | 264 |
+| Keep only with a destination outside recent danger | 75 | 198 | 51 | 266 |
+
+The change cut reversals, with deaths moving farther from town.
+All three versions lost more citizens overall. This result is
+specific to a late collapse in a spending experiment. It gives
+no reason to change the default retreat policy.
+
+## Which workers can a response to field weapons save?
+
+The [pilot](../tools/classic_ai/pilots/recovery/fieldgun.patch)
+adds enemy soldiers with AI kind 10, including the Stone
+Thrower and Ballista, to the existing siege response. It
+keeps the search radius of 22 tiles around home and the
+same pool of defenders. These checks follow the
+[earlier losses](#limiting-the-extra-purchases). The
+three High rows use different strategies on **one map**.
+
+| High strategy | Worker deaths to field weapons | Total land deaths | Boat deaths | Military deaths | Change in deliveries | Change in military exchange |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [Rolling, from minute 66](classic_income_field_saved.csv) | 21 → 15 | 105 → 94 | 19 → 24 | 143 → 128 | +833 | +2,255 |
+| [Standing force](classic_income_fieldstand.csv) | 46 → 20 | 140 → 126 | 7 → 6 | 158 → 149 | +236 | −665 |
+| [First date](classic_income_fielddate.csv) | 47 → 7 | 147 → 130 | 13 → 4 | 141 → 179 | +282 | −2,235 |
+
+In [the replay](classic_income_field_saved_deaths.csv), the
+AI sent two defenders after Stone Thrower 16780680 at
+96:55.313. The first hit landed 8.949 seconds later. At
+97:34.130 the enemy death report credited a Maceman at
+(55,34). By minute 120 the town had 25 more gatherers
+working, but had missed Bronze. The original reached it at
+115:39.695. In the other two High games Bronze was unchanged.
+
+In the [three Low controls](classic_income_regularfield.csv)
+with the standard budget, [only 508 responded](classic_income_field_contacts.csv).
+Two cavalry went after a Stone Thrower. Neither side of
+that comparison recorded a citizen killed by a field weapon.
+Total land losses rose by two. In [three more Low games](classic_income_fieldsync.csv)
+with rolling spending, the change [never fired](classic_income_field_contacts_low.csv).
+The replay on 517 still had 78 identifiable worker deaths
+to these weapons, 52 to Stone Throwers and 26 to Ballistas.
+All six Low comparisons used new Prehistoric starts. The
+response left five of the six simulations unchanged.
+
+Keep this as a pilot. A task force near the capital can
+intercept a weapon that comes into range. It did nothing
+for the worst Low losses. An outpost needs a check of the
+force already nearby before pulling defenders from home.
+See [the test commands](CLASSIC_SUPPLY_TESTS.md#answering-field-weapons).

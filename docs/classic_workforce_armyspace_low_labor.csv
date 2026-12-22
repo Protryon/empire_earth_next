@@ -1,0 +1,2 @@
+seed,seat,policy,from_ms,through_ms,since_ms,until_ms,orders,under_30,cancels,short_steps,short_orders,unpaid_trimmed,delete_steps,workers_deleted,room_above_50,targets,excess_wood,last_target
+508,1,armyspace,0,,0,,274,65,8,3,3,0,0,0,0,145,89,243

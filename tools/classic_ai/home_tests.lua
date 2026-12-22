@@ -265,9 +265,13 @@ local function extra(food, foundations, expected)
     wanted(view, m)
     assert(orders == expected)
 end
+-- Ten open jobs on islands, a full replacement batch on land.
+m.t.island = true
 extra(500, {}, 0)
-extra(499, {1,2,3,4}, 0)
-extra(499, {1,2,3}, 1)
+m.t.island = false
+extra(750, {}, 0)
+extra(749, {1,2,3,4}, 0)
+extra(749, {1,2,3}, 1)
 extra(0, {}, 1)
 view.time = view.time + 60000
 extra(0, {}, 2)
@@ -296,9 +300,9 @@ assert(#R.farms(m, true, 8) == 0 and #R.farms(m, false, 8) == 0)
 rm.danger = nil
 view.time = view.time + 60000
 for i = 21, 32 do rm.lists.idle[i] = i end
-extra(499, live, 2)
+extra(749, live, 2)
 assert(rm.wanted.food == 11, "one safe vacancy should raise the food target by one")
-extra(500, live, 2)
+extra(750, live, 2)
 assert(rm.wanted.food == 10, "full stores should not pull woodcutters back to farming")
 for id = 105, 114 do
     records[id] = {id=id, type=C.farm, built=true, x=id, y=42}

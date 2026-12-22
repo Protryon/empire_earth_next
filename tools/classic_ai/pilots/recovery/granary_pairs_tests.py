@@ -13,6 +13,34 @@ def build(ms, verb="queue", seat=2):
 
 
 class Granaries(unittest.TestCase):
+    def test_identical_ticks_allow_only_unpaid_refill_records(self):
+        prefix = "EE-AI 10 p2 next next.print classic_lua "
+        trim = prefix + "labor.trim pending=5 paid=0 cut=2 | f=30"
+        add = prefix + "labor.reopen pending=3 paid=0 add=1 | f=30"
+        jobs = prefix + "labor.jobs fields=12 land_target=39"
+        summary = prefix + "t=1 cit=23/39 need=-10/20/30/40/50 adv=true | f=30"
+        extra = summary.replace("-10/", "40/")
+        order = "EE-AI 10 p2 next next.cmd train n=1 a=1074 first=99 result=ok"
+        base = [trim, order, jobs, summary]
+        changed = [trim, add, jobs, order, extra]
+        gp.check_refills(base, changed, 2)
+        with self.assertRaises(ValueError):
+            gp.check_refills(base, [trim, jobs, order, extra], 2)
+        with self.assertRaises(ValueError):
+            gp.check_refills(base, [trim.replace("cut=2", "cut=5"), add, order, jobs, extra], 2)
+        for wrong in (changed[1:], changed[:-1], changed + [order], [trim, add, extra],
+                      changed[:-1] + [extra.replace("40/20", "41/20")],
+                      changed[:-1] + [extra.replace("40/20", "40/21")],
+                      changed[:-1] + [extra.replace("40/20", "540/20")],
+                      [line.replace("fields=12", "fields=11") for line in changed],
+                      [line.replace("first=99", "first=98") for line in changed],
+                      [line.replace("pending=3", "pending=0") for line in changed],
+                      [line.replace("add=1", "add=3") for line in changed]):
+            with self.assertRaises(ValueError):
+                gp.check_refills(base, wrong, 2)
+        with self.assertRaises(ValueError):
+            gp.check_refills(base, changed, 1)
+
     def test_only_accept_complete_extra_skip_with_strict_event_order(self):
         queued = build(10).replace(" |", " e=2 |")
         second = queued.replace("build.queue b_granary e=2", "granary.second id=9 age=181000")

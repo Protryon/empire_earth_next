@@ -1,0 +1,24 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -643,11 +643,20 @@
+     -- Remove only unpaid requests. Paid training always finishes.
+     local pending = um.waiting[C.citizen] or 0
+     local paid = production(view, C.citizen) + production(view, C.female_citizen)
+-    if pending > 0 and M.hire_for_jobs(memory) then
++    -- Keep track of the withdrawn part of this batch. A brief alarm
++    -- can close and reopen a mine before the paid workers finish.
++    if pending == 0 and paid == 0 then um.withdrawn = nil end
++    if (pending > 0 or um.withdrawn) and M.hire_for_jobs(memory) then
+         local openings = math.max(0, M.wanted_citizens(view, memory) - M.workers(view, memory) - paid)
+         if pending > openings then
+             local cut = M.cancel_request(memory, C.citizen, pending - openings)
++            um.withdrawn = (um.withdrawn or 0) + cut
+             print(string.format("classic_lua labor.trim pending=%d paid=%d cut=%d", pending, paid, cut))
++        elseif um.withdrawn and openings > pending and room > 0 and um.enabled then
++            local refill = math.min(openings - pending, um.withdrawn)
++            M.request(view, memory, C.citizen, refill)
++            um.withdrawn = um.withdrawn > refill and um.withdrawn - refill or nil
++            print(string.format("classic_lua labor.reopen pending=%d paid=%d add=%d", pending, paid, refill))
+         end
+     end
+     local requested = M.is_requested(memory, C.citizen) or M.is_requested(memory, C.female_citizen)

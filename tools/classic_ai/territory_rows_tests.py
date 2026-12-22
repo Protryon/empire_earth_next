@@ -10,6 +10,20 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import territory_rows as report
 
 
+class BalanceTests(unittest.TestCase):
+    rows = [(500, dict(stock="20/50/10/3/1", value="350")), (1000, dict(stock="0/0/0/0/0", value="70"))]
+
+    def test_only_matching_cutoff(self):
+        self.assertEqual(report.balances_at(self.rows, 500),
+                         dict(stock_food=20, stock_wood=50, stock_stone=10, stock_gold=3, stock_iron=1,
+                              value=350, economy=434))
+
+    def test_missing_or_duplicate(self):
+        for rows in (self.rows[1:], self.rows * 2):
+            with self.assertRaisesRegex(ValueError, "balance sample"):
+                report.balances_at(rows, 500)
+
+
 class DeliveryTests(unittest.TestCase):
     lines = [
         "EE-AI 200 p1 - deposit unit=8 res=2 carried=15 amount=15",
