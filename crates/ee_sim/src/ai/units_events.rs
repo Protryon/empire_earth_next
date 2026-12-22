@@ -306,7 +306,7 @@ mod tests {
     fn swapped_handles_follow_ownership_and_order_before_callbacks() {
         let mut world = World::new();
         let mut player = Box::new(Player::new_computer());
-        let cp = CpHandle(crate::ids::PlayerHandle::from_u64(world.name_player(&mut player)).unwrap());
+        let cp = CpHandle(world.name_player(&mut player));
         let me = PlayerId::new(1).unwrap();
         world.set_player(me, player);
         let mut add = |id, owner| {
@@ -337,8 +337,10 @@ mod tests {
     fn damage_always_stamps_the_player_even_when_there_is_no_unit_to_notify() {
         let mut world = World::new();
         let cp = CpHandle(
-            crate::ids::PlayerHandle::from_u64(world.register_unplaced_player(Box::new(Player::new_computer())))
-                .unwrap(),
+            crate::ids::PlayerHandle::from_u64(
+                world.register_unplaced_player(Box::new(Player::new_computer())).raw_u64(),
+            )
+            .unwrap(),
         );
         let hit = |unit| Event::Unit(unit, Notice::Damage { attacker_player: 0, amount: 2, lost: 0 });
         hit(0).deliver(&mut world, cp, None, -8);
@@ -356,7 +358,7 @@ mod tests {
         let mut world = World::new();
         let slot = PlayerId::new(2).unwrap();
         let mut player = Box::new(Player::new_computer());
-        let cp = CpHandle(crate::ids::PlayerHandle::from_u64(world.name_player(&mut player)).unwrap());
+        let cp = CpHandle(world.name_player(&mut player));
         player.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(cp.0.raw());
         world.set_player(slot, player);
         let mut header = crate::world::view_tests::FakeWorld::default();
@@ -383,19 +385,19 @@ mod tests {
     fn player_events_keep_flare_coordinates_and_ignore_observers_and_absent_state() {
         let mut world = World::new();
         let mut receiver = Box::new(Player::new_computer());
-        let cp = CpHandle(crate::ids::PlayerHandle::from_u64(world.name_player(&mut receiver)).unwrap());
+        let cp = CpHandle(world.name_player(&mut receiver));
         world.set_player(PlayerId::new(1).unwrap(), receiver);
         world.set_standalone_rate(1, 1.);
         let mut sender = Box::new(Player::new());
         sender.rts.mPlayerID = 3;
         let from = world.name_player(&mut sender);
         world.set_player(PlayerId::new(3).unwrap(), sender);
-        receive_flare(&mut world, Some(cp.0), PlayerHandle::from_u64(from), (11, 12));
+        receive_flare(&mut world, Some(cp.0), Some(from), (11, 12));
         assert!(cp.units_in(&world).is_none());
         cp.ensure_units(&mut world);
-        receive_flare(&mut world, Some(cp.0), PlayerHandle::from_u64(from), (17, 41));
+        receive_flare(&mut world, Some(cp.0), Some(from), (17, 41));
         world.player_by_handle_mut(cp.0).unwrap().rts.mObserverMode = true;
-        receive_flare(&mut world, Some(cp.0), PlayerHandle::from_u64(from), (1, 2));
+        receive_flare(&mut world, Some(cp.0), Some(from), (1, 2));
         let events = &cp.units_in(&world).unwrap().events;
         assert_eq!(events.len(), 1);
         assert_eq!((events[0].kind, events[0].other, events[0].unit_type, events[0].amount), (EV_FLARE, 3, 17, 41));
@@ -427,7 +429,7 @@ mod tests {
                     p.saved.mEnemies[enemy] = 1;
                 }
             }
-            let cp = CpHandle(crate::ids::PlayerHandle::from_u64(w.name_player(&mut p)).unwrap());
+            let cp = CpHandle(w.name_player(&mut p));
             if published {
                 p.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(cp.0.raw());
                 header.rts.mPlayers[i] = cp.0.raw();
@@ -467,7 +469,7 @@ mod tests {
         let mut player = Box::new(Player::new_computer());
         player.rts.mPlayerID = 1;
         player.saved.mEnemies[2] = 1;
-        let cp = CpHandle(crate::ids::PlayerHandle::from_u64(world.name_player(&mut player)).unwrap());
+        let cp = CpHandle(world.name_player(&mut player));
         world.set_player(me, player);
         let mut other = Box::new(Player::new());
         other.rts.mPlayerID = 2;

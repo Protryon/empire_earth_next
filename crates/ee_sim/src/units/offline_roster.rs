@@ -252,7 +252,7 @@ impl Roster {
         {
             return Err("unexpected player setup output");
         }
-        let seats: Vec<_> = self.seats.iter().map(|s| world.player_handle(s.id) as usize).collect();
+        let seats: Vec<_> = self.seats.iter().filter_map(|s| world.player_key(s.id)).collect();
         crate::units::player_diplomacy::restore_shared_sight(world, &seats);
         Ok(())
     }
@@ -291,7 +291,8 @@ impl Roster {
                 player.rts.mSlot = u8::MAX;
                 let kind = if seat.computer.is_some() { NewKind::Computer } else { NewKind::Human };
                 let handle = Construction::new(player, kind, false).stage_native(world, difficulty)?;
-                let (old, _) = InstallPlayer { slot: Some(seat.id), handle, binding: TreeBinding::Bind }.install(world);
+                let (old, _) = InstallPlayer { slot: Some(seat.id), handle: Some(handle), binding: TreeBinding::Bind }
+                    .install(world);
                 if old.is_some() {
                     return Err("duplicate catalog player");
                 }

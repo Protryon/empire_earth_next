@@ -1485,16 +1485,19 @@ impl<H: ServerHost> Server<H> {
         if !self.game_was_published.load(SeqCst) {
             return;
         }
-        let body = |run: fn(&Self)| -> ThreadBody {
-            let me = Arc::clone(self);
-            Box::new(move || run(&me))
+        let body = |run: fn(&Self), waited_for: [usize; 2]| {
+            let (me, lost) = (Arc::clone(self), Arc::clone(self));
+            thread_body(move || run(&me), move || waited_for.into_iter().for_each(|e| lost.signal(e)))
         };
-        for (kind, run, slot, line) in [
-            (THREAD_SV_MAIN, Self::main_thread as fn(&Self), &self.main_thread, 1584),
-            (THREAD_SV_SEND, Self::send_thread, &self.send_thread, 1585),
-            (THREAD_SV_XFER, Self::xfer_thread, &self.xfer_thread, 1586),
+        let main = [EV_MAIN_STARTED, EV_MAIN_FINISHED];
+        let send = [EV_SEND_STARTED, EV_SEND_FINISHED];
+        let xfer = [EV_XFER_STARTED, EV_XFER_FINISHED];
+        for (kind, run, waited_for, slot, line) in [
+            (THREAD_SV_MAIN, Self::main_thread as fn(&Self), main, &self.main_thread, 1584),
+            (THREAD_SV_SEND, Self::send_thread, send, &self.send_thread, 1585),
+            (THREAD_SV_XFER, Self::xfer_thread, xfer, &self.xfer_thread, 1586),
         ] {
-            let t = self.host.thread_new(kind, body(run));
+            let t = self.host.thread_new(kind, body(run, waited_for));
             self.verify(t.is_some(), line);
             slot.put(t);
         }

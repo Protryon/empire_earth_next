@@ -8,7 +8,7 @@ use crate::combat::reads::Stored;
 use crate::combat::walks::{AreaRead, AreaScan, EeCombatAreaIn};
 use crate::combat::world::WorldHost;
 use crate::combat::{ceil, damage, hit_factor, EeCombatDamageIn, DAMAGE_DIRECT, DAMAGE_SPLASH, DAMAGE_TRAMPLE};
-use crate::ids::UnitClassHandle;
+use crate::ids::{UnitClassHandle, UnitHandle};
 use ee_base::math::um::lrintf;
 
 const TYPE_VOLCANO_PROJECTILE: u32 = ee_data::known::unit::VOLCANO_PROJECTILE as u32;
@@ -50,7 +50,12 @@ impl DamageSample {
         Self { input, out: damage(&input), before, player, ..Default::default() }
     }
 
-    fn read(world: &crate::World, class: Option<UnitClassHandle>, pair: [u64; 2], call: &EeCombatDamageCall) -> Self {
+    fn read(
+        world: &crate::World,
+        class: Option<UnitClassHandle>,
+        pair: [Option<UnitHandle>; 2],
+        call: &EeCombatDamageCall,
+    ) -> Self {
         use super::store::{player_of_in, stats_of_in, unit_of_in, EE_COMBAT_STORED_COMPLEX_SELF};
         let [unit, target] = pair;
         let source = unit_of_in(world, unit).unwrap_or_default();
@@ -98,9 +103,14 @@ impl DamageSample {
         let mut elevation = None;
         if call.form != DAMAGE_TRAMPLE && hit_factor(&input) > 0. {
             // Stored queries treat a linked part as its own complex target.
-            let complex = if victim.complex == EE_COMBAT_STORED_COMPLEX_SELF { target } else { 0 };
-            let site = crate::units::uc_rest::ElevationSite::read(world, class.into(), unit, complex);
-            let e = site.input(complex != 0, rules, |row| data.entry(row as u32).mFloatValue);
+            let complex = target.filter(|_| victim.complex == EE_COMBAT_STORED_COMPLEX_SELF);
+            let site = crate::units::uc_rest::ElevationSite::read(
+                world,
+                class.into(),
+                UnitHandle::opt_u64(unit),
+                UnitHandle::opt_u64(complex),
+            );
+            let e = site.input(complex.is_some(), rules, |row| data.entry(row as u32).mFloatValue);
             input.elevation = super::elevation(&e);
             elevation = Some(e);
             if call.form == DAMAGE_DIRECT {
@@ -108,8 +118,8 @@ impl DamageSample {
                     .units()
                     .get_by_handle(unit)
                     .and_then(|u| u.complex.mOwner)
-                    .and_then(|id| world.units().handle_of(id));
-                let fanatic = owner.and_then(|o| unit_of_in(world, o)).unwrap_or(source);
+                    .and_then(|id| world.units().key_of(id));
+                let fanatic = unit_of_in(world, owner).unwrap_or(source);
                 input.fanatic = i32::from(fanatic.cloak_timer != 0);
             }
         }
@@ -130,8 +140,8 @@ impl DamageSample {
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Hit {
-    source: u64,
-    target: u64,
+    source: Option<UnitHandle>,
+    target: Option<UnitHandle>,
     player: u32,
     before: i32,
     amount: i32,
@@ -154,7 +164,7 @@ pub(crate) enum HitResult {
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum HitStep {
     Done(HitResult),
-    Splash(u64),
+    Splash(UnitHandle),
     Direct,
 }
 
@@ -200,8 +210,8 @@ pub(super) trait DamageHost: WorldHost {
     #[cfg(test)]
     fn sample_damage(
         &mut self,
-        unit: u64,
-        target: u64,
+        unit: Option<UnitHandle>,
+        target: Option<UnitHandle>,
         call: &EeCombatDamageCall,
         sim_world: &crate::World,
     ) -> DamageSample;
@@ -325,7 +335,7 @@ impl HitPlan {
             if self.kind == HitKind::Obstacle && super::reads::friendly_blocker(world, unit, target) {
                 return HitStep::Done(HitResult::Friendly);
             }
-            let complex = super::reads::stored_complex(world, target).unwrap_or(0);
+            let complex = super::reads::stored_complex(world, target).flatten();
             if let Some(effect) = immunity(world, source.unit_type, complex) {
                 show_immunity(world, complex, effect);
                 return HitStep::Direct;
@@ -334,10 +344,10 @@ impl HitPlan {
         }
         if let Some(scan) = &mut self.scan {
             if let Some(victim) = scan.next(&AreaMap { world, unit }) {
-                if let Some(effect) = immunity(world, source.unit_type, victim) {
-                    show_immunity(world, victim, effect);
+                if let Some(effect) = immunity(world, source.unit_type, Some(victim)) {
+                    show_immunity(world, Some(victim), effect);
                 } else {
-                    self.sample = Some(DamageSample::read(world, class, [unit, victim], &self.splash_call()));
+                    self.sample = Some(DamageSample::read(world, class, [unit, Some(victim)], &self.splash_call()));
                 }
                 return HitStep::Splash(victim);
             }
@@ -351,8 +361,8 @@ impl HitPlan {
 #[cfg(test)]
 fn resolve<H: DamageHost>(
     h: &mut H,
-    unit: u64,
-    target: u64,
+    unit: Option<UnitHandle>,
+    target: Option<UnitHandle>,
     call: &EeCombatDamageCall,
     sim_world: &crate::World,
 ) -> Option<Hit> {
@@ -360,7 +370,12 @@ fn resolve<H: DamageHost>(
     resolve_sample(h, unit, target, sample)
 }
 
-fn resolve_sample(h: &mut impl DamageHost, unit: u64, target: u64, sample: DamageSample) -> Option<Hit> {
+fn resolve_sample(
+    h: &mut impl DamageHost,
+    unit: Option<UnitHandle>,
+    target: Option<UnitHandle>,
+    sample: DamageSample,
+) -> Option<Hit> {
     h.record_factors(&sample);
     let DamageSample { input, out, before, player, .. } = sample;
     h.capture_damage(unit, target, &input, &out);
@@ -370,8 +385,8 @@ fn resolve_sample(h: &mut impl DamageHost, unit: u64, target: u64, sample: Damag
 #[cfg(test)]
 fn compute_damage<H: DamageHost>(
     h: &mut H,
-    unit: u64,
-    target: u64,
+    unit: Option<UnitHandle>,
+    target: Option<UnitHandle>,
     call: &EeCombatDamageCall,
     sim_world: &crate::World,
 ) -> Option<i32> {
@@ -403,7 +418,7 @@ fn hit_sources(
 }
 
 #[cfg(not(test))]
-pub(super) fn hit_class(w: &crate::World, class: Option<UnitClassHandle>, unit: u64) -> HitClass {
+pub(super) fn hit_class(w: &crate::World, class: Option<UnitClassHandle>, unit: Option<UnitHandle>) -> HitClass {
     use crate::world::view::{ClassView, UnitView};
     let source = UnitView::from_world_handle(w, unit);
     let launcher =
@@ -447,21 +462,21 @@ pub(super) fn hit_class(w: &crate::World, class: Option<UnitClassHandle>, unit: 
 /// Only stable weapon properties and the area cursor survive a hit callback.
 /// Each step prepares at most one victim's damage.
 pub(super) struct HitPlan {
-    unit: u64,
+    unit: Option<UnitHandle>,
     kind: HitKind,
     scan: Option<AreaScan>,
-    target: u64,
-    complex: u64,
+    target: Option<UnitHandle>,
+    complex: Option<UnitHandle>,
     tile: [i32; 2],
     class: HitClass,
     sample: Option<DamageSample>,
 }
 
 impl HitPlan {
-    fn new(unit: u64, target: u64, kind: HitKind) -> Self {
-        Self { unit, target, kind, complex: 0, tile: [0; 2], class: HitClass::default(), scan: None, sample: None }
+    fn new(unit: Option<UnitHandle>, target: Option<UnitHandle>, kind: HitKind) -> Self {
+        Self { unit, target, kind, complex: None, tile: [0; 2], class: HitClass::default(), scan: None, sample: None }
     }
-    fn start(&mut self, complex: u64, class: HitClass, tile: [i32; 2]) {
+    fn start(&mut self, complex: Option<UnitHandle>, class: HitClass, tile: [i32; 2]) {
         self.class = class;
         self.complex = complex;
         self.tile = tile;
@@ -489,7 +504,7 @@ impl HitPlan {
     }
 
     fn prepare_direct(&mut self, sample: impl FnOnce(&EeCombatDamageCall) -> DamageSample) {
-        if self.target != 0 {
+        if self.target.is_some() {
             self.sample = Some(sample(&EeCombatDamageCall {
                 form: DAMAGE_DIRECT,
                 attack: self.class.attack,
@@ -504,24 +519,24 @@ impl HitPlan {
 
 /// Immunity applies even when the matching template has no graphic.
 #[cfg(not(test))]
-fn immunity(world: &crate::World, kind: Option<u32>, victim: u64) -> Option<usize> {
+fn immunity(world: &crate::World, kind: Option<u32>, victim: Option<UnitHandle>) -> Option<usize> {
     if kind != Some(TYPE_VOLCANO_PROJECTILE) {
         return None;
     }
-    let unit = crate::units::rec::unit_in(world, victim)?;
+    let unit = crate::units::rec::unit_in(world, UnitHandle::opt_u64(victim))?;
     crate::units::cu_world::immunity_graphic_in(world, unit)
 }
 
 #[cfg(not(test))]
-fn show_immunity(world: &mut crate::World, victim: u64, effect: usize) {
+fn show_immunity(world: &mut crate::World, victim: Option<UnitHandle>, effect: usize) {
     if effect != 0 {
-        world.emit_effect(crate::units::host_fwd::unit_request(victim, effect as u64, false));
+        world.emit_effect(crate::units::host_fwd::unit_request(UnitHandle::opt_u64(victim), effect as u64, false));
     }
 }
 
 #[derive(Clone, Copy)]
 pub(super) struct Hunt {
-    victim: u64,
+    victim: Option<UnitHandle>,
     category: u32,
     share: f32,
     splash: bool,
@@ -529,7 +544,7 @@ pub(super) struct Hunt {
 impl Hunt {
     fn remaining(self, before: i32, hp: i32, category: u32, resource: u32, amount: i32) -> Option<i32> {
         if self.category == CATEGORY_LAND_CITIZEN
-            || self.victim == 0
+            || self.victim.is_none()
             || before == 0
             || hp != 0
             || category != CATEGORY_LAND
@@ -547,7 +562,7 @@ impl Hit {
     fn deliver(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
         crate::units::eu_hit::game::run_take_hit(
             owner,
-            (self.target, self.source),
+            (UnitHandle::opt_u64(self.target), UnitHandle::opt_u64(self.source)),
             i64::from(self.amount),
             self.player,
             1,
@@ -578,31 +593,32 @@ impl Hit {
     }
 }
 
-pub(super) fn tile_occupants(world: &crate::World, x: i32, y: i32) -> Vec<u64> {
-    world.map().and_then(|map| map.tile(x.into(), y.into())).map(crate::world::Tile::unit_snapshot).unwrap_or_default()
+/// The units on a tile, in the tile's order.
+pub(super) fn tile_occupants(world: &crate::World, x: i32, y: i32) -> Vec<UnitHandle> {
+    let tile = world.map().and_then(|map| map.tile(x.into(), y.into()));
+    tile.map_or(Vec::new(), |tile| tile.units().iter().filter_map(|&unit| UnitHandle::from_u64(unit)).collect())
 }
 
 struct AreaMap<'w> {
     world: &'w crate::World,
-    unit: u64,
+    unit: Option<UnitHandle>,
 }
 
 impl AreaRead for AreaMap<'_> {
-    fn occupants(&self, x: i32, y: i32) -> Vec<u64> {
+    fn occupants(&self, x: i32, y: i32) -> Vec<UnitHandle> {
         tile_occupants(self.world, x, y)
     }
-    fn parent(&self, handle: u64) -> u64 {
-        crate::world::UnitView::from_world_handle(self.world, handle)
-            .map_or(0, |u| u.complex_unit_handle_in(self.world))
+    fn parent(&self, handle: UnitHandle) -> Option<UnitHandle> {
+        crate::world::UnitView::from_world_handle(self.world, handle).and_then(|u| u.complex_key_in(self.world))
     }
-    fn distance(&self, other: u64) -> f32 {
-        super::query_views::distance_squared_in(self.world, self.unit, other)
+    fn distance(&self, other: UnitHandle) -> f32 {
+        super::query_views::distance_squared_in(self.world, self.unit, Some(other))
     }
-    fn targetable(&self, other: u64) -> bool {
-        super::reads::targetable_in(self.world, self.unit, other)
+    fn targetable(&self, other: UnitHandle) -> bool {
+        super::reads::targetable_in(self.world, self.unit, Some(other))
     }
-    fn same_player(&self, other: u64) -> bool {
-        let [first, second] = super::reads::owners(self.world, [other, self.unit]);
+    fn same_player(&self, other: UnitHandle) -> bool {
+        let [first, second] = super::reads::owners(self.world, [Some(other), self.unit]);
         first == second
     }
 }
@@ -612,8 +628,8 @@ impl AreaRead for AreaMap<'_> {
 /// the class has a shot effect), the kill count and a hunted animal's food.
 pub(super) fn apply_hit(
     h: &mut impl DamageHost,
-    unit: u64,
-    target: u64,
+    unit: Option<UnitHandle>,
+    target: Option<UnitHandle>,
     kind: HitKind,
     sim_world: &mut crate::World,
 ) -> HitResult {
@@ -623,12 +639,12 @@ pub(super) fn apply_hit(
         let (victim, splash) = match h.advance_hit(&mut plan, phase, sim_world) {
             HitStep::Done(result) => return result,
             HitStep::Direct => (target, false),
-            HitStep::Splash(victim) => (victim, true),
+            HitStep::Splash(victim) => (Some(victim), true),
         };
         let hit = plan.sample.take().and_then(|sample| resolve_sample(h, unit, victim, sample));
         let strike = hit.map(|hit| Strike {
             hit,
-            react: !splash && plan.complex != 0 && !plan.class.shot_effect,
+            react: !splash && plan.complex.is_some() && !plan.class.shot_effect,
             hunt: (splash || hit.amount > 0).then_some(Hunt {
                 victim: if splash { victim } else { plan.complex },
                 category: if splash { plan.class.splash_category } else { plan.class.category },
@@ -643,8 +659,8 @@ pub(super) fn apply_hit(
 /// Trample uses the mover's attack and ammunition, with no elevation or splash.
 pub(crate) fn trample_in(
     world: &crate::World,
-    unit: u64,
-    target: u64,
+    unit: Option<UnitHandle>,
+    target: Option<UnitHandle>,
     class: Option<&crate::world::UnitClass>,
     attack: f32,
 ) -> Option<i32> {

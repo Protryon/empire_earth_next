@@ -395,7 +395,7 @@ impl crate::units::uc_body::PlacementHost for Mock {
                 }
             }
             if let Some(player) = check_player {
-                self.notices.push(CreationEvent::ClassMedia { player, buttons: false });
+                self.notices.push(CreationEvent::ClassMedia { player: player.raw_u64(), buttons: false });
             }
             return;
         }

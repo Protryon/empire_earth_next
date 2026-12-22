@@ -3,7 +3,7 @@
 #![cfg(not(test))]
 
 use super::goals::QueueEntry;
-use crate::ids::{GoalId, UnitClassHandle};
+use crate::ids::{GoalId, PlayerHandle, UnitClassHandle};
 use crate::units::uc_body::{EditTarget, UnitEdit};
 use crate::world::game_hooks::GameWorld;
 
@@ -31,7 +31,7 @@ impl ag::AgRecords for crate::World {
         super::player::PlayerQuery::read(
             super::commands::SplitTarget { technology: order.technology, target: order.target },
             self,
-            order.player,
+            PlayerHandle::from_u64(order.player),
         )
     }
 
@@ -114,13 +114,13 @@ impl ag::AgRecords for crate::World {
         super::goal_obj::goal_b1c_in(self, goal)
     }
     fn attack_target(&self, goal: Option<GoalId>) -> u64 {
-        super::goal_obj::GoalRecord::in_world(self, goal).attack().target
+        crate::ids::UnitHandle::opt_u64(super::goal_obj::GoalRecord::in_world(self, goal).attack().target)
     }
     fn is_convert_attack(&self, goal: Option<GoalId>) -> bool {
         super::goal_obj::GoalRecord::in_world(self, goal).attack().convert != 0
     }
     fn heal_target(&self, goal: Option<GoalId>) -> u64 {
-        super::goal_obj::GoalRecord::in_world(self, goal).heal().target
+        crate::ids::UnitHandle::opt_u64(super::goal_obj::GoalRecord::in_world(self, goal).heal().target)
     }
     fn gather_targets(&self, goal: Option<GoalId>) -> Option<(u64, u64)> {
         let record = self.goals().get(goal?)?;
@@ -463,7 +463,13 @@ impl AgHost for AgGame<'_> {
     fn seen_by(&mut self, target: u64, player: u64, sim_world: &crate::World) -> bool {
         // `EECombatIsSeenBy(target, player, true)` (cg_query.rs)
         // SAFETY: a live unit and player
-        crate::combat::cg_query::is_seen_by_for(self.owner, target, player, true, sim_world)
+        crate::combat::cg_query::is_seen_by_for(
+            self.owner,
+            crate::ids::UnitHandle::from_u64(target),
+            crate::ids::PlayerHandle::from_u64(player),
+            true,
+            sim_world,
+        )
     }
     fn can_priest_convert(&mut self, u: u64, target: u64, sim_world: &mut crate::World) -> bool {
         crate::units::uu_body::game::can_priest_convert(self.owner, u, target, sim_world)
@@ -521,7 +527,7 @@ impl AgHost for AgGame<'_> {
         );
     }
     fn clear_attacker(&mut self, goal: Option<GoalId>, sim_world: &mut crate::World) {
-        crate::combat::goal_attack::set_attacker(self.owner, goal, 0, sim_world);
+        crate::combat::goal_attack::set_attacker(self.owner, goal, None, sim_world);
     }
     fn suits(&mut self, goal: Option<GoalId>, u: u64, sim_world: &mut crate::World) -> bool {
         super::goal_obj::invoke_in(self.owner, goal, super::rust_goal::GoalAction::Suits, (u, 0), sim_world) != 0

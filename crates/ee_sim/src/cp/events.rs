@@ -499,7 +499,7 @@ pub(super) fn retirement_targets(world: &crate::World, player: PlayerHandle, sea
             .then(|| (complex.handle(), class.unit_type() as i32))
     });
     unseen_retirements(&humans, candidates, |unit, viewer| {
-        crate::combat::leaves::seen_by_in(world, unit, Some(viewer.raw_u64()), true)
+        crate::combat::leaves::seen_by_in(world, crate::ids::UnitHandle::from_u64(unit), Some(Some(viewer)), true)
     })
 }
 

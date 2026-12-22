@@ -3,7 +3,7 @@
 
 #![cfg(not(test))]
 
-use crate::ids::UnitClassHandle;
+use crate::ids::{PlayerHandle, UnitClassHandle};
 use ee_base::math::types::Ge2DPoint;
 use ee_base::math::types::GeTransformation;
 
@@ -518,7 +518,11 @@ pub(crate) fn pick_tile_near_in(
             let tiles = match approach {
                 Approach::Adjacent => adjacent_tiles(reader, (unit, container), sim_world),
                 Approach::Firing => {
-                    let (origin, range) = crate::combat::leaves::firing_ring_in(reader.0, unit, container);
+                    let (origin, range) = crate::combat::leaves::firing_ring_in(
+                        reader.0,
+                        crate::ids::UnitHandle::from_u64(unit),
+                        crate::ids::UnitHandle::from_u64(container),
+                    );
                     firing_tiles(reader, origin, container, range)
                 }
             };
@@ -885,7 +889,12 @@ pub(super) fn within_reach_in(world: &crate::World, unit: u64, target: u64, at: 
     let ids = [unit, target].map(|u| noted_unit(world, u));
     let distance = uu_world::gather_distance_squared(&mut super::uu_cases::View(world), unit, target, at, world);
     let recording = super::uu_note::recording(world).then_some(world.shared.recording.as_ref());
-    let measurement = crate::combat::cg_query::cgq_in_gather_reach(world, distance, unit, target);
+    let measurement = crate::combat::cg_query::cgq_in_gather_reach(
+        world,
+        distance,
+        crate::ids::UnitHandle::from_u64(unit),
+        crate::ids::UnitHandle::from_u64(target),
+    );
     let n = Note::begin(world, if at.is_none() { 60 } else { 61 });
     if let Some(p) = at {
         n.p(p);
@@ -980,12 +989,12 @@ pub fn build_wall(owner: &dyn GameWorld, group: u64, pieces: &[u64], sim_world: 
 }
 
 pub enum WallSource {
-    Class { class: Option<UnitClassHandle>, player: u64 },
-    Technology { technology: i32, player: u64 },
+    Class { class: Option<UnitClassHandle>, player: crate::ids::PlayerHandle },
+    Technology { technology: i32, player: crate::ids::PlayerHandle },
 }
 
-impl From<(Option<UnitClassHandle>, u64)> for WallSource {
-    fn from((class, player): (Option<UnitClassHandle>, u64)) -> Self {
+impl From<(Option<UnitClassHandle>, crate::ids::PlayerHandle)> for WallSource {
+    fn from((class, player): (Option<UnitClassHandle>, crate::ids::PlayerHandle)) -> Self {
         Self::Class { class, player }
     }
 }
@@ -1022,11 +1031,11 @@ pub fn plan_wall_in(
                     let class = match source {
                         WallSource::Class { class, .. } => class,
                         WallSource::Technology { technology, .. } => {
-                            super::tech_cases::wall_class_in(world, player, i64::from(technology))
+                            super::tech_cases::wall_class_in(world, player.raw_u64(), i64::from(technology))
                         }
                     };
                     let wall = uu_world::WallClass::read(&mut super::uu_cases::View(world), class);
-                    let player_id = noted_player(world, player);
+                    let player_id = noted_player(world, player.raw_u64());
                     let prefix = noted_units(world, pieces);
                     let note = Note::begin(world, 74);
                     note.f(start_x)
@@ -1042,7 +1051,7 @@ pub fn plan_wall_in(
                         [start_x, start_y],
                         [end_x, end_y],
                         wall,
-                        player,
+                        player.raw_u64(),
                         foundation,
                         world,
                     );
@@ -1446,8 +1455,8 @@ pub(crate) fn collect_matching(
     let Some(map) = map else { return out.len() as i32 };
     let Some(regions) = map.unit_regions_ref() else { return out.len() as i32 };
     let owner = match &filter {
-        RegionFilter::Morale { slot, .. } => crate::app::active::player_at(world, *slot).unwrap_or(0),
-        _ => 0,
+        RegionFilter::Morale { slot, .. } => crate::app::active::player_at(world, *slot),
+        _ => None,
     };
     let footprint = |handle| {
         let Some(u) = world.units().get_by_handle(handle) else { return Default::default() };
@@ -1464,7 +1473,7 @@ pub(crate) fn collect_matching(
             }
             RegionFilter::Morale { area, types, .. } => unit().is_some_and(|u| {
                 let Some(class) = u.class_in(world) else { return false };
-                u.player_in(world).map_or(0, |p| p.handle()) == owner
+                u.player_in(world).map_or(0, |p| p.handle()) == PlayerHandle::opt_u64(owner)
                     && u.hit_points() as i32 > 0
                     && u.is_built()
                     && area.includes(u.tile_xy(), class.tile_size())

@@ -106,7 +106,7 @@ fn staged_unit_loader_keeps_its_human_allocation_groups_and_tree() {
     assert!(world.player(id(2)).is_none());
     roster.install_with_human(&mut world, id(1)).unwrap();
     let player = world.player(id(1)).unwrap();
-    assert_eq!(player.as_handle(), handle);
+    assert_eq!(player.handle(), handle);
     assert_eq!(player.objects.mActiveGroup.map_or(0, ee_sim::ids::GroupId::to_raw), group);
     assert_eq!(player.objects.mTechnologies, Some(tree));
     assert_eq!(Roster::capture(&world).unwrap(), roster);
@@ -172,7 +172,7 @@ fn player_startup_only_resets_epoch_and_statistics_for_a_fresh_scenario_tree() {
         player.objects.mTechnologies = Some(tree);
         let handle = world.register_unplaced_player(player);
         let (_, installed) =
-            InstallPlayer { slot: Some(id(1)), handle, binding: TreeBinding::Bind }.install(&mut world);
+            InstallPlayer { slot: Some(id(1)), handle: Some(handle), binding: TreeBinding::Bind }.install(&mut world);
         let bound = BoundTree::resolve(&world, installed.unwrap()).unwrap();
         let mut startup = PlayerStartup::new(handle, bound, epochs);
         assert_eq!(startup.resume_in(&mut world, 0, true), None);

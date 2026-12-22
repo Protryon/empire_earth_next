@@ -84,6 +84,17 @@ What changed beside the statics:
 - **A failed `publish` closes what it opened.** When the transfer listener did not open, the game's sockets stayed open
   and the port stayed busy until the program ended.
 - A closed port is free when `close` returns (`a_closed_port_is_free_at_once`).
+- **Nobody can start the engine's file transfer any more: a candidate for deletion.** A lobby's saved game or scenario
+  goes through the lobby (uploaded to the host's pocket lobby or the Internet's, fetched by each joiner) before the
+  engine's server exists. Found by reading the callers. `NESynchronousServer::xfer_file_to_client` has two:
+  - `gamecpp::server::xfer_game_file`, when a client joins (`ee_sim::netmsg::session`): it sends only if the options are
+    not multiplayer, and every server with sockets (`lobby/launch.rs`, the command line's `hostgame`, the host
+    migration) belongs to a multiplayer game;
+  - `ui15a_direct::server_xfer_lobby_file`, from the lobby form's Load (`LobbyCall::Xfer`): the form is the single
+    player Random Map screen now, whose other slots hold no human.
+
+  With them would go `create_transfer_file`, `abort_xfer`, `reset_xfer`, the transfer threads and their state in the
+  message manager, the plug-in's transfer listener and connection (the game's second port), and the transfer replays.
 
 The goldens and the bytes sent are unchanged.
 

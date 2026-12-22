@@ -15,7 +15,7 @@ const ACTION_PREPARE_TO_MOVE: i64 = 8000;
 pub(super) fn area_hull(world: &crate::World, player: PlayerHandle, tile: [i32; 2]) -> Option<(i32, i32)> {
     let area = crate::units::player_rest::nearest_area(
         &mut crate::units::player_rest::game::Towns(world),
-        player.raw_u64(),
+        player,
         tile[0],
         tile[1],
         true,

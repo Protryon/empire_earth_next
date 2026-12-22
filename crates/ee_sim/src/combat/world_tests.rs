@@ -1,5 +1,5 @@
 use super::*;
-use crate::combat::query_views::{Field, FixtureReads};
+use crate::combat::query_views::{Field, FixtureReads, ReadKey};
 use crate::combat::reads::{Effect, Link};
 use ee_base::math::types::GeTransformation;
 use std::collections::HashMap;
@@ -10,8 +10,8 @@ enum Shot {
     Reload(i32),
     Drop,
     Line,
-    Hit(u64),
-    Sparks(u64),
+    Hit(Option<UnitHandle>),
+    Sparks(UnitHandle),
     Terrain([i32; 2]),
     Launch,
     Turret,
@@ -29,24 +29,25 @@ use Shot::*;
 #[derive(Clone, Debug, Default)]
 pub(crate) struct World {
     reads: HashMap<(Field, u64), u32>,
-    handles: HashMap<(Link, u64), u64>,
+    links: HashMap<(Link, Option<UnitHandle>), Option<UnitHandle>>,
+    players: HashMap<Option<UnitHandle>, Option<PlayerHandle>>,
     shot: ShotClass,
     finished: Vec<bool>,
     tag_during_trail: Option<u32>,
     ammunition: u32,
     turret: bool,
-    drop_target: u64,
+    drop_target: Option<UnitHandle>,
     obstruction: Option<Obstruction>,
-    sparks: Option<u64>,
-    can_attack: Vec<u64>,
+    sparks: Option<UnitHandle>,
+    can_attack: Vec<Option<UnitHandle>>,
     separate: bool,
     footprint: (i32, i32),
     direct_reach: bool,
-    continents: HashMap<u64, AreaHandle>,
-    continent_reads: Vec<u64>,
-    adjacent: Option<(AreaHandle, AreaHandle)>,
-    connected: Option<(u64, (AreaHandle, AreaHandle))>,
-    connection_reads: Vec<(u64, (AreaHandle, AreaHandle))>,
+    continents: HashMap<Option<UnitHandle>, crate::ids::AreaHandle>,
+    continent_reads: Vec<Option<UnitHandle>>,
+    adjacent: Option<(crate::ids::AreaHandle, crate::ids::AreaHandle)>,
+    connected: Option<(Option<UnitHandle>, (crate::ids::AreaHandle, crate::ids::AreaHandle))>,
+    connection_reads: Vec<(Option<UnitHandle>, (crate::ids::AreaHandle, crate::ids::AreaHandle))>,
     blocked: Vec<usize>,
     corners: Vec<[i32; 4]>,
     paths: Vec<AttackPath>,
@@ -56,20 +57,20 @@ pub(crate) struct World {
 }
 
 impl World {
-    fn set(&mut self, code: Field, object: u64, value: u32) -> &mut Self {
-        self.reads.insert((code, object), value);
+    fn set(&mut self, code: Field, object: impl ReadKey, value: u32) -> &mut Self {
+        self.reads.insert((code, object.number()), value);
         self
     }
-    fn real(&mut self, code: Field, object: u64, value: f32) -> &mut Self {
+    fn real(&mut self, code: Field, object: impl ReadKey, value: f32) -> &mut Self {
         self.set(code, object, value.to_bits())
     }
-    fn tile(&mut self, object: u64, x: i32, y: i32) -> &mut Self {
+    fn tile(&mut self, object: Option<UnitHandle>, x: i32, y: i32) -> &mut Self {
         self.set(Field::TileX, object, x as u32).set(Field::TileY, object, y as u32)
     }
 }
 
 impl FixtureReads for World {
-    fn sample(&mut self, code: Field, object: EeCombatHandle, _arg: i32) -> u32 {
+    fn sample(&mut self, code: Field, object: u64, _arg: i32) -> u32 {
         if code == Field::Id && !self.reads.contains_key(&(code, object)) {
             return object as u32;
         }
@@ -77,47 +78,52 @@ impl FixtureReads for World {
     }
 }
 impl QueryHost for World {
-    fn complex_unit(&mut self, object: u64, _sim_world: &crate::World) -> u64 {
-        self.handles.get(&(Link::Complex, object)).copied().unwrap_or(0)
+    fn complex_unit(&mut self, object: Option<UnitHandle>, _sim_world: &crate::World) -> Option<UnitHandle> {
+        self.links.get(&(Link::Complex, object)).copied().flatten()
     }
-    fn unit_owner(&mut self, object: u64) -> u64 {
-        self.handles.get(&(Link::Owner, object)).copied().unwrap_or(0)
+    fn unit_owner(&mut self, object: Option<UnitHandle>) -> Option<UnitHandle> {
+        self.links.get(&(Link::Owner, object)).copied().flatten()
     }
-    fn goal_target(&mut self, object: u64) -> u64 {
-        self.handles.get(&(Link::GoalTarget, object)).copied().unwrap_or(0)
+    fn goal_target(&mut self, object: Option<UnitHandle>) -> Option<UnitHandle> {
+        self.links.get(&(Link::GoalTarget, object)).copied().flatten()
     }
-    fn unit_player(&mut self, object: u64, _sim_world: &crate::World) -> u64 {
-        self.handles.get(&(Link::Player, object)).copied().unwrap_or(0)
+    fn unit_player(&mut self, object: Option<UnitHandle>, _sim_world: &crate::World) -> Option<PlayerHandle> {
+        self.players.get(&object).copied().flatten()
     }
-    fn attack_target(&mut self) -> u64 {
-        0
+    fn attack_target(&mut self) -> Option<UnitHandle> {
+        None
     }
-    fn set_weapon_tag(&mut self, object: u64, tag: u32) {
+    fn set_weapon_tag(&mut self, object: Option<UnitHandle>, tag: u32) {
         self.acts.push(Effect::WeaponTag(object, tag));
     }
-    fn ignore_target(&mut self, object: u64) {
+    fn ignore_target(&mut self, object: Option<UnitHandle>) {
         self.acts.push(Effect::Ignore(object));
     }
-    fn location(&mut self, _object: EeCombatHandle) -> GeTransformation {
+    fn location(&mut self, _object: Option<UnitHandle>) -> GeTransformation {
         GeTransformation::IDENTITY
     }
-    fn footprint_tile(&mut self, _object: EeCombatHandle) -> (i32, i32) {
+    fn footprint_tile(&mut self, _object: Option<UnitHandle>) -> (i32, i32) {
         self.footprint
     }
 }
 
 impl WorldHost for World {
-    fn other_continent(&mut self, _: u64, _: u64, _sim_world: &mut crate::World) -> bool {
+    fn other_continent(&mut self, _: Option<UnitHandle>, _: Option<UnitHandle>, _sim_world: &mut crate::World) -> bool {
         self.separate
     }
-    fn obstruction(&mut self, _: u64, _: u64, _sim_world: &crate::World) -> Option<Obstruction> {
+    fn obstruction(
+        &mut self,
+        _: Option<UnitHandle>,
+        _: Option<UnitHandle>,
+        _sim_world: &crate::World,
+    ) -> Option<Obstruction> {
         self.log.push(Line);
         self.obstruction
     }
-    fn direct_reach(&mut self, _: u64, _: u64) -> bool {
+    fn direct_reach(&mut self, _: Option<UnitHandle>, _: Option<UnitHandle>) -> bool {
         self.direct_reach
     }
-    fn linked_reach(&mut self, unit: u64, target: u64) -> bool {
+    fn linked_reach(&mut self, unit: Option<UnitHandle>, target: Option<UnitHandle>) -> bool {
         self.continent_reads.extend([unit, target]);
         linked_reach(
             self.continents.get(&unit).copied(),
@@ -135,14 +141,14 @@ impl WorldHost for World {
         self.corners.push(edge);
         self.blocked.contains(&i)
     }
-    fn attack_path(&mut self, _: u64, _: u64, path: AttackPath) -> Option<(i32, i32)> {
+    fn attack_path(&mut self, _: Option<UnitHandle>, _: Option<UnitHandle>, path: AttackPath) -> Option<(i32, i32)> {
         self.paths.push(path);
         self.first_tile
     }
 }
 
-const UNIT: u64 = 0x100;
-const TARGET: u64 = 0x200;
+const UNIT: Option<UnitHandle> = UnitHandle::from_raw(0x100);
+const TARGET: Option<UnitHandle> = UnitHandle::from_raw(0x200);
 
 fn entry(tile: (i32, i32), from: (i32, i32), unit_id: u32, time: u32) -> Ignored {
     Ignored { mTileX: tile.0, mTileY: tile.1, mFromX: from.0, mFromY: from.1, mUnitID: unit_id, mTime: time }
@@ -225,17 +231,17 @@ fn installed_target_reach_uses_the_directed_continent_link_after_a_failed_path()
     let destination = place(2);
     let outside = place(-1);
     let reach = |w: &crate::World, a, b| linked_reach_in(w, w.units().get_by_handle(a).unwrap(), b);
-    assert!(!reach(&w, source, destination), "no published manager in a staged session");
+    assert!(!reach(&w, source, UnitHandle::from_u64(destination)), "no published manager in a staged session");
     w.set_standalone_rate(2, 1.);
-    assert!(reach(&w, source, destination));
-    assert!(!reach(&w, destination, source));
-    assert!(!reach(&w, source, outside));
-    assert!(reach(&w, source, source));
+    assert!(reach(&w, source, UnitHandle::from_u64(destination)));
+    assert!(!reach(&w, destination, UnitHandle::from_u64(source)));
+    assert!(!reach(&w, source, UnitHandle::from_u64(outside)));
+    assert!(reach(&w, source, UnitHandle::from_u64(source)));
 }
 
 #[test]
 fn reach_tries_the_direct_test_the_link_then_the_connection_with_the_target() {
-    let (from, to) = (AreaHandle::fixture(0x10), AreaHandle::fixture(0x20));
+    let [from, to] = [0x10, 0x20].map(crate::ids::AreaHandle::fixture);
     let mut w = World { direct_reach: true, ..Default::default() };
     assert!(can_reach_unit(&mut w, UNIT, TARGET));
     assert!(w.continent_reads.is_empty());
@@ -300,7 +306,7 @@ fn reachable_world() -> World {
     w.tile(UNIT, 10, 10).tile(TARGET, 20, 14).set(Field::TileSize, TARGET, 1);
     w.real(Field::Range, UNIT, 3.0).real(Field::ClassMaxVelocity, UNIT, 2.0);
     w.set(Field::Domains, UNIT, 2).real(Field::DistanceSquared, TARGET, 116.0);
-    w.real(Field::LineOfSight, UNIT, 6.2).set(Field::MapSize, 0, 25);
+    w.real(Field::LineOfSight, UNIT, 6.2).set(Field::MapSize, (), 25);
     w
 }
 
@@ -320,16 +326,25 @@ fn attack_destination_defers_only_an_on_map_flight() {
     other.rts.mTileY = 14;
     other.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     let (key, target) = world.units_mut().insert(other, false);
-    assert!(matches!(Destination::read(&world, unit, target), Destination::Unavailable));
+    assert!(matches!(
+        Destination::read(&world, UnitHandle::from_u64(unit), UnitHandle::from_u64(target)),
+        Destination::Unavailable
+    ));
     world.units_mut().get_mut(key).unwrap().rts.mTileX = 9;
-    assert!(matches!(Destination::read(&world, unit, target), Destination::Flight((9, 14))));
-    assert!(!high_shot(&world, unit));
+    assert!(matches!(
+        Destination::read(&world, UnitHandle::from_u64(unit), UnitHandle::from_u64(target)),
+        Destination::Flight((9, 14))
+    ));
+    assert!(!high_shot(&world, UnitHandle::from_u64(unit)));
     let mut grounded = crate::world::UnitClass::new();
     grounded.fields.mMaxVelocity = 0.;
     let second = crate::ids::ClassId::new(2);
     world.unit_classes_mut().insert(second, grounded);
     world.units_mut().get_mut(key).unwrap().unit.mUnitClass = Some(second);
-    assert!(matches!(Destination::read(&world, target, unit), Destination::Ready(Approach::InRange)));
+    assert!(matches!(
+        Destination::read(&world, UnitHandle::from_u64(target), UnitHandle::from_u64(unit)),
+        Destination::Ready(Approach::InRange)
+    ));
 }
 
 #[test]
@@ -356,9 +371,14 @@ fn attack_approach_uses_the_live_special_range_and_nearest_footprint() {
     unit.complex.mIsSpecialAttack = true;
     let (key, source) = world.units_mut().insert(unit, false);
     let (_, target) = world.units_mut().insert(make(10, 0.), false);
-    assert!(matches!(Approach::read(&world, source, target), Approach::InRange));
+    assert!(matches!(
+        Approach::read(&world, UnitHandle::from_u64(source), UnitHandle::from_u64(target)),
+        Approach::InRange
+    ));
     world.units_mut().get_mut(key).unwrap().complex.mIsSpecialAttack = false;
-    let Approach::Search(path, range) = Approach::read(&world, source, target) else {
+    let Approach::Search(path, range) =
+        Approach::read(&world, UnitHandle::from_u64(source), UnitHandle::from_u64(target))
+    else {
         panic!("expected a path search")
     };
     assert_eq!(range, 2.);
@@ -441,7 +461,7 @@ fn the_sight_sets_the_margin_when_beyond_the_range_and_a_big_target_its_nearest_
     w.real(Field::Range, UNIT, 1.0).real(Field::LineOfSight, UNIT, 2.2);
     w.set(Field::TileSize, TARGET, 3);
     w.footprint = (19, 13);
-    w.set(Field::MapSize, 0, 200);
+    w.set(Field::MapSize, None::<UnitHandle>, 200);
     attack_reachable(&mut w, UNIT, TARGET, sim_world);
     let path = w.paths[0];
     // the range 1 counts 2; the sight 2.2 > 2: radius ceil(2.2) 3, margin 6; the limit 9*9+3*3 = 90 -> 35
@@ -480,15 +500,15 @@ fn the_short_limit_is_doubled() {
 
 // ---- Attacked
 
-const PLAYER: u64 = 0x1;
-const ENEMY: u64 = 0x2;
+const PLAYER: Option<PlayerHandle> = PlayerHandle::from_raw(0x1);
+const ENEMY: Option<PlayerHandle> = PlayerHandle::from_raw(0x2);
 // ---- FireShot
 
-const DROP: u64 = 0x500;
-const BLOCKER: u64 = 0x600;
+const DROP: Option<UnitHandle> = UnitHandle::from_raw(0x500);
+const BLOCKER: Option<UnitHandle> = UnitHandle::from_raw(0x600);
 
 impl World {
-    fn begin_shot(&mut self, unit: u64, sim_world: &mut crate::World) -> Option<u32> {
+    fn begin_shot(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) -> Option<u32> {
         use crate::combat::query_views::QueryReads;
         let count = self.weapon_tag_count(sim_world, unit);
         if self.unit_type(unit) == W_TYPE_CP_MISSILE_BASE {
@@ -506,13 +526,19 @@ impl World {
     }
 }
 
-fn fire_shot(h: &mut World, unit: u64, sim_world: &mut crate::World) {
+fn fire_shot(h: &mut World, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
     let tags = h.begin_shot(unit, sim_world);
     super::fire_shot(h, unit, tags, sim_world);
 }
 
 impl ShotHost for World {
-    fn apply_hit(&mut self, unit: u64, target: u64, kind: HitKind, sim_world: &mut crate::World) -> HitResult {
+    fn apply_hit(
+        &mut self,
+        unit: Option<UnitHandle>,
+        target: Option<UnitHandle>,
+        kind: HitKind,
+        sim_world: &mut crate::World,
+    ) -> HitResult {
         use crate::combat::query_views::QueryReads;
         if kind == HitKind::Obstacle {
             let other = self.unit_player(target, sim_world);
@@ -531,18 +557,29 @@ impl ShotHost for World {
         }
         HitResult::Complete
     }
-    fn launch_stored(&mut self, _: u64, _sim_world: &mut crate::World) {
+    fn launch_stored(&mut self, _: Option<UnitHandle>, _sim_world: &mut crate::World) {
         self.log.push(StoredMissile);
     }
-    fn launch(&mut self, _: u64, _: u64, point: [f32; 3], turret: bool, _sim_world: &mut crate::World) {
+    fn launch(
+        &mut self,
+        _: Option<UnitHandle>,
+        _: Option<UnitHandle>,
+        point: [f32; 3],
+        turret: bool,
+        _sim_world: &mut crate::World,
+    ) {
         assert_eq!(point, [1., 2., 3.]);
         self.log.push(if turret { Turret } else { Launch });
     }
-    fn idle(&mut self, _: u64, _sim_world: &mut crate::World) {
+    fn idle(&mut self, _: Option<UnitHandle>, _sim_world: &mut crate::World) {
         self.log.push(Idle);
     }
 
-    fn aim(&mut self, unit: u64, sim_world: &mut crate::World) -> (u64, [f32; 3], ShotPlan) {
+    fn aim(
+        &mut self,
+        unit: Option<UnitHandle>,
+        sim_world: &mut crate::World,
+    ) -> (Option<UnitHandle>, [f32; 3], ShotPlan) {
         use crate::combat::query_views::QueryReads;
         self.log.push(Drop);
         (
@@ -558,7 +595,12 @@ impl ShotHost for World {
         )
     }
 
-    fn emit(&mut self, unit: u64, events: impl Iterator<Item = ShotEvent>, sim_world: &mut crate::World) {
+    fn emit(
+        &mut self,
+        unit: Option<UnitHandle>,
+        events: impl Iterator<Item = ShotEvent>,
+        sim_world: &mut crate::World,
+    ) {
         for event in events {
             self.show(unit, event, sim_world);
         }
@@ -566,7 +608,7 @@ impl ShotHost for World {
 }
 
 impl World {
-    fn show(&mut self, unit: u64, effect: ShotEvent, sim_world: &mut crate::World) {
+    fn show(&mut self, unit: Option<UnitHandle>, effect: ShotEvent, sim_world: &mut crate::World) {
         use crate::combat::query_views::QueryReads;
         if matches!(&effect, ShotEvent::Trail { .. })
             && self.category(unit) == W_CATEGORY_LAND_CITIZEN
@@ -596,7 +638,7 @@ impl World {
             ShotEvent::Muzzle => Flash,
             ShotEvent::Trail { target, point } => {
                 assert_eq!(point, [1., 2., 3.]);
-                if target == 0 {
+                if target.is_none() {
                     At
                 } else {
                     Between
@@ -606,7 +648,7 @@ impl World {
         self.log.push(output);
     }
 
-    fn finish_shot(&mut self, unit: u64, end: Option<ShotEnd>, sim_world: &mut crate::World) {
+    fn finish_shot(&mut self, unit: Option<UnitHandle>, end: Option<ShotEnd>, sim_world: &mut crate::World) {
         self.finished.push(end.is_some());
         let Some(end) = end else { return };
         use crate::combat::query_views::QueryReads;
@@ -692,7 +734,11 @@ fn high_shot_rechecks_mode_after_the_draw_and_uses_the_committed_timer() {
     });
     let session = Arc::new(TestOwner(Mutex::new(world)));
     let owner: &dyn GameWorld = session.as_ref();
-    let shot = || owner.update(|sim_world| ShotTrigger::Direct { class: Some(class) }.timing(owner, unit, sim_world));
+    let shot = || {
+        owner.update(|sim_world| {
+            ShotTrigger::Direct { class: Some(class) }.timing(owner, UnitHandle::from_u64(unit), sim_world)
+        })
+    };
     assert_eq!(shot(), (0, Some(ShotLaunch { class: Some(class), tags: Some(0) })));
     let seed = || owner.inspect(|w| w.gameplay_seed());
     assert_eq!(seed(), 1_210_316_419);
@@ -757,13 +803,13 @@ fn shot_rotation_uses_the_installed_animation_even_with_no_renderer_tags() {
     unit.complex.mAnimation = 1;
     let (id, unit) = world.units_mut().insert(unit, false);
     assert_eq!(world.shared.graphics.part(handle as u64, 1, crate::geom::graphic::Tags::Count).tag_count, Some(2));
-    let (tags, index) = weapon_tags(&world, unit);
+    let (tags, index) = weapon_tags(&world, UnitHandle::from_u64(unit));
     assert_eq!((tags, index), (2, 0));
     let end = ShotEnd { tags, uses_ammunition: false };
     end.commit(&mut world, id);
-    assert_eq!(weapon_tags(&world, unit), (2, 1));
+    assert_eq!(weapon_tags(&world, UnitHandle::from_u64(unit)), (2, 1));
     world.units_mut().get_mut(id).unwrap().complex.mAnimation = 3;
-    assert_eq!(weapon_tags(&world, unit), (0, 1));
+    assert_eq!(weapon_tags(&world, UnitHandle::from_u64(unit)), (0, 1));
     assert_eq!(world.shared.graphics.weapon_count(handle as u64, 3), None);
 }
 
@@ -779,9 +825,9 @@ fn filtered_impacts_run_through_to_the_next_output_and_trails_precede_ammo() {
     unit.complex.mAmmunition = 4;
     let (key, _) = world.units_mut().insert(unit, false);
     let mut events = [
-        ShotEvent::Impact(Obstruction::Unit(0)),
+        ShotEvent::Impact(Obstruction::Unit(UnitHandle::fixture(0))),
         ShotEvent::Muzzle,
-        ShotEvent::Trail { target: 0, point: [1., 2., 3.] },
+        ShotEvent::Trail { target: None, point: [1., 2., 3.] },
         ShotEvent::Finish(Some(ShotEnd { tags: 4, uses_ammunition: true })),
     ]
     .into_iter();
@@ -871,23 +917,23 @@ fn a_direct_shot_hits_the_target_or_its_blocker() {
 
     // an enemy blocker takes the hit
     let mut w = shot_world(ShotClass::default());
-    w.obstruction = Some(Obstruction::Unit(BLOCKER));
-    w.handles.insert((Link::Player, UNIT), PLAYER);
-    w.handles.insert((Link::Player, BLOCKER), ENEMY);
+    w.obstruction = Some(Obstruction::Unit(BLOCKER.unwrap()));
+    w.players.insert(UNIT, PLAYER);
+    w.players.insert(BLOCKER, ENEMY);
     w.set(Field::PlayerId, ENEMY, 3);
-    w.reads.insert((Field::Enemy, PLAYER), 1);
+    w.reads.insert((Field::Enemy, PLAYER.number()), 1);
     fire_shot(&mut w, UNIT, sim_world);
     assert_eq!(w.log.last(), Some(&Hit(BLOCKER)));
 
     // an allied blocker only sparks (when its class has sparks)
-    w.reads.insert((Field::Enemy, PLAYER), 0);
+    w.reads.insert((Field::Enemy, PLAYER.number()), 0);
     w.log.clear();
     fire_shot(&mut w, UNIT, sim_world);
     assert!(w.log == [Drop, Line]);
-    w.sparks = Some(BLOCKER);
+    w.sparks = BLOCKER;
     w.log.clear();
     fire_shot(&mut w, UNIT, sim_world);
-    assert_eq!(w.log.last(), Some(&Sparks(BLOCKER)));
+    assert_eq!(w.log.last(), Some(&Sparks(BLOCKER.unwrap())));
 
     // open ground blocks: the sparks on its tile
     let mut w = shot_world(ShotClass::default());
@@ -950,7 +996,7 @@ fn the_effects_follow_the_tag_points_and_a_low_tech_citizen_plays_no_shot() {
     w.real(Field::Range, UNIT, 1.0);
     fire_shot(&mut w, UNIT, sim_world);
     assert_eq!(&w.log[2..], &[Flash, Between]);
-    w.drop_target = 0;
+    w.drop_target = None;
     w.log.clear();
     fire_shot(&mut w, UNIT, sim_world);
     assert_eq!(&w.log[2..], &[Flash, At]);
@@ -1005,10 +1051,10 @@ fn stored_queries_distinguish_an_unset_tile_from_zero() {
     fn fixture(ctx: Option<&RefCell<QueryContext>>) -> std::cell::RefMut<'_, World> {
         std::cell::RefMut::map(ctx.unwrap().borrow_mut(), |ctx| ctx.fixture.as_deref_mut().unwrap())
     }
-    fn location(_: Option<&RefCell<QueryContext>>, _: u64) -> [f32; 16] {
+    fn location(_: Option<&RefCell<QueryContext>>, _: Option<UnitHandle>) -> [f32; 16] {
         [0.0; 16]
     }
-    fn footprint(_: Option<&RefCell<QueryContext>>, _: u64) -> [i32; 2] {
+    fn footprint(_: Option<&RefCell<QueryContext>>, _: Option<UnitHandle>) -> [i32; 2] {
         [0, 0]
     }
     let ctx = RefCell::new(QueryContext { fixture: Some(Box::new(reachable_world())), ..Default::default() });
@@ -1046,18 +1092,29 @@ fn combat_uses_the_supplied_map_and_keeps_each_scan_order() {
     tile.add_unit_raw(13);
     map.init_unit_regions(2, 2);
     let regions = map.unit_regions_mut().unwrap();
-    regions.add(1, 0, 12);
-    regions.add(1, 0, 13);
+    regions.add(1, 0, UnitHandle::from_raw(12));
+    regions.add(1, 0, UnitHandle::from_raw(13));
     world.install_map(map);
 
     let mut fallback = World::default();
     let mut stored = Stored::with_world(&mut fallback, &world);
     assert_eq!(stored.map_size(), 4);
-    assert_eq!(crate::combat::reads::impact_region(&world, handle), Some(vec![12, 13]));
-    assert_eq!(crate::combat::damage::tile_occupants(&world, 3, 1), [13, 12]);
+    assert_eq!(
+        crate::combat::reads::impact_region(&world, UnitHandle::from_u64(handle)),
+        Some([12, 13].map(UnitHandle::from_raw).to_vec())
+    );
+    assert_eq!(crate::combat::damage::tile_occupants(&world, 3, 1), [13, 12].map(UnitHandle::fixture));
     assert!(crate::combat::damage::tile_occupants(&world, -1, 1).is_empty());
     // Disabled capture must not attempt to resolve fixture handles as live victims.
-    stored.capture_area(handle, 0, &[12, 13], [3, 1], 1., false, sim_world);
+    stored.capture_area(
+        UnitHandle::from_u64(handle),
+        None,
+        &[12, 13].map(UnitHandle::fixture),
+        [3, 1],
+        1.,
+        false,
+        sim_world,
+    );
 }
 
 #[test]

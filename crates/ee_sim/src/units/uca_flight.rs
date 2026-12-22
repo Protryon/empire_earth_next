@@ -147,7 +147,13 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
         destination_in(self.records.owner, unit, goal, target, sim_world);
     }
     fn drop_location(&mut self, unit: u64, target: &mut [f32; 3], sim_world: &mut crate::World) -> u64 {
-        crate::combat::cg_query::find_drop_location_for(self.records.owner, unit, 0, target, sim_world)
+        crate::ids::UnitHandle::opt_u64(crate::combat::cg_query::find_drop_location_for(
+            self.records.owner,
+            crate::ids::UnitHandle::from_u64(unit),
+            None,
+            target,
+            sim_world,
+        ))
     }
     fn airfield(&mut self, unit: u64, sim_world: &crate::World) -> Airfield {
         rec::with_unit_and_class_in(self.records.owner, unit, Airfield::read, sim_world).unwrap_or_default()
@@ -344,8 +350,8 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
     fn hit_distance_squared(&mut self, unit: u64, enemy: u64, sim_world: &mut crate::World) -> f32 {
         crate::combat::cg_query::hit_distance_squared_for(
             self.records.owner,
-            unit,
-            enemy,
+            crate::ids::UnitHandle::from_u64(unit),
+            crate::ids::UnitHandle::from_u64(enemy),
             (-10000., -10000.),
             sim_world,
         )

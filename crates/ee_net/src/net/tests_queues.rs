@@ -463,7 +463,9 @@ impl QHost for Plain {
     fn event_wait(&self, _e: &usize, _timeout: u32) -> Wait {
         Wait::Set
     }
-    fn thread_new(&self, _kind: u32, _body: ThreadBody) -> Option<usize> {
+    fn thread_new(&self, _kind: u32, body: ThreadBody) -> Option<usize> {
+        // (a thread that runs on and does nothing: a body dropped is a thread that did not start)
+        std::mem::forget(body);
         Some(9)
     }
     fn thread_name(&self, _t: &usize, name: &str) {

@@ -1,6 +1,6 @@
 //! Unit creation, launch, flight effects, and target footprints.
 //! The simulation reads the launcher upgrade before applying the launch edits.
-use crate::ids::UnitClassHandle;
+use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
@@ -368,7 +368,7 @@ impl BombBlink {
         let crate::world::GoalKind::AttackUnit(attack) = &goal.state else {
             return None;
         };
-        let target = attack.target;
+        let target = UnitHandle::opt_u64(attack.target);
         let victim = world.units().get_by_handle(target)?;
         if victim.rts.mObjectKind.mValue != super::kinds::EE_OBJECT_COMPLEX_UNIT {
             return None;
@@ -393,13 +393,16 @@ pub(crate) fn launch_stored<H: ShotHost + ?Sized>(
 ) {
     let s = UnitContext { h, class, unit };
     #[cfg(not(test))]
-    let Some((target, location)) =
-        crate::combat::cg_context::with_stored_query_for(s.h.action_owner(), unit, None, |query| {
-            crate::combat::leaves::DropPlan::stored_missile(query, unit, sim_world)
-        })
-    else {
+    let Some((target, location)) = crate::combat::cg_context::with_stored_query_for(
+        s.h.action_owner(),
+        UnitHandle::from_u64(unit),
+        None,
+        |query| crate::combat::leaves::DropPlan::stored_missile(query, UnitHandle::from_u64(unit), sim_world),
+    ) else {
         return;
     };
+    #[cfg(not(test))]
+    let target = UnitHandle::opt_u64(target);
     #[cfg(test)]
     let (target, location) = {
         if s.h.passenger_count(unit, sim_world) == 0 {
