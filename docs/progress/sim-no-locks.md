@@ -166,17 +166,25 @@ acceptable.
 
 ## WorldStore
 
-`WorldStore` becomes a plain owner: `{ session, access }` with no lock and not `Sync`. The steps:
+`WorldStore` becomes a plain owner: `{ session, access }` with no lock and not `Sync`. The mutex moves to
+`ee_game::sim_world::WorldCell`, which takes and releases it at the same places as now: after the frame gate, for one
+World borrow, and never while outputs are delivered. So the lock order and the waits stay the same. (An earlier plan held
+it for a whole tick. Nothing needs that, and it would add waits.) The steps:
 
-1. **The Lua hosts first.** They live in the World and hold a `Weak<WorldStore>` (`ai/lua_host.rs`,
-   `BindingOwner::Standalone`). Once `WorldStore` is not `Sync`, that makes the World not `Send`. Pass the binding to
+1. **The Lua hosts.** They live in the World and hold a `Weak<WorldStore>` (`ai/lua_host.rs`,
+   `BindingOwner::Standalone`). Once `WorldStore` is not `Sync`, that makes the World not `Send`. Pass the owner to
    each call instead; `pcall_with` already takes it that way. The entry, load and memory calls, the replay check and the
    finalizers do not.
-2. `Access::Connected` keeps only the host's sink. The sink gains `session()` and `lend(&mut dyn FnMut(&WorldStore))`.
-3. `ee_game::sim_world::WorldCell` holds the `ReentrantMutex<WorldStore>` beside its frame gate, and locks it in
-   `lend`, `update`, `inspect`, for a whole tick, and around the delivery of outputs.
-4. `OutputBatch` loses its guard, `borrowed_on_current_thread` asks the host's mutex, and `GameWorld` drops `Sync`.
-   About 15 test fixtures build `Access::Connected` by hand and change with it.
+2. **The tick functions** that take a `&WorldStore` and lock it several times (`weather_connected`,
+   `after_weather_connected`, `finish_connected`, the AI turn's `run`) get a host with one narrow operation: lock, edit,
+   unlock, deliver. `WorldCell::update` does not fit, because it also refreshes the camera and finishes releases.
+3. **The outputs.** `OutputBatch` loses its guard. The host binds the network route while it holds its mutex, then
+   releases it and delivers.
+4. **The mutex** moves, `Access::Connected` keeps only the host, `borrowed_on_current_thread` asks the host's mutex,
+   `has_teams` becomes an atomic of `WorldCell` (the server asks while it holds its send lock) and `GameWorld` drops
+   `Sync`. About 15 test fixtures build `Access::Connected` by hand and change with it.
+
+`after_edit` callbacks (farm replanting) run with the mutex held and call into the network. That stays as it is.
 
 ## Checks of the unit notes (2026-12-22)
 
