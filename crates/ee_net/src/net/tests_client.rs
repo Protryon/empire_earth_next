@@ -6,7 +6,7 @@
 
 use std::cell::Cell;
 use std::collections::{HashMap, VecDeque};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -14,6 +14,7 @@ use std::time::Duration;
 use crate::net::client::*;
 use crate::net::qhost::*;
 use ee_base::fs;
+use ee_net_tcp::plugin::{status_code, ProtocolError};
 
 /// A file: the record's number.
 type File = usize;
@@ -51,6 +52,12 @@ struct Shared {
     failed: AtomicBool,
     /// the client (the virtual ProcessLocalUserInput is its own)
     client: Mutex<Option<Weak<Client<Replay>>>>,
+    /// what the original's receive thread kept in its uninitialized `length` and `received`: the record prints them
+    /// as the receives' in-values
+    length: AtomicUsize,
+    received: AtomicUsize,
+    /// the original's transfer connection variable, printed the same way
+    transfer: AtomicUsize,
 }
 
 #[derive(Clone)]
@@ -227,14 +234,41 @@ impl QHost for Replay {
     }
 }
 
+/// A recorded network status.
+fn status(code: i64) -> Result<(), ProtocolError> {
+    Err(match code {
+        0 => return Ok(()),
+        1 => ProtocolError::Native(None),
+        3 => ProtocolError::BadIndex,
+        7 => ProtocolError::WouldBlock,
+        10 => ProtocolError::IndexRange,
+        13 => ProtocolError::BadTransfer,
+        // (9; the receive thread looks at no code, and the driver's own 17 is only recorded there)
+        _ => ProtocolError::Unavailable,
+    })
+}
+
 /// "r cJ": the result and the connection out
-fn conn_answer(a: &str, out: &mut usize) -> i32 {
+fn opened(a: &str) -> Result<usize, ProtocolError> {
     let (r, c) = a.split_once(' ').unwrap();
-    *out = id(c);
-    r.parse().unwrap()
+    status(r.parse().unwrap()).map(|()| id(c))
+}
+
+impl Replay {
+    /// "r length bytes": a receive into `buf`, whose length `kept` keeps for the next one's line.
+    fn receive(&self, op: String, kept: &AtomicUsize, buf: &mut [u8]) -> Result<usize, ProtocolError> {
+        let a = self.op(format!("{op} {} {}", buf.len(), kept.load(Ordering::SeqCst)));
+        let w: Vec<&str> = a.split(' ').collect();
+        let length = w[1].parse().unwrap();
+        kept.store(length, Ordering::SeqCst);
+        let bytes = unhex(w[2]);
+        buf[..bytes.len()].copy_from_slice(&bytes);
+        status(w[0].parse().unwrap()).map(|()| length)
+    }
 }
 
 impl ClientHost for Replay {
+    type Connection = usize;
     fn wait_any(&self, events: &[&usize], timeout: u32) -> WaitAny {
         let list: Vec<String> = events.iter().map(|e| format!("e{e}")).collect();
         WaitAny::from_status(self.num(format!("c0 {} {timeout}", list.join(","))) as i32)
@@ -242,64 +276,46 @@ impl ClientHost for Replay {
     fn thread_priority(&self, t: &usize) {
         self.num(format!("c1 t{t}"));
     }
-    fn protocol_count(&self) -> u32 {
-        self.num("c4".into()) as u32
-    }
-    fn protocol_get(&self, out: &mut usize) -> i32 {
-        let a = self.op("c5".into());
-        *out = 1;
-        a.split(' ').next().unwrap().parse().unwrap()
-    }
     fn connect(
         &self,
         _name: &[u8],
         _host: &[u8],
         _address: &[u8],
         event: &usize,
-        out: &mut usize,
         timeout: u32,
-    ) -> i32 {
-        let a = self.op(format!("c6 e{event} c{out} {timeout}"));
-        conn_answer(&a, out)
+    ) -> Result<usize, ProtocolError> {
+        let before = self.client().connection().unwrap_or(0);
+        opened(&self.op(format!("c6 e{event} c{before} {timeout}")))
     }
-    fn connect_for_xfer(&self, connection: usize, event: &usize, out: &mut usize) -> i32 {
-        let a = self.op(format!("c7 c{connection} e{event} c{out}"));
-        conn_answer(&a, out)
+    fn connect_for_xfer(&self, connection: usize, event: &usize) -> Result<usize, ProtocolError> {
+        let before = self.0.transfer.load(Ordering::SeqCst);
+        let new = opened(&self.op(format!("c7 c{connection} e{event} c{before}")))?;
+        self.0.transfer.store(new, Ordering::SeqCst);
+        Ok(new)
     }
-    fn conn_close(&self, connection: usize) -> i32 {
-        self.num(format!("c8 c{connection}")) as i32
+    fn conn_close(&self, connection: usize) -> Result<(), ProtocolError> {
+        // (a closed transfer connection is forgotten)
+        let _ = self.0.transfer.compare_exchange(connection, 0, Ordering::SeqCst, Ordering::SeqCst);
+        status(self.num(format!("c8 c{connection}")))
     }
-    fn conn_receive(&self, connection: usize, buf: &mut [u8], length: &mut u32) -> i32 {
-        let a = self.op(format!("c9 c{connection} {} {length}", buf.len()));
-        let w: Vec<&str> = a.split(' ').collect();
-        *length = w[1].parse().unwrap();
-        let bytes = unhex(w[2]);
-        let r: i32 = w[0].parse().unwrap();
-        if r == 0 {
-            buf.fill(0);
-        }
-        buf[..bytes.len()].copy_from_slice(&bytes);
-        r
+    fn conn_receive(&self, connection: usize, buf: &mut [u8]) -> Result<usize, ProtocolError> {
+        buf.fill(0);
+        self.receive(format!("c9 c{connection}"), &self.0.length, buf)
     }
-    fn conn_send(&self, connection: usize, data: &mut [u8]) -> i32 {
-        self.num(format!("c10 c{connection} {}", hex(data))) as i32
+    fn conn_send(&self, connection: usize, data: &mut [u8]) -> Result<(), ProtocolError> {
+        status(self.num(format!("c10 c{connection} {}", hex(data))))
     }
     fn detected_game_count(&self) -> u32 {
         self.num("c11".into()) as u32
     }
-    fn detected_game(&self, index: u32) -> (i32, Option<(Vec<u8>, Vec<u8>, Vec<u8>)>) {
-        (self.num(format!("c12 {index}")) as i32, None)
+    fn detected_game(&self, index: u32) -> Result<DetectedGame, ProtocolError> {
+        status(self.num(format!("c12 {index}"))).map(|()| DetectedGame::default())
     }
-    fn search_for_game(&self, start: bool) -> i32 {
-        self.num(format!("c13 {}", start as u32)) as i32
+    fn search_for_game(&self, start: bool) -> Result<(), ProtocolError> {
+        status(self.num(format!("c13 {}", start as u32)))
     }
-    fn xfer_receive(&self, buf: &mut [u8], received: &mut u32) -> i32 {
-        let a = self.op(format!("c14 {} {received}", buf.len()));
-        let w: Vec<&str> = a.split(' ').collect();
-        *received = w[1].parse().unwrap();
-        let bytes = unhex(w[2]);
-        buf[..bytes.len()].copy_from_slice(&bytes);
-        w[0].parse().unwrap()
+    fn xfer_receive(&self, buf: &mut [u8]) -> Result<usize, ProtocolError> {
+        self.receive("c14".into(), &self.0.received, buf)
     }
     fn xfer_export_size(&self) -> u32 {
         self.num("c15".into()) as u32
@@ -345,11 +361,14 @@ impl ClientHost for Replay {
         let block = self.op(format!("c20 m{m} 2"));
         unhex(block.strip_prefix('x').expect("transfer data field"))
     }
-    fn fsfile_write(&self, f: File, data: &[u8], written: &mut u32) -> fs::Result<()> {
-        let a = self.op(format!("c25 f{f} {} {written}", hex(data)));
+    fn fsfile_write(&self, f: File, data: &[u8]) -> fs::Result<usize> {
+        // (the original counted the written bytes in the receive's variable)
+        let kept = &self.0.received;
+        let a = self.op(format!("c25 f{f} {} {}", hex(data), kept.load(Ordering::SeqCst)));
         let (r, w) = a.split_once(' ').unwrap();
-        *written = w.parse().unwrap();
-        fs::Error::check(r.parse().unwrap())
+        let written = w.parse().unwrap();
+        kept.store(written, Ordering::SeqCst);
+        fs::Error::check(r.parse().unwrap()).map(|()| written)
     }
     fn fsfile_close(&self, f: File) {
         self.num(format!("c26 f{f}"));
@@ -388,7 +407,7 @@ impl ClientHost for Replay {
         // the game disconnected from inside (its ops are the record's next ones)
         let next = self.0.lines.lock().unwrap().front().cloned().unwrap_or_default();
         if next.starts_with("op c8 ") {
-            self.client().disconnect();
+            self.client().disconnect().ok();
         }
         self.answer();
     }
@@ -439,6 +458,9 @@ fn replay(lines: Vec<String>) {
         threads: Mutex::new(HashMap::new()),
         failed: AtomicBool::new(false),
         client: Mutex::new(None),
+        length: AtomicUsize::new(0),
+        received: AtomicUsize::new(0),
+        transfer: AtomicUsize::new(0),
     }));
     ME.with(|m| m.set(0));
     let mut client: Option<Arc<Client<Replay>>> = None;
@@ -461,7 +483,7 @@ fn replay(lines: Vec<String>) {
                 c.current_physics_tick(),
                 c.my_send_to_slot(),
                 c.num_connection_trys(),
-                c.connection(),
+                c.connection().unwrap_or(0),
                 c.record_playback_mode()
             );
             if have != state {
@@ -473,6 +495,9 @@ fn replay(lines: Vec<String>) {
         let w: Vec<&str> = call.split(' ').collect();
         match w[0] {
             "new" => {
+                // the original's constructor looked up its protocol (`GetCount`, `GetProtocol(0)`); the game now
+                // hands the client its plug-in
+                assert_eq!((host.op("c4".into()), host.op("c5".into())), ("1".into(), "0 p".into()));
                 let c = Client::new(host.clone(), comms.clone());
                 *host.0.client.lock().unwrap() = Some(Arc::downgrade(&c));
                 client = Some(c);
@@ -512,11 +537,11 @@ fn replay(lines: Vec<String>) {
             }
             "connect" => {
                 let r = client.as_ref().unwrap().connect(b"", b"", b"");
-                expect_ret(&host, r as i64);
+                expect_ret(&host, status_code(r).into());
             }
             "disconnect" => {
                 let r = client.as_ref().unwrap().disconnect();
-                expect_ret(&host, r as i64);
+                expect_ret(&host, crate::net::status_code(r).into());
             }
             "startconnect" => {
                 client.as_ref().unwrap().send_start_connect_message(id(w[1]));
@@ -524,13 +549,13 @@ fn replay(lines: Vec<String>) {
             }
             "search" => {
                 let r = client.as_ref().unwrap().search_for_game(w[1] == "1");
-                expect_ret(&host, r as i64);
+                expect_ret(&host, status_code(r).into());
             }
             "detected" => {
                 let c = client.as_ref().unwrap();
                 c.detected_game_count();
-                let (r, _) = c.detected_game(w[1].parse().unwrap());
-                expect_ret(&host, r as i64);
+                let r = c.detected_game(w[1].parse().unwrap()).map(drop);
+                expect_ret(&host, status_code(r).into());
             }
             "set" => {
                 let c = client.as_ref().unwrap();

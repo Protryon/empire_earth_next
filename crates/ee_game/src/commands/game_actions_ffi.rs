@@ -735,8 +735,8 @@ impl SessionHost for CommandContext<'_> {
         net::global().client.and_then(|client| client.detected_game_count()).unwrap_or(0) as u32
     }
     fn detected_game(&mut self, index: u32) -> Option<DetectedGame> {
-        let (name, service, address) = net::global().client?.detected_game(index).ok()?;
-        Some(DetectedGame { name, service, address })
+        let game = net::global().client?.detected_game(index).ok()?;
+        Some(DetectedGame { name: game.name, service: game.host, address: game.address })
     }
     fn connect_detected(&mut self, game: &DetectedGame) -> bool {
         net::global().client.is_some_and(|client| client.connect_text(&game.name, &game.service, &game.address).is_ok())

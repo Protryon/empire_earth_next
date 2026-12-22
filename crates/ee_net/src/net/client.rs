@@ -13,10 +13,12 @@
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU32, AtomicU8, AtomicUsize, Ordering::SeqCst};
-use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
 use ee_base::fs;
+use ee_net_tcp::plugin::{status_code, ProtocolError};
 
+use crate::net::handles::NetError;
 use crate::net::lagloss::LagLoss;
 use crate::net::qhost::*;
 use crate::net::recplay::{RecPlay, MODE_PLAYING};
@@ -27,7 +29,6 @@ pub const UNIT: u32 = 3;
 
 pub const SLOT_SERVER: u8 = 0xfe;
 pub const SLOT_NONE: u8 = 0xff;
-pub const ERROR_NOT_OPEN: i32 = 4;
 /// `kConnectionAccepted`
 pub const CONNECTION_ACCEPTED: i32 = 1;
 
@@ -88,9 +89,19 @@ pub use crate::net::comms::Comms;
 pub use crate::net::ffi_client::EeNetClMsgFlag as MsgFlag;
 pub use crate::net::ffi_comms::EeNetCommsField as BaseField;
 
+/// A game the search found (`GetDetectedGame`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DetectedGame {
+    pub name: Vec<u8>,
+    pub host: Vec<u8>,
+    pub address: Vec<u8>,
+}
+
 /// The client's calls out besides the queues' (`QHost`): the engine, the protocol and its connections, the messages,
 /// the received file and the C++ class's virtual members.
 pub trait ClientHost: QHost {
+    /// An open connection to the server (`NEConnection`).
+    type Connection: Copy + Send + Sync + 'static;
     /// `TSEvent::WaitAny`
     fn wait_any(&self, events: &[&Self::Event], timeout: u32) -> WaitAny;
     /// Real-time (unscaled) millisecond clock for transport timeouts.
@@ -104,36 +115,34 @@ pub trait ClientHost: QHost {
     /// `SetPriority(TimeCritical)`
     fn thread_priority(&self, t: &Self::Thread);
 
-    /// `NEProtocol::GetCount()`
-    fn protocol_count(&self) -> u32;
-    /// `NEProtocol::GetProtocol(0, out)`
-    fn protocol_get(&self, out: &mut usize) -> i32;
     /// `Connect(name, host, address, 2, event, out, timeout)`
-    #[allow(clippy::too_many_arguments)]
     fn connect(
         &self,
         name: &[u8],
         host: &[u8],
         address: &[u8],
         event: &Self::Event,
-        out: &mut usize,
         timeout: u32,
-    ) -> i32;
+    ) -> Result<Self::Connection, ProtocolError>;
     /// `ConnectForXfer(connection, 1, event, out)`
-    fn connect_for_xfer(&self, connection: usize, event: &Self::Event, out: &mut usize) -> i32;
+    fn connect_for_xfer(
+        &self,
+        connection: Self::Connection,
+        event: &Self::Event,
+    ) -> Result<Self::Connection, ProtocolError>;
     /// `NEConnection::Close()`
-    fn conn_close(&self, connection: usize) -> i32;
-    /// `NEConnection::Receive(buffer's size, buffer, length)`
-    fn conn_receive(&self, connection: usize, buf: &mut [u8], length: &mut u32) -> i32;
+    fn conn_close(&self, connection: Self::Connection) -> Result<(), ProtocolError>;
+    /// `NEConnection::Receive(buffer's size, buffer, length)`: the packet's length
+    fn conn_receive(&self, connection: Self::Connection, buf: &mut [u8]) -> Result<usize, ProtocolError>;
     /// `NEConnection::Send(data, size)`
-    fn conn_send(&self, connection: usize, data: &mut [u8]) -> i32;
+    fn conn_send(&self, connection: Self::Connection, data: &mut [u8]) -> Result<(), ProtocolError>;
     fn detected_game_count(&self) -> u32;
-    /// `GetDetectedGame(index)` -> `(result, Option<(name, host, address)>)`
-    fn detected_game(&self, index: u32) -> (i32, Option<crate::net::ffi_protocol::DetectedGameInfo>);
+    /// `GetDetectedGame(index)`
+    fn detected_game(&self, index: u32) -> Result<DetectedGame, ProtocolError>;
     /// `SearchForGame(UString("Anything"), UString("EEService"), start)`
-    fn search_for_game(&self, start: bool) -> i32;
-    /// `XferReceive(size, buffer, received)` (`received` passed in, as the original's variable)
-    fn xfer_receive(&self, buf: &mut [u8], received: &mut u32) -> i32;
+    fn search_for_game(&self, start: bool) -> Result<(), ProtocolError>;
+    /// `XferReceive(size, buffer, received)`: the bytes read
+    fn xfer_receive(&self, buf: &mut [u8]) -> Result<usize, ProtocolError>;
     /// `NEMXferMessage::StaticExportSize()`
     fn xfer_export_size(&self) -> u32;
 
@@ -158,8 +167,8 @@ pub trait ClientHost: QHost {
     /// Take a snapshot of the transfer block before calling into the file system.
     fn msg_xfer_data(&self, m: Msg) -> Vec<u8>;
 
-    /// Write the valid portion of the received block; `written` is the count written (0 on a failure).
-    fn fsfile_write(&self, f: Self::File, data: &[u8], written: &mut u32) -> fs::Result<()>;
+    /// Write the valid portion of the received block: the count written.
+    fn fsfile_write(&self, f: Self::File, data: &[u8]) -> fs::Result<usize>;
     fn fsfile_close(&self, f: Self::File);
     fn fsfile_delete(&self, f: Self::File);
     /// `delete` of the received file
@@ -319,6 +328,11 @@ const PACKET_SIZE: usize = 0x240;
 const SILENCE_STEP: u32 = 10000;
 const SILENCE_LOST: u32 = 75000;
 
+/// A value the client's threads share, for one read or write.
+fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
+    value.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 pub struct Client<H: ClientHost + 'static> {
     pub host: H,
     /// the base class's fields (NESynchronousCommunications, shared with the C++ base)
@@ -331,9 +345,9 @@ pub struct Client<H: ClientHost + 'static> {
     outgoing_lock: ReentrantMutex<()>,
     outgoing: Mutex<VecDeque<Msg>>,
     last_tick_response: AtomicUsize,
-    protocol: AtomicUsize,
-    connection: AtomicUsize,
-    xfer_connection: AtomicUsize,
+    /// Held only to read or replace it.
+    connection: Mutex<Option<H::Connection>>,
+    xfer_connection: Mutex<Option<H::Connection>>,
     start_connect_message: AtomicUsize,
     main_thread: ThreadSlot<H::Thread>,
     receive_thread: ThreadSlot<H::Thread>,
@@ -349,16 +363,9 @@ pub struct Client<H: ClientHost + 'static> {
 }
 
 impl<H: ClientHost> Client<H> {
-    /// The constructor: protocol 0, the threads' events, the lag simulator with lag and loss off, the recorder
+    /// The constructor: the threads' events, the lag simulator with lag and loss off, the recorder
     /// passing, the receive thread allowed to go.
     pub fn new(host: H, comms: Arc<Comms>) -> Arc<Self> {
-        if host.protocol_count() == 0 {
-            host.verify(UNIT, 38);
-        }
-        let mut protocol = 0;
-        if host.protocol_get(&mut protocol) != ERROR_OK {
-            host.verify(UNIT, 40);
-        }
         let events: [H::Event; EVENTS] = std::array::from_fn(|_| host.event_new());
         let c = Arc::new(Client {
             host,
@@ -371,9 +378,8 @@ impl<H: ClientHost> Client<H> {
             outgoing_lock: ReentrantMutex::new(()),
             outgoing: Mutex::new(VecDeque::new()),
             last_tick_response: AtomicUsize::new(0),
-            protocol: AtomicUsize::new(protocol),
-            connection: AtomicUsize::new(0),
-            xfer_connection: AtomicUsize::new(0),
+            connection: Mutex::new(None),
+            xfer_connection: Mutex::new(None),
             start_connect_message: AtomicUsize::new(0),
             main_thread: ThreadSlot::new(),
             receive_thread: ThreadSlot::new(),
@@ -407,7 +413,7 @@ impl<H: ClientHost> Client<H> {
         if r != 0 {
             self.host.msg_dereference(r);
         }
-        self.search_for_game(false);
+        let _ = self.search_for_game(false);
         self.receive_thread.free(&self.host);
         self.main_thread.free(&self.host);
         self.rec().release();
@@ -432,18 +438,15 @@ impl<H: ClientHost> Client<H> {
         }
     }
     fn with_incoming<R>(&self, f: impl FnOnce(&mut VecDeque<Msg>) -> R) -> R {
-        f(&mut self.incoming.lock().unwrap_or_else(|e| e.into_inner()))
+        f(&mut lock(&self.incoming))
     }
     fn with_outgoing<R>(&self, f: impl FnOnce(&mut VecDeque<Msg>) -> R) -> R {
-        f(&mut self.outgoing.lock().unwrap_or_else(|e| e.into_inner()))
+        f(&mut lock(&self.outgoing))
     }
 
     // ---- the accessors (the header's inline members)
-    pub fn protocol(&self) -> usize {
-        self.protocol.load(SeqCst)
-    }
-    pub fn connection(&self) -> usize {
-        self.connection.load(SeqCst)
+    pub fn connection(&self) -> Option<H::Connection> {
+        *lock(&self.connection)
     }
     pub fn current_communications_tick(&self) -> u32 {
         self.current_communications_tick.load(SeqCst)
@@ -535,52 +538,43 @@ impl<H: ClientHost> Client<H> {
 
     // ---- the connections
 
-    pub fn connect(&self, name: &[u8], host: &[u8], address: &[u8]) -> i32 {
+    /// `Connect`: a failed one leaves the connection there was.
+    pub fn connect(&self, name: &[u8], host: &[u8], address: &[u8]) -> Result<(), ProtocolError> {
         let timeout = self.host.connect_timeout();
-        let mut out = self.connection.load(SeqCst);
-        let r = self.host.connect(name, host, address, self.ev(EV_INCOMING_PACKET_AVAILABLE), &mut out, timeout);
-        self.connection.store(out, SeqCst);
-        r
+        let new = self.host.connect(name, host, address, self.ev(EV_INCOMING_PACKET_AVAILABLE), timeout)?;
+        *lock(&self.connection) = Some(new);
+        Ok(())
     }
 
-    /// `ConnectForXfer`: the file transfer connection opened when connected; not-open whatever the outcome.
-    pub fn connect_for_xfer(&self) -> i32 {
-        let c = self.connection.load(SeqCst);
-        if c != 0 {
-            let mut out = self.xfer_connection.load(SeqCst);
-            self.host.connect_for_xfer(c, self.ev(EV_XFER_INCOMING_AVAILABLE), &mut out);
-            self.xfer_connection.store(out, SeqCst);
+    /// `ConnectForXfer`: the file transfer connection opened when connected.
+    fn connect_for_xfer(&self) {
+        let Some(connection) = self.connection() else { return };
+        if let Ok(new) = self.host.connect_for_xfer(connection, self.ev(EV_XFER_INCOMING_AVAILABLE)) {
+            *lock(&self.xfer_connection) = Some(new);
         }
-        ERROR_NOT_OPEN
     }
 
-    pub fn disconnect(&self) -> i32 {
-        let mut r = ERROR_ALREADY_EXISTS;
-        let c = self.connection.load(SeqCst);
-        if c != 0 {
-            r = self.host.conn_close(c);
-            self.connection.store(0, SeqCst);
+    /// `Disconnect`: the connection's close, or [`NetError::NotConnected`] with none open; the file transfer's
+    /// connection closed either way.
+    pub fn disconnect(&self) -> Result<(), NetError> {
+        let connection = lock(&self.connection).take();
+        let closed = match connection {
+            Some(connection) => self.host.conn_close(connection).map_err(NetError::from),
+            None => Err(NetError::NotConnected),
+        };
+        let transfer = lock(&self.xfer_connection).take();
+        if let Some(transfer) = transfer {
+            let _ = self.host.conn_close(transfer);
         }
-        self.disconnect_from_xfer();
-        r
+        closed
     }
 
-    pub fn disconnect_from_xfer(&self) -> i32 {
-        let mut r = ERROR_ALREADY_EXISTS;
-        let c = self.xfer_connection.load(SeqCst);
-        if c != 0 {
-            r = self.host.conn_close(c);
-            self.xfer_connection.store(0, SeqCst);
-        }
-        r
-    }
-
-    pub fn detected_game(&self, index: u32) -> (i32, Option<crate::net::ffi_protocol::DetectedGameInfo>) {
+    pub fn detected_game(&self, index: u32) -> Result<DetectedGame, ProtocolError> {
         self.host.detected_game(index)
     }
 
     /// `SearchForGame`: "EEService" games searched for (or no longer).
-    pub fn search_for_game(&self, start: bool) -> i32 {
+    pub fn search_for_game(&self, start: bool) -> Result<(), ProtocolError> {
         self.host.search_for_game(start)
     }
 
@@ -599,13 +593,9 @@ impl<H: ClientHost> Client<H> {
         } else {
             let mut data = self.host.msg_export_bytes(m);
             self.verify(!data.is_empty(), 296);
-            let mut sent = ERROR_OK;
-            let c = self.connection.load(SeqCst);
-            if c != 0 {
-                sent = self.host.conn_send(c, &mut data);
-            }
+            let sent = self.connection().map_or(Ok(()), |c| self.host.conn_send(c, &mut data));
             self.host.bytes_free();
-            sent
+            status_code(sent)
         };
         self.host.msg_dereference(m);
         result
@@ -647,7 +637,7 @@ impl<H: ClientHost> Client<H> {
                     {
                         let _g = self.incoming_lock.lock();
                         while let Some(m) = self.with_incoming(|q| q.pop_front()) {
-                            if self.connection.load(SeqCst) == 0 {
+                            if self.connection().is_none() {
                                 self.host.msg_dereference(m);
                             } else {
                                 self.lag().process(m);
@@ -706,9 +696,6 @@ impl<H: ClientHost> Client<H> {
         let mut last_time: u32 = 0;
         let mut elapsed: u32 = 0;
         let mut timeout: u32 = SILENCE_STEP;
-        // the original's uninitialized variables (an in-value of the receives): 0 here
-        let mut length: u32 = 0;
-        let mut received: u32 = 0;
         let mut buffer = [0u8; PACKET_SIZE];
         let mut xfer_id: u32;
         let percent_done: u32 = 100;
@@ -726,22 +713,13 @@ impl<H: ClientHost> Client<H> {
                     self.host.event_wait(self.ev(EV_RECEIVE_CAN_GO), WAIT_INFINITE);
                     self.host.event_clear(self.ev(EV_RECEIVE_CAN_GO));
                     let mut count = 0u32;
-                    let c = self.connection.load(SeqCst);
-                    if c != 0 {
-                        loop {
-                            let r = self.host.conn_receive(c, &mut buffer, &mut length);
-                            if r == ERROR_OK {
-                                let m = buffer
-                                    .get(..length as usize)
-                                    .map_or(0, |data| self.host.msg_from_bytes(Some(data)));
-                                if m != 0 {
-                                    let _g = self.incoming_lock.lock();
-                                    self.with_incoming(|q| q.push_back(m));
-                                    count += 1;
-                                }
-                            }
-                            if r != ERROR_OK {
-                                break;
+                    if let Some(c) = self.connection() {
+                        while let Ok(length) = self.host.conn_receive(c, &mut buffer) {
+                            let m = buffer.get(..length).map_or(0, |data| self.host.msg_from_bytes(Some(data)));
+                            if m != 0 {
+                                let _g = self.incoming_lock.lock();
+                                self.with_incoming(|q| q.push_back(m));
+                                count += 1;
                             }
                         }
                         if count > 0 {
@@ -777,10 +755,8 @@ impl<H: ClientHost> Client<H> {
                     let want = size.wrapping_sub(xfer_received);
                     let from = (xfer_received as usize).min(xfer_buffer.len());
                     let to = from.saturating_add(want as usize).min(xfer_buffer.len());
-                    // (a failed read and a closed peer leave `received` at the read before: those bytes were
-                    // counted already)
-                    let result = self.host.xfer_receive(&mut xfer_buffer[from..to], &mut received);
-                    xfer_received = xfer_received.wrapping_add(if result == ERROR_OK { received } else { 0 });
+                    let received = self.host.xfer_receive(&mut xfer_buffer[from..to]).unwrap_or(0);
+                    xfer_received = xfer_received.wrapping_add(received as u32);
                     if xfer_received > size {
                         self.host.verify(UNIT, 1038);
                     } else if xfer_received == size {
@@ -811,7 +787,7 @@ impl<H: ClientHost> Client<H> {
                                     let data = self.host.msg_xfer_data(x);
                                     let n = self.host.msg_get(x, XFER_DATA_SIZE) as u32;
                                     if let Some(payload) = data.get(..n as usize) {
-                                        let _ = self.host.fsfile_write(file, payload, &mut received);
+                                        let _ = self.host.fsfile_write(file, payload);
                                     }
                                 } else {
                                     xfer_id = 0xffff;
@@ -849,7 +825,7 @@ impl<H: ClientHost> Client<H> {
             if timed_out {
                 elapsed = elapsed.wrapping_add(SILENCE_STEP);
                 if elapsed >= SILENCE_LOST {
-                    if self.connection.load(SeqCst) != 0
+                    if self.connection().is_some()
                         && self.current_communications_tick.load(SeqCst) != 0
                         && !self.host.ignore_connection_timeout()
                     {

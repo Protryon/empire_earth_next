@@ -6,6 +6,7 @@
 
 use crate::net::qhost::ERROR_ALREADY_EXISTS;
 use ee_base::lle_enums::ErrorCode;
+use ee_net_tcp::plugin::ProtocolError;
 use std::fmt;
 use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -22,6 +23,12 @@ pub enum NetError {
     /// The engine's or the protocol plug-in's own status, never `kErrorOK`: a failed connect, send, search or
     /// close, a detected game past the last, a client's input throttled or not sendable.
     Engine(i32),
+}
+
+impl From<ProtocolError> for NetError {
+    fn from(error: ProtocolError) -> Self {
+        NetError::Engine(error.code())
+    }
 }
 
 impl NetError {

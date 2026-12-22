@@ -1,17 +1,17 @@
 //! The lock-step server's handle and the game's services (`server.rs`, `NESynchronousServer` whole in Rust).
 
 use std::num::NonZeroUsize;
-use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, OnceLock, Weak};
 
 use ee_base::fs::{self, FileHandle};
+use ee_net_tcp::plugin::{self, status_code, ProtocolError, Publication};
 
 use crate::net::ffi::{MessageIo, QueueAdapter, QueueServices};
 use crate::net::ffi_comms::CommsId;
-use crate::net::ffi_protocol::*;
 use crate::net::handles::{NetError, Table};
 use crate::net::msgmgr::BLOCK;
 use crate::net::native;
+use crate::net::protocol::Plugin;
 use crate::net::qhost::*;
 use crate::net::server::{ManagerHost, Server, ServerArgs, ServerHost};
 
@@ -45,8 +45,7 @@ pub enum EeNetSvGet {
     LowestReconnectCt = 15,
     WaitForReconnectsTime = 16,
     Ping = 17,
-    Protocol = 18,
-    TempOutOfSynchPTs = 19,
+    TempOutOfSynchPTs = 18,
 }
 
 /// The fields the accessors write (`sv_set`)
@@ -158,21 +157,26 @@ const SERVICE: &[u8] = b"EEService";
 /// `kMessageXferMessage` (NEMessage.h)
 const MSG_XFER_MESSAGE: u8 = 0x10;
 
-/// The game's server: the game's [`ServerServices`], the engine's protocol (the constructor's publish arguments, the
-/// protocol and the published server it got), clock, events and threads.
+/// The game's server: the game's [`ServerServices`], its session's network plug-in (with the constructor's publish
+/// arguments and the published server), the engine's clock, events and threads.
 pub struct SvFfiHost {
     services: Box<dyn ServerServices>,
     q: QueueAdapter,
     name: Vec<u8>,
     announce: bool,
     adapter: u32,
-    protocol: AtomicUsize,
-    server: AtomicUsize,
+    plugin: Arc<Plugin>,
+    published: OnceLock<plugin::Server>,
 }
 
 impl SvFfiHost {
-    fn p(&self) -> usize {
-        self.protocol.load(SeqCst)
+    fn published(&self) -> Result<&plugin::Server, ProtocolError> {
+        self.published.get().ok_or(ProtocolError::Unavailable)
+    }
+
+    /// `GetClientAddress(slot)`: the address of the client that sends from it.
+    fn client_address(&self, slot: u8) -> Result<Vec<u8>, ProtocolError> {
+        self.plugin.get_client_address(self.published()?, u32::from(slot))
     }
 }
 
@@ -285,38 +289,51 @@ impl ServerHost for SvFfiHost {
     fn manager(&self) -> &dyn ManagerHost<File = FileHandle> {
         self
     }
-    fn protocol_count(&self) -> u32 {
-        pr_count()
+    fn publish(
+        &self,
+        [data_event, listen_event, accept_event]: [&native::Event; 3],
+        allow: bool,
+    ) -> Result<(), ProtocolError> {
+        let server = self.plugin.publish(&Publication {
+            name: SERVICE,
+            address: &self.name,
+            listening: false,
+            xfer: true,
+            data_event,
+            listen_event,
+            accept_event,
+            allow_duplicates: allow,
+            announce: self.announce,
+            adapter: self.adapter,
+        })?;
+        // (the constructor publishes once)
+        self.published.set(server).map_err(|_| ProtocolError::Unavailable)
     }
-    fn protocol_get(&self, out: &mut usize) -> i32 {
-        let r = pr_get(0, out);
-        self.protocol.store(*out, SeqCst);
-        r
+    fn allow_new_connections(&self, allow: bool) {
+        if let Some(server) = self.published.get() {
+            server.allow_new_connections(allow);
+        }
     }
-    fn publish(&self, protocol: usize, events: [&native::Event; 3], server: &mut usize, allow: bool) -> i32 {
-        let r = pr_publish(protocol, SERVICE, &self.name, 2, events, server, allow, self.announce, self.adapter);
-        self.server.store(*server, SeqCst);
-        r
+    fn accept_for_xfer(&self) {
+        if let Some(server) = self.published.get() {
+            // (the server keeps the connection with its client)
+            let _ = self.plugin.accept_for_xfer(server);
+        }
     }
-    fn allow_new_connections(&self, protocol: usize, server: usize, allow: bool) {
-        pr_allow_new_connections(protocol, server, allow);
+    fn search_for_game(&self, start: bool) -> Result<(), ProtocolError> {
+        self.plugin.search_for_game(SERVICE, start)
     }
-    fn accept_for_xfer(&self, protocol: usize, server: usize) {
-        let mut connection = 0;
-        pr_accept(protocol, server, true, &mut connection);
+    fn server_send_to(&self, slot: u8, data: &mut [u8]) -> Result<(), ProtocolError> {
+        self.plugin.send_to(self.published()?, u32::from(slot), data)
     }
-    fn search_for_game(&self, protocol: usize, start: bool) -> i32 {
-        pr_search_for_game(protocol, SERVICE, start)
-    }
-    fn server_send_to(&self, server: usize, slot: u8, data: &mut [u8]) -> i32 {
-        pr_send_to(self.p(), server, false, slot as u32, data)
-    }
-    fn server_receive_from(&self, server: usize, buf: &mut [u8], size: &mut u32, index: &mut u32) -> i32 {
+    fn server_receive_from(&self, buf: &mut [u8]) -> Result<(usize, u32), ProtocolError> {
         let n = 0x200.min(buf.len());
-        pr_receive_from(self.p(), server, &mut buf[..n], size, index)
+        self.plugin.receive_from(self.published()?, &mut buf[..n])
     }
-    fn server_close(&self, server: usize) {
-        pr_close(self.p(), server, true);
+    fn server_close(&self) {
+        if let Some(server) = self.published.get() {
+            let _ = self.plugin.close_server(server);
+        }
     }
     fn msg_type(&self, m: Msg) -> u8 {
         self.services.msg_type(m)
@@ -408,7 +425,7 @@ impl ManagerHost for SvFfiHost {
     }
     fn msg_send_to(&self, slot: u8, m: Msg) -> u32 {
         let mut data = (self.q.io.export)(m);
-        pr_send_to(self.p(), self.server.load(SeqCst), false, slot as u32, &mut data) as u32
+        status_code(self.server_send_to(slot, &mut data)) as u32
     }
     fn msg_tick(&self, m: Msg) -> u32 {
         self.services.msg_get(m, 0)
@@ -420,20 +437,21 @@ impl ManagerHost for SvFfiHost {
         self.services.process_system_message(m)
     }
     fn reset_client_connection(&self, slot: u8) {
-        pr_reset(self.p(), self.server.load(SeqCst), false, slot as u32);
+        if let Some(server) = self.published.get() {
+            server.reset_client_connection(u32::from(slot));
+        }
     }
     fn xfer_status(&self, slot: u8, percent: u8, id: u32, status: u8) {
         self.services.xfer_status(slot, percent, id, status)
     }
     fn xfer_send(&self, slot: u8, status: u8, data: &[u8]) -> bool {
-        let server = self.server.load(SeqCst);
         let x = (self.q.io.make_fixed)(MSG_XFER_MESSAGE, &[status as u32, data.len() as u32]);
         if !data.is_empty() {
             (self.q.io.set_transfer_data)(x, data);
         }
-        let mut exported = (self.q.io.export)(x);
+        let exported = (self.q.io.export)(x);
         self.q.msg_dereference(x);
-        pr_send_to(self.p(), server, true, slot as u32, &mut exported) == 0
+        self.published().and_then(|server| self.plugin.xfer_send_to(server, u32::from(slot), &exported)).is_ok()
     }
     fn file_clone(&self, spec: FileHandle) -> FileHandle {
         self.services.file_clone(spec)
@@ -477,6 +495,7 @@ impl ServerId {
     /// `NESynchronousServer`'s constructor as the game calls it.
     #[allow(clippy::too_many_arguments)]
     pub fn new_game(
+        plugin: Arc<Plugin>,
         services: Box<dyn ServerServices>,
         queue: Box<dyn QueueServices>,
         io: MessageIo,
@@ -514,11 +533,13 @@ impl ServerId {
             announce,
             network_adapter,
         };
-        Self::new(services, queue, io, &args, comms)
+        Self::new(plugin, services, queue, io, &args, comms)
     }
 
-    /// The constructor (published or not: `get(GameWasPublished)`).
+    /// The constructor (published or not: `get(GameWasPublished)`), through its session's `plugin`
+    /// ([`Protocol::begin_session`](crate::net::protocol::Protocol::begin_session)).
     pub fn new(
+        plugin: Arc<Plugin>,
         services: Box<dyn ServerServices>,
         queue: Box<dyn QueueServices>,
         io: MessageIo,
@@ -531,8 +552,8 @@ impl ServerId {
             name: a.name.clone(),
             announce: a.announce,
             adapter: a.network_adapter,
-            protocol: AtomicUsize::new(0),
-            server: AtomicUsize::new(0),
+            plugin,
+            published: OnceLock::new(),
         };
         let sa = ServerArgs {
             max_players: a.max_players,
@@ -608,11 +629,9 @@ impl ServerId {
     pub fn set(self, field: EeNetSvSet, value: u32) -> Result<(), NetError> {
         self.op(|srv| srv.set_field(field, value))
     }
-    pub fn protocol(self) -> Option<usize> {
-        self.live().map(|srv| srv.protocol())
-    }
-    pub fn server(self) -> Option<usize> {
-        self.live().map(|srv| srv.server())
+    /// `GetClientAddress(slot)`: `None` for a slot no client sends from.
+    pub fn client_address(self, slot: u8) -> Option<Vec<u8>> {
+        self.live()?.host.client_address(slot).ok()
     }
     pub fn set_event(self, which: EeNetSvEvent) -> Result<(), NetError> {
         self.op(|srv| srv.set_event(which))
@@ -654,7 +673,7 @@ impl ServerId {
     }
     /// `BroadcastMessage`: the first failed send's status as [`NetError::Engine`].
     pub fn broadcast_message(self, msg: usize) -> Result<(), NetError> {
-        NetError::check(self.live().ok_or(NetError::Gone)?.broadcast_message(msg))
+        Ok(self.live().ok_or(NetError::Gone)?.broadcast_message(msg)?)
     }
     pub fn message_manager_current_number(self) -> Option<u32> {
         self.live().map(|srv| srv.mm().current_number())
@@ -692,7 +711,7 @@ impl ServerId {
     }
     /// `SearchForGame`: the plug-in's status as [`NetError::Engine`] when it failed.
     pub fn search_for_game(self, start: bool) -> Result<(), NetError> {
-        NetError::check(self.live().ok_or(NetError::Gone)?.search_for_game(start))
+        Ok(self.live().ok_or(NetError::Gone)?.search_for_game(start)?)
     }
     pub fn send_message_to(self, slot: u8, msg: usize, guaranteed: bool) -> Option<u32> {
         self.live().map(|srv| srv.send_message_to(slot, msg, guaranteed))
@@ -713,9 +732,13 @@ impl ServerId {
     ) -> Result<(), NetError> {
         self.op(|server| server.enqueue_owned(message, timeout, retries))
     }
-    /// `ResetXfer`: protocol 0's reset of the published server's file transfer.
+    /// `ResetXfer`: every client's file transfer connection forgotten.
     pub fn reset_xfer(self) -> Result<(), NetError> {
-        self.op(|srv| pr_reset(srv.protocol(), srv.server(), true, 0))
+        self.op(|srv| {
+            if let Some(server) = srv.host.published.get() {
+                server.reset_xfer();
+            }
+        })
     }
     pub fn tune_server(self) -> Option<bool> {
         self.live().map(|srv| srv.tune_server())
@@ -737,6 +760,7 @@ impl ServerId {
 mod tests {
     use super::*;
     use crate::net::ffi::tests::{io, Call as QueueCall, Log as QueueLog};
+    use crate::net::protocol::tests::unused_plugin;
     use crate::net::server::MsgFlag;
     use std::sync::Mutex;
 
@@ -896,8 +920,8 @@ mod tests {
             name: b"game".to_vec(),
             announce: false,
             adapter: 0,
-            protocol: AtomicUsize::new(0),
-            server: AtomicUsize::new(0),
+            plugin: unused_plugin(),
+            published: OnceLock::new(),
         };
         (h, log, queue)
     }
@@ -908,8 +932,7 @@ mod tests {
         assert_eq!(gone.get(EeNetSvGet::GameWasPublished), None);
         assert_eq!(gone.set(EeNetSvSet::Ping, 1), Err(NetError::Gone));
         assert_eq!(gone.record_playback_mode(), None);
-        assert_eq!(gone.protocol(), None);
-        assert_eq!(gone.server(), None);
+        assert_eq!(gone.client_address(1), None);
         assert_eq!(gone.send_to_slot_for_player(1), None);
         assert_eq!(gone.message_manager_current_number(), None);
         assert_eq!(gone.queue_lengths(), None);
@@ -932,8 +955,7 @@ mod tests {
         gone.free();
     }
 
-    /// A freed server's entry reads as never made (`handles.rs` tests the table); a real one needs a registered
-    /// protocol, which the protocol tests' stand-in plug-in owns.
+    /// A freed server's entry reads as never made (`handles.rs` tests the table).
     #[test]
     fn a_never_made_server_is_gone() {
         assert_gone(ServerId::from_raw(usize::MAX).unwrap());

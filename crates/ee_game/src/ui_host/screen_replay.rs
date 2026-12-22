@@ -219,10 +219,6 @@ pub(crate) fn call(
             pgs_set_page(c, a as i32);
             0
         }
-        EE_SCREENS_GAME_PGS_PROTOCOL => {
-            pgs_protocol(c);
-            0
-        }
         EE_SCREENS_GAME_PGS_SCI_DELETE => {
             pgs_sci_delete(c);
             0
@@ -448,7 +444,6 @@ mod tests {
             EE_SCREENS_GAME_MG_SET_CAMERA_MODE,
             EE_SCREENS_GAME_MG_ZOOM_STYLE,
             EE_SCREENS_GAME_PGS_SET_PAGE,
-            EE_SCREENS_GAME_PGS_PROTOCOL,
             EE_SCREENS_GAME_PGS_SCI_DELETE,
             EE_SCREENS_GAME_PGS_SAVE,
             EE_SCREENS_GAME_PDCS_PAUSE,

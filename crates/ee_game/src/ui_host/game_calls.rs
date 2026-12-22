@@ -629,10 +629,6 @@ pub(crate) fn pgs_set_page<C: Cpp + ?Sized>(c: &mut C, page: i32) {
     c.sc_pgs_set_page(page);
 }
 
-pub(crate) fn pgs_protocol<C: Cpp + ?Sized>(c: &mut C) {
-    c.sc_pgs_protocol();
-}
-
 pub(crate) fn pgs_sci_delete<C: Cpp + ?Sized>(c: &mut C) {
     let m = crate::menu::sci_calls::get(c);
     crate::menu::sci_calls::delete_objects(c, m);

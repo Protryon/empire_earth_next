@@ -24,7 +24,7 @@ impl Handle {
 macro_rules! handles {
     ($($name:ident),* $(,)?) => {$(pub(crate) static $name: Handle = Handle::new();)*};
 }
-handles!(LOBBY_HEADER, LOBBY_COPY, PGS_PROTOCOL, DSU_UNIT);
+handles!(LOBBY_HEADER, LOBBY_COPY, DSU_UNIT);
 
 /// A value a screen keeps between calls.
 pub(crate) struct Slot<T>(Mutex<T>);

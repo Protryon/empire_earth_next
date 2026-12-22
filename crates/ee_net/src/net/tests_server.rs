@@ -6,12 +6,13 @@
 
 use std::cell::Cell;
 use std::collections::{HashMap, VecDeque};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
 use ee_base::fs;
+use ee_net_tcp::plugin::{status_code, ProtocolError};
 
 use crate::net::msgmgr::BLOCK;
 use crate::net::qhost::*;
@@ -51,6 +52,8 @@ struct Shared {
     threads: Mutex<HashMap<usize, JoinHandle<()>>>,
     failed: AtomicBool,
     server: Mutex<Option<Weak<Server<Replay>>>>,
+    /// the published server the record names (0: none)
+    published: AtomicUsize,
 }
 
 #[derive(Clone)]
@@ -234,6 +237,20 @@ fn mtok(m: Msg) -> String {
     format!("m{m}")
 }
 
+/// A recorded network status.
+fn status(code: i64) -> Result<(), ProtocolError> {
+    Err(match code {
+        0 => return Ok(()),
+        1 => ProtocolError::Native(None),
+        3 => ProtocolError::BadIndex,
+        7 => ProtocolError::WouldBlock,
+        10 => ProtocolError::IndexRange,
+        13 => ProtocolError::BadTransfer,
+        // (9; the receive thread looks at no code, and the driver's own 17 is only recorded there)
+        _ => ProtocolError::Unavailable,
+    })
+}
+
 /// The message manager's calls out as the record numbers them (the old host op codes)
 mod mm_op {
     pub const MSG_REFERENCE: u32 = 0;
@@ -259,6 +276,9 @@ mod mm_op {
 }
 
 impl Replay {
+    fn published(&self) -> usize {
+        self.0.published.load(Ordering::SeqCst)
+    }
     fn mm_msg(&self, o: u32, m: Msg) -> i64 {
         self.num(format!("x{o} {}", mtok(m)))
     }
@@ -353,49 +373,35 @@ impl ServerHost for Replay {
     fn manager(&self) -> &dyn ManagerHost<File = File> {
         self
     }
-    fn protocol_count(&self) -> u32 {
-        self.num("s6".into()) as u32
-    }
-    fn protocol_get(&self, out: &mut usize) -> i32 {
-        let a = self.op("s7".into());
-        *out = 1;
-        a.split(' ').next().unwrap().parse().unwrap()
-    }
-    fn publish(&self, _protocol: usize, events: [&usize; 3], server: &mut usize, allow: bool) -> i32 {
+    fn publish(&self, events: [&usize; 3], allow: bool) -> Result<(), ProtocolError> {
         let a = self.op(format!("s8 p e{},e{},e{} {}", events[0], events[1], events[2], allow as u32));
         let (r, v) = a.split_once(' ').unwrap();
-        if id(v) != 0 {
-            *server = id(v);
-        }
-        r.parse().unwrap()
+        self.0.published.store(id(v), Ordering::SeqCst);
+        status(r.parse().unwrap())
     }
-    fn allow_new_connections(&self, _protocol: usize, server: usize, allow: bool) {
-        self.num(format!("s9 p v{server} {}", allow as u32));
+    fn allow_new_connections(&self, allow: bool) {
+        self.num(format!("s9 p v{} {}", self.published(), allow as u32));
     }
-    fn accept_for_xfer(&self, _protocol: usize, server: usize) {
-        self.num(format!("s10 p v{server}"));
+    fn accept_for_xfer(&self) {
+        self.num(format!("s10 p v{}", self.published()));
     }
-    fn search_for_game(&self, _protocol: usize, start: bool) -> i32 {
-        self.num(format!("s11 p {}", start as u32)) as i32
+    fn search_for_game(&self, start: bool) -> Result<(), ProtocolError> {
+        status(self.num(format!("s11 p {}", start as u32)))
     }
-    fn server_send_to(&self, server: usize, slot: u8, data: &mut [u8]) -> i32 {
-        self.num(format!("s12 v{server} {slot} {}", hex(data))) as i32
+    fn server_send_to(&self, slot: u8, data: &mut [u8]) -> Result<(), ProtocolError> {
+        status(self.num(format!("s12 v{} {slot} {}", self.published(), hex(data))))
     }
-    fn server_receive_from(&self, server: usize, buf: &mut [u8], size: &mut u32, index: &mut u32) -> i32 {
-        let a = self.op(format!("s13 v{server}"));
+    fn server_receive_from(&self, buf: &mut [u8]) -> Result<(usize, u32), ProtocolError> {
+        let a = self.op(format!("s13 v{}", self.published()));
         let w: Vec<&str> = a.split(' ').collect();
-        *size = w[1].parse().unwrap();
-        *index = w[2].parse().unwrap();
-        let r: i32 = w[0].parse().unwrap();
-        if r == 0 {
-            buf.fill(0);
-            let bytes = unhex(w[3]);
-            buf[..bytes.len()].copy_from_slice(&bytes);
-        }
-        r
+        status(w[0].parse().unwrap())?;
+        buf.fill(0);
+        let bytes = unhex(w[3]);
+        buf[..bytes.len()].copy_from_slice(&bytes);
+        Ok((w[1].parse().unwrap(), w[2].parse().unwrap()))
     }
-    fn server_close(&self, server: usize) {
-        self.num(format!("s14 v{server}"));
+    fn server_close(&self) {
+        self.num(format!("s14 v{}", self.published()));
     }
     fn msg_type(&self, m: Msg) -> u8 {
         self.num(format!("s15 m{m}")) as u8
@@ -487,6 +493,7 @@ fn replay(lines: Vec<String>) {
         threads: Mutex::new(HashMap::new()),
         failed: AtomicBool::new(false),
         server: Mutex::new(None),
+        published: AtomicUsize::new(0),
     }));
     ME.with(|m| m.set(0));
     let mut server: Option<Arc<Server<Replay>>> = None;
@@ -534,6 +541,9 @@ fn replay(lines: Vec<String>) {
         let mut r: i64 = 0;
         match w[0] {
             "new" => {
+                // the original's constructor looked up its protocol (`GetCount`, `GetProtocol(0)`); the game now
+                // hands the server its plug-in
+                assert_eq!((host.op("s6".into()), host.op("s7".into())), ("1".into(), "0 p".into()));
                 let a = ServerArgs {
                     max_players: n(1) as u8,
                     default_send_interval: n(2),
@@ -599,7 +609,7 @@ fn replay(lines: Vec<String>) {
                     }
                     "abortxfer" => s.abort_xfer(n(1)),
                     "checksum" => s.log_checksum_response(n(1), n(2), SLOT_SERVER),
-                    "broadcast" => r = s.broadcast_message(id(w[1])) as i64,
+                    "broadcast" => r = status_code(s.broadcast_message(id(w[1]))).into(),
                     "remove" => {
                         s.remove_player_from_game_in_progress(n(1) as u8, w[2] == "1", w[3] == "1", w[4] == "1")
                     }
@@ -627,7 +637,7 @@ fn replay(lines: Vec<String>) {
                         "1" => r = s.send_to_slot_for_player(n(2) as u8) as i64,
                         _ => s.clear_send_to_slot_array(),
                     },
-                    "search" => r = s.search_for_game(w[1] == "1") as i64,
+                    "search" => r = status_code(s.search_for_game(w[1] == "1")).into(),
                     "lowestcts" => s.mm().set_lowest_cts(n(1)),
                     "number" => r = s.mm().current_number() as i32 as i64,
                     "simtick" => s.sim_communications_tick(),

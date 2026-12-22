@@ -9,7 +9,7 @@ use crate::host::*;
 use crate::plugin::*;
 
 const OK: Status = Ok(());
-const NATIVE_ERROR: Status = Err(ProtocolError::Native);
+const NATIVE_ERROR: Status = Err(ProtocolError::Native(None));
 const BAD_INDEX: Status = Err(ProtocolError::BadIndex);
 const WOULD_BLOCK: Status = Err(ProtocolError::WouldBlock);
 const UNAVAILABLE: Status = Err(ProtocolError::Unavailable);
@@ -30,7 +30,6 @@ struct State {
     startup_ok: Option<bool>,
     cleanup_ok: Option<bool>,
     last_error: Option<SocketError>,
-    native_errors: Vec<u32>,
     accepts: VecDeque<(Sock, SocketAddrV4)>,
     recvs: VecDeque<i32>,
     recv_from: VecDeque<(i32, Vec<u8>, SocketAddrV4)>,
@@ -51,6 +50,11 @@ struct State {
     sleeps: u32,
     get_name_port: u16,
     port_offset: i32,
+}
+
+/// A socket call that failed with `error`.
+fn native(error: SocketError) -> Status {
+    Err(ProtocolError::Native(Some(error)))
 }
 
 impl State {
@@ -180,12 +184,6 @@ impl Host for Mock {
         s.time += 10;
         s.time
     }
-    fn record_native_error(&self, error: u32) {
-        self.0.lock().unwrap().native_errors.push(error);
-    }
-    fn native_error(&self) -> u32 {
-        0
-    }
     fn port_offset(&self) -> i32 {
         self.0.lock().unwrap().port_offset
     }
@@ -218,20 +216,44 @@ fn datagram_connection(socket: Sock, address: SocketAddrV4) -> Connection {
 }
 
 fn empty_server() -> Server {
-    Server {
-        socket: SOCK_INVALID,
-        xfer_socket: SOCK_INVALID,
-        clients: Vec::new(),
-        connections: Vec::new(),
-        listening: false,
-        xfer: false,
-        name: b"game".to_vec(),
-        address: b"addr".to_vec(),
-        port: 0,
-        allow_new_connections: true,
-        flag55: false,
-        announce: true,
-    }
+    Server::new(b"game", b"addr", false, true)
+}
+
+/// The socket of a client's transfer connection.
+fn transfer(server: &Server, index: u32) -> Option<Sock> {
+    server.client(index).and_then(|client| client.transfer).map(|c| c.socket)
+}
+
+/// A server with one client, its transfer connection on `socket`.
+fn server_with_transfer(tcp: &Tcp<Mock>, socket: Sock) -> Server {
+    let server = empty_server();
+    server.add_client(sa(1000, 0x0a0b0c0d)).unwrap();
+    tcp.host.0.lock().unwrap().accepts.push_back((socket, sa(5, 0x0a0b0c0d)));
+    tcp.accept_for_xfer(&server).unwrap();
+    server
+}
+
+/// A game to publish, its events ones no one waits for.
+fn publish(
+    tcp: &Tcp<Mock>,
+    (name, address): (&[u8], &[u8]),
+    (listening, xfer): (bool, bool),
+    allow_duplicates: bool,
+    announce: bool,
+) -> Result<Server, ProtocolError> {
+    let event = null_event();
+    tcp.publish(&Publication {
+        name,
+        address,
+        listening,
+        xfer,
+        data_event: &event,
+        listen_event: &event,
+        accept_event: &event,
+        allow_duplicates,
+        announce,
+        adapter: 0,
+    })
 }
 
 fn pack_datagram(tcp: &Tcp<Mock>, key: u8, plain: &[u8]) -> Vec<u8> {
@@ -271,8 +293,7 @@ fn activate_fails_when_startup_or_the_probe_fails() {
     let tcp = fresh();
     tcp.host.0.lock().unwrap().startup_ok = Some(false);
     tcp.host.0.lock().unwrap().last_error = Some(SocketError::Unsupported);
-    assert_eq!(tcp.activate(), NATIVE_ERROR);
-    assert_eq!(tcp.host.0.lock().unwrap().native_errors, vec![10045]);
+    assert_eq!(tcp.activate(), native(SocketError::Unsupported));
     assert!(!tcp.is_valid());
 
     let tcp = fresh();
@@ -294,8 +315,7 @@ fn deactivate_failure_is_recorded() {
     let tcp = activated();
     tcp.host.0.lock().unwrap().cleanup_ok = Some(false);
     tcp.host.0.lock().unwrap().last_error = Some(SocketError::AccessDenied);
-    assert_eq!(tcp.deactivate(), NATIVE_ERROR);
-    assert_eq!(tcp.host.0.lock().unwrap().native_errors, vec![10013]);
+    assert_eq!(tcp.deactivate(), native(SocketError::AccessDenied));
     assert!(tcp.is_valid());
 }
 
@@ -305,9 +325,7 @@ fn deactivate_failure_is_recorded() {
 fn connect_datagram_by_dns() {
     let tcp = activated();
     tcp.host.0.lock().unwrap().resolve = vec![0x0a00_0001];
-    let mut out = None;
-    assert_eq!(tcp.connect(b"srv", b"h", b"a", 2, &null_event(), 0, &mut out), OK);
-    let c = out.unwrap();
+    let c = tcp.connect(b"srv", b"h", b"a", 2, &null_event(), 0).unwrap();
     assert_eq!(c.state, 2);
     assert_eq!(*c.address.ip(), ip(0x0a00_0001));
     assert_eq!(c.address.port(), 33334);
@@ -320,8 +338,7 @@ fn connect_datagram_by_dns() {
 #[test]
 fn connect_kind_zero_is_unavailable() {
     let tcp = activated();
-    let mut out = None;
-    assert_eq!(tcp.connect(b"srv", b"h", b"a", 0, &null_event(), 0, &mut out), UNAVAILABLE);
+    assert_eq!(tcp.connect(b"srv", b"h", b"a", 0, &null_event(), 0).map(drop), UNAVAILABLE);
 }
 
 #[test]
@@ -333,10 +350,7 @@ fn connect_stream_failure_closes_the_socket() {
         s.connect_ok = Some(false);
         s.last_error = Some(SocketError::ConnectionRefused);
     }
-    let mut out = None;
-    assert_eq!(tcp.connect(b"srv", b"h", b"a", 1, &null_event(), 0, &mut out), NATIVE_ERROR);
-    assert!(out.is_none());
-    assert_eq!(tcp.host.0.lock().unwrap().native_errors, vec![10061]);
+    assert_eq!(tcp.connect(b"srv", b"h", b"a", 1, &null_event(), 0).map(drop), native(SocketError::ConnectionRefused));
 }
 
 #[test]
@@ -347,9 +361,7 @@ fn connect_falls_back_to_a_dotted_address_and_reverse_lookup() {
         s.parse = Some(0x0200_0002);
         s.reverse_ok = true;
     }
-    let mut out = None;
-    assert_eq!(tcp.connect(b"1.2.3.4", b"h", b"a", 2, &null_event(), 0, &mut out), OK);
-    let c = out.unwrap();
+    let c = tcp.connect(b"1.2.3.4", b"h", b"a", 2, &null_event(), 0).unwrap();
     assert_eq!(*c.address.ip(), ip(0x0200_0002));
 }
 
@@ -357,9 +369,8 @@ fn connect_falls_back_to_a_dotted_address_and_reverse_lookup() {
 fn connect_unknown_name_is_unavailable_and_closes_the_socket() {
     let tcp = activated();
     tcp.host.0.lock().unwrap().parse = None;
-    let mut out = None;
     let before = tcp.host.0.lock().unwrap().closed.len();
-    assert_eq!(tcp.connect(b"nowhere", b"h", b"a", 2, &null_event(), 0, &mut out), UNAVAILABLE);
+    assert_eq!(tcp.connect(b"nowhere", b"h", b"a", 2, &null_event(), 0).map(drop), UNAVAILABLE);
     assert_eq!(tcp.host.0.lock().unwrap().closed.len(), before + 1);
 }
 
@@ -373,18 +384,12 @@ fn connect_uses_a_detected_game_when_the_list_is_not_empty() {
         datagram_address: sa(1, 0x07),
         stream_address: sa(2, 0x08),
     }]);
-    let mut out = None;
-    assert_eq!(tcp.connect(b"n", b"h", b"a", 2, &null_event(), 0, &mut out), OK);
-    let c = out.unwrap();
+    let c = tcp.connect(b"n", b"h", b"a", 2, &null_event(), 0).unwrap();
     assert_eq!(*c.address.ip(), ip(0x07));
     assert_eq!(c.address.port(), 33334, "the port is overwritten with the game's");
-    let mut out = None;
-    assert_eq!(tcp.connect(b"n", b"h", b"a", 1, &null_event(), 0, &mut out), OK);
-    let c = out.unwrap();
+    let c = tcp.connect(b"n", b"h", b"a", 1, &null_event(), 0).unwrap();
     assert_eq!(*c.address.ip(), ip(0x08));
-    let mut out = None;
-    assert_eq!(tcp.connect(b"x", b"h", b"a", 2, &null_event(), 0, &mut out), BAD_INDEX);
-    assert!(out.is_none());
+    assert_eq!(tcp.connect(b"x", b"h", b"a", 2, &null_event(), 0).map(drop), BAD_INDEX);
 }
 
 #[test]
@@ -396,9 +401,7 @@ fn connect_bind_failure_closes() {
         s.bind_ok = Some(false);
         s.last_error = Some(SocketError::AddressInUse);
     }
-    let mut out = None;
-    assert_eq!(tcp.connect(b"srv", b"h", b"a", 2, &null_event(), 0, &mut out), NATIVE_ERROR);
-    assert!(out.is_none());
+    assert_eq!(tcp.connect(b"srv", b"h", b"a", 2, &null_event(), 0).map(drop), native(SocketError::AddressInUse));
 }
 
 // ---- send/receive and the cipher
@@ -420,9 +423,7 @@ fn a_datagram_round_trips_through_the_cipher() {
     // the deliver side: decipher through receive
     tcp.host.0.lock().unwrap().recv_from.push_back((sent.0.len() as i32, sent.0.clone(), peer));
     let mut buffer = vec![0u8; 100];
-    let mut received = 0u32;
-    assert_eq!(tcp.receive(&c, &mut buffer, &mut received), OK);
-    assert_eq!(received, 50);
+    assert_eq!(tcp.receive(&c, &mut buffer), Ok(50));
     assert_eq!(buffer[1..50], plain[1..]);
 }
 
@@ -446,9 +447,7 @@ fn receive_skips_other_senders_and_drops_discovery_packets() {
         s.recv_from.push_back((30, good, peer));
     }
     let mut buffer = vec![0u8; 200];
-    let mut received = 77u32;
-    assert_eq!(tcp.receive(&c, &mut buffer, &mut received), OK);
-    assert_eq!(received, 30);
+    assert_eq!(tcp.receive(&c, &mut buffer), Ok(30));
 }
 
 #[test]
@@ -456,21 +455,16 @@ fn receive_datagram_would_block_and_errors() {
     let tcp = activated();
     let c = datagram_connection(5, ANY);
     let mut buffer = vec![0u8; 8];
-    let mut received = 9u32;
     // the queue is empty: would block
-    assert_eq!(tcp.receive(&c, &mut buffer, &mut received), WOULD_BLOCK);
-    assert_eq!(received, 0);
+    assert_eq!(tcp.receive(&c, &mut buffer), Err(ProtocolError::WouldBlock));
     {
         let mut s = tcp.host.0.lock().unwrap();
         s.recv_from.push_back((-1, vec![], ANY));
         s.last_error = Some(SocketError::ConnectionReset);
     }
-    received = 9;
-    assert_eq!(tcp.receive(&c, &mut buffer, &mut received), NATIVE_ERROR);
-    assert_eq!(received, 9, "a native error leaves the size alone");
-    assert_eq!(tcp.host.0.lock().unwrap().native_errors, vec![10054]);
+    assert_eq!(tcp.receive(&c, &mut buffer), Err(ProtocolError::Native(Some(SocketError::ConnectionReset))));
     tcp.host.0.lock().unwrap().recv_from.push_back((0, vec![], ANY));
-    assert_eq!(tcp.receive(&c, &mut buffer, &mut received), UNAVAILABLE);
+    assert_eq!(tcp.receive(&c, &mut buffer), Err(ProtocolError::Unavailable));
 }
 
 #[test]
@@ -478,25 +472,22 @@ fn stream_receive_codes() {
     let tcp = activated();
     let c = stream_connection(5);
     let mut buffer = vec![0u8; 8];
-    let mut received = 0u32;
     tcp.host.0.lock().unwrap().recvs.push_back(4);
-    assert_eq!(tcp.receive(&c, &mut buffer, &mut received), OK);
-    assert_eq!(received, 4);
+    assert_eq!(tcp.receive(&c, &mut buffer), Ok(4));
     tcp.host.0.lock().unwrap().recvs.push_back(0);
-    assert_eq!(tcp.receive(&c, &mut buffer, &mut received), UNAVAILABLE);
+    assert_eq!(tcp.receive(&c, &mut buffer), Err(ProtocolError::Unavailable));
     {
         let mut s = tcp.host.0.lock().unwrap();
         s.recvs.push_back(-1);
         s.last_error = Some(SocketError::WouldBlock);
     }
-    assert_eq!(tcp.receive(&c, &mut buffer, &mut received), WOULD_BLOCK);
-    assert_eq!(received, 0);
+    assert_eq!(tcp.receive(&c, &mut buffer), Err(ProtocolError::WouldBlock));
     {
         let mut s = tcp.host.0.lock().unwrap();
         s.recvs.push_back(-1);
         s.last_error = Some(SocketError::NotConnected);
     }
-    assert_eq!(tcp.receive(&c, &mut buffer, &mut received), NATIVE_ERROR);
+    assert_eq!(tcp.receive(&c, &mut buffer), Err(ProtocolError::Native(Some(SocketError::NotConnected))));
 }
 
 #[test]
@@ -509,8 +500,7 @@ fn stream_send_writes_everything_and_reports_errors() {
     assert_eq!(tcp.host.0.lock().unwrap().sent.iter().map(Vec::len).sum::<usize>(), 7);
     tcp.host.0.lock().unwrap().send_limit = Some(-1);
     tcp.host.0.lock().unwrap().last_error = Some(SocketError::AccessDenied);
-    assert_eq!(tcp.send(&c, &mut [1u8; 3]), NATIVE_ERROR);
-    assert_eq!(tcp.host.0.lock().unwrap().native_errors, vec![10013]);
+    assert_eq!(tcp.send(&c, &mut [1u8; 3]), native(SocketError::AccessDenied));
 }
 
 #[test]
@@ -520,7 +510,7 @@ fn datagram_send_short_and_failed() {
     tcp.host.0.lock().unwrap().send_to_result = Some(2);
     assert_eq!(tcp.send(&c, &mut [0u8; 8]), UNAVAILABLE);
     tcp.host.0.lock().unwrap().send_to_result = Some(-1);
-    assert_eq!(tcp.send(&c, &mut [0u8; 8]), NATIVE_ERROR);
+    assert_eq!(tcp.send(&c, &mut [0u8; 8]), native(SocketError::ConnectionReset));
 }
 
 // ---- accept and xfer connections
@@ -529,72 +519,67 @@ fn datagram_send_short_and_failed() {
 fn accept_codes() {
     let tcp = activated();
     let mut server = empty_server();
-    let mut out = None;
-    assert_eq!(tcp.accept(&server, &mut out), UNAVAILABLE, "not listening");
+    assert_eq!(tcp.accept(&server).map(drop), UNAVAILABLE, "not listening");
     server.listening = true;
     tcp.host.0.lock().unwrap().last_error = Some(SocketError::WouldBlock);
-    assert_eq!(tcp.accept(&server, &mut out), WOULD_BLOCK);
+    assert_eq!(tcp.accept(&server).map(drop), WOULD_BLOCK);
     tcp.host.0.lock().unwrap().last_error = Some(SocketError::NotASocket);
-    assert_eq!(tcp.accept(&server, &mut out), NATIVE_ERROR);
+    assert_eq!(tcp.accept(&server).map(drop), native(SocketError::NotASocket));
     tcp.host.0.lock().unwrap().accepts.push_back((42, ANY));
-    assert_eq!(tcp.accept(&server, &mut out), OK);
-    let c = out.unwrap();
+    let c = tcp.accept(&server).unwrap();
     assert_eq!((c.socket, c.state), (42, 1));
 }
 
 #[test]
 fn accept_for_xfer_after_a_reset_binds_the_client_slot_again() {
     let tcp = activated();
-    let mut server = empty_server();
-    server.clients.push(sa(1000, 0x0a0b0c0d));
-    server.connections.push(Some(stream_connection(7)));
-    tcp.reset_xfer(&mut server);
-    tcp.host.0.lock().unwrap().accepts.push_back((9, sa(5, 0x0a0b0c0d)));
-    let mut out = None;
-    assert_eq!(tcp.accept_for_xfer(&mut server, &mut out), OK);
-    assert_eq!(server.connections[0].map(|c| c.socket), Some(9));
+    let server = empty_server();
+    server.add_client(sa(1000, 0x0a0b0c0d)).unwrap();
+    server.add_client(sa(1001, 0x0a0b0c0e)).unwrap();
+    for (client, address) in [(0, 0x0a0b0c0d), (1, 0x0a0b0c0e)] {
+        tcp.host.0.lock().unwrap().accepts.push_back((7, sa(5, address)));
+        assert_eq!(tcp.accept_for_xfer(&server).map(drop), OK);
+        assert_eq!(transfer(&server, client), Some(7));
+    }
+    server.reset_xfer();
+    assert_eq!((transfer(&server, 0), transfer(&server, 1)), (None, None));
 
-    // a slot list shorter than the clients (none pushed for it) grows to the client's index
-    server.clients.push(sa(1001, 0x0a0b0c0e));
     tcp.host.0.lock().unwrap().accepts.push_back((10, sa(6, 0x0a0b0c0e)));
-    assert_eq!(tcp.accept_for_xfer(&mut server, &mut out), OK);
-    assert_eq!(server.connections.len(), 2);
-    assert_eq!(server.connections[1].map(|c| c.socket), Some(10));
+    assert_eq!(tcp.accept_for_xfer(&server).map(drop), OK);
+    assert_eq!((transfer(&server, 0), transfer(&server, 1)), (None, Some(10)));
+    tcp.host.0.lock().unwrap().accepts.push_back((9, sa(5, 0x0a0b0c0d)));
+    assert_eq!(tcp.accept_for_xfer(&server).map(drop), OK);
+    assert_eq!((transfer(&server, 0), transfer(&server, 1)), (Some(9), Some(10)));
 }
 
 #[test]
 fn accept_for_xfer_matches_the_client_and_binds_its_slot() {
     let tcp = activated();
-    let mut server = empty_server();
-    server.clients.push(sa(1000, 0x0a0b0c0d));
-    server.connections.push(None);
+    let server = empty_server();
+    server.add_client(sa(1000, 0x0a0b0c0d)).unwrap();
 
     // an unknown sender: closed, 13
     tcp.host.0.lock().unwrap().accepts.push_back((8, sa(1, 0x99)));
-    let mut out = None;
-    assert_eq!(tcp.accept_for_xfer(&mut server, &mut out), BAD_XFER);
+    assert_eq!(tcp.accept_for_xfer(&server).map(drop), BAD_XFER);
     assert!(tcp.host.0.lock().unwrap().closed.contains(&8));
+    assert_eq!(transfer(&server, 0), None);
 
     // a known client (the port is not compared)
     tcp.host.0.lock().unwrap().accepts.push_back((9, sa(5, 0x0a0b0c0d)));
-    assert_eq!(tcp.accept_for_xfer(&mut server, &mut out), OK);
-    assert_eq!(server.connections[0].map(|c| c.socket), Some(9));
-    assert_eq!(out.as_ref().unwrap().socket, 9);
-    server.connections[0] = None;
+    assert_eq!(tcp.accept_for_xfer(&server).unwrap().socket, 9);
+    assert_eq!(transfer(&server, 0), Some(9));
 
     tcp.host.0.lock().unwrap().last_error = Some(SocketError::WouldBlock);
-    assert_eq!(tcp.accept_for_xfer(&mut server, &mut out), WOULD_BLOCK);
+    assert_eq!(tcp.accept_for_xfer(&server).map(drop), WOULD_BLOCK);
 }
 
 #[test]
 fn connect_for_xfer_validates_its_arguments() {
     let tcp = activated();
-    let mut out = None;
     let host = Connection { socket: 1, address: sa(5, 0x7f00_0001), state: 2 };
-    assert_eq!(tcp.connect_for_xfer(Some(&host), 2, &null_event(), &mut out), BAD_XFER, "bad mode");
-    assert_eq!(tcp.connect_for_xfer(None, 1, &null_event(), &mut out), BAD_XFER, "no host");
-    assert_eq!(tcp.connect_for_xfer(Some(&host), 1, &null_event(), &mut out), OK);
-    let c = out.unwrap();
+    assert_eq!(tcp.connect_for_xfer(Some(&host), 2, &null_event()).map(drop), BAD_XFER, "bad mode");
+    assert_eq!(tcp.connect_for_xfer(None, 1, &null_event()).map(drop), BAD_XFER, "no host");
+    let c = tcp.connect_for_xfer(Some(&host), 1, &null_event()).unwrap();
     assert_eq!(c.state, 1);
     assert_eq!(*c.address.ip(), ip(0x7f00_0001));
     assert_eq!(c.address.port(), 33335);
@@ -603,10 +588,9 @@ fn connect_for_xfer_validates_its_arguments() {
     assert_eq!(s.events[0], (c.socket, EVENT_READ));
     drop(s);
 
-    let mut out = None;
     tcp.host.0.lock().unwrap().connect_ok = Some(false);
     tcp.host.0.lock().unwrap().last_error = Some(SocketError::Unsupported);
-    assert_eq!(tcp.connect_for_xfer(Some(&host), 1, &null_event(), &mut out), NATIVE_ERROR);
+    assert_eq!(tcp.connect_for_xfer(Some(&host), 1, &null_event()).map(drop), native(SocketError::Unsupported));
 }
 
 // ---- publish
@@ -614,28 +598,14 @@ fn connect_for_xfer_validates_its_arguments() {
 #[test]
 fn publish_creates_its_sockets_and_the_shared_listen_socket() {
     let tcp = activated();
-    let mut out = None;
-    let result = tcp.publish(
-        b"name",
-        b"address",
-        true,
-        true,
-        &null_event(),
-        &null_event(),
-        &null_event(),
-        &mut out,
-        true,
-        true,
-        0,
-    );
-    assert_eq!(result, OK);
-    let server = out.unwrap();
+    let result = publish(&tcp, (b"name", b"address"), (true, true), true, true);
+    let server = result.unwrap();
     assert!(server.listening && server.xfer);
     assert_ne!(server.socket, SOCK_INVALID);
     assert_ne!(server.xfer_socket, SOCK_INVALID);
     assert_eq!(server.name, b"name");
     assert_eq!(server.address, b"address");
-    assert!(server.allow_new_connections, "the datagram socket allows new connections");
+    assert!(server.allows_new_connections(), "the datagram socket allows new connections");
     assert_ne!(tcp.listen_socket(), SOCK_INVALID);
     let s = tcp.host.0.lock().unwrap();
     // the game port goes to the first socket, the bound port to the second
@@ -652,22 +622,8 @@ fn publish_with_any_port_binds_port_0_and_an_offset_moves_both_ports() {
     for (offset, game, xfer) in [(ANY_PORT, 0, 0), (2000, 35334, 35335)] {
         let tcp = activated();
         tcp.host.0.lock().unwrap().port_offset = offset;
-        let mut out = None;
-        let result = tcp.publish(
-            b"name",
-            b"address",
-            false,
-            true,
-            &null_event(),
-            &null_event(),
-            &null_event(),
-            &mut out,
-            true,
-            true,
-            0,
-        );
-        assert_eq!(result, OK);
-        assert!(out.is_some());
+        let result = publish(&tcp, (b"name", b"address"), (false, true), true, true);
+        assert_eq!(result.map(drop), OK);
         let s = tcp.host.0.lock().unwrap();
         // the datagram socket on the game port, the shared listen socket on the transfer port
         assert_eq!(s.binds[0].port(), game, "offset {offset}");
@@ -685,46 +641,15 @@ fn publish_refuses_a_game_already_announced_at_that_address() {
         pack_datagram(&tcp, 9, &p)
     };
     tcp.host.0.lock().unwrap().recv_from.push_back((0x88, ann, sa(33334, 0x11)));
-    let mut out = None;
-    let result = tcp.publish(
-        b"name",
-        b"addr",
-        true,
-        false,
-        &null_event(),
-        &null_event(),
-        &null_event(),
-        &mut out,
-        false,
-        true,
-        0,
-    );
-    assert_eq!(result, NATIVE_ERROR);
-    assert!(out.is_none());
+    let result = publish(&tcp, (b"name", b"addr"), (true, false), false, true);
+    assert_eq!(result.map(drop), NATIVE_ERROR);
 }
 
 #[test]
-fn publish_flag55_skips_the_search() {
+fn publish_allowing_duplicates_skips_the_search() {
     let tcp = activated();
-    let mut out = None;
-    assert_eq!(
-        tcp.publish(
-            b"name",
-            b"addr",
-            true,
-            false,
-            &null_event(),
-            &null_event(),
-            &null_event(),
-            &mut out,
-            true,
-            false,
-            0
-        ),
-        OK
-    );
-    assert!(out.is_some());
-    assert!(tcp.host.0.lock().unwrap().recv_from.is_empty());
+    assert_eq!(publish(&tcp, (b"name", b"addr"), (true, false), true, false).map(drop), OK);
+    assert!(tcp.host.0.lock().unwrap().sent_to.is_empty());
 }
 
 #[test]
@@ -732,24 +657,17 @@ fn publish_socket_failure_cleans_up() {
     let tcp = activated();
     tcp.host.0.lock().unwrap().non_blocking_ok = Some(false);
     tcp.host.0.lock().unwrap().last_error = Some(SocketError::AddressInUse);
-    let mut out = None;
-    assert_eq!(
-        tcp.publish(b"n", b"a", true, false, &null_event(), &null_event(), &null_event(), &mut out, true, false, 0),
-        NATIVE_ERROR
-    );
-    assert!(out.is_none());
+    let closed = tcp.host.0.lock().unwrap().closed.len();
+    assert_eq!(publish(&tcp, (b"n", b"a"), (true, false), true, false).map(drop), native(SocketError::AddressInUse));
+    // (the restart's probe, then the socket)
+    assert_eq!(tcp.host.0.lock().unwrap().closed.len(), closed + 2);
 }
 
 #[test]
-fn publish_listen_socket_failure_still_returns_the_server() {
+fn publish_fails_without_its_transfer_listener() {
     let tcp = activated();
-    let mut out = None;
     tcp.host.0.lock().unwrap().listen_ok = Some(false);
-    assert_eq!(
-        tcp.publish(b"n", b"a", false, true, &null_event(), &null_event(), &null_event(), &mut out, true, false, 0),
-        NATIVE_ERROR
-    );
-    assert!(out.is_some(), "the shared listen socket failing leaves the handle set, as the C++");
+    assert_eq!(publish(&tcp, (b"n", b"a"), (false, true), true, false).map(drop), NATIVE_ERROR);
 }
 
 // ---- server datagrams
@@ -769,16 +687,14 @@ fn receive_from_registers_a_joining_client() {
     let ciphered = pack_datagram(&tcp, 5, &packet);
     tcp.host.0.lock().unwrap().recv_from.push_back((20, ciphered.clone(), from));
     let mut buffer = vec![0u8; 50];
-    let (mut received, mut index) = (0, 99);
-    assert_eq!(tcp.receive_from(&mut server, &mut buffer, &mut received, &mut index), OK);
-    assert_eq!((received, index), (20, 0));
-    assert_eq!(server.clients, vec![from]);
-    assert_eq!(server.connections.len(), 1);
+    assert_eq!(tcp.receive_from(&server, &mut buffer), Ok((20, 0)));
+    assert_eq!(server.client(0).map(|c| (c.address, c.transfer.is_none())), Some((from, true)));
+    assert_eq!(server.client_count(), 1);
 
     // the known client's next packet is routed to it
     tcp.host.0.lock().unwrap().recv_from.push_back((20, ciphered, from));
-    assert_eq!(tcp.receive_from(&mut server, &mut buffer, &mut received, &mut index), OK);
-    assert_eq!(index, 0);
+    assert_eq!(tcp.receive_from(&server, &mut buffer), Ok((20, 0)));
+    assert_eq!(server.client_count(), 1);
 }
 
 #[test]
@@ -786,7 +702,7 @@ fn receive_from_refused_join_zeroes_its_outputs() {
     let tcp = activated();
     let mut server = empty_server();
     server.xfer = true;
-    server.allow_new_connections = false;
+    server.allow_new_connections(false);
     let packet = {
         let mut p = vec![0u8; 20];
         p[1] = 0x37;
@@ -795,10 +711,8 @@ fn receive_from_refused_join_zeroes_its_outputs() {
     let from = sa(1, 2);
     tcp.host.0.lock().unwrap().recv_from.push_back((20, pack_datagram(&tcp, 2, &packet), from));
     let mut buffer = vec![0u8; 50];
-    let (mut received, mut index) = (7, 7);
-    assert_eq!(tcp.receive_from(&mut server, &mut buffer, &mut received, &mut index), OK);
-    assert_eq!((received, index), (0, 0));
-    assert!(server.clients.is_empty());
+    assert_eq!(tcp.receive_from(&server, &mut buffer), Ok((0, 0)));
+    assert_eq!(server.client_count(), 0);
 }
 
 /// Join packets from ever new addresses (one host can send them all) must not number a client 0xfe: that slot is the
@@ -814,9 +728,7 @@ fn receive_from_never_numbers_a_client_as_the_server() {
     let mut buffer = vec![0u8; 50];
     let mut receive = |from: SocketAddrV4| {
         tcp.host.0.lock().unwrap().recv_from.push_back((20, packet.clone(), from));
-        let (mut received, mut index) = (7, 7);
-        assert_eq!(tcp.receive_from(&mut server, &mut buffer, &mut received, &mut index), OK);
-        (received, index)
+        tcp.receive_from(&server, &mut buffer).unwrap()
     };
     for client in 0..0xfe {
         assert_eq!(receive(sa(1000 + client as u16, 1)), (20, client));
@@ -826,7 +738,7 @@ fn receive_from_never_numbers_a_client_as_the_server() {
     assert_eq!(receive(sa(5001, 1)), (0, 0));
     // the clients it has still play
     assert_eq!(receive(sa(1253, 1)), (20, 0xfd));
-    assert_eq!(server.clients.len(), MAX_CLIENTS);
+    assert_eq!(server.client_count(), MAX_CLIENTS);
 }
 
 #[test]
@@ -840,9 +752,7 @@ fn receive_from_answers_a_query_with_an_announcement() {
     let from = sa(2222, 0x0505_0505);
     tcp.host.0.lock().unwrap().recv_from.push_back((0x43, pack_datagram(&tcp, 6, &query), from));
     let mut buffer = vec![0u8; 200];
-    let (mut received, mut index) = (3, 3);
-    assert_eq!(tcp.receive_from(&mut server, &mut buffer, &mut received, &mut index), WOULD_BLOCK);
-    assert_eq!(received, 0);
+    assert_eq!(tcp.receive_from(&server, &mut buffer), Err(ProtocolError::WouldBlock));
     let (packet, to) = tcp.host.0.lock().unwrap().sent_to[0].clone();
     assert_eq!(packet.len(), 0x88);
     assert_eq!(to.ip(), from.ip());
@@ -867,8 +777,7 @@ fn receive_from_query_of_another_name_or_flags_is_not_answered() {
     let from = sa(1, 2);
     tcp.host.0.lock().unwrap().recv_from.push_back((0x43, pack_datagram(&tcp, 6, &query), from));
     let mut buffer = vec![0u8; 200];
-    let (mut received, mut index) = (3, 3);
-    assert_eq!(tcp.receive_from(&mut server, &mut buffer, &mut received, &mut index), WOULD_BLOCK);
+    assert_eq!(tcp.receive_from(&server, &mut buffer), Err(ProtocolError::WouldBlock));
     assert!(tcp.host.0.lock().unwrap().sent_to.is_empty());
 }
 
@@ -880,11 +789,9 @@ fn receive_from_unknown_sender_without_a_join_is_ignored() {
     let from = sa(1, 2);
     tcp.host.0.lock().unwrap().recv_from.push_back((3, pack_datagram(&tcp, 1, &[0u8, 0x22, 9]), from));
     let mut buffer = vec![0u8; 50];
-    let (mut received, mut index) = (3, 3);
     // too short for a join packet
-    assert_eq!(tcp.receive_from(&mut server, &mut buffer, &mut received, &mut index), WOULD_BLOCK);
-    assert_eq!(received, 0);
-    assert!(server.clients.is_empty());
+    assert_eq!(tcp.receive_from(&server, &mut buffer), Err(ProtocolError::WouldBlock));
+    assert_eq!(server.client_count(), 0);
 }
 
 #[test]
@@ -892,14 +799,11 @@ fn receive_from_codes() {
     let tcp = activated();
     let mut server = empty_server();
     let mut buffer = vec![0u8; 8];
-    let (mut received, mut index) = (0, 0);
-    assert_eq!(tcp.receive_from(&mut server, &mut buffer, &mut received, &mut index), UNAVAILABLE);
+    assert_eq!(tcp.receive_from(&server, &mut buffer), Err(ProtocolError::Unavailable));
     server.xfer = true;
     tcp.host.0.lock().unwrap().recv_from.push_back((0, vec![], ANY));
-    assert_eq!(tcp.receive_from(&mut server, &mut buffer, &mut received, &mut index), UNAVAILABLE);
-    received = 9;
-    assert_eq!(tcp.receive_from(&mut server, &mut buffer, &mut received, &mut index), WOULD_BLOCK);
-    assert_eq!(received, 0);
+    assert_eq!(tcp.receive_from(&server, &mut buffer), Err(ProtocolError::Unavailable));
+    assert_eq!(tcp.receive_from(&server, &mut buffer), Err(ProtocolError::WouldBlock));
 }
 
 #[test]
@@ -909,90 +813,81 @@ fn send_to_codes() {
     assert_eq!(tcp.send_to(&server, 0, &mut [0u8; 4]), UNAVAILABLE);
     server.xfer = true;
     assert_eq!(tcp.send_to(&server, 0, &mut [0u8; 4]), INDEX_RANGE);
-    server.clients.push(sa(5, 6));
+    server.add_client(sa(5, 6)).unwrap();
     assert_eq!(tcp.send_to(&server, 0, &mut [0u8; 4]), OK);
     tcp.host.0.lock().unwrap().send_to_result = Some(1);
     assert_eq!(tcp.send_to(&server, 0, &mut [0u8; 4]), UNAVAILABLE);
     tcp.host.0.lock().unwrap().send_to_result = Some(-1);
-    assert_eq!(tcp.send_to(&server, 0, &mut [0u8; 4]), NATIVE_ERROR);
+    assert_eq!(tcp.send_to(&server, 0, &mut [0u8; 4]), native(SocketError::ConnectionReset));
 }
 
 #[test]
 fn xfer_send_to_retries_on_would_block() {
     let tcp = activated();
-    let mut server = empty_server();
-    server.connections.push(Some(stream_connection(11)));
+    let server = server_with_transfer(&tcp, 11);
     assert_eq!(tcp.xfer_send_to(&server, 5, b"x"), INDEX_RANGE);
     let data = vec![1u8; 9];
     tcp.host.0.lock().unwrap().send_limit = Some(4);
     assert_eq!(tcp.xfer_send_to(&server, 0, &data), OK);
     assert_eq!(tcp.host.0.lock().unwrap().sent.iter().map(Vec::len).sum::<usize>(), 9);
-    server.connections[0] = None;
-    assert_eq!(tcp.xfer_send_to(&server, 0, &data), INDEX_RANGE, "a NULL slot");
+    server.reset_xfer();
+    assert_eq!(tcp.xfer_send_to(&server, 0, &data), INDEX_RANGE, "no transfer connection");
 }
 
 #[test]
 fn xfer_send_to_fails_on_an_error() {
     let tcp = activated();
-    let mut server = empty_server();
-    server.connections.push(Some(stream_connection(11)));
+    let server = server_with_transfer(&tcp, 11);
     {
         let mut s = tcp.host.0.lock().unwrap();
         s.send_limit = Some(-1);
         s.last_error = Some(SocketError::InvalidArgument);
     }
-    assert_eq!(tcp.xfer_send_to(&server, 0, b"abc"), NATIVE_ERROR);
+    assert_eq!(tcp.xfer_send_to(&server, 0, b"abc"), native(SocketError::InvalidArgument));
 }
 
 #[test]
 fn reset_and_close_server_free_its_connections_once() {
     let tcp = activated();
-    let mut server = Some(Box::new(empty_server()));
-    {
-        let s = server.as_mut().unwrap();
-        s.listening = true;
-        s.socket = 21;
-        s.xfer = true;
-        s.xfer_socket = 22;
-        s.connections.push(Some(stream_connection(23)));
-    }
-    tcp.reset_xfer(server.as_mut().unwrap());
-    let connections = &server.as_ref().unwrap().connections;
-    assert!(connections.len() == 1 && connections[0].is_none());
-    assert_eq!(tcp.close_server(&mut server), OK);
-    assert!(server.is_none());
+    let mut server = server_with_transfer(&tcp, 23);
+    (server.listening, server.socket) = (true, 21);
+    (server.xfer, server.xfer_socket) = (true, 22);
+    server.reset_xfer();
+    assert!(server.client_count() == 1 && transfer(&server, 0).is_none());
+    assert_eq!(tcp.close_server(&server), OK);
     let s = tcp.host.0.lock().unwrap();
-    assert!(s.closed.contains(&21) && s.closed.contains(&22));
+    assert!(s.closed.contains(&21) && s.closed.contains(&22) && !s.closed.contains(&23));
 }
 
 #[test]
-fn close_server_keeps_the_server_when_a_close_fails() {
+fn close_server_closes_the_rest_when_a_close_fails() {
     let tcp = activated();
-    let mut server = Some(Box::new(empty_server()));
-    {
-        let s = server.as_mut().unwrap();
-        s.listening = true;
-        s.socket = 21;
-    }
+    let mut server = empty_server();
+    (server.listening, server.socket) = (true, 21);
+    (server.xfer, server.xfer_socket) = (true, 22);
     {
         let mut s = tcp.host.0.lock().unwrap();
         s.close_fails.push(21);
         s.last_error = Some(SocketError::Interrupted);
     }
-    assert_eq!(tcp.close_server(&mut server), NATIVE_ERROR);
-    assert!(server.is_some());
+    assert_eq!(tcp.close_server(&server), native(SocketError::Interrupted));
+    let s = tcp.host.0.lock().unwrap();
+    assert_eq!(s.closed[s.closed.len() - 3..], [21, 22, SOCK_INVALID], "and the listener");
 }
 
 #[test]
-fn close_connection_codes() {
+fn close_connection_closes_the_listener_too() {
     let tcp = activated();
-    let mut c = Some(Box::new(stream_connection(31)));
-    assert_eq!(tcp.close_connection(&mut c), OK);
-    assert!(c.is_none());
-    let closed_before = tcp.host.0.lock().unwrap().closed.len();
-    tcp.host.0.lock().unwrap().last_error = Some(SocketError::NetworkDown);
-    assert_eq!(tcp.close_connection(&mut c), NATIVE_ERROR, "a NULL slot");
-    assert_eq!(tcp.host.0.lock().unwrap().closed.len(), closed_before + 1, "the listen socket closes anyway");
+    assert_eq!(tcp.close_connection(stream_connection(31)), OK);
+    {
+        let mut s = tcp.host.0.lock().unwrap();
+        assert_eq!(s.closed[s.closed.len() - 2..], [31, SOCK_INVALID]);
+        s.close_fails.push(31);
+        s.last_error = Some(SocketError::NetworkDown);
+    }
+    assert_eq!(tcp.close_connection(stream_connection(31)), native(SocketError::NetworkDown));
+    let s = tcp.host.0.lock().unwrap();
+    assert_eq!(s.closed[s.closed.len() - 2..], [31, SOCK_INVALID], "the listener closes anyway");
 }
 
 // ---- search
@@ -1052,7 +947,7 @@ fn query_games_failures_record_and_clean_up() {
 
     let tcp = activated();
     tcp.host.0.lock().unwrap().send_to_result = Some(-1);
-    assert_eq!(tcp.query_games(b"name"), NATIVE_ERROR);
+    assert_eq!(tcp.query_games(b"name"), native(SocketError::ConnectionReset));
 }
 
 #[test]
@@ -1091,8 +986,8 @@ fn is_alive_cases() {
 #[test]
 fn client_address_and_detected_games_bounds() {
     let tcp = activated();
-    let mut server = empty_server();
-    server.clients.push(sa(1, 0x77));
+    let server = empty_server();
+    server.add_client(sa(1, 0x77)).unwrap();
     assert_eq!(tcp.get_client_address(&server, 0), Ok(b"0.0.0.119".to_vec()));
     assert_eq!(tcp.get_client_address(&server, 1), Err(ProtocolError::BadIndex));
 }
@@ -1100,13 +995,13 @@ fn client_address_and_detected_games_bounds() {
 #[test]
 fn reset_client_clears_only_that_port() {
     let tcp = activated();
-    let mut server = empty_server();
-    server.clients.push(sa(1, 1));
-    server.clients.push(sa(2, 2));
-    tcp.reset_client_connection(&mut server, 1);
-    assert_eq!(server.clients[0].port(), 1);
-    assert_eq!(server.clients[1].port(), 0);
-    tcp.reset_client_connection(&mut server, 5); // out of range: nothing
+    let server = empty_server();
+    server.add_client(sa(1, 1)).unwrap();
+    server.add_client(sa(2, 2)).unwrap();
+    server.reset_client_connection(1);
+    assert_eq!(server.client(0).unwrap().address.port(), 1);
+    assert_eq!(server.client(1).unwrap().address.port(), 0);
+    server.reset_client_connection(5); // out of range: nothing
 }
 
 fn adapter(name: &[u8], address: u32) -> Adapter {
@@ -1158,7 +1053,7 @@ fn send_single_uses_the_local_host_index_and_codes() {
     tcp.host.0.lock().unwrap().send_to_result = Some(1);
     assert_eq!(tcp.send_single(b"remote", 1, b"xxxx"), UNAVAILABLE);
     tcp.host.0.lock().unwrap().send_to_result = Some(-1);
-    assert_eq!(tcp.send_single(b"remote", 1, b"xxxx"), NATIVE_ERROR);
+    assert_eq!(tcp.send_single(b"remote", 1, b"xxxx"), native(SocketError::ConnectionReset));
     tcp.host.0.lock().unwrap().open_fails = 1;
     assert_eq!(tcp.send_single(b"remote", 1, b"xxxx"), OK, "as the C++: an open failure is OK");
     tcp.host.0.lock().unwrap().resolve = Vec::new();
@@ -1181,9 +1076,7 @@ fn adapter_index_of_connect_comes_from_the_adapter_list() {
         s.adapters = vec![adapter(b"a", 0x0a)];
         s.resolve = vec![0x0b, 0x0a];
     }
-    let mut out = None;
-    assert_eq!(tcp.connect(b"x", b"h", b"a", 2, &null_event(), 1, &mut out), OK);
-    let c = out.unwrap();
+    let c = tcp.connect(b"x", b"h", b"a", 2, &null_event(), 1).unwrap();
     assert_eq!(c.state, 2);
     // the adapter index was 1 (the host's second address)
     tcp.host.0.lock().unwrap().resolve = vec![0x31, 0x32];
@@ -1195,25 +1088,22 @@ fn adapter_index_of_connect_comes_from_the_adapter_list() {
 fn xfer_receive_codes() {
     let tcp = activated();
     let mut buffer = vec![0u8; 8];
-    let mut received = 0u32;
     tcp.host.0.lock().unwrap().recvs.push_back(3);
-    assert_eq!(tcp.xfer_receive(&mut buffer, &mut received), OK);
-    assert_eq!(received, 3);
+    assert_eq!(tcp.xfer_receive(&mut buffer), Ok(3));
     tcp.host.0.lock().unwrap().recvs.push_back(0);
-    assert_eq!(tcp.xfer_receive(&mut buffer, &mut received), UNAVAILABLE);
+    assert_eq!(tcp.xfer_receive(&mut buffer), Err(ProtocolError::Unavailable));
     {
         let mut s = tcp.host.0.lock().unwrap();
         s.recvs.push_back(-1);
         s.last_error = Some(SocketError::WouldBlock);
     }
-    assert_eq!(tcp.xfer_receive(&mut buffer, &mut received), WOULD_BLOCK);
-    assert_eq!(received, 0);
+    assert_eq!(tcp.xfer_receive(&mut buffer), Err(ProtocolError::WouldBlock));
     {
         let mut s = tcp.host.0.lock().unwrap();
         s.recvs.push_back(-1);
         s.last_error = Some(SocketError::TimedOut);
     }
-    assert_eq!(tcp.xfer_receive(&mut buffer, &mut received), NATIVE_ERROR);
+    assert_eq!(tcp.xfer_receive(&mut buffer), Err(ProtocolError::Native(Some(SocketError::TimedOut))));
 }
 
 /// The numbers the engine passes on, logs and records.

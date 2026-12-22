@@ -270,7 +270,6 @@ pub trait SessHost {
     fn disconnect(&mut self);
     fn set_local_out(&mut self, out: bool);
     fn sleep(&mut self, ms: u32);
-    fn load_protocol(&mut self);
     fn prepare_start(&mut self, m: u64, sim_world: &mut crate::World);
     fn resume_graphics(&mut self);
     fn start_physics(&mut self, sim_world: &mut crate::World);
@@ -1268,7 +1267,6 @@ pub fn send_slot_info<H: SessHost + ?Sized>(s: &mut Session<H>, sim_world: &crat
         return;
     }
     let mut index: u8 = 1;
-    s.h.load_protocol();
     let mut i = 1u32;
     while i < s.h.world_players() {
         let player = s.h.player(i as usize);
@@ -1754,7 +1752,6 @@ mod tests {
         fn disconnect(&mut self) {}
         fn set_local_out(&mut self, _: bool) {}
         fn sleep(&mut self, _: u32) {}
-        fn load_protocol(&mut self) {}
         fn prepare_start(&mut self, _: u64, _sim_world: &mut crate::World) {}
         fn resume_graphics(&mut self) {}
         fn start_physics(&mut self, _sim_world: &mut crate::World) {}

@@ -54,9 +54,6 @@ pub fn event_for_control(id: u32) -> u32 {
 #[cfg(test)]
 pub const EE_SCREENS_GAME_PGS_SET_PAGE: u32 = 0x2d0;
 pub const EE_SCREENS_GAME_PGS_PAGE: u32 = 0x2d1;
-/// `NEProtocol::GetProtocol(0)` for the reports.
-#[cfg(test)]
-pub const EE_SCREENS_GAME_PGS_PROTOCOL: u32 = 0x2f6;
 /// Retained for the recorded C++ settings view and summary replay.
 #[cfg(test)]
 pub const EE_SCREENS_GAME_PGS_SCREENSHOTS: u32 = 0x2f7;
@@ -173,12 +170,6 @@ pub trait PostGameHost {
     #[cfg(test)]
     fn set_page(&mut self, page: u32, world: &mut ee_sim::World) {
         self.call(EE_SCREENS_GAME_PGS_SET_PAGE, page, 0, 0, 0, world);
-    }
-    #[cfg(not(test))]
-    fn start_protocol(&mut self, world: &mut ee_sim::World);
-    #[cfg(test)]
-    fn start_protocol(&mut self, world: &mut ee_sim::World) {
-        self.call(EE_SCREENS_GAME_PGS_PROTOCOL, 0, 0, 0, 0, world);
     }
     #[cfg(not(test))]
     fn clear_scenario(&mut self, world: &mut ee_sim::World);
@@ -420,7 +411,6 @@ fn send_reports<H: PostGameHost + ?Sized>(
     let mut host = parts.next().unwrap_or_default().to_vec();
     host.push(0);
     let port = atoi(parts.next().unwrap_or_default()) as u32;
-    h.start_protocol(sim_world);
     let mut send = |message: Vec<u8>, sim_world: &mut ee_sim::World| {
         let mut payload = host.clone();
         payload.extend_from_slice(&message);

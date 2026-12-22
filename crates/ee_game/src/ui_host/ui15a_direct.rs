@@ -14,7 +14,6 @@ use ee_base::input::bindings::CachedBinding;
 use ee_base::input::hotkey::{HotKeyEvent, ScanCode};
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
 use ee_base::ustring::until_nul;
-use ee_net::net::ffi_protocol::{pr_get, pr_send_single};
 use ee_sim::units::player_civ::EeGameCivFields;
 
 use crate::commands::game_actions::ActionKind;
@@ -387,21 +386,11 @@ pub(crate) fn send_connection_request(name: EeScreensShimText) {
     es_direct::send_local(m);
 }
 
-/// `EEScratch<NEProtocol*>(kScratchPgsProtocol)->SendSingle(EEShimString(host), port, payload.ptr, payload.len)`.
+/// `NEProtocol::SendSingle(EEShimString(host), port, payload.ptr, payload.len)`, on protocol 0. (A datagram: whether
+/// it went is not reported.)
 pub(crate) fn pgs_send(host: EeScreensShimText, port: u32, payload: EeScreensShimText) {
-    let proto = slots::PGS_PROTOCOL.get();
-    pr_send_single(proto, until_nul(host.bytes()), port as u16, payload.bytes());
-}
-
-/// The game's network protocol, once it is registered.
-fn protocol() -> Option<usize> {
-    let mut protocol = 0usize;
-    (pr_get(0, &mut protocol) == 0).then_some(protocol)
-}
-
-pub(crate) fn sc_pgs_protocol() {
-    if let Some(protocol) = protocol() {
-        slots::PGS_PROTOCOL.set(protocol);
+    if let Some(protocol) = ee_net::net::protocol::current() {
+        let _ = protocol.plugin().send_single(until_nul(host.bytes()), port as u16, payload.bytes());
     }
 }
 
@@ -409,8 +398,7 @@ pub(crate) fn sc_pgs_protocol() {
 pub(crate) fn world_move_player_to_editor(sim_world: &mut ee_sim::World) {
     let owner = crate::ui_runtime::ui_objects::ui().expect("active UI").owner;
     let slot = crate::gamecpp::records::player_rts(es_direct::current_player(sim_world), sim_world).mSlot;
-    let addr = server_direct::local_address(protocol().unwrap_or(0));
-    crate::gamecpp::world::move_to_slot(owner, 0xfe, slot, 1, &wstr::bytes(addr), sim_world);
+    crate::gamecpp::world::move_to_slot(owner, 0xfe, slot, 1, &server_direct::local_address(), sim_world);
 }
 
 /// The unit shown in the command panel.
@@ -1976,9 +1964,9 @@ pub(crate) fn tt_server_address(spec: FileHandle, out: EeScreensShimOut) {
 
 /// The network adapters' names; none without a protocol.
 pub(crate) fn tt_adapters(out: EeScreensShimOut) {
-    let Some(protocol) = protocol() else { return };
+    let Some(protocol) = ee_net::net::protocol::current() else { return };
     let mut names = Vec::new();
-    for adapter in ee_net::net::ffi_protocol::pr_enumerate_adapters(protocol) {
+    for adapter in protocol.plugin().enumerate_network_adapters() {
         crate::campaign::list_push(&mut names, &adapter);
     }
     put_names(out, &names);

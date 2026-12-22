@@ -92,8 +92,7 @@ pub fn available() -> bool {
 }
 
 /// Dispatches `req` on the active `ee_net` Tokio runtime (`NetHandle` installed via
-/// `ee_net::net::ffi_protocol::initialize_with_runtime`, falling back to a shared `NetRuntime` if no protocol
-/// has been initialized with one).
+/// `ee_net::net::protocol::initialize`, falling back to a shared `NetRuntime` if no protocol runs).
 ///
 /// Returns `true` if the task was spawned (in which case `on_complete` will be called when it finishes), or
 /// `false` if the HTTP client could not be initialized.
@@ -119,11 +118,8 @@ fn shared_http_client() -> Result<reqwest::Client, LlmError> {
 }
 
 fn active_net_handle() -> NetHandle {
-    let mut proto = 0usize;
-    if crate::net::ffi_protocol::pr_get(0, &mut proto) == crate::net::qhost::ERROR_OK {
-        if let Some(handle) = crate::net::ffi_protocol::protocol_runtime(proto) {
-            return handle;
-        }
+    if let Some(protocol) = crate::net::protocol::current() {
+        return protocol.runtime().clone();
     }
     static FALLBACK_RUNTIME: OnceLock<NetRuntime> = OnceLock::new();
     FALLBACK_RUNTIME.get_or_init(|| NetRuntime::new().expect("fallback NetRuntime::new")).net_handle()

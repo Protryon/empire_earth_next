@@ -40,7 +40,7 @@ pub enum SocketError {
 }
 
 impl SocketError {
-    /// The Winsock error number, which the engine's error system records and logs.
+    /// The Winsock error number, which a log shows.
     pub const fn code(self) -> u32 {
         match self {
             Self::WouldBlock => 10035,
@@ -150,9 +150,6 @@ pub trait Host: Send + Sync + 'static {
     fn adapters(&self, max: u32) -> Vec<Adapter>;
     fn sleep_ms(&self, milliseconds: u32);
     fn time_ms(&self) -> u32;
-    /// Leaves a native error number with the engine's error system.
-    fn record_native_error(&self, error: u32);
-    fn native_error(&self) -> u32;
     fn port_offset(&self) -> i32;
 
     /// Collects incoming datagrams on `socket` for `window_ms` real milliseconds, invoking `on_datagram` for each
@@ -247,12 +244,6 @@ impl<H: Host + ?Sized> Host for Box<H> {
     }
     fn time_ms(&self) -> u32 {
         (**self).time_ms()
-    }
-    fn record_native_error(&self, error: u32) {
-        (**self).record_native_error(error)
-    }
-    fn native_error(&self) -> u32 {
-        (**self).native_error()
     }
     fn port_offset(&self) -> i32 {
         (**self).port_offset()

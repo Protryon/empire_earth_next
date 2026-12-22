@@ -455,6 +455,11 @@ fn client_drop(c: SessionId) {
     remove_locks(c);
 }
 
+/// The network plug-in of the session about to be made.
+fn network_session() -> Arc<ee_net::net::protocol::Plugin> {
+    ee_net::net::protocol::current().expect("the network engine runs").begin_session()
+}
+
 /// Allocate the server before installing its network callbacks.
 pub fn server_new(
     name: &[u8],
@@ -466,7 +471,7 @@ pub fn server_new(
     world_cell: &'static crate::sim_world::WorldCell,
 ) {
     // an Internet game's relay, chosen at its launch (or the LAN's sockets back after one)
-    ee_net::net::tokio_host::begin_session();
+    let plugin = network_session();
     let comms = CommsId::new(ct);
     let owner = world_cell;
     let (id, recording) = create_session(
@@ -486,6 +491,7 @@ pub fn server_new(
     });
     let name_bytes = ee_base::ustring::until_nul(name);
     let server = ServerId::new_game(
+        plugin,
         Box::new(GameServer(id, owner)),
         Box::new(nemsg::GameQueue),
         nemsg::message_io(owner, recording),
@@ -516,11 +522,12 @@ pub fn server_new(
 /// # Safety
 /// Must be called on the main thread when the network subsystem is initialized.
 pub fn client_new(world_cell: &'static crate::sim_world::WorldCell) {
-    ee_net::net::tokio_host::begin_session();
+    let plugin = network_session();
     let comms = CommsId::new(0);
     let owner = world_cell;
     let (id, recording) = create_session(owner, comms, Role::Client(client_record()));
     let client = ClientId::new(
+        plugin,
         Box::new(GameClient(id, owner)),
         Box::new(nemsg::GameQueue),
         nemsg::message_io(owner, recording),
@@ -573,7 +580,6 @@ pub(super) struct Frame {
     pub server: bool,
     pub incoming: logic::LobbyPlayer,
     pub version: Vec<u8>,
-    pub protocol: P,
 }
 
 impl Frame {
@@ -601,7 +607,7 @@ impl Frame {
 
     pub(super) fn new(comms: SessionId, server: bool) -> Self {
         let incoming = logic::LobbyPlayer { fields: crate::app::game_options::player_default(), name: Vec::new() };
-        Self { comms, server, incoming, version: Vec::new(), protocol: 0 }
+        Self { comms, server, incoming, version: Vec::new() }
     }
 }
 

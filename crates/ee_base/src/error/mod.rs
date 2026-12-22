@@ -19,7 +19,7 @@ mod golden;
 #[cfg(test)]
 mod golden_checksum;
 
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 
 /// The filters of `Filter.txt` and its mode.
@@ -92,7 +92,6 @@ impl Filters {
 
 /// `Filter.txt`, read by the first message sent once the startup path is known.
 static FILTERS: OnceLock<Filters> = OnceLock::new();
-static NATIVE_ERROR: AtomicU32 = AtomicU32::new(0);
 /// A verification failure is being reported.
 static IN_VERIFY: AtomicBool = AtomicBool::new(false);
 
@@ -131,19 +130,6 @@ fn cut_debug_text(buffer: &[u8]) -> Vec<u8> {
     let mut text = buffer[..length].to_vec();
     text.push(0);
     text
-}
-
-/// Remembers a native error of the network (0: none); returns it unchanged.
-pub fn record_native_error(error: u32) -> u32 {
-    if error != 0 {
-        NATIVE_ERROR.store(error, Ordering::Relaxed);
-    }
-    error
-}
-
-/// The last nonzero native error recorded.
-pub fn native_error() -> u32 {
-    NATIVE_ERROR.load(Ordering::Relaxed)
 }
 
 /// A verification failure's report ("<file> (<line>) : Verification failure (<expression>)"); `None` for a failure
@@ -240,13 +226,6 @@ mod tests {
         assert!(f.output_to_debugger && !f.suppress && f.filters.is_empty());
         f.load(None);
         assert!(!f.suppress && f.filters.is_empty());
-    }
-
-    #[test]
-    fn native_error_keeps_the_last_nonzero() {
-        assert_eq!(record_native_error(5), 5);
-        assert_eq!(record_native_error(0), 0);
-        assert_eq!(native_error(), 5);
     }
 
     #[test]

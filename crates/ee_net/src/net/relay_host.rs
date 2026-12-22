@@ -28,7 +28,7 @@
 //! is set when it becomes readable and again after a read that leaves data behind.
 //!
 //! The game picks this host for a session with [`install`] (before the network session starts); see
-//! [`crate::net::tokio_host::select_next_host`].
+//! [`Protocol::select_next_host`].
 
 use std::cell::Cell;
 use std::collections::{HashMap, VecDeque};
@@ -46,6 +46,7 @@ use ee_net_tcp::host::{
 };
 use tokio::sync::{mpsc, watch, Notify};
 
+use crate::net::protocol::Protocol;
 use crate::runtime::NetHandle;
 
 /// The game's datagram port and the transfer stream's port (the plug-in's, with the relay's port offset of 0).
@@ -534,14 +535,14 @@ impl Drop for RelayHost {
 ///
 /// The host's side holds its clients' frames until [`admit_peers`]: call it once the game's server has taken the host's
 /// own connection request.
-pub fn install(handle: &NetHandle, launch: &Launch, mut options: RelayOptions) -> Result<(), RelayError> {
+pub fn install(protocol: &Protocol, launch: &Launch, mut options: RelayOptions) -> Result<(), RelayError> {
     if options.tls.is_none() {
         options.tls = RelayOptions::for_settings(&crate::lobby::settings::read())?.tls;
     }
-    let host = RelayHost::open(handle, launch, options)?;
+    let host = RelayHost::open(protocol.runtime(), launch, options)?;
     host.hold_peers();
     *installed() = Some((Arc::downgrade(&host.shared), host.out.clone()));
-    crate::net::tokio_host::select_next_host(Box::new(host));
+    protocol.select_next_host(Box::new(host));
     Ok(())
 }
 
@@ -965,14 +966,6 @@ impl Host for RelayHost {
 
     fn time_ms(&self) -> u32 {
         crate::net::native::real_time()
-    }
-
-    fn record_native_error(&self, error: u32) {
-        ee_base::error::record_native_error(error);
-    }
-
-    fn native_error(&self) -> u32 {
-        ee_base::error::native_error()
     }
 
     fn port_offset(&self) -> i32 {

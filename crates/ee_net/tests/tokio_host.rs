@@ -19,11 +19,9 @@ use ee_net::runtime::{NetRuntime, WORKER_THREADS};
 use ee_net_tcp::host::{
     Host, SocketError, EVENT_ACCEPT, EVENT_READ, MAX_BACKLOG, SOCK_DGRAM, SOCK_INVALID, SOCK_STREAM,
 };
-use ee_net_tcp::plugin::{ProtocolError, Status, Tcp};
+use ee_net_tcp::plugin::{ProtocolError, Publication, Status, Tcp};
 
 const OK: Status = Ok(());
-const NATIVE_ERROR: Status = Err(ProtocolError::Native);
-const WOULD_BLOCK: Status = Err(ProtocolError::WouldBlock);
 
 fn loopback_addr(port: u16) -> SocketAddrV4 {
     SocketAddrV4::new(Ipv4Addr::LOCALHOST, port)
@@ -240,32 +238,30 @@ fn tcp_plugin_lockstep_and_xfer_loopback() {
     let client_ev = native::event_new();
     let xfer_ev = native::event_new();
 
-    // 1. Publish server (xfer=true -> UDP game port + TCP xfer listen port, flag55=true skips LAN broadcast)
+    // 1. Publish server (xfer=true -> UDP game port + TCP xfer listen port, allow_duplicates=true skips LAN broadcast)
     // Both peers need the same offset for the adjacent UDP/TCP ports. The old fixed pair 50434/50435
     // is in Windows' ephemeral range. Spread attempts below that range and let publish bind the pair
     // directly so another process cannot claim it between a probe and the real bind.
     // AccessDenied: Windows can reserve an entire port range.
     let mut attempt = 0;
-    let (server_tcp, mut server, port_offset) = loop {
+    let (server_tcp, server, port_offset) = loop {
         let offset = 1 + ((std::process::id() % 14000 + attempt * 509) % 14000) as i32;
         let tcp = Arc::new(Tcp::new(TokioHost::with_port_offset(rt.net_handle(), offset)));
         assert_eq!(tcp.activate(), OK);
-        let mut server = None;
-        let r = tcp.publish(
-            b"EEService",
-            b"TestHost",
-            false,
-            true,
-            &data_ev,
-            &listen_ev,
-            &accept_ev,
-            &mut server,
-            true,
-            false,
-            0,
-        );
+        let published = tcp.publish(&Publication {
+            name: b"EEService",
+            address: b"TestHost",
+            listening: false,
+            xfer: true,
+            data_event: &data_ev,
+            listen_event: &listen_ev,
+            accept_event: &accept_ev,
+            allow_duplicates: true,
+            announce: false,
+            adapter: 0,
+        });
         let error = tcp.host.last_error();
-        if r == NATIVE_ERROR
+        if matches!(published, Err(ProtocolError::Native(_)))
             && matches!(error, Some(SocketError::AddressInUse | SocketError::AccessDenied))
             && attempt < 15
         {
@@ -274,17 +270,16 @@ fn tcp_plugin_lockstep_and_xfer_loopback() {
             attempt += 1;
             continue;
         }
-        assert_eq!(r, OK, "publish failed at port offset {offset}, socket error {error:?}");
-        break (tcp, server.expect("published server"), offset);
+        let Ok(server) = published else {
+            panic!("publish failed at port offset {offset}, socket error {error:?}");
+        };
+        break (tcp, server, offset);
     };
     let client_tcp = Arc::new(Tcp::new(TokioHost::with_port_offset(rt.net_handle(), port_offset)));
     assert_eq!(client_tcp.activate(), OK);
 
     // 2. Client connects over UDP game channel (kind = 2) to 127.0.0.1
-    let mut client_conn = None;
-    let r = client_tcp.connect(b"127.0.0.1", b"", b"", 2, &client_ev, 0, &mut client_conn);
-    assert_eq!(r, OK, "client UDP connect should succeed");
-    let client_conn = client_conn.expect("client connection");
+    let client_conn = client_tcp.connect(b"127.0.0.1", b"", b"", 2, &client_ev, 0).expect("client connection");
 
     // 3. Client sends initial handshake packet (byte[1] == 0x22 registers the client slot on the server)
     let mut hello = vec![0u8, 0x22, 0x01, 0x02, 0x03, 0x04];
@@ -294,11 +289,7 @@ fn tcp_plugin_lockstep_and_xfer_loopback() {
     native::event_clear(&data_ev);
 
     let mut recv_buf = [0u8; 0x200];
-    let mut received = 0u32;
-    let mut client_index = u32::MAX;
-    assert_eq!(server_tcp.receive_from(&mut server, &mut recv_buf, &mut received, &mut client_index), OK);
-    assert_eq!(client_index, 0);
-    assert_eq!(received, 6);
+    assert_eq!(server_tcp.receive_from(&server, &mut recv_buf), Ok((6, 0)));
     assert_eq!(&recv_buf[1..6], &[0x22, 0x01, 0x02, 0x03, 0x04]);
 
     // 4. Server replies to client slot 0 over UDP
@@ -307,17 +298,14 @@ fn tcp_plugin_lockstep_and_xfer_loopback() {
 
     assert_eq!(native::event_wait(&client_ev, 2_000), Wait::Set, "client_ev should fire on server UDP reply");
     native::event_clear(&client_ev);
-    assert_eq!(client_tcp.receive(&client_conn, &mut recv_buf, &mut received), OK);
-    assert_eq!(received, 5);
+    assert_eq!(client_tcp.receive(&client_conn, &mut recv_buf), Ok(5));
     assert_eq!(&recv_buf[1..5], &[0x77, 0xAA, 0xBB, 0xCC]);
 
-    // No more packets -> WOULD_BLOCK
-    assert_eq!(client_tcp.receive(&client_conn, &mut recv_buf, &mut received), WOULD_BLOCK);
+    // No more packets
+    assert_eq!(client_tcp.receive(&client_conn, &mut recv_buf), Err(ProtocolError::WouldBlock));
 
     // 5. Client opens TCP xfer connection; server accepts and sends xfer payload
-    let mut xfer_conn = None;
-    assert_eq!(client_tcp.connect_for_xfer(Some(&client_conn), 1, &xfer_ev, &mut xfer_conn), OK);
-    let xfer_conn = xfer_conn.expect("xfer connection");
+    let xfer_conn = client_tcp.connect_for_xfer(Some(&client_conn), 1, &xfer_ev).expect("xfer connection");
 
     assert_eq!(
         native::event_wait(&accept_ev, 2_000),
@@ -325,24 +313,19 @@ fn tcp_plugin_lockstep_and_xfer_loopback() {
         "server accept_ev should fire on client xfer TCP connect"
     );
     native::event_clear(&accept_ev);
-    let mut accepted_xfer = None;
-    assert_eq!(server_tcp.accept_for_xfer(&mut server, &mut accepted_xfer), OK);
-    assert!(accepted_xfer.is_some());
+    server_tcp.accept_for_xfer(&server).expect("accepted xfer connection");
 
     let xfer_payload = b"scenario-transfer-chunk";
     assert_eq!(server_tcp.xfer_send_to(&server, 0, xfer_payload), OK);
     assert_eq!(native::event_wait(&xfer_ev, 2_000), Wait::Set, "client xfer_ev should fire on TCP xfer data");
     native::event_clear(&xfer_ev);
-    assert_eq!(client_tcp.xfer_receive(&mut recv_buf, &mut received), OK);
-    assert_eq!(&recv_buf[..received as usize], xfer_payload);
+    let received = client_tcp.xfer_receive(&mut recv_buf).expect("xfer bytes");
+    assert_eq!(&recv_buf[..received], xfer_payload);
 
     // 6. Clean teardown
-    let mut xfer_slot = Some(xfer_conn);
-    let _ = client_tcp.close_connection(&mut xfer_slot);
-    let mut client_slot = Some(client_conn);
-    let _ = client_tcp.close_connection(&mut client_slot);
-    let mut server_slot = Some(server);
-    assert_eq!(server_tcp.close_server(&mut server_slot), OK);
+    let _ = client_tcp.close_connection(xfer_conn);
+    let _ = client_tcp.close_connection(client_conn);
+    assert_eq!(server_tcp.close_server(&server), OK);
     assert_eq!(client_tcp.deactivate(), OK);
     assert_eq!(server_tcp.deactivate(), OK);
 

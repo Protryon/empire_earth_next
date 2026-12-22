@@ -519,16 +519,6 @@ pub(crate) mod session {
     }
 }
 
-/// `EEGetLocalAddress`: the protocol's local address on `adapter` (a `UWideString` of the lobby's, alive for the
-/// process).
-pub(crate) fn local_address(protocol: usize, adapter: u32) -> usize {
-    static ADDRESS: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    let address = *ADDRESS.get_or_init(crate::gamecpp::str_new);
-    let local = ee_net::net::ffi_protocol::pr_local_address(protocol, adapter);
-    crate::gamecpp::wstr::assign(address, &local);
-    address
-}
-
 #[cfg(test)]
 mod join_load_tests {
     use super::JoinLoad;
