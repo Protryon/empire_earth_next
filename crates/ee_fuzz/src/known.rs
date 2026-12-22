@@ -47,12 +47,6 @@ pub const KNOWN: &[Known] = &[
         shows: Shows::Skip(row_number),
         inputs: || vec![far_row()],
     },
-    Known {
-        id: "quoted-delete",
-        targets: &["numbers"],
-        shows: Shows::Panic(&[("data.rs", "quoted text")]),
-        inputs: || vec![b"\x7f".to_vec()],
-    },
 ];
 
 /// A finding whose reader refuses it now.
@@ -118,6 +112,7 @@ pub const FIXED: &[Fixed] = &[
             vec![b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\x40\0\0\0\x40\0\x08\x06\0\0\0\0\0\0\0\0\0\0\x10IDAT".to_vec()]
         },
     },
+    Fixed { id: "quoted-delete", target: "numbers", inputs: || vec![b"\x7f".to_vec()] },
 ];
 
 /// The open finding whose inputs must not be run, if `data` is one.

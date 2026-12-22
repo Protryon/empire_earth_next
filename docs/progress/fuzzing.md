@@ -47,10 +47,6 @@ in the code, not tried, unless it says so.
   for a file that ends early.
 - Nothing in the game starts a playback today (`playback_mode_file` has no caller outside its module).
 
-**`quoted-delete`** (`numbers`). Confirmed: a text with U+007F.
-- Where: `ee_data/src/text.rs` `quote_text` writes the character as it is and `parse_yaml` refuses it, so a saved
-  civilization with it in its name would not load again. Write it as `\x7f`.
-
 **`archive-offset-overflow`** (`archive`). Confirmed, dev profile only (overflow checks); the release profile wraps.
 - Where: `ee_base/src/fs/archive.rs` `set_file_offsets`: `offset as i32 + entry.length`.
 
@@ -85,6 +81,9 @@ Later, on the same branch:
   read. The name is taken from the file's bytes now. One that is not all there is still not set.
 - `png-dimensions` (`png`): 41 bytes that declared 16384 x 16384 pixels allocated 1 GiB. Deflate expands a byte to at
   most 1,032, so a picture larger than that many times its file is refused as one that ends early, which it does.
+- `quoted-delete` (`numbers`): a civilization saved with a U+007F in its name (Ctrl+Backspace types one) did not load
+  again, as YAML refuses the character. It is written as `\x7f` now, and so are the others that YAML refuses. A file
+  saved with the character itself loads too.
 
 By this lane, in `ee_sim`'s save readers. Their tests are beside the readers.
 

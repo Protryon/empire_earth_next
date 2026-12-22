@@ -72,7 +72,6 @@ open_findings! {
     recording_truncated = "recording-truncated",
     archive_offset_overflow = "archive-offset-overflow",
     table_row_number = "table-row-number",
-    quoted_delete = "quoted-delete",
 }
 
 macro_rules! fixed_findings {
@@ -100,6 +99,7 @@ fixed_findings! {
     nested_ticks = "nested-ticks",
     civ_name_length = "civ-name-length",
     png_dimensions = "png-dimensions",
+    quoted_delete = "quoted-delete",
 }
 
 /// Every open finding has its test and is in the document, and the runner recognizes its inputs.
