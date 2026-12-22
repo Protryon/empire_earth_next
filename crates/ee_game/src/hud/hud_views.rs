@@ -857,73 +857,20 @@ pub(crate) fn ui_message_manager(op: u32, a: i64, sim_world: &mut ee_sim::World)
     })
 }
 
-/// The UI thread's game starts' host (`ee_screenscpp_ui_game`, `EE_SCREENS_UG_OP_*`): its world reads and the
-/// UI manager's calls (the forms' stack, lookups and the copy lock).
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn ui_game(op: u32, a: i64, b: i64, sim_world: &mut ee_sim::World) -> Option<i64> {
-    use crate::ui_runtime::ui_game::*;
+pub(crate) fn player_count(sim_world: &ee_sim::World) -> u32 {
+    ScreenWorld::new(&WorldScope::borrowed(sim_world, None)).hud().map_or(0, |w| w.num_players() as u32)
+}
 
-    {
-        Some(match op {
-            EE_SCREENS_UG_OP_NUM_PLAYERS => {
-                ScreenWorld::new(&WorldScope::borrowed(sim_world, None)).hud().map_or(0, |w| w.num_players() as i64)
-            }
-            EE_SCREENS_UG_OP_PLAYER if b == EE_SCREENS_UG_PLAYER_EXISTS => {
-                ScreenWorld::new(&WorldScope::borrowed(sim_world, None))
-                    .hud()
-                    .and_then(|w| PlayerView::from_world_handle(sim_world, w.player_handle(a as usize)?))
-                    .is_some() as i64
-            }
-            EE_SCREENS_UG_OP_PLAYER if b == EE_SCREENS_UG_PLAYER_COMPUTER => {
-                ScreenWorld::new(&WorldScope::borrowed(sim_world, None))
-                    .hud()
-                    .and_then(|w| PlayerView::from_world_handle(sim_world, w.player_handle(a as usize)?))
-                    .is_some_and(|p| p.has_computer_player()) as i64
-            }
-            EE_SCREENS_UG_OP_CIV_CHOSEN => current(&WorldScope::borrowed(sim_world, None))
-                .is_some_and(|p| p.player().saved.mCivilizationChosen)
-                as i64,
-            // the loading screen is model-backed: the screens' swap and push by its id put it on the screen stack
-            EE_SCREENS_UG_OP_SWAP_SPLASH => {
-                crate::iced_ui::navigate(FORM_SPLASH, true, sim_world);
-                0
-            }
-            EE_SCREENS_UG_OP_SWAP_ID | EE_SCREENS_UG_OP_PUSH_ID => {
-                if op == EE_SCREENS_UG_OP_SWAP_ID && a == EE_SCREENS_UG_FORM_POST_GAME_SUMMARY {
-                    // Drop pause/chat overlays first so the swap removes the HUD itself without resuming play.
-                    while crate::iced_ui::nav_pop_swapped(sim_world) {}
-                }
-                crate::iced_ui::navigate(a as u32, op == EE_SCREENS_UG_OP_SWAP_ID, sim_world);
-                0
-            }
-            EE_SCREENS_UG_OP_POP => {
-                world_stack::pop(sim_world);
-                0
-            }
-            EE_SCREENS_UG_OP_SWAP => {
-                // leave_map has unwound the toolkit to the game form. Discard its model-backed
-                // overlays without resuming play, then replace the game form itself. A push
-                // would reopen the HUD on summary exit after the world has been cleared.
-                while crate::iced_ui::nav_pop_swapped(sim_world) {}
-                world_stack::swap(FormKey::from_word(a as usize), sim_world);
-                0
-            }
-            EE_SCREENS_UG_OP_FORM => FormKey::word(world_stack::form_by_id(a as u32)) as i64,
-            EE_SCREENS_UG_OP_PUSH => {
-                world_stack::push(FormKey::from_word(a as usize), sim_world);
-                0
-            }
-            EE_SCREENS_UG_OP_COPY_LOCK => {
-                if a != 0 {
-                    crate::frame::enter();
-                } else {
-                    crate::frame::leave();
-                }
-                0
-            }
-            _ => return None,
-        })
-    }
+pub(crate) fn player_exists(index: u32, sim_world: &ee_sim::World) -> bool {
+    ScreenWorld::new(&WorldScope::borrowed(sim_world, None))
+        .hud()
+        .and_then(|w| PlayerView::from_world_handle(sim_world, w.player_handle(index as usize)?))
+        .is_some()
+}
+
+/// The current player's `mCivilizationChosen`.
+pub(crate) fn civilization_chosen(sim_world: &ee_sim::World) -> bool {
+    current(&WorldScope::borrowed(sim_world, None)).is_some_and(|p| p.player().saved.mCivilizationChosen)
 }
 
 /// `EEStatusBoxView`: the unit `handle`'s values the status box shows (`two_bars`: the box has its third and fourth
