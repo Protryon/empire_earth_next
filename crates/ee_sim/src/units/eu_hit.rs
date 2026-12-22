@@ -50,7 +50,7 @@ impl Loss {
 
 const RESOURCE: u32 = 1;
 const GATE: u32 = 0x19;
-const CP_ICBM: u32 = 0x2ee;
+const CP_ICBM: u32 = ee_data::known::unit::CP_ICBM as u32;
 
 pub(super) fn event_origin(here: (i32, i32), source: Option<(i32, i32)>) -> (i32, i32) {
     source.filter(|&(x, y)| x >= 0 && y >= 0).unwrap_or(here)

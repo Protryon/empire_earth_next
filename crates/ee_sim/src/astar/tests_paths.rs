@@ -7,6 +7,7 @@ use crate::astar::modifiers::{self, *};
 use crate::astar::path_goals::{self, *};
 use crate::astar::storage::AStarRect;
 use crate::ids::UnitId;
+use ee_data::era::Era;
 
 const W: Option<UnitId> = Some(UnitId::from_parts(0x10, 1));
 fn wall_plan() -> TileModifier {
@@ -21,7 +22,7 @@ struct World {
     flags: Vec<Vec<i32>>,
     q: Vec<String>,
     rank: i32,
-    epoch: i32,
+    era: Era,
     alone: bool,
     water_state: i32,
     sea_going: bool,
@@ -43,7 +44,7 @@ impl World {
             flags: vec![vec![0; n]; n],
             q: Vec::new(),
             rank: 0,
-            epoch: 1,
+            era: Era::Stone,
             alone: true,
             water_state: 0,
             sea_going: false,
@@ -137,9 +138,9 @@ impl ModView for World {
             1
         }
     }
-    fn epoch(&mut self, _walker: Option<UnitId>) -> i32 {
+    fn era(&mut self, _walker: Option<UnitId>) -> Option<Era> {
         self.q.push("epoch".into());
-        self.epoch
+        Some(self.era)
     }
     fn is_alone(&mut self, _walker: Option<UnitId>) -> bool {
         self.q.push("alone".into());
@@ -241,7 +242,7 @@ fn step_cost_blockers_multiply() {
     assert_eq!(v.q[5], "has 2 2");
     assert!(!v.q.iter().any(|q| q == "has 4 4")); // the from tile
                                                   // epoch 9 unbounded: margin 2, and the far corner (5, 5) counts x3
-    v.epoch = 9;
+    v.era = Era::AtomicWw1;
     assert_eq!(step_cost(&mut v, &g, false, 4, 4, 3, 3, 5, 5), 14 * 5 * 2 * 2 * 3);
     // bounded: the blockers are looked at but cost nothing, and the margin stays 1
     let g = step_goal(true, true);

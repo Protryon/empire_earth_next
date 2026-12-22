@@ -77,9 +77,9 @@ fn music_follows_battle() -> bool {
 }
 
 /// `kUnitTypeRoboticFarm`, `kUnitTypeSpaceTurret`, `kUnitTypeOrbitalSpaceStation` (static_asserted by the C++).
-const RO_TYPE_ROBOTIC_FARM: u32 = 0x33a;
-const RO_TYPE_SPACE_TURRET: i64 = 0x302;
-const RO_TYPE_ORBITAL_STATION: i64 = 0x31f;
+const RO_TYPE_ROBOTIC_FARM: u32 = ee_data::known::unit::B_ROBOTIC_FARM as u32;
+const RO_TYPE_SPACE_TURRET: i64 = ee_data::known::unit::B_SPACE_TURRET as i64;
+const RO_TYPE_ORBITAL_STATION: i64 = ee_data::known::unit::W_ORBITAL_SPACE_STATION as i64;
 /// How far above the ground space turrets and orbital stations are drawn.
 const SPACE_TURRET_HEIGHT: f32 = 0.7;
 const SPACE_STATION_HEIGHT: f32 = 1.5;

@@ -27,6 +27,12 @@ pub(crate) fn create_random_map(
     out_location: &mut [f32; 3],
     sim_world: &mut ee_sim::World,
 ) -> i32 {
+    // The scripts compare $StartEpoch with the original's numbers: 0 to 14, and 15 for a random epoch.
+    let start_epoch = if start_epoch == sim_world.tech().epoch_count() {
+        ee_data::era::Era::ALL.len() as i32
+    } else {
+        sim_world.tech().era_number(start_epoch)
+    };
     let mut directory = startup_path(false).to_vec();
     directory.extend_from_slice(&startup_path(true));
     directory.extend_from_slice(b"Data\\Random Map Scripts\\");

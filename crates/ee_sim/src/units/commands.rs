@@ -7,9 +7,9 @@ use crate::units::group::{unit_type, world_complex_unit, world_unit, EE_ACTION_P
 use crate::units::host::{EeGoalSpec, Formation, GoalHandle, GroupRef, Host, PlayerRef, EE_UNIT_ID_NONE};
 
 /// `kUnitTypeCapitol`, `kUnitTypeGranary`, `kUnitTypeGranaryImproved` (ee/EEUnitClassIDs.h)
-pub const EE_UNIT_TYPE_CAPITOL: i32 = 0x29;
-pub const EE_UNIT_TYPE_GRANARY: i32 = 0x34;
-pub const EE_UNIT_TYPE_GRANARY_IMPROVED: i32 = 0x2ba;
+pub const EE_UNIT_TYPE_CAPITOL: i32 = ee_data::known::unit::B_CAPITOL;
+pub const EE_UNIT_TYPE_GRANARY: i32 = ee_data::known::unit::B_GRANARY;
+pub const EE_UNIT_TYPE_GRANARY_IMPROVED: i32 = ee_data::known::unit::B_GRANARY_IMPROVED;
 /// `kGoalBuildRepair` (`EEUnitGoal::mKind`)
 pub const EE_GOAL_KIND_VALUE_BUILD_REPAIR: i32 = 4;
 /// `kActionIdle`, `kActionMoveToStorage`, `kActionCalamityPreCast` (ee/EEUnitAction.h)
@@ -17,8 +17,8 @@ pub const EE_ACTION_IDLE: i32 = 5000;
 pub const EE_ACTION_MOVE_TO_STORAGE: i32 = 8009;
 pub const EE_ACTION_CALAMITY_PRE_CAST: i32 = 2030;
 /// `kTechTeleport`, `kTechConquistadorsSpell` (ee/EETechTreeTechID.h)
-pub const EE_TECH_TELEPORT: i32 = 1916;
-pub const EE_TECH_CONQUISTADORS_SPELL: i32 = 7020;
+pub const EE_TECH_TELEPORT: i32 = ee_data::known::tech::TELEPORT;
+pub const EE_TECH_CONQUISTADORS_SPELL: i32 = ee_data::known::tech::CONQUISTADORS_SPELL;
 /// the calamity class whose cast every selected caster takes a copy of (`mClassEnum` 0x12)
 pub const EE_CALAMITY_CLASS_GROUP_CAST: i32 = 0x12;
 

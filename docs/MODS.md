@@ -4,9 +4,31 @@ Mods use [OpenEE64](https://github.com/Empire-Unearthed/OpenEE64)'s format, with
 mod folder and its Lua mean the same in both games. The code is ours (`crates/ee_mods`). Why, and the stages ahead:
 [OPENEE64_MODS_RESEARCH.md](OPENEE64_MODS_RESEARCH.md).
 
-**State: stage 1.** Mods run offline, with the tool below. The game does not load them yet.
+**State: stage 2.** The game loads mods that change tables, epochs and texts. Media, traits, civilizations and events
+are still to come: a mod that uses them does not run, and the game says so at its start.
 
-## Trying a mod
+## Playing with mods
+
+Put the mod's folder in `Mods`, beside `Data`. It runs when its `mod.ini` says `DefaultOn = 1`; `config.yaml` has the
+last word, by folder:
+
+```yaml
+mods:
+  Extended Ages: on
+  Extra Animals: off
+```
+
+- `Mods/mods.log` says what each mod did. A change needs a restart.
+- Every player of a multiplayer game needs the same simulation mods: a sum of them and of the tables they changed is in
+  the join check (`BuildIdentity`, `Identity.mods`). Cosmetic mods may differ.
+- A saved game or a scenario holds the ids of its units, technologies and epochs, and the mods it was made with. It
+  loads only where each id has the same number (`ee_data::saved_rows`); else the game names the mods it lacks.
+- An epoch a mod adds plays as the one before it in every rule of the code and the computer players that names an epoch
+  (`ee_data::era`).
+
+Headless: `python -I tools/sim.py --mods <Mods folder> -- <EE-SIM options>`.
+
+## Trying a mod without the game
 
 ```
 cargo run -p ee_mods -- <Mods folder>                           # the mods that are on
@@ -26,7 +48,7 @@ mod that should run did and the tables load.
 | `main.lua` | The script; it includes the others. Without it, every `.lua` file runs, in the order of the names |
 | `Strings/<langid>.txt` | Texts by key, one file per language (`0409.txt` is English) |
 | `config.ini` | Settings the player can change; the player's values are in `Mods/<folder>.ini` |
-| `Data/` | Media. Not read yet (stage 3) |
+| `Data/` | Media. Not read yet (stage 3): a mod with this folder does not run |
 
 ```lua
 unit "s08 Imperial Battleship" { hit_points = 3500 }      -- changes a thing that is there
@@ -60,7 +82,8 @@ for u in unit:rows() do if u.epoch == nil then ee.log(u.mName) end end
    are numbered by their new order, and every table that names one is written too.
 4. The result is compiled and compared with the edited rows, byte for byte. A difference fails the load.
 
-With no mod on, nothing is read and nothing changes.
+In the game, `ee_game::mods` does this once, before the first table is read, and `gamecpp::db_text` serves the changed
+texts. With no mod on, nothing is read and nothing changes.
 
 Scripts must leave the same tables on every player's machine. The Lua state has a fixed hash seed, `ee_lua::sort` in
 place of `table.sort`, no `math.random`, no files and no clock, and limits on instructions and memory.

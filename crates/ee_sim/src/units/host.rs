@@ -1284,8 +1284,15 @@ pub mod game {
                 }
                 // CanProduce may initialize a computer player's population cap.
                 Continue(move |world: &mut crate::World| {
-                    crate::units::player_kind::can_produce_in(world, player, (technology, 0x20, 1), true, 3, None)
-                        .then_some(choice)
+                    crate::units::player_kind::can_produce_in(
+                        world,
+                        player,
+                        (technology, ee_data::known::unit::CITIZEN as _, 1),
+                        true,
+                        3,
+                        None,
+                    )
+                    .then_some(choice)
                 })
             })
         }

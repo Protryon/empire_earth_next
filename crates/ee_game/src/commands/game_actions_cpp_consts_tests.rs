@@ -31,7 +31,7 @@ fn text(h: &str) -> String {
 fn number(v: &str) -> Option<i64> {
     match v.strip_prefix("0x") {
         Some(h) => i64::from_str_radix(h, 16).ok(),
-        None => v.parse().ok(),
+        None => v.parse().ok().or_else(|| ee_data::known::number_of_path(v)),
     }
 }
 

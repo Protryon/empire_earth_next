@@ -30,10 +30,10 @@ const KIND_LONG_RANGE: u32 = 0x8000;
 const KIND_SPACE_TRANSPORT: u32 = 0x10000;
 const KIND_CAN_ENTER_SPACE: u32 = 0x20000;
 
-const TYPE_AIRPORT: i32 = 0x42;
-const TYPE_MISSILE_BASE: i32 = 0x43;
-const TYPE_CP_MISSILE_BASE: i32 = 0x2ed;
-const TYPE_TELEPORTER: i32 = 0x313;
+const TYPE_AIRPORT: i32 = ee_data::known::unit::B_AIRPORT;
+const TYPE_MISSILE_BASE: i32 = ee_data::known::unit::X_MISSILE_BASE;
+const TYPE_CP_MISSILE_BASE: i32 = ee_data::known::unit::CP_MISSILE_BASE;
+const TYPE_TELEPORTER: i32 = ee_data::known::unit::B_TELEPORTER;
 const CATEGORY_FORTRESS: i32 = 0x1d;
 
 /// The selection's first unit.

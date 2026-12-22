@@ -7,9 +7,9 @@
 #![allow(clippy::unnecessary_cast)]
 
 /// `kUnitTypePathPoint`, `kUnitTypeWaypoint`, `kUnitTypeAirport`
-const UNIT_TYPE_PATH_POINT: i64 = 0xdf;
-const UNIT_TYPE_WAYPOINT: i64 = 0x104;
-const UNIT_TYPE_AIRPORT: i64 = 0x42;
+const UNIT_TYPE_PATH_POINT: i64 = ee_data::known::unit::PATHPOINT as i64;
+const UNIT_TYPE_WAYPOINT: i64 = ee_data::known::unit::WAYPOINT as i64;
+const UNIT_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
 /// `kUnitCategoryResource`, `kUnitCategoryAmbient`
 const CATEGORY_RESOURCE: i64 = 1;
 const CATEGORY_AMBIENT: i64 = 0;

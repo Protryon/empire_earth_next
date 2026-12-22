@@ -97,8 +97,8 @@ pub struct EeCombatStoredPlayer {
 }
 
 /// `EEUnitClass::IsCrusader()`'s unit types (`kUnitTypeInf04ShortSwordCrusader` .. `kUnitTypeCav06KnightCrusader`).
-const CRUSADER_FIRST: u32 = 0x2e6;
-const CRUSADER_LAST: u32 = 0x2e9;
+const CRUSADER_FIRST: u32 = ee_data::known::unit::INF04_SHORT_SWORD_CRUSADER as u32;
+const CRUSADER_LAST: u32 = ee_data::known::unit::CAV06_KNIGHT_CRUSADER as u32;
 
 /// The record of a unit object in `w` (`None` for 0 or unknown; in unit tests checks the fixture's overrides first).
 pub fn unit_of_in(w: &crate::World, object: EeCombatHandle) -> Option<EeCombatStoredUnit> {

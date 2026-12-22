@@ -313,10 +313,14 @@ fn unit_to_point(
 /// The unit's mouth under `t`, with the offsets of the cavalry archer, the chariot archer, the bronze spear cavalry
 /// and the knight (`EEE2DWinterBreath::GetMouthPoint`).
 fn mouth_point(unit_type: u64, t: &GeTransformation) -> Ge3DPoint {
+    const CAVALRY_ARCHER: u64 = ee_data::known::unit::ARCH06_CAVALRY_ARCHER as u64;
+    const CHARIOT_ARCHER: u64 = ee_data::known::unit::ARCH04_CHARIOT_ARCHER as u64;
+    const BRONZE_SPEAR_CAVALRY: u64 = ee_data::known::unit::CAV04_BRONZE_SPEAR_CAVALRY as u64;
+    const KNIGHT: u64 = ee_data::known::unit::CAV06_KNIGHT as u64;
     let (y, z) = match unit_type {
-        0xb => (0.465, 0.385),
-        0xc => (0.872, 0.465),
-        0x89 | 0x8b => (0.272, 0.235),
+        CAVALRY_ARCHER => (0.465, 0.385),
+        CHARIOT_ARCHER => (0.872, 0.465),
+        BRONZE_SPEAR_CAVALRY | KNIGHT => (0.272, 0.235),
         _ => (0.4, 0.405),
     };
     t.apply_point(Ge3DPoint { x: 0.0, y, z })

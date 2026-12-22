@@ -2012,7 +2012,7 @@ local function v_fish(view, vs, o)
     if built == 0 then
         return result("fish", code, code == "queued" and "none" or "no_producer", 0)
     end
-    local boat = T.fishing_boat_class(view.epoch)
+    local boat = T.fishing_boat_class(view.era)
     if cost_of(view, boat) == nil then
         return result("fish", "refused", "not_in_epoch")
     end
@@ -2118,7 +2118,7 @@ local function v_research(view, vs, o)
     if tn == nil then
         return result("research", "refused", "unknown_class")
     end
-    if tn.makes ~= nil or not tn.plain_producer or is_epoch_tech(tn) or tn.id == 0x7eb then
+    if tn.makes ~= nil or not tn.plain_producer or is_epoch_tech(tn) then
         return result("research", "refused", "bad_argument")
     end
     if tn.researched then

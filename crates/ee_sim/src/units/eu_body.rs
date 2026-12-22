@@ -9,7 +9,7 @@ use crate::ids::UnitClassHandle;
 pub(super) const OFF_MAP: i64 = -10000;
 /// `kUnitTypeFarm`, `kUnitCategoryLandCitizen`, `kUnitCategoryNavalCitizen`, `kUnitCategoryNaval`,
 /// `kUnitCategoryResource`
-const UNIT_TYPE_FARM: u32 = 0x2a;
+const UNIT_TYPE_FARM: u32 = ee_data::known::unit::B_FARM as u32;
 const CATEGORY_LAND_CITIZEN: i64 = 6;
 const CATEGORY_NAVAL_CITIZEN: i64 = 0x16;
 const CATEGORY_NAVAL: i64 = 4;

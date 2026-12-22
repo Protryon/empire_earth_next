@@ -16,10 +16,10 @@ use crate::units::cu_records::{Change, ClassField, DeathSwap, Field, FloatField,
 /// `kTechNone`, `kAIKindHero`, the unit types, categories and actions the bodies test
 const TECH_NONE: i64 = 100000;
 const AI_KIND_HERO: i64 = 0x1b;
-const UNIT_TYPE_FORTRESS: i64 = 0x2a0;
-const UNIT_TYPE_AIRPORT: i64 = 0x42;
-pub(super) const UNIT_TYPE_TELEPORTER: i64 = 0x313;
-const UNIT_TYPE_SP15_SPACE_FIGHTER: i64 = 0x2f6;
+const UNIT_TYPE_FORTRESS: i64 = ee_data::known::unit::B_FORTRESS as i64;
+const UNIT_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
+pub(super) const UNIT_TYPE_TELEPORTER: i64 = ee_data::known::unit::B_TELEPORTER as i64;
+const UNIT_TYPE_SP15_SPACE_FIGHTER: i64 = ee_data::known::unit::SP15_SPACE_FIGHTER as i64;
 const CATEGORY_LAND_CITIZEN: i64 = 6;
 const CATEGORY_NAVAL_CITIZEN: i64 = 0x16;
 const MOVEMENT_AIR: i64 = 1;
