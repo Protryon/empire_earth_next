@@ -943,6 +943,9 @@ fn activate_row_music(screen: ScreenId) {
 /// Play the screen's music independently of the toolkit's form stack.
 #[cfg(not(test))]
 fn play_row_music(screen: ScreenId) {
+    if ee_base::plat_core::sim::SIM_MODE.get() != 0 {
+        return; // nobody hears the headless simulation's menus
+    }
     if let Some(sound) = ee_audio::sound::managerobj::current() {
         ee_audio::sound::menu_music::select(sound, &row_music(screen));
     }
