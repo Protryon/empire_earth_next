@@ -864,10 +864,8 @@ impl HealingPass {
                 }
                 HealingStage::Finish => {
                     // Recheck selection after the last hit-point notification.
-                    if self.healed {
-                        if let Some(panel) = super::player_units::selected_panel_in(world, unit, 0) {
-                            panel.reset_panel();
-                        }
+                    if self.healed && super::player_units::selected_panel_in(world, unit, 0).is_some() {
+                        crate::world::ui_posts::UiPost::ResetPanel.queue(world);
                     }
                     UnitEdit::RegenerationTimer(self.timer).apply_in(world, unit);
                     return None;
@@ -939,7 +937,9 @@ pub fn regenerate<H: UcHost + ?Sized>(
 pub(super) fn region(world: &mut crate::World, simple: u64, add: bool) {
     let Some(u) = crate::units::rec::unit_in(world, simple) else { return };
     if u.rts.mTileNode.is_none()
-        || u.unit.mUnitClass.and_then(|id| world.class(id)).is_some_and(|c| matches!(c.fields.mUnitType, 0x104 | 0xdf))
+        || u.unit.mUnitClass.and_then(|id| world.class(id)).is_some_and(|c| {
+            [ee_data::known::unit::WAYPOINT, ee_data::known::unit::PATHPOINT].contains(&(c.fields.mUnitType as i32))
+        })
     {
         return;
     }

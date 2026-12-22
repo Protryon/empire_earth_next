@@ -171,11 +171,11 @@ pub fn project_ground(
     } else if k & EE_CLASS_KIND_SPACE_BUILDING != 0 {
         p[2] = cruise;
     } else if k & EE_CLASS_KIND_AMBIENT != 0 {
-        if unit_type == 0x234 {
+        if unit_type as i32 == ee_data::known::unit::AMB_CATTAILS_1 {
             p[2] = 0.;
         }
     } else if k & EE_CLASS_KIND_BUILDING != 0 {
-        if matches!(unit_type, 0x24 | 0x41) {
+        if [ee_data::known::unit::B_DOCK, ee_data::known::unit::B_NAVY_YARD].contains(&(unit_type as i32)) {
             p[2] = 0.;
         } else {
             p[2] += 0.001;
@@ -217,7 +217,6 @@ fn sound_kind(k: u64) -> SoundKind {
 /// Copy the source and listener together. Project camera coordinates after
 /// releasing the world, then run priest visibility after the Doppler note.
 pub(crate) struct SpatialSound {
-    targets: std::sync::Arc<crate::world::camera_targets::CameraTargets>,
     sounds: std::sync::Arc<super::audio::Sounds>,
     recording: std::sync::Arc<crate::app::capture::Recording>,
     point: [f32; 3],
@@ -278,7 +277,6 @@ impl SpatialSound {
             _ => None,
         };
         Self {
-            targets: world.shared.camera.clone(),
             sounds: world.shared.sounds.clone(),
             recording: world.shared.recording.clone(),
             point,
@@ -289,18 +287,18 @@ impl SpatialSound {
     }
 
     pub(crate) fn parameters(self, world: &crate::World, sound: u64) -> [f32; 3] {
-        let mut params = self.render(sound);
+        let mut params = self.render(&world.camera, sound);
         if self.visibility.is_some_and(|unit| !crate::combat::leaves::seen_by_in(world, unit, None, true)) {
             params[0] = 0.;
         }
         params
     }
 
-    fn render(&self, sound: u64) -> [f32; 3] {
+    fn render(&self, view: &crate::world::camera_targets::CameraView, sound: u64) -> [f32; 3] {
         use super::uu_note::{Note, Session};
         let volume = if sound == 0 { 1. } else { self.sounds.volume(sound) };
         let [volume, pan, mut pitch] =
-            super::audio::project_audio(&self.targets, &self.recording, self.camera, volume, self.point);
+            super::audio::project_audio(view, &self.recording, self.camera, volume, self.point);
         if let Some(motion) = &self.motion {
             let n = Note::for_session(83, motion.noted_id.map(|_| Session::borrowed(&self.recording)));
             n.i(motion.noted_id.unwrap_or(-2)).f(volume).f(pitch);

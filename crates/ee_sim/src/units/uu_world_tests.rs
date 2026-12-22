@@ -1021,8 +1021,7 @@ fn the_sound_view_reads_the_tile_first_and_the_camera_only_when_seen() {
 #[test]
 fn sound_uses_frame_camera_but_game_clip_zoom_and_projection_mode() {
     use crate::geom::viewport::GeViewport;
-    use crate::world::camera_targets::CameraTargets;
-    let camera = CameraTargets::default();
+    let mut camera = crate::world::camera_targets::CameraView::default();
     let game = GeViewport { y_clipping_plane: 70.0, ..Default::default() };
     let frame = GeViewport {
         perspective_scale: 1.0,
@@ -1030,21 +1029,14 @@ fn sound_uses_frame_camera_but_game_clip_zoom_and_projection_mode() {
         orthographic_scale: 3.0,
         ..Default::default()
     };
-    camera.frame.publish(frame);
-    camera.set_projection(game, false);
-    camera.set_zoom(1.5);
+    (camera.frame, camera.game, camera.zoom) = (frame, (game, false), 1.5);
     let p = project_sound(&camera, [2.0, 2.0, 4.0]);
     assert_eq!((p.screen, p.depth, p.y_clip, p.zoom), ([1.0, 2.0, 4.0], 2.0, 70.0, 1.5));
     let p = project_sound(&camera, [2.0, 0.0, 4.0]);
     assert_eq!((p.screen, p.depth), ([2.0, 4.0, 8.0], 0.0));
-    camera.frame.set_depth_range(0.25, 0.75);
-    camera.set_projection(game, true);
+    camera.game.1 = true;
     let p = project_sound(&camera, [2.0, 2.0, 4.0]);
     assert_eq!((p.screen, p.depth), ([6.0, 12.0, 0.0], 1.0));
-    let changed = camera.frame.snapshot();
-    assert_eq!((changed.near_depth, changed.far_depth), (0.25, 0.75));
-    assert_eq!(camera.projection().0, game);
-    assert_eq!(CameraTargets::default().frame.snapshot(), GeViewport::default());
 }
 
 #[test]

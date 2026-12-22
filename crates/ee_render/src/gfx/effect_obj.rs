@@ -179,19 +179,16 @@ struct EffectMedia {
 }
 
 impl EffectMedia {
-    fn retain(token: EffectScope<'_>, handle: usize) -> Self {
-        let table = token.session.graphic_effects.clone();
-        table.retain(handle);
-        Self { table, graphics: token.session.graphics.clone(), handle }
+    fn attach(token: EffectScope<'_>, handle: usize) -> Self {
+        Self { table: token.session.graphic_effects.clone(), graphics: token.session.graphics.clone(), handle }
     }
 }
 
 impl Drop for EffectMedia {
     fn drop(&mut self) {
-        for row in self.table.media_rows(&self.graphics, self.handle, false, false) {
+        for row in self.table.media_rows(&self.graphics, self.handle, false) {
             (world().effect_graphic)(&self.graphics, row, false);
         }
-        self.table.release(self.handle);
     }
 }
 
@@ -510,7 +507,7 @@ impl EffectId {
         let units = effect_units(self);
         let unit_id = if unit == 0 { None } else { units.retain_effect_unit(unit, sim_world) };
         let slot = EffectUnitSlot::held(unit, unit_id);
-        let media = graphic_effect.map(|g| EffectMedia::retain(token, g.handle()));
+        let media = graphic_effect.map(|g| EffectMedia::attach(token, g.handle()));
         let replaced = arena::with(self, |fx| {
             fx.record.init();
             fx.head.unit = slot;
@@ -527,7 +524,6 @@ impl EffectId {
             for row in token.session.graphic_effects.media_rows(
                 &token.session.graphics,
                 g.handle(),
-                true,
                 !(w.loading_saved_game)(sim_world),
             ) {
                 (w.effect_graphic)(&token.session.graphics, row, true);
@@ -1151,14 +1147,14 @@ impl EffectId {
         arena::with(self, |fx| effect_state::load_base(&mut fx.record, &mut File(f), &mut loaded));
         if loaded.has_graphic_effect {
             let g = token.session.graphic_effects.id(loaded.graphic_effect_id);
-            let media = g.map(|g| EffectMedia::retain(token, g.handle()));
+            let media = g.map(|g| EffectMedia::attach(token, g.handle()));
             let replaced = arena::with(self, |fx| {
                 fx.head.graphic_effect = g;
                 media.and_then(|m| fx.media.replace(m))
             });
             drop(replaced);
             if let Some(g) = g {
-                for row in token.session.graphic_effects.media_rows(&token.session.graphics, g.handle(), true, false) {
+                for row in token.session.graphic_effects.media_rows(&token.session.graphics, g.handle(), false) {
                     (world().effect_graphic)(&token.session.graphics, row, true);
                 }
             }

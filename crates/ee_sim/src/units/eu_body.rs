@@ -9,7 +9,7 @@ use crate::ids::UnitClassHandle;
 pub(super) const OFF_MAP: i64 = -10000;
 /// `kUnitTypeFarm`, `kUnitCategoryLandCitizen`, `kUnitCategoryNavalCitizen`, `kUnitCategoryNaval`,
 /// `kUnitCategoryResource`
-const UNIT_TYPE_FARM: u32 = 0x2a;
+const UNIT_TYPE_FARM: u32 = ee_data::known::unit::B_FARM as u32;
 const CATEGORY_LAND_CITIZEN: i64 = 6;
 const CATEGORY_NAVAL_CITIZEN: i64 = 0x16;
 const CATEGORY_NAVAL: i64 = 4;
@@ -290,7 +290,7 @@ pub(super) fn selected_refresh_in(
     if rec::player_handle_in(world, record.rts.mPlayer) != local {
         return None;
     }
-    (crate::units::cu_records::Query::Selected.get(world, unit) != 0).then(|| world.shared.ui.icon_refresh())
+    (crate::units::cu_records::Query::Selected.get(world, unit) != 0).then(crate::world::ui_posts::IconRefresh::new)
 }
 
 /// Activation is a local list edit. Only a selected unit needs a UI post

@@ -178,7 +178,7 @@ def run_floats(exe, tmp, out, want):
     """The float sweep: the output (bits and messages) must have the recorded digest."""
     cases = float_cases()
     infile = tmp / 'floats.in'
-    infile.write_text('\n'.join(cases), encoding='ascii')
+    infile.write_text('\n'.join(cases), encoding='ascii', newline='\n')  # a CR would make every case no number
     outfile = out / 'floats.txt'
     if subprocess.run([str(exe), '--floats', str(infile), str(outfile)]).returncode:
         return 1

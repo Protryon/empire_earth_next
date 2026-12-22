@@ -211,24 +211,24 @@ impl UnitChanges for crate::units::player::EeUnitsPlayerRefs<'_> {
 /// `kAIKindHero`
 const AI_KIND_HERO: u32 = 0x1b;
 /// `kUnitTypeTeleporter`, `kUnitTypeTownCenter`, `kUnitTypeCapitol`, `kUnitTypeHouse`
-const TYPE_TELEPORTER: u32 = 0x313;
-pub(super) const TYPE_TOWN_CENTER: u32 = 0x23;
-pub(super) const TYPE_CAPITOL: u32 = 0x29;
-const TYPE_HOUSE: u32 = 0x25;
+const TYPE_TELEPORTER: u32 = ee_data::known::unit::B_TELEPORTER as u32;
+pub(super) const TYPE_TOWN_CENTER: u32 = ee_data::known::unit::B_TOWN_CENTER as u32;
+pub(super) const TYPE_CAPITOL: u32 = ee_data::known::unit::B_CAPITOL as u32;
+const TYPE_HOUSE: u32 = ee_data::known::unit::B_HOUSE as u32;
 /// `kUnitCategoryGate`, `kUnitCategoryFortress`
 const CATEGORY_GATE: u32 = 0x19;
 pub(super) const CATEGORY_FORTRESS: i32 = 0x1d;
 /// `kTechSettlement`, `kTechTownCenter`, `kTechCapitol`, `kTechNone`
-const TECH_SETTLEMENT: i64 = 1028;
-const TECH_TOWN_CENTER: i64 = 1025;
-const TECH_CAPITOL: i64 = 1053;
+const TECH_SETTLEMENT: i64 = ee_data::known::tech::B_SETTLEMENT as i64;
+const TECH_TOWN_CENTER: i64 = ee_data::known::tech::B_TOWN_CENTER as i64;
+const TECH_CAPITOL: i64 = ee_data::known::tech::B_CAPITOL as i64;
 const TECH_NONE: i32 = 100_000;
 /// `kCivPowerExploration`, `kCivPowerSlavery`
 pub(super) const POWER_EXPLORATION: i32 = 0x2c;
 pub(super) const POWER_SLAVERY: i32 = 0x27;
 /// `kUnitTypeCitizen`, `kUnitTypeFemaleCitizen`
-const TYPE_CITIZEN: i64 = 0x20;
-const TYPE_FEMALE_CITIZEN: i64 = 0x1e0;
+const TYPE_CITIZEN: i64 = ee_data::known::unit::CITIZEN as i64;
+const TYPE_FEMALE_CITIZEN: i64 = ee_data::known::unit::FEMALE_CITIZEN as i64;
 /// a tech node's kind: a wonder
 pub(super) const NODE_KIND_WONDER: i32 = 4;
 /// a tile x off the map
@@ -306,11 +306,12 @@ impl UnitQuery {
     }
 }
 
+/// The icon bar's refresh when the local player's active group holds the unit or its passenger.
 pub(crate) fn selected_panel_in(
     world: &crate::World,
     unit: u64,
     passenger: u64,
-) -> Option<&crate::world::ui_posts::UiRegistration> {
+) -> Option<crate::world::ui_posts::IconRefresh> {
     let owner = world.units().get_by_handle(unit)?.rts.mPlayer?;
     let local = crate::world::WorldView::from_world(world)?.current_player()?.handle();
     if world.player_handle(owner) != local {
@@ -318,7 +319,8 @@ pub(crate) fn selected_panel_in(
     }
     let group = world.player_by_handle(local)?.objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw);
     let members = &world.groups().get_raw(group as u64)?.units;
-    (members.contains(&unit) || (passenger != 0 && members.contains(&passenger))).then_some(&world.shared.ui)
+    (members.contains(&unit) || (passenger != 0 && members.contains(&passenger)))
+        .then(crate::world::ui_posts::IconRefresh::new)
 }
 
 pub(super) fn counts_death(world: &crate::World, unit: u64) -> bool {
@@ -1182,7 +1184,6 @@ enum RosterEdit {
     Released,
     Remove(Removal),
     Account(CapitolChange),
-    Permissions(CapitolChange),
 }
 
 enum RosterResult {
@@ -1198,7 +1199,6 @@ enum RosterResult {
     Wonder(wonders::Pause),
     Site(super::cu_records::FinalRelease),
     Next(Option<RosterCall>),
-    Refresh(CapitolChange, std::sync::Arc<crate::world::ui_posts::UiPosts>),
 }
 impl super::step::UnitStep<'_> {
     fn roster_info(&self) -> EeUnitsPlayerUnit {
@@ -1436,12 +1436,6 @@ impl RosterEdit {
                         walk.edit = Self::Account(CapitolChange::Taken);
                     }
                 }
-                RosterResult::Refresh(change, ui) => {
-                    ui.refresh_group();
-                    // A refresh may replace the tree or the unit. Resolve
-                    // both again without changing the capitol count twice.
-                    walk.edit = Self::Permissions(change);
-                }
             }
         }
     }
@@ -1466,15 +1460,11 @@ impl RosterEdit {
                 }
                 next => return RosterResult::Next(next),
             },
-            Self::Account(change) | Self::Permissions(change) => change,
+            Self::Account(change) => change,
             _ => unreachable!("non-accounting roster edit"),
         };
-        if matches!(self, Self::Permissions(_)) {
-            change.apply_permissions(world, player);
-        } else if change.needs_permissions(world, player, info) {
-            if let Some(ui) = world.shared.ui.current() {
-                return RosterResult::Refresh(change, ui);
-            }
+        if change.needs_permissions(world, player, info) {
+            crate::world::ui_posts::UiPost::RefreshGroup.queue(world);
             change.apply_permissions(world, player);
         }
         if change == CapitolChange::Taken {
@@ -1583,9 +1573,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                 if change == CapitolChange::Placed && state.shutdown {
                     return;
                 }
-                if change == CapitolChange::Placed || state.interface {
-                    self.h.refresh_group();
-                }
+                self.h.refresh_group();
                 let obsolete = self.h.obsolete(TECH_SETTLEMENT);
                 change.permissions(obsolete, |id, allowed| self.h.allow(id, allowed));
             }

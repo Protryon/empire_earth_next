@@ -227,8 +227,8 @@ pub struct UnitTab {
     #[cfg(not(test))]
     pub(super) owner: &'static crate::sim_world::WorldCell,
     pub(super) session: Arc<ee_sim::world::game_hooks::SharedWorld>,
-    /// Shared directly with the simulation while this tab is attached.
-    pub(super) under_mouse: Arc<AtomicI32>,
+    /// The World has a copy while this tab is attached (`World::editor`).
+    under_mouse: AtomicI32,
     /// Owning form for model updates even while the active editor changes.
     #[cfg_attr(test, allow(dead_code))]
     pub(crate) form: usize,
@@ -335,7 +335,7 @@ pub trait UnitHost {
     fn lock_ghosts(&mut self, lock: bool);
 
     /// The game drawn right of the panel, or over the full view.
-    fn set_game_view(&mut self, beside_panel: bool, sim_world: &mut ee_sim::World);
+    fn set_game_view(&mut self, beside_panel: bool);
     fn redraw(&mut self);
     fn in_view(&mut self, at: ee_base::math::types::Ge2DPoint) -> bool;
     fn mouse(&mut self) -> MouseButtons;
@@ -416,8 +416,10 @@ impl UnitTab {
         self.under_mouse.load(Ordering::Acquire)
     }
 
-    pub(crate) fn set_under_mouse(&self, id: i32) {
+    /// Placing a unit on a transport reads it from the World.
+    pub(crate) fn set_under_mouse(&self, id: i32, sim_world: &mut ee_sim::World) {
         self.under_mouse.store(id, Ordering::Release);
+        sim_world.editor.unit_under_mouse = id;
     }
 
     /// Create the placement tools while preserving the form's logical control slots.
@@ -439,7 +441,7 @@ impl UnitTab {
             model,
             shell,
             session,
-            under_mouse: Arc::new(AtomicI32::new(-1)),
+            under_mouse: AtomicI32::new(-1),
             mouse_click: 0,
             lasso: 0,
             place_unit: 0,
@@ -454,7 +456,8 @@ impl UnitTab {
         let command = crate::input::command_units::gesture::Gesture::new(
             *index + 18,
             view,
-            &u.session.camera,
+            #[cfg(not(test))]
+            &u.owner.camera,
             #[cfg(not(test))]
             u.owner.graphics(),
         );
@@ -582,11 +585,11 @@ impl UnitTab {
     /// placement ended and its ghosts cleared.
     pub fn leave<H: UnitHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         self.release_gestures(h);
-        h.set_game_view(false, sim_world);
+        h.set_game_view(false);
         self.model.lock().player_selector.visible = false;
         h.redraw();
         h.clear_selection(sim_world);
-        self.set_under_mouse(-1);
+        self.set_under_mouse(-1, sim_world);
         if h.is_moving(self.move_unit) {
             h.cancel_move(self.move_unit, sim_world);
         }
@@ -623,7 +626,7 @@ impl UnitTab {
     /// `Enter`: the game view right of the panel, the player combo under the owner radios (shown with Players
     /// checked), the class list refreshed.
     pub fn enter<H: UnitHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
-        h.set_game_view(true, sim_world);
+        h.set_game_view(true);
         {
             let mut state = self.model.lock();
             state.player_selector.origin = [0, 72];
@@ -823,7 +826,7 @@ impl UnitTab {
         if !state.placing_wall && !state.placing_gate {
             h.lock_ghosts(true);
             let unit = h.pick(point, sim_world);
-            self.set_under_mouse(unit.map_or(-1, |unit| unit.id));
+            self.set_under_mouse(unit.map_or(-1, |unit| unit.id), sim_world);
             if h.in_view(point) {
                 let buttons = h.mouse();
                 if buttons.left_pressed {
@@ -832,11 +835,11 @@ impl UnitTab {
                         h.place_unit(self.place_unit, player, sim_world);
                     } else {
                         h.put_down(self.move_unit, sim_world);
-                        self.set_under_mouse(-1);
+                        self.set_under_mouse(-1, sim_world);
                     }
                 } else if buttons.right_released {
                     h.clear_ghosts(sim_world);
-                    self.set_under_mouse(-1);
+                    self.set_under_mouse(-1, sim_world);
                     {
                         let mut model = self.model.lock();
                         model.unit_state.placing = false;
@@ -1007,7 +1010,7 @@ mod tests {
         fn lock_ghosts(&mut self, lock: bool) {
             self.log.push(Event::Lock(lock));
         }
-        fn set_game_view(&mut self, beside_panel: bool, _: &mut ee_sim::World) {
+        fn set_game_view(&mut self, beside_panel: bool) {
             self.log.push(Event::GameView(beside_panel));
         }
         fn redraw(&mut self) {
@@ -1386,7 +1389,7 @@ mod tests {
         shared::<UnitTab>();
         let mut r = Rec::default();
         let u = tab(&mut r, sim_world);
-        u.set_under_mouse(73);
+        u.set_under_mouse(73, sim_world);
         assert_eq!(u.under_mouse(), 73);
         u.leave(&mut r, sim_world);
         assert_eq!(u.under_mouse(), -1);

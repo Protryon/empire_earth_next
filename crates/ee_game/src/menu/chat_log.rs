@@ -6,7 +6,7 @@
 //! The original kept the entries in a form manager it attached to the chat log form on first use; nothing else read
 //! that manager, so there is none now.
 
-pub use ee_sim::world::ui_posts::ChatLogEntry;
+pub use crate::ui_runtime::ui_posts::ChatLogEntry;
 
 /// The chat log.
 #[derive(Debug, Default)]

@@ -8,7 +8,6 @@ use crate::ids::GhostId;
 use crate::units::ghost_body::Placement;
 use crate::units::obj_fields::{GhostKey, GhostSnapshot};
 use crate::world::game_hooks::Shutdown;
-use crate::world::preload::PreloadQueue;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -189,12 +188,10 @@ pub enum MediaStep {
     DestroyNext { finished: Option<GhostId> },
 }
 
-/// A callback may reenter the game. Keep the queue belonging to the same
-/// world that supplied the player and class without retaining a world borrow.
+/// A callback may reenter the game, so this holds no world borrow.
 pub struct GhostMedia {
     pub id: GhostId,
     pub(crate) placement: Placement,
-    pub(crate) queue: Arc<PreloadQueue>,
     pub(crate) shutdown: Arc<Shutdown>,
 }
 
@@ -231,12 +228,7 @@ impl MediaStep {
                         crate::units::player_rest::media_check(w, player, kind as i32, false);
                     }
                 }
-                return Some(GhostMedia {
-                    id,
-                    placement: p,
-                    queue: w.shared.preload.clone(),
-                    shutdown: w.shared.shutdown.clone(),
-                });
+                return Some(GhostMedia { id, placement: p, shutdown: w.shared.shutdown.clone() });
             }
             if matches!(self, Self::Create { .. }) {
                 return None;
@@ -426,20 +418,17 @@ mod tests {
         let mut owner = Box::new(crate::world::Player::new());
         owner.rts.mPlayerID = 9;
         let player = w.register_unplaced_player(owner);
-        let GhostMedia { id, placement: snapshot, queue, shutdown } =
+        let GhostMedia { id, placement: snapshot, shutdown } =
             MediaStep::Create { kind: 1, player }.prepare(&mut w).unwrap();
         let session = Arc::downgrade(&w.shared);
-        assert!(Arc::ptr_eq(&queue, &w.shared.preload));
         assert!(!shutdown.started());
         assert_eq!(snapshot.player_id, Some(9));
         assert_eq!(snapshot.player, player);
         assert!(w.ghost(id).is_some());
         assert_eq!(count_in(&w), 0);
         push_in(&mut w, id);
-        let GhostMedia { id: last, placement, queue: teardown, shutdown: pending } =
+        let GhostMedia { id: last, placement, shutdown: pending } =
             MediaStep::DestroyNext { finished: None }.prepare(&mut w).unwrap();
-        assert!(Arc::ptr_eq(&queue, &teardown));
-        assert!(!Arc::ptr_eq(&teardown, &crate::World::new().shared.preload));
         assert_eq!(last, id);
         assert_eq!(placement.player_id, Some(9));
         assert!(MediaStep::DestroyNext { finished: Some(last) }.prepare(&mut w).is_none());

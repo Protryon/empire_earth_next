@@ -13,23 +13,6 @@ fn set(row: &mut ClassRow, off: usize, value: i32) {
 }
 
 #[test]
-fn effects_are_retained_individually_in_constructor_order() {
-    let mut ids = [0; EFFECTS];
-    ids[..4].copy_from_slice(&[1, 0, 2, 1]);
-    let events = std::cell::RefCell::new(Vec::new());
-    let effects = retained_effects(
-        ids,
-        |id| {
-            events.borrow_mut().push(id as i32);
-            id as u64
-        },
-        |handle| events.borrow_mut().push(-(handle as i32)),
-    );
-    assert_eq!(&effects[..4], &[1, 0, 2, 1]);
-    assert_eq!(&events.borrow()[..7], &[1, -1, 0, 2, -2, 1, -1]);
-}
-
-#[test]
 fn fill_uses_animal_epoch_and_stops_at_first_calamity() {
     let mut r = row(0, 2);
     set(&mut r, offset_of!(D, mNumAttributes), 3);

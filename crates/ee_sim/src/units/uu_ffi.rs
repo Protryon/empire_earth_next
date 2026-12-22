@@ -1102,8 +1102,14 @@ pub fn plan_wall_in(
                     match plan.next(&mut super::uu_cases::View(world), skip_player_checks, world) {
                         Some(WallAction::CheckCost(class)) => {
                             let tech = super::uu_body::ClassSummary::in_world(world, class).technology;
-                            let allowed =
-                                super::player_kind::can_produce_in(world, player, (tech, 0x20, 1), true, 3, None);
+                            let allowed = super::player_kind::can_produce_in(
+                                world,
+                                player,
+                                (tech, ee_data::known::unit::CITIZEN as _, 1),
+                                true,
+                                3,
+                                None,
+                            );
                             plan.priced(allowed);
                             // Delivery can change terrain. Keep the price decision,
                             // then examine the tile exactly once after delivery.
@@ -1260,9 +1266,8 @@ pub fn path_length_to_in(
 /// `EEComputeSoundParameters` whole: returns `[volume, pan, pitch]`.
 pub fn compute_sound_in(volume: f32, at: [f32; 3], sim_world: &crate::World) -> [f32; 3] {
     let camera = super::audio::sound_camera(sim_world, Some(at));
-    let targets = &sim_world.shared.camera;
     let recording = &sim_world.shared.recording;
-    super::audio::project_audio(targets, recording, camera, volume, at)
+    super::audio::project_audio(&sim_world.camera, recording, camera, volume, at)
 }
 
 /// `EEEditorCanPlace` (72).

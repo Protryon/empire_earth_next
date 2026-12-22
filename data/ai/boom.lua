@@ -7,6 +7,7 @@
 -- One plan table per epoch (PLAN: 1 Prehistoric, 2 Stone, 3 Copper and later) and a planner that runs it every step.
 -- Everything it decides comes from the view and the previous step's results. Each minute it prints a `plan` line (the
 -- epoch, saving, the threat, army, citizens, towers, boats, claim and the gatherers wanted) into the AI trace.
+local ERA = require("lib.era")
 local V = require("lib.view")
 local G = require("lib.groups")
 local D = require("lib.defence")   -- the citizens' raid answer and militia (AI_RESEARCH §8.41)
@@ -524,7 +525,7 @@ function M.step(view, memory)
         memory.tags, memory.spots = tags, spots
         return orders   -- no town centre: nothing to build on
     end
-    local age = view.epoch < 2 and view.epoch + 1 or 3
+    local age = view.era < ERA.copper and view.era + 1 or 3
     local plan = PLAN[age]
     if ECON.places and plan.places ~= nil then
         local p = {}
@@ -636,7 +637,7 @@ function M.step(view, memory)
         BO.wood_cap = BO.STONE_WOOD
     end
     if plan.army_per ~= nil then
-        plan = GD.scaled(plan, view.citizens, view.epoch)   -- (the light army by the workers, balanced's rule: lib.guard)
+        plan = GD.scaled(plan, view.citizens, view.era)   -- (the light army by the workers, balanced's rule: lib.guard)
     end
     local citizen = V.cost(view, "citizen")
     local in_epoch = (view.time - view.epoch_start) // 60000
@@ -704,7 +705,7 @@ function M.step(view, memory)
     -- (plan.soldier_pace, off; the owner's Stone Age: 3 soldiers at +2 min, 6 at +5.5, 9 at +8.5 - boom-econ found the 8
     -- trained at once took a third of the Stone food) in the Stone Age, one soldier per soldier_pace ms after the advance,
     -- all at once while enemy soldiers are in sight or under a threat
-    if plan.soldier_pace ~= nil and view.epoch == 1 and not threatened and #D.clusters() == 0 then
+    if plan.soldier_pace ~= nil and view.era == ERA.stone and not threatened and #D.clusters() == 0 then
         local paced = 1 + (view.time - view.epoch_start) // plan.soldier_pace
         soldiers_wanted = math.min(soldiers_wanted, math.max(paced, view.army_count))
     end
@@ -1843,7 +1844,7 @@ function M.step(view, memory)
         end
         GD.train(view, memory, soldiers_wanted, order, (scramble or RD.state(memory) == "build") and 3 or 2, iron_free,
             spare,
-            plan.iron_lean ~= nil and saving and view.epoch >= 2 and plan.iron_lean or 0)
+            plan.iron_lean ~= nil and saving and view.era >= ERA.copper and plan.iron_lean or 0)
     end
 
     -- the groups (lib.groups; docs/AI_LUA_UNITS.md §8 L5: Lua groups on the per-unit interface): the soldiers guard
@@ -1881,7 +1882,7 @@ function M.step(view, memory)
         end
     end
     memory.town_x, memory.town_y = view.town_x, view.town_y   -- (the micro step's town)
-    memory.epoch_now = view.epoch
+    memory.era_now = view.era
     if ECON.order and BO.OPT.iron_recover then
         RC.parity = BO.OPT.metal_parity == true
         RC.cap_need = BO.OPT.recover_cap == true
@@ -1902,7 +1903,7 @@ function M.step(view, memory)
     if plan.raid or memory.raid ~= nil then
         -- (ready: boom-econ's phase signal; before it lands, 8 minutes into the Stone Age)
         local ready = memory.phase == "stone_developed"
-            or (memory.phase == nil and view.epoch == 1 and view.time - view.epoch_start >= 480000)
+            or (memory.phase == nil and view.era == ERA.stone and view.time - view.epoch_start >= 480000)
         RD.step(view, memory, {guard = home, ready = ready})
     end
 
@@ -2002,7 +2003,7 @@ end
 -- every 250 game ms (docs/AI_LUA_UNITS.md §5): the raid answer (lib.defence) on the events since the last call
 function M.micro(info, memory)
     memory.def = memory.def or {}
-    D.micro(memory.def, ai.events(), info.time, memory.town_x, memory.town_y, memory.epoch_now)
+    D.micro(memory.def, ai.events(), info.time, memory.town_x, memory.town_y, memory.era_now)
     return nil
 end
 

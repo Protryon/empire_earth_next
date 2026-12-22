@@ -198,7 +198,7 @@ fn camera_changed(
     session: &ee_sim::world::game_hooks::SharedWorld,
     sim_world: &mut ee_sim::World,
 ) {
-    super::camera_io::CameraIoHost::new(sim_world.shared.clone(), owner, &session.camera).set_changed();
+    super::camera_io::CameraIoHost::new(sim_world.shared.clone(), owner, &owner.camera).set_changed();
     super::camera_host::update(owner, session, 0., sim_world);
 }
 
@@ -209,7 +209,7 @@ fn camera_to(
     location: Ge3DPoint,
     sim_world: &mut ee_sim::World,
 ) {
-    super::camera_io::CameraIoHost::new(sim_world.shared.clone(), owner, &session.camera)
+    super::camera_io::CameraIoHost::new(sim_world.shared.clone(), owner, &owner.camera)
         .set_location(location, false, true, sim_world);
     camera_changed(owner, session, sim_world);
 }
@@ -253,7 +253,7 @@ pub(crate) fn render_to(
     session: &ee_sim::world::game_hooks::SharedWorld,
     sim_world: &mut ee_sim::World,
 ) {
-    let targets = &session.camera;
+    let targets = &owner.camera;
     let mut camera = super::camera_io::CameraIoHost::new(sim_world.shared.clone(), owner, targets);
     let the_zoom = targets.zoom();
     let screen = super::global_objects::with_settings(|p| p.mScreenID) as i64;

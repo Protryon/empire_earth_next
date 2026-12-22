@@ -25,6 +25,7 @@
 -- MUSTER: an enemy army in the base the soldiers and towers cannot fight (muster_enemies, muster_ratio): every own
 -- soldier there goes to a rally point muster_out tiles beyond the base away from the enemy; the strike once the
 -- soldiers there are muster_strike of the enemy in the base; ended when the enemy is gone or beatable again.
+local ERA = require("lib.era")
 local V = require("lib.view")
 local U = require("lib.units")
 local G = require("lib.groups")
@@ -291,7 +292,7 @@ local function train(view, memory, mem, order, budget)
         return mem.plan
     end
     mem.train_t = view.time
-    local e = view.epoch
+    local e = view.era
     local target = 6 + S.home_guard * e
     -- defence.c home_guard: max(6 + 4 x epoch, home_guard_share x military room); the room from the cap upstream's
     -- unit_limit means (the game's cap that follows the human's population, about 166 in its games): here the
@@ -303,7 +304,7 @@ local function train(view, memory, mem, order, budget)
     if memory.eco ~= nil and memory.eco.recovering and view.threat_strength == 0 then
         return nil   -- RECOVERY: no soldiers unless enemy soldiers are in the base
     end
-    if S.early_army and e == 0 then
+    if S.early_army and e == ERA.prehistoric then
         -- the first epoch's soldiers only once enemy soldiers have shown up (the threats seen, or a raid answered):
         -- a quiet map keeps the owner's opening, a raided one gets upstream's alternative
         if view.threat_strength > 0 or (mem.raids or 0) > 0 then

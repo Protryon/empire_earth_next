@@ -71,7 +71,7 @@ pub fn reset(owner: &crate::sim_world::WorldCell) {
     }
     k.count = 0;
     k.models = WeakCollisionStore::default();
-    k.viewport = owner.shared().camera.frame.snapshot();
+    k.viewport = owner.camera.frame.snapshot();
     k.orthographic = super::orthographic();
     k.show_hidden = super::global_objects::with_settings(|p| p.mL5BC);
 }
@@ -81,7 +81,7 @@ pub fn reset(owner: &crate::sim_world::WorldCell) {
 /// at its stats' scale.
 pub fn add_unit(
     owner: &crate::sim_world::WorldCell,
-    camera: &ee_sim::world::camera_targets::CameraTargets,
+    camera: &ee_render::camera::GameCamera,
     unit: P,
     loc: &GeTransformation,
     pixel_size: f32,
@@ -325,7 +325,7 @@ fn find_unit(
         viewport: k.viewport,
         orthographic: k.orthographic,
         show_hidden: k.show_hidden != 0,
-        free_camera: owner.shared().camera.free(),
+        free_camera: owner.camera.free(),
         window_width: super::global_objects::with_settings(|p| p.mGameWindowWidth),
     };
     let (mut host, entries) = k.walk(sim_world.shared.models.clone());

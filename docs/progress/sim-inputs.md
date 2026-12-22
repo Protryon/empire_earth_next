@@ -341,7 +341,7 @@ the backing records used by contagion sessions are further inputs to audit.
 ## Changes in round 52
 
 - `ee_game` resolves random-map scripts by name, including nested includes, and reads Age of AI options. A generation caches each first lookup, including missing files, across retries. The parser accepts supplied bytes. Replays must pin the contents of all requested names.
-- The caller supplies a writer to `Recording::attach`. Tests capture into memory. Unit store, step and group sweep mismatches return `Divergence`. EE-SIM flushes its recording and exits with code 3. An embedding application can choose its own policy. Check the result of `Recording::flush` for an earlier failed write. EE-SIM reports exit status 2 on trace or capture write failure when gameplay otherwise succeeded.
+- The caller starts a `capture::Writer` on the queue `Recording::connect` returns. Tests capture into memory. Unit store, step and group sweep mismatches return `Divergence`. EE-SIM flushes its recording and exits with code 3. An embedding application can choose its own policy. Check the result of `Recording::flush` for an earlier failed write. EE-SIM reports exit status 2 on trace or capture write failure when gameplay otherwise succeeded.
 - Two fatal aborts remain for unprotected Lua errors and corrupted placement chains. These require separate recovery analysis. The exit-call counter only covers `process::exit`.
 - The next boundaries to separate include renderer answers that influence later updates, synchronous game dispatch, and live game data read via published addresses. Use the same input stream with two interleaved worlds and compare ordered output and future ticks after save/load. A clean source scan alone cannot prove determinism.
 

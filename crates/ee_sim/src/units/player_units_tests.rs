@@ -390,7 +390,7 @@ fn unit_taken_undoes_the_counts_and_the_last_capitol_allows_one_again() {
     let sim_world = &mut crate::World::new();
     let owner = &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
     let mut w = World {
-        state: crate::units::player::PlayState { game_screen: true, interface: true, ..Default::default() },
+        state: crate::units::player::PlayState { game_screen: true, ..Default::default() },
         citizens: vec![TYPE_TOWN_CENTER],
         ..Default::default()
     };

@@ -903,7 +903,7 @@ function M.step(view, memory, orders)
         h.train_t = now > 0 and now or 1
         local cap = view.population_cap or 0
         local wc = cap // HL_CAP_PRIEST
-        local wp = HL_PROPHETS + (view.epoch or 0) // HL_PROPHET_EPOCHS
+        local wp = HL_PROPHETS + (view.era or 0) // HL_PROPHET_EPOCHS
         if wp > HL_PROPHETS_MAX then
             wp = HL_PROPHETS_MAX
         end

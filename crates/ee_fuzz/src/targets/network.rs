@@ -10,9 +10,11 @@ use ee_net_tcp::cipher::Cipher;
 use ee_net_tcp::host::{Adapter, Event, Host, Sock, SocketError};
 use ee_net_tcp::plugin::ProtocolError;
 use ee_net_tcp::{Connection, Server, Tcp};
+use ee_sim::netmsg::bodies::{AcceptedCommand, AcceptedSelection, AcceptedUnload};
 use ee_sim::netmsg::classes::CLASSES;
 use ee_sim::netmsg::engine::{EE_NETMSG_ENGINE_BASE, ENGINE_CLASSES};
 use ee_sim::netmsg::ffi::{self, Imported, Incoming, Member, Outgoing};
+use ee_sim::netmsg::records::EE_NETMSG_RECORD_BYTES;
 use ee_sim::netmsg::schema::{Kind, MsgClass};
 use std::collections::VecDeque;
 use std::net::{Ipv4Addr, SocketAddrV4};
@@ -104,6 +106,20 @@ pub fn unit_lists(data: &[u8]) {
     want.sort_unstable();
     got.sort_unstable();
     assert_eq!(got, want, "a packed unit list");
+}
+
+/// A queued command's members, read again when it runs: `[slot][type][the 64 bytes of its record][list]`.
+pub fn commands(data: &[u8]) {
+    let Some((&[slot, kind, ref record @ ..], list)) = data.split_first_chunk::<{ 2 + EE_NETMSG_RECORD_BYTES }>()
+    else {
+        return;
+    };
+    let record: &[u8; EE_NETMSG_RECORD_BYTES] = record;
+    let _ = AcceptedCommand::decode(slot, kind, &mut { *record });
+    let _ = AcceptedUnload::decode(kind, &mut { *record });
+    for executing in [false, true] {
+        let _ = AcceptedSelection::decode(slot, kind, &mut { *record }, list, executing);
+    }
 }
 
 /// Datagrams to feed the plug-in: `[sender][length, u16 little-endian][bytes]`, repeated.

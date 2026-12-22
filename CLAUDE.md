@@ -32,7 +32,7 @@ port's lessons), `PORT.md` (the port), `PORT_LEARNINGS.md` (every problem met an
 | `ee_lua` | The Lua 5.5 VM | none |
 | `ee_game_platform` | Native services for the executables: faults, splash, stdio | none |
 | `ee_data` | The db tables, their text compiler, the rules documents | base |
-| `ee_mods` | Mods in OpenEE64's format: a mod's Lua over the db tables, and the changed tables as text (docs/MODS.md; a library and a tool, not in the game yet) | base, data, lua |
+| `ee_mods` | Mods in OpenEE64's format: a mod's Lua over the db tables, and the changed tables as text (docs/MODS.md; `ee_game::mods` loads them) | base, data, lua |
 | `ee_models` | Model records shared by simulation and renderer; the glTF decoder is its `gltf` feature | base |
 | `ee_sim` | The simulation. Never render, audio, network or UI (`rust_build.py sim-deps` checks it) | base, data, models, lua |
 | `ee_render` | The wgpu renderer (`renderer/`) and the older layers it has not replaced yet (`ge`, `gfx`, `gx`, `dx7`) | base, data, models, sim |
@@ -190,7 +190,7 @@ The table tool is `tools/eedata/eedata.py`. Run `-h` for the full list.
   edited rules documents it accepts (`tools/eedata/cppgate/golden.json`).
 - `specs` / `cppgen` / `rustgen` / `rulesgen`: regenerate `specs.json` and the generated Rust in `crates/ee_data/src`:
   `world_constants.rs`, `generated/specs_gen.rs` and `generated/rules_gen.rs` (`--check` only compares).
-- `extra TEXTDIR OUT [--units N --effects --epoch --options --civ --rules-demo]`: test content past the old caps.
+- `extra TEXTDIR OUT [--units N --effects --epoch --front-epoch --options --civ --rules-demo]`: test content past the old caps.
 - `doc epochs TEXTDIR`: a readable epochs table.
 
 The game's defaults for a key a rules document leaves out come from `tools/eedata/rules_schema.json`

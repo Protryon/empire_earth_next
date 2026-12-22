@@ -974,7 +974,7 @@ impl Physics {
                 WorldScope::outputs(sim_world).apply(|scope| {
                     if let Some(view) = scope.view().filter(|view| {
                         view.fields().get().mScenarioManager != 0
-                            && !p.shared.ui.dialogs_answered.load(std::sync::atomic::Ordering::Acquire)
+                            && !p.owner.ui.dialogs_answered.load(std::sync::atomic::Ordering::Acquire)
                     }) {
                         let owner = p.owner;
                         if let Some(id) = owner.dialog_for(key) {
@@ -1057,7 +1057,7 @@ fn tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>) {
         if saved.mTicksToProcess != 0
             || gc::net::global().get(EeNetCommsField::IsGamePaused) != 0
             || saved.mGameOver
-            || crate::gamecpp::camera_io::unit(frame.owner, &session.camera, 0, sim_world) == 0
+            || crate::gamecpp::camera_io::unit(frame.owner, &frame.owner.camera, 0, sim_world) == 0
         {
             crate::gamecpp::camera_host::update(frame.owner, &session, p.shared.clock.timer_seconds(), sim_world);
         }
@@ -1193,10 +1193,6 @@ fn finish_tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>, tick_log: TickLog<'
                     }
                 }
             }
-        });
-        let shared = p.shared.clone();
-        frame.owner.update(std::panic::Location::caller(), |sim_world| {
-            crate::gamecpp::minimap::flush_redraw(&shared.minimap, &shared.camera, sim_world)
         });
     }
     #[cfg(not(test))]
@@ -1482,7 +1478,7 @@ pub(crate) fn swap_camera(
         pair.handles(world)
     })
     .expect("held swap units");
-    crate::gamecpp::camera_io::swap_unit(owner, &owner.shared().camera, old as usize, new as usize, sim_world);
+    crate::gamecpp::camera_io::swap_unit(owner, &owner.camera, old as usize, new as usize, sim_world);
 }
 
 /// Scenario references have changed, but the swap queue has yet to release its holders.

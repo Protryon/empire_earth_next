@@ -8,16 +8,12 @@
 
 use std::mem::offset_of;
 
-use super::graphic_effects::GraphicEffects;
 use ee_base::ustring::{until_nul, ByteText};
-use std::sync::Arc;
 
 use crate::ids::{ClassId, KeyIssuer, UnitClassHandle};
 use crate::world::handle_map::HandleMap;
 use crate::world::heads::UnitClassHead;
-use crate::world::unit_class_fields::{
-    AiScriptHandle, EeUnitsUnitClassFields, EeUnitsUnitClassLinks, GraphicEffectHandle, EE_UNIT_CLASS_EFFECTS,
-};
+use crate::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassLinks};
 
 /// Owned simulation unit class, stored in [`World`](crate::world::World)'s [`UnitClassTable`].
 ///
@@ -153,22 +149,6 @@ impl UnitClass {
     pub fn clear_related(&mut self, k: usize) {
         self.set_related(k, None);
     }
-
-    /// Releases the class's referenced graphic effects and clears AI script and related links.
-    fn release_effects_and_links(&mut self, effects: &GraphicEffects) {
-        for i in 0..EE_UNIT_CLASS_EFFECTS {
-            let slot = self.links.effect_slot(i);
-            let eff = *slot;
-            if !eff.is_null() {
-                *slot = GraphicEffectHandle::NONE;
-                effects.release(eff.raw());
-            }
-        }
-        self.links.mAIScript = AiScriptHandle::NONE;
-        for k in 0..6 {
-            self.clear_related(k);
-        }
-    }
 }
 
 /// Owned table of all unit classes in [`World`](crate::world::World), indexed by [`ClassId`].
@@ -180,9 +160,6 @@ pub struct UnitClassTable {
     /// Set membership depends on class families. The set database is loaded
     /// independently and survives class slot allocation and teardown.
     pub(crate) unit_sets: crate::app::unit_sets::UnitSetTable,
-    /// The same registry that retained each non-null slot during construction.
-    /// Teardown may hold the world borrow and must not consult a different session.
-    effects: Arc<GraphicEffects>,
     slots: Vec<Option<Box<UnitClass>>>,
     /// Lives as long as the table, so no class gets the handle of an earlier one.
     pub(super) keys: KeyIssuer<UnitClassHandle>,
@@ -202,12 +179,6 @@ impl Drop for UnitClassTable {
 }
 
 impl UnitClassTable {
-    pub(super) fn with_effects(effects: Arc<GraphicEffects>) -> Self {
-        let mut table = Self::new();
-        table.effects = effects;
-        table
-    }
-
     /// The multiplier for an attack against a unit family, or zero outside the database.
     pub fn damage_factor(&self, family: i32, ammo: i32) -> f32 {
         self.damage.factor(family, ammo)
@@ -252,18 +223,16 @@ impl UnitClassTable {
             return;
         }
         let Some(handle) = handle else {
-            if let Some(mut old) = self.slots[idx].take() {
+            if let Some(old) = self.slots[idx].take() {
                 self.handle_to_id.remove(old.as_handle().raw_u64());
-                old.release_effects_and_links(&self.effects);
             }
             return;
         };
         if let Some(pos) = self.pending.iter().position(|c| c.as_handle() == handle) {
             let mut cls = self.pending.swap_remove(pos);
             cls.id = id;
-            if let Some(mut old) = self.slots[idx].replace(cls) {
+            if let Some(old) = self.slots[idx].replace(cls) {
                 self.handle_to_id.remove(old.as_handle().raw_u64());
-                old.release_effects_and_links(&self.effects);
             }
             self.handle_to_id.insert(handle.raw_u64(), id);
         }
@@ -281,9 +250,8 @@ impl UnitClassTable {
         };
         cls.key = Some(self.keys.admit(cls.key, taken));
         let handle = cls.as_handle();
-        if let Some(mut old) = self.slots[idx].replace(cls) {
+        if let Some(old) = self.slots[idx].replace(cls) {
             self.handle_to_id.remove(old.as_handle().raw_u64());
-            old.release_effects_and_links(&self.effects);
         }
         self.handle_to_id.insert(handle.raw_u64(), id);
         handle
@@ -376,18 +344,11 @@ impl UnitClassTable {
         &self.sorted_types
     }
 
-    /// Releases every class's graphic effects and drops all classes, clearing the table.
+    /// Drops all classes, clearing the table.
     pub fn clear(&mut self) {
-        for slot in &mut self.slots {
-            if let Some(mut cls) = slot.take() {
-                cls.release_effects_and_links(&self.effects);
-            }
-        }
         self.slots.clear();
         self.handle_to_id.clear();
-        for mut cls in self.pending.drain(..) {
-            cls.release_effects_and_links(&self.effects);
-        }
+        self.pending.clear();
         self.sorted_types.clear();
     }
 }
@@ -436,37 +397,6 @@ mod tests {
         class.set_name_bytes(b"");
         assert!(class.name_bytes().is_empty());
         assert_eq!(class.ai_script_name_str(), "worker");
-    }
-
-    #[test]
-    fn class_teardown_releases_each_detached_effect_in_its_own_session() {
-        let mut world = crate::World::new();
-        let effects = world.shared.graphic_effects.clone();
-        effects.replace(vec![Some(super::super::graphic_effects::EffectRow {
-            fields: ee_data::tables::EeDataGraphicEffectFields { mKind: 23, ..Default::default() },
-            object: 0,
-            linked: [u32::MAX; 3],
-        })]);
-        let effect = effects.get(0);
-        let table = world.unit_classes_mut();
-        table.assign_slots(2);
-        let id = ClassId::new(1);
-        let first = table.alloc_pending();
-        let pending = table.alloc_pending();
-        for handle in [first, pending] {
-            let unit = table.by_handle_mut(handle).unwrap();
-            for slot in [0, EE_UNIT_CLASS_EFFECTS - 1] {
-                effects.retain(effect);
-                *unit.links.effect_slot(slot) = GraphicEffectHandle::from_raw(effect);
-            }
-        }
-        table.set_slot(id, Some(first));
-        effects.replace(vec![]);
-        table.insert(id, UnitClass::new());
-        assert_eq!(effects.read(effect, |r| r.fields.mKind), Some(23));
-        table.clear();
-        assert!(effects.read(effect, |_| ()).is_none());
-        table.clear();
     }
 
     #[test]

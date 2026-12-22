@@ -10,6 +10,11 @@ use super::place_host::{
 };
 use super::placement::*;
 
+/// The era of an epoch of the game's own.
+pub(crate) fn era(epoch: i32) -> Option<ee_data::era::Era> {
+    ee_data::era::Eras::default().at(epoch)
+}
+
 pub(crate) const SIZE: i32 = 40;
 pub(crate) const WATER: i32 = 1;
 
@@ -116,7 +121,7 @@ impl PlaceHost for Fake {
     fn layout(&mut self) -> Layout {
         Layout {
             has_gaia: true,
-            epoch: self.epoch,
+            era: era(self.epoch),
             drop_off_distance: 6,
             tower_spacing: 1.0,
             center: Some(self.town),
@@ -367,18 +372,32 @@ impl PlaceHost for Fake {
 
 #[test]
 fn epoch_classes() {
-    assert_eq!([anti_air_class(8), anti_air_class(9), anti_air_class(12), anti_air_class(14)], [0, 0x91, 0x93, 0x300]);
-    assert_eq!(anti_air_class(15), 0);
     assert_eq!(
-        [fishing_boat_class(0), fishing_boat_class(3), fishing_boat_class(9), fishing_boat_class(15)],
+        [anti_air_class(era(8)), anti_air_class(era(9)), anti_air_class(era(12)), anti_air_class(era(14))],
+        [0, 0x91, 0x93, 0x300]
+    );
+    assert_eq!(anti_air_class(era(15)), 0);
+    assert_eq!(
+        [
+            fishing_boat_class(era(0)),
+            fishing_boat_class(era(3)),
+            fishing_boat_class(era(9)),
+            fishing_boat_class(era(15))
+        ],
         [0x6c, 0x6d, 0xd3, 0]
     );
     assert_eq!(
-        [gate_class(1), gate_class(2), gate_class(11), gate_class(14), gate_class(15)],
+        [gate_class(era(1)), gate_class(era(2)), gate_class(era(11)), gate_class(era(14)), gate_class(era(15))],
         [0x2e, 0x1d9, 0x1ba, 0x2ff, 0]
     );
-    assert_eq!([tower_class(0), tower_class(6), tower_class(13), tower_class(14)], [0x2f, 0x1cf, 0x1d2, 0x2fd]);
-    assert_eq!([wall_class(1), wall_class(2), wall_class(8), wall_class(14)], [0, 0x1d3, 0x1d6, 0x2fe]);
+    assert_eq!(
+        [tower_class(era(0)), tower_class(era(6)), tower_class(era(13)), tower_class(era(14))],
+        [0x2f, 0x1cf, 0x1d2, 0x2fd]
+    );
+    assert_eq!(
+        [wall_class(era(1)), wall_class(era(2)), wall_class(era(8)), wall_class(era(14))],
+        [0, 0x1d3, 0x1d6, 0x2fe]
+    );
     assert!(is_site_class(0x24) && is_site_class(0x31f) && !is_site_class(0x2f));
 }
 
@@ -503,7 +522,7 @@ fn town_center_and_units_near() {
     place.reset();
     assert_eq!(place.town, [CP_NO_TILE, CP_NO_TILE]);
     assert!(place.rust.types_seen.is_empty());
-    let tower = h.add(tower_class(1), [5, 5], true);
+    let tower = h.add(tower_class(era(1)), [5, 5], true);
     assert!(tower != 0);
     assert!(has_tower_near(&mut h, [5, 8], 9.0) && !has_tower_near(&mut h, [5, 8], 8.9));
     let tc = h.add(CP_TYPE_TOWN_CENTER, [30, 30], true);
@@ -701,8 +720,8 @@ fn builder_reaches_across_water_only_for_shore_sites_and_the_current_tower() {
     h.terrain[(4 * SIZE + 3) as usize] = WATER;
     assert!(!h.has_builder_for(tile, CP_TYPE_HOUSE));
     assert!(h.has_builder_for(tile, CP_TYPE_DOCK));
-    assert!(h.has_builder_for(tile, tower_class(0)));
-    assert!(!h.has_builder_for(tile, tower_class(2)));
+    assert!(h.has_builder_for(tile, tower_class(era(0))));
+    assert!(!h.has_builder_for(tile, tower_class(era(2))));
     h.units[0].hit_points = 0;
     assert!(!h.has_builder_for(tile, CP_TYPE_DOCK));
 }

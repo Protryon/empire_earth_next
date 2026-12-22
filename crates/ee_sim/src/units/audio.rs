@@ -2,24 +2,30 @@
 //! same rows during class construction and playback, even with the arena borrowed.
 use super::step::UnitStep;
 use crate::ids::SoundInstanceHandle;
+use crate::world::appended::Appended;
 use crate::world::game_hooks::GameWorld;
 use crate::world::outputs::MediaRequest;
 use ee_data::tables::EeDataSoundFields;
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, RwLock, Weak};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Weak};
 
+/// Only the volume changes after loading: the debug sound page sets it.
 #[derive(Debug)]
-pub struct SoundRecord(Mutex<EeDataSoundFields>);
+pub struct SoundRecord {
+    fields: EeDataSoundFields,
+    volume: AtomicU32,
+}
 
 impl SoundRecord {
     pub fn new(fields: EeDataSoundFields) -> Self {
-        Self(Mutex::new(fields))
+        Self { volume: AtomicU32::new(fields.mVolume.to_bits()), fields }
     }
     pub fn set_volume(&self, volume: f32) {
-        self.0.lock().unwrap().mVolume = volume;
+        self.volume.store(volume.to_bits(), Ordering::Relaxed);
     }
     pub fn snapshot(&self) -> EeDataSoundFields {
-        *self.0.lock().unwrap()
+        EeDataSoundFields { mVolume: f32::from_bits(self.volume.load(Ordering::Relaxed)), ..self.fields }
     }
 }
 
@@ -215,10 +221,15 @@ struct Index {
     next_sample: u32,
 }
 
+/// The db is loaded once. The shutdown adds an empty index.
 #[derive(Default, Debug)]
-pub struct Sounds(RwLock<Index>);
+pub struct Sounds(Appended<Index>);
 
 impl Sounds {
+    fn index(&self) -> Option<&Index> {
+        self.0.iter().last()
+    }
+
     /// The sound manager groups samples by exact filename. Assign the
     /// equivalent keys in content order, independent of device load order.
     /// A new catalog receives fresh keys even if it reuses row addresses.
@@ -234,19 +245,16 @@ impl Sounds {
             next.handles.push(key);
             next.rows.insert(key, (row, sample));
         }
-        // Finish the caller's iterator before locking. It may inspect the
-        // outgoing catalog when constructing the replacement.
-        let mut index = self.0.write().unwrap();
-        next.next_sample = next.next_sample.checked_add(index.next_sample).expect("sound sample IDs exhausted");
+        let used = self.index().map_or(0, |index| index.next_sample);
+        next.next_sample = next.next_sample.checked_add(used).expect("sound sample IDs exhausted");
         for (_, sample) in next.rows.values_mut() {
-            *sample += index.next_sample;
+            *sample += used;
         }
-        *index = next;
+        self.0.push(next);
     }
 
     fn lookup(&self, key: usize) -> Option<(Arc<SoundRecord>, u32)> {
-        let index = self.0.read().unwrap();
-        let (row, sample) = index.rows.get(&key)?;
+        let (row, sample) = self.index()?.rows.get(&key)?;
         Some((row.upgrade()?, *sample))
     }
 
@@ -255,7 +263,7 @@ impl Sounds {
     }
 
     pub fn handle(&self, id: u32) -> usize {
-        self.0.read().unwrap().handles.get(id as usize).copied().unwrap_or_default()
+        self.index().and_then(|index| index.handles.get(id as usize)).copied().unwrap_or_default()
     }
 
     pub fn record(&self, key: usize) -> Option<Arc<SoundRecord>> {
@@ -427,7 +435,7 @@ pub(super) fn sound_camera(world: &crate::World, source: Option<[f32; 3]>) -> Op
 }
 
 pub(super) fn project_audio(
-    targets: &crate::world::camera_targets::CameraTargets,
+    view: &crate::world::camera_targets::CameraView,
     recording: &crate::app::capture::Recording,
     camera: Option<[f32; 3]>,
     volume: f32,
@@ -437,7 +445,7 @@ pub(super) fn project_audio(
         uu_note::{Note, Session},
         uu_world,
     };
-    let view = uu_world::sound_view(camera, || uu_world::project_sound(targets, at));
+    let view = uu_world::sound_view(camera, || uu_world::project_sound(view, at));
     let _n = Note::for_session(82, Some(Session::borrowed(recording)));
     uu_world::sound_parameters(&view, volume, at)
 }
@@ -471,6 +479,7 @@ impl UnitAudio {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Mutex;
 
     fn install(sounds: &Arc<Sounds>) -> Arc<SoundRecord> {
         let row = Arc::new(SoundRecord::new(EeDataSoundFields { mLooping: true, ..Default::default() }));

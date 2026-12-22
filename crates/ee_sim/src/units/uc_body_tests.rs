@@ -510,7 +510,7 @@ fn sound_visibility_keeps_the_scheduled_frame_without_a_live_unit() {
     let session = std::sync::Arc::downgrade(&world.shared);
     drop(world);
     assert!(session.upgrade().is_none());
-    assert!(!view.visible());
+    assert!(!view.visible(&Default::default()));
 }
 
 #[test]

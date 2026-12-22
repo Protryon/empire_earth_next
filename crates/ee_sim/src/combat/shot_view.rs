@@ -250,9 +250,7 @@ impl Shot<'_> {
     }
     fn can_ignite(w: &crate::World, unit: u64) -> bool {
         let set = w
-            .shared
-            .environment
-            .calamities
+            .calamity_classes
             .class(crate::tech::calamity_class::ClassKey::Index(0x17))
             .map_or(0, |c| c.unit_set as usize);
         let Some(cx) = UnitView::from_world_handle(w, unit).and_then(|v| v.complex_unit_in(w)) else { return false };
@@ -270,7 +268,7 @@ impl Shot<'_> {
         use crate::tech::calamity_record::{CastOrder, CastTarget};
 
         let w = &mut *step.world;
-        if !w.shared.environment.calamities.loaded() {
+        if !w.calamity_classes.loaded() {
             return None;
         }
         let power = crate::tech_consts::EECivPowerID::kCivPowerFlamingArrows as i32;
@@ -321,7 +319,7 @@ impl Shot<'_> {
                     }
                 }
                 Resume::Notify(notice, sight) => {
-                    notice.deliver();
+                    notice.deliver(sim_world);
                     if sight {
                         PostFire::Restore
                     } else {

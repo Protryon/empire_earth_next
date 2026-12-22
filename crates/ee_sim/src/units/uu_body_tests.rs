@@ -346,7 +346,7 @@ impl UbHost for Mock {
     fn create_damage_effect(&mut self, unit: u64, effect: GraphicEffectHandle, _sim_world: &mut crate::World) {
         self.effects.push((unit, effect))
     }
-    fn refresh_health(&mut self, (unit, next): (u64, u64)) {
+    fn refresh_health(&mut self, (unit, next): (u64, u64), _: &mut crate::World) {
         self.placements.entry(unit).or_default().next = next;
     }
     fn deselect(&mut self, _source: Placement, _sim_world: &mut crate::World) {}
@@ -825,7 +825,7 @@ fn health_walk_scales_live_then_pending_and_skips_dead_foundation_and_other_type
     // Re-resolve the tail after the notification, without walking live links again.
     let post = HealthUpgrade {
         walk: HealthWalk { player, unit_type: 3, ratio: 2., previous: head, pending: Some(4) },
-        ui: world.shared.ui.icon_refresh(),
+        ui: crate::world::ui_posts::IconRefresh::new(),
     };
     let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
     (&owner as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| post.apply(&owner, sim_world));
