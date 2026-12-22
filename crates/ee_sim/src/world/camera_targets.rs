@@ -149,9 +149,13 @@ pub struct CameraTargets {
     scene_current: AtomicBool,
     lists_current: AtomicBool,
     counts_own_frames: AtomicBool,
+    max_zoom: AtomicU32,
     reset_target: AtomicBool,
     projection: std::sync::RwLock<(GeViewport, bool)>,
 }
+
+/// The farthest zoom before the settings are applied.
+pub const DEFAULT_MAX_ZOOM: f32 = 2.0;
 
 impl Default for CameraTargets {
     fn default() -> Self {
@@ -167,6 +171,7 @@ impl Default for CameraTargets {
             scene_current: AtomicBool::new(false),
             lists_current: AtomicBool::new(false),
             counts_own_frames: AtomicBool::new(false),
+            max_zoom: AtomicU32::new(DEFAULT_MAX_ZOOM.to_bits()),
             reset_target: AtomicBool::new(false),
             projection: Default::default(),
         }
@@ -255,6 +260,15 @@ impl CameraTargets {
         self.counts_own_frames.store(on, Ordering::Relaxed);
     }
 
+    /// The farthest zoom the player may reach (the setting `camera: maximum_zoom_out`). The original stopped at 1.0.
+    /// Past it the distance keeps growing and the pitch stays.
+    pub fn max_zoom(&self) -> f32 {
+        f32::from_bits(self.max_zoom.load(Ordering::Relaxed))
+    }
+    pub fn set_max_zoom(&self, zoom: f32) {
+        self.max_zoom.store(zoom.to_bits(), Ordering::Relaxed);
+    }
+
     pub fn unit(&self, slot: u32) -> u32 {
         self.ids[usize::from(slot != 0)].load(Ordering::Relaxed)
     }
@@ -320,6 +334,8 @@ mod tests {
         a.set_lists_current(false);
         assert_eq!(marks(&a), (false, false, true, false));
         assert_eq!(marks(&b), (false, false, false, false));
+        a.set_max_zoom(1.5);
+        assert_eq!((a.max_zoom(), b.max_zoom()), (1.5, DEFAULT_MAX_ZOOM));
     }
 
     #[test]

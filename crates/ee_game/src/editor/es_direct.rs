@@ -13,7 +13,6 @@ use ee_base::fs::FileHandle;
 use ee_base::ustring::{save_wide_text, until_nul};
 
 use crate::gamecpp::global_objects as gobj;
-use crate::gamecpp::globals::{get, set};
 use crate::gamecpp::records;
 use crate::ui_host::scratch::{values as slots, WideSlot as S};
 use ee_base::fs::ResultCode as _;
@@ -85,14 +84,9 @@ pub fn game_options_ptr(sim_world: &ee_sim::World) -> usize {
 
 // ---- plain globals
 
-/// `gLocalPlayerOut = value`.
-pub fn set_local_player_out(value: bool) {
-    set!(gLocalPlayerOut, value);
-}
-
-/// `gCameraMaxZoom`.
-pub fn gv_max_zoom() -> f32 {
-    get!(gCameraMaxZoom)
+/// Whether the local player is out of the game.
+pub fn set_local_player_out(value: bool, sim_world: &ee_sim::World) {
+    sim_world.shared.local_player_out.store(value, Ordering::Release);
 }
 
 /// `gDifficultyLevel = level` (the settings' computer player difficulty).

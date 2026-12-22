@@ -405,7 +405,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mut ee_sim
     super::startup::stop_sounds();
     crate::rts::minimap::remove(&session.minimap);
     super::app_direct::path_manager_call(2, sim_world, owner);
-    crate::gamecpp::globals::set!(gLocalPlayerOut, false);
+    session.local_player_out.store(false, std::sync::atomic::Ordering::Release);
     reset_active(owner, ee_sim::app::active::ActiveReset::default(), sim_world);
     set_calamity_helper(owner, 0, sim_world);
     sim_world.clear_influence_table();
@@ -691,7 +691,7 @@ fn notify_departure(owner: &crate::sim_world::WorldCell, pl: P, sim_world: &mut 
 
 pub(super) fn local_player_out(sim_world: &ee_sim::World) {
     super::minimap::ee_gamecpp_minimap_redraw(sim_world);
-    crate::gamecpp::globals::set!(gLocalPlayerOut, true);
+    sim_world.shared.local_player_out.store(true, std::sync::atomic::Ordering::Release);
 }
 
 /// EEWorld::AddComputerPlayers: the empty slots after the state's players filled with computer players in unused
@@ -915,7 +915,7 @@ pub(crate) fn start_game(
     );
     let observer =
         super::records::player_rts(super::records::current_player_in(&sim_world.shared), sim_world).mObserverMode;
-    crate::gamecpp::globals::set!(gLocalPlayerOut, observer);
+    session.local_player_out.store(observer, std::sync::atomic::Ordering::Release);
     // the owning setters (SetScenarioManager 0x13a237, SetEnvironmentManager 0x13c1e3): the old one deleted
     super::app_direct_ops::w_delete_scenario(owner, sim_world);
     let state = crate::gamecpp::records::state_record(st);

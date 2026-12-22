@@ -614,7 +614,8 @@ impl SessHost for session_objs::Frame {
         }
     }
     fn set_local_out(&mut self, out: bool) {
-        super::globals::set!(gLocalPlayerOut, out);
+        let owner = self.owner().expect("live session owner");
+        owner.shared().local_player_out.store(out, std::sync::atomic::Ordering::Release);
     }
     fn sleep(&mut self, ms: u32) {
         ee_base::plat_core::time::sleep(ms);

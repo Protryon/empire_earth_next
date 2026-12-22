@@ -648,7 +648,7 @@ shims! {
     fn server_set_load_responses(value: bool) = es_direct::server_set_load_responses;
     fn server_stop_ping() = es_direct::server_stop_ping;
     fn server_set_load_state(value: bool) = es_direct::server_set_load_state;
-    fn set_local_player_out(value: bool) = es_direct::set_local_player_out;
+    @sim_world: &ee_sim::World; fn set_local_player_out(value: bool) = es_direct::set_local_player_out;
     fn send_scenario_start_loading() = es_direct::send_scenario_start_loading;
     fn campaign_background_image(out: EeScreensShimOut) = es_direct::campaign_background_image;
     fn scenario_prefix(out: EeScreensShimOut) = str_direct::scenario_prefix;
@@ -1266,7 +1266,6 @@ shims! {
     fn gv_difficulty() -> i32 = es_direct::gv_difficulty;
     @sim_world: &ee_sim::World; fn gv_screen_active() -> bool = uit_direct::game_screen_active;
     fn gv_saved_main_form() -> bool = es_direct::gv_saved_main_form;
-    fn gv_max_zoom() -> f32 = es_direct::gv_max_zoom;
     fn gv_hidden_mode() -> i32 = es_direct::gv_hidden_mode;
     fn gv_has_header() -> bool = es_direct::gv_has_header;
     fn gv_header_players() -> u32 = scr_rec::gv_header_players;

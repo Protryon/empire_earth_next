@@ -112,12 +112,14 @@ pub fn release(m: usize) {
     }
 }
 
-/// `GetIsAvailableToSend()`: `EEMessage`'s `!gLocalPlayerOut || mCanSendWhenOut`, else `NEMessage`'s true.
-pub fn is_available_to_send(m: usize) -> bool {
+/// Whether a message may be sent: a game message only while the local player plays or when its type allows it,
+/// any other message always.
+pub fn is_available_to_send(m: usize, session: &ee_sim::world::game_hooks::SharedWorld) -> bool {
     if kind(m) != EE_NETMSG_KIND_GAME {
         return true;
     }
-    !crate::gamecpp::globals::get!(gLocalPlayerOut) || crate::gamecpp::mrecord::can_send_when_out(m)
+    !session.local_player_out.load(std::sync::atomic::Ordering::Acquire)
+        || crate::gamecpp::mrecord::can_send_when_out(m)
 }
 
 /// `GetCanSendWhilePaused()`: the type's flag (`NEMRecord`'s, `EEMRecord`'s), else `NEMessage`'s false.

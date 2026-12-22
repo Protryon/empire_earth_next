@@ -759,7 +759,7 @@ impl ee_net::net::ffi_server::ServerServices for GameServer {
         use ee_net::net::server::MsgFlag as F;
         match flag {
             F::CanSendWhilePaused => nemsg::can_send_while_paused(m),
-            F::IsAvailableToSend => nemsg::is_available_to_send(m),
+            F::IsAvailableToSend => nemsg::is_available_to_send(m, &self.1.shared()),
         }
     }
     fn msg_slot(&self, m: usize) -> u8 {
@@ -884,7 +884,7 @@ impl ee_net::net::ffi_client::ClientServices for GameClient {
         match flag {
             F::CountsTowardsPlayerInputThrottle => nemsg::counts_towards_throttle(m),
             F::CanSendWhilePaused => nemsg::can_send_while_paused(m),
-            F::IsAvailableToSend => nemsg::is_available_to_send(m),
+            F::IsAvailableToSend => nemsg::is_available_to_send(m, &self.1.shared()),
         }
     }
     fn msg_set_slot(&self, m: usize, originating: bool, slot: u8) {

@@ -973,7 +973,8 @@ impl Physics {
             WorkerMessage::Dialog(key) => p.owner.command(|sim_world| {
                 WorldScope::outputs(sim_world).apply(|scope| {
                     if let Some(view) = scope.view().filter(|view| {
-                        view.fields().get().mScenarioManager != 0 && !gc::globals::get!(gScenarioSimDialogs)
+                        view.fields().get().mScenarioManager != 0
+                            && !p.shared.ui.dialogs_answered.load(std::sync::atomic::Ordering::Acquire)
                     }) {
                         let owner = p.owner;
                         if let Some(id) = owner.dialog_for(key) {
