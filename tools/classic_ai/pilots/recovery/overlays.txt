@@ -190,3 +190,15 @@ routelog - militia@e895f9c1fa +
 rushout routelog +
 holdclear routelog +
 keepheading routelog +
+woodpause - units@e895f9c1fa +
+bankcrew woodpause +
+mealcrew bankcrew +
+jobcrew - units@e895f9c1fa resource@9fce4d05ec +
+jobhalf jobcrew +
+jobtrim jobcrew +
+jobtrim24 jobtrim +
+jobwood jobtrim +
+jobsteady jobwood +
+jobfresh jobwood +
+armyspace - army@09c3311c51 +
+freshsteady jobsteady +jobfresh

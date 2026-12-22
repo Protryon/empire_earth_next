@@ -1,0 +1,126 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -422,8 +422,8 @@
+ end
+
+ -- ---------------------------------------------------------------------------------------------------------------
+--- GetWantedCitizens: the pop cap x the citizen percentage; the personality's floor: the held sites' capacity up to
+--- max_citizen_share of the cap
++-- Leave a spare crew for building, repairs and immediate replacements.
++-- The army manager's deletion threshold is a ceiling, never a hiring goal.
+
+ function M.wanted_citizens(view, memory)
+     return R.memo("wanted_citizens", function()
+@@ -434,6 +434,10 @@
+ function M.wanted_citizens_now(view, memory)
+     local cap = view.population_cap
+     local wanted = cap * T.b(memory, "citizen_percentage_k") // 1000
++    if memory.t.personality.demand_split and not memory.t.deathmatch and not memory.t.island and not memory.t.planets then
++        local jobs = R.land_jobs(view, memory)
++        return math.min(wanted, jobs + 12 + view.boats)
++    end
+     local share = memory.t.personality.max_citizen_share_k or 0
+     if share > 0 then
+         local E = require("classic_lua.econ")
+--- a/classic_lua/resource.lua
++++ b/classic_lua/resource.lua
+@@ -1088,6 +1088,72 @@
+     return true
+ end
+
++local function patch_status(memory, origin, c, u, n, limit)
++    if (u.amount or 0) <= 0 then return "empty" end
++    if not c.active then return "inactive" end
++    if n >= limit then return "full" end
++    local blocked, why = M.tower_risk(memory, origin, u, true)
++    if blocked then return why end
++    if M.danger_at(memory, u.x, u.y) then return "recent" end
++    if M.enemy_near(u.x, u.y) then return "enemy" end
++    if not ai.reach(origin.x, origin.y, u.x, u.y) then return "disconnected" end
++    return "open"
++end
++
++-- Count land jobs separately from fishing boats. An occupied job still
++-- counts during an alarm, but a lost worker leaves no opening at a
++-- dangerous site until it is safe to send a replacement.
++function M.land_jobs(view, memory)
++    local rm = M.state(memory)
++    local tx, ty = town(view)
++    if not tx then return 0 end
++    local origin = {x = tx, y = ty}
++    local limit = T.b(memory, "mining_limit")
++    local patches, fields, hunt, wood = 0, 0, 0, 0
++    for _, c in ipairs(rm.centres) do
++        if c.active then
++            for _, id in ipairs(c.u) do
++                local u = M.unit(id)
++                if u and (u.amount or 0) > 0 and (u.kind ~= "food" or view.epoch <= 13) then
++                    local n = M.gatherers(id)
++                    local open = patch_status(memory, origin, c, u, n, limit) == "open"
++                    patches = patches + (open and limit or math.min(n, limit))
++                end
++            end
++        end
++    end
++    if view.epoch <= 13 then
++        local farm = memory.civ and memory.civ.farm_type or C.farm
++        for _, id in ipairs(M.of_type(farm)) do
++            local u = M.unit(id)
++            if u and u.built then
++                local status = field_status(memory, u)
++                if status == "staffed" or status == "free" then fields = fields + 1 end
++            end
++        end
++        -- Same local hunting allowance as the food planner.
++        for _, id in ipairs(rm.mines) do
++            local u = M.unit(id)
++            if u and (u.amount or 0) > 0 and d2(tx, ty, u.x, u.y) <= 45 * 45
++                and not M.herd_banned(memory, u.x, u.y) and not M.danger_at(memory, u.x, u.y)
++                and not M.enemy_near(u.x, u.y) and ai.reach(tx, ty, u.x, u.y) then
++                hunt = hunt + 1
++                if hunt == 12 then break end
++            end
++        end
++    end
++    -- The idle pass can send everyone left over to wood. Use the
++    -- planner's slots here so today's surplus cannot justify more hires.
++    if #rm.lists.wood > 0 or M.find_forest_target(view, memory, 0, origin) then
++        wood = memory.t.personality.wood_slots
++    end
++    if view.time % 60000 < 1000 then
++        print(string.format("classic_lua labor.jobs patches=%d fields=%d hunt=%d wood=%d boats=%d",
++            patches, fields, hunt, wood, view.boats))
++    end
++    return patches + fields + hunt + wood
++end
++
+ -- End-of-step snapshot. Read the same field exclusions and tower
+ -- warnings the job search uses, without queuing work or consuming its
+ -- rate-limited tower log. A route from town is a reference point only.
+@@ -1116,17 +1182,6 @@
+
+     local origin = {x = view.town_x, y = view.town_y}
+     local limit = T.b(memory, "mining_limit")
+-    local function status(c, u, n)
+-        if (u.amount or 0) <= 0 then return "empty" end
+-        if not c.active then return "inactive" end
+-        if n >= limit then return "full" end
+-        local blocked, why = M.tower_risk(memory, origin, u, true)
+-        if blocked then return why end
+-        if M.danger_at(memory, u.x, u.y) then return "recent" end
+-        if M.enemy_near(u.x, u.y) then return "enemy" end
+-        if not ai.reach(origin.x, origin.y, u.x, u.y) then return "disconnected" end
+-        return "open"
+-    end
+     -- Centres are ordered by distance to town. Limit each line to
+     -- eight sites and indicate when there are more beyond the sample.
+     local sites = {gold = {}, iron = {}}
+@@ -1140,7 +1195,7 @@
+                 omitted[u.kind] = omitted[u.kind] + 1
+             elseif out then
+                 local n = M.gatherers(id)
+-                out[#out + 1] = string.format("%d:%d,%d:%d:%s", id, u.x, u.y, n, status(c, u, n))
++                out[#out + 1] = string.format("%d:%d,%d:%d:%s", id, u.x, u.y, n, patch_status(memory, origin, c, u, n, limit))
+             end
+         end
+     end
