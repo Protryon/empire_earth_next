@@ -607,7 +607,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
         let civ_points = (crate::gamecpp::records::options(opt).mLoadType == 0
             && !super::records::player_rts(pl, sim_world).mObserverMode)
             .then(|| {
-                ee_data::tables::world_entry_or_default(WORLD_CIVILIZATION_BUILDER_POINTS as u32).mLongValue as u32
+                crate::gamecpp::database::data().entry(WORLD_CIVILIZATION_BUILDER_POINTS as u32).mLongValue as u32
             });
         let level = crate::gamecpp::records::options(opt).mResources as i64 as i32 as usize;
         let initial = StartingResources {
@@ -676,11 +676,11 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
     };
     {
         let value = {
-            let n = ee_data::ffi::game_rules().game_options.speeds[speed as usize].factor;
+            let n = crate::gamecpp::database::data().rules.game_options.speeds[speed as usize].factor;
             if n.world_row < 0 {
                 n.float
             } else {
-                let e = ee_data::tables::world_entry_or_default(n.world_row as u32);
+                let e = crate::gamecpp::database::data().entry(n.world_row as u32);
                 if n.world_value == 0 {
                     e.mFloatValue
                 } else {
