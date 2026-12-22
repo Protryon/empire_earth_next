@@ -711,6 +711,8 @@ impl NextState {
 #[derive(Debug, Eq, PartialEq)]
 pub(super) enum MicroVm {
     Wait,
+    /// The script comes from the saved memory once the deadline is due. Until then only the deadline is kept.
+    Schedule,
     Restore,
     Ready,
 }
@@ -720,10 +722,15 @@ pub(super) fn micro_vm(state: &NextState, due: bool) -> MicroVm {
         MicroVm::Wait
     } else if state.lua.is_some() {
         MicroVm::Ready
-    } else if due && state.restore {
+    } else if state.restore {
         // A saved deadline can precede this player's next strategy turn. Skipping it
         // permanently shifts periodic scans scheduled from the last micro callback.
-        MicroVm::Restore
+        // So does a first deadline that nobody keeps.
+        if due {
+            MicroVm::Restore
+        } else {
+            MicroVm::Schedule
+        }
     } else {
         MicroVm::Wait
     }
@@ -828,7 +835,9 @@ mod tests {
         assert_eq!(micro_vm(&state, true), MicroVm::Wait);
         let live = NextState { started: true, ..NextState::default() };
         state.from_save(live.to_save(b"memory"));
-        assert_eq!(micro_vm(&state, false), MicroVm::Wait);
+        // The game was saved before its first micro step had a deadline.
+        assert_eq!(micro_step(-1, 1_000_125), Some((1_000_375, false)));
+        assert_eq!(micro_vm(&state, false), MicroVm::Schedule);
         assert_eq!(micro_step(1_000_375, 1_000_125), None);
         let (deadline, due) = micro_step(1_000_375, 1_000_375).unwrap();
         assert_eq!(deadline, 1_000_625);

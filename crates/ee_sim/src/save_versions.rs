@@ -12,7 +12,7 @@ pub enum LoadSource {
 }
 
 /// File version written by both the game and scenario capture serializers.
-pub const CURRENT: (u32, u32) = (0, 298);
+pub const CURRENT: (u32, u32) = (0, 299);
 
 /// port: from 0.254 a save holds the running game's own values where the original wrote others or nothing, so a game
 /// loaded from it plays on as the game that was saved ("load equals continue", docs/RUST_PLAN.md R5a.2). It was 0.253
@@ -247,6 +247,11 @@ pub fn EESaveHasPlayerRules(major: u32, minor: u32) -> bool {
     major > 0 || minor >= 298
 }
 
+/// The formations that several groups of a player hold together. A load before gave each group its own.
+pub fn EESaveHasSharedFormations(major: u32, minor: u32) -> bool {
+    major > 0 || minor >= 299
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -297,6 +302,9 @@ mod tests {
         assert!(!EESaveHasReplacedUnits(0, 295) && EESaveHasReplacedUnits(0, 296) && EESaveHasReplacedUnits(1, 0));
         assert!(!EESaveHasUnitRoll(0, 296) && EESaveHasUnitRoll(0, 297) && EESaveHasUnitRoll(1, 0));
         assert!(!EESaveHasPlayerRules(0, 297) && EESaveHasPlayerRules(0, 298) && EESaveHasPlayerRules(1, 0));
+        assert!(
+            !EESaveHasSharedFormations(0, 298) && EESaveHasSharedFormations(0, 299) && EESaveHasSharedFormations(1, 0)
+        );
         assert!(!EESaveHasHealGoals(0, 296) && EESaveHasHealGoals(0, 297) && EESaveHasHealGoals(1, 0));
         assert!(!EESaveHasRows(0, 293) && EESaveHasRows(0, 294) && EESaveHasRows(1, 0));
         assert!(!EESaveHasFarmHeights(0, 292) && EESaveHasFarmHeights(0, 293) && EESaveHasFarmHeights(1, 0));
