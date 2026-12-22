@@ -321,12 +321,11 @@ pub fn initialize_services(
     initialized
 }
 
-/// EEInitializeGraphics: the texture and model managers, the screen at 640x480, the render states, the render
+/// EEInitializeGraphics: the screen at 640x480, the render states, the render
 /// objects and the layout font measurements. Register graphics shutdown.
 fn initialize_graphics(world_cell: &'static crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
     let graphics = world_cell.graphics();
-    super::texture_manager::start(graphics.clone());
-    verify(super::texture_manager::current().is_some(), 1332);
+    super::preferences::log_texture_resolution(super::records::with_settings(|s| s.mTextureResolution));
     set_video_mode(&graphics, [640, 480], sim_world);
     super::app_direct_ops::window_resize(640, 480, sim_world);
     let r = super::app_direct_ops::rast_activate_screen(
@@ -434,9 +433,8 @@ fn sound_resolver(path: ee_base::fs::path_obj::SharedPath) -> SoundResolver {
     })
 }
 
-/// EESetDataPaths: the texture, model and sound managers pointed at the data search path.
+/// EESetDataPaths: the sound manager pointed at the data search path (the other loads read it each time).
 pub fn set_data_paths() {
-    super::app_direct::managers_set_path();
     if let Some(sm) = ee_audio::sound::managerobj::current() {
         sm.set_path(sound_path());
     }
@@ -656,11 +654,10 @@ pub fn show_menu(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::Wo
 }
 
 /// EEGraphicsShutdown: the models and textures released, font measurements cleared, the start-up video mode restored, the game window
-/// destroyed, the render objects and the texture and model managers deleted.
+/// destroyed, the render objects deleted.
 pub fn shutdown_graphics(graphics: &ee_render::renderer::system::Graphics, sim_world: &mut ee_sim::World) {
     // a root someone still holds stays cached
     let _ = graphics.media().models.remove_all();
-    super::texture_manager::clear();
     super::app_direct_ops::screen_set_mode(
         graphics,
         screen() as u32,
@@ -672,7 +669,6 @@ pub fn shutdown_graphics(graphics: &ee_render::renderer::system::Graphics, sim_w
     super::app_direct_ops::delete_game_window(sim_world);
     ee_render::gfx::effect_batch::release_vertices();
     graphics.with_gx(|gx| super::rast::rast().deactivate(gx));
-    super::texture_manager::stop();
     // (was `delete gModelManager`: its destructor's `RemoveAllModels`; the model cache is the renderer's)
     let _ = graphics.media().models.remove_all();
 }
@@ -790,9 +786,6 @@ pub fn change_screen(
     let end = window_end(&origin);
     super::rast_clear(&graphics, true, screen as u32, &window_rect(&origin, &end), sim_world);
     super::app_direct_ops::mouse_set_window_bounds(sim_world);
-    let r = i64::from(super::texture_manager::refresh());
-    verify(r == KESE_OK, 3070);
-    super::db_media::button_reload();
     fp::set_precision(precision);
     if fp::rounding() != 0 {
         fp::round_to_nearest();
@@ -1319,7 +1312,7 @@ fn load_database(
     }
     load_table(k, |file, _| super::db_media::terrain_load(file, &cell.graphics().media().textures), 1030, sim_world);
     k += 1;
-    let r = i64::from(super::db_media::colors_load(&cell.graphics()));
+    let r = i64::from(super::db_media::colors_load());
     verify(r == KESE_OK, 0x40e);
     for (load, line) in TABLES_3 {
         load_table(k, |file, _| load(file), line, sim_world);

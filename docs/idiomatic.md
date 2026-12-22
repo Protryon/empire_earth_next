@@ -315,8 +315,7 @@ behavior and test cancellation, disconnect, reconnect and late completions.
   transfer's id or `XferRefused`, and `detected_game` the game or the plug-in's code.
   `status_code` gives the code back to the op dispatch that passes it on, and the game's
   `input_status` keeps the OK an input without a session has always answered there. Tests
-  cover never-made and freed handles and the codes. [Texture operations](../crates/ee_render/src/ge/texobj.rs) still
-  use the op-plus-`usize` convention.
+  cover never-made and freed handles and the codes.
 - Move mutable globals to the owner that controls their lifetime. Verify initialization,
   repeated teardown and independent instances. Keep thread-local state where thread affinity
   is an actual requirement.

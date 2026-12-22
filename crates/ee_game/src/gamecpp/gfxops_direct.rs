@@ -13,19 +13,11 @@ pub(crate) use stubs::*;
 
 #[cfg(test)]
 mod stubs {
-    use core::ffi::CStr;
-
     use super::super::P;
     use ee_base::math::types::GeRectangle;
 
     pub(crate) fn window_size(_: bool) -> u32 {
         0
-    }
-    pub(crate) fn surface_lock(
-        _graphics: &ee_render::renderer::system::Graphics,
-        _: ee_render::ge::cppobj::SurfaceShell,
-        _: bool,
-    ) {
     }
     pub(crate) fn visible_rect(_: bool) -> (u32, u32) {
         (0, 0)
@@ -44,13 +36,6 @@ mod stubs {
         _: &mut ee_render::dx7::api::SurfaceDescription,
     ) -> (i32, Option<ee_render::ge::cppobj::HeldSurface>) {
         (0, None)
-    }
-    pub(crate) fn load_texture(
-        _graphics: &ee_render::renderer::system::Graphics,
-        _: Option<ee_render::ge::cppobj::SurfaceShell>,
-        _: &CStr,
-    ) -> Result<i32, i32> {
-        Ok(0)
     }
     pub(crate) fn gobj_frame_count(_: &ee_sim::world::game_hooks::SharedWorld, _: P, _: usize) -> u32 {
         0
@@ -73,8 +58,6 @@ mod stubs {
 /// cbindgen:ignore
 #[cfg(not(test))]
 mod imp {
-    use std::ffi::CStr;
-
     use super::super::global_objects as gobj;
     use super::super::{rast, P};
     use crate::rts::ge_direct as ge;
@@ -83,10 +66,6 @@ mod imp {
 
     fn rasterizer() -> Option<ee_render::ge::rastobj::RasterizerId> {
         crate::gamecpp::rast::current()
-    }
-
-    fn texture_manager() -> Option<ee_render::ge::cppobj::ManagerShell> {
-        crate::gamecpp::texture_manager::current().map(|m| m.shell())
     }
 
     fn screen_index() -> u32 {
@@ -123,26 +102,8 @@ mod imp {
         graphics.with_gx(|gx| ge::raster_create_surface(gx, rasterizer(), screen.unwrap_or_else(screen_index), desc))
     }
 
-    /// Keep lookup failures distinct from PNG decode status for the callers' verification sites.
-    pub(crate) fn load_texture(
-        graphics: &ee_render::renderer::system::Graphics,
-        surface: Option<ee_render::ge::cppobj::SurfaceShell>,
-        name: &CStr,
-    ) -> Result<i32, i32> {
-        let file = ge::find_in_manager(texture_manager(), name)?;
-        Ok(graphics.with_gx(|gx| ge::surf_load_png(gx, surface, &file)))
-    }
-
     pub(crate) fn window_size(height: bool) -> u32 {
         crate::gamecpp::published_window_size().map_or(0, |(w, h)| if height { h } else { w })
-    }
-    /// The surface locked or unlocked, the graphics system lent for it (the loaders' palette and volcano reads).
-    pub(crate) fn surface_lock(
-        graphics: &ee_render::renderer::system::Graphics,
-        surface: ee_render::ge::cppobj::SurfaceShell,
-        lock: bool,
-    ) {
-        graphics.with_gx(|gx| ge::surface_lock(gx, surface, lock));
     }
     pub(crate) fn gobj_frame_count(session: &ee_sim::world::game_hooks::SharedWorld, gobj: P, idx: usize) -> u32 {
         Gobj::of(&session.graphics, gobj)

@@ -1,9 +1,8 @@
 //! The texture manager's decisions in the renderer (R4.5b step 5, part 2; were `GETextureManager::LoadTexture` and
-//! `GETexture::Load`'s, `ge/texobj.rs`, `ge/texobj_tex.rs`, `ge/managers.rs`): a texture's cache name, the texture
+//! `GETexture::Load`'s): a texture's cache name, the texture
 //! pack (its settings, a texture's name in it, a pack file's MIP decisions), whether a surface ignores its file's
 //! alpha, and an animated texture's frames' files. [`texture_files`] gives a texture's files and loads as the
-//! renderer decodes them ([`super::textures::Textures`]); the GE texture manager, while it lives, makes the same
-//! decisions through these functions.
+//! renderer decodes them ([`super::textures::Textures`]).
 //!
 //! The game sees the original name and logical load. The renderer uses the selected file's frames
 //! (`<name>`, `<name>@1`, ...) at the pack's resolution when available.

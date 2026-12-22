@@ -30,7 +30,6 @@ pub mod graphics;
 pub mod message;
 pub mod startup;
 pub mod state;
-pub(crate) mod texture_manager;
 pub mod unit_ai_host;
 pub mod unit_class_host;
 pub mod unit_complex_host;
@@ -292,7 +291,7 @@ pub(crate) fn release_surface(
     graphics: &ee_render::renderer::system::Graphics,
     surface: ee_render::ge::cppobj::HeldSurface,
 ) {
-    crate::rts::graphics::release(graphics, crate::rts::graphics::Release::Surface(surface));
+    crate::rts::graphics::release(graphics, surface);
 }
 
 /// Loads or unloads an `EEMedia` handle (an `EEGraphicObject` or `EEGraphicEffect`).
@@ -843,22 +842,6 @@ pub(crate) fn goal_cast(
     sim_world: &ee_sim::World,
 ) -> Option<ee_sim::ids::GoalId> {
     goal.filter(|&goal| goal_kind(goal, sim_world) == kind)
-}
-
-/// A packed snapshot of a locked 32-bit GE surface.
-pub(crate) fn surface_pixels(
-    graphics: &ee_render::renderer::system::Graphics,
-    surface: ee_render::ge::cppobj::SurfaceShell,
-) -> Option<Vec<u32>> {
-    #[cfg(not(test))]
-    {
-        crate::rts::ge_direct::surf_pixels(graphics, surface)
-    }
-    #[cfg(test)]
-    {
-        let _ = (graphics, surface);
-        None
-    }
 }
 
 /// Render target pixel format (`ge_direct::desc(render_target(screen)).mPixelFormat`).

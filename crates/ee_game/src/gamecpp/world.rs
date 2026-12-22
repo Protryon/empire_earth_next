@@ -632,7 +632,7 @@ pub fn dump_media(
     crate::preload_media::dump_sounds(file);
     super::db_media::button_dump(file, sim_world);
     super::db_media::terrain_dump(file, sim_world);
-    super::app_direct::dump_textures_and_models(owner, file);
+    super::app_direct::dump_models(owner, file);
     if leaks {
         super::unit_complex_host::dump_unit_leaks(file, report.leaks);
         dump_file_bytes(file, b"REFERENCE COUNTED MEMORY LEAKS\n\n", sim_world);

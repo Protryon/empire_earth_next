@@ -73,9 +73,17 @@ The queued editor actions; the second round typed them. Smaller leftovers in the
 | Status box (`BoxHost`) | `StatusBoxHost`, `BoxControl`, `BoxBar`, `BoxText`, `IconCount` |
 | Command buttons (`ButtonHost`) | named methods, `Trade`, `ButtonMessage`, `HelpText`, `ButtonLook` |
 | Command panel of the selected unit (`GroupHost`) | named methods, `PanelUnit`, `UnitTraits`, `Behavior`, `HotKeyStep`, `BuildQueue` |
+| Cursor over the main view (`CursorHost`, 42 operations) | named methods, `FirstUnit`, `TargetOwner`, `Conversion` |
 
 - The statement list `editor_seax*.rs` is deleted, and `gamecpp/editor_actions_host.rs` no longer answers numbers.
 - The golden files are unchanged. Each golden test has a private `Numbered` trait that turns the typed calls back into the numbers in its file.
+
+The cursor was done on another branch of the same name, from `183c9ea6aa`. Its live host and that host's tests are in `input/cursor_calls.rs`, which replaces `hud_direct::cursor`. `input/cursor_ffi.rs` keeps the entry point.
+
+- Constants that name data stay: control and form ids, string ids, sounds, message and event codes, key codes, bit masks, saved values.
+- Two assertions of the cursor's tests are gone, because they can no longer be written: an unknown code answers `None`, and a function passes another function's code on.
+
+A module under `#[cfg(not(test))]` (most `*_ffi.rs` files) takes its tests out of the build with it, and the gate does not notice. The cursor's five tests did not run for one commit because of this. So put a live host and its tests in a module that test builds compile, keep only the entry points that need the running game behind the `cfg`, and compare the number of tests before and after. Two older tests are still dead this way: in `menu/debug_sound_ffi.rs` and `campaign_host.rs`.
 
 Behaviour, where it can differ:
 
@@ -89,7 +97,7 @@ These hosts still dispatch on a number. Take them in this order:
 
 1. `hud/main_game.rs` (`MainGameHost::call`): the events of the main game form. `MainGameActions` is already typed; the rest are reads of the screens' shared view, HUD model calls and messages. `hud_direct::main_game` and the main game's cases in `hud_sends::screens`, `ui_host/ui_direct.rs` and `ui_runtime/ui_objects_ffi.rs` go with it. The view's own numbers (`ui_host/game_view.rs`) also serve the menus and the world trace, so they stay until the menus are typed.
 2. `hud/main_form.rs` (`FormHost::op`): the largest one left, about 100 operations with in/out arrays (`EeScreensMainFormIo`). `main_form_calls.rs`, `main_form_ffi.rs`, `main_form_fields::op`, `hud_direct::main_form`, `hud_views::main_form`, `main_form_toolkit` and `mouse_mode` answer it. The mouse modes in `input/` and the chat (`iced_ui/hud_chat.rs`) use the same trait. The command buttons' live host calls it through one private function, `form` in `status_button_ffi.rs`.
-3. `hud_direct::cursor`, and `hud_views::ui_message_manager`, `ui_game`, `select_units` and `command_units`. Their callers are in `ui_runtime` and `ui_host`.
+3. `hud_views::ui_message_manager`, `ui_game`, `select_units` and `command_units`. Their callers are in `ui_runtime` and `ui_host`.
 4. `commands/game_actions.rs` (`GaHost::op`) with `game_actions_ffi.rs` and `game_actions_host.rs`. Not started. It answers in the simulation, so check it with a simulator run.
 
 The other matches in `hud` are the golden tests' own numbered hosts. They stay as long as the golden files do.
