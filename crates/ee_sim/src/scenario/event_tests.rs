@@ -367,20 +367,18 @@ fn the_effect_record_is_the_dbeffects_row() {
 }
 
 #[test]
-fn the_upgrade_block_zeroes_the_media_counts() {
-    let f = EeUnitsUnitClassUpgradeFields { mMediaCount: 5, mButtonLoadCount: 6, mAttack: 2.0, ..Default::default() };
+fn the_upgrade_block_holds_zeroes_for_the_media_counts() {
+    let f = EeUnitsUnitClassUpgradeFields { mHealingPoints: 5, mRegeneration: 6, mAttack: 2.0, ..Default::default() };
     let b = upgrade_bytes(&f);
     let size = 228usize; // C ABI offset of mIsInitialized (30*f32 + 26*i32/u32 + 4*bool)
     assert_eq!(b.len(), size + 4);
     assert_eq!(u32::from_le_bytes(b[0..4].try_into().unwrap()) as usize, size);
-    // mMediaCount and mButtonLoadCount sit at C ABI offsets 208 and 212 (after 30 f32 + 22 i32)
-    let media = 4 + (30 + 22) * 4;
-    assert!(b[media..media + 8].iter().all(|&x| x == 0));
+    // The counts sit at C ABI offsets 208 and 212 (after 30 f32 + 22 i32), between the healing points and the regeneration.
+    let healing = 4 + (30 + 21) * 4;
+    assert_eq!(b[healing..healing + 16], [5, 0, 0, 6].map(i32::to_le_bytes).concat());
     // mAttack is the 22nd f32 (index 21)
     let attack = 4 + 21 * 4;
     assert_eq!(&b[attack..attack + 4], &2.0f32.to_le_bytes());
-    // Changing media counts does not change the serialized bytes
-    assert_eq!(b, upgrade_bytes(&EeUnitsUnitClassUpgradeFields { mAttack: 2.0, ..Default::default() }));
 }
 
 #[test]

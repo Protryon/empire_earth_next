@@ -1695,12 +1695,11 @@ fn apply_class(
     None
 }
 
-/// `EETechCaptureUpgrade`'s block: its size, then the record's bytes before `mIsInitialized` with `mMediaCount` and
-/// `mButtonLoadCount` written as 0.
+/// `EETechCaptureUpgrade`'s block: its size, then the record's bytes before `mIsInitialized`, with zeroes for the
+/// two media counts it had.
 pub fn upgrade_bytes(f: &EeUnitsUnitClassUpgradeFields) -> Vec<u8> {
     // Serialize EeUnitsUnitClassUpgradeFields up to mIsInitialized in the exact C ABI
     // (32-bit long, little-endian, 0xE4 = 228 bytes) layout expected by golden_cpp.txt.
-    // mMediaCount and mButtonLoadCount are written as 0 (presentation-only counters).
     let mut out = Vec::with_capacity(4 + 228);
     out.extend_from_slice(&228u32.to_le_bytes());
     for v in [
@@ -1752,8 +1751,8 @@ pub fn upgrade_bytes(f: &EeUnitsUnitClassUpgradeFields) -> Vec<u8> {
         f.mPower,
         f.mCarryAmount,
         f.mHealingPoints,
-        0, // mMediaCount
-        0, // mButtonLoadCount
+        0, // the media count
+        0, // the button count
         f.mRegeneration,
     ] {
         out.extend_from_slice(&v.to_le_bytes());

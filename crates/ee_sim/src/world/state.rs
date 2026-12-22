@@ -582,11 +582,7 @@ impl World {
         if handle == 0 {
             return None;
         }
-        let mut upgrade = self.upgrades.remove(handle)?;
-        // The loader can no longer find it to finish.
-        upgrade.loading_media = false;
-        upgrade.loading_buttons = false;
-        Some(upgrade)
+        self.upgrades.remove(handle)
     }
 
     // ---- WP-B: Players and computer players ----
