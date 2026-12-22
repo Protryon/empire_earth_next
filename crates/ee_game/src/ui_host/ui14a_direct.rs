@@ -81,7 +81,7 @@ fn send(kind: M, values: &[V]) {
     es_direct::send_local(new_record(kind as u8, values));
 }
 
-// ---- the cursor's reads (EEUIFMainGame.cpp's; cursor_calls.rs)
+// ---- the cursor's reads (EEUIFMainGame.cpp's; cursor_ffi.rs)
 
 /// `mTarget->mComplexUnit->IsProtected()`.
 pub(crate) fn cur_t_protected(ctx: &CursorRead, sim_world: &ee_sim::World) -> bool {

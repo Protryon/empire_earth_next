@@ -1692,7 +1692,7 @@ shims! {
     @sim_world: &ee_sim::World; fn uh_player_skipped(player: i32) -> bool = uit_world::uh_player_skipped;
     fn uh_send_load(unit_type: i32) = ui14a_direct::uh_send_load;
     fn uh_in_view(x: f32, y: f32) -> bool = obj_direct::uh_in_view;
-    // EEUIFMainGame.cpp's cursor (cursor_calls.rs)
+    // EEUIFMainGame.cpp's cursor (cursor_ffi.rs)
     fn cursor_on_map() -> bool = crate::iced_ui::cursor_on_map;
     @sim_world: &mut ee_sim::World; fn cur_pick(ctx: &mut CursorRead, flags: u32) = tk_direct::cur_pick;
     fn cur_has_target(ctx: &CursorRead) -> bool = uit_direct::cur_has_target;
