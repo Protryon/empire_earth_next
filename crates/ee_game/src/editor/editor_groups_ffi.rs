@@ -149,7 +149,7 @@ pub(crate) fn create(tab: u32, form: usize, parts: usize, index: &mut u32, sim_w
 }
 
 /// Unregister before callbacks. The last GroupState owner releases the tools.
-pub(crate) fn remove(g: usize, sim_world: &mut ee_sim::World) {
+pub(crate) fn remove(g: usize) {
     let Some(idx) = group_slot(g) else { return };
     let group = GROUPS.lock().unwrap_or_else(|e| e.into_inner())[idx].take();
     let Some(group) = group else { return };
@@ -158,7 +158,7 @@ pub(crate) fn remove(g: usize, sim_world: &mut ee_sim::World) {
         Some(TabObj::Terrain(t)) => t.canvas.cancel(),
         Some(TabObj::Units(t)) => {
             t.session.editor.hover.unregister(&t.under_mouse);
-            ee_screens_seun_free(t, sim_world)
+            ee_screens_seun_free(t)
         }
         _ => {}
     }

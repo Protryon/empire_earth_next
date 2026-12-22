@@ -114,64 +114,6 @@ pub(crate) fn seltx(
     })
 }
 
-/// The unit tab's statements answered in Rust (were `ee_screenscpp_seunx` cases).
-pub(crate) fn seunx(
-    _owner: &crate::sim_world::WorldCell,
-    op: u32,
-    p: [usize; 3],
-    i: &mut [i32; 4],
-    f: &mut [f32; 4],
-    sim_world: &mut ee_sim::World,
-) -> Option<i32> {
-    use crate::editor::editor_seunx::*;
-    match op {
-        EE_SCREENS_SEUNX_POST_402 => {
-            crate::editor::editor_selt_direct::post_editor(
-                0x402,
-                i[0] as isize as usize,
-                i[1] as isize as usize,
-                sim_world,
-            );
-        }
-        EE_SCREENS_SEUNX_MOUSE_TILE => {
-            let pos = crate::gamecpp::msg_direct::mouse_position();
-            let point = crate::gamecpp::utilities::point_unit_or_tile(pos, true, sim_world).position;
-            *f = [point.x, point.y, point.z, 0.0];
-        }
-        EE_SCREENS_SEUNX_GATE_WALL_OF_UNIT => {
-            let Some(tech) = crate::gamecpp::records::try_with_unit_class_in(p[2], |c| c.fields.mTechnology, sim_world)
-            else {
-                return Some(0);
-            };
-            let pl = crate::gamecpp::records::unit_player_in(p[2], sim_world);
-            if pl == 0 {
-                return Some(0);
-            }
-            let node =
-                crate::tech_tree::objects::get(crate::tech_tree::objects::player_tree(pl, sim_world), tech, sim_world);
-            let wt = crate::tech_tree::objects::unit_class(node.expect("the tree's tech node"), 0, sim_world);
-            unit_gate(p[1]).set(|g| g.wall_type = wt as i32);
-        }
-        EE_SCREENS_SEUNX_GATE_UPDATE | EE_SCREENS_SEUNX_WALL_UPDATE => {
-            crate::ui_host::ui14a_direct::with_form_call(
-                crate::sim_world::WorldScope::outputs(sim_world),
-                crate::ui_runtime::ui_objects::main_game_word(),
-                |call| {
-                    if op == EE_SCREENS_SEUNX_GATE_UPDATE {
-                        call.o.mGate = Some(unit_gate(p[1]));
-                        crate::hud::main_form_ffi::ee_screens_gate_update(call, f[0], f[1], sim_world);
-                    } else {
-                        call.o.mWall = Some(unit_wall(p[1]));
-                        crate::hud::main_form_ffi::ee_screens_wall_update(call, f[0], f[1], sim_world);
-                    }
-                },
-            );
-        }
-        _ => return None,
-    }
-    Some(0)
-}
-
 /// Read one selection into a private status model. The call record lives only through Fill.
 pub(crate) fn unit_status(unit: usize, sim_world: &ee_sim::World) -> crate::editor::editor_unit::status::UnitStatus {
     let mut model = crate::iced_ui::hud_model::HudModel::default();

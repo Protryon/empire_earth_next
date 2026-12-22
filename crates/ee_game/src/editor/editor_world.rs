@@ -58,7 +58,7 @@ pub(crate) fn class_at(world: &ee_sim::World, index: i32) -> Option<&ee_sim::wor
 }
 
 /// Resolve the unit type and its editor filters from the same catalog slot.
-pub(super) fn class_filters(world: &ee_sim::World, index: i32) -> Option<(i32, i32)> {
+pub(super) fn class_filters(world: &ee_sim::World, index: i32) -> Option<ClassEntry> {
     let c = &class_at(world, index)?.fields;
     let mut flags = 0;
     let mut set = |on: bool, flag: i32| {
@@ -75,7 +75,7 @@ pub(super) fn class_filters(world: &ee_sim::World, index: i32) -> Option<(i32, i
     set(c.mDomains & MOVEMENT_LAND != 0, EE_SCREENS_SEUN_CLASS_LAND);
     set(c.mDomains & MOVEMENT_SEA != 0, EE_SCREENS_SEUN_CLASS_SEA);
     set(c.mDomains & MOVEMENT_SPACE != 0, EE_SCREENS_SEUN_CLASS_SPACE);
-    Some((c.mUnitType as i32, flags))
+    Some(ClassEntry { unit_type: c.mUnitType as i32, flags })
 }
 
 impl EditorWorld for ee_sim::world::view::ArenaView<'_> {
@@ -90,18 +90,6 @@ impl EditorWorld for ee_sim::world::view::ArenaView<'_> {
             enemies: &player.player().saved.mEnemies,
         })
     }
-}
-
-/// An editor tab host op, traced (SGVW).
-#[cfg(not(test))]
-pub(crate) fn host<W: std::ops::Deref<Target = ee_sim::World>>(
-    world: W,
-    op: u32,
-    i: &mut [i32; 4],
-    f: &mut [f32; 4],
-    call: impl FnOnce(&mut [i32; 4], &mut [f32; 4], W) -> i32,
-) -> i32 {
-    crate::ui_host::sgvw::editor(op, i, f, |i, f| call(i, f, world))
 }
 
 /// How the trace writes what a read or change returned: over the line's numbers, and as its answer.
@@ -142,6 +130,30 @@ mod traced {
             0
         }
     }
+    impl Traced for crate::editor::editor_unit::status::UnitStatus {}
+    impl Traced for crate::editor::editor_unit::classes::ClassRow {}
+    impl Traced for Option<(u32, Vec<u8>)> {}
+    impl Traced for Option<crate::editor::editor_unit::Picked> {
+        fn write(&self, ints: &mut [i32; 4], _: &mut [f32; 4]) -> i32 {
+            let Some(unit) = self else { return -1 };
+            ints[1] = i32::from(unit.gate);
+            unit.id
+        }
+    }
+    impl Traced for Option<crate::editor::editor_unit::ClassEntry> {
+        fn write(&self, ints: &mut [i32; 4], _: &mut [f32; 4]) -> i32 {
+            let Some(class) = self else { return 0 };
+            ints[1] = class.unit_type;
+            class.flags
+        }
+    }
+    impl Traced for crate::editor::editor_unit::build::PlaceChoice {
+        fn write(&self, ints: &mut [i32; 4], _: &mut [f32; 4]) -> i32 {
+            ints[1] = i32::from(self.placeable);
+            ints[2] = self.kind as i32;
+            self.player_id
+        }
+    }
     impl Traced for crate::editor::editor_players::UnitLimits {
         fn write(&self, ints: &mut [i32; 4], _: &mut [f32; 4]) -> i32 {
             ints[..3].copy_from_slice(&[self.min, self.max, self.default]);
@@ -158,8 +170,19 @@ pub(crate) fn traced<W: std::ops::Deref<Target = ee_sim::World>, R: Traced>(
     args: [i32; 4],
     run: impl FnOnce(W) -> R,
 ) -> R {
+    traced_at(world, tag, (args, [0.0; 4]), run)
+}
+
+/// [`traced`] with floats among the arguments.
+#[cfg(not(test))]
+pub(crate) fn traced_at<W: std::ops::Deref<Target = ee_sim::World>, R: Traced>(
+    world: W,
+    tag: u32,
+    (mut ints, mut floats): ([i32; 4], [f32; 4]),
+    run: impl FnOnce(W) -> R,
+) -> R {
     let mut result = None;
-    crate::ui_host::sgvw::editor(tag, &mut { args }, &mut [0.0; 4], |i, f| {
+    crate::ui_host::sgvw::editor(tag, &mut ints, &mut floats, |i, f| {
         let r = run(world);
         let answer = r.write(i, f);
         result = Some(r);
@@ -222,7 +245,10 @@ mod tests {
         world.unit_classes_mut().insert(ee_sim::ids::ClassId::new(0), hero);
         world.unit_classes_mut().insert(ee_sim::ids::ClassId::new(2), ship);
         assert_eq!(world.class_count(), 3);
-        assert_eq!(class_filters(&world, 0), Some((77, EE_SCREENS_SEUN_CLASS_HERO | EE_SCREENS_SEUN_CLASS_LAND)));
+        assert_eq!(
+            class_filters(&world, 0),
+            Some(ClassEntry { unit_type: 77, flags: EE_SCREENS_SEUN_CLASS_HERO | EE_SCREENS_SEUN_CLASS_LAND })
+        );
         assert_eq!(class_filters(&world, 1), None);
         let all = EE_SCREENS_SEUN_CLASS_SELECTABLE
             | EE_SCREENS_SEUN_CLASS_GAIA
@@ -232,7 +258,7 @@ mod tests {
             | EE_SCREENS_SEUN_CLASS_BUILDING
             | EE_SCREENS_SEUN_CLASS_SEA
             | EE_SCREENS_SEUN_CLASS_SPACE;
-        assert_eq!(class_filters(&world, 2), Some((5, all)));
+        assert_eq!(class_filters(&world, 2), Some(ClassEntry { unit_type: 5, flags: all }));
         assert_eq!(class_filters(&world, 3), None);
         assert_eq!(class_filters(&world, 65536), None);
     }

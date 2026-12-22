@@ -62,8 +62,8 @@ impl EditorFormHost for Host {
     fn release_action(&mut self, action: usize, sim_world: &mut ee_sim::World) {
         Ffi.action_dereference(action, sim_world);
     }
-    fn delete_tab_group(&mut self, group: usize, sim_world: &mut ee_sim::World) {
-        editor_groups_ffi::remove(group, sim_world);
+    fn delete_tab_group(&mut self, group: usize) {
+        editor_groups_ffi::remove(group);
     }
     fn player_changed(&mut self, sim_world: &mut ee_sim::World) {
         crate::editor::editor_form_ffi::player_changed(sim_world);

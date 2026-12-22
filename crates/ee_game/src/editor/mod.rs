@@ -59,8 +59,6 @@ mod editor_seax_ffi;
 mod editor_seax_more;
 #[cfg(not(test))]
 mod editor_seax_native;
-#[cfg(not(test))]
-mod editor_sefmx_direct;
 pub mod editor_selt;
 #[cfg(not(test))]
 pub(crate) mod editor_selt_direct;
@@ -68,9 +66,6 @@ pub(crate) mod editor_selt_direct;
 pub(crate) mod editor_selt_ffi;
 pub mod editor_seplx;
 pub mod editor_setnx;
-pub mod editor_seunx;
-#[cfg(not(test))]
-mod editor_seunx_direct;
 mod editor_sorted;
 pub mod editor_subscreens;
 #[cfg(not(test))]
