@@ -1,7 +1,7 @@
 //! The game messages' own bodies that called the game's C++ (was EEMessage.cpp: the record types' Execute bodies
 //! the C++ kept, the world's, the units' and the players' actions and the fast selection of the messages' host,
 //! the group command's markers, the saved game's request). Most of their C++ calls are Rust since game core round 24
-//! (msg_direct.rs, wstr.rs); the rest are cases of Empire Earth.cpp's `EEGameStateOp` ([`super::EeGameCpp`]). The
+//! (msg_direct.rs, wstr.rs); the rest are cases of Empire Earth.cpp's `EEGameStateOp`. The
 //! decisions of the other types are ee_sim netmsg's (bodies.rs), which asks the C++ host for these.
 //!
 //! Single-player games execute these too (the local server hands the records straight to the physics); the network
@@ -18,7 +18,6 @@
     clippy::manual_is_multiple_of
 )]
 
-use std::ffi::c_void;
 
 use super::msg_direct as md;
 use super::session_objs::{with_current_client, with_current_server};
@@ -401,7 +400,6 @@ fn migration_slot_info(owner: &crate::sim_world::WorldCell, m: P, sim_world: &mu
     } {
         super::world::ee_gamecpp_world_remove_player(
             owner,
-            world(sim_world) as *mut c_void,
             false,
             index as u32,
             sim_world,

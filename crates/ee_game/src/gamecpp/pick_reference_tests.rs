@@ -170,8 +170,8 @@ fn editor_pick_takes_one_holder_for_its_matching_release() {
         let picked = super::super::editor_actions_host::seax(
             Some(h.owner),
             EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_PICK_AT_MOUSE,
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
+            0,
+            0,
             None,
             &[],
             &[],
@@ -183,8 +183,8 @@ fn editor_pick_takes_one_holder_for_its_matching_release() {
         super::super::editor_actions_host::seax(
             Some(h.owner),
             EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_UNIT_RELEASE,
-            picked as *mut _,
-            std::ptr::null_mut(),
+            picked as usize,
+            0,
             None,
             &[],
             &[],

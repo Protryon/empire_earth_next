@@ -3,8 +3,6 @@
 //! settings fields directly instead of keeping a second set of pointers to them.
 #![allow(non_upper_case_globals, non_snake_case)]
 
-#[cfg(test)]
-use core::ffi::c_void;
 use core::mem::offset_of;
 use parking_lot::RwLock;
 use std::collections::BTreeMap;
@@ -222,7 +220,7 @@ struct GamePreferencesM {
 #[cfg(test)]
 #[repr(C)]
 struct PathManagerM {
-    mRust: *mut c_void,
+    mRust: Option<Box<()>>,
     mLC8: i32,
 }
 
@@ -232,7 +230,7 @@ struct GameStateM {
     fields: ee_sim::records::EeGameStateFields,
     mGameOptions: GameOptionsM,
     /// (an `ESChecksum`: its Rust set)
-    mChecksum: *mut ee_base::error::checksum::ErrorChecksum,
+    mChecksum: Option<Box<ee_base::error::checksum::ErrorChecksum>>,
 }
 
 /// `EEWorld` (ee/EEWorld.h): its two records, the reserved chain slot, the two options and camera control.

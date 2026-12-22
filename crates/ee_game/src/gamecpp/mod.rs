@@ -207,20 +207,6 @@ use ee_base::fs::FileHandle;
 use ee_base::fs::ResultCode as _;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
-/// The host operations. Each names the C++ it runs (see Empire Earth.cpp for the exact call).
-#[repr(u32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EeGameCpp {
-    // Compatibility calls shared by game controllers.
-    CommDelete = 3,
-    CommDeleteDetached,
-    EntryClientStartThreads = 6,
-    EntryDeleteCommunicationsKeep,
-    OptPlayer,
-}
-
-pub use EeGameCpp as O;
-
 /// An object as the host passes it (a C++ pointer; 0 is NULL).
 pub type P = usize;
 
@@ -399,67 +385,9 @@ pub(crate) fn calamity_io_call(
     result
 }
 
-pub fn h(op: O, p: P, a: &[i64]) -> i64 {
-    hf(op, p, a, &[])
-}
-
-/// An operation with integer and float arguments (retained for external game controllers).
-pub fn hf(op: O, p: P, a: &[i64], _f: &[f32]) -> i64 {
-    let a0 = a.first().copied().unwrap_or(0);
-    match op {
-        O::CommDelete | O::EntryDeleteCommunicationsKeep => {
-            comm_delete(false);
-            0
-        }
-        O::CommDeleteDetached => {
-            comm_delete(true);
-            0
-        }
-        O::EntryClientStartThreads => {
-            entry_client_start_threads();
-            0
-        }
-        O::OptPlayer => global_objects::opt_slot(p, a0 as u32) as i64,
-    }
-}
-
 /// `player->GetName()`: the player's name (empty for no player).
 pub fn player_name(pl: P, sim_world: &ee_sim::World) -> Vec<u8> {
     crate::civilization::profile::Text::Name.read(pl as u64, sim_world)
-}
-
-pub fn hp(op: O, p: P, a: &[i64]) -> P {
-    h(op, p, a) as P
-}
-
-/// A pointer to a Rust value the C++ reads or writes for the call's duration (as an argument).
-pub fn ptr<T>(x: &mut T) -> i64 {
-    x as *mut T as usize as i64
-}
-
-/// A pointer to a Rust value the C++ only reads.
-pub fn cptr<T>(x: &T) -> i64 {
-    x as *const T as usize as i64
-}
-
-/// A pointer argument.
-pub fn pa(p: P) -> i64 {
-    p as i64
-}
-
-/// A C++ object the Rust made (its `new` op) and deletes when it goes (its `delete` op, on the object).
-pub struct Owned(pub P, O);
-
-impl Owned {
-    pub fn new(make: O, delete: O) -> Owned {
-        Owned(hp(make, 0, &[]), delete)
-    }
-}
-
-impl Drop for Owned {
-    fn drop(&mut self) {
-        h(self.1, self.0, &[]);
-    }
 }
 
 /// An owned native handle freed by a direct typed Rust drop function.
@@ -1124,8 +1052,6 @@ mod tests {
         set_position(&mut t, 1.0, 2.0, 3.0);
         assert_eq!(position(&t), Ge3DPoint::new(1.0, 2.0, 3.0));
         assert_eq!(t.m[3], [0.0, 0.0, 0.0, 1.0]);
-        let mut x = 5i32;
-        assert_eq!(ptr(&mut x) as usize, &x as *const i32 as usize);
     }
 
     #[test]

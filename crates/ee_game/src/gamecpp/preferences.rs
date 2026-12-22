@@ -2,7 +2,7 @@
 //! game options' load and save, `SetLastGameOptions`, `IsNotKorean`, `EEApplyPortSettings`,
 //! `EESetTextureResolution`, `EEInitializeDefaultSettings` and the settings' string callback): config.yaml's rows
 //! (ee_game app settings.rs) over the C++ string members, each a one-statement case of EEGameLog.cpp's
-//! `EECore11OpB` ([`super::EeGameCpp`]'s `Ep` ops).
+//! `EECore11OpB`.
 //!
 //! `EEGamePreferences` and `EEGameSettings` keep their members in place (the UI, the lobby and EEGlobals.cpp's
 //! references read them): the plain ones are ee_game app settings.rs's `EeAppSettingsFields`, the base of

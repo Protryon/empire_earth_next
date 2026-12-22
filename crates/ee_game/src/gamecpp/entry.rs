@@ -2,7 +2,7 @@
 //! checksum of a directory's files (EEGetFileChecksum), the network's start and the game version's checksum suffix
 //! (EEInitializeNetwork), and the command line's commands (EEParseCommandLine: hostgame, joinbyip, update_saved_games,
 //! loadgame, balancer; the client and the main menu without one). Each C++ call or member is a case of Empire
-//! Earth.cpp's `EEStartupOp` ([`super::EeGameCpp`]); the C++ functions forward here.
+//! Earth.cpp's `EEStartupOp`; the C++ functions forward here.
 //!
 //! The checksum runs at every start (EE-SIM too: the oracle starts the network); the command line's no-command path
 //! at every game's start (the tour, gates.sh); its commands only from a command line no gate passes.

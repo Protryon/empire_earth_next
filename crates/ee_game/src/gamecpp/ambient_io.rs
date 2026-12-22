@@ -1,8 +1,7 @@
 //! The ambient sounds' host (game core lane, round 11, lane B; was EEAmbientSoundManager.cpp's `EEAmbientHost`,
 //! `Load`, `EEAmbientSound::Init` and the world analyzer's `CountUnit`, `CountTree` and `AddTree`): ee_game app
 //! ambient_ffi.rs's callback answered in Rust, the sound records read from their file and the rendered units
-//! counted, each C++ call or member a one-statement case of EEGameLog.cpp's `EECore11OpB` ([`super::EeGameCpp`]'s
-//! `Ea` ops). The context is the manager; a sound is its slot in the manager's vector.
+//! counted, each C++ call or member a one-statement case of EEGameLog.cpp's `EECore11OpB`. The context is the manager; a sound is its slot in the manager's vector.
 //!
 //! The ambient sounds run on the UI thread (EERenderObject::FillRenderLists counts the units it draws): the tour
 //! exercises them, no EE-SIM gate does.

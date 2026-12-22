@@ -2,7 +2,7 @@
 //! unloads, the tile array and its visibility words, the region tables, the screen line and the tile under a screen
 //! point, the ground's pitch and roll, the terrain sets' registration, the tile terrain, the saved tiles, the
 //! out-of-sync dump, the save's and the map host's compound operations, the sight capture's tile index. Each C++
-//! call or member is a case of EEEffectHost.cpp's `EECore9OpB` ([`super::EeGameCpp`]'s lane B section); the C++
+//! call or member is a case of EEEffectHost.cpp's `EECore9OpB`; the C++
 //! methods forward here (`ee_gamecpp_map_*`).
 //!
 //! Simulation code (RUST_PLAN 2.1): the pitch and roll are the C++'s float operations in its order (the inline

@@ -3,7 +3,7 @@
 //! ambient sounds), the scene's clocks, fade, letterbox, camera and time-of-day lights (Fn10C036), the terrain pass's
 //! set-up (Fn10E8D1), the effects' rows, the lighting set-ups' rasterizer calls, the scene's start and release, the
 //! render objects' posts, and the raster table's and the fill host's answers that were more than one C++ statement.
-//! Each C++ call or member is a case of EERenderObject.cpp's `EECore9OpA` ([`super::EeGameCpp`]); the C++ functions
+//! Each C++ call or member is a case of EERenderObject.cpp's `EECore9OpA`; the C++ functions
 //! forward here. The arithmetic is ee_gfx's (scene.rs, capture.rs, fill.rs, lighting.rs), called as the C++ called it.
 //!
 //! Only a game with a window runs these (the tour, gates.sh): EE-SIM draws nothing.

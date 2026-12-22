@@ -196,7 +196,7 @@ pub(crate) fn load_sound(file: EeScreensShimText, sample: EeScreensShimULongOut,
 
 /// `EEDeleteCommunications(gCommunications)`.
 pub(crate) fn delete_communications() {
-    crate::gamecpp::h(crate::gamecpp::O::CommDelete, 0, &[]);
+    crate::gamecpp::comm_delete(false);
 }
 
 /// `static_cast<EEServer*>(gCommunications)->ResetXfer()`.
