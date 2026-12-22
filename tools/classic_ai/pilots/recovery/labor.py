@@ -61,25 +61,35 @@ def measure(lines, seat, start, end, check_jobs=False):
                 totals["workers_deleted"] += n
             elif body.startswith("classic_lua labor.trim "):
                 totals["unpaid_trimmed"] += int(game_log.kv(body)["cut"])
+            elif check_jobs and body.startswith("classic_lua labor.reopen "):
+                totals["reopened"] += int(game_log.kv(body)["add"])
             elif check_jobs and body.startswith("classic_lua labor.jobs "):
                 if budget is not None:
                     raise ValueError(f"unpaired job count at {budget[0]}")
                 d = game_log.kv(body)
-                slots = sum(int(d[key]) for key in ("patches", "fields", "hunt", "wood", "spare"))
+                jobs = sum(int(d[key]) for key in ("patches", "fields", "hunt", "wood"))
+                slots = jobs + int(d["spare"])
                 boats, ceiling, land = (int(d[key]) for key in ("boats", "ceiling", "land_target"))
                 target = min(slots + boats, ceiling)
                 if land != max(0, target - boats):
                     raise ValueError(f"incorrect land target at {ms}")
-                budget = ms, target
+                budget = ms, target, jobs, slots
                 goals.append(land)
                 totals["limited"] += slots + boats > ceiling
             elif body.startswith("classic_lua t="):
                 d = game_log.kv(body)
                 totals["targets"] += 1
-                totals["last_target"] = int(d["cit"].split("/")[1])
+                citizens, target = map(int, d["cit"].split("/"))
+                totals["last_target"] = target
                 if check_jobs:
-                    if budget != (ms, totals["last_target"]):
+                    if budget is None or budget[:2] != (ms, target):
                         raise ValueError(f"missing or mismatched worker target at {ms}")
+                    # The numerator in cit is land citizens. Test against
+                    # real jobs and the full reserve before the cap.
+                    _, _, jobs, slots = budget
+                    totals["enough_land"] += citizens >= jobs
+                    totals["full_reserve"] += citizens >= slots
+                    totals["above_target"] += citizens > goals[-1]
                     budget = None
                 wood = int(d["gat"].split("/")[2])
                 goal = int(d["want"].split("/")[1])
@@ -94,7 +104,9 @@ def measure(lines, seat, start, end, check_jobs=False):
         if budget is not None or not goals:
             raise ValueError("incomplete job trace")
         result.update(land_median=median(goals), land_peak=max(goals), land_last=goals[-1],
-                      limited=totals["limited"])
+                      limited=totals["limited"], enough_land=totals["enough_land"],
+                      full_reserve=totals["full_reserve"], above_target=totals["above_target"],
+                      reopened=totals["reopened"])
     return result
 
 
