@@ -1,7 +1,9 @@
 //! Exercise the real action binding and picker retention with a geometric hit seam.
 use crate::commands::game_actions::*;
+use crate::commands::game_actions_host::{MessageRef, SelectHost};
 use crate::sim_world::WorldCell;
-use ee_sim::ids::UnitId;
+use ee_sim::ids::{UnitHandle, UnitId};
+use ee_sim::message_ids::EEMessageID;
 use std::panic::Location;
 
 struct Host {
@@ -15,59 +17,41 @@ impl Host {
         w.units().holders(self.id).unwrap()
     }
 }
-impl GaHost for Host {
-    fn change_view(&mut self, _: ViewCommand, _: &mut ee_sim::World) {
-        unreachable!()
-    }
-    fn camera_zoom(&mut self, _: &mut ee_sim::World) -> f32 {
-        unreachable!()
-    }
-    fn minimap_point(&mut self, _: &mut EeScreensGaFields, _: &mut ee_sim::World) -> (f32, f32) {
-        unreachable!()
+impl SelectHost for Host {
+    fn record(&mut self, _: EEMessageID, _: &[ActionValue]) -> MessageRef {
+        MessageRef::new(1).unwrap()
     }
     fn select_units(
         &mut self,
         _: &mut EeScreensGaFields,
         _: ee_base::math::types::GeRectangle,
         _: i32,
-        _: u8,
+        _: EEMessageID,
         _: &mut ee_sim::World,
-    ) -> usize {
+    ) -> Option<MessageRef> {
         unreachable!()
     }
-    fn record(&mut self, _: u32, _: &[EeScreensGaValue]) -> usize {
-        1
+    fn post(&mut self, _: usize) {}
+    fn mouse(&mut self) -> [f32; 2] {
+        [0.0; 2]
     }
-    fn op(
-        &mut self,
-        op: u32,
-        r: &mut EeScreensGaFields,
-        p: usize,
-        i: &mut [i64; 8],
-        f: &mut [f32; 8],
-        w: &mut ee_sim::World,
-    ) -> i64 {
-        match op {
-            EE_SCREENS_GA_OP_PICK => {
-                let before = self.count(w);
-                super::super::picker::TEST_HIT.set(Some((self.hit, self.preference)));
-                let picked = super::ga(Some(self.owner), op, r, p, i, f, w);
-                super::super::picker::TEST_HIT.set(None);
-                // Assert before release so the unfixed build fails without aborting the test process.
-                assert_eq!(self.count(w), before + 1, "pick must own exactly one temporary holder");
-                picked
-            }
-            EE_SCREENS_GA_OP_UNIT_RELEASE => {
-                crate::gamecpp::unit_dereference(self.owner, p, w);
-                0
-            }
-            EE_SCREENS_GA_OP_UNIT => {
-                assert_eq!(i[0], EE_SCREENS_GA_U_ID);
-                w.units().get(self.id).unwrap().rts.mUnitID as i64
-            }
-            EE_SCREENS_GA_OP_POST | EE_SCREENS_GA_OP_MOUSE => 0,
-            _ => panic!("unexpected action op {op}"),
-        }
+    fn pick(&mut self, at: [f32; 2], prefer_resources: bool, w: &mut ee_sim::World) -> Option<UnitHandle> {
+        let before = self.count(w);
+        super::super::picker::TEST_HIT.set(Some((self.hit, self.preference)));
+        let picked = super::super::picker::pick_default_at(self.owner, at, prefer_resources.into(), true, w);
+        super::super::picker::TEST_HIT.set(None);
+        // Assert before release so the unfixed build fails without aborting the test process.
+        assert_eq!(self.count(w), before + 1, "pick must own exactly one temporary holder");
+        UnitHandle::from_raw(picked)
+    }
+    fn reference(&mut self, _: UnitHandle, _: &mut ee_sim::World) {
+        unreachable!()
+    }
+    fn release(&mut self, unit: UnitHandle, w: &mut ee_sim::World) {
+        crate::gamecpp::unit_dereference(self.owner, unit.raw(), w);
+    }
+    fn unit_id(&mut self, _: UnitHandle, w: &ee_sim::World) -> u32 {
+        w.units().get(self.id).unwrap().rts.mUnitID
     }
 }
 
@@ -151,10 +135,8 @@ fn command_pick_preferences_always_take_one_holder() {
         h.preference = preference;
         h.owner.update(Location::caller(), |w| {
             let before = h.count(w);
-            let mut action = EeScreensGaFields::zeroed(ActionKind::MouseClick);
-            let mut i = [preference as i64, 0, 0, 0, 0, 0, 0, 0];
-            let picked = h.op(EE_SCREENS_GA_OP_PICK, &mut action, 0, &mut i, &mut [0.; 8], w);
-            crate::gamecpp::unit_dereference(h.owner, picked as usize, w);
+            let picked = h.pick([0.0; 2], preference != 0, w).unwrap();
+            h.release(picked, w);
             assert_eq!(h.count(w), before);
         });
     }

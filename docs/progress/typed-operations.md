@@ -95,10 +95,10 @@ Behaviour, where it can differ:
 
 These hosts still dispatch on a number. Take them in this order:
 
-1. `hud/main_game.rs` (`MainGameHost::call`): the events of the main game form. `MainGameActions` is already typed; the rest are reads of the screens' shared view, HUD model calls and messages. `hud_direct::main_game` and the main game's cases in `hud_sends::screens`, `ui_host/ui_direct.rs` and `ui_runtime/ui_objects_ffi.rs` go with it. The view's own numbers (`ui_host/game_view.rs`) also serve the menus and the world trace, so they stay until the menus are typed.
+1. Done on `rust-ops3`: the events of the main game form. See the [fourth round](#fourth-round-the-main-games-events).
 2. `hud/main_form.rs` (`FormHost::op`): the largest one left, about 100 operations with in/out arrays (`EeScreensMainFormIo`). `main_form_calls.rs`, `main_form_ffi.rs`, `main_form_fields::op`, `hud_direct::main_form`, `hud_views::main_form`, `main_form_toolkit` and `mouse_mode` answer it. The mouse modes in `input/` and the chat (`iced_ui/hud_chat.rs`) use the same trait. The command buttons' live host calls it through one private function, `form` in `status_button_ffi.rs`.
 3. `hud_views::ui_message_manager`, `ui_game`, `select_units` and `command_units`. Their callers are in `ui_runtime` and `ui_host`.
-4. `commands/game_actions.rs` (`GaHost::op`) with `game_actions_ffi.rs` and `game_actions_host.rs`. Not started. It answers in the simulation, so check it with a simulator run.
+4. Done on `rust-ops3`: the game's actions. See the [third round](#third-round-the-games-actions).
 
 The other matches in `hud` are the golden tests' own numbered hosts. They stay as long as the golden files do.
 
@@ -122,3 +122,38 @@ In the `ee_game` census, integer dispatch went from 381 to 326 and untyped funct
 - On `f63feef965`: clippy without warnings, the unsafe ratchet passes, and `tools/sim_editor.py` gives the base build's output byte for byte (9,358 lines).
 - On `7d750b1dc3`: all `ee_game` and `ee_sim` tests pass. They were not repeated after the last two small commits.
 - Not run on the branch: game builds, the gates, the oracle and the render comparison. The simulator script does not cover the HUD, so the selection panel, the command buttons and losing the selection need a live look.
+
+## Third round: the game's actions
+
+December 22, on `rust-ops3` from `2e1867c3c2`. `Ga` (`commands/game_actions.rs`) runs the queued and immediate actions: clicks and orders, calamities, the camera, the session, a few editor actions and the edge scroll. It asked its host with a number, eight integer slots and eight float slots. `game_actions_ffi.rs` answered a part and passed the rest to a second numbered layer in `game_actions_host.rs`.
+
+| Now | What |
+| --- | --- |
+| `SelectHost`, `OrderHost`, `CalamityHost`, `ViewHost`, `SessionHost`, `EditorHost` | named methods on typed handles, tiles and points; `GaHost` is all of them |
+| `Click`, `CastAt`, `PointedTile`, `GameSave`, `Volumes`, `ClientState` | arguments and answers that were packed into the slots |
+| `ActionValue` | a member of an action's message: an integer, a float or a point |
+| `Promotion`, `mute`, `write_memory_file`, `migration_player` | the decisions of the deleted layer, as plain functions with tests |
+
+- The second layer is deleted. The message kinds stay numbers on the wire (`EEMessageID`).
+- `golden_game_actions` is unchanged. `game_actions_numbers.rs`, a test module, turns the typed calls back into its numbers.
+- The host never read some slots. The calls no longer have them, and the golden reader drops them (`read_arguments`, each with its reason): the lobby's rejoin and firewall answers, the new client's flag, the "is it the complex unit" flag, what a tile or selection held before the call, and the class of a calamity's world point.
+
+Behaviour is meant to be the same in every case.
+
+## Fourth round: the main game's events
+
+December 22, on `rust-ops3`. `MainGameHost` (`hud/main_game.rs`) has a method for each thing an event reads or does. `MainGameActions` is part of it. `RallyTimer`, `SpeedEntry`, `QuickSave`, `Behavior` and `MainGameMessage` replace the numbers in its arguments.
+
+- The live host (`main_game_ffi.rs`) calls the HUD model, the form's record and the messages directly. The main game's cases in `hud_direct`, `hud_sends::screens`, `ui_direct`, `ui_objects_ffi`, `game_texts` and `texts_calls` are gone, and so is `ui_direct::screens`.
+- The reads of the shared view keep their numbers (`Form::view`), as the menus and the world trace use them too.
+- The event codes stay: controls and hot keys of every screen carry them.
+- `golden_main_game.txt` is unchanged. `main_game/replay.rs` turns the typed calls back into its numbers, also for the camera and lag tests.
+- Two calls did nothing and are gone: the form's own refresh, and the open event hung on the options menu, which runs its open event itself. The golden test skips their lines (`refreshform`, `openevent 28`).
+
+The count of numbered operations (the `grep` under [Counts](#counts)) went from 75 to 71 in `hud` in this round, and from 12 to 11 in `commands` in the third.
+
+### Validation of the third and fourth rounds
+
+- The gate (`rust_build.py gate`) and the unsafe ratchet against `2e1867c3c2` pass on both.
+- Third round, on `5e2c0ed906`: the oracle's seeds 2 and 3 give the same decisions and the same checksums at all 3,086 ticks as a build without this work. How many of these actions an AI game uses was not measured.
+- Not run: the game builds, `gates.sh`, save and load, and any live game. The HUD's hot keys, the behaviour and formation menus, quick save and load, and Escape need a live look.

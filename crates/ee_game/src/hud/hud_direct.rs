@@ -311,31 +311,18 @@ impl BoxCallHead {
 
 // ---------------------------------------------------------------------------------- the main game form's events
 
-/// The main game form's events' ops of the screens' host (`EEScreensMainGameCall`, main_game.rs
-/// `EE_SCREENS_GAME_MG_*`) on the form's record (`EeScreensMainFormFields`) and its controls: `form` the event's
-/// form (the main game form).
-pub(crate) fn main_game(form: usize, op: u32, a: u32, sim_world: &ee_sim::World) -> Option<u32> {
-    use crate::hud::main_game::*;
-    let field = |f: &mut dyn FnMut(&mut crate::hud::main_form_fields::EeScreensMainFormFields) -> u32| {
-        crate::hud::main_form_fields::with_fields(form, f)
-    };
-    match op {
-        EE_SCREENS_GAME_MG_UI_STATE => field(&mut |r| r.mUIState as u32),
-        EE_SCREENS_GAME_MG_CURSOR_LOCK => field(&mut |r| {
-            r.mIsCursorLocked = a != 0;
-            0
-        }),
-        EE_SCREENS_GAME_MG_CURRENT_GROUP => field(&mut |r| {
-            r.mCurrentGroup = a as u32;
-            0
-        }),
-        EE_SCREENS_GAME_MG_DIALOG_SHOWN => {
-            let shown = crate::iced_ui::hud_model::dialog::shown();
-            // SAFETY: the UI thread holds the world over its events
-            Some((shown || ee_sim::world::WorldView::from_world(sim_world).is_some_and(|w| w.in_cinematic())) as u32)
-        }
-        _ => None,
-    }
+// The main game form's record (`main_form_fields`), `form` the event's. Without the record nothing is read or written.
+
+pub(crate) fn ui_state(form: usize) -> i32 {
+    crate::hud::main_form_fields::with_fields(form, |r| r.mUIState).unwrap_or(0)
+}
+
+pub(crate) fn lock_cursor(form: usize, locked: bool) {
+    crate::hud::main_form_fields::with_fields(form, |r| r.mIsCursorLocked = locked);
+}
+
+pub(crate) fn set_current_group(form: usize, group: u32) {
+    crate::hud::main_form_fields::with_fields(form, |r| r.mCurrentGroup = group);
 }
 
 // ------------------------------------------------------------------------------------------------ the cursor

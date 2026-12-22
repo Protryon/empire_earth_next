@@ -182,9 +182,8 @@ fn the_status_box_keeps_its_two_counts() {
 }
 
 #[test]
-fn the_main_game_events_ops_on_the_form_record() {
+fn the_main_game_events_use_the_form_record() {
     use crate::hud::main_form_fields::*;
-    use crate::hud::main_game::*;
     let form = crate::ui_runtime::world_form::register_hud(
         crate::ui_runtime::world_form::FormSpec { form_id: crate::iced_ui::FORM_MAIN_GAME, ..Default::default() },
         crate::sim_world::cell(),
@@ -192,14 +191,18 @@ fn the_main_game_events_ops_on_the_form_record() {
     );
     let key = form.get();
     with_fields(key, |fields| fields.mUIState = 6);
-    assert_eq!(main_game(key, EE_SCREENS_GAME_MG_UI_STATE, 0, &ee_sim::World::new()), Some(6));
-    assert_eq!(main_game(key, EE_SCREENS_GAME_MG_CURSOR_LOCK, 1, &ee_sim::World::new()), Some(0));
-    assert_eq!(main_game(key, EE_SCREENS_GAME_MG_CURRENT_GROUP, 3, &ee_sim::World::new()), Some(0));
+    assert_eq!(ui_state(key), 6);
+    lock_cursor(key, true);
+    set_current_group(key, 3);
     assert_eq!(with_fields(key, |f| (f.mIsCursorLocked, f.mCurrentGroup)), Some((true, 3)));
-    // no form: the C++'s (never asked so); (the dialog test reads the world's views: a live game only)
-    assert_eq!(main_game(0, EE_SCREENS_GAME_MG_UI_STATE, 0, &ee_sim::World::new()), None);
-    assert_eq!(main_game(key, EE_SCREENS_GAME_MG_CLEAR_GHOSTS, 0, &ee_sim::World::new()), None);
+    lock_cursor(key, false);
+    assert_eq!(with_fields(key, |f| f.mIsCursorLocked), Some(false));
+    // no form: nothing is read or written
+    assert_eq!(ui_state(0), 0);
+    lock_cursor(0, true);
+    set_current_group(0, 9);
+    assert_eq!(with_fields(key, |f| (f.mIsCursorLocked, f.mCurrentGroup)), Some((false, 3)));
     crate::ui_runtime::world_form::get(form).unwrap().unregister();
     remove_objects(key);
-    assert_eq!(main_game(key, EE_SCREENS_GAME_MG_UI_STATE, 0, &ee_sim::World::new()), None);
+    assert_eq!(ui_state(key), 0);
 }
