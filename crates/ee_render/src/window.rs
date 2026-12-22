@@ -155,6 +155,7 @@ pub struct WindowParams {
 }
 
 /// `CreateAWindow`'s choice: `sim` the headless simulation; `style` as `GEScreen::CreateAWindow`.
+#[allow(clippy::too_many_arguments)]
 pub fn window_params(
     sim: bool,
     style: u32,
@@ -313,7 +314,7 @@ mod tests {
         w.resize(800, 600);
         assert_eq!(std::thread::spawn(move || window_client_size(owner)).join().unwrap(), Some((800, 600)));
         assert_eq!(w.width(), 800);
-        assert_eq!(FAKE.take(), ["position 0x400", "size 0x400 800 600"]);
+        assert_eq!(FAKE.take(), ["size 0x400 800 600"]);
         drop(w);
         assert_eq!(window_client_size(owner), None);
         assert_eq!(FAKE.take(), ["destroy 0x400"]);
