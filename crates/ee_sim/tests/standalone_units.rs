@@ -965,7 +965,7 @@ fn citizen_build_targets_preserve_slot_order_gaps_repeated_holders_and_shift() {
 #[test]
 fn projectile_launches_rejoin_the_firing_unit_and_validate_the_original_class() {
     use ee_base::math::types::Ge3DPoint;
-    use ee_sim::{unit_ids::EEUnitCategory, units::pm, world::unit_class_fields::PhysicsModelHandle};
+    use ee_sim::{unit_ids::EEUnitCategory, units::pm};
 
     const SHOT: ClassId = ClassId::new(289);
     const LAUNCHER: ClassId = ClassId::new(6);
@@ -975,8 +975,7 @@ fn projectile_launches_rejoin_the_firing_unit_and_validate_the_original_class() 
         shot.fields.mIsComplex = 1;
         shot.fields.mIsProjectile = true;
         shot.fields.mAcceleration = 4.5;
-        shot.links.mPhysicsModel =
-            PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Projectile as i32).cast());
+        shot.links.mPhysicsModel = Some(pm::Kind::Projectile);
         world.unit_classes_mut().insert(SHOT, shot);
         let mut launcher = UnitClass::new();
         launcher.fields.mUnitType = 87;
@@ -1228,7 +1227,6 @@ fn retired_projectile_and_tree_keep_only_activity_and_resource_references() {
         unit_ids::{EEUnitActionID::kActionDead, EEUnitCategory},
         units::{ffi::UnitLookup, pm, script},
         world::game_hooks::WorldStore,
-        world::unit_class_fields::PhysicsModelHandle,
     };
     const TREE: ClassId = ClassId::new(342);
     const SHOT: ClassId = ClassId::new(289);
@@ -1245,8 +1243,7 @@ fn retired_projectile_and_tree_keep_only_activity_and_resource_references() {
                 let mut commands = Box::<script::Script>::default();
                 commands.actions.insert(kActionDead as i32, Box::new(script::Action::new(kActionDead as u32)));
                 class.links.mAIScript = commands.install(w, b"spent projectile");
-                class.links.mPhysicsModel =
-                    PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Projectile as i32).cast());
+                class.links.mPhysicsModel = Some(pm::Kind::Projectile);
             }
             w.unit_classes_mut().insert(id, class);
         }

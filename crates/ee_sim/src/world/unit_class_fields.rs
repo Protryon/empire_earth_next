@@ -207,9 +207,6 @@ pub struct EeCxxButtonObject {
 pub struct EeCxxSoundObject {
     _opaque: [u8; 0],
 }
-pub struct EeCxxPhysicsModel {
-    _opaque: [u8; 0],
-}
 
 macro_rules! define_opaque_handle {
     ($($(#[$meta:meta])* $name:ident => $target:ty;)*) => {
@@ -275,8 +272,6 @@ define_opaque_handle! {
     ButtonHandle => EeCxxButtonObject;
     /// Opaque handle to a `EESoundObject`.
     SoundObjectHandle => EeCxxSoundObject;
-    /// Opaque handle to a `EEPhysicsModel`.
-    PhysicsModelHandle => EeCxxPhysicsModel;
     /// Opaque handle to an `EEUCUpgradeTable` entry (`EeDataUpgradeFields`).
     UpgradeDataHandle => ee_data::tables::EeDataUpgradeFields;
 }
@@ -337,7 +332,7 @@ pub struct EeUnitsUnitClassLinks {
     /// the class it packs/unpacks into (EEMPackUnpack)
     pub mPackedClass: Option<ClassId>,
     /// the class's physics model
-    pub mPhysicsModel: PhysicsModelHandle,
+    pub mPhysicsModel: Option<crate::units::pm::Kind>,
     /// the record's upgrade table (`EEUCUpgradeTable::sTable`'s entry: its Rust record)
     pub mImprovements: UpgradeDataHandle,
     /// the units' default behaviour (EEUnitBehavior::sTable[record->mBehavior])

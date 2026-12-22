@@ -366,11 +366,7 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
         use crate::units::pm;
         self.records.records(
             |world| {
-                let model = world
-                    .unit_classes()
-                    .by_handle(class)
-                    .and_then(|c| crate::units::uc_view::physics_model_kind(c.links.mPhysicsModel.raw()))
-                    .and_then(pm::Kind::from_index);
+                let model = world.unit_classes().by_handle(class).and_then(|c| c.links.mPhysicsModel);
                 let Some((u, c)) = rec::unit_and_class_in(world, unit) else { return };
                 let max = world
                     .upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats))

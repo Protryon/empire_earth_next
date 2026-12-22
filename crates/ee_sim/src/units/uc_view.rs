@@ -1,13 +1,4 @@
-//! Shared physics, effect and air traffic queries.
-
-/// Looks up the physics model kind (`0..12`) for a `PhysicsModelHandle` pointing into `pm::MODELS`.
-#[cfg(not(test))]
-pub(crate) fn physics_model_kind(handle: usize) -> Option<i32> {
-    if handle == 0 {
-        return None;
-    }
-    (0..12).find(|&k| crate::units::pm::ee_units_pm_model(k) as usize == handle)
-}
+//! Shared effect and air traffic queries.
 
 /// Keep the source catalog, not a row lock, across the velocity and detail checks.
 pub(crate) struct ClassEffect {

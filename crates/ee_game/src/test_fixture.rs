@@ -24,11 +24,6 @@ mod sys {
 }
 
 #[inline]
-fn ptr<T>(h: usize) -> *mut T {
-    core::ptr::with_exposed_provenance_mut(h)
-}
-
-#[inline]
 fn cptr<T>(h: usize) -> *const T {
     core::ptr::with_exposed_provenance(h)
 }
@@ -337,9 +332,9 @@ pub(super) fn class_step(
     if class == 0 || unit == 0 {
         return;
     }
-    let model = gc::records::with_class(class, |rec| rec.links.mPhysicsModel, sim_world).raw();
-    if let Some(kind) = ee_sim::units::pm::model_kind_of_raw(model) {
-        sys::ee_units_pm_step0(owner, kind, ptr(unit), sim_world);
+    let kind = gc::records::with_class(class, |rec| rec.links.mPhysicsModel, sim_world);
+    if let Some((kind, unit)) = kind.zip(sim_world.units().id_of_handle(unit as u64)) {
+        sys::ee_units_pm_step0(owner, kind, unit, sim_world);
     }
 }
 
