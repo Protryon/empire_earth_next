@@ -1,7 +1,8 @@
 use super::*;
 use crate::input::bindings::{
-    fetch_shift_key, initialize_mouse_buttons, key, set_mouse_left_handed, shift_key_up, shift_pressed, UiKey,
+    initialize_mouse_buttons, set_mouse_left_handed, shift_key_up, shift_pressed, MouseButton,
 };
+use crate::input::entity::Entity;
 use crate::input::hotkey::{HotKeyEvent, ScanCode};
 
 #[test]
@@ -12,39 +13,31 @@ fn initialize_and_shutdown() {
     let k = keyboard().unwrap();
     let m = mouse().unwrap();
     assert!(shift_key_up());
-    fetch_shift_key();
     initialize_mouse_buttons(true);
-    let left = key(UiKey::LeftMouse);
-    let right = key(UiKey::RightMouse);
+    let left = MouseButton::Left.entity();
+    let right = MouseButton::Right.entity();
     assert!(left.is_some() && right.is_some());
     assert_ne!(left, right);
     set_mouse_left_handed(true);
-    assert_eq!((key(UiKey::LeftMouse), key(UiKey::RightMouse)), (left, right));
+    assert_eq!((MouseButton::Left.entity(), MouseButton::Right.entity()), (left, right));
     set_mouse_left_handed(false);
-    assert_eq!((key(UiKey::LeftMouse), key(UiKey::RightMouse)), (right, left));
+    assert_eq!((MouseButton::Left.entity(), MouseButton::Right.entity()), (right, left));
     set_mouse_left_handed(true);
     initialize_mouse_buttons(false);
-    assert_eq!((key(UiKey::LeftMouse), key(UiKey::RightMouse)), (left, right));
-    let cached = crate::input::bindings::CachedBinding::empty();
-    assert!(!cached.is_bound());
-    assert_eq!(cached.bind_key(ScanCode(0x1e)), Ok(()));
-    assert!(cached.is_bound());
-    assert_eq!(cached.value(), 0);
+    assert_eq!((MouseButton::Left.entity(), MouseButton::Right.entity()), (left, right));
+    let entity = |code| Entity::key(ScanCode(code));
+    let a = entity(0x1e).unwrap().unwrap();
+    assert_eq!(a.value(), 0);
     k.resume_at(0);
     handle_event(DeviceEvent::Key { scan_code: 0x36, down: true });
     handle_event(DeviceEvent::Key { scan_code: 0x1e, down: true });
     k.refresh_at(20);
-    assert!(cached.test(HotKeyEvent::JustPressed));
-    assert_eq!(cached.value(), 1);
-    assert_eq!(cached.normalized_value(), 0x7fff);
-    assert!(cached.test(HotKeyEvent::Pressed));
-    assert_eq!(cached.bind_key(ScanCode(256)), Err(crate::input::InputError::BeyondEnd));
-    assert!(!cached.is_bound());
-    cached.bind_mouse(3);
-    assert!(cached.is_bound());
-    cached.clear();
-    assert!(!cached.is_bound());
-    assert_eq!(UiKey::Shift.value(), 1);
+    assert!(a.test(HotKeyEvent::JustPressed));
+    assert_eq!(a.value(), 1);
+    assert_eq!(a.normalized_value(), 0x7fff);
+    assert!(a.test(HotKeyEvent::Pressed));
+    assert_eq!(entity(256), Err(crate::input::InputError::BeyondEnd));
+    assert!(shift_pressed());
     assert!(!shift_key_up());
     m.resume();
     k.refresh();
@@ -55,17 +48,15 @@ fn initialize_and_shutdown() {
     assert_eq!(k.modifiers(), 0);
     assert!(!k.should_update());
     k.refresh();
-    assert_eq!(UiKey::Shift.value(), 0);
+    assert!(!shift_pressed());
     assert!(!shift_key_up());
-    fetch_shift_key();
-    assert_eq!(key(UiKey::Shift), None);
-    assert_eq!(UiKey::LeftMouse.value(), 0);
-    assert_eq!(UiKey::RightMouse.value(), 0);
+    assert_eq!(MouseButton::Left.value(), 0);
+    assert_eq!(MouseButton::Right.value(), 0);
     shutdown(); // nothing left: only the devices again
     assert_eq!(*RELATIVE_CALLS.lock(), vec![true, false, true, false]);
 }
 
-/// The command panel asks for Shift when a command's hot key fires. No form has bound the key by then.
+/// The command panel asks for Shift when a command's hot key fires. No screen binds the key for it.
 #[test]
 fn shift_is_seen_without_a_binding() {
     let _guard = test_system();

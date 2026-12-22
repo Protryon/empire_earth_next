@@ -6,7 +6,7 @@ use crate::ge::rastobj::{list, RasterizerRecord};
 
 /// The start-up's calls: the platform's fonts, the T&L rasterizer and the engine's lists.
 pub trait GeStart {
-    /// `register_builtin_fonts()`: whether the fonts built into the program registered.
+    /// `builtin_fonts_load()`: whether the fonts built into the program loaded.
     fn fonts_register_builtin(&mut self) -> bool;
     /// The built-in fonts did not register: stops the game.
     fn fonts_missing(&mut self);
@@ -45,11 +45,11 @@ pub fn game_rasterizer(rasterizer: usize) -> Option<&'static RasterizerRecord> {
 #[cfg(not(test))]
 impl GeStart for GameStart<'_> {
     fn fonts_register_builtin(&mut self) -> bool {
-        ee_base::plat_ui::font::register_builtin_fonts()
+        ee_base::plat_ui::font::builtin_fonts_load()
     }
 
     fn fonts_missing(&mut self) {
-        ee_base::error::verify("Graphics Engine.cpp", 0, "register_builtin_fonts() (the fonts built into the program)");
+        ee_base::error::verify("Graphics Engine.cpp", 0, "builtin_fonts_load() (the fonts built into the program)");
     }
 
     fn tnl_rasterizer(&mut self) -> &'static RasterizerRecord {

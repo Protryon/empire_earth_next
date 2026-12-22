@@ -839,7 +839,7 @@ impl PhysicsPlat for Plat {
     }
     fn timer_set_event(&mut self, timer: Option<&Timer>, event: Option<&Arc<Event>>) {
         if let Some(timer) = timer {
-            let _ = timer.set_target(event.cloned().map(ee_base::time::TimerTarget::Event));
+            let _ = timer.set_event(event.cloned());
         }
     }
     fn round_to_nearest(&mut self) {
@@ -1062,7 +1062,7 @@ mod tests {
         let log = std::cell::RefCell::new(Vec::new());
         let mut p =
             FakePlat { log: &log, waits: vec![], receives: vec![], times: vec![], sim: false, abort_clear: false };
-        let timer = Arc::new(Timer::new(std::time::Duration::ZERO, true));
+        let timer = Arc::new(Timer::new());
         construct(
             &mut p,
             &object,

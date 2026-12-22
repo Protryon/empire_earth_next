@@ -123,9 +123,12 @@ the one static left, in `ee_game`; it goes when the session hands its tables to 
 
 `content.rs` and `text.rs` no longer switch `needless_range_loop` off; their index loops are iterators.
 
+The records nothing read are gone: the C++ mirror of the rules, the typed text rows, the buttons' texture cells.
+`ffi.rs` is `civ_text.rs`, the reader of a `.civ` text.
+
 ## ee_base
 
-37 statics with a lock or an atomic before (outside tests), 24 after.
+37 statics with a lock or an atomic before (outside tests), 22 after.
 
 Gone or changed:
 
@@ -140,20 +143,20 @@ Gone or changed:
 | `plat_core/sim.rs` `SIM_SEED_SET`, `SIM_SEED` | EE-SIM's start | start, simulation | one `Option<u32>` |
 | `plat_winit/window.rs` `HAS_DEFERRED_VISIBLE` | the event loop | UI, main | gone: the window's snapshot has the same field |
 | `plat_winit/services.rs` `APP` | start | main | `OnceLock` |
+| `plat_ui/font.rs` `REGISTRY` | start | UI, loader | `LazyLock`: the built-in faces, read at the first use |
+| `ts/held.rs` `STATE` | first use | all | gone with the module: nothing read its counts of held locks |
 
 Staying:
 
 | Static | Written by | Threads | Why |
 |---|---|---|---|
-| `input/system.rs` `SYSTEM`; `input/bindings.rs` `KEYS` | window events, settings | UI, physics | the process has one keyboard, one mouse and one set of keys, read all over the game |
+| `input/system.rs` `SYSTEM`; `input/bindings.rs` `ORIENTATION` | window events, settings | UI, physics | the process has one keyboard and one mouse, whose buttons the settings can swap, read all over the game |
 | `plat_core/config.rs` `STORE` | settings | all | the one `config.yaml`: a second copy would write over the first |
 | `plat_winit` `OWNER`, `INPUT`, `WINDOW`, `NEXT_ID`, `native.rs` `WINDOW`; `message.rs` `HANDLER` | the event loop | main, UI | a process has one event loop, on the main thread; the others reach it only through these |
 | `fs/handle.rs` `FILES`, `IDLE` | file open and close | all | files are named by a number in the game's records |
 | `ts/mod.rs` `SCHEDULER` | thread start and end | all | the register of the process's threads |
 | `util/system.rs` `SHUTDOWN`, `IN_PROGRESS`; `error/mod.rs` `IN_VERIFY` | start, exit, a failed check | all | the process's exit and its abort report |
 | `plat_core/sim.rs` `SIM_MODE`, `SIM_RUN`, `SIM_SEED`, `SIM_PORT_OFFSET`, `DEBUG_HANDLER`; `sim_clock.rs` `ACTIVE`, `CURRENT` | EE-SIM's and the harness's start | all | test switches; the clock is read by every thread, without a lock while no factor is set |
-| `plat_ui/font.rs` `REGISTRY` | start | UI, loader | the fonts by family, filled once |
-| `ts/held.rs` `STATE` | first use | all | whether locks are traced, read once from the environment |
 | `game_file.rs` `COUNTER` | a new temporary file | all | makes the names of one process differ |
 
 The `OnceLock`s (`QUANT_TABLE`, `CATALOG`, `STANDALONE`, `ADDED`, `DRIVER_PATHS`, `ORIGIN`, the font and message
@@ -170,6 +173,17 @@ Beside the statics:
 - **The `unsafe` left** (27 blocks and one `Send`) are calls of the operating system that neither `std` nor a crate in use
   offers, most of them on Windows only. Each has its SAFETY note.
 
-Left, in other lanes' files: `util::fp::set_precision` does nothing on the systems we build for and has about 20
-callers; `fs::effect_file::EffectFile` has integer statuses and out parameters, with its users in about 50 files of
-`ee_render::gfx`.
+- **The shared key bindings are gone.** 27 slots for the old toolkit's controls, which nothing filled since those went.
+  The two mouse buttons and the live Shift key are left. The command panel still asked the empty Shift slot, so Shift
+  with a command's hot key trained one unit, not five; it reads the keyboard now (`shift_is_seen_without_a_binding`).
+- **A `Timer` sets an event, periodically.** Nothing used its callbacks, one-shot timers or elapsed time.
+- **The floating-point precision switch is gone.** Only the x87 has one. `fp::round_to_nearest` stays. The goldens lost
+  those calls: 497 in `ee_net`, 259 in `ee_audio`, 48 in the UI thread's loop.
+- The encryptions of the CD key's codes went; only their own tests used them.
+
+Left:
+
+- `fs::effect_file::EffectFile` has integer statuses and out parameters, with its users in about 50 files of
+  `ee_render::gfx`.
+- `ArchiveFile::create_walk` and `extract_all`, `FileSpec::set_length` and `delete_directory` are used only by the
+  goldens `golden_archive.rs` and `golden_spec.rs`, which compile only on Windows.

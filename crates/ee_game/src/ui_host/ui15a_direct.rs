@@ -10,7 +10,7 @@ use crate::ui_runtime::ui_objects::UiSignal;
 use ee_base::fs::cppobj::archive_find_file;
 use ee_base::fs::spec::TempSpec;
 use ee_base::fs::{FileHandle, FsFile, FsWrite};
-use ee_base::input::bindings::CachedBinding;
+use ee_base::input::entity::Entity;
 use ee_base::input::hotkey::{HotKeyEvent, ScanCode};
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
 use ee_base::ustring::until_nul;
@@ -638,29 +638,27 @@ pub(crate) fn sh_editor_selected(index: u32, sim_world: &ee_sim::World) -> usize
     crate::editor::editor_form_ffi::selected_unit(index, sim_world)
 }
 
-/// The key's binding; a key that is not found reads as released.
-fn sh_key(key: EditorKey) -> CachedBinding {
+/// The key on the keyboard (`None` without a keyboard: it reads as released).
+fn sh_key(key: EditorKey) -> Option<Entity> {
     use ee_base::lle_enums::KeyCode;
     let code = match key {
         EditorKey::TurnLeft => KeyCode::Comma,
         EditorKey::TurnRight => KeyCode::Period,
         EditorKey::Level => KeyCode::Space,
     };
-    let binding = CachedBinding::empty();
-    let _ = binding.bind_key(ScanCode(code as u32));
-    binding
+    Entity::key(ScanCode(code as u32)).ok().flatten()
 }
 
 pub(crate) fn sh_key_just_pressed(key: EditorKey) -> bool {
-    sh_key(key).test(HotKeyEvent::JustPressed)
+    sh_key(key).is_some_and(|key| key.test(HotKeyEvent::JustPressed))
 }
 
 pub(crate) fn sh_key_just_unpressed(key: EditorKey) -> bool {
-    sh_key(key).test(HotKeyEvent::JustUnpressed)
+    sh_key(key).is_some_and(|key| key.test(HotKeyEvent::JustUnpressed))
 }
 
 pub(crate) fn sh_key_down(key: EditorKey) -> bool {
-    sh_key(key).value() > 0
+    sh_key(key).is_some_and(|key| key.value() > 0)
 }
 
 pub(crate) fn sh_screen_line(x: f32, y: f32) {

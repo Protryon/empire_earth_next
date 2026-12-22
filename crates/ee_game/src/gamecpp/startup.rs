@@ -1409,8 +1409,7 @@ pub fn create_game_objects(
         p.mRightHandMouseOrientation
     }));
     cell.cheats.initialize();
-    *cell.game_timer.lock().unwrap() =
-        Some(std::sync::Arc::new(ee_base::time::Timer::new(std::time::Duration::ZERO, true)));
+    *cell.game_timer.lock().unwrap() = Some(std::sync::Arc::new(ee_base::time::Timer::new()));
     register_shutdown(move |_| cell.command(|sim_world| delete_game_objects(cell, sim_world)));
     generators
 }
