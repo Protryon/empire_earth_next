@@ -89,7 +89,7 @@ The [overlay recipes](../tools/classic_ai/pilots/recovery/overlays.txt)
 give the variant, its parent or `-`, and the steps in order.
 `module@revision` reads the committed file. `+` applies the
 patch for this variant and `+name` reuses another variant's patch.
-All 128 reconstructions matched the original script
+All 132 reconstructions matched the original script
 bytes. The tested seat inherits unchanged files from its control.
 The `game` saves use the 16-module template. The added module in
 the incumbent is inert, with no calls in its army or economy code.
@@ -777,7 +777,7 @@ recall_trials() {
                 --candidate "$danger/move-policies/$tag/classic_lua" \
                 --at-ms "${at}000" --until-seconds "$end" || return 1
             case "$tag" in
-                watchzone|watchguard|watchfire|watchrefuge|watchcash|watchready)
+                watchzone|watchguard|watchfire|watchrefuge|watchcash|watchready|watchbarracks)
                     cmp "$out/ticks" "$danger/$src/$seed/resume-${at}000/ticks" || return 1 ;;
             esac
             args+=(--trial "$tag" "$out")
@@ -1202,4 +1202,144 @@ recall_trials "$recipes/priority.txt" "$danger/priority" || exit 1
 cmp docs/classic_priority.csv "$danger/priority/positions.csv"
 python3 -I "$recipes/priority.py" "$danger/priority" > "$danger/priority/orders.csv"
 cmp docs/classic_priority_orders.csv "$danger/priority/orders.csv"
+```
+
+## Checking producer queues
+
+Start from the [playtest reserve trace](#checking-the-playtest-reserve-trace)
+including `live.txt`, its `trace` folder and the 0.293 engine.
+Use the same `recall_trials` function and rebuild the
+[overlay recipes](../tools/classic_ai/pilots/recovery/overlays.txt)
+if the [producer probes](CLASSIC_PRODUCTION.md#counting-the-missed-queues)
+are missing. These scripts use Bash from the repository root.
+
+```bash
+lua tools/classic_ai/queue_tests.lua
+lua tools/classic_ai/home_tests.lua
+lua tools/classic_ai/defense_tests.lua
+python3 -I "$recipes/queue_orders_tests.py"
+recall_trials "$recipes/barracks.txt" "$danger/barracks" || exit 1
+cmp docs/classic_barracks.csv "$danger/barracks/positions.csv"
+python3 -I "$recipes/barracks.py" "$danger/barracks" > "$danger/barracks/orders.csv"
+cmp docs/classic_barracks_orders.csv "$danger/barracks/orders.csv"
+
+qfix="$danger/move-policies/queuefix/classic_lua"
+mkdir -p "$qfix"
+for name in units civ militia explore
+do
+    git show "e895f9c1fa:data/ai/classic_lua/$name.lua" > "$qfix/$name.lua" || exit 1
+done
+awk '$1!="splitreserve" {print $1,$2,$3,$4,$5,"queuefix"}' "$danger/live.txt" > "$danger/queuefix.txt"
+recall_trials "$danger/queuefix.txt" "$danger/queues" || exit 1
+cmp docs/classic_queuefix.csv "$danger/queues/positions.csv"
+while read -r source seed player at rest
+do
+    key="$seed.$player.$at"
+    cmp "$danger/barracks/freshbarracks/$key/ticks" "$danger/queues/queuefix/$key/ticks" || exit 1
+done < "$recipes/barracks.txt"
+```
+
+The [High rematch](CLASSIC_PRODUCTION.md#two-free-barracks-two-orders-one-busy-building)
+tracks the first new Spearman and Maceman in the second seat.
+The extra probe reads the two queues during a short window.
+Run it on a copy of each overlay. Compare the existing game
+events in order after excluding these new lines.
+
+```bash
+cd "$danger/move-policies" || exit 1
+cp -R livecash observeold
+cp -R queuefix observenew
+for tag in observeold observenew
+do
+    sed -i "/^function M.update(view, memory)/r $recipes/recruit.lua" "$tag/classic_lua/units.lua"
+done
+cd - >/dev/null || exit 1
+echo 'farmcheck 1323416794 2 4320 5430 observeold observenew' > "$danger/recruits.txt"
+recall_trials "$danger/recruits.txt" "$danger/recruits" || exit 1
+python3 -I - "$danger" <<'PY'
+from pathlib import Path
+import sys
+sys.path.insert(0, "tools/classic_ai")
+import extension_rows as ext
+root, key = Path(sys.argv[1]), "1323416794.2.4320"
+for base, probe, count in [("trace/livecash", "observeold", 16456), ("queues/queuefix", "observenew", 13986)]:
+    a, b = root / base / key, root / "recruits" / probe / key
+    assert (a / "ticks").read_bytes() == (b / "ticks").read_bytes()
+    original = list(ext.events(a))
+    assert len(original) == count
+    assert original == [s for s in ext.events(b) if " queue.recruits " not in s]
+    seen = set()
+    for line in ext.events(b):
+        if " p2 next next.print classic_lua queue.recruits " not in line:
+            continue
+        t = int(line.split()[1])
+        fields = ext.game_log.kv(line)
+        for unit in filter(None, fields["units"].split("/")):
+            identifier = unit.split(":")[0]
+            if identifier not in seen and t >= 4629257:
+                print(probe, t, fields["id"], unit)
+            seen.add(identifier)
+PY
+```
+
+## Starting the queue tests from Prehistoric
+
+Use the same `runner`, `sim293`, `danger` and `qfix` as above.
+The Low games use the complete set of modules at `d34fc015af`
+on both sides, then apply the four replacements to one seat at
+a time. The High game keeps the original playtest opponent in
+seat one and replaces the whole set for seat two.
+
+```bash
+for tag in livecash queuefix
+do
+    rev=d34fc015af
+    if [[ "$tag" == queuefix ]]; then rev=e895f9c1fa; fi
+    mkdir -p "$danger/whole-$tag"
+    git archive "$rev" data/ai/classic_lua | tar -x -C "$danger/whole-$tag" --strip-components=3
+    python3 -I "$runner/local_duel.py" "$danger/highqueue/$tag/1323416794" \
+        --exe "$sim293" --incumbent "$danger/old" --candidate "$danger/whole-$tag" \
+        --candidate-seat 2 --resources high --opponent-civ "Byzantine Rome" \
+        --local-player-limits --seed 1323416794 --seconds 5430 || exit 1
+done
+cmp "$danger/farmcheck/1323416794/ticks" "$danger/highqueue/livecash/1323416794/ticks"
+python3 -I - "$danger" > "$danger/highqueue/positions.csv" <<'PY'
+import csv
+from pathlib import Path
+import sys
+sys.path.insert(0, "tools/classic_ai")
+import territory_rows as tr, local_bank as lb
+root = Path(sys.argv[1])
+seed = 1323416794
+a, b = [root / "highqueue" / tag / str(seed) for tag in ("livecash", "queuefix")]
+for full, path in [(a, "trace/livecash"), (b, "queues/queuefix")]:
+    assert lb.duel.copper.compare(full, root / path / "1323416794.2.4320") == 1298
+pair = lb.paired_folders(a, b, seed, lb.exchange.prices(), candidate_seat=2)
+rows = [tr.describe(row, folder / "game.log", 2, label, withdrawals=True, metal=True, supply=True, fishing=True)
+        for label, row, folder in zip(("control", "queuefix"), pair, (a, b), strict=True)]
+writer = csv.DictWriter(sys.stdout, fieldnames=rows[0], lineterminator="\n")
+writer.writeheader()
+writer.writerows(rows)
+PY
+cmp docs/classic_queue_high.csv "$danger/highqueue/positions.csv"
+queue_bank() {
+    local dest=$1 end=$2 seed
+    local -a args
+    shift 2
+    for seed in "$@"
+    do
+        args=(--exe "$sim293" --incumbent "$danger/whole-livecash" --seed "$seed" --seconds "$end" --random-civ)
+        python3 -I "$runner/local_duel.py" "$dest/bank/$seed/control" "${args[@]}" || return 1
+        args+=(--candidate "$qfix")
+        python3 -I "$runner/local_duel.py" "$dest/bank/$seed/candidate" "${args[@]}" --candidate-seat 1 || return 1
+        python3 -I "$runner/local_duel.py" "$dest/swap/$seed" "${args[@]}" --candidate-seat 2 || return 1
+    done
+    python3 -I tools/classic_ai/territory_rows.py --withdrawals --metal --supply --fishing \
+        --bank queuefix "$dest/bank" --swap queuefix "$dest/swap" --seeds "$@" > "$dest/positions.csv"
+}
+queue_bank "$danger/qopen" 6600 {500..503} || exit 1
+cmp docs/classic_queue_pilot.csv "$danger/qopen/positions.csv"
+python3 -I "$recipes/queue_orders.py" --bank "$danger/qopen/bank" --swap "$danger/qopen/swap" \
+    --seeds {500..503} > "$danger/qopen/orders.csv"
+cmp docs/classic_queue_pilot_orders.csv "$danger/qopen/orders.csv"
 ```

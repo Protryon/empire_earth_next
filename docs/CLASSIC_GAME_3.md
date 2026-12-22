@@ -215,6 +215,11 @@ large wood stock could not cover a shortage of gold. Even with
 23 citizen orders during that interval, 13 of the 25 samples
 showed no army.
 
+The [production follow-up](CLASSIC_PRODUCTION.md) found an
+additional delay in an AI rematch on this map. Two soldiers
+waited on the same Barracks despite a second one being idle.
+The playtest log does not record both queues at purchase time.
+
 The first interval starts at 4,022,929 ms. Both exclude their
 upper bound. Use the player's original log and run from the
 repository root.

@@ -1,0 +1,24 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -566,6 +566,21 @@
+         end
+         return a.id < b.id
+     end)
++    if view.epoch == 2 and R.class_of(q.class).category == "soldier" then
++        local before, current, live, idle = {}, {}, 0, 0
++        for _, b in ipairs(units) do
++            local now = ai.unit(b.id)
++            local queue = now and now.queue or -1
++            if queue == 0 then live = live + 1 end
++            if b.queue == 0 then idle = idle + 1 end
++            if #before < 8 then
++                before[#before + 1] = tostring(b.id) .. ":" .. tostring(b.queue)
++                current[#current + 1] = tostring(queue)
++            end
++        end
++        print(string.format("classic_lua queue.inspect class=%s ask=%d try=%d size=%d free=%d live=%d before=%s now=%s",
++            q.class, q.n, count, #units, idle, live, table.concat(before, "/"), table.concat(current, "/")))
++    end
+     local made, j = 0, 1
+     for _ = 1, count do
+         local code = ai.train(units[j].id, q.class, 1)

@@ -5,6 +5,8 @@ package.loaded["classic_lua.tune"] = T
 local R = dofile(root .. "resource.lua")
 package.loaded["classic_lua.resource"] = R
 local U = dofile(arg[1] or (root .. "units.lua"))
+package.loaded["classic_lua.units"] = U
+local opening = dofile(root .. "spears.lua")
 
 local view = {time=4629257, epoch=2, population=100, population_cap=500, boats=0}
 local tech = {
@@ -22,7 +24,7 @@ function U.can_afford(_, _, _, n) return n < 44 end
 -- queue does not update any unit record Lua already holds.
 ai = {}
 function ai.units(filter)
-    if filter.type == "barracks" or filter.category == "building" then return roster end
+    if filter.type == "barracks" or filter.type == T.C.dock or filter.category == "building" then return roster end
     return {}
 end
 function ai.unit(id)
@@ -84,4 +86,26 @@ U.request(view, memory, "spear", 1)
 U.request(view, memory, "mace", 1)
 U.update(view, memory)
 assert(U.in_production(view, "mace") and R.unit(1).queue == 2)
+
+-- The economy checks the dock just after the production pass. On
+-- 504 p2 one new boat was in training when the opening checked
+-- whether to fill the rest of a three-boat fleet.
+view.epoch, view.boats = 1, 1
+local boat = T.fishing_boat_class(view.epoch)
+tech[boat] = {epoch=1, id=2000, producers={T.C.dock}}
+start({33554504})
+memory.spears = {}
+U.request(view, memory, boat, 1)
+U.update(view, memory)
+local function coast() return 2 end
+opening.boats(view, memory, coast)
+assert(#accepted == 1 and U.in_production(view, boat))
+assert(not U.is_requested(memory, boat), "already training a boat at this dock")
+
+-- Once it is out, the next pass can request the final boat.
+view.time, view.boats = view.time + 40000, 2
+queues[33554504] = {}
+R.begin_step(view)
+opening.boats(view, memory, coast)
+assert(memory.um.waiting[boat] == 1)
 print("Classic same-step production queue checks passed")

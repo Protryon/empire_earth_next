@@ -63,6 +63,13 @@ minute 150. On 496 the short evacuation route left 94 more
 land workers alive at minute 110, then lost 7:34 earlier.
 Keep the current spending and retreat rules.
 
+The [production queue study](CLASSIC_PRODUCTION.md) checks
+what happens once those purchases are approved. In a rematch
+on the third playtest map, Classic sent a Spearman and a Maceman
+to one Barracks while another stood idle. Reading each updated
+queue let both start immediately. The first Maceman appeared
+31.8 seconds earlier.
+
 [Raids on metal mines](CLASSIC_METAL_RAIDS.md) measure both the
 attacker's income and the defender's deliveries. Several short
 tests favored sending siege against a lone tower. In complete

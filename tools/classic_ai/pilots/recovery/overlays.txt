@@ -128,3 +128,5 @@ cashminute cashpause +
 oneload cashminute +
 watchready - units@6d348ef447 +
 soldierfirst watchready +
+watchbarracks - units@6d348ef447 +
+freshbarracks watchbarracks +
