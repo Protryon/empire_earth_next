@@ -119,8 +119,7 @@ impl PlayerMutation for CitizenHit<'_> {
         if militia {
             let mut enemies = Scan::new(&foe);
             let now = g.game_time_in(world);
-            let id = g.id();
-            if world.reflexes.too_soon(id, true, now, MILITIA_MS) {
+            if LiveNext::for_player(world, me).1.apply(|s| s.reflexes.too_soon(true, now, MILITIA_MS)) {
                 return None;
             }
             let g = &G::for_seat(t, me, world)?;
@@ -513,7 +512,7 @@ pub(crate) fn naval_flight_in(
         return None;
     }
     let (ax, ay) = xy(&attacker);
-    if world.reflexes.too_soon(id, false, time, NAVAL_FLEE_MS) {
+    if LiveNext::for_player(world, me).1.apply(|s| s.reflexes.too_soon(false, time, NAVAL_FLEE_MS)) {
         return None;
     }
     let docks = boat.then(|| {

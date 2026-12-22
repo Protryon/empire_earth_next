@@ -10,6 +10,7 @@
 
 use crate::ai::lua_host::LuaHost;
 use crate::ai::next_save::{EeAiNextEvent, EeAiNextSpot, NextSave, OrderResult, PLAYERS, RESOURCES, RING};
+use crate::ai::reflex_times::ReflexTimes;
 
 /// `kNextThreatRange`: tiles: seen enemy soldiers this near a resource keep gatherers off it
 pub const THREAT_RANGE: i32 = 9;
@@ -141,6 +142,7 @@ pub struct NextState {
     pub forests_x: i32,
     pub forests_y: i32,
     pub forests_time: u32,
+    pub(crate) reflexes: ReflexTimes,
     /// the script's Lua state (`None` until the first step)
     pub lua: Option<LuaHost>,
     pub(crate) capabilities: Option<Capabilities>,
@@ -180,6 +182,7 @@ impl Default for NextState {
             threats_time: -1,
             home: Vec::new(),
             forests: Vec::new(),
+            reflexes: ReflexTimes::default(),
             forests_x: -1,
             forests_y: -1,
             forests_time: 0,
@@ -616,6 +619,7 @@ impl NextState {
             forests_town: [self.forests_x, self.forests_y],
             forests_time: self.forests_time,
             forests: self.forests.clone(),
+            reflexes: [self.reflexes.militia, self.reflexes.naval],
             ..NextSave::default()
         };
         for i in 0..RESOURCES {
@@ -697,6 +701,8 @@ impl NextState {
         [self.forests_x, self.forests_y] = v.forests_town;
         self.forests_time = v.forests_time;
         self.forests = v.forests;
+        let [militia, naval] = v.reflexes;
+        self.reflexes = ReflexTimes { militia, naval };
         self.restore = !v.memory.is_empty();
         self.restore_bytes = v.memory;
     }
@@ -978,6 +984,7 @@ mod tests {
         s.seen.push(Seen { unit: 6, kind: SEEN_SOLDIER, ..Default::default() });
         s.seen.push(Seen { unit: 7, player: 3, x: 20, y: 20, kind: SEEN_BUILDING, ..Default::default() });
         (s.forests, s.forests_x, s.forests_y, s.forests_time) = (vec![2, 1], 30, 40, 5000);
+        assert!(!s.reflexes.too_soon(true, 6000, 4000));
         s.script = b"boom".to_vec();
         s.started = true;
         let b = crate::ai::next_save::encode(&s.to_save(b"mem"));
@@ -986,6 +993,7 @@ mod tests {
         assert_eq!(crate::ai::next_save::encode(&t.to_save(&t.restore_bytes.clone())), b);
         // what the bindings answer until the next scan
         assert!(t.is_home(32) && t.tower_at(21, 21, 0, &mut |_| (3, Some(1))) == 7);
+        assert!(t.reflexes.too_soon(true, 9999, 4000) && !t.reflexes.too_soon(false, 9999, 4000));
         assert_eq!((&t.forests, t.forests_x, t.forests_y, t.forests_time), (&vec![2, 1], 30, 40, 5000));
         assert!(t.restore && t.restore_bytes == b"mem" && t.events == s.events && t.army_x[0] == -1);
         assert_eq!(fnv32(b""), 2166136261);

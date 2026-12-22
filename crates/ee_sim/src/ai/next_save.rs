@@ -12,9 +12,10 @@
 //! - the army: the gather spots and the towers (count, then player, x, y, time, unit each); per player id 0..63:
 //!   citizens seen, army x, y;
 //! - the gather safety's spots and the time of its last scan;
-//! - version 7, written when one of the three has an entry: the last scan's home resources (count, then each id) and
+//! - version 7, written when one of the four has something: the last scan's home resources (count, then each id) and
 //!   enemy buildings in sight (as the spots, all kept), which the bindings read until the next scan, and the forests by
-//!   their distance from the town, as last sorted (the town's x and y, the time, then the count and each id).
+//!   their distance from the town, as last sorted (the town's x and y, the time, then the count and each id), and when the player last raised its militia and last
+//!   fled from ships.
 //!
 //! The decoder keeps the C++ reader's limits: at most 256 events, `max_results` results and 2,048 spots of each list
 //! are kept (the rest are read and dropped).
@@ -94,6 +95,8 @@ pub struct NextSave {
     pub forests_town: [i32; 2],
     pub forests_time: u32,
     pub forests: Vec<u16>,
+    /// When the player last raised its militia, and last fled from ships.
+    pub reflexes: [u32; 2],
 }
 
 impl Default for NextSave {
@@ -127,6 +130,7 @@ impl Default for NextSave {
             forests_town: [-1; 2],
             forests_time: 0,
             forests: Vec::new(),
+            reflexes: [0; 2],
         }
     }
 }
@@ -164,7 +168,8 @@ pub fn encode_army(s: &NextSave, out: &mut Vec<u8>) {
 pub fn encode(s: &NextSave) -> Vec<u8> {
     let mut out = Vec::with_capacity(4096);
     out.extend_from_slice(b"EENS");
-    let scan = !(s.home.is_empty() && s.buildings.is_empty() && s.forests.is_empty());
+    let scan =
+        !(s.home.is_empty() && s.buildings.is_empty() && s.forests.is_empty()) || s.reflexes.iter().any(|&t| t != 0);
     put(&mut out, if scan { VERSION_SCAN } else { VERSION });
     put(&mut out, s.epoch);
     put(&mut out, s.epoch_start as i32);
@@ -215,6 +220,9 @@ pub fn encode(s: &NextSave) -> Vec<u8> {
         }
         for &id in &s.forests {
             put(&mut out, i32::from(id));
+        }
+        for time in s.reflexes {
+            put(&mut out, time as i32);
         }
     }
     out
@@ -350,6 +358,7 @@ pub fn decode(bytes: &[u8], max_results: usize) -> Option<NextSave> {
                 return None;
             }
         }
+        s.reflexes = [g.get() as u32, g.get() as u32];
     }
     if !g.ok || g.at != bytes.len() {
         return None;
@@ -385,17 +394,19 @@ mod tests {
             forests_town: [30, 41],
             forests_time: 61_000,
             forests: vec![7, 0, 65535],
+            reflexes: [61_500, 9],
             ..sample()
         };
         let b = encode(&s);
         assert_eq!(b[4], 7);
-        assert_eq!(b.len(), plain.len() + 4 * (3 + 6 + 2 + 1 + 1 + 3));
+        assert_eq!(b.len(), plain.len() + 4 * (3 + 6 + 2 + 1 + 1 + 3 + 2));
         assert_eq!(decode(&b, 200).as_ref(), Some(&s));
         assert!(decode(&b[..b.len() - 4], 200).is_none());
         for part in [
             NextSave { home: vec![4], ..sample() },
             NextSave { buildings: s.buildings.clone(), ..sample() },
             NextSave { forests: vec![1], ..sample() },
+            NextSave { reflexes: [0, 1], ..sample() },
         ] {
             assert_eq!(decode(&encode(&part), 200), Some(part));
         }
