@@ -1,5 +1,6 @@
 //! Live player town slots and construction staging for saved towns.
 use crate::cp::town::EeTownFields;
+use crate::ids::TownHandle;
 #[cfg(test)]
 use crate::units::save_prim::{FilePrims, Primitive, SaveIo};
 use crate::units::town_save::{SavedTown, TownHost};
@@ -206,7 +207,7 @@ pub(super) fn archive(world: &crate::World) -> (i32, Vec<Vec<SavedTown>>) {
 pub(super) struct TownRepair<'w> {
     world: &'w mut crate::World,
     player: u64,
-    made: Vec<u64>,
+    made: Vec<TownHandle>,
     pub(super) diagnostic: Option<String>,
 }
 
@@ -227,7 +228,7 @@ pub(super) fn stage_native(world: &mut crate::World, owner: u64, towns: &[SavedT
             return Err("invalid native town area");
         }
     }
-    slots_mut(repair.world, owner).append(&mut repair.made);
+    slots_mut(repair.world, owner).extend(repair.made.drain(..).map(TownHandle::raw_u64));
     Ok(())
 }
 
@@ -240,7 +241,7 @@ impl TownHost for TownRepair<'_> {
     }
     fn stage(&mut self, _: u32, saved: &SavedTown) -> bool {
         use crate::astar::objects::PlayerArea;
-        let handle = EeTownFields::allocate(self.world, self.player);
+        let handle = EeTownFields::allocate(self.world, crate::ids::PlayerHandle::from_u64(self.player));
         if !crate::astar::cm_io::read_area_bytes_in(self.world, handle, &saved.area) {
             self.world.towns_mut().remove_town(handle);
             return false;
@@ -261,8 +262,8 @@ impl TownHost for TownRepair<'_> {
     }
     fn commit(&mut self, _: u32) {
         for town in self.made.drain(..) {
-            crate::astar::cm_passes::register_player_area(self.world, town);
-            slots_mut(self.world, self.player).push(town);
+            crate::astar::cm_passes::register_player_area(self.world, town.into());
+            slots_mut(self.world, self.player).push(town.raw_u64());
         }
     }
     fn restore(&mut self, _: u32, index: usize, saved: &SavedTown) {

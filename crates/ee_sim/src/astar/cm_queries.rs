@@ -13,7 +13,7 @@ use crate::astar::continent_grid::TilePoint;
 use crate::astar::hull::EeHullPoint;
 use crate::astar::manager;
 use crate::astar::objects;
-use crate::ids::UnitHandle;
+use crate::ids::{AreaHandle, AreaRef, UnitHandle};
 
 /// A unit's id (-1 for none) and tile (`mTileX`, `mTileY`) read from `w`.
 pub(crate) fn unit_facts_in(w: &crate::World, unit: Option<UnitHandle>) -> (i64, i32, i32) {
@@ -21,7 +21,7 @@ pub(crate) fn unit_facts_in(w: &crate::World, unit: Option<UnitHandle>) -> (i64,
 }
 
 /// Resolve the manager and its forest from the same world as the tile.
-pub fn forest_at_in(world: &crate::World, pt: TilePoint) -> u64 {
+pub fn forest_at_in(world: &crate::World, pt: TilePoint) -> Option<AreaHandle> {
     super::world_view::search_terrain(world).expect("installed continent manager").area_at_in(world, CmArea::Forest, pt)
 }
 
@@ -88,7 +88,13 @@ pub fn in_same_area(world: &crate::World, r: &EeAStarCmRecord, tiles: &[EeHullPo
 }
 
 /// `GetChokePoints(out, id, clear)`: continent `id`'s choke points (every one for 0) appended to `out`.
-pub fn choke_points(world: &crate::World, r: &EeAStarCmRecord, id: u16, clear: bool, out: &mut Vec<u64>) {
+pub fn choke_points(
+    world: &crate::World,
+    r: &EeAStarCmRecord,
+    id: u16,
+    clear: bool,
+    out: &mut Vec<Option<AreaHandle>>,
+) {
     if clear {
         out.clear();
     }
@@ -101,28 +107,23 @@ pub fn choke_points(world: &crate::World, r: &EeAStarCmRecord, id: u16, clear: b
 }
 
 /// `AreConnected(first, second, flags)`.
-pub fn are_connected(world: &crate::World, first: u64, second: u64, flags: i32) -> bool {
+pub fn are_connected(world: &crate::World, first: Option<AreaHandle>, second: Option<AreaHandle>, flags: i32) -> bool {
     let mut q = Query::in_world(world, cap::Kind::Connected);
-    q.area_in(world, first);
-    q.area_in(world, second);
+    q.area_in(world, first.map(Into::into));
+    q.area_in(world, second.map(Into::into));
     q.i(flags as i64);
     let result = cm_query::are_connected(world.areas(), first, second, flags);
     q.i(result as i64);
     result
 }
 
-/// `GetPathSubSectorAt(unit)`: the sub sector at the unit's tile (0 if none).
-pub fn sub_sector_at(world: &crate::World, r: &EeAStarCmRecord, unit: Option<UnitHandle>) -> u64 {
+/// `GetPathSubSectorAt(unit)`: the sub sector at the unit's tile.
+pub fn sub_sector_at(world: &crate::World, r: &EeAStarCmRecord, unit: Option<UnitHandle>) -> Option<AreaHandle> {
     let mut q = Query::new(r, cap::Kind::SubSectorAt);
 
     let (id, x, y) = unit_facts_in(world, unit);
-    let sid = r.sub_sector_id_at_in(world, TilePoint { x, y });
-    let h = if sid == 0 {
-        0
-    } else {
-        r.tables().tables[EeAStarCmTable::PathSubSectors as usize].get(sid as usize).copied().unwrap_or(0)
-    };
-    let sub_id = if h == 0 { -1 } else { world.areas().sub(h).map_or(-1, |s| i64::from(s.id)) };
+    let h = r.sub_sector_at_in(world, TilePoint { x, y });
+    let sub_id = world.areas().sub(h).map_or(-1, |s| i64::from(s.id));
 
     q.i(id);
     q.i(sub_id);
@@ -206,7 +207,7 @@ pub fn remove_forest_tile(world: &mut crate::World, r: &mut EeAStarCmRecord, uni
 const RESOURCE_WOOD: i64 = 3;
 
 /// `RemoveSectorTiles(sector)`: its pending tiles dropped using the owning `areas` table.
-pub fn remove_sector_tiles_in(areas: &objects::AreaTable, r: &mut EeAStarCmRecord, sector: u64) {
+pub fn remove_sector_tiles_in(areas: &objects::AreaTable, r: &mut EeAStarCmRecord, sector: Option<AreaHandle>) {
     if let Some(id) = areas.sector(sector).map(|s| s.id) {
         r.tables_mut().remove_sector_tiles(id);
     }
@@ -214,14 +215,14 @@ pub fn remove_sector_tiles_in(areas: &objects::AreaTable, r: &mut EeAStarCmRecor
 
 impl EeAStarCmRecord {
     /// The area lookups by a tile in `world` (`GetChokePointAt`, `GetForestAt`, `GetHillAt`, `GetPathAreaAt`),
-    /// with their CNTQ records: the area's handle, 0 for none.
-    pub fn area_at_in(&self, world: &crate::World, area: CmArea, pt: TilePoint) -> u64 {
+    /// with their CNTQ records.
+    pub fn area_at_in(&self, world: &crate::World, area: CmArea, pt: TilePoint) -> Option<AreaHandle> {
         self.area_query(world, area, pt).0
     }
 
     /// Return the completed query so a multi-tile pass can release its borrow
     /// before committing the record and continue at the next tile.
-    pub(super) fn area_query(&self, world: &crate::World, area: CmArea, pt: TilePoint) -> (u64, Query) {
+    pub(super) fn area_query(&self, world: &crate::World, area: CmArea, pt: TilePoint) -> (Option<AreaHandle>, Query) {
         let mut q = Query::new(
             self,
             match area {
@@ -238,7 +239,7 @@ impl EeAStarCmRecord {
             CmArea::Hill => cm_query::hill_at_in(world, self, pt),
             CmArea::PathArea => cm_query::path_area_at_in(world, self, pt),
         };
-        q.area_in(world, result);
+        q.area_in(world, result.map(Into::into));
         (result, q)
     }
 
@@ -247,8 +248,8 @@ impl EeAStarCmRecord {
         let mut q = Query::new(self, cap::Kind::ContinentCenter);
         q.i(id as i64);
         let p = match self.table_at(EeAStarCmTable::Continents, id as usize) {
-            0 => EeHullPoint::default(),
-            c => objects::area_ref_in(world.areas(), world.towns(), c).map_or_default(|a| a.area.hull_center),
+            None => EeHullPoint::default(),
+            Some(c) => objects::area_ref_in(world.areas(), world.towns(), c).map_or_default(|a| a.area.hull_center),
         };
         q.tile(p.x as i64, p.y as i64);
         p
@@ -261,7 +262,7 @@ impl EeAStarCmRecord {
         q.i(id as i64);
         q.i(before.len() as i64);
         let c = self.table_at(EeAStarCmTable::Continents, id as usize);
-        if c == 0 {
+        if c.is_none() {
             q.points(&pairs(before));
             return None;
         }
@@ -294,28 +295,28 @@ impl EeAStarCmRecord {
 
     /// The candidate list belongs to the current world. Leave the query
     /// open until the RNG observer has run and the selected identity is read.
-    pub(super) fn random_area_in(&self, world: &crate::World, kind: i32, continent: u16) -> (Vec<u64>, Query) {
+    pub(super) fn random_area_in(&self, world: &crate::World, kind: i32, continent: u16) -> (Vec<AreaRef>, Query) {
         let mut q = Query::new(self, cap::Kind::RandomArea);
         q.i(kind as i64);
         q.i(continent as i64);
         (cm_query::matching_areas_in(world, self, kind, continent), q)
     }
 
-    pub(super) fn random_continent_in(&self, world: &crate::World, kind: i32) -> (Vec<u64>, Query) {
+    pub(super) fn random_continent_in(&self, world: &crate::World, kind: i32) -> (Vec<AreaHandle>, Query) {
         let mut q = Query::new(self, cap::Kind::RandomContinent);
         q.i(kind as i64);
         (cm_query::matching_continents_in(world, self, kind as u8), q)
     }
 
     /// `AddArea(area)`: the serial table gets the area under its serial.
-    pub fn add_area_handle_in(&mut self, world: &crate::World, area: u64) {
+    pub fn add_area_handle_in(&mut self, world: &crate::World, area: AreaRef) {
         if let Some(serial) = objects::area_ref_in(world.areas(), world.towns(), area).map(|a| a.area.serial) {
             self.tables_mut().add_area(serial, area);
         }
     }
 
     /// `RemoveArea(area)`: its serial leaves the table; whether it was there.
-    pub fn remove_object_area_in(&mut self, world: &crate::World, area: u64) -> bool {
+    pub fn remove_object_area_in(&mut self, world: &crate::World, area: AreaRef) -> bool {
         objects::area_ref_in(world.areas(), world.towns(), area)
             .is_some_and(|a| self.tables_mut().remove_area(a.area.serial))
     }
@@ -340,7 +341,7 @@ mod tests {
             let handle = objects::publish_in(world, objects::AreaPayload::Continent(land));
             {
                 let manager = crate::astar::world_view::install_manager(world);
-                manager.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![0, handle];
+                manager.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![None, Some(handle)];
                 manager.tables_mut().add_area(1, handle);
             }
             handle

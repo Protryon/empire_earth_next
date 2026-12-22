@@ -31,9 +31,7 @@ pub(crate) fn is_priest(c: &mut impl Cpp, index: u32, world: &World) -> bool {
 }
 
 pub(crate) fn chat_string(c: &mut impl Cpp, string: i64) {
-    c.sbt_string_clear();
-    c.sbt_string_load(string);
-    c.sbt_chat_add_string();
+    c.sbt_chat_add_string(string);
 }
 
 /// The main panel refills its unit, its flag set or cleared.

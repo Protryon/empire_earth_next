@@ -62,8 +62,6 @@ pub fn event_for_control(id: u32) -> u32 {
 }
 
 pub const EE_SCREENS_TEXT_CE_QUESTION: u32 = 0x30a; // put (CE_ASK_*) the question on the event's form
-pub const EE_SCREENS_TEXT_CE_TRANSLATE: u32 = 0x30d; // put: EETranslateString, kept
-pub const EE_SCREENS_TEXT_CE_TRANSLATED: u32 = 0x30e; // the kept translation
 
 /// [`ControlOp::IsKind`]'s classes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

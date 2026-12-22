@@ -2920,14 +2920,13 @@ mod work_site_tests {
 
     #[test]
     fn installed_exploration_draws_twice() {
-        use std::sync::Arc;
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         let (key, handle) = world.units_mut().insert(unit, false);
         world.restore_gameplay_seed(27);
         world.observe_draws(move |_, world| assert!(world.units().get(key).is_some()));
-        let store = Arc::new(crate::world::game_hooks::WorldStore::new(world));
+        let store = std::rc::Rc::new(crate::world::game_hooks::WorldStore::new(world));
         let table = EeUnitsGoalHost::default();
         let mut host = OpHost::with_owner(&table, store.as_ref());
         assert_eq!(

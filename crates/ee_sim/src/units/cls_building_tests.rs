@@ -132,7 +132,7 @@ fn installed_buildings_face_their_planet_center_in_space() {
     cm.width = 8;
     cm.height = 8;
     cm.continent_ids = Some(vec![1; 64].into());
-    cm.tables_mut().tables[Table::Continents as usize] = vec![0, planet];
+    cm.tables_mut().tables[Table::Continents as usize] = vec![None, Some(planet)];
     crate::astar::pm::install_standalone(&mut w, cm);
     assert_eq!(facing_quarter(&w, 4, 4), 2);
     w.set_standalone_rate(2, 1.);

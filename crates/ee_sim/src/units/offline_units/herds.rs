@@ -8,7 +8,7 @@ use crate::{
         world_view::{search_terrain, search_terrain_mut},
     },
     cp::herd::{EeHerdFields, NO_UNIT},
-    ids::{HerdHandle, StatsHandle},
+    ids::{AreaRef, HerdHandle, StatsHandle},
     units::player_lists::PlayerList,
 };
 use ee_base::fs::{self, Error::Failed};
@@ -184,12 +184,15 @@ impl Herds {
                 }
                 let area = cm_io::area_bytes(world, handle);
                 let serial = cm_io::herd_serial(&area).ok_or("invalid herd territory")?;
-                if serial != 0 && terrain.is_none_or(|t| t.tables().area(serial) != handle) {
+                if serial != 0
+                    && terrain
+                        .is_none_or(|t| t.tables().area(serial) != HerdHandle::from_u64(handle).map(AreaRef::Herd))
+                {
                     return Err("unregistered herd territory");
                 }
                 f.mPlayer = 0;
                 f.mAnimal = 0;
-                let graze_bound = terrain.is_some_and(|t| t.tables().area(f.mGrazeAreaID) != 0);
+                let graze_bound = terrain.is_some_and(|t| t.tables().area(f.mGrazeAreaID).is_some());
                 groups.push(Group { owner, animal: animal(data), serial, graze_bound, area, fields: f });
             }
         }
@@ -202,7 +205,7 @@ impl Herds {
             return Err("inconsistent herd links");
         }
         if terrain.is_some_and(|t| {
-            t.tables().areas.iter().filter(|e| seen.contains(&e.area)).count()
+            t.tables().areas.iter().filter(|e| seen.contains(&e.area.raw_u64())).count()
                 != groups.iter().filter(|g| g.serial != 0).count()
         }) {
             return Err("duplicate herd serial");
@@ -270,7 +273,8 @@ impl Herds {
             // A missing graze area falls back to the unit's tile, which
             // changes both the next goal and the random draws it consumes.
             let graze = group.fields.mGrazeAreaID;
-            let bound = serials.contains(&graze) || search_terrain(world).is_some_and(|t| t.tables().area(graze) != 0);
+            let bound =
+                serials.contains(&graze) || search_terrain(world).is_some_and(|t| t.tables().area(graze).is_some());
             if bound != group.graze_bound {
                 return Err("herd graze area mismatch");
             }
@@ -309,20 +313,20 @@ impl Herds {
                 }
                 *world.areas_mut().herd_fields_mut(handle).unwrap() = fields;
                 world.player_mut(owner).unwrap().lists.get_or_insert_with(Default::default)[PlayerList::Herds]
-                    .push(handle);
+                    .push(handle.raw_u64());
                 for id in group.targets() {
                     world.units_mut().add_holder(ids.resolve(id).unwrap()).unwrap();
                 }
-                handle
+                Some(handle)
             } else {
                 let slot = &mut index[owner.index()];
                 let h = handles(world, owner)[*slot];
                 *slot += 1;
-                h
+                HerdHandle::from_u64(h)
             };
             for &raw in &group.fields.mLists.units {
                 let key = ids.resolve(SavedUnitId::new(raw)).unwrap();
-                world.units_mut().get_mut(key).unwrap().complex.mHerd = HerdHandle::from_u64(handle);
+                world.units_mut().get_mut(key).unwrap().complex.mHerd = handle;
             }
         }
         world.area_ids.herd = self.counter;

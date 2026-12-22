@@ -267,7 +267,7 @@ fn borrowed_archive_skips_empty_slots_and_stages_areas_before_registration() {
     record.town.mTownID = 42;
     record.town.mContinent = 7;
     record.town.mNumWonders = 3;
-    world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Towns].extend([0, town]);
+    world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Towns].extend([0, town.raw_u64()]);
     header.rts.mNumPlayers = 2;
     header.rts.mPlayers[1] = player as usize;
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
@@ -307,7 +307,7 @@ fn borrowed_archive_skips_empty_slots_and_stages_areas_before_registration() {
     assert_eq!(list.len(), 1);
     let restored = list[0];
     let record = world.towns().get(restored).unwrap();
-    assert_eq!(manager.tables().area(record.area.area.serial), restored);
+    assert_eq!(manager.tables().area(record.area.area.serial).map(crate::ids::AreaRef::raw_u64), Some(restored));
     assert_eq!((record.town.mTownID, record.town.mContinent, record.town.mNumWonders), (42, 7, 3));
     world.towns_mut().get_mut(restored).unwrap().town.mTownID = 11;
     assert_eq!(repair_in(&mut world, player, true), (true, None));

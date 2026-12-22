@@ -54,21 +54,21 @@ fn the_campaign_archive_and_header() {
     );
     // the start: the media into the intro's manager, the file handed to it
     let mut f = Fake::default();
-    f.answer("header_new", &[5]).text("scenario_prefix", b"P_").text("scenario_extension", b".scn");
+    f.text("scenario_prefix", b"P_").text("scenario_extension", b".scn");
     f.out("data_find_file", 31);
     assert_eq!(put(&mut f, FORM, EE_SCREENS_TEXT_CS_START, 0, b"one", sim_world, crate::sim_world::cell()), Some(2));
     assert_eq!(
         f.calls(),
         "header_new()\nscenario_prefix(out)\nscenario_extension(out)\ndata_find_file(\"Scenarios\\\\P_one.scn\", out)\n\
-         header_load(5, FileHandle(31))\ncampaign_update_checksum()\nintro_media_from_header(5)\nintro_prefix_media()\n\
-         intro_set_file(FileHandle(31))\nintro_set_flag(Campaign, true)\nheader_delete(5)"
+         header_load(header, FileHandle(31))\ncampaign_update_checksum()\nintro_media_from_header(header)\nintro_prefix_media()\n\
+         intro_set_file(FileHandle(31))\nintro_set_flag(Campaign, true)"
     );
     // a header that does not load: 1 for Start, 0 for the header's question
     for (which, r) in [(EE_SCREENS_TEXT_CS_START, 1), (EE_SCREENS_TEXT_CS_SCENARIO_HEADER, 0)] {
         let mut f = Fake::default();
         f.out("data_find_file", 31).answer("header_load", &[3]);
         assert_eq!(put(&mut f, FORM, which, 0, b"one", sim_world, crate::sim_world::cell()), Some(r));
-        assert!(f.calls().ends_with("header_load(0, FileHandle(31))\nspec_delete(FileHandle(31))\nheader_delete(0)"));
+        assert!(f.calls().ends_with("header_load(header, FileHandle(31))\nspec_delete(FileHandle(31))"));
     }
     let mut f = Fake::default();
     f.out("data_find_file", 31);
@@ -76,7 +76,7 @@ fn the_campaign_archive_and_header() {
         put(&mut f, FORM, EE_SCREENS_TEXT_CS_SCENARIO_HEADER, 0, b"one", sim_world, crate::sim_world::cell()),
         Some(1)
     );
-    assert!(f.calls().ends_with("spec_delete(FileHandle(31))\nheader_delete(0)"));
+    assert!(f.calls().ends_with("spec_delete(FileHandle(31))"));
 }
 
 #[test]
@@ -165,7 +165,7 @@ fn the_loads() {
 fn the_scenario_intro() {
     let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
-    f.answer("header_new", &[5]).out("open_save_game_file", 9);
+    f.out("open_save_game_file", 9);
     assert_eq!(
         put(
             &mut f,
@@ -180,9 +180,9 @@ fn the_scenario_intro() {
     );
     assert_eq!(
         f.calls(),
-        "header_new()\nopen_save_game_file(\"s.scn\", \"Scenarios\\\\\", out)\nheader_set_major(5)\nheader_set_minor(5)\n\
-         header_load(5, FileHandle(9))\nintro_media_from_header(5)\nintro_set_file(FileHandle(9))\nintro_set_flag(Campaign, false)\n\
-         load_scenario_name_from_spec(FileHandle(9))\nheader_delete(5)"
+        "header_new()\nopen_save_game_file(\"s.scn\", \"Scenarios\\\\\", out)\nheader_set_versions(header)\n\
+         header_load(header, FileHandle(9))\nintro_media_from_header(header)\nintro_set_file(FileHandle(9))\nintro_set_flag(Campaign, false)\n\
+         load_scenario_name_from_spec(FileHandle(9))"
     );
     let mut f = Fake::default();
     f.answer("open_save_game_file", &[1]);
@@ -254,9 +254,7 @@ fn the_rest() {
         put(&mut f, FORM, EE_SCREENS_TEXT_LE_OPEN_HEADER, 4, b"a\0b", sim_world, crate::sim_world::cell()),
         Some(3)
     );
-    assert!(f
-        .calls()
-        .starts_with("lobby_header_delete()\nlobby_header_new()\nlobby_file_clear()\nll_open_lobby(\"a\", \"b\")"));
+    assert!(f.calls().starts_with("header_new()\nll_open(\"a\", \"b\")"));
     let mut f = Fake::default();
     put(&mut f, FORM, EE_SCREENS_TEXT_SERVER, 0, b"Me", sim_world, crate::sim_world::cell());
     assert_eq!(f.log[4], "send_connection_request(\"Me\")");

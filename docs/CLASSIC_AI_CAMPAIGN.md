@@ -1,5 +1,16 @@
 # Classic AI campaign
 
+## Hospitals between raids
+
+Classic sends a [wounded home guard](CLASSIC_GUARD_CARE.md)
+to a nearby hospital when the town is quiet. A guard on a visit
+can still answer a defense call. In five matched encounters the
+first patients had a combined 607 HP two minutes later against
+250 without the visit. Across two sets of 16 games Classic lost
+132 fewer soldiers and 22 fewer boats, with two more land
+citizens lost. One map got substantially worse. The tests cover
+using a hospital the AI already built.
+
 ## Settlement construction
 
 Classic now [checks the full foundation](CLASSIC_FOUNDATIONS.md)
