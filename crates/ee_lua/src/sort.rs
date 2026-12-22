@@ -1,33 +1,33 @@
 //! `table.sort` uses Lua 5.5.1's quicksort (`ltablib.c`) with a fixed pivot choice
-//! and bytewise default string ordering, consistent with `ai.keys`.
+//! and bytewise default string ordering, consistent with the computer players' `ai.keys`.
 //!
 //! Lua's own picks a new "random" pivot seed (`luaL_makeseed`: the time and addresses) after an unbalanced
 //! partition of more than 100 elements, which changes the order of elements that compare equal from run to run and
 //! from peer to peer. The vendored Lua (mlua-sys, lua-src) is compiled unmodified, so the host installs this in the
-//! place of the library's function (`lua_host::setup`). `~0` is the constant ltablib.c itself suggests.
+//! place of the library's function (ee_sim's `lua_host::setup`, ee_mods' `script`). `~0` is the constant ltablib.c itself suggests.
 //!
 //! As every function Lua calls here: an error raised by the comparison or a metamethod crosses these frames by
 //! longjmp, so they hold no value with a destructor.
 #![allow(non_snake_case)]
 
-use super::lua_api::*;
+use crate::*;
 
 type Idx = u32;
 const RANDOMIZE_PIVOT: u32 = !0;
 /// arrays larger than this may use "randomized" pivots
 const RANLIMIT: Idx = 100;
 
-fn geti(l: LuaCtx<'_>, i: Idx) {
+fn geti(l: Context<'_>, i: Idx) {
     l.geti(1, i as i64);
 }
 
-fn set2(l: LuaCtx<'_>, i: Idx, j: Idx) {
+fn set2(l: Context<'_>, i: Idx, j: Idx) {
     l.seti(1, i as i64);
     l.seti(1, j as i64);
 }
 
 /// Whether the value at `a` is less than the one at `b` in the sort's order.
-fn sort_comp(l: LuaCtx<'_>, a: i32, b: i32) -> bool {
+fn sort_comp(l: Context<'_>, a: i32, b: i32) -> bool {
     if l.is_nil(2) {
         // Lua compares strings with strcoll. The UI's locale can put "x_" before "x1",
         // changing the order of class lookups and their GetCost records across peers.
@@ -49,7 +49,7 @@ fn sort_comp(l: LuaCtx<'_>, a: i32, b: i32) -> bool {
 
 /// The pivot P is at the top of the stack; a[lo] <= P == a[up-1] <= a[up] -> i with a[lo..i-1] <= a[i] == P <=
 /// a[i+1..up].
-fn partition(l: LuaCtx<'_>, lo: Idx, up: Idx) -> Idx {
+fn partition(l: Context<'_>, lo: Idx, up: Idx) -> Idx {
     let mut i = lo;
     let mut j = up - 1;
     loop {
@@ -89,7 +89,7 @@ fn choose_pivot(lo: Idx, up: Idx, rnd: u32) -> Idx {
     (rnd ^ lo ^ up) % (r4 * 2) + (lo + r4)
 }
 
-fn auxsort(l: LuaCtx<'_>, mut lo: Idx, mut up: Idx, mut rnd: u32) {
+fn auxsort(l: Context<'_>, mut lo: Idx, mut up: Idx, mut rnd: u32) {
     while lo < up {
         geti(l, lo);
         geti(l, up);
@@ -141,7 +141,7 @@ fn auxsort(l: LuaCtx<'_>, mut lo: Idx, mut up: Idx, mut rnd: u32) {
 }
 
 /// ltablib.c's `checktab(L, 1, TAB_RW | TAB_L)`.
-fn check_tab(l: LuaCtx<'_>) {
+fn check_tab(l: Context<'_>) {
     if l.is_table(1) {
         return;
     }
@@ -163,7 +163,7 @@ fn check_tab(l: LuaCtx<'_>) {
 }
 
 /// `table.sort(t [, less])`.
-pub(crate) fn table_sort(ctx: LuaCtx<'_>) -> i32 {
+pub fn table_sort(ctx: Context<'_>) -> i32 {
     check_tab(ctx);
     let n = ctx.len_aux(1);
     if n > 1 {
@@ -186,7 +186,7 @@ mod tests {
     struct TestTableSort;
     impl Callback for TestTableSort {
         fn invoke(l: Context<'_>) -> i32 {
-            table_sort(LuaCtx::new(l))
+            table_sort(l)
         }
     }
 
