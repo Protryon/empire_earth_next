@@ -166,7 +166,10 @@ fn attack_checks_the_whole_chain_even_when_the_goal_points_to_the_last_piece() {
     let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8, false, 0);
     world.goals_mut().set_kind_state(
         goal,
-        GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal { target, ..Default::default() }),
+        GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
+            target: crate::ids::UnitHandle::from_u64(target),
+            ..Default::default()
+        }),
     );
     let mut shot = Box::new(Unit::new(true));
     shot.complex.mGoalState = Some(goal);

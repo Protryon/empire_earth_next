@@ -29,8 +29,8 @@ impl crate::units::player::PlayerMutation for GiveTribute {
             }
             let resource = RESOURCE_FOOD as i32 + k as i32;
             let transfer = crate::units::player_stats::Tribute { resource, amount };
-            crate::units::player_kind::take_resource_in(world, self.from.0.raw_u64(), resource, amount);
-            transfer.transfer_in(world, self.from.0.raw_u64(), self.to.raw_u64());
+            crate::units::player_kind::take_resource_in(world, self.from.0, resource, amount);
+            transfer.transfer_in(world, Some(self.from.0), Some(self.to));
             if let Some(receiver) = self.receiver {
                 crate::ai::next_game::record_tribute(world, receiver, self.sender, amount);
             }
@@ -112,7 +112,7 @@ pub(in crate::ai) fn enemy_near_all(world: &mut crate::World, g: &CommandSeat<'_
     let units = units_table.collect(left, top, right, bottom);
     units
         .into_iter()
-        .filter_map(|handle| UnitView::from_world_handle(world, handle as u64))
+        .filter_map(|handle| UnitView::from_world_handle(world, handle))
         .filter(|v| {
             let theirs = v.player_in(world).is_none_or(|q| q.handle() != g.me_handle.0.raw_u64());
             let attack = v.stats().map_or(0.0, |s| s.upgrade().fields.mAttack);

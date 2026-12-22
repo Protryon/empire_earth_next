@@ -157,3 +157,7 @@ The first counts, on `d4fec742cd`: 143, 59, 25, 46 for all of ee_game, and 37, 2
 3. `rts/graphics.rs` `RECORDS`, after rust-ops2's change to the graphics thread is in. The mouse's two and `TILE_SIZE` are done.
 4. The UI-only ones: `ui_host/scratch`, `ui15a_direct.rs`, the scroll velocity.
 5. In `gamecpp`, once it is free: the record locks, the actions' table.
+
+Taken back on 2026-12-22: 86db3c6c2a (the lobby form's state without a lock). EE-SIM's driver clicks the lobby from its
+own thread, which found the state empty there, so no headless game could start. It can come again once the driver's
+clicks run on the UI thread.

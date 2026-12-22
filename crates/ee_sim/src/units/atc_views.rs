@@ -225,7 +225,7 @@ mod tests {
     fn every_traffic_type_gets_its_own_live_controller() {
         let mut world = crate::World::new();
         let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
-        initialize_player(&mut world, player);
+        initialize_player(&mut world, player.raw_u64());
         let controls = world.player_by_handle(player).unwrap().objects.mAirTraffic;
         for (index, id) in controls.iter().enumerate() {
             assert!(!controls[..index].contains(id));
@@ -255,12 +255,12 @@ mod tests {
         });
         (&Fixture as &dyn GameWorld).update(|world| add_airport_in(world, p, airport));
         assert_eq!(holders(), Some(2));
-        let mut traffic = RetireTraffic::new(player);
+        let mut traffic = RetireTraffic::new(player.raw_u64());
         while let Some(airport) = crate::world::game_hooks::with_world_mut(|world| traffic.advance(world)) {
             (&Fixture as &dyn GameWorld).update(|sim_world| airport.release(&Fixture, sim_world));
         }
         crate::world::game_hooks::with_world_mut(|world| {
-            let owner = world.take_player_by_addr(player as usize).unwrap();
+            let owner = world.take_player_by_addr(player.raw()).unwrap();
             assert_eq!(owner.objects.mAirTraffic[0], None);
         });
         assert_eq!(with_atc(p, |a| a.slot_count()), None);

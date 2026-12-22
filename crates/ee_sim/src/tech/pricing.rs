@@ -266,7 +266,7 @@ mod tests {
         player.fields.mJITManufacturing = true;
         let mut header = crate::world::view_tests::FakeWorld::default();
         header.rts.mNumPlayers = 2;
-        header.rts.mPlayers[1] = world.name_player(&mut player) as usize;
+        header.rts.mPlayers[1] = world.name_player(&mut player).raw();
         world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
         world.population_rules = Some(crate::units::player_econ::PopulationRules {
             deathmatch: true,

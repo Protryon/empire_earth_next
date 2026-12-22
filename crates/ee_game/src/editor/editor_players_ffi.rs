@@ -6,6 +6,7 @@ use crate::editor::editor_tech as records;
 use crate::editor::editor_world::{traced, EditorWorld};
 use crate::gamecpp::global_objects::{with_world_fields_mut, with_world_options, world_fields, world_rts};
 use crate::gamecpp::records::player_at;
+use ee_sim::ids::PlayerHandle;
 use ee_sim::records::EeWorldFields;
 use ee_sim::world::view::ArenaView;
 
@@ -235,7 +236,9 @@ impl PlayersHost for Host {
             let handle = player_at(&world.shared, player as usize) as u64;
             let owner = crate::editor::editor_form_ffi::editor_owner(0)
                 .or_else(|| crate::ui_runtime::ui_objects::ui().map(|ui| ui.owner));
-            let refs = owner.filter(|_| handle != 0).and_then(|o| ee_sim::units::player::refs_of(o, handle));
+            let refs = owner
+                .filter(|_| handle != 0)
+                .and_then(|o| ee_sim::units::player::refs_of(o, PlayerHandle::from_u64(handle)));
             if let Some(refs) = refs {
                 ee_sim::units::player_diplomacy::set_shared_los(&refs, shared, world);
             }

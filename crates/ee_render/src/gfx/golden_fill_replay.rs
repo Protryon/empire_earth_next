@@ -403,7 +403,7 @@ fn build(g: &Golden, f: &KFrame) -> World {
         p.saved.mEnemies[..4].copy_from_slice(&k.enemies);
         let h = w.sim_world.name_player(&mut p);
         w.sim_world.set_player(ee_sim::ids::PlayerId::new(i as u8).unwrap(), p);
-        w.players.push(h);
+        w.players.push(h.raw_u64());
     }
     let mut map = Box::new(ee_sim::world::Map::new(1.0));
     map.rts.mSize = 64;

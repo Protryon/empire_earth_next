@@ -752,13 +752,16 @@ impl<'t> UnitView<'t> {
     pub fn complex_unit_id(&self) -> Option<crate::ids::UnitId> {
         self.unit_fields().mComplexUnit
     }
-    /// `mComplexUnit`'s handle resolved against `world` without re-entering the global world lock (0: none).
-    pub fn complex_unit_handle_in(&self, world: &crate::World) -> u64 {
-        match self.unit_fields().mComplexUnit {
-            None => 0,
-            Some(id) if self.unit_id == id => self.object.raw_u64(),
-            Some(id) => world.units().handle_of(id).unwrap_or(0),
+    /// `mComplexUnit`'s handle resolved against `world` without re-entering the global world lock.
+    pub fn complex_key_in(&self, world: &crate::World) -> Option<crate::ids::UnitHandle> {
+        match self.unit_fields().mComplexUnit? {
+            id if self.unit_id == id => Some(self.object),
+            id => world.units().key_of(id),
         }
+    }
+    /// [`Self::complex_key_in`] as an integer (0: none), for the callers that still pass one.
+    pub fn complex_unit_handle_in(&self, world: &crate::World) -> u64 {
+        crate::ids::UnitHandle::opt_u64(self.complex_key_in(world))
     }
     /// `mComplexUnit`'s handle (0: none; the unit itself for every complex unit on the map)
     pub fn complex_unit_handle(&self) -> u64 {

@@ -13,7 +13,7 @@
 
 use crate::lobby::setup::{Choice, Command, Flag};
 use crate::lobby::setup_model::Fire;
-use std::cell::RefCell;
+use std::sync::Mutex;
 
 use crate::lobby::options::{
     self, EeScreensLobbyOptionState, EeScreensLobbyOptionsView, EeScreensLobbyStartSlot,
@@ -785,7 +785,7 @@ fn context_view<H: LobbyHost + ?Sized>(
 /// 6 the engine, 8 all).
 pub fn show_player<H: LobbyHost + ?Sized>(
     h: &mut H,
-    s: &RefCell<LobbyForm>,
+    s: &Mutex<LobbyForm>,
     p: &LobbyPlayer,
     host: &LobbyPlayer,
     flags: u32,
@@ -817,7 +817,7 @@ pub fn show_player<H: LobbyHost + ?Sized>(
         if h.call(F, LobbyCall::HasTrigger { control: slot.wrapping_add(LE_COLOUR), trigger: Fire::RightUp }, sim_world)
             != 0
         {
-            if let Some(c) = s.borrow_mut().colours.get_mut(slot as usize) {
+            if let Some(c) = s.lock().unwrap().colours.get_mut(slot as usize) {
                 *c = p.r.color;
             }
         }
@@ -848,7 +848,7 @@ pub fn show_player<H: LobbyHost + ?Sized>(
 /// label's text, which controls are editable.
 fn show_row<H: LobbyHost + ?Sized>(
     h: &mut H,
-    s: &RefCell<LobbyForm>,
+    s: &Mutex<LobbyForm>,
     host_view: bool,
     p: &LobbyPlayer,
     host: &LobbyPlayer,
@@ -859,10 +859,10 @@ fn show_row<H: LobbyHost + ?Sized>(
     let v = slot_view(p);
     let row = if host_view { players::host_row(&v, &c) } else { players::client_row(&v, &c) };
     let slot = p.r.slot as usize;
-    let menu = s.borrow_mut().menus[slot];
+    let menu = s.lock().unwrap().menus[slot];
     if menu != row.menu {
         fill_player_types(h, row.menu, p, (slot as u32).wrapping_add(LE_TYPE), sim_world);
-        s.borrow_mut().menus[slot] = row.menu;
+        s.lock().unwrap().menus[slot] = row.menu;
     }
     let name = (slot as u32).wrapping_add(LE_NAME);
     let text = match row.text {
@@ -965,7 +965,7 @@ fn show_engine<H: LobbyHost + ?Sized>(h: &mut H, p: &LobbyPlayer, host: &LobbyPl
 /// `LobbyUpdatePlayer`: the given parts of one slot's row from the lobby options.
 pub fn update_player<H: LobbyHost + ?Sized>(
     h: &mut H,
-    s: &RefCell<LobbyForm>,
+    s: &Mutex<LobbyForm>,
     slot: i32,
     flags: i32,
     sim_world: &mut ee_sim::World,
@@ -1189,7 +1189,7 @@ pub fn update_game_options<H: LobbyHost + ?Sized>(h: &mut H, sim_world: &mut ee_
 }
 
 /// `LobbyRefresh`: every slot and the options, then the form.
-fn refresh<H: LobbyHost + ?Sized>(h: &mut H, s: &RefCell<LobbyForm>, sim_world: &mut ee_sim::World) {
+fn refresh<H: LobbyHost + ?Sized>(h: &mut H, s: &Mutex<LobbyForm>, sim_world: &mut ee_sim::World) {
     read_options(
         h,
         |h, sim_world| {
@@ -1234,7 +1234,7 @@ fn update_epoch_end<H: LobbyHost + ?Sized>(
 }
 
 /// `LobbyUpdateForm`: the end epoch, the local slots' (and the host's option) events, the form enabled.
-pub fn update_form<H: LobbyHost + ?Sized>(h: &mut H, s: &RefCell<LobbyForm>, sim_world: &mut ee_sim::World) {
+pub fn update_form<H: LobbyHost + ?Sized>(h: &mut H, s: &Mutex<LobbyForm>, sim_world: &mut ee_sim::World) {
     const F: u32 = LE_FORM_LOBBY;
     if h.call(F, LobbyCall::FormVisible(F), sim_world) == 0 {
         return;
@@ -1265,16 +1265,11 @@ pub fn update_form<H: LobbyHost + ?Sized>(h: &mut H, s: &RefCell<LobbyForm>, sim
 }
 
 /// `LobbySetPlayerEvents`: a slot's type, colour (both clicks: the slot's default colour), team and ready events.
-fn set_player_events<H: LobbyHost + ?Sized>(
-    h: &mut H,
-    s: &RefCell<LobbyForm>,
-    slot: u32,
-    sim_world: &mut ee_sim::World,
-) {
+fn set_player_events<H: LobbyHost + ?Sized>(h: &mut H, s: &Mutex<LobbyForm>, slot: u32, sim_world: &mut ee_sim::World) {
     const F: u32 = LE_FORM_LOBBY;
     trigger(h, F, slot + LE_TYPE, Fire::Selection, EE_SCREENS_LE_PLAYER_TYPE, sim_world);
     let colour = rule(h, EE_SCREENS_LE_RULE_DEFAULT_COLOUR, slot, sim_world);
-    s.borrow_mut().colours[slot as usize] = colour as u32;
+    s.lock().unwrap().colours[slot as usize] = colour as u32;
     trigger(h, F, slot + LE_COLOUR, Fire::ButtonUp, EE_SCREENS_LE_COLOR_UP, sim_world);
     trigger(h, F, slot + LE_COLOUR, Fire::RightUp, EE_SCREENS_LE_COLOR_DOWN, sim_world);
     trigger(h, F, slot + LE_TEAM, Fire::Selection, EE_SCREENS_LE_TEAM, sim_world);
@@ -1361,7 +1356,7 @@ pub fn show_transfer_progress<H: LobbyHost + ?Sized>(h: &mut H, slot: u8, progre
 
 /// `LobbyOpen`: the boxes filled (citizens, teams, map sizes and types, resources, epochs, unit limits, wonders,
 /// variants, difficulties, speeds, game types), the type menus forgotten, the engine column's header.
-fn lobby_open<H: LobbyHost + ?Sized>(h: &mut H, s: &RefCell<LobbyForm>, sim_world: &mut ee_sim::World) {
+fn lobby_open<H: LobbyHost + ?Sized>(h: &mut H, s: &Mutex<LobbyForm>, sim_world: &mut ee_sim::World) {
     const F: u32 = LE_FORM_EVENT;
     for i in LE_CITIZENS..LE_CITIZENS + 16 {
         for j in 1..=20 {
@@ -1439,7 +1434,7 @@ fn lobby_open<H: LobbyHost + ?Sized>(h: &mut H, s: &RefCell<LobbyForm>, sim_worl
         let text = h.string(id);
         append(h, F, LE_GAME_TYPE, &text, sim_world);
     }
-    s.borrow_mut().menus = [0; 16];
+    s.lock().unwrap().menus = [0; 16];
     for i in 0..16 {
         show(h, F, LE_ENGINE + i, LE_HIDDEN, sim_world);
         show(h, F, LE_ENGINE_LABEL + i, LE_HIDDEN, sim_world);
@@ -1447,7 +1442,7 @@ fn lobby_open<H: LobbyHost + ?Sized>(h: &mut H, s: &RefCell<LobbyForm>, sim_worl
 }
 
 /// The single-player Random Map screen opened.
-fn activate<H: LobbyHost + ?Sized>(h: &mut H, s: &RefCell<LobbyForm>, sim_world: &mut ee_sim::World) {
+fn activate<H: LobbyHost + ?Sized>(h: &mut H, s: &Mutex<LobbyForm>, sim_world: &mut ee_sim::World) {
     const F: u32 = LE_FORM_EVENT;
     lobby_open(h, s, sim_world);
     trigger(h, F, LE_CANCEL, Fire::ButtonUp, EE_SCREENS_LE_CANCEL, sim_world);
@@ -1509,7 +1504,7 @@ fn load_problem<H: LobbyHost + ?Sized>(h: &mut H, outcome: u32, sim_world: &mut 
 /// sent to the joined humans, its options and players applied; the load screen closed. `kErrorOK` (0) with its name.
 fn find_file<H: LobbyHost + ?Sized>(
     h: &mut H,
-    s: &RefCell<LobbyForm>,
+    s: &Mutex<LobbyForm>,
     directory: &[u8],
     extension: &[u8],
     load_type: u32,
@@ -1608,7 +1603,7 @@ fn keep_human(p: &mut LobbyPlayer, saved: &LobbyPlayer) {
 /// `LobbyRebuildPlayers`: the slots rebuilt from the loaded header and sent: joined humans keep their slots (matched
 /// by name in saved games), the others become computer, open or closed; 9 when the humans don't fit. (The fix of
 /// the original's: running out of free slots stops the rebuild, which then fails.)
-fn rebuild_players<H: LobbyHost + ?Sized>(h: &mut H, s: &RefCell<LobbyForm>, sim_world: &mut ee_sim::World) -> i32 {
+fn rebuild_players<H: LobbyHost + ?Sized>(h: &mut H, s: &Mutex<LobbyForm>, sim_world: &mut ee_sim::World) -> i32 {
     let mut others: Vec<LobbyPlayer> = Vec::new();
     let mut humans: Vec<LobbyPlayer> = Vec::new();
     for i in 0..16 {
@@ -1779,7 +1774,7 @@ fn change_selection<H: LobbyHost + ?Sized>(h: &mut H, option: i32, control: u32,
 /// Step the player colour up or down, wrapping in 16, and send it.
 fn change_colour<H: LobbyHost + ?Sized>(
     h: &mut H,
-    s: &RefCell<LobbyForm>,
+    s: &Mutex<LobbyForm>,
     control: u32,
     up: bool,
     sim_world: &mut ee_sim::World,
@@ -1789,7 +1784,7 @@ fn change_colour<H: LobbyHost + ?Sized>(
         |h, sim_world| {
             let mut p = lobby_player(h, control.wrapping_sub(LE_COLOUR) as u32, sim_world);
             let colour = {
-                let mut st = s.borrow_mut();
+                let mut st = s.lock().unwrap();
                 let c = &mut st.colours[control.wrapping_sub(LE_COLOUR) as usize];
                 *c = if up {
                     if c.wrapping_add(1) >= 16 {
@@ -1816,7 +1811,7 @@ fn change_colour<H: LobbyHost + ?Sized>(
 /// once; a client can only switch its own slot between player and observer.
 fn change_player_type<H: LobbyHost + ?Sized>(
     h: &mut H,
-    s: &RefCell<LobbyForm>,
+    s: &Mutex<LobbyForm>,
     control: u32,
     sim_world: &mut ee_sim::World,
 ) {
@@ -1830,7 +1825,7 @@ fn change_player_type<H: LobbyHost + ?Sized>(
                 let mut ask = false;
                 let mut changed = false;
                 if is_server(h, sim_world) && !p.r.is_local {
-                    let mut menu = s.borrow_mut().menus[p.r.slot as usize];
+                    let mut menu = s.lock().unwrap().menus[p.r.slot as usize];
                     changed = p.r.kind != players::player_type_from_menu(selection, menu) as u32;
                     if changed {
                         if p.r.kind == LE_HUMAN || p.r.kind == LE_OBSERVER {
@@ -1883,7 +1878,7 @@ fn change_player_type<H: LobbyHost + ?Sized>(
 
 /// `EEUIELEChangeReady`: the local player ready or not (the host also its computer slots), refused on a taken colour;
 /// sent, the rows redrawn, Cancel hidden while ready.
-fn change_ready<H: LobbyHost + ?Sized>(h: &mut H, control: u32, s: &RefCell<LobbyForm>, sim_world: &mut ee_sim::World) {
+fn change_ready<H: LobbyHost + ?Sized>(h: &mut H, control: u32, s: &Mutex<LobbyForm>, sim_world: &mut ee_sim::World) {
     write_options(
         h,
         |h, sim_world| {
@@ -2077,7 +2072,7 @@ impl Flag {
 /// can refresh other controls, so no mailbox lock may span this call.
 pub(crate) fn apply_setup<H: LobbyHost + ?Sized>(
     h: &mut H,
-    s: &RefCell<LobbyForm>,
+    s: &Mutex<LobbyForm>,
     command: Command,
     sim_world: &mut ee_sim::World,
 ) {
@@ -2211,7 +2206,7 @@ fn change_map_type<H: LobbyHost + ?Sized>(h: &mut H, selection: u32, sim_world: 
 /// The entity of a control event is the event form's control (its index is the host's `EE_SCREENS_OP_ENTITY_INDEX`).
 pub fn dispatch<H: LobbyHost + ?Sized>(
     h: &mut H,
-    s: &RefCell<LobbyForm>,
+    s: &Mutex<LobbyForm>,
     event: u32,
     sim_world: &mut ee_sim::World,
 ) -> bool {
@@ -2226,7 +2221,7 @@ pub fn dispatch<H: LobbyHost + ?Sized>(
             write_options(
                 h,
                 |h, sim_world| {
-                    let load_type = s.borrow_mut().cancel_load_type;
+                    let load_type = s.lock().unwrap().cancel_load_type;
                     h.call(
                         LE_FORM_LOBBY,
                         LobbyCall::SetOption { option: LE_OPTION_LOAD_TYPE, value: load_type as u32 },
@@ -2313,7 +2308,7 @@ pub fn dispatch<H: LobbyHost + ?Sized>(
                                 );
                                 h.call(LE_FORM_EVENT, LobbyCall::Push(LE_FORM_LOAD), sim_world);
                                 let load_type = h.options(EE_SCREENS_LE_SOURCE_LOBBY, sim_world).load_type;
-                                s.borrow_mut().cancel_load_type = load_type;
+                                s.lock().unwrap().cancel_load_type = load_type;
                             }
                             EE_SCREENS_GAME_TYPE_RANDOM_MAP => {
                                 h.call(LE_FORM_LOBBY, LobbyCall::SendOption { option: 0, value: 0 }, sim_world);

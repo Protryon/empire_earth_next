@@ -3,17 +3,15 @@
 //! bindings are seeded once. The trace omits drawing, keyboard capture and ping timers.
 //! Slot ping values remain part of the game data checked after a player change.
 
-use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::sync::Mutex;
 
 use super::*;
 use crate::menu::menus::EE_SCREENS_TEXT_STRING;
 
 const GOLDEN: &[u8] = include_bytes!("../golden_lobby_form.txt");
 
-thread_local! {
-    static STATE: RefCell<LobbyForm> = const { RefCell::new(LobbyForm::new()) };
-}
+static STATE: Mutex<LobbyForm> = Mutex::new(LobbyForm::new());
 
 const NAMES: [&[u8]; 6] = [b"Max", "Zo\u{eb}".as_bytes(), b"Computer", b"", b"Bob", b"Long player name"];
 
@@ -446,7 +444,7 @@ impl LobbyHost for World {
                 if a == LE_FORM_LOAD && self.open_event != 0 {
                     self.forms.push(LE_FORM_LOAD);
                     let e = self.open_event;
-                    assert!(STATE.with(|s| dispatch(self, s, e, sim_world)));
+                    assert!(dispatch(self, &STATE, e, sim_world));
                     self.forms.pop();
                 }
             }
@@ -753,20 +751,18 @@ fn act(w: &mut World, n: usize, action: &[String], sim_world: &mut ee_sim::World
             } else {
                 w.entity = c;
             }
-            assert!(STATE.with(|s| dispatch(w, s, event, sim_world)));
+            assert!(dispatch(w, &STATE, event, sim_world));
         }
-        "open" => STATE.with(|s| lobby_open(w, s, sim_world)),
-        "activate" => assert!(STATE.with(|s| dispatch(w, s, event_of(&action[1..].join(" ")), sim_world))),
-        "updateplayer" => {
-            STATE.with(|s| update_player(w, s, action[1].parse().unwrap(), action[2].parse().unwrap(), sim_world))
-        }
+        "open" => lobby_open(w, &STATE, sim_world),
+        "activate" => assert!(dispatch(w, &STATE, event_of(&action[1..].join(" ")), sim_world)),
+        "updateplayer" => update_player(w, &STATE, action[1].parse().unwrap(), action[2].parse().unwrap(), sim_world),
         "updateoptions" => update_game_options(w, sim_world),
-        "updateform" => STATE.with(|s| update_form(w, s, sim_world)),
+        "updateform" => update_form(w, &STATE, sim_world),
         "transfer" => show_transfer_progress(w, action[1].parse().unwrap(), action[2].parse().unwrap(), sim_world),
         "answer" => {
             w.boot = w.question.take();
             let event = if action[1] == "yes" { EE_SCREENS_LE_BOOT_YES } else { EE_SCREENS_LE_BOOT_NO };
-            assert!(STATE.with(|s| dispatch(w, s, event, sim_world)));
+            assert!(dispatch(w, &STATE, event, sim_world));
         }
         other => panic!("case {n}: action {other}"),
     }
@@ -846,7 +842,7 @@ fn golden_lobby_form() {
 #[test]
 fn a_filtered_engine_line_sets_the_stored_choice() {
     let mut world = ee_sim::World::new();
-    let state = RefCell::new(LobbyForm::new());
+    let state = Mutex::new(LobbyForm::new());
     let mut host = World {
         engine_choices: Some(&[0, 1, 3]),
         server: true,
@@ -872,7 +868,7 @@ fn typed_setup_commands_match_legacy_lobby_effects() {
     let mut sim_world = ee_sim::World::new();
     let mut compare = |command, event, control| {
         let run = |typed: bool, world: &mut ee_sim::World| {
-            let state = RefCell::new(LobbyForm::new());
+            let state = Mutex::new(LobbyForm::new());
             let mut host = World {
                 server: true,
                 entity: control,

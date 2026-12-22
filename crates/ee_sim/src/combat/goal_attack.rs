@@ -4,8 +4,8 @@
 //! `GetDestination`, `Suits`, the checksum part, `Save` and `Load` after the base goal's, `RepairPointers`. The trigger
 //! test and the step are goals.rs's; the C++ formats the debug and out-of-synch texts.
 //!
-//! Units are handles (0 for none). Between `Load` and `RepairPointers` the target and attacker
-//! hold the saved ids (`USavedID`: the id in the pointer's place), as the original's members did.
+//! Units are handles. Between `Load` and `RepairPointers` the goal names no unit: `saved` holds the ids that the
+//! original kept in the pointers' place (`USavedID`).
 
 use super::goal_objects::{linked_parts, Attacker, GoalCapture, GoalObservation};
 use super::goal_objects::{load_point, save_point, AttackActivity};
@@ -13,7 +13,7 @@ use super::leaves::FiringPoint;
 #[cfg(test)]
 use crate::combat::goal_objects::goal_drop;
 use crate::combat::goal_objects::{set_goal_kind_for, GoalHost};
-use crate::ids::GoalId;
+use crate::ids::{GoalId, UnitHandle};
 #[cfg(test)]
 use crate::units::goal_obj::read_goal;
 use crate::units::goal_obj::{GoalFile, GoalMutation, GoalRecord};
@@ -31,15 +31,24 @@ const NO_ID: u32 = 0xffff_ffff;
 pub struct EeCombatAttackGoal {
     /// `mLocation`: the goal's destination (float bits)
     pub location: [u32; 3],
-    /// `mAttacker`, `mTarget` (handles; the saved ids between Load and RepairPointers)
-    pub attacker: u64,
-    pub target: u64,
+    /// `mAttacker`, `mTarget`
+    pub attacker: Option<UnitHandle>,
+    pub target: Option<UnitHandle>,
+    /// The loaded ids, until RepairPointers finds their units
+    pub saved: Option<SavedAttack>,
     /// `mTargetTileX`, `mTargetTileY`: the target's last known tile
     pub tile: [i32; 2],
     /// `mSidestepCount`
     pub sidestep: u32,
     /// `mIsConvert`
     pub convert: u8,
+}
+
+/// The saved ids of a loaded attack's units ([`NO_ID`] for none).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SavedAttack {
+    pub target: u32,
+    pub attacker: u32,
 }
 
 pub fn attack_of_for(
@@ -59,11 +68,11 @@ pub(crate) fn put(
     set_goal_kind_for(owner, goal, GoalKind::AttackUnit(a), sim_world);
 }
 
-pub(super) fn tile(world: &crate::World, unit: u64) -> [i32; 2] {
-    rec::unit_in(world, unit).map_or([0; 2], |u| [u.rts.mTileX, u.rts.mTileY])
+pub(super) fn tile(world: &crate::World, unit: Option<UnitHandle>) -> [i32; 2] {
+    rec::unit_in(world, UnitHandle::opt_u64(unit)).map_or([0; 2], |u| [u.rts.mTileX, u.rts.mTileY])
 }
 
-fn retain(world: &mut crate::World, unit: u64) {
+fn retain(world: &mut crate::World, unit: Option<UnitHandle>) {
     if let Some(key) = world.units().id_of_handle(unit) {
         UnitStep::retained(world, key).retain();
     }
@@ -75,7 +84,7 @@ impl EeCombatAttackGoal {
     }
 
     fn retain_target(&mut self, world: &mut crate::World) {
-        if self.target == 0 {
+        if self.target.is_none() {
             self.tile = [OFF_MAP; 2];
         } else {
             retain(world, self.target);
@@ -90,7 +99,7 @@ struct StartAttack {
 }
 
 impl StartAttack {
-    fn new(goal: Option<GoalId>, attacker: u64, target: u64, convert: bool) -> Self {
+    fn new(goal: Option<GoalId>, attacker: Option<UnitHandle>, target: Option<UnitHandle>, convert: bool) -> Self {
         let state = EeCombatAttackGoal { attacker, target, convert: u8::from(convert), ..Default::default() };
         Self { goal, state }
     }
@@ -102,22 +111,26 @@ impl GoalMutation for StartAttack {
     fn prepare_in(self, w: &mut crate::World) {
         let mut a = self.state;
         let original = a.target;
-        if rec::unit_in(w, original).is_some_and(|u| u.rts.mTileNode.is_some()) {
-            let complex = rec::complex_handle_in(w, original);
+        if rec::unit_in(w, UnitHandle::opt_u64(original)).is_some_and(|u| u.rts.mTileNode.is_some()) {
+            let complex = rec::complex_of(w, original);
             let flags = Attacker::read(w, a.attacker);
-            if a.attacker != 0 && !flags.human && !flags.projectile {
-                if let Some(u) = rec::unit_mut_in(w, complex) {
+            if a.attacker.is_some() && !flags.human && !flags.projectile {
+                if let Some(u) = rec::unit_mut_in(w, UnitHandle::opt_u64(complex)) {
                     u.complex.mNumAttackers = u.complex.mNumAttackers.wrapping_add(1);
                 }
             }
-            if !flags.priest && rec::unit_in(w, complex).is_some_and(|u| linked_parts(w, u) == 1) {
-                a.target = crate::units::uu_spots::attack_part_in(w, a.attacker, complex);
+            if !flags.priest && rec::unit_in(w, UnitHandle::opt_u64(complex)).is_some_and(|u| linked_parts(w, u) == 1) {
+                a.target = UnitHandle::from_u64(crate::units::uu_spots::attack_part_in(
+                    w,
+                    UnitHandle::opt_u64(a.attacker),
+                    UnitHandle::opt_u64(complex),
+                ));
             }
         }
         a.retain_target(w);
         let t = tile(w, original);
         a.location = [(t[0] as f32 + 0.5).to_bits(), (t[1] as f32 + 0.5).to_bits(), 0];
-        if a.attacker != 0 && a.target != 0 {
+        if a.attacker.is_some() && a.target.is_some() {
             AttackActivity::Start.apply(w, a.attacker, a.target);
         }
         a.publish(w, self.goal);
@@ -128,8 +141,8 @@ impl GoalMutation for StartAttack {
 pub fn create<H: GoalHost>(
     h: &mut H,
     goal: Option<GoalId>,
-    attacker: u64,
-    target: u64,
+    attacker: Option<UnitHandle>,
+    target: Option<UnitHandle>,
     convert: bool,
     sim_world: &mut crate::World,
 ) {
@@ -137,7 +150,13 @@ pub fn create<H: GoalHost>(
 }
 
 /// Construction and copying both start a fresh attack in the goal's arena.
-pub(crate) fn create_in(w: &mut crate::World, goal: GoalId, attacker: u64, target: u64, convert: bool) {
+pub(crate) fn create_in(
+    w: &mut crate::World,
+    goal: GoalId,
+    attacker: Option<UnitHandle>,
+    target: Option<UnitHandle>,
+    convert: bool,
+) {
     StartAttack::new(Some(goal), attacker, target, convert).prepare_in(w);
 }
 
@@ -152,14 +171,14 @@ pub fn create_empty(
 
 /// Stop the attack before releasing the old target. The body remains
 /// visible until its last holder has finished retiring the unit.
-pub(super) fn end_attack(w: &mut crate::World, goal: Option<GoalId>) -> u64 {
+pub(super) fn end_attack(w: &mut crate::World, goal: Option<GoalId>) -> Option<UnitHandle> {
     let a = GoalRecord::in_world(w, goal).attack();
-    if a.attacker != 0 && a.target != 0 {
+    if a.attacker.is_some() && a.target.is_some() {
         AttackActivity::End.apply(w, a.attacker, a.target);
         let flags = Attacker::read(w, a.attacker);
         if !flags.human && !flags.projectile {
-            let complex = rec::complex_handle_in(w, a.target);
-            if let Some(u) = rec::unit_mut_in(w, complex) {
+            let complex = rec::complex_of(w, a.target);
+            if let Some(u) = rec::unit_mut_in(w, UnitHandle::opt_u64(complex)) {
                 u.complex.mNumAttackers = u.complex.mNumAttackers.saturating_sub(1);
             }
         }
@@ -173,12 +192,15 @@ pub fn destroy<H: GoalHost>(h: &mut H, goal: Option<GoalId>, sim_world: &mut cra
 }
 
 #[cfg(not(test))]
-fn verify_target(world: &crate::World, attacker: u64, target: u64) {
-    let (valid, weapon) = rec::unit_and_class_in(world, target)
+fn verify_target(world: &crate::World, attacker: Option<UnitHandle>, target: Option<UnitHandle>) {
+    let (valid, weapon) = rec::unit_and_class_in(world, UnitHandle::opt_u64(target))
         .map(|(_, class)| {
             let Some(class) = class else { return (false, -1) };
-            let input =
-                crate::units::uh_body::targetable_input(world, attacker, crate::world::ClassView::from_class(class));
+            let input = crate::units::uh_body::targetable_input(
+                world,
+                UnitHandle::opt_u64(attacker),
+                crate::world::ClassView::from_class(class),
+            );
             (crate::combat::leaves::targetable(&input), class.fields.mWeapon)
         })
         .unwrap_or((false, -1));
@@ -192,10 +214,10 @@ fn verify_target(world: &crate::World, attacker: u64, target: u64) {
 }
 
 pub(super) enum TargetChange {
-    Attacker(u64),
-    Set(u64),
+    Attacker(Option<UnitHandle>),
+    Set(Option<UnitHandle>),
     GatePart,
-    Replace { old: u64, new: u64 },
+    Replace { old: Option<UnitHandle>, new: Option<UnitHandle> },
 }
 
 /// The old goal stays published if releasing the last holder calls unit cleanup.
@@ -210,7 +232,7 @@ impl GoalMutation for TargetCommit {
     fn prepare_in(mut self, w: &mut crate::World) {
         if self.update_tile {
             #[cfg(not(test))]
-            if self.state.target != 0 {
+            if self.state.target.is_some() {
                 verify_target(w, self.state.attacker, self.state.target);
             }
             self.state.retain_target(w);
@@ -223,7 +245,11 @@ impl GoalMutation for TargetCommit {
 }
 
 impl TargetChange {
-    pub(super) fn resolve(self, w: &mut crate::World, goal: Option<GoalId>) -> Option<(u64, TargetCommit)> {
+    pub(super) fn resolve(
+        self,
+        w: &mut crate::World,
+        goal: Option<GoalId>,
+    ) -> Option<(Option<UnitHandle>, TargetCommit)> {
         let mut state = GoalRecord::in_world(w, goal).attack();
         let (next, update_tile) = match self {
             Self::Attacker(attacker) => {
@@ -233,12 +259,17 @@ impl TargetChange {
             }
             TargetChange::Set(target) => (target, true),
             TargetChange::GatePart => {
-                let (_, class) = rec::unit_and_class_in(w, state.target)?;
+                let (_, class) = rec::unit_and_class_in(w, UnitHandle::opt_u64(state.target))?;
                 if class?.fields.mCategory != CATEGORY_GATE {
                     return None;
                 }
-                let complex = rec::complex_handle_in(w, state.target);
-                (crate::units::uu_spots::attack_part_in(w, state.attacker, complex), true)
+                let complex = rec::complex_of(w, state.target);
+                let part = crate::units::uu_spots::attack_part_in(
+                    w,
+                    UnitHandle::opt_u64(state.attacker),
+                    UnitHandle::opt_u64(complex),
+                );
+                (UnitHandle::from_u64(part), true)
             }
             TargetChange::Replace { old, new } => {
                 if old == state.attacker {
@@ -246,7 +277,7 @@ impl TargetChange {
                     state.publish(w, goal);
                     return None;
                 }
-                if state.target == 0 || old == 0 || rec::complex_handle_in(w, state.target) != old {
+                if state.target.is_none() || old.is_none() || rec::complex_of(w, state.target) != old {
                     return None;
                 }
                 (new, false)
@@ -267,7 +298,12 @@ impl TargetChange {
     }
 }
 
-pub fn set_target<H: GoalHost>(h: &mut H, goal: Option<GoalId>, target: u64, sim_world: &mut crate::World) {
+pub fn set_target<H: GoalHost>(
+    h: &mut H,
+    goal: Option<GoalId>,
+    target: Option<UnitHandle>,
+    sim_world: &mut crate::World,
+) {
     TargetChange::Set(target).apply(h.session(), goal, sim_world);
 }
 
@@ -279,7 +315,7 @@ pub fn retarget_gate_part<H: GoalHost>(h: &mut H, goal: Option<GoalId>, sim_worl
 struct UpdateDestination {
     goal: Option<GoalId>,
     kind: u8,
-    unit: u64,
+    unit: Option<UnitHandle>,
     location: [u32; 3],
 }
 
@@ -313,7 +349,13 @@ impl UpdateDestination {
 }
 
 /// `ReplaceUnit(old, new)`: the attacker, or a target whose complex unit is the old unit (the reference moved).
-pub fn replace_unit<H: GoalHost>(h: &mut H, goal: Option<GoalId>, old: u64, new: u64, sim_world: &mut crate::World) {
+pub fn replace_unit<H: GoalHost>(
+    h: &mut H,
+    goal: Option<GoalId>,
+    old: Option<UnitHandle>,
+    new: Option<UnitHandle>,
+    sim_world: &mut crate::World,
+) {
     TargetChange::Replace { old, new }.apply(h.session(), goal, sim_world);
 }
 
@@ -324,12 +366,12 @@ struct PlanDestination(UpdateDestination);
 enum Destination {
     Lead([u32; 3], GoalObservation),
     Firing {
-        attacker: u64,
-        target: u64,
+        attacker: Option<UnitHandle>,
+        target: Option<UnitHandle>,
         #[cfg(not(test))]
         trace: super::captured::FormulaTrace,
         #[cfg(not(test))]
-        reach: (u64, super::leaves::ReachSample),
+        reach: (Option<UnitHandle>, super::leaves::ReachSample),
     },
 }
 
@@ -338,9 +380,10 @@ impl GoalMutation for PlanDestination {
     fn prepare_in(self, world: &mut crate::World) -> Destination {
         let mut update = self.0;
         let a = GoalRecord::in_world(world, update.goal).attack();
-        let moving = rec::UnitKey::ComplexOf(a.target).resolve(world).is_some_and(|(_, u)| u.complex.mVelocity > 0.);
-        let complex =
-            super::reads::stored_complex(world, a.target).unwrap_or_else(|| rec::complex_handle_in(world, a.target));
+        let moving = rec::UnitKey::ComplexOf(UnitHandle::opt_u64(a.target))
+            .resolve(world)
+            .is_some_and(|(_, u)| u.complex.mVelocity > 0.);
+        let complex = super::reads::stored_complex(world, a.target).unwrap_or_else(|| rec::complex_of(world, a.target));
         if moving {
             let [x, y, z] = update.location.map(f32::from_bits);
             let mut point = ee_base::math::types::Ge3DPoint::new(x, y, z);
@@ -368,7 +411,7 @@ impl GoalMutation for PlanDestination {
 pub(super) fn destination<H: GoalHost>(
     h: &mut H,
     (goal, kind): (Option<GoalId>, u8),
-    unit: u64,
+    unit: Option<UnitHandle>,
     inout: [u32; 3],
     sim_world: &mut crate::World,
 ) -> ([u32; 3], GoalObservation) {
@@ -422,12 +465,12 @@ pub(super) struct AttackSnapshot {
 impl AttackSnapshot {
     pub(super) fn from_record(record: GoalRecord<'_>) -> Self {
         let state = record.attack();
-        let target = rec::unit_in(record.world, state.target);
-        let attacker = rec::unit_in(record.world, state.attacker);
+        let target = rec::unit_in(record.world, UnitHandle::opt_u64(state.target));
+        let attacker = rec::unit_in(record.world, UnitHandle::opt_u64(state.attacker));
         Self {
             state,
-            target: (state.target != 0).then(|| target.map_or(0, |u| u.rts.mUnitID)),
-            attacker: (state.attacker != 0).then(|| attacker.map_or(0, |u| u.rts.mUnitID)),
+            target: state.target.is_some().then(|| target.map_or(0, |u| u.rts.mUnitID)),
+            attacker: state.attacker.is_some().then(|| attacker.map_or(0, |u| u.rts.mUnitID)),
             alive: target.is_some_and(|u| u.unit.mHitPoints > 0),
         }
     }
@@ -497,12 +540,12 @@ pub(super) fn load_snapshot<H: GoalHost>(
         if r != 0 {
             break 'read r;
         }
-        a.target = u64::from(id);
-        let r = file.read_u32(&mut id);
+        (a.target, a.attacker) = (None, None);
+        let saved = a.saved.insert(SavedAttack { target: id, attacker: 0 });
+        let r = file.read_u32(&mut saved.attacker);
         if r != 0 {
             break 'read r;
         }
-        a.attacker = u64::from(id);
         for coord in &mut a.tile {
             let r = file.read_i32(coord);
             if r != 0 {
@@ -538,8 +581,9 @@ pub(crate) struct RestoreAttack {
 impl RestoreAttack {
     /// Finish after resolving the target. The attacker is still a saved ID.
     pub(crate) fn publish(self, w: &mut crate::World, mut a: EeCombatAttackGoal) -> i32 {
-        if a.target == 0 {
-            a.attacker = 0;
+        let saved = a.saved.take().unwrap_or_default();
+        if a.target.is_none() {
+            a.attacker = None;
             a.publish(w, self.goal);
             return 3;
         }
@@ -547,8 +591,9 @@ impl RestoreAttack {
         if a.tile == [0, 0] {
             a.tile = tile(w, a.target);
         }
-        let id = a.attacker as u32;
-        a.attacker = if id == NO_ID { 0 } else { crate::units::ffi::UnitLookup::Live.resolve_in(w, id) as u64 };
+        let id = saved.attacker;
+        a.attacker =
+            (id != NO_ID).then(|| crate::units::ffi::UnitLookup::Live.resolve_in(w, id)).and_then(UnitHandle::from_raw);
         AttackActivity::Restore { live: self.live }.apply(w, a.attacker, a.target);
         a.publish(w, self.goal);
         0
@@ -565,12 +610,12 @@ impl GoalMutation for RestoreAttack {
     fn prepare_in(self, w: &mut crate::World) -> Self::Pending {
         use crate::units::world_save::GhostRequest;
         let mut attack = GoalRecord::in_world(w, self.goal).attack();
-        let id = attack.target as u32;
+        let id = attack.saved.unwrap_or_default().target;
         attack.target = if id == NO_ID {
-            0
+            None
         } else {
             match crate::units::world_save::attack_target_in(w, id) {
-                GhostRequest::Ready(ghost) => ghost.unit,
+                GhostRequest::Ready(ghost) => UnitHandle::from_u64(ghost.unit),
                 GhostRequest::Create(init) => return RepairResult::Create(init, attack),
             }
         };
@@ -596,7 +641,7 @@ impl GoalMutation for RepairAttack {
             assert_eq!(unit, 0);
             world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false).1
         };
-        attack.target = init.finish_attack(world, unit);
+        attack.target = UnitHandle::from_u64(init.finish_attack(world, unit));
         RepairResult::Done(self.restore.publish(world, attack))
     }
 }
@@ -622,7 +667,7 @@ pub fn repair<H: GoalHost>(h: &mut H, goal: Option<GoalId>, live: bool, sim_worl
 pub fn set_attacker(
     owner: &dyn crate::world::game_hooks::GameWorld,
     goal: Option<GoalId>,
-    attacker: u64,
+    attacker: Option<UnitHandle>,
     sim_world: &mut crate::World,
 ) {
     TargetChange::Attacker(attacker).apply(owner, goal, sim_world);

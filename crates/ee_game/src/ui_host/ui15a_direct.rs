@@ -918,8 +918,8 @@ pub(crate) fn cur_seen(ctx: &CursorRead, sim_world: &ee_sim::World) -> bool {
     ctx.owner.is_some_and(|owner| {
         ee_sim::combat::cg_query::is_seen_by_for(
             owner,
-            ctx.target_handle(sim_world) as u64,
-            ctx.player_handle(sim_world),
+            ee_sim::ids::UnitHandle::from_u64(ctx.target_handle(sim_world) as u64),
+            ee_sim::ids::PlayerHandle::from_u64(ctx.player_handle(sim_world)),
             true,
             sim_world,
         )
@@ -945,9 +945,15 @@ pub(crate) fn cur_cargo_can_attack(ctx: &CursorRead, index: u32, cargo: u32, sim
 pub(crate) fn picked_seen_by_current(call: &FormCallHead, sim_world: &ee_sim::World) -> bool {
     let picked = r::unit_handle_opt(call.o.mPicked, sim_world) as u64;
     let player = es_direct::current_player(sim_world) as u64;
-    call.owner
-        .or(call.scope.owner)
-        .is_some_and(|owner| ee_sim::combat::cg_query::is_seen_by_for(owner, picked, player, true, sim_world))
+    call.owner.or(call.scope.owner).is_some_and(|owner| {
+        ee_sim::combat::cg_query::is_seen_by_for(
+            owner,
+            ee_sim::ids::UnitHandle::from_u64(picked),
+            ee_sim::ids::PlayerHandle::from_u64(player),
+            true,
+            sim_world,
+        )
+    })
 }
 
 pub(crate) fn mf_first_selected(call: &mut FormCallHead, sim_world: &ee_sim::World) -> bool {
@@ -971,9 +977,9 @@ pub(crate) fn first_distance_squared(call: &FormCallHead, x: f32, y: f32, z: f32
 }
 
 pub(crate) fn player_add_event(x: i64, y: i64, kind: i32, sim_world: &mut ee_sim::World) {
-    let pl = es_direct::current_player(sim_world);
+    let Some(player) = ee_sim::ids::PlayerHandle::from_raw(es_direct::current_player(sim_world)) else { return };
     let Some(ui) = crate::ui_runtime::ui_objects::ui() else { return };
-    let batch = ee_sim::units::player_events::EventBatch::message(pl as u64, (x as i32, y as i32), kind);
+    let batch = ee_sim::units::player_events::EventBatch::message(player, (x as i32, y as i32), kind);
     crate::gamecpp::player_hosts::deliver_events(ui.owner, batch, sim_world);
 }
 

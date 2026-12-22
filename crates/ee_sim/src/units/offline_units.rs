@@ -529,7 +529,7 @@ impl UnitArchive {
                 first: seat.objects.mFirstUnit.raw() as u64 == handle,
                 last: seat.objects.mLastUnit.raw() as u64 == handle,
                 registered: entry.saved_id.is_some(),
-                indexed: crate::units::player_units::player_unit_in(world, seat.as_handle(), id.raw())
+                indexed: crate::units::player_units::player_unit_in(world, seat.handle(), id.raw())
                     .is_some_and(|found| found.as_handle() == handle),
             };
             rows.insert(

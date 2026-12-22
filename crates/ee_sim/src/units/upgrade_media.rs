@@ -366,7 +366,7 @@ impl MediaCursor {
                         self.stage = Stage::Finish(kind);
                     }
                     let request = ClassAssets::Upgrade { handle: self.upgrade, buttons: kind == LoadKind::Buttons };
-                    if let Some(assets) = request.read(world, self.player) {
+                    if let Some(assets) = request.read(world, PlayerHandle::from_u64(self.player)) {
                         if let super::uc_media::ClassMedia::Priest { class } = &assets {
                             self.stage = Stage::AfterPriest { class: *class, load };
                         }
@@ -377,7 +377,9 @@ impl MediaCursor {
                     if load {
                         self.stage = Stage::Finish(LoadKind::Media);
                     }
-                    if let Some(assets) = (ClassAssets::AfterPriest { class }).read(world, self.player) {
+                    if let Some(assets) =
+                        (ClassAssets::AfterPriest { class }).read(world, PlayerHandle::from_u64(self.player))
+                    {
                         return Work::Class { assets, load };
                     }
                 }
@@ -706,7 +708,7 @@ impl UpgradeRequest {
                 // Only a live cast warns. Resolve the same slot before any
                 // I/O, even when no player warning log is installed.
                 #[cfg(not(test))]
-                if world.player_by_handle(player).is_some_and(|p| p.lists.is_some()) {
+                if let Some(player) = world.player_by_handle(player).filter(|p| p.lists.is_some()).map(|p| p.handle()) {
                     super::player_rest::media_check(world, player, index, false);
                 }
                 let opened = MediaSource::Slot(index as u32 as usize).bind(world, player);
@@ -925,7 +927,7 @@ mod tests {
         let mut p = Box::new(crate::world::Player::new());
         p.objects.upgrades = vec![old];
         let player = w.register_unplaced_player(p);
-        let session = MediaSession::next_release(&mut w, player, &mut (0..1)).unwrap();
+        let session = MediaSession::next_release(&mut w, player.raw_u64(), &mut (0..1)).unwrap();
         assert_eq!(w.upgrade(old).unwrap().fields.mMediaCount, 2);
         w.player_by_handle_mut(player).unwrap().objects.upgrades[0] = new;
         let mut cursor = MediaCursor { upgrade: session.upgrade, player: session.player, stage: Stage::unloading() };
@@ -936,7 +938,7 @@ mod tests {
         assert!(w.is_live_upgrade(new));
         cursor.stage = Stage::Destroy;
         assert!(matches!(cursor.advance(&mut w), Work::Removed(None)));
-        assert!(MediaSession::next_release(&mut w, player, &mut (0..1)).is_none());
+        assert!(MediaSession::next_release(&mut w, player.raw_u64(), &mut (0..1)).is_none());
         assert!(!w.is_live_upgrade(new));
         let shared = Arc::downgrade(&w.shared);
         drop(w);
@@ -954,7 +956,7 @@ mod tests {
         p.objects.upgrades = vec![0, loaded, original];
         let player = w.register_unplaced_player(p);
         let mut slots = 0..3;
-        let session = MediaSession::next_release(&mut w, player, &mut slots).unwrap();
+        let session = MediaSession::next_release(&mut w, player.raw_u64(), &mut slots).unwrap();
         assert_eq!(session.upgrade.raw_u64(), loaded);
         let replacement = w.register_upgrade(crate::world::UnitClassUpgrade::new(None));
         let appended = w.register_upgrade(crate::world::UnitClassUpgrade::new(None));
@@ -962,7 +964,7 @@ mod tests {
         upgrades[2] = replacement;
         upgrades.push(appended);
         drop(w.remove_upgrade(loaded));
-        assert!(MediaSession::next_release(&mut w, player, &mut slots).is_none());
+        assert!(MediaSession::next_release(&mut w, player.raw_u64(), &mut slots).is_none());
         assert!(w.is_live_upgrade(original));
         assert!(w.is_live_upgrade(appended));
         assert!(!w.is_live_upgrade(replacement));
@@ -1077,10 +1079,13 @@ mod tests {
         unit.rts.mPlayer = Some(id);
         let (_, handle) = w.units_mut().insert(unit, true);
         let running = MediaSource::Unit(handle).bind(&w, 0).session.unwrap();
-        assert_eq!((running.player, running.upgrade.raw_u64()), (owner, old));
+        assert_eq!((running.player, running.upgrade.raw_u64()), (owner.raw_u64(), old));
         w.player_by_handle_mut(owner).unwrap().objects.upgrades[0] = new;
-        assert_eq!(MediaSource::Slot(0).bind(&w, owner).session.unwrap().upgrade.raw_u64(), new);
-        assert_eq!(MediaSource::Handle(running.upgrade).bind(&w, owner).session.unwrap().upgrade.raw_u64(), old);
+        assert_eq!(MediaSource::Slot(0).bind(&w, owner.raw_u64()).session.unwrap().upgrade.raw_u64(), new);
+        assert_eq!(
+            MediaSource::Handle(running.upgrade).bind(&w, owner.raw_u64()).session.unwrap().upgrade.raw_u64(),
+            old
+        );
     }
 
     #[test]
@@ -1120,16 +1125,16 @@ mod tests {
         class.fields.mUnitType = 1;
         let class = w.unit_classes_mut().insert(id, class);
         let player = w.register_unplaced_player(Box::new(Player::new()));
-        let empty = MediaSource::Class(id).bind(&w, player);
+        let empty = MediaSource::Class(id).bind(&w, player.raw_u64());
         assert!(empty.session.is_none());
         assert_eq!(empty.class_slot, Some(1));
         let first = w.register_upgrade(UnitClassUpgrade::new(None));
         let second = w.register_upgrade(UnitClassUpgrade::new(None));
         w.player_by_handle_mut(player).unwrap().objects.upgrades = vec![first, first];
-        let media = MediaSource::Class(id).bind(&w, player);
+        let media = MediaSource::Class(id).bind(&w, player.raw_u64());
         w.unit_classes_mut().by_handle_mut(class).unwrap().fields.mUnitType = 0;
         w.player_by_handle_mut(player).unwrap().objects.upgrades[1] = second;
-        let buttons = MediaSource::Slot(media.class_slot.unwrap()).bind(&w, player);
+        let buttons = MediaSource::Slot(media.class_slot.unwrap()).bind(&w, player.raw_u64());
         assert_eq!(media.session.unwrap().upgrade.raw_u64(), first);
         assert_eq!(buttons.session.unwrap().upgrade.raw_u64(), second);
     }

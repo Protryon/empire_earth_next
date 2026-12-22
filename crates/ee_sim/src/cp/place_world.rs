@@ -34,7 +34,7 @@ pub(super) fn citizen_connected(
         }
     };
     let to = cm.continent_at_in(world, end);
-    let flags = crate::units::player_body::citizen_passability_in(world, player.raw_u64());
+    let flags = crate::units::player_body::citizen_passability_in(world, player);
     cm_queries::are_connected(world, start, to, flags)
 }
 
@@ -508,8 +508,8 @@ mod tests {
         let mut w = crate::World::new();
         let mut cm = EeAStarCmRecord::new();
         let mut player = Box::new(crate::world::Player::new_computer());
-        let owner_handle = crate::ids::PlayerHandle::from_u64(w.name_player(&mut player)).unwrap();
-        let town = w.towns_mut().alloc_town(owner_handle.raw_u64()).1;
+        let owner_handle = w.name_player(&mut player);
+        let town = w.towns_mut().alloc_town(owner_handle).1;
         let row = w.towns_mut().get_mut(town).unwrap();
         row.town.mContinent = 1;
         row.area.area.hull_center.x = 2;
@@ -557,7 +557,7 @@ mod tests {
         unit.rts.mTileY = 2;
         unit.unit.mHitPoints = 1;
         let (key, handle) = w.units_mut().insert(unit, false);
-        map.unit_regions_mut().unwrap().add(0, 0, handle);
+        map.unit_regions_mut().unwrap().add(0, 0, crate::ids::UnitHandle::from_u64(handle));
         w.install_map(map);
         let (_, choke) = w.areas_mut().alloc(EeAStarCmTable::ChokePoints);
         objects::with_area_in(&mut w, choke, |area, tiles| {
@@ -627,7 +627,7 @@ mod tests {
             u.unit.mHitPoints = health;
             u.complex.mIsBuilt = built;
             let h = w.units_mut().insert(u, false).1;
-            map.unit_regions_mut().unwrap().footprint(x, 2, 2, h, true);
+            map.unit_regions_mut().unwrap().footprint(x, 2, 2, crate::ids::UnitHandle::from_u64(h), true);
             h
         };
         let unfinished = house(2, 3, false, 1);
@@ -720,9 +720,7 @@ mod tests {
         fields.mDropOffDistance = 9;
         fields.mTowerSpacing = 0.5;
         let first = layout_in(&world, &player);
-        let mut placement = super::super::placement::EeCpPlacementObj::new(
-            crate::ids::PlayerHandle::from_u64(world.name_player(&mut player)).unwrap(),
-        );
+        let mut placement = super::super::placement::EeCpPlacementObj::new(world.name_player(&mut player));
         placement.town = [13, 17];
         let computer = player.computer_mut().unwrap();
         computer.objects.placement = Some(placement.into());
@@ -787,9 +785,9 @@ mod tests {
         use crate::units::player_lists::PlayerList;
         let mut w = crate::World::new();
         let mut player = Box::new(crate::world::Player::new());
-        let owner_handle = crate::ids::PlayerHandle::from_u64(w.name_player(&mut player)).unwrap();
-        let town = w.towns_mut().alloc_town(owner_handle.raw_u64()).1;
-        let stale = w.towns_mut().alloc_town(owner_handle.raw_u64()).1;
+        let owner_handle = w.name_player(&mut player);
+        let town = w.towns_mut().alloc_town(owner_handle).1;
+        let stale = w.towns_mut().alloc_town(owner_handle).1;
         w.towns_mut().remove_town(stale).unwrap();
         let row = w.towns_mut().get_mut(town).unwrap();
         row.town.mContinent = 13;
