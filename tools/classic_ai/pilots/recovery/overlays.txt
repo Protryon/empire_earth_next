@@ -243,3 +243,8 @@ baseplots - econ@27006e662e build@27006e662e +clearplots +spareplots
 guardwatch - units@27006e662e +bankwatch
 lineguard - units@27006e662e +
 syncguard lineguard +
+firewatch - econ@27006e662e +
+crossfire firewatch +
+staymetal - econ@27006e662e +
+stayonly staymetal +
+homeguard lineguard +

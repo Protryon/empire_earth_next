@@ -1,0 +1,17 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -650,7 +650,13 @@
+     local paid = um.guard_epoch == view.epoch and um.guard_paid or 0
+     if paid >= 4 or M.workers(view, memory) < RECOVERY then return end
+     local share, goal = M.reserve_share(view, memory)
+-    if share ~= 1000 or not goal or view.army_count + M.military_in_production_now(view) >= 4 then return end
++    if share ~= 1000 or not goal or not view.town_x or view.town_x < 0 then return end
++    -- Start only after losing the last soldier with no relief in
++    -- production. Recheck the inner town before each purchase.
++    local force = view.army_count + M.military_in_production_now(view)
++    if force >= 4 or (paid == 0 and force > 0) then return end
++    local area = {view.town_x, view.town_y, 12}
++    if #ai.seen{enemy=true, armed=true, category="soldier", near=area, limit=1} == 0 then return end
+     local function ready(q)
+         if q.n <= 0 or R.class_of(q.class).category ~= "soldier" or not M.is_military_class(q.class) then return end
+         local cost = M.cost(q.class)

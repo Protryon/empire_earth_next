@@ -6,13 +6,19 @@ local R = dofile(root .. "resource.lua")
 package.loaded["classic_lua.resource"] = R
 local U = dofile(assert(arg[1]))
 local policy = assert(arg[2])
-assert(policy == "lineguard" or policy == "syncguard")
+assert(policy == "lineguard" or policy == "syncguard" or policy == "homeguard")
 local strict = policy == "syncguard"
+local nearby = true
 local view, memory, um, wait, share, queued, workers, accepted, can_pay, trained
 local goal = {food=2000, gold=1000, iron=1000}
 local costs = {bow={wood=40, gold=30}, sword={food=30, iron=30}, ship={gold=30}, [T.C.citizen]={food=50}}
 ai = {
     units=function() return {} end,
+    seen=function(q)
+        assert(policy == "homeguard" and q.enemy and q.armed and q.category == "soldier" and q.limit == 1)
+        assert(q.near[1] == 40 and q.near[2] == 22 and q.near[3] == 12)
+        return nearby and {8} or {}
+    end,
     class=function(name) return {category=name == "ship" and "ship" or "soldier", attack=5} end,
     techs=function(q)
         assert(q.id == 14)
@@ -37,7 +43,7 @@ local function request(class, n)
     um.waiting[class] = n
 end
 local function setup(n)
-    view = {epoch=3, time=0, population=80, population_cap=180, army_count=0, army_strength=0,
+    view = {epoch=3, time=0, town_x=40, town_y=22, population=80, population_cap=180, army_count=0, army_strength=0,
             threat_strength=1000, stock={food=3000,wood=600,stone=100,gold=500,iron=900},
             income={food=200,wood=100,stone=0,gold=100,iron=100}}
     memory = {t={personality={demand_split=true},cheats={}}, civ={advancing=true}}
@@ -112,4 +118,23 @@ setup(1)
 view.stock.iron = 1030
 step(1)
 assert(um.guard_paid == nil)
+if policy == "homeguard" then
+    setup(4)
+    view.town_x = -1
+    step(0)
+    view.town_x, view.army_count = 40, 1
+    step(0)
+    view.army_count, queued = 0, 1
+    step(0)
+    queued, nearby = 0, false
+    step(0)
+    nearby = true
+    step(1)
+    queued, nearby = 1, false
+    step(1)
+    nearby = true
+    step(2)
+    view.epoch = 4
+    step(2)
+end
 print("Classic emergency defense checks passed for " .. policy)
