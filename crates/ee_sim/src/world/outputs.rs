@@ -193,6 +193,8 @@ pub enum Output {
         text: Vec<u8>,
         duration_ms: u32,
     },
+    /// A message for the background media loader.
+    Preload(super::preload::PreloadPost),
     #[cfg(test)]
     UpgradeMedia(crate::units::upgrade_media::UpgradeRequest),
     GraphicMedia(crate::geom::graphic_store::GraphicRequest),
@@ -216,6 +218,7 @@ impl Output {
                 | Self::WonderStarted { .. }
                 | Self::MayNotUnpack
                 | Self::UpdateJit
+                | Self::Preload(_)
                 | Self::ImprovementRejected(_)
                 | Self::ShowEpochName
         )

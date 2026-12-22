@@ -1392,11 +1392,7 @@ fn world_notify_loaded(owner: &crate::sim_world::WorldCell, major: u32, minor: u
             } {
                 let unit = foundation.unload(owner, sim_world);
                 // Unloading may have changed both the owner and the class.
-                ({
-                    let world = &*sim_world;
-                    ee_sim::units::tech_cases::UnitPreload::class(world, unit, true)
-                })
-                .post();
+                ee_sim::world::preload::PreloadPost::class(sim_world, unit, true).post(sim_world);
             }
         }
     }

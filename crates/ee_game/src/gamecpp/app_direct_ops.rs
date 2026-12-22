@@ -54,13 +54,8 @@ mod stubs {
     pub(crate) fn window_client_origin(_sim_world: &mut ee_sim::World) -> ee_base::math::types::Ge2DPoint {
         Default::default()
     }
-    pub(crate) fn new_data_preloading(
-        _: &'static crate::sim_world::WorldCell,
-        _: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
-        _sim_world: &mut ee_sim::World,
-    ) {
-    }
-    pub(crate) fn preload_delete(_: &ee_sim::world::preload::PreloadQueue, _sim_world: &mut ee_sim::World) {}
+    pub(crate) fn new_data_preloading(_: &'static crate::sim_world::WorldCell, _sim_world: &mut ee_sim::World) {}
+    pub(crate) fn preload_delete(_: &crate::preload_queue::PreloadQueue, _sim_world: &mut ee_sim::World) {}
     pub(crate) fn new_user_interface(
         _: &'static crate::sim_world::WorldCell,
         _: ee_sim::rmap::object::GeneratorCatalog,
@@ -148,7 +143,7 @@ mod imp {
 
         MouseSetWindowBounds,
         WindowClientOrigin(&'a mut ee_base::math::types::Ge2DPoint),
-        PreloadDelete(&'a ee_sim::world::preload::PreloadQueue),
+        PreloadDelete(&'a crate::preload_queue::PreloadQueue),
         StDeleteEffects(P),
         WSetEffectManager(P),
         PrefSetRasterizerName,
@@ -407,17 +402,13 @@ mod imp {
         exec(AppCmd::WindowClientOrigin(&mut origin), sim_world);
         origin
     }
-    pub(crate) fn new_data_preloading(
-        owner: &'static crate::sim_world::WorldCell,
-        shared: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
-        sim_world: &mut ee_sim::World,
-    ) {
+    pub(crate) fn new_data_preloading(owner: &'static crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
         g::set!(
             gDataPreLoading,
-            crate::preload::ee_preload_construct(owner, shared, ee_base::ts::ThreadPriority::Normal, sim_world)
+            crate::preload::ee_preload_construct(owner, ee_base::ts::ThreadPriority::Normal, sim_world)
         );
     }
-    pub(crate) fn preload_delete(preload: &ee_sim::world::preload::PreloadQueue, sim_world: &mut ee_sim::World) {
+    pub(crate) fn preload_delete(preload: &crate::preload_queue::PreloadQueue, sim_world: &mut ee_sim::World) {
         exec(AppCmd::PreloadDelete(preload), sim_world);
     }
     pub(crate) fn new_user_interface(

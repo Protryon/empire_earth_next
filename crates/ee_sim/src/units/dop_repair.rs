@@ -184,10 +184,10 @@ fn carries(carrier: &Unit, passenger: UnitId, id: u32) -> bool {
 
 /// Posting research can wake the media worker. Read the player's wonder
 /// entry after that post returns, even when the unit existed before it.
-fn research_post(world: &crate::World, unit: u64) -> Option<super::tech_cases::UnitPreload> {
+fn research_post(world: &crate::World, unit: u64) -> Option<crate::world::preload::PreloadPost> {
     let tech = super::rec::unit_in(world, unit)?.complex.mCurrentResearch;
     (tech != TECH_NONE).then(|| {
-        super::tech_cases::UnitPreload::read(world, unit, crate::world::preload::MediaPost::LoadTechnology, tech)
+        crate::world::preload::PreloadPost::read(world, unit, crate::world::preload::MediaPost::LoadTechnology, tech)
     })
 }
 

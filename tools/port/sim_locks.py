@@ -52,7 +52,6 @@ ALLOWED = {
     'world/camera_targets.rs': 6,
     "world/game_hooks.rs": 5,
     'world/graphic_effects.rs': 5,
-    'world/preload.rs': 5,
     'world/ui_posts.rs': 5,
     'world/view/header.rs': 4,
 }
@@ -63,7 +62,6 @@ ALLOWED = {
 CRATES = ('ee_base', 'ee_data', 'ee_models', 'ee_lua')
 LOWER = {
     'ee_base::DrawNotice',
-    'ee_base::Event',
     'ee_base::MessageThread',
     'ee_base::RandomStream',
     'ee_base::UnitTrace',

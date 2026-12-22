@@ -202,6 +202,7 @@ pub mod preload;
 // the pre-loading thread's media objects' bodies (EEGraphicObject, EEGraphicEffect, EESoundObject, EEMusicObject;
 // world lane round 2)
 pub mod preload_media;
+pub(crate) mod preload_queue;
 
 // a player's campaign progress (EECampaignProgress whole; world lane round 1)
 pub mod campaign;

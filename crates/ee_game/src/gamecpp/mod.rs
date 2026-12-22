@@ -568,7 +568,7 @@ pub(crate) fn mouse_set_position_xy(x: f32, y: f32) {
 }
 
 /// Quits the data preloading thread.
-pub(crate) fn preload_shutdown(preload: &ee_sim::world::preload::PreloadQueue) {
+pub(crate) fn preload_shutdown(preload: &crate::preload_queue::PreloadQueue) {
     crate::preload::shutdown(preload);
 }
 

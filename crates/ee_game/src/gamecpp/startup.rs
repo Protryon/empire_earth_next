@@ -527,7 +527,7 @@ pub fn start_workers(owner: &'static crate::sim_world::WorldCell, sim_world: &mu
     super::music_io::create(owner);
     super::app_direct_ops::new_graphics(owner, &shared);
     verify(crate::gamecpp::globals::have!(gGraphics), 2018);
-    super::app_direct_ops::new_data_preloading(owner, &shared, sim_world);
+    super::app_direct_ops::new_data_preloading(owner, sim_world);
     verify(crate::gamecpp::globals::have!(gDataPreLoading), 2022);
     let physics = crate::physics::new_physics(
         owner,
@@ -538,7 +538,7 @@ pub fn start_workers(owner: &'static crate::sim_world::WorldCell, sim_world: &mu
     owner.install_physics(&physics);
     sim_world.publish_clock();
     physics.rts.mStartThreadMainLoop.get().expect("physics start event").set();
-    let preload = shared.preload.clone();
+    let preload = owner.preload.clone();
     register_shutdown(move |_| shut_down_workers(owner, &preload, physics));
     crate::sim_world::set_enforce_guard(owner, true);
 }
@@ -635,8 +635,9 @@ pub fn clear_game(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::W
     // The queue barrier below cannot wait on a second world writer.
     super::render_object::release_scene(owner, sim_world);
     super::render_to::post_queue_barrier_and_wait(crate::rts::graphics::GraphicsId::current());
-    let queue = owner.shared().preload.clone();
-    crate::preload::ee_preload_wait_for_queue(&queue, crate::gamecpp::globals::get!(gDataPreLoading));
+    // What this edit has asked of the loader goes ahead of the barrier.
+    (owner as &dyn ee_sim::world::game_hooks::GameWorld).flush_outputs_in(sim_world);
+    crate::preload::ee_preload_wait_for_queue(&owner.preload, crate::gamecpp::globals::get!(gDataPreLoading));
     if super::net::present() {
         super::comm_delete(true);
     }
@@ -724,7 +725,7 @@ fn shut_down_physics(quit_thread: impl FnOnce(), detach: impl FnOnce(), delete: 
 /// takes the writer (holding it there deadlocked Quit Game); the deletions then run under the writer.
 pub fn shut_down_workers(
     owner: &'static crate::sim_world::WorldCell,
-    preload: &ee_sim::world::preload::PreloadQueue,
+    preload: &crate::preload_queue::PreloadQueue,
     physics: std::sync::Arc<crate::physics::EePhysicsObject>,
 ) {
     stop_physics_timer(owner);
@@ -746,7 +747,7 @@ pub fn shut_down_workers(
 /// [`shut_down_workers`]' deletions under the world writer, after the physics thread has quit.
 fn stop_workers(
     owner: &crate::sim_world::WorldCell,
-    preload: &ee_sim::world::preload::PreloadQueue,
+    preload: &crate::preload_queue::PreloadQueue,
     physics: std::sync::Arc<crate::physics::EePhysicsObject>,
     sim_world: &mut ee_sim::World,
 ) {

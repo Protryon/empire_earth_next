@@ -574,8 +574,9 @@ fn reload_saved_game(
         if crate::ui_runtime::ui_objects::editor_form().is_some() {
             super::ui_editor_clear_selection(sim_world);
         }
-        let queue = owner.shared().preload.clone();
-        crate::preload::ee_preload_wait_for_queue(&queue, super::globals::get!(gDataPreLoading));
+        // What this edit has asked of the loader goes ahead of the barrier.
+        (owner as &dyn ee_sim::world::game_hooks::GameWorld).flush_outputs_in(sim_world);
+        crate::preload::ee_preload_wait_for_queue(&owner.preload, super::globals::get!(gDataPreLoading));
         super::world::clear_g_world(owner, sim_world);
         super::world::start_game(owner, state, launch, sim_world);
         super::state::reset(state);

@@ -6,7 +6,7 @@ an alias, a trait, `arc_swap` or an atomic used as a lock.
 
 `tools/port/sim_locks.py` keeps it so. `tools/rust_build.py gate` runs it. Its `ALLOWED` table lists the files that
 still name a lock, and its numbers only go down. `--list` prints every site. At the start: 32 files, 124 names. Now:
-18 files, 90 names.
+14 files, 66 names.
 
 ## Done
 
@@ -28,6 +28,7 @@ still name a lock, and its numbers only go down. `--list` prints every site. At 
 | `app/capture.rs` stream | the capture's file, filters and folded batches | `Recording` sends each record in order through a bounded channel. `capture::Writer` applies the filters, folds the batches and writes, on a thread `ee_game` starts (`sim_world::write_capture`). `Recording::flush` waits for it before a divergence or the end of a run exits |
 | `app/capture.rs` scopes, `app/sight_capture.rs` | which outermost sight, placement and economy operations are open, by thread | `World::capture_scopes`, closed with the World in hand. One World runs one operation at a time, so only the threads that own a tick are still told apart |
 | `units/upgrade_media.rs` | two recursive sections, and a wait for a load another thread began | nothing. A request holds `&mut World` until it is done, so only a callback of the same thread could meet a load in progress, and it would have waited for itself. Two flags say that a load has begun |
+| `world/preload.rs` | the background media loader's worker slot | `ee_game::preload_queue`, owned by `WorldCell`: the simulation, the UI and the loader share it. The simulation's posts are world outputs (`Output::Preload`). A caller that drains the queue while it holds the World delivers the pending outputs first |
 | `tech/calamity_record.rs` cast heads | one cast's record, published to `ee_game` under an opaque key | `World::active_casts` owns the active and the starting casts. A handle names one cast in its World, and `ee_game` finds the record in the World it is passed. A load's repaired casts stay in `RepairedCasts` until they are installed |
 
 The effect seeds are atomics because `SharedWorld` is behind an `Arc`. Each is one value stepped in one operation and
@@ -51,7 +52,6 @@ Ordered by what to take next. "Threads" is who really touches it.
 | `world/game_hooks.rs` `rts_record`, `world_record`; `world/view/header.rs` | plain copies of world settings | simulation, UI, network, graphics | World fields, published to `ee_game` once a tick |
 | `units/physics_save.rs` `SessionClock` | the published clock (`arc_swap`) | the simulation writes, others read outside the World | `ee_game` publishes the clock after each edit. The daylight input arrives with the tick |
 | `app/minimap_state.rs` | the map's layers, taken out by one visitor at a time | physics, graphics, UI | published snapshots: \"The minimap\" below |
-| `world/preload.rs` | the preloader's worker slot | simulation posts, UI posts, the worker | the queue in `ee_game`, posts as world outputs in their present order |
 | `world/ui_posts.rs` | the UI's queue endpoints and pending chat | simulation posts, UI | as above |
 | `world/camera_targets.rs` | camera records and projections | UI, graphics, physics | `ee_game` owns them. The tick gets an input snapshot and returns camera commands |
 | `world/graphic_effects.rs`, `units/audio.rs` | effect and sound tables | loaders write, simulation and graphics read | immutable tables per db load, handed to the World |

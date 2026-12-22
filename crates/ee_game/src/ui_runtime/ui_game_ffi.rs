@@ -9,7 +9,7 @@ pub(super) struct GameHost<'a>(pub(super) &'a crate::ui_runtime::ui_objects::EeS
 
 impl ui_game::GameLoader for GameHost<'_> {
     fn post_load(&mut self, skip_media: bool, clear_world: bool) {
-        self.0.session.preload.load_game(skip_media, clear_world);
+        self.0.owner.preload.load_game(skip_media, clear_world);
     }
     fn file_op(&mut self, op: u32, file: ee_base::fs::FileHandle, b: i64, sim_world: &mut ee_sim::World) -> i64 {
         crate::ui_runtime::ui_game_calls::file_op(&mut crate::ui_host::game_cpp::Ffi, op, file, b, sim_world)
@@ -103,7 +103,7 @@ impl ui_game::UiQueue for GameHost<'_> {
             exit.release(self, world)
         });
         crate::preload::ee_preload_wait_for_queue(
-            &self.0.session.preload,
+            &self.0.owner.preload,
             crate::gamecpp::globals::get!(gDataPreLoading),
         );
         owner.command(|world| {
@@ -146,7 +146,7 @@ impl UiHost for GameHost<'_> {
         }
         if op == ui_game::EE_SCREENS_UG_OP_WAIT_PRELOAD {
             crate::preload::ee_preload_wait_for_queue(
-                &self.0.session.preload,
+                &self.0.owner.preload,
                 crate::gamecpp::globals::get!(gDataPreLoading),
             );
             return 0;

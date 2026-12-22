@@ -350,7 +350,7 @@ fn load_or_save_game(m: P, sim_world: &mut ee_sim::World, world_cell: &'static c
 }
 
 /// The sender's cheat unit class changed: the old class's data unloaded for every player and the new one preloaded.
-fn load_unit_data(m: P, shared: &ee_sim::world::game_hooks::SharedWorld, sim_world: &mut ee_sim::World) {
+fn load_unit_data(m: P, sim_world: &mut ee_sim::World) {
     let pl = sender(m, sim_world);
     let class = get_i32(m, 1) as u32;
     if super::records::with_player(pl, |p| p.fields.mHackUnitClass, sim_world) != class {
@@ -360,11 +360,12 @@ fn load_unit_data(m: P, shared: &ee_sim::world::game_hooks::SharedWorld, sim_wor
             }
             let players = super::records::PublishedWorld::from_world(sim_world);
             for i in 1..players.count {
-                shared.preload.post_media(
-                    ee_sim::world::preload::MediaPost::class(load),
-                    super::records::player_rts(players.at(i64::from(i)), sim_world).mPlayerID as i32,
-                    hack as i32,
-                );
+                ee_sim::world::preload::PreloadPost {
+                    kind: ee_sim::world::preload::MediaPost::class(load),
+                    player: super::records::player_rts(players.at(i64::from(i)), sim_world).mPlayerID as i32,
+                    value: hack as i32,
+                }
+                .post(sim_world);
             }
         };
         preload(false, super::records::with_player(pl, |p| p.fields.mHackUnitClass, sim_world), sim_world);
@@ -626,7 +627,7 @@ pub fn msg_body(
         GameMessage::CivUpgradesRequested => civ_upgrades_requested(owner, m, sim_world),
         GameMessage::LoadMainScreen => load_main_screen(owner, m, shared, sim_world),
         GameMessage::LoadOrSaveGame => load_or_save_game(m, sim_world, owner),
-        GameMessage::LoadUnitData => load_unit_data(m, shared, sim_world),
+        GameMessage::LoadUnitData => load_unit_data(m, sim_world),
         GameMessage::MigrationSlotInfo => migration_slot_info(owner, m, sim_world),
         GameMessage::SendFlare => send_flare(owner, m, sim_world),
         GameMessage::StartLoading => {

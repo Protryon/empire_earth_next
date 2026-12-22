@@ -3,15 +3,16 @@
 //! opaque gDataPreLoading value identifies the active worker but is never read
 //! as a pointer to a mutable record.
 
-use ee_sim::world::preload::{MediaPost, PreloadQueue, MESSAGE_LOAD_GAME, MESSAGE_QUEUE_DONE, MESSAGE_QUIT};
+use crate::preload_queue::{
+    PreloadQueue, Worker, MESSAGE_LOAD_CLASS, MESSAGE_LOAD_GAME, MESSAGE_LOAD_TECHNOLOGY, MESSAGE_QUEUE_DONE,
+    MESSAGE_QUIT, MESSAGE_UNLOAD_CLASS, MESSAGE_UNLOAD_TECHNOLOGY,
+};
 use std::ffi::c_void;
 use std::ptr::null_mut;
 use std::sync::{Arc, Mutex};
 
 use ee_base::ts::{Event, MessageThread, SCHEDULER};
 use ee_base::util::fp;
-
-use ee_sim::world::preload::Worker;
 
 #[derive(Clone, Copy)]
 struct Dispatch<'a> {
@@ -76,12 +77,8 @@ fn load_game_error_done(_: &[u8]) {
 }
 
 /// `kThreadMessageQuit` and the pre-loader's messages.
-const MESSAGE_LOAD_CLASS: u32 = MediaPost::LoadClass as u32;
 const MESSAGE_START_QUEUEING: u32 = 0x407;
 const MESSAGE_FLUSH_QUEUE: u32 = 0x408;
-const MESSAGE_UNLOAD_CLASS: u32 = MediaPost::UnloadClass as u32;
-const MESSAGE_LOAD_TECHNOLOGY: u32 = MediaPost::LoadTechnology as u32;
-const MESSAGE_UNLOAD_TECHNOLOGY: u32 = MediaPost::UnloadTechnology as u32;
 /// `kSlotNone`
 const SLOT_NONE: u8 = 0xff;
 /// `kFPPrecision53`.
@@ -333,15 +330,14 @@ pub fn ee_preload_start_queueing() {
 /// mutex at startup. No scheduler or event wait holds this mutex.
 pub fn ee_preload_construct(
     owner: &'static crate::sim_world::WorldCell,
-    shared: &Arc<ee_sim::world::game_hooks::SharedWorld>,
     priority: ee_base::ts::ThreadPriority,
     _sim_world: &mut ee_sim::World,
 ) -> *mut c_void {
     use crate::gamecpp::gameops_direct::verify;
     let (created, done, queue_done) = (Event::new(true), Event::new(true), Event::new(true));
     ee_preload_reset();
-    let loader = shared.preload.start(|| {
-        let queue = shared.preload.clone();
+    let loader = owner.preload.start(|| {
+        let queue = owner.preload.clone();
         let thread = SCHEDULER
             .spawn(0, move || {
                 ee_preload_main(Dispatch { owner, queue: &queue });
@@ -385,7 +381,7 @@ pub fn ee_preload_reset() {
 /// class/tech media messages on the pre-loader thread can acquire [`crate::sim_world::WorldCell`] without deadlocking.
 pub fn ee_preload_wait_for_queue(queue: &PreloadQueue, p: *mut c_void) -> i64 {
     let Some(loader) = queue.current().filter(|loader| Arc::as_ptr(loader).cast_mut().cast::<c_void>() == p) else {
-        return i64::from(ee_sim::world::preload::POST_NOT_FOUND);
+        return i64::from(crate::preload_queue::POST_NOT_FOUND);
     };
     let (reads, writes) = crate::sim_world::held_depths();
     let suspend_write = writes > 0 && reads == 0;
@@ -413,7 +409,7 @@ mod tests {
     fn queue_wait_rejects_a_missing_worker_before_releasing_any_locks() {
         assert_eq!(
             ee_preload_wait_for_queue(&PreloadQueue::default(), null_mut()),
-            i64::from(ee_sim::world::preload::POST_NOT_FOUND)
+            i64::from(crate::preload_queue::POST_NOT_FOUND)
         );
     }
 
@@ -434,7 +430,7 @@ mod tests {
         let old = first.start(start).unwrap();
         second.start(start).unwrap();
         let handle = Arc::as_ptr(&old).cast_mut().cast();
-        assert_eq!(ee_preload_wait_for_queue(&second, handle), i64::from(ee_sim::world::preload::POST_NOT_FOUND));
+        assert_eq!(ee_preload_wait_for_queue(&second, handle), i64::from(crate::preload_queue::POST_NOT_FOUND));
         scheduler.shutdown();
     }
 
