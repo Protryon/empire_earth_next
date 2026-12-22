@@ -1,0 +1,9 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -737,5 +737,5 @@
+     end
+     if #ids == 0 then return end
+-    local code, _, n = "watch", nil, 0
++    local code, _, n = ai.attack(ids, enemy.id)
+     print(string.format("classic_lua militia.relief id=%d class=%s pos=%d,%d attacker=%d enemy=%s"
+         .. " first=%d picked=%d sent=%d result=%s", site.id, site.type, site.x, site.y,
