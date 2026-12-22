@@ -2227,10 +2227,14 @@ pub mod game {
         ($($ty:tt)+) => {
             impl PlayerBodyHost for $($ty)+ {
                 fn delete_town(&mut self, town: u64, sim_world: &mut crate::World) {
-                    crate::cp::town_game::delete_town_in(self.world_owner(), town, sim_world);
+                    if let Some(town) = crate::ids::TownHandle::from_u64(town) {
+                        crate::cp::town_game::delete_town_in(self.world_owner(), town, sim_world);
+                    }
                 }
                 fn delete_herd(&mut self, herd: u64, sim_world: &mut crate::World) {
-                    crate::cp::herd_game::delete_herd_in(self.world_owner(), herd, sim_world);
+                    if let Some(herd) = crate::ids::HerdHandle::from_u64(herd) {
+                        crate::cp::herd_game::delete_herd_in(self.world_owner(), herd, sim_world);
+                    }
                 }
                 fn swap_player_lists(&mut self, swap: PlayerListSwap, sim_world: &mut crate::World) {
                     self.drain_lists([player_lists::ListEdit::Swap(swap)], sim_world);
@@ -2244,7 +2248,9 @@ pub mod game {
                     self.deliver_events(player_events::EventBatch::clear(player,owned), None, sim_world);
                 }
                 fn herd_repair(&mut self, herd: u64, version: (u32, u32), sim_world: &mut crate::World) {
-                    crate::cp::herd_game::repair_pointers_in(self.world_owner(), herd, version, sim_world);
+                    if let Some(herd) = crate::ids::HerdHandle::from_u64(herd) {
+                        crate::cp::herd_game::repair_pointers_in(self.world_owner(), herd, version, sim_world);
+                    }
                 }
                 fn register_herds(&mut self, player: PlayerHandle, sim_world: &mut crate::World) {
                     use crate::units::player_areas::{Areas,AreaKind};

@@ -70,7 +70,7 @@ pub mod town_game;
 mod town_tests;
 pub mod town_world;
 
-use crate::ids::PlayerHandle;
+use crate::ids::{PlayerHandle, UnitHandle, UnitHandleKey};
 use crate::units::player::PlayerMutation;
 
 /// Loading and save capture resolve slots in the installed roster only.
@@ -128,23 +128,23 @@ impl Selection for Owner {
     }
 }
 
-/// Resolves a transitional unit handle to a typed [`crate::ids::UnitId`] inside an existing [`crate::World`] borrow.
+/// Resolves a unit handle to a [`crate::ids::UnitId`] inside an existing [`crate::World`] borrow.
 #[cfg_attr(test, allow(dead_code))]
 #[inline]
-pub(crate) fn unit_id_in(w: &crate::World, handle: u64) -> Option<crate::ids::UnitId> {
+pub(crate) fn unit_id_in(w: &crate::World, handle: impl UnitHandleKey) -> Option<crate::ids::UnitId> {
     w.units().id_of_handle(handle)
 }
 
 /// A host argument is a handle. Across a callback retain the generational
 /// key instead, so a replacement at the same address cannot be mistaken for it.
 enum UnitKey {
-    Handle(u64),
+    Handle(Option<UnitHandle>),
     Id(crate::ids::UnitId),
 }
 
-impl From<u64> for UnitKey {
-    fn from(handle: u64) -> Self {
-        Self::Handle(handle)
+impl<K: UnitHandleKey> From<K> for UnitKey {
+    fn from(handle: K) -> Self {
+        Self::Handle(handle.key())
     }
 }
 
@@ -170,9 +170,9 @@ struct EditUnit<F>(UnitKey, F);
 
 #[cfg(not(test))]
 impl<F: FnOnce(&mut crate::world::Unit) -> Option<crate::ids::UnitId>> PlayerMutation for EditUnit<F> {
-    type Output = u64;
+    type Output = Option<UnitHandle>;
 
-    fn apply_in(self, world: &mut crate::World) -> u64 {
+    fn apply_in(self, world: &mut crate::World) -> Option<UnitHandle> {
         self.0.edit_in(world, self.1)
     }
 }
@@ -182,10 +182,10 @@ impl UnitKey {
         self,
         world: &mut crate::World,
         change: impl FnOnce(&mut crate::world::Unit) -> Option<crate::ids::UnitId>,
-    ) -> u64 {
-        let Some(unit) = self.select_in(world).and_then(|id| world.units_mut().get_mut(id)) else { return 0 };
-        let detached = change(unit);
-        world.units().handle_of_opt(detached)
+    ) -> Option<UnitHandle> {
+        let unit = self.select_in(world).and_then(|id| world.units_mut().get_mut(id))?;
+        let detached = change(unit)?;
+        world.units().key_of(detached)
     }
 }
 
@@ -234,19 +234,19 @@ mod access_tests {
     #[test]
     fn unit_edits_reject_reused_ids_and_resolve_links_before_release() {
         let mut world = crate::World::new();
-        let (id, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
-        let (holder, link) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let (id, handle) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+        let (holder, link) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
         world.units_mut().get_mut(id).unwrap().complex.mHolder = Some(holder);
-        assert_eq!(UnitKey::Handle(handle).edit_in(&mut world, |u| u.complex.mHolder.take()), link);
+        assert_eq!(UnitKey::from(handle).edit_in(&mut world, |u| u.complex.mHolder.take()), Some(link));
         assert_eq!(world.units().get(id).unwrap().complex.mHolder, None);
         world.units_mut().remove(holder);
         let (replacement, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         assert_ne!(replacement, holder);
         assert!(LiveUnit(UnitKey::Id(holder)).select_in(&world).is_none());
         assert_eq!(LiveUnit(UnitKey::Id(replacement)).select_in(&world).unwrap().unit_id(), Some(replacement));
-        assert_eq!(UnitKey::Id(holder).edit_in(&mut world, |_| unreachable!()), 0);
+        assert_eq!(UnitKey::Id(holder).edit_in(&mut world, |_| unreachable!()), None);
         world.units_mut().get_mut(id).unwrap().complex.mLastAttacker = Some(holder);
-        assert_eq!(UnitKey::Id(id).edit_in(&mut world, |u| u.complex.mLastAttacker.take()), 0);
+        assert_eq!(UnitKey::Id(id).edit_in(&mut world, |u| u.complex.mLastAttacker.take()), None);
     }
 
     #[test]
@@ -324,8 +324,8 @@ mod access_tests {
         // Cross-world handles never resolve in the sibling World.
         assert!(Owner::Player(player_a).select_in(&world_b).is_none());
         assert!(Owner::Installed(player_b).select_in(&world_a).is_none());
-        assert!(UnitKey::Handle(unit_handle_a).select_in(&world_b).is_none());
-        assert!(UnitKey::Handle(unit_handle_b).select_in(&world_a).is_none());
+        assert!(UnitKey::from(unit_handle_a).select_in(&world_b).is_none());
+        assert!(UnitKey::from(unit_handle_b).select_in(&world_a).is_none());
     }
 
     #[test]
@@ -373,17 +373,17 @@ mod access_tests {
 
         // Handle-based Selection::read_in resolves only in the owning World.
         assert_eq!(
-            (Owner::Installed(player_a), UnitKey::Handle(unit_handle_a))
+            (Owner::Installed(player_a), UnitKey::from(unit_handle_a))
                 .read_in(&world_a, |w, (p, id)| { (p.handle(), w.units().get(id).unwrap().unit.mHitPoints) }),
             Some((player_a, 150)),
         );
         assert_eq!(
-            (Owner::Installed(player_b), UnitKey::Handle(unit_handle_b))
+            (Owner::Installed(player_b), UnitKey::from(unit_handle_b))
                 .read_in(&world_b, |w, (p, id)| { (p.handle(), w.units().get(id).unwrap().unit.mHitPoints) }),
             Some((player_b, 420)),
         );
         assert!((Owner::Player(player_a), UnitKey::Id(unit_id_b)).read_in(&world_b, |_, _| ()).is_none());
-        assert!((Owner::Slot(1), UnitKey::Handle(unit_handle_a)).read_in(&world_b, |_, _| ()).is_none());
-        assert!((Owner::Slot(1), UnitKey::Handle(unit_handle_b)).read_in(&world_a, |_, _| ()).is_none());
+        assert!((Owner::Slot(1), UnitKey::from(unit_handle_a)).read_in(&world_b, |_, _| ()).is_none());
+        assert!((Owner::Slot(1), UnitKey::from(unit_handle_b)).read_in(&world_a, |_, _| ()).is_none());
     }
 }

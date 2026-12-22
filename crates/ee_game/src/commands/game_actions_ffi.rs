@@ -288,7 +288,7 @@ impl OrderHost for CommandContext<'_> {
         unit_view(unit, world).map_or(0, |unit| unit.resource_amount())
     }
     fn is_animal_on_map(&mut self, unit: UnitHandle, world: &World) -> bool {
-        self.owner.is_some() && ee_sim::cp::herd_world::game::is_animal_on_map_in(world, unit.raw_u64(), false)
+        self.owner.is_some() && ee_sim::cp::herd_world::game::is_animal_on_map_in(world, unit, false)
     }
     fn is_disabled(&mut self, unit: UnitHandle, world: &World) -> bool {
         complex_view(unit, world).is_some_and(|unit| unit.complex_fields().mIsDisabled)

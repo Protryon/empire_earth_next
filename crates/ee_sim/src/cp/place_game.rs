@@ -231,7 +231,7 @@ impl PlaceHost for Game<'_> {
         })
     }
     fn runway_end(&mut self, airport: u64) -> (u32, Tile) {
-        super::UnitKey::Handle(airport)
+        super::UnitKey::from(airport)
             .read_in(self.world, |world, id| {
                 super::place_host::runway(airport, |handle| {
                     let view = if handle == airport {
@@ -343,7 +343,7 @@ impl PlaceHost for Game<'_> {
     }
     fn within_drop_distance(&mut self, site: u64, ids: &[u32], area: f32) -> bool {
         use crate::units::unit_geom::{distance_squared_y_first, physical_xy, target_xy};
-        super::UnitKey::Handle(site)
+        super::UnitKey::from(site)
             .read_in(self.world, |world, id| {
                 let from = physical_xy(world.units().get(id));
                 ids.iter().any(|&id| {
