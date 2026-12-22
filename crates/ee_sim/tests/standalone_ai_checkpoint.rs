@@ -96,7 +96,7 @@ fn start(store: &WorldStore) {
         .update(|world| schedule::restore_installed_players(world, SavedSchedule { next_player: 1, next_time: 10000 }))
         .unwrap();
     for (slot, entry) in [2, 3].into_iter().zip(catalog()) {
-        let cp = CpHandle::from(store.inspect(|world| world.player_handle(id(slot))));
+        let cp = CpHandle::from(store.inspect(|world| world.player_key(id(slot)).unwrap()));
         store.update(|sim_world| next_game::next_state_set_ai(store, cp, &entry.id, sim_world));
         let mut memory = b"EELM\x01".to_vec();
         memory.extend(u64::from(slot).to_le_bytes());
@@ -158,7 +158,7 @@ fn fresh_roster_opens_the_due_engine_without_advancing_a_later_seat() {
         world.population_rules =
             Some(PopulationRules { player_limit: 50, deathmatch: false, lobby_difficulty: 0, wonders_to_win: 1 });
         schedule::start_installed_players(world).unwrap();
-        [2, 3].map(|slot| CpHandle::from(world.player_handle(id(slot))))
+        [2, 3].map(|slot| CpHandle::from(world.player_key(id(slot)).unwrap()))
     });
     store.update(|sim_world| next_game::next_state_set_ai(store.as_ref(), first, b"first", sim_world));
     store.update(|sim_world| next_game::next_state_set_ai(store.as_ref(), second, b"missing", sim_world));
@@ -195,7 +195,7 @@ fn inactive_seat_keeps_unit_state_absent_until_activation() {
     let live = dormant();
     live.update(schedule::start_installed_players).unwrap();
     for (slot, entry) in [2, 3].into_iter().zip(catalog()) {
-        let player = live.inspect(|world| world.player_handle(id(slot)));
+        let player = live.inspect(|world| world.player_key(id(slot)).unwrap());
         live.update(|sim_world| {
             next_game::next_state_set_ai(live.as_ref(), CpHandle::from(player), &entry.id, sim_world)
         });
@@ -203,7 +203,7 @@ fn inactive_seat_keeps_unit_state_absent_until_activation() {
     // A real unit layer on another inactive seat must still round-trip
     // and undergo full validation in the same archive.
     live.update(|world| {
-        let cp = CpHandle::from(world.player_handle(id(2)));
+        let cp = CpHandle::from(world.player_key(id(2)).unwrap());
         let units = units_save::UnitsSave { memory_ms: 2000, ..Default::default() };
         assert!(units_bind::units_load(world, cp, &units_save::encode(&units)));
     });

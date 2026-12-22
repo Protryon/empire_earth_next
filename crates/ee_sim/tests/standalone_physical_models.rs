@@ -118,15 +118,13 @@ fn physical_models_reject_generated_and_unbound_placements() {
     let (mut world, _, root) = setup(1., false);
     let key = populate(&mut world, None);
     let collision = world.shared.models.collision_id(root);
-    world.units_mut().get_mut(key).unwrap().physical_model.built_volumes = Some(ee_sim::world::unit::ModelVolumes {
-        collision_model: collision,
-        center: Default::default(),
-        radius: 1.,
-        bbox: Default::default(),
+    world.units_mut().get_mut(key).unwrap().physical_model.built = Some(ee_sim::world::unit::BuiltModel {
+        volumes: ee_sim::world::unit::ModelVolumes { center: Default::default(), radius: 1., bbox: Default::default() },
+        mesh: Default::default(),
     });
     assert!(UnitArchive::capture(&world).is_err());
     let placement = &mut world.units_mut().get_mut(key).unwrap().physical_model;
-    placement.built_volumes = None;
+    placement.built = None;
     placement.collision_model = collision;
     assert!(UnitArchive::capture(&world).is_err());
     world.units_mut().get_mut(key).unwrap().physical_model.model = Some(root);

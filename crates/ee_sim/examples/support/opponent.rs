@@ -46,7 +46,7 @@ fn invalid(reason: &'static str) -> io::Error {
 
 pub(super) struct Opponent {
     store: Arc<WorldStore>,
-    player: u64,
+    player: ee_sim::ids::PlayerHandle,
     catalog: [Entry; 1],
     civilizations: BTreeMap<Vec<u8>, Civilization>,
     replies: ReplyReplay,
@@ -80,7 +80,7 @@ impl Opponent {
             if WorldView::from_world(world).is_some() || seat.computer().is_none() || seat.rts.mPlayerID != 2 {
                 return Err(invalid("expected an installed computer in slot two"));
             }
-            let player = seat.as_handle();
+            let player = seat.handle();
             let mut modules = LuaModules::default();
             modules.insert(r"ai\merchant.lua".into(), Some(SCRIPT.to_vec()));
             world.ai_session().configure_modules(modules);
@@ -157,7 +157,7 @@ impl Opponent {
 
 impl Drop for Opponent {
     fn drop(&mut self) {
-        let mut step = Some(PlayerRetirement::reset_scripts(self.player));
+        let mut step = Some(PlayerRetirement::reset_scripts(self.player.raw_u64()));
         while let Some(current) = step {
             step = self.store.update(|sim_world| {
                 current.advance(sim_world).continue_value().unwrap().resume(self.store.as_ref(), sim_world)

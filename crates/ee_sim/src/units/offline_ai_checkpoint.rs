@@ -188,7 +188,7 @@ fn fresh_controllers(world: &World) -> Result<Vec<(PlayerId, CpHandle)>, &'stati
             if id.raw() == 0 || seat.raw_id() != u32::from(id.raw()) {
                 return Err("invalid AI player ID");
             }
-            players.push((id, CpHandle::from(seat.as_handle())));
+            players.push((id, CpHandle::from(seat.handle())));
         }
     }
     Ok(players)
@@ -285,7 +285,7 @@ impl<'a> AiCheckpoint<'a> {
             } else {
                 units_bind::checkpoint::save(world, id).ok_or("AI unit state save failed")?
             };
-            players.push((id, CpHandle::from(seat.as_handle()), units));
+            players.push((id, CpHandle::from(seat.handle()), units));
         }
         for (key, count) in Centers::plan(world, defenses.iter().map(|d| &d.centers))? {
             if world.units().holders(key).is_none_or(|n| n <= count) {
