@@ -454,16 +454,20 @@ impl<H: Host> Tcp<H> {
         let Some(host) = host.filter(|_| mode == 1) else {
             return Err(ProtocolError::BadTransfer);
         };
+        self.xfer_socket.store(SOCK_INVALID, Ordering::Relaxed);
         let socket = self.host.open(SOCK_STREAM);
-        self.xfer_socket.store(socket, Ordering::Relaxed);
-        if socket != SOCK_INVALID {
-            let address = SocketAddrV4::new(*host.address.ip(), self.port(XFER_PORT));
-            if self.host.connect(socket, address) {
-                self.host.select_event(socket, event, EVENT_READ);
-                return Ok(Connection { socket, address, state: 1 });
-            }
+        if socket == SOCK_INVALID {
+            return Err(self.last_failure());
         }
-        Err(self.last_failure())
+        let address = SocketAddrV4::new(*host.address.ip(), self.port(XFER_PORT));
+        if !self.host.connect(socket, address) {
+            let error = self.last_failure();
+            self.host.close(socket);
+            return Err(error);
+        }
+        self.xfer_socket.store(socket, Ordering::Relaxed);
+        self.host.select_event(socket, event, EVENT_READ);
+        Ok(Connection { socket, address, state: 1 })
     }
 
     /// The socket for a connection to a game and the game's address; else the result code.
@@ -631,7 +635,15 @@ impl<H: Host> Tcp<H> {
         let mut server = Server::new(game.name, game.address, game.allow_duplicates, game.announce);
         (server.listening, server.xfer) = (game.listening, game.xfer);
         self.open_sockets(&mut server, game, port)?;
-        self.open_transfer_listener(game)?;
+        if let Err(error) = self.open_transfer_listener(game) {
+            if server.listening {
+                self.host.close(server.socket);
+            }
+            if server.xfer {
+                self.host.close(server.xfer_socket);
+            }
+            return Err(error);
+        }
         Ok(server)
     }
 
@@ -668,6 +680,7 @@ impl<H: Host> Tcp<H> {
         {
             let error = self.last_failure();
             self.host.close(listener);
+            self.listen_socket.store(SOCK_INVALID, Ordering::Relaxed);
             return Err(error);
         }
         self.host.select_event(listener, game.listen_event, EVENT_READ);

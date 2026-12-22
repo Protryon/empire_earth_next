@@ -591,6 +591,8 @@ fn connect_for_xfer_validates_its_arguments() {
     tcp.host.0.lock().unwrap().connect_ok = Some(false);
     tcp.host.0.lock().unwrap().last_error = Some(SocketError::Unsupported);
     assert_eq!(tcp.connect_for_xfer(Some(&host), 1, &null_event()).map(drop), native(SocketError::Unsupported));
+    let s = tcp.host.0.lock().unwrap();
+    assert_eq!(s.closed, [1, 3], "the start's probe and the socket that did not connect");
 }
 
 // ---- publish
@@ -668,6 +670,11 @@ fn publish_fails_without_its_transfer_listener() {
     let tcp = activated();
     tcp.host.0.lock().unwrap().listen_ok = Some(false);
     assert_eq!(publish(&tcp, (b"n", b"a"), (false, true), true, false).map(drop), NATIVE_ERROR);
+    let state = tcp.host.0.lock().unwrap();
+    // (1 and 2 are the probes of the start and of the restart)
+    assert_eq!(state.closed, [1, 2, 3, 4], "the datagram socket and the listener: neither keeps its port");
+    drop(state);
+    assert_eq!(tcp.listen_socket(), SOCK_INVALID);
 }
 
 // ---- server datagrams
@@ -994,7 +1001,6 @@ fn client_address_and_detected_games_bounds() {
 
 #[test]
 fn reset_client_clears_only_that_port() {
-    let tcp = activated();
     let server = empty_server();
     server.add_client(sa(1, 1)).unwrap();
     server.add_client(sa(2, 2)).unwrap();
