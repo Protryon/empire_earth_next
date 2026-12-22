@@ -89,7 +89,9 @@ Checked:
   `dialogs_are_answered_by_their_own_kind` both `reset()` the process-wide shell. The two alone, on 2 threads, failed
   220 runs of 400; on 1 thread, none.
 - After the merge of origin/rust: `cargo check` and clippy over the workspace, rustfmt, the library tests of `ee_game` (2,405)
-  and `ee_render` (836) pass. The pictures of the merged build are still to come.
+  and `ee_render` (836) pass. The merged build's pictures: all 27 frames 0.0000%, largest
+  channel difference 7. Its editor session needed four tries ("no frame presented within 15 s" on a busy machine, as the
+  base's had).
 - Not checked: the 4x texture pack (not on the machine), Windows, macOS.
 
 ### Slice 2: the dead paths
