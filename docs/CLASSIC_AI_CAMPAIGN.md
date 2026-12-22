@@ -68,12 +68,22 @@ what happens once those purchases are approved. In a rematch
 on the third playtest map, Classic sent a Spearman and a Maceman
 to one Barracks while another stood idle. Reading each updated
 queue let both start immediately. The first Maceman appeared
-31.8 seconds earlier.
+31.8 seconds earlier. On [16 additional maps](CLASSIC_PRODUCTION.md#sixteen-new-maps)
+the changed seats lost 306 fewer land workers while finishing
+with 293 fewer. Deliveries fell by 0.26%.
 
 On a fresh map a [single wood settlement](CLASSIC_BLOCKED_STORAGE.md)
 at one HP attracted 61 builders. Canceling it after a minute
 with eight or more builders on site returned the crew to work.
-They delivered 6,743 more resources over the replay.
+They delivered 6,743 more resources over the replay. A [second
+case](CLASSIC_BLOCKED_STORAGE.md#how-often-did-a-crew-get-stuck)
+freed 11 workers and cost 1,026 deliveries. The other 31
+comparisons matched tick for tick.
+
+In a separate match [dead elephants](CLASSIC_LIVE_THREATS.md)
+blocked both home gold mines. Checking for positive HP let
+Classic reach Copper and kept miners on gold. The playtest log
+cannot say whether this contributed to the player's game.
 
 [Raids on metal mines](CLASSIC_METAL_RAIDS.md) measure both the
 attacker's income and the defender's deliveries. Several short

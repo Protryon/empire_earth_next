@@ -283,6 +283,14 @@ six gold and two iron. At 78:00 and 78:30 iron was unstaffed.
 At 79:00 five workers were on iron. The job targets, current
 gatherers and accepted orders have different update times.
 
+In [an AI match on another map](CLASSIC_LIVE_THREATS.md) the
+capacity check counted dead elephants as threats, suppressing
+both gold mines. Requiring positive HP fixed that case. The
+log of this playtest does not identify the units counted at
+each site. It does show [which fields were under recent attack
+warnings](#which-farms-were-unsafe) and
+[when mine crews withdrew](#where-the-miners-went).
+
 ### Why did workers keep changing farms?
 
 Before the Bronze payment the AI sometimes reassigned a new

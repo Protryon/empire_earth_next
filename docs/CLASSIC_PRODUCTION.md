@@ -209,3 +209,76 @@ Keep the army, worker and building counts alongside both balances.
 Rows can overlap. The change in other credits only compares
 the tested seat. The last column adjusts both the tested seat
 and its opponent.
+
+## Sixteen new maps
+
+Keep the queue refresh. It corrects a reproducible idle-building
+error. The larger test supports using it, with a small loss of
+worker output and mixed results on age progression. It does not
+establish a general win-rate increase.
+
+The [full comparison](classic_queue_final.csv) uses 504–519 with
+the same rules as the pilot and a 150-minute limit. Start each
+game from Prehistoric. Each map supplies one unmodified game
+and two games changing only one seat at a time. All 48 runs
+passed checks for the actual AI modules, match settings, outcome
+and coverage through the last tick, **461,911 ticks** in total.
+Scores use the last shared sample for each pair. Age timestamps
+and results use each full game. The paired seats share controls.
+
+The [training receipts](classic_queue_final_orders.csv) show 16
+first differences in the selected producer and ten in the orders
+themselves. The latter include the refunded citizen on 505.
+Six pairs kept every training batch. Seven pairs matched every
+simulation tick. In all 25 changed games the first different
+order came before or at the first different tick.
+
+| Across 32 seat comparisons | Previous | Refresh |
+| --- | ---: | ---: |
+| Wins / losses / time limits | 5 / 5 / 22 | 6 / 5 / 21 |
+| Reached Copper / Bronze / Dark / Middle | 28 / 25 / 19 / 16 | 27 / 24 / 19 / 14 |
+| Land workers lost / left | 3,863 / 5,199 | 3,557 / 4,906 |
+| Killed by the opponent on land, excluding off-map removals | 3,287 | 2,960 |
+| Of those, within 12 tiles of town | 1,713 | 1,421 |
+| Boats lost | 383 | 311 |
+| All gatherers at cutoff | 4,874 | 4,838 |
+| Army lost / left | 4,810 / 1,590 | 4,745 / 1,567 |
+| Buildings lost | 1,370 | 1,409 |
+| Raids sent | 299 | 312 |
+| Food delivered | 1,215,822 | 1,208,207 |
+| All deliveries | 3,106,210 | 3,098,221 |
+| Enemy deliveries | 3,106,210 | 3,091,932 |
+| Military exchange | 0 | −5,635 |
+| Net advantage from deliveries | 0 | +38,004 |
+
+The [land army check](classic_queue_land.csv) uses the last
+paired army view within a minute of the cutoff. Armed land
+units rose from 1,386 to 1,400. Their combined strength rose
+from 10,595,550 to 11,993,037. Count the loss of land workers
+alongside that improvement. Fewer deaths can also mean fewer
+workers trained. Production fell 0.26% overall. The relative
+balance after deliveries and losses improved on nine of the
+16 maps when summing both seats.
+
+On 24 pairs that reached Bronze both ways, five got there
+earlier, five later and 14 at the same time. The median shift
+was zero. Three examples explain much of the variation.
+
+- **507 p2** stayed in Stone, lost all its land workers and
+  delivered 84,896 fewer resources. The control reached Dark
+  with 237 land workers left. This accounts for the missing
+  Copper and Bronze advances.
+- **511 p2** reached Dark, lost 190 fewer land workers to the
+  opponent and delivered 48,801 more resources. Its opponent
+  delivered 13,516 fewer.
+- **512 p2** turned a time limit into a win at 128:02.576 and
+  delivered 29,164 more resources. The control reached Middle
+  at 147:09.416, after the trial had already won. The other
+  lost Middle advance was on 517 p1, with two time limits.
+
+On both 507 and 512 the first change was skipping one more
+Stone fishing boat. The AI had just filled the queue. A single
+purchase can lead to either outcome. Keep looking for decisions
+that can be verified inside the match.
+
+[Reproduce the validation](CLASSIC_SUPPLY_TESTS.md#validating-the-queue-and-drop-site-changes).

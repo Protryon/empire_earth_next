@@ -1404,3 +1404,214 @@ python3 -I tools/classic_ai/territory_rows.py --deposits --withdrawals --metal -
     "${trials[@]}" > "$crew/positions.csv"
 cmp docs/classic_build_crew.csv "$crew/positions.csv"
 ```
+
+## Validating the queue and drop site changes
+
+Continue from the [pilot](#starting-the-queue-tests-from-prehistoric)
+using the same 0.293 simulator from `473a68916c`. All 16 new
+maps use Low resources. Each control is shared between the two
+seats. Keep the three runs per map to compare the first
+different order with the first different simulation tick.
+
+```bash
+final="$danger/qfinal"
+queue_bank "$final" 9000 {504..519} || exit 1
+cmp docs/classic_queue_final.csv "$final/positions.csv" || exit 1
+python3 -I "$recipes/queue_orders.py" --bank "$final/bank" --swap "$final/swap" \
+    --seeds {504..519} > "$final/orders.csv"
+cmp docs/classic_queue_final_orders.csv "$final/orders.csv" || exit 1
+python3 -I tools/classic_ai/land_forces.py "$final/positions.csv" \
+    --bank "$final/bank" --swap "$final/swap" > "$final/land.csv"
+cmp docs/classic_queue_land.csv "$final/land.csv" || exit 1
+```
+
+For the drop site rule reuse these controls and rerun each
+changed seat with the same four modules plus `build.lua`.
+The [503 replay](#checking-a-stuck-drop-site) exercises the
+cancellation. These longer games check for side effects elsewhere.
+
+```bash
+for seed in {504..519}
+do
+    for seat in 1 2
+    do
+        dest="$final/clearstore-$seat/$seed"
+        python3 -I "$runner/local_duel.py" "$dest" --exe "$sim293" \
+            --incumbent "$danger/whole-livecash" --candidate-seat "$seat" \
+            --candidate "$danger/move-policies/clearstore/classic_lua" \
+            --seed "$seed" --random-civ --seconds 9000 || exit 1
+    done
+done
+```
+
+Temporary storage filled during the first attempt at the last
+six maps. We discarded the interrupted attempts, reclaimed the
+compiler cache and reran affected games from Prehistoric. Only
+complete games with clean logs and uninterrupted checksums
+count toward the totals.
+
+To check the cancellation independently, compare the two
+updated seats on each map. The version of each seat without
+the storage rule is in `bank` or `swap`. Print the two sides of
+the only changed pair.
+
+```bash
+python3 -I - "$final" > "$final/blocked.csv" <<'PY'
+import csv, itertools, sys
+from pathlib import Path
+sys.path.insert(0, "tools/classic_ai")
+import extension_rows as checks, local_bank as bank, territory_rows as territory
+root = Path(sys.argv[1])
+rows = []
+for seed in range(504, 520):
+    for seat in (1, 2):
+        a = root / "bank" / str(seed) / "candidate" if seat == 1 else root / "swap" / str(seed)
+        b = root / f"clearstore-{seat}" / str(seed)
+        if (a / "ticks").read_bytes() == (b / "ticks").read_bytes():
+            assert all(x == y for x, y in itertools.zip_longest(checks.events(a), checks.events(b)))
+            continue
+        assert (seed, seat) == (509, 2)
+        _, event = next((x, y) for x, y in zip(checks.events(a), checks.events(b)) if x != y)
+        assert event.startswith("EE-AI 8256167 p2 cp building.lost unit=b_settlement id=33563675 ")
+        pair = bank.paired_folders(a, b, seed, bank.exchange.prices(), candidate_seat=seat)
+        for player in (1, 2):
+            for label, score, game in zip(("control", "clearstore"), pair, (a, b), strict=True):
+                rows.append(territory.describe(score, game / "game.log", player, label,
+                            withdrawals=True, metal=True, fishing=True, supply=True, deposits=True))
+writer = csv.DictWriter(sys.stdout, fieldnames=rows[0], lineterminator="\n")
+writer.writeheader()
+writer.writerows(rows)
+PY
+cmp docs/classic_blocked_open.csv "$final/blocked.csv" || exit 1
+```
+
+## Checking the threat scan
+
+Follow the [queue and drop site comparison](#validating-the-queue-and-drop-site-changes).
+Keep the same 0.293 binary for the sources and use `simLiving`
+for a release build at `09f9436039`. Use separate Cargo target
+directories for different checkouts. The original short trials
+used the same condition in `243997cd6b` before its unit test
+moved into the testable module. No save format changes are
+needed for this experiment.
+
+The [replay tool](../tools/classic_ai/pilots/recovery/engine_replay.py)
+checks the old executable, save, settings, control, module fingerprints
+and AI state before starting the changed executable. It uses the exact
+scripts that made the save. For that reason keep a copy of the current
+analysis tools with the frozen data next to the runner. Run these
+commands from the repository root. The [High save](CLASSIC_FARM_HEIGHTS.md#repeat-the-check)
+already exists under `farmcheck`.
+
+```bash
+cargo test --locked -p ee_sim --lib nearby_carcasses
+cargo test --locked -p ee_sim --test standalone_ai installed_enemy_near
+
+living="$danger/living"
+mkdir -p "$living/tools"
+cp -R "$(dirname "$(dirname "$runner")")/data" "$living/data"
+cp -R tools/. "$living/tools/"
+replayEngine="$living/tools/classic_ai/pilots/recovery/engine_replay.py"
+source507="$danger/qbuild/507"
+common=(--exe "$sim293" --incumbent "$danger/whole-livecash" --candidate-seat 2)
+python3 -I "$runner/local_duel.py" "$source507" "${common[@]}" --candidate "$qfix" \
+    --seed 507 --random-civ --seconds 4500 --verify-save-at-ms 2820000 || exit 1
+head -n 5281 "$final/swap/507/ticks" | cmp - "$source507/ticks" || exit 1
+python3 -I "$runner/local_trial.py" "$living/observer" --source "$source507" "${common[@]}" \
+    --control "$qfix" --candidate "$danger/move-policies/watchbuildgold/classic_lua" \
+    --at-ms 2820000 --until-seconds 4500 || exit 1
+cmp "$source507/resume-2820000/ticks" "$living/observer/ticks" || exit 1
+grep 'gold.site ' "$living/observer/game.log" | head -6
+
+replay_engine() {
+    python3 -I "$replayEngine" "$living/$1" --source "$2" --at-ms "$3" \
+        --control-exe "$sim293" --exe "$simLiving" --candidate-seat 2 --incumbent "$4" --control "$5"
+}
+replay_engine 507 "$source507" 2820000 "$danger/whole-livecash" "$qfix" || exit 1
+replay_engine 503 "$source503" 5100000 "$danger/whole-livecash" "$qfix" || exit 1
+replay_engine 1323416794 "$danger/farmcheck/1323416794" 4320000 "$danger/old" "$danger/current" || exit 1
+cat "$living/507/positions.csv" > "$living/positions.csv"
+for n in 503 1323416794
+do
+    tail -n +2 "$living/$n/positions.csv" >> "$living/positions.csv"
+done
+cmp docs/classic_living_replays.csv "$living/positions.csv"
+```
+
+To identify the counted units independently, inspect the original
+507 save with `--dump-at 2854025=...` and `--dump-at 3600000=...`.
+The stored class IDs are in [dbobjects.csv](../data/db/dbobjects.csv).
+For the diagnostic build, print the ID, offset from the query,
+owner, attack and search timer in `enemy_near_all` after the
+influence test for player two at (39,46) and (34,50). Use the
+original comparison on attack and timer before printing.
+Compare IDs against the `U` rows and HP in each dump. Check
+the diagnostic ticks and non-profile events against the verified
+resume. These diagnostics never change the information returned
+to the script.
+
+## Starting with the corrected threat check
+
+From Prehistoric run three pairs using the same scripts on each
+side of the engine change. The High game includes a new verified
+save in the changed arm. The Low games reuse the production
+trial civilization setup. Use the executable built with the HP
+check for `simLiving` and the original engine for `sim293`.
+
+```bash
+scoreEngine="$recipes/engine_games.py"
+storage="$danger/move-policies/clearstore/classic_lua"
+mkdir -p "$danger/whole-clearstore"
+git archive e4f918fa0f data/ai/classic_lua | tar -x -C "$danger/whole-clearstore" --strip-components=3
+run_living() {
+    python3 -I "$runner/local_duel.py" "$1/$2" --seed "$2" --candidate-seat "$3" \
+        --seconds "$4" --exe "$5" --incumbent "$danger/whole-livecash" --candidate "$storage" --random-civ
+}
+run_living "$living/open" 507 2 9000 "$simLiving" || exit 1
+for arm in control open
+do
+    exe="$sim293"
+    verify=()
+    if [[ "$arm" == open ]]; then
+        exe="$simLiving"
+        verify+=(--verify-save-at-ms 4320000)
+    fi
+    run_living "$living/$arm" 503 2 6600 "$exe" || exit 1
+    python3 -I "$runner/local_duel.py" "$living/$arm/1323416794" \
+        --exe "$exe" --incumbent "$danger/old" --candidate "$danger/whole-clearstore" \
+        --candidate-seat 2 --resources high --opponent-civ "Byzantine Rome" \
+        --local-player-limits --seed 1323416794 --seconds 5430 "${verify[@]}" || exit 1
+done
+python3 -I "$scoreEngine" --control-exe "$sim293" --exe "$simLiving" \
+    --pair "$final/clearstore-2/507" "$living/open/507" \
+    --pair "$living/control/503" "$living/open/503" \
+    --pair "$living/control/1323416794" "$living/open/1323416794" > "$living/open.csv"
+cmp docs/classic_living_open.csv "$living/open.csv" || exit 1
+```
+
+The scorer checks both sets of scripts, towns, settings, map,
+upgrades, executable hashes, any requested checkpoint and tick
+coverage. Scores include both players through their last common
+sample. Compare the full game outcomes separately.
+
+Use one comparison per map for seeds 504–519. The choice of
+which seat has the extra Lua changes alternates. Keep the same
+choice on both sides of the simulator comparison. Reuse 507
+from the pilot above when running everything with the final build.
+We also reran it after moving the HP helper for unit testing and
+checked every tick against that pilot.
+
+```bash
+pairs=()
+for seed in {504..519}
+do
+    seat=$((1 + seed % 2))
+    if [[ "$seed" != 507 ]]; then
+        run_living "$living/open" "$seed" "$seat" 9000 "$simLiving" || exit 1
+    fi
+    pairs+=(--pair "$final/clearstore-$seat/$seed" "$living/open/$seed")
+done
+python3 -I "$scoreEngine" --control-exe "$sim293" --exe "$simLiving" \
+    "${pairs[@]}" > "$living/final.csv"
+cmp docs/classic_living_final.csv "$living/final.csv"
+```

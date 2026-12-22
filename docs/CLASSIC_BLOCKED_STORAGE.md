@@ -69,3 +69,39 @@ cost of the failure on 503. It gives little evidence about how
 often the rule helps elsewhere.
 
 [Recreate the save and trials](CLASSIC_SUPPLY_TESTS.md#checking-a-stuck-drop-site).
+
+## How often did a crew get stuck?
+
+Across [16 additional maps](CLASSIC_PRODUCTION.md#sixteen-new-maps)
+we changed one seat at a time. Both versions already had queue
+refresh. In 31 of 32 pairs there was no cancellation. Every one
+of the 297,165 paired ticks and 1,926,120 AI and game events
+matched, excluding profiling. With the shared controls and
+queue runs, all 80 games passed checks of the staged scripts,
+settings, results and 769,620 ticks.
+
+The [exception on 509](classic_blocked_open.csv) was a second
+player Settlement at (60,70). It started at 123:42.029. At
+137:36.167 the site still had one HP, with 11 builders nearby.
+The crowd had lasted for 61.56 seconds. Its removal was the
+first different event, followed by the first different tick at
+137:36.281. By 138 minutes the 11 build goals were gone. The
+original site received no deliveries during the match.
+
+| Seat two after 150 minutes | Keep building | Cancel |
+| --- | ---: | ---: |
+| Land workers killed by the enemy | 3 | 7 |
+| All land workers lost / left | 42 / 235 | 46 / 235 |
+| Active gatherers including boats | 242 | 237 |
+| Military lost / left | 140 / 91 | 142 / 89 |
+| Buildings lost | 42 | 48 |
+| Wood delivered | 49,214 | 49,289 |
+| All deliveries | 145,520 | 144,494 |
+| Military exchange | +1,585 | −365 |
+| Net advantage from deliveries | +89,921 | +88,485 |
+
+Both versions reached Renaissance and played to the limit.
+Freeing the crew did not guarantee a gain over the last twelve
+minutes. Keep the narrow check for a crew that cannot build,
+given the scale of the failure on 503. Neither case supports
+canceling all slow construction or evacuating the workers.
