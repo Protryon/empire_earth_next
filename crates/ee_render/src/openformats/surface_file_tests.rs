@@ -37,11 +37,6 @@ impl Surface {
         let at = self.at(x, y);
         self.pixels[at..at + 4].copy_from_slice(&value.to_le_bytes());
     }
-
-    fn pixel32(&self, x: usize, y: usize) -> u32 {
-        let at = self.at(x, y);
-        u32::from_le_bytes(self.pixels[at..at + 4].try_into().unwrap())
-    }
 }
 
 impl SurfTarget for Surface {
