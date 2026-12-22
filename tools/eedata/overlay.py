@@ -41,11 +41,6 @@ STRUCT_SOURCES = {
     'EETerrainGrayTextureRecord': 'crates/ee_data/src/tables.rs',
 }
 
-# Tables the game loads but never reads a field of (dbrandommap: EERandomMapTable::Load drops every record) or never
-# opens (dbterraingraytextures): their fields are carried as text all the same, so the retail values stay with the
-# data (a later feature may read them). census.py does not ask these fields for a reader.
-UNREAD_TABLES = {'dbrandommap', 'dbterraingraytextures'}
-
 # Records whose definition is Rust (the record's name -> the `#[repr(C)]` struct in its STRUCT_SOURCES file): specgen
 # reads the Rust struct (field names to mCamelCase, `id` as ID; a scalar u8 is a one-byte bool, a u8/c_char array
 # char[N], a `[DbFlag; N]` array bool[N]) and its `assert!(size_of::<T>() == N)`.
@@ -275,10 +270,7 @@ VIRTUAL_STRUCTS = {
 #         name[0] .. name[k], as many as the longest list.
 #   trim_arrays: (CSV) an array's trailing zero elements are empty cells, as YAML leaves them out (dbobjects, YAML
 #         until 2026-12-02: its mAttributes would otherwise be 200 cells of the zero's id in most rows).
-#   fixed_rows: the row count the loader expects (export warns when the file differs; import writes what it has).
-#   retail_header: bytes before the count that only the retail file has (dbrandommap: a u32 10, the group count,
-#         which the original's loader took for the record count and so read ten records four bytes off). A file of
-#         exactly that many bytes more than its records is the retail form; the text compiles without them.
+#   fixed_rows: the row count the loader expects (for the reader; not checked).
 TABLES = {
     'dbaiunittargeting': dict(struct='EEAIUnitTargetingRecord', container='count', format='csv', fixed_rows=3),
     'dbambientsounds': dict(struct='EEAmbientSoundRecord', container='count', format='csv'),
@@ -323,7 +315,7 @@ TABLES = {
     'dbupgrade': dict(struct='EEUCUpgradeRecord', container='count', format='csv'),
     'dbweapontohit': dict(struct='EEToHitRecord', container='count', format='csv', fixed_rows=6),
     'dbworld': dict(struct='EEWorldTableEntry', container='count', format='csv'),
-    'dbrandommap': dict(struct='EERandomMapRecord', container='count', format='csv', retail_header=4),
+    'dbrandommap': dict(struct='EERandomMapRecord', container='count', format='csv'),
     'dbterraingraytextures': dict(struct='EETerrainGrayTextureRecord', container='lead', format='csv',
                                   lead=['mTextureName']),
 }
@@ -337,9 +329,8 @@ DEFAULTS = {
 }
 
 # Hole rows: positions the text does not list. The importer writes the table's hole record there: DEFAULTS, then
-# these values (table -> {field: value}: the database's empty-row values, i.e. what the retail hole rows hold in the
-# fields the game reads, so a hole loads exactly as before); everything else zero, lead strings empty, lists empty.
-# Generated once from the retail data (eedata.py holes prints it); check.py proves it against the retail holes.
+# these values (table -> {field: value}: the database's empty-row values, what the original database's
+# empty rows held in the fields the game reads); everything else zero, lead strings empty, lists empty.
 HOLES = {
     'dbareaeffect': {
         'mID': -1},
@@ -464,8 +455,7 @@ ROW_FIELDS = {'dbworld': {k: [WORLD_VALUES[v] for v in u.split()] for k, (_, u) 
 
 
 # ---------------------------------------------------------------- ids and references (format 3)
-# Every listed row carries an `id`: a stable, unique, lowercase ASCII key (ids.py generates it once from the row's
-# name; after that the text owns it). References between tables are written as the target row's id; an integer is
+# Every listed row carries an `id`: a stable, unique, lowercase ASCII key (the text owns it). References between tables are written as the target row's id; an integer is
 # kept only where it names no row of the target (the "none" values: -1, 0 where row 0 is a hole, 100000, ...).
 # The runtime integer of a row (its key) is its row position, except dbtechtree, whose key is mID (nodes are found
 # by id, EETechTreeEpoch.cpp). The evidence for every reference: docs/DATA_FORMATS.md 8.6 (loader -> consumer).
@@ -556,21 +546,3 @@ REFS = {
     'dbuiback': {'mFormID': 'dbuiforms'},
 }
 REFS['epochs'] = dict(REFS['dbtechtree'])
-
-# Where ids.py takes a row's name from (the first non-empty of these text keys); '@world' and '@cpbehavior' are the
-# readers' names (WORLD_ROWS, include/ee/EECPBehavior.h), '@effects' the first event that lists the effect.
-ID_NAMES = {
-    'dbworld': ['@world'], 'dbcpbehavior': ['@cpbehavior'], 'dbeffects': ['@effects'],
-    'dbobjects': ['mName'], 'dbgraphics': ['rowName', 'label'], 'dbsounds': ['label', 'mSampleName'],
-    'dbareaeffect': ['mName'], 'dbcliffterrain': ['mName'], 'dbterrain': ['mName'], 'dbuiback': ['mName'],
-    'dbunitset': ['mName'], 'dbuifonts': ['mFontName'], 'dbpremadecivs': ['mFileName'],
-    'dbrandommap': ['mName'], 'dbterraingraytextures': ['mName'],
-}
-ID_DEFAULT = ['label']
-# Names that make a better id than the row's own (table -> {key: name}).
-_EPOCHS = ['prehistoric_age', 'stone_age', 'copper_age', 'bronze_age', 'dark_age', 'middle_ages', 'renaissance',
-           'imperial_age', 'industrial_age', 'atomic_age_ww1', 'atomic_age_ww2', 'atomic_age_modern', 'digital_age',
-           'nano_age', 'space_age']   # the epochs' titles (Language.rc 30145..30159)
-ID_OVERRIDES = {'dbtechtree': dict(enumerate(_EPOCHS)),
-                'dbweapontohit': {0: 'shock'},   # "Defender: Shock": the row is the shock weapon kind
-                'dbareaeffect': {0: 'none'}}      # "None (don't delete!!!!)": the no-area-effect row

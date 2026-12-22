@@ -2,7 +2,7 @@
 //! gameoptions.yaml, civbuilder.yaml, civpowers.yaml, aipersonalities.yaml and epochs.yaml's media. A key left out keeps
 //! the default (the schema, tools/eedata/rules_schema.json, is the single source of the fields and defaults); a
 //! document on the data path sets every value it holds. `rules_gen.rs` holds the generated structs, snapshot and dump.
-//! The semantic checks here are the C++ `EERules.cpp`'s, message for message (`eedata.py cppgate` compares them).
+//! The semantic checks here are tools/eedata/rules.py's too; `eedata.py cppgate` checks which documents they accept.
 #![allow(clippy::neg_cmp_op_on_partial_ord)] // a NaN must fail as it does in the C++ (`!(x >= 0.0)`)
 
 use crate::content::Content;

@@ -431,7 +431,7 @@ pub fn quote_text(bytes: &[u8]) -> Vec<u8> {
     out
 }
 
-/// An id: a lowercase letter, then a-z, 0-9 or _ (tools/eedata/ids.py ID_RE).
+/// An id: a lowercase letter, then a-z, 0-9 or _ (tools/eedata/tables.py ID_RE).
 pub fn is_id(s: &[u8]) -> bool {
     !s.is_empty()
         && s[0].is_ascii_lowercase()
