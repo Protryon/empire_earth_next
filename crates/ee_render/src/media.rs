@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use crate::model_cache::ModelCache;
+use crate::renderer::built_models::BuiltCounts;
 use crate::renderer::textures::TextureLibrary;
 
 /// The model cache and the texture library (shared by the UI/sim thread's loaders and the graphics thread's draws).
@@ -12,6 +13,8 @@ pub struct GameMedia {
     pub textures: Arc<TextureLibrary>,
     /// These are the resources used by unlocked draws and asset loaders.
     pub camera: Arc<ee_sim::world::camera_targets::CameraTargets>,
+    /// Counts of the renderer's built models, changed by threads that do not hold the renderer.
+    pub built_counts: Arc<BuiltCounts>,
 }
 
 impl GameMedia {
