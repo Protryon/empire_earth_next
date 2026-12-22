@@ -1167,8 +1167,8 @@ fn finish_tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>, tick_log: TickLog<'
                         frame.owner.update(std::panic::Location::caller(), |sim_world| {
                             crate::civilization::civ_whole_ffi::apply_civilization_file(
                                 p.owner,
-                                path,
-                                player as usize,
+                                &path,
+                                player.raw(),
                                 sim_world,
                             )
                         });

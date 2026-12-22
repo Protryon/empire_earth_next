@@ -30,6 +30,7 @@ mod tables_codec;
 #[allow(clippy::needless_range_loop)]
 pub mod text;
 pub mod textrow;
+pub mod traits;
 pub mod value_codecs;
 /// The dbworld constants' ids (generated: tools/eedata/cppgen.py; `eedata.py check` keeps it current).
 pub mod world_constants;

@@ -6,6 +6,7 @@
 //!
 //! The queue and loader retain their UI session. Replays check each host call and its order.
 
+use crate::sim_world::ReleasedWorld;
 use crate::ui_runtime::ui_thread::UiHost;
 use ee_base::fs::FileHandle;
 
@@ -90,6 +91,8 @@ pub trait GameLoader: UiHost {
     /// A saved game's file op (`EE_SCREENS_UG_OP_LOAD_HEADER`, `_FILE_IS_SCENARIO`, `_LOAD_OPTIONS` with the load
     /// type `b`, `_DELETE_FILE`) on `file`: its answer.
     fn file_op(&mut self, op: u32, file: FileHandle, b: i64, sim_world: &mut ee_sim::World) -> i64;
+    /// The file of the oldest load request (message 0x408).
+    fn take_saved_game(&mut self) -> Option<FileHandle>;
 }
 /// `IDS_SAVE_GAME_ISNT_VALID` shown by `gUIManager->DisplayMessage(text, true, NULL, NULL, true)`.
 pub const EE_SCREENS_UG_OP_INVALID_SAVE: u32 = 38;
@@ -144,7 +147,7 @@ pub const EE_SCREENS_UG_PLAYER_TOWN_GROUPS: i64 = 5;
 /// The physics thread's start message (0x404) and its stop of the timer (0x402); the mouse pointer thread's surface
 /// (0x405) and start (0x404) messages.
 const PHYSICS_START: i64 = 0x404;
-pub(super) const PHYSICS_STOP: i64 = 0x402;
+const PHYSICS_STOP: i64 = 0x402;
 
 fn op(h: &mut impl UiHost, op: u32, a: i64, sim_world: &mut ee_sim::World) -> i64 {
     h.op(op, a, 0, 0, sim_world)
@@ -242,45 +245,51 @@ pub fn save_and_test_scenario(h: &mut impl UiHost, sim_world: &mut ee_sim::World
 /// `EEUserInterface::LoadSavedGame` (0x27757c) of a file (an `FSFile*`, deleted at the end): with a valid header,
 /// the physics' timer stopped, a local server made for the load, the splash form shown, the options' load type
 /// (1 a scenario, 2 a saved game) and map, the load posted; else the invalid file's message.
-pub fn load_saved_game(h: &mut impl GameLoader, file: FileHandle, sim_world: &mut ee_sim::World) {
-    if h.file_op(EE_SCREENS_UG_OP_LOAD_HEADER, file, 0, sim_world) != 0 {
-        op(h, EE_SCREENS_UG_OP_GRAPHICS, 1, sim_world);
-        stop_physics(h, sim_world);
-        op(h, EE_SCREENS_UG_OP_NEW_SERVER, 0, sim_world);
-        op(h, EE_SCREENS_UG_OP_B13D_OFF, 0, sim_world);
-        op(h, EE_SCREENS_UG_OP_STATE_CLEAR, 0, sim_world);
-        op(h, EE_SCREENS_UG_OP_STOP_SOUNDS, 0, sim_world);
-        op(h, EE_SCREENS_UG_OP_SWAP_SPLASH, 0, sim_world);
-        op(h, EE_SCREENS_UG_OP_SERVER_LOAD, 0, sim_world);
-        crate::ui_host::game_calls::with_lobby_options(
-            h,
-            |h, sim_world| {
-                op(h, EE_SCREENS_UG_OP_OPTIONS_LOCK, 1, sim_world);
-            },
-            |h, sim_world| {
-                op(h, EE_SCREENS_UG_OP_OPTIONS_LOCK, 0, sim_world);
-            },
-            |h, sim_world| {
-                op(h, EE_SCREENS_UG_OP_OPTIONS_DEFAULTS, 0, sim_world);
-                let load_type =
-                    if h.file_op(EE_SCREENS_UG_OP_FILE_IS_SCENARIO, file, 0, sim_world) != 0 { 1 } else { 2 };
-                h.file_op(EE_SCREENS_UG_OP_LOAD_OPTIONS, file, load_type, sim_world);
-            },
-            sim_world,
-        );
-        h.post_load(true, true);
-        op(h, EE_SCREENS_UG_OP_GRAPHICS, 0, sim_world);
+pub fn load_saved_game(h: &mut (impl GameLoader + UiQueue), file: FileHandle, world: &mut ReleasedWorld<'_>) {
+    // The header is read while the game still runs: an invalid file changes nothing.
+    if world.command(|world| h.file_op(EE_SCREENS_UG_OP_LOAD_HEADER, file, 0, world)) != 0 {
+        h.queue_op(QueueOp::Graphics, 1);
+        stop_physics(h, world);
+        h.queue_op(QueueOp::NewServer, 0);
+        world.command(|world| start_saved_game(h, file, world));
     } else {
-        op(h, EE_SCREENS_UG_OP_INVALID_SAVE, 0, sim_world);
+        world.command(|world| op(h, EE_SCREENS_UG_OP_INVALID_SAVE, 0, world));
     }
     if !file.is_null() {
-        h.file_op(EE_SCREENS_UG_OP_DELETE_FILE, file, 0, sim_world);
+        world.command(|world| h.file_op(EE_SCREENS_UG_OP_DELETE_FILE, file, 0, world));
     }
+}
+
+/// The checked file's load, with the physics stopped and the new server made.
+fn start_saved_game(h: &mut impl GameLoader, file: FileHandle, sim_world: &mut ee_sim::World) {
+    op(h, EE_SCREENS_UG_OP_B13D_OFF, 0, sim_world);
+    op(h, EE_SCREENS_UG_OP_STATE_CLEAR, 0, sim_world);
+    op(h, EE_SCREENS_UG_OP_STOP_SOUNDS, 0, sim_world);
+    op(h, EE_SCREENS_UG_OP_SWAP_SPLASH, 0, sim_world);
+    op(h, EE_SCREENS_UG_OP_SERVER_LOAD, 0, sim_world);
+    crate::ui_host::game_calls::with_lobby_options(
+        h,
+        |h, sim_world| {
+            op(h, EE_SCREENS_UG_OP_OPTIONS_LOCK, 1, sim_world);
+        },
+        |h, sim_world| {
+            op(h, EE_SCREENS_UG_OP_OPTIONS_LOCK, 0, sim_world);
+        },
+        |h, sim_world| {
+            op(h, EE_SCREENS_UG_OP_OPTIONS_DEFAULTS, 0, sim_world);
+            let load_type = if h.file_op(EE_SCREENS_UG_OP_FILE_IS_SCENARIO, file, 0, sim_world) != 0 { 1 } else { 2 };
+            h.file_op(EE_SCREENS_UG_OP_LOAD_OPTIONS, file, load_type, sim_world);
+        },
+        sim_world,
+    );
+    h.post_load(true, true);
+    op(h, EE_SCREENS_UG_OP_GRAPHICS, 0, sim_world);
 }
 
 use ee_base::ts::Posted;
 
-/// UI thread operations that run without borrowing a simulation world.
+/// UI thread operations that run without borrowing a simulation world. Those that wait for another thread are here
+/// because that thread may need the World to finish.
 #[derive(Clone, Copy, Debug)]
 pub enum QueueOp {
     Time = EE_SCREENS_UG_OP_TIME as isize,
@@ -291,6 +300,15 @@ pub enum QueueOp {
     Sleep = EE_SCREENS_UG_OP_SLEEP as isize,
     Updating = EE_SCREENS_UG_OP_UPDATING as isize,
     SimRun = EE_SCREENS_UG_OP_SIM_RUN as isize,
+    Graphics = EE_SCREENS_UG_OP_GRAPHICS as isize,
+    PhysicsPost = EE_SCREENS_UG_OP_PHYSICS_POST as isize,
+    TimerRunning = EE_SCREENS_UG_OP_TIMER_RUNNING as isize,
+    OwedTicks = EE_SCREENS_UG_OP_OWED_TICKS as isize,
+    NewServer = EE_SCREENS_UG_OP_NEW_SERVER as isize,
+    NewClient = EE_SCREENS_UG_OP_NEW_CLIENT as isize,
+    ServerLost = EE_SCREENS_UG_OP_SERVER_LOST as isize,
+    UnloadMedia = EE_SCREENS_UG_OP_UNLOAD_MEDIA as isize,
+    WaitPreload = EE_SCREENS_UG_OP_WAIT_PRELOAD as isize,
 }
 
 /// Receive a message and both parameters while the loop owns the queue lock.
@@ -301,17 +319,34 @@ pub trait UiQueue: UiHost {
     fn free_camera(&mut self) -> bool;
     fn update_camera(&mut self, seconds: f32, sim_world: &mut ee_sim::World);
     fn receive(&mut self) -> Option<Posted>;
+    /// The next message starts: the session's presentation clock moves to now.
+    fn begin_message(&mut self) {}
     /// Queue lock released. Dispatch through the same owner that supplied the message.
     fn dispatch(&mut self, message: Posted, sim_world: &mut ee_sim::World);
-    fn dispatch_queued(&mut self, owner: &crate::sim_world::WorldCell, message: Posted) {
-        owner.command(|world| self.dispatch(message, world));
+}
+
+/// One queued message, taken before the World: a message that stops the running game does so with the World released,
+/// any other one is dispatched inside one World edit.
+fn dispatch_queued(h: &mut (impl GameLoader + UiQueue), message: Posted, world: &mut ReleasedWorld<'_>) {
+    h.begin_message();
+    match message.message {
+        0x408 => {
+            if let Some(file) = h.take_saved_game() {
+                load_saved_game(h, file, world);
+            }
+        }
+        0x410 => close_scenario_editor(h, world),
+        0x411 => enter_editor_request(h, message.first as i64 > 0, world),
+        0x412 => cancel_game(h, world),
+        0x428 => restart_game(h, world),
+        _ => world.command(|world| h.dispatch(message, world)),
     }
 }
 
 /// `EEUserInterface::Run` (0x2779b8): the UI thread until it quits (its result 0). Each pass takes every queued
 /// message under the queue's lock, handles them in order, updates the interface (when updating and not quitting)
 /// and the free camera (by the real time since the last pass), then sleeps 1 ms (20 under the headless simulation).
-pub fn run(h: &mut impl UiQueue, owner: &crate::sim_world::WorldCell) -> i64 {
+pub fn run(h: &mut (impl GameLoader + UiQueue), owner: &crate::sim_world::WorldCell) -> i64 {
     // (the original's function static, set on its first call: the thread runs once)
     let mut last = h.queue_op(QueueOp::Time, 0) as u32;
     owner.command(|sim_world| op(h, EE_SCREENS_UG_OP_INPUT_RESUME, 0, sim_world));
@@ -338,7 +373,7 @@ pub fn run(h: &mut impl UiQueue, owner: &crate::sim_world::WorldCell) -> i64 {
             // borrow and the writer guarding it. The server can be waiting for
             // that writer while dispatching a communications tick.
             crate::gamecpp::net::before_local_delivery(|| {
-                h.dispatch_queued(owner, message);
+                dispatch_queued(h, message, &mut ReleasedWorld::new(owner));
             });
         }
         h.queue_op(QueueOp::Fpu, 1);
@@ -439,31 +474,33 @@ pub const EE_SCREENS_UG_OP_APPLY_ENGINES: u32 = 91;
 /// The screens' `Push` / `SwapForm` of form a by its id (the loading screen: a model-backed screen, no form).
 pub const EE_SCREENS_UG_OP_PUSH_ID: u32 = 92;
 pub const EE_SCREENS_UG_OP_SWAP_ID: u32 = 93;
+/// The ticks the physics still owes run on the calling thread.
+pub const EE_SCREENS_UG_OP_OWED_TICKS: u32 = 94;
 
 /// The forms (`kFormSplash`, `kFormPostGameSummary`).
 pub const EE_SCREENS_UG_FORM_SPLASH: i64 = 23;
 pub const EE_SCREENS_UG_FORM_POST_GAME_SUMMARY: i64 = 25;
 
-/// Synchronize queued UI requests before running the corresponding member.
-/// Both Return to Editor commands already posted PHYSICS_STOP. The timer may
-/// still be finishing a tick. Wait outside the world lock so the tick can
-/// finish before loading queues fixups for the replacement world.
-pub(crate) fn enter_editor_request(h: &mut impl UiHost, load: bool, sim_world: &mut ee_sim::World) {
+/// Both Return to Editor commands already posted [`PHYSICS_STOP`]. The timer may still be finishing a tick, and the
+/// ticks still owed belong to the test game: each takes the world for itself before the editor's load replaces it.
+pub(crate) fn enter_editor_request(h: &mut impl UiQueue, load: bool, world: &mut ReleasedWorld<'_>) {
     if load {
-        wait_for_physics_stop(h, sim_world);
+        wait_for_physics_stop(h, world);
+        h.queue_op(QueueOp::OwedTicks, 0);
     }
-    enter_scenario_editor(h, load, sim_world);
+    world.command(|world| enter_scenario_editor(h, load, world));
 }
 
-/// The physics' timer stopped (message 0x402) and waited for.
-fn stop_physics(h: &mut impl UiHost, sim_world: &mut ee_sim::World) {
-    op(h, EE_SCREENS_UG_OP_PHYSICS_POST, PHYSICS_STOP, sim_world);
-    wait_for_physics_stop(h, sim_world);
+/// The physics' timer stopped (message 0x402) and waited for. Its last tick takes the World, so this thread must have
+/// released it.
+fn stop_physics(h: &mut impl UiQueue, world: &mut ReleasedWorld<'_>) {
+    h.queue_op(QueueOp::PhysicsPost, PHYSICS_STOP);
+    wait_for_physics_stop(h, world);
 }
 
-fn wait_for_physics_stop(h: &mut impl UiHost, sim_world: &mut ee_sim::World) {
-    while op(h, EE_SCREENS_UG_OP_TIMER_RUNNING, 0, sim_world) != 0 {
-        op(h, EE_SCREENS_UG_OP_SLEEP, 1, sim_world);
+fn wait_for_physics_stop(h: &mut impl UiQueue, _: &mut ReleasedWorld<'_>) {
+    while h.queue_op(QueueOp::TimerRunning, 0) != 0 {
+        h.queue_op(QueueOp::Sleep, 1);
     }
 }
 
@@ -471,8 +508,8 @@ fn wait_for_physics_stop(h: &mut impl UiHost, sim_world: &mut ee_sim::World) {
 /// queues, the world and the game state cleared under the world's lock, the physics reset, the menu's size when
 /// asked; then back to the main game form and the form swapped in (the post-game summary of a one-record game only
 /// popped), or one form popped.
-pub fn leave_map(h: &mut impl UiHost, form: i64, resize: bool, sim_world: &mut ee_sim::World) {
-    leave_map_to(h, (form != 0).then_some(Back::Form(form)), resize, sim_world);
+pub fn leave_map(h: &mut impl UiQueue, form: i64, resize: bool, world: &mut ReleasedWorld<'_>) {
+    leave_map_to(h, (form != 0).then_some(Back::Form(form)), resize, world);
 }
 
 /// Where [`leave_map_to`] goes back to: a form or a model-backed loading or post-game screen by id.
@@ -483,11 +520,11 @@ enum Back {
 }
 
 /// [`leave_map`] back to `back` (`None`: one form popped).
-fn leave_map_to(h: &mut impl UiHost, back: Option<Back>, resize: bool, sim_world: &mut ee_sim::World) {
-    release_map(h, sim_world);
-    op(h, EE_SCREENS_UG_OP_WORLD_LOCK, 1, sim_world);
-    op(h, EE_SCREENS_UG_OP_WAIT_PRELOAD, 0, sim_world);
-    clear_map(h, back, resize, sim_world);
+fn leave_map_to(h: &mut impl UiQueue, back: Option<Back>, resize: bool, world: &mut ReleasedWorld<'_>) {
+    world.command(|world| release_map(h, world));
+    // The loader's queued media take the World, so it is waited for between the two edits.
+    h.queue_op(QueueOp::WaitPreload, 0);
+    world.command(|world| clear_map(h, back, resize, world));
 }
 
 fn release_map(h: &mut impl UiHost, sim_world: &mut ee_sim::World) {
@@ -498,6 +535,7 @@ fn release_map(h: &mut impl UiHost, sim_world: &mut ee_sim::World) {
 }
 
 fn clear_map(h: &mut impl UiHost, back: Option<Back>, resize: bool, sim_world: &mut ee_sim::World) {
+    op(h, EE_SCREENS_UG_OP_WORLD_LOCK, 1, sim_world);
     op(h, EE_SCREENS_UG_OP_WORLD_CLEAR, 0, sim_world);
     op(h, EE_SCREENS_UG_OP_STATE_CLEAR, 0, sim_world);
     op(h, EE_SCREENS_UG_OP_PHYSICS_INIT, 0, sim_world);
@@ -540,55 +578,29 @@ fn clear_map(h: &mut impl UiHost, back: Option<Back>, resize: bool, sim_world: &
 /// `EEUserInterface::CancelGame` (0x277170): the physics stopped, the game's media unloaded, a fresh client; a
 /// client whose server was lost leaves to no form (quitting an open lobby) and is booted, others leave to the
 /// post-game summary.
-pub fn cancel_game(h: &mut impl UiHost, sim_world: &mut ee_sim::World) {
-    let lost = op(h, EE_SCREENS_UG_OP_SERVER_LOST, 0, sim_world) != 0;
-    op(h, EE_SCREENS_UG_OP_GRAPHICS, 1, sim_world);
-    stop_physics(h, sim_world);
-    op(h, EE_SCREENS_UG_OP_UNLOAD_MEDIA, 0, sim_world);
-    op(h, EE_SCREENS_UG_OP_NEW_CLIENT, 0, sim_world);
-    let exit = MapExit::game(h, lost, sim_world);
-    finish_exit(h, exit, sim_world);
-}
-
-/// Preserve the destination while the preload worker drains the released map.
-pub(super) enum MapExit {
-    Editor,
-    PostGame,
-    ServerLost { lobby: bool },
-}
-
-impl MapExit {
-    pub(super) fn game(h: &mut impl UiHost, lost: bool, world: &mut ee_sim::World) -> Self {
-        if !lost {
-            return Self::PostGame;
-        }
-        let lobby = op(h, EE_SCREENS_UG_OP_LOBBY_OPEN, 0, world) != 0;
-        if lobby {
-            op(h, EE_SCREENS_UG_OP_QUIT_FLAG, 0, world);
-        }
-        Self::ServerLost { lobby }
-    }
-
-    pub(super) fn release(self, h: &mut impl UiHost, world: &mut ee_sim::World) -> Self {
-        release_map(h, world);
-        self
-    }
-
-    pub(super) fn finish(self, h: &mut impl UiHost, world: &mut ee_sim::World) {
-        let back = matches!(self, Self::PostGame).then_some(Back::PostGame);
-        clear_map(h, back, true, world);
-        if let Self::ServerLost { lobby } = self {
+pub fn cancel_game(h: &mut impl UiQueue, world: &mut ReleasedWorld<'_>) {
+    let lost = h.queue_op(QueueOp::ServerLost, 0) != 0;
+    h.queue_op(QueueOp::Graphics, 1);
+    stop_physics(h, world);
+    h.queue_op(QueueOp::UnloadMedia, 0);
+    h.queue_op(QueueOp::NewClient, 0);
+    let lobby = lost && world.command(|world| quit_open_lobby(h, world));
+    leave_map_to(h, (!lost).then_some(Back::PostGame), true, world);
+    world.command(|world| {
+        if lost {
             op(h, EE_SCREENS_UG_OP_BOOT_CLIENT, if lobby { 0 } else { EE_SCREENS_UG_IDS_HOST_GONE }, world);
         }
         op(h, EE_SCREENS_UG_OP_GRAPHICS, 0, world);
-    }
+    });
 }
 
-fn finish_exit(h: &mut impl UiHost, exit: MapExit, world: &mut ee_sim::World) {
-    let exit = exit.release(h, world);
-    op(h, EE_SCREENS_UG_OP_WORLD_LOCK, 1, world);
-    op(h, EE_SCREENS_UG_OP_WAIT_PRELOAD, 0, world);
-    exit.finish(h, world);
+/// Whether a lobby is open; the program quits then.
+fn quit_open_lobby(h: &mut impl UiHost, world: &mut ee_sim::World) -> bool {
+    let lobby = op(h, EE_SCREENS_UG_OP_LOBBY_OPEN, 0, world) != 0;
+    if lobby {
+        op(h, EE_SCREENS_UG_OP_QUIT_FLAG, 0, world);
+    }
+    lobby
 }
 
 /// `IDS_HOST_OF_THIS_GAME_HAS_GONE`.
@@ -596,12 +608,13 @@ pub const EE_SCREENS_UG_IDS_HOST_GONE: i64 = 10011;
 
 /// `EEUserInterface::CloseScenarioEditor` (0x277290): the media unloaded, the physics stopped, a fresh client, the
 /// map left.
-pub fn close_scenario_editor(h: &mut impl UiHost, sim_world: &mut ee_sim::World) {
-    op(h, EE_SCREENS_UG_OP_GRAPHICS, 1, sim_world);
-    op(h, EE_SCREENS_UG_OP_UNLOAD_MEDIA, 0, sim_world);
-    stop_physics(h, sim_world);
-    op(h, EE_SCREENS_UG_OP_NEW_CLIENT, 0, sim_world);
-    finish_exit(h, MapExit::Editor, sim_world);
+pub fn close_scenario_editor(h: &mut impl UiQueue, world: &mut ReleasedWorld<'_>) {
+    h.queue_op(QueueOp::Graphics, 1);
+    h.queue_op(QueueOp::UnloadMedia, 0);
+    stop_physics(h, world);
+    h.queue_op(QueueOp::NewClient, 0);
+    leave_map_to(h, None, true, world);
+    world.command(|world| op(h, EE_SCREENS_UG_OP_GRAPHICS, 0, world));
 }
 
 /// `EEUserInterface::EnterScenarioEditor` (0x277315): the editor form made and swapped in at the menu's size
@@ -650,15 +663,17 @@ pub fn start_loading_from_editor(h: &mut impl GameLoader, sim_world: &mut ee_sim
 
 /// `EEUserInterface::RestartGame` (0x279013): the physics stopped, a fresh local server, the map left to the splash
 /// form, the server set up for the load, the game reloaded.
-pub fn restart_game(h: &mut impl GameLoader, sim_world: &mut ee_sim::World) {
-    op(h, EE_SCREENS_UG_OP_GRAPHICS, 1, sim_world);
-    stop_physics(h, sim_world);
-    op(h, EE_SCREENS_UG_OP_NEW_SERVER, 0, sim_world);
-    leave_map_to(h, Some(Back::Splash), false, sim_world);
-    op(h, EE_SCREENS_UG_OP_SCREEN_ACTIVE, 0, sim_world);
-    op(h, EE_SCREENS_UG_OP_SERVER_LOAD, 0, sim_world);
-    h.post_load(true, false);
-    op(h, EE_SCREENS_UG_OP_GRAPHICS, 0, sim_world);
+pub fn restart_game(h: &mut (impl GameLoader + UiQueue), world: &mut ReleasedWorld<'_>) {
+    h.queue_op(QueueOp::Graphics, 1);
+    stop_physics(h, world);
+    h.queue_op(QueueOp::NewServer, 0);
+    leave_map_to(h, Some(Back::Splash), false, world);
+    world.command(|world| {
+        op(h, EE_SCREENS_UG_OP_SCREEN_ACTIVE, 0, world);
+        op(h, EE_SCREENS_UG_OP_SERVER_LOAD, 0, world);
+        h.post_load(true, false);
+        op(h, EE_SCREENS_UG_OP_GRAPHICS, 0, world);
+    });
 }
 
 /// `EEUserInterface::ShowCivilizationBuilder` (0x277c1f) of a civilization (an `EECivilization*`) or the player's

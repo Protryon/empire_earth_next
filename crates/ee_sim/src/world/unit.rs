@@ -165,11 +165,18 @@ impl UnitKey {
 /// place of a GE model: its centre, its radius and its box (one frame; its internal transform is the identity).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ModelVolumes {
-    /// The generated ground and crops used by physical intersection tests.
-    pub collision_model: CollisionModelId,
     pub center: Ge3DPoint,
     pub radius: f32,
     pub bbox: GeBoundingBox,
+}
+
+/// A farm's generated field in place of a loaded model.
+#[derive(Clone, Debug)]
+pub struct BuiltModel {
+    pub volumes: ModelVolumes,
+    /// None once the farm ended ([`crate::geom::farm::FarmGeometry::end`]): the volumes stay, the triangles go. The
+    /// simulation decides when, so this is no weak reference: the picker may hold the mesh for longer.
+    pub mesh: Option<std::sync::Arc<crate::geom::farm::FieldMesh>>,
 }
 
 /// `GEPhysicalModel` embedded in a complex unit (`location`, `model`, `collision_model`, `scale`, `frame`).
@@ -180,9 +187,9 @@ pub struct UnitPhysicalModel {
     pub collision_model: CollisionModelId,
     pub scale: f32,
     pub frame: u32,
-    /// a built model's bounding volumes instead of `model` (then 0): the farm's ground (`SetScaledModel`); setting a GE model
-    /// (or none) clears it
-    pub built_volumes: Option<ModelVolumes>,
+    /// a built model instead of `model` (then 0): the farm's ground (`SetScaledModel`); setting a GE model (or none)
+    /// clears it
+    pub built: Option<BuiltModel>,
 }
 
 impl Default for UnitPhysicalModel {
@@ -200,8 +207,13 @@ impl UnitPhysicalModel {
             collision_model: CollisionModelId::NULL,
             scale: 1.0,
             frame: 0,
-            built_volumes: None,
+            built: None,
         }
+    }
+
+    /// The built model's bounding volumes.
+    pub fn built_volumes(&self) -> Option<ModelVolumes> {
+        self.built.as_ref().map(|built| built.volumes)
     }
 }
 
