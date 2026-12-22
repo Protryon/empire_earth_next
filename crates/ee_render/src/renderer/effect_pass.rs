@@ -16,7 +16,7 @@ use super::models::{AddressMode, Blend, Compare};
 use super::sky::scaled_viewport;
 use super::targets::{FrameTargets, DEPTH_FORMAT};
 use super::terrain::TerrainSampler;
-use super::textures::Textures;
+use super::textures::TextureLibrary;
 
 const SHADER: &str = r#"
 struct Batch {
@@ -274,7 +274,7 @@ impl EffectPass {
         &mut self,
         draws: &EffectDraws,
         batch_indices: &[usize],
-        textures: &mut Textures,
+        textures: &TextureLibrary,
         targets: &FrameTargets<'_>,
     ) -> u64 {
         if batch_indices.is_empty() || draws.quad_vertices.is_empty() {
@@ -335,17 +335,18 @@ impl EffectPass {
                 })
             })
             .collect();
+        let views = textures.views(device, queue, batch_indices.iter().map(|&i| draws.batches[i].texture));
         let mut mat_groups: HashMap<(Option<super::textures::TextureId>, AddressMode), wgpu::BindGroup> =
             HashMap::new();
         for &i in batch_indices {
             let b = &draws.batches[i];
             mat_groups.entry((b.texture, b.address_mode)).or_insert_with(|| {
-                let view = b.texture.and_then(|id| textures.view(device, queue, id).cloned()).unwrap_or(white.clone());
+                let view = views.get(b.texture).unwrap_or(&white);
                 device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("renderer effects material"),
                     layout: material_layout,
                     entries: &[
-                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
+                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(view) },
                         wgpu::BindGroupEntry {
                             binding: 1,
                             resource: wgpu::BindingResource::Sampler(&samplers_by_mode[&b.address_mode]),

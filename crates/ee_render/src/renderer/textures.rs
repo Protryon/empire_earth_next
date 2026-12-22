@@ -3,6 +3,7 @@
 //! renderer's own table, never an address.
 
 use std::borrow::Cow;
+use std::collections::hash_map::Entry;
 use std::collections::HashMap;
 
 use super::ids::{Id, Table};
@@ -508,8 +509,9 @@ pub struct TextureTables {
 }
 
 /// The renderer's textures, shared with the game's loaders: a load or a release reaches them from any thread without
-/// the graphics system, and the passes borrow them while they draw. One thread holds them at a time; the graphics
-/// thread takes them only while it holds the system (system, then textures), a loader takes them alone.
+/// the graphics system, and a pass takes the views it draws with ([`TextureLibrary::views`]) before it draws. One
+/// thread holds them at a time; the graphics thread takes them only while it holds the system (system, then textures),
+/// a loader takes them alone.
 #[derive(Default)]
 pub struct TextureLibrary {
     tables: parking_lot::Mutex<TextureTables>,
@@ -612,9 +614,45 @@ impl TextureLibrary {
         self.held(|t| &mut t.textures)
     }
 
+    /// The views of `ids` on `device`, a texture uploaded at its first use. A pass takes them all before it draws, so
+    /// that no loader waits for the driver: a submit can take as long as the GPU does.
+    pub fn views(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        ids: impl IntoIterator<Item = Option<TextureId>>,
+    ) -> TextureViews {
+        let mut views = HashMap::new();
+        let mut textures = self.textures();
+        for id in ids.into_iter().flatten() {
+            if let Entry::Vacant(entry) = views.entry(id) {
+                let mip_mapped = textures.mip_mapped(id);
+                if let Some(view) = textures.view(device, queue, id) {
+                    entry.insert((view.clone(), mip_mapped));
+                }
+            }
+        }
+        TextureViews(views)
+    }
+
     /// The textures materials hold.
     pub fn animated(&self) -> TexturesHeld<'_, AnimatedTextures> {
         self.held(|t| &mut t.animated)
+    }
+}
+
+/// The views a pass draws with, its own: a texture dropped from the library meanwhile is still drawn.
+pub struct TextureViews(HashMap<TextureId, (wgpu::TextureView, bool)>);
+
+impl TextureViews {
+    /// The view of `texture` (None: untextured, or a stale id).
+    pub fn get(&self, texture: Option<TextureId>) -> Option<&wgpu::TextureView> {
+        self.0.get(&texture?).map(|(view, _)| view)
+    }
+
+    /// Whether `texture` has a MIP chain.
+    pub fn mip_mapped(&self, texture: Option<TextureId>) -> bool {
+        texture.and_then(|id| self.0.get(&id)).is_some_and(|(_, mip_mapped)| *mip_mapped)
     }
 }
 

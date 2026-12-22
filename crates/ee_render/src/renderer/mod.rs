@@ -414,18 +414,15 @@ impl Renderer {
         }
         let Some(frame) = self.frame.as_ref() else { return 0 };
         match pass {
-            Pass::Sky => {
-                frame.sky.as_ref().map_or(0, |sky| self.sky.draw(sky, &mut self.media.textures.textures(), targets))
-            }
+            Pass::Sky => frame.sky.as_ref().map_or(0, |sky| self.sky.draw(sky, &self.media.textures, targets)),
             Pass::Terrain => {
                 let Some(t) = frame.terrain.as_ref() else { return 0 };
                 self.terrain_drawn = true;
-                self.terrain.draw(t, &mut self.media.textures.textures(), targets)
+                self.terrain.draw(t, &self.media.textures, targets)
             }
-            Pass::Water => frame
-                .terrain
-                .as_ref()
-                .map_or(0, |t| self.terrain.draw_water(t, &mut self.media.textures.textures(), targets)),
+            Pass::Water => {
+                frame.terrain.as_ref().map_or(0, |t| self.terrain.draw_water(t, &self.media.textures, targets))
+            }
             _ => 0,
         }
     }
@@ -435,7 +432,7 @@ impl Renderer {
         let Some(frame) = self.frame.as_mut() else { return 0 };
         let sampler = frame.shadows.sampler;
         let draws = frame.shadows.take_draws();
-        self.models.draw(&draws, sampler, &mut self.meshes, &mut self.media.textures.textures(), targets)
+        self.models.draw(&draws, sampler, &mut self.meshes, &self.media.textures, targets)
     }
 
     /// The effects recorded since the last flush drawn in [`effects::EffectDraws::draw_order`] (quad batches + 3D
@@ -457,8 +454,7 @@ impl Renderer {
                         batch_indices.push(*idx);
                         i += 1;
                     }
-                    calls +=
-                        self.effects.draw_batches(&draws, &batch_indices, &mut self.media.textures.textures(), targets);
+                    calls += self.effects.draw_batches(&draws, &batch_indices, &self.media.textures, targets);
                 }
                 effects::EffectOp::Models(range) => {
                     calls += self.models.draw_range(
@@ -466,7 +462,7 @@ impl Renderer {
                         range.clone(),
                         draws.sampler,
                         &mut self.meshes,
-                        &mut self.media.textures.textures(),
+                        &self.media.textures,
                         targets,
                     );
                     i += 1;
@@ -481,7 +477,7 @@ impl Renderer {
         let Some(frame) = self.frame.as_mut() else { return 0 };
         let draws = std::mem::take(&mut frame.models);
         let sampler = frame.model_sampler;
-        let calls = self.models.draw(&draws, sampler, &mut self.meshes, &mut self.media.textures.textures(), targets);
+        let calls = self.models.draw(&draws, sampler, &mut self.meshes, &self.media.textures, targets);
         if let Some(frame) = self.frame.as_mut() {
             frame.models = models::ModelDraws { pieces: Vec::new(), states: Vec::new(), ..draws };
         }
@@ -495,7 +491,7 @@ impl Renderer {
             return 0;
         }
         let draws = std::mem::take(&mut frame.world2d);
-        self.world2d.draw(&draws, &mut self.media.textures.textures(), targets)
+        self.world2d.draw(&draws, &self.media.textures, targets)
     }
 
     /// The pointer sprite drawn last over the frame (also uploads any pending minimap update while we have the device).
@@ -505,7 +501,7 @@ impl Renderer {
             self.minimap.upload(&desc, targets.device, targets.queue);
         }
         let Some(pointer) = frame.pointer.take() else { return 0 };
-        self.pointer.draw(&pointer, &mut self.media.textures.textures(), targets)
+        self.pointer.draw(&pointer, &self.media.textures, targets)
     }
 
     /// Updates the pending minimap description for GPU upload (R3.8).

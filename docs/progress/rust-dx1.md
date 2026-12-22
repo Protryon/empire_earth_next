@@ -177,3 +177,10 @@ Checked (d4fec742cd's build against the slice before its merges, 6150b8e871, und
 - `EeAppCameraFields` and `EeAppCameraKey` were the last records of the crate with `mFoo` names.
 - ee_sim's own calls (`retain_effect_unit`, `farm::install`, `UnitView::from_world_handle`) still take a `u64`; the
   effects convert where they call them.
+
+### The texture tables' lock
+
+The graphics thread held it through every pass, the submit included, and a submit can take as long as the GPU does. A
+loading thread waited for it, and the tick waited for the loader (sim-no-locks' stacks). A pass now takes the views of
+its textures first (`TextureLibrary::views`, which also uploads new ones) and draws with its own copies, so no pass
+holds the lock while it records or submits. A texture dropped meanwhile is still drawn, as wgpu keeps it alive.
