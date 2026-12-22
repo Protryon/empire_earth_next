@@ -1638,6 +1638,23 @@ impl RestoreTarget {
             SavedTarget::Storage(_) => ghost.complex,
         };
         self.target.link(handle).apply_in(world.goals_mut(), self.goal);
+/// The dead unit that a saved cast still holds (0: the save has no record of it). A cast is repaired in a world that
+/// does not run yet, so a new unit has no action to end.
+pub(crate) fn cast_ghost(world: &mut crate::World, id: u32) -> u64 {
+    match request_ghost(world, id) {
+        GhostRequest::Ready(ghost) => ghost.unit,
+        GhostRequest::Create(init) => {
+            let unit = super::eu_more::publish_complex(world);
+            init.apply(world, unit).unit
+        }
+    }
+}
+
+/// Whether the save has a record of a dead unit with this id.
+pub(crate) fn has_ghost_record(world: &crate::World, id: u32) -> bool {
+    world.world_save_ghosts.records.iter().any(|ghost| ghost.id == id)
+}
+
         handle
     }
 }

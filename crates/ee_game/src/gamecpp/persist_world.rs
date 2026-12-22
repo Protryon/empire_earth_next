@@ -597,7 +597,8 @@ fn add_held_ghost(u: P, complex: &mut Vec<P>, simple: &mut Vec<P>, sim_world: &e
 }
 
 /// 0.262: the dead attackers the units hold, then (0.272, 0.275) the goals' resources, drop sites and attack targets
-/// out of the world: the complex ones first, then the simple ones.
+/// out of the world, then the dead casters and targets of the calamities under way: the complex ones first, then the
+/// simple ones. The list has no fixed length, so a new kind of holder needs no new save version.
 fn gather_ghosts(owner: &dyn ee_sim::world::game_hooks::GameWorld, sim_world: &ee_sim::World) -> (Vec<P>, Vec<P>) {
     let mut dead: Vec<P> = Vec::new();
     let mut simple: Vec<P> = Vec::new();
@@ -662,6 +663,10 @@ fn gather_ghosts(owner: &dyn ee_sim::world::game_hooks::GameWorld, sim_world: &e
             }
             u = crate::gamecpp::records::unit_next(u, sim_world);
         }
+    }
+    for cast in sim_world.active_casts.iter() {
+        add_held_ghost(cast.links.mCasterUnit as P, &mut dead, &mut simple, sim_world);
+        add_held_ghost(cast.links.mTargetUnit as P, &mut dead, &mut simple, sim_world);
     }
     (dead, simple)
 }
