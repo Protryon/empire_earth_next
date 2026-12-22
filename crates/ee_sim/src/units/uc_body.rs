@@ -728,7 +728,7 @@ impl SoundView {
             scale: model.scale,
             model: model.model,
             frame: model.frame,
-            built: model.built_volumes,
+            built: model.built_volumes(),
         }
     }
 
