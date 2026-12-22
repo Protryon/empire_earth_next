@@ -204,7 +204,7 @@ Names are proposals. Every call takes integers, strings and tables of them.
 | `ai.resources{...}` | ids of resource units (trees, mines, bushes, animals, fish) on explored tiles | `kind` (`food`, `wood`, `stone`, `gold`, `iron`), `source` (`bush`, `hunt`, `tree`, `mine`, `fish`, `farm`), `near`, `has_room = true` (the gatherers sent to it are fewer than its places: `EECPNextHasRoom`), `limit` |
 | `ai.resource(id)` | `id`, `kind`, `source`, `amount` (as last seen), `x`, `y`, `places` (the gatherers it holds), `workers` (sent: `EECPNextAssigned`), `drop` (the nearest own drop site id), `drop_distance` | |
 | `ai.tile(x, y)` | `explored`, `visible` and, on explored tiles, `terrain`, `continent` (land id) and `sea` (water id) | nil off the map |
-| `ai.class(type)` | static class data: `category`, `cost` (per resource), `pop`, `hp`, `attack`, `range`, `sight`, `speed`, `armor`, `damage_kind`, `producer` (class ids), `epoch`, `capacity` (transport, garrison), `size` | from the db tables, never fogged; it may be cached per game |
+| `ai.class(type)` | `category`, `cost` (per resource), `pop`, `hp`, `attack`, `range`, `base_range`, `sight`, `speed`, `epoch`, `garrison`, `transport`, `size` | Both ranges use hundredths of a tile. `base_range` comes from the class data. Query `range` again after improvements for the player's current reach. |
 | `ai.damage(attacker_type, target_type)` | the hit factor (percent, an integer) | combat.yaml, which a human can read too |
 | `ai.stock()`, `ai.pop()` | the per-resource map; `{used, cap}` | also in the view |
 | `ai.queue(building)` | the building's queue: `{tech, class, progress_pct}`..., and its rally point | own buildings |
@@ -404,7 +404,7 @@ route skips:
 | `ai.train(building, type, n)` | ResearchTechnology (the unit's tech) | a built own producer of the class; n 1..5 (the queue's own limit) | n queued; `cannot_afford` (nothing queued), `pop_cap`, `busy` (queue full) |
 | `ai.research(building, tech)` | ResearchTechnology | the epoch is a tech at the town centre or capitol | |
 | `ai.cancel(building, tech)` | RemoveTechnology | | refunded |
-| `ai.improve(type, what)` | ImproveUnit | `range`, `attack`, `hit_points`, `speed`, `armor`... | |
+| `ai.improve(unit, n)` | ImproveUnit | Use a unit ID and numeric attribute index, e.g. 11 for range. | Check the next level with `ai.improve_cost(class, "range")`. |
 | `ai.stance(ids, stance)` | SetUnitBehavior | `aggressive`, `defensive`, `stand`, `passive` (the behaviour table's names) | |
 | `ai.formation(ids, kind)` | ChangeFormation | | |
 | `ai.stop(ids)` | HaltSelectedGroup | | |
@@ -1011,7 +1011,9 @@ from data, so that a script can make its decisions with the same numbers:
   tiles `{{x, y}, ...}` when done (empty: no way), false for a handle not held: the classic wall planner's way from
   the enemy's centre to the own town, the path manager's request on its coarse graph with the wall planner modifier
   (the enemy's influence costs) and a citizen's terrain (EECPWallManager::StartNextWall). Asynchronous: the request
-  runs over the next game ticks. One at a time per player; not saved (a loaded game forgets it).
+  runs over the next game ticks. Each player can hold one request. Reading a finished route consumes it.
+  A save keeps the Lua request number and any unread result. An unfinished search is reattached to its path
+  manager request on load. Older saves omit the request, so an old handle can return `false` after loading.
 - `ai.wall_line(x1, y1, x2, y2)` -> `{{x, y}, ...}`: the tiles a wall from (x1, y1) to (x2, y2) lays, in order
   (EEGetWallLine).
 - `ai.wall_stretches(x1, y1, x2, y2)` -> blocked, `{{ax, ay, bx, by, len, level}, ...}`: the classic wall planner's

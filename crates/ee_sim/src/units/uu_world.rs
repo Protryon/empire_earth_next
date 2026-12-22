@@ -1419,13 +1419,17 @@ pub struct SoundProjection {
 
 /// Use the frame's inverse transform and scales, but the live game
 /// clipping plane, projection mode and camera zoom.
-pub fn project_sound(camera: &crate::world::camera_targets::CameraTargets, at: [f32; 3]) -> SoundProjection {
-    let frame = camera.frame.snapshot();
-    let point = frame.camera_inverse.apply_point(vec3(at));
-    let (y_clip, orthographic) = camera.clipping_and_mode();
-    let (p, depth) = frame.normalize_camera_point(point, !orthographic);
+pub fn project_sound(view: &crate::world::camera_targets::CameraView, at: [f32; 3]) -> SoundProjection {
+    let point = view.frame.camera_inverse.apply_point(vec3(at));
+    let (game, orthographic) = &view.game;
+    let (p, depth) = view.frame.normalize_camera_point(point, !orthographic);
     let scale = if depth != 0.0 { 1.0 / depth } else { 1.0 };
-    SoundProjection { screen: [p.x * scale, p.y * scale, p.z * scale], depth, y_clip, zoom: camera.zoom() }
+    SoundProjection {
+        screen: [p.x * scale, p.y * scale, p.z * scale],
+        depth,
+        y_clip: game.y_clipping_plane,
+        zoom: view.zoom,
+    }
 }
 
 /// Project only sources on a tile the player can see.

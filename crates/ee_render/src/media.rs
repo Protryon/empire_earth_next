@@ -12,7 +12,7 @@ pub struct GameMedia {
     pub models: Arc<ModelCache>,
     pub textures: Arc<TextureLibrary>,
     /// These are the resources used by unlocked draws and asset loaders.
-    pub camera: Arc<ee_sim::world::camera_targets::CameraTargets>,
+    pub camera: Arc<crate::camera::GameCamera>,
     /// Counts of the renderer's built models, changed by threads that do not hold the renderer.
     pub built_counts: Arc<BuiltCounts>,
     /// What the 3D scene keeps between frames.

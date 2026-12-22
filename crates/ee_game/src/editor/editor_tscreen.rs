@@ -503,7 +503,7 @@ pub trait TriggerHost {
     /// The parts given are set, the others kept.
     fn set_selection(&mut self, page: usize, entry: Option<u32>, valid: Option<bool>);
     /// Whether the pages' controls are being written back.
-    fn set_storing(&mut self, storing: bool, sim_world: &ee_sim::World);
+    fn set_storing(&mut self, storing: bool);
     /// The scenario's own flag.
     fn show_debug_ids(&mut self, sim_world: &ee_sim::World) -> bool;
     fn redraw(&mut self);
@@ -694,7 +694,7 @@ impl TriggerTab {
 
     /// `StoreEntry`: the controls written back into the open entry when there is one (the writing-back flag set).
     pub fn store_entry<H: TriggerHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
-        h.set_storing(true, sim_world);
+        h.set_storing(true);
         if self.selection_of(h).1 {
             self.page(h, PageEvent::Store, sim_world);
         }
@@ -718,7 +718,7 @@ impl TriggerTab {
     /// `ShowSelection`: the list's selected entry loaded and the name, duplicate and delete controls shown; without
     /// a selection they and the description are hidden.
     pub fn show_selection<H: TriggerHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
-        h.set_storing(false, sim_world);
+        h.set_storing(false);
         let ids = h.show_debug_ids(sim_world);
         self.model.lock().trigger_toolbar.show_debug_ids = ids;
         let shown = self.list_selection();
@@ -852,7 +852,7 @@ mod tests {
             selection.0 = entry.unwrap_or(selection.0);
             selection.1 = valid.unwrap_or(selection.1);
         }
-        fn set_storing(&mut self, storing: bool, _: &ee_sim::World) {
+        fn set_storing(&mut self, storing: bool) {
             self.storing.push(storing);
         }
         fn show_debug_ids(&mut self, _: &ee_sim::World) -> bool {

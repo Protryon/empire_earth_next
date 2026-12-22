@@ -14,10 +14,8 @@ pub enum EeSimDriverSim {
 
     SendToAllAndWait = Self::NumPlayers as u32 + 3,
     DerefMessage,
-    // the platform switches
-    SetScenarioDialogs,
     // the units
-    UnitIsBuilding,
+    UnitIsBuilding = Self::DerefMessage as u32 + 2,
     UnitType,
     ComplexOnMap,
     ComplexAttack,

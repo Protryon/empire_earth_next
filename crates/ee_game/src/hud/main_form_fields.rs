@@ -153,7 +153,7 @@ pub(crate) fn replace_group(form: usize, create: bool) {
     let key = if create { NEXT.fetch_add(1, Ordering::Relaxed) } else { 0 };
     *slot = create.then(|| EEUIFMGMainGroup { owner: form, fields: Default::default(), status: Default::default() });
     if let Some(group) = slot.as_ref() {
-        hud.session.ui.register_panel(&group.fields.mReset);
+        hud.owner.ui.register_panel(&group.fields.mReset);
     }
     hud.group_key.store(key, Ordering::Release);
 }
@@ -242,7 +242,7 @@ pub struct EeScreensMainGroupFields {
     pub mL20: i32,
     /// a unit is shown; the group was reset (`Reset`)
     pub mHasUnit: bool,
-    pub mReset: std::sync::Arc<ee_sim::world::ui_posts::PanelReset>,
+    pub mReset: std::sync::Arc<crate::ui_runtime::ui_posts::PanelReset>,
 }
 
 #[cfg(test)]
@@ -383,7 +383,7 @@ mod tests {
         let second = main_group_key(address);
         assert_ne!(first, second);
         with_group(second, |g| g.fields.mReset.set(false)).unwrap();
-        session.ui.reset_panel();
+        crate::sim_world::cell().ui.reset_panel();
         assert_eq!(with_group(second, |g| g.fields.mReset.pending()), Some(true));
         assert!(!old_reset.pending());
         assert!(with_group(first, |_| ()).is_none());

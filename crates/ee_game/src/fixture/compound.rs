@@ -171,7 +171,7 @@ pub(super) fn run(
             if crate::sim_driver::sim_host::world_map_and_lock(sim_world).0 == 0 {
                 0
             } else {
-                let Some(cam) = sim_world.shared.camera.snapshot() else { return Some(0) };
+                let Some(cam) = fixture_owner.camera.snapshot() else { return Some(0) };
                 let focus = cam.focus;
                 c.f[0] = focus.x;
                 c.f[1] = focus.y;

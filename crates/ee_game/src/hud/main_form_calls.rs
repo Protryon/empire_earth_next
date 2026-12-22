@@ -51,8 +51,8 @@ impl<'scope, C: Cpp> Host<'_, 'scope, C> {
         }
     }
     fn camera(&self, world: &mut World, act: impl FnOnce(&mut crate::gamecpp::camera_io::CameraIoHost, &mut World)) {
-        if let (Some(owner), Some(session)) = (self.rec.owner, &self.rec.session) {
-            let mut camera = crate::gamecpp::camera_io::CameraIoHost::new(world.shared.clone(), owner, &session.camera);
+        if let Some(owner) = self.rec.owner.filter(|_| self.has_session()) {
+            let mut camera = crate::gamecpp::camera_io::CameraIoHost::new(world.shared.clone(), owner, &owner.camera);
             act(&mut camera, world);
         }
     }
@@ -639,14 +639,14 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
         }
         self.c.mf_has_caster(self.rec)
     }
-    fn hold_calamity(&mut self, calamity: i32) -> bool {
-        self.c.mf_calamity_load(self.rec, calamity.into());
+    fn hold_calamity(&mut self, calamity: i32, world: &mut World) -> bool {
+        self.c.mf_calamity_load(self.rec, calamity.into(), world);
         self.c.mf_has_calamity(self.rec)
     }
     fn set_calamity(&mut self, technology: i64, world: &mut World) -> i32 {
         self.c.mf_calamity_set(self.rec, technology as i32);
         self.c.mf_calamity_set_caster(self.rec, world);
-        self.c.mf_calamity_target_kind(self.rec) as i32
+        self.c.mf_calamity_target_kind(self.rec, world) as i32
     }
     fn cast_calamity(&mut self, world: &mut World) {
         self.c.mf_calamity_cast(self.rec, world);

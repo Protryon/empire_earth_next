@@ -174,13 +174,13 @@ impl ActionHost for Host<'_> {
         crate::gamecpp::camera_io::ee_screenscpp_camera_set_location(x, y, z, true, true, world, owner);
     }
     fn set_minimap(&mut self, world: &mut World) {
-        minimap::ee_gamecpp_minimap_set_map(map(world), world);
-        crate::hud::mini_map_calls::ffi::ee_screens_mm_update(world);
+        let minimap = &self.live_world().minimap;
+        minimap::ee_gamecpp_minimap_set_map(minimap, map(world), world);
+        crate::hud::mini_map_calls::ffi::ee_screens_mm_update(minimap, world);
     }
     fn redraw_minimap(&mut self, world: &mut World) {
         minimap::ee_gamecpp_minimap_redraw_all(world);
         minimap::ee_gamecpp_minimap_redraw(world);
-        minimap::ee_gamecpp_minimap_refresh(world);
     }
     fn resume(&mut self, world: &mut World) {
         // The editor has already paused drawing. Finish the pair in this
@@ -188,8 +188,7 @@ impl ActionHost for Host<'_> {
         // queued behind the UI thread's own world writer.
         let owner = self.live_world();
         crate::gamecpp::render_object::release_scene(owner, world);
-        let camera = world.shared.camera.clone();
-        crate::gamecpp::render_object::initialise_scene(owner, &camera);
+        crate::gamecpp::render_object::initialise_scene(owner, &owner.camera);
         let _ = crate::rts::graphics::request_pause(false);
     }
 

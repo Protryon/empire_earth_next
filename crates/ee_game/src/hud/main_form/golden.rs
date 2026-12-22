@@ -815,7 +815,7 @@ impl<T: Trace> FormHost for T {
     fn hold_caster(&mut self, _: &mut World) -> bool {
         self.t(Op::Caster)
     }
-    fn hold_calamity(&mut self, calamity: i32) -> bool {
+    fn hold_calamity(&mut self, calamity: i32, _: &mut World) -> bool {
         self.a(Op::CalamityClass, calamity.into()) != 0
     }
     fn set_calamity(&mut self, technology: i64, _: &mut World) -> i32 {

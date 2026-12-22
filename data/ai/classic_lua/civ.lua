@@ -611,6 +611,43 @@ end
 -- ---------------------------------------------------------------------------------------------------------------
 -- Update
 
+-- A single improvement covers every guard tower and follows the class
+-- through automatic epoch upgrades. The quote gives the next level,
+-- including queued orders. Recheck it in case a purchase was cancelled.
+local RANGE = 11  -- ai.improve takes the numeric index for "range"
+local function improve_tower_range(view, civ)
+    if view.time % 5000 >= 1000 then return end
+    local class = T.tower_class(view.era)
+    if not class then return end
+    -- Low starts can pay for three towers or two towers and range.
+    -- Protect the first three sites. Stop waiting in Copper or after
+    -- 30 minutes so a town with few sites can improve the towers it has.
+    -- Keep checking a purchase even if the player loses another tower.
+    local need = not civ.tower_class and view.era < ERA.copper and view.time < 30 * 60000 and 3 or 1
+    local towers = ai.units{type = class, built = true, limit = need}
+    if #towers < need then return end
+    local id = towers[1]
+    local quote = ai.improve_cost(class, "range")
+    if not quote then return end
+    local available = quote.level >= 1 and quote.level <= quote.max
+    if available then
+        for _, res in ipairs(R.RES) do
+            if view.stock[res] < quote[res] then return end
+        end
+    end
+    local tower = R.unit(id)
+    if not tower then return end
+    if available or civ.tower_class ~= class or civ.tower_range ~= tower.range then
+        civ.tower_class, civ.tower_range = class, tower.range
+        print(string.format("classic_lua tower.stats class=%s id=%d range=%d level=%d max=%d",
+            class, id, tower.range, quote.level, quote.max))
+    end
+    if available and ai.improve(id, RANGE) == "ok" then
+        print(string.format("classic_lua tower.range class=%s id=%d level=%d price=%d/%d/%d/%d/%d",
+            class, id, quote.level, quote.food, quote.wood, quote.stone, quote.gold, quote.iron))
+    end
+end
+
 function M.update(view, memory)
     local civ = M.state(memory)
     if not civ.first_done then
@@ -644,6 +681,7 @@ function M.update(view, memory)
         civ.advancing = false
         civ.schedule_advance = true
     end
+    improve_tower_range(view, civ)
     U.update(view, memory)
     require("classic_lua.econ").update(view, memory)
     B.update(view, memory)

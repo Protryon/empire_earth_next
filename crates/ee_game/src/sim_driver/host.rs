@@ -73,7 +73,7 @@ pub trait Game: Send + Sync {
     fn request_save(&self, name: &str, sim_world: &mut ee_sim::World);
     fn extension(&self, which: i32) -> String;
     fn set_run(&self, run: bool);
-    fn set_switches(&self, s: &EeSimDriverSwitches, sim_world: &mut ee_sim::World);
+    fn set_switches(&self, owner: &crate::sim_world::WorldCell, s: &EeSimDriverSwitches);
     fn cancel_game(&self);
     fn editor_step(&self, words: &[String]) -> super::editor::Step;
     fn flare(
@@ -104,7 +104,13 @@ pub trait Game: Send + Sync {
         n: i32,
         sim_world: &mut ee_sim::World,
     );
-    fn capture_minute(&self, sim_world: &mut ee_sim::World, shared: &ee_sim::world::game_hooks::SharedWorld);
+    fn capture_minute(
+        &self,
+        owner: &crate::sim_world::WorldCell,
+        map: &mut crate::rts::minimap::WorkingMap,
+        sim_world: &mut ee_sim::World,
+        shared: &ee_sim::world::game_hooks::SharedWorld,
+    );
     fn capture_storms(
         &self,
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
@@ -218,8 +224,8 @@ impl Game for CppGame {
         #[cfg(test)]
         let _ = run;
     }
-    fn set_switches(&self, s: &EeSimDriverSwitches, sim_world: &mut ee_sim::World) {
-        super::sim_host::set_switches(s, sim_world)
+    fn set_switches(&self, owner: &crate::sim_world::WorldCell, s: &EeSimDriverSwitches) {
+        super::sim_host::set_switches(owner, s)
     }
     fn cancel_game(&self) {
         super::sim_host::cancel_game()
@@ -280,8 +286,14 @@ impl Game for CppGame {
             crate::gamecpp::calamity_capture::ee_gamecpp_capture_cast_calamities(owner, &env, n, sim_world);
         }
     }
-    fn capture_minute(&self, sim_world: &mut ee_sim::World, shared: &ee_sim::world::game_hooks::SharedWorld) {
-        super::sim_host::capture_minute(sim_world, shared)
+    fn capture_minute(
+        &self,
+        owner: &crate::sim_world::WorldCell,
+        map: &mut crate::rts::minimap::WorkingMap,
+        sim_world: &mut ee_sim::World,
+        shared: &ee_sim::world::game_hooks::SharedWorld,
+    ) {
+        super::sim_host::capture_minute(owner, map, sim_world, shared)
     }
     fn capture_cheats(
         &self,

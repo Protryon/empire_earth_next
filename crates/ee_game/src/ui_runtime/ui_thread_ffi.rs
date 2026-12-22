@@ -13,7 +13,7 @@ struct MessageHost<'a>(&'a EeScreensUserInterfaceFields);
 
 impl UiHost for MessageHost<'_> {
     fn take_chat(&mut self, entry: usize) -> Option<crate::menu::chat_log::ChatLogEntry> {
-        self.0.session.ui.take_chat(entry)
+        self.0.owner.ui.take_chat(entry)
     }
 
     fn show_chat(&mut self, line: &crate::menu::chat_log::ChatLogEntry, _: &mut ee_sim::World) {

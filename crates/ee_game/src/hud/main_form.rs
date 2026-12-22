@@ -410,7 +410,7 @@ pub trait FormHost {
     /// The caster (the selected group's first unit when it has units), held: it exists.
     fn hold_caster(&mut self, world: &mut World) -> bool;
     /// The calamity manager's class of the calamity, held: it exists.
-    fn hold_calamity(&mut self, calamity: i32) -> bool;
+    fn hold_calamity(&mut self, calamity: i32, world: &mut World) -> bool;
     /// `mCalamity->SetCalamity(technology, the held class)`, `SetCasterID(the caster's id)`: the class's
     /// `GetTargetKind()`.
     fn set_calamity(&mut self, technology: i64, world: &mut World) -> i32;
@@ -1136,7 +1136,7 @@ pub fn start_calamity(h: &mut impl FormHost, tech: i64, world: &mut World) {
         return;
     }
     let calamity = h.node_calamity(world);
-    if calamity <= 0 || !h.hold_calamity(calamity) {
+    if calamity <= 0 || !h.hold_calamity(calamity, world) {
         return;
     }
     if h.set_calamity(tech, world) == 1 {

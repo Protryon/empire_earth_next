@@ -266,7 +266,7 @@ fn the_rest_of_the_form() {
         ("mf_play_sound(1)", calls(|h, _| h.play_sound(1))),
         ("mf_media_get(form, 1)\nmf_has_media(form)", calls(|h, _| h.hold_media(1))),
         ("mf_media_old_load(form)\nmf_has_media_old(form)", calls(|h, _| h.hold_old_media())),
-        ("mf_calamity_load(form, 1)\nmf_has_calamity(form)", calls(|h, _| h.hold_calamity(1))),
+        ("mf_calamity_load(form, 1)\nmf_has_calamity(form)", calls(|h, world| h.hold_calamity(1, world))),
         ("sc_mg_show_dialog()", calls(|h, _| h.post_show_dialog())),
         ("hud_icon_bar_update()", calls(|h, world| h.update_icon_bar(world))),
     ] {

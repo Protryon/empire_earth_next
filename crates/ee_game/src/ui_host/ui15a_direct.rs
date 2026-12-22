@@ -1111,13 +1111,9 @@ pub(crate) fn mf_start_selection(call: &FormCallHead, sim_world: &mut ee_sim::Wo
 }
 
 pub(crate) fn mf_start_command(call: &FormCallHead, sim_world: &mut ee_sim::World) {
-    if let Some(session) = call.session.as_deref() {
-        crate::ui_host::ui14a_direct::update_command(
-            call.owner.or(call.scope.owner).expect("command session"),
-            call.o.mForm,
-            Some(&session.camera),
-            sim_world,
-        );
+    if call.session.is_some() {
+        let owner = call.owner.or(call.scope.owner).expect("command session");
+        crate::ui_host::ui14a_direct::update_command(owner, call.o.mForm, Some(&owner.camera), sim_world);
     }
 }
 
@@ -1348,8 +1344,8 @@ pub(crate) fn mf_has_instructions(sim_world: &ee_sim::World) -> bool {
     .unwrap_or(false)
 }
 
-pub(crate) fn mf_calamity_load(call: &mut FormCallHead, calamity: i64) {
-    call.o.mCalamity = core::num::NonZeroUsize::new(sbt_calamity_class(calamity));
+pub(crate) fn mf_calamity_load(call: &mut FormCallHead, calamity: i64, sim_world: &ee_sim::World) {
+    call.o.mCalamity = core::num::NonZeroUsize::new(sbt_calamity_class(calamity, sim_world));
 }
 
 pub(crate) fn md_point(call: &mut FormCallHead, x: f32, y: f32, sim_world: &ee_sim::World) -> bool {
@@ -1637,16 +1633,11 @@ pub(crate) fn sbt_conversion_cost(unit: usize, sim_world: &ee_sim::World) -> i64
 
 pub(crate) fn sbt_node_calamity_class(node: usize, sim_world: &ee_sim::World) -> usize {
     let cal = crate::tech_tree::objects::nd(crate::tech_tree::objects::live(node), sim_world).mCalamity;
-    sbt_calamity_class(i64::from(cal))
+    sbt_calamity_class(i64::from(cal), sim_world)
 }
 
-pub(crate) fn sbt_calamity_class(calamity: i64) -> usize {
-    crate::ui_runtime::ui_objects::ui().map_or(0, |ui| {
-        crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_of(
-            &ui.session.environment.calamities,
-            calamity as u32,
-        )
-    })
+pub(crate) fn sbt_calamity_class(calamity: i64, sim_world: &ee_sim::World) -> usize {
+    crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_of(&sim_world.calamity_classes, calamity as u32)
 }
 
 fn class_upgrade_name(

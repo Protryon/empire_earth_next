@@ -806,9 +806,8 @@ shims! {
     @sim_world:&ee_sim::World; fn pdcs_load(file: EeScreensShimText) -> u32 = civ_direct2::pdcs_load;
     // EEScreens.cpp's more calls (game_calls_more.rs)
     fn player_event_new() -> usize = ui15a_direct::player_event_new;
-    @sim_world: &ee_sim::World; fn camera_set_changed() = crate::gamecpp::camera_io::ee_screenscpp_camera_set_changed;
+    @world_cell: &crate::sim_world::WorldCell; fn camera_set_changed() = crate::gamecpp::camera_io::ee_screenscpp_camera_set_changed;
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn camera_set_location(x: f32, y: f32, z: f32, flag1: bool, flag2: bool) = crate::gamecpp::camera_io::ee_screenscpp_camera_set_location;
-    @sim_world: &ee_sim::World; fn mini_map_refresh() = crate::gamecpp::minimap::ee_gamecpp_minimap_refresh;
     @sim_world: &mut ee_sim::World; fn sc_mg_clear_ghosts(form: usize) = uit_direct::sc_mg_clear_ghosts;
     fn spec_delete_file(spec: FileHandle) -> ee_base::fs::Result<()> = fs_direct::spec_delete_file;
     fn spec_create(spec: FileHandle) = fs_direct::spec_create;
@@ -870,7 +869,7 @@ shims! {
     fn world_write_unlock() = input_direct::world_write_unlock;
     fn world_read_lock() = input_direct::world_read_lock;
     fn world_read_unlock() = input_direct::world_read_unlock;
-    @sim_world: &ee_sim::World; fn mini_map_redraw_all() = crate::gamecpp::minimap::ee_gamecpp_minimap_redraw_all;
+    @sim_world: &mut ee_sim::World; fn mini_map_redraw_all() = crate::gamecpp::minimap::ee_gamecpp_minimap_redraw_all;
     @sim_world: &mut ee_sim::World; fn game_window_client_origin() = tk_direct::game_window_client_origin;
     fn rasterizer_screen_count() -> u32 = input_direct::rasterizer_screen_count;
     @sim_world: &mut ee_sim::World; fn rasterizer_release_screen(owner: &crate::sim_world::WorldCell, index: u32) = ui15a_direct::rasterizer_release_screen;
@@ -896,7 +895,7 @@ shims! {
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn player_assign_herds(player: u32) = ui14a_direct::player_assign_herds;
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn player_register_towns(player: u32) = ui14a_direct::player_register_towns;
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn player_assign_towns(player: u32) = ui14a_direct::player_assign_towns;
-    @sim_world: &ee_sim::World; fn mini_map_redraw() = crate::gamecpp::minimap::ee_gamecpp_minimap_redraw;
+    @sim_world: &mut ee_sim::World; fn mini_map_redraw() = crate::gamecpp::minimap::ee_gamecpp_minimap_redraw;
     fn ambient_enable_from_settings() = crate::gamecpp::ambient_io::game_set_enabled_by_preference;
     fn ambient_restart() = crate::gamecpp::ambient_io::game_restart;
     @sim_world: &ee_sim::World; fn select_default_scenario(name: EeScreensShimText) = uit_direct::select_default_scenario;
@@ -1051,7 +1050,7 @@ shims! {
     fn mf_has_caster(rec: &FormCallHead) -> bool = uit_direct::mf_has_caster;
     fn mf_calamity_set(rec: &FormCallHead, calamity: i32) = ui14a_direct::mf_calamity_set;
     @sim_world: &ee_sim::World; fn mf_calamity_set_caster(rec: &FormCallHead) = ui14a_direct::mf_calamity_set_caster;
-    fn mf_calamity_target_kind(rec: &FormCallHead) -> i64 = ui14a_direct::mf_calamity_target_kind;
+    @sim_world: &ee_sim::World; fn mf_calamity_target_kind(rec: &FormCallHead) -> i64 = ui14a_direct::mf_calamity_target_kind;
     fn mouse_shift_off() = uit_direct::mouse_shift_off;
     fn mouse_set_pointer(pointer: i32) = uit_direct::mouse_set_pointer;
     fn mouse_set_bounds(left: f32, top: f32, right: f32, bottom: f32) = tk_direct::mouse_set_bounds;
@@ -1094,7 +1093,7 @@ shims! {
     fn view_bottom() -> f32 = obj_direct::view_bottom;
     // EEUIManager.cpp's (ui_manager_calls.rs)
     @sim_world: &mut ee_sim::World; fn um_load_database(manager: ManagerKey) = ui15a_direct::um_load_database;
-    fn um_set_in_editor(manager: ManagerKey) = uit_direct::um_set_in_editor;
+    @sim_world: &mut ee_sim::World; fn um_set_in_editor(manager: ManagerKey) = uit_direct::um_set_in_editor;
     fn um_clear_multiplayer() = uit_direct::um_clear_multiplayer;
     fn comms_present() -> bool = uit_globals::comms_present;
     fn comms_delete() = ui15a_direct::delete_communications;
@@ -1156,8 +1155,8 @@ shims! {
     fn sbt_string_load(id: i64) = str_direct::sbt_string_load;
     fn sbt_chat_add_string() = tk_direct::sbt_chat_add_string;
     fn sbt_shift() -> bool = obj_direct::sbt_shift;
-    fn sbt_calamity_class(calamity: i64) -> usize = ui15a_direct::sbt_calamity_class;
-    fn sbt_calamity_cost(calamity: usize) -> i64 = ui14a_direct::sbt_calamity_cost;
+    @sim_world: &ee_sim::World; fn sbt_calamity_class(calamity: i64) -> usize = ui15a_direct::sbt_calamity_class;
+    @sim_world: &ee_sim::World; fn sbt_calamity_cost(calamity: usize) -> i64 = ui14a_direct::sbt_calamity_cost;
     @sim_world: &ee_sim::World; fn sbt_class(rec: &FormCallHead, index: i64) -> usize = ui14a_direct::sbt_class;
     @sim_world: &ee_sim::World; fn sbt_class_is_land_building(class: usize) -> bool = ui14a_direct::sbt_class_is_land_building;
     @sim_world: &ee_sim::World; fn sbt_class_naval_building(rec: &FormCallHead, index: i64) -> bool = uit_direct::sbt_class_naval_building;
@@ -1332,7 +1331,6 @@ shims! {
     fn gv_server_migrating() -> bool = es_direct::gv_server_migrating;
     fn gv_client_playback() -> bool = es_direct::gv_client_playback;
     fn gv_humans() -> u32 = es_direct::gv_humans;
-    @sim_world: &ee_sim::World; fn gv_camera_mode() -> i32 = scr_rec::gv_camera_mode;
     @sim_world: &ee_sim::World; fn gv_lock_speed() -> bool = es_direct::gv_lock_speed;
     @sim_world: &ee_sim::World; fn gv_scenario_game() -> bool = es_direct::gv_scenario_game;
     fn gv_speed_step() -> f32 = es_direct::gv_speed_step;
@@ -1466,7 +1464,7 @@ shims! {
     @sim_world: &ee_sim::World; fn sc_complex_can_be_hidden(complex: usize) -> bool = scr_rec::sc_complex_can_be_hidden;
     @sim_world: &ee_sim::World; fn sc_complex_mark_moved(complex: usize) = scr_rec::sc_complex_mark_moved;
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn sc_mg_set_camera_mode(mode: u32) = scr_rec::sc_mg_set_camera_mode;
-    @sim_world: &ee_sim::World; fn sc_mg_zoom_style() = scr_rec::sc_mg_zoom_style;
+    @world_cell: &crate::sim_world::WorldCell; fn sc_mg_zoom_style() = scr_rec::sc_mg_zoom_style;
     fn sc_cam_freeze(frozen: bool) = scr_rec::sc_cam_freeze;
     fn sc_pgs_set_page(page: i32) = scr_rec::sc_pgs_set_page;
     fn sc_pgs_protocol() = ui15a_direct::sc_pgs_protocol;
@@ -1633,7 +1631,7 @@ shims! {
     fn mf_chat_log_error(rec: &FormCallHead) = tk_direct::mf_chat_log_error;
     @sim_world: &ee_sim::World; fn mf_selected_count() -> i64 = uit_world::mf_selected_count;
     @sim_world: &ee_sim::World; fn mf_node_calamity(rec: &FormCallHead) -> i64 = uit_direct::mf_node_calamity;
-    fn mf_calamity_load(rec: &mut FormCallHead, calamity: i64) = ui15a_direct::mf_calamity_load;
+    @sim_world: &ee_sim::World; fn mf_calamity_load(rec: &mut FormCallHead, calamity: i64) = ui15a_direct::mf_calamity_load;
     fn mf_has_calamity(rec: &FormCallHead) -> bool = uit_direct::mf_has_calamity;
     @sim_world: &mut ee_sim::World; fn mf_calamity_cast(rec: &FormCallHead) = ui14a_direct::mf_calamity_cast;
     @sim_world: &ee_sim::World; fn mf_user_paused() -> bool = uit_direct::mf_user_paused;

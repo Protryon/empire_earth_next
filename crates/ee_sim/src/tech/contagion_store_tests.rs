@@ -91,7 +91,7 @@ impl<W: ContagionRuntime> ContagionSession<'_, W> {
         let unit = unit_in(world, unit).id / 0x11;
         self.io.log().push(format!("apply {unit} {elapsed}"));
     }
-    pub(super) fn functor_update(&mut self, _functor: u64, _calamity: u64, elapsed: f32) {
+    pub(super) fn functor_update(&mut self, _functor: u64, _calamity: u64, elapsed: f32, _: &mut crate::World) {
         self.io.log().push(format!("update {elapsed}"));
     }
 }
@@ -109,11 +109,8 @@ impl ContagionRuntime for Log {
 }
 
 impl ContagionIo for Log {
-    fn calamity_checksum(&mut self, calamity: u64) -> i32 {
+    fn calamity_checksum(&mut self, calamity: u64, _: &crate::World) -> i32 {
         calamity as i32 * 1000
-    }
-    fn calamity_functor(&mut self, calamity: u64) -> u64 {
-        calamity + 100
     }
     fn calamity_dump(&mut self, calamity: u64, _file: FileHandle, _sim_world: &mut crate::World) {
         self.text += &format!("[calamity {calamity}]\n");
@@ -335,7 +332,7 @@ fn archives_keep_order_duplicates_and_null_ids_after_the_live_arena_changes() {
     assert_eq!(archive.save(&mut io, FileHandle::NULL, true, &[3, 9]), 0);
     let words: Vec<u32> = io.file.as_chunks::<4>().0.iter().copied().map(u32::from_le_bytes).collect();
     assert_eq!(words, [1, 1, 4, 0x22, 0, 0x22, 0x11, 1, 0, 0, 1]);
-    assert_eq!(archive.checksum(&mut io), 9000 + 0x22 * 2 + 0x11 + 2);
+    assert_eq!(arena.inspect(|world| archive.checksum(&mut io, world)), 9000 + 0x22 * 2 + 0x11 + 2);
 }
 
 #[test]
@@ -348,8 +345,8 @@ fn the_checksums_add_the_unit_ids_the_calamity_the_id_and_the_timer() {
     m.helper_mut(1).unwrap().fields.mTimeSinceLastSpread = 1.5;
     let expected = 1 + (1.5f32.to_bits() as i32 as i32) + 0x11 + 0x22 + 2000;
     let archive = arena.inspect(|world| m.archive(world.units()));
-    assert_eq!(archive.helpers().next().unwrap().checksum(&mut w.io), expected);
-    assert_eq!(archive.checksum(&mut w.io), expected + 1);
+    assert_eq!(arena.inspect(|world| archive.helpers().next().unwrap().checksum(&mut w.io, world)), expected);
+    assert_eq!(arena.inspect(|world| archive.checksum(&mut w.io, world)), expected + 1);
 }
 
 #[test]
@@ -399,7 +396,8 @@ fn save_load_and_restore_round_trip_the_helpers_on_their_calamities() {
     record.rts.mPlayers[0] = arena.update(|world| world.register_unplaced_player(player)) as usize;
     let records = crate::world::WorldView::fixture(&record).fixture_records();
     arena.update(|world| crate::world::game_hooks::GameSession::publish(world, records));
-    arena.update(|sim_world| loaded.restore(&mut w, &[0, 40], sim_world));
+    let source = HelperSource { calamity: 40, functor: 140, class_flags: 0x20 };
+    arena.update(|sim_world| loaded.restore(&mut w, &[None, Some(source)], sim_world));
     assert_eq!(held(&arena, u[0]), (3, 0x20));
     assert_eq!(held(&arena, u[1]), (2, 0x20));
     assert_eq!(loaded.helpers.len(), 1);

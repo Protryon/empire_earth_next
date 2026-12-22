@@ -46,11 +46,10 @@ pub fn heal_amount(amount: i32, epoch: i32, step: i32, factor: f32) -> i32 {
 }
 
 /// Timer requests. Advancement can finish under the current borrow unless
-/// earlier outputs must be delivered or the current selection needs a refresh.
+/// earlier outputs must be delivered.
 enum TimerAction {
     Apply { key: u32, improvement: u32 },
     Advance(u32),
-    RefreshGroup(super::player_econ::QueueRefresh),
     Refresh { notice: crate::world::ui_posts::IconRefresh, unit: crate::ids::UnitId, heal: i32 },
 }
 
@@ -80,11 +79,8 @@ impl TimerAction {
                 Resume::Applied(key)
             }
             Self::Advance(key) => Resume::Flushed(key),
-            Self::RefreshGroup(notice) => {
-                Resume::Advanced { key: notice.deliver(owner, player, sim_world), remove: false }
-            }
             Self::Refresh { notice, unit, heal } => {
-                notice.deliver();
+                notice.deliver(sim_world);
                 Resume::Refreshed { unit, heal }
             }
         }
@@ -254,7 +250,7 @@ impl super::player::PlayerQuery for ViewedUnits {
     fn read(self, world: &crate::World, player: u64) -> Self::Output {
         let player = world.player_by_handle(player);
         if let Self::Begin(time) = self {
-            crate::app::player_capture::capture_player_state(&world.shared.recording, player, time);
+            crate::app::player_capture::capture_player_state(world, player, time);
         }
         let Some(p) = player else { return (false, false) };
         let alone = |unit: usize| {
@@ -359,10 +355,8 @@ impl<'a> PlayerSweep<'a> {
                     if needs_flush {
                         return Some((player, PlayerAction::Timer(timer)));
                     }
-                    match super::player_econ::advance_queue(world, player, key) {
-                        Ok(remove) => resume = Resume::Advanced { key, remove },
-                        Err(notice) => return Some((player, PlayerAction::Timer(TimerAction::RefreshGroup(notice)))),
-                    }
+                    let remove = super::player_econ::advance_queue(world, player, key);
+                    resume = Resume::Advanced { key, remove };
                 }
             }
         }

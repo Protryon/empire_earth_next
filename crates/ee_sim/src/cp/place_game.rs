@@ -327,7 +327,7 @@ impl PlaceHost for Game<'_> {
     fn scope_close(&mut self, scope: u64) {
         let s = scope.checked_sub(1).and_then(|i| self.scopes.get_mut(i as usize)).and_then(Option::take);
         if let Some(s) = s {
-            s.finish_placement(None);
+            s.finish_placement(self.world);
         }
     }
     fn resolve(&mut self, id: u32) -> u64 {
@@ -754,7 +754,7 @@ pub(crate) fn search_site(
         note.word(found.y as u32);
         note.word(found.gap as u32);
         note.record_centers_in(world, me);
-        note.finish_placement(None);
+        note.finish_placement(world);
     }
     found
 }
@@ -813,7 +813,7 @@ impl CenterReleases {
     ) -> Option<crate::units::FinalRelease> {
         let mut game = game_in(world, ctx);
         loop {
-            let (center, scope, clear) = if let Some((center, scope)) = self.pending.take() {
+            let (center, mut scope, clear) = if let Some((center, scope)) = self.pending.take() {
                 (center, scope, true)
             } else {
                 let center = self.remaining.next()?;
@@ -840,11 +840,13 @@ impl CenterReleases {
                 if clear {
                     record.main = lists::EE_CP_LISTS_NONE;
                 }
-                if let Some(mut s) = scope {
+                if let Some(s) = &mut scope {
                     s.center_state(record);
-                    s.finish_placement(None);
                 }
             });
+            if let Some(s) = scope {
+                s.finish_placement(game.world);
+            }
         }
     }
 }
@@ -870,7 +872,7 @@ pub(super) fn center_load_in(
         }
     });
     if let Some(scope) = scope {
-        scope.finish_placement(None);
+        scope.finish_placement(sim_world);
     }
     {
         let world = &mut *sim_world;
@@ -901,7 +903,7 @@ pub(super) fn center_save_at_in(
     let status = super::resource_center::save(f, &record);
     if let Some(mut scope) = scope {
         scope.word(status as u32);
-        scope.finish_placement(None);
+        scope.finish_placement(sim_world);
     }
     status
 }
@@ -947,7 +949,7 @@ pub(crate) fn strategy_center(world: &crate::World, player: u64, index: usize) -
     if let Some(mut s) = scope {
         s.word(tile[0] as u32);
         s.word(tile[1] as u32);
-        s.finish_placement(None);
+        s.finish_placement(world);
     }
     tile
 }

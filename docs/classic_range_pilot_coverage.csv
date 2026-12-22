@@ -1,0 +1,9 @@
+seed,seat,policy,last_sample_ms,order_ms,stone_quote,stone_debited,stone_reported,increase_seen_ms,range_before,ranges,tower_starts,unit_kills,at_least_five_tiles,citizen_kills,boat_kills
+549,2,control,5400011,,,,,,,,6,3,1,0,0
+549,2,lookout,5400011,300211,175,175,175,360546,400,paleo=500/copper=500/bronze=600,7,8,1,0,0
+555,2,control,5400011,,,,,,,,7,17,4,0,0
+555,2,lookout,5400011,285895,175,175,175,350320,500,paleo=600/copper=600,7,30,21,0,0
+560,1,control,5400011,,,,,,,,12,3,0,0,0
+560,1,lookout,5400011,300723,175,175,175,365148,400,paleo=500/copper=500/bronze=600,11,2,2,0,0
+1323416794,2,control,5400011,,,,,,,,12,28,6,0,0
+1323416794,2,lookout,5400011,315551,149,148,148,375886,400,paleo=500/copper=500/bronze=600,7,12,5,0,0

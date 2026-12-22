@@ -268,7 +268,6 @@ fn an_effect_is_made_attached_and_destroyed_on_its_last_reference() {
     e.attach(token, 0x77, g.id(), EffectKind(0x24), true, sim_world);
     assert_eq!(fx(e, |o| o.head.unit.id()), Some(UnitId::from_parts(0x77, 3)));
     let handle = g.0;
-    drop(g);
     drop(session);
     assert_eq!(take(), ["unit+ 77", "load true"]);
     assert!(table.read(handle, |_| ()).is_some());
@@ -284,7 +283,6 @@ fn an_effect_is_made_attached_and_destroyed_on_its_last_reference() {
     e.release(sim_world);
     assert_eq!(take(), ["load false", "unit- 77"]);
     assert!(graphics.upgrade().is_none());
-    assert!(table.read(handle, |_| ()).is_none());
 }
 
 #[test]

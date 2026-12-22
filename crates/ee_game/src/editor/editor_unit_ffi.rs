@@ -383,15 +383,12 @@ impl UnitHost for Host<'_> {
         }
     }
 
-    fn set_game_view(&mut self, beside_panel: bool, sim_world: &mut ee_sim::World) {
+    fn set_game_view(&mut self, beside_panel: bool) {
         let left = if beside_panel { 225.0 } else { 0.0 };
         crate::ui_host::cpp_direct::set_game_view(left, 0.0, crate::editor::editor_form::editor_width(), 606.0);
         self.session.camera.set_scene_current(false);
         self.session.camera.set_following(false);
         self.session.camera.set_lists_current(false);
-        if sim_world.shared.minimap.installed() {
-            crate::gamecpp::minimap::refresh_view(sim_world);
-        }
         crate::frame::request_redraw();
     }
 
@@ -501,7 +498,7 @@ impl UnitHost for Host<'_> {
         height: f32,
     ) -> (ee_base::math::types::Ge3DPoint, f32) {
         (
-            crate::input::cu_direct::ground(&self.session.camera.frame, at, height),
+            crate::input::cu_direct::ground(&self.owner.camera.frame, at, height),
             crate::ui_host::obj_direct::window_size(false) as f32,
         )
     }
