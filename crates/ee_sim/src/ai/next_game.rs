@@ -19,6 +19,7 @@ use std::ffi::{CStr, CString};
 use crate::ai::personality::trace_on;
 use crate::ai::CpHandle;
 use crate::ai::Session;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::ai::lua_host::{self, Config, LuaHost};
@@ -2329,7 +2330,7 @@ fn strategy_step(
     lua.set_installed_time(scripts.installed_time);
     let value = {
         let source = lua.session();
-        next_value::to_value(view, &results, &mut |t| class_name(&source, t))
+        Rc::new(next_value::to_value(view, &results, &mut |t| class_name(&source, t)))
     };
     let mut orders = Value::Nil;
     let mut found = false;
@@ -2367,7 +2368,7 @@ fn strategy_step(
 fn shadow_step(
     owner: &dyn crate::world::game_hooks::GameWorld,
     me: CpHandle,
-    view: &Value,
+    view: &Rc<Value>,
     orders: &Value,
     store: &crate::world::game_hooks::WorldStore,
 ) {
@@ -2662,7 +2663,7 @@ use crate::ai::units_state::{MicroDeadline, MICRO_BUDGET, MICRO_NONE};
 
 /// Run only after the scheduler commits the next deadline and releases the World.
 fn micro_script(time: u32, cp: CpHandle, mut lua: LuaHost) -> (LuaHost, Result<Option<MicroDeadline>, MicroError>) {
-    let arg = Value::Map(vec![(OwnedKey::Str(b"time".to_vec()), Value::Int(time as i64))]);
+    let arg = Rc::new(Value::Map(vec![(OwnedKey::Str(b"time".to_vec()), Value::Int(time as i64))]));
     let mut result = Value::Nil;
     let mut found = false;
     let ok = lua.entry(c"micro", true, &arg, MICRO_BUDGET, &mut result, &mut found);
