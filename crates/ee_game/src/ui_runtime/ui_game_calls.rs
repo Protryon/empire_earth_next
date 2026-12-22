@@ -316,7 +316,7 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
         self.c.music_pause();
         self.c.ambient_stop_sounds();
         self.c.ambient_pause();
-        self.c.chat_log_clear();
+        crate::menu::chat_log_ffi::clear(self.ui.owner);
     }
 
     fn builder_music(&mut self) -> Vec<u8> {

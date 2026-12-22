@@ -204,7 +204,7 @@ impl<C: Cpp> MessageHost for Messages<'_, C> {
         }
     }
     fn log_dialog(&mut self, key: usize) {
-        self.0.c.chat_log_dialog(key);
+        crate::menu::chat_log_ffi::log_dialog(self.0.ui, key);
     }
     fn delete_dialog(&mut self, key: usize) {
         self.0.ui.release_dialog(key);
@@ -229,7 +229,7 @@ impl<C: Cpp> MessageHost for Messages<'_, C> {
         }
     }
     fn log_chat(&mut self, line: ChatLogEntry) {
-        crate::menu::chat_log_ffi::add(line);
+        crate::menu::chat_log_ffi::add(self.0.ui.owner, line);
     }
 
     fn process_event(&mut self, key: usize, world: &mut World) {
@@ -381,7 +381,13 @@ mod tests {
         let mut fake = Fake::default();
         fake.answer("uim_gfx_paused", &[1]);
         assert!(asked(fake, |h, _| h.graphics_paused()).0);
-        assert_eq!(asked(Fake::default(), |h, _| h.log_dialog(8)).1, "chat_log_dialog(8)");
+        // one released since its post is logged as an empty line
+        let logged = |h: &mut Messages<'_, Fake>, _: &mut World| {
+            crate::menu::chat_log_ffi::clear(h.0.ui.owner);
+            h.log_dialog(8);
+            crate::menu::chat_log_ffi::count(h.0.ui.owner)
+        };
+        assert_eq!(asked(Fake::default(), logged), (1, String::new()));
         // a dialog released since its post shows nothing
         assert_eq!(asked(Fake::default(), |h, w| h.show_information(8, w)).1, "");
     }

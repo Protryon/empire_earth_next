@@ -413,14 +413,8 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     fn has_instructions(&mut self, world: &mut World) -> bool {
         self.c.mf_has_instructions(world)
     }
-    #[cfg(not(test))]
     fn log_entries(&mut self) -> u32 {
-        crate::menu::chat_log_ffi::ee_screens_chat_log_count() as u32
-    }
-    /// (the log's list is absent from a test build)
-    #[cfg(test)]
-    fn log_entries(&mut self) -> u32 {
-        0
+        self.rec.owner.map_or(0, crate::menu::chat_log_ffi::count)
     }
     fn show_result(&mut self, victory: bool, world: &mut World) {
         self.c.mf_pause_text(self.rec, victory.into(), world);

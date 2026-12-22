@@ -1,30 +1,31 @@
 //! Chat lines shared by the posting thread, the HUD and the saved-game log.
 #![cfg_attr(test, allow(dead_code))]
 
+use crate::sim_world::WorldCell;
+use crate::ui_runtime::ui_objects::EeScreensUserInterfaceFields;
 use crate::ui_runtime::ui_posts::ChatMessage;
-use std::sync::Mutex;
 
-use crate::menu::chat_log::{ChatLog, ChatLogEntry};
+#[cfg(test)]
+use crate::menu::chat_log::ChatLog;
+use crate::menu::chat_log::ChatLogEntry;
 #[cfg(not(test))]
 use crate::ui_host::game_cpp::{
     Cpp, EeScreensShimOut as Out, EeScreensShimText as Text, EeScreensShimULongOut as ULongOut, Ffi,
 };
 
-static CHAT_LOG: Mutex<ChatLog> = Mutex::new(ChatLog::new());
-
 /// `EEUIECLEFormManager::Clear`.
-pub fn ee_screens_chat_log_clear() {
-    CHAT_LOG.lock().unwrap().entries.clear();
+pub(crate) fn clear(owner: &WorldCell) {
+    owner.ui.chat_log.lock().unwrap().entries.clear();
 }
 
 /// `EEUIECLEFormManager::GetEntryCount`.
-pub fn ee_screens_chat_log_count() -> u32 {
-    CHAT_LOG.lock().unwrap().entries.len() as u32
+pub(crate) fn count(owner: &WorldCell) -> u32 {
+    owner.ui.chat_log.lock().unwrap().entries.len() as u32
 }
 
 /// The kept lines, oldest first.
-pub(crate) fn lines() -> Vec<crate::menu::chat::ChatEntry> {
-    let log = CHAT_LOG.lock().unwrap();
+pub(crate) fn lines(owner: &WorldCell) -> Vec<crate::menu::chat::ChatEntry> {
+    let log = owner.ui.chat_log.lock().unwrap();
     let line = |e: &ChatLogEntry| crate::menu::chat::ChatEntry { sender: e.name.clone(), text: e.text.clone() };
     log.entries.iter().map(line).collect()
 }
@@ -65,12 +66,12 @@ impl crate::menu::chat_log::ChatLogFile for HostFile {
 }
 
 #[cfg(not(test))]
-pub(crate) fn chat_log_io(file: crate::gamecpp::persistent::Pf, save: bool) -> i32 {
+pub(crate) fn chat_log_io(owner: &WorldCell, file: crate::gamecpp::persistent::Pf, save: bool) -> i32 {
     let mut file = HostFile(file.0);
     if save {
-        crate::menu::chat_log::save(&CHAT_LOG, &mut file)
+        crate::menu::chat_log::save(&owner.ui.chat_log, &mut file)
     } else {
-        crate::menu::chat_log::load(&CHAT_LOG, &mut file)
+        crate::menu::chat_log::load(&owner.ui.chat_log, &mut file)
     }
 }
 
@@ -90,8 +91,8 @@ pub(crate) fn post(colour: [f32; 3], name: &[u8], text: &[u8], duration: ChatDur
     }
 }
 
-pub(crate) fn add(line: ChatLogEntry) {
-    CHAT_LOG.lock().unwrap().add(line);
+pub(crate) fn add(owner: &WorldCell, line: ChatLogEntry) {
+    owner.ui.chat_log.lock().unwrap().add(line);
 }
 
 fn dialog_line(text: Vec<u8>) -> ChatLogEntry {
@@ -99,11 +100,9 @@ fn dialog_line(text: Vec<u8>) -> ChatLogEntry {
 }
 
 /// Dialogs are already on the UI thread. They never enter the network chat queue.
-pub(crate) fn log_dialog(dialog: usize) {
-    let text = crate::ui_runtime::ui_objects::ui()
-        .and_then(|ui| ui.dialog(dialog))
-        .map_or_else(Vec::new, |m| m.mText.bytes_vec());
-    add(dialog_line(text));
+pub(crate) fn log_dialog(ui: &EeScreensUserInterfaceFields, dialog: usize) {
+    let text = ui.dialog(dialog).map_or_else(Vec::new, |m| m.mText.bytes_vec());
+    add(ui.owner, dialog_line(text));
 }
 
 #[cfg(test)]

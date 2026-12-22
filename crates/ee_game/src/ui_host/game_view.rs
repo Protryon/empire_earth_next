@@ -187,10 +187,11 @@ pub(crate) fn slot_name<C: Cpp + ?Sized>(c: &mut C, index: u32, world: &World) -
         out.0.extend_from_slice(&crate::lobby::lobby_calls::player(c, EE_SCREENS_LE_SOURCE_LOBBY, index, world).name)
     })
 }
-/// The chat log's lines, each its sender and its text.
+/// The chat log's lines, each its sender and its text; none without an interface.
 pub(crate) fn chat_log() -> Vec<ChatEntry> {
     let begun = sgvw::begin();
-    let lines = crate::menu::chat_log_ffi::lines();
+    let lines =
+        crate::ui_runtime::ui_objects::ui().map_or_else(Vec::new, |ui| crate::menu::chat_log_ffi::lines(ui.owner));
     if let Some(read) = begun {
         sgvw::record(read, &format!("V chat_log 0 -> {}", lines.len()));
         for (i, line) in lines.iter().enumerate() {

@@ -913,10 +913,8 @@ shims! {
     fn music_pause() = ui15a_direct::music_pause;
     fn ambient_stop_sounds() = crate::gamecpp::ambient_io::game_stop_sounds;
     fn ambient_pause() = crate::gamecpp::ambient_io::game_pause;
-    fn chat_log_clear() = uit_direct::chat_log_clear;
     @sim_world: &mut ee_sim::World; fn civ_builder_button_blinking(blinking: bool) = uit_globals::civ_builder_button_blinking;
     fn new_editor_quick_load() -> usize = editor_more_direct::new_editor_quick_load;
-    fn chat_log_dialog(dialog: usize) = crate::menu::chat_log_ffi::log_dialog;
     fn set_quit_flag() = crate::lobby::entry::set_quit_flag;
     fn boot_client_host_gone_new() -> usize = ui15a_direct::boot_client_host_gone_new;
     fn client_disconnect() = ui14a_direct::client_disconnect;
