@@ -9,6 +9,12 @@ eight changed games from 150 to 210 minutes and checked all
 earlier ticks. On 767 Classic won 41 minutes sooner. On 783
 and 790 it gave up two wins. Keep the current attack rule.
 
+[Attack rosters](CLASSIC_ATTACK_ROSTERS.md) now link each party
+to its own hits and losses. Three early attacks got 76 workers
+on 767. On 792 two earlier parties got one worker between them
+and the ordinary attack got 19. All twelve instrumented replays
+matched their original ticks.
+
 ## Copper defense and missing miners
 
 On 745 the town spent 1,235 of its 1,241 gold when the

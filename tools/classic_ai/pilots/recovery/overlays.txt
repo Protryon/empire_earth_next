@@ -442,3 +442,9 @@ smallcrew crosscrew +smalldrive
 edgecrew crosscrew +edgepush
 paircrew crosscrew +pairpush
 gunwatch crosscrew +pushwatch +
+ramlead paircrew +
+ramedge paircrew +
+rollcall crosscrew +
+rollpair paircrew +rollcall
+rolllead ramlead +rollcall
+rolledge ramedge +rollcall

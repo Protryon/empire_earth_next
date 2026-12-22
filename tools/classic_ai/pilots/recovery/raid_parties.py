@@ -1,8 +1,8 @@
-"""Link Classic raid members to individual hits and traced losses in local games."""
+"""Link members of Classic raids or town attacks to hits and losses in local games."""
 import argparse
 from collections import Counter
 import csv
-from functools import cache
+from functools import cache, partial
 from pathlib import Path
 import sys
 
@@ -54,13 +54,13 @@ class Party:
                 or self.expected != int(fields["n"]) or self.phase != int(fields["phase"])
                 or any(not i.isdecimal() for i in ids)
                 or len(set(ids) - self.members) != len(ids)):
-            raise ValueError(f"bad roster for raid at {self.at}")
+            raise ValueError(f"bad roster for party at {self.at}")
         self.members.update(ids)
 
     def launch(self, ms, fields):
         n = int(fields["sent"])
         if ms != self.at or self.sent is not None or len(self.members) != self.expected or self.expected > n:
-            raise ValueError(f"incomplete roster for raid at {self.at}")
+            raise ValueError(f"incomplete roster for party at {self.at}")
         self.sent = n
         self.opponent = int(fields["enemy"])
 
@@ -106,7 +106,7 @@ class Party:
 
     def finish(self, ms, why):
         if self.sent is None:
-            raise ValueError(f"no send for raid at {self.at}")
+            raise ValueError(f"no send for party at {self.at}")
         return dict(at_ms=self.at, group=self.group, phase=self.phase, aim=self.aim,
                     sent=self.sent, members=self.expected, swaps=self.c["swaps"],
                     first_ms=self.first, contacts=len(self.contacts), hits=self.c["hits"],
@@ -118,7 +118,8 @@ class Party:
                     by_tile=self.c["by_tile"])
 
 
-def measure(lines, seat, end):
+def measure(lines, seat, end, *, pushes=False):
+    role, roster = ("army.push ", "push.") if pushes else ("army.raid ", "party.")
     active = aim = None
     hits = {}
     tick = last = None
@@ -132,19 +133,26 @@ def measure(lines, seat, end):
         last = ms
         if player == seat and verb == "next.print":
             msg = m[5].partition(" | ")[0].removeprefix("classic_lua ")
-            if not msg.startswith(("army.raid ", "group gone ", "group flee ", "party.")):
+            if not msg.startswith((role, "group gone ", "group flee ", roster)):
                 continue
             d = game_log.kv(msg)
-            if msg.startswith("party.aim "):
+            if msg.startswith("push.edge "):
+                aim = ms, None, "edge"
+            elif msg.startswith("party.aim "):
                 aim = ms, d["id"], d["reason"]
-            elif msg.startswith("party.sent "):
+            elif msg.startswith(roster + "sent "):
                 if active is None:
-                    tag = aim[2] if aim and aim[:2] == (ms, d["id"]) else ""
+                    if pushes:
+                        tag = "edge" if aim and aim[0] == ms else "ordinary"
+                    else:
+                        tag = aim[2] if aim and aim[:2] == (ms, d["id"]) else ""
                     active = Party(ms, d, tag)
                 active.add(ms, d)
-            elif active and msg.startswith("army.raid sent="):
+            elif active and msg.startswith(role + "sent="):
                 active.launch(ms, d)
-            elif active and msg.startswith("army.raid done "):
+            elif active and pushes and msg.startswith("army.push back "):
+                active.flee = ms - active.at
+            elif active and msg.startswith(role + "done "):
                 active.back = int(d["back"])
                 yield active.finish(ms, d["why"])
                 active = None
@@ -155,7 +163,7 @@ def measure(lines, seat, end):
                     active = None
                 elif msg.startswith("group flee ") and active.flee == "":
                     active.flee = ms - active.at
-                elif msg.startswith("party.swap ") and d["old"] in active.members:
+                elif msg.startswith(roster + "swap ") and d["old"] in active.members:
                     active.members.remove(d["old"])
                     active.members.add(d["new"])
                     active.c["swaps"] += 1
@@ -210,7 +218,7 @@ def sites(lines, seat, end):
 
 
 def records(args):
-    report = sites if args.sites else measure
+    report = sites if args.sites else partial(measure, pushes=args.pushes)
     if args.trial:
         def read(folder, seat, end):
             return dict(parties=list(report(game_log.path_lines(folder / "game.log"), seat, end)))
@@ -236,10 +244,12 @@ if __name__ == "__main__":
     sources.add_argument("--trial", nargs=2, action="append", metavar=("LABEL", "FOLDER"))
     sources.add_argument("--scores", nargs=3, action="append", type=Path, metavar=("CSV", "CONTROL", "TRIAL"))
     sources.add_argument("--log", nargs=2, action="append", metavar=("SEAT", "LOG"))
-    ap.add_argument("--sites", action="store_true", help="read partywatch target samples instead of launch records")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--sites", action="store_true", help="read partywatch target samples instead of launch records")
+    mode.add_argument("--pushes", action="store_true", help="read town attack rosters")
     rows = list(records(ap.parse_args()))
     if not rows:
-        ap.error("no matching raid observations")
+        ap.error("no matching party observations")
     output = csv.DictWriter(sys.stdout, rows[0], lineterminator="\n")
     output.writeheader()
     output.writerows(rows)

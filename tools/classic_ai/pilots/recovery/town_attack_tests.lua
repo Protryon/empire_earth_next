@@ -98,4 +98,32 @@ print = function(s) if s:find("push.check ", 1, true) then check = s end end
 local watched = run(attack("gunwatch"), {rams = 1})
 print = output
 assert(not watched and check and check:find("engines=1 held=1 free=0", 1, true))
+
+-- Two engines can relax the epoch requirement. One can relax the
+-- defense estimate in the other pilot, with both epochs still needed.
+local lead, edge = attack("rolllead"), attack("rolledge")
+assert(run(lead, {enemy = 2, rams = 2}))
+assert(not run(lead, {enemy = 2, rams = 1}))
+assert(not run(lead, {enemy = 3, rams = 2}))
+assert(run(edge, {first = 101, rams = 1}))
+assert(not run(edge, {first = 101, rams = 0}))
+assert(not run(edge, {first = 101, rams = 1, enemy = 2}))
+
+-- With a full force, every departing ID appears once, before the launch.
+local rows = {}
+print = function(s)
+    if s:find("push.sent ", 1, true) or s:find("army.push sent=", 1, true) then
+        rows[#rows + 1] = s
+    end
+end
+local party = run(attack("rollcall"), {count = 60, towers = 1})
+print = output
+assert(#party.units == 48 and #rows == 4)
+for chunk = 1, 3 do
+    local start = (chunk - 1) * 20 + 1
+    local items = table.concat(party.units, ",", start, math.min(start + 19, 48))
+    assert(rows[chunk] == string.format("classic_lua push.sent id=%d n=48 phase=%d members=%s",
+        party.id, ERA.bronze, items))
+end
+assert(rows[4]:find("army.push sent=48 ", 1, true))
 print("Classic town attack checks passed")
