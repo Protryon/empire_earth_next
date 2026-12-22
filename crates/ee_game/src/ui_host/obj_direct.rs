@@ -269,14 +269,6 @@ mod round13 {
     pub(crate) fn md_in_range() -> bool {
         geometry::MOUSE_IN_RANGE.get()
     }
-    pub(crate) fn mf_tile_x(x: i64) {
-        let [_, y] = geometry::WALL_TILE.get();
-        geometry::WALL_TILE.set([x as i32, y]);
-    }
-    pub(crate) fn mf_tile_y(y: i64) {
-        let [x, _] = geometry::WALL_TILE.get();
-        geometry::WALL_TILE.set([x, y as i32]);
-    }
 
     // ---- the keys, the settings, the window and the tables' plain reads (LLE/UI round 13)
 

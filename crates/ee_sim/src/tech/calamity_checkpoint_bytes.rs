@@ -279,9 +279,11 @@ impl CalamityCheckpoint {
             row.target = fields.mHasTargetUnit.then(|| SavedUnitId::new(fields.mTargetUnitID));
             row.fields.mTargetUnitID = class.named_target(fields.mTargetUnitID);
             row.caster = (fields.mOriginatingUnitID != u32::MAX).then(|| SavedUnitId::new(fields.mOriginatingUnitID));
+            // A cast may hold dead units, which the save lists as ghosts.
             // Native repair deletes casts whose references disappeared. Do
             // not shift later contagion indices when a record is discarded.
-            if row.caster.into_iter().chain(row.target).any(|id| !live(id)) {
+            let held = |id: SavedUnitId| live(id) || crate::units::world_save::has_ghost_record(world, id.raw());
+            if row.caster.into_iter().chain(row.target).any(|id| !held(id)) {
                 slots.push(None);
                 continue;
             }

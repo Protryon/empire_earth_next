@@ -987,15 +987,14 @@ impl CreateMedia {
 
 impl EeScenarioUnitClassMedia {
     /// Resolve both records after the player choice, which can reenter
-    /// gameplay. A missing seat keeps the original zero-handle load.
-    pub(super) fn bind(self, world: &crate::World, scene: super::world_views::ScenarioContext<'_>) -> Option<u64> {
+    /// gameplay. A missing seat keeps the original load without a player.
+    pub(super) fn bind(
+        self,
+        world: &crate::World,
+        scene: super::world_views::ScenarioContext<'_>,
+    ) -> Option<Option<crate::ids::PlayerHandle>> {
         world.unit_classes().at(usize::try_from(self.mUnitClass).ok()?)?;
-        Some(
-            scene
-                .roster_slot(self.mPlayer as u32 as usize, world)
-                .and_then(|slot| slot.resolve(world))
-                .unwrap_or_default(),
-        )
+        Some(scene.roster_slot(self.mPlayer as u32 as usize, world).and_then(|slot| slot.resolve(world)))
     }
 }
 
@@ -1277,7 +1276,7 @@ mod tests {
         };
         let fixed = || CreateMedia { owner: 7, class: 3 };
         let selected = fixed().prepare(&world, scene).ok().flatten().unwrap();
-        assert_eq!(selected.bind(&world, scene), Some(world.player_handle(slot)));
+        assert_eq!(selected.bind(&world, scene), Some(world.player_key(slot)));
         assert!(CreateMedia { owner: 5, class: 0 }.prepare(&world, scene).is_err());
         crate::app::capture::tests::recorded_as("scenario-media-choice", |recording| {
             let captured = ScenarioContext { recording: Some(recording), ..scene };
@@ -1285,10 +1284,10 @@ mod tests {
         });
 
         let retired = world.take_player(slot).unwrap();
-        assert_eq!(selected.bind(&world, scene), Some(0));
+        assert_eq!(selected.bind(&world, scene), Some(None));
         world.set_player(slot, Box::new(crate::world::Player::new()));
-        assert_ne!(world.player_handle(slot), retired.as_handle());
-        assert_eq!(selected.bind(&world, scene), Some(world.player_handle(slot)));
+        assert_ne!(world.player_key(slot), Some(retired.handle()));
+        assert_eq!(selected.bind(&world, scene), Some(world.player_key(slot)));
         world.unit_classes_mut().clear();
         assert!(selected.bind(&world, scene).is_none());
     }

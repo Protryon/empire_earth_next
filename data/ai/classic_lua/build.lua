@@ -19,6 +19,21 @@ function M.patch_drop(memory, class)
     return class == C.town_center or (class == C.settlement and memory.spears ~= nil)
 end
 
+-- The building command checks the anchor. The workers need every
+-- tile under the foundation to be clear, including the two corners
+-- against the woodline. Keep exclusions local to this site search.
+function M.drop_footprint_fits(class, x, y)
+    local size = math.max(1, R.class_of(class).size or 1)
+    for dx = 0, size - 1 do
+        for dy = 0, size - 1 do
+            if dx + dy > 0 and not ai.can_place(class, x + dx, y + dy) then
+                return false, x + dx, y + dy
+            end
+        end
+    end
+    return true
+end
+
 function M.state(memory)
     local bm = memory.bm
     if bm == nil then
@@ -1079,7 +1094,8 @@ function M.update(view, memory)
             elseif req.class == C.temple and not M.temple_needed(memory) then
                 R.remove_costs(memory, U().ledger_cost(req.class), 1)
             elseif M.patch_drop(memory, req.class) and (req.x ~= 0 or req.y ~= 0)
-                and (stalled_site(view, memory, req.class, req.x, req.y) or not ai.can_place(req.class, req.x, req.y)) then
+                and (stalled_site(view, memory, req.class, req.x, req.y) or not ai.can_place(req.class, req.x, req.y)
+                    or not M.drop_footprint_fits(req.class, req.x, req.y)) then
                 -- A gatherer may have started a drop site while the order
                 -- waited. Let the economy choose again on the next pass.
                 R.remove_costs(memory, U().ledger_cost(req.class), 1)

@@ -132,10 +132,6 @@ pub(crate) fn spec_new() -> FileHandle {
 pub(crate) fn spec_delete(s: FileHandle) {
     s.free();
 }
-/// `FSDeleteFile(EEScratch<FSFileSpec*>(kScratchCampaignEditorSpec))`.
-pub(crate) fn cem_spec_delete() {
-    spec_delete(slots::CAMPAIGN_EDITOR_SPEC.take());
-}
 
 use crate::gamecpp::persist_parts::Header;
 static HEADERS: crate::gamecpp::slots::Slots<Header> = crate::gamecpp::slots::Slots::new();
@@ -197,12 +193,8 @@ pub(crate) fn archive_set_file(archive: ArchiveKey, s: FileHandle) {
     s.with(|file| file_archive::with(archive, |a| a.set_archive(file.spec())));
 }
 
-pub(crate) fn cem_archive_new() -> ArchiveKey {
-    let spec = slots::CAMPAIGN_EDITOR_SPEC.get();
-    if spec.is_null() {
-        return archive_new();
-    }
-    spec.with(|file| file_archive::create(Some(file.spec())))
+pub(crate) fn cem_archive_new(campaign: FileHandle) -> ArchiveKey {
+    campaign.with(|file| file_archive::create(Some(file.spec())))
 }
 
 pub(crate) fn cem_archive_open(archive: ArchiveKey) -> fs::Result<()> {
@@ -262,33 +254,22 @@ pub(crate) fn tt_cf_directory_campaigns() {
     set_directory_startup(spec_slot(S::kScratchTextDirectory), b"data\\Campaigns\\")
 }
 
-// ---- the campaign editor's scenario file (`EEScratch<FSMemoryFile*>(kScratchCampaignEditorFile)`: any C++ file)
+// ---- the campaign editor's scenario file, in the campaign's archive
 
-fn cem_file() -> FileHandle {
-    slots::CAMPAIGN_EDITOR_FILE.get()
+pub(crate) fn cem_file_open(file: FileHandle) -> fs::Result<()> {
+    file.open(1)
 }
 
-/// `file->Open(kFileAccessRead)`.
-pub(crate) fn cem_file_open() -> fs::Result<()> {
-    cem_file().open(1)
+pub(crate) fn cem_file_length(file: FileHandle) -> fs::Result<u32> {
+    file.length()
 }
 
-/// `file->GetLength(*length)`.
-pub(crate) fn cem_file_length() -> fs::Result<u32> {
-    cem_file().length()
+pub(crate) fn cem_file_byte(mut file: FileHandle) -> fs::Result<u32> {
+    file.read_u8().map(u32::from)
 }
 
-/// `file->Read(EEScratch<unsigned char>(kScratchCEMByte))`.
-pub(crate) fn cem_file_read() {
-    use std::sync::atomic::Ordering;
-    if let Ok(byte) = cem_file().read_u8() {
-        slots::CEM_BYTE.store(byte, Ordering::Relaxed);
-    }
-}
-
-/// `file->Close()`.
-pub(crate) fn cem_file_close() {
-    let _ = cem_file().close();
+pub(crate) fn cem_file_close(file: FileHandle) {
+    let _ = file.close();
 }
 
 /// Checksum of the editor's selected scenario file.

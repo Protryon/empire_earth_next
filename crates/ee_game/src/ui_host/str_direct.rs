@@ -187,8 +187,14 @@ pub(crate) fn pdcs_name_reset() {
     clear(scratch(S::kScratchPdcsName));
 }
 /// `EEScratch<UWideString>(kScratchLobbyMissing) = ""`.
-pub(crate) fn lobby_missing_clear() {
-    wstr::assign(scratch(S::kScratchLobbyMissing), b"");
+/// The last saved-game check's problems, each ended by a line break.
+pub(crate) fn lobby_missing_set(lines: &[Vec<u8>]) {
+    let mut text = Vec::new();
+    for line in lines {
+        text.extend_from_slice(line);
+        text.push(b'\n');
+    }
+    wstr::assign(scratch(S::kScratchLobbyMissing), &text);
 }
 /// `EEShimOut(out, UWideString(gPlayerName))` (the copy's bytes are the string's).
 pub(crate) fn gt_player_name(o: EeScreensShimOut) {

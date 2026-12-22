@@ -297,7 +297,7 @@ impl ServerHost for SvFfiHost {
         [data_event, listen_event, accept_event]: [&native::Event; 3],
         allow: bool,
     ) -> Result<(), ProtocolError> {
-        let server = self.plugin.publish(&Publication {
+        let game = Publication {
             name: SERVICE,
             address: &self.name,
             listening: false,
@@ -308,7 +308,11 @@ impl ServerHost for SvFfiHost {
             allow_duplicates: allow,
             announce: self.announce,
             adapter: self.adapter,
-        })?;
+        };
+        let server = self
+            .plugin
+            .publish(&game)
+            .inspect_err(|error| eprintln!("network: the game's server could not take its ports: {error}"))?;
         // (the constructor publishes once)
         self.published.set(server).map_err(|_| ProtocolError::Unavailable)
     }

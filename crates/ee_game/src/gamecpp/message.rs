@@ -220,8 +220,8 @@ pub(crate) fn civ_upgrades_requested(
 ) {
     use ee_sim::tech::civ_file::{RequestRules, UpgradeRequest};
     let index = get_byte(m, 1);
-    let requester = world_player(i64::from(index), sim_world) as u64;
-    let local = current(sim_world) as u64;
+    let requester = ee_sim::ids::PlayerHandle::from_raw(world_player(i64::from(index), sim_world));
+    let local = ee_sim::ids::PlayerHandle::from_raw(current(sim_world));
     let name = super::mrecord::string(m);
     let upgrades = civ_upgrades(m);
     let request = UpgradeRequest { name: &name, upgrades: &upgrades };
@@ -533,7 +533,7 @@ fn computer_ai(owner: &crate::sim_world::WorldCell, m: P, sim_world: &mut ee_sim
         }
         let cp = ee_sim::ai::CpHandle::for_player(seat)?;
         let old = ee_sim::ai::next_game::engine_ai_of(seat);
-        ee_sim::cp::difficulty::set_in(world, cp.player_handle().raw_u64(), Some(difficulty));
+        ee_sim::cp::difficulty::set_in(world, cp.player_handle(), Some(difficulty));
         Some((cp, name_id, old))
     })(sim_world) else {
         return;

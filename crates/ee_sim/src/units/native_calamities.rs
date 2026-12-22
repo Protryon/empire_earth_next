@@ -9,6 +9,9 @@ impl NativeSetup {
         }
         let checkpoint = CalamityCheckpoint::from_native(&self.world, bytes, self.version)
             .map_err(|_| "invalid native calamity chunk")?;
+        for id in checkpoint.held_units() {
+            crate::units::world_save::native_target(&mut self.world, id, false)?;
+        }
         checkpoint.restore(&mut self.world).map_err(|_| "invalid native calamity links")?;
         self.calamities_staged = true;
         Ok(self)

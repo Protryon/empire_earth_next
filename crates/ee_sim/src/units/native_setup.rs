@@ -106,7 +106,8 @@ impl NativeSetup {
         self.apply_technologies()?;
         for (state, _) in &self.pending.players {
             let player = self.world.player_handle(state.staged.player.player);
-            native_technologies::reapply(&mut self.world, player)?;
+            let seat = self.world.player_key(state.staged.player.player).ok_or("missing native civilization owner")?;
+            native_technologies::reapply(&mut self.world, seat)?;
             let order = self.owner_order(state.staged.player.player);
             let records: std::collections::BTreeMap<_, _> =
                 state.staged.units.iter().filter_map(|(base, record)| Some((base.id, record.as_deref()?))).collect();
@@ -338,7 +339,8 @@ impl NativePlayers {
             let handle = state.install(&mut world, seat_difficulty)?;
             seats.push(handle as usize);
             if let Some(ai) = computer {
-                crate::cp::player_game::stage_current(&mut world, handle, ai.town, &ai.fields, ai.running)?;
+                let seat = crate::ids::PlayerHandle::from_u64(handle).expect("registered player");
+                crate::cp::player_game::stage_current(&mut world, seat, ai.town, &ai.fields, ai.running)?;
                 // Preserve the saved AI level, including scenario overrides.
                 let cp =
                     world.player_mut(player.player).and_then(|p| p.computer_mut()).ok_or("missing native computer")?;

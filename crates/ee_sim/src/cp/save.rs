@@ -27,6 +27,7 @@ use super::ffi::EE_CP_LEGACY_LAST_VERSION;
 use super::fields::EeCpFields;
 use super::file::{SaveFile, FAILED, OK};
 use super::legacy_load;
+use crate::ids::PlayerHandle;
 /// The file transfers x before y, stopping on error. Keep a partially
 /// loaded town, including the value returned by the failing transfer.
 pub(crate) fn town_section(file: &mut SaveFile, tile: &mut [i32; 2], load: bool) -> i32 {
@@ -76,7 +77,7 @@ pub struct EeCpLoaded {
 /// slot, history and queue together. A partially read block still changes
 /// the live fields but need not register both first-tick edits.
 pub(super) struct LoadedPlayer {
-    pub player: u64,
+    pub player: PlayerHandle,
     pub snapshot: EeCpFields,
     pub loaded: EeCpLoaded,
     pub live: bool,
@@ -111,8 +112,8 @@ impl crate::units::player::PlayerMutation for LoadedPlayer {
 }
 
 pub(crate) enum PlayerRestore {
-    Favorites { slot: Option<crate::ids::PlayerId>, player: u64, saved: Favorites },
-    Running { slot: Option<crate::ids::PlayerId>, player: u64, loaded: EeCpLoaded },
+    Favorites { slot: Option<crate::ids::PlayerId>, player: PlayerHandle, saved: Favorites },
+    Running { slot: Option<crate::ids::PlayerId>, player: PlayerHandle, loaded: EeCpLoaded },
 }
 
 impl PlayerRestore {
@@ -138,10 +139,10 @@ impl PlayerRestore {
 fn restored_fields(
     world: &mut crate::World,
     slot: Option<crate::ids::PlayerId>,
-    player: u64,
+    player: PlayerHandle,
 ) -> Option<&mut EeCpFields> {
     let p = world.player_mut(slot?)?;
-    if p.as_handle() != player {
+    if p.handle() != player {
         return None;
     }
     Some(&mut p.computer_mut()?.fields)
