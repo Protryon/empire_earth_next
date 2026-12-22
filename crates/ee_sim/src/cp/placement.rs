@@ -8,6 +8,7 @@
 //! operations, `UMFloatToLong` as [`float_to_long`], the shuffles' draws through the C++ generator and the sorts with
 //! ties through the C++ `std::sort` ([`sort_by_key`]).
 
+use crate::ids::PlayerHandle;
 use ee_data::era::Era;
 use ee_data::known::unit;
 use std::collections::BTreeSet;
@@ -1533,12 +1534,12 @@ pub fn placement_digest(p: &EeCpPlacement) -> [u32; 8] {
 #[derive(Clone, Debug)]
 pub struct EeCpPlacementObj {
     pub town: Tile,
-    pub player: u64,
+    pub player: PlayerHandle,
     pub rust: EeCpPlacement,
 }
 
 impl EeCpPlacementObj {
-    pub fn new(player: u64) -> Self {
+    pub fn new(player: PlayerHandle) -> Self {
         Self { town: [CP_NO_TILE; 2], player, rust: EeCpPlacement::default() }
     }
 

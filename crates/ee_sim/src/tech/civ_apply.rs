@@ -142,7 +142,7 @@ struct WriteStat {
 impl PlayerMutation for WriteStat {
     type Output = ();
     fn apply_in(self, world: &mut crate::World) {
-        let player = self.player.resolve(world);
+        let player = self.player.resolve_key(world);
         let Some(&handle) = world.player_by_handle(player).and_then(|p| p.objects.upgrades.get(self.index)) else {
             return;
         };

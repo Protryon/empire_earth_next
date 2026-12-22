@@ -7,6 +7,7 @@ use super::file::SaveFile;
 use super::herd::{EeHerdFields, EeHerdPoint, Herd};
 use super::herd_world::{Game, AREA_KIND_HERD};
 use crate::astar::objects::{AreaEdit, HerdSnapshot};
+use crate::ids::PlayerHandle;
 use crate::units::player_save::SaveCtx;
 use crate::world::game_hooks::GameWorld;
 
@@ -54,7 +55,12 @@ pub fn new_default(owner: &dyn GameWorld, sim_world: &mut crate::World) -> u64 {
 }
 
 /// `new EEHerd(player, animal, id)` in `owner`: its handle.
-pub fn new_herd_in(owner: &dyn GameWorld, player: u64, (animal, id): (i32, u16), sim_world: &mut crate::World) -> u64 {
+pub fn new_herd_in(
+    owner: &dyn GameWorld,
+    player: PlayerHandle,
+    (animal, id): (i32, u16),
+    sim_world: &mut crate::World,
+) -> u64 {
     edit_herd_in(
         owner,
         |_| AreaEdit::Create(AREA_KIND_HERD),

@@ -48785,3 +48785,18 @@ first, its stack walk can fault again before ASan can resolve the original acces
   slot was gone; it changes in the same step now (`MsgMgr::unregister_slot`).
 - Before taking a lock out, list what it protected: here a tick sent to a slot half gone, a slot number given to
   another client (the transport never reuses one), and the same player removed twice (the slot is found only once).
+
+## Never wait for a thread with the World held (2026-12-22)
+
+- Shift+F4 during a game hung it for good: the UI thread took the load message inside a World edit and waited there for
+  the physics' last tick, which waits for the World. Restart did the same.
+- A function that waits for another thread takes a `ReleasedWorld` (`ee_game::sim_world`). A World edit borrows it for
+  as long as it lasts, so the wait does not compile inside one. Do the waiting between two edits.
+
+## An aborted task still owns its socket (2026-12-22)
+
+- A restart stood at "Loading Complete." for ever. The old server's `close` aborted the accept task, which owned the
+  listener. A tokio task drops what it owns only when a worker gets to it, and the new server bound the same port first:
+  "address in use", a server without threads, and nobody to answer the loaded game.
+- The socket now lies in a slot shared with the task (`Watcher` in `tokio_host.rs`). Closing takes it out and drops it
+  on the caller's own thread, so no worker is waited for.

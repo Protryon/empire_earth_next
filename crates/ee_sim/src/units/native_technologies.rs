@@ -73,7 +73,7 @@ impl NativeSetup {
             .iter()
             .filter_map(|(state, _)| {
                 let player = self.player(state.staged.player.player)?;
-                (player.civilization.mDeferredUpgrades.mCount != 0).then(|| player.as_handle())
+                (player.civilization.mDeferredUpgrades.mCount != 0).then(|| player.handle())
             })
             .collect();
         if !players.is_empty() {
@@ -83,7 +83,7 @@ impl NativeSetup {
     }
 }
 
-pub(super) fn reapply(world: &mut World, player: u64) -> Result<(), &'static str> {
+pub(super) fn reapply(world: &mut World, player: crate::ids::PlayerHandle) -> Result<(), &'static str> {
     let pl = world.player_by_handle(player).ok_or("missing native civilization owner")?;
     if pl.civilization.mPurchasedUpgrades.mCount == 0 {
         return Ok(());
@@ -91,7 +91,11 @@ pub(super) fn reapply(world: &mut World, player: u64) -> Result<(), &'static str
     replay(world, [player], ReplayKind::Reapply)
 }
 
-fn replay(world: &mut World, players: impl IntoIterator<Item = u64>, kind: ReplayKind) -> Result<(), &'static str> {
+fn replay(
+    world: &mut World,
+    players: impl IntoIterator<Item = crate::ids::PlayerHandle>,
+    kind: ReplayKind,
+) -> Result<(), &'static str> {
     let mut candidate = std::mem::take(world);
     candidate.native_restore = true;
     let store = WorldStore::new(candidate);

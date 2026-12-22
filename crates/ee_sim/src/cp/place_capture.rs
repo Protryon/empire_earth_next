@@ -13,6 +13,7 @@
 
 use crate::app::capture::Recording;
 use crate::cp::Selection;
+use crate::ids::PlayerHandle;
 use std::sync::Arc;
 use std::thread::ThreadId;
 
@@ -61,7 +62,7 @@ const fn tag(name: &[u8; 4]) -> u32 {
 /// An open scope that records (one exists only while the capture is on and the scope is its kind's outermost).
 pub struct EeCpPlaceScope {
     owner: Arc<Recording>,
-    player: u64,
+    player: PlayerHandle,
     events: bool,
     method: u32,
     player_id: u32,
@@ -88,7 +89,7 @@ fn fields_hash(fields: &EeCpFields) -> u64 {
 
 /// A player may still be staged. Keep recording the unit argument even
 /// when no slot is installed for the player yet.
-struct CapturePlayer(u64);
+struct CapturePlayer(PlayerHandle);
 
 impl Selection for CapturePlayer {
     type Matched<'w> = Option<&'w Player>;
@@ -99,7 +100,7 @@ impl Selection for CapturePlayer {
 
 fn with_player_in<R>(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    player: u64,
+    player: PlayerHandle,
     f: impl FnOnce(&crate::World, Option<&Player>) -> R,
     sim_world: &crate::World,
 ) -> R {
@@ -144,7 +145,7 @@ impl EeCpPlaceScope {
 pub(crate) fn scope_begin_in(
     world: &dyn crate::world::game_hooks::GameWorld,
     owner: &Arc<Recording>,
-    player: u64,
+    player: PlayerHandle,
     method: u32,
     events: bool,
     unit: Option<u64>,
@@ -172,7 +173,7 @@ pub(crate) fn scope_begin_in(
 fn begin(
     world: &crate::World,
     owner: &Arc<Recording>,
-    player: u64,
+    player: PlayerHandle,
     method: u32,
     events: bool,
     player_id: impl FnOnce() -> Option<u32>,
@@ -195,7 +196,7 @@ fn begin(
 pub(crate) fn placement_in(
     world: &crate::World,
     recording: &Arc<Recording>,
-    player: u64,
+    player: PlayerHandle,
     method: u32,
 ) -> Option<EeCpPlaceScope> {
     begin(world, recording, player, method, false, || {
@@ -207,7 +208,7 @@ pub(crate) fn placement_in(
 pub(super) fn event_in(
     world: &crate::World,
     recording: &Arc<Recording>,
-    player: u64,
+    player: PlayerHandle,
     method: u32,
 ) -> Option<EeCpPlaceScope> {
     begin(world, recording, player, method, true, || {
@@ -268,7 +269,7 @@ impl EeCpPlaceScope {
         self.state(placement);
     }
 
-    pub(crate) fn record_centers_in(&mut self, world: &crate::World, player: u64) {
+    pub(crate) fn record_centers_in(&mut self, world: &crate::World, player: PlayerHandle) {
         let Some(computer) = super::Owner::Installed(player).select_in(world).and_then(Player::computer) else {
             return;
         };
@@ -321,21 +322,35 @@ mod tests {
         let world = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
         let recording = Arc::new(Recording::default());
         recording.attach(std::io::sink(), &[]).unwrap();
-        let mut scope = scope_begin_in(&world, &recording, 0, 2, false, Some(0), sim_world).unwrap();
+        let mut scope =
+            scope_begin_in(&world, &recording, PlayerHandle::fixture(1), 2, false, Some(0), sim_world).unwrap();
         assert_eq!(scope.player_id, u32::MAX);
         let owner: &dyn crate::world::game_hooks::GameWorld = &world;
-        owner.inspect(|w| scope.record_centers_in(w, 0));
+        owner.inspect(|w| scope.record_centers_in(w, PlayerHandle::fixture(1)));
         assert_eq!(scope.words, [0xffff_fffe]);
         scope_end_in(&world, Some(scope), false, sim_world);
         let (unit, id) = owner.update(|world| {
             let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
             (unit, world.units().get(key).unwrap().rts.mUnitID)
         });
-        let next =
-            owner.update(|sim_world| scope_begin_in(owner, &recording, 0, 2, false, Some(unit), sim_world)).unwrap();
+        let next = owner
+            .update(|sim_world| {
+                scope_begin_in(owner, &recording, PlayerHandle::fixture(1), 2, false, Some(unit), sim_world)
+            })
+            .unwrap();
         assert_eq!(next.player_id, u32::MAX);
         assert_eq!(next.words, [id]);
-        assert!(owner.update(|sim_world| scope_begin_in(owner, &recording, 0, 3, false, Some(0), sim_world)).is_none());
+        assert!(owner
+            .update(|sim_world| scope_begin_in(
+                owner,
+                &recording,
+                PlayerHandle::fixture(1),
+                3,
+                false,
+                Some(0),
+                sim_world
+            ))
+            .is_none());
         owner.update(|sim_world| scope_end_in(owner, Some(next), false, sim_world));
     }
 
@@ -344,12 +359,12 @@ mod tests {
         let world = crate::World::new();
         let recording = world.shared.recording.clone();
         recording.attach(std::io::sink(), &[]).unwrap();
-        assert!(event_in(&world, &recording, 0, 1).is_none());
+        assert!(event_in(&world, &recording, PlayerHandle::fixture(1), 1).is_none());
         ee_cp_capture_thread(&world);
-        let outer = event_in(&world, &recording, 0, 1).unwrap();
-        assert!(event_in(&world, &recording, 0, 2).is_none());
+        let outer = event_in(&world, &recording, PlayerHandle::fixture(1), 1).unwrap();
+        assert!(event_in(&world, &recording, PlayerHandle::fixture(1), 2).is_none());
         outer.finish_event(&world);
-        event_in(&world, &recording, 0, 3).unwrap().finish_event(&world);
+        event_in(&world, &recording, PlayerHandle::fixture(1), 3).unwrap().finish_event(&world);
     }
 
     #[test]
@@ -357,19 +372,19 @@ mod tests {
         let world = crate::World::new();
         let recording = Arc::new(Recording::default());
         recording.attach(std::io::sink(), &[]).unwrap();
-        let outer = placement_in(&world, &recording, 0, 2).unwrap();
+        let outer = placement_in(&world, &recording, PlayerHandle::fixture(1), 2).unwrap();
         assert_eq!(outer.player_id, u32::MAX);
-        assert!(placement_in(&world, &recording, 0, 3).is_none());
-        assert!(placement_in(&world, &recording, 0, 4).is_none());
+        assert!(placement_in(&world, &recording, PlayerHandle::fixture(1), 3).is_none());
+        assert!(placement_in(&world, &recording, PlayerHandle::fixture(1), 4).is_none());
         outer.finish_placement(&world);
-        placement_in(&world, &recording, 0, 5).unwrap().finish_placement(&world);
+        placement_in(&world, &recording, PlayerHandle::fixture(1), 5).unwrap().finish_placement(&world);
     }
 
     #[test]
     fn a_record_holds_method_player_and_words() {
         let s = EeCpPlaceScope {
             owner: Arc::default(),
-            player: 0,
+            player: PlayerHandle::fixture(1),
             events: false,
             method: 7,
             player_id: 3,

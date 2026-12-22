@@ -42,7 +42,7 @@ fn server_validates_without_spending_and_finishes_denial_after_chat() {
         player.rts.mPlayerID = 2;
         player.civilization.mAvailablePoints = 8;
         world.set_player(seat, player);
-        world.player_handle(seat)
+        world.player_key(seat)
     });
     let rules = RequestRules {
         game: Some(RequestOptions { allow_custom: true, scenario: false }),

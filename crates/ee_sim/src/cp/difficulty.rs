@@ -25,7 +25,7 @@ pub fn of_hit(game: usize, attacker: (bool, Option<u8>), target: (bool, Option<u
 /// Gives computer player `player` its own difficulty (None: the game's) with that difficulty's AI level and cost cheat
 /// (`Init`'s `mDifficulty` and `mIsCheating`).
 #[cfg(not(test))]
-pub fn set_in(world: &mut crate::World, player: u64, difficulty: Option<u8>) {
+pub fn set_in(world: &mut crate::World, player: crate::ids::PlayerHandle, difficulty: Option<u8>) {
     let rule = difficulty.map_or_else(|| super::player_game::lobby_difficulty(world), u32::from);
     let data = world.data().clone();
     let level = super::init::ai_level(&data.rules, rule) as u32;
