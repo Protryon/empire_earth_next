@@ -79,3 +79,15 @@ Not in the lane: `gfx/`, except where it calls the three.
 - The pack (which file, how many MIP levels dropped) was already `renderer::texture_files`; its tests and
   `gamecpp/texture_pack_scan_tests.rs` stay. The settings no longer keep a second copy of the pack's state.
 - The debug media dump lost its "Texture Manager - Current Loaded Files" section.
+
+Checked:
+
+- Pictures: `tools/render_compare.py run --set core` under Xvfb with lavapipe, the base's build against the slice's
+  (before the merge of origin/rust at `2e1867c3c2`): all 27 frames of the 6 sessions 0.0000% different, largest channel
+  difference 7. The base against itself: 21 frames, 0.0000%, largest 8 (its editor session timed out on a busy machine).
+- `lobby::shell::tests` has a race that is older than this lane: `a_run_ends_once_and_a_launch_returns_once` and
+  `dialogs_are_answered_by_their_own_kind` both `reset()` the process-wide shell. The two alone, on 2 threads, failed
+  220 runs of 400; on 1 thread, none.
+- After the merge of origin/rust: `cargo check` and clippy over the workspace, rustfmt, the library tests of `ee_game` (2,405)
+  and `ee_render` (836) pass. The pictures of the merged build are still to come.
+- Not checked: the 4x texture pack (not on the machine), Windows, macOS.
