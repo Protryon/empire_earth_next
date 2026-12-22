@@ -1,0 +1,5 @@
+pair,seed,seat,policy,last_sample_ms,first_ms,checks,below_minimum,quiet_lead,one_tower,two_towers,with_samson,with_guns,with_siege,any_siege,opened,allowed,raids,pushes,sent,small,retreats,back_losing,back_attrition,back_bled,back_time,finished,finished_sent,finished_left,nowhere
+dryedgepush,737,2,dryraid,7170032,,0,0,0,0,0,0,0,0,0,0,0,25,0,0,0,0,0,0,0,0,0,0,0,0
+dryedgepush,737,2,dryedgepush,7170032,4017513,0,0,0,0,0,0,0,0,0,0,2,11,4,116,0,3,0,0,3,0,3,68,37,0
+drypairpush,737,2,dryraid,7170032,,0,0,0,0,0,0,0,0,0,0,0,25,0,0,0,0,0,0,0,0,0,0,0,0
+drypairpush,737,2,drypairpush,7170032,4017513,0,0,0,0,0,0,0,0,0,0,2,11,4,116,0,3,0,0,3,0,3,68,37,0

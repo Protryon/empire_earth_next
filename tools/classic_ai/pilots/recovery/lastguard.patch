@@ -1,0 +1,9 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -445,5 +445,5 @@
+             for _, r in ipairs({"gold", "iron"}) do
+                 if (reserved[r] or 0) > view.stock[r] and #rm.lists[r] == 0 and ((cost.gold or 0) > 0 or (cost.iron or 0) > 0) then
+-                    if (cost[r] or 0) == 0 and view.army_strength < view.threat_strength
++                    if (view.army_count == 0 or (cost[r] or 0) == 0) and view.army_strength < view.threat_strength
+                         and class and R.class_of(class).category == "soldier" then
+                         local free = 0
