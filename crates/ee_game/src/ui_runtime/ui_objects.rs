@@ -112,7 +112,7 @@ fn dialog_key() -> usize {
 }
 
 /// The receiving HUD can outlive the simulation that published its dialog.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub(crate) struct QueuedDialog {
     pub message: Arc<EESMDialogMessage>,
     pub worker: std::sync::Weak<crate::physics::EePhysicsObject>,

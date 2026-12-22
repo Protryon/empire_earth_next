@@ -1,14 +1,8 @@
 //! The UI thread's calls (`User Interface Thread/EEUserInterface.cpp`) in Rust (UI lane round 7): the members
 //! `ChangeRasterizer`, `ResizeGameScreen`, `PauseGraphics` and
-//! `UpdateInterface` (their C++ bodies forward here), and the multi-statement cases of the UI object's hosts
-//! (`ee_screenscpp_ui_game`, `ee_screenscpp_ui_message`), over the
-//! one-statement shims of [`Cpp`] (`game_cpp.rs`). The hosts' adapters ask these before the C++ host.
+//! `UpdateInterface`, and what the UI object's hosts share, over the one-statement shims of [`Cpp`] (`game_cpp.rs`).
 
 use crate::ui_host::game_cpp::Cpp;
-use crate::ui_runtime::ui_thread::{
-    EE_SCREENS_UI_OP_DIALOG_LOG, EE_SCREENS_UI_OP_HOST_GONE, EE_SCREENS_UI_OP_LOCK, EE_SCREENS_UI_OP_QUICK_LOAD,
-    EE_SCREENS_UI_OP_UNLOCK,
-};
 
 /// `EEUserInterface::PauseGraphics`: the graphics thread paused, waited for.
 pub(crate) fn pause_graphics<C: Cpp + ?Sized>(c: &mut C) {
@@ -105,61 +99,6 @@ pub(crate) fn update_interface<C: Cpp + ?Sized>(
 pub(crate) fn new_client<C: Cpp + ?Sized>(c: &mut C, world_cell: &'static crate::sim_world::WorldCell) {
     c.new_client(world_cell);
     c.client_start_threads();
-}
-
-/// `ee_screenscpp_ui_message`'s case `op`, `None` for one that is not here.
-pub(crate) fn ui_message<C: Cpp + ?Sized>(
-    c: &mut C,
-    op: u32,
-    a: i64,
-    sim_world: &mut ee_sim::World,
-    world_cell: &'static crate::sim_world::WorldCell,
-) -> Option<i64> {
-    Some(match op {
-        // (the copy lock, 0, is hud_views.rs')
-        EE_SCREENS_UI_OP_LOCK => {
-            if a == 1 {
-                c.world_read_lock();
-            } else {
-                c.world_write_lock();
-            }
-            0
-        }
-        EE_SCREENS_UI_OP_UNLOCK => {
-            if a == 1 {
-                c.world_read_unlock();
-            } else {
-                c.world_write_unlock();
-            }
-            0
-        }
-        EE_SCREENS_UI_OP_QUICK_LOAD => {
-            // The editor owns the shared quick-save file. Loading reads from
-            // disk and must not change the flags of an already queued save.
-            let load = c.new_editor_quick_load();
-            c.post_action(load, sim_world);
-            c.action_dereference(load, sim_world);
-            c.action_dereference(a as usize, sim_world);
-            0
-        }
-        EE_SCREENS_UI_OP_DIALOG_LOG => {
-            c.chat_log_dialog(a as usize);
-            0
-        }
-        EE_SCREENS_UI_OP_HOST_GONE => {
-            c.set_quit_flag();
-            let action = c.boot_client_host_gone_new();
-            c.post_action(action, sim_world);
-            c.action_dereference(action, sim_world);
-            c.client_disconnect();
-            if c.communications() != 0 {
-                c.delete_communications();
-            }
-            new_client(c, world_cell);
-            0
-        }
-        _ => return None,
-    })
 }
 
 /// Pair both acquisitions even when a host call unwinds. The UI thread can

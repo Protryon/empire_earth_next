@@ -113,10 +113,8 @@ pub(crate) fn log_dialog(dialog: usize) {
 #[cfg(test)]
 mod entry_tests {
     use super::*;
-    use crate::ui_runtime::ui_thread::{
-        handle_message, UiHost, EE_SCREENS_UI_OP_HAS_MANAGER, EE_SCREENS_UI_OP_LOCK, EE_SCREENS_UI_OP_MAIN_FORM,
-        EE_SCREENS_UI_OP_UNLOCK,
-    };
+    use crate::ui_runtime::ui_thread::handle_message;
+    use crate::ui_runtime::ui_thread::tests::{Op, RecordHost};
 
     #[derive(Default)]
     struct Dispatch {
@@ -127,32 +125,32 @@ mod entry_tests {
         log: ChatLog,
     }
 
-    impl UiHost for Dispatch {
-        fn op(&mut self, op: u32, _: i64, _: i64, _: i64, _sim_world: &mut ee_sim::World) -> i64 {
+    impl RecordHost for Dispatch {
+        fn record(&mut self, op: Op, _: [i64; 3]) -> i64 {
             match op {
-                EE_SCREENS_UI_OP_HAS_MANAGER | EE_SCREENS_UI_OP_MAIN_FORM => return self.hud as i64,
-                EE_SCREENS_UI_OP_LOCK => {
+                Op::HasManager | Op::MainForm => return self.hud as i64,
+                Op::Lock => {
                     assert!(!self.locked);
                     self.locked = true;
                 }
-                EE_SCREENS_UI_OP_UNLOCK => {
+                Op::Unlock => {
                     assert!(self.locked);
                     self.locked = false;
                 }
-                _ => panic!("unexpected op {op}"),
+                _ => panic!("unexpected op {op:?}"),
             }
             0
         }
-        fn take_chat(&mut self, key: usize) -> Option<ChatLogEntry> {
+        fn chat(&mut self, key: usize) -> Option<ChatLogEntry> {
             assert_eq!(key, 3);
             assert!(!self.locked);
             self.entry.take()
         }
-        fn show_chat(&mut self, line: &ChatLogEntry, _sim_world: &mut ee_sim::World) {
+        fn shown(&mut self, line: &ChatLogEntry) {
             assert!(self.locked);
             self.shown.push(line.clone());
         }
-        fn log_chat(&mut self, line: ChatLogEntry) {
+        fn logged(&mut self, line: ChatLogEntry) {
             assert!(!self.locked);
             self.log.add(line)
         }

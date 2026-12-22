@@ -82,19 +82,7 @@ fn the_fpu_is_put_back_only_when_it_changed() {
 }
 
 #[test]
-fn the_messages_and_actions() {
-    let sim_world = &mut ee_sim::World::new();
-    let mut f = Fake::default();
-    ui_message(&mut f, EE_SCREENS_UI_OP_LOCK, 1, sim_world, crate::sim_world::cell());
-    ui_message(&mut f, EE_SCREENS_UI_OP_LOCK, 2, sim_world, crate::sim_world::cell());
-    ui_message(&mut f, EE_SCREENS_UI_OP_UNLOCK, 1, sim_world, crate::sim_world::cell());
-    assert_eq!(f.calls(), "world_read_lock()\nworld_write_lock()\nworld_read_unlock()");
-    let mut f = Fake::default();
-    ui_message(&mut f, EE_SCREENS_UI_OP_HOST_GONE, 0, sim_world, crate::sim_world::cell());
-    assert_eq!(f.calls(), "set_quit_flag()\nboot_client_host_gone_new()\npost_action(0)\naction_dereference(0)\nclient_disconnect()\ncommunications()\nnew_client()\nclient_start_threads()");
-    let mut f = Fake::default();
-    ui_message(&mut f, EE_SCREENS_UI_OP_DIALOG_LOG, 8, sim_world, crate::sim_world::cell());
-    assert_eq!(f.calls(), "chat_log_dialog(8)");
+fn an_action_runs_under_both_locks() {
     let mut f = Fake::default();
     with_action_batch(&mut f, || {});
     assert_eq!(
@@ -114,13 +102,4 @@ fn unwinding_an_action_releases_both_locks_in_reverse_order() {
         f.calls(),
         "manager_lock_for_copy()\nworld_write_lock()\nworld_write_unlock()\nmanager_unlock_for_copy()"
     );
-}
-
-#[test]
-fn quick_load_posts_a_distinct_action_and_releases_both_references() {
-    let sim_world = &mut ee_sim::World::new();
-    let mut f = Fake::default();
-    f.answer("new_editor_quick_load", &[73]);
-    assert_eq!(ui_message(&mut f, EE_SCREENS_UI_OP_QUICK_LOAD, 91, sim_world, crate::sim_world::cell()), Some(0));
-    assert_eq!(f.calls(), "new_editor_quick_load()\npost_action(73)\naction_dereference(73)\naction_dereference(91)");
 }

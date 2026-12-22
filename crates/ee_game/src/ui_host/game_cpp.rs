@@ -139,6 +139,10 @@ impl ShimArg for ee_sim::formations::units::Formation {}
 #[cfg(test)]
 impl ShimArg for crate::hud::main_form::HudUpdate {}
 #[cfg(test)]
+impl ShimArg for crate::ui_runtime::ui_objects::QueuedDialog {}
+#[cfg(test)]
+impl ShimArg for crate::ui_runtime::ui_thread::LobbyUpdate {}
+#[cfg(test)]
 impl ShimArg for &crate::sim_world::WorldCell {}
 
 use crate::hud::hud_direct::{BoxCallHead, EeScreensCursorRead as CursorRead, FormCallHead};
@@ -1902,7 +1906,11 @@ shims! {
     @sim_world: &mut ee_sim::World; fn uim_error_callback(data: usize) = uit_globals::uim_error_callback;
     @sim_world: &mut ee_sim::World; fn uim_delete_form(form: usize) = ui15a_direct::uim_delete_form;
     fn uim_delete_error_data(data: usize) = ui14a_direct::uim_delete_error_data;
-    fn uim_post_event(event: EventKey) = es_direct::post_event;
+    @sim_world: &mut ee_sim::World; fn uim_show_information(main: usize, key: usize, dialog: crate::ui_runtime::ui_objects::QueuedDialog) = ui15a_direct::uim_show_information;
+    @sim_world: &ee_sim::World; fn uim_show_epoch_name() = ui_direct::show_epoch_name;
+    fn uim_show_loading_text(text: i64) = ui_direct::show_loading_text;
+    @sim_world: &mut ee_sim::World; fn uim_update_lobby(update: crate::ui_runtime::ui_thread::LobbyUpdate) = crate::ui_runtime::ui_thread_ffi::update_lobby;
+    @sim_world: &mut ee_sim::World; fn uim_show_lag_status(player: u32, lagging: bool) = crate::ui_runtime::ui_game_ffi::ee_screens_ui_show_lag_status;
     @sim_world: &mut ee_sim::World; fn uim_select_tab(tab: u8, b: i64) = ui15a_direct::uim_select_tab;
     // EEUserInterface.cpp's game host (ui_game_calls.rs)
     @sim_world: &ee_sim::World; fn ug_screen_active(active: bool) = uit_direct::ug_screen_active;
