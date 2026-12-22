@@ -33,37 +33,67 @@ use ee_net::net::ffi_server::ServerId;
 /// `kConnectionRemovedByHost` (rust/net/msgid.h; EEServer.cpp asserts it).
 const CONNECTION_REMOVED_BY_HOST: i64 = 5;
 
-/// The server's network slot of each lobby slot (was EEServer's `mSendToSlots`, a `std::map`: kept in key order, an
-/// insert keeps a key's first value). One server at a time: its constructor and destructor clear it.
-static SEND_TO_SLOTS: Mutex<BTreeMap<u8, u8>> = Mutex::new(BTreeMap::new());
-
-fn send_to_slots() -> MutexGuard<'static, BTreeMap<u8, u8>> {
-    SEND_TO_SLOTS.lock().unwrap_or_else(|e| e.into_inner())
+/// What a server knows of its clients' slots (were EEServer's `mSendToSlots` and `mBehindFirewall`, `std::map`s).
+#[derive(Default)]
+pub(crate) struct Seats {
+    /// The network slot of each lobby slot.
+    send_to: BTreeMap<u8, u8>,
+    /// Whether the client of each network slot is behind a firewall.
+    firewalled: BTreeMap<u8, bool>,
 }
 
-/// EEServer::GetSendToSlot: a lobby slot's network slot, 0xff when none.
-pub fn ee_gamecpp_server_send_to_slot(lobby: u8) -> u8 {
-    send_to_slots().get(&lobby).copied().unwrap_or(0xff)
+impl Seats {
+    /// EEServer::GetSendToSlot: a lobby slot's network slot, 0xff when none.
+    pub(super) fn send_to(&self, lobby: u8) -> u8 {
+        self.send_to.get(&lobby).copied().unwrap_or(0xff)
+    }
+
+    /// EEServer::GetLobbySlot: the first lobby slot (in slot order) that uses a network slot, 0 when none.
+    fn lobby_slot(&self, send_to: u8) -> u8 {
+        self.send_to.iter().find(|(_, &v)| v == send_to).map_or(0, |(&k, _)| k)
+    }
+
+    /// The host's own connection request empties the lobby's slots; the firewall flags stay.
+    pub(super) fn clear_slots(&mut self) {
+        self.send_to.clear();
+    }
+
+    /// A lobby slot's network slot, unless it has one already.
+    pub(super) fn insert(&mut self, lobby: u8, send_to: u8) {
+        self.send_to.entry(lobby).or_insert(send_to);
+    }
+
+    pub(super) fn erase(&mut self, lobby: u8) {
+        self.send_to.remove(&lobby);
+    }
+
+    /// A client's firewall flag, unless the slot has one already.
+    fn set_firewalled(&mut self, slot: u8, flag: bool) {
+        self.firewalled.entry(slot).or_insert(flag);
+    }
+
+    /// A slot's firewall flag. Reading a slot that has none settles it as false.
+    pub(super) fn firewalled(&mut self, slot: u8) -> bool {
+        *self.firewalled.entry(slot).or_insert(false)
+    }
 }
 
-/// EEServer::GetLobbySlot: the first lobby slot (in slot order) that uses a network slot, 0 when none.
-pub fn lobby_slot(send_to: u8) -> u8 {
-    send_to_slots().iter().find(|(_, &v)| v == send_to).map_or(0, |(&k, _)| k)
+/// Reads or changes a server's slots; None for a client's session or a closed one. `f` must not call back into the
+/// session table.
+pub(super) fn with_seats<R>(server: SessionId, f: impl FnOnce(&mut Seats) -> R) -> Option<R> {
+    let mut table = sessions();
+    let Role::Server(_, _, seats) = &mut table.live.get_mut(&server)?.role else { return None };
+    Some(f(seats))
 }
 
-/// The send-to slots cleared (a connection request; the server made or deleted).
-pub fn send_to_clear() {
-    send_to_slots().clear();
+/// The network slot of a lobby slot on this session's server, 0xff when it has none or is no server.
+pub(super) fn send_to_slot(server: SessionId, lobby: u8) -> u8 {
+    with_seats(server, |seats| seats.send_to(lobby)).unwrap_or(0xff)
 }
 
-/// A lobby slot's network slot, unless it has one already (`std::map::insert`).
-pub fn send_to_insert(lobby: u8, send_to: u8) {
-    send_to_slots().entry(lobby).or_insert(send_to);
-}
-
-/// A lobby slot's network slot forgotten.
-pub fn send_to_erase(lobby: u8) {
-    send_to_slots().remove(&lobby);
+/// [`send_to_slot`] on the current session.
+pub(crate) fn current_send_to_slot(lobby: u8) -> u8 {
+    current().map_or(0xff, |server| send_to_slot(server, lobby))
 }
 
 /// EEServer's and EEClient's plain tails: their records (ee_sim records.rs).
@@ -72,7 +102,7 @@ pub(crate) use ee_sim::records::{EeClientFields as EeGamecppClientTail, EeServer
 use ee_sim::netmsg::bodies::LoadingReplies;
 
 enum Role {
-    Server(Box<EeGamecppServerTail>, LoadingReplies),
+    Server(Box<EeGamecppServerTail>, LoadingReplies, Seats),
     Client(EeGamecppClientTail),
 }
 
@@ -276,13 +306,13 @@ pub(crate) fn handles(id: SessionId) -> Net {
 pub(crate) fn with_server_tail<R>(server: SessionId, f: impl FnOnce(&mut EeGamecppServerTail) -> R) -> R {
     let mut table = sessions();
     let session = table.live.get_mut(&server).expect("server session is live");
-    let Role::Server(fields, _) = &mut session.role else { panic!("expected server session") };
+    let Role::Server(fields, _, _) = &mut session.role else { panic!("expected server session") };
     f(fields)
 }
 
 pub(super) fn with_replies<R>(server: SessionId, edit: impl FnOnce(&mut LoadingReplies) -> R) -> Option<R> {
     let mut table = sessions();
-    let Role::Server(_, replies) = &mut table.live.get_mut(&server)?.role else { return None };
+    let Role::Server(_, replies, _) = &mut table.live.get_mut(&server)?.role else { return None };
     Some(edit(replies))
 }
 
@@ -391,8 +421,7 @@ fn server_init(s: SessionId) {
         server_members(t);
         server_reset_fast(t);
     });
-    send_to_clear();
-    sd::firewall_clear();
+    with_seats(s, |seats| *seats = Seats::default());
     install_locks(s, &[SessionLock::Search, SessionLock::Fast, SessionLock::Attempt]);
 }
 
@@ -402,8 +431,7 @@ fn server_drop(s: SessionId) {
         server.stop_threads().ok();
     }
     remove_locks(s);
-    send_to_clear();
-    sd::firewall_clear();
+    with_seats(s, |seats| *seats = Seats::default());
 }
 
 /// EEClient's constructor body: the members, the fast selection, the lock.
@@ -437,8 +465,11 @@ pub fn server_new(
     ee_net::net::tokio_host::begin_session();
     let comms = CommsId::new(ct);
     let owner = world_cell;
-    let (id, recording) =
-        create_session(owner, comms, Role::Server(Box::new(server_record()), LoadingReplies::default()));
+    let (id, recording) = create_session(
+        owner,
+        comms,
+        Role::Server(Box::new(server_record()), LoadingReplies::default(), Seats::default()),
+    );
     let (max_pts, min_pts, pt_thresh, max_ct, ct_up, ct_down) = super::global_objects::with_settings(|p| {
         (
             p.mMaxPTsPerSecond as u32,
@@ -592,7 +623,8 @@ pub(super) fn take_connection_request(server: SessionId, request: P, sim_world: 
     incoming.fields.mPing = 0.0;
     incoming.fields.mIsReady = false;
     let origin = crate::lle::nemsg::originating_slot(request);
-    sd::firewall_insert(origin, crate::lle::netrecord::value(request, 0) != 0);
+    let behind_firewall = crate::lle::netrecord::value(request, 0) != 0;
+    with_seats(server, |seats| seats.set_firewalled(origin, behind_firewall));
     frame.version = crate::lle::netrecord::string(request, 1);
     let checksum = crate::lle::netrecord::value(request, 3) as u32;
     logic::connection_request(&mut frame.session(), i64::from(origin), i64::from(checksum), sim_world);
@@ -651,9 +683,9 @@ pub fn new_player_info(player: P) -> P {
 /// Send the removal response and unregister the network slot before refreshing the lobby.
 #[cfg(not(test))]
 pub(crate) fn refuse_slot(server: SessionId, slot: u8) {
-    let send_to = ee_gamecpp_server_send_to_slot(slot);
+    let send_to = send_to_slot(server, slot);
     send_connection_response(server, i64::from(send_to), CONNECTION_REMOVED_BY_HOST, SS_SLOT_NONE, 0xff, true);
-    send_to_erase(slot);
+    with_seats(server, |seats| seats.erase(slot));
 }
 
 /// A human slot's connection quality sent to everyone (under the options' read lock).
@@ -687,7 +719,7 @@ pub(super) fn send_ping_stat(
 
 /// EEServer::HandleXferStatus: a file transfer's progress sent for the lobby slot of the network slot.
 fn server_xfer_status(server: SessionId, slot: u8, percent: u8, xfer_id: u32, status: u8) {
-    let player = lobby_slot(slot) as i64;
+    let player = with_seats(server, |seats| seats.lobby_slot(slot)).unwrap_or(0) as i64;
     // ProcessLocalUserInput(new NEMRecord(kNetMessageXferStatus, {player, percent, id, status}), kSlotNone)
     let values = [player as u8 as u32, percent as u32, xfer_id, status as u32];
     let message = crate::lle::nemsg::make_fixed(ee_net::msgid::NEMessageID::kNetMessageXferStatus as u8, &values);
@@ -991,18 +1023,24 @@ mod tests {
 
     #[test]
     fn the_send_to_slots_keep_the_maps_order_and_first_insert() {
-        send_to_clear();
-        assert_eq!(ee_gamecpp_server_send_to_slot(3), 0xff);
-        assert_eq!(lobby_slot(7), 0);
-        send_to_insert(5, 7);
-        send_to_insert(2, 7);
-        send_to_insert(5, 9);
-        assert_eq!(ee_gamecpp_server_send_to_slot(5), 7);
-        assert_eq!(lobby_slot(7), 2);
-        send_to_erase(2);
-        assert_eq!(lobby_slot(7), 5);
-        send_to_clear();
-        assert_eq!(ee_gamecpp_server_send_to_slot(5), 0xff);
+        let mut seats = Seats::default();
+        assert_eq!(seats.send_to(3), 0xff);
+        assert_eq!(seats.lobby_slot(7), 0);
+        seats.insert(5, 7);
+        seats.insert(2, 7);
+        seats.insert(5, 9);
+        assert_eq!(seats.send_to(5), 7);
+        assert_eq!(seats.lobby_slot(7), 2);
+        seats.erase(2);
+        assert_eq!(seats.lobby_slot(7), 5);
+        seats.set_firewalled(7, true);
+        seats.clear_slots();
+        assert_eq!(seats.send_to(5), 0xff);
+        assert!(seats.firewalled(7));
+        // a slot read before its client's request keeps the answer it gave
+        assert!(!seats.firewalled(8));
+        seats.set_firewalled(8, true);
+        assert!(!seats.firewalled(8));
     }
 
     #[test]
@@ -1026,7 +1064,7 @@ mod tests {
         let (server, _) = create_session(
             crate::sim_world::cell(),
             server_comms,
-            Role::Server(Box::new(server_record()), LoadingReplies::default()),
+            Role::Server(Box::new(server_record()), LoadingReplies::default(), Seats::default()),
         );
         let (client, _) = create_session(crate::sim_world::cell(), client_comms, Role::Client(client_record()));
         for (id, expected) in [(server, server_comms), (client, client_comms)] {
@@ -1039,10 +1077,13 @@ mod tests {
             assert!(!t.mAllowServerMigration);
         });
         assert_eq!(with_server_tail(server, |t| t.mVoted), [false; 256]);
+        with_seats(server, |seats| seats.insert(1, 4)).expect("a server has seats");
+        assert_eq!((send_to_slot(server, 1), send_to_slot(client, 1)), (4, 0xff));
         assert_eq!(with_replies(client, |_| ()), None);
         assert_eq!(with_replies(server, |_| ()), Some(()));
         sessions().live.remove(&server);
         assert_eq!(with_replies(server, |_| ()), None);
+        assert_eq!(send_to_slot(server, 1), 0xff);
         sessions().live.remove(&client);
     }
 

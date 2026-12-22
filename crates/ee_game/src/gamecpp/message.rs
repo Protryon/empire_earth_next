@@ -778,7 +778,7 @@ pub fn msg_world_act(
             with_host_tail(|t| t.mNumLoadResponses = count);
         }
         WorldCommand::SendToSlot { player, index } => {
-            let to = super::session_objs::ee_gamecpp_server_send_to_slot(index as u8) as i64;
+            let to = super::session_objs::current_send_to_slot(index as u8) as i64;
             if let Some(server) = super::net::global().server {
                 server.set_send_to_slot_for_player(player as u8, to as u8).ok();
             }

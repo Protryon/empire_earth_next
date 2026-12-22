@@ -8,7 +8,6 @@ use ee_base::fs::FileHandle;
 use ee_sim::netmsg::session::*;
 
 use super::server_direct as sd;
-use super::session_objs::{ee_gamecpp_server_send_to_slot, send_to_clear, send_to_erase, send_to_insert};
 use super::wstr::{self, WStr};
 use super::{net, session_objs, P};
 use crate::editor::editor_selt::EeScreensSeltArg as Arg;
@@ -59,7 +58,7 @@ fn xfer_game_file(f: &session_objs::Frame, load_type: u32, slot: i64, sim_world:
         set_header_versions(&header);
         let loaded = super::persist_parts::load_header_file(&header, file, sim_world) == 0;
         if loaded && !crate::gamecpp::records::lobby_options(&sim_world.shared).mIsMultiplayer {
-            let send_to = ee_gamecpp_server_send_to_slot(slot as u8);
+            let send_to = session_objs::send_to_slot(f.comms, slot as u8);
             let checksum = header.read(|f| f.mChecksum);
             if let Some(s) = n(f).server {
                 // (nothing waits on the transfer's id; a slot that takes none gets no file)
@@ -281,7 +280,7 @@ impl SessHost for session_objs::Frame {
         sd::form_is_current(form)
     }
     fn send_to_slot(&self, slot: u8) -> u8 {
-        ee_gamecpp_server_send_to_slot(slot)
+        session_objs::send_to_slot(self.comms, slot)
     }
     fn player_send_to(&self, slot: u8, sim_world: &ee_sim::World) -> u8 {
         session_objs::player_send_to_slot(slot, sim_world)
@@ -363,13 +362,13 @@ impl SessHost for session_objs::Frame {
     }
     fn slot_info(&mut self, player: u8, send_to: u8) {
         let message = if send_to == SS_SLOT_SERVER as u8 {
-            sd::new_slot_info(player, send_to, sd::local_address(self.protocol))
+            sd::new_slot_info(self.comms, player, send_to, sd::local_address(self.protocol))
         } else {
             let address = WStr::new();
             if send_to != SS_SLOT_NONE as u8 {
                 sd::client_address(self.comms, send_to, address.0);
             }
-            sd::new_slot_info(player, send_to, address.0)
+            sd::new_slot_info(self.comms, player, send_to, address.0)
         };
         net::global().local_input(message, SS_SLOT_NONE as u8).ok();
     }
@@ -550,13 +549,13 @@ impl SessHost for session_objs::Frame {
         }
     }
     fn clear_slots(&mut self) {
-        send_to_clear();
+        session_objs::with_seats(self.comms, |seats| seats.clear_slots());
     }
     fn insert_slot(&mut self, lobby: u8, slot: u8) {
-        send_to_insert(lobby, slot);
+        session_objs::with_seats(self.comms, |seats| seats.insert(lobby, slot));
     }
     fn erase_slot(&mut self, lobby: u8) {
-        send_to_erase(lobby);
+        session_objs::with_seats(self.comms, |seats| seats.erase(lobby));
     }
     fn abort_transfer(&mut self, id: u32) {
         if let Some(s) = n(self).server {

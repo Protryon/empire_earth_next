@@ -3,9 +3,7 @@
 //! C++ statement; game core round 24). Network code: only a LAN game runs most of it.
 #![cfg_attr(test, allow(dead_code))]
 
-use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Mutex, MutexGuard};
 
 use ee_base::fs::FileHandle;
 use ee_base::ustring::startup_path;
@@ -69,36 +67,13 @@ pub(crate) fn new_connection_response(
     )
 }
 
-/// The firewall flags of the clients' slots (were EEServer's `mBehindFirewall`, a `std::map<unsigned char, bool>`:
-/// an insert keeps a key's first value, a read of a missing key adds it as false). One server at a time: its
-/// constructor and destructor clear it.
-static BEHIND_FIREWALL: Mutex<BTreeMap<u8, bool>> = Mutex::new(BTreeMap::new());
-
-fn firewall() -> MutexGuard<'static, BTreeMap<u8, bool>> {
-    BEHIND_FIREWALL.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// The firewall flags forgotten (the server made or deleted).
-pub(crate) fn firewall_clear() {
-    firewall().clear();
-}
-
-/// `mBehindFirewall.insert(slot, flag)`.
-pub(crate) fn firewall_insert(slot: u8, flag: bool) {
-    firewall().entry(slot).or_insert(flag);
-}
-
-/// `mBehindFirewall[slot]`.
-pub(crate) fn firewall_of(slot: u8) -> bool {
-    *firewall().entry(slot).or_insert(false)
-}
-
 /// `new EEMRecord(kMessagePlayerSlotInfo, {player, slot, the slot's firewall flag, address})`.
-pub(crate) fn new_slot_info(player: u8, slot: u8, address: P) -> P {
+pub(crate) fn new_slot_info(server: super::session_objs::SessionId, player: u8, slot: u8, address: P) -> P {
     use super::mrecord::{new_record, EeGamecppMrValue as V};
     let address = wstr::bytes(address);
+    let firewalled = super::session_objs::with_seats(server, |seats| seats.firewalled(slot)).unwrap_or(false);
     let values =
-        [V::integer(player as i64), V::integer(slot as i64), V::integer(firewall_of(slot) as i64), V::string(&address)];
+        [V::integer(player as i64), V::integer(slot as i64), V::integer(i64::from(firewalled)), V::string(&address)];
     new_record(ee_sim::message_ids::EEMessageID::kMessagePlayerSlotInfo as u8, &values)
 }
 
