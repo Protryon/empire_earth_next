@@ -1332,7 +1332,7 @@ fn portable_danger_grid_survives_between_scans_and_is_local_to_the_match() {
 }
 
 #[test]
-fn installed_enemy_near_respects_script_permission_diplomacy_and_search_timer() {
+fn installed_enemy_near_respects_permission_diplomacy_health_and_search_timer() {
     use ee_sim::{
         ids::{ClassId, StatsHandle, TileNodeHandle, TilePos},
         units::kinds::EE_OBJECT_COMPLEX_UNIT,
@@ -1403,6 +1403,19 @@ fn installed_enemy_near_respects_script_permission_diplomacy_and_search_timer() 
             map.set_grid_slot(2, 2, Some(tile));
             map.init_unit_regions(3, 3);
             map.unit_regions_mut().unwrap().add(0, 0, handle);
+            // An armed carcass still occupies the same region. When the live
+            // enemy stops searching at 2000 ms the site must become available.
+            let mut carcass = Box::new(Unit::new(true));
+            carcass.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+            carcass.rts.mIsValid = true;
+            carcass.rts.mTileX = 2;
+            carcass.rts.mTileY = 2;
+            carcass.unit.mUnitClass = Some(class);
+            carcass.unit.mStats = stats;
+            carcass.unit.mHitPoints = 0;
+            carcass.complex.mTargetSearchTimer = 0;
+            let (_, dead) = world.units_mut().insert(carcass, false);
+            map.unit_regions_mut().unwrap().add(0, 0, dead);
             world.install_map(map);
             key
         });
