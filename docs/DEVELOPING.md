@@ -244,6 +244,17 @@ python -I tools/sim_perf.py cost BASE/ee-sim build/game/ee-sim --sudo
 python -I tools/sim_perf.py profile --build --sudo --from 600    # -> build/sim/perf/<time>/self.txt, inclusive.txt
 ```
 
+Build settings measured on Windows on 2026-12-22 (processor time of 30-minute Classic games, each build playing beside
+the base; every one plays the same games):
+
+| Setting | Time | Kept |
+|---|---|---|
+| mimalloc as EE-SIM's allocator, Lua's included | -4% to -6%, for about 40 MB more memory a game | yes |
+| `lto = "fat"` | about -3.5% more | no: the link takes about 2 to 3 times as long. For a long bench: `CARGO_PROFILE_RELEASE_LTO=fat` before `tools/build_game.py` (it compiles every crate again) |
+| `target-cpu` x86-64-v2, x86-64-v3 | about -0.5%, -1%: within the noise | no: a separate build of every crate |
+| `opt-level = 2` | about 1% slower | no |
+| Lua's C compiled by clang-cl with the jump table, not by MSVC | -0.5%: within the noise | no |
+
 **The scripted scenario editor gate**: `python -I tools/sim_editor.py` opens the scenario editor in EE-SIM, runs
 `tools/sim_editor/script.txt` (the editor's actions: maps, terrain, elevation, units, walls, gates, a quick save) and
 compares the world's digests with `tools/sim_editor/expected.txt` (`--update` rewrites it; the commands:
