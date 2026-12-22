@@ -1,10 +1,10 @@
-//! Session-owned graphic effect rows. Active indices are replaced together,
-//! but running effects and units may retain detached records until release.
+//! The session's graphic effect rows. The db is loaded once, so a row stays valid as
+//! long as its catalog, also after the database shutdown empties the index.
+use super::appended::Appended;
 use crate::geom::graphic_store::GraphicLibrary;
 use ee_data::tables::EeDataGraphicEffectFields;
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Mutex, RwLock};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering};
 
 pub const KINDS: usize = 0x48;
 
@@ -45,8 +45,6 @@ pub struct GraphicEffectRecord {
     pub fields: EeDataGraphicEffectFields,
     pub object: usize,
     pub linked: [usize; 3],
-    references: u32,
-    loads: std::sync::atomic::AtomicI32,
 }
 
 impl GraphicEffectRecord {
@@ -54,31 +52,59 @@ impl GraphicEffectRecord {
     pub fn linked_id(&self, slot: usize) -> Option<GraphicEffectId> {
         GraphicEffectId::from_handle(*self.linked.get(slot)?)
     }
+}
 
-    fn from_row(row: &EffectRow) -> Box<Self> {
+/// No kind is lent: outside the range of `GraphicKind`.
+const OWN_KIND: i64 = i64::MIN;
+
+struct Row {
+    record: GraphicEffectRecord,
+    /// The kind the graphics sweep lends this row, one of `GraphicKind` or `OWN_KIND`.
+    lent_kind: AtomicI64,
+    /// Used before its media was loaded: the row is in the dump of `ids`.
+    missed: AtomicBool,
+}
+
+impl Row {
+    fn new(row: &EffectRow) -> Box<Self> {
         Box::new(Self {
-            fields: row.fields,
-            object: row.object,
-            linked: [0; 3],
-            references: 1,
-            loads: Default::default(),
+            record: GraphicEffectRecord { fields: row.fields, object: row.object, linked: [0; 3] },
+            lent_kind: AtomicI64::new(OWN_KIND),
+            missed: Default::default(),
         })
+    }
+
+    fn handle(self: &Box<Self>) -> usize {
+        std::ptr::from_ref::<Self>(self) as usize
+    }
+
+    fn read<T>(&self, f: impl FnOnce(&GraphicEffectRecord) -> T) -> T {
+        let GraphicEffectRecord { fields, object, linked } = self.record;
+        match self.lent_kind.load(Ordering::Relaxed) {
+            OWN_KIND => f(&self.record),
+            kind => f(&GraphicEffectRecord {
+                fields: EeDataGraphicEffectFields { mKind: kind as i32, ..fields },
+                object,
+                linked,
+            }),
+        }
     }
 }
 
-#[derive(Default)]
+/// One db load.
 struct Rows {
-    indices: Vec<usize>,
-    records: BTreeMap<usize, Box<GraphicEffectRecord>>,
+    /// The table's rows by database index (0: vacant). None: extra rows outside the table.
+    indices: Option<Vec<usize>>,
+    records: BTreeMap<usize, Box<Row>>,
 }
 
 #[derive(Default)]
 pub struct GraphicEffects {
     detail: AtomicU32,
     capture_depth: AtomicU32,
-    rows: RwLock<Rows>,
-    by_kind: RwLock<Vec<Vec<usize>>>,
-    ids: Mutex<BTreeSet<u32>>,
+    rows: Appended<Rows>,
+    /// Media handles with their kind, in the order they were filed.
+    by_kind: Appended<Vec<(usize, usize)>>,
 }
 
 impl std::fmt::Debug for GraphicEffects {
@@ -115,56 +141,45 @@ impl GraphicEffects {
         run();
     }
 
+    fn row(&self, handle: usize) -> Option<&Row> {
+        self.rows.iter().find_map(|rows| rows.records.get(&handle)).map(|row| &**row)
+    }
+
+    /// The rows by database index of the last load.
+    fn indices(&self) -> &[usize] {
+        self.rows.iter().filter_map(|rows| rows.indices.as_deref()).last().unwrap_or_default()
+    }
+
     pub fn read<T>(&self, handle: usize, f: impl FnOnce(&GraphicEffectRecord) -> T) -> Option<T> {
-        self.rows.read().unwrap().records.get(&handle).map(|r| f(r))
+        self.row(handle).map(|row| row.read(f))
     }
-    pub fn set_kind(&self, handle: usize, kind: GraphicKind) {
-        if let Some(record) = self.rows.write().unwrap().records.get_mut(&handle) {
-            record.fields.mKind = kind.0;
-        }
-    }
-    pub fn retain(&self, handle: usize) {
-        if let Some(record) = self.rows.write().unwrap().records.get_mut(&handle) {
-            record.references += 1;
-        }
-    }
-    pub fn release(&self, handle: usize) {
-        let mut rows = self.rows.write().unwrap();
-        if let Some(record) = rows.records.get_mut(&handle) {
-            record.references -= 1;
-            if record.references == 0 {
-                rows.records.remove(&handle);
-            }
+
+    /// Lend a row another kind (None: its own again), as the graphics sweep does.
+    pub fn lend_kind(&self, handle: usize, kind: Option<GraphicKind>) {
+        if let Some(row) = self.row(handle) {
+            row.lent_kind.store(kind.map_or(OWN_KIND, |kind| kind.0.into()), Ordering::Relaxed);
         }
     }
 
     #[cfg(any(test, feature = "test-world"))]
     pub fn fixture(&self, fields: EeDataGraphicEffectFields, object: usize) -> usize {
-        let mut owner = GraphicEffectRecord::from_row(&EffectRow { fields, object, linked: [0; 3] });
-        let handle = std::ptr::from_mut(owner.as_mut()) as usize;
-        self.rows.write().unwrap().records.insert(handle, owner);
+        let row = Row::new(&EffectRow { fields, object, linked: [0; 3] });
+        let handle = row.handle();
+        self.rows.push(Rows { indices: None, records: [(handle, row)].into() });
         handle
     }
 
+    /// Index these rows instead of the present ones, whose records remain readable.
     pub fn replace(&self, rows: Vec<Option<EffectRow>>) {
-        let mut records: Vec<_> = rows.iter().map(|row| row.as_ref().map(GraphicEffectRecord::from_row)).collect();
-        let indices: Vec<_> = records
-            .iter_mut()
-            .map(|record| record.as_deref_mut().map_or(0, |r| std::ptr::from_mut(r) as usize))
-            .collect();
-        let old = {
-            let mut table = self.rows.write().unwrap();
-            for ((&handle, record), row) in indices.iter().zip(records).zip(rows) {
-                if let (Some(mut record), Some(row)) = (record, row) {
-                    record.linked = row.linked.map(|index| indices.get(index as usize).copied().unwrap_or(0));
-                    table.records.insert(handle, record);
-                }
+        let mut records: Vec<_> = rows.iter().map(|row| row.as_ref().map(Row::new)).collect();
+        let indices: Vec<_> = records.iter().map(|record| record.as_ref().map_or(0, Row::handle)).collect();
+        for (record, row) in records.iter_mut().zip(rows) {
+            if let (Some(record), Some(row)) = (record, row) {
+                record.record.linked = row.linked.map(|index| indices.get(index as usize).copied().unwrap_or(0));
             }
-            std::mem::replace(&mut table.indices, indices)
-        };
-        for handle in old.into_iter().filter(|&handle| handle != 0) {
-            self.release(handle);
         }
+        let records = records.into_iter().flatten().map(|record| (record.handle(), record)).collect();
+        self.rows.push(Rows { indices: Some(indices), records });
     }
 
     /// The current row at this database index. Vacant and missing rows have no id.
@@ -173,59 +188,54 @@ impl GraphicEffects {
     }
 
     pub fn get(&self, index: u32) -> usize {
-        self.rows.read().unwrap().indices.get(index as usize).copied().unwrap_or_default()
+        self.indices().get(index as usize).copied().unwrap_or_default()
     }
     /// Scenario editor selection rows follow database order and exclude
-    /// gaps, hidden entries and rows retained from a previous table.
+    /// gaps and hidden entries.
     pub fn scenario_choices(&self) -> Vec<(u32, u32)> {
-        let table = self.rows.read().unwrap();
-        table
-            .indices
+        self.indices()
             .iter()
-            .filter_map(|handle| {
-                let f = &table.records.get(handle)?.fields;
-                f.mIsScenarioListed.then_some((f.mID, f.mNameStringId as u32))
+            .filter_map(|&handle| {
+                self.read(handle, |r| {
+                    r.fields.mIsScenarioListed.then_some((r.fields.mID, r.fields.mNameStringId as u32))
+                })?
             })
             .collect()
     }
     pub fn fields(&self, index: u32) -> Option<EeDataGraphicEffectFields> {
-        let table = self.rows.read().unwrap();
-        table.records.get(table.indices.get(index as usize)?).map(|r| r.fields)
+        self.read(self.get(index), |r| r.fields)
     }
     pub fn active_fields(&self, handle: u64) -> Option<EeDataGraphicEffectFields> {
-        let table = self.rows.read().unwrap();
         let handle = handle as usize;
-        if !table.indices.contains(&handle) {
+        if !self.indices().contains(&handle) {
             return None;
         }
-        table.records.get(&handle).map(|r| r.fields)
+        self.read(handle, |r| r.fields)
     }
     pub fn count(&self) -> u32 {
-        self.rows.read().unwrap().indices.len() as u32
+        self.indices().len() as u32
     }
     pub fn index_of(&self, handle: usize) -> u32 {
-        let table = self.rows.read().unwrap();
-        table.indices.iter().position(|&h| h == handle).unwrap_or(table.indices.len()) as u32
+        let indices = self.indices();
+        indices.iter().position(|&h| h == handle).unwrap_or(indices.len()) as u32
     }
     pub fn file_media(&self, media: &[(usize, Option<u32>)]) {
-        let mut by_kind = self.by_kind.write().unwrap();
-        by_kind.resize(KINDS, Vec::new());
-        for &(handle, kind) in media {
-            if let Some(list) = kind.and_then(|k| by_kind.get_mut(k as usize)) {
-                list.push(handle);
-            }
-        }
+        let kinds = media.iter().filter_map(|&(handle, kind)| Some((handle, kind? as usize)));
+        self.by_kind.push(kinds.filter(|&(_, kind)| kind < KINDS).collect());
     }
     pub fn kind_list(&self, kind: GraphicKind) -> Vec<usize> {
         let Some(index) = kind.media_index() else { return Vec::new() };
-        self.by_kind.read().unwrap().get(index).cloned().unwrap_or_default()
+        self.by_kind.iter().flatten().filter(|&&(_, kind)| kind == index).map(|&(handle, _)| handle).collect()
     }
+    /// The database IDs of the rows used before their media was loaded.
     pub fn ids(&self) -> Vec<u32> {
-        self.ids.lock().unwrap().iter().copied().collect()
+        let rows = self.rows.iter().flat_map(|rows| rows.records.values());
+        let missed = rows.filter(|row| row.missed.load(Ordering::Relaxed));
+        missed.map(|row| row.record.fields.mID).collect::<BTreeSet<_>>().into_iter().collect()
     }
 
-    /// Visit this row and then its three links in order. Neither the table
-    /// nor the object registry is locked while media is loaded or released.
+    /// Visit this row and then its three links in order. The object registry
+    /// is not locked while media is loaded or released.
     pub fn load(
         &self,
         owner: &dyn crate::world::game_hooks::GameWorld,
@@ -235,18 +245,17 @@ impl GraphicEffects {
         on_demand: bool,
         sim_world: &mut crate::World,
     ) {
-        for row in self.media_rows(graphics, handle, loading, on_demand) {
+        for row in self.media_rows(graphics, handle, on_demand) {
             row.load_media(owner, loading, sim_world);
         }
     }
 
-    /// Consume in order. Each step releases both registries before yielding
-    /// the row. A load can replace the catalog before the next lookup.
+    /// Consume in order. Each step releases the object registry before yielding
+    /// the row. A load can replace its rows before the next lookup.
     pub fn media_rows<'a>(
         &'a self,
         graphics: &'a GraphicLibrary,
         handle: usize,
-        loading: bool,
         on_demand: bool,
     ) -> impl Iterator<Item = std::sync::Arc<crate::geom::graphic_store::GraphicRow>> + 'a {
         let mut first = Some(handle);
@@ -270,12 +279,9 @@ impl GraphicEffects {
                     links.pop();
                 }
             })?;
-            let Some((object, kind, id, linked)) = self.read(next, |record| {
-                record.loads.fetch_add(if loading { 1 } else { -1 }, std::sync::atomic::Ordering::Relaxed);
-                (record.object, GraphicKind(record.fields.mKind), record.fields.mID, record.linked)
-            }) else {
-                continue;
-            };
+            let Some(entry) = self.row(next) else { continue };
+            let (object, kind, linked) =
+                entry.read(|record| (record.object, GraphicKind(record.fields.mKind), record.linked));
             if linked != [0; 3] {
                 links.push((next, linked.into_iter()));
             }
@@ -283,7 +289,7 @@ impl GraphicEffects {
                 objects = self.kind_list(kind).into_iter();
             } else if let Some(row) = graphics.lookup(object) {
                 if on_demand && row.usage.count() == 0 {
-                    self.ids.lock().unwrap().insert(id);
+                    entry.missed.store(true, Ordering::Relaxed);
                 }
                 return Some(row);
             }
@@ -317,8 +323,7 @@ impl super::game_hooks::SharedWorld {
 
 impl EffectMediaSetup<'_> {
     /// Resolve each part just before loading its media. A callback can change
-    /// the next part's choices. Release catalog locks before the physics draw,
-    /// which can also reenter via tracing. Even an empty fallback takes one draw.
+    /// the next part's choices, and the physics draw can reenter via tracing. Even an empty fallback takes one draw.
     pub fn select(&self) -> usize {
         let Some(random) = self.random.upgrade() else { return 0 };
         let Some((object, kind)) = self.catalog.read(self.effect, |row| (row.object, row.fields.mKind)) else {
@@ -350,12 +355,20 @@ fn effect_ids_distinguish_database_indices_from_retained_rows() {
             assert_eq!(record.linked_id(3), None);
         })
         .unwrap();
-    effects.retain(first.handle());
     effects.replace(vec![row()]);
     assert_ne!(effects.id(0), Some(first));
-    assert!(effects.read(first.handle(), |_| ()).is_some());
-    effects.release(first.handle());
-    assert!(effects.read(first.handle(), |_| ()).is_none());
+    assert_eq!(effects.read(first.handle(), |record| record.linked_id(0)), Some(Some(linked)));
+}
+
+#[test]
+fn a_lent_kind_is_seen_until_it_is_returned() {
+    let effects = GraphicEffects::default();
+    let row = effects.fixture(EeDataGraphicEffectFields { mKind: 4, mID: 9, ..Default::default() }, 31);
+    let read = || effects.read(row, |record| (record.fields.mKind, record.fields.mID, record.object)).unwrap();
+    effects.lend_kind(row, Some(GraphicKind(-3)));
+    assert_eq!(read(), (-3, 9, 31));
+    effects.lend_kind(row, None);
+    assert_eq!(read(), (4, 9, 31));
 }
 
 #[test]
@@ -410,7 +423,6 @@ fn effect_media_takes_its_choices_and_draw_from_the_same_session() {
     assert_eq!(other.random.seed(), expected.seed);
     session.random.set_trace(Some(std::sync::Arc::new(move |stream, _| {
         stream.set_trace(None);
-        catalog.release(fallback);
         catalog.file_media(&[(43, Some(5))]);
     })));
     let pick = expected.generate_int(0, 1);

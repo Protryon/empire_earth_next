@@ -24,7 +24,6 @@ use crate::gfx::effect_obj::{self as obj};
 use crate::gfx::effect_reads::{self, Gobj};
 use crate::gfx::manager_obj::{self as mgr, EeGfxEffectArgs, EeGfxEffectManager, EFMU, EFST};
 use ee_sim::world::effect_store::EffectEntry;
-use ee_sim::world::graphic_effects::GraphicKind;
 
 use crate::gfx::effect_kinds::EffectKind;
 
@@ -269,8 +268,7 @@ fn sweep_case(
     let location = a.location;
     let (a, b) = (a.handle, b.handle);
     let mut handle = 0u32;
-    let own_kind = GraphicKind(token.graphic(g).fields().mKind);
-    token.graphic(g).set_kind(kind.graphic());
+    token.graphic(g).lend_kind(Some(kind.graphic()));
     let mut args = EeGfxEffectArgs { graphic_effect: g, ..EeGfxEffectArgs::default() };
     match entry {
         OnUnit => {
@@ -309,7 +307,7 @@ fn sweep_case(
     if let Some(made) = made {
         handle = made;
     }
-    token.graphic(g).set_kind(own_kind);
+    token.graphic(g).lend_kind(None);
     for _ in 0..3 {
         m.update(token.world, (obj::world().tick)(token), sim_world);
     }

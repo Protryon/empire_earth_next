@@ -57,7 +57,7 @@ fn linked_graphics_and_detached_rows_share_their_last_reference() {
     assert_eq!(table.active_fields(1), None);
     assert_eq!(table.active_fields(0), None);
     let load = |handle, loading, on_demand| {
-        for row in table.media_rows(&world.graphics, handle, loading, on_demand) {
+        for row in table.media_rows(&world.graphics, handle, on_demand) {
             // Re-enter the registry during each synchronous load and unload.
             let _ = table.count();
             let id = row.storage.lock().unwrap().record.fields.mMediaIndex;
@@ -72,27 +72,21 @@ fn linked_graphics_and_detached_rows_share_their_last_reference() {
         vec![(true, 21), (true, 51), (true, 52), (true, 22), (false, 21), (false, 51), (false, 52)]
     );
     assert_eq!(table.ids(), vec![20]);
-    // A replacement while processing the first row retires its link.
-    // Never prefetch and use that link after its registry entry is gone.
-    let mut pending = table.media_rows(&world.graphics, first, true, false);
+    // A replacement while processing the first row keeps its link.
+    let mut pending = table.media_rows(&world.graphics, first, false);
     assert!(pending.next().is_some());
-    table.retain(second);
     table.replace(vec![None, None]);
-    assert!(pending.next().is_none());
+    assert!(pending.next().is_some());
     assert_eq!(table.active_fields(second as u64), None);
     assert_eq!(table.fields(1), None);
-    assert_eq!(table.read(first, |_| ()), None);
     assert_eq!(table.read(second, |r| r.fields.mID), Some(21));
     calls.lock().unwrap().clear();
     load(second, false, false);
-    table.release(second);
-    assert_eq!(table.read(second, |_| ()), None);
-    load(second, true, false);
     load(0, true, false);
     assert_eq!(*calls.lock().unwrap(), vec![(false, 22)]);
     table.replace(vec![effect(1, 20, a, [0, 1, 1]), effect(1, 21, b, [0, u32::MAX, u32::MAX])]);
     let rows: Vec<_> = table
-        .media_rows(&world.graphics, table.get(0), true, false)
+        .media_rows(&world.graphics, table.get(0), false)
         .take(4)
         .map(|row| row.storage.lock().unwrap().record.fields.mMediaIndex)
         .collect();

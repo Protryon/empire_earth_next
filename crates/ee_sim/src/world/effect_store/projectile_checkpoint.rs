@@ -53,7 +53,7 @@ struct Definition {
 }
 
 impl Definition {
-    fn read(table: &GraphicEffects, index: u32) -> Result<Self> {
+    fn read(table: &crate::world::graphic_effects::GraphicEffects, index: u32) -> Result<Self> {
         let graphic = table.id(index).ok_or(Error::Failed)?;
         let (fields, linked) =
             table.read(graphic.handle(), |row| (row.fields, row.linked_id(0))).ok_or(Error::Failed)?;
@@ -120,7 +120,7 @@ impl crate::World {
             if handle == 0 || handle > last || store.find(handle) != key || held.released_once {
                 return Err(Error::Failed);
             }
-            let index = table.index_of(held.graphic.id.handle());
+            let index = table.index_of(held.graphic.handle());
             let definition = Definition::read(table, index)?;
             file.write_u32(handle)?;
             file.write_u32(index)?;
@@ -276,18 +276,16 @@ impl crate::World {
         // Admission prepends, so build the list from its oldest record.
         for r in pending.into_iter().rev() {
             self.units_mut().add_holder(r.attachment).expect("validated attachment");
-            table.retain(r.graphic.handle());
             if let Some(target) = r.target {
                 self.units_mut().add_holder(target).expect("validated target");
             }
-            let graphic = Graphic { table: table.clone(), id: r.graphic };
             session.admit(
                 Holders {
                     handle: r.handle,
                     binding: r.binding,
                     attachment: r.attachment,
                     target: r.target,
-                    graphic,
+                    graphic: r.graphic,
                     released_once: false,
                 },
                 Some(EffectHandle(r.handle)),

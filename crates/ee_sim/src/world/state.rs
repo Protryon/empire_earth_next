@@ -287,7 +287,7 @@ impl World {
         let ai_session =
             std::sync::Arc::new(crate::ai::Session::with_outputs(shared.recording.clone(), shared.log.clone()));
         Self {
-            unit_classes: UnitClassTable::with_effects(shared.graphic_effects.clone()),
+            unit_classes: Default::default(),
             executing_local_selection: false,
             outputs: Vec::new(),
             #[cfg(not(test))]

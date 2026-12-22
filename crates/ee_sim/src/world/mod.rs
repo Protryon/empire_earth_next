@@ -7,6 +7,7 @@
 //! compares with its own every tick.
 
 pub(crate) mod addr_map;
+pub mod appended;
 pub mod camera_targets;
 pub mod check;
 /// The C++ classes the game core's records point to (opaque).

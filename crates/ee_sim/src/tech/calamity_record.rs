@@ -566,7 +566,7 @@ impl ClassSnapshot {
         while let Some(asset) = assets.next() {
             match asset {
                 ClassAsset::Effect(effect) => {
-                    for row in effects.media_rows(&graphics, effect as usize, false, false) {
+                    for row in effects.media_rows(&graphics, effect as usize, false) {
                         deliver(MediaRequest::graphic(GraphicRequest { row, load: false }), &mut player);
                     }
                 }

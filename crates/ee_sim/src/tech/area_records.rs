@@ -537,10 +537,7 @@ impl AreaRecords {
         fields: EeAreaEffectTemplateFields,
         links: ae::EeAreaEffectTemplateLinks,
     ) -> AreaTemplate {
-        for graphic in [links.mGraphicEffect, links.mGraphicEffect18].into_iter().flatten() {
-            self.graphic_effects.retain(graphic.raw());
-        }
-        std::sync::Arc::new(AreaEffectTemplateHead { fields, links, graphics: self.graphic_effects.clone() })
+        std::sync::Arc::new(AreaEffectTemplateHead { fields, links })
     }
 
     pub fn capture_template(&self, template: &AreaTemplate) -> (EeAreaEffectTemplateFields, [i32; 2], usize) {

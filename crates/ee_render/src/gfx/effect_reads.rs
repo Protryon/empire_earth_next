@@ -258,8 +258,8 @@ impl GraphicEffect<'_> {
         Gobj::of(self.2, self.1.read(graphic_handle(self.0), |record| record.object)?)
     }
     /// The graphics sweep temporarily borrows an effect from another kind.
-    pub fn set_kind(self, kind: ee_sim::world::graphic_effects::GraphicKind) {
-        self.1.set_kind(graphic_handle(self.0), kind);
+    pub fn lend_kind(self, kind: Option<ee_sim::world::graphic_effects::GraphicKind>) {
+        self.1.lend_kind(graphic_handle(self.0), kind);
     }
     /// Linked effect `i` (none: unset).
     pub fn linked(self, i: usize) -> Option<GraphicEffectId> {
