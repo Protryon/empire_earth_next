@@ -427,7 +427,8 @@ fn effect_media_takes_its_choices_and_draw_from_the_same_session() {
     })));
     let pick = expected.generate_int(0, 1);
     assert_eq!(setup.select(), [41, 42][pick as usize]);
-    assert_eq!(setup.select(), 0);
+    let pick = expected.generate_int(0, 2);
+    assert_eq!(setup.select(), [41, 42, 43][pick as usize]);
     assert_eq!(session.random.seed(), expected.seed);
 }
 
