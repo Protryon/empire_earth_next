@@ -1349,6 +1349,10 @@ impl<'t> PlayerView<'t> {
     pub fn has_computer_player(&self) -> bool {
         self.computer_player_handle() != 0
     }
+    /// `mComputerPlayer`'s handle (none: a human player)
+    pub fn computer_player_key(&self) -> Option<PlayerHandle> {
+        PlayerHandle::from_raw(self.player().objects.mComputerPlayer.raw())
+    }
     /// `mComputerPlayer`'s handle (an `EEComputerPlayer*`, 0: a human player)
     pub fn computer_player_handle(&self) -> u64 {
         self.player().objects.mComputerPlayer.raw() as u64
