@@ -150,12 +150,6 @@ pub(crate) fn editor_font_height() -> f32 {
     HEIGHTS.lock().unwrap().editor as f32
 }
 
-/// The game's timer (was Empire Earth.cpp's `sTimer`): made with the game objects and handed to the physics.
-static GAME_TIMER: std::sync::Mutex<Option<std::sync::Arc<ee_base::time::Timer>>> = std::sync::Mutex::new(None);
-
-fn game_timer() -> std::sync::MutexGuard<'static, Option<std::sync::Arc<ee_base::time::Timer>>> {
-    GAME_TIMER.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
-}
 /// The video mode index found at start-up, restored at shutdown (was Empire Earth.cpp's `sOriginalVideoMode`,
 /// 0x52a1a8).
 static ORIGINAL_VIDEO_MODE: AtomicI64 = AtomicI64::new(0);
@@ -508,8 +502,8 @@ pub fn start_workers(owner: &'static crate::sim_world::WorldCell, sim_world: &mu
     verify(crate::rts::graphics::GraphicsId::current().is_some(), 2018);
     super::app_direct_ops::new_data_preloading(owner, &shared, sim_world);
     verify(shared.preload.current().is_some(), 2022);
-    let physics =
-        crate::physics::new_physics(owner, crate::ui_host::gfx_direct::graphics(), game_timer().clone(), sim_world);
+    let timer = owner.game_timer.lock().unwrap().clone();
+    let physics = crate::physics::new_physics(owner, crate::ui_host::gfx_direct::graphics(), timer, sim_world);
     owner.install_physics(&physics);
     sim_world.publish_clock();
     physics.rts.mStartThreadMainLoop.get().expect("physics start event").set();
@@ -1426,7 +1420,8 @@ pub fn create_game_objects(
         p.mRightHandMouseOrientation
     }));
     cell.cheats.initialize();
-    *game_timer() = Some(std::sync::Arc::new(ee_base::time::Timer::new(std::time::Duration::ZERO, true)));
+    *cell.game_timer.lock().unwrap() =
+        Some(std::sync::Arc::new(ee_base::time::Timer::new(std::time::Duration::ZERO, true)));
     register_shutdown(move |_| cell.command(|sim_world| delete_game_objects(cell, sim_world)));
     generators
 }
@@ -1434,7 +1429,7 @@ pub fn create_game_objects(
 /// EEDeleteGameObjects: the game timer, the AI, the cheat codes, the UI manager, the mouse and the mini map deleted
 /// and the world and the game state cleared.
 fn delete_game_objects(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-    if let Some(timer) = game_timer().take() {
+    if let Some(timer) = owner.game_timer.lock().unwrap().take() {
         let _ = timer.stop(); // the physics may still hold it: it stops now, not when the last holder goes
     }
     super::app_direct::continents_shutdown(owner, sim_world);

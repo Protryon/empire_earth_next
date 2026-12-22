@@ -138,10 +138,7 @@ impl MiniMap {
     }
     /// The identity until the interface lays a minimap out.
     pub fn pixel_to_map(&self) -> GeTransformation {
-        const IDENTITY: GeTransformation = GeTransformation {
-            m: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]],
-        };
-        self.pixel_to_map.lock().unwrap().unwrap_or(IDENTITY)
+        self.pixel_to_map.lock().unwrap().unwrap_or(GeTransformation::IDENTITY)
     }
     pub fn ping(&self, [x, y]: [f32; 2]) {
         self.visit(|m| ping(m, Ge2DPoint { x, y }));
