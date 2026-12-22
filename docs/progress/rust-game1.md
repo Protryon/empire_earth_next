@@ -117,6 +117,11 @@ UI = the UI thread, G = the graphics thread, P = the physics thread, F = the fix
 unseen. All go through `ui_objects::check_ui_thread`, which writes `ERROR: the lobby's save was used on thread ...` to stderr (the
 harness's `game.log`) and stops a debug build.
 
+EE-SIM's driver has a thread of its own. It used to run the lobby's code there, so when the lobby form's state moved to
+the UI thread no headless game could be set up (86db3c6c2a, taken back for a day). Its clicks and picks now run as
+actions of the UI thread (`sim_driver/sed_run.rs` `on_ui`). It still reads the screens' models itself: they are in
+`MAILBOX`, which every thread may read. A slice that moves state to a thread needs one short EE-SIM game before it is sent.
+
 ## The statics of other lanes
 
 Not edited here. "Set once" and test-only statics (`fixture/`) are left out.
@@ -157,7 +162,3 @@ The first counts, on `d4fec742cd`: 143, 59, 25, 46 for all of ee_game, and 37, 2
 3. `rts/graphics.rs` `RECORDS`, after rust-ops2's change to the graphics thread is in. The mouse's two and `TILE_SIZE` are done.
 4. The UI-only ones: `ui_host/scratch`, `ui15a_direct.rs`, the scroll velocity.
 5. In `gamecpp`, once it is free: the record locks, the actions' table.
-
-Taken back on 2026-12-22: 86db3c6c2a (the lobby form's state without a lock). EE-SIM's driver clicks the lobby from its
-own thread, which found the state empty there, so no headless game could start. It can come again once the driver's
-clicks run on the UI thread.
