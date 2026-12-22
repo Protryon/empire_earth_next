@@ -83,6 +83,20 @@ fn the_constructors_defaults() {
 }
 
 #[test]
+fn raising_an_improvement_of_a_deleted_unit_in_the_editor_does_nothing() {
+    for (held, applied) in [(0, 0), (0x40, 1)] {
+        let mut r = EeScreensGaFields::zeroed(ActionKind::Upgrade);
+        r.mUnit = 9;
+        r.mRaise = true;
+        // (24: the unit the action holds by id)
+        let mut h = script(|op, _, args, _| if (op, args[0]) == (UNIT, 24) { held } else { 0 });
+        Ga::new(&mut r, &mut h).run(&mut ee_sim::World::new());
+        let improve = format!("{EDITOR} 0x40 [1, 0,");
+        assert_eq!(h.log.iter().filter(|line| line.starts_with(&improve)).count(), applied, "held {held:#x}");
+    }
+}
+
+#[test]
 fn a_plain_click_on_nothing_unselects_all_and_a_modified_one_does_nothing() {
     let sim_world = &mut ee_sim::World::new();
     let mut r = EeScreensGaFields::zeroed(ActionKind::MouseClick);

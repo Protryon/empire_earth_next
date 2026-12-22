@@ -1382,7 +1382,10 @@ impl<H: GaHost> Ga<'_, H> {
             let message = self.h.record(kind, &[id.into(), r.mImprovement.into()]);
             self.h.send(message);
         } else if r.mRaise {
-            self.h.improve(unit.expect("the improvement holds its unit"), r.mImprovement, false, world);
+            // (the unit can be deleted while the action waits in the queue)
+            if let Some(unit) = unit {
+                self.h.improve(unit, r.mImprovement, false, world);
+            }
         } else {
             match unit.filter(|&unit| self.h.improvement_level(unit, r.mImprovement, world) > 1) {
                 Some(unit) => {
