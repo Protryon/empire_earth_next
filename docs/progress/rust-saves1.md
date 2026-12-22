@@ -12,6 +12,8 @@ looked for more by reading every record that `ee_sim`'s `World` reaches.
 | A heal goal's base record (order flag, path attempts, inactive mark) and its location | 0.297 |
 | A unit's roll, its packed mark and the mark of a build queued with Shift | 0.297 |
 | A player's population bonus and gatherer limit set by a scenario trigger, and the instant building cheat | 0.298 |
+| The lock on an epoch under research (`ai.tech_allowed`), and the next epoch's technologies came out as available | 0.298 |
+| A calamity whose caster or target had died was dropped | saves written since the fix, no new version |
 | The AI's last scan: home resources, enemy buildings, the order of the sorted forests | AI block 7 |
 | The militia and naval flight intervals of the AI's reflexes | AI block 7 |
 | What the AI scripts read once from `ai.class` and kept outside `memory` | script memory |
@@ -53,6 +55,7 @@ Everything not listed is saved.
 | Hero and teleporter counts | Counted again from the units. The checksum holds them |
 | `mEarthquakeShaken` | Drawing, cleared in each tick |
 | `mJITManufacturing` | Used up inside one message |
+| `mNumAttacks` | Counted again from the attack goals. The played count drifts upwards (see Open), so the two differ. It only decides when `mCombatState` falls back and clears `mNextEnableTime`, `mBuildingDamaged` and `mCitizenDamaged`, and nothing in the simulation reads those |
 | `mShiftMode` | Whether the player holds Shift. It is left out on purpose: restored, it would stay on until the next Shift message |
 
 ### World
@@ -83,9 +86,8 @@ can matter only when that step reaches its budget.
 
 ## Open
 
-- A calamity whose caster has died is dropped by the load. The played game keeps it until it ends.
-- `mNumAttacks` is not restored. The computer player reads it.
-- The "allowed" flag of the epoch nodes is not restored, so technologies show as available after a load.
+- An attack that ends after its attacker or target is gone is never taken off the player's `mNumAttacks`. A played game
+  counted 32 attacks with 7 attack goals in the whole world.
 
 ## How to check
 

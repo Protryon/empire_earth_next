@@ -48753,6 +48753,12 @@ first, its stack walk can fault again before ASan can resolve the original acces
   `memory` that a load clears can be the bug itself: then the played game is wrong, not the loaded one.
 - A branch's save version is free only until the branch lands. 0.297 went out with a first part, so the next field of
   the same branch needed 0.298, or saves written in between would be read wrongly.
+- A calamity goes on after its caster has died, and holds the dead unit. The save listed the dead units that living
+  units hold, but not those of the casts, so the load found no caster and dropped the calamity. Whoever holds a unit
+  that can die belongs in `gather_ghosts`.
+- A load replays the research from the list of researched technologies. The replay gives the state after research, not
+  the state in between: an epoch that is paid for but not finished lost its lock, and the next epoch's technologies
+  had the epoch's prerequisite before it began. State that depends on the order of events must be saved as it is.
 
 ## A unit's own technology is not always the one that makes it (2026-12-22)
 
