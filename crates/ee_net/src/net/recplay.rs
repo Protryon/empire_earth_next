@@ -257,8 +257,9 @@ impl<H: QHost> RecPlay<H> {
         for slot in [&self.quit, &self.exiting, &self.slow_toggle, &self.normal_toggle] {
             slot.put(self.host.event_new());
         }
-        let me = Arc::clone(self);
-        self.thread.put(self.host.thread_new(THREAD_PLAYBACK, Box::new(move || me.playback_thread())));
+        let (me, lost) = (Arc::clone(self), Arc::clone(self));
+        let body = thread_body(move || me.playback_thread(), move || lost.exiting.set(&lost.host));
+        self.thread.put(self.host.thread_new(THREAD_PLAYBACK, body));
         let mut started = false;
         self.thread.with(|t| {
             self.host.thread_name(t, "CommRecPlay");

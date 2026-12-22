@@ -520,12 +520,17 @@ impl<H: ClientHost> Client<H> {
 
     /// `StartThreads`: the main and receive threads made at time-critical priority, waited for and named.
     pub fn start_threads(self: &Arc<Self>) {
-        let me = Arc::clone(self);
-        let t = self.host.thread_new(THREAD_CL_MAIN, Box::new(move || me.main_thread()));
+        let body = |run: fn(&Self), waited_for: &'static [usize]| {
+            let (me, lost) = (Arc::clone(self), Arc::clone(self));
+            thread_body(move || run(&me), move || waited_for.iter().for_each(|&e| lost.host.event_set(lost.ev(e))))
+        };
+        // (the receive thread waits for the main thread's word, too)
+        let main = &[EV_MAIN_STARTED, EV_MAIN_FINISHED, EV_RECEIVE_CAN_GO];
+        let t = self.host.thread_new(THREAD_CL_MAIN, body(Self::main_thread, main));
         self.verify(t.is_some(), 1245);
         self.main_thread.put(t);
-        let me = Arc::clone(self);
-        let t = self.host.thread_new(THREAD_CL_RECEIVE, Box::new(move || me.receive_thread()));
+        let receive = &[EV_RECEIVE_STARTED, EV_RECEIVE_FINISHED];
+        let t = self.host.thread_new(THREAD_CL_RECEIVE, body(Self::receive_thread, receive));
         self.verify(t.is_some(), 1246);
         self.receive_thread.put(t);
         self.main_thread.with(|t| self.host.thread_priority(t));

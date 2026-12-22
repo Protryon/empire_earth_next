@@ -158,6 +158,30 @@ impl FileAccess {
 /// What a started thread runs; it holds the object it works on.
 pub type ThreadBody = Box<dyn FnOnce() + Send>;
 
+/// `run` as a thread's body, with `lost` for when it does not come to its end: it panicked, or the thread could not be
+/// started. Whoever starts or stops the thread waits, without a limit, for an event that `run` would have set.
+pub fn thread_body(run: impl FnOnce() + Send + 'static, lost: impl FnOnce() + Send + 'static) -> ThreadBody {
+    struct Lost<F: FnOnce()>(Option<F>);
+    impl<F: FnOnce()> Lost<F> {
+        fn ended(mut self) {
+            self.0 = None;
+        }
+    }
+    impl<F: FnOnce()> Drop for Lost<F> {
+        fn drop(&mut self) {
+            if let Some(lost) = self.0.take() {
+                // (a second panic here would end the program)
+                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(lost));
+            }
+        }
+    }
+    let lost = Lost(Some(lost));
+    Box::new(move || {
+        run();
+        lost.ended();
+    })
+}
+
 /// Which thread a `thread_new` starts (the recorded runs tell them apart by it): `LagLoss::lag_thread` and
 /// `RecPlay::playback_thread`.
 pub const THREAD_LAG: u32 = 0;
@@ -241,4 +265,28 @@ pub fn export_timestamped<H: QHost>(host: &H, m: Msg, timestamp: u32) -> Vec<u8>
         host.verify(2, 59);
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU32, Ordering::SeqCst};
+    use std::sync::Arc;
+
+    #[test]
+    fn a_thread_body_reports_only_an_end_it_did_not_reach() {
+        let lost = Arc::new(AtomicU32::new(0));
+        let body = |run: fn()| {
+            let lost = lost.clone();
+            thread_body(run, move || {
+                lost.fetch_add(1, SeqCst);
+            })
+        };
+        body(|| {})();
+        assert_eq!(lost.load(SeqCst), 0, "it ended");
+        assert!(std::thread::spawn(body(|| panic!("the thread dies"))).join().is_err());
+        assert_eq!(lost.load(SeqCst), 1, "it panicked");
+        drop(body(|| {}));
+        assert_eq!(lost.load(SeqCst), 2, "it never started");
+    }
 }
