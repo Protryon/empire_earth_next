@@ -9,6 +9,7 @@
 //!
 //! Determinism: the goals are created, cloned and queued in the original's order (each `Clone` makes a goal id).
 
+use crate::ids::UnitHandle;
 use crate::units::group::unit_type;
 use crate::units::host::{EeGoalSpec, GoalHandle, GroupRef, Host, PlayerRef, EE_UNIT_ID_NONE};
 use crate::units::store::EeUnitRecord;
@@ -85,7 +86,7 @@ impl AirportTarget {
             let order = super::unit_queries::UnitQueries::order(target.id).resolve(world);
             crate::combat::leaves::seen_by_in(
                 world,
-                crate::ids::UnitHandle::from_u64(order.handle),
+                order.handle,
                 Some(crate::ids::PlayerHandle::from_u64(viewer)),
                 true,
             ) && (order.attackable(self.damage_index) || self.any_visible)

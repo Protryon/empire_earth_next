@@ -1,6 +1,6 @@
 //! The world's x-sorted unit chain. Link edits and their store updates are
 //! atomic with respect to readers. No game callbacks run under a world borrow.
-use crate::ids::UnitClassHandle;
+use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::world::unit::{RtsUnitLink, Units};
 use core::ffi::CStr;
 
@@ -409,7 +409,10 @@ impl PlacementBatch {
         }
         while let Some(entry) = self.next(w) {
             let PlacementEntry { unit, class, .. } = entry;
-            super::uck_dispatch::add_to_tiles(w, super::unit_queries::UnitQueries { unit, class });
+            super::uck_dispatch::add_to_tiles(
+                w,
+                super::unit_queries::UnitQueries { unit: UnitHandle::from_u64(unit), class },
+            );
             let Some(u) = w.units().get_by_handle(unit) else {
                 continue;
             };

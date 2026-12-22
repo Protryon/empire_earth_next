@@ -2,7 +2,7 @@
 //! The meteor and the dropped part both start flight after goal binding.
 
 use super::calamity_record::EeCalamityLinks;
-use crate::ids::UnitClassHandle;
+use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::units::{
     cu_inline,
     goals::CombatOrder,
@@ -79,13 +79,13 @@ impl ProjectileOrder {
         let (actor, order) = match self {
             Self::Drop { part, target } => {
                 let actor = world.units().handle_of(Dropped(part).complex(world)?)?;
-                (actor, CombatOrder::Attack { target, flag: false })
+                (actor, CombatOrder::Attack { target: UnitHandle::from_u64(target), flag: false })
             }
             Self::Meteor { actor, point, .. } => {
                 (actor, CombatOrder::Ground { point: [point.x, point.y, point.z], flag: false })
             }
         };
-        Some(order.begin(world, actor))
+        Some(order.begin(world, UnitHandle::from_u64(actor)))
     }
 }
 

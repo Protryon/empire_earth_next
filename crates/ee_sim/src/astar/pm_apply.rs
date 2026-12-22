@@ -182,7 +182,7 @@ impl RouteAction {
         sim_world: &mut crate::World,
     ) {
         match self {
-            Self::Insert(entry) => goals::add_goal_in(owner, unit.raw_u64(), entry, 1, sim_world),
+            Self::Insert(entry) => goals::add_goal_in(owner, unit, entry, 1, sim_world),
             Self::Set(entry) => goals::unit_set_goal_in(owner, unit.raw_u64(), entry, true, sim_world),
             Self::PrepareMove => {
                 #[cfg(not(test))]
@@ -204,7 +204,7 @@ impl UnitRoute {
     /// The final link refresh precedes the move notification.
     pub(super) fn next(&mut self, world: &mut crate::World) -> Option<RouteAction> {
         if self.delivered && self.command.attack {
-            goals::refresh_both_in(world, self.unit.raw_u64());
+            goals::refresh_both_in(world, self.unit);
         }
         if let Some(id) = self.ids.next() {
             let manager = crate::astar::world_view::search_terrain(world);
@@ -220,7 +220,7 @@ impl UnitRoute {
             return Some(if self.command.attack { RouteAction::Insert(entry) } else { RouteAction::Set(entry) });
         }
         if std::mem::take(&mut self.refresh) {
-            goals::refresh_both_in(world, self.unit.raw_u64());
+            goals::refresh_both_in(world, self.unit);
         }
         (std::mem::take(&mut self.delivered) && !self.command.attack).then_some(RouteAction::PrepareMove)
     }
@@ -261,7 +261,7 @@ mod tests {
         let u = world.units_mut().get_mut(id).unwrap();
         u.rts.mTile = Some(crate::ids::TilePos::new(0, 0));
         u.push_owned_goal_queue(Box::new(EeUnitsGoalQueue {
-            unit: handle.raw_u64(),
+            unit: Some(handle),
             goals: vec![Some(original)],
             ..Default::default()
         }));

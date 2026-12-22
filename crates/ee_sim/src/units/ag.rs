@@ -1294,7 +1294,7 @@ pub fn plan<H: AgHost + ?Sized>(h: &mut H, g: crate::ids::GroupId, sim_world: &m
 /// an unreachable resource) would resume the hunt. Only a Shift order should
 /// leave the worker's pending orders in place.
 fn replace_work<H: AgHost + ?Sized>(h: &mut H, unit: UnitHandle, goal: Option<GoalId>, world: &mut crate::World) {
-    if super::goals::queue_len(unit.raw_u64(), 0, world).is_some_and(|len| len > 1) {
+    if super::goals::queue_len(unit, 0, world).is_some_and(|len| len > 1) {
         h.clear_goal_queue(unit, 0, world);
     }
     h.set_goal(unit, QueueEntry { goal, index: 0 }, world);

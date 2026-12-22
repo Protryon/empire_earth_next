@@ -7,7 +7,7 @@
 #[cfg(not(test))]
 use super::cu_world::{ReleasePause, UnitRelease};
 use super::tech_cases::{Front, ProductionFront, ProductionTime};
-use crate::ids::{GoalId, PlayerHandle, UnitClassHandle};
+use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::units::cu_records::{Change, ClassField, DeathSwap, Field, FloatField, Link, Query, RecordQuery};
 
 /// `kUnitTypePathPoint`, `kUnitTypeFarm`, `kUnitTypeCitizen`, `kUnitTypeFemaleCitizen`, the granaries
@@ -1165,7 +1165,11 @@ pub fn kill<H: CuHost + ?Sized>(
 /// `for (i = 0; i < mGoalQueues.size(); i++) ClearGoalQueue(i)` (the size asked each pass)
 fn clear_goal_queues<H: CuHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crate::World) {
     #[cfg(not(test))]
-    super::cu_small::clear_actor_queues(h, super::goals::QueueActor::Listed { unit, complex_only: false }, sim_world);
+    super::cu_small::clear_actor_queues(
+        h,
+        super::goals::QueueActor::Listed { unit: UnitHandle::from_u64(unit), complex_only: false },
+        sim_world,
+    );
     #[cfg(test)]
     super::cu_small::clear_all_goal_queues(h, unit, sim_world);
 }
@@ -1539,7 +1543,9 @@ struct Product {
 
 impl Product {
     fn admit(t: super::unit_queries::Target<'_>, node: u64) -> Option<Self> {
-        let Some((_, class, scale)) = super::tech_cases::ProductStats(node).resolve(t.world, t.handle) else {
+        let Some((_, class, scale)) =
+            super::tech_cases::ProductStats(node).resolve(t.world, UnitHandle::opt_u64(t.handle))
+        else {
             return Some(Self { scale: 1., citizen: false });
         };
         Self::admit_class(t, class, scale)
@@ -2108,18 +2114,18 @@ fn accepts_action(current: u32, wanted: u32) -> bool {
 
 #[derive(Clone, Copy)]
 enum ActionRecipient {
-    Part(u64),
+    Part(Option<UnitHandle>),
     Saved(u32),
     Order { id: u32, linked: bool },
-    Actor(u64),
+    Actor(Option<UnitHandle>),
 }
 
 impl super::unit_queries::UnitAddress for ActionRecipient {
-    fn handle(self, world: &crate::World) -> u64 {
+    fn handle(self, world: &crate::World) -> Option<UnitHandle> {
         match self {
             Self::Saved(id) => super::unit_queries::SavedComplex(id).handle(world),
-            Self::Order { id, .. } => super::ffi::UnitLookup::Live.resolve_in(world, id) as u64,
-            Self::Part(part) => super::rec::complex_handle_in(world, part),
+            Self::Order { id, .. } => UnitHandle::from_raw(super::ffi::UnitLookup::Live.resolve_in(world, id)),
+            Self::Part(part) => super::rec::complex_of(world, part),
             Self::Actor(unit) => unit,
         }
     }
@@ -2130,8 +2136,10 @@ impl ActionRecipient {
         use super::unit_queries::UnitAddress;
         let handle = self.handle(world);
         match self {
-            Self::Order { .. } if handle == 0 => None,
-            Self::Order { linked: true, .. } => Some(super::uck_kinds::ActionChange::for_part(world, handle)),
+            Self::Order { .. } if handle.is_none() => None,
+            Self::Order { linked: true, .. } => {
+                Some(super::uck_kinds::ActionChange::for_part(world, UnitHandle::opt_u64(handle)))
+            }
             _ => Some(super::uck_kinds::ActionChange::for_unit(world, handle)),
         }
     }
@@ -2251,7 +2259,7 @@ impl CommandPass {
                 use crate::unit_ids::EEUnitActionID;
                 // Setting the goal can re-enter the sim. Only mark the attack
                 // once the new queue has been installed, before starting it.
-                self.recipient = Some(ActionRecipient::Actor(unit));
+                self.recipient = Some(ActionRecipient::Actor(UnitHandle::from_u64(unit)));
                 let action = if attack {
                     if let Some(u) = super::rec::unit_mut_in(step.world, unit) {
                         u.complex.mIsSpecialAttack = true;
@@ -2267,7 +2275,7 @@ impl CommandPass {
                 // Location goals notify only when the class still exists.
                 // Their host does that after the minimap callback.
                 if !matches!(command, MovementCommand::Location(_)) {
-                    self.recipient = Some(ActionRecipient::Actor(unit));
+                    self.recipient = Some(ActionRecipient::Actor(UnitHandle::from_u64(unit)));
                 }
                 let action = command.request(&mut step);
                 self.install = Some(action);
@@ -2288,7 +2296,7 @@ impl CommandPass {
             Some(CommandChange::Defend { part, .. }) => {
                 // The selected defender starts the command, but after
                 // camouflage the hit part may point at a different unit.
-                self.recipient = Some(ActionRecipient::Part(part));
+                self.recipient = Some(ActionRecipient::Part(UnitHandle::from_u64(part)));
                 let action = crate::unit_ids::EEUnitActionID::kActionUnderAttack;
                 self.install = Some(action as i32);
                 Some(CamouflageCommand::Requested(action as u32))
@@ -2308,7 +2316,7 @@ impl CommandPass {
                     // Dying actors refuse the command but an order still notifies them.
                     return ControlFlow::Break(match self.recipient {
                         Some(ActionRecipient::Part(part)) => {
-                            Some(super::uck_kinds::ActionChange::for_part(step.world, part))
+                            Some(super::uck_kinds::ActionChange::for_part(step.world, UnitHandle::opt_u64(part)))
                         }
                         Some(_) => Some(super::uck_kinds::ActionChange::for_unit(step.world, actor)),
                         None => None,

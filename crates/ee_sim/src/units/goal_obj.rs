@@ -711,7 +711,7 @@ impl<U: super::unit_queries::UnitAddress> GoalMutation for UnloadOrder<U> {
         if !world.goals().executes_orders() {
             return (goal, None);
         }
-        (goal, super::unload::prepare_in(world, (goal, transport), self.tile))
+        (goal, super::unload::prepare_in(world, (goal, UnitHandle::opt_u64(transport)), self.tile))
     }
 }
 
@@ -2424,7 +2424,10 @@ mod tests {
                 let (id, handle) = w.units_mut().insert(u, true);
                 let u_mut = w.units_mut().get_mut(id).unwrap();
                 u_mut.unit.mComplexUnit = Some(id);
-                u_mut.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { unit: handle, ..Default::default() }));
+                u_mut.push_owned_goal_queue(Box::new(EeUnitsGoalQueue {
+                    unit: UnitHandle::from_u64(handle),
+                    ..Default::default()
+                }));
                 handle
             });
             (cell, unit)

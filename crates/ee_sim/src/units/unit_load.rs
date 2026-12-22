@@ -12,6 +12,7 @@
 #![allow(non_snake_case)]
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ids::UnitHandle;
 use crate::save_versions::LoadSource;
 use crate::units::dop_load::Restore;
 use crate::units::dop_records::{RecordEdit, RecordUpdate, UnitEdit};
@@ -161,7 +162,7 @@ impl RecordUpdate for TakeSavedQueue {
         if self.0 >= u.goal_queue_count() {
             return None;
         }
-        let empty = crate::units::goals::EeUnitsGoalQueue { unit, ..Default::default() };
+        let empty = crate::units::goals::EeUnitsGoalQueue { unit: UnitHandle::from_u64(unit), ..Default::default() };
         Some(match u.owned_goal_queue_mut(self.0) {
             Some(slot) => std::mem::replace(slot, empty),
             None => empty,
@@ -1074,7 +1075,8 @@ impl RecordUpdate for QueueStep {
     type Output = Option<EeUnitsGoalQueue>;
     fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
         if let Some((index, queue)) = self.finished {
-            crate::units::goals::QueueChange::Restore(index, queue).apply(world, unit);
+            crate::units::goals::QueueChange::Restore(index, queue)
+                .apply(world, crate::ids::UnitHandle::from_u64(unit)?);
         }
         TakeSavedQueue(self.next?).apply(world, unit)
     }

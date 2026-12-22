@@ -7,7 +7,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::{BehaviorId, GoalId, UnitClassHandle};
+use crate::ids::{BehaviorId, GoalId, UnitClassHandle, UnitHandle};
 use crate::units::cu_body::*;
 #[cfg(test)]
 use crate::units::cu_records::Field;
@@ -1482,7 +1482,7 @@ trait AsideRecords {
 impl AsideRecords for super::unit_queries::Target<'_> {
     type Gather = super::goal_obj::GoalCall;
     fn query<Q: super::cu_records::RecordQuery>(&mut self, query: Q, _sim_world: &crate::World) -> Q::Value {
-        query.resolve(self.world, self.handle)
+        query.resolve(self.world, UnitHandle::opt_u64(self.handle))
     }
     fn gather(&mut self, _world: &crate::World) -> Option<Self::Gather> {
         let goal = self.current_goal();

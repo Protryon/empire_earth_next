@@ -640,7 +640,7 @@ mod tests {
         world.player_mut(pid).unwrap().fields.mMiningLimit = 2;
         world.goals_mut().enable_fixture_orders();
         let (worker, _, _) = WorkerOrder::Mine { search: &mut search, resource: r }.prepare_in(&mut world).unwrap();
-        assert_eq!(worker, h);
+        assert_eq!(worker.raw_u64(), h);
         let goal = world.units().get_by_handle(h).unwrap().owned_goal_queue(0).unwrap().goal(0).unwrap();
         assert_eq!(world.units().holders(key), Some(2));
         assert_eq!(world.goals().get(goal).unwrap().kind, crate::units::gather::GOAL_GATHER);

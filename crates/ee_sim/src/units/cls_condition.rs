@@ -830,7 +830,13 @@ pub fn condition<H: CondHost + ?Sized>(
     event: u32,
     sim_world: &mut crate::World,
 ) -> Answer {
-    evaluate(h, super::unit_queries::UnitQueries { unit, class }, event, Dispatch::Specialized, sim_world)
+    evaluate(
+        h,
+        super::unit_queries::UnitQueries { unit: UnitHandle::from_u64(unit), class },
+        event,
+        Dispatch::Specialized,
+        sim_world,
+    )
 }
 
 enum Dispatch {
@@ -846,7 +852,7 @@ pub fn base<H: CondHost + ?Sized>(
     event: u32,
     sim_world: &mut crate::World,
 ) -> i32 {
-    let source = super::unit_queries::UnitQueries { unit, class };
+    let source = super::unit_queries::UnitQueries { unit: UnitHandle::from_u64(unit), class };
     let Answer::Value(answer) = evaluate(h, source, event, Dispatch::Base, sim_world) else {
         unreachable!("base never dispatches combat")
     };
@@ -863,7 +869,7 @@ fn evaluate<H: CondHost + ?Sized>(
     let super::unit_queries::UnitQueries { unit, class } = source;
     let (x, check, pending) = h.assess(
         |r| {
-            let x = Condition { class, cls: r.class_fields(class), unit, event };
+            let x = Condition { class, cls: r.class_fields(class), unit: UnitHandle::opt_u64(unit), event };
             let check = match dispatch {
                 Dispatch::Specialized => specialized(r, &x, sim_world),
                 Dispatch::Base => Check::Base,

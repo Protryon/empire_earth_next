@@ -167,7 +167,7 @@ impl PostFire {
 
 impl Shot<'_> {
     pub(super) fn source(&self) -> UnitQueries {
-        UnitQueries { unit: UnitHandle::opt_u64(self.unit), class: self.class }
+        UnitQueries { unit: self.unit, class: self.class }
     }
     pub(super) fn flight(&self, sim_world: &crate::World) -> Flight {
         crate::units::rec::with_world_unit_in(self.owner, self.unit, |w, _, u| Flight::from_unit(w, u), sim_world)
@@ -494,7 +494,7 @@ impl Shot<'_> {
     pub(super) fn fire(&self, sim_world: &mut crate::World) {
         crate::units::ucn_noted::fire_shot(
             self.owner,
-            crate::units::unit_queries::UnitQueries { class: self.class, unit: UnitHandle::opt_u64(self.unit) },
+            crate::units::unit_queries::UnitQueries { class: self.class, unit: self.unit },
             sim_world,
         );
     }
@@ -538,18 +538,10 @@ impl Shot<'_> {
             true,
             sim_world,
         );
-        crate::units::goals::CombatOrder::SwitchToGround { point, previous }.assign(
-            self.owner,
-            UnitHandle::opt_u64(self.unit),
-            sim_world,
-        );
+        crate::units::goals::CombatOrder::SwitchToGround { point, previous }.assign(self.owner, self.unit, sim_world);
     }
     pub(super) fn attack_ground(&self, point: [f32; 3], sim_world: &mut crate::World) {
-        crate::units::goals::CombatOrder::Ground { point, flag: false }.assign(
-            self.owner,
-            UnitHandle::opt_u64(self.unit),
-            sim_world,
-        );
+        crate::units::goals::CombatOrder::Ground { point, flag: false }.assign(self.owner, self.unit, sim_world);
     }
     pub(super) fn base_action(&self, sim_world: &mut crate::World) {
         self.action.expect("shot action").run(

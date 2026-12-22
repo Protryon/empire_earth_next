@@ -3,7 +3,7 @@
 //! so the decision layer keeps no arena borrow across them. Live goals carry an arena
 //! generation while dry runs use a local vector of simulated goals.
 
-use crate::ids::GoalId;
+use crate::ids::{GoalId, UnitHandle};
 use crate::units::commands::{CastCheck, CastRequest, Eligibility};
 use crate::units::group::RallySource;
 use crate::units::hack;
@@ -1125,7 +1125,7 @@ pub mod game {
                         let route = order.world.command_member(unit).map_or(0, |u| u.patrol_group_handle());
                         PatrolTarget::Insert(PatrolInsert {
                             unit,
-                            object: order.handle,
+                            object: UnitHandle::opt_u64(order.handle),
                             route,
                             sender: order.sender_id(player.raw()),
                         })
@@ -1533,7 +1533,7 @@ pub mod game {
             let actor = crate::units::goals::QueuePass::clear_order(self.owner, unit, index as usize, sim_world);
             crate::units::cu_misc::finish_queue_clear(
                 &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-                actor,
+                UnitHandle::opt_u64(actor),
                 index,
                 sim_world,
             );

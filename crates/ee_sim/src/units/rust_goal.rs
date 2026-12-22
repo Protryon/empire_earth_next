@@ -4,7 +4,7 @@
 // `c_long` and `c_ulong` are 32 bits on Windows and 64 elsewhere: the views' casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::{GoalId, UnitClassHandle};
+use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::units::uc_body::UnitEdit;
 use crate::units::{
     goal_obj::{self, GoalFile},
@@ -1553,7 +1553,7 @@ impl UnloadHost for OpHost<'_> {
         return match self.transport_class(unit, sim_world) {
             Some(class) => super::ucn_noted::can_unload_at(
                 self.owner,
-                crate::units::unit_queries::UnitQueries { class: Some(class), unit },
+                crate::units::unit_queries::UnitQueries { class: Some(class), unit: UnitHandle::from_u64(unit) },
                 tile.into(),
                 sim_world,
             ),
@@ -1577,7 +1577,7 @@ impl UnloadHost for OpHost<'_> {
             let class = super::cu_fwd_view::class_for(self.owner, unit, sim_world);
             let [unload, first, stop] = super::ucn_noted::unload_tiles(
                 self.owner,
-                crate::units::unit_queries::UnitQueries { class, unit },
+                crate::units::unit_queries::UnitQueries { class, unit: UnitHandle::from_u64(unit) },
                 destination,
                 [unload, first, stop],
                 sim_world,
@@ -1591,7 +1591,7 @@ impl UnloadHost for OpHost<'_> {
         #[cfg(not(test))]
         return super::ucn_noted::can_unload_near(
             self.owner,
-            crate::units::unit_queries::UnitQueries { class: carrier.class, unit: carrier.unit },
+            crate::units::unit_queries::UnitQueries { class: carrier.class, unit: UnitHandle::from_u64(carrier.unit) },
             carrier.first,
             tiles.map(Into::into),
             sim_world,
@@ -1615,7 +1615,7 @@ impl UnloadHost for OpHost<'_> {
         #[cfg(not(test))]
         super::ucn_noted::fire_shot(
             self.owner,
-            crate::units::unit_queries::UnitQueries { class: carrier.class, unit: carrier.unit },
+            crate::units::unit_queries::UnitQueries { class: carrier.class, unit: UnitHandle::from_u64(carrier.unit) },
             sim_world,
         );
         #[cfg(test)]
@@ -1710,7 +1710,7 @@ impl LoadHost for OpHost<'_> {
         return self.transport_class(container, sim_world).is_some_and(|class| {
             super::ucn_noted::can_load(
                 self.owner,
-                crate::units::unit_queries::UnitQueries { class: Some(class), unit: container },
+                crate::units::unit_queries::UnitQueries { class: Some(class), unit: UnitHandle::from_u64(container) },
                 unit,
                 sim_world,
             )
@@ -1768,7 +1768,7 @@ impl LoadHost for OpHost<'_> {
             .unwrap_or_default();
             let [transport, passenger] = super::ucn_noted::rendezvous_tiles(
                 self.owner,
-                crate::units::unit_queries::UnitQueries { class, unit: container },
+                crate::units::unit_queries::UnitQueries { class, unit: UnitHandle::from_u64(container) },
                 units,
                 tiles.map(Into::into),
                 sim_world,

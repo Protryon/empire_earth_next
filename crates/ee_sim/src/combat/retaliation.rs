@@ -141,10 +141,10 @@ impl Retaliation {
         let (response, sight) = Self::begin(world, unit);
         let seen = sight.resolve(world, response.target, true);
         let order = crate::units::goals::CombatOrder::Retaliate {
-            target: UnitHandle::opt_u64(response.target),
+            target: response.target,
             location: response.destination(world, seen),
         };
-        (response, order.begin(world, UnitHandle::opt_u64(unit)))
+        (response, order.begin(world, unit))
     }
 }
 

@@ -58,7 +58,7 @@ impl ag::AgRecords for crate::World {
         ag_unit_fields(self, u)
     }
     fn queued_goal(&self, u: UnitHandle, q: u32) -> Option<GoalId> {
-        super::goals::with_queue_in(self, u.raw_u64(), q as usize, |q| q.goals.first().copied().flatten()).flatten()
+        super::goals::with_queue_in(self, u, q as usize, |q| q.goals.first().copied().flatten()).flatten()
     }
     fn can_take(&self, storage: UnitHandle, resource_type: u32) -> bool {
         const RESOURCE_ANY: u64 = 1;

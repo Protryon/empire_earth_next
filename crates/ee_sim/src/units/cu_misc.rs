@@ -6,7 +6,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use super::cu_transition::{Pause, UnitTransition};
-use crate::ids::PlayerHandle;
+use crate::ids::{PlayerHandle, UnitHandle};
 use crate::units::cu_body::*;
 use crate::units::cu_world::AttachedEffect;
 use std::ops::ControlFlow::{self, Break, Continue};
@@ -1350,7 +1350,7 @@ pub fn clear_goal_queue<H: CuHost + ?Sized>(
 ) {
     let index = index as u32;
     let (unit, _) = super::goals::QueuePass::abandon(index as usize).run_for(h.world_owner(), source, sim_world);
-    finish_queue_clear(h, unit, index, sim_world);
+    finish_queue_clear(h, UnitHandle::opt_u64(unit), index, sim_world);
 }
 
 #[cfg(test)]

@@ -2,7 +2,7 @@
 //! owned values so the world borrow ends before actions, sounds or effects run.
 
 use crate::combat::captured::FormulaTrace;
-use crate::ids::{GoalId, PlayerHandle, UnitClassHandle};
+use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::units::rec::UnitRef;
 use crate::world::effects::{EffectCreated, EffectHandle, EffectPlace, EffectRequest};
 
@@ -1107,7 +1107,11 @@ pub trait UcHost {
     }
     #[cfg(test)]
     fn assign_projectile_goal(&mut self, shot: u64, target: u64, point: [f32; 3], sim_world: &mut crate::World) {
-        crate::units::goals::CombatOrder::Launch { target, point }.assign(self.action_owner(), shot, sim_world);
+        crate::units::goals::CombatOrder::Launch { target: UnitHandle::from_u64(target), point }.assign(
+            self.action_owner(),
+            UnitHandle::from_u64(shot),
+            sim_world,
+        );
     }
     #[cfg(test)]
     fn death_sound(&mut self, unit: u64) -> crate::units::audio::Cue {
@@ -2261,7 +2265,7 @@ pub(crate) mod game {
         fn fire_shot(&mut self, class: Option<UnitClassHandle>, unit: u64, sim_world: &mut crate::World) {
             crate::units::ucn_noted::fire_shot(
                 self.records.owner,
-                crate::units::unit_queries::UnitQueries { class, unit },
+                crate::units::unit_queries::UnitQueries { class, unit: UnitHandle::from_u64(unit) },
                 sim_world,
             );
         }

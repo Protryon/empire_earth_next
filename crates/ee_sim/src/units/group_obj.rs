@@ -3148,11 +3148,9 @@ impl AdmissionPass<'_> {
             Self::Command { group, member } => {
                 let unit = match member {
                     CommandMember::Live(id) => super::unit_queries::UnitQueries::order(id).resolve(world).handle,
-                    CommandMember::Linked(id) => {
-                        world.command_member(id).map_or(0, |u| u.complex_unit_handle_in(world))
-                    }
+                    CommandMember::Linked(id) => world.command_member(id).and_then(|u| u.complex_key_in(world)),
                 };
-                (group, UnitHandle::from_u64(unit)?, Admission::Check { remove_old: true })
+                (group, unit?, Admission::Check { remove_old: true })
             }
             Self::Split { groups, unit, route } => {
                 let parent = groups.parent;
@@ -3482,7 +3480,7 @@ pub(super) fn form_group(
             }
             let resource = if let Formation::Resource { queued, target } = formation {
                 live_group(world, group).fields.mIsQueued = queued;
-                UnitHandle::from_u64(super::unit_queries::UnitQueries::order(target).resolve(world).handle)
+                super::unit_queries::UnitQueries::order(target).resolve(world).handle
             } else {
                 None
             };

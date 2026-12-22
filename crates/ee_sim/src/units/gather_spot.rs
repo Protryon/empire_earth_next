@@ -1,7 +1,7 @@
 //! The gather goal's spot search, tile ordering and accessibility test
 //! (EEGatherFindSpot, EEGatherTileFarther, EEGatherAccessible).
 
-use crate::ids::UnitClassHandle;
+use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::units::msvc_sort::sort_by;
 
 /// `kAITile*` (ee/EEAIKindIDs.h)
@@ -321,7 +321,14 @@ mod game {
             },
             sim_world,
         );
-        class.is_some_and(|class| ucn_noted::has_gather_point(owner, UnitQueries { class, unit }, resource, sim_world))
+        class.is_some_and(|class| {
+            ucn_noted::has_gather_point(
+                owner,
+                UnitQueries { class, unit: UnitHandle::from_u64(unit) },
+                resource,
+                sim_world,
+            )
+        })
     }
 }
 

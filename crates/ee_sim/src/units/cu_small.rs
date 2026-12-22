@@ -5,7 +5,7 @@
 //! Each CBXR record immediately follows the world call it records.
 
 use crate::geom::{collision::CollisionModelId, model_handle::ModelHandle};
-use crate::ids::UnitId;
+use crate::ids::{UnitHandle, UnitId};
 use crate::tech::area_effect::UnitEffectList;
 use crate::units::cu_body::CuHost;
 #[cfg(test)]
@@ -407,7 +407,7 @@ pub fn hold_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64, sim_world
 /// `ClearAllGoalQueues()`.
 pub fn clear_all_goal_queues<H: CuHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crate::World) {
     #[cfg(not(test))]
-    clear_actor_queues(h, super::goals::QueueActor::Handle(unit), sim_world);
+    clear_actor_queues(h, super::goals::QueueActor::Handle(UnitHandle::from_u64(unit)), sim_world);
     #[cfg(test)]
     {
         let mut i = 0;
@@ -426,9 +426,9 @@ pub(crate) fn clear_actor_queues<H: CuHost + ?Sized>(
 ) {
     let mut index = 0;
     while let Some(unit) = super::goals::QueuePass::clear_existing(h.world_owner(), actor, index, sim_world) {
-        super::cu_misc::finish_queue_clear(h, unit, index as u32, sim_world);
+        super::cu_misc::finish_queue_clear(h, unit.raw_u64(), index as u32, sim_world);
         if matches!(actor, super::goals::QueueActor::Live(_)) {
-            actor = super::goals::QueueActor::Handle(unit);
+            actor = super::goals::QueueActor::Handle(Some(unit));
         }
         index += 1;
     }

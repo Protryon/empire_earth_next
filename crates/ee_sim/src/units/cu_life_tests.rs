@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::GoalId;
+use crate::ids::{GoalId, UnitHandle};
 use crate::units::cu_records::{ClassField, Query, Trace};
 use std::collections::BTreeMap;
 
@@ -279,7 +279,7 @@ fn resetting_waypoints_and_queues_detaches_goals_before_destruction() {
         panic!()
     };
     assert_eq!((remaining, u.goal_queue_count()), (1, 2));
-    assert_eq!(queue.unit, u.as_handle());
+    assert_eq!(queue.unit, UnitHandle::from_u64(u.as_handle()));
     assert!(matches!(QueueCleanup::pop(&mut u, remaining), QueueCleanup::Excess(_, 0)));
     assert_eq!(u.goal_queue_count(), 1);
 }

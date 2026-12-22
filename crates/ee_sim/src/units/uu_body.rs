@@ -2041,7 +2041,8 @@ pub mod game {
             use crate::units::kinds::{class_kinds_of, EE_CLASS_KIND_GATE};
             let class = self.read_site(|r| r.unit_class(unit), sim_world);
             if class_kinds_of(class.category as u32) & EE_CLASS_KIND_GATE != 0 {
-                let gate = crate::units::unit_queries::UnitQueries { unit, class: class.handle };
+                let gate =
+                    crate::units::unit_queries::UnitQueries { unit: UnitHandle::from_u64(unit), class: class.handle };
                 crate::units::ucb_gate::game::on_replaced(
                     self.owner,
                     gate,

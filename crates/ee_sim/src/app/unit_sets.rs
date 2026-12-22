@@ -4,6 +4,7 @@
 //! builder, the tech tree and the scenario editor ask. The C++ classes are inline readers (ee/EEUnitSetManager.h): an
 //! `EEUnitSet*` is this module's set, boxed (its address is stable until the table is cleared).
 
+use crate::ids::UnitHandle;
 use crate::world::unit_class::UnitClassTable;
 use std::collections::BTreeSet;
 
@@ -482,11 +483,11 @@ mod tests {
         world.unit_classes_mut().insert(id, class);
         let (uid, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
         world.units_mut().get_mut(uid).unwrap().unit.mUnitClass = Some(id);
-        assert!(UnitMembership { unit, index: 0 }.resolve(&world));
+        assert!(UnitMembership { unit: UnitHandle::from_u64(unit), index: 0 }.resolve(&world));
         let removed = world.units_mut().remove(uid).unwrap();
         for unit in [0, unit] {
-            assert!(!UnitMembership { unit, index: 0 }.resolve(&world));
-            assert!(UnitMembership { unit, index: 1 }.resolve(&world));
+            assert!(!UnitMembership { unit: UnitHandle::from_u64(unit), index: 0 }.resolve(&world));
+            assert!(UnitMembership { unit: UnitHandle::from_u64(unit), index: 1 }.resolve(&world));
         }
         drop(removed);
     }

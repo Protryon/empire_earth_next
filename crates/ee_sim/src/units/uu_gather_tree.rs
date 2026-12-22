@@ -1,7 +1,7 @@
 //! A full tree sends the gatherer along a line from its last eligible nearby drop site (or itself)
 //! to the target. The nearby units and each tile's contents are detached before callbacks.
 
-use crate::ids::UnitClassHandle;
+use crate::ids::{UnitClassHandle, UnitHandle};
 
 const RESOURCE_WOOD: u32 = 3;
 
@@ -263,7 +263,7 @@ pub(crate) mod game {
         fn has_gather_point(&mut self, unit: u64, probe: Probe, sim_world: &crate::World) -> bool {
             crate::units::ucn_noted::has_gather_point(
                 self.owner,
-                crate::units::unit_queries::UnitQueries { class: probe.class, unit },
+                crate::units::unit_queries::UnitQueries { class: probe.class, unit: UnitHandle::from_u64(unit) },
                 probe.tree,
                 sim_world,
             )

@@ -306,10 +306,8 @@ pub(crate) mod game {
             let out = test.resolve(record, found.is_some(), || {
                 w.units().get_by_handle(found).is_some() && crate::combat::reads::targetable_in(w, unit, found)
             });
-            let order = (out.action == goals::EE_COMBAT_CONDITION_ATTACK_IMPACT_UNIT).then(|| {
-                crate::units::goals::CombatOrder::Attack { target: UnitHandle::opt_u64(found), flag: false }
-                    .begin(w, UnitHandle::opt_u64(unit))
-            });
+            let order = (out.action == goals::EE_COMBAT_CONDITION_ATTACK_IMPACT_UNIT)
+                .then(|| crate::units::goals::CombatOrder::Attack { target: found, flag: false }.begin(w, unit));
             Impact { out, order, recording }
         }
     }

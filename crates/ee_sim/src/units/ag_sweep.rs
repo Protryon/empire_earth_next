@@ -583,8 +583,8 @@ impl<'a> CapturePass<'a> {
                 if let Some(goal) = self.goals.next() {
                     goal
                 } else if let Some(index) = queues.next() {
-                    let goals = crate::units::goals::with_queue_in(world, unit.raw_u64(), index, |q| q.goals.clone())
-                        .unwrap_or_default();
+                    let goals =
+                        crate::units::goals::with_queue_in(world, unit, index, |q| q.goals.clone()).unwrap_or_default();
                     r.u32(goals.len() as u32);
                     self.goals = goals.into_iter();
                     continue;

@@ -1,5 +1,6 @@
 //! Restored micro and strategy scripts against the same installed seats. The
 //! simulator receives all Lua and reply bytes from memory.
+use ee_sim::ids::UnitHandle;
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use ee_sim::{
     ai::{
@@ -1840,7 +1841,7 @@ fn citizen_fixture(
         unit.complex.mIsBuilt = true;
         let queued = world.units_mut().name(&mut unit);
         unit.push_owned_goal_queue(Box::new(ee_sim::units::goals::EeUnitsGoalQueue {
-            unit: queued,
+            unit: UnitHandle::from_u64(queued),
             ..Default::default()
         }));
         let (key, worker) = world.units_mut().insert(unit, false);
@@ -2051,7 +2052,10 @@ fn installed_rally_updates_only_the_production_goal_queue() {
     store.update(|world| {
         let producer = world.units_mut().get_by_handle_mut(building).unwrap();
         for _ in 0..2 {
-            producer.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { unit: building, ..Default::default() }));
+            producer.push_owned_goal_queue(Box::new(EeUnitsGoalQueue {
+                unit: UnitHandle::from_u64(building),
+                ..Default::default()
+            }));
         }
     });
     let (end, ai) = turn(&store, 500);
@@ -2411,7 +2415,10 @@ fn boarding_fixture(script: &str, garrison: bool) -> (Rc<WorldStore>, PlayerHand
         unit.rts.mTileNode = TileNodeHandle::from_u64(2);
         unit.unit.mStats = StatsHandle::from_u64(stats);
         unit.complex.mCargoRoom = 8;
-        unit.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { unit: carrier, ..Default::default() }));
+        unit.push_owned_goal_queue(Box::new(EeUnitsGoalQueue {
+            unit: UnitHandle::from_u64(carrier),
+            ..Default::default()
+        }));
     });
     (store, player, worker, carrier)
 }

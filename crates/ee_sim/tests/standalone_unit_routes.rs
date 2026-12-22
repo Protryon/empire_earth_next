@@ -1,4 +1,5 @@
 //! A completed path can resume without any live path manager or goal arena.
+use ee_sim::ids::UnitHandle;
 use ee_sim::{
     ids::{ClassId, PlayerId, SavedUnitId, UnitId},
     units::{
@@ -83,7 +84,7 @@ fn completed_route_and_queue_clocks_rebind_on_install_and_restore() {
     let actor = world.units().get(key).unwrap();
     assert_ne!(actor.as_handle(), source.units().get_by_saved(saved()).unwrap().as_handle());
     let queue = actor.owned_goal_queue(1).unwrap();
-    assert_eq!(queue.unit, actor.as_handle());
+    assert_eq!(queue.unit, UnitHandle::from_u64(actor.as_handle()));
     assert_eq!(queue.time_left(7), 18);
     assert!(actor.complex.mIsPathDone);
     let path = actor.waypoints.as_ref().unwrap();
@@ -112,11 +113,11 @@ fn live_goals_and_external_queues_never_get_overwritten() {
     assert_eq!(world.units().get(key).unwrap().unit.mHitPoints, 4);
     let unit = world.units_mut().get_mut(key).unwrap();
     unit.owned_goal_queue_mut(0).unwrap().goals.clear();
-    unit.owned_goal_queue_mut(1).unwrap().unit = 0;
+    unit.owned_goal_queue_mut(1).unwrap().unit = None;
     assert!(UnitArchive::capture(&world).is_err());
     let unit = world.units_mut().get_mut(key).unwrap();
-    unit.owned_goal_queue_mut(1).unwrap().unit = unit.as_handle();
-    unit.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { unit: 1, ..Default::default() }));
+    unit.owned_goal_queue_mut(1).unwrap().unit = UnitHandle::from_u64(unit.as_handle());
+    unit.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { unit: UnitHandle::from_u64(1), ..Default::default() }));
     assert!(UnitArchive::capture(&world).is_err());
 }
 

@@ -323,7 +323,10 @@ pub fn selection_bounds<H: UuHost + ?Sized>(
             include_tile(reader.record(first), true);
             for &unit in &units[1..] {
                 let v = reader.record(unit);
-                let actor = super::unit_queries::UnitQueries { unit, class: v.0.class_obj };
+                let actor = super::unit_queries::UnitQueries {
+                    unit: crate::ids::UnitHandle::from_u64(unit),
+                    class: v.0.class_obj,
+                };
                 let include = match filter {
                     1 => !reader.moves_on(actor, 1),
                     2 => reader.moves_on(actor, 1),

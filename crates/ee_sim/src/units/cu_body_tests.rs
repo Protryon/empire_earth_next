@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::PlayerHandle;
+use crate::ids::{PlayerHandle, UnitHandle};
 use crate::units::cu_records::{ClassField, Link, Query, Trace};
 use std::collections::BTreeMap;
 
@@ -18,7 +18,7 @@ fn order_action_follows_the_registration_after_camouflage() {
     assert_eq!(recipient.change(&world), Some(super::super::uck_kinds::ActionChange::for_unit(&world, replacement)));
     let saved = ActionRecipient::Saved(7);
     assert_eq!(saved.change(&world), Some(super::super::uck_kinds::ActionChange::for_unit(&world, 0)));
-    let waypoint = ActionRecipient::Actor(actor);
+    let waypoint = ActionRecipient::Actor(UnitHandle::from_u64(actor));
     assert_eq!(waypoint.change(&world), Some(super::super::uck_kinds::ActionChange::for_unit(&world, actor)));
     let linked = ActionRecipient::Order { id: 7, linked: true };
     assert_eq!(linked.change(&world), Some(super::super::uck_kinds::ActionChange::for_unit(&world, actor)));
@@ -29,7 +29,7 @@ fn defender_notification_rechecks_the_hit_parts_complex_link() {
     use crate::units::uck_kinds::ActionChange;
     let mut world = crate::World::new();
     let (part_id, part) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
-    let recipient = ActionRecipient::Part(part);
+    let recipient = ActionRecipient::Part(UnitHandle::from_u64(part));
     for _ in 0..2 {
         let (id, defender) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         world.units_mut().get_mut(part_id).unwrap().unit.mComplexUnit = Some(id);
