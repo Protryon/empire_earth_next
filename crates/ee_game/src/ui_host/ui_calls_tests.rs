@@ -89,13 +89,9 @@ fn the_game_starts() {
     ui_game(&mut f, EE_SCREENS_UG_OP_SCENARIO_OPTIONS, 0, 0, sim_world, crate::sim_world::cell());
     assert_eq!(f.calls(), "scenario_extension(out)\nselect_default_scenario(\"ScenDefault.scn\")");
     let mut f = Fake::default();
-    f.answer("header_new", &[3]);
     let file = ee_base::fs::FileHandle::from_raw(9);
     assert_eq!(crate::ui_runtime::ui_game_calls::file_op(&mut f, EE_SCREENS_UG_OP_LOAD_HEADER, file, 0, sim_world), 1);
-    assert_eq!(
-        f.calls(),
-        "header_new()\nheader_set_major(3)\nheader_set_minor(3)\nheader_load_file(3, FileHandle(9))\nheader_delete(3)"
-    );
+    assert_eq!(f.calls(), "header_new()\nheader_set_versions(header)\nheader_load(header, FileHandle(9))");
     let mut f = Fake::default();
     ui_game(&mut f, EE_SCREENS_UG_OP_FPU, 1, 0, sim_world, crate::sim_world::cell());
     assert_eq!(f.calls(), "fpu_precision_is_53()\nfpu_set_precision_53()\nfpu_rounding_mode()");

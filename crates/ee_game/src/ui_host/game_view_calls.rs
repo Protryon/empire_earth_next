@@ -40,7 +40,7 @@ pub(crate) fn view(
             v.saved_main_form = c.gv_saved_main_form();
             v.max_zoom = camera.map_or(ee_sim::world::camera_targets::DEFAULT_MAX_ZOOM, |camera| camera.max_zoom());
             v.hidden_mode = c.gv_hidden_mode();
-            v.header_players = if c.gv_has_header() { c.gv_header_players() } else { 0 };
+            v.header_players = c.gv_header_players();
         }
         EE_SCREENS_VIEW_SESSION => {
             if c.gv_comms() {
@@ -156,7 +156,7 @@ mod tests {
     fn the_settings_find_the_current_rasterizer() {
         let mut f = Fake::default();
         f.answer("gv_rasterizer_count", &[3]).answer("gv_rasterizer_is_current", &[0, 1]);
-        f.answer("gv_has_header", &[1]).answer("gv_header_players", &[4]);
+        f.answer("gv_header_players", &[4]);
         let v = view(&ee_sim::World::new(), &mut f, EE_SCREENS_VIEW_SETTINGS, 0, None);
         assert_eq!((v.current_rasterizer, v.header_players), (1, 4));
         assert!(!f.calls().contains("gv_pgs"));

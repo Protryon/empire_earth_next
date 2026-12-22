@@ -141,6 +141,7 @@ impl ShimArg for crate::hud::main_form::HudUpdate {}
 #[cfg(test)]
 impl ShimArg for &crate::sim_world::WorldCell {}
 
+use crate::gamecpp::persist_parts::Header as SaveHeader;
 use crate::hud::hud_direct::{BoxCallHead, EeScreensCursorRead as CursorRead, FormCallHead};
 use crate::hud::hud_sends::Msg as HudMessage;
 
@@ -176,6 +177,32 @@ impl fmt::Debug for CursorRead<'_> {
 impl ShimArg for &CursorRead<'_> {}
 #[cfg(test)]
 impl ShimArg for &mut CursorRead<'_> {}
+
+#[cfg(test)]
+impl fmt::Debug for SaveHeader {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("header")
+    }
+}
+#[cfg(test)]
+impl ShimArg for SaveHeader {}
+#[cfg(test)]
+impl ShimArg for &SaveHeader {}
+/// A new header, whatever the fake's answer.
+#[cfg(test)]
+impl ShimRet for SaveHeader {
+    fn from_fake(_: i64) -> Self {
+        Self::new(&ee_sim::World::new())
+    }
+}
+
+/// The fake's answer is the number itself (0: none).
+#[cfg(test)]
+impl ShimRet for Option<usize> {
+    fn from_fake(v: i64) -> Self {
+        (v != 0).then_some(v as usize)
+    }
+}
 
 /// The keys the scenario editor reads itself: the selection's turns and the sampled height of a paint.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -761,7 +788,8 @@ shims! {
     @sim_world: &ee_sim::World; fn send_full_player(index: u32) = es_direct::send_full_player;
     fn find_generator(options: usize, line: EeScreensShimULongOut) -> i32 = es_direct::find_generator;
     fn server_refuse_boot(server: usize, player: &crate::lobby::lobby_form::LobbyPlayer) = es_direct::server_refuse_boot;
-    fn lobby_has_file() -> bool = es_direct::lobby_has_file;
+    fn lobby_has_file() -> bool = fs_direct::lobby_has_file;
+    fn lobby_keep_save(header: SaveHeader, file: FileHandle) = fs_direct::lobby_keep_save;
     fn server_abort_xfer(id: u32) = es_direct::server_abort_xfer;
     fn server_xfer_lobby_file(slot: u8, id: EeScreensShimULongOut) = ui15a_direct::server_xfer_lobby_file;
     @world_cell: &crate::sim_world::WorldCell; fn physics_post(message: u32) = es_direct::physics_post;
@@ -785,13 +813,11 @@ shims! {
     fn set_data_paths() = cpp_direct::set_data_paths;
     fn archive_delete(archive: ArchiveKey) = fs_direct::archive_delete;
     fn scenario_extension(out: EeScreensShimOut) = str_direct::scenario_extension;
-    @sim_world: &ee_sim::World; fn header_new() -> usize = fs_direct::header_new;
-    fn header_delete(header: usize) = fs_direct::header_delete;
-    @sim_world: &ee_sim::World; fn header_load(header: usize, spec: FileHandle) -> i32 = scr_direct::header_load;
-    fn header_set_major(header: usize) = scr_rec::header_set_major;
-    fn header_set_minor(header: usize) = scr_rec::header_set_minor;
+    @sim_world: &ee_sim::World; fn header_new() -> SaveHeader = fs_direct::header_new;
+    @sim_world: &ee_sim::World; fn header_load(header: &SaveHeader, spec: FileHandle) -> i32 = crate::gamecpp::persist_parts::load_header_file;
+    fn header_set_versions(header: &SaveHeader) = crate::gamecpp::server::set_header_versions;
     @sim_world: &mut ee_sim::World; fn campaign_update_checksum() = es_direct::campaign_update_checksum;
-    fn intro_media_from_header(header: usize) = ui15a_direct::intro_media_from_header;
+    fn intro_media_from_header(header: &SaveHeader) = ui15a_direct::intro_media_from_header;
     fn intro_prefix_media() = es_direct::intro_prefix_media;
     fn intro_set_file(spec: FileHandle) = form_managers::intro_set_file;
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn parse_cheat(text: EeScreensShimText, code: EeScreensShimLongOut, parameter: EeScreensShimLongOut) = ui15a_direct::parse_cheat;
@@ -821,9 +847,6 @@ shims! {
     fn game_state_single() = es_direct::game_state_single;
     fn set_game_state_load_type(load_type: i32) = es_direct::set_game_state_load_type;
     fn load_scenario_name_from_spec(spec: FileHandle) = es_direct::load_scenario_name_from_spec;
-    fn lobby_header_delete() = fs_direct::lobby_header_delete;
-    @sim_world: &ee_sim::World; fn lobby_header_new() = fs_direct::lobby_header_new;
-    fn lobby_file_clear() = es_direct::lobby_file_clear;
     fn pgs_send(host: EeScreensShimText, port: u32, payload: EeScreensShimText) = ui15a_direct::pgs_send;
     fn pdcs_name_reset() = str_direct::pdcs_name_reset;
     fn pdcs_upgrades_clear() = civ_direct2::pdcs_upgrades_clear;
@@ -921,7 +944,6 @@ shims! {
     fn ambient_enable_from_settings() = crate::gamecpp::ambient_io::game_set_enabled_by_preference;
     fn ambient_restart() = crate::gamecpp::ambient_io::game_restart;
     @sim_world: &ee_sim::World; fn select_default_scenario(name: EeScreensShimText) = uit_direct::select_default_scenario;
-    @sim_world: &ee_sim::World; fn header_load_file(header: usize, file: FileHandle) -> i32 = scr_direct::header_load;
     fn server_set_humans(humans: u32) = ui14a_direct::server_set_humans;
     fn server_set_multiplayer(multiplayer: bool) = ui14a_direct::server_set_multiplayer;
     @sim_world: &ee_sim::World; fn options_map_type_from_file(file: FileHandle) = ui15a_direct::options_map_type_from_file;
@@ -1328,8 +1350,7 @@ shims! {
     @sim_world: &ee_sim::World; fn gv_screen_active() -> bool = uit_direct::game_screen_active;
     fn gv_saved_main_form() -> bool = es_direct::gv_saved_main_form;
     fn gv_hidden_mode() -> i32 = es_direct::gv_hidden_mode;
-    fn gv_has_header() -> bool = es_direct::gv_has_header;
-    fn gv_header_players() -> u32 = scr_rec::gv_header_players;
+    fn gv_header_players() -> u32 = fs_direct::lobby_header_players;
     fn gv_comms() -> bool = es_direct::gv_comms;
     fn gv_is_server() -> bool = es_direct::gv_is_server;
     fn gv_is_client() -> bool = es_direct::gv_is_client;
@@ -1385,8 +1406,7 @@ shims! {
     fn gt_map_type(options: usize, out: EeScreensShimOut) = es_direct::gt_map_type;
     // EEUICCommandUnits.cpp's (command_units_calls.rs)
     // EEScreens.cpp's lobby (lobby_calls.rs)
-    fn lobby_header() -> usize = es_direct::lobby_header;
-    fn lobby_header_options(header: usize) -> usize = ui15a_direct::lobby_header_options;
+    fn lobby_header_options() -> Option<usize> = fs_direct::lobby_header_options;
     fn lobby_copy() -> usize = es_direct::lobby_copy;
     @sim_world: &ee_sim::World; fn game_options_ptr() -> usize = es_direct::game_options_ptr;
     fn options_player(options: usize, index: u32) -> usize = es_direct::options_player;
@@ -1438,10 +1458,8 @@ shims! {
     @sim_world: &ee_sim::World; fn send_full_options() = es_direct::send_full_options;
     @sim_world: &ee_sim::World; fn world_lobby_single() = scr_rec::world_lobby_single;
     @sim_world: &ee_sim::World; fn lobby_player_set_name(slot: u32, name: EeScreensShimText) = es_direct::lobby_player_set_name;
-    fn ll_open_lobby(file: EeScreensShimText, directory: EeScreensShimText) -> ee_base::fs::Result<()> = ui15a_direct::ll_open_lobby;
-    fn lobby_file() -> FileHandle = es_direct::lobby_file;
-    fn ll_open_check(file: EeScreensShimText, directory: EeScreensShimText) -> ee_base::fs::Result<FileHandle> = ui15a_direct::ll_open_check;
-    @sim_world: &ee_sim::World; fn ll_problems(header: usize, load_type: Option<u32>, lines: &mut Vec<Vec<u8>>) = ui15a_direct::ll_problems;
+    fn ll_open(file: EeScreensShimText, directory: EeScreensShimText) -> ee_base::fs::Result<FileHandle> = ui15a_direct::ll_open;
+    @sim_world: &ee_sim::World; fn ll_problems(header: &SaveHeader, load_type: Option<u32>, lines: &mut Vec<Vec<u8>>) = ui15a_direct::ll_problems;
     fn lobby_missing_set(lines: &[Vec<u8>]) = str_direct::lobby_missing_set;
     fn le_map_display(options: usize, out: EeScreensShimOut) = es_direct::le_map_display;
     // EEScreens.cpp's dispatcher chain (screens_calls.rs)

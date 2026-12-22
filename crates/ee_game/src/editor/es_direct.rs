@@ -529,28 +529,6 @@ pub fn settings_set_last_quick_save(name: EeScreensShimText) {
 
 // ---- the scratch slots of plain values (pointers and numbers: their zeros are their value)
 
-pub fn lobby_file_clear() {
-    slots::LOBBY_FILE.set(FileHandle::NULL)
-}
-
-pub fn lobby_file() -> FileHandle {
-    slots::LOBBY_FILE.get()
-}
-
-pub fn lobby_header() -> usize {
-    slots::LOBBY_HEADER.get()
-}
-
-/// `EEScratch<EEPSaveGameHeader*>(kScratchLobbyHeader) != NULL`.
-pub fn gv_has_header() -> bool {
-    lobby_header() != 0
-}
-
-/// `EEScratch<EEPSaveGameHeader*>(kScratchLobbyHeader) && EEScratch<FSFileSpec*>(kScratchLobbyFile)`.
-pub fn lobby_has_file() -> bool {
-    lobby_header() != 0 && !lobby_file().is_null()
-}
-
 pub fn lobby_copy() -> usize {
     slots::LOBBY_COPY.get()
 }

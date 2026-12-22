@@ -98,11 +98,8 @@ pub(crate) fn file_op<C: Cpp + ?Sized>(c: &mut C, op: u32, file: FileHandle, b: 
     match op {
         EE_SCREENS_UG_OP_LOAD_HEADER => {
             let header = c.header_new(sim_world);
-            c.header_set_major(header);
-            c.header_set_minor(header);
-            let ok = c.header_load_file(header, file, sim_world) == 0;
-            c.header_delete(header);
-            ok as i64
+            c.header_set_versions(&header);
+            (c.header_load(&header, file, sim_world) == 0) as i64
         }
         EE_SCREENS_UG_OP_FILE_IS_SCENARIO => {
             let length = c.ug_file_name_length(file);
