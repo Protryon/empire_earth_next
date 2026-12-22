@@ -56,7 +56,6 @@ import slot as harness_slot
 ROOM = 'Gate Room'
 BOT_A, BOT_B = 'GateBotA', 'GateBotB'
 GAME_PLAYERS = ('GateHost', 'GateJoiner')   # the game instances' accounts (--with-game)
-SHARED_SAVE = 'GateShare'                    # --share-file saved: the multiplayer saved game's name
 # the steps each bot must report ok, by stage
 BOT_STAGES = (
     ('signup', dict(a=('info', 'signup'), b=('info', 'signup'))),
@@ -229,7 +228,7 @@ def run_game(a, server, out, stages, summary):
         if a.share_file == 'saved':
             # the stage's saved games: the list's rows are these files, sorted as the game sorts them
             saves = pathlib.Path(fixture_game.STAGE) / 'Data' / 'Saved Games'
-            shared = saves / (SHARED_SAVE + '.ees')
+            shared = saves / (lan_game.SHARED_SAVE + '.ees')
             shared.unlink(missing_ok=True)
             # the joiner on its own install: every player writes the multiplayer save, and it must fetch the share
             joiner_stage = fixture_game.second_stage('joiner')
@@ -320,40 +319,9 @@ def run_game(a, server, out, stages, summary):
                     raise RuntimeError(f'[{g.label}] the communications are not a multiplayer session')
             return final
 
-        def save_game(g, name):
-            # the pause menu's Save Game: the name typed, Save; the save lands in the stage's Saved Games
-            fixture_driver.dismiss(g, g.state())
-            fixture_game.press(g, None, fixture_game.GAME, 'hud_options', (fixture_game.PAUSE,), 'the pause menu')
-            fixture_game.press(g, None, fixture_game.PAUSE, 'save_game', (fixture_game.SAVE_GAME,), 'Save Game')
-            g.itype('save_name', name, 'the save\'s name')
-            g.iclick('save', 'Save')
-            # back in the game once written; a message the game shows meanwhile is answered with its OK
-            end, size = time.monotonic() + 60, -1
-            while True:
-                g.check_alive()
-                st = g.state()
-                raw = g.raw()
-                if 'ok' in lan_game.iced_keys(raw):
-                    text = [line[len('modal_dialog text '):] for line in raw.splitlines()
-                            if line.startswith('modal_dialog text ')]
-                    g.iclick('ok', f'the save\'s message {text}')
-                elif st['form'] in (fixture_game.GAME, fixture_game.PAUSE) and shared.is_file():
-                    if shared.stat().st_size == size and size > 0:
-                        break
-                    size = shared.stat().st_size
-                if time.monotonic() > end:
-                    raise RuntimeError(f'no {shared} after the save (form {st["form"]})')
-                time.sleep(1)
-            fixture_driver.dismiss(g, g.state())
-            return size
-
         def share_saved_game():
-            # Game Type: Random Map -> Saved Game lists the stage's saved games; the row of ours, Load
-            rows = sorted((p.name for p in shared.parent.iterdir() if p.suffix.lower() == '.ees'), key=str.lower)
-            host.iclick('ws_game_mode', 'Game Type: Saved Game')
-            host.iclick(f'lobby_file_row_{rows.index(shared.name)}', f'the saved game {shared.stem}')
             # the joiner cannot ready before it holds the file: its Ready shows disabled until then
-            host.iclick('lobby_file_load', 'Load')
+            rows = lan_game.choose_saved_game(host, shared)
             got = {}
             for g in ends:
                 got[g.label] = wait_net(g, lambda s: s['file'] == 1, 'the shared file held', 120)
@@ -380,7 +348,7 @@ def run_game(a, server, out, stages, summary):
 
         if shared is not None:
             stage = 'game-save'
-            summary['saved'] = size = save_game(host, SHARED_SAVE)
+            summary['saved'] = size = lan_game.save_game(host, shared)
             stages.record(stage, True, f'{shared.name} ({size} bytes)')
 
         if not a.no_return:

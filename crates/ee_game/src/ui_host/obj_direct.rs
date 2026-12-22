@@ -200,15 +200,6 @@ mod round13 {
 
     use crate::ui_host::scratch::geometry;
 
-    pub(crate) fn uh_point_x() -> f32 {
-        geometry::UNIT_POINT.get().x
-    }
-    pub(crate) fn uh_point_y() -> f32 {
-        geometry::UNIT_POINT.get().y
-    }
-    pub(crate) fn uh_point_reset() {
-        geometry::UNIT_POINT.set(Default::default());
-    }
     pub(crate) fn sh_line_start_x() -> f32 {
         geometry::SCREEN_LINE.get().start.x
     }

@@ -240,10 +240,14 @@ fn soldier_lost(
     }
     let name = u.class_in(world).map_or(Vec::new(), |k| class_name(session, k.unit_type() as i32));
     let kname = if kc >= 0 { String::from_utf8_lossy(&class_name(session, kc)).into_owned() } else { "-".to_string() };
+    // A crowded tile can contain several identical soldiers dying on the
+    // same tick. Match the combat hit by both IDs before crediting a raid.
+    let last = killer.as_ref().map_or(0, |a| a.id());
     format!(
         "unit={} x={x} y={y} d={from_town} goal={goal} killer={kp}:{kname}:{kind} kd={kd} kgoal={kgoal}:{ktarget} \
-             sub=-1:-1:-1:-1:-1 grp=-1:-1",
-        String::from_utf8_lossy(&name)
+             sub=-1:-1:-1:-1:-1 grp=-1:-1 id={} last={last}",
+        String::from_utf8_lossy(&name),
+        u.id()
     )
 }
 

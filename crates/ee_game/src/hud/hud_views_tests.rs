@@ -289,41 +289,20 @@ fn hud_reads_over_the_views() {
 
     // the box selection's, the command's and the mouse modes' reads (round 6)
     {
-        use crate::input::command_units::{EE_SCREENS_CU_CATEGORY, EE_SCREENS_CU_GROUP_COUNT};
-        use crate::input::select_units::{EE_SCREENS_SU_DRAW_LINES, EE_SCREENS_SU_HAS_COMPLEX, EE_SCREENS_SU_OWN_LIVE};
-        assert_eq!(
-            ee_sim::world::game_hooks::with_world(|sim_world| select_units(EE_SCREENS_SU_OWN_LIVE, c, sim_world)),
-            Some(1)
-        );
-        assert_eq!(
-            ee_sim::world::game_hooks::with_world(|sim_world| select_units(EE_SCREENS_SU_OWN_LIVE, p, sim_world)),
-            Some(0)
-        );
-        assert_eq!(
-            ee_sim::world::game_hooks::with_world(|sim_world| select_units(EE_SCREENS_SU_HAS_COMPLEX, c, sim_world)),
-            Some(1)
-        );
-        assert_eq!(
-            ee_sim::world::game_hooks::with_world(|sim_world| select_units(EE_SCREENS_SU_HAS_COMPLEX, p, sim_world)),
-            Some(0)
-        );
-        assert_eq!(
-            ee_sim::world::game_hooks::with_world(|sim_world| select_units(EE_SCREENS_SU_DRAW_LINES, c, sim_world)),
-            None
-        );
-        assert!(ee_sim::world::game_hooks::with_world(selection_takes_facing));
-        assert_eq!(
-            ee_sim::world::game_hooks::with_world(|sim_world| command_units(EE_SCREENS_CU_GROUP_COUNT, 0, sim_world)),
-            Some(2)
-        );
-        assert_eq!(
-            ee_sim::world::game_hooks::with_world(|sim_world| command_units(EE_SCREENS_CU_CATEGORY, 0, sim_world)),
-            Some(CATEGORY_LAND_CITIZEN as i64)
-        );
-        assert_eq!(
-            ee_sim::world::game_hooks::with_world(|sim_world| command_units(EE_SCREENS_CU_CATEGORY, 1, sim_world)),
-            Some(CATEGORY_GATE as i64)
-        );
+        ee_sim::world::game_hooks::with_world(|world| {
+            assert!(own_live(c as usize, world));
+            assert!(!own_live(p as usize, world));
+            let scope = &WorldScope::borrowed(world, None);
+            let has_complex = |handle| unit(scope, handle).is_some_and(|u| u.complex_unit_handle() != 0);
+            assert!(has_complex(c));
+            assert!(!has_complex(p));
+            assert!(selection_takes_facing(world));
+            let selected = super::group(scope).unwrap();
+            assert_eq!(selected.len(), 2);
+            let category = |i| category(&unit(scope, selected.unit_handle(i) as i64).unwrap());
+            assert_eq!(category(0) as i64, CATEGORY_LAND_CITIZEN as i64);
+            assert_eq!(category(1) as i64, CATEGORY_GATE as i64);
+        });
         form.o.mFirst = Some(citizen_id);
         ee_sim::world::game_hooks::with_world(|world| {
             form.o.mPicked = None;
@@ -397,14 +376,15 @@ fn hud_reads_over_the_views() {
             assert!(!world.player(2).is_some_and(|p| airport_selected(p, w)));
             assert!(!world.player(17).is_some_and(|p| airport_selected(p, w)));
         });
-        use crate::ui_host::game_view::{EeScreensGameView, EE_SCREENS_VIEW_CURRENT, EE_SCREENS_VIEW_PLAYER};
-        for (slot, present, airport) in [(EE_SCREENS_VIEW_CURRENT, true, true), (2, true, false), (17, false, false)] {
-            let mut snapshot = EeScreensGameView::default();
-            ee_sim::world::game_hooks::with_world(|sim_world| {
-                screen.fill_game_view(EE_SCREENS_VIEW_PLAYER, slot, &mut snapshot, sim_world)
-            });
-            assert_eq!((snapshot.present, snapshot.airport_selected), (present, airport));
-        }
+        ee_sim::world::game_hooks::with_world(|w| {
+            assert_eq!(of_current_player(w, |player| (player.id(), airport_selected(player, w))), Some((1, true)));
+            assert_eq!((world_state(w).current_player, world_state(w).has_player), (1, true));
+            let mut replaced = world.fields;
+            replaced.mCurrentPlayer = 17;
+            let _replacement = with_test_world(&world.rts, &replaced);
+            assert_eq!(of_current_player(w, |player| player.id()), None);
+            assert_eq!((world_state(w).current_player, world_state(w).has_player), (17, false));
+        });
     }
 
     // the diplomacy form's player: the enemy's enemies, resources from food on, the tribute fee
@@ -479,21 +459,16 @@ fn hud_reads_over_the_views() {
     assert_eq!(keep, vec![Some(citizen_id), None]);
     assert_eq!(units.len(), 2);
     let u = units[0];
-    let want = EE_SCREENS_HK_F_COMPLEX
-        | EE_SCREENS_HK_F_ALIVE
-        | EE_SCREENS_HK_F_ON_TILE
-        | EE_SCREENS_HK_F_SELECTED
-        | EE_SCREENS_HK_F_C_COMMANDABLE
-        | EE_SCREENS_HK_F_C_CONTAINER
-        | EE_SCREENS_HK_F_C_GOAL;
-    assert_eq!((u.unit_id, u.complex_id, u.flags, u.unit_type, u.category), (77, 77, want, 7, 6));
-    assert_eq!((u.max_velocity, u.c_goal_kind, u.c_max_hit_points, u.command), (2.5f32.to_bits(), 7, 40, 5));
-    assert_eq!(u.distance, (9.0f32 + 16.0).to_bits());
+    assert_eq!((u.unit_id, u.complex_id, u.unit_type, u.category), (77, 77, 7, 6));
+    assert!(u.has_complex && u.alive && u.on_tile && u.selected && u.c_commandable && u.c_contained);
+    assert!(!u.c_on_tile && !u.c_disabled && !u.c_has_previous_part);
+    assert_eq!((u.max_velocity, u.c_goal_kind, u.c_max_hit_points, u.command), (2.5, Some(7), 40, 5));
+    assert_eq!(u.distance, 9.0 + 16.0);
     assert_eq!(units[1], EeScreensHotKeyUnit { unit_id: 88, ..Default::default() });
     assert_eq!(
         ee_sim::world::game_hooks::with_world(|sim_world| hot_key_units(false, [0.0; 2], &mut keep, sim_world))[0]
             .distance,
-        0
+        0.0
     );
 
     // A stale next link ends the walk. The removed record must

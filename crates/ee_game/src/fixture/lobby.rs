@@ -11,9 +11,11 @@ struct Pending {
     snapshot: String, // the last snapshot the lobby thread wrote
     command: String,  // a pending "<op> <a> <b>" for the lobby thread (empty: none)
     seq: u64,
+    services: String, // the Internet's and the LAN lobby's lines, as the last pump left them
 }
 
-static STATE: Mutex<Pending> = Mutex::new(Pending { snapshot: String::new(), command: String::new(), seq: 0 });
+static STATE: Mutex<Pending> =
+    Mutex::new(Pending { snapshot: String::new(), command: String::new(), seq: 0, services: String::new() });
 static REQUESTED: AtomicBool = AtomicBool::new(false);
 
 /// The fixture's view of a GUI text: at most 60 characters, a space, a control character, a non-ASCII one or '|'
@@ -62,6 +64,23 @@ pub fn pump() {
     }
     let text = model_snapshot();
     STATE.lock().unwrap_or_else(|e| e.into_inner()).snapshot = text;
+}
+
+/// Run on the UI thread at the end of each pump: the lobby services' lines for the fixture's thread, which has no way
+/// to the services themselves. They are written while the lobby is hidden for its launched game too.
+#[cfg(not(test))]
+pub fn publish_services() {
+    if !super::poll::is_on() {
+        return;
+    }
+    let lines = crate::iced_ui::lobbynet_line() + &crate::iced_ui::lannet_line();
+    STATE.lock().unwrap_or_else(|e| e.into_inner()).services = lines;
+}
+
+/// The lobby services' lines of the last pump.
+#[cfg(not(test))]
+pub(super) fn services() -> String {
+    STATE.lock().unwrap_or_else(|e| e.into_inner()).services.clone()
 }
 
 fn append_dialog_text(text: &mut String, title: &str, details: &str) {

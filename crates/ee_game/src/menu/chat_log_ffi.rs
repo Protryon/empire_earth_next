@@ -1,34 +1,31 @@
 //! Chat lines shared by the posting thread, the HUD and the saved-game log.
 #![cfg_attr(test, allow(dead_code))]
 
+use crate::sim_world::WorldCell;
+use crate::ui_runtime::ui_objects::EeScreensUserInterfaceFields;
 use crate::ui_runtime::ui_posts::ChatMessage;
-use std::sync::Mutex;
 
 #[cfg(not(test))]
 use crate::editor::es_direct;
-use crate::menu::chat_log::{ChatLog, ChatLogEntry};
-
-static CHAT_LOG: Mutex<ChatLog> = Mutex::new(ChatLog::new());
+#[cfg(test)]
+use crate::menu::chat_log::ChatLog;
+use crate::menu::chat_log::ChatLogEntry;
 
 /// `EEUIECLEFormManager::Clear`.
-pub fn ee_screens_chat_log_clear() {
-    CHAT_LOG.lock().unwrap().entries.clear();
+pub(crate) fn clear(owner: &WorldCell) {
+    owner.ui.chat_log.lock().unwrap().entries.clear();
 }
 
 /// `EEUIECLEFormManager::GetEntryCount`.
-pub fn ee_screens_chat_log_count() -> u32 {
-    CHAT_LOG.lock().unwrap().entries.len() as u32
+pub(crate) fn count(owner: &WorldCell) -> u32 {
+    owner.ui.chat_log.lock().unwrap().entries.len() as u32
 }
 
-/// Entry `index`'s sender (`which` 0) or text (1); empty past the last.
-pub(crate) fn text(index: u32, which: u32) -> Vec<u8> {
-    let log = CHAT_LOG.lock().unwrap();
-    let Some(e) = log.entries.get(index as usize) else { return Vec::new() };
-    if which == 0 {
-        e.name.clone()
-    } else {
-        e.text.clone()
-    }
+/// The kept lines, oldest first.
+pub(crate) fn lines(owner: &WorldCell) -> Vec<crate::menu::chat::ChatEntry> {
+    let log = owner.ui.chat_log.lock().unwrap();
+    let line = |e: &ChatLogEntry| crate::menu::chat::ChatEntry { sender: e.name.clone(), text: e.text.clone() };
+    log.entries.iter().map(line).collect()
 }
 
 #[cfg(not(test))]
@@ -57,12 +54,12 @@ impl crate::menu::chat_log::ChatLogFile for HostFile {
 }
 
 #[cfg(not(test))]
-pub(crate) fn chat_log_io(file: crate::gamecpp::persistent::Pf, save: bool) -> i32 {
+pub(crate) fn chat_log_io(owner: &WorldCell, file: crate::gamecpp::persistent::Pf, save: bool) -> i32 {
     let mut file = HostFile(file.0);
     if save {
-        crate::menu::chat_log::save(&CHAT_LOG, &mut file)
+        crate::menu::chat_log::save(&owner.ui.chat_log, &mut file)
     } else {
-        crate::menu::chat_log::load(&CHAT_LOG, &mut file)
+        crate::menu::chat_log::load(&owner.ui.chat_log, &mut file)
     }
 }
 
@@ -82,8 +79,8 @@ pub(crate) fn post(colour: [f32; 3], name: &[u8], text: &[u8], duration: ChatDur
     }
 }
 
-pub(crate) fn add(line: ChatLogEntry) {
-    CHAT_LOG.lock().unwrap().add(line);
+pub(crate) fn add(owner: &WorldCell, line: ChatLogEntry) {
+    owner.ui.chat_log.lock().unwrap().add(line);
 }
 
 fn dialog_line(text: Vec<u8>) -> ChatLogEntry {
@@ -91,20 +88,16 @@ fn dialog_line(text: Vec<u8>) -> ChatLogEntry {
 }
 
 /// Dialogs are already on the UI thread. They never enter the network chat queue.
-pub(crate) fn log_dialog(dialog: usize) {
-    let text = crate::ui_runtime::ui_objects::ui()
-        .and_then(|ui| ui.dialog(dialog))
-        .map_or_else(Vec::new, |m| m.mText.bytes_vec());
-    add(dialog_line(text));
+pub(crate) fn log_dialog(ui: &EeScreensUserInterfaceFields, dialog: usize) {
+    let text = ui.dialog(dialog).map_or_else(Vec::new, |m| m.mText.bytes_vec());
+    add(ui.owner, dialog_line(text));
 }
 
 #[cfg(test)]
 mod entry_tests {
     use super::*;
-    use crate::ui_runtime::ui_thread::{
-        handle_message, UiHost, EE_SCREENS_UI_OP_HAS_MANAGER, EE_SCREENS_UI_OP_LOCK, EE_SCREENS_UI_OP_MAIN_FORM,
-        EE_SCREENS_UI_OP_UNLOCK,
-    };
+    use crate::ui_runtime::ui_thread::handle_message;
+    use crate::ui_runtime::ui_thread::tests::{Op, RecordHost};
 
     #[derive(Default)]
     struct Dispatch {
@@ -115,32 +108,32 @@ mod entry_tests {
         log: ChatLog,
     }
 
-    impl UiHost for Dispatch {
-        fn op(&mut self, op: u32, _: i64, _: i64, _: i64, _sim_world: &mut ee_sim::World) -> i64 {
+    impl RecordHost for Dispatch {
+        fn record(&mut self, op: Op, _: [i64; 3]) -> i64 {
             match op {
-                EE_SCREENS_UI_OP_HAS_MANAGER | EE_SCREENS_UI_OP_MAIN_FORM => return self.hud as i64,
-                EE_SCREENS_UI_OP_LOCK => {
+                Op::HasManager | Op::MainForm => return self.hud as i64,
+                Op::Lock => {
                     assert!(!self.locked);
                     self.locked = true;
                 }
-                EE_SCREENS_UI_OP_UNLOCK => {
+                Op::Unlock => {
                     assert!(self.locked);
                     self.locked = false;
                 }
-                _ => panic!("unexpected op {op}"),
+                _ => panic!("unexpected op {op:?}"),
             }
             0
         }
-        fn take_chat(&mut self, key: usize) -> Option<ChatLogEntry> {
+        fn chat(&mut self, key: usize) -> Option<ChatLogEntry> {
             assert_eq!(key, 3);
             assert!(!self.locked);
             self.entry.take()
         }
-        fn show_chat(&mut self, line: &ChatLogEntry, _sim_world: &mut ee_sim::World) {
+        fn shown(&mut self, line: &ChatLogEntry) {
             assert!(self.locked);
             self.shown.push(line.clone());
         }
-        fn log_chat(&mut self, line: ChatLogEntry) {
+        fn logged(&mut self, line: ChatLogEntry) {
             assert!(!self.locked);
             self.log.add(line)
         }

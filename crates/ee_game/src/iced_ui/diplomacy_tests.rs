@@ -1,5 +1,6 @@
 //! Unit tests (Levels 1–3) for the iced Diplomacy & Tribute dialog (form 27, `diplomacy_screen`).
 
+use super::super::nav::Trigger;
 use super::*;
 use crate::menu::diplomacy::{is_diplomacy_event, EeScreensDiplomacyPlayer};
 use iced_core::{Settings, Theme};
@@ -27,28 +28,48 @@ impl DiplomacyHost for FakeDiplomacyHost {
     fn shift_down(&mut self) -> bool {
         false
     }
-    fn call(&mut self, op: u32, a: u32, _b: u32, _c: u32, _d: u32, _sim_world: &mut ee_sim::World) -> u32 {
-        match op {
-            EE_SCREENS_GAME_DS_CURRENT => self.current,
-            EE_SCREENS_GAME_DS_PLAYERS => self.players.len() as u32,
-            EE_SCREENS_GAME_DS_TEAMS_LOCKED => self.teams_locked as u32,
-            EE_SCREENS_OP_CHECKBOX => self.checkboxes.get(&a).copied().unwrap_or(false) as u32,
-            _ => 0,
-        }
+    fn player_count(&mut self, _: &ee_sim::World) -> u32 {
+        self.players.len() as u32
     }
-
+    fn current_player(&mut self, _: &ee_sim::World) -> u32 {
+        self.current
+    }
+    fn has_player(&mut self, _: &ee_sim::World) -> bool {
+        false
+    }
+    fn teams_locked(&mut self, _: &ee_sim::World) -> bool {
+        self.teams_locked
+    }
+    fn is_multiplayer(&mut self, _: &ee_sim::World) -> bool {
+        false
+    }
+    fn is_server(&mut self, _: &ee_sim::World) -> bool {
+        false
+    }
+    fn event_control(&mut self) -> u32 {
+        0
+    }
+    fn hide(&mut self, _: u32) {}
+    fn checked(&mut self, control: u32) -> bool {
+        self.checkboxes.get(&control).copied().unwrap_or(false)
+    }
+    fn set_checked(&mut self, _: u32, _: bool) {}
+    fn set_toggle_event(&mut self, _: u32, _: u32) {}
+    fn set_click_event(&mut self, _: u32, _: u32) {}
+    fn set_right_click_event(&mut self, _: u32, _: u32) {}
+    fn change_resource(&mut self, _: u32, _: u32, _: u32, _: bool) {}
+    fn send_stance(&mut self, _: u32, _: bool) {}
+    fn send_custom_chat(&mut self, _: u32, _: bool) {}
+    fn close_screen(&mut self) {}
     fn player(&mut self, index: u32, _sim_world: &ee_sim::World) -> Option<EeScreensDiplomacyPlayer> {
         self.players.get(index as usize).copied().flatten()
     }
 
-    fn text(&mut self, which: u32, arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
-        match which {
-            EE_SCREENS_TEXT_DS_NAME => self.names.get(arg as usize).map_or(Vec::new(), |s| s.as_bytes().to_vec()),
-            EE_SCREENS_TEXT_DS_CIVILIZATION => {
-                self.civs.get(arg as usize).map_or(Vec::new(), |s| s.as_bytes().to_vec())
-            }
-            _ => Vec::new(),
-        }
+    fn player_name(&mut self, index: u32, _: &mut ee_sim::World) -> Vec<u8> {
+        self.names.get(index as usize).map_or(Vec::new(), |s| s.as_bytes().to_vec())
+    }
+    fn civilization_name(&mut self, index: u32, _: &mut ee_sim::World) -> Vec<u8> {
+        self.civs.get(index as usize).map_or(Vec::new(), |s| s.as_bytes().to_vec())
     }
 
     fn set_label(&mut self, _control: u32, _text: &[u8]) {}
@@ -392,37 +413,67 @@ struct ModelDiplomacyHost {
     players: Vec<Option<EeScreensDiplomacyPlayer>>,
     model: crate::iced_ui::nav::Model,
     fired: Vec<u32>,
-    resources_posted: Vec<(u32, u32, u32, u32)>,
+    resources_posted: Vec<(u32, u32, u32, bool)>,
 }
 
 impl DiplomacyHost for ModelDiplomacyHost {
     fn shift_down(&mut self) -> bool {
         false
     }
-    fn call(&mut self, op: u32, a: u32, b: u32, c: u32, d: u32, _sim_world: &mut ee_sim::World) -> u32 {
-        use crate::iced_ui::nav::Trigger;
-        use crate::menu::diplomacy::*;
-        use crate::menu::settings_form::*;
-        let m = &mut self.model;
-        match op {
-            EE_SCREENS_GAME_DS_CURRENT | crate::hud::main_game::EE_SCREENS_GAME_MG_HAS_PLAYER => return 1,
-            EE_SCREENS_GAME_DS_PLAYERS => return self.players.len() as u32,
-            EE_SCREENS_OP_SET_CHECKBOX => self.fired.extend(m.set_checked(a, b != 0)),
-            EE_SCREENS_OP_CHECKBOX => return m.checked(a) as u32,
-            crate::menu::menus::EE_SCREENS_OP_ENTITY_INDEX => return m.entity(),
-            EE_SCREENS_OP_TRIGGER_HERE => m.set_trigger(a, Trigger::of(b).expect("a trigger"), c),
-            EE_SCREENS_GAME_DS_RESOURCES => self.resources_posted.push((a, b, c, d)),
-            _ => {}
-        }
-        0
+    fn player_count(&mut self, _: &ee_sim::World) -> u32 {
+        self.players.len() as u32
     }
+    fn current_player(&mut self, _: &ee_sim::World) -> u32 {
+        1
+    }
+    fn has_player(&mut self, _: &ee_sim::World) -> bool {
+        true
+    }
+    fn teams_locked(&mut self, _: &ee_sim::World) -> bool {
+        false
+    }
+    fn is_multiplayer(&mut self, _: &ee_sim::World) -> bool {
+        false
+    }
+    fn is_server(&mut self, _: &ee_sim::World) -> bool {
+        false
+    }
+    fn event_control(&mut self) -> u32 {
+        self.model.entity()
+    }
+    fn hide(&mut self, _: u32) {}
+    fn checked(&mut self, control: u32) -> bool {
+        self.model.checked(control)
+    }
+    fn set_checked(&mut self, control: u32, checked: bool) {
+        self.fired.extend(self.model.set_checked(control, checked));
+    }
+    fn set_toggle_event(&mut self, control: u32, event: u32) {
+        self.model.set_trigger(control, Trigger::Checked, event);
+        self.model.set_trigger(control, Trigger::Unchecked, event);
+    }
+    fn set_click_event(&mut self, control: u32, event: u32) {
+        self.model.set_trigger(control, Trigger::ButtonUp, event);
+    }
+    fn set_right_click_event(&mut self, control: u32, event: u32) {
+        self.model.set_trigger(control, Trigger::RightButtonUp, event);
+    }
+    fn change_resource(&mut self, player: u32, resource: u32, amount: u32, add: bool) {
+        self.resources_posted.push((player, resource, amount, add));
+    }
+    fn send_stance(&mut self, _: u32, _: bool) {}
+    fn send_custom_chat(&mut self, _: u32, _: bool) {}
+    fn close_screen(&mut self) {}
 
     fn player(&mut self, index: u32, _sim_world: &ee_sim::World) -> Option<EeScreensDiplomacyPlayer> {
         self.players.get(index as usize).copied().flatten()
     }
 
-    fn text(&mut self, _which: u32, arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
-        format!("P{arg}").into_bytes()
+    fn player_name(&mut self, index: u32, _: &mut ee_sim::World) -> Vec<u8> {
+        format!("P{index}").into_bytes()
+    }
+    fn civilization_name(&mut self, index: u32, _: &mut ee_sim::World) -> Vec<u8> {
+        format!("P{index}").into_bytes()
     }
 
     fn set_label(&mut self, control: u32, text: &[u8]) {
@@ -475,7 +526,7 @@ fn the_pending_tributes_are_the_models_numbers() {
     assert_eq!(host.model.tribute(25), 0);
     assert_eq!(Snapshot::read(&mut host, sim_world).rows[0].tributes, [0; 5]);
     // the allied box set by a click fires the event its open hung on the check
-    host.call(crate::menu::settings_form::EE_SCREENS_OP_SET_CHECKBOX, 24, 1, 0, 0, sim_world);
+    host.set_checked(24, true);
     assert!(host.model.checked(24));
     assert_eq!(host.fired, vec![EE_SCREENS_DS_ALLIED]);
 }
