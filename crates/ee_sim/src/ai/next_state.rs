@@ -606,6 +606,16 @@ impl NextState {
             towers: spots(&self.towers),
             threats: spots(&self.threats),
             threats_time: self.threats_time as i32,
+            home: self.home.clone(),
+            buildings: self
+                .seen
+                .iter()
+                .filter(|s| s.kind == SEEN_BUILDING)
+                .map(|s| EeAiNextSpot { player: s.player, x: s.x, y: s.y, time: 0, unit: s.unit })
+                .collect(),
+            forests_town: [self.forests_x, self.forests_y],
+            forests_time: self.forests_time,
+            forests: self.forests.clone(),
             ..NextSave::default()
         };
         for i in 0..RESOURCES {
@@ -678,6 +688,15 @@ impl NextState {
         self.towers = spots(&v.towers);
         self.threats = spots(&v.threats);
         self.threats_time = v.threats_time as i32;
+        self.home = v.home;
+        self.seen = v
+            .buildings
+            .iter()
+            .map(|s| Seen { unit: s.unit, player: s.player, x: s.x, y: s.y, kind: SEEN_BUILDING, ..Default::default() })
+            .collect();
+        [self.forests_x, self.forests_y] = v.forests_town;
+        self.forests_time = v.forests_time;
+        self.forests = v.forests;
         self.restore = !v.memory.is_empty();
         self.restore_bytes = v.memory;
     }
@@ -955,12 +974,19 @@ mod tests {
         s.event_add(1, 3, 4);
         s.spots.push(Spot { player: 2, x: 1, y: 2, time: 3, unit: 0 });
         s.threats.push(Spot { player: 2, x: 5, y: 6, time: 7, unit: 8 });
+        s.home = vec![31, 32];
+        s.seen.push(Seen { unit: 6, kind: SEEN_SOLDIER, ..Default::default() });
+        s.seen.push(Seen { unit: 7, player: 3, x: 20, y: 20, kind: SEEN_BUILDING, ..Default::default() });
+        (s.forests, s.forests_x, s.forests_y, s.forests_time) = (vec![2, 1], 30, 40, 5000);
         s.script = b"boom".to_vec();
         s.started = true;
         let b = crate::ai::next_save::encode(&s.to_save(b"mem"));
         let mut t = NextState::default();
         t.from_save(crate::ai::next_save::decode(&b, 200).unwrap());
         assert_eq!(crate::ai::next_save::encode(&t.to_save(&t.restore_bytes.clone())), b);
+        // what the bindings answer until the next scan
+        assert!(t.is_home(32) && t.tower_at(21, 21, 0, &mut |_| (3, Some(1))) == 7);
+        assert_eq!((&t.forests, t.forests_x, t.forests_y, t.forests_time), (&vec![2, 1], 30, 40, 5000));
         assert!(t.restore && t.restore_bytes == b"mem" && t.events == s.events && t.army_x[0] == -1);
         assert_eq!(fnv32(b""), 2166136261);
     }
