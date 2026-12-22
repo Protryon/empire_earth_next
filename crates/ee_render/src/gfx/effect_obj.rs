@@ -185,6 +185,9 @@ struct EffectMedia {
     effect_graphic: EffectGraphic,
 }
 
+/// Loads a graphic object's media: 0, or an error's number.
+pub type MediaLoad = fn(GraphicObjectHandle) -> i32;
+
 /// Loads (`true`) or releases the media of a graphic effect's object.
 pub type EffectGraphic =
     fn(&ee_sim::geom::graphic_store::GraphicLibrary, std::sync::Arc<ee_sim::geom::graphic_store::GraphicRow>, bool);
@@ -303,7 +306,7 @@ pub enum Silhouette {
 pub struct EeGfxEffectWorld {
     pub effect_graphic: EffectGraphic,
     /// an `EEGraphicObject`'s `LoadMedia` (its result) / `UnloadMedia`
-    pub media_load: fn(object: GraphicObjectHandle) -> i32,
+    pub media_load: MediaLoad,
     pub media_unload: fn(object: GraphicObjectHandle),
     /// a sound node stopped (`gSoundManager->Stop(node, false)`) and dereferenced
     pub sound_release: fn(node: SoundNode),
@@ -1111,7 +1114,7 @@ impl EffectRef<'_> {
 /// kept when its media loads.
 struct LoadParts<'a> {
     /// the media's choice, the world it draws from and the load ([`EeGfxEffectWorld::media_load`])
-    media: Option<(EffectMediaSetup<'a>, &'a mut ee_sim::World, fn(GraphicObjectHandle) -> i32)>,
+    media: Option<(EffectMediaSetup<'a>, &'a mut ee_sim::World, MediaLoad)>,
     parts: &'a mut Vec<Part>,
 }
 

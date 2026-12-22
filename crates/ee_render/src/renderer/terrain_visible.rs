@@ -300,9 +300,7 @@ impl Mesh<'_> {
     /// `GETextureSet::GetTexture(x, y)` of a registered set (none when the set is not registered, where the C++ read
     /// past its vector, or its slot is empty: no textures, no width, height or coverage).
     fn set_texture(&self, id: u32, x: i32, y: i32) -> Option<AnimatedTextureId> {
-        let Some(set) = self.sets.get(id as usize) else {
-            return None;
-        };
+        let set = self.sets.get(id as usize)?;
         if set.textures.is_empty() || set.width == 0 || set.height == 0 || set.coverage == 0 {
             return None;
         }

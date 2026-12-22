@@ -112,13 +112,9 @@ impl Model {
                     let copy = [vertices[w][0], vertices[w][1], vertices[w][2]];
                     vertices[i][0..3].copy_from_slice(&copy);
                 } else {
-                    for k in 0..3 {
-                        vertices[i][k] = g.f();
-                    }
+                    vertices[i][0..3].fill_with(|| g.f());
                 }
-                for k in 3..6 {
-                    vertices[i][k] = g.f();
-                }
+                vertices[i][3..6].fill_with(|| g.f());
             }
             model.frames.push(vertices);
             let mut tags = Vec::new();
