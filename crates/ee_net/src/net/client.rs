@@ -97,6 +97,15 @@ pub struct DetectedGame {
     pub address: Vec<u8>,
 }
 
+/// How far a client's connect to its server is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConnectionState {
+    /// The server did not answer, however often it was asked.
+    Failed,
+    Connecting,
+    Connected,
+}
+
 /// The client's calls out besides the queues' (`QHost`): the engine, the protocol and its connections, the messages,
 /// the received file and the C++ class's virtual members.
 pub trait ClientHost: QHost + Send + Sync + 'static {
@@ -151,7 +160,7 @@ pub trait ClientHost: QHost + Send + Sync + 'static {
     /// `SetForSpecificSlot` (false) or `SetOriginatingSlot` (true)
     fn msg_set_slot(&self, m: Msg, originating: bool, slot: u8);
     /// `GetSendToAllAndWaitMessageID(out)`
-    fn msg_s2aw_id(&self, m: Msg, out: &mut u32) -> bool;
+    fn msg_s2aw_id(&self, m: Msg) -> Option<u32>;
     /// An engine message scalar field, in record order.
     fn msg_get(&self, m: Msg, i: u32) -> usize;
     /// a new engine message of a type (`new NEMRecord(type, values)`): its fixed members in record order
@@ -159,7 +168,8 @@ pub trait ClientHost: QHost + Send + Sync + 'static {
     /// an engine message from received bytes (`new NEMRecord(data)`: the transfer message)
     fn msg_import(&self, data: &[u8]) -> Msg;
     /// `NEMCommunicationsTickResponse::AddPlayerInput(input)`
-    fn msg_add_input(&self, response: Msg, input: Msg) -> i32;
+    /// (false when the response is full)
+    fn msg_add_input(&self, response: Msg, input: Msg) -> bool;
     /// `ExportMessage`: exported bytes of `m` (empty when failed)
     fn msg_export_bytes(&self, m: Msg) -> Vec<u8>;
     /// Optional cleanup hook after sending an exported message (used by golden replay tests).
@@ -181,7 +191,7 @@ pub trait ClientHost: QHost + Send + Sync + 'static {
     fn connect_timeout(&self) -> u32;
     fn client_slot(&self) -> u8;
     fn ignore_connection_timeout(&self) -> bool;
-    fn set_connection_state(&self, state: i32);
+    fn set_connection_state(&self, state: ConnectionState);
     fn handle_message(&self, m: Msg);
     fn handle_user_input(&self, m: Msg);
     fn handle_connection_lost(&self);
@@ -302,8 +312,8 @@ impl<H: ClientHost> QHost for ClientQ<H> {
     fn file_write_u32(&self, f: H::File, value: u32) -> fs::Result<()> {
         self.c().host.file_write_u32(f, value)
     }
-    fn file_read_u32(&self, f: H::File, value: &mut u32) -> fs::Result<()> {
-        self.c().host.file_read_u32(f, value)
+    fn file_read_u32(&self, f: H::File) -> fs::Result<u32> {
+        self.c().host.file_read_u32(f)
     }
     fn file_read(&self, f: H::File, buf: &mut [u8]) -> fs::Result<usize> {
         self.c().host.file_read(f, buf)
@@ -491,7 +501,7 @@ impl<H: ClientHost> Client<H> {
     /// `SendStartConnectMessage`: the main thread told to time the connect request (which this holds).
     pub fn send_start_connect_message(&self, m: Msg) {
         self.host.event_set(self.ev(EV_MAIN_START_CONNECT));
-        self.host.set_connection_state(1);
+        self.host.set_connection_state(ConnectionState::Connecting);
         self.start_connect_message.store(m, SeqCst);
         self.host.msg_reference(m);
     }
@@ -594,14 +604,13 @@ impl<H: ClientHost> Client<H> {
     /// `RecordPlaybackCallback`: a message processed, except a send-to-all-and-wait message of a tick already seen
     /// (given back).
     fn record_playback_callback(&self, m: Msg) {
-        let mut tick = 0u32;
-        if !self.host.msg_s2aw_id(m, &mut tick) {
-            self.process_message(m);
-        } else if tick > self.last_playback_tick.load(SeqCst) {
-            self.last_playback_tick.store(tick, SeqCst);
-            self.process_message(m);
-        } else {
-            self.host.msg_dereference(m);
+        match self.host.msg_s2aw_id(m) {
+            None => self.process_message(m),
+            Some(tick) if tick > self.last_playback_tick.load(SeqCst) => {
+                self.last_playback_tick.store(tick, SeqCst);
+                self.process_message(m);
+            }
+            Some(_) => self.host.msg_dereference(m),
         }
     }
 
@@ -647,7 +656,7 @@ impl<H: ClientHost> Client<H> {
                 }
                 WaitAny::Set(3) => {
                     self.host.event_clear(events[3]);
-                    self.host.set_connection_state(2);
+                    self.host.set_connection_state(ConnectionState::Connected);
                     timeout = WAIT_INFINITE;
                 }
                 WaitAny::TimedOut => {
@@ -664,7 +673,7 @@ impl<H: ClientHost> Client<H> {
                         self.host.msg_dereference(m);
                         timeout = WAIT_INFINITE;
                         self.start_connect_message.store(0, SeqCst);
-                        self.host.set_connection_state(0);
+                        self.host.set_connection_state(ConnectionState::Failed);
                     }
                 }
                 // a failed wait (the original read the error and went on); any other answer is not made
@@ -939,7 +948,7 @@ impl<H: ClientHost> Client<H> {
                     let _g = self.outgoing_lock.lock();
                     if !self.host.is_playback_recording_session() {
                         while let Some(input) = self.with_outgoing(|q| q.front().copied()) {
-                            if self.host.msg_add_input(response, input) != ERROR_OK {
+                            if !self.host.msg_add_input(response, input) {
                                 break;
                             }
                             self.with_outgoing(|q| q.pop_front());

@@ -153,7 +153,7 @@ impl QHost for Replay {
         self.num(format!("7 e{e}"));
     }
     fn event_wait(&self, e: &usize, timeout: u32) -> Wait {
-        Wait::from_status(self.num(format!("8 e{e} {timeout}")) as i32)
+        recorded::wait(self.num(format!("8 e{e} {timeout}")))
     }
     fn thread_new(&self, kind: u32, body: ThreadBody) -> Option<usize> {
         let answer = self.op(format!("9 {kind}"));
@@ -173,7 +173,7 @@ impl QHost for Replay {
             host.switch_to(next.parse().unwrap(), true);
         });
         self.0.threads.lock().unwrap().insert(k, handle);
-        (r.parse::<i32>().unwrap() == ERROR_OK).then_some(k)
+        (r == "0").then_some(k)
     }
     fn thread_name(&self, t: &usize, name: &str) {
         self.num(format!("10 t{t} {name}"));
@@ -225,7 +225,7 @@ impl QHost for Replay {
     fn file_write_u32(&self, _f: File, _value: u32) -> fs::Result<()> {
         self.fail("no record file".into())
     }
-    fn file_read_u32(&self, _f: File, _value: &mut u32) -> fs::Result<()> {
+    fn file_read_u32(&self, _f: File) -> fs::Result<u32> {
         self.fail("no record file".into())
     }
     fn file_read(&self, _f: File, _buf: &mut [u8]) -> fs::Result<usize> {
@@ -270,7 +270,7 @@ impl ClientHost for Replay {
     type Connection = usize;
     fn wait_any(&self, events: &[&usize], timeout: u32) -> WaitAny {
         let list: Vec<String> = events.iter().map(|e| format!("e{e}")).collect();
-        WaitAny::from_status(self.num(format!("c0 {} {timeout}", list.join(","))) as i32)
+        recorded::wait_any(self.num(format!("c0 {} {timeout}", list.join(","))))
     }
     fn thread_priority(&self, t: &usize) {
         self.num(format!("c1 t{t}"));
@@ -328,11 +328,11 @@ impl ClientHost for Replay {
     fn msg_set_slot(&self, m: Msg, originating: bool, slot: u8) {
         self.num(format!("c18 m{m} {} {slot}", originating as u32));
     }
-    fn msg_s2aw_id(&self, m: Msg, out: &mut u32) -> bool {
-        let a = self.op(format!("c19 m{m} {out}"));
+    fn msg_s2aw_id(&self, m: Msg) -> Option<u32> {
+        // (the original passed a variable that held 0)
+        let a = self.op(format!("c19 m{m} 0"));
         let (r, v) = a.split_once(' ').unwrap();
-        *out = v.parse().unwrap();
-        r == "1"
+        (r == "1").then(|| v.parse().unwrap())
     }
     fn msg_get(&self, m: Msg, i: u32) -> usize {
         let a = self.op(format!("c20 m{m} {i}"));
@@ -345,8 +345,8 @@ impl ClientHost for Replay {
     fn msg_import(&self, data: &[u8]) -> Msg {
         id(&self.op(format!("c42 {}", hex(&data[..40.min(data.len())]))))
     }
-    fn msg_add_input(&self, response: Msg, input: Msg) -> i32 {
-        self.num(format!("c22 m{response} m{input}")) as i32
+    fn msg_add_input(&self, response: Msg, input: Msg) -> bool {
+        self.num(format!("c22 m{response} m{input}")) == 0
     }
     fn msg_export_bytes(&self, m: Msg) -> Vec<u8> {
         let a = self.op(format!("c23 m{m}"));
@@ -394,7 +394,12 @@ impl ClientHost for Replay {
     fn ignore_connection_timeout(&self) -> bool {
         self.num("c33".into()) != 0
     }
-    fn set_connection_state(&self, state: i32) {
+    fn set_connection_state(&self, state: ConnectionState) {
+        let state = match state {
+            ConnectionState::Failed => 0,
+            ConnectionState::Connecting => 1,
+            ConnectionState::Connected => 2,
+        };
         self.num(format!("c34 {state}"));
     }
     fn handle_message(&self, m: Msg) {

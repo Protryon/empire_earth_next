@@ -2,7 +2,7 @@
 //! client's transfer stream, and a recorded session (messages from a file).
 
 use ee_net::lobby::discovery::wire::Message;
-use ee_net::net::client::{Client, ClientHost, DetectedGame, MsgFlag};
+use ee_net::net::client::{Client, ClientHost, ConnectionState, DetectedGame, MsgFlag};
 use ee_net::net::comms::Comms;
 use ee_net::net::qhost::{Delivery, FileAccess, Msg, QHost, ThreadBody, Wait, WaitAny};
 use ee_net::net::recplay::RecPlay;
@@ -355,13 +355,12 @@ impl QHost for Engine {
     fn file_write_u32(&self, (): (), _: u32) -> ee_base::fs::Result<()> {
         Ok(())
     }
-    fn file_read_u32(&self, (): (), value: &mut u32) -> ee_base::fs::Result<()> {
+    fn file_read_u32(&self, (): ()) -> ee_base::fs::Result<u32> {
         let mut bytes = [0; 4];
         if self.file_read((), &mut bytes)? < bytes.len() {
             return Err(ee_base::fs::Error::EndOfFile);
         }
-        *value = u32::from_le_bytes(bytes);
-        Ok(())
+        Ok(u32::from_le_bytes(bytes))
     }
     fn file_read(&self, (): (), out: &mut [u8]) -> ee_base::fs::Result<usize> {
         let mut file = self.file.lock().unwrap();
@@ -430,8 +429,8 @@ impl ClientHost for Engine {
         false
     }
     fn msg_set_slot(&self, _: Msg, _: bool, _: u8) {}
-    fn msg_s2aw_id(&self, _: Msg, _: &mut u32) -> bool {
-        false
+    fn msg_s2aw_id(&self, _: Msg) -> Option<u32> {
+        None
     }
     fn msg_get(&self, _: Msg, i: u32) -> usize {
         // the record's scalar members in order, as they lie on the wire
@@ -452,8 +451,8 @@ impl ClientHost for Engine {
         *self.transfer.lock().unwrap() = data.to_vec();
         usize::from(ffi::try_import(ffi::ee_netmsg_class_of_type(TRANSFER), data).is_ok())
     }
-    fn msg_add_input(&self, _: Msg, _: Msg) -> i32 {
-        0
+    fn msg_add_input(&self, _: Msg, _: Msg) -> bool {
+        true
     }
     fn msg_export_bytes(&self, _: Msg) -> Vec<u8> {
         Vec::new()
@@ -489,7 +488,7 @@ impl ClientHost for Engine {
     fn ignore_connection_timeout(&self) -> bool {
         false
     }
-    fn set_connection_state(&self, _: i32) {}
+    fn set_connection_state(&self, _: ConnectionState) {}
     fn handle_message(&self, _: Msg) {}
     fn handle_user_input(&self, _: Msg) {}
     fn handle_connection_lost(&self) {}

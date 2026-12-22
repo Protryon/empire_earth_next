@@ -70,6 +70,10 @@ What changed beside the statics:
 - **No numbers for "none".** A server's sockets, the transfer listener and the transfer connection are `Option`s where
   they were -1 and two flags; a socket's kind is an enum. A client's `disconnect` closed socket -1 and always reported a
   failure, which every caller ignored; without a listener it now succeeds.
+- **Out parameters and numbered states are gone from the calls out.** A message's number, a tick's input, a file's
+  number come back as `Option` or `Result`; a client's connection has a `ConnectionState`; a sent message's number no
+  longer shares its `u32` with the error of a failed send. The numbers stay only in the replays, and in `status_code` for
+  the game's input calls, which pass them on.
 - **Threads run closures.** A thread was started with a kind and a number, and looked its object up in a table; now it
   is given its body, which holds the object. The replays run the same bodies.
 - **A failed `Connect` keeps the connection there was**, as the recorded original does.

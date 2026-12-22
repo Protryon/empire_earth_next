@@ -4,7 +4,7 @@ use std::fmt;
 use std::sync::{Arc, OnceLock, Weak};
 
 use ee_base::fs::{self, FileHandle};
-use ee_net_tcp::plugin::{self, status_code, ProtocolError, Publication};
+use ee_net_tcp::plugin::{self, ProtocolError, Publication};
 
 use crate::net::comms::Comms;
 use crate::net::ffi::{MessageIo, QueueAdapter, QueueServices};
@@ -86,7 +86,7 @@ pub trait ServerServices: Send + Sync {
     /// An engine message's member `i` (`NEMRecord`'s numbering): its value, the players' inputs' count for the inputs
     fn msg_get(&self, m: Msg, i: u32) -> u32;
     /// `NEMCommunicationsTick::AddPlayerInput(input)`
-    fn msg_add_input(&self, tick: Msg, input: Msg) -> i32;
+    fn msg_add_input(&self, tick: Msg, input: Msg) -> bool;
     /// `SetSendToAllAndWaitMessageID(id)`
     fn msg_set_s2aw_id(&self, m: Msg, id: u32);
     /// `sent->IsResponse(resp)`
@@ -259,8 +259,8 @@ impl QHost for SvFfiHost {
     fn file_write_u32(&self, f: FileHandle, value: u32) -> fs::Result<()> {
         self.q.file_write_u32(f, value)
     }
-    fn file_read_u32(&self, f: FileHandle, value: &mut u32) -> fs::Result<()> {
-        self.q.file_read_u32(f, value)
+    fn file_read_u32(&self, f: FileHandle) -> fs::Result<u32> {
+        self.q.file_read_u32(f)
     }
     fn file_read(&self, f: FileHandle, buf: &mut [u8]) -> fs::Result<usize> {
         self.q.file_read(f, buf)
@@ -360,10 +360,10 @@ impl ServerHost for SvFfiHost {
     fn msg_new(&self, message_type: u8, values: &[u32]) -> Msg {
         (self.q.io.make_fixed)(message_type, values)
     }
-    fn msg_tick_response_input(&self, m: Msg, i: u32, out: &mut Msg) -> i32 {
-        (self.q.io.player_input)(m, i, out)
+    fn msg_tick_response_input(&self, m: Msg, i: u32) -> Option<Msg> {
+        (self.q.io.player_input)(m, i)
     }
-    fn msg_add_input(&self, tick: Msg, input: Msg) -> i32 {
+    fn msg_add_input(&self, tick: Msg, input: Msg) -> bool {
         self.services.msg_add_input(tick, input)
     }
     fn msg_set_s2aw_id(&self, m: Msg, id: u32) {
@@ -430,9 +430,9 @@ impl ManagerHost for SvFfiHost {
     fn msg_slot(&self, m: Msg) -> u8 {
         self.services.msg_slot(m)
     }
-    fn msg_send_to(&self, slot: u8, m: Msg) -> u32 {
+    fn msg_send_to(&self, slot: u8, m: Msg) -> Result<(), ProtocolError> {
         let mut data = (self.q.io.export)(m);
-        status_code(self.server_send_to(slot, &mut data)) as u32
+        self.server_send_to(slot, &mut data)
     }
     fn msg_tick(&self, m: Msg) -> u32 {
         self.services.msg_get(m, 0)
@@ -706,11 +706,13 @@ impl ServerHandle {
     pub fn search_for_game(&self, start: bool) -> Result<(), NetError> {
         Ok(self.live().ok_or(NetError::Gone)?.search_for_game(start)?)
     }
-    pub fn send_message_to(&self, slot: u8, msg: usize, guaranteed: bool) -> Option<u32> {
-        self.live().map(|srv| srv.send_message_to(slot, msg, guaranteed))
+    /// `SendTo` one client: the message's number.
+    pub fn send_message_to(&self, slot: u8, msg: usize, guaranteed: bool) -> Result<u32, NetError> {
+        self.live().ok_or(NetError::Gone)?.send_message_to(slot, msg, guaranteed)
     }
-    pub fn send_message_to_all(&self, msg: usize, guaranteed: bool) -> Option<u32> {
-        self.live().map(|srv| srv.send_message_to_all(msg, guaranteed))
+    /// `Send` to all: a guaranteed message's number.
+    pub fn send_message_to_all(&self, msg: usize, guaranteed: bool) -> Result<Option<u32>, NetError> {
+        Ok(self.live().ok_or(NetError::Gone)?.send_message_to_all(msg, guaranteed))
     }
     /// `SendToAllAndWait`: queued for the next tick.
     pub fn send_to_all_and_wait(&self, msg: usize, timeout: u32, retries: u32) -> Result<(), NetError> {
@@ -820,9 +822,9 @@ mod tests {
             self.push(Call::Get(m, i));
             m as u32 * 100 + i
         }
-        fn msg_add_input(&self, tick: Msg, input: Msg) -> i32 {
+        fn msg_add_input(&self, tick: Msg, input: Msg) -> bool {
             self.push(Call::AddInput(tick, input));
-            -(input as i32)
+            input == 9
         }
         fn msg_set_s2aw_id(&self, m: Msg, id: u32) {
             self.push(Call::SetS2awId(m, id));
@@ -933,8 +935,8 @@ mod tests {
         assert_eq!(gone.process_local_user_input(5, 0), Err(NetError::Gone));
         assert_eq!(gone.broadcast_message(5), Err(NetError::Gone));
         assert_eq!(gone.search_for_game(true), Err(NetError::Gone));
-        assert_eq!(gone.send_message_to(1, 5, true), None);
-        assert_eq!(gone.send_message_to_all(5, true), None);
+        assert_eq!(gone.send_message_to(1, 5, true), Err(NetError::Gone));
+        assert_eq!(gone.send_message_to_all(5, true), Err(NetError::Gone));
         assert_eq!(gone.send_to_all_and_wait(5, 1, 1), Err(NetError::Gone));
         assert_eq!(gone.xfer_file_to_client(FileHandle::NULL, 2, 3), Err(NetError::Gone));
         assert!(gone.downgrade().upgrade().is_none());
@@ -964,7 +966,8 @@ mod tests {
         assert!(h.msg_flag(4, MsgFlag::IsAvailableToSend));
         assert_eq!(ServerHost::msg_slot(&h, 4), 6);
         assert_eq!(h.msg_get(4, 3), 403);
-        assert_eq!(h.msg_add_input(4, 9), -9);
+        assert!(h.msg_add_input(4, 9));
+        assert!(!h.msg_add_input(4, 8));
         h.msg_set_s2aw_id(4, 77);
         h.boot_player(2, true, false);
         assert!(h.server_slot28());

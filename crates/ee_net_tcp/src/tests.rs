@@ -1160,6 +1160,4 @@ fn xfer_receive_codes() {
 fn the_results_keep_the_engine_numbers() {
     let codes = [OK, TAKEN, BAD_INDEX, WOULD_BLOCK, UNAVAILABLE, INDEX_RANGE, BAD_XFER].map(status_code);
     assert_eq!(codes, [0, 1, 3, 7, 9, 10, 13]);
-    assert_eq!(SocketError::WouldBlock.code(), 10035);
-    assert_eq!(SocketError::HostNotFound.code(), 11001);
 }

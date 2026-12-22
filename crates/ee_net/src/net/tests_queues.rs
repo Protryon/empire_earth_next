@@ -98,6 +98,18 @@ impl Replay {
         if line != want {
             self.fail(format!("the record has `{line}`, the Rust made `{want}`"));
         }
+        self.answer()
+    }
+    /// An op whose last argument the Rust does not pass.
+    fn op_starting(&self, args: String) -> String {
+        let want = format!("op {args}");
+        let line = self.pop();
+        if !line.starts_with(&want) {
+            self.fail(format!("the record has `{line}`, the Rust made `{want}`"));
+        }
+        self.answer()
+    }
+    fn answer(&self) -> String {
         loop {
             let line = self.pop();
             if let Some(answer) = line.strip_prefix("= ") {
@@ -153,7 +165,7 @@ impl QHost for Replay {
         self.num(format!("7 e{e}"));
     }
     fn event_wait(&self, e: &usize, timeout: u32) -> Wait {
-        Wait::from_status(self.num(format!("8 e{e} {timeout}")) as i32)
+        recorded::wait(self.num(format!("8 e{e} {timeout}")))
     }
     fn thread_new(&self, kind: u32, body: ThreadBody) -> Option<usize> {
         let answer = self.op(format!("9 {kind}"));
@@ -173,7 +185,7 @@ impl QHost for Replay {
             host.switch_to(next.parse().unwrap(), true);
         });
         self.0.threads.lock().unwrap().insert(k, handle);
-        (r.parse::<i32>().unwrap() == ERROR_OK).then_some(k)
+        (r == "0").then_some(k)
     }
     fn thread_name(&self, t: &usize, name: &str) {
         self.num(format!("10 t{t} {name}"));
@@ -232,11 +244,11 @@ impl QHost for Replay {
     fn file_write_u32(&self, f: File, value: u32) -> fs::Result<()> {
         fs::Error::check(self.num(format!("23 f{f} {value}")) as i32)
     }
-    fn file_read_u32(&self, f: File, value: &mut u32) -> fs::Result<()> {
-        let answer = self.op(format!("24 f{f} {value}"));
+    fn file_read_u32(&self, f: File) -> fs::Result<u32> {
+        // (the record also has what the original's variable held before)
+        let answer = self.op_starting(format!("24 f{f} "));
         let (r, v) = answer.split_once(' ').unwrap();
-        *value = v.parse().unwrap();
-        fs::Error::check(r.parse().unwrap())
+        fs::Error::check(r.parse().unwrap()).map(|()| v.parse().unwrap())
     }
     fn file_read(&self, f: File, buf: &mut [u8]) -> fs::Result<usize> {
         let answer = self.op(format!("25 f{f} {}", buf.len()));
@@ -499,13 +511,12 @@ impl QHost for Plain {
     fn file_write_u32(&self, _f: File, value: u32) -> fs::Result<()> {
         self.file(format!("write32 {value}"))
     }
-    fn file_read_u32(&self, f: File, value: &mut u32) -> fs::Result<()> {
+    fn file_read_u32(&self, f: File) -> fs::Result<u32> {
         let mut bytes = [0; 4];
         match self.file_read(f, &mut bytes) {
-            Ok(4) => *value = u32::from_le_bytes(bytes),
-            _ => return Err(fs::Error::EndOfFile),
+            Ok(4) => Ok(u32::from_le_bytes(bytes)),
+            _ => Err(fs::Error::EndOfFile),
         }
-        Ok(())
     }
     fn file_read(&self, _f: File, buf: &mut [u8]) -> fs::Result<usize> {
         self.0.reads.lock().unwrap().push(buf.len());

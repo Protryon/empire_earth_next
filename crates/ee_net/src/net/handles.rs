@@ -2,7 +2,6 @@
 //! [`ClientHandle`](crate::net::ffi_client::ClientHandle)) share: the slot the object lives in until it is freed, and
 //! why a call failed. Value reads on a freed object answer `None`, operations [`NetError::Gone`].
 
-use crate::net::qhost::ERROR_ALREADY_EXISTS;
 use ee_base::lle_enums::ErrorCode;
 use ee_net_tcp::plugin::ProtocolError;
 use std::fmt;
@@ -12,6 +11,8 @@ use parking_lot::Mutex;
 
 /// The status of a dropped input (`kErrorWouldBlock`'s number).
 const INPUT_DROPPED: i32 = 7;
+/// `kErrorAlreadyExists`.
+const ALREADY_EXISTS: i32 = 2;
 
 /// Why a call on a server or client failed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,7 +40,7 @@ impl NetError {
     pub const fn code(self) -> i32 {
         match self {
             NetError::Gone | NetError::XferRefused => ErrorCode::NotFound as i32,
-            NetError::NotConnected => ERROR_ALREADY_EXISTS,
+            NetError::NotConnected => ALREADY_EXISTS,
             NetError::Dropped => INPUT_DROPPED,
             NetError::Protocol(error) => error.code(),
         }

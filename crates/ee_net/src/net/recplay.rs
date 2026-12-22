@@ -78,8 +78,8 @@ impl<H: QHost> RecPlay<H> {
     }
 
     /// A read of the playback file (none: not open).
-    fn read_u32(&self, f: Option<H::File>, value: &mut u32) -> fs::Result<()> {
-        f.map_or(Err(fs::Error::NotOpen), |f| self.host.file_read_u32(f, value))
+    fn read_u32(&self, f: Option<H::File>) -> fs::Result<u32> {
+        f.map_or(Err(fs::Error::NotOpen), |f| self.host.file_read_u32(f))
     }
 
     /// A message's `size` bytes. The size is the file's word, so they are read in pieces. Of a message cut short, the
@@ -122,18 +122,16 @@ impl<H: QHost> RecPlay<H> {
     pub fn playback_thread(&self) {
         let mut slow = false;
         let mut record_start = 0u32;
-        let mut size = 0u32;
         let mut message_time = 0u32;
         let mut keep_going = true;
         let file = file(&self.playback_file);
         self.host.fpu_start();
         let start = self.host.time();
         match self.playback_target.load(SeqCst) {
-            TARGET_FILE => {
-                if self.read_u32(file, &mut record_start).is_err() {
-                    self.host.record_cut_short(142);
-                }
-            }
+            TARGET_FILE => match self.read_u32(file) {
+                Ok(time) => record_start = time,
+                Err(_) => self.host.record_cut_short(142),
+            },
             TARGET_NETWORK => self.host.verify(UNIT, 146),
             _ => self.host.verify(UNIT, 150),
         }
@@ -142,11 +140,12 @@ impl<H: QHost> RecPlay<H> {
             let mut payload: Option<Vec<u8>> = None;
             match self.playback_target.load(SeqCst) {
                 TARGET_FILE => {
-                    let head = self.read_u32(file, &mut message_time).and_then(|()| self.read_u32(file, &mut size));
-                    if head.is_err() {
+                    let head = self.read_u32(file).and_then(|time| Ok((time, self.read_u32(file)?)));
+                    let Ok((time, size)) = head else {
                         self.exiting.set(&self.host);
                         return;
-                    }
+                    };
+                    message_time = time;
                     payload = Some(self.read_message(file, size as usize));
                 }
                 TARGET_NETWORK => self.host.verify(UNIT, 189),

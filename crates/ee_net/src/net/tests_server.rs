@@ -147,7 +147,7 @@ impl QHost for Replay {
         self.num(format!("7 e{e}"));
     }
     fn event_wait(&self, e: &usize, timeout: u32) -> Wait {
-        Wait::from_status(self.num(format!("8 e{e} {timeout}")) as i32)
+        recorded::wait(self.num(format!("8 e{e} {timeout}")))
     }
     fn thread_new(&self, kind: u32, body: ThreadBody) -> Option<usize> {
         let answer = self.op(format!("9 {kind}"));
@@ -167,7 +167,7 @@ impl QHost for Replay {
             host.switch_to(next.parse().unwrap(), true);
         });
         self.0.threads.lock().unwrap().insert(k, handle);
-        (r.parse::<i32>().unwrap() == ERROR_OK).then_some(k)
+        (r == "0").then_some(k)
     }
     fn thread_name(&self, t: &usize, name: &str) {
         self.num(format!("10 t{t} {name}"));
@@ -219,7 +219,7 @@ impl QHost for Replay {
     fn file_write_u32(&self, _f: File, _value: u32) -> fs::Result<()> {
         self.fail("no record file".into())
     }
-    fn file_read_u32(&self, _f: File, _value: &mut u32) -> fs::Result<()> {
+    fn file_read_u32(&self, _f: File) -> fs::Result<u32> {
         self.fail("no record file".into())
     }
     fn file_read(&self, _f: File, _buf: &mut [u8]) -> fs::Result<usize> {
@@ -298,8 +298,8 @@ impl ManagerHost for Replay {
     fn msg_slot(&self, m: Msg) -> u8 {
         self.mm_msg(mm_op::MSG_SLOT, m) as u8
     }
-    fn msg_send_to(&self, slot: u8, m: Msg) -> u32 {
-        self.num(format!("x{} {slot} {}", mm_op::MSG_SEND_TO, mtok(m))) as u32
+    fn msg_send_to(&self, slot: u8, m: Msg) -> Result<(), ProtocolError> {
+        status(self.num(format!("x{} {slot} {}", mm_op::MSG_SEND_TO, mtok(m))))
     }
     fn msg_tick(&self, m: Msg) -> u32 {
         self.mm_msg(mm_op::MSG_TICK, m) as u32
@@ -353,7 +353,7 @@ impl ManagerHost for Replay {
 impl ServerHost for Replay {
     fn wait_any(&self, events: &[&usize], timeout: u32) -> WaitAny {
         let list: Vec<String> = events.iter().map(|e| format!("e{e}")).collect();
-        WaitAny::from_status(self.num(format!("s0 {} {timeout}", list.join(","))) as i32)
+        recorded::wait_any(self.num(format!("s0 {} {timeout}", list.join(","))))
     }
     fn thread_priority(&self, t: &usize) {
         self.num(format!("s1 t{t}"));
@@ -416,14 +416,13 @@ impl ServerHost for Replay {
         let v: String = values.iter().map(|v| format!(" {v}")).collect();
         id(&self.op(format!("s19 {message_type}{v}")))
     }
-    fn msg_tick_response_input(&self, m: Msg, i: u32, out: &mut Msg) -> i32 {
+    fn msg_tick_response_input(&self, m: Msg, i: u32) -> Option<Msg> {
         let a = self.op(format!("s20 m{m} {i}"));
         let (r, input) = a.split_once(' ').unwrap();
-        *out = id(input);
-        r.parse().unwrap()
+        (r == "0").then(|| id(input))
     }
-    fn msg_add_input(&self, tick: Msg, input: Msg) -> i32 {
-        self.num(format!("s21 m{tick} m{input}")) as i32
+    fn msg_add_input(&self, tick: Msg, input: Msg) -> bool {
+        self.num(format!("s21 m{tick} m{input}")) == 0
     }
     fn msg_set_s2aw_id(&self, m: Msg, id: u32) {
         self.num(format!("s22 m{m} {id}"));
@@ -606,11 +605,16 @@ fn replay(lines: Vec<String>) {
                         s.remove_player_from_game_in_progress(n(1) as u8, w[2] == "1", w[3] == "1", w[4] == "1")
                     }
                     "send" => {
+                        // the record has -1 for no number, a failed send's code in the number's place
                         r = if w[2] == "1" {
-                            s.send_message_to_all(id(w[1]), w[4] == "1")
+                            s.send_message_to_all(id(w[1]), w[4] == "1").map_or(-1, i64::from)
                         } else {
-                            s.send_message_to(n(3) as u8, id(w[1]), w[4] == "1")
-                        } as i32 as i64
+                            match s.send_message_to(n(3) as u8, id(w[1]), w[4] == "1") {
+                                Ok(number) => i64::from(number),
+                                Err(NetError::Protocol(error)) => i64::from(error.code()),
+                                Err(_) => -1,
+                            }
+                        }
                     }
                     "locksct" => {
                         let _tick = s.lock_send_communications_tick();

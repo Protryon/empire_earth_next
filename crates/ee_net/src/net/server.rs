@@ -22,7 +22,7 @@ use ee_base::fs;
 use ee_net_tcp::plugin::ProtocolError;
 
 use crate::net::handles::NetError;
-use crate::net::msgmgr::{Host as ManagerCalls, MsgMgr, BLOCK};
+use crate::net::msgmgr::{Host as ManagerCalls, MsgMgr, BLOCK, NONE32};
 use crate::net::qhost::*;
 use crate::net::recplay::RecPlay;
 use crate::net::tune::{f32_to_u32, Field as TuField, Tune, TuneHost};
@@ -148,9 +148,9 @@ pub trait ServerHost: QHost + Send + Sync + 'static {
     /// a new engine message of a type (`new NEMRecord(type, values)`): its fixed members in record order
     fn msg_new(&self, message_type: u8, values: &[u32]) -> Msg;
     /// `NEMCommunicationsTickResponse::GetPlayerInput(i, out)`
-    fn msg_tick_response_input(&self, m: Msg, i: u32, out: &mut Msg) -> i32;
+    fn msg_tick_response_input(&self, m: Msg, i: u32) -> Option<Msg>;
     /// `NEMCommunicationsTick::AddPlayerInput(input)`
-    fn msg_add_input(&self, tick: Msg, input: Msg) -> i32;
+    fn msg_add_input(&self, tick: Msg, input: Msg) -> bool;
     /// `SetSendToAllAndWaitMessageID(id)`
     fn msg_set_s2aw_id(&self, m: Msg, id: u32);
     /// `ExportMessage`: exported bytes of `m`
@@ -192,7 +192,7 @@ pub trait ManagerHost {
     /// `GetOriginatingSlot()`
     fn msg_slot(&self, m: Msg) -> u8;
     /// The message exported and sent to `slot` by the protocol server's `SendTo`: its result
-    fn msg_send_to(&self, slot: u8, m: Msg) -> u32;
+    fn msg_send_to(&self, slot: u8, m: Msg) -> Result<(), ProtocolError>;
     /// `GetCurrentCommunicationsTick()`
     fn msg_tick(&self, m: Msg) -> u32;
     /// The response of a kind (tick, pause, unpause) to the server's message, from the server's slot (one reference)
@@ -248,7 +248,7 @@ impl<H: ServerHost> ManagerCalls for Back<H> {
     fn msg_slot(&self, m: Msg) -> u8 {
         self.s().host.manager().msg_slot(m)
     }
-    fn msg_send_to(&self, slot: u8, m: Msg) -> u32 {
+    fn msg_send_to(&self, slot: u8, m: Msg) -> Result<(), ProtocolError> {
         self.s().host.manager().msg_send_to(slot, m)
     }
     fn msg_tick(&self, m: Msg) -> u32 {
@@ -508,8 +508,8 @@ impl<H: ServerHost> QHost for Back<H> {
     fn file_write_u32(&self, f: H::File, value: u32) -> fs::Result<()> {
         self.s().host.file_write_u32(f, value)
     }
-    fn file_read_u32(&self, f: H::File, value: &mut u32) -> fs::Result<()> {
-        self.s().host.file_read_u32(f, value)
+    fn file_read_u32(&self, f: H::File) -> fs::Result<u32> {
+        self.s().host.file_read_u32(f)
     }
     fn file_read(&self, f: H::File, buf: &mut [u8]) -> fs::Result<usize> {
         self.s().host.file_read(f, buf)
@@ -1126,8 +1126,7 @@ impl<H: ServerHost> Server<H> {
     fn process_communications_tick_response(&self, m: Msg) {
         let mut i = 0;
         while i < self.host.msg_get(m, TICK_RESPONSE_INPUTS) {
-            let mut input = 0;
-            if self.host.msg_tick_response_input(m, i, &mut input) == ERROR_OK {
+            if let Some(input) = self.host.msg_tick_response_input(m, i) {
                 self.host.msg_reference(input);
                 self.record(input);
             }
@@ -1268,7 +1267,8 @@ impl<H: ServerHost> Server<H> {
                     // the error, the new send-to slot, the tick
                     let values = [0, self.msg_slot(m) as u32, self.current_ct.load(SeqCst)];
                     let response = self.host.msg_new(MSG_CLIENT_RECONNECTION_REQUEST_RESPONSE, &values);
-                    self.mm().send_to(response, slot, true);
+                    // (one that could not be sent is dropped)
+                    let _ = self.mm().send_to(response, slot, true);
                     self.host.process_system_message(m);
                     self.host.msg_dereference(m);
                     let count = self.reconnect_count.fetch_add(1, SeqCst).wrapping_add(1);
@@ -1416,7 +1416,7 @@ impl<H: ServerHost> Server<H> {
         }
         self.host.msg_set_slot(tick, true, SLOT_SERVER);
         let id = self.mm().send(tick, true);
-        self.last_ct_message_id.store(id, SeqCst);
+        self.last_ct_message_id.store(id.unwrap_or(NONE32), SeqCst);
         self.current_ct.fetch_add(1, SeqCst);
         self.host.msg_dereference(tick);
         self.remove_oos_players();
@@ -1458,10 +1458,10 @@ impl<H: ServerHost> Server<H> {
         self.send_communications_tick(false, false);
     }
 
-    pub fn send_message_to(&self, slot: u8, m: Msg, guaranteed: bool) -> u32 {
+    pub fn send_message_to(&self, slot: u8, m: Msg, guaranteed: bool) -> Result<u32, NetError> {
         self.mm().send_to(m, slot, guaranteed)
     }
-    pub fn send_message_to_all(&self, m: Msg, guaranteed: bool) -> u32 {
+    pub fn send_message_to_all(&self, m: Msg, guaranteed: bool) -> Option<u32> {
         self.mm().send(m, guaranteed)
     }
 

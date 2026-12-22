@@ -390,11 +390,7 @@ impl SessHost for session_objs::Frame {
         crate::lle::netrecord::input_count(m as usize)
     }
     fn input(&mut self, m: u64, index: usize) -> u64 {
-        let mut input = 0;
-        if crate::lle::netrecord::player_input(m as usize, index as u32, &mut input) != 0 {
-            return 0;
-        }
-        input as u64
+        crate::lle::netrecord::player_input(m as usize, index as u32).map_or(0, |input| input as u64)
     }
     fn retain(&mut self, m: u64) {
         crate::lle::nemsg::reference(m as usize);

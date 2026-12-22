@@ -39,7 +39,7 @@ pub trait ClientServices: Send + Sync {
     /// An engine message's member `i` (`NEMRecord`'s numbering)
     fn msg_get(&self, m: Msg, i: u32) -> usize;
     /// `NEMCommunicationsTickResponse::AddPlayerInput(input)`
-    fn msg_add_input(&self, response: Msg, input: Msg) -> i32;
+    fn msg_add_input(&self, response: Msg, input: Msg) -> bool;
     /// The received file's `Close()`
     fn file_close(&self, f: FileHandle);
     /// The received file's `Delete()`
@@ -54,8 +54,8 @@ pub trait ClientServices: Send + Sync {
     fn client_slot(&self) -> u8;
     /// `IgnoreConnectionTimeout()`: set once booted
     fn ignore_connection_timeout(&self) -> bool;
-    /// `SetConnectionState(state)`: 0 could not connect, 1 connecting, 4 connecting with retries
-    fn set_connection_state(&self, state: i32);
+    /// `SetConnectionState(state)`
+    fn set_connection_state(&self, state: ConnectionState);
     /// `HandleMessage(m)`
     fn handle_message(&self, m: Msg);
     /// `HandleUserInput(m)`
@@ -160,8 +160,8 @@ impl QHost for ClFfiHost {
     fn file_write_u32(&self, f: FileHandle, value: u32) -> fs::Result<()> {
         self.q.file_write_u32(f, value)
     }
-    fn file_read_u32(&self, f: FileHandle, value: &mut u32) -> fs::Result<()> {
-        self.q.file_read_u32(f, value)
+    fn file_read_u32(&self, f: FileHandle) -> fs::Result<u32> {
+        self.q.file_read_u32(f)
     }
     fn file_read(&self, f: FileHandle, buf: &mut [u8]) -> fs::Result<usize> {
         self.q.file_read(f, buf)
@@ -230,8 +230,8 @@ impl ClientHost for ClFfiHost {
     fn msg_set_slot(&self, m: Msg, originating: bool, slot: u8) {
         self.services.msg_set_slot(m, originating, slot)
     }
-    fn msg_s2aw_id(&self, m: Msg, out: &mut u32) -> bool {
-        (self.q.io.wait_id)(m, out)
+    fn msg_s2aw_id(&self, m: Msg) -> Option<u32> {
+        (self.q.io.wait_id)(m)
     }
     fn msg_get(&self, m: Msg, i: u32) -> usize {
         self.services.msg_get(m, i)
@@ -242,7 +242,7 @@ impl ClientHost for ClFfiHost {
     fn msg_import(&self, data: &[u8]) -> Msg {
         (self.q.io.import_transfer)(data)
     }
-    fn msg_add_input(&self, response: Msg, input: Msg) -> i32 {
+    fn msg_add_input(&self, response: Msg, input: Msg) -> bool {
         self.services.msg_add_input(response, input)
     }
     fn msg_export_bytes(&self, m: Msg) -> Vec<u8> {
@@ -278,7 +278,7 @@ impl ClientHost for ClFfiHost {
     fn ignore_connection_timeout(&self) -> bool {
         self.services.ignore_connection_timeout()
     }
-    fn set_connection_state(&self, state: i32) {
+    fn set_connection_state(&self, state: ConnectionState) {
         self.services.set_connection_state(state)
     }
     fn handle_message(&self, m: Msg) {
@@ -455,7 +455,7 @@ mod tests {
         ConnectTimeout,
         Slot,
         IgnoreTimeout,
-        State(i32),
+        State(ConnectionState),
         Message(Msg),
         UserInput(Msg),
         Lost,
@@ -494,9 +494,9 @@ mod tests {
             self.push(Call::Get(m, i));
             m * 100 + i as usize
         }
-        fn msg_add_input(&self, response: Msg, input: Msg) -> i32 {
+        fn msg_add_input(&self, response: Msg, input: Msg) -> bool {
             self.push(Call::AddInput(response, input));
-            -(input as i32)
+            input == 9
         }
         fn file_close(&self, f: FileHandle) {
             self.push(Call::Close(f));
@@ -523,7 +523,7 @@ mod tests {
             self.push(Call::IgnoreTimeout);
             false
         }
-        fn set_connection_state(&self, state: i32) {
+        fn set_connection_state(&self, state: ConnectionState) {
             self.push(Call::State(state));
         }
         fn handle_message(&self, m: Msg) {
@@ -597,7 +597,8 @@ mod tests {
         h.msg_set_slot(4, true, 3);
         h.msg_set_slot(4, false, 0xfe);
         assert_eq!(h.msg_get(4, 2), 402);
-        assert_eq!(h.msg_add_input(4, 9), -9);
+        assert!(h.msg_add_input(4, 9));
+        assert!(!h.msg_add_input(4, 8));
         let eleven = crate::net::ffi::tests::file();
         h.fsfile_close(eleven);
         h.fsfile_delete(eleven);
@@ -606,8 +607,8 @@ mod tests {
         assert_eq!(h.connect_timeout(), 7);
         assert_eq!(h.client_slot(), 0xff);
         assert!(!h.ignore_connection_timeout());
-        h.set_connection_state(-1);
-        h.set_connection_state(4);
+        h.set_connection_state(ConnectionState::Connecting);
+        h.set_connection_state(ConnectionState::Failed);
         h.handle_message(6);
         h.handle_user_input(8);
         h.handle_connection_lost();
@@ -634,8 +635,8 @@ mod tests {
                 ConnectTimeout,
                 Slot,
                 IgnoreTimeout,
-                State(-1),
-                State(4),
+                State(ConnectionState::Connecting),
+                State(ConnectionState::Failed),
                 Message(6),
                 UserInput(8),
                 Lost,

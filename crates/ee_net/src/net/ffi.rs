@@ -19,8 +19,10 @@ pub struct MessageIo {
     pub export: fn(Msg) -> Vec<u8>,
     pub import: Box<MessageImporter>,
     pub make_fixed: fn(u8, &[u32]) -> Msg,
-    pub wait_id: fn(Msg, &mut u32) -> bool,
-    pub player_input: fn(Msg, u32, &mut Msg) -> i32,
+    /// The tick a message sent to all is waited for with (none for a type without one).
+    pub wait_id: fn(Msg) -> Option<u32>,
+    /// A tick's or its response's input by number.
+    pub player_input: fn(Msg, u32) -> Option<Msg>,
     pub import_transfer: fn(&[u8]) -> Msg,
     pub transfer_data: fn(Msg) -> Vec<u8>,
     pub set_transfer_data: fn(Msg, &[u8]),
@@ -143,9 +145,8 @@ impl QHost for QueueAdapter {
     fn file_write_u32(&self, f: FileHandle, value: u32) -> fs::Result<()> {
         self.services.file_write_u32(f, value)
     }
-    fn file_read_u32(&self, f: FileHandle, value: &mut u32) -> fs::Result<()> {
-        *value = (self.io.file_read_u32)(f)?;
-        Ok(())
+    fn file_read_u32(&self, f: FileHandle) -> fs::Result<u32> {
+        (self.io.file_read_u32)(f)
     }
     fn file_read(&self, f: FileHandle, buf: &mut [u8]) -> fs::Result<usize> {
         (self.io.file_read)(f, buf)
@@ -220,8 +221,8 @@ pub(crate) mod tests {
             export: |m| vec![m as u8; 3],
             import: Box::new(|bytes| bytes.len()),
             make_fixed: |_, _| 0,
-            wait_id: |_, _| false,
-            player_input: |_, _, _| 0,
+            wait_id: |_| None,
+            player_input: |_, _| None,
             import_transfer: |_| 0,
             transfer_data: |_| Vec::new(),
             set_transfer_data: |_, _| {},

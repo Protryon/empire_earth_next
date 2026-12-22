@@ -106,12 +106,9 @@ impl Input {
                 result
             }
             Self::Pause(server, pause) => server.pause_game(pause),
-            Self::LagStatus(server, message) => {
-                server.send_message_to_all(message.0, false);
-                Ok(())
-            }
+            Self::LagStatus(server, message) => server.send_message_to_all(message.0, false).map(drop),
             Self::Response(server, message, slot, unregister) => {
-                server.send_message_to(slot, message.0, true);
+                server.send_message_to(slot, message.0, true).ok();
                 drop(message);
                 if unregister {
                     server.unregister_slot(slot).ok();

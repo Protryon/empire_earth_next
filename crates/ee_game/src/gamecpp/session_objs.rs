@@ -26,6 +26,7 @@ use super::wstr;
 use super::P;
 use crate::app::game_options::EeAppOptionsPlayerFields;
 use crate::lle::nemsg;
+use ee_net::net::client::ConnectionState;
 use ee_net::net::comms::Comms;
 use ee_net::net::ffi_client::ClientHandle;
 use ee_net::net::ffi_server::ServerHandle;
@@ -812,7 +813,7 @@ impl ee_net::net::ffi_server::ServerServices for GameServer {
     fn msg_get(&self, m: usize, i: u32) -> u32 {
         server_field(m, i)
     }
-    fn msg_add_input(&self, tick: usize, input: usize) -> i32 {
+    fn msg_add_input(&self, tick: usize, input: usize) -> bool {
         nemsg::add_input(tick, input)
     }
     fn msg_set_s2aw_id(&self, m: usize, id: u32) {
@@ -937,7 +938,7 @@ impl ee_net::net::ffi_client::ClientServices for GameClient {
     fn msg_get(&self, m: usize, i: u32) -> usize {
         nemsg::value(m, i)
     }
-    fn msg_add_input(&self, response: usize, input: usize) -> i32 {
+    fn msg_add_input(&self, response: usize, input: usize) -> bool {
         nemsg::add_input(response, input)
     }
     fn file_close(&self, f: FileHandle) {
@@ -964,8 +965,14 @@ impl ee_net::net::ffi_client::ClientServices for GameClient {
     fn ignore_connection_timeout(&self) -> bool {
         with_client_tail(self.0, |t| t.mIgnoreConnectionTimeout)
     }
-    fn set_connection_state(&self, state: i32) {
-        logic::connection_state(&mut Frame::new(self.0, false).session(), i64::from(state));
+    fn set_connection_state(&self, state: ConnectionState) {
+        // `EEClient::SetConnectionState`'s numbers
+        let state = match state {
+            ConnectionState::Failed => 0,
+            ConnectionState::Connecting => 1,
+            ConnectionState::Connected => 2,
+        };
+        logic::connection_state(&mut Frame::new(self.0, false).session(), state);
     }
     fn handle_message(&self, m: usize) {
         self.1.command(|sim_world| {

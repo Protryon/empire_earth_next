@@ -43,31 +43,6 @@ pub enum SocketError {
     HostNotFound,
 }
 
-impl SocketError {
-    /// The Winsock error number, which a log shows.
-    pub const fn code(self) -> u32 {
-        match self {
-            Self::WouldBlock => 10035,
-            Self::Interrupted => 10004,
-            Self::AccessDenied => 10013,
-            Self::InvalidArgument => 10022,
-            Self::NotASocket => 10038,
-            Self::MessageTooLong => 10040,
-            Self::Unsupported => 10045,
-            Self::AddressInUse => 10048,
-            Self::AddressNotAvailable => 10049,
-            Self::NetworkDown => 10050,
-            Self::ConnectionAborted => 10053,
-            Self::ConnectionReset => 10054,
-            Self::NotConnected => 10057,
-            Self::TimedOut => 10060,
-            Self::ConnectionRefused => 10061,
-            Self::HostUnreachable => 10065,
-            Self::HostNotFound => 11001,
-        }
-    }
-}
-
 impl std::fmt::Display for SocketError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
