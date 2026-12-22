@@ -5,6 +5,7 @@ use super::{
     sections::{put_bytes, Reader},
     UnitArchive,
 };
+use crate::ids::AreaHandle;
 use crate::{
     astar::{
         cm::{EeAStarCmFree, EeAStarCmRecord, EeAStarCmTable},
@@ -114,7 +115,7 @@ fn check_diamond(map: &Map) -> Result<()> {
 
 /// Sector IDs describe a rectangular grid. Sub-sector IDs instead come
 /// from an independent allocator and can cross that grid's numbering.
-fn sector_parents(world: &World, terrain: &EeAStarCmRecord, side: i32) -> Result<Vec<u64>> {
+fn sector_parents(world: &World, terrain: &EeAStarCmRecord, side: i32) -> Result<Vec<Option<AreaHandle>>> {
     let sectors = terrain.table(EeAStarCmTable::PathSectors);
     let subs = terrain.table(EeAStarCmTable::PathSubSectors);
     let areas = world.areas();
@@ -137,19 +138,19 @@ fn sector_parents(world: &World, terrain: &EeAStarCmRecord, side: i32) -> Result
             || sectors.len() != 1 + (count as usize).pow(2)
             || usize::from(terrain.last_sub_sector_id) + 1 != subs.len()
             || usize::from(terrain.next_path_area_id) != paths.len()
-            || paths.first() != Some(&0)
+            || paths.first() != Some(&None)
         {
             return Err("invalid path sector grid");
         }
     }
     for (id, &handle) in paths.iter().enumerate().skip(1) {
-        if handle == 0 {
+        if handle.is_none() {
             continue;
         }
         let path = &areas.path_area(handle).ok_or("missing path area")?.rec;
         let ids = path.sector_ids();
         if usize::from(path.id) != id
-            || terrain.continent_of_id(path.continent_id) == 0
+            || terrain.continent_of_id(path.continent_id).is_none()
             || ids.is_empty()
             || ids.windows(2).any(|w| w[0] >= w[1])
             || ids.iter().any(|&sid| {
@@ -160,7 +161,7 @@ fn sector_parents(world: &World, terrain: &EeAStarCmRecord, side: i32) -> Result
             return Err("invalid path area membership");
         }
     }
-    let mut parents = vec![0; subs.len()];
+    let mut parents = vec![None; subs.len()];
     for (id, &handle) in sectors.iter().enumerate().skip(1) {
         let sector = areas.sector(handle).ok_or("missing storm sector")?;
         let lists = &sector.lists;
@@ -192,7 +193,7 @@ fn sector_parents(world: &World, terrain: &EeAStarCmRecord, side: i32) -> Result
         }
         for child in &lists.sub_sectors {
             let index = usize::from(child.id);
-            if child.sub == 0 || subs.get(index) != Some(&child.sub) || parents[index] != 0 {
+            if child.sub.is_none() || subs.get(index) != Some(&child.sub) || parents[index].is_some() {
                 return Err("invalid sub-sector membership");
             }
             parents[index] = handle;
@@ -203,7 +204,7 @@ fn sector_parents(world: &World, terrain: &EeAStarCmRecord, side: i32) -> Result
 
 // The full graph updates both directions together, including diagonal
 // corners. Weather-only nodes are allowed to have directed edges.
-fn reciprocal_neighbors(world: &World, handle: u64) -> bool {
+fn reciprocal_neighbors(world: &World, handle: Option<AreaHandle>) -> bool {
     let areas = world.areas();
     let Some(sub) = areas.sub(handle) else { return false };
     sub.lists.neighbors.iter().all(|&other| {
@@ -287,7 +288,7 @@ fn path_tiles(world: &World, terrain: &EeAStarCmRecord, map: &Map) -> Result<()>
             continue;
         }
         let handle = terrain.sub_sector_of_id(id);
-        if handle == 0 {
+        if handle.is_none() {
             return Err("missing playable sub-sector");
         }
         if objects::inspect_sub_in(world, handle, |sub, tiles| {
@@ -318,7 +319,7 @@ fn path_tiles(world: &World, terrain: &EeAStarCmRecord, map: &Map) -> Result<()>
         counts[usize::from(id)] += 1;
     }
     for (id, &handle) in paths.iter().enumerate().skip(1) {
-        if handle == 0 {
+        if handle.is_none() {
             continue;
         }
         let path = areas.path_area(handle).ok_or("missing path area")?;
@@ -333,7 +334,7 @@ fn path_tiles(world: &World, terrain: &EeAStarCmRecord, map: &Map) -> Result<()>
         }
     }
     for (id, &handle) in subs.iter().enumerate().skip(1) {
-        if handle == 0 {
+        if handle.is_none() {
             continue;
         }
         if !reciprocal_neighbors(world, handle) {
@@ -345,7 +346,7 @@ fn path_tiles(world: &World, terrain: &EeAStarCmRecord, map: &Map) -> Result<()>
                 && sub.num_tiles == counts[id]
                 && tiles.set.size() == counts[id]
                 && tiles.set.contains(TilePoint { x: sub.location.x, y: sub.location.y })
-                && terrain.continent_of_id(sub.continent_id) != 0
+                && terrain.continent_of_id(sub.continent_id).is_some()
                 && areas
                     .path_area(path)
                     .is_some_and(|p| p.rec.id == sub.path_area_id && p.rec.continent_id == sub.continent_id)
@@ -366,9 +367,10 @@ pub(crate) fn routes(world: &World, terrain: &EeAStarCmRecord) -> Result<()> {
     let grid = terrain.sub_sector_ids.as_deref();
     if (terrain.width, terrain.height) != (side, side)
         || grid.is_some_and(|ids| ids.len() != map.grid_len())
-        || (terrain.sector_size == 0 && grid.is_none_or(|ids| ids.iter().any(|&id| terrain.sub_sector_of_id(id) == 0)))
-        || subs.first() != Some(&0)
-        || sectors.first() != Some(&0)
+        || (terrain.sector_size == 0
+            && grid.is_none_or(|ids| ids.iter().any(|&id| terrain.sub_sector_of_id(id).is_none())))
+        || subs.first() != Some(&None)
+        || sectors.first() != Some(&None)
     {
         return Err("invalid storm routing grid");
     }
@@ -377,14 +379,14 @@ pub(crate) fn routes(world: &World, terrain: &EeAStarCmRecord) -> Result<()> {
     if !crate::astar::pm::land::valid_sector_queue(world, terrain) {
         return Err("invalid pending sector tiles");
     }
-    let known = |h| areas.sub(h).is_some_and(|n| subs.get(usize::from(n.id)) == Some(&h));
+    let known = |h: Option<AreaHandle>| areas.sub(h).is_some_and(|n| subs.get(usize::from(n.id)) == Some(&h));
     for (id, &handle) in subs.iter().enumerate().skip(1) {
-        if handle == 0 {
+        if handle.is_none() {
             continue;
         }
         let sub = areas.sub(handle).ok_or("missing storm sub-sector")?;
         if usize::from(sub.id) != id
-            || sub.sector == 0
+            || sub.sector.is_none()
             || parents[id] != sub.sector
             || !(0..17).contains(&sub.kind)
             || map.tile(i64::from(sub.location.x), i64::from(sub.location.y)).is_none()
@@ -392,9 +394,9 @@ pub(crate) fn routes(world: &World, terrain: &EeAStarCmRecord) -> Result<()> {
             || sub.lists.links.windows(2).any(|w| w[0].id > w[1].id)
             || sub.lists.links.iter().any(|link| {
                 let other = terrain.sub_sector_of_id(link.id);
-                other == 0
+                other.is_none()
                     || !sub.lists.neighbors.contains(&other)
-                    || [link.first, link.second].iter().any(|&h| h != 0 && !known(h))
+                    || [link.first, link.second].iter().any(|&h| h.is_some() && !known(h))
             })
         {
             return Err("invalid storm sector link");
@@ -405,7 +407,7 @@ pub(crate) fn routes(world: &World, terrain: &EeAStarCmRecord) -> Result<()> {
     }
     let continents = terrain.table(EeAStarCmTable::Continents);
     if continents.len() < 2
-        || continents[0] != 0
+        || continents[0].is_some()
         || continents.iter().enumerate().skip(1).any(|(id, &handle)| {
             areas.continent(handle).is_none_or(|c| usize::from(c.rec.id) != id || c.base.tiles.set.size() == 0)
         })
@@ -577,7 +579,7 @@ impl<'a> TerrainArchive<'a> {
                 return Err("herd areas require the full unit archive");
             }
             let mut grid = terrain.clone();
-            grid.tables_mut().areas.retain(|entry| world.areas().herd_fields(entry.area).is_none());
+            grid.tables_mut().areas.retain(|entry| world.areas().herd_fields(entry.area.herd()).is_none());
             cm_io::write_regions_in(world, &grid)
         } else {
             cm_io::write_regions_in(world, terrain)

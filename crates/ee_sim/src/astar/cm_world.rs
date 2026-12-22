@@ -1,7 +1,7 @@
 //! Forest regrowth in simulation order. Only spawning a tree leaves the world borrow.
 
 use crate::astar::{cm_host, cm_io, cm_queries::CmArea, continent_grid::TilePoint, world_view::search_terrain};
-use crate::ids::UnitHandle;
+use crate::ids::{AreaHandle, UnitHandle};
 use crate::units::rec;
 use crate::World;
 
@@ -9,7 +9,7 @@ use crate::World;
 /// world to resolve the forest, draw the next tile and read the final time.
 pub(crate) struct Regrowth {
     pub tile: [i32; 2],
-    forest: u64,
+    forest: AreaHandle,
     origin: TilePoint,
     radius: i32,
     remaining: i32,
@@ -23,7 +23,7 @@ impl Regrowth {
             return None;
         }
         let forest =
-            search_terrain(world).expect("installed continent manager").unit_area_at_in(world, CmArea::Forest, unit);
+            search_terrain(world).expect("installed continent manager").unit_area_at_in(world, CmArea::Forest, unit)?;
         let area = world.areas().forest(forest)?;
         if area.rec.next_renewal > world.simulation_time_ms() || area.base.tiles.set.size() <= 1 {
             return None;
@@ -82,7 +82,7 @@ mod tests {
     use crate::world::{Unit, UnitClass};
     use ee_base::random::URandom;
 
-    fn fixture() -> (World, u64, Option<UnitHandle>) {
+    fn fixture() -> (World, AreaHandle, Option<UnitHandle>) {
         let mut world = World::new();
         let (_, land) = world.areas_mut().alloc(Table::Continents);
         let Some(AreaPayload::Continent(c)) = world.areas_mut().payload_mut(land) else { panic!() };
@@ -97,8 +97,8 @@ mod tests {
             r.height = 7;
             r.continent_ids = Some(vec![1; 49].into());
             let tables = &mut r.tables_mut().tables;
-            tables[Table::Continents as usize] = vec![0, land];
-            tables[Table::Forests as usize] = vec![0, forest];
+            tables[Table::Continents as usize] = vec![None, Some(land)];
+            tables[Table::Forests as usize] = vec![None, Some(forest)];
         }
         let mut tree = Box::new(Unit::new(false));
         tree.rts.mTileX = 3;

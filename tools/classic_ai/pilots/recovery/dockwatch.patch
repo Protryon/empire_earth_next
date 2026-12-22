@@ -1,0 +1,58 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -658,4 +658,7 @@
+         local code = ai.train(units[j].id, q.class, 1)
+         if code ~= "ok" then
++            if R.class_of(q.class).domain == "sea" and M.is_military_class(q.class) then
++                print(string.format("classic_lua hull.reject class=%s made=%d code=%s", q.class, made, code))
++            end
+             break
+         end
+@@ -683,4 +686,41 @@
+     end
+     return n
++end
++
++-- Audit payment for the next hull, separately from the whole request.
++local function first_hull(view, memory, q, cost, room, workers, requested)
++    if R.class_of(q.class).domain ~= "sea" or not M.is_military_class(q.class) then return end
++    local ready = M.producers(view, q.class, true)
++    local stock = view.stock
++    local share, reserve = M.reserve_share(view, memory)
++    local why = "try"
++    local low = 0
++    for _, r in ipairs(RES) do
++        if stock[r] < (cost[r] or 0) then low = low + 1 end
++    end
++    if low > 0 then
++        why = low > 1 and "both" or stock.wood < (cost.wood or 0) and "wood"
++            or stock.iron < (cost.iron or 0) and "iron" or "other"
++    elseif not M.can_afford(view, memory, cost, 1, q.class) then
++        if memory.spears and view.era == ERA.copper and require("classic_lua.spears").save_materials(
++            view, memory, q.class, cost, 1) then
++            why = "university"
++        elseif reserve and share > 0 and draws_on(stock, cost, 1, reserve, share) then
++            why = "epoch"
++        else
++            why = "reserve"
++        end
++    elseif room == 1 and q.n > room then
++        why = "room"
++    elseif room >= q.n and not M.can_afford(view, memory, cost, q.n, q.class)
++        and workers < view.population - workers and requested then
++        why = "labor"
++    elseif #ready == 0 then
++        why = "dock"
++    end
++    local t = M.class_tech(view, q.class)
++    print(string.format("classic_lua hull.check class=%s n=%d ready=%d room=%d why=%s legal=%d wood=%d iron=%d"
++        .. " cost=%d/%d epoch=%d", q.class, q.n, #ready, room, why, t.producible and 1 or 0, stock.wood, stock.iron,
++        cost.wood or 0, cost.iron or 0, view.epoch))
+ end
+
+@@ -744,4 +784,5 @@
+             else
+                 local cost = M.cost(q.class)
++                first_hull(view, memory, q, cost, room, workers, requested)
+                 local all = room >= q.n * size
+                 if not all then

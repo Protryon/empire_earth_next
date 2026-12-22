@@ -10,28 +10,29 @@
 
 use crate::astar::area_geom::EeHullRect;
 use crate::astar::hull::EeHullPoint;
+use crate::ids::AreaHandle;
 
 /// One sub sector of a sector (`mSubSectors`' entry).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeAStarSectorSub {
     pub id: u16,
-    /// the `EEAIPathSubSector*`
-    pub sub: u64,
+    /// the `EEAIPathSubSector*`; a damaged save can file none
+    pub sub: Option<AreaHandle>,
 }
 
-/// One link of a sub sector (`mLinks`' entry: the other's id, then the two corner sub sectors or 0).
+/// One link of a sub sector (`mLinks`' entry: the other's id, then the two corner sub sectors).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeAStarSubSectorLink {
     pub id: u16,
-    pub first: u64,
-    pub second: u64,
+    pub first: Option<AreaHandle>,
+    pub second: Option<AreaHandle>,
 }
 
 /// A sector's lists (opaque to C++).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EeAStarSectorLists {
     pub sub_sectors: Vec<EeAStarSectorSub>,
-    pub neighbors: Vec<u64>,
+    pub neighbors: Vec<Option<AreaHandle>>,
     pub path_area_ids: Vec<u16>,
 }
 
@@ -39,7 +40,7 @@ pub struct EeAStarSectorLists {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EeAStarSubSectorLists {
     pub links: Vec<EeAStarSubSectorLink>,
-    pub neighbors: Vec<u64>,
+    pub neighbors: Vec<Option<AreaHandle>>,
 }
 
 /// `EEAIPathSector`'s members.
@@ -63,7 +64,7 @@ pub struct EeAStarSubSectorRecord {
     /// `mLocation`: the tiles' center
     pub location: EeHullPoint,
     /// `mSector`: the `EEAIPathSector*`
-    pub sector: u64,
+    pub sector: Option<AreaHandle>,
     /// `mNumTiles`
     pub num_tiles: i32,
     /// `mContinentID`, `mPathAreaID`, `mID`
@@ -100,16 +101,16 @@ impl EeAStarSubSectorRecord {
 
 impl EeAStarSectorLists {
     /// `mSubSectors.insert((id, sub))`.
-    pub fn insert_sub(&mut self, id: u16, sub: u64) {
+    pub fn insert_sub(&mut self, id: u16, sub: Option<AreaHandle>) {
         if let Err(at) = crate::order::search_by(&self.sub_sectors, |s| s.id.cmp(&id)) {
             self.sub_sectors.insert(at, EeAStarSectorSub { id, sub });
         }
     }
 
     /// `AddNeighbor`: unless listed.
-    pub fn add_neighbor(&mut self, continent: u64) {
-        if !self.neighbors.contains(&continent) {
-            self.neighbors.push(continent);
+    pub fn add_neighbor(&mut self, continent: AreaHandle) {
+        if !self.neighbors.contains(&Some(continent)) {
+            self.neighbors.push(Some(continent));
         }
     }
 
@@ -151,7 +152,8 @@ impl EeAStarSubSectorLists {
 
     /// `RemoveNeighbor`: every link to `other` (its id) or through it, then `other` from the neighbours (the first);
     /// whether it was a neighbour.
-    pub fn remove_neighbor(&mut self, other: u64, other_id: u16) -> bool {
+    pub fn remove_neighbor(&mut self, other: AreaHandle, other_id: u16) -> bool {
+        let other = Some(other);
         self.links.retain(|l| !(l.id == other_id || l.first == other || l.second == other));
         match self.neighbors.iter().position(|&n| n == other) {
             Some(at) => {
@@ -177,15 +179,15 @@ impl EeAStarSectorRecord {
         self.lists = EeAStarSectorLists::default();
     }
 
-    pub fn insert_sub(&mut self, id: u16, sub: u64) {
+    pub fn insert_sub(&mut self, id: u16, sub: Option<AreaHandle>) {
         self.lists.insert_sub(id, sub);
     }
 
-    pub fn add_neighbor(&mut self, continent: u64, unique: bool) {
+    pub fn add_neighbor(&mut self, continent: AreaHandle, unique: bool) {
         if unique {
             self.lists.add_neighbor(continent);
         } else {
-            self.lists.neighbors.push(continent);
+            self.lists.neighbors.push(Some(continent));
         }
     }
 
@@ -205,7 +207,7 @@ impl EeAStarSubSectorRecord {
         Self {
             lists: EeAStarSubSectorLists::default(),
             location: EeHullPoint::default(),
-            sector: 0,
+            sector: None,
             num_tiles: 0,
             continent_id: 0,
             path_area_id: 0,
@@ -220,7 +222,7 @@ impl EeAStarSubSectorRecord {
         self.lists = EeAStarSubSectorLists::default();
     }
 
-    pub fn neighbors(&self) -> &[u64] {
+    pub fn neighbors(&self) -> &[Option<AreaHandle>] {
         &self.lists.neighbors
     }
 }
@@ -235,17 +237,24 @@ impl Default for EeAStarSubSectorRecord {
 mod tests {
     use super::*;
 
+    fn area(handle: usize) -> Option<AreaHandle> {
+        AreaHandle::from_raw(handle)
+    }
+
     #[test]
     fn sector_lists_keep_the_containers_orders() {
         let mut s = EeAStarSectorLists::default();
-        s.insert_sub(5, 0x50);
-        s.insert_sub(2, 0x20);
-        s.insert_sub(5, 0x55);
-        assert_eq!(s.sub_sectors, vec![EeAStarSectorSub { id: 2, sub: 0x20 }, EeAStarSectorSub { id: 5, sub: 0x50 }]);
-        s.add_neighbor(7);
-        s.add_neighbor(3);
-        s.add_neighbor(7);
-        assert_eq!(s.neighbors, vec![7, 3]);
+        s.insert_sub(5, area(0x50));
+        s.insert_sub(2, area(0x20));
+        s.insert_sub(5, area(0x55));
+        assert_eq!(
+            s.sub_sectors,
+            vec![EeAStarSectorSub { id: 2, sub: area(0x20) }, EeAStarSectorSub { id: 5, sub: area(0x50) }]
+        );
+        for continent in [7, 3, 7] {
+            s.add_neighbor(AreaHandle::fixture(continent));
+        }
+        assert_eq!(s.neighbors, vec![area(7), area(3)]);
         for id in [4, 1, 4, 9] {
             s.add_path_area_id(id);
         }
@@ -257,20 +266,23 @@ mod tests {
     #[test]
     fn sub_sector_links_are_a_multimap() {
         let mut l = EeAStarSubSectorLists::default();
-        l.insert_link(EeAStarSubSectorLink { id: 3, first: 1, second: 0 });
-        l.insert_link(EeAStarSubSectorLink { id: 1, first: 2, second: 0 });
-        l.insert_link(EeAStarSubSectorLink { id: 3, first: 4, second: 5 });
-        assert_eq!(l.links.iter().map(|k| (k.id, k.first)).collect::<Vec<_>>(), vec![(1, 2), (3, 1), (3, 4)]);
+        l.insert_link(EeAStarSubSectorLink { id: 3, first: area(1), second: None });
+        l.insert_link(EeAStarSubSectorLink { id: 1, first: area(2), second: None });
+        l.insert_link(EeAStarSubSectorLink { id: 3, first: area(4), second: area(5) });
+        assert_eq!(
+            l.links.iter().map(|k| (k.id, k.first)).collect::<Vec<_>>(),
+            vec![(1, area(2)), (3, area(1)), (3, area(4))]
+        );
         assert_eq!(l.links_of(3).len(), 2);
         assert_eq!(l.links_of(2).len(), 0);
-        l.neighbors = vec![9, 8, 9];
-        assert!(l.remove_neighbor(9, 1));
-        assert_eq!(l.neighbors, vec![8, 9]);
-        assert_eq!(l.links.iter().map(|k| (k.id, k.first)).collect::<Vec<_>>(), vec![(3, 1), (3, 4)]);
-        assert!(!l.remove_neighbor(5, 7)); // not a neighbour; the links through it go
-        assert_eq!(l.links, vec![EeAStarSubSectorLink { id: 3, first: 1, second: 0 }]);
+        l.neighbors = vec![area(9), area(8), area(9)];
+        assert!(l.remove_neighbor(AreaHandle::fixture(9), 1));
+        assert_eq!(l.neighbors, vec![area(8), area(9)]);
+        assert_eq!(l.links.iter().map(|k| (k.id, k.first)).collect::<Vec<_>>(), vec![(3, area(1)), (3, area(4))]);
+        assert!(!l.remove_neighbor(AreaHandle::fixture(5), 7)); // not a neighbour; the links through it go
+        assert_eq!(l.links, vec![EeAStarSubSectorLink { id: 3, first: area(1), second: None }]);
         l.remove_links(3);
         assert!(l.links.is_empty());
-        assert!(!l.remove_neighbor(1, 0));
+        assert!(!l.remove_neighbor(AreaHandle::fixture(1), 0));
     }
 }

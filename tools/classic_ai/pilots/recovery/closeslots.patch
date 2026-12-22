@@ -1,0 +1,39 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -1572,4 +1572,26 @@
+ end
+
++-- An obsolete class can no longer fill a slot, even when a living
++-- soldier upgrades in place. Keep any available matching soldiers.
++local function reachable_slots(view, memory, g, free)
++    if view.era < ERA.copper then return end
++    local outdated
++    for i, slot in ipairs(g.slots) do
++        local tech = U.class_tech(view, slot.c)
++        if tech and tech.obsolete and not free[slot.c] then
++            outdated = outdated or {}
++            outdated[#outdated + 1] = i
++        end
++    end
++    if outdated then
++        print(string.format("classic_lua army.retire id=%d held=%d drop=%d slots=%d",
++            g.id, #g.units, #outdated, #g.slots))
++        for i = #outdated, 1, -1 do
++            local slot = table.remove(g.slots, outdated[i])
++            if slot.asked then U.cancel_request(memory, slot.c, 1) end
++        end
++    end
++end
++
+ -- Personnel's FillRequest: each open slot takes a free unit of its class, else one is ordered (once); the
+ -- deadline drops the open slots (Cancel)
+@@ -1578,6 +1600,9 @@
+     local pool, list = free_pool(memory)
+     local used = {}
++    local free = {}
++    for _, u in ipairs(list) do free[u.type] = true end
+     for _, g in ipairs(G.all(mem)) do
+         if g.slots ~= nil and #g.slots > 0 then
++            reachable_slots(view, memory, g, free)
+             -- A formed land attack need not wait ten minutes for every requested class.
+             local expired = view.time >= (g.deadline or 0)

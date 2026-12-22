@@ -9,7 +9,7 @@ use crate::netmsg::{
     bodies::replay::{self, Cursor, Message, Rules},
 };
 use crate::world::{game_hooks::RestoreRecord, outputs::Output};
-use std::sync::Arc;
+use std::rc::Rc;
 
 /// Carry alongside the owning world across steps. A restored match also
 /// needs its remaining packet tape, scripts, round and physics save.
@@ -87,13 +87,13 @@ impl Server {
     /// ticks from a batch pass None. Empty batches can still change state.
     /// Recover from a checkpoint on command or simulation failure. Return
     /// queued outputs even after a partially committed turn.
-    pub fn step(&mut self, store: &Arc<WorldStore>, batch: Option<Batch<'_, '_>>, turn: Turn<'_>) -> Step {
+    pub fn step(&mut self, store: &Rc<WorldStore>, batch: Option<Batch<'_, '_>>, turn: Turn<'_>) -> Step {
         self.step_at_speed(store, batch, turn, None)
     }
 
     pub(crate) fn step_at_speed(
         &mut self,
-        store: &Arc<WorldStore>,
+        store: &Rc<WorldStore>,
         batch: Option<Batch<'_, '_>>,
         turn: Turn<'_>,
         speed: Option<f32>,
@@ -131,7 +131,7 @@ impl Server {
 
     fn run(
         &mut self,
-        store: &Arc<WorldStore>,
+        store: &Rc<WorldStore>,
         batch: Option<Batch<'_, '_>>,
         turn: Turn<'_>,
         game_speed: Option<f32>,

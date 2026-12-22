@@ -11,6 +11,7 @@ use std::sync::{Condvar, Mutex, OnceLock};
 
 use ee_sim::world::game_hooks::WorldStore;
 use ee_sim::World;
+use parking_lot::ReentrantMutex;
 
 /// Whether `EE_UNIT_POOL` asks for heap units (its value starts with `0`): a debugging aid (a pool slot is reused
 /// at once, so AddressSanitizer cannot see a unit released one reference too early).
@@ -223,6 +224,10 @@ pub struct WorldCell {
     pub(crate) preload: std::sync::Arc<crate::preload_queue::PreloadQueue>,
     /// What the minimap shows, for graphics and the UI.
     pub(crate) minimap: crate::rts::minimap::Published,
+    /// The clock and what else the HUD and the headless driver show.
+    pub(crate) status: crate::gamecpp::status::Published,
+    /// The slots that hold a player, for the network's threads.
+    pub(crate) present: crate::rts::roster::Present,
     // Written once, by the network's start; the UI and network threads read it.
     build: OnceLock<crate::gamecpp::entry::BuildIdentity>,
     pub(crate) farms: crate::gamecpp::session_objs::FarmRoute,
@@ -234,10 +239,15 @@ pub struct WorldCell {
     #[cfg(not(test))]
     alerts: crate::gamecpp::player_hosts::AlertChannels,
     session: OnceLock<ee_sim::world::game_hooks::GameSession>,
+    /// Taken after the frame gate, for one access of the World each time. A callback that comes back to the World on the
+    /// same thread reaches the store's borrow check instead of waiting for itself.
     #[cfg(not(test))]
-    world: WorldStore,
+    world: ReentrantMutex<WorldStore>,
     #[cfg(test)]
-    world: Option<WorldStore>,
+    world: Option<ReentrantMutex<WorldStore>>,
+    /// Whether the World has a team, for the server, which asks while it holds its send lock. Only [`Self::locked_edit`]
+    /// writes it.
+    has_teams: AtomicBool,
     #[cfg(not(test))]
     pub(super) shared: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     #[cfg(test)]
@@ -347,6 +357,8 @@ impl WorldCell {
             preload: Default::default(),
             farms: Default::default(),
             minimap: Default::default(),
+            status: Default::default(),
+            present: Default::default(),
             build: OnceLock::new(),
             cheats: Default::default(),
             game_timer: Default::default(),
@@ -360,8 +372,10 @@ impl WorldCell {
             shared,
             #[cfg(test)]
             shared: None,
+            // A new World has no teams.
+            has_teams: AtomicBool::new(false),
             #[cfg(not(test))]
-            world,
+            world: ReentrantMutex::new(world),
             #[cfg(test)]
             world: None,
             enforce_guard: AtomicBool::new(false),
@@ -386,6 +400,8 @@ impl WorldCell {
             preload: Default::default(),
             farms: Default::default(),
             minimap: Default::default(),
+            status: Default::default(),
+            present: Default::default(),
             build: OnceLock::new(),
             cheats: Default::default(),
             game_timer: Default::default(),
@@ -395,7 +411,8 @@ impl WorldCell {
             session: OnceLock::new(),
             camera: graphics.media().camera.clone(),
             graphics_run: crate::graphics_owner::RunGraphics::new(graphics),
-            world: Some(access),
+            has_teams: AtomicBool::new(false),
+            world: Some(ReentrantMutex::new(access)),
             shared: Some(shared),
             enforce_guard: AtomicBool::new(false),
         }
@@ -436,6 +453,15 @@ pub fn shared() -> std::sync::Arc<ee_sim::world::game_hooks::SharedWorld> {
 }
 
 impl WorldCell {
+    /// Change the player slots of this session's World, and what the network's threads see of them.
+    pub(crate) fn edit_roster<R>(
+        &self,
+        edit: impl FnOnce(&mut crate::rts::roster::Roster<'_>) -> R,
+        world: &mut World,
+    ) -> R {
+        crate::gamecpp::global_objects::edit_world_roster(&world.shared, &self.present, edit)
+    }
+
     /// Session identity remains available even during reentrant callbacks.
     #[cfg(not(test))]
     pub(crate) fn shared(&self) -> std::sync::Arc<ee_sim::world::game_hooks::SharedWorld> {
@@ -525,19 +551,19 @@ pub fn try_read_lock() -> bool {
     }
 }
 
-/// Returns whether [`World`] currently has at least one team (`!World::teams.is_empty()`),
-/// mirrored atomically on every mutable [`WorldCell`] borrow so `sv_send_thread` never blocks on
-/// [`WorldCell`] while holding `send_ct_lock`.
-#[cfg(not(test))]
 impl WorldCell {
+    /// Returns whether [`World`] had at least one team after its last edit, so `sv_send_thread` never blocks on
+    /// [`WorldCell`] while holding `send_ct_lock`.
+    #[cfg(not(test))]
     pub(crate) fn has_teams(&self) -> bool {
-        self.world.has_teams()
+        self.has_teams.load(Ordering::Acquire)
     }
-}
-#[cfg(test)]
-impl WorldCell {
+    #[cfg(test)]
     pub(crate) fn has_teams(&self) -> bool {
-        self.inspect(Location::caller(), World::has_teams)
+        match &self.world {
+            Some(_) => self.has_teams.load(Ordering::Acquire),
+            None => self.inspect(Location::caller(), World::has_teams),
+        }
     }
 }
 
@@ -737,7 +763,7 @@ impl WorldScope<'static> {
                 WorldRead::records_only(&records)
             } else {
                 owner.check_access(Location::caller());
-                WorldRead::from_store(&owner.world, &records)
+                WorldRead::from_host(owner, &records)
             };
             (token, Some(owner))
         } else {
@@ -820,9 +846,9 @@ impl<'a> ReleasedWorld<'a> {
 }
 
 impl WorldCell {
-    #[cfg(not(test))]
+    #[cfg_attr(test, allow(dead_code))]
     pub(crate) fn can_pump_events(&self) -> bool {
-        !self.world.borrowed_on_current_thread()
+        !self.store().is_owned_by_current_thread()
     }
 
     /// A worker command holds the gate only until its world edit is complete.
@@ -861,39 +887,38 @@ impl WorldCell {
     #[cfg(not(test))]
     pub(crate) fn inspect<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&World) -> R) -> R {
         self.check_access(caller);
-        self.world.read_at(caller, f)
+        self.world.lock().read_at(caller, f)
     }
 
     #[cfg(test)]
     pub(crate) fn inspect<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&World) -> R) -> R {
         self.check_access(caller);
         match &self.world {
-            Some(world) => world.read_at(caller, f),
+            Some(world) => world.lock().read_at(caller, f),
             None => ee_sim::world::game_hooks::with_world_at(caller, f),
         }
     }
 
     pub(crate) fn update<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&mut World) -> R) -> R {
         self.check_access(caller);
-        #[cfg(not(test))]
-        let store = &self.world;
         #[cfg(test)]
-        let Some(store) = &self.world
-        else {
+        if self.world.is_none() {
             return self.update_fixture(caller, f);
-        };
-        let (result, batch) = crate::gamecpp::net::before_local_delivery(|| {
-            store.commit_at(caller, |world| {
-                self.camera.refresh(&mut world.camera);
-                let result = f(world);
-                crate::gamecpp::game_actions_cpp_host::finish_releases(world);
-                self.minimap.note(world);
-                result
-            })
-        });
-        if let Some(batch) = batch {
-            ee_sim::world::game_hooks::OutputSink::deliver(self, batch);
         }
+        let edit = |world: &mut World| {
+            self.camera.refresh(&mut world.camera);
+            let result = f(world);
+            crate::gamecpp::game_actions_cpp_host::finish_releases(world);
+            self.minimap.note(world);
+            self.status.note(world);
+            debug_assert!(
+                self.present.follows(&crate::gamecpp::records::world_rts(&world.shared)),
+                "the roster changed without its mask at {caller}"
+            );
+            result
+        };
+        let (result, batch) = crate::gamecpp::net::before_local_delivery(|| self.locked_edit(caller, edit));
+        self.dispatch_free(batch);
         result
     }
 }
@@ -907,14 +932,43 @@ struct PendingOutputs {
 }
 
 impl WorldCell {
-    #[cfg(test)]
-    pub(crate) fn tick_store(&self) -> &WorldStore {
+    fn store(&self) -> &ReentrantMutex<WorldStore> {
+        #[cfg(not(test))]
+        return &self.world;
+        #[cfg(test)]
         self.world.as_ref().expect("installed world")
     }
-    #[cfg(not(test))]
-    pub(crate) fn tick_store(&self) -> &WorldStore {
-        self.check_access(Location::caller());
-        &self.world
+
+    /// The one place that lends the World for an edit. Outputs that are ready get their network route while the lock is
+    /// still held, and are for the caller to deliver after it.
+    fn locked_edit<R>(
+        &self,
+        caller: &'static Location<'static>,
+        edit: impl FnOnce(&mut World) -> R,
+    ) -> (R, Option<PendingOutputs>) {
+        let store = self.store().lock();
+        let (result, outputs) = store.write_at(caller, |world| {
+            let result = edit(world);
+            self.has_teams.store(world.has_teams(), Ordering::Release);
+            (result, world.take_outputs())
+        });
+        let ready = outputs.and_then(|outputs| store.ready_outputs(outputs));
+        (result, ready.map(|outputs| self.routed(outputs)))
+    }
+
+    fn routed(&self, outputs: Vec<ee_sim::world::outputs::Output>) -> PendingOutputs {
+        PendingOutputs { transport: self.transport_for(&outputs), outputs }
+    }
+
+    /// Deliver what an edit returned. The network's code runs here, so this thread must not hold the World's lock. The
+    /// callbacks of [`WorldStore::after_edit`] still do: docs/progress/sim-no-locks.md.
+    fn dispatch_free(&self, batch: Option<PendingOutputs>) {
+        let Some(batch) = batch else { return };
+        debug_assert!(
+            !self.store().is_owned_by_current_thread() || self.store().lock().runs_callbacks(),
+            "outputs delivered with the World locked"
+        );
+        self.dispatch_outputs(batch);
     }
 
     /// Group owned notifications across a bounded set of physics edits.
@@ -922,21 +976,29 @@ impl WorldCell {
     /// pending prefix during the producing edit, before those links expire.
     #[track_caller]
     pub(crate) fn defer_outputs<R>(&self, run: impl FnOnce() -> R) -> R {
-        self.check_access(Location::caller());
-        #[cfg(not(test))]
-        let store = &self.world;
-        #[cfg(test)]
-        let Some(store) = &self.world
-        else {
-            return run();
-        };
-        let Some(phase) = store.defer_outputs() else { return run() };
-        let result = run();
-        while let Some(outputs) = phase.take_pending() {
-            // Replant is always a barrier and goes through transport_for.
-            self.dispatch_outputs(PendingOutputs { outputs, transport: None });
+        /// Ends the phase on every way out. What still waits then goes with it, and not into a later tick.
+        struct Phase<'a>(&'a ReentrantMutex<WorldStore>);
+        impl Drop for Phase<'_> {
+            fn drop(&mut self) {
+                self.0.lock().end_phase();
+            }
         }
-        result
+        self.check_access(Location::caller());
+        #[cfg(test)]
+        if self.world.is_none() {
+            return run();
+        }
+        if !self.store().lock().begin_phase() {
+            return run();
+        }
+        let phase = Phase(self.store());
+        let result = run();
+        loop {
+            // Replant is always a barrier and goes through transport_for.
+            let waiting = phase.0.lock().waiting_outputs();
+            let Some(outputs) = waiting else { return result };
+            self.dispatch_free(Some(PendingOutputs { outputs, transport: None }));
+        }
     }
 
     /// Only the thread-local fixture needs a separate dispatch path.
@@ -1141,7 +1203,7 @@ impl WorldCell {
                         // Local recording calls filter_player_input synchronously.
                         // Capture the current route now, then release the edit first.
                         let sender = sender.clone();
-                        self.tick_store().after_edit(move || sender.propose_replant(unit_id));
+                        self.store().lock().after_edit(move || sender.propose_replant(unit_id));
                     }
                 }
                 Output::MayNotUnpack => {
@@ -1161,14 +1223,38 @@ impl WorldCell {
     }
 }
 
-impl ee_sim::world::game_hooks::OutputSink for WorldCell {
-    fn deliver_in(&self, batch: ee_sim::world::game_hooks::OutputBatch<'_>, world: &mut ee_sim::World) {
-        let transport = self.transport_for(batch.records());
-        self.dispatch_in(PendingOutputs { outputs: batch.into_records(), transport }, world);
+impl ee_sim::world::game_hooks::Host for WorldCell {
+    fn session(&self) -> &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld> {
+        #[cfg(not(test))]
+        return &self.shared;
+        #[cfg(test)]
+        self.shared.as_ref().expect("installed world")
     }
-    fn deliver(&self, batch: ee_sim::world::game_hooks::OutputBatch<'_>) {
-        let transport = self.transport_for(batch.records());
-        self.dispatch_outputs(PendingOutputs { outputs: batch.into_records(), transport });
+    fn read(&self, caller: &'static Location<'static>, read: &mut dyn FnMut(&World)) {
+        self.check_access(caller);
+        self.store().lock().read_at(caller, read);
+    }
+    fn present(&self, outputs: Vec<ee_sim::world::outputs::Output>, world: &mut World) {
+        let ready = self.store().lock().ready_outputs(outputs);
+        if let Some(outputs) = ready {
+            self.dispatch_in(self.routed(outputs), world);
+        }
+    }
+    fn present_waiting(&self, world: &mut World) {
+        let waiting = self.store().lock().waiting_outputs();
+        if let Some(outputs) = waiting {
+            self.dispatch_in(self.routed(outputs), world);
+        }
+    }
+}
+
+impl ee_sim::world::game_hooks::TickHost for WorldCell {
+    /// The World alone. [`Self::update`] also refreshes the camera and finishes releases, which would move work between
+    /// the stages of a tick.
+    fn commit(&self, caller: &'static Location<'static>, edit: &mut dyn FnMut(&mut World)) {
+        self.check_access(caller);
+        let ((), batch) = self.locked_edit(caller, edit);
+        self.dispatch_free(batch);
     }
 }
 
@@ -1176,7 +1262,7 @@ impl ee_sim::world::game_hooks::OutputSink for WorldCell {
 impl ee_sim::world::game_hooks::GameWorld for WorldCell {
     fn access(&self, caller: &'static Location<'static>) -> ee_sim::world::game_hooks::Access<'_> {
         self.check_access(caller);
-        ee_sim::world::game_hooks::Access::Connected { store: &self.world, sink: self }
+        ee_sim::world::game_hooks::Access::Connected(self)
     }
 }
 
@@ -1184,8 +1270,10 @@ impl ee_sim::world::game_hooks::GameWorld for WorldCell {
 impl ee_sim::world::game_hooks::GameWorld for WorldCell {
     fn access(&self, caller: &'static Location<'static>) -> ee_sim::world::game_hooks::Access<'_> {
         self.check_access(caller);
-        let Some(store) = &self.world else { return ee_sim::world::game_hooks::Access::Fixture };
-        ee_sim::world::game_hooks::Access::Connected { store, sink: self }
+        if self.world.is_none() {
+            return ee_sim::world::game_hooks::Access::Fixture;
+        }
+        ee_sim::world::game_hooks::Access::Connected(self)
     }
     fn read(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&World)) {
         self.inspect(caller, f);
@@ -1361,18 +1449,79 @@ mod tests {
     #[test]
     fn nested_notifications_drain_after_the_outer_operation() {
         let cell = WorldCell::isolated();
-        let store = cell.world.as_ref().unwrap();
         let owner: &dyn ee_sim::world::game_hooks::GameWorld = &cell;
         let result = cell.defer_outputs(|| {
-            assert!(store.defer_outputs().is_none());
+            assert!(!cell.store().lock().begin_phase());
             cell.defer_outputs(|| owner.update(World::note_tick));
             // A network record binds inside the producing edit.
             owner.update(|world| world.request_replant(8));
             owner.inspect(World::tick_count)
         });
         assert_eq!(result, 1);
-        assert!(store.defer_outputs().is_some());
+        assert!(cell.store().lock().begin_phase());
         assert!(owner.update(World::take_outputs).is_none());
+    }
+
+    fn elsewhere<R: Send>(run: impl FnOnce() -> R + Send) -> R {
+        std::thread::scope(|scope| scope.spawn(run).join().unwrap())
+    }
+
+    #[test]
+    fn a_phase_belongs_to_its_thread_and_ends_when_it_unwinds() {
+        use ee_sim::world::outputs::Output;
+        let cell = WorldCell::isolated();
+        let notice = |value| vec![Output::ImprovementRejected(vec![value])];
+        let left = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            cell.defer_outputs(|| {
+                assert!(cell.store().lock().ready_outputs(notice(1)).is_none());
+                assert_eq!(elsewhere(|| cell.store().lock().ready_outputs(notice(8))), Some(notice(8)));
+                assert_eq!(cell.store().lock().waiting_outputs(), Some(notice(1)));
+                assert!(cell.store().lock().ready_outputs(notice(2)).is_none());
+                panic!("leave the phase early");
+            })
+        }));
+        assert!(left.is_err());
+        assert_eq!(cell.store().lock().waiting_outputs(), None);
+        assert_eq!(cell.store().lock().ready_outputs(notice(3)), Some(notice(3)));
+    }
+
+    #[test]
+    fn other_threads_wait_for_the_world_but_not_for_its_teams_or_session() {
+        use ee_sim::world::game_hooks::Host;
+        let cell = WorldCell::isolated();
+        let other = WorldCell::isolated();
+        let caller = Location::caller();
+        let form = |world: &mut World| ee_sim::app::teams_ffi::set_team_in(world, 0, &[1, 2]);
+        let ((), batch) = cell.locked_edit(caller, |world| {
+            form(world);
+            assert!(!cell.has_teams());
+            elsewhere(|| {
+                assert!(cell.store().try_lock().is_none());
+                assert!(other.store().try_lock().is_some());
+                assert!(!cell.has_teams());
+                assert!(!std::ptr::eq(cell.session(), other.session()));
+            });
+        });
+        assert!(batch.is_none());
+        assert!(cell.has_teams() && !other.has_teams());
+        assert!(elsewhere(|| cell.store().try_lock().is_some()));
+    }
+
+    #[test]
+    fn event_pump_can_resume_after_an_edit_or_unwind() {
+        let cell = WorldCell::isolated();
+        let caller = Location::caller();
+        assert!(cell.can_pump_events());
+        cell.inspect(caller, |_| assert!(!cell.can_pump_events()));
+        assert!(cell.can_pump_events());
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            cell.update(caller, |_| {
+                assert!(!cell.can_pump_events());
+                panic!("abort the command");
+            })
+        }));
+        assert!(result.is_err());
+        assert!(cell.can_pump_events());
     }
 
     #[test]

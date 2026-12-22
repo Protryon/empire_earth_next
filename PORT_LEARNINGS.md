@@ -48759,6 +48759,21 @@ first, its stack walk can fault again before ASan can resolve the original acces
 - A load replays the research from the list of researched technologies. The replay gives the state after research, not
   the state in between: an epoch that is paid for but not finished lost its lock, and the next epoch's technologies
   had the epoch's prerequisite before it began. State that depends on the order of events must be saved as it is.
+- The shore tiles for docks were collected only by a load, since the manager that collected them in play was removed.
+  So a search found sites after a load and none before. When code goes, look for who else counted on its side effects,
+  and when a load fills something in, ask who fills it in play.
+- In a test, `StormTerrain`'s continents are only for sampling the weather: a tile's own continent is 0, as off the map.
+  A test that asks where a tile lies installs `support/graph.rs`.
+- A citizen carries its load home after the resource is used up, and the drop site's bonus depends on that resource. It
+  is one more holder of a dead unit that `gather_ghosts` did not list.
+- Groups share a formation by reference, and an order that places its group turns the formation for all of them. The save
+  wrote the right values into every group, so the loaded game looked equal and parted only at a later order. Two holders
+  of one mutable record are state themselves: save who shares, not only the values.
+- Three saves of a long run parted for no reason in the code: a merge had brought new scripts into the checkout between
+  the played game and the loaded ones, and every game takes its scripts from the checkout when it starts. The oracle
+  now fails a run whose `data/ai` or `data/db` changed under it. Don't merge while games are queued.
+- `EE_AI_RELOAD=1` never ran a micro step, so games that must match passed without testing it: the first deadline was
+  kept only while a script host stood. Before trusting a comparison, look in the trace for the thing it should test.
 
 ## A unit's own technology is not always the one that makes it (2026-12-22)
 
