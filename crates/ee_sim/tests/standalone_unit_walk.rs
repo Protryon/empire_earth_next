@@ -54,7 +54,7 @@ fn return_orders_resolve_the_base_in_the_session_and_skip_landed_aircraft() {
         }
         let holder = world.name_player(&mut player);
         let selected = world.groups_mut().alloc(Group {
-            player: holder,
+            player: holder.raw_u64(),
             kind: GroupKind::Selected,
             references: 1,
             ..Default::default()

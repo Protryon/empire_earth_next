@@ -110,7 +110,7 @@ impl crate::World {
         self.tech_mut().delete_data(node);
         let fields = self.tech().fields(node);
         if fields.mIsUnitMediaLoaded {
-            assert_eq!(TreeOwner(fields.mTree.expect("player tree")).read(self, 0), None, "loaded unit technology");
+            assert_eq!(TreeOwner(fields.mTree.expect("player tree")).read(self, None), None, "loaded unit technology");
         }
         self.tech_mut().remove_node(node);
     }

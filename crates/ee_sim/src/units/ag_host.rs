@@ -3,7 +3,7 @@
 #![cfg(not(test))]
 
 use super::goals::QueueEntry;
-use crate::ids::{GoalId, UnitClassHandle};
+use crate::ids::{GoalId, PlayerHandle, UnitClassHandle};
 use crate::units::uc_body::{EditTarget, UnitEdit};
 use crate::world::game_hooks::GameWorld;
 
@@ -31,7 +31,7 @@ impl ag::AgRecords for crate::World {
         super::player::PlayerQuery::read(
             super::commands::SplitTarget { technology: order.technology, target: order.target },
             self,
-            order.player,
+            PlayerHandle::from_u64(order.player),
         )
     }
 

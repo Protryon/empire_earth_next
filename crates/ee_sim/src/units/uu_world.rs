@@ -1553,10 +1553,12 @@ impl DepositCredit {
     /// Re-resolve ownership and the resource type after emitting the bonus
     /// effect, which can change either participant.
     pub(super) fn credit(self, world: &mut crate::World, container: u64, carrier: u64) -> (u64, u32) {
-        let player = super::player_units::Roster::OwnerOf(container).resolve(world);
+        let player = super::player_units::Roster::OwnerOf(container).resolve_key(world);
         let resource = world.units().get_by_handle(carrier).map_or(0, |u| u.unit.mResourceType);
-        super::player_kind::add_resource_in(world, player, resource as i32, self.amount);
-        (player, resource)
+        if let Some(player) = player {
+            super::player_kind::add_resource_in(world, player, resource as i32, self.amount);
+        }
+        (crate::ids::PlayerHandle::opt_u64(player), resource)
     }
 
     pub(super) fn finish(self, world: &mut crate::World, container: u64, carrier: u64) {

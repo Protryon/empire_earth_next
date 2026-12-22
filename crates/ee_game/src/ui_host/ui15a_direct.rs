@@ -970,9 +970,9 @@ pub(crate) fn first_distance_squared(call: &FormCallHead, x: f32, y: f32, z: f32
 }
 
 pub(crate) fn player_add_event(x: i64, y: i64, kind: i32, sim_world: &mut ee_sim::World) {
-    let pl = es_direct::current_player(sim_world);
+    let Some(player) = ee_sim::ids::PlayerHandle::from_raw(es_direct::current_player(sim_world)) else { return };
     let Some(ui) = crate::ui_runtime::ui_objects::ui() else { return };
-    let batch = ee_sim::units::player_events::EventBatch::message(pl as u64, (x as i32, y as i32), kind);
+    let batch = ee_sim::units::player_events::EventBatch::message(player, (x as i32, y as i32), kind);
     crate::gamecpp::player_hosts::deliver_events(ui.owner, batch, sim_world);
 }
 

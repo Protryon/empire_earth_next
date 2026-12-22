@@ -2070,8 +2070,8 @@ impl BuildHost for OpHost<'_> {
             super::unit_queries::UnitQueries { unit, class: None }.inspect_link_for(
                 self.owner,
                 |world, record| {
-                    let player = super::rec::player_handle_in(world, record.and_then(|u| u.rts.mPlayer));
-                    super::player_body::nearest_construction_site(world, player, unit)
+                    let player = record.and_then(|u| world.player_key(u.rts.mPlayer?));
+                    player.map_or(0, |player| super::player_body::nearest_construction_site(world, player, unit))
                 },
                 sim_world,
             )
@@ -3054,7 +3054,7 @@ mod work_site_tests {
         cp.objects.mActiveGroup = Some(group);
         let mut player = Box::new(crate::world::Player::new());
         player.kind.mKind = EeUnitsPlayerKindTag::Computer;
-        player.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(world.name_player(&mut cp) as usize);
+        player.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(world.name_player(&mut cp).raw());
         world.set_player(owner, player);
         world.set_player(cp_id, cp);
         let mut worker = Box::new(crate::world::Unit::new(true));
@@ -3300,7 +3300,7 @@ mod work_site_tests {
         let mut human = Box::new(crate::world::Player::new());
         human.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Human;
         let owner_handle = world.name_player(&mut human);
-        world.stage_player(owner, owner_handle as usize);
+        world.stage_player(owner, owner_handle.raw());
         let (first, first_handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let (second, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         for id in [first, second] {

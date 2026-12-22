@@ -101,7 +101,7 @@ impl UnloadPass {
         // A denied room check reports immediately. A failed search re-reads
         // the original part only after the placement callback returned.
         let Failure { player, tile, text } = Failure::read(world, source)?;
-        let mut events = EventBatch::message(PlayerHandle::opt_u64(player), tile, text);
+        let mut events = EventBatch::message(player?, tile, text);
         let next = events.advance(world)?;
         Some(UnloadStep::Notify(Box::new(events), next))
     }

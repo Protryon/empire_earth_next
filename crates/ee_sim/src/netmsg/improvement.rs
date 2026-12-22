@@ -41,9 +41,9 @@ impl AcceptedImprovement {
         let order = self.resolve(world)?;
         let request = ImprovementOrder { unit_type: order.ty, index: order.kind };
         let mut reason = ee_base::ustring::ByteText::new();
-        let buyer = order.buyer.filter(|&buyer| can_buy_in(world, buyer.raw_u64(), request, &mut reason));
+        let buyer = order.buyer.filter(|&buyer| can_buy_in(world, Some(buyer), request, &mut reason));
         if let Some(buyer) = buyer {
-            queue_in(world, buyer.raw_u64(), request);
+            queue_in(world, buyer, request);
         } else if order.local {
             world.improvement_rejected(reason.bytes().to_vec());
         } else {

@@ -56,7 +56,7 @@ impl UnitMutation for DetachTask {
     type Output = u64;
     fn apply(self, world: &mut crate::World, part: u64) -> u64 {
         let Some(unit) = world.units().get_by_handle(part) else { return 0 };
-        let owner = crate::units::rec::player_handle_in(world, unit.rts.mPlayer);
+        let owner = unit.rts.mPlayer.and_then(|id| world.player_key(id));
         let complex = world.units().handle_of_opt(unit.unit.mComplexUnit);
         crate::units::player_kind::detach_in(world, owner, complex);
         complex
@@ -891,7 +891,7 @@ fn member_callbacks_recheck_live_ids_for_freeze_and_the_held_unit_for_kill() {
         owner.buckets[7].first = held as usize;
         owner.buckets[7].count = 1;
         header.rts.mNumPlayers = 2;
-        header.rts.mPlayers[1] = world.name_player(&mut owner) as usize;
+        header.rts.mPlayers[1] = world.name_player(&mut owner).raw();
         world.set_player(slot, owner);
         let store = world.scenario_mut();
         let manager = store.new_manager();
@@ -1005,7 +1005,7 @@ fn names_graphics_and_casts_resolve_only_current_members() {
         player.buckets[7].first = handle as usize;
         player.buckets[7].count = 1;
         header.rts.mNumPlayers = 2;
-        header.rts.mPlayers[1] = world.name_player(&mut player) as usize;
+        header.rts.mPlayers[1] = world.name_player(&mut player).raw();
         world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
 
         let store = world.scenario_mut();

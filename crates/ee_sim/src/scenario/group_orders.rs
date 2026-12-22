@@ -741,7 +741,7 @@ mod tests {
             player.buckets[7].first = handle as usize;
             player.buckets[7].count = 1;
             header.rts.mNumPlayers = 2;
-            header.rts.mPlayers[1] = world.name_player(&mut player) as usize;
+            header.rts.mPlayers[1] = world.name_player(&mut player).raw();
             world.set_player(slot, player);
             let store = world.scenario_mut();
             let manager = store.new_manager();

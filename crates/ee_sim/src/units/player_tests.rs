@@ -517,10 +517,10 @@ fn staged_handle_and_installed_slot_remain_distinct_during_reload() {
     let mut world = crate::World::new();
     let id = crate::ids::PlayerId::new(1).unwrap();
     let staged = world.register_unplaced_player(Box::new(crate::world::Player::new()));
-    let slot = PlayerLookup::SlotOf(staged);
-    let handle = PlayerLookup::Handle(staged);
+    let slot = PlayerLookup::SlotOf(Some(staged));
+    let handle = PlayerLookup::Handle(Some(staged));
     assert!(slot.get(&world).is_none());
-    world.stage_player(id, staged as usize);
+    world.stage_player(id, staged.raw());
     assert!(slot.get_mut(&mut world).is_none());
     handle.get_mut(&mut world).unwrap().rts.mPlayerID = 7;
     assert!(slot.get(&world).is_none());
@@ -555,13 +555,13 @@ fn player_handle_follows_installation_only_in_its_own_world() {
     let mut player = Box::new(crate::world::Player::new());
     player.rts.mPlayerID = 1;
     let handle = world.register_unplaced_player(player);
-    world.stage_player(slot, handle as usize);
+    world.stage_player(slot, handle.raw());
     let session = TestOwner(Mutex::new(world));
     let other = TestOwner(Mutex::new(crate::World::new()));
-    let mut refs = refs_of(&session, handle).unwrap();
+    let mut refs = refs_of(&session, Some(handle)).unwrap();
 
     assert_eq!(refs.player_id(), 1);
-    assert_eq!(refs_of(&other, handle).unwrap().player_id(), 0);
+    assert_eq!(refs_of(&other, Some(handle)).unwrap().player_id(), 0);
     with_ref(&refs, |p| {
         p.fields_mut(|f| f.mNumHeroes = 3);
         p.saved_mut(|s| s.mResourceCaps[2] = 19);
@@ -615,7 +615,7 @@ fn live_prices_use_class_costs_and_charge_the_required_statistic_once() {
     }
     let owner =
         Session { world: std::sync::Mutex::new(world), reads: AtomicUsize::new(0), writes: AtomicUsize::new(0) };
-    let refs = refs_of(&owner, player).unwrap();
+    let refs = refs_of(&owner, Some(player)).unwrap();
     with_ref(&refs, |p| {
         assert!(p.can_afford(node.to_raw(), 9, 1));
         (&owner as &dyn crate::world::game_hooks::GameWorld)
@@ -650,9 +650,9 @@ fn improvement_progress_reads_the_current_queue_and_upgrade() {
     p.fields.mQueued.map.insert(2, (0., vec![1, 2, 1]));
     let player = w.register_unplaced_player(p);
     let order = Order { unit_type: 2, index: 1 };
-    assert_eq!(improvement::Progress(order).read(&w, player), Some((5, 1)));
+    assert_eq!(improvement::Progress(order).read(&w, Some(player)), Some((5, 1)));
     w.player_by_handle_mut(player).unwrap().objects.upgrades.clear();
-    assert_eq!(improvement::Progress(order).read(&w, player), None);
+    assert_eq!(improvement::Progress(order).read(&w, Some(player)), None);
     let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(w));
     assert!(matches!(
         (&owner as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| PlayerEdit::run(
@@ -784,7 +784,7 @@ fn live_cancellation_and_queue_repair_each_publish_once() {
     let player = world.register_unplaced_player(pl);
     let owner = Session { world: Mutex::new(world), writes: AtomicUsize::new(0) };
     let current = || owner.world.lock().unwrap().player_by_handle(player).unwrap().fields.mQueued.map.clone();
-    let refs = refs_of(&owner, player).unwrap();
+    let refs = refs_of(&owner, Some(player)).unwrap();
     with_ref(&refs, |p| {
         (&owner as &dyn crate::world::game_hooks::GameWorld)
             .update(|sim_world| p.remove_queued(&owner, 2, 1, true, sim_world));
