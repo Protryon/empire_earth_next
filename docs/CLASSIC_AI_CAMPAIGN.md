@@ -30,6 +30,12 @@ on 767. On 792 two earlier parties got one worker between them
 and the ordinary attack got 19. All twelve instrumented replays
 matched their original ticks.
 
+[Waiting for 48 departing troops](CLASSIC_FULL_ATTACKS.md)
+kept both wins and saved 40 minutes on 767 and 19 on 779.
+On 792 the first party left about three minutes earlier
+and the victory came 34 minutes later. We tested
+waiting for Dark there and got the original victory back.
+
 ## Copper defense and missing miners
 
 On 745 the town spent 1,235 of its 1,241 gold when the

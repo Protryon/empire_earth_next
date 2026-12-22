@@ -488,3 +488,7 @@ nearacre - econ@1bf0016232 +
 lightguard quickbar +
 lastguard quickbar +
 savepriests - units@1bf0016232 +
+breakin paircrew +
+crowdcrew paircrew +
+darkcrew crowdcrew +
+darksent darkcrew +rollcall
