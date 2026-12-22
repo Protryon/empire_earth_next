@@ -76,7 +76,7 @@ pub(crate) fn present_camera(
                     let world = &*sim_world;
                     ee_sim::units::uu_cases::world_unit_in(world, unit.raw())
                 }) as usize;
-                let offset = owner.camera.edit_fields(|fields| fields.mEndOffset);
+                let offset = owner.camera.edit_fields(|fields| fields.end_offset);
                 let focus = super::camera_host::unit_point_in(owner, super::records::UnitKey::Handle(unit), sim_world);
                 let key = ee_sim::scenario::media_effects::camera_key(
                     offset,
@@ -87,13 +87,13 @@ pub(crate) fn present_camera(
                 camera_io::add_key(
                     owner,
                     crate::app::camera::EeAppCameraKey {
-                        mT00: key.view_turn,
-                        mT40: key.offset_turn,
-                        mOffset: key.offset,
-                        mFocus: key.focus,
-                        mWait: key.wait,
-                        mRate: key.rate,
-                        mChanged: key.changed,
+                        view_turn: key.view_turn,
+                        offset_turn: key.offset_turn,
+                        offset: key.offset,
+                        focus: key.focus,
+                        wait: key.wait,
+                        rate: key.rate,
+                        changed: key.changed,
                     },
                 );
             }
