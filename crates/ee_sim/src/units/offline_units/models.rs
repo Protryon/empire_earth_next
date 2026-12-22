@@ -74,7 +74,7 @@ impl Catalog {
         world: &World,
         placement: &UnitPhysicalModel,
     ) -> Result<Option<Key>, &'static str> {
-        if placement.built_volumes.is_some() {
+        if placement.built.is_some() {
             return Err("unsupported unit model");
         }
         let (key, collision) = match placement.model {

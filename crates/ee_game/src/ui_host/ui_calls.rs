@@ -187,12 +187,6 @@ pub(crate) fn ui_game<C: Cpp + ?Sized>(
             c.select_default_scenario(Text::of(&name), sim_world);
             0
         }
-        EE_SCREENS_UG_OP_NEW_SERVER => {
-            c.delete_communications();
-            c.new_local_server(world_cell);
-            c.server_start_threads();
-            0
-        }
         EE_SCREENS_UG_OP_SERVER_LOAD => {
             c.server_allow_new_players(false);
             c.server_set_load_responses(false);
@@ -261,13 +255,6 @@ pub(crate) fn ui_game<C: Cpp + ?Sized>(
                 c.physics_post_init(world_cell);
             } else {
                 c.physics_init(sim_world, world_cell);
-            }
-            0
-        }
-        EE_SCREENS_UG_OP_NEW_CLIENT => {
-            if c.communications() != 0 {
-                c.delete_communications();
-                new_client(c, world_cell);
             }
             0
         }
