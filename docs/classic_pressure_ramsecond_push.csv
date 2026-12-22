@@ -1,0 +1,3 @@
+pair,seed,seat,policy,last_sample_ms,first_ms,checks,below_minimum,quiet_lead,one_tower,two_towers,with_samson,with_guns,with_siege,any_siege,opened,allowed,raids,pushes,sent,small,retreats,back_losing,back_attrition,back_bled,back_time,finished,finished_sent,finished_left,nowhere
+ramedge,774,2,paircrew,9000017,7074215,0,0,0,0,0,0,0,0,0,0,2,16,2,48,0,2,0,1,1,0,2,48,32,0
+ramedge,774,2,ramedge,9000017,5678855,0,0,0,0,0,0,0,0,0,0,4,16,4,118,0,4,0,1,3,0,4,118,73,0

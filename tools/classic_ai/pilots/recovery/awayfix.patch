@@ -1,0 +1,21 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -411,6 +411,16 @@
+         end
+         if best ~= nil then
+-            table.remove(workers, bk)
+-            ai.repair({best.id}, b.id)
++            local long = view.era >= ERA.copper and bd > 15^2
++            local reason
++            if long then
++                if R.enemy_near(b.x, b.y) then reason = "enemy" end
++            end
++            if reason then
++                print(string.format("classic_lua repair.defer worker=%d from=%d,%d to=%d class=%s at=%d,%d built=%d why=%s",
++                    best.id, best.x, best.y, b.id, b.type, b.x, b.y, b.built and 1 or 0, reason))
++            else
++                table.remove(workers, bk)
++                ai.repair({best.id}, b.id)
++            end
+         end
+     end
