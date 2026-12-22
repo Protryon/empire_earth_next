@@ -1,8 +1,8 @@
 //! EEWorld's ghost units (game core lane, round 15; was the C++'s `EEWorld::mGhostUnits`, a
 //! `std::vector<EEGhostUnit*>` at +0x9c0 whose standard-library size moved every later member of the world): the
 //! placement ghosts of the build gate and the scenario editor, in the order they were added. The ghosts are the
-//! world's (`World::ghost`); the list holds their ids. The ghosts' own lock (`mGhostUnitsLock`) stays the callers'
-//! to hold around a walk, as before; world borrows end before media callbacks.
+//! world's (`World::ghost`); the list holds their ids. The game holds its own section around a walk whose media
+//! callbacks run between two borrows of the world (`mGhostUnitsLock`, `WorldCell::ghost_section`).
 
 use crate::ids::GhostId;
 use crate::units::ghost_body::Placement;
@@ -16,7 +16,6 @@ use std::sync::Arc;
 /// preview must not retain the world or affect the next session's draw flag.
 #[derive(Default, Debug)]
 pub struct GhostPreview {
-    pub section: Arc<ee_base::ts::ReentrantMutex>,
     visible: AtomicBool,
 }
 
@@ -253,8 +252,6 @@ mod tests {
     use crate::world::game_hooks::{with_world, with_world_mut};
 
     fn clear() {
-        let preview = with_world(|w| w.shared.ghost_units.clone());
-        let _guard = preview.section.lock();
         let mut finished = None;
         while let Some(media) = with_world_mut(|w| MediaStep::DestroyNext { finished }.prepare(w)) {
             finished = Some(media.id);
@@ -391,11 +388,10 @@ mod tests {
     }
 
     #[test]
-    fn ghost_sections_belong_to_individual_worlds_and_allow_reentrant_clears() {
+    fn ghost_previews_belong_to_individual_worlds() {
         use crate::world::game_hooks::WorldAccess;
         let first = with_world(|w| Arc::clone(&w.shared));
         let other = WorldAccess::new(crate::World::new());
-        let _guard = first.ghost_units.section.lock();
         assert!(with_world(|w| Arc::ptr_eq(&first.ghost_units, &w.shared.ghost_units)));
         first.ghost_units.set_visible(true);
         assert!(!other.shared().ghost_units.visible());

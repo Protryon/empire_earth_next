@@ -14,16 +14,11 @@ pub(super) struct Center {
 impl CpHandle {
     /// Read the epoch before any escape orders. The strategy clock sets
     /// epoch_start while the published game clock ages the danger zones.
-    pub(super) fn begin_strategy(
-        self,
-        world: &mut World,
-        state: &mut super::next_state::NextState,
-        time: u32,
-        now: u32,
-    ) -> usize {
+    pub(super) fn begin_strategy(self, world: &mut World, time: u32, now: u32) -> usize {
         let player = world.player_by_handle(self.0).expect("registered player");
         let epoch = player.objects.mTechnologies.map_or(0, |id| world.tech().tree_fields(id).mCurrentEpoch);
-        state.note_epoch(epoch, time);
+        super::next_state::LiveNext::for_player(world, self).1.apply(|state| state.note_epoch(epoch, time));
+        let player = world.player_by_handle(self.0).expect("registered player");
         if !player.computer().expect("computer player").fields.mCanGather {
             return 0;
         }
@@ -137,17 +132,17 @@ mod tests {
         let p = world.player_by_handle_mut(me.0).unwrap();
         p.objects.mTechnologies = Some(tree);
         p.computer_mut().unwrap().fields.mCanGather = false;
-        let mut s = crate::ai::next_state::NextState::default();
-        s.note_epoch(2, 1);
+        let state = crate::ai::next_state::LiveNext::for_player;
+        state(&mut world, me).1.apply(|s| s.note_epoch(2, 1));
         me.report_danger(&mut world, [2, 4], 10, 1);
-        assert_eq!(me.begin_strategy(&mut world, &mut s, 7, 30_011), 0);
-        assert_eq!((s.epoch, s.epoch_start), (3, 7));
+        assert_eq!(me.begin_strategy(&mut world, 7, 30_011), 0);
+        assert_eq!(state(&mut world, me).1.apply(|s| (s.epoch, s.epoch_start)), (3, 7));
         assert!(me.in_danger_range(&world, [2, 4], 0));
         world.player_by_handle_mut(me.0).unwrap().computer_mut().unwrap().fields.mCanGather = true;
-        assert_eq!(me.begin_strategy(&mut world, &mut s, 8, 30_010), 1);
-        assert_eq!(me.begin_strategy(&mut world, &mut s, 9, 30_011), 0);
+        assert_eq!(me.begin_strategy(&mut world, 8, 30_010), 1);
+        assert_eq!(me.begin_strategy(&mut world, 9, 30_011), 0);
         assert!(!me.in_danger_range(&world, [2, 4], 0));
-        assert_eq!(s.epoch_start, 7);
+        assert_eq!(state(&mut world, me).1.apply(|s| s.epoch_start), 7);
     }
 
     #[test]

@@ -1,0 +1,3 @@
+seed,seat,policy,from_ms,through_ms,since_ms,field_responses,field_targets,withdrawals,selections,distinct,focused,considered,selected,repeated,redirected,turns,turned,identified,home,home_moving,home_withdrawing,home_militia,home_turned_before_contact,middle,middle_field_kills,stone_thrower,ballista,field_kills
+1323416794,2,control,3960082,7200014,0,0,0,80,683,160,20,800,279,198,36,9,9,105,18,4,5,4,1,36,7,21,0,21
+1323416794,2,fieldgun,3960082,7200014,0,1,1,75,769,154,28,970,459,274,62,8,8,94,4,2,3,1,1,20,5,15,0,15

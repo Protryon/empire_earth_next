@@ -48639,3 +48639,13 @@ first, its stack walk can fault again before ASan can resolve the original acces
   members of the same move as obstacles and moved their slots to whole tiles outside the block.
   Ignore those members for compact orders. Other stationary clusters, terrain and buildings
   still constrain the slots. Other presets, fleets and computer orders keep their spacing.
+
+## A copied target folder can hide a stale crate (2026-12-22)
+
+- Cargo identifies a workspace member by its path relative to the workspace and decides from
+  file times whether it is fresh. A `git archive` export carries the commit's old times, so an
+  export given a copy of another checkout's target folder kept that checkout's `ee_sim`. It
+  showed only because an `ee_game` call no longer matched. Touch every exported source after
+  copying a target folder, or start with an empty one.
+- An export has no `.git`, so `ee_base`'s build script cannot find the toolchain through the main
+  checkout. Set `EE_TOOLCHAIN` to a folder that holds `fonts/`.

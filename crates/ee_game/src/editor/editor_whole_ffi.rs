@@ -19,7 +19,7 @@ impl Host<'_> {
 impl SepHost for Host<'_> {
     fn with_placement<R: Default>(&mut self, work: impl FnOnce(&mut Self) -> R) -> R {
         let Some(preview) = &self.0 else { return R::default() };
-        let _placement = preview.preview.section.clone().lock_arc();
+        let _placement = preview.world.ghost_section.clone().lock_arc();
         work(self)
     }
 

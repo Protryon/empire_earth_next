@@ -269,7 +269,13 @@ impl UcHost for Mock {
     fn start_unit_action(&mut self, unit: u64, action: u32, _sim_world: &mut crate::World) {
         self.starts.push((unit, action))
     }
-    fn edit_unit(&mut self, unit: u64, edit: UnitEdit, _sim_world: &mut crate::World) {
+    fn edit_unit(
+        &mut self,
+        unit: impl Into<crate::units::rec::UnitRef>,
+        edit: UnitEdit,
+        _sim_world: &mut crate::World,
+    ) {
+        let unit = unit.into().handle;
         self.edits.push((unit, edit))
     }
     fn stop_unit_effect(&mut self, unit: u64, _sim_world: &mut crate::World) {

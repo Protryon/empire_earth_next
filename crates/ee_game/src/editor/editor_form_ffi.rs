@@ -191,10 +191,10 @@ pub(crate) fn update_model(shell: usize, edit: impl FnOnce(&mut EditorModel)) {
 pub(super) fn rotate_units(
     shell: usize,
     input: crate::editor::editor_unit::RotationInput,
-) -> Option<(f32, &'static crate::sim_world::WorldCell, std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>)> {
+) -> Option<(f32, &'static crate::sim_world::WorldCell)> {
     read_editor(shell, |form| {
         let angle = form.model.lock().unit_rotation.input(input)?;
-        Some((angle, form.owner, form.session.clone()))
+        Some((angle, form.owner))
     })
     .flatten()
 }

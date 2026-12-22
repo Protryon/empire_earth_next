@@ -7,11 +7,11 @@ use std::sync::Arc;
 use super::placement::EeCpPlacementObj;
 
 /// Computer-player runtime object handles.
-#[derive(Clone, Debug, Default)]
+#[derive(Debug, Default)]
 pub struct EeCpObjects {
     /// the placement searches (with the town centre tile; made by `Init`, dropped with `ComputerPlayer`)
     pub placement: Option<Arc<EeCpPlacementObj>>,
-    /// Lazy per-player strategy state, shared for brief operations outside the player borrow.
+    /// The strategy, made when first needed.
     pub(crate) strategy: Option<crate::ai::next_state::LiveNext>,
     /// the per-unit Lua interface's state in [`World::ai_units_states`](crate::world::World::ai_units_states) (none
     /// until used)

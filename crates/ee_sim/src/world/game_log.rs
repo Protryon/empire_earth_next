@@ -1,43 +1,21 @@
-//! Session-owned game log output. The game chooses the file and when to sample.
-//! Simulation callbacks only add counters or write a complete line. Counter updates
-//! can run while the World is borrowed and must never take the writer lock.
+//! The session's side of the game log. The simulation adds counters and sends whole
+//! lines to the game's queue. The game opens the file, writes it and decides when to
+//! sample, so neither a counter nor a line can wait for the file.
 
-use std::io::{self, Write};
+use std::io::Write;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{mpsc, OnceLock};
 
-/// Match C text mode for the game file only. On Windows every LF is
-/// expanded, including an LF preceded by an explicit CR.
-struct GameText<W> {
-    output: W,
-    crlf: bool,
+/// What the game's writer receives, in the order the session produced it.
+#[derive(Debug)]
+pub enum LogRecord {
+    /// The lines from here on go to this file.
+    Open(std::fs::File),
+    Line(String),
+    Close,
+    /// Answer once every earlier record is in the file.
+    Sync(mpsc::Sender<()>),
 }
-
-impl<W: Write> Write for GameText<W> {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        if !self.crlf || !bytes.contains(&b'\n') {
-            return self.output.write(bytes);
-        }
-        let mut encoded = Vec::with_capacity(bytes.len() + 1);
-        for &byte in bytes {
-            if byte == b'\n' {
-                encoded.push(b'\r');
-            }
-            encoded.push(byte);
-        }
-        self.output.write_all(&encoded)?;
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        self.output.flush()
-    }
-}
-
-#[cfg(not(test))]
-type LogFile = std::fs::File;
-#[cfg(test)]
-type LogFile = tests::Memory;
 
 pub const MAX_PLAYERS: usize = 64;
 
@@ -66,9 +44,10 @@ impl Counters {
     }
 }
 
-/// The current game's sample schedule and header state, guarded with the output.
-pub struct LogState {
-    output: Option<GameText<LogFile>>,
+/// The current game's sample schedule and header state. It belongs to the World, whose
+/// ticks are the only thing that advances it.
+#[derive(Debug)]
+pub struct Schedule {
     pub last_time: u64,
     pub started: bool,
     pub ended: bool,
@@ -78,17 +57,18 @@ pub struct LogState {
     pub civ: Vec<(String, Vec<u32>)>,
 }
 
-impl Default for LogState {
+impl Default for Schedule {
     fn default() -> Self {
-        Self {
-            output: None,
-            last_time: 0,
-            started: false,
-            ended: false,
-            next_sample: 0,
-            epoch: [-1; MAX_PLAYERS],
-            civ: Vec::new(),
-        }
+        Self { last_time: 0, started: false, ended: false, next_sample: 0, epoch: [-1; MAX_PLAYERS], civ: Vec::new() }
+    }
+}
+
+impl Schedule {
+    /// A new file: its header and samples start again.
+    pub fn restart(&mut self) {
+        self.ended = false;
+        self.epoch = [-1; MAX_PLAYERS];
+        self.next_sample = 0;
     }
 }
 
@@ -97,7 +77,7 @@ impl Default for LogState {
 pub(crate) enum Diagnostics {
     Stderr(std::io::Stderr),
     #[cfg(test)]
-    Memory(std::sync::Arc<Mutex<Vec<u8>>>),
+    Memory(std::sync::Arc<std::sync::Mutex<Vec<u8>>>),
 }
 
 impl Diagnostics {
@@ -117,9 +97,8 @@ impl Diagnostics {
 }
 
 pub struct GameLog {
-    pub(crate) last_selection: Mutex<Vec<String>>,
-    diagnostics: std::sync::OnceLock<Diagnostics>,
-    state: Mutex<LogState>,
+    diagnostics: OnceLock<Diagnostics>,
+    records: OnceLock<mpsc::Sender<LogRecord>>,
     open: AtomicBool,
     totals: [Counters; MAX_PLAYERS],
 }
@@ -136,9 +115,8 @@ impl std::fmt::Debug for GameLog {
 impl Default for GameLog {
     fn default() -> Self {
         Self {
-            last_selection: Mutex::default(),
-            diagnostics: std::sync::OnceLock::new(),
-            state: Mutex::default(),
+            diagnostics: OnceLock::new(),
+            records: OnceLock::new(),
             open: AtomicBool::new(false),
             totals: std::array::from_fn(|_| Counters::default()),
         }
@@ -160,15 +138,62 @@ impl GameLog {
         self.open.load(Ordering::SeqCst)
     }
 
-    /// A header, a physics tick's samples, or a single line must stay together.
-    pub fn writer(&self) -> Writer<'_> {
-        Writer { log: self, state: self.state.lock().unwrap_or_else(|e| e.into_inner()) }
+    /// The queue's other end, for the one writer the game starts. None once taken.
+    pub fn connect(&self) -> Option<mpsc::Receiver<LogRecord>> {
+        let (send, receive) = mpsc::channel();
+        self.records.set(send).ok().map(|()| receive)
+    }
+
+    fn send(&self, record: LogRecord) {
+        if let Some(records) = self.records.get() {
+            // The writer only goes away with the process or this session.
+            let _ = records.send(record);
+        }
+    }
+
+    pub fn open(&self, file: std::fs::File) {
+        self.send(LogRecord::Open(file));
+        self.start();
+    }
+
+    /// Count from zero and accept lines.
+    pub(crate) fn start(&self) {
+        self.open.store(true, Ordering::SeqCst);
+        for totals in &self.totals {
+            totals.take();
+        }
+    }
+
+    pub fn close(&self) {
+        self.open.store(false, Ordering::SeqCst);
+        self.send(LogRecord::Close);
+    }
+
+    /// Whole lines. A header or a tick's samples go in one call, so that no other
+    /// thread's line can come between them.
+    pub fn write(&self, lines: String) {
+        if self.is_open() && !lines.is_empty() {
+            self.send(LogRecord::Line(lines));
+        }
     }
 
     pub fn line(&self, bytes: &[u8]) {
         if self.is_open() {
-            self.writer().write(&String::from_utf8_lossy(bytes));
+            self.write(String::from_utf8_lossy(bytes).into_owned());
         }
+    }
+
+    /// Wait until the file has everything sent so far, before the process ends or a
+    /// reader opens the file. The simulation never calls this.
+    pub fn sync(&self) {
+        let (done, written) = mpsc::channel();
+        self.send(LogRecord::Sync(done));
+        let _ = written.recv_timeout(std::time::Duration::from_secs(5));
+    }
+
+    /// A player's counts since the last call.
+    pub fn take(&self, player: usize) -> Sample {
+        self.totals[player].take()
     }
 
     pub(crate) fn income(&self, player: &crate::world::Player, resource: i32, amount: i32) {
@@ -221,44 +246,6 @@ impl GameLog {
     }
 }
 
-pub struct Writer<'a> {
-    log: &'a GameLog,
-    pub state: MutexGuard<'a, LogState>,
-}
-
-impl Writer<'_> {
-    pub fn open(&mut self, output: LogFile) {
-        self.state.output = Some(GameText { output, crlf: cfg!(windows) && !cfg!(test) });
-        self.state.ended = false;
-        self.state.epoch = [-1; MAX_PLAYERS];
-        self.state.next_sample = 0;
-        self.log.open.store(true, Ordering::SeqCst);
-        for totals in &self.log.totals {
-            totals.take();
-        }
-    }
-
-    pub fn is_open(&self) -> bool {
-        self.state.output.is_some()
-    }
-
-    pub fn close(&mut self) {
-        self.state.output = None;
-        self.log.open.store(false, Ordering::SeqCst);
-    }
-
-    pub fn write(&mut self, text: &str) {
-        if let Some(output) = self.state.output.as_mut() {
-            let _ = output.write_all(text.as_bytes());
-            let _ = output.flush();
-        }
-    }
-
-    pub fn take(&self, player: usize) -> Sample {
-        self.log.totals[player].take()
-    }
-}
-
 // ee/EEUnitClassIDs.h
 const EE_GAME_LOG_CATEGORY_AMBIENT: u64 = 0;
 pub const EE_GAME_LOG_CATEGORY_RESOURCE: u64 = 1;
@@ -298,33 +285,11 @@ mod tests {
     use crate::ids::{ClassId, PlayerId};
     use crate::world::{player::Player, Unit, UnitClass};
 
-    #[test]
-    fn game_files_expand_each_lf_only_in_windows_text_mode() {
-        let raw = b"a\nb\r\nc\0d\n";
-        for crlf in [false, true] {
-            let mut writer = GameText { output: Vec::new(), crlf };
-            writer.write_all(raw).unwrap();
-            writer.flush().unwrap();
-            if crlf {
-                assert_eq!(writer.output.as_slice(), b"a\r\nb\r\r\nc\0d\r\n");
-            } else {
-                assert_eq!(writer.output.as_slice(), raw);
-            }
-        }
-    }
-
     #[derive(Clone, Default)]
-    pub struct Memory(std::sync::Arc<Mutex<Vec<u8>>>);
+    struct Memory(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
 
-    impl Write for Memory {
-        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-            self.0.lock().unwrap().extend_from_slice(bytes);
-            Ok(bytes.len())
-        }
-
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
+    fn received(records: &mpsc::Receiver<LogRecord>) -> String {
+        records.try_iter().map(|r| if let LogRecord::Line(text) = r { text } else { "|".into() }).collect()
     }
 
     #[test]
@@ -342,16 +307,17 @@ mod tests {
     }
 
     #[test]
-    fn replacing_the_game_output_preserves_the_raw_diagnostic_stream() {
+    fn a_closed_game_log_keeps_the_raw_diagnostic_stream() {
         let log = GameLog::default();
-        let (first, second, mirror) = (Memory::default(), Memory::default(), Memory::default());
+        let mirror = Memory::default();
+        let records = log.connect().unwrap();
+        assert!(log.connect().is_none());
         assert!(log.diagnostics.set(Diagnostics::Memory(mirror.0.clone())).is_ok());
-        log.writer().open(first.clone());
+        log.start();
         crate::ai::manifest::write_engine_log(&log, b"first\xff", |_| {});
-        log.writer().open(second.clone());
+        log.close();
         crate::ai::manifest::write_engine_log(&log, b"second", |_| {});
-        assert_eq!(first.0.lock().unwrap().as_slice(), "EE-AI engine first\u{fffd}\n".as_bytes());
-        assert_eq!(second.0.lock().unwrap().as_slice(), b"EE-AI engine second\n");
+        assert_eq!(received(&records), "EE-AI engine first\u{fffd}\n|");
         assert_eq!(mirror.0.lock().unwrap().as_slice(), b"SIM EE-AI engine first\xff\nSIM EE-AI engine second\n");
     }
 
@@ -365,28 +331,23 @@ mod tests {
         two.rts.mPlayerID = 2;
         let ai = &world.ai_session.log;
         assert!(std::sync::Arc::ptr_eq(log, ai));
-        let output = Memory::default();
-        {
-            let mut writer = log.writer();
-            writer.open(output.clone());
-            assert!(!crate::World::new().shared.log.is_open());
-            writer.write("start\n");
-            ai.income(&one, 2, 8);
-            ai.income(&one, 2, -4);
-            ai.income(&one, -1, 5);
-            ai.income(&two, 6, 1);
-            assert_eq!(writer.take(1).income, [0, 0, 8, 0, 0, 0, 0]);
-            assert_eq!(writer.take(1), Sample::default());
-            assert_eq!(writer.take(2).income[6], 1);
-        }
-        ai.line(b"AI\n");
-        {
-            let mut writer = log.writer();
-            writer.write("end\n");
-            writer.close();
-        }
+        let records = log.connect().unwrap();
         ai.line(b"ignored\n");
-        assert_eq!(output.0.lock().unwrap().as_slice(), b"start\nAI\nend\n");
+        log.start();
+        assert!(!crate::World::new().shared.log.is_open());
+        log.write("start\n".into());
+        ai.income(&one, 2, 8);
+        ai.income(&one, 2, -4);
+        ai.income(&one, -1, 5);
+        ai.income(&two, 6, 1);
+        assert_eq!(log.take(1).income, [0, 0, 8, 0, 0, 0, 0]);
+        assert_eq!(log.take(1), Sample::default());
+        assert_eq!(log.take(2).income[6], 1);
+        ai.line(b"AI\n");
+        log.write("end\n".into());
+        log.close();
+        ai.line(b"ignored\n");
+        assert_eq!(received(&records), "start\nAI\nend\n|");
     }
 
     #[test]
@@ -416,7 +377,7 @@ mod tests {
         w.shared.log.unit_lost(&w, handle, unit);
         w.units_mut().get_mut(id).unwrap().complex.mLastAttacker = None;
         w.shared.log.unit_lost(&w, handle, unit);
-        let writer = w.shared.log.writer();
+        let writer = &w.shared.log;
         let sample = writer.take(1);
         assert_eq!(sample.lost, [2, 0, 0]);
         assert_eq!(sample.lost_by, [0, 1, 1]);

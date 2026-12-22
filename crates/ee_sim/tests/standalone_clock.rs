@@ -10,7 +10,7 @@ fn resumes_debt_and_timer_phase_with_independent_random_streams() {
     live.set_standalone_rate(3, 1.125);
     live.shared.random.set_seed(0);
     live.shared.effect_random.set_random_seed(987);
-    live.shared.effect_random.jitter().seed = 456;
+    live.shared.effect_random.set_jitter_seed(456);
     live.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
         mCurrentTick: 52,
         mNumTicksDone: 50,
@@ -50,7 +50,7 @@ fn resumes_debt_and_timer_phase_with_independent_random_streams() {
             assert_eq!(saved.area_check_due(), !shift_due);
             world.install_legacy_physics(saved);
             assert_eq!(world.finish_physics_tick(9), game_started);
-            (world.shared.effect_random.random(), world.shared.effect_random.jitter().generate())
+            (world.shared.effect_random.random(), world.shared.effect_random.jitter_seed())
         };
         assert_eq!(tick(&mut live), tick(&mut other));
         let restored = other.checkpoint_clock().unwrap();
@@ -74,7 +74,7 @@ fn invalid_images_and_staged_loads_leave_clock_and_seeds_untouched() {
     source.set_standalone_rate(16, 1.);
     source.shared.random.set_seed(9);
     source.shared.effect_random.set_random_seed(10);
-    source.shared.effect_random.jitter().seed = 11;
+    source.shared.effect_random.set_jitter_seed(11);
     let bytes = source.checkpoint_clock().unwrap();
     let mut target = World::new();
     target.set_standalone_rate(2, 0.75);
