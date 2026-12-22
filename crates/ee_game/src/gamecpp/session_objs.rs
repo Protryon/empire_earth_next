@@ -894,8 +894,8 @@ impl ee_net::net::ffi_server::ServerServices for GameServer {
         })
     }
     fn prepare_local_input(&self, m: usize) {
-        logic::prepare_input(&mut Frame::new(self.0, true).session(), m as u64, |host| {
-            self.1.command_until(&self.2, |sim_world| logic::SessHost::execute_selection(host, m as u64, sim_world));
+        logic::prepare_input(&mut Frame::new(self.0, true).session(), m as u64, |edit| {
+            self.1.command_until(&self.2, edit);
         })
     }
     fn is_player_present(&self, player: u8) -> bool {
@@ -994,8 +994,8 @@ impl ee_net::net::ffi_client::ClientServices for GameClient {
         });
     }
     fn handle_user_input(&self, m: usize) {
-        logic::prepare_input(&mut Frame::new(self.0, false).session(), m as u64, |host| {
-            self.1.command_until(&self.2, |sim_world| logic::SessHost::execute_selection(host, m as u64, sim_world));
+        logic::prepare_input(&mut Frame::new(self.0, false).session(), m as u64, |edit| {
+            self.1.command_until(&self.2, edit);
         })
     }
     fn handle_connection_lost(&self) {

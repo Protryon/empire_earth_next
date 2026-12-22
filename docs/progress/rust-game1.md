@@ -102,7 +102,8 @@ UI = the UI thread, G = the graphics thread, P = the physics thread, F = the fix
 | `WIDTH`, `HEIGHT` | `lobby/shell.rs` | UI | - | fields of the shell |
 | `LOBBY` | `lobby/lobby_form_ffi.rs` | thread local, UI | - | done: no lock |
 | `STRINGS` | `lobby/strings.rs` | any | - | stays: set once |
-| `DRIVER`, `FIRST`, `CLOCK` | `sim_driver` | driver, UI, P | - | `DRIVER` stays (set once); the other two become its fields |
+| `DRIVER` | `sim_driver` | driver, UI, P | - | stays: set once. `FIRST` is a field of it now, and it has three locks fewer (`chosen`, `game_index`, `left_game`) |
+| `CLOCK` | `sim_driver/sed_run.rs` | thread local, UI | - | done: the scripted editor's clock, no atomic |
 | `ROTATE`, `MOVE`, `PLACE` | `sim_driver/sed_steps.rs` | UI | - | stay: numbers of the test driver, no lock |
 | `DEPTH` | `app/map_capture.rs` | thread local | - | stays |
 | `BUILDER_CIV` | `ui_host/ui15a_direct.rs` | thread local, UI | - | a field of the civilization builder later |
