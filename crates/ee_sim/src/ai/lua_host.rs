@@ -107,6 +107,7 @@ pub struct Config {
     pub budget: i64,
     pub read: Option<ReadFn>,
     pub write: Option<WriteFn>,
+    /// Fail an entry that leaves more than plain data in the memory; `micro` leaves that to the next step.
     pub check_memory: bool,
     /// Only gameplay scripts install world bindings. Save checks and
     /// standalone replay interpreters never inherit another state's world.
@@ -1325,7 +1326,9 @@ impl LuaHost {
         if !*found {
             *out = Value::Nil;
         }
-        !check_mem || self.check_memory()
+        // `micro` runs several times between two steps, and its orders are already given: what it leaves in the
+        // memory is for the next step's check, or a save's.
+        !check_mem || name == c"micro" || self.check_memory()
     }
 
     /// `Run`: a chunk of source text (mode "t") with the budget -> its first result.
@@ -1703,6 +1706,36 @@ mod tests {
                 assert_eq!(text(&host.get_memory().unwrap()), "{kept=1}");
             }
         }
+    }
+
+    #[test]
+    fn bad_memory_left_by_a_micro_call_fails_the_next_step_or_save() {
+        let source = b"local n = 0\n\
+            return {step = function() end, micro = function(view, memory)\n\
+            n = n + 1 if n == 2 then memory.plan = nil else memory.plan = print end end}";
+        let mut settings = config(9);
+        settings.check_memory = true;
+        settings.read = Some(Box::new(move |_: &str| Some(source.to_vec())));
+        let mut host = LuaHost::new(settings);
+        assert!(host.load(Some(c"micro"), false), "{}", c_text(host.error()));
+        let micro = |host: &mut LuaHost| {
+            let (mut result, mut found) = (Value::Nil, false);
+            host.entry(c"micro", true, &Rc::new(Value::Nil), 0, &mut result, &mut found) && found
+        };
+        let bad = "memory.plan: a function (only integers, strings, booleans and tables)";
+        let mut saved = Vec::new();
+
+        assert!(micro(&mut host) && host.error().is_empty());
+        assert_eq!(host.status(), Status::Ok);
+        assert!(!host.save_memory(&mut saved) && saved.is_empty());
+        assert_eq!((host.status(), c_text(host.error())), (Status::BadValue, bad.to_string()));
+        assert!(!step(&mut host));
+        assert_eq!((host.status(), c_text(host.error())), (Status::BadValue, bad.to_string()));
+
+        // the next call takes it out again: nothing is left to report
+        assert!(micro(&mut host) && host.error().is_empty());
+        assert!(step(&mut host) && host.save_memory(&mut saved));
+        assert!(micro(&mut host) && !step(&mut host));
     }
 
     #[test]
