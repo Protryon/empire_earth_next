@@ -57,7 +57,7 @@ For 6 there is a second cure on the physics side: a thread waiting for the gate 
 | `lobby_launch.rs` `pump`, `PHASE` | nothing now: the UI thread owns the launch, the `lobby-launch` thread answers by a channel |
 | `protocol_live.rs` and `lan_protocol_live.rs` `with` | nothing now: only the UI thread has the lobby services |
 | `lobby/shell.rs` `help_state`, `SHELL` | nothing now: the shell is the UI thread's |
-| the renderer, the graphics system | a frame, with the store (`frame_starting`), the lobby lock and `MAILBOX` taken inside. Nothing that holds the store or the lobby lock may ask for the graphics system |
+| the renderer, the graphics system | a frame, with the store (`frame_starting`) and `MAILBOX` taken inside. Nothing that holds the store may ask for the graphics system |
 
 ### Nested, in one order everywhere it was read
 
@@ -98,7 +98,7 @@ UI = the UI thread, G = the graphics thread, P = the physics thread, F = the fix
 | `SCROLL_VELOCITY_X`, `_Y` | `commands/game_actions.rs` | UI | - | stay: two numbers, no lock |
 | `OPEN`, `SHOWN` | `lobby/shell.rs` | UI, G | - | stay |
 | `SHELL` | `lobby/shell.rs` | thread local, UI | - | done: no lock. It has `WIDTH` and `HEIGHT` now |
-| `LOCK` | `lobby/shell.rs` | UI, G | the game's scene, or its showing | keeps the lobby from opening in the middle of a scene; G can read `SHOWN` once a frame instead. Goes with `RECORDS`: both are in `render()` |
+| (gone) `LOCK` | `lobby/shell.rs` | - | - | done: it kept the lobby from opening in the middle of a scene. The graphics thread reads `SHOWN` before it draws and before it shows the frame |
 | `LOBBY` | `lobby/lobby_form_ffi.rs` | thread local, UI | - | done: no lock |
 | `STRINGS` | `lobby/strings.rs` | any | - | stays: set once |
 | `DRIVER` | `sim_driver` | driver, UI, P | - | stays: set once. `FIRST` is a field of it now, and it has three locks fewer (`chosen`, `game_index`, `left_game`) |

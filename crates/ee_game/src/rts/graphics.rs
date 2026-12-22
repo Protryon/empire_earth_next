@@ -238,8 +238,6 @@ ee_base::seam! {
     fn mouse_refresh_xy() = crate::rts::ge_direct::mouse_refresh_xy;
     fn mouse_update() = crate::rts::ge_direct::mouse_update;
     fn lobby_shown() -> bool = crate::won_glue::entry::lobby_shown;
-    fn lobby_lock() = crate::won_glue::entry::lobby_lock;
-    fn lobby_unlock() = crate::won_glue::entry::lobby_unlock;
     fn begin_scene(system: &mut FrameSystem) -> bool = crate::rts::ge_direct::begin_scene;
     fn draw_interface(system: &mut FrameSystem) -> Option<crate::iced_ui::FrameLeftovers> = rust::draw_interface;
     fn show_frame(system: &mut FrameSystem) = crate::rts::ge_direct::show_frame;
@@ -461,14 +459,13 @@ pub fn render<C: GraphicsCpp>(
         {
             let _draw_pass = crate::sim_world::enter_render_draw_pass();
             c.scene_starting(system, worker);
-            c.lobby_lock();
+            // The lobby can open while the scene is drawn. It covers the next frame.
             if !c.lobby_shown() {
                 drawn = c.begin_scene(system);
                 if drawn {
                     c.render_scene(system, worker);
                 }
             }
-            c.lobby_unlock();
             c.frame_done(system, worker);
         }
         #[cfg(all(feature = "test_profile", not(test)))]
@@ -491,11 +488,9 @@ pub fn render<C: GraphicsCpp>(
                 system.begin_present_profile();
             }
             if show_scene {
-                c.lobby_lock();
                 if !c.lobby_shown() {
                     c.show_frame(system);
                 }
-                c.lobby_unlock();
             }
             #[cfg(all(feature = "test_profile", not(test)))]
             if profile {
@@ -834,17 +829,13 @@ mod tests {
             [
                 "frame_starting",
                 "scene_starting",
-                "lobby_lock",
                 "lobby_shown",
                 "begin_scene",
                 "render_scene",
-                "lobby_unlock",
                 "frame_done",
                 "draw_interface",
-                "lobby_lock",
                 "lobby_shown",
-                "show_frame",
-                "lobby_unlock"
+                "show_frame"
             ]
         );
         // no frame to draw into: nothing drawn or shown
@@ -852,6 +843,14 @@ mod tests {
         render(&mut c, &f, true, true, true);
         assert_eq!((c.count("begin_scene"), c.count("render_scene"), c.count("show_frame")), (1, 0, 0));
         assert_eq!(c.count("frame_done"), 1);
+    }
+
+    #[test]
+    fn a_lobby_that_opens_during_a_frame_keeps_the_frame_off_the_window() {
+        let (f, mut c) = (worker(), Fake::default());
+        c.answer("lobby_shown", &[0, 1]).answer("begin_scene", &[1]);
+        render(&mut c, &f, true, true, true);
+        assert_eq!((c.count("render_scene"), c.count("show_frame")), (1, 0));
     }
 
     #[test]
