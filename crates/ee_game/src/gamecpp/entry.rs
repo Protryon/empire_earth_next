@@ -187,7 +187,7 @@ pub fn ee_gamecpp_entry_initialize_network(net_handle: ee_net::runtime::NetHandl
     // the same on every platform. The data files are what still have to match, but not in the headless
     // simulation, which meets only its own server: reading them all takes a third of a second.
     let mut checksum = entry_lobby_code(ENTRY_COMMIT);
-    if ee_base::plat_core::sim::SIM_MODE.get() == 0 {
+    if !ee_base::plat_core::sim::SIM_MODE.get() {
         checksum = checksum.wrapping_add(data_checksum());
     }
     ee_base::time::current_time();

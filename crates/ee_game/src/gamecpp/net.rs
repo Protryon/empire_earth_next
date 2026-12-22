@@ -104,7 +104,7 @@ impl Input {
                         // The headless simulation's lobby and loading do not wait for the next send interval. An
                         // input made while the game starts waits for the game's own first tick, as in any game.
                         let before_play = starts || net.sv_get(EeNetSvGet::GameState) <= u32::from(STATE_CLOSED);
-                        if before_play && ee_base::plat_core::sim::SIM_MODE.get() != 0 {
+                        if before_play && ee_base::plat_core::sim::SIM_MODE.get() {
                             s.set_event(EeNetSvEvent::ForceNextCt).ok();
                         }
                         result
