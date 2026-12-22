@@ -12,7 +12,7 @@ use ee_base::fs::spec::TempSpec;
 use ee_base::fs::{FileHandle, FsFile, FsWrite};
 use ee_base::input::bindings::CachedBinding;
 use ee_base::input::hotkey::{HotKeyEvent, ScanCode};
-use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
+use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
 use ee_base::ustring::until_nul;
 use ee_net::net::ffi_protocol::{pr_get, pr_send_single};
 use ee_sim::units::player_civ::EeGameCivFields;
@@ -26,7 +26,9 @@ use crate::hud::main_form_ffi;
 use crate::menu::form_managers::with_sci;
 use crate::preload_media;
 use crate::ui_host::fs_direct;
-use crate::ui_host::game_cpp::{EeScreensShimLongOut, EeScreensShimOut, EeScreensShimText, EeScreensShimULongOut};
+use crate::ui_host::game_cpp::{
+    EditorKey, EeScreensShimLongOut, EeScreensShimOut, EeScreensShimText, EeScreensShimULongOut,
+};
 use crate::ui_host::scratch::WideSlot as S;
 use crate::ui_host::str_direct;
 use ee_base::fs::ResultCode as _;
@@ -294,30 +296,17 @@ pub(crate) fn tp_save_action(name: EeScreensShimText, description: EeScreensShim
     crate::menu::question_answers_ffi::SAVE.set(PendingSave::Action(action));
 }
 
-static MF_TILES: std::sync::Mutex<Vec<[i32; 2]>> = std::sync::Mutex::new(Vec::new());
-
-pub(crate) fn mf_tiles_clear() {
-    MF_TILES.lock().unwrap_or_else(|e| e.into_inner()).clear();
-}
-
-pub(crate) fn mf_tiles_add() {
-    let tile = geometry::WALL_TILE.get();
-    MF_TILES.lock().unwrap_or_else(|e| e.into_inner()).push(tile);
-}
-
-pub(crate) fn mf_preview_wall_call(rec: &FormCallHead, sim_world: &mut ee_sim::World) {
+pub(crate) fn mf_preview_wall_call(rec: &FormCallHead, tiles: &[[i32; 2]], sim_world: &mut ee_sim::World) {
     let (Some(owner), Some(session)) = (rec.owner, rec.session.as_deref()) else { return };
     let wall = rec.o.mWall.as_ref().expect("active wall placement").snapshot();
-    let tiles = MF_TILES.lock().unwrap_or_else(|e| e.into_inner());
-    preview_wall_rust(owner, session, &tiles, wall.technology as i32, wall.player as i32, sim_world);
+    preview_wall_rust(owner, session, tiles, wall.technology as i32, wall.player as i32, sim_world);
 }
 
-pub(crate) fn mf_preview_wall_form(rec: &FormCallHead, sim_world: &mut ee_sim::World) {
+pub(crate) fn mf_preview_wall_form(rec: &FormCallHead, tiles: &[[i32; 2]], sim_world: &mut ee_sim::World) {
     let (Some(owner), Some(session)) = (rec.owner, rec.session.as_deref()) else { return };
     let form = rec.o.mForm;
     let Some(wall) = crate::hud::main_form_fields::wall(form).map(|p| p.snapshot()) else { return };
-    let tiles = MF_TILES.lock().unwrap_or_else(|e| e.into_inner());
-    preview_wall_rust(owner, session, &tiles, wall.technology as i32, wall.player as i32, sim_world);
+    preview_wall_rust(owner, session, tiles, wall.technology as i32, wall.player as i32, sim_world);
 }
 
 fn copy_intro_media(media: [Vec<u8>; 7]) {
@@ -668,17 +657,17 @@ pub(crate) fn remove_cargo(shell: usize, sim_world: &mut ee_sim::World) {
     }
 }
 
-// A placement edit copies the transform in, changes its orientation, then writes it back.
-// Keep the zero initial matrix and release the lock before calling into the simulation.
-static PLACEMENT: std::sync::Mutex<GeTransformation> = std::sync::Mutex::new(GeTransformation { m: [[0.0; 4]; 4] });
-
-pub(crate) fn sh_tr_orient(angle: f32) {
-    PLACEMENT.lock().unwrap_or_else(|e| e.into_inner()).set_orientation(
-        ee_base::math::transform::RotationOrder::Ypr,
-        angle,
-        0.0,
-        0.0,
-    );
+/// Turns a placed unit to `angle` where it stands.
+pub(crate) fn sh_turn_unit(
+    unit: usize,
+    angle: f32,
+    sim_world: &mut ee_sim::World,
+    world_cell: &crate::sim_world::WorldCell,
+) {
+    let mut placement = r::complex_location_in(unit, sim_world);
+    placement.set_orientation(ee_base::math::transform::RotationOrder::Ypr, angle, 0.0, 0.0);
+    let cx = r::complex_of(unit, sim_world);
+    ee_sim::units::u12a_small::game::set_transformation_of(world_cell, cx as u64, &placement.m, true, sim_world);
 }
 
 pub(crate) fn sh_editor_selected_count() -> u32 {
@@ -689,39 +678,29 @@ pub(crate) fn sh_editor_selected(index: u32, sim_world: &ee_sim::World) -> usize
     crate::editor::editor_form_ffi::selected_unit(index, sim_world)
 }
 
-pub(crate) fn sh_tr_from_unit(unit: usize, sim_world: &ee_sim::World) {
-    let loc = r::complex_location_in(unit, sim_world);
-    *PLACEMENT.lock().unwrap_or_else(|e| e.into_inner()) = loc;
+/// The key's binding; a key that is not found reads as released.
+fn sh_key(key: EditorKey) -> CachedBinding {
+    use ee_base::lle_enums::KeyCode;
+    let code = match key {
+        EditorKey::TurnLeft => KeyCode::Comma,
+        EditorKey::TurnRight => KeyCode::Period,
+        EditorKey::Level => KeyCode::Space,
+    };
+    let binding = CachedBinding::empty();
+    let _ = binding.bind_key(ScanCode(code as u32));
+    binding
 }
 
-pub(crate) fn sh_tr_to_unit(unit: usize, sim_world: &mut ee_sim::World, world_cell: &crate::sim_world::WorldCell) {
-    let cx = r::complex_of(unit, sim_world);
-    let m = PLACEMENT.lock().unwrap_or_else(|e| e.into_inner()).m;
-    ee_sim::units::u12a_small::game::set_transformation_of(world_cell, cx as u64, &m, true, sim_world);
+pub(crate) fn sh_key_just_pressed(key: EditorKey) -> bool {
+    sh_key(key).test(HotKeyEvent::JustPressed)
 }
 
-const SH_KEYS: [u32; 3] = [
-    ee_base::lle_enums::KeyCode::Comma as u32,
-    ee_base::lle_enums::KeyCode::Period as u32,
-    ee_base::lle_enums::KeyCode::Space as u32,
-];
-
-static SH_KEY: CachedBinding = CachedBinding::empty();
-
-pub(crate) fn sh_key_load(which: u32) -> i64 {
-    SH_KEY.bind_key(ScanCode(SH_KEYS[which as usize])).map_or_else(|e| i64::from(e.code()), |()| 0)
+pub(crate) fn sh_key_just_unpressed(key: EditorKey) -> bool {
+    sh_key(key).test(HotKeyEvent::JustUnpressed)
 }
 
-pub(crate) fn sh_key_just_pressed() -> bool {
-    SH_KEY.test(HotKeyEvent::JustPressed)
-}
-
-pub(crate) fn sh_key_just_unpressed() -> bool {
-    SH_KEY.test(HotKeyEvent::JustUnpressed)
-}
-
-pub(crate) fn sh_key_value() -> i64 {
-    i64::from(SH_KEY.value())
+pub(crate) fn sh_key_down(key: EditorKey) -> bool {
+    sh_key(key).value() > 0
 }
 
 pub(crate) fn sh_screen_line(x: f32, y: f32) {
@@ -1180,14 +1159,13 @@ pub(crate) fn mff_write_bool(mut file: FileHandle, value: bool) -> i64 {
 }
 
 pub(crate) fn mf_find_gate_wall(
+    tile: [i32; 2],
     direction: EeScreensShimLongOut,
     sim_world: &ee_sim::World,
     world_cell: &crate::sim_world::WorldCell,
 ) -> bool {
     use ee_sim::units::ucb_gate::{self, game::OwnedGate};
-    let Some(dir) =
-        ucb_gate::find_gate_wall(&mut OwnedGate(world_cell), geometry::WALL_TILE.get(), sim_world).filter(|d| *d >= 0)
-    else {
+    let Some(dir) = ucb_gate::find_gate_wall(&mut OwnedGate(world_cell), tile, sim_world).filter(|d| *d >= 0) else {
         return false;
     };
     *direction.0 = dir as i32;

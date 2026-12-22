@@ -177,6 +177,14 @@ impl ShimArg for &CursorRead<'_> {}
 #[cfg(test)]
 impl ShimArg for &mut CursorRead<'_> {}
 
+/// The keys the scenario editor reads itself: the selection's turns and the sampled height of a paint.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum EditorKey {
+    TurnLeft,
+    TurnRight,
+    Level,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum IntroFlag {
     InGame,
@@ -197,6 +205,7 @@ macro_rules! plain_args {
 }
 plain_args!(
     IntroFlag,
+    EditorKey,
     PlayerInformation,
     &HudMessage,
     [i32; 2],
@@ -223,6 +232,7 @@ plain_args!(
     HotKey,
     &[u32],
     &[Vec<u8>],
+    &[[i32; 2]],
     &ee_sim::app::capture::Recording
 );
 
@@ -1577,14 +1587,10 @@ shims! {
     fn mf_set_build_tech(rec: &FormCallHead, value: i64) = ui14a_direct::mf_set_build_tech;
     fn mf_poll(rec: &FormCallHead) -> i64 = ui14a_direct::mf_poll;
     @sim_world: &mut ee_sim::World; fn mf_scroll(rec: &FormCallHead) = ui14a_direct::mf_scroll;
-    fn mf_tile_x(x: i64) = obj_direct::mf_tile_x;
-    fn mf_tile_y(y: i64) = obj_direct::mf_tile_y;
-    @sim_world: &ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn mf_find_gate_wall(direction: EeScreensShimLongOut) -> bool = ui15a_direct::mf_find_gate_wall;
+    @sim_world: &ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn mf_find_gate_wall(tile: [i32; 2], direction: EeScreensShimLongOut) -> bool = ui15a_direct::mf_find_gate_wall;
     @sim_world: &mut ee_sim::World; fn mf_clear_ghosts(rec: &FormCallHead) = cpp_direct::world_clear_ghosts;
-    fn mf_tiles_clear() = ui15a_direct::mf_tiles_clear;
-    fn mf_tiles_add() = ui15a_direct::mf_tiles_add;
-    @sim_world: &mut ee_sim::World; fn mf_preview_wall_call(rec: &FormCallHead) = ui15a_direct::mf_preview_wall_call;
-    @sim_world: &mut ee_sim::World; fn mf_preview_wall_form(rec: &FormCallHead) = ui15a_direct::mf_preview_wall_form;
+    @sim_world: &mut ee_sim::World; fn mf_preview_wall_call(rec: &FormCallHead, tiles: &[[i32; 2]]) = ui15a_direct::mf_preview_wall_call;
+    @sim_world: &mut ee_sim::World; fn mf_preview_wall_form(rec: &FormCallHead, tiles: &[[i32; 2]]) = ui15a_direct::mf_preview_wall_form;
     @sim_world: &mut ee_sim::World; fn mf_preview_placement_mouse(rec:&FormCallHead) = ui15a_direct::mf_preview_placement_mouse;
     @sim_world: &ee_sim::World; fn mf_population() -> i64 = ui14a_direct::mf_population;
     @sim_world: &mut ee_sim::World; fn mf_population_limit(rec:&FormCallHead) -> i64 = ui15a_direct::mf_population_limit;
@@ -1661,17 +1667,14 @@ shims! {
     @sim_world: &mut ee_sim::World; fn md_set_entity_group(rec: &FormCallHead, group: i64) = ui14a_direct::md_set_entity_group;
     @sim_world: &mut ee_sim::World; fn md_gate_clear(rec: &FormCallHead) = uit_direct::md_gate_clear;
     // EEUIShell.cpp's (shell_calls.rs)
-    fn sh_tr_orient(angle: f32) = ui15a_direct::sh_tr_orient;
     fn sh_editor_selected_count() -> u32 = ui15a_direct::sh_editor_selected_count;
     @sim_world: &ee_sim::World; fn sh_editor_selected(index: u32) -> usize = ui15a_direct::sh_editor_selected;
     @sim_world: &ee_sim::World; fn sh_unit_has_complex(unit: usize) -> bool = uit_direct::sh_unit_has_complex;
     @sim_world: &ee_sim::World; fn sh_unit_turns(unit: usize) -> bool = uit_direct::sh_unit_turns;
-    @sim_world: &ee_sim::World; fn sh_tr_from_unit(unit: usize) = ui15a_direct::sh_tr_from_unit;
-    @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn sh_tr_to_unit(unit: usize) = ui15a_direct::sh_tr_to_unit;
-    fn sh_key_load(which: u32) -> i64 = ui15a_direct::sh_key_load;
-    fn sh_key_just_pressed() -> bool = ui15a_direct::sh_key_just_pressed;
-    fn sh_key_just_unpressed() -> bool = ui15a_direct::sh_key_just_unpressed;
-    fn sh_key_value() -> i64 = ui15a_direct::sh_key_value;
+    @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn sh_turn_unit(unit: usize, angle: f32) = ui15a_direct::sh_turn_unit;
+    fn sh_key_just_pressed(key: EditorKey) -> bool = ui15a_direct::sh_key_just_pressed;
+    fn sh_key_just_unpressed(key: EditorKey) -> bool = ui15a_direct::sh_key_just_unpressed;
+    fn sh_key_down(key: EditorKey) -> bool = ui15a_direct::sh_key_down;
     fn sh_screen_line(x: f32, y: f32) = ui15a_direct::sh_screen_line;
     fn sh_line_start_x() -> f32 = obj_direct::sh_line_start_x;
     fn sh_line_start_y() -> f32 = obj_direct::sh_line_start_y;
