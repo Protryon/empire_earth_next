@@ -89,7 +89,14 @@ fn replace_healing_template(
 const ID: u32 = 0x0200_0007;
 
 fn session(graphic: Option<EffectRow>) -> (WorldStore, UnitId, [AreaEffectHandle; 2]) {
+    session_after(0, graphic)
+}
+
+/// Two worlds number their records alike, so a destination leaves out the first serials: a handle of the source is then
+/// foreign to it.
+fn session_after(serial: u32, graphic: Option<EffectRow>) -> (WorldStore, UnitId, [AreaEffectHandle; 2]) {
     let mut world = World::new();
+    world.skip_handles(serial);
     let mut data = ee_data::tables::SimulationData::default();
     data.variants.push(Default::default());
     world.install_data(data.into());
@@ -200,7 +207,7 @@ fn saved_active_and_affecting_links_rebind_in_order_and_release_the_new_owner_on
         assert_eq!(saved.units[0].affecting[0], EeAreaEffectSavedRef { mOwner: ID, mIndex: 2 });
     });
     let mut file = encode(&source);
-    let (target, key, [new_morale, new_heal]) = session(None);
+    let (target, key, [new_morale, new_heal]) = session_after(9, None);
     assert_ne!(morale, new_morale);
     drop(source);
 

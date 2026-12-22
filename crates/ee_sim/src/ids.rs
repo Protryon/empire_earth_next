@@ -287,6 +287,12 @@ macro_rules! define_opaque_handle {
                         Self(value)
                     }
                 }
+
+                impl From<$name> for core::num::NonZeroUsize {
+                    fn from(key: $name) -> Self {
+                        key.0
+                    }
+                }
             )?
 
             impl $name {
@@ -342,6 +348,14 @@ macro_rules! define_opaque_handle {
 define_opaque_handle! {
     /// Non-zero handle to a unit's tile-chain link node (`RTSUnitLink`).
     TileNodeHandle;
+    /// A unit, from its insertion in the arena on. Saves use [`SavedUnitId`].
+    UnitHandle = Unit;
+    /// A player, installed in a slot or not.
+    PlayerHandle = Player;
+    /// An installed map.
+    MapHandle = Map;
+    /// A unit class, registered or pending.
+    UnitClassHandle = UnitClass;
     /// Non-zero handle to a player's unit-class upgrade record (`UnitClassUpgrade`).
     StatsHandle = Upgrade;
     /// Non-zero handle to a unit's active script action (`EEUnitAction`).

@@ -34,7 +34,7 @@ pub struct EeUnitRecord {
     pub id: u32,
     /// the player id of the list the unit is in (`RTSPlayer::mPlayerID` at the insert)
     pub owner: u32,
-    /// the object's address: a write from an object that is not the one inserted under its id is ignored
+    /// the object's handle: a write from an object that is not the one inserted under its id is ignored
     pub object: u64,
     /// the player object whose list holds it (`~RTSPlayer` drops its records by the object: temporary players of
     /// the editor's forms may share an id)
@@ -362,7 +362,7 @@ pub struct EeUnitStoreCheck {
 }
 
 /// The records by id, and the ids by object (the combat lane's handle-to-record lookup: RUST_PLAN's combat row, store
-/// field (3); a handle is the `RTSUnit*`'s address, the record's `object`).
+/// field (3); a handle is the record's `object`).
 ///
 /// The fourteenth round's unlisted table: the units of id 0xffffffff have their record by object here, as records by
 /// id cannot hold them: the shots (made by `CreateUnit` with no list: `EEUnitStoreInsertUnlisted`, until a list takes
@@ -432,7 +432,7 @@ impl Store {
         }
     }
 
-    /// A unit entering a player's list: its record replaces any under its id (an object's address names the newest
+    /// A unit entering a player's list: its record replaces any under its id (an object's handle names the newest
     /// record made of it).
     pub fn insert(&mut self, record: EeUnitRecord) {
         self.insert_record(record);
@@ -470,7 +470,7 @@ impl Store {
         self.unlisted.insert(record.object, record);
     }
 
-    /// The unlisted records' objects, in address order (TEST ONLY: the USCK check fills them from the objects).
+    /// The unlisted records' objects, in the order of their handles (TEST ONLY: the USCK check fills them from the objects).
     pub fn unlisted_objects(&self) -> Vec<u64> {
         self.unlisted.keys().copied().collect()
     }

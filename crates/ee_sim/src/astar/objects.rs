@@ -202,8 +202,8 @@ pub struct AreaTable {
     by_handle: BTreeMap<u64, AreaId>,
     herds: Arena<AreaId, Box<EeCpHerdObj>>,
     herd_by_handle: BTreeMap<u64, AreaId>,
-    keys: KeyIssuer<AreaHandle>,
-    herd_keys: KeyIssuer<HerdHandle>,
+    pub(crate) keys: KeyIssuer<AreaHandle>,
+    pub(crate) herd_keys: KeyIssuer<HerdHandle>,
 }
 
 impl std::fmt::Debug for AreaTable {
@@ -217,7 +217,7 @@ impl std::fmt::Debug for AreaTable {
 pub struct TownTable {
     towns: Arena<AreaId, Box<EeCpTownObj>>,
     town_by_handle: BTreeMap<u64, AreaId>,
-    keys: KeyIssuer<TownHandle>,
+    pub(crate) keys: KeyIssuer<TownHandle>,
 }
 
 impl std::fmt::Debug for TownTable {

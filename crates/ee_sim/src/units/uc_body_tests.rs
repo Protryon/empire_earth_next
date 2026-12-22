@@ -716,8 +716,7 @@ fn remembered_physics_uses_the_dispatch_class_and_requires_a_live_tile() {
     let mut w = crate::World::new();
     let mut class = crate::world::UnitClass::new();
     class.links.mPhysicsModel = Some(crate::units::pm::Kind::Airplane);
-    let active = class.as_handle();
-    w.unit_classes_mut().insert(crate::ids::ClassId::new(1), class);
+    let active = w.unit_classes_mut().insert(crate::ids::ClassId::new(1), class);
     let passive = crate::ids::ClassId::new(2);
     w.unit_classes_mut().insert(passive, crate::world::UnitClass::new());
     let mut u = Box::new(crate::world::Unit::new(true));
@@ -1004,9 +1003,7 @@ fn trail_uses_the_class_after_delivery_to_reset_its_delay() {
     };
     world.shared.graphic_effects.replace(vec![Some(row)]);
     let effect = world.shared.graphic_effects.get(0);
-    let class = crate::world::UnitClass::new();
-    let handle = class.as_handle();
-    world.unit_classes_mut().insert(crate::ids::ClassId::new(1), class);
+    let handle = world.unit_classes_mut().insert(crate::ids::ClassId::new(1), crate::world::UnitClass::new());
     let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     assert!(emit_trail_if_due(&mut world, handle, unit));
     assert_eq!(world.take_outputs().unwrap().len(), 1);
@@ -1024,9 +1021,7 @@ fn absent_heal_graphic_keeps_the_handle_but_an_unsupported_kind_clears_it() {
     use crate::world::unit_class_fields::GraphicEffectHandle;
     let mut world = crate::World::new();
     let class = crate::ids::ClassId::new(1);
-    let base = crate::world::UnitClass::new();
-    let handle = base.as_handle();
-    world.unit_classes_mut().insert(class, base);
+    let handle = world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
     let mut healer = Box::new(crate::world::Unit::new(true));
     healer.unit.mUnitClass = Some(class);
     healer.complex.mHealEffect.mValue = 42;

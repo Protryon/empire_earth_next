@@ -175,7 +175,7 @@ impl std::fmt::Debug for AreaRecords {
 #[derive(Default)]
 pub struct EffectRecords {
     objects: BTreeMap<AreaEffectHandle, AreaEffectHead>,
-    keys: crate::ids::KeyIssuer<AreaEffectHandle>,
+    pub(crate) keys: crate::ids::KeyIssuer<AreaEffectHandle>,
 }
 
 impl std::fmt::Debug for EffectRecords {
@@ -242,7 +242,10 @@ impl EffectRecords {
         &[]
     }
 
-    fn begin_release(&mut self, id: AreaEffectHandle) -> Option<(ae::EeAreaEffectTemplateLinks, Option<AreaOwnerHandle>)> {
+    fn begin_release(
+        &mut self,
+        id: AreaEffectHandle,
+    ) -> Option<(ae::EeAreaEffectTemplateLinks, Option<AreaOwnerHandle>)> {
         let record = self.objects.get_mut(&id).expect("live area record");
         let count = &mut record.count.mReferenceCount;
         *count = count.checked_sub(1).expect("area reference underflow");
@@ -1722,6 +1725,7 @@ mod tests {
             assert_eq!(got.items, if replace { [other, next] } else { [first, other] });
         }
         let mut unit = crate::world::Unit::new(true);
+        world.units_mut().name(&mut unit);
         unit.complex.mAffectingAreaEffects.items = vec![first, other, make(&mut world, ae::EE_AREA_EFFECT_MORALE, 5)];
         let mut damage = ModifierPass::damage(100);
         assert!(damage.advance(&world, &unit).is_none());

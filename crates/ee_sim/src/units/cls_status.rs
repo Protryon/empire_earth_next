@@ -793,7 +793,7 @@ mod tests {
         let pid = crate::ids::PlayerId::new(2).unwrap();
         let mut player = Box::new(crate::world::Player::new());
         player.rts.mPlayerID = 2;
-        let handle = player.as_handle();
+        let handle = world.name_player(&mut player);
         world.set_player(pid, player);
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.unit.mHitPoints = 1;

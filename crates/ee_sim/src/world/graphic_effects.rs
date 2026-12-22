@@ -65,13 +65,7 @@ impl GraphicEffectRecord {
     }
 
     fn from_row(row: &EffectRow) -> Self {
-        Self {
-            fields: row.fields,
-            object: row.object,
-            linked: [0; 3],
-            references: 1,
-            loads: Default::default(),
-        }
+        Self { fields: row.fields, object: row.object, linked: [0; 3], references: 1, loads: Default::default() }
     }
 }
 

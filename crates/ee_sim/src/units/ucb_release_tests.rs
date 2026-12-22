@@ -428,6 +428,7 @@ fn borrowed_selection_skips_damaged_cargo_and_refetches_rally_orders() {
     let (damaged, _) = world.units_mut().insert(damaged, true);
     let mut plane = Box::new(Unit::new(true));
     plane.unit.mHitPoints = 0;
+    world.units_mut().name(&mut plane);
     grow_unit_goal_queues(&mut plane, 2);
     plane.owned_goal_queue_mut(1).unwrap().goals.push(goal);
     let (plane_id, plane) = world.units_mut().insert(plane, true);
@@ -453,6 +454,7 @@ fn release_rechecks_goals_after_the_passenger_has_been_unloaded() {
     plane.unit.mHitPoints = 0;
     let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalExplore as u8, false, 0);
     plane.complex.mGoalState = Some(goal);
+    world.units_mut().name(&mut plane);
     crate::units::goals::grow_unit_goal_queues(&mut plane, 2);
     let (key, cargo) = world.units_mut().insert(plane, true);
     let mut base = Box::new(Unit::new(true));

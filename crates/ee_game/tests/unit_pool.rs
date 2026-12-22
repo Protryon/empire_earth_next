@@ -1,6 +1,6 @@
 //! The real game hooks must be able to resolve units until teardown finishes.
 use ee_game::{gamecpp::sim_calls, sim_world};
-use ee_sim::ids::{AreaOwnerHandle};
+use ee_sim::ids::AreaOwnerHandle;
 use ee_sim::tech::area_effect::{EeAreaEffectCount, EeAreaEffectFields};
 use ee_sim::units::cu_fwd_view::{release_unit_ref_in, unit_reference_in};
 use ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;

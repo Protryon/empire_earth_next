@@ -402,7 +402,7 @@ impl RecordUpdate for (&mut GoalRepairs, Returned) {
         // count only at the boundary between queues, as in the save reader.
         loop {
             let record = super::rec::unit_in(world, unit);
-            if walk.index == 0 && record.is_none_or(|u| walk.queue >= u.goal_queues().len()) {
+            if walk.index == 0 && record.is_none_or(|u| walk.queue >= u.goal_queue_count()) {
                 break;
             }
             if let Some(goal) = record.and_then(|u| u.owned_goal_queue(walk.queue)?.goal(walk.index)) {

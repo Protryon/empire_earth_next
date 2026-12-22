@@ -159,6 +159,7 @@ fn replace_units_skips_empty_swaps_and_stops_if_a_goal_changes() {
 #[test]
 fn replacement_walk_rechecks_the_live_slot_and_sees_appended_queues() {
     let mut unit = crate::world::Unit::new(true);
+    crate::world::unit::Units::new().name(&mut unit);
     let pairs = [(1, 2), (3, 4)];
     super::super::goals::grow_unit_goal_queues(&mut unit, 2);
     unit.owned_goal_queue_mut(1).unwrap().goals.extend([11, 12]);
@@ -1025,7 +1026,8 @@ fn nearest_town_reads_the_owners_hulls_in_order_and_preserves_missing_areas() {
     let mut player = Box::new(crate::world::Player::new());
     player.rts.mPlayerID = 1;
     let mut town = |x| {
-        let handle = world.towns_mut().alloc_town(player.as_handle()).1;
+        let owner_handle = world.name_player(&mut player);
+        let handle = world.towns_mut().alloc_town(owner_handle).1;
         let p = EeHullPoint::new;
         world.towns_mut().get_mut(handle).unwrap().area.area.set_hull(&[p(x, 0), p(x + 4, 0), p(x + 4, 4), p(x, 4)]);
         handle

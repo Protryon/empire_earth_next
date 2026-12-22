@@ -10,10 +10,10 @@
 // `c_long`/`c_ulong` are 32 bits on Windows and 64 elsewhere
 #![allow(clippy::unnecessary_cast, clippy::useless_conversion)]
 
-use crate::ids::{CenterHandle, KeyIssuer};
 use super::file::{SaveFile, OK};
 use super::place_host::{PlaceHost, Tile};
 use super::resource_center as rc;
+use crate::ids::{CenterHandle, KeyIssuer};
 
 /// `EEUnitHandle`'s none.
 pub const EE_CP_LISTS_NONE: u32 = 0xffff_ffff;

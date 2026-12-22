@@ -2389,8 +2389,8 @@ mod selection_transaction_tests {
     fn replacing_an_installed_player_returns_the_old_allocation_and_keeps_staged_resources() {
         let mut world = crate::World::new();
         let slot = crate::ids::PlayerId::new(2).unwrap();
-        let old = Box::new(crate::world::Player::new());
-        let old_handle = old.as_handle();
+        let mut old = Box::new(crate::world::Player::new());
+        let old_handle = world.name_player(&mut old);
         world.set_player(slot, old);
         let handle = RegisterPlayer(Box::new(crate::world::Player::new())).install(&mut world);
         StagePlayer {
@@ -2413,7 +2413,7 @@ mod selection_transaction_tests {
         let slot = crate::ids::PlayerId::new(1).unwrap();
         let mut old = Box::new(crate::world::Player::new());
         old.rts.mPlayerID = 1;
-        let installed = old.as_handle();
+        let installed = world.name_player(&mut old);
         world.set_player(slot, old);
         let mut player = Box::new(crate::world::Player::new());
         player.rts.mPlayerID = 1;
@@ -2594,7 +2594,7 @@ mod selection_transaction_tests {
                 pl.lists = Some(Box::default());
                 pl.lists.as_mut().unwrap()[PlayerList::Towns] = vec![TOWN_A, TOWN_B];
                 pl.lists.as_mut().unwrap()[PlayerList::Herds] = vec![HERD];
-                let handle = pl.as_handle();
+                let handle = w.name_player(&mut pl);
                 w.set_player(slot, pl);
 
                 w.towns_mut().insert_town_for_test(TOWN_A, handle);
@@ -2726,7 +2726,8 @@ fn repatrol_uses_the_points_patrol_and_rejects_a_recycled_route() {
     use crate::world::Unit;
     let mut world = crate::World::new();
     let mut owner = Box::new(crate::world::Player::new());
-    let town = world.towns_mut().alloc_town(owner.as_handle()).1;
+    let owner_handle = world.name_player(&mut owner);
+    let town = world.towns_mut().alloc_town(owner_handle).1;
     let (id, member) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     let (point_id, point) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     let route = world.patrol_groups_mut().alloc(EeUnitsPatrolGroup::for_test(vec![point]));
@@ -2785,7 +2786,7 @@ fn installed_map_restricts_dock_production_without_a_local_hud_or_full_tree() {
         let mut player = Box::new(crate::world::Player::new());
         player.objects.mTechnologies = Some(tree);
         player.rts.mPlayerID = 4;
-        let handle = player.as_handle();
+        let handle = world.name_player(&mut player);
         world.set_player(crate::ids::PlayerId::new(4).unwrap(), player);
         assert!(MapRestrictions::new(handle).advance(&mut world).is_continue());
         assert!(nodes.iter().all(|&id| world.tech().fields(id).mIsAllowed));
@@ -2865,7 +2866,7 @@ fn damage_counts_every_source_but_uses_the_attackers_id_for_combat() {
     victim.saved.mEnemies[1] = 1;
     victim.saved.mEnemies[3] = 1;
     victim.saved.mCombatState = 0;
-    let player = victim.as_handle();
+    let player = world.name_player(&mut victim);
     world.set_player(PlayerId::new(1).unwrap(), victim);
     let mut attacker = Box::new(crate::world::Player::new());
     attacker.rts.mPlayerID = 3;
@@ -3109,7 +3110,7 @@ fn scenario_claims_control_the_entire_rosters_manager_timing() {
     let mut computer = Box::new(Player::new_computer());
     computer.kind.mKind = EeUnitsPlayerKindTag::Computer;
     computer.names.mName = WideText::new();
-    computer.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(computer.as_handle() as usize);
+    computer.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(world.name_player(&mut computer) as usize);
     let computer = world.register_unplaced_player(computer);
     let players = [human, computer];
 

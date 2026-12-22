@@ -1771,6 +1771,7 @@ mod tests {
         let mut citizen = Box::new(crate::world::Unit::new(true));
         citizen.unit.mUnitClass = Some(cid);
         citizen.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        w.units_mut().name(&mut citizen);
         goals::grow_unit_goal_queues(&mut citizen, 1);
         citizen.owned_goal_queue_mut(0).unwrap().goals.extend([1, 2]);
         let (key, unit) = w.units_mut().insert(citizen, false);
@@ -1838,6 +1839,7 @@ mod tests {
         // a citizen in a container with two queued goals keeps them when it idles (its queue 0)
         use crate::units::{goals, rec};
         let mut citizen = Box::new(crate::world::unit::Unit::new(true));
+        rec::with_units_mut(|units| units.name(&mut citizen));
         goals::grow_unit_goal_queues(&mut citizen, 1);
         citizen.owned_goal_queue_mut(0).unwrap().goals.extend([1, 2]);
         let (id, object) = rec::with_units_mut(|units| units.insert(citizen, false));

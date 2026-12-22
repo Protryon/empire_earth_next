@@ -267,7 +267,7 @@ impl MapSource {
     }
 
     fn published_handle(world: &crate::World) -> Option<u64> {
-        // Only take the address. The arena validates it before any map read.
+        // Only take the handle. The arena validates it before any map read.
         Some(WorldView::from_world(world)?.rts().get().mMap as u64)
     }
 
@@ -394,8 +394,8 @@ mod terrain_tests {
     fn order_inputs_require_standalone_rate_and_yield_to_empty_publication() {
         use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Map, Player, WorldView};
         let mut world = crate::World::new();
-        let player = Box::new(Player::new());
-        let handle = player.as_handle();
+        let mut player = Box::new(Player::new());
+        let handle = world.name_player(&mut player);
         world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
         let map = world.install_map(Box::new(Map::new(1.)));
         assert!(MapSource::Order.select(&world).is_none());
@@ -453,10 +453,12 @@ mod terrain_tests {
         use crate::world::game_hooks::{GameWorld, TestOwner};
         let a: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(crate::World::new()));
         let b: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(crate::World::new()));
+        b.update(|world| world.skip_handles(9));
         let install = |owner: &dyn GameWorld, height| {
             owner.update(|world| {
                 let mut map = Box::new(crate::world::Map::new(1.0));
                 map.rts.mSize = 1;
+                world.name_map(&mut map);
                 map.reserve_tiles(1);
                 map.reset_grid(1);
                 let (idx, tile) = map.take_next_tile(height).unwrap();

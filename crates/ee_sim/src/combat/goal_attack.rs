@@ -4,7 +4,7 @@
 //! `GetDestination`, `Suits`, the checksum part, `Save` and `Load` after the base goal's, `RepairPointers`. The trigger
 //! test and the step are goals.rs's; the C++ formats the debug and out-of-synch texts.
 //!
-//! Units are handles (the `EEUnit*`'s address, 0 for none). Between `Load` and `RepairPointers` the target and attacker
+//! Units are handles (0 for none). Between `Load` and `RepairPointers` the target and attacker
 //! hold the saved ids (`USavedID`: the id in the pointer's place), as the original's members did.
 
 use super::goal_objects::{linked_parts, Attacker, GoalCapture, GoalObservation};

@@ -76,10 +76,10 @@ impl Kind {
     }
 }
 
-/// A complex unit handle (`EEComplexUnit*`; its `EEUnit` and `RTSUnit` bases at the same address).
+/// A complex unit handle.
 #[derive(Clone, Copy, Debug)]
 pub struct EeUnitsPmUnit {
-    /// the `EEComplexUnit*` (its `EEUnit` and `RTSUnit` bases at the same address)
+    /// the unit's handle
     pub obj: u64,
 }
 

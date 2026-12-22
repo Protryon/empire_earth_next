@@ -754,6 +754,7 @@ fn a_weapon_on_a_part_binds_the_complex_owner_before_inheriting_motion() {
     let mut body = Box::new(Unit::new(true));
     body.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     body.unit.mStats = StatsHandle::from_u64(w.register_upgrade(UnitClassUpgrade::new(Some(class_id))));
+    w.units_mut().name(&mut body);
     crate::units::goals::grow_unit_goal_queues(&mut body, 1);
     let (id, complex) = w.units_mut().insert(body, false);
     let mut part = Box::new(Unit::new(false));
@@ -787,6 +788,7 @@ fn death_spawn_reserves_its_ground_order_before_the_previous_owner_retires() {
     body.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     body.unit.mUnitClass = Some(crate::ids::ClassId::new(3));
     body.complex.mOwner = Some(previous);
+    w.units_mut().name(&mut body);
     crate::units::goals::grow_unit_goal_queues(&mut body, 1);
     let (id, shot) = w.units_mut().insert(body, false);
     let point = [1., 2., 0.3];

@@ -768,8 +768,7 @@ pub(super) fn clear_centers_and_placement(cp: &Cp<'_>, sim_world: &mut crate::Wo
     let mut index = 0;
     while let Some(last) = (|world: &mut crate::World| {
         let mut game = game_in(world, &cp.ctx);
-        let remaining =
-            centers.get_or_insert_with(|| game.with_fields(|r| r.lists_mut().centers.take()).into_iter());
+        let remaining = centers.get_or_insert_with(|| game.with_fields(|r| r.lists_mut().centers.take()).into_iter());
         while let Some(center) = remaining.as_slice().first() {
             while let Some(&id) = center.units.get(index) {
                 index += 1;

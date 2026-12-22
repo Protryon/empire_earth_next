@@ -256,6 +256,7 @@ fn reset_draws_the_heading_and_clears_every_field() {
 #[test]
 fn resetting_waypoints_and_queues_detaches_goals_before_destruction() {
     let mut u = crate::world::Unit::new(true);
+    crate::world::unit::Units::new().name(&mut u);
     let path = u.waypoints.insert(Box::default());
     path.add([1.0; 3], [0.0; 3]);
     for id in 1..=2 {
@@ -268,17 +269,17 @@ fn resetting_waypoints_and_queues_detaches_goals_before_destruction() {
     assert_eq!(queues[0].goals, [1]);
     assert_eq!(queues[1].goals, [2]);
     assert!(u.waypoints.as_ref().unwrap().is_empty());
-    assert!(u.goal_queues().is_empty());
+    assert_eq!(u.goal_queue_count(), 0);
     assert!(matches!(LifeUpdate::ResetAppearance { queues: 3 }.apply_to_unit(&mut u), QueueCleanup::Done));
-    assert_eq!(u.goal_queues().len(), 3);
+    assert_eq!(u.goal_queue_count(), 3);
     let QueueCleanup::Excess(queue, remaining) = (LifeUpdate::ResetAppearance { queues: 1 }).apply_to_unit(&mut u)
     else {
         panic!()
     };
-    assert_eq!((remaining, u.goal_queues().len()), (1, 2));
+    assert_eq!((remaining, u.goal_queue_count()), (1, 2));
     assert_eq!(queue.unit, u.as_handle());
     assert!(matches!(QueueCleanup::pop(&mut u, remaining), QueueCleanup::Excess(_, 0)));
-    assert_eq!(u.goal_queues().len(), 1);
+    assert_eq!(u.goal_queue_count(), 1);
 }
 
 #[test]
@@ -832,14 +833,14 @@ fn reset_keeps_the_old_model_until_release_and_finishes_only_on_the_same_generat
     assert_eq!(u.physical_model.frame, 0);
     assert_eq!(u.physical_model.scale, 1.);
     assert_eq!(u.physical_model.location.m, ee_base::math::types::GeTransformation::default().m);
-    assert_eq!(u.goal_queues().len(), 2);
+    assert_eq!(u.goal_queue_count(), 2);
     world.units_mut().remove(key);
     let (other, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     world.units_mut().get_mut(other).unwrap().physical_model.model = old;
     assert!(matches!(reset.finish(&mut world, ModelPlacement::cleared(), 2), QueueCleanup::Done));
     let next = world.units().get(other).unwrap();
     assert_eq!(next.physical_model.model, old);
-    assert!(next.goal_queues().is_empty());
+    assert_eq!(next.goal_queue_count(), 0);
 }
 
 #[test]
@@ -983,6 +984,7 @@ fn copied_goals_recheck_queue_bounds_after_callbacks_and_retain_each_live_link()
 fn reset_defers_held_units_until_the_last_queue_destructor() {
     let mut w = crate::World::new();
     let mut u = Box::new(crate::world::Unit::new(true));
+    w.units_mut().name(&mut u);
     crate::units::goals::grow_unit_goal_queues(&mut u, 1);
     let (owner, _) = w.units_mut().insert(u, true);
     let (held, _) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
@@ -1123,6 +1125,7 @@ fn reset_yields_to_effect_destructors_and_samples_the_live_class_after_the_draw(
     unit.unit.mUnitClass = Some(class);
     unit.complex.mAreaEffects.items.push(generated);
     unit.complex.mUnitVariables = vec![19];
+    world.units_mut().name(&mut unit);
     super::super::goals::grow_unit_goal_queues(&mut unit, 1);
     let (key, handle) = world.units_mut().insert(unit, true);
     let advance =
@@ -1184,7 +1187,7 @@ fn reset_yields_to_effect_destructors_and_samples_the_live_class_after_the_draw(
         advance(ResetStage::Tail { key, count }, &mut world),
         ResetBoundary::Cleanup(_, QueueCleanup::Done)
     ));
-    assert_eq!(world.units().get(id).unwrap().goal_queues().len(), 1);
+    assert_eq!(world.units().get(id).unwrap().goal_queue_count(), 1);
 }
 
 #[test]
@@ -1237,7 +1240,7 @@ fn fresh_and_pooled_construction_finish_holder_reset_after_model_release() {
             assert!(next.is_none());
             assert_eq!(world.units().get(key).unwrap().unit.mHitPoints, 15);
         }
-        assert_eq!(world.units().get(key).unwrap().goal_queues().len(), 1);
+        assert_eq!(world.units().get(key).unwrap().goal_queue_count(), 1);
         assert_eq!(world.shared.random.seed(), seed);
     }
 }
@@ -1295,7 +1298,7 @@ fn clearing_uses_the_live_kind_once_before_queue_callbacks() {
         let record = world.units().get(id).unwrap();
         assert!(!record.rts.mIsValid);
         assert_eq!(record.unit.mHitPoints, 0);
-        assert_eq!(record.goal_queues().len(), 1);
+        assert_eq!(record.goal_queue_count(), 1);
     }
 }
 

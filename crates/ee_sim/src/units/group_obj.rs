@@ -1129,8 +1129,8 @@ fn member_checksum_preserves_duplicates_and_wraps_like_the_dump() {
     // Two IDs of -2, a non-complex plane with no ID contribution, and kinds 1 and 3.
     assert_eq!(PlayerGroups { world: &world, player: &player }.air_traffic_checksum(), 16);
     let slot = crate::ids::PlayerId::new(3).unwrap();
-    let installed = Box::new(player);
-    let handle = installed.as_handle();
+    let mut installed = Box::new(player);
+    let handle = world.name_player(&mut installed);
     world.set_player(slot, installed);
     assert!(PlayerGroups::in_world(&world, 0).is_none());
     assert_eq!(PlayerGroups::sync_checksum(&world, [handle], 0x200), 9);

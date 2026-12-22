@@ -94,7 +94,7 @@ impl QueueCursor {
             let length = if let Some(len) = self.length {
                 len
             } else {
-                let Some(u) = target.unit().filter(|u| self.queue < u.goal_queues().len()) else {
+                let Some(u) = target.unit().filter(|u| self.queue < u.goal_queue_count()) else {
                     self.phase = GoalPhase::Waypoints;
                     if let Some(goal) = goal {
                         let kind = goal_obj::goal_kind_at_in(target.world, goal.to_raw() as usize);

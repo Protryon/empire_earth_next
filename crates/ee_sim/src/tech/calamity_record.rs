@@ -1235,7 +1235,7 @@ pub struct Calamities {
 pub struct ActiveCasts {
     active: Vec<ActiveRecord>,
     publish: Option<PublishCast>,
-    keys: crate::ids::KeyIssuer<crate::ids::CastHandle>,
+    pub(crate) keys: crate::ids::KeyIssuer<crate::ids::CastHandle>,
 }
 
 /// Game hosts can issue opaque keys for synchronous presentation and file

@@ -1362,7 +1362,7 @@ mod tests {
         let new = w.register_upgrade(UnitClassUpgrade::new(None));
         let mut player = Box::new(Player::new());
         player.objects.upgrades = vec![old];
-        let owner = player.as_handle();
+        let owner = w.name_player(&mut player);
         let id = crate::ids::PlayerId::new(2).unwrap();
         w.set_player(id, player);
         let mut unit = Box::new(Unit::new(true));

@@ -271,10 +271,7 @@ mod tests {
         owner.update(|world| world.area_effects.effects.retain(second));
         owner.update(|sim_world| stop(owner, caster, 8, sim_world));
         assert_eq!(state(), (2, 0, vec![]));
-        assert_eq!(
-            owner.inspect(|world| world.area_effects.effects.read(second, |e| e.count.mReferenceCount)),
-            1
-        );
+        assert_eq!(owner.inspect(|world| world.area_effects.effects.read(second, |e| e.count.mReferenceCount)), 1);
         owner.update(|sim_world| records.release(owner, second, sim_world));
         assert_eq!(state(), (1, 0, vec![]));
     }

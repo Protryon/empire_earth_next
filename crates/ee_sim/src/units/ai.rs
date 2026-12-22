@@ -577,12 +577,8 @@ mod tests {
     fn action(w: &mut crate::World, id: EEUnitActionID, triggers: Vec<Trigger>) -> u64 {
         let kind = id as u32;
         let mut script = script::Script::default();
-        let mut action = Box::new(script::Action::new(kind));
-        action.triggers = triggers;
-        let command = std::ptr::from_ref(action.as_ref()) as u64;
-        script.actions.insert(kind as i32, action);
-        w.scripts.get_or_publish(&kind.to_le_bytes(), Some(Box::new(script))).unwrap();
-        command
+        script.actions.insert(kind as i32, Box::new(script::Action::new(kind)));
+        w.scripts.publish_action(&kind.to_le_bytes(), script, triggers)
     }
 
     fn add_unit(w: &mut crate::World, command: u64) -> (crate::ids::UnitId, u64) {

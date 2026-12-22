@@ -401,7 +401,7 @@ pub fn sim_direct(
 fn goal_probe(u: &ee_sim::world::unit::Unit, op: EeSimDriverSim, queue: i64, goal: i64) -> i64 {
     use EeSimDriverSim as O;
     if op == O::DmCxQueues {
-        return u.goal_queues().len() as i64;
+        return u.goal_queue_count() as i64;
     }
     let Some(q) = usize::try_from(queue).ok().and_then(|index| u.owned_goal_queue(index)) else { return 0 };
     match op {

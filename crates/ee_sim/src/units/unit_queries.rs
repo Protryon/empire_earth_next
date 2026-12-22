@@ -436,6 +436,7 @@ mod tests {
             (owner as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
                 eu_more::Game::for_owner(owner).records(
                     |world| {
+                        world.skip_handles(unit_type);
                         let mut set = DbUnitSet { mID: 1, ..Default::default() };
                         set.mUnitTypes[0] = 7;
                         ReplaceSets(&[set]).apply_in(world);

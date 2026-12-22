@@ -1470,7 +1470,7 @@ pub mod game {
             units.find_map(|unit| {
                 let category = sim_world.rally_member_category(unit, building_type)?;
                 if crate::units::rally::needs_rally_queue(building_type, category)
-                    && sim_world.command_member(unit)?.goal_queues().len() < 2
+                    && sim_world.command_member(unit)?.goal_queue_count_in(sim_world) < 2
                 {
                     return None;
                 }

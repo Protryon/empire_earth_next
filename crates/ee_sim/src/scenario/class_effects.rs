@@ -498,7 +498,7 @@ mod tests {
             let upgrade = world.register_upgrade(crate::world::UnitClassUpgrade::new(Some(id)));
             let mut p = Box::new(crate::world::Player::new());
             p.objects.upgrades.push(upgrade);
-            let player = p.as_handle();
+            let player = world.name_player(&mut p);
             world.set_player(crate::ids::PlayerId::new(1).unwrap(), p);
             (player, world.scenario_mut().new_manager())
         });

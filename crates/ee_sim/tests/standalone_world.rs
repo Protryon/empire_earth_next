@@ -36,8 +36,9 @@ fn standalone_physics_commits_only_the_issuing_worlds_pending_groups() {
         let mut player = Box::new(Player::new());
         player.lists = Some(Box::default());
         let (_, unit) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let holder = world.name_player(&mut player);
         let group = world.groups_mut().alloc(Group {
-            player: player.as_handle(),
+            player: holder,
             kind: GroupKind::Active,
             references: 1,
             units: vec![unit],
@@ -241,6 +242,8 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
 
     let first = WorldStore::default();
     let second = WorldStore::default();
+    // Otherwise both worlds issue the same handles, and a foreign one names a record of its own.
+    second.update(|world| world.skip_handles(9));
 
     let setup = |owner: &WorldStore, unit_type: u32| {
         owner.update(|w| {
@@ -253,7 +256,7 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
             let mut pl = Box::new(Player::new());
             pl.rts.mPlayerID = 1;
             pl.objects.mTechnologies = Some(tree);
-            let pl_handle = pl.as_handle();
+            let pl_handle = w.name_player(&mut pl);
             w.set_player(pid, pl);
             let mut u = Box::new(ee_sim::world::Unit::new(true));
             u.rts.mObjectKind.mValue = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
@@ -847,8 +850,9 @@ fn pending_granary(store: &WorldStore) -> (ee_sim::ids::PlayerId, ee_sim::ids::S
         player.lists = Some(Box::default());
         player.buckets[7].first = handle as usize;
         player.buckets[7].count = 1;
+        let holder = world.name_player(&mut player);
         let group = world.groups_mut().alloc(Group {
-            player: player.as_handle(),
+            player: holder,
             kind: GroupKind::Active,
             references: 1,
             units: vec![handle],

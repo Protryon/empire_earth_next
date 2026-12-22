@@ -196,6 +196,7 @@ mod tests {
         );
         let mut unit = Box::new(Unit::new(true));
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        world.units_mut().name(&mut unit);
         crate::units::goals::grow_unit_goal_queues(&mut unit, 2);
         unit.owned_goal_queue_mut(1).unwrap().goals.push(goal);
         let (id, handle) = world.units_mut().insert(unit, false);

@@ -95,8 +95,8 @@ struct PublishedScript {
 pub(crate) struct Scripts {
     by_name: BTreeMap<Vec<u8>, PublishedScript>,
     by_action: BTreeMap<u64, (Vec<u8>, i32)>,
-    keys: KeyIssuer<AiScriptHandle>,
-    action_keys: KeyIssuer<ActionHandle>,
+    pub(crate) keys: KeyIssuer<AiScriptHandle>,
+    pub(crate) action_keys: KeyIssuer<ActionHandle>,
 }
 
 /// `EEStripScript`: the comments (a slash to the line's end) out, white space folded into single blanks (none
@@ -416,11 +416,7 @@ impl Script {
 
     /// Install a prepared script in this session. A repeated name keeps
     /// the existing commands and their keys, as during class loading.
-    pub fn install(
-        self: Box<Self>,
-        world: &mut crate::World,
-        name: &[u8],
-    ) -> AiScriptHandle {
+    pub fn install(self: Box<Self>, world: &mut crate::World, name: &[u8]) -> AiScriptHandle {
         world.scripts.get_or_publish(name, Some(self)).expect("provided script").0
     }
 }
@@ -428,7 +424,11 @@ impl Script {
 impl Scripts {
     /// A cache miss lets the caller release the world for file access. A
     /// recursive load can register the name first, so keep its action index.
-    pub(super) fn get_or_publish(&mut self, name: &[u8], loaded: Option<Box<Script>>) -> Option<(AiScriptHandle, &Script)> {
+    pub(super) fn get_or_publish(
+        &mut self,
+        name: &[u8],
+        loaded: Option<Box<Script>>,
+    ) -> Option<(AiScriptHandle, &Script)> {
         let entry = match loaded {
             None => self.by_name.get(name)?,
             Some(mut script) => self.by_name.entry(name.to_vec()).or_insert_with(|| {
@@ -441,14 +441,21 @@ impl Scripts {
         };
         Some((entry.key, &entry.script))
     }
+
+    /// Publish a script of one action whose triggers name actions of other scripts, and return the action.
+    #[cfg(test)]
+    pub(super) fn publish_action(&mut self, name: &[u8], script: Script, triggers: Vec<Trigger>) -> u64 {
+        self.get_or_publish(name, Some(Box::new(script)));
+        let action = self.by_name.get_mut(name).unwrap().script.actions.values_mut().next().unwrap();
+        action.triggers = triggers;
+        action.handle()
+    }
 }
 
 #[cfg(test)]
 pub(super) fn get_script(name: &[u8], source: &mut (impl ScriptSource + ?Sized)) -> u64 {
     let publish = |loaded| {
-        crate::world::game_hooks::with_world_mut(|w| {
-            Some(w.scripts.get_or_publish(name, loaded)?.0.raw() as u64)
-        })
+        crate::world::game_hooks::with_world_mut(|w| Some(w.scripts.get_or_publish(name, loaded)?.0.raw() as u64))
     };
     publish(None).unwrap_or_else(|| publish(Some(prepare_script(name, source))).unwrap())
 }

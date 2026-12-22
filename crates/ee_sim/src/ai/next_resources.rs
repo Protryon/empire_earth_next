@@ -94,6 +94,7 @@ mod tests {
 
     fn setup(unit: usize) -> (World, CpHandle) {
         let mut world = World::new();
+        world.skip_handles(unit as u32);
         let mut player = Box::new(crate::world::Player::new_computer());
         let mut lists = EeCpLists::default();
         lists.centers.push(Box::new(CpCenter { main: 7, active: true, units: vec![9, 8, 7] }));

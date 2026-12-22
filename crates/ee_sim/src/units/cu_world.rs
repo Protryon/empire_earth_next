@@ -114,7 +114,7 @@ trait ReplacementQueues {
 
 impl ReplacementQueues for Option<&crate::world::Unit> {
     fn count(&mut self) -> usize {
-        self.map_or(0, |u| u.goal_queues().len())
+        self.map_or(0, |u| u.goal_queue_count())
     }
     fn goal(&mut self, (queue, index): (usize, usize)) -> Option<u64> {
         self.as_ref()?.owned_goal_queue(queue)?.goal(index)

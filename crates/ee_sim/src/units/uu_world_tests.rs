@@ -672,8 +672,8 @@ fn clearance_uses_the_replacement_footprint_but_records_the_source_tile() {
     let id = crate::ids::ClassId::new(4);
     let class = world.unit_classes_mut().insert(id, crate::world::UnitClass::new());
     let player = crate::ids::PlayerId::new(1).unwrap();
-    let owner = Box::new(crate::world::Player::new());
-    let handle = owner.as_handle();
+    let mut owner = Box::new(crate::world::Player::new());
+    let handle = world.name_player(&mut owner);
     world.set_player(player, owner);
 
     let mut old = Box::new(crate::world::Unit::new(true));
@@ -902,7 +902,7 @@ fn deposit_uses_the_current_owner_and_keeps_the_load_until_after_tracing() {
     let mut owner = Box::new(crate::world::Player::new());
     owner.rts.mPlayerID = 1;
     owner.saved.mResourceCaps[2] = 0;
-    let handle = owner.as_handle();
+    let handle = world.name_player(&mut owner);
     world.set_player(player, owner);
     let (_, container) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     let mut unit = Box::new(crate::world::Unit::new(true));

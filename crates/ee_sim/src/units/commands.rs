@@ -555,7 +555,7 @@ fn technology_orders_distinguish_the_saved_caster_and_live_split_target() {
     let mut player = Box::new(crate::world::Player::new());
     player.objects.mTechnologies = Some(tree);
     player.saved.mNumCapitols = 1;
-    let owner = player.as_handle();
+    let owner = world.name_player(&mut player);
     world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
     assert_eq!(BuildingTechnology(0).read(&world, owner), Some((EE_UNIT_TYPE_CAPITOL, 1)));
     assert!(super::uh_body::ResearchOptions(0).read(&world, owner).unwrap().epoch);

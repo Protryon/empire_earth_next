@@ -1813,7 +1813,7 @@ mod tests {
             let cp = player.computer_mut().unwrap();
             cp.fields.mActive = i != 2;
             cp.objects.strategy = Some(Default::default());
-            let handle = CpHandle(player.as_handle());
+            let handle = CpHandle(world.name_player(&mut player));
             world.set_player(PlayerId::new(i).unwrap(), player);
             handles.push((handle, handle.ensure_units(&mut world)));
         }

@@ -1086,6 +1086,8 @@ mod tests {
         let pending = new_calamities();
         let mut first = ee_sim::World::new();
         let mut second = ee_sim::World::new();
+        // Otherwise both worlds issue the same handles, and a foreign one names a record of its own.
+        second.skip_handles(9);
         let activate = |world: &mut ee_sim::World| {
             let class = ee_sim::tech::calamity_class::ClassSnapshot { handle: 1, kind: 20, ..Default::default() };
             let mut head = Box::new(ee_sim::world::heads::CalamityHead::empty());

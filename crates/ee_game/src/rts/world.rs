@@ -474,7 +474,7 @@ mod tests {
             let (_, handle) = world.units_mut().insert(record, false);
             player.buckets[5].first = handle as usize;
             player.buckets[5].count = 1;
-            roster.mPlayers[3] = std::ptr::from_mut(player.as_mut()).addr();
+            roster.mPlayers[3] = world.name_player(&mut player) as usize;
             world.register_unplaced_player(player);
             handle
         });

@@ -452,6 +452,7 @@ mod tests {
     fn direct_pick_keeps_the_original_tile_when_a_replacement_map_is_staged() {
         let mut world = ee_sim::World::new();
         let mut map = Box::new(ee_sim::world::Map::new(1.0));
+        world.name_map(&mut map);
         map.reserve_tiles(1);
         let (_, key) = map.take_next_tile(3.0).unwrap();
         world.install_map(map);
@@ -466,6 +467,7 @@ mod tests {
     fn mesh_intersection_outside_the_grid_uses_the_closest_tile_but_reports_a_miss() {
         let mut world = ee_sim::World::new();
         let mut map = Box::new(ee_sim::world::Map::new(1.0));
+        world.name_map(&mut map);
         map.reserve_tiles(1);
         let (_, key) = map.take_next_tile(3.0).unwrap();
         world.install_map(map);

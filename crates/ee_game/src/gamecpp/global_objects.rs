@@ -1035,6 +1035,7 @@ mod tests {
         let mut first = ee_sim::World::new();
         let second = ee_sim::World::new();
         let mut map = Box::new(ee_sim::world::Map::new(1.0));
+        first.name_map(&mut map);
         map.reserve_tiles(1);
         let (_, key) = map.take_next_tile(3.0).unwrap();
         let id = first.install_map(map);

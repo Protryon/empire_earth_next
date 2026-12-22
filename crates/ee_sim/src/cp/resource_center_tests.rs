@@ -142,7 +142,7 @@ fn restore_drops_missing_and_duplicate_units_and_stops_at_the_first_missing_main
     let mut record = crate::world::view_tests::FakeWorld::default();
     let mut world = crate::World::new();
     let mut owner = Box::new(Player::new_computer());
-    let player = owner.as_handle();
+    let player = world.name_player(&mut owner);
     let mut insert = |id| {
         let mut u = Box::new(Unit::new(true));
         u.rts.mUnitID = id;
@@ -168,7 +168,7 @@ fn restore_drops_missing_and_duplicate_units_and_stops_at_the_first_missing_main
     world.set_player(crate::ids::PlayerId::new(0).unwrap(), Box::new(Player::new()));
     world.set_player(crate::ids::PlayerId::new(1).unwrap(), owner);
     record.rts.mNumPlayers = 2;
-    record.rts.mPlayers[1] = std::ptr::from_ref(world.player_by_handle(player).unwrap()).addr();
+    record.rts.mPlayers[1] = world.player_by_handle(player).unwrap().as_handle() as usize;
     crate::world::game_hooks::GameSession::publish(&mut world, WorldView::fixture(&record).fixture_records());
     assert_eq!(restore_all(&mut world, player, (1, 1)), 3);
     let centers = &world.player_by_handle(player).unwrap().computer().unwrap().fields.lists().centers;

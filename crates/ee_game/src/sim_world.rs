@@ -1487,6 +1487,8 @@ mod tests {
 
         let owner_a = WorldCell::isolated();
         let owner_b = WorldCell::isolated();
+        // Otherwise both worlds issue the same handles, and a foreign one names a record of its own.
+        owner_b.update(Location::caller(), |world| world.skip_handles(9));
         assert!(!Arc::ptr_eq(&owner_a.shared(), &owner_b.shared()));
 
         // Map installation and deletion stay strictly isolated per WorldCell owner.

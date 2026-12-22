@@ -817,10 +817,16 @@ fn herd_territories_rebind_in_order_and_leader_and_prey_retain_independently() {
     install_manager(&mut occupied).tables_mut().add_area(75, 99);
     assert!(archive.install(&mut occupied).is_err());
     assert!(occupied.units().is_empty());
-    let mut fresh = habitat(5);
+    // Two worlds number their herds alike, so a destination leaves out the first serials.
+    let destination = || {
+        let mut world = habitat(5);
+        world.skip_handles(9);
+        world
+    };
+    let mut fresh = destination();
     archive.install(&mut fresh).unwrap();
     let installed = WorldStore::new(fresh);
-    let restored = registered_pair(habitat(5), CLASS);
+    let restored = registered_pair(destination(), CLASS);
     for target in [&installed, &restored] {
         target.update(|w| archive.restore(w)).unwrap();
         target.update(|w| archive.restore(w)).unwrap();

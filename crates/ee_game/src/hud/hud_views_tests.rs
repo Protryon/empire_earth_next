@@ -32,8 +32,9 @@ fn hud_reads_over_the_views() {
     me.saved.mResourceCaps = [0, 0, 10, 20, 30, 40, 50];
     me.saved.mGameResult = 3;
     me.fields.mQueued.map.insert(7, (0.25, vec![17, 19]));
-    let me_addr = me.as_handle() as usize;
-    let enemy_addr = enemy.as_handle() as usize;
+    let [me_addr, enemy_addr] = ee_sim::world::game_hooks::with_world_mut(|w| {
+        [w.name_player(&mut me) as usize, w.name_player(&mut enemy) as usize]
+    });
     world.rts.mPlayers[1] = me_addr;
     world.rts.mPlayers[2] = enemy_addr;
     world.fields.mCurrentPlayer = 1;

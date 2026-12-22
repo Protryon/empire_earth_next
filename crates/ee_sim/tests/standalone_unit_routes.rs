@@ -2,8 +2,11 @@
 use ee_sim::{
     ids::{ClassId, PlayerId, SavedUnitId, UnitId},
     units::{
-        goals::grow_unit_goal_queues, kinds::EE_OBJECT_COMPLEX_UNIT, player_objects::UnitPtrHandle,
-        tick_driver::offline::UnitArchive, waypoints::EeUnitsWaypoint,
+        goals::{grow_unit_goal_queues, EeUnitsGoalQueue},
+        kinds::EE_OBJECT_COMPLEX_UNIT,
+        player_objects::UnitPtrHandle,
+        tick_driver::offline::UnitArchive,
+        waypoints::EeUnitsWaypoint,
     },
     world::{Player, Unit, UnitClass},
     World,
@@ -16,8 +19,15 @@ fn saved() -> SavedUnitId {
     SavedUnitId::from_parts(owner(), 3)
 }
 
+/// A destination without the actor. Two worlds number their records alike, so it leaves out the first serials: a handle
+/// of the source is then foreign to it.
 fn prepared() -> World {
+    prepared_after(9)
+}
+
+fn prepared_after(serial: u32) -> World {
     let mut world = World::new();
+    world.skip_handles(serial);
     let mut player = Box::new(Player::new());
     player.rts.mPlayerID = 1;
     world.set_player(owner(), player);
@@ -29,7 +39,7 @@ fn prepared() -> World {
 }
 
 fn actor() -> (World, UnitId) {
-    let mut world = prepared();
+    let mut world = prepared_after(0);
     let mut unit = Box::new(Unit::new(true));
     unit.rts.mPlayer = Some(owner());
     unit.rts.mUnitID = saved().raw();
@@ -71,7 +81,7 @@ fn completed_route_and_queue_clocks_rebind_on_install_and_restore() {
     archive.install(&mut world).unwrap();
     let key = world.units().id_by_saved(saved()).unwrap();
     let actor = world.units().get(key).unwrap();
-    assert_ne!(actor.goal_queues(), source.units().get_by_saved(saved()).unwrap().goal_queues());
+    assert_ne!(actor.as_handle(), source.units().get_by_saved(saved()).unwrap().as_handle());
     let queue = actor.owned_goal_queue(1).unwrap();
     assert_eq!(queue.unit, actor.as_handle());
     assert_eq!(queue.time_left(7), 18);
@@ -79,12 +89,13 @@ fn completed_route_and_queue_clocks_rebind_on_install_and_restore() {
     let path = actor.waypoints.as_ref().unwrap();
     assert_eq!(path.path_start(), Some(([6., 8., 0.], 7.)));
     assert_eq!(path.front().unwrap().start_distance, 5.);
-    let handles = actor.goal_queues().to_vec();
+    let handle = actor.as_handle();
     let actor = world.units_mut().get_mut(key).unwrap();
     actor.waypoints.as_mut().unwrap().pop_front();
     actor.owned_goal_queue_mut(1).unwrap().reset_timer();
     archive.restore(&mut world).unwrap();
-    assert_eq!(world.units().get(key).unwrap().goal_queues(), handles);
+    let actor = world.units().get(key).unwrap();
+    assert_eq!((actor.as_handle(), actor.goal_queue_count()), (handle, 2));
     assert_eq!(UnitArchive::capture(&world).unwrap().encode().unwrap(), bytes);
 }
 
@@ -105,7 +116,7 @@ fn live_goals_and_external_queues_never_get_overwritten() {
     assert!(UnitArchive::capture(&world).is_err());
     let unit = world.units_mut().get_mut(key).unwrap();
     unit.owned_goal_queue_mut(1).unwrap().unit = unit.as_handle();
-    unit.push_goal_queue(1);
+    unit.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { unit: 1, ..Default::default() }));
     assert!(UnitArchive::capture(&world).is_err());
 }
 
@@ -1553,7 +1564,7 @@ fn loaded_transport_can_move_and_release_its_own_passengers_after_riding_another
         transport.links.mPhysicsModel = Some(pm::Kind::Land);
     }
     use ee_sim::units::player::{refs_of, with_ref};
-    let mut world = prepared();
+    let mut world = prepared_after(0);
     boarding_content(&mut world, false);
     configure(&mut world);
     let tree = world.tech_mut().new_tree();

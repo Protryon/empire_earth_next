@@ -558,7 +558,7 @@ impl<'a> CapturePass<'a> {
             let goal = if let Some(unit) = self.current {
                 let v = UnitView::from_world_handle(world, unit).expect("live sweep member");
                 let queues = self.queues.get_or_insert_with(|| {
-                    let n = v.goal_queues_in(world).len();
+                    let n = v.goal_queue_count_in(world);
                     r.u32(n as u32);
                     0..n
                 });

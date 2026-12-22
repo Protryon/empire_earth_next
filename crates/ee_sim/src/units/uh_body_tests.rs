@@ -586,7 +586,8 @@ fn off_map_projection_uses_published_terrain_and_only_reads_active_tiles() {
     use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, WorldView};
     let mut world = crate::World::new();
     let mut header = FakeWorld::default();
-    let map = order_map();
+    let mut map = order_map();
+    world.name_map(&mut map);
     let (_, x, y) = crate::terrain::ground::closest_tile_in(&map, [-0.5, 2.5, 0.]);
     let center = (x as f32 + 0.5, y as f32 + 0.5);
     header.rts.mMap = world.install_map(map) as usize;

@@ -1219,7 +1219,7 @@ fn event_buttons_keep_the_class_list_but_refresh_the_owner_and_node_after_media_
             stats.fields.mButtonLoadCount = 1;
             let stats = world.register_upgrade(stats);
             let mut p = Box::new(crate::world::Player::new());
-            p.objects.mHumanPlayer = HumanPlayerHandle::from_raw(p.as_handle() as usize);
+            p.objects.mHumanPlayer = HumanPlayerHandle::from_raw(world.name_player(&mut p) as usize);
             p.objects.upgrades = vec![0, 0];
             p.objects.upgrades[slot as usize] = stats;
             (world.register_unplaced_player(p), stats)
@@ -1282,7 +1282,7 @@ fn loading_refuses_a_tree_media_edit_before_the_background_refresh() {
     world.tech_mut().tree_fields_mut(tree).mMediaID = 2;
     let mut player = Box::new(crate::world::Player::new());
     player.objects.mTechnologies = Some(tree);
-    let handle = player.as_handle();
+    let handle = world.name_player(&mut player);
     world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
     let step =
         EventStep { key: 0, enabled: true, effect: Some(EeScenarioEvEffect { mMediaIndex: 19, ..effect(12, 0) }) };

@@ -194,7 +194,10 @@ fn register_catalog(session: &ee_sim::world::game_hooks::SharedWorld) {
         catalogs.last = catalogs.last.max(used);
         catalogs.owners.insert(
             used,
-            MediaRows { graphics: Arc::downgrade(&session.graphics), effects: Arc::downgrade(&session.graphic_effects) },
+            MediaRows {
+                graphics: Arc::downgrade(&session.graphics),
+                effects: Arc::downgrade(&session.graphic_effects),
+            },
         );
     }
 }

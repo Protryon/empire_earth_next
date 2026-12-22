@@ -531,14 +531,7 @@ fn immunity_records_the_block_before_emitting_a_unit_effect() {
             count: Default::default(),
             fields: EeAreaEffectFields::default(),
         });
-        world
-            .units_mut()
-            .get_by_handle_mut(u[0])
-            .unwrap()
-            .complex
-            .mAffectingAreaEffects
-            .items
-            .push(effect);
+        world.units_mut().get_by_handle_mut(u[0]).unwrap().complex.mAffectingAreaEffects.items.push(effect);
     });
     assert!(arena.update(|world| w.immune_in(world, record)));
     assert_eq!(w.io.log, ["event 4 17 2"]);

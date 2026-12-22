@@ -271,7 +271,7 @@ impl Action {
         let row = w.units().get_by_handle(unit);
         if row.is_some_and(|u| {
             (queue != 0 || u.rts.mObjectKind.mValue == super::kinds::EE_OBJECT_COMPLEX_UNIT)
-                && queue < u.goal_queues().len() as u32
+                && queue < u.goal_queue_count() as u32
         }) {
             return Self::ClearQueue { unit, index, queue };
         }
@@ -819,7 +819,7 @@ mod tests {
         let mut header = FakeWorld::default();
         let mut staged = Box::new(crate::world::Player::new());
         header.rts.mNumPlayers = 2;
-        header.rts.mPlayers[1] = std::ptr::from_mut(staged.as_mut()).addr();
+        header.rts.mPlayers[1] = w.name_player(&mut staged) as usize;
         let player = w.register_unplaced_player(staged);
         // Slot one already has an installed player, but the save refers to the staged owner.
         w.set_player(crate::ids::PlayerId::new(1).unwrap(), Box::new(crate::world::Player::new()));
@@ -854,12 +854,12 @@ mod tests {
         let p = w.register_unplaced_player(pl);
         let mut record = Box::new(crate::world::Unit::new(true));
         record.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        record.push_goal_queue(1);
+        record.push_owned_goal_queue(Box::default());
         let (key, unit) = w.units_mut().insert(record, true);
         let mut action = Action::after_removal(&mut w, p, (unit, 4), 0);
         assert_eq!(action, ClearQueue { unit, index: 4, queue: 0 });
         let row = w.units_mut().get_mut(key).unwrap();
-        row.push_goal_queue(2);
+        row.push_owned_goal_queue(Box::default());
         row.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
         action = action.advance(&mut w, p);
         assert_eq!(action, ClearQueue { unit, index: 4, queue: 1 });

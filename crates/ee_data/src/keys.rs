@@ -25,6 +25,11 @@ pub enum KeyKind {
     Button,
     Sound,
     Song,
+    Unit,
+    Player,
+    Map,
+    Tile,
+    UnitClass,
 }
 
 /// A key type whose values come from a [`KeyIssuer`].
@@ -67,6 +72,11 @@ impl<K> KeyIssuer<K> {
         self.catalog() == earlier.catalog() && self.issued >= earlier.issued + count as u64
     }
 
+    /// Leave out the serials up to `serial`.
+    pub fn skip_to(&mut self, serial: u32) {
+        self.issued = self.issued.max(u64::from(self.catalog()) << CATALOG_BITS | u64::from(serial));
+    }
+
     /// Whether no key was issued yet.
     pub fn is_unused(&self) -> bool {
         self.issued as u32 == 0
@@ -84,6 +94,19 @@ impl<K: IssuedKey> KeyIssuer<K> {
         assert!(self.issued as u32 != 0, "record keys exhausted");
         let value = (K::KIND as u64) << SERIAL_BITS | self.issued;
         K::from_issued(NonZeroUsize::new(value as usize).expect("a kind is not zero"))
+    }
+
+    /// The key for a record that joins the table: the one it holds from an earlier stay, or a new one if it has none
+    /// or another record of the table has the same. A key taken back is not issued again.
+    pub fn admit(&mut self, held: Option<K>, taken: impl FnOnce(K) -> bool) -> K
+    where
+        K: Into<NonZeroUsize>,
+    {
+        let Some(key) = held.filter(|&key| !taken(key)) else { return self.issue() };
+        let serial = key.into().get() as u64 & ((1 << SERIAL_BITS) - 1);
+        debug_assert_eq!(serial >> CATALOG_BITS, u64::from(self.catalog()), "a key of another catalog");
+        self.issued = self.issued.max(serial);
+        key
     }
 }
 

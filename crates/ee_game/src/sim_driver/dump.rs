@@ -534,7 +534,7 @@ fn dump_unit(o: &mut Out, owner: &crate::sim_world::WorldCell, u: usize, sim_wor
     let queues = ld(h(O::DmCxQueues, x, &[], sim_world));
     (|world: &ee_sim::World| {
         let Some(unit) = world.units().get_by_handle(x as u64) else { return };
-        for q in 0..unit.goal_queues().len() {
+        for q in 0..unit.goal_queue_count() {
             let Some(queue) = unit.owned_goal_queue(q) else { continue };
             for &goal in &queue.goals {
                 let (kind, sum) = ee_sim::units::goal_obj::checksum_entry(world, goal);

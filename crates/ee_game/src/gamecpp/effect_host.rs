@@ -646,7 +646,7 @@ impl ee_render::gfx::goal_markers::GoalQueries for Markers {
             on_tile,
             held: unit.complex.mContainer.is_some(),
             queue_count: if unit.rts.mObjectKind.mValue == ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT {
-                unit.goal_queues().len() as u32
+                unit.goal_queue_count() as u32
             } else {
                 0
             },

@@ -66,8 +66,7 @@ impl Collection {
         while unit != 0 {
             let target = world.units().get_by_handle(unit).and_then(|u| world.units().get(u.unit.mComplexUnit?));
             if let Some(target) = target.map(crate::world::Unit::as_handle) {
-                let check =
-                    world.area_effects.coverage_in(world, effect, target, Some((self.player, self.point)));
+                let check = world.area_effects.coverage_in(world, effect, target, Some((self.player, self.point)));
                 if check.is_some_and(|check| check.covers_global(world)) {
                     let (records, units) = world.effects_and_units();
                     scope.apply(records, units, effect, self.source, target);
@@ -218,9 +217,7 @@ mod tests {
         unit.physical_model.location.m[0][3] = 7.;
         let (key, source) = w.units_mut().insert(unit, true);
         let (owner, handle) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-        records
-            .effects
-            .update(scaled, |r| r.fields.mUnit = crate::ids::AreaOwnerHandle::from_raw(handle as usize));
+        records.effects.update(scaled, |r| r.fields.mUnit = crate::ids::AreaOwnerHandle::from_raw(handle as usize));
         assert!(Collection::read(&w, w.units().get_by_handle(source).unwrap(), &records).is_none());
         w.units_mut().get_mut(key).unwrap().complex.mIsBuilt = true;
         assert_eq!(records.radius_in(&w, scaled), 0.);

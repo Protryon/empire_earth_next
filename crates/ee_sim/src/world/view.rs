@@ -497,7 +497,7 @@ impl<'t> UnitView<'t> {
         Self::from_world_id(world, world.units().id_of_handle(handle)?)
     }
 
-    /// A retained address may have a generation from the original
+    /// A retained handle may have a generation from the original
     /// attachment or only a live handle after a repair.
     pub fn retained_in(world: &'t crate::World, handle: u64, id: Option<crate::ids::UnitId>) -> Option<Self> {
         if handle == 0 {
@@ -558,7 +558,7 @@ impl<'t> UnitView<'t> {
         );
     }
 
-    /// The unit's handle (its `RTSUnit*`'s address).
+    /// The unit's handle ([`Unit::as_handle`](crate::world::Unit::as_handle)).
     pub fn handle(&self) -> u64 {
         self.object as u64
     }
@@ -823,22 +823,12 @@ impl<'t> UnitView<'t> {
     pub fn goal_in(&self, world: &crate::World) -> Option<(u8, u32)> {
         goal_kind_id_in(world, self.goal_handle() as usize)
     }
-    /// `mGoalQueues`' Rust queues in index order, resolved against `world`.
-    pub fn goal_queues_in(&self, world: &crate::World) -> Vec<u64> {
+    /// The number of goal queues, resolved against `world`; 0 for a unit that is not complex.
+    pub fn goal_queue_count_in(&self, world: &crate::World) -> usize {
         if !self.is_complex() {
-            return Vec::new();
+            return 0;
         }
-        if let Some(u) = world.units().get(self.unit_id) {
-            return u.goal_queues().iter().map(|&q| q as u64).collect();
-        }
-        self.unit_ref().goal_queues().iter().map(|&q| q as u64).collect()
-    }
-    /// `mGoalQueues`' Rust queues in index order; none for a unit that is not complex.
-    pub fn goal_queues(&self) -> Vec<u64> {
-        if !self.is_complex() {
-            return Vec::new();
-        }
-        self.unit_ref().goal_queues().iter().map(|&q| q as u64).collect()
+        world.units().get(self.unit_id).unwrap_or(self.unit_ref()).goal_queue_count()
     }
     /// `mActiveGoal`'s [`crate::ids::GoalId`]
     pub fn active_goal_id(&self) -> Option<crate::ids::GoalId> {
@@ -1737,7 +1727,7 @@ pub fn game_variant(world: &crate::World) -> Option<ee_data::tables::EeDataGameV
 // WP-C: Map, tiles and areas (`MapView`, `TileView`)
 // ============================================================================
 
-/// The map (`Map`; its handle is the `Map`'s stable heap address inside `World`).
+/// The map (`Map`; its handle is the one the `World` gave it).
 #[derive(Clone, Copy)]
 pub struct MapView<'t> {
     map: &'t crate::world::map::Map,
@@ -1793,7 +1783,7 @@ impl<'t> MapView<'t> {
     }
 }
 
-/// A map tile (`Tile`; its handle is the `Tile`'s stable address inside `Map`'s tile buffer).
+/// A map tile (`Tile`; its handle names the map and the tile's index in it).
 #[derive(Clone, Copy)]
 pub struct TileView<'t> {
     tile: &'t crate::world::map::Tile,

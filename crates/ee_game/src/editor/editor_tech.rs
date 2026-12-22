@@ -177,6 +177,7 @@ mod tests {
         let other = WorldCell::isolated();
         let mut player = Box::new(Player::new_computer());
         player.rts.mObserverMode = true;
+        owner.update(Location::caller(), |w| w.name_player(&mut player));
         assert!(!linked(&player));
         let handle = owner.update(Location::caller(), |w| w.register_unplaced_player(player)) as usize;
         assert_eq!(

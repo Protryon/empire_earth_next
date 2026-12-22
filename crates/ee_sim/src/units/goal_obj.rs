@@ -1732,6 +1732,7 @@ mod tests {
         world.goals_mut().enable_fixture_orders();
         let goal = GoalSeed::Location(Default::default()).insert_in(&mut world, true).unwrap();
         let mut shipyard = Box::new(crate::world::Unit::new(true));
+        world.units_mut().name(&mut shipyard);
         crate::units::goals::grow_unit_goal_queues(&mut shipyard, 3);
         shipyard.owned_goal_queue_mut(2).unwrap().goals.push(goal);
         let (_, unit) = world.units_mut().insert(shipyard, false);

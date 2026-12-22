@@ -3,10 +3,9 @@
 use crate::world::unit::{RtsUnitLink, Units};
 use core::ffi::CStr;
 
-/// The previous link of the first unit. Unit handles are aligned addresses,
-/// so the tagged value 1 is never a unit. It is not a pointer or a saved ID.
+/// The previous link of the first unit. An issued unit handle carries its kind
+/// in the upper bits, so 1 is never a unit. It is not a saved ID either.
 pub const HEAD: usize = 1;
-const _: () = assert!(core::mem::align_of::<crate::world::Unit>() > HEAD);
 
 pub(super) fn first_in(units: &Units) -> usize {
     units.first_placed().map_or(0, |unit| unit.as_handle() as usize)
