@@ -141,8 +141,8 @@ mod tests {
         }
     }
 
-    fn probe(code: u32, dropped: &Arc<AtomicBool>, next: Option<EventKey>) -> EventKey {
-        let event = event_new(3, code, Probe { dropped: Arc::clone(dropped), own: Default::default(), next });
+    fn probe(dropped: &Arc<AtomicBool>, next: Option<EventKey>) -> EventKey {
+        let event = event_new(3, 42, Probe { dropped: Arc::clone(dropped), own: Default::default(), next });
         lookup(event).unwrap().handler::<Probe>().unwrap().own.set(event).unwrap();
         event
     }
@@ -151,7 +151,7 @@ mod tests {
     fn callback_survives_release_of_the_last_control_reference() {
         let sim_world = &mut ee_sim::World::new();
         let dropped = Arc::new(AtomicBool::new(false));
-        let event = probe(42, &dropped, None);
+        let event = probe(&dropped, None);
         let fields = lookup(event).unwrap();
         assert_eq!(fields.diagnostics(), (3, 42));
         assert!(fields.handler::<Probe>().is_some());
@@ -166,7 +166,7 @@ mod tests {
         let ui = EeScreensUserInterfaceFields::default();
         let replacement = EeScreensUserInterfaceFields::default();
         let dropped = Arc::new(AtomicBool::new(false));
-        let event = probe(1, &dropped, None);
+        let event = probe(&dropped, None);
         let a = ui.queue_event(event).unwrap();
         let b = ui.queue_event(event).unwrap();
         release(event);
@@ -185,8 +185,8 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         let first = Arc::new(AtomicBool::new(false));
         let second = Arc::new(AtomicBool::new(false));
-        let nested = probe(2, &second, None);
-        let event = probe(1, &first, Some(nested));
+        let nested = probe(&second, None);
+        let event = probe(&first, Some(nested));
         retain(event);
         release(event);
         assert_eq!(process(event, 0, None, sim_world), 73);
@@ -194,7 +194,7 @@ mod tests {
         assert!(second.load(Ordering::SeqCst));
         assert_eq!(process(event, 0, None, sim_world), 0);
         // a released key is not issued again
-        let later = probe(3, &first, None);
+        let later = probe(&first, None);
         assert_ne!(later, event);
         release(later);
     }
