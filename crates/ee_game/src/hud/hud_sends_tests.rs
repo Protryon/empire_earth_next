@@ -4,18 +4,18 @@
 use super::*;
 
 fn ints(m: &Msg) -> Vec<i64> {
-    m.values.iter().map(|v| v.i).collect()
+    m.values.iter().map(|&v| if let ActionValue::Int(v) = v { v } else { 0 }).collect()
 }
 
 #[test]
 fn the_casts() {
-    assert_eq!(byte(0x1ff).i, 0xff);
-    assert_eq!(flag(-7).i, 1);
-    assert_eq!(flag(0).i, 0);
+    assert_eq!(byte(0x1ff), int(0xff));
+    assert_eq!(flag(-7), int(1));
+    assert_eq!(flag(0), int(0));
     #[cfg(windows)]
-    assert_eq!(long(0x1_8000_0001).i, -0x7fff_ffff);
-    assert_eq!(long(-5).i, -5);
-    assert_eq!(int(0xffff_ffff).i, 0xffff_ffff);
+    assert_eq!(long(0x1_8000_0001), int(-0x7fff_ffff));
+    assert_eq!(long(-5), int(-5));
+    assert_eq!(int(0xffff_ffff), ActionValue::Int(0xffff_ffff));
 }
 
 #[test]
@@ -36,16 +36,29 @@ fn shortcut_records_preserve_group_flags_and_unsigned_unit_ids() {
 
 #[test]
 fn the_screens_sends() {
-    let m = screens(EE_SCREENS_GAME_MG_ATTACK, 4, 0, 0, 0, || 2).unwrap();
+    use crate::hud::main_game::RallyTimer;
+    use crate::hud::main_group::Behavior;
+    let m = main_game(MainGameMessage::AttackPlayers { allies: true }, 2);
     assert_eq!((m.kind, ints(&m)), (MSG_ATTACK_PLAYERS, vec![2, 1]));
-    let m = screens(EE_SCREENS_GAME_MG_SEND_SPEED, 1.5f32.to_bits(), 0, 0, 0, || 0).unwrap();
-    assert_eq!((m.values[0].kind, m.values[0].f[0]), (EE_SCREENS_GA_VALUE_FLOAT, 1.5));
-    let m = screens(EE_SCREENS_GAME_DS_RESOURCES, 1, 2, 3, 0x104, || 0).unwrap();
+    let m = main_game(MainGameMessage::GameSpeed(1.5), 2);
+    assert_eq!((m.kind, m.values), (MSG_GAME_SPEED, vec![ActionValue::Float(1.5)]));
+    let m = main_game(MainGameMessage::KillUnits { all: false }, 2);
+    assert_eq!((m.kind, ints(&m)), (MSG_KILL_UNIT, vec![0]));
+    for (timer, number) in [(RallyTimer::Fighter, 1), (RallyTimer::Bomber, 2), (RallyTimer::Atomic, 3)] {
+        let m = main_game(MainGameMessage::IncrementRallyTimer(timer), 2);
+        assert_eq!((m.kind, ints(&m)), (MSG_INCREMENT_RALLY_TIMER, vec![number]));
+    }
+    for (behavior, number) in
+        [(Behavior::Scout, 0), (Behavior::StandGround, 1), (Behavior::Guard, 2), (Behavior::Aggressive, 5)]
+    {
+        let m = main_game(MainGameMessage::SetBehavior(behavior), 2);
+        assert_eq!((m.kind, ints(&m)), (MSG_SET_UNIT_BEHAVIOR, vec![number]));
+    }
+    let m = screens(EE_SCREENS_GAME_DS_RESOURCES, 1, 2, 3, 0x104).unwrap();
     assert_eq!(ints(&m), vec![3, 1, 2, 4]);
-    assert_eq!(screens(EE_SCREENS_GAME_GO_RESIGN, 0, 0, 0, 0, || 0).unwrap().values, vec![]);
-    assert!(screens_answers(EE_SCREENS_GAME_MG_KILL) && !screens_answers(EE_SCREENS_GAME_MG_RALLY));
-    // the C++'s own ops are not sends
-    assert!(screens(EE_SCREENS_GAME_MG_SET_CLOCK, 0, 0, 0, 0, || 0).is_none());
+    assert_eq!(screens(EE_SCREENS_GAME_GO_RESIGN, 0, 0, 0, 0).unwrap().values, vec![]);
+    // the other operations are not messages
+    assert!(screens(crate::menu::menus::EE_SCREENS_OP_SHOW, 0, 0, 0, 0).is_none());
 }
 
 #[test]
@@ -73,7 +86,7 @@ fn the_tribute_and_the_hud_sends() {
     assert!(status_button(ButtonMessage::Research { five: false }).is_none());
     let io = EeScreensMainFormIo { f: [1.5, 2.5, 0.0, 0.0], n: [3, 0x1ff] };
     let m = mouse_mode(EE_SCREENS_MF_SEND_AIRPORT, 4, &io).unwrap();
-    assert_eq!((m.values[0].kind, m.values[0].f), (EE_SCREENS_GA_VALUE_POINT, [1.5, 2.5]));
+    assert_eq!(m.values[0], ActionValue::Point([1.5, 2.5]));
     assert_eq!(ints(&m)[1..], [4, 3, 0xff]);
     assert!(mouse_mode(EE_SCREENS_MF_SEND_RALLY, 0, &io).is_none());
 }

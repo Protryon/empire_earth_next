@@ -741,7 +741,7 @@ pub(crate) fn publish_lag_status(
     const IDS_WAITING_FOR_PLAYERS: u32 = 30606;
     if status == LagStatus::WaitingMessage {
         let text = host.string(IDS_WAITING_FOR_PLAYERS, sim_world);
-        host.put_text(crate::hud::main_game::EE_SCREENS_TEXT_MG_CHAT_LOG, 0, &text, sim_world);
+        host.chat_log(&text);
     }
 }
 

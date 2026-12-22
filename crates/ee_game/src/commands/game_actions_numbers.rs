@@ -1,0 +1,769 @@
+//! The original's numbers for what the game's actions ask (`Actions/EEARust.cpp`'s one entry point: an operation, a
+//! field, an object, eight integers and eight floats in and out). The golden log (`golden_game_actions.txt`) recorded
+//! them. A [`Numbered`] test host answers them, and is every typed host of `game_actions_host.rs`.
+//!
+//! The arguments the game never read are not asked for: the log's reader leaves them out (`game_actions_golden.rs`).
+
+use ee_base::fs::FileHandle;
+use ee_base::math::types::{Ge3DPlane, Ge3DPoint, GeRectangle, GeVector};
+use ee_net::msgid::NESlot;
+use ee_sim::game_ids::{EEGraphicEffectID, EESoundID};
+use ee_sim::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
+use ee_sim::message_ids::EEMessageID;
+use ee_sim::unit_ids::{EEUnitCategory, EEUnitKindFlag};
+use ee_sim::World;
+
+use core::num::NonZeroUsize;
+
+use crate::commands::game_actions::{ActionValue, EeScreensGaFields, ViewCommand};
+use crate::commands::game_actions_host::*;
+use crate::editor::{editor_actions::PaintRef, editor_whole::SewActionRef};
+
+// ---- the operations ----
+pub(super) const POST: u32 = 1;
+pub(super) const SEND: u32 = 2;
+pub(super) const MESSAGE_RELEASE: u32 = 3;
+pub(super) const SELECT_UNITS: u32 = 4;
+/// The log recorded the class count before a lasso.
+pub(super) const CLASS_COUNT: u32 = 5;
+const SAVED_GROUP_RESET: u32 = 6;
+const MOUSE: u32 = 7;
+const MOUSE_FROZEN: u32 = 8;
+pub(super) const PICK: u32 = 9;
+const REFERENCE: u32 = 10;
+const RELEASE: u32 = 11;
+/// A unit's member (`U_*`; the second integer set: the object is the complex unit).
+pub(super) const UNIT: u32 = 12;
+/// A unit's class's member (`C_*`).
+pub(super) const CLASS: u32 = 13;
+pub(super) const GROUP: u32 = 14;
+pub(super) const PLAYER: u32 = 15;
+pub(super) const FIRST_SELECTED: u32 = 16;
+pub(super) const POINT_TILE: u32 = 17;
+pub(super) const TILE: u32 = 18;
+const CAN_GATHER: u32 = 19;
+const FARM_DROP_SITES: u32 = 20;
+const CAN_HEAL: u32 = 21;
+const MAP: u32 = 22;
+const EFFECT: u32 = 23;
+pub(super) const WORLD_UNIT: u32 = 24;
+pub(super) const TECH: u32 = 25;
+pub(super) const CALAMITY: u32 = 26;
+pub(super) const CAMERA: u32 = 27;
+pub(super) const MINIMAP: u32 = 28;
+pub(super) const SCROLL: u32 = 29;
+pub(super) const NET: u32 = 30;
+pub(super) const EDITOR: u32 = 31;
+
+// ---- the fields the tests name ----
+pub(super) const U_ID: i64 = 0;
+pub(super) const U_PLAYER_ID: i64 = 1;
+pub(super) const U_PLAYER: i64 = 2;
+pub(super) const U_COMPLEX: i64 = 3;
+pub(super) const U_TILE_NODE: i64 = 4;
+pub(super) const U_HIT_POINTS: i64 = 7;
+pub(super) const U_BUILT: i64 = 14;
+pub(super) const U_FOOTPRINT_VISIBLE: i64 = 16;
+pub(super) const U_TILE: i64 = 17;
+pub(super) const U_CONTAINER: i64 = 20;
+pub(super) const U_POSITION: i64 = 25;
+pub(super) const C_TYPE: i64 = 0;
+pub(super) const C_TARGETABLE: i64 = 13;
+pub(super) const G_COUNT: i64 = 0;
+pub(super) const P_HANDLE: i64 = 0;
+pub(super) const P_ID: i64 = 1;
+pub(super) const P_ENEMY: i64 = 2;
+/// The current player's id once more, by the world's index of it.
+pub(super) const P_CURRENT_ID: i64 = 3;
+pub(super) const T_REMEMBERED_COUNT: i64 = 0;
+pub(super) const T_REMEMBERED_BY: i64 = 1;
+pub(super) const T_REMEMBERED_UNIT: i64 = 2;
+pub(super) const K_CAN_PRODUCE: i64 = 0;
+pub(super) const K_TILE_SIZE: i64 = 1;
+pub(super) const A_WORLD_POINT: i64 = 0;
+pub(super) const S_SPEED: i64 = 0;
+pub(super) const S_EDGES: i64 = 1;
+pub(super) const S_POLL_RUNNING: i64 = 2;
+pub(super) const S_POLL: i64 = 3;
+pub(super) const S_POLL_START: i64 = 4;
+pub(super) const S_POLL_STOP: i64 = 5;
+/// The EE1 lobby's room rejoined, and its answer about a firewall: both gone with that lobby.
+pub(super) const N_LOBBY_REJOIN: i64 = 4;
+pub(super) const N_FIREWALL: i64 = 12;
+pub(super) const N_NEW_CLIENT: i64 = 16;
+pub(super) const N_REQUEST: i64 = 22;
+pub(super) const E_RESET_COUNT: i64 = 4;
+const E_QUICK_SAVE: i64 = 14;
+const E_QUICK_WRITE: i64 = 15;
+const E_DELETE_FILE: i64 = 18;
+pub(super) const E_OBJECT_SELECTION: i64 = 19;
+pub(super) const E_LOAD_TEXT: i64 = 20;
+
+/// What the editor's kinds of actions ask of the editor (never in the log).
+#[derive(Debug, Clone, PartialEq)]
+pub(super) enum EditorCall {
+    Click(usize),
+    Lasso(usize),
+    /// A click at the mouse; the answer: the message that deselects.
+    ClickExecute {
+        rotating: bool,
+    },
+    LassoInRectangle {
+        action: usize,
+        rectangle: GeRectangle,
+    },
+    PaintRun(PaintRef),
+    /// The answer: whether the area is queued.
+    PaintSetArea(PaintRef, [i32; 4]),
+    PaintFree(PaintRef),
+    WholeRun(SewActionRef),
+    WholeFree(SewActionRef),
+    Undo,
+    Redo,
+}
+
+/// What a calamity's operations carry from one call to the next: the original passed the pointed tile and the world
+/// point back into the class, which could move the point. The game's classes ask for neither.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Pointed {
+    tile: PointedTile,
+    /// The point as the action has it, and as the log's class left it.
+    world: [f32; 3],
+    moved: [f32; 3],
+}
+
+/// A host that answers numbers.
+pub(super) trait Numbered {
+    fn op(&mut self, op: u32, object: usize, i: &mut [i64; 8], f: &mut [f32; 8]) -> i64;
+    fn message(&mut self, kind: u32, values: &[ActionValue]) -> usize;
+    fn pointed(&mut self) -> &mut Pointed;
+    fn view(&mut self, command: ViewCommand);
+    fn zoom(&mut self) -> f32;
+    fn select(&mut self, rectangle: GeRectangle, unit_type: i32, kind: EEMessageID) -> usize;
+    fn editor(&mut self, call: EditorCall) -> i64;
+    /// The name of a quick save or load.
+    fn quick_name(&mut self, _name: &[u8]) {}
+
+    fn call(&mut self, op: u32, object: usize, i: &[i64], f: &[f32]) -> (i64, [i64; 8], [f32; 8]) {
+        let (mut ints, mut floats) = ([0; 8], [0.0; 8]);
+        ints[..i.len()].copy_from_slice(i);
+        floats[..f.len()].copy_from_slice(f);
+        let answer = self.op(op, object, &mut ints, &mut floats);
+        (answer, ints, floats)
+    }
+    fn ask(&mut self, op: u32, object: usize, i: &[i64]) -> i64 {
+        self.call(op, object, i, &[]).0
+    }
+    fn of_unit(&mut self, unit: UnitHandle, field: i64) -> i64 {
+        self.ask(UNIT, unit.raw(), &[field])
+    }
+    fn of_class(&mut self, unit: UnitHandle, field: i64) -> i64 {
+        self.ask(CLASS, unit.raw(), &[field])
+    }
+    fn found_unit(&mut self, op: u32, object: usize, i: &[i64]) -> Option<UnitHandle> {
+        UnitHandle::from_raw(self.ask(op, object, i) as usize)
+    }
+    fn net(&mut self, i: &[i64]) -> i64 {
+        self.ask(NET, 0, i)
+    }
+}
+
+impl<T: Numbered> SelectHost for T {
+    fn record(&mut self, kind: EEMessageID, values: &[ActionValue]) -> MessageRef {
+        MessageRef::new(self.message(kind as u32, values)).unwrap()
+    }
+    fn select_units(
+        &mut self,
+        _: &mut EeScreensGaFields,
+        rectangle: GeRectangle,
+        unit_type: i32,
+        kind: EEMessageID,
+        _: &mut World,
+    ) -> Option<MessageRef> {
+        MessageRef::new(self.select(rectangle, unit_type, kind))
+    }
+    fn post(&mut self, _: usize) {
+        self.ask(POST, 0, &[]);
+    }
+    fn mouse(&mut self) -> [f32; 2] {
+        let (_, _, f) = self.call(MOUSE, 0, &[], &[]);
+        [f[0], f[1]]
+    }
+    fn pick(&mut self, at: [f32; 2], prefer_resources: bool, _: &mut World) -> Option<UnitHandle> {
+        UnitHandle::from_raw(self.call(PICK, 0, &[prefer_resources.into()], &at).0 as usize)
+    }
+    fn reference(&mut self, unit: UnitHandle, _: &mut World) {
+        self.ask(REFERENCE, unit.raw(), &[]);
+    }
+    fn release(&mut self, unit: UnitHandle, _: &mut World) {
+        self.ask(RELEASE, unit.raw(), &[]);
+    }
+    fn unit_id(&mut self, unit: UnitHandle, _: &World) -> u32 {
+        self.of_unit(unit, U_ID) as u32
+    }
+}
+
+impl<T: Numbered> OrderHost for T {
+    fn send(&mut self, message: MessageRef) {
+        self.ask(SEND, message.get(), &[]);
+    }
+    fn release_message(&mut self, message: MessageRef) {
+        self.ask(MESSAGE_RELEASE, message.get(), &[]);
+    }
+    fn reset_saved_group(&mut self, _: &mut World) {
+        self.ask(SAVED_GROUP_RESET, 0, &[]);
+    }
+    fn click_effect(
+        &mut self,
+        on: Option<UnitHandle>,
+        at: [f32; 3],
+        effect: EEGraphicEffectID,
+        player: u32,
+        _: &mut World,
+    ) {
+        self.call(EFFECT, UnitHandle::opt_raw(on), &[effect as i64, player.into()], &at);
+    }
+
+    fn player(&mut self, _: &World) -> Option<PlayerHandle> {
+        PlayerHandle::from_raw(self.ask(PLAYER, 0, &[P_HANDLE]) as usize)
+    }
+    fn player_id(&mut self, _: &World) -> u32 {
+        self.ask(PLAYER, 0, &[P_ID]) as u32
+    }
+    fn is_enemy(&mut self, player: u32, _: &World) -> bool {
+        self.ask(PLAYER, 0, &[P_ENEMY, player.into()]) != 0
+    }
+
+    fn group_size(&mut self, _: &World) -> usize {
+        self.ask(GROUP, 0, &[G_COUNT]) as usize
+    }
+    fn group_kinds(&mut self, _: &World) -> u32 {
+        self.ask(GROUP, 0, &[1]) as u32
+    }
+    fn group_count_of(&mut self, category: EEUnitCategory, _: &World) -> usize {
+        self.ask(GROUP, 0, &[2, category as i64]) as usize
+    }
+    fn group_unit(&mut self, index: usize, _: &World) -> Option<UnitHandle> {
+        self.found_unit(GROUP, 0, &[3, index as i64])
+    }
+    fn group_type_count(&mut self, unit_type: i64, _: &World) -> i64 {
+        self.ask(GROUP, 0, &[4, unit_type])
+    }
+    fn group_first_of(&mut self, category: EEUnitCategory, _: &World) -> Option<UnitHandle> {
+        self.found_unit(GROUP, 0, &[5, category as i64])
+    }
+    fn group_first_with(&mut self, kind: EEUnitKindFlag, _: &World) -> Option<UnitHandle> {
+        self.found_unit(GROUP, 0, &[6, kind as i64])
+    }
+    fn group_contains(&mut self, unit: Option<UnitHandle>, _: &World) -> bool {
+        self.ask(GROUP, UnitHandle::opt_raw(unit), &[7]) != 0
+    }
+    fn group_enters_forest(&mut self, _: &World) -> bool {
+        self.ask(GROUP, 0, &[8]) != 0
+    }
+    fn group_center(&mut self, _: &World) -> [f32; 2] {
+        let (_, _, f) = self.call(GROUP, 0, &[9], &[]);
+        [f[0], f[1]]
+    }
+    fn group_first_id(&mut self, _: &World) -> u32 {
+        self.ask(GROUP, 0, &[10]) as u32
+    }
+    fn first_selected(&mut self, _: &World) -> Option<UnitHandle> {
+        let (found, i, _) = self.call(FIRST_SELECTED, 0, &[], &[]);
+        UnitHandle::from_raw(i[0] as usize).filter(|_| found != 0)
+    }
+
+    fn world_unit(&mut self, id: i32, _: &World) -> Option<UnitHandle> {
+        self.found_unit(WORLD_UNIT, 0, &[id.into()])
+    }
+    fn unit_player(&mut self, unit: UnitHandle, _: &World) -> Option<PlayerHandle> {
+        PlayerHandle::from_raw(self.of_unit(unit, U_PLAYER) as usize)
+    }
+    fn unit_player_id(&mut self, unit: UnitHandle, _: &World) -> u32 {
+        self.of_unit(unit, U_PLAYER_ID) as u32
+    }
+    fn complex_unit(&mut self, unit: UnitHandle, _: &World) -> Option<UnitHandle> {
+        self.found_unit(UNIT, unit.raw(), &[U_COMPLEX])
+    }
+    fn on_tile(&mut self, unit: UnitHandle, _: &World) -> bool {
+        self.of_unit(unit, U_TILE_NODE) != 0
+    }
+    fn unit_tile_x(&mut self, unit: UnitHandle, _: &World) -> i32 {
+        self.of_unit(unit, 5) as i32
+    }
+    fn unit_tile_y(&mut self, unit: UnitHandle, _: &World) -> i32 {
+        self.of_unit(unit, 6) as i32
+    }
+    fn hit_points(&mut self, unit: UnitHandle, _: &World) -> i64 {
+        self.of_unit(unit, U_HIT_POINTS)
+    }
+    fn max_hit_points(&mut self, unit: UnitHandle, _: &World) -> i64 {
+        self.of_unit(unit, 8)
+    }
+    fn has_resource(&mut self, unit: UnitHandle, _: &World) -> bool {
+        self.of_unit(unit, 9) != 0
+    }
+    fn resource_amount(&mut self, unit: UnitHandle, _: &World) -> i64 {
+        self.of_unit(unit, 10)
+    }
+    fn is_animal_on_map(&mut self, unit: UnitHandle, _: &World) -> bool {
+        self.of_unit(unit, 11) != 0
+    }
+    fn is_disabled(&mut self, unit: UnitHandle, _: &World) -> bool {
+        self.of_unit(unit, 12) != 0
+    }
+    fn is_protected(&mut self, unit: UnitHandle, _: &World) -> bool {
+        self.of_unit(unit, 13) != 0
+    }
+    fn is_built(&mut self, unit: UnitHandle, _: &World) -> bool {
+        self.of_unit(unit, U_BUILT) != 0
+    }
+    fn is_complex_built(&mut self, unit: UnitHandle, _: &World) -> bool {
+        self.ask(UNIT, unit.raw(), &[U_BUILT, 1]) != 0
+    }
+    fn is_seen(&mut self, unit: UnitHandle, _: &World) -> bool {
+        self.of_unit(unit, 15) != 0
+    }
+    fn footprint_visible(&mut self, unit: UnitHandle, _: &World) -> bool {
+        self.of_unit(unit, U_FOOTPRINT_VISIBLE) != 0
+    }
+    fn unit_tile(&mut self, unit: UnitHandle, _: &World) -> Option<TileKey> {
+        TileKey::new(self.of_unit(unit, U_TILE) as usize)
+    }
+    fn location(&mut self, unit: UnitHandle, _: &World) -> [f32; 2] {
+        let (_, _, f) = self.call(UNIT, unit.raw(), &[18], &[]);
+        [f[0], f[1]]
+    }
+    fn can_gather(&mut self, worker: UnitHandle, target: UnitHandle, _: &World) -> bool {
+        self.ask(CAN_GATHER, worker.raw(), &[target.raw() as i64]) != 0
+    }
+    fn can_heal(&mut self, healer: Option<UnitHandle>, patient: Option<UnitHandle>, _: &World) -> bool {
+        self.ask(CAN_HEAL, UnitHandle::opt_raw(healer), &[UnitHandle::opt_raw(patient) as i64]) != 0
+    }
+    fn only_drop_site(&mut self, farm: Option<UnitHandle>, _: &World) -> Option<u32> {
+        let (count, i, _) = self.call(FARM_DROP_SITES, UnitHandle::opt_raw(farm), &[], &[]);
+        (count == 1).then_some(i[0] as u32)
+    }
+
+    fn class(&mut self, unit: UnitHandle, _: &World) -> Option<UnitClassHandle> {
+        UnitClassHandle::from_raw(self.of_unit(unit, 19) as usize)
+    }
+    fn unit_type(&mut self, unit: UnitHandle, _: &World) -> i64 {
+        self.of_class(unit, C_TYPE)
+    }
+    fn category(&mut self, unit: UnitHandle, _: &World) -> i64 {
+        self.of_class(unit, 1)
+    }
+    fn family(&mut self, unit: UnitHandle, _: &World) -> i64 {
+        self.of_class(unit, 2)
+    }
+    fn animal_id(&mut self, unit: UnitHandle, _: &World) -> i32 {
+        self.of_class(unit, 3) as i32
+    }
+    fn has_air_traffic(&mut self, unit: UnitHandle, _: &World) -> bool {
+        self.of_class(unit, 4) != 0
+    }
+    fn can_rally(&mut self, unit: UnitHandle, _: &World) -> bool {
+        self.of_class(unit, 5) != 0
+    }
+    fn is_tower(&mut self, unit: UnitHandle, _: &World) -> bool {
+        self.of_class(unit, 6) != 0
+    }
+    fn is_tree(&mut self, unit: UnitHandle, _: &World) -> bool {
+        self.of_class(unit, 7) != 0
+    }
+    fn is_land_building(&mut self, unit: UnitHandle, _: &World) -> bool {
+        self.of_class(unit, 8) != 0
+    }
+    fn is_drop_site(&mut self, unit: UnitHandle, _: &World) -> bool {
+        self.of_class(unit, 9) != 0
+    }
+    fn is_transport(&mut self, unit: UnitHandle, _: &World) -> bool {
+        self.of_class(unit, 10) != 0
+    }
+    fn is_air_base(&mut self, unit: UnitHandle, _: &World) -> bool {
+        self.of_class(unit, 11) != 0
+    }
+    fn is_medic(&mut self, unit: UnitHandle, _: &World) -> bool {
+        self.of_class(unit, 12) != 0
+    }
+    fn is_targetable(&mut self, unit: UnitHandle, _: &World) -> bool {
+        self.of_class(unit, C_TARGETABLE) != 0
+    }
+
+    fn point_tile(&mut self, at: [f32; 2], water: bool, _: &World) -> PointedTile {
+        let (hit, i, _) = self.call(POINT_TILE, 0, &[water.into()], &at);
+        let tile = PointedTile { hit: hit != 0, tile: TileKey::new(i[1] as usize), at: [i[2] as i32, i[3] as i32] };
+        self.pointed().tile = tile;
+        tile
+    }
+    fn tile_visible(&mut self, tile: TileKey, _: &World) -> bool {
+        self.ask(TILE, tile.get(), &[3]) != 0
+    }
+    fn tile_unit(&mut self, tile: TileKey, index: usize, _: &World) -> Option<UnitHandle> {
+        self.found_unit(TILE, tile.get(), &[4, index as i64])
+    }
+    fn remembered_count(&mut self, tile: TileKey, _: &World) -> usize {
+        self.ask(TILE, tile.get(), &[T_REMEMBERED_COUNT]) as usize
+    }
+    fn remembered_by(&mut self, tile: TileKey, index: usize, _: &World) -> Option<PlayerHandle> {
+        PlayerHandle::from_raw(self.ask(TILE, tile.get(), &[T_REMEMBERED_BY, index as i64]) as usize)
+    }
+    fn remembered_unit(&mut self, tile: TileKey, index: usize, _: &World) -> Option<UnitHandle> {
+        self.found_unit(TILE, tile.get(), &[T_REMEMBERED_UNIT, index as i64])
+    }
+    fn valid_tile(&mut self, [x, y]: [i32; 2], _: &World) -> bool {
+        self.ask(MAP, 0, &[0, x.into(), y.into()]) != 0
+    }
+    fn mesh_z(&mut self, at: [f32; 2], _: &World) -> f32 {
+        self.call(MAP, 0, &[1], &at).2[0]
+    }
+    fn tile_height(&mut self, [x, y]: [i32; 2], _: &World) -> Option<f32> {
+        let (found, _, f) = self.call(MAP, 0, &[2, x.into(), y.into()], &[]);
+        (found != 0).then_some(f[0])
+    }
+    fn closest_tile(&mut self, at: [f32; 2], _: &World) -> [i32; 2] {
+        let (_, i, _) = self.call(MAP, 0, &[3], &at);
+        [i[0] as i32, i[1] as i32]
+    }
+}
+
+impl<T: Numbered> CalamityHost for T {
+    fn can_produce(&mut self, technology: i32, _: &mut World) -> bool {
+        self.ask(TECH, 0, &[K_CAN_PRODUCE, technology.into()]) != 0
+    }
+    fn tile_size(&mut self, technology: i32, _: &World) -> Option<i64> {
+        Some(self.ask(TECH, 0, &[K_TILE_SIZE, technology.into()]))
+    }
+    fn technology_has_type(&mut self, technology: i32, unit_type: i64, _: &World) -> bool {
+        self.ask(TECH, 0, &[2, technology.into(), unit_type]) != 0
+    }
+    fn world_point(&mut self, screen: [f32; 2], _: &World) -> [f32; 3] {
+        let (_, _, f) = self.call(CALAMITY, 0, &[A_WORLD_POINT], &screen);
+        let point = [f[0], f[1], f[2]];
+        (self.pointed().world, self.pointed().moved) = (point, point);
+        point
+    }
+    fn default_target(&mut self, class: Option<NonZeroUsize>, _: &mut World) -> i32 {
+        let Pointed { tile: PointedTile { hit, at: [x, y], .. }, moved, .. } = *self.pointed();
+        let class = class.map_or(0, NonZeroUsize::get);
+        let (id, _, f) = self.call(CALAMITY, class, &[1, x.into(), y.into(), hit.into()], &moved);
+        self.pointed().moved = [f[0], f[1], f[2]];
+        id as i32
+    }
+    fn show_order(&mut self, at: [f32; 2], unit: Option<UnitHandle>, _: &mut World) {
+        self.call(CALAMITY, 0, &[2, UnitHandle::opt_raw(unit) as i64], &at);
+    }
+    fn can_cast(&mut self, class: Option<NonZeroUsize>, cast: &CastAt, _: &World) -> i32 {
+        let Pointed { world, moved, .. } = *self.pointed();
+        assert_eq!(cast.point, world, "a cast is checked at the pointed place");
+        let CastAt { caster, tile: [x, y], on_unit, target, .. } = *cast;
+        let target = UnitHandle::opt_raw(target) as i64;
+        let i = [3, caster.raw() as i64, x.into(), y.into(), on_unit.into(), target];
+        let (valid, _, f) = self.call(CALAMITY, class.map_or(0, NonZeroUsize::get), &i, &moved);
+        self.pointed().moved = [f[0], f[1], f[2]];
+        valid as i32
+    }
+    fn active_group_size(&mut self, _: &World) -> usize {
+        self.ask(GROUP, 0, &[11]) as usize
+    }
+    fn active_group_unit(&mut self, index: usize, _: &World) -> Option<UnitHandle> {
+        self.found_unit(GROUP, 0, &[12, index as i64])
+    }
+}
+
+impl<T: Numbered> ViewHost for T {
+    fn change_view(&mut self, command: ViewCommand, _: &mut World) {
+        self.view(command);
+    }
+    fn camera_zoom(&mut self) -> f32 {
+        self.zoom()
+    }
+    fn minimap_point(&mut self, _: &EeScreensGaFields, _: &World) -> [f32; 2] {
+        let (_, _, f) = self.call(MINIMAP, 0, &[], &[]);
+        [f[0], f[1]]
+    }
+    fn has_map(&mut self, _: &World) -> bool {
+        self.ask(MAP, 0, &[5]) != 0
+    }
+    fn side_planes(&mut self, _: &World) -> [Ge3DPlane; 4] {
+        [0, 1, 2, 3].map(|side| {
+            let (_, _, f) = self.call(MAP, 0, &[4, side], &[]);
+            Ge3DPlane { point: Ge3DPoint { x: f[0], y: f[1], z: f[2] }, normal: GeVector::new(f[3], f[4], f[5]) }
+        })
+    }
+    fn next_event(&mut self, _: &mut World) -> Option<[i32; 2]> {
+        let (found, i, _) = self.call(PLAYER, 0, &[4], &[]);
+        (found != 0).then_some([i[0] as i32, i[1] as i32])
+    }
+    fn container(&mut self, unit: UnitHandle, _: &World) -> Option<UnitHandle> {
+        self.found_unit(UNIT, unit.raw(), &[U_CONTAINER, 1])
+    }
+    fn position(&mut self, unit: UnitHandle, _: &World) -> [f32; 3] {
+        let (_, _, f) = self.call(UNIT, unit.raw(), &[U_POSITION, 1], &[]);
+        [f[0], f[1], f[2]]
+    }
+    fn unit_tile_height(&mut self, unit: UnitHandle, _: &World) -> f32 {
+        self.call(UNIT, unit.raw(), &[21], &[]).2[0]
+    }
+
+    fn mouse_frozen(&mut self) -> bool {
+        self.ask(MOUSE_FROZEN, 0, &[]) != 0
+    }
+    fn scroll_speed(&mut self) -> f32 {
+        self.call(SCROLL, 0, &[S_SPEED], &[]).2[0]
+    }
+    fn scroll_edges(&mut self, _: &EeScreensGaFields) -> GeRectangle {
+        let (_, _, f) = self.call(SCROLL, 0, &[S_EDGES], &[]);
+        GeRectangle { left: f[0], top: f[1], right: f[2], bottom: f[3] }
+    }
+    fn scroll_timer_running(&mut self, _: &EeScreensGaFields) -> bool {
+        self.ask(SCROLL, 0, &[S_POLL_RUNNING]) != 0
+    }
+    fn scroll_timer_poll(&mut self, _: &mut EeScreensGaFields) -> u32 {
+        self.ask(SCROLL, 0, &[S_POLL]) as u32
+    }
+    fn scroll_timer_start(&mut self, _: &mut EeScreensGaFields) {
+        self.ask(SCROLL, 0, &[S_POLL_START]);
+    }
+    fn scroll_timer_stop(&mut self, _: &mut EeScreensGaFields) {
+        self.ask(SCROLL, 0, &[S_POLL_STOP]);
+    }
+}
+
+impl<T: Numbered> SessionHost for T {
+    fn leave_screen(&mut self, _: &mut World) {
+        self.net(&[5]);
+    }
+    fn show_string(&mut self, id: u32, restart_client: bool) {
+        self.net(&[6, id.into(), restart_client.into()]);
+    }
+    fn is_server(&mut self) -> bool {
+        self.net(&[7]) != 0
+    }
+    fn boot_player(&mut self, _: u8, _: bool, _: bool) {
+        self.net(&[8]);
+    }
+    fn turns_processed(&mut self) -> bool {
+        self.net(&[9]) > 0
+    }
+    fn user_paused(&mut self, _: &World) -> bool {
+        self.net(&[10]) != 0
+    }
+    fn set_user_paused(&mut self, paused: bool, _: &World) {
+        self.net(&[11, paused.into()]);
+    }
+
+    fn valid_name(&mut self, name: SessionName, _: &[u8]) -> bool {
+        self.net(&[13, (name == SessionName::Game).into()]) != 0
+    }
+    fn has_session(&mut self) -> bool {
+        self.net(&[14]) != 0
+    }
+    fn close_session(&mut self) {
+        self.net(&[15]);
+    }
+    fn start_client(&mut self) {
+        self.net(&[N_NEW_CLIENT]);
+    }
+    fn start_server(&mut self, _: &[u8], publish: bool) {
+        self.net(&[17, publish.into()]);
+    }
+    fn is_published(&mut self) -> bool {
+        self.net(&[18]) != 0
+    }
+    fn remember_host(&mut self, _: &[u8], _: &[u8]) {
+        self.net(&[19]);
+    }
+    fn remember_player(&mut self, _: &[u8], as_sierra_id: bool) {
+        self.net(&[24, as_sierra_id.into()]);
+    }
+    fn reset_options(&mut self, _: &mut World) {
+        self.net(&[20]);
+    }
+    fn connect(&mut self, _: &[u8]) -> bool {
+        self.net(&[21]) == 0
+    }
+    fn request_connection(&mut self, _: &[u8], start: bool) {
+        self.net(&[N_REQUEST, 0, start.into()]);
+    }
+    fn detected_count(&mut self) -> u32 {
+        self.net(&[25]) as u32
+    }
+    /// The original compared the game in the host: the one that matches has the service and the address looked for
+    /// (an action of the log has an empty one).
+    fn detected_game(&mut self, index: u32) -> Option<DetectedGame> {
+        if self.net(&[26, index.into()]) != 0 {
+            return None;
+        }
+        let service = if self.net(&[27]) != 0 { b"EEService".to_vec() } else { b"another".to_vec() };
+        Some(DetectedGame { service, ..Default::default() })
+    }
+    fn connect_detected(&mut self, _: &DetectedGame) -> bool {
+        self.net(&[28]) == 0
+    }
+
+    fn begin_migration(&mut self) {
+        self.net(&[29]);
+    }
+    fn has_left_game(&mut self) -> bool {
+        self.net(&[30]) != 0
+    }
+    fn player_count(&mut self, _: &World) -> usize {
+        self.net(&[31]) as usize
+    }
+    fn migration_player(&mut self, index: usize, _: &World) -> MigrationPlayer {
+        let (_, i, _) = self.call(NET, 0, &[32, index as i64], &[]);
+        MigrationPlayer { slot: i[0] as u8, behind_firewall: i[1] != 0, human: i[2] != 0, current: i[3] != 0 }
+    }
+    fn loading_saved_game(&mut self, _: &World) -> bool {
+        self.net(&[33]) != 0
+    }
+    fn clear_selections(&mut self, _: &mut World) {
+        self.net(&[34]);
+    }
+    fn set_player_slot(&mut self, index: usize, slot: NESlot, _: &mut World) {
+        self.net(&[35, index as i64, slot as i64]);
+    }
+    fn player_name(&mut self, index: usize, _: &World) -> Vec<u8> {
+        self.net(&[36, index as i64, 0]);
+        Vec::new()
+    }
+    fn new_host(&mut self, index: usize, _: &World) -> NewHost {
+        self.net(&[36, index as i64, 1]);
+        NewHost::default()
+    }
+    fn become_host(&mut self, _: &[u8], _: &mut World) {
+        self.net(&[37]);
+    }
+    fn wait_for_players(&mut self, players: u32, _: &World) {
+        self.net(&[38, players.into()]);
+    }
+    fn reconnect(&mut self, _: &[u8], _: &NewHost) -> bool {
+        self.net(&[39]) == 0
+    }
+    fn request_reconnection(&mut self, _: &World) {
+        self.net(&[40]);
+    }
+    fn clear_lag(&mut self, _: &World) {
+        self.net(&[41]);
+    }
+}
+
+impl<T: Numbered> EditorHost for T {
+    fn game_paused(&mut self) -> bool {
+        self.ask(EDITOR, 0, &[10]) != 0
+    }
+    fn pause_server(&mut self, paused: bool) {
+        self.ask(EDITOR, 0, &[12, paused.into()]);
+    }
+    fn update_manufacturing(&mut self) {
+        self.ask(EDITOR, 0, &[0]);
+    }
+    fn mute(&mut self) -> Volumes {
+        let (_, _, f) = self.call(EDITOR, 0, &[11], &[]);
+        Volumes { master: f[0], music: f[1] }
+    }
+    fn unmute(&mut self, volumes: Volumes) {
+        self.call(EDITOR, 0, &[16], &[volumes.master, volumes.music]);
+    }
+
+    fn save_game(&mut self, _: GameSave<'_>, _: &mut World) -> bool {
+        self.ask(EDITOR, 0, &[7]) == 0
+    }
+    fn close_form(&mut self) {
+        self.ask(EDITOR, 0, &[8]);
+    }
+    fn show_save_error(&mut self) {
+        self.ask(EDITOR, 0, &[9]);
+    }
+    fn quick_load(&mut self, file: &[u8], _: &mut World) {
+        self.quick_name(file);
+        self.ask(EDITOR, 0, &[13]);
+    }
+    fn quick_save(&mut self, file: &[u8], _: &mut World) -> Option<FileHandle> {
+        self.quick_name(file);
+        let saved = self.ask(EDITOR, 0, &[E_QUICK_SAVE]);
+        (saved != 0).then(|| FileHandle::from_raw(saved as usize))
+    }
+    fn write_quick_save(&mut self, saved: FileHandle, _: &[u8]) {
+        self.ask(EDITOR, saved.raw(), &[E_QUICK_WRITE]);
+    }
+    fn delete_file(&mut self, file: FileHandle) {
+        self.ask(EDITOR, file.raw(), &[E_DELETE_FILE]);
+    }
+
+    fn held_unit(&mut self, id: u32, _: &World) -> Option<UnitHandle> {
+        self.found_unit(UNIT, 0, &[24, 0, id.into()])
+    }
+    fn unit_hold_id(&mut self, unit: UnitHandle, _: &World) -> u32 {
+        self.of_unit(unit, 23) as u32
+    }
+    fn improvement_level(&mut self, unit: UnitHandle, improvement: i32, _: &World) -> i32 {
+        self.ask(UNIT, unit.raw(), &[22, 0, improvement.into()]) as i32
+    }
+    fn improve(&mut self, unit: UnitHandle, _: i32, lower: bool, _: &mut World) {
+        self.ask(EDITOR, unit.raw(), &[1, lower.into()]);
+    }
+    fn button_sound(&mut self, sound: EESoundID) {
+        let sound = match sound {
+            EESoundID::kSoundButton1 => 1,
+            EESoundID::kSoundButton2 => 2,
+            _ => panic!("the improvements have two sounds"),
+        };
+        self.ask(EDITOR, 0, &[2, sound]);
+    }
+
+    fn apply_civilization(&mut self, player: u32, _: &mut World) {
+        self.ask(EDITOR, 0, &[3, player.into()]);
+    }
+    fn reload_technologies(&mut self, player: u32, _: &mut World) {
+        self.ask(EDITOR, 0, &[5, player.into()]);
+    }
+    fn unload_epochs(&mut self, player: u32, _: &mut World) {
+        self.ask(EDITOR, 0, &[6, player.into()]);
+    }
+
+    fn editor_click(&mut self, message: MessageRef, _: &mut World) {
+        self.editor(EditorCall::Click(message.get()));
+    }
+    fn editor_lasso(&mut self, message: MessageRef, _: &mut World) {
+        self.editor(EditorCall::Lasso(message.get()));
+    }
+    fn deselect_at_mouse(&mut self, rotating: bool, _: &mut World) -> Option<MessageRef> {
+        MessageRef::new(self.editor(EditorCall::ClickExecute { rotating }) as usize)
+    }
+    fn deselect_in(&mut self, rectangle: GeRectangle, action: usize, _: &mut World) {
+        self.editor(EditorCall::LassoInRectangle { action, rectangle });
+    }
+    fn update_object_selection(&mut self, _: &mut World) {
+        self.ask(EDITOR, 0, &[E_OBJECT_SELECTION]);
+    }
+    fn set_load_text(&mut self, _: &[u8]) {
+        self.ask(EDITOR, 0, &[E_LOAD_TEXT]);
+    }
+    fn resume_tab(&mut self, _: &mut World) {
+        self.ask(EDITOR, 0, &[17]);
+    }
+    fn run_paint(&mut self, paint: &PaintRef, _: &mut World) {
+        self.editor(EditorCall::PaintRun(paint.clone()));
+    }
+    fn paint_area(&mut self, paint: &PaintRef, area: [i32; 4], _: &mut World) -> bool {
+        self.editor(EditorCall::PaintSetArea(paint.clone(), area)) != 0
+    }
+    fn free_paint(&mut self, paint: &PaintRef) {
+        self.editor(EditorCall::PaintFree(paint.clone()));
+    }
+    fn run_whole(&mut self, action: &SewActionRef, _: &mut World) {
+        self.editor(EditorCall::WholeRun(action.clone()));
+    }
+    fn free_whole(&mut self, action: &SewActionRef, _: &mut World) {
+        self.editor(EditorCall::WholeFree(action.clone()));
+    }
+    fn undo(&mut self, _: &mut World) {
+        self.editor(EditorCall::Undo);
+    }
+    fn redo(&mut self, _: &mut World) {
+        self.editor(EditorCall::Redo);
+    }
+}
