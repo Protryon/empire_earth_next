@@ -61,11 +61,6 @@ pub(crate) fn mf_mouse_y(rec: &crate::hud::hud_direct::FormCallHead) -> f32 {
     crate::ui_runtime::uit_direct::sh_form_mouse(crate::ui_runtime::uit_direct::call_form(rec)).1
 }
 
-/// `gScreenIndex`.
-pub(crate) fn screen_index() -> u32 {
-    crate::gamecpp::global_objects::with_settings(|p| p.mScreenID as u32)
-}
-
 /// The facing arrow's texture (the constructor's `LoadTexture("textures\\Unit Facing Arrow", sCUDescription)`:
 /// 16 or 32 bits with alpha and MIP maps; then its stage: the texture's colour and alpha, bilinear with point MIP
 /// filtering biased by -1, clamped): the renderer's texture's raw id (`AnimatedTextureId::to_raw`; 0 when its file is
@@ -196,8 +191,6 @@ pub(crate) use round13::*;
 
 #[cfg(not(test))]
 mod round13 {
-    use super::*;
-
     use crate::ui_host::scratch::geometry;
 
     pub(crate) fn uh_point_x() -> f32 {

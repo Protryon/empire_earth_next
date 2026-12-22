@@ -114,8 +114,6 @@ impl TerrainViews {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     #[test]
     fn states_are_the_headers() {
         use ee_render::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
