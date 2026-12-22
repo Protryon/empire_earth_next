@@ -1,0 +1,15 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4444,4 +4444,5 @@
+     -- strongest remembered defense to bound the cost of fighting two.
+     if not ahead and top > 0 and view.era >= ERA.bronze and view.epoch >= (e.epoch or 0) + 2
++            and not (a.pushed and a.pushed[e.player])
+             and view.threat_strength == 0 and G.role(a, "raid") == nil then
+         local keep = math.max(o.keep_min, #ids * o.keep_pct // 100)
+@@ -4491,4 +4492,6 @@
+     end
+     g.push_n, g.push_sent, g.push_str = #take, view.time, str
++    a.pushed = a.pushed or {}
++    a.pushed[e.player] = true
+     a.push_judge_t = view.time
+     print(string.format("classic_lua army.push sent=%d enemy=%d at=%d,%d town=%s own=%d army=%d towers=%d cit=%d/%d epoch=%d/%d",

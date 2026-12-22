@@ -1,0 +1,21 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -862,5 +862,11 @@
+             if #specials > 0 and T.random_k() < b.specialized_unit_chance_k then
+                 name = specials[ai.random(1, #specials)]
+-            else
++                -- The pool looks for soldiers. A temple unit stays at the
++                -- temple and its request stays open until the group expires.
++                if memory.cp.era >= ERA.copper and (name == "prophet" or name == "priest") then
++                    name = nil
++                end
++            end
++            if name == nil then
+                 -- TakeUnitClass(the first choice): a free unit of it when there is one
+                 local first = choices[1]
+@@ -931,4 +937,5 @@
+             end
+             local limit = ((sp.pop or 0) * cap + 999) // 1000
++            if view.era >= ERA.copper then limit = 0 end
+             if have < limit then
+                 wanted = math.min(wanted, limit - have)
