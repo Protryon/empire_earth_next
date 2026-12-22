@@ -514,12 +514,31 @@ pub trait TriggerRecords {
     fn can_damage(&mut self, target: &Combatant, ammo: i32) -> bool;
 }
 
-impl TriggerRecords for &crate::World {
+/// The world during one read phase, with the last unit looked up: nearly every query is about the same one.
+pub struct Records<'w> {
+    world: &'w crate::World,
+    last: (u64, Option<&'w crate::world::Unit>),
+}
+
+impl<'w> Records<'w> {
+    pub(super) fn new(world: &'w crate::World) -> Self {
+        Self { world, last: (0, None) }
+    }
+
+    fn unit(&mut self, handle: u64) -> Option<&'w crate::world::Unit> {
+        if self.last.0 != handle {
+            self.last = (handle, super::rec::unit_in(self.world, handle));
+        }
+        self.last.1
+    }
+}
+
+impl TriggerRecords for Records<'_> {
     fn gate_near(&mut self, source: &Condition, passers: bool, sim_world: &crate::World) -> bool {
         #[cfg(not(test))]
         {
             super::ucn_noted::gate_near_in(
-                &mut super::uu_cases::View(self),
+                &mut super::uu_cases::View(self.world),
                 source.class,
                 source.unit,
                 passers,
@@ -534,19 +553,23 @@ impl TriggerRecords for &crate::World {
     }
     fn landing(&mut self, x: &Condition, animal: bool, sim_world: &crate::World) -> Option<Landing> {
         let source = super::unit_queries::UnitQueries { unit: x.unit, class: x.class };
-        super::cls_air::landing_condition(source.resolve(self), x.event, animal, sim_world)
+        super::cls_air::landing_condition(source.resolve(self.world), x.event, animal, sim_world)
     }
     fn class_facts(&mut self, class: Option<UnitClassHandle>) -> ClassFacts {
+        let world = self.world;
+        // It is nearly always the class of the unit already at hand.
+        let own = self.last.1.and_then(|u| world.class(u.unit.mUnitClass?)).filter(|c| Some(c.as_handle()) == class);
         // A missing class has the fields' defaults, and category 0 has kinds.
-        super::rec::ClassRef::Handle(class)
-            .resolve(self)
+        own.or_else(|| super::rec::ClassRef::Handle(class).resolve(world))
             .map_or_else(|| ClassFacts::from(&EeUnitsUnitClassFields::default()), |c| ClassFacts::from(&c.fields))
     }
     fn altitude(&mut self, unit: u64) -> f32 {
-        crate::world::UnitView::from_world_handle(self, unit).map_or(0., |source| source.transform_in(self)[2][3])
+        crate::world::UnitView::from_world_handle(self.world, unit)
+            .map_or(0., |source| source.transform_in(self.world)[2][3])
     }
     fn unit_snap(&mut self, obj: u64) -> CondUnit {
-        if let Some((u, class)) = super::rec::unit_and_class_in(self, obj) {
+        if let Some(u) = self.unit(obj) {
+            let class = u.unit.mUnitClass.and_then(|id| self.world.class(id));
             CondUnit::read(&u.complex, &u.unit, class.map(|c| &c.fields))
         } else {
             CondUnit::read(&Default::default(), &Default::default(), None)
@@ -556,35 +579,36 @@ impl TriggerRecords for &crate::World {
         self.state(unit, if state { Focus::CurrentGoal } else { Focus::ActiveGoal }).goal
     }
     fn active(&mut self, unit: u64, event: u32, _flags: bool) -> Option<ActiveGoal> {
-        ActiveGoal::read(self, super::rec::unit_in(self, unit), event)
+        ActiveGoal::read(self.world, self.unit(unit), event)
     }
     fn goal_elapsed(&mut self, unit: u64, goal: GoalId, ms: u32) -> bool {
         self.state(unit, Focus::GoalClock(goal)).elapsed >= ms
     }
     fn path_ready(&mut self, unit: u64, require_done: bool) -> bool {
-        super::rec::unit_in(self, unit).is_some_and(|u| {
+        self.unit(unit).is_some_and(|u| {
             (!require_done || u.complex.mIsPathDone) && u.waypoints.as_ref().is_some_and(|p| !p.is_empty())
         })
     }
 
     fn state(&mut self, unit: u64, focus: Focus) -> TriggerState {
-        TriggerState::read(self, super::rec::unit_in(self, unit), focus)
+        TriggerState::read(self.world, self.unit(unit), focus)
     }
     fn move_freely(&mut self, unit: u64) -> bool {
-        super::rec::unit_in(self, unit).is_some_and(|u| crate::combat::reads::moves_freely_in(self, u))
+        self.unit(unit).is_some_and(|u| crate::combat::reads::moves_freely_in(self.world, u))
     }
     fn permits(&mut self, unit: u64, rule: OrderRule) -> bool {
-        rule.read(self, super::rec::unit_in(self, unit))
+        rule.read(self.world, self.unit(unit))
     }
     fn goal_target(&mut self, _unit: u64, goal: GoalId) -> u64 {
-        super::goal_obj::GoalRecord::in_world(self, goal).attack().target
+        super::goal_obj::GoalRecord::in_world(self.world, goal).attack().target
     }
     fn combatant(&mut self, unit: u64) -> Combatant {
-        let Some(source) = crate::world::UnitView::from_world_handle(self, unit) else { return Combatant::default() };
-        let class = source.class_in(self);
+        let world = self.world;
+        let Some(source) = crate::world::UnitView::from_world_handle(world, unit) else { return Combatant::default() };
+        let class = source.class_in(world);
         let armed = source
-            .complex_unit_in(self)
-            .and_then(|u| self.upgrade(crate::ids::StatsHandle::opt_u64(u.unit_fields().mStats)))
+            .complex_unit_in(world)
+            .and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit_fields().mStats)))
             .is_some_and(|stats| stats.fields.mAttack != 0.);
         Combatant {
             class: class.as_ref().map(|c| c.handle()),
@@ -596,9 +620,9 @@ impl TriggerRecords for &crate::World {
         }
     }
     fn can_damage(&mut self, target: &Combatant, ammo: i32) -> bool {
-        super::rec::ClassRef::Handle(target.class)
-            .resolve(self)
-            .is_some_and(|c| !c.fields.mIsFlare && self.unit_classes().damage_factor(target.family as i32, ammo) != 0.)
+        super::rec::ClassRef::Handle(target.class).resolve(self.world).is_some_and(|c| {
+            !c.fields.mIsFlare && self.world.unit_classes().damage_factor(target.family as i32, ammo) != 0.
+        })
     }
 }
 

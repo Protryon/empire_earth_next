@@ -505,9 +505,9 @@ impl ConditionAction {
 }
 
 impl CondHost for ClsGame<'_> {
-    type TriggerRecords<'w> = &'w crate::World;
+    type TriggerRecords<'w> = cond::Records<'w>;
     fn assess<R>(&mut self, decision: impl FnOnce(&mut Self::TriggerRecords<'_>) -> R, sim_world: &crate::World) -> R {
-        super::uu_cases::read_records_in(self.owner, |view| decision(&mut view.0), sim_world)
+        super::uu_cases::read_records_in(self.owner, |view| decision(&mut cond::Records::new(view.0)), sim_world)
     }
 
     fn invoke_goal(&mut self, unit: u64, event: u32, active: cond::ActiveGoal, sim_world: &mut crate::World) -> bool {

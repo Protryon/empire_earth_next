@@ -585,15 +585,15 @@ fn attacker_uses_the_live_family_ammunition_and_flare_flag() {
     };
     let (_, u) = add(source);
     let (key, enemy) = add(target);
-    assert!(can_damage_attacker(&mut &world, u, enemy));
+    assert!(can_damage_attacker(&mut Records::new(&world), u, enemy));
     world.unit_classes_mut().get_mut(target).unwrap().fields.mIsFlare = true;
-    assert!(!can_damage_attacker(&mut &world, u, enemy));
+    assert!(!can_damage_attacker(&mut Records::new(&world), u, enemy));
     world.unit_classes_mut().get_mut(target).unwrap().fields.mIsFlare = false;
     world.unit_classes_mut().get_mut(source).unwrap().fields.mAmmoType = 3;
-    assert!(!can_damage_attacker(&mut &world, u, enemy));
+    assert!(!can_damage_attacker(&mut Records::new(&world), u, enemy));
     world.unit_classes_mut().get_mut(source).unwrap().fields.mAmmoType = 4;
     world.units_mut().remove(key);
-    assert!(!can_damage_attacker(&mut &world, u, enemy));
+    assert!(!can_damage_attacker(&mut Records::new(&world), u, enemy));
 }
 
 #[test]
