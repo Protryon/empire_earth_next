@@ -23,12 +23,12 @@ use crate::units::obj_fields::{DoppelgangerObj, GhostObj};
 use crate::units::patrol_group::PatrolGroups;
 use crate::world::goal::Goals;
 use crate::world::group::Groups;
+use crate::world::handle_map::HandleMap;
 use crate::world::map::Map;
 use crate::world::player::{ComputerPlayer, Player};
 use crate::world::unit::{UnitLife, Units};
 use crate::world::unit_class::{UnitClass, UnitClassTable};
 use crate::world::unit_class_upgrade::UnitClassUpgrade;
-use std::collections::HashMap;
 /// The simulation world owned by `ee_game` and passed `&mut World` into simulation entry points.
 #[derive(Debug)]
 pub struct World {
@@ -54,7 +54,7 @@ pub struct World {
     pub(crate) sound_turns: crate::units::upgrade_media::SoundTurns,
     /// Owned per-player unit-class upgrades (`mStats`), keyed by the handle each got when it was registered.
     /// Freed individually via [`World::remove_upgrade`] when their owning player/class tears down.
-    upgrades: HashMap<u64, Box<UnitClassUpgrade>>,
+    upgrades: HandleMap<Box<UnitClassUpgrade>>,
     upgrade_keys: crate::ids::KeyIssuer<crate::ids::StatsHandle>,
 
     // ---- WP-B: Players and computer players (PlayerId -> Option<Player>) ----
@@ -292,7 +292,7 @@ impl World {
             last_alert_channel: 0,
             voices: Default::default(),
             sound_turns: Default::default(),
-            upgrades: HashMap::new(),
+            upgrades: HandleMap::default(),
             upgrade_keys: Default::default(),
             players: std::array::from_fn(|_| None),
             unplaced_players: Vec::new(),
@@ -523,7 +523,7 @@ impl World {
 
     /// Returns `true` if `handle` names a live [`UnitClassUpgrade`] owned by this world.
     pub fn is_live_upgrade(&self, handle: u64) -> bool {
-        handle != 0 && self.upgrades.contains_key(&handle)
+        handle != 0 && self.upgrades.contains(handle)
     }
 
     /// Shared checked access to a live [`UnitClassUpgrade`] by handle.
@@ -531,7 +531,7 @@ impl World {
         if handle == 0 {
             return None;
         }
-        self.upgrades.get(&handle).map(Box::as_ref)
+        self.upgrades.get(handle).map(Box::as_ref)
     }
 
     /// Mutable checked access to a live [`UnitClassUpgrade`] by handle.
@@ -539,7 +539,7 @@ impl World {
         if handle == 0 {
             return None;
         }
-        self.upgrades.get_mut(&handle).map(Box::as_mut)
+        self.upgrades.get_mut(handle).map(Box::as_mut)
     }
 
     /// Borrow the disjoint parts used during an upgrade without resolving class pointers.
@@ -552,7 +552,7 @@ impl World {
         &mut self,
         handle: u64,
     ) -> Option<(&mut UnitClassUpgrade, &UnitClassTable, &ee_data::tables::SimulationData)> {
-        let upgrade = self.upgrades.get_mut(&handle)?;
+        let upgrade = self.upgrades.get_mut(handle)?;
         Some((upgrade.as_mut(), &self.unit_classes, &self.data))
     }
 
@@ -561,7 +561,7 @@ impl World {
         if handle == 0 {
             return None;
         }
-        let mut upgrade = self.upgrades.remove(&handle)?;
+        let mut upgrade = self.upgrades.remove(handle)?;
         // A callback may retain the removed upgrade. Release waiters now,
         // since the loader can no longer find it to publish completion.
         upgrade.pending_media = None;

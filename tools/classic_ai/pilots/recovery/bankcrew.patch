@@ -1,0 +1,11 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -624,7 +624,7 @@
+     local wood = M.cost(C.granary).wood or 0
+     if wood <= 0 or view.stock.wood < 4 * wood then return false end
+     local food = M.cost(C.citizen).food or 0
+-    if food == 0 then return false end
++    if food == 0 or view.stock.food >= 10 * food then return false end
+     if view.stock.food >= food and view.time >= (rm.next_crew_log or 0) then
+         print(string.format("classic_lua training.wait land=%d wood=%d want=%d priced=%d",
+             workers - view.boats, #rm.lists.wood, goal, food))

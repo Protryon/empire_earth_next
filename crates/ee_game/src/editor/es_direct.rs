@@ -13,7 +13,6 @@ use ee_base::fs::FileHandle;
 use ee_base::ustring::{save_wide_text, until_nul};
 
 use crate::gamecpp::global_objects as gobj;
-use crate::gamecpp::globals::{get, set};
 use crate::gamecpp::records;
 use crate::ui_host::scratch::{values as slots, WideSlot as S};
 use ee_base::fs::ResultCode as _;
@@ -85,14 +84,9 @@ pub fn game_options_ptr(sim_world: &ee_sim::World) -> usize {
 
 // ---- plain globals
 
-/// `gLocalPlayerOut = value`.
-pub fn set_local_player_out(value: bool) {
-    set!(gLocalPlayerOut, value);
-}
-
-/// `gCameraMaxZoom`.
-pub fn gv_max_zoom() -> f32 {
-    get!(gCameraMaxZoom)
+/// Whether the local player is out of the game.
+pub fn set_local_player_out(value: bool, sim_world: &ee_sim::World) {
+    sim_world.shared.local_player_out.store(value, Ordering::Release);
 }
 
 /// `gDifficultyLevel = level` (the settings' computer player difficulty).
@@ -136,19 +130,19 @@ pub fn game_state_single() {
     crate::gamecpp::records::edit_g_state_options(|r| r.mIsMultiplayer = false);
 }
 
-/// `gSoundManager`.
+/// The current sound manager's handle (0: none).
 pub fn gv_sound_manager() -> usize {
-    get!(gSoundManager) as usize
+    ee_audio::sound::managerobj::current().map_or(0, |m| m.raw())
 }
 
-/// `gConductor != NULL`.
+/// Whether a mixer is active.
 pub fn gv_has_conductor() -> bool {
-    !get!(gConductor).is_null()
+    ee_audio::sound::mixerobj::active().is_some()
 }
 
 /// `gCommunications != NULL`.
 pub fn gv_comms() -> bool {
-    !get!(gCommunications).is_null()
+    crate::gamecpp::net::present()
 }
 
 /// `EEScratch<unsigned long>(kScratchLobbyStartTime) = TMGetTime()`.
@@ -363,7 +357,7 @@ fn server() -> Option<ee_net::net::ffi_server::ServerId> {
 /// `dynamic_cast<EEServer*>(gCommunications)`: the object when it is a server, else NULL.
 pub fn server_dynamic() -> usize {
     if server().is_some() {
-        get!(gCommunications) as usize
+        crate::ui_runtime::uit_globals::communications()
     } else {
         0
     }
@@ -371,12 +365,12 @@ pub fn server_dynamic() -> usize {
 
 /// `server->GetIsGamePaused()`.
 pub fn server_paused(server: usize) -> bool {
-    crate::gamecpp::session_objs::handles(server).get(EeNetCommsField::IsGamePaused) != 0
+    crate::gamecpp::net::for_session(server).get(EeNetCommsField::IsGamePaused) != 0
 }
 
 /// `server->PauseGame()`.
 pub fn server_pause(server: usize) {
-    if let Some(s) = crate::gamecpp::session_objs::handles(server).server {
+    if let Some(s) = crate::gamecpp::net::for_session(server).server {
         crate::gamecpp::net::pause_game(s, true);
     }
 }
@@ -712,14 +706,14 @@ pub fn gv_rasterizer_count() -> u32 {
 
 /// `gSoundManager->SetLatency(milliseconds)`.
 pub fn sound_set_latency(milliseconds: u32) {
-    if let Some(manager) = crate::gamecpp::globals::sound_manager() {
+    if let Some(manager) = ee_audio::sound::managerobj::current() {
         let _ = manager.set_latency(milliseconds);
     }
 }
 
 /// `gSoundManager->RegisterOneShotSound(sample, id)`.
 pub fn sound_register_one_shot(sample: u32, id: u32) {
-    if let Some(manager) = crate::gamecpp::globals::sound_manager() {
+    if let Some(manager) = ee_audio::sound::managerobj::current() {
         manager.register_one_shot(sample, id);
     }
 }
@@ -800,11 +794,9 @@ pub fn sc_units_first(sim_world: &ee_sim::World) -> usize {
 
 // ---- the mixer's conductor, the rasterizers, the output devices
 
-/// `&gConductor->GetConductor()`.
+/// The active mixer's conductor's handle (0: none).
 pub fn gv_conductor() -> usize {
-    use ee_audio::sound::mixerobj::MixerId;
-    let mixer = get!(gConductor) as usize;
-    MixerId::from_raw(mixer).and_then(MixerId::conductor).map_or(0, ee_audio::sound::conductorobj::ConductorId::raw)
+    ee_audio::sound::mixerobj::active_conductor().map_or(0, ee_audio::sound::conductorobj::ConductorId::raw)
 }
 
 /// `GERasterizer::GetRasterizer(index) == gRasterizer`.
@@ -1411,28 +1403,24 @@ pub fn pgs_campaign_is_learning() -> bool {
 
 // ---- the session's server and client members and requests (LLE/UI round 12: were EEScreens.cpp's shims)
 
-fn comms() -> crate::gamecpp::P {
-    get!(gCommunications) as crate::gamecpp::P
-}
-
 /// `static_cast<EEServer*>(gCommunications)->mNumLoadResponses = value`.
 pub fn server_set_load_responses(value: bool) {
-    crate::gamecpp::session_objs::with_server_tail(comms(), |t| t.mNumLoadResponses = value as u8);
+    crate::gamecpp::session_objs::with_current_server(|t| t.mNumLoadResponses = value as u8);
 }
 
 /// `static_cast<EEServer*>(gCommunications)->mLoadState = value`.
 pub fn server_set_load_state(value: bool) {
-    crate::gamecpp::session_objs::with_server_tail(comms(), |t| t.mLoadState = value as u8);
+    crate::gamecpp::session_objs::with_current_server(|t| t.mLoadState = value as u8);
 }
 
 /// `static_cast<EEServer*>(gCommunications)->mIsMigrating`.
 pub fn gv_server_migrating() -> bool {
-    crate::gamecpp::session_objs::with_server_tail(comms(), |t| t.mIsMigrating)
+    crate::gamecpp::session_objs::with_current_server(|t| t.mIsMigrating)
 }
 
 /// `static_cast<EEClient*>(gCommunications)->mIsMigrating`.
 pub fn gv_client_playback() -> bool {
-    crate::gamecpp::session_objs::with_client_tail(comms(), |t| t.mIsMigrating)
+    crate::gamecpp::session_objs::with_current_client(|t| t.mIsMigrating)
 }
 
 /// `gCommunications->ProcessLocalUserInput(new NEMRecord(kNetMessageClientRequestPause), kSlotNone)`.
@@ -1522,8 +1510,10 @@ pub fn server_refuse_boot(server: usize, player: &crate::lobby::lobby_form::Lobb
     let boot =
         crate::gamecpp::OwnedPtr::new(crate::gamecpp::options_player_new(), crate::gamecpp::options_player_delete);
     crate::lobby::lobby_calls::write_slot(&mut crate::ui_host::game_cpp::Ffi, boot.0, player);
-    crate::gamecpp::session_objs::refuse_slot(server, player.r.slot as u8);
-    crate::gamecpp::session_objs::send_full_player_information(server, boot.0);
+    if let Some(server) = crate::gamecpp::session_objs::SessionId::from_raw(server) {
+        crate::gamecpp::session_objs::refuse_slot(server, player.r.slot as u8);
+        crate::gamecpp::session_objs::send_full_player_information(server, boot.0);
+    }
 }
 
 /// `validate(spec, &EEScratch<UWideString>(kScratchShimMessage))`.

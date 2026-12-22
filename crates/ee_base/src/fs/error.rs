@@ -3,6 +3,8 @@
 
 use std::fmt;
 
+use crate::codec::compression::CompressionError;
+
 /// Why a file call failed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Error {
@@ -88,6 +90,17 @@ impl Error {
             0x16 => Error::OutputTooSmall,
             other => Error::Other(other),
         })
+    }
+}
+
+impl From<CompressionError> for Error {
+    fn from(error: CompressionError) -> Self {
+        match error {
+            CompressionError::NotCompressed => Error::Other(error.code()),
+            CompressionError::AlreadyCompressed => Error::AlreadyCompressed,
+            CompressionError::Failure => Error::Compression,
+            CompressionError::OutputTooSmall => Error::OutputTooSmall,
+        }
     }
 }
 

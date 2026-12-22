@@ -48,6 +48,8 @@ netdev = { version = "0.48.1", default-features = false }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+# the user id, stderr's redirect, a thread's id and nice value without unsafe (gethostname brings it in already)
+rustix = { version = "1.1", features = ["process", "stdio", "thread"] }
 # the adapter list (net_info.rs): getifaddrs
 if-addrs = "0.15.0"
 

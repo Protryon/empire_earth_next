@@ -611,7 +611,8 @@ mod windows {
         }
 
         pub(super) fn next(&mut self) -> io::Result<Option<FindEntry>> {
-            // SAFETY: the handle is a live search handle; `data` is a local `WIN32_FIND_DATAA`
+            // SAFETY: the handle is a live search handle; `data` is a local `WIN32_FIND_DATAA` (zero is valid); the
+            // error is read on the same thread right after
             unsafe {
                 let mut data: WIN32_FIND_DATAA = std::mem::zeroed();
                 if FindNextFileA(self.0, &mut data) != 0 {
@@ -627,7 +628,7 @@ mod windows {
 
     impl Drop for FindHandle {
         fn drop(&mut self) {
-            // SAFETY: the handle is a live search handle, closed once
+            // SAFETY: the handle is a live search handle that only this object owns, closed once
             unsafe {
                 FindClose(self.0);
             }
@@ -769,93 +770,19 @@ impl Seek for Stream {
     }
 }
 
-// ------------------------------------------------------------------------------------------- mapped files
+// ------------------------------------------------------------------------------------------- whole files
 
-/// A file mapped read-only into memory, whole; unmapped on drop.
-#[derive(Debug)]
-pub struct MappedFile {
-    address: std::ptr::NonNull<u8>,
-    length: usize,
-    #[cfg(windows)]
-    mapping: windows_sys::Win32::Foundation::HANDLE,
-}
-
-// SAFETY: the mapping is owned (unmapped once, on drop), read-only and private, so moving it to another thread and
-// reading it there is a read of immutable memory; the Windows mapping handle is a kernel handle any thread may close
-unsafe impl Send for MappedFile {}
-
-impl MappedFile {
-    /// Maps an open file; an empty file cannot be mapped (`ERROR_FILE_INVALID`).
-    pub fn map(file: &File) -> io::Result<MappedFile> {
-        let length = usize::try_from(file.metadata()?.len())
-            .map_err(|_| coded_error(io::ErrorKind::OutOfMemory, win32::NOT_ENOUGH_MEMORY))?;
-        #[cfg(unix)]
-        {
-            use std::os::fd::AsRawFd;
-            if length == 0 {
-                return Err(coded_error(io::ErrorKind::InvalidInput, win32::FILE_INVALID));
-            }
-            // SAFETY: a read-only private mapping of an open descriptor, `length > 0`
-            let address = unsafe {
-                libc::mmap(std::ptr::null_mut(), length, libc::PROT_READ, libc::MAP_PRIVATE, file.as_raw_fd(), 0)
-            };
-            if address == libc::MAP_FAILED {
-                return Err(io::Error::last_os_error());
-            }
-            let address = std::ptr::NonNull::new(address.cast()).ok_or_else(io::Error::last_os_error)?;
-            Ok(MappedFile { address, length })
-        }
-        #[cfg(windows)]
-        {
-            use std::os::windows::io::AsRawHandle;
-            use windows_sys::Win32::Foundation::CloseHandle;
-            use windows_sys::Win32::System::Memory::{
-                CreateFileMappingW, MapViewOfFile, FILE_MAP_READ, PAGE_READONLY, SEC_COMMIT,
-            };
-            // SAFETY: a read-only mapping of an open file handle; the mapping handle is closed on every failure
-            unsafe {
-                let mapping = CreateFileMappingW(
-                    file.as_raw_handle(),
-                    std::ptr::null(),
-                    PAGE_READONLY | SEC_COMMIT,
-                    0,
-                    0,
-                    std::ptr::null(),
-                );
-                if mapping.is_null() {
-                    return Err(io::Error::last_os_error());
-                }
-                let view = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0);
-                let Some(address) = std::ptr::NonNull::new(view.Value.cast::<u8>()) else {
-                    let error = io::Error::last_os_error();
-                    CloseHandle(mapping);
-                    return Err(error);
-                };
-                Ok(MappedFile { address, length, mapping })
-            }
-        }
-    }
-
-    /// The file's bytes.
-    pub fn bytes(&self) -> &[u8] {
-        // SAFETY: the mapping is live, `length` readable bytes from `address`, until `self` drops
-        unsafe { std::slice::from_raw_parts(self.address.as_ptr(), self.length) }
-    }
-}
-
-impl Drop for MappedFile {
-    fn drop(&mut self) {
-        // SAFETY: `address` and `length` (and the mapping handle) came from a successful map, released once
-        unsafe {
-            #[cfg(unix)]
-            libc::munmap(self.address.as_ptr().cast(), self.length);
-            #[cfg(windows)]
-            {
-                use windows_sys::Win32::System::Memory::{UnmapViewOfFile, MEMORY_MAPPED_VIEW_ADDRESS};
-                UnmapViewOfFile(MEMORY_MAPPED_VIEW_ADDRESS { Value: self.address.as_ptr().cast() });
-                windows_sys::Win32::Foundation::CloseHandle(self.mapping);
-            }
-        }
+/// An open file's bytes from its start, its position left where it was. An empty file is `ERROR_FILE_INVALID`, as
+/// for the mapping (`PlatFileMap`) this was: a mapping's bytes change, or go, when another program writes the file.
+pub fn contents(mut file: &File) -> io::Result<Vec<u8>> {
+    let position = file.stream_position()?;
+    file.rewind()?;
+    let mut bytes = Vec::new();
+    let read = file.read_to_end(&mut bytes);
+    file.seek(SeekFrom::Start(position))?;
+    match read? {
+        0 => Err(coded_error(io::ErrorKind::InvalidInput, win32::FILE_INVALID)),
+        _ => Ok(bytes),
     }
 }
 
@@ -933,13 +860,15 @@ mod tests {
         copy(&a, &b, false).unwrap();
         assert_eq!(std::fs::read(dir.join("b.txt")).unwrap(), b"content");
         assert_eq!(code(copy(&join(&game, "none.txt"), &b, false)), win32::FILE_NOT_FOUND);
-        // a mapping
-        let mapped = MappedFile::map(&open_with(&a, true, false).unwrap()).unwrap();
-        assert_eq!(mapped.bytes(), b"content");
-        drop(mapped);
+        // an open file's bytes, whole, its position kept
+        let mut open = open_with(&a, true, false).unwrap();
+        open.seek(SeekFrom::Start(3)).unwrap();
+        assert_eq!(contents(&open).unwrap(), b"content");
+        assert_eq!(open.stream_position().unwrap(), 3);
+        drop(open);
         let empty = join(&game, "empty");
         create_new(&empty).unwrap();
-        assert_eq!(code(MappedFile::map(&open_with(&empty, true, false).unwrap())), win32::FILE_INVALID);
+        assert_eq!(code(contents(&open_with(&empty, true, false).unwrap())), win32::FILE_INVALID);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

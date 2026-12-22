@@ -7,6 +7,7 @@ See [../PORTING.md](../PORTING.md) for how rounds work.
 
 | File | What |
 |---|---|
+| [modernization-passes.md](modernization-passes.md) | Modernization passes, December 2026: the waves and their lanes |
 | [units.md](units.md) | Units lane |
 | [player.md](player.md) | Player/tech lane |
 | [scenario-rts.md](scenario-rts.md) | Scenario/RTS lane |

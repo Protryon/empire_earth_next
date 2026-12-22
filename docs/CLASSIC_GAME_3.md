@@ -8,6 +8,9 @@ won. Classic reached Bronze 171 seconds behind, but spent almost
 all its food and both metals on the advance while the player was
 destroying the food supply.
 
+The [follow-up](CLASSIC_SINCE_GAME3.md) separates the effect of
+the script changes from the difference between simulation builds.
+
 | Reached | Player | Classic | Gap |
 | --- | ---: | ---: | ---: |
 | Stone | 18:59 | 19:57 | 0:58 |

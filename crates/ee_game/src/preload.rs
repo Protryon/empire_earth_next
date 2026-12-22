@@ -244,10 +244,7 @@ fn load_game(
         );
         net.local_input(response, SLOT_NONE).ok();
         if net.is_client() {
-            crate::gamecpp::session_objs::with_client_tail(
-                crate::gamecpp::globals::get!(gCommunications) as usize,
-                |t| t.mHasLoaded = true,
-            );
+            crate::gamecpp::session_objs::with_current_client(|t| t.mHasLoaded = true);
         }
     } else {
         owner.command(crate::gamecpp::utilities::exit_game);
@@ -304,7 +301,7 @@ fn ee_preload_main(dispatch: Dispatch<'_>) {
                 fp::set_precision(FP_PRECISION_53);
             }
             if fp::rounding() != 0 {
-                fp::set_rounding(0);
+                fp::round_to_nearest();
             }
             if result == 0 {
                 if state().queueing {

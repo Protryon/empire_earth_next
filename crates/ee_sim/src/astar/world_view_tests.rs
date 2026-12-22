@@ -146,16 +146,16 @@ fn bound_views_use_their_own_world_even_when_unit_ids_match() {
     let (a, first) = session(2);
     let (mut b, second) = session(3);
     assert_eq!(first, second);
-    let extra = b.units_mut().insert(Box::new(crate::world::Unit::new(true)), false).0;
-    b.units_mut().get_mut(extra).unwrap().complex.mWaterState = 4;
+    let only_in_b = b.units_mut().insert(Box::new(crate::world::Unit::new(true)), false).0;
+    b.units_mut().get_mut(only_in_b).unwrap().complex.mWaterState = 4;
     let mut view = EeAStarWorldView::default();
     let mut left = view.bind(&a);
     let mut other = EeAStarWorldView::default();
     let mut right = other.bind(&b);
     assert_eq!(left.water_state(first), 2);
     assert_eq!(right.water_state(second), 3);
-    assert_eq!(right.water_state(Some(extra)), 4);
-    assert_eq!(left.water_state(Some(extra)), 0);
+    assert_eq!(right.water_state(Some(only_in_b)), 4);
+    assert_eq!(left.water_state(Some(only_in_b)), 0);
     assert_eq!(left.water_state(None), 0);
     assert_eq!(left.water_state(first), 2);
 }

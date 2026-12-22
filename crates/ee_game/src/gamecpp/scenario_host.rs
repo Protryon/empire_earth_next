@@ -8,7 +8,6 @@ use super::fx_world::EffectSite;
 use crate::app::camera::{EeAppCameraMove, EE_APP_CAMERA_NO_UNIT};
 use crate::gamecpp::camera_io;
 use crate::gamecpp::global_objects as gobj;
-use crate::gamecpp::globals as g;
 use crate::gamecpp::records::player_at;
 use crate::gamecpp::wstr;
 
@@ -154,12 +153,12 @@ use ee_sim::world::outputs::CinematicCue;
 pub(crate) fn present_cinematic(cue: CinematicCue, sim_world: &mut ee_sim::World) {
     match cue {
         CinematicCue::AudioLatency(ms) => {
-            if let Some(m) = g::sound_manager() {
+            if let Some(m) = ee_audio::sound::managerobj::current() {
                 let _ = m.set_latency(ms);
             }
         }
         CinematicCue::StopOneShots => {
-            if let Some(m) = g::sound_manager() {
+            if let Some(m) = ee_audio::sound::managerobj::current() {
                 m.stop_all_one_shots();
             }
         }
@@ -221,7 +220,7 @@ pub(crate) fn show_dialog(
 }
 
 fn dialog_paused() -> bool {
-    !g::have!(gCommunications)
+    !crate::gamecpp::net::present()
         || crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::IsGamePaused) != 0
 }
 

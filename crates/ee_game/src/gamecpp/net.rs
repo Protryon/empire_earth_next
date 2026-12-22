@@ -3,12 +3,10 @@
 //! one-line members forward to (ee_net ffi_comms.rs, ffi_server.rs, ffi_client.rs), so the game's hosts call the
 //! engine here by path instead of through a C++ case per member.
 //!
-//! The members here are the game's view of `gCommunications`, which may be absent or hold a handle whose object
-//! is already freed. Both read as no network session: the getters answer 0 and the setters do nothing, the
+//! The members here are the game's view of its current network session, which may be absent or already closed. Both read as no network session: the getters answer 0 and the setters do nothing, the
 //! answers these members have always given without one.
 
-use std::ffi::c_void;
-
+use super::session_objs::{self, SessionId};
 use ee_net::net::ffi_client::ClientId;
 use ee_net::net::ffi_comms::{CommsId, EeNetCommsField};
 use ee_net::net::ffi_server::{EeNetSvGet, EeNetSvSet, ServerId};
@@ -153,27 +151,20 @@ pub(crate) fn before_local_delivery<R>(edit: impl FnOnce() -> R) -> R {
     result
 }
 
-/// Copy the engine handles without retaining a session guard across callbacks.
-pub fn net(communications: *const c_void) -> Net {
-    for_session(communications as usize)
-}
-
+/// The engine handles of session `key` (none for 0 or a closed session). They are copies: no session guard is held
+/// across callbacks.
 pub(crate) fn for_session(key: usize) -> Net {
-    super::session_objs::handles(key)
+    SessionId::from_raw(key).map(session_objs::handles).unwrap_or_default()
 }
 
-/// Whether `gCommunications` is set.
+/// Whether the game has a current network session.
 pub fn present() -> bool {
-    !super::globals::get!(gCommunications).is_null()
+    session_objs::current().is_some()
 }
 
-/// The handles of `gCommunications` (none when there is none).
+/// The current session's handles (none when there is none).
 pub fn global() -> Net {
-    let c = super::globals::get!(gCommunications) as *const c_void;
-    if c.is_null() {
-        return Net::default();
-    }
-    net(c)
+    session_objs::current().map(session_objs::handles).unwrap_or_default()
 }
 
 impl Net {

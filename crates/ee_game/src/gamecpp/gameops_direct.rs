@@ -120,7 +120,7 @@ mod imp {
     }
 
     fn sound_manager() -> Option<ee_audio::sound::managerobj::SoundManagerId> {
-        super::super::globals::sound_manager()
+        ee_audio::sound::managerobj::current()
     }
 
     /// The manager and the node `p` (`None` without either).

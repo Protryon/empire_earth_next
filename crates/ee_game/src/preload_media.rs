@@ -427,9 +427,7 @@ impl GraphicMediaLoader for Loader {
 
 #[cfg(not(test))]
 fn conductor() -> Option<ConductorId> {
-    use ee_audio::sound::mixerobj::MixerId;
-    let mixer = crate::gamecpp::globals::get!(gConductor) as usize;
-    MixerId::from_raw(mixer).and_then(MixerId::conductor)
+    ee_audio::sound::mixerobj::active_conductor()
 }
 
 #[cfg(test)]
@@ -603,7 +601,7 @@ pub(crate) fn sound_fields(handle: P) -> EeDataSoundFields {
 /// `gSoundManager` (the game's; the tests run none).
 #[cfg(not(test))]
 fn sound_manager() -> Option<SoundManagerId> {
-    crate::gamecpp::globals::sound_manager()
+    ee_audio::sound::managerobj::current()
 }
 
 #[cfg(test)]

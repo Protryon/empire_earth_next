@@ -691,7 +691,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
         crate::gamecpp::records::edit_state(st, |r| r.mGameSpeed = value)
     };
     let (width, height) = super::options::map_dimensions_of(opt);
-    let terrain = super::globals::get!(gDefaultTerrain);
+    let terrain = super::db_media::default_terrain();
     let (map, session) = super::map_more::map_new(
         owner,
         ee_sim::units::map_save::GridHeader { width, height, players: player_count(st) },

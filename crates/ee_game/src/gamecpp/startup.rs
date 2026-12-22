@@ -12,7 +12,7 @@
 
 use crate::civilization::civ_manager_obj::CivFile;
 use ee_base::fs::FileHandle;
-use std::ffi::{c_void, CStr};
+use std::ffi::CStr;
 use std::sync::atomic::{AtomicI64, Ordering};
 
 use ee_base::math::types::GeRectangle;
@@ -150,12 +150,6 @@ pub(crate) fn editor_font_height() -> f32 {
     HEIGHTS.lock().unwrap().editor as f32
 }
 
-/// The game's timer (was Empire Earth.cpp's `sTimer`): made with the game objects and handed to the physics.
-static GAME_TIMER: std::sync::Mutex<Option<std::sync::Arc<ee_base::time::Timer>>> = std::sync::Mutex::new(None);
-
-fn game_timer() -> std::sync::MutexGuard<'static, Option<std::sync::Arc<ee_base::time::Timer>>> {
-    GAME_TIMER.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
-}
 /// The video mode index found at start-up, restored at shutdown (was Empire Earth.cpp's `sOriginalVideoMode`,
 /// 0x52a1a8).
 static ORIGINAL_VIDEO_MODE: AtomicI64 = AtomicI64::new(0);
@@ -255,7 +249,7 @@ fn render_states(graphics: &ee_render::renderer::system::Graphics, screen: i64, 
 
 /// Waits for the graphics thread to pause after asking it to.
 fn pause_graphics() {
-    super::globals::graphics_post_pause();
+    super::gfx_resume_pause(false);
     let mut started = crate::rts::graphics::is_paused();
     while !started {
         ee_base::plat_core::time::sleep(1);
@@ -278,27 +272,7 @@ pub fn configure_thread_precision() {
         fp::set_precision(PRECISION_53);
     }
     if fp::rounding() != 0 {
-        fp::set_rounding(0);
-    }
-}
-
-/// EELoadNetworkSettings: the five campaign checksums from string resources 0x32..0x34, 0x37, 0x36 (a missing
-/// string keeps the value).
-pub fn apply_network_settings() {
-    let s = super::OwnedPtr::new(super::str_new(), super::str_free);
-    for (k, id) in [0x32i64, 0x33, 0x34, 0x37, 0x36].into_iter().enumerate() {
-        if super::wstr::resource(s.0, id as i32 as i64) == KESE_OK {
-            let text = super::wstr::bytes(s.0);
-            let value = startup_strtoul(&text) as i32;
-            use super::globals as g;
-            match k {
-                0 => g::set!(gAOCRomanChecksum, value),
-                1 => g::set!(gAOCPacificChecksum, value),
-                2 => g::set!(gAOCAsianChecksum, value),
-                3 => g::set!(gEEDemoChecksum, value),
-                _ => g::set!(gEELearningChecksum, value),
-            }
-        }
+        fp::round_to_nearest();
     }
 }
 
@@ -334,8 +308,8 @@ pub fn initialize_services(
             return false;
         }
         configure_thread_precision();
-        super::entry::ee_gamecpp_entry_initialize_network(net_handle.clone());
-        crate::iced_ui::start_lobby_service(&net_handle);
+        super::entry::ee_gamecpp_entry_initialize_network(net_handle.clone(), cell);
+        crate::iced_ui::start_lobby_service(&net_handle, cell.build_identity());
         configure_thread_precision();
         load_database(cell, &session.shared, sim_world);
         configure_thread_precision();
@@ -395,7 +369,7 @@ pub fn load_media(graphics: &ee_render::renderer::system::Graphics) {
     super::ro_raster::media(graphics, |l| {
         ee_render::gfx::effect_batch::create_planes(l);
         super::ro_units::ee_gamecpp_ru_load_media(l);
-        super::ro_views::create_sky_model(l);
+        super::ro_views::create_sky_model(l, &graphics.media().scene);
         ee_render::gfx::shadows::create_shadow_model(l);
     });
 }
@@ -407,7 +381,7 @@ pub fn unload_media(graphics: &ee_render::renderer::system::Graphics) {
     super::ro_raster::media(graphics, |l| {
         ee_render::gfx::effect_batch::release_planes(l);
         ee_render::gfx::ro_units::release_media(l);
-        super::ro_views::release_sky_models(l);
+        super::ro_views::release_sky_models(l, &graphics.media().scene);
         ee_render::gfx::shadows::release_shadow_model(l);
     });
 }
@@ -463,7 +437,7 @@ fn sound_resolver(path: ee_base::fs::path_obj::SharedPath) -> SoundResolver {
 /// EESetDataPaths: the texture, model and sound managers pointed at the data search path.
 pub fn set_data_paths() {
     super::app_direct::managers_set_path();
-    if let Some(sm) = super::globals::sound_manager() {
+    if let Some(sm) = ee_audio::sound::managerobj::current() {
         sm.set_path(sound_path());
     }
 }
@@ -514,10 +488,9 @@ pub(crate) fn set_game_view(camera: &ee_sim::world::camera_targets::CameraTarget
         )
     };
     super::viewport_set_view_rect(camera, &r);
-    // gB529066 = false, gCameraFollowing = false, gB529068 = false
-    crate::gamecpp::globals::set!(gB529066, false);
+    camera.set_scene_current(false);
     camera.set_following(false);
-    crate::gamecpp::globals::set!(gB529068, false);
+    camera.set_lists_current(false);
 }
 
 /// EEInitializeThreads: the music manager, graphics, data preloading and physics threads; their
@@ -526,15 +499,12 @@ pub fn start_workers(owner: &'static crate::sim_world::WorldCell, sim_world: &mu
     let shared = sim_world.shared.clone();
     super::music_io::create(owner);
     super::app_direct_ops::new_graphics(owner, &shared);
-    verify(crate::gamecpp::globals::have!(gGraphics), 2018);
+    let graphics = crate::rts::graphics::GraphicsId::current();
+    verify(graphics.is_some(), 2018);
     super::app_direct_ops::new_data_preloading(owner, &shared, sim_world);
     verify(shared.preload.current().is_some(), 2022);
-    let physics = crate::physics::new_physics(
-        owner,
-        crate::gamecpp::globals::get!(gGraphics) as usize,
-        game_timer().clone(),
-        sim_world,
-    );
+    let timer = owner.game_timer.lock().unwrap().clone();
+    let physics = crate::physics::new_physics(owner, graphics.map_or(0, |id| id.raw()), timer, sim_world);
     owner.install_physics(&physics);
     sim_world.publish_clock();
     physics.rts.mStartThreadMainLoop.get().expect("physics start event").set();
@@ -622,7 +592,7 @@ pub fn stop_sounds() {
     super::music_io::request_stop();
     super::ambient_io::game_stop_sounds();
     super::ambient_io::game_set_enabled(false);
-    if let Some(sm) = super::globals::sound_manager() {
+    if let Some(sm) = ee_audio::sound::managerobj::current() {
         sm.stop_all_one_shots();
     }
 }
@@ -801,16 +771,12 @@ pub fn change_screen(
     };
     let r = super::app_direct_ops::rast_activate_screen(&graphics, full_screen, format, sim_world);
     verify(r == KESE_OK, 3004);
-    if crate::gamecpp::globals::have!(gGraphics) {
-        #[cfg(not(test))]
-        {
-            let sid = super::global_objects::with_settings(|p| p.mScreenID as u32);
-            let surf = super::rast::rast_on(sid).secondary_surface();
-            let surf = surf.map_or(0, ee_render::ge::cppobj::SurfaceShell::handle);
-            if let Some(graphics) = crate::rts::graphics::GraphicsId::current() {
-                crate::rts::graphics::set_surface_direct(graphics, surf);
-            }
-        }
+    #[cfg(not(test))]
+    if let Some(graphics) = crate::rts::graphics::GraphicsId::current() {
+        let sid = super::global_objects::with_settings(|p| p.mScreenID as u32);
+        let surf = super::rast::rast_on(sid).secondary_surface();
+        let surf = surf.map_or(0, ee_render::ge::cppobj::SurfaceShell::handle);
+        crate::rts::graphics::set_surface_direct(graphics, surf);
     }
     let shared = sim_world.shared.clone();
     let mut host = super::camera_io::CameraIoHost::new(shared.clone(), owner, &shared.camera);
@@ -828,7 +794,7 @@ pub fn change_screen(
     super::db_media::button_reload();
     fp::set_precision(precision);
     if fp::rounding() != 0 {
-        fp::set_rounding(0);
+        fp::round_to_nearest();
     }
 }
 
@@ -964,11 +930,10 @@ pub fn initialize_display(owner: &crate::sim_world::WorldCell, sim_world: &mut e
 pub fn ee_gamecpp_startup_sounds(cell: &crate::sim_world::WorldCell) -> bool {
     use ee_audio::sound::conductorobj::{ConductorError, ConductorId};
     use ee_audio::sound::mixerobj::{self, MixerId};
-    if mixerobj::initialize(0, super::globals::get!(gGameWindow) as usize).is_err() {
+    if mixerobj::initialize(0, crate::ui_host::obj_direct::game_window()).is_err() {
         return false;
     }
     let mixer = mixerobj::get(0);
-    super::globals::set!(gConductor, mixer.map_or(0, MixerId::raw) as *mut c_void);
     verify(mixer.is_some(), 0x770);
     verify(mixerobj::use_mixer(mixer).is_ok(), 0x772);
     let c = mixer.and_then(MixerId::conductor);
@@ -991,8 +956,6 @@ pub fn ee_gamecpp_startup_sounds(cell: &crate::sim_world::WorldCell) -> bool {
     // (`SetMusicFolder` always succeeded; without a conductor the call was a no-op that answered OK)
     verify(c.is_none_or(|c| c.set_music_folder(&path).is_ok()), 0x7a4);
     let sm = ee_audio::sound::managerobj::SoundManagerId::create(sound_path(), mixer, 50, 0);
-    super::globals::set!(gSoundManager, sm.raw() as *mut c_void);
-    verify(crate::gamecpp::globals::have!(gSoundManager), 0x7a8);
     // the mixer's channels (`GetMaxChannels`, 32) times the voices setting, as the settings screen computes them
     let channels =
         sm.max_channels().unwrap_or(0) as f32 * crate::gamecpp::records::with_settings(|s| s.mMaxNumberOfSounds);
@@ -1014,8 +977,7 @@ pub fn ee_gamecpp_startup_sounds(cell: &crate::sim_world::WorldCell) -> bool {
 /// EEDeleteSoundManager: the sound manager destroyed, its memory pool logged and freed with its locks.
 fn delete_sound_manager(voices: &crate::preload_media::Voices) {
     voices.clear();
-    let sm = super::globals::swap!(gSoundManager, core::ptr::null_mut());
-    if let Some(sm) = ee_audio::sound::managerobj::SoundManagerId::from_raw(sm as usize) {
+    if let Some(sm) = ee_audio::sound::managerobj::current() {
         sm.destroy();
     }
     ee_audio::sound::objects::pool_cleanup();
@@ -1444,7 +1406,7 @@ pub fn create_game_objects(
     let world = super::records::world_options_ptr(super::records::world_handle(&sim_world.shared));
     super::options::set_defaults(cell, world, &generators, sim_world);
     super::mouse_new();
-    verify(crate::gamecpp::globals::have!(gMouse), 0x4ee);
+    verify(crate::rts::mouse::present(), 0x4ee);
     super::app_direct_ops::mouse_set_window_bounds(sim_world);
     super::mouse_set_position_xy(512.0, 384.0);
     crate::rts::mouse::with(|m| m.set_sensitivity(super::global_objects::with_settings(|p| p.mMouseSensitivity)));
@@ -1458,9 +1420,9 @@ pub fn create_game_objects(
     ee_base::input::bindings::initialize_mouse_buttons(!super::global_objects::with_settings(|p| {
         p.mRightHandMouseOrientation
     }));
-    super::cheats::initialize();
-    verify(crate::gamecpp::globals::have!(gCheatCodes), 0x518);
-    *game_timer() = Some(std::sync::Arc::new(ee_base::time::Timer::new(std::time::Duration::ZERO, true)));
+    cell.cheats.initialize();
+    *cell.game_timer.lock().unwrap() =
+        Some(std::sync::Arc::new(ee_base::time::Timer::new(std::time::Duration::ZERO, true)));
     register_shutdown(move |_| cell.command(|sim_world| delete_game_objects(cell, sim_world)));
     generators
 }
@@ -1468,11 +1430,11 @@ pub fn create_game_objects(
 /// EEDeleteGameObjects: the game timer, the AI, the cheat codes, the UI manager, the mouse and the mini map deleted
 /// and the world and the game state cleared.
 fn delete_game_objects(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-    if let Some(timer) = game_timer().take() {
+    if let Some(timer) = owner.game_timer.lock().unwrap().take() {
         let _ = timer.stop(); // the physics may still hold it: it stops now, not when the last holder goes
     }
     super::app_direct::continents_shutdown(owner, sim_world);
-    super::delete_cheat_codes();
+    owner.cheats.shutdown();
     super::delete_ui_manager(sim_world);
     super::mouse_delete();
     super::world::clear_g_world(owner, sim_world);
@@ -1572,7 +1534,7 @@ pub(crate) const NO_SOUND: (u32, u32) = (u32::MAX, u32::MAX);
 /// UI, session and scenario effects share sound category 0x31. The sample and the playing instance
 /// (`None`: no sound manager, or no candidate file loaded and played).
 pub(crate) fn load_sound(name: &[u8], one_shot: bool) -> Option<(u32, u32)> {
-    let sm = super::globals::sound_manager()?;
+    let sm = ee_audio::sound::managerobj::current()?;
     let played = try_sound_names(name, |path| {
         start_sample(
             sm.load(path, 0x31, 1),

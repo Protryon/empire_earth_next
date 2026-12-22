@@ -8,7 +8,6 @@ use ee_base::fs::FileHandle;
 use ee_sim::netmsg::session::*;
 
 use super::server_direct as sd;
-use super::session_objs::{ee_gamecpp_server_send_to_slot, send_to_clear, send_to_erase, send_to_insert};
 use super::wstr::{self, WStr};
 use super::{net, session_objs, P};
 use crate::editor::editor_selt::EeScreensSeltArg as Arg;
@@ -59,7 +58,7 @@ fn xfer_game_file(f: &session_objs::Frame, load_type: u32, slot: i64, sim_world:
         set_header_versions(&header);
         let loaded = super::persist_parts::load_header_file(&header, file, sim_world) == 0;
         if loaded && !crate::gamecpp::records::lobby_options(&sim_world.shared).mIsMultiplayer {
-            let send_to = ee_gamecpp_server_send_to_slot(slot as u8);
+            let send_to = session_objs::send_to_slot(f.comms, slot as u8);
             let checksum = header.read(|f| f.mChecksum);
             if let Some(s) = n(f).server {
                 // (nothing waits on the transfer's id; a slot that takes none gets no file)
@@ -228,16 +227,16 @@ impl SessHost for session_objs::Frame {
         n(self).sv_get(EeNetSvGet::GameState) as u8
     }
     fn default_color(&self, index: usize) -> i32 {
-        super::globals::get!(gDefaultPlayerColors)[index]
+        crate::app::game_options::DEFAULT_PLAYER_COLORS[index]
     }
     fn citizens_default(&self) -> u32 {
         session_objs::citizens_default()
     }
     fn version_match(&self) -> bool {
-        sd::mbs_equal(&self.version, &sd::game_version())
+        sd::mbs_equal(&self.version, &session_objs::build_identity(self.comms).version)
     }
     fn binary_checksum(&self) -> u32 {
-        super::globals::get!(gBinaryChecksum)
+        session_objs::build_identity(self.comms).checksum
     }
     fn current_ct(&self) -> u32 {
         n(self).current_ct()
@@ -281,7 +280,7 @@ impl SessHost for session_objs::Frame {
         sd::form_is_current(form)
     }
     fn send_to_slot(&self, slot: u8) -> u8 {
-        ee_gamecpp_server_send_to_slot(slot)
+        session_objs::send_to_slot(self.comms, slot)
     }
     fn player_send_to(&self, slot: u8, sim_world: &ee_sim::World) -> u8 {
         session_objs::player_send_to_slot(slot, sim_world)
@@ -363,13 +362,13 @@ impl SessHost for session_objs::Frame {
     }
     fn slot_info(&mut self, player: u8, send_to: u8) {
         let message = if send_to == SS_SLOT_SERVER as u8 {
-            sd::new_slot_info(player, send_to, sd::local_address(self.protocol))
+            sd::new_slot_info(self.comms, player, send_to, sd::local_address(self.protocol))
         } else {
             let address = WStr::new();
             if send_to != SS_SLOT_NONE as u8 {
                 sd::client_address(self.comms, send_to, address.0);
             }
-            sd::new_slot_info(player, send_to, address.0)
+            sd::new_slot_info(self.comms, player, send_to, address.0)
         };
         net::global().local_input(message, SS_SLOT_NONE as u8).ok();
     }
@@ -550,13 +549,13 @@ impl SessHost for session_objs::Frame {
         }
     }
     fn clear_slots(&mut self) {
-        send_to_clear();
+        session_objs::with_seats(self.comms, |seats| seats.clear_slots());
     }
     fn insert_slot(&mut self, lobby: u8, slot: u8) {
-        send_to_insert(lobby, slot);
+        session_objs::with_seats(self.comms, |seats| seats.insert(lobby, slot));
     }
     fn erase_slot(&mut self, lobby: u8) {
-        send_to_erase(lobby);
+        session_objs::with_seats(self.comms, |seats| seats.erase(lobby));
     }
     fn abort_transfer(&mut self, id: u32) {
         if let Some(s) = n(self).server {
@@ -614,7 +613,8 @@ impl SessHost for session_objs::Frame {
         }
     }
     fn set_local_out(&mut self, out: bool) {
-        super::globals::set!(gLocalPlayerOut, out);
+        let owner = self.owner().expect("live session owner");
+        owner.shared().local_player_out.store(out, std::sync::atomic::Ordering::Release);
     }
     fn sleep(&mut self, ms: u32) {
         ee_base::plat_core::time::sleep(ms);
@@ -637,7 +637,7 @@ impl SessHost for session_objs::Frame {
         ee_net::net::ffi_protocol::pr_status(protocol);
     }
     fn resume_graphics(&mut self) {
-        super::globals::graphics_post_resume();
+        super::gfx_resume_pause(true);
         while crate::rts::graphics::is_paused() {
             ee_base::plat_core::time::sleep(1);
         }
@@ -731,8 +731,8 @@ impl SessHost for session_objs::Frame {
             let versions = how == Leave::Versions;
             if versions {
                 let host = crate::lle::netrecord::string(message as P, 4);
-                let ours = sd::game_version();
-                sd::sprintf(text.0, &wstr::bytes(format.0), &[Arg::Text(&host), Arg::Text(&ours)]);
+                let ours = &session_objs::build_identity(self.comms).version;
+                sd::sprintf(text.0, &wstr::bytes(format.0), &[Arg::Text(&host), Arg::Text(ours)]);
             }
             let shown = if versions { text.0 } else { format.0 };
             sd::display_message(&wstr::bytes(shown), false, true);
@@ -757,7 +757,7 @@ mod tests {
 
     #[test]
     fn lobby_player_copies_own_their_names_and_keep_typed_fields() {
-        let frame = session_objs::Frame::new(0, true);
+        let frame = session_objs::Frame::new(session_objs::SessionId::from_raw(usize::MAX).unwrap(), true);
         let mut player = frame.default_player();
         player.name = b"Player".to_vec();
         player.fields.mTeam = 3;

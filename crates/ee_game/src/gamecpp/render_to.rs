@@ -262,10 +262,10 @@ pub(crate) fn render_to(
     let saved_orthographic_view = super::orthographic();
     let mut row: i32 = 0;
     let mut column: i32 = 0;
-    let saved_b529065 = super::globals::get!(gB529065);
+    let counted_own_frames = targets.counts_own_frames();
 
     super::world_read_lock(true);
-    super::globals::set!(gB529065, true);
+    targets.set_counts_own_frames(true);
     if capture.width == -1 {
         render_frame(g);
         capture.surface = CaptureSurface::Viewport(screen as u32);
@@ -383,9 +383,9 @@ pub(crate) fn render_to(
         let column_step = Ge3DPoint { x: view_width as f32, y: 0.0, z: 0.0 };
         loop {
             loop {
-                super::globals::set!(gB529066, false);
+                targets.set_scene_current(false);
                 targets.set_following(false);
-                super::globals::set!(gB529068, false);
+                targets.set_lists_current(false);
                 render_frame(g);
                 if destination.bottom > description.mHeight as f32 {
                     destination.bottom = description.mHeight as f32;
@@ -458,10 +458,10 @@ pub(crate) fn render_to(
         camera.set_location(saved_location, false, true, sim_world);
         camera_changed(owner, session, sim_world);
     }
-    super::globals::set!(gB529066, false);
+    targets.set_scene_current(false);
     targets.set_following(false);
-    super::globals::set!(gB529068, false);
-    super::globals::set!(gB529065, saved_b529065);
+    targets.set_lists_current(false);
+    targets.set_counts_own_frames(counted_own_frames);
     super::world_read_lock(false);
 }
 

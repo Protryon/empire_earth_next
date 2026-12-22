@@ -19,6 +19,7 @@ use crate::arena::Arena;
 use crate::geom::collision::CollisionModelId;
 use crate::ids::{KeyIssuer, SavedUnitId, UnitHandle, UnitId};
 use crate::records::EeAreaEffectList;
+use crate::world::handle_map::HandleMap;
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
 #[cfg(not(test))]
@@ -572,7 +573,7 @@ pub struct Units {
     resource_users: BTreeMap<u32, u32>,
     arena: Arena<UnitId, UnitEntry>,
     by_saved_id: BTreeMap<SavedUnitId, UnitId>,
-    by_handle: BTreeMap<UnitHandle, UnitId>,
+    by_handle: HandleMap<UnitId>,
     /// Lives as long as the arena, so no unit gets the handle of an earlier one.
     pub(super) keys: KeyIssuer<UnitHandle>,
     /// Multi-chunk `mInitialContactLocation` slot pool mirroring `UMemoryPool<EEComplexUnit>`
@@ -643,7 +644,7 @@ impl Units {
 
     /// Give `unit` the handle it will have in this arena, for a record that links to it before it is inserted.
     pub fn name(&mut self, unit: &mut Unit) -> u64 {
-        unit.key = Some(self.keys.admit(unit.key, |key| self.by_handle.contains_key(&key)));
+        unit.key = Some(self.keys.admit(unit.key, |key| self.by_handle.contains(key.raw() as u64)));
         unit.as_handle()
     }
 
@@ -662,7 +663,9 @@ impl Units {
         let key = unit.key;
         let entry = UnitEntry { unit, life: UnitLife::Live, holders: 1, pooled, saved_id: None, pool_slot };
         let id = self.arena.insert(entry);
-        self.by_handle.extend(key.map(|key| (key, id)));
+        if let Some(key) = key {
+            self.by_handle.insert(key.raw() as u64, id);
+        }
         (id, handle)
     }
 
@@ -783,7 +786,7 @@ impl Units {
             self.contact_loc_pool.free(slot, entry.unit.complex.mInitialContactLocation);
         }
         if let Some(key) = entry.unit.key {
-            self.by_handle.remove(&key);
+            self.by_handle.remove(key.raw() as u64);
         }
         if let Some(saved) = entry.saved_id {
             if self.by_saved_id.get(&saved) == Some(&id) {
@@ -796,7 +799,7 @@ impl Units {
     /// Looks up the [`UnitId`] for a transitional `u64` unit handle.
     #[inline]
     pub fn id_of_handle(&self, handle: u64) -> Option<UnitId> {
-        self.by_handle.get(&UnitHandle::from_u64(handle)?).copied()
+        self.by_handle.get(handle).copied()
     }
 
     /// Returns the transitional `u64` unit handle for `id`, if present.
