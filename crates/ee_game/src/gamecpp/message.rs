@@ -533,7 +533,7 @@ fn computer_ai(owner: &crate::sim_world::WorldCell, m: P, sim_world: &mut ee_sim
         }
         let cp = ee_sim::ai::CpHandle::for_player(seat)?;
         let old = ee_sim::ai::next_game::engine_ai_of(seat);
-        ee_sim::cp::difficulty::set_in(world, cp.player_handle(), Some(difficulty));
+        ee_sim::cp::difficulty::set_in(world, cp.player_handle().raw_u64(), Some(difficulty));
         Some((cp, name_id, old))
     })(sim_world) else {
         return;
@@ -556,9 +556,9 @@ fn computer_ai(owner: &crate::sim_world::WorldCell, m: P, sim_world: &mut ee_sim
         res(&s, id);
         wstr::bytes(s.0)
     };
-    let civilization = crate::civilization::profile::Text::Civilization.read(player, sim_world);
+    let civilization = crate::civilization::profile::Text::Civilization.read(player.raw_u64(), sim_world);
     let player_name =
-        if civilization.is_empty() { crate::gamecpp::player_name(player as P, sim_world) } else { civilization };
+        if civilization.is_empty() { crate::gamecpp::player_name(player.raw(), sim_world) } else { civilization };
     let difficulty_name = string(i64::from(difficulty_id));
     let text = WStr::new();
     if switched {
