@@ -273,9 +273,9 @@ fn a_new_scenario_result_starts_one_final_sweep_before_team_clear_and_pause() {
     assert_eq!(teams_ffi::all_in(&world), &[vec![2]]);
     assert!(matches!(check.advance(&mut world), VictoryEvent::PauseServer));
     assert_eq!(teams_ffi::count_in(&world), 0);
-    assert!(!world.shared.clock.saved().mGameOver);
+    assert!(!world.saved_physics().mGameOver);
     assert!(matches!(check.advance(&mut world), VictoryEvent::Complete(1)));
-    assert!(world.shared.clock.saved().mGameOver);
+    assert!(world.saved_physics().mGameOver);
     let mut repeated = BeforeScenario::read(&world, manager, false).after(manager, input());
     assert!(matches!(repeated.advance(&mut world), VictoryEvent::Complete(1)));
 }
@@ -288,11 +288,11 @@ fn a_cinematic_hides_the_result_until_it_ends() {
     world.scenario_mut().manager_mut(manager).unwrap().fields.mGameResult = 2;
     let mut hidden = before.after(manager, VictoryInput { cinematic: true, ..input() });
     assert_eq!(finish(&mut hidden, &mut world), (0, vec![]));
-    assert!(!world.shared.clock.saved().mGameOver);
+    assert!(!world.saved_physics().mGameOver);
     let mut exposed = BeforeScenario::read(&world, manager, true).after(manager, input());
     assert_eq!(finish(&mut exposed, &mut world), (2, vec![1, 2]));
     assert_eq!(seat(&mut world, 1).saved.mGameResult, 2);
-    assert!(world.shared.clock.saved().mGameOver);
+    assert!(world.saved_physics().mGameOver);
 }
 
 #[test]
@@ -312,7 +312,7 @@ fn a_replaced_manager_receives_the_result_after_the_last_winner_announcement() {
     assert!(matches!(check.advance(&mut world), VictoryEvent::BeginEnd));
     assert_eq!(scenario_result(&world, manager), 2);
     assert_eq!(finish(&mut check, &mut world), (2, vec![]));
-    assert!(world.shared.clock.saved().mGameOver);
+    assert!(world.saved_physics().mGameOver);
 }
 
 #[test]
@@ -322,7 +322,7 @@ fn a_forced_finish_bypasses_the_cinematic_and_leaves_the_scenario_result_alone()
     let mut check = VictoryCheck::forced(VictoryInput { cinematic: true, ..input() }, false);
     assert_eq!(finish(&mut check, &mut world), (2, vec![1, 2]));
     assert_eq!(scenario_result(&world, manager), 0);
-    assert!(world.shared.clock.saved().mGameOver);
+    assert!(world.saved_physics().mGameOver);
 }
 
 #[test]

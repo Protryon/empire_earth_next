@@ -341,19 +341,19 @@ pub(crate) fn closest_tile(m: P, at: Ge2DPoint, sim_world: &ee_sim::World) -> (P
 pub fn prepare_save(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
     use ee_sim::app::sight_capture::Sight;
     crate::sim_world::WorldScope::outputs(sim_world).apply(|scope| {
-        let world = scope.view().expect("save world");
+        let world = scope.header().expect("save world");
         ee_sim::app::sight_capture::whole(
             scope.token(),
-            ee_sim::app::sight_capture::map_recording(Some(world.in_arena(sim_world))).as_deref(),
+            ee_sim::app::sight_capture::map_recording(Some(world.of(sim_world).in_arena(sim_world))).as_deref(),
             Sight::PrepareSave,
             0,
             sim_world,
             |sim_world| {
                 ee_sim::units::tile_sight_host::prepare_save_in(owner, scope.token(), sim_world);
-                for i in 1..world.in_arena(sim_world).map().expect("save map").player_count() as usize {
+                for i in 1..world.of(sim_world).in_arena(sim_world).map().expect("save map").player_count() as usize {
                     let sweep = {
                         let arena = &*sim_world;
-                        let player = world.player_handle(i).unwrap_or(0);
+                        let player = world.of(sim_world).player_handle(i).unwrap_or(0);
                         ee_sim::units::dm_body::ImageSweep::prepare(arena, player)
                     };
                     sweep.apply(&mut ee_sim::units::dm_body::game::Game::for_owner(owner), sim_world);

@@ -46,7 +46,7 @@ pub fn first_non_finite(sim_world: &mut ee_sim::World) -> Option<String> {
     let mut s = Scan(None);
     let players = gc::map::num_players(sim_world) as usize;
     for i in 0..players {
-        let p = gc::records::player_at(&sim_world.shared, i);
+        let p = gc::records::player_at(sim_world, i);
         if p == 0 {
             continue;
         }

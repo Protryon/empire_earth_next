@@ -36,7 +36,7 @@ fn c_string(bytes: &[u8]) -> std::ffi::CString {
 pub(crate) fn world_checksum(checksum: &mut ErrorChecksum, sim_world: &ee_sim::World) {
     #[cfg(not(test))]
     {
-        crate::rts::world::ffi::checksum_direct(super::records::world_handle(&sim_world.shared), checksum, sim_world);
+        crate::rts::world::ffi::checksum_direct(checksum, sim_world);
         let seed = super::records::user_interface().seed();
         checksum.add(b"EEWorld", seed);
     }
@@ -315,7 +315,7 @@ pub fn exit_game(sim_world: &mut ee_sim::World) {
     if super::net::global().is_client() {
         if super::net::global().client.is_some_and(|client| client.is_connected()) {
             if super::session_objs::with_current_client(|t| t.mIsServerLost) {
-                let me = crate::gamecpp::records::world_fields(&sim_world.shared).mCurrentPlayer;
+                let me = sim_world.world_record.mCurrentPlayer;
                 super::session_objs::remove_player(me as u8, false, false, true, sim_world);
             } else {
                 let val: u32 = 1;

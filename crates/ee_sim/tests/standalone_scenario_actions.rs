@@ -29,7 +29,7 @@ impl Session {
         }
         world.restore_gameplay_seed(73);
         world.set_standalone_rate(16, 1.);
-        world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 900, ..world.shared.clock.saved() });
+        world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 900, ..world.saved_physics() });
         let store = world.scenario_mut();
         let manager = store.new_manager();
         store.manager_mut(manager).unwrap().fields.mB234 = false;

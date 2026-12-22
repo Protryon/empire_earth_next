@@ -67,14 +67,14 @@ pub trait Game: Send + Sync {
     fn prepare_local_ai(
         &self,
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
-        view: ee_sim::world::WorldView<'_>,
+        view: ee_sim::world::Header,
         options: &super::options::Options,
         sim_world: &mut ee_sim::World,
     ) -> Result<String, String>;
     fn prepare_human(
         &self,
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
-        view: ee_sim::world::WorldView<'_>,
+        view: ee_sim::world::Header,
         human_out: bool,
         sim_world: &mut ee_sim::World,
     );
@@ -114,7 +114,7 @@ pub trait Game: Send + Sync {
     fn cast_calamities(
         &self,
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
-        world: Option<ee_sim::world::WorldView<'_>>,
+        world: Option<ee_sim::world::Header>,
         n: i32,
         sim_world: &mut ee_sim::World,
     );
@@ -134,7 +134,7 @@ pub trait Game: Send + Sync {
     fn capture_cheats(
         &self,
         owner: &crate::sim_world::WorldCell,
-        world: Option<ee_sim::world::WorldView<'_>>,
+        world: Option<ee_sim::world::Header>,
         recording: &ee_sim::app::capture::Recording,
         sim_world: &mut ee_sim::World,
     );
@@ -151,7 +151,7 @@ pub trait Game: Send + Sync {
         &self,
         sweep: &mut super::unit_sweep::UnitSweep,
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
-        world: Option<ee_sim::world::WorldView<'_>>,
+        world: Option<ee_sim::world::Header>,
         sim_world: &mut ee_sim::World,
     );
     fn rules_add(&self, text: &str) -> Result<(), String>;
@@ -214,7 +214,7 @@ impl Game for CppGame {
     fn prepare_local_ai(
         &self,
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
-        view: ee_sim::world::WorldView<'_>,
+        view: ee_sim::world::Header,
         options: &super::options::Options,
         sim_world: &mut ee_sim::World,
     ) -> Result<String, String> {
@@ -223,7 +223,7 @@ impl Game for CppGame {
     fn prepare_human(
         &self,
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
-        view: ee_sim::world::WorldView<'_>,
+        view: ee_sim::world::Header,
         human_out: bool,
         sim_world: &mut ee_sim::World,
     ) {
@@ -282,7 +282,7 @@ impl Game for CppGame {
         &self,
         sweep: &mut super::unit_sweep::UnitSweep,
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
-        world: Option<ee_sim::world::WorldView<'_>>,
+        world: Option<ee_sim::world::Header>,
         sim_world: &mut ee_sim::World,
     ) {
         sweep.run(owner, world, sim_world);
@@ -302,13 +302,13 @@ impl Game for CppGame {
     fn cast_calamities(
         &self,
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
-        world: Option<ee_sim::world::WorldView<'_>>,
+        world: Option<ee_sim::world::Header>,
         n: i32,
         sim_world: &mut ee_sim::World,
     ) {
-        if let Some(env) =
-            world.and_then(|w| crate::gamecpp::persist_parts::calamity_owner(w.fields().get().mCalamityHelper))
-        {
+        if let Some(env) = world.and_then(|header| {
+            crate::gamecpp::persist_parts::calamity_owner(header.of(sim_world).fields().get().mCalamityHelper)
+        }) {
             crate::gamecpp::calamity_capture::ee_gamecpp_capture_cast_calamities(owner, &env, n, sim_world);
         }
     }
@@ -324,7 +324,7 @@ impl Game for CppGame {
     fn capture_cheats(
         &self,
         owner: &crate::sim_world::WorldCell,
-        world: Option<ee_sim::world::WorldView<'_>>,
+        world: Option<ee_sim::world::Header>,
         recording: &ee_sim::app::capture::Recording,
         sim_world: &mut ee_sim::World,
     ) {

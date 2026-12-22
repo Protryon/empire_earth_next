@@ -547,7 +547,7 @@ pub fn clear_game(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::W
     super::world::clear_g_world(owner, sim_world);
     crate::gamecpp::sim_calls::game_state_clear(owner, sim_world);
     owner.physics().post_init();
-    crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| r.mGameScreenActive = false);
+    sim_world.world_record.mGameScreenActive = false;
     crate::gamecpp::app_direct::world_write_lock(w, false);
 }
 
