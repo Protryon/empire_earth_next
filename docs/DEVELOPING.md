@@ -128,8 +128,9 @@ game, telemetry and, on macOS, window captures), through a UI fixture the game c
 ```
 python -I tools/harness/posix_game.py --exercise random-game --play-seconds 60     # evidence: build/posix_game/<time>/
 python -I tools/harness/posix_game.py --exercise ai-game --ai-players 2 --max-game-seconds 1800 --capture-every 120
-python -I tools/xbuild.py game --sanitize address                                  # -> build/xbuild/<target>/game-address/
-python -I tools/harness/posix_game.py --exe build/xbuild/macos-arm64/game-address/ee-aoc --exercise ai-game --play-seconds 120
+# AddressSanitizer (nightly Rust only; xbuild.py --sanitize refuses)
+RUSTFLAGS=-Zsanitizer=address cargo +nightly build --release -p ee_game --bin ee-aoc \n    --target aarch64-apple-darwin --target-dir build/cargo-address
+python -I tools/harness/posix_game.py --exe build/cargo-address/aarch64-apple-darwin/release/ee-aoc --exercise ai-game --play-seconds 120
 ```
 
 ## Testing
@@ -151,7 +152,7 @@ records telemetry, all on a GPU-less VM. See `tools/harness/README.md`.
 window, no rendering, no sound, the menus and lobby driven in-process the way the harness drives them, and the
 physics thread sending its own communications ticks back to back instead of waiting for the clock. A seeded 2-AI
 Hard Small game of 45 game minutes takes 13-17 s (4-7 s of it the game itself) instead of the harness's ~170 s,
-and prints the harness's `EE-AI` trace for the same seed (`platform/PlatSim.h`, `rust/crates/ee_game/src/sim_driver`):
+and prints the harness's `EE-AI` trace for the same seed (`crates/ee_base/src/plat_core/sim.rs`, `crates/ee_game/src/sim_driver`):
 
 ```
 python -I tools/sim.py -- --seed 3 --difficulty Hard --game-seconds 2700 --cheats none --report r.json --ai-trace --trace t.txt
@@ -236,7 +237,7 @@ headless simulation" for what it shares with the game and where it differs.
 **The scripted scenario editor gate**: `python -I tools/sim_editor.py` opens the scenario editor in EE-SIM, runs
 `tools/sim_editor/script.txt` (the editor's actions: maps, terrain, elevation, units, walls, gates, a quick save) and
 compares the world's digests with `tools/sim_editor/expected.txt` (`--update` rewrites it; the commands:
-`rust/crates/ee_game/src/sim_driver/sed_steps.rs`). The harness's editor tour (`tools/harness/fixture_game.py --exercise editor`) opens it in the real game too.
+`crates/ee_game/src/sim_driver/sed_steps.rs`). The harness's editor tour (`tools/harness/fixture_game.py --exercise editor`) opens it in the real game too.
 
 **Several games a process.** `EE-SIM.exe --games FILE` (or `-`: stdin) plays one game a line, one after the other, in
 one process: the start-up is paid once, each game is left as a player leaves it (CancelGame, the post-game summary)
@@ -275,7 +276,7 @@ python3 -I tools/ai_scorecard.py build/sim/bench/base
 `--data open` takes `build/open_data/tree` when there is one, else `build/data-root` (tools/fetch_data.py, without
 the 4x textures: `data/` with the media). Every run's stage gets this checkout's `data/db` and `data/ai`, so a pull needs no new data unless a
 media release changed (then `tools/fetch_data.py --without textures-4x`); after a pull:
-`python3 -I tools/xbuild.py sim --incremental` (a header change: a full build). A crash prints `EE-SIM FAULT signal ...`
+`python3 -I tools/xbuild.py sim`. A crash prints `EE-SIM FAULT signal ...`
 frames as `ee-sim(+0xOFFSET)` in the run's err.txt: `addr2line -f -C -e build/xbuild/linux-x86_64/game/ee-sim
 0xOFFSET`. The cross-platform check (the same seeds on Windows and Linux, the same data release and scripts):
 
