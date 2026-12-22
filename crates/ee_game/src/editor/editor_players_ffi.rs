@@ -432,18 +432,21 @@ impl PlayersHost for Host {
     }
 
     fn post_job(&mut self, job: PlayerJob, player: u32, sim_world: &mut ee_sim::World) {
-        let (number, message, full) = match job {
-            PlayerJob::LoadEpochs => (406, 0x406, false),
-            PlayerJob::ReloadTechTree { full } => (403, 0x403, full),
-            PlayerJob::UnloadEpochs => (407, 0x407, false),
+        use crate::editor::editor_selt::LoadJob;
+        let (number, full) = match job {
+            PlayerJob::LoadEpochs => (406, false),
+            PlayerJob::ReloadTechTree { full } => (403, full),
+            PlayerJob::UnloadEpochs => (407, false),
         };
         let args = [number, player as i32, i32::from(full), 0];
         traced(sim_world, EE_SCREENS_SEPL_OP_LOAD_THREAD, args, |world| {
-            let value = match job {
-                PlayerJob::ReloadTechTree { full } => usize::from(full),
-                PlayerJob::LoadEpochs | PlayerJob::UnloadEpochs => records::epochs(player, world).start as i32 as usize,
+            let count = || records::epochs(player, world).start as u32;
+            let job = match job {
+                PlayerJob::LoadEpochs => LoadJob::LoadEpochs { player, count: count() },
+                PlayerJob::ReloadTechTree { full } => LoadJob::ReloadTech { player, full },
+                PlayerJob::UnloadEpochs => LoadJob::UnloadEpochs { player, count: count() },
             };
-            crate::editor::editor_selt_direct::post_editor(message, player as usize, value, world);
+            crate::editor::editor_selt_direct::post_editor(job, world);
         });
     }
 

@@ -351,8 +351,9 @@ impl UnitHost for Host<'_> {
 
     fn post_ghost(&mut self, line: usize, player_id: i32, sim_world: &mut ee_sim::World) {
         traced(sim_world, EE_SCREENS_SEUN_OP_POST_GHOST, [line as i32, player_id, 0, 0], |world| {
-            let unit_type = self.unit_type(line);
-            crate::editor::editor_selt_direct::post_editor(0x402, unit_type as usize, player_id as usize, world);
+            let class = self.unit_type(line) as u32;
+            let job = crate::editor::editor_selt::LoadJob::Ghost { class, player: player_id as u32 };
+            crate::editor::editor_selt_direct::post_editor(job, world);
         });
     }
 

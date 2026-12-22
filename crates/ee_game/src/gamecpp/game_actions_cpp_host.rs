@@ -888,14 +888,20 @@ pub(crate) fn ga(
                 use crate::tech_tree::objects::{player_tree, with_tree};
                 let players = &r.data.players;
                 let pl_idx = players[i[1] as usize] as usize;
-                let (message, epoch) = if key == ga_k(EE_SCREENS_GA_OP_EDITOR, EE_SCREENS_GA_E_RESET_POST403) {
-                    (0x403, 0)
+                use crate::editor::editor_selt::LoadJob;
+                let player = pl_idx as u32;
+                let job = if key == ga_k(EE_SCREENS_GA_OP_EDITOR, EE_SCREENS_GA_E_RESET_POST403) {
+                    LoadJob::ReloadTech { player, full: false }
                 } else {
                     let tree = player_tree(rec::player_at(&sim_world.shared, pl_idx), sim_world);
-                    let epoch = with_tree(tree, |t| t.mStartEpoch as isize as usize, sim_world);
-                    (if key == EE_SCREENS_GAH_E_POST406 { 0x406 } else { 0x407 }, epoch)
+                    let count = with_tree(tree, |t| t.mStartEpoch as u32, sim_world);
+                    if key == EE_SCREENS_GAH_E_POST406 {
+                        LoadJob::LoadEpochs { player, count }
+                    } else {
+                        LoadJob::UnloadEpochs { player, count }
+                    }
                 };
-                crate::editor::editor_selt_direct::post_editor(message, pl_idx, epoch, sim_world);
+                crate::editor::editor_selt_direct::post_editor(job, sim_world);
             }
             0
         }
