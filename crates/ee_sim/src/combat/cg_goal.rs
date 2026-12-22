@@ -312,7 +312,8 @@ pub(crate) mod game {
         let (recording, out) = if let Some(test) = goals::ImpactTest::select(kind, event) {
             // Capture the pre-impact order before the collision walk. Only
             // destruction or binding callbacks can interrupt replacement.
-            let Impact { out, order, recording } = call.impact(sim_world, test, &mut record);
+            let Impact { out, order, recording } =
+                owner.update_in(sim_world, |world| call.impact(world, test, &mut record));
             if let Some(order) = order {
                 order.finish(owner, sim_world);
             }
@@ -414,7 +415,7 @@ pub(crate) mod game {
         let mut path = None;
         let mut capture = None;
         while let Some(ActionSample { recording, action, turn, frames, released }) =
-            call.advance(sim_world, &mut record, path.take())
+            owner.update_in(sim_world, |world| call.advance(world, &mut record, path.take()))
         {
             capture = recording;
             // Turret geometry, sound frames and capture observers run after

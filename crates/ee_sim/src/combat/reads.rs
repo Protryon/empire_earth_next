@@ -498,11 +498,10 @@ fn in_reach(
             let mut line = uu_line::game::Game::for_owner(owner);
             // The previous trajectory may have changed tags. Read its
             // successor's pose before resolving geometry outside the edit.
-            let (attempt, pose) = {
-                let world = &mut *sim_world;
+            let (attempt, pose) = owner.update_in(sim_world, |world| {
                 let attempt = WeaponCycle::select_in(world, unit, cycle);
                 (attempt, AttachPose::read(&line, world, unit))
-            };
+            });
             let (_, tag) = pose.resolve(&mut line);
             (attempt, uu_body::game::ballistic_from(&mut line, unit, target, tag, sim_world))
         };

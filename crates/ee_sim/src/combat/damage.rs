@@ -231,10 +231,9 @@ impl<H: WorldHost> DamageHost for Stored<'_, H> {
         let mut roll = None;
         let mut sample = HitCapture::default();
         let next = loop {
-            let result = {
-                let world = &mut *sim_world;
+            let result = owner.update_in(sim_world, |world| {
                 sample.advance(world, plan, &mut self.trace, class, (scan, strike.as_ref()), roll.take())
-            };
+            });
             match result {
                 Ok(next) => break next,
                 Err(recoil) => {

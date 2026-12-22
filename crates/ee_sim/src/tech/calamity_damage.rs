@@ -244,8 +244,8 @@ mod live {
         let mut active = None;
         let mut graphic = None;
         let mut storm_remainder = None;
-        let _owner = step.owner;
-        while let Some(callback) = (|world: &mut crate::World| {
+        let owner = step.owner;
+        while let Some(callback) = owner.update_in(sim_world, |world| {
             if active.is_none() {
                 let (mut sweep, attacker, amount) = match &mut source {
                     Source::Earthquake(pulse) => match pulse.advance(world, step) {
@@ -304,8 +304,7 @@ mod live {
                     return Some(Callback::Observe(observation));
                 }
             }
-        })(sim_world)
-        {
+        }) {
             match callback {
                 Callback::Cracks => calamity_quake_fx::cracks(step, sim_world),
                 Callback::Observe(event) => event.emit(step.owner, sim_world),

@@ -130,18 +130,17 @@ pub fn record(owner: &dyn GameWorld, h: u64) -> RequestRecord {
 /// Retire one queue generation in order and publish its replacement in
 /// the same edit. Duplicate handles represent independent references.
 pub(super) fn release_then<R>(
-    _owner: &dyn GameWorld,
+    owner: &dyn GameWorld,
     previous: impl IntoIterator<Item = u64>,
     publish: impl FnOnce(&mut crate::World) -> R,
     sim_world: &mut crate::World,
 ) -> R {
-    {
-        let world = &mut *sim_world;
+    owner.update_in(sim_world, |world| {
         for h in previous {
             release_in(world, h);
         }
         publish(world)
-    }
+    })
 }
 
 /// Request references change alongside a node's walker, after the old
@@ -303,11 +302,12 @@ pub(crate) fn register(world: &mut crate::World, id: i64, owner: Attach) {
 
 #[cfg(test)]
 pub(super) fn await_request(owner: &dyn GameWorld, id: i64, attach: Observer, sim_world: &mut crate::World) {
-    let pause = displace(sim_world, id).and_then(|previous| previous.resolve_in(sim_world, 0));
+    let pause =
+        owner.update_in(sim_world, |world| displace(world, id).and_then(|previous| previous.resolve_in(world, 0)));
     if let Some(pause) = pause {
         pause.run(owner, sim_world);
     }
-    register(sim_world, id, Attach::Observe(attach));
+    owner.update_in(sim_world, |world| register(world, id, Attach::Observe(attach)));
 }
 
 pub(crate) fn begin_resolve(world: &mut crate::World) -> BTreeMap<i64, Attach> {

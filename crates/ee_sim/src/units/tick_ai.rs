@@ -157,7 +157,7 @@ impl<'w, 's> Decisions<'w, 's> {
     }
 
     fn advance(&mut self, initial: Option<Start<'s, '_>>, sim_world: &mut crate::World) -> Result<Advance, Error> {
-        (|world: &mut crate::World| {
+        self.owner.update_in(sim_world, |world| {
             if let Some(start) = initial {
                 let input = match start {
                     Start::Prepared(input) => input,
@@ -174,7 +174,7 @@ impl<'w, 's> Decisions<'w, 's> {
                 self.run.as_ref().expect("sampled turn").admit_in(world, input).map_err(Error::Ai)?;
             }
             Ok(self.run.as_mut().expect("admitted turn").advance_in(world))
-        })(sim_world)
+        })
     }
 
     fn replay(mut self, store: &WorldStore, civilizations: &BTreeMap<Vec<u8>, Civilization>) {

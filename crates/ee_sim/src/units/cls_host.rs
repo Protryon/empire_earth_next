@@ -490,7 +490,7 @@ impl ConditionAction {
         }
     }
     pub(super) fn run(self, h: &mut ClsGame<'_>, unit: u64, sim_world: &mut crate::World) -> bool {
-        match self.advance(sim_world, unit) {
+        match h.owner.update_in(sim_world, |world| self.advance(world, unit)) {
             ConditionEffect::Attack(goal, search) => {
                 let result = search.map(|plan| {
                     let (kind, search) = *plan;

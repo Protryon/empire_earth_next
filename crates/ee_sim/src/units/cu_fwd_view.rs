@@ -28,11 +28,11 @@ pub(crate) fn add_unit_ref_in(
 
 /// Retain the unit and return the same arena generation the holder protects.
 pub fn unit_reference_in(
-    _owner: &dyn crate::world::game_hooks::GameWorld,
+    owner: &dyn crate::world::game_hooks::GameWorld,
     unit: u64,
     sim_world: &mut crate::World,
 ) -> Option<crate::ids::UnitId> {
-    UnitStep::for_tick(sim_world, unit).retain()
+    owner.update_in(sim_world, |world| UnitStep::for_tick(world, unit).retain())
 }
 
 /// Decrement the arena holder count. The final release dispatches to the unit's class.
@@ -340,7 +340,7 @@ impl UnitLife for OwnedLiveUnit<'_> {
         let mut stage = Stage::Begin;
         let mut slots = 0..2;
         loop {
-            let pause = (|world: &mut crate::World| {
+            let pause = self.owner.update_in(sim_world, |world| {
                 let mut step = UnitStep::for_tick(world, unit);
                 let camera =
                     |step: UnitStep<'_>, complex, slots: &mut std::ops::Range<u32>| match step.release_camera(slots) {
@@ -404,7 +404,7 @@ impl UnitLife for OwnedLiveUnit<'_> {
                     }
                     DeathPhase::Ready { complex, sight: None } => leave(step, complex, &mut slots),
                 })
-            })(sim_world);
+            });
             let Some(pause) = pause else { return false };
             stage = match pause {
                 Pause::Complex => {

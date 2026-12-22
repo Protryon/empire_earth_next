@@ -104,7 +104,9 @@ pub(super) fn ee_gamecpp_tech_epoch_load_media(
     for node in nodes {
         if let Some(unit_class) = ee_sim::tech::tree_objects::needed_unit_media(sim_world, node) {
             crate::preload::set_unit_class_media(owner, player, unit_class as i64, sim_world);
-            sim_world.tech_mut().lists_mut(epoch).expect("an epoch's lists").loaded.push(unit_class);
+            owner.update_in(sim_world, |world| {
+                world.tech_mut().lists_mut(epoch).expect("an epoch's lists").loaded.push(unit_class)
+            });
         }
     }
     let media = {

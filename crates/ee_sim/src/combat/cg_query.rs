@@ -625,7 +625,7 @@ impl ReachRequest<'_> {
         use std::ops::ControlFlow::{Break, Continue};
         let mut completed = None;
         loop {
-            let result = self.advance(sim_world, [unit, target], completed.take());
+            let result = owner.update_in(sim_world, |world| self.advance(world, [unit, target], completed.take()));
             match result {
                 Break(reachable) => return reachable,
                 Continue(search) => completed = Some(search.run(owner, sim_world)),

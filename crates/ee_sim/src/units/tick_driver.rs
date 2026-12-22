@@ -236,14 +236,13 @@ impl<'a> TickDriver<'a> {
     /// Each preceding notice may retire the arena. A stale timer cannot
     /// fire on the replacement or consume an interval from its clock.
     fn timer<R: Default>(&self, check: impl FnOnce(&mut crate::World) -> R, sim_world: &mut crate::World) -> R {
-        {
-            let world = &mut *sim_world;
+        self.owner.update_in(sim_world, |world| {
             if std::ptr::eq(world.shared.clock.as_ref(), self.clock) {
                 check(world)
             } else {
                 R::default()
             }
-        }
+        })
     }
 
     /// Immediately after activation, decide whether to query the UI and
@@ -504,7 +503,7 @@ impl<'a> PlayerUpdate<'a> {
         let owner = self.tick.owner;
         let mut updates = super::player_tick::UnitUpdates::new(roster, self.tick.recording);
         while let Some(phase) = updates.run(owner, sim_world) {
-            phase.prepare(sim_world);
+            owner.update_in(sim_world, |world| phase.prepare(world));
         }
         // Only the capture footer needs the post-callback tick count.
         let result = if self.tick.recording.active() {

@@ -112,7 +112,7 @@ mod live {
             let mut created = None;
             let mut members = units.iter().copied();
             loop {
-                let pending = (|world: &mut crate::World| {
+                let pending = self.arena.update_in(sim_world, |world| {
                     if let Some(prepare) = prepare.take() {
                         let target = prepare(world, self.player)?;
                         created = Some((go::new_active_group(world, self.player), target));
@@ -136,7 +136,7 @@ mod live {
                     let (_, target) = created.take().expect("sweep group");
                     completed = Some((group, finish.take().expect("one completion")(world, group, target)));
                     None
-                })(sim_world);
+                });
                 let Some((group, unit, departure)) = pending else { return completed };
                 go::finish_admission(self.groups, group, unit, Some(departure), sim_world);
             }
@@ -153,8 +153,7 @@ mod live {
             sim_world: &mut crate::World,
         ) {
             let mut plan = ag::Plan::new(g);
-            let call = {
-                let world = &mut *sim_world;
+            let call = self.arena.update_in(sim_world, |world| {
                 let goal = match goal.into() {
                     SweepGoal::Ready(goal) => goal,
                     SweepGoal::Seed(seed) => seed.insert_in(world, true).expect("a resolved sweep goal"),
@@ -173,7 +172,7 @@ mod live {
                 } else {
                     None
                 }
-            };
+            });
             if action >= 0 {
                 plan.location = call.map(|call| call.location_for_owner(self.arena, sim_world));
                 ag::plan_from(&mut ag_host::AgGame { owner: self.arena, markers: true }, plan, sim_world);
@@ -186,7 +185,7 @@ mod live {
             r.i32(case as i32);
             let mut pass = CapturePass::new(self.player, g, units, probes);
             loop {
-                match pass.advance(sim_world, &mut r) {
+                match self.arena.update_in(sim_world, |world| pass.advance(world, &mut r)) {
                     CaptureStep::Location(call) => {
                         write_location(&mut r, call.location_for_owner(self.arena, sim_world))
                     }

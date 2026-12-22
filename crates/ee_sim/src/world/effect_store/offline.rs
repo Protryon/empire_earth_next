@@ -416,7 +416,7 @@ pub(crate) fn update(owner: &dyn GameWorld, tick: EffectTick, sim_world: &mut cr
     let mut update = EffectUpdate::new(tick);
     let mut roll: Option<crate::units::cls_status::DamageRoll> = None;
     let mut attachment = None;
-    while let Some(action) = (|world: &mut crate::World| {
+    while let Some(action) = owner.update_in(sim_world, |world| {
         if let Some(roll) = roll.take() {
             if !roll.apply_in(world) {
                 return None;
@@ -428,8 +428,7 @@ pub(crate) fn update(owner: &dyn GameWorld, tick: EffectTick, sim_world: &mut cr
             }
         }
         prepare(world, &mut update)
-    })(sim_world)
-    {
+    }) {
         match action {
             Pending::Draw(recoil) => {
                 let Some(drawn) = recoil.finish(owner, sim_world) else { return };
