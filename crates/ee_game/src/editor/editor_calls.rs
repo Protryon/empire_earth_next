@@ -22,7 +22,9 @@ pub(crate) fn with_players<T: Default>(group: usize, run: impl FnOnce(&Players, 
 
 #[cfg(not(test))]
 mod real {
-    use crate::editor::{editor_form_ffi, editor_groups_ffi, editor_tscreen::TriggerCommand};
+    use crate::editor::{
+        editor_form_ffi, editor_groups_ffi, editor_tscreen::TriggerCommand, editor_tscreen_ffi::TriggerPages,
+    };
 
     // SAFETY (every entry below): the handles are the live objects (or NULL) the caller names
     pub fn segr_tab(g: usize) -> usize {
@@ -47,8 +49,9 @@ mod real {
             tab.handle(command, sim_world);
         }
     }
-    pub fn sets_sub_op(tab: usize, k: u32, what: u32, a: u32, b: u32, sim_world: &mut ee_sim::World) -> u32 {
-        editor_groups_ffi::trigger_tab(tab).map_or(0, |tab| tab.sub_op(k, what, a, b, sim_world))
+    /// The trigger tab `tab`'s pages, when it is a trigger tab.
+    pub fn with_trigger_pages<R>(tab: usize, call: impl FnOnce(&TriggerPages) -> R) -> Option<R> {
+        editor_groups_ffi::trigger_tab(tab).map(|pages| call(&pages))
     }
     pub fn area_center() -> Option<[f32; 2]> {
         editor_form_ffi::editor_snapshot().trigger_area.center()
@@ -73,9 +76,6 @@ mod real {
         _: crate::editor::editor_tscreen::TriggerCommand,
         _sim_world: &mut ee_sim::World,
     ) {
-    }
-    pub(crate) fn sets_sub_op(_: usize, _: u32, _: u32, _: u32, _: u32, _sim_world: &mut ee_sim::World) -> u32 {
-        0
     }
     pub(crate) fn area_center() -> Option<[f32; 2]> {
         None

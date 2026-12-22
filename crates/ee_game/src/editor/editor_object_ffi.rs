@@ -4,6 +4,7 @@ use crate::editor::editor_form::SharedEditorModel;
 use crate::editor::editor_object::selection::{Button, Gesture, Pointer};
 use crate::editor::editor_object::*;
 use crate::editor::editor_players::SeplHost;
+use crate::editor::editor_tsubs::PageEvent;
 use crate::ui_host::game_cpp::{Cpp as _, Ffi};
 
 use crate::ui_host::ui14a_direct;
@@ -164,18 +165,19 @@ impl ObjectPage {
             Object::new(&mut Host(owner), index, model, crate::gamecpp::startup::editor_font_height(), sim_world);
         Self(object, owner)
     }
-    pub(super) fn call(&self, what: u32, a: u32, b: u32, sim_world: &mut ee_sim::World) -> u32 {
+    pub(super) fn event(&self, event: PageEvent, selection: u32, sim_world: &mut ee_sim::World) {
         let o = &self.0;
         let h = &mut Host(self.1);
-        match what {
-            EE_SCREENS_SEOB_CLEAR_UNIT_LIST => o.clear_unit_list(),
-            EE_SCREENS_SEOB_DEACTIVATE => o.deactivate(h, sim_world),
-            EE_SCREENS_SEOB_LIST_OP => o.list_op(h, a as i32, b, sim_world),
-            EE_SCREENS_SEOB_ACTIVATE => o.activate(h, sim_world),
-            EE_SCREENS_SEOB_STORE => o.store(h, a, sim_world),
-            EE_SCREENS_SEOB_LOAD => o.load(
+        if let Some(op) = crate::editor::editor_trigger_ffi::list_number(event) {
+            return o.list_op(h, op, selection, sim_world);
+        }
+        match event {
+            PageEvent::Deactivate => o.deactivate(h, sim_world),
+            PageEvent::Activate => o.activate(h, sim_world),
+            PageEvent::Store => o.store(h, selection, sim_world),
+            PageEvent::Load => o.load(
                 h,
-                a,
+                selection,
                 |mode, sim_world| {
                     crate::editor::scenario_editor_ffi::select_object_mode(
                         crate::ui_runtime::ui_objects::editor_word(),
@@ -185,20 +187,25 @@ impl ObjectPage {
                 },
                 sim_world,
             ),
-            EE_SCREENS_SEOB_UPDATE_SELECTION => o.update_selection(h, a, sim_world),
-            EE_SCREENS_SEOB_IS_SELECT_ON_MAP => return o.is_select_on_map() as u32,
-            EE_SCREENS_SEOB_SET_SELECT_ON_MAP => {
-                o.cancel_selection(h, sim_world);
-                o.set_mode(if a != 0 { ObjectMode::Map } else { ObjectMode::Specification })
-            }
-            EE_SCREENS_SEOB_CLEAR_UNIT_IDS => o.clear_unit_ids(),
+            PageEvent::MouseMove([x, y]) => o.mouse_move(h, x, y, sim_world),
             _ => {}
         }
-        0
     }
-
-    pub(super) fn mouse_move(&self, x: f32, y: f32, sim_world: &mut ee_sim::World) {
-        self.0.mouse_move(&mut Host(self.1), x, y, sim_world);
+    pub(super) fn update_selection(&self, selection: u32, sim_world: &mut ee_sim::World) {
+        self.0.update_selection(&mut Host(self.1), selection, sim_world);
+    }
+    pub(super) fn is_select_on_map(&self) -> bool {
+        self.0.is_select_on_map()
+    }
+    pub(super) fn set_select_on_map(&self, on_map: bool, sim_world: &mut ee_sim::World) {
+        self.0.cancel_selection(&mut Host(self.1), sim_world);
+        self.0.set_mode(if on_map { ObjectMode::Map } else { ObjectMode::Specification });
+    }
+    pub(super) fn clear_unit_list(&self) {
+        self.0.clear_unit_list();
+    }
+    pub(super) fn clear_unit_ids(&self) {
+        self.0.clear_unit_ids();
     }
 }
 impl Drop for ObjectPage {

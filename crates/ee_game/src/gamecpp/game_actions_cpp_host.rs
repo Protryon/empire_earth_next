@@ -917,13 +917,7 @@ pub(crate) fn ga(
                         + crate::editor::editor_ids::EE_SCREENS_SE_EDITOR_TAB_TRIGGERS as u32,
                 );
                 if let Some(tab) = crate::editor::editor_groups_ffi::trigger_tab(grp) {
-                    tab.sub_op(
-                        crate::editor::editor_ids::EE_SCREENS_SE_TRIGGER_SCREEN_OBJECT as u32,
-                        crate::editor::editor_object::EE_SCREENS_SEOB_UPDATE_SELECTION,
-                        0,
-                        0,
-                        sim_world,
-                    );
+                    tab.update_object_selection(sim_world);
                 }
             }
             0

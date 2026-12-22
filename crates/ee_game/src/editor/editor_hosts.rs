@@ -175,30 +175,6 @@ pub(crate) fn seobx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4], 
     0
 }
 
-// ---------------------------------------------------------------------------------------- the trigger tab
-
-/// `gUIManager->RedrawAll()`.
-pub(crate) fn redraw_all() {
-    crate::frame::request_redraw();
-}
-
-/// The trigger tab's statements (`EE_SCREENS_SETSX_*`, 400..).
-pub(crate) fn setsx(op: u32, f: &[f32; 4], sim_world: &mut ee_sim::World) -> i32 {
-    match op {
-        EE_SCREENS_SETSX_SET_GAME_VIEW => {
-            calls::run_form_command(FormCommand::SetView { rectangle: *f, hidden: false }, sim_world);
-        }
-        EE_SCREENS_SETSX_GAME_VIEW_RECT => Ffi.set_game_view(f[0], f[1], f[2], f[3]),
-        EE_SCREENS_SETSX_CLEAR_529066 => crate::gamecpp::globals::set!(gB529066, false),
-        EE_SCREENS_SETSX_CLEAR_529068 => crate::gamecpp::globals::set!(gB529068, false),
-        EE_SCREENS_SETSX_MINIMAP => return sim_world.shared.minimap.installed() as i32,
-        EE_SCREENS_SETSX_MINIMAP_REFRESH => crate::gamecpp::minimap::refresh_view(sim_world),
-        EE_SCREENS_SETSX_REDRAW_ALL => redraw_all(),
-        _ => {}
-    }
-    0
-}
-
 pub(crate) fn player_count() -> i32 {
     let players = tab(EE_SCREENS_SE_EDITOR_TAB_PLAYERS);
     calls::with_players(players, |tab, _| tab.player_count()) as i32

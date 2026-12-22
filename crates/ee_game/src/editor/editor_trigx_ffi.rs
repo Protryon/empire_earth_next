@@ -314,7 +314,7 @@ fn statement(
         },
         EE_SCREENS_TRGX_R_SETS_SUB_SELECT => {
             if let Some(tab) = crate::editor::editor_groups_ffi::trigger_tab(p[0]) {
-                tab.select(i[0] as u32, i[1]);
+                tab.select(i[0] as usize, i[1] as u32);
             }
             0
         }
@@ -337,7 +337,6 @@ fn statement(
                 }
                 200..=299 => hosts::seobx(op, p, i, f, sim_world),
                 300..=399 => hosts::setrx(op, call),
-                400..=499 => hosts::setsx(op, f, sim_world),
                 EE_SCREENS_SEARX_TILE_AT => {
                     call.found(hosts::area_tile_at(crate::gamecpp::map::map_in(sim_world), sim_world))
                 }
@@ -379,17 +378,6 @@ pub(crate) fn setr(
     sim_world: &mut ee_sim::World,
 ) -> Option<i32> {
     trgx::setr(&mut live(owner, sim_world), op, p, i)
-}
-
-/// Switch between the full editor and trigger panel view.
-pub(crate) fn sets_view(
-    owner: &'static crate::sim_world::WorldCell,
-    editor: usize,
-    enter: bool,
-    camera: &ee_sim::world::camera_targets::CameraTargets,
-    sim_world: &mut ee_sim::World,
-) {
-    trgx::sets_view(&mut live(owner, sim_world), editor, enter, camera)
 }
 
 /// The area screen's host.

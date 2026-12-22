@@ -385,41 +385,6 @@ fn a_trigger_jump_selects_the_target_before_switching_pages() {
     assert_eq!(fake.of(EE_SCREENS_TRGX_R_SETS_SUB_SELECT)[0].i[..2], [screen as i32, entry as u32 as i32]);
 }
 
-#[test]
-fn the_views_leave_and_enter() {
-    let camera = ee_sim::world::camera_targets::CameraTargets::default();
-    camera.set_following(true);
-    let (_, fake) = with(&[], |x| {
-        sets_view(x, 1, false, &camera);
-        None
-    });
-    assert!(!camera.following());
-    assert_eq!(
-        fake.ops(),
-        [
-            EE_SCREENS_SETSX_SET_GAME_VIEW,
-            EE_SCREENS_SETSX_CLEAR_529066,
-            EE_SCREENS_SETSX_CLEAR_529068,
-            EE_SCREENS_SETSX_MINIMAP,
-            EE_SCREENS_SETSX_REDRAW_ALL,
-        ]
-    );
-    assert_eq!(fake.seen[0].f[3], 606.0);
-    camera.set_following(true);
-    let (_, fake) = with(&[(EE_SCREENS_SETSX_MINIMAP, 1)], |x| {
-        sets_view(x, 1, true, &camera);
-        None
-    });
-    assert!(!camera.following());
-    let ops = fake.ops();
-    assert_eq!(
-        ops[..3],
-        [EE_SCREENS_SETSX_GAME_VIEW_RECT, EE_SCREENS_SETSX_SET_GAME_VIEW, EE_SCREENS_SETSX_CLEAR_529066]
-    );
-    assert!(ops.ends_with(&[EE_SCREENS_SETSX_MINIMAP_REFRESH, EE_SCREENS_SETSX_REDRAW_ALL]));
-    assert_eq!(fake.seen[1].f, [0.0, 0.0, crate::editor::editor_form::editor_width(), 447.0]);
-}
-
 // ---- the area screen
 
 #[test]

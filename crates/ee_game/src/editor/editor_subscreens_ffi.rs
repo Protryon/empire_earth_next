@@ -4,6 +4,7 @@ use crate::editor::editor_effects::{DetailHost, ListEdit, ScenarioElementId};
 use crate::editor::editor_form::SharedEditorModel;
 use crate::editor::editor_records::RecordText;
 use crate::editor::editor_trigx_ffi::scenario_element;
+use crate::editor::editor_tsubs::PageEvent;
 use ee_sim::scenario::lists::ScenarioElementKind;
 
 use crate::editor::editor_subscreens::{ConditionScreen, EffectScreen};
@@ -125,8 +126,14 @@ impl ConditionPage {
     ) -> Self {
         Self(ConditionScreen::new(owner, index, model), graphics, owner)
     }
-    pub(super) fn call(&self, what: u32, selection: i32, sim_world: &mut ee_sim::World) {
-        self.0.call(&mut LiveDetails { condition: true, graphics: &self.1, owner: self.2 }, what, selection, sim_world);
+    fn host(&self) -> LiveDetails<'_> {
+        LiveDetails { condition: true, graphics: &self.1, owner: self.2 }
+    }
+    pub(super) fn event(&self, event: PageEvent, selection: u32, sim_world: &mut ee_sim::World) {
+        self.0.event(&mut self.host(), event, selection, sim_world);
+    }
+    pub(super) fn change_type(&self, selection: u32, sim_world: &mut ee_sim::World) {
+        self.0.change_type(&mut self.host(), selection, sim_world);
     }
 }
 pub(super) struct EffectPage(EffectScreen, Arc<GraphicEffects>, &'static crate::sim_world::WorldCell);
@@ -143,12 +150,22 @@ impl EffectPage {
             owner,
         )
     }
-    pub(super) fn call(&self, what: u32, selection: i32, sim_world: &mut ee_sim::World) {
-        self.0.call(
-            &mut LiveDetails { condition: false, graphics: &self.1, owner: self.2 },
-            what,
-            selection,
-            sim_world,
-        );
+    fn host(&self) -> LiveDetails<'_> {
+        LiveDetails { condition: false, graphics: &self.1, owner: self.2 }
+    }
+    pub(super) fn event(&self, event: PageEvent, selection: u32, sim_world: &mut ee_sim::World) {
+        self.0.event(&mut self.host(), event, selection, sim_world);
+    }
+    pub(super) fn change_type(&self, selection: u32, sim_world: &mut ee_sim::World) {
+        self.0.change_type(&mut self.host(), selection, sim_world);
+    }
+    pub(super) fn change_action(&self, selection: u32, sim_world: &mut ee_sim::World) {
+        self.0.change_action(&mut self.host(), selection, sim_world);
+    }
+    pub(super) fn show_ai_attribute(&self, sim_world: &mut ee_sim::World) {
+        self.0.show_ai_attribute(&mut self.host(), sim_world);
+    }
+    pub(super) fn choose_radio(&self, index: usize, sim_world: &mut ee_sim::World) {
+        self.0.choose_radio(&mut self.host(), index, sim_world);
     }
 }

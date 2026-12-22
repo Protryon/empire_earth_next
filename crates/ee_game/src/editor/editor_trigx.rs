@@ -94,17 +94,6 @@ pub const EE_SCREENS_SETRX_SET: u32 = 336;
 pub const EE_SCREENS_SETRX_SET_CONDITION: u32 = 340;
 pub const EE_SCREENS_SETRX_SET_EFFECT: u32 = 341;
 
-// ------------------------------------------ the statements (400..): Rust, editor_hosts.rs setsx
-/// Editor form and view operations.
-pub const EE_SCREENS_SETSX_SET_GAME_VIEW: u32 = 429;
-pub const EE_SCREENS_SETSX_GAME_VIEW_RECT: u32 = 430;
-/// Reset camera tracking, refresh the minimap and request a frame.
-pub const EE_SCREENS_SETSX_CLEAR_529066: u32 = 434;
-pub const EE_SCREENS_SETSX_CLEAR_529068: u32 = 436;
-pub const EE_SCREENS_SETSX_MINIMAP: u32 = 437;
-pub const EE_SCREENS_SETSX_MINIMAP_REFRESH: u32 = 438;
-pub const EE_SCREENS_SETSX_REDRAW_ALL: u32 = 439;
-
 // ---------------------------------------------------------------- the statements: ee_screenscpp_searx (500..)
 /// The scenario's area i0 (found); an area p0's `GetName()`, `GetText()`, its rectangle's left, top, right, bottom
 /// (`EE_SCREENS_SEARX_RECT + n`, into f0), anchor x, y, flags
@@ -584,33 +573,6 @@ pub fn trigger_jump(x: &mut Trgx, kind: u32, selection: u32) {
     let (screen, entry) = (screen as i32, entry as u32 as i32);
     st(x, EE_SCREENS_TRGX_R_SETS_SUB_SELECT, [tab, 0, 0], [screen as i32, entry, 0, 0]);
     st(x, EE_SCREENS_TRGX_R_SETS_CALL, [tab, 0, 0], [SETS_SHOW_TAB, TAB_TRIGGER + screen as i32, 0, 0]);
-}
-
-// ---------------------------------------------------------------------------------------- the trigger tab's host
-
-/// `SetsView`: Leave's and Enter's views (the game view, the camera flags, the mini map, the
-/// redraw).
-pub(crate) fn sets_view(
-    x: &mut Trgx,
-    editor: usize,
-    enter: bool,
-    camera: &ee_sim::world::camera_targets::CameraTargets,
-) {
-    let width = crate::editor::editor_form::editor_width();
-    if !enter {
-        stf(x, EE_SCREENS_SETSX_SET_GAME_VIEW, [editor, 0, 0], [0; 4], [0.0, 0.0, width, 606.0]);
-    } else {
-        let view = [0.0, 0.0, width, 447.0];
-        stf(x, EE_SCREENS_SETSX_GAME_VIEW_RECT, [0; 3], [0; 4], view);
-        stf(x, EE_SCREENS_SETSX_SET_GAME_VIEW, [editor, 0, 0], [0; 4], view);
-    }
-    st(x, EE_SCREENS_SETSX_CLEAR_529066, [0; 3], [0; 4]);
-    camera.set_following(false);
-    st(x, EE_SCREENS_SETSX_CLEAR_529068, [0; 3], [0; 4]);
-    if st(x, EE_SCREENS_SETSX_MINIMAP, [0; 3], [0; 4]) != 0 {
-        st(x, EE_SCREENS_SETSX_MINIMAP_REFRESH, [0; 3], [0; 4]);
-    }
-    st(x, EE_SCREENS_SETSX_REDRAW_ALL, [0; 3], [0; 4]);
 }
 
 // ------------------------------------------------------------------------------------------ the area screen's host

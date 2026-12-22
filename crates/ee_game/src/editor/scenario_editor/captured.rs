@@ -193,14 +193,14 @@ impl<L: NumberedLog> SeHost for Captured<L> {
         // the page's controls laid out again (the iced page draws them from the mode)
         self.log.call(EE_SCREENS_SE_OP_OBJECT_REFRESH, 0, 0);
     }
-    fn object_on_map(&mut self, _: &mut ee_sim::World) -> bool {
+    fn object_on_map(&mut self) -> bool {
         self.log.call(EE_SCREENS_SE_OP_OBJECT_IS_MAP, 0, 0) != 0
     }
-    fn clear_object_unit_list(&mut self, _: &mut ee_sim::World) {
+    fn clear_object_unit_list(&mut self) {
         self.log.call(EE_SCREENS_SE_OP_OBJECT_CLEAR_UNIT_LIST, 0, 0);
         self.unit_list_cleared = true;
     }
-    fn clear_object_unit_ids(&mut self, _: &mut ee_sim::World) {
+    fn clear_object_unit_ids(&mut self) {
         self.log.call(EE_SCREENS_SE_OP_OBJECT_CLEAR_IDS, 0, 0);
     }
     fn update_object_selection(&mut self, _: &mut ee_sim::World) {

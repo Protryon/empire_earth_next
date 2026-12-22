@@ -51,9 +51,9 @@ pub(crate) trait SeHost {
 
     /// The object page's units picked on the map or by their family and class.
     fn set_object_on_map(&mut self, on_map: bool, sim_world: &mut ee_sim::World);
-    fn object_on_map(&mut self, sim_world: &mut ee_sim::World) -> bool;
-    fn clear_object_unit_list(&mut self, sim_world: &mut ee_sim::World);
-    fn clear_object_unit_ids(&mut self, sim_world: &mut ee_sim::World);
+    fn object_on_map(&mut self) -> bool;
+    fn clear_object_unit_list(&mut self);
+    fn clear_object_unit_ids(&mut self);
     fn update_object_selection(&mut self, sim_world: &mut ee_sim::World);
     /// The editor form's `ClearSelection`.
     fn clear_selection(&mut self, sim_world: &mut ee_sim::World);
@@ -207,11 +207,11 @@ pub(crate) fn lookup_text(lines: u32, mut read: impl FnMut(LookupText) -> Vec<u8
 /// (the manager's form's and the event's form's, the same form) and the object's unit list.
 pub(crate) fn set_object_mode(h: &mut dyn SeHost, on_map: bool, sim_world: &mut ee_sim::World) {
     h.set_object_on_map(on_map, sim_world);
-    if !h.object_on_map(sim_world) {
+    if !h.object_on_map() {
         h.clear_selection(sim_world);
-        h.clear_object_unit_list(sim_world);
+        h.clear_object_unit_list();
         h.clear_selection(sim_world);
-        h.clear_object_unit_ids(sim_world);
+        h.clear_object_unit_ids();
     }
     h.update_object_selection(sim_world);
 }

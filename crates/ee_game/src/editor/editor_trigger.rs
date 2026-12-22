@@ -162,14 +162,6 @@ impl StatementAction {
             _ => None,
         }
     }
-
-    pub fn command(self) -> (u32, u32) {
-        match self {
-            Self::Operator(id) => (EE_SCREENS_SETR_CHANGE_OPERATOR, id),
-            Self::Remove(id) => (EE_SCREENS_SETR_REMOVE_ENTRY, id),
-            Self::Step(direction) => (EE_SCREENS_SETR_STEP, direction),
-        }
-    }
 }
 
 /// Trigger-level choices, shared with iced and the scripted editor. The duration remains
@@ -482,19 +474,6 @@ pub fn ee_screens_trigger_jump(kind: u32, selection: u32, first_object: u32, cou
     trigger_jump(kind as u64, selection as u64, first_object as u64, count as u64)
         .map_or(-1, |(screen, entry)| ((screen as i64) << 32) | (entry as u32 as i64))
 }
-
-/// A list operation (`a`: `EE_SCREENS_SEOB_SM_*`), `Activate`, `Store`, `Load`, `Hide`, `Show`,
-/// `ChangeOperator(a: the combo box's id)`, `RemoveEntry(a: the button's id)`, a rows' step (`a`: 0 conditions back,
-/// 1 on, 2 effects back, 3 on).
-pub const EE_SCREENS_SETR_LIST_OP: u32 = 1;
-pub const EE_SCREENS_SETR_ACTIVATE: u32 = 2;
-pub const EE_SCREENS_SETR_STORE: u32 = 3;
-pub const EE_SCREENS_SETR_LOAD: u32 = 4;
-pub const EE_SCREENS_SETR_HIDE: u32 = 5;
-pub const EE_SCREENS_SETR_SHOW: u32 = 6;
-pub const EE_SCREENS_SETR_CHANGE_OPERATOR: u32 = 7;
-pub const EE_SCREENS_SETR_REMOVE_ENTRY: u32 = 8;
-pub const EE_SCREENS_SETR_STEP: u32 = 9;
 
 #[cfg(test)]
 mod tests {

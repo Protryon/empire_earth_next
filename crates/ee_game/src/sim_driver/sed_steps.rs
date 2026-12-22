@@ -1280,9 +1280,8 @@ fn with_command(
             }
             // The retired area combo now selects the model mode directly, just as the iced dropdown does.
             if c == "combo" && strtoul_0(w1) == 0x898 {
-                let mode = l(2) as u32;
-                if mode < crate::editor::editor_area::AreaMode::ALL.len() as u32 {
-                    x::trigger_edit(4, crate::editor::editor_area::EE_SCREENS_SEAR_SET_MODE, mode, sim_world);
+                if let Some(&mode) = crate::editor::editor_area::AreaMode::ALL.get(l(2) as u32 as usize) {
+                    x::set_area_mode(mode, sim_world);
                 }
                 return;
             }
@@ -1930,8 +1929,7 @@ fn with_command(
                 _ => strtoul_0(w1),
             };
             if let Some(action) = crate::editor::editor_trigger::StatementAction::from_control(id) {
-                let (what, arg) = action.command();
-                x::trigger_edit(0, what, arg, sim_world);
+                x::statement_action(action, sim_world);
                 return;
             }
             if strtoul_0(w1) == 0x89a {

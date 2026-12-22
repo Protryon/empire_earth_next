@@ -7,8 +7,9 @@ use crate::commands::game_actions::ActionKind;
 use crate::commands::game_actions_ffi::{set_camera_unit, set_location};
 use crate::editor::editor_calls as calls;
 use crate::editor::editor_form::FormCommand;
-use crate::editor::editor_object::{self as object, ObjectMode};
+use crate::editor::editor_object::ObjectMode;
 use crate::editor::editor_tscreen::TriggerCommand;
+use crate::editor::editor_tscreen_ffi::TriggerPages;
 use crate::editor::editor_unit_ffi::{send_unit_event, UnitEvent};
 use crate::editor::editor_whole::SewKind;
 use crate::editor::scenario_editor::{EditorAction, SeHost};
@@ -18,10 +19,6 @@ use crate::ui_host::game_cpp::{Cpp as _, Ffi};
 const TAB_UNITS: u32 = 3;
 const TAB_TRIGGERS: u32 = 4;
 const TAB_PLAYERS: u32 = 5;
-/// The trigger tab's pages.
-const PAGE_EFFECT: u32 = 2;
-const PAGE_OBJECT: u32 = 3;
-
 const IDS_SAVE_SCENARIO_BEFORE_EXITING: i64 = 10014;
 
 /// The live editor form.
@@ -31,8 +28,8 @@ impl Editor {
     fn tab(&self, tab: u32) -> usize {
         calls::segr_tab(calls::tab_group(self.0, tab))
     }
-    fn object_page(&self, what: u32, arg: u32, sim_world: &mut ee_sim::World) -> u32 {
-        calls::sets_sub_op(self.tab(TAB_TRIGGERS), PAGE_OBJECT, what, arg, 0, sim_world)
+    fn pages<R: Default>(&self, call: impl FnOnce(&TriggerPages) -> R) -> R {
+        calls::with_trigger_pages(self.tab(TAB_TRIGGERS), call).unwrap_or_default()
     }
 }
 
@@ -58,19 +55,19 @@ impl SeHost for Editor {
     }
 
     fn set_object_on_map(&mut self, on_map: bool, sim_world: &mut ee_sim::World) {
-        self.object_page(object::EE_SCREENS_SEOB_SET_SELECT_ON_MAP, on_map as u32, sim_world);
+        self.pages(|pages| pages.set_object_on_map(on_map, sim_world));
     }
-    fn object_on_map(&mut self, sim_world: &mut ee_sim::World) -> bool {
-        self.object_page(object::EE_SCREENS_SEOB_IS_SELECT_ON_MAP, 0, sim_world) != 0
+    fn object_on_map(&mut self) -> bool {
+        self.pages(TriggerPages::object_on_map)
     }
-    fn clear_object_unit_list(&mut self, sim_world: &mut ee_sim::World) {
-        self.object_page(object::EE_SCREENS_SEOB_CLEAR_UNIT_LIST, 0, sim_world);
+    fn clear_object_unit_list(&mut self) {
+        self.pages(TriggerPages::clear_object_unit_list);
     }
-    fn clear_object_unit_ids(&mut self, sim_world: &mut ee_sim::World) {
-        self.object_page(object::EE_SCREENS_SEOB_CLEAR_UNIT_IDS, 0, sim_world);
+    fn clear_object_unit_ids(&mut self) {
+        self.pages(TriggerPages::clear_object_unit_ids);
     }
     fn update_object_selection(&mut self, sim_world: &mut ee_sim::World) {
-        self.object_page(object::EE_SCREENS_SEOB_UPDATE_SELECTION, 0, sim_world);
+        self.pages(|pages| pages.update_object_selection(sim_world));
     }
     fn clear_selection(&mut self, sim_world: &mut ee_sim::World) {
         calls::run_form_command(FormCommand::ClearSelection, sim_world);
@@ -90,8 +87,7 @@ impl SeHost for Editor {
         center_camera(|fields, sim_world| set_location(fields, x as i32, y as i32, sim_world), sim_world);
     }
     fn change_effect_action(&mut self, sim_world: &mut ee_sim::World) {
-        let change = crate::editor::editor_subscreens::EE_SCREENS_SESC_CHANGE_ACTION;
-        calls::sets_sub_op(self.tab(TAB_TRIGGERS), PAGE_EFFECT, change, 0, 0, sim_world);
+        self.pages(|pages| pages.change_effect_action(sim_world));
     }
 
     fn reselect_unit_type(&mut self, sim_world: &mut ee_sim::World) {
@@ -172,7 +168,7 @@ pub(crate) fn select_object_unit(form: usize, line: u32, sim_world: &mut ee_sim:
 /// Mode changes can come from an entry load, the editor or a replay.
 pub(crate) fn select_object_mode(form: usize, mode: ObjectMode, sim_world: &mut ee_sim::World) {
     let on_map = mode == ObjectMode::Map;
-    if Editor(form).object_on_map(sim_world) == on_map {
+    if Editor(form).object_on_map() == on_map {
         return;
     }
     crate::editor::scenario_editor::set_object_mode(&mut Editor(form), on_map, sim_world);

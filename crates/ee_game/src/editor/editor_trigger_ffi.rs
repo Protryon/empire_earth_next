@@ -3,8 +3,8 @@
 use crate::editor::editor_form::SharedEditorModel;
 
 use crate::editor::editor_players::SeplHost;
-use crate::editor::editor_trigger::Trigger;
-use crate::editor::editor_trigger::*;
+use crate::editor::editor_trigger::{StatementAction, Trigger};
+use crate::editor::editor_tsubs::PageEvent;
 
 struct Host(&'static crate::sim_world::WorldCell);
 
@@ -28,28 +28,47 @@ impl TriggerPage {
     pub(crate) fn new(owner: &'static crate::sim_world::WorldCell, index: &mut u32, model: SharedEditorModel) -> Self {
         Self(Trigger::new(index, model), owner)
     }
-    pub(super) fn call(&self, what: u32, selection: u32, a: u32, sim_world: &mut ee_sim::World) {
+    pub(super) fn event(&self, event: PageEvent, selection: u32, sim_world: &mut ee_sim::World) {
+        use ee_sim::scenario::lists::NameList;
         let t = &self.0;
         let h = &mut Host(self.1);
-        match what {
-            EE_SCREENS_SETR_LIST_OP => t.list_op(h, a as i32, selection, sim_world),
-            EE_SCREENS_SETR_ACTIVATE => {
-                use ee_sim::scenario::lists::NameList;
-                t.activate(
-                    h,
-                    display_names(self.1, NameList::Conditions, sim_world),
-                    display_names(self.1, NameList::Effects, sim_world),
-                    sim_world,
-                );
-            }
-            EE_SCREENS_SETR_STORE => t.store(h, selection, sim_world),
-            EE_SCREENS_SETR_LOAD => t.load(h, selection, sim_world),
-            EE_SCREENS_SETR_HIDE => t.show_options(false),
-            EE_SCREENS_SETR_SHOW => t.show_options(true),
-            EE_SCREENS_SETR_CHANGE_OPERATOR => t.change_operator(h, selection, a, sim_world),
-            EE_SCREENS_SETR_REMOVE_ENTRY => t.remove_entry(h, selection, a, sim_world),
-            EE_SCREENS_SETR_STEP => t.step(h, selection, a, sim_world),
+        if let Some(op) = list_number(event) {
+            return t.list_op(h, op, selection, sim_world);
+        }
+        match event {
+            PageEvent::Activate => t.activate(
+                h,
+                display_names(self.1, NameList::Conditions, sim_world),
+                display_names(self.1, NameList::Effects, sim_world),
+                sim_world,
+            ),
+            PageEvent::Store => t.store(h, selection, sim_world),
+            PageEvent::Load => t.load(h, selection, sim_world),
+            PageEvent::Hide => t.show_options(false),
+            PageEvent::Show => t.show_options(true),
             _ => {}
         }
     }
+    pub(super) fn statement_action(&self, action: StatementAction, selection: u32, sim_world: &mut ee_sim::World) {
+        let h = &mut Host(self.1);
+        match action {
+            StatementAction::Operator(control) => self.0.change_operator(h, selection, control, sim_world),
+            StatementAction::Remove(control) => self.0.remove_entry(h, selection, control, sim_world),
+            StatementAction::Step(direction) => self.0.step(h, selection, direction, sim_world),
+        }
+    }
+}
+
+/// The trigger and object pages' hosts still number the list changes.
+pub(super) fn list_number(event: PageEvent) -> Option<i32> {
+    use crate::editor::editor_object::*;
+    Some(match event {
+        PageEvent::Sort => EE_SCREENS_SEOB_SM_SORT,
+        PageEvent::MoveDown => EE_SCREENS_SEOB_SM_DOWN,
+        PageEvent::MoveUp => EE_SCREENS_SEOB_SM_UP,
+        PageEvent::Delete => EE_SCREENS_SEOB_SM_DELETE,
+        PageEvent::Duplicate => EE_SCREENS_SEOB_SM_DUPLICATE,
+        PageEvent::New => EE_SCREENS_SEOB_SM_NEW,
+        _ => return None,
+    })
 }

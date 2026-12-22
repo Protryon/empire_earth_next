@@ -2,8 +2,9 @@
 
 use crate::editor::editor_form::SharedEditorModel;
 
-use crate::editor::editor_area::AreaScreen;
+use crate::editor::editor_area::{AreaMode, AreaScreen};
 use crate::editor::editor_players::SeplHost;
+use crate::editor::editor_tsubs::PageEvent;
 
 struct Host(&'static crate::sim_world::WorldCell);
 
@@ -29,10 +30,10 @@ impl AreaPage {
         *index += 3;
         Self(AreaScreen::new(model), owner)
     }
-    pub(super) fn call(&self, what: u32, sel: i32, a: i32, sim_world: &mut ee_sim::World) {
-        self.0.call(&mut Host(self.1), what, sel, a, sim_world);
+    pub(super) fn event(&self, event: PageEvent, selection: u32, sim_world: &mut ee_sim::World) {
+        self.0.event(&mut Host(self.1), event, selection, sim_world);
     }
-    pub(super) fn mouse_move(&self, x: f32, y: f32, sim_world: &mut ee_sim::World) {
-        self.0.mouse_move(&mut Host(self.1), x, y, sim_world);
+    pub(super) fn set_mode(&self, mode: AreaMode, sim_world: &mut ee_sim::World) {
+        self.0.set_area_mode(&mut Host(self.1), mode, sim_world);
     }
 }

@@ -8,6 +8,7 @@ use crate::editor::editor_object::{
     EE_SCREENS_SEOB_SM_SORT, EE_SCREENS_SEOB_SM_UP,
 };
 use crate::editor::editor_players::SeplHost;
+use crate::editor::editor_tsubs::PageEvent;
 
 // ---- the screen's host (`ee_screenscpp_sear`)
 
@@ -37,23 +38,6 @@ pub const EE_SCREENS_SEAR_OP_LBUTTON: u32 = 615;
 /// Confine the mouse and edge scrolling to the view during a drag, then restore the window bounds.
 pub const EE_SCREENS_SEAR_OP_PAINT_BEGIN: u32 = 616;
 pub const EE_SCREENS_SEAR_OP_PAINT_END: u32 = 618;
-
-/// The screen's slots (`ee_screens_sear_call`, with the selection): `Sort`, `Update`, `MoveDown`, `Delete`,
-/// `Deactivate`, `Duplicate`, `Activate`, `Store`, `Hide`, `Load`, `MoveUp`, `New`, `Show`; `SetAreaMode(a)`.
-pub const EE_SCREENS_SEAR_SORT: u32 = 1;
-pub const EE_SCREENS_SEAR_UPDATE: u32 = 2;
-pub const EE_SCREENS_SEAR_MOVE_DOWN: u32 = 3;
-pub const EE_SCREENS_SEAR_DELETE: u32 = 4;
-pub const EE_SCREENS_SEAR_DEACTIVATE: u32 = 5;
-pub const EE_SCREENS_SEAR_DUPLICATE: u32 = 6;
-pub const EE_SCREENS_SEAR_ACTIVATE: u32 = 7;
-pub const EE_SCREENS_SEAR_STORE: u32 = 8;
-pub const EE_SCREENS_SEAR_HIDE: u32 = 9;
-pub const EE_SCREENS_SEAR_LOAD: u32 = 10;
-pub const EE_SCREENS_SEAR_MOVE_UP: u32 = 11;
-pub const EE_SCREENS_SEAR_NEW: u32 = 12;
-pub const EE_SCREENS_SEAR_SHOW: u32 = 13;
-pub const EE_SCREENS_SEAR_SET_MODE: u32 = 14;
 
 /// Persisted scenario selection modes. Both tile modes use an anchor.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -180,43 +164,41 @@ impl AreaScreen {
         }
     }
 
-    /// The slot `what` (`EE_SCREENS_SEAR_*`) with the sub-screen's selection `sel` and argument `a`.
-    pub fn call<H: SeplHost + ?Sized>(&self, h: &mut H, what: u32, sel: i32, a: i32, sim_world: &mut ee_sim::World) {
-        let area = sel.wrapping_add(2);
+    /// What the trigger tab asks of the page with its selection `sel`.
+    pub fn event<H: SeplHost + ?Sized>(&self, h: &mut H, event: PageEvent, sel: u32, sim_world: &mut ee_sim::World) {
+        // the list starts with two built-in areas
+        let area = sel.wrapping_add(2) as i32;
         let list = |h: &mut H, o: i32, k: i32, sim_world: &mut ee_sim::World| {
             call(h, EE_SCREENS_SEAR_OP_LIST, [o, k, 0, 0], [0.0; 4], sim_world);
         };
-        if matches!(
-            what,
-            EE_SCREENS_SEAR_DEACTIVATE | EE_SCREENS_SEAR_LOAD | EE_SCREENS_SEAR_DELETE | EE_SCREENS_SEAR_NEW
-        ) {
+        if matches!(event, PageEvent::Deactivate | PageEvent::Load | PageEvent::Delete | PageEvent::New) {
             self.end_paint(h, false, sim_world);
         }
-        match what {
-            EE_SCREENS_SEAR_SORT => list(h, EE_SCREENS_SEOB_SM_SORT, 0, sim_world),
-            EE_SCREENS_SEAR_UPDATE => self.update(h, sim_world),
-            EE_SCREENS_SEAR_MOVE_DOWN => list(h, EE_SCREENS_SEOB_SM_DOWN, area, sim_world),
-            EE_SCREENS_SEAR_MOVE_UP => list(h, EE_SCREENS_SEOB_SM_UP, area, sim_world),
-            EE_SCREENS_SEAR_DELETE => {
+        match event {
+            PageEvent::Sort => list(h, EE_SCREENS_SEOB_SM_SORT, 0, sim_world),
+            PageEvent::MoveDown => list(h, EE_SCREENS_SEOB_SM_DOWN, area, sim_world),
+            PageEvent::MoveUp => list(h, EE_SCREENS_SEOB_SM_UP, area, sim_world),
+            PageEvent::Delete => {
                 list(h, EE_SCREENS_SEOB_SM_DELETE, area, sim_world);
                 self.model.lock().brush.shown = false;
             }
-            EE_SCREENS_SEAR_DEACTIVATE => self.model.lock().brush.shown = false,
-            EE_SCREENS_SEAR_DUPLICATE => list(h, EE_SCREENS_SEOB_SM_DUPLICATE, area, sim_world),
-            EE_SCREENS_SEAR_NEW => list(h, EE_SCREENS_SEOB_SM_NEW, 0, sim_world),
-            EE_SCREENS_SEAR_ACTIVATE => {
+            PageEvent::Duplicate => list(h, EE_SCREENS_SEOB_SM_DUPLICATE, area, sim_world),
+            PageEvent::New => list(h, EE_SCREENS_SEOB_SM_NEW, 0, sim_world),
+            PageEvent::Deactivate => self.model.lock().brush.shown = false,
+            PageEvent::Activate => {
                 op(h, EE_SCREENS_SEAR_OP_ACTIVATE, 0, sim_world);
             }
-            EE_SCREENS_SEAR_STORE => self.store(h, area, sim_world),
-            EE_SCREENS_SEAR_HIDE => self.model.lock().trigger_area.no_selection_visible = false,
-            EE_SCREENS_SEAR_LOAD => self.load(h, area, sim_world),
-            EE_SCREENS_SEAR_SHOW => {
+            PageEvent::Store => self.store(h, area, sim_world),
+            PageEvent::Load => self.load(h, area, sim_world),
+            PageEvent::Hide => self.model.lock().trigger_area.no_selection_visible = false,
+            PageEvent::Show => {
                 let mut model = self.model.lock();
                 let area = &mut model.trigger_area;
                 area.no_selection_visible = !area.has_rectangle && !area.has_point;
             }
-            EE_SCREENS_SEAR_SET_MODE => self.set_area_mode(h, AreaMode::from_index(a), sim_world),
-            _ => {}
+            PageEvent::Update => self.update(h, sim_world),
+            PageEvent::MouseMove([x, y]) => self.mouse_move(h, x, y, sim_world),
+            PageEvent::UpdateKeys | PageEvent::Refresh => {}
         }
     }
 
@@ -455,7 +437,7 @@ mod tests {
     fn load_of_an_anchor_shows_the_button_and_highlights_the_point() {
         let sim_world = &mut ee_sim::World::new();
         let (mut h, s) = screen();
-        s.call(&mut h, EE_SCREENS_SEAR_LOAD, 1, 0, sim_world);
+        s.event(&mut h, PageEvent::Load, 1, sim_world);
         // the area's index is the selection + 2
         assert_eq!(h.ops[0].2[0], 3);
         assert_eq!(s.state().flags(), 1 | 4);
@@ -464,7 +446,7 @@ mod tests {
         assert!(s.state().no_selection_visible);
         // rectangle mode with no rectangle: no centre; point mode: the anchor
         assert_eq!(s.state().center(), None);
-        s.call(&mut h, EE_SCREENS_SEAR_SET_MODE, 1, 1, sim_world);
+        s.set_area_mode(&mut h, AreaMode::ContinentTile, sim_world);
         assert_eq!(s.state().center(), Some([5.0, 6.0]));
     }
 
@@ -474,11 +456,11 @@ mod tests {
         let (mut h, s) = screen();
         s.set_area_mode(&mut h, AreaMode::TownTile, sim_world);
         h.ops.clear();
-        s.call(&mut h, EE_SCREENS_SEAR_STORE, 0, 0, sim_world);
+        s.event(&mut h, PageEvent::Store, 0, sim_world);
         assert_eq!(h.ops, vec![(EE_SCREENS_SEAR_OP_STORE, 0, [2, 2, 0, 0], [0.0; 4])]);
         s.set_area_mode(&mut h, AreaMode::Rectangle, sim_world);
         h.select_mode = 2;
-        s.call(&mut h, EE_SCREENS_SEAR_LOAD, 0, 0, sim_world);
+        s.event(&mut h, PageEvent::Load, 0, sim_world);
         assert_eq!(s.state().center(), Some([5.0, 6.0]));
     }
 
@@ -513,7 +495,7 @@ mod tests {
         assert_eq!(s.state().center(), Some([38.5, 49.5]));
         // store: the rectangle set on the selected area, no anchor
         h.ops.clear();
-        s.call(&mut h, EE_SCREENS_SEAR_STORE, 0, 0, sim_world);
+        s.event(&mut h, PageEvent::Store, 0, sim_world);
         let ops: Vec<u32> = h.ops.iter().map(|o| o.0).collect();
         assert_eq!(ops, vec![EE_SCREENS_SEAR_OP_STORE, EE_SCREENS_SEAR_OP_SET_RECT]);
     }
@@ -521,22 +503,20 @@ mod tests {
     #[test]
     fn changing_page_or_mode_ends_a_drag_once_without_storing_the_preview() {
         let sim_world = &mut ee_sim::World::new();
-        for change in [
-            EE_SCREENS_SEAR_DEACTIVATE,
-            EE_SCREENS_SEAR_SET_MODE,
-            EE_SCREENS_SEAR_LOAD,
-            EE_SCREENS_SEAR_DELETE,
-            EE_SCREENS_SEAR_NEW,
-        ] {
+        let events = [PageEvent::Deactivate, PageEvent::Load, PageEvent::Delete, PageEvent::New];
+        for change in events.map(Some).into_iter().chain([None]) {
             let (mut h, s) = screen();
             h.picked = true;
             h.button = 2;
             s.mouse_move(&mut h, 100., 100., sim_world);
             assert!(s.state().drag.is_some());
-            s.call(&mut h, change, 0, 1, sim_world);
+            match change {
+                Some(event) => s.event(&mut h, event, 0, sim_world),
+                None => s.set_area_mode(&mut h, AreaMode::ContinentTile, sim_world),
+            }
             assert!(s.state().drag.is_none());
             assert!(!s.state().has_rectangle);
-            s.call(&mut h, EE_SCREENS_SEAR_DEACTIVATE, 0, 0, sim_world);
+            s.event(&mut h, PageEvent::Deactivate, 0, sim_world);
             assert_eq!(h.ops.iter().filter(|o| o.0 == EE_SCREENS_SEAR_OP_PAINT_END).count(), 1);
         }
     }
