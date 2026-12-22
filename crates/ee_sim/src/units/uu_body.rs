@@ -4,40 +4,41 @@
 
 use crate::ids::{GoalId, UnitClassHandle};
 use crate::units::upgrade_media::Request as MediaRequest;
-use crate::units::uu_note::Note;
+use crate::units::uu_note::{Note, OpenNote};
 use crate::world::outputs::Acquired;
 use crate::world::unit_class_fields::{GraphicEffectHandle, GraphicObjectHandle};
 
 // ---- the original's constants
-const UNIT_TYPE_SETTLEMENT: i64 = 0x2b;
-const UNIT_TYPE_TOWN_CENTER: i64 = 0x23;
-const UNIT_TYPE_ARCH03_SIMPLE_BOWMAN_FLAMING: i64 = 0x2d6;
-const UNIT_TYPE_ARCH05_COMPOSITE_BOW_FLAMING: i64 = 0x2d9;
-const UNIT_TYPE_ARCH06_LONG_BOW_FLAMING: i64 = 0x2dd;
-const UNIT_TYPE_ARCH03_SIMPLE_BOWMAN: i64 = 0xa;
-const UNIT_TYPE_ARCH05_COMPOSITE_BOW: i64 = 0xf;
-const UNIT_TYPE_ARCH06_LONG_BOW: i64 = 0x11;
-const UNIT_TYPE_INF04_SHORT_SWORD_CRUSADER: i64 = 0x2e6;
-const UNIT_TYPE_INF06_LONG_SWORD_CRUSADER: i64 = 0x2e7;
-const UNIT_TYPE_CAV04_BRONZE_SPEAR_CAVALRY_CRUSADER: i64 = 0x2e8;
-const UNIT_TYPE_CAV06_KNIGHT_CRUSADER: i64 = 0x2e9;
-const UNIT_TYPE_INF04_SHORT_SWORD: i64 = 0x16;
-const UNIT_TYPE_INF06_LONG_SWORD: i64 = 0x17;
-const UNIT_TYPE_CAV04_BRONZE_SPEAR_CAVALRY: i64 = 0x89;
-const UNIT_TYPE_CAV06_KNIGHT: i64 = 0x8b;
-const UNIT_TYPE_EMISSARY: i64 = 0x2d4;
-const UNIT_TYPE_PRIEST: i64 = 1;
-const UNIT_TYPE_PATH_POINT: i64 = 0xdf;
-const UNIT_TYPE_WALL_SPACE: i64 = 0x2fe;
-const UNIT_TYPE_GATE_PALISADES: i64 = 0x311;
-const UNIT_TYPE_ROBOTIC_FARM: i64 = 0x33a;
-const UNIT_TYPE_SPACE_FALLOW_FARM: i64 = 0x33b;
-const UNIT_TYPE_AIRPORT: i64 = 0x42;
-const UNIT_TYPE_FOUNDATION6X6: i64 = 0x168;
-const UNIT_TYPE_FOUNDATION_AIRPORT: i64 = 0x2cd;
-const UNIT_TYPE_FARM: i64 = 0x2a;
-const UNIT_TYPE_GRANARY: i64 = 0x34;
-const UNIT_TYPE_GRANARY_IMPROVED: i64 = 0x2ba;
+const UNIT_TYPE_SETTLEMENT: i64 = ee_data::known::unit::B_SETTLEMENT as i64;
+const UNIT_TYPE_TOWN_CENTER: i64 = ee_data::known::unit::B_TOWN_CENTER as i64;
+const UNIT_TYPE_ARCH03_SIMPLE_BOWMAN_FLAMING: i64 = ee_data::known::unit::ARCH03_SIMPLE_BOWMAN_FLAMING as i64;
+const UNIT_TYPE_ARCH05_COMPOSITE_BOW_FLAMING: i64 = ee_data::known::unit::ARCH05_COMPOSITE_BOW_FLAMING as i64;
+const UNIT_TYPE_ARCH06_LONG_BOW_FLAMING: i64 = ee_data::known::unit::ARCH06_LONG_BOW_FLAMING as i64;
+const UNIT_TYPE_ARCH03_SIMPLE_BOWMAN: i64 = ee_data::known::unit::ARCH03_SIMPLE_BOWMAN as i64;
+const UNIT_TYPE_ARCH05_COMPOSITE_BOW: i64 = ee_data::known::unit::ARCH05_COMPOSITE_BOW as i64;
+const UNIT_TYPE_ARCH06_LONG_BOW: i64 = ee_data::known::unit::ARCH06_LONG_BOW as i64;
+const UNIT_TYPE_INF04_SHORT_SWORD_CRUSADER: i64 = ee_data::known::unit::INF04_SHORT_SWORD_CRUSADER as i64;
+const UNIT_TYPE_INF06_LONG_SWORD_CRUSADER: i64 = ee_data::known::unit::INF06_LONGSWORD_CRUSADER as i64;
+const UNIT_TYPE_CAV04_BRONZE_SPEAR_CAVALRY_CRUSADER: i64 =
+    ee_data::known::unit::CAV04_BRONZE_SPEAR_CAVALRY_CRUSADER as i64;
+const UNIT_TYPE_CAV06_KNIGHT_CRUSADER: i64 = ee_data::known::unit::CAV06_KNIGHT_CRUSADER as i64;
+const UNIT_TYPE_INF04_SHORT_SWORD: i64 = ee_data::known::unit::INF04_SHORT_SWORD as i64;
+const UNIT_TYPE_INF06_LONG_SWORD: i64 = ee_data::known::unit::INF06_LONGSWORD as i64;
+const UNIT_TYPE_CAV04_BRONZE_SPEAR_CAVALRY: i64 = ee_data::known::unit::CAV04_BRONZE_SPEAR_CAVALRY as i64;
+const UNIT_TYPE_CAV06_KNIGHT: i64 = ee_data::known::unit::CAV06_KNIGHT as i64;
+const UNIT_TYPE_EMISSARY: i64 = ee_data::known::unit::EMISSARY as i64;
+const UNIT_TYPE_PRIEST: i64 = ee_data::known::unit::PRIEST as i64;
+const UNIT_TYPE_PATH_POINT: i64 = ee_data::known::unit::PATHPOINT as i64;
+const UNIT_TYPE_WALL_SPACE: i64 = ee_data::known::unit::B_WALL_SPACE as i64;
+const UNIT_TYPE_GATE_PALISADES: i64 = ee_data::known::unit::B_GATE_PALISADES as i64;
+const UNIT_TYPE_ROBOTIC_FARM: i64 = ee_data::known::unit::B_ROBOTIC_FARM as i64;
+const UNIT_TYPE_SPACE_FALLOW_FARM: i64 = ee_data::known::unit::SPACE_FALLOW_FARM as i64;
+const UNIT_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
+const UNIT_TYPE_FOUNDATION6X6: i64 = ee_data::known::unit::FOUNDATION_6X6 as i64;
+const UNIT_TYPE_FOUNDATION_AIRPORT: i64 = ee_data::known::unit::FOUNDATION_AIRPORT as i64;
+const UNIT_TYPE_FARM: i64 = ee_data::known::unit::B_FARM as i64;
+const UNIT_TYPE_GRANARY: i64 = ee_data::known::unit::B_GRANARY as i64;
+const UNIT_TYPE_GRANARY_IMPROVED: i64 = ee_data::known::unit::B_GRANARY_IMPROVED as i64;
 const CIV_POWER_FLAMING_ARROWS: i64 = 0x26;
 const CIV_POWER_CRUSADERS: i64 = 0x29;
 const CIV_POWER_EMISSARIES: i64 = 0x2b;
@@ -57,15 +58,15 @@ const ACTION_MOVE_TO_RESOURCE: i64 = 8008;
 const ACTION_MOVE_TO_REPAIR_SITE: i64 = 8017;
 
 const MOVEMENT_AIR: i64 = 1;
-const TECH_WALL_SPACE: i64 = 15013;
-const TECH_GATE_SPACE: i64 = 15014;
+const TECH_WALL_SPACE: i64 = ee_data::known::tech::B_WALL_SPACE as i64;
+const TECH_GATE_SPACE: i64 = ee_data::known::tech::B_GATE_SPACE as i64;
 /// `kTechNone` (PlayEffect's none)
 /// the anti-air ammunition (`mAmmoType` 0x3c): its searches walk the unit list
 const AMMO_ANTI_AIR: i64 = 0x3c;
 /// the foundation upgrades of the sizes 1, 2 and 3-4 (`mUnitClassUpgrades[0x136 / 0x132 / 0x133]`)
-const FOUNDATION_1: i64 = 0x136;
-const FOUNDATION_2: i64 = 0x132;
-const FOUNDATION_3: i64 = 0x133;
+const FOUNDATION_1: i64 = ee_data::known::unit::FOUNDATION_1X1 as i64;
+const FOUNDATION_2: i64 = ee_data::known::unit::FOUNDATION_2X2 as i64;
+const FOUNDATION_3: i64 = ee_data::known::unit::FOUNDATION_3X3 as i64;
 
 pub(super) fn influence_rect(
     [bottom, left, right, top]: [i32; 4],
@@ -539,10 +540,8 @@ pub enum Removal {
     Replaced,
 }
 
-/// The recorder and source identity captured together before a utility
-/// can mutate its inputs. The stream is entered after releasing the read.
+/// The source identity, captured before a utility can mutate its inputs.
 pub struct UtilityInput {
-    session: crate::units::uu_note::Session<'static>,
     id: i64,
 }
 
@@ -556,8 +555,8 @@ enum UtilityOperation {
 }
 
 impl UtilityInput {
-    fn begin(self, operation: UtilityOperation) -> (Note<'static>, i64) {
-        (Note::for_session(operation as u32, Some(self.session)), self.id)
+    fn begin(self, operation: UtilityOperation, world: &crate::World) -> (Note<'_>, i64) {
+        (Note::begin(world, operation as u32), self.id)
     }
 }
 
@@ -658,10 +657,7 @@ impl SiteData for crate::World {
         })
     }
     fn utility_input(&self, unit: u64) -> UtilityInput {
-        UtilityInput {
-            session: crate::units::uu_note::Session::from_world(self),
-            id: crate::units::uu_note::unit_id_in(self, unit),
-        }
+        UtilityInput { id: crate::units::uu_note::unit_id_in(self, unit) }
     }
     fn class_summary(&self, handle: Option<UnitClassHandle>) -> ClassSummary {
         ClassSummary::in_world(self, handle)
@@ -733,7 +729,7 @@ pub trait UbHost {
     fn read_site<R>(&self, read: impl FnOnce(&Self::Site) -> R, sim_world: &crate::World) -> R;
 
     fn utility_result(&self, unit: u64, sim_world: &crate::World) -> UtilityResult;
-    fn refresh_health(&mut self, refresh: <Self::Site as SiteEdit>::Refresh);
+    fn refresh_health(&mut self, refresh: <Self::Site as SiteEdit>::Refresh, sim_world: &mut crate::World);
     fn deselect(&mut self, source: Placement, sim_world: &mut crate::World);
     fn update_group(
         &mut self,
@@ -915,7 +911,7 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(
     damage_effect(h, unit, new, old, fraction, sim_world);
     if note.on() {
         let result = h.utility_result(new, sim_world);
-        note.i(result.id).i(result.kind);
+        note.resume(sim_world).i(result.id).i(result.kind);
     }
     new
 }
@@ -1059,7 +1055,7 @@ struct ConversionPlan {
 }
 
 pub struct Conversion {
-    note: Note<'static>,
+    note: OpenNote,
     player: u64,
     purchases: Purchases,
     class: ClassSummary,
@@ -1082,15 +1078,22 @@ impl ConversionPlan {
         matches!(&self.adaptation,Some(Adaptation::Upgrades(upgrades)) if upgrades.len()>1)
     }
 
-    fn begin(self, player_index: i64, conversion: bool, shuffle: impl FnOnce(&mut [u32]) -> bool) -> Conversion {
+    fn begin(
+        self,
+        player_index: i64,
+        conversion: bool,
+        world: &mut crate::World,
+        shuffle: impl FnOnce(&mut [u32], &mut crate::World) -> bool,
+    ) -> Conversion {
         let Self { input, player, purchases, class, settlement, adaptation } = self;
-        let (note, source_id) = input.begin(UtilityOperation::ConvertUnit);
+        let (note, source_id) = input.begin(UtilityOperation::ConvertUnit, world);
         note.i(source_id).i(player_index).b(conversion);
+        let note = note.pause();
         let acquisition = adaptation.and_then(|choice| match choice {
             Adaptation::Power { power, category } => Some(Acquisition::Power { power, category }),
             Adaptation::Upgrades(mut upgrades) => {
                 // Shuffle before excluding upgrades already owned by the recipient.
-                if !shuffle(&mut upgrades) {
+                if !shuffle(&mut upgrades, world) {
                     return None;
                 }
                 upgrades.into_iter().find(|v| !purchases.upgrades.contains(v)).map(Acquisition::Upgrade)
@@ -1175,10 +1178,9 @@ fn replace<H: ConstructionHost + ?Sized>(
         },
         sim_world,
     );
-    let (note, source_id) = input.begin(UtilityOperation::ReplaceUnit);
-    if note.on() {
-        note.i(source_id).i(player).i(kind);
-    }
+    let (note, source_id) = input.begin(UtilityOperation::ReplaceUnit, sim_world);
+    note.i(source_id).i(player).i(kind);
+    let note = note.pause();
     let new_unit = create_copy(h, unit, request, sim_world);
     let (new, fraction, refresh) = h.edit_site(
         |r| {
@@ -1190,7 +1192,7 @@ fn replace<H: ConstructionHost + ?Sized>(
         sim_world,
     );
     if let Some(refresh) = refresh {
-        h.refresh_health(refresh);
+        h.refresh_health(refresh, sim_world);
     }
     let (old, first_part) = h.swap_queues(unit, new, None, sim_world);
     if replace_children && first_part {
@@ -1225,7 +1227,7 @@ fn replace<H: ConstructionHost + ?Sized>(
     }
     if note.on() {
         let result = h.utility_result(new, sim_world);
-        note.i(result.id).i(i64::from(result.hp));
+        note.resume(sim_world).i(result.id).i(i64::from(result.hp));
     }
     new
 }
@@ -1281,7 +1283,7 @@ fn initialize_site(
             sim_world,
         );
         match event {
-            FoundationEvent::Refresh(post) => h.refresh_health(post),
+            FoundationEvent::Refresh(post) => h.refresh_health(post, sim_world),
             FoundationEvent::AddUnseen => h.add_unseen(unit, sim_world),
             FoundationEvent::Ready(kind) => return kind,
         }
@@ -1457,7 +1459,7 @@ pub fn helicopter_priest_destination<H: UbHost + ?Sized>(
     sim_world: &crate::World,
 ) {
     let (input, cast) = h.read_site(|r| (r.utility_input(unit), r.calamity_cast(unit)), sim_world);
-    let (note, source_id) = input.begin(UtilityOperation::PriestDestination);
+    let (note, source_id) = input.begin(UtilityOperation::PriestDestination, sim_world);
     note.i(source_id);
     if note.on() {
         note.p(*out);
@@ -1483,7 +1485,7 @@ enum TileMove {
 }
 
 struct TileUpdate {
-    note: Note<'static>,
+    note: OpenNote,
     tile: [i32; 2],
 }
 
@@ -1494,13 +1496,11 @@ impl TileUpdate {
         let unit = step.handle;
         let point = [matrix[0][3], matrix[1][3], matrix[2][3]];
         let tile = [ee_base::math::um::floor(point[0]), ee_base::math::um::floor(point[1])];
-        let session = crate::units::uu_note::Session::from_world(world);
-        let input = UtilityInput { id: session.unit_id(world, unit), session };
+        let input = UtilityInput { id: crate::units::uu_note::noted_unit(world, unit) };
         let on_map = world.map().is_some_and(|m| m.tile(tile[0].into(), tile[1].into()).is_some());
-        let (note, source_id) = input.begin(UtilityOperation::UpdateUnitTile);
-        if note.on() {
-            note.m(matrix).i(source_id);
-        }
+        let (note, source_id) = input.begin(UtilityOperation::UpdateUnitTile, world);
+        note.m(matrix).i(source_id);
+        let note = note.pause();
         if on_map {
             return (Self { note, tile }, TileMove::Transform);
         }
@@ -1521,14 +1521,14 @@ impl TileUpdate {
         Some((Some(c.as_handle()), u.waypoints.as_deref()?.path_start()?.0))
     }
 
-    fn capture_result(&self, world: &crate::World, unit: u64) {
+    fn capture_result(self, world: &crate::World, unit: u64) {
         if self.note.on() {
             let matrix = super::rec::unit_in(world, unit).map(|u| u.physical_model.location.m).unwrap_or_default();
-            self.record_pose(&matrix);
+            self.record_pose(&matrix, world);
         }
     }
-    fn record_pose(&self, matrix: &[[f32; 4]; 4]) {
-        self.note.i(self.tile[0].into()).i(self.tile[1].into()).m(matrix);
+    fn record_pose(self, matrix: &[[f32; 4]; 4], world: &crate::World) {
+        self.note.resume(world).i(self.tile[0].into()).i(self.tile[1].into()).m(matrix);
     }
 }
 
@@ -1656,7 +1656,7 @@ impl HealthBatch {
         let mut records = Game::for_owner(owner);
         loop {
             let pending = post.map(|post| {
-                post.ui.deliver();
+                post.ui.deliver(sim_world);
                 post.walk
             });
             post = records.records(
@@ -1921,7 +1921,9 @@ pub mod game {
                         let height = crate::units::ucn_noted::height_at_in(step.world, class, unit, point);
                         crate::units::eu_more::record::UnitEdit::Height(height).apply_in(step.world, unit);
                     }
+                    let tile = update.tile;
                     update.capture_result(step.world, unit);
+                    return tile;
                 }
                 (update, movement)
             };
@@ -1934,17 +1936,16 @@ pub mod game {
                         true,
                         sim_world,
                     );
-                    if update.note.on() {
-                        update.record_pose(&final_pose);
-                    }
-                    return update.tile;
+                    let tile = update.tile;
+                    update.record_pose(&final_pose, sim_world);
+                    return tile;
                 }
                 TileMove::Snap(origin) => {
                     let [x, y] = update.tile;
                     crate::units::eu_body::game::finish_move(owner, unit, origin, (x.into(), y.into()), sim_world);
                     pending = Some(update);
                 }
-                TileMove::Snapped => return update.tile,
+                TileMove::Snapped => unreachable!("a snapped move has returned"),
             }
         }
     }
@@ -1977,7 +1978,7 @@ pub mod game {
                 },
                 sim_world,
             );
-            plan.begin(player_index, conversion, |upgrades| {
+            plan.begin(player_index, conversion, sim_world, |upgrades, sim_world| {
                 shuffle.is_none_or(|order| order.apply(self.owner, upgrades, sim_world))
             })
         }
@@ -2087,8 +2088,8 @@ pub mod game {
             )
         }
 
-        fn refresh_health(&mut self, refresh: crate::world::ui_posts::IconRefresh) {
-            refresh.deliver();
+        fn refresh_health(&mut self, refresh: crate::world::ui_posts::IconRefresh, sim_world: &mut crate::World) {
+            refresh.deliver(sim_world);
         }
         fn deselect(&mut self, source: Placement, sim_world: &mut crate::World) {
             crate::units::selection::deselect_unit(

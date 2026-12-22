@@ -318,7 +318,7 @@ pub(crate) trait TabHost {
 pub(crate) trait EditorFormHost: TabHost {
     fn release_event(&mut self, event: usize);
     fn release_action(&mut self, action: usize, sim_world: &mut ee_sim::World);
-    fn delete_tab_group(&mut self, group: usize);
+    fn delete_tab_group(&mut self, group: usize, sim_world: &mut ee_sim::World);
     /// The active player changed: the unit and technology tabs follow.
     fn player_changed(&mut self, sim_world: &mut ee_sim::World);
 
@@ -632,7 +632,7 @@ impl EditorForm {
         for i in 0..7 {
             let group = self.get(EE_SCREENS_SEFM_GROUP + i);
             if group != 0 {
-                h.delete_tab_group(group);
+                h.delete_tab_group(group, sim_world);
             }
         }
         h.release_action(self.quick_action.swap(0, Ordering::Relaxed), sim_world);

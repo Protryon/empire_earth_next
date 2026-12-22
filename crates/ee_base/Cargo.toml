@@ -8,10 +8,6 @@ publish.workspace = true
 [lib]
 crate-type = ["rlib"]
 
-[features]
-# Allow reentry tests to suspend or mutate a stream during a draw.
-test-rng = []
-
 [dependencies]
 libc = "0.2.191"
 # plat_ui/ttf.rs: the TrueType tables, cmap, metrics and glyph outlines (the rasteriser stays stb's port)
@@ -38,8 +34,6 @@ bytemuck = { version = "1.22.0", features = ["derive"] }
 libm = "0.2.15"
 
 [target.'cfg(windows)'.dependencies]
-# Executable-relative caller addresses in EE-SIM physics traces.
-backtrace = "0.3"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Media", "Win32_Networking_WinSock", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Console", "Win32_System_Diagnostics_Debug", "Win32_System_Environment", "Win32_System_IO", "Win32_System_Kernel", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Performance", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_Time", "Win32_UI_WindowsAndMessaging"] }
 
 # the adapter list (net_info.rs): the adapters' descriptions, as GetAdaptersInfo gave them (if-addrs has only

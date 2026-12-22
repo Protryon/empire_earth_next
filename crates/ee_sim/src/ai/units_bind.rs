@@ -2135,8 +2135,8 @@ const REASON_TEXT: [&str; 11] = [
 const COST_COMMAND: i64 = 300;
 const COST_ORDERED: i64 = 100;
 const FAMILY_ICBM: u64 = 0x37;
-const TYPE_GRANARY: u64 = 0x34;
-const TYPE_GRANARY_IMPROVED: u64 = 0x2ba;
+const TYPE_GRANARY: u64 = ee_data::known::unit::B_GRANARY as u64;
+const TYPE_GRANARY_IMPROVED: u64 = ee_data::known::unit::B_GRANARY_IMPROVED as u64;
 
 fn result(l: LuaCtx<'_>, reason: i32, count: i32, id: i32) -> i32 {
     units_lua::push_result(l, reason, (count, id))
@@ -2596,7 +2596,7 @@ fn lua_build(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                 let approved = crate::units::player_econ::game::approved_production(
                     edit.world,
                     g.me_handle.0,
-                    (tech as i32, 0x20, 1),
+                    (tech as i32, ee_data::known::unit::CITIZEN as _, 1),
                     true,
                     3,
                     None,
@@ -2917,7 +2917,7 @@ fn place_or_unit(l: LuaCtx<'_>, g: &CommandSeat<'_>, s: StateRef, order: TargetC
             if installed {
                 let data = world.tech().node_data(node).ok_or(BAD_ARGUMENT)?;
                 let class = crate::tech::calamity_class::ClassKey::Index(data.fields.mCalamity);
-                if world.shared.environment.calamities.class(class).is_none_or(|c| c.handle == 0) {
+                if world.calamity_classes.class(class).is_none_or(|c| c.handle == 0) {
                     return Err(BAD_ARGUMENT);
                 }
             }
@@ -3288,7 +3288,11 @@ fn lua_wall(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         let affordable = tech_ops::player_node_in(world, &g.me.view(world).expect("registered player"), tech as i32)
             .map(|node| {
                 let player = world.player_by_handle(g.me_handle.0).expect("wall builder");
-                let query = crate::cp::player_game::AffordQuery { node: node.to_raw(), unit_type: 0x20, count: 1 };
+                let query = crate::cp::player_game::AffordQuery {
+                    node: node.to_raw(),
+                    unit_type: ee_data::known::unit::CITIZEN as _,
+                    count: 1,
+                };
                 crate::cp::player_game::free_epoch(world, player, query.node)
                     || crate::units::player_econ::game::affordable(world, g.me_handle.0, query)
             });
@@ -3318,9 +3322,9 @@ fn lua_wall(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 // ---------------------------------------------------------------------------------------------------------------
 // The searches over the player's units, the map and the classic's information cheat
 
-const TYPE_TOWN_CENTER: u64 = 0x23;
-const TYPE_CAPITOL: u64 = 0x29;
-const TYPE_SETTLEMENT: u64 = 0x2b;
+const TYPE_TOWN_CENTER: u64 = ee_data::known::unit::B_TOWN_CENTER as u64;
+const TYPE_CAPITOL: u64 = ee_data::known::unit::B_CAPITOL as u64;
+const TYPE_SETTLEMENT: u64 = ee_data::known::unit::B_SETTLEMENT as u64;
 const CAT_LAND: u64 = 5;
 const CAT_HERO: u64 = 0x17;
 const FAMILY_BUILDING: u64 = 3;

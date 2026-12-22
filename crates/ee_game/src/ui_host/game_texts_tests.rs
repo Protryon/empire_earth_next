@@ -102,7 +102,7 @@ fn the_loads() {
     let mut f = Fake::default();
     f.text("last_quick_save", b"QuickSave 1").answer("spec_new", &[8]).answer("open_save_game_file", &[2]);
     f.out("open_save_game_file", 8);
-    put(&mut f, FORM, EE_SCREENS_TEXT_MG_QUICK_LOAD, 0, b"none", sim_world, crate::sim_world::cell());
+    quick_load(&mut f, QuickSave::Last, b"none");
     assert_eq!(
         f.calls(),
         "last_quick_save(out)\nspec_new()\nopen_save_game_file(\"QuickSave 1\", \"Saved Games\\\\\", out)\n\
@@ -111,7 +111,7 @@ fn the_loads() {
     // found: its file posted
     let mut f = Fake::default();
     f.text("last_auto_save", b"Auto").out("open_save_game_file", 9);
-    put(&mut f, FORM, EE_SCREENS_TEXT_MG_QUICK_LOAD, 1, b"none", sim_world, crate::sim_world::cell());
+    quick_load(&mut f, QuickSave::Auto, b"none");
     assert_eq!(
         f.log[3..],
         ["spec_set_file(FileHandle(9), \"Auto\")", "post_load_saved_game(FileHandle(9))", "spec_delete(FileHandle(9))"]

@@ -228,16 +228,11 @@ pub trait Gx {
     /// The display's Direct3D interface (`QueryInterface(IID_IDirect3D7)`), released with [`Gx::release_display`].
     fn direct3d(&mut self, dd: GxDisplay) -> Result<GxDisplay, GxError>;
     fn display_caps(&mut self, dd: GxDisplay) -> Result<Caps, GxError>;
-    /// The total and free video memory of `caps` (`GXSCAPS_*`).
-    fn available_video_memory(&mut self, dd: GxDisplay, caps: u32) -> Result<(u32, u32), GxError>;
-    fn device_identifier(&mut self, dd: GxDisplay) -> Result<Identifier, GxError>;
     /// Offers each device's caps of a Direct3D interface to `f` until it returns true.
     fn devices(&mut self, direct3d: GxDisplay, f: &mut dyn FnMut(DevCaps) -> bool) -> Result<(), GxError>;
     /// A device of kind `iid` (`IID_*_DEVICE`) rendering into `target`.
     fn create_device(&mut self, direct3d: GxDisplay, iid: u32, target: GxSurface) -> Result<GxDevice, GxError>;
     fn release_device(&mut self, d: GxDevice);
-    /// GE's `RemoveAllLights` on the device's lights: the renderer's scene lights cleared.
-    fn remove_all_lights(&mut self, d: GxDevice);
     fn begin_scene(&mut self, d: GxDevice) -> Result<(), GxError>;
     fn end_scene(&mut self, d: GxDevice) -> Result<(), GxError>;
     fn set_render_target(&mut self, d: GxDevice, target: GxSurface) -> Result<(), GxError>;
@@ -302,12 +297,6 @@ impl Gx for &mut (dyn Gx + '_) {
     fn display_caps(&mut self, dd: GxDisplay) -> Result<Caps, GxError> {
         (**self).display_caps(dd)
     }
-    fn available_video_memory(&mut self, dd: GxDisplay, caps: u32) -> Result<(u32, u32), GxError> {
-        (**self).available_video_memory(dd, caps)
-    }
-    fn device_identifier(&mut self, dd: GxDisplay) -> Result<Identifier, GxError> {
-        (**self).device_identifier(dd)
-    }
     fn devices(&mut self, direct3d: GxDisplay, f: &mut dyn FnMut(DevCaps) -> bool) -> Result<(), GxError> {
         (**self).devices(direct3d, f)
     }
@@ -316,9 +305,6 @@ impl Gx for &mut (dyn Gx + '_) {
     }
     fn release_device(&mut self, d: GxDevice) {
         (**self).release_device(d)
-    }
-    fn remove_all_lights(&mut self, d: GxDevice) {
-        (**self).remove_all_lights(d)
     }
     fn begin_scene(&mut self, d: GxDevice) -> Result<(), GxError> {
         (**self).begin_scene(d)
@@ -611,14 +597,6 @@ pub(crate) mod test_recorder {
             let caps = Caps { dwCaps: self.dd_caps_3d as u32, dwFXCaps: self.result("fx_caps") as u32 };
             GxError::check(r).map(|()| caps)
         }
-        fn available_video_memory(&mut self, dd: GxDisplay, caps: u32) -> Result<(u32, u32), GxError> {
-            self.line(format!("dd_get_available_vid_mem {} {caps:x}", dd.get()));
-            GxError::check(self.result("vidmem")).map(|()| (self.total_mem, self.free_mem))
-        }
-        fn device_identifier(&mut self, dd: GxDisplay) -> Result<Identifier, GxError> {
-            self.line(format!("dd_get_device_identifier {}", dd.get()));
-            Ok(self.identifier.clone())
-        }
         fn devices(&mut self, direct3d: GxDisplay, f: &mut dyn FnMut(DevCaps) -> bool) -> Result<(), GxError> {
             self.line(format!("dd_enum_devices {}", direct3d.get()));
             let caps = self.device_caps.clone();
@@ -641,9 +619,6 @@ pub(crate) mod test_recorder {
         }
         fn set_capture_state(&mut self, state: CaptureState) {
             self.capture = state;
-        }
-        fn remove_all_lights(&mut self, d: GxDevice) {
-            self.line(format!("device_remove_all_lights {}", d.get()));
         }
         fn begin_scene(&mut self, d: GxDevice) -> Result<(), GxError> {
             self.line(format!("device_begin_scene {}", d.get()));

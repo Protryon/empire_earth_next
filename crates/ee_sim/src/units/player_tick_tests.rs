@@ -311,11 +311,11 @@ fn selection_refresh_breaks_the_borrow_and_resumes_from_the_changed_link() {
         panic!("missing refresh")
     };
     assert_eq!(std::sync::Arc::strong_count(&w.shared), retained);
-    // No UI was registered at the pause. Delivery resolves the live endpoint.
-    let ui = std::sync::Arc::new(crate::world::ui_posts::UiPosts::default());
-    w.shared.ui.register(&ui);
-    notice.deliver();
-    assert!(!ui.icon_bar_once());
+    notice.deliver(&mut w);
+    assert!(matches!(
+        w.take_outputs().unwrap()[..],
+        [crate::world::outputs::Output::Ui(crate::world::ui_posts::UiPost::IconBar)]
+    ));
     assert_eq!(w.player_by_handle(p).unwrap().saved.mHealTimer, 50.0);
     w.units_mut().get_mut(unit).unwrap().rts.mNext = Some(ids[2]);
     assert!(TICK.timers(&mut w, p, Resume::Refreshed { unit, heal }).is_none());

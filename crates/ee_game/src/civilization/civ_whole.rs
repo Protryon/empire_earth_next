@@ -516,7 +516,7 @@ fn move_upgrade<H: CbHost>(h: &mut H, way: Move, upgrade: Option<NonZeroU32>, si
 /// locked), or the builder when custom civilizations are allowed.
 pub fn process_timer_expired<H: CbHost>(
     h: &mut H,
-    camera: &ee_sim::world::camera_targets::CameraTargets,
+    camera: &ee_render::camera::GameCamera,
     sim_world: &mut ee_sim::World,
 ) -> i32 {
     if matches!(h.top_form(), Some(FORM_BUILDER | FORM_CHOICE)) {
@@ -746,11 +746,7 @@ impl OpenButtons {
 
 /// `CivBuilderOpenForm`: the builder for the current player (its buttons by the kind of game: the open event's
 /// flags), its lists, name and points shown, its sounds loaded.
-fn open_form<H: CbHost>(
-    h: &mut H,
-    camera: &ee_sim::world::camera_targets::CameraTargets,
-    sim_world: &mut ee_sim::World,
-) -> i32 {
+fn open_form<H: CbHost>(h: &mut H, camera: &ee_render::camera::GameCamera, sim_world: &mut ee_sim::World) -> i32 {
     let hidden = OpenButtons::default();
     let buttons = if h.player_civilization(sim_world).is_none() {
         with_state(|s| s.locked = false);
@@ -821,7 +817,7 @@ fn pause_for_builder<H: CivGame>(h: &mut H) -> Result<(), i32> {
 /// is then chosen.
 pub fn edit_civilization<H: CbHost>(
     h: &mut H,
-    camera: &ee_sim::world::camera_targets::CameraTargets,
+    camera: &ee_render::camera::GameCamera,
     sim_world: &mut ee_sim::World,
 ) -> i32 {
     if let Err(r) = pause_for_builder(h) {
@@ -840,7 +836,7 @@ pub fn edit_civilization<H: CbHost>(
 /// (unlimited points with the free camera).
 pub fn create_civilization<H: CbHost>(
     h: &mut H,
-    camera: &ee_sim::world::camera_targets::CameraTargets,
+    camera: &ee_render::camera::GameCamera,
     civ: usize,
     reload: bool,
     sim_world: &mut ee_sim::World,

@@ -211,14 +211,11 @@ impl Disease {
         step: &mut UnitSpell<'_>,
         elapsed: f32,
         event: Event,
-        random: &ee_base::random::RandomStream,
         sim_world: &mut crate::World,
     ) -> bool {
         let owner = step.owner;
         match event {
-            Event::Helper(id, pending) => {
-                self.returning = infection::update(step, id, elapsed, pending, random, sim_world)
-            }
+            Event::Helper(id, pending) => self.returning = infection::update(step, id, elapsed, pending, sim_world),
             Event::Sound => OrderMedia::UpdateSound { handle: step.handle, secondary: false }.emit(owner, sim_world),
             Event::Placed(at, effect) => fx::publish_impact(step, (at, effect), sim_world),
             Event::Announce(created) => {

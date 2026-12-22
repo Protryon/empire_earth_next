@@ -12,6 +12,7 @@
 //!   things          what a script does to them, by OpenEE64's rules
 //!   script          the Lua state over `things`
 //!   emit            the changed tables as text
+//!   media, texture  its models, pictures and sounds in the forms the game reads
 #![forbid(unsafe_code)]
 
 mod database;
@@ -19,9 +20,11 @@ mod emit;
 pub mod ini;
 mod kinds;
 pub mod manifest;
+pub mod media;
 mod script;
 pub mod strings;
 mod table;
+mod texture;
 mod things;
 
 use database::Database;
@@ -45,6 +48,8 @@ pub struct Options {
     pub language: u16,
     /// The game's own strings in that language.
     pub game_text: GameText,
+    /// The folder that gets the mods' media, a folder for each mod (None: they are left alone).
+    pub media: Option<PathBuf>,
     /// Goes on past the parts of the format that this game has not yet, as if they did nothing: for trying a mod's
     /// tables, never for play.
     pub skip_unsupported: bool,
@@ -55,6 +60,7 @@ pub struct Options {
 pub struct RunningMod {
     pub info: Mod,
     pub layers: Vec<PathBuf>,
+    pub media: Option<media::Media>,
 }
 
 /// What the mods made of the game's data.
@@ -126,7 +132,14 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
             let changed = session.things.db.take_changed();
             let (after, result) = script::run(session);
             session = after;
-            let result = result.and_then(|()| check(&session.things.db, &m));
+            let result = result.and_then(|()| check(&session.things.db, &m)).and_then(|()| {
+                let Some(into) = &options.media else { return Ok(None) };
+                let mut said = Vec::new();
+                let folders: Vec<_> = std::iter::once(&m.directory).chain(&session.layers[at]).cloned().collect();
+                let media = media::import(&folders, &into.join(&m.folder), options.skip_unsupported, &mut said);
+                session.log.extend(said.iter().map(|line| format!("{}: {line}", m.folder)));
+                media
+            });
             if result.is_err() {
                 session.things.db.restore(before.0);
                 session.things.strings = before.1;
@@ -135,10 +148,10 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
             result
         };
         match result {
-            Ok(()) => {
+            Ok(media) => {
                 session.log.push(format!("{}: its scripts ran", m.folder));
                 session.ran.push(m.id.clone());
-                running.push(RunningMod { info: m, layers: std::mem::take(&mut session.layers[at]) });
+                running.push(RunningMod { info: m, layers: std::mem::take(&mut session.layers[at]), media });
             }
             Err(why) => {
                 session.log.push(format!("{}: NOT RUNNING, {why}", m.folder));

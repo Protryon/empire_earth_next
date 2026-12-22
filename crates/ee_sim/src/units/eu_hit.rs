@@ -50,7 +50,7 @@ impl Loss {
 
 const RESOURCE: u32 = 1;
 const GATE: u32 = 0x19;
-const CP_ICBM: u32 = 0x2ee;
+const CP_ICBM: u32 = ee_data::known::unit::CP_ICBM as u32;
 
 pub(super) fn event_origin(here: (i32, i32), source: Option<(i32, i32)>) -> (i32, i32) {
     source.filter(|&(x, y)| x >= 0 && y >= 0).unwrap_or(here)
@@ -462,7 +462,7 @@ pub mod game {
                     Work::Publish => {}
                     Work::Done(notice) => {
                         if let Some(notice) = notice {
-                            notice.deliver();
+                            notice.deliver(sim_world);
                         }
                         return;
                     }
@@ -647,9 +647,8 @@ pub mod game {
         }
     }
 
-    type Ping = ([f32; 2], std::sync::Arc<crate::app::minimap_state::MiniMap>);
     struct DamageNotice {
-        ping: Option<Ping>,
+        ping: Option<[f32; 2]>,
         panel: Option<crate::world::ui_posts::IconRefresh>,
     }
     impl DamageNotice {
@@ -657,16 +656,16 @@ pub mod game {
             let panel = if complex { crate::units::eu_body::selected_refresh_in(world, unit, false) } else { None };
             Self { panel, ping: damage_ping(world, unit) }
         }
-        fn deliver(self) {
-            if let Some((point, minimap)) = self.ping {
-                minimap.ping(point);
+        fn deliver(self, sim_world: &mut crate::World) {
+            if let Some(point) = self.ping {
+                sim_world.minimap.push(crate::app::minimap::Change::Battle(point));
             }
             if let Some(panel) = self.panel {
-                panel.deliver();
+                panel.deliver(sim_world);
             }
         }
     }
-    fn damage_ping(world: &crate::World, unit: u64) -> Option<Ping> {
+    fn damage_ping(world: &crate::World, unit: u64) -> Option<[f32; 2]> {
         use crate::units::cu_records::RecordQuery;
         let local = crate::units::cu_view::LocalOwnership.resolve(world, unit);
         if local.viewer != Some(local.owner) {
@@ -676,8 +675,7 @@ pub mod game {
         if source.and_then(|(_, class)| class).is_some_and(|c| c.fields.mCategory == RESOURCE) {
             return None;
         }
-        let point = source.map_or([0.; 2], |(unit, _)| [unit.rts.mTileX as f32, unit.rts.mTileY as f32]);
-        Some((point, world.shared.minimap.clone()))
+        Some(source.map_or([0.; 2], |(unit, _)| [unit.rts.mTileX as f32, unit.rts.mTileY as f32]))
     }
     pub fn run_take_hit(
         owner: &dyn crate::world::game_hooks::GameWorld,

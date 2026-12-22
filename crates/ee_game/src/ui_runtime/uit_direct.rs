@@ -38,9 +38,9 @@ pub(crate) fn portrait_unit_alive(unit: usize, sim_world: &ee_sim::World) -> boo
     .unwrap_or(false)
 }
 
-pub(crate) fn um_set_in_editor(manager: crate::ui_runtime::ui_objects::ManagerKey) {
+pub(crate) fn um_set_in_editor(manager: crate::ui_runtime::ui_objects::ManagerKey, sim_world: &mut ee_sim::World) {
     if let Some(fields) = crate::ui_runtime::ui_objects::manager_for(manager) {
-        fields.set_in_editor(true);
+        fields.set_in_editor(true, sim_world);
     }
 }
 pub(crate) fn um_clear_editor(manager: crate::ui_runtime::ui_objects::ManagerKey) {
@@ -72,11 +72,6 @@ pub(crate) fn mf_picked_clear(rec: &mut FormCallHead) {
 }
 pub(crate) fn mf_caster_clear(rec: &mut FormCallHead) {
     rec.o.mCaster = None
-}
-/// `MF(rec)->mBuild`'s technology (an `EEABuild`: its `EEARust` record's).
-pub(crate) fn mf_build_tech(rec: &FormCallHead) -> i64 {
-    with_objects(call_form(rec), |r| if r.mBuild.handle() == 0 { 0 } else { r.mBuild.fields().mTechnology as i64 })
-        .unwrap_or_default()
 }
 /// The status box call's unit (`(int64_t)mUnit`).
 pub(crate) fn status_box_unit(call: &BoxCallHead, sim_world: &ee_sim::World) -> i64 {
@@ -477,13 +472,6 @@ pub(crate) fn cur_t_on_tile(ctx: &CursorRead, sim_world: &ee_sim::World) -> bool
     let target = ctx.target_handle(sim_world);
     records::try_with_unit_in(target, |u| u.rts.mTileNode.is_some(), sim_world).unwrap_or(false)
 }
-/// `(int64_t)mMouseModes[mUIState]` of the call record's form (0 for a state past the modes).
-pub(crate) fn mf_mouse_mode(rec: &FormCallHead) -> i64 {
-    with_fields(call_form(rec), |r| {
-        usize::try_from(r.mUIState).ok().and_then(|s| r.mMouseModes.get(s)).map_or(0, |&m| m as i64)
-    })
-    .unwrap_or_default()
-}
 
 // ---- the call records' pointers (`R(rec)`, `CR(ctx)`, `UMCALL(call)`), the main group's mode, the form's, the
 // improvement button's, the status button's and the mini map's records, the camera's zoom (LLE/UI round 4, fork D)
@@ -723,9 +711,6 @@ pub(crate) fn mf_set_gate_direction(rec: &FormCallHead, value: i64) {
 pub(crate) fn mf_wall_state(rec: &FormCallHead) -> i64 {
     form_wall(call_form(rec)).get(|w| w.state as i64)
 }
-pub(crate) fn mf_set_wall_state(rec: &FormCallHead, value: i64) {
-    form_wall(call_form(rec)).set(|w| w.state = value as u32)
-}
 /// The form's gate ghosts cleared (`MGF(form)`: the form, its UIForm base first).
 #[cfg(not(test))]
 pub(crate) fn sc_mg_clear_gate_ghosts(form: usize, sim_world: &mut ee_sim::World) {
@@ -783,15 +768,15 @@ mod record_tests {
         let mut call = FormCallHead::new(&scope);
         let key = 0x7211;
         call.o.mForm = key;
+        let build = || with_objects(key, |r| r.mBuild.handle()).unwrap_or_default();
         register_objects(key);
-        assert_eq!(mf_build_tech(&call), 0);
+        assert_eq!(build(), 0);
         assert!(!md_is_caster(&call, sim_world));
         build_set_queued(&call, true);
         remove_objects(key);
-        assert_eq!(mf_build_tech(&call), 0);
+        assert_eq!(build(), 0);
         assert!(!md_is_caster(&call, sim_world));
         build_set_queued(&call, false);
         assert_eq!(mf_current_group(&call), 0);
-        assert_eq!(mf_mouse_mode(&call), 0);
     }
 }

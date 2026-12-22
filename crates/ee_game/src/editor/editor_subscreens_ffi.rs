@@ -77,10 +77,9 @@ impl DetailHost for LiveDetails<'_> {
         })
         .unwrap_or(0)
     }
-    fn calamities(&mut self) -> Vec<(u32, u32)> {
+    fn calamities(&mut self, world: &ee_sim::World) -> Vec<(u32, u32)> {
         use crate::gamecpp::calamity_objects::{calamity_class_fields, ee_gamecpp_calamity_class_of};
-        let Some(ui) = crate::ui_runtime::ui_objects::ui() else { return Vec::new() };
-        let classes = &ui.session.environment.calamities;
+        let classes = &world.calamity_classes;
         (0..=classes.class_count())
             .filter_map(|index| {
                 let handle = ee_gamecpp_calamity_class_of(classes, index);

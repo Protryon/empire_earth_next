@@ -34,7 +34,7 @@ pub(crate) enum HudTarget {
 /// mouse, recheck its capture or poll the keyboard after the event was queued.
 pub(crate) fn hud_target(
     c: &mut impl Cpp,
-    map: &ee_sim::app::minimap_state::MiniMap,
+    pixel_to_map: Option<&ee_base::math::types::GeTransformation>,
     event: ee_iced::MinimapEvent,
     size_fraction: (f32, f32),
     border: f32,
@@ -51,9 +51,8 @@ pub(crate) fn hud_target(
         if event.drag {
             return None;
         }
-        // Read all six coefficients from one projection and release the map before querying the tile.
-        let matrix =
-            map.visit(|m| MM_ENTRIES.map(|(row, column)| m.layers.pixel_to_map.m[row as usize][column as usize]))?;
+        let inverse = pixel_to_map?;
+        let matrix = MM_ENTRIES.map(|(row, column)| inverse.m[row as usize][column as usize]);
         let (x, y) = flare_tile(&matrix, [local.x, local.y]);
         return c.mm_tile_exists(x, y, sim_world).then_some(HudTarget::Flare { x, y });
     }
@@ -76,16 +75,16 @@ fn update_bounds(mut map: EeScreensMiniMapUpdate, matrix: &ee_base::math::types:
 
 #[cfg(not(test))]
 pub(crate) mod ffi {
-    pub fn ee_screens_mm_update(sim_world: &ee_sim::World) {
-        let Some((matrix, inverse)) =
-            sim_world.shared.minimap.visit(|m| (m.layers.map_to_pixel, m.layers.pixel_to_map))
-        else {
+    pub fn ee_screens_mm_update(minimap: &crate::rts::minimap::Published, sim_world: &ee_sim::World) {
+        if !sim_world.minimap.installed() {
             return;
-        };
-        let [left, top, right, bottom] =
-            super::update_bounds(crate::ui_runtime::uit_direct::map_dimensions(sim_world), &matrix);
+        }
+        let map = crate::ui_runtime::uit_direct::map_dimensions(sim_world);
+        let extent = ee_render::gfx::minimap::MapExtent { height: map.height, width: map.width, size: map.size };
+        let transforms = ee_render::gfx::minimap::transforms(extent);
+        let [left, top, right, bottom] = super::update_bounds(map, &transforms.map_to_pixel);
         crate::hud::mm_direct::mm_set_bounds(left, top, right, bottom);
-        sim_world.shared.minimap.set_pixel_to_map(inverse);
+        minimap.set_pixel_to_map(transforms.pixel_to_map);
     }
 }
 

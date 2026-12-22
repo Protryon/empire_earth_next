@@ -26,15 +26,19 @@ fn mods_folder(test: &str, mods: &[(&str, &str, &str)]) -> PathBuf {
     root
 }
 
-fn run(mods: PathBuf) -> Loaded {
-    let options = Options {
+fn options(mods: PathBuf) -> Options {
+    Options {
         mods,
         order: Vec::new(),
         language: strings::ENGLISH,
         game_text: Rc::new(|_| None),
+        media: None,
         skip_unsupported: false,
-    };
-    load(&game_data(), &options).unwrap()
+    }
+}
+
+fn run(mods: PathBuf) -> Loaded {
+    load(&game_data(), &options(mods)).unwrap()
 }
 
 /// Runs one mod that must run.
@@ -147,22 +151,17 @@ fn an_epoch_goes_anywhere_in_the_order_and_everything_follows() {
     };
     let before = units(&String::from_utf8(game_data()("dbobjects").unwrap()).unwrap());
     let after = units(&text(&loaded, "dbobjects"));
-    // (a unit's epoch counts from 1, so its text names the epoch after its own)
-    let base: Vec<String> = {
-        let doc = String::from_utf8(game_data()("epochs").unwrap()).unwrap();
-        doc.lines().filter_map(|l| l.strip_prefix("  - id: ")).map(str::to_string).collect()
-    };
-    let own = |list: &[String], named: &str| -> Option<String> {
-        let raw = if named == "never" { list.len() } else { list.iter().position(|e| e == named)? };
-        raw.checked_sub(1).map(|n| list[n].clone())
-    };
     let mut compared = 0;
     for line in &before {
         let (id, epoch) = line.split_once(' ').unwrap();
-        let Some(was) = own(&base, epoch).filter(|_| !id.is_empty()) else { continue };
+        if id.is_empty() {
+            continue;
+        }
         let now = after.iter().find_map(|l| l.strip_prefix(&format!("{id} "))).unwrap();
-        let wanted = if id == "s08_imperial_battleship" { "tin".to_string() } else { was };
-        assert_eq!(own(&order, now).as_ref(), Some(&wanted), "{id}");
+        let wanted = if id == "s08_imperial_battleship" { "tin" } else { epoch };
+        // (an empty cell is 0, as `none` is)
+        let now = if now.is_empty() { "none" } else { now };
+        assert_eq!(now, wanted, "{id}");
         compared += 1;
     }
     assert!(compared > 100, "{compared}");
@@ -247,6 +246,88 @@ fn a_cosmetic_mod_changes_no_table() {
     let loaded = run(mods_folder("cosmetic", &mods));
     assert!(loaded.left_out[0].1.contains("cosmetic mod and changes the table dbobjects"), "{:?}", loaded.left_out);
     assert_eq!((loaded.running.len(), loaded.strings.len(), loaded.texts.len()), (1, 1, 0));
+}
+
+/// A 1 x 1 picture of one colour.
+fn targa(blue: u8) -> Vec<u8> {
+    vec![0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 24, 0, blue, 0, 0]
+}
+
+#[test]
+fn a_mods_media_are_imported_once_and_again_when_they_change() {
+    let mods = mods_folder("media", &[("one", "", "ee.mod.use('Extra')"), ("two", "", "")]);
+    let put = |name: &str, data: &[u8]| {
+        let file = mods.join("one").join(name);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, data).unwrap();
+    };
+    put("data/Textures/Bear.TGA", &targa(1));
+    put("data/Textures/bear.sst", b"the .tga goes first");
+    put("data/Sounds/growl.wav", b"sound");
+    put("data/Sounds/notes.txt", b"not for the game");
+    put("Extra/Data/Sounds/Growl.wav", b"louder");
+    let run = || {
+        let mut options = options(mods.clone());
+        options.media = Some(mods.join(".imported"));
+        load(&game_data(), &options).unwrap()
+    };
+    let loaded = run();
+    assert!(loaded.left_out.is_empty(), "{:?}", loaded.log);
+    assert!(loaded.log.iter().any(|l| l == "one: Data/sounds/notes.txt: not a file the game reads"));
+    assert!(loaded.running[1].media.is_none());
+    let media = loaded.running[0].media.clone().unwrap();
+    assert_eq!(media.files.keys().collect::<Vec<_>>(), ["sounds/growl.wav", "textures/bear.tga"]);
+    assert_eq!(fs::read(media.folder.join("sounds/growl.wav")).unwrap(), b"louder");
+    let picture = media.folder.join("textures/bear.png");
+    assert!(fs::read(&picture).unwrap().starts_with(b"\x89PNG"));
+    assert_eq!(fs::read(media.folder.join("textures/bear@1.png")).unwrap(), b"");
+
+    // nothing has changed: what is there stays; then one file does
+    fs::write(&picture, b"mine").unwrap();
+    assert_eq!(run().running[0].media.as_ref(), Some(&media));
+    assert_eq!(fs::read(&picture).unwrap(), b"mine");
+    put("data/Textures/bear.tga", &targa(2));
+    put("data/Textures/Bear.TGA", &targa(2));
+    assert_ne!(run().running[0].media.as_ref().unwrap().files, media.files);
+    assert!(fs::read(&picture).unwrap().starts_with(b"\x89PNG"));
+
+    // a glTF goes before a .cem of the same name, and comes in with its buffer; a new buffer is a new model
+    let gltf = |z: f32| {
+        put("data/Models/bear.cem", b"for the other game");
+        let points = [0.0, 0.0, z, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0].map(f32::to_le_bytes);
+        put("data/Models/Bear.bin", &[points.as_flattened(), &[0, 1, 2]].concat());
+        put(
+            "data/Models/bear.gltf",
+            br#"{"asset":{"version":"2.0"},"nodes":[{"name":"bear","mesh":0}],
+            "meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1}]}],
+            "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},
+                {"bufferView":1,"componentType":5121,"count":3,"type":"SCALAR"}],
+            "bufferViews":[{"buffer":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":3}],
+            "buffers":[{"byteLength":39,"uri":"bear.bin"}]}"#,
+        );
+        let loaded = run();
+        assert!(loaded.left_out.is_empty(), "{:?}", loaded.left_out);
+        let media = loaded.running[0].media.clone().unwrap();
+        assert!(media.files.contains_key("models/bear.gltf") && !media.files.contains_key("models/bear.cem"));
+        (media.files, fs::read(media.folder.join("models/bear.glb")).unwrap())
+    };
+    let (one, other) = (gltf(1.0), gltf(2.0));
+    assert!(one.0 != other.0 && one.1 != other.1);
+    fs::remove_file(mods.join("one/data/Models/Bear.bin")).unwrap();
+    assert!(run().left_out[0].1.ends_with("bear.gltf: buffer \"bear.bin\" not found"), "{:?}", run().left_out);
+    fs::remove_file(mods.join("one/data/Models/bear.gltf")).unwrap();
+
+    // a file that cannot be read and a folder the game does not know stop the mod
+    put("data/Models/bear.cem", b"no model");
+    assert!(run().left_out[0].1.ends_with("bear.cem: not a .cem model"), "{:?}", run().left_out);
+    fs::remove_file(mods.join("one/data/Models/bear.cem")).unwrap();
+    put("data/Textures/lion.png", b"no picture");
+    assert!(run().left_out[0].1.ends_with("lion.png: not a PNG file"), "{:?}", run().left_out);
+    fs::remove_file(mods.join("one/data/Textures/lion.png")).unwrap();
+    put("data/Thumbs.db", b"");
+    assert!(run().left_out.is_empty());
+    put("data/db/dbobjects.dat", b"");
+    assert_eq!(run().left_out[0].1, "its Data/db: this game does not read that from a mod yet");
 }
 
 #[test]

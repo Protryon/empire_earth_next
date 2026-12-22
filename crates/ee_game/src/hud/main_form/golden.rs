@@ -1,0 +1,1153 @@
+//! The main game form's recorded traces (`golden_main_form*.txt`, `golden_mouse_modes.txt`): the original's calls by
+//! number. The numbers live only here. A test host that implements [`Trace`] gets the form's and the mouse modes' traits,
+//! each method answered from its recorded call.
+
+use crate::hud::main_form::{ChatHost, FormAction, FormHost, HeldUnit, MessageSound, Picked, Retired, StatusHost};
+use crate::hud::main_form::{FormHotKey, EE_SCREENS_MF_ERROR_LINES};
+use crate::input::mouse_modes::*;
+use ee_sim::World;
+
+/// The recorded calls. 130 and 141 are retired and never asked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub(crate) enum Op {
+    ErrorLock = 1,
+    HasPlayer = 2,
+    GroupHasFirst = 3,
+    HasViewed = 4,
+    SetUnitSelected = 5,
+    Field = 6,
+    SetField = 7,
+    LogLine = 8,
+    ViewRect = 9,
+    IsCurrent = 10,
+    AddDirty = 11,
+    Poll = 12,
+    Group = 13,
+    MouseCaptured = 14,
+    Scroll = 15,
+    Pick = 16,
+    PickedTile = 17,
+    MouseTile = 18,
+    Release = 19,
+    FindGateWall = 20,
+    PreviewGate = 21,
+    GhostLock = 22,
+    ClearGhosts = 23,
+    WallStart = 24,
+    PreviewWall = 25,
+    PreviewPlacement = 26,
+    BaseCopyData = 27,
+    Resource = 28,
+    LabelInt = 29,
+    LabelSetLong = 30,
+    Population = 31,
+    PopulationLimit = 32,
+    TextSet = 33,
+    TextGet = 34,
+    LabelDiffers = 35,
+    LabelSetText = 36,
+    VictoryEnabled = 37,
+    NumTeams = 38,
+    Countdown = 39,
+    SetMode = 40,
+    Mode = 41,
+    LabelPlayerColor = 42,
+    TextWonder = 43,
+    InCinematic = 44,
+    TextTime = 45,
+    TextString = 46,
+    Fps = 47,
+    HasComms = 48,
+    CommsPaused = 49,
+    HasTeams = 50,
+    SetMuted = 51,
+    Muted = 52,
+    GameResult = 53,
+    PauseText = 54,
+    SetDirty = 55,
+    LagStatus = 56,
+    LagColor = 57,
+    HasInstructions = 58,
+    LogEntries = 59,
+    UpdateCursor = 60,
+    ChatDisplay = 61,
+    ChatCopy = 62,
+    ChatLength = 63,
+    ChatRest = 64,
+    InfoHasText = 65,
+    InfoSetText = 66,
+    InfoHasPortrait = 67,
+    InfoHasButton = 68,
+    InfoPortrait = 69,
+    InfoSound = 70,
+    PlayTime = 71,
+    InfoDuration = 72,
+    InfoScroll = 73,
+    InfoRect = 74,
+    ChatTop = 75,
+    HideMessages = 76,
+    CreateErrorLock = 77,
+    CreateGroup = 78,
+    NewUnitHack = 79,
+    NewPoll = 80,
+    WindowSize = 81,
+    NewScroll = 82,
+    NewAction = 83,
+    EntityGroup = 84,
+    MouseTest = 85,
+    KeyboardTest = 86,
+    WheelZoom = 87,
+    GrabScroll = 88,
+    AddHotKey = 89,
+    HotKeyGroup = 90,
+    ForceUiUpdate = 91,
+    UpdateJit = 92,
+    BuildTerminate = 93,
+    AllDirty = 94,
+    Node = 95,
+    NodeClass = 96,
+    Unit = 97,
+    CanProduce = 98,
+    PlaySound = 99,
+    Ghost = 100,
+    ChatLogError = 101,
+    GateBegin = 102,
+    WallBegin = 103,
+    SelectedCount = 104,
+    Caster = 105,
+    NodeCalamity = 106,
+    CalamityClass = 107,
+    CalamitySet = 108,
+    CalamityCast = 109,
+    RefreshMainForm = 110,
+    MouseFreeze = 111,
+    MouseReset = 112,
+    ScrollEdges = 113,
+    Base = 114,
+    UserPaused = 115,
+    IsServer = 116,
+    Unpause = 117,
+    GraphicsUi = 118,
+    Latency = 119,
+    MasterVolume = 120,
+    MousePosition = 121,
+    LogAppend = 122,
+    CancelEvent = 123,
+    Blinking = 124,
+    FillHack = 125,
+    MainGroup = 126,
+    HasTechs = 127,
+    TextEpochTitle = 128,
+    StatusText = 129,
+    PostGraphics = 131,
+    MainEntityGroup = 132,
+    MainBackground = 133,
+    Background = 134,
+    MediaOld = 135,
+    FormVisible = 136,
+    PlayerMediaId = 137,
+    UsingCarbon = 138,
+    Media = 139,
+    MediaLoad = 140,
+    RedrawAll = 142,
+    InfoStop = 143,
+    PostShowDialog = 144,
+    InfoPause = 145,
+    ChatShadow = 146,
+    SavedGroupRefresh = 147,
+    IconBarUpdate = 148,
+    DrawBackground = 149,
+    MainUiState = 150,
+    UnitSelected = 151,
+    MdCaptured = 152,
+    MdPointer = 153,
+    MdUiState = 154,
+    MdButtons = 155,
+    MdShift = 156,
+    MdView = 157,
+    MdPoint = 158,
+    MdTileSeen = 159,
+    MdPick = 160,
+    MdUnit = 161,
+    MdDamage = 162,
+    MdFirst = 163,
+    MdFirstField = 164,
+    MdCanConvert = 165,
+    MdSend = 166,
+    MdOrderAt = 167,
+    MdEvent = 168,
+    MdCalamityEffect = 169,
+    MdPreview = 170,
+    MdGhost = 171,
+    MdBuild = 172,
+    MdCalamityCheck = 173,
+    MdInGameView = 174,
+    MdEntityEnabled = 175,
+    MdSetEntityGroup = 176,
+    MdCamera = 177,
+    MdHack = 178,
+    MdStart = 179,
+    MdBuildWall = 180,
+    MdGateClear = 181,
+    MdGatePreview = 182,
+    MdPlacement = 183,
+    MdMouseAt = 184,
+    MdKey = 185,
+    MdCinematic = 186,
+}
+
+/// The form's fields ([`Op::Field`], [`Op::SetField`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub(crate) enum Field {
+    StringsChanged = 1,
+    Elapsed = 2,
+    RefreshGroup = 3,
+    UiState = 4,
+    GateDirection = 5,
+    WallState = 6,
+    ClockMode = 7,
+    CursorLocked = 8,
+    InfoBlinking = 9,
+    ButtonBlinking = 10,
+    TooltipShadow = 11,
+    EntityGroup = 12,
+    CurrentGroup = 13,
+    MediaId = 14,
+    EntityGroupSet = 15,
+    B5f0 = 16,
+    HotKeyMode = 17,
+    BuildTech = 18,
+}
+
+/// The in and out values of one recorded call.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Io {
+    pub f: [f32; 4],
+    pub n: [i64; 2],
+}
+
+impl Io {
+    fn at([x, y]: [f32; 2]) -> Self {
+        Self { f: [x, y, 0.0, 0.0], ..Default::default() }
+    }
+    fn n(n: [i64; 2]) -> Self {
+        Self { n, ..Default::default() }
+    }
+    fn f(f: [f32; 4]) -> Self {
+        Self { f, ..Default::default() }
+    }
+}
+
+/// A test host answering the recorded calls.
+pub(crate) trait Trace {
+    fn op(&mut self, op: Op, a: i64, b: i64, io: &mut Io) -> i64;
+    fn text_set(&mut self, text: &[u8]);
+    fn text_get(&mut self) -> Vec<u8>;
+    fn wall_tiles(&mut self, tiles: &[[i32; 2]]);
+    /// The mouse location of the mouse mode under test: the recording gave it to the calls that read it themselves.
+    fn mouse_location(&self) -> [f32; 2] {
+        [0.0; 2]
+    }
+
+    fn a(&mut self, op: Op, a: i64) -> i64 {
+        self.op(op, a, 0, &mut Io::default())
+    }
+    fn ab(&mut self, op: Op, a: i64, b: i64) -> i64 {
+        self.op(op, a, b, &mut Io::default())
+    }
+    fn t(&mut self, op: Op) -> bool {
+        self.a(op, 0) != 0
+    }
+    fn io(&mut self, op: Op, a: i64, b: i64, mut io: Io) -> Io {
+        self.op(op, a, b, &mut io);
+        io
+    }
+    fn field(&mut self, field: Field) -> i64 {
+        self.a(Op::Field, field as i64)
+    }
+    fn set_field(&mut self, field: Field, value: i64) {
+        self.ab(Op::SetField, field as i64, value);
+    }
+    fn size(&mut self, window: i64) -> [u32; 2] {
+        self.io(Op::WindowSize, window, 0, Io::default()).n.map(|v| v as u32)
+    }
+    fn dirty(&mut self, rectangle: [f32; 4]) {
+        self.io(Op::AddDirty, 0, 0, Io::f(rectangle));
+    }
+}
+
+impl<T: Trace> ChatHost for T {
+    fn line_used(&mut self, line: u32) -> bool {
+        self.a(Op::Mode, line.into()) != 0
+    }
+    fn copy_next_line(&mut self, line: u32) {
+        self.a(Op::ChatCopy, line.into());
+    }
+    fn show_on_line(&mut self, line: u32) -> usize {
+        self.a(Op::ChatDisplay, line.into()) as usize
+    }
+    fn message_length(&mut self) -> usize {
+        self.a(Op::ChatLength, 0) as usize
+    }
+    fn drop_shown(&mut self, shown: usize) {
+        self.a(Op::ChatRest, shown as i64);
+    }
+}
+
+impl<T: Trace> StatusHost for T {
+    fn wonder_countdowns(&mut self, _: &mut World) -> Vec<(i64, u32)> {
+        // The recording queried each team separately, including those without a winner.
+        let teams = self.a(Op::NumTeams, 0) as u32;
+        (0..teams)
+            .filter_map(|team| {
+                let mut io = Io::default();
+                let winner = self.op(Op::Countdown, team.into(), 0, &mut io);
+                (winner != 0).then_some((winner, io.n[0] as u32))
+            })
+            .collect()
+    }
+}
+
+impl<T: Trace> FormHost for T {
+    fn retired(&mut self, call: Retired) {
+        match call {
+            Retired::CopyDataStart => {
+                let view = self.io(Op::ViewRect, 0, 0, Io::default()).f;
+                self.a(Op::ErrorLock, 1);
+                let selected = self.t(Op::HasPlayer) && (self.t(Op::GroupHasFirst) || self.t(Op::HasViewed));
+                self.a(Op::SetUnitSelected, selected.into());
+                if self.field(Field::StringsChanged) != 0 {
+                    for line in 0..EE_SCREENS_MF_ERROR_LINES {
+                        self.a(Op::LogLine, line);
+                    }
+                    self.set_field(Field::StringsChanged, 0);
+                }
+                self.a(Op::ErrorLock, 0);
+                if !self.t(Op::IsCurrent) {
+                    self.dirty([view[0], view[1], view[2] - 1.0, view[3] - 1.0]);
+                }
+            }
+            Retired::CreateErrorLock => {
+                self.a(Op::CreateErrorLock, 0);
+            }
+            Retired::ClearLogChanged => self.set_field(Field::StringsChanged, 0),
+            Retired::AppendLogLine => {
+                self.a(Op::LogAppend, 0);
+            }
+            Retired::DamageBottomPanel => {
+                let view = self.io(Op::ViewRect, 0, 0, Io::default()).f;
+                let [width, height] = self.size(1);
+                self.dirty([0.0, view[3], width as f32, height as f32]);
+            }
+            Retired::DamageWindow => {
+                let [width, height] = self.size(1);
+                self.dirty([0.0, 0.0, width as f32, height as f32]);
+            }
+            Retired::SetDirty(control) => {
+                self.a(Op::SetDirty, control.into());
+            }
+            Retired::WheelZoom(event) => {
+                self.a(Op::WheelZoom, event.into());
+            }
+            Retired::GrabScroll => {
+                self.a(Op::GrabScroll, 0);
+            }
+            Retired::CancelEvent => {
+                self.a(Op::CancelEvent, 0);
+            }
+        }
+    }
+    fn set_text(&mut self, text: &[u8]) {
+        self.text_set(text);
+    }
+    fn text(&mut self) -> Vec<u8> {
+        self.text_get()
+    }
+    fn hold_string(&mut self, id: i64) {
+        self.a(Op::TextString, id);
+    }
+    fn hold_game_time(&mut self) {
+        self.a(Op::TextTime, 0);
+    }
+    fn hold_wonder_countdown(&mut self, winner: i64, seconds: u32, _: &mut World) {
+        self.ab(Op::TextWonder, winner, seconds.into());
+    }
+    fn hold_epoch_title(&mut self, _: &mut World) {
+        self.a(Op::TextEpochTitle, 0);
+    }
+    fn label_number(&mut self, label: u32) -> i32 {
+        self.a(Op::LabelInt, label.into()) as i32
+    }
+    fn set_label_number(&mut self, label: u32, value: i32) {
+        self.ab(Op::LabelSetLong, label.into(), value.into());
+    }
+    fn label_differs(&mut self, label: u32) -> bool {
+        self.a(Op::LabelDiffers, label.into()) != 0
+    }
+    fn show_text(&mut self, label: u32) {
+        self.a(Op::LabelSetText, label.into());
+    }
+    fn show_title(&mut self) {
+        self.a(Op::StatusText, 0);
+    }
+    fn color_label(&mut self, label: u32, player: i64, _: &mut World) {
+        self.ab(Op::LabelPlayerColor, label.into(), player);
+    }
+    fn color_lag_icon(&mut self, icon: u32, index: i64, _: &mut World) {
+        self.ab(Op::LagColor, icon.into(), index);
+    }
+    fn set_shown(&mut self, control: u32, shown: bool) {
+        self.ab(Op::SetMode, control.into(), shown.into());
+    }
+    fn has_player(&mut self, _: &mut World) -> bool {
+        self.t(Op::HasPlayer)
+    }
+    fn resource(&mut self, resource: i64, _: &mut World) -> i32 {
+        self.a(Op::Resource, resource) as i32
+    }
+    fn population(&mut self, _: &mut World) -> i32 {
+        self.a(Op::Population, 0) as i32
+    }
+    fn population_limit(&mut self, _: &mut World) -> i32 {
+        self.a(Op::PopulationLimit, 0) as i32
+    }
+    fn game_result(&mut self, _: &mut World) -> i32 {
+        self.a(Op::GameResult, 0) as i32
+    }
+    fn has_technologies(&mut self, _: &mut World) -> bool {
+        self.t(Op::HasTechs)
+    }
+    fn selected_count(&mut self, _: &mut World) -> u32 {
+        self.a(Op::SelectedCount, 0) as u32
+    }
+    fn elapsed(&mut self) -> u32 {
+        self.field(Field::Elapsed) as u32
+    }
+    fn set_elapsed(&mut self, ticks: u32) {
+        self.set_field(Field::Elapsed, ticks.into())
+    }
+    fn refresh_group_wanted(&mut self) -> bool {
+        self.field(Field::RefreshGroup) != 0
+    }
+    fn set_refresh_group_wanted(&mut self, wanted: bool) {
+        self.set_field(Field::RefreshGroup, wanted.into())
+    }
+    fn refresh_main_form(&mut self) {
+        self.a(Op::RefreshMainForm, 0);
+    }
+    fn ui_state(&mut self) -> i64 {
+        self.field(Field::UiState)
+    }
+    fn set_ui_state_field(&mut self, state: i64) {
+        self.set_field(Field::UiState, state)
+    }
+    fn clock_mode(&mut self) -> i32 {
+        self.field(Field::ClockMode) as i32
+    }
+    fn set_clock_mode(&mut self, mode: u32) {
+        self.set_field(Field::ClockMode, mode.into())
+    }
+    fn cursor_locked(&mut self) -> bool {
+        self.field(Field::CursorLocked) != 0
+    }
+    fn set_cursor_locked(&mut self, locked: bool) {
+        self.set_field(Field::CursorLocked, locked.into())
+    }
+    fn info_blinking(&mut self) -> bool {
+        self.field(Field::InfoBlinking) != 0
+    }
+    fn set_info_blinking(&mut self, blinking: bool) {
+        self.set_field(Field::InfoBlinking, blinking.into())
+    }
+    fn button_blinking(&mut self) -> bool {
+        self.field(Field::ButtonBlinking) != 0
+    }
+    fn set_button_blinking(&mut self, blinking: bool) {
+        self.set_field(Field::ButtonBlinking, blinking.into())
+    }
+    fn set_tooltip_shadow(&mut self, shadow: bool) {
+        self.set_field(Field::TooltipShadow, shadow.into())
+    }
+    fn entity_group(&mut self) -> Option<i64> {
+        (self.field(Field::EntityGroupSet) != 0).then(|| self.field(Field::EntityGroup))
+    }
+    fn set_entity_group_field(&mut self, group: i64) {
+        self.set_field(Field::EntityGroupSet, 1);
+        self.set_field(Field::EntityGroup, group);
+    }
+    fn clear_entity_group(&mut self) {
+        self.set_field(Field::EntityGroup, 0)
+    }
+    fn clear_entity_group_set(&mut self) {
+        self.set_field(Field::EntityGroupSet, 0)
+    }
+    fn set_current_group(&mut self, group: u32) {
+        self.set_field(Field::CurrentGroup, group.into())
+    }
+    fn set_media_id(&mut self, media: i32) {
+        self.set_field(Field::MediaId, media.into())
+    }
+    fn set_b5f0(&mut self, value: bool) {
+        self.set_field(Field::B5f0, value.into())
+    }
+    fn hot_key_mode(&mut self) -> u32 {
+        self.field(Field::HotKeyMode) as u32
+    }
+    fn set_hot_key_mode_field(&mut self, mode: u32) {
+        self.set_field(Field::HotKeyMode, mode.into())
+    }
+    fn set_mouse_mode(&mut self, state: usize, mode: MouseMode) {
+        self.ab(Op::MouseTest, state as i64, mode as i64);
+    }
+    fn set_keyboard_mode(&mut self, state: usize, mode: KeyboardMode) {
+        self.ab(Op::KeyboardTest, state as i64, mode as i64);
+    }
+    fn set_build_technology(&mut self, technology: i64) {
+        self.set_field(Field::BuildTech, technology)
+    }
+    fn poll(&mut self) -> u32 {
+        self.a(Op::Poll, 0) as u32
+    }
+    fn base_copy_data(&mut self) -> i64 {
+        self.a(Op::BaseCopyData, 0)
+    }
+    fn mouse_captured(&mut self) -> bool {
+        self.t(Op::MouseCaptured)
+    }
+    fn scroll_at_edges(&mut self, _: &mut World) {
+        self.a(Op::Scroll, 0);
+    }
+    fn update_cursor(&mut self, _: &mut World) {
+        self.a(Op::UpdateCursor, 0);
+    }
+    fn is_current(&mut self) -> bool {
+        self.t(Op::IsCurrent)
+    }
+    fn is_visible(&mut self) -> bool {
+        self.t(Op::FormVisible)
+    }
+    fn redraw_controls(&mut self) {
+        self.a(Op::AllDirty, 0);
+    }
+    fn redraw_all(&mut self) {
+        self.a(Op::RedrawAll, 0);
+    }
+    fn force_ui_update(&mut self) {
+        self.a(Op::ForceUiUpdate, 0);
+    }
+    fn update_jit(&mut self) {
+        self.a(Op::UpdateJit, 0);
+    }
+    fn reset_group(&mut self, _: &mut World) {
+        self.a(Op::Group, 0);
+    }
+    fn refresh_group(&mut self, _: &mut World) {
+        self.a(Op::Group, 1);
+    }
+    fn group_wants_refresh(&mut self, _: &mut World) -> bool {
+        self.a(Op::Group, 2) != 0
+    }
+    fn select_group(&mut self, _: &mut World) {
+        self.a(Op::Group, 3);
+    }
+    fn open_main_group(&mut self, _: &mut World) {
+        self.a(Op::MainGroup, 0);
+    }
+    fn clear_main_group_kind(&mut self) {
+        self.a(Op::MainGroup, 1);
+    }
+    fn pick_under_mouse(&mut self, _: &mut World) -> Picked {
+        match self.a(Op::Pick, 0) {
+            0 => Picked::Nothing,
+            2 => Picked::Wall,
+            _ => Picked::Unit,
+        }
+    }
+    fn picked_tile(&mut self, _: &mut World) -> [i64; 2] {
+        self.io(Op::PickedTile, 0, 0, Io::default()).n
+    }
+    fn release_picked(&mut self, _: &mut World) {
+        self.a(Op::Release, 0);
+    }
+    fn mouse_tile(&mut self, _: &mut World) -> [i64; 2] {
+        self.io(Op::MouseTile, 0, 0, Io::default()).n
+    }
+    fn gate_direction(&mut self) -> i64 {
+        self.field(Field::GateDirection)
+    }
+    fn set_gate_direction(&mut self, direction: i64) {
+        self.set_field(Field::GateDirection, direction)
+    }
+    fn find_gate_wall(&mut self, tile: [i64; 2], direction: i64, _: &mut World) -> Option<i64> {
+        let mut io = Io::n([direction, 0]);
+        (self.op(Op::FindGateWall, tile[0], tile[1], &mut io) != 0).then_some(io.n[0])
+    }
+    fn preview_gate_at_mouse(&mut self, direction: i64, _: &mut World) -> i64 {
+        self.io(Op::PreviewGate, 0, 0, Io::n([direction, 0])).n[0]
+    }
+    fn lock_ghosts(&mut self) {
+        self.a(Op::GhostLock, 1);
+    }
+    fn unlock_ghosts(&mut self) {
+        self.a(Op::GhostLock, 0);
+    }
+    fn clear_ghosts(&mut self, _: &mut World) {
+        self.a(Op::ClearGhosts, 0);
+    }
+    fn wall_state(&mut self) -> i64 {
+        self.field(Field::WallState)
+    }
+    fn wall_start(&mut self) -> [f32; 2] {
+        let f = self.io(Op::WallStart, 0, 0, Io::default()).f;
+        [f[0], f[1]]
+    }
+    fn preview_wall(&mut self, tiles: &[[i32; 2]], _: &mut World) {
+        self.wall_tiles(tiles)
+    }
+    fn preview_placement(&mut self, _: &mut World) {
+        self.a(Op::PreviewPlacement, 0);
+    }
+    fn victory_enabled(&mut self, _: &mut World) -> bool {
+        self.t(Op::VictoryEnabled)
+    }
+    fn in_cinematic(&mut self, _: &mut World) -> bool {
+        self.t(Op::InCinematic)
+    }
+    fn frames_per_second(&mut self) -> f32 {
+        self.io(Op::Fps, 0, 0, Io::default()).f[0]
+    }
+    fn has_communications(&mut self) -> bool {
+        self.t(Op::HasComms)
+    }
+    fn game_paused(&mut self) -> bool {
+        self.t(Op::CommsPaused)
+    }
+    fn user_paused(&mut self, _: &mut World) -> bool {
+        self.t(Op::UserPaused)
+    }
+    fn is_server(&mut self) -> bool {
+        self.t(Op::IsServer)
+    }
+    fn unpause(&mut self) {
+        self.a(Op::Unpause, 0);
+    }
+    fn has_teams(&mut self, _: &mut World) -> bool {
+        self.t(Op::HasTeams)
+    }
+    fn lag_status(&mut self, _: &mut World) -> u16 {
+        self.a(Op::LagStatus, 0) as u16
+    }
+    fn has_instructions(&mut self, _: &mut World) -> bool {
+        self.t(Op::HasInstructions)
+    }
+    fn log_entries(&mut self) -> u32 {
+        self.a(Op::LogEntries, 0) as u32
+    }
+    fn show_result(&mut self, victory: bool, _: &mut World) {
+        self.a(Op::PauseText, victory.into());
+    }
+    fn set_muted(&mut self, muted: bool) {
+        self.a(Op::SetMuted, muted.into());
+    }
+    fn muted(&mut self) -> bool {
+        self.t(Op::Muted)
+    }
+    fn set_sound_latency(&mut self, milliseconds: u32) {
+        self.a(Op::Latency, milliseconds.into());
+    }
+    fn apply_master_volume(&mut self) {
+        self.a(Op::MasterVolume, 0);
+    }
+    fn play_sound(&mut self, sound: i64) {
+        self.a(Op::PlaySound, sound);
+    }
+    fn play_time(&mut self, sample: u32) -> i32 {
+        self.a(Op::PlayTime, sample.into()) as i32
+    }
+    fn has_message_text(&mut self) -> bool {
+        self.t(Op::InfoHasText)
+    }
+    fn show_message_text(&mut self) {
+        self.a(Op::InfoSetText, 0);
+    }
+    fn has_message_portrait(&mut self) -> bool {
+        self.t(Op::InfoHasPortrait)
+    }
+    fn message_has_button(&mut self, _: &mut World) -> bool {
+        self.t(Op::InfoHasButton)
+    }
+    fn show_message_portrait(&mut self, _: &mut World) {
+        self.a(Op::InfoPortrait, 0);
+    }
+    fn load_message_sound(&mut self) -> MessageSound {
+        let [sample, length] = self.io(Op::InfoSound, 0, 0, Io::default()).n.map(|v| v as u32);
+        MessageSound { sample, length }
+    }
+    fn message_duration(&mut self) -> u32 {
+        self.a(Op::InfoDuration, 0) as u32
+    }
+    fn scroll_message(&mut self, time: u32, delay: u32) {
+        self.ab(Op::InfoScroll, time.into(), delay.into());
+    }
+    fn message_bottom_and_top(&mut self) -> [f32; 2] {
+        let f = self.io(Op::InfoRect, 0, 0, Io::default()).f;
+        [f[0], f[1]]
+    }
+    fn message_shown(&mut self) -> bool {
+        self.a(Op::Mode, crate::hud::main_form::EE_SCREENS_MF_CTL_DIALOG_MESSAGE.into()) != 0
+    }
+    fn stop_message(&mut self) {
+        self.a(Op::InfoStop, 0);
+    }
+    fn pause_message(&mut self, paused: bool) {
+        self.a(Op::InfoPause, paused.into());
+    }
+    fn move_chat(&mut self, top: i64, _: &mut World) {
+        self.a(Op::ChatTop, top);
+    }
+    fn set_chat_offset(&mut self, line: u32, offset: i64) {
+        self.ab(Op::ChatShadow, line.into(), offset);
+    }
+    fn hide_messages(&mut self, _: &mut World) {
+        self.a(Op::HideMessages, 0);
+    }
+    fn post_show_dialog(&mut self) {
+        self.a(Op::PostShowDialog, 0);
+    }
+    fn create_group(&mut self, index: i64) {
+        self.a(Op::CreateGroup, index);
+    }
+    fn create_unit_hack(&mut self, _: &mut World) {
+        self.a(Op::NewUnitHack, 0);
+    }
+    fn fill_unit_hack(&mut self) {
+        self.a(Op::FillHack, 0);
+    }
+    fn start_poll(&mut self, milliseconds: u32) {
+        self.a(Op::NewPoll, milliseconds.into());
+    }
+    fn game_size(&mut self) -> [u32; 2] {
+        self.size(0)
+    }
+    fn window_size(&mut self) -> [u32; 2] {
+        self.size(1)
+    }
+    fn create_scroll(&mut self, edges: [f32; 4]) {
+        self.io(Op::NewScroll, 0, 0, Io::f(edges));
+    }
+    fn set_scroll_edges(&mut self, edges: [f32; 4]) {
+        self.io(Op::ScrollEdges, 0, 0, Io::f(edges));
+    }
+    fn create_action(&mut self, action: FormAction) {
+        self.a(Op::NewAction, action as i64);
+    }
+    fn add_hot_key(&mut self, key: &FormHotKey) {
+        let words = |k: [u32; 2]| (u64::from(k[0]) | u64::from(k[1]) << 32) as i64;
+        let [m1, m2, m3] = key.modifiers.map(i64::from);
+        let [pressed, held, released, double] = key.events;
+        let keys = i64::from(key.key) | m1 << 16 | m2 << 32 | m3 << 48;
+        let events = Io::n([words([pressed, held]), words([released, double])]);
+        self.io(Op::AddHotKey, keys, i64::from(key.always) << 32, events);
+    }
+    fn enable_hot_keys(&mut self, group: usize, enabled: bool) {
+        self.ab(Op::HotKeyGroup, group as i64, enabled.into());
+    }
+    fn enable_entity_group(&mut self, group: i64, enabled: bool) {
+        self.ab(Op::EntityGroup, group, enabled.into());
+    }
+    fn enable_main_entity_group(&mut self, group: i64, enabled: bool) {
+        self.ab(Op::MainEntityGroup, group, enabled.into());
+    }
+    fn show_background(&mut self, id: u32, shown: bool) {
+        self.ab(Op::Background, id.into(), shown.into());
+    }
+    fn show_main_background(&mut self, id: u32, shown: bool) {
+        self.ab(Op::MainBackground, id.into(), shown.into());
+    }
+    fn refresh_saved_group(&mut self, control: u32, _: &mut World) {
+        self.a(Op::SavedGroupRefresh, control.into());
+    }
+    fn update_icon_bar(&mut self, _: &mut World) {
+        self.a(Op::IconBarUpdate, 0);
+    }
+    fn hold_node(&mut self, technology: i64, _: &mut World) -> bool {
+        self.a(Op::Node, technology) != 0
+    }
+    fn node_has_class(&mut self, _: &mut World) -> bool {
+        self.t(Op::NodeClass)
+    }
+    fn node_calamity(&mut self, _: &mut World) -> i32 {
+        self.a(Op::NodeCalamity, 0) as i32
+    }
+    fn hold_unit(&mut self, unit: i64, _: &mut World) -> HeldUnit {
+        match self.a(Op::Unit, unit) {
+            0 => HeldUnit::Missing,
+            2 => HeldUnit::Complex,
+            _ => HeldUnit::Simple,
+        }
+    }
+    fn can_produce(&mut self, technology: i64, _: &mut World) -> bool {
+        self.a(Op::CanProduce, technology) != 0
+    }
+    fn log_held_text(&mut self) {
+        self.a(Op::ChatLogError, 0);
+    }
+    fn ghost_of_node(&mut self, _: &mut World) {
+        self.a(Op::Ghost, 0);
+    }
+    fn ghost_of_calamity(&mut self, _: &mut World) {
+        self.a(Op::Ghost, 1);
+    }
+    fn begin_gate(&mut self, technology: i64, _: &mut World) {
+        self.a(Op::GateBegin, technology);
+    }
+    fn begin_wall(&mut self, technology: i64, _: &mut World) {
+        self.a(Op::WallBegin, technology);
+    }
+    fn end_gate(&mut self, _: &mut World) {
+        self.a(Op::BuildTerminate, 1);
+    }
+    fn end_wall(&mut self, _: &mut World) {
+        self.a(Op::BuildTerminate, 0);
+    }
+    fn hold_caster(&mut self, _: &mut World) -> bool {
+        self.t(Op::Caster)
+    }
+    fn hold_calamity(&mut self, calamity: i32, _: &mut World) -> bool {
+        self.a(Op::CalamityClass, calamity.into()) != 0
+    }
+    fn set_calamity(&mut self, technology: i64, _: &mut World) -> i32 {
+        self.a(Op::CalamitySet, technology) as i32
+    }
+    fn cast_calamity(&mut self, _: &mut World) {
+        self.a(Op::CalamityCast, 0);
+    }
+    fn base_activate(&mut self) {
+        self.a(Op::Base, 0);
+    }
+    fn base_deactivate(&mut self) {
+        self.a(Op::Base, 1);
+    }
+    fn base_open(&mut self) {
+        self.a(Op::Base, 2);
+    }
+    fn base_close(&mut self) {
+        self.a(Op::Base, 3);
+    }
+    fn freeze_mouse(&mut self, frozen: bool) {
+        self.a(Op::MouseFreeze, frozen.into());
+    }
+    fn reset_mouse(&mut self, bounds: [f32; 4]) {
+        self.io(Op::MouseReset, 0, 0, Io::f(bounds));
+    }
+    fn place_mouse(&mut self, at: [f32; 2]) {
+        self.io(Op::MousePosition, 0, 0, Io::at(at));
+    }
+    fn post_ui_render_object(&mut self) {
+        self.a(Op::GraphicsUi, 0);
+    }
+    fn fade_in(&mut self) {
+        self.a(Op::PostGraphics, 0);
+    }
+    fn blink_civ_builder_button(&mut self, blinking: bool, _: &mut World) {
+        self.ab(Op::Blinking, 0, blinking.into());
+    }
+    fn blink_briefing(&mut self, blinking: bool) {
+        self.ab(Op::Blinking, 1, blinking.into());
+    }
+    fn hold_old_media(&mut self) -> bool {
+        self.t(Op::MediaOld)
+    }
+    fn player_media(&mut self, _: &mut World) -> i32 {
+        self.a(Op::PlayerMediaId, 0) as i32
+    }
+    fn uses_carbon(&mut self, _: &mut World) -> bool {
+        self.t(Op::UsingCarbon)
+    }
+    fn hold_media(&mut self, media: i32) -> bool {
+        self.a(Op::Media, media.into()) != 0
+    }
+    fn load_media(&mut self) {
+        self.a(Op::MediaLoad, 1);
+    }
+    fn unload_old_media(&mut self) {
+        self.a(Op::MediaLoad, 0);
+    }
+}
+
+impl<T: Trace> MouseHost for T {
+    fn mode_captured(&mut self) -> bool {
+        self.t(Op::MdCaptured)
+    }
+    fn mouse_and_mode(&mut self) -> ([f32; 2], MouseMode) {
+        let mut io = Io::default();
+        let mode = self.op(Op::MdMouseAt, 0, 0, &mut io);
+        ([io.f[0], io.f[1]], mouse_mode(mode))
+    }
+    fn buttons(&mut self) -> MouseButtons {
+        let bits = self.a(Op::MdButtons, 0);
+        let button = |b: i64| ButtonState { pressed: b & 1 != 0, held: b & 2 != 0, released: b & 4 != 0 };
+        MouseButtons { left: button(bits), right: button(bits >> 3) }
+    }
+    fn shift(&mut self) -> i32 {
+        self.a(Op::MdShift, 0) as i32
+    }
+    fn key(&mut self, code: u32) -> Option<KeyState> {
+        let bits = self.a(Op::MdKey, code.into());
+        (bits & 1 != 0).then_some(KeyState { held: bits & 2 != 0, just_pressed: bits & 4 != 0 })
+    }
+    fn set_pointer(&mut self, pointer: i32) {
+        self.a(Op::MdPointer, pointer.into());
+    }
+    fn update_controls(&mut self, _: &mut World) -> i64 {
+        self.a(Op::Base, 5)
+    }
+    fn update_shortcuts(&mut self, _: &mut World) -> i64 {
+        self.a(Op::Base, 6)
+    }
+    fn in_view(&mut self, at: [f32; 2]) -> bool {
+        self.op(Op::MdView, 0, 0, &mut Io::at(at)) != 0
+    }
+    fn in_screen_view(&mut self, at: [f32; 2]) -> bool {
+        self.op(Op::MdView, 1, 0, &mut Io::at(at)) != 0
+    }
+    fn in_game_view(&mut self, at: [f32; 2]) -> bool {
+        self.op(Op::MdInGameView, 0, 0, &mut Io::at(at)) != 0
+    }
+    fn point(&mut self, at: [f32; 2], _: &mut World) -> (bool, [f32; 3]) {
+        let mut io = Io::at(at);
+        let found = self.op(Op::MdPoint, 0, 0, &mut io) != 0;
+        (found, [io.f[0], io.f[1], io.f[2]])
+    }
+    fn point_tile(&mut self, at: [f32; 2], _: &mut World) -> (bool, [i64; 2]) {
+        let mut io = Io::at(at);
+        (self.op(Op::MdPoint, 1, 0, &mut io) != 0, io.n)
+    }
+    fn tile_seen(&mut self, _: &mut World) -> bool {
+        self.t(Op::MdTileSeen)
+    }
+    fn pick(&mut self, at: [f32; 2], _: &mut World) -> bool {
+        self.op(Op::MdPick, 0, 0, &mut Io::at(at)) != 0
+    }
+    fn picked_id(&mut self, _: &mut World) -> i32 {
+        self.a(Op::MdUnit, 0) as i32
+    }
+    fn picked_hostile_seen(&mut self, _: &mut World) -> bool {
+        self.a(Op::MdUnit, 1) != 0
+    }
+    fn picked_family(&mut self, _: &mut World) -> i64 {
+        self.a(Op::MdUnit, 2)
+    }
+    fn picked_can_be_attacked(&mut self, _: &mut World) -> bool {
+        self.a(Op::MdUnit, 3) != 0
+    }
+    fn picked_is_wall(&mut self, _: &mut World) -> bool {
+        self.a(Op::MdUnit, 4) != 0
+    }
+    fn picked_position(&mut self, _: &mut World) -> [i64; 2] {
+        [self.a(Op::MdUnit, 5), self.a(Op::MdUnit, 6)]
+    }
+    fn picked_has_complex(&mut self, _: &mut World) -> bool {
+        self.a(Op::MdUnit, 7) != 0
+    }
+    fn picked_built(&mut self, _: &mut World) -> bool {
+        self.a(Op::MdUnit, 8) != 0
+    }
+    fn picked_garrisons(&mut self, _: &mut World) -> bool {
+        self.a(Op::MdUnit, 9) != 0
+    }
+    fn picked_has_room(&mut self, _: &mut World) -> bool {
+        self.a(Op::MdUnit, 10) != 0
+    }
+    fn picked_in_wonder_set(&mut self, _: &mut World) -> bool {
+        self.a(Op::MdUnit, 11) != 0
+    }
+    fn picked_same_player(&mut self, _: &mut World) -> bool {
+        self.a(Op::MdUnit, 12) != 0
+    }
+    fn damage_factor(&mut self, family: i64, column: i64, _: &mut World) -> f32 {
+        self.io(Op::MdDamage, family, column, Io::default()).f[0]
+    }
+    fn hold_first(&mut self, _: &mut World) -> FirstSelected {
+        let bits = self.a(Op::MdFirst, 0);
+        FirstSelected { found: bits & 1 != 0, present: bits & 2 != 0 }
+    }
+    fn hold_first_of_group(&mut self, _: &mut World) -> bool {
+        self.a(Op::MdFirst, 1) != 0
+    }
+    fn first_alive(&mut self, _: &mut World) -> bool {
+        self.a(Op::MdFirstField, 0) != 0
+    }
+    fn first_has_complex(&mut self, _: &mut World) -> bool {
+        self.a(Op::MdFirstField, 1) != 0
+    }
+    fn first_in_range(&mut self, point: [f32; 3], _: &mut World) -> bool {
+        let [x, y, z] = point;
+        self.op(Op::MdFirstField, 2, 0, &mut Io::f([x, y, z, 0.0])) != 0
+    }
+    fn first_can_rally(&mut self, _: &mut World) -> bool {
+        self.a(Op::MdFirstField, 3) != 0
+    }
+    fn first_is_caster(&mut self, _: &mut World) -> bool {
+        self.a(Op::MdFirstField, 4) != 0
+    }
+    fn can_convert(&mut self, unit: u32, in_range: bool, _: &mut World) -> ConversionCheck {
+        let bits = self.ab(Op::MdCanConvert, unit.into(), in_range.into());
+        ConversionCheck { converts: bits & 1 != 0, in_range: bits & 2 != 0 }
+    }
+    fn send_airport(&mut self, command: AirportCommand, at: [f32; 2], target: i32, queued: bool) {
+        let io = Io { n: [target.into(), queued.into()], ..Io::at(at) };
+        self.io(Op::MdSend, 0, command as i64, io);
+    }
+    fn send_attack_ground(&mut self, at: [f32; 2]) {
+        self.io(Op::MdSend, 1, 0, Io::at(at));
+    }
+    fn send_load_garrison(&mut self, _: &mut World) {
+        self.a(Op::MdSend, 2);
+    }
+    fn send_unload(&mut self, tile: [i64; 2], _: &mut World) {
+        self.io(Op::MdSend, 3, 0, Io::n(tile));
+    }
+    fn send_heal(&mut self, _: &mut World) {
+        self.a(Op::MdSend, 4);
+    }
+    fn send_convert(&mut self, queued: bool, _: &mut World) {
+        self.ab(Op::MdSend, 5, queued.into());
+    }
+    fn send_rally(&mut self, at: [f32; 2], target: i32, queued: bool, _: &mut World) {
+        let io = Io { n: [target.into(), queued.into()], ..Io::at(at) };
+        self.io(Op::MdSend, 6, 0, io);
+    }
+    fn send_flare(&mut self, tile: [i64; 2]) {
+        self.io(Op::MdSend, 7, 0, Io::n(tile));
+    }
+    fn show_order(&mut self, at: [f32; 2], target: OrderTarget, _: &mut World) {
+        self.io(Op::MdOrderAt, target as i64, 0, Io::at(at));
+    }
+    fn add_event(&mut self, tile: [i64; 2], message: i32, _: &mut World) {
+        self.io(Op::MdEvent, message.into(), 0, Io::n(tile));
+    }
+    fn preview_ghosts(&mut self, _: &mut World) {
+        self.a(Op::MdPreview, 0);
+    }
+    fn ghost_count(&mut self, _: &mut World) -> u32 {
+        self.ab(Op::MdGhost, -1, 0) as u32
+    }
+    fn ghost_can_place(&mut self, ghost: u32, _: &mut World) -> bool {
+        self.ab(Op::MdGhost, ghost.into(), 0) != 0
+    }
+    fn ghost_type(&mut self, ghost: u32, _: &mut World) -> u32 {
+        self.ab(Op::MdGhost, ghost.into(), 1) as u32
+    }
+    fn ghost_tile(&mut self, ghost: u32, _: &mut World) -> [i64; 2] {
+        [self.ab(Op::MdGhost, ghost.into(), 2), self.ab(Op::MdGhost, ghost.into(), 3)]
+    }
+    fn build(&mut self, queued: bool, at: [f32; 2], _: &mut World) {
+        self.io(Op::MdBuild, queued.into(), 0, Io::at(at));
+    }
+    fn check_calamity(&mut self, at: [f32; 2], _: &mut World) -> i32 {
+        self.op(Op::MdCalamityCheck, 0, 0, &mut Io::at(at)) as i32
+    }
+    fn show_calamity_effect(&mut self, point: [f32; 3], _: &mut World) {
+        let [x, y, z] = point;
+        self.io(Op::MdCalamityEffect, 0, 0, Io::f([x, y, z, 0.0]));
+    }
+    fn switch_ui_state(&mut self, state: i64, _: &mut World) {
+        self.ab(Op::MdUiState, state, 0);
+    }
+    fn cancel_placement(&mut self, _: &mut World) {
+        self.ab(Op::MdUiState, 0, 1);
+    }
+    fn entity_group_enabled(&mut self, group: i64) -> bool {
+        self.a(Op::MdEntityEnabled, group) != 0
+    }
+    fn select_entity_group(&mut self, group: i64, _: &mut World) {
+        self.a(Op::MdSetEntityGroup, group);
+    }
+    fn clear_camera_targets(&mut self, _: &mut World) {
+        self.a(Op::MdCamera, 0);
+    }
+    fn stop_following(&mut self, _: &mut World) {
+        self.a(Op::MdCamera, 1);
+    }
+    fn update_unit_hack(&mut self, at: [f32; 2], _: &mut World) {
+        self.io(Op::MdHack, 2, 0, Io::at(at));
+    }
+    fn point_unit_hack(&mut self, at: [f32; 2]) {
+        self.io(Op::MdHack, 0, 0, Io::at(at));
+    }
+    fn place_unit_hack(&mut self, at: [f32; 2], _: &mut World) {
+        self.io(Op::MdHack, 1, 0, Io::at(at));
+    }
+    fn start_selection(&mut self, _: &mut World) {
+        let at = Io::at(self.mouse_location());
+        self.io(Op::MdStart, 0, 0, at);
+    }
+    fn start_command(&mut self, _: &mut World) {
+        let at = Io::at(self.mouse_location());
+        self.io(Op::MdStart, 1, 0, at);
+    }
+    fn update_wall(&mut self, _: &mut World) {
+        self.a(Op::MdPlacement, 0);
+    }
+    fn update_gate(&mut self, _: &mut World) {
+        self.a(Op::MdPlacement, 1);
+    }
+    fn build_wall(&mut self, _: &mut World) {
+        self.a(Op::MdBuildWall, 0);
+    }
+    fn build_gate(&mut self, at: [f32; 2], direction: i64, _: &mut World) {
+        self.io(Op::MdBuildWall, 1, direction, Io::at(at));
+    }
+    fn clear_gate_ghosts(&mut self, _: &mut World) {
+        self.a(Op::MdGateClear, 0);
+    }
+    fn preview_gate(&mut self, at: [f32; 2], direction: i64, _: &mut World) -> i64 {
+        self.io(Op::MdGatePreview, 0, 0, Io { n: [direction, 0], ..Io::at(at) }).n[0]
+    }
+    fn end_cinematic(&mut self) {
+        self.a(Op::MdCinematic, 0);
+    }
+    fn cinematic_ending(&mut self, _: &mut World) -> bool {
+        self.a(Op::MdCinematic, 1) != 0
+    }
+    fn pause_cinematic(&mut self) {
+        self.a(Op::MdCinematic, 2);
+    }
+    fn take_screenshot(&mut self) {
+        self.a(Op::MdCinematic, 3);
+    }
+}
+
+/// The recorded number of a mouse mode ([`MouseMode`]'s order is the original table's). The recording also asks for 22,
+/// one past the table, which did nothing: `None` stands for it, and the replay checks that it makes no call.
+pub(crate) fn mouse_mode(number: i64) -> MouseMode {
+    use MouseMode::*;
+    [
+        Normal,
+        BomberRally,
+        FighterRally,
+        AtomicBomberRally,
+        Build,
+        Rally,
+        Unload,
+        Garrison,
+        Calamity,
+        Wall,
+        Gate,
+        TimedAtomicBomberRally,
+        TimedBomberRally,
+        TimedFighterRally,
+        TimedRally,
+        Camera,
+        Heal,
+        None,
+        Flare,
+        AttackGround,
+        ParatrooperRally,
+        Convert,
+        None,
+    ][number as usize]
+}

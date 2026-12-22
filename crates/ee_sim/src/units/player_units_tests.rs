@@ -390,7 +390,7 @@ fn unit_taken_undoes_the_counts_and_the_last_capitol_allows_one_again() {
     let sim_world = &mut crate::World::new();
     let owner = &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
     let mut w = World {
-        state: crate::units::player::PlayState { game_screen: true, interface: true, ..Default::default() },
+        state: crate::units::player::PlayState { game_screen: true, ..Default::default() },
         citizens: vec![TYPE_TOWN_CENTER],
         ..Default::default()
     };
@@ -704,12 +704,12 @@ fn the_slavery_power_makes_a_citizen_every_interval() {
     assert!(FreeUnitPower::Tick.advance(&mut world, player).is_none());
     assert_eq!(world.player_by_handle(player).unwrap().saved.mFreeUnitCounter, 1);
     use std::ops::ControlFlow::{Break, Continue};
-    let seed = world.shared.random.seed();
+    let seed = world.gameplay_seed();
     let mut phase = FreeUnitPower::Tick;
     for (producer, draw, made) in [(capitol.1, 0.7, TYPE_CITIZEN), (center.1, 0.2, TYPE_FEMALE_CITIZEN)] {
         let Some(Continue(cursor)) = phase.advance(&mut world, player) else { panic!("missing draw") };
         assert_eq!(cursor.previous, producer);
-        assert_eq!(world.shared.random.seed(), seed);
+        assert_eq!(world.gameplay_seed(), seed);
         let Some(Break(FreeUnitAction::Produce(cursor, order))) =
             FreeUnitPower::Drawn(cursor, draw).advance(&mut world, player)
         else {

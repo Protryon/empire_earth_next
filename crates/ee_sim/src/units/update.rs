@@ -50,12 +50,12 @@ const ACTION_OPENING: u32 = 15002;
 const ACTION_CLOSING: u32 = 15003;
 /// `kGoalHealUnit` (ee/EEUnitGoal.h; the twelfth round's 13 was wrong: a land medic never worked its heal goal)
 const GOAL_HEAL_UNIT: i32 = 15;
-const UNIT_TYPE_HOUSE: u32 = 0x25;
-const UNIT_TYPE_CAPITOL: u32 = 0x29;
-const UNIT_TYPE_RES_FISH: u32 = 0x13b;
-const UNIT_TYPE_CP_MISSILE_BASE: u32 = 0x2ed;
-const UNIT_TYPE_TELEPORTER: u32 = 0x313;
-const UNIT_TYPE_ROBOTIC_FARM: u32 = 0x33a;
+const UNIT_TYPE_HOUSE: u32 = ee_data::known::unit::B_HOUSE as u32;
+const UNIT_TYPE_CAPITOL: u32 = ee_data::known::unit::B_CAPITOL as u32;
+const UNIT_TYPE_RES_FISH: u32 = ee_data::known::unit::RES_FISH as u32;
+const UNIT_TYPE_CP_MISSILE_BASE: u32 = ee_data::known::unit::CP_MISSILE_BASE as u32;
+const UNIT_TYPE_TELEPORTER: u32 = ee_data::known::unit::B_TELEPORTER as u32;
+const UNIT_TYPE_ROBOTIC_FARM: u32 = ee_data::known::unit::B_ROBOTIC_FARM as u32;
 const FAMILY_WALLS: u32 = 0x2c;
 const RESOURCE_FOOD: i32 = 2;
 /// the flight state 5 (`mCurrentPhysicsOrder`), which the flight state machine enters and leaves at once
@@ -76,13 +76,10 @@ pub(super) struct MiningTick {
     pub mine: Option<u64>,
 }
 
-/// The completion record can precede another edit or follow a callback.
-pub(super) trait Completion {
-    fn done(&mut self);
-}
-
 /// Reads and edits available during one World borrow. No callback can run here.
-pub(super) trait TickData: Completion {
+pub(super) trait TickData {
+    /// The completion record can precede another edit.
+    fn done(&mut self);
     fn regenerate_power(&mut self);
     fn calamity_camouflage(&self) -> bool;
     type Heal;
@@ -138,8 +135,10 @@ pub(super) trait TickData: Completion {
 }
 
 /// Operations which can reenter the simulation run between borrowed phases.
-pub(super) trait UpdateSteps: Completion {
+pub(super) trait UpdateSteps {
     type Heal;
+    /// The completion record of a callback.
+    fn done(&mut self, sim_world: &crate::World);
     fn goal_queues(&mut self, sim_world: &mut crate::World);
     fn hide_conversion_effects(&mut self, sim_world: &mut crate::World);
     fn release_conversion_effect(&mut self, sim_world: &mut crate::World);
@@ -152,7 +151,7 @@ pub(super) trait UpdateSteps: Completion {
     fn orbitals(&mut self, sim_world: &mut crate::World);
     fn effects(&mut self, sim_world: &mut crate::World);
     fn update_citizen(&mut self, sim_world: &mut crate::World);
-    fn update_conversion(&mut self);
+    fn update_conversion(&mut self, sim_world: &crate::World);
     fn camouflage_timer(&mut self, sim_world: &mut crate::World);
     fn animate(&mut self, sim_world: &mut crate::World) -> u32;
     fn fire_on_attack_frame(&mut self, steps: u32, frame: u32, sim_world: &mut crate::World);
@@ -616,7 +615,7 @@ impl<H> Action<H> {
                     Spaceship | Helicopter | Transport | LandTransport | HelicopterTransport | Fortress => {
                         return Some(Read::Regeneration(steps))
                     }
-                    _ => host.done(),
+                    _ => host.done(sim_world),
                 }
             }
             Self::Production(pending) => {
@@ -637,17 +636,17 @@ impl<H> Action<H> {
                 }
                 match kind {
                     BasicPriest => {
-                        host.done();
+                        host.done(sim_world);
                         return Some(Read::PriestCommand(steps));
                     }
                     SpaceBuilding => return Some(Read::Building),
                     LandTransport => host.wheels(sim_world),
                     HelicopterTransport => host.orbitals(sim_world),
                     Transport | Fortress => {}
-                    _ => host.done(),
+                    _ => host.done(sim_world),
                 }
             }
-            Self::Convert => host.update_conversion(),
+            Self::Convert => host.update_conversion(sim_world),
             Self::ClearEffects => {
                 host.release_conversion_effect(sim_world);
                 host.hide_conversion_effects(sim_world);
@@ -786,12 +785,10 @@ mod tests {
     const TRACE_DEPLETE_MINE: i32 = 60;
     const TRACE_ADD_RESOURCE: i32 = 55;
     const TRACE_SET_OPEN_FRACTION: i32 = 58;
-    impl Completion for Mock {
+    impl TickData for Mock {
         fn done(&mut self) {
             self.log.push((TRACE_DONE, 0, 0));
         }
-    }
-    impl TickData for Mock {
         fn regenerate_power(&mut self) {
             self.log.push((TRACE_REGENERATE_POWER, 0, 0));
         }
@@ -954,6 +951,9 @@ mod tests {
         }
     }
     impl UpdateSteps for Mock {
+        fn done(&mut self, _: &crate::World) {
+            self.log.push((TRACE_DONE, 0, 0));
+        }
         type Heal = ();
         fn goal_queues(&mut self, _sim_world: &mut crate::World) {
             self.log.push((TRACE_GOAL_QUEUES, 0, 0));
@@ -991,7 +991,7 @@ mod tests {
         fn update_citizen(&mut self, _sim_world: &mut crate::World) {
             self.log.push((TRACE_UPDATE_CITIZEN, 0, 0));
         }
-        fn update_conversion(&mut self) {
+        fn update_conversion(&mut self, _: &crate::World) {
             self.log.push((TRACE_UPDATE_CONVERSION, 0, 0));
         }
         fn camouflage_timer(&mut self, _sim_world: &mut crate::World) {

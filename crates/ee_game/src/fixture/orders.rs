@@ -72,9 +72,9 @@ const EE_FIXTURE_CATEGORY_LAND_CITIZEN: u64 = 6;
 const EE_FIXTURE_CATEGORY_NAVAL_CITIZEN: u64 = 0x16;
 const EE_FIXTURE_CATEGORY_PLANET_SPACESHIP: u64 = 0x22;
 const EE_FIXTURE_FAMILY_ANIMAL: u64 = 0x11;
-const EE_FIXTURE_TYPE_TOWN_CENTER: u64 = 0x23;
-const EE_FIXTURE_TYPE_CAPITOL: u64 = 0x29;
-const EE_FIXTURE_TYPE_AIRPORT: u64 = 0x42;
+const EE_FIXTURE_TYPE_TOWN_CENTER: u64 = ee_data::known::unit::B_TOWN_CENTER as u64;
+const EE_FIXTURE_TYPE_CAPITOL: u64 = ee_data::known::unit::B_CAPITOL as u64;
+const EE_FIXTURE_TYPE_AIRPORT: u64 = ee_data::known::unit::B_AIRPORT as u64;
 const EE_FIXTURE_OFF_MAP: i64 = -10000;
 
 /// A unit's state before the message, as the rule reads it.

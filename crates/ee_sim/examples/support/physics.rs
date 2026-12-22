@@ -34,6 +34,8 @@ use ee_sim::world::effects::{EffectHandle, EffectPlace};
 use ee_sim::world::game_hooks::{Access, GameWorld, OutputBatch, OutputSink, WorldStore};
 use ee_sim::world::graphic_effects::EffectRow;
 use ee_sim::world::outputs::Output;
+use ee_sim::world::preload::PreloadPost;
+use ee_sim::world::ui_posts::UiPost;
 use ee_sim::world::{Player, Unit, UnitClass};
 use ee_sim::World;
 use std::collections::VecDeque;
@@ -247,6 +249,9 @@ pub(super) enum Event {
     Finish(EffectHandle),
     SeatOut(u32),
     LocalPlayerOut,
+    /// Requests to the host's media loader and interface, which the fixture does not have.
+    Preload(PreloadPost),
+    SavedGroup(i64),
 }
 
 #[derive(Debug, PartialEq)]
@@ -418,7 +423,7 @@ impl Driver {
         let mut effects = EffectStore::new();
         effects.activate(&shared.effect_handles);
         if fresh {
-            shared.random.set_seed(seed);
+            world.restore_gameplay_seed(seed);
             world.set_physics_rate(1, 1.0);
             let mut s = world.shared.clock.saved();
             s.mGameClock = 238_000.;
@@ -636,15 +641,19 @@ impl Driver {
                     let [source, near] = passengers;
                     self.store.update(|sim_world| fire.infect(owner, source, Cast::default(), sim_world));
                     let params = fire.fields.params(false);
-                    let spread = self.store.inspect(|world| {
+                    let spread = self.store.update(|world| {
                         let player = |handle| world.units().get_by_handle(handle).unwrap().rts.mPlayer;
+                        let allied = player(source) == player(near);
+                        let can_infect = fire.can_infect_in(world, near);
+                        // The distance is read only after a lucky draw.
+                        let world = std::cell::RefCell::new(world);
                         contagion::infects(
-                            fire.can_infect_in(world, near),
-                            player(source) == player(near),
+                            can_infect,
+                            allied,
                             params.chance,
                             params.radius * params.radius,
-                            || shared.random.generate(),
-                            || contagion_store::held_distance_in(world, source, near),
+                            || world.borrow_mut().draw(),
+                            || contagion_store::held_distance_in(&world.borrow(), source, near),
                         )
                     });
                     if spread.takes {
@@ -699,6 +708,8 @@ impl Driver {
                 Output::FinishFire(handle) => Event::Finish(handle),
                 Output::ScenarioNotice(ee_sim::world::outputs::ScenarioNotice::SeatOut(id)) => Event::SeatOut(id),
                 Output::ScenarioNotice(ee_sim::world::outputs::ScenarioNotice::LocalPlayerOut) => Event::LocalPlayerOut,
+                Output::Preload(post) => Event::Preload(post),
+                Output::Ui(UiPost::SavedGroup(index)) => Event::SavedGroup(index),
                 other => panic!("unexpected output {other:?}"),
             })
             .collect();
@@ -717,7 +728,7 @@ impl Driver {
             resources_due,
             area_due,
             shift_due,
-            seed: shared.random.seed(),
+            seed: world.gameplay_seed(),
             stock: world.player_by_handle(self.player).unwrap().saved.mResourceCaps[2],
             reservations: self.reservations,
             purchase,
@@ -748,7 +759,7 @@ impl Driver {
                     self.effects.add(key, false, handle.0);
                     assert_eq!(self.effects.find(handle.0), key);
                 }
-                Event::SeatOut(_) | Event::LocalPlayerOut => {}
+                Event::SeatOut(_) | Event::LocalPlayerOut | Event::Preload(_) | Event::SavedGroup(_) => {}
                 Event::Finish(handle) => {
                     let key = self.effects.find(handle.0);
                     assert_ne!(key, 0, "finish must follow ignition");

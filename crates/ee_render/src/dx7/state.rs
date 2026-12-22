@@ -1,5 +1,5 @@
 //! The rasterizer's per-screen DX7 record ([`ScreenState`]): the screen, its Direct3D and device, the device's viewport
-//! (which the clears use) and the card's quirks. The device draws nothing any more (the renderer's passes draw the
+//! (which the clears use). The device draws nothing any more (the renderer's passes draw the
 //! frame), so the GE states' mapping onto D3D render and texture-stage states and their redundant-state caches went
 //! with its last draw (the effects' screen line, R4).
 
@@ -28,8 +28,6 @@ pub struct ScreenState {
     pub device: Option<GxDevice>,
     /// The `GEScreen` the record is for, owned by the rasterizer that enumerated it (none in the tests' records).
     pub screen: Option<OwnedScreen>,
-    pub can_modulate_texture_alpha: bool,
-    pub dirty_rectangle_support: bool,
 }
 
 impl ScreenState {

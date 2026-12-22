@@ -327,20 +327,20 @@ fn lag_status_by_form() {
 #[test]
 fn only_active_game_lag_posts_the_localized_waiting_message() {
     let sim_world = &mut ee_sim::World::new();
-    use crate::hud::main_game::{MainGameHost, EE_SCREENS_TEXT_MG_CHAT_LOG};
+    use crate::hud::main_game::{Numbered, EE_SCREENS_TEXT_MG_CHAT_LOG};
     use crate::ui_runtime::ui_game::{lag_status, publish_lag_status};
 
     #[derive(Default)]
     struct Chat(Vec<Vec<u8>>);
-    impl MainGameHost for Chat {
-        fn call(&mut self, op: u32, _: u32, _: u32, _sim_world: &mut ee_sim::World) -> u32 {
+    impl Numbered for Chat {
+        fn call(&mut self, op: u32, _: u32, _: u32) -> u32 {
             panic!("unexpected control operation {op:#x}")
         }
-        fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
+        fn string(&mut self, id: u32) -> Vec<u8> {
             assert_eq!(id, 30606);
             b"localized waiting text".to_vec()
         }
-        fn put_text(&mut self, which: u32, arg: u32, text: &[u8], _sim_world: &mut ee_sim::World) {
+        fn put_text(&mut self, which: u32, arg: u32, text: &[u8]) {
             assert_eq!((which, arg), (EE_SCREENS_TEXT_MG_CHAT_LOG, 0));
             self.0.push(text.to_vec());
         }

@@ -215,13 +215,13 @@ mod live {
         Storm(StormHits),
     }
 
-    enum Source<'a> {
-        Earthquake(Pulse, &'a ee_base::random::RandomStream),
+    enum Source {
+        Earthquake(Pulse),
         Hurricane(f32),
     }
 
-    enum Callback<'a> {
-        Cracks(&'a ee_base::random::RandomStream),
+    enum Callback {
+        Cracks,
         Observe(OrderObservation),
         Graphic,
         Hit { victim: Victim, attacker: usize, amount: i32 },
@@ -240,7 +240,7 @@ mod live {
 
     /// Keep the original candidates, but sample live state after each hit or
     /// graphic. A capture must run before its graphic, even when unreserved.
-    fn damage(step: &mut DisasterStep<'_>, mut source: Source<'_>, radius: f32, sim_world: &mut crate::World) {
+    fn damage(step: &mut DisasterStep<'_>, mut source: Source, radius: f32, sim_world: &mut crate::World) {
         let mut active = None;
         let mut graphic = None;
         let mut storm_remainder = None;
@@ -248,8 +248,8 @@ mod live {
         while let Some(callback) = (|world: &mut crate::World| {
             if active.is_none() {
                 let (mut sweep, attacker, amount) = match &mut source {
-                    Source::Earthquake(pulse, random) => match pulse.advance(world, step) {
-                        PulseResult::OpenCracks => return Some(Callback::Cracks(random)),
+                    Source::Earthquake(pulse) => match pulse.advance(world, step) {
+                        PulseResult::OpenCracks => return Some(Callback::Cracks),
                         PulseResult::Quiet => return None,
                         PulseResult::Damage { continent, amount } => {
                             (Sweep::Quake { continent, hits: QuakeHits::default() }, step.links.mCasterUnit, amount)
@@ -307,7 +307,7 @@ mod live {
         })(sim_world)
         {
             match callback {
-                Callback::Cracks(random) => calamity_quake_fx::cracks(step, random, sim_world),
+                Callback::Cracks => calamity_quake_fx::cracks(step, sim_world),
                 Callback::Observe(event) => event.emit(step.owner, sim_world),
                 Callback::Graphic => {}
                 Callback::Hit { victim, attacker, amount } => hit(step, victim, attacker, amount, sim_world),
@@ -322,10 +322,9 @@ mod live {
         step: &mut DisasterStep<'_>,
         pulse: Pulse,
         radius: f32,
-        random: &ee_base::random::RandomStream,
         sim_world: &mut crate::World,
     ) {
-        damage(step, Source::Earthquake(pulse, random), radius, sim_world);
+        damage(step, Source::Earthquake(pulse), radius, sim_world);
     }
 
     pub(in crate::tech) fn hurricane(step: &mut DisasterStep<'_>, elapsed: f32, sim_world: &mut crate::World) {

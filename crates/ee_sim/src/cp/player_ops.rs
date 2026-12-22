@@ -54,8 +54,9 @@ pub(super) fn unit_added(world: &mut crate::World, player: u64, unit: u64, recor
         }
         &**p
     });
-    if let Some(note) = scope {
-        note.finish_placement(placement);
+    if let Some(mut note) = scope {
+        note.record_state(placement);
+        note.finish_placement(world);
     }
 }
 
@@ -118,16 +119,19 @@ impl crate::units::player::PlayerMutation for ClearAfterCenters<'_> {
     fn apply_in(self, world: &mut crate::World) {
         let p = world.player_by_handle_mut(self.player).expect("registered player");
         p.computer_mut().expect("computer player").fields.mIsStarted = false;
-        let scope = place_capture::placement_in(world, self.recording, self.player, plce::RESET);
+        let mut scope = place_capture::placement_in(world, self.recording, self.player, plce::RESET);
         let p = world.player_by_handle_mut(self.player).expect("registered player");
         let cp = p.computer_mut().expect("computer player");
         if let Some(placement) = cp.objects.placement.as_mut() {
             Arc::make_mut(placement).reset();
         }
-        if let Some(note) = scope {
-            note.finish_placement(cp.objects.placement.as_deref());
+        if let Some(note) = scope.as_mut() {
+            note.record_state(cp.objects.placement.as_deref());
         }
         cp.fields.lists_mut().zones.clear();
+        if let Some(note) = scope {
+            note.finish_placement(world);
+        }
     }
 }
 
@@ -565,10 +569,10 @@ pub(crate) const CATEGORY_NAVAL_TRANSPORT: u32 = 0x12;
 pub(crate) const CATEGORY_NAVAL_CITIZEN: u32 = 0x16;
 pub(crate) const CATEGORY_SPACE_TRANSPORT: u32 = 0x21;
 pub(crate) const FAMILY_MINES: u32 = 0x16;
-pub(crate) const TYPE_DOCK: i32 = 0x24;
-pub(crate) const TYPE_AIRPORT: i32 = 0x42;
-pub(crate) const PL_TYPE_PATH_POINT: u32 = 0xdf;
-pub(crate) const TYPE_SPACE_DOCK: i32 = 0x2d8;
+pub(crate) const TYPE_DOCK: i32 = ee_data::known::unit::B_DOCK;
+pub(crate) const TYPE_AIRPORT: i32 = ee_data::known::unit::B_AIRPORT;
+pub(crate) const PL_TYPE_PATH_POINT: u32 = ee_data::known::unit::PATHPOINT as u32;
+pub(crate) const TYPE_SPACE_DOCK: i32 = ee_data::known::unit::B_SPACE_DOCK;
 pub(crate) const MOVEMENT_AIR: u8 = 1;
 pub(crate) const MOVEMENT_SEA: u8 = 4;
 pub(crate) const MOVEMENT_SPACE: u8 = 8;

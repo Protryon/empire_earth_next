@@ -59,13 +59,14 @@ pub(super) fn epoch_class(world: &crate::World, g: &CommandSeat<'_>, kind: Forti
         .select_in(world)
         .and_then(|(player, _)| crate::world::PlayerView::from_player(player).epoch_in(world))
         .unwrap_or(0);
+    let era = world.tech().era(epoch);
     let class = match kind {
-        Fortification::Gate => crate::cp::placement::gate_class(epoch),
-        Fortification::Wall => crate::cp::placement::wall_class(epoch),
+        Fortification::Gate => crate::cp::placement::gate_class(era),
+        Fortification::Wall => crate::cp::placement::wall_class(era),
     };
     if let Some(mut scope) = scope {
         scope.word(class as u32);
-        scope.finish_placement(None);
+        scope.finish_placement(world);
     }
     class
 }

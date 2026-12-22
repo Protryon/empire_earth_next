@@ -18,17 +18,10 @@ pub(crate) struct OwnedGame<'t> {
 }
 
 impl OwnedGame<'_> {
-    fn notify_minimap(&self, x: i32, y: i32, on: bool, _world: &crate::World) {
-        #[cfg(not(test))]
-        {
-            let view = self.token.view().map(|v| v.in_arena(_world));
-            let Some(map) = view.and_then(|v| v.map()) else { return };
-            if let Some(display) = map.as_map().sight_display.as_ref() {
-                crate::app::minimap::live::count_cell(display, view, x, y, on);
-            }
+    fn notify_minimap(&self, x: i32, y: i32, on: bool, world: &mut crate::World) {
+        if self.token.view().is_some_and(|v| v.in_arena(world).map().is_some()) {
+            world.minimap.count_cell([x, y], on);
         }
-        #[cfg(test)]
-        let _ = (x, y, on);
     }
 
     fn scope_map(&self) -> MapSource {
@@ -421,7 +414,7 @@ impl super::player::PlayerQuery for WaterSearch<'_> {
                         .is_some_and(|(a, b)| a.is_allied_with(b) && a.saved.mSharedLOS && b.saved.mSharedLOS));
             let mut tiles = Vec::new();
             #[cfg(not(test))]
-            crate::units::uu_ffi::tiles_near_point_recorded(&w.shared.recording, [x, y, 0.], radius, &mut tiles);
+            crate::units::uu_ffi::tiles_near_point_recorded(w, [x, y, 0.], radius, &mut tiles);
             #[cfg(test)]
             crate::units::uu_tiles::tiles_near_point(x, y, radius, &mut tiles);
             Some((visible, tiles))

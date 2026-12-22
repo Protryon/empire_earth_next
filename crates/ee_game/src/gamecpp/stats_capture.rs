@@ -95,7 +95,7 @@ pub(crate) fn capture_sweep(shared: &ee_sim::world::game_hooks::SharedWorld, sim
             statistics(&mut r, &pl.stats_store, pl.statistics.mEndTime);
         }
     };
-    r.u32(shared.random.seed());
+    r.u32(sim_world.gameplay_seed());
     r.commit();
 }
 

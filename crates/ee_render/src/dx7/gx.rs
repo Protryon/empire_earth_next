@@ -4,7 +4,7 @@
 #![allow(clippy::unnecessary_cast)] // c_ulong differs per target
 
 use crate::dx7::api::*;
-use crate::gx::abi::{GxColorKey, GxPixelFormat, GxRect, GxSCaps, GxSurfaceDesc, GxViewport, Rect};
+use crate::gx::abi::{GxPixelFormat, GxRect, GxSCaps, GxSurfaceDesc, GxViewport, Rect};
 use crate::gx::ffi as gxffi;
 use crate::renderer::system::System;
 
@@ -73,7 +73,6 @@ fn surface_desc_c(desc: &SurfaceDesc) -> GxSurfaceDesc {
         dwBackBufferCount: desc.dwBackBufferCount as u32,
         dwMipMapCount: desc.dwMipMapCount as u32,
         dwRefreshRate: desc.dwRefreshRate as u32,
-        ddckCKSrcBlt: GxColorKey::default(),
         ddpfPixelFormat: GxPixelFormat {
             dwSize: core::mem::size_of::<GxPixelFormat>() as u32,
             dwFlags: desc.format.dwFlags as u32,
@@ -117,13 +116,6 @@ impl Gx for SystemGx<'_> {
         let caps = gxffi::dd_get_caps();
         Ok(Caps { dwCaps: caps.dwCaps, dwFXCaps: caps.dwFXCaps })
     }
-    fn available_video_memory(&mut self, _dd: GxDisplay, _caps: u32) -> Result<(u32, u32), GxError> {
-        Ok(gxffi::dd_get_available_vid_mem())
-    }
-    fn device_identifier(&mut self, _dd: GxDisplay) -> Result<Identifier, GxError> {
-        let (text, vendor, device) = self.0.display.dd_get_device_identifier();
-        Ok(Identifier { description: text.into_bytes().into_iter().take(511).collect(), vendor, device })
-    }
     fn devices(&mut self, _direct3d: GxDisplay, f: &mut dyn FnMut(DevCaps) -> bool) -> Result<(), GxError> {
         let _ = f(device_caps());
         Ok(())
@@ -133,9 +125,6 @@ impl Gx for SystemGx<'_> {
     }
     fn release_device(&mut self, d: GxDevice) {
         self.0.display.device_release(d);
-    }
-    fn remove_all_lights(&mut self, _d: GxDevice) {
-        self.0.renderer.scene_lights_mut().clear();
     }
     fn begin_scene(&mut self, _d: GxDevice) -> Result<(), GxError> {
         GxError::check(self.0.device_begin_scene())
@@ -228,8 +217,9 @@ impl Gx for SystemGx<'_> {
     fn unlock_surface(&mut self, s: GxSurface) -> Result<(), GxError> {
         GxError::check(self.0.display.surface_unlock(s.index()))
     }
-    fn set_surface_key(&mut self, s: GxSurface, color: u32) {
-        self.0.display.surface_set_color_key(s.index(), Some(color));
+    /// Only the surface objects' golden replay sets a colour key.
+    fn set_surface_key(&mut self, _s: GxSurface, _color: u32) {
+        unreachable!("no surface of the game has a colour key")
     }
     fn restore_surface(&mut self, _s: GxSurface) -> Result<(), GxError> {
         Ok(())

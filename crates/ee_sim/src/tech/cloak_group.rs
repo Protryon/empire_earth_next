@@ -12,7 +12,7 @@ use crate::{
     World,
 };
 
-const CLOAK_TECHNOLOGY: i32 = 0x43d;
+const CLOAK_TECHNOLOGY: i32 = ee_data::known::tech::CLOAKING_EFFECT;
 
 /// Collect the original roster once. A utility observer can change the
 /// area before the overlap scan, and each queued cast can change later
@@ -35,7 +35,7 @@ impl Event {
         match self {
             #[cfg(not(test))]
             Self::Search(search) => {
-                search.record();
+                search.record(sim_world);
             }
             Self::Order(member, order) => {
                 order.finish(owner, sim_world);

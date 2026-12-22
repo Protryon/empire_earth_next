@@ -30,7 +30,6 @@ pub mod graphics;
 pub mod message;
 pub mod startup;
 pub mod state;
-pub(crate) mod texture_manager;
 pub mod unit_ai_host;
 pub mod unit_class_host;
 pub mod unit_complex_host;
@@ -292,7 +291,7 @@ pub(crate) fn release_surface(
     graphics: &ee_render::renderer::system::Graphics,
     surface: ee_render::ge::cppobj::HeldSurface,
 ) {
-    crate::rts::graphics::release(graphics, crate::rts::graphics::Release::Surface(surface));
+    crate::rts::graphics::release(graphics, surface);
 }
 
 /// Loads or unloads an `EEMedia` handle (an `EEGraphicObject` or `EEGraphicEffect`).
@@ -374,21 +373,10 @@ pub(crate) fn time_of_day() -> ee_base::time::TimeOfDay {
     ee_base::time::time_of_day()
 }
 
-/// Saves or loads a calamity (`ee_gamecpp_calamity_io`).
-pub(crate) fn calamity_io_call(
-    db: &ee_sim::tech::calamity_record::Calamities,
-    calamity: P,
-    file: ee_base::fs::FileHandle,
-    loading: bool,
-    sim_world: &ee_sim::World,
-) -> i32 {
-    // File callbacks also read the class registry. Keep the record guard out of them.
-    let mut record = records::with_calamity(calamity, Clone::clone);
-    let result = calamity_io::ee_gamecpp_calamity_io(db, &mut record, file, loading, sim_world);
-    if loading {
-        records::edit_calamity(calamity, |head| *head = record);
-    }
-    result
+/// Saves the live calamity `calamity` (`ee_gamecpp_calamity_io`).
+pub(crate) fn calamity_save(calamity: P, file: ee_base::fs::FileHandle, sim_world: &ee_sim::World) -> i32 {
+    let mut record = records::calamity(calamity, sim_world).clone();
+    calamity_io::ee_gamecpp_calamity_io(&mut record, file, false, sim_world)
 }
 
 /// `player->GetName()`: the player's name (empty for no player).
@@ -487,7 +475,7 @@ pub(crate) fn mouse_set_position_xy(x: f32, y: f32) {
 }
 
 /// Quits the data preloading thread.
-pub(crate) fn preload_shutdown(preload: &ee_sim::world::preload::PreloadQueue) {
+pub(crate) fn preload_shutdown(preload: &crate::preload_queue::PreloadQueue) {
     crate::preload::shutdown(preload);
 }
 
@@ -574,10 +562,7 @@ pub(crate) fn compute_sound(volume: f32, at: [f32; 3], sim_world: &ee_sim::World
 }
 
 /// Sets `gViewport`'s view rectangle.
-pub(crate) fn viewport_set_view_rect(
-    camera: &ee_sim::world::camera_targets::CameraTargets,
-    rect: &ee_base::math::types::GeRectangle,
-) {
+pub(crate) fn viewport_set_view_rect(camera: &ee_render::camera::GameCamera, rect: &ee_base::math::types::GeRectangle) {
     let vp = rast::update_game_viewport(|vp| {
         vp.set_view_rectangle(rect);
         *vp
@@ -857,22 +842,6 @@ pub(crate) fn goal_cast(
     sim_world: &ee_sim::World,
 ) -> Option<ee_sim::ids::GoalId> {
     goal.filter(|&goal| goal_kind(goal, sim_world) == kind)
-}
-
-/// A packed snapshot of a locked 32-bit GE surface.
-pub(crate) fn surface_pixels(
-    graphics: &ee_render::renderer::system::Graphics,
-    surface: ee_render::ge::cppobj::SurfaceShell,
-) -> Option<Vec<u32>> {
-    #[cfg(not(test))]
-    {
-        crate::rts::ge_direct::surf_pixels(graphics, surface)
-    }
-    #[cfg(test)]
-    {
-        let _ = (graphics, surface);
-        None
-    }
 }
 
 /// Render target pixel format (`ge_direct::desc(render_target(screen)).mPixelFormat`).

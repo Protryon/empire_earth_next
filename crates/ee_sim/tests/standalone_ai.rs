@@ -753,7 +753,7 @@ fn scripted_replay_continues_in_a_fresh_world_with_a_pending_reply() {
     assert_eq!(checkpoint.encode().unwrap(), bytes);
     let saved = script_save(&live, player);
     let clock = live.shared().clock.saved();
-    let seed = live.shared().random.seed();
+    let seed = live.inspect(|world| world.gameplay_seed());
 
     // A different arena installs the content independently. Restore the
     // production player save blocks, never the original Lua interpreter.
@@ -762,7 +762,7 @@ fn scripted_replay_continues_in_a_fresh_world_with_a_pending_reply() {
     assert!(resumed.inspect(|world| ee_sim::world::WorldView::from_world(world).is_none()));
     assert_ne!(player, other);
     resumed.update(|world| world.install_legacy_physics(clock));
-    resumed.shared().random.set_seed(seed);
+    resumed.update(|world| world.restore_gameplay_seed(seed));
     let cp = CpHandle::from(other);
     assert!(resumed.update(|sim_world| next_game::next_load(resumed.as_ref(), cp, &saved.strategy, sim_world)));
     resumed.update(|world| {
@@ -1295,7 +1295,7 @@ fn portable_danger_grid_survives_between_scans_and_is_local_to_the_match() {
     let cp = CpHandle::from(restored);
     assert!(resumed.update(|sim_world| next_game::next_load(resumed.as_ref(), cp, &saved.strategy, sim_world)));
     resumed.update(|world| world.install_legacy_physics(original.shared().clock.saved()));
-    resumed.shared().random.set_seed(original.shared().random.seed());
+    resumed.update(|world| world.restore_gameplay_seed(original.inspect(|world| world.gameplay_seed())));
     resumed.update(|world| {
         let before = checkpoint::save(world, slot).unwrap();
         for end in [0, 5, 13, bytes.len() - 1] {
@@ -1555,7 +1555,7 @@ fn installed_aircraft_choose_a_reachable_holding_side_before_drawing_a_tie_break
     let (key, handle) = world.units_mut().insert(unit, false);
     world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
     let store = WorldStore::new(world);
-    store.shared().random.set_seed(123);
+    store.update(|world| world.restore_gameplay_seed(123));
     for (x, side) in [(0, Some(0)), (11, Some(1)), (5, None)] {
         store.update(|world| {
             let plane = world.units_mut().get_mut(key).unwrap();
@@ -1567,25 +1567,15 @@ fn installed_aircraft_choose_a_reachable_holding_side_before_drawing_a_tie_break
         let order = store.inspect(|world| world.units().get(key).unwrap().complex.mCurrentPhysicsOrder);
         if let Some(chosen) = side {
             assert_eq!(order, chosen);
-            assert_eq!(store.shared().random.seed(), 123);
+            assert_eq!(store.inspect(|world| world.gameplay_seed()), 123);
         } else {
             assert!(order <= 1);
-            assert_ne!(store.shared().random.seed(), 123);
+            assert_ne!(store.inspect(|world| world.gameplay_seed()), 123);
         }
     }
 }
 
-#[test]
-fn installed_wall_route_keeps_the_old_request_until_another_is_admitted() {
-    let script = r#"
-        local first = ai.wall_route(2, 2, 3, 5, 3)
-        local refused = ai.wall_route(3, 2, 3, 5, 3)
-        memory.kept = first ~= nil and refused == nil and ai.wall_route_result(first) ~= false
-        local second = ai.wall_route(2, 5, 3, 2, 3)
-        local third = ai.wall_route(2, 2, 3, 5, 3)
-        memory.replaced = second ~= nil and third ~= nil and third ~= second
-            and ai.wall_route_result(second) == false and ai.wall_route_result(third) ~= false
-    "#;
+fn wall_route_session(script: &str) -> (Arc<WorldStore>, u64) {
     let (store, player, _) = citizen_with_micro(12, true, Some(script));
     store.update(|world| {
         let slot = PlayerId::new(2).unwrap();
@@ -1596,6 +1586,22 @@ fn installed_wall_route_keeps_the_old_request_until_another_is_admitted() {
         world.initialize_player_groups(slot);
         graph::install(world, 12);
     });
+    (store, player)
+}
+
+#[test]
+fn installed_wall_route_keeps_the_old_request_until_another_is_admitted() {
+    let (store, player) = wall_route_session(
+        r#"
+        local first = ai.wall_route(2, 2, 3, 5, 3)
+        local refused = ai.wall_route(3, 2, 3, 5, 3)
+        memory.kept = first ~= nil and refused == nil and ai.wall_route_result(first) ~= false
+        local second = ai.wall_route(2, 5, 3, 2, 3)
+        local third = ai.wall_route(2, 2, 3, 5, 3)
+        memory.replaced = second ~= nil and third ~= nil and third ~= second
+            and ai.wall_route_result(second) == false and ai.wall_route_result(third) ~= false
+    "#,
+    );
     play(&store, 1, &mut ReplyReplay::default());
     let saved = script_save(&store, player);
     let state = next_save::decode(&saved.strategy, 0).unwrap();
@@ -1605,6 +1611,69 @@ fn installed_wall_route_keeps_the_old_request_until_another_is_admitted() {
         assert!(values.contains(&(OwnedKey::Str(key.as_bytes().to_vec()), Value::Bool(true))), "{values:?}");
     }
     retire(&store, player);
+}
+
+#[test]
+fn wall_route_survives_a_save_between_completion_and_lua_collection() {
+    use ee_sim::ai::units_bind::checkpoint;
+
+    let slot = PlayerId::new(1).unwrap();
+    let script = r#"
+        memory.turns = (memory.turns or 0) + 1
+        if not memory.route then
+            memory.route = ai.wall_route(2, 2, 3, 5, 8)
+        elseif memory.turns <= 4 then
+            return
+        elseif not memory.collected then
+            local path = ai.wall_route_result(memory.route)
+            memory.collected = type(path) == "table" and #path > 0
+            memory.once = ai.wall_route_result(memory.route) == false
+        elseif not memory.next then
+            memory.next = ai.wall_route(2, 2, 3, 5, 8) == 2
+        end
+    "#;
+    let (live, player) = wall_route_session(script);
+    for tick in 1..=4 {
+        play(&live, tick, &mut ReplyReplay::default());
+    }
+    let bytes = live.inspect(|w| checkpoint::save(w, slot)).unwrap();
+    assert!(bytes.starts_with(b"EADG\x02\x01\0\0\0\x01"));
+    assert_eq!(live.inspect(|w| checkpoint::save_player(live.as_ref(), w, CpHandle::from(player))).unwrap(), bytes);
+    let saved = script_save(&live, player);
+    let legacy = saved.units;
+    let clock = live.shared().clock.saved();
+    retire(&live, player);
+
+    let (restored, other) = wall_route_session(script);
+    let me = CpHandle::from(other);
+    restored.update(|world| {
+        world.install_legacy_physics(clock);
+        assert!(next_game::next_load(restored.as_ref(), me, &saved.strategy, world));
+        assert!(checkpoint::restore_player(world, me, &bytes));
+        for n in 0..bytes.len() {
+            assert!(!checkpoint::restore(world, slot, &bytes[..n]), "accepted a {n}-byte prefix");
+        }
+        assert_eq!(checkpoint::save(world, slot).unwrap(), bytes);
+        assert!(checkpoint::restore(world, slot, &legacy));
+        assert_eq!(checkpoint::save(world, slot).unwrap(), legacy);
+        assert!(checkpoint::restore(world, slot, &bytes));
+    });
+    play(&restored, 1, &mut ReplyReplay::default());
+    // A consumed request leaves just the counter. Preserve it on another load.
+    restored.update(|world| {
+        let consumed = checkpoint::save(world, slot).unwrap();
+        assert!(consumed.starts_with(b"EADG\x02\x01\0\0\0\0"));
+        assert!(checkpoint::restore_player(world, me, &legacy));
+        assert!(checkpoint::restore_player(world, me, &consumed));
+    });
+    play(&restored, 2, &mut ReplyReplay::default());
+    let state = next_save::decode(&script_save(&restored, other).strategy, 0).unwrap();
+    let mut at = 13;
+    let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else { panic!("missing memory") };
+    for key in ["collected", "once", "next"] {
+        assert!(values.contains(&(OwnedKey::Str(key.as_bytes().to_vec()), Value::Bool(true))), "{values:?}");
+    }
+    retire(&restored, other);
 }
 
 #[test]
@@ -2009,23 +2078,17 @@ fn lua_group_orders_borrow_the_stream_only_after_admission() {
         prepare_group_actor(&store, worker);
         let (end, ai) = turn(&store, 500);
         let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
-        let shared = store.shared();
-        let stream = Arc::downgrade(&shared.random);
-        let refs = stream.strong_count();
-        shared.random.set_seed(41);
-        shared.random.set_trace_in(move |_, _, world: &mut ee_sim::World| {
-            // A draw must be able to reenter after the group read. No
-            // draw-specific Arc is needed while the command owns its store.
-            assert_eq!(stream.strong_count(), refs);
-            assert!(world.player_by_handle(player).is_some());
+        store.update(|world| {
+            world.restore_gameplay_seed(41);
+            world.observe_draws(move |_, world| assert!(world.player_by_handle(player).is_some()));
         });
         ai.replay(&store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
-        shared.random.set_trace(None);
+        store.update(|world| world.ignore_draws());
         // Refused orders consume nothing. A single-member selection still
         // draws exactly once, for the attacker or the acknowledgement.
         let mut expected = ee_base::random::URandom::new(41);
         expected.generate();
-        assert_eq!(shared.random.seed(), expected.seed);
+        assert_eq!(store.inspect(|world| world.gameplay_seed()), expected.seed);
         store.update(|sim_world| end.finish(501, sim_world));
         let saved = next_save::decode(&script_save(&store, player).strategy, 0).unwrap();
         let mut at = 13;
@@ -2398,7 +2461,7 @@ fn placement_budget_failure_releases_the_command_and_keeps_prior_unit_edits() {
     let (end, ai) = turn(&store, 500);
     let catalog =
         [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), fills_garrison: true, ..Default::default() }];
-    let seed = store.shared().random.seed();
+    let seed = store.inspect(|world| world.gameplay_seed());
     ai.replay(&store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
     store.update(|sim_world| end.finish(501, sim_world));
     // Every attempted site search costs over 22,000 of the 300,000
@@ -2406,7 +2469,7 @@ fn placement_budget_failure_releases_the_command_and_keeps_prior_unit_edits() {
     store.inspect(|world| {
         assert!(world.units().get_by_handle(worker).unwrap().complex.mIsDetachedFromAI);
         assert_eq!(world.units().get_by_handle(carrier).unwrap().complex.mGarrisonCount, 2);
-        assert_eq!(world.shared.random.seed(), seed);
+        assert_eq!(world.gameplay_seed(), seed);
     });
     retire(&store, player);
     drop(store);
@@ -2447,7 +2510,7 @@ fn install_sight_spell(world: &mut World, player: u64, worker: u64, installed: b
         // A global sight spell permits both forms of the order.
         let fields =
             EeCalamityClassFields { mClassEnum: 25, mCost: 5, mLifeTime: 1000., mSightBonus: 3., ..Default::default() };
-        world.shared.environment.calamities.replace_classes(vec![Some(ClassSnapshot::read(1, &fields))]);
+        world.calamity_classes.replace_classes(vec![Some(ClassSnapshot::read(1, &fields))]);
     }
     world.units_mut().get_by_handle_mut(worker).unwrap().complex.mPower = 5;
 }
@@ -3289,7 +3352,7 @@ fn offline_match_restores_lua_cooldown_and_market_after_the_first_purchase() {
     assert!(offline::AiCheckpoint::decode(&bytes[..bytes.len() - 1]).is_err());
     let resumed = roster(Some(&seats));
     resumed.update(|world| world.install_legacy_physics(live.shared().clock.saved()));
-    resumed.shared().random.set_seed(live.shared().random.seed());
+    resumed.update(|world| world.restore_gameplay_seed(live.inspect(|world| world.gameplay_seed())));
     let saved = offline::AiCheckpoint::decode(&bytes).unwrap();
     let mut restored = Opponent::install(&resumed, Some(&saved)).unwrap();
     saved.restore(&resumed, None).unwrap();
@@ -3672,7 +3735,7 @@ fn scripted_move_crosses_restored_sub_sectors_with_identical_tick_history() {
             prepare_walker(world, handle);
             world.set_standalone_rate(10, 1.);
         });
-        store.shared().random.set_seed(37);
+        store.update(|world| world.restore_gameplay_seed(37));
     }
     let (mut a, mut b) = (ReplyReplay::default(), ReplyReplay::default());
     let mut visited = Vec::new();
@@ -3682,7 +3745,7 @@ fn scripted_move_crosses_restored_sub_sectors_with_identical_tick_history() {
         play(&resumed, tick, &mut b);
         let sample = observe(&live, actor, &first);
         assert_eq!(sample, observe(&resumed, copy, &second), "tick {tick}");
-        assert_eq!(live.shared().random.seed(), resumed.shared().random.seed());
+        assert_eq!(live.inspect(|world| world.gameplay_seed()), resumed.inspect(|world| world.gameplay_seed()));
         if visited.last() != Some(&sample.sub) {
             visited.push(sample.sub);
         }

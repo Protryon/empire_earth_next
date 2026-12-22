@@ -6,7 +6,6 @@ use super::physics_save::EeUnitsPhysicsSaved;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{GeTransformation, GeVector};
 use ee_base::math::um::lrintf;
-use ee_base::random::RandomStream;
 #[cfg(test)]
 use std::sync::Arc;
 
@@ -173,8 +172,8 @@ impl EeUnitsPhysicsSaved {
         None
     }
 
-    pub fn advance_wind(&self, previous_yaw: f32, random: &RandomStream) -> (f32, GeVector) {
-        wind(previous_yaw, self.mTickTime, random.generate())
+    pub fn advance_wind(&self, previous_yaw: f32, draw: f32) -> (f32, GeVector) {
+        wind(previous_yaw, self.mTickTime, draw)
     }
 
     /// Commit daylight and retain only the timing needed across the wind draw.
@@ -313,7 +312,7 @@ impl PhysicsTick {
     /// between publication and consumption so a draw can reenter the arena.
     pub fn begin(world: &mut crate::World, start_ms: u32) -> Option<Self> {
         let start = world.start_physics_tick()?;
-        let draw = world.shared.random.generate();
+        let draw = world.draw();
         world.consume_physics_tick(start, start_ms, draw)
     }
 }
@@ -380,7 +379,7 @@ mod tests {
         world.install_legacy_physics(saved);
         world.reset_physics(i32::MAX, i32::MIN);
         world.restore_loaded_seed();
-        assert_eq!(world.shared.random.seed(), 1);
+        assert_eq!(world.gameplay_seed(), 1);
         assert_eq!(
             world.shared.clock.saved(),
             EeUnitsPhysicsSaved {
@@ -448,7 +447,7 @@ mod tests {
     fn scheduling_uses_only_the_borrowed_session_and_preserves_interval_debt() {
         let mut world = crate::World::new();
         let other = crate::World::new();
-        let untouched = other.shared.random.seed();
+        let untouched = other.gameplay_seed();
         let session = world.shared.clone();
         world.set_physics_rate(2, 1.0);
         world.install_legacy_physics(EeUnitsPhysicsSaved {
@@ -458,10 +457,8 @@ mod tests {
             ..session.clock.saved()
         });
         let clocks = Arc::strong_count(&session.clock);
-        let streams = Arc::strong_count(&session.random);
         let tick = PhysicsTick::begin(&mut world, 7).unwrap();
         assert_eq!(Arc::strong_count(&session.clock), clocks);
-        assert_eq!(Arc::strong_count(&session.random), streams);
         assert_eq!(tick.clock_ms, 500.);
         let mut saved = world.physics_snapshot(None);
         assert!(saved.area_check_due());
@@ -475,7 +472,7 @@ mod tests {
         assert_eq!(saved.mShiftModeClock, 0.);
         assert_eq!(saved.mNumTicksDone, 1);
         assert_eq!(other.shared.clock.saved().mNumTicksDone, 0);
-        assert_eq!(other.shared.random.seed(), untouched);
+        assert_eq!(other.gameplay_seed(), untouched);
     }
 
     #[test]
@@ -490,10 +487,10 @@ mod tests {
     #[test]
     fn idle_ticks_do_not_draw_and_final_ticks_consume_one_draw() {
         let mut world = crate::World::new();
-        let seed = world.shared.random.seed();
+        let seed = world.gameplay_seed();
         world.set_physics_rate(16, 1.0);
         assert!(PhysicsTick::begin(&mut world, 90).is_none());
-        assert_eq!(world.shared.random.seed(), seed);
+        assert_eq!(world.gameplay_seed(), seed);
         world.finish_match();
         world.admit_live_batch(1);
         assert!(PhysicsTick::begin(&mut world, 91).is_none());
@@ -504,7 +501,7 @@ mod tests {
         assert_eq!(saved.mTicksToProcess, 0);
         let mut expected = ee_base::random::LcgRandom::default();
         expected.generate();
-        assert_eq!(world.shared.random.seed(), expected.seed);
+        assert_eq!(world.gameplay_seed(), expected.seed);
     }
 
     #[test]
@@ -516,10 +513,9 @@ mod tests {
         let session = store.shared();
         let clock = &session.clock;
         store.update(crate::World::publish_clock);
-        let during_start = Arc::downgrade(&store);
-        session.random.set_trace(Some(Arc::new(move |_, _| {
-            during_start.upgrade().unwrap().update(|world| {
-                assert_eq!(world.shared.clock.published_time().game_ms(), Some(62));
+        store.update(|world| {
+            world.observe_draws(|_, world| {
+                assert_eq!(world.published_game_ms(), Some(62));
                 let mut saved = world.physics_snapshot(None);
                 assert_eq!(saved.mTicksToProcess, 1);
                 saved.mTicksToProcess = 4;
@@ -529,9 +525,9 @@ mod tests {
                 saved.mTimeOfDayStep = 0.125;
                 world.install_legacy_physics(saved);
             });
-        })));
+        });
         let start = store.update(crate::World::start_physics_tick).unwrap();
-        let draw = session.random.generate();
+        let draw = store.update(|world| world.draw());
         let tick = store.update(|world| world.consume_physics_tick(start, 14, draw)).unwrap();
         assert_eq!(tick.clock_ms, 62.5);
         let after_start = clock.saved();
@@ -540,9 +536,8 @@ mod tests {
         assert_eq!(after_start.mTickStartTime, 14);
         assert!(after_start.mGameOver);
 
-        let during_wind = Arc::downgrade(&store);
-        session.random.set_trace(Some(Arc::new(move |_, _| {
-            during_wind.upgrade().unwrap().update(|world| {
+        store.update(|world| {
+            world.observe_draws(|_, world| {
                 let mut saved = world.physics_snapshot(None);
                 assert_eq!(saved.mTimeOfDayStep, 0.);
                 saved.mGameTime = 900;
@@ -550,22 +545,22 @@ mod tests {
                 world.install_legacy_physics(saved);
                 world.set_physics_rate(2, 1.);
             });
-        })));
+        });
         let sample = store.update(|world| {
             let mut saved = world.physics_snapshot(None);
             let sample = saved.prepare_weather(0.25, Some(62));
             world.install_legacy_physics(saved);
             sample
         });
-        let weather = sample.finish(0., session.random.generate());
-        session.random.set_trace(None);
+        let weather = sample.finish(0., store.update(|world| world.draw()));
+        store.update(|world| world.ignore_draws());
         assert_eq!(weather.environment_ms, Some(62));
         assert_eq!(weather.daylight, Some(0.25 + (0.125 + 0.0625 * 0.0016666667)));
         let mut expected = ee_base::random::LcgRandom::default();
         expected.generate();
         let yaw = ((expected.generate() * 2.0 - 1.0) * 62.5) * 0.005;
         assert_eq!(weather.yaw.to_bits(), yaw.to_bits());
-        assert_eq!(session.random.seed(), expected.seed);
+        assert_eq!(store.inspect(|world| world.gameplay_seed()), expected.seed);
         assert_eq!(clock.saved().mTimeOfDayStep, -0.25);
         let player = clock.saved().player_tick();
         assert_eq!((player.game_time, player.tick_ms), (900, 500));

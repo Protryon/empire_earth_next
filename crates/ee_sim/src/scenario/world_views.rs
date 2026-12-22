@@ -1477,7 +1477,7 @@ pub(super) fn fixed_player_condition(
             &mut self,
             kind: super::condition::PlayerSelector,
             single: bool,
-            world: &crate::World,
+            world: &mut crate::World,
         ) -> (i32, Vec<i32>) {
             self.0.player_choice(kind, world).resolve(single, |_, _| unreachable!("random selector needs a callback"))
         }
@@ -1877,7 +1877,6 @@ pub(crate) struct ScenarioContext<'w> {
     pub(super) shared: Option<&'w crate::world::game_hooks::SharedWorld>,
     pub view: Option<WorldView<'w>>,
     pub recording: Option<&'w crate::app::capture::Recording>,
-    pub(super) calamities: Option<&'w crate::tech::calamity_record::Calamities>,
     pub(super) capture_scope: super::sm_capture::CaptureScope,
 }
 impl<'w> From<WorldView<'w>> for ScenarioContext<'w> {
@@ -1908,7 +1907,6 @@ impl<'w> ScenarioContext<'w> {
             shared: Some(shared),
             view: Some(view),
             recording: Some(&shared.recording),
-            calamities: Some(&shared.environment.calamities),
             ..Default::default()
         }
     }
@@ -1970,24 +1968,20 @@ impl<'w> ScenarioContext<'w> {
         self.recording.is_some_and(crate::app::capture::Recording::active)
     }
 
-    pub fn seed(self) -> u32 {
-        self.shared.map_or(0, |session| session.random.seed())
+    /// 0 without a session.
+    pub fn seed(self, world: &crate::World) -> u32 {
+        self.shared.map_or(0, |_| world.gameplay_seed())
     }
-    pub fn draw_in(self, low: i32, high: i32, world: &mut crate::World) -> i32 {
-        let (draw, notice) = self.shared.expect("scenario execution requires its session").random.begin_draw();
-        notice.deliver_in(world);
-        ee_base::random::RandomStream::integer_from_draw(draw, low, high)
-    }
-    pub fn draw(self, low: i32, high: i32) -> i32 {
-        self.shared.expect("scenario execution requires its session").random.generate_int(low, high)
+    pub fn draw(self, low: i32, high: i32, world: &mut crate::World) -> i32 {
+        assert!(self.shared.is_some(), "scenario execution requires its session");
+        world.draw_int(low, high)
     }
 
-    /// The table scan is complete and its borrow released before an observer can run.
-    pub(super) fn choose_class(self, pick: super::object::ClassPick) -> i32 {
+    pub(super) fn choose_class(self, pick: super::object::ClassPick, world: &mut crate::World) -> i32 {
         use super::object::ClassPick;
         match pick {
             ClassPick::Fixed(class) => class,
-            ClassPick::Draw(classes) => classes[self.draw(0, classes.len() as i32 - 1) as usize],
+            ClassPick::Draw(classes) => classes[self.draw(0, classes.len() as i32 - 1, world) as usize],
         }
     }
 
@@ -2240,23 +2234,24 @@ mod tests;
 
 #[test]
 fn scenario_draws_only_advance_the_selected_session() {
-    let a = crate::World::new();
+    let mut a = crate::World::new();
     let b = crate::World::new();
-    let expected = ee_base::random::RandomStream::default();
+    let shared = a.shared.clone();
+    let mut expected = ee_base::random::RandomStream::default();
     let ctx = ScenarioContext {
         owner: None,
         view: None,
-        shared: Some(&a.shared),
-        recording: Some(&a.shared.recording),
+        shared: Some(&shared),
+        recording: Some(&shared.recording),
         ..Default::default()
     };
-    let before = b.shared.random.seed();
-    assert_eq!(ctx.draw(-2, 8), expected.generate_int(-2, 8));
-    assert_eq!(a.shared.random.seed(), expected.seed());
-    assert_eq!(ctx.seed(), expected.seed());
-    assert_eq!(ScenarioContext::default().seed(), 0);
-    assert_ne!(a.shared.random.seed(), before);
-    assert_eq!(b.shared.random.seed(), before);
+    let before = b.gameplay_seed();
+    assert_eq!(ctx.draw(-2, 8, &mut a), expected.generate_int(-2, 8));
+    assert_eq!(a.gameplay_seed(), expected.seed());
+    assert_eq!(ctx.seed(&a), expected.seed());
+    assert_eq!(ScenarioContext::default().seed(&a), 0);
+    assert_ne!(a.gameplay_seed(), before);
+    assert_eq!(b.gameplay_seed(), before);
 }
 
 #[cfg(test)]

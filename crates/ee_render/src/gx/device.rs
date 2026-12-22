@@ -1,11 +1,10 @@
 //! `GXDevice` (IDirect3DDevice7) as the old rasterizer still uses it: a render target, a viewport, clears and the
-//! scene's start (the null 3D device's key scenes, the `EE_GX_STATS` summary). The 3D draws are the renderer's.
+//! scene's start (the null 3D device's key scenes). The 3D draws are the renderer's.
 
 use crate::gx::abi::*;
 use crate::gx::cformat;
 use crate::gx::gx::{Backend, Gx, Platform};
 use crate::gx::keys::BlitMode;
-use crate::gx::stats;
 use crate::gx::surface::SurfaceId;
 use crate::gx::uniform::color;
 
@@ -43,29 +42,8 @@ pub fn destroy_device<B: Backend, P: Platform>(gx: &mut Gx<B, P>, device: &mut D
     }
 }
 
-/// `StatsOn`.
-pub fn stats_on<B: Backend, P: Platform>(gx: &mut Gx<B, P>) -> bool {
-    if gx.stats_every == -2 {
-        gx.stats_every = match gx.plat.env("EE_GX_STATS") {
-            Some(value) => cformat::strtol_10(&value).max(1),
-            None => -1,
-        };
-    }
-    gx.stats_every > 0
-}
-
 /// `GXDevice::BeginScene`.
 pub fn begin_scene<B: Backend, P: Platform>(gx: &mut Gx<B, P>) -> GxResult {
-    if stats_on(gx) {
-        gx.stats.scenes += 1;
-        if i64::from(gx.stats.scenes) >= gx.stats_every {
-            let line = stats::stats_line(&gx.stats);
-            gx.log(&line);
-            let live = stats::live_line(gx.live_surfaces(), gx.presents, gx.acquire_failures, &gx.backend.live());
-            gx.log(&live);
-            gx.stats = stats::DrawStats::default();
-        }
-    }
     if gx.null3d_ms == -2 {
         match gx.plat.env("EE_GX_NULL3D") {
             Some(value) => {
@@ -100,9 +78,6 @@ pub fn clear<B: Backend, P: Platform>(
     };
     if !gx.draw_scene {
         return GX_OK;
-    }
-    if stats_on(gx) {
-        gx.stats.clears += 1;
     }
     let v = device.viewport;
     let (target_width, target_height) = (gx.s(target).width as i32, gx.s(target).height as i32);

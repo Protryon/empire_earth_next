@@ -1,16 +1,21 @@
 //! Binary simulation capture. The recording belongs to the world and can span games.
-//! One stream lock protects the writer and the filters for each thread. No caller may
-//! perform a simulation callback or emit another record while holding that lock.
+//! It only sends: every record, folded call and filter change goes in order to the
+//! one writer its host starts ([`Writer`]), which applies the filters, folds the
+//! batches and owns the file. Nothing here waits for another thread but
+//! [`Recording::flush`], which hosts call before they read the file or exit, and a
+//! sender whose writer is far behind.
 //!
 //! Prefer `world.shared.recording` while a World is borrowed (player state, decision
 //! sweeps, formations and path scopes). Across host callbacks carry an active
-//! recording or a bound `capture_record::Record`, never a World or stream guard.
+//! recording or a bound `capture_record::Record`, never a World guard.
 //!
-//! The caller supplies the output writer. Standalone worlds start with capture disabled.
+//! Standalone worlds start with capture disabled.
 
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::io::{self, Write};
-use std::sync::{Mutex, OnceLock};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, OnceLock};
 use std::thread::{current, ThreadId};
 
 /// A consistency check failed. The caller decides whether to stop the run.
@@ -19,11 +24,6 @@ pub enum Divergence {
     UnitStore,
     GroupCommand,
 }
-
-#[cfg(not(test))]
-type Sink = std::io::BufWriter<std::fs::File>;
-#[cfg(test)]
-type Sink = Box<dyn Write + Send>;
 
 /// A trace with a missing record is unusable even if the device recovers
 /// before the final flush. Remember the first error until the driver checks
@@ -123,46 +123,65 @@ pub(crate) trait WorldWriter: Send {
 #[derive(Default)]
 pub struct Recording {
     #[cfg(test)]
-    observer: OnceLock<Mutex<Box<dyn WorldWriter>>>,
+    observer: OnceLock<std::sync::Mutex<Box<dyn WorldWriter>>>,
+    /// Unit tests write in place, so that a sink can look at the world mid-operation.
+    #[cfg(test)]
+    direct: OnceLock<std::sync::Mutex<Writer<Box<dyn Write + Send>>>>,
     pub(crate) unit_step: crate::units::physics_save::CaptureStep,
-    unit_notes: Mutex<crate::units::notes::Notes>,
-    pub(crate) utilities: crate::units::uu_note::Utilities,
-    astar_events: std::sync::atomic::AtomicBool,
-    pub(crate) continent_query: std::sync::atomic::AtomicBool,
-    pub(super) sight: super::sight_capture::Scopes,
-    stream: OnceLock<Mutex<CaptureStream<Sink>>>,
+    astar_events: AtomicBool,
+    pub(crate) continent_query: AtomicBool,
+    decision_tables_done: AtomicBool,
+    civ_manager_done: AtomicBool,
+    area_templates_done: AtomicBool,
+    records: OnceLock<mpsc::SyncSender<CaptureRecord>>,
 }
+
+/// The capture's open scopes, in the World whose operations they cover. Only the
+/// outermost operation of a kind records. They outlive a game, as the recording does.
+#[derive(Debug, Default)]
+pub(crate) struct Scopes {
+    pub(crate) sight: Cell<bool>,
+    pub(crate) placement: RefCell<crate::cp::place_capture::Scopes>,
+    pub(crate) economy: RefCell<crate::units::player_econ::EconCapture>,
+}
+
+/// What a recording sends its writer. Filters go by the thread that sent the record.
+pub enum CaptureRecord {
+    Commit { thread: ThreadId, tag: u32, payload: Vec<u8> },
+    Fold { thread: ThreadId, batch: crate::combat::capture_fold::Batch, data: Vec<u8> },
+    FlushFolds(ThreadId),
+    Only(ThreadId, Vec<u32>),
+    Exclusive(Option<ThreadId>),
+    Hold(bool),
+    Close,
+    Flush(mpsc::Sender<io::Result<()>>),
+}
+
+/// Records a writer may fall behind before the simulation waits for it.
+const BACKLOG: usize = 1 << 16;
 
 impl Recording {
     #[cfg(test)]
     pub(crate) fn attach_in(&self, observer: impl WorldWriter + 'static, tags: &[u32]) -> io::Result<()> {
         self.attach(io::sink(), tags)?;
-        assert!(self.observer.set(Mutex::new(Box::new(observer))).is_ok());
+        assert!(self.observer.set(std::sync::Mutex::new(Box::new(observer))).is_ok());
         Ok(())
     }
     pub(crate) fn commit_in(&self, tag: u32, payload: &[u8], _world: &mut crate::World) {
         self.commit(tag, payload);
         #[cfg(test)]
         if let Some(observer) = self.observer.get() {
-            if self.keeps(tag) {
-                observer.lock().unwrap().write(&record_bytes(tag, payload), _world).unwrap();
-            }
+            observer.lock().unwrap().write(&record_bytes(tag, payload), _world).unwrap();
         }
-    }
-
-    /// Lock only while folding words or checking a store read. A host callback
-    /// may start another action or note on the same recording.
-    pub(crate) fn unit_notes(&self) -> std::sync::MutexGuard<'_, crate::units::notes::Notes> {
-        self.unit_notes.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// Include the individual A* queries in addition to their count and digest.
     pub fn set_astar_events(&self, enabled: bool) {
-        self.astar_events.store(enabled, std::sync::atomic::Ordering::Relaxed);
+        self.astar_events.store(enabled, Ordering::Relaxed);
     }
 
     pub(crate) fn astar_events(&self) -> bool {
-        self.astar_events.load(std::sync::atomic::Ordering::Relaxed)
+        self.astar_events.load(Ordering::Relaxed)
     }
 }
 
@@ -173,150 +192,161 @@ impl std::fmt::Debug for Recording {
 }
 
 impl Recording {
-    /// Attach the game-provided writer once, before running the session.
-    /// A second attachment cannot redirect an existing session's records.
-    #[cfg(not(test))]
-    pub fn attach(&self, writer: Sink, full_combat_tags: &[u32]) -> std::io::Result<()> {
-        self.install(writer, full_combat_tags)
+    /// The queue's other end, for the one writer its host starts before running the
+    /// session. None once taken: nothing can redirect an existing session's records.
+    pub fn connect(&self) -> Option<mpsc::Receiver<CaptureRecord>> {
+        let (send, receive) = mpsc::sync_channel(BACKLOG);
+        self.records.set(send).ok().map(|()| receive)
     }
 
     #[cfg(test)]
-    pub(crate) fn attach(&self, writer: impl Write + Send + 'static, full_combat_tags: &[u32]) -> std::io::Result<()> {
-        self.install(Box::new(writer), full_combat_tags)
+    pub(crate) fn attach(&self, writer: impl Write + Send + 'static, full_combat_tags: &[u32]) -> io::Result<()> {
+        self.direct
+            .set(std::sync::Mutex::new(Writer::new(Box::new(writer), full_combat_tags)))
+            .map_err(|_| io::Error::new(io::ErrorKind::AlreadyExists, "capture already attached"))
     }
 
-    fn install(&self, writer: Sink, full_combat_tags: &[u32]) -> std::io::Result<()> {
-        self.stream
-            .set(Mutex::new(CaptureStream::new(writer, full_combat_tags)))
-            .map_err(|_| std::io::Error::new(std::io::ErrorKind::AlreadyExists, "capture already attached"))
+    /// Whether anything records.
+    pub fn active(&self) -> bool {
+        #[cfg(test)]
+        if self.direct.get().is_some() {
+            return true;
+        }
+        self.records.get().is_some()
+    }
+
+    fn send(&self, record: impl FnOnce() -> CaptureRecord) {
+        #[cfg(test)]
+        if let Some(direct) = self.direct.get() {
+            return direct.lock().unwrap_or_else(|e| e.into_inner()).apply(record());
+        }
+        if let Some(records) = self.records.get() {
+            // The writer only goes away with the process or this session.
+            let _ = records.send(record());
+        }
     }
 }
 
-struct CaptureStream<W> {
-    writer: TraceWriter<W>,
+/// The writing side of a recording, owned by its host's writer thread.
+pub struct Writer<W> {
+    output: TraceWriter<W>,
     filters: Filters,
-    placement: crate::cp::place_capture::Scopes,
-    decision_tables_done: bool,
-    civ_manager_done: bool,
-    area_templates_done: bool,
-    economy: crate::units::player_econ::EconCapture,
     combat: [crate::combat::capture_fold::Folder; 6],
 }
 
-impl<W> CaptureStream<W> {
-    fn new(writer: W, full_combat_tags: &[u32]) -> Self {
+impl<W: Write> Writer<W> {
+    pub fn new(output: W, full_combat_tags: &[u32]) -> Self {
         Self {
-            writer: TraceWriter::new(writer),
+            output: TraceWriter::new(output),
             filters: Default::default(),
-            placement: Default::default(),
-            decision_tables_done: false,
-            civ_manager_done: false,
-            area_templates_done: false,
-            economy: Default::default(),
             combat: crate::combat::capture_fold::folders(full_combat_tags),
         }
     }
 
-    fn claim_decision_tables(&mut self) -> bool {
-        !std::mem::replace(&mut self.decision_tables_done, true)
+    /// Write until the recording is gone.
+    pub fn run(mut self, records: mpsc::Receiver<CaptureRecord>) {
+        for record in records {
+            self.apply(record);
+        }
+        let _ = self.output.flush();
+    }
+
+    fn apply(&mut self, record: CaptureRecord) {
+        let Self { output, filters, combat } = self;
+        match record {
+            CaptureRecord::Commit { thread, tag, payload } => {
+                if filters.keeps(tag, thread) {
+                    let _ = output.write_all(&record_bytes(tag, &payload));
+                }
+            }
+            CaptureRecord::Fold { thread, batch, data } => {
+                let folder = &mut combat[batch as usize];
+                folder.add(&data, filters.keeps(folder.tag, thread), output);
+            }
+            CaptureRecord::FlushFolds(thread) => {
+                for folder in combat {
+                    folder.flush(filters.keeps(folder.tag, thread), output);
+                }
+            }
+            CaptureRecord::Only(thread, tags) => filters.set_only(thread, &tags),
+            CaptureRecord::Exclusive(thread) => filters.exclusive = thread,
+            CaptureRecord::Hold(on) => filters.held = on,
+            CaptureRecord::Close => filters.closed = true,
+            CaptureRecord::Flush(done) => {
+                let _ = done.send(output.flush());
+            }
+        }
     }
 }
 
 impl Recording {
-    fn with_stream<R>(&self, f: impl FnOnce(&mut CaptureStream<Sink>) -> R) -> Option<R> {
-        let mut stream = self.stream.get()?.lock().unwrap_or_else(|e| e.into_inner());
-        Some(f(&mut stream))
-    }
-
-    /// Only access the scope metadata while locked. Player callbacks may
-    /// emit records themselves, so run them after releasing the lock.
-    pub(crate) fn with_economy<R>(
-        &self,
-        f: impl FnOnce(&mut crate::units::player_econ::EconCapture) -> R,
-    ) -> Option<R> {
-        self.with_stream(|s| f(&mut s.economy))
-    }
-
-    pub(crate) fn with_placement<R>(&self, f: impl FnOnce(&mut crate::cp::place_capture::Scopes) -> R) -> Option<R> {
-        self.with_stream(|s| f(&mut s.placement))
-    }
-
-    pub(crate) fn fold_combat(&self, which: crate::combat::capture_fold::Batch, data: &[u8]) {
-        self.with_stream(|s| {
-            let folder = &mut s.combat[which as usize];
-            folder.add(data, s.filters.keeps(folder.tag, current().id()), &mut s.writer);
-        });
+    pub(crate) fn fold_combat(&self, batch: crate::combat::capture_fold::Batch, data: &[u8]) {
+        self.send(|| CaptureRecord::Fold { thread: current().id(), batch, data: data.to_vec() });
     }
 
     pub fn flush_combat(&self) {
-        self.with_stream(|s| {
-            for folder in &mut s.combat {
-                folder.flush(s.filters.keeps(folder.tag, current().id()), &mut s.writer);
-            }
-        });
+        self.send(|| CaptureRecord::FlushFolds(current().id()));
+    }
+
+    /// True once for each active recording.
+    fn claim(&self, done: &AtomicBool) -> bool {
+        self.active() && !done.swap(true, Ordering::Relaxed)
     }
 
     /// Reserve the first upgrade's manager header before its nested file loads.
     pub(crate) fn claim_civ_manager(&self) -> bool {
-        self.with_stream(|s| !std::mem::replace(&mut s.civ_manager_done, true)).unwrap_or(false)
+        self.claim(&self.civ_manager_done)
     }
 
-    /// Reserve AETP once per stream. Release the lock before any template,
-    /// effect or save callbacks, which may themselves produce records.
+    /// Reserve AETP once per recording, before any template, effect or save
+    /// callbacks, which may themselves produce records.
     pub fn begin_area_tick(&self) -> AreaTick {
-        self.with_stream(|s| {
-            if std::mem::replace(&mut s.area_templates_done, true) {
-                AreaTick::EffectsOnly
-            } else {
-                AreaTick::WithTemplates
-            }
-        })
-        .unwrap_or(AreaTick::Inactive)
+        if !self.active() {
+            AreaTick::Inactive
+        } else if self.claim(&self.area_templates_done) {
+            AreaTick::WithTemplates
+        } else {
+            AreaTick::EffectsOnly
+        }
     }
 
     pub(crate) fn claim_decision_tables(&self) -> bool {
-        self.with_stream(CaptureStream::claim_decision_tables).unwrap_or(false)
-    }
-
-    pub fn active(&self) -> bool {
-        self.stream.get().is_some()
-    }
-
-    pub fn keeps(&self, tag: u32) -> bool {
-        self.with_stream(|s| s.filters.keeps(tag, current().id())).unwrap_or(false)
+        self.claim(&self.decision_tables_done)
     }
 
     pub fn commit(&self, tag: u32, payload: &[u8]) {
-        self.with_stream(|s| {
-            if s.filters.keeps(tag, current().id()) {
-                let _ = s.writer.write_all(&record_bytes(tag, payload));
-            }
-        });
+        self.send(|| CaptureRecord::Commit { thread: current().id(), tag, payload: payload.to_vec() });
     }
 
+    /// Wait until the file has every record sent so far. The first write that failed
+    /// is an error of this and every later flush. The simulation never calls this.
     pub fn flush(&self) -> io::Result<()> {
-        self.with_stream(|s| s.writer.flush()).unwrap_or(Ok(()))
+        if !self.active() {
+            return Ok(());
+        }
+        let (done, written) = mpsc::channel();
+        self.send(|| CaptureRecord::Flush(done));
+        written.recv().unwrap_or_else(|_| Err(io::Error::other("the capture's writer has stopped")))
     }
-}
 
-impl Recording {
+    /// Keep only these tags of this thread's records; none lifts the filter.
     pub fn only(&self, tags: &[u32]) {
-        self.with_stream(|s| s.filters.set_only(current().id(), tags));
+        self.send(|| CaptureRecord::Only(current().id(), tags.to_vec()));
     }
     pub fn exclusive(&self, on: bool) {
-        self.with_stream(|s| s.filters.exclusive = on.then(|| current().id()));
+        self.send(|| CaptureRecord::Exclusive(on.then(|| current().id())));
     }
     pub fn close(&self) {
-        self.with_stream(|s| s.filters.closed = true);
+        self.send(|| CaptureRecord::Close);
     }
     pub fn hold(&self, on: bool) {
-        self.with_stream(|s| s.filters.held = on);
+        self.send(|| CaptureRecord::Hold(on));
     }
 }
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use std::sync::Arc;
+    use std::sync::{Arc, Mutex};
 
     /// Use the real writer without changing EE_SIM_CAPTURE for other threads.
     pub(crate) fn recorded(run: impl FnOnce(&Arc<Recording>)) -> Vec<u8> {
@@ -380,6 +410,27 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_connected_writer_gets_every_record_in_order_and_ends_with_the_recording() {
+        let owner = Recording::default();
+        owner.commit(1, b"before the writer");
+        let records = owner.connect().unwrap();
+        assert!(owner.connect().is_none());
+        let writer = std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            Writer::new(&mut bytes, &[]).run(records);
+            bytes
+        });
+        owner.commit(1, b"one");
+        owner.only(&[2]);
+        owner.commit(1, b"filtered");
+        owner.commit(2, b"two");
+        owner.flush().unwrap();
+        owner.fold_combat(crate::combat::capture_fold::Batch::Condition, b"filtered");
+        drop(owner);
+        assert_eq!(writer.join().unwrap(), [record_bytes(1, b"one"), record_bytes(2, b"two")].concat());
+    }
+
+    #[test]
     fn interleaved_worlds_do_not_redirect_or_share_capture() {
         let a = crate::World::new();
         let b = crate::World::new();
@@ -424,7 +475,7 @@ pub(crate) mod tests {
             // A nested callback writes first. Holding a record cannot lock the stream.
             owner.commit(2, b"inner");
             outer.commit();
-            owner.with_stream(|s| s.filters.set_only(current().id(), &[2]));
+            owner.only(&[2]);
             outer.commit();
             std::thread::scope(|scope| {
                 scope.spawn(|| outer.commit());
@@ -470,7 +521,7 @@ pub(crate) mod tests {
         let tag = u32::from_le_bytes(*b"NMDC");
         let bytes = recorded(|owner| {
             capture_decision(owner, DecisionKind::CommandRuns, &[7, -2]);
-            owner.with_stream(|s| s.filters.set_only(current().id(), &[1]));
+            owner.only(&[1]);
             capture_decision(owner, DecisionKind::SelectionMarksLocal, &[19]);
         });
         assert_eq!(bytes, record_bytes(tag, &payload(DecisionKind::CommandRuns, &[7, -2])));
@@ -479,9 +530,9 @@ pub(crate) mod tests {
     #[test]
     fn held_combat_records_never_reach_the_writer() {
         let bytes = recorded(|owner| {
-            owner.with_stream(|s| s.filters.held = true);
+            owner.hold(true);
             owner.fold_combat(crate::combat::capture_fold::Batch::Condition, b"ignored");
-            owner.with_stream(|s| s.filters.held = false);
+            owner.hold(false);
             owner.flush_combat();
         });
         assert!(bytes.is_empty());
@@ -551,10 +602,13 @@ pub(crate) mod tests {
 
     #[test]
     fn decision_tables_are_emitted_once_per_recording_across_games() {
-        let mut recording = CaptureStream::new(Vec::<u8>::new(), &[]);
+        let recording = Recording::default();
+        assert!(!recording.claim_decision_tables());
+        recording.attach(io::sink(), &[]).unwrap();
         assert!(recording.claim_decision_tables());
         assert!(!recording.claim_decision_tables());
-        let mut next = CaptureStream::new(Vec::<u8>::new(), &[]);
+        let next = Recording::default();
+        next.attach(io::sink(), &[]).unwrap();
         assert!(next.claim_decision_tables());
         assert!(!recording.claim_decision_tables());
     }
@@ -607,7 +661,6 @@ pub(crate) mod tests {
         disabled.exclusive(false);
         disabled.only(&[]);
         assert!(!disabled.active());
-        assert!(!disabled.keeps(tags[0]));
 
         let bytes = recorded(|owner| {
             owner.only(&tags);

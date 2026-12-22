@@ -384,7 +384,7 @@ mod live {
                 sim_world,
             ) {
                 let (first, last) = plan.interval;
-                pending = Some((plan, self.scene.draw_in(first, last, sim_world)));
+                pending = Some((plan, self.scene.draw(first, last, sim_world)));
             }
         }
     }

@@ -11,7 +11,7 @@
 
 use super::*;
 use crate::hud::main_game::{
-    self, MainGameHost, EE_SCREENS_GAME_MG_COPY_BITMAPS, EE_SCREENS_GAME_MG_SELECTED_COMMAND,
+    self, Numbered, EE_SCREENS_GAME_MG_COPY_BITMAPS, EE_SCREENS_GAME_MG_SELECTED_COMMAND,
     EE_SCREENS_GAME_MG_SET_FORMATION, EE_SCREENS_MG_FORMATION,
 };
 
@@ -126,8 +126,8 @@ impl CameraHost for World {
     }
 }
 
-impl MainGameHost for World {
-    fn call(&mut self, op: u32, a: u32, b: u32, _world: &mut ee_sim::World) -> u32 {
+impl Numbered for World {
+    fn call(&mut self, op: u32, a: u32, b: u32) -> u32 {
         match op {
             EE_SCREENS_GAME_MG_SELECTED_COMMAND => {
                 return if self.unit.iter().all(|&u| u) { self.commands[a as usize] } else { 0 };
@@ -150,12 +150,6 @@ impl MainGameHost for World {
             other => panic!("unexpected op {other:#x}"),
         }
         0
-    }
-    fn put_text(&mut self, which: u32, _: u32, _: &[u8], _sim_world: &mut ee_sim::World) {
-        panic!("unexpected text {which:#x}");
-    }
-    fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
-        panic!("unexpected string {id}");
     }
 }
 

@@ -7,14 +7,14 @@ use crate::World;
 
 /// Unit types with special terrain rules.
 mod k {
-    pub const T_FARM: u64 = 0x2a;
-    pub const T_GRANARY: u64 = 0x34;
-    pub const T_AIRPORT_RUNWAY: u64 = 0xf0;
-    pub const T_CAMERA_OBJECT: u64 = 0x167;
-    pub const T_VOLCANO: u64 = 0x16e;
-    pub const T_GRANARY_IMPROVED: u64 = 0x2ba;
-    pub const T_SPACE_TURRET: u64 = 0x302;
-    pub const T_ORBITAL_SPACE_STATION: u64 = 0x31f;
+    pub const T_FARM: u64 = ee_data::known::unit::B_FARM as u64;
+    pub const T_GRANARY: u64 = ee_data::known::unit::B_GRANARY as u64;
+    pub const T_AIRPORT_RUNWAY: u64 = ee_data::known::unit::B_AIRPORT_RUNWAY as u64;
+    pub const T_CAMERA_OBJECT: u64 = ee_data::known::unit::X_CAMERA_OBJECT as u64;
+    pub const T_VOLCANO: u64 = ee_data::known::unit::VOLCANO as u64;
+    pub const T_GRANARY_IMPROVED: u64 = ee_data::known::unit::B_GRANARY_IMPROVED as u64;
+    pub const T_SPACE_TURRET: u64 = ee_data::known::unit::B_SPACE_TURRET as u64;
+    pub const T_ORBITAL_SPACE_STATION: u64 = ee_data::known::unit::W_ORBITAL_SPACE_STATION as u64;
     /// `kBuildingZOffset`, the turret's and the station's heights (0x4cc9fc, 0x4cca00)
     pub const BUILDING_Z_OFFSET: f32 = 0.01;
     pub const WALL_HEIGHT: f32 = 0.7;

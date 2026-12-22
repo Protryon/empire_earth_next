@@ -75,12 +75,6 @@ pub struct GxSCaps {
     pub dwCaps2: u32,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct GxColorKey {
-    pub dwColorSpaceLowValue: u32,
-    pub dwColorSpaceHighValue: u32,
-}
-
 #[derive(Clone, Copy, Debug, Default)]
 pub struct GxSurfaceDesc {
     pub dwSize: u32,
@@ -91,7 +85,6 @@ pub struct GxSurfaceDesc {
     pub dwBackBufferCount: u32,
     pub dwMipMapCount: u32,
     pub dwRefreshRate: u32,
-    pub ddckCKSrcBlt: GxColorKey,
     pub ddpfPixelFormat: GxPixelFormat,
     pub ddsCaps: GxSCaps,
 }

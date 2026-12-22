@@ -32,11 +32,19 @@ pub(crate) fn check_capture(
     }
 }
 
+/// Start the thread that writes the session's capture. It ends with the recording.
+fn write_capture(recording: &ee_sim::app::capture::Recording, file: std::fs::File, full_tags: Vec<u32>) {
+    let records = recording.connect().expect("a new session's recording");
+    std::thread::Builder::new()
+        .name("capture".into())
+        .spawn(move || ee_sim::app::capture::Writer::new(std::io::BufWriter::new(file), &full_tags).run(records))
+        .expect("capture thread");
+}
+
 fn owned_world(graphics: &ee_render::renderer::system::Graphics) -> WorldStore {
     // Install the renderer's cache before loading any model definitions.
     let media = graphics.media();
-    let mut world = World::with_render_resources(media.models.model_reader(), media.camera.clone());
-    world.active_casts.set_publisher(crate::gamecpp::global_objects::publish_cast);
+    let mut world = World::with_render_resources(media.models.model_reader(), media.camera.targets.clone());
     if let Some(path) = std::env::var_os("EE_SIM_CAPTURE").filter(|v| !v.is_empty()) {
         world.shared.recording.set_astar_events(
             std::env::var_os("EE_SIM_CAPTURE_ASTAR_EVENTS")
@@ -49,10 +57,9 @@ fn owned_world(graphics: &ee_render::renderer::system::Graphics) -> WorldStore {
                 std::env::var_os(format!("EE_SIM_CAPTURE_{name}_FULL")).map(|_| u32::from_le_bytes(*tag))
             })
             .collect();
-        let result = std::fs::File::create(&path)
-            .and_then(|file| world.shared.recording.attach(std::io::BufWriter::new(file), &full_tags));
-        if let Err(error) = result {
-            eprintln!("Could not open simulation capture {path:?}: {error}");
+        match std::fs::File::create(&path) {
+            Ok(file) => write_capture(&world.shared.recording, file, full_tags),
+            Err(error) => eprintln!("Could not open simulation capture {path:?}: {error}"),
         }
     }
     let heap = pool_off(std::env::var_os("EE_UNIT_POOL").as_ref().map(|v| v.as_encoded_bytes()));
@@ -122,6 +129,15 @@ impl RwGate {
         st.writer_active = true;
     }
 
+    fn try_enter_write(&self) -> bool {
+        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if st.writer_active || st.readers > 0 {
+            return false;
+        }
+        st.writer_active = true;
+        true
+    }
+
     fn leave_write(&self) {
         let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         assert!(st.writer_active, "RwGate::leave_write with no active writer");
@@ -142,9 +158,17 @@ pub struct WorldCell {
     // Map only the current UI queue entry to the session's logical dialog.
     // The physics thread publishes this after the camera callbacks finish.
     dialog: Mutex<Option<(usize, ee_sim::scenario::round::DialogId)>>,
+    /// The renderer's camera. The World shares its followed units and modes, and copies its view.
+    pub(crate) camera: std::sync::Arc<ee_render::camera::GameCamera>,
     /// Held around a walk or a rebuild of the placement ghosts (`mGhostUnitsLock`), whose
     /// media callbacks run between two borrows of the world.
     pub(crate) ghost_section: std::sync::Arc<ee_base::ts::ReentrantMutex>,
+    /// The UI's queue, for the simulation's outputs and the game's threads.
+    pub(crate) ui: crate::ui_runtime::ui_posts::UiRegistration,
+    /// The media loader's queue. The simulation, the UI and the loader itself use it.
+    pub(crate) preload: std::sync::Arc<crate::preload_queue::PreloadQueue>,
+    /// What the minimap shows, for graphics and the UI.
+    pub(crate) minimap: crate::rts::minimap::Published,
     // Written once, by the network's start; the UI and network threads read it.
     build: OnceLock<crate::gamecpp::entry::BuildIdentity>,
     pub(crate) farms: crate::gamecpp::session_objs::FarmRoute,
@@ -222,8 +246,15 @@ impl WorldCell {
         use crate::gamecpp::{global_objects, records};
         use ee_sim::world::view::{HeaderReaders, PublishedWorld};
         static READERS: HeaderReaders = HeaderReaders {
-            rts: global_objects::world_rts,
-            fields: global_objects::world_fields,
+            // The simulation reads these all the time. Only a record being written needs the ordered access.
+            rts: |owner, read| match owner.rts_record.try_read_recursive() {
+                Some(rts) => read(&rts),
+                None => global_objects::with_world_rts(owner, |rts| read(rts)),
+            },
+            fields: |owner, read| match owner.world_record.try_read_recursive() {
+                Some(fields) => read(&fields),
+                None => global_objects::with_world_fields(owner, |fields| read(fields)),
+            },
             game_options: |owner| records::world_options(records::world_handle(owner)),
             lobby_options: records::lobby_options,
         };
@@ -252,13 +283,17 @@ impl WorldCell {
         Self {
             #[cfg(not(test))]
             llm: Default::default(),
+            camera: graphics.media().camera.clone(),
             graphics_run: crate::graphics_owner::RunGraphics::new(graphics),
             voices: Default::default(),
             physics: Default::default(),
             dialog: Default::default(),
             ghost_section: Default::default(),
-            build: OnceLock::new(),
+            ui: Default::default(),
+            preload: Default::default(),
             farms: Default::default(),
+            minimap: Default::default(),
+            build: OnceLock::new(),
             cheats: Default::default(),
             game_timer: Default::default(),
             order_capture: Default::default(),
@@ -282,9 +317,10 @@ impl WorldCell {
     #[cfg(test)]
     pub(crate) fn isolated() -> Self {
         let graphics = crate::graphics_owner::start();
-        let mut world =
-            World::with_render_resources(graphics.media().models.model_reader(), graphics.media().camera.clone());
-        world.active_casts.set_publisher(crate::gamecpp::global_objects::publish_cast);
+        let world = World::with_render_resources(
+            graphics.media().models.model_reader(),
+            graphics.media().camera.targets.clone(),
+        );
         let access = WorldStore::new(world);
         let shared = access.shared();
         Self {
@@ -292,14 +328,18 @@ impl WorldCell {
             physics: Default::default(),
             dialog: Default::default(),
             ghost_section: Default::default(),
-            build: OnceLock::new(),
+            ui: Default::default(),
+            preload: Default::default(),
             farms: Default::default(),
+            minimap: Default::default(),
+            build: OnceLock::new(),
             cheats: Default::default(),
             game_timer: Default::default(),
             order_capture: Default::default(),
             calamity_classes: Default::default(),
             terrain_views: Default::default(),
             session: OnceLock::new(),
+            camera: graphics.media().camera.clone(),
             graphics_run: crate::graphics_owner::RunGraphics::new(graphics),
             world: Some(access),
             shared: Some(shared),
@@ -499,9 +539,6 @@ impl Drop for AccessMode {
 }
 
 impl WorldScope<'static> {
-    pub(crate) fn empty() -> Self {
-        Self { owner: None, token: ee_sim::world::WorldRead::unpublished(), _guard: None }
-    }
     /// Hold only the synchronization gate. No publication or arena is opened.
     pub(crate) fn write_guard() -> Self {
         let guard = (is_lock_ready() && !is_locked_on_current_thread()).then(|| {
@@ -556,6 +593,17 @@ impl WorldScope<'static> {
             AccessMode::Writer
         });
         Self::for_owner(Some(owner), guard)
+    }
+
+    /// The gate for a thread that must not wait for its holder.
+    #[cfg(not(test))]
+    pub(crate) fn try_write_guard() -> Option<Self> {
+        if !is_lock_ready() || is_locked_on_current_thread() || !GATE.try_enter_write() {
+            return None;
+        }
+        COUNTS.with(|slot| slot.set(LockCounts { reads: 0, writing: true }));
+        let guard = Some(AccessMode::Writer);
+        Some(Self { owner: None, token: ee_sim::world::WorldRead::unpublished(), _guard: guard })
     }
 
     pub(crate) fn read_session(owner: &'static WorldCell) -> Self {
@@ -694,8 +742,10 @@ impl WorldCell {
         };
         let (result, batch) = crate::gamecpp::net::before_local_delivery(|| {
             store.commit_at(caller, |world| {
+                self.camera.refresh(&mut world.camera);
                 let result = f(world);
                 crate::gamecpp::game_actions_cpp_host::finish_releases(world);
+                self.minimap.note(world);
                 result
             })
         });
@@ -838,7 +888,7 @@ impl WorldCell {
                     handle,
                 ),
                 #[cfg(not(test))]
-                Output::PlayerAlert(alert) => self.alerts.deliver(alert, &sim_world.shared.minimap),
+                Output::PlayerAlert(alert) => self.alerts.deliver(alert, &mut sim_world.minimap),
                 #[cfg(test)]
                 Output::Effect { .. }
                 | Output::AreaIcon(_)
@@ -859,6 +909,8 @@ impl WorldCell {
                     crate::gamecpp::calamity_capture::observe_order(self, observation, sim_world)
                 }
                 Output::ObserveCalamity(cast) => crate::gamecpp::calamity_capture::observe_cast(self, cast, sim_world),
+                Output::Ui(post) => self.ui.deliver(post),
+                Output::Preload(post) => self.preload.post_media(post),
                 Output::GraphicMedia(request) => {
                     crate::preload_media::graphic_request(&self.shared().graphics, request.row, request.load);
                 }
@@ -1056,7 +1108,7 @@ mod tests {
         let second = WorldCell::isolated();
         for cell in [&first, &second] {
             let session = cell.shared();
-            assert!(Arc::ptr_eq(&cell.graphics().media().camera, &session.camera));
+            assert!(Arc::ptr_eq(&cell.camera.targets, &session.camera));
             assert!(std::ptr::eq(session.environment.graphics(), session.graphics.as_ref()));
             assert!(Arc::ptr_eq(session.environment.graphic_effects(), &session.graphic_effects));
             assert!(Arc::ptr_eq(&session.environment.areas, &session.areas));

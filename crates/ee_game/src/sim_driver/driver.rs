@@ -378,7 +378,7 @@ impl Driver {
     }
 
     /// Flush the driver files before the recording and host streams. The
-    /// recording has its own stream lock, so release the output lock first.
+    /// recording waits for its writer, so release the output lock first.
     fn flush_outputs(&self, mut exit_status: i32) -> i32 {
         if let Some(tape) = &self.input_tape {
             exit_status = trace_status(exit_status, "input tape", tape.flush());
@@ -604,6 +604,7 @@ impl Driver {
         &self,
         owner: &crate::sim_world::WorldCell,
         shared: &ee_sim::world::game_hooks::SharedWorld,
+        map: &mut crate::rts::minimap::WorkingMap,
         sim_world: &mut ee_sim::World,
     ) {
         self.game.close_scenario_dialog(owner, sim_world);
@@ -633,7 +634,9 @@ impl Driver {
         let current = world.as_ref().map_or(-1, |w| w.current_player_index());
         let epochs = world.as_ref().map(|w| crate::game_log::player_epochs(w, count, sim_world)).unwrap_or_default();
         let save_ready = !options.save_copper
-            || epochs.iter().enumerate().skip(1).any(|(i, &epoch)| i as i64 != current && epoch >= 2);
+            || epochs.iter().enumerate().skip(1).any(|(i, &epoch)| {
+                i as i64 != current && sim_world.tech().era(epoch) >= Some(ee_data::era::Era::Copper)
+            });
         // --save-at: the save requests, as EEPhysics::AutoSave sends one (quiet, no autosave trimmed)
         loop {
             let k = {
@@ -726,7 +729,7 @@ impl Driver {
             // minutes and storms at ten
             if capture && time >= ticks.next_minimap_ms {
                 ticks.next_minimap_ms += 60000;
-                self.game.capture_minute(sim_world, shared);
+                self.game.capture_minute(owner, map, sim_world, shared);
             }
             if options.app_sweep && ticks.app_sweeps == 0 && time >= 300000 {
                 ticks.app_sweeps = 1;
@@ -1237,7 +1240,7 @@ impl Driver {
                 sim_world,
             )
         });
-        session_cell.command(|sim_world| self.game.set_switches(&self.switches(), sim_world));
+        self.game.set_switches(session_cell, &self.switches());
         if after_game {
             // (the first game's wall time and phases count from the process's start)
             let mut t = lock(&self.times);
@@ -1626,7 +1629,7 @@ impl Driver {
         super::sim_host::configure_defeat_guard(owner, enabled, Some(&self.defeat_report), sim_world);
         lock(&self.out).recording = std::sync::Arc::downgrade(&shared.recording);
         if let Some((ms, path)) = &self.process.rng_trace {
-            shared.trace_draws(path.into(), *ms);
+            sim_world.trace_draws(Some(super::draw_trace::open(path.into(), *ms)));
         }
         let hold = {
             let o = self.opt();
@@ -1649,10 +1652,10 @@ impl Driver {
         }
     }
 
-    pub fn start_process(&self, sim_world: &mut ee_sim::World) {
+    pub fn start_process(&self, owner: &crate::sim_world::WorldCell) {
         let o = self.opt().clone();
         let games = self.process.games.as_str();
-        self.game.set_switches(&self.switches(), sim_world);
+        self.game.set_switches(owner, &self.switches());
         ee_base::plat_core::sim::set_driver_paths(&self.process.data, &self.process.config);
         if !self.process.tick_dumps.is_empty() || self.assert_finite() {
             self.game.tick_hook();

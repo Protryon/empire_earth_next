@@ -44,7 +44,7 @@ impl ActionChange {
             action,
             #[cfg(not(test))]
             shot: matches!(action, Action::Missile | Action::Projectile)
-                .then(|| crate::combat::shots::ShotAction::read(&target, entry.capture.is_some())),
+                .then(|| crate::combat::shots::ShotAction::read(&target, entry.capture)),
             #[cfg(not(test))]
             entry,
         }
@@ -491,7 +491,7 @@ pub mod game {
                     kind,
                     target: update.target,
                     class,
-                    capture: update.capture,
+                    capture: update.capture.is_some(),
                 });
             }
             Update::Priest => {
@@ -557,7 +557,12 @@ pub mod game {
                         return (u.unit.mHitPoints > 0 && u.complex.mVelocity != 0.0)
                             .then(|| Emission::Trail(ClassEffect::new(ctx.world, trail.raw() as u64)));
                     }
-                    Effect::Dock if !matches!(cls.mUnitType, 36 | 65) => return None,
+                    Effect::Dock
+                        if ![ee_data::known::unit::B_DOCK, ee_data::known::unit::B_NAVY_YARD]
+                            .contains(&(cls.mUnitType as i32)) =>
+                    {
+                        return None
+                    }
                     _ => {}
                 }
                 let ripple = links.mRippleEffect;
@@ -567,7 +572,10 @@ pub mod game {
                 let u = ctx.unit?;
                 let hp = u.unit.mHitPoints;
                 let due = match effect {
-                    Effect::Catalina => ctx.world.class(u.unit.mUnitClass?)?.fields.mUnitType == 731 && hp != 0,
+                    Effect::Catalina => {
+                        ctx.world.class(u.unit.mUnitClass?)?.fields.mUnitType == ee_data::known::unit::A_CATALINA as u32
+                            && hp != 0
+                    }
                     Effect::Land => hp > 0,
                     _ => hp != 0,
                 };

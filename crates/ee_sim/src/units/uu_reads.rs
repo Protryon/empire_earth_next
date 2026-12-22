@@ -64,9 +64,10 @@ pub fn is_unit_movable(hit_points: i64, category: u64, class_max_velocity: f32) 
     }
 }
 
-/// `EEIsSameResearch`: the same technology, or the twins 0x432 and 0x5ab.
+/// `EEIsSameResearch`: the same technology, or the two citizens.
 pub fn is_same_research(first: i32, second: i32) -> bool {
-    first == second || (first == 0x432 && second == 0x5ab) || (first == 0x5ab && second == 0x432)
+    use ee_data::known::tech::{CITIZEN, FEMALE_CITIZEN};
+    first == second || matches!((first, second), (CITIZEN, FEMALE_CITIZEN) | (FEMALE_CITIZEN, CITIZEN))
 }
 
 /// `EEGetResourceIndex`: a resource's column (wood 0, stone 1, gold 2, iron 3; food 5 off the map, else 6 for a

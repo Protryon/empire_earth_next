@@ -827,7 +827,6 @@ pub enum ClassAsset {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Release {
-    Effect(u64),
     Sample(u64),
     Functor,
 }
@@ -868,25 +867,18 @@ impl ClassSnapshot {
         };
         items.into_iter().flatten().filter(|asset| !matches!(asset, Effect(0) | Sound(0)))
     }
-    pub fn releases(&self) -> impl Iterator<Item = Release> {
-        use Release::*;
-        let [e1, e2, e3, e4] = self.effects.map(Effect);
-        let items = match self.kind {
-            kind::AREA_EFFECT | kind::AE_EXTRA_DAMAGE | kind::AE_MIND_CONTROL => ordered([e2, e1, e3, Functor]),
-            kind::CLOAKING => ordered([e1]),
-            kind::DROP_OBJECT | kind::LOGIC_BOMB => ordered([e1, e2, e3]),
-            kind::EARTHQUAKE => ordered([e2, e1]),
-            kind::FIRE => ordered([Functor, e1, e2]),
-            kind::HURRICANE => ordered([e2, e3, e1]),
-            kind::LEPROSY => ordered([e1, Functor]),
-            kind::MORALE => ordered([e1]),
-            kind::PLAGUE => ordered([e1, Functor]),
-            kind::TELEPORT => ordered([e1, e2]),
-            kind::TIME_WARP => ordered([e1, e2, e3, e4]),
-            kind::VOLCANO => ordered([Sample(self.sounds[0]), e1, e2, e3, e4]),
-            _ => ordered([]),
-        };
-        items.into_iter().flatten().filter(|asset| !matches!(asset, Effect(0) | Sample(0)))
+    /// What the class owns. Its effects belong to the db table.
+    pub fn releases(&self) -> Option<Release> {
+        match self.kind {
+            kind::AREA_EFFECT
+            | kind::AE_EXTRA_DAMAGE
+            | kind::AE_MIND_CONTROL
+            | kind::FIRE
+            | kind::LEPROSY
+            | kind::PLAGUE => Some(Release::Functor),
+            kind::VOLCANO => Some(Release::Sample(self.sounds[0])).filter(|asset| *asset != Release::Sample(0)),
+            _ => None,
+        }
     }
 }
 #[test]

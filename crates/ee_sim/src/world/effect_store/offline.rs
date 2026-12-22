@@ -12,23 +12,11 @@ use crate::units::{step::UnitStep, FinalRelease};
 use crate::world::{
     effects::{AreaIcon, EffectHandle, EffectPlace, EffectRequest},
     game_hooks::GameWorld,
-    graphic_effects::{GraphicEffectId, GraphicEffects, GraphicKind},
+    graphic_effects::{GraphicEffectId, GraphicKind},
     outputs::{Output, UnitSwap},
     unit::Units,
 };
-use std::{collections::BTreeMap, sync::Arc};
-
-#[derive(Debug)]
-struct Graphic {
-    table: Arc<GraphicEffects>,
-    id: GraphicEffectId,
-}
-
-impl Drop for Graphic {
-    fn drop(&mut self) {
-        self.table.release(self.id.handle());
-    }
-}
+use std::collections::BTreeMap;
 
 /// Records whose lifetime holds a simulation unit even without a renderer.
 #[derive(Debug)]
@@ -139,7 +127,7 @@ struct Holders {
     binding: Binding,
     attachment: UnitId,
     target: Option<UnitId>,
-    graphic: Graphic,
+    graphic: GraphicEffectId,
     released_once: bool,
 }
 
@@ -336,19 +324,16 @@ impl crate::World {
         flight: Option<Projectile>,
         binding: Binding,
     ) {
-        let table = self.shared.graphic_effects.clone();
         let mut retain = |handle| {
             let id = self.units().id_of_handle(handle).expect("admitted unit");
             self.units_mut().add_holder(id).expect("held generation");
             id
         };
         let attachment = retain(attachment);
-        let graphic = Graphic { table, id: graphic_effect };
-        graphic.table.retain(graphic.id.handle());
         let target = target.map(retain);
         let session = self.offline_projectiles.as_mut().unwrap();
         session.admit(
-            Holders { handle: 0, binding, attachment, target, graphic, released_once: false },
+            Holders { handle: 0, binding, attachment, target, graphic: graphic_effect, released_once: false },
             reserved,
             flight,
         );
@@ -363,7 +348,7 @@ impl crate::World {
 
 enum Pending {
     Draw(crate::units::cls_status::Recoil),
-    Destroy { last: FinalRelease, tail: Option<(Graphic, UnitId)> },
+    Destroy { last: FinalRelease, next: Option<UnitId> },
 }
 
 /// The effect retained a generation, not an address. Begin the final
@@ -387,7 +372,7 @@ fn prepare(world: &mut crate::World, update: &mut EffectUpdate) -> Option<Pendin
             EffectAction::Step(key, tick) => {
                 let held = projectiles.holders.get_mut(&key).expect("indexed effect");
                 if let Some(mut lifetime) = held.binding.attachment.take() {
-                    let (unit, handle, graphic) = (held.attachment, held.handle, held.graphic.id);
+                    let (unit, handle, graphic) = (held.attachment, held.handle, held.graphic);
                     let expired = lifetime.expired(world, unit, graphic, tick);
                     let held = world.offline_projectiles.as_mut()?.holders.get_mut(&key).expect("indexed effect");
                     held.binding.attachment = Some(lifetime);
@@ -416,12 +401,11 @@ fn prepare(world: &mut crate::World, update: &mut EffectUpdate) -> Option<Pendin
                 let Some(held) = projectiles.release(key) else { continue };
                 if let Some(id) = held.target {
                     if let Some(last) = release(world, id) {
-                        return Some(Pending::Destroy { last, tail: Some((held.graphic, held.attachment)) });
+                        return Some(Pending::Destroy { last, next: Some(held.attachment) });
                     }
                 }
-                drop(held.graphic);
                 if let Some(last) = release(world, held.attachment) {
-                    return Some(Pending::Destroy { last, tail: None });
+                    return Some(Pending::Destroy { last, next: None });
                 }
             }
         }
@@ -440,7 +424,7 @@ pub(crate) fn update(owner: &dyn GameWorld, tick: EffectTick, sim_world: &mut cr
         }
         if let Some(id) = attachment.take() {
             if let Some(last) = release(world, id) {
-                return Some(Pending::Destroy { last, tail: None });
+                return Some(Pending::Destroy { last, next: None });
             }
         }
         prepare(world, &mut update)
@@ -451,12 +435,9 @@ pub(crate) fn update(owner: &dyn GameWorld, tick: EffectTick, sim_world: &mut cr
                 let Some(drawn) = recoil.finish(owner, sim_world) else { return };
                 roll = Some(drawn);
             }
-            Pending::Destroy { last, tail } => {
+            Pending::Destroy { last, next } => {
                 last.finish(owner, sim_world);
-                if let Some((graphic, next)) = tail {
-                    drop(graphic);
-                    attachment = Some(next);
-                }
+                attachment = next;
             }
         }
     }

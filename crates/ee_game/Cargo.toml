@@ -22,6 +22,7 @@ iced_widget = { version = "0.14.0", default-features = false, features = ["image
 ee_audio = { path = "../ee_audio" }
 ee_base = { path = "../ee_base" }
 ee_data = { path = "../ee_data" }
+ee_mods = { path = "../ee_mods" }
 ee_net = { path = "../ee_net" }
 ee_net_tcp = { path = "../ee_net_tcp" }
 ee_render = { path = "../ee_render" }
@@ -38,18 +39,19 @@ parking_lot = { version = "0.12", features = ["arc_lock"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.143"
 
-# EE-SIM's heap (src/bin/ee_sim.rs). mimalloc 2: about 1% less time a game than 3, the crate's default
-[target.'cfg(windows)'.dependencies]
-mimalloc = { version = "0.1.52", default-features = false, features = ["v2"] }
-
 # TEST ONLY: the Windows test profile's build (tools/build_game.py --test-profile): WinMain loads the harness's
 # presentation bridge (TestPresentation.dll) when it is staged, and the display's no-matching-mode fallback is
 # 32-bit (gamecpp startup.rs); the default exe has neither
 [features]
 test_profile = ["ee_game_platform/test_profile"]
 
+[target.'cfg(windows)'.dependencies]
+# Executable-relative caller addresses in EE-SIM's random traces.
+backtrace = "0.3"
+# EE-SIM's heap (src/bin/ee_sim.rs). mimalloc 2: about 1% less time a game than 3, the crate's default
+mimalloc = { version = "0.1.52", default-features = false, features = ["v2"] }
+
 [dev-dependencies]
-ee_base = { path = "../ee_base", features = ["test-rng"] }
 # Unit tests call simulation hooks without installing the game host.
 ee_sim = { path = "../ee_sim", features = ["test-world"] }
 # the iced screens' tests (docs/progress/iced-migration-plan.md "Testing")

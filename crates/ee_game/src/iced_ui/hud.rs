@@ -8,9 +8,8 @@
 //!   game clock, resource/population labels, unit status box with portrait/HP/secondary bars/stats/upgrades,
 //!   3x3 command grid `78..=86` + Cancel UI Mode `244`, control-group bevel buttons `212..=221`, idle-citizen /
 //!   hidden-units / flare buttons `mgbevels.png`, hover help strip, chat/win-lose overlays).
-//! - Renders the real minimap (control `26`) behind [`MinimapSource`] — currently fed from `EEMiniMap`'s CPU
-//!   cells/terrain shadow (`MinimapSource::CpuPixels`) with 4 camera viewport trapezoid lines, ready for
-//!   Renderer R3.8 to plug in a GPU texture via `MinimapSource::GpuTexture` without changing `hud.rs`.
+//! - Renders the real minimap (control `26`) behind [`MinimapSource`]: the renderer composites the latest
+//!   published snapshot (`crate::rts::minimap`) and the camera's outline into a texture.
 //! - Preserves transparent 3D center-viewport pass-through: [`HudScreen::hit_rects`] / [`is_point_in_rects`]
 //!   report only visible HUD panels and opaque interactive controls (never `SelectUnits` `28`, `CommandUnits`
 //!   `29`, or floating chat/status overlays).
@@ -90,9 +89,9 @@ const CTL_RALLY_ATOMIC: u32 = 210;
 pub const CTL_CONTROL_GROUP_FIRST: u32 = 212;
 pub const CTL_CONTROL_GROUP_COUNT: usize = 10;
 pub const CTL_UNIT_ICON_BAR: u32 = 222;
-pub const CTL_DIALOG_MESSAGE: u32 = crate::hud::main_form::EE_SCREENS_MF_CTL_DIALOG_MESSAGE as u32;
+pub const CTL_DIALOG_MESSAGE: u32 = crate::hud::main_form::EE_SCREENS_MF_CTL_DIALOG_MESSAGE;
 pub use super::hud_model::dialog::Frame as DialogFrame;
-pub const CTL_DIALOG_PORTRAIT: u32 = crate::hud::main_form::EE_SCREENS_MF_CTL_DIALOG_PORTRAIT as u32;
+pub const CTL_DIALOG_PORTRAIT: u32 = crate::hud::main_form::EE_SCREENS_MF_CTL_DIALOG_PORTRAIT;
 pub const CTL_HIDDEN_UNITS: u32 = 225;
 pub const CTL_MINIMAP_FLARE: u32 = 227;
 const CTL_BEHAVIOR_STAND_GROUND: u32 = 228;
@@ -1986,7 +1985,7 @@ pub(crate) fn model_button(slot: u32) -> bool {
 
 /// RefreshStatus visits player 1 through 8 in descending slot order.
 pub(crate) fn is_lag_icon(slot: u32) -> bool {
-    let first = crate::hud::main_form::EE_SCREENS_MF_CTL_LAG_LAST as u32;
+    let first = crate::hud::main_form::EE_SCREENS_MF_CTL_LAG_LAST;
     (first..first + 8).contains(&slot)
 }
 

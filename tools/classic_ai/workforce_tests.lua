@@ -1,4 +1,6 @@
 -- Run at the checkout root with the optional directory of a trial's Classic Lua modules.
+package.path = "data/ai/?.lua;" .. package.path
+local ERA = require("lib.era")
 local root = "data/ai/classic_lua/"
 local src = arg[1] and arg[1] .. "/" or root
 local T = dofile(root .. "tune.lua")
@@ -9,8 +11,8 @@ local U = dofile(src .. "units.lua")
 package.loaded["classic_lua.units"] = U
 local E = dofile(src .. "econ.lua")
 local C = T.C
-local view = {epoch=3, boats=5, time=5000, stock={wood=1000}, population_cap=540, town_x=50, town_y=50}
-local memory = {t={behavior={citizen_percentage_k=450, mining_limit=6},
+local view = {epoch=3, era=ERA.bronze, boats=5, time=5000, stock={wood=1000}, population_cap=540, town_x=50, town_y=50}
+local memory = {t={epoch_count=ERA.space + 1, behavior={citizen_percentage_k=450, mining_limit=6},
                    personality={demand_split=true, wood_slots=15, surplus=1000, max_citizen_share_k=700}}}
 local rm = R.state(memory)
 rm.centres = {{active=true, u={1, 2, 3, 4, 5, 6}}, {active=false, u={7}}}
@@ -75,9 +77,9 @@ rm.herd_bans = {{x=44,y=55}}
 assert(target() == jobs + spare + 5)
 trees = {}
 assert(target() == jobs + spare + 5 - 15)
-view.epoch = 0
+view.epoch, view.era = 0, ERA.prehistoric
 assert(target() == jobs + spare + 5, "opening crew should not wait for the first tree sighting")
-view.epoch = 3
+view.epoch, view.era = 3, ERA.bronze
 rm.lists.wood = {}
 for i = 1, 100 do rm.lists.wood[i] = i end
 assert(target() == jobs + spare + 5, "extra woodcutters created jobs")
@@ -95,9 +97,9 @@ danger[52] = nil
 objects[11].x = 30
 assert(target() == goal - 1, "a farm across the water needs a ferry")
 objects[11].x = 61
-view.epoch = 14
+view.epoch, view.era = 14, ERA.space
 assert(target() == goal - 10, "food jobs counted after food use ends")
-view.epoch = 3
+view.epoch, view.era = 3, ERA.bronze
 view.population_cap = 40
 assert(target() == 18, "the small town must leave room for soldiers")
 

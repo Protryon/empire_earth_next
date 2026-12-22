@@ -14,7 +14,7 @@ pub const EE_SIM_DRIVER_CONTINUE: i32 = -1;
 /// EE-SIM's entry: the command line parsed, the driver made over the host, the output files opened, the switches
 /// and the environment set -> [`EE_SIM_DRIVER_CONTINUE`], or the exit code (0 after --help, 64 a bad command
 /// line, 66 a file that cannot be opened).
-pub fn sim_driver_main(args: &[String], sim_world: &mut ee_sim::World) -> i32 {
+pub fn sim_driver_main(owner: &crate::sim_world::WorldCell, args: &[String]) -> i32 {
     let start = Instant::now();
     let (game, events) = (CppGame, EeSimDriverEvents::game());
     let mut o = Options::default();
@@ -61,7 +61,7 @@ pub fn sim_driver_main(args: &[String], sim_world: &mut ee_sim::World) -> i32 {
             return 66;
         }
     };
-    d.start_process(sim_world);
+    d.start_process(owner);
     // the game's debug strings to the driver; on Windows the fault report (POSIX: EESim.cpp's signal handler)
     ee_base::plat_core::sim::set_debug_handler(Some(ee_sim_driver_debug));
     #[cfg(windows)]
@@ -76,7 +76,7 @@ pub fn sim_driver_main(args: &[String], sim_world: &mut ee_sim::World) -> i32 {
 /// `ee-aoc --sim`).
 pub fn sim_main(owner: &'static crate::sim_world::WorldCell, args: &[String]) -> i32 {
     let cli = if args.len() > 1 { &args[1..] } else { &[] };
-    let code = owner.command(|sim_world| sim_driver_main(cli, sim_world));
+    let code = sim_driver_main(owner, cli);
     if code != EE_SIM_DRIVER_CONTINUE {
         return code;
     }
@@ -107,10 +107,11 @@ pub fn ee_sim_driver_after_tick(
     d: &driver::Driver,
     owner: &crate::sim_world::WorldCell,
     shared: &ee_sim::world::game_hooks::SharedWorld,
+    map: &mut crate::rts::minimap::WorkingMap,
     sim_world: &mut ee_sim::World,
 ) {
     ee_audio::sound::managerobj::advance_game_clock(i64::from(shared.clock.saved().mGameTime));
-    d.after_tick(owner, shared, sim_world);
+    d.after_tick(owner, shared, map, sim_world);
 }
 
 /// After every physics tick of the headless loop (--dump-tick).

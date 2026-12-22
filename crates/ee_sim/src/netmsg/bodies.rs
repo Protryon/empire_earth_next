@@ -5,7 +5,7 @@
 //! Simulation code (RUST_PLAN 2.1): the original's world calls in its order, its reads where it read them; the
 //! conversions the C++ made (`(long)` of a float, a member's type) are made as it made them.
 
-use crate::ids::UnitClassHandle;
+use crate::ids::{PlayerHandle, UnitClassHandle};
 use crate::netmsg::decisions::DecisionKind;
 use crate::netmsg::execute::ffi as decide;
 use crate::netmsg::records::{record_member, EE_NETMSG_RECORD_FIELD_NONE};
@@ -36,7 +36,7 @@ pub enum GameMessage {
 pub enum UnitCommand {
     Kill,
     Disband {
-        player: u64,
+        player: Option<PlayerHandle>,
         source: DisbandSource,
         fraction: f32,
     },
@@ -63,7 +63,7 @@ pub enum UnitCommand {
     Unpack {
         class: Option<UnitClassHandle>,
         player_id: i64,
-        owner: u64,
+        owner: Option<PlayerHandle>,
     },
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -134,23 +134,60 @@ impl crate::World {
 #[derive(Clone, Debug, PartialEq)]
 pub enum WorldCommand {
     MigratingOff,
-    Lag { status: i64, detail: i64 },
-    LoadPercent { player: i64, percent: i64 },
-    Zoom { zoom: f32 },
-    RecordFrames { slow: bool },
-    OptionsLock { lock: bool },
-    PlayerInfo { slot_index: i64, field: i64, raw: i64, ping: f32 },
+    Lag {
+        status: i64,
+        detail: i64,
+    },
+    LoadPercent {
+        player: i64,
+        percent: i64,
+    },
+    Zoom {
+        zoom: f32,
+    },
+    RecordFrames {
+        slow: bool,
+    },
+    OptionsLock {
+        lock: bool,
+    },
+    PlayerInfo {
+        slot_index: i64,
+        field: i64,
+        raw: i64,
+        ping: f32,
+    },
     TimerExpired,
     StartGame,
     ClearSendToSlots,
-    LoadResponses { count: u8 },
-    SendToSlot { player: i64, index: i64 },
+    LoadResponses {
+        count: u8,
+    },
+    SendToSlot {
+        player: i64,
+        index: i64,
+    },
     AllLoaded,
-    ChatLog { sender: u64 },
-    ShowChat { sender: u64, local: u64, text: Option<ChatText>, observers: Option<ChatText> },
+    ChatLog {
+        sender: PlayerHandle,
+    },
+    ShowChat {
+        sender: PlayerHandle,
+        local: PlayerHandle,
+        text: Option<ChatText>,
+        observers: Option<ChatText>,
+    },
     LastChat,
-    TributeText { from: u64, to_player: u64, viewer: i64, order: Vec<u8>, amounts: [u32; 7] },
-    ResignText { player: u64 },
+    TributeText {
+        from: Option<PlayerHandle>,
+        to_player: Option<PlayerHandle>,
+        viewer: i64,
+        order: Vec<u8>,
+        amounts: [u32; 7],
+    },
+    ResignText {
+        player: Option<PlayerHandle>,
+    },
 }
 /// Localized message labels. The game owns the translated string IDs.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -172,10 +209,10 @@ pub enum MessageSound {
 }
 
 const SLOT_NONE: u8 = 0xff;
-const UNIT_TYPE_GRANARY: u32 = 0x34;
-const UNIT_TYPE_AIRPORT: u32 = 0x42;
-const UNIT_TYPE_PATH_POINT: u32 = 0xdf;
-const UNIT_TYPE_GRANARY_IMPROVED: u32 = 0x2ba;
+const UNIT_TYPE_GRANARY: u32 = ee_data::known::unit::B_GRANARY as u32;
+const UNIT_TYPE_AIRPORT: u32 = ee_data::known::unit::B_AIRPORT as u32;
+const UNIT_TYPE_PATH_POINT: u32 = ee_data::known::unit::PATHPOINT as u32;
+const UNIT_TYPE_GRANARY_IMPROVED: u32 = ee_data::known::unit::B_GRANARY_IMPROVED as u32;
 const CATEGORY_AIRPLANE: u32 = 3;
 const CATEGORY_PLANET_SPACESHIP: u32 = 0x22;
 const MOVEMENT_SEA: u8 = 4;
@@ -375,10 +412,10 @@ pub trait MsgHost {
     fn load_responses(&mut self) -> u8;
     fn humans(&mut self) -> u8;
 
-    fn sender(&mut self, message: u64, sim_world: &crate::World) -> u64;
-    fn player(&mut self, index: i64) -> u64;
-    fn current(&mut self, sim_world: &crate::World) -> u64;
-    fn group(&mut self, player: u64, sim_world: &crate::World) -> u64;
+    fn sender(&mut self, message: u64, sim_world: &crate::World) -> Option<PlayerHandle>;
+    fn player(&mut self, index: i64) -> Option<PlayerHandle>;
+    fn current(&mut self, sim_world: &crate::World) -> Option<PlayerHandle>;
+    fn group(&mut self, player: Option<PlayerHandle>, sim_world: &crate::World) -> u64;
     fn decision(&mut self, kind: DecisionKind, values: &[i64]);
     fn chat_text(&mut self, text: ChatText, unless_empty: bool);
     fn sound(&mut self, sound: MessageSound);
@@ -389,11 +426,11 @@ pub trait MsgHost {
     fn simulation_owner(&self) -> &dyn crate::world::game_hooks::GameWorld;
     #[cfg(test)]
     fn unit_command(&mut self, unit: u64, command: UnitCommand);
-    fn player_command(&mut self, player: u64, command: PlayerCommand, sim_world: &mut crate::World);
+    fn player_command(&mut self, player: Option<PlayerHandle>, command: PlayerCommand, sim_world: &mut crate::World);
     fn world_command(&mut self, message: u64, command: WorldCommand, sim_world: &mut crate::World);
     fn option(&mut self, message: u64, key: i64, value: i64);
     #[cfg(test)]
-    fn order(&mut self, player: u64, group: u64, order: Order) -> OrderResult;
+    fn order(&mut self, player: Option<PlayerHandle>, group: u64, order: Order) -> OrderResult;
 }
 
 /// A record's members by wire index (ee_netmsg records.rs: `EEMRecord::Get<T>(i)`).
@@ -501,16 +538,16 @@ struct Body<'h, 'r, H: MsgHost + ?Sized> {
 }
 
 impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
-    fn sender(&mut self, sim_world: &crate::World) -> u64 {
+    fn sender(&mut self, sim_world: &crate::World) -> Option<PlayerHandle> {
         self.h.sender(self.message, sim_world)
     }
-    fn group(&mut self, player: u64, sim_world: &crate::World) -> u64 {
+    fn group(&mut self, player: Option<PlayerHandle>, sim_world: &crate::World) -> u64 {
         self.h.group(player, sim_world)
     }
-    fn player(&mut self, index: i64) -> u64 {
+    fn player(&mut self, index: i64) -> Option<PlayerHandle> {
         self.h.player(index)
     }
-    fn current(&mut self, sim_world: &crate::World) -> u64 {
+    fn current(&mut self, sim_world: &crate::World) -> Option<PlayerHandle> {
         self.h.current(sim_world)
     }
     fn chat_text(&mut self, text: ChatText, unless_empty: bool) {
@@ -522,10 +559,16 @@ impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
     fn body(&mut self, body: GameMessage, sim_world: &mut crate::World) {
         self.h.game_message(self.message, body, sim_world);
     }
-    fn order(&mut self, player: u64, group: u64, order: Order, sim_world: &mut crate::World) -> OrderResult {
+    fn order(
+        &mut self,
+        player: Option<PlayerHandle>,
+        group: u64,
+        order: Order,
+        sim_world: &mut crate::World,
+    ) -> OrderResult {
         #[cfg(not(test))]
         {
-            crate::units::ffi::unit_order(self.owner, player, group, order, sim_world)
+            crate::units::ffi::unit_order(self.owner, PlayerHandle::opt_u64(player), group, order, sim_world)
         }
         #[cfg(test)]
         {
@@ -741,7 +784,7 @@ impl OrderResult {
 fn orders<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8, sim_world: &mut crate::World) -> bool {
     let Some(order) = decode_order(&b.m, message_type) else { return false };
     let (player, group) = match order.route(&b.m) {
-        OrderRoute::Independent => (0, 0),
+        OrderRoute::Independent => (None, 0),
         OrderRoute::NamedGroup(index) => {
             let player = b.player(i64::from(index));
             (player, b.group(player, sim_world))
@@ -819,7 +862,7 @@ pub use improvement::AcceptedImprovement;
 use improvement::Improvement;
 
 impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
-    fn selection(&mut self, sim_world: &crate::World) -> (u64, u64) {
+    fn selection(&mut self, sim_world: &crate::World) -> (Option<PlayerHandle>, u64) {
         let player = self.sender(sim_world);
         (player, self.group(player, sim_world))
     }
@@ -828,7 +871,7 @@ impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
 /// Keep the original selection length, but resolve each member after
 /// the previous action. A single-unit order never searches the group.
 pub(super) struct SelectedOrders {
-    pub player: u64,
+    pub player: Option<PlayerHandle>,
     group: u64,
     members: std::ops::Range<u32>,
     order: SelectionOrder,
@@ -884,7 +927,7 @@ impl SelectedOrders {
     pub(super) fn start(
         v: &mut dyn Simulation,
         input: SelectedInput,
-        (player, group): (u64, u64),
+        (player, group): (Option<PlayerHandle>, u64),
         map: PlacementMap,
     ) -> Option<(Self, Option<SelectedAction>)> {
         let single =
@@ -965,7 +1008,13 @@ impl PlacementMap {
     /// Resolve the complete footprint before replacing the unit or reporting
     /// a failure. Free camera enables the scenario editor's placement rules.
     #[cfg(not(test))]
-    pub fn can_unpack(self, world: &crate::World, player: u64, request: &Replacement, free_camera: bool) -> bool {
+    pub fn can_unpack(
+        self,
+        world: &crate::World,
+        player: Option<PlayerHandle>,
+        request: &Replacement,
+        free_camera: bool,
+    ) -> bool {
         use crate::units::rec::MapSource;
         let Some(unit) = world.units().get_by_handle(request.unit) else { return false };
         let Some(class) = world.unit_classes().by_handle(request.class) else { return false };
@@ -984,7 +1033,7 @@ impl PlacementMap {
                 && crate::units::uu_adapt::can_place_at(
                     world,
                     free_camera,
-                    (player, class.fields.mUnitType as i32),
+                    (PlayerHandle::opt_u64(player), class.fields.mUnitType as i32),
                     [at[0] as f32, at[1] as f32, 0.0],
                     tile.map(|coord| coord as i32),
                     false,
@@ -1033,11 +1082,11 @@ fn delete_quote(v: &mut dyn Simulation, u: u64) -> Option<DeleteRefund> {
 /// the edit and release the world before looking up a local chat recipient.
 enum PlayerOrder {
     Sphere { group: u64, mode: i32 },
-    ChatType { sender: u64 },
-    ChatTarget { sender: u64 },
-    LockCivilizations { local: u64 },
+    ChatType { sender: PlayerHandle },
+    ChatTarget { sender: PlayerHandle },
+    LockCivilizations { local: Option<PlayerHandle> },
     Accepted(AcceptedCommand),
-    Tribute { message: u64, from: u64, to: u64, amounts: [u32; 7], order: Vec<u8> },
+    Tribute { message: u64, from: Option<PlayerHandle>, to: Option<PlayerHandle>, amounts: [u32; 7], order: Vec<u8> },
 }
 
 impl PlayerOrder {
@@ -1061,7 +1110,7 @@ impl PlayerOrder {
                         resource: i32::from(r),
                         amount: amounts[r as usize] as i32,
                     };
-                    transfer.transfer_in(world, from, to);
+                    transfer.transfer_in(world, PlayerHandle::opt_u64(from), PlayerHandle::opt_u64(to));
                 }
                 return Some(PlayerNotice::Tribute { message, from, to, amounts });
             }
@@ -1072,21 +1121,20 @@ impl PlayerOrder {
 
 /// Timer and chat delivery may change the local seat. Read the published
 /// roster after both, including staged players. Gaia is never locked.
-fn lock_other_civilizations(world: &mut crate::World, local: u64) {
+fn lock_other_civilizations(world: &mut crate::World, local: Option<PlayerHandle>) {
     let published = crate::world::view::WorldPublication::from_world(world).read();
     if let Some(view) = published.view() {
         let current = view.current_player_index();
         for i in 1..view.num_players() as i64 {
             if i != current {
-                let handle = view.player_handle(i as usize);
-                if let Some(player) = handle.and_then(|h| world.player_by_handle_mut(h)) {
+                if let Some(player) = world.player_by_handle_mut(view.player_key(i as usize)) {
                     player.saved.mCivilizationLocked = true;
                 }
             }
         }
     } else {
         for (slot, player) in world.players_mut() {
-            if slot.raw() != 0 && player.as_handle() != local {
+            if slot.raw() != 0 && Some(player.handle()) != local {
                 player.saved.mCivilizationLocked = true;
             }
         }
@@ -1102,7 +1150,7 @@ fn jit_target(view: &mut dyn Simulation, unit: u64) -> Option<u64> {
     (view.hp(unit) > 0 && complex != 0).then_some(complex)
 }
 
-fn civ_timer_active(view: &mut dyn Simulation, local: u64) -> bool {
+fn civ_timer_active(view: &mut dyn Simulation, local: Option<PlayerHandle>) -> bool {
     !view.civ_chosen(local) && !view.observer(local)
 }
 
@@ -1141,10 +1189,7 @@ fn players<H: MsgHost + ?Sized>(
             PlayerOrder::LockCivilizations { local }
         }
         t::SELECT_CUSTOM_PLAYER_FOR_CHAT | t::SELECT_PLAYER_CHAT_TYPE => {
-            let sender = b.sender(sim_world);
-            if sender == 0 {
-                return None;
-            }
+            let sender = b.sender(sim_world)?;
             if message_type == t::SELECT_CUSTOM_PLAYER_FOR_CHAT {
                 PlayerOrder::ChatTarget { sender }
             } else {
@@ -1197,7 +1242,7 @@ impl AcceptedCheat {
         let (player, enabled, count) = if let Some(view) = crate::world::WorldView::from_world(world) {
             (sender.raw_id(), view.cheats_enabled(), view.num_players() as u32)
         } else {
-            let player = world.player_id_of_addr(sender.as_handle() as usize)?.raw();
+            let player = world.player_id_of_addr(sender.handle())?.raw();
             let count = world.players().map(|(id, _)| u32::from(id.raw()) + 1).max()?;
             (u32::from(player), standalone_enabled, count)
         };
@@ -1429,10 +1474,10 @@ pub struct PlayerRecord<'r> {
 }
 
 pub enum PlayerNotice {
-    ShiftMode { sender: u64, enabled: bool },
-    Visibility { sender: u64 },
-    Jit { sender: u64 },
-    Tribute { message: u64, from: u64, to: u64, amounts: [u32; 7] },
+    ShiftMode { sender: PlayerHandle, enabled: bool },
+    Visibility { sender: PlayerHandle },
+    Jit { sender: PlayerHandle },
+    Tribute { message: u64, from: Option<PlayerHandle>, to: Option<PlayerHandle>, amounts: [u32; 7] },
 }
 
 impl PlayerRecord<'_> {
@@ -1447,10 +1492,12 @@ impl PlayerNotice {
     pub fn deliver(self, h: &mut impl MsgHost, sim_world: &mut crate::World) {
         let (message, from, to, amounts) = match self {
             Self::ShiftMode { sender, enabled } => {
-                return h.player_command(sender, PlayerCommand::ShowShiftMode { enabled }, sim_world)
+                return h.player_command(Some(sender), PlayerCommand::ShowShiftMode { enabled }, sim_world)
             }
-            Self::Visibility { sender } => return h.player_command(sender, PlayerCommand::RedrawMinimap, sim_world),
-            Self::Jit { sender } => return h.player_command(sender, PlayerCommand::UpdateJit, sim_world),
+            Self::Visibility { sender } => {
+                return h.player_command(Some(sender), PlayerCommand::RedrawMinimap, sim_world)
+            }
+            Self::Jit { sender } => return h.player_command(Some(sender), PlayerCommand::UpdateJit, sim_world),
             Self::Tribute { message, from, to, amounts } => (message, from, to, amounts),
         };
         let local = h.current(sim_world);
@@ -1476,12 +1523,13 @@ fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u
         // players) takes the local player and observers reach only observers; the game log and the scenario's last
         // chat line take it
         t::IN_GAME_CHAT => {
-            let s = b.sender(sim_world);
-            let l = b.current(sim_world);
-            if s != 0 {
-                b.h.world_command(b.message, WorldCommand::ChatLog { sender: s }, sim_world);
+            let sender = b.sender(sim_world);
+            let local = b.current(sim_world);
+            if let Some(sender) = sender {
+                b.h.world_command(b.message, WorldCommand::ChatLog { sender }, sim_world);
             }
-            if s != 0 && l != 0 {
+            if let (Some(sender), Some(local)) = (sender, local) {
+                let (s, l) = (Some(sender), Some(local));
                 let chat = b.h.inspect(
                     |v| {
                         let local_id = v.player_id(l) as usize;
@@ -1512,11 +1560,7 @@ fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u
                         _ => None,
                     };
                     let observers = observer.then_some(ChatText::Observers);
-                    b.h.world_command(
-                        b.message,
-                        WorldCommand::ShowChat { sender: s, local: l, text, observers },
-                        sim_world,
-                    );
+                    b.h.world_command(b.message, WorldCommand::ShowChat { sender, local, text, observers }, sim_world);
                 }
                 b.h.world_command(b.message, WorldCommand::LastChat, sim_world);
             }
@@ -1684,7 +1728,7 @@ fn tribute_order<H: MsgHost + ?Sized>(h: &mut H, amounts: &[u32; 7], text: bool)
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DeleteRefund {
-    pub player: u64,
+    pub player: PlayerHandle,
     pub node: crate::ids::TechNodeId,
     pub factor: f32,
 }
@@ -1715,24 +1759,24 @@ pub trait Simulation {
     fn unit_type(&mut self, handle: u64) -> u32;
     fn category(&mut self, handle: u64) -> u32;
     fn max_hp(&mut self, handle: u64) -> i32;
-    fn disband_source(&mut self, player: u64, handle: u64) -> Option<DisbandSource>;
+    fn disband_source(&mut self, player: Option<PlayerHandle>, handle: u64) -> Option<DisbandSource>;
     fn packed(&mut self, handle: u64) -> bool;
     fn packed_class(&mut self, handle: u64) -> Option<UnitClassHandle>;
     fn flight_time(&mut self, handle: u64) -> i32;
     fn death_spawn(&mut self, handle: u64) -> bool;
     fn complex(&mut self, handle: u64) -> u64;
     fn has_tile(&mut self, handle: u64) -> bool;
-    fn owner(&mut self, handle: u64) -> u64;
+    fn owner(&mut self, handle: u64) -> Option<PlayerHandle>;
     fn paid(&mut self, handle: u64) -> bool;
     fn built(&mut self, handle: u64) -> bool;
-    fn can_unpack(&mut self, player: u64, request: &Replacement, map: PlacementMap) -> bool;
-    fn observer(&mut self, handle: u64) -> bool;
-    fn civ_chosen(&mut self, handle: u64) -> bool;
-    fn slot(&mut self, handle: u64) -> u8;
-    fn chat_type(&mut self, handle: u64) -> u32;
-    fn enemy(&mut self, handle: u64, index: usize) -> u32;
-    fn sends_chat(&mut self, handle: u64, index: usize) -> bool;
-    fn player_id(&mut self, handle: u64) -> u32;
+    fn can_unpack(&mut self, player: Option<PlayerHandle>, request: &Replacement, map: PlacementMap) -> bool;
+    fn observer(&mut self, player: Option<PlayerHandle>) -> bool;
+    fn civ_chosen(&mut self, player: Option<PlayerHandle>) -> bool;
+    fn slot(&mut self, player: Option<PlayerHandle>) -> u8;
+    fn chat_type(&mut self, player: Option<PlayerHandle>) -> u32;
+    fn enemy(&mut self, player: Option<PlayerHandle>, index: usize) -> u32;
+    fn sends_chat(&mut self, player: Option<PlayerHandle>, index: usize) -> bool;
+    fn player_id(&mut self, player: Option<PlayerHandle>) -> u32;
 }
 
 pub struct View<'a>(pub &'a crate::World);
@@ -1751,9 +1795,9 @@ impl Simulation for View<'_> {
     fn delete_quote(&mut self, unit: u64) -> Option<DeleteRefund> {
         use crate::units::player::PlayerQuery;
         use ee_data::world_constants::EEWorldConstant::kWorldDeleteRefundFactor;
-        let player = self.owner(unit);
+        let player = self.owner(unit)?;
         let class = self.0.class(self.0.units().get_by_handle(unit)?.unit.mUnitClass?)?;
-        let node = crate::tech::nodes::PlayerTechnology(class.fields.mTechnology).read(self.0, player)?;
+        let node = crate::tech::nodes::PlayerTechnology(class.fields.mTechnology).read(self.0, player.raw_u64())?;
         Some(DeleteRefund { player, node, factor: self.0.data.entry(kWorldDeleteRefundFactor as u32).mFloatValue })
     }
     fn unit_by_id(&mut self, id: u32) -> u64 {
@@ -1805,13 +1849,14 @@ impl Simulation for View<'_> {
             })
             .unwrap_or_default()
     }
-    fn disband_source(&mut self, player: u64, handle: u64) -> Option<DisbandSource> {
+    fn disband_source(&mut self, player: Option<PlayerHandle>, handle: u64) -> Option<DisbandSource> {
         use crate::units::player::PlayerQuery;
         let class = self.0.class(self.0.units().get_by_handle(handle)?.unit.mUnitClass?)?;
         if !class.fields.mCanDisband {
             return None;
         }
-        let technology = crate::tech::nodes::PlayerTechnology(class.fields.mTechnology).read(self.0, player);
+        let technology =
+            crate::tech::nodes::PlayerTechnology(class.fields.mTechnology).read(self.0, PlayerHandle::opt_u64(player));
         Some(DisbandSource { technology, kind: class.fields.mUnitType as i32 })
     }
     fn packed(&mut self, handle: u64) -> bool {
@@ -1839,12 +1884,8 @@ impl Simulation for View<'_> {
     fn has_tile(&mut self, handle: u64) -> bool {
         self.0.units().get_by_handle(handle).is_some_and(|u| u.rts.mTileNode.is_some())
     }
-    fn owner(&mut self, handle: u64) -> u64 {
-        self.0
-            .units()
-            .get_by_handle(handle)
-            .and_then(|u| Some(self.0.player_handle(u.rts.mPlayer?)))
-            .unwrap_or_default()
+    fn owner(&mut self, handle: u64) -> Option<PlayerHandle> {
+        self.0.units().get_by_handle(handle).and_then(|u| self.0.player_key(u.rts.mPlayer?))
     }
     fn paid(&mut self, handle: u64) -> bool {
         self.0.units().get_by_handle(handle).is_some_and(|u| u.complex.mIsPaidFor)
@@ -1853,33 +1894,33 @@ impl Simulation for View<'_> {
         self.0.units().get_by_handle(handle).is_some_and(|u| u.complex.mIsBuilt)
     }
     #[cfg(not(test))]
-    fn can_unpack(&mut self, player: u64, request: &Replacement, map: PlacementMap) -> bool {
+    fn can_unpack(&mut self, player: Option<PlayerHandle>, request: &Replacement, map: PlacementMap) -> bool {
         map.can_unpack(self.0, player, request, self.0.shared.camera.free())
     }
     #[cfg(test)]
-    fn can_unpack(&mut self, _: u64, _: &Replacement, _: PlacementMap) -> bool {
+    fn can_unpack(&mut self, _: Option<PlayerHandle>, _: &Replacement, _: PlacementMap) -> bool {
         unreachable!("live placement requires the unit placement engine")
     }
-    fn observer(&mut self, handle: u64) -> bool {
-        self.0.player_by_handle(handle).is_some_and(|p| p.rts.mObserverMode)
+    fn observer(&mut self, player: Option<PlayerHandle>) -> bool {
+        self.0.player_by_handle(player).is_some_and(|p| p.rts.mObserverMode)
     }
-    fn civ_chosen(&mut self, handle: u64) -> bool {
-        self.0.player_by_handle(handle).is_some_and(|p| p.saved.mCivilizationChosen)
+    fn civ_chosen(&mut self, player: Option<PlayerHandle>) -> bool {
+        self.0.player_by_handle(player).is_some_and(|p| p.saved.mCivilizationChosen)
     }
-    fn slot(&mut self, handle: u64) -> u8 {
-        self.0.player_by_handle(handle).map_or(0, |p| p.rts.mSlot)
+    fn slot(&mut self, player: Option<PlayerHandle>) -> u8 {
+        self.0.player_by_handle(player).map_or(0, |p| p.rts.mSlot)
     }
-    fn chat_type(&mut self, handle: u64) -> u32 {
-        self.0.player_by_handle(handle).map_or(0, |p| p.saved.mChatType)
+    fn chat_type(&mut self, player: Option<PlayerHandle>) -> u32 {
+        self.0.player_by_handle(player).map_or(0, |p| p.saved.mChatType)
     }
-    fn enemy(&mut self, handle: u64, index: usize) -> u32 {
-        self.0.player_by_handle(handle).and_then(|p| p.saved.mEnemies.get(index).copied()).unwrap_or_default()
+    fn enemy(&mut self, player: Option<PlayerHandle>, index: usize) -> u32 {
+        self.0.player_by_handle(player).and_then(|p| p.saved.mEnemies.get(index).copied()).unwrap_or_default()
     }
-    fn sends_chat(&mut self, handle: u64, index: usize) -> bool {
-        self.0.player_by_handle(handle).and_then(|p| p.saved.mSendChatMessage.get(index).copied()).unwrap_or_default()
+    fn sends_chat(&mut self, player: Option<PlayerHandle>, index: usize) -> bool {
+        self.0.player_by_handle(player).and_then(|p| p.saved.mSendChatMessage.get(index).copied()).unwrap_or_default()
     }
-    fn player_id(&mut self, handle: u64) -> u32 {
-        self.0.player_by_handle(handle).map_or(0, |p| p.rts.mPlayerID)
+    fn player_id(&mut self, player: Option<PlayerHandle>) -> u32 {
+        self.0.player_by_handle(player).map_or(0, |p| p.rts.mPlayerID)
     }
 }
 
@@ -2010,7 +2051,7 @@ mod tests {
         fn max_hp(&mut self, _handle: u64) -> i32 {
             self.answer(Question::Unit(UnitField::MaxHitPoints)) as i32
         }
-        fn disband_source(&mut self, _player: u64, _handle: u64) -> Option<DisbandSource> {
+        fn disband_source(&mut self, _player: Option<PlayerHandle>, _handle: u64) -> Option<DisbandSource> {
             (self.answer(Question::Unit(UnitField::CanDisband)) != 0)
                 .then_some(DisbandSource { technology: None, kind: 0 })
         }
@@ -2032,8 +2073,8 @@ mod tests {
         fn has_tile(&mut self, _handle: u64) -> bool {
             self.answer(Question::Unit(UnitField::TileNode)) != 0
         }
-        fn owner(&mut self, _handle: u64) -> u64 {
-            self.answer(Question::Unit(UnitField::Owner)) as u64
+        fn owner(&mut self, _handle: u64) -> Option<PlayerHandle> {
+            PlayerHandle::from_u64(self.answer(Question::Unit(UnitField::Owner)) as u64)
         }
         fn paid(&mut self, _handle: u64) -> bool {
             self.answer(Question::Unit(UnitField::PaidFor)) != 0
@@ -2041,30 +2082,33 @@ mod tests {
         fn built(&mut self, _handle: u64) -> bool {
             self.answer(Question::Unit(UnitField::Built)) != 0
         }
-        fn can_unpack(&mut self, player: u64, request: &Replacement, map: PlacementMap) -> bool {
+        fn can_unpack(&mut self, player: Option<PlayerHandle>, request: &Replacement, map: PlacementMap) -> bool {
             assert!(matches!(map, PlacementMap::Published));
-            assert_eq!((player, request.unit, request.class), (0x50, 0x11, Some(UnitClassHandle::fixture(0x33))));
+            assert_eq!(
+                (player, request.unit, request.class),
+                (Some(PlayerHandle::fixture(0x50)), 0x11, Some(UnitClassHandle::fixture(0x33)))
+            );
             self.answer(Question::CanPlace) != 0
         }
-        fn observer(&mut self, _handle: u64) -> bool {
+        fn observer(&mut self, _handle: Option<PlayerHandle>) -> bool {
             self.answer(Question::Player(PlayerField::Observer)) != 0
         }
-        fn civ_chosen(&mut self, _handle: u64) -> bool {
+        fn civ_chosen(&mut self, _handle: Option<PlayerHandle>) -> bool {
             self.answer(Question::Player(PlayerField::CivChosen)) != 0
         }
-        fn slot(&mut self, _handle: u64) -> u8 {
+        fn slot(&mut self, _handle: Option<PlayerHandle>) -> u8 {
             self.answer(Question::Player(PlayerField::Slot)) as u8
         }
-        fn chat_type(&mut self, _handle: u64) -> u32 {
+        fn chat_type(&mut self, _handle: Option<PlayerHandle>) -> u32 {
             self.answer(Question::Player(PlayerField::ChatType)) as u32
         }
-        fn enemy(&mut self, _handle: u64, _index: usize) -> u32 {
+        fn enemy(&mut self, _handle: Option<PlayerHandle>, _index: usize) -> u32 {
             self.answer(Question::Player(PlayerField::Enemy)) as u32
         }
-        fn sends_chat(&mut self, _handle: u64, _index: usize) -> bool {
+        fn sends_chat(&mut self, _handle: Option<PlayerHandle>, _index: usize) -> bool {
             self.answer(Question::Player(PlayerField::SendsChat)) != 0
         }
-        fn player_id(&mut self, _handle: u64) -> u32 {
+        fn player_id(&mut self, _handle: Option<PlayerHandle>) -> u32 {
             self.answer(Question::Player(PlayerField::Id)) as u32
         }
     }
@@ -2104,16 +2148,16 @@ mod tests {
             self.answer(Question::Network(NetworkField::Humans)) as u8
         }
 
-        fn sender(&mut self, _message: u64, _sim_world: &crate::World) -> u64 {
-            self.answer(Question::Sender) as u64
+        fn sender(&mut self, _message: u64, _sim_world: &crate::World) -> Option<PlayerHandle> {
+            PlayerHandle::from_u64(self.answer(Question::Sender) as u64)
         }
-        fn player(&mut self, _index: i64) -> u64 {
-            self.answer(Question::ByIndex) as u64
+        fn player(&mut self, _index: i64) -> Option<PlayerHandle> {
+            PlayerHandle::from_u64(self.answer(Question::ByIndex) as u64)
         }
-        fn current(&mut self, _sim_world: &crate::World) -> u64 {
-            self.answer(Question::Current) as u64
+        fn current(&mut self, _sim_world: &crate::World) -> Option<PlayerHandle> {
+            PlayerHandle::from_u64(self.answer(Question::Current) as u64)
         }
-        fn group(&mut self, _player: u64, _sim_world: &crate::World) -> u64 {
+        fn group(&mut self, _player: Option<PlayerHandle>, _sim_world: &crate::World) -> u64 {
             self.answer(Question::Group) as u64
         }
 
@@ -2138,14 +2182,21 @@ mod tests {
                     self.killed.push(unit);
                     self.answers.append(&mut self.after_kill);
                 }
-                UnitCommand::Disband { player, fraction, .. } => self.disbands.push((player, unit, fraction)),
+                UnitCommand::Disband { player, fraction, .. } => {
+                    self.disbands.push((PlayerHandle::opt_u64(player), unit, fraction))
+                }
                 _ => self.commands.push((unit, command)),
             }
         }
-        fn player_command(&mut self, player: u64, command: PlayerCommand, _sim_world: &mut crate::World) {
+        fn player_command(
+            &mut self,
+            player: Option<PlayerHandle>,
+            command: PlayerCommand,
+            _sim_world: &mut crate::World,
+        ) {
             // Feedback may synchronously reenter simulation code.
             assert!(self.owner.0.try_lock().is_ok());
-            self.player_commands.push((player, command));
+            self.player_commands.push((PlayerHandle::opt_u64(player), command));
         }
         fn world_command(&mut self, _message: u64, command: WorldCommand, _sim_world: &mut crate::World) {
             self.world.push(command);
@@ -2153,8 +2204,8 @@ mod tests {
         fn option(&mut self, _message: u64, key: i64, value: i64) {
             self.options.push((key, value));
         }
-        fn order(&mut self, player: u64, group: u64, order: Order) -> OrderResult {
-            self.orders.push((player, group, order));
+        fn order(&mut self, player: Option<PlayerHandle>, group: u64, order: Order) -> OrderResult {
+            self.orders.push((PlayerHandle::opt_u64(player), group, order));
             match order {
                 Order::PathTo { x, y, .. } => OrderResult::Moved { x: x + 1.0, y: y - 1.0 },
                 Order::HackNewUnit { .. } => OrderResult::Created(77),
@@ -2510,7 +2561,13 @@ mod tests {
         assert_eq!(&h.decisions[0].1[7..], &[2, 5, 6, 4, 3]);
         assert_eq!(
             h.world,
-            [WorldCommand::TributeText { from, to_player: to, viewer: 2, order: vec![2, 3, 4, 5, 6], amounts }]
+            [WorldCommand::TributeText {
+                from: PlayerHandle::from_u64(from),
+                to_player: PlayerHandle::from_u64(to),
+                viewer: 2,
+                order: vec![2, 3, 4, 5, 6],
+                amounts
+            }]
         );
     }
 
@@ -2683,8 +2740,11 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let mut h =
             selected_pair().on(Question::Unit(UnitField::Complex), 0x11).on(Question::Unit(UnitField::PaidFor), 1);
-        h.quote =
-            Some(DeleteRefund { player: 0x55, node: crate::ids::TechNodeId::from_raw(1 << 32).unwrap(), factor: 0.5 });
+        h.quote = Some(DeleteRefund {
+            player: PlayerHandle::fixture(0x55),
+            node: crate::ids::TechNodeId::from_raw(1 << 32).unwrap(),
+            factor: 0.5,
+        });
         let expected = h.quote.unwrap();
         let mut kill = record(t::KILL_UNIT, &[(1, &[0])]);
         run(&mut h, t::KILL_UNIT, &mut kill, &[], sim_world);
@@ -2734,7 +2794,10 @@ mod tests {
             panic!("expected an accepted improvement");
         };
         assert_eq!(h.inspections, 0);
-        assert_eq!(input.resolve(&world), Some(Improvement { buyer, ty: 55, kind: 4, local: true }));
+        assert_eq!(
+            input.resolve(&world),
+            Some(Improvement { buyer: PlayerHandle::from_u64(buyer), ty: 55, kind: 4, local: true })
+        );
         world.units_mut().get_mut(key).unwrap().unit.mHitPoints = 0;
         assert_eq!(input.resolve(&world), None);
     }
@@ -2759,7 +2822,7 @@ mod tests {
         let (mut orders, first) = SelectedOrders::start(
             &mut h,
             SelectedInput::decode(&record).unwrap(),
-            (0x50, 0x60),
+            (Some(PlayerHandle::fixture(0x50)), 0x60),
             PlacementMap::Published,
         )
         .unwrap();
@@ -2778,7 +2841,7 @@ mod tests {
             world.set_player(id, Box::default());
             world.player_handle(id)
         });
-        lock_other_civilizations(&mut world, seats[1]);
+        lock_other_civilizations(&mut world, PlayerHandle::from_u64(seats[1]));
         assert_eq!(seats.map(|p| world.player_by_handle(p).unwrap().saved.mCivilizationLocked), [false, false, true]);
     }
 
@@ -3043,7 +3106,14 @@ mod tests {
         run(&mut h, t::PACK_UNPACK, &mut unpack, &[], sim_world);
         assert_eq!(
             h.commands[1],
-            (0x11, UnitCommand::Unpack { class: Some(UnitClassHandle::fixture(0x33)), player_id: 7, owner: 0x50 })
+            (
+                0x11,
+                UnitCommand::Unpack {
+                    class: Some(UnitClassHandle::fixture(0x33)),
+                    player_id: 7,
+                    owner: Some(PlayerHandle::fixture(0x50))
+                }
+            )
         );
     }
 
@@ -3184,10 +3254,10 @@ mod tests {
         assert_eq!(
             h.world,
             [
-                WorldCommand::ChatLog { sender: 0x50 },
+                WorldCommand::ChatLog { sender: PlayerHandle::fixture(0x50) },
                 WorldCommand::ShowChat {
-                    sender: 0x50,
-                    local: 0x51,
+                    sender: PlayerHandle::fixture(0x50),
+                    local: PlayerHandle::fixture(0x51),
                     text: Some(ChatText::SetupAllies),
                     observers: None
                 },
@@ -3295,8 +3365,8 @@ mod tests {
         let mut unit = Box::new(crate::world::unit::Unit::new(true));
         unit.rts.mPlayer = Some(player_id);
         let (_, handle) = world.units_mut().insert(unit, false);
-        assert_eq!(View(&world).owner(handle), world.player_handle(player_id));
-        assert_eq!(View(&crate::World::new()).owner(handle), 0);
+        assert_eq!(View(&world).owner(handle), world.player_key(player_id));
+        assert_eq!(View(&crate::World::new()).owner(handle), None);
     }
 
     #[test]

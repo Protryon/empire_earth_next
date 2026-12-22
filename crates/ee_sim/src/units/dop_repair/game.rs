@@ -6,7 +6,7 @@ use crate::units::dop_records::RecordUpdate;
 use crate::units::{cu_body, goals, host_fwd, player_lists, rec};
 
 use crate::units::player_units::wonders::{Pause, Pending};
-use crate::units::tech_cases::UnitPreload;
+use crate::world::preload::PreloadPost;
 use std::ops::ControlFlow;
 
 struct Repair {
@@ -30,7 +30,7 @@ enum Work {
     Idle,
     Create(crate::units::world_save::GhostInit),
     Frame(i64),
-    Load(UnitPreload),
+    Load(PreloadPost),
     Wonder(Pause),
     Tail(RepairTail, TailWork),
     Publish(Stage),
@@ -193,7 +193,7 @@ impl PendingRepair {
                     Stage::Research
                 }
                 Work::Load(post) => {
-                    post.post();
+                    post.post(sim_world);
                     Stage::Wonder(None)
                 }
                 Work::Wonder(call) => Stage::Wonder(Some(call.resume(owner, sim_world))),

@@ -13,7 +13,7 @@ const ACTION_MOVE_TO_WAITING_AREA: i64 = 4023;
 const ACTION_MOVE_TO_RESOURCE: i64 = 8008;
 const ACTION_MOVE_TO_REPAIR_SITE: i64 = 8017;
 /// `kUnitTypeFarm`; `kUnitCategoryLandCitizen`, `kUnitCategoryNavalCitizen`
-pub(super) const UNIT_TYPE_FARM: i32 = 0x2a;
+pub(super) const UNIT_TYPE_FARM: i32 = ee_data::known::unit::B_FARM;
 const CATEGORY_LAND_CITIZEN: i32 = 6;
 const CATEGORY_NAVAL_CITIZEN: i32 = 0x16;
 /// the animal id of a class that is no animal (a mine's)
@@ -165,7 +165,7 @@ impl super::goal_obj::GoalMutation for FarmChoice {
 /// Preserve one UUTL record per utility, including failed searches. Publish
 /// after releasing the arena, in the exact order the queries ran.
 #[derive(Default)]
-pub(crate) struct FarmNotes(Vec<(super::uu_note::Session<'static>, i64, FarmCall)>);
+pub(crate) struct FarmNotes(Vec<(i64, FarmCall)>);
 
 enum FarmCall {
     Sites(Vec<u32>),
@@ -180,43 +180,37 @@ impl FarmNotes {
 
     pub(super) fn drop_sites(&mut self, world: &crate::World, farm: u64) -> Vec<u64> {
         let mut sites = Vec::new();
-        let session = super::uu_note::Session::from_world(world);
         let record = super::uu::UuView(super::uu::unit_record(world, farm));
         super::uu::farm_drop_sites(&mut super::uu_cases::View(world), record, &mut sites);
-        if session.active() {
-            let ids = session.unit_ids(world, &sites);
-            self.0.push((session, super::uu_note::unit_id_in(world, farm), FarmCall::Sites(ids)));
+        if super::uu_note::recording(world) {
+            let ids = super::uu_note::unit_ids_in(world, &sites);
+            self.0.push((super::uu_note::unit_id_in(world, farm), FarmCall::Sites(ids)));
         }
         sites
     }
 
     pub(super) fn free_farm(&mut self, world: &mut crate::World, site: u64, ring: &mut i32) -> u64 {
         let before = *ring;
-        let session = super::uu_note::Session::from_world(world);
         let record = super::uu::UuView(super::uu::unit_record(world, site));
         let farm = super::uu::find_free_farm(world, record, true, ring);
         let complex = super::rec::complex_handle_in(world, farm);
-        if session.active() {
-            let id = session.unit_id(world, complex);
-            self.0.push((
-                session,
-                super::uu_note::unit_id_in(world, site),
-                FarmCall::Free { before, id, after: *ring },
-            ));
+        if super::uu_note::recording(world) {
+            let id = super::uu_note::unit_id_in(world, complex);
+            self.0.push((super::uu_note::unit_id_in(world, site), FarmCall::Free { before, id, after: *ring }));
         }
         complex
     }
 
-    pub(super) fn publish(self) {
+    pub(super) fn publish(self, world: &crate::World) {
         use super::uu_note::Note;
-        for (session, source, call) in self.0 {
+        for (source, call) in self.0 {
             match call {
                 FarmCall::Sites(ids) => {
-                    let n = Note::for_session(16, Some(session));
+                    let n = Note::begin(world, 16);
                     n.i(source).ids(std::iter::empty()).b(!ids.is_empty()).ids(ids.into_iter());
                 }
                 FarmCall::Free { before, id, after } => {
-                    let n = Note::for_session(17, Some(session));
+                    let n = Note::begin(world, 17);
                     n.i(source).i(1).i(before.into()).i(id).i(after.into());
                 }
             }
@@ -389,7 +383,7 @@ impl super::step::UnitStep<'_> {
             return users < 1;
         }
         let (x, y, size) = (r.tile_x, r.tile_y, r.tile_size);
-        let sides = super::uu_direct::square_ring(&self.world.shared.recording, x, y, size, size, true);
+        let sides = super::uu_direct::square_ring(self.world, x, y, size, size, true);
         let corners = super::uu_direct::corners_in(self.world, 0, [x, y], [size, size], true);
         let mut space = GatherSpace::around(sides.len(), corners.len());
         for [x, y] in sides.into_iter().chain(corners) {
@@ -485,7 +479,7 @@ mod tests {
                 (&store as &dyn crate::world::game_hooks::GameWorld).update(|world| order.first(&store, &mines, world));
             crate::units::uu_direct::ai_random_shuffle(&mut mines, |lo, hi| expected.generate_int(lo, hi));
             assert_eq!(first, mines.first().copied());
-            assert_eq!(store.shared().random.seed(), expected.seed);
+            assert_eq!(store.inspect(|world| world.gameplay_seed()), expected.seed);
         }
     }
 

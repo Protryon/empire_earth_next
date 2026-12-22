@@ -24,11 +24,9 @@ const TECH_NONE: i64 = 100000;
 const CATEGORY_BUILDING_PRIEST: i64 = 0x1e;
 #[cfg(not(test))]
 const CATEGORY_LAND_PRIEST: i64 = 0xd;
-const UNIT_TYPE_TOWN_CENTER: i64 = 0x23;
+const UNIT_TYPE_TOWN_CENTER: i64 = ee_data::known::unit::B_TOWN_CENTER as i64;
 #[cfg(not(test))]
-const UNIT_TYPE_SETTLEMENT: i64 = 0x2b;
-#[cfg(not(test))]
-const TECH_EPOCH_COPPER: i64 = 2;
+const UNIT_TYPE_SETTLEMENT: i64 = ee_data::known::unit::B_SETTLEMENT as i64;
 /// the temple's swirl and smoke effects (`kGraphicEffectPriestTowerSwirlEffect`, `...SmokeGenerator`)
 const PRIEST_TOWER_EFFECTS: [u32; 2] = [0xd9, 0xda];
 /// the step notes' kinds (`kUnitStep*`, ee/EEUnitStore.h)
@@ -847,7 +845,7 @@ impl TimerStep {
                         [(STEP_KIND_RELOAD, reload, reload_left), (STEP_KIND_TARGET_SEARCH, search, search_left)]
                     {
                         let after = written.map_or(before, |n| n as i32);
-                        w.shared.recording.unit_notes().step(
+                        w.unit_notes().step(
                             kind,
                             id,
                             &[before as u32, tick as u32, u32::from(written.is_some()), after as u32],
@@ -862,7 +860,7 @@ impl TimerStep {
                     w.units_mut().get_mut(key)?.complex.mHealSearchTimer = time;
                 }
                 if capture {
-                    w.shared.recording.unit_notes().step(
+                    w.unit_notes().step(
                         STEP_KIND_HEAL_SEARCH,
                         id,
                         &[
@@ -879,11 +877,7 @@ impl TimerStep {
                 let time = step::rot_countdown(i64::from(before), i64::from(tick)) as i32;
                 w.units_mut().get_mut(key)?.complex.mRottingAwayTime = time;
                 if capture {
-                    w.shared.recording.unit_notes().step(
-                        STEP_KIND_ROTTING,
-                        id,
-                        &[before as u32, tick as u32, time as u32],
-                    );
+                    w.unit_notes().step(STEP_KIND_ROTTING, id, &[before as u32, tick as u32, time as u32]);
                 }
                 return Some(time);
             }
@@ -898,7 +892,7 @@ impl TimerStep {
                 dest.complex.mRottingAwayTime = time as i32;
                 if capture {
                     let after = dest.unit.mResourceAmount;
-                    w.shared.recording.unit_notes().step(
+                    w.unit_notes().step(
                         STEP_KIND_RESOURCES_ROTTING,
                         id,
                         &[before as u32, amount_before as u32, tick as u32, time as u32, after as u32],
@@ -1203,11 +1197,9 @@ pub mod game {
                     }
                     i.same_category = i32::from(category == tc.as_ref().map_or(0, |c| c.category() as i64));
                     i.power = p.power() as i32;
-                    i.at_copper = i32::from(
-                        owner
-                            .and_then(|x| x.tech_tree_in(world))
-                            .is_some_and(|tree| tree.current_epoch() >= TECH_EPOCH_COPPER),
-                    );
+                    i.at_copper = i32::from(owner.and_then(|x| x.tech_tree_in(world)).is_some_and(|tree| {
+                        world.tech().era(tree.current_epoch() as i32) >= Some(ee_data::era::Era::Copper)
+                    }));
                     i.priest_cyber = i32::from(pc.is_some_and(|c| c.unit_class().fields.mIsCyber));
                     i.shielded = i32::from(fields.mAffectingAreaEffects.items.iter().any(|&effect| {
                         world.area_effects.affecting_template(effect).0

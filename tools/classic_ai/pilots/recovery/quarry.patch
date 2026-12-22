@@ -1,0 +1,28 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -617,4 +617,5 @@
+ local function improve_tower_range(view, civ)
+     if view.time % 5000 >= 1000 then return end
++    civ.tower_cost = nil
+     local class = T.tower_class(view.epoch)
+     if not class then return end
+@@ -632,5 +633,8 @@
+     if available then
+         for _, res in ipairs(R.RES) do
+-            if view.stock[res] < quote[res] then return end
++            if view.stock[res] < quote[res] then
++                civ.tower_cost = quote
++                return
++            end
+         end
+     end
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -551,4 +551,7 @@
+         end
+     end
++    -- An affordable improvement is paid immediately. Include the unpaid
++    -- quote once in demand while the next range level is still wanted.
++    if memory.civ then add(1, memory.civ.tower_cost, 1) end
+     local rs = memory.rs
+     if rs ~= nil then

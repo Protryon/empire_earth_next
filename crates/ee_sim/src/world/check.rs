@@ -225,7 +225,7 @@ const EE_WORLD_VIEW_CHECK_TAG: u32 = 0x4b43_5756;
 /// The caller publishes it after USCK and outside the World borrow.
 #[cfg(not(test))]
 pub(crate) fn tick_record(world: &crate::World, ticks: u32) -> Option<crate::app::capture_record::Record> {
-    if !world.shared.recording.keeps(EE_WORLD_VIEW_CHECK_TAG) {
+    if !world.shared.recording.active() {
         return None;
     }
     let d = WorldView::from_world(world).map_or_else(EeWorldViewDigest::default, |w| digest(world, &w));

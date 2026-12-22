@@ -56,11 +56,11 @@ const TILE_UNIT_OBSTACLE: i32 = 0xc;
 const TERRAIN_CLIFF: i32 = 9;
 const RESOURCE_WOOD: i64 = 3;
 const CATEGORY_GATE: u64 = 0x19;
-const TYPE_DOCK: u64 = 0x24;
-const TYPE_NAVY_YARD: u64 = 0x41;
-const TYPE_SPACE_DOCK: u64 = 0x2d8;
-const TYPE_SPACE_TURRET: u64 = 0x302;
-const TYPE_ORBITAL_STATION: u64 = 0x31f;
+const TYPE_DOCK: u64 = ee_data::known::unit::B_DOCK as u64;
+const TYPE_NAVY_YARD: u64 = ee_data::known::unit::B_NAVY_YARD as u64;
+const TYPE_SPACE_DOCK: u64 = ee_data::known::unit::B_SPACE_DOCK as u64;
+const TYPE_SPACE_TURRET: u64 = ee_data::known::unit::B_SPACE_TURRET as u64;
+const TYPE_ORBITAL_STATION: u64 = ee_data::known::unit::W_ORBITAL_SPACE_STATION as u64;
 /// "CNTB", "CNTR"
 const CNTB: u32 = 0x4254_4e43;
 const CNTR: u32 = 0x5254_4e43;
@@ -1578,7 +1578,7 @@ fn pass_in(owner: &crate::World, map: u64) -> Option<Pass> {
     }
     let world = crate::world::WorldView::from_world(owner);
     let published = match &world {
-        Some(view) => view.rts().get().mMap as usize as u64,
+        Some(view) => view.map_handle().unwrap_or(0),
         None if crate::units::rec::standalone_orders(owner) => map,
         None => return None,
     };

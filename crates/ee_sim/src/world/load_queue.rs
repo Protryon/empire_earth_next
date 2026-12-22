@@ -501,8 +501,8 @@ fn a_seed_armed_during_repair_waits_until_the_next_input_pass() {
     owner.update(|world| {
         world.set_loaded_seed(Some(17));
         world.fixups.after_load_world(Box::new(|world| {
-            assert_eq!(world.shared.random.seed(), 17);
-            world.shared.random.set_seed(23);
+            assert_eq!(world.gameplay_seed(), 17);
+            world.restore_gameplay_seed(23);
         }));
         world.fixups.restore(RestoreRecord::Dump("inspect".into()));
     });
@@ -510,12 +510,12 @@ fn a_seed_armed_during_repair_waits_until_the_next_input_pass() {
     assert!(matches!(pass.next(), Some(RestoreRecord::Dump(_))));
     owner.update(|world| world.set_loaded_seed(Some(37)));
     assert!(pass.next().is_none());
-    assert_eq!(owner.shared().random.seed(), 23);
+    assert_eq!(owner.inspect(|world| world.gameplay_seed()), 23);
     assert!(LoadQueue::records_for(&owner).next().is_none());
-    assert_eq!(owner.shared().random.seed(), 37);
-    owner.shared().random.set_seed(44);
+    assert_eq!(owner.inspect(|world| world.gameplay_seed()), 37);
+    owner.update(|world| world.restore_gameplay_seed(44));
     assert!(LoadQueue::records_for(&owner).next().is_none());
-    assert_eq!(owner.shared().random.seed(), 44);
+    assert_eq!(owner.inspect(|world| world.gameplay_seed()), 44);
 }
 
 #[test]
@@ -558,13 +558,13 @@ fn an_aborted_load_releases_captures_and_cannot_edit_the_next_game() {
     assert!(queue.is_empty());
     queue.restore_tick(7, 11);
     LoadQueue::run(&mut world);
-    assert_eq!(world.shared.random.seed(), 11);
+    assert_eq!(world.gameplay_seed(), 11);
 }
 
 #[test]
 fn host_records_share_restore_order_and_cannot_outlive_discard() {
     let owner = super::WorldStore::default();
-    let shared = owner.shared();
+    let seed = || owner.inspect(|world| world.gameplay_seed());
     owner.update(|world| {
         let queue = &mut world.fixups;
         queue.restore(RestoreRecord::Dump("discarded".into()));
@@ -575,10 +575,10 @@ fn host_records_share_restore_order_and_cannot_outlive_discard() {
     });
     let mut records = LoadQueue::records_for(&owner);
     assert!(matches!(records.next(), Some(RestoreRecord::Dump(path)) if path == "now"));
-    assert_eq!(shared.random.seed(), 11);
+    assert_eq!(seed(), 11);
     owner.update(|w| w.fixups.restore(RestoreRecord::Dump("later".into())));
     assert!(records.next().is_none());
-    assert_eq!(shared.random.seed(), 13);
+    assert_eq!(seed(), 13);
     let mut later = LoadQueue::records_for(&owner);
     assert!(matches!(later.next(), Some(RestoreRecord::Dump(path)) if path == "later"));
     assert!(later.next().is_none());
@@ -636,7 +636,7 @@ fn adjacent_restore_edits_share_a_borrow_but_late_resolution_stays_ordered() {
         }
     }
     let owner = Owner(Default::default(), AtomicUsize::new(0));
-    let shared = owner.0 .0.lock().unwrap().shared.clone();
+    let seed = || owner.0 .0.lock().unwrap().gameplay_seed();
     {
         let mut guard = owner.0 .0.lock().unwrap();
         let queue = &mut guard.fixups;
@@ -644,7 +644,7 @@ fn adjacent_restore_edits_share_a_borrow_but_late_resolution_stays_ordered() {
         queue.restore_tick(2, 3);
         queue.restore(RestoreRecord::Dump("before".into()));
         queue.after_load_world(Box::new(|world| {
-            assert_eq!(world.shared.random.seed(), 3);
+            assert_eq!(world.gameplay_seed(), 3);
             world.fixups.after_load(LoadPhase::Resolve, Box::new(|| {}));
             world.fixups.restore_tick(4, 5);
         }));
@@ -653,13 +653,18 @@ fn adjacent_restore_edits_share_a_borrow_but_late_resolution_stays_ordered() {
     let mut records = LoadQueue::records_for(&owner);
     assert!(matches!(records.next(), Some(RestoreRecord::Dump(path)) if path == "before"));
     assert_eq!(owner.1.load(Ordering::Relaxed), 1);
-    assert_eq!(shared.random.seed(), 3);
-    let from_host = shared.clone();
-    owner.0 .0.lock().unwrap().fixups.after_load(LoadPhase::Resolve, Box::new(move || from_host.random.set_seed(44)));
+    assert_eq!(seed(), 3);
+    let called = std::sync::Arc::new(AtomicUsize::new(0));
+    let from_host = called.clone();
+    let host_call = Box::new(move || {
+        from_host.fetch_add(1, Ordering::Relaxed);
+    });
+    owner.0 .0.lock().unwrap().fixups.after_load(LoadPhase::Resolve, host_call);
     assert!(records.next().is_none());
-    assert_eq!(shared.random.seed(), 44);
+    assert_eq!(called.load(Ordering::Relaxed), 1);
+    assert_eq!(seed(), 4);
     // Two host calls run between the final restore edit and exhaustion.
     assert_eq!(owner.1.load(Ordering::Relaxed), 4);
     assert!(LoadQueue::records_for(&owner).next().is_none());
-    assert_eq!(shared.random.seed(), 5);
+    assert_eq!(seed(), 5);
 }

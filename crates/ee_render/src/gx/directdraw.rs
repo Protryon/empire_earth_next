@@ -99,10 +99,6 @@ pub fn create_surface<B: Backend, P: Platform>(
         s.cpu_valid = false;
         s.gpu_valid = true;
     }
-    if flags & GXSD_CKSRCBLT != 0 {
-        s.has_key = true;
-        s.key = desc.ddckCKSrcBlt.dwColorSpaceLowValue as u32;
-    }
     let levels = desc.dwMipMapCount as u32;
     let mips = caps & GXSCAPS_MIPMAP != 0 && flags & GXSD_MIPMAPCOUNT != 0 && levels > 1;
     if mips {
@@ -222,17 +218,6 @@ mod tests {
         let id = create_surface(&mut g, &dd(), &desc(10, 10, GXSCAPS_ZBUFFER)).unwrap();
         assert!(!g.s(id).cpu_valid);
         assert!(g.s(id).gpu_valid);
-    }
-
-    #[test]
-    fn the_source_color_key_comes_from_the_description() {
-        let mut g = gx();
-        let mut d = desc(10, 10, GXSCAPS_TEXTURE);
-        d.dwFlags = GXSD_CKSRCBLT as _;
-        d.ddckCKSrcBlt.dwColorSpaceLowValue = 0xf81f;
-        let id = create_surface(&mut g, &dd(), &d).unwrap();
-        assert!(g.s(id).has_key);
-        assert_eq!(g.s(id).key, 0xf81f);
     }
 
     #[test]

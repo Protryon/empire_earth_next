@@ -10,7 +10,6 @@ use crate::astar::{
 use crate::ids::PlayerId;
 use crate::units::player_lists::StormTowns;
 use crate::world::{game_hooks::GameWorld, WorldView};
-use ee_base::random::RandomStream;
 #[cfg(test)]
 use std::sync::Arc;
 
@@ -46,19 +45,10 @@ struct RouteInputs<'a> {
     terrain: &'a EeAStarCmRecord,
 }
 
-enum Request<'a> {
-    Endpoints(&'a RandomStream),
-    Spawn(&'a RandomStream),
+enum Request {
+    Endpoints,
+    Spawn,
     Existing(StormRoute),
-}
-
-impl Request<'_> {
-    fn random(&self) -> &RandomStream {
-        match self {
-            Self::Endpoints(random) | Self::Spawn(random) => random,
-            Self::Existing(_) => unreachable!("an existing route never samples endpoints"),
-        }
-    }
 }
 
 struct RoutePlan {
@@ -172,27 +162,21 @@ pub struct PendingStorm<'a> {
 
 #[cfg(not(test))]
 impl<'a> PendingStorm<'a> {
-    pub fn prepare(
-        owner: &'a dyn GameWorld,
-        kind: super::StormKind,
-        random: &RandomStream,
-        sim_world: &mut crate::World,
-    ) -> Self {
-        Self::create(owner, kind, random, None, sim_world)
+    pub fn prepare(owner: &'a dyn GameWorld, kind: super::StormKind, sim_world: &mut crate::World) -> Self {
+        Self::create(owner, kind, None, sim_world)
     }
 
     fn create(
         owner: &'a dyn GameWorld,
         kind: super::StormKind,
-        random: &RandomStream,
         inputs: Option<RouteInputs<'_>>,
         sim_world: &mut crate::World,
     ) -> Self {
         let climate = (kind as i32).into();
-        let plan = StormRoute::plan(owner, climate, Request::Spawn(random), inputs, sim_world);
+        let plan = StormRoute::plan(owner, climate, Request::Spawn, inputs, sim_world);
         let state =
             super::StormState { fields: super::new_fields(kind as i32), route: plan.route, ..Default::default() };
-        let footprint = plan.search(owner, climate, random, sim_world);
+        let footprint = plan.search(owner, climate, sim_world);
         Self { owner, state, footprint }
     }
 
@@ -218,9 +202,7 @@ impl super::StormState {
         terrain: &EeAStarCmRecord,
         sim_world: &mut crate::World,
     ) -> u32 {
-        let shared = store.shared();
-        let pending =
-            PendingStorm::create(store, kind, &shared.random, Some(RouteInputs { last_slot, terrain }), sim_world);
+        let pending = PendingStorm::create(store, kind, Some(RouteInputs { last_slot, terrain }), sim_world);
         let handle = pending.footprint().handle;
         let state = pending.begin(sim_world);
         sim_world.storms.add_state(manager, handle as usize, state);
@@ -231,97 +213,68 @@ impl super::StormState {
 impl StormRoute {
     /// Draw the slot before resolving the player and finish the destination
     /// before selecting a water or snow origin.
-    pub fn choose(
-        owner: &dyn GameWorld,
-        climate: Precipitation,
-        random: &RandomStream,
-        sim_world: &mut crate::World,
-    ) -> Self {
-        Self::plan(owner, climate, Request::Endpoints(random), None, sim_world).route
+    pub fn choose(owner: &dyn GameWorld, climate: Precipitation, sim_world: &mut crate::World) -> Self {
+        Self::plan(owner, climate, Request::Endpoints, None, sim_world).route
     }
 
     /// Choose endpoints using the supplied continent tables and installed
     /// simulation players. Slot zero is Gaia. Vacant slots below the upper
     /// bound remain eligible and use the same land fallback as empty towns.
-    /// Supply the owning world's random stream and its restored continent
-    /// tables, including slot zero, as returned by
+    /// Supply the restored continent tables, including slot zero, as returned by
     /// [crate::astar::pm::install_standalone].
     pub fn choose_standalone(
         owner: &dyn GameWorld,
         climate: Precipitation,
-        random: &RandomStream,
         last_slot: PlayerId,
         terrain: &EeAStarCmRecord,
         sim_world: &mut crate::World,
     ) -> Self {
-        Self::plan(owner, climate, Request::Endpoints(random), Some(RouteInputs { last_slot, terrain }), sim_world)
-            .route
+        Self::plan(owner, climate, Request::Endpoints, Some(RouteInputs { last_slot, terrain }), sim_world).route
     }
 
     fn plan(
         _owner: &dyn GameWorld,
         climate: Precipitation,
-        request: Request<'_>,
+        request: Request,
         inputs: Option<RouteInputs<'_>>,
         sim_world: &mut crate::World,
     ) -> RoutePlan {
         use std::ops::ControlFlow::{Break, Continue};
         let mut choice = match request {
             Request::Existing(route) => Choice::Footprint(route),
-            Request::Endpoints(random) | Request::Spawn(random) => match inputs {
+            Request::Endpoints | Request::Spawn => match inputs {
                 Some(setup) => {
                     assert_ne!(setup.last_slot.raw(), 0, "storm routes need a non-Gaia slot");
-                    Choice::Town(RandomStream::integer_from_draw(
-                        random.generate_in(sim_world),
-                        1,
-                        i32::from(setup.last_slot.raw()),
-                    ) as usize)
+                    Choice::Town(sim_world.draw_int(1, i32::from(setup.last_slot.raw())) as usize)
                 }
                 None => Choice::Player,
             },
         };
         let mut goal = None;
-        let mut point_random = None;
         loop {
             let draw = (|world: &crate::World| {
                 let draw = choice.prepare(world, inputs, climate, &mut goal);
                 // A resolved origin has neither a pending draw nor a capture.
                 // Only then can its search bounds use the current map.
-                if let (Request::Spawn(_), Some(goal), Draw::Point(point)) = (&request, goal, &draw) {
+                if let (Request::Spawn, Some(goal), Draw::Point(point)) = (&request, goal, &draw) {
                     if let Some(AreaResult::Hit(start)) = point.resolved() {
                         return Draw::Ready(RoutePlan::read(world, Self { start, goal }));
                     }
-                }
-                if matches!(&draw, Draw::Point(point) if point.starts_point()) {
-                    // The slot draw may have replaced the map's session.
-                    // Keep that replacement only for the current point.
-                    point_random = (!std::ptr::eq(request.random(), world.shared.random.as_ref()))
-                        .then(|| world.shared.random.clone());
                 }
                 draw
             })(sim_world);
             choice = match draw {
                 Draw::Ready(plan) => return plan,
-                Draw::Slot(count) => {
-                    Choice::Town(
-                        RandomStream::integer_from_draw(request.random().generate_in(sim_world), 1, count - 1) as usize
-                    )
-                }
-                Draw::Town(towns) => Choice::Destination(towns.draw(request.random())),
-                Draw::Point(point) => match point
-                    .try_draw(|| {
-                        Some(point_random.as_deref().unwrap_or_else(|| request.random()).generate_in(sim_world))
-                    })
-                    .unwrap()
-                {
+                Draw::Slot(count) => Choice::Town(sim_world.draw_int(1, count - 1) as usize),
+                Draw::Town(towns) => Choice::Destination(towns.draw(sim_world)),
+                Draw::Point(point) => match point.draw(sim_world) {
                     Continue(next) => Choice::Sample(next),
                     Break(None) => Choice::Fallback,
                     Break(Some(p)) => {
-                        point_random = None;
                         let position = [p.mX, p.mY];
                         if let Some(goal) = goal {
                             let route = Self { start: position, goal };
-                            if matches!(request, Request::Endpoints(_)) {
+                            if matches!(request, Request::Endpoints) {
                                 return RoutePlan { route, map_size: None };
                             }
                             choice = Choice::Footprint(route);
@@ -331,12 +284,8 @@ impl StormRoute {
                         match climate {
                             Precipitation::Rain => Choice::Origin,
                             Precipitation::Snow => {
-                                let random = request.random();
-                                let region = if random.generate_in(sim_world) <= 0.5 {
-                                    TerrainRegion::Cliff
-                                } else {
-                                    TerrainRegion::Hill
-                                };
+                                let region =
+                                    if sim_world.draw() <= 0.5 { TerrainRegion::Cliff } else { TerrainRegion::Hill };
                                 Choice::Sample(AreaSample::terrain(region))
                             }
                             Precipitation::Other => Choice::Fallback,
@@ -354,10 +303,9 @@ impl StormRoute {
         self,
         owner: &dyn GameWorld,
         climate: Precipitation,
-        random: &RandomStream,
         sim_world: &mut crate::World,
     ) -> StormFootprint {
-        Self::plan(owner, climate, Request::Existing(self), None, sim_world).search(owner, climate, random, sim_world)
+        Self::plan(owner, climate, Request::Existing(self), None, sim_world).search(owner, climate, sim_world)
     }
 
     /// First requested after the weather effect is installed, and repeated
@@ -385,20 +333,14 @@ impl StormRoute {
 
 #[cfg(not(test))]
 impl RoutePlan {
-    fn search(
-        self,
-        owner: &dyn GameWorld,
-        climate: Precipitation,
-        random: &RandomStream,
-        sim_world: &mut crate::World,
-    ) -> StormFootprint {
+    fn search(self, owner: &dyn GameWorld, climate: Precipitation, sim_world: &mut crate::World) -> StormFootprint {
         use crate::astar::{modifier_obj::TilePlan, pm_entry, world_view::storm_map};
         use crate::world::environment::StormRect;
         let StormRoute { start, goal } = self.route;
         let size = self.map_size.expect("search requires footprint bounds");
         let inner = StormRect::at(start).grown(4, size);
         let outer = inner.grown(4, size);
-        let steps = random.generate_int(0x2d, 0x87);
+        let steps = sim_world.draw_int(0x2d, 0x87);
         let shaper = TilePlan::storm(
             inner.astar(),
             outer.astar(),
@@ -424,7 +366,7 @@ impl RoutePlan {
             search,
             |w| {
                 let map = match WorldView::from_world(w) {
-                    Some(view) => view.rts().get().mMap as u64,
+                    Some(view) => view.map_handle().unwrap_or(0),
                     None => storm_map(w).expect("storm map after step draw").as_handle(),
                 };
                 (map, w.shared.effect_handles.clone())
@@ -476,18 +418,17 @@ fn footprint_bounds_follow_the_last_draw_and_share_an_empty_origin_read() {
             }
             continents.push(handle);
         }
-        let random = world.shared.random.clone();
-        let cell = Arc::new(Probe { owner: TestOwner(std::sync::Mutex::new(world)), reads: Default::default() });
-
-        random.set_seed(27);
-        random.set_trace_in(move |_, _, world: &mut crate::World| {
+        world.restore_gameplay_seed(27);
+        world.observe_draws(move |_, world: &mut crate::World| {
             world.map_mut().unwrap().rts.mSize += 1;
         });
+        let cell = Arc::new(Probe { owner: TestOwner(std::sync::Mutex::new(world)), reads: Default::default() });
+
         let inputs = RouteInputs { terrain: &terrain, last_slot: PlayerId::new(1).unwrap() };
         let plan = (cell.as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
-            StormRoute::plan(cell.as_ref(), Precipitation::Rain, Request::Spawn(&random), Some(inputs), sim_world)
+            StormRoute::plan(cell.as_ref(), Precipitation::Rain, Request::Spawn, Some(inputs), sim_world)
         });
-        random.set_trace(None);
+        (cell.as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|world| world.ignore_draws());
         assert_eq!(plan.route.goal, [4, 6]);
         assert_eq!(plan.route.start, if populated { [4, 6] } else { [0, 0] });
         // One slot plus three draws for each populated endpoint.
@@ -502,7 +443,7 @@ fn footprint_bounds_follow_the_last_draw_and_share_an_empty_origin_read() {
 }
 
 #[test]
-fn replacing_the_session_during_slot_and_tile_draws_binds_each_endpoint_once() {
+fn replacing_the_session_during_slot_and_tile_draws_keeps_the_worlds_generator() {
     use crate::astar::continent_grid::TilePoint;
     use crate::world::game_hooks::TestOwner;
     let mut world = crate::World::new();
@@ -520,43 +461,32 @@ fn replacing_the_session_during_slot_and_tile_draws_binds_each_endpoint_once() {
         obj.base.tiles.set.create(&[TilePoint { x: i32::from(category), y: 6 }]);
         continents.push(handle);
     }
+    world.restore_gameplay_seed(27);
+    // The slot draw selects the alternate session. During the first
+    // coordinate draw the original session takes over again.
+    let sessions = [original, alternate];
+    let count = std::sync::atomic::AtomicUsize::new(0);
+    world.observe_draws(move |_, world: &mut crate::World| {
+        let draw = count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        world.shared = sessions[usize::from(draw == 0)].clone();
+    });
     let owner = Arc::new(TestOwner(std::sync::Mutex::new(world)));
-    original.random.set_seed(27);
-    alternate.random.set_seed(41);
-    // The slot draw selects the alternate session. During its first
-    // coordinate draw the original session takes over for the next endpoint.
-
-    let replacement = alternate.clone();
-    original.random.set_trace_in(move |rng, _, world: &mut crate::World| {
-        rng.set_trace(None);
-        world.shared = replacement.clone();
-    });
-
-    let replacement = original.clone();
-    alternate.random.set_trace_in(move |rng, _, world: &mut crate::World| {
-        rng.set_trace(None);
-        world.shared = replacement.clone();
-    });
     let route = (owner.as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
         StormRoute::choose_standalone(
             owner.as_ref(),
             Precipitation::Rain,
-            &original.random,
             PlayerId::new(1).unwrap(),
             &terrain,
             sim_world,
         )
     });
     assert_eq!(route, StormRoute { goal: [1, 6], start: [2, 6] });
-    let seed_after = |seed, draws| {
-        let mut random = ee_base::random::URandom::new(seed);
-        for _ in 0..draws {
-            random.generate();
-        }
-        random.seed
-    };
-    assert_eq!(original.random.seed(), seed_after(27, 4));
-    assert_eq!(alternate.random.seed(), seed_after(41, 3));
+    // One slot plus three draws for each endpoint.
+    let mut expected = ee_base::random::URandom::new(27);
+    for _ in 0..7 {
+        expected.generate();
+    }
+    assert_eq!(owner.0.lock().unwrap().gameplay_seed(), expected.seed);
 }
 
 #[test]
@@ -571,7 +501,6 @@ fn storm_origins_use_local_water_or_snow_fallback_and_keep_the_draw_order() {
     header.rts.mNumPlayers = 3;
     let mut world = crate::World::new();
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
-    let random = world.shared.random.clone();
     for (id, category, x, y) in [(1u16, 1, 3, 7), (2, 2, 8, 5)] {
         let mut obj = Box::<EeAStarContinentObj>::default();
         obj.rec.id = id;
@@ -588,13 +517,15 @@ fn storm_origins_use_local_water_or_snow_fallback_and_keep_the_draw_order() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     let cell = Arc::new(Probe { owner: TestOwner(std::sync::Mutex::new(world)), reads: AtomicUsize::new(0) });
     let probe = cell.clone();
-    random.set_trace_in(move |_, _, _world: &mut crate::World| {
-        assert_eq!(probe.reads.load(Ordering::Relaxed), 0);
+    let owner = cell.as_ref() as &dyn crate::world::game_hooks::GameWorld;
+    owner.update(|world| {
+        world.observe_draws(move |_, _| assert_eq!(probe.reads.load(Ordering::Relaxed), 0));
     });
     for (kind, draws) in [(STORM_RAIN, 7), (STORM_SNOW, 8), (STORM_HURRICANE, 7), (STORM_BLIZZARD, 8)] {
-        random.set_seed(27);
-        let route = (cell.as_ref() as &dyn crate::world::game_hooks::GameWorld)
-            .update(|sim_world| StormRoute::choose(cell.as_ref(), kind.into(), &random, sim_world));
+        let (route, seed) = owner.update(|sim_world| {
+            sim_world.restore_gameplay_seed(27);
+            (StormRoute::choose(cell.as_ref(), kind.into(), sim_world), sim_world.gameplay_seed())
+        });
         // Slot, destination, origin. An empty snow query also prepares its
         // fallback during the origin read when no CNTQ is due.
         assert_eq!(cell.reads.swap(0, Ordering::Relaxed), 0);
@@ -606,9 +537,9 @@ fn storm_origins_use_local_water_or_snow_fallback_and_keep_the_draw_order() {
         for _ in 0..draws {
             expected.generate();
         }
-        assert_eq!(random.seed(), expected.seed);
+        assert_eq!(seed, expected.seed);
     }
-    random.set_trace(None);
+    owner.update(|world| world.ignore_draws());
 }
 
 #[test]
@@ -640,19 +571,20 @@ fn standalone_routes_use_installed_towns_and_borrowed_continents_without_registr
     lists[PlayerList::Towns].push(town);
     human.lists = Some(lists);
     world.set_player(slot, human);
-    let random = world.shared.random.clone();
     let owner = WorldStore::new(world);
     for (climate, draws, goal) in [(Precipitation::Rain, 8, [4, 6]), (Precipitation::Snow, 8, [3, 7])] {
-        random.set_seed(27);
-        let route = (&owner as &dyn crate::world::game_hooks::GameWorld)
-            .update(|sim_world| StormRoute::choose_standalone(&owner, climate, &random, slot, &terrain, sim_world));
+        let (route, seed) = owner.update(|sim_world| {
+            sim_world.restore_gameplay_seed(27);
+            let route = StormRoute::choose_standalone(&owner, climate, slot, &terrain, sim_world);
+            (route, sim_world.gameplay_seed())
+        });
         assert_eq!(route, StormRoute { start: [8, 5], goal });
         let mut expected = ee_base::random::URandom::new(27);
         // One slot, a town or snow draw, then three sparse draws per endpoint.
         for _ in 0..draws {
             expected.generate();
         }
-        assert_eq!(random.seed(), expected.seed);
+        assert_eq!(seed, expected.seed);
         if climate == Precipitation::Rain {
             assert!(owner.update(|world| world.take_player(slot)).is_some());
         }

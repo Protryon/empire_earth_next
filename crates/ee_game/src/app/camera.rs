@@ -59,7 +59,7 @@ pub const EE_APP_CAMERA_UPDATE_DONE: i32 = 0;
 pub const EE_APP_CAMERA_UPDATE_VIEW: i32 = 1;
 pub const EE_APP_CAMERA_UPDATE_ORTHO: i32 = 2;
 
-pub use ee_sim::world::camera_targets::{EeAppCameraFields, EeAppCameraKey};
+pub use ee_render::camera::{EeAppCameraFields, EeAppCameraKey};
 
 /// The camera's C++ side: the followed units' handles, the key list and the world. Every call is a read or a write of
 /// something that is not the camera's record.

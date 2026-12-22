@@ -18,7 +18,6 @@ use ee_sim::geom::collision::{CollisionModelId, CollisionStore};
 use ee_sim::geom::model_handle::ModelHandle;
 use parking_lot::Mutex;
 
-use crate::ge::managers;
 use crate::openformats::model_info::ModelInfo;
 use crate::renderer::gltf_mesh::{LoadedMaterial, LoadedNode, ModelBounds};
 use crate::renderer::model_store::{ModelDrawState, ModelId, VertexEdit};
@@ -300,9 +299,9 @@ fn root_path(table: &Table, h: ModelHandle) -> Option<(ModelHandle, Vec<u32>)> {
 /// Why [`ModelCache::remove`] or [`ModelCache::remove_all`] left a root cached.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RemoveError {
-    /// The handle names no cached root (the managers' `NOT_FOUND`).
+    /// The handle names no cached root (the original's `kErrorNotFound`).
     NotCached,
-    /// Someone besides the cache still holds the root (the managers' `IN_USE`).
+    /// Someone besides the cache still holds the root (the original's "still in use").
     InUse,
 }
 
@@ -462,9 +461,9 @@ impl ModelCache {
         let mut text = DUMP_HEADER.to_vec();
         for (name, &h) in &table.by_name {
             let count = table.get(h).map_or(0, |n| n.references) as i32;
-            let mut line = managers::dump_line("model", name, count);
-            line.pop(); // its NUL
-            text.extend(line);
+            text.extend(b"The ");
+            text.extend(ee_base::ustring::until_nul(name));
+            text.extend(format!(" model file is loaded in memory with a reference count of {count}.\n").bytes());
         }
         text
     }

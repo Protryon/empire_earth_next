@@ -17,6 +17,7 @@ use ee_audio::sound::managerobj::{Node, SoundManagerId};
 use ee_audio::sound::objects::node_dereference;
 use ee_base::fs::{FileHandle, FsFile};
 use ee_base::random::LcgRandom;
+use ee_data::era::Era;
 
 use super::P;
 use ee_base::fs::ResultCode as _;
@@ -62,14 +63,11 @@ fn sample_id(object: SoundObjectHandle) -> u32 {
 
 // ee/EEUnitClassIDs.h, ee/EEUnitGoal.h, ee/EETechTreeTechID.h, ee/EEResourceType.h
 const CATEGORY_LAND_CITIZEN: u32 = 6;
-const TYPE_FARM: u32 = 0x2a;
-const TYPE_RES_GOAT: u32 = 0x146;
-const TYPE_RES_EAGLE: u32 = 0x147;
+const TYPE_FARM: u32 = ee_data::known::unit::B_FARM as u32;
+const TYPE_RES_GOAT: u32 = ee_data::known::unit::RES_GOAT as u32;
+const TYPE_RES_EAGLE: u32 = ee_data::known::unit::RES_EAGLE as u32;
 const FAMILY_BOMBER: u32 = 0x14;
 const GOAL_ATTACK_UNIT: i64 = 2;
-const EPOCH_STONE: i32 = 1;
-const EPOCH_INDUSTRIAL: i32 = 8;
-const EPOCH_ATOMIC_WW1: i32 = 9;
 const RESOURCE_WOOD: i32 = 3;
 
 /// `EEAmbientSoundRecord`'s size and its fields' offsets (ee/EEAmbientSound.h: 152 bytes on every target).
@@ -230,11 +228,10 @@ pub fn count_class(c: &mut EeAppAmbientCounts, k: &EeUnitsUnitClassFields) {
 }
 
 /// An attacker the ambient sounds hear: a man or horse of the stone to the industrial epoch attacking a unit.
-pub fn is_attacker(goal_kind: Option<i64>, k: &EeUnitsUnitClassFields) -> bool {
+pub fn is_attacker(goal_kind: Option<i64>, k: &EeUnitsUnitClassFields, era: Option<Era>) -> bool {
     goal_kind == Some(GOAL_ATTACK_UNIT)
         && (k.mIsHuman || k.mIsHorse)
-        && k.mEpoch >= EPOCH_STONE
-        && k.mEpoch <= EPOCH_INDUSTRIAL
+        && era.is_some_and(|era| (Era::Stone..=Era::Industrial).contains(&era))
 }
 
 /// `EEAmbientWorldAnalyzer::CountUnit`: a visible unit counted (citizens, farms, goats, eagles, attackers), and an
@@ -245,7 +242,7 @@ fn count_unit(c: &mut EeAppAmbientCounts, u: P, sim_world: &ee_sim::World) {
     count_class(c, &k);
     let goal = crate::gamecpp::records::with_unit(u, |rec| rec.complex.mGoalState, sim_world);
     let goal_kind = goal.map(|goal| crate::gamecpp::goal_kind(goal, sim_world) as i64);
-    if is_attacker(goal_kind, &k) {
+    if is_attacker(goal_kind, &k, sim_world.tech().era(k.mEpoch)) {
         c.mNumAttackers += 1;
     }
     if k.mFamily != FAMILY_BOMBER || k.mIsParatrooperBomber {
@@ -258,9 +255,9 @@ fn count_unit(c: &mut EeAppAmbientCounts, u: P, sim_world: &ee_sim::World) {
     if owner == local || enemies[id] == 0 {
         return;
     }
-    if crate::tech_tree::objects::current_epoch(crate::tech_tree::objects::player_tree(local, sim_world), sim_world)
-        < EPOCH_ATOMIC_WW1 as i64
-    {
+    let epoch =
+        crate::tech_tree::objects::current_epoch(crate::tech_tree::objects::player_tree(local, sim_world), sim_world);
+    if sim_world.tech().era(epoch as i32) < Some(Era::AtomicWw1) {
         return;
     }
     if super::records::read_unit_in(
@@ -427,10 +424,9 @@ mod tests {
         count_class(&mut c, &k);
         assert_eq!((c.mNumCitizens, c.mNumEagles), (2, 1));
         k.mIsHuman = true;
-        k.mEpoch = EPOCH_INDUSTRIAL;
-        assert!(is_attacker(Some(GOAL_ATTACK_UNIT), &k));
-        assert!(!is_attacker(None, &k));
-        k.mEpoch = EPOCH_ATOMIC_WW1;
-        assert!(!is_attacker(Some(GOAL_ATTACK_UNIT), &k));
+        assert!(is_attacker(Some(GOAL_ATTACK_UNIT), &k, Some(Era::Industrial)));
+        assert!(!is_attacker(None, &k, Some(Era::Industrial)));
+        assert!(!is_attacker(Some(GOAL_ATTACK_UNIT), &k, Some(Era::AtomicWw1)));
+        assert!(!is_attacker(Some(GOAL_ATTACK_UNIT), &k, None));
     }
 }

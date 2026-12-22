@@ -33,7 +33,7 @@ impl Mock {
 }
 
 impl CuHost for Mock {
-    fn post_jit(&mut self, _: ProductionNotice) {
+    fn post_jit(&mut self, _: ProductionNotice, _: &mut crate::World) {
         self.jit_at = Some(self.log.len());
     }
 
@@ -1015,7 +1015,7 @@ fn unloading_rechecks_the_container_after_idle_and_removes_the_slot_before_last_
                         events.push("release");
                     }
                     TransferCallback::Panel(panel) => {
-                        panel.deliver();
+                        panel.deliver(&mut world);
                         events.push("panel");
                     }
                 }

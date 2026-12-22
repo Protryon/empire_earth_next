@@ -138,7 +138,7 @@ do
     assert(not m.ferry.trip and m.rm.lists.idle[1] == 1)
 end
 
-local view = {epoch=1, time=61000, town_x=0, town_y=0, claim_range=10}
+local view = {epoch=1, era=require("lib.era").stone, time=61000, town_x=0, town_y=0, claim_range=10}
 local soldier = {id=11, category="soldier", type="bow", x=10, y=10, hp=100, attack=6, range=500}
 local target = {id=5, category="citizen", type="citizen", x=16, y=10}
 local visible, armed, cover, stopped, attacked, released, moved

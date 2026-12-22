@@ -313,9 +313,6 @@ impl SettingsActions for SettingsSession {
     fn reset_game_view(&mut self) {
         game_calls::reset_game_view(&mut Ffi)
     }
-    fn mip_filter(&mut self, filter: u32) {
-        game_calls::mip_filter(&mut Ffi, filter)
-    }
     fn texture_resolution(&mut self, resolution: i32) {
         game_calls::texture_resolution(&mut Ffi, resolution)
     }

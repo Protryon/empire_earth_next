@@ -1,0 +1,16 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -675,5 +675,5 @@
+     for _, id in ipairs(ai.units{type = class, built = true, near = {boat.x, boat.y, DEFEND_RANGE}}) do
+         local t = ai.unit(id)
+-        if t and (t.attack or 0) > 0 and (t.range or 0) > 0 and t.range > shot then
++        if t and (t.attack or 0) > 0 and (t.range or 0) > 0 and t.range >= shot then
+             towers[#towers + 1] = t
+         end
+@@ -688,5 +688,5 @@
+     for i = 1, math.min(#towers, 3) do
+         local t = towers[i]
+-        local seconds = 30
++        local seconds = t.range > shot and 30 or 20
+         local reach = ((boat.speed or 0) * seconds)^2
+         local radius = math.min(4, t.range // 100)

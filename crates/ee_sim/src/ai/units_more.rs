@@ -37,6 +37,9 @@ pub struct EeAiUnitsTuning {
     pub all_managers: bool,
     pub epoch_start: i32,
     pub epoch_end: i32,
+    pub era_start: i32,
+    pub era_end: i32,
+    pub epoch_count: i32,
     pub space: bool,
     pub water_tiles: i32,
     pub land_tiles: i32,
@@ -89,6 +92,9 @@ impl Default for EeAiUnitsTuning {
             all_managers: false,
             epoch_start: 0,
             epoch_end: 0,
+            era_start: 0,
+            era_end: 0,
+            epoch_count: 0,
             space: false,
             water_tiles: 0,
             land_tiles: 0,
@@ -136,9 +142,9 @@ impl Default for EeAiUnitsTuning {
 
 const RESOURCE_NAMES: [&CStr; 5] = [c"food", c"wood", c"stone", c"gold", c"iron"];
 const RESOURCE_GOLD: i32 = 5;
-const TYPE_TOWN_CENTER_L: i32 = 0x23;
-const TYPE_CITIZEN: i32 = 0x20;
-const TYPE_CITIZEN_2: i32 = 0x1e0;
+const TYPE_TOWN_CENTER_L: i32 = ee_data::known::unit::B_TOWN_CENTER;
+const TYPE_CITIZEN: i32 = ee_data::known::unit::CITIZEN;
+const TYPE_CITIZEN_2: i32 = ee_data::known::unit::FEMALE_CITIZEN;
 const CAT_PLANET_SPACESHIP: u64 = 0x22;
 const FAMILY_MINES: u64 = 0x16;
 const MOVE_AIR: u8 = 1;
@@ -361,6 +367,8 @@ pub(super) fn lua_class(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     push_cost(l, &g, node, TYPE_TOWN_CENTER_L, 0);
     set_bool(l, c"building", building);
     set_int(l, c"size", f.mTileSize);
+    // Tower spacing uses the class range before bonuses and improvements.
+    set_int(l, c"base_range", centi(f.mRange));
     set_int(l, c"garrison", f.mGarrisonCapacity);
     set_int(l, c"transport", f.mTransportCapacity);
     set_bool(l, c"can_garrison", f.mCanGarrison);
@@ -680,6 +688,9 @@ pub(super) fn lua_tuning(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     set_bool(l, c"all_managers", tu.all_managers);
     set_int(l, c"epoch_start", tu.epoch_start);
     set_int(l, c"epoch_end", tu.epoch_end);
+    set_int(l, c"era_start", tu.era_start);
+    set_int(l, c"era_end", tu.era_end);
+    set_int(l, c"epoch_count", tu.epoch_count);
     set_bool(l, c"island", (kind & 0x1) != 0);
     set_bool(l, c"planets", (kind & 0x4) != 0);
     set_bool(l, c"waterless", (kind & 0x2) != 0);
@@ -1345,9 +1356,7 @@ pub(super) fn lua_diplomacy(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         let command = s.command();
         let state = command.state();
         if let Some(pending) = command.execute(|sim_world| state.notify(order, sim_world)) {
-            command.execute(|sim_world| {
-                pending.finish(state.owner, |map, _| map.expect("published stance").request_redraw(), sim_world)
-            });
+            command.execute(|sim_world| pending.finish(state.owner, |world| world.minimap.redraw(), sim_world));
             true
         } else {
             false
@@ -1553,7 +1562,6 @@ pub(super) fn lua_place(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let admitted = crate::ai::lua_host::debit(l, cost);
     let found = {
         let command = s.command();
-        let random = command.script.as_ref().map(|script| script.resources().random.as_ref());
         command.execute(|world: &mut crate::World| {
             // The script keeps the submitted IDs even if its budget runs out.
             let st = world.ai_units_states_mut().get_mut(s.ctx).expect("live UnitsState");
@@ -1570,7 +1578,7 @@ pub(super) fn lua_place(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                 site: site - 1,
                 units,
             };
-            Some(crate::cp::place_game::search_site(world, me_handle.0, request, random))
+            Some(crate::cp::place_game::search_site(world, me_handle.0, request))
         })
     };
     if !admitted {
@@ -1598,8 +1606,8 @@ use crate::ai::units_area::{Feature, Selection};
 
 /// Wall geometry only records the line and its tiles. Publish the result
 /// and used flag together before Lua checks the work budget.
-fn wall_line(l: LuaCtx<'_>, s: StateRef, ends: [[i32; 2]; 2]) -> i64 {
-    let tiles = host_ops::wall_line(s.owner, ends, &crate::ai::lua_host::session(l).recording);
+fn wall_line(s: StateRef, ends: [[i32; 2]; 2]) -> i64 {
+    let tiles = s.command().query(|world| host_ops::wall_line(s.owner, ends, world));
     s.with_mut(|st| {
         st.used = true;
         st.tiles = tiles;
@@ -1876,7 +1884,7 @@ pub(super) fn lua_wall_line(l: LuaCtx<'_>) -> i32 {
         return 1;
     }
     let ends = [[int_at(l, 1), int_at(l, 2)], [int_at(l, 3), int_at(l, 4)]];
-    let n = wall_line(l, s, ends);
+    let n = wall_line(s, ends);
     l.charge(COST_CALL + n * COST_FIELD * 2);
     push_tiles(l, s);
     1
@@ -1894,7 +1902,7 @@ pub(super) fn lua_wall_stretches(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 
         return 2;
     };
     let ends = [[int_at(l, 1), int_at(l, 2)], [int_at(l, 3), int_at(l, 4)]];
-    let n = wall_line(l, s, ends);
+    let n = wall_line(s, ends);
     l.charge(COST_CALL + n * 25 * COST_SCAN);
     let blocked = s.command().query(|sim_world| host_ops::wall_blocked(me_handle, s, published, sim_world));
     l.push_boolean(blocked);
@@ -2008,7 +2016,7 @@ pub(super) fn lua_wall_route(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 }
 
 /// `ai.wall_route_result(handle)` -> nil while it runs, the tiles {{x, y}, ...} when done (empty: no way), false for
-/// a handle it does not hold (read already, or a loaded game)
+/// a handle it does not hold (already read, superseded, or from an older save)
 pub(super) fn lua_wall_route_result(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_handle = input.player;
     let s = StateRef::charged(l, me_handle, COST_CALL);
@@ -2137,7 +2145,7 @@ fn route_request(
         return 0;
     }
     s.with_mut(|st| {
-        st.next_route += 1;
+        st.next_route = st.next_route.checked_add(1).unwrap_or(1);
         let handle = i64::from(st.next_route);
         st.routes.insert(handle, r);
         handle
