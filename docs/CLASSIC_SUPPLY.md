@@ -24,6 +24,10 @@ worker's starting position from the safety of the job itself.
 Use the [order reader](CLASSIC_WORKER_TESTS.md#reading-a-playtest)
 to see individual withdrawals within three seconds of an
 accepted gather order.
+If the last miner leaves during Copper, the
+[reserve reader](CLASSIC_RESERVES.md#reading-a-human-playtest)
+can show which purchases followed and how much of the Bronze
+savings they used.
 
 ## Reading a playtest
 

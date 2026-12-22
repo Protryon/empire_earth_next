@@ -243,3 +243,75 @@ the check and the advantage there weakened by the later cutoff.
 The distinction worth recording in another human game is between
 losing the last assignment, releasing the reserve and actually
 paying for a purchase. Each can happen without the next.
+
+## Reading a human playtest
+
+Use a log made with `d34fc015af` or later. Replace `2` with the
+computer's player number.
+
+```bash
+python3 -I tools/classic_ai/pilots/recovery/savings.py ~/game.log --player 2
+```
+
+* `reserve.empty` gives the assigned gold and iron crews before and
+  after a militia, tower or danger-zone withdrawal in Copper.
+  `pending=1` means the AI is trying to advance. One withdrawal can
+  empty two crews. A worker who dies or changes jobs without a
+  withdrawal can also leave a mine vacant. Check the
+  [transfer reader](CLASSIC_SUPPLY.md#which-miners-switched-to-wood)
+  separately.
+* `reserve.release` marks the first check that would spend any of
+  the full Bronze reserve in that step for something other than a
+  citizen. `kind` and `need` give the unstaffed metal and its
+  shortfall. `draw` is the first resource in the purchase that
+  would put the stock below the reserve. `class` and `n` describe
+  the request. The AI can do an affordability check without issuing
+  the order. A release without an earlier withdrawal is still in
+  the log.
+* The [reader](../tools/classic_ai/pilots/recovery/savings.py)
+  starts from a withdrawal and links at most one release of the
+  same metal in the next 20 seconds. `orders` counts accepted
+  training commands after that check in the same millisecond.
+  `net_*` measures the stock decrease from that check through
+  the last of those receipts. It includes any intervening activity.
+  A blank amount means no measurement. It is possible for the
+  original request to be refused and a different purchase to
+  succeed.
+* `gather_ms` identifies the next accepted job on a known mine
+  of that metal. `deposit_ms` usually stays blank in ordinary
+  play. It requires the optional deposit trace.
+
+In [15 replay windows](classic_reserve_trace.csv), 13 crews went
+to zero, nine in militia retreats and four in automatic recalls.
+Eleven had a matching release. The first check was for a Prophet
+five times, a Priest twice, an Emissary once and a Spearman three
+times. The 276 accepted orders across those updates drew down
+9,980 food, 2,631 wood, 6,726 gold and 6,400 iron. The windows
+were selected for investigation. They include a guard experiment
+on 496 and two different portions of 478. The examples show
+how the behavior works. Typical costs across random games remain unknown.
+
+On 494 the first check asked for **two Priests**. The AI was
+short **99 iron**, but the order would draw on **gold**. In a
+fresh 75-minute run without the benchmark switches the regular
+log still showed all 52 orders and the same 2,180 food, 1,130
+gold and 1,200 iron spent. There was no delivery trace.
+[Verification steps](CLASSIC_SUPPLY_TESTS.md#checking-the-playtest-reserve-trace)
+cover both kinds of logs.
+
+The trace reuses the ordered transfer of workers to the idle
+list for militia, tower and danger-zone recalls. The receipt and
+the reason for a move remain adjacent. Logging added 142 lines
+in the 15 replays. The new check stores no extra state in a save.
+
+| Comparison | Matching ticks | Matching existing game and AI events |
+| --- | ---: | ---: |
+| 15 checkpoint replays | 17,310 | 184,465 |
+| 494 from Prehistoric, 150 minutes | 10,544 | 85,011 |
+| 496 from Prehistoric, until defeat | 9,305 | 65,117 |
+| 494 from Prehistoric, ordinary log to 75 minutes | 5,281 | 13,383 |
+
+All matched. Exclude only profiling and the new trace lines
+from event comparison. The two full games use the ordinary army
+in both seats. On 496 it had no qualifying withdrawal in Copper.
+The split guard on that map is a separate diagnostic.

@@ -1100,3 +1100,85 @@ python3 -I "$recipes/longer.py" "$root" "$danger/openings/base/494" "$danger/hol
     "$danger/reserves/cashminute/494.2.4320" > "$root/late.csv"
 cmp docs/classic_late_games.csv "$root/late.csv"
 ```
+
+## Checking the playtest reserve trace
+
+Freeze the [15 saves](CLASSIC_RESERVES.md#reading-a-human-playtest)
+from `savings_sources` for `reserves.txt` and `nearbank.txt` and
+the [High game](CLASSIC_FARM_HEIGHTS.md#repeat-the-check) in
+`farmcheck`. Keep the 0.293 engine. In each seat use just the
+two updated modules as an overlay. The original guard
+experiment on 496 therefore keeps its modified army.
+
+```bash
+lua tools/classic_ai/reserve_tests.lua
+python3 -I tools/classic_ai/retreats_tests.py
+live="$danger/move-policies/livecash/classic_lua"
+mkdir -p "$live"
+for name in militia units
+do
+    git show "d34fc015af:data/ai/classic_lua/$name.lua" > "$live/$name.lua" || exit 1
+done
+awk '{print $1,$2,$3,$4,$5,"livecash"}' "$recipes/reserves.txt" "$recipes/nearbank.txt" > "$danger/live.txt"
+echo 'farmcheck 1323416794 2 4320 5430 livecash' >> "$danger/live.txt"
+recall_trials "$danger/live.txt" "$danger/trace" || exit 1
+python3 -I - "$danger" > "$danger/trace/live.csv" <<'PY'
+import csv
+from pathlib import Path
+import sys
+sys.path.insert(0, "tools/classic_ai")
+import extension_rows
+from pilots.recovery import savings
+root = Path(sys.argv[1])
+total = events = 0
+records = []
+for line in (root / "live.txt").read_text().splitlines():
+    src, seed, player, at, _, tag = line.split()
+    key = f"{seed}.{player}.{at}"
+    first = root / src / seed / f"resume-{at}000"
+    second = root / "trace" / tag / key
+    ticks = (second / "ticks").read_bytes()
+    assert ticks == (first / "ticks").read_bytes()
+    total += sum(s.startswith(b"CT ") for s in ticks.splitlines())
+    old = list(extension_rows.events(first))
+    assert old == [s for s in extension_rows.events(second) if "classic_lua reserve." not in s]
+    events += len(old)
+    for r in savings.observe(extension_rows.game_log.path_lines(second / "game.log"), int(player), details=True):
+        records.append(dict(key=key, **r))
+assert (total, events, len(records)) == (17310, 184465, 13)
+writer = csv.DictWriter(sys.stdout, fieldnames=records[0], lineterminator="\n")
+writer.writeheader()
+writer.writerows(records)
+PY
+cmp docs/classic_reserve_trace.csv "$danger/trace/live.csv"
+```
+
+For the two extended controls, reuse `coverlong/base-0` from
+[the longer games](#following-the-two-longer-games). Then run
+494 to 75 minutes without the deposit and spending switches.
+Compare all ticks and the recorded events apart from profiling
+and the two new trace messages.
+
+```bash
+compare_reserve_log() {
+    cmp "$1/ticks" "$2/ticks" || return 1
+    diff -u <(grep -E '^(EE-AI|EE-GAME) ' "$1/game.log" | grep -v ' profile ') \
+        <(grep -E '^(EE-AI|EE-GAME) ' "$2/game.log" | grep -vE ' profile |classic_lua reserve\.(empty|release) ')
+}
+for n in 494 496
+do
+    out="$danger/extended/$n"
+    python3 -I "$runner/local_duel.py" "$out" --exe "$sim293" --incumbent "$danger/current" \
+        --candidate-seat 2 --candidate "$live" --random-civ --seed "$n" --seconds 9000 || exit 1
+    compare_reserve_log "$danger/coverlong/base-0/$n" "$out" || exit 1
+done
+(
+    unset EE_AI_EXP
+    root="$danger/ordinary"
+    common=(--exe "$sim293" --incumbent "$danger/current" --random-civ --seed 494 --seconds 4500)
+    python3 -I "$runner/local_duel.py" "$root/base" "${common[@]}" || exit 1
+    python3 -I "$runner/local_duel.py" "$root/new" "${common[@]}" --candidate-seat 2 --candidate "$live" || exit 1
+    compare_reserve_log "$root/base" "$root/new" || exit 1
+    python3 -I "$recipes/savings.py" "$root/new/game.log" --player 2
+) || exit 1
+```
