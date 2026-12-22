@@ -63,7 +63,7 @@ pub fn ui_frame_starting(_owner: &dyn ee_sim::world::game_hooks::GameWorld, sim_
 
 /// EEROUserInterface::SceneStarting: the z buffer cleared under the bottom-right panel, and under the unit panel when
 /// it is shown, so the world draws behind them (not with the free camera or in UI state 0x11).
-pub fn ui_scene_starting(g: &mut System, camera: &ee_sim::world::camera_targets::CameraTargets) {
+pub fn ui_scene_starting(g: &mut System, camera: &ee_render::camera::GameCamera) {
     let zero = frame_viewport(g).view_rectangle;
     if camera.free() || super::records::with_main_form(|m| i64::from(m.mUIState)).unwrap_or(0) == GU_STATE_NO_PANELS {
         return;
@@ -251,13 +251,8 @@ fn te_media() -> EeGfxTerrainMedia {
 
 /// EEROTerrain::FrameStarting: the sky colours and models, the clouds (a black fog on space maps instead), the fog
 /// of war (all seen for see-all or the free camera), the map's grid runs and the terrain's snapshot.
-pub fn terrain_frame_starting(
-    g: &mut System,
-    owner: &crate::sim_world::WorldCell,
-    session: &ee_sim::world::game_hooks::SharedWorld,
-    sim_world: &mut ee_sim::World,
-) {
-    let camera = &session.camera;
+pub fn terrain_frame_starting(g: &mut System, owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
+    let camera = &owner.camera;
     super::render_object::frame_clocks_and_camera(g, owner, camera, sim_world);
     let (time_of_day, cloud_offset) = super::render_object::time_of_day_and_cloud_offset();
     let published = super::records::PublishedWorld::from_world(sim_world);
@@ -736,7 +731,7 @@ fn sn_take_terrain(map: usize, sim_world: &ee_sim::World) {
 /// view and the world's key. `info` is FillRenderLists' frame state (EERenderFrameInfo).
 pub(super) fn rc_fill(
     owner: &crate::sim_world::WorldCell,
-    camera: &ee_sim::world::camera_targets::CameraTargets,
+    camera: &ee_render::camera::GameCamera,
     info: &super::render_object::FrameInfo,
     sway: u32,
     unit_count: f32,

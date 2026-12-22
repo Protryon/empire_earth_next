@@ -1100,13 +1100,9 @@ pub(crate) fn mf_start_selection(call: &FormCallHead, sim_world: &mut ee_sim::Wo
 }
 
 pub(crate) fn mf_start_command(call: &FormCallHead, sim_world: &mut ee_sim::World) {
-    if let Some(session) = call.session.as_deref() {
-        crate::ui_host::ui14a_direct::update_command(
-            call.owner.or(call.scope.owner).expect("command session"),
-            call.o.mForm,
-            Some(&session.camera),
-            sim_world,
-        );
+    if call.session.is_some() {
+        let owner = call.owner.or(call.scope.owner).expect("command session");
+        crate::ui_host::ui14a_direct::update_command(owner, call.o.mForm, Some(&owner.camera), sim_world);
     }
 }
 

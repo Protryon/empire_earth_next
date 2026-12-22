@@ -262,7 +262,7 @@ impl SeplHost for Host<'_> {
         height: f32,
     ) -> (ee_base::math::types::Ge3DPoint, f32) {
         (
-            crate::input::cu_direct::ground(&self.0.camera.frame, at, height),
+            crate::input::cu_direct::ground(&self.1.camera.frame, at, height),
             crate::ui_host::obj_direct::window_size(false) as f32,
         )
     }

@@ -86,8 +86,8 @@ impl MainGameActions for Form {
     fn set_camera_mode(&mut self, mode: u32, world: &mut ee_sim::World) {
         game_calls::mg_set_camera_mode(&mut Ffi, mode, world, event_owner());
     }
-    fn save_zoom_style(&mut self, world: &mut ee_sim::World) {
-        game_calls::mg_zoom_style(&mut Ffi, world);
+    fn save_zoom_style(&mut self, _: &mut ee_sim::World) {
+        game_calls::mg_zoom_style(&mut Ffi, event_owner());
     }
     fn selected_command(&mut self, index: u32, world: &mut ee_sim::World) -> u32 {
         let begun = sgvw::begin();

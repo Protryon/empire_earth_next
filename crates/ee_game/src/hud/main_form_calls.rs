@@ -123,9 +123,9 @@ pub(crate) fn call<C: Cpp + ?Sized>(
             0
         }
         EE_SCREENS_MF_OP_MD_CAMERA => {
-            if let (Some(owner), Some(session)) = (rec.owner, &rec.session) {
+            if let Some(owner) = rec.owner.filter(|_| rec.session.is_some()) {
                 let mut camera =
-                    crate::gamecpp::camera_io::CameraIoHost::new(sim_world.shared.clone(), owner, &session.camera);
+                    crate::gamecpp::camera_io::CameraIoHost::new(sim_world.shared.clone(), owner, &owner.camera);
                 if a == 0 {
                     camera.clear_targets(sim_world);
                 } else {

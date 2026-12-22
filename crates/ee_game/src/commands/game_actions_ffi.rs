@@ -49,7 +49,7 @@ impl CommandContext<'_> {
     }
 
     fn action_camera(&self, sim_world: &ee_sim::World) -> CameraIoHost<'_> {
-        CameraIoHost::new(sim_world.shared.clone(), self.action_owner(), &self.action_session().camera)
+        CameraIoHost::new(sim_world.shared.clone(), self.action_owner(), &self.action_owner().camera)
     }
 }
 
@@ -487,7 +487,7 @@ impl GaHost for CommandContext<'_> {
                 self.action_camera(world).set_location(at, false, true, world);
             }
             ViewCommand::PreserveZoom => {
-                let zoom = self.action_session().camera.zoom();
+                let zoom = self.action_owner().camera.zoom();
                 self.action_camera(world).set_zoom(zoom, world);
             }
             ViewCommand::MarkChanged => self.action_camera(world).set_changed(),
@@ -508,7 +508,7 @@ impl GaHost for CommandContext<'_> {
                 }
             }
             ViewCommand::Scroll { dx, dy } => self.action_camera(world).scroll(dx, dy, world),
-            ViewCommand::StopFollowing => self.action_session().camera.set_following(false),
+            ViewCommand::StopFollowing => self.action_owner().camera.set_following(false),
             ViewCommand::RefreshMinimap => {
                 crate::gamecpp::minimap::ee_gamecpp_minimap_refresh(world);
             }
@@ -516,7 +516,7 @@ impl GaHost for CommandContext<'_> {
     }
 
     fn camera_zoom(&mut self, _: &mut ee_sim::World) -> f32 {
-        self.action_session().camera.zoom()
+        self.action_owner().camera.zoom()
     }
 
     fn minimap_point(&mut self, action: &mut EeScreensGaFields, _: &mut ee_sim::World) -> (f32, f32) {
@@ -561,7 +561,7 @@ impl GaHost for CommandContext<'_> {
             GaEditorCall::LassoInRectangle { action, rectangle } => {
                 sea::lasso_in_rectangle(&mut Selection(self.action_owner()), action, rectangle, sim_world)
             }
-            GaEditorCall::PaintRun(paint) => paint.run(self.action_owner(), &self.action_session().camera, sim_world),
+            GaEditorCall::PaintRun(paint) => paint.run(self.action_owner(), &self.action_owner().camera, sim_world),
             GaEditorCall::PaintSetArea(paint, area) => return i64::from(paint.queue_area(area, sim_world)),
             GaEditorCall::PaintFree(paint) => paint.clear(),
             GaEditorCall::WholeRun(action) => action.run(self.owner.expect("editor action world"), sim_world),

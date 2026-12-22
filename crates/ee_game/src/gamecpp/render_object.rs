@@ -247,7 +247,7 @@ pub(crate) fn orthographic() -> bool {
 /// `gUnitPicker.AddUnit(unit, transformation, pixel size)`.
 fn picker_add(
     owner: &crate::sim_world::WorldCell,
-    camera: &ee_sim::world::camera_targets::CameraTargets,
+    camera: &ee_render::camera::GameCamera,
     unit: P,
     t: &GeTransformation,
     size: f32,
@@ -303,7 +303,7 @@ fn model_in_view(
 
 /// EEInitialiseScene: the light and the time-of-day colour, the fade and letterbox, the scene's flags, the effect
 /// queues, the render units' bars, once per scene, and the shared bitmap.
-pub fn initialise_scene(camera: &ee_sim::world::camera_targets::CameraTargets) {
+pub fn initialise_scene(camera: &ee_render::camera::GameCamera) {
     if SCENE_INITIALISED.load(Relaxed) {
         return;
     }
@@ -427,7 +427,7 @@ pub fn restart_frame_clocks(system: &mut ee_render::renderer::system::System, no
 pub fn frame_clocks_and_camera(
     g: &mut ee_render::renderer::system::System,
     owner: &crate::sim_world::WorldCell,
-    camera: &ee_sim::world::camera_targets::CameraTargets,
+    camera: &ee_render::camera::GameCamera,
     sim_world: &mut ee_sim::World,
 ) {
     let time_of_day = crate::gamecpp::records::world_fields(&sim_world.shared).mTimeOfDay;
@@ -555,7 +555,7 @@ pub fn frame_clocks_and_camera(
 pub fn terrain_setup(
     g: &mut ee_render::renderer::system::System,
     owner: &crate::sim_world::WorldCell,
-    camera: &ee_sim::world::camera_targets::CameraTargets,
+    camera: &ee_render::camera::GameCamera,
     sim_world: &mut ee_sim::World,
 ) {
     let last = {
@@ -906,11 +906,7 @@ fn ground_z(sim_world: &ee_sim::World, point: [f32; 3]) -> f32 {
 }
 
 /// The fill's frame (EEFillFrame): the frame state and the render globals.
-fn fill_frame(
-    sim_world: &ee_sim::World,
-    camera: &ee_sim::world::camera_targets::CameraTargets,
-    info: &FrameInfo,
-) -> EeGfxFillFrame {
+fn fill_frame(sim_world: &ee_sim::World, camera: &ee_render::camera::GameCamera, info: &FrameInfo) -> EeGfxFillFrame {
     let picked = with_pools(|p| p.picked.clone());
     let sea_level = with_env(|e| e.env.sea_level);
     EeGfxFillFrame {
@@ -933,7 +929,7 @@ fn fill_frame(
 /// A unit's opacity this frame and whether it is drawn translucent (EERenderObject::GetUnitOpacity, the C++'s).
 fn unit_opacity(
     owner: &crate::sim_world::WorldCell,
-    camera: &ee_sim::world::camera_targets::CameraTargets,
+    camera: &ee_render::camera::GameCamera,
     candidate: &DrawnUnit,
     sim_world: &ee_sim::World,
 ) -> ee_render::gfx::fill::UnitOpacity {
@@ -945,7 +941,7 @@ fn unit_opacity(
 /// the world read for both pools. Each pool has its own drawing and picker order.
 fn fill_live(
     owner: &crate::sim_world::WorldCell,
-    camera: &ee_sim::world::camera_targets::CameraTargets,
+    camera: &ee_render::camera::GameCamera,
     candidate: &DrawnUnit,
     info: &mut FrameInfo,
     sim_world: &ee_sim::World,
@@ -1089,7 +1085,7 @@ fn tile_has_tree(tile: P, sim_world: &ee_sim::World) -> bool {
 #[allow(clippy::too_many_arguments)]
 fn fill_doppelganger_object(
     owner: &crate::sim_world::WorldCell,
-    camera: &ee_sim::world::camera_targets::CameraTargets,
+    camera: &ee_render::camera::GameCamera,
     image: &dop::Image,
     out: P,
     x: i32,
@@ -1165,7 +1161,7 @@ fn fill_doppelganger_object(
 #[allow(clippy::too_many_arguments)]
 fn fill_doppelganger_unit(
     owner: &crate::sim_world::WorldCell,
-    camera: &ee_sim::world::camera_targets::CameraTargets,
+    camera: &ee_render::camera::GameCamera,
     image: &dop::Image,
     out: P,
     layer: Layer,
@@ -1474,7 +1470,7 @@ pub fn fill_render_lists(
         SWAY_CLOCK.store(sway.clock, Relaxed);
         SWAY_LAST.store(sway.last, Relaxed);
     }
-    let camera = &session.camera;
+    let camera = &owner.camera;
     terrain_setup(g, owner, camera, sim_world);
     unload_render_objects();
     unload_render_units();

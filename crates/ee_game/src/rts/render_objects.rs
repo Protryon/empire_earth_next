@@ -92,12 +92,10 @@ pub fn pass(
             owner.command(|sim_world| render_object::queue_effects(g, owner, session, sim_world))
         }
         (Effects, SceneStarting) => ro_misc::ee_gamecpp_ov_effects_scene_starting(g),
-        (Terrain, FrameStarting) => {
-            owner.command(|sim_world| ro_views::terrain_frame_starting(g, owner, session, sim_world))
-        }
+        (Terrain, FrameStarting) => owner.command(|sim_world| ro_views::terrain_frame_starting(g, owner, sim_world)),
         (Terrain, RenderScene) => ro_views::terrain_render_scene(g),
         (GroundShadows, FrameStarting) => {
-            owner.command(|sim_world| render_object::frame_clocks_and_camera(g, owner, &session.camera, sim_world));
+            owner.command(|sim_world| render_object::frame_clocks_and_camera(g, owner, &owner.camera, sim_world));
             owner.command(|sim_world| render_object::fill_render_lists(g, owner, session, sim_world));
         }
         (GroundShadows, RenderScene) => {
@@ -120,7 +118,7 @@ pub fn pass(
         }
         (Water, RenderScene) => ro_views::water_render_scene(g, owner),
         (UserInterface, FrameStarting) => owner.command(|sim_world| ro_views::ui_frame_starting(owner, sim_world)),
-        (UserInterface, SceneStarting) => ro_views::ui_scene_starting(g, &session.camera),
+        (UserInterface, SceneStarting) => ro_views::ui_scene_starting(g, &owner.camera),
         _ => {}
     }
 }

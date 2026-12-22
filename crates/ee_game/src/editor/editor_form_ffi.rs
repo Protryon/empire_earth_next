@@ -605,11 +605,7 @@ pub(crate) fn editor_slot(
             0
         }),
         Slot::Close => EDITORS.dispatch(world.key().get(), |editor| {
-            crate::editor::editor_sefmx::close(
-                &mut crate::editor::editor_sefmx::cpp,
-                &editor.session.camera,
-                sim_world,
-            );
+            crate::editor::editor_sefmx::close(&mut crate::editor::editor_sefmx::cpp, &editor.owner.camera, sim_world);
             0
         }),
         Slot::CopyData => EDITORS.dispatch(world.key().get(), |editor| {

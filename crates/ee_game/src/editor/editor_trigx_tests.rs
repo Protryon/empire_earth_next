@@ -387,7 +387,7 @@ fn a_trigger_jump_selects_the_target_before_switching_pages() {
 
 #[test]
 fn the_views_leave_and_enter() {
-    let camera = ee_sim::world::camera_targets::CameraTargets::default();
+    let camera = ee_render::camera::GameCamera::default();
     camera.set_following(true);
     let (_, fake) = with(&[], |x| {
         sets_view(x, 1, false, &camera);

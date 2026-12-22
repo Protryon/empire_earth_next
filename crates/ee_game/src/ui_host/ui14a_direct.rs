@@ -1219,7 +1219,7 @@ pub(crate) fn cancel_command() {
 pub(crate) fn update_command(
     owner: &'static crate::sim_world::WorldCell,
     form: usize,
-    begin: Option<&std::sync::Arc<ee_sim::world::camera_targets::CameraTargets>>,
+    begin: Option<&std::sync::Arc<ee_render::camera::GameCamera>>,
     sim_world: &mut ee_sim::World,
 ) {
     use crate::hud::hud_views;
@@ -1264,6 +1264,7 @@ pub(crate) fn update_command(
                 drag = Gesture::new(
                     CTL_COMMAND_UNITS,
                     obj_direct::view_rect(),
+                    #[cfg(not(test))]
                     camera,
                     #[cfg(not(test))]
                     owner.graphics(),

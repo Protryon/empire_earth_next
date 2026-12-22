@@ -15,7 +15,7 @@ pub(crate) fn view(
     c: &mut impl Cpp,
     group: u32,
     arg: u32,
-    camera: Option<&ee_sim::world::camera_targets::CameraTargets>,
+    camera: Option<&ee_render::camera::GameCamera>,
 ) -> EeScreensGameView {
     let mut v = EeScreensGameView::default();
     match group {
@@ -53,7 +53,7 @@ pub(crate) fn view(
             }
         }
         EE_SCREENS_VIEW_WORLD => {
-            v.camera_mode = c.gv_camera_mode(sim_world);
+            v.camera_mode = camera.and_then(|camera| camera.snapshot()).map_or(0, |s| s.mode);
             v.lock_speed = c.gv_lock_speed(sim_world);
             v.zoom = camera.map_or(0., |camera| camera.zoom());
             v.scenario_game = c.gv_scenario_game(sim_world);
@@ -166,7 +166,7 @@ mod tests {
 
     #[test]
     fn world_zoom_belongs_to_the_view_camera() {
-        let camera = ee_sim::world::camera_targets::CameraTargets::default();
+        let camera = ee_render::camera::GameCamera::default();
         camera.set_zoom(0.75);
         let mut f = Fake::default();
         assert_eq!(view(&ee_sim::World::new(), &mut f, EE_SCREENS_VIEW_WORLD, 0, Some(&camera)).zoom, 0.75);

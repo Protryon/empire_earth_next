@@ -100,7 +100,7 @@ pub(super) fn quake_camera(
     }
     let amplitude = base * factor;
     capture(cap::CAL_W_SHAKE, 0, 0, angle, amplitude);
-    let mut at = super::camera_io::location(sim_world);
+    let mut at = super::camera_io::location(_owner);
     at.x += um_cos(angle) * amplitude;
     at.y += um_cos(std::f32::consts::FRAC_PI_2 - angle) * amplitude;
     super::camera_io::set_location(&at, true, true, sim_world, _owner);

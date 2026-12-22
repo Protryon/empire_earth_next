@@ -66,7 +66,7 @@ fn unit() -> EeGfxRenderUnit<'static> {
 }
 
 struct Frame<'a> {
-    vp: ee_sim::world::camera_targets::FrameViewport,
+    vp: crate::camera::FrameViewport,
     units: Vec<EeGfxRenderUnit<'a>>,
     units0: Vec<u32>,
     selected: Vec<u32>,

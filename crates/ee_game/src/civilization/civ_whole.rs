@@ -606,7 +606,7 @@ pub fn move_upgrade<H: CbHost + ?Sized>(
 /// locked), or the builder when custom civilizations are allowed.
 pub fn process_timer_expired<H: CbHost + ?Sized>(
     h: &mut H,
-    camera: &ee_sim::world::camera_targets::CameraTargets,
+    camera: &ee_render::camera::GameCamera,
     sim_world: &mut ee_sim::World,
 ) -> i32 {
     if h.v(EE_SCREENS_CBW_CURRENT_IS, 0, FORM_BUILDER, 0, 0, sim_world) != 0
@@ -898,7 +898,7 @@ pub fn edit_current_civilization<H: CbHost + ?Sized>(h: &mut H, sim_world: &mut 
 /// flags), its lists, name and points shown, its sounds loaded.
 pub fn open_form<H: CbHost + ?Sized>(
     h: &mut H,
-    camera: &ee_sim::world::camera_targets::CameraTargets,
+    camera: &ee_render::camera::GameCamera,
     sim_world: &mut ee_sim::World,
 ) -> i32 {
     let buttons = |accept: bool, exit: bool, load: bool, save: bool, hide: bool| {
@@ -974,7 +974,7 @@ pub fn show_load<H: CbHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) -
 /// is then chosen.
 pub fn edit_civilization<H: CbHost + ?Sized>(
     h: &mut H,
-    camera: &ee_sim::world::camera_targets::CameraTargets,
+    camera: &ee_render::camera::GameCamera,
     sim_world: &mut ee_sim::World,
 ) -> i32 {
     let r = h.v(EE_SCREENS_CBW_PAUSE, 0, 0, 0, 0, sim_world) as i32;
@@ -995,7 +995,7 @@ pub fn edit_civilization<H: CbHost + ?Sized>(
 /// (unlimited points with the free camera).
 pub fn create_civilization<H: CbHost + ?Sized>(
     h: &mut H,
-    camera: &ee_sim::world::camera_targets::CameraTargets,
+    camera: &ee_render::camera::GameCamera,
     civ: usize,
     reload: bool,
     sim_world: &mut ee_sim::World,

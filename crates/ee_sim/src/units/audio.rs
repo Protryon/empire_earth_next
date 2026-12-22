@@ -423,7 +423,7 @@ pub(super) fn sound_camera(world: &crate::World, source: Option<[f32; 3]>) -> Op
 }
 
 pub(super) fn project_audio(
-    targets: &crate::world::camera_targets::CameraTargets,
+    view: &crate::world::camera_targets::CameraView,
     recording: &crate::app::capture::Recording,
     camera: Option<[f32; 3]>,
     volume: f32,
@@ -433,7 +433,7 @@ pub(super) fn project_audio(
         uu_note::{Note, Session},
         uu_world,
     };
-    let view = uu_world::sound_view(camera, || uu_world::project_sound(targets, at));
+    let view = uu_world::sound_view(camera, || uu_world::project_sound(view, at));
     let _n = Note::for_session(82, Some(Session::borrowed(recording)));
     uu_world::sound_parameters(&view, volume, at)
 }

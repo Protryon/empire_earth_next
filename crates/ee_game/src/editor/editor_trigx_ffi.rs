@@ -386,7 +386,7 @@ pub(crate) fn sets_view(
     owner: &'static crate::sim_world::WorldCell,
     editor: usize,
     enter: bool,
-    camera: &ee_sim::world::camera_targets::CameraTargets,
+    camera: &ee_render::camera::GameCamera,
     sim_world: &mut ee_sim::World,
 ) {
     trgx::sets_view(&mut live(owner, sim_world), editor, enter, camera)

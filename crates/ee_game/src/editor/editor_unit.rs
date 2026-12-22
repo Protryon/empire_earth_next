@@ -438,7 +438,8 @@ impl UnitTab {
         let command = crate::input::command_units::gesture::Gesture::new(
             *index + 18,
             view,
-            &u.session.camera,
+            #[cfg(not(test))]
+            &u.owner.camera,
             #[cfg(not(test))]
             u.owner.graphics(),
         );

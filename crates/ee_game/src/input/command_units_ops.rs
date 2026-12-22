@@ -4,9 +4,10 @@
 use crate::input::command_units::*;
 use crate::ui_host::game_cpp::Cpp;
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint, GeVector};
+use ee_render::camera::GameCamera;
 use ee_render::gestate::{CompareFunction, ZBufferMode};
 use ee_render::renderer::scene_state::SceneState;
-use ee_sim::{geom::viewport::GeViewport, world::camera_targets::CameraTargets};
+use ee_sim::geom::viewport::GeViewport;
 
 /// The 3D scene's states the facing arrow changes, kept to be put back after its draw: the ambient colour and
 /// intensity, the lighting, the depth test and compare, and the viewport.
@@ -54,7 +55,7 @@ impl ArrowScene {
 }
 
 /// The arrow's model scale at the camera's `zoom`.
-pub(crate) fn arrow_scale(camera: &CameraTargets) -> f32 {
+pub(crate) fn arrow_scale(camera: &GameCamera) -> f32 {
     camera.zoom() + 0.5
 }
 
@@ -136,7 +137,7 @@ mod tests {
         (scene.lighting, scene.z_buffer, scene.z_compare) = (3, ZBufferMode::WriteOnly, CompareFunction::Always);
         scene.set_viewport(ee_base::math::types::GeRectangle::new(1., 2., 3., 4.), 0.25, 0.75);
         let before = scene.clone();
-        let camera = CameraTargets::default();
+        let camera = GameCamera::default();
         camera.set_zoom(2.);
         let viewport = camera.frame.set_depth_range(0., 0.);
         let saved = ArrowScene::enter(&mut scene, &viewport);

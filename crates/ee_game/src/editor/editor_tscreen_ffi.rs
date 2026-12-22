@@ -69,7 +69,7 @@ impl TriggerHost for Host<'_> {
 /// All five detail pages live until the last dispatch has returned.
 pub(crate) struct TriggerPages {
     owner: &'static crate::sim_world::WorldCell,
-    camera: std::sync::Arc<ee_sim::world::camera_targets::CameraTargets>,
+    camera: std::sync::Arc<ee_render::camera::GameCamera>,
     // Fields drop in declaration order. The object page releases its selection
     // actions while the area page and the parent tab are still alive.
     trigger: TriggerPage,
@@ -88,7 +88,7 @@ impl TriggerPages {
         let tab = TriggerTab::new(form as usize, index, model.clone());
         let pages = Self {
             owner,
-            camera: session.camera.clone(),
+            camera: owner.camera.clone(),
             trigger: TriggerPage::new(owner, index, model.clone()),
             condition: ConditionPage::new(index, model.clone(), owner, session.graphic_effects.clone()),
             effect: EffectPage::new(index, model.clone(), owner, session.graphic_effects.clone()),

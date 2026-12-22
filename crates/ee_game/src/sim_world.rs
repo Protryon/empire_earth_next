@@ -44,7 +44,7 @@ fn write_capture(recording: &ee_sim::app::capture::Recording, file: std::fs::Fil
 fn owned_world(graphics: &ee_render::renderer::system::Graphics) -> WorldStore {
     // Install the renderer's cache before loading any model definitions.
     let media = graphics.media();
-    let mut world = World::with_render_resources(media.models.model_reader(), media.camera.clone());
+    let mut world = World::with_render_resources(media.models.model_reader(), media.camera.targets.clone());
     if let Some(path) = std::env::var_os("EE_SIM_CAPTURE").filter(|v| !v.is_empty()) {
         world.shared.recording.set_astar_events(
             std::env::var_os("EE_SIM_CAPTURE_ASTAR_EVENTS")
@@ -149,6 +149,8 @@ pub struct WorldCell {
     // Map only the current UI queue entry to the session's logical dialog.
     // The physics thread publishes this after the camera callbacks finish.
     dialog: Mutex<Option<(usize, ee_sim::scenario::round::DialogId)>>,
+    /// The renderer's camera. The World shares its followed units and modes, and copies its view.
+    pub(crate) camera: std::sync::Arc<ee_render::camera::GameCamera>,
     /// Held around a walk or a rebuild of the placement ghosts (`mGhostUnitsLock`), whose
     /// media callbacks run between two borrows of the world.
     pub(crate) ghost_section: std::sync::Arc<ee_base::ts::ReentrantMutex>,
@@ -249,6 +251,7 @@ impl WorldCell {
         Self {
             #[cfg(not(test))]
             llm: Default::default(),
+            camera: graphics.media().camera.clone(),
             graphics_run: crate::graphics_owner::RunGraphics::new(graphics),
             voices: Default::default(),
             physics: Default::default(),
@@ -278,8 +281,10 @@ impl WorldCell {
     #[cfg(test)]
     pub(crate) fn isolated() -> Self {
         let graphics = crate::graphics_owner::start();
-        let world =
-            World::with_render_resources(graphics.media().models.model_reader(), graphics.media().camera.clone());
+        let world = World::with_render_resources(
+            graphics.media().models.model_reader(),
+            graphics.media().camera.targets.clone(),
+        );
         let access = WorldStore::new(world);
         let shared = access.shared();
         Self {
@@ -294,6 +299,7 @@ impl WorldCell {
             calamity_classes: Default::default(),
             terrain_views: Default::default(),
             session: OnceLock::new(),
+            camera: graphics.media().camera.clone(),
             graphics_run: crate::graphics_owner::RunGraphics::new(graphics),
             world: Some(access),
             shared: Some(shared),
@@ -688,6 +694,7 @@ impl WorldCell {
         };
         let (result, batch) = crate::gamecpp::net::before_local_delivery(|| {
             store.commit_at(caller, |world| {
+                self.camera.refresh(&mut world.camera);
                 let result = f(world);
                 crate::gamecpp::game_actions_cpp_host::finish_releases(world);
                 result
@@ -1043,7 +1050,7 @@ mod tests {
         let second = WorldCell::isolated();
         for cell in [&first, &second] {
             let session = cell.shared();
-            assert!(Arc::ptr_eq(&cell.graphics().media().camera, &session.camera));
+            assert!(Arc::ptr_eq(&cell.camera.targets, &session.camera));
             assert!(std::ptr::eq(session.environment.graphics(), session.graphics.as_ref()));
             assert!(Arc::ptr_eq(session.environment.graphic_effects(), &session.graphic_effects));
             assert!(Arc::ptr_eq(&session.environment.areas, &session.areas));

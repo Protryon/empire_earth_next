@@ -3,11 +3,12 @@
 use crate::hud::hud_sends;
 use crate::input::hot_keys::{self, EeScreensHotKeyUnit, HotKeyHost, IdleUnit};
 use crate::ui_host::game_cpp::{Cpp, Ffi};
-use ee_sim::{ids::UnitId, world::camera_targets::CameraTargets};
+use ee_render::camera::GameCamera;
+use ee_sim::ids::UnitId;
 
 struct Shortcut<'a> {
     owner: &'a crate::sim_world::WorldCell,
-    camera: &'a CameraTargets,
+    camera: &'a GameCamera,
     complexes: Vec<Option<UnitId>>,
 }
 
@@ -15,7 +16,7 @@ struct Shortcut<'a> {
 pub(crate) fn dispatch(event: u32, sim_world: &mut ee_sim::World) -> Option<i32> {
     let action = hot_keys::Shortcut::decode(event)?;
     let Some(manager) = crate::ui_runtime::ui_objects::manager() else { return Some(0) };
-    let mut shortcut = Shortcut { owner: manager.owner, camera: &manager.session.camera, complexes: Vec::new() };
+    let mut shortcut = Shortcut { owner: manager.owner, camera: &manager.owner.camera, complexes: Vec::new() };
     action.run(&mut shortcut, sim_world);
     Some(0)
 }
@@ -24,7 +25,7 @@ pub(crate) fn select_idle(
     owner: &crate::sim_world::WorldCell,
     unit: IdleUnit,
     shift: bool,
-    camera: &CameraTargets,
+    camera: &GameCamera,
     sim_world: &mut ee_sim::World,
 ) {
     unit.select(&mut Shortcut { owner, camera, complexes: Vec::new() }, shift, sim_world);

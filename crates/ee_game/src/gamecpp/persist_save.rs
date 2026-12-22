@@ -79,14 +79,14 @@ pub(crate) fn build_chunks(owner: &crate::sim_world::WorldCell, sim_world: &ee_s
     list.push(super::persistent::new_seed(ui.seed()));
     list.push(ObjectKind::Map.borrowed(ui.owner, super::map::map_in(sim_world)));
     list.push(super::persistent::new_camera(
-        super::camera_io::CameraIoHost::new(sim_world.shared.clone(), ui.owner, &ui.session.camera).location(),
+        super::camera_io::CameraIoHost::new(sim_world.shared.clone(), ui.owner, &ui.owner.camera).location(),
     ));
     let fields = crate::gamecpp::records::world_fields(&sim_world.shared);
     list.push(ObjectKind::Scenario.borrowed(ui.owner, fields.mScenarioManager as P));
     list.push(ObjectKind::Effects.borrowed(ui.owner, fields.mEffectManager as P));
     list.push(ObjectKind::Environment.borrowed(ui.owner, fields.mEnvironmentManager as P));
     list.push(super::persist_parts::new_players(Some(ui.owner)));
-    list.push(super::persistent::new_world(Some((ui.owner, &ui.session.camera, sim_world))));
+    list.push(super::persistent::new_world(Some((ui.owner, &ui.owner.camera, sim_world))));
     list.push(super::persistent::new_multiplayer(owner.try_physics()));
     list.push(super::persist_parts::save_calamities(ui.owner));
     list

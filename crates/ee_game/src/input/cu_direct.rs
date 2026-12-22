@@ -8,10 +8,10 @@ use std::sync::Mutex;
 use crate::input::command_units_ops;
 use crate::ui_host::{game_cpp::Ffi, obj_direct};
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeRectangle, GeTransformation};
+use ee_render::camera::{FrameViewport, GameCamera};
 use ee_render::gfx::raster::{EeGfxModel, EeGfxTexture};
 use ee_render::renderer::system::System;
 use ee_render::renderer::textures::AnimatedTextureId;
-use ee_sim::world::camera_targets::{CameraTargets, FrameViewport};
 
 /// The values the arrow's draw and the point computations keep between calls (the C++ scratch slots).
 struct State {
@@ -124,7 +124,7 @@ pub(crate) fn execute_fields(
 /// can finish drawing after the UI thread has closed the form.
 pub(crate) struct Arrow {
     graphics: std::sync::Arc<ee_render::renderer::system::Graphics>,
-    camera: std::sync::Arc<CameraTargets>,
+    camera: std::sync::Arc<GameCamera>,
     model: EeGfxModel,
     texture: Option<AnimatedTextureId>,
 }
@@ -146,7 +146,7 @@ impl PartialEq for Arrow {
 impl Arrow {
     pub fn new(
         graphics: std::sync::Arc<ee_render::renderer::system::Graphics>,
-        camera: std::sync::Arc<CameraTargets>,
+        camera: std::sync::Arc<GameCamera>,
     ) -> Self {
         let model = crate::ui_host::ui15a_direct::arrow_mesh_model(&graphics);
         obj_direct::reference_arrow(&graphics, model);

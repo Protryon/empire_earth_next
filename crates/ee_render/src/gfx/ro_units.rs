@@ -160,7 +160,7 @@ pub struct EeGfxRenderObject {
 /// The frame's lists (indices into `units` and `objects`) and settings.
 pub struct EeGfxUnitsScene<'a> {
     /// the main viewport (`gU4E8F08`): read at each use, the passes change its depth range
-    pub viewport: &'a ee_sim::world::camera_targets::FrameViewport,
+    pub viewport: &'a crate::camera::FrameViewport,
     /// `gOrthographicView`, `gRenderSnapshot.mInCinematic`, `gShowCollisionSpheres`, `gInterpolateFrames`,
     /// `gModelDetail`, `gFreeCamera`, `gUnitPanelActive`
     pub orthographic: bool,

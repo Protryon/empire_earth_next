@@ -99,7 +99,9 @@ pub(crate) fn answer(
             sim_world,
             crate::editor::editor_form_ffi::editor_owner(0)?,
         ),
-        EE_SCREENS_SEFMX_CAMERA_CHANGED => crate::gamecpp::camera_io::set_changed(sim_world),
+        EE_SCREENS_SEFMX_CAMERA_CHANGED => {
+            crate::gamecpp::camera_io::set_changed(crate::editor::editor_form_ffi::editor_owner(0)?)
+        }
         EE_SCREENS_SEFMX_VIEW_LEFT
         | EE_SCREENS_SEFMX_VIEW_TOP
         | EE_SCREENS_SEFMX_VIEW_RIGHT

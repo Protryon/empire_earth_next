@@ -935,7 +935,7 @@ pub(crate) fn start_game(
         r.mUnitImprovementsAllowed = state.mUnitImprovementsAllowed;
         r.mCheatsEnabled = options.mCheatCodes;
     });
-    let mut camera = super::camera_io::CameraIoHost::new(sim_world.shared.clone(), owner, &session.camera);
+    let mut camera = super::camera_io::CameraIoHost::new(sim_world.shared.clone(), owner, &owner.camera);
     camera.reset_for_start(sim_world);
     if moved == true {
         let width = map_size(map(sim_world), sim_world);
@@ -1045,7 +1045,7 @@ pub(crate) fn start_game(
     // Complete scene setup before releasing the startup writer. The LAN
     // load response can immediately take that writer and wait for a graphics
     // pause. A queued scene edit ahead of the pause would need the same writer.
-    super::render_object::initialise_scene(&sim_world.shared.camera);
+    super::render_object::initialise_scene(&owner.camera);
     let picker_guard = super::picker::lock_default();
     crate::gamecpp::sim_calls::picker_reset(owner);
     drop(picker_guard);
@@ -1505,7 +1505,7 @@ pub fn move_to_slot(
             world.update_tech_interface(tree, true);
         });
         ui_post_update_background();
-        owner.shared().camera.set_following(false);
+        owner.camera.set_following(false);
     }
     super::records::with_player_mut(old, |p| p.rts.mSlot = own_slot, sim_world);
     let id = super::records::player_rts(pl, sim_world).mPlayerID as u8 as usize;

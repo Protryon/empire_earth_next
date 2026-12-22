@@ -6,7 +6,7 @@ an alias, a trait, `arc_swap` or an atomic used as a lock.
 
 `tools/port/sim_locks.py` keeps it so. `tools/rust_build.py gate` runs it. Its `ALLOWED` table lists the files that
 still name a lock, and its numbers only go down. `--list` prints every site. At the start: 32 files, 124 names. Now:
-13 files, 61 names.
+12 files, 55 names.
 
 ## Done
 
@@ -30,6 +30,7 @@ still name a lock, and its numbers only go down. `--list` prints every site. At 
 | `units/upgrade_media.rs` | two recursive sections, and a wait for a load another thread began | nothing. A request holds `&mut World` until it is done, so only a callback of the same thread could meet a load in progress, and it would have waited for itself. Two flags say that a load has begun |
 | `world/preload.rs` | the background media loader's worker slot | `ee_game::preload_queue`, owned by `WorldCell`: the simulation, the UI and the loader share it. The simulation's posts are world outputs (`Output::Preload`). A caller that drains the queue while it holds the World delivers the pending outputs first |
 | `world/ui_posts.rs` | the UI's queue endpoint, pending chat, the main group's panel flag, the editor's mode and its unit under the mouse | `ee_game::ui_runtime::ui_posts`, owned by `WorldCell`: the UI and the game's threads share it. The simulation's posts are world outputs (`Output::Ui`), so they reach the UI after the edit instead of during it. The editor writes its two values to `World::editor` when they change |
+| `world/camera_targets.rs` | the camera's record, path, viewports and last committed values | `ee_render::camera::GameCamera`, shared by the renderer and `WorldCell`. The simulation uses only the two viewports and the zoom, to place sounds: `WorldCell::update` copies them into `World::camera` when they changed. The followed units and the modes (free, following) are single atomic values that both sides set, still in `SharedWorld` |
 | `tech/calamity_record.rs` cast heads | one cast's record, published to `ee_game` under an opaque key | `World::active_casts` owns the active and the starting casts. A handle names one cast in its World, and `ee_game` finds the record in the World it is passed. A load's repaired casts stay in `RepairedCasts` until they are installed |
 
 The effect seeds are atomics because `SharedWorld` is behind an `Arc`. Each is one value stepped in one operation and
@@ -53,7 +54,6 @@ Ordered by what to take next. "Threads" is who really touches it.
 | `world/game_hooks.rs` `rts_record`, `world_record`; `world/view/header.rs` | plain copies of world settings | simulation, UI, network, graphics | World fields, published to `ee_game` once a tick: "The world records and the clock" below |
 | `units/physics_save.rs` `SessionClock` | the published clock (`arc_swap`) | the simulation writes, others read outside the World | with the records, below. The daylight input arrives with the tick |
 | `app/minimap_state.rs` | the map's layers, taken out by one visitor at a time | physics, graphics, UI | published snapshots: \"The minimap\" below |
-| `world/camera_targets.rs` | camera records and projections | UI, graphics, physics | `ee_game` owns them. The tick gets an input snapshot and returns camera commands |
 | `world/graphic_effects.rs`, `units/audio.rs` | effect and sound tables | loaders write, simulation and graphics read | immutable tables per db load, handed to the World |
 | `geom/collision.rs`, `geom/graphic_store.rs`, `geom/model_library.rs` | models loaded on demand | the graphics thread and loaders write, the simulation reads | the libraries in `ee_render`. The World holds an immutable snapshot, replaced at a tick boundary. A load has to reach the simulation at the same tick as now |
 

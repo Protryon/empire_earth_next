@@ -662,10 +662,7 @@ pub(crate) fn compute_sound(volume: f32, at: [f32; 3], sim_world: &ee_sim::World
 }
 
 /// Sets `gViewport`'s view rectangle.
-pub(crate) fn viewport_set_view_rect(
-    camera: &ee_sim::world::camera_targets::CameraTargets,
-    rect: &ee_base::math::types::GeRectangle,
-) {
+pub(crate) fn viewport_set_view_rect(camera: &ee_render::camera::GameCamera, rect: &ee_base::math::types::GeRectangle) {
     let vp = rast::update_game_viewport(|vp| {
         vp.set_view_rectangle(rect);
         *vp

@@ -9,7 +9,7 @@ use crate::editor::editor_seax_ffi::{self, Seax};
 use crate::sim_world::WorldCell;
 struct Host<'a> {
     owner: Option<&'a WorldCell>,
-    camera: Option<&'a ee_sim::world::camera_targets::CameraTargets>,
+    camera: Option<&'a ee_render::camera::GameCamera>,
 }
 
 fn map(world: &ee_sim::World) -> usize {
@@ -101,12 +101,7 @@ impl PaintRef {
         })
         .unwrap_or(false)
     }
-    pub(crate) fn run(
-        &self,
-        owner: &WorldCell,
-        camera: &ee_sim::world::camera_targets::CameraTargets,
-        world: &mut ee_sim::World,
-    ) {
+    pub(crate) fn run(&self, owner: &WorldCell, camera: &ee_render::camera::GameCamera, world: &mut ee_sim::World) {
         self.with(|paint| paint.run(&mut Host { owner: Some(owner), camera: Some(camera) }, world));
     }
 }

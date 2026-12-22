@@ -590,12 +590,7 @@ pub fn trigger_jump(x: &mut Trgx, kind: u32, selection: u32) {
 
 /// `SetsView`: Leave's and Enter's views (the game view, the camera flags, the mini map, the
 /// redraw).
-pub(crate) fn sets_view(
-    x: &mut Trgx,
-    editor: usize,
-    enter: bool,
-    camera: &ee_sim::world::camera_targets::CameraTargets,
-) {
+pub(crate) fn sets_view(x: &mut Trgx, editor: usize, enter: bool, camera: &ee_render::camera::GameCamera) {
     let width = crate::editor::editor_form::editor_width();
     if !enter {
         stf(x, EE_SCREENS_SETSX_SET_GAME_VIEW, [editor, 0, 0], [0; 4], [0.0, 0.0, width, 606.0]);

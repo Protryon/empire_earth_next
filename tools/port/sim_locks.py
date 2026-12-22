@@ -49,7 +49,6 @@ ALLOWED = {
     'units/notes/stream.rs': 5,
     'units/physics_save.rs': 2,
     "units/uu_note.rs": 2,
-    'world/camera_targets.rs': 6,
     "world/game_hooks.rs": 5,
     'world/graphic_effects.rs': 5,
     'world/view/header.rs': 4,

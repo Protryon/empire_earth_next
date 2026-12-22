@@ -721,7 +721,6 @@ pub(super) fn launch_tile_in(world: &crate::World, tile: [i32; 2], point: [f32; 
 
 /// Snapshot the physical frame only on ticks requiring a visibility test.
 struct SoundView {
-    camera: std::sync::Arc<crate::world::camera_targets::CameraTargets>,
     models: crate::geom::model_library::ModelReader,
     location: ee_base::math::types::GeTransformation,
     scale: f32,
@@ -733,7 +732,6 @@ struct SoundView {
 impl SoundView {
     fn read(world: &crate::World, model: &crate::world::UnitPhysicalModel) -> Self {
         Self {
-            camera: world.shared.camera.clone(),
             models: world.shared.models.clone(),
             location: model.location,
             scale: model.scale,
@@ -743,15 +741,14 @@ impl SoundView {
         }
     }
 
-    fn visible(&self) -> bool {
+    fn visible(&self, (viewport, ortho): &(crate::geom::viewport::GeViewport, bool)) -> bool {
         use crate::geom::visibility::{frame_visible, volumes_visible};
-        let (viewport, ortho) = self.camera.projection();
         match &self.built {
-            Some(volumes) => volumes_visible(&self.location, self.scale, volumes, &viewport, ortho),
+            Some(volumes) => volumes_visible(&self.location, self.scale, volumes, viewport, *ortho),
             None => self
                 .model
                 .and_then(|id| self.models.info(id))
-                .is_some_and(|info| frame_visible(&self.location, self.scale, &info, self.frame, &viewport, ortho)),
+                .is_some_and(|info| frame_visible(&self.location, self.scale, &info, self.frame, viewport, *ortho)),
         }
     }
 }
@@ -768,7 +765,7 @@ fn scheduled_sound(world: &crate::World, unit: u64) -> Option<u64> {
     let audio = super::audio::UnitAudio::read(world, unit);
     let sample = audio.sample()?;
     let tick = world.simulation_clock().map_or(0, |p| p.mNumTicksDone);
-    if !refresh_due(u.rts.mUnitID, tick, || SoundView::read(world, &u.physical_model).visible()) {
+    if !refresh_due(u.rts.mUnitID, tick, || SoundView::read(world, &u.physical_model).visible(&world.camera.game)) {
         return None;
     }
     let class = u.unit.mUnitClass.and_then(|id| world.class(id));

@@ -115,14 +115,14 @@ fn set_world_camera(
 /// world and the viewport (the orthographic size, the field of view, the clipping distances) and the mini map's
 /// view; CAMU before and after (TEST ONLY).
 pub(crate) fn update(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    owner: &crate::sim_world::WorldCell,
     session: &SharedWorld,
     elapsed: f32,
     sim_world: &mut ee_sim::World,
 ) {
-    let targets = &session.camera;
+    let targets = &owner.camera;
     let mut host = CameraIoHost::new(sim_world.shared.clone(), owner, targets);
-    capture(session, &host, 0, elapsed);
+    capture(session, &host, targets, 0, elapsed);
     let mut size = 0f32;
     let (action, view) = host.apply(|f, h| {
         let action = camera::update(f, h, elapsed, &mut size, sim_world);
@@ -151,7 +151,7 @@ pub(crate) fn update(
         targets.set_following(false);
         super::globals::set!(gB529068, false);
     }
-    capture(session, &host, 1, elapsed);
+    capture(session, &host, targets, 1, elapsed);
 }
 
 // CAMU stores points XYZ, quaternions XYZW and matrices row by row.
@@ -207,12 +207,18 @@ fn camera_pose(session: &SharedWorld, c: &EeAppCameraFields, phase: u32, elapsed
 /// CAMU (TEST ONLY): the camera's whole state (the poses, the view, the target, the followed units' ids, the move's
 /// numbers, the mode and flags, every key of the path) and the viewport's clipping distances, at each update's start
 /// (phase 0, with its elapsed time) and end (1).
-fn capture(session: &SharedWorld, host: &CameraIoHost<'_>, phase: u32, elapsed: f32) {
+fn capture(
+    session: &SharedWorld,
+    host: &CameraIoHost<'_>,
+    camera: &ee_render::camera::GameCamera,
+    phase: u32,
+    elapsed: f32,
+) {
     if !session.recording.active() {
         return;
     }
     let mut r = camera_pose(session, &host.snapshot(), phase, elapsed);
-    let keys = session.camera.keys().clone();
+    let keys = camera.keys().clone();
     r.u32(keys.len() as u32);
     for k in keys {
         matrix(&mut r, &k.mT00);

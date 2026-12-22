@@ -208,7 +208,7 @@ pub(crate) fn dispatch_hud_action(action: hud::Action, sim_world: &mut ee_sim::W
         }
         hud::Action::SelectIdle { unit, shift } => {
             let Some(manager) = crate::ui_runtime::ui_objects::manager() else { return };
-            crate::input::hot_keys_ffi::select_idle(manager.owner, unit, shift, &manager.session.camera, sim_world);
+            crate::input::hot_keys_ffi::select_idle(manager.owner, unit, shift, &manager.owner.camera, sim_world);
         }
         hud::Action::SavedGroup { group, click } => {
             let Some(saved) = mailbox(|m| m.hud.saved_groups.get(group as usize).copied()) else { return };

@@ -362,7 +362,7 @@ fn initialize_graphics(world_cell: &'static crate::sim_world::WorldCell, sim_wor
         sim_world,
     );
     verify(r == KESE_OK, 1346);
-    set_game_view(&sim_world.shared.camera, START_VIEW);
+    set_game_view(&world_cell.camera, START_VIEW);
     render_states(&graphics, screen(), true);
     // the game's render objects (rts render_objects.rs: only the terrain's has state)
     crate::rts::render_objects::new_terrain();
@@ -502,7 +502,7 @@ fn scaled_game_view(input: GeRectangle, width: f32, height: f32) -> GeRectangle 
 }
 
 /// EESetGameViewRectangle scales the 1600x1200 layout unless the camera is free.
-pub(crate) fn set_game_view(camera: &ee_sim::world::camera_targets::CameraTargets, input: GeRectangle) {
+pub(crate) fn set_game_view(camera: &ee_render::camera::GameCamera, input: GeRectangle) {
     let r = if camera.free() {
         input
     } else {
@@ -814,10 +814,10 @@ pub fn change_screen(
         }
     }
     let shared = sim_world.shared.clone();
-    let mut host = super::camera_io::CameraIoHost::new(shared.clone(), owner, &shared.camera);
+    let mut host = super::camera_io::CameraIoHost::new(shared.clone(), owner, &owner.camera);
     host.set_zoom(1., sim_world);
     host.set_changed();
-    set_game_view(&sim_world.shared.camera, START_VIEW);
+    set_game_view(&owner.camera, START_VIEW);
     render_states(&graphics, screen, false);
     let end = window_end(&origin);
     super::rast_clear(&graphics, false, screen as u32, &window_rect(&origin, &end), sim_world);

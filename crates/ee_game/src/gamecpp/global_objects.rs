@@ -258,7 +258,7 @@ pub(crate) struct WorldM {
     reserved_chain_head: usize,
     pub(crate) mGameOptions: GameOptionsM,
     pub(crate) mLobbyOptions: GameOptionsM,
-    // Keep the original host layout. CameraTargets owns the live camera.
+    // Keep the original host layout. GameCamera owns the live camera.
     reserved_camera: core::mem::MaybeUninit<crate::app::camera::EeAppCameraFields>,
 }
 
@@ -936,7 +936,7 @@ pub(crate) fn delete_game_options(key: usize) {
 pub(crate) const DEFAULT_RASTERIZER_NAME: &str = "Direct3D";
 
 #[cfg(not(test))]
-pub(crate) fn init_globals(camera: &ee_sim::world::camera_targets::CameraTargets, sim_world: &mut ee_sim::World) {
+pub(crate) fn init_globals(camera: &ee_render::camera::GameCamera, sim_world: &mut ee_sim::World) {
     let epochs = sim_world.tech().epoch_count();
     for key in [default_settings(), settings_addr()] {
         super::options::init(epochs, key + SET_OPTIONS);

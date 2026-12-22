@@ -748,7 +748,7 @@ shims! {
     @sim_world:&ee_sim::World; fn pdcs_load(file: EeScreensShimText) -> u32 = civ_direct2::pdcs_load;
     // EEScreens.cpp's more calls (game_calls_more.rs)
     fn player_event_new() -> usize = ui15a_direct::player_event_new;
-    @sim_world: &ee_sim::World; fn camera_set_changed() = crate::gamecpp::camera_io::ee_screenscpp_camera_set_changed;
+    @world_cell: &crate::sim_world::WorldCell; fn camera_set_changed() = crate::gamecpp::camera_io::ee_screenscpp_camera_set_changed;
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn camera_set_location(x: f32, y: f32, z: f32, flag1: bool, flag2: bool) = crate::gamecpp::camera_io::ee_screenscpp_camera_set_location;
     @sim_world: &ee_sim::World; fn mini_map_refresh() = crate::gamecpp::minimap::ee_gamecpp_minimap_refresh;
     @sim_world: &mut ee_sim::World; fn sc_mg_clear_ghosts(form: usize) = uit_direct::sc_mg_clear_ghosts;
@@ -1278,7 +1278,6 @@ shims! {
     fn gv_server_migrating() -> bool = es_direct::gv_server_migrating;
     fn gv_client_playback() -> bool = es_direct::gv_client_playback;
     fn gv_humans() -> u32 = es_direct::gv_humans;
-    @sim_world: &ee_sim::World; fn gv_camera_mode() -> i32 = scr_rec::gv_camera_mode;
     @sim_world: &ee_sim::World; fn gv_lock_speed() -> bool = es_direct::gv_lock_speed;
     @sim_world: &ee_sim::World; fn gv_scenario_game() -> bool = es_direct::gv_scenario_game;
     fn gv_speed_step() -> f32 = es_direct::gv_speed_step;
@@ -1412,7 +1411,7 @@ shims! {
     @sim_world: &ee_sim::World; fn sc_complex_can_be_hidden(complex: usize) -> bool = scr_rec::sc_complex_can_be_hidden;
     @sim_world: &ee_sim::World; fn sc_complex_mark_moved(complex: usize) = scr_rec::sc_complex_mark_moved;
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn sc_mg_set_camera_mode(mode: u32) = scr_rec::sc_mg_set_camera_mode;
-    @sim_world: &ee_sim::World; fn sc_mg_zoom_style() = scr_rec::sc_mg_zoom_style;
+    @world_cell: &crate::sim_world::WorldCell; fn sc_mg_zoom_style() = scr_rec::sc_mg_zoom_style;
     fn sc_cam_freeze(frozen: bool) = scr_rec::sc_cam_freeze;
     fn sc_pgs_set_page(page: i32) = scr_rec::sc_pgs_set_page;
     fn sc_pgs_protocol() = ui15a_direct::sc_pgs_protocol;
