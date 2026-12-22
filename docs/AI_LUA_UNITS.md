@@ -225,6 +225,7 @@ C++ summary if its cost says so (§8, L4).
 | `id`, `type` (class id), `player`, `category` | yes | yes | |
 | `x`, `y` (tile), `px`, `py` (centi-tiles) | yes | yes | |
 | `hp`, `hp_max` | yes | yes | a human sees an enemy's health bar |
+| `power`, `power_max` | own | no | Current and maximum power in game points. Both are absent on units with no positive maximum. An accepted `ai.cast` order can still fail to spend power. |
 | `built` (buildings), `progress_pct` (going up) | yes | `built` only | |
 | `action` (`idle`, `move`, `attack`, `gather`, `build`, `repair`, `garrisoned`, `carried`, `produce`, `heal`, `convert`, `flee`) | yes | `move`, `attack`, `idle` only (what the animation shows) | |
 | `goal` (the goal kind), `target` (id), `tx`, `ty` (its place) | yes | no | an enemy's target is what Age of AI's counterfire read (counterfire.c:71-75), and a human cannot see it |
