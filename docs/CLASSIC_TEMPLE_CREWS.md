@@ -35,7 +35,10 @@ the original simulation ticks through the end of each replay.
 
 Every Prophet observation showed the engine still in control.
 Short actions can fall between samples. The full command trace
-also contained no cast attempt. See the [selected scores](classic_pressure_spy.csv)
+also contained no cast attempt. A [live conversion](CLASSIC_ARMY_IDS.md#when-an-id-changes-sides)
+delivered `swapped` to both players. The observer's
+`converted_away` field counts only explicit `converted` events,
+so a zero cannot rule out a conversion. See the [selected scores](classic_pressure_spy.csv)
 and [opposing scores](classic_pressure_defect.csv).
 
 ## Why a lower cap failed
