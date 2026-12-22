@@ -1050,7 +1050,7 @@ pub(crate) fn start_game(
             continue;
         }
         if let Some(cp) = ee_sim::ai::CpHandle::resolve(sim_world, pl as u64) {
-            ee_sim::cp::player_game::refresh_resource_centers_in(owner, cp.player_handle(), sim_world);
+            ee_sim::cp::player_game::refresh_resource_centers_in(owner, cp.player_handle().raw_u64(), sim_world);
         } else {
             ee_sim::units::player_kind::refresh_town_groups_in(owner, pl as u64, sim_world);
         }

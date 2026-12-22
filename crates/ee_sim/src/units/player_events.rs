@@ -19,6 +19,7 @@
 
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ids::PlayerHandle;
 use std::collections::VecDeque;
 
 use crate::units::save_prim::SaveIo;
@@ -549,7 +550,12 @@ fn flare_allies(world: &crate::World, sender: u64) -> Vec<u64> {
 pub fn notify_flare(world: &mut crate::World, sender: u64, tile: (i32, i32)) -> usize {
     let allies = flare_allies(world, sender);
     for &player in &allies {
-        crate::ai::units_events::receive_flare(world, player, sender, tile);
+        crate::ai::units_events::receive_flare(
+            world,
+            PlayerHandle::from_u64(player),
+            PlayerHandle::from_u64(sender),
+            tile,
+        );
     }
     allies.len()
 }
@@ -566,7 +572,12 @@ impl Flare {
         loop {
             // Notify even when the event list was absent or already busy.
             if let Some(ally) = self.notify.take() {
-                crate::ai::units_events::receive_flare(world, ally, self.sender, self.tile);
+                crate::ai::units_events::receive_flare(
+                    world,
+                    PlayerHandle::from_u64(ally),
+                    PlayerHandle::from_u64(self.sender),
+                    self.tile,
+                );
             }
             let player = if let Some(allies) = &mut self.allies {
                 let Some(ally) = allies.next() else { return (None, None) };

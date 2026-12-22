@@ -72,7 +72,7 @@ impl<'a> Cp<'a> {
         self.ctx.player
     }
     pub(super) fn cp_handle(&self) -> crate::ai::CpHandle {
-        crate::ai::CpHandle(self.ctx.player)
+        crate::ai::CpHandle(crate::ids::PlayerHandle::from_u64(self.ctx.player).expect("registered player"))
     }
     pub(crate) fn session(&self) -> &std::sync::Arc<crate::ai::Session> {
         &self.ctx.session
@@ -520,7 +520,7 @@ pub(crate) fn strategy_population(world: &mut crate::World, me: crate::ai::CpHan
     use std::ops::ControlFlow::{Break, Continue};
     let count = crate::units::player_econ::game::population_in(
         world,
-        me.0,
+        me.0.raw_u64(),
         TotalPopulation { pending: true, garrisoned: false },
     );
     let player = world.player_by_handle(me.0).expect("live player");
@@ -539,7 +539,7 @@ pub(crate) fn record_pending_epoch(
     me: crate::ai::CpHandle,
     pending: i32,
 ) {
-    if let Some(mut scope) = pc::event_in(world, &session.recording, me.0, cpev::PENDING_EPOCH) {
+    if let Some(mut scope) = pc::event_in(world, &session.recording, me.0.raw_u64(), cpev::PENDING_EPOCH) {
         scope.word(pending as u32);
         scope.finish_event(world);
     }
@@ -657,7 +657,7 @@ impl PlayerMutation for ArrivalNotice<'_> {
             UnitArrival::Placed(recording) => {
                 let p = world.player_by_handle(player.0).expect("registered player");
                 if p.computer().expect("computer player").fields.mActive {
-                    ops::unit_added(world, player.0, unit, recording);
+                    ops::unit_added(world, player.0.raw_u64(), unit, recording);
                 }
             }
             UnitArrival::Completed(ctx) => {
@@ -666,7 +666,7 @@ impl PlayerMutation for ArrivalNotice<'_> {
                     .and_then(|u| u.class_in(world))
                     .is_some_and(|c| c.land_building())
                 {
-                    let centers = ops::building_centers(world, player.0);
+                    let centers = ops::building_centers(world, player.0.raw_u64());
                     pg::centers_adopt_in(world, ctx, &centers, unit);
                 }
             }
@@ -758,7 +758,11 @@ impl PlayerMutation for &mut UnitDeparture<'_> {
     type Output = std::ops::ControlFlow<Option<crate::units::FinalRelease>, crate::ai::next_game::trace::DeathTrace>;
     fn apply_in(self, world: &mut crate::World) -> Self::Output {
         use std::ops::ControlFlow::{Break, Continue};
-        let (player, unit, phase) = (crate::ai::CpHandle(self.ctx.player), self.unit, self.phase);
+        let (player, unit, phase) = (
+            crate::ai::CpHandle(crate::ids::PlayerHandle::from_u64(self.ctx.player).expect("registered player")),
+            self.unit,
+            self.phase,
+        );
         if let Some(releases) = &mut self.releases {
             return Break(releases.advance(world, self.ctx, unit));
         }
@@ -788,7 +792,7 @@ impl PlayerMutation for &mut UnitDeparture<'_> {
         if !class.land_building() {
             return Break(None);
         }
-        let centers = ops::building_centers(world, player.0);
+        let centers = ops::building_centers(world, player.0.raw_u64());
         let releases = self.releases.insert(pg::CenterReleases::new(centers));
         Break(releases.advance(world, self.ctx, unit))
     }
@@ -848,7 +852,11 @@ impl SwapNotifications {
             if let Some(note) = self.scope.as_mut() {
                 note.word(self.pairs.len() as u32);
             }
-            crate::ai::units_bind::swaps_notice(crate::ai::CpHandle(ctx.player), &self.pairs).apply_in(world);
+            crate::ai::units_bind::swaps_notice(
+                crate::ai::CpHandle(crate::ids::PlayerHandle::from_u64(ctx.player).expect("registered player")),
+                &self.pairs,
+            )
+            .apply_in(world);
             ctx.capture = ctx.session.recording.active();
             let mut remaining = 0..self.pairs.len();
             while let Some((new, centers)) = ops::next_drop_site(world, player, &self.pairs, &mut remaining) {
@@ -900,7 +908,7 @@ impl DamageTaken {
             record.word(view.map_or(0xffff_fffe, |u| u.id()));
         }
         let notice = crate::ai::units_bind::DamageNotice {
-            me: crate::ai::CpHandle(player),
+            me: crate::ai::CpHandle(crate::ids::PlayerHandle::from_u64(player).expect("registered player")),
             attacker_player: attacker,
             amount,
             unit,
@@ -912,7 +920,7 @@ impl DamageTaken {
     }
 
     pub(crate) fn advance_in(&mut self, world: &mut crate::World) -> Option<DamageResponse> {
-        let me = crate::ai::CpHandle(self.ctx.player);
+        let me = crate::ai::CpHandle(crate::ids::PlayerHandle::from_u64(self.ctx.player).expect("registered player"));
         let id = self.ctx.player_id as u64;
         for step in self.steps.by_ref() {
             match step {
@@ -1309,7 +1317,7 @@ impl GoalDone {
             note.word(u.id());
         }
         Self {
-            player: crate::ai::CpHandle(player),
+            player: crate::ai::CpHandle(crate::ids::PlayerHandle::from_u64(player).expect("registered player")),
             slot: owner.raw_id() as i32,
             unit: step.handle,
             uid,

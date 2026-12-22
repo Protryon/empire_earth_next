@@ -5,6 +5,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
+use crate::ids::PlayerHandle;
 use crate::units::rust_goal::GoalAction;
 
 use super::more::EeAiUnitsTuning;
@@ -35,7 +36,7 @@ pub(super) fn can_place(
     y: i32,
     sim_world: &crate::World,
 ) -> bool {
-    crate::units::uu_ffi::can_build_at(owner, me.0, ty, [x, y], true, sim_world)
+    crate::units::uu_ffi::can_build_at(owner, me.0.raw_u64(), ty, [x, y], true, sim_world)
 }
 
 /// Map dimensions come from the continent manager. Its previous dimensions
@@ -70,7 +71,7 @@ pub(super) fn wall_line(
 pub(super) fn facts(
     state: StateRef,
     seat: &CommandSeat<'_>,
-    gaia: u64,
+    gaia: Option<PlayerHandle>,
     own_id: Option<i32>,
     handle: u64,
     f: &mut EeAiUnitsFacts,
@@ -253,7 +254,7 @@ pub(super) fn wall_blocked(me: CpHandle, state: StateRef, published: u64, sim_wo
                     return None;
                 }
                 let (x, y) = v.tile_xy();
-                let own_wall = v.player_in(world).is_some_and(|p| p.handle() == me.0)
+                let own_wall = v.player_in(world).is_some_and(|p| p.handle() == me.0.raw_u64())
                     && class.wall()
                     && class.category() != k::CATEGORY_GATE
                     && st.tiles.contains(&(x as i32, y as i32));
@@ -274,7 +275,7 @@ pub(super) fn gate_side(world: &crate::World, player: CpHandle, published: u64, 
     let (units, candidate) = crate::ai::wall_scan::scan(world, published, &[[x, y]], |u, class| {
         (class.wall()
             && u.hit_points() > 0
-            && u.player_in(world)?.handle() == player.0
+            && u.player_in(world)?.handle() == player.0.raw_u64()
             && u.complex_unit_in(world)?.is_built())
         .then(|| (u.tile_xy(), class.unit_type() as u32))
     });
