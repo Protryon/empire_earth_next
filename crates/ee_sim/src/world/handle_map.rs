@@ -1,13 +1,11 @@
 //! [`HandleMap`]: records looked up by their issued handle (`ee_data::keys`: a kind above bit 48, a serial below).
 //!
-//! Every handle lookup of a tick goes through one of these, so the hash is one multiplication instead of the
-//! standard library's keyed one: the keys are the program's own serials, never outside input. The map cannot be
-//! iterated, so its order cannot reach the simulation.
+//! Every handle lookup of a tick goes through one of these.
 
-use std::collections::HashMap;
-use std::hash::{BuildHasherDefault, Hasher};
+use std::hash::Hasher;
 
-/// Hashes one `u64` handle, or one `u32` unit id: also the program's own.
+/// Hashes one `u64` handle, or one `u32` unit id, in one multiplication instead of the standard library's keyed hash:
+/// they are the program's own serials, never outside input.
 #[derive(Default)]
 pub(crate) struct HandleHasher(u64);
 
@@ -32,8 +30,15 @@ impl Hasher for HandleHasher {
     }
 }
 
+/// Records by their handle. A table's serials follow one another, so they number the slots: a lookup is one bounds
+/// check and one read. A handle of another kind lies far outside the slots and finds nothing.
 #[derive(Debug)]
-pub(crate) struct HandleMap<V>(HashMap<u64, V, BuildHasherDefault<HandleHasher>>);
+pub(crate) struct HandleMap<V> {
+    /// The handle of the first slot.
+    first: u64,
+    /// A removed record leaves its slot empty: its serial is never issued again.
+    slots: Vec<Option<V>>,
+}
 
 impl<V> Default for HandleMap<V> {
     fn default() -> Self {
@@ -43,33 +48,53 @@ impl<V> Default for HandleMap<V> {
 
 impl<V> HandleMap<V> {
     pub const fn new() -> Self {
-        Self(HashMap::with_hasher(BuildHasherDefault::new()))
+        Self { first: 0, slots: Vec::new() }
+    }
+
+    #[inline]
+    fn slot(&self, handle: u64) -> usize {
+        handle.wrapping_sub(self.first) as usize
     }
 
     #[inline]
     pub fn get(&self, handle: u64) -> Option<&V> {
-        self.0.get(&handle)
+        self.slots.get(self.slot(handle))?.as_ref()
     }
 
     #[inline]
     pub fn get_mut(&mut self, handle: u64) -> Option<&mut V> {
-        self.0.get_mut(&handle)
+        let slot = self.slot(handle);
+        self.slots.get_mut(slot)?.as_mut()
     }
 
     pub fn contains(&self, handle: u64) -> bool {
-        self.0.contains_key(&handle)
+        self.get(handle).is_some()
     }
 
     pub fn insert(&mut self, handle: u64, value: V) -> Option<V> {
-        self.0.insert(handle, value)
+        if self.slots.is_empty() {
+            self.first = handle;
+        } else if handle < self.first {
+            // A record that keeps the handle of an earlier stay.
+            let before = (self.first - handle) as usize;
+            self.slots.splice(0..0, std::iter::repeat_with(|| None).take(before));
+            self.first = handle;
+        }
+        let slot = self.slot(handle);
+        debug_assert!(slot < 1 << 32, "handles of two kinds in one map");
+        if slot >= self.slots.len() {
+            self.slots.resize_with(slot + 1, || None);
+        }
+        self.slots[slot].replace(value)
     }
 
     pub fn remove(&mut self, handle: u64) -> Option<V> {
-        self.0.remove(&handle)
+        let slot = self.slot(handle);
+        self.slots.get_mut(slot)?.take()
     }
 
     pub fn clear(&mut self) {
-        self.0.clear();
+        self.slots.clear();
     }
 }
 
@@ -78,7 +103,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn keeps_neighbouring_handles_apart() {
+    fn finds_each_handle_until_it_is_removed() {
         let mut map = HandleMap::default();
         let first = 15u64 << 48 | 1;
         for k in 0..1000u64 {
@@ -90,8 +115,25 @@ mod tests {
         assert_eq!(map.insert(first, 7), Some(0));
         assert_eq!(map.remove(first), Some(7));
         assert!(!map.contains(first));
+        assert_eq!(map.remove(first), None);
+        for other in [0, 1, first - 1, first + 1000, 14u64 << 48 | 2, 16u64 << 48 | 2, u64::MAX] {
+            assert!(map.get(other).is_none() && map.get_mut(other).is_none() && map.remove(other).is_none());
+        }
         map.clear();
         assert_eq!(map.get(first + 1), None);
+        assert_eq!(map.insert(first + 5000, 3), None);
+        assert_eq!((map.get(first + 5000), map.get(first)), (Some(&3), None));
+    }
+
+    #[test]
+    fn takes_a_handle_from_before_its_first() {
+        let mut map = HandleMap::default();
+        let first = 15u64 << 48 | 9;
+        map.insert(first, 'a');
+        map.insert(first - 3, 'b');
+        map.insert(first + 2, 'c');
+        let found: Vec<_> = (0..12).filter_map(|k| map.get(first - 5 + k).map(|v| (k, *v))).collect();
+        assert_eq!(found, [(2, 'b'), (5, 'a'), (7, 'c')]);
     }
 
     /// Handles are serials: neighbours must not share a hash, whatever the step between the live ones.
