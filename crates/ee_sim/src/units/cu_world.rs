@@ -380,7 +380,7 @@ impl Continent {
             assert!(world.standalone_match(), "live continent manager");
             return Self::Different(false);
         };
-        let current = manager.unit_region_id_in(world, unit, PathRegion::Surface);
+        let current = manager.unit_region_id_in(world, crate::ids::UnitHandle::from_u64(unit), PathRegion::Surface);
         let point = crate::astar::continent_grid::TilePoint { x: tile.0 as i32, y: tile.1 as i32 };
         Self::Different(current != manager.region_id_in(world, point, PathRegion::Surface))
     }
@@ -405,7 +405,7 @@ pub(crate) fn different_planet(world: &crate::World, unit: u64, other: u64) -> b
         assert!(world.standalone_match(), "live continent manager");
         return true;
     };
-    i64::from(manager.unit_region_id_in(world, unit, PathRegion::Surface)) != planet
+    i64::from(manager.unit_region_id_in(world, crate::ids::UnitHandle::from_u64(unit), PathRegion::Surface)) != planet
 }
 
 #[cfg(test)]
@@ -567,7 +567,11 @@ impl ReachDestination {
             match continent {
                 Continent::Different(result) => Break((reach, result)),
                 Continent::Flight((x, y)) => Continue(move |world: &mut crate::World| {
-                    let reachable = crate::astar::cm_unit::can_get_to_in(world, unit, (x as i32, y as i32));
+                    let reachable = crate::astar::cm_unit::can_get_to_in(
+                        world,
+                        crate::ids::UnitHandle::from_u64(unit),
+                        (x as i32, y as i32),
+                    );
                     let different = !reachable
                         && match self {
                             Self::Unit(other) => different_planet(world, unit, other),

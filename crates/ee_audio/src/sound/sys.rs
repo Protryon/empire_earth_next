@@ -1,24 +1,22 @@
-//! What the Sound Engine's objects reach outside the crate: the Thread System (`ee_base::ts`'s events
-//! and threads), the music engine (`crate::dmusic::seam`), the mixer plug-in (`crate::mixer::real`), the platform layer, and `ee_base` fs/error/util.
-//! Under `cfg(test)`, the Sound Engine objects' golden replay (`golden_objects.rs`) provides fakes.
+//! What the sound engine's objects reach outside the crate: the Thread System (`ee_base::ts`'s events and threads),
+//! the music engine (`crate::dmusic::seam`), the mixer (`crate::mixer`), the platform layer, and `ee_base`'s files,
+//! errors and utilities. Under `cfg(test)` the objects' golden replay (`golden_objects.rs`) provides fakes that trace.
 
-/// `DmLoader_DOWNLOAD`.
-pub(crate) const DM_LOADER_DOWNLOAD: i32 = 1;
-pub(crate) use crate::dmusic::seam::{LoaderId, PerformanceId, SegmentId, TIMING_MEASURE as DM_TIMING_MEASURE};
+pub(crate) use crate::dmusic::seam::TIMING_MEASURE as DM_TIMING_MEASURE;
 
 /// `kTSWaitInfinite`.
 pub(crate) const WAIT_INFINITE: u32 = 0xffff_ffff;
 
-#[cfg(not(test))]
-pub use ee_base::fs::spec::read_plat_file;
-
-#[cfg(not(test))]
-pub use ee_base::plat_core::time::sleep;
-
-/// The manager and conductor own their locks. Node pool calls can retain a shared lock across cleanup.
-/// Tests trace guard lifetimes while acquiring the same reentrant mutex.
-#[cfg(not(test))]
-pub(crate) type Section = parking_lot::ReentrantMutex<()>;
+/// What a wait on several events ended with (`TSEvent::WaitAny`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WaitAny {
+    /// The index of the (first) event that was set.
+    Set(usize),
+    TimedOut,
+    /// Only the golden's scripted waits fail: a std wait cannot.
+    #[cfg_attr(not(test), allow(dead_code))]
+    Failed,
+}
 
 /// The scheduler owns the sound events and threads.
 #[cfg(not(test))]
@@ -63,92 +61,73 @@ mod threads {
         thread.set_name(name);
     }
 }
-#[cfg(not(test))]
-pub(crate) use threads::*;
 
-/// What a wait on several events ended with (`TSEvent::WaitAny`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum WaitAny {
-    /// The index of the (first) event that was set.
-    Set(usize),
-    TimedOut,
-    /// Only the golden's scripted waits fail: a std wait cannot.
-    #[cfg_attr(not(test), allow(dead_code))]
-    Failed,
+#[cfg(not(test))]
+mod platform {
+    use std::sync::Arc;
+
+    use crate::mixer::device::Output;
+    use crate::mixer::{MixerPlugin, OutputMixer, OutputSettings};
+    use crate::sound::manager::FileSpec;
+    use crate::sound::mixers::ModuleStep;
+
+    pub(crate) use crate::dmusic::seam::{general_midi_set, Loader, Performance, ScoreSegment as Segment};
+    pub(crate) use ee_base::fs::spec::read_plat_file;
+    pub(crate) use ee_base::plat_core::time::sleep;
+
+    /// The lock of a manager or a conductor. The tests' one traces.
+    pub(crate) use parking_lot::Mutex as Lock;
+
+    /// The bytes of a file the sound path found.
+    pub(crate) fn read_file(file: &FileSpec) -> Option<Vec<u8>> {
+        ee_base::fs::spec::read_spec_bytes(file.as_file().as_spec()).map(|(_name, bytes)| bytes)
+    }
+
+    pub(crate) fn ee_util_register_shutdown(function: fn(bool)) {
+        ee_base::util::system::register_shutdown(function);
+    }
+
+    /// The game's one mixer. The headless simulation's mixes on the game's clock, so its sounds end at the same game
+    /// time in every run.
+    pub(crate) fn load_plugin(settings: &Arc<OutputSettings>) -> Arc<dyn MixerPlugin> {
+        let headless = ee_base::plat_core::sim::SIM_MODE.get() != 0;
+        let output = if headless { Output::GameClock } else { Output::Device };
+        Arc::new(OutputMixer::new(Arc::clone(settings), output, crate::sound::managerobj::unheard()))
+    }
+
+    /// The walk over the sound plug-ins: the one built in.
+    pub(crate) fn first_module() -> ModuleStep {
+        ModuleStep::Found
+    }
+    pub(crate) fn next_module() -> ModuleStep {
+        ModuleStep::End
+    }
+
+    /// `ESVerify(__FILE__, line, expression)` (Sound Engine.cpp's file name, as the original reported it).
+    pub(crate) fn ee_soundcpp_verify(expression: &str, line: u32) {
+        ee_base::error::verify("C:\\EEX\\Low-Level Engine\\Sound Engine\\Sound Engine.cpp", line, expression);
+    }
+
+    /// `UMSetFloatingPointPrecision(kFPPrecision53)`.
+    pub(crate) fn ee_soundcpp_fp_precision53() {
+        ee_base::util::fp::set_precision(0x10000);
+    }
+
+    /// The scavenger loop's checks: 53-bit precision and round-to-nearest, set again when they differ.
+    pub(crate) fn ee_soundcpp_fp_check() {
+        ee_base::util::fp::check();
+    }
 }
 
 #[cfg(not(test))]
-pub(crate) fn ee_util_register_shutdown(function: fn(bool)) {
-    ee_base::util::system::register_shutdown(function);
-}
-
-#[cfg(not(test))]
-pub use crate::dmusic::seam::{
-    dm_loader_add_resolver, dm_loader_create, dm_loader_get_segment, dm_loader_release, dm_performance_create,
-    dm_performance_play_segment, dm_performance_play_transition, dm_performance_release, dm_performance_render_pcm,
-    dm_performance_set_groove_level, dm_performance_set_reverb, dm_performance_set_volume, dm_performance_stop,
-    dm_segment_get_repeats, dm_segment_release, dm_segment_set_repeats, general_midi_set,
-};
-
-#[cfg(not(test))]
-pub fn load_spim(_module: usize) -> crate::sound::mixerobj::Spim {
-    crate::mixer::real::real_spim()
-}
-
-#[cfg(not(test))]
-pub fn module_is_valid(_module: usize) -> bool {
-    crate::mixer::real::plugin_is_valid()
-}
-
-#[cfg(not(test))]
-pub fn module_unload(_module: usize) {}
-
-#[cfg(not(test))]
-pub fn first_module(start: &mut crate::sound::mixerobj::MixerStart) -> i32 {
-    start.module = crate::mixer::plugin::MODULE;
-    0
-}
-
-#[cfg(not(test))]
-pub fn next_module(start: &mut crate::sound::mixerobj::MixerStart) -> i32 {
-    start.module = 0;
-    crate::mixer::plugin::NO_MORE_FILES
-}
-
-/// `ESVerify(__FILE__, line, expression)` (Sound Engine.cpp's file name, as the trampoline reported it).
-#[cfg(not(test))]
-pub fn ee_soundcpp_verify(expression: &str, line: u32) {
-    ee_base::error::verify("C:\\EEX\\Low-Level Engine\\Sound Engine\\Sound Engine.cpp", line, expression);
-}
-
-/// `UMSetFloatingPointPrecision(kFPPrecision53)`.
-#[cfg(not(test))]
-pub fn ee_soundcpp_fp_precision53() {
-    ee_base::util::fp::set_precision(0x10000);
-}
-
-/// The scavenger loop's checks: 53-bit precision and round-to-nearest, set again when they differ.
-#[cfg(not(test))]
-pub fn ee_soundcpp_fp_check() {
-    ee_base::util::fp::check();
-}
+pub(crate) use {platform::*, threads::*};
 
 #[cfg(test)]
-pub(crate) use crate::sound::golden_objects::fakes::{
-    dm_loader_add_resolver, dm_loader_create, dm_loader_get_segment, dm_loader_release, dm_performance_create,
-    dm_performance_play_segment, dm_performance_play_transition, dm_performance_release, dm_performance_render_pcm,
-    dm_performance_set_groove_level, dm_performance_set_reverb, dm_performance_set_volume, dm_performance_stop,
-    dm_segment_get_repeats, dm_segment_release, dm_segment_set_repeats, ee_soundcpp_file_delete, ee_soundcpp_find_file,
-    ee_soundcpp_fp_check, ee_soundcpp_fp_precision53, ee_soundcpp_path_dereference, ee_soundcpp_path_reference,
-    ee_soundcpp_verify, ee_util_register_shutdown, event_clear, event_free, event_new, event_set, event_wait,
-    event_wait_any, first_module, general_midi_set, load_spim, module_is_valid, module_unload, next_module,
-    read_plat_file, sleep, thread_free, thread_set_name, thread_spawn, Event, Section, Thread,
-};
+pub(crate) use crate::sound::golden_objects::fakes::*;
 
-/// Calls `ee_soundcpp_verify` when `ok` is false (`ESVERIFY_AT(expression, line)`).
-pub(crate) fn verify(ok: bool, expression: &'static [u8], line: u32) {
+/// Reports `expression` when `ok` is false (`ESVERIFY_AT(expression, line)`).
+pub(crate) fn verify(ok: bool, expression: &str, line: u32) {
     if !ok {
-        let s = std::str::from_utf8(expression.strip_suffix(b"\0").unwrap_or(expression)).unwrap_or("");
-        ee_soundcpp_verify(s, line);
+        ee_soundcpp_verify(expression, line);
     }
 }

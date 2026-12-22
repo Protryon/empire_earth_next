@@ -535,7 +535,7 @@ fn uncaptured_waypoint_checks_only_yield_for_real_completions() {
     let (key, unit) = world.units_mut().insert(member, false);
     assert_eq!(
         UnitStep::for_tick(&mut world, unit).check_waypoints(WaypointCheck::Empty),
-        Wait(PathCall::CompletePath { unit }, AfterPath::Unit(Refresh::Empty))
+        Wait(PathCall::CompletePath { unit: crate::ids::UnitHandle::from_u64(unit) }, AfterPath::Unit(Refresh::Empty))
     );
     let route = world.units_mut().get_mut(key).unwrap().waypoints.as_deref_mut().unwrap();
     route.add([1., 2., 0.], [0.; 3]);
@@ -548,7 +548,7 @@ fn uncaptured_waypoint_checks_only_yield_for_real_completions() {
     UnitStep::for_tick(&mut world, unit).drop_path();
     assert_eq!(
         UnitStep::for_tick(&mut world, unit).check_waypoints(WaypointCheck::Empty),
-        Wait(PathCall::HasAutoPath { unit }, AfterPath::Auto)
+        Wait(PathCall::HasAutoPath { unit: crate::ids::UnitHandle::from_u64(unit) }, AfterPath::Auto)
     );
 }
 
@@ -569,11 +569,11 @@ fn group_completion_rechecks_route_length_before_unit_completion() {
     let (id, unit) = world.units_mut().insert(member, false);
     assert_eq!(
         UnitStep::for_tick(&mut world, unit).check_waypoints(WaypointCheck::Empty),
-        Wait(PathCall::HasAutoPath { unit }, AfterPath::Auto)
+        Wait(PathCall::HasAutoPath { unit: crate::ids::UnitHandle::from_u64(unit) }, AfterPath::Auto)
     );
     assert_eq!(
         AfterPath::Auto.resume(UnitStep::for_tick(&mut world, unit), true),
-        Wait(PathCall::IsPathDone { unit }, AfterPath::Done)
+        Wait(PathCall::IsPathDone { unit: crate::ids::UnitHandle::from_u64(unit) }, AfterPath::Done)
     );
     assert_eq!(
         AfterPath::Done.resume(UnitStep::for_tick(&mut world, unit), false),
@@ -588,7 +588,7 @@ fn group_completion_rechecks_route_length_before_unit_completion() {
     world.units_mut().get_mut(id).unwrap().waypoints.as_deref_mut().unwrap().pop_front();
     assert_eq!(
         AfterPath::Group(Refresh::Empty).resume(UnitStep::for_tick(&mut world, unit), false),
-        Wait(PathCall::CompletePath { unit }, AfterPath::Unit(Refresh::Empty))
+        Wait(PathCall::CompletePath { unit: crate::ids::UnitHandle::from_u64(unit) }, AfterPath::Unit(Refresh::Empty))
     );
     UnitStep::for_tick(&mut world, unit).drop_path();
     assert_eq!(AfterPath::Unit(Refresh::Empty).resume(UnitStep::for_tick(&mut world, unit), false), Answer(true));
@@ -608,7 +608,10 @@ fn retrieving_the_next_point_keeps_original_presence_across_completion() {
     let after = AfterPath::Unit(Refresh::Next { had_point: true });
     assert_eq!(
         UnitStep::for_tick(&mut world, unit).check_waypoints(WaypointCheck::Next),
-        Wait(PathCall::CompletePath { unit }, AfterPath::Unit(Refresh::Next { had_point: true }))
+        Wait(
+            PathCall::CompletePath { unit: crate::ids::UnitHandle::from_u64(unit) },
+            AfterPath::Unit(Refresh::Next { had_point: true })
+        )
     );
     UnitStep::for_tick(&mut world, unit).drop_path();
     assert_eq!(after.resume(UnitStep::for_tick(&mut world, unit), false), Answer(true));
@@ -696,11 +699,14 @@ fn advancing_an_auto_goal_observes_the_route_after_the_last_recorded_probe() {
     assert_eq!(check(&mut world), Answer(true));
 
     world.shared.recording.attach(std::io::sink(), &[]).unwrap();
-    assert_eq!(check(&mut world), Wait(PathCall::IsPathDone { unit }, AfterPath::CheckAuto));
+    assert_eq!(
+        check(&mut world),
+        Wait(PathCall::IsPathDone { unit: crate::ids::UnitHandle::from_u64(unit) }, AfterPath::CheckAuto)
+    );
     assert_eq!(AfterPath::CheckAuto.resume(UnitStep::for_tick(&mut world, unit), false), Answer(false));
     assert_eq!(
         AfterPath::CheckAuto.resume(UnitStep::for_tick(&mut world, unit), true),
-        Wait(PathCall::HasAutoPath { unit }, AfterPath::CheckRoute)
+        Wait(PathCall::HasAutoPath { unit: crate::ids::UnitHandle::from_u64(unit) }, AfterPath::CheckRoute)
     );
     assert_eq!(AfterPath::CheckRoute.resume(UnitStep::for_tick(&mut world, unit), true), Answer(false));
     assert_eq!(AfterPath::CheckRoute.resume(UnitStep::for_tick(&mut world, unit), false), Answer(true));

@@ -373,7 +373,8 @@ impl Schedule {
     ) {
         let Trigger { id, time, before, input } = trigger;
         let capture = before.map(|before| TriggerCapture { id, before, time, seed: scene.seed(world) });
-        self.pending = Some(ActiveTrigger { id, check: TriggerCheck::new(input, time, scene.cinematic()), capture });
+        self.pending =
+            Some(ActiveTrigger { id, check: TriggerCheck::new(input, time, scene.cinematic(world)), capture });
     }
 
     #[cfg(not(test))]
@@ -408,8 +409,8 @@ pub(super) enum Work {
 }
 
 #[derive(Clone, Copy)]
-enum Roster<'a> {
-    Published(crate::world::WorldView<'a>),
+enum Roster {
+    Published(crate::world::view::Header),
     Installed { cinematic: bool },
 }
 
@@ -439,7 +440,7 @@ impl Update {
     fn select(
         &mut self,
         world: &mut crate::World,
-        roster: Roster<'_>,
+        roster: Roster,
         id: crate::ids::ScenarioManagerId,
         tick_ms: f32,
         speed: f32,
@@ -450,7 +451,7 @@ impl Update {
             return Selection::Finished(std::mem::take(&mut fields.mIsEndingCinematic));
         }
         let cinematic = match roster {
-            Roster::Published(view) => view.in_cinematic(),
+            Roster::Published(header) => header.of(world).in_cinematic(),
             Roster::Installed { cinematic } => cinematic,
         };
         if matches!(self, Self::OfflineStart) {
@@ -468,7 +469,7 @@ impl Update {
             // A dialog may change the roster and cinematic mode. The tick
             // duration and game speed were sampled before presenting it.
             let human = match roster {
-                Roster::Published(view) => super::cinematic::human_playing(world, view),
+                Roster::Published(header) => super::cinematic::human_playing(world, header.of(world)),
                 Roster::Installed { .. } => world.players().any(|(_, p)| p.is_human() && !p.rts.mObserverMode),
             };
             let manager = world.scenario_mut().manager_mut(id).expect("live manager");
@@ -503,7 +504,7 @@ impl Update {
     fn resume(
         &mut self,
         world: &mut crate::World,
-        roster: Roster<'_>,
+        roster: Roster,
         id: crate::ids::ScenarioManagerId,
         tick_ms: f32,
         speed: f32,
@@ -775,8 +776,8 @@ impl<'w> EeScenarioRoundHost<'w> {
     ) -> Self {
         Self { manager, difficulty, scene }
     }
-    pub(crate) fn world(&self) -> crate::world::WorldView<'w> {
-        self.scene.view.expect("active scenario round")
+    pub(crate) fn view<'a>(&self, world: &'a crate::World) -> crate::world::WorldView<'a> {
+        self.scene.header.expect("active scenario round").of(world)
     }
     pub(super) fn resume(
         &self,
@@ -800,8 +801,8 @@ impl<'w> EeScenarioRoundHost<'w> {
                 record = capture.map(|capture| {
                     capture.record(
                         world.scenario(),
-                        self.scene.manager(),
-                        self.scene.cinematic(),
+                        self.scene.manager(world),
+                        self.scene.cinematic(world),
                         self.scene.seed(world),
                     )
                 });
@@ -809,8 +810,8 @@ impl<'w> EeScenarioRoundHost<'w> {
             let work = schedule.cursor.resume(
                 world,
                 self.scene
-                    .view
-                    .map_or_else(|| Roster::Installed { cinematic: self.scene.cinematic() }, Roster::Published),
+                    .header
+                    .map_or_else(|| Roster::Installed { cinematic: self.scene.cinematic(world) }, Roster::Published),
                 self.manager,
                 schedule.tick_ms,
                 schedule.speed,
@@ -841,11 +842,11 @@ impl<'w> EeScenarioRoundHost<'w> {
                 Work::Timed(
                     super::manager_compose::ScheduledEffect { id, action: super::effect::Action::Gameplay(ref fields) },
                     _,
-                ) if fields.mType == 5 && fields.mGameAction == 5 && self.scene.view.is_some() => {
+                ) if fields.mType == 5 && fields.mGameAction == 5 && self.scene.header.is_some() => {
                     // As in scene.round(), the retained publication picks
                     // the manager that must survive audio delivery.
-                    let manager = self.scene.manager().expect("live manager");
-                    let state = super::cinematic::Transition::new(world, manager, self.scene.view);
+                    let manager = self.scene.manager(world).expect("live manager");
+                    let state = super::cinematic::Transition::new(world, manager, self.scene.header);
                     if let Some(elapsed) = state.timed_end(id) {
                         return (Work::EndCinematic { manager, elapsed }, None);
                     }
@@ -857,7 +858,7 @@ impl<'w> EeScenarioRoundHost<'w> {
                     },
                     _,
                 ) if fields.mType == 5 && matches!(fields.mGameAction, 1 | 6) => {
-                    let edit = super::world_views::ScenarioEdit::new(world, self.scene.view);
+                    let edit = super::world_views::ScenarioEdit::new(world, self.scene.header);
                     if fields.mGameAction == 1 {
                         edit.set_daylight_running(self.scene.session().shared, fields.mCycleTime > 0);
                     } else {
@@ -894,12 +895,12 @@ mod tests {
     #[test]
     fn completed_and_idle_ticks_exit_once_without_any_render_frames() {
         use crate::scenario::world_views::{ScenarioContext, TestOwner};
-        use crate::world::{view_tests::FakeWorld, WorldView};
+        use crate::world::view_tests::FakeWorld;
         let mut header = FakeWorld::default();
         header.fields.mInCinematic = true;
         let owner = TestOwner::new();
         let manager = owner.update(|world| world.scenario_mut().new_manager());
-        let scene = ScenarioContext::from(WorldView::fixture(&header));
+        let scene = ScenarioContext::from(owner.update(|world| header.publish_in(world)));
         let host = EeScenarioRoundHost::new(manager, Some(2), scene);
 
         for (completed, requested) in [(true, true), (false, false), (false, true), (false, false)] {
@@ -1014,7 +1015,7 @@ mod tests {
         let sim_world = &mut crate::World::new();
         use crate::scenario::world_views::write_world;
         let fixture = crate::world::view_tests::fixture(sim_world);
-        let view = crate::world::WorldView::fixture(&fixture.world);
+        let header = fixture.world.publish_installed();
         let id = write_world(|w| {
             let id = w.scenario_mut().new_manager();
             let m = w.scenario_mut().manager_mut(id).unwrap();
@@ -1025,7 +1026,7 @@ mod tests {
             id
         });
         let mut update = Update::Start;
-        let mut next = || write_world(|w| update.resume(w, Roster::Published(view), id, 100., 1., false));
+        let mut next = || write_world(|w| update.resume(w, Roster::Published(header), id, 100., 1., false));
         assert_eq!(next(), Work::Dialog);
         write_world(|w| {
             assert_eq!(w.scenario().manager(id).unwrap().fields.mTime, 0.);
@@ -1071,7 +1072,7 @@ mod tests {
     fn published_round_commits_dependent_triggers_and_selects_the_due_effect_in_one_borrow() {
         use crate::scenario::condition::EE_SCENARIO_CONDITION_TRIGGER_ATTRIBUTE;
         use crate::scenario::world_views::ScenarioContext;
-        use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, WorldView};
+        use crate::world::view_tests::FakeWorld;
         use ScenarioElementKind::{Conditions, Effects, Triggers};
 
         let mut header = FakeWorld::default();
@@ -1102,11 +1103,10 @@ mod tests {
         let mut schedule = Schedule::new(1., 0.1);
         schedule.cursor = Update::Scanning(TriggerRound::start(m).unwrap());
         header.fields.mScenarioManager = manager.to_raw() as usize;
-        let view = WorldView::fixture(&header);
-        GameSession::publish(&mut world, view.fixture_records());
+        let published = header.publish_in(&mut world);
         // No GameWorld owner is present. Simple conditions and commits must
         // use this borrow, including the first read of the due effect.
-        let host = EeScenarioRoundHost::new(manager, Some(1), ScenarioContext::from(view));
+        let host = EeScenarioRoundHost::new(manager, Some(1), ScenarioContext::from(published));
         let (work, record) = host.resume(&mut world, &mut schedule);
         assert!(record.is_none());
         let Work::Timed(selected, false) = work else { panic!("second trigger must fire") };
@@ -1124,7 +1124,7 @@ mod tests {
     #[test]
     fn uncaptured_timer_rearms_the_published_trigger_before_selecting_another_effect() {
         use crate::scenario::world_views::ScenarioContext;
-        use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, WorldView};
+        use crate::world::view_tests::FakeWorld;
         use ScenarioElementKind::{Effects, Triggers};
 
         let mut header = FakeWorld::default();
@@ -1152,9 +1152,8 @@ mod tests {
         let mut schedule = Schedule::new(1., 0.1);
         schedule.cursor = Update::Scanning(TriggerRound::start(m).unwrap());
         header.fields.mScenarioManager = manager.to_raw() as usize;
-        let view = WorldView::fixture(&header);
-        GameSession::publish(&mut world, view.fixture_records());
-        let host = EeScenarioRoundHost::new(manager, Some(1), ScenarioContext::from(view));
+        let published = header.publish_in(&mut world);
+        let host = EeScenarioRoundHost::new(manager, Some(1), ScenarioContext::from(published));
         let (work, record) = host.resume(&mut world, &mut schedule);
         assert!(record.is_none());
         let Work::Timed(selected, false) = work else { panic!("expected second effect") };
@@ -1167,7 +1166,7 @@ mod tests {
     #[test]
     fn timed_cinematic_exit_rearms_during_dialog_then_stops_at_the_audio_cue() {
         use crate::scenario::world_views::ScenarioContext;
-        use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, WorldView};
+        use crate::world::view_tests::FakeWorld;
 
         let mut header = FakeWorld::default();
         let mut world = crate::World::new();
@@ -1188,9 +1187,8 @@ mod tests {
         schedule.cursor = Update::Scanning(TriggerRound::start(m).unwrap());
         header.fields.mScenarioManager = manager.to_raw() as usize;
         header.fields.mInCinematic = true;
-        let view = WorldView::fixture(&header);
-        GameSession::publish(&mut world, view.fixture_records());
-        let host = EeScenarioRoundHost::new(manager, Some(1), ScenarioContext::from(view));
+        let published = header.publish_in(&mut world);
+        let host = EeScenarioRoundHost::new(manager, Some(1), ScenarioContext::from(published));
         let (work, record) = host.resume(&mut world, &mut schedule);
         assert_eq!(work, Work::CompletedRound);
         assert!(record.is_none());
@@ -1213,7 +1211,7 @@ mod tests {
     #[test]
     fn trigger_commits_after_conditions_and_captures_before_the_due_effect_is_marked() {
         use crate::scenario::world_views::{ScenarioContext, TestOwner};
-        use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, WorldView};
+        use crate::world::view_tests::FakeWorld;
 
         let mut header = FakeWorld::default();
         let owner = TestOwner::new();
@@ -1234,14 +1232,12 @@ mod tests {
             (manager, trigger, effect, TriggerRound::start(m).unwrap())
         });
         header.fields.mScenarioManager = manager.to_raw() as usize;
-        let view = WorldView::fixture(&header);
-        let scene = ScenarioContext::from(view);
+        let published = owner.update(|world| header.publish_in(world));
+        let scene = ScenarioContext::from(published);
         let mut schedule = Schedule::new(1., 0.1);
         schedule.cursor = Update::Scanning(cursor);
-        let selected = owner.update(|world| {
-            GameSession::publish(world, view.fixture_records());
-            schedule.cursor.resume(world, Roster::Published(view), manager, 100., 1., true)
-        });
+        let selected =
+            owner.update(|world| schedule.cursor.resume(world, Roster::Published(published), manager, 100., 1., true));
         let Work::Trigger(selected) = selected else { panic!("trigger") };
         owner.inspect(|world| schedule.start_trigger(selected, scene, world));
         let host = EeScenarioRoundHost::new(manager, Some(2), scene);
@@ -1279,8 +1275,8 @@ mod tests {
     fn trigger_capture_and_timed_effects_follow_their_selected_generation() {
         let sim_world = &mut crate::World::new();
         let fixture = crate::world::view_tests::fixture(sim_world);
-        let view = crate::world::WorldView::fixture(&fixture.world);
         let mut world = crate::World::new();
+        let header = fixture.world.publish_in(&mut world);
         let store = world.scenario_mut();
         let id = store.new_manager();
         let trigger = store.new_element(ScenarioElementKind::Triggers);
@@ -1293,18 +1289,19 @@ mod tests {
         m.lists.list_mut(ScenarioElementKind::Effects).push(effect);
         m.timed.add(0, 100, false);
         let mut update = Update::Scanning(TriggerRound::start(m).unwrap());
-        let Work::Trigger(selected) = update.resume(&mut world, Roster::Published(view), id, 1., 1., true) else {
+        let Work::Trigger(selected) = update.resume(&mut world, Roster::Published(header), id, 1., 1., true) else {
             panic!()
         };
         world.scenario_mut().element_mut(trigger).unwrap().as_trigger_mut().unwrap().mFields.mConditionStartTime = 99;
         assert_eq!(selected.before.unwrap().mStart, 33);
         world.scenario_mut().element_mut(effect).unwrap().as_effect_mut().unwrap().mFields.mPlayer = 7;
-        let Work::Timed(snapshot, false) = update.resume(&mut world, Roster::Published(view), id, 1., 1., true) else {
+        let Work::Timed(snapshot, false) = update.resume(&mut world, Roster::Published(header), id, 1., 1., true)
+        else {
             panic!()
         };
         assert_eq!(snapshot.id, effect);
         assert!(matches!(snapshot.action, crate::scenario::effect::Action::Gameplay(f) if f.mPlayer == 7));
-        assert_eq!(update.resume(&mut world, Roster::Published(view), id, 1., 1., true), Work::CompletedRound);
+        assert_eq!(update.resume(&mut world, Roster::Published(header), id, 1., 1., true), Work::CompletedRound);
     }
 
     #[test]
@@ -1404,8 +1401,7 @@ mod tests {
         m.messages.items[1].mFields.mIsCinematic = true;
         let mut header = crate::world::view_tests::FakeWorld::default();
         header.fields.mInCinematic = true;
-        let view = crate::world::WorldView::fixture(&header);
-        let host = EeScenarioRoundHost::new(mid, Some(1), view.into());
+        let host = EeScenarioRoundHost::new(mid, Some(1), header.publish_in(&mut world).into());
         let mut schedule = Schedule::offline(2., 0.1);
         assert_eq!(host.resume(&mut world, &mut schedule).0, Work::Idle);
         assert_eq!(world.scenario().manager(mid).unwrap().fields.mTime, 50.);

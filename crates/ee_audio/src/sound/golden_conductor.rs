@@ -6,7 +6,11 @@
 use std::collections::BTreeSet;
 use std::fmt::Write;
 
-use crate::sound::conductor::{result_code, Conductor, ConductorFields, Embellishment, Host, Score, Timing, OK};
+use crate::sound::conductor::{result_code, Conductor, ConductorFields, Embellishment, Host, Timing, OK};
+
+/// The score of the segment `S<n>`.
+#[derive(Clone, Copy, PartialEq)]
+struct Score(usize);
 
 #[derive(Default)]
 struct Fake {
@@ -24,7 +28,7 @@ struct Fake {
     secondary: BTreeSet<usize>,
 }
 
-fn label(s: Option<Score>) -> usize {
+fn label(s: Option<&Score>) -> usize {
     s.map_or(0, |s| s.0)
 }
 
@@ -49,6 +53,8 @@ impl Fake {
 }
 
 impl Host for Fake {
+    type Score = Score;
+
     fn output_rate(&mut self) -> u32 {
         if self.mixer {
             self.rate
@@ -97,21 +103,21 @@ impl Host for Fake {
         Some(Score(self.segments))
     }
     fn delete(&mut self, s: Score) {
-        writeln!(self.out, "dm seg_release S{}", label(Some(s))).unwrap();
+        writeln!(self.out, "dm seg_release S{}", s.0).unwrap();
     }
-    fn is_secondary(&self, s: Score) -> bool {
-        self.secondary.contains(&label(Some(s)))
+    fn is_secondary(&self, s: &Score) -> bool {
+        self.secondary.contains(&s.0)
     }
-    fn play(&mut self, s: Option<Score>, timing: Timing) -> bool {
-        let seg = s.map_or("-".to_string(), |s| format!("S{}", label(Some(s))));
+    fn play(&mut self, s: Option<&Score>, timing: Timing) -> bool {
+        let seg = s.map_or("-".to_string(), |s| format!("S{}", s.0));
         writeln!(self.out, "dm play {seg} {}{}", timing as u32, Fake::fail(self.fail_play)).unwrap();
         !self.fail_play
     }
-    fn play_transition(&mut self, s: Score, pattern: Embellishment) -> bool {
+    fn play_transition(&mut self, s: &Score, pattern: Embellishment) -> bool {
         writeln!(
             self.out,
             "dm transition S{} {} {}{}",
-            label(Some(s)),
+            s.0,
             pattern as u32,
             Timing::Measure as u32,
             Fake::fail(self.fail_transition)
@@ -135,7 +141,7 @@ impl Host for Fake {
 
 struct Run {
     h: Fake,
-    c: Option<(Conductor, ConductorFields)>,
+    c: Option<(Conductor<Score>, ConductorFields)>,
 }
 
 impl Run {
@@ -162,7 +168,7 @@ impl Run {
                 self.h.out,
                 "= [{i}] {} S{} id {} n {}",
                 String::from_utf8_lossy(&e.name),
-                label(e.score),
+                label(e.score.as_ref()),
                 e.id,
                 e.load_count
             )
@@ -177,7 +183,7 @@ impl Run {
         let h = &mut self.h;
         match t[0] {
             "new" => {
-                self.c = Some((Conductor::new(), ConductorFields::new()));
+                self.c = Some((Conductor::default(), ConductorFields::new()));
                 self.dump();
             }
             "end" => {
@@ -206,32 +212,32 @@ impl Run {
                 let id = || int(1) as i32;
                 let (r, dump): (String, u8) = match t[0] {
                     "load" => {
-                        let r = c.load_score(h, f, t[1].as_bytes(), false);
-                        let out = r.ok().flatten();
+                        let r = c.load_score(h, f, t[1].as_bytes());
+                        let out = r.ok();
                         (format!("{} id {}", result_code(r), out.unwrap_or(-99)), 2)
                     }
                     "unload" => (result_code(c.unload_score(h, f, id())).to_string(), 2),
                     "play" => (result_code(c.play(h, f, id())).to_string(), 1),
                     "queue" => (result_code(c.queue(h, f, id())).to_string(), 1),
                     "stop" => {
-                        Conductor::stop(h, f);
+                        Conductor::<Score>::stop(h, f);
                         (OK.to_string(), 1)
                     }
                     "trans" => (result_code(c.transition_to(h, f, id(), int(2) as u32)).to_string(), 1),
                     "state" => (result_code(c.set_state(h, f, int(1) as u32)).to_string(), 2),
                     "vol" => {
                         let v = f32::from_bits(u32::from_str_radix(t[1], 16).unwrap());
-                        Conductor::set_volume(h, f, v);
+                        Conductor::<Score>::set_volume(h, f, v);
                         (OK.to_string(), 1)
                     }
                     "int" => {
-                        Conductor::set_intensity(h, f, int(1) as u32, int(2) != 0);
+                        Conductor::<Score>::set_intensity(h, f, int(1) as u32, int(2) != 0);
                         (OK.to_string(), 1)
                     }
-                    "cgc" => (result_code(Conductor::set_channel_group_count(f, int(1) as u32)).to_string(), 1),
+                    "cgc" => (result_code(f.set_channel_group_count(int(1) as u32)).to_string(), 1),
                     "get" => (format!("S{}", label(c.score(id()))), 0),
                     "getid" => (c.score(id()).and_then(|s| c.score_id(s)).unwrap_or(-1).to_string(), 0),
-                    "cur" => (Conductor::currently_playing(f).unwrap_or(-1).to_string(), 0),
+                    "cur" => (f.playing().unwrap_or(-1).to_string(), 0),
                     "secondary" => {
                         let s = c.score(id());
                         if s.is_some() {

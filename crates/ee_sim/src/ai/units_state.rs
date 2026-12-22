@@ -1330,7 +1330,7 @@ impl UnitsState {
             max_remembered: MAX_REMEMBERED as i32,
             max_trades: MAX_TRADES as i32,
             event_kind_min: EV_ATTACKED as i32,
-            event_kind_max: EV_CONVERTED as i32,
+            event_kind_max: EV_FLARE as i32,
         };
         let Some(v) = units_save::decode(bytes, &limits) else {
             return false;
@@ -2084,6 +2084,18 @@ mod tests {
         assert_eq!(cells[..n], [1, 83, 165, 247, 329, 411, 493, 575]);
         s.ids = vec![1, 2, 3];
         assert_eq!(s.route_corners().2, 0);
+    }
+
+    /// An ally's request or flare can wait for the script when the game is saved: the save must load again.
+    #[test]
+    fn every_kind_of_pending_event_loads_again() {
+        for kind in EV_ATTACKED..EVENT_NAMES.len() as i32 {
+            let mut s = UnitsState::default();
+            s.event_add(kind, 3, 4, 2, 10, 500);
+            let mut t = UnitsState::default();
+            assert!(t.load(&s.save()), "event {kind}");
+            assert_eq!(t.events, s.events);
+        }
     }
 
     #[test]

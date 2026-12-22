@@ -528,14 +528,14 @@ impl AreaPlacement {
 
 /// Carry only the run and its publication across callbacks. Each resumption
 /// resolves the saved unit anew except when restoring the object filter.
-struct PlacementStep<'a, 'view> {
+struct PlacementStep<'a> {
     installed: bool,
     phase: PlacementPhase,
     state: &'a mut EeScenarioRunState,
-    view: Option<crate::world::WorldView<'view>>,
+    header: Option<crate::world::view::Header>,
 }
 
-impl UnitMutation for PlacementStep<'_, '_> {
+impl UnitMutation for PlacementStep<'_> {
     type Output = Option<PlacementAction>;
 
     fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
@@ -553,7 +553,7 @@ impl UnitMutation for PlacementStep<'_, '_> {
         }
         let manager = match self.phase {
             PlacementPhase::Assign(_) | PlacementPhase::Begin(_) | PlacementPhase::Found(_) => {
-                super::world_views::published_manager(self.view)
+                super::world_views::published_manager(self.header.map(|header| header.of(world)))
             }
             _ => None,
         };
@@ -675,7 +675,7 @@ mod live {
                 } else {
                     views::ScenarioUnit::PlayerBucket(id)
                 };
-                let step = PlacementStep { phase, state, view: scene.view, installed: scene.offline.is_some() };
+                let step = PlacementStep { phase, state, header: scene.header, installed: scene.offline.is_some() };
                 let Some(action) = scene.edit_unit(source, step, sim_world) else { break };
                 phase = match action {
                     PlacementAction::JoinGroup => return true,
@@ -965,7 +965,9 @@ mod live {
                     }
                     if sound != 0
                         && owner.is_some_and(|owner| {
-                            owner == crate::scenario::player_effects::PlayerEffects::current_player(host) as u32
+                            owner
+                                == crate::scenario::player_effects::PlayerEffects::current_player(host, sim_world)
+                                    as u32
                         })
                     {
                         scene.session().shared.sounds.play(
@@ -1106,7 +1108,7 @@ mod tests {
             owner.update(|world| phase.advance(world, Some(manager), handle, state))
         };
         let assign =
-            PlacementStep { installed: false, phase: PlacementPhase::Assign(None), state: &mut state, view: None };
+            PlacementStep { installed: false, phase: PlacementPhase::Assign(None), state: &mut state, header: None };
         assert!(matches!(owner.scene().edit_unit(handle, assign, sim_world), Some(PlacementAction::JoinGroup)));
         let Some(PlacementAction::Find(area, kind, search)) = step(PlacementPhase::Begin(effect), &mut state) else {
             panic!("search")

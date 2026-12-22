@@ -530,21 +530,16 @@ mod tests {
         });
         let mut header = crate::world::view_tests::FakeWorld::default();
         header.rts.mNumPlayers = 2;
-        let manager = owner.update(|world| {
+        let (manager, published) = owner.update(|world| {
             header.rts.mPlayers[1] = world.player_mut(slot).unwrap().as_handle() as usize;
             let manager = world.scenario_mut().new_manager();
             header.fields.mScenarioManager = manager.to_raw() as usize;
-            let view = crate::world::WorldView::fixture(&header);
-            crate::world::game_hooks::GameSession::publish(world, view.fixture_records());
-            manager
+            (manager, header.publish_in(world))
         });
         let pending = |world: &crate::World| {
             world.scenario().manager(manager).unwrap().lists.list(ScenarioElementKind::Pending).len()
         };
-        let scene = super::super::world_views::ScenarioContext {
-            view: Some(crate::world::WorldView::fixture(&header)),
-            ..owner.scene()
-        };
+        let scene = super::super::world_views::ScenarioContext { header: Some(published), ..owner.scene() };
         owner.update(|sim_world| {
             change_technology(
                 scene,
