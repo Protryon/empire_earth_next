@@ -245,6 +245,15 @@ fn a_cosmetic_mod_changes_no_table() {
 }
 
 #[test]
+fn a_mod_with_media_does_not_run_yet() {
+    let mods = mods_folder("media", &[("one", "", "unit('s08 Imperial Battleship').hit_points = 1")]);
+    fs::create_dir_all(mods.join("one/data/Models")).unwrap();
+    let loaded = run(mods);
+    assert!(loaded.left_out[0].1.contains("its Data folder"), "{:?}", loaded.left_out);
+    assert!(loaded.running.is_empty() && loaded.texts.is_empty());
+}
+
+#[test]
 fn a_mod_sees_the_mods_before_it_and_its_settings() {
     let mods = [
         ("base", "", "unit('s08 Imperial Battleship').hit_points = 500"),

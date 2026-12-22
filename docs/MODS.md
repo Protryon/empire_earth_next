@@ -48,7 +48,7 @@ mod that should run did and the tables load.
 | `main.lua` | The script; it includes the others. Without it, every `.lua` file runs, in the order of the names |
 | `Strings/<langid>.txt` | Texts by key, one file per language (`0409.txt` is English) |
 | `config.ini` | Settings the player can change; the player's values are in `Mods/<folder>.ini` |
-| `Data/` | Media. Not read yet (stage 3) |
+| `Data/` | Media. Not read yet (stage 3): a mod with this folder does not run |
 
 ```lua
 unit "s08 Imperial Battleship" { hit_points = 3500 }      -- changes a thing that is there

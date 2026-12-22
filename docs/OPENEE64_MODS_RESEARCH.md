@@ -111,7 +111,7 @@ Each stage is useful alone. Stop after any of them.
 |---|---|---|---|
 | 1 (done) | `ee_mods`: `mod.ini`, order, table scripts, epochs, texts; a command-line tool, no game | Extended Ages, Extra Animals, NeoEE's tables (offline) | Merged tables compile; every table written again gives the same bytes |
 | 2a (done) | Epochs by id in the code, the data and the AIs' scripts (5.1) | - | No behaviour changes without mods; an AI game with an epoch added at the front plays like one without |
-| 2b (done) | Stage 1 in the game; a hash of the merged data in the join check; the mod list in saves | Extended Ages | Gates pass with no mods; EE-SIM is reproducible with the mod; a LAN join with other mods is refused |
+| 2b (done) | Stage 1 in the game; a hash of the merged data in the join check; the mod list in saves | Extended Ages | Gates pass with no mods; EE-SIM is reproducible with the mod; a LAN join with other mods is refused (still to be played; the sum is tested) |
 | 3 | Media overlay and import | Extra Animals | The new animals appear in the editor and behave |
 | 4 | Tags, traits, upgrade lines, added civilizations | Civilization Units | Units are replaced, also after save and load |
 | 5 | The 31 simulation events and `ee.properties` | Script mods | The same seed gives the same trace on Windows, Linux and macOS |
