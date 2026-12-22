@@ -995,7 +995,7 @@ pub(crate) fn mf_old_media_unload(rec: &FormCallHead) {
         crate::preload_media::media_load(media, false);
     }
 }
-pub(crate) fn sound_unload_media(sound: usize) {
+pub(crate) fn sound_unload_media(sound: ee_sim::world::unit_class_fields::SoundObjectHandle) {
     crate::preload_media::sound_unload_media(sound);
 }
 

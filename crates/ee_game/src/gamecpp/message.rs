@@ -810,9 +810,9 @@ pub fn msg_world_act(
             let sound = if sender != local {
                 crate::gamecpp::gameops_direct::sound_object_get(SOUND_INCOMING_CHAT as u32)
             } else {
-                0
+                ee_sim::world::unit_class_fields::SoundObjectHandle::NONE
             };
-            if sound != 0 {
+            if !sound.is_null() {
                 md::sound_play(sound);
             }
         }
@@ -868,7 +868,7 @@ pub fn msg_chat_text(text: ChatText, unless_empty: bool) {
 /// Play a loaded notice sound.
 pub fn msg_sound(cue: MessageSound) {
     let sound = crate::gamecpp::gameops_direct::sound_object_get(message_sound_id(cue) as u32);
-    if sound != 0 {
+    if !sound.is_null() {
         md::sound_play(sound);
     }
 }

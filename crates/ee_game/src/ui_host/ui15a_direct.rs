@@ -127,18 +127,20 @@ pub(crate) fn cem_file_delete() {
 
 // ---- sounds (EEScreens.cpp)
 
+use ee_sim::world::unit_class_fields::SoundObjectHandle;
+
 /// `EESoundObject::Get(id)`.
-pub(crate) fn sound_object(id: u32) -> usize {
+pub(crate) fn sound_object(id: u32) -> SoundObjectHandle {
     preload_media::sound_get(id)
 }
 
 /// `sound->LoadMedia()`.
-pub(crate) fn sound_load_media(sound: usize) {
+pub(crate) fn sound_load_media(sound: SoundObjectHandle) {
     let _ = preload_media::sound_load_media(sound);
 }
 
 /// `gSoundManager->Play(sound->GetSampleID(), 1.0f, 0.0f, 1.0f, false, NULL)`.
-pub(crate) fn sound_play(sound: usize) {
+pub(crate) fn sound_play(sound: SoundObjectHandle) {
     let sm = ee_audio::sound::managerobj::current();
     let sample = preload_media::sound_sample_id(sound);
     if let Some(sm) = sm {
@@ -147,7 +149,7 @@ pub(crate) fn sound_play(sound: usize) {
 }
 
 /// `EESoundObject::Get(kSoundHotKeyAlarm)`.
-pub(crate) fn sound_hot_key_alarm() -> usize {
+pub(crate) fn sound_hot_key_alarm() -> SoundObjectHandle {
     sound_object(ee_sim::game_ids::EESoundID::kSoundHotKeyAlarm as u32)
 }
 

@@ -186,7 +186,7 @@ pub(crate) fn reset_game_view<C: Cpp + ?Sized>(c: &mut C) {
 
 pub(crate) fn test_sound<C: Cpp + ?Sized>(c: &mut C, sound: u32) {
     let sound = c.sound_object(sound);
-    if sound != 0 {
+    if !sound.is_null() {
         c.sound_load_media(sound);
         c.sound_play(sound);
     }

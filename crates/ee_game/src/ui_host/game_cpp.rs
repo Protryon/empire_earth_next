@@ -8,6 +8,7 @@ use crate::input::hotkeyobj::HotKey;
 use crate::menu::file_archive::ArchiveKey;
 use crate::ui_runtime::game_event::EventKey;
 use crate::ui_runtime::ui_objects::ManagerKey;
+use ee_sim::world::unit_class_fields::SoundObjectHandle;
 
 /// A borrow of the caller's bytes, including any embedded NULs.
 #[derive(Clone, Copy)]
@@ -211,6 +212,7 @@ plain_args!(
     bool,
     EeScreensShimText<'_>,
     ArchiveKey,
+    SoundObjectHandle,
     ManagerKey,
     EventKey,
     Option<EventKey>,
@@ -358,6 +360,11 @@ impl ShimRet for Option<ee_audio::sound::managerobj::SoundManagerId> {
 
 /// The fake's answer is the key's number (0: none).
 #[cfg(test)]
+impl ShimRet for SoundObjectHandle {
+    fn from_fake(v: i64) -> Self {
+        Self::from_raw(v as usize)
+    }
+}
 impl ShimRet for Option<EventKey> {
     fn from_fake(v: i64) -> Self {
         EventKey::from_raw(v as usize)
@@ -643,10 +650,10 @@ shims! {
     // EEScreens.cpp's (game_calls.rs)
     fn event_dereference(event: EventKey) = crate::ui_runtime::game_event::release;
     fn set_game_view(left: f32, top: f32, right: f32, bottom: f32) = cpp_direct::set_game_view;
-    fn sound_object(id: u32) -> usize = ui15a_direct::sound_object;
-    fn sound_load_media(sound: usize) = ui15a_direct::sound_load_media;
-    fn sound_play(sound: usize) = ui15a_direct::sound_play;
-    fn sound_hot_key_alarm() -> usize = ui15a_direct::sound_hot_key_alarm;
+    fn sound_object(id: u32) -> SoundObjectHandle = ui15a_direct::sound_object;
+    fn sound_load_media(sound: SoundObjectHandle) = ui15a_direct::sound_load_media;
+    fn sound_play(sound: SoundObjectHandle) = ui15a_direct::sound_play;
+    fn sound_hot_key_alarm() -> SoundObjectHandle = ui15a_direct::sound_hot_key_alarm;
     fn game_window() -> usize = obj_direct::game_window;
     fn game_window_os(window: usize) -> usize = obj_direct::game_window_os;
     fn settings_window_mode() -> u32 = es_direct::settings_window_mode;
@@ -1059,7 +1066,7 @@ shims! {
     fn mf_old_media_unload(rec: &FormCallHead) = ui14a_direct::mf_old_media_unload;
     fn mf_fps(rec: &FormCallHead) -> f32 = ui15a_direct::mf_fps;
     // EEUIShell.cpp's (shell_calls.rs)
-    fn sound_unload_media(sound: usize) = ui14a_direct::sound_unload_media;
+    fn sound_unload_media(sound: SoundObjectHandle) = ui14a_direct::sound_unload_media;
     @sim_world: &ee_sim::World; fn selected_first_unit() -> usize = uit_world::selected_first_unit;
     @sim_world:&ee_sim::World; fn player_group(group: u32) -> usize = ui14a_direct::player_group;
     @sim_world: &ee_sim::World; fn group_count(group: usize) -> u32 = uit_world::group_count;

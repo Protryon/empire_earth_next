@@ -597,7 +597,7 @@ pub fn tt_adapters_has_protocol() -> bool {
 }
 
 pub fn sc_dsu_clear() {
-    slots::DEBUG_SOUND.set(0)
+    slots::DEBUG_SOUND.set(ee_sim::world::unit_class_fields::SoundObjectHandle::NONE)
 }
 
 pub fn sc_dsu_unit_clear() {
@@ -605,7 +605,7 @@ pub fn sc_dsu_unit_clear() {
 }
 
 pub fn sc_dsu_has_sound() -> bool {
-    slots::DEBUG_SOUND.get() != 0
+    !slots::DEBUG_SOUND.get().is_null()
 }
 
 /// `EEScratch<unsigned char>(kScratchCEMByte)`.
@@ -1657,7 +1657,7 @@ fn dsu_class(sim_world: &ee_sim::World) -> ee_sim::world::unit_class_fields::EeU
 
 /// `EEScratch<EESoundObject*>(kScratchDebugSound) = sound`.
 fn set_debug_sound(sound: ee_sim::world::unit_class_fields::SoundObjectHandle) {
-    slots::DEBUG_SOUND.set(sound.raw())
+    slots::DEBUG_SOUND.set(sound)
 }
 
 pub fn sc_dsu_sound1(sim_world: &ee_sim::World) {

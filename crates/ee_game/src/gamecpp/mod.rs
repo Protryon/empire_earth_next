@@ -295,7 +295,7 @@ pub(crate) fn release_surface(
     crate::rts::graphics::release(graphics, crate::rts::graphics::Release::Surface(surface));
 }
 
-/// Loads or unloads an `EEMedia` handle (`EEGraphicObject` / `EESoundObject` / etc.).
+/// Loads or unloads an `EEMedia` handle (an `EEGraphicObject` or `EEGraphicEffect`).
 pub(crate) fn media_load(p: P, load: bool) -> i32 {
     crate::preload_media::media_load_inner(p, load)
 }
@@ -303,8 +303,8 @@ pub(crate) fn media_load(p: P, load: bool) -> i32 {
 /// Loads or unloads a sound object by sound-table index.
 pub(crate) fn sound_object_load(id: i32, load: bool) {
     let s = crate::preload_media::sound_get(id as u32);
-    if s != 0 {
-        media_load(s, load);
+    if !s.is_null() {
+        crate::preload_media::sound_use(s, load);
     }
 }
 

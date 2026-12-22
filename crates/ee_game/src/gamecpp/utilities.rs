@@ -221,7 +221,11 @@ pub fn enumerate_display_devices(graphics: &ee_render::renderer::system::Graphic
 }
 
 /// The volume, pan and pitch of a sound at a location (falloff 4).
-fn parameters(sound: P, location: &Ge3DPoint, sim_world: &ee_sim::World) -> [f32; 3] {
+fn parameters(
+    sound: ee_sim::world::unit_class_fields::SoundObjectHandle,
+    location: &Ge3DPoint,
+    sim_world: &ee_sim::World,
+) -> [f32; 3] {
     let volume = crate::gamecpp::gameops_direct::so_volume(sound);
     super::compute_sound(volume, [location.x, location.y, location.z], sim_world)
 }
@@ -256,6 +260,9 @@ pub fn play_animation_sound(
             (*record.mSounds1.get(anim)?, record.fields.mSound1Frames[anim]),
             (record.mSounds2[anim], record.fields.mSound2Frames[anim]),
         ])
+        .map(|sounds| {
+            sounds.map(|(sound, frame)| (ee_sim::world::unit_class_fields::SoundObjectHandle::from_raw(sound), frame))
+        })
     }) else {
         return result;
     };
@@ -267,7 +274,7 @@ pub fn play_animation_sound(
         } else {
             second
         };
-        if sound == 0 {
+        if sound.is_null() {
             return result;
         }
         if super::app_direct::sound_sample(sound) == node_sample() {
@@ -295,13 +302,13 @@ pub fn play_animation_sound(
     } else if node != 0 {
         let sample = node_sample();
         let mut sound = first;
-        if sound == 0 || sample != super::app_direct::sound_sample(sound) {
+        if sound.is_null() || sample != super::app_direct::sound_sample(sound) {
             sound = second;
-            if sound == 0 || sample != super::app_direct::sound_sample(sound) {
-                sound = 0;
+            if sound.is_null() || sample != super::app_direct::sound_sample(sound) {
+                sound = ee_sim::world::unit_class_fields::SoundObjectHandle::NONE;
             }
         }
-        if sound != 0 {
+        if !sound.is_null() {
             set_parameters(parameters(sound, loc, sim_world));
         }
     }
