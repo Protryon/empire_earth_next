@@ -25,6 +25,7 @@ use ee_sim::{
     },
     World,
 };
+use std::rc::Rc;
 use std::sync::Arc;
 
 #[derive(Default)]
@@ -35,7 +36,7 @@ struct Header {
     lobby: EeAppOptionsFields,
 }
 
-fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, PlayerHandle, Option<PublishedWorld>) {
+fn session(header: Option<&mut Header>) -> (Rc<WorldStore>, PlayerHandle, Option<PublishedWorld>) {
     session_with_micro(header, None, false)
 }
 
@@ -43,7 +44,7 @@ fn session_with_micro(
     header: Option<&mut Header>,
     micro: Option<&str>,
     test_spawn: bool,
-) -> (Arc<WorldStore>, PlayerHandle, Option<PublishedWorld>) {
+) -> (Rc<WorldStore>, PlayerHandle, Option<PublishedWorld>) {
     let module = micro.map(|body| {
         format!("return {{step=function() return {{}} end, micro=function(info,memory) {body} end}}").into_bytes()
     });
@@ -54,7 +55,7 @@ fn session_with_module(
     header: Option<&mut Header>,
     module: Option<Vec<u8>>,
     test_spawn: bool,
-) -> (Arc<WorldStore>, PlayerHandle, Option<PublishedWorld>) {
+) -> (Rc<WorldStore>, PlayerHandle, Option<PublishedWorld>) {
     let mut world = World::new();
     // Two worlds number their players alike. A test that restores into a session without a header leaves out the first
     // serials there, so that a handle of the source is foreign to it.
@@ -301,7 +302,7 @@ fn session_with_module(
     } else {
         world.set_standalone_rate(2, 1.);
     }
-    let store = Arc::new(WorldStore::new(world));
+    let store = Rc::new(WorldStore::new(world));
     store.update(|sim_world| next_game::next_state_set_ai(store.as_ref(), cp, b"probe", sim_world));
     let mut memory = b"EELM\x01".to_vec();
     memory.extend(17u64.to_le_bytes());
@@ -536,7 +537,7 @@ fn config(enabled: bool) -> ClientConfig {
     }
 }
 
-fn play(store: &Arc<WorldStore>, tick: u32, replies: &mut ReplyReplay) -> Vec<LlmRequest> {
+fn play(store: &Rc<WorldStore>, tick: u32, replies: &mut ReplyReplay) -> Vec<LlmRequest> {
     let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
     use ee_sim::units::tick_driver::offline::{advance, Inputs as TickInputs, Scripts};
     store.update(|world| {
@@ -820,7 +821,7 @@ fn scripted_replay_continues_in_a_fresh_world_with_a_pending_reply() {
     retire(&resumed, other);
 }
 
-fn unstarted_seat(scenario: bool) -> (Arc<WorldStore>, PlayerHandle) {
+fn unstarted_seat(scenario: bool) -> (Rc<WorldStore>, PlayerHandle) {
     use ee_sim::{ai::next_game::schedule, cp::placement::EeCpPlacementObj, world::Map};
     let slot = PlayerId::new(1).unwrap();
     let (store, player, _) = session(None);
@@ -1019,7 +1020,7 @@ fn restored_strategy_uses_installed_resources_and_commits_the_same_actions() {
         }
         // A published seat writes the due activity report. The installed
         // one skips it. Both must finish the strategy and commit just once.
-        let traced_turn = |store: &Arc<WorldStore>| {
+        let traced_turn = |store: &Rc<WorldStore>| {
             let (end, ai) = turn_with_log(store, 0, true);
             let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
             ai.replay(store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
@@ -1221,7 +1222,7 @@ fn portable_danger_grid_survives_between_scans_and_is_local_to_the_match() {
         ids::ClassId,
         world::{Map, UnitClass, UnitClassUpgrade},
     };
-    fn match_with_attack(attack: f32) -> (Arc<WorldStore>, PlayerHandle) {
+    fn match_with_attack(attack: f32) -> (Rc<WorldStore>, PlayerHandle) {
         let (store, player, _) = session(None);
         store.update(|world| {
             let mut map = Box::new(Map::new(1.));
@@ -1514,6 +1515,35 @@ fn installed_placement_uses_the_worker_footprint_and_remembered_threats() {
     }
 }
 
+/// A load collects the shore tiles, so a game that was never loaded must have them too when it looks for a dock's site.
+#[test]
+fn the_first_search_for_a_dock_collects_the_shore_tiles() {
+    use ee_sim::cp::placement::EeCpPlacementObj;
+    let dock = ee_data::known::unit::B_DOCK;
+    let house = r#"ai.place(33, "classic")"#.to_owned();
+    for (script, collected) in [(house, false), (format!(r#"ai.place({dock}, "classic")"#), true)] {
+        let (store, player, _) = citizen_with_micro(12, false, Some(&script));
+        store.update(|world| {
+            let mut sites = EeCpPlacementObj::new(player);
+            sites.town = [2, 2];
+            let p = world.player_by_handle_mut(player).unwrap();
+            p.computer_mut().unwrap().objects.placement = Some(Arc::new(sites));
+            // The town needs a continent under it. (StormTerrain's regions are only for sampling: they give a tile none.)
+            graph::install(world, 12);
+        });
+        let (end, ai) = turn(&store, 500);
+        let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
+        ai.replay(&store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
+        store.update(|sim_world| end.finish(501, sim_world));
+        store.inspect(|world| {
+            let p = world.player_by_handle(player).unwrap();
+            let sites = p.computer().unwrap().objects.placement.as_ref().unwrap();
+            assert_eq!(sites.rust.site_tiles_collected, collected, "{script}");
+        });
+        retire(&store, player);
+    }
+}
+
 #[test]
 fn installed_aircraft_choose_a_reachable_holding_side_before_drawing_a_tie_break() {
     use ee_sim::{
@@ -1576,7 +1606,7 @@ fn installed_aircraft_choose_a_reachable_holding_side_before_drawing_a_tie_break
     }
 }
 
-fn wall_route_session(script: &str) -> (Arc<WorldStore>, PlayerHandle) {
+fn wall_route_session(script: &str) -> (Rc<WorldStore>, PlayerHandle) {
     let (store, player, _) = citizen_with_micro(12, true, Some(script));
     store.update(|world| {
         let slot = PlayerId::new(2).unwrap();
@@ -1687,11 +1717,11 @@ fn installed_citizen_places_and_pays_for_one_wall_foundation() {
     check_wall_order(true);
 }
 
-fn citizen_session(width: usize, funded: bool) -> (Arc<WorldStore>, PlayerHandle, u64) {
+fn citizen_session(width: usize, funded: bool) -> (Rc<WorldStore>, PlayerHandle, u64) {
     citizen_with_micro(width, funded, None)
 }
 
-fn citizen_with_micro(width: usize, funded: bool, micro: Option<&str>) -> (Arc<WorldStore>, PlayerHandle, u64) {
+fn citizen_with_micro(width: usize, funded: bool, micro: Option<&str>) -> (Rc<WorldStore>, PlayerHandle, u64) {
     citizen_fixture(width, funded, micro, false)
 }
 
@@ -1700,7 +1730,7 @@ fn citizen_fixture(
     funded: bool,
     micro: Option<&str>,
     test_spawn: bool,
-) -> (Arc<WorldStore>, PlayerHandle, u64) {
+) -> (Rc<WorldStore>, PlayerHandle, u64) {
     use ee_sim::{
         ids::{ClassId, StatsHandle},
         units::{
@@ -2044,11 +2074,11 @@ fn installed_rally_updates_only_the_production_goal_queue() {
     retire(&store, player);
 }
 
-fn run_order_probe(store: &Arc<WorldStore>, player: PlayerHandle, accepted: bool) {
+fn run_order_probe(store: &Rc<WorldStore>, player: PlayerHandle, accepted: bool) {
     run_order_with_manifest(store, player, accepted, false);
 }
 
-fn run_order_with_manifest(store: &Arc<WorldStore>, player: PlayerHandle, accepted: bool, fills_garrison: bool) {
+fn run_order_with_manifest(store: &Rc<WorldStore>, player: PlayerHandle, accepted: bool, fills_garrison: bool) {
     let (end, ai) = turn(store, 500);
     let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), fills_garrison, ..Default::default() }];
     ai.replay(store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
@@ -2327,7 +2357,7 @@ fn installed_delete_refunds_only_a_paid_foundation() {
     }
 }
 
-fn boarding_fixture(script: &str, garrison: bool) -> (Arc<WorldStore>, PlayerHandle, u64, u64) {
+fn boarding_fixture(script: &str, garrison: bool) -> (Rc<WorldStore>, PlayerHandle, u64, u64) {
     use ee_sim::{
         ids::{ClassId, StatsHandle, TileNodeHandle, TilePos},
         unit_ids::EEUnitCategory,
@@ -2463,7 +2493,7 @@ fn placement_budget_failure_releases_the_command_and_keeps_prior_unit_edits() {
         ai.release(ids)
     "#;
     let (store, player, worker, carrier) = boarding_fixture(script, true);
-    let weak = Arc::downgrade(&store);
+    let weak = Rc::downgrade(&store);
     let (end, ai) = turn(&store, 500);
     let catalog =
         [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), fills_garrison: true, ..Default::default() }];
@@ -3308,7 +3338,7 @@ fn offline_match_restores_lua_cooldown_and_market_after_the_first_purchase() {
     use ee_sim::units::tick_driver::offline::{self, ComputerSeat, Roster, Seat};
     use opponent::Opponent;
 
-    fn roster(saved: Option<&[u8]>) -> Arc<WorldStore> {
+    fn roster(saved: Option<&[u8]>) -> Rc<WorldStore> {
         let mut world = World::new();
         let roster = if let Some(bytes) = saved {
             Roster::decode(bytes).unwrap()
@@ -3330,10 +3360,10 @@ fn offline_match_restores_lua_cooldown_and_market_after_the_first_purchase() {
         roster.install(&mut world).unwrap();
         world.set_standalone_rate(1, 1.);
         world.publish_clock();
-        Arc::new(WorldStore::new(world))
+        Rc::new(WorldStore::new(world))
     }
 
-    fn step(store: &Arc<WorldStore>, opponent: &mut Opponent, tick: u32) -> Vec<u32> {
+    fn step(store: &Rc<WorldStore>, opponent: &mut Opponent, tick: u32) -> Vec<u32> {
         store.update(|world| {
             world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 1, ..world.shared.clock.saved() })
         });
@@ -4389,7 +4419,7 @@ fn match_centers_restore_each_resource_and_main_hold_after_units() {
     site.unit.mHitPoints = 100;
     let (key, handle) = world.units_mut().insert(site, false);
     world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
-    let source = Arc::new(WorldStore::new(world));
+    let source = Rc::new(WorldStore::new(world));
     // The first admitted script turn fixes the reply catalog. Leave
     // the site off the active list until the turn is complete.
     let mut merchant = opponent::Opponent::install(&source, None).unwrap();
@@ -4426,7 +4456,7 @@ fn match_centers_restore_each_resource_and_main_hold_after_units() {
     let other = dest.units().id_by_saved(saved).unwrap();
     assert_ne!(dest.units().handle_of(other), Some(handle));
     assert_eq!(dest.units().holders(other), Some(references - 3));
-    let restored = Arc::new(WorldStore::new(dest));
+    let restored = Rc::new(WorldStore::new(dest));
     let ai = archive.ai.unwrap();
     let _resumed = opponent::Opponent::install(&restored, Some(&ai)).unwrap();
     ai.restore(&restored, None).unwrap();

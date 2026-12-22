@@ -1,0 +1,35 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4125,4 +4125,32 @@
+     a.raid_t = view.time
+     local g = G.role(a, "raid")
++    if g and view.era >= ERA.copper and g.task == "raid" and g.x >= 0 then
++        local place = ai.area(g.x, g.y)
++        local enemy = g.target
++        local x, y = g.cx or view.town_x, g.cy or view.town_y
++        local hit = (a.gspots or {})[enemy] or {}
++        local spot
++        for _, key in ipairs(ai.keys(hit)) do
++            local p = hit[key]
++            if p.x == g.x and p.y == g.y then spot = p break end
++        end
++        local function seen(category, cx, cy, radius)
++            return #ai.seen{enemy = true, category = category, near = {cx, cy, radius}, limit = 32}
++        end
++        local workers, boats = seen("citizen", g.x, g.y, 8), seen("boat", g.x, g.y, 8)
++        local armed, towers, power = 0, 0, 0
++        for _, id in ipairs(ai.seen{enemy = true, armed = true, near = {x, y, 10}}) do
++            local u = ai.unit(id)
++            if u and (u.category == "soldier" or u.category == "building") then
++                if u.category == "building" then towers = towers + 1 else armed = armed + 1 end
++                power = power + u.hp * (u.attack or 0)
++            end
++        end
++        print(string.format("classic_lua party.look id=%d n=%d at=%d,%d target=%d,%d kind=%d walk=%d age=%d"
++            .. " workers=%d boats=%d nearby=%d armed=%d towers=%d power=%d own=%d status=%s epoch=%d",
++            g.id, #g.units, x, y, g.x, g.y, place and place.category or 0, ai.reach(view.town_x, view.town_y, g.x, g.y) and 1 or 0,
++            spot and (view.time - spot.t) or -1, workers, boats, seen("citizen", x, y, 12), armed, towers, power,
++            g.strength or 0, g.state, view.epoch))
++    end
+     if g ~= nil then
+         -- Fleeing changes the task immediately. Give the forced move a

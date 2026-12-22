@@ -1,5 +1,35 @@
 # Classic AI campaign
 
+## Raid targets and losses
+
+The [raid records](CLASSIC_RAID_TARGETS.md) link the soldiers
+in each party to combat hits and individual deaths. Seven groups
+in the first 14 replays targeted unreachable water. Requiring a
+walkable destination increased citizen kills by raiders from 53
+to 59 in the first four tests and from 202 to 214 in another six.
+Favoring metal sites found more workers in the second set, but
+the raids killed fewer known miners than with reachability alone.
+
+## Obsolete orders and blocked sites
+
+Classic now [releases unpaid costs](CLASSIC_QUEUE_ACCOUNTING.md)
+when an advance removes an order. A replacement for a blocked
+building counts once, after a successful cancellation. In four
+saved games the AI removed 135 units from its queues without
+previously removing them from the waiting count. Clearing those
+entries preserved the simulation ticks.
+
+## Hospitals between raids
+
+Classic sends a [wounded home guard](CLASSIC_GUARD_CARE.md)
+to a nearby hospital when the town is quiet. A guard on a visit
+can still answer a defense call. In five matched encounters the
+first patients had a combined 607 HP two minutes later against
+250 without the visit. Across two sets of 16 games Classic lost
+132 fewer soldiers and 22 fewer boats, with two more land
+citizens lost. One map got substantially worse. The tests cover
+using a hospital the AI already built.
+
 ## Settlement construction
 
 Classic now [checks the full foundation](CLASSIC_FOUNDATIONS.md)

@@ -12,6 +12,7 @@ use ee_sim::ai::{lua_value, next_save, next_value, units_state};
 use ee_sim::astar::graph::GraphKind;
 use ee_sim::astar::graph::GraphStorage;
 use ee_sim::astar::storage::{Storage, StorageKind};
+use ee_sim::ids::AreaHandle;
 use ee_sim::units::tick_driver::offline::{AiCheckpoint, InputTape, MatchArchive, RestoredBatch};
 use ee_sim::units::world_save::{NativeChunks, NativeHeader, NativeRoster, NativeSeats, NativeStart, NativeTerrain};
 use ee_sim::world::game_hooks::WorldStore;
@@ -149,9 +150,12 @@ pub fn path_storage(data: &[u8]) {
 /// An area search's nodes, likewise.
 pub fn graph_storage(data: &[u8]) {
     for kind in [GraphKind::Hashed, GraphKind::Terrain] {
-        if let Some(storage) = GraphStorage::from_bytes(kind, data, &mut |index| index as u32 as _) {
+        if let Some(storage) =
+            GraphStorage::from_bytes(kind, data, &mut |index| AreaHandle::from_raw(index as u32 as usize))
+        {
             let bytes = storage.to_bytes();
-            let again = GraphStorage::from_bytes(kind, &bytes, &mut |index| index as u32 as _);
+            let again =
+                GraphStorage::from_bytes(kind, &bytes, &mut |index| AreaHandle::from_raw(index as u32 as usize));
             assert!(again.expect("written bytes read back").to_bytes() == bytes, "a second trip");
         }
     }

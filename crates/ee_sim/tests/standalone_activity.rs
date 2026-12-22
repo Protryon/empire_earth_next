@@ -780,12 +780,12 @@ fn herd_territories_rebind_in_order_and_leader_and_prey_retain_independently() {
         herd.mTarget = A;
         for id in [A, B] {
             let key = world.units().id_by_saved(SavedUnitId::new(id)).unwrap();
-            world.units_mut().get_mut(key).unwrap().complex.mHerd = HerdHandle::from_u64(first);
+            world.units_mut().get_mut(key).unwrap().complex.mHerd = Some(first);
             world.units_mut().add_holder(key);
             world.units_mut().add_holder(key);
         }
         world.player_mut(slot()).unwrap().lists.get_or_insert_with(Default::default)[PlayerList::Herds] =
-            vec![first, other];
+            vec![first.raw_u64(), other.raw_u64()];
         cm_host::area_create_in(
             world,
             first,
@@ -797,7 +797,7 @@ fn herd_territories_rebind_in_order_and_leader_and_prey_retain_independently() {
         let manager = install_manager(world);
         manager.last_serial = 75;
         manager.tables_mut().add_area(75, first);
-        (first, territory)
+        (first.raw_u64(), territory)
     });
     let bytes = save(&source);
     assert_eq!(&bytes[..4], b"EEUK");
@@ -812,7 +812,7 @@ fn herd_territories_rebind_in_order_and_leader_and_prey_retain_independently() {
     assert!(wrong.units().is_empty());
     assert_eq!(wrong.areas().herd_count(), 0);
     let mut occupied = habitat(5);
-    install_manager(&mut occupied).tables_mut().add_area(75, 99);
+    install_manager(&mut occupied).tables_mut().add_area(75, ee_sim::ids::AreaHandle::from_raw(99).unwrap());
     assert!(archive.install(&mut occupied).is_err());
     assert!(occupied.units().is_empty());
     // Two worlds number their herds alike, so a destination leaves out the first serials.
