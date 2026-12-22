@@ -86,12 +86,15 @@ fn unload_and_cast_take_longs() {
 #[test]
 fn gather_resolves_both_ids_in_the_borrowed_world() {
     let spec = EeGoalSpec::Gather { resource: 7, dropoff: 8, b1c: false };
-    crate::units::ffi::ee_units_register(7, 0x700usize as *mut c_void);
-    crate::units::ffi::ee_units_register(8, 0x800usize as *mut c_void);
-    crate::world::game_hooks::with_world(|w| {
-        assert_eq!(plan_in(w, &spec), plan_of(&spec));
-        assert_eq!(plan_in(&crate::World::new(), &spec).unwrap().a, 0);
+    let mut world = crate::World::new();
+    let [resource, dropoff] = [7, 8].map(|id| {
+        let (_, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        world.unit_ids.register(id, handle as usize);
+        handle
     });
+    assert_eq!(plan_in(&world, &spec), Some(GoalPlan { a: resource, b: dropoff, ..plan_of(&spec).unwrap() }));
+    let absent = plan_in(&crate::World::new(), &spec).unwrap();
+    assert_eq!((absent.a, absent.b), (0, 0));
 }
 
 #[test]
