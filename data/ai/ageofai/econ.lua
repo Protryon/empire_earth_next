@@ -6,6 +6,7 @@
 -- does the same through the next engine's coarse verbs (docs/AI_LUA_PLAN.md §3.2: gather, claim, build, train,
 -- research, reserve, advance, fish): the engine's finders and runners carry the orders out, as the game's managers
 -- did for upstream. What a verb cannot say stays in Lua (the accounts, the targets, the plan).
+local ERA = require("lib.era")
 local V = require("lib.view")
 local S = require("ageofai.settings")
 local P = require("ageofai.priority")   -- [priority.c] the list every spender asks
@@ -18,7 +19,7 @@ local M = {}
 
 local cur_memory = nil   -- [priority.c] the memory of the step under way (the buildings ask the list)
 
-local FARM_EPOCH = 2                -- the Copper Age: farms make food renewable
+local FARM_ERA = ERA.copper                -- the Copper Age: farms make food renewable
 local PASS_MS = 10000               -- the worker plan, claims and buildings every 10 s
 local TOWER_CLASSES = {"b_guard_tower_paleo", "b_guard_tower_copper", "b_guard_tower_bronze", "b_guard_tower_middle",
                        "b_guard_tower_imperial", "b_guard_tower_ww1", "b_guard_tower_digital", "b_guard_tower_space"}
@@ -98,7 +99,7 @@ function M.reserve(view, mem)
     local saving = false
     -- RECOVERY (econ.c recovering): from the Copper Age, while the workforce is under min_workforce (5 of slack
     -- once on), once it had min_workforce + 5 or from minute 30
-    if S.recover_economy and view.epoch >= FARM_EPOCH then
+    if S.recover_economy and view.era >= FARM_ERA then
         if view.citizens >= S.min_workforce + 5 then
             mem.had_economy = true
         end
@@ -115,12 +116,12 @@ function M.reserve(view, mem)
     end
     local both = false
     if view.epoch < view.last_epoch and not view.advancing then
-        if view.epoch < FARM_EPOCH then
+        if view.era < FARM_ERA then
             -- COPPER PLAN (copper_plan=on): from min_workforce on the full remaining cost of the Copper Age (both
             -- epochs' costs in the first) is reserved against military spending; below it the citizens ignore the
             -- reserve (the economy first) and no early advance
             saving = view.citizens >= S.min_workforce
-            both = view.epoch == 0 and S.copper_plan ~= "next_epoch"   -- next_epoch: only the next epoch's cost
+            both = view.era == ERA.prehistoric and S.copper_plan ~= "next_epoch"   -- next_epoch: only the next epoch's cost
         elseif S.epoch_pacing == "rush" then
             saving = true
         else
@@ -152,9 +153,9 @@ function M.reserve(view, mem)
     -- copper_reserve_pct: the early epochs' reserve scaled to what upstream's costs were (850 food for the Stone Age
     -- against our 1,122; 750 / 400 / 400 for the Copper Age against 1,584 / 844 / 844): the reserve the workers
     -- gather for and the army leaves alone is upstream's, the advance still waits for the whole cost (0: off)
-    if view.epoch < FARM_EPOCH and S.copper_reserve_pct ~= nil and S.copper_reserve_pct[view.epoch + 1] ~= nil then
-        local pct = S.copper_reserve_pct[view.epoch + 1]
-        local pct2 = S.copper_reserve_pct[view.epoch + 2] or pct
+    if view.era < FARM_ERA and S.copper_reserve_pct ~= nil and S.copper_reserve_pct[view.era + 1] ~= nil then
+        local pct = S.copper_reserve_pct[view.era + 1]
+        local pct2 = S.copper_reserve_pct[view.era + 2] or pct
         for _, k in ipairs(V.resources) do
             r[k] = saving and (view.next_epoch_cost[k] * pct // 100 + (both and (view.epoch2_cost or {})[k] * pct2 // 100 or 0)) or 0
         end
@@ -163,7 +164,7 @@ function M.reserve(view, mem)
     -- the epoch account until it holds the next epoch's cost; the citizens spend the rest and never wait for the
     -- epoch (the account is out of their reach: the civil budget and the engine's reserve below); the army sees
     -- the whole cost held as before
-    if S.copper_plan == "next_epoch" and view.epoch < FARM_EPOCH then
+    if S.copper_plan == "next_epoch" and view.era < FARM_ERA then
         if mem.acc_epoch ~= view.epoch then
             mem.acc_epoch = view.epoch
             mem.epoch_acc = {}
@@ -185,7 +186,7 @@ function M.reserve(view, mem)
     else
         mem.epoch_acc = nil
     end
-    if saving and view.epoch >= FARM_EPOCH then
+    if saving and view.era >= FARM_ERA then
         -- reserve_plan (econ.c spend_reserve): food is renewable from farms, so each resource keeps only what its
         -- income cannot bring back over the horizon: the slowest shortfall's time, 10 minutes at most
         local h = 0
@@ -213,7 +214,7 @@ end
 -- army too; civil: what a civilian unit (a citizen) sees. [priority.c] reserve: the list's hold from a military
 -- unit (S_MIL), reserve_civ: from a civilian one (0)
 function M.accounts(view, mem, reserve, reserve_civ)
-    mem.early_epoch = view.epoch
+    mem.early_era = view.era
     mem.mil = mem.mil or {}
     local mil = mem.mil
     if not mem.mil_init then
@@ -222,7 +223,7 @@ function M.accounts(view, mem, reserve, reserve_civ)
             mil[r] = view.stock[r] * S.military_start_share // 100
         end
     end
-    local share = view.epoch >= FARM_EPOCH and S.military_income_share_farms or S.military_income_share
+    local share = view.era >= FARM_ERA and S.military_income_share_farms or S.military_income_share
     -- [plans.c LN_PRESSURE] the plan's factor on the pressure lever (1.0 when the plans are off)
     share = math.floor(share * PL.plan_f(memory, 3) + 0.5)
     if share < 0 then
@@ -232,8 +233,8 @@ function M.accounts(view, mem, reserve, reserve_civ)
     -- food-free ranged soldiers: the army's food share small (early_army_food_share) and at most 300 held before
     -- farms, so the citizens keep their food
     local food_share = share
-    if S.early_army and view.epoch < FARM_EPOCH then
-        if view.epoch == 0 and (S.early_soldiers or 0) == 0 then
+    if S.early_army and view.era < FARM_ERA then
+        if view.era == ERA.prehistoric and (S.early_soldiers or 0) == 0 then
             share, food_share = 0, 0
         else
             food_share = (mem.mil or {}).food ~= nil and mem.mil.food >= 300 and 0 or S.early_army_food_share
@@ -259,14 +260,14 @@ function M.accounts(view, mem, reserve, reserve_civ)
         mil[r] = math.min(mil[r] or 0, above + cap)   -- the account never outgrows what could be spent
         local free = math.max(above - cap, 0)
         avail[r] = math.min(above, (mil[r] or 0) + free)
-        if S.early_army and view.epoch < FARM_EPOCH then
+        if S.early_army and view.era < FARM_ERA then
             -- early_army (docs/economy.md): before farms the military account belongs to the army - it pays out
             -- whatever the epoch reserve is (the citizens never spend its food, above); f10's Stone Age army stayed
             -- at 0 with the account under the Copper reserve
             avail[r] = math.min(view.stock[r], mil[r] or 0)
         end
         civil[r] = math.max(view.stock[r] - reserve_civ[r], 0)
-        if S.early_army and r == "food" and (mem.early_epoch or 0) < FARM_EPOCH then
+        if S.early_army and r == "food" and (mem.early_era or 0) < FARM_ERA then
             civil[r] = math.max(civil[r] - (mil[r] or 0), 0)   -- early_army: the citizens never spend the army's food
         end
     end
@@ -298,7 +299,7 @@ function M.workers(view, mem, reserve, wants, memory)
     if total < 6 then
         return nil
     end
-    local late = view.epoch >= FARM_EPOCH
+    local late = view.era >= FARM_ERA
     local need = {}
     local citizens_more = math.min(math.max((wants.citizens or 0) - view.citizens, 0), 10)
     -- food: the reserve plus 300 over the stock, and the citizens' own (50 a citizen for the next 10 while short;
@@ -512,12 +513,12 @@ local function claims(view, mem, target, order)
     local free_patch = nearest_free(view, "food", true, range, mem)
     -- forage patches with room for the food gatherers (two at least, four at most); the claim grows when none is
     -- left in it; the food gatherers hunt when no patch is left at all (the game near home first: food_plan HUNT)
-    local most = view.epoch == 0 and 3 or 5
+    local most = view.era == ERA.prehistoric and 3 or 5
     -- a deviation (food.c has no patch cap: upstream's citizens take the engine's nearest food): the Prehistoric
     -- workforce of min_workforce outgrows three patches' places (seed 2 against classic: 18 places for 32 food
     -- gatherers wanted, the claim never grew in 50 minutes), so the cap lifts while the patches' room is short
     local food_want = math.max(mem.food_want_raw or 0, target.food)
-    if view.epoch < 2 and patch_room < food_want - view.gatherers.food then
+    if view.era < ERA.copper and patch_room < food_want - view.gatherers.food then
         most = 8   -- the places short of the food gatherers wanted: more patches (upstream's "forage farther out")
     end
     if patches < 2 or (patches < most and patch_room < food_want - view.gatherers.food + 2) then
@@ -531,7 +532,7 @@ local function claims(view, mem, target, order)
     -- the free mine nearest a drop site; the engine's finders take the one nearest a drop site among the claimed).
     -- From the Copper Age the claim grows to its most while the mines are full (towns.c RESOURCE TOWNS: the home
     -- continent's mines worked out, a town further off)
-    local late = view.epoch >= FARM_EPOCH
+    local late = view.era >= FARM_ERA
     for _, r in ipairs(MINERALS) do
         if target[r] > 0 then
             local n, room = claimed(view, r, false)
@@ -712,7 +713,7 @@ local function settlements(view, mem, target, order)
             -- a town centre instead of a settlement at a far mineral site from the Copper Age when the wood allows
             -- (towns.c: a town with production of its own where the mines are)
             local kind = "b_settlement"
-            if c.site ~= nil and view.epoch >= FARM_EPOCH and c.site.distance >= 30 and c.site.resource ~= "food"
+            if c.site ~= nil and view.era >= FARM_ERA and c.site.distance >= 30 and c.site.resource ~= "food"
                     and V.cost(view, "b_town_center") ~= nil and view.stock.wood >= 600 + reserve_wood(view) then
                 kind = "b_town_center"
             end
@@ -865,7 +866,7 @@ local function towers(view, mem, order, above)
     local stone_wanted = 0
     local fx, fy, len = M.front(view, mem)
     -- the core: in the first two epochs the first two towers stand by the town centre
-    if S.early_towers and view.epoch <= 1 and n < S.early_core then
+    if S.early_towers and view.era <= ERA.stone and n < S.early_core then
         stone_wanted = (S.early_core - n) * cost.cost.stone
         if not busy and view.time - (mem.tower_t or 0) >= 20000 and above.stone >= cost.cost.stone then
             local x, y = core_spot(view, mem, tower, fx, fy, len)
@@ -889,7 +890,7 @@ local function towers(view, mem, order, above)
             return stone_wanted
         end
     end
-    local max_towers = 4 + S.towers_max_epoch * view.epoch
+    local max_towers = 4 + S.towers_max_epoch * view.era
     if not S.defence_towers or busy or n >= max_towers or view.time - (mem.tower_t or 0) < 60000
             or view.citizens < 8 then
         return stone_wanted
@@ -1027,10 +1028,10 @@ end
 local function production(view, mem, order, army, above)
     local want = {}
     want.b_barracks = view.citizens >= 8 and 1 or 0
-    if view.epoch >= 1 and view.epoch <= 3 then
+    if view.era >= ERA.stone and view.era <= ERA.bronze then
         want.b_archery_range = 1
     end
-    if view.epoch >= FARM_EPOCH and view.citizens >= 30 then
+    if view.era >= FARM_ERA and view.citizens >= 30 then
         want.b_stable = 1
     end
     if army ~= nil and army.producer ~= nil and army.busy then
@@ -1097,7 +1098,7 @@ local function farm_plan(view, mem, saving)
     local silos = V.total(gran)
     local done, open = farm ~= nil and farm.finished or 0, farm ~= nil and farm.unfinished or 0
     mem.fields_open = open
-    local due = S.farm_first and not mem.farm_over and (view.epoch >= FARM_EPOCH or (view.epoch == FARM_EPOCH - 1 and saving))
+    local due = S.farm_first and not mem.farm_over and (view.era >= FARM_ERA or (view.era == ERA.stone and saving))
     local hold = 0
     local cg, cf = V.cost(view, "b_granary"), V.cost(view, "b_farm")
     if due and cg ~= nil and cf ~= nil then
@@ -1131,7 +1132,7 @@ local function farm_plan(view, mem, saving)
 end
 
 local function farms(view, mem, order, target, above)
-    if view.epoch < FARM_EPOCH then
+    if view.era < FARM_ERA then
         return 0
     end
     local gran = V.buildings(view, "b_granary")
@@ -1253,7 +1254,7 @@ local function citizens_wanted(view, memory, target)
     local mem = memory.eco or {}
     local cap = view.population_cap
     local game = cap * S.citizen_share // 100
-    if view.epoch < FARM_EPOCH then
+    if view.era < FARM_ERA then
         -- before farms the game's own citizens wanted (citizens.c cz_targets runs from the Copper Age); min_workforce
         -- is no cap: from it on the reserve holds the epochs' food and the citizens wait on what is left
         return game
@@ -1361,7 +1362,7 @@ function M.step(view, memory, orders, army)
         for _, r in ipairs(V.resources) do
             paid = paid and view.stock[r] >= view.next_epoch_cost[r]
         end
-        local timer_ok = S.epoch_pacing == "rush" or view.epoch < FARM_EPOCH or view.time >= (mem.epoch_at or 0)
+        local timer_ok = S.epoch_pacing == "rush" or view.era < FARM_ERA or view.time >= (mem.epoch_at or 0)
         if paid and timer_ok then
             order({verb = "advance"})
         end

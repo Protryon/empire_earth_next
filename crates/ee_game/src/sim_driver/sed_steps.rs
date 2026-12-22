@@ -323,7 +323,10 @@ fn put_ghosts(
             continue;
         };
         // Keep the recorded farm-slot calculation outside the arena borrow.
-        let [gx, gy] = if matches!(class.kind, 0x2a | 0x33a) && multiple {
+        let [gx, gy] = if [ee_data::known::unit::B_FARM, ee_data::known::unit::B_ROBOTIC_FARM]
+            .contains(&(class.kind as i32))
+            && multiple
+        {
             let slot = ee_sim::units::uu_ffi::slot_tile(&session.recording, [tx, ty], i as i32);
             ({
                 let world = &mut *sim_world;

@@ -16,11 +16,11 @@ pub(super) const WORLD_GATHERERS_MAX: u32 = 22;
 /// the effects every player loads (`sPlayerEffects`, 0x4429c0)
 const PLAYER_EFFECTS: [i64; 3] = [271, 274, 275];
 /// `kTechTownCenter`, `kTechSettlement`, `kTechCapitol`
-const TECH_TOWN_CENTER: i64 = 1025;
-const TECH_SETTLEMENT: i64 = 1028;
-const TECH_CAPITOL: i64 = 1053;
+const TECH_TOWN_CENTER: i64 = ee_data::known::tech::B_TOWN_CENTER as i64;
+const TECH_SETTLEMENT: i64 = ee_data::known::tech::B_SETTLEMENT as i64;
+const TECH_CAPITOL: i64 = ee_data::known::tech::B_CAPITOL as i64;
 /// `kUnitTypeFarm`
-const TYPE_FARM: i64 = 0x2a;
+const TYPE_FARM: i64 = ee_data::known::unit::B_FARM as i64;
 const OK: i32 = 0;
 const OFF_MAP: i32 = -10000;
 
@@ -1032,14 +1032,24 @@ impl PlayerRepair {
 // the patrol search, the damage, the tech tree's reset, the complex-unit walk and the constructors
 
 /// `kTechDock`, `kTechNavyYard`, `kTechLighthouseOfAlexandria`, `kTechHurricane` (off on a waterless map)
-const WATER_TECHS: [i64; 4] = [2023, 10007, 3047, 1022];
+const WATER_TECHS: [i64; 4] = [
+    ee_data::known::tech::B_DOCK as i64,
+    ee_data::known::tech::B_NAVY_YARD as i64,
+    ee_data::known::tech::W_LIGHTHOUSE_OF_ALEXANDRIA as i64,
+    ee_data::known::tech::ZZZHURRICANE as i64,
+];
 /// `kTechSpaceDock`, `kTechSpaceTurret`, `kTechMeteorStorm`, `kTechOrbitalSpaceStation` (off off a space map)
-const SPACE_TECHS: [i64; 4] = [15000, 15009, 1089, 15029];
+const SPACE_TECHS: [i64; 4] = [
+    ee_data::known::tech::B_SPACE_DOCK as i64,
+    ee_data::known::tech::B_SPACE_TURRET as i64,
+    ee_data::known::tech::METEOR_STORM as i64,
+    ee_data::known::tech::W_ORBITAL_SPACE_STATION as i64,
+];
 /// `kUnitTypeDock`, `kUnitTypeSpaceDock` (the Ctrl+D selection's unit type)
-const TYPE_DOCK: i32 = 0x24;
-const TYPE_SPACE_DOCK: i32 = 0x2d8;
+const TYPE_DOCK: i32 = ee_data::known::unit::B_DOCK;
+const TYPE_SPACE_DOCK: i32 = ee_data::known::unit::B_SPACE_DOCK;
 /// `kUnitTypeCitizen`
-pub(super) const TYPE_CITIZEN: usize = 0x20;
+pub(super) const TYPE_CITIZEN: usize = ee_data::known::unit::CITIZEN as usize;
 /// `kActionIdle`
 #[cfg(not(test))]
 const ACTION_IDLE: i64 = 5000;

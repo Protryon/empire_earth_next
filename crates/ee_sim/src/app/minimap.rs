@@ -574,8 +574,8 @@ pub fn diagonal_order(width: i32, height: i32) -> Vec<(i32, i32)> {
 const MM_NO_COLOR: i32 = 0x44;
 /// `kUnitCategoryResource`, `kUnitTypeResForageBush`, `kUnitTypeAirport`.
 const MM_CATEGORY_RESOURCE: u32 = 1;
-const MM_TYPE_FORAGE_BUSH: u32 = 0x37;
-const MM_TYPE_AIRPORT: u32 = 0x42;
+const MM_TYPE_FORAGE_BUSH: u32 = ee_data::known::unit::RES_FORAGE_BUSH as u32;
+const MM_TYPE_AIRPORT: u32 = ee_data::known::unit::B_AIRPORT as u32;
 /// `kResourceStone`, `kResourceGold`, `kResourceIron`.
 const MM_RESOURCE_STONE: i32 = 4;
 const MM_RESOURCE_GOLD: i32 = 5;

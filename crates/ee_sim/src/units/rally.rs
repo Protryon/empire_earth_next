@@ -14,10 +14,10 @@ use crate::units::host::{EeGoalSpec, GoalHandle, GroupRef, Host, PlayerRef, EE_U
 use crate::units::store::EeUnitRecord;
 
 /// `kUnitTypeAirport`, `kUnitTypeNavyYard`, `kUnitTypeFarm`, `kUnitTypePathPoint` (ee/EEUnitClassIDs.h)
-const UNIT_TYPE_AIRPORT: i64 = 0x42;
-const UNIT_TYPE_NAVY_YARD: i64 = 0x41;
-const UNIT_TYPE_FARM: i64 = 0x2a;
-const UNIT_TYPE_PATH_POINT: i64 = 0xdf;
+const UNIT_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
+const UNIT_TYPE_NAVY_YARD: i64 = ee_data::known::unit::B_NAVY_YARD as i64;
+const UNIT_TYPE_FARM: i64 = ee_data::known::unit::B_FARM as i64;
+const UNIT_TYPE_PATH_POINT: i64 = ee_data::known::unit::PATHPOINT as i64;
 /// `kUnitCategoryAirplane`, `kUnitCategoryPlanetSpaceship`, `kUnitCategoryLandCitizen`, `kUnitCategoryNavalCitizen`
 const CATEGORY_AIRPLANE: i64 = 3;
 const CATEGORY_PLANET_SPACESHIP: i64 = 0x22;
