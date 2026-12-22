@@ -7,7 +7,7 @@
 //! so what its build leaves to chance is fixed here:
 //!   - the string hash seed is [`HASH_SEED`] (`lua_newstate`'s argument since 5.5; `luaL_newstate` would take the
 //!     time and an address, and `pairs` over string keys would differ between runs);
-//!   - `table.sort` is `lua_sort`'s (the library's picks a pivot from the time after an unbalanced partition);
+//!   - `table.sort` is `ee_lua::sort`'s (the library's picks a pivot from the time after an unbalanced partition);
 //!   - math.random and the functions libm computes differently per platform are removed, the float texts go
 //!     through this module's print, tostring and string.format.
 //!
@@ -428,7 +428,7 @@ const HOST_CBS: &[fn(LuaCtx<'_>) -> i32] = &[
     lua_panic,
     lua_message,
     run_job,
-    super::lua_sort::table_sort,
+    |l| ee_lua::sort::table_sort(*l),
 ];
 
 struct HostCb<const K: usize>;
