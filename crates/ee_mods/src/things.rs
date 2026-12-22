@@ -1,6 +1,7 @@
 //! What a script does to the things it names: reads and writes of their fields, blocks, new things, epochs. The rules
 //! are OpenEE64's; each function gives the error a script sees. Nothing here touches Lua (`script` does).
 
+use crate::civilizations::Declarations;
 use crate::database::{epoch_name, epoch_row, Database, TECH_TREE, UNITS};
 use crate::kinds::{Kind, KindId, TECHNOLOGY_COSTS, UNIT_STATS};
 use crate::strings::Strings;
@@ -70,14 +71,14 @@ enum Target {
 
 pub type Done<T> = Result<T, String>;
 
-const PREREQUISITES: [&str; 4] = ["mPrerequisite1", "mPrerequisite2", "mPrerequisite3", "mPrerequisite4"];
+pub const PREREQUISITES: [&str; 4] = ["mPrerequisite1", "mPrerequisite2", "mPrerequisite3", "mPrerequisite4"];
 /// The fields that `epoch` stands for on a technology.
 const TECH_EPOCH: [&str; 3] = ["mEpoch", "mAvailableWithEpoch", "mResearchedWithEpoch"];
 /// The numbers an epoch keeps, which are the game's.
 const EPOCH_NUMBERS: [&str; 5] = ["mID", "mNextEpoch", "mEpoch", "mObsoleteEpoch", "mFirstNodeID"];
 /// The control types whose mStringTableBegin and mStringTableEnd are a number the control shows, not strings.
 const NUMBER_CONTROLS: [i64; 6] = [5, 6, 0x14, 0x15, 0x18, 0x19];
-const EPOCH_GIVEN: &str = "an epoch is given as itself, as ee.epochs.bronze";
+pub const EPOCH_GIVEN: &str = "an epoch is given as itself, as ee.epochs.bronze";
 const BASED_ON: &str = "based_on";
 const STATS_OF: &str = "stats_of";
 const COSTS_OF: &str = "costs_of";
@@ -134,6 +135,7 @@ fn kind_of(table: &str) -> KindId {
 pub struct Things {
     pub db: Database,
     pub strings: Strings,
+    pub declared: Declarations,
 }
 
 impl Things {
@@ -148,7 +150,7 @@ impl Things {
         Ok((t, place))
     }
 
-    fn row_ref(&mut self, kind: KindId, place: usize) -> Done<RowRef> {
+    pub fn row_ref(&mut self, kind: KindId, place: usize) -> Done<RowRef> {
         Ok(RowRef { kind, serial: self.table(kind)?.rows[place].serial })
     }
 
@@ -530,7 +532,7 @@ impl Things {
     }
 
     /// The number of the epoch a script hands over.
-    fn epoch_number(&mut self, value: &Arg) -> Option<i64> {
+    pub fn epoch_number(&mut self, value: &Arg) -> Option<i64> {
         let Arg::Row(row) = value else { return None };
         let (t, place) = self.at(*row).ok()?;
         t.rows[place].is_epoch.then(|| t.number(place, "mID"))
@@ -656,7 +658,7 @@ impl Things {
     }
 
     /// The row an argument names: a thing of this kind, or its name.
-    fn named(&mut self, kind: KindId, value: &Arg, what: &str) -> Done<usize> {
+    pub fn named(&mut self, kind: KindId, value: &Arg, what: &str) -> Done<usize> {
         let word = kind.get().word;
         match value {
             Arg::Row(row) if row.kind == kind => self.at(*row).map(|(_, place)| place),

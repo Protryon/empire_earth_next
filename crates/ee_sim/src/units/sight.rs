@@ -70,7 +70,7 @@ impl BuildingSight {
 /// The world the body acts on (players and tiles are handles).
 pub trait SightHost {
     /// `gWorld.GetCurrentPlayer()`
-    fn current_player(&mut self) -> u64;
+    fn current_player(&mut self, world: &crate::World) -> u64;
     fn next_sharer(&mut self, building: &mut BuildingSight, sim_world: &crate::World) -> Option<(u64, bool)>;
     /// `EEAddSightCircle` / `EERemoveSightCircle(x, y, radius, player)`
     fn circle(&mut self, on: bool, x: f32, y: f32, radius: f32, player: u64, sim_world: &mut crate::World);
@@ -85,8 +85,8 @@ pub trait SightHost {
     /// `gWorld.mMap->AddSight/RemoveSight(player, x, y, the wonder sight radius, false)`
     fn wonder_sight(&mut self, on: bool, player: u64, at: [f32; 2], radius: f32, sim_world: &mut crate::World);
     /// `gWorld.mNumPlayers`; `gWorld.mPlayers[i]`
-    fn num_players(&mut self) -> u32;
-    fn player_at(&mut self, i: u32) -> u64;
+    fn num_players(&mut self, world: &crate::World) -> u32;
+    fn player_at(&mut self, i: u32, world: &crate::World) -> u64;
     fn footprint(&mut self, area: Footprint, recipients: Recipients, sim_world: &mut crate::World) {
         area.published(self, recipients, sim_world);
     }
@@ -121,7 +121,7 @@ impl Footprint {
         recipients: Recipients,
         sim_world: &mut crate::World,
     ) {
-        let mut apply = |h: &mut H, player: u64, visible: bool, count_only: bool| {
+        let apply = |h: &mut H, player: u64, visible: bool, count_only: bool, sim_world: &mut crate::World| {
             for [x, y] in self.tiles() {
                 let tile = h.tile(x, y, sim_world);
                 // SightOff also records the removal of a missing tile.
@@ -139,14 +139,14 @@ impl Footprint {
             }
         };
         match recipients {
-            Recipients::Sharer { player, visible } => apply(h, player, visible, true),
-            Recipients::Owner { player, visible } => apply(h, player, visible, false),
+            Recipients::Sharer { player, visible } => apply(h, player, visible, true, sim_world),
+            Recipients::Owner { player, visible } => apply(h, player, visible, false, sim_world),
             Recipients::Everyone => {
-                for slot in 1..h.num_players() {
-                    let player = h.player_at(slot);
+                for slot in 1..h.num_players(sim_world) {
+                    let player = h.player_at(slot, sim_world);
                     if player != 0 {
-                        let visible = player == h.current_player();
-                        apply(h, player, visible, false);
+                        let visible = player == h.current_player(sim_world);
+                        apply(h, player, visible, false, sim_world);
                     }
                 }
             }
@@ -211,7 +211,7 @@ mod tests {
     }
 
     impl SightHost for Mock {
-        fn current_player(&mut self) -> u64 {
+        fn current_player(&mut self, _: &crate::World) -> u64 {
             self.current
         }
         fn next_sharer(&mut self, building: &mut BuildingSight, _sim_world: &crate::World) -> Option<(u64, bool)> {
@@ -250,10 +250,10 @@ mod tests {
             assert_eq!(radius, 8.);
             self.log.push(format!("wonder {on} {player} {x} {y}"));
         }
-        fn num_players(&mut self) -> u32 {
+        fn num_players(&mut self, _: &crate::World) -> u32 {
             self.players.len() as u32
         }
-        fn player_at(&mut self, i: u32) -> u64 {
+        fn player_at(&mut self, i: u32, _: &crate::World) -> u64 {
             self.players[i as usize]
         }
     }

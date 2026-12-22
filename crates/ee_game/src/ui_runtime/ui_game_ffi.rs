@@ -88,6 +88,10 @@ impl ui_game::UiQueue for GameHost<'_> {
         self.0.session.clock.set_presentation_ms(ee_base::time::current_time());
     }
 
+    fn take_capture(&mut self, capture: usize, plain: bool, _: &mut crate::sim_world::ReleasedWorld<'_>) {
+        crate::ui_runtime::ui_message_calls::take_capture(&mut crate::ui_host::game_cpp::Ffi, capture, plain);
+    }
+
     fn dispatch(&mut self, message: ee_base::ts::Posted, sim_world: &mut ee_sim::World) {
         crate::ui_runtime::ui_thread_ffi::ee_screens_ui_message(self.0, message, sim_world);
     }

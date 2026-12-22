@@ -347,9 +347,13 @@ pub(super) fn lua_class(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     };
     let Some((f, name, category, building, transport, node)) = s.read(|world, state| {
         let c = class_at(world, unit_type)?;
-        let node = tree(&g).and_then(|tr| world.tech().tree_get(tr, c.technology() as i32));
+        let technology = world.technology_of(world.player_by_handle(g.me_handle.0), c.unit_class());
+        let node = tree(&g).and_then(|tr| world.tech().tree_get(tr, technology));
         Some((
-            c.unit_class().fields,
+            crate::world::unit_class_fields::EeUnitsUnitClassFields {
+                mTechnology: technology,
+                ..c.unit_class().fields
+            },
             TypeName::read(state, unit_type),
             category_class(&c, false),
             is_building(&c),
@@ -1106,9 +1110,9 @@ pub(super) fn lua_gate(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let plan = s.scan(|world, st| {
         use crate::units::kinds::{EE_CLASS_KIND_GATE, EE_UNIT_CLASS_KINDS};
         let unit_type = explicit.unwrap_or_else(|| world_ops::epoch_class(world, &g, world_ops::Fortification::Gate));
-        let tech = class_at(world, unit_type)
-            .filter(|c| c.category() < 256 && EE_UNIT_CLASS_KINDS[c.category() as usize] & EE_CLASS_KIND_GATE != 0)?
-            .technology();
+        let class = class_at(world, unit_type)
+            .filter(|c| c.category() < 256 && EE_UNIT_CLASS_KINDS[c.category() as usize] & EE_CLASS_KIND_GATE != 0)?;
+        let tech = world.technology_of(world.player_by_handle(g.me_handle.0), class.unit_class());
         let known = tree(&g).and_then(|tr| world.tech().tree_get(tr, tech as i32)).is_some();
         let (x, y) = tile?;
         let map = order_tiles(world, &g, &[(x, y)])?;
@@ -1133,7 +1137,7 @@ pub(super) fn lua_gate(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         s,
         Execution::AsIs,
         EEMessageID::kMessageBuildGate,
-        &[V::P(x as f32, y as f32), V::I(tech), V::I(side), V::I(me_id)],
+        &[V::P(x as f32, y as f32), V::I(tech.into()), V::I(side), V::I(me_id)],
     );
     trace_cmd(&g, s, "gate", OK, 1, unit_type, x * 10000 + y);
     result(l, OK, 1, 0)
@@ -2059,7 +2063,7 @@ fn wall_path_tiles(s: StateRef, unit: u64, map: u64, ends: [[i32; 2]; 2]) -> i64
     let path = s.command().execute(|sim_world| {
         crate::astar::pm_entry::find_path(
             s.command().state().owner,
-            unit,
+            crate::ids::UnitHandle::from_u64(unit),
             map,
             from,
             to,

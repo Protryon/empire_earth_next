@@ -137,6 +137,8 @@ pub struct Application<'a> {
     funding: Funding,
     pending: Option<PreparedUpgrade>,
     remaining: std::slice::Iter<'a, u32>,
+    #[cfg(not(test))]
+    traits: bool,
 }
 
 impl Civilization {
@@ -184,7 +186,15 @@ impl Civilization {
         staged: bool,
         sim_world: &mut crate::World,
     ) -> Option<Application<'a>> {
-        let mut application = Application { owner, player: 0, funding, pending: None, remaining: self.upgrades.iter() };
+        let mut application = Application {
+            owner,
+            player: 0,
+            funding,
+            pending: None,
+            remaining: self.upgrades.iter(),
+            #[cfg(not(test))]
+            traits: true,
+        };
         application.advance(ChoiceStep::Open { source, name: &self.name, staged }, sim_world)?;
         Some(application)
     }
@@ -228,6 +238,19 @@ impl Application<'_> {
                 break;
             }
         }
+        if self.traits {
+            if let Some(player) = crate::ids::PlayerHandle::from_u64(self.player) {
+                crate::tech::traits::apply(self.owner, player, true, sim_world);
+            }
+        }
+    }
+
+    /// Leave the player's units and technologies to the player: in the scenario editor, whose players are the
+    /// scenario's.
+    #[cfg(not(test))]
+    pub fn without_traits(mut self) -> Self {
+        self.traits = false;
+        self
     }
 
     /// Bind the next purchase in the same edit that opened the choice

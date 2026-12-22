@@ -765,9 +765,9 @@ pub fn gv_rasterizer_is_current(index: u32) -> bool {
 /// Fixed-size output names shared between enumeration and selection.
 static OUTPUT_NAMES: std::sync::Mutex<[[u8; 128]; 16]> = std::sync::Mutex::new([[0; 128]; 16]);
 
-/// `SPIMGetOutputDevices(names, 16)`.
+/// The names of the playback devices, as [`OUTPUT_NAMES`] holds them; their count.
 pub fn tt_output_devices() -> u32 {
-    let devices = ee_audio::mixer::real::SPIMGetOutputDevices();
+    let devices = ee_audio::sound::engine::output_devices();
     let mut names = OUTPUT_NAMES.lock().unwrap_or_else(|e| e.into_inner());
     let count = devices.len().min(names.len());
     for (slot, name) in names.iter_mut().zip(devices) {

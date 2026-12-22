@@ -161,7 +161,10 @@ impl Micro {
         }
         // A micro call hands its VM back in the same edit as
         // the next scan. A VM displaced by re-entry must close outside it.
-        if let Some((cp, lua)) = self.returned.take() {
+        if let Some((cp, mut lua)) = self.returned.take() {
+            if w.ai_session.inputs().reload && live(w, cp).apply(|s| s.park(&mut lua)) {
+                return Some(Work::Release(lua));
+            }
             if let Some(previous) = live(w, cp).apply(|s| s.lua.replace(lua)) {
                 return Some(Work::Release(previous));
             }
@@ -341,7 +344,7 @@ pub(crate) enum TurnInput<'a> {
 /// Only clock sampling and civilization file I/O leave the tick driver.
 pub enum Request {
     StartProfile,
-    Civilization { player: PlayerHandle, path: &'static [u8] },
+    Civilization { player: PlayerHandle, path: crate::cp::events::CivilizationFile },
     EndProfile,
 }
 

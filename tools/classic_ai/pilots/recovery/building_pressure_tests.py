@@ -21,6 +21,23 @@ REPAIR = "repair n=1 a=8 b=0 ids=dd first=1 result=ok"
 
 
 class Pressure(unittest.TestCase):
+    def test_repair_observer_requires_a_receipt_and_matches_the_worker(self):
+        offer = f"50 {FIRE} built=1 pos=4,5 from=1,1 enemy=archer"
+        with self.assertRaisesRegex(ValueError, "not all observed"):
+            pressure.measure(lines(offer), 1, offers={})
+        data = {}
+        pressure.measure(lines(offer, f"50 p1 next next.cmd {REPAIR}", f"1100 {DEATH}"), 1, offers=data)
+        row = data[1, 50, 8]
+        self.assertEqual((row["distance_squared"], row["death_ms"]), (25, 1100))
+
+    def test_exempt_repairs_still_require_all_commands_and_opponent_events(self):
+        original = lines(f"50 {FIRE}", f"50 p1 next next.cmd {REPAIR}", f"51 {FIRE}")
+        pressure.check_exempt(original, original[1:2], 1)
+        with self.assertRaises(ValueError):
+            pressure.check_exempt(original, [], 1)
+        with self.assertRaises(ValueError):
+            pressure.check_exempt(original, original[1:2], 2)
+
     def test_radius_and_delay_use_the_order_time(self):
         def replay(t, x=13, owner=2, result="ok"):
             return pressure.measure(lines(

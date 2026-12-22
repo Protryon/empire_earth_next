@@ -1,25 +1,17 @@
-//! The militia and naval-flight timers are per game and player slot. A
-//! resource or script callback can inspect the world, so only update a
-//! timestamp here. An issued order always runs after this operation.
+//! When a computer player last raised its militia and last fled from ships, by the game's clock. Part of its strategy,
+//! so a loaded game holds the intervals the saved one had.
 
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ReflexTimes {
-    militia: [u32; 64],
-    naval: [u32; 64],
-}
-
-impl Default for ReflexTimes {
-    fn default() -> Self {
-        Self { militia: [0; 64], naval: [0; 64] }
-    }
+    pub militia: u32,
+    pub naval: u32,
 }
 
 impl ReflexTimes {
-    pub(super) fn too_soon(&mut self, player: u32, militia: bool, now: u32, ms: u32) -> bool {
-        let stamps = if militia { &mut self.militia } else { &mut self.naval };
-        let last = &mut stamps[player.min(63) as usize];
+    pub(super) fn too_soon(&mut self, militia: bool, now: u32, ms: u32) -> bool {
+        let last = if militia { &mut self.militia } else { &mut self.naval };
         // Rejections do not extend the interval. A clock rewind or wrap
-        // starts a fresh interval, including after a saved game load.
+        // starts a fresh interval.
         if *last != 0 && now >= *last && now - *last < ms {
             return true;
         }
@@ -30,33 +22,27 @@ impl ReflexTimes {
 
 #[cfg(test)]
 mod tests {
-    use crate::World;
+    use super::*;
 
     #[test]
-    fn each_game_and_action_has_its_own_clock() {
-        let mut a = World::new();
-        let mut b = World::new();
-        assert!(!a.reflexes.too_soon(3, true, 5000, 4000));
-        assert!(a.reflexes.too_soon(3, true, 8999, 4000));
-        assert!(!a.reflexes.too_soon(3, false, 8999, 4000));
-        assert!(!b.reflexes.too_soon(3, true, 8999, 4000));
-        assert!(!a.reflexes.too_soon(3, true, 9000, 4000));
-        a.reflexes = Default::default();
-        assert!(!a.reflexes.too_soon(3, true, 9001, 4000));
-        assert!(!a.reflexes.too_soon(3, false, 9001, 4000));
-        assert!(b.reflexes.too_soon(3, true, 9001, 4000));
+    fn each_action_has_its_own_clock() {
+        let mut a = ReflexTimes::default();
+        assert!(!a.too_soon(true, 5000, 4000));
+        assert!(a.too_soon(true, 8999, 4000));
+        assert!(!a.too_soon(false, 8999, 4000));
+        assert!(!a.too_soon(true, 9000, 4000));
+        assert_eq!(a, ReflexTimes { militia: 9000, naval: 8999 });
     }
 
     #[test]
-    fn last_slot_and_zero_and_rewinding_clocks() {
-        let mut world = World::new();
-        let mut try_at = |id, time| world.reflexes.too_soon(id, false, time, 4000);
-        assert!(!try_at(63, 0));
-        assert!(!try_at(64, 1));
-        assert!(try_at(63, 2));
-        assert!(!try_at(62, 2));
-        assert!(!try_at(64, u32::MAX));
-        assert!(!try_at(63, 2));
-        assert!(try_at(63, 3));
+    fn zero_and_rewinding_clocks() {
+        let mut times = ReflexTimes::default();
+        let mut try_at = |time| times.too_soon(false, time, 4000);
+        assert!(!try_at(0));
+        assert!(!try_at(2));
+        assert!(try_at(3));
+        assert!(!try_at(u32::MAX));
+        assert!(!try_at(2));
+        assert!(try_at(3));
     }
 }

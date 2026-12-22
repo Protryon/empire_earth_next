@@ -41,7 +41,20 @@ local S = require("ageofai.settings")
 
 local M = {}
 
+-- What some modules read before their own step of the turn is in the memory too. The game that plays on has it in the
+-- modules; a loaded one takes it from the memory before its first turn.
+local sBound = false
+local function bind(memory)
+    if not sBound then
+        for _, module in ipairs({TV, WT, ST, TW, SF, require("ageofai.navy"), require("ageofai.crossing")}) do
+            module.bind(memory)
+        end
+        sBound = true
+    end
+end
+
 function M.init(view, memory)
+    sBound = true
     memory.started = view.time
     if S.citizen_militia and ai.reflex ~= nil then
         ai.reflex{militia = false}   -- [defence.c citizen_militia] the script's militia instead of the engine's reflex
@@ -206,6 +219,7 @@ local function nomad_bootstrap(view, memory)
 end
 
 function M.step(view, memory)
+    bind(memory)
     local orders = {}
     if nomad_needed(view) then
         nomad_bootstrap(view, memory)
@@ -311,6 +325,7 @@ end
 
 -- every 250 game ms: the counter-fire on the attacks since the last call; the attacked events are kept for the step
 function M.micro(info, memory)
+    bind(memory)
     memory.hits = memory.hits or {}
     local events = ai.events()
     for _, e in ipairs(events) do

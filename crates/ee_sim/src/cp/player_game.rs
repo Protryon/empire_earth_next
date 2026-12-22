@@ -1462,7 +1462,7 @@ impl EpochComplete {
 
 struct CivilizationChoice<'t> {
     scope: Scope<'t>,
-    file: Option<&'static [u8]>,
+    file: Option<super::events::CivilizationFile>,
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1548,7 +1548,7 @@ pub(crate) struct Update<'t> {
 }
 
 pub(crate) enum TurnPause {
-    Civilization(&'static [u8]),
+    Civilization(super::events::CivilizationFile),
     Activity { saved: &'static str },
 }
 
@@ -1610,14 +1610,13 @@ impl<'t> Update<'t> {
                 let scope = Scope::event(world, &self.cp, cpev::CHOOSE_CIVILIZATION);
                 // Keep the normal random draw even when the lobby names
                 // a premade opponent for a playtest comparison.
-                let era = world.tech().era(map.epoch);
-                let draw = super::events::choose_civilization(world, era, map.waterless, map.space);
+                let draw = super::events::choose_civilization(world, map.epoch, map.waterless, map.space);
                 let file = world
                     .player_by_handle_mut(player)
                     .and_then(|p| p.computer_mut())
                     .and_then(|cp| cp.starting_civilization.take())
                     .or(draw);
-                self.choice = Some(CivilizationChoice { scope, file });
+                self.choice = Some(CivilizationChoice { scope, file: file.clone() });
                 if let Some(path) = file {
                     return Some(ops::TurnAction::Civilization(path));
                 }
@@ -1627,7 +1626,7 @@ impl<'t> Update<'t> {
         // the selected name, then close CPEV before the resource grant.
         if let Some(CivilizationChoice { scope, file }) = self.choice.take() {
             let p = world.player_by_handle_mut(player).expect("registered player");
-            scope.i(i64::from(ops::commit_civilization(p, file) as i32));
+            scope.i(i64::from(ops::commit_civilization(p, file.as_deref()) as i32));
             scope.finish_event(world);
         }
         let bonus = self.start.take_bonus().then(|| cheat(world, ops::CHEAT_EXTRA));
@@ -1780,6 +1779,7 @@ impl PlayerMutation for RestoreRoster {
                     ManagerLinks::Staged => world.map()?.tile(x, y).map(|t| i64::from(t.terrain_type())),
                 };
                 ops::stranded(
+                    self.version,
                     x as i32,
                     u.complex_unit_handle_in(world) != 0,
                     terrain,

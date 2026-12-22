@@ -949,7 +949,7 @@ shims! {
     fn conductor_volume() -> f32 = ui15a_direct::conductor_volume;
     fn sound_manager() -> Option<ee_audio::sound::managerobj::SoundManagerId> = uit_globals::sound_manager;
     fn master_volume() -> f32 = uit_sound::master_volume;
-    // the window events' one-call ops (ui_calls.rs ui_event; the C++ switch until UI lane round 16)
+    // the window events' (window_events_calls.rs)
     fn ui_has_keyboard() -> bool = input_direct::ui_has_keyboard;
     fn ui_has_mouse() -> bool = input_direct::ui_has_mouse;
     fn ui_has_window_and_mouse() -> bool = input_direct::ui_has_window_and_mouse;
@@ -1104,6 +1104,8 @@ shims! {
     fn view_right() -> f32 = obj_direct::view_right;
     fn view_bottom() -> f32 = obj_direct::view_bottom;
     // EEUIManager.cpp's (ui_manager_calls.rs)
+    @sim_world: &mut ee_sim::World; fn um_attach_forms() = crate::ui_runtime::ui_objects_ffi::manager_forms;
+    fn um_music() = ui15a_direct::um_music;
     @sim_world: &mut ee_sim::World; fn um_load_database(manager: ManagerKey) = ui15a_direct::um_load_database;
     @sim_world: &mut ee_sim::World; fn um_set_in_editor(manager: ManagerKey) = uit_direct::um_set_in_editor;
     fn um_clear_multiplayer() = uit_direct::um_clear_multiplayer;
@@ -1882,8 +1884,6 @@ shims! {
     fn uim_delete_error_data(data: usize) = ui14a_direct::uim_delete_error_data;
     fn uim_post_event(event: EventKey) = es_direct::post_event;
     @sim_world: &mut ee_sim::World; fn uim_select_tab(tab: u8, b: i64) = ui15a_direct::uim_select_tab;
-    fn uim_motd(a: usize, b: usize) = str_direct::uim_motd;
-    fn uim_delete_wstring(text: usize) = ui_make::uim_delete_wstring;
     // EEUserInterface.cpp's game host (ui_game_calls.rs)
     @sim_world: &ee_sim::World; fn ug_screen_active(active: bool) = uit_direct::ug_screen_active;
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn ug_path_reset() = ui15a_direct::ug_path_reset;

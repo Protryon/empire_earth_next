@@ -418,7 +418,16 @@ function M.configure(o)
     return M
 end
 
+local sBound = false
+local function bind(memory)   -- (a loaded game: the raids of the last scan, before the first turn)
+    if not sBound and memory.def ~= nil then
+        D.bind(memory.def)
+    end
+    sBound = true
+end
+
 function M.init(view, memory)
+    sBound = true
     memory.backoff = {}
     memory.tags = {}
     memory.threat_until = 0
@@ -439,6 +448,7 @@ function M.init(view, memory)
 end
 
 function M.step(view, memory)
+    bind(memory)
     local orders, tags, spots = {}, {}, {}
     -- an order, with the tag its refusals are remembered by (and the spot, for a building at a site)
     local function order(tag, o, spot)
@@ -2002,6 +2012,7 @@ end
 
 -- every 250 game ms (docs/AI_LUA_UNITS.md §5): the raid answer (lib.defence) on the events since the last call
 function M.micro(info, memory)
+    bind(memory)
     memory.def = memory.def or {}
     D.micro(memory.def, ai.events(), info.time, memory.town_x, memory.town_y, memory.era_now)
     return nil

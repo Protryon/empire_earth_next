@@ -119,7 +119,12 @@ pub(crate) fn read_own_table(directory: &[u8], table: &str) -> Option<Vec<u8>> {
     let mut name = directory.to_vec();
     name.extend_from_slice(table);
     name.extend_from_slice(extension.as_bytes());
-    let found = super::startup::with_data_path(|path| path.find_owned(&name))?.ok()?;
+    read_data_file(&name)
+}
+
+/// A file through the current path.
+pub(crate) fn read_data_file(name: &[u8]) -> Option<Vec<u8>> {
+    let found = super::startup::with_data_path(|path| path.find_owned(name))?.ok()?;
     let spec = found.into_handle();
     let data = read_whole_file(spec);
     file_delete(spec);

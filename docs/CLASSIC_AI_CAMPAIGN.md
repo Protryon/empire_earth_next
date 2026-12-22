@@ -1,5 +1,23 @@
 # Classic AI campaign
 
+## Retreat destinations and repairs
+
+On [665–680](CLASSIC_SECOND_TOWER.md#new-openings-665680), a second
+tower sometimes saved members of the first retreating group. The
+rest of town took more losses over the next 15 minutes. Keep the
+current withdrawal. Avoiding repairs near uncovered land attacks
+reduced early deaths again. A late collapse on 672 accounted for
+the overall increase in combat deaths. Retest that rule separately.
+
+## Repair crews and metal storage
+
+On [649–664](CLASSIC_REPAIRS_AND_STORAGE.md#fresh-maps-649664),
+keeping helpers away from uncovered land attacks reduced deaths
+following repairs at recently hit sites from 132 to 43. Two more
+towns reached Bronze, three fewer reached Middle. Retest this
+rule alongside the next withdrawal change. Neither change to the
+gold search earned a place in the default.
+
 ## Buildings under attack
 
 From Copper onward, Classic skips threatened sites as it searches
@@ -8,8 +26,9 @@ In [16 new pairs](CLASSIC_BUILDING_PRESSURE.md#fresh-placement-check-on-617632)
 it lost 9 new foundations near recent losses against 30 previously.
 Military losses fell from 2,978 to 2,720 with flat deposits. Two
 towns missed Bronze. Both ordered several Prophets in a single pass
-after losing their iron crew. The tests separate the building choice,
-repair orders, and what happened to those towns' savings.
+after losing their iron crew. [Five queue limits](CLASSIC_BRONZE_QUEUES.md)
+show why protecting gold alone can still leave the town short of iron.
+The normal queue policy stays in place.
 
 ## Guard towers
 

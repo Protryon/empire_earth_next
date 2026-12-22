@@ -48725,6 +48725,42 @@ first, its stack walk can fault again before ASan can resolve the original acces
 - A flag that lives for one step still matters when the save falls on that step. When a new goal field is set after
   the goal is made, it belongs in `base_save`, or needs a reason why not.
 
+## What a save leaves out, found by reading (2026-12-22, rust-saves1)
+
+- A pending event of the kinds `attack_player`, `defend_player` and `flare` was saved, but the reader's limit was still
+  the last kind that existed when it was written. The whole save then failed to load. A limit that names the last
+  constant of a list belongs beside the list, and a test must go through every kind.
+- The scripts' records from `ai.class` were called static data. They hold the player's improvements, so a record kept
+  since the first look differs from one read after a load. `lib/classes.lua` keeps the values of the first look in the
+  memory.
+- A step's cache outlives its step: the micro turns between two steps read it. A micro turn starts with an empty one
+  now, in the played game and in the loaded one.
+- `EE_AI_RELOAD=1` makes one game do a load's worth of forgetting at every turn, which finds such state without having
+  to save at the right moment.
+- A load killed a volcano that had broken out on a cliff, and the town around it came out different. The computer
+  player's load removes units on cliff tiles, because loads once changed tiles to cliffs under the units. Since 0.283 a
+  save holds the tiles' types, so a unit on a cliff stood there in the saved game too. When a cause is fixed, look for
+  the repairs made for it.
+- A storm or a volcano is bound to its unit before the unit has an id, so the running calamity names no target. Its save
+  must write the unit's id to find the unit again, and the load kept that id in the calamity, where the out-of-synch
+  checksum counts it. The load now clears it for these kinds. A field that a save fills in for its own use must not
+  reach the loaded world.
+
+## A unit's own technology is not always the one that makes it (2026-12-22)
+
+- A mod's trait can put a unit in the place of another: the old unit's technology then makes the new unit. Code that
+  went from a class to `mTechnology` to the player's tree found the new unit's own technology, which is hidden. The
+  computer players lost the unit from their list without any error, and four whole games looked healthy.
+- Ask `World::technology_of(player, class)` whenever the answer is about what a player can make. The class's own
+  `mTechnology` is right only for the technology's kind and price.
+- What showed it was a test mod that replaces a unit the computers train in every game, not the mod that was the goal:
+  its units are rare enough that none in four games proved nothing.
+
+## A new string without a key takes a game string's number (2026-12-22)
+
+- Strings are found by key, and a mod's new ones get numbers after the last keyed one. Four of the game's own strings
+  had no key, so a mod's first strings would have replaced them. Every string has a key now.
+
 ## Code that already holds the World cannot be put in the right lock order (2026-12-22)
 
 - The server's send thread holds the tick lock for a whole tick and takes the World to deliver the tick to the host. A
@@ -48735,3 +48771,18 @@ first, its stack walk can fault again before ASan can resolve the original acces
   slot was gone; it changes in the same step now (`MsgMgr::unregister_slot`).
 - Before taking a lock out, list what it protected: here a tick sent to a slot half gone, a slot number given to
   another client (the transport never reuses one), and the same player removed twice (the slot is found only once).
+
+## Never wait for a thread with the World held (2026-12-22)
+
+- Shift+F4 during a game hung it for good: the UI thread took the load message inside a World edit and waited there for
+  the physics' last tick, which waits for the World. Restart did the same.
+- A function that waits for another thread takes a `ReleasedWorld` (`ee_game::sim_world`). A World edit borrows it for
+  as long as it lasts, so the wait does not compile inside one. Do the waiting between two edits.
+
+## An aborted task still owns its socket (2026-12-22)
+
+- A restart stood at "Loading Complete." for ever. The old server's `close` aborted the accept task, which owned the
+  listener. A tokio task drops what it owns only when a worker gets to it, and the new server bound the same port first:
+  "address in use", a server without threads, and nobody to answer the loaded game.
+- The socket now lies in a slot shared with the task (`Watcher` in `tokio_host.rs`). Closing takes it out and drops it
+  on the caller's own thread, so no worker is waited for.

@@ -11,6 +11,7 @@ use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
 use crate::astar::cm_queries::{self, CmArea};
 use crate::astar::cm_query::PathRegion;
 use crate::astar::continent_grid::TilePoint;
+use crate::ids::UnitHandle;
 
 /// Area effects and calamities use the non-space path region.
 pub fn non_space_region(world: &crate::World, x: i32, y: i32) -> i32 {
@@ -20,7 +21,7 @@ pub fn non_space_region(world: &crate::World, x: i32, y: i32) -> i32 {
         .map_or(0, |cm| i32::from(cm.region_id_in(world, TilePoint { x, y }, PathRegion::Surface)))
 }
 
-pub fn unit_non_space_region(world: &crate::World, unit: u64) -> i32 {
+pub fn unit_non_space_region(world: &crate::World, unit: Option<UnitHandle>) -> i32 {
     let (_, x, y) = cm_queries::unit_facts_in(world, unit);
     non_space_region(world, x, y)
 }
@@ -50,13 +51,13 @@ impl EeAStarCmRecord {
     }
 
     /// Region at the unit's tile with its CNTQ record.
-    pub fn unit_region_id_in(&self, world: &crate::World, unit: u64, kind: PathRegion) -> u16 {
+    pub fn unit_region_id_in(&self, world: &crate::World, unit: Option<UnitHandle>, kind: PathRegion) -> u16 {
         let (_, x, y) = cm_queries::unit_facts_in(world, unit);
         self.region_id_in(world, TilePoint { x, y }, kind)
     }
 
     /// The area lookups by a unit (`GetChokePointAt`, `GetForestAt`, `GetPathAreaAt` of a unit) at its tile.
-    pub fn unit_area_at_in(&self, world: &crate::World, kind: CmArea, unit: u64) -> u64 {
+    pub fn unit_area_at_in(&self, world: &crate::World, kind: CmArea, unit: Option<UnitHandle>) -> u64 {
         let (_, x, y) = cm_queries::unit_facts_in(world, unit);
         self.area_at_in(world, kind, TilePoint { x, y })
     }
@@ -244,7 +245,7 @@ impl crate::cp::Selection for SelectedContinent {
 #[cfg(test)]
 fn explore_continent_point_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
+    unit: UnitHandle,
     sim_world: &mut crate::World,
 ) -> Option<(i32, i32)> {
     let (choice, session) = {
@@ -824,7 +825,7 @@ mod tests {
                 let mut u = Box::new(crate::world::Unit::new(true));
                 u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
                 u.unit.mUnitClass = Some(cid);
-                w.units_mut().insert(u, true).1
+                w.units_mut().insert_unit(u, true).1
             });
             (cell, unit)
         };

@@ -926,7 +926,7 @@ pub fn initialize_display(owner: &crate::sim_world::WorldCell, sim_world: &mut e
 pub fn ee_gamecpp_startup_sounds(cell: &crate::sim_world::WorldCell) -> bool {
     use ee_audio::sound::conductorobj::{ConductorError, ConductorId};
     use ee_audio::sound::mixerobj::{self, MixerId};
-    if mixerobj::initialize(0, crate::ui_host::obj_direct::game_window()).is_err() {
+    if mixerobj::initialize().is_err() {
         return false;
     }
     let mixer = mixerobj::get(0);
@@ -951,7 +951,11 @@ pub fn ee_gamecpp_startup_sounds(cell: &crate::sim_world::WorldCell) -> bool {
     path.extend_from_slice(b"Data\\Music\\");
     // (`SetMusicFolder` always succeeded; without a conductor the call was a no-op that answered OK)
     verify(c.is_none_or(|c| c.set_music_folder(&path).is_ok()), 0x7a4);
-    let sm = ee_audio::sound::managerobj::SoundManagerId::create(sound_path(), mixer, 50, 0);
+    // (the start made the mixer: checked above)
+    let sound_manager = ee_audio::sound::managerobj::SoundManagerId::create;
+    let Some(sm) = mixer.and_then(|mixer| sound_manager(sound_path(), mixer, 50, 0)) else {
+        return false;
+    };
     // the mixer's channels (`GetMaxChannels`, 32) times the voices setting, as the settings screen computes them
     let channels =
         sm.max_channels().unwrap_or(0) as f32 * crate::gamecpp::records::with_settings(|s| s.mMaxNumberOfSounds);
@@ -1262,7 +1266,13 @@ fn load_database(
     sim_world: &mut ee_sim::World,
 ) {
     let publish_data = |sim_world: &mut ee_sim::World| {
-        let data = std::sync::Arc::new(ee_data::tables::SimulationData::capture());
+        let mut data = ee_data::tables::SimulationData::capture();
+        data.civilizations = crate::mods::active().for_simulation(|| {
+            crate::civilization::civ_load::premades(&ee_sim::tech::capture_rec::CivilizationFiles::from_world(
+                sim_world,
+            ))
+        });
+        let data = std::sync::Arc::new(data);
         cell.ui.set_chat_time(&data);
         sim_world.install_data(data);
     };
@@ -1341,6 +1351,10 @@ fn load_database(
     // Complete all gameplay inputs before premade civilizations and units.
     publish_data(sim_world);
     load_table(k, |f, sim_world| load_civ_table(f, CivFile::Premade, sim_world), 1138, sim_world);
+    if !crate::mods::active().civilizations.is_empty() {
+        // (again, with the premade civilizations' files)
+        publish_data(sim_world);
+    }
     let directory = super::OwnedSpec::new();
     let directory = directory.handle();
     // the user folders: data\Campaigns, data\Saved Games, data\Scenarios, Users, Users\default, its civilizations

@@ -1163,6 +1163,22 @@ pub(crate) fn update_land_continents(_owner: &crate::sim_world::WorldCell, sim_w
 /// EEWorld::CreatePlayers: the game state's players installed (their pending units placed, tech trees, map
 /// restrictions and variant hit points applied, media loaded); a loaded game's pointers repaired and flagged computer
 /// players replaced.
+/// What the civilizations of the players have from the mods' traits, for the players that a saved game or a scenario
+/// brings: their units stay as they are.
+pub(crate) fn apply_standing_traits(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
+    if sim_world.data().civilizations.traits.is_empty() {
+        return;
+    }
+    #[cfg(not(test))]
+    for i in 1..super::state::players_len() {
+        if let Some(player) = ee_sim::ids::PlayerHandle::from_u64(super::state::player(i) as u64) {
+            ee_sim::tech::traits::apply(owner, player, false, sim_world);
+        }
+    }
+    #[cfg(test)]
+    let _ = owner;
+}
+
 fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P, sim_world: &mut ee_sim::World) {
     let loaded = crate::gamecpp::records::state_record(st).mIsLoadedGame;
     let major = crate::gamecpp::records::state_record(st).mMajorVersion as i64;
@@ -1252,6 +1268,8 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P, sim_wo
     ee_sim::units::placement::flush_in(owner, sim_world);
     if crate::gamecpp::records::state_record(st).mInScenarioEditor == true {
         world_add_computers(owner, w, st, sim_world);
+    } else {
+        apply_standing_traits(owner, sim_world);
     }
     let mut i: i64 = 0;
     while (i as usize) < super::state::loaded_len() {
@@ -1621,16 +1639,12 @@ pub(crate) mod direct {
         sim_world: &mut ee_sim::World,
     ) {
         #[cfg(not(test))]
-        crate::sim_world::WorldScope::outputs(sim_world).apply(|scope| {
-            let view = scope.view().expect("live scenario world");
-            crate::gamecpp::scenario_host::prepare_and_apply_pending(
-                view,
-                owner,
-                shared,
-                !crate::ui_runtime::ui_objects::in_scenario_editor(),
-                sim_world,
-            );
-        });
+        crate::gamecpp::scenario_host::prepare_and_apply_pending(
+            owner,
+            shared,
+            !crate::ui_runtime::ui_objects::in_scenario_editor(),
+            sim_world,
+        );
         #[cfg(test)]
         {
             let _ = shared;
@@ -1640,12 +1654,8 @@ pub(crate) mod direct {
     pub fn end_cinematic(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
         #[cfg(not(test))]
         {
-            let records = ee_sim::world::WorldRead::records_only(&owner.publication());
-            ee_sim::scenario::entry::end_current_cinematic(
-                owner,
-                records.view().expect("live scenario world"),
-                sim_world,
-            );
+            let header = sim_world.published().expect("live scenario world");
+            ee_sim::scenario::entry::end_current_cinematic(owner, header, sim_world);
         }
         #[cfg(test)]
         {

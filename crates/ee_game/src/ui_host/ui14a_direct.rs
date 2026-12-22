@@ -283,11 +283,13 @@ pub(crate) fn up_unit_type(unit: usize, sim_world: &ee_sim::World) -> i64 {
 pub(crate) fn up_class_exists(unit_type: i64, sim_world: &ee_sim::World) -> bool {
     r::uc_at_in(sim_world, unit_type as i32 as usize) != 0
 }
-/// `gUnitClassTable[unit_type]->GetTechnology()`.
+/// `gUnitClassTable[unit_type]->GetTechnology()`, or the current player's technology of the unit that this one
+/// replaces.
 pub(crate) fn up_class_technology(unit_type: i64, sim_world: &ee_sim::World) -> i64 {
+    let player = sim_world.player_by_handle(crate::gamecpp::map::local_player(sim_world) as u64);
     crate::gamecpp::records::with_class(
         r::uc_at_in(sim_world, unit_type as i32 as usize),
-        |rec| rec.fields.mTechnology,
+        |rec| sim_world.technology_of(player, rec),
         sim_world,
     ) as i64
 }

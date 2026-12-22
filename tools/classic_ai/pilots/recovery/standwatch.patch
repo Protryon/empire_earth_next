@@ -1,0 +1,25 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -591,7 +591,7 @@
+ end
+
+--- If a withdrawal opens Bronze savings, pay for immediate
+--- recruits. Leave the rest in the request list until their
+--- building is free or enough surplus comes in. Keep recovery hires.
++-- Allow one replacement behind each active recruit. Producers
++-- are sorted by queue length. The pass stops at the first full
++-- producer and can use a second round if all have room.
+ local function batch_limit(view, memory, class, count, units)
+     if view.era ~= ERA.copper or class == C.citizen or class == C.female_citizen
+@@ -602,5 +602,10 @@
+         if u.queue == 0 then free = free + 1 end
+     end
+-    local places = free
++    local places = 0
++    for _, u in ipairs(units) do
++        if u.queue >= 2 then break end
++        places = places + 1
++    end
++    if places == #units then places = places + free end
+     if places >= count then return count end
+     local share, reserve = M.reserve_share(view, memory)

@@ -75,13 +75,13 @@ impl Fake {
     }
 }
 impl EventEffects for Fake {
-    fn loading(&mut self) -> bool {
+    fn loading(&mut self, _: &crate::World) -> bool {
         false
     }
-    fn published_player(&self, _index: i32) -> Option<u64> {
+    fn published_player(&self, _index: i32, _: &crate::World) -> Option<u64> {
         Some(PLAYER)
     }
-    fn current_player(&mut self) -> u64 {
+    fn current_player(&mut self, _: &crate::World) -> u64 {
         PLAYER
     }
     fn research(&mut self, _target: TreeTarget<TechNodeId>, _sim_world: &mut crate::World) -> i32 {
@@ -181,7 +181,7 @@ impl EventRoster for Fake {
     fn button_asset(&self, _index: u32) -> Option<NonZeroUsize> {
         NonZeroUsize::new(self.button)
     }
-    fn attribute_classes(&self, e: &EeScenarioEvEffect) -> Vec<Option<UnitClassHandle>> {
+    fn attribute_classes(&self, _: u64, e: &EeScenarioEvEffect) -> Vec<Option<UnitClassHandle>> {
         if e.mUnitClass != -1 {
             vec![Some(CLASS)]
         } else {
@@ -1175,7 +1175,7 @@ fn class_edit_records_both_upgrade_snapshots_from_the_staged_player() {
     player.objects.upgrades = vec![stats];
     let player = world.register_unplaced_player(player);
     let effect = EeScenarioEvEffect { mUnitClass: 0, mOffset: 3., ..effect(2, 1) };
-    assert_eq!(world.attribute_classes(&effect), [Some(handle)]);
+    assert_eq!(world.attribute_classes(0, &effect), [Some(handle)]);
     let mut record = Record::for_recording(tag(b"EVAT"), Default::default());
     let mut result = 0;
     let values = EeTechEffectValues { value: 0., offset: effect.mOffset, factor: 0. };

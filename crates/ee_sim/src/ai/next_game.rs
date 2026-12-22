@@ -93,6 +93,15 @@ fn store_lua(store: &WorldStore, me: CpHandle, lua: LuaHost) {
     drop(edit_state(store, me, |s| s.lua.replace(lua)));
 }
 
+/// The host back to its seat after a turn.
+fn end_turn(session: &Session, store: &WorldStore, me: CpHandle, mut lua: LuaHost) {
+    if session.inputs().reload && edit_state(store, me, |s| s.park(&mut lua)) {
+        drop(lua);
+    } else {
+        store_lua(store, me, lua);
+    }
+}
+
 pub fn engine_ai_in(
     _owner: &dyn crate::world::game_hooks::GameWorld,
     me: CpHandle,
@@ -839,7 +848,7 @@ fn scan(world: &crate::World, g: &Seat<'_>, s: &mut NextState, now: i32) {
                 strength: if matches!(kind, SEEN_SOLDIER | SEEN_TOWER | SEEN_SHIP) { strength(&u) } else { 0 },
                 continent: if matches!(kind, SEEN_SOLDIER | SEEN_CITIZEN) {
                     crate::astar::world_view::search_terrain(world)
-                        .map_or(0, |cm| cm.unit_region_id_in(world, u.handle(), PathRegion::LandMass))
+                        .map_or(0, |cm| cm.unit_region_id_in(world, Some(u.key()), PathRegion::LandMass))
                 } else {
                     0
                 },
@@ -1279,7 +1288,7 @@ impl ViewInputs {
         let first = first.and_then(price);
         let second = second.and_then(price);
         let mut candidates = Vec::new();
-        for (c, node) in available_units(world, tr) {
+        for (c, node) in world.available_units(player, tr) {
             let Some(class) = crate::ai::names_db::class_at(world, c) else { continue };
             let Some(data) = store.node_data(node) else { continue };
             let cf = &class.unit_class().fields;
@@ -2191,29 +2200,6 @@ fn run_orders(store: &WorldStore, session: &Session, me: CpHandle, orders: &Valu
     }
 }
 
-/// The classes `tree` can make now with the node that makes each, by class. A class's node is the one the tree has
-/// for its technology. The walk starts from the nodes: few of them pass, and a class is only looked at then.
-fn available_units(world: &crate::World, tree: crate::ids::TechTreeId) -> Vec<(i32, crate::ids::TechNodeId)> {
-    let store = world.tech();
-    let mut units = Vec::new();
-    for &epoch in store.tree_fields(tree).epochs() {
-        let nodes = store.lists(epoch).into_iter().flat_map(|lists| lists.nodes.values());
-        for &node in std::iter::once(&epoch).chain(nodes) {
-            let Some(data) = store.node_data(node).map(|d| &d.fields).filter(|d| d.mMakesUnit) else { continue };
-            if !store.is_available(node) || store.is_obsolete(node) {
-                continue;
-            }
-            let class = crate::ai::names_db::class_at(world, data.mUnitClass);
-            if class.is_some_and(|c| store.tree_get(tree, c.technology() as i32) == Some(node)) {
-                units.push((data.mUnitClass, node));
-            }
-        }
-    }
-    units.sort_by_key(|&(class, _)| class);
-    units.dedup();
-    units
-}
-
 /// Owned inputs for one strategy step. A VM can invoke arbitrary bindings
 /// during execution or destruction, so neither happens in the arena edit.
 struct StepInputs {
@@ -2301,11 +2287,11 @@ fn strategy_step(
     let ok = lua.entry(c"step", false, &value, 0, &mut orders, &mut found);
     if !ok {
         let (st, e) = last_error(&lua);
-        store_lua(store, me, lua);
+        end_turn(session, store, me, lua);
         script_error(session, store, me, "step", st, &e);
         return;
     }
-    store_lua(store, me, lua);
+    end_turn(session, store, me, lua);
     let has_shadow = edit_state(store, me, |s| s.shadow.is_some());
     trace_step(session, id, "step", &value, &orders);
     if has_shadow {

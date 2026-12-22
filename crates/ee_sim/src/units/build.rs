@@ -879,8 +879,8 @@ impl Construction for crate::World {
         {
             let slot = super::rec::unit_in(self, target).and_then(|u| u.rts.mPlayer);
             let player = super::rec::player_handle_in(self, slot);
-            let technology =
-                super::rec::unit_and_class_in(self, outer).and_then(|(_, c)| c).map_or(0, |c| c.fields.mTechnology);
+            let technology = super::rec::unit_and_class_in(self, outer).and_then(|(_, c)| c);
+            let technology = technology.map_or(0, |c| self.technology_of(self.player_by_handle(player), c));
             super::player_kind::can_produce_in(
                 self,
                 player,
