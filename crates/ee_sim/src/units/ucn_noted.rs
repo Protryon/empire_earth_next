@@ -1116,5 +1116,5 @@ pub(super) fn gate_part(world: &crate::World, UnitQueries { class, unit: gate }:
 /// `FireShot(unit)`: the world plan's shot (ee_combat world.rs fire_shot over the world host), then its CBXA record
 /// with the shot's target.
 pub(crate) fn fire_shot(owner: &dyn GameWorld, UnitQueries { class, unit }: UnitQueries, sim_world: &mut crate::World) {
-    crate::combat::world::ShotTrigger::Direct { class }.run(owner, unit, sim_world);
+    crate::combat::world::ShotTrigger::Direct { class }.run(owner, crate::ids::UnitHandle::from_u64(unit), sim_world);
 }

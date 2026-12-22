@@ -1336,7 +1336,10 @@ fn last_attack_reads_the_current_goal_and_keeps_the_ground_radius_boundary() {
     let direct = world.goals_mut().alloc(K::kGoalAttackUnit as u8, true, 0);
     world.goals_mut().set_kind_state(
         direct,
-        GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal { target: unit, ..Default::default() }),
+        GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
+            target: crate::ids::UnitHandle::from_u64(unit),
+            ..Default::default()
+        }),
     );
     assert_eq!(LastAttack.resolve(&world, unit), Threat::Forget);
     world.units_mut().get_mut(key).unwrap().complex.mGoalState = Some(direct);

@@ -55,7 +55,7 @@ impl crate::World {
         {
             let world = self;
             if let Some(regions) = world.map_mut().and_then(|map| map.unit_regions_mut()) {
-                regions.footprint(x, y, size, complex, add);
+                regions.footprint(x, y, size, crate::ids::UnitHandle::from_u64(complex), add);
             }
             add && playing(WorldView::header_of(world), world.native_restore)
         }

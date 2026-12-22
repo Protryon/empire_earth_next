@@ -1648,7 +1648,11 @@ pub trait UnitActionHost: UcHost {
     fn seen_by_current(&mut self, unit: u64, sim_world: &crate::World) -> bool {
         #[cfg(not(test))]
         {
-            crate::combat::cg_query::seen_by_current(self.action_owner(), unit, sim_world)
+            crate::combat::cg_query::seen_by_current(
+                self.action_owner(),
+                crate::ids::UnitHandle::from_u64(unit),
+                sim_world,
+            )
         }
         #[cfg(test)]
         panic!("unexpected visibility query on unit {unit}");
@@ -1780,7 +1784,7 @@ impl super::step::UnitStep<'_> {
         let fields = self.world.shared.graphic_effects.active_fields(graphic).unwrap_or_default();
         let request =
             heal_request(self.handle, (graphic, fields.mKind as u32), || match self.world.goals().kind_state(goal) {
-                Some(crate::world::GoalKind::Heal(h)) => h.target,
+                Some(crate::world::GoalKind::Heal(h)) => crate::ids::UnitHandle::opt_u64(h.target),
                 _ => 0,
             });
         let created = request.map_or_else(EffectCreated::default, |req| self.world.create_effect(req));
@@ -1799,7 +1803,8 @@ impl super::step::UnitStep<'_> {
         self.drop_path();
         let handle = handle?;
         let patient = super::goal_obj::GoalRecord::in_world(self.world, handle).heal().target;
-        crate::combat::reads::heal_in_range(self.world, self.handle, patient).then_some(handle)
+        crate::combat::reads::heal_in_range(self.world, crate::ids::UnitHandle::from_u64(self.handle), patient)
+            .then_some(handle)
     }
 
     /// Heal delay and health precede the loadout. A selected unit may

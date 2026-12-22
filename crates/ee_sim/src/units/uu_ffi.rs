@@ -518,7 +518,11 @@ pub(crate) fn pick_tile_near_in(
             let tiles = match approach {
                 Approach::Adjacent => adjacent_tiles(reader, (unit, container), sim_world),
                 Approach::Firing => {
-                    let (origin, range) = crate::combat::leaves::firing_ring_in(reader.0, unit, container);
+                    let (origin, range) = crate::combat::leaves::firing_ring_in(
+                        reader.0,
+                        crate::ids::UnitHandle::from_u64(unit),
+                        crate::ids::UnitHandle::from_u64(container),
+                    );
                     firing_tiles(reader, origin, container, range)
                 }
             };
@@ -885,7 +889,12 @@ pub(super) fn within_reach_in(world: &crate::World, unit: u64, target: u64, at: 
     let ids = [unit, target].map(|u| noted_unit(world, u));
     let distance = uu_world::gather_distance_squared(&mut super::uu_cases::View(world), unit, target, at, world);
     let recording = super::uu_note::recording(world).then_some(world.shared.recording.as_ref());
-    let measurement = crate::combat::cg_query::cgq_in_gather_reach(world, distance, unit, target);
+    let measurement = crate::combat::cg_query::cgq_in_gather_reach(
+        world,
+        distance,
+        crate::ids::UnitHandle::from_u64(unit),
+        crate::ids::UnitHandle::from_u64(target),
+    );
     let n = Note::begin(world, if at.is_none() { 60 } else { 61 });
     if let Some(p) = at {
         n.p(p);

@@ -150,7 +150,7 @@ impl ActionReads<'_> {
         self.note(ActionNote::Attacked, 0, 0, sim_world);
         #[cfg(not(test))]
         {
-            crate::combat::world::attacked(self.owner, self.host.unit, sim_world);
+            crate::combat::world::attacked(self.owner, crate::ids::UnitHandle::from_u64(self.host.unit), sim_world);
         }
     }
     pub(super) fn flee_attacker(&mut self, sim_world: &mut crate::World) {

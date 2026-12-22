@@ -294,7 +294,11 @@ fn linked(tiles: [bool; 2]) -> (World, [UnitId; 2]) {
         world.units_mut().add_holder(key);
         let map = world.map_mut().unwrap();
         map.tile_mut(2, 1).unwrap().add_unit_raw(handle);
-        map.unit_regions_mut().unwrap().add(1, 0, if complex { handle } else { 0 });
+        map.unit_regions_mut().unwrap().add(
+            1,
+            0,
+            if complex { ee_sim::ids::UnitHandle::from_u64(handle) } else { None },
+        );
     }
     world.units_mut().get_mut(keys[1]).unwrap().complex.mReloadTimer = 472;
     (world, keys)
@@ -318,7 +322,10 @@ fn restore_keeps_chain_tile_and_region_order_with_new_handles() {
     assert_eq!(target.units().get(b).unwrap().complex.mReloadTimer, 472);
     let map = target.map().unwrap();
     assert_eq!(map.tile(2, 1).unwrap().units(), &[second, first]);
-    assert_eq!(map.unit_regions_ref().unwrap().region(1, 0).unwrap().as_slice(), &[0, second]);
+    assert_eq!(
+        map.unit_regions_ref().unwrap().region(1, 0).unwrap().as_slice(),
+        &[None, ee_sim::ids::UnitHandle::from_u64(second)]
+    );
     assert_eq!(target.units().holders(b), Some(2));
     assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
 
@@ -344,8 +351,8 @@ fn building_regions_cover_the_class_square_across_terrain_holes() {
     let map = source.map_mut().unwrap();
     map.init_unit_regions(1, 4);
     let regions = map.unit_regions_mut().unwrap();
-    regions.add(0, 0, 0);
-    regions.add(0, 0, handle);
+    regions.add(0, 0, None);
+    regions.add(0, 0, ee_sim::ids::UnitHandle::from_u64(handle));
     let single = UnitArchive::capture(&source).unwrap().encode().unwrap();
     assert_eq!(&single[..4], b"EEU3");
     UnitArchive::decode(&single).unwrap().restore(&mut source).unwrap();
@@ -354,14 +361,14 @@ fn building_regions_cover_the_class_square_across_terrain_holes() {
     let map = source.map_mut().unwrap();
     map.init_unit_regions(2, 2);
     let regions = map.unit_regions_mut().unwrap();
-    regions.add(1, 0, 0);
-    regions.add(1, 0, handle);
+    regions.add(1, 0, None);
+    regions.add(1, 0, ee_sim::ids::UnitHandle::from_u64(handle));
     // At (2,1) the class square reaches region (1,1), even though
     // only the origin tile exists. The model is not the tile anchor.
     let unit = source.units_mut().get_mut(key).unwrap();
     unit.physical_model.location.m[1][3] = 2.25;
     assert!(UnitArchive::capture(&source).is_err());
-    source.map_mut().unwrap().unit_regions_mut().unwrap().add(1, 1, handle);
+    source.map_mut().unwrap().unit_regions_mut().unwrap().add(1, 1, ee_sim::ids::UnitHandle::from_u64(handle));
     let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
     assert_eq!(&bytes[..4], b"EEUH");
     let saved = UnitArchive::decode(&bytes).unwrap();
@@ -375,8 +382,8 @@ fn building_regions_cover_the_class_square_across_terrain_holes() {
     let unit = target.units().get(key).unwrap();
     assert_eq!(unit.physical_model.location.m[1][3], 2.25);
     let table = target.map().unwrap().unit_regions_ref().unwrap();
-    assert_eq!(table.region(1, 0).unwrap().as_slice(), &[0, unit.as_handle()]);
-    assert_eq!(table.region(1, 1).unwrap().as_slice(), &[unit.as_handle()]);
+    assert_eq!(table.region(1, 0).unwrap().as_slice(), &[None, ee_sim::ids::UnitHandle::from_u64(unit.as_handle())]);
+    assert_eq!(table.region(1, 1).unwrap().as_slice(), &[ee_sim::ids::UnitHandle::from_u64(unit.as_handle())]);
     assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
     let mut damaged = bytes;
     let end = damaged.len();
@@ -474,7 +481,10 @@ fn a_mixed_chain_restores_only_tiled_members_to_the_combat_region() {
     assert_eq!(target.units().holders(second), Some(2));
     let map = target.map().unwrap();
     assert_eq!(map.tile(2, 1).unwrap().units(), &[handle]);
-    assert_eq!(map.unit_regions_ref().unwrap().region(1, 0).unwrap().as_slice(), &[handle]);
+    assert_eq!(
+        map.unit_regions_ref().unwrap().region(1, 0).unwrap().as_slice(),
+        &[ee_sim::ids::UnitHandle::from_u64(handle)]
+    );
     assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
     let actor = source.units().handle_of(a).unwrap();
     source.map_mut().unwrap().tile_mut(2, 1).unwrap().add_unit_raw(actor);

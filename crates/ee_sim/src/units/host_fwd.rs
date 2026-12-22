@@ -5,7 +5,7 @@
 #![allow(clippy::unnecessary_cast)]
 #![deny(unreachable_patterns, non_snake_case)]
 
-use crate::ids::{GoalId, UnitClassHandle};
+use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::units::audio::{self, Playback};
 use crate::units::cu_body::CuHost;
 
@@ -438,7 +438,7 @@ pub(crate) fn pursuing_in(world: &crate::World, candidate: u64, target: u64, inc
     let goal = query.current_goal();
     if goal.is_kind(K::kGoalAttackUnit) {
         let attacked = match goal.record.map(|g| &g.state) {
-            Some(crate::world::GoalKind::AttackUnit(attack)) => attack.target,
+            Some(crate::world::GoalKind::AttackUnit(attack)) => UnitHandle::opt_u64(attack.target),
             _ => 0,
         };
         return super::rec::UnitKey::ComplexOf(attacked).resolve(query.world).map_or(0, |(_, u)| u.as_handle())

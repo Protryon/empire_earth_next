@@ -917,8 +917,8 @@ pub(crate) fn cur_seen(ctx: &CursorRead, sim_world: &ee_sim::World) -> bool {
     ctx.owner.is_some_and(|owner| {
         ee_sim::combat::cg_query::is_seen_by_for(
             owner,
-            ctx.target_handle(sim_world) as u64,
-            ctx.player_handle(sim_world),
+            ee_sim::ids::UnitHandle::from_u64(ctx.target_handle(sim_world) as u64),
+            ee_sim::ids::PlayerHandle::from_u64(ctx.player_handle(sim_world)),
             true,
             sim_world,
         )
@@ -944,9 +944,15 @@ pub(crate) fn cur_cargo_can_attack(ctx: &CursorRead, index: u32, cargo: u32, sim
 pub(crate) fn picked_seen_by_current(call: &FormCallHead, sim_world: &ee_sim::World) -> bool {
     let picked = r::unit_handle_opt(call.o.mPicked, sim_world) as u64;
     let player = es_direct::current_player(sim_world) as u64;
-    call.owner
-        .or(call.scope.owner)
-        .is_some_and(|owner| ee_sim::combat::cg_query::is_seen_by_for(owner, picked, player, true, sim_world))
+    call.owner.or(call.scope.owner).is_some_and(|owner| {
+        ee_sim::combat::cg_query::is_seen_by_for(
+            owner,
+            ee_sim::ids::UnitHandle::from_u64(picked),
+            ee_sim::ids::PlayerHandle::from_u64(player),
+            true,
+            sim_world,
+        )
+    })
 }
 
 pub(crate) fn mf_first_selected(call: &mut FormCallHead, sim_world: &ee_sim::World) -> bool {

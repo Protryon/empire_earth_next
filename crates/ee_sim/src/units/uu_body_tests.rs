@@ -1105,7 +1105,7 @@ fn standalone_target_search_builds_influence_when_needed_and_tracks_region_chang
     unit.rts.mTileY = 2;
     unit.unit.mUnitClass = Some(class);
     let (_, handle) = world.units_mut().insert(unit, false);
-    map.unit_regions_mut().unwrap().add(0, 0, handle);
+    map.unit_regions_mut().unwrap().add(0, 0, crate::ids::UnitHandle::from_u64(handle));
     world.install_map(map);
 
     let profile = TargetProfile { tile: [3, 2], player_id: 1, range: 2., attacks: true, ..Default::default() };
@@ -1313,7 +1313,13 @@ fn attack_decision_follows_the_complex_link_and_rejects_a_retired_goal() {
     let (piece, target) = world.units_mut().insert(Box::new(Unit::new(true)), true);
     let (root, complex) = world.units_mut().insert(Box::new(Unit::new(true)), true);
     let id = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8, false, 0);
-    world.goals_mut().set_kind_state(id, GoalKind::AttackUnit(EeCombatAttackGoal { target, ..Default::default() }));
+    world.goals_mut().set_kind_state(
+        id,
+        GoalKind::AttackUnit(EeCombatAttackGoal {
+            target: crate::ids::UnitHandle::from_u64(target),
+            ..Default::default()
+        }),
+    );
     world.units_mut().get_mut(attacker).unwrap().complex.mActiveGoal = Some(id);
     world.units_mut().get_mut(piece).unwrap().unit.mComplexUnit = Some(root);
     assert_eq!(world.attack_goal(unit), Some(id));

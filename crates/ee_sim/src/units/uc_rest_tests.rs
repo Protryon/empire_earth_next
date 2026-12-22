@@ -173,7 +173,10 @@ fn helicopter_orders_keep_the_issued_goal_and_release_the_world_before_reservati
         let heal = world.goals_mut().alloc(GOAL_HEAL_UNIT, false, 0);
         world.goals_mut().set_kind_state(
             heal,
-            GoalKind::Heal(crate::combat::goal_heal::EeCombatHealGoal { target: unit, ..Default::default() }),
+            GoalKind::Heal(crate::combat::goal_heal::EeCombatHealGoal {
+                target: crate::ids::UnitHandle::from_u64(unit),
+                ..Default::default()
+            }),
         );
         world.units_mut().get_mut(id).unwrap().complex.mGoalState = Some(heal);
         let Approach::Heal(patient) = Helicopter::Priest.prepare(world, unit).2 else {

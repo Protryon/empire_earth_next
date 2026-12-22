@@ -852,7 +852,7 @@ impl PlayerMutation for CirclePlacement<'_> {
             Self::Resume(circle, radius) => (circle, radius),
         };
         formations::formation_fields_mut_in(w, circle.handle).mMinRadius = radius;
-        let slots = formations::formation_place_in(w, circle.handle, &circle.members);
+        let slots = formations::formation_place_in(w, circle.handle, &formations::members_of(&circle.members));
         if !circle.retain {
             formations::formation_dereference_in(w, circle.handle);
         }
@@ -1655,7 +1655,7 @@ mod tests {
             unit.unit.mHitPoints = hp;
             unit.unit.mUnitClass = Some(class);
             let (_, handle) = world.units_mut().insert(unit, false);
-            map.unit_regions_mut().unwrap().add(0, 0, handle);
+            map.unit_regions_mut().unwrap().add(0, 0, crate::ids::UnitHandle::from_u64(handle));
             handle
         });
         world.install_map(map);

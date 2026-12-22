@@ -287,8 +287,8 @@ pub trait GroupRecords {
     fn player_id(&self, player: u64) -> u32;
     /// Compute accepted positions while the source units still belong to this selection.
     fn fill_members(&self, player: u64, ids: &[u32], slot: i64) -> crate::units::ffi::SelectedMembers;
-    type Layout<'a>: PathLayout;
-    fn path_layout<'a>(&self, formation: u64, units: &'a [u64]) -> Self::Layout<'a>;
+    type Layout: PathLayout;
+    fn path_layout(&self, formation: u64, units: &[u64]) -> Self::Layout;
     /// Resolve a player-local world ID, preserving the high player byte.
     fn member_by_id(&self, id: u32) -> u64;
     /// Look up the exact player's bucket, including when staged during loading.

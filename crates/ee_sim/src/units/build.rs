@@ -793,7 +793,11 @@ impl Construction for crate::World {
         super::uu_spots::attack_part_in(self, worker, complex)
     }
     fn in_work_reach(&self, worker: u64, part: u64) -> bool {
-        crate::combat::cg_query::cgq_in_work_reach(self, worker, part)
+        crate::combat::cg_query::cgq_in_work_reach(
+            self,
+            crate::ids::UnitHandle::from_u64(worker),
+            crate::ids::UnitHandle::from_u64(part),
+        )
     }
     #[cfg(not(test))]
     fn beside(&mut self, worker: u64, site: (Option<UnitClassHandle>, u64)) -> bool {

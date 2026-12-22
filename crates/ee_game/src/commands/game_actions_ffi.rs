@@ -307,8 +307,15 @@ impl OrderHost for CommandContext<'_> {
     }
     fn is_seen(&mut self, unit: UnitHandle, world: &World) -> bool {
         let player = records::current_player_in(&world.shared) as u64;
-        self.owner
-            .is_some_and(|owner| ee_sim::combat::cg_query::is_seen_by_for(owner, unit.raw_u64(), player, true, world))
+        self.owner.is_some_and(|owner| {
+            ee_sim::combat::cg_query::is_seen_by_for(
+                owner,
+                UnitHandle::from_u64(unit.raw_u64()),
+                PlayerHandle::from_u64(player),
+                true,
+                world,
+            )
+        })
     }
     fn footprint_visible(&mut self, unit: UnitHandle, world: &World) -> bool {
         let player = WorldView::from_world(world).and_then(|world| world.current_player_handle()).unwrap_or(0);

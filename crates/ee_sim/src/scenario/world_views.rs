@@ -828,7 +828,7 @@ impl super::objeval::Members for ObjectMembers<'_, '_, '_> {
     fn visible(&self, player: i32, id: i32) -> bool {
         let slot = self.edit.recipient(player).map(|p| p.key());
         let handle = super::unit_views::SavedUnit::resolve(self.edit.world, id as u32).handle;
-        crate::combat::leaves::seen_by_in(self.edit.world, handle, Some(PlayerHandle::opt_u64(slot)), false)
+        crate::combat::leaves::seen_by_in(self.edit.world, crate::ids::UnitHandle::from_u64(handle), Some(slot), false)
     }
 }
 
@@ -1732,8 +1732,11 @@ impl ScenarioRecords<'_> {
             }
             if visible.as_ref().is_some_and(|players| {
                 players.iter().any(|&p| {
-                    crate::combat::leaves::preview_visibility(self.world, saved.handle, PlayerHandle::opt_u64(p))
-                        != (fields.mVisibleByCheck == 1)
+                    crate::combat::leaves::preview_visibility(
+                        self.world,
+                        crate::ids::UnitHandle::from_u64(saved.handle),
+                        p,
+                    ) != (fields.mVisibleByCheck == 1)
                 })
             }) {
                 return false;

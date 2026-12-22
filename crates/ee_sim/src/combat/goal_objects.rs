@@ -1,6 +1,6 @@
 //! Simulation host and record access for attack and heal goals.
 use crate::combat::goals::CombatGoal;
-use crate::ids::{GoalId, PlayerHandle};
+use crate::ids::{GoalId, PlayerHandle, UnitHandle};
 use crate::units::goal_obj::{GoalFile, GoalMutation};
 use crate::units::rec;
 use crate::units::rust_goal::{GoalHost as UnitGoalHost, OpHost};
@@ -20,9 +20,11 @@ pub struct Attacker {
 }
 
 impl Attacker {
-    pub(super) fn read(w: &crate::World, unit: u64) -> Self {
+    pub(super) fn read(w: &crate::World, unit: Option<UnitHandle>) -> Self {
         use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
-        let Some((u, Some(class))) = rec::unit_and_class_in(w, unit) else { return Self::default() };
+        let Some((u, Some(class))) = rec::unit_and_class_in(w, UnitHandle::opt_u64(unit)) else {
+            return Self::default();
+        };
         let player = rec::player_handle_in(w, u.rts.mPlayer);
         Self {
             human: kind_of(w, player) == EeUnitsPlayerKindTag::Human,
@@ -75,7 +77,7 @@ impl AttackActivity {
         self == Self::Restore { live: false } || family != super::goal_attack::FAMILY_ANIMAL
     }
 
-    pub(crate) fn apply(self, world: &mut crate::World, actor: u64, target: u64) {
+    pub(crate) fn apply(self, world: &mut crate::World, actor: Option<UnitHandle>, target: Option<UnitHandle>) {
         let Some(attacker) = world.units().id_of_handle(actor) else { return };
         let family = world
             .units()
@@ -116,22 +118,22 @@ pub trait GoalHost {
 
     fn file(&mut self) -> impl GoalFile + '_;
     #[cfg(test)]
-    fn capture(&mut self, unit: u64, target: u64, sample: GoalCapture) {
-        panic!("unexpected combat capture {unit} {target} {sample:?}")
+    fn capture(&mut self, unit: Option<UnitHandle>, target: Option<UnitHandle>, sample: GoalCapture) {
+        panic!("unexpected combat capture {unit:?} {target:?} {sample:?}")
     }
-    fn step(&mut self, kind: CombatGoal, unit: u64, goal: Option<GoalId>, sim_world: &mut crate::World) {
+    fn step(&mut self, kind: CombatGoal, unit: Option<UnitHandle>, goal: Option<GoalId>, sim_world: &mut crate::World) {
         #[cfg(not(test))]
         {
             use crate::combat::cg_goal::game::{step_for_owner, GoalStepCall};
             step_for_owner(self.session(), GoalStepCall { kind, unit, goal }, sim_world);
         }
         #[cfg(test)]
-        panic!("unexpected step {kind:?} {unit} {goal:?}")
+        panic!("unexpected step {kind:?} {unit:?} {goal:?}")
     }
     fn evaluate(
         &mut self,
         kind: CombatGoal,
-        unit: u64,
+        unit: Option<UnitHandle>,
         event: u32,
         goal: Option<GoalId>,
         sim_world: &mut crate::World,
@@ -142,23 +144,23 @@ pub trait GoalHost {
             condition_for_owner(self.session(), GoalConditionCall { kind, unit, event, goal, class: None }, sim_world)
         }
         #[cfg(test)]
-        panic!("unexpected condition {kind:?} {unit} {event} {goal:?}")
+        panic!("unexpected condition {kind:?} {unit:?} {event} {goal:?}")
     }
     // These three text-only requests used to fall through the live host
     // unanswered. Keep the zeros in dumps and debug strings. Gameplay uses
     // the actual goal and unit records.
-    fn text_id(&mut self, _unit: u64, _world: &crate::World) -> u32 {
+    fn text_id(&mut self, _unit: Option<UnitHandle>, _world: &crate::World) -> u32 {
         0
     }
-    fn text_tile(&mut self, _unit: u64) -> (i32, i32) {
+    fn text_tile(&mut self, _unit: Option<UnitHandle>) -> (i32, i32) {
         (0, 0)
     }
-    fn text_health(&mut self, _unit: u64) -> i32 {
+    fn text_health(&mut self, _unit: Option<UnitHandle>) -> i32 {
         0
     }
 
     #[cfg(test)]
-    fn location(&mut self, unit: u64, sim_world: &crate::World) -> [u32; 3] {
+    fn location(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> [u32; 3] {
         rec::with_unit_in(
             self.session(),
             unit,
@@ -171,30 +173,36 @@ pub trait GoalHost {
         .unwrap_or_default()
     }
     #[cfg(test)]
-    fn firing_position(&mut self, attacker: u64, target: u64, point: &mut [f32; 3], _sim_world: &mut crate::World) {
-        panic!("unexpected firing position {attacker} {target} {point:?}")
+    fn firing_position(
+        &mut self,
+        attacker: Option<UnitHandle>,
+        target: Option<UnitHandle>,
+        point: &mut [f32; 3],
+        _sim_world: &mut crate::World,
+    ) {
+        panic!("unexpected firing position {attacker:?} {target:?} {point:?}")
     }
-    fn can_reach(&mut self, unit: u64, tile: [i32; 2], sim_world: &mut crate::World) -> bool {
+    fn can_reach(&mut self, unit: Option<UnitHandle>, tile: [i32; 2], sim_world: &mut crate::World) -> bool {
         #[cfg(not(test))]
         return crate::units::cu_world::can_reach_tile(
             &mut crate::units::cu_body::game::Game::for_owner(self.session()),
-            unit,
+            UnitHandle::opt_u64(unit),
             tile[0].into(),
             tile[1].into(),
             sim_world,
         );
         #[cfg(test)]
-        panic!("unexpected reach {unit} {tile:?}")
+        panic!("unexpected reach {unit:?} {tile:?}")
     }
-    fn release_heal_effect(&mut self, unit: u64, sim_world: &mut crate::World) {
+    fn release_heal_effect(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
         #[cfg(not(test))]
         crate::units::cu_small::release_heal_effect(
             &mut crate::units::cu_body::game::Game::for_owner(self.session()),
-            unit,
+            UnitHandle::opt_u64(unit),
             sim_world,
         );
         #[cfg(test)]
-        panic!("unexpected heal release {unit}")
+        panic!("unexpected heal release {unit:?}")
     }
     #[cfg(not(test))]
     fn unit_host(&self) -> OpHost<'_>;
@@ -202,24 +210,29 @@ pub trait GoalHost {
     fn unit_host(&self) -> OpHost<'_> {
         panic!("expected a live unit host")
     }
-    fn dereference(&mut self, unit: u64, sim_world: &mut crate::World) {
-        self.unit_host().dereference(unit, sim_world);
+    fn dereference(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
+        self.unit_host().dereference(UnitHandle::opt_u64(unit), sim_world);
     }
-    fn start_attack(&mut self, unit: u64, sim_world: &mut crate::World) {
-        self.unit_host().start_action(unit, ACTION_INITIAL_ATTACK_STATE, sim_world);
+    fn start_attack(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
+        self.unit_host().start_action(UnitHandle::opt_u64(unit), ACTION_INITIAL_ATTACK_STATE, sim_world);
     }
-    fn set_hit_points(&mut self, unit: u64, hp: i32, sim_world: &mut crate::World) {
+    fn set_hit_points(&mut self, unit: Option<UnitHandle>, hp: i32, sim_world: &mut crate::World) {
         #[cfg(not(test))]
-        crate::units::eu_body::game::set_hit_points_in(self.session(), unit, i64::from(hp), sim_world);
+        crate::units::eu_body::game::set_hit_points_in(
+            self.session(),
+            UnitHandle::opt_u64(unit),
+            i64::from(hp),
+            sim_world,
+        );
         #[cfg(test)]
         let _ = (self.unit_host(), unit, hp);
     }
     #[cfg(test)]
-    fn tell_group(&mut self, unit: u64, point: [u32; 3]) {
-        panic!("unexpected notification for unit {unit} at {point:?}");
+    fn tell_group(&mut self, unit: Option<UnitHandle>, point: [u32; 3]) {
+        panic!("unexpected notification for unit {unit:?} at {point:?}");
     }
     /// Collect the class and health facts printed on the same debug line.
-    fn description(&mut self, unit: u64, sim_world: &crate::World) -> (String, i32) {
+    fn description(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> (String, i32) {
         rec::with_unit_and_class_in(
             self.session(),
             unit,
@@ -337,7 +350,7 @@ pub(super) struct GoalObservation {
     #[cfg(not(test))]
     facts: Option<RecordedGoal>,
     #[cfg(test)]
-    handles: [u64; 2],
+    handles: [Option<UnitHandle>; 2],
 }
 
 impl GoalObservation {
@@ -361,7 +374,12 @@ impl GoalRecord<'_> {
         }
     }
 
-    pub(super) fn observe(self, unit: u64, target: u64, sample: GoalCapture) -> GoalObservation {
+    pub(super) fn observe(
+        self,
+        unit: Option<UnitHandle>,
+        target: Option<UnitHandle>,
+        sample: GoalCapture,
+    ) -> GoalObservation {
         #[cfg(not(test))]
         let facts = self.world.shared.recording.active().then(|| {
             let u = self.world.units().get_by_handle(unit);
@@ -381,18 +399,18 @@ impl GoalRecord<'_> {
         }
     }
 
-    pub(super) fn target(self, kind: CombatGoal, unit: u64) -> u64 {
+    pub(super) fn target(self, kind: CombatGoal, unit: Option<UnitHandle>) -> Option<UnitHandle> {
         match kind {
             CombatGoal::AttackUnit => self.attack().target,
             CombatGoal::Heal => self.heal().target,
-            CombatGoal::AttackGround => 0,
+            CombatGoal::AttackGround => None,
             CombatGoal::Missile | CombatGoal::Projectile | CombatGoal::Torpedo => {
                 super::cg_query::shot_target_in(self.world, unit)
             }
         }
     }
 
-    pub(super) fn has_projectile(self, unit: u64) -> bool {
+    pub(super) fn has_projectile(self, unit: Option<UnitHandle>) -> bool {
         let w = self.world;
         UnitView::from_world_handle(w, unit)
             .and_then(|u| u.class_in(w))
@@ -401,21 +419,21 @@ impl GoalRecord<'_> {
     }
 
     /// Resolve the goal, owners, diplomacy and damage table from the same snapshot.
-    pub(super) fn suits(self, unit: u64) -> bool {
+    pub(super) fn suits(self, unit: Option<UnitHandle>) -> bool {
         let target = self.attack().target;
-        if target == 0 {
+        if target.is_none() {
             return false;
         }
         let w = self.world;
         let attacker = UnitView::from_world_handle(w, unit);
         let victim = UnitView::from_world_handle(w, target);
-        let own = attacker.as_ref().and_then(|u| u.player_in(w)).map_or(0, |p| p.handle());
-        let other = victim.as_ref().and_then(|u| u.player_in(w)).map_or(0, |p| p.handle());
+        let own = attacker.as_ref().and_then(|u| u.player_in(w)).map(|p| p.key());
+        let other = victim.as_ref().and_then(|u| u.player_in(w)).map(|p| p.key());
         if own == other {
             return false;
         }
         // The saved player ID can differ from the staging slot.
-        let player = |handle: u64| w.player_id_of_addr(handle as usize).and_then(|id| w.player(id));
+        let player = |key: Option<PlayerHandle>| w.player_id_of_addr(key).and_then(|id| w.player(id));
         let other_id = player(other).map_or(0, |p| p.rts.mPlayerID);
         if player(own).and_then(|p| p.saved.mEnemies.get(other_id as usize)).copied().unwrap_or(0) == 0 {
             return false;
@@ -449,9 +467,9 @@ impl GoalRecord<'_> {
 pub(super) enum GoalPatch {
     Target { goal: Option<GoalId>, change: super::goal_attack::TargetChange },
     EndAttack(Option<GoalId>),
-    ReplacePatient { goal: Option<GoalId>, old: u64, new: u64 },
+    ReplacePatient { goal: Option<GoalId>, old: Option<UnitHandle>, new: Option<UnitHandle> },
     PublishAttack(super::goal_attack::TargetCommit),
-    Healee { goal: Option<GoalId>, target: u64 },
+    Healee { goal: Option<GoalId>, target: Option<UnitHandle> },
     Body { goal: Option<GoalId>, state: Option<GoalKind> },
 }
 
@@ -493,7 +511,7 @@ impl GoalMutation for GoalPatch {
                     return None;
                 }
             };
-            if let Some(release) = crate::units::step::FinalRelease::take(world, old) {
+            if let Some(release) = crate::units::step::FinalRelease::take(world, UnitHandle::opt_u64(old)) {
                 return Some((release, next));
             }
             self = next;
@@ -537,7 +555,7 @@ pub(super) fn ground_of_for(
 pub(super) fn reserve_ground<H: GoalHost>(
     h: &mut H,
     goal: Option<GoalId>,
-    unit: u64,
+    unit: Option<UnitHandle>,
     target: [u32; 3],
     sim_world: &mut crate::World,
 ) -> ([u32; 3], GoalObservation) {
@@ -561,7 +579,7 @@ pub(super) fn reserve_ground<H: GoalHost>(
 /// the point and sample the capture in the same post-query generation.
 struct GroundReservation {
     goal: Option<GoalId>,
-    unit: u64,
+    unit: Option<UnitHandle>,
     point: Option<[u32; 3]>,
 }
 
@@ -570,7 +588,7 @@ impl GoalMutation for GroundReservation {
     fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
         let Self { goal, unit, point } = self;
         let out = point.unwrap_or_else(|| {
-            rec::unit_in(world, unit)
+            rec::unit_in(world, UnitHandle::opt_u64(unit))
                 .map(|u| {
                     let at = &u.physical_model.location;
                     [at.x(), at.y(), at.z()].map(f32::to_bits)
@@ -583,7 +601,7 @@ impl GoalMutation for GroundReservation {
             crate::world::UnitView::from_world_handle(world, unit).is_some_and(|u| u.active_group_handle() != 0);
         let capture = GoalRecord::in_world(world, goal).observe(
             unit,
-            0,
+            None,
             GoalCapture::Destination {
                 kind: super::goal_dispatch::GOAL_ATTACK_GROUND,
                 grouped,

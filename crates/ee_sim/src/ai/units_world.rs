@@ -112,7 +112,7 @@ pub(in crate::ai) fn enemy_near_all(world: &mut crate::World, g: &CommandSeat<'_
     let units = units_table.collect(left, top, right, bottom);
     units
         .into_iter()
-        .filter_map(|handle| UnitView::from_world_handle(world, handle as u64))
+        .filter_map(|handle| UnitView::from_world_handle(world, handle))
         .filter(|v| {
             let theirs = v.player_in(world).is_none_or(|q| q.handle() != g.me_handle.0.raw_u64());
             let attack = v.stats().map_or(0.0, |s| s.upgrade().fields.mAttack);
