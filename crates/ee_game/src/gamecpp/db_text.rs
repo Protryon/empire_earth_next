@@ -237,6 +237,11 @@ pub(crate) fn eras() -> ee_data::era::Eras {
     })
 }
 
+/// The rows whose numbers saved games and scenarios hold.
+pub(crate) fn saved_rows() -> ee_data::saved_rows::Rows {
+    with_content(br"db\", |content| ee_data::saved_rows::Rows::of(content).unwrap_or_default())
+}
+
 /// Both tables have now been compiled on this thread. Use the same Content
 /// indexes that resolved their cross-references, without a world borrow.
 pub(super) fn capture_ai_names(session: &ee_sim::ai::Session) {

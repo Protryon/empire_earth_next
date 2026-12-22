@@ -484,6 +484,8 @@ pub struct EeGameSaveHeaderFields {
     /// (3)
     pub mNumPlayers: u32,
     pub mChecksum: u32,
+    /// The ids of the units, technologies and epochs (empty before version 294).
+    pub mRows: std::sync::Arc<ee_data::saved_rows::Rows>,
     /// the chunks' tags in save order (was a C++ `std::vector<long>`)
     pub mChunkTypes: Vec<i32>,
 }
@@ -679,10 +681,29 @@ fn load_body(header: &Header, file: Pf, sim_world: &ee_sim::World) -> i64 {
                 if r == PF_OK {
                     r = header.edit(|f| file.read_ulong(&mut f.mChecksum));
                 }
+                if r == PF_OK {
+                    r = header.edit(|f| load_rows(f, file));
+                }
             }
         }
     }
     r
+}
+
+fn load_rows(f: &mut EeGameSaveHeaderFields, file: Pf) -> i64 {
+    f.mRows = Default::default();
+    if !ee_sim::save_versions::EESaveHasRows(f.mMajorVersion, f.mMinorVersion) {
+        return PF_OK;
+    }
+    let mut text = UString::new();
+    let r = load_header_text(&mut text, file);
+    if r != PF_OK {
+        return r;
+    }
+    let rows = std::str::from_utf8(text.bytes()).ok().and_then(ee_data::saved_rows::Rows::from_text);
+    let Some(rows) = rows else { return PF_FAILED };
+    f.mRows = std::sync::Arc::new(rows);
+    PF_OK
 }
 
 /// `EEPSaveGameHeader::LoadFromFile`: a save file opened, copied into memory and its header read from there.
@@ -760,6 +781,13 @@ pub(super) fn save_header(header: &Header, file: FileHandle) -> i32 {
     r = media_io(header, file, true);
     if r == PF_OK {
         r = header.read(|f| file.write_ulong(f.mChecksum));
+    }
+    if r == PF_OK {
+        r = header.read(|f| {
+            let mut text = UString::new();
+            text.assign_bytes(f.mRows.to_text().as_bytes());
+            save_header_text(&text, file)
+        });
     }
     r as i32
 }

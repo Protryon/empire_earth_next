@@ -8,6 +8,7 @@ use super::tree::{class_cost_factor, class_costs};
 use crate::ids::{TechNodeId, TechTreeId};
 use crate::world::unit_class_fields::ButtonHandle;
 use ee_data::era::{Era, Eras};
+use ee_data::saved_rows::Rows;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -23,6 +24,7 @@ pub(super) struct EpochCatalog {
     node_epochs: BTreeMap<i32, i32>,
     titles: Arc<Vec<i32>>,
     eras: Eras,
+    rows: Arc<Rows>,
 }
 
 impl Default for EpochCatalog {
@@ -32,6 +34,7 @@ impl Default for EpochCatalog {
             node_epochs: BTreeMap::new(),
             titles: Arc::default(),
             eras: Eras::default(),
+            rows: Arc::default(),
         }
     }
 }
@@ -124,6 +127,15 @@ impl store::TechStore {
     /// The eras of the loaded epochs, by their ids.
     pub fn set_eras(&mut self, eras: Eras) {
         self.epochs.eras = eras;
+    }
+
+    /// The rows of the loaded tables, for the files that hold their numbers.
+    pub fn rows(&self) -> &Arc<Rows> {
+        &self.epochs.rows
+    }
+
+    pub fn set_rows(&mut self, rows: Rows) {
+        self.epochs.rows = Arc::new(rows);
     }
 
     /// `EEIsEpochID` in this database: an epoch's id is its position.

@@ -22,6 +22,7 @@ pub mod pixel;
 /// The records C++ classes derive from or embed (include/rust/data/records.h, declaring no function).
 pub mod records;
 pub mod rules;
+pub mod saved_rows;
 pub mod spec;
 pub mod tables;
 mod tables_codec;
