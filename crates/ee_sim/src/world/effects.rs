@@ -82,7 +82,7 @@ impl EffectHandle {
 }
 
 /// Where an entry point puts the effect: one variant per `EEEffectManager::Create*` method, with its arguments.
-/// Units are their addresses (`EEUnit*`), as the C++ passes them.
+/// Units are their handles.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum EffectPlace<'a> {
     /// `CreateUnitEffect`: on a unit (the light glow keeps its unit; the particle emitter's tag point; the command
@@ -108,7 +108,7 @@ pub enum EffectPlace<'a> {
     Weather { tiles: &'a [[i32; 2]] },
 }
 
-/// One entry point's call: the graphic effect (`EEGraphicEffect*`, its address) and where it goes.
+/// One entry point's call: the graphic effect (its handle) and where it goes.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EffectRequest<'a> {
     pub graphic_effect: u64,

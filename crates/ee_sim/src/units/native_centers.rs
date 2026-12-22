@@ -38,7 +38,7 @@ impl NativeComputer {
         let mut holders = BTreeMap::new();
         let mut centers = Vec::with_capacity(self.centers.len());
         for source in &self.centers {
-            let mut center = Box::new(CpCenter { main: source.main, active: source.active, ..Default::default() });
+            let mut center = CpCenter { main: source.main, active: source.active, ..Default::default() };
             let mut seen = BTreeSet::new();
             for &id in &source.units {
                 let key = resolve(world, SavedUnitId::new(id))?;
@@ -69,7 +69,7 @@ impl NativeComputer {
                 world.units_mut().add_holder(key);
             }
         }
-        world.player_mut(player).unwrap().computer_mut().unwrap().fields.lists_mut().centers = centers;
+        world.player_mut(player).unwrap().computer_mut().unwrap().fields.lists_mut().centers.extend(centers);
         Ok(())
     }
 }
@@ -133,8 +133,8 @@ mod tests {
         ai.stage_centers(&mut world, seat).unwrap();
         assert!(ai.stage_centers(&mut world, seat).is_err());
         let centers = &world.player(seat).unwrap().computer().unwrap().fields.lists().centers;
-        assert_eq!(*centers[0], CpCenter { units: vec![building, 9], main: building, active: true });
-        assert_eq!(*centers[1], ai.centers[1]);
+        assert_eq!(centers[0], CpCenter { units: vec![building, 9], main: building, active: true });
+        assert_eq!(centers[1], ai.centers[1]);
         assert_eq!(world.units().holders(resource), Some(3));
         assert_eq!(world.units().holders(main), Some(3));
     }

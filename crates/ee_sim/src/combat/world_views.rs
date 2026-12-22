@@ -1,5 +1,6 @@
 //! Short-lived record borrows for combat, with owned effect requests sent after reads finish.
 use super::world::Obstruction;
+use crate::ids::UnitClassHandle;
 use crate::world::effects::{EffectPlace, EffectRequest};
 use crate::world::view::UnitView;
 use ee_base::math::types::Ge3DPoint;
@@ -112,19 +113,25 @@ pub(super) fn impact_sparks(world: &mut crate::World, obstacle: Obstruction) {
     world.emit_effect(EffectRequest { graphic_effect, place: EffectPlace::Placed { at } });
 }
 
-pub(super) fn special_effect(world: &mut crate::World, class: u64, from: u64, to: u64) {
+pub(super) fn special_effect(world: &mut crate::World, class: Option<UnitClassHandle>, from: u64, to: u64) {
     let Some(class) = world.unit_classes().by_handle(class) else { return };
     let graphic_effect = class.links.mSpecialAttackEffect.raw() as u64;
     world.emit_effect(EffectRequest { graphic_effect, place: EffectPlace::BetweenUnits { from, to } });
 }
 
-pub(super) fn flash(world: &mut crate::World, class: u64, unit: u64) {
+pub(super) fn flash(world: &mut crate::World, class: Option<UnitClassHandle>, unit: u64) {
     let Some(class) = world.unit_classes().by_handle(class) else { return };
     let effect = class.links.mMuzzleFlashEffect.raw() as u64;
     at_unit(world, unit, effect);
 }
 
-pub(super) fn shot_effect(world: &mut crate::World, class: u64, unit: u64, target: u64, [x, y, z]: [f32; 3]) {
+pub(super) fn shot_effect(
+    world: &mut crate::World,
+    class: Option<UnitClassHandle>,
+    unit: u64,
+    target: u64,
+    [x, y, z]: [f32; 3],
+) {
     let class = world.unit_classes().by_handle(class);
     let place = if target == 0 {
         EffectPlace::UnitToPoint { unit, at: Ge3DPoint { x, y, z }, goal_index: 0 }
@@ -153,7 +160,7 @@ mod tests {
         let class_id = crate::ids::ClassId::new(0);
         w.unit_classes_mut().assign_slots(1);
         let class = w.unit_classes_mut().alloc_pending();
-        w.unit_classes_mut().set_slot(class_id, class);
+        w.unit_classes_mut().set_slot(class_id, Some(class));
         let links = &mut w.unit_classes_mut().by_handle_mut(class).unwrap().links;
         links.mImpactSparksEffect = GraphicEffectHandle::from_raw(31);
         links.mMuzzleFlashEffect = GraphicEffectHandle::from_raw(32);
@@ -167,10 +174,10 @@ mod tests {
         impact_sparks(&mut w, Obstruction::Unit(unit));
         w.unit_classes_mut().by_handle_mut(class).unwrap().links.mImpactSparksEffect = GraphicEffectHandle::from_raw(0);
         impact_sparks(&mut w, Obstruction::Unit(unit));
-        flash(&mut w, class, unit);
-        shot_effect(&mut w, class, unit, target, [0.; 3]);
-        special_effect(&mut w, class, unit, target);
-        shot_effect(&mut w, class, unit, 0, [3., 4., 5.]);
+        flash(&mut w, Some(class), unit);
+        shot_effect(&mut w, Some(class), unit, target, [0.; 3]);
+        special_effect(&mut w, Some(class), unit, target);
+        shot_effect(&mut w, Some(class), unit, 0, [3., 4., 5.]);
         let at_unit = EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 };
         let between = EffectPlace::BetweenUnits { from: unit, to: target };
         let at_point = EffectPlace::UnitToPoint { unit, at: Ge3DPoint::new(3., 4., 5.), goal_index: 0 };
@@ -199,11 +206,11 @@ mod tests {
         let mut w = crate::World::new();
         impact_sparks(&mut w, Obstruction::Terrain([0, 0]));
         impact_sparks(&mut w, Obstruction::Unit(1));
-        flash(&mut w, 0, 1);
-        special_effect(&mut w, 0, 1, 2);
-        shot_effect(&mut w, 0, 1, 2, [0.; 3]);
+        flash(&mut w, None, 1);
+        special_effect(&mut w, None, 1, 2);
+        shot_effect(&mut w, None, 1, 2, [0.; 3]);
         assert!(w.take_outputs().is_none());
-        shot_effect(&mut w, 0, 1, 0, [1., 2., 3.]);
+        shot_effect(&mut w, None, 1, 0, [1., 2., 3.]);
         let place = EffectPlace::UnitToPoint { unit: 1, at: Ge3DPoint::new(1., 2., 3.), goal_index: 0 };
         assert_eq!(w.take_outputs().unwrap(), [effect(0, place)]);
     }

@@ -528,16 +528,18 @@ fn restore_players_without_a_published_header_preserves_bucket_neighbors_and_lon
 #[test]
 fn ghost_creation_requires_a_live_class_and_player() {
     let record = EeUnitsWorldGhost { id: 42, ..Default::default() };
-    assert!(GhostInit::new(record, 0, 7).is_none());
-    assert!(GhostInit::new(record, 12, 0).is_none());
-    let init = GhostInit::new(record, 12, 7).unwrap();
-    assert_eq!((init.record, init.class, init.player), (record, 12, 7));
+    assert!(GhostInit::new(record, None, 7).is_none());
+    assert!(GhostInit::new(record, Some(UnitClassHandle::fixture(12)), 0).is_none());
+    let init = GhostInit::new(record, Some(UnitClassHandle::fixture(12)), 7).unwrap();
+    assert_eq!((init.record, init.class, init.player), (record, Some(UnitClassHandle::fixture(12)), 7));
     let mut world = crate::World::new();
     let GhostRequest::Ready(simple) = init.begin(&mut world) else { panic!("simple ctor reentered") };
     assert_eq!(simple.complex, 0);
     assert_ne!(simple.unit, 0);
     assert!(matches!(request_ghost(&mut world,42),GhostRequest::Ready(ghost) if ghost==simple));
-    let complex = GhostInit::new(EeUnitsWorldGhost { is_complex: true, ..record }, 12, 7).unwrap();
+    let complex =
+        GhostInit::new(EeUnitsWorldGhost { is_complex: true, ..record }, Some(UnitClassHandle::fixture(12)), 7)
+            .unwrap();
     assert!(matches!(complex.begin(&mut world), GhostRequest::Create(_)));
     assert_eq!(world.world_save_ghosts.made, [simple.unit as usize]);
 }
@@ -590,14 +592,14 @@ fn goal_target_prefers_live_units_and_only_falls_back_for_a_missing_kind() {
         );
     }
     use crate::units::{gather, goal_obj::GoalMutation};
-    let goal = world.goals_mut().alloc(gather::GOAL_GATHER, false, 0).to_raw();
+    let goal = world.goals_mut().alloc(gather::GOAL_GATHER, false, 0);
     for target in [SavedTarget::Resource(42), SavedTarget::Storage(42)] {
         assert!(
-            matches!(RestoreTarget{goal,target}.prepare_in(&mut world),TargetRestore::Installed(handle) if handle==ghost)
+            matches!(RestoreTarget{goal: Some(goal),target}.prepare_in(&mut world),TargetRestore::Installed(handle) if handle==ghost)
         );
     }
     assert_eq!(gather::gather_units_in(&world, goal), (ghost, ghost));
-    let clear = RestoreTarget { goal, target: SavedTarget::Storage(41) };
+    let clear = RestoreTarget { goal: Some(goal), target: SavedTarget::Storage(41) };
     assert!(matches!(clear.prepare_in(&mut world), TargetRestore::Installed(0)));
     assert_eq!(gather::gather_units_in(&world, goal), (ghost, 0));
 }

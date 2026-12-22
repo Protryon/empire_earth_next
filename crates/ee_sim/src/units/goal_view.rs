@@ -13,7 +13,8 @@ const SOUND_WONDER_CLOCK: i64 = 0x3be;
 pub(super) fn play_unit_sound(world: &mut crate::World, unit: u64, id: i64) {
     let sound = world.shared.sounds.handle(id as u32) as u64;
     if sound != 0 {
-        let params = super::uck_dispatch::SoundClass(None, sound).resolve(world, unit);
+        let params =
+            super::uck_dispatch::SoundClass(super::unit_queries::DispatchClass::Own, sound).resolve(world, unit);
         Cue::new(world, sound).queue_once(world, params);
     }
 }
@@ -152,7 +153,7 @@ fn load_media(owner: &dyn GameWorld, unit: u64, child: bool, sim_world: &mut cra
     super::unit_calls::game::load_media(owner, unit, false, sim_world);
     // Model callbacks may have replaced the class. The preload only posts
     // a message, so a child can prepare its sight from this same record.
-    let source = super::unit_queries::UnitQueries { unit, class: 0 };
+    let source = super::unit_queries::UnitQueries { unit, class: None };
     let (unload, sight) = source.inspect_target_for(
         owner,
         |t| {

@@ -14,7 +14,7 @@ use std::sync::Mutex;
 use crate::fs::archive_obj::*;
 use crate::fs::error::{status_code, Error};
 use crate::fs::spec::*;
-use crate::ustring::UString;
+use crate::ustring::ByteText;
 
 const DIRS: [&str; 5] = ["src\\", "src\\Sub\\", "src\\Sub\\deep\\", "src\\Other\\", "alt\\"];
 const PATTERNS: [&str; 7] = ["*.*", "*", "*.txt", "*.dat", "a*", "?.*", "none"];
@@ -44,10 +44,10 @@ fn digest(data: &[u8]) -> u32 {
 }
 
 #[repr(transparent)]
-struct Str(crate::ustring::UString);
+struct Str(ByteText);
 impl Str {
     fn new(text: &[u8]) -> Str {
-        Str(crate::ustring::UString::from_bytes(text))
+        Str(ByteText::from_bytes(text))
     }
 }
 
@@ -242,7 +242,7 @@ fn line_of(r: &mut Replay, w: &[&str]) -> String {
             let root = r.dir(DIRS[n(2) as usize]);
             let count = n(3) as usize;
             let names: Vec<Str> = (0..count).map(|j| Str::new(&unhex(w[4 + j]))).collect();
-            let raw: Vec<UString> = names.iter().map(|s| s.0.clone()).collect();
+            let raw: Vec<ByteText> = names.iter().map(|s| s.0.clone()).collect();
             let result = r.archives[k].create_list(&root.0, &raw, 0x1000);
             format!("{} = {}", w[..4 + count].join(" "), status_code(&result))
         }

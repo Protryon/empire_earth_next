@@ -76,7 +76,7 @@ fn update_jit_releases_the_research_and_the_queue_from_the_back() {
         .answer(Trace::ResearchNode, 0, 41)
         .answer(Trace::NodeUnitClass, 41, 5)
         .answer(Trace::Read(Query::LookupClass(0)), 0, 50)
-        .answer(Trace::Read(Query::SelectedClass(0, ClassField::AiKind)), 50, 0x1b)
+        .answer(Trace::Read(Query::SelectedClass(None, ClassField::AiKind)), 50, 0x1b)
         .sequence(Trace::Read(Query::HeroesInProduction), 0, &[2, 2, 1, 1]);
     update_jit(&mut h, 1, sim_world);
     // the current research is a technology (class index 0): allowed again, the JIT list told
@@ -127,7 +127,7 @@ fn queue_research_pays_and_counts_a_hero_within_the_limit() {
             .answer(Trace::NodeAllowed, 40, 1)
             .answer(Trace::NodeUnitClass, 40, 5)
             .answer(Trace::Read(Query::LookupClass(0)), 0, 50)
-            .answer(Trace::Read(Query::SelectedClass(0, ClassField::AiKind)), 50, 0x1b)
+            .answer(Trace::Read(Query::SelectedClass(None, ClassField::AiKind)), 50, 0x1b)
             .answer(Trace::Read(Query::HeroLimit), 0, 2)
     };
     let mut scenario = base().answer(Trace::ScenarioGame, 0, 1);
@@ -424,7 +424,7 @@ fn repair_saves_the_interrupted_target_before_refreshing_live_goal_links() {
         record.complex.mGoalState = Some(linked);
         record.push_owned_goal_queue(Box::new(EeUnitsGoalQueue {
             unit,
-            goals: vec![current.to_raw()],
+            goals: vec![Some(current)],
             ..Default::default()
         }));
         let order = BuildOrder::Direct { unit, target };
@@ -512,7 +512,7 @@ fn unload_uses_the_last_matching_passenger_and_rechecks_live_links() {
     assert_eq!(CargoIndex::Last(passenger).resolve(&world, carrier), Some(2));
     let found = UnloadSlot::LastMatch(passenger).resolve(&world, carrier).unwrap();
     assert_eq!(found.index, 2);
-    assert_eq!(found.check, Some(RoomCheck { class: transport, complex: passenger }));
+    assert_eq!(found.check, Some(RoomCheck { class: Some(transport), complex: passenger }));
     world.units_mut().remove(id).unwrap();
     assert!(UnloadSlot::LastMatch(passenger).resolve(&world, carrier).is_none());
     let slot = UnloadSlot::At(0).resolve(&world, carrier).unwrap();

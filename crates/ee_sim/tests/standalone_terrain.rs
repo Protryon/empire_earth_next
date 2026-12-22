@@ -91,6 +91,8 @@ fn terrain_mesh_visibility_and_column_major_ai_data_survive_fresh_handles() {
     let source = generated();
     let bytes = source.inspect(TerrainArchive::save).unwrap();
     let mut world = World::new();
+    // Otherwise both worlds number their tiles alike.
+    world.skip_handles(9);
     let terrain = TerrainArchive::decode(&bytes).unwrap().install(&mut world).unwrap();
     let map = world.map().unwrap();
     assert_eq!((map.fields.mMapCharacteristics, map.fields.mChecksumCursor), (33, 8));
@@ -510,7 +512,7 @@ fn sparse_images_preserve_order_aliases_and_one_hold_per_distinct_image() {
 #[test]
 fn terrain_images_rebind_observed_graphics_by_slot_and_media_id() {
     use ee_sim::{
-        geom::graphic_store::{GraphicAllocation, GraphicTable},
+        geom::graphic_store::GraphicAllocation,
         units::{
             obj_fields::{DoppelgangerObj, EeUnitsDopFields},
             player_objects::{HumanPlayerHandle, UnitPtrHandle},
@@ -522,7 +524,7 @@ fn terrain_images_rebind_observed_graphics_by_slot_and_media_id() {
         let mut row =
             GraphicAllocation { record: Default::default(), names: Box::default(), parts: Default::default() };
         row.record.fields.mMediaIndex = media;
-        let mut table = GraphicTable::default();
+        let mut table = world.shared.graphics.next_table(None);
         let handle = table.push(row, world.collision());
         drop(world.shared.graphics.replace(table, |_| {}));
         let mut data = (**world.data()).clone();

@@ -1,0 +1,20 @@
+[package]
+name = "ee_mods"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+# Mods in OpenEE64's format (docs/MODS.md): a mod folder's scripts run over the db tables, and the changed tables come
+# back as the text ee_data compiles.
+[lib]
+path = "src/lib.rs"
+
+# Runs a Mods folder over a data tree: what each mod did, and the merged tables
+[[bin]]
+name = "ee_mods"
+path = "src/bin/ee_mods.rs"
+
+[dependencies]
+ee_base = { path = "../ee_base" }
+ee_data = { path = "../ee_data" }
+ee_lua = { path = "../ee_lua" }

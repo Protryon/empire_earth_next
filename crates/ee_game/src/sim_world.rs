@@ -865,7 +865,11 @@ impl WorldCell {
                 Output::SoundMedia { handle, load } => {
                     // A device failure affects playback only. The loader accounts
                     // for the failed reference until the matching release.
-                    let _ = crate::preload_media::sound_media(&self.shared().sounds, handle, load);
+                    let _ = crate::preload_media::sound_media(
+                        &self.shared().sounds,
+                        ee_sim::world::unit_class_fields::SoundObjectHandle::from_raw(handle),
+                        load,
+                    );
                 }
                 #[cfg(test)]
                 Output::ScenarioFade { .. }
@@ -918,7 +922,12 @@ impl WorldCell {
                     crate::gamecpp::startup::load_sound(&path, true);
                 }
                 Output::ScenarioSound(sound) => {
-                    crate::preload_media::play_sound(sound.get(), 1.0, 0.0, 1.0);
+                    crate::preload_media::play_sound(
+                        ee_sim::world::unit_class_fields::SoundObjectHandle::from_raw(sound.get()),
+                        1.0,
+                        0.0,
+                        1.0,
+                    );
                 }
                 Output::ShowEpochName => crate::tech_tree::host::show_epoch_name(),
                 Output::TechMedia(ee_sim::tech::node_media::Media::Button { asset, load }) => {
@@ -1513,6 +1522,8 @@ mod tests {
 
         let owner_a = WorldCell::isolated();
         let owner_b = WorldCell::isolated();
+        // Otherwise both worlds issue the same handles, and a foreign one names a record of its own.
+        owner_b.update(Location::caller(), |world| world.skip_handles(9));
         assert!(!Arc::ptr_eq(&owner_a.shared(), &owner_b.shared()));
 
         // Map installation and deletion stay strictly isolated per WorldCell owner.
@@ -1561,34 +1572,34 @@ mod tests {
         });
         assert_ne!(handle_a, handle_b);
 
-        assert_eq!(owner_a.inspect(caller, |world| uc_at_in(world, 3)), handle_a as usize);
-        assert_eq!(owner_b.inspect(caller, |world| uc_at_in(world, 3)), handle_b as usize);
+        assert_eq!(owner_a.inspect(caller, |world| uc_at_in(world, 3)), handle_a.raw());
+        assert_eq!(owner_b.inspect(caller, |world| uc_at_in(world, 3)), handle_b.raw());
         assert_eq!(owner_a.inspect(caller, |world| with_class_at_in(world, 3, |c| c.unit_type())), Some(101));
         assert_eq!(owner_b.inspect(caller, |world| with_class_at_in(world, 3, |c| c.unit_type())), Some(202));
         assert_eq!(
-            owner_a.inspect(caller, |world| try_with_class_in(world, handle_a as usize, |c| c.fields.mNameStringID)),
+            owner_a.inspect(caller, |world| try_with_class_in(world, handle_a.raw(), |c| c.fields.mNameStringID)),
             Some(7001)
         );
         assert_eq!(
-            owner_a.inspect(caller, |world| try_with_class_in(world, handle_b as usize, |c| c.fields.mNameStringID)),
+            owner_a.inspect(caller, |world| try_with_class_in(world, handle_b.raw(), |c| c.fields.mNameStringID)),
             None
         );
         assert_eq!(
-            owner_b.inspect(caller, |world| try_with_class_in(world, handle_b as usize, |c| c.fields.mNameStringID)),
+            owner_b.inspect(caller, |world| try_with_class_in(world, handle_b.raw(), |c| c.fields.mNameStringID)),
             Some(8002)
         );
         assert_eq!(
-            owner_b.inspect(caller, |world| try_with_class_in(world, handle_a as usize, |c| c.fields.mNameStringID)),
+            owner_b.inspect(caller, |world| try_with_class_in(world, handle_a.raw(), |c| c.fields.mNameStringID)),
             None
         );
 
         owner_a.inspect(caller, |world| {
             assert_eq!(ClassRef::at(3).unwrap().resolve(world).unwrap().fields.mUnitType, 101);
-            assert!(ClassRef::Handle(handle_b).resolve(world).is_none());
+            assert!(ClassRef::Handle(Some(handle_b)).resolve(world).is_none());
         });
         owner_b.inspect(caller, |world| {
             assert_eq!(ClassRef::at(3).unwrap().resolve(world).unwrap().fields.mUnitType, 202);
-            assert!(ClassRef::Handle(handle_a).resolve(world).is_none());
+            assert!(ClassRef::Handle(Some(handle_a)).resolve(world).is_none());
         });
     }
 }

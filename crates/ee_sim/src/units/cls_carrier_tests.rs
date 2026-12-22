@@ -2,6 +2,7 @@
 //! reach fields), each checked against the C++ body's statements worked by hand.
 
 use super::*;
+use crate::ids::UnitClassHandle;
 use crate::units::cls_move::k::MV_GOAL_LOCATION;
 use crate::units::cls_move::path_toward;
 use crate::units::cls_move::tests::{Mock, MockGoal};
@@ -16,10 +17,11 @@ impl CarrierHost for Mock {
     fn tag(&mut self, carrier: u64, _plane: u64, index: i32) -> Option<Ge3DPoint> {
         self.tags.get(&(carrier, index)).copied()
     }
-    fn flight_command(&mut self, cls: u64, unit: u64, sim_world: &crate::World) -> FlightCommand {
+    fn flight_command(&mut self, cls: Option<UnitClassHandle>, unit: u64, sim_world: &crate::World) -> FlightCommand {
         let unit_type = self.unit(unit, sim_world).class_fields.map_or(0, |c| u64::from(c.mUnitType));
         FlightCommand {
-            cruise: self.classes[(cls - crate::units::cls_move::tests::CLASS) as usize].mCruiseAltitude,
+            cruise: self.classes[(UnitClassHandle::opt_u64(cls) - crate::units::cls_move::tests::CLASS) as usize]
+                .mCruiseAltitude,
             command: self.command,
             unit_type,
         }
@@ -31,10 +33,16 @@ impl CarrierHost for Mock {
     fn set_scale(&mut self, _unit: u64, s: f32, _sim_world: &mut crate::World) {
         self.say(format!("scale {s}"));
     }
-    fn route_dock_waypoint(&mut self, _class: u64, unit: u64, sim_world: &mut crate::World) {
+    fn route_dock_waypoint(&mut self, _class: Option<UnitClassHandle>, unit: u64, sim_world: &mut crate::World) {
         route_dock_waypoint(self, unit, sim_world);
     }
-    fn fly_to_goal(&mut self, _class: u64, p: Ge3DPoint, _unit: u64, _sim_world: &mut crate::World) {
+    fn fly_to_goal(
+        &mut self,
+        _class: Option<UnitClassHandle>,
+        p: Ge3DPoint,
+        _unit: u64,
+        _sim_world: &mut crate::World,
+    ) {
         self.say(format!("fly {} {} {}", p.x, p.y, p.z));
     }
     fn land(&mut self, unit: u64, landing: Landing, sim_world: &mut crate::World) {
@@ -48,7 +56,7 @@ impl CarrierHost for Mock {
         let g = self.u(unit).goal;
         self.g(g).location
     }
-    fn hold(&mut self, cls: u64, unit: u64, sim_world: &mut crate::World) {
+    fn hold(&mut self, cls: Option<UnitClassHandle>, unit: u64, sim_world: &mut crate::World) {
         let t = self.location(unit, sim_world);
         if self.home_base(unit) == 0 {
             if let Some(&a) = self.home.get(&0) {
@@ -81,7 +89,13 @@ impl CarrierHost for Mock {
 }
 
 impl Mock {
-    fn finish_holding(&mut self, _class: u64, unit: u64, side: CircleSide, sim_world: &crate::World) {
+    fn finish_holding(
+        &mut self,
+        _class: Option<UnitClassHandle>,
+        unit: u64,
+        side: CircleSide,
+        sim_world: &crate::World,
+    ) {
         let waypoint = self.u(unit).waypoints.first().copied();
         self.edit_cx(
             unit,
@@ -99,7 +113,7 @@ impl Mock {
     }
 }
 
-fn carrier_world() -> (Mock, u64, u64, u64) {
+fn carrier_world() -> (Mock, Option<UnitClassHandle>, u64, u64) {
     let mut m = Mock::map(40, 40);
     let c = m.class(|c| c.mCruiseAltitude = 4.0);
     let plane = m.add(10.5, 10.5, c);
@@ -156,10 +170,10 @@ fn return_to_airport_rolls_then_climbs() {
     set_position(t, at(10.5, 10.5, 0.));
     plane.complex.mOrientation.yaw = 1.;
     let (key, plane) = world.units_mut().insert(plane, true);
-    assert_eq!(UnitStep::new(&mut world, plane, false).return_to_airport(class), None);
+    assert_eq!(UnitStep::new(&mut world, plane, false).return_to_airport(Some(class)), None);
     assert_eq!(world.units().get(key).unwrap().waypoints.as_deref().unwrap().locations(), [[1.; 3]]);
     crate::units::atc::initialize_player(&mut world, player);
-    assert_eq!(UnitStep::new(&mut world, plane, false).return_to_airport(class), Some(at(10.5, 17.5, 3.)));
+    assert_eq!(UnitStep::new(&mut world, plane, false).return_to_airport(Some(class)), Some(at(10.5, 17.5, 3.)));
     let record = world.units().get(key).unwrap();
     assert_eq!(record.waypoints.as_deref().unwrap().locations(), [[10.5, 13.5, 0.5], [10.5, 17.5, 3.5]]);
     assert_eq!(record.complex.mOrientation.yaw, 0.);
@@ -297,18 +311,15 @@ fn deck_update_never_moves_a_reused_goal_slot() {
     let kind = crate::unit_ids::EEUnitGoalKind::kGoalLocation as u8;
     let id = world.goals_mut().alloc(kind, false, 0);
     world.units_mut().get_mut(key).unwrap().complex.mGoalState = Some(id);
-    world.goals_mut().set_kind_state(id.to_raw(), crate::world::GoalKind::Location(EeUnitsLocationGoal::default()));
+    world.goals_mut().set_kind_state(id, crate::world::GoalKind::Location(EeUnitsLocationGoal::default()));
     let deck = Ge3DPoint { x: 3., y: 4., z: 5. };
     assert!(UnitStep::new(&mut world, unit, false).move_deck_goal(deck));
-    assert_eq!(crate::units::location::movement_in(&world, id.to_raw()).location, [3., 4., 5.]);
+    assert_eq!(crate::units::location::movement_in(&world, id).location, [3., 4., 5.]);
     world.goals_mut().remove(id);
     let other = world.goals_mut().alloc(kind, false, 0);
-    world.goals_mut().set_kind_state(other.to_raw(), crate::world::GoalKind::Location(EeUnitsLocationGoal::default()));
+    world.goals_mut().set_kind_state(other, crate::world::GoalKind::Location(EeUnitsLocationGoal::default()));
     assert!(!UnitStep::new(&mut world, unit, false).move_deck_goal(deck));
-    assert_eq!(
-        crate::units::location::movement_in(&world, other.to_raw()).location,
-        EeUnitsLocationGoal::default().location
-    );
+    assert_eq!(crate::units::location::movement_in(&world, other).location, EeUnitsLocationGoal::default().location);
 }
 
 #[test]
@@ -350,7 +361,7 @@ fn route_control_tracks_the_current_waypoint_and_plane_kind() {
     plane.complex.mIsCommandable = true;
     let point = [1.5, 2.5, 7.];
     step.append_waypoint(point, true);
-    assert!(!step.holding_route(0, Ge3DPoint::default(), 0));
+    assert!(!step.holding_route(None, Ge3DPoint::default(), 0));
     assert_eq!(step.route_height_point(RouteHeight::Flight), Some(point));
     assert!(step.world.units().get(key).unwrap().complex.mIsCommandable);
     assert_eq!(step.route_height_point(RouteHeight::Spaceship), Some(point));
@@ -400,6 +411,6 @@ fn holding_route_replaces_the_path_using_dispatch_altitude_and_live_airport_tile
     let (_, handle) = world.units_mut().insert(plane, true);
     let mut step = UnitStep::for_tick(&mut world, handle);
     step.append_waypoint([9., 8., 7.], true);
-    assert!(step.holding_route(class, Ge3DPoint::new(2.5, 3.5, 0.), home));
+    assert!(step.holding_route(Some(class), Ge3DPoint::new(2.5, 3.5, 0.), home));
     assert_eq!(step.route_height_point(RouteHeight::Flight), Some([2.5, 3.5, 4.5]));
 }

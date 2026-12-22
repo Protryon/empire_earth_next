@@ -3,6 +3,7 @@
 // the C++'s negated float comparisons kept as written (a NaN); `c_long` casts needed on LP64
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::unnecessary_cast)]
 use crate::astar::cm_query::PathRegion;
+use crate::ids::UnitClassHandle;
 use std::collections::BTreeMap;
 
 use ee_base::math::types::GeTransformation;
@@ -257,7 +258,7 @@ impl SearchTerrain for Mock {
     fn linked(&mut self, _a: u64, _b: u64) -> bool {
         false
     }
-    fn passable_flags(&mut self, _class: u64, _unit: u64) -> i32 {
+    fn passable_flags(&mut self, _class: Option<UnitClassHandle>, _unit: u64) -> i32 {
         1
     }
     fn build_continent(&mut self, _at: Tile) -> u16 {
@@ -378,7 +379,7 @@ impl UuHost for Mock {
             unit: *u.unit,
             cx: Some(crate::units::uu::UuComplexFields::from_fields(&u.cx)),
             class_fields: Some(*u.class),
-            class_obj: obj + 1,
+            class_obj: UnitClassHandle::from_u64(obj + 1),
             complex: obj,
             player: u.player,
             tile: tile_handle(u.rts.mTileX as i32, u.rts.mTileY as i32),
@@ -393,19 +394,25 @@ impl UuHost for Mock {
     fn class_of_type(&mut self, unit_type: i32, _sim_world: &crate::World) -> EeUnitsUuClass {
         let found = self.units.iter().position(|u| u.class.mUnitType as i32 == unit_type);
         match found {
-            Some(i) => {
-                EeUnitsUuClass { obj: (i as u64 + 1) * 0x100 + 1, fields: *self.units[i].class, ..Default::default() }
-            }
+            Some(i) => EeUnitsUuClass {
+                obj: UnitClassHandle::from_u64((i as u64 + 1) * 0x100 + 1),
+                fields: *self.units[i].class,
+                ..Default::default()
+            },
             None => EeUnitsUuClass::default(),
         }
     }
-    fn class(&mut self, class_obj: u64) -> EeUnitsUuClass {
-        EeUnitsUuClass { obj: class_obj, fields: *self.u(class_obj - 1).class, ..Default::default() }
+    fn class(&mut self, class_obj: Option<UnitClassHandle>) -> EeUnitsUuClass {
+        EeUnitsUuClass {
+            obj: class_obj,
+            fields: *self.u(UnitClassHandle::opt_u64(class_obj) - 1).class,
+            ..Default::default()
+        }
     }
     fn passable_by(&mut self, obj: u64, _by: u64) -> bool {
         self.u(obj).passable
     }
-    fn can_move_on_terrain(&mut self, _class: u64, _unit: u64, terrain: i32) -> bool {
+    fn can_move_on_terrain(&mut self, _class: Option<UnitClassHandle>, _unit: u64, terrain: i32) -> bool {
         terrain == 0
     }
     fn continent_tile_flag(&mut self, _x: i32, _y: i32) -> i32 {
@@ -669,12 +676,12 @@ fn a_unit_stands_on_free_land_and_finds_a_spot() {
     let _ = other;
     // an empty tile entered from (3, 3) away: the first spot, a quarter in (the corner case (3, 3))
     let mut at = [0.0, 0.0, 7.0];
-    assert!(find_place_on_tile(&mut m, me, 0, 2, 2, 1, 5, 5, 0, &mut at, sim_world));
+    assert!(find_place_on_tile(&mut m, me, None, 2, 2, 1, 5, 5, 0, &mut at, sim_world));
     assert_eq!(at, [5.25, 5.25, 7.0]);
     // a collidable unit in the middle of the tile takes every spot of a big unit
     m.add(5, 5, 52, 2, |c| c.mIsCollidable = true);
     m.units[0].class.mInnerCollisionSphere = 1.0;
-    assert!(!find_place_on_tile(&mut m, me, 0, 5, 5, 1, 5, 5, 0, &mut at, sim_world));
+    assert!(!find_place_on_tile(&mut m, me, None, 5, 5, 1, 5, 5, 0, &mut at, sim_world));
 }
 
 #[test]
@@ -682,12 +689,12 @@ fn placement_uses_a_supplied_class_without_replacing_the_actor() {
     let mut map = Mock::with_tiles(4, 4);
     let unit = map.add(1, 1, 70, 1, |_| {});
     let replacement = map.add(2, 1, 91, 1, |_| {}) + 1;
-    let selected = PlacementActor::read(&mut map, unit, replacement);
+    let selected = PlacementActor::read(&mut map, unit, UnitClassHandle::from_u64(replacement));
     assert_eq!(selected.class.unit_type(), 91);
     assert_eq!(selected.unit.unwrap().class().unit_type(), 70);
-    let fallback = PlacementActor::read(&mut map, unit, 0);
+    let fallback = PlacementActor::read(&mut map, unit, None);
     assert_eq!(fallback.class.unit_type(), 70);
-    let editor = PlacementActor::read(&mut map, 0, replacement);
+    let editor = PlacementActor::read(&mut map, 0, UnitClassHandle::from_u64(replacement));
     assert!(editor.unit.is_none());
     assert_eq!(editor.class.unit_type(), 91);
 }
@@ -701,7 +708,7 @@ fn the_placement_turns_and_grounds_the_place_found() {
     let mut request = crate::units::uc_produce::FindPlacement {
         point: [0.0; 3],
         unit: me,
-        class: 0,
+        class: None,
         x: 5,
         y: 5,
         size: 1,
@@ -885,7 +892,7 @@ fn a_launch_from_a_free_dock_faces_its_first_yaw() {
     });
     let class = ship + 1;
     let mut t = GeTransformation::IDENTITY;
-    let site = crate::units::uu_place::DockSite::read(&mut m, class, dock);
+    let site = crate::units::uu_place::DockSite::read(&mut m, UnitClassHandle::from_u64(class), dock);
     assert_eq!(site.class.unit_type(), 95);
     assert_eq!(site.actor.obj(), dock);
     let launch = dock_ship_placement(&mut m, [0.0; 3], site, false, true, &mut t);
@@ -906,7 +913,7 @@ fn space_launch_uses_the_full_dock_footprint_without_requesting_another_scan() {
         c.mOuterCollisionSphere = 2.0;
     });
     let mut t = GeTransformation::IDENTITY;
-    let site = DockSite::read(&mut m, ship + 1, dock);
+    let site = DockSite::read(&mut m, UnitClassHandle::from_u64(ship + 1), dock);
     let launch = dock_ship_placement(&mut m, [0.0; 3], site, false, false, &mut t);
     assert!(launch.found);
     assert_eq!(m.lines[0], (12, 12, 15, 13));

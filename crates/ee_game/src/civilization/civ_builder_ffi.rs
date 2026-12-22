@@ -2,16 +2,12 @@
 
 use std::sync::Mutex;
 
-use crate::civilization::civ_builder::{CivBuilder, CivBuilderHost};
+use crate::civilization::civ_builder::CivBuilder;
 use crate::civilization::civ_builder_model::is_builder_form;
-use crate::civilization::{civ_whole, civ_whole_ffi::Host};
+use crate::civilization::civ_whole::BuilderEvent;
+use crate::civilization::civ_whole_ffi::Host;
 
 static CIV_BUILDER: Mutex<CivBuilder> = Mutex::new(CivBuilder::new());
-
-struct BuilderEvent {
-    host: Host,
-    form: usize,
-}
 
 /// The current builder screen is the sender for button and posted events.
 pub(crate) fn dispatch(event: u32, sim_world: &mut ee_sim::World) -> Option<i32> {
@@ -24,7 +20,7 @@ pub(crate) fn dispatch(event: u32, sim_world: &mut ee_sim::World) -> Option<i32>
 
 fn dispatch_on(form: u32, event: u32, sim_world: &mut ee_sim::World) -> Option<i32> {
     crate::civilization::civ_builder::dispatch(
-        &mut BuilderEvent { host: Host::for_event(sim_world)?, form: form as usize },
+        &mut BuilderEvent { host: Host::for_event(sim_world)?, form: i64::from(form) },
         &CIV_BUILDER,
         event,
         sim_world,
@@ -46,17 +42,5 @@ pub(crate) fn closed(form: u32, sim_world: &mut ee_sim::World) {
     let close = crate::iced_ui::with_civ_builder(|m| m.events.get(&i64::from(form)).map(|&(_, close)| close));
     if let Some(event) = close.filter(|&e| e != 0) {
         dispatch_on(form, event as u32, sim_world);
-    }
-}
-
-impl CivBuilderHost for BuilderEvent {
-    fn call(&mut self, op: u32, a: u32, sim_world: &mut ee_sim::World) -> u32 {
-        civ_whole::event_call(&mut self.host, self.form, op, a, sim_world).expect("builder event op")
-    }
-    fn text(&mut self, which: u32) -> Vec<u8> {
-        civ_whole::event_text(which).expect("builder event text")
-    }
-    fn put_text(&mut self, which: u32, text: &[u8], sim_world: &mut ee_sim::World) -> u32 {
-        civ_whole::event_put_text(&mut self.host, which, text, sim_world).expect("builder event output")
     }
 }

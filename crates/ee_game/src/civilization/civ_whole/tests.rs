@@ -1,84 +1,73 @@
-//! The builder's tests over a fake host: forms with labels, edit boxes, file lists and upgrade lists (real lines
-//! and selections), a civilization manager of a few categories, one civilization, in-memory files, the sounds,
-//! messages and questions. Every op is logged.
+//! The builder's tests over a fake host: the forms' own model ([`CivBuilderForms`]), a civilization manager of a few
+//! categories, one civilization, in-memory files, the sounds, messages and questions.
 
 use std::collections::HashMap;
 
 use super::*;
-
-/// A fake upgrade list (the toolkit's base: lines, selection, auto select, the class's flags).
-#[derive(Clone, Debug, Default)]
-pub(crate) struct FakeList {
-    pub lines: Vec<Vec<u8>>,
-    pub selection: u32,
-    pub has: bool,
-    pub auto: bool,
-    pub flags: [bool; 3],
-    pub dirty: bool,
-}
-
-impl FakeList {
-    pub(crate) fn new() -> Self {
-        Self { flags: [true; 3], ..Self::default() }
-    }
-}
-
-/// A file list: its lines and selection.
-pub(crate) type FileList = (Vec<Vec<u8>>, Option<u32>);
+use crate::civilization::civ_builder_model::{civilization_file_lines, is_builder_form};
 
 /// A category: its name string id, cost per pick and levels' (value, bonus).
 pub(crate) struct FakeCategory {
-    pub name_id: i64,
-    pub cost: i64,
+    pub name_id: i32,
+    pub cost: i32,
     pub levels: Vec<(f32, f32)>,
 }
 
+/// A call whose only effect is outside the fake.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Heard {
+    Played(u32),
+    Message(String),
+    Question(CivQuestion, i64),
+}
+
 pub(crate) struct Fake {
-    pub log: Vec<String>,
-    pub forms: Vec<i64>,
+    pub heard: Vec<Heard>,
+    pub model: CivBuilderForms,
     pub stack: Vec<i64>,
-    pub labels: HashMap<(i64, i64), Vec<u8>>,
-    pub edits: HashMap<(i64, i64), Vec<u8>>,
-    pub file_lists: HashMap<(i64, i64), FileList>,
-    pub lists: HashMap<usize, FakeList>,
-    pub list_at: HashMap<(i64, i64), usize>,
-    pub strings: HashMap<i64, Vec<u8>>,
+    pub strings: HashMap<i32, Vec<u8>>,
     pub categories: Vec<FakeCategory>,
     pub premade: Vec<Vec<u8>>,
     pub civ_name: Vec<u8>,
     pub civ_purchased: Vec<u32>,
-    pub civ_available: i64,
-    pub civ_max: i64,
+    pub civ_available: i32,
+    pub civ_max: i32,
     pub civ_unchanged: bool,
     pub multiplayer: bool,
-    pub game_result: i64,
+    pub game_result: i32,
     pub player_civ: usize,
     pub chosen: bool,
     pub locked: bool,
     pub can_buy: bool,
     pub custom: bool,
-    pub current: i64,
     pub files: HashMap<Vec<u8>, Vec<u8>>,
-    pub file_dir: Vec<u8>,
     pub file_name: Vec<u8>,
-    pub file_open: bool,
-    pub requests: Vec<(i64, Vec<u8>, Vec<u32>)>,
+    pub requests: Vec<(u8, Vec<u8>, Vec<u32>)>,
 }
 
 pub(crate) const CIV: usize = 0x1000;
 
 impl Fake {
     pub(crate) fn new() -> Self {
-        let mut f = Self {
-            log: Vec::new(),
-            forms: vec![FORM_BUILDER, FORM_NAME, FORM_SAVE, FORM_LOAD, FORM_CHOICE, 11],
+        let strings = [
+            (500, "Archers"),
+            (501, "Cavalry"),
+            (IDS_SPECIAL_POWERS, "Special Powers"),
+            (1001, "Attack"),
+            (1002, "Hit Points"),
+            (1003, "Armor"),
+            (IDS_DEFAULT_CIVILIZATION, "Default Civilization"),
+            (IDS_CIVILIZATION_NAME, "Civilization Name"),
+            (IDS_CUSTOM_CIVILIZATION, "Custom Civilization"),
+            (IDS_CIVILIZATION_WITH_THAT_NAME_EXISTS_OVERWRITE, "overwrite?"),
+            (IDS_ERROR_SAVING_FILE, "Error Saving File"),
+            (IDS_INVALID_FILE_NAME, "Invalid File Name"),
+        ];
+        Self {
+            heard: Vec::new(),
+            model: CivBuilderForms::default(),
             stack: Vec::new(),
-            labels: HashMap::new(),
-            edits: HashMap::new(),
-            file_lists: HashMap::new(),
-            lists: HashMap::new(),
-            list_at: HashMap::new(),
-            strings: HashMap::new(),
+            strings: strings.into_iter().map(|(id, s)| (id, s.as_bytes().to_vec())).collect(),
             categories: vec![
                 FakeCategory { name_id: 500, cost: 2, levels: vec![(0.2, 0.25), (0.3, 0.05), (0.0, 0.0)] },
                 FakeCategory { name_id: 501, cost: 3, levels: vec![(0.1, 0.1), (0.15, 0.2)] },
@@ -97,61 +86,14 @@ impl Fake {
             locked: false,
             can_buy: false,
             custom: false,
-            current: -1,
             files: HashMap::new(),
-            file_dir: Vec::new(),
             file_name: Vec::new(),
-            file_open: false,
             requests: Vec::new(),
-        };
-        for (id, s) in [
-            (500, "Archers"),
-            (501, "Cavalry"),
-            (IDS_SPECIAL_POWERS, "Special Powers"),
-            (1001, "Attack"),
-            (1002, "Hit Points"),
-            (1003, "Armor"),
-            (IDS_DEFAULT_CIVILIZATION, "Default Civilization"),
-            (IDS_CIVILIZATION_NAME, "Civilization Name"),
-            (IDS_CUSTOM_CIVILIZATION, "Custom Civilization"),
-            (IDS_CIVILIZATION_WITH_THAT_NAME_EXISTS_OVERWRITE, "overwrite?"),
-            (IDS_ERROR_SAVING_FILE, "Error Saving File"),
-        ] {
-            f.strings.insert(id, s.as_bytes().to_vec());
         }
-        f.labels.insert((FORM_BUILDER, 0xc4), Vec::new());
-        f.labels.insert((FORM_BUILDER, 0xce), Vec::new());
-        f.labels.insert((FORM_BUILDER, 0xd2), Vec::new());
-        f.edits.insert((FORM_NAME, 0x19a), Vec::new());
-        f.edits.insert((FORM_SAVE, 0x232), Vec::new());
-        f.file_lists.insert((FORM_SAVE, 0x1a4), (Vec::new(), None));
-        f.file_lists.insert((FORM_LOAD, 0x1a9), (Vec::new(), None));
-        for (i, c) in [LIST_AVAILABLE, LIST_BOUGHT].into_iter().enumerate() {
-            let p = 0x100 + i;
-            f.lists.insert(p, FakeList::new());
-            f.list_at.insert((FORM_BUILDER, c), p);
-        }
-        f
     }
 
-    pub(crate) fn list(&self, control: i64) -> &FakeList {
-        &self.lists[&self.list_at[&(FORM_BUILDER, control)]]
-    }
-
-    fn all_upgrades(&self) -> Vec<u32> {
-        let mut out = Vec::new();
-        for (c, cat) in self.categories.iter().enumerate() {
-            for l in 1..=cat.levels.len() as u32 {
-                out.push(((c as u32) << 16) + l);
-            }
-        }
-        out
-    }
-
-    fn level(&self, u: u32) -> Option<(f32, f32)> {
-        let cat = self.categories.get((u >> 16) as usize)?;
-        let l = (u & 0xffff) as usize;
-        Some(if l >= 1 && l <= cat.levels.len() { cat.levels[l - 1] } else { (0.0, 0.0) })
+    fn label(&self, control: i64) -> Vec<u8> {
+        self.model.text(FORM_BUILDER, control)
     }
 }
 
@@ -159,316 +101,209 @@ fn text_of(t: &[u8]) -> String {
     String::from_utf8_lossy(t).into_owned()
 }
 
-impl CbHost for Fake {
-    fn op(
-        &mut self,
-        op: u32,
-        p: usize,
-        a: i64,
-        b: i64,
-        c: i64,
-        text: &[u8],
-        out: &mut EeScreensCbOut,
-        _sim_world: &mut ee_sim::World,
-    ) -> i64 {
-        self.log.push(format!("{op} {p:x} {a} {b} {c} {}", text_of(text)));
-        let ok = |found: bool| if found { 0 } else { 3 };
-        match op {
-            EE_SCREENS_CBW_FORM_EXISTS => self.forms.contains(&a) as i64,
-            EE_SCREENS_CBW_EDIT_TEXT => match self.edits.get(&(a, b)) {
-                Some(t) => {
-                    out.text = t.clone();
-                    0
-                }
-                None => 3,
-            },
-            EE_SCREENS_CBW_SET_EDIT_TEXT => {
-                let found = self.edits.contains_key(&(a, b));
-                if found {
-                    self.edits.insert((a, b), text.to_vec());
-                }
-                ok(found)
-            }
-            EE_SCREENS_CBW_EDIT_SELECT => 0,
-            EE_SCREENS_CBW_LABEL_TEXT => match self.labels.get(&(a, b)) {
-                Some(t) => {
-                    out.text = t.clone();
-                    0
-                }
-                None => 3,
-            },
-            EE_SCREENS_CBW_SET_LABEL_TEXT | EE_SCREENS_CBW_SET_LABEL_NUMBER => {
-                let found = self.labels.contains_key(&(a, b));
-                if found {
-                    let t =
-                        if op == EE_SCREENS_CBW_SET_LABEL_TEXT { text.to_vec() } else { c.to_string().into_bytes() };
-                    self.labels.insert((a, b), t);
-                }
-                ok(found)
-            }
-            EE_SCREENS_CBW_PUSH => {
-                if self.forms.contains(&a) {
-                    self.stack.push(a);
-                    0
-                } else {
-                    3
-                }
-            }
-            EE_SCREENS_CBW_CLOSE_FORM => {
-                self.stack.pop();
-                0
-            }
-            EE_SCREENS_CBW_CURRENT_IS => (self.stack.last().copied().unwrap_or(self.current) == a) as i64,
-            EE_SCREENS_CBW_FILE_LIST_FILL => {
-                let names: Vec<Vec<u8>> = {
-                    let mut v: Vec<Vec<u8>> = self.files.keys().map(|k| k[..k.len() - 4].to_vec()).collect();
-                    v.sort();
-                    v
-                };
-                if let Some(fl) = self.file_lists.get_mut(&(a, b)) {
-                    fl.0 = names;
-                }
-                0
-            }
-            EE_SCREENS_CBW_FILE_SELECTION => {
-                let key = if p != 0 { (p as i64, b) } else { (a, b) };
-                match self.file_lists.get(&key) {
-                    None => -1,
-                    Some((_, Some(i))) => {
-                        out.values.push(*i as i64);
-                        0
-                    }
-                    Some((_, None)) => {
-                        out.values.push(0);
-                        0xd
-                    }
-                }
-            }
-            EE_SCREENS_CBW_FILE_LINE => {
-                let key = if p != 0 { (p as i64, b) } else { (a, b) };
-                out.text = self.file_lists[&key].0[c as usize].clone();
-                0
-            }
-            EE_SCREENS_CBW_FILE_DELETE => {
-                let (lines, sel) = self.file_lists[&(a, b)].clone();
-                let mut name = lines[sel.unwrap() as usize].clone();
-                name.extend_from_slice(b".civ");
-                (self.files.remove(&name).is_none()) as i64
-            }
-            EE_SCREENS_CBW_IS_FORM => (p as i64 == a) as i64,
-            EE_SCREENS_CBW_FORM_ID => p as i64,
-            EE_SCREENS_CBW_LIST => self.list_at.get(&(a, b)).copied().unwrap_or(0) as i64,
-            EE_SCREENS_CBW_FORM_EVENTS | EE_SCREENS_CBW_DISPLAY | EE_SCREENS_CBW_DISPLAY_INDEX => 0,
-            EE_SCREENS_CBW_L_COUNT..=EE_SCREENS_CBW_L_SET_FLAG => self.list_op(op, p, a, b, text, out),
-            EE_SCREENS_CBW_STRING => match self.strings.get(&a) {
-                Some(t) => {
-                    out.text = t.clone();
-                    0
-                }
-                None => 3,
-            },
-            EE_SCREENS_CBW_PERCENT => {
-                let v = f32::from_bits(a as u32) as f64;
-                out.text = format!("{v:6.2}%").into_bytes();
-                0
-            }
-            EE_SCREENS_CBW_RESERVED => {
-                let lower = text.to_ascii_lowercase();
-                let found = self.premade.contains(&lower);
-                if found {
-                    out.text = format!("reserved '{}'", text_of(text)).into_bytes();
-                }
-                found as i64
-            }
-            EE_SCREENS_CBW_LOOKUP_LEVEL => match self.level(a as u32) {
-                Some((v, b)) => {
-                    out.values.push(v.to_bits() as i64);
-                    out.values.push(b.to_bits() as i64);
-                    1
-                }
-                None => 0,
-            },
-            EE_SCREENS_CBW_EXTRA_COST => self.categories[(a as u32 >> 16) as usize].cost,
-            EE_SCREENS_CBW_CATEGORY_NAME_ID => match self.categories.get(a as usize) {
-                Some(c) => {
-                    out.values.push(c.name_id);
-                    1
-                }
-                None => 0,
-            },
-            EE_SCREENS_CBW_LEVEL_NAME_ID => 1000 + a,
-            EE_SCREENS_CBW_IS_POWER_LEVEL => 0,
-            EE_SCREENS_CBW_ALL_UPGRADES => {
-                out.values = self.all_upgrades().into_iter().map(|u| u as i64).collect();
-                0
-            }
-            EE_SCREENS_CBW_UPGRADE_KEY => {
-                out.text = format!("c{}.l{}", a >> 16, a & 0xffff).into_bytes();
-                1
-            }
-            EE_SCREENS_CBW_QUOTE => {
-                out.text = [b"\"", text, b"\""].concat();
-                0
-            }
-            EE_SCREENS_CBW_C_BASE_COST => self.categories[(a as u32 >> 16) as usize].cost,
-            EE_SCREENS_CBW_C_EXTRA_COST => self.categories[(a as u32 >> 16) as usize].cost,
-            EE_SCREENS_CBW_C_COMPUTE => a + b * c,
-            EE_SCREENS_CBW_C_COUNT => self.civ_purchased.iter().filter(|&&u| u >> 16 == a as u32 >> 16).count() as i64,
-            EE_SCREENS_CBW_C_AVAILABLE => self.civ_available,
-            EE_SCREENS_CBW_C_UNCHANGED => self.civ_unchanged as i64,
-            EE_SCREENS_CBW_C_MAX => self.civ_max,
-            EE_SCREENS_CBW_C_PURCHASED => {
-                out.values = self.civ_purchased.iter().map(|&u| u as i64).collect();
-                0
-            }
-            EE_SCREENS_CBW_C_NAME => {
-                out.text = self.civ_name.clone();
-                0
-            }
-            EE_SCREENS_CBW_REQUEST => {
-                let (name, rest) = text.split_at(b as usize);
-                let ups = rest.chunks(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
-                self.requests.push((a, name.to_vec(), ups));
-                0
-            }
-            EE_SCREENS_CBW_MULTIPLAYER => self.multiplayer as i64,
-            EE_SCREENS_CBW_GAME_RESULT => self.game_result,
-            EE_SCREENS_CBW_PAUSE | EE_SCREENS_CBW_UNPAUSE => 0,
-            EE_SCREENS_CBW_PLAYER_CIV => self.player_civ as i64,
-            EE_SCREENS_CBW_PLAYER_ID => 1,
-            EE_SCREENS_CBW_PLAYER_FLAG => (if a == 0 { self.chosen } else { self.locked }) as i64,
-            EE_SCREENS_CBW_SET_PLAYER_FLAG => {
-                if a == 0 {
-                    self.chosen = b != 0;
-                } else {
-                    self.locked = b != 0;
-                }
-                0
-            }
-            EE_SCREENS_CBW_CAN_BUY => self.can_buy as i64,
-            EE_SCREENS_CBW_CAMPAIGN_NAME => 0,
-            EE_SCREENS_CBW_CUSTOM_CIVS => self.custom as i64,
-            EE_SCREENS_CBW_SOUND_LOAD => 10 + a,
-            EE_SCREENS_CBW_F_DIRECTORY => {
-                self.file_dir = text.to_vec();
-                0
-            }
-            EE_SCREENS_CBW_F_NAME => {
-                self.file_name = text.to_vec();
-                0
-            }
-            EE_SCREENS_CBW_F_OPEN => {
-                let exists = self.files.contains_key(&self.file_name);
-                if a == 1 || exists {
-                    self.file_open = true;
-                    0
-                } else {
-                    3
-                }
-            }
-            EE_SCREENS_CBW_F_CLOSE => {
-                self.file_open = false;
-                0
-            }
-            EE_SCREENS_CBW_F_DELETE => {
-                self.files.remove(&self.file_name);
-                0
-            }
-            EE_SCREENS_CBW_F_CREATE => {
-                if self.file_name.contains(&b'?') {
-                    9
-                } else {
-                    self.files.insert(self.file_name.clone(), Vec::new());
-                    0
-                }
-            }
-            EE_SCREENS_CBW_F_WRITE => {
-                self.files.insert(self.file_name.clone(), text.to_vec());
-                0
-            }
-            EE_SCREENS_CBW_F_FILE => {
-                out.text = self.file_name.clone();
-                0
-            }
-            EE_SCREENS_CBW_STARTUP_DIRECTORY => {
-                out.text = b"C:\\Game\\".to_vec();
-                0
-            }
-            EE_SCREENS_CBW_LOAD_CIVILIZATION => {
-                let mut name = text.to_vec();
-                name.extend_from_slice(b".civ");
-                match self.files.get(&name) {
-                    Some(bytes) if bytes.len() >= 8 => {
-                        let n = u32::from_le_bytes(bytes[0..4].try_into().unwrap()) as usize;
-                        out.text = bytes[4..4 + n].to_vec();
-                        let count = u32::from_le_bytes(bytes[4 + n..8 + n].try_into().unwrap()) as usize;
-                        for i in 0..count {
-                            let at = 8 + n + 4 * i;
-                            let legacy = u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
-                            out.values.push((((legacy >> 6) << 16) | (legacy & 0x3f)) as i64);
-                        }
-                        0
-                    }
-                    _ => 3,
-                }
-            }
-            _ => 0,
+impl CivCatalog for Fake {
+    fn string(&mut self, id: i32) -> LangString {
+        match self.strings.get(&id) {
+            Some(text) => LangString { error: 0, text: text.clone() },
+            None => LangString { error: 3, text: Vec::new() },
         }
+    }
+    fn percent(&mut self, value: f32) -> Vec<u8> {
+        format!("{value:6.2}%").into_bytes()
+    }
+    fn level(&mut self, upgrade: u32, _: &ee_sim::World) -> Option<LevelValues> {
+        let category = self.categories.get((upgrade >> 16) as usize)?;
+        let index = (upgrade & 0xffff) as usize;
+        let (value, bonus) = index.checked_sub(1).and_then(|i| category.levels.get(i)).copied().unwrap_or_default();
+        Some(LevelValues { value, bonus })
+    }
+    fn extra_cost(&mut self, upgrade: u32, _: &ee_sim::World) -> i32 {
+        self.categories[(upgrade >> 16) as usize].cost
+    }
+    fn base_cost(&mut self, upgrade: u32, sim_world: &ee_sim::World) -> i32 {
+        self.extra_cost(upgrade, sim_world)
+    }
+    fn category_name_id(&mut self, category: u32, _: &ee_sim::World) -> Option<i32> {
+        self.categories.get(category as usize).map(|c| c.name_id)
+    }
+    fn level_name_id(&mut self, level: u32, _: &ee_sim::World) -> i32 {
+        1000 + level as i32
+    }
+    fn upgrades(&mut self, _: &ee_sim::World) -> Vec<u32> {
+        let levels = |(c, category): (usize, &FakeCategory)| {
+            (1..=category.levels.len() as u32).map(move |level| ((c as u32) << 16) + level)
+        };
+        self.categories.iter().enumerate().flat_map(levels).collect()
+    }
+    fn purchased_upgrades(&mut self, _: usize, _: &ee_sim::World) -> Vec<u32> {
+        self.civ_purchased.clone()
     }
 }
 
-impl Fake {
-    fn list_op(&mut self, op: u32, p: usize, a: i64, b: i64, text: &[u8], out: &mut EeScreensCbOut) -> i64 {
-        let l = self.lists.get_mut(&p).expect("a list");
-        match op {
-            EE_SCREENS_CBW_L_COUNT => l.lines.len() as i64,
-            EE_SCREENS_CBW_L_LINE => {
-                out.text = l.lines[a as usize].clone();
-                0
-            }
-            EE_SCREENS_CBW_L_SET_LINE => {
-                l.lines[a as usize] = text.to_vec();
-                0
-            }
-            EE_SCREENS_CBW_L_APPEND => {
-                l.lines.push(text.to_vec());
-                0
-            }
-            EE_SCREENS_CBW_L_DELETE => {
-                l.lines.remove(a as usize);
-                0
-            }
-            EE_SCREENS_CBW_L_DELETE_ALL => {
-                l.lines.clear();
-                0
-            }
-            EE_SCREENS_CBW_L_SELECT => {
-                l.selection = a as u32;
-                l.has = !l.lines.is_empty();
-                0
-            }
-            EE_SCREENS_CBW_L_CURRENT => {
-                out.values.push(l.selection as i64);
-                if !l.lines.is_empty() && l.has {
-                    0
-                } else {
-                    0xd
-                }
-            }
-            EE_SCREENS_CBW_L_AUTO => l.auto as i64,
-            EE_SCREENS_CBW_L_HAS => l.has as i64,
-            EE_SCREENS_CBW_L_INDEX => l.selection as i64,
-            EE_SCREENS_CBW_L_DIRTY => {
-                l.dirty = true;
-                0
-            }
-            EE_SCREENS_CBW_L_FLAG => l.flags[a as usize] as i64,
-            EE_SCREENS_CBW_L_SET_FLAG => {
-                l.flags[a as usize] = b != 0;
-                0
-            }
-            _ => 0,
+impl CivGame for Fake {
+    fn reserved_name_message(&mut self, file: &[u8], _: &ee_sim::World) -> Option<Vec<u8>> {
+        let reserved = self.premade.contains(&file.to_ascii_lowercase());
+        reserved.then(|| format!("reserved '{}'", text_of(file)).into_bytes())
+    }
+    fn upgrade_key(&mut self, upgrade: u32, _: &ee_sim::World) -> Option<Vec<u8>> {
+        Some(format!("c{}.l{}", upgrade >> 16, upgrade & 0xffff).into_bytes())
+    }
+    fn quote(&mut self, text: &[u8]) -> Vec<u8> {
+        [b"\"", text, b"\""].concat()
+    }
+
+    fn available_points(&mut self, _: usize, _: &ee_sim::World) -> i32 {
+        self.civ_available
+    }
+    fn max_points(&mut self, _: usize, _: &ee_sim::World) -> i32 {
+        self.civ_max
+    }
+    fn is_unchanged(&mut self, _: usize, _: &ee_sim::World) -> bool {
+        self.civ_unchanged
+    }
+    fn civilization_name(&mut self, _: usize, _: &ee_sim::World) -> Vec<u8> {
+        self.civ_name.clone()
+    }
+    fn request_upgrades(&mut self, player: u8, name: &[u8], upgrades: &[u32], _: &mut ee_sim::World) {
+        self.requests.push((player, name.to_vec(), upgrades.to_vec()));
+    }
+
+    fn is_multiplayer(&mut self) -> bool {
+        self.multiplayer
+    }
+    fn game_result(&mut self, _: &ee_sim::World) -> i32 {
+        self.game_result
+    }
+    fn pause(&mut self) -> i32 {
+        0
+    }
+    fn unpause(&mut self) {}
+    fn player_civilization(&mut self, _: &ee_sim::World) -> Option<usize> {
+        Some(self.player_civ)
+    }
+    fn player_id(&mut self, _: &ee_sim::World) -> u8 {
+        1
+    }
+    fn civilization_chosen(&mut self, _: &ee_sim::World) -> bool {
+        self.chosen
+    }
+    fn civilization_locked(&mut self, _: &ee_sim::World) -> bool {
+        self.locked
+    }
+    fn set_civilization_chosen(&mut self, _: &mut ee_sim::World) {
+        self.chosen = true;
+    }
+    fn set_civilization_locked(&mut self, _: &mut ee_sim::World) {
+        self.locked = true;
+    }
+    fn can_buy_civilization(&mut self, _: &ee_sim::World) -> bool {
+        self.can_buy
+    }
+    fn campaign_name(&mut self, _: &ee_sim::World) -> Option<Vec<u8>> {
+        None
+    }
+    fn allows_custom_civilizations(&mut self, _: &ee_sim::World) -> bool {
+        self.custom
+    }
+
+    fn load_sound(&mut self, sound: BuilderSound) -> u32 {
+        match sound {
+            BuilderSound::Moved => 10,
+            BuilderSound::Refused => 11,
         }
+    }
+    fn unload_sound(&mut self, _: u32) {}
+    fn play_sound(&mut self, sound: u32) {
+        self.heard.push(Heard::Played(sound));
+    }
+    fn message(&mut self, text: &[u8]) {
+        self.heard.push(Heard::Message(text_of(text)));
+    }
+    fn ask(&mut self, _: &[u8], question: CivQuestion, form: i64) {
+        self.heard.push(Heard::Question(question, form));
+    }
+
+    fn set_main_form_blinking(&mut self, _: bool) {}
+    fn has_main_form(&mut self) -> bool {
+        false
+    }
+    fn set_main_control_blinking(&mut self, _: MainControl, _: bool) {}
+    fn set_main_control_shown(&mut self, _: MainControl, _: bool) {}
+
+    fn set_file_directory(&mut self, directory: &[u8]) {
+        assert_eq!(directory, b"C:\\Game\\Users\\default\\Civilizations\\");
+    }
+    fn set_file_name(&mut self, name: &[u8]) {
+        self.file_name = name.to_vec();
+    }
+    fn file_name(&mut self) -> Vec<u8> {
+        self.file_name.clone()
+    }
+    fn open_file(&mut self, access: FileAccess) -> i32 {
+        if access == FileAccess::Write || self.files.contains_key(&self.file_name) {
+            0
+        } else {
+            3
+        }
+    }
+    fn close_file(&mut self) -> i32 {
+        0
+    }
+    fn delete_file(&mut self) {
+        self.files.remove(&self.file_name);
+    }
+    fn create_file(&mut self) -> i32 {
+        if self.file_name.contains(&b'?') {
+            return 9;
+        }
+        self.files.insert(self.file_name.clone(), Vec::new());
+        0
+    }
+    fn write_file(&mut self, bytes: &[u8]) -> i32 {
+        self.files.insert(self.file_name.clone(), bytes.to_vec());
+        0
+    }
+    fn startup_directory(&mut self) -> Vec<u8> {
+        b"C:\\Game\\".to_vec()
+    }
+    fn reload_players(&mut self, _: &[u8], _: &mut ee_sim::World) {}
+    /// A legacy file's name and upgrades.
+    fn load_civilization_file(&mut self, name: &[u8], _: &ee_sim::World) -> Result<Civilization, i32> {
+        let bytes = self.files.get(&[name, b".civ"].concat()).filter(|bytes| bytes.len() >= 8).ok_or(3)?;
+        let number = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+        let n = number(0) as usize;
+        let upgrade = |i: u32| {
+            let legacy = number(8 + n + 4 * i as usize);
+            legacy >> 6 << 16 | legacy & 0x3f
+        };
+        Ok(Civilization { name: bytes[4..4 + n].to_vec(), upgrades: (0..number(4 + n)).map(upgrade).collect() })
+    }
+}
+
+impl CbHost for Fake {
+    fn forms<R>(&mut self, f: impl FnOnce(&mut CivBuilderForms) -> R) -> R {
+        f(&mut self.model)
+    }
+    fn top_form(&mut self) -> Option<i64> {
+        self.stack.last().copied()
+    }
+    fn push(&mut self, form: i64, _: &mut ee_sim::World) {
+        assert!(is_builder_form(form));
+        self.stack.push(form);
+    }
+    fn push_choice(&mut self, _: &mut ee_sim::World) {
+        self.stack.push(FORM_CHOICE);
+    }
+    fn close_top_form(&mut self) -> i32 {
+        self.stack.pop();
+        0
+    }
+    fn fill_files(&mut self, dialog: FileDialog) {
+        self.model.files(dialog).lines = civilization_file_lines(self.files.keys().cloned().collect());
+    }
+    fn delete_selected_file(&mut self, dialog: FileDialog) -> bool {
+        let name = self.model.files(dialog).current_line().expect("a selection");
+        self.files.remove(&[&name[..], b".civ"].concat()).is_some()
     }
 }
 
@@ -479,7 +314,7 @@ fn names(lines: &[Vec<u8>]) -> Vec<String> {
 /// The language's string ids these modules use, against the language table (`ee_base::string_ids`).
 #[test]
 fn string_ids_match_the_header() {
-    let id = |name: &str| -> i64 { i64::from(ee_base::string_ids::by_name(name).expect(name)) };
+    let id = |name: &str| -> i32 { i64::from(ee_base::string_ids::by_name(name).expect(name)) as i32 };
     assert_eq!(IDS_CIVILIZATION_NAME, id("IDS_CIVILIZATION_NAME"));
     assert_eq!(IDS_ERROR_DELETING_FILE, id("IDS_ERROR_DELETING_FILE"));
     assert_eq!(IDS_ERROR_CREATING_FILE, id("IDS_ERROR_CREATING_FILE"));
@@ -536,12 +371,14 @@ fn builder_flow() {
     assert_eq!(e.creator, Some(false));
     assert_eq!(e.name(), b"Old");
     assert_eq!(h.stack, vec![FORM_BUILDER]);
-    assert_eq!(h.labels[&(FORM_BUILDER, 0xc4)], b"Old");
-    assert_eq!(h.labels[&(FORM_BUILDER, 0xd2)], b"20");
-    assert_eq!(h.labels[&(FORM_BUILDER, 0xce)], b"0");
+    assert_eq!(h.label(0xc4), b"Old");
+    assert_eq!(h.label(0xd2), b"20");
+    assert_eq!(h.label(0xce), b"0");
+    // no accept button's flag without the purchase option: accept and exit
+    assert_eq!(h.model.events[&FORM_BUILDER], (EVENT_BUTTONS + 3, EVENT_CLEAN_UP));
     // the available list: three categories' headers and their upgrades (level 3 of the first has no value)
     assert_eq!(
-        names(&h.list(LIST_AVAILABLE).lines),
+        names(&h.model.available.lines),
         [
             "Special Powers/15/Category",
             "Special Powers/Attack/15/131073/15/15/  1.00%",
@@ -554,53 +391,44 @@ fn builder_flow() {
         ]
     );
     // buy the archers' attack (the selected line), then the hit points by id
-    let available = h.list_at[&(FORM_BUILDER, LIST_AVAILABLE)];
-    h.lists.get_mut(&available).unwrap().selection = 3;
-    h.lists.get_mut(&available).unwrap().has = true;
-    assert_eq!(buy_upgrade(&mut h, 0, sim_world), 0);
+    h.model.available.select(3, false);
+    assert_eq!(buy_upgrade(&mut h, None, sim_world), 0);
     assert_eq!(e.choices().points, 18);
-    assert_eq!(names(&h.list(LIST_BOUGHT).lines), ["Archers/2/Category", "Archers/Attack/25/1/2/2/ 20.00%"]);
-    assert_eq!(buy_upgrade(&mut h, 2, sim_world), 0);
+    assert_eq!(names(&h.model.bought.lines), ["Archers/2/Category", "Archers/Attack/25/1/2/2/ 20.00%"]);
+    assert_eq!(buy_upgrade(&mut h, NonZeroU32::new(2), sim_world), 0);
     assert_eq!(e.choices().points, 14, "the second of a category costs base + step");
-    assert_eq!(h.labels[&(FORM_BUILDER, 0xd2)], b"14");
-    assert_eq!(h.labels[&(FORM_BUILDER, 0xce)], b"6");
+    assert_eq!(h.label(0xd2), b"14");
+    assert_eq!(h.label(0xce), b"6");
     // the available list lost the archers (header with them)
-    assert_eq!(h.list(LIST_AVAILABLE).lines.len(), 5);
+    assert_eq!(h.model.available.lines.len(), 5);
     // the special power costs 15 + 0: refused (14 left), the refused sound
-    let before = h.log.len();
-    assert_eq!(buy_upgrade(&mut h, 0x20001, sim_world), 0);
+    assert_eq!(std::mem::take(&mut h.heard), [Heard::Played(10), Heard::Played(10)]);
+    assert_eq!(buy_upgrade(&mut h, NonZeroU32::new(0x20001), sim_world), 0);
     assert_eq!(e.choices().points, 14);
-    assert!(h.log[before..].iter().any(|l| l.starts_with(&format!("{EE_SCREENS_CBW_SOUND_PLAY} 0 11 "))));
+    assert_eq!(std::mem::take(&mut h.heard), [Heard::Played(11)]);
     // return the selected bought line (the hit points: refund at one fewer picked)
-    let bought = h.list_at[&(FORM_BUILDER, LIST_BOUGHT)];
-    let at = h.list(LIST_BOUGHT).lines.iter().position(|l| l.starts_with(b"Archers/Hit")).unwrap() as u32;
-    h.lists.get_mut(&bought).unwrap().selection = at;
-    h.lists.get_mut(&bought).unwrap().has = true;
+    let at = h.model.bought.lines.iter().position(|l| l.starts_with(b"Archers/Hit")).unwrap() as u32;
+    h.model.bought.select(at, false);
     assert_eq!(return_upgrade(&mut h, sim_world), 0);
     assert_eq!(e.choices().points, 18);
     assert_eq!(e.choices().upgrades, vec![1]);
     // save: the keyed text; then again: the overwrite question (nothing written yet)
-    h.edits.insert((FORM_SAVE, 0x232), b"mine".to_vec());
+    assert!(h.model.set_edit_text(FORM_SAVE, 0x232, b"mine"));
     h.stack.push(FORM_SAVE);
     assert_eq!(save_as(&mut h, sim_world), 0);
     assert_eq!(state().last_file, b"mine");
     let file = h.files[&b"mine.civ".to_vec()].clone();
     assert_eq!(file, keyed_file(b"\"Old\"", &[b"c0.l1".to_vec()]));
     assert_eq!(h.stack, vec![FORM_BUILDER], "a clean write closes the dialog");
-    let before = h.log.len();
+    h.heard.clear();
     assert_eq!(save_civilization(&mut h, b"mine", false, sim_world), 0);
-    assert!(h.log[before..].iter().any(|l| l.starts_with(&format!("{EE_SCREENS_CBW_QUESTION} 0 0 "))));
+    assert_eq!(std::mem::take(&mut h.heard), [Heard::Question(CivQuestion::Overwrite, 0)]);
     // a reserved name
     assert_eq!(save_civilization(&mut h, b"Austria", false, sim_world), 9);
+    assert_eq!(std::mem::take(&mut h.heard), [Heard::Message("reserved 'Austria'".into())]);
     // an invalid name: the message, the file deleted
-    let before = h.log.len();
     save_civilization(&mut h, b"bad?", true, sim_world);
-    assert!(
-        h.log[before..]
-            .iter()
-            .any(|l| l.contains("Invalid")
-                || l.starts_with(&format!("{EE_SCREENS_CBW_STRING} 0 {IDS_INVALID_FILE_NAME}")))
-    );
+    assert_eq!(std::mem::take(&mut h.heard), [Heard::Message("Invalid File Name".into())]);
     assert!(!h.files.contains_key(b"bad?.civ".as_slice()));
     // load a legacy file over the edit: everything returned, its upgrades bought
     h.files.insert(b"leg.civ".to_vec(), legacy_file(b"Leg", &[0x10002]));
@@ -628,7 +456,7 @@ fn builder_flow() {
     e.set_name(b"New");
     assert!(e.has_choices(&mut h, sim_world));
     accept_changes(&mut h, sim_world);
-    assert_eq!(h.requests, vec![(1, b"New".to_vec(), vec![])]);
+    assert_eq!(h.requests, [(1, b"New".to_vec(), vec![])]);
     free_editable();
 
     // ---- the timer without custom civilizations: the choice form, once
@@ -700,20 +528,32 @@ fn edit_rules() {
 
 #[test]
 fn builder_events_use_the_model_form_id_and_the_game_session() {
-    let sim_world = &mut ee_sim::World::new();
-    use crate::civilization::civ_builder::EE_SCREENS_GAME_CB_FORM_ID;
-    use crate::menu::save_load::EE_SCREENS_GAME_MULTIPLAYER_SESSION;
-
-    let mut h = Fake::new();
-    assert_eq!(
-        event_call(&mut h, FORM_SAVE as usize, EE_SCREENS_GAME_CB_FORM_ID, 0, sim_world),
-        Some(FORM_SAVE as u32)
-    );
+    let mut event = BuilderEvent { host: Fake::new(), form: FORM_SAVE };
+    assert_eq!(event.form(), FORM_SAVE);
     for multiplayer in [false, true] {
-        h.multiplayer = multiplayer;
-        assert_eq!(
-            event_call(&mut h, FORM_BUILDER as usize, EE_SCREENS_GAME_MULTIPLAYER_SESSION, 0, sim_world),
-            Some(multiplayer as u32)
-        );
+        event.host.multiplayer = multiplayer;
+        assert_eq!(event.is_multiplayer(), multiplayer);
     }
+}
+
+#[test]
+fn a_form_without_the_list_has_no_file_and_no_selection_to_reset() {
+    let mut event = BuilderEvent { host: Fake::new(), form: FORM_SAVE };
+    event.host.model.save_files.lines = vec![b"a".to_vec(), b"b".to_vec()];
+    event.host.model.load_files.lines = vec![b"c".to_vec()];
+    assert_eq!(event.selected_file(FileDialog::Save), Err(NoFile::NoSelection));
+    event.host.model.save_files.select(1, false);
+    event.host.model.load_files.select(0, false);
+    assert_eq!(event.selected_file(FileDialog::Save), Ok(b"b".to_vec()));
+    assert_eq!(event.reset_selection(UpgradeList::Bought), 3);
+    assert_eq!(event.save_name_selected(), 0);
+    assert_eq!(event.typed_name(NameField::File), Ok(b"b".to_vec()));
+    // the save list is the event's form's, the load list any form's
+    event.form = FORM_BUILDER;
+    assert_eq!(event.selected_file(FileDialog::Save), Err(NoFile::NoList));
+    assert_eq!(event.selected_file(FileDialog::Load), Ok(b"c".to_vec()));
+    event.host.model.bought.lines = vec![Vec::new(); 3];
+    event.host.model.bought.select(2, false);
+    assert_eq!(event.reset_selection(UpgradeList::Bought), 0);
+    assert_eq!(event.host.model.bought.current(), Some(0));
 }

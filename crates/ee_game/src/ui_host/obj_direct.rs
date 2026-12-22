@@ -135,7 +135,7 @@ pub(crate) fn uim_main_form() -> usize {
     main_form()
 }
 /// `UMG(manager)->GetScenarioEditorForm()`.
-pub(crate) fn um_editor_form(manager: usize) -> usize {
+pub(crate) fn um_editor_form(manager: crate::ui_runtime::ui_objects::ManagerKey) -> usize {
     crate::ui_runtime::ui_objects::manager_for(manager)
         .map_or(0, |m| crate::ui_runtime::world_form::FormKey::word(m.editor_form()))
 }

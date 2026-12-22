@@ -225,7 +225,7 @@ impl QHost for Replay {
     fn file_read_u32(&self, _f: File, _value: &mut u32) -> fs::Result<()> {
         self.fail("no record file".into())
     }
-    fn file_read(&self, _f: File, _buf: &mut [u8]) -> fs::Result<()> {
+    fn file_read(&self, _f: File, _buf: &mut [u8]) -> fs::Result<usize> {
         self.fail("no record file".into())
     }
 }

@@ -1,5 +1,6 @@
 //! Unit creation, launch, flight effects, and target footprints.
 //! The simulation reads the launcher upgrade before applying the launch edits.
+use crate::ids::UnitClassHandle;
 use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
@@ -8,7 +9,7 @@ use ee_base::math::types::{Ge3DPoint, GeColor, GeTransformation, GeVector};
 use ee_base::math::um::{um_arccos, um_arctan2, um_cos};
 
 pub(crate) struct CargoLaunch {
-    class: u64,
+    class: Option<UnitClassHandle>,
     unit: u64,
     target: u64,
     at: [f32; 3],
@@ -51,7 +52,7 @@ enum Launch {
 }
 
 impl Launch {
-    fn read(world: &crate::World, class: u64, unit: u64, to: [f32; 3]) -> Option<Self> {
+    fn read(world: &crate::World, class: Option<UnitClassHandle>, unit: u64, to: [f32; 3]) -> Option<Self> {
         use super::kinds::*;
         let kinds = super::uck_dispatch::class_kinds(world, class);
         if kinds & EE_CLASS_KIND_BOMB != 0 {
@@ -162,7 +163,7 @@ impl LaunchEvent {
 #[cfg(not(test))]
 pub fn launch_projectile(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    class: u64,
+    class: Option<UnitClassHandle>,
     unit: u64,
     location: [f32; 3],
     sim_world: &mut crate::World,
@@ -273,7 +274,12 @@ fn advance<H: UcHost + ?Sized>(s: &mut UnitContext<'_, H>, sim_world: &mut crate
 }
 
 /// `ProjectileUnitCreated(unit)`: its start point recorded, full speed, advancing.
-pub(crate) fn projectile_created<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64, sim_world: &mut crate::World) {
+pub(crate) fn projectile_created<H: ShotHost + ?Sized>(
+    h: &mut H,
+    class: Option<UnitClassHandle>,
+    unit: u64,
+    sim_world: &mut crate::World,
+) {
     let mut s = UnitContext { h, class, unit };
     base_unit_created(s.h, class, unit, sim_world);
     s.h.initialize_flight(unit, false, sim_world);
@@ -281,7 +287,12 @@ pub(crate) fn projectile_created<H: ShotHost + ?Sized>(h: &mut H, class: u64, un
 }
 
 /// `MissileUnitCreated(unit)`: its start point recorded, stopped; all but the ICBM advancing.
-pub(crate) fn missile_created<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64, sim_world: &mut crate::World) {
+pub(crate) fn missile_created<H: ShotHost + ?Sized>(
+    h: &mut H,
+    class: Option<UnitClassHandle>,
+    unit: u64,
+    sim_world: &mut crate::World,
+) {
     let mut s = UnitContext { h, class, unit };
     base_unit_created(s.h, class, unit, sim_world);
     if !s.h.initialize_flight(unit, true, sim_world) {
@@ -320,7 +331,7 @@ impl ProjectileEffects {
     pub(super) fn emit(
         self,
         h: &mut (impl UnitActionHost + ?Sized),
-        class: u64,
+        class: Option<UnitClassHandle>,
         unit: u64,
         sim_world: &mut crate::World,
     ) {
@@ -374,11 +385,16 @@ impl BombBlink {
 }
 
 /// `LaunchStoredMissile(unit)`: a carrier's first cargo unit (a bomb) dropped at its target and set moving.
-pub(crate) fn launch_stored<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64, sim_world: &mut crate::World) {
+pub(crate) fn launch_stored<H: ShotHost + ?Sized>(
+    h: &mut H,
+    class: Option<UnitClassHandle>,
+    unit: u64,
+    sim_world: &mut crate::World,
+) {
     let s = UnitContext { h, class, unit };
     #[cfg(not(test))]
     let Some((target, location)) =
-        crate::combat::cg_context::with_stored_query_for(s.h.action_owner(), unit, 0, |query| {
+        crate::combat::cg_context::with_stored_query_for(s.h.action_owner(), unit, None, |query| {
             crate::combat::leaves::DropPlan::stored_missile(query, unit, sim_world)
         })
     else {
@@ -407,7 +423,7 @@ pub(crate) fn on_target_tiles<H: ShotHost + ?Sized>(
     target: u64,
     sim_world: &crate::World,
 ) -> bool {
-    let s = UnitContext { h, class: 0, unit: 0 };
+    let s = UnitContext { h, class: None, unit: 0 };
     let mut part = s.h.complex_handle(target, sim_world);
     let tile = s.h.tile(unit);
     let mut result = false;

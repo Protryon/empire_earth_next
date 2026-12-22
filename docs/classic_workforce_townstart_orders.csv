@@ -1,0 +1,5 @@
+seed,seat,pair,policy,through_ms,views,no_land_army,blocked_steps,blocked_empty,first_block,first_block_empty,guards,first_guard,last_guard,trained,lost_land,land_off_map,land_combat_deaths,deposited,without_delivery,combat_without_delivery
+511,2,townstart,control,9000017,291,152,0,0,,,0,,,,127,21,102,61567,9,9
+511,2,townstart,townstart,9000017,291,148,0,0,,,4,7526681,7530785,arch03_simple_bowman/arch03_simple_bowman/arch03_simple_bowman/cav03_horseman,139,18,117,61952,10,10
+514,1,townstart,control,7950020,259,129,0,0,,,0,,,,256,10,246,43634,81,81
+514,1,townstart,townstart,7950020,259,100,0,0,,,4,5761448,5929712,arch03_simple_bowman/arch03_simple_bowman/arch03_simple_bowman/arch03_simple_bowman,182,18,164,52741,27,27

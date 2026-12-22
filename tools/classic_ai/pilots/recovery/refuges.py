@@ -47,7 +47,7 @@ def join(report, probes):
         raise ValueError("unmatched shelter probe or contact")
 
 
-def observe(lines, seat):
+def read(lines, seat):
     probes = {}
 
     def events():
@@ -62,7 +62,11 @@ def observe(lines, seat):
             yield line
 
     report = worker_orders.order_summary(events(), seat, per_death=True, include_evacuations=True)
-    return list(join(report, probes))
+    return report, probes
+
+
+def observe(lines, seat):
+    return list(join(*read(lines, seat)))
 
 
 def rows(root):

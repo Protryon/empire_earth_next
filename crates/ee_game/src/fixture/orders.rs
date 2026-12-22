@@ -46,6 +46,7 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 
+use ee_sim::ids::GoalId;
 use ee_sim::world::{PlayerView, UnitView, WorldRead, WorldView};
 
 use super::boxsel;
@@ -81,7 +82,7 @@ const EE_FIXTURE_OFF_MAP: i64 = -10000;
 struct OrderUnit {
     id: i64,
     /// the current goal (compared by address: "unchanged")
-    goal: u64,
+    goal: Option<GoalId>,
     had_goal: bool,
     /// its current goal gathered the target already
     gathering_target: bool,
@@ -230,11 +231,12 @@ struct Goal {
     y: f32,
 }
 
-fn goal(fixture_owner: &crate::sim_world::WorldCell, handle: u64, sim_world: &mut ee_sim::World) -> Option<Goal> {
-    if handle == 0 {
-        return None;
-    }
-    let a = Call::new(Op::Goal).h(handle).run(fixture_owner, sim_world);
+fn goal(
+    fixture_owner: &crate::sim_world::WorldCell,
+    goal: Option<GoalId>,
+    sim_world: &mut ee_sim::World,
+) -> Option<Goal> {
+    let a = Call::new(Op::Goal).h(goal?.to_raw()).run(fixture_owner, sim_world);
     Some(Goal {
         kind: a.result,
         class: a.i(0),
@@ -247,7 +249,11 @@ fn goal(fixture_owner: &crate::sim_world::WorldCell, handle: u64, sim_world: &mu
 }
 
 /// A goal as "<kind>:<its target>" (none: "none").
-fn goal_text(fixture_owner: &crate::sim_world::WorldCell, handle: u64, sim_world: &mut ee_sim::World) -> String {
+fn goal_text(
+    fixture_owner: &crate::sim_world::WorldCell,
+    handle: Option<GoalId>,
+    sim_world: &mut ee_sim::World,
+) -> String {
     let Some(g) = goal(fixture_owner, handle, sim_world) else { return "none".into() };
     match g.class {
         0 => format!("gather:{}", g.target_id),
@@ -292,7 +298,7 @@ fn skip(row: &mut OrderUnit, why: &str, found: String) {
 fn judge_unchanged(
     fixture_owner: &crate::sim_world::WorldCell,
     row: &mut OrderUnit,
-    goal_handle: u64,
+    goal_handle: Option<GoalId>,
     sim_world: &mut ee_sim::World,
 ) {
     let ok = goal_handle == row.goal;
@@ -309,7 +315,7 @@ fn judge_gather(fixture_owner: &crate::sim_world::WorldCell, s: &mut OrderState,
     let target_id = s.target;
     for row in &mut s.units {
         let Some((handle, goal_handle, worker)) = own_complex(row.id, sim_world)
-            .map(|u| (u.handle(), u.goal_handle(), is_living(&u) && is_citizen(&u) && u.commandable()))
+            .map(|u| (u.handle(), u.goal_id(), is_living(&u) && is_citizen(&u) && u.commandable()))
         else {
             skip(row, "gone", "-".into());
             continue;
@@ -325,8 +331,11 @@ fn judge_gather(fixture_owner: &crate::sim_world::WorldCell, s: &mut OrderState,
         }
         let (x, y) = target.1;
         let queued = queued_order && row.had_goal && !row.gathering_target;
-        let ordered_goal =
-            if queued { Call::new(Op::LastQueued).h(handle).go(fixture_owner, sim_world) as u64 } else { goal_handle };
+        let ordered_goal = if queued {
+            GoalId::from_raw(Call::new(Op::LastQueued).h(handle).go(fixture_owner, sim_world) as u64)
+        } else {
+            goal_handle
+        };
         let got = goal_text(fixture_owner, ordered_goal, sim_world);
         let g = goal(fixture_owner, ordered_goal, sim_world);
         if Call::new(Op::CanGetTo).h(handle).i(&[x, y]).go(fixture_owner, sim_world) != 0 {
@@ -344,7 +353,7 @@ fn judge_repair(fixture_owner: &crate::sim_world::WorldCell, s: &mut OrderState,
     let (queued, target_id) = (s.queued != 0, s.target);
     for row in &mut s.units {
         let Some((handle, goal_handle, worker)) = own_complex(row.id, sim_world)
-            .map(|u| (u.handle(), u.goal_handle(), is_living(&u) && is_citizen(&u) && u.commandable()))
+            .map(|u| (u.handle(), u.goal_id(), is_living(&u) && is_citizen(&u) && u.commandable()))
         else {
             skip(row, "gone", "-".into());
             continue;
@@ -378,7 +387,7 @@ fn judge_patrol(fixture_owner: &crate::sim_world::WorldCell, s: &mut OrderState,
             own_complex(row.id, sim_world).map(|u| {
                 (
                     u.handle(),
-                    u.goal_handle(),
+                    u.goal_id(),
                     unit_type(&u) == boxsel::EE_FIXTURE_TYPE_PATH_POINT,
                     is_living(&u) && in_some_slot(&u),
                     u.commandable() && is_mobile(&u),
@@ -425,7 +434,7 @@ fn judge_attack_ground(fixture_owner: &crate::sim_world::WorldCell, s: &mut Orde
     for row in &mut s.units {
         let Some((goal_handle, taken, attacker, transport)) = own_complex(row.id, sim_world).map(|u| {
             (
-                u.goal_handle(),
+                u.goal_id(),
                 is_living(&u) && in_some_slot(&u),
                 can_attack_ground(&u) && u.commandable(),
                 is_transport_in_container(&u),
@@ -455,7 +464,7 @@ fn judge_attack_ground(fixture_owner: &crate::sim_world::WorldCell, s: &mut Orde
 fn judge_move(fixture_owner: &crate::sim_world::WorldCell, s: &mut OrderState, sim_world: &mut ee_sim::World) {
     for row in &mut s.units {
         let Some((goal_handle, living_mobile)) = own_complex(row.id, sim_world).map(|u| {
-            (u.goal_handle(), is_living(&u) && u.commandable() && is_mobile(&u) && !is_transport_in_container(&u))
+            (u.goal_id(), is_living(&u) && u.commandable() && is_mobile(&u) && !is_transport_in_container(&u))
         }) else {
             skip(row, "gone", "-".into());
             continue;
@@ -518,13 +527,14 @@ pub fn message(
         }
         let group = boxsel::active_group(fixture_owner, sim_world);
         for &h in group.iter().flatten() {
-            let Some((id, g)) = UnitView::from_world_handle(sim_world, h).map(|u| (i64::from(u.id()), u.goal_handle()))
+            let Some((id, g)) = UnitView::from_world_handle(sim_world, h).map(|u| (i64::from(u.id()), u.goal_id()))
             else {
                 continue;
             };
             let gathering = target
                 .is_some_and(|tu| goal(fixture_owner, g, sim_world).is_some_and(|g| g.class == 0 && g.target == tu.0));
-            let row = OrderUnit { id, goal: g, had_goal: g != 0, gathering_target: gathering, ..Default::default() };
+            let row =
+                OrderUnit { id, goal: g, had_goal: g.is_some(), gathering_target: gathering, ..Default::default() };
             if !s.units.iter().any(|r| r.id == row.id) {
                 s.units.push(row);
             }

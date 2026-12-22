@@ -65,7 +65,7 @@ mod live {
         }
         if let Some(c) = v.class_in(world) {
             let f = &c.unit_class().fields;
-            u.class = c.handle();
+            u.class = Some(c.handle());
             u.unit_type = c.unit_type() as u32 as i32 as i64;
             u.kind_flags = f.mKindFlags as i64;
             u.category = c.category() as u32 as i32 as i64;
@@ -340,11 +340,11 @@ mod live {
         fn goal_location(&mut self, target: go::PathTarget, sim_world: &mut crate::World) -> [f32; 3] {
             target.0.point_for_owner(self.world_owner(), [0.; 3], sim_world)
         }
-        fn delete_goal(&mut self, goal: u64, sim_world: &mut crate::World) {
+        fn delete_goal(&mut self, goal: crate::ids::GoalId, sim_world: &mut crate::World) {
             crate::units::goal_obj::delete_goal_in(self.world_owner(), goal, sim_world);
         }
-        fn goal_moves_together(world: &crate::World, goal: u64) -> bool {
-            world.goals().get_raw(goal).is_some_and(|g| {
+        fn goal_moves_together(world: &crate::World, goal: Option<crate::ids::GoalId>) -> bool {
+            world.goals().get(goal).is_some_and(|g| {
                 g.kind == GOAL_LOCATION
                     && matches!(&g.state,crate::world::goal::GoalKind::Location(l) if l.group_movement)
             })
@@ -614,7 +614,7 @@ mod tests {
             let mut pl = Box::new(Player::new());
             pl.rts.mPlayerID = 1;
             pl.group_lists = Some(Default::default());
-            let player = pl.as_handle();
+            let player = world.name_player(&mut pl);
             world.set_player(PlayerId::new(1).unwrap(), pl);
             (player, group_obj::new_in(world, GroupKind::Selected, player, 0))
         });
@@ -694,11 +694,11 @@ mod tests {
         let (group, goal, pending) = owner.update(|world| {
             let group = group_obj::new_in(world, GroupKind::Active, 0, 0);
             world.goals_mut().enable_fixture_orders();
-            let goal = world.goals_mut().alloc(GOAL_GATHER, true, 0).to_raw();
+            let goal = world.goals_mut().alloc(GOAL_GATHER, true, 0);
             world.goals_mut().set_kind_state(goal, GoalKind::Gather(Gather::empty()));
-            world.groups_mut().get_mut(group).unwrap().goal = goal;
+            world.groups_mut().get_mut(group).unwrap().goal = Some(goal);
             let pending = OrderEnd::Clear.retire(world, group, None).unwrap();
-            assert_eq!(group_obj::goal_of(world, group), goal);
+            assert_eq!(group_obj::goal_of(world, group), Some(goal));
             assert_eq!(command_id(world, first_unit(world, group)), u32::MAX);
             (group, goal, pending)
         });
@@ -709,8 +709,8 @@ mod tests {
             let (_, handle) = world.units_mut().insert(unit, true);
             world.groups_mut().get_mut(group).unwrap().units = vec![handle];
             assert!(OrderEnd::Clear.retire(world, group, Some(released)).is_none());
-            assert!(world.goals().get_raw(goal).is_none());
-            assert_eq!(group_obj::goal_of(world, group), 0);
+            assert!(world.goals().get(goal).is_none());
+            assert_eq!(group_obj::goal_of(world, group), None);
             assert_eq!(command_id(world, first_unit(world, group)), 117);
         });
     }
@@ -725,7 +725,7 @@ mod tests {
             let mut pl = Box::new(Player::new());
             pl.rts.mPlayerID = 1;
             pl.group_lists = Some(Default::default());
-            let player = pl.as_handle();
+            let player = world.name_player(&mut pl);
             world.set_player(PlayerId::new(1).unwrap(), pl);
             (player, group_obj::new_in(world, GroupKind::Active, player, 0))
         });
@@ -751,19 +751,19 @@ mod tests {
             let mut pl = Box::new(Player::new());
             pl.rts.mPlayerID = 1;
             pl.group_lists = Some(Default::default());
-            let player = pl.as_handle();
+            let player = world.name_player(&mut pl);
             world.set_player(PlayerId::new(1).unwrap(), pl);
             let group = group_obj::new_in(world, GroupKind::Active, player, 0);
             world.goals_mut().enable_fixture_orders();
-            let goal = world.goals_mut().alloc(GOAL_GATHER, true, 0).to_raw();
+            let goal = world.goals_mut().alloc(GOAL_GATHER, true, 0);
             world.goals_mut().set_kind_state(goal, GoalKind::Gather(Gather::empty()));
-            world.groups_mut().get_mut(group).unwrap().goal = goal;
+            world.groups_mut().get_mut(group).unwrap().goal = Some(goal);
             (player, group, goal)
         });
         owner.update(|sim_world| group_obj::finish(&mut GameGroups::for_owner(owner), group, sim_world));
         owner.inspect(|w| {
-            assert!(w.goals().get_raw(goal).is_none());
-            assert_eq!(group_obj::goal_of(w, group), 0);
+            assert!(w.goals().get(goal).is_none());
+            assert_eq!(group_obj::goal_of(w, group), None);
             assert_eq!(group_obj::references(w, group), 2);
             let lists = w.player_by_handle(player).unwrap().group_lists.as_ref().unwrap();
             assert_eq!(lists.finished, [group]);
@@ -842,7 +842,7 @@ mod tests {
                 let mut pl = Box::new(Player::new());
                 pl.rts.mPlayerID = 1;
                 pl.group_lists = Some(Default::default());
-                let player = pl.as_handle();
+                let player = w.name_player(&mut pl);
                 w.set_player(slot, pl);
 
                 let mut make_unit = |uid: u32| {
@@ -860,7 +860,7 @@ mod tests {
                 let (id1, u1) = make_unit(101);
                 let (id2, u2) = make_unit(102);
 
-                let goal = w.goals_mut().alloc(1, true, 0).to_raw();
+                let goal = w.goals_mut().alloc(1, true, 0);
                 w.goals_mut().set_kind_state(
                     goal,
                     GoalKind::Location(crate::units::location::EeUnitsLocationGoal {
@@ -930,21 +930,21 @@ mod tests {
             GroupId::from_raw(act_b.to_raw())
         );
 
-        owner_a.update(|sim_world| group_obj::order_goal(&mut host_a, act_a, goal_a, true, Some(77), sim_world));
-        owner_b.update(|sim_world| group_obj::order_goal(&mut host_b, act_b, goal_b, false, Some(88), sim_world));
+        owner_a.update(|sim_world| group_obj::order_goal(&mut host_a, act_a, Some(goal_a), true, Some(77), sim_world));
+        owner_b.update(|sim_world| group_obj::order_goal(&mut host_b, act_b, Some(goal_b), false, Some(88), sim_world));
         assert_eq!(
             owner_a.inspect(|w| {
                 let f = group_obj::active_group_fields(w, act_a);
                 (group_obj::goal_of(w, act_a), f.mAction, f.mIsQueued, f.mMovesTogether)
             }),
-            (goal_a, 77, true, true)
+            (Some(goal_a), 77, true, true)
         );
         assert_eq!(
             owner_b.inspect(|w| {
                 let f = group_obj::active_group_fields(w, act_b);
                 (group_obj::goal_of(w, act_b), f.mAction, f.mIsQueued, f.mMovesTogether)
             }),
-            (goal_b, 88, false, false)
+            (Some(goal_b), 88, false, false)
         );
 
         owner_a.update(|sim_world| group_obj::remove_unit(&mut host_a, act_a, u1_a, sim_world));

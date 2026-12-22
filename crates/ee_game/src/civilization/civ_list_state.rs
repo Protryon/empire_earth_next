@@ -2,12 +2,9 @@
 //! model-backed screens' lists (the civilization choice's and the builder's; no toolkit list box of the class is
 //! made any more).
 
-use crate::civilization::civ_whole::*;
-
 /// A civilization list box whose lines live in Rust (a model-backed screen's: the screen has no toolkit form, so the
-/// list has no toolkit control). It answers the list's ops (`EE_SCREENS_CBW_L_*`) as the toolkit's `UILBString` base
-/// does (its lines, its selection) with the `EECBUIListBox` members beside them; the class's logic
-/// ([`crate::civilization::civ_list`]) runs on it through [`OwnList`].
+/// list has no toolkit control): the toolkit's `UILBString` base (its lines, its selection) with the `EECBUIListBox`
+/// members beside them; the class's logic ([`crate::civilization::civ_list`]) runs on it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CivListBox {
     pub lines: Vec<Vec<u8>>,
@@ -37,6 +34,11 @@ impl CivListBox {
     /// The selected line, when there are lines and a selection (`GetCurrentSelection`'s OK).
     pub fn current(&self) -> Option<u32> {
         (!self.lines.is_empty() && self.has_selection).then_some(self.selection)
+    }
+
+    /// The selected line's text.
+    pub fn current_line(&self) -> Option<Vec<u8>> {
+        self.current().map(|line| self.lines.get(line as usize).cloned().unwrap_or_default())
     }
 
     /// `UIListBox::ChangeSelectionIndex(index, fire, ..)`: past the end the last line; a change fires.
@@ -74,105 +76,12 @@ impl CivListBox {
     }
 }
 
-/// `GetCurrentSelection`'s error without a selection (`kErrorNotAllowed`).
-const ERROR_NOT_ALLOWED: i64 = 0xd;
-
-/// The list `p` of [`OwnList`]'s list ops: any non-zero value (the ops' callers take 0 for "no list").
-pub const OWN_LIST: usize = 1;
-
-/// A host whose list ops (`EE_SCREENS_CBW_L_*`) are a [`CivListBox`]'s (any list, [`OWN_LIST`] by convention) and
-/// whose other ops are `host`'s (none without one): the list box class's logic ([`crate::civilization::civ_list`]) over a
-/// Rust list. The list answers as the toolkit's `UILBString` base did (its lines, its selection) with the
-/// `EECBUIListBox` members beside them.
-pub struct OwnList<'a, H: CbHost + ?Sized> {
-    pub host: Option<&'a mut H>,
-    pub list: &'a mut CivListBox,
-}
-
-impl<H: CbHost + ?Sized> CbHost for OwnList<'_, H> {
-    fn op(
-        &mut self,
-        op: u32,
-        p: usize,
-        a: i64,
-        b: i64,
-        c: i64,
-        text: &[u8],
-        out: &mut EeScreensCbOut,
-        sim_world: &mut ee_sim::World,
-    ) -> i64 {
-        let list = &mut *self.list;
-        match op {
-            EE_SCREENS_CBW_L_COUNT => list.lines.len() as i64,
-            EE_SCREENS_CBW_L_LINE => {
-                out.text = list.lines.get(a as usize).cloned().unwrap_or_default();
-                0
-            }
-            EE_SCREENS_CBW_L_SET_LINE => {
-                if let Some(line) = list.lines.get_mut(a as usize) {
-                    *line = text.to_vec();
-                }
-                0
-            }
-            EE_SCREENS_CBW_L_APPEND => {
-                list.lines.push(text.to_vec());
-                0
-            }
-            EE_SCREENS_CBW_L_DELETE => {
-                list.delete(a as u32);
-                0
-            }
-            EE_SCREENS_CBW_L_DELETE_ALL => {
-                list.delete_all();
-                0
-            }
-            EE_SCREENS_CBW_L_SELECT => {
-                list.select(a as u32, b != 0);
-                0
-            }
-            EE_SCREENS_CBW_L_CURRENT => {
-                out.values.push(list.selection as i64);
-                if list.current().is_some() {
-                    0
-                } else {
-                    ERROR_NOT_ALLOWED
-                }
-            }
-            EE_SCREENS_CBW_L_AUTO => list.auto_select as i64,
-            EE_SCREENS_CBW_L_HAS => list.has_selection as i64,
-            EE_SCREENS_CBW_L_INDEX => list.selection as i64,
-            EE_SCREENS_CBW_L_FLAG => {
-                (match a {
-                    EE_SCREENS_CBW_FLAG_UPGRADES_ONLY => list.upgrades_only,
-                    EE_SCREENS_CBW_FLAG_SHOW_POINTS => list.show_points,
-                    EE_SCREENS_CBW_FLAG_SORT => list.sort,
-                    _ => false,
-                }) as i64
-            }
-            EE_SCREENS_CBW_L_SET_FLAG => {
-                let value = b != 0;
-                match a {
-                    EE_SCREENS_CBW_FLAG_UPGRADES_ONLY => list.upgrades_only = value,
-                    EE_SCREENS_CBW_FLAG_SHOW_POINTS => list.show_points = value,
-                    EE_SCREENS_CBW_FLAG_SORT => list.sort = value,
-                    _ => {}
-                }
-                0
-            }
-            // redrawing is the screen's (it draws the lines every frame)
-            EE_SCREENS_CBW_L_DIRTY => 0,
-            _ => self.host.as_deref_mut().map_or(0, |h| h.op(op, p, a, b, c, text, out, sim_world)),
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn a_list_selects_deletes_and_answers_its_ops() {
-        let sim_world = &mut ee_sim::World::new();
+    fn a_list_selects_and_deletes() {
         let mut l = CivListBox::new(true);
         assert_eq!(l.current(), None);
         l.select(3, true);
@@ -185,18 +94,7 @@ mod tests {
         assert_eq!((l.current(), l.lines.len()), (Some(1), 2));
         l.delete(1);
         assert_eq!(l.current(), Some(0));
-        let mut out = EeScreensCbOut::default();
-        let mut op = |l: &mut CivListBox, op: u32, a: i64, b: i64| {
-            OwnList::<dyn CbHost> { host: None, list: l }.op(op, OWN_LIST, a, b, 0, b"", &mut out, sim_world)
-        };
-        assert_eq!(op(&mut l, EE_SCREENS_CBW_L_CURRENT, 0, 0), 0);
-        assert_eq!(op(&mut l, EE_SCREENS_CBW_L_FLAG, EE_SCREENS_CBW_FLAG_SORT, 0), 1);
-        op(&mut l, EE_SCREENS_CBW_L_SET_FLAG, EE_SCREENS_CBW_FLAG_SORT, 0);
-        assert!(!l.sort);
         l.delete_all();
-        assert_eq!(op(&mut l, EE_SCREENS_CBW_L_CURRENT, 0, 0), 0xd);
-        // no redrawing (the screen draws), no host for the other ops
-        assert_eq!(op(&mut l, EE_SCREENS_CBW_L_DIRTY, 0, 0), 0);
-        assert_eq!(op(&mut l, EE_SCREENS_CBW_STRING, 7, 0), 0);
+        assert_eq!((l.current(), l.has_selection), (None, false));
     }
 }

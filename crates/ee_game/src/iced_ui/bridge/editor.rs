@@ -612,7 +612,7 @@ pub(crate) fn dispatch_editor_subscreens_action(action: editor_subscreens::Actio
             crate::editor::editor_tabsx::choose_trigger_entry(form, row, sim_world);
         }
         editor_subscreens::Action::SetAreaMode(mode) => {
-            crate::editor::editor_tabsx::select_area_mode(form, mode, sim_world);
+            crate::editor::editor_tabsx::select_area_mode(form, mode);
         }
         editor_subscreens::Action::ShowTriggerTab(page) => {
             crate::editor::editor_tabsx::show_trigger_tab(form, page.tab_control_id(), sim_world);
@@ -809,7 +809,7 @@ pub(crate) fn dispatch_editor_triggers_action(action: editor_triggers::Action, s
         editor_triggers::Action::Minimap(input) => dispatch_editor_minimap(input, sim_world),
         editor_triggers::Action::EditClause(edit) => crate::editor::editor_form_ffi::edit_clause(edit, sim_world),
         editor_triggers::Action::JumpToEntry(kind, selection) => {
-            crate::editor::editor_trigx_ffi::ee_screens_trgx_trigger_jump(kind, selection, sim_world)
+            crate::editor::editor_trigger_ffi::jump_to_entry(kind, selection, sim_world)
         }
         editor_triggers::Action::Statement(action) => {
             crate::editor::editor_tabsx::statement_action(form, action, sim_world)
@@ -903,7 +903,7 @@ pub(crate) fn dispatch_editor_triggers_action(action: editor_triggers::Action, s
             crate::editor::scenario_editor_ffi::select_object_mode(form, mode, sim_world);
         }
         editor_triggers::Action::SetAreaMode(mode) => {
-            crate::editor::editor_tabsx::select_area_mode(form, mode, sim_world);
+            crate::editor::editor_tabsx::select_area_mode(form, mode);
         }
         editor_triggers::Action::ScenarioEvent(event) => {
             crate::editor::scenario_editor_ffi::dispatch(form, event, sim_world);
@@ -958,21 +958,14 @@ pub(crate) fn dispatch_editor_triggers_action(action: editor_triggers::Action, s
 mod tests {
     use super::*;
     use crate::editor::editor_events::QuickFile;
-    use crate::editor::editor_form::{EditorForm, EE_SCREENS_SEFM_UI_HIDDEN};
-    use crate::editor::editor_players::SeplHost;
+    use crate::editor::editor_form::{EditorForm, GroupCall, TabHost, EE_SCREENS_SEFM_UI_HIDDEN};
 
-    struct DummySeplHost;
-    impl SeplHost for DummySeplHost {
-        fn op(
-            &mut self,
-            _op: u32,
-            _p: [usize; 3],
-            _i: &mut [i32; 4],
-            _f: &mut [f32; 4],
-            _sim_world: &mut ee_sim::World,
-        ) -> i32 {
-            0
-        }
+    struct DummyTabHost;
+    impl TabHost for DummyTabHost {
+        fn group_call(&mut self, _: usize, _: GroupCall, _: &mut ee_sim::World) {}
+        fn set_full_view(&mut self, _: bool) {}
+        fn redraw(&mut self) {}
+        fn set_game_view(&mut self, _: [f32; 4]) {}
     }
 
     struct DummyUiHost;
@@ -1052,9 +1045,9 @@ mod tests {
         assert_eq!(first, [0., 0., 1024., 606.]);
         assert_eq!(second, [0., 0., 1024., 447.]);
         assert_eq!(form.get(EE_SCREENS_SEFM_UI_HIDDEN), 0);
-        form.set_game_view(&mut DummySeplHost, first, true, world);
+        form.set_game_view(&mut DummyTabHost, first, true, world);
         assert_eq!(form.get(EE_SCREENS_SEFM_UI_HIDDEN), 1);
-        form.set_game_view(&mut DummySeplHost, second, false, world);
+        form.set_game_view(&mut DummyTabHost, second, false, world);
         assert_eq!(form.get(EE_SCREENS_SEFM_UI_HIDDEN), 0);
     }
 }

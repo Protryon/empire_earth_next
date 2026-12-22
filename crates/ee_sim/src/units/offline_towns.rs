@@ -148,8 +148,9 @@ pub(super) fn install(world: &mut World, bytes: &[u8]) -> Result<(), &'static st
 
 #[test]
 fn towns_restore_slot_geometry_and_counter_before_region_links() {
-    fn roster(id: PlayerId) -> World {
+    fn roster(id: PlayerId, first_handle: u32) -> World {
         let mut world = World::new();
+        world.skip_handles(first_handle);
         let mut owner = Box::new(crate::world::Player::new());
         owner.rts.mPlayerID = id.raw().into();
         owner.lists = Some(Box::default());
@@ -157,7 +158,7 @@ fn towns_restore_slot_geometry_and_counter_before_region_links() {
         world
     }
     let seat = PlayerId::new(2).unwrap();
-    let mut source = roster(seat);
+    let mut source = roster(seat, 0);
     assert!(capture(&source).unwrap().is_empty());
     source.area_ids.town = 7;
     let owner = source.player_handle(seat);
@@ -173,7 +174,7 @@ fn towns_restore_slot_geometry_and_counter_before_region_links() {
         source.player_mut(seat).unwrap().lists.as_mut().unwrap()[PlayerList::Towns].extend([0, h]);
     }
     let bytes = capture(&source).unwrap();
-    let mut target = roster(seat);
+    let mut target = roster(seat, 9);
     assert!(install(&mut target, &bytes[..bytes.len() - 1]).is_err());
     assert!(capture(&target).unwrap().is_empty());
     assert!(install(&mut World::new(), &bytes).is_err());

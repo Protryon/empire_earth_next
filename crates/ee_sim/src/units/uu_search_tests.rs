@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::{GoalId, UnitClassHandle};
 use std::collections::HashMap;
 
 #[derive(Debug, PartialEq)]
@@ -10,7 +11,7 @@ enum Event {
     CheckIgnored,
     Ignored(u64, u64, bool),
     Ignore(u64, u64),
-    Retarget(u64, u64, u64),
+    Retarget(u64, Option<GoalId>, u64),
     Screen(u64),
 }
 #[derive(Default)]
@@ -59,8 +60,8 @@ impl SearchData for Mock {
     fn attacked_by(&mut self, _uni_t: u64, _t: u64) -> bool {
         false
     }
-    fn visible_class(&mut self, _unit: u64, t: u64, mode: TargetMode) -> Option<u64> {
-        (mode != TargetMode::List || self.complex(t) != 0).then_some(1)
+    fn visible_class(&mut self, _unit: u64, t: u64, mode: TargetMode) -> Option<UnitClassHandle> {
+        (mode != TargetMode::List || self.complex(t) != 0).then_some(UnitClassHandle::fixture(1))
     }
     fn stats(&self, _: u64) -> EeCombatSearchIn {
         self.stats
@@ -90,14 +91,14 @@ impl SearchData for Mock {
         self.log.push(Event::Id);
         unit as i32 * 10
     }
-    fn class(&mut self, unit: u64) -> u64 {
+    fn class(&mut self, unit: u64) -> Option<UnitClassHandle> {
         self.log.push(Event::Class(unit));
-        unit
+        UnitClassHandle::from_u64(unit)
     }
-    fn priest(&mut self, _class: u64) -> bool {
+    fn priest(&mut self, _class: Option<UnitClassHandle>) -> bool {
         false
     }
-    fn can_attack_class(&mut self, _unit: u64, _class: u64) -> bool {
+    fn can_attack_class(&mut self, _unit: u64, _class: Option<UnitClassHandle>) -> bool {
         self.attackable
     }
     fn has_ignored(&mut self, _unit: u64) -> bool {
@@ -116,7 +117,7 @@ impl SrHost for Mock {
     fn list_stats(&mut self, _unit: u64, _sim_world: &crate::World) -> EeCombatSearchIn {
         self.stats
     }
-    fn region_part_allowed(&mut self, _: u64, _: (u64, u64), _sim_world: &mut crate::World) -> bool {
+    fn region_part_allowed(&mut self, _: u64, _: (u64, UnitClassHandle), _sim_world: &mut crate::World) -> bool {
         true
     }
     fn can_convert(&mut self, _uni_t: u64, _t: u64, _sim_world: &mut crate::World) -> bool {
@@ -129,7 +130,7 @@ impl SrHost for Mock {
     fn ignore(&mut self, unit: u64, t: u64, _sim_world: &mut crate::World) {
         self.log.push(Event::Ignore(unit, t))
     }
-    fn retarget(&mut self, unit: u64, goal: u64, t: u64, _sim_world: &mut crate::World) {
+    fn retarget(&mut self, unit: u64, goal: Option<GoalId>, t: u64, _sim_world: &mut crate::World) {
         self.log.push(Event::Retarget(unit, goal, t))
     }
     fn distance_squared(&mut self, unit: u64, t: u64, x: f32, y: f32, _sim_world: &mut crate::World) -> f32 {
@@ -495,14 +496,23 @@ fn find_new_target_retargets_the_choice() {
     for candidate in [2, 1, 5] {
         grid.add(1, 2, candidate);
     }
-    assert!(find_new_target(&mut m, MELEE, (41, UNIT), (10, 20), 3, false, Some(&grid), sim_world));
+    assert!(find_new_target(
+        &mut m,
+        MELEE,
+        (Some(GoalId::fixture(41)), UNIT),
+        (10, 20),
+        3,
+        false,
+        Some(&grid),
+        sim_world
+    ));
     assert_eq!(m.reads, 3); // two eligibility checks, then all CBFT IDs
     assert_eq!(m.log[..3], [Event::Screen(5), Event::Screen(1), Event::Screen(2)]);
-    assert!(m.log.contains(&Event::Retarget(UNIT, 41, 2)));
+    assert!(m.log.contains(&Event::Retarget(UNIT, GoalId::tagged(41), 2)));
     let w = words(&m.records[0]);
     assert_eq!(w, vec![1000, 10, 20, 3, 0, 1, 2, 10, 20, 1, 20]);
     let mut m = Mock::default();
-    assert!(!find_new_target(&mut m, NEAR_OLD, (41, UNIT), (0, 0), 1, true, None, sim_world));
+    assert!(!find_new_target(&mut m, NEAR_OLD, (Some(GoalId::fixture(41)), UNIT), (0, 0), 1, true, None, sim_world));
     assert!(!m.log.iter().any(|e| matches!(e, Event::Retarget(..))));
 }
 

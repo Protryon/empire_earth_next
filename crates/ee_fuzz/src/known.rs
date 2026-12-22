@@ -1,0 +1,213 @@
+//! The findings still open (docs/progress/fuzzing.md has each one's place, cause and consequence). The runner steps
+//! past these so that it can report new ones. With the fix of a finding, move its entry to [`FIXED`] and its test in
+//! `tests/findings.rs` to the fixed ones.
+
+use ee_sim::netmsg::ffi::{self, Incoming};
+
+/// How a finding shows.
+pub enum Shows {
+    /// A panic whose place and message contain both texts of one of these pairs.
+    Panic(&'static [(&'static str, &'static str)]),
+    /// It ends the process or takes memory in proportion to a declared size: inputs this accepts are not run.
+    Skip(fn(&[u8]) -> bool),
+}
+
+pub struct Known {
+    pub id: &'static str,
+    /// The targets that reach it.
+    pub targets: &'static [&'static str],
+    pub shows: Shows,
+    /// Small inputs that show it.
+    pub inputs: fn() -> Vec<Vec<u8>>,
+}
+
+pub const KNOWN: &[Known] = &[];
+
+/// A finding whose reader refuses it now.
+pub struct Fixed {
+    pub id: &'static str,
+    pub target: &'static str,
+    pub inputs: fn() -> Vec<Vec<u8>>,
+}
+
+/// Inputs that must stay harmless (`tests/findings.rs`).
+pub const FIXED: &[Fixed] = &[
+    Fixed {
+        id: "undefined-message-type",
+        target: "packet_factory",
+        // an engine type, a game type, and a tick whose nested input is one
+        inputs: || vec![b"\0\x2c".to_vec(), b"\0\xc2".to_vec(), tick_of(b"\0\xc2\0\0", 1)],
+    },
+    Fixed { id: "transfer-stream-closed", target: "client_receive", inputs: || vec![closed_transfer()] },
+    Fixed {
+        id: "chunk-declared-size",
+        target: "chunk",
+        inputs: || vec![[&[0; 12][..], b"\x0d\0\0\0PK01\xff\xff\xff\xff\0\x06\0\0\0"].concat()],
+    },
+    Fixed { id: "archive-declared-size", target: "archive", inputs: archives },
+    Fixed { id: "gltf-node-depth", target: "gltf", inputs: || vec![node_chain(2_000)] },
+    Fixed {
+        id: "gltf-index-overflow",
+        target: "gltf",
+        inputs: || {
+            let view = r#"{"buffer":0,"byteOffset":132,"#;
+            vec![model_with(&[(view, r#"{"buffer":0,"byteOffset":18446744073709551615,"#)])]
+        },
+    },
+    Fixed {
+        id: "gltf-vertex-starts",
+        target: "gltf",
+        inputs: || vec![model_with(&[(r#""vertexStarts":[0]"#, r#""vertexStarts":[50000000]"#)])],
+    },
+    Fixed {
+        id: "gltf-declared-counts",
+        target: "gltf",
+        inputs: || {
+            let one = |from: &str, to: &str| model_with(&[(from, to)]);
+            vec![
+                one(r#""lod0Ranges":[[0,"#, r#""lod0Ranges":[[100000000,"#),
+                one(r#"{"bufferView":4,"componentType":5123,"count":3"#, r#"{"componentType":5123,"count":120000000"#),
+                one(r#""buffers":[{"byteLength":"#, r#""buffers":[{"byteLength":900000"#),
+            ]
+        },
+    },
+    Fixed { id: "gltf-cycle-check", target: "gltf", inputs: || vec![node_chain(40_000)] },
+    Fixed {
+        id: "nested-ticks",
+        target: "packet_factory",
+        inputs: || vec![(0..1500).fold(tick_of(b"", 0), |inner, _| tick_of(&inner, 1))],
+    },
+    Fixed { id: "civ-name-length", target: "civ_file", inputs: || vec![b"\xff\xff\xff\xff".to_vec()] },
+    Fixed {
+        id: "png-dimensions",
+        target: "png",
+        // 16384 x 16384, 8-bit RGBA, no pixels
+        inputs: || {
+            vec![b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\x40\0\0\0\x40\0\x08\x06\0\0\0\0\0\0\0\0\0\0\x10IDAT".to_vec()]
+        },
+    },
+    Fixed { id: "quoted-delete", target: "numbers", inputs: || vec![b"\x7f".to_vec()] },
+    Fixed { id: "table-row-number", target: "db_tables", inputs: || vec![far_row()] },
+    Fixed { id: "archive-offset-overflow", target: "archive", inputs: || vec![long_member()] },
+    Fixed { id: "recording-size", target: "recording", inputs: || vec![b"\0\0\0\0\0\0\0\0\xff\xff\xff\xff".to_vec()] },
+    Fixed {
+        id: "recording-truncated",
+        target: "recording",
+        inputs: || vec![Vec::new(), vec![0; 8], b"\0\0\0\0\0\0\0\0\x01\0\0\0".to_vec()],
+    },
+];
+
+/// The open finding whose inputs must not be run, if `data` is one.
+pub fn skipped(target: &str, data: &[u8]) -> Option<&'static str> {
+    KNOWN.iter().find(|k| k.targets.contains(&target) && matches!(k.shows, Shows::Skip(is) if is(data))).map(|k| k.id)
+}
+
+/// The open finding a panic belongs to.
+pub fn panicked(target: &str, what: &str) -> Option<&'static str> {
+    let shows = |k: &Known| matches!(k.shows, Shows::Panic(pairs) if pairs.iter().any(|p| what.contains(p.0) && what.contains(p.1)));
+    KNOWN.iter().find(|k| k.targets.contains(&target) && shows(k)).map(|k| k.id)
+}
+
+/// The lockstep's tick, the message that carries other messages.
+fn tick() -> u8 {
+    let nested = |t: &u8| {
+        let class = ffi::ee_netmsg_class_of_type(*t);
+        let layout = crate::targets::network::classes().find(|c| c.0 == class);
+        layout.is_some_and(|c| c.1.fields.iter().any(|f| matches!(f.kind, ee_sim::netmsg::schema::Kind::Inputs)))
+    };
+    (0x20..=0x3c).find(nested).expect("a message with inputs")
+}
+
+/// A tick with `count` nested messages, `inputs` their bytes; the members before them are zero.
+fn tick_of(inputs: &[u8], count: u8) -> Vec<u8> {
+    let mut data = vec![0, tick(), 0, 0];
+    loop {
+        data.push(0);
+        let class = ffi::ee_netmsg_class_of_type(data[1]);
+        if let Ok(message) = ffi::try_import(class, data.as_slice()) {
+            let at = message.members.iter().find_map(|m| match m {
+                Incoming::Inputs { offset, .. } => Some(*offset),
+                _ => None,
+            });
+            data.truncate(at.expect("inputs"));
+            data.push(count);
+            data.extend_from_slice(inputs);
+            return data;
+        }
+    }
+}
+
+/// Seven bytes of a transfer record, then a closed socket read until their count passes the record's size.
+fn closed_transfer() -> Vec<u8> {
+    let class = ffi::ee_netmsg_class_of_type(crate::targets::network::TRANSFER);
+    let size = ffi::ee_netmsg_fixed_size(class) as usize;
+    let piece = size / 2 + 1;
+    let mut data = (piece as u16).to_le_bytes().to_vec();
+    data.resize(2 + piece, 0);
+    data.extend([0, 0]);
+    data
+}
+
+fn archives() -> Vec<Vec<u8>> {
+    use ee_base::fs::{Archive, FatEntry, MemoryBuffer};
+    let file = |fat: &[u8]| {
+        let mut out = MemoryBuffer::new(1024, true, 1);
+        Archive::new().write_header(&mut out).expect("a memory file");
+        [out.contents(), fat].concat()
+    };
+    // a name; a tag; a member (at 0, over a file that does not matter to it)
+    let name = file(b"\x12\0\0\0\xff\xff\xff\xff");
+    let tag = file(b"\0\0\0\0\x01\0\0\0\xff\xff\xff\xff");
+    let mut table = MemoryBuffer::new(1024, true, 1);
+    let mut archive = Archive::new();
+    let block = b"PK01\xff\xff\xff\xff\0\x06\0\0\0";
+    archive.fat_insert(b"a", FatEntry { start: 0, end: 0, length: block.len() as i32 });
+    archive.write_fat(&mut table).expect("a memory file");
+    let start = file(table.contents()).len();
+    archive.set_file_offsets(start as u32);
+    let mut table = MemoryBuffer::new(1024, true, 1);
+    archive.write_fat(&mut table).expect("a memory file");
+    let member = [file(table.contents()), block.to_vec()].concat();
+    vec![name, tag, member]
+}
+
+/// A table whose second member starts past the i32 range (12, then i32::MAX more).
+fn long_member() -> Vec<u8> {
+    use ee_base::fs::{Archive, FatEntry, MemoryBuffer};
+    let mut out = MemoryBuffer::new(1024, true, 1);
+    let mut archive = Archive::new();
+    archive.fat_insert(b"a", FatEntry { start: 0, end: 0, length: i32::MAX });
+    archive.write_header(&mut out).expect("a memory file");
+    archive.write_fat(&mut out).expect("a memory file");
+    archive.write_tags(&mut out).expect("a memory file");
+    out.contents().to_vec()
+}
+
+/// The dbterrain table's seed, its one row at four million (the reader takes up to 16,777,215, but a child of 1 GiB
+/// is refused that many row slots, politely).
+fn far_row() -> Vec<u8> {
+    let seeds = crate::seeds::db_tables();
+    let seed = seeds.iter().find(|s| s[1..].starts_with(b"#eedata dbterrain\n")).expect("dbterrain");
+    let text = String::from_utf8(seed.clone()).expect("a small index, then text");
+    text.replacen("\n0,", "\n4000000,", 1).into_bytes()
+}
+
+/// The seed with an `EE_model` extension, some of its text replaced.
+fn model_with(changes: &[(&str, &str)]) -> Vec<u8> {
+    let mut text = String::from_utf8(crate::seeds::gltf().swap_remove(1)).expect("JSON");
+    for (from, to) in changes {
+        assert!(text.contains(from), "{from} is not in the seed");
+        text = text.replacen(from, to, 1);
+    }
+    text.into_bytes()
+}
+
+/// `count` nodes with a mesh, each the child of the one before.
+fn node_chain(count: usize) -> Vec<u8> {
+    let text = String::from_utf8(crate::seeds::gltf().swap_remove(0)).expect("JSON");
+    let from = text.find(r#""nodes":[{"#).expect("the nodes") + 9;
+    let to = text.find(r#"],"meshes""#).expect("the meshes");
+    let mut nodes: String = (1..count).map(|i| format!(r#"{{"mesh":0,"children":[{i}]}},"#)).collect();
+    nodes += r#"{"mesh":0}"#;
+    [&text[..from], &nodes, &text[to..]].concat().into_bytes()
+}

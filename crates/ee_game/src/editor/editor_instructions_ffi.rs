@@ -1,5 +1,5 @@
 //! Synchronize the editor's Instructions draft with scenario media and localization actions.
-use crate::editor::editor_form::{SharedEditorModel, EE_SCREENS_SEFM_GROUP_ENTER, EE_SCREENS_SEFM_GROUP_LOAD};
+use crate::editor::editor_form::SharedEditorModel;
 use crate::editor::editor_instructions::{Instructions, LOCALIZATION};
 pub(crate) use crate::editor::editor_selt_ffi::{export_localization, import_localization};
 use crate::ui_runtime::startup_files::{directory, file_names, native};
@@ -21,7 +21,7 @@ pub(super) fn create(form: usize, index: &mut u32) -> (SharedEditorModel, &'stat
     (model, owner)
 }
 
-fn refresh(model: &SharedEditorModel) {
+pub(super) fn refresh(model: &SharedEditorModel) {
     let lists = SOURCES.map(|(dir, ext)| (file_names(&directory(dir)), ext));
     let mut model = model.lock();
     for (media, (names, ext)) in model.instructions_mut().files.iter_mut().zip(lists) {
@@ -29,58 +29,48 @@ fn refresh(model: &SharedEditorModel) {
     }
 }
 
-pub(super) fn call(
-    _owner: &crate::sim_world::WorldCell,
-    model: &SharedEditorModel,
-    slot: i32,
-    sim_world: &mut ee_sim::World,
-) {
-    if slot == EE_SCREENS_SEFM_GROUP_ENTER {
-        refresh(model);
-        return;
-    }
-    let Some(mid) = crate::editor::editor_world::current_manager(sim_world) else {
+/// The scenario's instructions read into the draft.
+pub(super) fn load(model: &SharedEditorModel, sim_world: &ee_sim::World) {
+    let Some(mid) = crate::editor::editor_world::current_manager(sim_world) else { return };
+    let Some((names, texts, file)) = (|world: &ee_sim::World| {
+        let mgr = world.scenario().manager(mid)?;
+        let m = &mgr.media_strings;
+        Some((
+            [m.mMapFile.bytes_vec(), m.mMovieFile.bytes_vec(), m.mSoundFile.bytes_vec()],
+            [m.mInstructions.bytes_vec(), m.mAftermath.bytes_vec(), m.mHints.bytes_vec(), m.mHistory.bytes_vec()],
+            mgr.data.mExportFileName.bytes_vec(),
+        ))
+    })(sim_world) else {
         return;
     };
-    if slot == EE_SCREENS_SEFM_GROUP_LOAD {
-        let Some((names, texts, file)) = (|world: &ee_sim::World| {
-            let mgr = world.scenario().manager(mid)?;
-            let m = &mgr.media_strings;
-            Some((
-                [m.mMapFile.bytes_vec(), m.mMovieFile.bytes_vec(), m.mSoundFile.bytes_vec()],
-                [m.mInstructions.bytes_vec(), m.mAftermath.bytes_vec(), m.mHints.bytes_vec(), m.mHistory.bytes_vec()],
-                mgr.data.mExportFileName.bytes_vec(),
-            ))
-        })(sim_world) else {
-            return;
-        };
-        let mut path = directory(SOURCES[0].0);
-        path.extend_from_slice(&file);
-        let readable = !file.is_empty() && native(&path).is_some_and(|path| std::fs::File::open(path).is_ok());
-        let mut model = model.lock();
-        let d = model.instructions_mut();
-        for (media, name) in d.files.iter_mut().zip(names) {
-            media.name = name;
-        }
-        d.texts = texts;
-        d.load_localization(&file, readable);
-    } else {
-        // Leaving the tab also stores the current edits.
-        let draft = model.lock().instructions.clone();
-        (|world: &mut ee_sim::World| {
-            let Some(mgr) = world.scenario_mut().manager_mut(mid) else { return };
-            let m = &mut mgr.media_strings;
-            for (value, media) in [&mut m.mMapFile, &mut m.mMovieFile, &mut m.mSoundFile].into_iter().zip(&draft.files)
-            {
-                value.assign_bytes(&media.name);
-            }
-            for (value, text) in
-                [&mut m.mInstructions, &mut m.mAftermath, &mut m.mHints, &mut m.mHistory].into_iter().zip(&draft.texts)
-            {
-                value.assign_bytes(text);
-            }
-        })(sim_world);
+    let mut path = directory(SOURCES[0].0);
+    path.extend_from_slice(&file);
+    let readable = !file.is_empty() && native(&path).is_some_and(|path| std::fs::File::open(path).is_ok());
+    let mut model = model.lock();
+    let d = model.instructions_mut();
+    for (media, name) in d.files.iter_mut().zip(names) {
+        media.name = name;
     }
+    d.texts = texts;
+    d.load_localization(&file, readable);
+}
+
+/// The draft stored into the scenario.
+pub(super) fn store(model: &SharedEditorModel, sim_world: &mut ee_sim::World) {
+    let Some(mid) = crate::editor::editor_world::current_manager(sim_world) else { return };
+    let draft = model.lock().instructions.clone();
+    (|world: &mut ee_sim::World| {
+        let Some(mgr) = world.scenario_mut().manager_mut(mid) else { return };
+        let m = &mut mgr.media_strings;
+        for (value, media) in [&mut m.mMapFile, &mut m.mMovieFile, &mut m.mSoundFile].into_iter().zip(&draft.files) {
+            value.assign_bytes(&media.name);
+        }
+        for (value, text) in
+            [&mut m.mInstructions, &mut m.mAftermath, &mut m.mHints, &mut m.mHistory].into_iter().zip(&draft.texts)
+        {
+            value.assign_bytes(text);
+        }
+    })(sim_world);
 }
 
 pub(crate) fn draft(form: usize) -> std::sync::Arc<Instructions> {
@@ -88,18 +78,15 @@ pub(crate) fn draft(form: usize) -> std::sync::Arc<Instructions> {
 }
 
 pub(crate) fn submit(form: usize, id: u32) {
-    use crate::editor::scenario_editor::{lookup_text, EE_SCREENS_SE_TEXT_EDIT_LINE};
+    use crate::editor::scenario_editor::{lookup_text, LookupText};
     if id == LOCALIZATION {
         return;
     }
     let draft = draft(form);
     let Some(field) = draft.field(id) else { return };
-    let text = lookup_text(1, |which, key| {
-        if which == EE_SCREENS_SE_TEXT_EDIT_LINE {
-            field.to_vec()
-        } else {
-            crate::hud::hud_direct::resource_string(key as i64).unwrap_or_default().to_vec()
-        }
+    let text = lookup_text(1, |text| match text {
+        LookupText::Line(_) => field.to_vec(),
+        LookupText::String(id) => crate::hud::hud_direct::resource_string(id as i64).unwrap_or_default().to_vec(),
     });
     if !text.is_empty() {
         crate::editor::editor_form_ffi::update_model(form, |m| m.instructions_mut().edit(id, text));

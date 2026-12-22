@@ -2604,7 +2604,7 @@ pub enum EeDataList {
     Colors = 5,
 }
 
-/// One entry of a list (boxed: its address is the sim's upgrade and behaviour handle until the list is cleared).
+/// One entry of a list.
 enum Entry {
     StartingResources(EeDataStartingResourcesFields),
     GameVariant(EeDataGameVariantFields),

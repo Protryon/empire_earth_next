@@ -14,7 +14,7 @@ pub(crate) struct Sea {
 impl SeaPlacement for Mock {
     fn create_at(
         &mut self,
-        _: u64,
+        _: Option<UnitClassHandle>,
         t: GeTransformation,
         player: i32,
         foundation: bool,
@@ -86,13 +86,13 @@ fn a_new_submarine_is_grounded_then_put_on_the_seabed() {
     let mut m = [[0.0f32; 4]; 4];
     m[0][3] = 1.0;
     m[1][3] = 2.0;
-    let unit = submerged_create_unit_at(&mut h, 1, &m, -1, true, 9, sim_world);
+    let unit = submerged_create_unit_at(&mut h, Some(UnitClassHandle::fixture(1)), &m, -1, true, 9, sim_world);
     assert_eq!(unit, 40);
     assert_eq!(h.sea.creation, Some((-1, true, 9)));
     assert_eq!(h.sea.seabed, Some((41, [1.0, 2.0, -0.5])));
     assert_eq!(h.sea.placed, Some((41, [1.0, 2.0, -3.0])));
     let mut h = Mock::default();
-    submerged_create_unit(&mut h, 1, [3.0, 4.0, -4.0], 2, false, 0, sim_world);
+    submerged_create_unit(&mut h, Some(UnitClassHandle::fixture(1)), [3.0, 4.0, -4.0], 2, false, 0, sim_world);
     assert_eq!(h.ground_calls[0].1, [3.0, 4.0, -4.0]);
     assert_eq!(h.sea.creation, Some((2, false, 0)));
     assert_eq!(h.sea.created_at, 1);
@@ -102,10 +102,10 @@ fn a_new_submarine_is_grounded_then_put_on_the_seabed() {
 fn a_submarine_joins_its_tile_as_its_complex_unit() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().with_complex(8).with_tile(5);
-    submerged_add_to_tile(&mut h, 1, 7, sim_world);
+    submerged_add_to_tile(&mut h, Some(UnitClassHandle::fixture(1)), 7, sim_world);
     assert_eq!(h.ground.tiles, [(5, 8, true)]);
     let mut h = Mock::default().with_complex(8);
-    submerged_add_to_tile(&mut h, 1, 7, sim_world);
+    submerged_add_to_tile(&mut h, Some(UnitClassHandle::fixture(1)), 7, sim_world);
     assert!(h.ground.tiles.is_empty());
 }
 
@@ -114,15 +114,15 @@ fn a_submarine_arrives_when_slow_or_sinking() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
     h.ground.hull.sinking = true;
-    assert!(submerged_has_arrived(&mut h, 1, 2, 9.0, sim_world));
+    assert!(submerged_has_arrived(&mut h, Some(UnitClassHandle::fixture(1)), 2, 9.0, sim_world));
     let mut h = Mock::default().with_coords(3, 0);
-    assert!(submerged_has_arrived(&mut h, 1, 2, 0.05, sim_world));
-    assert!(!submerged_has_arrived(&mut h, 1, 2, 0.06, sim_world));
+    assert!(submerged_has_arrived(&mut h, Some(UnitClassHandle::fixture(1)), 2, 0.05, sim_world));
+    assert!(!submerged_has_arrived(&mut h, Some(UnitClassHandle::fixture(1)), 2, 0.06, sim_world));
     let mut h = Mock::default();
     h.ground.waypoints.0 = 2;
     h.ground.hull.radius = 1.0;
-    assert!(submerged_has_arrived(&mut h, 1, 2, 1.0, sim_world));
-    assert!(!submerged_has_arrived(&mut h, 1, 2, 1.5, sim_world));
+    assert!(submerged_has_arrived(&mut h, Some(UnitClassHandle::fixture(1)), 2, 1.0, sim_world));
+    assert!(!submerged_has_arrived(&mut h, Some(UnitClassHandle::fixture(1)), 2, 1.5, sim_world));
 }
 
 fn adjust_depth(
@@ -233,12 +233,12 @@ fn the_water_and_cruise_tiles() {
 fn water_units_are_made_on_the_water_plane() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
-    assert_eq!(naval_citizen_create_unit(&mut h, 1, 3, 4, 2, true, 9, sim_world), 40);
+    assert_eq!(naval_citizen_create_unit(&mut h, Some(UnitClassHandle::fixture(1)), 3, 4, 2, true, 9, sim_world), 40);
     assert_eq!(h.sea.creation, Some((2, true, 9)));
     assert_eq!(h.sea.location, [3.0, 4.0, 0.0]);
     let mut m = [[0.0f32; 4]; 4];
     m[2][3] = 5.0;
-    assert_eq!(naval_priest_create_unit_at(&mut h, 1, &m, 2, false, 9, sim_world), 40);
+    assert_eq!(naval_priest_create_unit_at(&mut h, Some(UnitClassHandle::fixture(1)), &m, 2, false, 9, sim_world), 40);
     assert_eq!(h.sea.location[2], 0.0);
 }
 
@@ -247,10 +247,10 @@ fn docks_sit_on_the_water_and_buildings_just_above_the_ground() {
     let sim_world = &mut crate::World::new();
     let mut p = [1.0f32, 2.0, 3.0];
     let mut h = Mock::default().unit_type(UNIT_TYPE_DOCK);
-    building_ground_location(&mut h, 1, &mut p, sim_world);
+    building_ground_location(&mut h, UnitClassHandle::fixture(1), &mut p, sim_world);
     assert_eq!(p[2], 0.0);
     let mut h = Mock::default();
-    building_ground_location(&mut h, 1, &mut p, sim_world);
+    building_ground_location(&mut h, UnitClassHandle::fixture(1), &mut p, sim_world);
     assert_eq!(p[2], BUILDING_LIFT);
 }
 

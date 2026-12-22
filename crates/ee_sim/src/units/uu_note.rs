@@ -371,7 +371,7 @@ impl<'a> Note<'a> {
     }
     /// A class by unit type (-2: none).
     #[cfg(test)]
-    pub(crate) fn c(&self, class: u64) -> &Self {
+    pub(crate) fn c(&self, class: crate::ids::UnitClassHandle) -> &Self {
         if self.on {
             self.i(class_type(class));
         }
@@ -456,8 +456,8 @@ fn player_id(player: u64) -> i64 {
     unit_id(player)
 }
 #[cfg(test)]
-fn class_type(class: u64) -> i64 {
-    unit_id(class)
+fn class_type(class: crate::ids::UnitClassHandle) -> i64 {
+    unit_id(class.raw_u64())
 }
 
 #[cfg(test)]
@@ -651,7 +651,7 @@ mod tests {
         let first = [8u32, 3, (-4i32) as u32, 9, 1, 2, 3, 1];
         {
             let n = Note::begin(14);
-            n.f(1.5).t(&[[1, 2]]).ids([(-2i32) as u32, 5].into_iter()).pl(0).c(4);
+            n.f(1.5).t(&[[1, 2]]).ids([(-2i32) as u32, 5].into_iter()).pl(0).c(crate::ids::UnitClassHandle::fixture(4));
         }
         {
             // the point, matrix and point-list words, and a footprint's empty tiles (-3 each)

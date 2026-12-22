@@ -2,17 +2,18 @@
 //! Each goal receives its own position; there is no shared scratch buffer.
 #![cfg(not(test))]
 
+use crate::ids::UnitClassHandle;
 use crate::units::goal_calls as goals;
 use crate::units::unit_sweep::{Order, Producer};
 pub struct UnitSweepHost<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
 
 impl UnitSweepHost<'_> {
-    pub fn produce(&mut self, producer: Producer, class: u64, sim_world: &mut crate::World) -> bool {
+    pub fn produce(&mut self, producer: Producer, class: UnitClassHandle, sim_world: &mut crate::World) -> bool {
         crate::units::uc_produce::produce_unit(
             &mut crate::units::uc_body::game::Game::for_owner(self.0),
             producer.class,
             producer.unit,
-            class,
+            Some(class),
             false,
             sim_world,
         )
@@ -34,7 +35,7 @@ impl UnitSweepHost<'_> {
         crate::units::goals::unit_set_goal_in(
             self.0,
             unit,
-            crate::units::goals::QueueEntry { index: 0, goal },
+            crate::units::goals::QueueEntry { index: 0, goal: Some(goal) },
             false,
             sim_world,
         );

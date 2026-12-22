@@ -79,10 +79,10 @@ impl PlayerSlider {
 
 impl GameOptions {
     pub const SLOTS: u32 = IDS.len() as u32;
-    pub fn new(first_slot: u32, [min, max, default, _]: [i32; 4]) -> Self {
+    pub fn new(first_slot: u32, limits: super::UnitLimits) -> Self {
         Self {
             first_slot: Some(first_slot),
-            population: PlayerSlider::new([600, 114, 724, 133], [min, max, default]),
+            population: PlayerSlider::new([600, 114, 724, 133], [limits.min, limits.max, limits.default]),
             wonders: PlayerSlider::new([600, 166, 724, 185], [0, 6, 3]),
             checks: [false; 5],
         }
@@ -127,7 +127,7 @@ impl GameOptions {
 
 #[test]
 fn drag_keeps_the_thumb_between_steps_and_clicks_page_one_unit() {
-    let mut options = GameOptions::new(800, [100, 1200, 1000, 0]);
+    let mut options = GameOptions::new(800, super::UnitLimits { min: 100, max: 1200, default: 1000 });
     assert_eq!(options.per_player(3), 333);
     let slider = &mut options.population;
     assert_eq!(slider.thumb(), [686, 114, 705, 133]);

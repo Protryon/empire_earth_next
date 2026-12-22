@@ -6,6 +6,7 @@
 
 use super::notes::{Active, NoteStream, Output};
 use crate::app::capture::Recording;
+use crate::ids::UnitClassHandle;
 use std::sync::Arc;
 
 /// "UCBD"
@@ -21,7 +22,7 @@ pub trait NoteWorld {
     /// `((const RTSUnit*)unit)->mUnitID` of a live unit
     fn unit_id(&self, unit: u64) -> u32;
     /// `class->mUnitType` of a live class
-    fn class_type(&self, class: u64) -> u32;
+    fn class_type(&self, class: Option<UnitClassHandle>) -> u32;
     /// the complex unit's waypoints: location x, y, z, distance, start distance
     fn path(&self, unit: u64) -> Vec<[f32; 5]>;
     /// `mPhysicalModel.GetLocation()`'s x, y, z
@@ -40,7 +41,7 @@ impl NoteWorld for crate::World {
     fn unit_id(&self, unit: u64) -> u32 {
         self.units().get_by_handle(unit).map_or(0, |u| u.rts.mUnitID)
     }
-    fn class_type(&self, class: u64) -> u32 {
+    fn class_type(&self, class: Option<UnitClassHandle>) -> u32 {
         self.unit_classes().by_handle(class).map_or(0, |c| c.fields.mUnitType)
     }
     fn path(&self, unit: u64) -> Vec<[f32; 5]> {
@@ -57,10 +58,7 @@ impl NoteWorld for crate::World {
     }
     fn goal(&self, unit: u64) -> Option<(u8, Option<[f32; 3]>)> {
         let view = crate::world::UnitView::from_world_handle(self, unit)?;
-        let goal = view.goal_handle();
-        if goal == 0 {
-            return None;
-        }
+        let goal = view.goal_id()?;
         let kind = view.goal_in(self).map_or(0, |g| g.0);
         let point = matches!(kind, crate::units::location::GOAL_LOCATION | crate::combat::goal_heal::GOAL_HEAL_UNIT)
             .then(|| crate::units::location::movement_in(self, goal).location);
@@ -128,11 +126,11 @@ impl Note {
         self.i(v)
     }
     /// `C`: a class's unit type (-2: none)
-    pub fn c<N: NoteWorld + ?Sized>(&mut self, n: &N, class: u64) -> &mut Self {
+    pub fn c<N: NoteWorld + ?Sized>(&mut self, n: &N, class: Option<UnitClassHandle>) -> &mut Self {
         if self.scope.is_none() {
             return self;
         }
-        let v = if class == 0 { -2 } else { i64::from(n.class_type(class)) };
+        let v = if class.is_none() { -2 } else { i64::from(n.class_type(class)) };
         self.i(v)
     }
     /// `Ts`: a tile vector's length and tiles

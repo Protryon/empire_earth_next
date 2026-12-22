@@ -200,8 +200,8 @@ are not sorted). A name loses a trailing `.NNN` (three digits: Blender's duplica
 Primitives must be triangle lists with the same number of morph targets; missing NORMAL/TEXCOORD_0 are zero. Frame
 f's values are float32(base + delta), then `frameFixes`. Each EE_model entry is used only when it is well-formed and
 consistent (the vertex starts reproduce the same vertices where ranges overlap; `lod0Ranges` counts equal the
-primitives'; every LOD range lies inside its index array and indexes inside its material's vertices; all LODs or
-none); a malformed `frameFixes` or `ee_textureIndex` is an error. Tag positions and transforms of frame f are sampled
+primitives' and the ranges end within their sum; every LOD range lies inside its index array and indexes inside its
+material's vertices; all LODs or none); a malformed `frameFixes` or `ee_textureIndex` is an error. Tag positions and transforms of frame f are sampled
 at time float32(f/10): STEP holds a key, LINEAR interpolates in double precision, CUBICSPLINE uses its key values.
 Bounding boxes are always computed. The texture name is the image's `name`, else its URI's file stem.
 

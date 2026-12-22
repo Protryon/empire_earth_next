@@ -1,6 +1,8 @@
 //! A full tree sends the gatherer along a line from its last eligible nearby drop site (or itself)
 //! to the target. The nearby units and each tile's contents are detached before callbacks.
 
+use crate::ids::UnitClassHandle;
+
 const RESOURCE_WOOD: u32 = 3;
 
 trait ForestMap {
@@ -40,7 +42,7 @@ impl ForestMap for super::uu_cases::View<'_> {
 /// Read-only map and unit facts. A route is planned entirely before any
 /// gather callbacks, while each later tile is read from the live map.
 trait GatherMap: ForestMap {
-    fn gather_class(&mut self, unit: u64, tree: u64, tile: [i32; 2]) -> Option<u64>;
+    fn gather_class(&mut self, unit: u64, tree: u64, tile: [i32; 2]) -> Option<Option<UnitClassHandle>>;
     fn resource_type(&mut self, unit: u64) -> u32;
     fn animal(&mut self, resource: u64) -> bool;
     fn tile(&mut self, unit: u64) -> [i32; 2];
@@ -101,7 +103,7 @@ struct Walk {
 #[derive(Clone, Copy)]
 struct Probe {
     tree: u64,
-    class: u64,
+    class: Option<UnitClassHandle>,
 }
 enum Decision {
     Finish(u64),
@@ -187,7 +189,7 @@ pub(crate) mod game {
     }
 
     impl GatherMap for View<'_> {
-        fn gather_class(&mut self, unit: u64, tree: u64, [x, y]: [i32; 2]) -> Option<u64> {
+        fn gather_class(&mut self, unit: u64, tree: u64, [x, y]: [i32; 2]) -> Option<Option<UnitClassHandle>> {
             crate::units::eu_body::gather_class_in(self.0, (unit, tree), (x.into(), y.into()), (false, false))
         }
         fn resource_type(&mut self, unit: u64) -> u32 {
@@ -365,10 +367,12 @@ mod tests {
         }
     }
     impl GatherMap for Mock {
-        fn gather_class(&mut self, unit: u64, tree: u64, tile: [i32; 2]) -> Option<u64> {
+        fn gather_class(&mut self, unit: u64, tree: u64, tile: [i32; 2]) -> Option<Option<UnitClassHandle>> {
             match (unit, tree, tile) {
-                (UNIT, 9, [7, 7]) => Some(42),
-                (UNIT, 10, [7, 7]) if self.change_class && !self.checked.is_empty() => Some(43),
+                (UNIT, 9, [7, 7]) => Some(Some(UnitClassHandle::fixture(42))),
+                (UNIT, 10, [7, 7]) if self.change_class && !self.checked.is_empty() => {
+                    Some(Some(UnitClassHandle::fixture(43)))
+                }
                 _ => None,
             }
         }
@@ -446,9 +450,9 @@ mod tests {
         fn has_gather_point(&mut self, unit: u64, probe: Probe, _sim_world: &crate::World) -> bool {
             self.checked.push(probe);
             if self.change_class {
-                (unit, probe.tree, probe.class) == (UNIT, 10, 43)
+                (unit, probe.tree, probe.class) == (UNIT, 10, Some(UnitClassHandle::fixture(43)))
             } else {
-                (unit, probe.tree, probe.class) == (UNIT, 9, 42)
+                (unit, probe.tree, probe.class) == (UNIT, 9, Some(UnitClassHandle::fixture(42)))
             }
         }
     }
@@ -538,7 +542,10 @@ mod tests {
         };
         assert_eq!(gather_next_tree(&mut h, UNIT, TREE, sim_world), 10);
         assert_eq!(h.tiles, [[5, 5], [6, 6], [7, 7]]);
-        assert_eq!(h.checked.iter().map(|p| (p.tree, p.class)).collect::<Vec<_>>(), [(9, 42), (10, 43)]);
+        assert_eq!(
+            h.checked.iter().map(|p| (p.tree, UnitClassHandle::opt_u64(p.class))).collect::<Vec<_>>(),
+            [(9, 42), (10, 43)]
+        );
         assert_eq!(h.map_reads, 3);
     }
 

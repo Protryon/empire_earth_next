@@ -3,6 +3,7 @@
 #![cfg(not(test))]
 
 use crate::app::minimap::live::{Movement, UnitDot};
+use crate::ids::UnitClassHandle;
 use crate::tech::area_records::{ModifierGraphic, ModifierPass};
 use crate::units::cls_status::{self as st, Clock, StatusHost};
 use crate::units::step::{self, UnitStep};
@@ -37,7 +38,7 @@ impl StatusHost for UnitStep<'_> {
             hidden_from_viewer: super::uu_reads::cloaked_from_viewer(world, u),
         })
     }
-    fn cloak_radius(&self, class: u64) -> i64 {
+    fn cloak_radius(&self, class: Option<UnitClassHandle>) -> i64 {
         super::unit_queries::UnitQueries { class, unit: self.handle }
             .resolve(self.world)
             .dispatch()
@@ -54,7 +55,7 @@ impl StatusHost for UnitStep<'_> {
         Continue(Some(pass.value.into()))
     }
     fn camouflage_range(&self) -> Option<(f32, f32)> {
-        let target = super::unit_queries::UnitQueries { unit: self.handle, class: 0 }.resolve(self.world);
+        let target = super::unit_queries::UnitQueries { unit: self.handle, class: None }.resolve(self.world);
         if target.unit()?.complex.mU32C == 0 {
             return None;
         }
@@ -145,12 +146,12 @@ fn clock_in(world: &crate::World) -> Clock {
 /// Both class updates can pause for a callback. Only the phase data
 /// survives. A moving target can replace the turret model or the unit.
 enum StatusTick {
-    Camouflage(u64, st::Camouflage),
+    Camouflage(Option<UnitClassHandle>, st::Camouflage),
     Turrets(Option<[f32; 2]>),
 }
 enum StatusPause {
-    Camouflage(u64, st::Camouflage, Box<Output>),
-    Location(u64),
+    Camouflage(Option<UnitClassHandle>, st::Camouflage, Box<Output>),
+    Location(crate::ids::GoalId),
 }
 impl StatusTick {
     fn advance(self, world: &mut crate::World, unit: u64) -> Option<StatusPause> {
@@ -192,7 +193,7 @@ impl StatusTick {
 
 pub fn ee_units_st_camouflage_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    class: u64,
+    class: Option<UnitClassHandle>,
     unit: u64,
     sim_world: &mut crate::World,
 ) {
@@ -204,7 +205,7 @@ pub(super) fn turn_turrets(owner: &dyn crate::world::game_hooks::GameWorld, unit
 }
 
 impl UnitStep<'_> {
-    pub(super) fn regenerate_power(self, class: u64) {
+    pub(super) fn regenerate_power(self, class: Option<UnitClassHandle>) {
         let interval = i64::from(self.world.data.rules.combat.power_regeneration_interval);
         let clock = clock_in(self.world);
         self.power(class, clock, interval);

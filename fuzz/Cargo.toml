@@ -1,0 +1,221 @@
+# cargo-fuzz over crates/ee_fuzz's targets (docs/progress/fuzzing.md). A workspace of its own: it needs nightly and
+# Linux, and the game's workspace never builds it.
+#
+#     cargo +nightly fuzz run <target> -- -max_len=65536 -timeout=30 -rss_limit_mb=2048 -malloc_limit_mb=1024
+[package]
+name = "ee_fuzz_targets"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+ee_fuzz = { path = "../crates/ee_fuzz" }
+libfuzzer-sys = "0.4"
+
+[[bin]]
+name = "netmsg"
+path = "fuzz_targets/netmsg.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "packet_factory"
+path = "fuzz_targets/packet_factory.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "unit_lists"
+path = "fuzz_targets/unit_lists.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "tcp_datagrams"
+path = "fuzz_targets/tcp_datagrams.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "client_receive"
+path = "fuzz_targets/client_receive.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "recording"
+path = "fuzz_targets/recording.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "discovery"
+path = "fuzz_targets/discovery.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "compression"
+path = "fuzz_targets/compression.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "chunk"
+path = "fuzz_targets/chunk.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "archive"
+path = "fuzz_targets/archive.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "save_header"
+path = "fuzz_targets/save_header.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "save_file"
+path = "fuzz_targets/save_file.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "save_start"
+path = "fuzz_targets/save_start.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "save_roster"
+path = "fuzz_targets/save_roster.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "save_terrain"
+path = "fuzz_targets/save_terrain.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "save_regions"
+path = "fuzz_targets/save_regions.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "path_storage"
+path = "fuzz_targets/path_storage.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "graph_storage"
+path = "fuzz_targets/graph_storage.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "civ_file"
+path = "fuzz_targets/civ_file.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "yaml"
+path = "fuzz_targets/yaml.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "csv"
+path = "fuzz_targets/csv.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "numbers"
+path = "fuzz_targets/numbers.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "db_tables"
+path = "fuzz_targets/db_tables.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "rules"
+path = "fuzz_targets/rules.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "png"
+path = "fuzz_targets/png.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "gltf"
+path = "fuzz_targets/gltf.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "glb"
+path = "fuzz_targets/glb.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "lobby_json"
+path = "fuzz_targets/lobby_json.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "relay_frame"
+path = "fuzz_targets/relay_frame.rs"
+test = false
+doc = false
+bench = false

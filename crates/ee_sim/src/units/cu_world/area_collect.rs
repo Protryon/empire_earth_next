@@ -51,7 +51,7 @@ impl Collection {
         index: usize,
     ) -> Option<(AreaEffectHandle, Scope)> {
         let effect = *crate::units::rec::unit_in(world, source)?.complex.mAreaEffects.items.get(index)?;
-        let fields = records.fields(effect.raw());
+        let fields = records.fields(effect);
         if let Some(owner) = fields.mUnit.and_then(|owner| crate::units::rec::unit_in(world, owner.raw() as u64)) {
             if owner.complex.mIsDisabled && matches!(owner.complex.mDisabledReason, 0x1a | 0x1c) {
                 return None;
@@ -66,8 +66,7 @@ impl Collection {
         while unit != 0 {
             let target = world.units().get_by_handle(unit).and_then(|u| world.units().get(u.unit.mComplexUnit?));
             if let Some(target) = target.map(crate::world::Unit::as_handle) {
-                let check =
-                    world.area_effects.coverage_in(world, effect.raw(), target, Some((self.player, self.point)));
+                let check = world.area_effects.coverage_in(world, effect, target, Some((self.player, self.point)));
                 if check.is_some_and(|check| check.covers_global(world)) {
                     let (records, units) = world.effects_and_units();
                     scope.apply(records, units, effect, self.source, target);
@@ -111,7 +110,7 @@ impl Cursor {
                     };
                     let check = world.area_effects.coverage_in(
                         world,
-                        effect.raw(),
+                        *effect,
                         target,
                         Some((self.area.player, self.area.point)),
                     );
@@ -151,7 +150,7 @@ enum Scope {
 
 impl Scope {
     fn of(world: &crate::World, records: &AreaEffects, effect: AreaEffectHandle) -> Self {
-        let t = records.template_fields(effect.raw());
+        let t = records.template_fields(effect);
         if t.mRadius <= 0. {
             Self::AllPlayers { players: crate::app::active::player_limit(world) }
         } else {
@@ -173,9 +172,9 @@ impl Scope {
         if healing && source == target {
             return None;
         }
-        records.effects.retain(effect.raw());
+        records.effects.retain(effect);
         units.get_by_handle_mut(target).expect("covered target").complex.mAffectingAreaEffects.items.push(effect);
-        let fields = records.fields(effect.raw());
+        let fields = records.fields(effect);
         if affects_cloak(&fields) {
             crate::units::player_rest::set_cloakable_chain(units, target, true);
         }
@@ -198,12 +197,11 @@ mod tests {
     fn make(records: &mut AreaEffects, fields: EeAreaEffectTemplateFields) -> AreaEffectHandle {
         let kind = fields.mKind;
         let t = crate::tech::area_records::AreaRecords::default().template_from_parts(fields, Default::default());
-        AreaEffectHandle::from_raw(records.effects.insert(AreaEffectHead {
+        records.effects.insert(AreaEffectHead {
             template: Some(t.clone().into()),
             count: EeAreaEffectCount { mReferenceCount: 1 },
             fields: EeAreaEffectFields { mKind: kind, ..Default::default() },
-        }))
-        .unwrap()
+        })
     }
 
     #[test]
@@ -219,9 +217,7 @@ mod tests {
         unit.physical_model.location.m[0][3] = 7.;
         let (key, source) = w.units_mut().insert(unit, true);
         let (owner, handle) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-        records
-            .effects
-            .update(scaled.raw(), |r| r.fields.mUnit = crate::ids::AreaOwnerHandle::from_raw(handle as usize));
+        records.effects.update(scaled, |r| r.fields.mUnit = crate::ids::AreaOwnerHandle::from_raw(handle as usize));
         assert!(Collection::read(&w, w.units().get_by_handle(source).unwrap(), &records).is_none());
         w.units_mut().get_mut(key).unwrap().complex.mIsBuilt = true;
         assert_eq!(records.radius_in(&w, scaled), 0.);
@@ -304,7 +300,7 @@ mod tests {
                 assert!(effects.is_empty());
             }
         }
-        assert_eq!(world.area_effects.effects.read(effect.raw(), |e| e.count.mReferenceCount), 3);
+        assert_eq!(world.area_effects.effects.read(effect, |e| e.count.mReferenceCount), 3);
     }
 
     #[test]
@@ -354,7 +350,7 @@ mod tests {
         world.units_mut().get_by_handle_mut(source).unwrap().complex.mAreaEffects.items.pop();
         assert_eq!(cursor.advance(&mut world), Some((c, graphic)));
         assert_eq!(cursor.advance(&mut world), None);
-        assert_eq!(world.area_effects.effects.read(heal.raw(), |e| e.count.mReferenceCount), 3);
+        assert_eq!(world.area_effects.effects.read(heal, |e| e.count.mReferenceCount), 3);
     }
 
     #[test]
@@ -374,7 +370,7 @@ mod tests {
         let graphic = AreaGraphicHandle::from_raw(40);
         records.replace_graphic(heal, graphic);
         assert_eq!(scope.apply(&mut records, &mut units, heal, source, target), graphic);
-        assert_eq!(records.effects.read(heal.raw(), |e| e.count.mReferenceCount), 3);
+        assert_eq!(records.effects.read(heal, |e| e.count.mReferenceCount), 3);
         assert!(!units.get_by_handle(target).unwrap().complex.mIsCloakable);
         let cloak = make(
             &mut records,

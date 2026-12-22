@@ -1,5 +1,6 @@
 //! The simulation operations that run during each class update.
 #![cfg(not(test))]
+use crate::ids::UnitClassHandle;
 use crate::units::uc_anim::*;
 
 use crate::units::uc_rest::*;
@@ -21,7 +22,7 @@ use crate::units::ucp_people::game as people;
 pub(super) struct Sequence {
     pub kind: UpdateSequence,
     pub target: super::upd_entry::UpdateTarget,
-    pub class: u64,
+    pub class: UnitClassHandle,
     pub capture: Option<std::sync::Arc<crate::app::capture::Recording>>,
 }
 
@@ -30,7 +31,7 @@ pub(super) type ClassAction = Action<Box<super::goal_obj::GoalCall>>;
 
 impl Sequence {
     fn queries(&self) -> UnitQueries<UnitRef> {
-        UnitQueries { unit: self.target.unit, class: self.class }
+        UnitQueries { unit: self.target.unit, class: Some(self.class) }
     }
 
     pub(super) fn prepare(&self, world: &mut crate::World, read: Read) -> ClassAction {
@@ -48,7 +49,7 @@ impl Sequence {
             LiveUpdate { owner, queries: self.queries(), capture: self.capture.as_deref(), conversion_due: false };
         let next = action.run(self.kind, self.target.frame, &mut effects, sim_world);
         if effects.conversion_due {
-            people::convert_due(owner, self.class, self.target.unit.handle, sim_world);
+            people::convert_due(owner, Some(self.class), self.target.unit.handle, sim_world);
         }
         next
     }

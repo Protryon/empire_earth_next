@@ -3,6 +3,7 @@
 //! before a callback can run another effect.
 use super::run_state::EeScenarioRunState;
 use super::unit_change::UnitMutation;
+use crate::ids::UnitClassHandle;
 use crate::scenario::fields::EeScenarioObjectFields;
 use crate::units::atc::Airport;
 use ee_base::math::types::{Ge2DPoint, GeTransformation, GeVector};
@@ -256,7 +257,12 @@ impl<'a> CreationView<'a> {
         Self(world)
     }
 
-    fn class(&self, search: &super::placement::Search, unit_type: i32, copy_from: Option<u32>) -> u64 {
+    fn class(
+        &self,
+        search: &super::placement::Search,
+        unit_type: i32,
+        copy_from: Option<u32>,
+    ) -> Option<UnitClassHandle> {
         let world = self.0;
         match copy_from {
             Some(index) => {
@@ -265,15 +271,13 @@ impl<'a> CreationView<'a> {
                 let handle = crate::units::uu_cases::scenario_unit_in(world, id);
                 crate::world::UnitView::from_world_handle(world, handle)
                     .and_then(|u| u.class_in(world))
-                    .map_or(0, |k| k.handle())
+                    .map(|k| k.handle())
             }
-            None => {
-                usize::try_from(unit_type).ok().and_then(|index| world.unit_classes().handle_at(index)).unwrap_or(0)
-            }
+            None => usize::try_from(unit_type).ok().and_then(|index| world.unit_classes().handle_at(index)),
         }
     }
 
-    pub(super) fn is_wall(&self, owner: u64, class: u64) -> bool {
+    pub(super) fn is_wall(&self, owner: u64, class: Option<UnitClassHandle>) -> bool {
         use crate::units::player::PlayerQuery;
         let world = self.0;
         let tech = world.unit_classes().by_handle(class).map_or(0, |k| k.fields.mTechnology);
@@ -745,7 +749,7 @@ mod live {
     fn create_wall(
         scene: views::ScenarioContext<'_>,
         run: &mut EeScenarioRun,
-        class: u64,
+        class: Option<UnitClassHandle>,
         owner: u64,
         sim_world: &mut crate::World,
     ) -> u64 {
@@ -784,7 +788,7 @@ mod live {
     enum Spawn {
         Plan,
         Commit(crate::ids::ScenarioElementId),
-        Place(Request, u64),
+        Place(Request, Option<UnitClassHandle>),
         Prepare(Request, u64, Creation),
         Ground(crate::ids::ScenarioElementId, u64),
         Changed(u64),
@@ -792,8 +796,8 @@ mod live {
 
     enum SpawnAction {
         Generate(u32, crate::scenario::fields::EeScenarioObjectFields),
-        Search(Request, u64, crate::scenario::placement::Search),
-        Create(Request, u64, Option<u64>),
+        Search(Request, Option<UnitClassHandle>, crate::scenario::placement::Search),
+        Create(Request, Option<UnitClassHandle>, Option<u64>),
         Prepare(Request, u64, Preparation),
         Publish(crate::ids::ScenarioElementId, u64, u64),
         Change(u64, PendingChange),
@@ -1236,7 +1240,7 @@ mod tests {
             assert!(search.area.is_none());
             let creation = CreationView::new(world);
             let class = creation.class(&search, 0, None);
-            assert_ne!(class, 0);
+            assert_ne!(class, None);
             assert!(!creation.is_wall(0, class));
             assert!(matches!(
                 CreationView::new(world).placed_unit(handle, Some(object)),

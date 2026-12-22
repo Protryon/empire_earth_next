@@ -112,7 +112,7 @@ pub(super) fn capture_facts_in(world: &crate::World, unit: u64) -> Option<PathCa
         _ => (0.0, 0.0),
     };
     // No handle is -1 on the wire. A stale nonzero handle was encoded as 0.
-    let kind = u.complex.mGoalState.map_or(-1, |id| i32::from(world.goals().kind_id(id.to_raw()).0));
+    let kind = u.complex.mGoalState.map_or(-1, |id| i32::from(world.goals().kind_id(id).0));
     Some(PathCapture {
         done: u.complex.mIsPathDone,
         requests: u.complex.mNumPathRequests,
@@ -210,7 +210,7 @@ impl UnitRoute {
                 [tile.0 as f32 + 0.5, tile.1 as f32 + 0.5, 0.0],
             );
             self.delivered = true;
-            let entry = goals::QueueEntry { index: 0, goal };
+            let entry = goals::QueueEntry { index: 0, goal: Some(goal) };
             return Some(if self.command.attack { RouteAction::Insert(entry) } else { RouteAction::Set(entry) });
         }
         if std::mem::take(&mut self.refresh) {
@@ -246,7 +246,7 @@ mod tests {
         let original = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
         let attack = world.goals_mut().alloc(GOAL_ATTACK_UNIT, false, 0);
         let mut location = EeUnitsLocationGoal { location: [1.25, -2.5, 4.0], forced_move: true, ..Default::default() };
-        world.goals_mut().set_kind_state(original.to_raw(), GoalKind::Location(location));
+        world.goals_mut().set_kind_state(original, GoalKind::Location(location));
         let mut u = Box::new(crate::world::Unit::new(true));
         u.complex.mGoalState = Some(original);
         let (id, handle) = world.units_mut().insert(u, false);
@@ -256,18 +256,18 @@ mod tests {
         u.rts.mTile = Some(crate::ids::TilePos::new(0, 0));
         u.push_owned_goal_queue(Box::new(EeUnitsGoalQueue {
             unit: handle,
-            goals: vec![original.to_raw()],
+            goals: vec![Some(original)],
             ..Default::default()
         }));
         let captured = capture_facts_in(&world, handle).unwrap();
         assert_eq!((captured.queued, captured.kind, captured.xy), (1, 1, (1.25, -2.5)));
         assert_eq!(prepare_unit_path(&mut world, handle), Some(UnitPath { attack: false, forced: true }));
         location.auto_waypoint = true;
-        world.goals_mut().set_kind_state(original.to_raw(), GoalKind::Location(location));
+        world.goals_mut().set_kind_state(original, GoalKind::Location(location));
         assert_eq!(prepare_unit_path(&mut world, handle), None);
         world.units_mut().get_mut(id).unwrap().complex.mGoalState = Some(attack);
         assert_eq!(prepare_unit_path(&mut world, handle), None);
-        world.units_mut().get_mut(id).unwrap().owned_goal_queue_mut(0).unwrap().goals.insert(0, attack.to_raw());
+        world.units_mut().get_mut(id).unwrap().owned_goal_queue_mut(0).unwrap().goals.insert(0, Some(attack));
         assert_eq!(prepare_unit_path(&mut world, handle), Some(UnitPath { attack: true, forced: true }));
         let captured = capture_facts_in(&world, handle).unwrap();
         assert_eq!((captured.queued, captured.kind, captured.xy), (2, 2, (0.0, 0.0)));

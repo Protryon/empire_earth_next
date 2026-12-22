@@ -277,6 +277,7 @@ mod access_tests {
 
         let setup_world = |cap: i32, tile_x: i32| {
             let mut world = crate::World::new();
+            world.skip_handles(cap as u32);
             let mut player = Box::new(Player::new());
             let mut cp = Box::new(crate::world::player::ComputerPlayer::new());
             cp.fields.mPopulationCap = cap;
@@ -328,6 +329,7 @@ mod access_tests {
     fn selection_read_in_isolates_two_worlds_with_identical_slots_and_unit_ids() {
         let setup_world = |cap: i32, tile_xy: (i32, i32), hp: i32| {
             let mut world = crate::World::new();
+            world.skip_handles(cap as u32);
             let slot = crate::ids::PlayerId::from_index(1).unwrap();
             let mut player = Box::new(Player::new());
             let mut cp = Box::new(crate::world::player::ComputerPlayer::new());

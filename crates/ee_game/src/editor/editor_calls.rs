@@ -5,11 +5,11 @@
 
 pub(crate) use real::*;
 
-use crate::editor::editor_players::{Players, SeplHost};
+use crate::editor::editor_players::{Players, PlayersHost};
 
 /// Take a shared reference to the Players tab before invoking the host. A page
 /// change may immediately read this tab again while populating a tech list.
-pub(crate) fn with_players<T: Default>(group: usize, run: impl FnOnce(&Players, &mut dyn SeplHost) -> T) -> T {
+pub(crate) fn with_players<T: Default>(group: usize, run: impl FnOnce(&Players, &mut dyn PlayersHost) -> T) -> T {
     #[cfg(not(test))]
     if let Some(tab) = crate::editor::editor_groups_ffi::players_tab(group) {
         let mut host = tab.host;
@@ -22,45 +22,26 @@ pub(crate) fn with_players<T: Default>(group: usize, run: impl FnOnce(&Players, 
 
 #[cfg(not(test))]
 mod real {
-    use crate::editor::{editor_form_ffi, editor_groups_ffi, editor_tscreen::TriggerCommand, editor_unit_ffi};
-
-    pub use editor_unit_ffi::{
-        EE_SCREENS_SEUN_REFRESH, EE_SCREENS_SEUN_RESELECT, EE_SCREENS_SEUN_SHOW_CARGO, EE_SCREENS_SEUN_SHOW_UNIT,
+    use crate::editor::{
+        editor_form_ffi, editor_groups_ffi, editor_tscreen::TriggerCommand, editor_tscreen_ffi::TriggerPages,
     };
 
     // SAFETY (every entry below): the handles are the live objects (or NULL) the caller names
     pub fn segr_tab(g: usize) -> usize {
         editor_groups_ffi::initialized(g)
     }
-    pub fn segr_call(g: usize, slot: i32, x: f32, y: f32, sim_world: &mut ee_sim::World) {
-        editor_groups_ffi::dispatch(g, slot, x, y, sim_world)
-    }
-    pub fn seun_call(tab: usize, what: u32, a: i32, p: usize, sim_world: &mut ee_sim::World) {
-        if let Some(event) = editor_unit_ffi::UnitEvent::decode(what, a != 0, [0.; 2], p) {
-            editor_unit_ffi::send_unit_event(tab, event, sim_world);
-        }
-    }
     pub(crate) use editor_form_ffi::{exit_after_save, run_form_command, tab_group};
     pub fn sefm_selected_count() -> u32 {
         editor_form_ffi::selected_unit_count()
-    }
-    /// Only the effects and trigger statement hosts still send numbered messages.
-    pub fn sets_call(tab: usize, what: u32, a: u32, sim_world: &mut ee_sim::World) {
-        let command = match what {
-            8 => TriggerCommand::ShowTab(a),
-            11 | 12 => TriggerCommand::ShowText(what == 12),
-            13 | 14 => TriggerCommand::ShowAlphaSort(what == 14),
-            _ => return,
-        };
-        send_trigger(tab, command, sim_world);
     }
     pub fn send_trigger(group: usize, command: TriggerCommand, sim_world: &mut ee_sim::World) {
         if let Some(tab) = editor_groups_ffi::trigger_tab(group) {
             tab.handle(command, sim_world);
         }
     }
-    pub fn sets_sub_op(tab: usize, k: u32, what: u32, a: u32, b: u32, sim_world: &mut ee_sim::World) -> u32 {
-        editor_groups_ffi::trigger_tab(tab).map_or(0, |tab| tab.sub_op(k, what, a, b, sim_world))
+    /// The trigger tab `tab`'s pages, when it is a trigger tab.
+    pub fn with_trigger_pages<R>(tab: usize, call: impl FnOnce(&TriggerPages) -> R) -> Option<R> {
+        editor_groups_ffi::trigger_tab(tab).map(|pages| call(&pages))
     }
     pub fn area_center() -> Option<[f32; 2]> {
         editor_form_ffi::editor_snapshot().trigger_area.center()
@@ -69,16 +50,9 @@ mod real {
 
 #[cfg(test)]
 mod real {
-    // (the FFI modules' numbers, which the tests do not build)
-    pub(crate) const EE_SCREENS_SEUN_RESELECT: u32 = 9;
-    pub(crate) const EE_SCREENS_SEUN_SHOW_CARGO: u32 = 13;
-    pub(crate) const EE_SCREENS_SEUN_SHOW_UNIT: u32 = 15;
-
     pub(crate) fn segr_tab(_: usize) -> usize {
         0
     }
-    pub(crate) fn segr_call(_: usize, _: i32, _: f32, _: f32, _sim_world: &mut ee_sim::World) {}
-    pub(crate) fn seun_call(_: usize, _: u32, _: i32, _: usize, _sim_world: &mut ee_sim::World) {}
     pub(crate) fn tab_group(_: usize, _: u32) -> usize {
         0
     }
@@ -92,9 +66,6 @@ mod real {
         _: crate::editor::editor_tscreen::TriggerCommand,
         _sim_world: &mut ee_sim::World,
     ) {
-    }
-    pub(crate) fn sets_sub_op(_: usize, _: u32, _: u32, _: u32, _: u32, _sim_world: &mut ee_sim::World) -> u32 {
-        0
     }
     pub(crate) fn area_center() -> Option<[f32; 2]> {
         None

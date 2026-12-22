@@ -1,0 +1,83 @@
+--- a/classic_lua/main.lua
++++ b/classic_lua/main.lua
+@@ -313,6 +313,46 @@
+         R.danger_at(memory, x, y) and 1 or 0))
+ end
+
++-- The observer only runs on the continuation. Keep the first five minutes
++-- of each worker's actual route, sampling current positions every five seconds.
++local routes = {}
++local function follow(view, memory)
++    local towers
++    for _, id in ipairs(ai.keys(routes)) do
++        local r = routes[id]
++        if r.next <= view.time then
++            local u = ai.unit(id)
++            if not u or view.time > r.finish then
++                routes[id] = nil
++            else
++                r.next = r.next + 5000
++                if not towers then
++                    towers = {}
++                    for _, bid in ipairs(ai.units{category="building", built=true}) do
++                        local b = ai.unit(bid)
++                        if b and (b.attack or 0) > 0 and b.type:find("tower") then
++                            towers[#towers+1] = b
++                        end
++                    end
++                end
++                local x, y = u.x, u.y
++                local army = #ai.units{category="soldier", near={x, y, 8}, limit=32}
++                local enemy = #ai.seen{armed=true, enemy=true, near={x, y, 8}, limit=32}
++                local cover = 0
++                for _, b in ipairs(towers) do
++                    local range = (b.range or 0) / 100
++                    if R.d2(x, y, b.x, b.y) <= range * range then cover = cover + 1 end
++                end
++                local job = u.target and ai.unit(u.target)
++                local target = job and string.format("%s:%d,%d", job.type, job.x, job.y) or "-"
++                print(string.format("classic_lua arrival.path id=%d at=%d,%d army=%d foes=%d towers=%d recent=%d"
++                    .. " doing=%s job=%s inside=%d", id, x, y, army, enemy, cover,
++                    R.danger_at(memory, x, y) and 1 or 0, u.action or "-", target, u.inside or 0))
++            end
++        end
++    end
++end
++
+ local function events(view, memory)
+     local cp = memory.cp
+     local list = memory.hits or {}
+@@ -325,6 +365,7 @@
+     for _, e in ipairs(list) do
+         if e.kind == "created" and (e.type == T.C.citizen or e.type == T.C.female_citizen) then
+             entry(memory, e.unit, "created", e.time)
++            routes[e.unit] = {next = e.time, finish = e.time + 300000}
+         end
+         if e.kind == "attacked" then
+             cp.last_damaged = view.time
+@@ -342,6 +383,7 @@
+             end
+         end
+     end
++    follow(view, memory)
+     ARMY.on_events(view, memory, list)
+ end
+
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -609,6 +609,15 @@
+             break
+         end
+         -- The next request can use this same building in this step.
++        if q.class == C.citizen then
++            local p = units[j]
++            local half = (R.class_of(p.type).size or 0) // 2
++            local x, y = p.x + half, p.y + half
++            local risk = #ai.seen{enemy=true, armed=true, near={x,y,8}, limit=32}
++            local guards = #ai.units{category="soldier", near={x,y,8}, limit=32}
++            print(string.format("classic_lua arrival.queue id=%d at=%d,%d mid=%d,%d queue=%d foes=%d army=%d",
++                p.id, p.x, p.y, x, y, p.queue or 0, risk, guards))
++        end
+         R.touch(units[j].id)
+         made = made + 1
+         j = j + 1

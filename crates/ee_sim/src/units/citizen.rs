@@ -2,6 +2,8 @@
 //! scan from one arena. Shuffle draws and the completion of a reachability
 //! query can reenter the simulation and execute outside that borrow.
 
+use crate::ids::GoalId;
+
 /// The tile pairs the unit utilities return (`U2DPoint<long>`).
 pub type CzTile = [i32; 2];
 
@@ -31,7 +33,7 @@ pub struct EeUnitsCzUnit {
     /// `mComplexUnit`, `mPlayer`, `mGoalState` (a complex unit's)
     pub complex: u64,
     pub player: u64,
-    pub goal_state: u64,
+    pub goal_state: Option<GoalId>,
     /// the goal's `mKind` (-1: none)
     pub goal_kind: i32,
     pub tile_x: i32,
@@ -68,9 +70,9 @@ pub trait CitizenRecords {
     fn tile_distance(&mut self, u: u64, center: u64) -> f32;
     fn path_area(&mut self, x: i32, y: i32) -> u16;
     /// Resource and storage in goal order.
-    fn gather_units(&mut self, goal: u64) -> (u64, u64);
-    fn active_resource(&mut self, goal: u64) -> u64;
-    fn wall_type(&mut self, goal: u64) -> Option<u32>;
+    fn gather_units(&mut self, goal: Option<GoalId>) -> (u64, u64);
+    fn active_resource(&mut self, goal: Option<GoalId>) -> u64;
+    fn wall_type(&mut self, goal: Option<GoalId>) -> Option<u32>;
     fn can_take(&mut self, storage: u64, resource_type: u32) -> bool;
     fn distance_to_unit(&mut self, a: u64, b: u64) -> f32;
     fn distance_to(&mut self, a: u64, b: u64) -> f32;
@@ -294,7 +296,7 @@ pub(super) fn storage_search(r: &mut impl CitizenRecords, u: u64, any_storage: b
     let s = r.unit(u);
     let mut search =
         StorageSearch { worker: u, player: s.player, land: s.category == CATEGORY_LAND_CITIZEN, own: 0, best: 0 };
-    if s.goal_state != 0 && s.goal_kind == GOAL_GATHER {
+    if s.goal_state.is_some() && s.goal_kind == GOAL_GATHER {
         let (resource, storage) = r.gather_units(s.goal_state);
         if !any_storage && storage != 0 {
             search.own = storage;
@@ -428,7 +430,7 @@ fn is_water(terrain: i32) -> bool {
 /// corner; z from the map.
 pub fn find_gather_point(r: &mut impl CitizenRecords, u: u64, x: u32, y: u32, size_x: i32, size_y: i32) -> [f32; 3] {
     let s = r.unit(u);
-    let farm = if s.goal_kind == GOAL_GATHER && s.goal_state != 0 { r.active_resource(s.goal_state) } else { 0 };
+    let farm = if s.goal_kind == GOAL_GATHER && s.goal_state.is_some() { r.active_resource(s.goal_state) } else { 0 };
     let f = (farm != 0).then(|| r.unit(farm));
     let mut tiles: Vec<CzTile> = Vec::new();
     match f {
@@ -453,7 +455,7 @@ pub fn find_gather_point(r: &mut impl CitizenRecords, u: u64, x: u32, y: u32, si
     // revealed school. The shore-building fallback would reject every water tile.
     let scouting_boat = s.category == super::world::CATEGORY_NAVAL_CITIZEN as u32
         && s.goal_kind == i32::from(super::rust_goal::GOAL_EXPLORE);
-    if s.goal_state != 0 && s.goal_kind != GOAL_GATHER && !scouting_boat && (water || tiles.is_empty()) {
+    if s.goal_state.is_some() && s.goal_kind != GOAL_GATHER && !scouting_boat && (water || tiles.is_empty()) {
         r.ring_corners(0, origin[0], origin[1], size_x, size_y, &mut tiles);
         filter_tiles(r, &mut tiles, water);
     }
@@ -472,7 +474,7 @@ fn filter_tiles(r: &mut impl CitizenRecords, tiles: &mut Vec<CzTile>, avoid_wate
 }
 
 fn nearest_point(h: &mut impl CitizenRecords, s: &EeUnitsCzUnit, [x, y]: CzTile, tiles: &mut Vec<CzTile>) -> [f32; 3] {
-    if s.goal_kind == GOAL_BUILD_REPAIR && s.goal_state != 0 {
+    if s.goal_kind == GOAL_BUILD_REPAIR && s.goal_state.is_some() {
         if let Some(wall) = h.wall_type(s.goal_state) {
             tiles.retain(|t| {
                 let tile = h.tile(t[0], t[1]);

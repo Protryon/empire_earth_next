@@ -1,0 +1,47 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -593,21 +593,28 @@
+ -- exposure every batch, including while replacing continuous losses.
+ -- Keep parallel queues. A lone quiet center may fall before it clears
+ -- a full batch, leaving the town without new workers.
+-local function training_sites(view, memory, units)
++local function training_sites(view, memory, units, count)
+     local fled = memory.militia and memory.militia.home_evacuation
+     local um = M.state(memory)
+     local continuing = um.sheltered_until and view.time < um.sheltered_until
+     if not continuing and (not fled or view.time - fled >= 30000) then return units end
+     um.sheltered_until = nil
+     if #units < 3 then return units end
+-    local quiet = {}
+-    for _, u in ipairs(units) do
++    -- Start only if a producer in this batch faces a group large
++    -- enough for a home evacuation, outnumbering the soldiers there.
++    local quiet, overrun = {}, continuing
++    for i, u in ipairs(units) do
+         local half = (R.class_of(u.type).size or 0) // 2
+-        if #ai.seen{enemy=true, armed=true, near={u.x+half, u.y+half, 8}, limit=1} == 0 then
++        local area = {u.x+half, u.y+half, 8}
++        local check = not overrun and i <= count
++        local foes = #ai.seen{enemy=true, armed=true, near=area, limit=check and 32 or 1}
++        if foes == 0 then
+             quiet[#quiet+1] = u
+-        end
+-    end
+-    if #quiet < 2 or #quiet == #units then return units end
++        elseif check and foes > 4 and foes > #ai.units{category="soldier", near=area, limit=foes} then
++            overrun = true
++        end
++    end
++    if not overrun or #quiet < 2 or #quiet == #units then return units end
+     return quiet
+ end
+
+@@ -626,7 +633,7 @@
+     end)
+     local ranked = units
+     if q.class == C.citizen and view.epoch >= 2 and M.hire_for_jobs(memory) then
+-        units = training_sites(view, memory, ranked)
++        units = training_sites(view, memory, ranked, count)
+     end
+     local made, j = 0, 1
+     for i = 1, count do

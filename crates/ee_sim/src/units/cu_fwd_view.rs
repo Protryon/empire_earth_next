@@ -6,6 +6,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ids::UnitClassHandle;
 use crate::units::cu_body::CuHost;
 use crate::units::cu_records::RecordQuery;
 use crate::units::cu_small::game::release_checked;
@@ -93,8 +94,12 @@ pub(super) fn finish_release<R>(
     None
 }
 
-pub(crate) fn class_for(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &crate::World) -> u64 {
-    rec::with_unit_class_in(owner, unit, |_, class| class.as_handle(), sim_world).unwrap_or(0)
+pub(crate) fn class_for(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    sim_world: &crate::World,
+) -> Option<UnitClassHandle> {
+    rec::with_unit_class_in(owner, unit, |_, class| class.as_handle(), sim_world)
 }
 
 use super::sight_host::{complex_sight as sight, PreparedSight};
@@ -237,13 +242,13 @@ impl Relocation for OwnedLiveUnit<'_> {
             |w, u, c| {
                 let map = w.map()?;
                 map.tile_at_pos(u.rts.mTile?)?;
-                let class = c.map_or(0, |c| c.as_handle());
+                let class = c.map(|c| c.as_handle());
                 if c.is_some_and(|c| c.fields.mTileSize > 1) {
                     return Some((false, class));
                 }
                 let size = map
                     .unit_regions_ref()
-                    .filter(|_| map.unit_regions_handle() == origin.regions as usize)
+                    .filter(|_| map.unit_regions_id() == origin.regions)
                     .map_or(0, |r| r.size() as i32);
                 Some((
                     within_region(origin.coords, to, size)
@@ -263,7 +268,7 @@ impl Relocation for OwnedLiveUnit<'_> {
         game::remove_from_tiles(self.owner, unit, sim_world);
         same_region
     }
-    fn enter_region(&mut self, class: u64, to: (i64, i64), sim_world: &mut crate::World) {
+    fn enter_region(&mut self, class: Option<UnitClassHandle>, to: (i64, i64), sim_world: &mut crate::World) {
         crate::units::uck_dispatch::game::region_membership(
             self.owner,
             class,
@@ -386,7 +391,11 @@ impl UnitLife for OwnedLiveUnit<'_> {
                     }
                     DeathPhase::Sound { link, class } => {
                         let world = step.world;
-                        let params = super::uck_dispatch::SoundClass(Some(class), link).resolve(world, unit);
+                        let params = super::uck_dispatch::SoundClass(
+                            crate::units::unit_queries::DispatchClass::Given(class),
+                            link,
+                        )
+                        .resolve(world, unit);
                         super::audio::Cue::new(world, link).queue(world, super::audio::Playback::Spatial(params));
                         Pause::Media(Stage::Finish)
                     }

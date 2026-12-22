@@ -158,7 +158,8 @@ mod tests {
             use super::super::calamity_drop::{Launch, ProjectileOrder};
             let at = Ge3DPoint::new(0., 0., 0.);
             let result = (&probe as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
-                Launch::Meteor { part: handle, class, point: at, retained: None }.run(&probe, at, sim_world)
+                Launch::Meteor { part: handle, class: Some(class), point: at, retained: None }
+                    .run(&probe, at, sim_world)
             });
             assert!(matches!(result, Some(ProjectileOrder::Meteor { key, actor, .. }) if (key,actor)==(parent,meteor)));
             assert_eq!(probe.edits.load(Ordering::SeqCst), 1 + usize::from(visual));
@@ -201,6 +202,7 @@ mod tests {
         let mut unit = Box::new(Unit::new(true));
         unit.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        world.units_mut().name(&mut unit);
         grow_unit_goal_queues(&mut unit, 1);
         let (key, actor) = world.units_mut().insert(unit, false);
         let probe = Probe { store: WorldStore::new(world), edits: Default::default() };
@@ -216,7 +218,7 @@ mod tests {
         probe.store.inspect(|world| {
             let shot = &world.units().get(key).unwrap().complex;
             assert_eq!((shot.mProjectileStart, shot.mVelocity), (start, 17.));
-            let goal = shot.mGoalState.unwrap().to_raw();
+            let goal = shot.mGoalState.unwrap();
             assert!(!goal_b1c_in(world, goal));
             let Some(GoalKind::AttackGround(state)) = world.goals().kind_state(goal) else { panic!("expected ground") };
             assert_eq!(state.target, [point.x, point.y, point.z].map(f32::to_bits));

@@ -2,11 +2,11 @@
 //! game options' load and save, `SetLastGameOptions`, `IsNotKorean`, `EEApplyPortSettings`,
 //! `EESetTextureResolution`, `EEInitializeDefaultSettings` and the settings' string callback): config.yaml's rows
 //! (ee_game app settings.rs) over the C++ string members, each a one-statement case of EEGameLog.cpp's
-//! `EECore11OpB` ([`super::EeGameCpp`]'s `Ep` ops).
+//! `EECore11OpB`.
 //!
 //! `EEGamePreferences` and `EEGameSettings` keep their members in place (the UI, the lobby and EEGlobals.cpp's
 //! references read them): the plain ones are ee_game app settings.rs's `EeAppSettingsFields`, the base of
-//! `EEGameSettings`; the strings (`UWideString`, `UString`) are reached by address. The full-screen line of `Load`
+//! `EEGameSettings`; the strings are reached by address. The full-screen line of `Load`
 //! stays in C++ (the test profile's windowed overlay patches it: tools/build.py).
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
@@ -31,7 +31,7 @@ const IDS_GAME_UNKNOWN: i64 = 30491;
 /// The resources' and the system's Korean language id.
 const KOREAN: i64 = 0x412;
 
-/// A string member of the settings: its offset and whether it is a `UWideString` (else a `UString`).
+/// A string member of the settings: its offset and whether it is a wide one (else a narrow one).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Member {
     pub off: usize,
@@ -60,7 +60,7 @@ pub fn scenario_ai() -> Vec<u8> {
     get_text(gobj::prefs() + gobj::PREFS_SETTINGS + gobj::SET_SCENARIO_AI, false)
 }
 
-/// A string member's text (a `UString` through its `UWideString` conversion, as the callback read it).
+/// A string member's text.
 pub fn get_text(m: P, wide: bool) -> Vec<u8> {
     if wide {
         wstr::bytes(m)
@@ -69,18 +69,8 @@ pub fn get_text(m: P, wide: bool) -> Vec<u8> {
     }
 }
 
-fn ensure_string(m: P, wide: bool) {
-    if wide {
-        wstr::ensure(m);
-    } else {
-        narrow::ensure(m);
-    }
-}
-
-/// A string member set to a text (no NUL inside: the text ends at the first; a `UString` through a `UWideString`
-/// of the text, the same bytes).
+/// A string member set to a text, which ends at its first NUL.
 pub fn set_text(m: P, wide: bool, text: &[u8]) {
-    ensure_string(m, wide);
     if wide {
         wstr::assign(m, text)
     } else {
@@ -88,10 +78,8 @@ pub fn set_text(m: P, wide: bool, text: &[u8]) {
     }
 }
 
-/// A string member copied from another of the same kind (a member the fixed globals left unconstructed gets its
-/// record first: the simplified `EEGameSettings` has no string members for C++ to construct).
+/// A string member copied from another of the same kind.
 fn copy(m: P, wide: bool, from: P) {
-    ensure_string(m, wide);
     if wide {
         wstr::assign_from(m, from)
     } else {

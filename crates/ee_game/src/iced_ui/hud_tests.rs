@@ -1115,49 +1115,11 @@ fn top_bar_events_match_toolkit_event_for_control() {
 #[test]
 fn command_click_uses_captured_shift_and_hit_test() {
     let sim_world = &mut ee_sim::World::new();
-    use crate::hud::status_button::{
-        self, ButtonHost, EE_SCREENS_SB_OP_CAN_PRODUCE, EE_SCREENS_SB_OP_CLASS_LAND_BUILDING,
-        EE_SCREENS_SB_OP_CLASS_PRESENT, EE_SCREENS_SB_OP_IS_COMMAND, EE_SCREENS_SB_OP_MOUSE_INSIDE,
-        EE_SCREENS_SB_OP_NODE_CLASS, EE_SCREENS_SB_OP_NODE_KIND, EE_SCREENS_SB_OP_RELEASE_MOUSE, EE_SCREENS_SB_OP_SEND,
-        EE_SCREENS_SB_OP_SHIFT, EE_SCREENS_SB_SEND_REMOVE, EE_SCREENS_SB_SEND_RESEARCH,
-    };
+    use crate::hud::status_button::{self, tests::FakeButton, ButtonMessage};
 
-    struct MockUnitTrainHost {
-        live_shift: bool,
-        sends: Vec<(i64, i64)>,
-        can_produce_counts: Vec<i64>,
-    }
+    let button = |live_shift| FakeButton { shift: Some(live_shift), ..Default::default() };
 
-    impl MockUnitTrainHost {
-        fn new(live_shift: bool) -> Self {
-            Self { live_shift, sends: Vec::new(), can_produce_counts: Vec::new() }
-        }
-    }
-
-    impl ButtonHost for MockUnitTrainHost {
-        fn op(&mut self, op: u32, a: i64, b: i64, _c: i64, _sim_world: &mut ee_sim::World) -> i64 {
-            match op {
-                EE_SCREENS_SB_OP_IS_COMMAND => 0,
-                EE_SCREENS_SB_OP_NODE_KIND => 1,
-                EE_SCREENS_SB_OP_NODE_CLASS => 7,
-                EE_SCREENS_SB_OP_CLASS_PRESENT => 1,
-                EE_SCREENS_SB_OP_CLASS_LAND_BUILDING => 0,
-                EE_SCREENS_SB_OP_MOUSE_INSIDE | EE_SCREENS_SB_OP_RELEASE_MOUSE => panic!("iced owns the pointer"),
-                EE_SCREENS_SB_OP_SHIFT => self.live_shift as i64,
-                EE_SCREENS_SB_OP_CAN_PRODUCE => {
-                    self.can_produce_counts.push(a);
-                    1
-                }
-                EE_SCREENS_SB_OP_SEND => {
-                    self.sends.push((a, b));
-                    0
-                }
-                _ => 0,
-            }
-        }
-    }
-
-    fn dispatch_to_status_button(click: ButtonClick, host: &mut MockUnitTrainHost, sim_world: &mut ee_sim::World) {
+    fn dispatch_to_status_button(click: ButtonClick, host: &mut FakeButton, sim_world: &mut ee_sim::World) {
         let Some(Action::Command { right_button, shift, .. }) = action_for_control_click(110, click) else {
             panic!("expected a research command");
         };
@@ -1165,39 +1127,39 @@ fn command_click_uses_captured_shift_and_hit_test() {
     }
 
     // Shift+left-click queues 5 units even when live key state reports Shift is not held.
-    let mut host = MockUnitTrainHost::new(false);
+    let mut host = button(false);
     dispatch_to_status_button(
         ButtonClick { right_button: false, shift: true, ..Default::default() },
         &mut host,
         sim_world,
     );
-    assert_eq!(host.can_produce_counts, vec![5]);
-    assert_eq!(host.sends, vec![(EE_SCREENS_SB_SEND_RESEARCH, 1)]);
+    assert_eq!(host.produce_counts, vec![5]);
+    assert_eq!(host.messages, [ButtonMessage::Research { five: true }]);
 
     // Unshifted left-click queues 1 unit even when live key state reports Shift is held.
-    let mut host = MockUnitTrainHost::new(true);
+    let mut host = button(true);
     dispatch_to_status_button(
         ButtonClick { right_button: false, shift: false, ..Default::default() },
         &mut host,
         sim_world,
     );
-    assert_eq!(host.can_produce_counts, vec![1]);
-    assert_eq!(host.sends, vec![(EE_SCREENS_SB_SEND_RESEARCH, 0)]);
+    assert_eq!(host.produce_counts, vec![1]);
+    assert_eq!(host.messages, [ButtonMessage::Research { five: false }]);
 
     // Shift+right-click cancels 5 queued units even when live key state reports Shift is not held.
-    let mut host = MockUnitTrainHost::new(false);
+    let mut host = button(false);
     dispatch_to_status_button(
         ButtonClick { right_button: true, shift: true, ..Default::default() },
         &mut host,
         sim_world,
     );
-    assert_eq!(host.sends, vec![(EE_SCREENS_SB_SEND_REMOVE, 1)]);
+    assert_eq!(host.messages, [ButtonMessage::CancelResearch { five: true }]);
 
     // Direct toolkit calls still use live key state.
-    let mut host = MockUnitTrainHost::new(true);
-    status_button::button_up(&mut host, sim_world);
-    assert_eq!(host.can_produce_counts, vec![5]);
-    assert_eq!(host.sends, vec![(EE_SCREENS_SB_SEND_RESEARCH, 1)]);
+    let mut host = button(true);
+    status_button::button_up_with_modifiers(&mut host, Default::default(), sim_world);
+    assert_eq!(host.produce_counts, vec![5]);
+    assert_eq!(host.messages, [ButtonMessage::Research { five: true }]);
 }
 
 #[test]
@@ -1479,32 +1441,14 @@ fn portrait_training_progress_overlay_renders_only_when_active() {
 #[test]
 fn right_click_on_a_market_command_preserves_shift_without_toolkit_redispatch() {
     let sim_world = &mut ee_sim::World::new();
-    use crate::hud::status_button::*;
+    use crate::hud::status_button::{dispatch_hud_click, tests::FakeButton, ButtonMessage, Trade};
 
-    #[derive(Default)]
-    struct Market(Vec<(i64, i64, i64)>);
-    impl ButtonHost for Market {
-        fn op(&mut self, op: u32, a: i64, b: i64, c: i64, _sim_world: &mut ee_sim::World) -> i64 {
-            match op {
-                EE_SCREENS_SB_OP_IS_COMMAND | EE_SCREENS_SB_OP_CAN_AFFORD_TRADE => 1,
-                EE_SCREENS_SB_OP_BUTTON => 0x5dc,
-                EE_SCREENS_SB_OP_DECODE_TRADE => 3,
-                EE_SCREENS_SB_OP_BUTTON_UP | EE_SCREENS_SB_OP_SHIFT | EE_SCREENS_SB_OP_RELEASE_MOUSE => {
-                    panic!("iced owns the pointer and modifiers")
-                }
-                EE_SCREENS_SB_OP_SEND => {
-                    self.0.push((a, b, c));
-                    0
-                }
-                _ => 0,
-            }
-        }
-    }
-
-    let mut market = Market::default();
+    let mut market = FakeButton { command: Some(0x5dc), ..Default::default() };
     dispatch_hud_click(&mut market, true, true, sim_world);
     dispatch_hud_click(&mut market, true, false, sim_world);
-    assert_eq!(market.0, vec![(EE_SCREENS_SB_SEND_EXCHANGE, 3, 1), (EE_SCREENS_SB_SEND_EXCHANGE, 3, 0)]);
+    let trade = Trade { resource: 1, sell: true };
+    let exchange = |shift| ButtonMessage::Exchange { trade, shift };
+    assert_eq!(market.messages, [exchange(true), exchange(false)]);
 }
 
 #[test]

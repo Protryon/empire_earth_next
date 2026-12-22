@@ -12,6 +12,7 @@ pub(crate) mod chat;
 #[path = "hud_dialog.rs"]
 pub(crate) mod dialog;
 
+use crate::hud::status_box::{BoxBar, BoxControl};
 use std::collections::BTreeMap;
 
 use super::hud::{CommandFace, PortraitFace, StatusBarDetail, UnitIconBarSnapshot};
@@ -118,18 +119,26 @@ pub(crate) fn record_background(id: u32, shown: bool) {
     super::mailbox::mailbox(|m| m.hud.backgrounds.insert(id, shown));
 }
 
-/// Status box slots differ from both the form indices and the order in which the panel binds them.
-pub(crate) fn box_index(slot: i64) -> Option<u32> {
+/// The box's controls differ from both the form indices and the order in which the panel binds them.
+pub(crate) fn box_index(control: BoxControl) -> Option<u32> {
     use super::hud::*;
-    use crate::hud::status_box::*;
-    match slot {
-        0..=8 => Some(CTL_UPGRADE_FIRST + slot as u32),
-        9..=17 => Some(CTL_STAT_FIRST + (slot - EE_SCREENS_BOX_CTL_LABEL) as u32),
-        EE_SCREENS_BOX_CTL_PORTRAIT => Some(CTL_PORTRAIT),
-        EE_SCREENS_BOX_CTL_NAME => Some(CTL_UNIT_NAME),
-        EE_SCREENS_BOX_CTL_CIV => Some(CTL_CIV_NAME),
-        EE_SCREENS_BOX_CTL_ARMOR_TITLE => Some(CTL_ARMOR_TITLE),
-        _ => crate::hud::status_box_calls::bar_control_index(slot),
+    match control {
+        BoxControl::Icon(i) => (i < CTL_UPGRADE_COUNT as u32).then_some(CTL_UPGRADE_FIRST + i),
+        BoxControl::Label(i) => (i < CTL_STAT_COUNT as u32).then_some(CTL_STAT_FIRST + i),
+        BoxControl::Bar(bar) => Some(bar_index(bar)),
+        BoxControl::Portrait => Some(CTL_PORTRAIT),
+        BoxControl::Name => Some(CTL_UNIT_NAME),
+        BoxControl::Civilization => Some(CTL_CIV_NAME),
+        BoxControl::ArmorTitle => Some(CTL_ARMOR_TITLE),
+    }
+}
+
+pub(crate) fn bar_index(bar: BoxBar) -> u32 {
+    match bar {
+        BoxBar::HitPoints => 30,
+        BoxBar::Middle => 31,
+        BoxBar::Third => 51,
+        BoxBar::Fourth => 50,
     }
 }
 
@@ -161,9 +170,13 @@ pub(crate) enum BarWrite {
 pub(crate) enum BoxWrite {
     Reset,
     Improvement(i32),
-    CostLabel(i64),
+    /// The label that shows the icon's cost.
+    CostLabel(Option<u32>),
     Cost(String),
-    Icon { pressed: bool, cell: usize },
+    Icon {
+        pressed: bool,
+        cell: usize,
+    },
     Bar(BarWrite),
     BarIcon(usize),
     BarColor(u8),
@@ -197,11 +210,11 @@ fn improvement_slot(index: u32) -> Option<usize> {
 const DEFAULT_BAR_COLOR: u8 = 3;
 
 /// The editor owns its separate status box labels. Form 11 has both unit and civilization names.
-pub(crate) fn box_label_index(form_id: u32, slot: i64) -> Option<u32> {
+pub(crate) fn box_label_index(form_id: u32, control: BoxControl) -> Option<u32> {
     if form_id != super::hud::FORM_MAIN_GAME {
         return None;
     }
-    box_index(slot).filter(|&index| status_label(index))
+    box_index(control).filter(|&index| status_label(index))
 }
 
 pub(crate) fn status_label(index: u32) -> bool {
@@ -363,8 +376,17 @@ pub(crate) fn publish_commands(commands: Vec<(u32, CommandTarget, CommandFace)>)
     });
 }
 
-pub(crate) fn command_queue(slot: u32, op: u32, amount: i32) -> i64 {
-    super::mailbox::mailbox(|m| m.hud.queue_op(slot, op, amount))
+/// The technology a slot researches, `None` for a command.
+pub(crate) fn research_technology(slot: u32) -> Option<i32> {
+    super::mailbox::mailbox(|m| m.hud.research_technology(slot))
+}
+
+pub(crate) fn reset_queued(slot: u32) {
+    super::mailbox::mailbox(|m| m.hud.reset_queued(slot));
+}
+
+pub(crate) fn add_queued(slot: u32, count: i32) {
+    super::mailbox::mailbox(|m| m.hud.add_queued(slot, count));
 }
 
 /// Key releases for a different selection must not invoke its new command.
@@ -590,17 +612,24 @@ impl HudModel {
         }
     }
 
-    fn queue_op(&mut self, slot: u32, op: u32, amount: i32) -> i64 {
-        use crate::hud::main_group::*;
-        let Some(CommandTarget::Research(research)) = self.targets.get(&slot) else {
-            return EE_SCREENS_MGR_COMMAND;
-        };
-        if op == EE_SCREENS_MGR_OP_BUTTON_TECH {
-            return i64::from(research.technology);
+    fn research_technology(&self, slot: u32) -> Option<i32> {
+        match self.targets.get(&slot) {
+            Some(CommandTarget::Research(research)) => Some(research.technology),
+            _ => None,
         }
-        let count = if op == EE_SCREENS_MGR_OP_ADD_COUNT { self.queue_count(slot).wrapping_add(amount) } else { 0 };
-        self.staged_counts.insert(slot, count);
-        0
+    }
+
+    /// Only a research slot counts what is queued.
+    fn reset_queued(&mut self, slot: u32) {
+        if self.research_technology(slot).is_some() {
+            self.staged_counts.insert(slot, 0);
+        }
+    }
+
+    fn add_queued(&mut self, slot: u32, count: i32) {
+        if self.research_technology(slot).is_some() {
+            self.staged_counts.insert(slot, self.queue_count(slot).wrapping_add(count));
+        }
     }
 
     /// A command's queued count as the group last counted it, staged or published.
@@ -655,19 +684,17 @@ impl HudModel {
         self.shown.get(&index).copied().unwrap_or(false)
     }
 
-    pub(crate) fn write_box(&mut self, form: u32, slot: i64, write: BoxWrite) {
+    pub(crate) fn write_box(&mut self, form: u32, control: BoxControl, write: BoxWrite) {
         if form != super::hud::FORM_MAIN_GAME {
             return;
         }
-        let Some(index) = box_index(slot) else { return };
+        let Some(index) = box_index(control) else { return };
         match write {
             BoxWrite::Reset => self.box_visuals = BoxVisuals::default(),
-            BoxWrite::CostLabel(target) => {
-                use crate::hud::status_box::{EE_SCREENS_BOX_CTL_LABEL, EE_SCREENS_BOX_CTL_LEFT_BAR};
-                if (EE_SCREENS_BOX_CTL_LABEL..EE_SCREENS_BOX_CTL_LEFT_BAR).contains(&target) {
-                    if let Some(label) = box_label_index(form, target) {
-                        self.box_visuals.cost_labels.insert(index, label);
-                    }
+            BoxWrite::CostLabel(label) => {
+                let label = label.and_then(|label| box_label_index(form, BoxControl::Label(label)));
+                if let Some(label) = label {
+                    self.box_visuals.cost_labels.insert(index, label);
                 } else {
                     self.box_visuals.cost_labels.remove(&index);
                 }
@@ -678,7 +705,7 @@ impl HudModel {
                 }
             }
             BoxWrite::Improvement(id) => {
-                if let Some(binding) = self.improvement_slot_mut(form, slot) {
+                if let Some(binding) = self.improvement_slot_mut(form, control) {
                     *binding = Some(id);
                 }
             }
@@ -732,11 +759,11 @@ impl HudModel {
         held.as_bytes() != text
     }
 
-    fn improvement_slot_mut(&mut self, form: u32, slot: i64) -> Option<&mut Option<i32>> {
+    fn improvement_slot_mut(&mut self, form: u32, control: BoxControl) -> Option<&mut Option<i32>> {
         if form != super::hud::FORM_MAIN_GAME {
             return None;
         }
-        self.box_visuals.improvements.get_mut(improvement_slot(box_index(slot)?)?)
+        self.box_visuals.improvements.get_mut(improvement_slot(box_index(control)?)?)
     }
 
     pub(crate) fn improvement(&self, control: u32) -> Option<Improvement> {

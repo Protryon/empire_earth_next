@@ -8,6 +8,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ids::{GoalId, UnitClassHandle};
 use crate::units::host::{EE_UNITS_LOAD_CAN_GARRISON, EE_UNITS_LOAD_MOVES, EE_UNITS_LOAD_TRANSPORT};
 #[cfg(test)]
 use crate::units::host::{
@@ -96,10 +97,10 @@ pub trait UnitOrders {
     fn create_building(&mut self, kind: i32, player: i32, tile: [i32; 2], sim_world: &mut crate::World) -> u64;
     fn add_build_target(&mut self, id: u32, target: u32, sim_world: &mut crate::World);
     fn order_repair(&mut self, id: u32, target: u32, sim_world: &mut crate::World);
-    fn set_goal(&mut self, id: u32, goal: u64, sim_world: &mut crate::World);
-    fn load_valid(&mut self, goal: u64, sim_world: &crate::World) -> bool;
-    fn delete_goal(&mut self, goal: u64, sim_world: &mut crate::World);
-    fn goal_clone(&mut self, goal: u64, sim_world: &mut crate::World) -> u64;
+    fn set_goal(&mut self, id: u32, goal: GoalId, sim_world: &mut crate::World);
+    fn load_valid(&mut self, goal: GoalId, sim_world: &crate::World) -> bool;
+    fn delete_goal(&mut self, goal: GoalId, sim_world: &mut crate::World);
+    fn goal_clone(&mut self, goal: GoalId, sim_world: &mut crate::World) -> Option<GoalId>;
     #[cfg(test)]
     fn free_farm_ids(&mut self, unit: u32, out: &mut Vec<u32>);
 }
@@ -121,10 +122,17 @@ pub trait UhHost: PlacementServices + UnitOrders {
     fn create_on_ground(&mut self, unit_type: i32, player: i32, point: [f32; 2], sim_world: &mut crate::World) -> u64;
     /// Register the route after the last point callback.
     fn pg_new_with_point(&mut self, player: u64, at: [i32; 2], sim_world: &mut crate::World) -> u64;
-    fn pg_goal_point(&mut self, player: u64, goal: u64, at: [i32; 2], sim_world: &mut crate::World);
+    fn pg_goal_point(&mut self, player: u64, goal: Option<GoalId>, at: [i32; 2], sim_world: &mut crate::World);
     /// `ee_units_pg_dereference(group)`
     fn pg_dereference(&mut self, group: u64, sim_world: &mut crate::World);
-    fn new_load(&mut self, kind: u8, carrier: u32, passengers: &[u32], arg: bool, sim_world: &mut crate::World) -> u64;
+    fn new_load(
+        &mut self,
+        kind: u8,
+        carrier: u32,
+        passengers: &[u32],
+        arg: bool,
+        sim_world: &mut crate::World,
+    ) -> GoalId;
     fn placed_building(&mut self, unit: u64, sim_world: &crate::World) -> Option<u64>;
 }
 
@@ -210,7 +218,7 @@ pub fn patrol_new_lone<H: UhHost + ?Sized>(h: &mut H, player: u64, x: f32, y: f3
 /// `ee_units_host_goal_patrol_add_point`: the point added to a new patrol goal's route, the route registered.
 pub fn goal_patrol_add_point<H: UhHost + ?Sized>(
     h: &mut H,
-    goal: u64,
+    goal: Option<GoalId>,
     x: f32,
     y: f32,
     player: u64,
@@ -309,11 +317,10 @@ impl Target<'_> {
     }
 
     /// Garrison orders use the queued state. Transports use the active goal.
-    pub(super) fn load_goal(&self, kind: u8) -> u64 {
-        let Some(unit) = self.unit() else { return 0 };
+    pub(super) fn load_goal(&self, kind: u8) -> Option<GoalId> {
+        let unit = self.unit()?;
         let goal = if kind == GOAL_LOAD_GARRISON { unit.complex.mGoalState } else { unit.complex.mActiveGoal };
         goal.filter(|&id| self.world.goals().get(id).is_some_and(|goal| goal.kind == kind))
-            .map_or(0, crate::ids::GoalId::to_raw)
     }
 }
 
@@ -449,7 +456,7 @@ pub(crate) fn targetable_input(
 /// `EEComplexUnit::CanAttackClass(class)`: its stats' attack is positive, the class can be attacked (`!mIsFlare`) and
 /// the damage table's entry of the class's family against the unit's ammo is positive (units round 20: was C++,
 /// EEMessage.cpp, through EEGroup.cpp's hosts).
-pub(crate) fn attack_class(world: &crate::World, unit: u64, class: u64) -> bool {
+pub(crate) fn attack_class(world: &crate::World, unit: u64, class: Option<UnitClassHandle>) -> bool {
     let Some(target) = world.unit_classes().by_handle(class) else { return false };
     let Some(u) = crate::world::UnitView::from_world_handle(world, unit) else { return false };
     can_attack_class_in(world, u, target)
@@ -493,11 +500,15 @@ pub(super) fn unit_ghost_seen(w: &crate::World, handle: usize) -> bool {
 
 /// `ee_units_host_garrison_rally_load` (EEMSetRallyGoal's garrison): a new load goal the garrison takes when it is
 /// valid; its clone (none when not valid).
-pub fn garrison_rally_load<H: UhHost + ?Sized>(h: &mut H, garrison: u32, sim_world: &mut crate::World) -> u64 {
+pub fn garrison_rally_load<H: UhHost + ?Sized>(
+    h: &mut H,
+    garrison: u32,
+    sim_world: &mut crate::World,
+) -> Option<GoalId> {
     let load = h.new_load(GOAL_LOAD_GARRISON, garrison, &[], true, sim_world);
     if !h.load_valid(load, sim_world) {
         h.delete_goal(load, sim_world);
-        return 0;
+        return None;
     }
     h.set_goal(garrison, load, sim_world);
     h.start_unit_action(garrison, OrderAction::GarrisonLoad, sim_world);
@@ -595,14 +606,14 @@ pub(crate) mod game {
             point: [f32; 2],
             sim_world: &mut crate::World,
         ) -> u64 {
-            let class =
-                crate::units::rec::ClassRef::at(unit_type as usize).unwrap_or(crate::units::rec::ClassRef::Handle(0));
+            let class = crate::units::rec::ClassRef::at(unit_type as usize)
+                .unwrap_or(crate::units::rec::ClassRef::Handle(None));
             crate::units::uck_dispatch::game::create_on_ground(self.0, class, player, point, sim_world)
         }
         fn pg_new_with_point(&mut self, player: u64, at: [i32; 2], sim_world: &mut crate::World) -> u64 {
             crate::units::patrol_group::game_new_lone(self.0, player, at, sim_world)
         }
-        fn pg_goal_point(&mut self, player: u64, goal: u64, at: [i32; 2], sim_world: &mut crate::World) {
+        fn pg_goal_point(&mut self, player: u64, goal: Option<GoalId>, at: [i32; 2], sim_world: &mut crate::World) {
             crate::units::patrol_group::game_goal_point(self.0, player, goal, at, sim_world)
         }
         fn pg_dereference(&mut self, group: u64, sim_world: &mut crate::World) {
@@ -615,11 +626,11 @@ pub(crate) mod game {
             passengers: &[u32],
             arg: bool,
             sim_world: &mut crate::World,
-        ) -> u64 {
+        ) -> GoalId {
             crate::units::goal_calls::load_order(self.0, kind, arg, carrier, passengers, sim_world)
         }
         fn placed_building(&mut self, unit: u64, sim_world: &crate::World) -> Option<u64> {
-            UnitQueries { unit, class: 0 }.inspect_target_for(
+            UnitQueries { unit, class: None }.inspect_target_for(
                 self.0,
                 |target| {
                     let part = target.unit()?;

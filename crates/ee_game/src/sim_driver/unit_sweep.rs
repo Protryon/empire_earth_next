@@ -1,5 +1,6 @@
 //! Five-minute EE-SIM unit exercise. Each gameplay command runs after
 //! the read that chose it, so placement and production can reenter.
+use ee_sim::ids::UnitClassHandle;
 use ee_sim::units::{
     sweep_game::UnitSweepHost,
     unit_sweep::{ring_tiles, Command, Orders, ProducerPlans, Production},
@@ -7,7 +8,13 @@ use ee_sim::units::{
 use ee_sim::world::{game_hooks::GameWorld, PlayerView, UnitView, WorldView};
 
 trait PlacementHost {
-    fn create_unit(&mut self, class: u64, player_id: i32, tile: (i64, i64), sim_world: &mut ee_sim::World) -> u64;
+    fn create_unit(
+        &mut self,
+        class: UnitClassHandle,
+        player_id: i32,
+        tile: (i64, i64),
+        sim_world: &mut ee_sim::World,
+    ) -> u64;
     fn add_pending(&mut self, player: u64, sim_world: &mut ee_sim::World);
     fn flush_placements(&mut self, sim_world: &mut ee_sim::World);
     fn finish(&mut self, unit: u64, sim_world: &mut ee_sim::World);
@@ -15,10 +22,16 @@ trait PlacementHost {
 }
 
 impl PlacementHost for UnitSweepHost<'_> {
-    fn create_unit(&mut self, class: u64, player_id: i32, (x, y): (i64, i64), sim_world: &mut ee_sim::World) -> u64 {
+    fn create_unit(
+        &mut self,
+        class: UnitClassHandle,
+        player_id: i32,
+        (x, y): (i64, i64),
+        sim_world: &mut ee_sim::World,
+    ) -> u64 {
         ee_sim::units::uck_dispatch::game::create_unit(
             self.0,
-            class,
+            Some(class),
             0,
             [x as i32, y as i32],
             player_id,
@@ -45,7 +58,7 @@ impl PlacementHost for UnitSweepHost<'_> {
 fn create(
     h: &mut impl PlacementHost,
     _owner: &dyn GameWorld,
-    class: u64,
+    class: UnitClassHandle,
     player: u64,
     (x, y): (i64, i64),
     sim_world: &mut ee_sim::World,
@@ -239,8 +252,14 @@ fn completion_runs_after_placement_and_before_grounding() {
         placed: bool,
     }
     impl PlacementHost for Placement {
-        fn create_unit(&mut self, class: u64, player_id: i32, tile: (i64, i64), _sim_world: &mut ee_sim::World) -> u64 {
-            assert_eq!((class, player_id, tile), (1, 2, (3, 4)));
+        fn create_unit(
+            &mut self,
+            class: UnitClassHandle,
+            player_id: i32,
+            tile: (i64, i64),
+            _sim_world: &mut ee_sim::World,
+        ) -> u64 {
+            assert_eq!((class.raw_u64(), player_id, tile), (1, 2, (3, 4)));
             self.unit
         }
         fn add_pending(&mut self, player: u64, _sim_world: &mut ee_sim::World) {
@@ -280,7 +299,8 @@ fn completion_runs_after_placement_and_before_grounding() {
     world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
     let owner = WorldStore::new(world);
     let mut host = Placement { unit, player, placed: false };
-    assert_eq!(owner.update(|sim_world| create(&mut host, &owner, 1, player, (3, 4), sim_world)), 7);
+    let class = UnitClassHandle::from_raw(1).unwrap();
+    assert_eq!(owner.update(|sim_world| create(&mut host, &owner, class, player, (3, 4), sim_world)), 7);
     host.placed = true;
-    assert_eq!(owner.update(|sim_world| create(&mut host, &owner, 1, player, (3, 4), sim_world)), 8);
+    assert_eq!(owner.update(|sim_world| create(&mut host, &owner, class, player, (3, 4), sim_world)), 8);
 }

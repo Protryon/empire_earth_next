@@ -290,6 +290,32 @@ async fn the_hosts_saved_game_goes_up_and_a_joiner_fetches_it() {
     assert!(!bob.has_file(&missing).await.unwrap());
 }
 
+/// The refusal is ready before the body is through: closing the connection then would abort it under the sender.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_refused_upload_gets_its_reason_while_it_is_still_being_sent() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let (lobby, _host) = start(config());
+    let address = (lobby.url().host_str().unwrap().to_owned(), lobby.url().port().unwrap());
+    let mut sender = tokio::net::TcpStream::connect(address).await.unwrap();
+    let (half, sha) = (vec![7u8; 100_000], "0".repeat(64));
+    let head = format!(
+        "PUT /v1/files/{sha}?gameId=lan HTTP/1.1
+Host: lobby
+Content-Length: {}
+Connection: close
+
+",
+        2 * half.len()
+    );
+    sender.write_all(head.as_bytes()).await.unwrap();
+    sender.write_all(&half).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    sender.write_all(&half).await.expect("the lobby still reads");
+    let mut answer = Vec::new();
+    sender.read_to_end(&mut answer).await.expect("the connection ends normally");
+    assert!(answer.starts_with(b"HTTP/1.1 401 "), "{}", String::from_utf8_lossy(&answer));
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_kicked_name_cannot_come_back() {
     let (lobby, host) = start(config());

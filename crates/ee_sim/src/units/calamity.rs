@@ -8,6 +8,7 @@
 //! Determinism (RUST_PLAN 2.1): the range is the original's `unsigned long` (wrapping sums and square), compared with
 //! the `float` squared distance after the conversion to `float`; `UMFloatToLong` is `lrintf`.
 
+use crate::ids::GoalId;
 use crate::units::goal_obj::{detach_for, GoalOrder};
 use crate::units::physics::lrintf;
 use crate::units::rust_goal::GoalAction;
@@ -50,7 +51,7 @@ impl Cast {
         Self { source: Held::of(source), target: Held::of(target), x, y, technology }
     }
 
-    pub(super) fn install(self, world: &mut crate::World, goal: u64) {
+    pub(super) fn install(self, world: &mut crate::World, goal: GoalId) {
         for link in [self.source, self.target] {
             if let Held::Object(unit) = link {
                 super::step::UnitStep::for_tick(world, unit).retain();
@@ -92,7 +93,7 @@ impl Cast {
 pub(super) const EMPTY: Cast =
     Cast { source: Held::None, target: Held::None, x: -10000, y: -10000, technology: 100000 };
 
-fn state_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, sim_world: &crate::World) -> Cast {
+fn state_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: GoalId, sim_world: &crate::World) -> Cast {
     use crate::units::rust_goal::BodySnapshot;
     match GoalOrder::read_for(owner, goal, sim_world).body {
         BodySnapshot::Calamity(state) => state,
@@ -100,15 +101,15 @@ fn state_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, sim_wor
     }
 }
 
-fn state(host: &dyn CalamityHost, goal: u64, sim_world: &crate::World) -> Cast {
+fn state(host: &dyn CalamityHost, goal: GoalId, sim_world: &crate::World) -> Cast {
     state_for(host.world_owner(), goal, sim_world)
 }
 
-fn put_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, state: Cast, sim_world: &mut crate::World) {
+fn put_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: GoalId, state: Cast, sim_world: &mut crate::World) {
     GoalUpdate::Calamity(state).apply_for(owner, goal, sim_world);
 }
 
-fn put(host: &dyn CalamityHost, goal: u64, state: Cast, sim_world: &mut crate::World) {
+fn put(host: &dyn CalamityHost, goal: GoalId, state: Cast, sim_world: &mut crate::World) {
     put_for(host.world_owner(), goal, state, sim_world);
 }
 
@@ -173,18 +174,18 @@ impl Cast {
 
 /// The calamity classes' and the units' calls (the FFI adapter; the tests' mock).
 pub trait CalamityHost: GoalHost {
-    fn install_cast(&mut self, goal: u64, cast: Cast, sim_world: &mut crate::World) {
+    fn install_cast(&mut self, goal: GoalId, cast: Cast, sim_world: &mut crate::World) {
         super::goal_obj::GoalLinks::Cast(cast).run(self.world_owner(), goal, sim_world);
     }
-    fn repair_cast(&mut self, goal: u64, sim_world: &mut crate::World) -> i32 {
+    fn repair_cast(&mut self, goal: GoalId, sim_world: &mut crate::World) -> i32 {
         super::goal_obj::GoalLinks::SavedCast.run(self.world_owner(), goal, sim_world)
     }
     /// Select the live command and enter casting physics for Cast and Face.
-    fn next_step(&mut self, goal: u64, unit: u64, sim_world: &mut crate::World) -> Option<CastStep>;
+    fn next_step(&mut self, goal: GoalId, unit: u64, sim_world: &mut crate::World) -> Option<CastStep>;
     fn place_volcano(&mut self, unit_class: i32, unit: u64, x: i32, y: i32, sim_world: &mut crate::World);
     /// Always drop the path after animation. Only the cast animation issues an order.
     fn after_animation(&mut self, unit: u64, order: Option<Cast>, sim_world: &mut crate::World);
-    fn evaluate_cast(&mut self, goal: u64, unit: u64, trigger: CastTrigger, sim_world: &crate::World) -> bool;
+    fn evaluate_cast(&mut self, goal: GoalId, unit: u64, trigger: CastTrigger, sim_world: &crate::World) -> bool;
     fn unit_height(&mut self, unit: u64, sim_world: &crate::World) -> f32;
     /// the unit's `mComplexUnit`
     fn complex_unit(&mut self, unit: u64, sim_world: &crate::World) -> u64;
@@ -193,7 +194,7 @@ pub trait CalamityHost: GoalHost {
 /// `EEUGCastCalamity(source, target, x, y, technology, arg)`: both units referenced.
 #[allow(clippy::too_many_arguments)]
 pub fn create(
-    goal: u64,
+    goal: GoalId,
     source: u64,
     target: u64,
     x: i32,
@@ -207,12 +208,12 @@ pub fn create(
 
 /// `EEUGCastCalamity(inArg)`
 #[cfg(test)]
-pub fn create_empty(goal: u64, sim_world: &mut crate::World) {
+pub fn create_empty(goal: GoalId, sim_world: &mut crate::World) {
     put_for(crate::units::rust_goal::TEST_GOAL_OWNER, goal, EMPTY, sim_world);
 }
 
 /// The destructor: the source and the target released.
-pub fn destroy(goal: u64, host: &mut dyn CalamityHost, sim_world: &mut crate::World) {
+pub fn destroy(goal: GoalId, host: &mut dyn CalamityHost, sim_world: &mut crate::World) {
     if let Some(GoalKind::Calamity(state)) = detach_for(host.world_owner(), goal, sim_world) {
         release(state, host, sim_world);
     }
@@ -229,13 +230,13 @@ pub(super) fn release(c: Cast, host: &mut dyn CalamityHost, sim_world: &mut crat
 
 /// The technology, the tile and the target unit (0: none).
 #[cfg(test)]
-pub fn fields(goal: u64, sim_world: &crate::World) -> (i32, i32, i32, u64) {
+pub fn fields(goal: GoalId, sim_world: &crate::World) -> (i32, i32, i32, u64) {
     let c = state_for(crate::units::rust_goal::TEST_GOAL_OWNER, goal, sim_world);
     (c.technology, c.x, c.y, c.target.object())
 }
 
 /// `SetOwner`: a new source, the reference moved.
-pub fn set_owner(goal: u64, source: u64, host: &mut dyn CalamityHost, sim_world: &mut crate::World) {
+pub fn set_owner(goal: GoalId, source: u64, host: &mut dyn CalamityHost, sim_world: &mut crate::World) {
     let mut c = state(host, goal, sim_world);
     if let Held::Object(s) = c.source {
         host.dereference(s, sim_world);
@@ -248,7 +249,7 @@ pub fn set_owner(goal: u64, source: u64, host: &mut dyn CalamityHost, sim_world:
 }
 
 /// `ReplaceUnit`: a target whose complex unit is `old` becomes `new` (the reference moved).
-pub fn replace_unit(goal: u64, old: u64, new: u64, host: &mut dyn CalamityHost, sim_world: &mut crate::World) {
+pub fn replace_unit(goal: GoalId, old: u64, new: u64, host: &mut dyn CalamityHost, sim_world: &mut crate::World) {
     let mut c = state(host, goal, sim_world);
     let Held::Object(t) = c.target else { return };
     if host.complex_unit(t, sim_world) != old {
@@ -261,7 +262,7 @@ pub fn replace_unit(goal: u64, old: u64, new: u64, host: &mut dyn CalamityHost, 
 }
 
 /// `GetGoalLocation`: the target unit's position, else the tile's location.
-pub fn goal_location(goal: u64, host: &mut dyn CalamityHost, sim_world: &crate::World) -> [f32; 3] {
+pub fn goal_location(goal: GoalId, host: &mut dyn CalamityHost, sim_world: &crate::World) -> [f32; 3] {
     goal_location_of(state(host, goal, sim_world), host, sim_world)
 }
 fn goal_location_of(c: Cast, host: &mut dyn CalamityHost, sim_world: &crate::World) -> [f32; 3] {
@@ -273,7 +274,7 @@ fn goal_location_of(c: Cast, host: &mut dyn CalamityHost, sim_world: &crate::Wor
 
 /// Where the calamity goes: the target unit, the source itself for two technologies, else the tile; at the source's
 /// height when it flies.
-pub fn target_location(goal: u64, host: &mut dyn CalamityHost, sim_world: &crate::World) -> [f32; 3] {
+pub fn target_location(goal: GoalId, host: &mut dyn CalamityHost, sim_world: &crate::World) -> [f32; 3] {
     target_location_of(state(host, goal, sim_world), host, sim_world)
 }
 fn target_location_of(c: Cast, host: &mut dyn CalamityHost, sim_world: &crate::World) -> [f32; 3] {
@@ -341,7 +342,7 @@ impl Cast {
 }
 
 /// `Step`: the pre-cast placement, the cast (animation 0xb) or facing the target (animation 0xd).
-pub fn step(goal: u64, unit: u64, host: &mut dyn CalamityHost, sim_world: &mut crate::World) {
+pub fn step(goal: GoalId, unit: u64, host: &mut dyn CalamityHost, sim_world: &mut crate::World) {
     let order = match host.next_step(goal, unit, sim_world) {
         None => return,
         Some(CastStep::Place { index, at: [x, y] }) => return host.place_volcano(index, unit, x, y, sim_world),
@@ -353,7 +354,7 @@ pub fn step(goal: u64, unit: u64, host: &mut dyn CalamityHost, sim_world: &mut c
 }
 
 /// `EvaluateCondition`: the casting triggers; the others the base goal's.
-pub fn evaluate(goal: u64, unit: u64, event: i64, host: &mut dyn CalamityHost, sim_world: &crate::World) -> bool {
+pub fn evaluate(goal: GoalId, unit: u64, event: i64, host: &mut dyn CalamityHost, sim_world: &crate::World) -> bool {
     host.evaluate_cast(goal, unit, event.into(), sim_world)
 }
 
@@ -418,7 +419,7 @@ impl CastCondition {
                         AimAt::Point([x, y])
                     }
                 };
-                return Self::Facing(Box::new(Aim::read(world, (class, unit), caster, at)));
+                return Self::Facing(Box::new(Aim::read(world, (Some(class), unit), caster, at)));
             }
             #[cfg(test)]
             CastTrigger::ValidTarget | CastTrigger::Facing => false,
@@ -450,7 +451,7 @@ fn id_or(held: Held, none: u32, host: &mut dyn CalamityHost, sim_world: &crate::
 }
 
 /// The checksum's part: the source's and target's ids, the tile and the technology.
-pub fn checksum(goal: u64, host: &mut dyn CalamityHost, sim_world: &crate::World) -> i64 {
+pub fn checksum(goal: GoalId, host: &mut dyn CalamityHost, sim_world: &crate::World) -> i64 {
     checksum_of(state(host, goal, sim_world), |held| id_or(held, 0, host, sim_world))
 }
 
@@ -462,7 +463,7 @@ pub(super) fn checksum_of(c: Cast, mut id: impl FnMut(Held) -> u32) -> i64 {
 }
 
 /// The out-of-synch dump.
-pub fn dump(goal: u64, host: &mut dyn CalamityHost, sim_world: &crate::World) {
+pub fn dump(goal: GoalId, host: &mut dyn CalamityHost, sim_world: &crate::World) {
     let c = state(host, goal, sim_world);
     let source = id_or(c.source, u32::MAX, host, sim_world);
     let target = id_or(c.target, u32::MAX, host, sim_world);
@@ -474,7 +475,7 @@ pub fn dump(goal: u64, host: &mut dyn CalamityHost, sim_world: &crate::World) {
 }
 
 /// `GetDebugLine`: "cc: source,target,x,y,technology".
-pub fn debug_line(goal: u64, host: &mut dyn CalamityHost, sim_world: &crate::World) {
+pub fn debug_line(goal: GoalId, host: &mut dyn CalamityHost, sim_world: &crate::World) {
     let c = state(host, goal, sim_world);
     let source = id_or(c.source, u32::MAX, host, sim_world) as i32;
     let target = id_or(c.target, u32::MAX, host, sim_world) as i32;
@@ -482,7 +483,7 @@ pub fn debug_line(goal: u64, host: &mut dyn CalamityHost, sim_world: &crate::Wor
 }
 
 /// `GetDebugText`: the target's class name, the tile and the technology.
-pub fn debug_text(goal: u64, host: &mut dyn CalamityHost, sim_world: &crate::World) {
+pub fn debug_text(goal: GoalId, host: &mut dyn CalamityHost, sim_world: &crate::World) {
     let c = state(host, goal, sim_world);
     host.append("Casting Calamity");
     if let Held::Object(t) = c.target {
@@ -495,7 +496,7 @@ pub fn debug_text(goal: u64, host: &mut dyn CalamityHost, sim_world: &crate::Wor
 
 /// `Save`'s part after the base goal's: the source's and target's ids (-1: none), the tile, the technology; the first
 /// failing status.
-pub fn save(goal: u64, host: &mut dyn CalamityHost, sim_world: &crate::World) -> i32 {
+pub fn save(goal: GoalId, host: &mut dyn CalamityHost, sim_world: &crate::World) -> i32 {
     let c = state(host, goal, sim_world);
     let source = id_or(c.source, u32::MAX, host, sim_world);
     let mut result = host.write_u32(source);
@@ -520,11 +521,11 @@ pub fn save(goal: u64, host: &mut dyn CalamityHost, sim_world: &crate::World) ->
 
 /// `Load`'s part after the base goal's: the two ids (resolved by `repair`), the tile, the technology; the first
 /// failing status (the fields read so far kept).
-pub fn load(goal: u64, host: &mut dyn CalamityHost, sim_world: &mut crate::World) -> i32 {
+pub fn load(goal: GoalId, host: &mut dyn CalamityHost, sim_world: &mut crate::World) -> i32 {
     load_state(state(host, goal, sim_world), goal, host, sim_world)
 }
 
-pub(super) fn load_state(mut c: Cast, goal: u64, host: &mut dyn CalamityHost, sim_world: &mut crate::World) -> i32 {
+pub(super) fn load_state(mut c: Cast, goal: GoalId, host: &mut dyn CalamityHost, sim_world: &mut crate::World) -> i32 {
     let mut id = u32::MAX;
     let mut result = host.read_u32(&mut id);
     if result == 0 {
@@ -547,11 +548,11 @@ pub(super) fn load_state(mut c: Cast, goal: u64, host: &mut dyn CalamityHost, si
 
 /// `RepairPointers`: the source (a complex unit) and the target (any unit) from their ids, referenced; 3 and both
 /// cleared when the source is gone.
-pub fn repair(goal: u64, host: &mut dyn CalamityHost, sim_world: &mut crate::World) -> i32 {
+pub fn repair(goal: GoalId, host: &mut dyn CalamityHost, sim_world: &mut crate::World) -> i32 {
     host.repair_cast(goal, sim_world)
 }
 
-pub(super) fn restore(world: &mut crate::World, goal: u64) -> i32 {
+pub(super) fn restore(world: &mut crate::World, goal: GoalId) -> i32 {
     let mut cast = match GoalOrder::read_in(world.goals(), goal).body {
         super::rust_goal::BodySnapshot::Calamity(cast) => cast,
         _ => EMPTY,
@@ -594,7 +595,7 @@ impl CastRead {
             Self::Clone => {
                 let copy = host.new_goal(GOAL_CAST_CALAMITY, b != 0, sim_world);
                 create(copy, c.source.object(), c.target.object(), c.x, c.y, c.technology, host, sim_world);
-                return copy as i64;
+                io.goal = Some(copy);
             }
             Self::Location => point(io, goal_location_of(c, host, sim_world)),
             Self::CalamityTargetLocation => point(io, target_location_of(c, host, sim_world)),
@@ -611,7 +612,7 @@ impl CastRead {
 /// The goal's body `op` (rust_goal.rs `GoalAction`).
 pub fn body(
     op: GoalAction,
-    goal: u64,
+    goal: GoalId,
     a: u64,
     b: u64,
     io: &mut EeUnitsGoalIo,
@@ -682,7 +683,7 @@ mod tests {
         assert_eq!(
             (&owner as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| goal_obj::invoke_in(
                 &owner,
-                goal.to_raw(),
+                goal,
                 GoalAction::Evaluate,
                 targets,
                 sim_world
@@ -712,14 +713,14 @@ mod tests {
         assert_eq!(world.units().holders(dst), Some(2));
         let fresh = GoalSeed::Cast(Cast::new((caster, target), [3, 4], 5)).insert_in(&mut world, true).unwrap();
         assert!(
-            matches!(world.goals().get_raw(fresh).unwrap().state,GoalKind::Calamity(c) if c.x==3 && c.y==4 && c.technology==5)
+            matches!(world.goals().get(fresh).unwrap().state,GoalKind::Calamity(c) if c.x==3 && c.y==4 && c.technology==5)
         );
         world.unit_ids.unregister(10, caster as usize);
         let missing = GoalSeed::Bare(GOAL_CAST_CALAMITY).insert_in(&mut world, false).unwrap();
         world.goals_mut().set_kind_state(missing, GoalKind::Calamity(saved));
         assert_eq!((missing, GoalLinks::SavedCast).prepare_in(&mut world), 3);
         assert!(
-            matches!(world.goals().get_raw(missing).unwrap().state,GoalKind::Calamity(c) if c.source==Held::None && c.target==Held::None)
+            matches!(world.goals().get(missing).unwrap().state,GoalKind::Calamity(c) if c.source==Held::None && c.target==Held::None)
         );
         assert_eq!(world.units().holders(src), Some(3));
         assert_eq!(world.units().holders(dst), Some(3));
@@ -805,7 +806,7 @@ mod tests {
         fn unit_command(&mut self, _u: u64, _sim_world: &crate::World) -> i64 {
             self.command
         }
-        fn reset_path_attempts(&mut self, _g: u64, _sim_world: &mut crate::World) {}
+        fn reset_path_attempts(&mut self, _g: GoalId, _sim_world: &mut crate::World) {}
         fn start_action(&mut self, u: u64, a: i64, _sim_world: &mut crate::World) {
             self.log.push(format!("start {u:x} {a}"));
         }
@@ -827,9 +828,9 @@ mod tests {
         fn drop_path(&mut self, u: u64) {
             self.log.push(format!("drop path {u:x}"));
         }
-        fn new_goal(&mut self, k: u8, a: bool, _sim_world: &mut crate::World) -> u64 {
+        fn new_goal(&mut self, k: u8, a: bool, _sim_world: &mut crate::World) -> GoalId {
             self.log.push(format!("new goal {k} {a}"));
-            0xca57_0f00
+            GoalId::fixture(0xca57_0f00)
         }
         fn file_open(&mut self) -> bool {
             true
@@ -886,7 +887,7 @@ mod tests {
         }
     }
     impl CalamityHost for World {
-        fn install_cast(&mut self, goal: u64, cast: Cast, sim_world: &mut crate::World) {
+        fn install_cast(&mut self, goal: GoalId, cast: Cast, sim_world: &mut crate::World) {
             for link in [cast.source, cast.target] {
                 if let Held::Object(unit) = link {
                     self.reference(unit, sim_world);
@@ -894,7 +895,7 @@ mod tests {
             }
             put(self, goal, cast, sim_world);
         }
-        fn repair_cast(&mut self, goal: u64, sim_world: &mut crate::World) -> i32 {
+        fn repair_cast(&mut self, goal: GoalId, sim_world: &mut crate::World) -> i32 {
             let mut c = state(self, goal, sim_world);
             let result = c.repair_links(|id, lookup| {
                 let complex = matches!(lookup, crate::units::ffi::UnitLookup::Live);
@@ -908,7 +909,7 @@ mod tests {
             put(self, goal, c, sim_world);
             result
         }
-        fn next_step(&mut self, goal: u64, unit: u64, sim_world: &mut crate::World) -> Option<CastStep> {
+        fn next_step(&mut self, goal: GoalId, unit: u64, sim_world: &mut crate::World) -> Option<CastStep> {
             let step = state(self, goal, sim_world)
                 .next_step(self.unit_command(unit, sim_world), |t| self.calamity_class(unit, t))?;
             if matches!(step, CastStep::Cast(_) | CastStep::Face) {
@@ -947,7 +948,7 @@ mod tests {
         fn complex_unit(&mut self, u: u64, _sim_world: &crate::World) -> u64 {
             u
         }
-        fn evaluate_cast(&mut self, goal: u64, unit: u64, trigger: CastTrigger, sim_world: &crate::World) -> bool {
+        fn evaluate_cast(&mut self, goal: GoalId, unit: u64, trigger: CastTrigger, sim_world: &crate::World) -> bool {
             match trigger {
                 CastTrigger::Range => self.in_cast_range(goal, unit, sim_world),
                 CastTrigger::ValidTarget => self.can_cast_at(goal, unit, sim_world),
@@ -958,11 +959,11 @@ mod tests {
         }
     }
     impl World {
-        fn can_cast_at(&mut self, goal: u64, unit: u64, sim_world: &crate::World) -> bool {
+        fn can_cast_at(&mut self, goal: GoalId, unit: u64, sim_world: &crate::World) -> bool {
             let c = state(self, goal, sim_world);
             self.calamity_class(unit, c.technology).is_some() && c.x > 0
         }
-        fn facing(&mut self, goal: u64, _unit: u64, sim_world: &crate::World) -> bool {
+        fn facing(&mut self, goal: GoalId, _unit: u64, sim_world: &crate::World) -> bool {
             match state(self, goal, sim_world).target {
                 Held::Object(t) => {
                     self.log.push(format!("faces {t:x}"));
@@ -975,7 +976,7 @@ mod tests {
                 }
             }
         }
-        fn in_cast_range(&mut self, goal: u64, unit: u64, sim_world: &crate::World) -> bool {
+        fn in_cast_range(&mut self, goal: GoalId, unit: u64, sim_world: &crate::World) -> bool {
             let c = state(self, goal, sim_world);
             let class = self.calamity_class(unit, c.technology);
             let range = cast_range(class, self.in_set, || self.stats_range);
@@ -992,7 +993,7 @@ mod tests {
                 }
             }
         }
-        fn enemy_gone(&mut self, goal: u64, _unit: u64, check_death: bool, sim_world: &crate::World) -> bool {
+        fn enemy_gone(&mut self, goal: GoalId, _unit: u64, check_death: bool, sim_world: &crate::World) -> bool {
             let Held::Object(t) = state(self, goal, sim_world).target else { return false };
             if check_death && (self.hp == 0 || self.unit_tile(t, sim_world).0 as i32 as i64 == TILE_NONE) {
                 return true;
@@ -1019,7 +1020,7 @@ mod tests {
     #[test]
     fn the_cast_steps_place_cast_and_face() {
         let sim_world = &mut crate::World::new();
-        let goal = 0xca57_0001u64;
+        let goal = GoalId::fixture(0xca57_0001);
         let mut w = world();
         create(goal, SOURCE, 0, 30, 40, 0x43d, &mut w, sim_world);
         assert_eq!(w.log, ["ref 1100"]);
@@ -1095,7 +1096,7 @@ mod tests {
     #[test]
     fn the_triggers() {
         let sim_world = &mut crate::World::new();
-        let goal = 0xca57_0002u64;
+        let goal = GoalId::fixture(0xca57_0002);
         let mut w = world();
         create(goal, SOURCE, TARGET, 3, 4, 0x43d, &mut w, sim_world);
         // still valid: the class's test at the tile
@@ -1135,7 +1136,7 @@ mod tests {
         destroy(goal, &mut w, sim_world);
 
         // no target: the point tests; the source's height raises the target location
-        let tile = 0xca57_0003u64;
+        let tile = GoalId::fixture(0xca57_0003);
         create(tile, SOURCE, 0, 13, 10, 0x43d, &mut w, sim_world);
         w.class = (0xc1a5, 4, 40);
         w.info = (2, 75, 3);
@@ -1152,7 +1153,7 @@ mod tests {
         assert_eq!(w.log, ["faces [13.5, 10.5, 2.0]"]);
         assert!(!evaluate(tile, SOURCE, TRIGGER_ENEMY_UNIT_DESTROYED, &mut w, sim_world));
         // technology 0x77c: at the source
-        let at_source = 0xca57_0004u64;
+        let at_source = GoalId::fixture(0xca57_0004);
         create(at_source, SOURCE, 0, 13, 10, 0x77c, &mut w, sim_world);
         w.height = 0.0;
         assert_eq!(target_location(at_source, &mut w, sim_world), [10.0, 10.0, 0.0]);
@@ -1163,7 +1164,7 @@ mod tests {
     #[test]
     fn owner_replace_clone_texts() {
         let sim_world = &mut crate::World::new();
-        let goal = 0xca57_0005u64;
+        let goal = GoalId::fixture(0xca57_0005);
         let mut w = world();
         create(goal, SOURCE, TARGET, 3, 4, 0x43d, &mut w, sim_world);
         w.log.clear();
@@ -1177,7 +1178,8 @@ mod tests {
         assert_eq!(fields(goal, sim_world), (0x43d, 3, 4, 0x4400));
         let mut io = EeUnitsGoalIo::default();
         w.log.clear();
-        let copy = body(GoalAction::Clone, goal, 0, 1, &mut io, &mut w, sim_world) as u64;
+        body(GoalAction::Clone, goal, 0, 1, &mut io, &mut w, sim_world);
+        let copy = io.goal.unwrap();
         assert_eq!(w.log, ["new goal 11 true", "ref 3300", "ref 4400"]);
         assert_eq!(fields(copy, sim_world), (0x43d, 3, 4, 0x4400));
         assert_eq!(checksum(goal, &mut w, sim_world), 0x33 + 0x44 + 3 + 4 + 0x43d);
@@ -1202,7 +1204,7 @@ mod tests {
         body(GoalAction::Destination, goal, 0x77, 0, &mut io, &mut w, sim_world);
         assert_eq!(w.log, ["tell 77 [0.0, 0.0, 0.0]"]);
         // no target: -1 in the texts, the dump's id ffffffff
-        let lone = 0xca57_0006u64;
+        let lone = GoalId::fixture(0xca57_0006);
         create(lone, SOURCE, 0, -3, 4, 7, &mut w, sim_world);
         w.text.clear();
         dump(lone, &mut w, sim_world);
@@ -1218,13 +1220,13 @@ mod tests {
     #[test]
     fn save_load_repair() {
         let sim_world = &mut crate::World::new();
-        let goal = 0xca57_0007u64;
+        let goal = GoalId::fixture(0xca57_0007);
         let mut w = world();
         create(goal, SOURCE, TARGET, -10, 20, 0x43d, &mut w, sim_world);
         assert_eq!(save(goal, &mut w, sim_world), 0);
         assert_eq!(w.file, [0x11, 0x22, -10, 20, 0x43d]);
         // a load into an empty goal, then the repair
-        let other = 0xca57_0008u64;
+        let other = GoalId::fixture(0xca57_0008);
         create_empty(other, sim_world);
         assert_eq!(fields(other, sim_world), (100000, -10000, -10000, 0));
         w.reads = vec![0x11, 0x22, -10, 20, 0x43d];
@@ -1235,19 +1237,19 @@ mod tests {
         assert_eq!(w.log, ["find 17 true", "ref 1100", "find 34 false", "ref 2200"]);
         assert_eq!(fields(other, sim_world).3, TARGET);
         // a target id of -1: none; a source gone: 3 and both cleared; a source id of -1: 3
-        let third = 0xca57_0009u64;
+        let third = GoalId::fixture(0xca57_0009);
         create_empty(third, sim_world);
         w.reads = vec![0x11, 0xffff_ffff, 1, 2, 3];
         load(third, &mut w, sim_world);
         assert_eq!(repair(third, &mut w, sim_world), 0);
         assert_eq!(fields(third, sim_world).3, 0);
-        let fourth = 0xca57_000au64;
+        let fourth = GoalId::fixture(0xca57_000a);
         create_empty(fourth, sim_world);
         w.reads = vec![0x55, 0x22, 1, 2, 3];
         load(fourth, &mut w, sim_world);
         assert_eq!(repair(fourth, &mut w, sim_world), 3);
         assert_eq!(fields(fourth, sim_world).3, 0);
-        let fifth = 0xca57_000bu64;
+        let fifth = GoalId::fixture(0xca57_000b);
         create_empty(fifth, sim_world);
         w.reads = vec![0xffff_ffff, 0x22, 1, 2, 3];
         load(fifth, &mut w, sim_world);
@@ -1255,7 +1257,7 @@ mod tests {
         assert_eq!(repair(fifth, &mut w, sim_world), 3);
         assert!(w.log.is_empty());
         // a short file: the first failing status, the fields read so far kept
-        let sixth = 0xca57_000cu64;
+        let sixth = GoalId::fixture(0xca57_000c);
         create_empty(sixth, sim_world);
         w.reads = vec![0x11, 0x22, 9];
         assert_eq!(load(sixth, &mut w, sim_world), 5);

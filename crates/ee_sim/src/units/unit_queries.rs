@@ -1,13 +1,31 @@
 //! Resolve a fresh unit view for each query. The dispatching class can differ
 //! from the unit's class. Calls into goals and the random stream run separately.
 
+use crate::ids::UnitClassHandle;
 use crate::world::UnitView;
 #[cfg(not(test))]
 use crate::world::{ClassView, WorldView};
 #[derive(Clone, Copy)]
 pub struct UnitQueries<U = u64> {
     pub unit: U,
-    pub class: u64,
+    pub class: Option<UnitClassHandle>,
+}
+
+/// Whose class answers for a unit. A given class can be absent, and then no
+/// class answers: that is not the same as asking the unit for its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DispatchClass {
+    Own,
+    Given(Option<UnitClassHandle>),
+}
+
+impl DispatchClass {
+    pub(crate) fn resolve(self, world: &crate::World, unit: u64) -> Option<UnitClassHandle> {
+        match self {
+            Self::Own => super::rec::unit_class_handle_in(world, unit),
+            Self::Given(class) => class,
+        }
+    }
 }
 
 /// Resolve a handle once for this borrow. The class dispatching the action
@@ -16,7 +34,7 @@ pub(crate) struct Target<'w> {
     pub world: &'w crate::World,
     pub(super) handle: u64,
     unit: Option<crate::ids::UnitId>,
-    dispatch: u64,
+    dispatch: Option<UnitClassHandle>,
 }
 
 impl<'w> Target<'w> {
@@ -74,16 +92,16 @@ impl<'w> Target<'w> {
     }
 
     /// Actions without an explicit dispatch class use the unit's current
-    /// class. Explicit zero still selects the base action.
+    /// class. An explicit "no class" still selects the base action.
     pub(super) fn current_class(mut self) -> Self {
         self.dispatch = self
             .unit()
             .and_then(|unit| self.world.class(unit.unit.mUnitClass?))
-            .map_or(0, crate::world::UnitClass::as_handle);
+            .map(crate::world::UnitClass::as_handle);
         self
     }
 
-    pub(super) fn class_handle(&self) -> u64 {
+    pub(super) fn class_handle(&self) -> Option<UnitClassHandle> {
         self.dispatch
     }
 
@@ -158,7 +176,7 @@ impl UnitAddress for OrderId {
 }
 impl UnitQueries {
     pub(super) fn order(id: u32) -> UnitQueries<OrderId> {
-        UnitQueries { unit: OrderId(id), class: 0 }
+        UnitQueries { unit: OrderId(id), class: None }
     }
 }
 
@@ -196,7 +214,7 @@ impl<U: UnitAddress> UnitQueries<U> {
 #[derive(Clone, Copy)]
 pub(crate) struct ActionQueries<'a> {
     pub unit: u64,
-    pub class: u64,
+    pub class: Option<UnitClassHandle>,
     pub owner: &'a dyn crate::world::game_hooks::GameWorld,
 }
 
@@ -352,7 +370,7 @@ mod tests {
         plane.complex.mIsCommandable = false;
         plane.complex.mFlightTime = 3;
         let (id, unit) = world.units_mut().insert(plane, true);
-        let q = UnitQueries { unit, class };
+        let q = UnitQueries { unit, class: Some(class) };
         assert!(q.resolve(&world).fleeing_bomber_needs_control());
         world.units_mut().get_mut(id).unwrap().complex.mIsCommandable = true;
         assert!(!q.resolve(&world).fleeing_bomber_needs_control());
@@ -369,7 +387,7 @@ mod tests {
         let id = world.goals_mut().alloc(K::kGoalLocation as u8, true, 9);
         let point = [12.5, 0., -0.];
         world.goals_mut().set_kind_state(
-            id.to_raw(),
+            id,
             crate::world::GoalKind::Location(crate::units::location::EeUnitsLocationGoal {
                 location: point,
                 yaw: 0.75,
@@ -379,7 +397,7 @@ mod tests {
         let mut object = Box::new(Unit::new(true));
         object.complex.mGoalState = Some(id);
         let (_, unit) = world.units_mut().insert(object, true);
-        let query = UnitQueries { unit, class: 0 };
+        let query = UnitQueries { unit, class: None };
         let goal = query.resolve(&world).current_goal();
         assert!(goal.is_kind(K::kGoalLocation));
         let movement = goal.movement().unwrap();
@@ -408,7 +426,7 @@ mod tests {
         object.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         object.unit.mUnitClass = Some(other);
         let (id, unit) = world.units_mut().insert(object, true);
-        let query = UnitQueries { unit, class: action };
+        let query = UnitQueries { unit, class: Some(action) };
         let target = query.resolve(&world);
         assert_eq!(target.dispatch().unwrap().class.as_handle(), action);
         assert_eq!(target.view().unwrap().class_in(&world).unwrap().handle(), current);
@@ -448,6 +466,7 @@ mod tests {
             (owner as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
                 eu_more::Game::for_owner(owner).records(
                     |world| {
+                        world.skip_handles(unit_type);
                         let mut set = DbUnitSet { mID: 1, ..Default::default() };
                         set.mUnitTypes[0] = 7;
                         ReplaceSets(&[set]).apply_in(world);
@@ -510,8 +529,8 @@ mod tests {
         );
 
         // UnitQueries::{inspect_target_for, inspect_link_for} and ClassProfile::in_world.
-        let qa = UnitQueries { unit: unit_a, class: class_a };
-        let qb = UnitQueries { unit: unit_b, class: class_b };
+        let qa = UnitQueries { unit: unit_a, class: Some(class_a) };
+        let qb = UnitQueries { unit: unit_b, class: Some(class_b) };
         assert_eq!(
             (&owner_a as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| qa.inspect_target_for(
                 &owner_a,

@@ -45,7 +45,7 @@ fn a_record_reads_new_queues_after_capturing_the_current_goal() {
     let goal = moving([1., 2., 3.], true, 0.).insert_in(&mut world, true).unwrap();
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    unit.complex.mGoalState = crate::ids::GoalId::from_raw(goal);
+    unit.complex.mGoalState = Some(goal);
     let (id, handle) = world.units_mut().insert(unit, true);
     let members = [handle];
     let mut pass = CapturePass::new(world.player_handle(slot), crate::ids::GroupId::from_parts(0, 1), &members, &[]);
@@ -53,7 +53,7 @@ fn a_record_reads_new_queues_after_capturing_the_current_goal() {
     let CaptureStep::Location(call) = pass.advance(&mut world, &mut r) else { panic!("missing goal") };
     let _ = call;
     let start = r.data.len();
-    let base = world.goals().get_raw(goal).unwrap();
+    let base = world.goals().get(goal).unwrap();
     assert_eq!(&r.data[start - 8..start - 4], &i32::from(base.kind).to_le_bytes());
     assert_eq!(&r.data[start - 4..], &base.id.to_le_bytes());
     write_location(&mut r, [3., 2., 1.]);
@@ -61,12 +61,12 @@ fn a_record_reads_new_queues_after_capturing_the_current_goal() {
     let queue_start = r.data.len();
     let unit = world.units_mut().get_mut(id).unwrap();
     crate::units::goals::grow_unit_goal_queues(unit, 1);
-    unit.owned_goal_queue_mut(0).unwrap().goals.push(0);
+    unit.owned_goal_queue_mut(0).unwrap().goals.push(None);
     let random = world.shared.random.clone();
     let owner = Arc::new(crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world)));
 
     random.set_trace_in(move |_, _, world: &mut crate::World| {
-        assert_eq!(world.units().get(id).unwrap().owned_goal_queue(0).unwrap().goals, [0]);
+        assert_eq!(world.units().get(id).unwrap().owned_goal_queue(0).unwrap().goals, [None]);
         world.restore_gameplay_seed(91);
     });
     let CaptureStep::FinalDraw(sample) = pass.advance(&mut owner.0.lock().unwrap(), &mut r) else {
@@ -90,7 +90,7 @@ fn a_move_carries_its_yaw_and_together_flag() {
     world.goals_mut().enable_fixture_orders();
     for (location, together, yaw) in [([1., 2., 3.], true, 0.5), ([4., 5., 6.], false, 0.)] {
         let goal = moving(location, together, yaw).insert_in(&mut world, true).unwrap();
-        let crate::world::GoalKind::Location(state) = &world.goals().get_raw(goal).unwrap().state else {
+        let crate::world::GoalKind::Location(state) = &world.goals().get(goal).unwrap().state else {
             panic!("location goal")
         };
         assert_eq!(state.location, location);
@@ -120,14 +120,14 @@ fn spread_skips_pending_and_attack_publishes_before_plan() {
     let pending = |w: &crate::World| w.player_by_handle(owner).unwrap().group_lists.as_ref().unwrap().pending.clone();
     publish::<GameGroups>(
         &mut world,
-        GroupOrder { group, goal: Some(0), queued: Some(false), ..GroupOrder::new(group) },
+        GroupOrder { group, goal: Some(None), queued: Some(false), ..GroupOrder::new(group) },
     );
     assert!(pending(&world).is_empty());
     publish::<GameGroups>(
         &mut world,
         GroupOrder {
             group,
-            goal: Some(0),
+            goal: Some(None),
             queued: Some(true),
             action: Some(ACTION_ATTACK_LOCATION as i32),
             special_attack: true,

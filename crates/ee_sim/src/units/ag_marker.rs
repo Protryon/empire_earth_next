@@ -27,7 +27,7 @@ fn location(kind: u8) -> bool {
     kind == Kind::kGoalLocation as u8 || kind == Kind::kGoalHealUnit as u8
 }
 
-fn ground(world: &World, unit: &Unit, goal: u64, direct: bool) -> Option<[f32; 3]> {
+fn ground(world: &World, unit: &Unit, goal: Option<crate::ids::GoalId>, direct: bool) -> Option<[f32; 3]> {
     let [x, y, z] = visual_location_in(world, goal);
     let map = MapSource::Published.select(world)?;
     if direct {
@@ -49,7 +49,7 @@ fn ground(world: &World, unit: &Unit, goal: u64, direct: bool) -> Option<[f32; 3
     Some(point)
 }
 
-fn unload_point(world: &World, goal: u64) -> [f32; 3] {
+fn unload_point(world: &World, goal: Option<crate::ids::GoalId>) -> [f32; 3] {
     if let Some(GoalKind::Unload(order)) = world.goals().kind_state(goal) {
         let transport = order.transport();
         let fortress = world
@@ -117,7 +117,7 @@ impl MarkerOrder {
                 selection.index = queue as u32;
             }
             let (goal, kind) = selection.last(world, unit, scan);
-            if goal == 0 {
+            if goal.is_none() {
                 fallback = false;
                 continue;
             }
@@ -165,7 +165,7 @@ impl MarkerOrder {
                 let Some(id) = world.units().id_of_handle(handle) else { continue };
                 let Some(unit) = world.units().get(id) else { continue };
                 let (goal, kind) = selection.last(world, unit, false);
-                if goal != 0 && location(kind) {
+                if goal.is_some() && location(kind) {
                     if let Some(point) = ground(world, unit, goal, false) {
                         out.push(GroupMarker {
                             player_id,
@@ -187,17 +187,18 @@ mod tests {
     use crate::units::location::EeUnitsLocationGoal;
     use crate::world::{outputs::Output, Group};
 
-    fn fixture() -> (World, crate::ids::GroupId, UnitId, u64, u64) {
+    fn fixture() -> (World, crate::ids::GroupId, UnitId, u64, crate::ids::GoalId) {
         let mut world = World::new();
-        let goal = world.goals_mut().alloc(Kind::kGoalLocation as u8, false, 5).to_raw();
+        let goal = world.goals_mut().alloc(Kind::kGoalLocation as u8, false, 5);
         world.goals_mut().set_kind_state(
             goal,
             GoalKind::Location(EeUnitsLocationGoal { location: [1., 2., 3.], ..Default::default() }),
         );
         let mut unit = Box::new(Unit::new(true));
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        world.units_mut().name(&mut unit);
         crate::units::goals::grow_unit_goal_queues(&mut unit, 2);
-        unit.owned_goal_queue_mut(1).unwrap().goals.push(goal);
+        unit.owned_goal_queue_mut(1).unwrap().goals.push(Some(goal));
         let (id, handle) = world.units_mut().insert(unit, false);
         let formation = crate::formations::units::formation_new_in(&mut world, 0);
         let group = world.groups_mut().alloc(Group { formation, units: vec![handle], ..Default::default() });
@@ -230,7 +231,7 @@ mod tests {
         assert_eq!(world.units().get(id).unwrap().owned_goal_queue(1), Some(&before));
         assert_eq!(visual_location_in(&world, goal), [1., 2., 3.]);
         world.groups_mut().remove(group);
-        world.goals_mut().remove_raw(goal);
+        world.goals_mut().remove(goal);
         world.units_mut().remove(id);
         assert_eq!(
             delayed,

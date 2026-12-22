@@ -78,7 +78,7 @@ enum GoalPhase {
 }
 
 enum GoalLine {
-    Detail(u64),
+    Detail(Option<GoalId>),
     Location(goal_obj::GoalCall),
 }
 
@@ -94,10 +94,10 @@ impl QueueCursor {
             let length = if let Some(len) = self.length {
                 len
             } else {
-                let Some(u) = target.unit().filter(|u| self.queue < u.goal_queues().len()) else {
+                let Some(u) = target.unit().filter(|u| self.queue < u.goal_queue_count()) else {
                     self.phase = GoalPhase::Waypoints;
                     if let Some(goal) = goal {
-                        let kind = goal_obj::goal_kind_at_in(target.world, goal.to_raw() as usize);
+                        let kind = goal_obj::goal_kind_at_in(target.world, goal);
                         text.push_str(&format!("OUT OF SYNCH DUMP:  Current Goal:\t{:6}\n", kind as i32));
                         return Some(GoalLine::Location(target.current_goal().prepare(GoalAction::Location)));
                     }
@@ -119,10 +119,10 @@ impl QueueCursor {
             }
             // A formatter or the location handler can replace this exact
             // entry. Keep the index fixed and re-resolve it on each return.
-            let raw = target.unit().and_then(|u| u.owned_goal_queue(self.queue)?.goal(self.index)).unwrap_or(0);
+            let raw = target.unit().and_then(|u| u.owned_goal_queue(self.queue)?.goal(self.index)).unwrap_or(None);
             return Some(match self.phase {
                 GoalPhase::FirstDetail => {
-                    let kind = goal_obj::goal_kind_at_in(target.world, raw as usize);
+                    let kind = goal_obj::goal_kind_at_in(target.world, raw);
                     text.push_str(&format!(
                         "OUT OF SYNCH DUMP:  Goal Number({:6}) Has a type of:\t{:6}\n",
                         self.index as i32,
@@ -133,7 +133,7 @@ impl QueueCursor {
                 }
                 GoalPhase::Location => {
                     self.phase = GoalPhase::SecondDetail;
-                    let goal = goal_obj::GoalLink::read(target.world, GoalId::from_raw(raw));
+                    let goal = goal_obj::GoalLink::read(target.world, raw);
                     GoalLine::Location(goal.prepare(GoalAction::Location))
                 }
                 GoalPhase::SecondDetail => {
@@ -231,7 +231,7 @@ impl UnitDump {
     pub fn render_in(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
-        format_goal: impl Fn(usize, &mut crate::World) -> String,
+        format_goal: impl Fn(Option<GoalId>, &mut crate::World) -> String,
         sim_world: &mut crate::World,
     ) -> String {
         let unit = self.unit;
@@ -246,7 +246,7 @@ impl UnitDump {
         text.push_str("OUT OF SYNCH DUMP:  **************    GOALS        *************\n");
         let mut point = [0.; 3];
         let mut cursor = QueueCursor::default();
-        let query = UnitQueries { unit, class: 0 };
+        let query = UnitQueries { unit, class: None };
         while let Some(line) = query.inspect_target_for(owner, |target| {
             let world = target.world;
             let line = cursor.next(target, self.goal, &mut text, &tail);
@@ -271,7 +271,7 @@ impl UnitDump {
             line
         }, sim_world) {
             match line {
-                GoalLine::Detail(raw) => text.push_str(&format_goal(raw as usize, sim_world)),
+                GoalLine::Detail(raw) => text.push_str(&format_goal(raw, sim_world)),
                 GoalLine::Location(call) => write_location(owner, &mut text, call, &mut point, sim_world),
             }
         }
@@ -330,14 +330,14 @@ impl Description {
     pub fn append_to(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
-        text: &mut ee_base::ustring::UWideString,
+        text: &mut String,
         sim_world: &mut crate::World,
     ) {
         for line in self.lines() {
-            text.append_str(&line);
+            text.push_str(&line);
         }
         if let Some(goal) = self.goal {
-            text.append_str(&crate::units::goal_obj::debug_line(owner, goal.to_raw(), sim_world));
+            text.push_str(&crate::units::goal_obj::debug_line(owner, goal, sim_world));
         }
     }
 }
@@ -351,20 +351,18 @@ mod tests {
         let mut world = crate::World::new();
         let goal = world.goals_mut().alloc(1, true, 0);
         let mut actor = Box::new(crate::world::Unit::new(true));
-        actor.push_owned_goal_queue(Box::new(goals::EeUnitsGoalQueue {
-            goals: vec![goal.to_raw()],
-            ..Default::default()
-        }));
+        actor
+            .push_owned_goal_queue(Box::new(goals::EeUnitsGoalQueue { goals: vec![Some(goal)], ..Default::default() }));
         let (id, unit) = world.units_mut().insert(actor, false);
         let mut text = String::new();
         let mut cursor = QueueCursor::default();
-        let query = UnitQueries { unit, class: 0 };
+        let query = UnitQueries { unit, class: None };
         assert!(
-            matches!(cursor.next(query.resolve(&world),None,&mut text,""),Some(GoalLine::Detail(raw)) if raw==goal.to_raw())
+            matches!(cursor.next(query.resolve(&world),None,&mut text,""),Some(GoalLine::Detail(raw)) if raw==Some(goal))
         );
         world.units_mut().get_mut(id).unwrap().owned_goal_queue_mut(0).unwrap().goals.clear();
         assert!(matches!(cursor.next(query.resolve(&world), None, &mut text, ""), Some(GoalLine::Location(_))));
-        assert!(matches!(cursor.next(query.resolve(&world), None, &mut text, ""), Some(GoalLine::Detail(0))));
+        assert!(matches!(cursor.next(query.resolve(&world), None, &mut text, ""), Some(GoalLine::Detail(None))));
         assert!(cursor.next(query.resolve(&world), None, &mut text, "tail").is_none());
         assert_eq!(text.matches("Goal Number").count(), 1);
         assert!(text.contains("tailOUT OF SYNCH DUMP:  Waypoint Size:0"));
@@ -378,7 +376,7 @@ mod tests {
             let a = w.goals_mut().alloc(1, true, 0);
             let b = w.goals_mut().alloc(1, true, 0);
             w.goals_mut().set_kind_state(
-                b.to_raw(),
+                b,
                 crate::world::GoalKind::Location(crate::units::location::EeUnitsLocationGoal {
                     auto_waypoint: true,
                     ..Default::default()
@@ -387,7 +385,7 @@ mod tests {
             let mut u = Box::new(crate::world::Unit::new(true));
             u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             u.push_owned_goal_queue(Box::new(goals::EeUnitsGoalQueue {
-                goals: vec![a.to_raw(), a.to_raw()],
+                goals: vec![Some(a), Some(a)],
                 ..Default::default()
             }));
             u.push_owned_goal_queue(Box::default());
@@ -409,7 +407,7 @@ mod tests {
             action: 0,
             group_action: Some(77),
             goal: None,
-            affecting: vec![AreaEffectHandle::from_raw(effect).unwrap()],
+            affecting: vec![effect],
             generated: Vec::new(),
         };
         let calls = std::cell::RefCell::new(Vec::new());
@@ -417,11 +415,11 @@ mod tests {
             report.render_in(
                 owner,
                 |goal, _sim_world| {
-                    calls.borrow_mut().push(goal as u64);
+                    calls.borrow_mut().push(goal.unwrap());
                     if calls.borrow().len() == 1 {
                         {
                             let w = &mut *_sim_world;
-                            w.units_mut().get_mut(id).unwrap().owned_goal_queue_mut(0).unwrap().goals[0] = b.to_raw()
+                            w.units_mut().get_mut(id).unwrap().owned_goal_queue_mut(0).unwrap().goals[0] = Some(b)
                         }
                     } else if calls.borrow().len() == 4 {
                         {
@@ -441,7 +439,7 @@ mod tests {
                 sim_world,
             )
         });
-        assert_eq!(calls.into_inner(), [a.to_raw(), b.to_raw(), a.to_raw(), a.to_raw()]);
+        assert_eq!(calls.into_inner(), [a, b, a, a]);
         assert!(text.starts_with("first section\n"));
         // The empty second queue still prints its header after the final detail.
         assert!(text.contains(concat!(

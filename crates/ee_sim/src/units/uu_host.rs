@@ -5,6 +5,7 @@
 #![cfg(not(test))]
 
 use crate::astar::cm_query::PathRegion;
+use crate::ids::UnitClassHandle;
 use crate::units::uu_world_ops;
 
 use ee_base::math::types::GeTransformation;
@@ -78,7 +79,7 @@ impl super::uu::SearchTerrain for super::uu_cases::View<'_> {
         rec::order_terrain(self.0)
             .map_or(0, |r| r.region_id_in(self.0, crate::astar::continent_grid::TilePoint { x, y }, kind))
     }
-    fn passable_flags(&mut self, class: u64, unit: u64) -> i32 {
+    fn passable_flags(&mut self, class: Option<UnitClassHandle>, unit: u64) -> i32 {
         let target = UnitQueries { unit, class }.resolve(self.0);
         target.dispatch().map_or(0, |d| crate::units::cls_answers::passable_flags(&d.class.fields, target.stats()))
     }
@@ -124,7 +125,7 @@ impl super::uu::SearchTerrain for super::uu_cases::View<'_> {
 
     fn container_continent(&mut self, container: u64, unit: u64) -> u64 {
         let Some((u, class)) = rec::unit_and_class_in(self.0, container) else { return 0 };
-        let cls = class.map_or(0, |c| c.as_handle());
+        let cls = class.map(crate::world::UnitClass::as_handle);
         let cx = self.0.units().handle_of_opt(u.unit.mComplexUnit);
         crate::units::uc_rest::container_continent(self, cls, cx, unit)
     }
@@ -408,7 +409,7 @@ impl UuWorld for Session<'_> {
     }
     fn make_wall_piece(
         &mut self,
-        class: u64,
+        class: Option<UnitClassHandle>,
         player: u64,
         x: i32,
         y: i32,

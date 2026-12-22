@@ -509,7 +509,7 @@ fn held_distance_uses_the_complex_link_and_handles_missing_units() {
 
 #[test]
 fn immunity_records_the_block_before_emitting_a_unit_effect() {
-    use crate::ids::{AreaEffectHandle, AreaGraphicHandle};
+    use crate::ids::AreaGraphicHandle;
     use crate::tech::area_effect::{
         EeAreaEffectFields, EeAreaEffectTemplateFields, EeAreaEffectTemplateLinks, EE_AREA_EFFECT_CALAMITY_IMMUNITY,
     };
@@ -531,14 +531,7 @@ fn immunity_records_the_block_before_emitting_a_unit_effect() {
             count: Default::default(),
             fields: EeAreaEffectFields::default(),
         });
-        world
-            .units_mut()
-            .get_by_handle_mut(u[0])
-            .unwrap()
-            .complex
-            .mAffectingAreaEffects
-            .items
-            .push(AreaEffectHandle::from_raw(effect).unwrap());
+        world.units_mut().get_by_handle_mut(u[0]).unwrap().complex.mAffectingAreaEffects.items.push(effect);
     });
     assert!(arena.update(|world| w.immune_in(world, record)));
     assert_eq!(w.io.log, ["event 4 17 2"]);

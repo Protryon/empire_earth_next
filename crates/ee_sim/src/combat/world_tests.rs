@@ -654,16 +654,16 @@ fn shot_preparation_resolves_the_post_animation_class_and_defers_random_draws() 
     let (frame, ShotStart::Fire { class: current, tags, draw }) = animation(&mut world, 4) else {
         panic!("expected an ordinary shot");
     };
-    assert_eq!((frame, current, tags), (4, class, 0));
+    assert_eq!((frame, current, tags), (4, Some(class), 0));
     assert!(draw.is_some());
     assert_eq!(world.shared.random.seed(), seed);
     world.unit_classes_mut().get_mut(id).unwrap().fields.mUnitType = W_TYPE_CP_MISSILE_BASE;
     let (_, ShotStart::Stored { class: current }) =
-        (ShotTrigger::Direct { class }).prepare(&mut UnitStep::retained(&mut world, key))
+        (ShotTrigger::Direct { class: Some(class) }).prepare(&mut UnitStep::retained(&mut world, key))
     else {
         panic!("expected a stored missile");
     };
-    assert_eq!(current, class);
+    assert_eq!(current, Some(class));
 }
 
 #[test]
@@ -696,8 +696,8 @@ fn high_shot_rechecks_mode_after_the_draw_and_uses_the_committed_timer() {
         }
     });
     let owner: &dyn GameWorld = session.as_ref();
-    let shot = || owner.update(|sim_world| ShotTrigger::Direct { class }.timing(owner, unit, sim_world));
-    assert_eq!(shot(), (0, Some(ShotLaunch { class, tags: Some(0) })));
+    let shot = || owner.update(|sim_world| ShotTrigger::Direct { class: Some(class) }.timing(owner, unit, sim_world));
+    assert_eq!(shot(), (0, Some(ShotLaunch { class: Some(class), tags: Some(0) })));
     assert_eq!(random.seed(), 1_210_316_419);
     let timer = || owner.inspect(|w| w.units().get(key).unwrap().complex.mReloadTimer);
     assert_eq!(timer(), 1502);
@@ -791,13 +791,13 @@ fn filtered_impacts_run_through_to_the_next_output_and_trails_precede_ammo() {
     ]
     .into_iter();
     for tag in [1, 2] {
-        assert!(!ShotEvent::advance(&mut UnitStep::retained(&mut world, key), class_handle, &mut events));
+        assert!(!ShotEvent::advance(&mut UnitStep::retained(&mut world, key), Some(class_handle), &mut events));
         assert_eq!(world.take_outputs().unwrap().len(), 1);
         let unit = world.units_mut().get_mut(key).unwrap();
         assert_eq!(unit.complex.mAmmunition, 4);
         unit.complex.mWeaponTagPoint = tag;
     }
-    assert!(ShotEvent::advance(&mut UnitStep::retained(&mut world, key), class_handle, &mut events));
+    assert!(ShotEvent::advance(&mut UnitStep::retained(&mut world, key), Some(class_handle), &mut events));
     let unit = &world.units().get(key).unwrap().complex;
     assert_eq!((unit.mAmmunition, unit.mWeaponTagPoint), (3, 3));
 }
@@ -1020,7 +1020,7 @@ fn stored_queries_distinguish_an_unset_tile_from_zero() {
     let owner = crate::world::game_hooks::TestOwner::default();
     let host = EeCombatWorldHost {
         query: EeCombatQueryHost { owner: Some(&owner), ctx: Some(&ctx), location, footprint_tile: footprint },
-        class: 0,
+        class: None,
     };
     let mut host = host;
     let h = &mut Stored::new(&mut host);

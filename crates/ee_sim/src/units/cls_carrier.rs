@@ -16,6 +16,7 @@
 // The C++'s negated float comparisons are kept as written; `c_long` casts are needed on LP64.
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::unnecessary_cast)]
 
+use crate::ids::UnitClassHandle;
 use crate::units::cls_move::{add_waypoint_at, MoveHost, RouteEdit};
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation};
@@ -52,13 +53,13 @@ pub trait CarrierHost: MoveHost {
     fn tag(&mut self, carrier: u64, plane: u64, index: i32) -> Option<Ge3DPoint>;
     /// The dispatch class supplies altitude, the live aircraft supplies type and command.
     #[cfg(test)]
-    fn flight_command(&mut self, class: u64, unit: u64, sim_world: &crate::World) -> FlightCommand;
+    fn flight_command(&mut self, class: Option<UnitClassHandle>, unit: u64, sim_world: &crate::World) -> FlightCommand;
     /// `SetTransformation(its location at p, true)`; `mPhysicalModel.SetScale(s)`
     fn set_position(&mut self, unit: u64, p: Ge3DPoint, sim_world: &mut crate::World);
     fn set_scale(&mut self, unit: u64, s: f32, sim_world: &mut crate::World);
     /// the class's `RouteDockWaypoint(unit)` (its UCBD note) and `FlyToGoal(p, unit)`
-    fn route_dock_waypoint(&mut self, class: u64, unit: u64, sim_world: &mut crate::World);
-    fn fly_to_goal(&mut self, class: u64, p: Ge3DPoint, unit: u64, sim_world: &mut crate::World);
+    fn route_dock_waypoint(&mut self, class: Option<UnitClassHandle>, unit: u64, sim_world: &mut crate::World);
+    fn fly_to_goal(&mut self, class: Option<UnitClassHandle>, p: Ge3DPoint, unit: u64, sim_world: &mut crate::World);
     /// Publish the waypoints, braking heading and goal for the same aircraft.
     fn land(&mut self, unit: u64, landing: Landing, sim_world: &mut crate::World);
     /// `EELocationGoalPoint(unit->GetGoal())`
@@ -66,7 +67,7 @@ pub trait CarrierHost: MoveHost {
     fn location_goal_point(&mut self, unit: u64) -> Ge3DPoint;
     /// Keep the starting position before assigning the airport. The route
     /// uses its live tile after any home change or kill callback. Draw only after the route is installed.
-    fn hold(&mut self, class: u64, unit: u64, sim_world: &mut crate::World);
+    fn hold(&mut self, class: Option<UnitClassHandle>, unit: u64, sim_world: &mut crate::World);
     /// Resolve both reachability pairs before any tie-break draw.
     fn circle(&mut self, unit: u64, sim_world: &mut crate::World);
 }
@@ -105,7 +106,7 @@ pub(super) enum RouteHeight {
 }
 
 impl crate::units::step::UnitStep<'_> {
-    pub(super) fn holding_route(&mut self, class: u64, from: Ge3DPoint, home: u64) -> bool {
+    pub(super) fn holding_route(&mut self, class: Option<UnitClassHandle>, from: Ge3DPoint, home: u64) -> bool {
         if home == 0 {
             return false;
         }
@@ -129,7 +130,7 @@ impl crate::units::step::UnitStep<'_> {
     }
 
     #[cfg(not(test))]
-    pub(super) fn update_route_height(&mut self, class: u64, mode: RouteHeight) {
+    pub(super) fn update_route_height(&mut self, class: Option<UnitClassHandle>, mode: RouteHeight) {
         use super::uc_body::UnitEdit;
         let Some(point) = self.route_height_point(mode) else { return };
         let value = super::ucn_noted::height_at_in(self.world, class, self.handle, point);
@@ -145,7 +146,7 @@ impl crate::units::step::UnitStep<'_> {
     /// `LandableReturnToAirport` keeps the old path without traffic control.
     /// Install both legs before the flight callback. The callback receives
     /// the climb point without the terrain offset added to the waypoint.
-    pub(super) fn return_to_airport(mut self, class: u64) -> Option<Ge3DPoint> {
+    pub(super) fn return_to_airport(mut self, class: Option<UnitClassHandle>) -> Option<Ge3DPoint> {
         let (plane, kind) = super::rec::unit_and_class_in(self.world, self.handle)?;
         super::cls_air::air_control_in(self.world, plane, kind)?;
         let ground = plane.rts.mTile.and_then(|at| self.world.map()?.tile_at_pos(at)).map_or(0., |t| t.height());
@@ -186,7 +187,7 @@ pub(super) fn dock_point(center: &GeTransformation, tag: Option<Ge3DPoint>) -> G
 #[cfg(test)]
 pub fn approach_carrier<H: CarrierHost + ?Sized>(
     h: &mut H,
-    cls: u64,
+    cls: Option<UnitClassHandle>,
     unit: u64,
     steep: bool,
     sim_world: &mut crate::World,
@@ -298,7 +299,12 @@ impl Landing {
 /// `EEUnitClass::TakeOffFromCarrier(unit)`: on take-off, sits at the deck start (tag point 0) scaled by its height
 /// and heads for the take-off point; otherwise flies off the deck end (tag point 2) toward the goal.
 #[cfg(test)]
-pub fn take_off_from_carrier<H: CarrierHost + ?Sized>(h: &mut H, cls: u64, unit: u64, sim_world: &mut crate::World) {
+pub fn take_off_from_carrier<H: CarrierHost + ?Sized>(
+    h: &mut H,
+    cls: Option<UnitClassHandle>,
+    unit: u64,
+    sim_world: &mut crate::World,
+) {
     let carrier = h.home_base(unit);
     let c = h.location(carrier, sim_world);
     let (x, y) = (c.x(), c.y());
@@ -319,7 +325,13 @@ pub(super) struct DeckLaunch {
 }
 
 impl DeckLaunch {
-    pub(super) fn finish(self, h: &mut (impl CarrierHost + ?Sized), cls: u64, unit: u64, sim_world: &mut crate::World) {
+    pub(super) fn finish(
+        self,
+        h: &mut (impl CarrierHost + ?Sized),
+        cls: Option<UnitClassHandle>,
+        unit: u64,
+        sim_world: &mut crate::World,
+    ) {
         let Self { center, start, end, flight: FlightCommand { cruise, command, unit_type } } = self;
         if command == ACTION_TAKEOFF {
             h.set_position(unit, start, sim_world);
@@ -406,7 +418,12 @@ pub fn circle_side<H: CarrierHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mu
 
 /// `EEAirplaneHoldingPattern`: circles over its home airport at cruising height (a home base found first; killed
 /// when there is none), not commandable.
-pub fn holding_pattern<H: CarrierHost + ?Sized>(h: &mut H, cls: u64, unit: u64, sim_world: &mut crate::World) {
+pub fn holding_pattern<H: CarrierHost + ?Sized>(
+    h: &mut H,
+    cls: Option<UnitClassHandle>,
+    unit: u64,
+    sim_world: &mut crate::World,
+) {
     h.hold(cls, unit, sim_world);
 }
 
@@ -419,7 +436,7 @@ impl crate::units::step::UnitStep<'_> {
         if goal.movement().is_none() {
             return false;
         }
-        let handle = goal.handle;
+        let handle = goal.id;
         super::goal_calls::goal_set_location_point_any_in(self.world, handle, [deck.x, deck.y, deck.z]);
         true
     }

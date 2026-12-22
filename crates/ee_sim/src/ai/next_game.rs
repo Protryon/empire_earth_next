@@ -558,7 +558,7 @@ impl Assignments {
             if u.class_in(world).is_some_and(|k| k.category() == CAT_LAND_CITIZEN)
                 && c.active_goal_in(world).is_some_and(|(kind, _)| kind == GOAL_GATHER)
             {
-                let resource = crate::units::gather::resource_of_in(world, c.active_goal_handle());
+                let resource = crate::units::gather::resource_of_in(world, c.active_goal_id());
                 if world.units().get_by_handle(resource).is_some() {
                     counts.add(resource);
                 }

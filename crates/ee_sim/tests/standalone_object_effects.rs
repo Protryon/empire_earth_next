@@ -812,7 +812,7 @@ fn load_object_validates_carrier_before_issuing_both_goals() {
     s.owner.inspect(|world| {
         for id in [s.key, carrier] {
             let goal = world.units().get(id).unwrap().owned_goal_queue(0).unwrap().goal(0).expect("load order");
-            assert_eq!(world.goals().get_raw(goal).unwrap().kind, ee_sim::units::boarding::GOAL_LOAD_TRANSPORT);
+            assert_eq!(world.goals().get(goal).unwrap().kind, ee_sim::units::boarding::GOAL_LOAD_TRANSPORT);
         }
     });
 }
@@ -869,7 +869,7 @@ fn unload_orders_distinguish_connected_land_from_forced_movement() {
             let source = world.units().get(s.key).unwrap();
             assert_eq!(source.complex.mCargo, [Some(cargo)]);
             let goal = source.owned_goal_queue(0).unwrap().goal(0).expect("unload or fallback");
-            let order = &world.goals().get_raw(goal).unwrap().state;
+            let order = &world.goals().get(goal).unwrap().state;
             if connected {
                 assert!(matches!(order, GoalKind::Unload(_)));
             } else {
@@ -897,12 +897,12 @@ fn task_orders_validate_before_drawing_then_move_the_installed_group() {
             assert!(WorldView::from_world(world).is_none());
             let source = world.units().get(s.key).unwrap();
             let queued = source.owned_goal_queue(0).unwrap().goal(0).expect("installed member order");
-            let order = &world.goals().get_raw(queued).unwrap().state;
+            let order = &world.goals().get(queued).unwrap().state;
             let groups = world.player(slot).unwrap().group_lists.as_ref().unwrap();
             assert_eq!(groups.pending.len(), 1);
             let group = world.groups().get(groups.pending[0]).unwrap();
             assert_eq!(group.units, [world.units().handle_of(s.key).unwrap()]);
-            let plan = &world.goals().get_raw(group.goal).unwrap().state;
+            let plan = &world.goals().get(group.goal).unwrap().state;
             if action == 7 {
                 assert!(matches!(plan, GoalKind::Explore(_)));
                 assert!(matches!(order, GoalKind::Explore(_)));
@@ -1016,7 +1016,7 @@ fn gradual_facing_queues_a_turn_at_the_current_position() {
     s.owner.inspect(|world| {
         let unit = world.units().get(s.key).unwrap();
         let goal = unit.owned_goal_queue(0).unwrap().goal(0).expect("turn");
-        let ee_sim::world::GoalKind::Location(turn) = &world.goals().get_raw(goal).unwrap().state else {
+        let ee_sim::world::GoalKind::Location(turn) = &world.goals().get(goal).unwrap().state else {
             panic!("turn location")
         };
         assert!(turn.forced_move && turn.should_face);
@@ -3118,7 +3118,7 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
     // Locate the member's serialized goal from its live fields. Keep the
     // route valid but substitute the mover, a real unit outside the route.
     let header = s.owner.inspect(|w| {
-        let goal = w.goals().get_raw(member).unwrap();
+        let goal = w.goals().get(member).unwrap();
         let route = w.patrol_groups().get_raw(patrol::group_in(w, member)).unwrap();
         let target = w.units().get_by_handle(first).unwrap();
         [

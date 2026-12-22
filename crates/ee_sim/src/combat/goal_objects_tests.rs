@@ -1,6 +1,7 @@
 use super::*;
 use crate::combat::goal_objects::test_file::Field;
 use crate::combat::goal_objects::test_file::File;
+use crate::ids::GoalId;
 use crate::units::goal_obj::GoalFile;
 
 #[derive(Debug, PartialEq)]
@@ -48,7 +49,7 @@ impl GoalHost for Mock {
     }
 }
 
-const GOAL: u64 = 0x5000;
+const GOAL: Option<GoalId> = Some(GoalId::fixture(0x5000));
 const UNIT: u64 = 0x600;
 
 #[test]
@@ -100,7 +101,7 @@ fn matching_handles_are_isolated_across_combat_sessions() {
 fn the_checksum_sums_the_raw_bits() {
     let sim_world = &mut crate::World::new();
     let h = Mock::default();
-    let goal = GOAL + 1;
+    let goal = Some(GoalId::fixture(0x5001));
     ground_create(h.session.as_ref(), goal, [-1.0, 2.0, 3.0], sim_world);
     let want = ((-1.0f32).to_bits() as i32).wrapping_add(2.0f32.to_bits() as i32).wrapping_add(3.0f32.to_bits() as i32);
     assert_eq!(ground_of_for(h.session.as_ref(), goal, sim_world).checksum(), want);
@@ -111,12 +112,12 @@ fn the_checksum_sums_the_raw_bits() {
 #[test]
 fn save_and_load_round_trip_and_stop_at_the_first_error() {
     let sim_world = &mut crate::World::new();
-    let goal = GOAL + 2;
+    let goal = Some(GoalId::fixture(0x5002));
     let mut h = Mock::default();
     ground_create(h.session.as_ref(), goal, [4.0, 5.0, 6.0], sim_world);
     assert_eq!(ground_save(&mut h, goal, sim_world), 0);
     assert_eq!(h.file.fields, bits([4.0, 5.0, 6.0]).map(Field::Float));
-    let other = GOAL + 3;
+    let other = Some(GoalId::fixture(0x5003));
     ground_create(h.session.as_ref(), other, [0.0, 0.0, 0.0], sim_world);
     assert_eq!(ground_load(&mut h, other, sim_world), 0);
     let p = ground_target_point_for(h.session.as_ref(), other, sim_world);
@@ -161,7 +162,7 @@ fn goal_reads_follow_the_live_complex_parent_and_default_for_stale_handles() {
     let before = host.session().inspect(|w| w.units().holders(key).unwrap());
     assert_eq!(host.session().inspect(|w| crate::units::ffi::UnitLookup::Live.resolve_in(w, 91)), 0);
     use crate::combat::goal_heal::{heal_of_for, repair, EeCombatHealGoal};
-    let goal = 0x71000;
+    let goal = Some(GoalId::fixture(0x71000));
     let saved = GoalKind::Heal(EeCombatHealGoal { target: 91, ..Default::default() });
     host.session().update(|sim_world| set_goal_kind_for(host.session(), goal, saved.clone(), sim_world));
     assert_eq!(
@@ -235,7 +236,7 @@ fn clearing_a_ground_body_preserves_the_base_goal() {
     let goal = host.session().update(|w| {
         let key = w.goals_mut().alloc(3, false, 0);
         w.goals_mut().get_mut(key).unwrap().path_attempts = 4;
-        key.to_raw()
+        Some(key)
     });
     host.session().update(|sim_world| ground_create(host.session(), goal, [1., 2., 3.], sim_world));
     assert_eq!(host.session().inspect(|world| crate::units::goal_obj::goal_path_attempts_in(world, goal)), 4);
@@ -249,17 +250,17 @@ fn clearing_a_ground_body_preserves_the_base_goal() {
     );
 }
 
-fn ground_save(h: &mut impl GoalHost, goal: u64, sim_world: &crate::World) -> i32 {
+fn ground_save(h: &mut impl GoalHost, goal: Option<GoalId>, sim_world: &crate::World) -> i32 {
     let target = ground_of_for(h.session(), goal, sim_world).target;
     save_ground(h, target)
 }
-fn ground_load(h: &mut impl GoalHost, goal: u64, sim_world: &mut crate::World) -> i32 {
+fn ground_load(h: &mut impl GoalHost, goal: Option<GoalId>, sim_world: &mut crate::World) -> i32 {
     let target = ground_of_for(h.session(), goal, sim_world).target;
     load_ground(h, goal, target, sim_world)
 }
 fn ground_destination(
     h: &mut impl GoalHost,
-    goal: u64,
+    goal: Option<GoalId>,
     unit: u64,
     sim_world: &mut crate::World,
 ) -> ([u32; 3], GoalObservation) {

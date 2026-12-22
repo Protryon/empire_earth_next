@@ -1,20 +1,21 @@
 //! RTS unit ID resolution, active unit selection, and orders.
 //! Each World reserves 0xffffffff for units without an assigned ID.
 
+use crate::ids::UnitHandle;
 #[cfg(not(test))]
 use crate::netmsg::bodies::{Order, OrderResult};
 #[cfg(not(test))]
 use crate::units::host::{GameHost, GroupRef, PlayerRef};
 use std::collections::HashMap;
 
-/// Addresses are opaque identities. Each registration and its deferred references are
+/// Units are named by their issued handles. Each registration and its deferred references are
 /// updated under the same World borrow. Reload may temporarily install a second
 /// generation before holders of the old unit release their references.
 #[derive(Debug, Default)]
 pub(crate) struct UnitIds {
-    live: HashMap<u32, usize>,
-    shadowed: Vec<(u32, usize)>,
-    dying: Vec<(u32, usize)>,
+    live: HashMap<u32, UnitHandle>,
+    shadowed: Vec<(u32, UnitHandle)>,
+    dying: Vec<(u32, UnitHandle)>,
     clearing: bool,
 }
 
@@ -35,21 +36,25 @@ impl UnitIds {
     }
 
     pub(crate) fn register(&mut self, id: u32, unit: usize) {
-        if let Some(old) = self.live.insert(id, unit) {
-            if old != 0 && old != unit {
-                self.shadowed.push((id, old));
-            }
+        let unit = UnitHandle::from_raw(unit);
+        let old = match unit {
+            Some(unit) => self.live.insert(id, unit),
+            None => self.live.remove(&id),
+        };
+        if let Some(old) = old.filter(|&old| Some(old) != unit) {
+            self.shadowed.push((id, old));
         }
     }
 
     pub(crate) fn unregister(&mut self, id: u32, unit: usize) -> bool {
+        let Some(unit) = UnitHandle::from_raw(unit) else { return false };
         self.shadowed.retain(|&entry| entry != (id, unit));
         if self.live.get(&id) == Some(&unit) {
             self.live.remove(&id);
             self.dying.push((id, unit));
             true
         } else {
-            self.dying.retain(|&(_, address)| address != unit);
+            self.dying.retain(|&(_, dying)| dying != unit);
             false
         }
     }
@@ -60,14 +65,14 @@ impl UnitIds {
         }
         if self.clearing {
             if let Some(&(_, unit)) = self.shadowed.iter().find(|&&(key, _)| key == id) {
-                return unit;
+                return unit.raw();
             }
         }
-        let live = self.live.get(&id).copied().unwrap_or(0);
-        if live != 0 || matches!(lookup, UnitLookup::Live) {
-            return live;
+        let live = self.live.get(&id).copied();
+        if live.is_some() || matches!(lookup, UnitLookup::Live) {
+            return UnitHandle::opt_raw(live);
         }
-        self.dying.iter().rev().find(|&&(key, _)| key == id).map_or(0, |&(_, unit)| unit)
+        UnitHandle::opt_raw(self.dying.iter().rev().find(|&&(key, _)| key == id).map(|&(_, unit)| unit))
     }
 }
 
@@ -90,7 +95,7 @@ pub fn set_clearing_in(
 }
 
 /// Resolve an active RTS ID in this world, respecting shadowed entries during reload.
-/// The registry may retain a deferred address, so validate membership in the same arena.
+/// The registry may retain the handle of a unit that is gone, so validate membership in the same arena.
 pub fn resolve_unit_in(world: &crate::World, id: u32) -> Option<&crate::world::unit::Unit> {
     let handle = world.unit_ids.resolve(id, UnitLookup::Live);
     world.units().get_by_handle(handle as u64)

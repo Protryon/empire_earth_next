@@ -633,18 +633,18 @@ fn gather_ghosts(owner: &dyn ee_sim::world::game_hooks::GameWorld, sim_world: &e
             for q in 0..queues {
                 let goals = super::with_goal_queue(owner, cx, q, |queue| queue.len(), sim_world);
                 for g in 0..goals {
-                    let goal = super::with_goal_queue(owner, cx, q, |queue| queue.goal(g).unwrap_or(0), sim_world) as P;
+                    let goal = super::with_goal_queue(owner, cx, q, |queue| queue.goal(g).flatten(), sim_world);
                     let attack = super::goal_cast(owner, goal, 2, sim_world);
-                    if attack != 0 {
+                    if attack.is_some() {
                         add_held_ghost(
-                            ee_sim::combat::goal_attack::attack_of_for(owner, attack as u64, sim_world).target as P,
+                            ee_sim::combat::goal_attack::attack_of_for(owner, attack, sim_world).target as P,
                             &mut dead,
                             &mut simple,
                             sim_world,
                         );
                     } else {
                         let gather = crate::gamecpp::gameops_direct::pw_gather_goal(owner, goal, sim_world);
-                        if gather != 0 {
+                        if let Some(gather) = gather {
                             let (resource, storage) =
                                 crate::gamecpp::gameops_direct::pw_gather_units(owner, gather, sim_world);
                             add_held_ghost(resource, &mut dead, &mut simple, sim_world);

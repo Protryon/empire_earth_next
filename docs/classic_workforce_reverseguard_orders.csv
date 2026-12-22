@@ -1,0 +1,7 @@
+seed,seat,pair,policy,through_ms,views,no_land_army,blocked_steps,blocked_empty,first_block,first_block_empty,guards,first_guard,last_guard,trained,lost_land,land_off_map,land_combat_deaths,deposited,without_delivery,combat_without_delivery
+542,2,opposite,control,9000017,291,116,0,0,,,0,,,,115,24,91,81191,10,10
+542,2,opposite,opposite,9000017,291,83,0,0,,,4,7401509,7404587,cav04_bronze_spear_cavalry/arch04_elephant_archer/arch04_elephant_archer/arch04_elephant_archer,99,22,77,82980,6,6
+545,1,opposite,control,9000017,292,96,0,0,,,0,,,,136,22,106,88924,6,5
+545,1,opposite,opposite,9000017,292,92,0,0,,,4,8069948,8073026,cav04_bronze_spear_cavalry/arch04_elephant_archer/arch04_elephant_archer/arch04_elephant_archer,128,24,96,88519,13,12
+546,2,opposite,control,9000017,291,152,0,0,,,0,,,,291,14,276,40512,50,50
+546,2,opposite,opposite,9000017,291,148,0,0,,,4,6058475,6061553,arch04_chariot_archer/cav04_war_elephant/inf04_phalanx/inf04_phalanx,289,19,269,51133,60,60

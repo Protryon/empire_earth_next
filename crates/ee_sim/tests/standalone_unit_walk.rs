@@ -52,8 +52,9 @@ fn return_orders_resolve_the_base_in_the_session_and_skip_landed_aircraft() {
         for unit in [flying, landed] {
             assert_eq!(world.units_mut().add_holder(unit), Some(2));
         }
+        let holder = world.name_player(&mut player);
         let selected = world.groups_mut().alloc(Group {
-            player: player.as_handle(),
+            player: holder,
             kind: GroupKind::Selected,
             references: 1,
             ..Default::default()

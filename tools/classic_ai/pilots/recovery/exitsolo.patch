@@ -1,0 +1,38 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -593,13 +593,13 @@
+ -- exposure every batch, including while replacing continuous losses.
+ -- Keep parallel queues. A lone quiet center may fall before it clears
+ -- a full batch, leaving the town without new workers.
+-local function training_sites(view, memory, units)
++local function training_sites(view, memory, units, count)
+     local fled = memory.militia and memory.militia.home_evacuation
+     local um = M.state(memory)
+     local continuing = um.sheltered_until and view.time < um.sheltered_until
+     if not continuing and (not fled or view.time - fled >= 30000) then return units end
+     um.sheltered_until = nil
+-    if #units < 3 then return units end
++    if #units < 2 or (#units == 2 and count > 1) then return units end
+     -- The home evacuation flag includes the outer settlements. Only
+     -- switch training across the town if the inner defense is losing.
+     if not continuing then
+@@ -615,7 +615,9 @@
+             quiet[#quiet+1] = u
+         end
+     end
+-    if #quiet < 2 or #quiet == #units then return units end
++    if #quiet == 0 or #quiet == #units then return units end
++    -- A single purchase loses no parallelism at one idle center.
++    if #quiet == 1 and (count > 1 or (quiet[1].queue or 0) > 0) then return units end
+     return quiet
+ end
+
+@@ -634,7 +636,7 @@
+     end)
+     local ranked = units
+     if q.class == C.citizen and view.epoch >= 2 and M.hire_for_jobs(memory) then
+-        units = training_sites(view, memory, ranked)
++        units = training_sites(view, memory, ranked, count)
+     end
+     local made, j = 0, 1
+     for i = 1, count do

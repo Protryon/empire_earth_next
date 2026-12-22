@@ -181,7 +181,7 @@ impl CalamityCheckpoint {
             holders.push(key);
             Ok::<_, Error>(world.units().handle_of(key).expect("resolved unit"))
         };
-        let mut pending = Vec::with_capacity(self.orders.len());
+        let mut heads = Vec::with_capacity(self.orders.len());
         for order in &self.orders {
             let class = rows
                 .get(order.class_index as usize)
@@ -200,15 +200,22 @@ impl CalamityCheckpoint {
             head.links.mTargetLocation = order.location;
             head.tail.mTilePlaceHolder1 = order.tile;
             head.tail.mEffectGeneration.clone_from(&order.generations);
-            pending.push(ActiveRecord::new(world.active_casts.stage(head), class, false));
+            heads.push((head, class));
         }
+        let mut helper_units = Vec::with_capacity(self.helpers.len());
+        for helper in &self.helpers {
+            helper_units.push(helper.units.iter().copied().map(&mut link).collect::<Result<Vec<_>, _>>()?);
+        }
+        let pending: Vec<_> = heads
+            .into_iter()
+            .map(|(head, class)| ActiveRecord::new(world.active_casts.stage(head), class, false))
+            .collect();
         let mut manager = EeContagionManager::default();
         manager.next_id = self.next_helper_id;
         let mut marks = Vec::new();
-        for helper in &self.helpers {
+        for (helper, units) in self.helpers.iter().zip(helper_units) {
             let slot = helper.order as usize;
             let class = rows[self.orders[slot].class_index as usize].as_ref().expect("validated class");
-            let units = helper.units.iter().copied().map(&mut link).collect::<Result<Vec<_>, _>>()?;
             marks.extend(units.iter().map(|&unit| (unit, class.class_flags)));
             manager.stage_helper(helper.fields, class, pending[slot].handle as u64, units);
         }

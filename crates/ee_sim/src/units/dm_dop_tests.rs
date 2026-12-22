@@ -139,6 +139,7 @@ fn copy_retains_source_once_and_preserves_target_kind() {
     use crate::units::dop_records::{NewImage, RecordUpdate};
     let mut world = crate::World::new();
     let mut map = Box::new(crate::world::Map::new(1.0));
+    world.name_map(&mut map);
     map.reserve_tiles(1);
     let (_, tile) = map.take_next_tile(0.0).unwrap();
     world.install_map(map);

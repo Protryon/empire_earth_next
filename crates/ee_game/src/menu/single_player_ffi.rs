@@ -12,10 +12,9 @@ pub fn ee_screens_valid_name(name: &[u8]) -> bool {
 /// Replace the communications object with a fresh client.
 #[cfg(not(test))]
 pub fn ee_screens_join_restart_client(_: &[u8], owner: &'static crate::sim_world::WorldCell) {
-    use crate::gamecpp::{h, O};
-    h(O::CommDeleteDetached, 0, &[]);
+    crate::gamecpp::comm_delete(true);
     crate::gamecpp::entry_new_client(owner);
-    h(O::EntryClientStartThreads, 0, &[]);
+    crate::gamecpp::entry_client_start_threads();
 }
 
 #[test]

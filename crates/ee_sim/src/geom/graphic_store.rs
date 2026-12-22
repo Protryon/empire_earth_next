@@ -4,6 +4,7 @@ use super::graphic::{GraphicGeometry, GraphicPart, Tags, TurretLayout, TurretPar
 use super::model_handle::ModelHandle;
 use crate::world::unit_fields::EeUnitsWheel;
 use ee_base::render_ids::AnimatedTextureId;
+use ee_data::keys::KeyIssuer;
 use ee_data::media::MediaUse;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -17,8 +18,7 @@ pub struct GraphicParts {
     pub wheels: Vec<EeUnitsWheel>,
 }
 
-/// Only the record address is published, never the enclosing allocation. The names
-/// and parts remain owned by this allocation throughout its lifetime.
+/// A graphic row's record with the names and parts it owns.
 pub struct GraphicAllocation {
     pub record: EeGameGraphicObject,
     pub names: Box<[Box<[u8]>; GRAPHIC_NAMES]>,
@@ -176,7 +176,7 @@ pub struct GraphicRequest {
 
 impl std::fmt::Debug for GraphicRequest {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("GraphicRequest").field("load", &self.load).field("row", &Arc::as_ptr(&self.row)).finish()
+        f.debug_struct("GraphicRequest").field("load", &self.load).finish_non_exhaustive()
     }
 }
 
@@ -197,11 +197,18 @@ impl GraphicRow {
     }
 }
 
+ee_data::issued_keys! {
+    GraphicKey = Graphic;
+}
+
+/// A table under construction or in use. One that will replace another table must come from
+/// [`GraphicLibrary::next_table`], so that no key of the earlier table names a new row.
 #[derive(Default)]
 pub struct GraphicTable {
     media: Option<Arc<dyn GraphicMediaLoader>>,
     rows: Vec<Option<Arc<GraphicRow>>>,
     indices: BTreeMap<usize, usize>,
+    keys: KeyIssuer<GraphicKey>,
 }
 
 impl GraphicTable {
@@ -254,10 +261,19 @@ impl GraphicTable {
             storage: Box::new(Mutex::new(owner)),
             collision: collision.shared(),
         });
-        let handle = std::ptr::from_ref(&row.storage.lock().unwrap().record).expose_provenance();
+        let handle = self.keys.issue().raw();
         self.indices.insert(handle, self.rows.len());
         self.rows.push(Some(row));
         handle
+    }
+
+    /// The rows' keys in table order, 0 for each empty row.
+    pub fn keys(&self) -> Vec<usize> {
+        let mut keys = vec![0; self.rows.len()];
+        for (&key, &index) in &self.indices {
+            keys[index] = key;
+        }
+        keys
     }
 
     pub fn row_count(&self) -> usize {
@@ -288,17 +304,41 @@ impl std::fmt::Debug for GraphicLibrary {
 impl GraphicLibrary {
     pub const fn new() -> Self {
         Self {
-            active: Mutex::new(GraphicTable { media: None, rows: Vec::new(), indices: BTreeMap::new() }),
+            active: Mutex::new(GraphicTable {
+                media: None,
+                rows: Vec::new(),
+                indices: BTreeMap::new(),
+                keys: KeyIssuer::new(),
+            }),
             retired: Mutex::new(Vec::new()),
             pending: AtomicBool::new(false),
         }
     }
 
-    /// Publish the renderer address view in the same transaction. The caller
+    /// Number this library's rows in a catalog of their own, so their keys differ from every other library's. It must
+    /// happen before the first row. The catalog in use is returned.
+    pub fn enter_catalog(&self, catalog: u16) -> u16 {
+        let keys = &mut self.active.lock().unwrap().keys;
+        if keys.is_unused() && keys.catalog() == 0 {
+            *keys = KeyIssuer::in_catalog(catalog);
+        }
+        keys.catalog()
+    }
+
+    /// An empty table whose keys follow the ones this library already issued.
+    pub fn next_table(&self, media: Option<Arc<dyn GraphicMediaLoader>>) -> GraphicTable {
+        GraphicTable { media, keys: self.active.lock().unwrap().keys.continued(), ..Default::default() }
+    }
+
+    /// Publish the index of the new rows in the same transaction. The caller
     /// drops old media outside the lock so unloading can call sound services.
     #[must_use]
-    pub fn replace(&self, next: GraphicTable, publish: impl FnOnce(&GraphicTable)) -> GraphicTable {
+    pub fn replace(&self, mut next: GraphicTable, publish: impl FnOnce(&GraphicTable)) -> GraphicTable {
         let mut current = self.active.lock().unwrap();
+        if next.indices.is_empty() {
+            next.keys = current.keys.continued();
+        }
+        assert!(next.keys.follows(&current.keys, next.indices.len()), "a graphic table reuses keys of its library");
         publish(&next);
         std::mem::replace(&mut *current, next)
     }

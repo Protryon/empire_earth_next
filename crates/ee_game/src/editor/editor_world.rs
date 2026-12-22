@@ -8,7 +8,6 @@
 //! (an action, the tab switch), under its read lock (`UpdateUI`), or on the editor's construction thread with none;
 //! the token takes no lock, so it is right in all three.
 
-use crate::editor::editor_players::*;
 use crate::editor::editor_unit::*;
 
 /// `kAIKindHero`, `kUnitCategoryLandMilitaryHero` (ee/EEUnitClassIDs.h).
@@ -41,6 +40,17 @@ pub(crate) trait EditorWorld {
     fn num_players(&self) -> u64;
     /// `gWorld.mPlayers[i]`: (its `mPlayerID`, its computer player is set, `mEnemies`), None for an empty slot.
     fn player(&self, i: usize) -> Option<PlayerFacts<'_>>;
+
+    fn is_computer(&self, player: usize) -> bool {
+        self.player(player).is_some_and(|p| p.computer)
+    }
+    fn player_id(&self, player: usize) -> u32 {
+        self.player(player).map_or(0, |p| p.id)
+    }
+    /// `player`'s entry for `other` in its enemy table, 0 for either missing.
+    fn enemy(&self, player: usize, other: usize) -> u32 {
+        self.player(player).and_then(|p| p.enemies.get(other)).copied().unwrap_or(0)
+    }
 }
 
 pub(crate) fn class_at(world: &ee_sim::World, index: i32) -> Option<&ee_sim::world::UnitClass> {
@@ -48,7 +58,7 @@ pub(crate) fn class_at(world: &ee_sim::World, index: i32) -> Option<&ee_sim::wor
 }
 
 /// Resolve the unit type and its editor filters from the same catalog slot.
-pub(super) fn class_filters(world: &ee_sim::World, index: i32) -> Option<(i32, i32)> {
+pub(super) fn class_filters(world: &ee_sim::World, index: i32) -> Option<ClassEntry> {
     let c = &class_at(world, index)?.fields;
     let mut flags = 0;
     let mut set = |on: bool, flag: i32| {
@@ -65,26 +75,7 @@ pub(super) fn class_filters(world: &ee_sim::World, index: i32) -> Option<(i32, i
     set(c.mDomains & MOVEMENT_LAND != 0, EE_SCREENS_SEUN_CLASS_LAND);
     set(c.mDomains & MOVEMENT_SEA != 0, EE_SCREENS_SEUN_CLASS_SEA);
     set(c.mDomains & MOVEMENT_SPACE != 0, EE_SCREENS_SEUN_CLASS_SPACE);
-    Some((c.mUnitType as i32, flags))
-}
-
-/// An op's answer from the world (`None`: the C++ host's op). `i` and `f` as the host's (in and out).
-pub(crate) fn answer(w: &impl EditorWorld, op: u32, i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
-    let _ = f;
-    let slot = |i: i32| usize::try_from(i).ok();
-    Some(match op {
-        EE_SCREENS_SEPL_OP_NUM_PLAYERS => w.num_players() as i32,
-        EE_SCREENS_SEPL_OP_PLAYER_EXISTS => slot(i[0]).and_then(|p| w.player(p)).is_some() as i32,
-        EE_SCREENS_SEPL_OP_IS_COMPUTER => slot(i[0]).and_then(|p| w.player(p)).is_some_and(|p| p.computer) as i32,
-        EE_SCREENS_SEPL_OP_ENEMY => match (slot(i[0]).and_then(|p| w.player(p)), slot(i[1])) {
-            (Some(p), Some(j)) if j < 17 => p.enemies[j] as i32,
-            _ => 0,
-        },
-        EE_SCREENS_SEPL_OP_PLAYER_GET if i[1] == EE_SCREENS_SEPL_PV_ID => {
-            slot(i[0]).and_then(|p| w.player(p)).map_or(0, |p| p.id as i32)
-        }
-        _ => return None,
-    })
+    Some(ClassEntry { unit_type: c.mUnitType as i32, flags })
 }
 
 impl EditorWorld for ee_sim::world::view::ArenaView<'_> {
@@ -101,29 +92,103 @@ impl EditorWorld for ee_sim::world::view::ArenaView<'_> {
     }
 }
 
-/// An editor tab host op: traced (SGVW), answered here when it is a plain world read, else by `call` (C++).
+/// How the trace writes what a read or change returned: over the line's numbers, and as its answer.
 #[cfg(not(test))]
-pub(crate) fn host<W: std::ops::Deref<Target = ee_sim::World>>(
-    world: W,
-    op: u32,
-    i: &mut [i32; 4],
-    f: &mut [f32; 4],
-    call: impl FnOnce(&mut [i32; 4], &mut [f32; 4], W) -> i32,
-) -> i32 {
-    crate::ui_host::sgvw::editor(op, i, f, |i, f| {
-        if !matches!(
-            op,
-            EE_SCREENS_SEPL_OP_NUM_PLAYERS
-                | EE_SCREENS_SEPL_OP_PLAYER_EXISTS
-                | EE_SCREENS_SEPL_OP_IS_COMPUTER
-                | EE_SCREENS_SEPL_OP_ENEMY
-                | EE_SCREENS_SEPL_OP_PLAYER_GET
-        ) {
-            return call(i, f, world);
+pub(crate) trait Traced {
+    fn write(&self, _ints: &mut [i32; 4], _floats: &mut [f32; 4]) -> i32 {
+        0
+    }
+}
+
+#[cfg(not(test))]
+mod traced {
+    use super::Traced;
+
+    // Texts and lists are not part of the line.
+    impl Traced for () {}
+    impl Traced for Vec<u8> {}
+    impl Traced for String {}
+    impl Traced for crate::editor::editor_players::tech::Lists {}
+    impl Traced for bool {
+        fn write(&self, _: &mut [i32; 4], _: &mut [f32; 4]) -> i32 {
+            i32::from(*self)
         }
-        let r = ee_sim::world::WorldView::from_world(&world).and_then(|v| answer(&v, op, i, f));
-        r.unwrap_or_else(|| call(i, f, world))
-    })
+    }
+    impl Traced for i32 {
+        fn write(&self, _: &mut [i32; 4], _: &mut [f32; 4]) -> i32 {
+            *self
+        }
+    }
+    impl Traced for u32 {
+        fn write(&self, _: &mut [i32; 4], _: &mut [f32; 4]) -> i32 {
+            *self as i32
+        }
+    }
+    impl Traced for f32 {
+        fn write(&self, _: &mut [i32; 4], floats: &mut [f32; 4]) -> i32 {
+            floats[0] = *self;
+            0
+        }
+    }
+    impl Traced for crate::editor::editor_unit::status::UnitStatus {}
+    impl Traced for crate::editor::editor_unit::classes::ClassRow {}
+    impl Traced for Option<(u32, Vec<u8>)> {}
+    impl Traced for Option<crate::editor::editor_unit::Picked> {
+        fn write(&self, ints: &mut [i32; 4], _: &mut [f32; 4]) -> i32 {
+            let Some(unit) = self else { return -1 };
+            ints[1] = i32::from(unit.gate);
+            unit.id
+        }
+    }
+    impl Traced for Option<crate::editor::editor_unit::ClassEntry> {
+        fn write(&self, ints: &mut [i32; 4], _: &mut [f32; 4]) -> i32 {
+            let Some(class) = self else { return 0 };
+            ints[1] = class.unit_type;
+            class.flags
+        }
+    }
+    impl Traced for crate::editor::editor_unit::build::PlaceChoice {
+        fn write(&self, ints: &mut [i32; 4], _: &mut [f32; 4]) -> i32 {
+            ints[1] = i32::from(self.placeable);
+            ints[2] = self.kind as i32;
+            self.player_id
+        }
+    }
+    impl Traced for crate::editor::editor_players::UnitLimits {
+        fn write(&self, ints: &mut [i32; 4], _: &mut [f32; 4]) -> i32 {
+            ints[..3].copy_from_slice(&[self.min, self.max, self.default]);
+            0
+        }
+    }
+}
+
+/// Run a tab's read or change of the world, writing it to the trace under `tag` with its arguments.
+#[cfg(not(test))]
+pub(crate) fn traced<W: std::ops::Deref<Target = ee_sim::World>, R: Traced>(
+    world: W,
+    tag: u32,
+    args: [i32; 4],
+    run: impl FnOnce(W) -> R,
+) -> R {
+    traced_at(world, tag, (args, [0.0; 4]), run)
+}
+
+/// [`traced`] with floats among the arguments.
+#[cfg(not(test))]
+pub(crate) fn traced_at<W: std::ops::Deref<Target = ee_sim::World>, R: Traced>(
+    world: W,
+    tag: u32,
+    (mut ints, mut floats): ([i32; 4], [f32; 4]),
+    run: impl FnOnce(W) -> R,
+) -> R {
+    let mut result = None;
+    crate::ui_host::sgvw::editor(tag, &mut ints, &mut floats, |i, f| {
+        let r = run(world);
+        let answer = r.write(i, f);
+        result = Some(r);
+        answer
+    });
+    result.expect("the traced call runs")
 }
 
 #[cfg(test)]
@@ -151,30 +216,15 @@ mod tests {
         Fake { players: vec![Some((0, false, [0; 17])), None, Some((2, true, enemies))] }
     }
 
-    fn ask(op: u32, i: [i32; 4]) -> (Option<i32>, [i32; 4]) {
-        let mut i = i;
-        let r = answer(&fake(), op, &mut i, &mut [0.0; 4]);
-        (r, i)
-    }
-
     #[test]
     fn players() {
-        assert_eq!(ask(EE_SCREENS_SEPL_OP_NUM_PLAYERS, [0; 4]).0, Some(3));
-        assert_eq!(ask(EE_SCREENS_SEPL_OP_PLAYER_EXISTS, [2, 0, 0, 0]).0, Some(1));
-        assert_eq!(ask(EE_SCREENS_SEPL_OP_PLAYER_EXISTS, [1, 0, 0, 0]).0, Some(0));
-        assert_eq!(ask(EE_SCREENS_SEPL_OP_IS_COMPUTER, [2, 0, 0, 0]).0, Some(1));
-        assert_eq!(ask(EE_SCREENS_SEPL_OP_IS_COMPUTER, [0, 0, 0, 0]).0, Some(0));
-        assert_eq!(ask(EE_SCREENS_SEPL_OP_IS_COMPUTER, [1, 0, 0, 0]).0, Some(0));
-        assert_eq!(ask(EE_SCREENS_SEPL_OP_ENEMY, [2, 2, 0, 0]).0, Some(1));
-        assert_eq!(ask(EE_SCREENS_SEPL_OP_ENEMY, [2, 3, 0, 0]).0, Some(0));
-        assert_eq!(ask(EE_SCREENS_SEPL_OP_ENEMY, [1, 2, 0, 0]).0, Some(0));
-        assert_eq!(ask(EE_SCREENS_SEPL_OP_PLAYER_GET, [2, EE_SCREENS_SEPL_PV_ID, 0, 0]).0, Some(2));
-        assert_eq!(ask(EE_SCREENS_SEPL_OP_ENEMY, [2, 16, 0, 0]).0, Some(-1));
-        assert_eq!(ask(EE_SCREENS_SEPL_OP_ENEMY, [2, 17, 0, 0]).0, Some(0));
-        // the player's other values and every set are the C++ host's
-        assert_eq!(ask(EE_SCREENS_SEPL_OP_PLAYER_GET, [2, EE_SCREENS_SEPL_PV_CAP, 0, 0]).0, None);
-        assert_eq!(ask(EE_SCREENS_SEPL_OP_PLAYER_SET, [2, EE_SCREENS_SEPL_PV_ID, 0, 0]).0, None);
-        assert_eq!(ask(EE_SCREENS_SEPL_OP_WORLD_GET, [0; 4]).0, None);
+        let world = fake();
+        assert_eq!(world.num_players(), 3);
+        assert_eq!([0, 1, 2, 3].map(|p| world.player(p).is_some()), [true, false, true, false]);
+        assert_eq!([0, 1, 2, 3].map(|p| world.is_computer(p)), [false, false, true, false]);
+        assert_eq!([0, 1, 2, 3].map(|p| world.player_id(p)), [0, 0, 2, 0]);
+        assert_eq!([2, 3, 16, 17].map(|other| world.enemy(2, other)), [1, 0, u32::MAX, 0]);
+        assert_eq!(world.enemy(1, 2), 0);
     }
 
     #[test]
@@ -195,7 +245,10 @@ mod tests {
         world.unit_classes_mut().insert(ee_sim::ids::ClassId::new(0), hero);
         world.unit_classes_mut().insert(ee_sim::ids::ClassId::new(2), ship);
         assert_eq!(world.class_count(), 3);
-        assert_eq!(class_filters(&world, 0), Some((77, EE_SCREENS_SEUN_CLASS_HERO | EE_SCREENS_SEUN_CLASS_LAND)));
+        assert_eq!(
+            class_filters(&world, 0),
+            Some(ClassEntry { unit_type: 77, flags: EE_SCREENS_SEUN_CLASS_HERO | EE_SCREENS_SEUN_CLASS_LAND })
+        );
         assert_eq!(class_filters(&world, 1), None);
         let all = EE_SCREENS_SEUN_CLASS_SELECTABLE
             | EE_SCREENS_SEUN_CLASS_GAIA
@@ -205,9 +258,8 @@ mod tests {
             | EE_SCREENS_SEUN_CLASS_BUILDING
             | EE_SCREENS_SEUN_CLASS_SEA
             | EE_SCREENS_SEUN_CLASS_SPACE;
-        assert_eq!(class_filters(&world, 2), Some((5, all)));
+        assert_eq!(class_filters(&world, 2), Some(ClassEntry { unit_type: 5, flags: all }));
         assert_eq!(class_filters(&world, 3), None);
         assert_eq!(class_filters(&world, 65536), None);
-        assert_eq!(answer(&fake(), EE_SCREENS_SEUN_OP_LIST_ADD, &mut [0; 4], &mut [0.; 4]), None);
     }
 }

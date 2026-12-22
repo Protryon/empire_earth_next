@@ -256,6 +256,7 @@ mod tests {
             let cell = Owner(std::sync::Mutex::new(crate::World::new()));
             let owner: &dyn crate::world::game_hooks::GameWorld = &cell;
             let handles = owner.update(|w| {
+                w.skip_handles(target_tile.0 as u32);
                 let mut complex = Box::new(crate::world::Unit::new(true));
                 complex.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
                 complex.physical_model.location.m[0][3] = origin[0];

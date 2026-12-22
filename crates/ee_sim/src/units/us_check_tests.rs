@@ -133,7 +133,7 @@ fn inspection_uses_only_the_supplied_world_and_checks_its_diplomacy() {
     let mut p = Box::new(crate::world::player::Player::new());
     p.rts.mPlayerID = 1;
     p.saved.mEnemies[2] = 1;
-    let handle = p.as_handle();
+    let handle = w.name_player(&mut p);
     w.set_player(id, p);
     assert_eq!(inspect(&mut w).check.mismatches, 1);
     crate::units::us_fill::publish_player(&mut w, handle);

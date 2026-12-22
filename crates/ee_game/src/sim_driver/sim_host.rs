@@ -576,14 +576,14 @@ fn missile_classes_keep_slot_order_and_the_first_launcher() {
     let mut missile = UnitClass::new();
     missile.fields.mCategory = EEUnitCategory::kUnitCategoryMissile as _;
     let id = ClassId::new(7);
-    let launched = table.insert(id, missile) as usize;
+    let launched = table.insert(id, missile).raw();
     let mut torpedo = UnitClass::new();
     torpedo.fields.mCategory = EEUnitCategory::kUnitCategoryTorpedo as _;
-    let unarmed = table.insert(ClassId::new(2), torpedo) as usize;
+    let unarmed = table.insert(ClassId::new(2), torpedo).raw();
     let mut launcher = |i| {
         let mut class = UnitClass::new();
         class.links.mProjectileClass = Some(id);
-        table.insert(ClassId::new(i), class) as usize
+        table.insert(ClassId::new(i), class).raw()
     };
     launcher(9);
     let first = launcher(3);
@@ -597,7 +597,7 @@ fn missile_launchers(table: &ee_sim::world::unit_class::UnitClassTable) -> Vec<(
     for (_, class) in table.iter() {
         if let Some(slot) = class.links.mProjectileClass.and_then(|id| first.get_mut(id.index())) {
             if *slot == 0 {
-                *slot = class.as_handle() as usize;
+                *slot = class.as_handle().raw();
             }
         }
     }
@@ -607,7 +607,7 @@ fn missile_launchers(table: &ee_sim::world::unit_class::UnitClassTable) -> Vec<(
             let category = class.fields.mCategory as i64;
             (category == EEUnitCategory::kUnitCategoryMissile as i64
                 || category == EEUnitCategory::kUnitCategoryTorpedo as i64)
-                .then(|| (class.as_handle() as usize, first[id.index()]))
+                .then(|| (class.as_handle().raw(), first[id.index()]))
         })
         .collect()
 }
@@ -701,7 +701,7 @@ fn missile_sweep(
                 let player = gc::player_id(owner, sim_world) as i32;
                 let created = ee_sim::units::uck_dispatch::game::create_unit(
                     arena,
-                    class as u64,
+                    ee_sim::ids::UnitClassHandle::from_raw(class),
                     a as u64,
                     tile,
                     player,
@@ -736,7 +736,7 @@ fn missile_sweep(
                 ee_sim::units::goals::unit_set_goal_in(
                     arena,
                     m as u64,
-                    ee_sim::units::goals::QueueEntry { goal, index: 0 },
+                    ee_sim::units::goals::QueueEntry { goal: Some(goal), index: 0 },
                     false,
                     sim_world,
                 );
@@ -745,7 +745,13 @@ fn missile_sweep(
                     crate::gamecpp::records::with_unit(a, |rec| rec.complex.mVelocity, sim_world),
                     sim_world,
                 );
-                ee_sim::units::uck_dispatch::game::launch_projectile(arena, class as u64, m as u64, at, sim_world);
+                ee_sim::units::uck_dispatch::game::launch_projectile(
+                    arena,
+                    ee_sim::ids::UnitClassHandle::from_raw(class),
+                    m as u64,
+                    at,
+                    sim_world,
+                );
                 if crate::gamecpp::records::with_unit(m, |rec| rec.complex.mFlightTime, sim_world) == 0 {
                     crate::gamecpp::records::with_unit_mut(m, |unit| unit.complex.mFlightTime = 300, sim_world);
                 }
@@ -770,15 +776,19 @@ fn missile_sweep(
                             sim_world,
                         );
                     }
-                    if ee_sim::units::uck_dispatch::game::check_impact(arena, class as u64, m as u64, true, sim_world)
-                        || ee_sim::units::uck_dispatch::game::check_impact(
-                            arena,
-                            class as u64,
-                            m as u64,
-                            false,
-                            sim_world,
-                        )
-                    {
+                    if ee_sim::units::uck_dispatch::game::check_impact(
+                        arena,
+                        ee_sim::ids::UnitClassHandle::from_raw(class),
+                        m as u64,
+                        true,
+                        sim_world,
+                    ) || ee_sim::units::uck_dispatch::game::check_impact(
+                        arena,
+                        ee_sim::ids::UnitClassHandle::from_raw(class),
+                        m as u64,
+                        false,
+                        sim_world,
+                    ) {
                         break;
                     }
                     t += 1;

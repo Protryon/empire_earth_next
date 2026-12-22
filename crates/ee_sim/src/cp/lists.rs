@@ -3,8 +3,8 @@
 //! favourite types' history, the units to kill and the danger zones. `EEComputerPlayer`'s record owns them
 //! ([`super::fields::EeCpFields::mLists`], made after `Init`).
 //!
-//! A centre is a box at a fixed address: its address is the handle the bodies (`resource_center`) and the C++ hand
-//! round, as the `EECPResourceCenter*` was. The forwarders keep the C++ ones' PLCE scopes (TEST ONLY), through the
+//! [`Centers`] gives each centre a key when it joins the list, and the bodies (`resource_center`) hand that key round
+//! as the C++ did the `EECPResourceCenter*`. The forwarders keep the C++ ones' PLCE scopes (TEST ONLY), through the
 //! host's capture operations (`PlaceHost::scope_*`).
 
 // `c_long`/`c_ulong` are 32 bits on Windows and 64 elsewhere
@@ -13,6 +13,7 @@
 use super::file::{SaveFile, OK};
 use super::place_host::{PlaceHost, Tile};
 use super::resource_center as rc;
+use crate::ids::{CenterHandle, KeyIssuer};
 
 /// `EEUnitHandle`'s none.
 pub const EE_CP_LISTS_NONE: u32 = 0xffff_ffff;
@@ -53,11 +54,121 @@ pub struct EeCpDangerZone {
     pub time: u32,
 }
 
+/// The resource centres in list order, each under the key it got when it was made or listed.
+#[derive(Debug, Default)]
+pub struct Centers {
+    records: Vec<CpCenter>,
+    /// The records' keys, in the same order.
+    keys: Vec<CenterHandle>,
+    issuer: KeyIssuer<CenterHandle>,
+}
+
+impl Centers {
+    /// A key for a centre that is still being built.
+    pub(super) fn reserve(&mut self) -> CenterHandle {
+        self.issuer.issue()
+    }
+
+    /// Lists a centre under its reserved key at the end or the front.
+    pub(super) fn list(&mut self, key: CenterHandle, center: CpCenter, front: bool) {
+        let at = if front { 0 } else { self.records.len() };
+        self.records.insert(at, center);
+        self.keys.insert(at, key);
+    }
+
+    pub fn push(&mut self, center: CpCenter) {
+        let key = self.reserve();
+        self.list(key, center, false);
+    }
+
+    /// Removes and returns every centre.
+    pub fn take(&mut self) -> Vec<CpCenter> {
+        self.keys.clear();
+        std::mem::take(&mut self.records)
+    }
+
+    /// Put the centres in the order of `keys`, which names each of them once.
+    pub(super) fn reorder(&mut self, keys: Vec<CenterHandle>) {
+        let mut records: Vec<_> = std::mem::take(&mut self.records).into_iter().map(Some).collect();
+        for key in &keys {
+            let i = self.keys.iter().position(|k| k == key).expect("a sorted centre");
+            self.records.push(records[i].take().expect("each centre once"));
+        }
+        self.keys = keys;
+    }
+
+    fn index_of(&self, center: u64) -> Option<usize> {
+        self.keys.iter().position(|key| key.raw_u64() == center)
+    }
+}
+
+impl std::ops::Deref for Centers {
+    type Target = [CpCenter];
+
+    fn deref(&self) -> &Self::Target {
+        &self.records
+    }
+}
+
+impl std::ops::DerefMut for Centers {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.records
+    }
+}
+
+impl Extend<CpCenter> for Centers {
+    fn extend<I: IntoIterator<Item = CpCenter>>(&mut self, centers: I) {
+        for center in centers {
+            self.push(center);
+        }
+    }
+}
+
+impl FromIterator<CpCenter> for Centers {
+    fn from_iter<I: IntoIterator<Item = CpCenter>>(centers: I) -> Self {
+        let mut list = Self::default();
+        list.extend(centers);
+        list
+    }
+}
+
+impl IntoIterator for Centers {
+    type Item = CpCenter;
+    type IntoIter = std::vec::IntoIter<CpCenter>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.records.into_iter()
+    }
+}
+
+impl<'a> IntoIterator for &'a Centers {
+    type Item = &'a CpCenter;
+    type IntoIter = std::slice::Iter<'a, CpCenter>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.records.iter()
+    }
+}
+
+/// The copy is a list of its own, with keys of its own.
+impl Clone for Centers {
+    fn clone(&self) -> Self {
+        self.records.iter().cloned().collect()
+    }
+}
+
+/// Lists are equal when their centres are. The keys only tell the centres of one list apart.
+impl PartialEq for Centers {
+    fn eq(&self, other: &Self) -> bool {
+        self.records == other.records
+    }
+}
+
 /// The computer player's lists.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct EeCpLists {
     /// `mResourceCenters`
-    pub centers: Vec<Box<CpCenter>>,
+    pub centers: Centers,
     /// `mFavoriteTypeHistory`: (unit type, epoch)
     pub history: Vec<(u32, i32)>,
     /// `mUnitsToKill` (handles; referenced)
@@ -78,38 +189,36 @@ fn with_center<H: PlaceHost + ?Sized, R>(h: &mut H, c: u64, f: impl FnOnce(&mut 
     out.expect("live resource centre")
 }
 
-pub fn center_addr(c: &CpCenter) -> u64 {
-    std::ptr::from_ref(c) as usize as u64
-}
-
 /// A new centre, not listed (`new EECPResourceCenter`); [`EeCpLists::list_center`] takes it.
-pub fn new_center() -> Box<CpCenter> {
-    Box::default()
+pub fn new_center() -> CpCenter {
+    CpCenter::default()
 }
 
 impl EeCpLists {
     /// Lists a centre made by [`new_center`] at the end or the front.
-    pub fn list_center(&mut self, c: Box<CpCenter>, front: bool) {
-        if front {
-            self.centers.insert(0, c);
-        } else {
-            self.centers.push(c);
-        }
+    pub fn list_center(&mut self, c: CpCenter, front: bool) {
+        let key = self.centers.reserve();
+        self.centers.list(key, c, front);
     }
 
     /// The centres' handles, in order.
     pub fn handles(&self) -> impl Iterator<Item = u64> + '_ {
-        self.centers.iter().map(|c| center_addr(c))
+        self.centers.keys.iter().map(|key| key.raw_u64())
     }
 
     /// Centre `i`'s handle.
     pub fn handle_at(&self, i: usize) -> u64 {
-        center_addr(&self.centers[i])
+        self.centers.keys[i].raw_u64()
     }
 
-    /// Looks up the owned centre matching handle `c`.
+    /// The owned centre with handle `c`.
+    pub fn center(&self, c: u64) -> Option<&CpCenter> {
+        Some(&self.centers.records[self.centers.index_of(c)?])
+    }
+
+    /// The owned centre with handle `c`, to change it.
     pub fn center_mut(&mut self, c: u64) -> Option<&mut CpCenter> {
-        self.centers.iter_mut().find(|cc| center_addr(cc) == c).map(Box::as_mut)
+        self.centers.index_of(c).map(|i| &mut self.centers.records[i])
     }
 }
 
@@ -165,7 +274,7 @@ pub fn add_unit<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) {
 }
 
 /// `EECPResourceCenter(player, unit)`: a new centre (not listed) holding the unit if any.
-pub fn create<H: PlaceHost + ?Sized>(h: &mut H, unit: u64) -> Box<CpCenter> {
+pub fn create<H: PlaceHost + ?Sized>(h: &mut H, unit: u64) -> CpCenter {
     let mut c = new_center();
     if unit != 0 {
         let s = open(h, EE_CP_PLCE_CENTER_ADD_UNIT, Some(unit));
@@ -253,7 +362,7 @@ pub fn set_active<H: PlaceHost + ?Sized>(h: &mut H, c: u64, active: bool, arg: i
 
 /// Read a centre before listing it. A short read still contributes the
 /// partial centre and its capture words.
-pub(super) fn load(major: u32, minor: u32, f: &mut SaveFile, mut word: impl FnMut(u32)) -> (i32, Box<CpCenter>) {
+pub(super) fn load(major: u32, minor: u32, f: &mut SaveFile, mut word: impl FnMut(u32)) -> (i32, CpCenter) {
     let mut c = new_center();
     word(major);
     word(minor);

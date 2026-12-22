@@ -16,6 +16,7 @@ mod k {
     pub(super) const ACTION_INITIAL_ATTACK_STATE: i64 = 2016;
     pub(super) const ACTION_PREPARE_TO_MOVE: i64 = 8000;
 }
+use crate::ids::UnitClassHandle;
 use k::*;
 
 /// What the herd's unit filter reads of a unit.
@@ -671,9 +672,8 @@ fn exit_state_in(world: &crate::World, unit: u64) -> super::herd::ExitState {
     }
     let leaving = crate::units::goals::with_queue_in(world, unit, 0, |q| {
         q.goals.iter().rev().any(|&goal| {
-            if goal == 0
-                || crate::units::goal_obj::goal_kind_at_in(world, goal as usize)
-                    != crate::units::location::GOAL_LOCATION
+            if goal.is_none()
+                || crate::units::goal_obj::goal_kind_at_in(world, goal) != crate::units::location::GOAL_LOCATION
             {
                 return false;
             }
@@ -713,7 +713,7 @@ struct Birth {
     animal: u64,
 }
 struct BirthPlan {
-    class: u64,
+    class: Option<UnitClassHandle>,
     tile: [i32; 2],
     player: i32,
     growth: f32,
@@ -725,7 +725,7 @@ impl Selection for Birth {
         let fields = w.data.animal_fields(self.animal)?;
         let u = w.units().get_by_handle(self.parent)?;
         Some(BirthPlan {
-            class: w.unit_classes().handle_at(fields.mUnitType as usize).unwrap_or(0),
+            class: w.unit_classes().handle_at(fields.mUnitType as usize),
             tile: [u.rts.mTileX, u.rts.mTileY],
             player: u.rts.mPlayer.and_then(|id| w.player(id)).map_or(0, |p| p.raw_id() as i32),
             growth: fields.mNewbornGrowth,
@@ -743,7 +743,7 @@ fn newborn_handle(handle: u64, unit: &crate::world::Unit) -> u64 {
 }
 
 struct Newborn {
-    class: u64,
+    class: Option<UnitClassHandle>,
     created: u64,
     growth: f32,
     now: u32,
@@ -1157,7 +1157,14 @@ pub mod game {
 
         /// `GiveGoal` (0xa31b4): a live, enabled, placed animal takes the goal and starts the action; else the goal is
         /// deleted.
-        fn give_goal(&self, handle: u64, goal: u64, keep: bool, action: i64, sim_world: &mut crate::World) -> bool {
+        fn give_goal(
+            &self,
+            handle: u64,
+            goal: Option<crate::ids::GoalId>,
+            keep: bool,
+            action: i64,
+            sim_world: &mut crate::World,
+        ) -> bool {
             let ok = self
                 .with_unit(
                     handle,
@@ -1184,7 +1191,7 @@ pub mod game {
                 crate::units::uck_kinds::game::current_action(owner, handle, false, sim_world);
                 return true;
             }
-            if goal != 0 {
+            if goal.is_some() {
                 crate::units::goal_obj::goal_delete_in(self.owner, goal, sim_world);
             }
             false
@@ -1266,7 +1273,7 @@ pub mod game {
             self.ctx.data.animal_media(animal).unwrap_or(0) as u64
         }
         fn flee(&mut self, u: u64, sim_world: &mut crate::World) {
-            let class = self.with_unit(u, |w, _| crate::units::rec::unit_class_handle_in(w, u), sim_world).unwrap_or(0);
+            let class = self.with_unit(u, |w, _| crate::units::rec::unit_class_handle_in(w, u), sim_world).flatten();
             crate::units::cls_move_host::ee_units_mv_flee(self.owner, class, u, sim_world);
         }
         fn can_damage(&mut self, unit: u64, ammo: i32, sim_world: &crate::World) -> bool {
@@ -1337,7 +1344,7 @@ pub mod game {
         }
         fn goal_attack(&mut self, u: u64, target: u64, sim_world: &mut crate::World) -> bool {
             let goal = crate::units::goal_calls::attack_in(self.owner, true, u, target, false, sim_world);
-            self.give_goal(u, goal, false, ACTION_INITIAL_ATTACK_STATE, sim_world)
+            self.give_goal(u, Some(goal), false, ACTION_INITIAL_ATTACK_STATE, sim_world)
         }
         fn goal_move(&mut self, u: u64, at: Ge3DPoint, move_goal: MoveGoal, sim_world: &mut crate::World) -> bool {
             let goal = crate::units::goal_calls::goal_new_location_in(
@@ -1352,7 +1359,7 @@ pub mod game {
                 },
                 sim_world,
             );
-            self.give_goal(u, goal, move_goal.keep, ACTION_PREPARE_TO_MOVE, sim_world)
+            self.give_goal(u, Some(goal), move_goal.keep, ACTION_PREPARE_TO_MOVE, sim_world)
         }
     }
 
@@ -1747,7 +1754,7 @@ mod tests {
         let mut player = Box::new(crate::world::Player::new());
         player.lists.get_or_insert_default()[PlayerList::Herds] = vec![prey];
         let fields = crate::cp::herd::EeHerdFields {
-            mPlayer: player.as_handle(),
+            mPlayer: w.name_player(&mut player),
             mLeader: 8,
             mTarget: 7,
             mAnimalID: 1,
@@ -1860,10 +1867,10 @@ mod tests {
         animal.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         animal.physical_model.location.m[0][3] = 0.5;
         animal.physical_model.location.m[1][3] = 0.5;
-        let goal = w.goals_mut().alloc(GOAL_LOCATION, false, 0).to_raw();
-        let other = w.goals_mut().alloc(2, false, 0).to_raw();
+        let goal = w.goals_mut().alloc(GOAL_LOCATION, false, 0);
+        let other = w.goals_mut().alloc(2, false, 0);
         animal.push_owned_goal_queue(Box::new(crate::units::goals::EeUnitsGoalQueue {
-            goals: vec![goal, 0, other],
+            goals: vec![Some(goal), None, Some(other)],
             ..Default::default()
         }));
         let (id, unit) = w.units_mut().insert(animal, false);
@@ -1892,7 +1899,7 @@ mod tests {
         let (id, parent) = w.units_mut().insert(mother, false);
         assert!(Birth { parent, animal: 0 }.select_in(&w).is_none());
         let plan = Birth { parent, animal: 1 }.select_in(&w).unwrap();
-        assert_eq!((plan.class, plan.tile, plan.player, plan.growth), (class, [8, 4], 0, 0.25));
+        assert_eq!((plan.class, plan.tile, plan.player, plan.growth), (Some(class), [8, 4], 0, 0.25));
         let mut child = Box::new(crate::world::Unit::new(true));
         child.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
         assert_eq!(newborn_handle(11, &child), 0);
@@ -1902,7 +1909,8 @@ mod tests {
         let (child, young) = w.units_mut().insert(child, false);
         assert_eq!(newborn_handle(young, w.units().get(child).unwrap()), young);
         w.unit_classes_mut().by_handle_mut(class).unwrap().fields.mTargetSearchInterval = 37;
-        let initialized = Newborn { class, created: young, growth: plan.growth, now: u32::MAX }.apply_in(&mut w);
+        let initialized =
+            Newborn { class: Some(class), created: young, growth: plan.growth, now: u32::MAX }.apply_in(&mut w);
         assert_eq!(initialized, young);
         let fields = &w.units().get(child).unwrap().complex;
         assert_eq!((fields.mGrowTime, fields.mTargetSearchTimer), (3999, 37));

@@ -1,0 +1,4 @@
+seed,seat,policy,from_ms,through_ms,lost_land,land_off_map,land_combat_deaths,deposited,without_delivery,combat_without_delivery
+518,1,control,7560311,9000017,185,0,185,5285,138,138
+518,1,inneraway,7560311,9000017,54,0,54,10309,25,25
+518,1,innerpull,7560311,9000017,132,0,132,6599,56,56

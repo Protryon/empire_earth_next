@@ -30,14 +30,13 @@ impl Orders {
 
     pub(super) fn capture(unit: &Unit) -> Result<Self, &'static str> {
         let mut timers = Vec::new();
-        for (index, &address) in unit.goal_queues().iter().enumerate() {
-            let q = unit.owned_goal_queue(index).ok_or("external goal queue")?;
-            if std::ptr::from_ref(q).addr() != address || q.unit != unit.as_handle() {
+        while let Some(q) = unit.owned_goal_queue(timers.len()) {
+            if q.unit != unit.as_handle() {
                 return Err("foreign goal queue");
             }
             timers.push(q.timer);
         }
-        if unit.owned_goal_queue(timers.len()).is_some() || u32::try_from(timers.len()).is_err() {
+        if u32::try_from(timers.len()).is_err() {
             return Err("inconsistent goal queue count");
         }
         let points = unit.waypoints.as_ref().map(|route| (0..route.len()).map(|i| route[i]).collect());
@@ -178,7 +177,7 @@ impl QueueWriter for Writer<'_> {
     fn write_bool(&mut self, value: bool) -> i32 {
         self.write_u8(u8::from(value))
     }
-    fn prepare_entry(&self, _goal: u64) -> (u8, ()) {
+    fn prepare_entry(&self, _goal: Option<crate::ids::GoalId>) -> (u8, ()) {
         unreachable!("only timer records are offered")
     }
 }

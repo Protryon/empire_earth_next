@@ -1235,6 +1235,7 @@ pub struct Calamities {
 pub struct ActiveCasts {
     active: Vec<ActiveRecord>,
     publish: Option<PublishCast>,
+    pub(crate) keys: crate::ids::KeyIssuer<crate::ids::CastHandle>,
 }
 
 /// Game hosts can issue opaque keys for synchronous presentation and file
@@ -1280,13 +1281,13 @@ impl ActiveCasts {
 
     // the callers hold the record boxed; the hand-off stays one pointer until it moves into the Arc
     #[allow(clippy::boxed_local)]
-    fn stage(&self, head: Box<CalamityHead>) -> CastRecord {
+    fn stage(&mut self, head: Box<CalamityHead>) -> CastRecord {
         let data = Arc::new(parking_lot::RwLock::new(*head));
         if let Some(publish) = self.publish {
             let (handle, retire) = publish(data.clone());
             CastRecord { data, handle, retire: Some(retire) }
         } else {
-            CastRecord { handle: Arc::as_ptr(&data).addr(), data, retire: None }
+            CastRecord { handle: self.keys.issue().raw(), data, retire: None }
         }
     }
 }
@@ -1451,7 +1452,8 @@ impl ActiveCasts {
     /// The compatibility save and capture readers need a stable key.
     /// They never own this record, including when restoring a saved order.
     pub fn activate_order(&mut self, head: Box<CalamityHead>, class: &ClassSnapshot) -> (usize, u32) {
-        self.activate_record(self.stage(head), class)
+        let record = self.stage(head);
+        self.activate_record(record, class)
     }
 
     fn activate_record(&mut self, head: CastRecord, class: &ClassSnapshot) -> (usize, u32) {

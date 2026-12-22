@@ -2,7 +2,7 @@
 //! (`StartGame`, `CreatePlayers`, `AddComputerPlayers`), its tear-down (`Clear`, `RemoveAllUnits`, `Reset`), the
 //! replacement of a player, the queued placements and the x-sorted unit list (`PlaceQueuedUnits`, `ResortUnit`), the
 //! active lists' queues, the diplomacy and slot moves, the shared media, the time of day. Each
-//! C++ call or member is a case of EEGameOps.cpp ([`super::EeGameCpp`]); EEWorld's methods forward here.
+//! C++ call or member is a case of EEGameOps.cpp; EEWorld's methods forward here.
 //!
 //! The order of every call is the C++'s: the sight scope of the revealed map (TSGT), the load progress, the locks.
 
@@ -19,8 +19,6 @@
 )]
 // the C++'s own tests, kept as written
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::bool_comparison, clippy::nonminimal_bool)]
-
-use std::ffi::c_void;
 
 use ee_base::error::checksum::ErrorChecksum;
 use ee_base::math::types::Ge3DPoint;
@@ -210,7 +208,8 @@ fn load_unit_media(
     while u != 0 {
         ee_sim::units::unit_calls::game::load_media(owner, u as u64, super::is_foundation(u, sim_world), sim_world);
         let class = unit_class(u, sim_world);
-        if ee_sim::units::cls_dispatch::class_is_land_building(class as u64, sim_world) {
+        if ee_sim::units::cls_dispatch::class_is_land_building(ee_sim::ids::UnitClassHandle::from_raw(class), sim_world)
+        {
             let buttons = super::records::read_unit_in(
                 super::records::UnitKey::Handle(u),
                 |world, unit| {
@@ -646,12 +645,11 @@ pub fn dump_media(
 #[inline(never)]
 pub fn ee_gamecpp_world_remove_player(
     owner: &crate::sim_world::WorldCell,
-    w: *mut c_void,
     won: bool,
     id: u32,
     sim_world: &mut ee_sim::World,
 ) {
-    let w = w as P;
+    let w = super::records::world_handle(&sim_world.shared);
     let removed = {
         let arena = &mut *sim_world;
         let pl = player(id, arena);

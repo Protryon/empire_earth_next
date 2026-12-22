@@ -7,6 +7,9 @@ and a trip to a drop site. On 518, 94 of 178 new arrivals
 died on the map before their first deposit. On the High
 rematch all 11 made a delivery.
 
+The [follow-up](CLASSIC_FIRST_DELIVERY.md) uses actual creation
+times and samples the next five minutes of each worker's route.
+
 ## Counting arrivals
 
 These [saved games](CLASSIC_SUPPLY_TESTS.md#training-centers-and-woodcutters-under-attack)

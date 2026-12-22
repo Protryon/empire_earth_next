@@ -2,10 +2,13 @@ use super::*;
 
 #[test]
 fn priest_update_uses_the_live_foundation_and_freezes_the_original_frame() {
-    let world = crate::World::new();
+    let mut world = crate::World::new();
     let mut unit = Box::new(crate::world::Unit::new(true));
+    world.units_mut().name(&mut unit);
     let mut class = crate::world::UnitClass::new();
     class.fields.mCategory = 0x1e;
+    let handle = world.unit_classes_mut().insert(crate::ids::ClassId::new(1), class);
+    let class = world.unit_classes().by_handle(handle).unwrap();
     unit.rts.mUnitID = 83;
     for (foundation, hp, physics, expected) in [
         (true, 1, 1, Update::None),
@@ -17,7 +20,7 @@ fn priest_update_uses_the_live_foundation_and_freezes_the_original_frame() {
         unit.unit.mHitPoints = hp;
         unit.complex.mIsFoundation = foundation;
         unit.complex.mCurrentPhysicsAction = physics;
-        let step = ClassUpdate::read(&world, &unit, &class);
+        let step = ClassUpdate::read(&world, &unit, class);
         unit.physical_model.frame = 1;
         assert_eq!(step.update, expected);
         assert!(step.shot.is_none());
@@ -30,10 +33,12 @@ fn priest_update_uses_the_live_foundation_and_freezes_the_original_frame() {
 fn building_update_reads_its_own_calamities_after_dispatch() {
     let mut world = crate::World::new();
     let mut other = crate::World::new();
-    let unit = Box::new(crate::world::Unit::new(true));
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    world.units_mut().name(&mut unit);
     let mut class = crate::world::UnitClass::new();
     class.fields.mCategory = 2;
-    let step = ClassUpdate::read(&world, &unit, &class);
+    let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(1), class);
+    let step = ClassUpdate::read(&world, &unit, world.unit_classes().by_handle(class).unwrap());
     assert_eq!(step.update, Update::Sequence(UpdateSequence::Building));
     use crate::tech::{calamity_class::ClassSnapshot, calamity_update::kind};
     use crate::world::heads::CalamityHead;
@@ -89,7 +94,7 @@ fn arrival_and_room_use_the_most_specific_transport() {
         let mut c = UnitClass::new();
         c.fields.mCategory = category;
         let class = world.unit_classes_mut().insert(ClassId::new(category as u16), c);
-        Room::read(world, UnitQueries { unit: 0, class }, cargo)
+        Room::read(world, UnitQueries { unit: 0, class: Some(class) }, cargo)
     };
     assert!(read(&mut world, 0x10).fits(&mut world, |_, _| unreachable!(), |_, _| unreachable!()));
     let fortress = read(&mut world, 0x1d);
@@ -234,10 +239,10 @@ fn shot_selection_respects_explicit_dispatch_and_current_class() {
     let mut actor = Box::new(crate::world::Unit::new(true));
     actor.unit.mUnitClass = Some(class_id);
     let (_, unit) = world.units_mut().insert(actor, false);
-    let explicit_base = ActionChange::read(UnitQueries { unit, class: 0 }.resolve(&world));
+    let explicit_base = ActionChange::read(UnitQueries { unit, class: None }.resolve(&world));
     let current = ActionChange::for_unit(&world, unit);
-    assert_eq!((explicit_base.class, explicit_base.action), (0, action_for(0)));
-    assert_eq!((current.class, current.action), (class, Action::Projectile));
+    assert_eq!((explicit_base.class, explicit_base.action), (None, action_for(0)));
+    assert_eq!((current.class, current.action), (Some(class), Action::Projectile));
     let update = ClassUpdate::for_unit(&mut world, unit).unwrap();
     assert!(update.shot.is_some());
 }

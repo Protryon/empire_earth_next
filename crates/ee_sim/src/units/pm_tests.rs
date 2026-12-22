@@ -671,12 +671,12 @@ fn motion_goal_keeps_the_linked_targets_position_and_facing_from_one_generation(
     patient.physical_model.location.m[2][3] = 5.;
     let (patient, target) = world.units_mut().insert(patient, false);
     let id = world.goals_mut().alloc(GOAL_HEAL_UNIT, false, 0);
-    world.goals_mut().set_kind_state(id.to_raw(), GoalKind::Heal(EeCombatHealGoal { target, ..Default::default() }));
+    world.goals_mut().set_kind_state(id, GoalKind::Heal(EeCombatHealGoal { target, ..Default::default() }));
     let mut actor = Box::new(crate::world::Unit::new(true));
     actor.complex.mGoalState = Some(id);
     actor.complex.mVelocity = 2.25;
     let (_, unit) = world.units_mut().insert(actor, false);
-    let query = UnitQueries { unit, class: 0 };
+    let query = UnitQueries { unit, class: None };
     let (goal, call) = MotionGoal::read(query.resolve(&world), MotionAim::Turn { with_tile: false, calamity: false });
     assert!(call.is_none());
     world.units_mut().get_mut(patient).unwrap().physical_model.location.m[0][3] = 9.;
@@ -1271,7 +1271,7 @@ fn contact_push_filters_workers_and_gates_but_direct_pushes_keep_the_selected_pa
     peer.complex.mGoalState = Some(goal);
     let (peer_key, other) = world.units_mut().insert(peer, false);
     let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-    let mover = crate::units::unit_queries::UnitQueries { unit, class: 0 };
+    let mover = crate::units::unit_queries::UnitQueries { unit, class: None };
     let allowed = |world: &crate::World, source| PushInputs::read(mover.resolve(world), other, source).is_some();
     assert!(!allowed(&world, PushSource::Contact));
     assert!(allowed(&world, PushSource::Direct));
@@ -1310,7 +1310,7 @@ fn push_inputs_track_the_last_waypoint_and_directional_relations() {
     other.complex.mVelocity = 2.;
     let (key, peer) = world.units_mut().insert(other, true);
     let (actor, handle) = world.units_mut().insert(Box::new(unit), true);
-    let mover = crate::units::unit_queries::UnitQueries { unit: handle, class: 0 };
+    let mover = crate::units::unit_queries::UnitQueries { unit: handle, class: None };
     let a = PushInputs::read(mover.resolve(&world), peer, PushSource::Contact).unwrap();
     assert!(!a.friendly);
     assert_eq!(a.final_waypoint.unwrap().x, 3.);
@@ -1357,13 +1357,13 @@ fn step_snapshot_uses_the_selected_model_and_the_live_units_action() {
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.complex.mCurrentPhysicsAction = 3;
     let (id, handle) = world.units_mut().insert(unit, false);
-    let (kind, input) = StepInputs::for_class(&world, selected, handle).unwrap();
+    let (kind, input) = StepInputs::for_class(&world, Some(selected), handle).unwrap();
     assert_eq!(kind, Kind::Naval);
     assert_eq!(input.action, 3);
     assert!(input.stationary);
-    assert!(StepInputs::for_class(&world, 0, handle).is_none());
+    assert!(StepInputs::for_class(&world, None, handle).is_none());
     world.units_mut().remove(id);
-    assert_eq!(StepInputs::for_class(&world, selected, handle).unwrap().1.action, 0);
+    assert_eq!(StepInputs::for_class(&world, Some(selected), handle).unwrap().1.action, 0);
 }
 
 #[test]
@@ -1408,13 +1408,13 @@ fn boarding_reads_live_carrier_motion_and_applies_the_orientation_to_the_plane()
     plane.unit.mUnitClass = Some(class);
     let receiver = world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
     let (pid, object) = world.units_mut().insert(plane, true);
-    let base = AirRoute::read(crate::units::unit_queries::UnitQueries { unit: object, class: 0 }.resolve(&world));
+    let base = AirRoute::read(crate::units::unit_queries::UnitQueries { unit: object, class: None }.resolve(&world));
     assert!(base.clearance);
     assert_eq!(base.location.y(), 17.);
     assert_eq!((base.carrier, base.carrier_pose.x(), base.carrier_speed), (handle, 5., 2.125));
     world.units_mut().remove(id);
     assert_eq!(
-        AirRoute::read(crate::units::unit_queries::UnitQueries { unit: object, class: 0 }.resolve(&world)).carrier,
+        AirRoute::read(crate::units::unit_queries::UnitQueries { unit: object, class: None }.resolve(&world)).carrier,
         0
     );
     let orientation = GeOrientation { yaw: 0.5, pitch: 0., roll: 0. };
@@ -1427,7 +1427,7 @@ fn boarding_reads_live_carrier_motion_and_applies_the_orientation_to_the_plane()
     world.install_map(map);
     let seed = world.shared.random.seed();
     let mut step = UnitStep::new(&mut world, object, false);
-    assert_eq!(step.orient_on_deck(orientation), receiver);
+    assert_eq!(step.orient_on_deck(orientation), Some(receiver));
     step.drop_path();
     let to = crate::units::cls_carrier::dock_point(&base.carrier_pose, None);
     crate::units::cls_move::RouteEdit::Flight { from: None, to, snap: true }.install(&mut step);
@@ -1446,7 +1446,7 @@ fn docking_keeps_the_original_yaw_rate_but_reads_the_new_pose() {
     plane.complex.mAngularVelocity = GeOrientation { yaw: 1., pitch: 2., roll: 3. };
     plane.physical_model.location.m[2][3] = 6.;
     let (key, unit) = world.units_mut().insert(plane, false);
-    let route = AirRoute::read(UnitQueries { unit, class: 0 }.resolve(&world));
+    let route = AirRoute::read(UnitQueries { unit, class: None }.resolve(&world));
     let plane = world.units_mut().get_mut(key).unwrap();
     plane.complex.mAngularVelocity.yaw = 4.;
     plane.physical_model.location.m[2][3] = 1.;
@@ -1739,7 +1739,7 @@ fn ships_resume_after_a_blocker_with_the_current_motion_and_queued_outputs() {
     let (_, o) = world.units_mut().insert(peer, true);
     let pair = Contact { u, o, tick: EeUnitsPmTick { game_time: 40, ..Default::default() } };
     let inspect =
-        |source| PushInputs::read(super::unit_queries::UnitQueries { unit: u, class: 0 }.resolve(&world), o, source);
+        |source| PushInputs::read(super::unit_queries::UnitQueries { unit: u, class: None }.resolve(&world), o, source);
     // Outside the ground corridor but inside the wider naval corridor.
     assert!(matches!(pair.prepare(ContactStage::Moving(Kind::Land), inspect), Break(ContactResult::Done(false))));
     let Break(ContactResult::Block(Blocked::GiveUp, next)) = pair.prepare(ContactStage::Moving(Kind::Naval), inspect)

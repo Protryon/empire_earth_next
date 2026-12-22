@@ -70,9 +70,10 @@ impl std::error::Error for GltfError {}
 
 type R<T> = Result<T, GltfError>;
 
-/// The most elements an accessor is read as (2^28: a gigabyte of floats). One without a view has no bytes to bound
-/// its count: it reads as that many zeros.
+/// The most values an accessor is read as (2^28: a gigabyte of floats), however long the file is.
 const MAX_ELEMENTS: u64 = 1 << 28;
+/// The most values that start at one byte of the data: a 4 x 4 matrix with a stride of 1.
+const VALUES_PER_BYTE: u64 = 16;
 
 /// A reference: 0 none, else index + 1.
 pub(crate) type Ref = u64;
@@ -304,6 +305,8 @@ pub(crate) struct Skin {
 /// A parsed glTF.
 #[derive(Default)]
 pub(crate) struct Data<'a> {
+    /// The document's length in bytes, without its external buffers.
+    pub file_size: u64,
     pub bin: Option<&'a [u8]>,
     pub accessors: Vec<Accessor>,
     pub views: Vec<BufferView>,
@@ -493,8 +496,9 @@ fn animation(a: gj::Animation) -> Animation {
     }
 }
 
-fn records(root: gj::Root, bin: Option<&[u8]>) -> Data<'_> {
+fn records(root: gj::Root, bin: Option<&[u8]>, file_size: u64) -> Data<'_> {
     Data {
+        file_size,
         bin,
         accessors: root.accessors.into_iter().map(accessor).collect(),
         views: root
@@ -702,7 +706,7 @@ pub(crate) fn parse(data: &[u8]) -> R<Data<'_>> {
     if root.asset.version.trim().parse::<f32>().is_ok_and(|v| v < 2.0) {
         return Err(GltfError::Version);
     }
-    let mut d = records(root, bin);
+    let mut d = records(root, bin, data.len() as u64);
     fixup(&mut d)?;
     Ok(d)
 }
@@ -739,8 +743,11 @@ pub(crate) fn load_buffers(d: &mut Data) -> R<()> {
 }
 
 fn decode_base64(mut s: &[u8], size: u64) -> R<Vec<u8>> {
-    let mut out = Vec::new();
-    out.try_reserve_exact(size as usize).map_err(|_| GltfError::Buffer)?;
+    // six bits a character
+    if size > s.len() as u64 * 6 / 8 {
+        return Err(GltfError::Buffer);
+    }
+    let mut out = Vec::with_capacity(size as usize);
     let mut buffer = 0u32;
     let mut bits = 0u32;
     for _ in 0..size {
@@ -926,16 +933,17 @@ pub(crate) fn validate(d: &Data) -> R<()> {
             }
         }
     }
-    // no cycle through parents: a tortoise and a hare from every node
+    // no cycle through parents: each node is walked once, from the first node that has it above it
+    let mut walked_from = vec![None; d.nodes.len()];
     for i in 0..d.nodes.len() {
-        let mut p1 = d.nodes[i].parent;
-        let mut p2 = p1.and_then(|p| d.nodes[p].parent);
-        while let (Some(a), Some(b)) = (p1, p2) {
-            if a == b {
-                return Err(GltfError::NodeTree);
+        let mut above = Some(i);
+        while let Some(node) = above {
+            match walked_from[node] {
+                Some(start) if start == i => return Err(GltfError::NodeTree),
+                Some(_) => break,
+                None => walked_from[node] = Some(i),
             }
-            p1 = d.nodes[a].parent;
-            p2 = d.nodes[b].parent.and_then(|q| d.nodes[q].parent);
+            above = d.nodes[node].parent;
         }
     }
     for s in &d.scenes {
@@ -1052,11 +1060,25 @@ impl<'a> Data<'a> {
         self.buffers[view.buffer as usize - 1].data.as_deref()
     }
 
+    /// How many values an accessor of `count` elements holds: `None` for more than its bytes can. One without a view
+    /// (it reads as zeros) has no bytes, so it may claim what the whole file could hold.
+    fn values(&self, a: &Accessor, per_element: u64) -> Option<usize> {
+        let viewed = (a.view != 0).then(|| self.view_data(&self.views[a.view as usize - 1])).flatten();
+        let bytes = match viewed {
+            Some(data) => data.len() as u64,
+            None => {
+                self.buffers.iter().filter_map(|b| b.data.as_ref()).map(|b| b.len() as u64).sum::<u64>()
+                    + self.file_size
+            }
+        };
+        let most = bytes.saturating_mul(VALUES_PER_BYTE).min(MAX_ELEMENTS);
+        usize::try_from(a.count.checked_mul(per_element).filter(|&n| n <= most)?).ok()
+    }
+
     /// `cgltf_accessor_unpack_floats` over the whole accessor: `None` when it cannot be read (the C function's 0).
     pub(crate) fn floats(&self, a: &Accessor) -> Option<Vec<f32>> {
         let per_element = num_components(a.ty);
-        let count = a.count.checked_mul(per_element).filter(|&n| n <= MAX_ELEMENTS)?;
-        let n = usize::try_from(count).ok()?;
+        let n = self.values(a, per_element)?;
         if n == 0 {
             return Some(Vec::new());
         }
@@ -1111,7 +1133,7 @@ impl<'a> Data<'a> {
     /// `cgltf_accessor_read_index` over the whole accessor (a sparse or view-less accessor reads as zeros). A read
     /// past the buffer's end is reported as an error, not read.
     pub(crate) fn index_values(&self, a: &Accessor) -> Option<Vec<u64>> {
-        let n = usize::try_from(a.count).ok().filter(|&n| n as u64 <= MAX_ELEMENTS)?;
+        let n = self.values(a, 1)?;
         let mut out = Vec::new();
         out.try_reserve_exact(n).ok()?;
         if a.is_sparse || a.view == 0 {
@@ -1287,7 +1309,9 @@ mod tests {
         assert_eq!(decode_uri(b"a%20b%zz"), b"a b%zz".to_vec());
         assert_eq!(decode_uri(b"a%00b"), b"a".to_vec());
         assert_eq!(decode_base64(b"AQID", 3), Ok(vec![1, 2, 3]));
+        assert_eq!(decode_base64(b"AQ", 1), Ok(vec![1]));
         assert_eq!(decode_base64(b"AQ", 3), Err(GltfError::Buffer));
+        assert_eq!(decode_base64(b"AQID", u64::MAX), Err(GltfError::Buffer));
     }
 
     #[test]
@@ -1308,6 +1332,33 @@ mod tests {
         d.nodes[0].parent = Some(1);
         d.nodes[1].parent = Some(0);
         assert_eq!(validate(&d), Err(GltfError::NodeTree));
+        d.nodes[0].parent = Some(0);
+        assert_eq!(validate(&d), Err(GltfError::NodeTree));
+        d.nodes[0].parent = None;
+        assert_eq!(validate(&d), Ok(()));
+    }
+
+    /// A chain of nodes in either order, and a circle that only the last node leads into.
+    #[test]
+    fn the_cycle_check_walks_each_node_once() {
+        let count = 200_000;
+        let text = doc(&format!(r#""nodes":[{}{{}}]"#, "{},".repeat(count - 1)));
+        let mut d = parse(&text).unwrap();
+        for i in 1..count {
+            d.nodes[i].parent = Some(i - 1);
+        }
+        assert_eq!(validate(&d), Ok(()));
+        for i in 0..count {
+            d.nodes[i].parent = Some(i + 1).filter(|&p| p < count);
+        }
+        assert_eq!(validate(&d), Ok(()));
+        for node in &mut d.nodes {
+            node.parent = None;
+        }
+        d.nodes[0].parent = Some(1);
+        d.nodes[1].parent = Some(0);
+        d.nodes[count - 1].parent = Some(0);
+        assert_eq!(validate(&d), Err(GltfError::NodeTree));
     }
 
     /// An accessor without a view reads as zeros, as many as it claims: a short file must not ask for terabytes.
@@ -1316,10 +1367,16 @@ mod tests {
         let text =
             |count: &str| doc(&format!(r#""accessors":[{{"componentType":5125,"count":{count},"type":"SCALAR"}}]"#));
         let few = text("3");
-        let d = parse(&few).unwrap();
+        let mut d = parse(&few).unwrap();
         assert_eq!(d.floats(&d.accessors[0]), Some(vec![0.0; 3]));
         assert_eq!(d.index_values(&d.accessors[0]), Some(vec![0; 3]));
-        for count in ["268435457", "4294967296", "9223372036854775807"] {
+        let most = VALUES_PER_BYTE * d.file_size;
+        for (count, read) in [(most, Some(most)), (most + 1, None)] {
+            d.accessors[0].count = count;
+            assert_eq!(d.index_values(&d.accessors[0]).map(|v| v.len() as u64), read);
+            assert_eq!(d.floats(&d.accessors[0]).map(|v| v.len() as u64), read);
+        }
+        for count in ["120000", "268435457", "4294967296", "9223372036854775807"] {
             let many = text(count);
             let d = parse(&many).unwrap();
             assert_eq!(validate(&d), Ok(()));

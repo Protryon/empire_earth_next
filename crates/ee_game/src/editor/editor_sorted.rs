@@ -8,7 +8,13 @@
 //! `std::sort` (the MSVC STL) gave them: tools/port/editor_sort_proof.py writes it, the test below reads it.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
+use ee_base::ustring::until_nul;
 use ee_sim::ids::ClassId;
+
+/// `UWCompare(a, b) < 0` (`PlatMbsCmp`).
+fn mbs_less(a: &[u8], b: &[u8]) -> bool {
+    ee_base::plat_core::utf8::compare(until_nul(a), until_nul(b)) < 0
+}
 
 /// Resolve each resource outside the World borrow. EESETSOUnitTypeNameLess compares against the
 /// underlying name of slot zero on the right, but the displayed label is always "any class".
@@ -20,7 +26,7 @@ pub(crate) fn object_classes<'a>(
         .into_iter()
         .map(|(id, name)| (id.index() as u32, name.map(|n| resource(n as u32)).unwrap_or_default()))
         .collect();
-    ee_sim::units::msvc_sort::sort_by(&mut named, |a, b| a.0 == 0 || crate::editor::editor_trigx::mbs_less(a.1, b.1));
+    ee_sim::units::msvc_sort::sort_by(&mut named, |a, b| a.0 == 0 || mbs_less(a.1, b.1));
     named
         .into_iter()
         .map(|(id, name)| {
@@ -64,7 +70,7 @@ fn technology_rows<'a>(
         rows.push((id, Some(data.mID), resource(label)));
     }
     if first {
-        ee_sim::units::msvc_sort::sort_by(&mut rows, |a, b| crate::editor::editor_trigx::mbs_less(a.2, b.2));
+        ee_sim::units::msvc_sort::sort_by(&mut rows, |a, b| mbs_less(a.2, b.2));
     }
     rows.into_iter()
         .map(|(id, node_id, name)| {
@@ -138,6 +144,13 @@ mod order {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn name_sort_compares_bytes_up_to_the_first_nul() {
+        assert!(!super::mbs_less(b"same\0a", b"same\0b"));
+        assert!(super::mbs_less(b"ab\0z", b"abc"));
+        assert!(super::mbs_less("é".as_bytes(), "ë".as_bytes()));
+    }
+
     #[test]
     fn object_picker_sorts_names_and_resolves_each_label_once() {
         let entries =
