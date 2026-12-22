@@ -203,6 +203,7 @@ pub mod uc_create;
 #[cfg(not(test))]
 pub(crate) mod uc_host_fwd;
 pub mod uc_is;
+pub mod graphics_needed;
 pub mod uc_media;
 #[cfg(test)]
 mod uc_mock;
