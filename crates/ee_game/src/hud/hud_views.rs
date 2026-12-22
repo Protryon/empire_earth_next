@@ -37,10 +37,8 @@ const CATEGORY_LAND_CITIZEN: u64 = 6;
 const CATEGORY_NAVAL_CITIZEN: u64 = 0x16;
 pub(crate) const CATEGORY_GATE: u64 = 0x19;
 /// `kUnitTypeAirport`, `kUnitTypeMarketCP`.
-const TYPE_AIRPORT: u64 = 0x42;
-const TYPE_MARKET_CP: u64 = 0x321;
-/// `kTechEpochAtomicWW2` (ee/EETechTreeTechID.h).
-const EPOCH_ATOMIC_WW2: i64 = 10;
+const TYPE_AIRPORT: u64 = ee_data::known::unit::B_AIRPORT as u64;
+const TYPE_MARKET_CP: u64 = ee_data::known::unit::B_MARKET_CP as u64;
 /// `kResourceFood` (ee/EEResourceType.h): the first of the five resources in `mResourceCaps`.
 const RESOURCE_FOOD: usize = 2;
 
@@ -327,7 +325,9 @@ impl PanelUnit {
         self.complex_view(world)
             .and_then(|unit| unit.player())
             .and_then(|player| player.player().objects.mTechnologies)
-            .is_some_and(|tree| i64::from(world.tech().tree_fields(tree).mCurrentEpoch) < EPOCH_ATOMIC_WW2)
+            .is_some_and(|tree| {
+                world.tech().era(world.tech().tree_fields(tree).mCurrentEpoch) < Some(ee_data::era::Era::AtomicWw2)
+            })
     }
 
     /// The production queue's length. A citizen's queued buildings are another queue.

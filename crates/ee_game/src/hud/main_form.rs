@@ -812,26 +812,26 @@ const K_ALT: u16 = 0xe2;
 const K_NONE: u16 = 0x7fff;
 
 // the unit types of the selection hot keys (EEUnitClassIDs.h)
-const T_CITIZEN: i32 = 0x20;
-const T_BARRACKS: i32 = 0x22;
-const T_TOWN_CENTER: i32 = 0x23;
-const T_TEMPLE: i32 = 0x27;
-const T_SETTLEMENT: i32 = 0x2b;
-const T_GRANARY: i32 = 0x34;
-const T_ARCHERY_RANGE: i32 = 0x36;
-const T_UNIVERSITY: i32 = 0x3c;
-const T_HOSPITAL: i32 = 0x3e;
-const T_SIEGE_FACTORY: i32 = 0x3f;
-const T_STABLE: i32 = 0x40;
-const T_NAVY_YARD: i32 = 0x41;
-const T_AIRPORT: i32 = 0x42;
-const T_MISSILE_BASE: i32 = 0x43;
-const T_TANK_FACTORY: i32 = 0x44;
-const T_CYBER_FACTORY: i32 = 0x45;
-const T_CYBER_LABORATORY: i32 = 0x24a;
-const T_CP_MISSILE_BASE: i32 = 0x2ed;
-const T_PRIEST_TOWER: i32 = 0x2f0;
-const T_MARKET_CP: i32 = 0x321;
+const T_CITIZEN: i32 = ee_data::known::unit::CITIZEN;
+const T_BARRACKS: i32 = ee_data::known::unit::B_BARRACKS;
+const T_TOWN_CENTER: i32 = ee_data::known::unit::B_TOWN_CENTER;
+const T_TEMPLE: i32 = ee_data::known::unit::B_TEMPLE;
+const T_SETTLEMENT: i32 = ee_data::known::unit::B_SETTLEMENT;
+const T_GRANARY: i32 = ee_data::known::unit::B_GRANARY;
+const T_ARCHERY_RANGE: i32 = ee_data::known::unit::B_ARCHERY_RANGE;
+const T_UNIVERSITY: i32 = ee_data::known::unit::B_UNIVERSITY;
+const T_HOSPITAL: i32 = ee_data::known::unit::B_HOSPITAL;
+const T_SIEGE_FACTORY: i32 = ee_data::known::unit::B_SIEGE_FACTORY;
+const T_STABLE: i32 = ee_data::known::unit::B_STABLE;
+const T_NAVY_YARD: i32 = ee_data::known::unit::B_NAVY_YARD;
+const T_AIRPORT: i32 = ee_data::known::unit::B_AIRPORT;
+const T_MISSILE_BASE: i32 = ee_data::known::unit::X_MISSILE_BASE;
+const T_TANK_FACTORY: i32 = ee_data::known::unit::B_TANK_FACTORY;
+const T_CYBER_FACTORY: i32 = ee_data::known::unit::B_CYBER_FACTORY;
+const T_CYBER_LABORATORY: i32 = ee_data::known::unit::B_CYBER_LABORATORY;
+const T_CP_MISSILE_BASE: i32 = ee_data::known::unit::CP_MISSILE_BASE;
+const T_PRIEST_TOWER: i32 = ee_data::known::unit::B_PRIEST_TOWER;
+const T_MARKET_CP: i32 = ee_data::known::unit::B_MARKET_CP;
 
 /// One hot key of the form: the key, its three modifiers, its four events (just pressed, pressed, just unpressed,
 /// double pressed; [`EE_SCREENS_MF_NO_EVENT`] for none) and whether it always fires (group 0).

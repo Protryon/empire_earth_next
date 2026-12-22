@@ -241,8 +241,8 @@ pub(crate) trait ShotHost: PlacementHost {
 }
 
 const ACTION_ADVANCE: u32 = 10003;
-const UNIT_TYPE_CP_ICBM: u32 = 0x2ee;
-const UNIT_TYPE_BOMB_FOR_SAS_EXPLOSIVE_EXPERT: u32 = 0x305;
+const UNIT_TYPE_CP_ICBM: u32 = ee_data::known::unit::CP_ICBM as u32;
+const UNIT_TYPE_BOMB_FOR_SAS_EXPLOSIVE_EXPERT: u32 = ee_data::known::unit::BOMB_FOR_SAS_EXPLOSIVE_EXPERT as u32;
 const GOAL_ATTACK_UNIT: u8 = crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8;
 /// the flight animation
 const ANIMATION_FLIGHT: u32 = 0xd;

@@ -47,12 +47,12 @@ pub enum WallPlacement<'a> {
 /// The values the bodies test (the C++ enums').
 /// cbindgen:ignore
 pub mod k2 {
-    pub const UU_TYPE_FARM: u32 = 0x2a;
-    pub const UU_TYPE_TOWN_CENTER: i32 = 0x23;
-    pub const UU_TYPE_CAPITOL: i32 = 0x29;
-    pub const UU_TYPE_SETTLEMENT: i32 = 0x2b;
-    pub const UU_TYPE_GRANARY: i32 = 0x34;
-    pub const UU_TYPE_GRANARY_IMPROVED: i32 = 0x2ba;
+    pub const UU_TYPE_FARM: u32 = ee_data::known::unit::B_FARM as u32;
+    pub const UU_TYPE_TOWN_CENTER: i32 = ee_data::known::unit::B_TOWN_CENTER;
+    pub const UU_TYPE_CAPITOL: i32 = ee_data::known::unit::B_CAPITOL;
+    pub const UU_TYPE_SETTLEMENT: i32 = ee_data::known::unit::B_SETTLEMENT;
+    pub const UU_TYPE_GRANARY: i32 = ee_data::known::unit::B_GRANARY;
+    pub const UU_TYPE_GRANARY_IMPROVED: i32 = ee_data::known::unit::B_GRANARY_IMPROVED;
     pub const UU_CATEGORY_NAVAL_BUILDING: u32 = 0x15;
     pub const UU_CATEGORY_SPACE_BUILDING: u32 = 0x20;
     pub const UU_CATEGORY_GATE: u32 = 0x19;
@@ -1118,7 +1118,7 @@ pub(super) fn editor_can_place<R: WorldSearch>(
     sim_world: &crate::World,
 ) -> bool {
     let PlacementSite { position: [x, y], unit_type, class: c, map, tile } = site;
-    if unit_type != 0x167 {
+    if unit_type as i32 != ee_data::known::unit::X_CAMERA_OBJECT {
         if tile == 0 {
             return false;
         }

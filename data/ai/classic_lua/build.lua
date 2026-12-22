@@ -4,6 +4,7 @@
 -- every 2 minutes. require("classic_lua.build").
 --
 -- Memory (memory.bm): q[epoch + 1] = {{class = name, x, y}}, the timers.
+local ERA = require("lib.era")
 local T = require("classic_lua.tune")
 local R = require("classic_lua.resource")
 local C = T.C
@@ -22,7 +23,7 @@ function M.state(memory)
     local bm = memory.bm
     if bm == nil then
         bm = {q = {}, next_update = 0, next_builder_check = 0, sites = {}}
-        for e = 1, 15 do
+        for e = 1, memory.t.epoch_count do
             bm.q[e] = {}
         end
         memory.bm = bm
@@ -37,7 +38,7 @@ end
 -- IsQueued: a class in any epoch's queue
 function M.is_queued(memory, class)
     local bm = M.state(memory)
-    for e = 1, 15 do
+    for e = 1, #bm.q do
         for _, q in ipairs(bm.q[e]) do
             if q.class == class then
                 return true
@@ -49,7 +50,7 @@ end
 
 function M.has_later_requests(view, memory)
     local bm = M.state(memory)
-    for e = view.epoch + 2, 15 do
+    for e = view.epoch + 2, #bm.q do
         if #bm.q[e] > 0 then
             return true
         end
@@ -76,14 +77,14 @@ end
 -- early_trainers barracks and archery ranges
 function M.queue(view, memory, class, append, front, x, y)
     local p = memory.t.personality
-    if memory.spears and view.epoch == 0 and require("classic_lua.spears").defer(view, memory, class) then
+    if memory.spears and view.era == ERA.prehistoric and require("classic_lua.spears").defer(view, memory, class) then
         return
     end
-    if class == C.house and p.claim_range and view.epoch <= 0 then
+    if class == C.house and p.claim_range and view.era <= ERA.prehistoric then
         return
     end
     local trainers = p.early_trainers or 0
-    if trainers > 0 and view.epoch < 2 and (class == C.barracks or class == C.archery_range) then
+    if trainers > 0 and view.era < ERA.copper and (class == C.barracks or class == C.archery_range) then
         if #ai.units{type = class} >= trainers then
             return
         end
@@ -179,8 +180,8 @@ local function shore_class(class)
     if SITE_CLASSES[class] then
         return true
     end
-    for e = 0, 15 do
-        if T.tower_class(e) == class then
+    for era = ERA.prehistoric, ERA.space do
+        if T.tower_class(era) == class then
             return true
         end
     end
@@ -319,7 +320,7 @@ end
 
 -- the own towers of the epoch's class within a squared distance of a tile (HasTowerNear)
 function M.tower_near(view, x, y, r2)
-    for _, id in ipairs(ai.units{type = T.tower_class(view.epoch)}) do
+    for _, id in ipairs(ai.units{type = T.tower_class(view.era)}) do
         local u = R.unit(id)
         if u ~= nil and d2(u.x, u.y, x, y) <= r2 then
             return true
@@ -460,7 +461,7 @@ end
 -- A different drop site can become the builder's first choice while the
 -- order waits, and the original crew may have moved on.
 local function crew_tower_site(view, memory, class, request)
-    if not request or view.epoch < 2 or memory.t.deathmatch then return end
+    if not request or view.era < ERA.copper or memory.t.deathmatch then return end
     local tx, ty = R.town(view)
     local u = R.unit(request)
     if not tx or not u or R.gatherers(request) == 0 or not R.in_claim(view, memory, u.x, u.y)
@@ -793,7 +794,7 @@ function M.find_site(view, memory, class)
         return find_shore_site(view, memory, class)
     elseif class == C.temple or class == C.settlement or class == C.university or class == C.hospital then
         return find_center_site(view, memory, class)
-    elseif class == T.tower_class(view.epoch) or class == C.priest_tower then
+    elseif class == T.tower_class(view.era) or class == C.priest_tower then
         return find_tower_site(view, memory, class)
     elseif class == C.barracks or class == C.archery_range or class == C.siege_factory or class == C.stable
         or class == C.tank_factory or class == C.cyber_factory or class == C.cyber_lab then
@@ -1023,7 +1024,7 @@ end
 -- four attempts every step. Try one queued dock first so the fleet can
 -- launch while there are still builders and resources.
 local function first_dock(view, memory, bm)
-    if not memory.t.space or not memory.t.deathmatch or view.epoch ~= 14 or #R.of_type(C.space_dock) > 0 then
+    if not memory.t.space or not memory.t.deathmatch or view.era ~= ERA.space or #R.of_type(C.space_dock) > 0 then
         return nil
     end
     local tech = U().class_tech(view, C.space_dock)

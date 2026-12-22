@@ -18,9 +18,9 @@ use ee_base::math::um::{floor_unsigned, lrintf};
 /// teleporter spends per full unload
 pub const FORTRESS_UNLOAD_COST: u16 = 100;
 const MOVEMENT_LAND: u8 = 2;
-const UNIT_TYPE_SIEGE04_TOWER: i64 = 0x67;
-const UNIT_TYPE_SIEGE06_HEAVY_TOWER: i64 = 0x134;
-const UNIT_TYPE_TELEPORTER: i64 = 0x313;
+const UNIT_TYPE_SIEGE04_TOWER: i64 = ee_data::known::unit::SIEGE04_TOWER as i64;
+const UNIT_TYPE_SIEGE06_HEAVY_TOWER: i64 = ee_data::known::unit::SIEGE06_HEAVY_TOWER as i64;
+const UNIT_TYPE_TELEPORTER: i64 = ee_data::known::unit::B_TELEPORTER as i64;
 
 pub(super) enum Boarding {
     Adjacent,

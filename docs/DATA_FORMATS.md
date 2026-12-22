@@ -2547,13 +2547,14 @@ the game's `EEDataText::Content`):
 Runtime ids: an epoch's tech id is its position (0..count - 1, as the original's 0..14); techs keep their mID, and
 a tech's epoch is the block it was loaded in (`EETechTreeEpochOf`), no longer `id / 1000 - 1`: an epoch inserted in
 the middle moves the later epochs up one place and keeps every tech's id, so the code's tech constants (`kTech*`)
-keep working. References to a tech may name an epoch (`mPrerequisite1: bronze_age`); tech and unit epoch fields
-(`mEpoch`, `mObsoleteEpoch`) reference epochs, `never` is the epoch count (the original's 15). The code's epoch
-constants (`kTechEpochBronze` ...) are the vanilla positions: an inserted epoch shifts what the code's remaining
-per-epoch rules (the AI's tables) mean for the epochs after it; the epoch media are data (8.8).
+keep working. References to a tech may name an epoch (`mPrerequisite1: bronze_age`). A tech's `mEpoch` and
+`mObsoleteEpoch` reference epochs; `never` is the epoch count (the original's 15). A unit's `mEpoch` (dbobjects) names its
+own epoch, `none` for no epoch; the record counts from 1. The per-epoch rules in the code and the AI scripts go by
+era (`ee_data::era`, `data/ai/lib/era.lua`): the last epoch up to a place that they know by id, so an inserted epoch
+plays as the one before it and moves no rule. The epoch media are data (8.8).
 
 `eedata.py doc epochs TEXTDIR [OUT.md]` writes a readable table of it (the tables are the source of truth);
-`eedata.py extra --epoch` inserts a 16th epoch for the tests.
+`eedata.py extra --epoch` inserts a 16th epoch for the tests, `--front-epoch` puts one before all others.
 
 ### 8.8 The rules documents (format 3)
 

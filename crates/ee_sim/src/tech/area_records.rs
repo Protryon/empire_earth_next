@@ -924,7 +924,9 @@ impl AreaEffects {
         };
         let planet = match kind {
             // Only a space dock or turret can use its carrier's planet.
-            0x2d8 | 0x302 => u.complex_unit_in(w).map(|c| c.complex_fields().mPlanetID as i32),
+            k if [ee_data::known::unit::B_SPACE_DOCK, ee_data::known::unit::B_SPACE_TURRET].contains(&(k as i32)) => {
+                u.complex_unit_in(w).map(|c| c.complex_fields().mPlanetID as i32)
+            }
             _ => None,
         };
         let tech_kind4 = e.mKind == ae::EE_AREA_EFFECT_CLOAKING

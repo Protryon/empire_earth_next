@@ -215,7 +215,7 @@ fn distance_squared(world: &crate::World, pair: [u64; 2]) -> f32 {
 const CBRW: u32 = u32::from_le_bytes(*b"CBRW");
 const CBRT: u32 = u32::from_le_bytes(*b"CBRT");
 /// `kUnitTypeRoboticFarm`, `kUnitCategoryNavalCitizen` (ee/EEUnitClassIDs.h)
-const UNIT_TYPE_ROBOTIC_FARM: u32 = 0x33a;
+const UNIT_TYPE_ROBOTIC_FARM: u32 = ee_data::known::unit::B_ROBOTIC_FARM as u32;
 const CATEGORY_NAVAL_CITIZEN: u32 = 0x16;
 
 /// The reach record's bytes and the result (`EECombatCapture`'s payload).

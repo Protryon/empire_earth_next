@@ -224,7 +224,7 @@ pub trait FlightHost {
 const APPROACH_ANGLE: f32 = 0.5235988;
 /// the touch-down height (0x447048)
 const TOUCH_DOWN: f32 = 0.1;
-const TYPE_NAVY_YARD: u32 = 0x41;
+const TYPE_NAVY_YARD: u32 = ee_data::known::unit::B_NAVY_YARD as u32;
 
 /// A home base's facing as a runway direction: 0 +y, 1 -y, 2 +x, any other -x.
 pub fn runway_direction(facing: u32) -> (i32, i32) {

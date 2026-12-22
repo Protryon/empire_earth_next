@@ -308,15 +308,18 @@ fn dependencies(
     effects: impl IntoIterator<Item = usize>,
     mut apply: impl FnMut(Dependency, bool),
 ) {
+    const AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
+    const GRANARY: i64 = ee_data::known::unit::B_GRANARY as i64;
+    const GRANARY_IMPROVED: i64 = ee_data::known::unit::B_GRANARY_IMPROVED as i64;
     match unit_type {
-        0x42 => {
+        AIRPORT => {
             // Airport runway and rally flags.
-            apply(Dependency::Unit(0xf0), load);
+            apply(Dependency::Unit(ee_data::known::unit::B_AIRPORT_RUNWAY as _), load);
             for id in [0xd4, 0xd5, 0xd6, 0xf5] {
                 apply(Dependency::Graphic(id), load);
             }
         }
-        0x34 | 0x2ba => apply(Dependency::Unit(0x2a), load), // Granaries load farm media.
+        GRANARY | GRANARY_IMPROVED => apply(Dependency::Unit(ee_data::known::unit::B_FARM as _), load), // Granaries load farm media.
         _ => {}
     }
     // Projectile, scaffolding, death, death spawn and remains. Packed

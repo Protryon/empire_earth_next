@@ -6,7 +6,7 @@
 //! changed is written too, since a number that named nothing may name a new row now. `verify` compiles the result and
 //! compares it with the rows the scripts left.
 
-use crate::database::{failure_text, listed, reader, Database, Source, TECH_TREE, UNITS};
+use crate::database::{failure_text, listed, reader, Database, Source, TECH_TREE};
 use crate::kinds::word_of;
 use crate::table::{read_number, text_of, write_number, FieldId, ModTable, Slot};
 use ee_data::content::{Content, Index};
@@ -83,7 +83,6 @@ fn order_epochs(tables: &mut BTreeMap<&'static str, ModTable>, chain: &[i64]) {
     }
     let place_of = |v: f64| if v >= 0.0 && (v as usize) < places.len() { places[v as usize] as f64 } else { v };
     for t in tables.values_mut() {
-        let is_units = t.is(UNITS);
         let holes: Vec<bool> = (0..t.rows.len()).map(|i| !listed(t, i)).collect();
         for r in t.spec.refs.iter().filter(|r| matches!(r.table, EPOCHS | TECH_TREE)) {
             let Some(f) = t.spec.find_field(r.field) else { continue };
@@ -91,8 +90,8 @@ fn order_epochs(tables: &mut BTreeMap<&'static str, ModTable>, chain: &[i64]) {
             for (row, _) in t.rows.iter_mut().zip(&holes).filter(|(_, hole)| !**hole) {
                 for k in 0..f.count as usize {
                     let old = read_number(&row.record, f, k);
-                    // a unit's epoch counts from 1; a technology's id of 0 is none, not the first epoch
-                    let new = match (r.table, is_units) {
+                    // a technology's id of 0 is none, not the first epoch
+                    let new = match (r.table, r.from_one) {
                         (EPOCHS, true) if old >= 1.0 => place_of(old - 1.0) + 1.0,
                         (EPOCHS, false) => place_of(old),
                         (TECH_TREE, _) if old >= 1.0 => place_of(old),
@@ -203,8 +202,11 @@ impl Writer<'_> {
         if r.never && n == keys.len() as i64 {
             return text(b"never");
         }
+        if r.from_one && n == 0 {
+            return text(b"none");
+        }
         let none = r.none.iter().any(|&x| x as i64 == n);
-        keys.get(&n).filter(|_| !none).map_or_else(|| number_cell(v, ty), |id| text(id))
+        keys.get(&(n - i64::from(r.from_one))).filter(|_| !none).map_or_else(|| number_cell(v, ty), |id| text(id))
     }
 
     /// The row's fields with a value to say: a number that is 0 is left out, as the compiler takes it.

@@ -14,10 +14,10 @@ use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
 use ee_base::math::um::floor;
 
-const UNIT_TYPE_AMB_CATTAILS_1: i64 = 0x234;
-const UNIT_TYPE_RES_DOLPHIN: i64 = 0x295;
-const UNIT_TYPE_DOCK: i64 = 0x24;
-const UNIT_TYPE_NAVY_YARD: i64 = 0x41;
+const UNIT_TYPE_AMB_CATTAILS_1: i64 = ee_data::known::unit::AMB_CATTAILS_1 as i64;
+const UNIT_TYPE_RES_DOLPHIN: i64 = ee_data::known::unit::RES_DOLPHIN as i64;
+const UNIT_TYPE_DOCK: i64 = ee_data::known::unit::B_DOCK as i64;
+const UNIT_TYPE_NAVY_YARD: i64 = ee_data::known::unit::B_NAVY_YARD as i64;
 /// `kBuildingLift` (a building sits just above the ground)
 const BUILDING_LIFT: f32 = 0.001;
 #[cfg(test)]
