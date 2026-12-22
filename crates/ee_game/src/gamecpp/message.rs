@@ -25,6 +25,7 @@ use super::P;
 use ee_base::math::types::Ge3DPoint;
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::ffi_server::EeNetSvSet;
+use ee_sim::ids::PlayerHandle;
 use ee_sim::netmsg::bodies::*;
 
 use ee_sim::units::{group_host as gh, group_obj, selection};
@@ -791,7 +792,7 @@ pub fn msg_world_act(
             let text = super::mrecord::string(m);
             crate::game_log::ee_game_log_chat(
                 shared,
-                super::records::player_rts(sender as P, sim_world).mPlayerID as u32,
+                super::records::player_rts(sender, sim_world).mPlayerID as u32,
                 &text,
             );
         }
@@ -806,7 +807,7 @@ pub fn msg_world_act(
             }
             let mut line = wstr::bytes(kind.0);
             line.extend_from_slice(&super::mrecord::string(m));
-            wstr::add_chat_player_line(sender as P, &line, sim_world);
+            wstr::add_chat_player_line(sender.raw(), &line, sim_world);
             let sound = if sender != local {
                 crate::gamecpp::gameops_direct::sound_object_get(SOUND_INCOMING_CHAT as u32)
             } else {
@@ -826,10 +827,12 @@ pub fn msg_world_act(
             let text = WStr::new();
             res(&you, if viewer == 1 { IDS_YOU_TRIBUTE } else { IDS_TRIBUTES_YOU });
             if viewer == 1 {
-                let (you, to) = (wstr::bytes(you.0), crate::gamecpp::player_name(to_player as P, sim_world));
+                let (you, to) =
+                    (wstr::bytes(you.0), crate::gamecpp::player_name(PlayerHandle::opt_raw(to_player), sim_world));
                 format_into(text.0, b"%s %s ", &[&you, &to]);
             } else {
-                let (from, you) = (crate::gamecpp::player_name(from as P, sim_world), wstr::bytes(you.0));
+                let (from, you) =
+                    (crate::gamecpp::player_name(PlayerHandle::opt_raw(from), sim_world), wstr::bytes(you.0));
                 format_into(text.0, b"%s %s ", &[&from, &you]);
             }
             for resource in order {
@@ -843,14 +846,18 @@ pub fn msg_world_act(
                 wstr::append(text.0, &wstr::bytes(name.0));
                 wstr::append(text.0, b" ");
             }
-            wstr::add_chat_player_line(from as P, &wstr::bytes(text.0), sim_world);
+            wstr::add_chat_player_line(PlayerHandle::opt_raw(from), &wstr::bytes(text.0), sim_world);
         }
         WorldCommand::ResignText { player } => {
             // "<name> has resigned" for the others
             let text = new_str();
             let format = new_str();
             res(&format, IDS_PLAYER_HAS_RESIGNED_FROM_GAME);
-            format_into(text.0, &wstr::bytes(format.0), &[&crate::gamecpp::player_name(player as P, sim_world)]);
+            format_into(
+                text.0,
+                &wstr::bytes(format.0),
+                &[&crate::gamecpp::player_name(PlayerHandle::opt_raw(player), sim_world)],
+            );
             chat_game_line(text.0);
         }
     }

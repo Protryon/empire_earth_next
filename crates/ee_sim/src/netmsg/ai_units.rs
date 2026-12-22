@@ -5,6 +5,7 @@ use super::bodies::{
     decode_order, AcceptedImprovement, Order, OrderRoute, Record, Replaced, ReplantOrders, Research, SelectedAction,
     SelectedOrders, UnitCommand, View,
 };
+use crate::ids::PlayerHandle;
 use crate::message_ids::EEMessageID;
 use crate::units::cu_body::game::Game;
 use crate::units::{cu_cargo, uu_body::Replacement};
@@ -28,7 +29,7 @@ enum Resume {
 pub(crate) enum Action {
     Select(Option<crate::ids::GroupId>, u64),
     Unit {
-        player: u64,
+        player: Option<PlayerHandle>,
         group: u64,
         order: Order,
     },
@@ -45,7 +46,7 @@ impl Orders {
         &mut self,
         world: &mut crate::World,
         roster: Option<WorldView<'_>>,
-        sender: Option<u64>,
+        sender: Option<PlayerHandle>,
         kind: EEMessageID,
         record: &Record<'_>,
     ) -> Option<Action> {
@@ -61,7 +62,7 @@ impl Orders {
                     None => {
                         let actor = sender?;
                         let slot = crate::ids::PlayerId::from_index(usize::try_from(index).ok()?)?;
-                        if world.player(slot)?.as_handle() != actor.handle() || actor.id() != u32::from(slot.raw()) {
+                        if world.player(slot)?.handle() != actor.key() || actor.id() != u32::from(slot.raw()) {
                             return None;
                         }
                         Some(actor)
@@ -69,7 +70,7 @@ impl Orders {
                 },
                 OrderRoute::Sender | OrderRoute::SenderGroup => sender,
             };
-            let player = actor.map_or(0, |p| p.handle());
+            let player = actor.map(|p| p.key());
             let group = match route {
                 OrderRoute::Independent | OrderRoute::Sender => 0,
                 OrderRoute::SenderGroup | OrderRoute::NamedGroup(_) => {
@@ -82,8 +83,9 @@ impl Orders {
             AcceptedImprovement::decode(record)?.apply_in(world)?;
             return Some(Action::Publish);
         }
-        let selection = sender
-            .map_or((0, 0), |p| (p.handle(), p.player().objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw)));
+        let selection = sender.map_or((None, 0), |p| {
+            (Some(p.key()), p.player().objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw))
+        });
         if kind == EEMessageID::kMessageReplantFarms {
             return ReplantOrders::start_in(world, record.u32(1), selection).map(Action::Replant);
         }
@@ -97,7 +99,7 @@ impl Orders {
         self.advance(world, first)
     }
 
-    fn player(&self) -> u64 {
+    fn player(&self) -> Option<PlayerHandle> {
         self.selection.as_ref().expect("a selected order").player
     }
 
@@ -110,7 +112,7 @@ impl Orders {
             match std::mem::take(&mut self.resume) {
                 Resume::Next => {}
                 Resume::UpdateJit => {
-                    world.local_feedback(self.player(), Output::UpdateJit);
+                    world.local_feedback(PlayerHandle::opt_u64(self.player()), Output::UpdateJit);
                     return Some(Action::Publish);
                 }
                 Resume::SetPacked(done) => done.finish(world),
@@ -128,7 +130,7 @@ impl Orders {
                 Some(SelectedAction::Replace(request, packed)) => return Some(Action::Replace(request, packed)),
                 Some(SelectedAction::NoRoom) => self.no_room = true,
                 None if std::mem::take(&mut self.no_room) => {
-                    world.local_feedback(orders.player, Output::MayNotUnpack);
+                    world.local_feedback(PlayerHandle::opt_u64(orders.player), Output::MayNotUnpack);
                     return Some(Action::Publish);
                 }
                 None => return None,
@@ -146,14 +148,13 @@ impl Orders {
             ),
             Action::Unit { player, group, order } => {
                 // No network message survives to receive created classes or path results.
-                crate::units::ffi::unit_order(owner, player, group, order, sim_world);
+                crate::units::ffi::unit_order(owner, PlayerHandle::opt_u64(player), group, order, sim_world);
             }
             Action::Delete(u) => {
                 let _ = UnitCommand::Kill.apply(owner, u, sim_world);
             }
             Action::Replace(request, packed) => {
-                let player = (!packed).then(|| self.player());
-                self.resume = Resume::SetPacked(Replaced::replace(owner, request, player, sim_world));
+                self.resume = Resume::SetPacked(Replaced::replace(owner, request, self.player(), packed, sim_world));
             }
             Action::Research(unit, change) => {
                 match change {
