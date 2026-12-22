@@ -25,7 +25,6 @@ pub(crate) enum UiLock {
 pub(crate) enum LobbyUpdate {
     Player { slot: i32, flags: i32 },
     Options,
-    TransferProgress { slot: u8, progress: u8 },
     Form,
 }
 
@@ -357,11 +356,10 @@ pub(crate) fn handle_message(h: &mut impl MessageHost, message: u32, p1: i64, p2
             });
         }
         0x41f => h.show_civilization_builder(BuilderRequest::Player, world),
-        0x436..=0x439 => {
+        0x436..=0x438 => {
             let update = match message {
                 0x436 => LobbyUpdate::Player { slot: p1 as i32, flags: p2 as i32 },
                 0x437 => LobbyUpdate::Options,
-                0x439 => LobbyUpdate::TransferProgress { slot: p1 as u8, progress: p2 as u8 },
                 _ => LobbyUpdate::Form,
             };
             locked(h, &[UiLock::Frame], |h| h.update_lobby(update, world));

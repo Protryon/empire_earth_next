@@ -11,23 +11,6 @@ pub(crate) enum PendingSave {
     Action(crate::gamecpp::game_actions_cpp_host::GameAction),
 }
 
-pub(crate) struct SaveSlot(std::sync::Mutex<Option<PendingSave>>);
-
-impl SaveSlot {
-    pub(crate) const fn new() -> Self {
-        Self(std::sync::Mutex::new(None))
-    }
-
-    pub(crate) fn set(&self, save: PendingSave) {
-        let previous = self.0.lock().unwrap().replace(save);
-        drop(previous);
-    }
-
-    pub(crate) fn take(&self) -> Option<PendingSave> {
-        self.0.lock().unwrap().take()
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ScreenAnswer {
     NoCustomCampaigns,
@@ -215,31 +198,21 @@ mod tests {
             let a = GameAction::new(crate::commands::game_actions::ActionKind::SaveGame);
             (a.handle(), PendingSave::Action(a))
         };
-        let slot = SaveSlot::new();
-        let ask = || {
-            let r = Request::new(Vec::new(), [slot.take().map(Answer::Save), None]);
-            assert!(slot.take().is_none());
-            r
-        };
+        let ask = |save| Request::new(Vec::new(), [Some(Answer::Save(save)), None]);
         let [yes, no] = [CTL_OK, CTL_NO].map(|button| Display::Question.reply(Some(button)));
-        slot.set(message());
+        drop(message());
         let (rejected, pending) = action();
-        slot.set(pending);
         assert_eq!(MESSAGES.load(SeqCst), 1);
-        assert!(ask().finish(no, || unreachable!()).is_none());
+        assert!(ask(pending).finish(no, || unreachable!()).is_none());
         assert!(with_fields(rejected, |_| ()).is_none());
-        slot.set(message());
-        assert!(ask().finish(Display::Question.reply(None), || unreachable!()).is_none());
+        assert!(ask(message()).finish(Display::Question.reply(None), || unreachable!()).is_none());
         assert_eq!(MESSAGES.load(SeqCst), 2);
         let (dismissed, pending) = action();
-        slot.set(pending);
-        drop(ask());
+        drop(ask(pending));
         assert!(with_fields(dismissed, |_| ()).is_none());
-        slot.set(message());
-        let first = ask();
+        let first = ask(message());
         let (accepted, pending) = action();
-        slot.set(pending);
-        let second = ask();
+        let second = ask(pending);
         let Some(Answer::Save(PendingSave::Message(m))) = first.finish(yes, || unreachable!()) else { panic!() };
         let Some(Answer::Save(PendingSave::Action(a))) = second.finish(yes, || unreachable!()) else { panic!() };
         assert_eq!(a.handle(), accepted);

@@ -3,10 +3,9 @@
 //! (`EeScreensBuildWallFields`, `EeScreensBuildGateFields`: the members from `mState` / `mUnitClass` on) and the
 //! world's one-statement shims (EEUIBuildWall.cpp, EEUIBuildGate.cpp).
 
-use crate::editor::editor_unit_ffi::{send_unit_event, UnitEvent};
+use crate::editor::editor_unit_ffi::UnitEvent;
 use crate::hud::hud_ctl::EeScreensPoint;
-use crate::input::mouse_modes::Placement;
-use crate::input::mouse_modes::{EeScreensBuildGateFields, EeScreensBuildWallFields};
+use crate::input::mouse_modes::{EeScreensBuildGateFields, EeScreensBuildWallFields, Placement, UnitTools};
 
 fn pl_wall_media(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
@@ -53,21 +52,22 @@ fn pl_gate_media(
     }
 }
 
-/// A nested callback may have replaced the editor. A retained placement
-/// can still finish its own update but cannot dispatch to a different tab.
-fn se_unit_call(owner: usize, event: UnitEvent, sim_world: &mut ee_sim::World) {
-    use crate::editor::editor_form::EE_SCREENS_SEFM_GROUP;
-    use crate::editor::editor_ids::EE_SCREENS_SE_EDITOR_TAB_UNITS;
-    let group =
-        crate::editor::editor_form_ffi::active_handle(EE_SCREENS_SEFM_GROUP + EE_SCREENS_SE_EDITOR_TAB_UNITS as u32);
-    if crate::editor::editor_groups_ffi::unit_parts(group) == owner {
-        send_unit_event(group, event, sim_world);
+/// The open editor's Units tab gets `event` for the tool `own` picks from its tools. A nested callback may have
+/// replaced the editor: a retained placement can still finish its own update but cannot dispatch to a different tab.
+fn se_unit_call<T: Copy>(
+    tool: &Placement<T>,
+    own: fn(&UnitTools) -> &Placement<T>,
+    event: UnitEvent,
+    sim_world: &mut ee_sim::World,
+) {
+    if let Some(tab) = crate::editor::editor_unit_ffi::open_tab().filter(|tab| own(&tab.tools).is(tool)) {
+        crate::editor::editor_unit_ffi::dispatch_unit(&tab, event, sim_world);
     }
 }
 
 pub fn ee_screens_wall_cancel(wall: &Placement<EeScreensBuildWallFields>, sim_world: &mut ee_sim::World) {
-    if let Some(target) = wall.editor_tab() {
-        se_unit_call(target, UnitEvent::CancelWall(target), sim_world);
+    if wall.get(|w| w.editor) {
+        se_unit_call(wall, |tools| &tools.wall, UnitEvent::CancelWall, sim_world);
     } else {
         crate::ui_host::ui14a_direct::pl_main_cancel(sim_world);
     }
@@ -78,8 +78,8 @@ pub fn ee_screens_wall_build(
     wall: &Placement<EeScreensBuildWallFields>,
     sim_world: &mut ee_sim::World,
 ) {
-    if let Some(owner) = wall.editor_tab() {
-        se_unit_call(owner, UnitEvent::PlaceWall, sim_world);
+    if wall.get(|w| w.editor) {
+        se_unit_call(wall, |tools| &tools.wall, UnitEvent::PlaceWall, sim_world);
     } else {
         let (start, end) = wall.get(|w| (w.start, w.end));
         crate::ui_host::ui14a_direct::pl_main_build_wall(owner, start.x, start.y, end.x, end.y, sim_world);
@@ -87,8 +87,8 @@ pub fn ee_screens_wall_build(
 }
 
 pub fn ee_screens_gate_cancel(gate: &Placement<EeScreensBuildGateFields>, sim_world: &mut ee_sim::World) {
-    if let Some(target) = gate.editor_tab() {
-        se_unit_call(target, UnitEvent::CancelGate(target), sim_world);
+    if gate.get(|g| g.editor) {
+        se_unit_call(gate, |tools| &tools.gate, UnitEvent::CancelGate, sim_world);
     } else {
         crate::ui_host::ui14a_direct::pl_main_cancel(sim_world);
     }
@@ -102,8 +102,8 @@ pub fn ee_screens_gate_build(
     direction: i32,
     sim_world: &mut ee_sim::World,
 ) {
-    if let Some(owner) = gate.editor_tab() {
-        se_unit_call(owner, UnitEvent::PlaceGate, sim_world);
+    if gate.get(|g| g.editor) {
+        se_unit_call(gate, |tools| &tools.gate, UnitEvent::PlaceGate, sim_world);
     } else {
         crate::ui_host::ui14a_direct::pl_main_build_gate(owner, x, y, direction, sim_world);
     }

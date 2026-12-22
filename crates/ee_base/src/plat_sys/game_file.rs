@@ -449,13 +449,6 @@ pub fn copy(source: &[u8], destination: &[u8], fail_if_exists: bool) -> io::Resu
     }
 }
 
-/// A time as a Win32 `FILETIME`: 100 ns intervals since 1601-01-01 (0 before 1970).
-pub fn file_time(time: std::time::SystemTime) -> u64 {
-    const FILETIME_1970: u64 = 116_444_736_000_000_000;
-    let since_1970 = time.duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-    FILETIME_1970 + (since_1970.as_nanos() / 100) as u64
-}
-
 // ------------------------------------------------------------------------------------------- directory search
 
 /// One entry of a directory search.
@@ -927,12 +920,6 @@ mod tests {
         let expected: &[u8] = if cfg!(windows) { b"a\r\nb" } else { b"a\nb" };
         assert_eq!(read(&file).unwrap(), expected);
         std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn file_time_counts_from_1601() {
-        assert_eq!(file_time(std::time::UNIX_EPOCH), 116_444_736_000_000_000);
-        assert_eq!(file_time(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1)), 116_444_736_010_000_000);
     }
 
     #[cfg(unix)]

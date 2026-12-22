@@ -39,7 +39,7 @@ the Internet ones. Only these differ:
 | Identity | an account (email, password) | the LAN name; the pocket lobby issues a session token on join |
 | Finding games | `GET /v1/games` | UDP discovery (LAN) or a typed address (Direct Connect) |
 | Transport | HTTPS behind a proxy | plain HTTP on the LAN |
-| Game traffic | the relay | direct sockets (33334/33335), as today |
+| Game traffic | the relay | direct sockets (33334; 33335 went with the engine's file transfer) |
 | Files | `/v1/files` on the server | `/v1/files` on the pocket lobby (replaces 8889) |
 
 Why this design rather than a new peer protocol: it keeps one staging model, one client, one set of screens and one

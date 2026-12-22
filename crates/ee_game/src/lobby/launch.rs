@@ -502,9 +502,6 @@ pub(crate) mod session {
             })
             .count() as u8;
         net.sv_set(EeNetSvSet::Ping, 0);
-        if let Some(server) = &net.server {
-            server.reset_xfer().ok();
-        }
         crate::editor::es_direct::server_set_load_state(true);
         if let Some(server) = &net.server {
             server.allow_new_players(false).ok();

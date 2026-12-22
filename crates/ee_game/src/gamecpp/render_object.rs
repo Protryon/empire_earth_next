@@ -30,7 +30,7 @@ use ee_render::renderer::textures::AnimatedTextureId;
 use ee_render::renderer::Renderer;
 
 use super::map::terrain_in;
-use super::rast::{game_viewport, rast};
+use super::rast::game_viewport;
 use super::records::{dop, read_unit_in, UnitKey};
 use super::ro_lists::{
     insert_object, insert_unit, object_count, set_object_count, set_unit_count, unit_count, with_pools, Layer,
@@ -354,7 +354,7 @@ pub fn frame_clocks_and_camera(
     let bars = scene::letterbox(step.zoom, height);
     let mut clear = |top: f32, bottom: f32| {
         let r = GeRectangle { bottom, left: 0.0, right: width, top };
-        rast().clear_black_on(&mut g.gx(), &r);
+        g.clear_color(&r, [0.0; 3]);
     };
     if step.clear_bars {
         clear(0.0, bars.top_bar_end);
@@ -382,8 +382,7 @@ pub fn frame_clocks_and_camera(
         *game
     });
     super::rast::publish_projection(camera, &game);
-    rast().set_viewport_in(g, &game);
-    super::rast::scene_viewport(g.renderer(), &game);
+    super::rast::scene_viewport(g, &game);
     camera.frame.publish(game);
     let direction = camera_direction(sim_world);
     let wind = sim_world.world_record.mWindDirection;

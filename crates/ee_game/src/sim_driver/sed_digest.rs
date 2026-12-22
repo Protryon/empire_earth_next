@@ -11,7 +11,7 @@ use ee_sim::scenario::lists::ScenarioElementKind;
 
 use super::digest::{hex, Hash};
 use super::sed_host::{self as x, h, ht, num, EeSimDriverSed as O};
-use ee_render::gx::cformat::format_g;
+use ee_render::cformat::format_g;
 use ee_sim::scenario::fields::{EeScenarioConditionFields, EeScenarioEffectFields};
 use ee_sim::scenario::trigger_members::TriggerList;
 

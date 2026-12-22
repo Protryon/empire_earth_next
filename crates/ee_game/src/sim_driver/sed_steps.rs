@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
-use ee_render::gx::cformat::{atof, strtoul_0};
+use ee_render::cformat::{atof, strtoul_0};
 #[cfg(not(test))]
 use ee_sim::ids::{ClassId, PlayerId, SavedUnitId};
 
@@ -27,7 +27,7 @@ use crate::gamecpp::editor_actions_host::sea_new;
 #[cfg(not(test))]
 use crate::hud::hud_ctl::EeScreensPoint;
 #[cfg(not(test))]
-use crate::input::{mouse_modes::EeScreensSeUnitParts, placement_ffi};
+use crate::input::placement_ffi;
 
 // the editor's long-lived actions (the tabs keep one of each and post it again)
 static ROTATE: AtomicUsize = AtomicUsize::new(0);
@@ -103,7 +103,7 @@ fn object_radio(word: &str) -> Option<crate::editor::editor_object::ObjectMode> 
 /// The Instructions controls retain their original script indices. Hints and History share the retail id 0x457.
 fn instruction_control(word: &str, first: u32) -> Option<u32> {
     use crate::editor::editor_instructions::{HISTORY, LOCALIZATION};
-    use ee_render::gx::cformat::strtoul_0;
+    use ee_render::cformat::strtoul_0;
     if let Some(index) = word.strip_prefix('%') {
         return Some(match strtoul_0(index).checked_sub(first)? {
             7 => 0x453,
@@ -1581,7 +1581,7 @@ fn with_command(
             #[cfg(not(test))]
             {
                 let Some(tab) = x::unit_tab() else { return };
-                let Some(tools) = EeScreensSeUnitParts::lookup(tab.shell) else { return };
+                let tools = &tab.tools;
                 match w1 {
                     "wall" => {
                         let start = EeScreensPoint { x: f(2), y: f(3) };

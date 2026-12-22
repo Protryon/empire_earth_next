@@ -1662,16 +1662,12 @@ impl Driver {
         if !self.process.tick_dumps.is_empty() || self.assert_finite() {
             self.game.tick_hook();
         }
-        let ports = if o.port_offset >= 0 {
-            format!("{}/{}", 33334 + o.port_offset, 33335 + o.port_offset)
-        } else {
-            "any free".into()
-        };
+        let port = if o.port_offset >= 0 { (33334 + o.port_offset).to_string() } else { "any free".into() };
         if self.batch {
-            self.note(&format!("EE-SIM games from {games}, ports {ports}"));
+            self.note(&format!("EE-SIM games from {games}, port {port}"));
         } else {
             self.note(&format!(
-                "EE-SIM seed {}, {} computers, cap {:.0} game s, ports {ports}",
+                "EE-SIM seed {}, {} computers, cap {:.0} game s, port {port}",
                 o.seed, o.computers, o.game_seconds
             ));
         }
