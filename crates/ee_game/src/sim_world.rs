@@ -865,7 +865,11 @@ impl WorldCell {
                 Output::SoundMedia { handle, load } => {
                     // A device failure affects playback only. The loader accounts
                     // for the failed reference until the matching release.
-                    let _ = crate::preload_media::sound_media(&self.shared().sounds, handle, load);
+                    let _ = crate::preload_media::sound_media(
+                        &self.shared().sounds,
+                        ee_sim::world::unit_class_fields::SoundObjectHandle::from_raw(handle),
+                        load,
+                    );
                 }
                 #[cfg(test)]
                 Output::ScenarioFade { .. }
@@ -918,7 +922,12 @@ impl WorldCell {
                     crate::gamecpp::startup::load_sound(&path, true);
                 }
                 Output::ScenarioSound(sound) => {
-                    crate::preload_media::play_sound(sound.get(), 1.0, 0.0, 1.0);
+                    crate::preload_media::play_sound(
+                        ee_sim::world::unit_class_fields::SoundObjectHandle::from_raw(sound.get()),
+                        1.0,
+                        0.0,
+                        1.0,
+                    );
                 }
                 Output::ShowEpochName => crate::tech_tree::host::show_epoch_name(),
                 Output::TechMedia(ee_sim::tech::node_media::Media::Button { asset, load }) => {

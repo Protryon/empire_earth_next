@@ -6,7 +6,9 @@
 
 use crate::hud::main_form::HudUpdate;
 use crate::ui_host::game_cpp::Cpp;
+use crate::ui_runtime::game_event::EventKey;
 use crate::ui_runtime::ui_thread::*;
+use ee_sim::world::ui_posts::UiPosts;
 
 /// The original's line of the capture event's check (`ESVERIFY_AT`).
 const CAPTURE_VERIFY_LINE: u32 = 1956;
@@ -20,10 +22,10 @@ pub(super) fn main_form<C: Cpp + ?Sized>(c: &mut C) -> usize {
     }
 }
 
-/// The message host's op `op` on the UI object `ui` (an `EEUserInterface*`); 0 for an op that is none of these.
+/// The message host's op `op` on the UI whose queue is `posts`; 0 for an op that is none of these.
 pub(crate) fn ui_message<C: Cpp + ?Sized>(
     c: &mut C,
-    ui: usize,
+    posts: &UiPosts,
     op: u32,
     a: i64,
     b: i64,
@@ -32,10 +34,10 @@ pub(crate) fn ui_message<C: Cpp + ?Sized>(
 ) -> i64 {
     let p = a as usize;
     match op {
-        EE_SCREENS_UI_OP_PAUSE => c.uim_pause(ui),
-        EE_SCREENS_UI_OP_RESUME => c.uim_resume(ui),
-        EE_SCREENS_UI_OP_RESIZE_GAME => c.uim_resize_game(ui, sim_world),
-        EE_SCREENS_UI_OP_RESIZE_MENU => c.uim_resize_menu(ui, sim_world),
+        EE_SCREENS_UI_OP_PAUSE => c.uim_pause(),
+        EE_SCREENS_UI_OP_RESUME => c.uim_resume(),
+        EE_SCREENS_UI_OP_RESIZE_GAME => c.uim_resize_game(sim_world),
+        EE_SCREENS_UI_OP_RESIZE_MENU => c.uim_resize_menu(sim_world),
         EE_SCREENS_UI_OP_SCREEN_ACTIVE => c.uim_screen_active(sim_world),
         EE_SCREENS_UI_OP_BACKGROUND_MEDIA => {
             let main = main_form(c);
@@ -66,13 +68,17 @@ pub(crate) fn ui_message<C: Cpp + ?Sized>(
         EE_SCREENS_UI_OP_UPDATE_ICON_BAR => {
             let main = main_form(c);
             c.hud_update(main, HudUpdate::IconBar, sim_world);
-            c.uim_icon_bar_posted_clear(ui);
+            posts.acknowledge_icon_bar();
         }
         EE_SCREENS_UI_OP_INFORMATION => {
             let main = main_form(c);
             c.hud_update(main, HudUpdate::PauseInformation(a != 0), sim_world);
         }
-        EE_SCREENS_UI_OP_POST_EVENT => c.uim_post_event(p),
+        EE_SCREENS_UI_OP_POST_EVENT => {
+            if let Some(event) = EventKey::from_raw(p) {
+                c.uim_post_event(event);
+            }
+        }
         EE_SCREENS_UI_OP_HIDE_MESSAGES => {
             let main = main_form(c);
             c.hud_update(main, HudUpdate::HideMessages, sim_world);
@@ -89,7 +95,7 @@ pub(crate) fn ui_message<C: Cpp + ?Sized>(
         }
         // The original server picker (form 38) has no sender in the current lobby.
         EE_SCREENS_UI_OP_SELECT_SERVER => {}
-        EE_SCREENS_UI_OP_MOTD => c.uim_motd(ui, p, b as usize),
+        EE_SCREENS_UI_OP_MOTD => c.uim_motd(p, b as usize),
         EE_SCREENS_UI_OP_DELETE_WSTRING => c.uim_delete_wstring(p),
         _ => {}
     }
@@ -106,14 +112,14 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         let mut fake = Fake::default();
         fake.answer("uim_capture_event", &[1]).answer("uim_capture_width", &[-1]);
-        ui_message(&mut fake, 1, EE_SCREENS_UI_OP_SCREEN_CAPTURE, 5, 0, 0, sim_world);
+        ui_message(&mut fake, &UiPosts::new(None), EE_SCREENS_UI_OP_SCREEN_CAPTURE, 5, 0, 0, sim_world);
         assert_eq!(
             fake.calls(),
             "uim_capture_event(5)\nuim_capture_post(5)\nuim_capture_wait(5)\nuim_capture_event_free(5)\n\
              uim_capture_width(5)\nuim_capture_delete(5)"
         );
         let mut fake = Fake::default();
-        ui_message(&mut fake, 1, EE_SCREENS_UI_OP_SCREEN_CAPTURE, 5, 0, 0, sim_world);
+        ui_message(&mut fake, &UiPosts::new(None), EE_SCREENS_UI_OP_SCREEN_CAPTURE, 5, 0, 0, sim_world);
         assert!(fake.calls().starts_with("uim_capture_event(5)\nuim_verify(1956)"));
         assert!(fake.calls().contains("uim_capture_surface_release(5)"));
     }
@@ -123,26 +129,26 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         let mut fake = Fake::default();
         fake.answer("uim_has_manager", &[1]).answer("uim_main_form", &[8]);
-        ui_message(&mut fake, 1, EE_SCREENS_UI_OP_UPDATE_ICON_BAR, 0, 0, 0, sim_world);
-        assert_eq!(
-            fake.calls(),
-            "uim_has_manager()\nuim_main_form()\nhud_update(8, IconBar)\nuim_icon_bar_posted_clear(1)"
-        );
+        let posts = UiPosts::new(None);
+        assert!(posts.icon_bar_once() && !posts.icon_bar_once());
+        ui_message(&mut fake, &posts, EE_SCREENS_UI_OP_UPDATE_ICON_BAR, 0, 0, 0, sim_world);
+        assert!(posts.icon_bar_once());
+        assert_eq!(fake.calls(), "uim_has_manager()\nuim_main_form()\nhud_update(8, IconBar)");
     }
 
     #[test]
     fn lobby_announcement_forwards_game_then_system() {
         let sim_world = &mut ee_sim::World::new();
         let mut fake = Fake::default();
-        ui_message(&mut fake, 1, EE_SCREENS_UI_OP_MOTD, 100, 200, 0, sim_world);
-        assert_eq!(fake.calls(), "uim_motd(1, 100, 200)");
+        ui_message(&mut fake, &UiPosts::new(None), EE_SCREENS_UI_OP_MOTD, 100, 200, 0, sim_world);
+        assert_eq!(fake.calls(), "uim_motd(100, 200)");
     }
 
     #[test]
     fn retired_server_picker_message_does_not_touch_the_lobby() {
         let sim_world = &mut ee_sim::World::new();
         let mut fake = Fake::default();
-        assert_eq!(ui_message(&mut fake, 1, EE_SCREENS_UI_OP_SELECT_SERVER, 0, 0, 0, sim_world), 0);
+        assert_eq!(ui_message(&mut fake, &UiPosts::new(None), EE_SCREENS_UI_OP_SELECT_SERVER, 0, 0, 0, sim_world), 0);
         assert!(fake.log.is_empty());
     }
 
@@ -151,7 +157,7 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         let mut fake = Fake::default();
         fake.answer("uim_gfx_paused", &[1]);
-        assert_eq!(ui_message(&mut fake, 1, EE_SCREENS_UI_OP_GFX_PAUSED, 0, 0, 0, sim_world), 1);
-        assert_eq!(ui_message(&mut fake, 1, 9999, 0, 0, 0, sim_world), 0);
+        assert_eq!(ui_message(&mut fake, &UiPosts::new(None), EE_SCREENS_UI_OP_GFX_PAUSED, 0, 0, 0, sim_world), 1);
+        assert_eq!(ui_message(&mut fake, &UiPosts::new(None), 9999, 0, 0, 0, sim_world), 0);
     }
 }

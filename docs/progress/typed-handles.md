@@ -97,3 +97,45 @@ The release simulation was built from the base commit and from the converted cod
 - Only seed 2 was played.
 
 To repeat a comparison, use `tools/sim_oracle.py run` with `--exe`, `--seeds 2` and `--checksums` for each build, then `ticks`.
+
+## Keys in the game crate
+
+`crates/ee_game` no longer names an object by where it is in memory. Counts from the repository root, comment lines left out, `6fbcf56c75` against this change:
+
+| What | Before | After |
+| --- | ---: | ---: |
+| Lines with a raw pointer type in `ee_game` | 14 | 0 |
+| Lines with a raw pointer type in `ee_sim` | 3 | 1 |
+| Lines that turn an object's address into a value in `ee_game` | 15 | 0 |
+| `type X = usize` aliases outside tests in `ee_game` | 6 | 4 |
+| Uses of `P` in `campaign.rs`, `preload_media.rs`, `preload.rs`, `gamecpp/` | 31, 11, 3, 883 | 0, 4, 3, 824 |
+
+```
+git grep -nP '\*(mut|const) ' <commit> -- 'crates/ee_game/src/*.rs'
+git grep -nP '(as_ptr\(|from_ref\(|from_mut\(|as \*const).*as usize|\b(Arc|Rc)::as_ptr\(' <commit> -- 'crates/ee_game/src/*.rs'
+git grep -nP '^\s*(pub(\(\w+\))? )?type \w+ = usize;' <commit> -- 'crates/ee_game/src/*.rs'
+git grep -nP '(:\s*|-> |<|\bas )P\b' <commit> -- crates/ee_game/src/gamecpp
+```
+
+The line left in `ee_sim` is `open` in `ai/lua_host.rs`. It holds the identities Lua gives its tables (`lua_topointer`), to stop at a table that contains itself. The values are compared and never followed.
+
+| Object | Name now | Issued by |
+| --- | --- | --- |
+| UI event | `EventKey` | The event table in `ui_runtime/game_event.rs` |
+| Hot key | `HotKey` | The live hot key table in `input/hotkeyobj.rs` |
+| Game UI manager | `ManagerKey` | Its registry in `ui_runtime/ui_objects.rs` |
+| UI object | None. The one call that used its address gets that UI's queue. | |
+| Campaign record | `CampaignKey` | The campaign table in `campaign.rs` |
+| Temporary archive | `ArchiveKey` | `menu/file_archive.rs` |
+| Selected unit in the render lists | `UnitSlot`, `ObjectSlot` | Its place in the pool, `gamecpp/ro_lists.rs` |
+| Sound | `SoundObjectHandle`, the simulation's type | The sound table in `preload_media.rs` |
+
+A new kind of key goes in `KeyKind` (`crates/ee_data/src/keys.rs`). Keep the issuer inside the table that owns the objects, not in a static of its own. "None" is `Option<Key>`.
+
+What remains:
+
+- `gamecpp`'s `P`. Messages, wide and narrow strings, units, players, maps, options and calamities share it. Units, players and classes wait for typed handles from the simulation, strings for owned strings. Messages have their own table and could take a key at any time.
+- `preload_media.rs`: the graphic object and graphic effect handles. The render lists keep the same handle as `u64` (`EeGfxListUnit::head.source`), so both have to change together.
+- `preload.rs`: the player, with `player_class_media` and `records::player_at`.
+- `commands/queue.rs`'s `Action`.
+- The simulation still stores sounds as `usize` (`mSounds1`, the calamity class's `mSound`, `Audio`). The game crate converts where it reads them.

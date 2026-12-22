@@ -467,7 +467,9 @@ pub(crate) fn native(
             }) as isize
         }
         EE_SCREENS_SEAX_EVENT_POST => {
-            crate::ui_runtime::ui_objects::ui_post_event(p);
+            if let Some(event) = crate::ui_runtime::game_event::EventKey::from_raw(p) {
+                crate::ui_runtime::ui_objects::ui_post_event(event);
+            }
             0
         }
         EE_SCREENS_SEAX_MAP_VERIFY => {

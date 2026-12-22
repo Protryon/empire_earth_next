@@ -8,7 +8,6 @@
 #![allow(clippy::unnecessary_cast, clippy::bool_comparison)]
 
 use super::state::StagedGame;
-use std::sync::atomic::{AtomicU32, Ordering};
 
 use ee_base::fs::FileHandle;
 use ee_base::math::types::Ge3DPoint;
@@ -57,9 +56,11 @@ const PS_SLOT_SERVER: u8 = 0xfe;
 /// The load result for a file that is not a valid save, or a load that failed.
 const PS_NOT_LOADED: i64 = 9;
 
-/// The volumes MuteForSaveLoad mutes and UnmuteAfterSaveLoad restores (0x531cac, 0x531ca8).
-static MASTER_VOLUME: AtomicU32 = AtomicU32::new(0);
-static MUSIC_VOLUME: AtomicU32 = AtomicU32::new(0);
+/// The volumes from before a save or a load, which `unmute` restores. A failed load leaves the sound muted.
+struct Muted {
+    master: f32,
+    music: f32,
+}
 
 fn major() -> i64 {
     super::global_objects::kSaveGameMajorVersion as i64
@@ -286,10 +287,11 @@ pub fn load_file(
     sim_world: &mut ee_sim::World,
     world_cell: &'static crate::sim_world::WorldCell,
 ) -> i32 {
-    let r = if mute(true, quiet, sim_world) == 0 && validate(file, error_message(), sim_world) {
+    let muted = mute(true, quiet, sim_world);
+    let r = if validate(file, error_message(), sim_world) {
         let r = load_into_game(file, reload, StagedGame::current(), sim_world, world_cell);
         if r == 0 {
-            unmute(None, true, quiet, sim_world)
+            unmute(muted, None, true, quiet, sim_world)
         } else {
             r
         }
@@ -318,14 +320,13 @@ pub fn load_from_directory(
     if r != PF_OK {
         return r as i32;
     }
-    if mute(false, quiet, sim_world) == 0
-        && FileHandle::lend_spec(&mut file.0, |file| validate(file, error_message(), sim_world))
-    {
+    let muted = mute(false, quiet, sim_world);
+    if FileHandle::lend_spec(&mut file.0, |file| validate(file, error_message(), sim_world)) {
         r = FileHandle::lend_spec(&mut file.0, |file| {
             load_into_game(file, reload, StagedGame::current(), sim_world, world_cell)
         });
         if r == PF_OK {
-            r = unmute(None, true, quiet, sim_world);
+            r = unmute(muted, None, true, quiet, sim_world);
         }
     } else {
         r = PF_FAILED;
@@ -351,9 +352,9 @@ pub fn save_game(
     if r != PF_OK {
         return r as i32;
     }
-    mute(false, quiet, sim_world);
+    let muted = mute(false, quiet, sim_world);
     r = save_to_file(owner, &mut file.0, time, sim_world);
-    unmute(Some(owner), false, quiet, sim_world);
+    unmute(muted, Some(owner), false, quiet, sim_world);
     r as i32
 }
 
@@ -433,26 +434,26 @@ fn sound_manager() -> Option<ee_audio::sound::managerobj::SoundManagerId> {
     ee_audio::sound::managerobj::current()
 }
 
-/// MuteForSaveLoad: the sound and music muted (their volumes kept) and 642 ms waited before a save or a load; before a
+/// MuteForSaveLoad: the sound and music muted (their volumes returned) and 642 ms waited before a save or a load; before a
 /// host's non-quiet load the splash form shown. (Before a save the original applied the map's queued vertex colours,
 /// which nothing queued: the queue is gone.)
-fn mute(loading: bool, quiet: bool, sim_world: &mut ee_sim::World) -> i64 {
-    MASTER_VOLUME.store(volume(false).to_bits(), Ordering::Relaxed);
-    MUSIC_VOLUME.store(volume(true).to_bits(), Ordering::Relaxed);
+fn mute(loading: bool, quiet: bool, sim_world: &mut ee_sim::World) -> Muted {
+    let muted = Muted { master: volume(false), music: volume(true) };
     set_volume(false, 0.0);
     set_volume(true, 0.0);
     ee_base::plat_core::time::sleep(0x282);
     if quiet || !super::net::present() || !crate::gamecpp::net::global().is_server() || loading != true {
-        return 0;
+        return muted;
     }
     let _frame = crate::frame::FrameGuard::hold();
     super::msg_direct::ui_swap_to_splash(sim_world);
-    0
+    muted
 }
 
 /// UnmuteAfterSaveLoad: the volumes restored after a save or a load; after a save the selection areas shown again,
 /// after a host's non-quiet load the main game form opened and the next render waited for.
 fn unmute(
+    muted: Muted,
     owner: Option<&crate::sim_world::WorldCell>,
     loading: bool,
     quiet: bool,
@@ -471,8 +472,8 @@ fn unmute(
             );
         }
     }
-    set_volume(false, f32::from_bits(MASTER_VOLUME.load(Ordering::Relaxed)));
-    set_volume(true, f32::from_bits(MUSIC_VOLUME.load(Ordering::Relaxed)));
+    set_volume(false, muted.master);
+    set_volume(true, muted.music);
     if !quiet && crate::gamecpp::net::global().is_server() && loading == true {
         // `gUserInterface->OpenForm(gUIManager->GetMainGameForm())`, then `gGraphics->mRenderNow->Wait(kTSWaitInfinite)`
         super::server_direct::ui_open_main_game_form();
@@ -1259,11 +1260,5 @@ mod tests {
             [PS_TAG_CHECKSUM, PS_TAG_SEED, PS_TAG_CAMERA, PS_TAG_MAP, PS_TAG_PLAYERS, PS_TAG_SCENARIO, PS_TAG_WORLD];
         assert_eq!(need, [1, 2, 3, 4, 5, 6, 7]);
         assert_eq!((PS_TAG_MULTIPLAYER, PS_TAG_EFFECTS, PS_TAG_CALAMITIES), (8, 10, 11));
-    }
-
-    #[test]
-    fn the_volumes_keep_their_bits() {
-        MASTER_VOLUME.store((-0.0f32).to_bits(), Ordering::Relaxed);
-        assert_eq!(f32::from_bits(MASTER_VOLUME.load(Ordering::Relaxed)).to_bits(), (-0.0f32).to_bits());
     }
 }

@@ -134,7 +134,6 @@ fn record_case(
 ) -> Option<i64> {
     use crate::commands::game_actions::*;
     use crate::commands::game_actions_host::*;
-    use crate::gamecpp::{h, O};
     use ee_net::net::ffi_comms::EeNetCommsField;
     use ee_sim::units::{group_host::GameGroups, group_obj};
     use ee_sim::world::view::{ClassView, TileView};
@@ -408,7 +407,10 @@ fn record_case(
             0
         }
         // the network's and the editor's statements the game's cases already make word for word
-        _ if key == EE_SCREENS_GAH_N_DELETE => h(O::EntryDeleteCommunicationsKeep, 0, &[]),
+        _ if key == EE_SCREENS_GAH_N_DELETE => {
+            crate::gamecpp::comm_delete(false);
+            0
+        }
         _ if key == EE_SCREENS_GAH_N_NEW_CLIENT => {
             crate::gamecpp::entry_new_client(screen.action_owner());
             0

@@ -101,7 +101,7 @@ struct StepDone {
 }
 
 impl crate::ui_runtime::game_event::Event for StepDone {
-    fn process(&self, _: usize, _: usize, _sim_world: &mut ee_sim::World) -> i32 {
+    fn process(&self, _: usize, _: Option<crate::input::hotkeyobj::HotKey>, _sim_world: &mut ee_sim::World) -> i32 {
         let outcome = self.outcome.lock().unwrap_or_else(|e| e.into_inner()).take();
         let Some((reply, result)) = outcome else { return 0 };
         match done_step(self.rounds) {
@@ -151,8 +151,8 @@ mod tests {
             assert!(late.send(Step::Unknown).is_err());
             let Act::Step { reply, words, .. } = action else { unreachable!() };
             let done = StepDone { rounds: 0, outcome: Mutex::new(Some((reply, Step::Done(words)))) };
-            done.process(0, 0, sim_world);
-            done.process(0, 0, sim_world);
+            done.process(0, None, sim_world);
+            done.process(0, None, sim_world);
         });
         assert_eq!(result, Step::Done(vec!["second".into()]));
     }

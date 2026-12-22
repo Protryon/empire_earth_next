@@ -2,7 +2,7 @@
 //! `EENewSelectUnits`, `EESelectUnitsIDs`): the received buffer's record by its type byte, the local player's picked
 //! units compressed into a new selection record (ee_sim netmsg units.rs), a selection's ids decoded, and the farm
 //! sorts' orders (EETileDistanceLess's and EEFarmDistanceGreater's over complex units). Each C++ call
-//! or member is a one-statement case of EEMessage.cpp's `EECore11OpC4` ([`super::EeGameCpp`]'s `C11Msg` ops).
+//! or member is a one-statement case of EEMessage.cpp's `EECore11OpC4`.
 
 use ee_sim::netmsg::ffi::{ee_netmsg_class_of_type, ee_netmsg_compress_units, ee_netmsg_decompress_units};
 use ee_sim::netmsg::records::ee_netmsg_record_class;

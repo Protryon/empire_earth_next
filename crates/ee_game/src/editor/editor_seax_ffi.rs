@@ -1,7 +1,6 @@
 //! The statements' host for `editor_seax.rs`: `ee_screenscpp_seax` (`Scenario Editor Actions/EESEARust.cpp`).
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-use core::ffi::c_void;
 use ee_base::math::types::GeTransformation;
 
 use crate::editor::editor_actions::{EE_SCREENS_SEU_CONTAINER, EE_SCREENS_SEU_IS_SELECTED, EE_SCREENS_SEU_NEXT_PART};
@@ -44,7 +43,7 @@ pub(crate) fn host(
     if let Some(r) = crate::editor::editor_tech::seax(owner, op, p, sim_world) {
         return r;
     }
-    sys::ee_screenscpp_seax(owner, op, p as *mut c_void, q as *mut c_void, t, i, f, sim_world)
+    sys::ee_screenscpp_seax(owner, op, p, q, t, i, f, sim_world)
 }
 
 /// Resolve class handles through the registered class table. An expired ghost
@@ -91,7 +90,9 @@ fn record(
         }
         #[cfg(not(test))]
         EE_SCREENS_SEAX_EVENT_DEREFERENCE => {
-            crate::ui_runtime::game_event::release(p);
+            if let Some(event) = crate::ui_runtime::game_event::EventKey::from_raw(p) {
+                crate::ui_runtime::game_event::release(event);
+            }
             0
         }
         #[cfg(not(test))]

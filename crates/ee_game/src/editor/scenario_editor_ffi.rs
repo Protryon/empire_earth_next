@@ -15,6 +15,7 @@ use crate::editor::editor_whole::SewKind;
 use crate::editor::scenario_editor::{EditorAction, SeHost};
 use crate::gamecpp::game_actions_cpp_host::{ga_new, with_fields};
 use crate::ui_host::game_cpp::{Cpp as _, Ffi};
+use crate::ui_runtime::game_event::EventKey;
 
 const TAB_UNITS: u32 = 3;
 const TAB_TRIGGERS: u32 = 4;
@@ -118,8 +119,10 @@ impl SeHost for Editor {
     }
     fn post_load_event(&mut self, screen: u32, sim_world: &mut ee_sim::World) {
         let event = Ffi.screen_event_new(screen);
-        calls::run_form_command(FormCommand::PostLoad(event), sim_world);
-        Ffi.event_dereference(event);
+        calls::run_form_command(FormCommand::PostLoad(event.map_or(0, EventKey::raw)), sim_world);
+        if let Some(event) = event {
+            Ffi.event_dereference(event);
+        }
     }
     fn post_action(&mut self, action: EditorAction, sim_world: &mut ee_sim::World) {
         let kind = match action {

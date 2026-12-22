@@ -2,10 +2,7 @@
 
 #[cfg(test)]
 use ee_base::input::hotkey::key_count;
-use ee_base::input::hotkey::{HotKey, ScanCode, KEY_NONE};
-
-/// A `UIEvent*`, opaque.
-pub type Event = usize;
+use ee_base::input::hotkey::{ScanCode, KEY_NONE};
 
 /// The calls a hot key's event setters make on an event.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,23 +19,23 @@ pub enum EventCall {
 
 /// One of a hot key's four event members and the calls on its events.
 pub trait EventSlotHost {
-    fn get(&self) -> Event;
-    fn set(&mut self, e: Event);
-    fn call(&mut self, e: Event, c: EventCall);
+    /// What names an event.
+    type Event: Copy;
+    fn get(&self) -> Option<Self::Event>;
+    fn set(&mut self, e: Option<Self::Event>);
+    fn call(&mut self, e: Self::Event, c: EventCall);
 }
 
 /// `SetDoublePressedEvent` .. `SetPressedEvent`: the old event (when set) uninitialised and released, the new one
-/// (when not NULL) stored, referenced and initialised. Setting the event a slot already holds releases it first
+/// (when there is one) stored, referenced and initialised. Setting the event a slot already holds releases it first
 /// (an event held only there is deleted before it is referenced again, as in the C++).
-pub fn set_event(h: &mut impl EventSlotHost, event: Event) {
-    let old = h.get();
-    if old != 0 {
+pub fn set_event<H: EventSlotHost>(h: &mut H, event: Option<H::Event>) {
+    if let Some(old) = h.get() {
         h.call(old, EventCall::Uninitialize);
         h.call(old, EventCall::Dereference);
     }
     h.set(event);
-    let new = h.get();
-    if new != 0 {
+    if let Some(new) = h.get() {
         h.call(new, EventCall::Reference);
         h.call(new, EventCall::Initialize);
     }
@@ -69,21 +66,23 @@ pub const KEY_SLOT: usize = 3;
 
 /// A hot key's keys (`SetModifier`, `CreateHotKeys`).
 pub trait KeysHost {
+    /// What names a hot key.
+    type Key: Copy;
     /// `gISKeyboard->GetEntity(code, member)`, `member` a modifier slot or [`KEY_SLOT`]; its result.
-    fn get_entity(&mut self, key: HotKey, code: ScanCode, member: usize) -> i32;
+    fn get_entity(&mut self, key: Self::Key, code: ScanCode, member: usize) -> i32;
     /// `ISKeyboard::ComputeModifierState(code)`.
     fn modifier_state(&mut self, code: ScanCode) -> u32;
     /// `mModifierState`.
-    fn state(&self, key: HotKey) -> u32;
-    fn set_state(&mut self, key: HotKey, state: u32);
+    fn state(&self, key: Self::Key) -> u32;
+    fn set_state(&mut self, key: Self::Key, state: u32);
     /// `mModifiers[slot] = NULL`.
-    fn clear_modifier(&mut self, key: HotKey, slot: usize);
+    fn clear_modifier(&mut self, key: Self::Key, slot: usize);
     /// `CalculateKeyCount`.
-    fn count_keys(&mut self, key: HotKey);
+    fn count_keys(&mut self, key: Self::Key);
 }
 
 /// `SetModifier(code, slot)`: the code's modifier state added, the slot's entity set, the keys counted again.
-pub fn set_modifier(h: &mut impl KeysHost, key: HotKey, code: ScanCode, slot: usize) {
+pub fn set_modifier<H: KeysHost>(h: &mut H, key: H::Key, code: ScanCode, slot: usize) {
     let s = h.state(key) | h.modifier_state(code);
     h.set_state(key, s);
     h.get_entity(key, code, slot);
@@ -96,14 +95,14 @@ pub trait CreateHost: KeysHost {
     fn read_count(&mut self, count: &mut u32) -> i32;
     fn read_record(&mut self, record: &mut HotKeyRecord) -> i32;
     /// `new UIHotKey`.
-    fn create(&mut self) -> HotKey;
-    /// `sHotKey.push_back(key)` (NULL for an unused record).
-    fn push(&mut self, key: HotKey);
+    fn create(&mut self) -> Self::Key;
+    /// `sHotKey.push_back(key)` (none for an unused record).
+    fn push(&mut self, key: Option<Self::Key>);
     fn close(&mut self);
 }
 
 /// `CreateHotKeys`: every record of the file into the shared table, a hot key for each record with an id (its
-/// modifiers' entities and states, then its key's), NULL for the others. A record whose read fails keeps the
+/// modifiers' entities and states, then its key's), none for the others. A record whose read fails keeps the
 /// previous record's bytes (zeros before the first). The result is the count's read when it fails, else the last
 /// record's read or key lookup, as the C++ left it.
 pub fn create(h: &mut impl CreateHost) -> i32 {
@@ -130,9 +129,9 @@ pub fn create(h: &mut impl CreateHost) -> i32 {
                 }
                 result = h.get_entity(k, ScanCode(record.key), KEY_SLOT);
                 h.count_keys(k);
-                k
+                Some(k)
             } else {
-                HotKey::default()
+                None
             };
             h.push(key);
             i += 1;

@@ -30,6 +30,11 @@ pub enum KeyKind {
     Map,
     Tile,
     UnitClass,
+    UiEvent,
+    HotKey,
+    UiManager,
+    Archive,
+    Campaign,
 }
 
 /// A key type whose values come from a [`KeyIssuer`].

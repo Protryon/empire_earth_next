@@ -4,13 +4,14 @@
 // (the casts of `long`s are no-ops on Windows and conversions on LP64)
 #![allow(clippy::unnecessary_cast)]
 
+use crate::input::hotkeyobj::HotKey;
 use crate::ui_host::scratch::geometry;
 use crate::ui_runtime::ui_objects::UiSignal;
 use ee_base::fs::cppobj::archive_find_file;
 use ee_base::fs::spec::TempSpec;
 use ee_base::fs::{FileHandle, FsFile, FsWrite};
 use ee_base::input::bindings::CachedBinding;
-use ee_base::input::hotkey::{HotKey, HotKeyEvent, ScanCode};
+use ee_base::input::hotkey::{HotKeyEvent, ScanCode};
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
 use ee_base::ustring::until_nul;
 use ee_net::net::ffi_protocol::{pr_get, pr_send_single};
@@ -77,13 +78,15 @@ pub(crate) fn hk_tile_at(x: EeScreensShimLongOut, y: EeScreensShimLongOut, sim_w
 /// `CEC.Load(EEShimText(file), kScratchCampaignEditorKept, true)`.
 pub(crate) fn cem_load(file: EeScreensShimText, sim_world: &mut ee_sim::World) -> u32 {
     let err = str_direct::scratch(S::kScratchCampaignEditorKept);
-    crate::campaign::campaign_load(editor_campaign(), file.bytes(), err as usize, true, sim_world) as u32
+    crate::campaign::with_error(err, |error| {
+        crate::campaign::campaign_load(editor_campaign(), file.bytes(), error, true, sim_world)
+    }) as u32
 }
 
 /// `CEC.Save(kScratchCampaignEditorKept)`.
 pub(crate) fn cem_save(sim_world: &mut ee_sim::World) -> u32 {
     let err = str_direct::scratch(S::kScratchCampaignEditorKept);
-    crate::campaign::campaign_save(editor_campaign(), err as usize, sim_world) as u32
+    crate::campaign::with_error(err, |error| crate::campaign::campaign_save(editor_campaign(), error, sim_world)) as u32
 }
 
 /// `EEScratch<FSPath*[2]>(kScratchCampaignEditorPaths)[0]->FindFile(CEC.GetCampaignName() + gCampaignExtension, kScratchCampaignEditorSpec)`.
@@ -102,7 +105,10 @@ pub(crate) fn cem_find_campaign() -> i64 {
 }
 
 /// `archive->FindFile("Scenarios\\" + gU52A280 + EEShimText(text) + gScenarioExtension, kScratchCampaignEditorFile)`.
-pub(crate) fn cem_archive_find(archive: usize, text: EeScreensShimText) -> ee_base::fs::Result<()> {
+pub(crate) fn cem_archive_find(
+    archive: crate::menu::file_archive::ArchiveKey,
+    text: EeScreensShimText,
+) -> ee_base::fs::Result<()> {
     let mut joined = Vec::from(&b"Scenarios\\"[..]);
     joined.extend_from_slice(gobj::gU52A280);
     joined.extend_from_slice(until_nul(text.bytes()));
@@ -121,18 +127,20 @@ pub(crate) fn cem_file_delete() {
 
 // ---- sounds (EEScreens.cpp)
 
+use ee_sim::world::unit_class_fields::SoundObjectHandle;
+
 /// `EESoundObject::Get(id)`.
-pub(crate) fn sound_object(id: u32) -> usize {
+pub(crate) fn sound_object(id: u32) -> SoundObjectHandle {
     preload_media::sound_get(id)
 }
 
 /// `sound->LoadMedia()`.
-pub(crate) fn sound_load_media(sound: usize) {
+pub(crate) fn sound_load_media(sound: SoundObjectHandle) {
     let _ = preload_media::sound_load_media(sound);
 }
 
 /// `gSoundManager->Play(sound->GetSampleID(), 1.0f, 0.0f, 1.0f, false, NULL)`.
-pub(crate) fn sound_play(sound: usize) {
+pub(crate) fn sound_play(sound: SoundObjectHandle) {
     let sm = ee_audio::sound::managerobj::current();
     let sample = preload_media::sound_sample_id(sound);
     if let Some(sm) = sm {
@@ -141,7 +149,7 @@ pub(crate) fn sound_play(sound: usize) {
 }
 
 /// `EESoundObject::Get(kSoundHotKeyAlarm)`.
-pub(crate) fn sound_hot_key_alarm() -> usize {
+pub(crate) fn sound_hot_key_alarm() -> SoundObjectHandle {
     sound_object(ee_sim::game_ids::EESoundID::kSoundHotKeyAlarm as u32)
 }
 
@@ -196,7 +204,7 @@ pub(crate) fn load_sound(file: EeScreensShimText, sample: EeScreensShimULongOut,
 
 /// `EEDeleteCommunications(gCommunications)`.
 pub(crate) fn delete_communications() {
-    crate::gamecpp::h(crate::gamecpp::O::CommDelete, 0, &[]);
+    crate::gamecpp::comm_delete(false);
 }
 
 /// `static_cast<EEServer*>(gCommunications)->ResetXfer()`.
@@ -368,7 +376,9 @@ pub(crate) fn rc_si_post_load() {
 pub(crate) fn campaign_load(file: EeScreensShimText, sim_world: &mut ee_sim::World) -> bool {
     let file = file.bytes().split(|&b| b == 0).next().unwrap_or_default();
     let err = str_direct::scratch(S::kScratchCampaignError);
-    crate::campaign::campaign_load(es_direct::active_campaign(), file, err as usize, false, sim_world)
+    crate::campaign::with_error(err, |error| {
+        crate::campaign::campaign_load(es_direct::active_campaign(), file, error, false, sim_world)
+    })
 }
 
 /// `gCommunications->ProcessLocalUserInput(EENewNEMRecord(kNetMessageClientConnectionRequest, {false, gBinaryChecksum}, {gGameVersion, EEShimText(name)}), kSlotNone)`.
@@ -594,7 +604,9 @@ pub(crate) fn sc_dsu_volume(volume: f32) {
 pub(crate) fn tp_pgs_campaign_load(sim_world: &mut ee_sim::World) -> u32 {
     let name = str_direct::campaign_name();
     let err = str_direct::scratch(S::kScratchPgsError);
-    crate::campaign::campaign_load(es_direct::active_campaign(), &name, err as usize, false, sim_world) as u32
+    crate::campaign::with_error(err, |error| {
+        crate::campaign::campaign_load(es_direct::active_campaign(), &name, error, false, sim_world)
+    }) as u32
 }
 
 pub(crate) fn tt_cs_progress_load(sim_world: &mut ee_sim::World) -> i64 {
@@ -1457,9 +1469,9 @@ pub(crate) fn mg_research_queued(complex: usize, node: usize, sim_world: &ee_sim
     )
 }
 
-pub(crate) fn mg_add_hot_key(group: usize, key: usize) {
+pub(crate) fn mg_add_hot_key(group: usize, key: HotKey) {
     if let Some(owner) = with_group(group, |g| g.owner) {
-        crate::input::hud_shortcuts::live::Shortcuts::for_owner(owner).copy_command(HotKey(key));
+        crate::input::hud_shortcuts::live::Shortcuts::for_owner(owner).copy_command(key);
     }
 }
 
@@ -1667,8 +1679,8 @@ pub(crate) fn sbt_text_upgrade_name(call: &mut FormCallHead, class: i64, sim_wor
 // ================================================================================================
 
 /// `reinterpret_cast<UIHotKey*>(hk)->GetHotKeyName(reinterpret_cast<EEUIFMGFormCall*>(rec)->mText)`.
-pub(crate) fn sbt_hot_key_name(rec: &mut FormCallHead, hk: usize) {
-    let name = crate::input::hotkeyobj::display_name(HotKey(hk));
+pub(crate) fn sbt_hot_key_name(rec: &mut FormCallHead, hk: HotKey) {
+    let name = crate::input::hotkeyobj::display_name(hk);
     rec.text.assign_bytes(&name);
 }
 
@@ -1679,7 +1691,7 @@ pub(crate) fn um_music() {
 }
 
 /// Install the gameplay form before loading the hotkeys it receives.
-pub(crate) fn um_load_database(manager: usize, sim_world: &mut ee_sim::World) {
+pub(crate) fn um_load_database(manager: crate::ui_runtime::ui_objects::ManagerKey, sim_world: &mut ee_sim::World) {
     use crate::gamecpp::db_text;
     use crate::ui_runtime::ui_manager_calls::{database, EE_SCREENS_UMC_FORM_MAIN_GAME};
     database::load(
@@ -1900,9 +1912,9 @@ pub(crate) fn uh_intro_media_copy(sim_world: &ee_sim::World) {
 }
 
 /// `new UIHotKey(group->mOwner, *key)` (Rust-allocated `UIHotKey`).
-pub(crate) fn mg_hot_key_copy(group: usize, key: usize) -> usize {
+pub(crate) fn mg_hot_key_copy(group: usize, key: HotKey) -> HotKey {
     let owner = with_group(group, |g| g.owner).unwrap_or_default();
-    crate::ui_runtime::game_event::shortcuts::copy(owner, HotKey(key)).0
+    crate::ui_runtime::game_event::shortcuts::copy(owner, Some(key))
 }
 
 // ---- UI round 20: shims moved out of EEGraphics.cpp --------------------------------------------------------
@@ -1946,8 +1958,9 @@ pub(crate) fn cem_list(sim_world: &mut ee_sim::World) -> u32 {
     let err = str_direct::scratch(S::kScratchCampaignEditorKept);
     // ListScenarioFiles appends, deduplicating against previous entries even if a later file fails.
     let mut lines = std::mem::take(&mut *EDITOR_LINES.lock().unwrap());
-    let result =
-        crate::campaign::list_scenario_files(editor_campaign(), &mut lines, err as usize, false, false, sim_world);
+    let result = crate::campaign::with_error(err, |error| {
+        crate::campaign::list_scenario_files(editor_campaign(), &mut lines, error, false, false, sim_world)
+    });
     *EDITOR_LINES.lock().unwrap() = lines;
     result as u32
 }

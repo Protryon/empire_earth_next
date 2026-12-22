@@ -160,8 +160,7 @@ pub(crate) fn managers_set_path() {
 }
 
 /// An `EESoundObject`'s `GetSampleID()`.
-pub(crate) fn sound_sample(sound: P) -> i64 {
-    // SAFETY: a live sound object's member at the world layout's offset
+pub(crate) fn sound_sample(sound: ee_sim::world::unit_class_fields::SoundObjectHandle) -> i64 {
     crate::preload_media::sound_sample_id(sound) as i64
 }
 

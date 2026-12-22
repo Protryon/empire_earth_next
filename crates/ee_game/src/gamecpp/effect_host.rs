@@ -770,8 +770,8 @@ pub(super) fn sound_release(node: u64) {
 
 pub(super) fn sound_media(id: u32, load: bool) {
     let sound = crate::preload_media::sound_get(id);
-    if sound != 0 {
-        super::media_load(sound, load);
+    if !sound.is_null() {
+        crate::preload_media::sound_use(sound, load);
     }
 }
 

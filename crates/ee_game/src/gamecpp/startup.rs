@@ -1,7 +1,7 @@
 //! The game's start-up and shutdown wiring (was Empire Earth.cpp): the engine's initialisations in order (the display,
 //! the graphics and their fonts, the sound, the network and its checksum, the database tables, the game objects, the
 //! threads), the screen changes (the video mode, the menus' screen, a new screen size), the game's end and the
-//! shutdown routines. Each C++ call or member is a case of Empire Earth.cpp's `EEStartupOp` ([`super::EeGameCpp`]);
+//! shutdown routines. Each C++ call or member is a case of Empire Earth.cpp's `EEStartupOp`;
 //! the C++ functions forward here.
 //!
 //! Only the game's start (the tour, gates.sh) runs most of this; EE-SIM runs the same start-up without a window.
@@ -1373,8 +1373,8 @@ fn load_database(
     super::ambient_io::game_load(file);
     super::file_spec_delete(file);
     let alarm = crate::gamecpp::gameops_direct::sound_object_get(SOUND_HOT_KEY_ALARM as u32);
-    if alarm != 0 {
-        super::media_load(crate::gamecpp::gameops_direct::sound_object_get(SOUND_HOT_KEY_ALARM as u32), true);
+    if !alarm.is_null() {
+        crate::preload_media::sound_use(alarm, true);
     }
     sort_effect_media(shared, ee_data::db_tables::media().snapshot());
     // (EEFn0FCA98, which returns 0, is checked here: 0x4c1)
@@ -1454,8 +1454,8 @@ fn delete_database(
     crate::rts::tile::release_unit_list_pool();
     ee_sim::units::uc_rest::game::release_unit_database(sim_world);
     let alarm = crate::gamecpp::gameops_direct::sound_object_get(962);
-    if alarm != 0 {
-        super::media_load(crate::gamecpp::gameops_direct::sound_object_get(962), false);
+    if !alarm.is_null() {
+        crate::preload_media::sound_use(alarm, false);
     }
     super::db_media::animal_unload();
     super::ambient_io::game_clear_sounds();

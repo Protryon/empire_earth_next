@@ -516,10 +516,10 @@ pub(crate) fn mg_button_object(index: u32) -> usize {
     button_at(index as u32)
 }
 pub(crate) fn mg_object_has_hot_key(index: u32) -> bool {
-    mg_object_hot_key(index) != 0
+    mg_object_hot_key(index).is_some()
 }
-pub(crate) fn mg_object_hot_key(index: u32) -> usize {
-    button_fields(button_at(index)).map_or(0, |button| crate::input::hotkeyobj::database_key(button.mHotKeyIndex).0)
+pub(crate) fn mg_object_hot_key(index: u32) -> Option<crate::input::hotkeyobj::HotKey> {
+    button_fields(button_at(index)).and_then(|button| crate::input::hotkeyobj::database_key(button.mHotKeyIndex))
 }
 pub(crate) fn command_icon(target: crate::hud::status_button::CommandTarget, sim_world: &ee_sim::World) -> Option<i32> {
     use crate::hud::status_button::CommandTarget;
@@ -535,7 +535,7 @@ pub(crate) fn command_icon(target: crate::hud::status_button::CommandTarget, sim
 
 // ---- the events, the players, the mini map's flare, the texts
 
-pub(crate) fn end_cinematic_event_new() -> usize {
+pub(crate) fn end_cinematic_event_new() -> Option<crate::ui_runtime::game_event::EventKey> {
     crate::ui_host::cpp_direct::screen_event_new(crate::ui_runtime::cpp_events::EE_SCREENS_EV_END_CINEMATIC)
 }
 /// Register the player’s herds or towns with the continent manager.
@@ -681,17 +681,17 @@ pub(crate) fn pl_gate_unhighlight(
     )
 }
 
-// ---- the UI object's members (`EEUserInterface`'s: each a Rust export; the `ui` argument is `gUserInterface`)
+// ---- the UI object's members (`EEUserInterface`'s: each a Rust export)
 
 use crate::ui_host::ui_calls_ffi as uic;
 
-pub(crate) fn uim_pause(_ui: usize) {
+pub(crate) fn uim_pause() {
     uic::ee_screens_ui_pause_graphics()
 }
-pub(crate) fn uim_resume(_ui: usize) {
+pub(crate) fn uim_resume() {
     crate::ui_runtime::ui_objects_ffi::ee_screens_ui_resume_graphics()
 }
-pub(crate) fn ui_resume_graphics(_ui: usize) {
+pub(crate) fn ui_resume_graphics() {
     crate::ui_runtime::ui_objects_ffi::ee_screens_ui_resume_graphics()
 }
 /// `gUserInterface->OpenForm(form)`.
@@ -708,17 +708,17 @@ fn resize_game(a: bool, b: bool, sim_world: &mut ee_sim::World) {
     let s = r::settings_snapshot();
     uic::ee_screens_ui_resize_game_screen(s.mGameWindowWidth as u32, s.mGameWindowHeight as u32, a, b, sim_world)
 }
-pub(crate) fn uim_resize_game(_ui: usize, sim_world: &mut ee_sim::World) {
+pub(crate) fn uim_resize_game(sim_world: &mut ee_sim::World) {
     resize_game(true, true, sim_world)
 }
-pub(crate) fn ug_resize_game(_ui: usize, a: bool, b: bool, sim_world: &mut ee_sim::World) {
+pub(crate) fn ug_resize_game(a: bool, b: bool, sim_world: &mut ee_sim::World) {
     resize_game(a, b, sim_world)
 }
-pub(crate) fn uim_resize_menu(_ui: usize, sim_world: &mut ee_sim::World) {
+pub(crate) fn uim_resize_menu(sim_world: &mut ee_sim::World) {
     es_direct::rc_resize_menu(sim_world)
 }
 /// `ResizeGameScreen(ee_gamecpp_menu_width(gGameWindowWidth, gGameWindowHeight), EEMenuHeight(), a, b)`.
-pub(crate) fn ug_resize_menu(_ui: usize, a: bool, b: bool, sim_world: &mut ee_sim::World) {
+pub(crate) fn ug_resize_menu(a: bool, b: bool, sim_world: &mut ee_sim::World) {
     let s = r::settings_snapshot();
     let width = crate::gamecpp::posix_main::ee_gamecpp_menu_width(s.mGameWindowWidth, s.mGameWindowHeight);
     uic::ee_screens_ui_resize_game_screen(width as u32, menu_height(), a, b, sim_world)
@@ -995,7 +995,7 @@ pub(crate) fn mf_old_media_unload(rec: &FormCallHead) {
         crate::preload_media::media_load(media, false);
     }
 }
-pub(crate) fn sound_unload_media(sound: usize) {
+pub(crate) fn sound_unload_media(sound: ee_sim::world::unit_class_fields::SoundObjectHandle) {
     crate::preload_media::sound_unload_media(sound);
 }
 

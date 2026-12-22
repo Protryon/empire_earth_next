@@ -13,6 +13,7 @@ use crate::editor::editor_world::current_manager;
 use crate::rts::render_objects;
 use crate::sim_world::WorldCell;
 use crate::ui_host::game_cpp::{Cpp as _, Ffi};
+use crate::ui_runtime::game_event::EventKey;
 use crate::ui_runtime::{ui_objects, world_form};
 use ee_base::fs::spec::TempSpec;
 use ee_base::fs::{FileHandle, ResultCode as _};
@@ -56,7 +57,9 @@ impl TabHost for Host {
 
 impl EditorFormHost for Host {
     fn release_event(&mut self, event: usize) {
-        Ffi.event_dereference(event);
+        if let Some(event) = EventKey::from_raw(event) {
+            Ffi.event_dereference(event);
+        }
     }
     fn release_action(&mut self, action: usize, sim_world: &mut ee_sim::World) {
         Ffi.action_dereference(action, sim_world);
@@ -100,7 +103,9 @@ impl EditorFormHost for Host {
             LoadPost::TestFromEditor => LoadJob::TestFromEditor,
             LoadPost::TestFromGame => LoadJob::TestFromGame,
             LoadPost::Event(event) => {
-                crate::ui_runtime::game_event::retain(event);
+                if let Some(event) = EventKey::from_raw(event) {
+                    crate::ui_runtime::game_event::retain(event);
+                }
                 LoadJob::PostEvent(event)
             }
             LoadPost::LoadedObject(object) => {
@@ -230,8 +235,8 @@ impl EditorFormHost for Host {
                 editor_groups_ffi::create(group, shell, parts, index, sim_world)
             }
             EditorHandle::QuickAction => crate::editor::editor_more_direct::editor_quick_action(false),
-            EditorHandle::ScreenEvent(code) => Ffi.screen_event_new(code),
-            EditorHandle::SaveTriggers => EditorEvent::SaveTriggers.into_handle(),
+            EditorHandle::ScreenEvent(code) => Ffi.screen_event_new(code).map_or(0, EventKey::raw),
+            EditorHandle::SaveTriggers => EditorEvent::SaveTriggers.into_handle().raw(),
             EditorHandle::Unit(id) => {
                 editor_owner(0).map_or(0, |_| ee_sim::units::ffi::UnitLookup::Live.resolve_in(sim_world, id))
             }
@@ -267,7 +272,7 @@ impl EditorFormHost for Host {
             group,
             key_code(key),
             [first, second, ee_base::input::hotkey::KEY_NONE],
-            [events[0], events[1], events[2], 0],
+            [events[0], events[1], events[2], 0].map(EventKey::from_raw),
             false,
         );
     }

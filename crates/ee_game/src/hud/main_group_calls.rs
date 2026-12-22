@@ -11,6 +11,7 @@ use crate::hud::command_panel::*;
 use crate::hud::main_group::*;
 use crate::hud::status_button::{CommandTarget, Research};
 use crate::iced_ui::hud_model::bind_command;
+use crate::input::hotkeyobj::HotKey;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimText, EeScreensShimULongOut};
 use crate::ui_runtime::ui_ids::EEMainGameControl;
 
@@ -74,9 +75,9 @@ pub(crate) fn call(
         EE_SCREENS_MGR_OP_VERIFY => c.mg_verify(a),
         EE_SCREENS_MGR_OP_HAS_HOT_KEY => return c.mg_object_has_hot_key(a as u32) as i64,
         EE_SCREENS_MGR_OP_HOT_KEY => {
-            let key = c.mg_object_hot_key(a as u32);
-            let button = cc as usize;
-            hot_key(c, group, key, button, b);
+            if let Some(key) = c.mg_object_hot_key(a as u32) {
+                hot_key(c, group, key, cc as usize, b);
+            }
         }
         EE_SCREENS_MGR_OP_TIME_LEFT => return c.mg_time_left(a as usize, b, sim_world),
         EE_SCREENS_MGR_OP_TIMER_TEXT => {
@@ -100,7 +101,7 @@ pub(crate) fn call(
 
 /// `EEMainGroupHotKey`: the hot key `key` pressing the status button `button` (`how` 0: always firing, its
 /// events), added to the form's group 2 (1), or its copy with Shift held, pressing the button, added (2).
-pub(crate) fn hot_key(c: &mut impl Cpp, group: usize, key: usize, button: usize, how: i64) {
+pub(crate) fn hot_key(c: &mut impl Cpp, group: usize, key: HotKey, button: usize, how: i64) {
     match how {
         0 => {
             c.mg_hot_key_always_fire(key);
@@ -118,13 +119,17 @@ pub(crate) fn hot_key(c: &mut impl Cpp, group: usize, key: usize, button: usize,
 }
 
 /// A hot key's pressed and released events (`EEUIEMGHotKeyStatusButton`) on the button.
-fn hot_key_events(c: &mut impl Cpp, key: usize, button: usize) {
+fn hot_key_events(c: &mut impl Cpp, key: HotKey, button: usize) {
     let event = c.mg_hot_key_event_new(button, true);
     c.mg_hot_key_pressed_event(key, event);
-    c.event_dereference(event);
+    if let Some(event) = event {
+        c.event_dereference(event);
+    }
     let event = c.mg_hot_key_event_new(button, false);
     c.mg_hot_key_unpressed_event(key, event);
-    c.event_dereference(event);
+    if let Some(event) = event {
+        c.event_dereference(event);
+    }
 }
 
 /// `EEUIEMGHotKeyStatusButton::ProcessEvent` (now the screen event `EE_SCREENS_EV_HOT_KEY`, cpp_events.rs): the
@@ -245,9 +250,8 @@ pub(crate) fn show_commands(
                 CommandTarget::Research(Research { technology: technology as i32, unit_id: id, unit_type: kind }),
             );
             c.mg_show(group, control);
-            if c.sbt_node_hot_key(node, sim_world) != 0 {
+            if let Some(key) = c.sbt_node_hot_key(node, sim_world) {
                 for how in [0, 2, 1] {
-                    let key = c.sbt_node_hot_key(node, sim_world);
                     hot_key(c, group, key, button, how);
                 }
             }
