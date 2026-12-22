@@ -58,6 +58,25 @@ fn saved_game_seeds_are_whole() {
             let read = |k| GraphStorage::from_bytes(k, s, &mut |index| index as u32 as _).is_some();
             kinds.into_iter().any(read).then_some(()).ok_or("no kind reads it".into())
         }),
+        data("save_effects", seeds::save_effects(), |s| {
+            ee_sim::World::new().restore_native_effects(s, (0, 293)).map(drop).map_err(Into::into)
+        }),
+        data("ai_blocks", seeds::ai_blocks(), |s| {
+            use ee_sim::ai::{lua_value, next_save, next_value, units_save};
+            let read = match s[0] {
+                0 => lua_value::decode(&s[1..], &mut 0).is_ok(),
+                1 => next_save::decode(&s[1..], next_value::MAX_ORDERS).is_some(),
+                _ => units_save::decode(&s[1..], &ee_fuzz::targets::saves::UNITS_LIMITS).is_some(),
+            };
+            read.then_some(()).ok_or("not read".into())
+        }),
+        data("input_batches", seeds::input_batches(), |s| {
+            use ee_sim::units::tick_driver::offline::{InputTape, RestoredBatch};
+            RestoredBatch::restore(s).map(drop).or_else(|_| InputTape::at_save(s, 0).map(drop)).map_err(Into::into)
+        }),
+        data("match_archive", seeds::match_archive(), |s| {
+            ee_fuzz::targets::saves::install_match(s).map_err(Into::into)
+        }),
         data("save_file", seeds::save_file(), |s| NativeChunks::read(s).map(drop).map_err(Into::into)),
     ]
     .into_iter()
@@ -82,6 +101,11 @@ fn picture_seeds_are_whole() {
     let refused = data("png", seeds::png(), |s| {
         let texture = ee_base::png::png_to_texture(&[s]);
         texture.map(drop).map_err(|e| format!("{e:?}"))
+    });
+    assert_eq!(refused, None);
+    let refused = data("jpeg", seeds::jpeg(), |s| {
+        let pixels = ee_base::jpeg::decode_argb(&mut ee_base::jpeg::SliceInput { data: s, pos: 0 });
+        pixels.map(drop).map_err(|e| format!("{e:?}"))
     });
     assert_eq!(refused, None);
 }
