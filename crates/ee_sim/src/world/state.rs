@@ -21,6 +21,7 @@ use crate::scenario::store::ScenarioStore;
 use crate::units::atc::EeUnitsAtc;
 use crate::units::obj_fields::{DoppelgangerObj, GhostObj};
 use crate::units::patrol_group::PatrolGroups;
+use crate::world::addr_map::AddrMap;
 use crate::world::goal::Goals;
 use crate::world::group::Groups;
 use crate::world::map::Map;
@@ -28,7 +29,6 @@ use crate::world::player::{ComputerPlayer, Player};
 use crate::world::unit::{UnitLife, Units};
 use crate::world::unit_class::{UnitClass, UnitClassTable};
 use crate::world::unit_class_upgrade::UnitClassUpgrade;
-use std::collections::HashMap;
 /// The simulation world owned by `ee_game` and passed `&mut World` into simulation entry points.
 #[derive(Debug)]
 pub struct World {
@@ -43,7 +43,7 @@ pub struct World {
     pub(crate) sound_turns: crate::units::upgrade_media::SoundTurns,
     /// Owned per-player unit-class upgrades (`mStats`), keyed by their stable `Box` address.
     /// Freed individually via [`World::remove_upgrade`] when their owning player/class tears down.
-    upgrades: HashMap<u64, Box<UnitClassUpgrade>>,
+    upgrades: AddrMap<Box<UnitClassUpgrade>>,
 
     // ---- WP-B: Players and computer players (PlayerId -> Option<Player>) ----
     players: [Option<Box<Player>>; PlayerId::MAX_SLOTS],
@@ -188,7 +188,7 @@ impl Default for World {
             upgrade_locks: Default::default(),
             executing_local_selection: false,
             sound_turns: Default::default(),
-            upgrades: HashMap::new(),
+            upgrades: AddrMap::default(),
             players: std::array::from_fn(|_| None),
             unplaced_players: Vec::new(),
             staging_players: [0; PlayerId::MAX_SLOTS],
@@ -315,7 +315,7 @@ impl World {
 
     /// Returns `true` if `handle` names a live [`UnitClassUpgrade`] owned by this world.
     pub fn is_live_upgrade(&self, handle: u64) -> bool {
-        handle != 0 && self.upgrades.contains_key(&handle)
+        handle != 0 && self.upgrades.contains(handle)
     }
 
     /// Shared checked access to a live [`UnitClassUpgrade`] by handle.
@@ -323,7 +323,7 @@ impl World {
         if handle == 0 {
             return None;
         }
-        self.upgrades.get(&handle).map(Box::as_ref)
+        self.upgrades.get(handle).map(Box::as_ref)
     }
 
     /// Mutable checked access to a live [`UnitClassUpgrade`] by handle.
@@ -331,12 +331,12 @@ impl World {
         if handle == 0 {
             return None;
         }
-        self.upgrades.get_mut(&handle).map(Box::as_mut)
+        self.upgrades.get_mut(handle).map(Box::as_mut)
     }
 
     /// Borrow the disjoint parts used during an upgrade without resolving class pointers.
     pub fn upgrade_and_class_table_mut(&mut self, handle: u64) -> Option<(&mut UnitClassUpgrade, &UnitClassTable)> {
-        self.upgrades.get_mut(&handle).map(|u| (u.as_mut(), &self.unit_classes))
+        self.upgrades.get_mut(handle).map(|u| (u.as_mut(), &self.unit_classes))
     }
 
     /// Removes a live [`UnitClassUpgrade`] from this world and returns ownership to the caller.
@@ -344,7 +344,7 @@ impl World {
         if handle == 0 {
             return None;
         }
-        self.upgrades.remove(&handle)
+        self.upgrades.remove(handle)
     }
 
     // ---- WP-B: Players and computer players ----

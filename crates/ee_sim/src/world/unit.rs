@@ -19,6 +19,7 @@ use crate::arena::Arena;
 use crate::geom::collision::CollisionModelId;
 use crate::ids::{SavedUnitId, UnitId};
 use crate::records::EeAreaEffectList;
+use crate::world::addr_map::AddrMap;
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
 /// Select one record from a single arena. Only the legacy saved-ID lookup
@@ -543,7 +544,7 @@ pub struct Units {
     resource_users: BTreeMap<u32, u32>,
     arena: Arena<UnitId, UnitEntry>,
     by_saved_id: BTreeMap<SavedUnitId, UnitId>,
-    by_addr: BTreeMap<u64, UnitId>,
+    by_addr: AddrMap<UnitId>,
     /// Multi-chunk `mInitialContactLocation` slot pool mirroring `UMemoryPool<EEComplexUnit>`
     /// for fields `EEComplexUnit::Reset` leaves untouched (verified by `PMST` capture).
     contact_loc_pool: ContactLocPool,
@@ -726,8 +727,8 @@ impl Units {
             self.contact_loc_pool.free(slot, entry.unit.complex.mInitialContactLocation);
         }
         let handle = entry.handle();
-        if self.by_addr.get(&handle) == Some(&id) {
-            self.by_addr.remove(&handle);
+        if self.by_addr.get(handle) == Some(&id) {
+            self.by_addr.remove(handle);
         }
         if let Some(saved) = entry.saved_id {
             if self.by_saved_id.get(&saved) == Some(&id) {
@@ -740,7 +741,7 @@ impl Units {
     /// Looks up the [`UnitId`] for a transitional `u64` unit handle.
     #[inline]
     pub fn id_of_handle(&self, handle: u64) -> Option<UnitId> {
-        self.by_addr.get(&handle).copied()
+        self.by_addr.get(handle).copied()
     }
 
     /// Returns the transitional `u64` unit handle for `id`, if present.
