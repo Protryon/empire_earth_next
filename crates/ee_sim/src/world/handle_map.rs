@@ -7,9 +7,9 @@
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 
-/// Hashes one `u64` handle.
+/// Hashes one `u64` handle, or one `u32` unit id: also the program's own.
 #[derive(Default)]
-struct HandleHasher(u64);
+pub(crate) struct HandleHasher(u64);
 
 impl Hasher for HandleHasher {
     fn finish(&self) -> u64 {
@@ -17,7 +17,11 @@ impl Hasher for HandleHasher {
     }
 
     fn write(&mut self, _: &[u8]) {
-        unreachable!("only u64 keys")
+        unreachable!("only u64 and u32 keys")
+    }
+
+    fn write_u32(&mut self, id: u32) {
+        self.write_u64(id.into());
     }
 
     fn write_u64(&mut self, handle: u64) {
