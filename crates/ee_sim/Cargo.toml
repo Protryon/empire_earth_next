@@ -19,7 +19,7 @@ ee_models = { path = "../ee_models" }
 ee_base = { path = "../ee_base" }
 ee_data = { path = "../ee_data" }
 libc = "0.2"
-parking_lot = { version = "0.12", features = ["arc_lock"] }
+parking_lot = "0.12"
 # The AI manifest reader is provided by callers. Keep serde_json out of the production library.
 serde = "1.0.229"
 ee_lua = { path = "../ee_lua" }
