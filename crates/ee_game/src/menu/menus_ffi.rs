@@ -57,8 +57,6 @@ pub(crate) enum ControlCall<'a> {
     /// a radio button's `Check` (the event hung on its check fires when it was not checked) and `GetIsChecked`
     CheckRadio,
     RadioChecked,
-    /// an edit box's text (`GetText`)
-    EditText,
     /// the form's map backdrop's `RemoveBackground` (background -2; the control is unused)
     RemoveBackdrop,
     /// a background's `SetVisibility` (the control is the background's id)
@@ -156,7 +154,6 @@ fn apply(m: &mut crate::iced_ui::nav::Model, control: u32, call: ControlCall<'_>
         }
         ControlCall::CheckRadio => (Value(0), m.check_radio(control)),
         ControlCall::RadioChecked => (Value(m.radio_checked(control) as u32), None),
-        ControlCall::EditText => (Text(m.edit_text(control)), None),
         ControlCall::RemoveBackdrop => {
             m.remove_backdrop();
             (Value(0), None)

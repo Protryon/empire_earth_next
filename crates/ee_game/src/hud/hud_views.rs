@@ -697,9 +697,6 @@ pub(crate) fn airport_selected(player: PlayerView<'_>, sim_world: &ee_sim::World
         .is_some_and(|groups| groups.selected_units().any(|u| unit_type(&u) == TYPE_AIRPORT))
 }
 
-/// `kFormSplash` (ee/EEUIManager.h).
-const FORM_SPLASH: u32 = 23;
-
 pub(crate) fn player_count(sim_world: &ee_sim::World) -> u32 {
     ScreenWorld::new(&WorldScope::borrowed(sim_world, None)).hud().map_or(0, |w| w.num_players() as u32)
 }
