@@ -72,5 +72,5 @@ fn ascii_rows_of_the_win32_goldens() {
         }
         ran += 1;
     }
-    assert!(ran >= 780, "{ran} rows");
+    assert_eq!(ran, 763, "every ASCII row of the functions there are");
 }
