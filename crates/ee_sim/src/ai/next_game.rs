@@ -1325,26 +1325,25 @@ impl ViewInputs {
         v.wood_y = -1;
         if let (Some(_), Some(gaia)) = (town, g.player_in(world, 0)) {
             let reach = next_value::CLAIM_RANGE.max(HUNT_RANGE);
-            for a in gaia.units_in(world) {
-                if v.hunt >= HUNT_MAX {
-                    break;
-                }
-                if !a.class_in(world).is_some_and(|c| c.family() == FAMILY_ANIMAL)
-                    || a.resource_type() as i32 != RESOURCE_FOOD
-                    || a.resource_amount() <= 0
-                    || hp(&a) <= 0
-                    || attack(&a).unwrap_or(0.0) != 0.0
-                    || !a.tile_in(world).is_some_and(|t| g.visible(&t))
-                {
-                    continue;
-                }
-                let (x, y) = xy(&a);
-                if d2(x, y, town_x, town_y) <= (reach as i64) * (reach as i64)
-                    && site_blocked(world, g, s, &a).0 <= BLOCKED_UNEXPLORED
-                {
-                    v.hunt += 1;
-                }
-            }
+            // the units on the tiles around the town: an animal stands on one tile, so in one region
+            let regions = g.map_in(world).and_then(|map| map.unit_regions_ref());
+            let near = regions
+                .into_iter()
+                .flat_map(|r| r.under([town_x - reach, town_y - reach, town_x + reach, town_y + reach]));
+            let game = near.filter_map(|unit| UnitView::from_world_handle(world, unit)).filter(|a| {
+                // the unit's own fields first, then its class and tile
+                let (x, y) = xy(a);
+                a.resource_type() as i32 == RESOURCE_FOOD
+                    && a.resource_amount() > 0
+                    && hp(a) > 0
+                    && a.player_in(world).is_some_and(|p| p.handle() == gaia.handle())
+                    && d2(x, y, town_x, town_y) <= (reach as i64) * (reach as i64)
+                    && a.class_in(world).is_some_and(|c| c.family() == FAMILY_ANIMAL)
+                    && attack(a).unwrap_or(0.0) == 0.0
+                    && a.tile_in(world).is_some_and(|t| g.visible(&t))
+                    && site_blocked(world, g, s, a).0 <= BLOCKED_UNEXPLORED
+            });
+            v.hunt = game.take(HUNT_MAX as usize).count() as i32;
         }
         if let (Some(town), Some(map)) = (town, g.map_in(world)) {
             let first = forest_target(world, map, g.game_time_in(world), town, s);
