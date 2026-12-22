@@ -865,7 +865,60 @@ pub fn evaluate(goal: GoalId, unit: u64, event: i64, host: &mut dyn GatherHost, 
     evaluate_state(state(host, goal, sim_world), unit, event, host, sim_world)
 }
 
+impl Gather {
+    /// The answers that need only the goal and the fields of the units it names.
+    fn read_answer(&self, unit: u64, event: i64, mut read: impl FnMut(u64) -> GatherUnit) -> Option<bool> {
+        let (r, s) = (self.resource.object(), self.storage.object());
+        Some(match event {
+            TRIGGER_RESOURCE_CAPACITY_FILLED => {
+                let u = read(unit);
+                u.resource_amount >= u.carry_amount
+            }
+            TRIGGER_RESOURCE_CAPACITY_EMPTY => read(unit).resource_amount == 0,
+            TRIGGER_NEW_RESOURCE_FOUND => r != 0,
+            TRIGGER_RESOURCE_DEPLETED => {
+                r == 0 || {
+                    let u = read(r);
+                    !u.valid || u.resource_amount == 0
+                }
+            }
+            TRIGGER_STORAGE_FOUND => s != 0,
+            TRIGGER_STORAGE_DESTROYED => {
+                s == 0 || {
+                    let u = read(s);
+                    !u.valid || u.hit_points == 0 || u.disabled
+                }
+            }
+            TRIGGER_RESOURCE_TARGET_IS_TREE => r != 0 && read(r).resource_type == RESOURCE_WOOD,
+            TRIGGER_IM_A_FARMER => r != 0 && read(r).unit_type == UNIT_TYPE_FARM,
+            TRIGGER_FARM_NOT_FOUND => true,
+            TRIGGER_GOAL_IS_RESOURCE => self.gathering,
+            TRIGGER_GOAL_IS_STORAGE => !self.gathering && !self.waiting,
+            TRIGGER_GOAL_IS_WAITING_AREA => self.waiting,
+            TRIGGER_BLOCKED_BY_WALL
+            | TRIGGER_RESOURCE_IN_RANGE
+            | TRIGGER_STORAGE_IN_RANGE
+            | TRIGGER_RESOURCE_ACCESSIBLE
+            | TRIGGER_WAITING_AREA_IN_RANGE
+            | TRIGGER_OPEN_POSITION_AVAILABLE
+            | TRIGGER_CAN_USE_THIS_TILE_AS_WAITING_AREA
+            | TRIGGER_CANNOT_PATH_TO_TARGET => return None,
+            _ => base_condition(event),
+        })
+    }
+
+    pub(super) fn known_answer(&self, world: &crate::World, unit: &crate::world::Unit, event: i64) -> Option<bool> {
+        self.read_answer(unit.as_handle(), event, |handle| {
+            let view = crate::world::UnitView::from_world_handle(world, handle).expect("a unit handle");
+            GatherUnit::read(world, &view)
+        })
+    }
+}
+
 fn evaluate_state(g: Gather, unit: u64, event: i64, host: &mut dyn GatherHost, sim_world: &mut crate::World) -> bool {
+    if let Some(answer) = g.read_answer(unit, event, |handle| host.gather_unit(handle, sim_world)) {
+        return answer;
+    }
     let (r, s) = (g.resource.object(), g.storage.object());
     match event {
         TRIGGER_BLOCKED_BY_WALL => {
@@ -877,46 +930,19 @@ fn evaluate_state(g: Gather, unit: u64, event: i64, host: &mut dyn GatherHost, s
                 false
             }
         }
-        TRIGGER_RESOURCE_CAPACITY_FILLED => {
-            let u = host.gather_unit(unit, sim_world);
-            u.resource_amount >= u.carry_amount
-        }
-        TRIGGER_RESOURCE_CAPACITY_EMPTY => host.gather_unit(unit, sim_world).resource_amount == 0,
-        TRIGGER_NEW_RESOURCE_FOUND => r != 0,
-        TRIGGER_RESOURCE_DEPLETED => {
-            if r == 0 {
-                return true;
-            }
-            let u = host.gather_unit(r, sim_world);
-            !u.valid || u.resource_amount == 0
-        }
         TRIGGER_RESOURCE_IN_RANGE => {
             r != 0 && host.gather_unit(r, sim_world).valid && host.at_resource(unit, r, sim_world)
         }
         TRIGGER_STORAGE_IN_RANGE => {
             s != 0 && host.gather_unit(s, sim_world).valid && host.at_storage(unit, s, sim_world)
         }
-        TRIGGER_STORAGE_FOUND => s != 0,
-        TRIGGER_STORAGE_DESTROYED => {
-            if s == 0 {
-                return true;
-            }
-            let u = host.gather_unit(s, sim_world);
-            !u.valid || u.hit_points == 0 || u.disabled
-        }
         TRIGGER_RESOURCE_ACCESSIBLE => host.accessible(unit, r, sim_world),
         TRIGGER_WAITING_AREA_IN_RANGE => {
             let (x, y) = host.unit_tile(unit, sim_world);
             x == i64::from(um_floor(g.waiting_area[0])) && y == i64::from(um_floor(g.waiting_area[1]))
         }
-        TRIGGER_RESOURCE_TARGET_IS_TREE => r != 0 && host.gather_unit(r, sim_world).resource_type == RESOURCE_WOOD,
         TRIGGER_OPEN_POSITION_AVAILABLE => host.gather_room(unit, r, None, sim_world),
-        TRIGGER_IM_A_FARMER => r != 0 && host.gather_unit(r, sim_world).unit_type == UNIT_TYPE_FARM,
-        TRIGGER_FARM_NOT_FOUND => true,
         TRIGGER_CAN_USE_THIS_TILE_AS_WAITING_AREA => host.at_resource_spot(unit, r, sim_world),
-        TRIGGER_GOAL_IS_RESOURCE => g.gathering,
-        TRIGGER_GOAL_IS_STORAGE => !g.gathering && !g.waiting,
-        TRIGGER_GOAL_IS_WAITING_AREA => g.waiting,
         TRIGGER_CANNOT_PATH_TO_TARGET => {
             let tile = if g.gathering && r != 0 {
                 let u = host.gather_unit(r, sim_world);
@@ -931,7 +957,7 @@ fn evaluate_state(g: Gather, unit: u64, event: i64, host: &mut dyn GatherHost, s
             };
             host.path_length(unit, tile, sim_world) == NO_PATH_DISTANCE
         }
-        _ => base_condition(event),
+        _ => unreachable!("answered from the records"),
     }
 }
 
