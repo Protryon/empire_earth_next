@@ -323,8 +323,9 @@ mod tests {
             let mut target = FrameImage::black(n[0] as u32, n[1] as u32);
             target.bgra.fill(0x5a);
             let (width, height) = (n[2] as u32, n[3] as u32);
-            let source = (0..height).flat_map(|y| (0..width).map(move |x| (x * 37 + y * 101 + 11) as u8));
-            let source = FrameImage { width, height, bgra: source.flat_map(|byte| [byte; 4]).collect() };
+            let source =
+                (0..height).flat_map(|y| (0..width).map(move |x| (x * 37 + y * 101 + 11u32).wrapping_mul(0x0101_0101)));
+            let source = FrameImage { width, height, bgra: source.flat_map(u32::to_le_bytes).collect() };
             target.stretch_from(&source, n[8..12].try_into().unwrap(), n[4..8].try_into().unwrap());
             let expected: Vec<u8> = bytes
                 .as_bytes()

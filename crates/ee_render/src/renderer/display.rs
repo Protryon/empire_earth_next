@@ -534,7 +534,7 @@ mod tests {
         // 70 pixels: the rows are padded in the read-back's buffer
         let image = read(&gpu, &Frame::new(&gpu.device, (70, 3), 1.0, true), &mut None).expect("a read-back");
         assert_eq!((image.width, image.height, image.bgra.len()), (70, 3, 70 * 3 * 4));
-        assert!(image.bgra.chunks_exact(4).all(|p| p == [0, 0, 0, 255]));
+        assert!(image.bgra.as_chunks::<4>().0.iter().all(|p| *p == [0, 0, 0, 255]));
     }
 
     #[test]

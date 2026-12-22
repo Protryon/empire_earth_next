@@ -133,6 +133,7 @@ pub struct WindowParams {
 }
 
 /// `CreateAWindow`'s choice: `sim` the headless simulation; `style` as `GEScreen::CreateAWindow`.
+#[allow(clippy::too_many_arguments)]
 pub fn window_params(
     sim: bool,
     style: u32,
