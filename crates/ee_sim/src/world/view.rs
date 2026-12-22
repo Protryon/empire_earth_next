@@ -462,9 +462,6 @@ impl<'t, T> Record<'t, T> {
     pub(crate) fn from_ref(value: &'t T) -> Self {
         Self { value }
     }
-    pub fn ptr(&self) -> *const T {
-        std::ptr::from_ref(self.value)
-    }
     pub fn get(&self) -> &'t T {
         self.value
     }
@@ -1781,10 +1778,6 @@ impl<'t> MapView<'t> {
     /// `mU19561C`: the player count the tiles' visibility words are for
     pub fn player_count(&self) -> u64 {
         self.map.player_count()
-    }
-    /// `mUnitRegions` (the map's unit regions; null before the map has them)
-    pub fn unit_regions(&self) -> *const crate::combat::regions::EeCombatUnitRegions {
-        self.map.unit_regions_ref().map_or(std::ptr::null(), std::ptr::from_ref)
     }
     /// Safe shared reference to the map's unit regions for `'t` (`None` before the map has them).
     pub fn unit_regions_ref(&self) -> Option<&'t crate::combat::regions::EeCombatUnitRegions> {

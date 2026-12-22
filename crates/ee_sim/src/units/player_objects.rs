@@ -7,9 +7,7 @@
 
 #![allow(non_snake_case)]
 
-use crate::units::obj_fields::EeCxxPlayer;
 use crate::wide_text::WideText;
-use crate::world::unit_fields::{EeCxxComputerPlayer, EeCxxRtsUnit, EeCxxUnit, EeCxxUnitClassUpgrade, EeCxxUnitSet};
 use ee_base::math::types::GeColor;
 use ee_base::ustring::UString;
 
@@ -22,17 +20,17 @@ pub(crate) use crate::world::unit_class_fields::define_opaque_handle as define_p
 
 define_player_handle! {
     /// Opaque handle to a player's linked `EEUnit` (`mFirstUnit`, `mLastUnit`).
-    UnitPtrHandle => EeCxxUnit;
+    UnitPtrHandle;
     /// Opaque handle to a `EEComputerPlayer`.
-    ComputerPlayerHandle => EeCxxComputerPlayer;
+    ComputerPlayerHandle;
     /// Opaque handle to a human `EEPlayer`.
-    HumanPlayerHandle => EeCxxPlayer;
+    HumanPlayerHandle;
     /// A unit set's id (`app::unit_sets::set_handle`: its table index + 1; not an address).
-    UnitSetHandle => EeCxxUnitSet;
+    UnitSetHandle;
     /// Opaque handle to an `RTSUnit` (`mViewedUnit`, `mSelectedViewedUnit`).
-    RtsUnitHandle => EeCxxRtsUnit;
+    RtsUnitHandle;
     /// Opaque handle to the player's `mUnitClassUpgrades` array.
-    UnitClassUpgradesHandle => *mut EeCxxUnitClassUpgrade;
+    UnitClassUpgradesHandle;
 }
 
 /// A player's owned narrow civilization filename. A missing record in an
