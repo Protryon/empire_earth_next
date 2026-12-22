@@ -50,11 +50,13 @@ struct PwCtx<'a> {
     major: u32,
     minor: u32,
     tile_types: Option<Vec<i32>>,
+    /// A scenario file has these records too, but its players start with the rules of the civilizations chosen for them.
+    saved_game: bool,
 }
 
 impl<'a> PwCtx<'a> {
     fn new(file: FileHandle, major: u32, minor: u32, owner: &'a crate::sim_world::WorldCell) -> Self {
-        Self { file, major, minor, owner, tile_types: None }
+        Self { file, major, minor, owner, tile_types: None, saved_game: true }
     }
 }
 
@@ -135,6 +137,7 @@ pub(super) fn load(
     load_fields(&mut saved.fields, major, minor, file);
     if EESaveHasLiveState(major, minor) {
         let mut ctx = PwCtx::new(file.0, major, minor, destination.owner);
+        ctx.saved_game = matches!(destination.source, ee_sim::save_versions::LoadSource::SavedGame);
         saved.pending_replants = match read_replants(&mut ctx, (major, minor)) {
             Ok(ids) => ids,
             Err(error) => return error,
@@ -293,6 +296,7 @@ fn predicate(feature: SaveFeature) -> fn(u32, u32) -> bool {
         SaveFeature::TechAllowed => EESaveHasTechAllowed,
         SaveFeature::TileTypes => EESaveHasTileTypes,
         SaveFeature::GhostScale => EESaveHasGhostScale,
+        SaveFeature::PlayerRules => EESaveHasPlayerRules,
     }
 }
 
@@ -511,6 +515,9 @@ impl WorldHost for PwCtx<'_> {
         part(self, false, section, false, sim_world);
     }
     fn after_load(&mut self, pending: Pending, sim_world: &mut ee_sim::World) {
+        if matches!(pending, Pending::PlayerRules(_)) && !self.saved_game {
+            return;
+        }
         ({
             let world = &mut *sim_world;
             world.fixups.restore_world(pending)
@@ -897,6 +904,7 @@ mod tests {
             (TechAllowed, 282),
             (TileTypes, 283),
             (GhostScale, 285),
+            (PlayerRules, 297),
         ] {
             let mut ctx = PwCtx::new(FileHandle::NULL, 0, minor - 1, crate::sim_world::cell());
             assert!(!ctx.has(feature), "{feature:?}");

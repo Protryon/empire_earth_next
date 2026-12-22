@@ -240,6 +240,12 @@ pub fn EESaveHasUnitRoll(major: u32, minor: u32) -> bool {
     major > 0 || minor >= 297
 }
 
+/// Each player's population bonus and gatherer limit, which scenario triggers set, and its instant building cheat. A
+/// load before gave each player the values of its civilization, and no cheat.
+pub fn EESaveHasPlayerRules(major: u32, minor: u32) -> bool {
+    major > 0 || minor >= 297
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -289,6 +295,7 @@ mod tests {
         assert!(!EESaveHasInactiveGoals(0, 294) && EESaveHasInactiveGoals(0, 295) && EESaveHasInactiveGoals(1, 0));
         assert!(!EESaveHasReplacedUnits(0, 295) && EESaveHasReplacedUnits(0, 296) && EESaveHasReplacedUnits(1, 0));
         assert!(!EESaveHasUnitRoll(0, 296) && EESaveHasUnitRoll(0, 297) && EESaveHasUnitRoll(1, 0));
+        assert!(!EESaveHasPlayerRules(0, 296) && EESaveHasPlayerRules(0, 297) && EESaveHasPlayerRules(1, 0));
         assert!(!EESaveHasHealGoals(0, 296) && EESaveHasHealGoals(0, 297) && EESaveHasHealGoals(1, 0));
         assert!(!EESaveHasRows(0, 293) && EESaveHasRows(0, 294) && EESaveHasRows(1, 0));
         assert!(!EESaveHasFarmHeights(0, 292) && EESaveHasFarmHeights(0, 293) && EESaveHasFarmHeights(1, 0));

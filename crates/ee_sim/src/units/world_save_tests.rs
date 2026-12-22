@@ -789,3 +789,41 @@ fn saved_deadline_controls_standalone_regrowth_and_tile_removal() {
     assert_eq!(crate::astar::cm_host::ai_value(&world, 2, 2), 10);
     assert_eq!(world.units().holders(id), Some(1));
 }
+
+/// A scenario trigger's population bonus and gatherer limit, and the instant building cheat, went back to the
+/// civilization's values when a game was loaded.
+#[test]
+fn a_players_changed_rules_return_after_the_loads_own_passes() {
+    use crate::{ids::PlayerId, world::Player};
+    let mut w = crate::World::new();
+    for (slot, rules) in [(1, (12, 9, true)), (3, (-4, 2, false))] {
+        let mut player = Box::new(Player::new());
+        (player.fields.mShareBonus, player.fields.mMiningLimit, player.fields.mInstantBuild) = rules;
+        w.set_player(PlayerId::from_index(slot).unwrap(), player);
+    }
+    let rules = |w: &crate::World, slot| {
+        let f = &w.player(PlayerId::from_index(slot).unwrap()).unwrap().fields;
+        (f.mShareBonus, f.mMiningLimit, f.mInstantBuild)
+    };
+    for (feature, kept) in [(SaveFeature::GhostScale, false), (SaveFeature::PlayerRules, true)] {
+        let mut file = sample();
+        file.has_upto = Some(feature);
+        save_live(&mut file, &mut w);
+        load_live(&mut file, &mut w);
+        assert!(file.file.is_empty());
+        for slot in [1, 3] {
+            let f = &mut w.player_mut(PlayerId::from_index(slot).unwrap()).unwrap().fields;
+            (f.mShareBonus, f.mMiningLimit, f.mInstantBuild) = (7, 6, false);
+        }
+        for pending in file.after.drain(..).filter(|p| matches!(p, Pending::PlayerRules(_))) {
+            assert!(pending.apply(&mut w).is_none());
+        }
+        let expected = if kept { [(12, 9, true), (-4, 2, false)] } else { [(7, 6, false); 2] };
+        assert_eq!([rules(&w, 1), rules(&w, 3)], expected);
+        // the next round saves the triggers' values again
+        for (slot, value) in [(1, (12, 9, true)), (3, (-4, 2, false))] {
+            let f = &mut w.player_mut(PlayerId::from_index(slot).unwrap()).unwrap().fields;
+            (f.mShareBonus, f.mMiningLimit, f.mInstantBuild) = value;
+        }
+    }
+}

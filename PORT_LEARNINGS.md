@@ -48745,6 +48745,9 @@ first, its stack walk can fault again before ASan can resolve the original acces
   must write the unit's id to find the unit again, and the load kept that id in the calamity, where the out-of-synch
   checksum counts it. The load now clears it for these kinds. A field that a save fills in for its own use must not
   reach the loaded world.
+- A field that a load works out again from the civilization and the technologies loses what else had changed it: a
+  scenario trigger's population bonus and gatherer limit, and the instant building cheat. For each such field, look for
+  every writer, not only for the one that the load repeats.
 
 ## A unit's own technology is not always the one that makes it (2026-12-22)
 
