@@ -1162,7 +1162,7 @@ impl<'a> CastMedia<'a> {
             if head.fields.mHasTargetUnit {
                 let target = RepairedCasts::retain_saved(world, head.fields.mTargetUnitID);
                 head.links.mTargetUnit = target as usize;
-                head.fields.mTargetUnitID = named_target(class.kind, head.fields.mTargetUnitID);
+                head.fields.mTargetUnitID = class.named_target(head.fields.mTargetUnitID);
                 head.fields.mHasTargetUnit = target != 0;
                 missing_link |= target == 0;
             }
@@ -2305,16 +2305,6 @@ pub fn reset(f: &mut EeCalamityFields) {
 /// A float's bits as the C++'s `*reinterpret_cast<int32_t*>` read them, widened to `long`.
 fn bits(value: f32) -> i32 {
     value.to_bits() as i32 as i32
-}
-
-/// The target id a running cast holds, from the one in its save. A storm or a volcano is bound to its own unit before
-/// the unit gets an id, so the cast names none. The save needs the id to find the unit again.
-pub(super) fn named_target(kind: i32, saved: u32) -> u32 {
-    if cc::target_kind(kind) == cc::EE_CALAMITY_TARGET_UNIT {
-        saved
-    } else {
-        u32::MAX
-    }
 }
 
 /// `GetOutOfSynchChecksum`: the target location's and the float members' bit patterns, the tile, ids, placeholders,
