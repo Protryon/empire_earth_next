@@ -22,15 +22,11 @@ pub fn ee_screens_chat_log_count() -> u32 {
     CHAT_LOG.lock().unwrap().entries.len() as u32
 }
 
-/// Entry `index`'s sender (`which` 0) or text (1); empty past the last.
-pub(crate) fn text(index: u32, which: u32) -> Vec<u8> {
+/// The kept lines, oldest first.
+pub(crate) fn lines() -> Vec<crate::menu::chat::ChatEntry> {
     let log = CHAT_LOG.lock().unwrap();
-    let Some(e) = log.entries.get(index as usize) else { return Vec::new() };
-    if which == 0 {
-        e.name.clone()
-    } else {
-        e.text.clone()
-    }
+    let line = |e: &ChatLogEntry| crate::menu::chat::ChatEntry { sender: e.name.clone(), text: e.text.clone() };
+    log.entries.iter().map(line).collect()
 }
 
 #[cfg(not(test))]

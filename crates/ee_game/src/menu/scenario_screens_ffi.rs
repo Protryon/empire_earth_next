@@ -5,15 +5,12 @@ use std::sync::Mutex;
 
 use ee_sim::World;
 
-use crate::menu::custom_campaign::{EE_SCREENS_TEXT_CAMPAIGN_ERROR, EE_SCREENS_TEXT_CAMPAIGN_EXTENSION};
-use crate::menu::menus::EE_SCREENS_TEXT_STRING;
 use crate::menu::menus_ffi::{control_call, model_backdrop_file, model_set_backdrop, ControlAnswer, ControlCall, Form};
 use crate::menu::scenario_screens::*;
-use crate::menu::settings_form::EE_SCREENS_GAME_MASTER_VOLUME;
 use crate::ui_host::{
     game_calls,
     game_cpp::{Cpp, EeScreensShimText, Ffi, IntroFlag},
-    game_texts, texts_calls,
+    game_texts, game_view, texts_calls,
 };
 use crate::ui_runtime::ui_objects_ffi;
 
@@ -42,14 +39,14 @@ fn mode(visible: bool) -> ControlCall<'static> {
 }
 
 impl CampaignView for Form {
-    fn string(&mut self, id: u32, world: &mut World) -> Vec<u8> {
-        self.get(EE_SCREENS_TEXT_STRING, id, world)
+    fn string(&mut self, id: u32, _: &mut World) -> Vec<u8> {
+        game_calls::string(id)
     }
-    fn difficulty(&mut self, world: &World) -> u32 {
-        self.view(EE_SCREENS_GAME_DIFFICULTY, 0, 0, world).unwrap_or(0)
+    fn difficulty(&mut self, _: &World) -> u32 {
+        game_view::difficulty(&mut Ffi).cast_unsigned()
     }
-    fn all_open(&mut self, world: &World) -> bool {
-        self.view_flag(EE_SCREENS_GAME_CAMPAIGN_ALL_OPEN_GET, 0, world)
+    fn all_open(&mut self, _: &World) -> bool {
+        game_view::all_scenarios_open(&mut Ffi)
     }
     fn scenarios(&mut self, _: &mut World) -> Vec<Vec<u8>> {
         texts_calls::campaign_scenarios(&mut Ffi)
@@ -60,8 +57,8 @@ impl CampaignView for Form {
     fn progress(&mut self, completed: usize, scenarios: usize) -> Vec<u8> {
         texts_calls::campaign_progress(&mut Ffi, completed, scenarios)
     }
-    fn description(&mut self, world: &mut World) -> Vec<u8> {
-        self.get(EE_SCREENS_TEXT_CS_DESCRIPTION, 0, world)
+    fn description(&mut self, _: &mut World) -> Vec<u8> {
+        game_view::campaign_description(&mut Ffi)
     }
 }
 
@@ -138,8 +135,8 @@ impl CampaignHost for Form {
     fn show_single_player(&mut self, world: &mut World) {
         game_calls::show_single_player(&mut Ffi, world);
     }
-    fn campaign_name(&mut self, world: &mut World) -> Vec<u8> {
-        self.get(EE_SCREENS_TEXT_CS_CAMPAIGN_NAME, 0, world)
+    fn campaign_name(&mut self, _: &mut World) -> Vec<u8> {
+        game_view::campaign_name(&mut Ffi)
     }
     fn set_campaign_name(&mut self, name: &[u8]) {
         Ffi.tp_campaign_name(EeScreensShimText::of(name));
@@ -147,8 +144,8 @@ impl CampaignHost for Form {
     fn set_scenario_name(&mut self, name: &[u8]) {
         Ffi.tp_cs_scenario_name(EeScreensShimText::of(name));
     }
-    fn campaign_extension(&mut self, world: &mut World) -> Vec<u8> {
-        self.get(EE_SCREENS_TEXT_CAMPAIGN_EXTENSION, 0, world)
+    fn campaign_extension(&mut self, _: &mut World) -> Vec<u8> {
+        game_view::campaign_extension(&mut Ffi)
     }
     fn built_in(&mut self, name: &[u8], world: &mut World) -> Option<u32> {
         Some(Ffi.tp_campaign_built_in(EeScreensShimText::of(name), world)).filter(|&checksum| checksum != 0)
@@ -157,14 +154,14 @@ impl CampaignHost for Form {
         if game_texts::load_campaign(&mut Ffi, name, world) {
             Ok(())
         } else {
-            Err(self.get(EE_SCREENS_TEXT_CAMPAIGN_ERROR, 0, world))
+            Err(game_view::campaign_error(&mut Ffi))
         }
     }
     fn update_checksum(&mut self, world: &mut World) {
         game_calls::campaign_update_checksum(&mut Ffi, world);
     }
-    fn checksum(&mut self, world: &World) -> u32 {
-        self.view(EE_SCREENS_GAME_CAMPAIGN_CHECKSUM, 0, 0, world).unwrap_or(0)
+    fn checksum(&mut self, _: &World) -> u32 {
+        game_view::campaign_checksum(&mut Ffi)
     }
     fn add_archive(&mut self, valid: bool, file: &[u8], world: &mut World) -> bool {
         game_texts::add_campaign_archive(&mut Ffi, valid, file, world)
@@ -181,25 +178,14 @@ impl CampaignHost for Form {
 }
 
 impl IntroView for Form {
-    fn string(&mut self, id: u32, world: &mut World) -> Vec<u8> {
-        self.get(EE_SCREENS_TEXT_STRING, id, world)
+    fn string(&mut self, id: u32, _: &mut World) -> Vec<u8> {
+        game_calls::string(id)
     }
-    fn text(&mut self, page: IntroPage, world: &mut World) -> Vec<u8> {
-        let which = match page {
-            IntroPage::Briefing => EE_SCREENS_TEXT_SI_BRIEFING,
-            IntroPage::Hints => EE_SCREENS_TEXT_SI_HINTS,
-            IntroPage::History => EE_SCREENS_TEXT_SI_HISTORY,
-        };
-        self.get(which, 0, world)
+    fn text(&mut self, page: IntroPage, _: &mut World) -> Vec<u8> {
+        game_view::intro_text(&mut Ffi, page)
     }
-    fn flags(&mut self, world: &World) -> IntroFlags {
-        let flags = self.view(EE_SCREENS_GAME_SI_FLAGS, 0, 0, world).unwrap_or(0);
-        IntroFlags {
-            in_game: flags & EE_SCREENS_SI_FLAG_IN_GAME != 0,
-            loading: flags & EE_SCREENS_SI_FLAG_LOADING != 0,
-            campaign: flags & EE_SCREENS_SI_FLAG_CAMPAIGN != 0,
-            scroll_to_end: flags & EE_SCREENS_SI_FLAG_SCROLL != 0,
-        }
+    fn flags(&mut self, _: &World) -> IntroFlags {
+        game_view::intro_flags(&mut Ffi)
     }
     fn open_map(&mut self) -> bool {
         game_calls::si_open_map(&mut Ffi) != 0
@@ -275,17 +261,17 @@ impl IntroHost for Form {
         ee_base::plat_core::time::sleep(milliseconds);
     }
 
-    fn stop_sound(&mut self, sound: u32, world: &World) {
-        self.view(EE_SCREENS_GAME_SOUND_STOP, sound, 0, world);
+    fn stop_sound(&mut self, sound: u32, _: &World) {
+        game_view::stop_sound(&mut Ffi, sound);
     }
     fn play_sound(&mut self, last: Option<u32>) -> Option<u32> {
         game_calls::si_play_sound(&mut Ffi, last)
     }
-    fn set_sound_latency(&mut self, milliseconds: u32, world: &World) {
-        self.view(EE_SCREENS_GAME_SOUND_LATENCY, milliseconds, 0, world);
+    fn set_sound_latency(&mut self, milliseconds: u32, _: &World) {
+        game_view::set_sound_latency(&mut Ffi, milliseconds);
     }
-    fn mute(&mut self, world: &World) {
-        self.view(EE_SCREENS_GAME_MASTER_VOLUME, 0f32.to_bits(), 0, world);
+    fn mute(&mut self, _: &World) {
+        game_view::set_master_volume(&mut Ffi, 0.0);
     }
 
     fn set_scroll_to_end(&mut self, enabled: bool) {

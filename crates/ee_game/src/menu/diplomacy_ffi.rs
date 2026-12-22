@@ -3,12 +3,9 @@
 use crate::hud::{hud_sends, main_game::MainGameHost};
 use crate::iced_ui::diplomacy::with_model;
 use crate::iced_ui::nav::Trigger;
-use crate::menu::diplomacy::{
-    DiplomacyHost, EeScreensDiplomacyPlayer, EE_SCREENS_GAME_DS_CURRENT, EE_SCREENS_GAME_DS_PLAYERS,
-    EE_SCREENS_GAME_DS_TEAMS_LOCKED, EE_SCREENS_TEXT_DS_CIVILIZATION, EE_SCREENS_TEXT_DS_NAME,
-};
-use crate::menu::menus::EE_SCREENS_TEXT_STRING;
+use crate::menu::diplomacy::{DiplomacyHost, EeScreensDiplomacyPlayer};
 use crate::menu::menus_ffi::Form;
+use crate::ui_host::{game_calls, game_cpp::Ffi, game_view};
 
 /// One of the diplomacy form's events and its result; `None` for another form's.
 pub(crate) fn dispatch(host: &mut Form, event: u32, sim_world: &mut ee_sim::World) -> Option<i32> {
@@ -24,7 +21,7 @@ pub(crate) fn set_checked(control: u32, checked: bool) {
 
 impl DiplomacyHost for Form {
     fn shift_down(&mut self) -> bool {
-        crate::ui_host::game_calls::hk_shift(&mut crate::ui_host::game_cpp::Ffi) as i32 > 0
+        game_calls::hk_shift(&mut Ffi) as i32 > 0
     }
 
     fn close_screen(&mut self) {
@@ -32,16 +29,16 @@ impl DiplomacyHost for Form {
     }
 
     fn player_count(&mut self, world: &ee_sim::World) -> u32 {
-        self.view(EE_SCREENS_GAME_DS_PLAYERS, 0, 0, world).unwrap_or_default()
+        game_view::player_count(world)
     }
     fn current_player(&mut self, world: &ee_sim::World) -> u32 {
-        self.view(EE_SCREENS_GAME_DS_CURRENT, 0, 0, world).unwrap_or_default()
+        game_view::current_player(world).cast_unsigned()
     }
     fn has_player(&mut self, world: &ee_sim::World) -> bool {
         MainGameHost::has_player(self, world)
     }
     fn teams_locked(&mut self, world: &ee_sim::World) -> bool {
-        self.view(EE_SCREENS_GAME_DS_TEAMS_LOCKED, 0, 0, world).is_some_and(|locked| locked != 0)
+        game_view::teams_locked(world)
     }
     fn is_multiplayer(&mut self, world: &ee_sim::World) -> bool {
         MainGameHost::is_multiplayer(self, world)
@@ -88,10 +85,10 @@ impl DiplomacyHost for Form {
         r
     }
     fn player_name(&mut self, index: u32, world: &mut ee_sim::World) -> Vec<u8> {
-        self.get(EE_SCREENS_TEXT_DS_NAME, index, world)
+        game_view::player_name(&mut Ffi, index, world)
     }
     fn civilization_name(&mut self, index: u32, world: &mut ee_sim::World) -> Vec<u8> {
-        self.get(EE_SCREENS_TEXT_DS_CIVILIZATION, index, world)
+        game_view::civilization_name(&mut Ffi, index, world)
     }
     fn set_label(&mut self, control: u32, text: &[u8]) {
         with_model(|m| m.set_label(control, text));
@@ -105,8 +102,8 @@ impl DiplomacyHost for Form {
     fn set_tribute(&mut self, control: u32, amount: i32) {
         with_model(|m| m.set_tribute(control, amount));
     }
-    fn string(&mut self, id: u32, sim_world: &mut ee_sim::World) -> Vec<u8> {
-        self.get(EE_SCREENS_TEXT_STRING, id, sim_world)
+    fn string(&mut self, id: u32, _: &mut ee_sim::World) -> Vec<u8> {
+        game_calls::string(id)
     }
     fn pay_tribute(&mut self, to: u32, amounts: [u32; 5]) {
         hud_sends::send(&hud_sends::tribute(to, &amounts));

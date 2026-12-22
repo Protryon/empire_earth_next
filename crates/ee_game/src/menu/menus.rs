@@ -185,8 +185,9 @@ pub enum MenuText {
     Campaign(BuiltInCampaign),
 }
 
+/// The recording's numbers.
+#[cfg(test)]
 impl MenuText {
-    // Retain the shared view's identifiers for SGVW trace compatibility.
     pub(crate) fn view_request(self) -> (u32, u32) {
         match self {
             Self::Version => (EE_SCREENS_TEXT_VERSION, 0),
@@ -233,33 +234,40 @@ pub const EE_SCREENS_GAME_SHOW_SINGLE_PLAYER: u32 = 14; // EEShowSinglePlayerScr
 pub const EE_SCREENS_GAME_CAMPAIGN_ALL_OPEN: u32 = 15; // (open) the campaign form manager's mAllScenariosOpen
 
 /// The game's texts (MenuHost::text).
+#[cfg(test)]
 pub const EE_SCREENS_TEXT_VERSION: u32 = 1; // gGameVersion
+#[cfg(test)]
 pub const EE_SCREENS_TEXT_PLAYER: u32 = 2; // gPlayerName (put: sets it)
+#[cfg(test)]
 pub const EE_SCREENS_TEXT_CAMPAIGN: u32 = 8; // (0..3) gCampaignAOCRoman, ..Pacific, ..Asian, gCampaignEELearning
 
 // ---- the host's C calls (menus_ffi.rs; EEScreens.cpp): ee_screenscpp_call's toolkit ops (the game's are above),
 // ee_screenscpp_text's and ee_screenscpp_put_text's texts
 
+#[cfg(test)]
 pub const EE_SCREENS_OP_PUSH: u32 = 0x101; // (form)
+#[cfg(test)]
 pub const EE_SCREENS_OP_POP: u32 = 0x102;
 #[cfg(test)]
 pub const EE_SCREENS_OP_SWITCH: u32 = 0x103; // (form)
+#[cfg(test)]
 pub const EE_SCREENS_OP_OPEN_EVENT: u32 = 0x104; // (form, event)
+#[cfg(test)]
 pub const EE_SCREENS_OP_SHOW: u32 = 0x105; // (control, mode)
-pub const EE_SCREENS_OP_HOT_KEY: u32 = 0x106; // (key, modifier 1, modifier 2, event)
+#[cfg(test)]
 pub const EE_SCREENS_OP_CLOSE_EVENT: u32 = 0x107; // (form, event)
+#[cfg(test)]
 pub const EE_SCREENS_OP_TRIGGER: u32 = 0x108; // (form, control, trigger, event): SetTriggerEvent
 #[cfg(test)]
 pub const EE_SCREENS_OP_OPEN_FORM: u32 = 0x109; // (form): gUserInterface->OpenForm
+#[cfg(test)]
 pub const EE_SCREENS_OP_ENTITY_INDEX: u32 = 0x10a; // -> the event's entity's control index
-pub const EE_SCREENS_TEXT_EDIT: u32 = 3; // (control) an edit box's first line; put: its text
+#[cfg(test)]
 pub const EE_SCREENS_TEXT_STRING: u32 = 4; // (id) a resource string
+#[cfg(test)]
 pub const EE_SCREENS_TEXT_LABEL: u32 = 5; // put (control): a text label's text
+#[cfg(test)]
 pub const EE_SCREENS_TEXT_MESSAGE: u32 = 6; // put (the last flag): the message box
-pub const EE_SCREENS_TEXT_SERVER: u32 = 7; // put: the local server for the human of this name
-pub const EE_SCREENS_TEXT_STRING_CHECKED: u32 = 9; // (id) a resource string; usize::MAX when it is missing
-pub const EE_SCREENS_TEXT_CAMPAIGN_LOADED: u32 = 15; // the loaded campaign's description
-pub const EE_SCREENS_TEXT_CAMPAIGN_CIV: u32 = 16; // the loaded campaign's required civilization (its first scenario)
 
 // the forms, controls, keys and strings the menus name (ee/EEUIManager.h, rust/base/lle_enums.h, ee/EEStringIDs.h)
 const FORM_GAME_SETTINGS: u32 = 5;

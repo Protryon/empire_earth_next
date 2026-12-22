@@ -16,9 +16,6 @@ pub const EE_SCREENS_CC_NONE_FOUND: u32 = 0x2206;
 
 // ---- texts of the screens' shared view
 
-pub const EE_SCREENS_TEXT_CAMPAIGN_EXTENSION: u32 = 0x33; // gCampaignExtension
-pub const EE_SCREENS_TEXT_CAMPAIGN_ERROR: u32 = 0x35; // the last campaign load's error text
-
 // the forms, controls, triggers and strings (ee/EEUIManager.h, lle/UIControl.h, ee/EEStringIDs.h)
 pub const CC_DESCRIPTION: u32 = 1;
 const CC_IDS_NO_CUSTOM_CAMPAIGNS: u32 = 7175;

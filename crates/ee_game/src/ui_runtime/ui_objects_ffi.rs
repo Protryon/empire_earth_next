@@ -104,26 +104,3 @@ pub(crate) fn open_main_game() {
 pub(crate) fn open_civ_builder() {
     UiSignal::GameCivilizationBuilder.post();
 }
-
-pub(crate) fn screens(op: u32, a: u32, b: u32) -> Option<u32> {
-    use crate::menu::save_load::*;
-    use crate::menu::{settings_form::*, splash::*};
-    Some(match op {
-        EE_SCREENS_OP_DISPLAY_CHANGED => {
-            UiSignal::DisplayChanged.post();
-            0
-        }
-        EE_SCREENS_GAME_CHANGE_RASTERIZER => {
-            UiSignal::ChangeRasterizer(a as i32, b as i32).post();
-            0
-        }
-        EE_SCREENS_GAME_IN_EDITOR => ui_objects::in_scenario_editor() as u32,
-        EE_SCREENS_GAME_SS_LOCAL => {
-            if let Some(u) = ui_objects::ui() {
-                u.mLocalPlayer.store(a as i32, Ordering::Release);
-            }
-            0
-        }
-        _ => return None,
-    })
-}

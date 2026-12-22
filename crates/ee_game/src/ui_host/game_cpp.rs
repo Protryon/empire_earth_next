@@ -1283,7 +1283,7 @@ shims! {
     fn cem_file_name(index: u32, out: EeScreensShimOut) = str_direct::cem_file_name;
     fn cem_scenario_extension(out: EeScreensShimOut) = str_direct::cem_scenario_extension;
     fn cem_campaign_extension(out: EeScreensShimOut) = str_direct::cem_campaign_extension;
-    // EEScreens.cpp's read views (game_view_calls.rs)
+    // what the screens read of the game (game_view.rs)
     fn gv_sound_manager() -> usize = es_direct::gv_sound_manager;
     fn gv_has_conductor() -> bool = es_direct::gv_has_conductor;
     fn gv_conductor() -> usize = es_direct::gv_conductor;

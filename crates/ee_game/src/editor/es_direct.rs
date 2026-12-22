@@ -1163,11 +1163,9 @@ pub fn pgs_campaign_set_description(text: EeScreensShimText) {
 
 // ---- the read views' players, colours and default settings (LLE/UI round 11: the records read in place)
 
-/// The player of a view's argument (`EEScreensViewPlayer`: an index, or the current player); 0 for none.
+/// The world's player of an index; 0 for none.
 pub fn gt_player(index: u32, sim_world: &ee_sim::World) -> usize {
-    if index == crate::ui_host::game_view::EE_SCREENS_VIEW_CURRENT {
-        current_player(sim_world)
-    } else if index < 17 {
+    if index < 17 {
         // the world's players, not the game state's list: a loaded scenario's state entries can be absent while the
         // world's players (whose names, civilizations and colours the view wants) are installed
         records::player_at(&sim_world.shared, index as usize)

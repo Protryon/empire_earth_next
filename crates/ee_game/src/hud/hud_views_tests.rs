@@ -397,14 +397,15 @@ fn hud_reads_over_the_views() {
             assert!(!world.player(2).is_some_and(|p| airport_selected(p, w)));
             assert!(!world.player(17).is_some_and(|p| airport_selected(p, w)));
         });
-        use crate::ui_host::game_view::{EeScreensGameView, EE_SCREENS_VIEW_CURRENT, EE_SCREENS_VIEW_PLAYER};
-        for (slot, present, airport) in [(EE_SCREENS_VIEW_CURRENT, true, true), (2, true, false), (17, false, false)] {
-            let mut snapshot = EeScreensGameView::default();
-            ee_sim::world::game_hooks::with_world(|sim_world| {
-                screen.fill_game_view(EE_SCREENS_VIEW_PLAYER, slot, &mut snapshot, sim_world)
-            });
-            assert_eq!((snapshot.present, snapshot.airport_selected), (present, airport));
-        }
+        ee_sim::world::game_hooks::with_world(|w| {
+            assert_eq!(of_current_player(w, |player| (player.id(), airport_selected(player, w))), Some((1, true)));
+            assert_eq!((world_state(w).current_player, world_state(w).has_player), (1, true));
+            let mut replaced = world.fields;
+            replaced.mCurrentPlayer = 17;
+            let _replacement = with_test_world(&world.rts, &replaced);
+            assert_eq!(of_current_player(w, |player| player.id()), None);
+            assert_eq!((world_state(w).current_player, world_state(w).has_player), (17, false));
+        });
     }
 
     // the diplomacy form's player: the enemy's enemies, resources from food on, the tribute fee

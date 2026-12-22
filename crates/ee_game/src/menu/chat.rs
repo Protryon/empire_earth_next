@@ -35,18 +35,10 @@ pub fn is_chat_event(event: u32) -> bool {
 
 // ---- the numbers of the screens' shared view and of the replays
 
-pub const EE_SCREENS_GAME_CH_OBSERVER: u32 = 0x243; // -> the current player observes
-pub const EE_SCREENS_GAME_CH_PLAYER_TYPE: u32 = 0x244; // -> the current player's chat type
 #[cfg(test)]
 pub const EE_SCREENS_OP_CH_MOUSE_INSIDE: u32 = 0x24a; // -> the form's rectangle holds its mouse location
-pub const EE_SCREENS_GAME_CH_CHEATS: u32 = 0x24b; // -> gWorld's cheats enabled
-pub const EE_SCREENS_GAME_CL_COUNT: u32 = 0x24d; // -> the chat log's entries
 #[cfg(test)]
 pub const EE_SCREENS_GAME_CL_UNPAUSE: u32 = 0x250; // gWorld.UnpauseGame()
-/// Texts.
-pub const EE_SCREENS_TEXT_CL_NAME: u32 = 0x77; // (i) entry i's sender
-pub const EE_SCREENS_TEXT_CL_TEXT: u32 = 0x78; // (i) entry i's text
-pub const EE_SCREENS_TEXT_CL_PLAYER: u32 = 0x79; // the current player's name
 
 const IDS_NO_CHAT_MESSAGES: u32 = 31707;
 

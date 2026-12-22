@@ -43,13 +43,10 @@ pub const EE_SCREENS_SI_MOUSE: u32 = 0x130b;
 
 #[cfg(test)]
 pub const EE_SCREENS_OP_REMOVE_BACKGROUND: u32 = 0x180; // (id) RemoveBackground(GetBackgroundByID(id)) when there is one
-pub const EE_SCREENS_GAME_SI_FLAGS: u32 = 0x188; // -> the intro manager's flags (SI_FLAG_*)
 #[cfg(test)]
 pub const EE_SCREENS_GAME_SI_SET_FLAG: u32 = 0x189; // (flag, on) sets one
 #[cfg(test)]
 pub const EE_SCREENS_GAME_SI_BLINK_OFF: u32 = 0x18a; // the intro manager's SetBlinking(false)
-pub const EE_SCREENS_GAME_SOUND_STOP: u32 = 0x18b; // (id) gSoundManager->Stop(id, false)
-pub const EE_SCREENS_GAME_SOUND_LATENCY: u32 = 0x18c; // (ms) gSoundManager->SetLatency
 #[cfg(test)]
 pub const EE_SCREENS_GAME_SI_OPEN_MAP: u32 = 0x18d; // -> the intro manager's OpenMap()
 #[cfg(test)]
@@ -64,22 +61,8 @@ pub const EE_SCREENS_GAME_SI_POST_LOAD: u32 = 0x194; // PostLoadSavedGame(that s
 pub const EE_SCREENS_GAME_SI_START_GAME: u32 = 0x195; // (campaign) the options, a local server, start loading
 #[cfg(test)]
 pub const EE_SCREENS_GAME_CAMPAIGN_UPDATE_CHECKSUM: u32 = 0x196; // the campaign form manager's UpdateChecksum()
-pub const EE_SCREENS_GAME_CAMPAIGN_CHECKSUM: u32 = 0x197; // -> its mChecksum
-pub const EE_SCREENS_GAME_DIFFICULTY: u32 = 0x199; // -> gDifficultyLevel
 #[cfg(test)]
 pub const EE_SCREENS_GAME_CS_SET_DIFFICULTY: u32 = 0x19a; // (level) the campaign's, the game's and the options'
-pub const EE_SCREENS_GAME_CAMPAIGN_ALL_OPEN_GET: u32 = 0x19b; // -> the campaign form manager's mAllScenariosOpen
-/// The intro manager's flags.
-pub const EE_SCREENS_SI_FLAG_IN_GAME: u32 = 1;
-pub const EE_SCREENS_SI_FLAG_LOADING: u32 = 2;
-pub const EE_SCREENS_SI_FLAG_CAMPAIGN: u32 = 4;
-pub const EE_SCREENS_SI_FLAG_SCROLL: u32 = 8;
-/// Texts.
-pub const EE_SCREENS_TEXT_SI_BRIEFING: u32 = 0x50; // the intro manager's GetBriefing()
-pub const EE_SCREENS_TEXT_SI_HINTS: u32 = 0x51; // GetHints()
-pub const EE_SCREENS_TEXT_SI_HISTORY: u32 = 0x52; // GetHistory()
-pub const EE_SCREENS_TEXT_CS_CAMPAIGN_NAME: u32 = 0x53; // the campaign form manager's mCampaignName
-pub const EE_SCREENS_TEXT_CS_DESCRIPTION: u32 = 0x57; // the campaign form manager's mDescription
 
 /// The forms.
 pub const SC_FORM_INTRO: u32 = 19;
@@ -137,6 +120,13 @@ pub(crate) struct IntroFlags {
     pub(crate) campaign: bool,
     /// The briefing opens at its end.
     pub(crate) scroll_to_end: bool,
+}
+
+impl crate::ui_host::sgvw::TraceValue for IntroFlags {
+    fn traced(&self) -> String {
+        let flags = [self.in_game, self.loading, self.campaign, self.scroll_to_end];
+        flags.iter().enumerate().map(|(bit, &set)| u32::from(set) << bit).sum::<u32>().to_string()
+    }
 }
 
 /// A page of the intro's text.

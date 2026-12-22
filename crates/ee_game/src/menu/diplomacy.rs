@@ -28,12 +28,6 @@ pub fn is_diplomacy_event(event: u32) -> bool {
 
 // The numbers of the shared view's reads (`ui_host::game_view`).
 
-pub const EE_SCREENS_GAME_DS_PLAYERS: u32 = 0x270; // -> gWorld.GetNumPlayers()
-pub const EE_SCREENS_GAME_DS_CURRENT: u32 = 0x271; // -> gWorld.mCurrentPlayer
-pub const EE_SCREENS_GAME_DS_TEAMS_LOCKED: u32 = 0x272; // -> gWorld.GetTeamsLocked()
-pub const EE_SCREENS_TEXT_DS_NAME: u32 = 0x7b; // (player) its name
-pub const EE_SCREENS_TEXT_DS_CIVILIZATION: u32 = 0x7c; // (player) its civilization's name
-
 /// A player as the diplomacy form reads it (`ee_screenscpp_diplomacy_player`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeScreensDiplomacyPlayer {

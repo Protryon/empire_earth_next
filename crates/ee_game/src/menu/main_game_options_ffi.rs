@@ -7,11 +7,11 @@ use std::sync::Mutex;
 use crate::hud::{hud_sends, main_game::MainGameHost};
 use crate::iced_ui::nav::{HotKey, Trigger};
 use crate::menu::main_game_options::*;
-use crate::menu::menus::EE_SCREENS_TEXT_STRING;
 use crate::menu::menus_ffi::{control_call, ControlCall, Form};
 use crate::ui_host::{
     game_calls,
     game_cpp::{Cpp, EeScreensShimText, Ffi},
+    game_view,
 };
 use crate::ui_runtime::{
     ui_objects::{self, UiSignal},
@@ -27,7 +27,7 @@ pub(crate) fn dispatch(host: &mut Form, event: u32, sim_world: &mut ee_sim::Worl
 }
 
 /// The menu's open event (`EE_SCREENS_GO_OPEN`, which its opener hangs on the form) run at its screen's push on the
-/// formless host, whose control ops are the top screen's model's (`menus_ffi::Form::op`).
+/// formless host, whose control ops are the top screen's model's.
 pub(crate) fn opened(sim_world: &mut ee_sim::World) {
     dispatch(&mut Form::model(), EE_SCREENS_GO_OPEN, sim_world);
 }
@@ -89,16 +89,16 @@ impl OptionsHost for Form {
         ui_objects::in_scenario_editor()
     }
     fn user_paused(&mut self, world: &ee_sim::World) -> bool {
-        self.view_flag(EE_SCREENS_GAME_GO_USER_PAUSED, 0, world)
+        game_view::user_paused(world)
     }
     fn resign_hidden(&mut self, world: &ee_sim::World) -> bool {
-        self.view_flag(EE_SCREENS_GAME_GO_HIDE_RESIGN, 0, world)
+        game_view::resign_hidden(&mut Ffi, world)
     }
-    fn cannot_exit(&mut self, world: &ee_sim::World) -> bool {
-        self.view_flag(EE_SCREENS_GAME_GO_CANNOT_EXIT, 0, world)
+    fn cannot_exit(&mut self, _: &ee_sim::World) -> bool {
+        game_view::cannot_exit(&mut Ffi)
     }
-    fn has_briefing_screen(&mut self, world: &ee_sim::World) -> bool {
-        self.view_flag(EE_SCREENS_GAME_GO_FORM_EXISTS, crate::iced_ui::FORM_SCENARIO_INTRO, world)
+    fn has_briefing_screen(&mut self, _: &ee_sim::World) -> bool {
+        game_view::form_available(crate::iced_ui::FORM_SCENARIO_INTRO)
     }
 
     fn stop_options_blinking(&mut self) {
@@ -130,7 +130,7 @@ impl OptionsHost for Form {
     fn message(&mut self, text: &[u8]) {
         Ffi.tp_message(EeScreensShimText::of(text), true);
     }
-    fn string(&mut self, id: u32, sim_world: &mut ee_sim::World) -> Vec<u8> {
-        self.get(EE_SCREENS_TEXT_STRING, id, sim_world)
+    fn string(&mut self, id: u32, _: &mut ee_sim::World) -> Vec<u8> {
+        game_calls::string(id)
     }
 }

@@ -124,7 +124,7 @@ thread_local! {
 }
 
 #[cfg(test)]
-struct TestWorldGuard(Option<(EeRtsWorldFields, EeWorldFields)>);
+pub(crate) struct TestWorldGuard(Option<(EeRtsWorldFields, EeWorldFields)>);
 
 #[cfg(test)]
 impl Drop for TestWorldGuard {
@@ -134,7 +134,7 @@ impl Drop for TestWorldGuard {
 }
 
 #[cfg(test)]
-fn with_test_world(rts: &EeRtsWorldFields, fields: &EeWorldFields) -> TestWorldGuard {
+pub(crate) fn with_test_world(rts: &EeRtsWorldFields, fields: &EeWorldFields) -> TestWorldGuard {
     TestWorldGuard(TEST_WORLD.replace(Some((*rts, *fields))))
 }
 
@@ -701,47 +701,50 @@ pub(crate) fn unit_owner<R>(
     )
 }
 
-impl ScreenWorld<'_> {
-    /// The game view and the HUD use the same published roster. Read each world record
-    /// once for the world group and resolve just the requested slot for the player group.
-    pub(crate) fn fill_game_view(
-        &self,
-        group: u32,
-        arg: u32,
-        v: &mut crate::ui_host::game_view::EeScreensGameView,
-        sim_world: &ee_sim::World,
-    ) {
-        use crate::ui_host::game_view::{EE_SCREENS_VIEW_CURRENT, EE_SCREENS_VIEW_WORLD};
-        let Some(w) = self.hud() else { return };
-        if group == EE_SCREENS_VIEW_WORLD {
-            v.ghosts = ee_sim::app::ghosts::count_in(sim_world) as u32;
-            #[cfg(not(test))]
-            let (rts, fields) = (*w.rts().get(), *w.fields().get());
-            #[cfg(test)]
-            let (rts, fields) = (&w.rts, &w.fields);
-            v.current = fields.mCurrentPlayer;
-            v.has_player = usize::try_from(v.current).ok().and_then(|i| rts.mPlayers.get(i)).is_some_and(|p| *p != 0);
-            v.game_speed = rts.mGameSpeed;
-            v.cinematic = fields.mInCinematic;
-            v.user_paused = fields.mUserPaused;
-            v.players = rts.mNumPlayers;
-            v.teams_locked = fields.mTeamsLocked;
-            v.cheats = fields.mCheatsEnabled;
-        } else if let Some(p) =
-            (if arg == EE_SCREENS_VIEW_CURRENT { w.current_player_handle() } else { w.player_handle(arg as usize) })
-                .and_then(|handle| PlayerView::from_world_handle(sim_world, handle))
-        {
-            v.present = true;
-            v.observer = p.observer();
-            v.chat_type = p.player().saved.mChatType;
-            v.colour = p.color();
-            v.airport_selected = airport_selected(p, sim_world);
-        }
+/// What the screens read of the world itself.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct WorldState {
+    pub(crate) current_player: i32,
+    /// The current player's slot is taken.
+    pub(crate) has_player: bool,
+    pub(crate) players: u32,
+    pub(crate) ghosts: u32,
+    pub(crate) game_speed: f32,
+    pub(crate) user_paused: bool,
+    pub(crate) teams_locked: bool,
+    pub(crate) cheats: bool,
+}
+
+/// The world's state in one read, all zero without a world.
+pub(crate) fn world_state(sim_world: &ee_sim::World) -> WorldState {
+    let scope = WorldScope::borrowed(sim_world, None);
+    let Some(w) = ScreenWorld::new(&scope).hud() else { return WorldState::default() };
+    #[cfg(not(test))]
+    let (rts, fields) = (*w.rts().get(), *w.fields().get());
+    #[cfg(test)]
+    let (rts, fields) = (&w.rts, &w.fields);
+    let current = usize::try_from(fields.mCurrentPlayer).ok();
+    WorldState {
+        current_player: fields.mCurrentPlayer,
+        has_player: current.and_then(|i| rts.mPlayers.get(i)).is_some_and(|p| *p != 0),
+        players: rts.mNumPlayers,
+        ghosts: ee_sim::app::ghosts::count_in(sim_world) as u32,
+        game_speed: rts.mGameSpeed,
+        user_paused: fields.mUserPaused,
+        teams_locked: fields.mTeamsLocked,
+        cheats: fields.mCheatsEnabled,
     }
 }
 
-/// Inspect the selection of the player already resolved by the game view.
-fn airport_selected(player: PlayerView<'_>, sim_world: &ee_sim::World) -> bool {
+/// `read` of the current player, `None` without one.
+pub(crate) fn of_current_player<R>(sim_world: &ee_sim::World, read: impl FnOnce(PlayerView<'_>) -> R) -> Option<R> {
+    let scope = WorldScope::borrowed(sim_world, None);
+    let handle = ScreenWorld::new(&scope).hud()?.current_player_handle()?;
+    PlayerView::from_world_handle(sim_world, handle).map(read)
+}
+
+/// An airport is among the player's selected units.
+pub(crate) fn airport_selected(player: PlayerView<'_>, sim_world: &ee_sim::World) -> bool {
     PlayerGroups::in_world(sim_world, player.handle())
         .is_some_and(|groups| groups.selected_units().any(|u| unit_type(&u) == TYPE_AIRPORT))
 }

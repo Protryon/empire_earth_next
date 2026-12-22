@@ -1,22 +1,8 @@
-//! The game screens' texts that were the original's `ee_screenscpp_text` and `ee_screenscpp_put_text`
-//! (`UI Events/EEScreens.cpp`) in Rust over one-statement C++ shims (UI lane round 9; the shims are
-//! `ee_screenscpp_tt_*` and `_tp_*` in `EEScreens.cpp`). `game_texts.rs` has round 7's; the dispatchers' adapter
-//! (`menus_ffi.rs` `Form`) asks [`text`] and [`put`] after it: with these the C++ hosts are gone.
+//! The loading screen's lines, the device lists, the campaigns' files and progress and the lobby's names, each made of
+//! several of the one-statement calls of [`Cpp`] (`game_cpp.rs`).
 
-use crate::lobby::lobby_form::{
-    EE_SCREENS_TEXT_LE_ENGINE, EE_SCREENS_TEXT_LE_GENERATOR_DISPLAY, EE_SCREENS_TEXT_LE_GENERATOR_NAME,
-    EE_SCREENS_TEXT_LE_MAP_TYPE, EE_SCREENS_TEXT_LE_SEND_MAP_TYPE,
-};
-use crate::menu::menus::{EE_SCREENS_TEXT_MESSAGE, EE_SCREENS_TEXT_PLAYER};
-use crate::menu::save_load::{EE_SCREENS_TEXT_LOAD_SAVED_NAME, EE_SCREENS_TEXT_LOAD_SCENARIO_NAME};
-use crate::menu::settings_form::{
-    EE_SCREENS_TEXT_ADAPTERS, EE_SCREENS_TEXT_AUDIO_DEVICE, EE_SCREENS_TEXT_OUTPUT_DEVICES, EE_SCREENS_TEXT_QUESTION,
-    EE_SCREENS_TEXT_RASTERIZER_SETTING,
-};
-use crate::menu::splash::{EE_SCREENS_TEXT_SS_COPYRIGHT, EE_SCREENS_TEXT_SS_TITLE};
 use crate::ui_host::game_calls::string;
-use crate::ui_host::game_cpp::{Cpp, EeScreensShimOut as Out, EeScreensShimText as Text};
-use crate::ui_host::game_texts::parts;
+use crate::ui_host::game_cpp::{Cpp, EeScreensShimOut as Out};
 
 /// The loading screen's encrypted title and copyright lines.
 const TT_TITLE: &[u8] = b"B7B2265DB7B2265D2C11B5F7AC114576B5A95DCC84F90596C4116DB6D6B115C626B327BEB7B274D5";
@@ -43,16 +29,6 @@ pub(crate) fn out_text(f: impl FnOnce(Out)) -> Vec<u8> {
     let mut t = Vec::new();
     f(Out::of(&mut t));
     t
-}
-
-/// A list's texts, each ended by a 0 byte (`count` items of `item`).
-fn list<C: Cpp + ?Sized>(c: &mut C, count: u32, item: impl Fn(&mut C, u32, Out)) -> Vec<u8> {
-    let mut out = Vec::new();
-    for i in 0..count {
-        item(c, i, Out::of(&mut out));
-        out.push(0);
-    }
-    out
 }
 
 /// The names in the shims' list.
@@ -97,100 +73,49 @@ pub(crate) fn campaign_files<C: Cpp + ?Sized>(c: &mut C) -> Vec<Vec<u8>> {
     (0..c.tt_lines_count()).map(|i| out_text(|o| c.tt_line(i, o))).collect()
 }
 
-/// The text `which` (its argument `arg`): `Some(None)` for a missing one, `None` for a text that is not here.
-pub(crate) fn text<C: Cpp + ?Sized>(
-    c: &mut C,
-    _form: usize,
-    which: u32,
-    arg: u32,
-    _sim_world: &mut ee_sim::World,
-) -> Option<Option<Vec<u8>>> {
-    Some(Some(match which {
-        // the loading screen's (splash.rs): the decrypted lines
-        EE_SCREENS_TEXT_SS_TITLE => decrypted(TT_TITLE),
-        EE_SCREENS_TEXT_SS_COPYRIGHT => decrypted(TT_COPYRIGHT),
-        // the settings' (settings_form.rs): the network adapters, the audio output devices
-        EE_SCREENS_TEXT_ADAPTERS => {
-            c.tt_list_clear();
-            c.tt_adapters_protocol_clear();
-            c.tt_adapters_protocol();
-            if c.tt_adapters_has_protocol() {
-                c.tt_adapters_enumerate();
-            }
-            let n = c.tt_list_count();
-            list(c, n, |c, i, o| c.tt_list_item(i, o))
-        }
-        EE_SCREENS_TEXT_OUTPUT_DEVICES => {
-            let n = c.tt_output_devices().min(16);
-            list(c, n, |c, i, o| c.tt_output_device(i, o))
-        }
-        // the lobby's (lobby_form.rs)
-        EE_SCREENS_TEXT_LE_GENERATOR_DISPLAY => out_text(|o| c.tt_generator_display(arg, o)),
-        EE_SCREENS_TEXT_LE_GENERATOR_NAME => out_text(|o| c.tt_generator_name(arg, o)),
-        EE_SCREENS_TEXT_LE_ENGINE => {
-            // an engine choice: the strings Classic and Random, an AI's manifest name
-            let ai = if arg == TT_ENGINE_CLASSIC { 0 } else { c.tt_engine_ai(arg as u64) };
-            if ai != 0 {
-                out_text(|o| c.tt_engine_ai_name(ai, o))
-            } else {
-                string(TT_ENGINE_CLASSIC_STRING + (arg == TT_ENGINE_RANDOM) as u32)
-            }
-        }
-        _ => return None,
-    }))
+/// The loading screen's "registered to" line.
+pub(crate) fn registered_line() -> Vec<u8> {
+    decrypted(TT_TITLE)
+}
+/// The loading screen's copyright line.
+pub(crate) fn copyright_line() -> Vec<u8> {
+    decrypted(TT_COPYRIGHT)
 }
 
-/// The text `text` into `which` (its argument `arg`): its answer, `None` for a text that is not here.
-pub(crate) fn put<C: Cpp + ?Sized>(
-    c: &mut C,
-    _form: usize,
-    which: u32,
-    arg: u32,
-    text: &[u8],
-    sim_world: &mut ee_sim::World,
-) -> Option<u32> {
-    let t = Text::of(text);
-    Some(match which {
-        EE_SCREENS_TEXT_PLAYER => {
-            c.tp_player(t);
-            0
-        }
-        EE_SCREENS_TEXT_RASTERIZER_SETTING => {
-            c.tp_rasterizer_setting(t);
-            0
-        }
-        EE_SCREENS_TEXT_AUDIO_DEVICE => {
-            c.tp_audio_device(t);
-            0
-        }
-        EE_SCREENS_TEXT_QUESTION => {
-            c.tp_question(t);
-            0
-        }
-        EE_SCREENS_TEXT_MESSAGE => {
-            c.tp_message(t, arg != 0);
-            0
-        }
-        // the load and save screens' (save_load.rs)
-        EE_SCREENS_TEXT_LOAD_SAVED_NAME => {
-            c.tp_load_saved_name(Text::of(parts(text)[0]));
-            0
-        }
-        EE_SCREENS_TEXT_LOAD_SCENARIO_NAME => {
-            c.tp_load_scenario_name(Text::of(parts(text)[0]));
-            0
-        }
-        // the lobby's (lobby_form.rs)
-        EE_SCREENS_TEXT_LE_MAP_TYPE => {
-            c.tp_le_map_type(t, sim_world);
-            0
-        }
-        EE_SCREENS_TEXT_LE_SEND_MAP_TYPE => {
-            c.tp_le_send_map_type(arg, t);
-            0
-        }
-        _ => return None,
-    })
+/// The network adapters' names.
+pub(crate) fn network_adapters<C: Cpp + ?Sized>(c: &mut C) -> Vec<Vec<u8>> {
+    c.tt_list_clear();
+    c.tt_adapters_protocol_clear();
+    c.tt_adapters_protocol();
+    if c.tt_adapters_has_protocol() {
+        c.tt_adapters_enumerate();
+    }
+    listed(c)
+}
+
+/// The audio output devices' names, at most 16.
+pub(crate) fn output_devices<C: Cpp + ?Sized>(c: &mut C) -> Vec<Vec<u8>> {
+    let count = c.tt_output_devices().min(16);
+    (0..count).map(|i| out_text(|o| c.tt_output_device(i, o))).collect()
+}
+
+/// A random map generator's shown name.
+pub(crate) fn generator_display<C: Cpp + ?Sized>(c: &mut C, index: u32) -> Vec<u8> {
+    out_text(|o| c.tt_generator_display(index, o))
+}
+/// A random map generator's own name, the map type the options keep.
+pub(crate) fn generator_name<C: Cpp + ?Sized>(c: &mut C, index: u32) -> Vec<u8> {
+    out_text(|o| c.tt_generator_name(index, o))
+}
+
+/// An engine choice: the strings Classic and Random, or an AI's manifest name.
+pub(crate) fn engine_name<C: Cpp + ?Sized>(c: &mut C, engine: u32) -> Vec<u8> {
+    let ai = if engine == TT_ENGINE_CLASSIC { 0 } else { c.tt_engine_ai(engine.into()) };
+    if ai != 0 {
+        out_text(|o| c.tt_engine_ai_name(ai, o))
+    } else {
+        string(TT_ENGINE_CLASSIC_STRING + u32::from(engine == TT_ENGINE_RANDOM))
+    }
 }
 
 #[cfg(test)]
@@ -200,11 +125,9 @@ mod tests {
 
     #[test]
     fn the_loading_screens_lines_decrypt() {
-        let sim_world = &mut ee_sim::World::new();
-        let mut f = Fake::default();
-        let title = text(&mut f, 0, EE_SCREENS_TEXT_SS_TITLE, 0, sim_world).unwrap().unwrap();
-        assert!(!title.is_empty() && !title.contains(&0));
-        assert!(f.log.is_empty());
+        let lines = [registered_line(), copyright_line()];
+        assert!(lines.iter().all(|line| !line.is_empty() && !line.contains(&0)));
+        assert_ne!(lines[0], lines[1]);
     }
 
     #[test]
@@ -225,11 +148,13 @@ mod tests {
         let mut f = Fake::default();
         f.answer("tt_adapters_has_protocol", &[1]).answer("tt_list_count", &[2]);
         f.text("tt_list_item", b"a").text("tt_list_item", b"bc");
-        assert_eq!(text(&mut f, 0, EE_SCREENS_TEXT_ADAPTERS, 0, sim_world), Some(Some(b"a\0bc\0".to_vec())));
+        assert_eq!(network_adapters(&mut f), [b"a".to_vec(), b"bc".to_vec()]);
         assert!(f.calls().contains("tt_adapters_protocol()\ntt_adapters_has_protocol()\ntt_adapters_enumerate()"));
         let mut f = Fake::default();
         f.answer("tt_output_devices", &[20]);
-        assert_eq!(text(&mut f, 0, EE_SCREENS_TEXT_OUTPUT_DEVICES, 0, sim_world).unwrap().unwrap().len(), 16);
+        f.text("tt_output_device", b"Speakers");
+        let devices = output_devices(&mut f);
+        assert_eq!((devices.len(), devices[0].as_slice()), (16, &b"Speakers"[..]));
         let mut f = Fake::default();
         f.answer("tt_lines_count", &[1]).text("tt_line", b"x.eec");
         assert_eq!(campaign_files(&mut f), [b"x.eec"]);
@@ -246,43 +171,21 @@ mod tests {
 
     #[test]
     fn an_engine_is_its_ai_name_or_the_classic_and_random_strings() {
-        let sim_world = &mut ee_sim::World::new();
         let mut f = Fake::default();
-        assert_eq!(
-            text(&mut f, 0, EE_SCREENS_TEXT_LE_ENGINE, 0, sim_world),
-            Some(Some(string(TT_ENGINE_CLASSIC_STRING)))
-        );
+        assert_eq!(engine_name(&mut f, 0), string(TT_ENGINE_CLASSIC_STRING));
         assert!(f.log.is_empty());
-        assert_eq!(
-            text(&mut f, 0, EE_SCREENS_TEXT_LE_ENGINE, 1, sim_world),
-            Some(Some(string(TT_ENGINE_CLASSIC_STRING + 1)))
-        );
+        assert_eq!(engine_name(&mut f, 1), string(TT_ENGINE_CLASSIC_STRING + 1));
         f.answer("tt_engine_ai", &[0x20]).text("tt_engine_ai_name", b"Bob");
-        assert_eq!(text(&mut f, 0, EE_SCREENS_TEXT_LE_ENGINE, 3, sim_world), Some(Some(b"Bob".to_vec())));
-        for which in [EE_SCREENS_TEXT_LE_GENERATOR_DISPLAY, EE_SCREENS_TEXT_LE_GENERATOR_NAME] {
-            assert!(text(&mut f, 0, which, 0, sim_world).is_some());
-        }
-        assert_eq!(text(&mut f, 0, 0xffff_fff0, 0, sim_world), None);
+        assert_eq!(engine_name(&mut f, 3), b"Bob");
+        assert!(f.calls().contains("tt_engine_ai(3)"));
     }
 
     #[test]
-    fn each_put_is_one_call() {
-        let sim_world = &mut ee_sim::World::new();
-        for which in [
-            EE_SCREENS_TEXT_PLAYER,
-            EE_SCREENS_TEXT_RASTERIZER_SETTING,
-            EE_SCREENS_TEXT_AUDIO_DEVICE,
-            EE_SCREENS_TEXT_QUESTION,
-            EE_SCREENS_TEXT_MESSAGE,
-            EE_SCREENS_TEXT_LOAD_SAVED_NAME,
-            EE_SCREENS_TEXT_LOAD_SCENARIO_NAME,
-            EE_SCREENS_TEXT_LE_MAP_TYPE,
-            EE_SCREENS_TEXT_LE_SEND_MAP_TYPE,
-        ] {
-            let mut f = Fake::default();
-            assert!(put(&mut f, 0, which, 0, b"t", sim_world).is_some(), "{which}");
-            assert_eq!(f.log.len(), 1, "{which}");
-        }
-        assert_eq!(put(&mut Fake::default(), 0, 0xffff_fff0, 0, b"", sim_world), None);
+    fn a_generator_has_a_shown_name_and_its_own() {
+        let mut f = Fake::default();
+        f.text("tt_generator_display", b"Islands (small)").text("tt_generator_name", b"islands");
+        assert_eq!(generator_display(&mut f, 2), b"Islands (small)");
+        assert_eq!(generator_name(&mut f, 3), b"islands");
+        assert_eq!(f.calls(), "tt_generator_display(2, out)\ntt_generator_name(3, out)");
     }
 }

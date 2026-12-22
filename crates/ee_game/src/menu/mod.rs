@@ -56,4 +56,3 @@ pub(crate) mod single_player_ffi;
 pub mod splash;
 #[cfg(not(test))]
 pub(crate) mod splash_ffi;
-pub(crate) mod toolkit;

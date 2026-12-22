@@ -47,29 +47,36 @@ pub const EE_SCREENS_SCL_DELETE: u32 = 0x1405;
 
 // ---- the numbers of the screens' shared view, of the lobby's host and of the replays
 
+#[cfg(test)]
 pub const EE_SCREENS_OP_CURRENT_FORM_IS: u32 = 0x171; // (form) -> the manager's current form is it
 #[cfg(test)]
 pub const EE_SCREENS_OP_POST_EVENT: u32 = 0x172; // (code) gUserInterface->PostEvent(the code's event, NULL)
+#[cfg(test)]
 pub const EE_SCREENS_OP_FORM_LIST_SELECTED: u32 = 0x173; // (form + 1 or 0: the event's, control) -> the selection, MAX: none
-pub const EE_SCREENS_GAME_FREE_CAMERA: u32 = 0x174; // -> gFreeCamera
+#[cfg(test)]
 pub const EE_SCREENS_GAME_MULTIPLAYER_SESSION: u32 = 0x175; // -> gCommunications->GetIsMultiplayerSession()
-pub const EE_SCREENS_GAME_SCREEN_ACTIVE: u32 = 0x176; // -> gGameScreenActive
+#[cfg(test)]
 pub const EE_SCREENS_GAME_IN_EDITOR: u32 = 0x177; // -> the manager's mInScenarioEditor
 #[cfg(test)]
 pub const EE_SCREENS_GAME_PAUSE_SERVER: u32 = 0x178; // the local server, when running: PauseGame, the pause posted
+#[cfg(test)]
 pub const EE_SCREENS_GAME_CTS_PROCESSED: u32 = 0x179; // -> gCommunications->GetNumberOfCTsProcessedInPhysics()
 #[cfg(test)]
 pub const EE_SCREENS_GAME_SAVE_SEND: u32 = 0x17a; // the pending save message to every player (then SL_SAVED)
 #[cfg(test)]
 pub const EE_SCREENS_GAME_SAVE_POST: u32 = 0x17b; // the pending save action posted (then SL_SAVED)
-pub const EE_SCREENS_GAME_SAVED_MAIN_FORM: u32 = 0x17c; // -> gSavedMainGameForm is set
 #[cfg(test)]
 pub const EE_SCREENS_GAME_OPEN_SAVED_MAIN_FORM: u32 = 0x17d; // OpenForm(gSavedMainGameForm)
 /// Texts.
+#[cfg(test)]
 pub const EE_SCREENS_TEXT_SAVED_EXTENSION: u32 = 0x40; // gSavedGameExtension
+#[cfg(test)]
 pub const EE_SCREENS_TEXT_SCENARIO_EXTENSION: u32 = 0x41; // gScenarioExtension
+#[cfg(test)]
 pub const EE_SCREENS_TEXT_LOAD_SAVED_NAME: u32 = 0x42; // gLoadSavedGameName; put: the settings' SetLoadSavedGameName
+#[cfg(test)]
 pub const EE_SCREENS_TEXT_LOAD_SCENARIO_NAME: u32 = 0x43; // gLoadScenarioName; put: SetLoadScenarioName
+#[cfg(test)]
 pub const EE_SCREENS_TEXT_FILE_LIST: u32 = 0x44; // put (form << 16 | control, extension\0directory\0name): the fill
 
 // the forms, controls and strings (ee/EEUIManager.h, ee/EEStringIDs.h)

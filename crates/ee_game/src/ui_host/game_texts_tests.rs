@@ -1,9 +1,7 @@
-//! game_texts.rs over the recording fake: each moved text's C++ calls, in the C++ case's order.
+//! game_texts.rs over the recording fake: each function's calls, in the original's order.
 
 use super::*;
 use crate::ui_host::game_cpp::Fake;
-
-const FORM: usize = 0x100;
 
 #[test]
 fn the_parts() {
@@ -13,28 +11,26 @@ fn the_parts() {
 }
 
 #[test]
-fn texts_that_are_not_here_go_on() {
-    let sim_world = &mut ee_sim::World::new();
+fn a_device_past_its_list_has_no_name() {
     let mut f = Fake::default();
-    assert_eq!(text(&mut f, FORM, 0xffff, 0, sim_world), None);
-    assert_eq!(put(&mut f, FORM, 0xffff, 0, b"", sim_world, crate::sim_world::cell()), None);
-    assert!(f.log.is_empty());
-}
-
-#[test]
-fn the_reads() {
-    let sim_world = &ee_sim::World::new();
-    // past the lists: ""
-    let mut f = Fake::default();
-    assert_eq!(text(&mut f, FORM, EE_SCREENS_TEXT_DISPLAY_SCREEN, 0x10002, sim_world), Some(Some(vec![])));
+    assert!(display_screen_name(&mut f, 1, 2).is_empty());
     assert_eq!(f.calls(), "display_rasterizer_count()");
     let mut f = Fake::default();
+    f.answer("display_rasterizer_count", &[2]).answer("display_screen_count", &[2]);
+    assert!(display_screen_name(&mut f, 1, 2).is_empty());
+    assert_eq!(f.calls(), "display_rasterizer_count()\ndisplay_screen_count(1)");
+    let mut f = Fake::default();
     f.answer("display_rasterizer_count", &[2]).answer("display_screen_count", &[3]).text("display_screen_name", b"S");
-    assert_eq!(text(&mut f, FORM, EE_SCREENS_TEXT_DISPLAY_SCREEN, 0x10002, sim_world), Some(Some(b"S".to_vec())));
+    assert_eq!(display_screen_name(&mut f, 1, 2), b"S");
     assert_eq!(f.calls(), "display_rasterizer_count()\ndisplay_screen_count(1)\ndisplay_screen_name(1, 2, out)");
     let mut f = Fake::default();
     f.answer("rasterizer_count", &[1]).text("rasterizer_name", b"GX");
-    assert_eq!(text(&mut f, FORM, EE_SCREENS_TEXT_RASTERIZER_NAME, 0, sim_world), Some(Some(b"GX".to_vec())));
+    assert_eq!(rasterizer_name(&mut f, 0), b"GX");
+    assert!(rasterizer_name(&mut f, 1).is_empty());
+    let mut f = Fake::default();
+    f.answer("display_rasterizer_count", &[1, 1]).text("display_rasterizer_name", b"D");
+    assert_eq!(display_rasterizer_name(&mut f, 0), b"D");
+    assert!(display_rasterizer_name(&mut f, 1).is_empty());
 }
 
 #[test]
@@ -181,26 +177,24 @@ fn the_rest() {
     assert!(load_campaign(&mut f, b"Mine", sim_world));
     assert_eq!(f.log[1..], ["campaign_error_reset()", "campaign_load(\"Campaigns\\\\Mine.eec\")"]);
     let mut f = Fake::default();
-    assert_eq!(put(&mut f, FORM, 0xffff_fff0, 0x0001_0002, b"L", sim_world, crate::sim_world::cell()), None);
-    assert!(f.calls().is_empty());
-    let mut f = Fake::default();
     f.answer("pdcs_load", &[4]);
-    assert_eq!(put(&mut f, FORM, EE_SCREENS_TEXT_PDCS_LOAD, 0, b"civ", sim_world, crate::sim_world::cell()), Some(4));
+    assert_eq!(load_civilization(&mut f, b"civ", sim_world), Err(4));
     assert_eq!(f.calls(), "pdcs_name_reset()\npdcs_upgrades_clear()\npdcs_load(\"civ\")");
-    let mut f = Fake::default();
-    // Debug sound writes its own value label directly.
-    assert_eq!(put(&mut f, FORM, 0x82, 3, b"x", sim_world, crate::sim_world::cell()), None);
-    assert_eq!(f.calls(), "");
+    assert_eq!(load_civilization(&mut f, b"civ", sim_world), Ok(()));
     let mut f = Fake::default();
     f.answer("ll_check_load", &[1]);
-    assert_eq!(
-        put(&mut f, FORM, EE_SCREENS_TEXT_LE_OPEN_HEADER, 4, b"a\0b", sim_world, crate::sim_world::cell()),
-        Some(3)
-    );
+    assert_eq!(open_lobby_header(&mut f, 4, b"a\0b", sim_world), 3);
     assert!(f
         .calls()
         .starts_with("lobby_header_delete()\nlobby_header_new()\nlobby_file_clear()\nll_open_lobby(\"a\", \"b\")"));
+    // the start's check keeps the lobby's header
     let mut f = Fake::default();
-    put(&mut f, FORM, EE_SCREENS_TEXT_SERVER, 0, b"Me", sim_world, crate::sim_world::cell());
+    check_load(&mut f, b"a\0b", sim_world);
+    assert!(!f.calls().contains("lobby_header_delete"));
+    let mut f = Fake::default();
+    f.text("le_map_display", b"Large Islands");
+    assert_eq!(map_display(&mut f, 0, sim_world), b"Large Islands");
+    let mut f = Fake::default();
+    start_local_server(&mut f, b"Me", crate::sim_world::cell());
     assert_eq!(f.log[4], "send_connection_request(\"Me\")");
 }

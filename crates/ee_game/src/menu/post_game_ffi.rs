@@ -1,8 +1,7 @@
 //! The post-game summary reads statistics and dispatches game effects without a toolkit form.
 
 use crate::menu::post_game::{
-    EeScreensPgsHistory, EeScreensPgsRecord, PostGameHost, StatsServer, EE_SCREENS_GAME_PGS_PAGE, EE_SCREENS_PGS_CLOSE,
-    EE_SCREENS_PGS_OPEN, EE_SCREENS_TEXT_PGS_CAMPAIGN, EE_SCREENS_TEXT_PGS_NAME,
+    EeScreensPgsHistory, EeScreensPgsRecord, PostGameHost, StatsServer, EE_SCREENS_PGS_CLOSE, EE_SCREENS_PGS_OPEN,
 };
 use crate::menu::post_game_calls;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimText, Ffi};
@@ -33,23 +32,9 @@ pub(crate) fn dispatch(event: u32, sim_world: &mut ee_sim::World) -> Option<i32>
 }
 
 /// A name of the archive, read `which` of the world trace.
-fn recorded_name(which: u32, arg: u32, bytes: &[u8]) -> Vec<u8> {
-    let begun = sgvw::begin();
-    let text = post_game_calls::name(bytes);
-    if let Some(g) = begun {
-        sgvw::record(g, &format!("T {which} {arg} -> {}", sgvw::quote(&text)));
-    }
-    text
-}
-
 impl PostGameHost for GameHost {
     fn page(&mut self) -> u32 {
-        let begun = sgvw::begin();
-        let page = Ffi.gv_pgs_page() as u32;
-        if let Some(g) = begun {
-            sgvw::record(g, &format!("V {EE_SCREENS_GAME_PGS_PAGE} 0 0 -> {page}"));
-        }
-        page
+        sgvw::value("summary_page", 0, || Ffi.gv_pgs_page() as u32)
     }
     fn set_page(&mut self, page: u32) {
         game_calls::pgs_set_page(&mut Ffi, page as i32);
@@ -75,7 +60,7 @@ impl PostGameHost for GameHost {
         game_calls::pgs_sci_delete(&mut Ffi);
     }
     fn campaign_name(&mut self) -> Vec<u8> {
-        recorded_name(EE_SCREENS_TEXT_PGS_CAMPAIGN, 0, &self.archive.campaign_name)
+        sgvw::text("summary_campaign", 0, || post_game_calls::name(&self.archive.campaign_name))
     }
     fn load_campaign(&mut self, name: &[u8], world: &mut ee_sim::World) -> bool {
         Ffi.tp_pgs_file_name(EeScreensShimText::of(name));
@@ -104,7 +89,7 @@ impl PostGameHost for GameHost {
     }
     fn player_name(&mut self, index: u32) -> Vec<u8> {
         let name = self.archive.records.get(index as usize).map_or(&[][..], |r| &r.name);
-        recorded_name(EE_SCREENS_TEXT_PGS_NAME, index, name)
+        sgvw::text("summary_player", index, || post_game_calls::name(name))
     }
     fn history(&mut self, sim_world: &ee_sim::World) -> EeScreensPgsHistory {
         let begun = sgvw::begin();

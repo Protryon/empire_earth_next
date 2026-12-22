@@ -340,8 +340,8 @@ impl SettingsHost for Driver {
     fn release_mouse(&mut self, control: u32) {
         self.line(format!("release {control}"));
     }
-    fn show(&mut self, control: u32, mode: u32) {
-        self.line(format!("mode {control} {mode}"));
+    fn show(&mut self, control: u32, shown: bool) {
+        self.line(format!("mode {control} {}", u32::from(shown)));
     }
     fn label_number(&mut self, control: u32, value: i32) {
         self.line(format!("label {control} '{value}' 1"));
@@ -396,34 +396,23 @@ impl SettingsHost for Driver {
     fn put_settings(&mut self, settings: &EeScreensSettingsRecord) {
         self.settings.r = *settings;
     }
-    fn text(&mut self, which: u32, arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
-        let of = |d: &Driver| if arg != 0 { d.defaults.clone() } else { d.settings.clone() };
-        let s: String = match which {
-            EE_SCREENS_TEXT_RASTERIZER_SETTING => of(self).rasterizer,
-            EE_SCREENS_TEXT_AUDIO_DEVICE => of(self).device,
-            EE_SCREENS_TEXT_DISPLAY_RASTERIZER => self.displays[arg as usize].name.clone(),
-            EE_SCREENS_TEXT_DISPLAY_SCREEN => {
-                self.displays[(arg >> 16) as usize].screens[(arg & 0xffff) as usize].name.clone()
-            }
-            EE_SCREENS_TEXT_RASTERIZER_NAME => self.rasterizer_names.get(arg as usize).cloned().unwrap_or_default(),
-            EE_SCREENS_TEXT_ADAPTERS => (0..self.adapters).map(|i| format!("A{i}\0")).collect(),
-            EE_SCREENS_TEXT_OUTPUT_DEVICES => {
-                let n = self.devices;
-                self.line(format!("devices {n}"));
-                (0..n)
-                    .map(|i| if i == 2 { format!("dev{i} with a long name\0") } else { format!("dev{i}\0") })
-                    .collect()
-            }
-            _ => panic!("text {which:#x}"),
-        };
-        s.into_bytes()
+    fn system_output_devices(&mut self) -> Vec<Vec<u8>> {
+        let n = self.devices;
+        self.line(format!("devices {n}"));
+        let name = |i| if i == 2 { format!("dev{i} with a long name") } else { format!("dev{i}") };
+        (0..n).map(|i| name(i).into_bytes()).collect()
     }
-    fn put_text(&mut self, which: u32, _: u32, t: &[u8], _sim_world: &mut ee_sim::World) {
-        match which {
-            EE_SCREENS_TEXT_RASTERIZER_SETTING => self.settings.rasterizer = text(t),
-            EE_SCREENS_TEXT_AUDIO_DEVICE => self.settings.device = text(&t[..t.len().min(127)]),
-            _ => panic!("put {which:#x}"),
-        }
+    fn audio_device(&mut self, defaults: bool) -> Vec<u8> {
+        if defaults { &self.defaults } else { &self.settings }.device.clone().into_bytes()
+    }
+    fn set_audio_device(&mut self, name: &[u8]) {
+        self.settings.device = text(&name[..name.len().min(127)]);
+    }
+    fn rasterizer_setting(&mut self, defaults: bool) -> Vec<u8> {
+        if defaults { &self.defaults } else { &self.settings }.rasterizer.clone().into_bytes()
+    }
+    fn set_rasterizer_setting(&mut self, name: &[u8]) {
+        self.settings.rasterizer = text(name);
     }
     fn modes(&mut self, rasterizer: u32, screen: u32) -> Vec<EeScreensVideoMode> {
         for r in self.displays.iter().filter(|r| r.index == rasterizer) {
@@ -566,6 +555,18 @@ fn replays_the_cpp_golden() {
 
 /// Reconstruct the argument words only at the historical replay boundary.
 impl SettingsActions for Driver {
+    fn rasterizer_name(&mut self, index: u32) -> Vec<u8> {
+        self.rasterizer_names.get(index as usize).cloned().unwrap_or_default().into_bytes()
+    }
+    fn display_rasterizer(&mut self, index: u32) -> Vec<u8> {
+        self.displays[index as usize].name.clone().into_bytes()
+    }
+    fn display_screen(&mut self, rasterizer: u32, screen: u32) -> Vec<u8> {
+        self.displays[rasterizer as usize].screens[screen as usize].name.clone().into_bytes()
+    }
+    fn network_adapters(&mut self) -> Vec<Vec<u8>> {
+        (0..self.adapters).map(|i| format!("A{i}").into_bytes()).collect()
+    }
     fn close_screen(&mut self) {
         self.replay(EE_SCREENS_OP_CLOSE_FORM, 0, 0);
     }

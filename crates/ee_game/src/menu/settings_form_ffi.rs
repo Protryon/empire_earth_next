@@ -3,11 +3,11 @@
 use std::sync::{Arc, Mutex};
 
 use crate::iced_ui::with_settings;
-use crate::menu::menus::*;
-use crate::menu::menus_ffi::Form;
 use crate::menu::settings::EeScreensVideoMode;
 use crate::menu::settings_form::*;
-use crate::ui_host::{game_calls, game_cpp::Ffi};
+use crate::ui_host::game_cpp::{Cpp, EeScreensShimText, Ffi};
+use crate::ui_host::{game_calls, game_texts, game_view, texts_calls};
+use crate::ui_runtime::ui_objects::UiSignal;
 
 /// The settings members the form reads and writes (`EEGameSettings`' base `EeAppSettingsFields`): (record field,
 /// member) pairs handed to `$m`.
@@ -45,7 +45,6 @@ pub(crate) fn is_in_game() -> bool {
 /// Keep the catalog of the manager that started dispatch through any
 /// follow-up events, even if an action replaces or closes the manager.
 pub(crate) struct SettingsSession {
-    form: Form,
     graphics: Option<Arc<ee_render::renderer::system::Graphics>>,
     effects: Option<Arc<ee_sim::world::graphic_effects::GraphicEffects>>,
 }
@@ -54,7 +53,6 @@ impl SettingsSession {
     pub(crate) fn new() -> Self {
         let manager = crate::ui_runtime::ui_objects::manager();
         Self {
-            form: Form::model(),
             graphics: manager.as_ref().map(|m| m.owner.graphics()),
             effects: manager.map(|m| m.session.graphic_effects.clone()),
         }
@@ -100,7 +98,7 @@ pub(crate) fn set_open_event(event: u32) {
 /// The form pushed on the screen stack (`nav_push`): its controls made from their rows the first time (the toolkit
 /// made the form once), then its open event, as the toolkit's push ran it.
 pub(crate) fn opened(sim_world: &mut ee_sim::World) {
-    build(sim_world);
+    build();
     let event = with_settings(|m| m.open_event);
     if event != 0 {
         dispatch(event, sim_world);
@@ -108,7 +106,7 @@ pub(crate) fn opened(sim_world: &mut ee_sim::World) {
 }
 
 /// The controls made from their table rows, once.
-fn build(sim_world: &mut ee_sim::World) {
+fn build() {
     if with_settings(|m| m.built) {
         return;
     }
@@ -119,9 +117,7 @@ fn build(sim_world: &mut ee_sim::World) {
             return;
         }
     };
-    let mut game = Form::model();
-    let specs =
-        crate::menu::settings_model::specs(&db, GS_FORM, &mut |id| game.get(EE_SCREENS_TEXT_STRING, id, sim_world));
+    let specs = crate::menu::settings_model::specs(&db, GS_FORM, &mut game_calls::string);
     with_settings(|m| m.build(specs));
 }
 
@@ -135,8 +131,8 @@ pub(crate) fn act(control: u32, act: crate::menu::settings_model::SettingsAct, s
 }
 
 impl SettingsHost for SettingsSession {
-    fn show_blood_allowed(&mut self, world: &mut ee_sim::World) -> bool {
-        self.form.op(EE_SCREENS_GAME_NOT_KOREAN, 0, 0, 0, 0, world) != 0
+    fn show_blood_allowed(&mut self, _: &mut ee_sim::World) -> bool {
+        game_view::show_blood_allowed(&mut Ffi)
     }
     fn group(&mut self, _form: Option<u32>, group: u32, enable: bool) {
         with_settings(|m| m.groups.insert(group, enable));
@@ -204,8 +200,8 @@ impl SettingsHost for SettingsSession {
     }
     // The settings screen never captures the toolkit mouse.
     fn release_mouse(&mut self, _control: u32) {}
-    fn show(&mut self, control: u32, mode: u32) {
-        with_settings(|m| m.control(control).visible = mode != 0);
+    fn show(&mut self, control: u32, shown: bool) {
+        with_settings(|m| m.control(control).visible = shown);
     }
     fn label_number(&mut self, control: u32, value: i32) {
         with_settings(|m| m.control(control).text = value.to_string().into_bytes());
@@ -220,8 +216,8 @@ impl SettingsHost for SettingsSession {
         let t = crate::menu::settings_model::Trigger { kind: trigger, event };
         with_settings(|m| m.set_trigger(control, t));
     }
-    fn slider_label(&mut self, slider: u32, label: u32, off: Option<u32>, sim_world: &mut ee_sim::World) {
-        let off = off.map(|id| self.form.get(EE_SCREENS_TEXT_STRING, id, sim_world));
+    fn slider_label(&mut self, slider: u32, label: u32, off: Option<u32>, _: &mut ee_sim::World) {
+        let off = off.map(game_calls::string);
         with_settings(|m| m.set_slider_label(slider, label, off));
     }
     fn music_file(&mut self) -> Vec<u8> {
@@ -230,11 +226,11 @@ impl SettingsHost for SettingsSession {
     fn set_music_file(&mut self, text: &[u8]) {
         with_settings(|m| m.music = text.to_vec());
     }
-    fn string(&mut self, id: u32, sim_world: &mut ee_sim::World) -> Vec<u8> {
-        self.form.get(EE_SCREENS_TEXT_STRING, id, sim_world)
+    fn string(&mut self, id: u32, _: &mut ee_sim::World) -> Vec<u8> {
+        game_calls::string(id)
     }
-    fn question(&mut self, text: &[u8], sim_world: &mut ee_sim::World) {
-        self.form.put(EE_SCREENS_TEXT_QUESTION, 0, text, sim_world);
+    fn question(&mut self, text: &[u8], _: &mut ee_sim::World) {
+        Ffi.tp_question(EeScreensShimText::of(text));
     }
     fn pop(&mut self, sim_world: &mut ee_sim::World) {
         crate::iced_ui::close_top(sim_world);
@@ -263,11 +259,20 @@ impl SettingsHost for SettingsSession {
         });
         crate::gamecpp::preferences::publish_settings(&s, self.effects.as_deref());
     }
-    fn text(&mut self, which: u32, arg: u32, sim_world: &mut ee_sim::World) -> Vec<u8> {
-        self.form.get(which, arg, sim_world)
+    fn system_output_devices(&mut self) -> Vec<Vec<u8>> {
+        texts_calls::output_devices(&mut Ffi)
     }
-    fn put_text(&mut self, which: u32, arg: u32, text: &[u8], sim_world: &mut ee_sim::World) {
-        self.form.put(which, arg, text, sim_world);
+    fn audio_device(&mut self, defaults: bool) -> Vec<u8> {
+        game_view::audio_device(&mut Ffi, defaults)
+    }
+    fn set_audio_device(&mut self, name: &[u8]) {
+        Ffi.tp_audio_device(EeScreensShimText::of(name));
+    }
+    fn rasterizer_setting(&mut self, defaults: bool) -> Vec<u8> {
+        game_view::rasterizer_setting(&mut Ffi, defaults)
+    }
+    fn set_rasterizer_setting(&mut self, name: &[u8]) {
+        Ffi.tp_rasterizer_setting(EeScreensShimText::of(name));
     }
     fn modes(&mut self, rasterizer: u32, screen: u32) -> Vec<EeScreensVideoMode> {
         crate::menu::display_modes::modes(rasterizer, screen)
@@ -281,23 +286,35 @@ impl SettingsHost for SettingsSession {
 }
 
 impl SettingsActions for SettingsSession {
+    fn rasterizer_name(&mut self, index: u32) -> Vec<u8> {
+        game_texts::rasterizer_name(&mut Ffi, index)
+    }
+    fn display_rasterizer(&mut self, index: u32) -> Vec<u8> {
+        game_texts::display_rasterizer_name(&mut Ffi, index)
+    }
+    fn display_screen(&mut self, rasterizer: u32, screen: u32) -> Vec<u8> {
+        game_texts::display_screen_name(&mut Ffi, rasterizer, screen)
+    }
+    fn network_adapters(&mut self) -> Vec<Vec<u8>> {
+        texts_calls::network_adapters(&mut Ffi)
+    }
     fn close_screen(&mut self) {
         crate::ui_runtime::ui_objects_ffi::close_form();
     }
-    fn display_changed(&mut self, world: &mut ee_sim::World) {
-        self.form.op(EE_SCREENS_OP_DISPLAY_CHANGED, 0, 0, 0, 0, world);
+    fn display_changed(&mut self, _: &mut ee_sim::World) {
+        UiSignal::DisplayChanged.post();
     }
     fn resize_menu(&mut self, world: &mut ee_sim::World) {
         game_calls::resize_menu(&mut Ffi, world)
     }
-    fn change_rasterizer(&mut self, rasterizer: u32, screen: u32, world: &mut ee_sim::World) {
-        self.form.op(EE_SCREENS_GAME_CHANGE_RASTERIZER, rasterizer, screen, 0, 0, world);
+    fn change_rasterizer(&mut self, rasterizer: u32, screen: u32, _: &mut ee_sim::World) {
+        UiSignal::ChangeRasterizer(rasterizer.cast_signed(), screen.cast_signed()).post();
     }
-    fn rasterizer_count(&mut self, world: &mut ee_sim::World) -> u32 {
-        self.form.op(EE_SCREENS_GAME_RASTERIZER_COUNT, 0, 0, 0, 0, world)
+    fn rasterizer_count(&mut self, _: &mut ee_sim::World) -> u32 {
+        game_view::rasterizer_count(&mut Ffi)
     }
-    fn current_rasterizer(&mut self, world: &mut ee_sim::World) -> u32 {
-        self.form.op(EE_SCREENS_GAME_CURRENT_RASTERIZER, 0, 0, 0, 0, world)
+    fn current_rasterizer(&mut self, _: &mut ee_sim::World) -> u32 {
+        game_view::current_rasterizer(&mut Ffi)
     }
     fn screen_count(&mut self, rasterizer: u32) -> u32 {
         game_calls::screen_count(&mut Ffi, rasterizer)
@@ -322,8 +339,8 @@ impl SettingsActions for SettingsSession {
     fn left_handed(&mut self, enabled: bool) {
         game_calls::left_handed(&mut Ffi, enabled)
     }
-    fn is_server(&mut self, world: &mut ee_sim::World) -> bool {
-        self.form.op(EE_SCREENS_GAME_IS_SERVER, 0, 0, 0, 0, world) != 0
+    fn is_server(&mut self, _: &mut ee_sim::World) -> bool {
+        game_view::is_server(&mut Ffi)
     }
     fn pause(&mut self) {
         game_calls::pause(&mut Ffi)
@@ -343,14 +360,14 @@ impl SettingsActions for SettingsSession {
     fn ambient(&mut self, enabled: bool) {
         game_calls::ambient(&mut Ffi, enabled)
     }
-    fn set_reverb(&mut self, enabled: bool, world: &mut ee_sim::World) {
-        self.form.op(EE_SCREENS_GAME_REVERB, enabled as u32, 0, 0, 0, world);
+    fn set_reverb(&mut self, enabled: bool, _: &mut ee_sim::World) {
+        game_view::set_reverb(&mut Ffi, enabled);
     }
-    fn max_channels(&mut self, world: &mut ee_sim::World) -> u32 {
-        self.form.op(EE_SCREENS_GAME_GET_CHANNELS, 0, 0, 0, 0, world)
+    fn max_channels(&mut self, _: &mut ee_sim::World) -> u32 {
+        game_view::max_channels(&mut Ffi)
     }
-    fn set_max_channels(&mut self, channels: u32, world: &mut ee_sim::World) {
-        self.form.op(EE_SCREENS_GAME_CHANNELS, channels, 0, 0, 0, world);
+    fn set_max_channels(&mut self, channels: u32, _: &mut ee_sim::World) {
+        game_view::set_max_channels(&mut Ffi, channels);
     }
     fn music_start(&mut self) {
         game_calls::music_start(&mut Ffi)
@@ -358,25 +375,25 @@ impl SettingsActions for SettingsSession {
     fn music_stop(&mut self) {
         game_calls::music_stop(&mut Ffi)
     }
-    fn conductor_enabled(&mut self, world: &mut ee_sim::World) -> bool {
-        self.form.op(EE_SCREENS_GAME_GET_CONDUCTOR_STATE, 0, 0, 0, 0, world) == 1
+    fn conductor_enabled(&mut self, _: &mut ee_sim::World) -> bool {
+        game_view::conductor_enabled(&mut Ffi)
     }
-    fn set_conductor_enabled(&mut self, enabled: bool, world: &mut ee_sim::World) {
-        self.form.op(EE_SCREENS_GAME_CONDUCTOR_STATE, enabled as u32, 0, 0, 0, world);
+    fn set_conductor_enabled(&mut self, enabled: bool, _: &mut ee_sim::World) {
+        game_view::set_conductor_enabled(&mut Ffi, enabled);
     }
     fn ui_music_volume(&mut self, volume: f32) {
         game_calls::ui_music_volume(&mut Ffi, volume)
     }
-    fn set_conductor_volume(&mut self, volume: f32, world: &mut ee_sim::World) -> i32 {
-        self.form.op(EE_SCREENS_GAME_CONDUCTOR_VOLUME, volume.to_bits(), 0, 0, 0, world) as i32
+    fn set_conductor_volume(&mut self, volume: f32, _: &mut ee_sim::World) -> i32 {
+        game_view::set_conductor_volume(&mut Ffi, volume)
     }
-    fn conductor_volume(&mut self, world: &mut ee_sim::World) -> f32 {
-        f32::from_bits(self.form.op(EE_SCREENS_GAME_GET_CONDUCTOR_VOLUME, 0, 0, 0, 0, world))
+    fn conductor_volume(&mut self, _: &mut ee_sim::World) -> f32 {
+        game_view::conductor_volume(&mut Ffi)
     }
-    fn set_master_volume(&mut self, volume: f32, world: &mut ee_sim::World) -> i32 {
-        self.form.op(EE_SCREENS_GAME_MASTER_VOLUME, volume.to_bits(), 0, 0, 0, world) as i32
+    fn set_master_volume(&mut self, volume: f32, _: &mut ee_sim::World) -> i32 {
+        game_view::set_master_volume(&mut Ffi, volume)
     }
-    fn master_volume(&mut self, world: &mut ee_sim::World) -> f32 {
-        f32::from_bits(self.form.op(EE_SCREENS_GAME_GET_MASTER_VOLUME, 0, 0, 0, 0, world))
+    fn master_volume(&mut self, _: &mut ee_sim::World) -> f32 {
+        game_view::master_volume(&mut Ffi)
     }
 }

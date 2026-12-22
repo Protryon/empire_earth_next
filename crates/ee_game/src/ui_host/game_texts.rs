@@ -1,19 +1,9 @@
-//! The screens' texts (`ee_screenscpp_text`, `ee_screenscpp_put_text`, `UI Events/EEScreens.cpp`) in Rust (UI lane
-//! round 7): each case that was more than one C++ statement is here, over the one-statement shims of [`Cpp`]
-//! (`game_cpp.rs`), as `game_calls.rs` does for the calls. The dispatchers' adapter (`menus_ffi.rs` `Form`) asks
-//! [`text`] and [`put`] before the C++ host; a text that is not here goes on to it.
+//! What the screens ask of the game's files and names in more than one step, over the one-statement calls of [`Cpp`]
+//! (`game_cpp.rs`), as `game_calls.rs` does for the other calls.
 
-use crate::civilization::civ_choice::EE_SCREENS_TEXT_PDCS_LOAD;
 use crate::hud::main_game::QuickSave;
 use crate::lobby::lobby_calls::{lobby_load, options_of, LobbyLoad};
-use crate::lobby::lobby_form::{
-    EE_SCREENS_TEXT_LE_CHECK_LOAD, EE_SCREENS_TEXT_LE_MAP_DISPLAY, EE_SCREENS_TEXT_LE_OPEN_HEADER,
-};
-use crate::menu::menus::{EE_SCREENS_TEXT_SERVER, EE_SCREENS_TEXT_STRING, EE_SCREENS_TEXT_STRING_CHECKED};
-use crate::menu::settings_form::{
-    EE_SCREENS_TEXT_DISPLAY_RASTERIZER, EE_SCREENS_TEXT_DISPLAY_SCREEN, EE_SCREENS_TEXT_RASTERIZER_NAME,
-};
-use crate::ui_host::game_calls::{new_local_server, string, with_lobby_options};
+use crate::ui_host::game_calls::{new_local_server, with_lobby_options};
 use crate::ui_host::game_cpp::{
     Cpp, EeScreensShimFileOut as OutFile, EeScreensShimLongOut as OutL, EeScreensShimOut as Out,
     EeScreensShimText as Text,
@@ -21,7 +11,7 @@ use crate::ui_host::game_cpp::{
 use ee_base::fs::FileHandle;
 
 /// A put's texts joined by 0 bytes (`Parts`: at least three, the missing ones empty).
-pub(crate) fn parts(text: &[u8]) -> Vec<&[u8]> {
+fn parts(text: &[u8]) -> Vec<&[u8]> {
     let mut p: Vec<&[u8]> = text.split(|b| *b == 0).collect();
     while p.len() < 3 {
         p.push(b"");
@@ -36,41 +26,37 @@ fn out_text(f: impl FnOnce(Out)) -> Vec<u8> {
     t
 }
 
-/// The text `which` (its argument `arg`): `Some(None)` for a missing one, `None` for a text that is not here.
-pub(crate) fn text<C: Cpp + ?Sized>(
-    c: &mut C,
-    _form: usize,
-    which: u32,
-    arg: u32,
-    sim_world: &ee_sim::World,
-) -> Option<Option<Vec<u8>>> {
-    Some(match which {
-        EE_SCREENS_TEXT_STRING => Some(string(arg)),
-        EE_SCREENS_TEXT_STRING_CHECKED => crate::hud::hud_direct::resource_string(arg as i64).map(|s| s.to_vec()),
-        // the settings' (settings_form.rs): the display devices' and the rasterizers' names ("" past the lists)
-        EE_SCREENS_TEXT_DISPLAY_RASTERIZER => Some(if arg < c.display_rasterizer_count() {
-            out_text(|o| c.display_rasterizer_name(arg, o))
-        } else {
-            vec![]
-        }),
-        EE_SCREENS_TEXT_DISPLAY_SCREEN => {
-            let (r, s) = (arg >> 16, arg & 0xffff);
-            Some(if r < c.display_rasterizer_count() && s < c.display_screen_count(r) {
-                out_text(|o| c.display_screen_name(r, s, o))
-            } else {
-                vec![]
-            })
-        }
-        EE_SCREENS_TEXT_RASTERIZER_NAME => {
-            Some(if arg < c.rasterizer_count() { out_text(|o| c.rasterizer_name(arg, o)) } else { vec![] })
-        }
-        EE_SCREENS_TEXT_LE_MAP_DISPLAY => {
-            // the options' map type's generator display name
-            let options = options_of(c, arg, sim_world);
-            Some(out_text(|o| c.le_map_display(options, o)))
-        }
-        _ => return None,
-    })
+/// A display device's name, empty past the list.
+pub(crate) fn display_rasterizer_name<C: Cpp + ?Sized>(c: &mut C, index: u32) -> Vec<u8> {
+    if index < c.display_rasterizer_count() {
+        out_text(|o| c.display_rasterizer_name(index, o))
+    } else {
+        Vec::new()
+    }
+}
+
+/// The name of a display device's screen, empty past the lists.
+pub(crate) fn display_screen_name<C: Cpp + ?Sized>(c: &mut C, rasterizer: u32, screen: u32) -> Vec<u8> {
+    if rasterizer < c.display_rasterizer_count() && screen < c.display_screen_count(rasterizer) {
+        out_text(|o| c.display_screen_name(rasterizer, screen, o))
+    } else {
+        Vec::new()
+    }
+}
+
+/// A rasterizer's name, empty past the list.
+pub(crate) fn rasterizer_name<C: Cpp + ?Sized>(c: &mut C, index: u32) -> Vec<u8> {
+    if index < c.rasterizer_count() {
+        out_text(|o| c.rasterizer_name(index, o))
+    } else {
+        Vec::new()
+    }
+}
+
+/// The name shown for the map type of the lobby options `source` names.
+pub(crate) fn map_display<C: Cpp + ?Sized>(c: &mut C, source: u32, sim_world: &ee_sim::World) -> Vec<u8> {
+    let options = options_of(c, source, sim_world);
+    out_text(|o| c.le_map_display(options, o))
 }
 
 /// Loads the last quick save, or the auto save; `not_found` is shown when its file is missing.
@@ -91,44 +77,49 @@ pub(crate) fn quick_load<C: Cpp + ?Sized>(c: &mut C, save: QuickSave, not_found:
     }
 }
 
-/// The texts `text` into `which` (its argument `arg`): its answer, `None` for a text that is not here.
-pub(crate) fn put<C: Cpp + ?Sized>(
+/// The random map's local server, the old communications deleted first, and `human`'s connection request.
+pub(crate) fn start_local_server<C: Cpp + ?Sized>(
     c: &mut C,
-    _form: usize,
-    which: u32,
-    arg: u32,
-    text: &[u8],
-    sim_world: &mut ee_sim::World,
+    human: &[u8],
     world_cell: &'static crate::sim_world::WorldCell,
-) -> Option<u32> {
-    let t = Text::of(text);
-    Some(match which {
-        EE_SCREENS_TEXT_SERVER => {
-            // the random map's local server (the old communications deleted) and the human's connection request
-            new_local_server(c, world_cell);
-            c.send_connection_request(t);
-            0
-        }
-        EE_SCREENS_TEXT_LE_OPEN_HEADER => {
-            // the load screen's: the header kept for the transfers, the options and the slots
-            let p = parts(text);
-            c.lobby_header_delete();
-            c.lobby_header_new(sim_world);
-            c.lobby_file_clear();
-            lobby_load(c, p[0], p[1], LobbyLoad::Lobby(arg), sim_world)
-        }
-        EE_SCREENS_TEXT_LE_CHECK_LOAD => {
-            // the start's check of the chosen file (its own header, freed after)
-            let p = parts(text);
-            lobby_load(c, p[0], p[1], LobbyLoad::Start, sim_world)
-        }
-        EE_SCREENS_TEXT_PDCS_LOAD => {
-            c.pdcs_name_reset();
-            c.pdcs_upgrades_clear();
-            c.pdcs_load(t, sim_world)
-        }
-        _ => return None,
-    })
+) {
+    new_local_server(c, world_cell);
+    c.send_connection_request(Text::of(human));
+}
+
+/// The lobby's chosen file (its name, a 0 byte, its directory) opened: the header kept for the transfers, the options
+/// and the slots read from it.
+pub(crate) fn open_lobby_header<C: Cpp + ?Sized>(
+    c: &mut C,
+    load_type: u32,
+    file: &[u8],
+    sim_world: &mut ee_sim::World,
+) -> u32 {
+    let p = parts(file);
+    c.lobby_header_delete();
+    c.lobby_header_new(sim_world);
+    c.lobby_file_clear();
+    lobby_load(c, p[0], p[1], LobbyLoad::Lobby(load_type), sim_world)
+}
+
+/// The start's check of the chosen file (its name, a 0 byte, its directory) with a header of its own, freed after.
+pub(crate) fn check_load<C: Cpp + ?Sized>(c: &mut C, file: &[u8], sim_world: &mut ee_sim::World) -> u32 {
+    let p = parts(file);
+    lobby_load(c, p[0], p[1], LobbyLoad::Start, sim_world)
+}
+
+/// The civilization in `file` made the chosen one; the code it could not be loaded with.
+pub(crate) fn load_civilization<C: Cpp + ?Sized>(
+    c: &mut C,
+    file: &[u8],
+    sim_world: &mut ee_sim::World,
+) -> Result<(), u32> {
+    c.pdcs_name_reset();
+    c.pdcs_upgrades_clear();
+    match c.pdcs_load(Text::of(file), sim_world) {
+        0 => Ok(()),
+        code => Err(code),
+    }
 }
 
 /// The cheat `line` spells, if it does, sent.

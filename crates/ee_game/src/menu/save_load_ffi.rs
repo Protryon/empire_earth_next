@@ -7,13 +7,12 @@ use ee_sim::World;
 
 use crate::hud::main_game::MainGameHost;
 use crate::iced_ui::nav::FileSource;
-use crate::menu::menus::EE_SCREENS_TEXT_STRING;
 use crate::menu::menus_ffi::{control_call, ControlCall, Form};
 use crate::menu::save_load::*;
 use crate::ui_host::{
     game_calls,
     game_cpp::{Cpp, EeScreensShimText, Ffi},
-    game_texts,
+    game_texts, game_view,
 };
 use crate::ui_runtime::ui_objects_ffi;
 
@@ -123,8 +122,8 @@ impl SaveLoadHost for Form {
     fn post_event(&mut self, event: u32, _: &mut World) {
         game_calls::post_event(&mut Ffi, event);
     }
-    fn string(&mut self, id: u32, world: &mut World) -> Vec<u8> {
-        self.get(EE_SCREENS_TEXT_STRING, id, world)
+    fn string(&mut self, id: u32, _: &mut World) -> Vec<u8> {
+        game_calls::string(id)
     }
     fn message(&mut self, text: &[u8]) {
         Ffi.tp_message(EeScreensShimText::of(text), true);
@@ -150,8 +149,8 @@ impl SaveLoadHost for Form {
         }
     }
 
-    fn free_camera(&mut self, world: &World) -> bool {
-        self.view_flag(EE_SCREENS_GAME_FREE_CAMERA, 0, world)
+    fn free_camera(&mut self, _: &World) -> bool {
+        game_view::free_camera()
     }
     fn is_multiplayer(&mut self, world: &World) -> bool {
         MainGameHost::is_multiplayer(self, world)
@@ -160,13 +159,13 @@ impl SaveLoadHost for Form {
         MainGameHost::is_server(self, world)
     }
     fn screen_active(&mut self, world: &World) -> bool {
-        self.view_flag(EE_SCREENS_GAME_SCREEN_ACTIVE, 0, world)
+        game_view::screen_active(&mut Ffi, world)
     }
     fn in_editor(&mut self) -> bool {
         crate::ui_runtime::ui_objects::in_scenario_editor()
     }
-    fn has_saved_main_form(&mut self, world: &World) -> bool {
-        self.view_flag(EE_SCREENS_GAME_SAVED_MAIN_FORM, 0, world)
+    fn has_saved_main_form(&mut self, _: &World) -> bool {
+        game_view::has_saved_main_form(&mut Ffi)
     }
     fn ticks_processed(&mut self, world: &World) -> u32 {
         MainGameHost::ticks_processed(self, world)
@@ -175,19 +174,17 @@ impl SaveLoadHost for Form {
         game_calls::pause_server(&mut Ffi);
     }
 
-    fn extension(&mut self, kind: FileKind, world: &mut World) -> Vec<u8> {
-        let which = match kind {
-            FileKind::SavedGame => EE_SCREENS_TEXT_SAVED_EXTENSION,
-            FileKind::Scenario => EE_SCREENS_TEXT_SCENARIO_EXTENSION,
-        };
-        self.get(which, 0, world)
+    fn extension(&mut self, kind: FileKind, _: &mut World) -> Vec<u8> {
+        match kind {
+            FileKind::SavedGame => game_view::saved_game_extension(&mut Ffi),
+            FileKind::Scenario => game_view::scenario_extension(&mut Ffi),
+        }
     }
-    fn last_name(&mut self, kind: FileKind, world: &mut World) -> Vec<u8> {
-        let which = match kind {
-            FileKind::SavedGame => EE_SCREENS_TEXT_LOAD_SAVED_NAME,
-            FileKind::Scenario => EE_SCREENS_TEXT_LOAD_SCENARIO_NAME,
-        };
-        self.get(which, 0, world)
+    fn last_name(&mut self, kind: FileKind, _: &mut World) -> Vec<u8> {
+        match kind {
+            FileKind::SavedGame => game_view::last_saved_game(&mut Ffi),
+            FileKind::Scenario => game_view::last_scenario(&mut Ffi),
+        }
     }
     fn set_last_name(&mut self, kind: FileKind, name: &[u8]) {
         let name = EeScreensShimText::of(name);

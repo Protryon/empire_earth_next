@@ -12,12 +12,11 @@ use crate::iced_ui::{
     FORM_CHAT_LOG,
 };
 use crate::menu::chat::*;
-use crate::menu::menus::EE_SCREENS_TEXT_STRING;
 use crate::menu::menus_ffi::{control_call, ControlCall, Form};
 use crate::ui_host::{
     game_calls,
     game_cpp::{Cpp, EeScreensShimText, Ffi},
-    game_texts,
+    game_texts, game_view,
 };
 use crate::ui_runtime::ui_objects;
 
@@ -35,14 +34,14 @@ fn log(change: impl FnOnce(&mut Model)) {
 }
 
 impl ChatInputView for Form {
-    fn string(&mut self, id: u32, world: &mut World) -> Vec<u8> {
-        self.get(EE_SCREENS_TEXT_STRING, id, world)
+    fn string(&mut self, id: u32, _: &mut World) -> Vec<u8> {
+        game_calls::string(id)
     }
     fn typed(&mut self) -> Vec<u8> {
         iced_ui::nav_edit_text(CTL_EDIT)
     }
     fn observer(&mut self, world: &World) -> bool {
-        self.view_flag(EE_SCREENS_GAME_CH_OBSERVER, 0, world)
+        game_view::chat_observer(world)
     }
     fn checked(&mut self, recipient: Recipient) -> bool {
         input(recipient.control(), ControlCall::RadioChecked) != 0
@@ -87,13 +86,13 @@ impl ChatInputHost for Form {
         MainGameHost::has_player(self, world)
     }
     fn chat_type(&mut self, world: &World) -> u32 {
-        self.view(EE_SCREENS_GAME_CH_PLAYER_TYPE, 0, 0, world).unwrap_or(0)
+        game_view::chat_type(world)
     }
     fn send_recipient(&mut self, recipient: Recipient) {
         hud_sends::send(&hud_sends::chat_type(recipient.chat_type()));
     }
     fn cheats_enabled(&mut self, world: &World) -> bool {
-        self.view_flag(EE_SCREENS_GAME_CH_CHEATS, 0, world)
+        game_view::cheats_enabled(world)
     }
     fn send_cheat(&mut self, line: &[u8], world: &mut World) {
         let owner = ui_objects::ui().expect("active menu interface").owner;
@@ -105,20 +104,14 @@ impl ChatInputHost for Form {
 }
 
 impl ChatLogHost for Form {
-    fn string(&mut self, id: u32, world: &mut World) -> Vec<u8> {
-        self.get(EE_SCREENS_TEXT_STRING, id, world)
+    fn string(&mut self, id: u32, _: &mut World) -> Vec<u8> {
+        game_calls::string(id)
     }
-    fn entries(&mut self, world: &World) -> Vec<ChatEntry> {
-        let count = self.view(EE_SCREENS_GAME_CL_COUNT, 0, 0, world).unwrap_or(0);
-        (0..count)
-            .map(|entry| ChatEntry {
-                sender: self.view_text(EE_SCREENS_TEXT_CL_NAME, entry, world).unwrap_or_default(),
-                text: self.view_text(EE_SCREENS_TEXT_CL_TEXT, entry, world).unwrap_or_default(),
-            })
-            .collect()
+    fn entries(&mut self, _: &World) -> Vec<ChatEntry> {
+        game_view::chat_log()
     }
     fn player_name(&mut self, world: &mut World) -> Vec<u8> {
-        self.get(EE_SCREENS_TEXT_CL_PLAYER, 0, world)
+        game_view::current_player_name(&mut Ffi, world)
     }
     fn start(&mut self) {
         log(|model| {

@@ -246,7 +246,7 @@ impl crate::menu::settings_form::SettingsHost for RealAuditHost {
         Vec::new()
     }
     fn release_mouse(&mut self, _control: u32) {}
-    fn show(&mut self, _control: u32, _mode: u32) {}
+    fn show(&mut self, _control: u32, _shown: bool) {}
     fn label_number(&mut self, _control: u32, _value: i32) {}
     fn entity_id(&mut self) -> Option<u32> {
         None
@@ -272,10 +272,17 @@ impl crate::menu::settings_form::SettingsHost for RealAuditHost {
         crate::menu::settings_form::EeScreensSettingsRecord::default()
     }
     fn put_settings(&mut self, _settings: &crate::menu::settings_form::EeScreensSettingsRecord) {}
-    fn text(&mut self, _which: u32, _arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
-        b"Default Audio\0".to_vec()
+    fn system_output_devices(&mut self) -> Vec<Vec<u8>> {
+        vec![b"Default Audio".to_vec()]
     }
-    fn put_text(&mut self, _which: u32, _arg: u32, _text: &[u8], _sim_world: &mut ee_sim::World) {}
+    fn audio_device(&mut self, _: bool) -> Vec<u8> {
+        Vec::new()
+    }
+    fn set_audio_device(&mut self, _: &[u8]) {}
+    fn rasterizer_setting(&mut self, _: bool) -> Vec<u8> {
+        Vec::new()
+    }
+    fn set_rasterizer_setting(&mut self, _: &[u8]) {}
     fn modes(&mut self, _rasterizer: u32, _screen: u32) -> Vec<crate::menu::settings::EeScreensVideoMode> {
         Vec::new()
     }

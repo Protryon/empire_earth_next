@@ -42,11 +42,6 @@ pub fn is_options_event(event: u32) -> bool {
 
 // The numbers of the shared view's reads (`ui_host::game_view`).
 
-pub const EE_SCREENS_GAME_GO_FORM_EXISTS: u32 = 0x205; // (form) -> the manager has the form
-pub const EE_SCREENS_GAME_GO_CANNOT_EXIT: u32 = 0x208; // -> the host migrating, or a playback session
-pub const EE_SCREENS_GAME_GO_USER_PAUSED: u32 = 0x20b; // -> gWorld.mUserPaused
-pub const EE_SCREENS_GAME_GO_HIDE_RESIGN: u32 = 0x20f; // -> the local player observes or the game is a scenario
-
 // The retired game effects, which `ui_host`'s replay still names.
 #[cfg(test)]
 pub const EE_SCREENS_GAME_GO_TO_EDITOR: u32 = 0x202; // the physics' 0x402, PostEnterScenarioEditor, PostPauseInformation

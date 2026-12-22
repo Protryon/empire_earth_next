@@ -1386,7 +1386,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
             Vec::new()
         }
         fn release_mouse(&mut self, _control: u32) {}
-        fn show(&mut self, _control: u32, _mode: u32) {}
+        fn show(&mut self, _control: u32, _shown: bool) {}
         fn label_number(&mut self, _control: u32, _value: i32) {}
         fn entity_id(&mut self) -> Option<u32> {
             None
@@ -1412,10 +1412,17 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
             crate::menu::settings_form::EeScreensSettingsRecord::default()
         }
         fn put_settings(&mut self, _settings: &crate::menu::settings_form::EeScreensSettingsRecord) {}
-        fn text(&mut self, _which: u32, _arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
+        fn system_output_devices(&mut self) -> Vec<Vec<u8>> {
             Vec::new()
         }
-        fn put_text(&mut self, _which: u32, _arg: u32, _text: &[u8], _sim_world: &mut ee_sim::World) {}
+        fn audio_device(&mut self, _: bool) -> Vec<u8> {
+            Vec::new()
+        }
+        fn set_audio_device(&mut self, _: &[u8]) {}
+        fn rasterizer_setting(&mut self, _: bool) -> Vec<u8> {
+            Vec::new()
+        }
+        fn set_rasterizer_setting(&mut self, _: &[u8]) {}
         fn modes(&mut self, _rasterizer: u32, _screen: u32) -> Vec<crate::menu::settings::EeScreensVideoMode> {
             Vec::new()
         }
@@ -2464,4 +2471,24 @@ fn sliced_and_tiled_widgets_have_no_seams_at_fractional_render_scales() {
         let i = ((y * 2560 + 200) * 4) as usize;
         assert_eq!((px_hud[i + 2], px_hud[i + 1], px_hud[i]), (120, 120, 115), "HUD unit panel horiz seam at y={y}");
     }
+}
+
+#[test]
+fn only_the_load_screen_keeps_an_open_event_here() {
+    for event in [19, 27, 0] {
+        for form in [FORM_MAIN_GAME, FORM_SCENARIO_EDITOR, FORM_IN_GAME_LOAD, FORM_CAMPAIGN, FORM_PAUSE_MENU] {
+            set_open_event(form, event);
+        }
+        for form in [FORM_MAIN_GAME, FORM_SCENARIO_EDITOR, FORM_CAMPAIGN, FORM_PAUSE_MENU] {
+            assert_eq!(nav_open_event(form), None, "{form}");
+        }
+        assert_eq!(nav_open_event(FORM_IN_GAME_LOAD), (event != 0).then_some(event));
+    }
+}
+
+#[test]
+fn an_absent_world_form_equals_no_current_form() {
+    assert!(current_form_is(FORM_MAIN_GAME));
+    // a model-backed screen is current only on the screen stack
+    assert!(!current_form_is(FORM_PAUSE_MENU));
 }
