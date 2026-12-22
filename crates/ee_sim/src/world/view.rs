@@ -478,7 +478,7 @@ impl<'t, T> Record<'t, T> {
 /// (`Arena<UnitId, UnitEntry>`): every view is made from an arena lookup.
 #[derive(Clone, Copy)]
 pub struct UnitView<'t> {
-    object: usize,
+    object: crate::ids::UnitHandle,
     unit_id: crate::ids::UnitId,
     kind: u8,
     world: &'t crate::World,
@@ -494,7 +494,7 @@ impl<'t> UnitView<'t> {
 
     /// Safe view of a live or dying unit in `world`'s `Units` arena by its handle (`None` for 0 or unknown),
     /// borrowing `world` directly without a [`WorldRead`] token.
-    pub fn from_world_handle(world: &'t crate::World, handle: u64) -> Option<UnitView<'t>> {
+    pub fn from_world_handle(world: &'t crate::World, handle: impl crate::ids::UnitHandleKey) -> Option<UnitView<'t>> {
         Self::from_world_id(world, world.units().id_of_handle(handle)?)
     }
 
@@ -521,7 +521,7 @@ impl<'t> UnitView<'t> {
         let (unit_id, unit) = key.into().resolve(world)?;
         let kind = unit.rts.mObjectKind.mValue;
         debug_assert!(kind <= OBJECT_COMPLEX_UNIT, "ee_sim::world: {unit_id:?} is not a unit (kind byte {kind})");
-        Some(Self { object: unit.as_handle() as usize, unit_id, kind, world, unit })
+        Some(Self { object: unit.key()?, unit_id, kind, world, unit })
     }
     /// Resolve the complex link only within this view's owning world.
     pub fn complex_unit_in(&self, world: &crate::World) -> Option<Self> {
@@ -547,7 +547,11 @@ impl<'t> UnitView<'t> {
     }
 
     fn need_unit(&self) {
-        debug_assert!(self.kind >= OBJECT_UNIT, "ee_sim::world: an EEUnit member of an RTSUnit {:#x}", self.object);
+        debug_assert!(
+            self.kind >= OBJECT_UNIT,
+            "ee_sim::world: an EEUnit member of an RTSUnit {:#x}",
+            self.object.raw()
+        );
     }
 
     fn need_complex(&self) {
@@ -555,13 +559,17 @@ impl<'t> UnitView<'t> {
             self.kind == OBJECT_COMPLEX_UNIT,
             "ee_sim::world: an EEComplexUnit member of a kind {} unit {:#x}",
             self.kind,
-            self.object
+            self.object.raw()
         );
     }
 
-    /// The unit's handle ([`Unit::as_handle`](crate::world::Unit::as_handle)).
+    /// The unit's handle, as the integer of code not yet converted.
     pub fn handle(&self) -> u64 {
-        self.object as u64
+        self.object.raw_u64()
+    }
+    /// The unit's handle.
+    pub fn key(&self) -> crate::ids::UnitHandle {
+        self.object
     }
     /// `mObjectKind` (ee_sim::units::kinds' `EE_OBJECT_*`: 0 an `RTSUnit`, 1 an `EEUnit`, 2 an `EEComplexUnit`).
     pub fn kind(&self) -> u8 {
@@ -717,7 +725,7 @@ impl<'t> UnitView<'t> {
     pub fn complex_unit_handle_in(&self, world: &crate::World) -> u64 {
         match self.unit_fields().mComplexUnit {
             None => 0,
-            Some(id) if self.unit_id == id => self.object as u64,
+            Some(id) if self.unit_id == id => self.object.raw_u64(),
             Some(id) => world.units().handle_of(id).unwrap_or(0),
         }
     }
@@ -725,7 +733,7 @@ impl<'t> UnitView<'t> {
     pub fn complex_unit_handle(&self) -> u64 {
         match self.unit_fields().mComplexUnit {
             None => 0,
-            Some(id) if self.unit_id == id => self.object as u64,
+            Some(id) if self.unit_id == id => self.object.raw_u64(),
             Some(id) => self.handle_of_opt(Some(id)),
         }
     }

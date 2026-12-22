@@ -11,7 +11,7 @@
 use std::collections::BTreeMap;
 
 use crate::astar::pm::{EePathRequestRecord, RequestRecord};
-use crate::ids::PathRequestId;
+use crate::ids::{PathRequestId, UnitHandle};
 use crate::world::game_hooks::GameWorld;
 
 /// `EECPASGFlags`' layout (ee/EECPASGFlags.h): the player and the 17 walker flags.
@@ -155,12 +155,12 @@ pub struct NodeRequests {
 impl NodeRequests {
     /// A restored node and its machine own independent walker references.
     /// Keep missing-ID diagnostics on the existing release-and-bind path.
-    pub(super) fn bind_saved(self, world: &mut crate::World, walker: u64) -> Option<u32> {
+    pub(super) fn bind_saved(self, world: &mut crate::World, walker: Option<UnitHandle>) -> Option<u32> {
         use super::pm::EE_PATH_NO_UNIT;
-        if walker == 0 {
+        let Some(walker) = walker else {
             self.apply(world);
             return Some(EE_PATH_NO_UNIT);
-        }
+        };
         let key = world.units().id_of_handle(walker)?;
         let id = world.units().get(key)?.rts.mUnitID;
         if id == EE_PATH_NO_UNIT {
@@ -494,14 +494,14 @@ mod tests {
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mUnitID = 17;
-        let (key, walker) = world.units_mut().insert(unit, false);
+        let (key, walker) = world.units_mut().insert_unit(unit, false);
         let previous = from_record_in(&mut world, RequestRecord::default());
         let next = from_record_in(&mut world, RequestRecord::default());
         let binding = NodeRequests { previous, next };
-        assert_eq!(binding.bind_saved(&mut world, u64::MAX), None);
+        assert_eq!(binding.bind_saved(&mut world, UnitHandle::from_raw(usize::MAX)), None);
         assert_eq!(get_in(&world, previous).unwrap().refs, 1);
         assert_eq!(get_in(&world, next).unwrap().refs, 1);
-        assert_eq!(binding.bind_saved(&mut world, walker), Some(17));
+        assert_eq!(binding.bind_saved(&mut world, Some(walker)), Some(17));
         assert_eq!(world.units().holders(key), Some(2));
         assert!(get_in(&world, previous).is_none());
         assert_eq!(get_in(&world, next).unwrap().refs, 2);

@@ -2058,7 +2058,7 @@ fn wall_path_tiles(s: StateRef, unit: u64, map: u64, ends: [[i32; 2]; 2]) -> i64
     let path = s.command().execute(|sim_world| {
         crate::astar::pm_entry::find_path(
             s.command().state().owner,
-            unit,
+            crate::ids::UnitHandle::from_u64(unit),
             map,
             from,
             to,

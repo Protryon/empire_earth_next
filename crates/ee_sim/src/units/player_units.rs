@@ -198,7 +198,7 @@ impl UnitChanges for crate::units::player::EeUnitsPlayerRefs<'_> {
         remove: bool,
         sim_world: &mut crate::World,
     ) {
-        crate::astar::cm_unit::update_wall_unit(owner, unit, remove, sim_world);
+        crate::astar::cm_unit::update_wall_unit(owner, crate::ids::UnitHandle::from_u64(unit), remove, sim_world);
     }
     fn camouflage(&mut self, on: bool, sim_world: &mut crate::World) {
         super::player_body::camouflage(
@@ -856,7 +856,7 @@ impl Removal {
             if let Some(tree) = super::rec::unit_mut_in(world, unit) {
                 tree.unit.mResourceAmount = 0;
             }
-            crate::astar::cm_passes::remove_player_forest_tile(world, unit);
+            crate::astar::cm_passes::remove_player_forest_tile(world, crate::ids::UnitHandle::from_u64(unit));
             return None;
         }
         call
@@ -1688,7 +1688,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             }
         }
         #[cfg(not(test))]
-        crate::astar::cm_unit::update_wall(owner, x, WallUpdate::Placed, sim_world);
+        crate::astar::cm_unit::update_wall(owner, crate::ids::UnitHandle::from_u64(x), WallUpdate::Placed, sim_world);
         #[cfg(test)]
         if !self.h.foundation(x) {
             let u = self.unit(x);
@@ -1838,7 +1838,12 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             PlacementWork::WallsOnly => {}
         }
         #[cfg(not(test))]
-        crate::astar::cm_unit::update_wall(owner, c, WallUpdate::Completed, sim_world);
+        crate::astar::cm_unit::update_wall(
+            owner,
+            crate::ids::UnitHandle::from_u64(c),
+            WallUpdate::Completed,
+            sim_world,
+        );
         #[cfg(test)]
         {
             let u = self.unit(c);

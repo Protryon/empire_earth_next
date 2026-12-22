@@ -5,6 +5,7 @@
 
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::path_splice::EePathPoint;
+use crate::ids::UnitHandle;
 
 /// A bounded tile search's window (`EEAIAStarBounds`: top, left, bottom, right).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -69,7 +70,7 @@ pub(crate) fn bounded_inputs(unit_id: u32, kind: i32, from: (i32, i32), to: (i32
 }
 
 pub(crate) struct WindowSearch {
-    pub unit: u64,
+    pub unit: Option<UnitHandle>,
     pub from: (i32, i32),
     pub to: (i32, i32),
     pub window: EePathWindow,
@@ -97,7 +98,7 @@ mod game {
     #[allow(clippy::too_many_arguments)]
     pub fn find_path_visited(
         owner: &dyn crate::world::game_hooks::GameWorld,
-        unit: u64,
+        unit: Option<UnitHandle>,
         map: u64,
         from: (i32, i32),
         to: (i32, i32),
@@ -152,7 +153,7 @@ mod game {
     #[allow(clippy::too_many_arguments)]
     pub fn find_path(
         owner: &dyn crate::world::game_hooks::GameWorld,
-        unit: u64,
+        unit: Option<UnitHandle>,
         map: u64,
         from: (i32, i32),
         to: (i32, i32),
@@ -173,7 +174,7 @@ mod game {
     #[allow(clippy::too_many_arguments)]
     pub fn find_bounded_path(
         owner: &dyn crate::world::game_hooks::GameWorld,
-        unit: u64,
+        unit: Option<UnitHandle>,
         map: u64,
         kind: i32,
         from: (i32, i32),

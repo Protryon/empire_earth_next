@@ -22,6 +22,7 @@ See [../PORTING.md](../PORTING.md) for how rounds work.
 | [sim-no-locks.md](sim-no-locks.md) | No locks in `ee_sim`: each lock, who touches it, its replacement, what remains |
 | [render-r4-handoff.md](render-r4-handoff.md) | Render R4 lanes: state at handoff, open work, how batches were run (start here) |
 | [rust-dx1.md](rust-dx1.md) | Retiring `dx7/`, `gx/` and `ge/`: the survey, the slices |
+| [rust-paths1.md](rust-paths1.md) | Typed handles instead of integers for units, groups and areas in the path search and combat: counts, what is done, what is next |
 | [renderer-simplification-plan.md](renderer-simplification-plan.md) | Idiomatic renderer: design notes and every R4 round |
 
 ## Finished steps and retired lanes
