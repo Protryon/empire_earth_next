@@ -570,7 +570,7 @@ impl Site {
         match self {
             Self::Point(x, y) => {
                 let tile = |v: f32| {
-                    let r = v.round_ties_even() as u32;
+                    let r = ee_base::math::um::rint(v) as u32;
                     i64::from(if r as f32 > v { r.wrapping_sub(1) } else { r } as i32)
                 };
                 ([x, y, 0.0], [tile(x), tile(y)])

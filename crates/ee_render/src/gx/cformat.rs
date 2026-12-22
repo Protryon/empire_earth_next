@@ -1,5 +1,4 @@
-//! C library behaviour the C++ relied on: `atof`, `strtol`, `strtoul` on environment variables and `printf("%g")` in the
-//! `EE_GX_STATS` lines.
+//! C library behaviour the C++ relied on: `atof`, `strtol`, `strtoul` on environment variables and `printf("%g")`.
 
 /// `strtol(text, NULL, 10)`: optional whitespace and sign, then the decimal digits; 0 without any.
 pub fn strtol_10(text: &str) -> i64 {

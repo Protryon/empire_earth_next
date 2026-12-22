@@ -19,8 +19,6 @@ use ee_render::ge::cppobj::HeldSurface;
 #[cfg(not(test))]
 use ee_render::ge::cppobj::SurfaceShell;
 
-use super::rast::rast;
-
 /// RenderTo's constants (the unit's .rdata: the free camera's capture rectangle, scaled by 0.64; the floats widened)
 const RT_CAPTURE_LEFT: f32 = 0.0;
 const RT_CAPTURE_RIGHT: f32 = 1600.0;
@@ -289,7 +287,6 @@ pub(crate) fn render_to(
         }
         super::global_objects::with_settings_mut(|p| p.mB5D6 = true);
         super::rast::publish_projection(targets, &super::rast::game_viewport());
-        rast().set_projection_mode(0);
         camera.set_zoom(1.0, sim_world);
         camera_changed(owner, session, sim_world);
         let mut transformation = world_transformation(sim_world);
@@ -453,7 +450,6 @@ pub(crate) fn render_to(
         super::gfxops_direct::set_viewport_ortho_rect(targets, &saved_orthographic);
         super::global_objects::with_settings_mut(|p| p.mB5D6 = saved_orthographic_view);
         super::rast::publish_projection(targets, &super::rast::game_viewport());
-        rast().set_projection_mode(1);
         camera.set_zoom(the_zoom, sim_world);
         camera.set_location(saved_location, false, true, sim_world);
         camera_changed(owner, session, sim_world);

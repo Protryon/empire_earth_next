@@ -1,0 +1,11 @@
+seed,seat,policy,through_ms,decision_ms,repair,builds,repairs,repairs_after_hit,lost,enemy_lost,unfinished,unfinished_farms,unfinished_builds,repeat_lost,repeat_unfinished,repeat_support,identified,after_gather,after_attack,after_build,after_repair,recent_build,recent_repair,after_hit_repair,after_wall_repair,build_flags,home_starts,alternate_skips,repair_flags,flagged_repairs,flagged_walls,after_flagged_repair,after_flagged_wall,after_flag,gather_after_flag,relief,sent,production_starts,production_used,unfinished_production,support_starts,unfinished_support,producers,producers_last_10m,recruits,recruits_last_10m,tracked_sites,exposed_sites,unfinished_exposed
+600,2,control,9000017,6403211,,115,318,63,156,141,79,55,24,23,18,10,85,39,3,8,34,7,24,19,3,0,0,0,0,0,0,0,0,0,0,0,0,17,6,8,30,11,6,1,154,18,0,0,0
+600,2,sitefire,9000017,6403211,,100,234,25,118,103,44,38,6,7,4,4,43,27,2,5,9,4,4,4,0,270,0,0,0,0,0,0,0,0,0,0,0,11,6,0,24,4,6,4,163,20,0,0,0
+601,2,control,9000017,3564989,,128,356,20,61,54,41,0,41,35,30,13,81,67,0,5,9,3,6,3,0,0,0,0,0,0,0,0,0,0,0,0,0,11,10,1,30,13,10,0,199,0,0,0,0
+601,2,sitefire,9000017,3564989,,105,389,48,94,87,20,1,19,19,14,0,103,74,6,6,16,6,13,9,6,720,0,0,0,0,0,0,0,0,0,0,0,19,9,4,23,1,9,2,193,44,0,0,0
+610,1,control,9000017,4509728,,92,885,71,140,127,25,13,12,16,10,1,114,76,5,4,27,4,24,8,0,0,0,0,0,0,0,0,0,0,0,0,0,23,8,8,18,2,8,4,229,17,0,0,0
+610,1,sitefire,9000017,4509728,,80,749,44,46,37,7,4,3,7,3,1,70,46,13,1,10,1,8,5,0,550,0,0,0,0,0,0,0,0,0,0,0,16,9,2,19,1,9,0,233,0,0,0,0
+615,1,control,9000017,4365062,,159,272,26,130,120,57,12,45,56,38,26,103,54,11,26,11,22,5,5,0,0,0,0,0,0,0,0,0,0,0,0,0,30,12,11,65,30,12,6,296,39,0,0,0
+615,1,sitefire,9000017,4365062,,116,297,43,132,123,29,13,16,27,12,5,220,157,19,19,20,16,11,10,2,362,0,0,0,0,0,0,0,0,0,0,0,16,6,3,49,10,6,1,159,13,0,0,0
+1323416794,2,control,5400011,5021189,,56,140,11,19,13,3,1,2,2,2,1,55,39,7,3,6,0,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,9,6,1,13,1,6,5,126,43,0,0,0
+1323416794,2,sitefire,5400011,5021189,,52,141,12,17,13,2,0,2,1,1,1,51,35,7,4,5,1,1,1,0,18,0,0,0,0,0,0,0,0,0,0,0,8,6,0,14,2,6,5,117,34,0,0,0

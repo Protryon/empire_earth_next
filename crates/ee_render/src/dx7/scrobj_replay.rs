@@ -233,12 +233,6 @@ impl Gx for ReplayGx {
         trace(format!("gx dd caps {fx:08x}"));
         Ok(Caps { dwCaps: 0, dwFXCaps: fx })
     }
-    fn available_video_memory(&mut self, _dd: GxDisplay, _caps: u32) -> Result<(u32, u32), GxError> {
-        unreachable!()
-    }
-    fn device_identifier(&mut self, _dd: GxDisplay) -> Result<Identifier, GxError> {
-        unreachable!()
-    }
     fn devices(&mut self, _direct3d: GxDisplay, _f: &mut dyn FnMut(DevCaps) -> bool) -> Result<(), GxError> {
         unreachable!()
     }
@@ -256,9 +250,6 @@ impl Gx for ReplayGx {
     }
     fn set_capture_state(&mut self, state: CaptureState) {
         w(|w| w.capture = state);
-    }
-    fn remove_all_lights(&mut self, _d: GxDevice) {
-        unreachable!()
     }
     fn begin_scene(&mut self, _d: GxDevice) -> Result<(), GxError> {
         unreachable!()

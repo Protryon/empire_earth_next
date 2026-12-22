@@ -4,8 +4,9 @@ Mods use [OpenEE64](https://github.com/Empire-Unearthed/OpenEE64)'s format, with
 mod folder and its Lua mean the same in both games. The code is ours (`crates/ee_mods`). Why, and the stages ahead:
 [OPENEE64_MODS_RESEARCH.md](OPENEE64_MODS_RESEARCH.md).
 
-**State: stage 2.** The game loads mods that change tables, epochs and texts. Media, traits, civilizations and events
-are still to come: a mod that uses them does not run, and the game says so at its start.
+**State: stage 3.** The game loads mods that change tables, epochs and texts, and that bring models, pictures and
+sounds. Traits, civilizations and events are still to come: a mod that uses them does not run, and the game says so at
+its start.
 
 ## Playing with mods
 
@@ -20,7 +21,8 @@ mods:
 
 - `Mods/mods.log` says what each mod did. A change needs a restart.
 - Every player of a multiplayer game needs the same simulation mods: a sum of them and of the tables they changed is in
-  the join check (`BuildIdentity`, `Identity.mods`). Cosmetic mods may differ.
+  the join check (`BuildIdentity`, `Identity.mods`). Cosmetic mods may differ, except for their models: the simulation
+  reads a model's size and tag points, so every mod's models are in the sum.
 - A saved game or a scenario holds the ids of its units, technologies and epochs, and the mods it was made with. It
   loads only where each id has the same number (`ee_data::saved_rows`); else the game names the mods it lacks.
 - An epoch a mod adds plays as the one before it in every rule of the code and the computer players that names an epoch
@@ -34,6 +36,7 @@ Headless: `python -I tools/sim.py --mods <Mods folder> -- <EE-SIM options>`.
 cargo run -p ee_mods -- <Mods folder>                           # the mods that are on
 cargo run -p ee_mods -- <Mods folder> --only "Extended Ages"    # just this one (repeatable)
       --out DIR              write the merged tables
+      --media DIR            import the mods' models, pictures and sounds into a folder
       --skip-unsupported     go on past what this game has not yet: to try a mod's tables, not for play
 ```
 
@@ -48,7 +51,7 @@ mod that should run did and the tables load.
 | `main.lua` | The script; it includes the others. Without it, every `.lua` file runs, in the order of the names |
 | `Strings/<langid>.txt` | Texts by key, one file per language (`0409.txt` is English) |
 | `config.ini` | Settings the player can change; the player's values are in `Mods/<folder>.ini` |
-| `Data/` | Media. Not read yet (stage 3): a mod with this folder does not run |
+| `Data/` | Models, pictures and sounds (below) |
 
 ```lua
 unit "s08 Imperial Battleship" { hit_points = 3500 }      -- changes a thing that is there
@@ -74,6 +77,30 @@ for u in unit:rows() do if u.epoch == nil then ee.log(u.mName) end end
 - *The Art of Conquest* is built in: `ee.mods.active("unearthed.aoc")` is true.
 - An epoch can be added or moved, not left out.
 
+## Models, pictures and sounds
+
+A file in the mod's `Data` goes before the game's of the same name; of two mods, the later one's. `ee.mod.use("Folder")`
+puts that folder's own `Data` on top.
+
+| Folder | For a mod made for this game | Read for mods that exist |
+|---|---|---|
+| `Data/Models` | glTF 2.0: `<name>.glb`, or `<name>.gltf` with its `.bin` | `.cem`, version 2.0 |
+| `Data/Textures` | `<name>.png`; more frames are `<name>@1.png`, `<name>@2.png`, ... | `.sst`, `.tga` |
+| `Data/Sounds` | `.wav`, `.mp3` | |
+
+- **Use glTF and PNG.** OpenEE64 reads only the original forms. A mod for both games can hold both: here the glTF or PNG
+  goes first. What the game takes from a glTF (one mesh primitive for each material, morph targets as frames, empty
+  nodes as tag points) is in [MODEL_FORMATS.md](MODEL_FORMATS.md) 4; a file from an editor needs no `EE_model` part.
+  `python -I tools/eemodel/eemodel.py convert x.cem x.gltf` converts the original forms, both ways.
+- A model's picture is the graphic's `texture_name`, in `Data/Textures`. One inside the glTF is not used.
+- A picture of a mod is used at its own size: the 4x texture pack does not replace it.
+- A model or picture that cannot be read stops the mod. So does any other folder in `Data` (map scripts, for one): it is
+  not read from a mod yet.
+
+At its start the game writes what it needs to `Mods/.imported/<folder>`: each model as one `.glb`, read back and compared
+with the model it came from, and each picture as PNG. This is done again only when the mod's files change. The folder can
+be deleted at any time.
+
 ## How it works
 
 1. `manifest` finds the mods and puts them in order: the player's, with each mod after those it requires.
@@ -82,8 +109,10 @@ for u in unit:rows() do if u.epoch == nil then ee.log(u.mName) end end
    are numbered by their new order, and every table that names one is written too.
 4. The result is compiled and compared with the edited rows, byte for byte. A difference fails the load.
 
-In the game, `ee_game::mods` does this once, before the first table is read, and `gamecpp::db_text` serves the changed
-texts. With no mod on, nothing is read and nothing changes.
+5. `media` imports the mod's models, pictures and sounds.
+
+In the game, `ee_game::mods::start` does this once, when the data path is first made. `gamecpp::db_text` serves the
+changed texts, and `update_data_paths` puts the imported folders in front of `Data`. With no mod on, nothing is read and nothing changes.
 
 Scripts must leave the same tables on every player's machine. The Lua state has a fixed hash seed, `ee_lua::sort` in
 place of `table.sort`, no `math.random`, no files and no clock, and limits on instructions and memory.

@@ -89,5 +89,23 @@ Checked:
   `dialogs_are_answered_by_their_own_kind` both `reset()` the process-wide shell. The two alone, on 2 threads, failed
   220 runs of 400; on 1 thread, none.
 - After the merge of origin/rust: `cargo check` and clippy over the workspace, rustfmt, the library tests of `ee_game` (2,405)
-  and `ee_render` (836) pass. The pictures of the merged build are still to come.
+  and `ee_render` (836) pass. The merged build's pictures: all 27 frames 0.0000%, largest
+  channel difference 7. Its editor session needed four tries ("no frame presented within 15 s" on a busy machine, as the
+  base's had).
 - Not checked: the 4x texture pack (not on the machine), Windows, macOS.
+
+### Slice 2: the dead paths
+
+`wc -l` over the three folders: 16,639 -> 15,268. Nothing here was reachable in a game.
+
+- GX: text (built only for its tests), colour keys and the premultiplied blend, partial blits to the window and the CPU
+  copy of the window's picture, `EE_GX_STATS`, `EE_GX_CHECK_PRESENT`, the golden files no test read. A whole frame
+  blitted to the primary surface still becomes a present, as before.
+- The rasterizer: `Flavor::Hal`, the card quirks (alpha modulation is always there), the device identifier, and the
+  video-memory query. That one always answered 512 MB, so the settings never left a mode out because of it.
+- `EeGeRastScreen`: the 20 or so states that were written and never read. `wait_for_vsync` stays.
+- `ee_game`: the graphics messages 0x40b, 0x40e and 0x40f (vsync, overdraw, no textures), which nothing sent.
+- `ge::pixel`: storing a frame into a locked surface (nobody called it).
+- Left for slice 3, which deletes their files whole: the surface objects' colour key, text lock and restore. The golden
+  replay of those objects keeps a digest for every step, made by the C++, so they cannot go one by one.
+- `CLAUDE.md` still names `EE_GX_STATS`; only the owner changes that file.

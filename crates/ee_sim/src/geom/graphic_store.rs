@@ -2,11 +2,11 @@
 //! retains renderer resources through the last in-flight row reader.
 use super::graphic::{GraphicGeometry, GraphicPart, Tags, TurretLayout, TurretPart};
 use super::model_handle::ModelHandle;
+use crate::world::handle_map::HandleMap;
 use crate::world::unit_fields::EeUnitsWheel;
 use ee_base::render_ids::AnimatedTextureId;
 use ee_data::keys::KeyIssuer;
 use ee_data::media::MediaUse;
-use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -207,7 +207,9 @@ ee_data::issued_keys! {
 pub struct GraphicTable {
     media: Option<Arc<dyn GraphicMediaLoader>>,
     rows: Vec<Option<Arc<GraphicRow>>>,
-    indices: BTreeMap<usize, usize>,
+    /// Each row's key, 0 for an empty row.
+    row_keys: Vec<usize>,
+    indices: HandleMap<usize>,
     keys: KeyIssuer<GraphicKey>,
 }
 
@@ -251,6 +253,7 @@ impl GraphicTable {
     ) -> usize {
         if owner.record.fields.mMediaIndex == 0 {
             self.rows.push(None);
+            self.row_keys.push(0);
             return 0;
         }
         let row = Arc::new(GraphicRow {
@@ -262,29 +265,27 @@ impl GraphicTable {
             collision: collision.shared(),
         });
         let handle = self.keys.issue().raw();
-        self.indices.insert(handle, self.rows.len());
+        self.indices.insert(handle as u64, self.rows.len());
         self.rows.push(Some(row));
+        self.row_keys.push(handle);
         handle
     }
 
     /// The rows' keys in table order, 0 for each empty row.
     pub fn keys(&self) -> Vec<usize> {
-        let mut keys = vec![0; self.rows.len()];
-        for (&key, &index) in &self.indices {
-            keys[index] = key;
-        }
-        keys
+        self.row_keys.clone()
+    }
+
+    /// The keys of the rows that are not empty, in table order.
+    pub fn handles(&self) -> impl Iterator<Item = usize> + '_ {
+        self.row_keys.iter().copied().filter(|&key| key != 0)
     }
 
     pub fn row_count(&self) -> usize {
         self.rows.len()
     }
-    pub fn indices(&self) -> &BTreeMap<usize, usize> {
-        &self.indices
-    }
-
     pub fn lookup(&self, handle: usize) -> Option<Arc<GraphicRow>> {
-        self.rows[*self.indices.get(&handle)?].clone()
+        self.rows[*self.indices.get(handle as u64)?].clone()
     }
 }
 
@@ -307,7 +308,8 @@ impl GraphicLibrary {
             active: Mutex::new(GraphicTable {
                 media: None,
                 rows: Vec::new(),
-                indices: BTreeMap::new(),
+                row_keys: Vec::new(),
+                indices: HandleMap::new(),
                 keys: KeyIssuer::new(),
             }),
             retired: Mutex::new(Vec::new()),
@@ -335,10 +337,10 @@ impl GraphicLibrary {
     #[must_use]
     pub fn replace(&self, mut next: GraphicTable, publish: impl FnOnce(&GraphicTable)) -> GraphicTable {
         let mut current = self.active.lock().unwrap();
-        if next.indices.is_empty() {
+        if next.handles().next().is_none() {
             next.keys = current.keys.continued();
         }
-        assert!(next.keys.follows(&current.keys, next.indices.len()), "a graphic table reuses keys of its library");
+        assert!(next.keys.follows(&current.keys, next.handles().count()), "a graphic table reuses keys of its library");
         publish(&next);
         std::mem::replace(&mut *current, next)
     }
@@ -379,9 +381,18 @@ impl GraphicLibrary {
     }
 
     pub fn fields(&self, handle: u64) -> Option<ee_data::tables::EeDataGraphicObjectFields> {
+        self.with_fields(handle, |fields| *fields)
+    }
+
+    /// Read a few of the fields in place: the whole record is several hundred bytes, most of them tables by state.
+    pub fn with_fields<R>(
+        &self,
+        handle: u64,
+        read: impl FnOnce(&ee_data::tables::EeDataGraphicObjectFields) -> R,
+    ) -> Option<R> {
         let row = self.lookup(handle as usize)?;
         let storage = row.storage.lock().unwrap();
-        Some(storage.record.fields)
+        Some(read(&storage.record.fields))
     }
 
     pub fn model(&self, handle: u64, animation: usize) -> Option<ModelHandle> {

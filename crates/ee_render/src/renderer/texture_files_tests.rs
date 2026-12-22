@@ -122,6 +122,15 @@ fn a_still_texture_is_its_cache_name_with_the_callers_load() {
 }
 
 #[test]
+fn a_mods_picture_is_not_the_packs() {
+    static KEPT: std::sync::LazyLock<std::collections::BTreeSet<Vec<u8>>> =
+        std::sync::LazyLock::new(|| [b"textures\\bear".to_vec()].into());
+    let pack = TexturePack { kept: Some(&KEPT), ..pack(0) };
+    let from_pack = |name| texture_files(name, &request(16, true, true, 0), &pack, |_| Some(1)).unwrap().from_pack;
+    assert!(!from_pack("textures\\Bear") && !from_pack("textures\\bear.sst") && from_pack("textures\\bears"));
+}
+
+#[test]
 fn one_texture_per_frame_names_the_frames_and_loads_them_bare() {
     let files = texture_files("textures\\fire", &request(16, false, true, 2), &TexturePack::default(), |_| Some(3));
     assert_eq!(

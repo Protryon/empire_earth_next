@@ -63,6 +63,10 @@ fn a_texture_is_its_png_and_the_further_frames_up_to_the_first_missing_one() {
     assert_eq!(host.take_log(), ["read t\\x.png true", "read t\\x@1.png true", "read t\\x@2.png false"]);
     assert_eq!(t.frames.len(), 2);
 
+    // an empty file ends the frames
+    let host = TestHost::new(&[("t\\x.png", &a), ("t\\x@1.png", b""), ("t\\x@2.png", &b)]);
+    assert_eq!(find_texture(&host, b"t\\x").unwrap().frames.len(), 1);
+
     let host = TestHost::new(&[]);
     assert_eq!(find_texture(&host, b"t\\missing").err(), Some(FindError::NotFound));
 }

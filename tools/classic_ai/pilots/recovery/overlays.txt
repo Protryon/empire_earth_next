@@ -289,3 +289,26 @@ dwell breakwater +
 moored breakwater +
 berth breakwater +
 campus - civ@f2a454d330 +
+fixwatch - civ@f2a454d330 +
+fixfire fixwatch +
+fixfort fixfire +
+fixwall fixfire +
+pairfix fixfire +
+fixguard fixfire +
+sitewatch - build@f2a454d330 +
+sitefire sitewatch +
+sitehome sitefire +
+siteroom sitehome +
+nextsite sitefire +
+sitewait sitefire +
+safecampus sitewait +
+safestudy - build@f2a454d330 +
+safeplants - build@f2a454d330 +
+safeyards safestudy +safeplants
+siteheat - build@f2a454d330 +
+yardsheat safeyards +siteheat
+guardyards fixguard build@f2a454d330 +safestudy +safeplants
+rallywatch - militia@f2a454d330 +
+rallyguard rallywatch +
+patrolwatch - militia@f2a454d330 +
+patrolrelief patrolwatch +

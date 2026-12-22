@@ -73,9 +73,6 @@ fn camera_inverse(media: &ee_render::media::GameMedia) -> GeTransformation {
 fn camera_pitch() -> f32 {
     super::ro_views::snapshot().camera_pitch
 }
-fn can_modulate_alpha() -> bool {
-    rast::rast().can_modulate_alpha()
-}
 
 /// The rasterizer as the Rust draws call it, on the current screen (was `gEERustRaster`).
 static RASTER: EeGfxRaster = EeGfxRaster {
@@ -96,7 +93,7 @@ static RASTER: EeGfxRaster = EeGfxRaster {
     camera_inverse,
     camera_pitch,
     batch_draw: held::record_batch,
-    can_modulate_alpha,
+    can_modulate_alpha: || true,
     lighting_inputs: super::render_object::lighting_inputs,
 };
 
