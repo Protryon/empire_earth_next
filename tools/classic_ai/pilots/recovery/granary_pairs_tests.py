@@ -13,6 +13,16 @@ def build(ms, verb="queue", seat=2):
 
 
 class Granaries(unittest.TestCase):
+    def test_module_list_requires_every_change_and_excludes_unrelated_edits(self):
+        old = {"civ.lua": "old", "build.lua": "same"}
+        new = {"civ.lua": "new", "build.lua": "same"}
+        gp.check_modules(old, new, ["civ.lua"])
+        for expected in (["build.lua"], ["build.lua", "civ.lua"]):
+            with self.assertRaisesRegex(ValueError, "expected changes"):
+                gp.check_modules(old, new, expected)
+        with self.assertRaisesRegex(ValueError, "expected changes"):
+            gp.check_modules(old, dict(new, extra="added"), ["civ.lua"])
+
     def test_at_cutoff(self):
         lines = [build(10, seat=1), build(12), build(15, "start"), build(18), build(30, "start")]
         self.assertEqual(list(gp.orders(lines, 2, 25)), [(12, 15), (18, None)])

@@ -360,9 +360,17 @@ class OrderTests(unittest.TestCase):
                     command(220, "gather", 3, 300, result="refused"),
                     command(65000, "attack", 3, 101),
                     DEATH.replace("hit=5000", "hit=5000 id=3"),
+                    event(75000, "cp building.lost unit=b_wall_bronze id=201 x=4 y=5 built=1"),
                 ], 1, per_death=True)["casualties"]
                 self.assertEqual(row["before_contact"]["withdrawal"], "danger_zone")
                 self.assertEqual(row["before_recall"], dict(ms=55, action=action, a=201, b=9, n=1))
+                self.assertIsNone(row["site"])
+                if action == "repair":
+                    self.assertEqual(row["site_before_recall"], dict(
+                        id=201, prior_orders=0, previous_hit_age_ms=None, lost_ms=75000,
+                        unit="b_wall_bronze", built_at_loss=1, x=4, y=5))
+                else:
+                    self.assertIsNone(row["site_before_recall"])
                 self.assertEqual(row["before_death"]["action"], "attack")
 
     def test_split_militia_move_and_subsequent_danger_recall(self):

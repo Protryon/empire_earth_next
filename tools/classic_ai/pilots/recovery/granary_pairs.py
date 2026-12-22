@@ -1,4 +1,4 @@
-"""Compare a single Classic build.lua change and trace each requested Granary."""
+"""Compare a controlled Classic change and trace each requested Granary."""
 import argparse
 import csv
 from itertools import zip_longest
@@ -67,26 +67,31 @@ def first_change(a, b):
     return int(traces[1][index][1]["ms"])
 
 
-def compare(a, b, prices):
+def check_modules(old, new, expected):
+    changed = {k for k in old.keys() | new.keys() if old.get(k) != new.get(k)}
+    if changed != set(expected):
+        raise ValueError(f"expected changes to {sorted(expected)}, got {sorted(changed)}")
+
+
+def compare(a, b, prices, label="turngranary", modules=("build.lua",)):
     cfg = json.loads((b / "config.json").read_text())
     seat = cfg.get("candidate_seat", 1)
     seed, = cfg["seeds"]
     pair = bank.paired_folders(a, b, seed, prices, candidate_seat=seat)
     old, new = (territory.modules(folder, seat) for folder in (a, b))
-    if {k for k in old.keys() | new.keys() if old.get(k) != new.get(k)} != {"build.lua"}:
-        raise ValueError(f"expected only build.lua to change in {b}")
+    check_modules(old, new, modules)
     for folder in (a, b):
         checks.checked_ticks(folder, bank.duel.copper.read_result(folder), cfg["seconds"])
     change = first_change(a, b)
     before, after = pair
     if any(before[k] != after[k] for k in ("first_sample_ms", "last_sample_ms")):
         raise ValueError(f"mismatched samples on {seed}")
-    for label, score, folder in zip(("control", "turngranary"), pair, (a, b), strict=True):
+    for policy, score, folder in zip(("control", label), pair, (a, b), strict=True):
         log = folder / "game.log"
-        position = territory.describe(score, log, seat, label, withdrawals=True, metal=True,
+        position = territory.describe(score, log, seat, policy, withdrawals=True, metal=True,
                                       fishing=True, supply=True, deposits=True)
         position["first_changed_tick_ms"] = change
-        requests = [dict(seed=seed, seat=seat, policy=label, **r)
+        requests = [dict(seed=seed, seat=seat, policy=policy, **r)
                     for r in sites(log, seat, int(score["last_sample_ms"]))]
         yield position, requests
 
@@ -103,9 +108,14 @@ if __name__ == "__main__":
     parser.add_argument("--pair", required=True, type=Path, action="append", nargs=2, metavar=("OLD", "NEW"))
     parser.add_argument("--positions", required=True, type=Path)
     parser.add_argument("--sites", required=True, type=Path)
+    parser.add_argument("--label", default="turngranary", help="candidate name in both CSVs")
+    parser.add_argument("--module", action="append", help="exact set of changed filenames, default build.lua")
     args = parser.parse_args()
+    if not args.label or args.label == "control":
+        parser.error("choose a distinct name for the changed policy")
     prices = bank.exchange.prices()
-    results = [record for a, b in args.pair for record in compare(a, b, prices)]
+    modules = args.module or ["build.lua"]
+    results = [record for a, b in args.pair for record in compare(a, b, prices, args.label, modules)]
     positions = [row for row, _ in results]
     requests = [site for _, rows in results for site in rows]
     if len({(row["seed"], row["seat"], row["policy"]) for row in positions}) != len(positions):
