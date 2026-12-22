@@ -15,6 +15,7 @@ See [../PORTING.md](../PORTING.md) for how rounds work.
 | [game-leaves.md](game-leaves.md) | Game core lane |
 | [r6-won-internet-code.md](r6-won-internet-code.md) | WON lane (one paragraph per round) |
 | [deps.md](deps.md) | Dependencies lane (MODERNIZATION_PLAN) |
+| [fuzzing.md](fuzzing.md) | Fuzzing our parsers (MODERNIZATION_PLAN H15): how to run it, the open findings, the sessions |
 | [headers.md](headers.md) | The records pass and its recipe ("How to add a record") |
 | [crate-restructure.md](crate-restructure.md) | The nine-crate layout |
 | [render-r4-handoff.md](render-r4-handoff.md) | Render R4 lanes: state at handoff, open work, how batches were run (start here) |
