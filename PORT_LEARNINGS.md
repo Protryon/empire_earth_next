@@ -48724,3 +48724,12 @@ first, its stack walk can fault again before ASan can resolve the original acces
   as active, so the citizen went on gathering. Save version 0.295 holds the mark (`GoalBase::inactive`).
 - A flag that lives for one step still matters when the save falls on that step. When a new goal field is set after
   the goal is made, it belongs in `base_save`, or needs a reason why not.
+
+## The wait for the media loader stands outside every edit (2026-12-23)
+
+- **Seen:** Test Scenario, then Return to Editor, hung in most runs of `fixture_game.py --exercise editor`. The stacks:
+  the UI thread, inside the reload's edit, had let the frame gate go for the wait and could not take it back; the
+  server's send thread held the gate and waited for the World's mutex, which the edit still had.
+- **Fix:** the reload, the editor's entry and the clearing at quit are two edits with the wait between them. Queued
+  actions that wait (a quick load, a new map, a migration's owed ticks) run that part before the action
+  (`Preparation`), with the World let go.

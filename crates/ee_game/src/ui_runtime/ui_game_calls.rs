@@ -38,7 +38,6 @@ pub(crate) fn ui_game<C: Cpp + ?Sized>(
         EE_SCREENS_UG_OP_LOBBY_OPEN => return c.ug_lobby_open() as i64,
         EE_SCREENS_UG_OP_QUIT_FLAG => c.set_quit_flag(),
         EE_SCREENS_UG_OP_CREATE_EDITOR => c.ug_create_editor(sim_world),
-        EE_SCREENS_UG_OP_LOAD_SCENDEFAULT => return c.ug_load_scendefault(sim_world, world_cell),
         EE_SCREENS_UG_OP_STOP_ONE_SHOTS => c.ug_stop_one_shots(),
         EE_SCREENS_UG_OP_GRAPHICS_PAUSED => return c.ug_graphics_paused() as i64,
         EE_SCREENS_UG_OP_CAN_BUY_CIV => return c.ug_can_buy_civ(sim_world) as i64,

@@ -8,6 +8,7 @@
 #![allow(clippy::unnecessary_cast, clippy::bool_comparison)]
 
 use super::state::StagedGame;
+use crate::sim_world::ReleasedWorld;
 
 use ee_base::fs::FileHandle;
 use ee_base::math::types::Ge3DPoint;
@@ -281,31 +282,38 @@ pub(crate) fn write_save(
     r
 }
 
-/// `LoadSavedGameFile`: a saved game validated and loaded with the sound muted (a multiplayer reload or into the game
-/// state), the graphics resumed after when asked; 9 when the file is not a valid save.
-pub fn load_file(
+/// `LoadSavedGameFile`: a saved game validated and the world restarted from it with the sound muted; 9 when the file is
+/// not a valid save.
+pub fn reload_file(
     file: FileHandle,
-    reload: bool,
-    quiet: bool,
-    resume: bool,
-    sim_world: &mut ee_sim::World,
-    world_cell: &'static crate::sim_world::WorldCell,
+    world: &mut ReleasedWorld<'_>,
+    owner: &'static crate::sim_world::WorldCell,
 ) -> i32 {
-    let muted = mute(true, quiet, sim_world);
-    let r = if validate(file, error_message(), sim_world) {
-        let r = load_into_game(file, reload, StagedGame::current(), sim_world, world_cell);
-        if r == 0 {
-            unmute(muted, None, true, quiet, sim_world)
-        } else {
-            r
-        }
-    } else {
-        PS_NOT_LOADED
-    };
-    if resume {
-        super::gfx_resume_pause(true);
+    let muted = world.command(|sim_world| mute(true, true, sim_world));
+    if !world.command(|sim_world| validate(file, error_message(), sim_world)) {
+        return PS_NOT_LOADED as i32;
+    }
+    let mut r = reload_into_game(file, world, owner);
+    if r == PF_OK {
+        r = world.command(|sim_world| unmute(muted, None, true, true, sim_world));
     }
     r as i32
+}
+
+/// `EELoadSavedGameFile` of a reload: a saved game opened from a directory and the world restarted from it
+/// ([`reload_file`]); the first error.
+pub fn reload_from_directory(
+    name: &[u8],
+    directory: &[u8],
+    world: &mut ReleasedWorld<'_>,
+    owner: &'static crate::sim_world::WorldCell,
+) -> i32 {
+    let mut file = new_spec();
+    let r = open_save_file(&mut file.0, true, name, directory);
+    if r != PF_OK {
+        return r as i32;
+    }
+    FileHandle::lend_spec(&mut file.0, |file| reload_file(file, world, owner))
 }
 
 /// `EELoadSavedGameFile`: a saved game opened from a directory, validated and loaded into the game state with the sound
@@ -512,6 +520,50 @@ fn load_into_game(
     }
     crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| r.mLoadingSavedGame = false);
     r
+}
+
+/// LoadIntoGame of a reload that starts with the World let go.
+///
+/// The media loader takes the World for each media still queued, so the wait for it stands between two edits. Inside
+/// one it could last forever: letting the frame gate go does not let the World's own mutex go.
+fn reload_into_game(
+    file: FileHandle,
+    world: &mut ReleasedWorld<'_>,
+    owner: &'static crate::sim_world::WorldCell,
+) -> i64 {
+    let state = StagedGame::current();
+    let loading = |on: bool, sim_world: &mut ee_sim::World| {
+        crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| r.mLoadingSavedGame = on);
+    };
+    let is_loaded = || crate::gamecpp::records::state_record(state.address()).mIsLoadedGame;
+    let launch = world.command(|sim_world| {
+        loading(true, sim_world);
+        super::state::clear(owner, state, sim_world);
+        let launch = load_state(state, file, sim_world, owner);
+        if launch.is_none() {
+            verify(
+                super::wstr::resource(error_message(), PS_KEESL_SAVE_GAME_INVALID) == PF_OK,
+                669,
+                c"::gResource->GetString((long)a[0], ::gLoadSaveErrorMessage) == keseOK",
+            );
+            loading(false, sim_world);
+        } else if is_loaded() && crate::ui_runtime::ui_objects::editor_form().is_some() {
+            super::ui_editor_clear_selection(sim_world);
+        }
+        launch
+    });
+    let Some(launch) = launch else { return PS_NOT_LOADED };
+    // What that edit has asked of the loader is delivered by now, and goes ahead of the wait's own message.
+    crate::preload::ee_preload_wait_for_queue(&owner.preload);
+    world.command(|sim_world| {
+        if is_loaded() {
+            super::world::clear_g_world(owner, sim_world);
+            super::world::start_game(owner, state, launch, sim_world);
+            super::state::reset(state);
+        }
+        loading(false, sim_world);
+    });
+    PF_OK
 }
 
 /// SaveGameToFile: the game written into memory, then to the file (the old text twin deleted first), and "Game saved."

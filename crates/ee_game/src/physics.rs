@@ -1572,8 +1572,9 @@ fn update_weather<'a>(step: WeatherStep<'a>, owner: &crate::sim_world::WorldCell
 }
 
 impl Physics {
-    /// `RunOwedTicks`: every owed tick, draining the input queue for more whenever none are left.
-    pub(crate) fn run_owed_ticks(&self) {
+    /// `RunOwedTicks`: every owed tick, draining the input queue for more whenever none are left. Each
+    /// tick takes the World for itself.
+    pub(crate) fn run_owed_ticks(&self, _: &mut crate::sim_world::ReleasedWorld<'_>) {
         let p = self.worker();
         if !p.members.mSaveGameLock.is_some() {
             return;
