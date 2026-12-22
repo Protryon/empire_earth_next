@@ -18,6 +18,7 @@ use crate::mixer::{ChannelState, MixerCode, MixerPlugin, MusicSource, OutputSett
 use crate::sound::conductor::result_code;
 use crate::sound::conductor::{ConductorFields, OK};
 use crate::sound::conductorobj::*;
+use crate::sound::fake::code;
 use crate::sound::manager::result_code as sound_code;
 use crate::sound::manager::{FileSpec, NONE};
 use crate::sound::managerobj::*;
@@ -340,12 +341,6 @@ pub(crate) fn next_module() -> ModuleStep {
 // ---- the mixer plug-in
 fn fail() -> i32 {
     w(|w| std::mem::take(&mut w.fail_next))
-}
-fn code(code: i32) -> Result<(), MixerCode> {
-    match code {
-        0 => Ok(()),
-        code => Err(MixerCode(code)),
-    }
 }
 fn add_sample(sample: FakeSample) -> Sample {
     w(|w| {

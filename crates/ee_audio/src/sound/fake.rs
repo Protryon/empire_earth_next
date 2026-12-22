@@ -77,7 +77,7 @@ pub fn signed(v: u32) -> i32 {
 }
 
 /// The plug-in's answer `code` (0: done).
-fn code(code: i32) -> Result<(), MixerCode> {
+pub fn code(code: i32) -> Result<(), MixerCode> {
     match code {
         0 => Ok(()),
         code => Err(MixerCode(code)),
