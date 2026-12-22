@@ -68,11 +68,20 @@ impl ui_game::UiQueue for GameHost<'_> {
     fn dispatch_queued(&mut self, owner: &crate::sim_world::WorldCell, message: ee_base::ts::Posted) {
         use crate::ui_host::game_cpp::{Cpp, Ffi};
 
-        // These two messages join workers. The last physics tick, incoming
+        // These messages join workers. The last physics tick, incoming
         // network messages and queued media loads all need the world writer.
         let editor = match message.message {
             0x410 => true,
             0x412 => false,
+            // The editor loads its scenario over a test game. The sender already posted the physics' stop. Each tick,
+            // the last one and the ones still owed, takes the world for itself.
+            0x411 if message.first != 0 => {
+                while Ffi.ug_timer_running(owner) {
+                    Ffi.sleep(1);
+                }
+                self.0.owner.physics().run_owed_ticks();
+                return owner.command(|world| self.dispatch(message, world));
+            }
             _ => return owner.command(|world| self.dispatch(message, world)),
         };
         self.0.session.clock.set_presentation_ms(ee_base::time::current_time());

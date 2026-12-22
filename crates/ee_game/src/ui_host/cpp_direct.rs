@@ -7,10 +7,6 @@ pub fn physics_post_init(owner: &crate::sim_world::WorldCell) {
     owner.physics().post_init();
 }
 
-pub fn physics_run_owed_ticks(owner: &crate::sim_world::WorldCell) {
-    owner.physics().run_owed_ticks();
-}
-
 pub fn physics_init(sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
     owner.physics().init(sim_world);
 }

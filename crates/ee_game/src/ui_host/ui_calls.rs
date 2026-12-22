@@ -262,7 +262,6 @@ pub(crate) fn ui_game<C: Cpp + ?Sized>(
             if a == 0 {
                 c.physics_post_init(world_cell);
             } else {
-                c.physics_run_owed_ticks(world_cell);
                 c.physics_init(sim_world, world_cell);
             }
             0
