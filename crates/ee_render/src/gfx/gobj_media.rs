@@ -23,6 +23,7 @@ pub use ee_sim::geom::graphic::PartModels;
 use ee_sim::geom::graphic::{orbital_speed, part_kind, row_models, scan_parts, wheel_radius, ModelKey, PartKind};
 use ee_sim::geom::graphic_store::{GraphicDefinition, GraphicRow, RowMedia};
 use ee_sim::geom::model_handle::ModelHandle;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 /// The parts of a graphic object (`EEGraphicObject::mModels`, `mTextures`, the names, the sounds).
@@ -88,6 +89,8 @@ pub struct LoadedGraphic {
 
 /// Loads and releases a row's media. The game supplies it with the table.
 pub trait GraphicMediaLoader: Send + Sync {
+    /// Load the row on another thread and keep it. Never waits: the caller may hold the World.
+    fn want(&self, row: Arc<GraphicRow>);
     fn load(&self, row: &GraphicRow) -> i32;
     fn unload(&self, row: &GraphicRow) -> bool;
 }
@@ -98,6 +101,8 @@ pub struct GraphicMedia {
     /// None once the row is retired and its media released: the loader keeps the renderer's caches alive.
     loader: Mutex<Option<Arc<dyn GraphicMediaLoader>>>,
     loaded: Mutex<LoadedGraphic>,
+    /// Set by the first drawing that found nothing loaded.
+    wanted: AtomicBool,
 }
 
 impl RowMedia for GraphicMedia {
@@ -108,13 +113,23 @@ impl RowMedia for GraphicMedia {
 
 impl GraphicMedia {
     pub fn new(loader: Arc<dyn GraphicMediaLoader>) -> Self {
-        Self { usage: Default::default(), loader: Mutex::new(Some(loader)), loaded: Default::default() }
+        Self {
+            usage: Default::default(),
+            loader: Mutex::new(Some(loader)),
+            loaded: Default::default(),
+            wanted: Default::default(),
+        }
     }
 
     /// Media that is loaded already and has no loader.
     #[cfg(test)]
     pub fn with_loaded(loaded: LoadedGraphic) -> Box<dyn RowMedia> {
-        Box::new(Self { usage: Default::default(), loader: Default::default(), loaded: Mutex::new(loaded) })
+        Box::new(Self {
+            usage: Default::default(),
+            loader: Default::default(),
+            loaded: Mutex::new(loaded),
+            wanted: Default::default(),
+        })
     }
 
     /// The media of `row`, in a table the game made.
@@ -123,8 +138,21 @@ impl GraphicMedia {
         media.downcast_ref()
     }
 
+    /// Held only to copy or replace what is loaded, never during a load.
     pub fn loaded(&self) -> MutexGuard<'_, LoadedGraphic> {
         self.loaded.lock().unwrap()
+    }
+
+    /// What is loaded, for a drawing. The first drawing of a row that nothing has loaded asks for it and gets nothing
+    /// yet: the row appears in the first frame after its load.
+    pub fn drawn(&self, row: &Arc<GraphicRow>) -> MutexGuard<'_, LoadedGraphic> {
+        if !self.in_use() && !self.wanted.swap(true, Ordering::Relaxed) {
+            let loader = self.loader.lock().unwrap().clone();
+            if let Some(loader) = loader {
+                loader.want(row.clone());
+            }
+        }
+        self.loaded()
     }
 
     /// Whether a load or a release panicked. Its handles are not safe to give back.

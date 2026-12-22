@@ -148,10 +148,10 @@ impl Gobj {
     pub fn fields(&self) -> &EeDataGraphicObjectFields {
         &self.row.definition.fields
     }
-    /// What its media left loaded, or nothing.
+    /// What is loaded of it, or nothing. A drawing that finds nothing asks for the load.
     pub(super) fn read<R>(&self, f: impl FnOnce(&LoadedGraphic) -> R) -> R {
         match GraphicMedia::of(&self.row) {
-            Some(media) => f(&media.loaded()),
+            Some(media) => f(&media.drawn(&self.row)),
             None => f(&LoadedGraphic::default()),
         }
     }

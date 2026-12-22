@@ -565,3 +565,37 @@ fn tracer_constructor_picks_the_live_targets_point_before_editing_the_beam() {
     // Both graphics use their default point, from (10,20,3) to (13,24,3).
     assert!((tracer.length - 5.0).abs() < 0.001);
 }
+
+#[test]
+fn the_first_drawing_of_an_unloaded_graphic_asks_for_its_media_once_and_does_not_wait() {
+    use crate::gfx::gobj_media::GraphicMediaLoader;
+    #[derive(Default)]
+    struct Asked(std::sync::Mutex<Vec<std::sync::Arc<GraphicRow>>>);
+    impl GraphicMediaLoader for Asked {
+        fn want(&self, row: std::sync::Arc<GraphicRow>) {
+            self.0.lock().unwrap().push(row);
+        }
+        fn load(&self, _: &GraphicRow) -> i32 {
+            panic!("a drawing does not load")
+        }
+        fn unload(&self, _: &GraphicRow) -> bool {
+            panic!("a drawing does not unload")
+        }
+    }
+    let loader = std::sync::Arc::new(Asked::default());
+    let mut table = GraphicTable::default();
+    let mut row = GraphicDefinition::default();
+    row.fields.mMediaIndex = 1;
+    let handle = table.push_with_media(row, Default::default(), Some(Box::new(GraphicMedia::new(loader.clone()))));
+    let graphic = Gobj::of(&table, handle).unwrap();
+    assert_eq!(graphic.shared_model(), None);
+    assert_eq!(graphic.texture(0), None);
+    let asked = std::mem::take(&mut *loader.0.lock().unwrap());
+    assert_eq!(asked.len(), 1);
+    // What the loading thread does with the row.
+    let media = GraphicMedia::of(&asked[0]).unwrap();
+    media.usage.set_count(1);
+    media.loaded().mModel = h(0x7300);
+    assert_eq!(graphic.shared_model(), h(0x7300));
+    assert!(loader.0.lock().unwrap().is_empty());
+}

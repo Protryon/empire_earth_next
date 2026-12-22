@@ -323,12 +323,35 @@ pub fn clear_songs() {
     *current = current.next();
 }
 
-struct Loader(ee_render::media::GameMedia);
+/// Loads the graphics of one table. Its thread loads what a drawing asked for.
+struct Loader {
+    media: ee_render::media::GameMedia,
+    wanted: std::sync::mpsc::Sender<Arc<GraphicRow>>,
+}
+
+impl Loader {
+    fn new(media: ee_render::media::GameMedia, graphics: &Arc<GraphicLibrary>) -> Self {
+        let (wanted, rows) = std::sync::mpsc::channel::<Arc<GraphicRow>>();
+        let graphics = Arc::downgrade(graphics);
+        // The thread ends with the loader, once no row of the table is left.
+        std::thread::Builder::new()
+            .name("graphic media".into())
+            .spawn(move || {
+                for row in rows {
+                    if let Some(graphics) = graphics.upgrade() {
+                        graphic_request(&graphics, row, true);
+                    }
+                }
+            })
+            .expect("a thread for the graphics' media");
+        Self { media, wanted }
+    }
+}
 
 impl Loader {
     fn host(&self) -> gobj_media::EeGfxGobjHost<'_> {
         gobj_media::EeGfxGobjHost {
-            textures: &self.0.textures,
+            textures: &self.media.textures,
             sound_load: |sound| {
                 let _ = sound_load_media(SoundObjectHandle::from_raw(sound));
             },
@@ -342,6 +365,11 @@ impl Loader {
 }
 
 impl GraphicMediaLoader for Loader {
+    fn want(&self, row: Arc<GraphicRow>) {
+        // Without the thread nothing is drawn, as for a file that is not there.
+        let _ = self.wanted.send(row);
+    }
+
     fn load(&self, object: &GraphicRow) -> i32 {
         #[cfg(not(test))]
         {
@@ -353,9 +381,13 @@ impl GraphicMediaLoader for Loader {
                 mip_levels_to_drop: p.mMIPLevelsToDrop as u32,
                 trilinear: p.mTrilinearFilter,
                 host: &host,
-                models: &self.0.models,
+                models: &self.media.models,
             });
-            graphic_media(object).loaded().load(&object.definition, &load)
+            // Drawings read the row's lock while they hold the World: load outside it.
+            let mut loaded = gobj_media::LoadedGraphic::default();
+            let status = loaded.load(&object.definition, &load);
+            *graphic_media(object).loaded() = loaded;
+            status
         }
         #[cfg(test)]
         {
@@ -365,7 +397,8 @@ impl GraphicMediaLoader for Loader {
     }
 
     fn unload(&self, object: &GraphicRow) -> bool {
-        graphic_media(object).loaded().unload(&object.definition, &self.host(), &self.0.models);
+        let mut loaded = std::mem::take(&mut *graphic_media(object).loaded());
+        loaded.unload(&object.definition, &self.host(), &self.media.models);
         true
     }
 }
@@ -961,7 +994,8 @@ pub(crate) fn load_graphic_objects(
     sim_world: &mut ee_sim::World,
 ) -> i32 {
     register_catalog(&sim_world.shared);
-    let (result, table) = read_graphics(file, sim_world.shared.graphics.next_table(), media);
+    let loader = Arc::new(Loader::new(media, &sim_world.shared.graphics));
+    let (result, table) = read_graphics(file, sim_world.shared.graphics.next_table(), loader);
     if let Some(table) = table {
         install_graphics(sim_world, table);
     }
@@ -969,15 +1003,10 @@ pub(crate) fn load_graphic_objects(
 }
 
 /// The graphic table, with every row's models for the simulation. Their textures and meshes load at a row's first use.
-fn read_graphics(
-    file: FileHandle,
-    mut next: GraphicTable,
-    media: ee_render::media::GameMedia,
-) -> (i32, Option<GraphicTable>) {
+fn read_graphics(file: FileHandle, mut next: GraphicTable, loader: Arc<Loader>) -> (i32, Option<GraphicTable>) {
     use ee_render::openformats::find::{FsPathHost, GraphicDefinitions};
     let path = crate::gamecpp::startup::data_path();
     let mut definitions = GraphicDefinitions::with_catalog(FsPathHost(path.as_deref()));
-    let loader = Arc::new(Loader(media));
     let mut started = false;
     let result = read_table(
         file,
@@ -1356,7 +1385,7 @@ mod tests {
         let mut world = ee_sim::World::new();
         let env = world.shared.environment.clone();
         let mut table = GraphicTable::default();
-        let object = push_media(&mut table, 1, Arc::new(Loader(Default::default())));
+        let object = push_media(&mut table, 1, Arc::new(Loader::new(Default::default(), &Default::default())));
         world.install_graphics(table);
         let graphic = graphic_media(world.graphics().lookup(object).unwrap());
         // An existing reference avoids device I/O on both transitions.
@@ -1379,7 +1408,7 @@ mod tests {
             let mut world = ee_sim::World::new();
             register_catalog(&world.shared);
             let mut table = world.shared.graphics.next_table();
-            let object = push_media(&mut table, 1, Arc::new(Loader(Default::default())));
+            let object = push_media(&mut table, 1, Arc::new(Loader::new(Default::default(), &Default::default())));
             world.install_graphics(table);
             graphic_media(world.graphics().lookup(object).unwrap()).usage.set_count(1);
             let session = &world.shared;
@@ -1496,7 +1525,7 @@ mod tests {
 
     #[test]
     fn graphic_handles_expire_without_invalidating_an_in_flight_reader() {
-        let loader: Arc<dyn GraphicMediaLoader> = Arc::new(Loader(Default::default()));
+        let loader: Arc<dyn GraphicMediaLoader> = Arc::new(Loader::new(Default::default(), &Default::default()));
         let mut table = GraphicTable::default();
         push_media(&mut table, 0, loader.clone());
         assert_eq!(table.row_count(), 1);
@@ -1544,7 +1573,7 @@ mod tests {
         let media = ee_render::media::GameMedia::new();
         let retained = Arc::downgrade(&media.textures);
         let mut table = GraphicTable::default();
-        let handle = push_media(&mut table, 1, Arc::new(Loader(media)));
+        let handle = push_media(&mut table, 1, Arc::new(Loader::new(media, &library)));
         world.install_graphics(table);
         let request = world.graphics().lookup(handle).unwrap().clone();
         graphic_media(&request).usage.set_count(3);
@@ -1563,6 +1592,9 @@ mod tests {
         #[derive(Default)]
         struct Counting(AtomicU32);
         impl GraphicMediaLoader for Counting {
+            fn want(&self, _: Arc<GraphicRow>) {
+                panic!("nothing is drawn")
+            }
             fn load(&self, _: &GraphicRow) -> i32 {
                 self.0.fetch_add(1, Ordering::Relaxed);
                 0
@@ -1607,6 +1639,9 @@ mod tests {
             unloads: AtomicU32,
         }
         impl GraphicMediaLoader for Counting {
+            fn want(&self, _: Arc<GraphicRow>) {
+                panic!("nothing is drawn")
+            }
             fn load(&self, _: &GraphicRow) -> i32 {
                 self.loads.fetch_add(1, Ordering::Relaxed);
                 0
