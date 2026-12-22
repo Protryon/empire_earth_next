@@ -189,8 +189,16 @@ mod tests {
 
     fn orders() -> NativeComplex {
         let mut queue = NativeQueue { goals: Vec::new(), timer: GoalTimer { start: 12, time: 55, started: true } };
-        let saved =
-            GoalBase { action: 5010, id: 43, b1c: true, b1d: true, start_time: 5, creation_time: 2, path_attempts: 6 };
+        let saved = GoalBase {
+            action: 5010,
+            id: 43,
+            b1c: true,
+            b1d: true,
+            start_time: 5,
+            creation_time: 2,
+            path_attempts: 6,
+            inactive: false,
+        };
         queue.goals.push((saved, NativeOrder::Location(Default::default())));
         queue.goals.push((
             GoalBase { id: 45, ..saved },
