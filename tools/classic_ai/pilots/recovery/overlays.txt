@@ -258,3 +258,6 @@ stepwatch frontwatch +
 stepguard guardwalk +stepwatch
 sidewood - econ@27006e662e +
 sidelog handwatch econ@27006e662e +sidewood
+sidemark sidelog +
+firstwood sidewood resource@27006e662e +
+zonewood sidewood +

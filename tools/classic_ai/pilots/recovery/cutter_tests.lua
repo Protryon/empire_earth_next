@@ -1,12 +1,19 @@
 -- Run from the repository root. Pass the candidate econ.lua.
 local root = "data/ai/classic_lua/"
+local nearby = arg[2] == "sidewood" or arg[2] == "firstwood" or arg[2] == "zonewood"
 local function module(name)
     local value = dofile(root .. name .. ".lua")
     package.loaded["classic_lua." .. name] = value
     return value
 end
 module("tune")
-local R = module("resource")
+local R
+if arg[2] == "firstwood" then
+    R = dofile(assert(arg[3]))
+    package.loaded["classic_lua.resource"] = R
+else
+    R = module("resource")
+end
 module("units")
 package.loaded["classic_lua.ferry"] = {busy=function() return false end, due=function() return false end}
 local E = dofile(assert(arg[1]))
@@ -38,7 +45,7 @@ ai = {
     resources=function(q)
         assert(q.kind == "wood" and q.limit == 12)
         if q.near[3] == 60 then return {101} end
-        if arg[2] == "sidewood" then
+        if nearby then
             assert(q.near[1] == 5 and q.near[2] == 9 and q.near[3] == 6)
             scans = scans + 1
             return {102,103,104,105}
@@ -65,7 +72,7 @@ local function check(expected, searches)
     assert(table.concat(requests, ",") == expected, table.concat(requests, ","))
     assert(scans == searches)
 end
-if arg[2] == "sidewood" then
+if nearby then
     local function village()
         prepare()
         trees[101].x, trees[101].y = 35, 8
@@ -79,6 +86,25 @@ if arg[2] == "sidewood" then
     local original = "101,101,101,101"
     village()
     check("102,103,103,103", 1)
+    if arg[2] == "firstwood" then
+        village()
+        R.add_idle(memory.rm, 1)
+        R.add_gatherer(memory.rm, 2, "gold")
+        check("101,102,103,101", 1)
+        village()
+        R.refresh_lists(memory)
+        check(original, 0)
+    elseif arg[2] == "zonewood" then
+        village()
+        memory.rm.danger = {{x=21, y=13, t=99000, flee_radius2=16}}
+        check(original, 0)
+        village()
+        memory.rm.danger = {{x=21, y=12, t=70000, flee_radius2=16}}
+        check("102,103,103,103", 1)
+        village()
+        memory.rm.danger = {{x=21, y=12, t=69999}}
+        check(original, 0)
+    end
     village()
     blocked[6], visible[7] = 1, true
     check("104,102,104,104", 1)
@@ -89,19 +115,20 @@ if arg[2] == "sidewood" then
     visible[5] = true
     check(original, 0)
     village()
-    memory.rm.danger = {{x=35, y=8}}
-    fallback(view, memory, {{id=3, x=3, y=8}, {id=4, x=4, y=8}})
+    memory.rm.danger = {{x=35, y=8, t=99000}}
+    fallback(view, memory, {{id=3, x=3, y=8, new=true}, {id=4, x=4, y=8, new=true}})
     assert(table.concat(requests, ",") == "102,103" and scans == 1)
     village()
     visible[6], blocked[7], counts[104], counts[105] = true, true, 6, 6
     check(original, 1)
     for _, point in ipairs({{x=21, y=17}, {x=46, y=8}, {x=4, y=8}, {x=-9, y=8}}) do
         village()
+        point.t = 99000
         memory.rm.danger = {point}
         check(original, 0)
     end
     village()
-    trees[101].x, memory.rm.danger = 13, {{x=20, y=8}}
+    trees[101].x, memory.rm.danger = 13, {{x=20, y=8, t=99000}}
     check(original, 0)
     village()
     view.epoch = 1

@@ -38,6 +38,11 @@ class TreeTests(unittest.TestCase):
         line = ("EE-AI 100 p1 next next.print classic_lua crew.near worker=8 at=1,3 tree=60 "
                 "dest=1,16 to=61 localpos=7,11 store=20")
         self.assertEqual(list(trees.redirects([line, move()], 1, 100, local=True)), [(100, 8, 60, 61, True)])
+        marker = line.replace("crew.near", "crew.bypass")
+        self.assertEqual(list(trees.redirects([marker, move(tree=60)], 1, 100, local=True, bypass=True)),
+                         [(100, 8, 60, 61, True)])
+        with self.assertRaises(ValueError):
+            list(trees.redirects([marker, move()], 1, 100, local=True, bypass=True))
         for old, new in (("7,11", "8,11"), ("1,16", "1,15"), ("to=61", "to=60"), ("worker=8", "worker=6")):
             with self.assertRaises(ValueError):
                 list(trees.redirects([line.replace(old, new), move()], 1, 200, local=True))
@@ -50,12 +55,43 @@ class TreeTests(unittest.TestCase):
                          dict(returned=2, wood_before_reassignment=45, new_order_2m=1,
                               wood_in_two_minutes=60, wood_in_five_minutes=75))
 
+    def test_each_cutter_has_one_complete_followup(self):
+        orders = [(t, worker, 60, 61, True) for t, worker in ((100, 8), (101, 9), (105, 8), (106, 10))]
+        lines = [deposit(100), move(), move(101, worker=9), deposit(104), move(105), move(106, worker=10),
+                 deposit(110), "EE-AI 111 p2 combat hit source=21 victim=8 owner=1 x=3 y=4 hp=4",
+                 "EE-AI 115 p1 next next.death unit=citizen id=8 x=6 y=8",
+                 deposit(120101, worker=9), deposit(120102, worker=9)]
+        result = trees.follow_cutters(lines, 1, 120105, orders, bypass=False)
+        self.assertEqual(result, dict(followed_2m=2, returned_2m=2, wood_2m=30,
+                                      reassigned_2m=1, hit_2m=1, lost_2m=1))
+        with self.assertRaisesRegex(ValueError, "unmatched"):
+            trees.follow_cutters(lines, 1, 120105, orders, bypass=True)
+
     def test_same_worker_and_target_in_the_original_order(self):
         with self.assertRaises(ValueError):
             trees.first_loads([move()], 1, 100, {8: 60})
 
     def test_no_observations_on_loss_before_copper(self):
         self.assertTrue(all(v is None for v in trees.first_loads([], 2, None, {}).values()))
+
+    def test_orders_can_change_before_unit_positions_differ(self):
+        old, new = [move(8), move(tree=60)], [move(8), move()]
+        first = (100, 8, 60, 61, True)
+        trees.check_first_command(old, new, 1, first, 2950)
+        trees.check_first_command(new, new, 1, None, None)
+        for earlier, tick in ((old, 99), (new, 110), ([move(8, worker=9), move(tree=60)], 110),
+                              (old, None), (old[:-1], 110)):
+            with self.assertRaises(ValueError):
+                trees.check_first_command(earlier, new, 1, first, tick)
+
+    def test_projection_checks_size_owner_and_expiration(self):
+        alert = "EE-AI 100 p1 - next.print classic_lua militia.zone at=5,6 source=militia flee=4"
+        route = "EE-AI 30100 p1 next next.print classic_lua crew.near at=1,1 dest=21,1"
+        lines = [alert, alert.replace("p1", "p2").replace("flee=4", "flee=8"), route,
+                 route.replace(",1", ",2"), route.replace("30100", "30101"), route.replace("30100", "30102")]
+        results = list(trees.zone_checks(lines, 1, 30101))
+        self.assertEqual(results, [dict(inside=False, distance=5, radius=4), dict(inside=True, distance=4, radius=4),
+                                   dict(inside=False, distance=None, radius=None)])
 
 
 if __name__ == "__main__":

@@ -1,0 +1,39 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -913,6 +913,7 @@
+ end
+
+ local function tree_for(view, memory, worker, first)
++    if not worker.new then return first end
+     local zones = memory.rm.danger
+     if view.epoch < 2 or not zones or #zones == 0 or not U().hire_for_jobs(memory)
+         or not crosses_fight(zones, worker, first) or not quiet_tile(memory, worker) then
+@@ -995,13 +996,15 @@
+ -- AssignGatherers: every 10 s
+ local function assign_gatherers(view, memory)
+     local rm = R.state(memory)
+-    local ids = R.refresh_lists(memory)
++    -- Only divert workers on their first assignment pass. A released miner
++    -- or recalled cutter is already on the lists.
++    local ids, known = R.refresh_lists(memory)
+     local records = {}
+     if #ids > 0 then
+         local cols = ai.get(ids, {"action", "target", "category", "x", "y", "gathers", "inside", "waiting", "id"})
+         for k, id in ipairs(ids) do
+             if cols.action[k] ~= nil then
+-                records[id] = {id = id, action = cols.action[k], target = cols.target[k], category = cols.category[k],
++                records[id] = {id = id, new = not known[id], action = cols.action[k], target = cols.target[k], category = cols.category[k],
+                                x = cols.x[k], y = cols.y[k], gathers = cols.gathers[k], inside = cols.inside[k],
+                                waiting = cols.waiting[k]}
+             end
+--- a/classic_lua/resource.lua
++++ b/classic_lua/resource.lua
+@@ -308,7 +308,7 @@
+             M.add_gatherer(rm, id, "idle")
+         end
+     end
+-    return ids
++    return ids, known
+ end
+
+ function M.count(rm, r)
