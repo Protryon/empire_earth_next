@@ -1377,7 +1377,7 @@ fn create_parts(
                 for i in 0..list.len() {
                     let object = media.select(sim_world) as u64;
                     (w.media_load)(object);
-                    let point = effect_reads::tag_point_in(&token.graphics.media().models, &list, i, frame, &t, None);
+                    let point = list.at(i, frame, &t, None);
                     let start = Gobj::of(token.session.graphics.active(), object as usize)
                         .as_ref()
                         .map(|g| g.frames(0))
@@ -1428,16 +1428,10 @@ fn part_follow(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index: u32, sim_wor
     let tag = ask.parts.borrow()[index as usize].tag;
     let mut offset = Ge3DPoint::default();
     if tag != OWN_POSITION {
-        let model =
-            Gobj::of(token.session.graphics.active(), (world().unit_graphic)(ask.owner, complex, sim_world) as usize)
-                .as_ref()
-                .and_then(|g| g.shared_model());
-        offset = crate::gfx::effect_reads::model_tag_point(
-            &token.graphics.media().models,
-            model,
-            tag as usize,
-            p.frame as usize,
-        );
+        let graphic = (world().unit_graphic)(ask.owner, complex, sim_world) as usize;
+        offset = Gobj::of(token.session.graphics.active(), graphic)
+            .and_then(|g| g.shared_info()?.tag_point(tag as usize, p.frame as usize))
+            .unwrap_or_default();
     }
     EeGfx2DPoint { has: true, point: p.location.apply_point(offset) }
 }

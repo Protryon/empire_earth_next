@@ -114,7 +114,7 @@ fn the_part_scan_walks_depth_first_under_the_combined_transformations() {
 }
 
 #[test]
-fn graphic_media_unload_releases_shared_texture_once_and_clears_tag_views() {
+fn graphic_media_unload_releases_shared_texture_once() {
     use std::sync::Mutex;
     static SOUNDS: Mutex<Vec<i32>> = Mutex::new(Vec::new());
     static TEXTURES: Mutex<Vec<u64>> = Mutex::new(Vec::new());
@@ -149,12 +149,32 @@ fn graphic_media_unload_releases_shared_texture_once_and_clears_tag_views() {
     row.names[2 + 2 * 3] = b"own".as_slice().into();
     let mut obj = LoadedGraphic::default();
     assert_eq!(obj.load(&row, &load), 0);
-    assert!(obj.mTags.is_some());
     assert_eq!(obj.mTextures[3].unwrap().to_raw(), 3);
     assert_eq!(obj.mTextures[4].unwrap().to_raw(), 1);
     obj.unload(&row, &host, load.models);
-    assert!(obj.mTags.is_none());
     assert!(obj.mTextures.iter().all(Option::is_none));
     assert_eq!(*TEXTURES.lock().unwrap(), [3, 1, 2]);
     assert_eq!(*SOUNDS.lock().unwrap(), [5, 7, 6, -5, -7, -6]);
+}
+
+#[test]
+fn the_player_colour_goes_to_the_materials_named_for_it_in_every_node() {
+    use ee_sim::geom::model_store::{CemMaterial, CemModel, Counts};
+    let node = |name: &str, materials: &[&str], sub_models: Vec<CemModel>| CemModel {
+        name: name.into(),
+        counts: Some(Counts { frame: 1, material: materials.len(), sub_model: sub_models.len(), ..Default::default() }),
+        materials: materials.iter().map(|&name| CemMaterial { name: name.into(), ..Default::default() }).collect(),
+        frames: vec![Default::default()],
+        sub_models,
+        ..Default::default()
+    };
+    let models = ModelCache::new();
+    let turret = node("turret_a", &["player color"], vec![]);
+    let body = node("body", &["body", "player color", "player color"], vec![turret]);
+    let root = models.store(&ModelKey::unshared(b"body"), &body).unwrap();
+    let mut found = Vec::new();
+    player_materials(&models, root, &mut found);
+    let sub = models.sub_models(root)[0].unwrap();
+    let materials: Vec<_> = found.iter().map(|m| (m.model, m.material)).collect();
+    assert_eq!(materials, [(root, 1), (root, 2), (sub, 0)]);
 }

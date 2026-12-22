@@ -18,7 +18,6 @@ use crate::gfx::effects::{EeGfxColor, EeGfxTexCoord};
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, ModelVolumes};
 use crate::gfx::ro_media::RoMedia;
-use crate::gfx::tags::CacheModels;
 use crate::model_cache::ModelCache;
 use crate::openformats::model_info::ModelInfo;
 use crate::renderer::built_models::{BuiltModelId, BuiltModels, ModelCounts, TexAxis};
@@ -520,11 +519,9 @@ impl RasterTables<'_> {
 }
 
 impl RasterTables<'_> {
-    /// `SetGroupColor(color, part)` of a graphic object (`EEGraphicObject*`): its tag store's colour groups (tags.rs).
+    /// `SetGroupColor(color, part)` of a graphic object (`EEGraphicObject*`): its models' materials.
     pub(crate) fn group_color(&mut self, object: Gobj, c: EeGfxColor, part: u32) {
-        object.with_tags(|tags| {
-            tags.set_color(&CacheModels(self.models), part as usize, [c.red, c.green, c.blue]);
-        });
+        object.read(|loaded| loaded.set_color(self.models, part as usize, [c.red, c.green, c.blue]));
     }
 }
 

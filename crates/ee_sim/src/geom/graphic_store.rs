@@ -49,6 +49,11 @@ impl GraphicRow {
         self.catalog.row(self.index)
     }
 
+    /// The models of the row's table.
+    pub fn catalog(&self) -> &Arc<ModelCatalog> {
+        &self.catalog
+    }
+
     /// The renderer's side of the row (None: the table was made without one).
     pub fn media(&self) -> Option<&dyn RowMedia> {
         self.media.as_deref()

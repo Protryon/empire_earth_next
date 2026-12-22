@@ -1,7 +1,7 @@
 //! effect_reads.rs' tests: fake graphic objects, graphic effects and units at a layout this test registers (the
 //! world's is the fill replay's, the test binary's one), read as the effect hosts read them. The tag points'
-//! geometry over real lists is tags_tests.rs'; here the objects carry no tag store, so every reader takes its
-//! "no list" path (the unit's own location or position), as the C++ did for a model without such points.
+//! geometry over real lists is tags_tests.rs'; here the models have no points of the kinds asked for, so every reader
+//! takes its "no list" path (the unit's own location or position), as the C++ did for a model without such points.
 
 use std::mem::offset_of;
 use std::sync::Once;
@@ -28,6 +28,7 @@ use ee_sim::world::unit_fields::EeUnitsComplexUnitFields;
 
 use crate::gfx::gobj_media::{EeOrbital, EeTurretPart};
 use ee_sim::geom::graphic_store::GraphicDefinition;
+use ee_sim::geom::tags::EeGfxTagList;
 
 use crate::gfx::geffect_table::TestEffect;
 
@@ -116,6 +117,32 @@ pub(crate) fn push_loaded(table: &mut GraphicTable, mut row: GraphicDefinition, 
     table.push_with_media(row, Default::default(), Some(GraphicMedia::with_loaded(loaded)))
 }
 
+/// Row 0's model: an attack point and two turrets.
+fn turret_models(fields: &EeDataGraphicObjectFields) -> std::sync::Arc<ee_sim::geom::catalog::ModelCatalog> {
+    use ee_sim::geom::catalog::CatalogBuilder;
+    use ee_sim::geom::graphic::ModelKey;
+    use ee_sim::geom::model_store::{CemFrame, CemModel, Counts};
+    use ee_sim::geom::model_tree::ModelTree;
+    let turret = |name: &str| CemModel {
+        name: name.into(),
+        counts: Some(Counts { frame: 1, ..Default::default() }),
+        frames: vec![Default::default()],
+        ..Default::default()
+    };
+    let body = CemModel {
+        name: b"body".to_vec(),
+        counts: Some(Counts { frame: 1, tag_point: 1, sub_model: 2, ..Default::default() }),
+        tag_point_names: vec![b"attack".to_vec()],
+        frames: vec![CemFrame { tag_points: vec![Ge3DPoint { x: 0.0, y: 0.0, z: 2.0 }], ..Default::default() }],
+        sub_models: vec![turret("turret_a"), turret("turret_b")],
+        ..Default::default()
+    };
+    let mut models = CatalogBuilder::default();
+    models.add_model(ModelKey::unshared(b"body"), ModelTree::from_cem(&body, &[]));
+    models.add_row(0, b"body", [b""; 14], fields);
+    std::sync::Arc::new(models.finish())
+}
+
 /// A complex unit (index 0) of class tile size 2 and a plain unit (index 1), the graphic object they show, the
 /// effect's graphic effect and its own object.
 fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: EffectKind) -> World<'_> {
@@ -126,7 +153,7 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: EffectKind) ->
     let mut stats = FStats::new(None);
     stats.fields.mScale = 1.5;
     stats.fields.mMaxHitPoints = 80;
-    let mut loaded = LoadedGraphic { mDefaultPoint: Ge3DPoint { x: 0.0, y: 0.0, z: 2.0 }, ..Default::default() };
+    let mut loaded = LoadedGraphic::default();
     let mut graphic = GraphicDefinition::default();
     graphic.fields.mStartFrames[13] = 4;
     graphic.fields.mFrameTimes[13] = 50;
@@ -148,9 +175,11 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: EffectKind) ->
         ..Default::default()
     };
     let mut table = ee_sim::world::game_hooks::test_shared().graphics.next_table();
+    let graphic_fields = EeDataGraphicObjectFields { mMediaIndex: 1, ..graphic.fields };
     let graphic = push_loaded(&mut table, graphic, loaded);
     let plane = LoadedGraphic { mModel: h(0x7400), ..Default::default() };
     let effect_object = push_loaded(&mut table, Default::default(), plane);
+    table.install_models(turret_models(&graphic_fields));
     owner.update(|w| w.install_graphics(table));
     stats.links.mModel = ee_sim::world::unit_class_fields::GraphicObjectHandle::from_raw(graphic);
     let effect = TestEffect::new(
@@ -256,8 +285,15 @@ fn the_kept_objects_members_and_records() {
     assert_eq!(a.orbital_count(), 1);
     assert_eq!(a.orbital(0), EeGfxOrbital { model: ge(0x9100), speed: 2.0, angle: 0.25 });
     let graphics = w.session.graphics.active();
-    assert_eq!(Gobj::of(graphics, w.graphic).unwrap().turret_part(|| h(0x8200).unwrap()), Some(Some(1)));
-    assert_eq!(Gobj::of(graphics, w.graphic).unwrap().turret_part(|| h(0x8300).unwrap()), Some(None));
+    let graphic = Gobj::of(graphics, w.graphic).unwrap();
+    let (catalog, models) = (graphic.row().catalog(), graphic.row().models().unwrap());
+    let on = |model| {
+        let mut list = EeGfxTagList::default();
+        list.push(model, 0);
+        TagPoints::new(catalog, &list)
+    };
+    assert_eq!(graphic.turret_part(&on(models.turrets[1]), 0), Some(Some(1)));
+    assert_eq!(graphic.turret_part(&on(models.shared.unwrap()), 0), Some(None));
     assert!(Gobj::of(graphics, 0).is_none());
     let sim_world = &mut *owner.0.lock().unwrap();
     assert_eq!(a.default_point(sim_world), Ge3DPoint { x: 0.0, y: 0.0, z: 2.0 });

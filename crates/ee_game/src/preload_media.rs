@@ -1127,11 +1127,11 @@ pub(crate) fn sound_set_volume(sound: SoundObjectHandle, volume: f32) {
     }
 }
 
-/// Copy the aim point while the graphic is registered and its model is loaded.
+/// The aim point of a graphic that has a model.
 pub(crate) fn graphic_default_point(object: usize) -> Option<ee_base::math::types::Ge3DPoint> {
     let row = graphic_row(object)?;
-    let loaded = graphic_media(&row).loaded();
-    loaded.mModel.map(|_| loaded.mDefaultPoint)
+    let models = row.models()?;
+    models.shared.map(|_| models.points.default_point)
 }
 
 pub(crate) fn graphic_sound(model: usize, second: bool, index: usize) -> SoundObjectHandle {

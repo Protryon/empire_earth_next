@@ -29,36 +29,24 @@ struct Opacity<'a> {
 }
 
 impl Opacity<'_> {
-    /// `unit->GetModel()->mModels[index]`.
-    fn unit_model_part(
-        &self,
-        unit: UnitId,
-        index: u32,
-        sim_world: &ee_sim::World,
-    ) -> Option<ee_sim::geom::model_handle::ModelHandle> {
+    /// `unit->GetModel()`.
+    fn unit_graphic(&self, unit: UnitId, sim_world: &ee_sim::World) -> Option<ee_render::gfx::effect_reads::Gobj> {
         let handle =
             super::records::read_unit_in(super::records::UnitKey::Id(unit), |_, u| Some(u.as_handle()), sim_world)
                 .expect("a unit");
         let object = crate::gamecpp::gameops_direct::unit_model_in(handle as P, sim_world);
         ee_render::gfx::effect_reads::Gobj::of(self.owner.shared().graphics.active(), object)
-            .as_ref()
-            .and_then(|g| g.model(index as usize))
     }
 }
 
 impl OpacityHost for Opacity<'_> {
     fn model_center(&mut self, unit: UnitId, index: u32, sim_world: &ee_sim::World) -> Ge3DPoint {
-        ee_render::gfx::effect_reads::model_center(
-            &self.owner.graphics().media().models,
-            self.unit_model_part(unit, index, sim_world),
-        )
+        self.unit_graphic(unit, sim_world).and_then(|g| Some(g.model_info(index as usize)?.center)).unwrap_or_default()
     }
     fn model_radius(&mut self, unit: UnitId, index: u32, frame: u32, sim_world: &ee_sim::World) -> f32 {
-        ee_render::gfx::effect_reads::model_radius(
-            &self.owner.graphics().media().models,
-            self.unit_model_part(unit, index, sim_world),
-            frame as usize,
-        )
+        self.unit_graphic(unit, sim_world)
+            .and_then(|g| g.model_info(index as usize)?.radius(frame as usize))
+            .unwrap_or_default()
     }
     fn mesh_z(&mut self, x: f32, y: f32) -> f32 {
         crate::gamecpp::map::terrain_in(self.world).mesh_z(x, y)

@@ -1,7 +1,7 @@
 //! `EEGraphicObject`'s media (EEGraphicObject.cpp 0xd85ed LoadMedia, 0xd907e UnloadMedia, 0xd8b09 LoadTexture,
 //! 0xd76a1 CollectParts; the graphics + LLE cluster's third round): the first use loads the shared model, the shadow
 //! model and texture, each part's texture and model (the animated parts that share frames with the frames their
-//! model shares), the parts' tag points (tags.rs), the sounds and the part scan; the last use releases them in the
+//! model shares), the sounds and the part scan; the last use releases them in the
 //! original's order.
 //!
 //! The row's definition never changes. What a load leaves is in [`LoadedGraphic`], behind the row's own lock.
@@ -16,7 +16,6 @@ use ee_data::tables::EE_DATA_GRAPHIC_STATES;
 
 use crate::gestate::StageOperation;
 use crate::gfx::raster::{EeGfxTextureLoad, ADDRESSING_WRAP, MIP_FILTER_POINT};
-use crate::gfx::tags::{CacheModels, EeGfxGraphicTags, ScanPoints};
 use crate::model_cache::ModelCache;
 use crate::openformats::model_info::ModelInfo;
 use crate::renderer::textures::AnimatedTextureId;
@@ -54,14 +53,30 @@ pub struct EeOrbital {
     pub mAngle: f32,
 }
 
+/// A material that takes the player's colour.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlayerMaterial {
+    pub model: ModelHandle,
+    pub material: usize,
+}
+
+/// The "player color" materials of `model` and its sub-models, depth first.
+fn player_materials(models: &ModelCache, model: ModelHandle, found: &mut Vec<PlayerMaterial>) {
+    let info = models.info(model).unwrap_or_else(ModelInfo::constructed);
+    for (material, _) in info.materials.iter().enumerate().filter(|(_, m)| m.name.as_slice() == b"player color") {
+        found.push(PlayerMaterial { model, material });
+    }
+    for sub in models.sub_models(model).into_iter().flatten() {
+        player_materials(models, sub, found);
+    }
+}
+
 /// What the first use of a graphic loads.
 #[allow(non_snake_case)]
 #[derive(Default)]
 pub struct LoadedGraphic {
-    pub mTags: Option<Box<EeGfxGraphicTags>>,
-    pub mDefaultPoint: Ge3DPoint,
-    pub mTopPoint: Ge3DPoint,
-    pub mBar: Ge3DPoint,
+    /// The "player color" materials of each animation's model.
+    pub colors: [Vec<PlayerMaterial>; PARTS],
     pub mTextures: [Option<AnimatedTextureId>; PARTS],
     pub mModels: [Option<ModelHandle>; PARTS],
     pub mModel: Option<ModelHandle>,
@@ -299,7 +314,6 @@ impl LoadedGraphic {
         let host = load.host;
         let f = &row.fields;
         let mut result = 0;
-        let tags = self.mTags.get_or_insert_with(Box::default);
         let model_names = model_names(row);
         let (shared, named) = row_models(&row.names[0], model_names, f);
         if self.mModel.is_none() && !row.names[0].is_empty() {
@@ -338,19 +352,7 @@ impl LoadedGraphic {
                 result = 9;
             }
             if let Some(model) = self.mModels[part] {
-                let mut out = ScanPoints { default_point: self.mDefaultPoint, top: self.mTopPoint, bar: self.mBar };
-                tags.collect(
-                    &CacheModels(load.models),
-                    part,
-                    model,
-                    &identity,
-                    self.mModels[0],
-                    f.mLastFrames[5],
-                    &mut out,
-                );
-                self.mDefaultPoint = out.default_point;
-                self.mTopPoint = out.top;
-                self.mBar = out.bar;
+                player_materials(load.models, model, &mut self.colors[part]);
             }
         }
         visit_sounds(row, host.sound_load);
@@ -361,8 +363,7 @@ impl LoadedGraphic {
         result
     }
 
-    /// Release each weapon list before its model, then drop the remaining tag
-    /// lists before giving up the shared model and textures.
+    /// Give back every model, texture and sound the load took.
     pub fn unload(&mut self, row: &GraphicDefinition, host: &EeGfxGobjHost, models: &ModelCache) {
         if let Some(shadow) = self.mShadowModel.take() {
             models.dereference(shadow);
@@ -373,15 +374,9 @@ impl LoadedGraphic {
                     (host.release_texture)(host.textures, texture);
                 }
             }
-            if let Some(tags) = self.mTags.as_mut() {
-                tags.clear_weapon(&CacheModels(models), i);
-            }
             if let Some(model) = self.mModels[i].take() {
                 models.dereference(model);
             }
-        }
-        if let Some(mut tags) = self.mTags.take() {
-            tags.clear(&CacheModels(models));
         }
         if let Some(model) = self.mModel.take() {
             models.dereference(model);
@@ -391,6 +386,14 @@ impl LoadedGraphic {
         }
         visit_sounds(row, host.sound_unload);
         self.parts = GraphicParts::default();
+        self.colors = Default::default();
+    }
+
+    /// `SetGroupColor(color, part)`: the player's colour for the model of animation `part`.
+    pub fn set_color(&self, models: &ModelCache, part: usize, color: [f32; 3]) {
+        for &PlayerMaterial { model, material } in &self.colors[part] {
+            models.with_root_draw(model, |draw, path| draw.set_material_color(path, material, color));
+        }
     }
 }
 
