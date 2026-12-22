@@ -29,12 +29,12 @@ def opportunity(tally, fields):
     army, top = int(fields["army"]), int(fields["top"])
     if power < 2 * (army + top):
         return
-    tally["edge"] += 1
-    tally["pair"] += power >= 2 * (army + 2 * top)
+    tally["one_tower"] += 1
+    tally["two_towers"] += power >= 2 * (army + 2 * top)
     tally["with_samson"] += int(fields["sampson"]) > 0
-    tally["with_artillery"] += int(fields["guns"]) > 0
+    tally["with_guns"] += int(fields["guns"]) > 0
     tally["with_siege"] += int(fields["engines"]) > 0
-    tally["other_siege"] += int(fields["held"]) + int(fields["free"]) > 0
+    tally["any_siege"] += int(fields["held"]) + int(fields["free"]) > 0
 
 
 def measure(lines, seat, end):
@@ -73,7 +73,7 @@ def measure(lines, seat, end):
             tally["finished_sent"] += int(f["sent"])
             tally["finished_left"] += int(f["back"])
             tally["nowhere"] += f["why"] == "nowhere"
-    keys = ("checks below_minimum quiet_lead edge pair with_samson with_artillery with_siege other_siege "
+    keys = ("checks below_minimum quiet_lead one_tower two_towers with_samson with_guns with_siege any_siege "
             "opened allowed raids pushes sent small retreats back_losing back_attrition back_bled back_time "
             "finished finished_sent finished_left nowhere")
     return dict(first_ms=first, **{name: tally[name] for name in keys.split()})

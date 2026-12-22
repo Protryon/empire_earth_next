@@ -1,0 +1,18 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -724,4 +724,6 @@
+             if enemy_guard_tower(memory, a) then
+                 R.note_tower(memory, a, time, e.unit)
++                print(string.format("classic_lua tower.death id=%d tower=%d,%d hit=%d",
++                    e.unit, a.x, a.y, memory.tower_hits[e.unit] and 1 or 0))
+             end
+             if memory.rm and memory.rm.mine_orders then memory.rm.mine_orders[e.unit] = nil end
+@@ -741,4 +743,8 @@
+             if v and v.category == "citizen" and enemy_guard_tower(memory, a) then
+                 R.note_tower(memory, a, time, e.unit, v)
++                local target = v.target and ai.unit(v.target)
++                print(string.format("classic_lua tower.hit id=%d attacker=%d tower=%d,%d at=%d,%d action=%s gathers=%s target=%s animal=%d",
++                    e.unit, e.attacker, a.x, a.y, v.x, v.y, tostring(v.action), tostring(v.gathers),
++                    target and target.type or tostring(v.target), R.is_animal(v.target) and 1 or 0))
+             end
+             if v ~= nil and a ~= nil and v.category == "citizen" and a.category == "building" and a.player ~= nil
