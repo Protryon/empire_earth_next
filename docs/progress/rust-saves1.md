@@ -16,6 +16,7 @@ looked for more by reading every record that `ee_sim`'s `World` reaches.
 | A calamity whose caster or target had died was dropped | saves written since the fix, no new version |
 | The AI's last scan: home resources, enemy buildings, the order of the sorted forests | AI block 7 |
 | The militia and naval flight intervals of the AI's reflexes | AI block 7 |
+| The first deadline of the AI's micro step, in a game saved before it was set | all saves |
 | What the AI scripts read once from `ai.class` and kept outside `memory` | script memory |
 | A computer player's volcano (or other fixed unit) on a cliff tile was removed | saves from 0.283 |
 | A storm or volcano named its unit after a load, which the out-of-synch checksum counts | all saves |

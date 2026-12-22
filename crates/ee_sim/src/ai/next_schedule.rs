@@ -181,6 +181,9 @@ impl Micro {
             let (id, state, world) = LiveNext::for_player(w, deadline.player);
             match state.apply(|s| micro_vm(s, deadline.due)) {
                 MicroVm::Wait => continue,
+                MicroVm::Schedule => {
+                    let _ = deadline.apply(w);
+                }
                 MicroVm::Restore => {
                     // Restore is only selected for a due, nonfailed seat with no VM.
                     let start =

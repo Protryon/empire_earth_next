@@ -48759,6 +48759,8 @@ first, its stack walk can fault again before ASan can resolve the original acces
 - A load replays the research from the list of researched technologies. The replay gives the state after research, not
   the state in between: an epoch that is paid for but not finished lost its lock, and the next epoch's technologies
   had the epoch's prerequisite before it began. State that depends on the order of events must be saved as it is.
+- `EE_AI_RELOAD=1` never ran a micro step, so games that must match passed without testing it: the first deadline was
+  kept only while a script host stood. Before trusting a comparison, look in the trace for the thing it should test.
 
 ## A unit's own technology is not always the one that makes it (2026-12-22)
 
