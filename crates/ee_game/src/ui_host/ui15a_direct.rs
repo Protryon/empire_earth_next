@@ -280,19 +280,6 @@ pub(crate) fn boot_client_host_gone_new() -> usize {
     boot_action(ee_base::string_ids::IDS_HOST_OF_THIS_GAME_HAS_GONE as i32, false)
 }
 
-pub(crate) fn tp_save_action(name: EeScreensShimText, description: EeScreensShimText) {
-    use crate::menu::dialog::request::PendingSave;
-    let action = crate::gamecpp::game_actions_cpp_host::GameAction::new_with(
-        crate::commands::game_actions::ActionKind::SaveGame,
-        |act| {
-            act.mFlag = true;
-            act.data.file_name = name.bytes().to_vec();
-            act.data.description = description.bytes().to_vec();
-        },
-    );
-    crate::menu::question_answers_ffi::SAVE.set(PendingSave::Action(action));
-}
-
 pub(crate) fn mf_preview_wall_call(rec: &FormCallHead, tiles: &[[i32; 2]], sim_world: &mut ee_sim::World) {
     let (Some(owner), Some(session)) = (rec.owner, rec.session.as_deref()) else { return };
     let wall = rec.o.mWall.as_ref().expect("active wall placement").snapshot();

@@ -329,14 +329,6 @@ pub(crate) fn call(
             c.rc_campaign_all_open(a != 0);
             0
         }
-        EE_SCREENS_GAME_SAVE_SEND => {
-            save_send(c, sim_world);
-            0
-        }
-        EE_SCREENS_GAME_SAVE_POST => {
-            save_post(c, sim_world);
-            0
-        }
         EE_SCREENS_GAME_OPEN_SAVED_MAIN_FORM => {
             open_saved_main_form(c, sim_world);
             0
@@ -505,8 +497,6 @@ mod tests {
             EE_SCREENS_GAME_LOBBY_END,
             EE_SCREENS_GAME_SHOW_SINGLE_PLAYER,
             EE_SCREENS_GAME_CAMPAIGN_ALL_OPEN,
-            EE_SCREENS_GAME_SAVE_SEND,
-            EE_SCREENS_GAME_SAVE_POST,
             EE_SCREENS_GAME_SI_BLINK_OFF,
             EE_SCREENS_GAME_SI_OPEN_MAP,
             EE_SCREENS_GAME_SI_OPEN_SOUND,

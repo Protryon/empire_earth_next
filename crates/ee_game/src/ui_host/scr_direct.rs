@@ -148,17 +148,6 @@ pub(crate) fn cem_differs_show(scenario: EeScreensShimText, campaign: EeScreensS
     message(&crate::ui_host::str_direct::campaign_differs_message(scenario.bytes(), campaign.bytes()), None, true)
 }
 
-/// Only Yes transfers the pending save to the close queue.
-pub(crate) fn tp_save_question(post: u32, t: EeScreensShimText) {
-    use crate::menu::dialog::request::{Answer, PendingSave};
-    let Some(save) = crate::menu::question_answers_ffi::SAVE.take() else { return };
-    debug_assert_eq!(post != 0, matches!(save, PendingSave::Action(_)));
-    crate::menu::dialog_inputs_ffi::show(
-        Display::Question,
-        Request::new(text(t).to_vec(), [Some(Answer::Save(save)), None]),
-    );
-}
-
 /// The options menu's question; yes runs its event `yes_event`.
 pub(crate) fn tp_go_question(yes_event: u32, t: EeScreensShimText) {
     question(text(t), [Some(crate::menu::dialog::request::Question::Options(yes_event)), None])

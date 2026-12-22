@@ -7,6 +7,7 @@ use ee_sim::World;
 
 use crate::hud::main_game::MainGameHost;
 use crate::iced_ui::nav::FileSource;
+use crate::menu::dialog::request::PendingSave;
 use crate::menu::menus_ffi::{control_call, ControlCall, Form};
 use crate::menu::save_load::*;
 use crate::ui_host::{
@@ -100,6 +101,7 @@ pub(crate) fn delete_answered(target: crate::iced_ui::nav::DeleteFile) {
 }
 
 impl SaveLoadHost for Form {
+    type Save = PendingSave;
     fn open_screen(&mut self, id: u32, world: &mut World) {
         ui_objects_ffi::open_form(id, world);
     }
@@ -208,20 +210,27 @@ impl SaveLoadHost for Form {
     fn load_intro(&mut self, file: &[u8], directory: &[u8], world: &mut World) -> bool {
         game_texts::load_intro(&mut Ffi, file, directory, world)
     }
-    fn prepare_save_request(&mut self, file: &[u8]) {
-        Ffi.tp_save_message(EeScreensShimText::of(file));
+    fn save_request(&mut self, file: &[u8]) -> PendingSave {
+        PendingSave::Message(crate::editor::es_direct::save_message(file))
     }
-    fn prepare_save_action(&mut self, file: &[u8], directory: &[u8]) {
-        Ffi.tp_save_action(EeScreensShimText::of(file), EeScreensShimText::of(directory));
+    fn save_action(&mut self, file: &[u8], directory: &[u8]) -> PendingSave {
+        use crate::commands::game_actions::ActionKind;
+        PendingSave::Action(crate::gamecpp::game_actions_cpp_host::GameAction::new_with(ActionKind::SaveGame, |act| {
+            act.mFlag = true;
+            act.data.file_name = file.to_vec();
+            act.data.description = directory.to_vec();
+        }))
     }
-    fn ask_overwrite(&mut self, pending: Pending, text: &[u8], _: &mut World) {
-        Ffi.tp_save_question((pending == Pending::Action).into(), EeScreensShimText::of(text));
+    /// Only Yes hands the save to the close queue.
+    fn ask_overwrite(&mut self, save: PendingSave, text: &[u8], _: &mut World) {
+        use crate::menu::dialog::request::{Answer, Request};
+        crate::menu::dialog_inputs_ffi::show(
+            crate::menu::dialog::Display::Question,
+            Request::new(text.to_vec(), [Some(Answer::Save(save)), None]),
+        );
     }
-    fn send_save_request(&mut self, world: &mut World) {
-        game_calls::save_send(&mut Ffi, world);
-    }
-    fn post_save_action(&mut self, world: &mut World) {
-        game_calls::save_post(&mut Ffi, world);
+    fn submit_save(&mut self, save: PendingSave, world: &mut World) {
+        crate::menu::question_answers_ffi::submit_save(save, world);
     }
 }
 

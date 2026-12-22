@@ -1485,9 +1485,6 @@ shims! {
     fn tp_campaign_first(text: EeScreensShimText) = es_direct::tp_campaign_first;
     fn tp_load_saved_name(text: EeScreensShimText) = es_direct::tp_load_saved_name;
     fn tp_load_scenario_name(text: EeScreensShimText) = es_direct::tp_load_scenario_name;
-    fn tp_save_message(text: EeScreensShimText) = es_direct::tp_save_message;
-    fn tp_save_action(name: EeScreensShimText, description: EeScreensShimText) = ui15a_direct::tp_save_action;
-    fn tp_save_question(post: u32, text: EeScreensShimText) = scr_direct::tp_save_question;
     @sim_world: &ee_sim::World; fn tp_le_map_type(text: EeScreensShimText) = es_direct::tp_le_map_type;
     fn tp_le_send_map_type(value: u32, text: EeScreensShimText) = es_direct::tp_le_send_map_type;
     fn tp_ui_manager() -> Option<ManagerKey> = es_direct::tp_ui_manager;
@@ -1538,8 +1535,6 @@ shims! {
     fn rc_forget_main_form() = es_direct::rc_forget_main_form;
     @sim_world: &mut ee_sim::World; fn rc_show_single_player() = cpp_direct::rc_show_single_player;
     fn rc_campaign_all_open(open: bool) = es_direct::rc_campaign_all_open;
-    @sim_world: &mut ee_sim::World; fn rc_save_send() = es_direct::rc_save_send;
-    @sim_world: &mut ee_sim::World; fn rc_save_post() = es_direct::rc_save_post;
     fn rc_open_saved_main_form() = es_direct::rc_open_saved_main_form;
     fn rc_si_get_scenario() -> u32 = es_direct::rc_si_get_scenario;
     fn rc_si_post_load() = ui15a_direct::rc_si_post_load;

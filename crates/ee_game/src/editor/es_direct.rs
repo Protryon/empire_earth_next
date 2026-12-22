@@ -708,16 +708,6 @@ pub fn tp_load_scenario_name(text: EeScreensShimText) {
     gobj::LoadName::Scenario.assign_bytes(text.bytes());
 }
 
-pub fn rc_save_send(sim_world: &mut ee_sim::World) {
-    if let Some(save) = crate::menu::question_answers_ffi::SAVE.take() {
-        crate::menu::question_answers_ffi::submit_save(save, sim_world);
-    }
-}
-
-pub fn rc_save_post(sim_world: &mut ee_sim::World) {
-    rc_save_send(sim_world);
-}
-
 // ---- the selection
 
 pub fn sc_hk_update_selection(sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
@@ -1190,10 +1180,9 @@ pub fn send_save_to_all(name: EeScreensShimText) {
     save_send_wait(save_record(1, name));
 }
 
-/// Stage a game save until submitted immediately or handed to its overwrite question.
-pub fn tp_save_message(text: EeScreensShimText) {
-    let m = save_record(0, text);
-    crate::menu::question_answers_ffi::SAVE.set(crate::menu::dialog::request::PendingSave::Message(m));
+/// The message that asks the server to save the game as `name`.
+pub(crate) fn save_message(name: &[u8]) -> ee_net::net::server::OwnedMessage {
+    save_record(0, EeScreensShimText::of(name))
 }
 
 pub(crate) fn sc_send_player_information(PlayerInformation { field, slot, value }: PlayerInformation) {

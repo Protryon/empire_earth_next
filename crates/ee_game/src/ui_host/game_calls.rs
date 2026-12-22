@@ -719,14 +719,6 @@ pub(crate) fn show_single_player<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_
     c.rc_show_single_player(sim_world);
 }
 
-pub(crate) fn save_send<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) {
-    c.rc_save_send(sim_world);
-}
-
-pub(crate) fn save_post<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) {
-    c.rc_save_post(sim_world);
-}
-
 pub(crate) fn open_saved_main_form<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) {
     // Opening Play Scenario queues a server pause. Cancel can reactivate the
     // HUD before that request takes effect, when Activate still sees a running
