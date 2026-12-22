@@ -7,7 +7,7 @@ use super::civ_apply::{self, EeTechCivStats, LevelValue, PlayerChange, StatStep,
 use super::civ_file::Civilization;
 use super::civilization::cost_now;
 use super::nodes::{active_tree, BoundTree};
-use crate::ids::{PlayerId, TechNodeId};
+use crate::ids::{PlayerHandle, PlayerId, TechNodeId};
 use crate::units::player_units::Roster;
 use crate::units::uu_body::HealthUpgrade;
 use crate::world::game_hooks::GameWorld;
@@ -27,7 +27,7 @@ enum Charge {
 }
 
 impl Charge {
-    fn prepare(self, world: &mut crate::World, player: u64, upgrade: u32) -> Option<u32> {
+    fn prepare(self, world: &mut crate::World, player: Option<PlayerHandle>, upgrade: u32) -> Option<u32> {
         let allow = match self {
             Self::Free => {
                 let id = world.player_by_handle(player)?.rts.mPlayerID;
@@ -60,7 +60,8 @@ impl Charge {
 /// All inputs to the effect walk, sampled after charging the buyer. No
 /// session access is needed to price, commit or capture this snapshot.
 pub(crate) struct PreparedUpgrade {
-    buyer: Option<u64>,
+    /// Who pays; `None` for an effect that is applied without a purchase.
+    buyer: Option<PlayerHandle>,
     target: i32,
     plan: UpgradePlan,
     before: Option<UpgradeRecord>,
@@ -68,7 +69,7 @@ pub(crate) struct PreparedUpgrade {
 }
 
 impl PreparedUpgrade {
-    fn snapshot(world: &crate::World, buyer: Option<u64>, target: i32, upgrade: u32) -> Self {
+    fn snapshot(world: &crate::World, buyer: Option<PlayerHandle>, target: i32, upgrade: u32) -> Self {
         let plan = UpgradePlan::in_world(world, upgrade);
         let before = plan.capture.as_ref().map(|_| UpgradeRecord::begin(world, upgrade, target, plan.unit_types()));
         Self { buyer, target, plan, before, assets: (!world.native_restore).then(|| world.shared.areas.clone()) }
@@ -80,17 +81,18 @@ impl PreparedUpgrade {
 
     /// Adaptation binds the display name and funds its exact live price
     /// in the conversion phase. Effects run after releasing the borrow.
-    pub(crate) fn adaptation(world: &mut crate::World, player: u64, upgrade: u32) -> Option<Self> {
-        if player == 0 {
-            return None;
-        }
+    pub(crate) fn adaptation(world: &mut crate::World, player: PlayerHandle, upgrade: u32) -> Option<Self> {
         CivilizationEdit::new(world, player.into()).purchase(upgrade, None, Charge::Funded { allow_custom: None })
     }
 
     /// Return only after media and capture have seen the effects. A file or
     /// grant can then settle this purchase while preparing its successor.
     #[cfg(not(test))]
-    pub(crate) fn apply_effects(self, owner: &dyn GameWorld, sim_world: &mut crate::World) -> (bool, Option<u64>) {
+    pub(crate) fn apply_effects(
+        self,
+        owner: &dyn GameWorld,
+        sim_world: &mut crate::World,
+    ) -> (bool, Option<PlayerHandle>) {
         let PreparedUpgrade { target, plan, before, assets, buyer } = self;
         let mut session = Session { owner, assets };
         let result = plan.apply(&mut session, target, sim_world);
@@ -119,12 +121,12 @@ enum Funding {
 
 /// A published slot can refer to a staged player. Only consult the installed
 /// roster in a session without a published header.
-fn resolve_player(world: &crate::World, source: Roster) -> u64 {
+fn resolve_player(world: &crate::World, source: Roster) -> Option<PlayerHandle> {
     match source {
         Roster::Slot(index) if crate::world::WorldView::from_world(world).is_none() => {
-            PlayerId::from_index(index).map_or(0, |id| world.player_handle(id))
+            PlayerId::from_index(index).and_then(|id| world.player_key(id))
         }
-        _ => source.resolve(world),
+        _ => source.resolve_key(world),
     }
 }
 
@@ -133,7 +135,7 @@ fn resolve_player(world: &crate::World, source: Roster) -> u64 {
 #[must_use]
 pub struct Application<'a> {
     owner: &'a dyn GameWorld,
-    player: u64,
+    player: Option<PlayerHandle>,
     funding: Funding,
     pending: Option<PreparedUpgrade>,
     remaining: std::slice::Iter<'a, u32>,
@@ -156,7 +158,7 @@ impl Civilization {
 
     /// A standalone choice uses the simulation's own lobby rules.
     #[cfg(not(test))]
-    pub fn apply(&self, owner: &dyn GameWorld, player: u64, sim_world: &mut crate::World) {
+    pub fn apply(&self, owner: &dyn GameWorld, player: PlayerHandle, sim_world: &mut crate::World) {
         let app = self
             .start(owner, player.into(), Funding::File(None), false, sim_world)
             .expect("file import cannot be refused");
@@ -170,7 +172,7 @@ impl Civilization {
     pub fn begin<'a>(
         &'a self,
         owner: &'a dyn GameWorld,
-        player: u64,
+        player: impl Into<Roster>,
         allow_custom: Option<bool>,
         sim_world: &mut crate::World,
     ) -> Application<'a> {
@@ -188,7 +190,7 @@ impl Civilization {
     ) -> Option<Application<'a>> {
         let mut application = Application {
             owner,
-            player: 0,
+            player: None,
             funding,
             pending: None,
             remaining: self.upgrades.iter(),
@@ -202,7 +204,7 @@ impl Civilization {
 
 enum ChoiceStep<'a> {
     Open { source: Roster, name: &'a [u8], staged: bool },
-    AfterEffects(Option<u64>),
+    AfterEffects(Option<PlayerHandle>),
 }
 
 impl Application<'_> {
@@ -239,7 +241,7 @@ impl Application<'_> {
             }
         }
         if self.traits {
-            if let Some(player) = crate::ids::PlayerHandle::from_u64(self.player) {
+            if let Some(player) = self.player {
                 crate::tech::traits::apply(self.owner, player, true, sim_world);
             }
         }
@@ -305,9 +307,9 @@ impl Application<'_> {
             }
             Funding::Grant { rules, .. } => {
                 let current = if crate::world::WorldView::from_world(world).is_some() {
-                    Roster::Current.resolve(world)
+                    Roster::Current.resolve_key(world)
                 } else {
-                    rules.local.map_or(0, |id| world.player_handle(id))
+                    rules.local.and_then(|id| world.player_key(id))
                 };
                 if let Some(p) = world.player_by_handle_mut(self.player) {
                     p.saved.mCivUpgradesPurchased = true;
@@ -327,7 +329,12 @@ struct Session<'a> {
     assets: Option<std::sync::Arc<crate::tech::area_records::AreaRecords>>,
 }
 
-fn research_target(world: &crate::World, player: u64, prerequisite: i32, tech: i32) -> Option<(BoundTree, TechNodeId)> {
+fn research_target(
+    world: &crate::World,
+    player: Option<PlayerHandle>,
+    prerequisite: i32,
+    tech: i32,
+) -> Option<(BoundTree, TechNodeId)> {
     let tree = active_tree(world, player)?;
     let required = world.tech().tree_get(tree, prerequisite)?;
     if !world.tech().fields(required).mIsResearched {
@@ -394,7 +401,7 @@ impl StatWalk<'_> {
 /// while explicit buyer handles can name players still being installed.
 struct CivilizationEdit<'a> {
     world: &'a mut crate::World,
-    player: u64,
+    player: Option<PlayerHandle>,
 }
 
 impl<'a> CivilizationEdit<'a> {
@@ -411,7 +418,7 @@ impl<'a> CivilizationEdit<'a> {
 
     fn purchase(self, upgrade: u32, target: Option<i32>, charge: Charge) -> Option<PreparedUpgrade> {
         let id = charge.prepare(self.world, self.player, upgrade)?;
-        Some(PreparedUpgrade::snapshot(self.world, Some(self.player), target.unwrap_or(id as i32), upgrade))
+        Some(PreparedUpgrade::snapshot(self.world, self.player, target.unwrap_or(id as i32), upgrade))
     }
 
     fn add_media(self, handle: usize) {
@@ -433,7 +440,7 @@ impl<'a> CivilizationEdit<'a> {
                 StatStep::Write(stat) => {
                     stat.write(world, player.into(), unit);
                     if matches!(stat, UpgradeChange::AreaEffectScale(_)) {
-                        crate::units::uu_body::mark_generated(world, player);
+                        crate::units::uu_body::mark_generated(world, PlayerHandle::opt_u64(player));
                         return Some(Resume::Area(world.player_by_handle(player)?.objects.mSelectedGroup?));
                     }
                 }
@@ -453,7 +460,7 @@ impl<'a> CivilizationEdit<'a> {
                     #[cfg(not(test))]
                     use crate::cp::player_game::production_limit;
                     #[cfg(test)]
-                    fn production_limit(world: &mut crate::World, player: u64) -> i32 {
+                    fn production_limit(world: &mut crate::World, player: Option<PlayerHandle>) -> i32 {
                         let p = world.player_by_handle(player).unwrap();
                         assert!(!p.is_computer());
                         crate::units::player_econ::base_population_limit(world, p)
@@ -532,8 +539,8 @@ impl SightWalk {
 }
 
 impl Session<'_> {
-    fn player(&self, index: i32, sim_world: &crate::World) -> u64 {
-        self.read(index, |world, handle| world.player_by_handle(handle).map_or(0, Player::as_handle), sim_world)
+    fn player(&self, index: i32, sim_world: &crate::World) -> Option<PlayerHandle> {
+        self.read(index, |world, handle| world.player_by_handle(handle).map(Player::handle), sim_world)
     }
 
     fn finish_record(&self, index: i32, before: UpgradeRecord, result: bool, sim_world: &crate::World) -> Vec<u8> {
@@ -541,7 +548,12 @@ impl Session<'_> {
     }
 
     // Capture also needs to observe an absent player after an effect.
-    fn read<R>(&self, index: i32, f: impl FnOnce(&crate::World, u64) -> R, sim_world: &crate::World) -> R {
+    fn read<R>(
+        &self,
+        index: i32,
+        f: impl FnOnce(&crate::World, Option<PlayerHandle>) -> R,
+        sim_world: &crate::World,
+    ) -> R {
         f(sim_world, resolve_player(sim_world, Roster::Slot(index as usize)))
     }
 
@@ -636,12 +648,9 @@ impl CivHost for Session<'_> {
             .run(&GameGroups::for_owner(self.owner), sim_world);
     }
     fn camouflage(&mut self, player: i32, sim_world: &mut crate::World) {
-        crate::units::player_body::camouflage(
-            &mut GameGroups::for_owner(self.owner),
-            self.player(player, sim_world),
-            true,
-            sim_world,
-        );
+        if let Some(player) = self.player(player, sim_world) {
+            crate::units::player_body::camouflage(&mut GameGroups::for_owner(self.owner), player, true, sim_world);
+        }
     }
 }
 
@@ -654,7 +663,7 @@ mod tests {
     use crate::world::view_tests::FakeWorld;
     use crate::world::{unit::Unit, unit_class::UnitClass, view::WorldRecords, WorldView};
 
-    fn install(owner: &dyn GameWorld, header: &mut FakeWorld) -> (u64, WorldRecords) {
+    fn install(owner: &dyn GameWorld, header: &mut FakeWorld) -> (PlayerHandle, WorldRecords) {
         let handle = owner.update(|world| {
             let id = PlayerId::new(2).unwrap();
             let mut player = Box::new(Player::new());
@@ -665,7 +674,7 @@ mod tests {
             player.civilization.mAvailablePoints = 5;
             world.set_player(id, player);
             header.rts.mPlayers[2] = world.player(id).unwrap().as_handle() as usize;
-            world.player_handle(id)
+            world.player_key(id).unwrap()
         });
         let publication = WorldView::fixture(header).fixture_records();
         let records = publication.records.clone();
@@ -1142,6 +1151,6 @@ mod tests {
                 });
             }
         }
-        assert_eq!(visited, [(player, expected), (player, appended)]);
+        assert_eq!(visited, [(Some(player), expected), (Some(player), appended)]);
     }
 }

@@ -633,11 +633,13 @@ pub fn render<C: GraphicsCpp>(c: &mut C, graphics: GraphicsId, draw_mouse: bool,
 }
 
 /// The render objects' pass `which`, each object's slot in order (a byte naming no object is skipped); RenderScene
-/// first resets the alpha test reference.
+/// first resets the alpha test reference. Without a map (a load that failed, or has not made it yet) only the user
+/// interface is drawn: the others are parts of the map's scene, and stay in the list until a menu replaces them.
 fn objects_pass<C: GraphicsCpp>(
     system: &mut FrameSystem,
     c: &mut C,
     graphics: GraphicsId,
+    has_map: bool,
     which: RenderPass,
     mut visit: impl FnMut(&mut FrameSystem, RenderObject, RenderPass),
 ) {
@@ -647,7 +649,9 @@ fn objects_pass<C: GraphicsCpp>(
     let mut i = 0;
     while i < c.objects_size(graphics) {
         if let Some(object) = RenderObject::from_u8(c.object_at(graphics, i) as u8) {
-            visit(system, object, which);
+            if has_map || object == RenderObject::UserInterface {
+                visit(system, object, which);
+            }
         }
         i += 1;
     }
@@ -819,7 +823,8 @@ pub fn render_direct(graphics: GraphicsId, draw_mouse: bool, show_scene: bool) -
 #[cfg(not(test))]
 pub fn objects_pass_direct(system: &mut FrameSystem, graphics: GraphicsId, which: RenderPass) {
     let (owner, session) = gf(&mut Ffi, graphics).session.clone().expect("graphics session");
-    objects_pass(system, &mut Ffi, graphics, which, |g, kind, pass| {
+    let has_map = crate::gamecpp::ro_views::snapshot().map != 0;
+    objects_pass(system, &mut Ffi, graphics, has_map, which, |g, kind, pass| {
         crate::rts::render_objects::pass(g, owner, &session, kind, pass)
     })
 }
@@ -1034,7 +1039,7 @@ mod tests {
         c.answer("objects_size", &[2, 2, 2]);
         c.answer("object_at", &[4, 5]);
         let mut passes = Vec::new();
-        objects_pass(&mut FrameSystem, &mut c, id(), RenderPass::RenderScene, |_, kind, pass| {
+        objects_pass(&mut FrameSystem, &mut c, id(), true, RenderPass::RenderScene, |_, kind, pass| {
             passes.push((kind, pass))
         });
         let calls = c.calls();
@@ -1043,5 +1048,22 @@ mod tests {
             passes,
             [(RenderObject::Water, RenderPass::RenderScene), (RenderObject::UserInterface, RenderPass::RenderScene)]
         );
+    }
+
+    /// A restart whose load failed left the game's objects in the list and no map: the next frame read the terrain of
+    /// the deleted map and the game stopped.
+    #[test]
+    fn without_a_map_only_the_user_interface_is_drawn() {
+        for pass in
+            [RenderPass::FrameStarting, RenderPass::SceneStarting, RenderPass::RenderScene, RenderPass::FrameDone]
+        {
+            let mut f = record();
+            let (mut c, _registration) = fake(&mut f);
+            c.answer("objects_size", &[6; 7]);
+            c.answer("object_at", &RenderObject::ALL.map(|object| object as i64));
+            let mut drawn = Vec::new();
+            objects_pass(&mut FrameSystem, &mut c, id(), false, pass, |_, kind, _| drawn.push(kind));
+            assert_eq!(drawn, [RenderObject::UserInterface]);
+        }
     }
 }

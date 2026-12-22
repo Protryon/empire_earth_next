@@ -16,6 +16,7 @@ use ee_sim::{
     },
     world::{game_hooks::WorldStore, Unit, WorldView},
 };
+use std::rc::Rc;
 use std::{collections::BTreeMap, io, sync::Arc};
 
 const SCRIPT: &[u8] = br#"
@@ -45,7 +46,7 @@ fn invalid(reason: &'static str) -> io::Error {
 }
 
 pub(super) struct Opponent {
-    store: Arc<WorldStore>,
+    store: Rc<WorldStore>,
     player: ee_sim::ids::PlayerHandle,
     catalog: [Entry; 1],
     civilizations: BTreeMap<Vec<u8>, Civilization>,
@@ -71,7 +72,7 @@ fn install_unit(world: &mut ee_sim::World) {
 }
 
 impl Opponent {
-    pub(super) fn install(store: &Arc<WorldStore>, saved: Option<&offline::AiCheckpoint<'_>>) -> io::Result<Self> {
+    pub(super) fn install(store: &Rc<WorldStore>, saved: Option<&offline::AiCheckpoint<'_>>) -> io::Result<Self> {
         if saved.is_some_and(|ai| ai.engine(slot()) != Some(b"merchant".as_slice())) {
             return Err(invalid("unexpected opponent engine"));
         }
@@ -157,7 +158,7 @@ impl Opponent {
 
 impl Drop for Opponent {
     fn drop(&mut self) {
-        let mut step = Some(PlayerRetirement::reset_scripts(self.player.raw_u64()));
+        let mut step = Some(PlayerRetirement::reset_scripts(self.player));
         while let Some(current) = step {
             step = self.store.update(|sim_world| {
                 current.advance(sim_world).continue_value().unwrap().resume(self.store.as_ref(), sim_world)

@@ -9,7 +9,7 @@ use crate::ids::PlayerHandle;
 use crate::message_ids::EEMessageID;
 use crate::units::cu_body::game::Game;
 use crate::units::{cu_cargo, uu_body::Replacement};
-use crate::world::{game_hooks::GameWorld, outputs::Output, PlayerView, WorldView};
+use crate::world::{game_hooks::GameWorld, outputs::Output, PlayerView};
 
 #[derive(Default)]
 pub(crate) struct Orders {
@@ -45,7 +45,7 @@ impl Orders {
     pub(crate) fn start_in(
         &mut self,
         world: &mut crate::World,
-        roster: Option<WorldView<'_>>,
+        roster: Option<crate::world::view::Header>,
         sender: Option<PlayerHandle>,
         kind: EEMessageID,
         record: &Record<'_>,
@@ -56,7 +56,7 @@ impl Orders {
             let actor = match route {
                 OrderRoute::Independent => None,
                 OrderRoute::NamedGroup(index) => match roster {
-                    Some(header) => header.in_arena(world).player(index as usize),
+                    Some(header) => header.of(world).in_arena(world).player(index as usize),
                     // An installed AI can only name its own selection. The
                     // sender already passed the borrowed-slot check.
                     None => {

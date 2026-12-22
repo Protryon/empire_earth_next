@@ -16,7 +16,7 @@ pub(super) fn has_power_in(world: &crate::World, player: impl Into<super::player
 }
 
 #[cfg(test)]
-pub(super) fn grant_for_test(world: &mut crate::World, player: u64, power: i32) {
+pub(super) fn grant_for_test(world: &mut crate::World, player: crate::ids::PlayerHandle, power: i32) {
     use ee_data::generated::rules_gen::{CivApply, CivAttribute, K_CIV_STAT_POWER};
     let attribute = CivAttribute {
         level: power,

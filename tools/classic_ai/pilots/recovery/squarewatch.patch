@@ -1,0 +1,8 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -250,4 +250,5 @@
+                 print(string.format("classic_lua storage.tile resource=%s patch=%d,%d site=%d,%d blocked=%d,%d",
+                     target.kind or "-", target.x, target.y, ax, ay, bx, by))
++                if not ok then return true end
+                 blocked = blocked or {}
+                 for dx = 0, s - 1 do

@@ -201,7 +201,7 @@ pub(crate) struct Effect {
     pub parts: Vec<Part>,
     media: Option<EffectMedia>,
     farm: Option<Box<ee_sim::geom::farm::FarmGeometry>>,
-    units: &'static EffectOwner,
+    units: &'static SharedOwner,
     // Draws retain media but never extend the life of attached simulation units.
     queued_draws: usize,
     pub regions: Vec<(i64, i64)>,
@@ -264,9 +264,14 @@ impl EeGfxEffectAsk {
 /// and final release, even if a later game changes the registered world.
 #[cfg(not(test))]
 pub type EffectOwner = dyn ee_sim::world::game_hooks::GameWorld;
+/// The same, kept in an effect: other threads read those.
+#[cfg(not(test))]
+pub type SharedOwner = dyn ee_sim::world::game_hooks::GameWorld + Sync;
 
 #[cfg(test)]
 pub type EffectOwner = dyn tests::MockEffectOwner;
+#[cfg(test)]
+pub type SharedOwner = dyn tests::MockEffectOwner + Sync;
 
 fn release_endpoint(owner: &EffectOwner, unit: u64, sim_world: &mut ee_sim::World) {
     // The legacy marching-line endpoints are stored without generation IDs.
@@ -406,7 +411,7 @@ pub(super) fn effect_units(e: EffectId) -> &'static EffectOwner {
     arena::with(e, |fx| units_of(fx))
 }
 
-pub(super) fn units_of(fx: &Effect) -> &'static EffectOwner {
+pub(super) fn units_of(fx: &Effect) -> &'static SharedOwner {
     fx.units
 }
 
@@ -430,7 +435,7 @@ impl EffectId {
     /// reference.
     pub fn new(
         region_table: Option<EffectRegionsId>,
-        units: &'static EffectOwner,
+        units: &'static SharedOwner,
         graphics: std::sync::Arc<crate::gfx::raster::Graphics>,
     ) -> EffectId {
         arena::insert(Effect {
@@ -548,7 +553,7 @@ impl EffectId {
         enum Retirement {
             Live,
             Destroy,
-            Queued(&'static EffectOwner, EeGfxEffectHead, Option<Box<ee_sim::geom::farm::FarmGeometry>>),
+            Queued(&'static SharedOwner, EeGfxEffectHead, Option<Box<ee_sim::geom::farm::FarmGeometry>>),
         }
         let retirement = arena::with(self, |fx| {
             fx.head.references -= 1;
@@ -580,7 +585,7 @@ impl EffectId {
             Retirement::Queued(units, links, farm) => {
                 // The simulation is done with the field now, not when the renderer has drawn it.
                 if let Some(farm) = farm {
-                    farm.end(links.unit.handle(), sim_world);
+                    farm.end(ee_sim::ids::UnitHandle::from_u64(links.unit.handle()), sim_world);
                 }
                 release_targets(units, &links, sim_world);
                 release_attachment(units, &links, sim_world);
@@ -602,7 +607,7 @@ fn destroy_removed(e: EffectId, system: Option<&mut System>, sim_world: &mut ee_
 /// ends), the 2D parts and plane model (`EEEffect2D` 0x1042cf), then the base's.
 fn destroy(e: EffectId, fx: &mut Effect, mut system: Option<&mut System>, sim_world: &mut ee_sim::World) {
     let w = world();
-    let units = fx.units;
+    let units: &EffectOwner = fx.units;
     let k = fx.record.kind;
     if k == kind::MARCHING_LINE {
         remove_regions(e, fx);
@@ -624,7 +629,7 @@ fn destroy(e: EffectId, fx: &mut Effect, mut system: Option<&mut System>, sim_wo
     }
     if k == kind::FARM {
         if let Some(farm) = fx.farm.take() {
-            farm.end(fx.head.unit.handle(), sim_world);
+            farm.end(ee_sim::ids::UnitHandle::from_u64(fx.head.unit.handle()), sim_world);
         }
         models[1] = fx.record.farm.ground;
         models[2] = fx.record.farm.ground_copy;
@@ -1043,7 +1048,7 @@ impl EffectId {
 }
 
 fn replace_unit(fx: &mut Effect, old: u64, new: u64, sim_world: &mut ee_sim::World) {
-    let units = fx.units;
+    let units: &EffectOwner = fx.units;
     let k = fx.record.kind;
     if k == kind::FARM {
         return;
@@ -1254,7 +1259,7 @@ impl EffectId {
     /// command confirmation's), then the tracer beam's target, the marching line's ends, the kind's own, or the light
     /// glow's set-up again.
     pub fn repair(self, token: EffectScope<'_>, sim_world: &mut ee_sim::World) -> i32 {
-        let (units, k) = arena::with(self, |fx| (fx.units, fx.record.kind));
+        let (units, k) = arena::with(self, |fx| (fx.units as &EffectOwner, fx.record.kind));
         if k == kind::CONFIRMATION {
             return call_op(token, self, EeGfxEffect3DOp::Repair, EffectArg::None, sim_world);
         }

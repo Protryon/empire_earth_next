@@ -104,7 +104,7 @@ fn decode(bytes: &[u8]) -> Result<Towns, &'static str> {
             row.near_map_edge = flags & 2 != 0;
             row.continent = i32::from(u16::from_le_bytes(input.read()?));
             let block = input.bytes()?;
-            let (_, handle) = scratch.towns_mut().alloc_town(0);
+            let (_, handle) = scratch.towns_mut().alloc_town(None::<crate::ids::PlayerHandle>);
             if !cm_io::read_area_bytes_in(&mut scratch, handle, block) || cm_io::area_bytes(&scratch, handle) != block {
                 return Err("invalid town geometry");
             }
@@ -136,7 +136,7 @@ pub(super) fn install(world: &mut World, bytes: &[u8]) -> Result<(), &'static st
         }
     }
     for (id, seat) in saved.seats {
-        let owner = world.player_handle(id);
+        let owner = world.player_key(id).ok_or("missing town player")?;
         town_split::stage_native(world, owner, &seat.rows)?;
         let slots = &mut world.player_mut(id).unwrap().lists.as_mut().unwrap()[PlayerList::Towns];
         let mut handles = std::mem::take(slots).into_iter();
@@ -171,7 +171,7 @@ fn towns_restore_slot_geometry_and_counter_before_region_links() {
         town.town.mContinent = 4;
         town.area.area.serial = id as u32 + 4;
         town.area.area.area_type = 5;
-        source.player_mut(seat).unwrap().lists.as_mut().unwrap()[PlayerList::Towns].extend([0, h]);
+        source.player_mut(seat).unwrap().lists.as_mut().unwrap()[PlayerList::Towns].extend([0, h.raw_u64()]);
     }
     let bytes = capture(&source).unwrap();
     let mut target = roster(seat, 9);

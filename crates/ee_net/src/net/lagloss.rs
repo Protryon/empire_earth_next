@@ -15,10 +15,11 @@
 //! simulator is freed, are never released.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::SeqCst};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use ee_base::random::URandom;
 
+use crate::net::handles::NetError;
 use crate::net::qhost::*;
 use parking_lot::ReentrantMutex;
 
@@ -124,16 +125,20 @@ impl<H: QHost> LagLoss<H> {
         self.send_loss.store(percentage.to_bits(), SeqCst);
     }
 
-    /// `EnableLag`: the range set, four events made, the lag thread started (waited for) and named. `me` is this
-    /// object as the thread body's argument.
-    pub fn enable_lag(&self, me: usize, minimum: u32, maximum: u32) {
+    /// `EnableLag`: the range set, four events made, the lag thread started (waited for) and named.
+    pub fn enable_lag(self: &Arc<Self>, minimum: u32, maximum: u32)
+    where
+        H: Send + Sync + 'static,
+    {
         self.set_lag_range(minimum, maximum);
         self.lag_enabled.store(true, SeqCst);
         self.new_event(&self.queue_changed);
         self.new_event(&self.thread_exit);
         self.new_event(&self.thread_started);
         self.new_event(&self.thread_finished);
-        self.thread.put(self.host.thread_new(THREAD_LAG, me));
+        let (me, lost) = (Arc::clone(self), Arc::clone(self));
+        let lost = move || [&lost.thread_started, &lost.thread_finished].into_iter().for_each(|e| e.set(&lost.host));
+        self.thread.put(self.host.thread_new(THREAD_LAG, thread_body(move || me.lag_thread(), lost)));
         self.thread_started.wait(&self.host, WAIT_INFINITE);
         self.thread.with(|t| self.host.thread_name(t, "CommLagLoss"));
     }
@@ -164,7 +169,7 @@ impl<H: QHost> LagLoss<H> {
         // `process` never queues a NULL message (the original's destructor would have dereferenced it)
         if m != 0 {
             self.host.msg_reference(m);
-            self.host.deliver(DELIVER_LAG_RECEIVE, m);
+            self.host.deliver(Delivery::Received, m);
             self.host.msg_dereference(m);
         }
         true
@@ -172,7 +177,7 @@ impl<H: QHost> LagLoss<H> {
 
     /// The lag thread's body (`LagThreadFunction`): waits for the list's change or its first message's release
     /// time, delivers that message, and on exit delivers the rest when told to flush.
-    pub fn lag_thread(&self) -> u32 {
+    pub fn lag_thread(&self) {
         let mut timeout = WAIT_INFINITE;
         let mut exiting = false;
         let mut running = true;
@@ -208,14 +213,13 @@ impl<H: QHost> LagLoss<H> {
             while self.deliver_front() {}
         }
         self.thread_finished.set(&self.host);
-        0
     }
 
     /// `Process`: a received message dropped by the receive loss roll (given back), queued with a random lag, or
     /// handed to the receive callback.
-    pub fn process(&self, m: Msg) -> i32 {
+    pub fn process(&self, m: Msg) {
         if m == 0 {
-            return ERROR_OK;
+            return;
         }
         if self.receive_loss_enabled.load(SeqCst) && self.roll() < self.receive_loss_percentage() {
             self.host.msg_dereference(m);
@@ -241,23 +245,21 @@ impl<H: QHost> LagLoss<H> {
             }
             self.queue_changed.set(&self.host);
         } else {
-            self.host.deliver(DELIVER_LAG_RECEIVE, m);
+            self.host.deliver(Delivery::Received, m);
         }
-        ERROR_OK
     }
 
     /// `Send`: a message dropped by the send loss roll (given back) or handed to the send callback, whose result
     /// this returns.
-    pub fn send(&self, m: Msg) -> i32 {
-        let mut result = ERROR_OK;
-        if m != 0 {
-            if self.send_loss_enabled.load(SeqCst) && self.roll() < self.send_loss_percentage() {
-                self.host.msg_dereference(m);
-            } else {
-                result = self.host.deliver(DELIVER_LAG_SEND, m);
-            }
+    pub fn send(&self, m: Msg) -> Result<(), NetError> {
+        if m == 0 {
+            return Ok(());
         }
-        result
+        if self.send_loss_enabled.load(SeqCst) && self.roll() < self.send_loss_percentage() {
+            self.host.msg_dereference(m);
+            return Ok(());
+        }
+        self.host.send(m)
     }
 
     /// The messages still lagged (the tests).

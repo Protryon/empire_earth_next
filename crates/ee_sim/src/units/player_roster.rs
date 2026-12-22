@@ -1,7 +1,7 @@
 //! Owner lists and the 128 RTS unit buckets. The owner list is independent of
 //! the map's tile links. Unit IDs in the list identify arena generations.
 
-use crate::ids::{SavedUnitId, UnitId};
+use crate::ids::{PlayerHandle, SavedUnitId, UnitId};
 use crate::units::player_objects::{EeRtsUnitBucket, UnitPtrHandle};
 use crate::world::unit::Units;
 use crate::World;
@@ -72,7 +72,7 @@ pub(super) fn restored_order(
 /// Publish one complete saved roster after the file read has finished.
 pub fn restore_order(w: &mut World, index: u32, ids: &[u32]) -> bool {
     let Some(owner) = player_at(w, index) else { return true };
-    let player = owner.as_handle();
+    let player = owner.handle();
     let current: Vec<_> = crate::world::PlayerView::from_player(owner).units_in(w).map(|u| u.handle()).collect();
     let Ok(order) = restored_order(
         &current,
@@ -89,7 +89,7 @@ pub fn restore_order(w: &mut World, index: u32, ids: &[u32]) -> bool {
     true
 }
 
-pub(super) fn publish_order(w: &mut World, player: u64, order: PlayerOrder) {
+pub(super) fn publish_order(w: &mut World, player: PlayerHandle, order: PlayerOrder) {
     // Publish links, endpoints and bucket heads in one mutation. No
     // file or debug calls can see the partially reconstructed roster.
     let ids: Vec<_> = order.units.iter().map(|&unit| w.units().id_of_handle(unit).expect("live player unit")).collect();
@@ -118,7 +118,7 @@ fn detach(units: &mut Units, unit: u64) {
     }
 }
 
-fn insert(w: &mut World, player: u64, unit: u64, id: SavedUnitId) {
+fn insert(w: &mut World, player: PlayerHandle, unit: u64, id: SavedUnitId) {
     let pl = w.player_by_handle_mut(player).expect("unit owner");
     pl.rts.mUnitCount = pl.rts.mUnitCount.wrapping_add(1);
     let bucket = &mut pl.buckets[id.sequence() as usize & 0x7f];
@@ -151,7 +151,7 @@ fn insert(w: &mut World, player: u64, unit: u64, id: SavedUnitId) {
     }
 }
 
-fn remove(w: &mut World, player: u64, unit: u64, id: SavedUnitId) {
+fn remove(w: &mut World, player: PlayerHandle, unit: u64, id: SavedUnitId) {
     let links = &w.units().get_by_handle(unit).expect("killed unit").rts;
     let next = w.units().handle_of_opt(links.mNext) as usize;
     let prev = w.units().handle_of_opt(links.mPrevious) as usize;
@@ -205,7 +205,7 @@ enum Action {
 impl Action {
     // Sight callbacks can change the saved ID. Read it here, after the
     // callback, and retain the arena generation before publishing its links.
-    fn attach(w: &mut World, player: u64, unit: u64, complex: Option<UnitId>) -> Self {
+    fn attach(w: &mut World, player: PlayerHandle, unit: u64, complex: Option<UnitId>) -> Self {
         let owner = w.player_by_handle(player).expect("unit owner").rts.mPlayerID;
         let id = w.units().id_of_handle(unit).expect("new unit");
         w.units_mut().add_holder(id);
@@ -215,7 +215,7 @@ impl Action {
         if registered != u32::MAX {
             w.unit_ids.register(registered, unit as usize);
         }
-        super::us_fill::insert(w, unit, Some((owner, player)));
+        super::us_fill::insert(w, unit, Some((owner, player.raw_u64())));
         insert(w, player, unit, SavedUnitId::new(registered));
         // The complex part was selected before sight. Its activation depends
         // on the live placement and ID after sight and roster registration.
@@ -228,10 +228,10 @@ impl Action {
 
     // Kill can unlink the unit. Capture the successor's generation first,
     // then queue the killed unit and prepare that successor in one edit.
-    fn prepare_kill(w: &mut World, player: u64, id: Option<UnitId>) -> Self {
+    fn prepare_kill(w: &mut World, player: PlayerHandle, id: Option<UnitId>) -> Self {
         let units = w.units_mut();
         let Some((id, unit)) = id.and_then(|id| units.handle_of(id).map(|unit| (id, unit))) else {
-            return Self::Next(0).advance(w, player);
+            return Self::Next(0).advance(w, Some(player));
         };
         let u = units.get(id).unwrap();
         let unit = LifecycleUnit::read(unit, Some(u));
@@ -245,7 +245,7 @@ impl Action {
 
     /// Register in the edit which reads the pending unit, or consume
     /// retained holders until the first final dereference needs a callback.
-    fn pending(w: &mut World, player: u64, mut cursor: PendingCursor) -> Self {
+    fn pending(w: &mut World, player: PlayerHandle, mut cursor: PendingCursor) -> Self {
         while let Some((pass, unit)) = cursor.next(w, player) {
             match pass {
                 PendingPass::Add { .. } => {
@@ -267,7 +267,7 @@ impl Action {
 
     /// UnitRemoved checks the object kind once, but callbacks can change the
     /// queue count. Re-read it on every step. Invalidation uses the final kind.
-    fn after_removal(w: &mut World, player: u64, (unit, index): (u64, usize), queue: u32) -> Self {
+    fn after_removal(w: &mut World, player: PlayerHandle, (unit, index): (u64, usize), queue: u32) -> Self {
         let row = w.units().get_by_handle(unit);
         if row.is_some_and(|u| {
             (queue != 0 || u.rts.mObjectKind.mValue == super::kinds::EE_OBJECT_COMPLEX_UNIT)
@@ -281,7 +281,12 @@ impl Action {
         Self::Release { unit, index: index + 1 }
     }
 
-    fn advance(self, w: &mut World, player: u64) -> Self {
+    fn advance(self, w: &mut World, player: Option<PlayerHandle>) -> Self {
+        // A unit is invalidated the same way whether or not a player owns it.
+        if let Self::Invalidate(unit) | Self::InvalidUnit(unit) = self {
+            return Self::invalidate(w, unit, matches!(self, Self::InvalidUnit(_)));
+        }
+        let player = player.expect("a roster change has its player");
         match self {
             Self::Pending(cursor) | Self::PendingAdded { cursor, .. } => Self::pending(w, player, cursor),
             Self::PendingSight { cursor, unit, complex } => {
@@ -307,7 +312,7 @@ impl Action {
                 if let Some(release) = FinalRelease::take(w, unit.handle) {
                     return Self::FinalizeKilled { release, index };
                 }
-                Self::Next(index).advance(w, player)
+                Self::Next(index).advance(w, Some(player))
             }
             Self::FinalizeKilled { .. } => unreachable!("finish destruction before reading the next kill"),
             Self::Next(index) => {
@@ -334,27 +339,28 @@ impl Action {
                 w.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[Killed].clear();
                 Self::Done
             }
-            action @ (Self::Invalidate(unit) | Self::InvalidUnit(unit)) => {
-                if matches!(action, Self::Invalidate(_)) {
-                    super::eu_more::deactivate(w, unit);
-                    if !w.units().get_by_handle(unit).expect("unit").rts.mIsValid {
-                        return Self::InvalidUnit(unit);
-                    }
-                }
-                detach(w.units_mut(), unit);
-                if w.units().get_by_handle(unit).unwrap().rts.mTileNode.is_some() {
-                    super::placement::Change::Unlink.apply_in(w, unit);
-                }
-                w.units_mut().get_by_handle_mut(unit).unwrap().rts.mIsValid = false;
-                Self::Done
-            }
-            Self::Done => unreachable!(),
+            Self::Invalidate(_) | Self::InvalidUnit(_) | Self::Done => unreachable!(),
         }
+    }
+
+    fn invalidate(w: &mut World, unit: u64, deactivated: bool) -> Self {
+        if !deactivated {
+            super::eu_more::deactivate(w, unit);
+            if !w.units().get_by_handle(unit).expect("unit").rts.mIsValid {
+                return Self::InvalidUnit(unit);
+            }
+        }
+        detach(w.units_mut(), unit);
+        if w.units().get_by_handle(unit).unwrap().rts.mTileNode.is_some() {
+            super::placement::Change::Unlink.apply_in(w, unit);
+        }
+        w.units_mut().get_by_handle_mut(unit).unwrap().rts.mIsValid = false;
+        Self::Done
     }
 
     /// Capture the original complex unit and update population before assigning
     /// the new ID. Sight callbacks may change both the unit and its ID.
-    fn register(w: &mut World, player: u64, unit: u64, keep_id: bool) -> Self {
+    fn register(w: &mut World, player: PlayerHandle, unit: u64, keep_id: bool) -> Self {
         let info = super::player_views::unit_info(w, unit);
         let complex = w.units().id_of_handle(info.complex);
         let owner = w.player_by_handle_mut(player).expect("unit owner");
@@ -388,7 +394,7 @@ enum WalkMode {
 pub(crate) struct RosterWalk {
     slots: std::ops::Range<usize>,
     mode: WalkMode,
-    current: Option<(u64, Action)>,
+    current: Option<(Option<PlayerHandle>, Action)>,
     groups: Option<Box<super::group_obj::GroupRemovals>>,
     grant: Option<(crate::tech::nodes::BoundTree, GrantAction)>,
 }
@@ -402,13 +408,13 @@ impl RosterWalk {
         Self { mode: WalkMode::Removals, ..Self::additions(players) }
     }
 
-    fn single(player: u64, action: Action) -> Self {
+    fn single(player: impl Into<Option<PlayerHandle>>, action: Action) -> Self {
         let mode = match action {
             Action::BeginKills => WalkMode::KillAll,
             Action::Next(_) => WalkMode::Removals,
             _ => WalkMode::Additions,
         };
-        Self { mode, current: Some((player, action)), ..Self::additions(0) }
+        Self { mode, current: Some((player.into(), action)), ..Self::additions(0) }
     }
 
     /// An empty slot or a finished list needs no delivery. A sight,
@@ -426,24 +432,24 @@ impl RosterWalk {
                     } else {
                         Action::Pending(PendingCursor::new(PendingPass::Add { release: true }, false))
                     };
-                    (player, action)
+                    (Some(player), action)
                 }
             };
-            if let Some(groups) = &mut self.groups {
-                if groups.advance(world, player) {
-                    self.current = Some((player, action));
+            if let Some((groups, player)) = self.groups.as_mut().zip(player) {
+                if groups.advance(world, player.raw_u64()) {
+                    self.current = Some((Some(player), action));
                     return true;
                 }
                 self.groups = None;
             }
             let release_pending = matches!(self.mode, WalkMode::KillAll) && matches!(action, Action::RemovalsDone);
             let mut next = action.advance(world, player);
-            if release_pending {
+            if let Some(player) = player.filter(|_| release_pending) {
                 // KillAll also drains unregistered units after group callbacks
                 // and after the killed list has been cleared.
                 next = Action::pending(world, player, PendingCursor::new(PendingPass::Release, false));
             }
-            if let Action::Grant { cursor, unit, ref mut phase } = next {
+            if let (&mut Action::Grant { cursor, unit, ref mut phase }, Some(player)) = (&mut next, player) {
                 // Start with the roster edit that attached the unit. Each
                 // callback can change both the tree and the construction state.
                 let source = super::unit_queries::UnitQueries { unit, class: None };
@@ -452,9 +458,9 @@ impl RosterWalk {
                     next = cursor.map_or(Action::Done, |cursor| Action::PendingAdded { cursor, unit });
                 }
             }
-            if matches!(next, Action::RemovalsDone) {
-                self.groups = super::group_obj::GroupRemovals::begin(world, player);
-                self.current = Some((player, next));
+            if let Some(player) = player.filter(|_| matches!(next, Action::RemovalsDone)) {
+                self.groups = super::group_obj::GroupRemovals::begin(world, player.raw_u64());
+                self.current = Some((Some(player), next));
                 continue;
             }
             if !matches!(next, Action::Done) {
@@ -468,7 +474,7 @@ impl RosterWalk {
 #[cfg(not(test))]
 pub(super) fn pending_units(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    player: u64,
+    player: PlayerHandle,
     cursor: PendingCursor,
     sim_world: &mut crate::World,
 ) {
@@ -478,7 +484,7 @@ pub(super) fn pending_units(
 #[cfg(not(test))]
 pub(super) fn add_unit(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    player: u64,
+    player: PlayerHandle,
     unit: u64,
     keep_id: bool,
     sim_world: &mut crate::World,
@@ -487,19 +493,23 @@ pub(super) fn add_unit(
 }
 
 #[cfg(not(test))]
-pub fn kill_all(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, sim_world: &mut crate::World) {
+pub fn kill_all(owner: &dyn crate::world::game_hooks::GameWorld, player: PlayerHandle, sim_world: &mut crate::World) {
     change_roster(owner, player, Action::BeginKills, sim_world);
 }
 
 #[cfg(not(test))]
-pub fn remove_killed_units(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, sim_world: &mut crate::World) {
+pub fn remove_killed_units(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    player: PlayerHandle,
+    sim_world: &mut crate::World,
+) {
     change_roster(owner, player, Action::Next(0), sim_world);
 }
 
 #[cfg(not(test))]
 fn change_roster(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    player: u64,
+    player: impl Into<Option<PlayerHandle>>,
     action: Action,
     sim_world: &mut crate::World,
 ) {
@@ -600,7 +610,7 @@ impl RosterWalk {
 
 #[cfg(not(test))]
 pub(super) fn invalidate(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
-    change_roster(owner, 0, Action::Invalidate(unit), sim_world);
+    change_roster(owner, None, Action::Invalidate(unit), sim_world);
 }
 
 #[cfg(test)]
@@ -636,7 +646,7 @@ mod tests {
         let first_goal = running(&mut world, first);
         let mut walk = RosterWalk::removals(5);
         assert!(walk.advance(&mut world));
-        assert!(matches!(walk.current,Some((p,RemovalsDone)) if p==first));
+        assert!(matches!(walk.current,Some((p,RemovalsDone)) if p==PlayerHandle::from_u64(first)));
         let second = install(&mut world, 4);
         let second_goal = running(&mut world, second);
         let store = crate::world::game_hooks::WorldStore::new(world);
@@ -647,7 +657,7 @@ mod tests {
             assert!(w.goals().get(first_goal).is_none());
             assert!(w.goals().get(second_goal).is_some());
         });
-        assert!(matches!(walk.current,Some((p,RemovalsDone)) if p==second));
+        assert!(matches!(walk.current,Some((p,RemovalsDone)) if p==PlayerHandle::from_u64(second)));
         store.update(|sim_world| walk.groups.as_mut().unwrap().deliver(&mut host, sim_world));
         store.update(|w| {
             assert!(!walk.advance(w));
@@ -748,7 +758,7 @@ mod tests {
         pl.lists = Some(Box::default());
         pl.lists.as_mut().unwrap()[PlayerList::Pending].push(first);
         let player = w.register_unplaced_player(pl);
-        let action = Pending(PendingCursor::new(PendingPass::Release, false)).advance(&mut w, player);
+        let action = Pending(PendingCursor::new(PendingPass::Release, false)).advance(&mut w, Some(player));
         let PendingRelease { cursor, release } = action else { panic!("missing final release") };
         assert_eq!(release.unit, first);
         assert_eq!(release.release, super::super::cu_records::Release::Simple);
@@ -757,7 +767,7 @@ mod tests {
         let pending = &mut w.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Pending];
         assert_eq!(pending.as_slice(), &[first]);
         pending.push(last);
-        assert_eq!(Pending(cursor).advance(&mut w, player), Done);
+        assert_eq!(Pending(cursor).advance(&mut w, Some(player)), Done);
         assert_eq!(w.units().holders(b), Some(1));
         assert!(w.player_by_handle(player).unwrap().lists.as_ref().unwrap()[PlayerList::Pending].is_empty());
     }
@@ -778,7 +788,7 @@ mod tests {
         let Some((_, PendingRelease { cursor, release })) = walk.current.take() else { panic!("last pending unit") };
         assert_eq!(release.unit, unit);
         world.units_mut().remove(key);
-        walk.current = Some((player, Pending(cursor)));
+        walk.current = Some((Some(player), Pending(cursor)));
         assert!(!walk.advance(&mut world));
         assert!(world.player_by_handle(player).unwrap().lists.as_ref().unwrap()[PlayerList::Pending].is_empty());
     }
@@ -798,17 +808,17 @@ mod tests {
         });
         w.player_by_handle_mut(player).unwrap().objects.mFirstUnit = UnitPtrHandle::from_raw(a as usize);
         w.units_mut().get_mut(i).unwrap().rts.mNext = Some(j);
-        let action = BeginKills.advance(&mut w, player);
+        let action = BeginKills.advance(&mut w, Some(player));
         assert_eq!(action, Killing { id: i, unit: LifecycleUnit::read(a, w.units().get_by_handle(a)), next: Some(j) });
         assert_eq!(w.units().get(i).unwrap().complex.mCollisionState, 0);
         assert_eq!(w.units().get(j).unwrap().complex.mCollisionState, 2);
         // The kill callback unlinks this unit and can already enqueue it.
         w.units_mut().get_mut(i).unwrap().rts.mNext = None;
         super::super::player_units::queue_kill_in(&mut w, player, a, false);
-        let action = action.advance(&mut w, player);
+        let action = action.advance(&mut w, Some(player));
         assert_eq!(action, Killing { id: j, unit: LifecycleUnit::read(b, w.units().get_by_handle(b)), next: None });
         assert_eq!(w.units().get(j).unwrap().complex.mCollisionState, 0);
-        assert!(matches!(action.advance(&mut w,player),Removing{unit,index:0,..} if unit==a));
+        assert!(matches!(action.advance(&mut w,Some(player)),Removing{unit,index:0,..} if unit==a));
         assert_eq!(w.player_by_handle(player).unwrap().lists.as_ref().unwrap()[Killed], [a, b]);
     }
 
@@ -819,7 +829,7 @@ mod tests {
         let mut header = FakeWorld::default();
         let mut staged = Box::new(crate::world::Player::new());
         header.rts.mNumPlayers = 2;
-        header.rts.mPlayers[1] = w.name_player(&mut staged) as usize;
+        header.rts.mPlayers[1] = w.name_player(&mut staged).raw();
         let player = w.register_unplaced_player(staged);
         // Slot one already has an installed player, but the save refers to the staged owner.
         w.set_player(crate::ids::PlayerId::new(1).unwrap(), Box::new(crate::world::Player::new()));
@@ -861,10 +871,10 @@ mod tests {
         let row = w.units_mut().get_mut(key).unwrap();
         row.push_owned_goal_queue(Box::default());
         row.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
-        action = action.advance(&mut w, p);
+        action = action.advance(&mut w, Some(p));
         assert_eq!(action, ClearQueue { unit, index: 4, queue: 1 });
         assert_eq!(w.player_by_handle(p).unwrap().rts.mUnitCount, 2);
-        action = action.advance(&mut w, p);
+        action = action.advance(&mut w, Some(p));
         let simple = LifecycleUnit::read(unit, None);
         assert_eq!(action, Release { unit: simple, index: 5 });
         assert_eq!(w.player_by_handle(p).unwrap().rts.mUnitCount, 1);
@@ -911,9 +921,9 @@ mod tests {
         assert_eq!(next(&w, c), b);
         let mut action = Next(0);
         for (index, unit, id) in [(0, c, 0x0200_00ff), (1, a, 0x0200_007f)] {
-            action = action.advance(&mut w, p);
+            action = action.advance(&mut w, Some(p));
             assert_eq!(action, Removing { unit, id: SavedUnitId::new(id), index, sight: false });
-            action = action.advance(&mut w, p);
+            action = action.advance(&mut w, Some(p));
             assert_eq!(w.unit_store.object_of(id), None);
             assert!(!w.units().get_by_handle(unit).unwrap().rts.mInUnitStore);
             assert_eq!(w.player_by_handle(p).unwrap().rts.mUnitCount, 2 - index as u32);
@@ -927,11 +937,11 @@ mod tests {
                 w.player_by_handle_mut(p).unwrap().lists.as_mut().unwrap()[Killed].push(a);
             }
         }
-        assert_eq!(action.advance(&mut w, p), RemovalsDone);
+        assert_eq!(action.advance(&mut w, Some(p)), RemovalsDone);
         for removed in [a, c] {
             assert_eq!(w.units().holders(w.units().id_of_handle(removed).unwrap()), Some(1));
         }
-        assert_eq!(RemovalsDone.advance(&mut w, p), Done);
+        assert_eq!(RemovalsDone.advance(&mut w, Some(p)), Done);
         let pl = w.player_by_handle(p).unwrap();
         assert!(pl.lists.as_ref().unwrap()[Killed].is_empty());
         assert_eq!(pl.rts.mUnitCount, 1);
@@ -951,7 +961,7 @@ mod tests {
         u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         u.unit.mComplexUnit = Some(id);
         u.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(id.to_raw());
-        let next = Register { unit, keep_id: false }.advance(&mut w, player);
+        let next = Register { unit, keep_id: false }.advance(&mut w, Some(player));
         assert_eq!(next, SightOn { unit, complex: Some(id) });
         assert_eq!(w.units().get(id).unwrap().rts.mUnitID, 0x0200_0007);
         assert_eq!(w.player_by_handle(player).unwrap().rts.mUnitCount, 0);
@@ -981,13 +991,13 @@ mod tests {
         u.unit.mComplexUnit = Some(id);
         u.unit.mHitPoints = 5;
         u.rts.mIsValid = false;
-        let warning = Invalidate(unit).advance(&mut world, 0);
+        let warning = Invalidate(unit).advance(&mut world, None);
         assert_eq!(warning, InvalidUnit(unit));
         assert_eq!(world.units().get(id).unwrap().unit.mHitPoints, 0);
         let pending =
             |world: &mut World| crate::app::active::Lists::InWorld(&std::cell::RefCell::new(world)).take_unborn();
         assert_eq!(pending(&mut world), [unit]);
-        assert_eq!(warning.advance(&mut world, 0), Done);
+        assert_eq!(warning.advance(&mut world, None), Done);
         assert!(pending(&mut world).is_empty());
     }
 
@@ -1002,7 +1012,7 @@ mod tests {
         w.units_mut().get_mut(id).unwrap().tile_node = Some(Default::default());
         Change::Link(HEAD).apply_in(&mut w, unit);
         assert_eq!(first_in(w.units()), unit as usize);
-        assert_eq!(Invalidate(unit).advance(&mut w, 0), Done);
+        assert_eq!(Invalidate(unit).advance(&mut w, None), Done);
         assert_eq!(first_in(w.units()), 0);
         assert!(!w.units().get(id).unwrap().rts.mIsValid);
     }

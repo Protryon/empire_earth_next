@@ -120,7 +120,6 @@ fn resetting_a_trigger_uses_only_the_manager_that_owns_the_effect() {
 
 #[test]
 fn random_resource_rebinds_the_player_after_the_rng_observer_returns() {
-    use std::sync::Arc;
     let (owner, mut rules, id) = fixture(EeScenarioEffectFields {
         mType: 2,
         mPlayer: 7,
@@ -130,7 +129,6 @@ fn random_resource_rebinds_the_player_after_the_rng_observer_returns() {
         mPlayerAttributeAmount: 3,
         ..Default::default()
     });
-    let owner = Arc::new(owner);
 
     let slot = PlayerId::new(1).unwrap();
     owner.update(|world| {
@@ -141,8 +139,8 @@ fn random_resource_rebinds_the_player_after_the_rng_observer_returns() {
             world.set_player(slot, replacement);
         });
     });
-    (owner.as_ref() as &dyn crate::world::game_hooks::GameWorld)
-        .update(|sim_world| apply_offline(owner.as_ref(), &mut rules, id, false, &mut 0., sim_world))
+    (&owner as &dyn crate::world::game_hooks::GameWorld)
+        .update(|sim_world| apply_offline(&owner, &mut rules, id, false, &mut 0., sim_world))
         .unwrap();
     owner.inspect(|w| {
         let resources = &w.player(slot).unwrap().saved.mResourceCaps[2..];
@@ -290,8 +288,8 @@ fn deterministic_effects_finish_in_the_schedule_borrow_and_random_edits_resume_b
 fn a_weak_script_link_cannot_admit_an_independent_effect() {
     let sim_world = &mut crate::World::new();
     let (owner, mut rules, id) = fixture(Default::default());
-    let store = std::sync::Arc::new(owner);
-    let weak = std::sync::Arc::downgrade(&store);
+    let store = std::rc::Rc::new(owner);
+    let weak = std::rc::Rc::downgrade(&store);
     let seed = store.inspect(|world| world.gameplay_seed());
     assert_eq!(apply_offline(&weak, &mut rules, id, false, &mut 0., sim_world), Err(EffectError::MissingSession));
     assert_eq!(store.inspect(|world| world.gameplay_seed()), seed);

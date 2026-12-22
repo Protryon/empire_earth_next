@@ -40,9 +40,7 @@ pub(crate) fn rotate<C: Cpp + ?Sized>(
         if !c.sh_unit_has_complex(unit, sim_world) || !c.sh_unit_turns(unit, sim_world) {
             continue;
         }
-        c.sh_tr_from_unit(unit, sim_world);
-        c.sh_tr_orient(angle);
-        c.sh_tr_to_unit(unit, sim_world, owner);
+        c.sh_turn_unit(unit, angle, sim_world, owner);
     }
 }
 

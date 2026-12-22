@@ -82,7 +82,8 @@ impl Repair {
     fn restore_links(&self, world: &mut crate::World, unit: u64) {
         links::Held.apply(world, unit);
         if self.stranded {
-            let player = crate::units::player_units::Roster::OwnerOf(unit).resolve(world);
+            let player =
+                crate::units::player_units::Roster::OwnerOf(unit).resolve_key(world).expect("live player for mLists");
             player_lists::append_stranded(world, player, vec![unit]);
         }
         self.restore_behavior(world, unit);

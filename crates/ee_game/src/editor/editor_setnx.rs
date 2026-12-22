@@ -41,7 +41,7 @@ fn sorted_rows(mut rows: Vec<(Terrain, i32)>, mut lookup: impl FnMut(i32) -> Opt
         }
         let Some(name) = lookup(b.1) else { return false };
         let first = core::mem::replace(&mut previous, name);
-        ee_base::plat_core::utf8::compare_folded(&first, &previous) < 0
+        ee_base::plat_core::utf8::compare_folded(&first, &previous).is_lt()
     });
     rows.into_iter().map(|row| row.0).collect()
 }
@@ -62,12 +62,12 @@ pub(crate) fn terrain(index: usize) -> Option<Terrain> {
 
 #[cfg(not(test))]
 pub(crate) fn load() -> Tables {
-    use ee_data::tables::{terrain_type, EeDataList};
-    let colours = (0..EeDataList::TerrainTypes.count())
-        .filter_map(|index| {
-            let c = terrain_type(index)?;
-            c.mIsInEditor.then_some(Colour { index, id: c.mID })
-        })
+    let colours = crate::gamecpp::database::data()
+        .terrain_types
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c.mIsInEditor)
+        .map(|(index, c)| Colour { index, id: c.mID })
         .collect();
     let rows = (0..crate::gamecpp::db_media::terrains_len() as usize)
         .filter_map(terrain)
@@ -77,10 +77,7 @@ pub(crate) fn load() -> Tables {
         })
         .collect();
     let terrains = sorted_rows(rows, |id| {
-        let Some(mut text) = ee_base::util::strings::resource_string_for_get(id as u16) else {
-            ee_base::error::record_native_error(1814);
-            return None;
-        };
+        let mut text = ee_base::util::strings::resource_string_for_get(id as u16)?;
         if let Some(end) = text.iter().position(|&b| b == 0) {
             text.truncate(end);
         }

@@ -36,7 +36,7 @@ fn ids_from_pointer_members() {
         let u = world.units_mut().get_mut(u_id).unwrap();
         u.complex.mHomeBase = Some(base_id);
         u.complex.mContainer = Some(transport_id);
-        u.complex.mHerd = crate::ids::HerdHandle::from_raw(herd as usize);
+        u.complex.mHerd = Some(herd);
         u.physical_model.frame = 6;
         u.complex.mConversionEffect = crate::world::unit_fields::EeUnitsEffectHandle { mValue: 0xffff_ffff };
         u.complex.mHealEffect = crate::world::unit_fields::EeUnitsEffectHandle { mValue: 3 };

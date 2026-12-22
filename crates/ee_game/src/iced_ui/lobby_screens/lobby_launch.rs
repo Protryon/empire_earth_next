@@ -4,7 +4,7 @@
 //! (`lobby::launch`); only the sockets under it differ.
 //!
 //! 1. The sockets: an Internet launch's relay opens off the UI thread (`relay_host::install` blocks on the runtime)
-//!    and becomes the socket layer of the next network session (`tokio_host::begin_session`, when the session's
+//!    and becomes the socket layer of the next network session (`Protocol::begin_session`, when the session's
 //!    server or client is made). A LAN or Direct Connect launch ([`Route::Direct`]) keeps `tokio_host`'s own LAN
 //!    sockets: the host's server listens on the game ports (33334/33335 plus the harness offset), a client
 //!    connects to the host's address as it reached the host's pocket lobby, a moment after the launch (the host's
@@ -170,8 +170,8 @@ fn prepare(
 /// goes on.
 pub(super) fn begin(launch: Launch, staging: Option<&Staging>, me: Option<&Id>, file: Option<&(String, FileData)>) {
     let Some(plan) = prepare(&launch, staging, me, file) else { return };
-    let Some(handle) = ee_net::net::tokio_host::runtime_handle() else {
-        eprintln!("lobby: no network runtime: the launch of {} is dropped", launch.game_id);
+    let Some(protocol) = ee_net::net::protocol::current() else {
+        eprintln!("lobby: no network: the launch of {} is dropped", launch.game_id);
         return;
     };
     let host = launch.peer == HOST_PEER;
@@ -185,7 +185,7 @@ pub(super) fn begin(launch: Launch, staging: Option<&Staging>, me: Option<&Id>, 
     };
     let (sender, opened) = mpsc::channel();
     let spawned = std::thread::Builder::new().name("lobby-launch".to_owned()).spawn(move || {
-        let result = ee_net::net::relay_host::install(&handle, &launch, RelayOptions::default());
+        let result = ee_net::net::relay_host::install(&protocol, &launch, RelayOptions::default());
         // nobody listens once another launch took this one's place
         let _ = sender.send(result.map_err(|error| error.to_string()));
     });
@@ -318,7 +318,9 @@ pub fn returned() {
     let Some((game, origin)) = PLAYING.take() else { return };
     eprintln!("lobby: back from the game {game}: leaving it");
     session::abandon();
-    ee_net::net::tokio_host::end_chosen_host();
+    if let Some(protocol) = ee_net::net::protocol::current() {
+        protocol.end_chosen_host();
+    }
     let leave = |staging: Option<&Staging>| staging.is_some_and(|staging| staging.game.id == game);
     let left = match origin {
         Origin::Internet => super::protocol_live::with(|lobby| {

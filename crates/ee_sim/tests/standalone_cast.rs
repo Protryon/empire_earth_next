@@ -170,7 +170,7 @@ impl Session {
             // Taking a unit off the map deselects it from both live groups.
             let owner = world.name_player(&mut player);
             let mut selection = || {
-                let group = Group { player: owner, kind: GroupKind::Selected, ..Default::default() };
+                let group = Group { player: owner.raw_u64(), kind: GroupKind::Selected, ..Default::default() };
                 Some(world.groups_mut().alloc(group))
             };
             player.objects.mActiveGroup = selection();
@@ -226,7 +226,7 @@ impl Session {
             header.spells.push(spell);
         }
         header.rts.mNumPlayers = 2;
-        header.rts.mPlayers[1] = world.name_player(&mut player) as usize;
+        header.rts.mPlayers[1] = world.name_player(&mut player).raw();
         if publish {
             let publication = PublishedWorld::new(
                 WorldRecords::standalone(header.rts, header.fields, header.options, header.lobby),
@@ -1539,7 +1539,15 @@ fn restored_hurricane_places_one_storm_and_releases_it_at_the_original_deadline(
         session.store.inspect(|world| assert_eq!(world.unit_count(), 3));
         session.advance_casts(1.);
         let player = session.store.inspect(|world| world.player(seat).unwrap().as_handle());
-        session.store.update(|sim_world| add_pending_units(&session.store, player, false, true, sim_world));
+        session.store.update(|sim_world| {
+            add_pending_units(
+                &session.store,
+                ee_sim::ids::PlayerHandle::from_u64(player).unwrap(),
+                false,
+                true,
+                sim_world,
+            )
+        });
         session.store.inspect(|world| {
             assert_eq!(world.unit_count(), 4);
             let (key, storm) = world.units().iter().find(|(_, u)| u.unit.mUnitClass == Some(class)).unwrap();
@@ -1677,7 +1685,7 @@ fn disaster_cast_warns_before_the_first_media_reference_only() {
 fn restored_assets_are_synchronous_and_use_the_casters_current_player_on_release() {
     use ee_sim::geom::graphic_store::{EeGameGraphicObject, GraphicAllocation, GraphicRequest, GraphicTable};
     use ee_sim::tech::calamity_record::OrderMedia;
-    use ee_sim::world::game_hooks::{Access, GameWorld, OutputBatch, OutputSink};
+    use ee_sim::world::game_hooks::{Access, GameWorld, LocalHost};
     use ee_sim::world::heads::CalamityHead;
     use ee_sim::world::outputs::Output;
     use ee_sim::world::UnitClassUpgrade;
@@ -1690,16 +1698,16 @@ fn restored_assets_are_synchronous_and_use_the_casters_current_player_on_release
     }
     impl GameWorld for Connected {
         fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
-            Access::Connected { store: &self.store, sink: self }
+            Access::Connected(self)
         }
     }
-    impl OutputSink for Connected {
-        fn deliver(&self, batch: OutputBatch<'_>) {
-            self.store.update(|world| self.deliver_in(batch, world))
+    impl LocalHost for Connected {
+        fn store(&self) -> &WorldStore {
+            &self.store
         }
-        fn deliver_in(&self, batch: OutputBatch<'_>, world: &mut ee_sim::World) {
-            assert_eq!(batch.records().len(), 1);
-            if matches!(batch.records(), [Output::SoundMedia { load: true, .. }]) {
+        fn deliver_in(&self, batch: Vec<Output>, world: &mut ee_sim::World) {
+            assert_eq!(batch.len(), 1);
+            if matches!(&batch[..], [Output::SoundMedia { load: true, .. }]) {
                 // The target only becomes resolvable during class loading.
                 {
                     let seat = PlayerId::new(1).unwrap();
@@ -1712,7 +1720,7 @@ fn restored_assets_are_synchronous_and_use_the_casters_current_player_on_release
                     bucket.count = 1;
                 }
             }
-            self.seen.lock().unwrap().extend(batch.into_records());
+            self.seen.lock().unwrap().extend(batch);
         }
     }
     let session = Connected::default();
@@ -1772,7 +1780,7 @@ fn restored_assets_are_synchronous_and_use_the_casters_current_player_on_release
         unit_class: 11,
         ..Default::default()
     };
-    let phase = session.store.defer_outputs().unwrap();
+    assert!(session.store.begin_phase());
     let db = &shared.environment.calamities;
     support_session::update(&session, |world| world.calamity_classes.replace_classes(vec![Some(class)]));
     let mut head = CalamityHead::empty();
@@ -1799,7 +1807,7 @@ fn restored_assets_are_synchronous_and_use_the_casters_current_player_on_release
     session.store.update(|world| world.units_mut().get_by_handle_mut(caster).unwrap().rts.mPlayer = PlayerId::new(2));
     assert!(support_session::update(&session, |sim_world| db.release_order(&session, 0, sim_world)));
     session.store.update(|w| w.active_casts.remove_active(0));
-    assert!(phase.take_pending().is_none());
+    assert!(session.store.waiting_outputs().is_none());
     let effect = |load| Output::GraphicMedia(GraphicRequest { row: row.clone(), load });
     let sound = |load| Output::SoundMedia { handle: 10, load };
     assert_eq!(counts(), [(1, 1), (0, 0)]);

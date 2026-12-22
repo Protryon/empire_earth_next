@@ -116,7 +116,6 @@ fn saved_micro_loads_nested_modules_before_restoring_the_seat_rng() {
         },
         world::game_hooks::WorldStore,
     };
-    use std::sync::Arc;
 
     let root = std::env::temp_dir().join(format!("ee_native_ai_{}", std::process::id()));
     fs::create_dir(&root).unwrap();
@@ -168,7 +167,7 @@ fn saved_micro_loads_nested_modules_before_restoring_the_seat_rng() {
     let player = world.player_key(id).unwrap();
     let cp = CpHandle::from(player);
     assert!(units_bind::units_load(&mut world, cp, &units_save::encode(&Default::default())));
-    let store = Arc::new(WorldStore::new(world));
+    let store = std::rc::Rc::new(WorldStore::new(world));
     store.update(|sim_world| next_game::next_state_set_ai(store.as_ref(), cp, b"probe", sim_world));
     let mut memory = b"EELM\x01".to_vec();
     memory.extend(17u64.to_le_bytes());
@@ -184,7 +183,7 @@ fn saved_micro_loads_nested_modules_before_restoring_the_seat_rng() {
     assert_eq!(store.inspect(schedule::snapshot), later);
     let mut bytes = Vec::new();
     assert!(store.inspect(|sim_world| next_game::next_save(store.as_ref(), cp, &mut bytes, sim_world)));
-    let mut retirement = Some(PlayerRetirement::reset_scripts(player.raw_u64()));
+    let mut retirement = Some(PlayerRetirement::reset_scripts(player));
     while let Some(step) = retirement {
         retirement = store
             .update(|sim_world| step.advance(sim_world).continue_value().unwrap().resume(store.as_ref(), sim_world));

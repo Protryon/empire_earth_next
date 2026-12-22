@@ -179,11 +179,6 @@ impl GameFile {
         Self::wrap_mut(spec)
     }
 
-    /// The file a spec is, to read.
-    pub fn of_spec_ref(spec: &FileSpec) -> &GameFile {
-        Self::wrap_ref(spec)
-    }
-
     /// The file a temporary spec holds.
     pub fn of_temp(spec: &mut TempSpec) -> &mut GameFile {
         Self::of_spec(&mut spec.0)

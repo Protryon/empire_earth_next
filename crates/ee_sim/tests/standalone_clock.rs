@@ -2,6 +2,7 @@
 //! a published physics worker or a second rate configuration.
 use ee_sim::units::physics_tick::PhysicsTick;
 use ee_sim::{world::restore::Restorable, World};
+use std::rc::Rc;
 
 #[test]
 fn resumes_debt_and_timer_phase_with_independent_random_streams() {
@@ -128,8 +129,7 @@ fn turn_checkpoint_keeps_the_next_daylight_action_and_owed_tick() {
         },
         world::game_hooks::WorldStore,
     };
-    use std::sync::Arc;
-    let live = Arc::new(WorldStore::default());
+    let live = Rc::new(WorldStore::default());
     live.update(|world| {
         world.set_standalone_rate(4, 1.);
         world.restore_gameplay_seed(42);
@@ -172,7 +172,7 @@ fn turn_checkpoint_keeps_the_next_daylight_action_and_owed_tick() {
         invalid[at..at + 4].copy_from_slice(&bad.to_le_bytes());
         assert!(Server::restore_turn(&WorldStore::default(), &invalid, None).is_err());
     }
-    let restored = Arc::new(WorldStore::default());
+    let restored = Rc::new(WorldStore::default());
     for cut in 0..bytes.len() {
         assert!(Server::restore_turn(&restored, &bytes[..cut], None).is_err());
     }
@@ -198,7 +198,7 @@ fn activation_samples_the_local_civilization_choice_only_for_admitted_ticks() {
         units::tick_driver::offline::{advance, Inputs},
         world::{game_hooks::WorldStore, Player},
     };
-    let store = std::sync::Arc::new(WorldStore::default());
+    let store = std::rc::Rc::new(WorldStore::default());
     let id = PlayerId::new(1).unwrap();
     store.update(|world| {
         let mut player = Box::new(Player::new());
@@ -257,7 +257,7 @@ fn standalone_activation_publishes_all_timers_between_tick_and_wind_draws() {
     };
 
     for server in [false, true] {
-        let store = Arc::new(WorldStore::default());
+        let store = Rc::new(WorldStore::default());
         store.update(|world| {
             world.set_standalone_rate(4, 1.);
             world.admit_live_batch(1);

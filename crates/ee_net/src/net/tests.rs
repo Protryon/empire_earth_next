@@ -5,7 +5,9 @@
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 
-use crate::net::msgmgr::{Host, Msg, MsgMgr, SLOT_NONE};
+use crate::net::handles::NetError;
+use crate::net::msgmgr::{Host, Msg, MsgMgr, NONE32, SLOT_NONE};
+use ee_net_tcp::plugin::ProtocolError;
 
 /// A file: the record's number.
 type File = usize;
@@ -70,8 +72,13 @@ impl Host for Replay {
     fn msg_slot(&self, m: Msg) -> u8 {
         self.msg(4, m) as u8
     }
-    fn msg_send_to(&self, slot: u8, m: Msg) -> u32 {
-        self.op(5, slot.to_string(), format!("m{m}"), "0".into(), "0".into()).parse::<i64>().unwrap() as u32
+    fn msg_send_to(&self, slot: u8, m: Msg) -> Result<(), ProtocolError> {
+        match self.op(5, slot.to_string(), format!("m{m}"), "0".into(), "0".into()).as_str() {
+            "0" => Ok(()),
+            // the recorded driver's failure
+            "5" => Err(ProtocolError::WouldBlock),
+            other => panic!("no send answered {other}"),
+        }
     }
     fn msg_tick(&self, m: Msg) -> u32 {
         self.msg(6, m) as u32
@@ -180,9 +187,13 @@ fn replay(sequence: &[&str]) {
                 m.unregister_slot(n(1) as u8);
                 0
             }
-            "send" => m.send(id(w[1]), w[2] == "1") as u64,
-            "sendto" => m.send_to(id(w[1]), n(2) as u8, w[3] == "1") as u64,
-            "saw" => m.send_to_all_and_wait(id(w[1]), n(2), n(3)) as u64,
+            "send" => u64::from(m.send(id(w[1]), w[2] == "1").unwrap_or(NONE32)),
+            "sendto" => match m.send_to(id(w[1]), n(2) as u8, w[3] == "1") {
+                Ok(number) => u64::from(number),
+                Err(NetError::Protocol(_)) => 5,
+                Err(_) => u64::from(NONE32),
+            },
+            "saw" => u64::from(m.send_to_all_and_wait(id(w[1]), n(2), n(3)).unwrap_or(NONE32)),
             "logresp" => {
                 m.log_response(id(w[1]));
                 0
@@ -294,9 +305,9 @@ impl Host for Log {
     fn msg_slot(&self, _: Msg) -> u8 {
         self.answering.get().unwrap_or(0)
     }
-    fn msg_send_to(&self, slot: u8, m: Msg) -> u32 {
+    fn msg_send_to(&self, slot: u8, m: Msg) -> Result<(), ProtocolError> {
         self.calls.borrow_mut().push(format!("send {slot} {m}"));
-        0
+        Ok(())
     }
     fn msg_tick(&self, _: Msg) -> u32 {
         0
@@ -367,7 +378,7 @@ fn the_ring_keeps_the_last_fifty_and_release_frees_queued_transfers() {
     assert!(m.register_slot(3));
     assert!(!m.register_slot(3));
     for i in 0..60usize {
-        assert_eq!(m.send(1000 + i, true), i as u32);
+        assert_eq!(m.send(1000 + i, true), Some(i as u32));
     }
     // number 9 left the ring, 10..59 are stored, each still owed by slot 3 (the server's own was logged? no: its
     // response is not one of these messages), so two slots owe each
@@ -423,7 +434,7 @@ fn a_message_sent_while_a_slot_leaves_is_not_owed_by_it() {
 fn a_message_owed_only_by_a_leaving_slot_is_answered() {
     let m = MsgMgr::new(Log::default());
     m.register_slot(3);
-    let number = m.send(1000, true);
+    let number = m.send(1000, true).expect("a number");
     assert_eq!((m.outstanding(number), m.who_has_not_responded(number)), (1, 3));
     m.unregister_slot(3);
     assert_eq!((m.outstanding(number), m.who_has_not_responded(number)), (0, SLOT_NONE));

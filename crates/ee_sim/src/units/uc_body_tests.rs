@@ -384,7 +384,10 @@ fn heal_step_drops_path_even_when_patient_has_moved_out_of_range() {
     let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8, true, 9);
     world.goals_mut().set_kind_state(
         goal,
-        GoalKind::Heal(crate::combat::goal_heal::EeCombatHealGoal { target: handle, ..Default::default() }),
+        GoalKind::Heal(crate::combat::goal_heal::EeCombatHealGoal {
+            target: crate::ids::UnitHandle::from_u64(handle),
+            ..Default::default()
+        }),
     );
     let mut healer = Box::new(Unit::new(true));
     healer.complex.mGoalState = Some(goal);

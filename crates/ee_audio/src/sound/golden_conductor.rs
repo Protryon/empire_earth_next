@@ -6,7 +6,9 @@
 use std::collections::BTreeSet;
 use std::fmt::Write;
 
-use crate::sound::conductor::{result_code, Conductor, ConductorFields, Embellishment, Host, Timing, OK};
+use crate::sound::conductor::{
+    embellishment, result_code, Conductor, ConductorFields, Embellishment, Host, Timing, OK,
+};
 
 /// The score of the segment `S<n>`.
 #[derive(Clone, Copy, PartialEq)]
@@ -151,10 +153,10 @@ impl Run {
             self.h.out,
             "= vol {:08x} state {} rev {} next {} playing {} int {} cgc {}",
             f.volume.to_bits(),
-            f.state,
-            f.reverb_state,
+            i32::from(f.running),
+            i32::from(f.reverb),
             f.next_score_id,
-            f.playing_id,
+            f.playing.unwrap_or(-1),
             f.intensity,
             f.channel_group_count
         )
@@ -188,7 +190,7 @@ impl Run {
             }
             "end" => {
                 let (mut c, mut f) = self.c.take().unwrap();
-                if f.state == 1 {
+                if f.running {
                     c.uninitialize(h, &mut f);
                 }
             }
@@ -223,8 +225,15 @@ impl Run {
                         Conductor::<Score>::stop(h, f);
                         (OK.to_string(), 1)
                     }
-                    "trans" => (result_code(c.transition_to(h, f, id(), int(2) as u32)).to_string(), 1),
-                    "state" => (result_code(c.set_state(h, f, int(1) as u32)).to_string(), 2),
+                    "trans" => (result_code(c.transition_to(h, f, id(), embellishment(int(2) as u32))).to_string(), 1),
+                    "state" => {
+                        // (the C++ started it again for a state above 1, running or not)
+                        let r = match int(1) {
+                            state @ 0..=1 => c.set_running(h, f, state == 1),
+                            _ => c.initialize(h, f),
+                        };
+                        (result_code(r).to_string(), 2)
+                    }
                     "vol" => {
                         let v = f32::from_bits(u32::from_str_radix(t[1], 16).unwrap());
                         Conductor::<Score>::set_volume(h, f, v);
@@ -237,7 +246,7 @@ impl Run {
                     "cgc" => (result_code(f.set_channel_group_count(int(1) as u32)).to_string(), 1),
                     "get" => (format!("S{}", label(c.score(id()))), 0),
                     "getid" => (c.score(id()).and_then(|s| c.score_id(s)).unwrap_or(-1).to_string(), 0),
-                    "cur" => (f.playing().unwrap_or(-1).to_string(), 0),
+                    "cur" => (f.playing.unwrap_or(-1).to_string(), 0),
                     "secondary" => {
                         let s = c.score(id());
                         if s.is_some() {

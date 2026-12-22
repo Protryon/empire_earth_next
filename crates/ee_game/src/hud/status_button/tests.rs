@@ -293,7 +293,9 @@ impl<T: Numbered> ButtonHost for T {
             no_pressed: bitmaps & 4 != 0,
         }
     }
-    fn set_icon(&mut self, icon: u32) {
+    fn set_icon(&mut self, icon: Option<ButtonIcon>) {
+        // (the recorded calls' numbers)
+        let icon = icon.map_or(0, |icon| icon as u32 + 1);
         self.a(62, icon.into());
     }
 }

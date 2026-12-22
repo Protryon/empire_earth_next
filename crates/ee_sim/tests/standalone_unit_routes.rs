@@ -584,8 +584,9 @@ fn attack_order_rebinds_both_units_and_releases_target_once() {
     dest.player_mut(owner()).unwrap().saved.mCombatState = 7;
     archive.install(&mut dest).unwrap();
     let key = dest.units().id_by_saved(victim_id()).unwrap();
-    let attacker = dest.units().get_by_saved(saved()).unwrap().as_handle();
-    let target = dest.units().get_by_saved(victim_id()).unwrap().as_handle();
+    let handle = |unit: &ee_sim::world::Unit| ee_sim::ids::UnitHandle::from_u64(unit.as_handle());
+    let attacker = handle(dest.units().get_by_saved(saved()).unwrap());
+    let target = handle(dest.units().get_by_saved(victim_id()).unwrap());
     assert_ne!(target, old_target);
     let goal = dest.units().get_by_saved(saved()).unwrap().complex.mActiveGoal.unwrap();
     for _ in 0..2 {
@@ -601,7 +602,9 @@ fn attack_order_rebinds_both_units_and_releases_target_once() {
         assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
     }
     let restored = WorldStore::new(dest);
-    restored.update(|sim_world| UnitSweepHost(&restored).order(attacker, Order::Move([1., 2., 0.]), sim_world));
+    restored.update(|sim_world| {
+        UnitSweepHost(&restored).order(ee_sim::ids::UnitHandle::opt_u64(attacker), Order::Move([1., 2., 0.]), sim_world)
+    });
     restored.inspect(|w| {
         assert!(w.goals().get(goal).is_none());
         assert_eq!(w.units().holders(key), Some(1));
@@ -857,7 +860,7 @@ fn heal_order_keeps_its_initial_position_and_timer_then_releases_the_patient() {
     let healer = actor.as_handle();
     let patient = dest.units().id_by_saved(victim_id()).unwrap();
     let GoalKind::Heal(g) = dest.goals().get(goal).unwrap().state else { unreachable!() };
-    assert_eq!(g.target, dest.units().handle_of(patient).unwrap());
+    assert_eq!(g.target, ee_sim::ids::UnitHandle::from_u64(dest.units().handle_of(patient).unwrap()));
     assert_eq!(g.elapsed, 230);
     assert_eq!(g.location[0], 8.5f32.to_bits());
     assert_eq!(dest.units().holders(patient), Some(2));
@@ -1592,7 +1595,7 @@ fn loaded_transport_can_move_and_release_its_own_passengers_after_riding_another
     let inner_id = SavedUnitId::from_parts(owner(), 8);
     let outer_id = SavedUnitId::from_parts(owner(), 9);
     let source = WorldStore::new(world);
-    let refs = refs_of(&source, source.inspect(|w| w.player_handle(owner()))).unwrap();
+    let refs = refs_of(&source, source.inspect(|w| w.player_key(owner()))).unwrap();
     let [carrier, rider, passenger, other] =
         [outer_id, inner_id, saved(), SavedUnitId::from_parts(owner(), 7)].map(|id| {
             let (key, handle) = source.update(|world| {
@@ -1795,7 +1798,7 @@ fn surface_ship_rebinds_movement_and_keeps_water_state_and_bob_phase() {
         source.units_mut().add_holder(key);
         let map = source.map_mut().unwrap();
         map.tile_mut(3, 3).unwrap().add_unit_raw(original);
-        map.unit_regions_mut().unwrap().add(0, 0, original);
+        map.unit_regions_mut().unwrap().add(0, 0, ee_sim::ids::UnitHandle::from_u64(original));
         let cx = &mut source.units_mut().get_mut(key).unwrap().complex;
         cx.mCommand = ActionHandle::from_u64(command);
         cx.mCurrentPhysicsAction = 3;
@@ -1827,7 +1830,10 @@ fn surface_ship_rebinds_movement_and_keeps_water_state_and_bob_phase() {
         assert_ne!(original, rebound);
         let map = target.map().unwrap();
         assert_eq!(map.tile(3, 3).unwrap().units(), &[rebound]);
-        assert_eq!(map.unit_regions_ref().unwrap().region(0, 0).unwrap(), &[rebound]);
+        assert_eq!(
+            map.unit_regions_ref().unwrap().region(0, 0).unwrap(),
+            &[ee_sim::ids::UnitHandle::from_u64(rebound)]
+        );
         // Water state 2 admits the positive flag and forbids the negative one.
         let store = ee_sim::world::game_hooks::WorldStore::new(target);
         assert!(!store.inspect(|sim_world| can_stand_on_in(&store, [2, 3], rebound, sim_world)));

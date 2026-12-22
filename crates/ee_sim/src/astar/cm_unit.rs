@@ -28,7 +28,7 @@ pub struct Reach {
 
 use crate::astar::cm_query::PathRegion;
 use crate::astar::continent_grid::TilePoint;
-use crate::ids::UnitHandle;
+use crate::ids::{AreaHandle, UnitHandle};
 use crate::units::rec::order_terrain;
 
 /// Only assigning a missing planet or recording a footprint requires
@@ -148,13 +148,18 @@ fn connection_flags(world: &crate::World, unit: Option<UnitHandle>) -> (i64, i32
 }
 
 /// `AreConnectedForUnit` with the unit's passable flags and its CNTQ record.
-pub(crate) fn connected_for_unit_in(world: &crate::World, unit: Option<UnitHandle>, first: u64, second: u64) -> bool {
+pub(crate) fn connected_for_unit_in(
+    world: &crate::World,
+    unit: Option<UnitHandle>,
+    first: Option<AreaHandle>,
+    second: Option<AreaHandle>,
+) -> bool {
     use super::cm_capture::{Kind, Query};
     let (id, flags) = connection_flags(world, unit);
     let mut q = Query::in_world(world, Kind::ConnectedForUnit);
     q.i(id);
-    q.area_in(world, first);
-    q.area_in(world, second);
+    q.area_in(world, first.map(Into::into));
+    q.area_in(world, second.map(Into::into));
     let result = crate::astar::cm_query::are_connected(world.areas(), first, second, flags);
     q.i(result as i64);
     result
@@ -223,7 +228,7 @@ pub(crate) fn supports_blocking_buildings(world: &crate::World) -> bool {
     use super::cm::EeAStarCmTable;
     let Some(grid) = super::world_view::search_terrain(world) else { return true };
     let paths = grid.table(EeAStarCmTable::PathAreas);
-    if paths.iter().all(|&area| area == 0) {
+    if paths.iter().all(|area| area.is_none()) {
         // A storm-only graph has route samples but no path areas or
         // geometric sectors to repair when land occupancy changes.
         return grid.tables().areas.is_empty() && grid.sector_size == 0;
@@ -269,11 +274,11 @@ pub(crate) fn supports_blocking_buildings(world: &crate::World) -> bool {
             let point = TilePoint { x, y };
             let continent = grid.continent_id_with_capture(world, point, super::area_ops::GeometryCapture::Suppressed);
             let sub = grid.sub_sector_at_in(world, point);
-            grid.continent_of_id(continent) != 0
+            grid.continent_of_id(continent).is_some()
                 && world.areas().sub(sub).is_some_and(|s| {
                     s.sector == grid.sector_at(x, y)
                         && s.continent_id == continent
-                        && grid.table_at(EeAStarCmTable::PathAreas, usize::from(s.path_area_id)) != 0
+                        && grid.table_at(EeAStarCmTable::PathAreas, usize::from(s.path_area_id)).is_some()
                 })
         })
     })

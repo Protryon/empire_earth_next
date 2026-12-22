@@ -1,0 +1,17 @@
+seed,seat,policy,from_ms,through_ms,views,no_land_army,blocked_steps,blocked_empty,first_block,first_block_empty,guards,first_guard,last_guard,trained
+745,2,control,2700232,6600032,125,16,0,0,,,0,,,
+745,2,copperwatch,2700232,6600032,125,16,194,78,5218181,5233571,0,,,
+745,2,brassfour,2700232,6600032,125,14,0,0,,,4,5228441,5238701,inf02_spearman/inf02_spearman/inf02_spearman/arch03_simple_bowman
+745,2,brassline,2700232,6600032,125,13,0,0,,,21,5218181,6219557,inf02_spearman/inf02_spearman/inf02_spearman/arch03_simple_bowman/arch03_simple_bowman/inf02_spearman/inf02_spearman/inf02_spearman/inf02_spearman/inf02_spearman/inf02_spearman/arch03_simple_bowman/arch03_simple_bowman/cav03_horseman/inf03_maceman/inf03_maceman/inf03_maceman/inf03_maceman/inf03_maceman/inf03_maceman/inf03_maceman
+747,2,control,2700232,6120035,110,43,0,0,,,0,,,
+747,2,copperwatch,2700232,6120035,110,43,448,293,5267429,5438771,0,,,
+747,2,brassfour,2700232,6120035,110,31,0,0,,,4,5433641,5740415,inf02_spearman/inf02_spearman/inf02_spearman/inf02_spearman
+747,2,brassline,2700232,6120035,110,30,0,0,,,11,5267429,5749649,inf02_spearman/inf02_spearman/inf02_spearman/inf02_sampson/arch03_simple_bowman/inf02_spearman/arch03_simple_bowman/arch03_simple_bowman/inf02_spearman/inf02_spearman/inf02_spearman
+755,2,control,2700232,6120035,110,40,0,0,,,0,,,
+755,2,copperwatch,2700232,6120035,110,40,681,458,4435343,4449707,0,,,
+755,2,brassfour,2700232,6120035,110,30,0,0,,,4,4447655,4546151,inf02_spearman/inf02_spearman/inf02_spearman/inf02_spearman
+755,2,brassline,2700232,6120035,110,17,0,0,,,13,4435343,5887133,inf02_spearman/inf02_spearman/inf02_spearman/inf02_spearman/inf02_spearman/inf02_spearman/arch03_simple_bowman/cav03_horseman/inf02_spearman/arch03_simple_bowman/inf02_spearman/inf02_spearman/inf02_spearman
+757,1,control,2700232,6480047,126,41,0,0,,,0,,,
+757,1,copperwatch,2700232,6480047,126,41,2025,1146,4130389,4152862,0,,,
+757,1,brassfour,2700232,6480047,126,29,0,0,,,4,4139583,4172271,inf02_spearman/inf02_spearman/inf02_spearman/inf02_spearman
+757,1,brassline,2700232,6480047,126,1,0,0,,,15,4130389,5008364,inf02_spearman/inf02_spearman/inf02_spearman/inf02_spearman/inf02_spearman/inf02_spearman/cav03_horseman/inf02_spearman/inf02_spearman/inf02_spearman/arch03_simple_bowman/arch03_simple_bowman/arch03_simple_bowman/inf02_spearman/inf02_spearman

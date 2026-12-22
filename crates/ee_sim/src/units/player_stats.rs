@@ -16,6 +16,7 @@
 
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ids::PlayerHandle;
 use crate::units::save_prim::SaveIo;
 
 /// The series of a player's statistics.
@@ -55,7 +56,7 @@ impl RecordContext {
     }
 
     /// A saved group reset can address a player awaiting slot installation.
-    pub fn saved_group_reset(self, world: &mut crate::World, player: u64, time: u32) {
+    pub fn saved_group_reset(self, world: &mut crate::World, player: Option<PlayerHandle>, time: u32) {
         if let Some(player) = world.player_by_handle_mut(player) {
             player.stats_store.raise(0x15, 1, time, self.flags());
         }
@@ -297,14 +298,21 @@ impl Tribute {
 
     /// Receiving a network tribute does not debit the sender. A script
     /// issuing its own tribute pays explicitly before the same ledger entries.
-    pub(crate) fn transfer_in(self, world: &mut crate::World, sender: u64, recipient: u64) {
+    pub(crate) fn transfer_in(
+        self,
+        world: &mut crate::World,
+        sender: Option<PlayerHandle>,
+        recipient: Option<PlayerHandle>,
+    ) {
         self.record_in(world, sender, false);
-        super::player_kind::add_resource_in(world, recipient, self.resource, self.amount);
+        if let Some(recipient) = recipient {
+            super::player_kind::add_resource_in(world, recipient, self.resource, self.amount);
+        }
         self.record_in(world, recipient, true);
     }
 
     /// Update the lifetime total even when gameplay statistics are suppressed.
-    pub(crate) fn record_in(self, world: &mut crate::World, player: u64, received: bool) {
+    pub(crate) fn record_in(self, world: &mut crate::World, player: Option<PlayerHandle>, received: bool) {
         use super::player::PlayerMutation;
         Record { series: series(player, 0x11 + i32::from(received)), change: SeriesChange::Tribute(self, received) }
             .apply_in(world);
@@ -359,7 +367,7 @@ impl PlayerSeries {
 }
 
 /// Both report counters belong to the same message and simulation time.
-pub fn report(world: &mut crate::World, player: u64, first: i32, second: i32) {
+pub fn report(world: &mut crate::World, player: Option<PlayerHandle>, first: i32, second: i32) {
     series(player, 0x14).set_in(world, first);
     series(player, 0x15).set_in(world, second);
 }
@@ -380,10 +388,7 @@ struct Record {
 impl super::player::PlayerMutation for Record {
     type Output = ();
     fn apply_in(self, world: &mut crate::World) {
-        let player = self.series.player.resolve(world);
-        if player == 0 {
-            return;
-        }
+        let Some(player) = self.series.player.resolve_key(world) else { return };
         let editor = world.editor.active;
         let state = crate::world::WorldView::from_world(world);
         let flags = RecordContext {

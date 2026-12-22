@@ -573,9 +573,9 @@ fn delete_question_tracks_the_original_file_and_screen_instance() {
 #[test]
 fn stacked_modal_dialogs_share_a_layer_but_keep_private_inputs_and_answers() {
     use super::super::modal_dialog::{Action, CTL_OK};
-    use crate::menu::dialog::{request::Request, Display, EE_SCREENS_DIALOG_PASSWORD};
+    use crate::menu::dialog::{request::Request, Display};
     let prompt = |message: &str| {
-        let display = Display { mode: EE_SCREENS_DIALOG_PASSWORD, flag: true };
+        let display = Display::Prompt { masked: true };
         Box::new(Modal::new(Request::new(message.as_bytes().to_vec(), [None, None]), display, |_| "OK".into()))
     };
     let mut nav = Nav::default();
@@ -600,8 +600,8 @@ fn stacked_modal_dialogs_share_a_layer_but_keep_private_inputs_and_answers() {
 
 #[test]
 fn a_modal_dialog_is_pruned_with_its_toolkit_anchor() {
-    use crate::menu::dialog::{request::Request, Display, EE_SCREENS_DIALOG_MESSAGE};
-    let display = Display { mode: EE_SCREENS_DIALOG_MESSAGE, flag: false };
+    use crate::menu::dialog::{request::Request, Display};
+    let display = Display::Message { show_ok: false };
     let model = Modal::new(Request::new(Vec::new(), [None, None]), display, |_| String::new());
     let queued = ScreenRequest::Modal(Box::new(model));
     assert_eq!(queued.form(), Some(FORM_MODAL_DIALOG));

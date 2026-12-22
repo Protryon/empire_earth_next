@@ -106,13 +106,13 @@ mod eu_world_tests {
         owner.rts.mPlayerID = 3;
         let handle = w.register_unplaced_player(owner);
         let slot = crate::ids::PlayerId::new(3).unwrap();
-        Player(handle).apply_in(&mut w, unit);
+        Player(handle.raw_u64()).apply_in(&mut w, unit);
         assert_eq!(rec::unit_in(&w, unit).unwrap().rts.mPlayer, Some(slot));
-        assert_eq!(w.player_handle(slot), handle);
+        assert_eq!(w.player_key(slot), Some(handle));
         w.install_player_from_handle(slot, handle);
         Player(0).apply_in(&mut w, unit);
         assert_eq!(rec::unit_in(&w, unit).unwrap().rts.mPlayer, None);
-        Player(handle).apply_in(&mut w, unit);
+        Player(handle.raw_u64()).apply_in(&mut w, unit);
         assert_eq!(rec::unit_in(&w, unit).unwrap().rts.mPlayer, Some(slot));
         Player(u64::MAX).apply_in(&mut w, unit);
         assert_eq!(rec::unit_in(&w, unit).unwrap().rts.mPlayer, None);
@@ -250,8 +250,8 @@ mod eu_world_tests {
         ComplexSelf.apply_in(&mut world_b, unit_b);
         Class(Some(cls_handle_a)).apply_in(&mut world_a, unit_a);
         Class(Some(cls_handle_b)).apply_in(&mut world_b, unit_b);
-        Player(player_handle_a).apply_in(&mut world_a, unit_a);
-        Player(player_handle_b).apply_in(&mut world_b, unit_b);
+        Player(player_handle_a.raw_u64()).apply_in(&mut world_a, unit_a);
+        Player(player_handle_b.raw_u64()).apply_in(&mut world_b, unit_b);
         HitPoints(80).apply_in(&mut world_a, unit_a);
         HitPoints(120).apply_in(&mut world_b, unit_b);
         ResourceAmount(50).apply_in(&mut world_a, unit_a);
@@ -275,7 +275,13 @@ mod eu_world_tests {
         SurvivedHit(1).apply_in(&mut world_b, unit_b);
         assert_eq!(world_a.units().get(id_a).unwrap().complex.mFlightTime, 0);
         assert_eq!(world_b.units().get(id_b).unwrap().complex.mFlightTime, 500);
-        assert_eq!(rec::player_handle_in(&world_a, world_a.units().get(id_a).unwrap().rts.mPlayer), player_handle_a,);
-        assert_eq!(rec::player_handle_in(&world_b, world_b.units().get(id_b).unwrap().rts.mPlayer), player_handle_b,);
+        assert_eq!(
+            rec::player_handle_in(&world_a, world_a.units().get(id_a).unwrap().rts.mPlayer),
+            player_handle_a.raw_u64()
+        );
+        assert_eq!(
+            rec::player_handle_in(&world_b, world_b.units().get(id_b).unwrap().rts.mPlayer),
+            player_handle_b.raw_u64()
+        );
     }
 }

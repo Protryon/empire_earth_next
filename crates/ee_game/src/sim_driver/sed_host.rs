@@ -881,7 +881,7 @@ pub fn spec_in(dir: &str) -> FileHandle {
     gc::set_volume_startup(spec);
     spec.with(|file| {
         if let ee_base::fs::spec::FsFileMut::Spec(spec) = file.as_file_mut() {
-            spec.directory = ee_base::ustring::startup_path(true);
+            spec.directory = ee_base::ustring::startup_path(true).clone();
             spec.directory.append_bytes(dir.as_bytes());
         }
     });

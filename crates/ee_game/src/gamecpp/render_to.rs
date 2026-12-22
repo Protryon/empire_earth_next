@@ -127,7 +127,7 @@ fn move_camera(
     change: impl FnOnce(&mut CameraIoHost<'_>, &mut ee_sim::World),
 ) {
     owner.command(|sim_world| {
-        let mut camera = CameraIoHost::new(sim_world.shared.clone(), owner, &owner.camera);
+        let mut camera = CameraIoHost::new(sim_world, owner, &owner.camera);
         change(&mut camera, sim_world);
         camera.set_changed();
         super::camera_host::update(owner, session, 0., sim_world);
@@ -219,7 +219,7 @@ pub(crate) fn render_to(
         frame();
         owner.graphics().access(|g| g.read_frame())
     } else {
-        let saved_location = CameraIoHost::new(owner.shared(), owner, targets).location();
+        let saved_location = owner.command(|sim_world| CameraIoHost::new(sim_world, owner, targets).location());
         let saved_view = super::rast::game_viewport().view_rectangle;
         let saved_orthographic = ortho_rectangle();
         let mut source = GeRectangle::default();

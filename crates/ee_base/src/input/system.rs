@@ -7,53 +7,48 @@
 //! (the original constructor resumed and suspended it); at shutdown the mouse suspended (relative mode off after it)
 //! and destroyed, then the keyboard, then the devices.
 //!
-//! Locks: a keyboard or mouse call holds that object's lock and, inside it, its device's slot (shared) and the
-//! device's own; the window thread's events take the two slots (shared) and a device's lock. [`initialize`] and
-//! [`shutdown`] take one slot at a time, exclusively, and nothing else: a shutdown waits for the calls that are using
-//! a device instead of freeing it under them.
+//! Locks: a call shares the system, then takes the keyboard's or the mouse's state and, inside it, its device's own
+//! lock; the window thread's events share the system and take a device's lock. [`initialize`] and [`shutdown`] take
+//! the system exclusively and nothing else, so a shutdown waits for the calls that are using a device instead of
+//! freeing it under them (PORT_LEARNINGS "The ee_base heap corruption"). The window's pointer mode changes with none
+//! of these held.
 
 use super::devices::{Keyboard, Mouse};
 use super::{Device, DeviceEvent};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Mutex, MutexGuard, RwLock, RwLockReadGuard};
+use parking_lot::{MappedRwLockReadGuard, Mutex, RwLock, RwLockReadGuard};
 
-/// A system device's slot: empty before [`initialize`] and after [`shutdown`].
-type Slot = RwLock<Option<Device>>;
+/// The system devices, and the keyboard and mouse that read them.
+struct System {
+    keyboard_device: Device,
+    mouse_device: Device,
+    keyboard: Mutex<Keyboard>,
+    mouse: Mutex<Mouse>,
+    /// Relative mode applies only to the platform's current game window.
+    has_window: bool,
+    /// The double-press delay in ms (`gDoublePressTimeDelta`; the keys add 200).
+    double_press_delay: u32,
+}
 
-static KEYBOARD_DEVICE: Slot = RwLock::new(None);
-static MOUSE_DEVICE: Slot = RwLock::new(None);
+/// Present between [`initialize`] and [`shutdown`]. The window's thread fills the devices and every game thread reads
+/// them through entities that name no system, as there is one keyboard and one mouse.
+static SYSTEM: RwLock<Option<System>> = RwLock::new(None);
 
-/// The system keyboard's and mouse's state: present between their creation and destruction.
-static KEYBOARD: Mutex<Option<Keyboard>> = Mutex::new(None);
-static MOUSE: Mutex<Option<Mouse>> = Mutex::new(None);
+fn system() -> Option<MappedRwLockReadGuard<'static, System>> {
+    RwLockReadGuard::try_map(SYSTEM.read(), Option::as_ref).ok()
+}
 
-/// The double-press delay in ms (`gDoublePressTimeDelta`, 250 by default; the keys add 200).
-static DOUBLE_PRESS_DELAY: AtomicU32 = AtomicU32::new(250);
+/// Reads the system keyboard: `None` without one.
+pub(super) fn with_keyboard<R>(read: impl FnOnce(&Keyboard) -> R) -> Option<R> {
+    system().map(|system| read(&system.keyboard.lock()))
+}
 
-/// Relative mode applies only to the platform's current game window.
-static HAS_WINDOW: AtomicBool = AtomicBool::new(false);
-
-fn delay() -> u32 {
-    DOUBLE_PRESS_DELAY.load(Ordering::Relaxed)
+/// Reads the system mouse: `None` without one.
+pub(super) fn with_mouse<R>(read: impl FnOnce(&Mouse) -> R) -> Option<R> {
+    system().map(|system| read(&system.mouse.lock()))
 }
 
 fn now() -> u32 {
     crate::time::current_time()
-}
-
-/// The system device of a slot (`.as_ref()`: None without one), kept alive while the guard is held. The slots were
-/// raw pointers once, and a shutdown on one thread freed the device a call on another thread was writing to: the
-/// test binary's heap corruption (PORT_LEARNINGS "The ee_base heap corruption").
-fn device(slot: &'static Slot) -> RwLockReadGuard<'static, Option<Device>> {
-    slot.read().unwrap_or_else(|e| e.into_inner())
-}
-
-pub(super) fn keyboard_lock() -> MutexGuard<'static, Option<Keyboard>> {
-    KEYBOARD.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-pub(super) fn mouse_lock() -> MutexGuard<'static, Option<Mouse>> {
-    MOUSE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 #[cfg(not(test))]
@@ -67,11 +62,12 @@ fn set_mouse_relative(relative: bool) {
 pub(crate) static RELATIVE_CALLS: Mutex<Vec<bool>> = Mutex::new(Vec::new());
 #[cfg(test)]
 fn set_mouse_relative(relative: bool) {
-    RELATIVE_CALLS.lock().unwrap().push(relative);
+    RELATIVE_CALLS.lock().push(relative);
 }
 
+/// The window's pointer into or out of relative mode, when the system has a window.
 fn set_relative(relative: bool) {
-    if HAS_WINDOW.load(Ordering::Acquire) {
+    if system().is_some_and(|system| system.has_window) {
         set_mouse_relative(relative);
     }
 }
@@ -79,9 +75,9 @@ fn set_relative(relative: bool) {
 /// Serialises the tests that use the system devices, keyboard and mouse (one set a process, as in the game).
 /// Without it each created, replaced and shut down what the other was reading.
 #[cfg(test)]
-pub(crate) fn test_system() -> MutexGuard<'static, ()> {
+pub(crate) fn test_system() -> parking_lot::MutexGuard<'static, ()> {
     static LOCK: Mutex<()> = Mutex::new(());
-    LOCK.lock().unwrap_or_else(|e| e.into_inner())
+    LOCK.lock()
 }
 
 /// The keys' names (UTF-8, up to the strings' terminator) from the resource strings `first_id`, `first_id + 1`, ...
@@ -91,104 +87,73 @@ pub fn key_names(first_id: u32) -> Vec<Vec<u8>> {
     let mut name = Vec::new();
     (0..super::devices::KEY_CODES.len() as u32)
         .map(|i| {
-            match crate::util::strings::resource_string_for_get((i + first_id) as u16) {
-                Some(mut text) => {
-                    text.truncate(text.iter().position(|&b| b == 0).unwrap_or(text.len()));
-                    name = text;
-                }
-                None => {
-                    crate::error::record_native_error(1814);
-                }
+            if let Some(mut text) = crate::util::strings::resource_string_for_get((i + first_id) as u16) {
+                text.truncate(text.iter().position(|&b| b == 0).unwrap_or(text.len()));
+                name = text;
             }
             name.clone()
         })
         .collect()
 }
 
-/// Sets the longest time between two presses of a double press (`ISSetDoublePressTimeDelta`).
-pub fn set_double_press_delay(delay_ms: u32) {
-    DOUBLE_PRESS_DELAY.store(delay_ms, Ordering::Relaxed);
-}
-
-/// Creates both system devices; a second call keeps the first ones.
-fn create_devices() {
-    for slot in [&KEYBOARD_DEVICE, &MOUSE_DEVICE] {
-        slot.write().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(Device::new);
-    }
-}
-
-/// Destroys both system devices. A call that is using a device on another thread (the window thread inside
-/// [`handle_event`]) finishes first.
-fn destroy_devices() {
-    for slot in [&KEYBOARD_DEVICE, &MOUSE_DEVICE] {
-        let old = slot.write().unwrap_or_else(|e| e.into_inner()).take();
-        drop(old); // outside the slot's lock
-    }
-}
-
-/// Creates the system keyboard on its device (`ISKeyboard`'s constructor): `names` holds one name per key code, or
-/// `None` for the English table. A second call replaces it.
-fn create_keyboard(names: Option<&[Vec<u8>]>, time: u32) {
-    let k = Keyboard::new(names, device(&KEYBOARD_DEVICE).as_ref(), time, delay());
-    *keyboard_lock() = Some(k);
-}
-
-/// Creates the system mouse on its device (`ISMouse`'s constructor, without the window's relative mode). A second
-/// call replaces it.
-fn create_mouse() {
-    let m = Mouse::new(device(&MOUSE_DEVICE).as_ref());
-    *mouse_lock() = Some(m);
-}
-
-/// `ISInitialize`: the devices, the system keyboard and the system mouse. `key_names_from` names the keys from the
-/// resource strings starting at that id ([`key_names`]; `None`: the English table); `has_window` lets the mouse take
-/// the window's pointer into relative mode. [`shutdown`] is registered to run at the game's shutdown.
+/// `ISInitialize`: the devices, the system keyboard and the system mouse; a second call replaces them.
+/// `key_names_from` names the keys from the resource strings starting at that id ([`key_names`]; `None`: the English
+/// table); `has_window` lets the mouse take the window's pointer into relative mode; `double_press_delay` is the
+/// longest time in ms between two presses of a double press. [`shutdown`] is registered to run at the game's shutdown.
 pub fn initialize(has_window: bool, key_names_from: Option<u32>, double_press_delay: u32) {
     let names = key_names_from.map(key_names);
-    set_double_press_delay(double_press_delay);
     crate::util::system::register_shutdown(|_forced| shutdown());
-    create_devices();
-    create_keyboard(names.as_deref(), now());
-    HAS_WINDOW.store(has_window, Ordering::Release);
-    set_relative(true);
-    create_mouse();
-    set_relative(false);
+    let (keyboard_device, mouse_device) = (Device::new(), Device::new());
+    let keyboard = Keyboard::new(names.as_deref(), Some(&keyboard_device), now(), double_press_delay);
+    if has_window {
+        set_mouse_relative(true);
+    }
+    let mouse = Mouse::new(Some(&mouse_device));
+    if has_window {
+        set_mouse_relative(false);
+    }
+    *SYSTEM.write() = Some(System {
+        keyboard_device,
+        mouse_device,
+        keyboard: Mutex::new(keyboard),
+        mouse: Mutex::new(mouse),
+        has_window,
+        double_press_delay,
+    });
 }
 
-/// `ISShutdown`: the mouse and the keyboard suspended and destroyed, then the devices. Without them only the
-/// devices go.
+/// `ISShutdown`: the mouse and the keyboard suspended and destroyed with their devices. A call that is using a device
+/// on another thread (the window thread inside [`handle_event`]) finishes first.
 pub fn shutdown() {
     if let Some(m) = mouse() {
         m.suspend();
     }
-    *mouse_lock() = None;
     if let Some(k) = keyboard() {
         k.suspend();
     }
-    *keyboard_lock() = None;
-    HAS_WINDOW.store(false, Ordering::Release);
-    destroy_devices();
+    *SYSTEM.write() = None;
 }
 
 /// `ISHandleEvent`: a window event into the system devices (the window thread's call).
 pub fn handle_event(event: DeviceEvent) {
-    let (keyboard, mouse) = (device(&KEYBOARD_DEVICE), device(&MOUSE_DEVICE));
-    super::handle_event(keyboard.as_ref(), mouse.as_ref(), event);
+    if let Some(system) = system() {
+        super::handle_event(Some(&system.keyboard_device), Some(&system.mouse_device), event);
+    }
 }
 
 /// The system keyboard (`gISKeyboard`), `None` outside [`initialize`]..[`shutdown`].
 pub fn keyboard() -> Option<SystemKeyboard> {
-    keyboard_lock().is_some().then_some(SystemKeyboard { _private: () })
+    system().map(|_| SystemKeyboard { _private: () })
 }
 
 /// The system mouse (`gISMouse`), `None` outside [`initialize`]..[`shutdown`].
 pub fn mouse() -> Option<SystemMouse> {
-    mouse_lock().is_some().then_some(SystemMouse { _private: () })
+    system().map(|_| SystemMouse { _private: () })
 }
 
 /// The modifiers the system keyboard holds (1 Shift, 2 Control, 4 Alt): 0 without a keyboard.
 pub fn keyboard_modifiers() -> u32 {
-    keyboard_lock().as_ref().map_or(0, |kb| kb.modifiers())
+    with_keyboard(Keyboard::modifiers).unwrap_or(0)
 }
 
 /// The system keyboard (`ISKeyboard`). A keyboard destroyed after the handle was taken reads as nothing held, and
@@ -199,9 +164,9 @@ pub struct SystemKeyboard {
 }
 
 impl SystemKeyboard {
-    fn with(self, f: impl FnOnce(&mut Keyboard)) {
-        if let Some(kb) = keyboard_lock().as_mut() {
-            f(kb);
+    fn with(self, f: impl FnOnce(&mut Keyboard, &System)) {
+        if let Some(system) = system() {
+            f(&mut system.keyboard.lock(), &system);
         }
     }
 
@@ -212,12 +177,12 @@ impl SystemKeyboard {
 
     /// `GetShouldUpdate`: events were read, or a key is or was held.
     pub fn should_update(self) -> bool {
-        keyboard_lock().as_ref().is_some_and(|kb| kb.should_update())
+        with_keyboard(Keyboard::should_update).unwrap_or(false)
     }
 
     /// `Refresh` at `time` (`TMGetTime`).
     pub fn refresh_at(self, time: u32) {
-        self.with(|kb| kb.refresh(device(&KEYBOARD_DEVICE).as_ref(), time, delay()));
+        self.with(|kb, system| kb.refresh(Some(&system.keyboard_device), time, system.double_press_delay));
     }
 
     /// `Refresh` at the clock's time.
@@ -227,7 +192,7 @@ impl SystemKeyboard {
 
     /// `Resume` at `time`: the device acquired and the whole state read again.
     pub fn resume_at(self, time: u32) {
-        self.with(|kb| kb.resume(device(&KEYBOARD_DEVICE).as_ref(), time, delay()));
+        self.with(|kb, system| kb.resume(Some(&system.keyboard_device), time, system.double_press_delay));
     }
 
     /// `Resume` at the clock's time.
@@ -237,7 +202,7 @@ impl SystemKeyboard {
 
     /// `Suspend`: the device's events no longer buffered.
     pub fn suspend(self) {
-        self.with(|kb| kb.suspend(device(&KEYBOARD_DEVICE).as_ref()));
+        self.with(|kb, system| kb.suspend(Some(&system.keyboard_device)));
     }
 }
 
@@ -249,20 +214,20 @@ pub struct SystemMouse {
 }
 
 impl SystemMouse {
-    fn with(self, f: impl FnOnce(&mut Mouse)) {
-        if let Some(ms) = mouse_lock().as_mut() {
-            f(ms);
+    fn with(self, f: impl FnOnce(&mut Mouse, &System)) {
+        if let Some(system) = system() {
+            f(&mut system.mouse.lock(), &system);
         }
     }
 
     /// `GetShouldUpdate`: events were read, a button changed or the mouse moved.
     pub fn should_update(self) -> bool {
-        mouse_lock().as_ref().is_some_and(|ms| ms.should_update())
+        with_mouse(Mouse::should_update).unwrap_or(false)
     }
 
     /// `Refresh` at `time` (`TMGetTime`).
     pub fn refresh_at(self, time: u32) {
-        self.with(|ms| ms.refresh(device(&MOUSE_DEVICE).as_ref(), time, delay()));
+        self.with(|ms, system| ms.refresh(Some(&system.mouse_device), time, system.double_press_delay));
     }
 
     /// `Refresh` at the clock's time.
@@ -272,7 +237,7 @@ impl SystemMouse {
 
     /// `RefreshXY`: the motion since the last read.
     pub fn refresh_xy(self) {
-        self.with(|ms| ms.refresh_xy(device(&MOUSE_DEVICE).as_ref()));
+        self.with(|ms, system| ms.refresh_xy(Some(&system.mouse_device)));
     }
 
     /// `Resume`: the window's pointer into relative mode, then the device acquired and the state read again.
@@ -288,16 +253,16 @@ impl SystemMouse {
     }
 
     fn resume_device(self) {
-        self.with(|ms| ms.resume(device(&MOUSE_DEVICE).as_ref()));
+        self.with(|ms, system| ms.resume(Some(&system.mouse_device)));
     }
 
     fn suspend_device(self) {
-        self.with(|ms| ms.suspend(device(&MOUSE_DEVICE).as_ref()));
+        self.with(|ms, system| ms.suspend(Some(&system.mouse_device)));
     }
 
     /// `SetUseBufferedMovement`: false keeps the motion at zero.
     pub fn set_use_buffered_movement(self, used: bool) {
-        self.with(|ms| ms.set_use_buffered_movement(used));
+        self.with(|ms, _| ms.set_use_buffered_movement(used));
     }
 }
 

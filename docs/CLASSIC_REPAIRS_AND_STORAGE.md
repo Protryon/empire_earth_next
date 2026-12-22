@@ -315,6 +315,13 @@ simpler maritime exemption again. Five selected cases give very
 little evidence on when diverting soldiers pays.
 
 
+## Following the builders
+
+The [worker and site replay](CLASSIC_FOUNDATIONS.md) identified trees,
+farms and guard towers on tiles away from the building's anchor.
+Checking the whole footprint removed repeat losses on both sets of
+16 maps.
+
 ## Reproduction
 
 Start with the [Bash functions](CLASSIC_BUILDING_PRESSURE.md#reproduction)
@@ -341,7 +348,10 @@ play_window() {
     for tag in "$@"; do
         window_pressure "$group" "$tag" "$seed" "$seat" "$at" "$cap"
         if [[ $tag == *watch ]]; then
-            cmp "$work/saves/selfplan/$seed/resume-$at/ticks" "$work/$group/$tag/$seed/ticks"
+            # A short probe may reuse a save verified through a later cutoff.
+            local ticks=$work/$group/$tag/$seed/ticks
+            test -s "$ticks"
+            cmp -n "$(wc -c <"$ticks")" "$work/saves/selfplan/$seed/resume-$at/ticks" "$ticks"
         fi
     done
 }

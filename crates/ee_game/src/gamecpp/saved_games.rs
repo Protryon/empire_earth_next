@@ -60,7 +60,7 @@ fn convert(
     if result != 0 {
         return result;
     }
-    super::camera_io::CameraIoHost::new(sim_world.shared.clone(), owner, &owner.camera).set_changed();
+    super::camera_io::CameraIoHost::new(sim_world, owner, &owner.camera).set_changed();
     super::camera_host::update(owner, session, 1., sim_world);
     // SaveGame(new_file, TMGetTime(), false, directory)
     super::persist_save::save_game(owner, new_file, current_time() as u32, false, directory, sim_world) as i64
@@ -70,7 +70,7 @@ fn convert(
 fn matching_names(search: &mut FileSpec, pattern: &CStr) -> Vec<Vec<u8>> {
     let mut file = TempSpec::startup();
     let mut names = Vec::new();
-    let mut status = search.first_file(pattern, &mut file.0, &startup_path(false), &startup_path(true));
+    let mut status = search.first_file(pattern, &mut file.0, startup_path(false), startup_path(true));
     while status == Ok(()) {
         let name = file.0.file.bytes();
         if saved_games_wanted(name) {

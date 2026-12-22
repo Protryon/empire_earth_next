@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::PlayerHandle;
 use std::collections::VecDeque;
 #[derive(Default)]
 struct Mock {
@@ -62,8 +63,10 @@ impl GateConstruction for Mock {
     fn survey(&mut self, GateOrder { tile, direction, .. }: GateOrder, sim_world: &crate::World) -> Option<GateSurvey> {
         let walls = walls_on_site(self, tile, direction, sim_world);
         let &(_, kind) = walls.first()?;
-        self.fits(tile, direction, kind, &mut Vec::new(), sim_world)
-            .then_some(GateSurvey { plan: GatePlan { player: 5, class: Some(UnitClassHandle::fixture(42)) }, walls })
+        self.fits(tile, direction, kind, &mut Vec::new(), sim_world).then_some(GateSurvey {
+            plan: GatePlan { player: Some(PlayerHandle::fixture(5)), class: Some(UnitClassHandle::fixture(42)) },
+            walls,
+        })
     }
     fn player_walls(&mut self, _: i32, _: u64, _sim_world: &crate::World) -> Vec<u64> {
         self.player_lists.pop_front().unwrap()
@@ -107,7 +110,7 @@ impl GateConstruction for Mock {
 
 impl GateHost for Mock {
     fn wall_replacement(&mut self, _: u64, plan: GatePlan, _sim_world: &crate::World) -> (f32, u32) {
-        assert_eq!(plan.player, 5);
+        assert_eq!(plan.player, Some(PlayerHandle::fixture(5)));
         (self.ratios.pop_front().unwrap(), u32::MAX)
     }
     fn rotate(&mut self, p: u64, d: i32, i: GatePart, _sim_world: &mut crate::World) {
@@ -236,7 +239,7 @@ fn a_gate_is_built_from_the_five_walls() {
     assert_eq!(h.posts, [(24, 20.), (20, 20.)]);
     assert_eq!(
         completion.map(|(plan, g)| (plan.player, plan.class, g)),
-        Some((5, Some(UnitClassHandle::fixture(42)), 22))
+        Some((Some(PlayerHandle::fixture(5)), Some(UnitClassHandle::fixture(42)), 22))
     );
 }
 #[test]

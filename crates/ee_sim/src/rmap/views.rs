@@ -5,6 +5,8 @@
 // c_long/c_ulong are 32 bits on Windows
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ids::{PlayerHandle, UnitHandle};
+#[cfg(test)]
 use crate::units::rec;
 #[cfg(test)]
 use crate::units::rec::MapSource;
@@ -84,7 +86,7 @@ pub(super) struct Class {
 /// Created units report only the fields the placement pass consumes.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) struct Placement {
-    pub complex: usize,
+    pub complex: Option<UnitHandle>,
     pub resource_type: i32,
     pub resource_amount: i64,
 }
@@ -92,7 +94,7 @@ pub(super) struct Placement {
 impl Placement {
     pub(super) fn read(units: &crate::world::unit::Units, u: &crate::world::unit::Unit) -> Self {
         Self {
-            complex: units.handle_of_opt(u.unit.mComplexUnit) as usize,
+            complex: u.unit.mComplexUnit.and_then(|id| units.key_of(id)),
             resource_type: u.unit.mResourceType as i32,
             resource_amount: u.unit.mResourceAmount as i64,
         }
@@ -101,8 +103,8 @@ impl Placement {
 
 #[derive(Debug, Default, PartialEq)]
 pub(super) struct Occupant {
-    pub complex: usize,
-    pub player: usize,
+    pub complex: Option<UnitHandle>,
+    pub player: Option<PlayerHandle>,
     pub ai_kind: i32,
     pub animation: i32,
 }
@@ -124,8 +126,8 @@ pub(super) fn wall_site(
                 .mComplexUnit
                 .and_then(|id| world.units().get(id))
                 .map_or(0, |u| u.complex.mAnimation as i32),
-            complex: world.units().handle_of_opt(u.unit.mComplexUnit) as usize,
-            player: rec::player_handle_in(world, u.rts.mPlayer) as usize,
+            complex: u.unit.mComplexUnit.and_then(|id| world.units().key_of(id)),
+            player: u.rts.mPlayer.and_then(|id| world.player_key(id)),
             ai_kind: u.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |c| c.fields.mAIKind as i32),
         }
     });
@@ -165,10 +167,10 @@ mod tests {
             assert_eq!(wall_site(world, grid, 1, 1), Some((3, None)));
             let units = world.units();
             let soldier = units.get_by_handle(f.soldier_addr as u64).unwrap();
-            assert_eq!(Placement::read(units, soldier).complex, f.soldier_addr);
+            assert_eq!(Placement::read(units, soldier).complex, UnitHandle::from_raw(f.soldier_addr));
             assert_eq!(rec::player_handle_in(world, soldier.rts.mPlayer) as usize, f.player_addr);
             let tree = Placement::read(units, units.get_by_handle(f.tree_addr as u64).unwrap());
-            assert_eq!((tree.complex, tree.resource_type, tree.resource_amount), (0, 2, 300));
+            assert_eq!((tree.complex, tree.resource_type, tree.resource_amount), (None, 2, 300));
             classes(world.unit_classes(), &mut names)
         });
         let c = slots[0].unwrap();

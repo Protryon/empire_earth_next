@@ -34,7 +34,7 @@ impl<'a> SavedUnit<'a> {
         super::unit_change::UnitIdentity::read(self.world, self.handle)
     }
 
-    pub(super) fn selected_by(&self, player: u64) -> bool {
+    pub(super) fn selected_by(&self, player: Option<crate::ids::PlayerHandle>) -> bool {
         super::object_reads::selected_by(self.world, player, self.handle)
     }
 

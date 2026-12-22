@@ -37,7 +37,7 @@ fn event_name(event: u32) -> &'static str {
 
 /// The driver's world.
 #[derive(Default)]
-struct World {
+struct Driver {
     out: Vec<String>,
     radios: [bool; 6],
     player: bool,
@@ -58,9 +58,13 @@ struct World {
     align: u32,
 }
 
-impl World {
+impl Driver {
     fn line(&mut self, text: String) {
         self.out.extend(text.split('\n').map(str::to_string));
+    }
+    fn contains(&mut self) -> bool {
+        self.line(format!("  contains -> {}", self.inside as i32));
+        self.inside
     }
     fn keep(&mut self, what: String, form: u32, event: u32) {
         if let Some(i) = self.stored.iter().position(|s| s.0 == what && s.1 == form) {
@@ -72,99 +76,133 @@ impl World {
 
 const RADIO_ORDER: [u32; 4] = [3, 2, 4, 5]; // all, ally, enemy, custom (the driver's kRadios)
 
-impl ChatHost for World {
-    fn call(&mut self, op: crate::menu::chat::ChatOp, _sim_world: &mut ee_sim::World) -> u32 {
-        match op {
-            ChatOp::Recipient(a) => self.line(format!("  local 161 255 {a}")),
-            ChatOp::BindSend(a) => {
-                self.line(format!("  trigger 1 1009 {}", event_name(a)));
-                self.keep("trigger 1 1009".into(), 18, a);
-                self.line(format!("  hotkeyobject 18 28 0 0 0 {} 0", event_name(a)));
-                self.keep("hotkey 28 object".into(), 18, a);
-            }
-            ChatOp::Hotkey(a, b, c) => {
-                self.line(format!("  hotkey 18 {a} {b} 32767 32767 {} null null null 0 0", event_name(c)));
-                self.keep(format!("hotkey {a} {b}"), 18, c);
-            }
-            ChatOp::HasPlayer => return self.player as u32,
-            ChatOp::Observer => return self.observer as u32,
-            ChatOp::PlayerType => return self.chat_type,
-            ChatOp::Check(a) => {
-                self.line(format!("  check {a}"));
-                for r in RADIO_ORDER {
-                    self.radios[r as usize] = r == a;
-                }
-            }
-            ChatOp::Checked(a) => return self.radios[a as usize] as u32,
-            ChatOp::Display(a, b) => self.line(format!("  mode {a} {b}")),
-            ChatOp::Focus(a) => self.line(format!("  tabbedto {a}")),
-            ChatOp::OnTrigger(a, b, c) => {
-                self.line(format!("  trigger {a} {b} {}", event_name(c)));
-                self.keep(format!("trigger {a} {b}"), 18, c);
-            }
-            ChatOp::BindFocus(a) => {
-                self.line(format!("  keyboardevent 18 {}", event_name(a)));
-                self.keep("keyboard".into(), 18, a);
-            }
-            ChatOp::ClearHotkeys => {
-                self.line("  removehotkeys 18".into());
-                self.stored.retain(|s| !(s.0.starts_with("hotkey") && s.1 == 18));
-            }
-            ChatOp::MouseInside => {
-                self.line(format!("  contains -> {}", self.inside as i32));
-                return self.inside as u32;
-            }
-            ChatOp::CloseInput => {
-                self.line(format!("  closeform 11 -> {}", self.close));
-                return self.close as u32;
-            }
-            ChatOp::Cheats => return self.cheats as u32,
-            ChatOp::KeyboardCaptured => return self.captured as u32,
-            ChatOp::TabStop(a) => self.line(format!("  tabstop 18 {a}")),
-            ChatOp::Pause => self.line("  worldpause".into()),
-            ChatOp::StartLog => {
-                self.line("  deletearray 401".into());
-                self.lines = 0;
-                self.align = 0;
-            }
-            ChatOp::LogCount => return self.entries.len() as u32,
-            ChatOp::CenterLog => self.align = 1,
-            ChatOp::ScrollToEnd => self.line(format!("  startline {}", self.lines as i64 - 1)),
-            ChatOp::Unpause => self.line("  worldunpause".into()),
-            ChatOp::Pop => self.line("  pop".into()),
-            ChatOp::Post(a) => {
-                self.line(format!("  postevent {} 999", event_name(a)));
-                self.posted.push_back(a);
-            }
-        }
-        0
-    }
-    fn text(&mut self, which: crate::menu::chat::ChatText, _sim_world: &mut ee_sim::World) -> Vec<u8> {
-        match which {
-            ChatText::Input => self.edit.clone(),
-            ChatText::Sender(arg) => self.entries[arg as usize].0.clone(),
-            ChatText::Message(arg) => self.entries[arg as usize].1.clone(),
-            ChatText::Player => self.name.clone(),
-        }
-    }
-    fn put_text(&mut self, which: crate::menu::chat::ChatOutput, text: &[u8], _sim_world: &mut ee_sim::World) {
-        let t = String::from_utf8_lossy(text).into_owned();
-        match which {
-            ChatOutput::Cheat => {
-                self.line(format!("  parsecheat '{t}'"));
-                if self.code.0 != 0 {
-                    self.line(format!("  local 133 255 {} {}", self.code.0, self.code.1));
-                }
-            }
-            ChatOutput::Chat => self.line(format!("  local 125 255 '{t}'")),
-            ChatOutput::Log => {
-                self.line(format!("  append 401 '{t}' align {}", self.align));
-                self.lines += 1;
-            }
-        }
-    }
-    fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
+impl ChatInputView for Driver {
+    fn string(&mut self, id: u32, _: &mut World) -> Vec<u8> {
         format!("S{id}").into_bytes()
+    }
+    fn typed(&mut self) -> Vec<u8> {
+        self.edit.clone()
+    }
+    fn observer(&mut self, _: &World) -> bool {
+        self.observer
+    }
+    fn checked(&mut self, recipient: Recipient) -> bool {
+        self.radios[recipient.control() as usize]
+    }
+}
+
+impl ChatInputHost for Driver {
+    fn send_on_enter(&mut self, event: u32) {
+        self.line(format!("  trigger 1 1009 {}", event_name(event)));
+        self.keep("trigger 1 1009".into(), 18, event);
+        self.line(format!("  hotkeyobject 18 28 0 0 0 {} 0", event_name(event)));
+        self.keep("hotkey 28 object".into(), 18, event);
+    }
+    fn add_hot_key(&mut self, HotKey { key, modifier, event }: HotKey) {
+        self.line(format!("  hotkey 18 {key} {modifier} 32767 32767 {} null null null 0 0", event_name(event)));
+        self.keep(format!("hotkey {key} {modifier}"), 18, event);
+    }
+    fn clear_hot_keys(&mut self) {
+        self.line("  removehotkeys 18".into());
+        self.stored.retain(|s| !(s.0.starts_with("hotkey") && s.1 == 18));
+    }
+    fn check(&mut self, recipient: Recipient) {
+        self.line(format!("  check {}", recipient.control()));
+        for r in RADIO_ORDER {
+            self.radios[r as usize] = r == recipient.control();
+        }
+    }
+    fn on_check(&mut self, recipient: Recipient, event: u32) {
+        let trigger = format!("trigger {} 1001", recipient.control());
+        self.line(format!("  {trigger} {}", event_name(event)));
+        self.keep(trigger, 18, event);
+    }
+    fn hide(&mut self, recipient: Recipient) {
+        self.line(format!("  mode {} 0", recipient.control()));
+    }
+    fn focus_edit_box(&mut self) {
+        self.line("  tabbedto 1".into());
+    }
+    fn on_keyboard(&mut self, event: u32) {
+        self.line(format!("  keyboardevent 18 {}", event_name(event)));
+        self.keep("keyboard".into(), 18, event);
+    }
+    fn keyboard_captured(&mut self) -> bool {
+        self.captured
+    }
+    fn set_tab_stop(&mut self, stop: u32) {
+        self.line(format!("  tabstop 18 {stop}"));
+    }
+    fn mouse_inside(&mut self) -> bool {
+        self.contains()
+    }
+    fn close(&mut self) -> i32 {
+        self.line(format!("  closeform 11 -> {}", self.close));
+        self.close as i32
+    }
+    fn has_player(&mut self, _: &World) -> bool {
+        self.player
+    }
+    fn chat_type(&mut self, _: &World) -> u32 {
+        self.chat_type
+    }
+    fn send_recipient(&mut self, recipient: Recipient) {
+        self.line(format!("  local 161 255 {}", recipient.chat_type()));
+    }
+    fn cheats_enabled(&mut self, _: &World) -> bool {
+        self.cheats
+    }
+    fn send_cheat(&mut self, line: &[u8], _: &mut World) {
+        self.line(format!("  parsecheat '{}'", String::from_utf8_lossy(line)));
+        if self.code.0 != 0 {
+            self.line(format!("  local 133 255 {} {}", self.code.0, self.code.1));
+        }
+    }
+    fn send_chat(&mut self, line: &[u8]) {
+        self.line(format!("  local 125 255 '{}'", String::from_utf8_lossy(line)));
+    }
+}
+
+impl ChatLogHost for Driver {
+    fn string(&mut self, id: u32, _: &mut World) -> Vec<u8> {
+        format!("S{id}").into_bytes()
+    }
+    fn entries(&mut self, _: &World) -> Vec<ChatEntry> {
+        self.entries.iter().map(|(sender, text)| ChatEntry { sender: sender.clone(), text: text.clone() }).collect()
+    }
+    fn player_name(&mut self, _: &mut World) -> Vec<u8> {
+        self.name.clone()
+    }
+    fn start(&mut self) {
+        self.line("  deletearray 401".into());
+        self.lines = 0;
+        self.align = 0;
+    }
+    fn center(&mut self) {
+        self.align = 1;
+    }
+    fn append(&mut self, line: &[u8]) {
+        self.line(format!("  append 401 '{}' align {}", String::from_utf8_lossy(line), self.align));
+        self.lines += 1;
+    }
+    fn scroll_to_end(&mut self) {
+        self.line(format!("  startline {}", self.lines as i64 - 1));
+    }
+    fn mouse_inside(&mut self) -> bool {
+        self.contains()
+    }
+    fn pop(&mut self, _: &mut World) {
+        self.line("  pop".into());
+    }
+    fn post_event(&mut self, event: u32) {
+        self.line(format!("  postevent {} 999", event_name(event)));
+        self.posted.push_back(event);
+    }
+    fn pause(&mut self) {
+        self.line("  worldpause".into());
+    }
+    fn unpause(&mut self) {
+        self.line("  worldunpause".into());
     }
 }
 
@@ -186,7 +224,7 @@ fn words(line: &str) -> Vec<String> {
     out
 }
 
-fn read_state(w: &mut World, line: &str) {
+fn read_state(w: &mut Driver, line: &str) {
     let v = words(line);
     assert_eq!(v[0], "state");
     let at = |key: &str| v.iter().position(|x| x == key).unwrap_or_else(|| panic!("no {key}")) + 1;
@@ -223,7 +261,7 @@ fn golden_chat() {
         cases.last_mut().unwrap().push(line);
     }
     assert_eq!(cases.len(), 2000);
-    let mut w = World::default();
+    let mut w = Driver::default();
     let mut kinds = std::collections::BTreeSet::new();
     for (n, case) in cases.iter().enumerate() {
         // (case 0 first makes the log's form manager: the driver's state line asks for it)
@@ -278,7 +316,7 @@ fn playtest_note_is_flushed_locally_and_never_sent_as_chat_or_cheat() {
     let path = std::env::temp_dir().join(format!("ee-local-note-{}.log", std::process::id()));
     crate::game_log::start(&world.shared.log, std::fs::File::create_new(&path).unwrap());
     let mut host =
-        World { edit: "/note p2 raid → mills\ncheck".as_bytes().to_vec(), cheats: true, ..Default::default() };
+        Driver { edit: "/note p2 raid → mills\ncheck".as_bytes().to_vec(), cheats: true, ..Default::default() };
     dispatch(&mut host, EE_SCREENS_CH_SEND, &mut world);
     world.shared.log.sync();
     let line = std::fs::read_to_string(&path).unwrap();

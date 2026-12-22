@@ -72,7 +72,7 @@ fn shim_out(o: EeScreensShimOut, bytes: &[u8]) {
 }
 
 pub(crate) fn cbh_f_volume() {
-    with_global_spec(|spec| spec.volume = startup_path(false));
+    with_global_spec(|spec| spec.volume = startup_path(false).clone());
 }
 
 pub(crate) fn cbh_f_directory(t: EeScreensShimText) {
@@ -390,9 +390,8 @@ pub(crate) fn cbh_question(text: EeScreensShimText, form: usize, answer: u32) {
     let line = ee_base::ustring::until_nul(b);
     let yes = Question::Civilization { which: i64::from(answer), form };
     crate::menu::dialog_inputs_ffi::show(
-        crate::menu::dialog::EE_SCREENS_DIALOG_QUESTION,
+        crate::menu::dialog::Display::Question,
         Request::new(line.to_vec(), [Some(Answer::Question(yes)), None]),
-        false,
     );
 }
 
@@ -436,5 +435,5 @@ pub(crate) fn civf_chat() {
 }
 
 pub(crate) fn civm_powers_cost() -> i64 {
-    crate::gamecpp::options::rule_long(&ee_data::ffi::game_rules().civ_builder.powers_cost) as i32 as i64
+    crate::gamecpp::options::rule_long(&crate::gamecpp::database::data().rules.civ_builder.powers_cost) as i32 as i64
 }

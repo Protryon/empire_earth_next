@@ -371,7 +371,7 @@ fn obstacle_wait_rounds_motion_and_keeps_the_original_goal() {
         u.complex.mCollisionResolutionCount = 2600.;
         u.complex.mActiveGoal = None;
     });
-    let owner = std::sync::Arc::new(crate::world::game_hooks::WorldStore::new(world));
+    let owner = std::rc::Rc::new(crate::world::game_hooks::WorldStore::new(world));
     assert!((owner.as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|world| obstacle(
         owner.as_ref(),
         unit,
@@ -467,7 +467,7 @@ fn a_launch_drops_a_vanished_exiting_unit() {
     player.buckets[1].count = 1;
     let mut header = FakeWorld::default();
     header.rts.mNumPlayers = 2;
-    header.rts.mPlayers[1] = world.name_player(&mut player) as usize;
+    header.rts.mPlayers[1] = world.name_player(&mut player).raw();
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     world.set_player(pid, player);
     assert_eq!(UnitStep::new(&mut world, unit, false).departure(false), Departure::Ready(false));

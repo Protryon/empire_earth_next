@@ -266,18 +266,21 @@ impl Resource {
             Self::Gathered => refs.gathered_resource,
             Self::Last => refs.last_resource,
         };
+        let handle = unit.as_handle();
         if saved != u32::MAX && ee_unit(world, saved).is_none() {
             // The save can still contain a worker's reference to an exhausted
-            // resource no longer on its owner's list. Like the game, drop
-            // that link without creating a ghost or acquiring a holder.
+            // resource no longer on its owner's list. Without a ghost of it
+            // (older saves), drop that link without acquiring a holder.
             // Unknown owners, future IDs and wrong-kind entries remain errors.
             let resource = crate::ids::SavedUnitId::new(saved);
+            if matches!(self, Self::Last) && world_save::has_ghost_record(world, saved) {
+                world_save::native_target(world, resource, false)?;
+            }
             let owner = resource.player().and_then(|id| world.player(id)).ok_or("missing native resource owner")?;
             if resource.sequence() >= owner.rts.mNextUniqueID || saved_unit(world, saved).is_some() {
                 return Err("missing native resource");
             }
         }
-        let handle = unit.as_handle();
         self.apply(world, handle);
         Ok(())
     }
@@ -298,7 +301,16 @@ impl RecordUpdate for Resource {
                 unit.pending_load_refs().map_or(0, |p| p.last_resource)
             }
         };
-        let Some(id) = ee_unit(world, saved) else { return };
+        let live = ee_unit(world, saved);
+        let id = match self {
+            Self::Gathered => live,
+            // A citizen carries its load home after the resource is used up. The drop site's bonus still asks for it.
+            Self::Last => live.or_else(|| {
+                let ghost = world_save::held_ghost(world, saved);
+                world.units().id_of_handle(ghost)
+            }),
+        };
+        let Some(id) = id else { return };
         let resource = world.units().get(id).expect("resolved resource");
         if resource.rts.mUnitID == 0 && resource.unit.mResourceType == 0 {
             return;
@@ -554,7 +566,7 @@ mod tests {
         player.rts.mPlayerID = 1;
         let mut header = FakeWorld::default();
         header.rts.mNumPlayers = 2;
-        header.rts.mPlayers[1] = world.name_player(&mut player) as usize;
+        header.rts.mPlayers[1] = world.name_player(&mut player).raw();
         let saved = 0x0100_0001;
         let mut resource = Box::new(Unit::new(true));
         resource.rts.mObjectKind.mValue = kinds::EE_OBJECT_COMPLEX_UNIT;

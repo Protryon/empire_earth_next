@@ -9,7 +9,8 @@ use crate::{
     tech::civ_file::Civilization,
     world::game_hooks::WorldStore,
 };
-use std::{collections::BTreeMap, sync::Arc};
+use std::collections::BTreeMap;
+use std::rc::Rc;
 
 pub struct Scripts<'a> {
     pub catalog: &'a [Entry],
@@ -68,15 +69,11 @@ pub enum Error {
 /// yaw and [the storm schedule](Outcome::next_weather) into the next tick. An error stops the
 /// replay at the failing phase. Earlier edits remain committed, so recover
 /// from a checkpoint instead of retrying the input on this session.
-pub fn advance(store: &Arc<WorldStore>, input: Inputs<'_>) -> Result<Option<Outcome>, Error> {
+pub fn advance(store: &Rc<WorldStore>, input: Inputs<'_>) -> Result<Option<Outcome>, Error> {
     advance_started(store, input, false)
 }
 
-fn advance_started(
-    store: &Arc<WorldStore>,
-    mut input: Inputs<'_>,
-    server_turn: bool,
-) -> Result<Option<Outcome>, Error> {
+fn advance_started(store: &Rc<WorldStore>, mut input: Inputs<'_>, server_turn: bool) -> Result<Option<Outcome>, Error> {
     use crate::app::active::TurnSetup;
     let setup = if server_turn {
         TurnSetup::Server(input.round.as_mut().map(|round| &mut round.speed))
@@ -97,7 +94,7 @@ fn advance_started(
         return Ok(None);
     };
     let step = super::WeatherStep { tick, resources_due };
-    let weather = step.complete_sample(store, weather);
+    let weather = step.complete_sample(store.as_ref(), weather);
     let (step, weather) = store.update(|world| step.finish_weather(input.yaw, input.weather, weather, world));
     let (log, storms, area_due, shift_due) = store.update(|sim_world| -> Result<_, Error> {
         let (paths, storms) = step.advance_storms(sim_world);

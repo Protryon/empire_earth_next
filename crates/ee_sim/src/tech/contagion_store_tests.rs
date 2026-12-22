@@ -15,7 +15,7 @@ fn unit_snapshot_distinguishes_a_part_from_its_complex_owner() {
     part.unit.mComplexUnit = Some(id);
     let (part_id, unit) = world.units_mut().insert(part, false);
     let snapshot = unit_in(&world, unit);
-    assert_eq!(snapshot, ContagionUnit { alive: true, complex: owner, id: 27, player: world.player_handle(pid) });
+    assert_eq!(snapshot, ContagionUnit { alive: true, complex: owner, id: 27, player: world.player_key(pid) });
     world.units_mut().get_mut(part_id).unwrap().unit.mHitPoints = 0;
     assert!(!unit_in(&world, unit).alive);
     world.units_mut().remove(part_id);
@@ -393,7 +393,7 @@ fn save_load_and_restore_round_trip_the_helpers_on_their_calamities() {
     player.buckets[0x11].first = u[0] as usize;
     player.buckets[0x11].count = 1;
     record.rts.mNumPlayers = 1;
-    record.rts.mPlayers[0] = arena.update(|world| world.register_unplaced_player(player)) as usize;
+    record.rts.mPlayers[0] = arena.update(|world| world.register_unplaced_player(player)).raw();
     let records = crate::world::WorldView::fixture(&record).fixture_records();
     arena.update(|world| crate::world::game_hooks::GameSession::publish(world, records));
     let source = HelperSource { calamity: 40, functor: 140, class_flags: 0x20 };
@@ -642,10 +642,8 @@ fn a_missing_functor_set_rejects_candidates_before_the_draw() {
 
 #[test]
 fn a_spread_observer_can_move_the_target_before_the_distance_check() {
-    use std::sync::Arc;
     let (arena, u) = world();
-    let arena = Arc::new(arena);
-    let mut w = ContagionSession::new(arena.as_ref(), Log::default());
+    let mut w = ContagionSession::new(&arena, Log::default());
     let mut helper = EeContagionHelper::new(50, 9);
     assert!(arena.update(|sim_world| helper.add_unit(&mut w, u[0], false, sim_world)));
     helper.fields.mTimeSinceLastUpdate = 1000.;

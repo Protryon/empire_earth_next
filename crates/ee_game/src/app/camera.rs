@@ -88,11 +88,11 @@ pub trait CameraHost {
     fn key(&mut self, index: usize) -> EeAppCameraKey;
     fn clear_keys(&mut self);
     /// `EE_APP_CAMERA_FREE | FAR_REAR | CINEMATIC | ORTHOGRAPHIC | HAS_MAP`
-    fn flags(&mut self) -> u32;
+    fn flags(&mut self, sim_world: &ee_sim::World) -> u32;
     /// `gWorld.mTransformation` (the pitch of mode 2)
-    fn world_transformation(&mut self) -> GeTransformation;
+    fn world_transformation(&mut self, sim_world: &ee_sim::World) -> GeTransformation;
     /// `gWorld.mCameraYaw`
-    fn world_camera_yaw(&mut self) -> f32;
+    fn world_camera_yaw(&mut self, sim_world: &ee_sim::World) -> f32;
     /// the terrain mesh (ee_gfx camera.rs's `Ground`)
     fn valid_tile(&mut self, x: f32, y: f32, sim_world: &ee_sim::World) -> bool;
     fn valid_point(&mut self, x: f32, y: f32, sim_world: &ee_sim::World) -> bool;
@@ -144,8 +144,8 @@ fn ypr(yaw: f32, pitch: f32, roll: f32) -> GeTransformation {
 }
 
 /// `GetPitch(zoom, mode)` (the world's transformation for mode 2).
-pub fn pitch<H: CameraHost + ?Sized>(h: &mut H, zoom: f32, mode: i32) -> f32 {
-    let world = h.world_transformation();
+pub fn pitch<H: CameraHost + ?Sized>(h: &mut H, zoom: f32, mode: i32, sim_world: &ee_sim::World) -> f32 {
+    let world = h.world_transformation(sim_world);
     math::pitch(zoom, mode_of(mode), &world)
 }
 
@@ -202,8 +202,8 @@ pub(crate) fn reset_target(c: &mut EeAppCameraFields) {
 
 /// `SetClippingDistances`: the viewport's front and rear clipping distances from the view rays through the screen's
 /// centre, top and bottom (fixed ones in the orthographic view).
-pub fn set_clipping_distances<H: CameraHost + ?Sized>(c: &EeAppCameraFields, h: &mut H) {
-    let flags = h.flags();
+pub fn set_clipping_distances<H: CameraHost + ?Sized>(c: &EeAppCameraFields, h: &mut H, sim_world: &ee_sim::World) {
+    let flags = h.flags(sim_world);
     let perspective = flags & EE_APP_CAMERA_ORTHOGRAPHIC == 0;
     let mut rays = EeGfxCameraRays::default();
     let mut camera = Ge3DPoint::default();
@@ -327,7 +327,7 @@ pub fn build_view<H: CameraHost + ?Sized>(
     };
     let plain = h.unit(EE_APP_CAMERA_UNIT_A, sim_world) == EE_APP_CAMERA_NO_UNIT
         && h.unit(EE_APP_CAMERA_UNIT_B, sim_world) == EE_APP_CAMERA_NO_UNIT
-        && h.flags() & EE_APP_CAMERA_FREE == 0
+        && h.flags(sim_world) & EE_APP_CAMERA_FREE == 0
         && !c.mLocked;
     let front = h.front_clipping();
     math::build_view(&pose, step, mode_of(c.mMode), front, plain, &mut HostGround(h, sim_world))
@@ -352,7 +352,7 @@ pub fn unit_turn<H: CameraHost + ?Sized>(
     id: u32,
     sim_world: &ee_sim::World,
 ) -> GeTransformation {
-    let pitch = pitch(h, c.mZoom, c.mMode);
+    let pitch = pitch(h, c.mZoom, c.mMode, sim_world);
     match h.unit_location(id, sim_world) {
         Some(mut location) => {
             location.m[0][3] = 0.0;
@@ -450,7 +450,7 @@ pub fn move_to<H: CameraHost + ?Sized>(
     if c.mLocked {
         return;
     }
-    let flags = h.flags();
+    let flags = h.flags(sim_world);
     let free = flags & EE_APP_CAMERA_FREE != 0;
     c.mTurnYaw = m.turn_yaw;
     c.mTurnPitch = m.turn_pitch;
@@ -551,17 +551,17 @@ pub fn move_to<H: CameraHost + ?Sized>(
                         key.mFocus.z += key.mOffset.y * FOLLOW_RISE;
                     }
                     c.mZoom = m.zoom;
-                    let p = pitch(h, m.zoom, c.mMode);
+                    let p = pitch(h, m.zoom, c.mMode, sim_world);
                     key.mT40.set_orientation(RotationOrder::Ypr, DEFAULT_YAW, p, 0.0);
                 }
                 turn = true;
             }
         } else if c.mMode != 2 && m.zoom >= -1.0 {
-            let p = pitch(h, m.zoom, c.mMode);
+            let p = pitch(h, m.zoom, c.mMode, sim_world);
             if c.mTurnYaw == 0.0 {
                 key.mT40.set_orientation(RotationOrder::Ypr, DEFAULT_YAW, p, 0.0);
             } else {
-                let yaw = h.world_camera_yaw();
+                let yaw = h.world_camera_yaw(sim_world);
                 key.mT40.set_orientation(RotationOrder::Ypr, yaw, p, 0.0);
             }
         }
@@ -652,9 +652,9 @@ pub fn scroll<H: CameraHost + ?Sized>(
 ) {
     let (x, y, half) = h.viewport();
     let scale = c.mZoom + 0.5; // the zoom before a mode switch below resets it
-    let flags = h.flags();
+    let flags = h.flags(sim_world);
     let minimum = math::minimum_height(mode_of(c.mMode));
-    let p = pitch(h, c.mZoom, c.mMode);
+    let p = pitch(h, c.mZoom, c.mMode, sim_world);
     if c.mLocked {
         return;
     }
@@ -775,7 +775,7 @@ pub fn set_location<H: CameraHost + ?Sized>(
     }
     clear_unit_a(h, sim_world);
     clear_unit_b(c, h, sim_world);
-    let flags = h.flags();
+    let flags = h.flags(sim_world);
     if flags & EE_APP_CAMERA_ORTHOGRAPHIC == 0 && follow_terrain {
         if h.valid_tile(location.x, location.y, sim_world) {
             location.z = h.mesh_z(location.x, location.y, sim_world) + minimum;
@@ -861,7 +861,7 @@ pub fn update<H: CameraHost + ?Sized>(
         let duration = if c.mChanged { 0.0 } else { 1.0 };
         refollow(c, h, duration, UPDATE_ZOOM, sim_world);
     }
-    let flags = h.flags();
+    let flags = h.flags(sim_world);
     if flags & EE_APP_CAMERA_HAS_MAP == 0 {
         return EE_APP_CAMERA_UPDATE_DONE;
     }

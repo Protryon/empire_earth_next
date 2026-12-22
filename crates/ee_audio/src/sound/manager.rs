@@ -15,8 +15,6 @@ use crate::sound::msvc_sort;
 
 /// The "none" value of an id, index or channel (`UIsNone32`).
 pub(crate) const NONE: u32 = u32::MAX;
-/// `mChannel` of a node in the paused queue.
-pub(crate) const PAUSED: u32 = u32::MAX - 1;
 pub(crate) const OK: i32 = 0;
 pub(crate) const FAILED: i32 = 9;
 /// `SetCategoryPriority`'s answer for a category that does not exist.
@@ -94,6 +92,17 @@ pub use ee_base::fs::path_obj::FoundFile as FileSpec;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FileSpec(pub usize);
 
+/// Where an instance is (`mChannel`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place {
+    /// Neither playing nor waiting.
+    Off,
+    /// On this channel.
+    On(u32),
+    /// In the paused queue.
+    Paused,
+}
+
 /// The data fields of an `SESMInstanceNode`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NodeFields {
@@ -101,8 +110,9 @@ pub struct NodeFields {
     pub sample_id: u32,
     pub max_instances: u32,
     pub instance_id: u32,
-    pub instance_index: u32,
-    pub channel: u32,
+    /// Its place in its sound's list; None: in no sound's list.
+    pub instance_index: Option<usize>,
+    pub place: Place,
     /// None: a paused instance without a sample.
     pub sample: Option<Sample>,
     pub volume: f32,
@@ -342,7 +352,7 @@ impl SoundManager {
     /// Instances of the sample on a channel or paused (any `mChannel` but none), plus its sample-less paused ones.
     fn number_of_instances(&self, h: &impl Host, sample_id: u32) -> u32 {
         let Some(insts) = self.instances(sample_id) else { return 0 };
-        let mut count = insts.iter().filter(|&&n| h.node(n).channel != NONE).count() as u32;
+        let mut count = insts.iter().filter(|&&n| h.node(n).place != Place::Off).count() as u32;
         for &n in &self.paused {
             let d = h.node(n);
             if d.sample_id == sample_id && d.sample.is_none() {
@@ -352,8 +362,8 @@ impl SoundManager {
         count
     }
 
-    fn free_channel(&self) -> u32 {
-        (0..self.available_channels).find(|&i| self.channels[i as usize].is_none()).unwrap_or(NONE)
+    fn free_channel(&self) -> Option<u32> {
+        (0..self.available_channels).find(|&i| self.channels[i as usize].is_none())
     }
 
     fn playing_instance(&self, h: &impl Host, instance_id: u32) -> Option<(Node, u32)> {
@@ -464,7 +474,7 @@ impl SoundManager {
         h.stop_channel(h.sample_mixer_channel(s));
         h.set_sample_offset(s, 0);
         self.add_category_instances(h.node(n).category, -1);
-        update(h, n, |d| d.channel = NONE);
+        update(h, n, |d| d.place = Place::Off);
         self.release_channel(h, channel);
     }
 
@@ -472,11 +482,10 @@ impl SoundManager {
     fn add_instance_to_paused_queue(&mut self, h: &mut impl Host, n: Node) {
         let s = sample_of(h, n);
         h.stop_channel(h.sample_mixer_channel(s));
-        let ch = h.node(n).channel;
-        if ch != NONE {
-            self.release_channel(h, ch);
+        if let Place::On(channel) = h.node(n).place {
+            self.release_channel(h, channel);
         }
-        update(h, n, |d| d.channel = PAUSED);
+        update(h, n, |d| d.place = Place::Paused);
         self.add_prioritized_node_to_paused_queue(h, n);
     }
 
@@ -511,14 +520,14 @@ impl SoundManager {
         pitch: f32,
     ) -> Option<Node> {
         let instances = self.instances(sample_id)?;
-        let free = instances.iter().position(|&n| h.node(n).channel == NONE);
+        let free = instances.iter().position(|&n| h.node(n).place == Place::Off);
         let node = instances[free.unwrap_or(instances.len() - 1)];
         if let Some(index) = free {
             h.sample_set_looping(sample_of(h, node), true);
             let id = self.take_instance_id();
             update(h, node, |d| {
                 d.instance_id = id;
-                d.instance_index = index as u32;
+                d.instance_index = Some(index);
             });
             self.add_instance_to_paused_queue(h, node);
             self.add_category_instances(h.node(node).category, 1);
@@ -539,7 +548,7 @@ impl SoundManager {
             d.pan = pan;
             d.pitch = pitch;
             d.sample_id = sample_id;
-            d.channel = PAUSED;
+            d.place = Place::Paused;
             d.max_instances = model.max_instances;
             d.volume = volume;
         });
@@ -551,13 +560,12 @@ impl SoundManager {
     /// `DumpLowerPrioritySample`: frees a channel of lower priority (the one closest to its end; a looping one is
     /// paused), else an equal-priority one (a looping one is paused; a one-shot only if it ends before the new
     /// sample would). The channel, or none.
-    fn dump_lower_priority_sample(&mut self, h: &mut impl Host, sample_id: u32, looping: bool) -> u32 {
-        let mut channel = NONE;
+    fn dump_lower_priority_sample(&mut self, h: &mut impl Host, sample_id: u32, looping: bool) -> Option<u32> {
         let cat = self.category(h, sample_id);
         let priority = self.categories[cat as usize].as_ref().map_or(NONE, |c| c.priority);
-        // (channel, looping, seconds left)
-        let mut lower = (NONE, false, f32::MAX);
-        let mut equal = (NONE, false, f32::MAX);
+        // the channel and, unless it loops, the seconds left
+        let mut lower: Option<(u32, Option<f32>)> = None;
+        let mut equal: Option<(u32, Option<f32>)> = None;
         for i in 0..self.available_channels {
             let Some(n) = self.channels[i as usize] else { continue };
             let p = self.category_priority(h.node(n).category);
@@ -569,50 +577,44 @@ impl SoundManager {
                 continue;
             };
             if h.sample_is_looping(sample_of(h, n)) {
-                if slot.0 == NONE {
-                    *slot = (i, true, f32::MAX);
-                }
+                slot.get_or_insert((i, None));
             } else {
                 let left = Self::time_left(h, n) as f32 * 0.001f32;
-                if left < slot.2 {
-                    *slot = (i, false, left);
+                if left < slot.and_then(|s| s.1).unwrap_or(f32::MAX) {
+                    *slot = Some((i, Some(left)));
                 }
             }
         }
-        if lower.0 != NONE {
-            if lower.1 {
-                let n = self.channels[lower.0 as usize].expect("ee_sound: the chosen channel is occupied");
+        let (channel, left) = lower.or(equal)?;
+        match left {
+            None => {
+                let n = self.channels[channel as usize].expect("ee_sound: the chosen channel is occupied");
                 self.add_instance_to_paused_queue(h, n);
-            } else {
-                self.dump_channel(h, lower.0);
             }
-            channel = lower.0;
-        } else if equal.0 != NONE {
-            if equal.1 {
-                let n = self.channels[equal.0 as usize].expect("ee_sound: the chosen channel is occupied");
-                self.add_instance_to_paused_queue(h, n);
-                channel = equal.0;
-            } else if !looping {
-                if let Some(&front) = self.instances(sample_id).and_then(|i| i.first()) {
-                    if Self::total_play_time(h, front) as f32 * 0.001f32 > equal.2 {
-                        self.dump_channel(h, equal.0);
-                        channel = equal.0;
-                    }
+            Some(_) if lower.is_some() => self.dump_channel(h, channel),
+            Some(left) => {
+                if looping {
+                    return None;
                 }
+                let front = *self.instances(sample_id)?.first()?;
+                if Self::total_play_time(h, front) as f32 * 0.001f32 <= left {
+                    return None;
+                }
+                self.dump_channel(h, channel);
             }
         }
-        channel
+        Some(channel)
     }
 
     /// `DumpNonPlayingChannels`: frees the channels whose one-shot sample ended; the last one freed.
-    fn dump_non_playing_channels(&mut self, h: &mut impl Host) -> u32 {
-        let mut channel = NONE;
+    fn dump_non_playing_channels(&mut self, h: &mut impl Host) -> Option<u32> {
+        let mut channel = None;
         for i in 0..self.available_channels {
             let Some(n) = self.channels[i as usize] else { continue };
             let s = sample_of(h, n);
             if h.channel_state(h.sample_mixer_channel(s)) == ChannelState::Idle && !h.sample_is_looping(s) {
                 self.dump_channel(h, i);
-                channel = i;
+                channel = Some(i);
             }
         }
         channel
@@ -638,7 +640,7 @@ impl SoundManager {
             };
             update(h, n, |d| {
                 d.category = category;
-                d.channel = NONE;
+                d.place = Place::Off;
                 d.instance_id = NONE;
                 d.sample_id = sample_id;
                 d.max_instances = max;
@@ -688,22 +690,15 @@ impl SoundManager {
         if self.number_of_instances(h, sample_id) < self.max_instances(sample_id)
             && self.number_of_category_instances(h, sample_id) < self.max_category_instances(h, sample_id)
         {
-            let mut channel = self.free_channel();
-            if channel == NONE {
-                channel = self.dump_non_playing_channels(h);
-            }
-            if channel == NONE {
+            let mut channel = self.free_channel().or_else(|| self.dump_non_playing_channels(h));
+            if channel.is_none() {
                 channel = self.dump_lower_priority_sample(h, sample_id, looping);
-                if channel != NONE {
-                    self.stats.took_channel += 1;
-                }
+                self.stats.took_channel += u32::from(channel.is_some());
             }
-            if channel == NONE {
-                if looping {
-                    node = self.add_new_sample_to_paused_queue(h, sample_id, volume, pan, pitch);
-                }
-            } else {
+            if let Some(channel) = channel {
                 node = self.really_play_it(h, channel, sample_id, volume, pan, pitch, looping);
+            } else if looping {
+                node = self.add_new_sample_to_paused_queue(h, sample_id, volume, pan, pitch);
             }
         } else if looping {
             node = self.add_new_sample_to_paused_queue(h, sample_id, volume, pan, pitch);
@@ -713,12 +708,12 @@ impl SoundManager {
             } else {
                 self.replace_category_instance(h, sample_id)
             };
-            if channel != NONE {
+            if let Some(channel) = channel {
                 node = self.really_play_it(h, channel, sample_id, volume, pan, pitch, looping);
             }
         }
         match node {
-            Some(n) if h.node(n).channel == PAUSED => self.stats.queued += 1,
+            Some(n) if h.node(n).place == Place::Paused => self.stats.queued += 1,
             Some(_) => self.stats.started += 1,
             None => self.stats.dropped += 1,
         }
@@ -750,7 +745,7 @@ impl SoundManager {
     ) -> Option<Node> {
         let instances = self.instances(sample_id)?.clone();
         for (index, n) in instances.into_iter().enumerate() {
-            if h.node(n).channel != NONE {
+            if h.node(n).place != Place::Off {
                 continue;
             }
             let s = sample_of(h, n);
@@ -764,7 +759,7 @@ impl SoundManager {
             h.sample_set_looping(s, looping);
             update(h, n, |d| {
                 d.instance_id = id;
-                d.instance_index = index as u32;
+                d.instance_index = Some(index);
             });
             h.node_reference(n);
             if looping {
@@ -773,7 +768,7 @@ impl SoundManager {
             }
             let cat = self.category(h, sample_id);
             self.add_category_instances(cat, 1);
-            update(h, n, |d| d.channel = channel);
+            update(h, n, |d| d.place = Place::On(channel));
             self.occupy_channel(h, channel, n);
             let _ = Self::node_set_volume(h, n, volume);
             let _ = Self::node_set_pan(h, n, pan);
@@ -795,8 +790,8 @@ impl SoundManager {
 
     /// `ReplaceCategoryInstance`: frees the channel of the instance (of the sample, else of its category) closest
     /// to its end; that channel, or an empty channel seen on the way.
-    fn replace_category_instance(&mut self, h: &mut impl Host, sample_id: u32) -> u32 {
-        let mut free = NONE;
+    fn replace_category_instance(&mut self, h: &mut impl Host, sample_id: u32) -> Option<u32> {
+        let mut free = None;
         let category = self.category(h, sample_id);
         let mut candidate: Option<Node> = None;
         let mut found_sample = false;
@@ -819,38 +814,26 @@ impl SoundManager {
                         }
                     }
                 }
-                None => free = i,
+                None => free = Some(i),
             }
         }
         let Some(c) = candidate else { return free };
         let d = h.node(c);
-        let mut channel = d.channel;
-        if channel != NONE && channel != PAUSED {
-            let looping = h.sample_is_looping(sample_of(h, c));
-            if d.sample_id == sample_id {
-                if looping {
-                    return free;
-                }
-                self.dump_channel(h, channel);
-            } else if looping {
-                self.add_instance_to_paused_queue(h, c);
-            } else {
-                self.dump_channel(h, channel);
-            }
+        let Place::On(channel) = d.place else { return free };
+        if !h.sample_is_looping(sample_of(h, c)) {
+            self.dump_channel(h, channel);
+        } else if d.sample_id == sample_id {
+            return free;
         } else {
-            channel = NONE;
+            self.add_instance_to_paused_queue(h, c);
         }
-        if channel != NONE {
-            channel
-        } else {
-            free
-        }
+        Some(channel)
     }
 
     /// `ReplaceNonLoopingInstance`: frees the channel of the quietest one-shot instance of the sample quieter
     /// than 0.01.
-    fn replace_non_looping_instance(&mut self, h: &mut impl Host, sample_id: u32) -> u32 {
-        let mut channel = NONE;
+    fn replace_non_looping_instance(&mut self, h: &mut impl Host, sample_id: u32) -> Option<u32> {
+        let mut channel = None;
         let mut volume = 0.01f32;
         for i in 0..self.available_channels {
             let Some(n) = self.channels[i as usize] else { continue };
@@ -858,11 +841,11 @@ impl SoundManager {
                 && !h.sample_is_looping(sample_of(h, n))
                 && Self::node_volume(h, n) < volume
             {
-                channel = i;
+                channel = Some(i);
                 volume = Self::node_volume(h, n);
             }
         }
-        if channel != NONE {
+        if let Some(channel) = channel {
             self.dump_channel(h, channel);
         }
         channel
@@ -887,7 +870,10 @@ impl SoundManager {
             {
                 self.dump_channel(h, i);
                 free.push(i);
-            } else if h.sample_is_looping(s) && h.node(n).channel == i && (muted || Self::node_volume(h, n) < 0.01) {
+            } else if h.sample_is_looping(s)
+                && h.node(n).place == Place::On(i)
+                && (muted || Self::node_volume(h, n) < 0.01)
+            {
                 self.add_instance_to_paused_queue(h, n);
                 free.push(i);
             }
@@ -900,13 +886,13 @@ impl SoundManager {
             if !(h.sample_volume(s) < 0.01) {
                 continue;
             }
-            update(h, n, |d| d.channel = PAUSED);
+            update(h, n, |d| d.place = Place::Paused);
             h.sample_set_mixer_channel(s, NONE);
             let _ = h.sample_set_volume(s, 0.0);
-            let index = d.instance_index;
-            if index != NONE && self.instances(d.sample_id).is_some() {
+            let instances = self.sounds.get_mut(d.sample_id as usize).and_then(|s| s.instances.as_mut());
+            if let (Some(index), Some(instances)) = (d.instance_index, instances) {
                 let fresh = h.node_new();
-                self.sounds[d.sample_id as usize].instances.as_mut().unwrap()[index as usize] = fresh;
+                instances[index] = fresh;
                 update(h, fresh, |f| {
                     f.sample = Some(s);
                     f.sample_id = d.sample_id;
@@ -916,7 +902,7 @@ impl SoundManager {
                 h.node_dereference(n);
             }
             update(h, n, |d| {
-                d.instance_index = NONE;
+                d.instance_index = None;
                 d.sample = None;
             });
         }
@@ -952,7 +938,7 @@ impl SoundManager {
                 h.set_sample_offset(s, offset);
                 let _ = h.set_channel_sample(channel, s);
                 h.play_channel(channel);
-                update(h, n, |d| d.channel = channel);
+                update(h, n, |d| d.place = Place::On(channel));
                 self.occupy_channel(h, channel, n);
                 self.paused.remove(j);
                 free_count -= 1;
@@ -967,7 +953,7 @@ impl SoundManager {
                 }
                 for k in 0..max as usize {
                     let other = self.sounds[d.sample_id as usize].instances.as_ref().unwrap()[k];
-                    if h.node(other).channel != NONE {
+                    if h.node(other).place != Place::Off {
                         continue;
                     }
                     let Some(s) = h.node(other).sample else { continue };
@@ -975,8 +961,8 @@ impl SoundManager {
                     update(h, other, |d| d.sample = None);
                     h.sample_set_looping(s, true);
                     update(h, n, |d| {
-                        d.instance_index = k as u32;
-                        d.channel = channel;
+                        d.instance_index = Some(k);
+                        d.place = Place::On(channel);
                     });
                     self.occupy_channel(h, channel, n);
                     let f = h.node(n);
@@ -1047,7 +1033,7 @@ impl SoundManager {
             if !let_finish {
                 h.stop_channel(h.sample_mixer_channel(s));
                 h.set_sample_offset(s, 0);
-                update(h, n, |d| d.channel = NONE);
+                update(h, n, |d| d.place = Place::Off);
                 self.add_category_instances(h.node(n).category, -1);
                 self.release_channel(h, channel);
             } else {
@@ -1060,7 +1046,7 @@ impl SoundManager {
                 Some(s) => {
                     h.stop_channel(h.sample_mixer_channel(s));
                     h.set_sample_offset(s, 0);
-                    update(h, n, |d| d.channel = NONE);
+                    update(h, n, |d| d.place = Place::Off);
                     self.add_category_instances(d.category, -1);
                     self.paused.remove(index);
                     self.paused_instances.remove(&instance_id);
@@ -1342,7 +1328,7 @@ mod tests {
         assert_eq!(m.channels.iter().flatten().count(), 2);
         // both instances in use: the quieter one (b, channel 1) is dumped and replayed
         let c = m.play(&mut h, s, 0.5, 0.0, 1.0, false).unwrap();
-        assert_eq!(h.node(c).channel, 1);
+        assert_eq!(h.node(c).place, Place::On(1));
         assert_eq!(h.node(c).instance_id, 2);
         h.node_dereference(c);
         // a silent one-shot is not played at all
@@ -1358,14 +1344,14 @@ mod tests {
         let t = loaded(&mut h, &mut m, "b.wav", 0, 1, 100);
         let a = m.play(&mut h, s, 0.5, 0.0, 1.0, false).unwrap();
         let b = m.play(&mut h, t, 0.5, 0.0, 1.0, true).unwrap();
-        assert_eq!(h.node(b).channel, PAUSED);
+        assert_eq!(h.node(b).place, Place::Paused);
         assert!(h.node(b).sample.is_some());
         assert_eq!(m.paused, vec![b]);
         assert_eq!(m.paused_instances.get(&h.node(b).instance_id), Some(&b));
         // the one-shot ends: the scavenger frees its channel and starts the looping sound there
         h.set_state(h.sample_mixer_channel(h.node(a).sample.unwrap()), ChannelState::Idle);
         m.scavenge(&mut h, false);
-        assert_eq!(h.node(b).channel, 0);
+        assert_eq!(h.node(b).place, Place::On(0));
         assert!(m.paused.is_empty() && m.paused_instances.is_empty());
         assert_eq!(m.channels[0], Some(b));
         // muted: the looping sound goes back to the queue and stays there
