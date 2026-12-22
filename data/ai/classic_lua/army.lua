@@ -4241,10 +4241,11 @@ end
 --   PUSH.gap_ms) when the armed enemies it sees within PUSH.judge_r tiles (soldiers hp x attack, towers / tower_k) are
 --   above PUSH.back_pct percent of its strength twice running, when it lost PUSH.trend_pct of its strength in the
 --   last trend_n looks with that enemy at half its strength or more, when it is under PUSH.bleed_pct of what it left
---   with, or after PUSH.out_ms. Nothing known left to take: disbanded where it stands (the pool takes them home).
+--   with, or after PUSH.out_ms. At an empty destination the pool takes them home. An intact party may first
+--   search in pairs for the last opponent for up to PUSH.search_ms if home is quiet and it has no other leads.
 -- Unit-level commands only (lib.groups: ai.move, ai.attack); the memory and the seen units only (no fog deviation).
 M.PUSH = {start = 30 * 60000, check_ms = 10000, min = 20, max = 48, ratio = 200, keep_pct = 20, keep_min = 4,
-          tower_k = 4, town_r = 30, gap_ms = 180000, out_ms = 900000, judge_ms = 4000, judge_r = 12, back_pct = 150,
+          tower_k = 4, town_r = 30, gap_ms = 180000, out_ms = 900000, search_ms = 150000, judge_ms = 4000, judge_r = 12, back_pct = 150,
           trend_n = 5, trend_pct = 20, bleed_pct = 60, cover_max = 0}
 
 -- hit points x attack of seen or remembered records (towers / tower_k); ids: seen units, recs: memory records
@@ -4342,6 +4343,50 @@ local function push_target(view, a)
     return best, bx, by
 end
 
+-- The enemy is still in the game, but this party reached an empty
+-- destination. Search the dark parts of explored land in pairs.
+local function spread_out(view, a, g)
+    if view.era < ERA.bronze or view.threat_strength ~= 0 or #g.units < M.PUSH.min
+            or #g.units ~= g.push_n or (g.target or 0) <= 0 or G.over_share(700)
+            or #ai.memory{player = g.target, limit = 1} > 0
+            or #ai.seen{player = g.target, limit = 1} > 0 then return false end
+    local last
+    for _, p in ipairs(ai.players()) do
+        if p.enemy and p.alive and not p.me then
+            if last then return false end
+            last = p.id
+        end
+    end
+    if last ~= g.target then return false end
+    -- No more than 20 rows and 20 columns, even on a large map.
+    local m = ai.map()
+    local step = math.max(8, (math.max(m.width, m.height) + 19) // 20)
+    local sites = {}
+    for y = step // 2, m.height - 1, step do
+        for x = step // 2, m.width - 1, step do
+            local tile = ai.tile(x, y)
+            if tile and tile.explored and not tile.visible and ai.reach(view.town_x, view.town_y, x, y) then
+                sites[#sites + 1] = {x = x, y = y}
+            end
+        end
+    end
+    if #sites == 0 then return false end
+    -- Rotate through the list if there are more places than pairs.
+    local first, count = a.search_start or 0, 0
+    for i = 1, #g.units - 1, 2 do
+        local k = 1 + (first + (i - 1) // 2) % #sites
+        local s = sites[k]
+        local code = ai.move({g.units[i], g.units[i + 1]}, s.x, s.y)
+        if code == "ok" then count = count + 1 end
+    end
+    if count == 0 then return false end
+    a.search_start = (first + count) % #sites
+    g.manual = true
+    g.search_end = view.time + M.PUSH.search_ms
+    print(string.format("classic_lua sweep.start id=%d enemy=%d sites=%d pairs=%d", g.id, g.target, #sites, count))
+    return true
+end
+
 local function push_step(view, memory)
     local a = army(memory)
     local o = M.PUSH
@@ -4360,6 +4405,18 @@ local function push_step(view, memory)
         if g.task ~= "push" and g.task ~= "retreat" then
             why = "home"
         elseif g.task == "push" and g.state == "arrived" then
+            if g.search_end then
+                -- A lone straggler is what the pairs are looking for. A town or
+                -- several armed opponents call for a fresh attack as a group.
+                if view.time < g.search_end and view.threat_strength == 0 and #g.units == g.push_n
+                        and #ai.seen{player = g.target, category = "building", limit = 1} == 0
+                        and #ai.seen{player = g.target, armed = true, limit = 3} < 3 then
+                    return
+                end
+                print(string.format("classic_lua sweep.end id=%d left=%d threat=%d", g.id, #g.units, view.threat_strength))
+            elseif spread_out(view, a, g) then
+                return
+            end
             why = "nowhere"
         end
         if why ~= nil then

@@ -37,6 +37,13 @@ Food delivered fell by 989. We kept the current farm rule.
 
 ## Town attacks
 
+Classic now [searches for the last enemy](CLASSIC_TOWN_SEARCH.md)
+when an intact attack party reaches an empty destination
+and has no visible or remembered target. On 763 it sent
+24 pairs to check explored land outside current vision
+and won 72 seconds later. Two other arrivals kept their
+original orders.
+
 On 32 full maps the [second attack rule](CLASSIC_TOWN_ATTACKS.md)
 sent 39 parties against towns instead of 27. The enemy lost
 131 more land citizens and we lost 131 more troops. We extended

@@ -507,3 +507,8 @@ logskipprophet skipprophet +rollcall
 logskiptemple skiptemple +rollcall
 logtruesupport truesupport +rollcall
 logfieldtroops fieldtroops +rollcall
+emptywatch crosscrew +
+sweeppairs crosscrew +
+turnsearch sweeppairs +
+searchline turnsearch +rollcall
+safesweep searchline +
