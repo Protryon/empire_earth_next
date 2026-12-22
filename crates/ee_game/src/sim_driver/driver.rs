@@ -12,6 +12,7 @@ use super::host::*;
 use super::lobby::{self, PLAYER_TYPE, VISIBLE_SLOTS};
 use super::options::{self, Options, Process};
 use super::report::{self, Chosen, Defeat, PlayerSample, ReportInput, Sample};
+use crate::sim_world::ReleasedWorld;
 
 /// The forms the driver goes through (their ids) and the screen events of their buttons (ee_screens' codes).
 pub const FORM_MAIN: u32 = 12;
@@ -891,10 +892,20 @@ impl Driver {
     }
 
     fn click(&self, form: u32, control: u32, session_cell: &crate::sim_world::WorldCell) {
-        match session_cell.command(|sim_world| self.game.click(form, control, sim_world)) {
-            0 => {}
-            1 => self.fail(&format!("click: form {form} control {control} is not on top")),
+        match self.game.click(form, control, &mut ReleasedWorld::new(session_cell)) {
+            Some(0) => {}
+            None => self.fail(&format!("click: the UI thread did not take control {control} of form {form}")),
+            Some(1) => self.fail(&format!("click: form {form} control {control} is not on top")),
             _ => self.fail(&format!("click: control {control} has no trigger event")),
+        }
+    }
+
+    /// The lobby combo's line picked; `gone` is the failure when the lobby is not on top.
+    fn pick(&self, control: i32, line: u32, gone: &str, session_cell: &crate::sim_world::WorldCell) {
+        match self.game.combo_select(control, line, &mut ReleasedWorld::new(session_cell)) {
+            Some(true) => {}
+            Some(false) => self.fail(gone),
+            None => self.fail(&format!("the UI thread did not take line {line} of control {control}")),
         }
     }
 
@@ -917,9 +928,7 @@ impl Driver {
             Err(e) => self.fail(&e),
         };
         if selection != index as i32 {
-            if !session_cell.command(|sim_world| self.game.combo_select(control, index as u32, sim_world)) {
-                self.fail(&format!("{label}: the lobby went away"));
-            }
+            self.pick(control, index as u32, &format!("{label}: the lobby went away"), session_cell);
             self.wait_for(&format!("{label} to stick"), 20.0, || {
                 self.game.combo_lines(control).is_some_and(|(_, s)| s == index as i32)
             });
@@ -1072,9 +1081,7 @@ impl Driver {
                 && self.game.combo_lines(207).is_some_and(|(l, _)| !l.is_empty())
         });
         sleep_ms(1500);
-        if !session_cell.command(|sim_world| self.game.combo_select(175, 2, sim_world)) {
-            self.fail("--scenario: no game type box on the lobby");
-        }
+        self.pick(175, 2, "--scenario: no game type box on the lobby", session_cell);
         self.wait_form(FORM_LOAD_SCENARIO, 120.0);
         self.select_listed(
             EE_SIM_DRIVER_LIST_SCENARIO,
