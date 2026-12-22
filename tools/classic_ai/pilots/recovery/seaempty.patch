@@ -1,0 +1,15 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -1614,9 +1614,10 @@
+                         -- wait. Take any remaining soldiers first. A vacancy
+                         -- nobody can train should not hold the whole group.
+-                        if view.era >= ERA.copper and obsolete[s.c] == nil then
++                        local review = view.era >= ERA.copper and g.sea and #g.units + #ids == 0
++                        if review and obsolete[s.c] == nil then
+                             local t = U.class_tech(view, s.c)
+                             obsolete[s.c] = t and t.obsolete or false
+                         end
+-                        if obsolete[s.c] then
++                        if review and obsolete[s.c] then
+                             retired = retired + 1
+                             if s.asked then U.cancel_request(memory, s.c, 1) end
