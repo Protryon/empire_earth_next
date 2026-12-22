@@ -14,7 +14,7 @@ use std::ffi::CStr;
 
 use ee_base::error::checksum::ErrorChecksum;
 use ee_base::fs::FileHandle;
-use ee_base::ustring::{save_wide_text, ByteText};
+use ee_base::ustring::{load_wide_text, save_wide_text, ByteText};
 use ee_sim::tech::calamity_record::RepairedCasts;
 use ee_sim::wide_text::WideText;
 
@@ -689,12 +689,12 @@ fn load_rows(f: &mut EeGameSaveHeaderFields, file: Pf) -> i64 {
     if !ee_sim::save_versions::EESaveHasRows(f.mMajorVersion, f.mMinorVersion) {
         return PF_OK;
     }
-    let mut text = UString::new();
-    let r = load_header_text(&mut text, file);
+    let mut text = Vec::new();
+    let r = load_wide_text(&mut { file.0 }, &mut text).code() as i64;
     if r != PF_OK {
         return r;
     }
-    let rows = std::str::from_utf8(text.bytes()).ok().and_then(ee_data::saved_rows::Rows::from_text);
+    let rows = std::str::from_utf8(&text).ok().and_then(ee_data::saved_rows::Rows::from_text);
     let Some(rows) = rows else { return PF_FAILED };
     f.mRows = std::sync::Arc::new(rows);
     PF_OK
@@ -777,11 +777,7 @@ pub(super) fn save_header(header: &Header, file: FileHandle) -> i32 {
         r = header.read(|f| file.write_ulong(f.mChecksum));
     }
     if r == PF_OK {
-        r = header.read(|f| {
-            let mut text = UString::new();
-            text.assign_bytes(f.mRows.to_text().as_bytes());
-            save_header_text(&text, file)
-        });
+        r = header.read(|f| save_narrow(f.mRows.to_text().as_bytes(), file));
     }
     r as i32
 }

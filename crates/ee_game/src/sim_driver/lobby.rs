@@ -61,7 +61,7 @@ pub fn lobby_options(
         (177, "Small"),
         (179, "Continental"),
         (181, "Standard - High"),
-        (183, "Prehistoric Age"),
+        (183, "#0"),
         (185, "Space Age"),
         (187, "1200"),
         (189, "Off"),
