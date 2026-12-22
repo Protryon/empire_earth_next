@@ -120,10 +120,9 @@ pub trait ServerHost: QHost + Send + Sync + 'static {
     /// The message manager's calls out that leave the server (NESynchronousServer::MessageManagerHost's)
     fn manager(&self) -> &dyn ManagerHost<File = Self::File>;
 
-    /// `Publish("EEService", mName, 2, input, xfer input, xfer accept, out, allow, announce, adapter)` (the name, the
-    /// announcement and the adapter are the C++ constructor's): the host keeps the published server (`NEServer`),
-    /// which the calls below act on. Without one they do nothing or answer [`ProtocolError::Unavailable`].
-    fn publish(&self, events: [&Self::Event; 3], allow: bool) -> Result<(), ProtocolError>;
+    /// Opens the game to its clients: a packet, a transfer's bytes and a transfer's connection set the events. The
+    /// host keeps the published server, which the calls below act on. Without one they do nothing or answer [`ProtocolError::Unavailable`].
+    fn publish(&self, events: [&Self::Event; 3]) -> Result<(), ProtocolError>;
     /// `AllowNewConnections(server, allow)`
     fn allow_new_connections(&self, allow: bool);
     /// `AcceptForXfer(server, connection)`: a client's file transfer connection taken.
@@ -605,7 +604,6 @@ pub struct ServerArgs {
     pub send_interval_decrement: u32,
     pub current_communications_tick: u32,
     pub current_physics_tick: u32,
-    pub allow_new_connections: bool,
 }
 
 /// The checksums of each tick: (checksum, slot) in a `std::multimap`'s order (by checksum, equal ones as they came)
@@ -812,7 +810,7 @@ impl<H: ServerHost> Server<H> {
             s.new_event(e);
         }
         let events = [s.ev(EV_INPUT_AVAILABLE), s.ev(EV_XFER_INPUT_AVAILABLE), s.ev(EV_XFER_ACCEPT)];
-        if s.host.publish(events, a.allow_new_connections).is_err() {
+        if s.host.publish(events).is_err() {
             return s;
         }
         s.game_was_published.store(true, SeqCst);

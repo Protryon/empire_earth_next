@@ -146,10 +146,18 @@ pub struct EeNetSvArgs {
     pub send_interval_decrement: u32,
     pub current_communications_tick: u32,
     pub current_physics_tick: u32,
-    pub allow_new_connections: bool,
     pub name: Vec<u8>,
+    /// None: a game on this machine only, which needs no socket.
+    pub network: Option<NetworkGame>,
+}
+
+/// How a game that others join is on the network.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NetworkGame {
+    /// Answer the LAN's game searches.
     pub announce: bool,
-    pub network_adapter: u32,
+    /// The network adapter (1-based; 0: the system's choice).
+    pub adapter: u32,
 }
 
 /// The service the game publishes and searches for
@@ -163,8 +171,7 @@ pub struct SvFfiHost {
     services: Box<dyn ServerServices>,
     q: QueueAdapter,
     name: Vec<u8>,
-    announce: bool,
-    adapter: u32,
+    network: Option<NetworkGame>,
     plugin: Arc<Plugin>,
     published: OnceLock<plugin::Server>,
 }
@@ -292,11 +299,13 @@ impl ServerHost for SvFfiHost {
     fn manager(&self) -> &dyn ManagerHost<File = FileHandle> {
         self
     }
-    fn publish(
-        &self,
-        [data_event, listen_event, accept_event]: [&native::Event; 3],
-        allow: bool,
-    ) -> Result<(), ProtocolError> {
+    fn publish(&self, [data_event, listen_event, accept_event]: [&native::Event; 3]) -> Result<(), ProtocolError> {
+        let Some(NetworkGame { announce, adapter }) = self.network else {
+            // nobody joins a local game: its player's input does not come through a socket, and a server without
+            // one cannot fail because another program has the game's ports
+            let server = plugin::Server::new(SERVICE, &self.name, false, false);
+            return self.published.set(server).map_err(|_| ProtocolError::Unavailable);
+        };
         let game = Publication {
             name: SERVICE,
             address: &self.name,
@@ -305,9 +314,9 @@ impl ServerHost for SvFfiHost {
             data_event,
             listen_event,
             accept_event,
-            allow_duplicates: allow,
-            announce: self.announce,
-            adapter: self.adapter,
+            allow_duplicates: false,
+            announce,
+            adapter,
         };
         let server = self
             .plugin
@@ -523,9 +532,7 @@ impl ServerHandle {
         current_communications_tick: u32,
         current_physics_tick: u32,
         name: &[u8],
-        allow_new_connections: bool,
-        announce: bool,
-        network_adapter: u32,
+        network: Option<NetworkGame>,
     ) -> Self {
         let args = EeNetSvArgs {
             max_players,
@@ -539,10 +546,8 @@ impl ServerHandle {
             send_interval_decrement,
             current_communications_tick,
             current_physics_tick,
-            allow_new_connections,
             name: name.to_vec(),
-            announce,
-            network_adapter,
+            network,
         };
         Self::new(plugin, services, queue, io, &args, comms)
     }
@@ -561,8 +566,7 @@ impl ServerHandle {
             services,
             q: QueueAdapter { services: queue, io },
             name: a.name.clone(),
-            announce: a.announce,
-            adapter: a.network_adapter,
+            network: a.network,
             plugin,
             published: OnceLock::new(),
         };
@@ -578,7 +582,6 @@ impl ServerHandle {
             send_interval_decrement: a.send_interval_decrement,
             current_communications_tick: a.current_communications_tick,
             current_physics_tick: a.current_physics_tick,
-            allow_new_connections: a.allow_new_connections,
         };
         let server = Server::new(h, comms, sa);
         Self(Slot::new(server))
@@ -913,12 +916,50 @@ mod tests {
             services: Box::new(log.clone()),
             q: QueueAdapter { services: Box::new(queue.clone()), io: io() },
             name: b"game".to_vec(),
-            announce: false,
-            adapter: 0,
+            network: None,
             plugin: unused_plugin(),
             published: OnceLock::new(),
         };
         (h, log, queue)
+    }
+
+    fn server_on(plugin: &Arc<Plugin>, network: Option<NetworkGame>) -> ServerHandle {
+        let args = EeNetSvArgs {
+            max_players: 16,
+            default_send_interval: 0x15e,
+            pts_per_ct: 8,
+            max_pts_per_second: 40,
+            min_pts_per_second: 10,
+            cost_factor: 0.3,
+            max_send_interval: 1000,
+            send_interval_increment: 50,
+            send_interval_decrement: 25,
+            current_communications_tick: 0,
+            current_physics_tick: 0,
+            name: b"game".to_vec(),
+            network,
+        };
+        let (services, queue) = (Arc::new(Log::default()), Arc::new(QueueLog::default()));
+        ServerHandle::new(plugin.clone(), Box::new(services), Box::new(queue), io(), &args, Arc::new(Comms::new(0)))
+    }
+
+    #[test]
+    fn a_local_game_starts_while_another_program_has_the_games_port() {
+        let taken = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();
+        let offset = i32::from(taken.local_addr().unwrap().port()) - 33334;
+        let runtime = crate::runtime::NetRuntime::new().unwrap();
+        let sockets = crate::net::tokio_host::TokioHost::with_port_offset(runtime.net_handle(), offset);
+        let plugin: Arc<Plugin> = Arc::new(plugin::Tcp::new(Box::new(sockets)));
+
+        let network = server_on(&plugin, Some(NetworkGame { announce: false, adapter: 0 }));
+        assert_eq!(network.get(EeNetSvGet::GameWasPublished), Some(0), "the port is taken");
+        network.free();
+
+        let local = server_on(&plugin, None);
+        assert_eq!(local.get(EeNetSvGet::GameWasPublished), Some(1));
+        assert_eq!(local.start_threads(), Ok(()));
+        assert_eq!(local.stop_threads(), Ok(()));
+        local.free();
     }
 
     /// Every call on a freed server's handle: reads `None`, operations [`NetError::Gone`], nothing done.

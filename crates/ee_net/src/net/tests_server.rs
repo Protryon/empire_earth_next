@@ -54,6 +54,7 @@ struct Shared {
     failed: AtomicBool,
     /// the published server the record names (0: none)
     published: AtomicUsize,
+    allow_duplicates: AtomicBool,
 }
 
 #[derive(Clone)]
@@ -367,8 +368,10 @@ impl ServerHost for Replay {
     fn manager(&self) -> &dyn ManagerHost<File = File> {
         self
     }
-    fn publish(&self, events: [&usize; 3], allow: bool) -> Result<(), ProtocolError> {
-        let a = self.op(format!("s8 p e{},e{},e{} {}", events[0], events[1], events[2], allow as u32));
+    fn publish(&self, events: [&usize; 3]) -> Result<(), ProtocolError> {
+        // (whether a second game of the name may be published was the constructor's argument)
+        let twice = self.0.allow_duplicates.load(Ordering::SeqCst);
+        let a = self.op(format!("s8 p e{},e{},e{} {}", events[0], events[1], events[2], twice as u32));
         let (r, v) = a.split_once(' ').unwrap();
         self.0.published.store(id(v), Ordering::SeqCst);
         status(r.parse().unwrap())
@@ -486,6 +489,7 @@ fn replay(lines: Vec<String>) {
         threads: Mutex::new(HashMap::new()),
         failed: AtomicBool::new(false),
         published: AtomicUsize::new(0),
+        allow_duplicates: AtomicBool::new(false),
     }));
     ME.with(|m| m.set(0));
     let mut server: Option<Arc<Server<Replay>>> = None;
@@ -548,8 +552,8 @@ fn replay(lines: Vec<String>) {
                     send_interval_decrement: n(9),
                     current_communications_tick: n(10),
                     current_physics_tick: 0,
-                    allow_new_connections: w[11] == "1",
                 };
+                host.0.allow_duplicates.store(w[11] == "1", Ordering::SeqCst);
                 // the C++ base class's fields: the driver's (one human; the base takes the first tick)
                 let c = Arc::new(Comms::new(n(10)));
                 c.set(BaseField::NumHumanPlayers, 1);

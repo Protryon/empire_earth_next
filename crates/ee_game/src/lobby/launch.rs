@@ -414,7 +414,8 @@ pub(crate) mod session {
         set_player_name(&plan.name);
         default_adapter();
         delete_communications();
-        crate::gamecpp::session_objs::server_new(b"TestGame", 0, 0, 0, false, false, world_cell);
+        let network = ee_net::net::ffi_server::NetworkGame { announce: false, adapter: 0 };
+        crate::gamecpp::session_objs::server_new(b"TestGame", Some(network), 0, 0, world_cell);
         write_options(
             || {
                 fill_options(&plan.options, sim_world);

@@ -628,7 +628,8 @@ impl game_actions_host::Promotion for Promoted<'_> {
     }
     fn start_migrated_server(&mut self, state: ClientState) {
         let adapter = global_objects::with_settings(|settings| settings.mNetworkAdapter as u32);
-        session_objs::server_new(b"Migrated Server", adapter, state.turns, state.tick, false, false, self.owner);
+        let network = Some(ee_net::net::ffi_server::NetworkGame { announce: false, adapter });
+        session_objs::server_new(b"Migrated Server", network, state.turns, state.tick, self.owner);
         start_server_threads();
         self.owner.physics().clear_server_messages();
         net::global().set(EeNetCommsField::IsMultiplayerSession, 1);
@@ -693,7 +694,8 @@ impl SessionHost for CommandContext<'_> {
     }
     fn start_server(&mut self, name: &[u8], publish: bool) {
         let adapter = global_objects::with_settings(|settings| settings.mNetworkAdapter as u32);
-        session_objs::server_new(name, adapter, 0, 0, false, publish, self.action_owner());
+        let network = Some(ee_net::net::ffi_server::NetworkGame { announce: publish, adapter });
+        session_objs::server_new(name, network, 0, 0, self.action_owner());
         start_server_threads();
     }
     fn is_published(&mut self) -> bool {

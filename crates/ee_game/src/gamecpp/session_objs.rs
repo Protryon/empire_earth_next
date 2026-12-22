@@ -29,7 +29,7 @@ use crate::lle::nemsg;
 use ee_net::net::client::ConnectionState;
 use ee_net::net::comms::Comms;
 use ee_net::net::ffi_client::ClientHandle;
-use ee_net::net::ffi_server::ServerHandle;
+use ee_net::net::ffi_server::{NetworkGame, ServerHandle};
 
 /// `kConnectionRemovedByHost` (rust/net/msgid.h; EEServer.cpp asserts it).
 const CONNECTION_REMOVED_BY_HOST: i64 = 5;
@@ -462,14 +462,13 @@ fn network_session() -> Arc<ee_net::net::protocol::Plugin> {
     ee_net::net::protocol::current().expect("the network engine runs").begin_session()
 }
 
-/// Allocate the server before installing its network callbacks.
+/// Allocate the server before installing its network callbacks. `network`: how others join (None: a single player
+/// game, which opens no socket).
 pub fn server_new(
     name: &[u8],
-    network_adapter: u32,
+    network: Option<NetworkGame>,
     ct: u32,
     pt: u32,
-    allow_new: bool,
-    announce: bool,
     world_cell: &'static crate::sim_world::WorldCell,
 ) {
     // an Internet game's relay, chosen at its launch (or the LAN's sockets back after one)
@@ -510,9 +509,7 @@ pub fn server_new(
         ct as u32,
         pt as u32,
         name_bytes,
-        allow_new,
-        announce,
-        network_adapter as u32,
+        network,
     );
     let farms = FarmTransport::Server(server.downgrade());
     sessions().live.get_mut(&id).expect("new session").net.server = Some(server);
