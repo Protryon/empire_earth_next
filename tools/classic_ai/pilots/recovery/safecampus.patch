@@ -1,0 +1,8 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -830,4 +830,5 @@
+ -- builder gets there? Count only visible units that can damage it.
+ local function under_fire(view, class, x, y)
++    if class ~= C.hospital and class ~= C.university then return end
+     if view.era < ERA.copper then return end
+     for _, id in ipairs(ai.seen{enemy = true, armed = true, near = {x, y, 12}}) do

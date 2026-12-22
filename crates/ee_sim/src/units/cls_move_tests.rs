@@ -138,7 +138,7 @@ impl MoveHost for Mock {
             2
         };
         self.say(format!("turn_away 6 {spread}"));
-        Some(Escape { direction: 2, distance, recording: Default::default() })
+        Some(Escape { direction: 2, distance })
     }
     fn unit(&mut self, obj: u64, _sim_world: &crate::World) -> EeUnitsUuUnit {
         if obj == 0 {
@@ -251,14 +251,7 @@ impl MoveHost for Mock {
     ) -> Vec<Tile> {
         vec![from, to]
     }
-    fn move_in_direction(
-        &mut self,
-        _: &crate::app::capture::Recording,
-        x: f32,
-        y: f32,
-        direction: i32,
-        distance: i32,
-    ) -> [f32; 2] {
+    fn move_in_direction(&mut self, x: f32, y: f32, direction: i32, distance: i32, _: &crate::World) -> [f32; 2] {
         [x + (direction * distance) as f32, y]
     }
     fn pursuer_of(&mut self, _unit: u64, _sim_world: &crate::World) -> u64 {

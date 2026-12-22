@@ -376,8 +376,8 @@ pub(crate) mod game {
                     (EE_COMBAT_SO_PROJECTILE_ACTION, projectile_action(&mut shot, self.start, sim_world))
                 }
             };
-            let recording = if outer { entry.capture.as_deref() } else { None };
-            finish(&shot, end, recording, func, self.before, sim_world);
+            let recording = (outer && entry.capture).then(|| sim_world.shared.recording.clone());
+            finish(&shot, end, recording.as_deref(), func, self.before, sim_world);
         }
     }
 
