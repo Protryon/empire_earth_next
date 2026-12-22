@@ -825,6 +825,16 @@ fn communications_tick<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64, sim_wor
     }
 }
 
+/// Whether [`system_message`] gives a message of this type back itself, and not its caller.
+pub fn system_message_releases(message_type: u8) -> bool {
+    matches!(message_type, NE_CONNECTION_REQUEST | NE_DISCONNECTION)
+}
+
+/// Whether [`client_message`] does.
+pub fn client_message_releases(message_type: u8) -> bool {
+    matches!(message_type, MSG_LOAD_OR_SAVE | MSG_LAG_STATUS)
+}
+
 /// `EEServer::ProcessSystemMessage`: ping answers (sent on as quality stats), communications ticks, join requests,
 /// disconnections (the player removed), reconnections; load/save and lag messages execute.
 pub fn system_message<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64, sim_world: &mut crate::World) {
