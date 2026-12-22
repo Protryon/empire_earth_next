@@ -169,6 +169,36 @@ for fixed locations and a test of Classic's relocation decisions.
 
 ## Compare staffing and deliveries
 
+### Measuring resource production
+
+The game counts all positive stock credits in `got`, including refunds.
+This affects `gathered`, income per gatherer-minute and `net_advantage`.
+In a [queue test on map 505](CLASSIC_PRODUCTION.md#refunds-and-worker-output),
+the same citizen was ordered, canceled for research and reordered,
+adding 50 food to the income counter with no extra deliveries.
+
+For AI duels logged with `EE_AI_EXP=deposits,spending`, add `--deposits`
+to [territory_rows.py](../tools/classic_ai/territory_rows.py). The
+option works for both `--trial` and `--bank` with either seat.
+
+* `deposited` sums the amount actually delivered, including bonuses.
+  `deposited_food`, `deposited_wood`, `deposited_stone`, `deposited_gold`
+  and `deposited_iron` give the split. Fishing is included in food.
+* `other_income` is the remaining positive credit. Some comes from
+  refunds. The summary cannot identify the source of every such credit.
+* `enemy_` prefixes the other player's values. `deposit_net_advantage`
+  uses deposits on each side and keeps the existing worker, support
+  and military replacement costs. The original income and exchange
+  columns stay available for comparison with earlier reports.
+
+The cutoff is the last shared sample. Receipts after that player's
+sample at the same millisecond belong to the next interval. The
+reader rejects positive income with no evidence of deposit tracing
+for that player. A resumed log can begin after the trace settings
+were printed. A deposit receipt provides that evidence in the replay.
+
+### Comparing jobs with deliveries
+
 ```sh
 python3 -I tools/game_log.py ~/game-2.log --workforce 60 80 --json /tmp/crews.json
 ```

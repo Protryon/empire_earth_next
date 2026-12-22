@@ -170,7 +170,62 @@ def metal_summary(values, log, seat, end):
     return result
 
 
-def describe(row, log, seat, label, *, withdrawals=False, metal=False, fishing=False, supply=False):
+def deliveries(lines, seat, end, values):
+    """Separate worker deliveries from other credits, including refunds, at the matched sample."""
+    resources = local_bank.duel.RESOURCES
+    loads = {player: dict.fromkeys(resources, 0) for player in (1, 2)}
+    traced, finished = set(), set()
+    cutoff = f"EE-GAME {end} p"
+    for line in lines:
+        # A receipt later in the log at the same millisecond belongs to
+        # the next sample. Stop separately for each player's counters.
+        if line.startswith(cutoff):
+            _, _, owner, event, *_ = line.split(maxsplit=4)
+            if event == "sample" and owner in ("p1", "p2"):
+                finished.add(int(owner[1]))
+            if len(finished) == 2:
+                break
+            continue
+        if not line.startswith("EE-AI ") or (" - deposit " not in line and " cp start " not in line):
+            continue
+        _, ms, owner, source, event, body = line.split(maxsplit=5)
+        if owner not in ("p1", "p2"):
+            continue
+        player = int(owner[1])
+        if player in finished or int(ms) > end:
+            continue
+        fields = game_log.kv(body)
+        if (source, event) == ("cp", "start"):
+            if "deposits" in fields.get("exp", "").split(","):
+                traced.add(player)
+        elif (source, event) == ("-", "deposit"):
+            # Only the live credit includes the drop site's bonus. The
+            # gatherer's carried amount can be smaller.
+            index, amount = int(fields["res"]) - 2, int(fields["amount"])
+            if not 0 <= index < len(resources) or amount < 0:
+                raise ValueError(f"invalid deposit at {ms} for {owner}")
+            traced.add(player)
+            loads[player][resources[index]] += amount
+    if finished != {1, 2}:
+        raise ValueError(f"missing end sample for deliveries at {end}")
+    result = {}
+    for player, prefix in ((seat, ""), (3 - seat, "enemy_")):
+        credited = int(values[prefix + "gathered"])
+        if player not in traced and (credited or not traced):
+            raise ValueError(f"missing deposit trace for p{player}, run with EE_AI_EXP=deposits,spending")
+        deposited = sum(loads[player].values())
+        if deposited > credited or any(prefix + k in values and amount > int(values[prefix + k])
+                                       for k, amount in loads[player].items()):
+            raise ValueError(f"deposits exceed sampled income for p{player}")
+        result.update({prefix + "deposited_" + k: amount for k, amount in loads[player].items()})
+        result[prefix + "deposited"] = deposited
+        result[prefix + "other_income"] = credited - deposited
+    result["deposit_net_advantage"] = (int(values["net_advantage"]) - result["other_income"]
+                                       + result["enemy_other_income"])
+    return result
+
+
+def describe(row, log, seat, label, *, withdrawals=False, metal=False, fishing=False, supply=False, deposits=False):
     values = orient(row, seat)
     record = {key: values[key] for key in COLUMNS}
     record["policy"] = label
@@ -207,6 +262,8 @@ def describe(row, log, seat, label, *, withdrawals=False, metal=False, fishing=F
         record.update(fisheries.summary(game_log.path_lines(log), seat, end))
     if withdrawals or supply:
         record.update(worker_counts(log, seat, samples[seat], end, withdrawals=withdrawals, supply=supply))
+    if deposits:
+        record.update(deliveries(game_log.path_lines(log), seat, end, values))
     if "cap_sample_ms" in values:
         # Full games can continue long after the first defeat. Keep the
         # final state separate from the matched sample, in the same seat.
@@ -229,8 +286,8 @@ def control_folder(config):
     return matches[0]
 
 
-def collect(trials, *, withdrawals=False, metal=False, fishing=False, supply=False):
-    options = dict(withdrawals=withdrawals, metal=metal, fishing=fishing, supply=supply)
+def collect(trials, *, withdrawals=False, metal=False, fishing=False, supply=False, deposits=False):
+    options = dict(withdrawals=withdrawals, metal=metal, fishing=fishing, supply=supply, deposits=deposits)
     records = {}
     for label, folder in trials:
         if not label or label == "control":
@@ -310,9 +367,9 @@ def paired_positions(banks, seeds, swaps=()):
                 yield seat, pairs
 
 
-def full_games(banks, seeds, swaps=(), *, withdrawals=False, metal=False, fishing=False, supply=False):
+def full_games(banks, seeds, swaps=(), *, withdrawals=False, metal=False, fishing=False, supply=False, deposits=False):
     """Use one cutoff per seed across all policies, even if one loses early."""
-    options = dict(withdrawals=withdrawals, metal=metal, fishing=fishing, supply=supply)
+    options = dict(withdrawals=withdrawals, metal=metal, fishing=fishing, supply=supply, deposits=deposits)
     return [describe(row, folder / "game.log", seat, name, **options)
             for seat, pairs in paired_positions(banks, seeds, swaps)
             for name, (row, folder) in pairs.items()]
@@ -332,10 +389,12 @@ if __name__ == "__main__":
     parser.add_argument("--metal", action="store_true", help="include mining losses, metal income and tower attacks")
     parser.add_argument("--fishing", action="store_true", help="include ship orders, fishing losses and returns")
     parser.add_argument("--supply", action="store_true", help="include resource shortages, field and mine returns")
+    parser.add_argument("--deposits", action="store_true", help="separate delivered resources from other credits on both sides")
     args = parser.parse_args()
     if bool(args.bank) != bool(args.seeds) or (args.swap and not args.bank):
         parser.error("use --bank and --seeds together, optionally with --swap")
-    options = dict(withdrawals=args.withdrawals, metal=args.metal, fishing=args.fishing, supply=args.supply)
+    options = dict(withdrawals=args.withdrawals, metal=args.metal, fishing=args.fishing, supply=args.supply,
+                   deposits=args.deposits)
     if args.bank:
         rows = full_games(args.bank, args.seeds, args.swap, **options)
     else:

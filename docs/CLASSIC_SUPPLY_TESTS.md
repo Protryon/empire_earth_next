@@ -755,6 +755,7 @@ the pursuit limit. The position probes run in `watchzone` alone.
 ```bash
 recall_trials() {
     local schedule=$1 output=$2
+    shift 2
     local src seed seat at end tags tag out sim
     local -a args=() common
     while read -r src seed seat at end tags
@@ -784,7 +785,7 @@ recall_trials() {
         done
     done < "$schedule"
     python3 -I tools/classic_ai/territory_rows.py --withdrawals --metal --supply --fishing \
-        "${args[@]}" > "$output/positions.csv"
+        "${args[@]}" "$@" > "$output/positions.csv"
 }
 recall_trials "$recipes/recalls.txt" "$danger/recalls" || exit 1
 python3 -I "$recipes/recalls.py" "$danger/recalls" > "$danger/recalls/orders.csv"
@@ -1218,7 +1219,7 @@ lua tools/classic_ai/queue_tests.lua
 lua tools/classic_ai/home_tests.lua
 lua tools/classic_ai/defense_tests.lua
 python3 -I "$recipes/queue_orders_tests.py"
-recall_trials "$recipes/barracks.txt" "$danger/barracks" || exit 1
+recall_trials "$recipes/barracks.txt" "$danger/barracks" --deposits || exit 1
 cmp docs/classic_barracks.csv "$danger/barracks/positions.csv"
 python3 -I "$recipes/barracks.py" "$danger/barracks" > "$danger/barracks/orders.csv"
 cmp docs/classic_barracks_orders.csv "$danger/barracks/orders.csv"
@@ -1230,7 +1231,7 @@ do
     git show "e895f9c1fa:data/ai/classic_lua/$name.lua" > "$qfix/$name.lua" || exit 1
 done
 awk '$1!="splitreserve" {print $1,$2,$3,$4,$5,"queuefix"}' "$danger/live.txt" > "$danger/queuefix.txt"
-recall_trials "$danger/queuefix.txt" "$danger/queues" || exit 1
+recall_trials "$danger/queuefix.txt" "$danger/queues" --deposits || exit 1
 cmp docs/classic_queuefix.csv "$danger/queues/positions.csv"
 while read -r source seed player at rest
 do
@@ -1315,7 +1316,8 @@ a, b = [root / "highqueue" / tag / str(seed) for tag in ("livecash", "queuefix")
 for full, path in [(a, "trace/livecash"), (b, "queues/queuefix")]:
     assert lb.duel.copper.compare(full, root / path / "1323416794.2.4320") == 1298
 pair = lb.paired_folders(a, b, seed, lb.exchange.prices(), candidate_seat=2)
-rows = [tr.describe(row, folder / "game.log", 2, label, withdrawals=True, metal=True, supply=True, fishing=True)
+rows = [tr.describe(row, folder / "game.log", 2, label, withdrawals=True, metal=True, supply=True,
+                    fishing=True, deposits=True)
         for label, row, folder in zip(("control", "queuefix"), pair, (a, b), strict=True)]
 writer = csv.DictWriter(sys.stdout, fieldnames=rows[0], lineterminator="\n")
 writer.writeheader()
@@ -1334,7 +1336,7 @@ queue_bank() {
         python3 -I "$runner/local_duel.py" "$dest/bank/$seed/candidate" "${args[@]}" --candidate-seat 1 || return 1
         python3 -I "$runner/local_duel.py" "$dest/swap/$seed" "${args[@]}" --candidate-seat 2 || return 1
     done
-    python3 -I tools/classic_ai/territory_rows.py --withdrawals --metal --supply --fishing \
+    python3 -I tools/classic_ai/territory_rows.py --withdrawals --metal --supply --fishing --deposits \
         --bank queuefix "$dest/bank" --swap queuefix "$dest/swap" --seeds "$@" > "$dest/positions.csv"
 }
 queue_bank "$danger/qopen" 6600 {500..503} || exit 1

@@ -10,6 +10,47 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import territory_rows as report
 
 
+class DeliveryTests(unittest.TestCase):
+    lines = [
+        "EE-AI 200 p1 - deposit unit=8 res=2 carried=15 amount=15",
+        "EE-AI 250 p1 next next.cmd cancel n=1 a=1074 b=0 result=ok",
+        "EE-AI 310 p2 - deposit unit=9 res=5 carried=15 amount=19",
+        "EE-AI 500 p1 - deposit unit=8 res=3 carried=15 amount=15",
+        "EE-GAME 500 p1 sample got=65/15/0/0/0",
+        "EE-AI 500 p1 - deposit unit=10 res=4 carried=15 amount=15",
+        "EE-AI 500 p2 - deposit unit=12 res=6 carried=15 amount=22",
+        "EE-GAME 500 p2 sample got=0/0/0/19/22",
+        "EE-AI 501 p2 - deposit unit=9 res=5 carried=15 amount=19",
+    ]
+    values = dict(gathered=80, enemy_gathered=41, net_advantage=34, military_exchange=-5, result="cap")
+
+    def test_bonus_and_refund_at_each_players_cutoff(self):
+        row = report.deliveries(self.lines, 1, 500, self.values)
+        self.assertEqual((row["deposited_food"], row["deposited_wood"], row["deposited_stone"]), (15, 15, 0))
+        self.assertEqual((row["enemy_deposited_gold"], row["enemy_deposited_iron"]), (19, 22))
+        self.assertEqual((row["deposited"], row["other_income"], row["deposit_net_advantage"]), (30, 50, -16))
+
+    def test_second_seat(self):
+        row = report.deliveries(self.lines, 2, 500, report.orient(self.values, 2))
+        self.assertEqual((row["deposited"], row["enemy_other_income"], row["deposit_net_advantage"]), (41, 50, 16))
+
+    def test_no_deliveries_with_tracing(self):
+        lines = ["EE-AI 5 p1 cp start exp=,deposits,spending,"] + [s for s in self.lines if "p1 - deposit" not in s]
+        row = report.deliveries(lines, 1, 500, self.values)
+        self.assertEqual(row["deposited"], 0)
+        self.assertEqual(row["other_income"], 80)
+        with self.assertRaisesRegex(ValueError, "missing deposit trace"):
+            report.deliveries(lines[1:], 1, 500, self.values)
+
+    def test_mismatched_traces(self):
+        with self.assertRaisesRegex(ValueError, "missing end sample"):
+            report.deliveries(self.lines[:-2], 1, 500, self.values)
+        with self.assertRaisesRegex(ValueError, "exceed"):
+            report.deliveries(self.lines, 1, 500, dict(self.values, enemy_gold=15))
+        with self.assertRaisesRegex(ValueError, "invalid deposit"):
+            report.deliveries(["EE-AI 1 p1 - deposit unit=1 res=1 amount=2"] + self.lines, 1, 500, self.values)
+
+
 class TerritoryRowTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

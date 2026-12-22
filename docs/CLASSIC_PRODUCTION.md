@@ -34,7 +34,8 @@ in place.
 | Farms / Granaries lost by 90:30 | 24 / 3 | 1 / 0 |
 | Land workers lost / left | 48 / 147 | 53 / 155 |
 | Army lost / left | 104 / 56 | 98 / 43 |
-| Resources collected | 44,097 | 42,527 |
+| Gross resource credits | 44,097 | 42,527 |
+| Worker deliveries | 42,413 | 40,973 |
 
 The [recruit probe](../tools/classic_ai/pilots/recovery/recruit.lua)
 sampled both queues and units within six tiles on each production
@@ -42,7 +43,7 @@ update. The first Maceman appeared in those samples **31.806 seconds
 earlier**. Times have the resolution of the 1.026-second samples.
 Training the units at different places also changes where they
 fight. The [whole game](classic_queue_high.csv) includes a loss
-of 1,250 wood in collection, 75 more food and 23 fewer destroyed
+of 1,140 wood in deliveries, 55 more food and 23 fewer destroyed
 buildings. These are results from one AI opponent on the High
 map. The human playtest has different orders and no queue probe.
 
@@ -102,7 +103,7 @@ Military exchange values enemy military losses less our military
 losses at listed cost. Net advantage compares income after
 worker, support and military losses between the two sides.
 
-| Map, seat, start | Land lost | Boats lost | Army lost | Buildings lost | Gathered | Military exchange | Net advantage |
+| Map, seat, start | Land lost | Boats lost | Army lost | Buildings lost | Gross credits | Military exchange | Net advantage |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | 431 p2 88:00 | −4 | −5 | −2 | +6 | −769 | +130 | −87 |
 | 478 p1 76:00 | +1 | 0 | +3 | −5 | +503 | −620 | −442 |
@@ -112,8 +113,9 @@ worker, support and military losses between the two sides.
 | All 14 | +19 | −2 | −31 | −20 | −2,749 | +1,980 | −874 |
 
 The updated seats ended with 15 more land workers and 37 fewer
-army units. Food fell by 1,037, wood by 706, gold by 847 and
-iron by 458. The later start on 478 accounted for 15 of the
+army units. [Worker deliveries](#refunds-and-worker-output) fell by
+2,660. This includes 1,037 less food, 663 less wood, 820 less gold
+and 470 less iron. The later start on 478 accounted for 15 of the
 19 additional worker losses. The difference on the High map
 accounted for the entire reduction in building losses.
 
@@ -143,11 +145,13 @@ manager finishes. This matters even with a single producer.
 | Boats lost | 31 | 30 |
 | Army lost / left | 900 / 357 | 886 / 367 |
 | Buildings lost | 224 | 249 |
-| Food collected | 213,009 | 213,871 |
-| All resources | 549,146 | 542,567 |
-| Enemy resources | 549,146 | 566,083 |
+| Gross credits | 549,146 | 542,567 |
+| Food delivered | 211,404 | 212,332 |
+| All deliveries | 542,381 | 535,428 |
+| Enemy deliveries | 542,381 | 558,845 |
 | Military exchange | 0 | +4,815 |
 | Net advantage | 0 | −27,076 |
+| Net advantage from deliveries | 0 | −26,977 |
 
 On **502 p2** the first different order was a Maceman purchased
 alongside a Samson at 56:05.796. The purchase at the other
@@ -156,9 +160,39 @@ The control won at 108:32.081. At the shared 108:30.029 sample
 the opposing player had one land worker and no army against
 170 land workers and 24 army units in the trial. Each still
 had seven boats. This one pair accounts for 23,965 of the net
-decline. On **503 p2** wood collection fell by 6,412. At 110
+decline. On **503 p2** wood deliveries fell by 6,533. At 110
 minutes there were 61 citizens on build or repair goals for a
 town with two unfinished buildings. The control had zero builders.
 
 [Recreate the probes and replays](CLASSIC_SUPPLY_TESTS.md#checking-producer-queues)
 or [run fresh games](CLASSIC_SUPPLY_TESTS.md#starting-the-queue-tests-from-prehistoric).
+
+## Refunds and worker output
+
+On 505 p2 both versions ordered a citizen at 79:57.521. The
+refreshed AI saw the pending order, canceled it to put research
+first, then reissued it. Both versions ended that update with
+ten food. The game reported 70 food income in the next sample
+for the refreshed AI and 20 for the original. **The difference
+was a 50-food refund.** The two logs have identical worker
+deposits and the same simulation checksums. The training
+receipts distinguish them.
+
+[The game counter](../crates/ee_sim/src/world/game_log.rs)
+records every positive addition to stock. A canceled order can
+increase `got` even when there is no extra output. The difference
+between total credits and deposits can include other sources.
+Keep the older `gathered` column to compare against earlier
+reports. Use [the delivery columns](CLASSIC_LOCAL_DUEL.md#measuring-resource-production)
+to measure actual production, with fishing and storage bonuses.
+Keep the army, worker and building counts alongside both balances.
+
+| Test | Change in total credits | Change in deposits | Other credits | Net advantage from deliveries |
+| --- | ---: | ---: | ---: | ---: |
+| High rematch, whole game | −1,570 | −1,440 | −130 | +796 |
+| Selected saves, including High | −2,749 | −2,660 | −89 | −870 |
+| Four Low pilot maps | −6,579 | −6,953 | +374 | −26,977 |
+
+Rows can overlap. The change in other credits only compares
+the tested seat. The last column adjusts both the tested seat
+and its opponent.
