@@ -102,7 +102,7 @@ pub(crate) fn native(
             0
         }
         EE_SCREENS_SEAX_MINIMAP_SET_MAP => {
-            crate::gamecpp::minimap::ee_gamecpp_minimap_set_map(map(), sim_world);
+            crate::gamecpp::minimap::ee_gamecpp_minimap_set_map(&owner?.minimap, map(), sim_world);
             0
         }
         EE_SCREENS_SEAX_MINIMAP_REDRAW_ALL => {
@@ -179,7 +179,7 @@ pub(crate) fn native(
             0
         }
         EE_SCREENS_SEAX_PAUSE_POST => {
-            crate::gamecpp::globals::graphics_post_pause();
+            crate::gamecpp::gfx_resume_pause(false);
             0
         }
         EE_SCREENS_SEAX_PLAYER => player_at(&sim_world.shared, i(0) as usize) as isize,
@@ -355,13 +355,13 @@ pub(crate) fn native(
             crate::gamecpp::map::prepare_save(owner?, sim_world);
             0
         }
-        DEFAULT_TERRAIN => crate::gamecpp::globals::get!(gDefaultTerrain) as isize,
+        DEFAULT_TERRAIN => crate::gamecpp::db_media::default_terrain() as isize,
         EE_SCREENS_SEAX_FOLLOW_529066 => {
-            crate::gamecpp::globals::set!(gB529066, false);
+            sim_world.shared.camera.set_scene_current(false);
             0
         }
         EE_SCREENS_SEAX_FOLLOW_529068 => {
-            crate::gamecpp::globals::set!(gB529068, false);
+            sim_world.shared.camera.set_lists_current(false);
             0
         }
         // `SetResourceAmount(0)` (it writes only a changed value: the same)
@@ -443,7 +443,8 @@ pub(crate) fn native(
             0
         }
         EE_SCREENS_SEAX_GRAPHICS_INITIALISE_SCENE => {
-            crate::gamecpp::render_object::initialise_scene(&owner?.camera);
+            let owner = owner?;
+            crate::gamecpp::render_object::initialise_scene(owner, &owner.camera);
             0
         }
         EE_SCREENS_SEAX_GRAPHICS_RESUME => {

@@ -98,8 +98,15 @@ pub(super) fn write_position(world: &mut crate::World, unit: u64, to: (i64, i64)
     Some(crate::units::rec::unit_in(world, unit)?.rts.mTile.is_some())
 }
 
-pub(super) fn begin_move(world: &mut crate::World, unit: u64, to: (i64, i64), update: bool) -> Option<MoveOrigin> {
-    let record = crate::units::rec::unit_in(world, unit);
+pub(super) fn begin_move(
+    world: &mut crate::World,
+    unit: impl Into<crate::units::rec::UnitRef>,
+    to: (i64, i64),
+    update: bool,
+) -> Option<MoveOrigin> {
+    let row = unit.into();
+    let unit = row.handle;
+    let record = row.get_in(world.units());
     let coords = record.map_or((0, 0), |u| (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY)));
     if coords == to {
         return None;

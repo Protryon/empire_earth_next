@@ -73,6 +73,10 @@ pub struct UiRegistration {
     target: RwLock<Weak<UiPosts>>,
     pending: Mutex<PendingChat>,
     group: RwLock<Weak<PanelReset>>,
+    /// TEST ONLY: the simulation driver answers the scenario dialogs, so none is shown.
+    pub dialogs_answered: AtomicBool,
+    /// The trigger tab is filling its controls from the open entry, not writing them back into it.
+    pub showing_trigger: AtomicBool,
 }
 
 /// The current main group owns this flag. An old simulation update can never

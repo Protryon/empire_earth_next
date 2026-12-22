@@ -28,9 +28,20 @@ pub struct EeScreensUiManagerFields {
     pub(crate) owner: &'static crate::sim_world::WorldCell,
     /// Session that owns this manager's editor flag and the HUD opened during construction.
     pub(crate) session: Arc<ee_sim::world::game_hooks::SharedWorld>,
+    /// Set from the end of construction to the start of teardown.
+    ready: AtomicBool,
 }
 
 impl EeScreensUiManagerFields {
+    /// The word legacy hosts name this manager by.
+    pub(crate) fn identity(&self) -> usize {
+        std::ptr::from_ref(self) as usize
+    }
+
+    pub(crate) fn set_ready(&self) {
+        self.ready.store(true, Ordering::Release);
+    }
+
     pub(crate) fn set_in_editor(&self, active: bool, sim_world: &mut ee_sim::World) {
         self.mInScenarioEditor.store(active, Ordering::Release);
         sim_world.editor.active = active;
@@ -183,17 +194,15 @@ pub(crate) struct UiRegistry<T = EeScreensUserInterfaceFields>(RwLock<Option<Arc
 pub(crate) static UI: UiRegistry = UiRegistry(RwLock::new(None));
 
 impl<T> UiRegistry<T> {
-    pub(crate) fn register(&self, rec: T) -> *mut T {
+    pub(crate) fn register(&self, rec: T) -> Arc<T> {
         let owner = Arc::new(rec);
-        let ptr = Arc::as_ptr(&owner).cast_mut();
-        let old = self.0.write().unwrap_or_else(|e| e.into_inner()).replace(owner);
+        let old = self.0.write().unwrap_or_else(|e| e.into_inner()).replace(owner.clone());
         drop(old);
-        ptr
+        owner
     }
 
-    pub(crate) fn forget(&self, rec: *mut T) {
-        let old =
-            self.0.write().unwrap_or_else(|e| e.into_inner()).take_if(|owner| std::ptr::eq(Arc::as_ptr(owner), rec));
+    pub(crate) fn forget(&self, rec: &T) {
+        let old = self.0.write().unwrap_or_else(|e| e.into_inner()).take_if(|owner| std::ptr::eq(owner.as_ref(), rec));
         drop(old);
     }
 
@@ -201,8 +210,13 @@ impl<T> UiRegistry<T> {
         self.0.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
-    pub(crate) fn matching(&self, rec: *const T) -> Option<Arc<T>> {
-        self.owner().filter(|owner| std::ptr::eq(Arc::as_ptr(owner), rec))
+    pub(crate) fn matching(&self, rec: &T) -> Option<Arc<T>> {
+        self.owner().filter(|owner| std::ptr::eq(owner.as_ref(), rec))
+    }
+
+    /// The owner a legacy host names by word.
+    fn named(&self, identity: usize) -> Option<Arc<T>> {
+        self.owner().filter(|owner| std::ptr::from_ref(owner.as_ref()) as usize == identity)
     }
 }
 
@@ -212,7 +226,18 @@ pub(crate) fn manager() -> Option<Arc<EeScreensUiManagerFields>> {
 }
 
 pub(crate) fn manager_for(identity: usize) -> Option<Arc<EeScreensUiManagerFields>> {
-    MANAGER.matching(core::ptr::with_exposed_provenance(identity))
+    MANAGER.named(identity)
+}
+
+/// The manager once its constructor has run, until its teardown starts.
+pub(crate) fn ready_manager() -> Option<Arc<EeScreensUiManagerFields>> {
+    manager().filter(|m| m.ready.load(Ordering::Acquire))
+}
+
+/// Take the ready manager for teardown. A second caller gets nothing.
+#[cfg(not(test))]
+pub(crate) fn retire_manager() -> Option<Arc<EeScreensUiManagerFields>> {
+    manager().filter(|m| m.ready.swap(false, Ordering::AcqRel))
 }
 
 /// The render loop holds the frame lock. Release the stack lock before calling
@@ -230,6 +255,10 @@ pub(crate) fn copy_forms(sim_world: &mut ee_sim::World) {
 /// Clone the owner under the registry lock. Never post or invoke callbacks under it.
 pub(crate) fn ui() -> Option<Arc<EeScreensUserInterfaceFields>> {
     UI.owner()
+}
+
+pub(crate) fn ui_for(identity: usize) -> Option<Arc<EeScreensUserInterfaceFields>> {
+    UI.named(identity)
 }
 
 /// Before game objects are initialized and after UI teardown there are
@@ -327,6 +356,7 @@ impl EeScreensUiManagerFields {
             mInScenarioEditor: Default::default(),
             owner,
             session,
+            ready: Default::default(),
         }
     }
 }
@@ -335,21 +365,19 @@ impl UiRegistry<EeScreensUiManagerFields> {
         &self,
         manager: EeScreensUiManagerFields,
         sim_world: &mut ee_sim::World,
-    ) -> *mut EeScreensUiManagerFields {
+    ) -> Arc<EeScreensUiManagerFields> {
         let owner = Arc::new(manager);
-        let ptr = Arc::as_ptr(&owner).cast_mut();
         sim_world.editor.active = false;
-        let old = self.0.write().unwrap_or_else(|e| e.into_inner()).replace(owner);
+        let old = self.0.write().unwrap_or_else(|e| e.into_inner()).replace(owner.clone());
         drop(old);
-        ptr
+        owner
     }
 
     fn detach_manager(&self, rec: &EeScreensUiManagerFields, sim_world: &mut ee_sim::World) {
-        let ptr = core::ptr::from_ref(rec).cast_mut();
-        if self.matching(ptr).is_some() {
+        if self.matching(rec).is_some() {
             sim_world.editor.active = false;
         }
-        self.forget(ptr);
+        self.forget(rec);
     }
 }
 
@@ -358,7 +386,7 @@ pub(super) fn new_manager(
     owner: &'static crate::sim_world::WorldCell,
     session: Arc<ee_sim::world::game_hooks::SharedWorld>,
     sim_world: &mut ee_sim::World,
-) -> *mut EeScreensUiManagerFields {
+) -> Arc<EeScreensUiManagerFields> {
     MANAGER.install_manager(EeScreensUiManagerFields::new(owner, session), sim_world)
 }
 
@@ -473,14 +501,14 @@ mod tests {
         let session = Arc::new(ee_sim::world::game_hooks::SharedWorld::default());
         let installed =
             registry.register(construct(crate::sim_world::cell(), None, 42, Default::default(), session.clone()));
-        let running = registry.matching(installed).unwrap();
+        let running = registry.matching(&installed).unwrap();
         let replacement =
             registry.register(construct(crate::sim_world::cell(), None, 43, Default::default(), Default::default()));
-        let next = registry.matching(replacement).unwrap();
-        assert!(registry.matching(installed).is_none());
+        let next = registry.matching(&replacement).unwrap();
+        assert!(registry.matching(&installed).is_none());
         assert!(Arc::ptr_eq(&session.ghost_units, &running.session.ghost_units));
         assert!(!Arc::ptr_eq(&session.ghost_units, &next.session.ghost_units));
-        registry.forget(replacement);
+        registry.forget(&replacement);
     }
 
     #[test]
@@ -493,13 +521,14 @@ mod tests {
         let snapshot = ui.generators.clone();
         let old = std::sync::Arc::downgrade(&ui);
         drop(ui);
-        registry.forget(installed);
+        registry.forget(&installed);
+        drop(installed);
         let replacement =
             registry.register(construct(crate::sim_world::cell(), None, 43, Default::default(), Default::default()));
         assert!(old.upgrade().is_none());
         assert_eq!(registry.owner().unwrap().generators.count(), 0);
         assert_eq!(snapshot.script_at(0).unwrap().name, b"Continental\0");
-        registry.forget(replacement);
+        registry.forget(&replacement);
     }
 
     #[test]
@@ -507,16 +536,15 @@ mod tests {
         let registry = UiRegistry(RwLock::new(None));
         let mut first = construct(crate::sim_world::cell(), None, 42, Default::default(), Default::default());
         first.mMessageQueueDone = Some(Box::new(Event::new(true)));
-        let identity = registry.register(first);
-        let sender = registry.matching(identity).unwrap();
+        let sender = registry.register(first);
         let weak = Arc::downgrade(&sender);
-        registry.forget(identity);
+        registry.forget(&sender);
         assert!(registry.owner().is_none());
         let next =
             registry.register(construct(crate::sim_world::cell(), None, 43, Default::default(), Default::default()));
-        registry.forget(identity);
-        assert!(registry.matching(identity).is_none());
-        assert_eq!(registry.matching(next).unwrap().seed(), 43);
+        registry.forget(&sender);
+        assert!(registry.matching(&sender).is_none());
+        assert_eq!(registry.matching(&next).unwrap().seed(), 43);
         std::thread::spawn(move || {
             let event = sender.mMessageQueueDone.as_ref().unwrap();
             event.set();
@@ -525,7 +553,7 @@ mod tests {
         .join()
         .unwrap();
         assert!(weak.upgrade().is_none());
-        registry.forget(next);
+        registry.forget(&next);
     }
 
     #[test]
@@ -543,8 +571,7 @@ mod tests {
         let registry = UiRegistry(RwLock::new(None));
         let world = &mut ee_sim::World::new();
         let new = || EeScreensUiManagerFields::new(crate::sim_world::cell(), Default::default());
-        let first = registry.install_manager(EeScreensUiManagerFields { mU138: 7, ..new() }, world);
-        let m = registry.matching(first).unwrap();
+        let m = registry.install_manager(EeScreensUiManagerFields { mU138: 7, ..new() }, world);
         assert!(std::ptr::eq(m.owner, crate::sim_world::cell()));
         m.set_in_editor(true, world);
         m.set_editor_form(FormKey::from_word(0x30));
@@ -556,14 +583,15 @@ mod tests {
         assert!(m.editor_form().is_none());
         m.set_in_editor(true, world);
         assert!(world.editor.active);
-        let next = registry.install_manager(new(), world);
+        let replacement = registry.install_manager(new(), world);
         assert!(!world.editor.active);
-        let replacement = registry.matching(next).unwrap();
         replacement.set_in_editor(true, world);
         registry.detach_manager(&m, world);
         assert!(world.editor.active);
-        assert!(registry.matching(first).is_none());
-        assert!(registry.matching(next).is_some());
+        assert!(registry.matching(&m).is_none());
+        assert!(registry.matching(&replacement).is_some());
+        assert!(registry.named(m.identity()).is_none());
+        assert!(registry.named(replacement.identity()).is_some());
         assert_eq!(m.mU138, 7);
     }
 

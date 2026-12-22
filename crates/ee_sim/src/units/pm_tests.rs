@@ -486,7 +486,7 @@ fn key_tile(k: u64) -> (i32, i32) {
 }
 
 #[test]
-fn the_kinds_are_the_singletons_order() {
+fn the_kinds_are_the_models_order() {
     assert_eq!(Kind::from_index(0), Some(Kind::Land));
     assert_eq!(Kind::from_index(3), Some(Kind::Hovercraft));
     assert_eq!(Kind::from_index(9), Some(Kind::SeaAnimal));
@@ -494,16 +494,13 @@ fn the_kinds_are_the_singletons_order() {
     assert_eq!(Kind::from_index(12), None);
     assert_eq!(Kind::from_index(-1), None);
     for index in 0..12 {
-        let address = ee_units_pm_model(index) as usize;
         assert_eq!(Kind::from_index(index).map(|k| k as i32), Some(index));
-        assert_eq!(model_kind_of_raw(address), Some(index));
-        assert_eq!(model_kind_of_raw(address + 1), None);
     }
     assert!(Kind::SeaAnimal.is_submerged() && Kind::SubmergedNaval.is_submerged() && !Kind::Naval.is_submerged());
 }
 
 #[test]
-fn live_motion_reads_the_owner_and_records_unmirrored_members() {
+fn live_motion_reads_the_owner() {
     use crate::units::step::UnitStep;
     let mut world = crate::World::new();
     let mut unit = Box::new(crate::world::Unit::new(true));
@@ -522,7 +519,6 @@ fn live_motion_reads_the_owner_and_records_unmirrored_members() {
     let roll = UnitStep::new(&mut world, handle, false).level_roll(0.25, tick.tick_seconds);
     assert_eq!(roll, crate::units::motion::roll_decay(0.25, tick.tick_seconds));
     assert_eq!(world.units().get(id).unwrap().complex.mRoll, roll);
-    assert_eq!(world.shared.recording.unit_notes().reads.unrecorded, 2);
     let seed = world.shared.random.seed();
     let (input, _) = UnitStep::new(&mut world, handle, false).push_motion(PushLimit::Maximum, &tick);
     assert_eq!(input.max_velocity, 0.);
@@ -1354,10 +1350,9 @@ fn collision_rest_threshold_is_strict_for_mobile_units() {
 
 #[test]
 fn step_snapshot_uses_the_selected_model_and_the_live_units_action() {
-    use crate::world::unit_class_fields::PhysicsModelHandle;
     let mut world = crate::World::new();
     let mut class = crate::world::UnitClass::new();
-    class.links.mPhysicsModel = PhysicsModelHandle::from_raw(ee_units_pm_model(Kind::Naval as i32) as usize);
+    class.links.mPhysicsModel = Some(Kind::Naval);
     let selected = world.unit_classes_mut().insert(crate::ids::ClassId::new(5), class);
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.complex.mCurrentPhysicsAction = 3;
@@ -1758,7 +1753,9 @@ fn ships_resume_after_a_blocker_with_the_current_motion_and_queued_outputs() {
     let Continue(edit) = pair.prepare(ContactStage::Yield(next), |_| panic!("retried contact")) else {
         panic!("missing yield")
     };
-    assert!(matches!(pair.apply(&mut world, edit), ContactResult::Done(true)));
+    let units = [u, o].map(|unit| crate::units::rec::UnitRef { id: world.units().id_of_handle(unit), handle: unit });
+    let mut contact = ContactUnits { world: &mut world, pair: units };
+    assert!(matches!(pair.apply(&mut contact, edit), ContactResult::Done(true)));
     let cx = &world.units().get(key).unwrap().complex;
     assert_eq!((cx.mPushVelocityX, cx.mPushVelocityY, cx.mPushImmuneUntil), (TURN_EPSILON, TURN_EPSILON, 5040));
     assert!(world.has_outputs());

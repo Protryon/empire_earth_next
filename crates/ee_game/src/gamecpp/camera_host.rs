@@ -144,9 +144,9 @@ pub(crate) fn update(
         });
         targets.set_projection(vp, super::orthographic());
         host.apply(|f, h| camera::set_clipping_distances(f, h));
-        super::globals::set!(gB529066, false);
+        targets.set_scene_current(false);
         targets.set_following(false);
-        super::globals::set!(gB529068, false);
+        targets.set_lists_current(false);
     }
     capture(session, &host, targets, 1, elapsed);
 }

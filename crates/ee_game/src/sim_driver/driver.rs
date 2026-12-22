@@ -1238,7 +1238,7 @@ impl Driver {
                 sim_world,
             )
         });
-        session_cell.command(|sim_world| self.game.set_switches(&self.switches(), sim_world));
+        self.game.set_switches(session_cell, &self.switches());
         if after_game {
             // (the first game's wall time and phases count from the process's start)
             let mut t = lock(&self.times);
@@ -1650,10 +1650,10 @@ impl Driver {
         }
     }
 
-    pub fn start_process(&self, sim_world: &mut ee_sim::World) {
+    pub fn start_process(&self, owner: &crate::sim_world::WorldCell) {
         let o = self.opt().clone();
         let games = self.process.games.as_str();
-        self.game.set_switches(&self.switches(), sim_world);
+        self.game.set_switches(owner, &self.switches());
         ee_base::plat_core::sim::set_driver_paths(&self.process.data, &self.process.config);
         if !self.process.tick_dumps.is_empty() || self.assert_finite() {
             self.game.tick_hook();

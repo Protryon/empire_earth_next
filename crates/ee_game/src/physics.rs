@@ -354,7 +354,7 @@ impl<'t> PhysicsFrame<'t> {
 
 /// The client's `mHasLeftGame` (gCommunications an `EEClient`).
 fn client_has_left() -> bool {
-    gc::session_objs::with_client_tail(gc::globals::get!(gCommunications) as usize, |t| t.mHasLeftGame)
+    gc::session_objs::with_current_client(|t| t.mHasLeftGame)
 }
 
 /// The host's auto-save request to every client and itself (`SendToAllAndWait(new EEMRecord(kMessageLoadOrSaveGame,
@@ -641,7 +641,7 @@ fn present_outcome(frame: PhysicsFrame<'_>, mut check: VictoryCheck, sim_world: 
                 frame.owner.announce_result(won, name);
             }
             VictoryEvent::BeginEnd => {
-                gc::globals::set!(gB529065, true);
+                sim_world.shared.camera.set_counts_own_frames(true);
             }
             VictoryEvent::LocalResult => show_local_result(frame, sim_world),
             VictoryEvent::PauseServer => {
@@ -973,7 +973,8 @@ impl Physics {
             WorkerMessage::Dialog(key) => p.owner.command(|sim_world| {
                 WorldScope::outputs(sim_world).apply(|scope| {
                     if let Some(view) = scope.view().filter(|view| {
-                        view.fields().get().mScenarioManager != 0 && !gc::globals::get!(gScenarioSimDialogs)
+                        view.fields().get().mScenarioManager != 0
+                            && !p.owner.ui.dialogs_answered.load(std::sync::atomic::Ordering::Acquire)
                     }) {
                         let owner = p.owner;
                         if let Some(id) = owner.dialog_for(key) {

@@ -46,7 +46,8 @@ pub fn reverse_lookup(address: u32) -> Option<Vec<u8>> {
 
 #[cfg(unix)]
 fn name_of_ipv4(address: u32, host: &mut [u8]) -> bool {
-    // SAFETY: `libc::sockaddr_in` is a plain C struct; `getnameinfo` writes at most `host.len()` bytes.
+    // SAFETY: `sockaddr_in` is plain data (zero is valid) and lives through the call with its own size;
+    // `getnameinfo` writes at most `host.len()` bytes; no service is asked for (null, 0)
     unsafe {
         let mut native: libc::sockaddr_in = std::mem::zeroed();
         #[cfg(target_vendor = "apple")]
@@ -78,7 +79,8 @@ fn name_of_ipv4(address: u32, host: &mut [u8]) -> bool {
         sin_zero: [0; 8],
     };
     let at: *const SOCKADDR_IN = &native;
-    // SAFETY: valid `SOCKADDR_IN` and `host` buffer of their respective lengths; no service requested.
+    // SAFETY: the address lives through the call with its own size; `getnameinfo` writes at most `host.len()` bytes;
+    // no service is asked for (null, 0). Without Winsock started it only fails
     unsafe {
         getnameinfo(
             at.cast(),

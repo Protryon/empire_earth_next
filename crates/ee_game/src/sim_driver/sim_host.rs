@@ -309,12 +309,12 @@ pub(crate) fn configure_defeat_guard(
 /// by another process (another sim, a connection's ephemeral port) before the random-map screen's local server bound
 /// it; that server then was not published and its first input crashed (NERecordPlayback::Process on its NULL
 /// recorder).
-pub fn set_switches(s: &EeSimDriverSwitches, sim_world: &mut ee_sim::World) {
+pub fn set_switches(owner: &crate::sim_world::WorldCell, s: &EeSimDriverSwitches) {
     use ee_base::plat_core::sim as plat;
     plat::SIM_MODE.set(1);
     plat::SIM_SEED_SET.set(s.seed_set); // a loaded game: the file's seed, as the game loads it
     plat::SIM_SEED.set(s.seed);
-    h(O::SetScenarioDialogs, 0, &[s.scenario_dialogs as i64], sim_world);
+    owner.ui.dialogs_answered.store(s.scenario_dialogs, std::sync::atomic::Ordering::Release);
     // kPlatSimAnyPort (-1): every port the protocol binds 0
     plat::SIM_PORT_OFFSET.set(if s.port_offset >= 0 { s.port_offset } else { -1 });
 }
@@ -422,7 +422,7 @@ pub fn volcano_boulders(sim_world: &mut ee_sim::World) -> Vec<u32> {
 
 /// A rules override (EE-SIM --set; was EERulesAddOverride): Ok, else the problem.
 pub fn rules_add(text: &str) -> Result<(), String> {
-    ee_data::rules::add_override(text.as_bytes()).map_err(|e| String::from_utf8_lossy(&e).into_owned())
+    ee_data::rules::add_override(text.as_bytes()).map_err(|e| e.to_string())
 }
 
 /// The overrides that changed nothing, each with the reason (was EERulesOverrideProblems).
@@ -888,7 +888,7 @@ pub(super) fn capture_minute(
 /// One automatic dismissal per communications tick, using the same ordered
 /// acceptance as the HUD without needing a UI queue or timer.
 pub(super) fn close_scenario_dialog(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-    if !gc::globals::get!(gScenarioSimDialogs) {
+    if !owner.ui.dialogs_answered.load(std::sync::atomic::Ordering::Acquire) {
         return;
     }
     crate::sim_world::WorldScope::outputs(sim_world).apply(|scope| {

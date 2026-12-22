@@ -11,6 +11,7 @@ use std::mem::{offset_of, size_of};
 use ee_base::ustring::UString;
 
 use crate::ids::ClassId;
+use crate::world::addr_map::AddrMap;
 use crate::world::heads::UnitClassHead;
 use crate::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassLinks};
 
@@ -196,7 +197,7 @@ pub struct UnitClassTable {
     pub(crate) unit_sets: crate::app::unit_sets::UnitSetTable,
     slots: Vec<Option<Box<UnitClass>>>,
     /// O(1) reverse map from stable `Box<UnitClass>` handle (`u64`) to its registered [`ClassId`].
-    handle_to_id: std::collections::HashMap<u64, ClassId>,
+    handle_to_id: AddrMap<ClassId>,
     /// Newly allocated classes awaiting `register` during `CreateUnitClasses` (boxed for address stability).
     #[allow(clippy::vec_box)]
     pending: Vec<Box<UnitClass>>,
@@ -255,7 +256,7 @@ impl UnitClassTable {
         }
         if handle == 0 {
             if let Some(old) = self.slots[idx].take() {
-                self.handle_to_id.remove(&old.as_handle());
+                self.handle_to_id.remove(old.as_handle());
             }
             return;
         }
@@ -264,7 +265,7 @@ impl UnitClassTable {
             cls.id = id;
             let addr = cls.as_handle() as usize;
             if let Some(old) = self.slots[idx].replace(cls) {
-                self.handle_to_id.remove(&old.as_handle());
+                self.handle_to_id.remove(old.as_handle());
             }
             self.handle_to_id.insert(addr as u64, id);
         }
@@ -279,7 +280,7 @@ impl UnitClassTable {
         cls.id = id;
         let handle = cls.as_handle();
         if let Some(old) = self.slots[idx].replace(cls) {
-            self.handle_to_id.remove(&old.as_handle());
+            self.handle_to_id.remove(old.as_handle());
         }
         self.handle_to_id.insert(handle, id);
         handle
@@ -344,7 +345,7 @@ impl UnitClassTable {
         if handle == 0 {
             return None;
         }
-        self.handle_to_id.get(&handle).copied()
+        self.handle_to_id.get(handle).copied()
     }
 
     /// Iterates over every occupied `(ClassId, &UnitClass)` slot in index order.

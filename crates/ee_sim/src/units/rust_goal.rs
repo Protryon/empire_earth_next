@@ -13,7 +13,7 @@ use crate::units::{
 use crate::units::build::{BuildHost, WorkSite, GOAL_BUILD_REPAIR};
 use crate::units::calamity::{CalamityHost, CastClass};
 use crate::units::explore::ExploreHost;
-use crate::units::gather::{GatherHost, GOAL_GATHER};
+use crate::units::gather::{GatherHost, GatherUnit, GOAL_GATHER};
 use crate::units::load::{LoadClass, LoadHost, LoadUnit, GOAL_LOAD_GARRISON, GOAL_LOAD_TRANSPORT};
 use crate::units::location::GOAL_LOCATION;
 use crate::units::patrol::PatrolHost;
@@ -2167,6 +2167,12 @@ impl goal_obj::GoalMutation for GatherPath {
 }
 
 impl GatherHost for OpHost<'_> {
+    fn gather_unit(&mut self, unit: u64, sim_world: &crate::World) -> GatherUnit {
+        if unit == 0 {
+            return GatherUnit::default();
+        }
+        read_unit_for(self.owner, unit, GatherUnit::read, sim_world)
+    }
     fn farm_tile(&mut self, farm: u64, near: u64, sim_world: &crate::World) -> (i32, i32) {
         // the farm's footprint (noted) sorted the MSVC way by EETileDistanceLess(near's tile): the nearest first
         let (mut tiles, (cx, cy)) = read_unit_for(
@@ -3295,6 +3301,26 @@ mod work_site_tests {
         let view = crate::world::UnitView::from_world_handle(&world, handle).unwrap();
         assert!(build_unit_in(&world, &view, false).human);
         assert!(!build_unit_in(&world, &view, true).human);
+    }
+
+    #[test]
+    fn the_gather_read_agrees_with_the_full_one() {
+        let mut world = crate::World::new();
+        let id = crate::ids::ClassId::new(4);
+        let mut class = crate::world::UnitClass::new();
+        class.fields.mUnitType = 77;
+        world.unit_classes_mut().insert(id, class);
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        (unit.rts.mIsValid, unit.rts.mTileX, unit.rts.mTileY) = (true, 5, 9);
+        (unit.unit.mHitPoints, unit.unit.mResourceType, unit.unit.mResourceAmount) = (31, 2, 14);
+        unit.unit.mUnitClass = Some(id);
+        unit.complex.mIsDisabled = true;
+        let (_, handle) = world.units_mut().insert(unit, true);
+        let view = crate::world::UnitView::from_world_handle(&world, handle).unwrap();
+        let read = GatherUnit::read(&world, &view);
+        assert_eq!(read, build_unit_in(&world, &view, false).into());
+        assert_eq!((read.unit_type, read.resource_amount, read.disabled), (77, 14, true));
     }
 }
 

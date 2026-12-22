@@ -281,8 +281,8 @@ pub(super) fn run(
         Op::LobbyPost => super::lobby::post(command, i[0] as u64),
         Op::LobbySnapshot => super::lobby::snapshot(sink),
         // ---- the fine operations whose C++ was a forwarder to Rust or a read of a Rust record (was the C++ host's)
-        Op::FxMousePresent => i64::from(!gc::globals::get!(gMouse).is_null()),
-        Op::FxCommsPresent => i64::from(!gc::globals::get!(gCommunications).is_null()),
+        Op::FxMousePresent => i64::from(crate::rts::mouse::present()),
+        Op::FxCommsPresent => i64::from(gc::net::present()),
         Op::FxUnitPatrolGroup => {
             crate::gamecpp::records::with_unit(c.h as usize, |rec| rec.complex.mPatrolGroup, sim_world)
                 .map_or(0, ee_sim::ids::PatrolGroupId::to_raw) as i64

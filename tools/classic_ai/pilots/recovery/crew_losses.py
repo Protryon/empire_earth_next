@@ -86,7 +86,7 @@ def measure(folder, seat, end):
     return result | count_jobs(jobs.get("casualties", ()))
 
 
-def rows(runs, trial):
+def rows(runs, trial, reader=measure):
     results = {}
     for label, path in runs:
         folder = Path(path)
@@ -103,7 +103,7 @@ def rows(runs, trial):
             seed = int(base["seed"])
             start, end = int(config["checkpoint"]["at_ms"]), int(base["last_sample_ms"])
             key = seed, seat, start, end, "control"
-            score = measure(territory_rows.control_folder(config), seat, end)
+            score = reader(territory_rows.control_folder(config), seat, end)
             if results.setdefault(key, score) != score:
                 raise ValueError(f"inconsistent controls for {key}")
         else:
@@ -112,7 +112,7 @@ def rows(runs, trial):
         key = seed, seat, start, end, label
         if key in results:
             raise ValueError(f"duplicate game {key}")
-        results[key] = measure(folder, seat, end)
+        results[key] = reader(folder, seat, end)
     for (seed, seat, start, end, policy), score in results.items():
         yield dict(seed=seed, seat=seat, policy=policy, from_ms=start, through_ms=end, **score)
 

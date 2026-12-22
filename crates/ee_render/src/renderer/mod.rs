@@ -192,6 +192,9 @@ impl Renderer {
     /// models, the animated textures, the 3D scene's draw state and the model store, borrowed together.
     #[cfg_attr(test, allow(dead_code))] // the tests have their own tables (raster_direct::TestTables)
     pub(crate) fn raster_tables(&mut self) -> crate::gfx::raster_direct::RasterTables<'_> {
+        for model in self.media.built_counts.apply(&mut self.built) {
+            self.model_store.remove(model);
+        }
         crate::gfx::raster_direct::RasterTables {
             built: &mut self.built,
             animated: self.media.textures.animated(),

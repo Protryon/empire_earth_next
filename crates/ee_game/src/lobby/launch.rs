@@ -259,7 +259,6 @@ pub(crate) fn finish_join_loading() {
 pub(crate) mod session {
     use super::{join_load, JoinLoad, Options, Plan, Player};
     use crate::gamecpp::global_objects as gobj;
-    use crate::gamecpp::globals::have;
     use crate::gamecpp::records::{edit_options_player, lobby_options_ptr, options_player};
     use crate::ui_host::game_cpp::{Cpp, Ffi};
     use ee_net::net::ffi_server::{EeNetSvGet, EeNetSvSet};
@@ -281,7 +280,7 @@ pub(crate) mod session {
 
     /// Any network object deleted (a new one is made for the session).
     fn delete_communications() {
-        if have!(gCommunications) {
+        if crate::gamecpp::net::present() {
             Ffi.delete_communications();
             // a cancelled connection cannot start loading on a later launch
             *join_load() = JoinLoad::Idle;

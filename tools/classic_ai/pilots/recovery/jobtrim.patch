@@ -1,0 +1,76 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -195,23 +195,27 @@
+
+ -- IsInProduction: a producer researches or has queued the class (the item being made, `producing`, and the queue
+ -- behind it, `queued`)
+-function M.in_production(view, class)
++local function production(view, class, all)
+     local t = M.class_tech(view, class)
+-    if t == nil then
+-        return false
+-    end
++    if not t then return 0 end
++    local count = 0
+     for _, u in ipairs(M.producers(view, class, true)) do
+         if u.producing == t.id then
+-            return true
+-        end
+-        -- (IsResearchQueued: the queue behind the item being made counts too; the record's `queued`)
++            if not all then return 1 end
++            count = count + 1
++        end
+         for _, q in ipairs(u.queued or {}) do
+             if q == t.id then
+-                return true
+-            end
+-        end
+-    end
+-    return false
++                if not all then return 1 end
++                count = count + 1
++            end
++        end
++    end
++    return count
++end
++
++function M.in_production(view, class)
++    return production(view, class, false) > 0
+ end
+
+ -- HasUnfinished: a building of the class not yet finished
+@@ -431,10 +435,15 @@
+     end)
+ end
+
++local function hire_for_jobs(memory)
++    local t = memory.t
++    return t.personality.demand_split and not t.deathmatch and not t.island and not t.planets
++end
++
+ function M.wanted_citizens_now(view, memory)
+     local cap = view.population_cap
+     local wanted = cap * T.b(memory, "citizen_percentage_k") // 1000
+-    if memory.t.personality.demand_split and not memory.t.deathmatch and not memory.t.island and not memory.t.planets then
++    if hire_for_jobs(memory) then
+         local jobs = R.land_jobs(view, memory)
+         return math.min(wanted, jobs + 12 + view.boats)
+     end
+@@ -622,6 +631,16 @@
+     local um = M.state(memory)
+     local inprod = in_production_count()
+     local room = view.population_cap - inprod - view.population
++    -- A ten-citizen request may outlive the jobs that prompted it.
++    -- Remove only unpaid requests. Paid training always finishes.
++    local pending = um.waiting[C.citizen] or 0
++    if pending > 0 and hire_for_jobs(memory) then
++        local seats = M.wanted_citizens(view, memory) - M.workers(view, memory) - production(view, C.citizen, true)
++        if pending > seats then
++            local cut = M.cancel_request(memory, C.citizen, pending - math.max(0, seats))
++            print(string.format("classic_lua labor.trim pending=%d cut=%d", pending, cut))
++        end
++    end
+     local requested = M.is_requested(memory, C.citizen) or M.is_requested(memory, C.female_citizen)
+     local queued = M.in_production(view, C.citizen) or M.in_production(view, C.female_citizen)
+     if room > 0 and um.enabled and not requested and not queued then

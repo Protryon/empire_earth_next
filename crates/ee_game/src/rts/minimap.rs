@@ -33,9 +33,19 @@ pub struct Published {
     revision: std::sync::atomic::AtomicU64,
     /// The World may hold changes: a hint for the thread's idle loop, which has no World to ask.
     pending: AtomicBool,
+    /// Screen to map, as the interface last laid the minimap out. A click queued before the map was replaced or
+    /// removed still uses it, so it belongs to no snapshot.
+    pixel_to_map: Mutex<Option<GeTransformation>>,
 }
 
 impl Published {
+    pub(crate) fn set_pixel_to_map(&self, inverse: GeTransformation) {
+        *self.pixel_to_map.lock().unwrap() = Some(inverse);
+    }
+    /// The identity until the interface lays a minimap out.
+    pub(crate) fn pixel_to_map(&self) -> GeTransformation {
+        self.pixel_to_map.lock().unwrap().unwrap_or(GeTransformation::IDENTITY)
+    }
     pub fn latest(&self) -> Option<Arc<Snapshot>> {
         self.latest.lock().unwrap().clone()
     }

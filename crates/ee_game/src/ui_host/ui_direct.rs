@@ -8,7 +8,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::gamecpp::globals::sound_manager;
+use ee_audio::sound::managerobj::current as sound_manager;
 
 use crate::hud::main_form::*;
 use crate::ui_runtime::ui_objects;

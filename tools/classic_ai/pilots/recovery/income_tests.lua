@@ -6,7 +6,7 @@ package.loaded["classic_lua.tune"] = T
 local R = dofile(root .. "resource.lua")
 package.loaded["classic_lua.resource"] = R
 local policy = assert(arg[1]):match("([^/]+)/?$")
-assert(policy == "syncpay" or policy == "standrate" or policy == "firstdate")
+assert(policy == "syncpay" or policy == "standrate" or policy == "firstdate" or policy == "grossrate")
 local U = dofile(arg[1] .. "/classic_lua/units.lua")
 local C = T.C
 local view, memory, um, gold, iron, costs, trained, share, wait, workers
@@ -69,10 +69,16 @@ assert(#trained == 0)
 minute(2)
 assert(#trained == 1 and trained[1] == "spear" and um.waiting.spear == 3)
 assert(not U.can_afford(view, memory, costs.spear, 1, "spear"))
--- A raid just made iron the bottleneck. Switch without waiting a
--- minute. With a fixed deadline gold also has no room to spare.
+-- Iron has just fallen behind. A forecast based on gross deliveries
+-- ignores the expense until new income changes the limiting resource.
 view.stock.iron = 520
 step(121000)
+if policy == "grossrate" then
+    assert(#trained == 1 and um.limit_resource == "gold")
+    view.income_total.gold = view.income_total.gold + 300
+    view.stock.gold = view.stock.gold + 300
+    step(122000)
+end
 assert(um.limit_resource == "iron" and um.waiting.spear == 3)
 if policy == "firstdate" then
     assert(#trained == 1 and um.pay_by == 420000)
@@ -80,6 +86,21 @@ if policy == "firstdate" then
     step(122000)
 end
 assert(#trained == 2 and trained[2] == "bow")
+
+-- An expense must not reopen the window after all three prices
+-- would have been covered by gross income.
+if policy == "grossrate" then
+    view.income_total.food = view.income_total.food + 140
+    view.income_total.iron = view.income_total.iron + 100
+    request(C.citizen)
+    step(123000)
+    assert(#trained == 2)
+    view.epoch = 3
+    um.req[4] = um.req[3]
+    um.req[3] = {}
+    step(124000)
+    assert(um.savings.epoch == 3 and trained[3] == C.citizen)
+end
 
 -- A large enough standing army only limits the military option.
 setup()

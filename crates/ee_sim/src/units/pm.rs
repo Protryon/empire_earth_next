@@ -1,7 +1,7 @@
 //! The physics models whole in Rust (the physics models' lane, round 1; were `EEPhysicsModel` 0x5543b7..0x556df8 and
 //! the twelve `EEPM*` subclasses, Physics Thread/EEPM*.cpp 0x556df8..0x56066d).
 //!
-//! The models are stateless singletons (`gPhysicsModels[12]`, one per kind; `EEUnitClass::mPhysicsModel` points at
+//! The models are stateless (the original's `gPhysicsModels[12]`, one per kind; `EEUnitClass::mPhysicsModel` names
 //! one): every value they read or write is the unit's. So the move is the classes' virtual dispatch and their bodies:
 //! `Step` (by the unit's physics action, then `AfterStep`), every `Step0`..`Step5`, `Move`, `Collide`, `Push`,
 //! `PushMoving`, `ClipStep`, the bobs, the turns, the speed and pitch modes and the displayed pitch and roll, each
@@ -45,6 +45,7 @@ use std::ops::ControlFlow::{Break, Continue};
 
 pub(crate) use crate::units::physics::MotionMode;
 use crate::units::physics::{self, EeUnitsPitchIn, EeUnitsSpeedIn, EeUnitsTurnIn};
+use crate::units::rec::UnitRef;
 use crate::units::unit_fields::EeUnitsComplexUnitFields;
 
 /// A physics model's kind (its `gPhysicsModels[]` index).
@@ -561,9 +562,13 @@ impl PushInputs {
         !gate || peer.view().is_some_and(|view| view.command_type() == GATE_OPEN_COMMAND)
     }
 
-    pub(super) fn read(mover: super::unit_queries::Target<'_>, other: u64, source: PushSource) -> Option<Self> {
+    pub(super) fn read(
+        mover: super::unit_queries::Target<'_>,
+        other: impl Into<UnitRef>,
+        source: PushSource,
+    ) -> Option<Self> {
         let world = mover.world;
-        let peer = super::unit_queries::UnitQueries { unit: other, class: 0 }.resolve(world);
+        let peer = super::unit_queries::UnitQueries { unit: other.into(), class: 0 }.resolve(world);
         if source == PushSource::Contact && !Self::contact_allowed(&mover, &peer) {
             return None;
         }
@@ -662,10 +667,9 @@ pub struct StepInputs {
 impl StepInputs {
     /// Class dispatch can specify an override. Resolve that exact class in the
     /// same world as the unit and leave the unit's own class untouched.
-    pub(super) fn for_class(world: &crate::World, class: u64, unit: u64) -> Option<(Kind, Self)> {
-        let model = world.unit_classes().by_handle(class)?.links.mPhysicsModel.raw();
-        let kind = Kind::from_index(model_kind_of_raw(model)?)?;
-        let input = crate::units::rec::unit_in(world, unit).map(Self::from_unit).unwrap_or_default();
+    pub(super) fn for_class(world: &crate::World, class: u64, unit: impl Into<UnitRef>) -> Option<(Kind, Self)> {
+        let kind = world.unit_classes().by_handle(class)?.links.mPhysicsModel?;
+        let input = unit.into().get_in(world.units()).map(Self::from_unit).unwrap_or_default();
         Some((kind, input))
     }
 
@@ -1834,16 +1838,11 @@ impl crate::units::step::UnitStep<'_> {
             input.push_x = u.complex.mPushVelocityX;
             input.push_y = u.complex.mPushVelocityY;
         }
-        let result = self.world.with_unit_store_ctx(|s, d| {
-            crate::units::motion::step_push(s, &mut d.unit_notes().reads, self.id, self.handle, &input)
-        });
-        (input, result)
+        (input, input.motion())
     }
 
     pub(super) fn level_roll(&mut self, before: f32, elapsed: f32) -> f32 {
-        let roll = self.world.with_unit_store_ctx(|s, d| {
-            crate::units::motion::step_roll(s, &mut d.unit_notes().reads, self.id, self.handle, before, elapsed)
-        });
+        let roll = crate::units::motion::roll_decay(before, elapsed);
         if let Some(u) = self.key.and_then(|k| self.world.units_mut().get_mut(k)) {
             u.complex.mRoll = roll;
             return roll;
@@ -1852,7 +1851,7 @@ impl crate::units::step::UnitStep<'_> {
     }
 }
 
-/// `EEPMPush`: the collision push's arithmetic (motion.rs over the store) with its USST note.
+/// `EEPMPush`: the collision push's arithmetic (motion.rs) with its USST note.
 fn push_step(
     c: &mut Ctx,
     u: EeUnitsPmUnit,
@@ -1979,7 +1978,7 @@ impl super::step::UnitStep<'_> {
         let point = match push.kind {
             PushKind::Base { on_ground, .. } => self
                 .finish_push(shuffled, push.elapsed, on_ground)
-                .filter(|_| !super::pm_host::is_swimming_in(self.world, self.handle)),
+                .filter(|_| !super::pm_host::is_swimming_in(self.world, self.unit())),
             PushKind::Submerged => {
                 self.key.and_then(|id| self.world.units().get(id)).map(|row| position(&row.physical_model.location))
             }
@@ -2105,9 +2104,8 @@ pub(super) fn collision_outcome(
 
 impl super::step::UnitStep<'_> {
     pub(super) fn after_motion(&mut self, roll_elapsed: Option<f32>) -> AfterMotion {
-        let Some((unit, class)) = super::rec::unit_and_class_in(self.world, self.handle) else {
-            return AfterMotion::Done;
-        };
+        let Some(unit) = self.key.and_then(|id| self.world.units().get(id)) else { return AfterMotion::Done };
+        let class = unit.unit.mUnitClass.and_then(|id| self.world.class(id));
         let cx = &unit.complex;
         let before = cx.mRoll;
         if let Some(elapsed) = roll_elapsed.filter(|_| before != 0.) {
@@ -2267,28 +2265,46 @@ pub(super) trait CollisionUnits {
     fn tile_size(&mut self, unit: u64) -> i32;
 }
 
-impl CollisionUnits for crate::World {
+/// The world during one contact, with both units already resolved.
+pub(super) struct ContactUnits<'w> {
+    pub world: &'w mut crate::World,
+    pub pair: [UnitRef; 2],
+}
+
+impl ContactUnits<'_> {
+    fn id(&self, unit: u64) -> Option<crate::ids::UnitId> {
+        self.pair.iter().find(|row| row.handle == unit)?.id
+    }
+
+    fn row(&self, unit: u64) -> Option<&crate::world::Unit> {
+        self.world.units().get(self.id(unit)?)
+    }
+}
+
+impl CollisionUnits for ContactUnits<'_> {
     fn body(&mut self, unit: u64) -> Option<&mut EeUnitsComplexUnitFields> {
-        Some(&mut super::rec::unit_mut_in(self, unit)?.complex)
+        let id = self.id(unit)?;
+        Some(&mut self.world.units_mut().get_mut(id)?.complex)
     }
     fn priority(&mut self, unit: u64) -> (f32, u32) {
-        self.units()
-            .get_by_handle(unit)
+        self.row(unit)
             .map(|r| (RouteLeg::read(r).map_or(0., |l| l.remaining), r.rts.mUnitID as u32))
             .unwrap_or_default()
     }
     fn pose(&mut self, unit: u64) -> GeTransformation {
-        self.units().get_by_handle(unit).map(|r| r.physical_model.location).unwrap_or_default()
+        self.row(unit).map(|r| r.physical_model.location).unwrap_or_default()
     }
     fn max_speed(&mut self, unit: u64) -> f32 {
-        self.units().get_by_handle(unit).map_or(0., |r| super::pm_flight::rates_in(self, r).linear.max)
+        self.row(unit).map_or(0., |r| super::pm_flight::rates_in(self.world, r).linear.max)
     }
     fn inspected_goal(&mut self, unit: u64) -> MotionGoal {
-        let target = super::unit_queries::UnitQueries { unit, class: 0 }.resolve(self);
+        let unit = UnitRef { handle: unit, id: self.id(unit) };
+        let target = super::unit_queries::UnitQueries { unit, class: 0 }.resolve(self.world);
         MotionGoal::read(target, MotionAim::Inspect).0
     }
     fn tile_size(&mut self, unit: u64) -> i32 {
-        super::rec::unit_and_class_in(self, unit).and_then(|(_, c)| c).map_or(0, |c| c.fields.mTileSize as i32)
+        let class = self.row(unit).and_then(|u| self.world.class(u.unit.mUnitClass?));
+        class.map_or(0, |c| c.fields.mTileSize as i32)
     }
 }
 
@@ -3011,12 +3027,13 @@ impl StepStart {
     fn run(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
-        obj: u64,
+        unit: UnitRef,
         origin: StepOrigin,
         recording: Option<&std::sync::Arc<crate::app::capture::Recording>>,
         sim_world: &mut crate::World,
     ) -> Option<PhysicsStep> {
-        let mut host = super::pm_host::Game { owner, recording, aircraft: None, ending: None };
+        let mut host = super::pm_host::Game { owner, recording, unit, aircraft: None, ending: None };
+        let obj = unit.handle;
         let kind = origin.kind;
         match self {
             // Neither flight model has an AfterStep operation.
@@ -3179,7 +3196,7 @@ impl PhysicsStep {
     fn advance(
         self,
         world: &mut crate::World,
-        unit: u64,
+        unit: UnitRef,
         recording: &mut Option<std::sync::Arc<crate::app::capture::Recording>>,
     ) -> StepResult {
         use std::ops::ControlFlow;
@@ -3187,7 +3204,7 @@ impl PhysicsStep {
         let (kind, input) = match self {
             Self::First(kind) => (kind, None),
             Self::Class(class) => {
-                let (kind, input) = StepInputs::for_class(step.world, class, unit)?;
+                let (kind, input) = StepInputs::for_class(step.world, class, step.unit())?;
                 (kind, Some(input))
             }
             Self::Collapse { origin, part } => {
@@ -3212,7 +3229,7 @@ impl PhysicsStep {
                 return Some(ControlFlow::Continue((StepStart::Aircraft(tick, flight), origin)));
             }
             Self::Finish { origin, tick, end } => {
-                let pose = end.advance(step.world, unit);
+                let pose = end.advance(step.world, unit.handle);
                 if pose.is_none()
                     && !step.world.has_outputs()
                     && origin.work.is_some_and(|work| work.checks_contacts(origin.kind))
@@ -3251,7 +3268,7 @@ impl PhysicsStep {
         // With no dock callbacks, scale and sample the aircraft in this edit.
         if let Some(air) = origin.aircraft().filter(|_| !step.world.has_outputs()) {
             let route = if air.follow {
-                AirRoute::read(super::unit_queries::UnitQueries { unit, class: 0 }.resolve(step.world))
+                AirRoute::read(super::unit_queries::UnitQueries { unit: step.unit(), class: 0 }.resolve(step.world))
             } else {
                 AirRoute::default()
             };
@@ -3269,7 +3286,7 @@ impl PhysicsStep {
     /// Share launch preparation with the missile sweep. Full steps record
     /// only the unit generation that began the operation. Quiet steps never
     /// leave the arena before sampling PMST, active steps return after callbacks.
-    fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
+    fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: UnitRef, sim_world: &mut crate::World) {
         use std::ops::ControlFlow;
         let mut recording = None;
         loop {
@@ -3299,18 +3316,18 @@ impl PhysicsStep {
 #[cfg(not(test))]
 pub fn ee_units_pm_step0(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    kind: i32,
-    obj: *mut std::ffi::c_void,
+    kind: Kind,
+    unit: crate::ids::UnitId,
     sim_world: &mut crate::World,
 ) {
-    if let Some(kind) = Kind::from_index(kind) {
-        PhysicsStep::First(kind).run(owner, obj as u64, sim_world);
+    if let Some(unit) = sim_world.units().handle_of(unit) {
+        PhysicsStep::First(kind).run(owner, unit.into(), sim_world);
     }
 }
 
-/// The twelve physics model singletons (the original's `gPhysicsModels[12]` of `new EEPM*`; game core round 27:
-/// Rust's): an `EEPhysicsModel` is its kind, its only member (a `long`), so each is that kind's index here.
-static MODELS: [Kind; 12] = [
+/// The twelve physics models in the original's `gPhysicsModels[12]` order. A model is its kind: `EEPhysicsModel` had
+/// no other member.
+const MODELS: [Kind; 12] = [
     Kind::Land,
     Kind::Airplane,
     Kind::Helicopter,
@@ -3325,30 +3342,13 @@ static MODELS: [Kind; 12] = [
     Kind::Spaceship,
 ];
 
-/// `gPhysicsModels[kind]`: the kind's singleton (an `EEPhysicsModel*`, never written; `EEUnitClass::mPhysicsModel`
-/// points at one), NULL past the twelve.
-pub fn ee_units_pm_model(kind: i32) -> *mut std::ffi::c_void {
-    MODELS.get(kind as usize).map_or(std::ptr::null_mut(), |m| std::ptr::from_ref(m).cast_mut().cast())
-}
-
-/// Resolves a physics model singleton address (`ee_units_pm_model`) back to its kind index without dereferencing.
-pub fn model_kind_of_raw(raw: usize) -> Option<i32> {
-    let base = MODELS.as_ptr() as usize;
-    let offset = raw.checked_sub(base)?;
-    let stride = std::mem::size_of::<Kind>();
-    if offset % stride != 0 {
-        return None;
-    }
-    MODELS.get(offset / stride).map(|&k| k as i32)
-}
-
 /// `class->mPhysicsModel->Step(unit)`: the step of the class's model (its kind, the singleton's member).
 #[cfg(not(test))]
 pub(crate) fn step_of_class_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
     class: u64,
-    unit: u64,
+    unit: impl Into<UnitRef>,
     sim_world: &mut crate::World,
 ) {
-    PhysicsStep::Class(class).run(owner, unit, sim_world);
+    PhysicsStep::Class(class).run(owner, unit.into(), sim_world);
 }

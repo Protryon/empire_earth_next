@@ -7,7 +7,6 @@
 
 use crate::units::audio::{self, Playback};
 use crate::units::cu_body::CuHost;
-use std::os::raw::c_void;
 
 use super::cu_small::ModelChange;
 use super::dop_records::RecordUpdate;
@@ -44,10 +43,6 @@ pub fn player_class_media(
 }
 
 use crate::units::upgrade_media::game::unit_class_media;
-
-pub(crate) fn p(h: u64) -> *mut c_void {
-    std::ptr::with_exposed_provenance_mut(h as usize)
-}
 
 pub(crate) fn class_of_kind_in(world: &crate::World, class: u64, mask: u64) -> u64 {
     if class == 0 {

@@ -20,7 +20,6 @@ const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 /// The digests and the gathered operations.
 #[derive(Debug)]
 pub(crate) struct Notes {
-    pub(crate) reads: crate::units::step::Reads,
     step: u64,
     step_calls: u32,
     state: u64,
@@ -34,7 +33,6 @@ pub(crate) struct Notes {
 impl Default for Notes {
     fn default() -> Self {
         Notes {
-            reads: Default::default(),
             step: FNV_START,
             step_calls: 0,
             state: FNV_START,
@@ -161,43 +159,19 @@ pub fn ee_units_note_update_commit(id: u32, recording: &crate::app::capture::Rec
     }
 }
 
-/// `EEUnitStepCommit()`: the tick's USTM and USST records (`ticks`: the physics' ticks done). A leaf's store read
-/// that differed from the members returns a divergence to the caller.
-pub fn ee_units_note_step_commit(
-    ticks: u32,
-    recording: &crate::app::capture::Recording,
-) -> Result<(), crate::app::capture::Divergence> {
+/// `EEUnitStepCommit()`: the tick's USTM and USST records (`ticks`: the physics' ticks done).
+pub fn ee_units_note_step_commit(ticks: u32, recording: &crate::app::capture::Recording) {
     if !recording.active() {
-        return Ok(());
+        return;
     }
-    let (mismatches, (ustm, usst)) = {
-        let mut notes = recording.unit_notes();
-        (notes.reads.mismatches, notes.commit(ticks))
-    };
-    if mismatches != 0 {
-        eprintln!(
-            "EE-UNIT-STEP: a store read (records differing from the members) of unit 0x00000000: Rust {mismatches}, \
-             the original 0"
-        );
-        return Err(crate::app::capture::Divergence::UnitStep);
-    }
+    let (ustm, usst) = recording.unit_notes().commit(ticks);
     recording.commit(0x4d54_5355, &ustm); // "USTM"
     recording.commit(0x5453_5355, &usst); // "USST"
-    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_failed_step_is_returned_without_publishing_partial_records() {
-        let bytes = crate::app::capture::tests::recorded(|recording| {
-            recording.unit_notes().reads.mismatches = 1;
-            assert_eq!(ee_units_note_step_commit(9, recording), Err(crate::app::capture::Divergence::UnitStep));
-        });
-        assert!(bytes.is_empty());
-    }
 
     #[test]
     fn clearing_a_world_detaches_in_flight_notes_and_selection_history() {
@@ -219,13 +193,12 @@ mod tests {
     }
 
     #[test]
-    fn pending_notes_and_read_failures_are_local_to_one_world_and_one_game() {
+    fn pending_notes_are_local_to_one_world_and_one_game() {
         let mut first = crate::World::new();
         let mut second = crate::World::new();
         {
             let d = &mut first.unit_diagnostics;
             let mut notes = first.shared.recording.unit_notes();
-            notes.reads.mismatches = 1;
             notes.step(2, 7, &[9]);
             assert_eq!(d.physics.note(1, 3, 7, 0, &[]).record, None);
             assert_eq!(d.new_peak(7), Some(7));
@@ -236,13 +209,11 @@ mod tests {
         let assert_fresh = |world: &mut crate::World| {
             let d = &mut world.unit_diagnostics;
             let mut notes = world.shared.recording.unit_notes();
-            assert_eq!(notes.reads.mismatches, 0);
             assert_eq!(d.new_peak(3), Some(3));
             assert_eq!(d.physics.note(2, 3, 7, 0, &[]).record, None);
             assert_eq!(notes.commit(2), Notes::default().commit(2));
         };
         assert_fresh(&mut second);
-        assert_eq!(first.shared.recording.unit_notes().reads.mismatches, 1);
         first.clear();
         assert_fresh(&mut first);
     }

@@ -5,7 +5,7 @@
 use ee_sim::game_ids::EESoundID;
 
 use crate::gamecpp::gameops_direct::sound_object_get;
-use crate::gamecpp::globals::sound_manager as manager;
+use ee_audio::sound::managerobj::current as manager;
 
 /// `gSoundManager->Play(EESoundObject::Get(id)->GetSampleID(), 1.0f, 0.0f, 1.0f, false, NULL)`.
 fn play_object(id: u32) {

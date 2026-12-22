@@ -863,7 +863,7 @@ impl PhysicsPlat for Plat {
             ee_base::util::fp::set_precision(FP_PRECISION_53);
         }
         if ee_base::util::fp::rounding() != 0 {
-            ee_base::util::fp::set_rounding(0);
+            ee_base::util::fp::round_to_nearest();
         }
     }
     fn time(&mut self) -> u32 {

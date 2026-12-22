@@ -297,7 +297,7 @@ pub fn load_file(
         PS_NOT_LOADED
     };
     if resume {
-        super::globals::graphics_post_resume();
+        super::gfx_resume_pause(true);
     }
     r as i32
 }
@@ -405,11 +405,12 @@ fn verify(ok: bool, line: u32, expression: &std::ffi::CStr) {
 }
 
 use ee_audio::sound::conductorobj::ConductorId;
+use ee_audio::sound::mixerobj::active_conductor;
 
 /// `gSoundManager->GetMasterVolume()`, or (`music`) `gConductor->GetConductor().GetVolume()`.
 pub(crate) fn volume(music: bool) -> f32 {
     if music {
-        conductor().and_then(ConductorId::fields).unwrap_or_default().volume
+        active_conductor().and_then(ConductorId::fields).unwrap_or_default().volume
     } else {
         sound_manager().and_then(|m| m.master_volume()).unwrap_or(0.0)
     }
@@ -418,7 +419,7 @@ pub(crate) fn volume(music: bool) -> f32 {
 /// `gSoundManager->SetMasterVolume(v)`, or (`music`) `gConductor->GetConductor().SetVolume(v)`.
 pub(crate) fn set_volume(music: bool, v: f32) -> i64 {
     if music {
-        if let Some(c) = conductor() {
+        if let Some(c) = active_conductor() {
             // (the result is not looked at)
             let _ = c.set_volume(v);
         }
@@ -429,14 +430,7 @@ pub(crate) fn set_volume(music: bool, v: f32) -> i64 {
 }
 
 fn sound_manager() -> Option<ee_audio::sound::managerobj::SoundManagerId> {
-    super::globals::sound_manager()
-}
-
-/// `&gConductor->GetConductor()`.
-fn conductor() -> Option<ConductorId> {
-    use ee_audio::sound::mixerobj::MixerId;
-    let mixer = super::globals::get!(gConductor) as usize;
-    MixerId::from_raw(mixer).and_then(MixerId::conductor)
+    ee_audio::sound::managerobj::current()
 }
 
 /// MuteForSaveLoad: the sound and music muted (their volumes kept) and 642 ms waited before a save or a load; before a
@@ -576,7 +570,7 @@ fn reload_saved_game(
         }
         // What this edit has asked of the loader goes ahead of the barrier.
         (owner as &dyn ee_sim::world::game_hooks::GameWorld).flush_outputs_in(sim_world);
-        crate::preload::ee_preload_wait_for_queue(&owner.preload, super::globals::get!(gDataPreLoading));
+        crate::preload::ee_preload_wait_for_queue(&owner.preload);
         super::world::clear_g_world(owner, sim_world);
         super::world::start_game(owner, state, launch, sim_world);
         super::state::reset(state);

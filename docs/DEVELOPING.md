@@ -52,12 +52,11 @@ game):
 ```
 python -I tools/open_data.py build build/open_data/tree       # the tree (about 4 minutes)
 python -I tools/open_data.py sync build/open_data/tree        # Data/db and Data/ai from data/db and data/ai (seconds)
-python -I tools/open_data.py db-regen                         # data/db converted again from retail (tools/eedata)
 python -I tools/open_data.py pack build/ee-aoc-data.zip       # the bundle: the tree, fonts/, README.txt
 ```
 
-`python -I tools/eedata/eedata.py check` compares `data/db` with a fresh conversion of retail and lists every
-difference. The media are too large for git: GitHub Releases hold them, in two parts, the media (`pack --part
+`data/db` is the source of the tables and rules: edit it there, then run `python -I tools/eedata/eedata.py check`,
+which compiles and validates all of it. The media are too large for git: GitHub Releases hold them, in two parts, the media (`pack --part
 media`: models, the original textures, sounds, music, fonts) and the 4x textures (`Data/Textures-4x`,
 tools/upscale). `python -I tools/fetch_data.py` (a home-made git LFS) unpacks the newest of each straight into
 `data/`, beside `data/db` and `data/ai`, which it never touches; `data/.fetched.json` records each part's release
@@ -235,8 +234,10 @@ seconds of start-up, menus, lobby, loading and game). See PORT_LEARNINGS.md "The
 headless simulation" for what it shares with the game and where it differs.
 
 **What a tick costs** (`tools/sim_perf.py`, Linux perf). `cost` compares the user-mode instructions a tick takes in
-two or more builds, over the same seeded games. The count holds still (0.01%) while other work loads the machine,
-where a time does not; confirm a speedup with a timed run on an idle one. `profile` samples one game.
+two or more builds, over the same seeded games. The count moves far less than a time does while other work loads
+the machine, but it is not exact: four runs of one build spread by up to 2% (2026-12-22). Repeat the command and
+compare means before judging a change under about 1%, and confirm a speedup with a timed run on an idle machine.
+`profile` samples one game.
 
 ```
 python -I tools/sim_perf.py cost BASE/ee-sim build/game/ee-sim --sudo

@@ -32,10 +32,10 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::tech::nodes::BoundTree;
-use std::ffi::c_void;
 
 pub use crate::world::player_fields::{EeUnitsPlayerFields, EeUnitsQueued};
 
+use crate::units::player_objects::HumanPlayerHandle;
 use crate::units::player_save::EeUnitsPlayerSaved;
 #[cfg(test)]
 use crate::units::player_stats::EeUnitsPlayerStats;
@@ -167,7 +167,7 @@ pub trait PlayerHost {
     ) {
         let h = self.live();
         if let Some(refs) = refs_of(owner, h.resolve(other)) {
-            with_ref(&refs, |p| p.sight_sharer(owner, h.player as u64, add, sim_world));
+            with_ref(&refs, |p| p.sight_sharer(owner, h.handle(), add, sim_world));
         }
     }
     fn complex_sight(
@@ -296,7 +296,7 @@ pub trait PlayerHost {
     }
     #[cfg(test)]
     fn player_id(&mut self) -> u32 {
-        self.live().owner.inspect(|w| with_player_in(w, self.live().player as u64, |pl| pl.raw_id())).unwrap_or(0)
+        self.live().owner.inspect(|w| with_player_in(w, self.live().handle(), |pl| pl.raw_id())).unwrap_or(0)
     }
     #[cfg(test)]
     fn player_at(&mut self, index: u32) -> u64 {
@@ -628,7 +628,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         let session = self.h.live();
         PlayerEdit::run(
             session.owner,
-            session.player as u64,
+            session.handle(),
             |edit| {
                 let price = Price { node, unit_class };
                 if !price.can_afford(edit.world, edit.player, 1) {
@@ -686,7 +686,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     #[cfg(test)]
     pub(super) fn pay_class_improvement(&mut self, class: u64, index: i32, sim_world: &mut crate::World) -> u32 {
         let session = self.h.live();
-        PlayerEdit::run(session.owner, session.player as u64, |edit| edit.pay_class(class, index), sim_world)
+        PlayerEdit::run(session.owner, session.handle(), |edit| edit.pay_class(class, index), sim_world)
     }
 
     pub fn pay_improvement(&mut self, unit_type: u32, improvement: i32, sim_world: &mut crate::World) {
@@ -1092,22 +1092,14 @@ pub fn with_player_mut_in<R>(
 /// Optional simulation callers have no player before a slot is assigned.
 /// The handle also covers staged players during loading.
 pub fn refs_of(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> Option<EeUnitsPlayerRefs<'_>> {
-    (player != 0).then_some(EeUnitsPlayerRefs { owner, player: player as *mut c_void })
-}
-
-/// UI callers can retain an empty slot and use the query's usual fallback.
-pub fn ee_units_player_refs(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    player: *const c_void,
-) -> EeUnitsPlayerRefs<'_> {
-    EeUnitsPlayerRefs { owner, player: player.cast_mut() }
+    (player != 0).then_some(EeUnitsPlayerRefs { owner, player: HumanPlayerHandle::from_raw(player as usize) })
 }
 
 /// Player identity and the session it belongs to. Each operation resolves its own live records.
 #[derive(Clone, Copy)]
 pub struct EeUnitsPlayerRefs<'a> {
     pub owner: &'a dyn crate::world::game_hooks::GameWorld,
-    pub player: *mut c_void,
+    player: HumanPlayerHandle,
 }
 
 /// The published slot can differ from the installed player during load.
@@ -1478,16 +1470,20 @@ impl PlayerQuery for CitizenContains {
 }
 
 impl EeUnitsPlayerRefs<'_> {
+    /// The player as the world's rosters and callbacks name it.
+    pub(crate) fn handle(&self) -> u64 {
+        self.player.raw() as u64
+    }
     pub(crate) fn resolve(&self, other: u64) -> u64 {
         if other == 0 {
-            self.player as u64
+            self.handle()
         } else {
             other
         }
     }
     #[cfg(test)]
     pub(crate) fn read<Q: PlayerQuery>(&self, q: Q) -> Q::Output {
-        self.owner.inspect(|world| q.read(world, self.player as u64))
+        self.owner.inspect(|world| q.read(world, self.handle()))
     }
 }
 
@@ -1514,7 +1510,7 @@ impl PlayerHost for EeUnitsPlayerRefs<'_> {
     #[cfg(test)]
     fn next_unit_info(&mut self, previous: u64) -> Option<(u64, super::player_units::EeUnitsPlayerUnit)> {
         self.owner.inspect(|world| {
-            let next = super::player_units::next_unit_in(world, self.player as u64, previous)?;
+            let next = super::player_units::next_unit_in(world, self.handle(), previous)?;
             super::player_units::unit_record(world, next)
         })
     }
@@ -1524,7 +1520,7 @@ impl PlayerHost for EeUnitsPlayerRefs<'_> {
 /// registered services. No world borrow spans the operation or its callbacks.
 pub fn with_ref<'a, R>(r: &EeUnitsPlayerRefs<'a>, body: impl FnOnce(&mut Player<EeUnitsPlayerRefs<'a>>) -> R) -> R {
     let mut h = *r;
-    body(&mut Player { h: &mut h, backing: PlayerBacking::World(r.player as usize as u64) })
+    body(&mut Player { h: &mut h, backing: PlayerBacking::World(r.handle()) })
 }
 
 impl EeUnitsQueued {

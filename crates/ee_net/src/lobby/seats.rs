@@ -49,6 +49,17 @@ pub enum SeatError {
     TooMany(usize),
 }
 
+impl std::fmt::Display for SeatError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotInGame(name) => write!(f, "{name} is not in the saved game"),
+            Self::TooMany(count) => write!(f, "the scenario has {count} players, fewer than the room's people"),
+        }
+    }
+}
+
+impl std::error::Error for SeatError {}
+
 /// Seats the room for a shared file: the slot patches planned from `staging` (the room the settings change returned)
 /// and sent in order. A patch refused as invalid while the room's slots changed under the plan (a player joined the
 /// slot it changes since) is planned once more from the room read again; refused again,
@@ -104,8 +115,8 @@ async fn send_patches(
 /// The slot patches that seat the room's people for `seats` ([`seat_patches`], [`scenario_patches`]).
 pub fn seat_plan(seats: &FileSeats, staging: &Staging) -> Result<Vec<(u8, SlotPatch)>, SeatError> {
     match seats {
-        FileSeats::Saved(saved) => seat_patches(saved, staging).map_err(SeatError::NotInGame),
-        FileSeats::Scenario(count) => scenario_patches(*count, staging).map_err(SeatError::TooMany),
+        FileSeats::Saved(saved) => seat_patches(saved, staging),
+        FileSeats::Scenario(count) => scenario_patches(*count, staging),
     }
 }
 
@@ -124,13 +135,13 @@ pub fn scenario_people(staging: &Staging) -> usize {
 }
 
 /// The slot patches for a multiplayer scenario of `count` people at most (`EECheckSavedGameOptions`: the game maps
-/// every human and observer to one of the scenario's open players, `EEGameState::Create`): `Err(count)` when the
+/// every human and observer to one of the scenario's open players, `EEGameState::Create`): [`SeatError::TooMany`] when the
 /// room's people are more; otherwise the open player slots past the room's room for more are closed. A reserved seat
 /// is open once the game type is a scenario.
-pub fn scenario_patches(count: usize, staging: &Staging) -> Result<Vec<(u8, SlotPatch)>, usize> {
+pub fn scenario_patches(count: usize, staging: &Staging) -> Result<Vec<(u8, SlotPatch)>, SeatError> {
     let rooms = staging.game.max_players.min(ROOM_PLAYERS as u8);
     let player_slot = |slot: &&ee_lobby_api::Slot| slot.index < rooms;
-    let mut free = count.checked_sub(scenario_people(staging)).ok_or(count)?;
+    let mut free = count.checked_sub(scenario_people(staging)).ok_or(SeatError::TooMany(count))?;
     let mut patches = Vec::new();
     let mut open: Vec<_> = staging
         .slots
@@ -149,9 +160,9 @@ pub fn scenario_patches(count: usize, staging: &Staging) -> Result<Vec<(u8, Slot
     Ok(patches)
 }
 
-/// The slot patches that seat the saved game's players in `staging`'s room ([`self`]'s rules), by slot index; `Err`
-/// names a player seated in the room who is not in the saved game.
-pub fn seat_patches(saved: &[SavedPlayer], staging: &Staging) -> Result<Vec<(u8, SlotPatch)>, String> {
+/// The slot patches that seat the saved game's players in `staging`'s room ([`self`]'s rules), by slot index;
+/// [`SeatError::NotInGame`] for a player seated in the room who is not in the saved game.
+pub fn seat_patches(saved: &[SavedPlayer], staging: &Staging) -> Result<Vec<(u8, SlotPatch)>, SeatError> {
     let rooms = staging.game.max_players.min(ROOM_PLAYERS as u8);
     let saved = &saved[..saved.len().min(ROOM_PLAYERS)];
     // the saved humans' and observers' names, each at its last place (the original's std::map)
@@ -168,7 +179,7 @@ pub fn seat_patches(saved: &[SavedPlayer], staging: &Staging) -> Result<Vec<(u8,
             free_slots.push(index);
             continue;
         };
-        let at = place(&user.name).ok_or_else(|| user.name.clone())?;
+        let at = place(&user.name).ok_or_else(|| SeatError::NotInGame(user.name.clone()))?;
         let player = &saved[at];
         free_players.retain(|&free| free != at);
         let patch = SlotPatch {

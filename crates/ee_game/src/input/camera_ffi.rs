@@ -98,7 +98,7 @@ impl CameraHost for Input<'_> {
         Ffi.gv_grab_scroll_speed()
     }
     fn max_zoom(&self) -> f32 {
-        Ffi.gv_max_zoom()
+        self.targets.max_zoom()
     }
     fn zoom_enabled(&self, source: ZoomSource) -> bool {
         match source {

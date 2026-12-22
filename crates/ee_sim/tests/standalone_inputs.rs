@@ -1164,7 +1164,6 @@ fn full_match_restores_pending_tile_search_holders_only_with_the_turn() {
             pm,
             tick_driver::offline::{MatchArchive, MatchSections, MatchUnits, Server, UnitArchive},
         },
-        world::unit_class_fields::PhysicsModelHandle,
     };
 
     fn setup() -> (Session, u64, UnitId) {
@@ -1180,8 +1179,7 @@ fn full_match_restores_pending_tile_search_holders_only_with_the_turn() {
             }
             let class = world.class_mut(ClassId::new(17)).unwrap();
             class.fields.mIsComplex = 1;
-            class.links.mPhysicsModel =
-                PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Land as i32).cast());
+            class.links.mPhysicsModel = Some(pm::Kind::Land);
             drop(world.take_outputs());
             key
         });

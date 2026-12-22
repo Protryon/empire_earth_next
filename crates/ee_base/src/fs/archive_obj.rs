@@ -1,5 +1,5 @@
 //! `FSArchive` whole in Rust (LLE lane round 5): an archive file (`.ssa`: a header, a file table, a tag table and the
-//! files, `archive.rs`) opened and mapped, its members found and decompressed, built from a directory walk or a
+//! files, `archive.rs`) opened and read, its members found and decompressed, built from a directory walk or a
 //! list of files, extracted.
 
 use crate::ustring::UString;
@@ -13,7 +13,6 @@ use crate::fs::error::{Error, Result};
 use crate::fs::file::{FsFile, FsWrite};
 use crate::fs::memfile::MemoryBuffer;
 use crate::fs::spec::*;
-use crate::plat_sys::game_file::MappedFile;
 
 const FILE: &CStr = c"C:\\EEX\\Low-Level Engine\\File System\\FSArchive.cpp";
 
@@ -30,8 +29,8 @@ pub struct ArchiveFile {
     archive_file: TempSpec,
     /// `mTable`: the file and tag tables
     table: Archive,
-    /// `mMapping`, `mView`, `mViewLength`: the open archive file mapped
-    view: Option<MappedFile>,
+    /// `mMapping`, `mView`, `mViewLength`: the open archive file's bytes
+    view: Option<Vec<u8>>,
 }
 
 /// The archive file as an `FSFile` for the tables' readers and writers.
@@ -178,13 +177,13 @@ impl<W: std::io::Write> std::io::Write for TextMode<W> {
 
 impl Drop for ArchiveFile {
     fn drop(&mut self) {
-        // The mapping must be released before the file and its strings.
+        // The bytes are released before the file and its strings.
         self.close();
     }
 }
 
 impl ArchiveFile {
-    /// Own a closed file spec and empty tables. Copies never share a mapping.
+    /// Own a closed file spec and empty tables. Copies never share its bytes.
     pub fn new(file: Option<&FileSpec>) -> Self {
         let archive_file = if let Some(file) = file {
             let mut copy = TempSpec::new();
@@ -207,7 +206,7 @@ impl ArchiveFile {
     }
 
     fn view_bytes(&self) -> &[u8] {
-        self.view.as_ref().map_or(&[], MappedFile::bytes)
+        self.view.as_deref().unwrap_or_default()
     }
 
     /// `operator=`: closed, then the other archive's file name (not its contents).
@@ -222,7 +221,7 @@ impl ArchiveFile {
         self.archive_file.0.assign(file);
     }
 
-    /// `Reset`: the view unmapped, the archive file closed, the file table emptied.
+    /// `Reset`: the bytes dropped, the archive file closed, the file table emptied.
     fn reset(&mut self) {
         self.view = None;
         let _ = self.archive_file.0.close();
@@ -235,7 +234,7 @@ impl ArchiveFile {
         self.table.clear_tags();
     }
 
-    /// `Open`: the archive file opened for reading, its header, file table and tags read, the file mapped; the file
+    /// `Open`: the archive file opened for reading, its header, file table and tags read, then all its bytes; the file
     /// closed again on any failure. `AlreadyExists` when open.
     pub fn open(&mut self) -> Result<()> {
         if self.archive_file.0.is_open {
@@ -248,9 +247,9 @@ impl ArchiveFile {
             .and_then(|()| table.read_fat(&mut SpecFile(archive_file)))
             .and_then(|()| table.read_tags(&mut SpecFile(archive_file)))
             .and_then(|()| {
-                // GetLength, then PlatFileMap of the whole file
+                // GetLength, then the whole file (PlatFileMap)
                 let _ = self.archive_file.0.length();
-                match self.archive_file.0.map() {
+                match self.archive_file.0.contents() {
                     Ok(view) => {
                         self.view = Some(view);
                         Ok(())
@@ -596,7 +595,7 @@ mod tests {
         let _ = sub_out.0.create_directory();
         assert_eq!(a.extract_all(&out.0, &v, &d), Ok(()));
         assert_eq!(std::fs::read(dir.join("out").join("sub").join("b.dat")).unwrap(), vec![7u8; 5000]);
-        // A path copies the file name, not the open mapping or in-memory tags.
+        // A path copies the file name, not the open file's bytes or in-memory tags.
         a.close();
         a.set_tag(b"Name", b"private");
         let mut path = crate::fs::path_obj::FsPath::default();

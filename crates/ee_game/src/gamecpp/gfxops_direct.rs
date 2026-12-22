@@ -18,12 +18,6 @@ mod stubs {
     use super::super::P;
     use ee_base::math::types::GeRectangle;
 
-    pub(crate) fn light_set_attenuation(_: u8, _: f32) {}
-    pub(crate) fn light_set_style(_: u32) {}
-    pub(crate) fn light_set_color(_: [f32; 3]) {}
-    pub(crate) fn light_set_intensity(_: f32) {}
-    pub(crate) fn light_set_direction(_: [f32; 3]) {}
-    pub(crate) fn rast_light(_: &mut ee_render::renderer::Renderer, _: bool) {}
     pub(crate) fn window_size(_: bool) -> u32 {
         0
     }
@@ -85,58 +79,10 @@ mod imp {
     use super::super::{rast, P};
     use crate::rts::ge_direct as ge;
     use ee_base::math::types::GeRectangle;
-    use ee_render::ge::light::EeGeLight;
     use ee_render::gfx::effect_reads::Gobj;
 
     fn rasterizer() -> Option<ee_render::ge::rastobj::RasterizerId> {
         crate::gamecpp::rast::current()
-    }
-
-    /// The scene's one light (made on first use) and its slot in the renderer's scene lights (`LIGHT_SLOTS`: none).
-    static LIGHT: std::sync::Mutex<Option<(EeGeLight, u32)>> = std::sync::Mutex::new(None);
-
-    fn with_light<R>(f: impl FnOnce(&mut EeGeLight, &mut u32) -> R) -> R {
-        let mut guard = LIGHT.lock().unwrap_or_else(|e| e.into_inner());
-        let (light, slot) = guard.get_or_insert_with(|| (EeGeLight::new(), 0));
-        f(light, slot)
-    }
-
-    pub(crate) fn light_set_attenuation(which: u8, v: f32) {
-        with_light(|l, _| match which {
-            0 => l.attenuation0 = v,
-            1 => l.attenuation1 = v,
-            _ => l.attenuation2 = v,
-        });
-    }
-
-    pub(crate) fn light_set_style(style: u32) {
-        with_light(|l, _| l.style = style);
-    }
-
-    pub(crate) fn light_set_color(c: [f32; 3]) {
-        with_light(|l, _| l.set_color(c));
-    }
-
-    pub(crate) fn light_set_intensity(v: f32) {
-        with_light(|l, _| l.set_intensity(v));
-    }
-
-    pub(crate) fn light_set_direction(d: [f32; 3]) {
-        with_light(|l, _| l.set_direction(d));
-    }
-
-    /// `AddLight(light)` (its slot kept) or `UpdateLight(slot, light)` on the renderer's scene lights.
-    pub(crate) fn rast_light(r: &mut ee_render::renderer::Renderer, update: bool) {
-        use ee_render::renderer::lights::LIGHT_SLOTS;
-        with_light(|l, slot| {
-            let light = l.scene_light();
-            let lights = r.scene_lights_mut();
-            if update {
-                lights.update(*slot, light);
-            } else {
-                *slot = lights.add(light).unwrap_or(LIGHT_SLOTS as u32);
-            }
-        });
     }
 
     fn texture_manager() -> Option<ee_render::ge::cppobj::ManagerShell> {

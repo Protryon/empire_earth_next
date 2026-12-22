@@ -102,3 +102,15 @@ fn battles_off_the_map_do_not_alias_live_cells() {
     map.battle(Ge2DPoint { x: 127.0, y: 127.0 });
     assert_eq!(map.battles.iter().position(|&flag| flag == 8), Some(FLAGS_SIDE * FLAGS_SIDE - 1));
 }
+
+#[test]
+fn the_laid_out_transformation_outlives_the_installed_map() {
+    let (published, mut world, _) = placed();
+    assert_eq!(published.pixel_to_map().m, GeTransformation::IDENTITY.m);
+    let mut inverse = GeTransformation::IDENTITY;
+    inverse.m[0][3] = 7.0;
+    published.set_pixel_to_map(inverse);
+    remove(&published, &mut world);
+    assert!(published.latest().is_none());
+    assert_eq!(published.pixel_to_map().m, inverse.m);
+}

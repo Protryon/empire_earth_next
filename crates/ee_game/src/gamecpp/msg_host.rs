@@ -9,12 +9,10 @@ use crate::app::game_options::EeAppOptionsFields;
 
 /// Borrow only the live role's fast-selection IDs. The edit must not re-enter the session table.
 fn with_selection_ids<R>(edit: impl FnOnce(u8, &mut [u8; 16]) -> R) -> R {
-    let server = super::net::global().is_server();
-    let comms = super::globals::get!(gCommunications) as P;
-    if server {
-        super::session_objs::with_server_tail(comms, |t| edit(t.mFastSelectionID, &mut t.mFastSelection))
+    if super::net::global().is_server() {
+        super::session_objs::with_current_server(|t| edit(t.mFastSelectionID, &mut t.mFastSelection))
     } else {
-        super::session_objs::with_client_tail(comms, |t| edit(t.mFastSelectionID, &mut t.mFastSelection))
+        super::session_objs::with_current_client(|t| edit(t.mFastSelectionID, &mut t.mFastSelection))
     }
 }
 
@@ -50,7 +48,7 @@ pub struct Network<'a> {
     pub(super) shared: &'a ee_sim::world::game_hooks::SharedWorld,
 }
 impl MsgHost for Network<'_> {
-    type Server = P;
+    type Server = Option<super::session_objs::SessionId>;
     fn inspect<R>(&mut self, read: impl FnOnce(&mut dyn Simulation) -> R, sim_world: &ee_sim::World) -> R {
         {
             let world = sim_world;
@@ -60,18 +58,17 @@ impl MsgHost for Network<'_> {
     fn decision(&mut self, kind: ee_sim::netmsg::decisions::DecisionKind, values: &[i64]) {
         ee_sim::netmsg::decisions::capture_decision(&self.shared.recording, kind, values);
     }
-    fn loading_server(&mut self) -> P {
-        super::globals::get!(gCommunications) as P
+    fn loading_server(&mut self) -> Self::Server {
+        super::session_objs::current()
     }
-    fn with_replies<R>(&mut self, server: P, edit: impl FnOnce(&mut LoadingReplies) -> R) -> Option<R> {
-        super::session_objs::with_replies(server, edit)
+    fn with_replies<R>(&mut self, server: Self::Server, edit: impl FnOnce(&mut LoadingReplies) -> R) -> Option<R> {
+        super::session_objs::with_replies(server?, edit)
     }
 
     fn executing_selection(&mut self) -> bool {
         let comms = super::net::global();
-        let object = super::globals::get!(gCommunications) as P;
-        (comms.is_client() && super::session_objs::with_client_tail(object, |t| t.mIsExecutingSelection))
-            || (comms.is_server() && super::session_objs::with_server_tail(object, |t| t.mIsExecutingSelection))
+        (comms.is_client() && super::session_objs::with_current_client(|t| t.mIsExecutingSelection))
+            || (comms.is_server() && super::session_objs::with_current_server(|t| t.mIsExecutingSelection))
     }
     fn is_server(&mut self) -> bool {
         super::net::global().is_server()
@@ -83,14 +80,13 @@ impl MsgHost for Network<'_> {
             || comms.server.is_some_and(|s| s.record_playback_mode() == Some(playing))
     }
     fn collision_mode(&mut self) -> i32 {
-        super::globals::get!(gCollisionSphereMode)
+        super::message::COLLISION_SPHERE_MODE
     }
     fn loaded_humans(&mut self) -> i16 {
-        let object = super::globals::get!(gCommunications) as P;
-        i16::from(self.humans()) - i16::from(super::session_objs::with_server_tail(object, |t| t.mNumDroppedLoaders))
+        i16::from(self.humans()) - i16::from(super::session_objs::with_current_server(|t| t.mNumDroppedLoaders))
     }
     fn load_responses(&mut self) -> u8 {
-        super::session_objs::with_server_tail(super::globals::get!(gCommunications) as P, |t| t.mNumLoadResponses)
+        super::session_objs::with_current_server(|t| t.mNumLoadResponses)
     }
     fn humans(&mut self) -> u8 {
         super::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::NumHumanPlayers) as u8

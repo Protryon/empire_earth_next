@@ -104,8 +104,8 @@ pub fn water_render_scene(g: &mut System, owner: &crate::sim_world::WorldCell) {
         alpha_ref
     });
     let (off, fog) = (
-        super::render_object::lighting_ops(EeGfxLighting::Off),
-        super::render_object::lighting_ops(EeGfxLighting::SceneFog),
+        super::render_object::lighting_ops(g.renderer().media(), EeGfxLighting::Off),
+        super::render_object::lighting_ops(g.renderer().media(), EeGfxLighting::SceneFog),
     );
     let r = g.renderer();
     [off, fog].iter().for_each(|ops| apply_lighting(r, ops));
@@ -254,7 +254,8 @@ fn te_media() -> EeGfxTerrainMedia {
 pub fn terrain_frame_starting(g: &mut System, owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
     let camera = &owner.camera;
     super::render_object::frame_clocks_and_camera(g, owner, camera, sim_world);
-    let (time_of_day, cloud_offset) = super::render_object::time_of_day_and_cloud_offset();
+    let scene = super::render_object::scene_of(g);
+    let (time_of_day, cloud_offset) = scene.environment(|e| (e.env.time_of_day, e.env.cloud_offset));
     let published = super::records::PublishedWorld::from_world(sim_world);
     let map = published.map;
     let dimensions = super::map::rts(map, sim_world);
@@ -271,7 +272,11 @@ pub fn terrain_frame_starting(g: &mut System, owner: &crate::sim_world::WorldCel
     let out = raster().drawn_in(g, false, |l| ro_terrain::frame(l, &frame));
     let current = published.current();
     let runs = {
-        super::render_object::set_terrain_atmosphere(out.fog, out.cloud_offset);
+        // the terrain frame's fog and clouds, before its lighting pass
+        scene.environment(|e| {
+            e.fog = [out.fog.red, out.fog.green, out.fog.blue];
+            e.env.cloud_offset = out.cloud_offset;
+        });
         super::render_object::terrain_setup(g, owner, camera, sim_world);
         let all_seen = super::records::player_rts(current, sim_world).mSeesAll || camera.free();
         let live = sim_world.map_by_handle(map as u64).expect("frame map");
@@ -389,7 +394,7 @@ fn te_terrain_frame(g: &mut System, frame: &EeGfxTerrainFrame, mesh: &TerrainRen
         (highlights, s.grid_runs.clone())
     };
     let grid_mode = crate::rts::render_objects::grid_mode() != 0;
-    let grid_phase = super::globals::get!(gU4E9330);
+    let grid_phase = super::render_object::scene_of(g).grid_phase();
     let sampler = TerrainSampler::for_settings(
         frame.media.trilinear,
         super::global_objects::with_settings(|p| p.mTextureFiltering) as u32,
@@ -461,15 +466,16 @@ fn te_terrain_frame(g: &mut System, frame: &EeGfxTerrainFrame, mesh: &TerrainRen
                 }
                 if !grid_runs.is_empty() {
                     let area_load = TextureLoad { drop_levels: 0, mip_maps: false, opaque: true };
-                    let area_tex = match decoded_as(r, area_effect_texture().material().map(|m| m.texture)) {
-                        Some((file, packed)) => {
-                            r.texture_library().textures().named(&file, packed, || pass_texture_png(&file, true))
-                        }
-                        None => r
-                            .texture_library()
-                            .textures()
-                            .named("textures\\AreaEffect", area_load, || sky_texture_png("textures\\AreaEffect")),
-                    };
+                    let area_tex =
+                        match decoded_as(r, r.media().scene.area_effect_texture().material().map(|m| m.texture)) {
+                            Some((file, packed)) => {
+                                r.texture_library().textures().named(&file, packed, || pass_texture_png(&file, true))
+                            }
+                            None => r
+                                .texture_library()
+                                .textures()
+                                .named("textures\\AreaEffect", area_load, || sky_texture_png("textures\\AreaEffect")),
+                        };
                     let start = draw.grid_corners.len() as u32;
                     draw.grid_corners.extend(grid_line_corners(
                         &grid_runs,
@@ -538,7 +544,7 @@ pub fn te_place_terrain(g: &mut System) {
     use ee_render::renderer::terrain::{polyline_3d_corners, LineDraw};
     let viewport = super::rast::frame_viewport(g);
     let orthographic = orthographic();
-    let fog = super::render_object::scene_fog();
+    let fog = super::render_object::scene_fog(g.renderer().media());
     let lines: Vec<_> = super::ro_lists::lines_snapshot().into_iter().collect();
     let r = g.renderer();
     {
@@ -568,7 +574,7 @@ pub fn te_place_terrain(g: &mut System) {
 /// The scene's camera and lights on the frame's sky (when the new renderer draws it), before the terrain's scene.
 #[cfg(not(test))]
 pub fn te_place_sky(g: &mut System) {
-    let (fade, cloud) = super::render_object::sky_lights();
+    let (fade, cloud) = super::render_object::sky_lights(&super::render_object::scene_of(g));
     let viewport = super::rast::frame_viewport(g);
     let orthographic = orthographic();
     if let Some(sky) = g.renderer().frame_mut().and_then(|f| f.sky.as_mut()) {
@@ -578,29 +584,16 @@ pub fn te_place_sky(g: &mut System) {
 
 /// EEROTerrain::CreateSkyModel: the sky dome, the stars, the clouds (when on) and the area-effect textures (ee_gfx
 /// ro_terrain.rs).
-pub fn create_sky_model(l: &mut ee_render::gfx::draw_list::DrawList) {
+pub fn create_sky_model(l: &mut ee_render::gfx::draw_list::DrawList, scene: &ee_render::gfx::game_scene::GameScene) {
     let media = te_media();
     let textures = ro_terrain::create_sky_model(l, &media);
-    *area_textures() = Some(textures);
+    scene.set_area_textures(Some(textures));
 }
 
 /// EEROTerrain::ReleaseSkyModels: the sky, cloud and star models and textures, and the area-effect textures.
-pub fn release_sky_models(l: &mut ee_render::gfx::draw_list::DrawList) {
+pub fn release_sky_models(l: &mut ee_render::gfx::draw_list::DrawList, scene: &ee_render::gfx::game_scene::GameScene) {
     ro_terrain::release_sky_models(l);
-    *area_textures() = None;
-}
-
-/// `gAreaEffectTexture` (0x5293f4: the area effects' ring texture, the ground circles' 3D lines, the grid lines) and
-/// `gCircleAreaEffectTexture` (0x5293f8), the renderer's, from the sky model's creation to its release.
-static AREA_TEXTURES: Mutex<Option<ee_render::gfx::ro_terrain::EeGfxTerrainTextures>> = Mutex::new(None);
-
-fn area_textures() -> MutexGuard<'static, Option<ee_render::gfx::ro_terrain::EeGfxTerrainTextures>> {
-    AREA_TEXTURES.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// `gAreaEffectTexture`.
-pub(crate) fn area_effect_texture() -> ee_render::gfx::raster::EeGfxTexture {
-    area_textures().map_or(ee_render::gfx::raster::EeGfxTexture::NONE, |t| t.area_effect)
+    scene.set_area_textures(None);
 }
 
 /// The brush highlight's colour (`gBrushHighlightColor` 0x5293e8: GEColor's default white).

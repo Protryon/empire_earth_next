@@ -477,7 +477,9 @@ pub(crate) fn seax(
         }
         EE_SCREENS_SEAX_MINIMAP_UPDATE => {
             #[cfg(not(test))]
-            crate::hud::mini_map_calls::ffi::ee_screens_mm_update(sim_world);
+            if let Some(owner) = owner {
+                crate::hud::mini_map_calls::ffi::ee_screens_mm_update(&owner.minimap, sim_world);
+            }
             0
         }
         EE_SCREENS_SEAX_SCREEN_EVENT_NEW => crate::ui_runtime::cpp_events::screen_event(iv(0) as u32, 0, 0) as isize,

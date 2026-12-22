@@ -24,8 +24,15 @@ pub struct CameraTargets {
     ids: [AtomicU32; 2],
     free: AtomicBool,
     following: AtomicBool,
+    scene_current: AtomicBool,
+    lists_current: AtomicBool,
+    counts_own_frames: AtomicBool,
+    max_zoom: AtomicU32,
     reset_target: AtomicBool,
 }
+
+/// The farthest zoom before the settings are applied.
+pub const DEFAULT_MAX_ZOOM: f32 = 2.0;
 
 impl Default for CameraTargets {
     fn default() -> Self {
@@ -33,6 +40,10 @@ impl Default for CameraTargets {
             ids: [AtomicU32::new(NONE), AtomicU32::new(NONE)],
             free: AtomicBool::new(false),
             following: AtomicBool::new(false),
+            scene_current: AtomicBool::new(false),
+            lists_current: AtomicBool::new(false),
+            counts_own_frames: AtomicBool::new(false),
+            max_zoom: AtomicU32::new(DEFAULT_MAX_ZOOM.to_bits()),
             reset_target: AtomicBool::new(false),
         }
     }
@@ -51,6 +62,43 @@ impl CameraTargets {
     pub fn set_following(&self, on: bool) {
         self.following.store(on, Ordering::Relaxed);
     }
+
+    /// Whether the graphics thread has applied the clocks, the camera and the lights for the frame it is preparing.
+    /// Several passes ask for them and only the first does the work. A new frame, a changed view and the editor's
+    /// edits clear the mark.
+    pub fn scene_current(&self) -> bool {
+        self.scene_current.load(Ordering::Relaxed)
+    }
+    pub fn set_scene_current(&self, on: bool) {
+        self.scene_current.store(on, Ordering::Relaxed);
+    }
+
+    /// The same mark for the frame's render lists.
+    pub fn lists_current(&self) -> bool {
+        self.lists_current.load(Ordering::Relaxed)
+    }
+    pub fn set_lists_current(&self, on: bool) {
+        self.lists_current.store(on, Ordering::Relaxed);
+    }
+
+    /// Whether frames are numbered by counting them instead of following the physics ticks: in the editor, once the
+    /// game's end begins, and while a screenshot is assembled.
+    pub fn counts_own_frames(&self) -> bool {
+        self.counts_own_frames.load(Ordering::Relaxed)
+    }
+    pub fn set_counts_own_frames(&self, on: bool) {
+        self.counts_own_frames.store(on, Ordering::Relaxed);
+    }
+
+    /// The farthest zoom the player may reach (the setting `camera: maximum_zoom_out`). The original stopped at 1.0.
+    /// Past it the distance keeps growing and the pitch stays.
+    pub fn max_zoom(&self) -> f32 {
+        f32::from_bits(self.max_zoom.load(Ordering::Relaxed))
+    }
+    pub fn set_max_zoom(&self, zoom: f32) {
+        self.max_zoom.store(zoom.to_bits(), Ordering::Relaxed);
+    }
+
     pub fn unit(&self, slot: u32) -> u32 {
         self.ids[usize::from(slot != 0)].load(Ordering::Relaxed)
     }
@@ -87,6 +135,25 @@ impl CameraTargets {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn frame_marks_are_separate_and_stay_with_the_session() {
+        let marks = |c: &CameraTargets| (c.scene_current(), c.lists_current(), c.counts_own_frames(), c.following());
+        let a = CameraTargets::default();
+        let b = CameraTargets::default();
+        assert_eq!(marks(&a), (false, false, false, false));
+        a.set_scene_current(true);
+        assert_eq!(marks(&a), (true, false, false, false));
+        a.set_lists_current(true);
+        a.set_scene_current(false);
+        assert_eq!(marks(&a), (false, true, false, false));
+        a.set_counts_own_frames(true);
+        a.set_lists_current(false);
+        assert_eq!(marks(&a), (false, false, true, false));
+        assert_eq!(marks(&b), (false, false, false, false));
+        a.set_max_zoom(1.5);
+        assert_eq!((a.max_zoom(), b.max_zoom()), (1.5, DEFAULT_MAX_ZOOM));
+    }
 
     #[test]
     fn release_keeps_the_reference_visible_until_dropped_and_resets_only_the_second_target() {

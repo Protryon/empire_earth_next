@@ -12,7 +12,6 @@ use ee_base::math::types::GeTransformation;
 
 use crate::editor::editor_form::*;
 use crate::editor::editor_sefmx::*;
-use crate::gamecpp::globals::set;
 use crate::ui_host::game_cpp::{Cpp as _, Ffi};
 use crate::ui_runtime::world_form;
 use ee_base::fs::ResultCode as _;
@@ -69,9 +68,9 @@ pub(crate) fn answer(
         // ---- the fonts and the game's flags
         EE_SCREENS_SEFMX_FONT_SMALL => crate::gamecpp::startup::select_editor_font(false),
         EE_SCREENS_SEFMX_FONT_LARGE => crate::gamecpp::startup::select_editor_font(true),
-        EE_SCREENS_SEFMX_B529065 => set!(gB529065, i[0] != 0),
-        EE_SCREENS_SEFMX_B529066_OFF => set!(gB529066, false),
-        EE_SCREENS_SEFMX_B529068_OFF => set!(gB529068, false),
+        EE_SCREENS_SEFMX_B529065 => sim_world.shared.camera.set_counts_own_frames(i[0] != 0),
+        EE_SCREENS_SEFMX_B529066_OFF => sim_world.shared.camera.set_scene_current(false),
+        EE_SCREENS_SEFMX_B529068_OFF => sim_world.shared.camera.set_lists_current(false),
         EE_SCREENS_SEFMX_SIGHT_UPDATES_OFF => {
             let _guard = crate::gamecpp::WorldReadGuard::acquire();
             if let Some(owner) = crate::editor::editor_form_ffi::editor_owner(p[1])
@@ -115,7 +114,13 @@ pub(crate) fn answer(
             };
         }
         // ---- the mini map
-        EE_SCREENS_SEFMX_MINIMAP_UPDATE => crate::hud::mini_map_calls::ffi::ee_screens_mm_update(sim_world),
+        EE_SCREENS_SEFMX_MINIMAP_UPDATE => {
+            if let Some(owner) = crate::editor::editor_form_ffi::editor_owner(p[1])
+                .or_else(|| crate::ui_runtime::ui_objects::ui().map(|ui| ui.owner))
+            {
+                crate::hud::mini_map_calls::ffi::ee_screens_mm_update(&owner.minimap, sim_world);
+            }
+        }
         EE_SCREENS_SEFMX_MINIMAP_REDRAW => crate::gamecpp::minimap::ee_gamecpp_minimap_redraw(sim_world),
         // ---- the units
         EE_SCREENS_SEFMX_UNIT_PLACED => {
@@ -368,9 +373,9 @@ pub(crate) fn seunx(
         EE_SCREENS_SEUNX_RELEASE_ACTION => Ffi.action_dereference(p[1], sim_world),
         EE_SCREENS_SEUNX_CLEAR_GHOSTS => crate::gamecpp::world::clear_ghosts(owner, sim_world),
         EE_SCREENS_SEUNX_GAME_VIEW => crate::ui_host::cpp_direct::set_game_view(f[0], f[1], f[2], f[3]),
-        EE_SCREENS_SEUNX_CLEAR_B529066 => set!(gB529066, false),
+        EE_SCREENS_SEUNX_CLEAR_B529066 => session.camera.set_scene_current(false),
         EE_SCREENS_SEUNX_CLEAR_FOLLOWING => session.camera.set_following(false),
-        EE_SCREENS_SEUNX_CLEAR_B529068 => set!(gB529068, false),
+        EE_SCREENS_SEUNX_CLEAR_B529068 => session.camera.set_lists_current(false),
         EE_SCREENS_SEUNX_REDRAW_ALL => {
             crate::frame::request_redraw();
         }

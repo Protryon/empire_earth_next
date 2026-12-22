@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use crate::model_cache::ModelCache;
+use crate::renderer::built_models::BuiltCounts;
 use crate::renderer::textures::TextureLibrary;
 
 /// The model cache and the texture library (shared by the UI/sim thread's loaders and the graphics thread's draws).
@@ -12,6 +13,10 @@ pub struct GameMedia {
     pub textures: Arc<TextureLibrary>,
     /// These are the resources used by unlocked draws and asset loaders.
     pub camera: Arc<crate::camera::GameCamera>,
+    /// Counts of the renderer's built models, changed by threads that do not hold the renderer.
+    pub built_counts: Arc<BuiltCounts>,
+    /// What the 3D scene keeps between frames.
+    pub scene: Arc<crate::gfx::game_scene::GameScene>,
 }
 
 impl GameMedia {
@@ -36,5 +41,7 @@ mod tests {
         assert!(std::ptr::eq(a.raster_tables().models, first.models.as_ref()));
         assert!(std::ptr::eq(b.raster_tables().models, second.models.as_ref()));
         assert!(!Arc::ptr_eq(&a.media().models, &b.media().models));
+        assert!(Arc::ptr_eq(&a.media().scene, &first.scene));
+        assert!(!Arc::ptr_eq(&a.media().scene, &b.media().scene));
     }
 }

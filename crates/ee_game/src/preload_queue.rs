@@ -62,12 +62,9 @@ impl PreloadQueue {
     pub fn current(&self) -> Option<Arc<Worker>> {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|s| s.worker.clone())
     }
-    pub fn remove(&self, key: usize) -> Option<Arc<Worker>> {
-        self.0
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take_if(|s| Arc::as_ptr(&s.worker) as usize == key)
-            .map(|s| s.worker)
+    /// Forget `worker` unless another has replaced it.
+    pub fn remove(&self, worker: &Arc<Worker>) -> Option<Arc<Worker>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).take_if(|s| Arc::ptr_eq(&s.worker, worker)).map(|s| s.worker)
     }
     pub fn shutdown(&self) -> Option<Arc<Worker>> {
         let mut slot = self.0.lock().unwrap_or_else(|e| e.into_inner());
@@ -132,7 +129,7 @@ mod tests {
         queue.shutdown().unwrap();
         assert_eq!(queue.load_game(false, true), POST_NOT_FOUND);
         let second = queue.start(start).unwrap();
-        assert!(queue.remove(Arc::as_ptr(&first) as usize).is_none());
+        assert!(queue.remove(&first).is_none());
         assert_eq!(queue.barrier(&first), POST_NOT_FOUND);
         assert_eq!(queue.barrier(&second), POST_OK);
         for (id, a, b) in [
@@ -145,7 +142,7 @@ mod tests {
             let posted = thread.receive(&scheduler).unwrap();
             assert_eq!((posted.message, posted.first, posted.second), (id, a, b));
         }
-        assert!(queue.remove(Arc::as_ptr(&second) as usize).is_some());
+        assert!(queue.remove(&second).is_some());
         assert!(queue.current().is_none());
         scheduler.shutdown();
     }

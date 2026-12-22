@@ -1,0 +1,6 @@
+seed,seat,policy,from_ms,through_ms,since_ms,until_ms,orders,under_30,cancels,short_steps,short_orders,unpaid_trimmed,delete_steps,workers_deleted,room_above_50,targets,excess_wood,last_target
+507,2,armyspace,0,,0,,262,71,0,5,8,0,0,0,0,145,61,243
+508,1,armyspace,0,,0,,274,65,8,3,3,0,0,0,0,145,89,243
+510,1,armyspace,0,,0,,279,95,0,13,14,0,0,0,0,145,35,243
+516,1,armyspace,0,,0,,276,71,2,23,29,0,0,0,0,145,84,243
+519,2,armyspace,0,,0,,286,98,0,1,1,0,0,0,0,145,67,243

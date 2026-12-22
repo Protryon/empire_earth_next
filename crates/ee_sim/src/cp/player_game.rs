@@ -40,10 +40,6 @@ fn is_node_epoch(world: &crate::World, node: u64) -> bool {
         .is_some_and(|d| (0..world.tech().epoch_count()).contains(&d.fields.mID))
 }
 
-fn ptr_mut<T>(h: u64) -> *mut T {
-    std::ptr::with_exposed_provenance_mut(h as usize)
-}
-
 /// Only the current call's context crosses a reentry point. A placement
 /// uses a capture session, a herd uses its snapshot, and Lua carries only
 /// a seat or a generational state key.
@@ -283,7 +279,7 @@ pub(crate) fn construct_at_difficulty(
     computer.objects.placement = Some(std::sync::Arc::new(super::placement::EeCpPlacementObj::new(player)));
     pl.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
     pl.computer = Some(computer);
-    pl.objects.mComputerPlayer = crate::units::player_objects::ComputerPlayerHandle::from_ptr(ptr_mut(player));
+    pl.objects.mComputerPlayer = crate::units::player_objects::ComputerPlayerHandle::from_raw(player as usize);
 }
 
 // ---------------------------------------------------------------------------------------------------------------

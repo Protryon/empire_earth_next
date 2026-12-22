@@ -19,6 +19,7 @@ use std::ffi::{CStr, CString};
 use crate::ai::personality::trace_on;
 use crate::ai::CpHandle;
 use crate::ai::Session;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::ai::lua_host::{self, Config, LuaHost};
@@ -1279,16 +1280,9 @@ impl ViewInputs {
         let first = first.and_then(price);
         let second = second.and_then(price);
         let mut candidates = Vec::new();
-        for (id, class) in world.classes() {
-            let c = id.index() as i32;
-            let class = ClassView::from_class(class);
-            let Some(node) = store.tree_get(tr, class.technology() as i32) else { continue };
-            let Some(data) = store.node_data(node) else {
-                continue;
-            };
-            if !data.fields.mMakesUnit || data.fields.mUnitClass != c {
-                continue;
-            }
+        for (c, node) in available_units(world, tr) {
+            let Some(class) = crate::ai::names_db::class_at(world, c) else { continue };
+            let Some(data) = store.node_data(node) else { continue };
             let cf = &class.unit_class().fields;
             let producers = data.unit_classes();
             let cost = ClassCost {
@@ -1306,9 +1300,7 @@ impl ViewInputs {
                 counts_toward_epoch: data.fields.mCountsTowardEpoch as i32,
                 ..Default::default()
             };
-            if store.is_available(node) && !store.is_obsolete(node) {
-                candidates.push((Price::prepare(world, player, node, cost.unit_type), cost));
-            }
+            candidates.push((Price::prepare(world, player, node, cost.unit_type), cost));
         }
 
         Some(ViewPrices { first, second, missing, candidates })
@@ -2199,6 +2191,29 @@ fn run_orders(store: &WorldStore, session: &Session, me: CpHandle, orders: &Valu
     }
 }
 
+/// The classes `tree` can make now with the node that makes each, by class. A class's node is the one the tree has
+/// for its technology. The walk starts from the nodes: few of them pass, and a class is only looked at then.
+fn available_units(world: &crate::World, tree: crate::ids::TechTreeId) -> Vec<(i32, crate::ids::TechNodeId)> {
+    let store = world.tech();
+    let mut units = Vec::new();
+    for &epoch in store.tree_fields(tree).epochs() {
+        let nodes = store.lists(epoch).into_iter().flat_map(|lists| lists.nodes.values());
+        for &node in std::iter::once(&epoch).chain(nodes) {
+            let Some(data) = store.node_data(node).map(|d| &d.fields).filter(|d| d.mMakesUnit) else { continue };
+            if !store.is_available(node) || store.is_obsolete(node) {
+                continue;
+            }
+            let class = crate::ai::names_db::class_at(world, data.mUnitClass);
+            if class.is_some_and(|c| store.tree_get(tree, c.technology() as i32) == Some(node)) {
+                units.push((data.mUnitClass, node));
+            }
+        }
+    }
+    units.sort_by_key(|&(class, _)| class);
+    units.dedup();
+    units
+}
+
 /// Owned inputs for one strategy step. A VM can invoke arbitrary bindings
 /// during execution or destruction, so neither happens in the arena edit.
 struct StepInputs {
@@ -2270,7 +2285,7 @@ fn strategy_step(
     lua.set_installed_time(scripts.installed_time);
     let value = {
         let source = lua.session();
-        next_value::to_value(view, &results, &mut |t| class_name(&source, t))
+        Rc::new(next_value::to_value(view, &results, &mut |t| class_name(&source, t)))
     };
     let mut orders = Value::Nil;
     let mut found = false;
@@ -2300,7 +2315,7 @@ fn strategy_step(
 }
 
 /// TEST ONLY: the shadow's step on the live step's view: the orders and the memory after it must equal the live ones
-fn shadow_step(me: CpHandle, view: &Value, orders: &Value, store: &crate::world::game_hooks::WorldStore) {
+fn shadow_step(me: CpHandle, view: &Rc<Value>, orders: &Value, store: &crate::world::game_hooks::WorldStore) {
     // Take the shadow and the units' state in one read. Close the shadow only
     // after it, since even dropping an interpreter can run Lua.
     let Some((mut shadow, used)) = store.inspect(|world| {
@@ -2603,7 +2618,7 @@ use crate::ai::units_state::{MicroDeadline, MICRO_BUDGET, MICRO_NONE};
 
 /// Run only after the scheduler commits the next deadline and releases the World.
 fn micro_script(time: u32, cp: CpHandle, mut lua: LuaHost) -> (LuaHost, Result<Option<MicroDeadline>, MicroError>) {
-    let arg = Value::Map(vec![(OwnedKey::Str(b"time".to_vec()), Value::Int(time as i64))]);
+    let arg = Rc::new(Value::Map(vec![(OwnedKey::Name("time"), Value::Int(time as i64))]));
     let mut result = Value::Nil;
     let mut found = false;
     let ok = lua.entry(c"micro", true, &arg, MICRO_BUDGET, &mut result, &mut found);

@@ -3,7 +3,7 @@
 // (`c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the calls' `u32` stay)
 #![allow(clippy::unnecessary_cast)]
 
-use crate::gamecpp::globals::sound_manager;
+use ee_audio::sound::managerobj::current as sound_manager;
 
 use crate::gamecpp::records::{complex_of_in, read_unit_in, try_with_unit_in, UnitKey};
 use ee_net::net::ffi_comms::EeNetCommsField;

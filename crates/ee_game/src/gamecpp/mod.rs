@@ -179,7 +179,6 @@ mod texture_pack_scan_tests;
 // ---- round 12, fork D: the Empire Earth directory (EECore11OpB)
 //
 /// cbindgen:ignore
-pub mod globals;
 pub mod posix_main;
 pub mod teams;
 /// cbindgen:ignore
@@ -251,8 +250,6 @@ enum HostCmd<'a> {
         ee_base::math::types::GeRectangle,
     ),
     #[cfg(not(test))]
-    DeleteUiManager(*mut std::ffi::c_void),
-    #[cfg(not(test))]
     UiEditorClearSelection,
     MessageShow(&'a std::ffi::CStr, &'a std::ffi::CStr, u32),
 }
@@ -266,11 +263,6 @@ fn exec_host(cmd: HostCmd<'_>, sim_world: &mut ee_sim::World) -> isize {
             let surface = surf.expect("a surface");
             let surface = surface.surface();
             graphics.with_gx(|gx| surface.fill(gx, &mut RawHost, Some(rect), [0.0; 3], 1.0));
-            0
-        }
-        #[cfg(not(test))]
-        HostCmd::DeleteUiManager(mgr) => {
-            crate::ui_runtime::ui_make::ui_manager_delete(mgr, sim_world);
             0
         }
         #[cfg(not(test))]
@@ -577,11 +569,6 @@ pub(crate) fn write_dump_text(file: FileHandle, text: &str, sim_world: &mut ee_s
     fwrite_bytes(file, text.split('\0').next().unwrap_or_default().as_bytes(), sim_world);
 }
 
-/// Frees `gCheatCodes`.
-pub(crate) fn delete_cheat_codes() {
-    cheats::shutdown();
-}
-
 pub(crate) fn options_player_new() -> P {
     global_objects::opt_slot(global_objects::new_options(), 0)
 }
@@ -616,7 +603,7 @@ pub(crate) fn new_scenario_manager(owner: &crate::sim_world::WorldCell, sim_worl
     let _ = owner;
     #[cfg(not(test))]
     {
-        app_direct_ops::scenario_manager_new(owner, sim_world) as P
+        app_direct_ops::scenario_manager_new(owner, sim_world).to_raw() as P
     }
     #[cfg(test)]
     0
@@ -627,31 +614,29 @@ pub(crate) fn entry_new_client(world_cell: &'static crate::sim_world::WorldCell)
     session_objs::client_new(world_cell);
 }
 
-/// Creates a new server communications object in `gCommunications`.
+/// Creates a new server and makes its session the current one.
 pub(crate) fn entry_new_server(world_cell: &'static crate::sim_world::WorldCell) {
     let adapter = global_objects::with_settings(|p| p.mNetworkAdapter as u32);
     session_objs::server_new(b"EEName", adapter, 0, 0, true, true, world_cell);
 }
 
-/// Deletes `gCommunications` (clearing the global when `detach` is true).
+/// Deletes the current network session (which stays current unless `detach` is true).
 pub(crate) fn comm_delete(detach: bool) {
-    let c =
-        if detach { globals::swap!(gCommunications, core::ptr::null_mut()) } else { globals::get!(gCommunications) };
-    session_objs::comms_delete(c as P);
+    let session = if detach { session_objs::take_current() } else { session_objs::current() };
+    if let Some(session) = session {
+        session_objs::comms_delete(session);
+    }
 }
 
 pub(crate) use crate::campaign::{campaign_delete, campaign_new};
 
-/// Deletes `gGraphics`.
+/// Deletes the graphics object.
 pub(crate) fn gfx_delete(sim_world: &mut ee_sim::World) {
     #[cfg(not(test))]
     {
-        let ptr = globals::swap!(gGraphics, core::ptr::null_mut());
-        if !ptr.is_null() {
-            if let Some(graphics) = crate::rts::graphics::GraphicsId::from_raw(ptr as usize) {
-                crate::rts::graphics::destruct_direct(graphics, sim_world);
-            }
-            crate::rts::graphics::release_record(ptr as P);
+        if let Some(graphics) = crate::rts::graphics::GraphicsId::current() {
+            crate::rts::graphics::destruct_direct(graphics, sim_world);
+            crate::rts::graphics::release_record(graphics.raw());
         }
     }
 }
@@ -725,12 +710,12 @@ pub(crate) fn pl_upgrade_media(
     ee_sim::units::upgrade_media::UpgradeRequest::slot(pl as u64, idx, request).submit(owner, sim_world);
 }
 
-/// OS window actions on `gGameWindow`: 0=hide, 1=raise, 2=set_fixed_size, 3=text_input_start.
+/// OS window actions on the game window: 0=hide, 1=raise, 2=set_fixed_size, 3=text_input_start.
 pub(crate) fn window_os_op(op: u8) {
     #[cfg(not(test))]
     {
         let Some(os) = ee_base::plat_winit::GameWindow::current() else { return };
-        if globals::get!(gGameWindow).is_null() {
+        if game_window().is_none() {
             return;
         }
         match op {
@@ -753,11 +738,10 @@ pub(crate) fn ts_lock(lock: P) -> std::sync::Arc<ee_base::ts::ReadWriteLock> {
     LOCKS.get(lock).expect("live session lock")
 }
 
-/// The game window's owner: None before the window is made and after it is deleted. `gGameWindow` publishes its
-/// key to readers of the legacy slot.
+/// The game window's owner: None before the window is made and after it is deleted.
 static GAME_WINDOW: std::sync::Mutex<Option<ee_render::ge::game_hosts::OwnedWindow>> = std::sync::Mutex::new(None);
 
-/// `gGameWindow`: the game window, or None before the window is made and after it is deleted.
+/// The game window, or None before the window is made and after it is deleted.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn game_window() -> Option<ee_render::ge::cppobj::WindowShell> {
     GAME_WINDOW.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|window| window.shell())
@@ -770,18 +754,12 @@ pub(crate) fn published_window_size() -> Option<(u32, u32)> {
     ee_render::ge::smallobj::window_client_size(key)
 }
 
-/// Publish the window key in the legacy pointer slot. Consumers only compare the token.
 /// The previous owner is returned to the caller for teardown.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn set_game_window(
     window: Option<ee_render::ge::game_hosts::OwnedWindow>,
 ) -> Option<ee_render::ge::game_hosts::OwnedWindow> {
-    let address = window
-        .as_ref()
-        .map_or(core::ptr::null_mut(), |window| core::ptr::without_provenance_mut(window.shell().handle()));
-    let mut owner = GAME_WINDOW.lock().unwrap_or_else(|e| e.into_inner());
-    globals::set!(gGameWindow, address);
-    std::mem::replace(&mut *owner, window)
+    std::mem::replace(&mut *GAME_WINDOW.lock().unwrap_or_else(|e| e.into_inner()), window)
 }
 
 /// One of the effects' draw queues (`queues_draw`'s pass), named by where in the frame it is drawn.
@@ -1059,7 +1037,7 @@ pub(crate) fn mouse_delete() {
     crate::rts::ge_direct::mouse_delete();
 }
 
-/// Creates `gUIManager`.
+/// Creates the UI manager. It is ready once its constructor has run.
 pub(crate) fn new_ui_manager(
     owner: &'static crate::sim_world::WorldCell,
     session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
@@ -1069,17 +1047,17 @@ pub(crate) fn new_ui_manager(
     let _ = (owner, session);
     #[cfg(not(test))]
     {
-        let mgr = crate::ui_runtime::ui_make::ui_manager_new(owner, session, sim_world);
-        globals::set!(gUIManager, mgr);
+        crate::ui_runtime::ui_make::ui_manager_new(owner, session, sim_world).set_ready();
     }
 }
 
-/// Deletes `gUIManager`.
+/// Deletes the UI manager.
 pub(crate) fn delete_ui_manager(sim_world: &mut ee_sim::World) {
     #[cfg(not(test))]
     {
-        let mgr = globals::gUIManager.swap(core::ptr::null_mut(), core::sync::atomic::Ordering::Relaxed);
-        exec_host(HostCmd::DeleteUiManager(mgr), sim_world);
+        if let Some(manager) = crate::ui_runtime::ui_objects::retire_manager() {
+            crate::ui_runtime::ui_make::ui_manager_delete(&manager, sim_world);
+        }
     }
 }
 

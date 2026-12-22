@@ -276,7 +276,7 @@ pub(crate) fn si_start_game<C: Cpp + ?Sized>(
     new_local_server(c, world_cell);
     c.server_stop_ping();
     c.server_set_load_state(true);
-    c.set_local_player_out(false);
+    c.set_local_player_out(false, sim_world);
     c.send_scenario_start_loading();
 }
 

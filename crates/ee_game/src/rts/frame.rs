@@ -141,12 +141,9 @@ pub struct Pointer {
     overlay: Option<&'static str>,
 }
 
-/// The pointer of mouse `mouse` (None with no mouse or no pointer file).
+/// The mouse's pointer (None with no mouse or no pointer file).
 #[cfg(not(test))]
-pub fn pointer(mouse: usize) -> Option<Pointer> {
-    if mouse == 0 {
-        return None;
-    }
+pub fn pointer() -> Option<Pointer> {
     let (position, ptr_idx, ov_idx, shift_mode) = crate::rts::mouse::with(|m| m.pointer_state())?;
     let file = super::mouse::pointer_file(ptr_idx)?;
     let overlay = if shift_mode { super::mouse::pointer_file(ov_idx) } else { None };

@@ -81,20 +81,6 @@ pub const gCampaignAOCAsian: &[u8] = b"AOCAsian";
 pub const gCampaignEEDemo: &[u8] = b"EEDemo";
 pub const gCampaignEELearning: &[u8] = b"EELearningCampaign";
 pub const gU52A280: &[u8] = b"een1ve1s_";
-pub(crate) static GAME_VERSION: LazyLock<RwLock<Vec<u8>>> = LazyLock::new(|| RwLock::new(b"2002.8.17.v1.00".to_vec()));
-
-static MINI_MAP_TRANSFORMATION: std::sync::Mutex<ee_base::math::types::GeTransformation> =
-    std::sync::Mutex::new(ee_base::math::types::GeTransformation {
-        m: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]],
-    });
-
-pub fn minimap_transformation() -> ee_base::math::types::GeTransformation {
-    *MINI_MAP_TRANSFORMATION.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-pub fn set_minimap_transformation(t: ee_base::math::types::GeTransformation) {
-    *MINI_MAP_TRANSFORMATION.lock().unwrap_or_else(|e| e.into_inner()) = t;
-}
 
 /// The save-game version (.rdata 0x4420ac/0x4420b0; the original wrote 0/250). The port's minor versions:
 /// 251 the computer slots' engine (EEGameOptionsPlayer, EEPPlayerHelper; docs/AI_LUA_PLAN.md S0); 252 the next

@@ -11,7 +11,7 @@ use crate::commands::game_actions_host::{ee_screens_gah_run, GaCpp};
 mod sys {
     pub(crate) use crate::gamecpp::game_actions_cpp_host::ga as ee_screenscpp_ga;
     pub(crate) use crate::gamecpp::session_objs::ee_gamecpp_client_reset_fast;
-    pub(crate) use crate::gamecpp::session_objs::{boot, reconnect_wait_timed_out};
+    pub(crate) use crate::gamecpp::session_objs::{boot, current, reconnect_wait_timed_out};
     pub(crate) use crate::gamecpp::utilities::first_selected_unit;
     pub(crate) use crate::gamecpp::utilities::order_at_cursor;
 }
@@ -134,7 +134,6 @@ fn record_case(
 ) -> Option<i64> {
     use crate::commands::game_actions::*;
     use crate::commands::game_actions_host::*;
-    use crate::gamecpp::globals::{get, have};
     use crate::gamecpp::{h, O};
     use ee_net::net::ffi_comms::EeNetCommsField;
     use ee_sim::units::{group_host::GameGroups, group_obj};
@@ -167,7 +166,6 @@ fn record_case(
     let class = || unit().and_then(|u| u.class());
     let current = || world.current_player();
     let comms = crate::gamecpp::net::global;
-    let comms_ptr = || get!(gCommunications) as usize;
     let (op, field) = (key >> 8, (key & 0xff) as i64);
     Some(match (op, field) {
         // the units (GetUnitID, GetPlayer()->GetPlayerID(), GetPlayer(), GetComplexUnit(), GetTileNode() != NULL, ...)
@@ -353,7 +351,7 @@ fn record_case(
         }
         // Recorded EE1 calls have no connected service in AoC.
         _ if matches!(key, EE_SCREENS_GAH_N_LOBBY | EE_SCREENS_GAH_N_LOBBY_CLEAR | EE_SCREENS_GAH_N_LOBBY_REJOIN) => 0,
-        (EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_COMMS) => have!(gCommunications) as i64,
+        (EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_COMMS) => crate::gamecpp::net::present() as i64,
         _ if key == EE_SCREENS_GAH_N_CLEAR => {
             crate::gamecpp::session_objs::clear_communications();
             0
@@ -375,21 +373,21 @@ fn record_case(
             0
         }
         (EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_HAS_LEFT) => {
-            crate::gamecpp::session_objs::with_client_tail(comms_ptr(), |c| c.mHasLeftGame) as i64
+            crate::gamecpp::session_objs::with_current_client(|c| c.mHasLeftGame) as i64
         }
         _ if key == EE_SCREENS_GAH_N_FAST_ID => {
-            crate::gamecpp::session_objs::with_client_tail(comms_ptr(), |c| c.mFastSelectionID) as i64
+            crate::gamecpp::session_objs::with_current_client(|c| c.mFastSelectionID) as i64
         }
         _ if key == EE_SCREENS_GAH_N_CLIENT_MIGRATING => {
-            crate::gamecpp::session_objs::with_client_tail(comms_ptr(), |c| c.mIsMigrating = true);
+            crate::gamecpp::session_objs::with_current_client(|c| c.mIsMigrating = true);
             0
         }
         _ if key == EE_SCREENS_GAH_N_SERVER_FAST_ID => {
-            crate::gamecpp::session_objs::with_server_tail(comms_ptr(), |s| s.mFastSelectionID = i[1] as u8);
+            crate::gamecpp::session_objs::with_current_server(|s| s.mFastSelectionID = i[1] as u8);
             0
         }
         _ if key == EE_SCREENS_GAH_N_SERVER_MIGRATING => {
-            crate::gamecpp::session_objs::with_server_tail(comms_ptr(), |s| s.mIsMigrating = true);
+            crate::gamecpp::session_objs::with_current_server(|s| s.mIsMigrating = true);
             0
         }
         // the edge scroll's speed (the preferences' settings record: GetSideScrollSpeed)
@@ -473,8 +471,8 @@ fn tech(key: u32, i: &[i64; 8], sim_world: &ee_sim::World) -> Option<i64> {
     })(sim_world))
 }
 
-fn minimap_matrix() -> [f32; 6] {
-    let m = crate::gamecpp::global_objects::minimap_transformation().m;
+fn minimap_matrix(owner: &crate::sim_world::WorldCell) -> [f32; 6] {
+    let m = owner.minimap.pixel_to_map().m;
     [m[0][0], m[0][1], m[0][3], m[1][0], m[1][1], m[1][3]]
 }
 
@@ -518,7 +516,7 @@ impl GaHost for CommandContext<'_> {
 
     fn minimap_point(&mut self, action: &mut EeScreensGaFields, _: &mut ee_sim::World) -> (f32, f32) {
         let p = action.data.point;
-        let [x, y] = crate::hud::mini_map::apply(&minimap_matrix(), [p.x, p.y]);
+        let [x, y] = crate::hud::mini_map::apply(&minimap_matrix(self.action_owner()), [p.x, p.y]);
         (x, y)
     }
 
@@ -598,7 +596,7 @@ pub(crate) fn run_minimap(
     session: &SharedWorld,
     sim_world: &mut ee_sim::World,
 ) {
-    let matrix = minimap_matrix();
+    let matrix = minimap_matrix(owner);
     dispatch_queued(owner, crate::sim_world::WorldScope::outputs(sim_world), session, |h| {
         Ga::hud_minimap(h, action, matrix, sim_world)
     });
@@ -782,7 +780,6 @@ fn direct_case(
     use crate::commands::game_actions::*;
     use crate::commands::game_actions_host::*;
     use crate::gamecpp::calamity_objects as cal;
-    use crate::gamecpp::globals::get;
 
     let (op, field) = (key >> 8, (key & 0xff) as i64);
     let terrain = || crate::gamecpp::map::terrain_in(sim_world);
@@ -831,7 +828,7 @@ fn direct_case(
             0
         }
         EE_SCREENS_GAH_N_RESET_FAST => {
-            sys::ee_gamecpp_client_reset_fast(get!(gCommunications) as usize);
+            sys::ee_gamecpp_client_reset_fast();
             0
         }
         EE_SCREENS_GAH_N_CLEAR_SERVER_MESSAGES => {
@@ -839,7 +836,7 @@ fn direct_case(
             0
         }
         EE_SCREENS_GAH_N_WAIT_TIMED_OUT => {
-            sys::reconnect_wait_timed_out(get!(gCommunications) as usize, sim_world);
+            sys::reconnect_wait_timed_out(sys::current().expect("a current session"), sim_world);
             0
         }
         _ => match (op, field) {
@@ -935,7 +932,7 @@ fn direct_case(
                 0
             }
             (EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_BOOT_PLAYER) => {
-                sys::boot(get!(gCommunications) as usize, r.mPlayer as i64, r.mB0D, r.mIsExiting);
+                sys::boot(sys::current().expect("a current session"), r.mPlayer as i64, r.mB0D, r.mIsExiting);
                 0
             }
             // The retired EE1 WonNet dispatcher in AoC always returned zero.
@@ -948,7 +945,7 @@ fn direct_case(
                 };
                 let snd = crate::preload_media::sound_get(sid);
                 let sample = crate::preload_media::sound_sample_id(snd);
-                if let Some(m) = crate::gamecpp::globals::sound_manager() {
+                if let Some(m) = ee_audio::sound::managerobj::current() {
                     m.play(sample as u32, 1.0, 0.0, 1.0, false);
                 }
                 0

@@ -53,7 +53,7 @@ pub(crate) fn manager_swap(form: u32, sim_world: &mut ee_sim::World) {
 
 /// `gUIManager->SetMusicVolume(volume)`.
 pub(crate) fn rc_ui_music_volume(volume: f32) {
-    if let Some(m) = crate::gamecpp::globals::sound_manager() {
+    if let Some(m) = ee_audio::sound::managerobj::current() {
         ee_audio::sound::menu_music::set_volume(m, volume);
     }
 }

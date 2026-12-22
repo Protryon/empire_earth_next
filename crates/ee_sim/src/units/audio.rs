@@ -447,8 +447,11 @@ pub(super) fn project_audio(
 }
 
 impl UnitAudio {
-    pub(super) fn read(world: &crate::World, unit: u64) -> Self {
-        let current = world.units().get_by_handle(unit).and_then(|u| u.complex.mSound);
+    pub(super) fn read(world: &crate::World, unit: impl Into<super::rec::UnitRef>) -> Self {
+        Self::of_sound(world, unit.into().get_in(world.units()).and_then(|u| u.complex.mSound))
+    }
+
+    pub(super) fn of_sound(world: &crate::World, current: Option<SoundInstanceHandle>) -> Self {
         let playing = current.and_then(|id| world.voices.active.get(&id).copied());
         Self { catalog: world.shared.sounds.clone(), current, playing }
     }

@@ -75,7 +75,7 @@ fn update_bounds(mut map: EeScreensMiniMapUpdate, matrix: &ee_base::math::types:
 
 #[cfg(not(test))]
 pub(crate) mod ffi {
-    pub fn ee_screens_mm_update(sim_world: &ee_sim::World) {
+    pub fn ee_screens_mm_update(minimap: &crate::rts::minimap::Published, sim_world: &ee_sim::World) {
         if !sim_world.minimap.installed() {
             return;
         }
@@ -84,7 +84,7 @@ pub(crate) mod ffi {
         let transforms = ee_render::gfx::minimap::transforms(extent);
         let [left, top, right, bottom] = super::update_bounds(map, &transforms.map_to_pixel);
         crate::hud::mm_direct::mm_set_bounds(left, top, right, bottom);
-        crate::gamecpp::global_objects::set_minimap_transformation(transforms.pixel_to_map);
+        minimap.set_pixel_to_map(transforms.pixel_to_map);
     }
 }
 

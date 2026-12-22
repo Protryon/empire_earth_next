@@ -6,8 +6,6 @@
 use crate::units::cu_life::{PulseSample, PulseTint};
 use crate::units::physics::lrintf;
 
-use crate::units::store::EeUnitRecord;
-
 /// The class behavior selected before any callbacks run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum UpdateSequence {
@@ -90,9 +88,6 @@ pub(super) trait TickData: Completion {
     type Heal;
     fn prepare_heal(&mut self) -> Self::Heal;
     fn production_pending(&mut self) -> bool;
-    #[cfg(not(test))]
-    fn record(&self) -> Option<EeUnitRecord>;
-    fn recorded_stats(&self, handle: u64) -> Option<crate::units::stats::EeUnitStatsRecord>;
     fn animal_on_map(&self) -> bool;
     fn physics_model(&self) -> bool;
     fn medic(&self) -> bool;
@@ -119,7 +114,7 @@ pub(super) trait TickData: Completion {
     fn game_time(&self) -> u32;
     fn graze_time(&self) -> u32;
     fn gather_time_2(&self) -> i32;
-    fn grazing_rate(&self, recorded: Option<i32>) -> (i32, f32);
+    fn grazing_rate(&self) -> (i32, f32);
     fn mining_tick(&self) -> MiningTick;
     fn mine_resource_type(&self) -> i32;
     fn harvest(&mut self, resource: i32);
@@ -183,97 +178,25 @@ pub(super) fn open_gate(value: f32, mut set: impl FnMut(GatePart, f32)) {
 
 struct Tick<'a, T: TickData> {
     host: &'a mut T,
-    #[cfg(test)]
-    record: &'a mut dyn FnMut() -> Option<EeUnitRecord>,
 }
 
 impl<T: TickData> Tick<'_, T> {
-    fn record(&mut self) -> Option<EeUnitRecord> {
-        #[cfg(test)]
-        {
-            (self.record)()
-        }
-        #[cfg(not(test))]
-        self.host.record()
-    }
-    fn regenerates(&mut self) -> bool {
-        self.record()
-            .and_then(|r| self.host.recorded_stats(r.stats))
-            .map_or_else(|| self.host.regenerates(), |s| s.regeneration > 0)
-    }
-    fn owner(&mut self) -> u32 {
-        self.record().map_or_else(|| self.host.owner(), |r| r.owner)
-    }
-    fn tile_x(&mut self) -> i32 {
-        self.record().map_or_else(|| self.host.tile_x(), |r| r.tile_x as i32)
-    }
-    fn command(&mut self) -> u32 {
-        self.record().map_or_else(|| self.host.command(), |r| r.command as u32)
-    }
-    fn goal_kind(&mut self) -> i32 {
-        self.record().map_or_else(|| self.host.goal_kind(), |r| r.goal_kind)
-    }
-    fn unit_type(&mut self) -> u32 {
-        self.record().map_or_else(|| self.host.unit_type(), |r| r.unit_type as u32)
-    }
-    fn hit_points(&mut self) -> i32 {
-        self.record().map_or_else(|| self.host.hit_points(), |r| r.hit_points as i32)
-    }
-    fn family(&mut self) -> u32 {
-        self.record().map_or_else(|| self.host.family(), |r| r.family as u32)
-    }
-    fn built(&mut self) -> bool {
-        self.record().map_or_else(|| self.host.built(), |r| r.built != 0)
-    }
-    fn flight_time(&mut self) -> i32 {
-        self.record().map_or_else(|| self.host.flight_time(), |r| r.flight_time as i32)
-    }
-    fn stats_power(&mut self) -> i32 {
-        self.record()
-            .and_then(|r| self.host.recorded_stats(r.stats))
-            .map_or_else(|| self.host.stats_power(), |s| s.power as i32)
-    }
-    fn gather_time_2(&mut self) -> i32 {
-        self.record()
-            .and_then(|r| self.host.recorded_stats(r.stats))
-            .map_or_else(|| self.host.gather_time_2(), |s| s.gather_times[2] as i32)
-    }
-    fn grazing_rate(&mut self) -> (i32, f32) {
-        let recorded = self.record().and_then(|r| self.host.recorded_stats(r.stats)).map(|s| s.gather_times[6] as i32);
-        self.host.grazing_rate(recorded)
+    fn herd_or_nature(&self) -> bool {
+        self.host.herd() || self.host.owner() == 0
     }
 
-    // Only combine adjacent reads from a live record.
-    fn herd_or_nature(&mut self) -> bool {
-        match self.record() {
-            Some(r) => r.herd != 0 || r.owner == 0,
-            None => self.host.herd() || self.owner() == 0,
-        }
+    fn active_flight_time(&self) -> Option<i32> {
+        (self.host.command() != ACTION_IDLE).then(|| self.host.flight_time())
     }
 
-    fn active_flight_time(&mut self) -> Option<i32> {
-        match self.record() {
-            Some(r) => (r.command as u32 != ACTION_IDLE).then_some(r.flight_time as i32),
-            None => (self.host.command() != ACTION_IDLE).then(|| self.flight_time()),
-        }
-    }
-
-    fn building_type_and_standing(&mut self) -> (u32, bool) {
-        match self.record() {
-            Some(r) => (
-                r.unit_type as u32,
-                (r.family as u32 == FAMILY_WALLS || r.unit_type as u32 == UNIT_TYPE_HOUSE) && r.hit_points > 0,
-            ),
-            None => {
-                let kind = self.host.unit_type();
-                let standing = (self.family() == FAMILY_WALLS || kind == UNIT_TYPE_HOUSE) && self.hit_points() > 0;
-                (kind, standing)
-            }
-        }
+    fn building_type_and_standing(&self) -> (u32, bool) {
+        let kind = self.host.unit_type();
+        let standing = (self.host.family() == FAMILY_WALLS || kind == UNIT_TYPE_HOUSE) && self.host.hit_points() > 0;
+        (kind, standing)
     }
 
     fn attack_frame(&mut self, face: bool) -> bool {
-        match self.command() {
+        match self.host.command() {
             ACTION_ATTACK_ENEMY_UNIT | ACTION_ATTACK_LOCATION | ACTION_WAIT_FOR_RELOAD => true,
             ACTION_FACE_LOCATION => face,
             ACTION_UNIT_ROTTING => {
@@ -286,7 +209,7 @@ impl<T: TickData> Tick<'_, T> {
 
     /// the class has a physics model and the unit is on the map
     fn can_step(&mut self) -> bool {
-        self.host.physics_model() && self.tile_x() != OFF_MAP
+        self.host.physics_model() && self.host.tile_x() != OFF_MAP
     }
 }
 
@@ -348,10 +271,10 @@ impl<T: TickData> Tick<'_, T> {
     fn flight(&mut self, landable: bool) -> Option<(u32, i32, i32)> {
         let time = self.active_flight_time()?;
         let left = flight_left(time, self.host.tick_ms());
-        if !self.host.cinematic() && (!landable || self.owner() != 0) {
+        if !self.host.cinematic() && (!landable || self.host.owner() != 0) {
             self.host.set_flight_time(left);
         }
-        match self.command() {
+        match self.host.command() {
             ACTION_CIRCLE | ACTION_WAIT_FOR_LANDING_CLEARANCE | ACTION_CIRCLE_AIRTRAFFIC_CONTROLLER => None,
             _ => Some((self.host.physics_order(), time, left)),
         }
@@ -372,7 +295,7 @@ impl<T: TickData> Tick<'_, T> {
     }
 
     fn mine(&mut self) -> Action<T::Heal> {
-        if self.command() != ACTION_GATHER_RESOURCE {
+        if self.host.command() != ACTION_GATHER_RESOURCE {
             return Action::Done;
         }
         let MiningTick { time, elapsed, mine } = self.host.mining_tick();
@@ -387,7 +310,7 @@ impl<T: TickData> Tick<'_, T> {
     }
 
     fn gate(&mut self) {
-        let command = self.command();
+        let command = self.host.command();
         if let Some(mut open) = self.host.gate_opening().filter(|_| matches!(command, ACTION_OPENING | ACTION_CLOSING))
         {
             if command == ACTION_OPENING {
@@ -406,14 +329,16 @@ impl<T: TickData> Tick<'_, T> {
     }
 
     fn farm(&mut self) {
-        if self.unit_type() != UNIT_TYPE_ROBOTIC_FARM || self.host.game_time() < self.host.graze_time() || !self.built()
+        if self.host.unit_type() != UNIT_TYPE_ROBOTIC_FARM
+            || self.host.game_time() < self.host.graze_time()
+            || !self.host.built()
         {
             return;
         }
         self.host.harvest(RESOURCE_FOOD);
         self.host.record_farm_food();
         let time = self.host.game_time();
-        let (delay, scale) = self.grazing_rate();
+        let (delay, scale) = self.host.grazing_rate();
         let graze = time.wrapping_add_signed(lrintf(scale * delay as f32));
         self.host.set_graze_time(graze);
     }
@@ -422,7 +347,7 @@ impl<T: TickData> Tick<'_, T> {
         use UpdateSequence::*;
         match kind {
             Ambient => {
-                if self.command() == ACTION_UNIT_ROTTING {
+                if self.host.command() == ACTION_UNIT_ROTTING {
                     let time = self.host.rotting();
                     self.host.set_parts_rotting(time);
                 }
@@ -435,8 +360,8 @@ impl<T: TickData> Tick<'_, T> {
             Building | MiningBuilding => self.building(),
             Landable | AirAnimal => Action::Flight(self.flight(kind == Landable)),
             Land if self.herd_or_nature() || self.host.animal_on_map() => Action::Animal,
-            Naval if self.unit_type() == UNIT_TYPE_RES_FISH => Action::Fish,
-            Fortress if self.unit_type() == UNIT_TYPE_TELEPORTER => {
+            Naval if self.host.unit_type() == UNIT_TYPE_RES_FISH => Action::Fish,
+            Fortress if self.host.unit_type() == UNIT_TYPE_TELEPORTER => {
                 self.host.regenerate_power();
                 self.movement(kind)
             }
@@ -455,7 +380,7 @@ impl<T: TickData> Tick<'_, T> {
     fn attack(&mut self, kind: UpdateSequence, steps: u32) -> Action<T::Heal> {
         use UpdateSequence::*;
         match kind {
-            Landable => match self.command() {
+            Landable => match self.host.command() {
                 ACTION_ATTACK_ENEMY_UNIT | ACTION_ATTACK_LOCATION | ACTION_WAIT_FOR_RELOAD => {
                     return Action::Attack { steps, fire: true }
                 }
@@ -471,7 +396,7 @@ impl<T: TickData> Tick<'_, T> {
                 _ => {}
             },
             AirAnimal => {
-                match self.command() {
+                match self.host.command() {
                     ACTION_RESOURCES_ROTTING => self.host.resources_rotting(),
                     ACTION_UNIT_ROTTING => {
                         self.host.rotting();
@@ -481,7 +406,7 @@ impl<T: TickData> Tick<'_, T> {
                 return Action::Done;
             }
             Transport | LandTransport | HelicopterTransport | Fortress | NavalCitizen => {
-                if self.command() == ACTION_UNIT_ROTTING {
+                if self.host.command() == ACTION_UNIT_ROTTING {
                     self.host.rotting();
                 }
             }
@@ -498,25 +423,15 @@ impl<T: TickData> Tick<'_, T> {
 }
 
 impl Read {
-    pub(super) fn prepare<T: TickData>(
-        self,
-        kind: UpdateSequence,
-        host: &mut T,
-        #[cfg(test)] record: &mut dyn FnMut() -> Option<EeUnitRecord>,
-    ) -> Action<T::Heal> {
-        let mut tick = Tick {
-            host,
-            #[cfg(test)]
-            record,
-        };
-        let t = &mut tick;
+    pub(super) fn prepare<T: TickData>(self, kind: UpdateSequence, host: &mut T) -> Action<T::Heal> {
+        let t = &mut Tick { host };
         match self {
             Self::Begin => t.start(kind),
             Self::Step => t.movement(kind),
             Self::FlightOrder { state, next, time, left } => {
                 if state == FLIGHT_STATE_5
                     || next == FLIGHT_STATE_5
-                    || ((kind != UpdateSequence::Landable || t.command() != ACTION_FACE_ENEMY_UNIT)
+                    || ((kind != UpdateSequence::Landable || t.host.command() != ACTION_FACE_ENEMY_UNIT)
                         && (time / 1000 > left / 1000 || left / 1000 == 0))
                 {
                     t.host.set_physics_order(next);
@@ -548,16 +463,16 @@ impl Read {
             Self::Medic(steps) => {
                 let goal = if t.host.medic() {
                     t.host.heal_search_timer();
-                    (t.goal_kind() == GOAL_HEAL_UNIT).then(|| t.host.prepare_heal())
+                    (t.host.goal_kind() == GOAL_HEAL_UNIT).then(|| t.host.prepare_heal())
                 } else {
                     None
                 };
                 Action::Heal { steps, goal }
             }
-            Self::Regeneration(steps) => Action::Regenerate { steps, enabled: t.regenerates() },
+            Self::Regeneration(steps) => Action::Regenerate { steps, enabled: t.host.regenerates() },
             Self::PriestCommand(steps) => {
                 t.host.regenerate_power();
-                match t.command() {
+                match t.host.command() {
                     ACTION_ATTACK_ENEMY_UNIT | ACTION_ATTACK_LOCATION | ACTION_WAIT_FOR_RELOAD => {
                         return Action::Attack { steps, fire: true }
                     }
@@ -573,7 +488,7 @@ impl Read {
             Self::ClearConversion => t.clear_conversion(),
             Self::Building => t.building(),
             Self::Capitol => {
-                if t.stats_power() > 0 {
+                if t.host.stats_power() > 0 {
                     t.host.done();
                     t.host.regenerate_power();
                 }
@@ -591,7 +506,7 @@ impl Read {
             Self::CreditMine => {
                 let resource = t.host.mine_resource_type();
                 t.host.harvest(resource);
-                let gather = t.gather_time_2();
+                let gather = t.host.gather_time_2();
                 t.host.set_work_timer(gather);
                 Action::Done
             }
@@ -896,9 +811,6 @@ mod tests {
             self.log.push((TRACE_CONTINUE_PRODUCTION, 0, 0));
             self.queued
         }
-        fn recorded_stats(&self, _handle: u64) -> Option<crate::units::stats::EeUnitStatsRecord> {
-            None
-        }
         fn animal_on_map(&self) -> bool {
             self.animal_on_map
         }
@@ -977,8 +889,8 @@ mod tests {
         fn gather_time_2(&self) -> i32 {
             self.gather_time_2
         }
-        fn grazing_rate(&self, recorded: Option<i32>) -> (i32, f32) {
-            (recorded.unwrap_or(self.gather_time_6), self.work_time_factor)
+        fn grazing_rate(&self) -> (i32, f32) {
+            (self.gather_time_6, self.work_time_factor)
         }
         fn mining_tick(&self) -> MiningTick {
             MiningTick { time: self.work_timer, elapsed: self.tick_ms, mine: self.mine.then_some(101) }
@@ -1136,23 +1048,17 @@ mod tests {
     }
 
     impl UpdateSequence {
-        fn run(
-            self,
-            frame: u32,
-            host: &mut Mock,
-            record: &mut dyn FnMut() -> Option<EeUnitRecord>,
-            sim_world: &mut crate::World,
-        ) {
+        fn run(self, frame: u32, host: &mut Mock, sim_world: &mut crate::World) {
             let mut read = Some(Read::Begin);
             while let Some(phase) = read {
                 host.phases += 1;
-                read = phase.prepare(self, host, record).run(self, frame, host, sim_world);
+                read = phase.prepare(self, host).run(self, frame, host, sim_world);
             }
         }
     }
 
     fn run(kind: UpdateSequence, m: &mut Mock, sim_world: &mut crate::World) {
-        kind.run(9, m, &mut || None, sim_world);
+        kind.run(9, m, sim_world);
     }
 
     fn soldier() -> Mock {
@@ -1183,7 +1089,7 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let mut m = soldier();
         m.after_animate = Some(ACTION_ATTACK_LOCATION);
-        UpdateSequence::Land.run(u32::MAX, &mut m, &mut || None, sim_world);
+        UpdateSequence::Land.run(u32::MAX, &mut m, sim_world);
         assert!(m.log.contains(&(TRACE_FIRE_ON_ATTACK_FRAME, 77, i64::from(u32::MAX))));
     }
 
@@ -1263,21 +1169,6 @@ mod tests {
     }
 
     #[test]
-    fn the_record_answers_the_store_fields() {
-        let sim_world = &mut crate::World::new();
-        let mut m = soldier();
-        // the record says: in a herd
-        let rec = EeUnitRecord { herd: 1, owner: 2, ..Default::default() };
-        UpdateSequence::Land.run(9, &mut m, &mut || Some(rec), sim_world);
-        assert_eq!(ops(&m), vec![TRACE_ANIMAL]);
-        // a wall's family and hit points from the record
-        let mut m = soldier();
-        let rec = EeUnitRecord { family: i64::from(FAMILY_WALLS), hit_points: 5, ..Default::default() };
-        UpdateSequence::Building.run(9, &mut m, &mut || Some(rec), sim_world);
-        assert!(m.log.is_empty());
-    }
-
-    #[test]
     fn citizen_resamples_production_only_after_a_firing_callback() {
         let sim_world = &mut crate::World::new();
         let mut idle = soldier();
@@ -1341,7 +1232,7 @@ mod tests {
     fn teleporter_power_and_health_sample_share_the_fortress_opening() {
         let mut host = soldier();
         host.unit_type = UNIT_TYPE_TELEPORTER;
-        let movement = Read::Begin.prepare(UpdateSequence::Fortress, &mut host, &mut || None);
+        let movement = Read::Begin.prepare(UpdateSequence::Fortress, &mut host);
         assert_eq!(ops(&host), [TRACE_REGENERATE_POWER, TRACE_LAST_HIT_POINTS]);
         assert!(matches!(movement, Action::Move(true)));
     }
@@ -1380,14 +1271,14 @@ mod tests {
         let mut host = soldier();
         host.command = ACTION_ATTACK_LOCATION;
         let kind = UpdateSequence::BasicPriest;
-        let fire = Read::PriestCommand(77).prepare(kind, &mut host, &mut || None);
+        let fire = Read::PriestCommand(77).prepare(kind, &mut host);
         assert_eq!(ops(&host), [TRACE_REGENERATE_POWER]);
         host.log.clear();
         let next = fire.run(kind, 9, &mut host, sim_world).unwrap();
         assert_eq!(ops(&host), [TRACE_FIRE_ON_ATTACK_FRAME]);
         // The callback may have installed a conversion while the arena was free.
         host.conversion_start = 3;
-        let cleanup = next.prepare(kind, &mut host, &mut || None);
+        let cleanup = next.prepare(kind, &mut host);
         assert_eq!(ops(&host), [TRACE_FIRE_ON_ATTACK_FRAME, TRACE_CLEAR_CONVERSION_START]);
         assert!(cleanup.run(kind, 9, &mut host, sim_world).is_none());
         assert_eq!(&ops(&host)[2..], &[TRACE_RELEASE_CONVERSION_EFFECT, TRACE_HIDE_CONVERSION_EFFECTS]);
@@ -1477,36 +1368,6 @@ mod tests {
 
     fn building_mock() -> Mock {
         Mock { owner: 2, hit_points: 100, ..Default::default() }
-    }
-
-    #[test]
-    fn adjacent_fields_share_one_refresh_until_a_host_operation() {
-        let mut host = Mock::default();
-        let mut reads = 0;
-        let mut record = || {
-            reads += 1;
-            Some(EeUnitRecord {
-                owner: 0,
-                command: i64::from(ACTION_ATTACK_LOCATION),
-                flight_time: 42,
-                family: i64::from(FAMILY_WALLS),
-                hit_points: 5,
-                ..Default::default()
-            })
-        };
-        let mut u = Tick { host: &mut host, record: &mut record };
-        assert!(u.herd_or_nature());
-        assert_eq!(u.active_flight_time(), Some(42));
-        assert!(u.building_type_and_standing().1);
-        assert_eq!(reads, 3);
-
-        // On a missing first record the host supplies the command. The second
-        // field must use a newly available record, not the host's old time.
-        let mut answers = [None, Some(EeUnitRecord { flight_time: 17, ..Default::default() })].into_iter();
-        host.command = ACTION_ATTACK_LOCATION;
-        let mut record = || answers.next().unwrap();
-        let mut u = Tick { host: &mut host, record: &mut record };
-        assert_eq!(u.active_flight_time(), Some(17));
     }
 
     #[test]

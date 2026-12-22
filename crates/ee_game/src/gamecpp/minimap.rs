@@ -123,11 +123,13 @@ static LIGHT: std::sync::LazyLock<GeVector> = std::sync::LazyLock::new(|| {
 });
 
 /// The world has another map, or its map another size.
-pub fn ee_gamecpp_minimap_set_map(map: P, sim_world: &mut ee_sim::World) {
+pub fn ee_gamecpp_minimap_set_map(minimap: &crate::rts::minimap::Published, map: P, sim_world: &mut ee_sim::World) {
     let r = super::map::rts(map, sim_world);
     sim_world.minimap.push(Change::Extent { height: r.mL195610, width: r.mL195614, size: r.mSize as i32 });
     #[cfg(not(test))]
-    crate::hud::mini_map_calls::ffi::ee_screens_mm_update(sim_world);
+    crate::hud::mini_map_calls::ffi::ee_screens_mm_update(minimap, sim_world);
+    #[cfg(test)]
+    let _ = minimap;
 }
 
 /// The sight, the units and the buildings are drawn again from the world.

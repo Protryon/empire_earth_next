@@ -1,7 +1,6 @@
 //! World views over borrowed world records and owned player, class and unit fixtures.
 
 use super::check::{digest, EeWorldViewDigest};
-use super::player_fields::EePlayerHead;
 use super::unit::Unit;
 use super::unit_class::UnitClass;
 use super::unit_class_upgrade::UnitClassUpgrade;
@@ -12,7 +11,7 @@ use crate::records::{EeRtsWorldFields, EeWorldFields};
 #[derive(Default)]
 pub(crate) struct FakePlayer {
     /// the vtable pointer and the four record bases, as every `EEPlayer` starts (with its colours)
-    pub(crate) head: EePlayerHead,
+    pub(crate) head: crate::world::Player,
 }
 
 #[derive(Default)]
@@ -542,9 +541,8 @@ fn a_unit_by_id_is_the_stores_object() {
     let id = 0x7e00_0001;
     let object = f.soldier_addr as u64;
     crate::world::game_hooks::with_world_mut(|world| {
-        world.with_unit_store_ctx(|s, _| {
-            s.insert(crate::units::store::EeUnitRecord { id, object, ..Default::default() })
-        })
+        let unit = world.units().id_of_handle(object).unwrap();
+        world.insert_listing(id, crate::units::store::Listing { unit, object, owner: 0, player: 0 });
     });
     let t = read_token();
     assert_eq!(t.with_unit(crate::ids::SavedUnitId::new(id), |u| u.handle()), Some(object));
@@ -558,7 +556,7 @@ fn a_unit_by_id_is_the_stores_object() {
     assert_eq!(t.with_unit(crate::ids::SavedUnitId::new(id), |u| u.handle()), Some(object));
     crate::world::game_hooks::with_world_mut(|w| w.units_mut().remove(f.soldier_id));
     assert!(t.with_unit(crate::ids::SavedUnitId::new(id), |_| ()).is_none());
-    crate::world::game_hooks::with_world_mut(|world| world.with_unit_store_ctx(|s, _| s.remove(id, object)));
+    crate::world::game_hooks::with_world_mut(|world| world.unit_store.clear());
 }
 
 #[test]
