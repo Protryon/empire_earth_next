@@ -1049,7 +1049,7 @@ pub(crate) fn start_game(
             continue;
         }
         if let Some(cp) = ee_sim::ai::CpHandle::resolve(sim_world, pl as u64) {
-            ee_sim::cp::player_game::refresh_resource_centers_in(owner, cp.player_handle(), sim_world);
+            ee_sim::cp::player_game::refresh_resource_centers_in(owner, cp.player_handle().raw_u64(), sim_world);
         } else {
             ee_sim::units::player_kind::refresh_town_groups_in(owner, pl as u64, sim_world);
         }
@@ -1162,6 +1162,22 @@ pub(crate) fn update_land_continents(_owner: &crate::sim_world::WorldCell, sim_w
 /// EEWorld::CreatePlayers: the game state's players installed (their pending units placed, tech trees, map
 /// restrictions and variant hit points applied, media loaded); a loaded game's pointers repaired and flagged computer
 /// players replaced.
+/// What the civilizations of the players have from the mods' traits, for the players that a saved game or a scenario
+/// brings: their units stay as they are.
+pub(crate) fn apply_standing_traits(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
+    if sim_world.data().civilizations.traits.is_empty() {
+        return;
+    }
+    #[cfg(not(test))]
+    for i in 1..super::state::players_len() {
+        if let Some(player) = ee_sim::ids::PlayerHandle::from_u64(super::state::player(i) as u64) {
+            ee_sim::tech::traits::apply(owner, player, false, sim_world);
+        }
+    }
+    #[cfg(test)]
+    let _ = owner;
+}
+
 fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P, sim_world: &mut ee_sim::World) {
     let loaded = crate::gamecpp::records::state_record(st).mIsLoadedGame;
     let major = crate::gamecpp::records::state_record(st).mMajorVersion as i64;
@@ -1251,6 +1267,8 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P, sim_wo
     ee_sim::units::placement::flush_in(owner, sim_world);
     if crate::gamecpp::records::state_record(st).mInScenarioEditor == true {
         world_add_computers(owner, w, st, sim_world);
+    } else {
+        apply_standing_traits(owner, sim_world);
     }
     let mut i: i64 = 0;
     while (i as usize) < super::state::loaded_len() {

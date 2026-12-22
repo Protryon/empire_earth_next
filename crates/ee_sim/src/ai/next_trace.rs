@@ -651,7 +651,7 @@ impl Activity {
             c.next_stats = time.wrapping_add(30000);
             true
         });
-        due.then(|| Self::read(world, player, CpHandle(player.handle())))
+        due.then(|| Self::read(world, player, CpHandle(player.key())))
     }
 
     pub(super) fn write_losses(&self, store: &WorldStore, me: CpHandle) {

@@ -30,6 +30,7 @@
 //! - [`capture_rec`]: the capture's plain tech records (node, epoch and tree states; TCST, EVHP, CALC) and the
 //!   TRTE, EVUN and TNWK collections (TEST ONLY).
 //! - [`civ`]: the civilization manager's and the civilization powers' tables and their queries (whole in Rust).
+//! - [`traits`]: what a civilization has from the running mods: units replaced, and drawn as others.
 //! - [`civ_apply`]: an upgrade applied to a player, a level on a class's upgrade and a power granted, over a host.
 //! - [`civ_file`]: a civilization file's bytes read, a file applied to a player, a player's upgrade request granted.
 
@@ -88,6 +89,7 @@ pub mod pricing;
 pub mod store;
 pub mod sweep;
 pub mod tech_ids;
+pub mod traits;
 pub mod tree;
 pub mod tree_objects;
 

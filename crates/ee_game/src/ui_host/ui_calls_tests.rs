@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::ui_host::game_cpp::Fake;
+use crate::ui_runtime::ui_game_calls::queue_op;
 use crate::ui_runtime::ui_thread::EE_SCREENS_UI_EV_MUSIC_VOLUME;
 
 #[test]
@@ -98,10 +99,10 @@ fn the_game_starts() {
     assert_eq!(f.calls(), "fpu_set_precision_53()");
     let mut f = Fake::default();
     f.answer("communications", &[1]);
-    ui_game(&mut f, EE_SCREENS_UG_OP_NEW_CLIENT, 0, 0, sim_world, crate::sim_world::cell());
+    queue_op(&mut f, QueueOp::NewClient, 0, crate::sim_world::cell());
     assert_eq!(f.calls(), "communications()\ndelete_communications()\nnew_client()\nclient_start_threads()");
     let mut f = Fake::default();
-    ui_game(&mut f, EE_SCREENS_UG_OP_NEW_CLIENT, 0, 0, sim_world, crate::sim_world::cell());
+    queue_op(&mut f, QueueOp::NewClient, 0, crate::sim_world::cell());
     assert_eq!(f.calls(), "communications()");
     let mut f = Fake::default();
     ui_game(&mut f, EE_SCREENS_UG_OP_SERVER_LOAD, 0, 0, sim_world, crate::sim_world::cell());

@@ -1349,7 +1349,7 @@ fn drawn_unit(
                     scale: pm.scale,
                     frame: pm.frame,
                 };
-                (placed, pm.built_volumes)
+                (placed, pm.built_volumes())
             });
             Some((u.unit_id()?, u.handle() as P, facts, complex, physical))
         },

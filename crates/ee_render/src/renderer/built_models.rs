@@ -14,7 +14,6 @@
 //! bounding radii reach the effects' saved state (EFST), so they must be the GE model's to the bit.
 
 use ee_base::math::types::{Ge3DPoint, GeBoundingBox};
-use ee_sim::geom::collision::CollisionModelId;
 use ee_sim::world::unit::ModelVolumes;
 
 use crate::gfx::mesh::{
@@ -410,12 +409,7 @@ impl BuiltModels {
     /// `GetCenter()`, `GetBoundingRadius(0)` and `GetBoundingBox(0)` (None for a stale model).
     pub fn bounding_volumes(&self, id: BuiltModelId) -> Option<ModelVolumes> {
         let m = self.models.get(id)?;
-        Some(ModelVolumes {
-            collision_model: CollisionModelId::NULL,
-            center: m.center,
-            radius: m.radius,
-            bbox: m.bounds,
-        })
+        Some(ModelVolumes { center: m.center, radius: m.radius, bbox: m.bounds })
     }
 
     /// Every vertex's texture coordinate `axis` moved by `delta`; with `keep`, the old values kept for

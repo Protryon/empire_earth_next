@@ -174,12 +174,6 @@ pub(crate) fn ui_message(
             game.post_load(false, false);
             0
         }
-        EE_SCREENS_UI_OP_LOAD_SAVED_GAME => {
-            if let Some(file) = owner.take_saved_game() {
-                load_saved_game(game, ee_base::fs::FileHandle::own(file), sim_world);
-            }
-            0
-        }
         EE_SCREENS_UI_OP_SAVE_AND_TEST => {
             save_and_test_scenario(game, sim_world);
             0
@@ -188,24 +182,8 @@ pub(crate) fn ui_message(
             test_scenario(game, sim_world);
             0
         }
-        EE_SCREENS_UI_OP_CLOSE_EDITOR => {
-            close_scenario_editor(game, sim_world);
-            0
-        }
-        EE_SCREENS_UI_OP_ENTER_EDITOR => {
-            enter_editor_request(game, a != 0, sim_world);
-            0
-        }
-        EE_SCREENS_UI_OP_CANCEL_GAME => {
-            cancel_game(game, sim_world);
-            0
-        }
         EE_SCREENS_UI_OP_LOAD_FROM_EDITOR => {
             start_loading_from_editor(game, sim_world);
-            0
-        }
-        EE_SCREENS_UI_OP_RESTART => {
-            restart_game(game, sim_world);
             0
         }
         EE_SCREENS_UI_OP_CIV_BUILDER => {

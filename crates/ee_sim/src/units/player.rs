@@ -1206,8 +1206,8 @@ impl UnitGrant {
         let tree = BoundTree::resolve(world, id)?;
         let action = match *self {
             Self::Begin => {
-                let tech =
-                    source.unit().and_then(|u| world.class(u.unit.mUnitClass?)).map_or(0, |c| c.fields.mTechnology);
+                let class = source.unit().and_then(|u| world.class(u.unit.mUnitClass?));
+                let tech = class.map_or(0, |class| world.technology_of(world.player_by_handle(player), class));
                 let restore =
                     world.tech().tree_get(id, tech).is_some_and(|node| !world.tech().fields(node).mIsAvailable);
                 *self = Self::Enabled { tech, restore };
