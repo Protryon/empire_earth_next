@@ -1,69 +1,11 @@
-//! The UI cluster's host cases answered on Rust objects directly (round 2): the main game form's host
-//! (`ee_screenscpp_main_form`) ops on the UI manager's and the main form's records, the toolkit's objects, the sound
-//! manager (an `SESoundManager*` is its `EeSoundManager`) and the UI thread's posts. Each answer is its C++ case's
-//! statement; an op that is not here goes on to the C++ host (`None`). Only the hosts' adapters call this module.
+//! The UI cluster's host cases answered on Rust objects directly (round 2): the UI thread's messages and the screens'
+//! calls on the main form's record and the toolkit's objects. Each answer is its C++ case's statement; an op that is
+//! not here goes on to the C++ host (`None`). Only the hosts' adapters call this module.
 
 // (the casts of the C `unsigned long`s are no-ops on Windows and conversions on LP64)
 #![allow(clippy::unnecessary_cast)]
 
-use std::sync::atomic::{AtomicBool, Ordering};
-
-use ee_audio::sound::managerobj::current as sound_manager;
-
 use crate::hud::main_form::*;
-use crate::ui_runtime::ui_objects;
-
-/// `gUnitSelected` (0x56488c): a unit is selected (the main form draws the unit panels' backgrounds).
-static UNIT_SELECTED: AtomicBool = AtomicBool::new(false);
-
-/// The main game form's ops on the records, the main form's toolkit objects, the sound manager and the posts.
-pub(crate) fn main_form(op: u32, a: i64, b: i64) -> Option<i64> {
-    let main = ui_objects::main_game_word;
-    Some(match op {
-        EE_SCREENS_MF_OP_SET_UNIT_SELECTED => {
-            UNIT_SELECTED.store(a != 0, Ordering::Relaxed);
-            0
-        }
-        EE_SCREENS_MF_OP_UNIT_SELECTED => UNIT_SELECTED.load(Ordering::Relaxed) as i64,
-        EE_SCREENS_MF_OP_REFRESH_MAIN_FORM => {
-            crate::hud::main_form_fields::with_fields(main(), |r| r.mRefreshGroup = true);
-            0
-        }
-        EE_SCREENS_MF_OP_MAIN_UI_STATE => {
-            crate::hud::main_form_fields::with_fields(main(), |r| i64::from(r.mUIState)).unwrap_or(0)
-        }
-        EE_SCREENS_MF_OP_MAIN_ENTITY_GROUP => {
-            crate::iced_ui::hud_model::record_group(a as u32, b != 0);
-            0
-        }
-        EE_SCREENS_MF_OP_MAIN_BACKGROUND => {
-            crate::iced_ui::hud_model::record_background(a as u32, b != 0);
-            0
-        }
-        EE_SCREENS_MF_OP_UPDATE_JIT => {
-            // (gUserInterface->UpdateJITManufacturing() when there is the UI object)
-            ui_objects::UiSignal::RefreshGroup.post();
-            0
-        }
-        EE_SCREENS_MF_OP_SET_MUTED => {
-            if let Some(m) = sound_manager() {
-                m.set_muted(a != 0);
-            }
-            0
-        }
-        EE_SCREENS_MF_OP_MUTED => i64::from(sound_manager().and_then(|m| m.muted()).unwrap_or(false)),
-        EE_SCREENS_MF_OP_PLAY_TIME => {
-            i64::from(sound_manager().and_then(|m| m.total_play_time(a as u32)).unwrap_or(-1))
-        }
-        EE_SCREENS_MF_OP_LATENCY => {
-            if let Some(m) = sound_manager() {
-                let _ = m.set_latency(a as u32);
-            }
-            0
-        }
-        _ => return None,
-    })
-}
 
 /// `kFormSplash`, its `kSplashLoadLabel` (ee/EEUIManager.h).
 const FORM_SPLASH: u32 = 23;
@@ -86,10 +28,7 @@ pub(crate) fn ui_message(op: u32, a: i64, sim_world: &ee_sim::World) -> Option<i
                 })
             };
             if let Some(id) = id {
-                crate::iced_ui::hud_model::record_label(
-                    EE_SCREENS_MF_CTL_TITLE as u32,
-                    resource_string(id).unwrap_or(b""),
-                );
+                crate::iced_ui::hud_model::record_label(EE_SCREENS_MF_CTL_TITLE, resource_string(id).unwrap_or(b""));
             }
         }
         EE_SCREENS_UI_OP_LOADING_TEXT => {
