@@ -1,0 +1,27 @@
+--- a/classic_lua/research.lua
++++ b/classic_lua/research.lua
+@@ -155,4 +155,11 @@
+         if t == nil or not t.available
+             or (t.kind == 9 and not ai.tech_allowed(id)) then
++            return false
++        end
++        -- A building can consume the apparent surplus between selection and
++        -- dispatch. Defer this mining request and keep scanning other orders.
++        local mining = M.state(memory).mining_request
++        if mining and mining[id] and (view.stock.wood < (t.cost.wood or 0) + 100
++            or view.stock.food < (t.cost.food or 0) + 150) then
+             return false
+         end
+@@ -232,4 +239,6 @@
+     local id = table.remove(rs.candidates, best)
+     M.research(view, memory, id)
++    rs.mining_request = rs.mining_request or {}
++    rs.mining_request[id] = true
+     print(string.format("classic_lua trial.metals id=%d workers=%d", id, workers))
+     return true
+@@ -389,4 +398,5 @@
+         for k = 1, #list do
+             if try_research(view, memory, list[k]) then
++                if rs.mining_request then rs.mining_request[list[k]] = nil end
+                 table.remove(list, k)
+                 done = true

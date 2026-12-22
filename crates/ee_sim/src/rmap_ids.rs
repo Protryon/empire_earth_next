@@ -1,14 +1,11 @@
 //! The random map's named integer constants (ee/EERandomMapIDs.h: the script's attribute tokens, the neutral teams,
-//! the object kinds and the map characteristics), as plain (unscoped) C enums for the C++ headers; each comment gives
-//! the evidence for its name, "(provisional name)" marks an inferred one. A composed value's parts are in its comment
-//! (`[= a | b]`).
+//! the object kinds and the map characteristics).
+//! Comments identify the evidence for each name. "(provisional name)" marks an inference.
 #![allow(non_camel_case_types, clippy::enum_variant_names, clippy::upper_case_acronyms)]
 
 /// Random map script attribute / directive tokens: InitializeDefines 0x1000d943 registers each keyword string with
 /// AddDefine(name, token, type); ParseLine 0x1000f361 switches on the token (> 100000: kRMFirstCustomToken, handed to
 /// gAttributeHandler). Names from the registered strings ('#define' -> Define).
-/// cbindgen:enum-class=false
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EERMAttributeToken {
     /// InitializeDefines 0x1000d943 AddDefine("#define", 10, 0)
@@ -219,8 +216,6 @@ pub enum EERMAttributeToken {
 
 /// EERMPlayer::mTeam of the neutral start areas CMUGenerateNeutralPositions creates (players get their team index >= 0).
 /// Names are provisional from the creating branch.
-/// cbindgen:enum-class=false
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EERMNeutralTeam {
     /// CMUGenerateNeutralPositions: the mNumInnerNeutrals loop (mIsOuter false, ring 240) (provisional name)
@@ -232,8 +227,6 @@ pub enum EERMNeutralTeam {
 }
 
 /// Random map object / resource kinds (EERMObject::mKind, EERMSpacingRule::mKind, the PlaceObject*/CanPlaceResource kind, mKindSpacing/mResourcePerPlayer/mResourceTerrainTexture index): InitializeMapTypes 0x1000e703 registers each script name with its kind (AddMapType("Stone", "0") ...).
-/// cbindgen:enum-class=false
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EERMObjectKind {
     /// InitializeMapTypes 0x1000e703 AddMapType("Stone", 0)
@@ -255,8 +248,6 @@ pub enum EERMObjectKind {
 }
 
 /// Random map script MapCharacteristics bits (EERandomMapData::mMapCharacteristics, copied to EEMap::mU19564C by EERandomMap.cpp:317): Default.dll InitializeMapTypes 0x1000e703 registers the script names (AddMapType); the .rmv scripts OR them (MapCharacteristics (WaterlessMap,EarthMap))
-/// cbindgen:enum-class=false
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EERMMapCharacteristic {
     /// Default.dll InitializeMapTypes 0x1000e703 AddMapType("IslandMap", "1")

@@ -9,7 +9,6 @@
 
 use std::cell::Cell;
 
-use ee_sim::app::capture;
 use ee_sim::terrain::TerrainField;
 use ee_sim::world::{Map, MapView};
 
@@ -80,7 +79,8 @@ pub fn ee_app_capture_map_enter() -> bool {
 /// MAPC records the outermost edit. The edited map need not be the world's active map.
 pub(crate) fn capture_map_leave(outer: bool, map: Option<&Map>, kind: u32, args: [i32; 6], rect: [i32; 4]) {
     DEPTH.with(|d| d.set(d.get() - 1));
-    if !outer || !capture::ee_app_capture_active() {
+    let Some(recording) = map.and_then(Map::recording) else { return };
+    if !outer || !recording.active() {
         return;
     }
     let view = map.map(MapView::from_map);
@@ -91,7 +91,7 @@ pub(crate) fn capture_map_leave(outer: bool, map: Option<&Map>, kind: u32, args:
         r.i32(a as i32);
     }
     r.hash64(map_rect_hash(view, terrain, rect.map(|v| v as i64)));
-    capture::commit(tag(b"MAPC"), &r.0);
+    recording.commit(tag(b"MAPC"), &r.0);
 }
 
 #[cfg(test)]

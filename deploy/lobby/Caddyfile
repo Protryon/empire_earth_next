@@ -1,0 +1,21 @@
+# Caddy in front of the lobby server: TLS (automatic certificates, or a Cloudflare origin certificate), WebSockets
+# and server-sent events pass through as they are. Set EE_LOBBY_DOMAIN (docker-compose.yml does).
+#
+# The server must believe this proxy's X-Forwarded-For: EE_LOBBY_TRUSTED_PROXY names the network Caddy connects
+# from (e.g. the compose network, 172.16.0.0/12). Behind Cloudflare as well, trust both: `cloudflare,172.16.0.0/12`
+# (the server then reads CF-Connecting-IP).
+
+{$EE_LOBBY_DOMAIN} {
+	# With Cloudflare in front (SSL "Full (strict)"), use its origin certificate instead of an automatic one:
+	# tls /etc/caddy/origin.pem /etc/caddy/origin-key.pem
+
+	# No `encode`: the API's bodies are small, and compressing would buffer the event stream.
+
+	# Metrics stay off the public listener (the server serves them on its admin port).
+	respond /metrics 404
+
+	reverse_proxy lobby:8080 {
+		# Server-sent events and the relay must not be buffered.
+		flush_interval -1
+	}
+}

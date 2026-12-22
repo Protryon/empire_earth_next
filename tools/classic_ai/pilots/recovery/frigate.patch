@@ -1,0 +1,16 @@
+--- a/classic_lua/sea.lua
++++ b/classic_lua/sea.lua
+@@ -486,5 +486,5 @@
+         end
+     end
+-    if saved < 4 or local_count>=2 or have>=2 or view.time<(s.guard_req or 0)
++    if saved < 5 or local_count>=1 or have>=1 or view.time<(s.guard_req or 0)
+         or view.population >= view.population_cap-2 or G.over_share(720) then return end
+     local class
+@@ -503,5 +503,5 @@
+             local _,_,ocean = ai.shore(u.x,u.y,{max=5,sea=sea})
+             if ocean==sea and ai.train(u.id,class,1)=="ok" then
+-                s.guard_req=view.time+90000
++                s.guard_req=view.time+180000
+                 U().cancel_request(memory,class,1)
+                 print(string.format("classic_lua sea.fund ship=%s foe=%s boats=%d nearby=%d d2=%d reserve=%d",class,target.type,saved,local_count,range,funded and 0 or 1))

@@ -3,6 +3,7 @@
 use super::*;
 use crate::gfx::effect_2d::{effect2d, effect2d_file};
 use crate::gfx::effect_2d_mock::{Host, Mem};
+use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::effect_state::EE_GFX_EFFECT_KIND_CIRCULAR_ICONS;
 use crate::gfx::raster::LogRaster;
 
@@ -14,7 +15,7 @@ fn facts() -> EeGfxGraphicFacts {
         param1: 2.0,
         size: 0.0,
         tick_time: 1000.0,
-        unit_hit_points: 5,
+        icon: IconFrame::Visible,
         ..Default::default()
     }
 }
@@ -22,8 +23,6 @@ fn facts() -> EeGfxGraphicFacts {
 fn owner() -> Host {
     let mut h = Host {
         unit: EeGfxIconUnit { has_unit: true, has_player: true, player: 3, x: 10.0, y: 20.0, ..Default::default() },
-        owner: true,
-        selected: true,
         ..Default::default()
     };
     h.location.m[0][3] = 10.0;
@@ -53,7 +52,7 @@ fn step_lays_out_the_uncovered_icons_and_turns() {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_CIRCULAR_ICONS);
     let mut h = owner();
     let mut x = LogRaster::default();
-    let g = facts();
+    let mut g = facts();
     // the icon at angle 0 (offset (2, 0)) is under the owner's area effect
     h.covered.push((12.0, 20.0));
     // SAFETY (each call): as above
@@ -65,11 +64,13 @@ fn step_lays_out_the_uncovered_icons_and_turns() {
         );
         assert!(r.marching.visible);
         assert_eq!(lists(&mut r).offsets.len(), 3);
-        // a half turn a second
-        assert!((r.marching.angle - 1.570_796_4).abs() < 1e-5);
-        assert_eq!(r.position, Ge3DPoint { x: 10.0, y: 20.0, z: 1.0 });
+        // A quarter turn a second, without changing the save's origin or phase.
+        assert!((lists(&mut r).angle - 1.570_796_4).abs() < 1e-5);
+        assert_eq!(r.marching.angle, 0.0);
+        assert_eq!(r.position, Ge3DPoint::default());
+        assert_eq!(r.display_position(r.position), Ge3DPoint { x: 10.0, y: 20.0, z: 1.0 });
         // not selected and no ghosts: hidden, the queue skips it
-        h.selected = false;
+        g.icon = IconFrame::Hidden;
         assert_eq!(
             x.drawn(EeGfxEffect3DOp::Step.draws(), |l| effect2d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, l)),
             0
@@ -80,21 +81,16 @@ fn step_lays_out_the_uncovered_icons_and_turns() {
             10
         );
         // ghost units show it again
-        h.ghosts = 1;
+        g.icon = IconFrame::Visible;
         x.drawn(EeGfxEffect3DOp::Step.draws(), |l| effect2d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, l));
         assert_eq!(
             x.drawn(EeGfxEffect3DOp::Queue.draws(), |l| effect2d(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h, l)),
             0
         );
-        assert_eq!(lists(&mut r).shown, lists(&mut r).offsets);
+        let l = lists(&mut r);
+        assert_eq!(l.shown, l.offsets);
+        assert!((l.angle - std::f32::consts::PI).abs() < 1e-5);
         assert_eq!(r.marching.location, Ge3DPoint { x: 10.0, y: 20.0, z: 1.0 });
-        // a pending area effect ends it, counted down
-        h.pending = 2;
-        assert_eq!(
-            x.drawn(EeGfxEffect3DOp::Step.draws(), |l| effect2d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, l)),
-            7
-        );
-        assert_eq!(h.pending, 1);
     }
     assert!(h.calls.contains(&"queue 4".to_string()));
     // no type: every icon shows, with no area question
@@ -111,7 +107,7 @@ fn step_lays_out_the_uncovered_icons_and_turns() {
 }
 
 #[test]
-fn a_land_building_is_tested_from_its_centre_and_a_dead_unit_ends() {
+fn a_land_building_is_tested_from_its_centre_and_a_retiring_icon_is_hidden() {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_CIRCULAR_ICONS);
     let mut h = owner();
     h.unit.land_building = true;
@@ -123,12 +119,13 @@ fn a_land_building_is_tested_from_its_centre_and_a_dead_unit_ends() {
         x.drawn(EeGfxEffect3DOp::Create.draws(), |l| effect2d(EeGfxEffect3DOp::Create, &mut r, &g, &mut h, l));
         x.drawn(EeGfxEffect3DOp::Step.draws(), |l| effect2d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, l));
         assert_eq!(h.calls.iter().find(|c| c.starts_with("area")).unwrap(), "area 7 13.5 21.5 3");
-        let g = EeGfxGraphicFacts { unit_hit_points: 0, ..g };
+        let g = EeGfxGraphicFacts { icon: IconFrame::Retire, ..g };
         assert_eq!(
             x.drawn(EeGfxEffect3DOp::Step.draws(), |l| effect2d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, l)),
             7
         );
     }
+    assert!(!r.marching.visible);
     // without a player nothing shows
     let mut h = owner();
     h.unit.has_player = false;
@@ -171,18 +168,20 @@ fn files_round_trip_and_a_failed_media_stops_the_load() {
     r.marching = EeGfxEffectMarching { angle: 1.5, speed: -0.5, count: 6, area_type: 11, ..Default::default() };
     let mut h = Host::default();
     let mut f = Mem::default();
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut f, 0, 0, &mut h), 0);
+    assert_eq!(effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut f, SaveVersion::default(), &mut h), 0);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SQUARE_ICONS);
     back.marching.area_type = 5;
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut f, 0, 0, &mut h), 0);
+    lists(&mut back).angle = 2.0;
+    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut f, SaveVersion::default(), &mut h), 0);
     assert_eq!(back.marching, r.marching);
+    assert_eq!(lists(&mut back).angle, 1.5);
     // a short file leaves no type
     let mut f = Mem { items: vec![('f', 0)], at: 0 };
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SQUARE_ICONS);
     back.marching.area_type = 5;
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut f, 0, 0, &mut h), 3);
+    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut f, SaveVersion::default(), &mut h), 3);
     assert_eq!(back.marching.area_type, 0);
     h.media = 4;
     let mut f = Mem::default();
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut f, 0, 0, &mut h), 4);
+    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut f, SaveVersion::default(), &mut h), 4);
 }

@@ -1,0 +1,109 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -828,7 +828,7 @@
+             end
+             ai.stop({id})
+             R.add_idle(rm, id)
+-            u.action = "idle"
++            u.action, u.released = "idle", true
+             moves = moves + 1
+         end
+     end
+@@ -870,6 +870,72 @@
+         end
+     end
+ end
++
++
++local function restore_patches(view, memory, idle, records)
++    local rm = R.state(memory)
++    local arrivals = {}
++    if rm.mine_orders then
++        for id, target in pairs(rm.mine_orders) do
++            local u = records[id]
++            if u and u.category == "citizen" and u.action == "move" and not u.target and not u.inside then
++                arrivals[target] = (arrivals[target] or 0) + 1
++            end
++        end
++    end
++    local function crew(id)
++        return R.gatherers(id) + (arrivals[id] or 0)
++    end
++    local limit = T.b(memory, "mining_limit")
++    local best, rank, area
++    for _, c in ipairs(rm.centres) do
++        for _, id in ipairs(c.u) do
++            local u = R.unit(id)
++            if u and (u.kind == "iron" or u.kind == "gold") and (u.amount or 0) > 0 then
++                local d = R.d2(u.x, u.y, view.town_x, view.town_y)
++                local n = crew(id)
++                local target = rm.crew_size and rm.crew_size[id] or 0
++                if n >= 3 and n > target then
++                    rm.crew_size = rm.crew_size or {}
++                    rm.crew_size[id] = math.min(n, limit)
++                end
++                if rm.crew_down and view.time < (rm.crew_down[id] or 0) and #idle > 0 and d <= 24 * 24 and n < target and rm.wanted[u.kind] > #rm.lists[u.kind] and R.in_claim(view, memory, u.x, u.y)
++                    and not R.enemy_near(u.x, u.y) and not R.danger_at(memory, u.x, u.y) then
++                    for _, drop in ipairs(R.drops(false)) do
++                        local reach = 3 + drop.size // 2
++                        if drop.built and R.d2(drop.x, drop.y, u.x, u.y) <= reach * reach
++                            and not R.danger_at(memory, drop.x, drop.y) and not R.enemy_near(drop.x, drop.y) then
++                            local score = (target - n) * 625 - d
++                            if not rank or score > rank then best, rank, area = u, score, c end
++                            break
++                        end
++                    end
++                end
++            end
++        end
++    end
++    if not best then return end
++    local had = crew(best.id)
++    local goal = math.min(rm.crew_size[best.id], had + rm.wanted[best.kind] - #rm.lists[best.kind])
++    for _ = 1, math.min(2, goal - had, #idle) do
++        local i, near
++        for j, u in ipairs(idle) do
++            local d = R.d2(u.x, u.y, best.x, best.y)
++            if (not near or d < near) and d <= 24 * 24 and u.action == "idle" and not u.released
++                and not R.tower_risk(memory, u, best) and ai.reach(u.x, u.y, best.x, best.y) then
++                i, near = j, d
++            end
++        end
++        if not i or not R.send_to_gather(memory, idle[i].id, best) then break end
++        area.active = true
++        table.remove(idle, i)
++    end
++    local sent = crew(best.id) - had
++    if sent > 0 then
++        print(string.format("classic_lua mine.restore resource=%s patch=%d,%d had=%d sent=%d target=%d", best.kind, best.x, best.y, had, sent, goal))
++    end
++end
++
+
+ -- AssignGatherers: every 10 s
+ local function assign_gatherers(view, memory)
+@@ -933,6 +999,7 @@
+     if memory.spears and view.epoch == 0 then
+         require("classic_lua.spears").home(view, memory, ids, records, idle)
+     end
++    if view.epoch >= 2 and not memory.t.deathmatch and view.town_x >= 0 then restore_patches(view, memory, idle, records) end
+     local function take()
+         return table.remove(idle, 1)
+     end
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -517,6 +517,14 @@
+             local a = ai.unit(e.killer)
+             if enemy_guard_tower(memory, a) then
+                 R.note_tower(memory, a, time, e.unit)
++            end
++            if memory.cp and memory.cp.epoch >= 2 and not memory.t.deathmatch then
++                local rm=memory.rm
++                local job = rm and rm.mine_orders and rm.mine_orders[e.unit]
++                if job then
++                    rm.crew_down = rm.crew_down or {}
++                    rm.crew_down[job] = time + 180000
++                end
+             end
+             if memory.rm and memory.rm.mine_orders then memory.rm.mine_orders[e.unit] = nil end
+         end

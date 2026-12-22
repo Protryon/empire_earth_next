@@ -17,7 +17,7 @@ harness stages it (tools/harness/exe_boot.py stage_tree). A stage is kept and re
 3.3) through the lobby's engine boxes: one for every seat, or a comma list by seat (seat 1 is player 2), taken in
 turn.
 
-The stage's Data/ai and Data/db are always this checkout's data/ai and data/db, whatever the tree holds.
+The stage's Data/ai, Data/lang and Data/db are always this checkout's data/ai, data/lang and data/db, whatever the tree holds.
 --ai-scripts DIR sets EE_AI_SCRIPTS (absolute): the next engine reads its Lua scripts from DIR before Data/ai
 (docs/AI_LUA_PLAN.md 3.2), e.g. a test folder (tests/ai_units).
 
@@ -26,7 +26,7 @@ The stage's Data/ai and Data/db are always this checkout's data/ai and data/db, 
 for every computer player of that difficulty; EE_AI_CHEATS narrows them per player).
 
 --data: "open" (default) is build/open_data/tree (the main checkout's when this one has none); a directory names
-another open tree. Every stage gets this checkout's data/db and data/ai. The game reads only the open forms
+another open tree. Every stage gets this checkout's data/db, data/lang and data/ai. The game reads only the open forms
 (RUST_PLAN D9): there is no binary tree.
 """
 import argparse
@@ -87,15 +87,15 @@ def data_tree(kind):
 
 
 def overlay_hash(tree):
-    """what stage_tree writes over a tree's Data/ai and Data/db: this checkout's data/ai and data/db"""
+    """what stage_tree writes over a tree's Data/ai, Data/lang and Data/db: this checkout's data/ai, data/lang and data/db"""
     sys.path.insert(0, str(ROOT / "tools"))
     import open_data  # noqa: E402
-    return f"ai={open_data.scripts_hash()} db={open_data.db_hash()}"
+    return f"ai={open_data.scripts_hash()} db={open_data.db_hash()} lang={open_data.language_hash()}"
 
 
 def stage_tree(tree, d):
     """Stage a data tree into d (once per tree and checkout data): Data's files hard-linked, the written folders, Users
-    and the root files copied; then Data/ai and Data/db replaced by this checkout's data/ai and data/db (copies), so
+    and the root files copied; then Data/ai, Data/lang and Data/db replaced by this checkout's data/ai, data/lang and data/db (copies), so
     a run never plays a stale tree's tables or scripts."""
     sys.path.insert(0, str(ROOT / "tools"))
     import open_data  # noqa: E402
@@ -141,6 +141,7 @@ def _stage_tree(tree, d, made):
     import open_data  # noqa: E402  (overlay_hash put tools/ on the path)
     open_data.refresh_scripts(d)
     open_data.refresh_db(d)
+    open_data.refresh_languages(d)
     marker.write_text(json.dumps(want))
     return d
 
@@ -164,7 +165,8 @@ def command(exe, stage, args, config=None):
 # takes them per game, the rest (--set, --cheats, --personality, --ai-trace, --pt-rate, --autosave-ms, --port-offset,
 # --data, --config, --quiet) hold for the process
 GAME_VALUED = {"--seed", "--ai", "--map-size", "--map-type", "--difficulty", "--lobby", "--game-seconds",
-               "--sample-seconds", "--wall-timeout", "--flare", "--volcano", "--engine", "--report", "--trace", "--log",
+               "--sample-seconds", "--wall-timeout", "--flare", "--volcano", "--engine", "--local-ai", "--local-civ",
+               "--opponent-civ", "--report", "--trace", "--log",
                "--err", "--out", "--id"}
 GAME_FLAGS = {"--human-defeat", "--no-human-defeat", "--keep-human"}
 PROCESS_VALUED = {"--set", "--cheats", "--personality", "--pt-rate", "--autosave-ms", "--port-offset", "--data",

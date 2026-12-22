@@ -4,6 +4,7 @@ use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_orbit::{EeGfxAnimation, EeGfxOrbital};
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
+use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
 use ee_base::math::types::GeVector;
 
@@ -23,11 +24,11 @@ impl Effect3DHost for Host {
     fn model_height(&mut self) -> f32 {
         0.0
     }
-    fn move_to(&mut self, _at: Ge3DPoint) {
+    fn move_to(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord, _at: Ge3DPoint) {
         self.calls.push("move".into());
     }
     fn create_line(&mut self, _s: &Ge3DPoint, _d: &GeVector, _l: u32) {}
-    fn base_queue(&mut self) -> i32 {
+    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32 {
         self.calls.push("base".into());
         self.base
     }
@@ -49,7 +50,6 @@ impl Effect3DHost for Host {
         self.calls.push(format!("model {index}"));
         EeGfxModel::NULL
     }
-    fn shot_hit(&mut self, _at: Ge3DPoint) {}
     fn beam_start(&mut self) -> Ge3DPoint {
         Ge3DPoint::default()
     }
@@ -117,11 +117,10 @@ fn run(
     h: &mut Host,
     x: &mut LogRaster,
 ) -> i32 {
-    // SAFETY: the record is live and only reached through this pointer during the call
-    unsafe { x.drawn(op.draws(), |l| effect3d(op, &mut **r, g, h, l)) }
+    x.drawn(op.draws(), |l| effect3d(op, r, g, h, l))
 }
 
-fn record(kind: i32) -> Box<EeGfxEffectRecord> {
+fn record(kind: EffectKind) -> Box<EeGfxEffectRecord> {
     Box::new(EeGfxEffectRecord::new(kind))
 }
 
@@ -157,8 +156,7 @@ fn set_up_restarts_the_animation_copies_the_orbitals_and_places_it() {
     assert_eq!((r.transformation.m[0][3], r.transformation.m[1][3], r.transformation.m[2][3]), (10.5, 19.5, 4.0));
     // a second set-up drops the first copies
     run(EeGfxEffect3DOp::SetUp, &mut r, &facts(), &mut h, &mut x);
-    // SAFETY: made by the set-up, owned by the record
-    assert_eq!(unsafe { (*r.orbit.orbitals).list.len() }, 2);
+    assert_eq!(r.orbit.orbitals.as_deref().unwrap().list.len(), 2);
     // at a point: its location, no unit asked
     let mut p = record(EE_GFX_EFFECT_KIND_ICON);
     p.aged.location = Ge3DPoint { x: 1.0, y: 1.0, z: 1.0 };
@@ -167,11 +165,6 @@ fn set_up_restarts_the_animation_copies_the_orbitals_and_places_it() {
     run(EeGfxEffect3DOp::SetUp, &mut p, &facts(), &mut h, &mut x);
     assert_eq!(h.calls, ["reload", "move"]);
     assert_eq!(p.transformation.m[0][3], 1.5);
-    // SAFETY: owned by the records
-    unsafe {
-        crate::gfx::ffi_effect::ee_gfx_effect_record_free(Box::into_raw(r));
-        crate::gfx::ffi_effect::ee_gfx_effect_record_free(Box::into_raw(p));
-    }
 }
 
 #[test]
@@ -194,11 +187,7 @@ fn queue_skips_an_unbuilt_market_and_keeps_the_draw_copies() {
     assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h, &mut x), 0);
     assert_eq!(h.calls, ["base", "queue 4"]);
     assert_eq!((r.icon.draw_frame, r.icon.draw_scroll, r.icon.draw_transformation), (4, 0.25, r.transformation));
-    // SAFETY: owned by the record
-    unsafe {
-        assert_eq!(&(*r.orbit.orbitals).angles, &[0.5]);
-        crate::gfx::ffi_effect::ee_gfx_effect_record_free(Box::into_raw(r));
-    }
+    assert_eq!(&r.orbit.orbitals.as_deref().unwrap().angles, &[0.5]);
 }
 
 #[test]
@@ -214,12 +203,8 @@ fn step_ages_turns_the_orbitals_and_follows() {
     assert_eq!(h.calls, ["raised", "move", "raised", "move"]);
     // shrinking from the size by param 7 a step; the radius follows the scale
     assert_eq!((r.icon.scale, r.bounding_radius), (1.5, 1.5));
-    // SAFETY: owned by the record
-    unsafe {
-        let o = &*r.orbit.orbitals;
-        assert_eq!(o.list[0].angle, 0.5 + 0.1 + 0.1);
-        crate::gfx::ffi_effect::ee_gfx_effect_record_free(Box::into_raw(r));
-    }
+    let o = r.orbit.orbitals.as_deref().unwrap();
+    assert_eq!(o.list[0].angle, 0.5 + 0.1 + 0.1);
 }
 
 #[test]
@@ -254,7 +239,7 @@ fn pass_6_draws_the_tweened_model_and_restores_the_fog() {
     run(EeGfxEffect3DOp::DrawPass6, &mut r, &g, &mut h, &mut x);
     assert!(x.calls.join("|").contains("tween 0 "));
     // SAFETY: owned by the record
-    unsafe { crate::gfx::ffi_effect::ee_gfx_effect_record_free(Box::into_raw(r)) };
+    drop(r);
 }
 
 #[test]
@@ -288,11 +273,7 @@ fn repair_reloads_and_copies_the_orbitals_again() {
     r.icon.scale = 0.5;
     run(EeGfxEffect3DOp::Repair, &mut r, &EeGfxGraphicFacts { has_effect: false, ..facts() }, &mut h, &mut x);
     assert_eq!(r.icon.scale, 0.5);
-    // SAFETY: owned by the record
-    unsafe {
-        assert_eq!((*r.orbit.orbitals).list.len(), 4);
-        crate::gfx::ffi_effect::ee_gfx_effect_record_free(Box::into_raw(r));
-    }
+    assert_eq!(r.orbit.orbitals.as_deref().unwrap().list.len(), 4);
 }
 
 #[derive(Default)]
@@ -352,20 +333,20 @@ fn the_goal_saves_its_time_left_after_the_icon() {
     r.icon.follow_unit = true;
     r.icon.time_left = 90_000;
     let mut f = Words::default();
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 0, &mut r, &mut f, 0, 0, &mut h), 0);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 0, &mut r, &mut f, SaveVersion::default(), &mut h), 0);
     assert_eq!(f.items, [2.5f32.to_bits(), 1, 90_000]);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_GOAL);
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 0, &mut back, &mut f, 0, 0, &mut h), 0);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 0, &mut back, &mut f, SaveVersion::default(), &mut h), 0);
     assert_eq!((back.icon.age, back.icon.follow_unit, back.icon.time_left), (2.5, true, 90_000));
     // the base's error stops both
     let mut none = Words::default();
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 3, &mut r, &mut none, 0, 0, &mut h), 3);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 3, &mut r, &mut none, SaveVersion::default(), &mut h), 3);
     assert!(none.items.is_empty());
     // the icon writes no time left
     let mut icon = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ICON);
     icon.icon.follow_unit = true;
     let mut f = Words::default();
-    effect3d_file(EeGfxEffect3DOp::Save, 0, &mut icon, &mut f, 0, 0, &mut h);
+    effect3d_file(EeGfxEffect3DOp::Save, 0, &mut icon, &mut f, SaveVersion::default(), &mut h);
     assert_eq!(f.items.len(), 2);
     assert!(h.calls.is_empty());
 }

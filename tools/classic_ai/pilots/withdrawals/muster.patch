@@ -1,0 +1,45 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -400,6 +400,10 @@
+         local c = (cost[r] or 0) * n
+         local keep = (reserved[r] or 0) * share // 1000
+         if c > 0 and keep > 0 and view.stock[r] - c < keep then
++            if class and n == 1 and view.time % 10000 < 1100 then
++                print(string.format("classic_lua defend.hold class=%s resource=%s stock=%d cost=%d saving=%d",
++                    class, r, view.stock[r], c, keep))
++            end
+             return false
+         end
+     end
+@@ -601,6 +605,10 @@
+     local um = M.state(memory)
+     local inprod = in_production_count()
+     local room = view.population_cap - inprod - view.population
++    if view.time % 10000 < 1100 then
++        print(string.format("classic_lua defend.room available=%d current=%d queue=%d army=%d threat=%d power=%d enabled=%s",
++            room,view.population,inprod,view.army_count,view.threat_strength,view.army_strength,tostring(um.enabled)))
++    end
+     local requested = M.is_requested(memory, C.citizen) or M.is_requested(memory, C.female_citizen)
+     local queued = M.in_production(view, C.citizen) or M.in_production(view, C.female_citizen)
+     if room > 0 and um.enabled and not requested and not queued then
+@@ -632,6 +640,20 @@
+         while k <= #list and room > 0 do
+             local q = list[k]
+             local t = M.class_tech(view, q.class)
++            if view.time % 10000 < 1100 and q.n > 0 then
++                local total, idle = 0, 0
++                for _, producer in ipairs((t and t.producers) or {}) do
++                    for _, id in ipairs(ai.units{type=producer, built=true}) do
++                        local u = ai.unit(id)
++                        if u then
++                            total = total + 1
++                            if (u.queue or 0) == 0 then idle = idle + 1 end
++                        end
++                    end
++                end
++                print(string.format("classic_lua defend.queue class=%s n=%d total=%d idle=%d available=%s obsolete=%s",
++                    q.class,q.n,total,idle,tostring(t and t.available),tostring(t and t.obsolete)))
++            end
+             local size = 1   -- (GetPopulationCost: one for every unit the classic requests)
+             -- New (AI_RESEARCH 8.78): citizens wait up to 30 s while a settlement is being filled to become a town
+             -- centre, so the batch is shared by both centres (queued a moment earlier, all ten waited at one)

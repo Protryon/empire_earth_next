@@ -6,16 +6,15 @@
 
 use std::time::{Duration, Instant};
 
-use ee_net::net::client::WAIT_ANY_TIMEOUT;
 use ee_net::net::native;
+use ee_net::net::qhost::WaitAny;
 
 #[test]
 fn transport_timeouts_ignore_time_factor_while_pacing_scales() {
     let ev = native::event_new();
-    assert_ne!(ev, 0);
 
     // 100x accelerated harness clock.
-    assert_eq!(ee_base::plat_core::time::PlatSimSetTimeFactor(100, 1), 1);
+    assert!(ee_base::plat_core::time::set_time_factor(100, 1));
 
     // 1. Clocks: scaled pacing clock advances ~100x; real-time transport clock stays at 1x.
     let sim0 = native::time();
@@ -28,7 +27,7 @@ fn transport_timeouts_ignore_time_factor_while_pacing_scales() {
 
     // 2. Pacing wait (`wait_any`) scales: 5,000 virtual ms -> ~50 real ms.
     let t = Instant::now();
-    assert_eq!(native::wait_any(&[ev], 5_000), WAIT_ANY_TIMEOUT);
+    assert_eq!(native::wait_any(&[&ev], 5_000), WaitAny::TimedOut);
     let elapsed = t.elapsed();
     assert!(
         elapsed >= Duration::from_millis(30) && elapsed < Duration::from_millis(1_500),
@@ -37,7 +36,7 @@ fn transport_timeouts_ignore_time_factor_while_pacing_scales() {
 
     // 3. Transport wait (`wait_any_real`) ignores 100x factor: 100 real ms stays ~100 real ms (not 1 ms).
     let t = Instant::now();
-    assert_eq!(native::wait_any_real(&[ev], 100), WAIT_ANY_TIMEOUT);
+    assert_eq!(native::wait_any_real(&[&ev], 100), WaitAny::TimedOut);
     let elapsed = t.elapsed();
     assert!(
         elapsed >= Duration::from_millis(80) && elapsed < Duration::from_millis(1_500),
@@ -45,11 +44,11 @@ fn transport_timeouts_ignore_time_factor_while_pacing_scales() {
     );
 
     // 4. Signalled event still wakes `wait_any_real` immediately.
-    native::event_set(ev);
+    native::event_set(&ev);
     let t = Instant::now();
-    assert_eq!(native::wait_any_real(&[ev], 10_000), 0);
+    assert_eq!(native::wait_any_real(&[&ev], 10_000), WaitAny::Set(0));
     assert!(t.elapsed() < Duration::from_millis(500));
-    native::event_clear(ev);
+    native::event_clear(&ev);
 
     // 5. Transport sleep (`sleep_real`) ignores 100x factor.
     let t = Instant::now();
@@ -61,15 +60,15 @@ fn transport_timeouts_ignore_time_factor_while_pacing_scales() {
     );
 
     // 6. Slow-motion factor (1/2x): `wait_any_real` still takes ~50 real ms (not 100 ms).
-    assert_eq!(ee_base::plat_core::time::PlatSimSetTimeFactor(1, 2), 1);
+    assert!(ee_base::plat_core::time::set_time_factor(1, 2));
     let t = Instant::now();
-    assert_eq!(native::wait_any_real(&[ev], 50), WAIT_ANY_TIMEOUT);
+    assert_eq!(native::wait_any_real(&[&ev], 50), WaitAny::TimedOut);
     let elapsed = t.elapsed();
     assert!(
         elapsed >= Duration::from_millis(35) && elapsed < Duration::from_millis(1_500),
         "real wait_any_real(50) at 0.5x took {elapsed:?}"
     );
 
-    assert_eq!(ee_base::plat_core::time::PlatSimSetTimeFactor(1, 1), 1);
-    native::event_free(ev);
+    assert!(ee_base::plat_core::time::set_time_factor(1, 1));
+    drop(ev);
 }

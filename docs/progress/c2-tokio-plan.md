@@ -256,8 +256,8 @@ next merge.
   using `rustls` + `ring` added to workspace and `ee_net`; HTTP/HTTPS LLM transport moved out of `ee_sim` into
   `ee_net::llm` (`#![forbid(unsafe_code)]`, 0 `unsafe`, running on `NetHandle` with real-time `tokio::time::timeout`
   and no dedicated `"ee-ai-llm"` OS thread); `native-tls` and all socket/HTTP code removed from `ee_sim/Cargo.toml`
-  and `ee_sim/src/ai/llm.rs`, leaving pure-Rust prompt formatting, per-player slots, and deterministic
-  `drain_responses()` queue wired to `ee_net::llm` via `ee_sim::ai::llm::register_transport` in `ee_game`;
+  and `ee_sim/src/ai/llm.rs`, leaving pure-Rust prompt formatting and per-player slots.
+  The game now dispatches `Output::Llm` through `ee_net::llm` and passes replies into the next AI tick.
   `ee_sim` has zero `tokio`/`reqwest`/`native-tls`/`openssl` dependencies; covered by `ee_net::llm::tests` local
   `tokio::net::TcpListener` tests and `ee_sim::ai::llm::tests`).
 - 2026-12-07: **C2.7 landed — Phase C2 complete** (deleted `crates/ee_base/src/plat_sys/socket*.rs` —

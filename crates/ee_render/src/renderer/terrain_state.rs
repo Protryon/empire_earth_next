@@ -10,7 +10,6 @@
 //! renderer keeps its textures for the session: the state holds no reference to them.
 
 use std::collections::{BTreeMap, HashMap};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::geval::viewport::GeViewport;
 use crate::renderer::terrain::{PointFacts, PointRect, Ripple, TerrainPoints, WindowUpload};
@@ -94,19 +93,26 @@ impl TerrainTextureSet {
 /// An unregistered id's view (its slot is NULL).
 const EMPTY_SET: GeTextureSetView<'static> = GeTextureSetView { textures: &[], width: 0, height: 0, coverage: 0 };
 
-/// `sWaterLastTime`: the last water step's time, shared by every map's terrain as the original's file static (a
-/// u32; or [`WATER_RESTART`]).
-static WATER_LAST_TIME: AtomicU64 = AtomicU64::new(0);
+/// `sWaterLastTime`: the last water step's time, shared by every map's terrain as the original's file static (the
+/// scene keeps it: [`crate::renderer::scene_state::SceneState::terrain_water`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WaterClock {
+    /// The last step's time (0 at the start).
+    At(u32),
+    /// TEST ONLY (the renderer's reference scenes): restarted, so the next step runs from time 0 and frame 0.
+    Restarted,
+}
 
-/// TEST ONLY: `WATER_LAST_TIME` after [`TerrainRender::restart_water_animation`]: the next step runs from time 0
-/// and frame 0 (no u32 time is this value).
-const WATER_RESTART: u64 = u64::MAX;
+impl Default for WaterClock {
+    fn default() -> Self {
+        WaterClock::At(0)
+    }
+}
 
 /// The terrain's render state.
 pub struct TerrainRender {
     /// `mRegisteredTextureSets` (None: a NULL registered for a missing terrain).
     texture_sets: Vec<Option<TerrainTextureSet>>,
-    color_table: Box<[[f32; 3]; 256]>,
     water_color: [f32; 3],
     /// The fog of war's visibility of each visible point (`[a][b]` at `a * SIDE + b`).
     terrain_visibility: Vec<f32>,
@@ -139,7 +145,6 @@ impl TerrainRender {
     pub fn new() -> Self {
         TerrainRender {
             texture_sets: Vec::new(),
-            color_table: Box::new([WHITE; 256]),
             water_color: WHITE,
             terrain_visibility: vec![0.0; SIDE * SIDE],
             water_texture_indices: vec![0; WATER_GRID * WATER_GRID],
@@ -199,16 +204,8 @@ impl TerrainRender {
 
     // ---- the colours
 
-    /// `SetColorTable(colors)`: up to 256 colours, the rest white.
-    pub fn set_color_table(&mut self, colors: &[[f32; 3]]) {
-        for (i, slot) in self.color_table.iter_mut().enumerate() {
-            *slot = colors.get(i).copied().unwrap_or(WHITE);
-        }
-    }
-
-    /// `GetVertexColor(x, y)`: the colour table's entry of the terrain point's index.
     pub fn vertex_color(&self, terrain: &TerrainField, x: u32, y: u32) -> [f32; 3] {
-        self.color_table[terrain.point(x, y).color_table_index as usize]
+        terrain.vertex_color(x, y)
     }
 
     /// `GetWaterColor`: the water colour (white: nothing sets it).
@@ -255,17 +252,19 @@ impl TerrainRender {
 
     /// `UpdateWaterAnimation()` at the clock's `now` (`TMGetTime`): the whole periods elapsed since the last step
     /// advance the water frame, and every water material shows its new frame.
-    pub fn update_water_animation(&mut self, now: u32) {
+    pub fn update_water_animation(&mut self, clock: &mut WaterClock, now: u32) {
         let frames = self.water_animation.len() as u32;
-        let last = WATER_LAST_TIME.load(Ordering::Relaxed);
-        let (last, from) = if last == WATER_RESTART { (0, 0) } else { (last as u32, self.water_animation_frame) };
+        let (last, from) = match *clock {
+            WaterClock::At(last) => (last, self.water_animation_frame),
+            WaterClock::Restarted => (0, 0),
+        };
         let Some((frame, new_last)) =
             terrain_water::water_animation_step(now, last, self.water_animation_period, from, frames)
         else {
             return;
         };
         self.water_animation_frame = frame;
-        WATER_LAST_TIME.store(u64::from(new_last), Ordering::Relaxed);
+        *clock = WaterClock::At(new_last);
         let set = self.texture_sets.get(self.global_water_set.0 as usize).and_then(Option::as_ref);
         for i in 0..frames {
             let index = frame.wrapping_add(i) % frames;
@@ -275,13 +274,6 @@ impl TerrainRender {
             }
             self.water_animation[i as usize] = texture;
         }
-    }
-
-    /// TEST ONLY (the renderer's reference scenes: `ee_game` fixture/scene.rs's freeze): the water animation
-    /// restarted: the next step runs from time 0 and frame 0, so its frame is the frozen clock's own (its whole
-    /// periods since 0), whatever maps and frames ran before.
-    pub fn restart_water_animation() {
-        WATER_LAST_TIME.store(WATER_RESTART, Ordering::Relaxed);
     }
 
     /// The water materials' textures, in list order (material i shows the water animation's frame after i).
@@ -331,6 +323,11 @@ impl TerrainRender {
             self.terrain_materials.push(texture);
         }
         self.plan = plan;
+        terrain.set_visible_window(ee_sim::terrain::field::VisibleWindow {
+            origin: self.visible_bottom_left(),
+            size: self.visible_tile_size(),
+            rows: self.visible_rows().len() as u32,
+        });
     }
 
     /// The last frame's plan.

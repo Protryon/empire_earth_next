@@ -1,0 +1,10 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -910,7 +910,6 @@
+                 if view.time - z.t <= 120000 and R.d2(z.x, z.y, target.x, target.y) <= 100 then
+                     print(string.format("classic_lua crew.approach id=%d at=%d,%d ago=%d assigned=%d moving=%d",
+                         id, target.x, target.y, view.time - z.t, R.gatherers(id), loads[id]))
+-                    R.add_gatherers(id, loads[id])
+                     break
+                 end
+             end

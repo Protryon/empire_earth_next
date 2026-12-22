@@ -1,6 +1,4 @@
-//! The named ids of the language's string table (Language.dll's, src/Empire Earth/Language/Language.rc): names
-//! from the English text (`IDS_<id>` where the text is not nameable), the keys of the planned YAML string file.
-//! `ee/EEStringIDs.h` keeps the ones the C++ uses; the test below checks they equal these.
+//! Named IDs from the English game catalog in `data/lang/en/strings.csv`.
 #![allow(non_upper_case_globals)]
 
 macro_rules! string_ids {
@@ -3724,6 +3722,7 @@ string_ids! {
     IDS_RECOVER_GOLD = 33003,                                           // gold
     IDS_RECOVER_FOOD = 33004,                                           // food
     IDS_USING_INSURANCE = 33005,                                        // using insurance.
+    IDS_FASTEST = 33180,                                                // Fastest (port: the fifth game speed, 4x)
     // ranges indexed by the code: _FIRST + i (_FIRST is the block's first string), _BASE + i (_BASE
     // itself is not a string: the code's index starts above 0), _COUNT strings in the block
     IDS_ACTION_BUTTON_HELP_FIRST = 6001,                                // theButton + FIRST (EEUIFMGStatusButton tooltip; 6000 is the block title)
@@ -3784,25 +3783,4 @@ string_ids! {
     IDS_UNIT_FAMILY_COUNT = 117,
     IDS_CIV_POWER_BASE = 32780,                                         // civilization power names: BASE + power id (EECivPowersManager::GetName; ids from 0x26)
     IDS_CIV_POWER_COUNT = 23,
-}
-
-#[cfg(test)]
-mod tests {
-    /// Every `#define IDS_... n` of `ee/EEStringIDs.h` equals the table's.
-    #[test]
-    fn the_cpp_header_is_a_subset() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../include/ee/EEStringIDs.h");
-        let Ok(header) = std::fs::read_to_string(path) else { return }; // the crate alone
-        let mut checked = 0;
-        for line in header.lines() {
-            let w: Vec<&str> = line.split_whitespace().collect();
-            if let ["#define", name, value, ..] = w.as_slice() {
-                if name.starts_with("IDS_") {
-                    assert_eq!(super::by_name(name), Some(value.parse().unwrap()), "{name}");
-                    checked += 1;
-                }
-            }
-        }
-        assert!(checked > 100, "{checked}");
-    }
 }

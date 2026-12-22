@@ -1,0 +1,20 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -676,9 +676,16 @@
+                 and not B().is_queued(memory, C.granary) and not U().has_unfinished(C.granary)
+                 and view.time - (rm.granary_more_t or -60000) >= 60000
+-                and #ai.units{type = farm, built = false, limit = 4} < 4 then
++                then
++            if #ai.units{type = farm, built = false, limit = 4} >= 4 then
++                if not (view.stock.food < 150 and view.stock.wood >= 300 and #rm.lists.wood >= 20
++                        and view.time - (rm.granary_more_t or -180000) >= 180000
++                        and #ai.units{type = farm, built = false, limit = 16} < 16 and #R.farms(memory,false,1)==0) then goto keep_fields end
++                print(string.format("classic_lua food.restart plots=%d unfilled=%d", #R.farms(memory, false, 4), gatherers - placed))
++            end
+             rm.granary_more_t = view.time
+             B().queue(view, memory, C.granary, false, false)
+             print(string.format("classic_lua granary.more spare=%d", gatherers - placed))
+         end
++        ::keep_fields::
+     end
+     if view.time % 30000 < 5000 then

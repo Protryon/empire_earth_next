@@ -131,6 +131,12 @@ pub fn table(name: &str) -> &'static Table {
     find_table(name.as_bytes()).expect("the table is in specs.json")
 }
 
+impl Default for crate::generated::specs_gen::records::EEUnitClassRecord {
+    fn default() -> Self {
+        <Self as bytemuck::Zeroable>::zeroed()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -17,10 +17,6 @@ pub struct EeCxxReadWriteLock {
 pub struct EeCxxEffectManager {
     _opaque: [u8; 0],
 }
-/// `class EEInfluenceTable`.
-pub struct EeCxxInfluenceTable {
-    _opaque: [u8; 0],
-}
 /// `class EEScenarioManager`.
 pub struct EeCxxScenarioManager {
     _opaque: [u8; 0],

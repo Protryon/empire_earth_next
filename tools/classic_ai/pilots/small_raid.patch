@@ -1,0 +1,53 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4097,4 +4097,16 @@
+ end
+
++-- Trial for a small army that would otherwise wait for sixteen members.
++-- Leave half at home and commit only to a reachable, exposed gather spot.
++local function small_raid(view, a, pool, enemy)
++    if pool.state ~= "arrived" or view.threat_strength ~= 0 then return end
++    for _, id in ipairs(ai.keys(a.hits)) do
++        if view.time - a.hits[id].t <= 45000 then return end
++    end
++    local x, y = G.raid_place(view, a, enemy.player, -1, -1, {view.town_x, view.town_y})
++    if not x or (x == enemy.town_x and y == enemy.town_y) then return end
++    return math.min(6, #pool.units // 2), x, y
++end
++
+ local function raid_step(view, memory)
+     local a = army(memory)
+@@ -4159,16 +4171,16 @@
+         end
+     end
++    local n = math.min(o.max, #pool.units - o.keep, x and 7 or o.max)
++    local small = not e and #pool.units < o.min
+     if not e then
+-        if #pool.units < o.min then return end
++        if #pool.units < math.min(8, o.min) then return end
+         e, warning = raid_target(view, memory, a)
+-    end
+-    if e == nil then
+-        return
+-    end
+-    -- A retreating group can rejoin the pool while the raiders are
+-    -- still closing on town. Keep it available if the enemy inside
+-    -- the claim already matches our entire army.
+-    if view.threat_strength > 0 and view.threat_strength >= view.army_strength then return end
+-    local n = math.min(o.max, #pool.units - o.keep, x and 7 or o.max)
++        if not e then return end
++        if small then
++            n, x, y = small_raid(view, a, pool, e)
++            if not n then return end
++            print(string.format("classic_lua trial.small_raid sent=%d keep=%d at=%d,%d", n, #pool.units - n, x, y))
++        end
++    end
+     local ids = {}
+     for k = 1, n do
+@@ -4178,5 +4190,5 @@
+                      home_y = view.town_y})
+     G.add(a, g, ids)
+-    if x then
++    if x and not small then
+         g.same_land = true
+         print(string.format("classic_lua spear.party n=%d x=%d y=%d", n, x, y))

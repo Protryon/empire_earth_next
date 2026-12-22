@@ -80,14 +80,13 @@ pub fn modify_unit_attribute<H: Host + super::class_effects::ClassEffects>(
     player: i32,
     unit_type: Option<u32>,
     change: AttributeChange,
+    sim_world: &mut crate::World,
 ) {
-    let seed = h.read(ScenarioRead::CaptureSeed);
-    let upgrade = unit_type.filter(|&ty| player >= 0 && h.modify_class(player, ty, change));
-    if let Some(ty) = upgrade {
-        h.queue_class_change(player, ty, change);
-    }
-    if seed >= 0 {
-        h.capture_class_change(player, upgrade, change, seed as u32);
+    let seed = h.read(ScenarioRead::CaptureSeed, sim_world);
+    let seed = (seed >= 0).then_some(seed as u32);
+    let unit_type = unit_type.filter(|_| player >= 0);
+    if unit_type.is_some() || seed.is_some() {
+        h.change_class(player, unit_type, change, seed, sim_world);
     }
 }
 
@@ -123,7 +122,7 @@ mod tests {
     }
 
     impl Host for World {
-        fn read(&mut self, op: ScenarioRead) -> i64 {
+        fn read(&mut self, op: ScenarioRead, _sim_world: &mut crate::World) -> i64 {
             assert_eq!(op, ScenarioRead::CaptureSeed);
             self.seed.map_or(-1, i64::from)
         }
@@ -149,16 +148,24 @@ mod tests {
 
     #[test]
     fn class_changes_are_pending_even_for_an_unknown_attribute() {
+        let sim_world = &mut crate::World::new();
         let mut w = World::default();
         modify_unit_attribute(
             &mut w,
             2,
             Some(7),
             AttributeChange { attribute: 26, percent: true, amount: 10, mode: 0 },
+            sim_world,
         );
         assert_eq!(w.log, ["modify [2, 7, 26, 1, 10, 0]", "pending [2, 7, 26, 1, 10, 0]"]);
         let mut w = World::default();
-        modify_unit_attribute(&mut w, 2, Some(7), AttributeChange { attribute: 5, percent: false, amount: 1, mode: 0 });
+        modify_unit_attribute(
+            &mut w,
+            2,
+            Some(7),
+            AttributeChange { attribute: 5, percent: false, amount: 1, mode: 0 },
+            sim_world,
+        );
         assert_eq!(w.log, ["modify [2, 7, 5, 0, 1, 0]", "pending [2, 7, 5, 0, 1, 0]"]);
         let mut w = World { no_upgrade: true, ..Default::default() };
         modify_unit_attribute(
@@ -166,24 +173,28 @@ mod tests {
             2,
             Some(7),
             AttributeChange { attribute: 26, percent: false, amount: 1, mode: 0 },
+            sim_world,
         );
         modify_unit_attribute(
             &mut w,
             -1,
             Some(7),
             AttributeChange { attribute: 26, percent: false, amount: 1, mode: 0 },
+            sim_world,
         );
         assert_eq!(w.log, ["modify [2, 7, 26, 0, 1, 0]"]);
     }
 
     #[test]
     fn captures_follow_pending_changes_and_keep_missing_upgrades_absent() {
+        let sim_world = &mut crate::World::new();
         let mut w = World { seed: Some(u32::MAX), ..Default::default() };
         modify_unit_attribute(
             &mut w,
             2,
             Some(7),
             AttributeChange { attribute: 27, percent: true, amount: -15, mode: 2 },
+            sim_world,
         );
         w.no_upgrade = true;
         modify_unit_attribute(
@@ -191,6 +202,7 @@ mod tests {
             2,
             Some(7),
             AttributeChange { attribute: 27, percent: true, amount: -15, mode: 2 },
+            sim_world,
         );
         assert_eq!(
             w.log,

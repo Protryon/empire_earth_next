@@ -36,23 +36,23 @@ pub struct PanelSkin {
 }
 
 impl PanelSkin {
-    /// Cuts `EEGenericBack.png` (64 x 64, or 2x/4x upscaled multiples) into edges and corners matching `screens::frame`.
+    /// Cuts `EEGenericBack.png` (64 x 64 logical pixels, at any pack scale: [`Rgba::cut`]) into edges and corners
+    /// matching `screens::frame`.
     pub fn cut(texture: &Rgba) -> PanelSkin {
-        let s = if texture.width >= 64 && texture.width.is_multiple_of(64) { texture.width / 64 } else { 1 };
         // Cut `56..64` (8 texels wide, including the `x=56` transparent-white neighbor from the 64x64 `EEGenericBack`
         // texture) and clip to the 7-texel edge rect in `SkinnedPanel::draw`, so hardware linear filtering blends the
         // `x=57` border with `x=56` identically to the toolkit's full-texture draw at every scale.
-        let edge_l = texture.cut(56 * s..64 * s, 0..64 * s);
+        let edge_l = texture.cut(56..64, 0..64);
         let edge_r = edge_l.flip_h();
         let edge_t = edge_l.rotate_ccw();
         let edge_b = edge_t.flip_v();
 
-        let sc_tl = texture.cut(49 * s..56 * s, 0..7 * s);
+        let sc_tl = texture.cut(49..56, 0..7);
         let sc_bl = sc_tl.flip_v();
         let sc_br = sc_bl.flip_h();
         let sc_tr = sc_tl.flip_h();
 
-        let lc_tl = texture.cut(0..28 * s, 0..38 * s);
+        let lc_tl = texture.cut(0..28, 0..38);
         let lc_bl = lc_tl.flip_v();
         let lc_br = lc_bl.flip_h();
         let lc_tr = lc_tl.flip_h();
@@ -157,7 +157,7 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SkinnedPanel {
             if rect.width > 0.0 && rect.height > 0.0 {
                 if let Some(clip) = clip_rect.intersection(&vis_vp) {
                     let picture =
-                        image::Image::new(handle.clone()).filter_method(image::FilterMethod::Linear).snap(false);
+                        image::Image::new(handle.clone()).filter_method(image::FilterMethod::Linear).snap(true);
                     renderer.with_layer(clip, |renderer| {
                         renderer.draw_image(picture, rect, clip);
                     });
@@ -434,7 +434,7 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SkinnedT
             width: icon_dim,
             height: icon_dim,
         };
-        let picture = image::Image::new(icon.clone()).filter_method(image::FilterMethod::Linear).snap(false);
+        let picture = image::Image::new(icon.clone()).filter_method(image::FilterMethod::Linear).snap(true);
         renderer.draw_image(picture, icon_rect, *viewport);
 
         let hover = state.hovered && self.on_press.is_some();
@@ -976,7 +976,7 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SkinnedSlider<'
         let (dx, dy) = if self.vertical { (across, along) } else { (along, across) };
         let thumb_rect =
             Rectangle { x: (b.x + dx).round(), y: (b.y + dy).round(), width: thumb_dim, height: thumb_dim };
-        let picture = image::Image::new(self.skin.thumb.clone()).filter_method(image::FilterMethod::Linear).snap(false);
+        let picture = image::Image::new(self.skin.thumb.clone()).filter_method(image::FilterMethod::Linear).snap(true);
         renderer.draw_image(picture, thumb_rect, *viewport);
     }
 }
@@ -1091,6 +1091,7 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SkinnedCombo<'_
         let over = cursor.is_over(layout.bounds());
         if over != state.hovered {
             state.hovered = over;
+            shell.request_redraw();
             if let Some(hover) = &self.on_hover {
                 shell.publish(hover(over));
             }
@@ -1100,6 +1101,7 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SkinnedCombo<'_
                 state.open = !state.open;
                 state.hovered_item = Some(self.selected);
                 shell.capture_event();
+                shell.request_redraw();
             }
         }
     }
@@ -1170,7 +1172,7 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SkinnedCombo<'_
         // Down arrow sprite on the right
         let arrow_rect = Rectangle { x: (b.x + box_w).round(), y: b.y.round(), width: arrow_dim, height: arrow_dim };
         let handle = if state.open { &self.skin.arrow_pressed } else { &self.skin.arrow };
-        let picture = image::Image::new(handle.clone()).filter_method(image::FilterMethod::Linear).snap(false);
+        let picture = image::Image::new(handle.clone()).filter_method(image::FilterMethod::Linear).snap(true);
         renderer.draw_image(picture, arrow_rect, *viewport);
     }
 
@@ -1234,9 +1236,14 @@ impl<M, R: crate::UiRenderer> overlay::Overlay<M, iced_core::Theme, R> for Combo
         shell: &mut Shell<'_, M>,
     ) {
         let b = layout.bounds();
-        if let Some(pos) = cursor.position_in(b) {
-            let idx = ((pos.y / self.item_height) as usize).min(self.options.len().saturating_sub(1));
-            self.state.hovered_item = Some(idx);
+        if matches!(event, Event::Mouse(mouse::Event::CursorMoved { .. })) {
+            let hovered = cursor
+                .position_in(b)
+                .map(|pos| ((pos.y / self.item_height) as usize).min(self.options.len().saturating_sub(1)));
+            if self.state.hovered_item != hovered {
+                self.state.hovered_item = hovered;
+                shell.request_redraw();
+            }
         }
         if let Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) = event {
             if let Some(pos) = cursor.position_in(b) {
@@ -1249,6 +1256,7 @@ impl<M, R: crate::UiRenderer> overlay::Overlay<M, iced_core::Theme, R> for Combo
             } else {
                 self.state.open = false;
             }
+            shell.request_redraw();
         }
     }
 
@@ -1266,7 +1274,7 @@ impl<M, R: crate::UiRenderer> overlay::Overlay<M, iced_core::Theme, R> for Combo
         _theme: &iced_core::Theme,
         _style: &renderer::Style,
         layout: Layout<'_>,
-        _cursor: mouse::Cursor,
+        cursor: mouse::Cursor,
     ) {
         let b = layout.bounds();
         renderer.fill_quad(
@@ -1278,6 +1286,10 @@ impl<M, R: crate::UiRenderer> overlay::Overlay<M, iced_core::Theme, R> for Combo
             Background::Color(self.skin.menu_background),
         );
         let pad_x = 4.0;
+        let hovered = cursor
+            .position_in(b)
+            .map(|pos| ((pos.y / self.item_height) as usize).min(self.options.len().saturating_sub(1)));
+        let highlighted = hovered.or(self.state.hovered_item).unwrap_or(self.selected);
         for (i, option) in self.options.iter().enumerate() {
             let row = Rectangle {
                 x: b.x + 1.0,
@@ -1285,7 +1297,7 @@ impl<M, R: crate::UiRenderer> overlay::Overlay<M, iced_core::Theme, R> for Combo
                 width: (b.width - 2.0).max(0.0),
                 height: self.item_height,
             };
-            let is_hl = self.state.hovered_item == Some(i) || i == self.selected;
+            let is_hl = highlighted == i;
             if is_hl {
                 renderer.fill_quad(
                     renderer::Quad { bounds: row, border: Border::default(), ..renderer::Quad::default() },

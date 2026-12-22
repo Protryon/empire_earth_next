@@ -1,0 +1,14 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -842,4 +842,11 @@
+                 end
+             end
++            local x = u.target and R.unit(u.target)
++            local wood = rm.lists.wood
++            local last = records[wood[#wood]]
++            print(string.format("classic_lua crew.audit worker=%d list=%s assigned=%d want=%d at=%d,%d action=%s kind=%s target=%d site=%s ore=%d wood=%d wantwood=%d tail=%s",
++                id, r, #rm.lists[r], rm.wanted[r], u.x, u.y, tostring(u.action), tostring(u.gathers),
++                u.target or 0, x and x.type or "-", rm.mine_orders and rm.mine_orders[id] or 0,
++                #wood, rm.wanted.wood, last and last.action or "none"))
+             ai.stop({id})
+             R.add_idle(rm, id)

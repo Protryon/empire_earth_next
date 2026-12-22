@@ -4,6 +4,7 @@
 use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
+use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
 use ee_base::math::types::GeVector;
 
@@ -23,11 +24,11 @@ impl Effect3DHost for Host {
     fn model_height(&mut self) -> f32 {
         0.0
     }
-    fn move_to(&mut self, _at: Ge3DPoint) {
+    fn move_to(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord, _at: Ge3DPoint) {
         self.calls.push("move".into());
     }
     fn create_line(&mut self, _s: &Ge3DPoint, _d: &GeVector, _l: u32) {}
-    fn base_queue(&mut self) -> i32 {
+    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32 {
         self.queue_result
     }
     fn queue(&mut self, index: u32) {
@@ -49,7 +50,6 @@ impl Effect3DHost for Host {
         self.calls.push(format!("model {index}"));
         EeGfxModel::NULL
     }
-    fn shot_hit(&mut self, _at: Ge3DPoint) {}
     fn beam_start(&mut self) -> Ge3DPoint {
         Ge3DPoint::default()
     }
@@ -110,8 +110,7 @@ fn facts() -> EeGfxGraphicFacts {
 
 fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (i32, LogRaster) {
     let mut x = LogRaster::default();
-    // SAFETY: a live record, not otherwise borrowed during the call
-    let result = unsafe { x.drawn(op.draws(), |l| effect3d(op, r, g, h, l)) };
+    let result = x.drawn(op.draws(), |l| effect3d(op, r, g, h, l));
     (result, x)
 }
 
@@ -166,8 +165,7 @@ fn the_explosion_draws_its_cloud_stem_and_flash_and_restores_the_state() {
     r.blast.draw_scroll = 0.2;
     r.blast.draw_flash = 0.5;
     let mut x = LogRaster { fog: 1, fog_value: 0.8, ..Default::default() };
-    // SAFETY: a live record, not otherwise borrowed during the call
-    let result = unsafe {
+    let result = {
         x.drawn(EeGfxEffect3DOp::DrawPass6.draws(), |l| {
             effect3d(EeGfxEffect3DOp::DrawPass6, &mut r, &facts(), &mut h, l)
         })
@@ -315,11 +313,21 @@ fn both_save_and_load_their_two_values() {
     w.blast.phase = 0.125;
     for r in [&mut n, &mut w] {
         let mut m = Mem::default();
-        assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 5, r, &mut m, 0, 0, &mut h), 0);
+        assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 5, r, &mut m, SaveVersion::default(), &mut h), 0);
         assert_eq!(m.0.len(), 2);
         let mut back = EeGfxEffectRecord::new(r.kind);
         h.calls.clear();
-        assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 5, &mut back, &mut Mem(m.0.clone(), 0), 0, 0, &mut h), 0);
+        assert_eq!(
+            effect3d_file(
+                EeGfxEffect3DOp::Load,
+                5,
+                &mut back,
+                &mut Mem(m.0.clone(), 0),
+                SaveVersion::default(),
+                &mut h
+            ),
+            0
+        );
         assert_eq!(h.calls, ["media"]);
         assert_eq!(
             (back.blast.flash, back.blast.rise, back.blast.phase, back.aged.age),
@@ -328,7 +336,14 @@ fn both_save_and_load_their_two_values() {
         // one word short: the explosion's first error, the wave's phase read's
         let mut short = EeGfxEffectRecord::new(r.kind);
         assert_eq!(
-            effect3d_file(EeGfxEffect3DOp::Load, 0, &mut short, &mut Mem(m.0[..1].to_vec(), 0), 0, 0, &mut h),
+            effect3d_file(
+                EeGfxEffect3DOp::Load,
+                0,
+                &mut short,
+                &mut Mem(m.0[..1].to_vec(), 0),
+                SaveVersion::default(),
+                &mut h
+            ),
             9
         );
     }

@@ -3,7 +3,8 @@
 //! snapshots against the golden hashes in `crates/ee_game/snapshots/`.
 
 use super::*;
-use crate::screens::lobby_form::{EeScreensLobbyOptionsRecord, EeScreensLobbyPlayerRecord, LobbyPlayer};
+use crate::iced_ui::drop_list::{LIST_BEVEL, LIST_LINE_PITCH, LIST_MAX_LINES};
+use crate::lobby::lobby_form::{EeScreensLobbyOptionsRecord, EeScreensLobbyPlayerRecord, LobbyPlayer};
 use iced_core::{Settings, Theme};
 use iced_test::simulator::Simulator;
 
@@ -139,7 +140,7 @@ fn sample_snapshot() -> Snapshot {
         player_type_options: vec!["Open".into(), "Computer".into(), "Closed".into()],
         team_options: vec!["-".into(), "1".into(), "2".into(), "3".into(), "4".into()],
         citizens_options: (1..=20).map(|n| n.to_string()).collect(),
-        engine_options: vec!["Classic".into(), "Random".into(), "Boom".into()],
+        engine_options: vec!["Classic".into(), "Random".into(), "Age of AI".into()],
         slots,
         combos,
         checks,
@@ -165,22 +166,31 @@ struct FakeLobbyHost {
 }
 
 impl LobbyHost for FakeLobbyHost {
-    fn call(&mut self, _form: u32, op: u32, a: u32, b: u32, _c: u32, _d: u32) -> u32 {
-        if op == EE_SCREENS_GAME_LE_FIND_GENERATOR {
-            return 1;
-        }
-        if op != EE_SCREENS_GAME_LE_RULE {
-            return 0;
-        }
+    fn engine_choices(&self) -> &'static [u32] {
+        &[0, 1, 3]
+    }
+
+    fn epoch_titles(&self, _sim_world: &ee_sim::World) -> ee_sim::tech::tech_ids::EpochTitles {
+        ee_sim::tech::tech_ids::EpochTitles::sequential(3, 300)
+    }
+
+    fn call(
+        &mut self,
+        _form: u32,
+        request: crate::lobby::lobby_form::LobbyCall,
+        _sim_world: &mut ee_sim::World,
+    ) -> u32 {
+        let (a, b) = match request {
+            LobbyCall::FindGenerator(_) => return 1,
+            LobbyCall::Rule { table, index } => (table, index),
+            _ => return 0,
+        };
         let rules: &[(u32, u32)] = &[
-            (EE_SCREENS_LE_RULE_ENGINES, 2),
             (EE_SCREENS_LE_RULE_MAP_SIZES, 3),
             (EE_SCREENS_LE_RULE_MAP_SIZE_NAME, 100 + b),
             (EE_SCREENS_LE_RULE_GENERATORS, 2),
             (EE_SCREENS_LE_RULE_RESOURCE_LEVELS, 2),
             (EE_SCREENS_LE_RULE_RESOURCE_LEVEL_NAME, 200 + b),
-            (EE_SCREENS_LE_RULE_EPOCHS, 3),
-            (EE_SCREENS_LE_RULE_EPOCH_TITLE, 300 + b),
             (EE_SCREENS_LE_RULE_UNIT_MINIMUM, 50),
             (EE_SCREENS_LE_RULE_UNIT_MAXIMUM, 200),
             (EE_SCREENS_LE_RULE_UNIT_STEP, 50),
@@ -196,19 +206,28 @@ impl LobbyHost for FakeLobbyHost {
         rules.iter().find(|&&(k, _)| k == a).map_or(0, |&(_, v)| v)
     }
 
-    fn text(&mut self, _form: u32, which: u32, arg: u32) -> Vec<u8> {
-        match which {
-            EE_SCREENS_TEXT_LE_ENGINE => format!("Eng{arg}").into_bytes(),
-            EE_SCREENS_TEXT_LE_GENERATOR_DISPLAY => format!("Map{arg}").into_bytes(),
+    fn close_form(&mut self) {
+        panic!("unexpected lobby close while reading snapshot")
+    }
+    fn text_checked(
+        &mut self,
+        _form: u32,
+        field: crate::lobby::lobby_form::LobbyText,
+        _sim_world: &mut ee_sim::World,
+    ) -> Option<Vec<u8>> {
+        Some(match field {
+            LobbyText::Engine(arg) => format!("Eng{arg}").into_bytes(),
+            LobbyText::GeneratorDisplay(arg) => format!("Map{arg}").into_bytes(),
             _ => Vec::new(),
-        }
+        })
     }
-
-    fn text_checked(&mut self, form: u32, which: u32, arg: u32) -> Option<Vec<u8>> {
-        Some(self.text(form, which, arg))
-    }
-
-    fn put_text(&mut self, _form: u32, _which: u32, _arg: u32, _text: &[u8]) -> u32 {
+    fn put_text(
+        &mut self,
+        _form: u32,
+        _target: crate::lobby::lobby_form::TextTarget,
+        _text: &[u8],
+        _sim_world: &mut ee_sim::World,
+    ) -> u32 {
         self.mutations += 1;
         0
     }
@@ -221,7 +240,7 @@ impl LobbyHost for FakeLobbyHost {
         (false, 0)
     }
 
-    fn player(&mut self, _source: u32, index: u32) -> LobbyPlayer {
+    fn player(&mut self, _source: u32, index: u32, _sim_world: &ee_sim::World) -> LobbyPlayer {
         if index == 0 {
             LobbyPlayer {
                 r: EeScreensLobbyPlayerRecord {
@@ -256,11 +275,11 @@ impl LobbyHost for FakeLobbyHost {
         }
     }
 
-    fn put_player(&mut self, _source: u32, _index: u32, _player: &LobbyPlayer) {
+    fn put_player(&mut self, _source: u32, _index: u32, _player: &LobbyPlayer, _sim_world: &ee_sim::World) {
         self.mutations += 1;
     }
 
-    fn options(&mut self, _source: u32) -> EeScreensLobbyOptionsRecord {
+    fn options(&mut self, _source: u32, _sim_world: &ee_sim::World) -> EeScreensLobbyOptionsRecord {
         EeScreensLobbyOptionsRecord {
             map_size: 2,
             resources: 1,
@@ -284,16 +303,10 @@ impl LobbyHost for FakeLobbyHost {
 // ---- Level 1: logic
 
 #[test]
-fn start_game_and_cancel_dispatch_lobby_events() {
+fn start_game_and_cancel_emit_setup_commands() {
     let mut s = screen();
-    assert_eq!(
-        s.update(Message::StartGame),
-        Some(Action::LobbyEvent { control: CTL_START_GAME, event: EE_SCREENS_LE_START })
-    );
-    assert_eq!(
-        s.update(Message::Cancel),
-        Some(Action::LobbyEvent { control: CTL_CANCEL, event: EE_SCREENS_LE_CANCEL })
-    );
+    assert_eq!(s.update(Message::StartGame), Some(Action::Start));
+    assert_eq!(s.update(Message::Cancel), Some(Action::Cancel));
 }
 
 #[test]
@@ -301,7 +314,7 @@ fn cycle_color_dispatches_color_up_for_slot() {
     let mut s = screen();
     assert_eq!(
         s.update(Message::CycleColor { slot: 0, back: false }),
-        Some(Action::LobbyEvent { control: CTL_COLOR_BASE, event: EE_SCREENS_LE_COLOR_UP })
+        Some(Action::CycleColor { seat: Seat::new(0).unwrap(), back: false })
     );
 }
 
@@ -317,14 +330,14 @@ fn combo_toggle_and_select_updates_state_and_emits_lobby_combo() {
     s.update(Message::ToggleCombo(ComboId::Option(0)));
     assert_eq!(
         s.update(Message::SelectCombo(ComboId::Option(0), 2)),
-        Some(Action::LobbyCombo { control: CTL_MAP_SIZE, selection: 2, event: EE_SCREENS_LE_MAP_SIZE })
+        Some(Action::Select { choice: Choice::MapSize, line: 2 })
     );
     assert_eq!(s.open_combo(), None);
     assert_eq!(s.snapshot.combos[0].selected, 2);
 
     assert_eq!(
         s.update(Message::SelectCombo(ComboId::Engine(1), 2)),
-        Some(Action::LobbyCombo { control: CTL_ENGINE_BASE + 1, selection: 2, event: EE_SCREENS_LE_ENGINE })
+        Some(Action::Select { choice: Choice::Engine(Seat::new(1).unwrap()), line: 2 })
     );
     assert_eq!(s.snapshot.slots[1].engine, 2);
 }
@@ -333,15 +346,9 @@ fn combo_toggle_and_select_updates_state_and_emits_lobby_combo() {
 fn checkbox_toggle_flips_state_and_emits_lobby_checkbox() {
     let mut s = screen();
     assert!(!s.snapshot.checks[0].checked);
-    assert_eq!(
-        s.update(Message::ToggleCheck(0)),
-        Some(Action::LobbyCheckbox { control: CTL_CHECK_REVEAL, checked: true, event: EE_SCREENS_LE_REVEAL_MAP })
-    );
+    assert_eq!(s.update(Message::ToggleCheck(0)), Some(Action::Set { flag: Flag::RevealMap, checked: true }));
     assert!(s.snapshot.checks[0].checked);
-    assert_eq!(
-        s.update(Message::ToggleCheck(0)),
-        Some(Action::LobbyCheckbox { control: CTL_CHECK_REVEAL, checked: false, event: EE_SCREENS_LE_REVEAL_MAP })
-    );
+    assert_eq!(s.update(Message::ToggleCheck(0)), Some(Action::Set { flag: Flag::RevealMap, checked: false }));
     assert!(!s.snapshot.checks[0].checked);
 }
 
@@ -358,8 +365,9 @@ fn set_snapshot_closes_open_combo_while_refresh_preserves_it() {
 
 #[test]
 fn snapshot_reads_strings_options_and_slots_from_lobby_host() {
+    let sim_world = &mut ee_sim::World::new();
     let mut host = FakeLobbyHost { engine: 1, ..Default::default() };
-    let snap = Snapshot::read(&mut host);
+    let snap = Snapshot::read(&mut host, sim_world);
     assert_eq!(host.mutations, 0, "reading snapshot must not mutate host");
     assert_eq!(snap.title, "S30239");
     assert_eq!(snap.start_game_label, "S30238");
@@ -391,17 +399,23 @@ fn snapshot_reads_strings_options_and_slots_from_lobby_host() {
 
 #[test]
 fn unavailable_computer_engine_falls_back_to_classic_like_the_lobby() {
+    let sim_world = &mut ee_sim::World::new();
     let mut host = FakeLobbyHost { engine: 2, ..Default::default() };
-    let snap = Snapshot::read(&mut host);
-    assert_eq!(snap.engine_options.len(), 2);
+    let snap = Snapshot::read(&mut host, sim_world);
+    assert_eq!(snap.engine_options, ["Eng0", "Eng1", "Eng3"]);
     assert_eq!(snap.slots[1].engine, 0);
+    host.engine = 3;
+    assert_eq!(Snapshot::read(&mut host, sim_world).slots[1].engine, 2);
+    host.engine = 4;
+    assert_eq!(Snapshot::read(&mut host, sim_world).slots[1].engine, 0);
 }
 
 #[test]
 fn end_epoch_lines_are_relative_to_the_start_unless_it_is_random() {
+    let sim_world = &mut ee_sim::World::new();
     let mut host = FakeLobbyHost::default();
     let mut s = screen();
-    s.set_snapshot(Snapshot::read(&mut host));
+    s.set_snapshot(Snapshot::read(&mut host, sim_world));
     assert_eq!(s.snapshot.combos[3].options, ["S300", "S301", "S302", "S303"]);
     assert_eq!(s.snapshot.combos[4].options, ["S301", "S302"]);
     assert_eq!(s.snapshot.combos[4].selected, 1);
@@ -417,11 +431,11 @@ fn end_epoch_lines_are_relative_to_the_start_unless_it_is_random() {
     assert_eq!(messages, [Message::SelectCombo(id, 0)]);
     assert_eq!(
         s.update(messages.into_iter().next().unwrap()),
-        Some(Action::LobbyCombo { control: CTL_EPOCH_END, selection: 0, event: EE_SCREENS_LE_EPOCH_END })
+        Some(Action::Select { choice: Choice::EpochEnd, line: 0 })
     );
 
     host.random_start = true;
-    s.refresh_snapshot(Snapshot::read(&mut host));
+    s.refresh_snapshot(Snapshot::read(&mut host, sim_world));
     assert_eq!(s.snapshot.combos[4].options, ["S300", "S301", "S302"]);
     assert_eq!(s.snapshot.combos[4].selected, 2);
 }
@@ -507,7 +521,7 @@ fn scrolling_citizens_reaches_twenty_and_preserves_the_lobby_index() {
     assert_eq!(messages, [Message::SelectCombo(id, 19)]);
     assert_eq!(
         s.update(messages.into_iter().next().unwrap()),
-        Some(Action::LobbyCombo { control: CTL_CITIZENS_BASE + 1, selection: 19, event: EE_SCREENS_LE_CITIZENS })
+        Some(Action::Select { choice: Choice::Citizens(Seat::new(1).unwrap()), line: 19 })
     );
     assert_eq!(s.snapshot.slots[1].citizens, 19);
     assert_eq!(s.open_combo(), None);
@@ -539,7 +553,7 @@ fn right_clicking_color_swatch_steps_back_on_release() {
     assert_eq!(messages, [Message::CycleColor { slot: 0, back: true }]);
     assert_eq!(
         s.update(messages.into_iter().next().unwrap()),
-        Some(Action::LobbyEvent { control: CTL_COLOR_BASE, event: EE_SCREENS_LE_COLOR_DOWN })
+        Some(Action::CycleColor { seat: Seat::new(0).unwrap(), back: true })
     );
 }
 
@@ -610,16 +624,36 @@ fn pixels_plain_and_combo_open() {
 }
 
 #[test]
-fn emitted_events_are_valid_toolkit_lobby_events() {
-    use crate::screens::lobby_form::is_lobby_event;
+fn named_setup_actions_match_their_layout_and_sound() {
     let mut s = screen();
-    for msg in [Message::StartGame, Message::Cancel, Message::ToggleCheck(0), Message::ToggleCheck(1)] {
-        let action = s.update(msg).expect("lobby action");
-        match action {
-            Action::LobbyEvent { event, .. }
-            | Action::LobbyCombo { event, .. }
-            | Action::LobbyCheckbox { event, .. } => assert!(is_lobby_event(event), "invalid lobby event {event:#x}"),
-        }
+    for (index, spec) in OPTION_COMBOS.iter().enumerate() {
+        let command = s.update(Message::SelectCombo(ComboId::Option(index), 0)).unwrap();
+        assert_eq!(command, Action::Select { choice: spec.choice, line: 0 });
+        assert_eq!(spec.choice.control(), spec.control);
+        assert!(!command.plays_click_sound());
+    }
+    for (index, spec) in OPTION_CHECKS.iter().enumerate() {
+        let checked = !s.snapshot.checks[index].checked;
+        let command = s.update(Message::ToggleCheck(index)).unwrap();
+        assert_eq!(command, Action::Set { flag: spec.flag, checked });
+        assert_eq!(spec.flag.control(), spec.control);
+        assert!(!command.plays_click_sound());
+    }
+    for msg in [Message::StartGame, Message::Cancel, Message::CycleColor { slot: 1, back: true }] {
+        assert!(s.update(msg).unwrap().plays_click_sound());
+    }
+}
+
+#[test]
+fn invalid_rows_cannot_address_another_setup_control() {
+    let mut s = screen();
+    for msg in [
+        Message::CycleColor { slot: VISIBLE_SLOTS, back: false },
+        Message::SelectCombo(ComboId::PlayerType(VISIBLE_SLOTS), 0),
+        Message::SelectCombo(ComboId::Option(OPTION_COMBOS.len()), 0),
+        Message::ToggleCheck(OPTION_CHECKS.len()),
+    ] {
+        assert_eq!(s.update(msg), None);
     }
 }
 
@@ -627,4 +661,20 @@ fn emitted_events_are_valid_toolkit_lobby_events() {
 fn layout_fits_viewport_at_800x600_and_1920x1080() {
     let s = screen();
     crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("random_map", |size| s.view::<Cpu>(size));
+}
+
+#[test]
+fn check_box_labels_start_past_the_box_at_every_window_width() {
+    // the playtest: in a window wider than 1024 the box grew with it while its label stayed 20 px in, over the box
+    let s = screen();
+    for size in [SIZE, Size::new(1512.0, 982.0), Size::new(1920.0, 1080.0), Size::new(2560.0, 1440.0)] {
+        let tk = s.text_layout(size);
+        let box_right = (CHECK_BOX_PX * size.width / DESIGN.width).round();
+        for (i, check) in s.snapshot.checks.iter().enumerate() {
+            let label = s.check_label(&tk, i, size).unwrap_or_else(|| panic!("{} has a label", check.label));
+            let first = label.glyphs().first().expect("a glyph").x;
+            assert!(first >= box_right, "{} at {size:?}: the text at {first}, the box to {box_right}", check.label);
+            assert!(first <= box_right + 1.0, "{} at {size:?}: the text at {first} leaves the box", check.label);
+        }
+    }
 }

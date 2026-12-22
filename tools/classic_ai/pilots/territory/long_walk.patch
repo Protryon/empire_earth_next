@@ -1,0 +1,11 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -457,7 +457,7 @@
+     local unsafe,hostile,steps,crossing=grade(g,w.x,w.y,target)
+     local core=open==0
+     local support=troops+math.min(2,tower)
+-    local wait=false
++    local wait=not core and distance>12*12 and foes>support
+     print(string.format("J.maintain worker=%d b=%d type=%s pos=%d,%d hp=%d,%d town=%d dist=%d guard=%d,%d,%d home=%d,%d,%d,%d travel=%d,%d,%d,%d hold=%d",
+           w.id,b.id,b.type,x,y,b.hp,b.hp_max,dd,distance,tower,troops,foes,exposed,threats,n,open,unsafe,hostile,steps,crossing,wait and 1 or 0))
+     return wait

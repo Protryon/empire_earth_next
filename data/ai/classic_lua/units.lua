@@ -31,6 +31,7 @@ local sTree = {epoch = -1}
 
 function M.tree(view)
     if sTree.epoch ~= view.epoch or sTree.time == nil or view.time - sTree.time >= 30000 then
+        local before = ai.used()
         local byClass, byId, list = {}, {}, ai.techs{epoch = 14}
         for _, t in ipairs(list) do
             byId[t.id] = t
@@ -38,9 +39,16 @@ function M.tree(view)
                 byClass[t.makes] = t
             end
         end
-        sTree = {epoch = view.epoch, time = view.time, byClass = byClass, byId = byId, list = list}
+        sTree = {epoch = view.epoch, time = view.time, byClass = byClass, byId = byId, list = list,
+                 work = ai.used() - before}
     end
     return sTree
+end
+
+-- A reload rebuilds the tree in a different step. Charging those reads to
+-- the group scheduler can drop an order and change the next group cursor.
+function M.tree_work(view)
+    return sTree.time == view.time and sTree.work or 0
 end
 
 function M.class_tech(view, class)
@@ -50,6 +58,17 @@ function M.class_tech(view, class)
         return tree.byId[own]
     end
     return tree.byClass[class]
+end
+
+-- Expansionism replaces the settlement with a directly buildable Town
+-- Center. Only switch when the replacement really is available.
+function M.drop_class(view)
+    local settlement = M.class_tech(view, C.settlement)
+    if not settlement or not settlement.producible then
+        local center = M.class_tech(view, C.town_center)
+        if center and center.producible then return C.town_center, center end
+    end
+    return C.settlement, settlement
 end
 
 -- the scaled cost of a class (as the player pays it now)
@@ -82,7 +101,9 @@ function M.count(class)
 end
 
 function M.workers(view, memory)
-    return #R.of_type(C.citizen) + #R.of_type(C.female_citizen) + #R.of_type(T.fishing_boat_class(view.epoch))
+    -- The army counts every fishing boat against the worker limit.
+    -- Missing a class here makes us train citizens just to delete them.
+    return #R.of_type(C.citizen) + #R.of_type(C.female_citizen) + view.boats
 end
 
 function M.is_military_class(class)
@@ -294,8 +315,14 @@ function M.reserve_share(view, memory)
     return share, e ~= nil and e.cost or nil
 end
 
-local ISLAND_FOOD = {s02_fishing_boat_stone = true, s04_fishing_boat_bronze = true, s11_fishing_boat_modern = true,
-                     b_granary = true, b_farm = true}
+-- Which part of the reserve would this purchase spend?
+local function draws_on(stock, cost, n, reserved, share)
+    for _, r in ipairs(RES) do
+        local c = (cost[r] or 0) * n
+        local keep = (reserved[r] or 0) * share // 1000
+        if c > 0 and keep > 0 and stock[r] - c < keep then return r end
+    end
+end
 
 -- CanAfford(class or tech cost, n): the stock covers it, and the classic's rules hold
 function M.can_afford(view, memory, cost, n, class, is_epoch)
@@ -310,15 +337,30 @@ function M.can_afford(view, memory, cost, n, class, is_epoch)
     if is_epoch or T.cheat(memory, "epochs") then
         return true
     end
+    local threshold = RESERVE_FREE_WORKERS
+    if memory.spears then
+        -- Bank food for Stone earlier, then grow while saving for Copper.
+        local opening = require("classic_lua.spears")
+        if view.epoch == 0 then
+            threshold = opening.free_workers(view, memory)
+        elseif view.epoch == 1 then
+            if opening.save_wood(view, memory, class) then return false end
+            if opening.first_boats(view, class) then return true end
+            threshold = 75
+        elseif view.epoch == 2 and opening.save_materials(view, memory, class, cost, n) then
+            return false
+        end
+    end
     local citizen = class == C.citizen or class == C.female_citizen
     local few = M.workers(view, memory) < RECOVERY
-    if citizen and (few or M.workers(view, memory) < RESERVE_FREE_WORKERS) then
+    if citizen and (few or M.workers(view, memory) < threshold) then
         return true
     end
     -- New (AI_RESEARCH 8.97): on island and planets maps the fishing boats, then the granary and its farms, are the
     -- food: the stock pays them whatever the epoch's reserve holds (with the whole advance kept once it is ordered, a
     -- Large Islands town with a dock had no boat all game)
-    if ISLAND_FOOD[class] and (memory.t.island or memory.t.planets) then
+    if (memory.t.island or memory.t.planets)
+        and (class == C.granary or class == C.farm or class == T.fishing_boat_class(view.epoch)) then
         return true
     end
     -- military.prehistoric_army: the Prehistoric army cap unless a stronger enemy army is near
@@ -343,20 +385,40 @@ function M.can_afford(view, memory, cost, n, class, is_epoch)
     -- economy.claim_needed: an advance that cannot be reached reserves nothing (a resource short with no gatherer)
     if memory.t.personality.claim_needed then
         local rm = R.state(memory)
-        for _, r in ipairs(RES) do
-            if (reserved[r] or 0) > view.stock[r] and #rm.lists[r] == 0 then
-                return true
+        -- If the iron crew leaves while saving for Copper, keep paying
+        -- for immediate defenders and workers. Only use the surplus to
+        -- prepay a line of recruits. Spearmen need both food and iron.
+        local hold = memory.spears and view.epoch == 1 and share == 1000
+            and (reserved.iron or 0) > view.stock.iron and #rm.lists.iron == 0
+            and (citizen or class and R.class_of(class).category == "soldier")
+        if hold then
+            local free = 0
+            for _, u in ipairs(M.producers(view, class, true)) do
+                if u.queue == 0 then free = free + 1 end
+            end
+            if n <= free then return true end
+        else
+            for _, r in ipairs(RES) do
+                if (reserved[r] or 0) > view.stock[r] and #rm.lists[r] == 0 then
+                    -- Report the first check per step that can dip into Bronze
+                    -- savings. Only the command receipt proves a purchase.
+                    if view.epoch == 2 and not citizen and share == 1000 and memory.civ and memory.civ.advancing
+                        and (r == "iron" or r == "gold") then
+                        R.memo("reserve_release", function()
+                            local spent = draws_on(view.stock, cost, n, reserved, share)
+                            if not spent then return end
+                            print(string.format("classic_lua reserve.release kind=%s share=%d pending=1 gold=%d iron=%d"
+                                .. " need=%d draw=%s class=%s n=%d", r, share, #rm.lists.gold, #rm.lists.iron,
+                                reserved[r] - view.stock[r], spent, class or "tech", n))
+                            return true
+                        end)
+                    end
+                    return true
+                end
             end
         end
     end
-    for _, r in ipairs(RES) do
-        local c = (cost[r] or 0) * n
-        local keep = (reserved[r] or 0) * share // 1000
-        if c > 0 and keep > 0 and view.stock[r] - c < keep then
-            return false
-        end
-    end
-    return true
+    return not draws_on(view.stock, cost, n, reserved, share)
 end
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -433,7 +495,13 @@ function M.request(view, memory, class, n)
         for _, p in ipairs(others) do
             local pt = M.class_tech(view, p)
             if pt ~= nil and pt.available then
-                if R.class_of(p).building then
+                -- A space carrier is a mobile producer. The building flag
+                -- also covers it, but citizens cannot construct one.
+                if p == C.space_carrier then
+                    if (um.waiting[p] or 0) == 0 and not M.in_production(view, p) then
+                        M.request(view, memory, p, 1)
+                    end
+                elseif R.class_of(p).building then
                     B.queue(view, memory, p, false, false)
                 else
                     M.request(view, memory, p, 1)
@@ -519,6 +587,8 @@ local function start_production(view, memory, q, count)
         if code ~= "ok" then
             break
         end
+        -- The next request can use this same building in this step.
+        R.touch(units[j].id)
         made = made + 1
         j = j + 1
         if j > #units then

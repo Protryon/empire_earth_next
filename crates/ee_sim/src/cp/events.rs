@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 use ee_base::random::float_to_long;
 
 use super::fields::EeCpFields;
-use super::place_host::{distance_squared, PlaceHost, Tile, CP_NO_TILE};
+use super::place_host::{distance_squared, CitizenTarget, EeCpUnitInfo, Layout, PlaceHost, Tile, CP_NO_TILE};
 use super::placement::{CP_MAP_ISLANDS, CP_MAP_PLANETS, CP_RESOURCE_GOLD, CP_RESOURCE_IRON, CP_TYPE_CAPITOL};
 
 /// cbindgen:ignore
@@ -31,7 +31,9 @@ pub(crate) mod names {
     pub(crate) const CP_CHEAT_POP_BAND: i32 = 16;
     pub(crate) const CP_CHEAT_RETIRE: i32 = 64;
     /// gCPBehaviors' population cap weights (`kCPBehaviorPopulationCapOtherWeight`, `..OwnWeight`)
+    #[cfg(not(test))]
     pub(crate) const CP_BEHAVIOR_POP_OTHER: i32 = 92;
+    #[cfg(not(test))]
     pub(crate) const CP_BEHAVIOR_POP_OWN: i32 = 93;
     /// the epochs (`kTechEpoch*`)
     pub(crate) const CP_EPOCH_BRONZE: i32 = 3;
@@ -54,36 +56,30 @@ pub const EE_CP_FAVORITE_SEA: i32 = 1;
 pub const EE_CP_FAVORITE_AIR: i32 = 2;
 pub const EE_CP_FAVORITE_SPACE: i32 = 3;
 
-/// Retirement needs every human seat. Population scaling skips the roster
-/// when a rival has enough wonders or the game is a deathmatch.
-pub enum HumanRoster {
-    Retirement,
-    Population { player: u32, deathmatch: bool },
-}
-
+/// Population scaling skips the human roster when a rival has enough
+/// wonders or the game is a deathmatch. Retirement still needs every seat.
 #[derive(Debug, PartialEq, Eq)]
 pub enum PopulationPolicy {
     KeepCap,
-    OwnLimit,
-    Humans(Vec<u64>),
+    OwnLimit(i32),
+    Humans { own: i32, players: Vec<u64> },
 }
 
-impl HumanRoster {
+impl PopulationPolicy {
     pub(super) fn resolve(
-        self,
         fields: &EeCpFields,
-        rival_has_wonders: impl FnOnce(u32) -> bool,
+        own: i32,
+        deathmatch: bool,
+        rival_has_wonders: impl FnOnce() -> bool,
         humans: impl FnOnce() -> Vec<u64>,
-    ) -> PopulationPolicy {
-        if let Self::Population { player, deathmatch } = self {
-            if fields.mIgnoreOthers {
-                return PopulationPolicy::KeepCap;
-            }
-            if rival_has_wonders(player) || deathmatch {
-                return PopulationPolicy::OwnLimit;
-            }
+    ) -> Self {
+        if fields.mIgnoreOthers {
+            Self::KeepCap
+        } else if rival_has_wonders() || deathmatch {
+            Self::OwnLimit(own)
+        } else {
+            Self::Humans { own, players: humans() }
         }
-        PopulationPolicy::Humans(humans())
     }
 }
 
@@ -91,22 +87,6 @@ impl HumanRoster {
 pub trait PlayerHost: PlaceHost {
     /// the computer player's record
     fn with_fields<R>(&mut self, f: impl FnOnce(&mut EeCpFields) -> R) -> R;
-    /// `gCPBehaviors[i].mFloatValue`
-    fn behavior_float(&mut self, i: i32) -> f32;
-    /// `EEPlayer::GetPopulationLimit(0)`, `IsDeathmatch()`, `EECPCheatOn(player, cheat)`
-    fn base_population_limit(&mut self) -> i32;
-    fn is_deathmatch(&mut self) -> bool;
-    fn cheat_on(&mut self, cheat: i32) -> bool;
-    /// Loading a saved game skips unit retirement, including the cheat check.
-    fn retirement_epoch(&mut self) -> Option<i32> {
-        Some(self.epoch())
-    }
-    /// The ignore flag, rival wonders and seats are read together. An empty roster still participates.
-    fn human_players(&mut self, roster: HumanRoster) -> PopulationPolicy;
-    fn player_population(&mut self, player: u64) -> i32;
-    /// the id of `GetPathAreaAt(tile)` (0: none); `GetContinentAt(unit)`
-    fn path_area_id(&mut self, t: Tile) -> u16;
-    fn unit_continent_at(&mut self, unit: u64) -> u64;
     /// a new centre (`new EECPResourceCenter(player, unit)`, not listed yet); listed at the end or the front
     fn center_create(&mut self, unit: u64) -> u64;
     fn center_list(&mut self, center: u64, front: bool);
@@ -120,27 +100,6 @@ pub trait PlayerHost: PlaceHost {
     fn center_set_active(&mut self, center: u64, active: bool);
     /// `std::sort(mResourceCenters, EECPCenterDistanceLess(tile))`
     fn centers_sort(&mut self, from: Tile);
-    /// Enabled classes passing the favourite screener, in class-table order.
-    /// Each pair is (mAIKind, mUnitType).
-    fn favorite_candidates(&mut self, kind: i32, epoch: i32) -> Vec<(i32, i32)>;
-    /// `mFavoriteTypeHistory.push_back(make_pair(type, epoch))`
-    fn history_push(&mut self, unit_type: u32, epoch: i32);
-    /// `EEIsEpochID(id)`
-    fn is_epoch(&mut self, id: i32) -> bool;
-    /// complex unit's `mUnitClass->IsBuilding()`; its `mCurrentResearch` then its build queue's technologies
-    fn unit_is_building(&mut self, unit: u64) -> bool;
-    fn unit_research(&mut self, unit: u64) -> Vec<i32>;
-    /// `GetTechTreeNode() != NULL && GetIsObsolete()`; `EEIsSeenBy(unit, player, true)`; `Kill(true, false, false)`
-    fn unit_obsolete(&mut self, unit: u64) -> bool;
-    fn seen_by(&mut self, unit: u64, player: u64) -> bool;
-    fn kill(&mut self, unit: u64);
-    /// `mUnitClass->IsTransport()`; the cargo
-    fn is_transport(&mut self, unit: u64) -> bool;
-    fn cargo(&mut self, unit: u64) -> Vec<u64>;
-}
-
-fn rec<H: PlayerHost + ?Sized, R>(h: &mut H, f: impl FnOnce(&EeCpFields) -> R) -> R {
-    h.with_fields(|fields| f(fields))
 }
 
 fn rec_mut<H: PlayerHost + ?Sized>(h: &mut H, f: impl FnOnce(&mut EeCpFields)) {
@@ -149,43 +108,32 @@ fn rec_mut<H: PlayerHost + ?Sized>(h: &mut H, f: impl FnOnce(&mut EeCpFields)) {
 
 /// `WorkOutPopulation`: the cap is the own limit when another team wins by wonders or in a deathmatch, else the
 /// weighted mean of the own limit and the largest human population (capped by the own limit), scaled by difficulty.
-pub fn work_out_population<H: PlayerHost + ?Sized>(h: &mut H) {
-    let other_weight = h.behavior_float(CP_BEHAVIOR_POP_OTHER);
-    let own_weight = h.behavior_float(CP_BEHAVIOR_POP_OWN);
-    let own = h.base_population_limit();
-    let mut max = 0;
-    let deathmatch = h.is_deathmatch();
-    let player = h.player_id();
-    let cap = match h.human_players(HumanRoster::Population { player, deathmatch }) {
-        PopulationPolicy::KeepCap => return,
-        PopulationPolicy::OwnLimit => own,
-        PopulationPolicy::Humans(humans) => {
-            for player in humans {
-                max = max.max(h.player_population(player).min(own));
-            }
-            if !h.cheat_on(CP_CHEAT_POP_BAND) {
-                max = own;
-            }
-            let mut cap =
-                float_to_long((own as f32 * own_weight + max as f32 * other_weight) / (own_weight + other_weight));
-            let adjustment = rec(h, |f| f.pop_limit_adjustment());
-            cap = float_to_long(adjustment * cap as f32);
-            if cap > own {
-                cap = own;
-            }
-            cap
-        }
+pub(super) fn population_cap(
+    policy: PopulationPolicy,
+    fields: &EeCpFields,
+    [other_weight, own_weight]: [f32; 2],
+    mut population: impl FnMut(u64) -> i32,
+    band: impl FnOnce() -> bool,
+) -> Option<i32> {
+    let (own, players) = match policy {
+        PopulationPolicy::KeepCap => return None,
+        PopulationPolicy::OwnLimit(limit) => return Some(limit),
+        PopulationPolicy::Humans { own, players } => (own, players),
     };
-    rec_mut(h, |f| f.mPopulationCap = cap as _);
+    let mut max = 0;
+    for player in players {
+        max = max.max(population(player).min(own));
+    }
+    if !band() {
+        max = own;
+    }
+    let cap = float_to_long((own as f32 * own_weight + max as f32 * other_weight) / (own_weight + other_weight));
+    Some(float_to_long(fields.pop_limit_adjustment() * cap as f32).min(own))
 }
 
-/// `GetObjectRegion`: the most frequent path area id round the unit (the lowest id of the most frequent; 0: none).
-pub fn object_region<H: PlayerHost + ?Sized>(h: &mut H, unit: u64) -> u16 {
-    let t = h.unit(unit).tile;
-    let tiles = h.square_ring_tiles(t, 1);
+pub(super) fn dominant_region(ids: impl IntoIterator<Item = u16>) -> u16 {
     let mut counts: BTreeMap<u16, u32> = BTreeMap::new();
-    for t in tiles {
-        let id = h.path_area_id(t);
+    for id in ids {
         if id != 0 {
             *counts.entry(id).or_insert(0) += 1;
         }
@@ -200,62 +148,60 @@ pub fn object_region<H: PlayerHost + ?Sized>(h: &mut H, unit: u64) -> u16 {
     best.map_or(0, |b| b.0)
 }
 
-/// `GetObjectsToGroup`: nature's stone, gold, iron and forage reachable from the town centre (all on island and planet
-/// maps), and the number of fish.
-pub fn objects_to_group<H: PlayerHost + ?Sized>(h: &mut H) -> (Vec<u64>, i32) {
-    let flags = h.map_flags().unwrap_or_default();
-    let town = h.town();
-    resources_near_town(h, town, water_map(flags))
-}
-
 fn water_map(flags: u32) -> bool {
     flags & CP_MAP_ISLANDS == CP_MAP_ISLANDS || flags & CP_MAP_PLANETS == CP_MAP_PLANETS
 }
 
-fn resources_near_town<H: PlayerHost + ?Sized>(h: &mut H, town: Tile, any: bool) -> (Vec<u64>, i32) {
+/// Only the selected handles and layout cross the centre callbacks.
+pub struct Resources {
+    pub layout: Layout,
+    pub units: Vec<u64>,
+    pub fish: i32,
+}
+
+/// `GetObjectsToGroup`: count fish and select productive deposits in list
+/// order. Water maps skip the path tests and their capture records entirely.
+pub(super) fn resources_near_town(
+    layout: Layout,
+    resources: impl IntoIterator<Item = (u64, EeCpUnitInfo)>,
+    mut reachable: impl FnMut(Tile, u64, Tile) -> bool,
+) -> Option<Resources> {
+    let town = layout.town();
+    if town.contains(&CP_NO_TILE) {
+        return None;
+    }
+    let any = water_map(layout.map_flags.unwrap_or_default());
     let mut out = Vec::new();
     let mut count = 0;
-    for u in h.nature_units().unwrap_or_default() {
-        let i = h.unit(u);
+    for (u, i) in resources {
         if i.resource_amount <= 0 {
             continue;
         }
-        let rt = i.resource_type;
-        if rt == CP_RESOURCE_STONE || rt == CP_RESOURCE_GOLD || rt == CP_RESOURCE_IRON || i.unit_type == CP_TYPE_FORAGE
+        if matches!(i.resource_type, CP_RESOURCE_STONE | CP_RESOURCE_GOLD | CP_RESOURCE_IRON)
+            || i.unit_type == CP_TYPE_FORAGE
         {
-            if any {
-                out.push(u);
-                continue;
-            }
-            let id = h.path_area_id(town);
-            let near = id == object_region(h, u) || {
-                let from = h.continent_at(town);
-                let to = h.unit_continent_at(u);
-                let flags = h.passability();
-                h.are_connected(from, to, flags)
-            };
-            if near {
+            if any || reachable(town, u, i.tile) {
                 out.push(u);
             }
         } else if i.unit_type == CP_TYPE_FISH {
             count += 1;
         }
     }
-    (out, count)
+    Some(Resources { layout, units: out, fish: count })
 }
 
 /// `Regroup`: the resource centres rebuilt round the nature resources, sorted by distance from the town centre, the
 /// first capitol's centre first, those in range (and connected on island and planet maps) active; whether the player
 /// fishes.
-pub fn regroup<H: PlayerHost + ?Sized>(h: &mut H) {
-    let range = h.drop_off_distance();
-    let flags = h.map_flags().unwrap_or_default();
-    let water = water_map(flags);
-    let town = h.town();
-    if !h.has_player0() || town[0] == CP_NO_TILE || town[1] == CP_NO_TILE {
+pub fn regroup<H: PlayerHost + ?Sized>(h: &mut H, resources: Resources) {
+    let Resources { layout, units, fish: count } = resources;
+    if !layout.has_gaia {
         return;
     }
-    let (units, count) = resources_near_town(h, town, water);
+    let range = layout.drop_off_distance;
+    let flags = layout.map_flags.unwrap_or_default();
+    let water = water_map(flags);
+    let town = layout.town();
     for u in units {
         let mut found = false;
         for c in h.centers() {
@@ -273,15 +219,10 @@ pub fn regroup<H: PlayerHost + ?Sized>(h: &mut H) {
         }
     }
     h.centers_sort(town);
-    let mut capitol = 0;
-    for u in h.own_units() {
-        let i = h.unit(u);
-        if i.unit_type == CP_TYPE_CAPITOL && i.complex != 0 && i.hit_points > 0 {
-            capitol = i.complex;
-            break;
-        }
-    }
-    if capitol != 0 {
+    let capitol =
+        h.owned_placements().into_iter().find(|i| i.unit_type == CP_TYPE_CAPITOL && i.complex != 0 && i.hit_points > 0);
+    if let Some(i) = capitol {
+        let capitol = i.complex;
         let centers = h.centers();
         let mut new = centers.is_empty();
         if !new {
@@ -300,12 +241,7 @@ pub fn regroup<H: PlayerHost + ?Sized>(h: &mut H) {
     for c in h.centers() {
         h.center_get_center(c, &mut center);
         let active = distance_squared(town, center) < squared.wrapping_mul(36)
-            && (!water || {
-                let a = h.continent_at(center);
-                let b = h.continent_at(town);
-                let flags = h.passability();
-                h.are_connected(a, b, flags)
-            });
+            && (!water || h.citizen_connected(center, CitizenTarget::Tile(town)));
         h.center_set_active(c, active);
     }
     let fishing = count >= 10 && flags & CP_MAP_ISLANDS == CP_MAP_ISLANDS;
@@ -315,12 +251,9 @@ pub fn regroup<H: PlayerHost + ?Sized>(h: &mut H) {
 /// `UpdateGroups`: the ungrouped resources into the centres in whose radius they lie, new inactive centres for the
 /// rest; with a new centre the centres sorted again, those before the first active one and the gaps between active
 /// ones activated.
-pub fn update_groups<H: PlayerHost + ?Sized>(h: &mut H) {
-    let town = h.town();
-    if town[0] == CP_NO_TILE || town[1] == CP_NO_TILE {
-        return;
-    }
-    let (mut units, _) = objects_to_group(h);
+pub fn update_groups<H: PlayerHost + ?Sized>(h: &mut H, resources: Resources) {
+    let Resources { layout, mut units, .. } = resources;
+    let town = layout.town();
     let mut kept = Vec::with_capacity(units.len());
     for u in units {
         let mut found = false;
@@ -399,66 +332,36 @@ pub fn update_groups<H: PlayerHost + ?Sized>(h: &mut H) {
     }
 }
 
-/// `ChooseFavorite*Type`: a random unit type of a random line (AI kind) of the epoch's favourites of the kind, then the
-/// history's entry (the type as it is when none passes).
-pub fn choose_favorite<H: PlayerHost + ?Sized>(h: &mut H, kind: i32) {
-    let epoch = h.epoch();
-    let mut lines: BTreeMap<i32, Vec<i32>> = BTreeMap::new();
-    for (ai_kind, unit_type) in h.favorite_candidates(kind, epoch) {
-        if let Some(list) = lines.get_mut(&ai_kind) {
-            list.push(unit_type);
-        } else if ai_kind != CP_AI_KIND_NONE {
-            lines.insert(ai_kind, vec![unit_type]);
-        }
+pub(super) fn apply_favorite(fields: &mut EeCpFields, domain: i32, selected: Option<u32>) -> u32 {
+    let slot = match domain {
+        EE_CP_FAVORITE_LAND => &mut fields.mFavoriteLandType,
+        EE_CP_FAVORITE_SEA => &mut fields.mFavoriteSeaType,
+        EE_CP_FAVORITE_AIR => &mut fields.mFavoriteAirType,
+        _ => &mut fields.mFavoriteSpaceType,
+    };
+    if let Some(value) = selected {
+        *slot = value;
     }
-    if !lines.is_empty() {
-        let index = h.random(lines.len() as i32 - 1);
-        let line = lines.values().nth(index as usize).cloned().unwrap_or_default();
-        let r = h.random(line.len() as i32 - 1);
-        let chosen = line[r as usize] as u32 as _;
-        rec_mut(h, |f| match kind {
-            EE_CP_FAVORITE_LAND => f.mFavoriteLandType = chosen,
-            EE_CP_FAVORITE_SEA => f.mFavoriteSeaType = chosen,
-            EE_CP_FAVORITE_AIR => f.mFavoriteAirType = chosen,
-            _ => f.mFavoriteSpaceType = chosen,
-        });
-    }
-    let favorite = rec(h, |f| match kind {
-        EE_CP_FAVORITE_LAND => f.mFavoriteLandType,
-        EE_CP_FAVORITE_SEA => f.mFavoriteSeaType,
-        EE_CP_FAVORITE_AIR => f.mFavoriteAirType,
-        _ => f.mFavoriteSpaceType,
-    });
-    let now = h.epoch();
-    h.history_push(favorite as u32, now);
+    *slot
 }
 
-/// RestoreManagers' favourites: a favourite whose class is gone is chosen again, else set to the kind's default
-/// (air 72, land 20, sea 242, space 730), in the original's order.
-pub fn restore_favorites<H: PlayerHost + ?Sized>(h: &mut H) {
-    for (kind, default) in
-        [(EE_CP_FAVORITE_AIR, 72), (EE_CP_FAVORITE_LAND, 20), (EE_CP_FAVORITE_SEA, 242), (EE_CP_FAVORITE_SPACE, 730)]
-    {
-        let get = |f: &EeCpFields| match kind {
-            EE_CP_FAVORITE_LAND => f.mFavoriteLandType,
-            EE_CP_FAVORITE_SEA => f.mFavoriteSeaType,
-            EE_CP_FAVORITE_AIR => f.mFavoriteAirType,
-            _ => f.mFavoriteSpaceType,
-        };
-        let fav = rec(h, get) as u32;
-        if h.class_exists(fav as i32) {
-            continue;
-        }
-        choose_favorite(h, kind);
-        let fav = rec(h, get) as u32;
-        if !h.class_exists(fav as i32) {
-            rec_mut(h, |f| match kind {
-                EE_CP_FAVORITE_LAND => f.mFavoriteLandType = default,
-                EE_CP_FAVORITE_SEA => f.mFavoriteSeaType = default,
-                EE_CP_FAVORITE_AIR => f.mFavoriteAirType = default,
-                _ => f.mFavoriteSpaceType = default,
-            });
-        }
+/// Random draws precede this commit. Sample the current epoch for history,
+/// even if the screener found no replacement for the existing favourite.
+pub(super) struct FavoriteChoice {
+    pub player: u64,
+    pub domain: i32,
+    pub selected: Option<u32>,
+}
+
+impl crate::units::player::PlayerMutation for FavoriteChoice {
+    type Output = ();
+    fn apply_in(self, world: &mut crate::World) {
+        let player = world.player_by_handle(self.player).expect("registered player");
+        let epoch = player.objects.mTechnologies.and_then(|id| world.tech().tree(id)).map_or(0, |t| t.mCurrentEpoch);
+        let player = world.player_by_handle_mut(self.player).expect("registered player");
+        let fields = &mut player.computer_mut().expect("computer player").fields;
+        let favorite = apply_favorite(fields, self.domain, self.selected);
+        fields.lists_mut().history.push((favorite, epoch));
     }
 }
 
@@ -524,13 +427,22 @@ pub fn civilizations(epoch: i32, waterless: bool, space: bool) -> Vec<usize> {
     out
 }
 
+/// Resolve only built-in computer choices, never an arbitrary file name.
+pub fn named_civilization(name: &str) -> Option<&'static [u8]> {
+    CP_CIVILIZATIONS
+        .iter()
+        .map(|file| file.trim_end_matches('\0'))
+        .find(|file| file.eq_ignore_ascii_case(name))
+        .map(str::as_bytes)
+}
+
 /// `ChooseCivilization`'s pick: a random fitting civilization (None: none, or no epoch).
-pub fn choose_civilization<H: PlaceHost + ?Sized>(
-    h: &mut H,
+pub fn choose_civilization(
+    random: &ee_base::random::RandomStream,
     epoch: i32,
     waterless: bool,
     space: bool,
-) -> Option<usize> {
+) -> Option<&'static [u8]> {
     if epoch == CP_TECH_NONE {
         return None;
     }
@@ -538,80 +450,99 @@ pub fn choose_civilization<H: PlaceHost + ?Sized>(
     if list.is_empty() {
         return None;
     }
-    let index = h.random(list.len() as i32 - 1);
-    Some(list[index as usize])
+    let index = random.generate_int(0, list.len() as i32 - 1);
+    let bytes = CP_CIVILIZATIONS[list[index as usize]].as_bytes();
+    Some(bytes.strip_suffix(&[0]).unwrap_or(bytes))
 }
 
-/// `EECPRetireObsoleteUnits`: from the Atomic Age (WW I) on, with the retire cheat, the player's living obsolete
-/// units of the retired types that no human player sees are killed.
-pub fn retire_obsolete_units<H: PlayerHost + ?Sized>(h: &mut H) {
-    let Some(epoch) = h.retirement_epoch() else { return };
-    if !h.cheat_on(CP_CHEAT_RETIRE) || epoch < CP_EPOCH_WW1 {
-        return;
+/// Select every living, obsolete target after the final favorite choice.
+/// A kill can change the roster, so the caller receives an owned list and
+/// executes the kills in reverse order after releasing the world.
+pub(super) fn retirement_targets(world: &crate::World, player: u64, seat: u32) -> Vec<u64> {
+    let Some(player) = world.player_by_handle(player) else { return Vec::new() };
+    let (count, difficulty) = match crate::world::WorldView::from_world(world) {
+        None if world.native_restore => return Vec::new(),
+        Some(view) if view.loading_saved_game() => return Vec::new(),
+        Some(view) => (view.num_players() as u32, view.lobby_options().get().mDifficulty),
+        None => {
+            (crate::ids::PlayerId::MAX_SLOTS as u32, world.population_rules.map_or(0, |rules| rules.lobby_difficulty))
+        }
+    };
+    let epoch = player.objects.mTechnologies.and_then(|id| world.tech().tree(id)).map_or(0, |t| t.mCurrentEpoch);
+    if !player.ai_session().switches_for(world.data().clone()).cheat_on(u64::from(seat), difficulty, CP_CHEAT_RETIRE)
+        || epoch < CP_EPOCH_WW1
+    {
+        return Vec::new();
     }
-    let PopulationPolicy::Humans(humans) = h.human_players(HumanRoster::Retirement) else { return };
+    let humans = super::place_world::human_players_in(world, count);
+    let candidates = crate::world::PlayerView::from_player(player).units_in(world).filter_map(|u| {
+        let complex = u.complex_unit_in(world)?;
+        let tree = complex.player_in(world)?.player().objects.mTechnologies?;
+        let class = complex.class_in(world)?;
+        let node = world.tech().tree_get(tree, class.unit_class().fields.mTechnology)?;
+        (world.tech().is_obsolete(node) && complex.hit_points() > 0)
+            .then(|| (complex.handle(), class.unit_type() as i32))
+    });
+    unseen_retirements(&humans, candidates, |unit, viewer| {
+        crate::combat::leaves::seen_by_in(world, unit, Some(viewer), true)
+    })
+}
+
+pub(super) fn unseen_retirements(
+    humans: &[u64],
+    candidates: impl Iterator<Item = (u64, i32)>,
+    mut seen: impl FnMut(u64, u64) -> bool,
+) -> Vec<u64> {
     if humans.is_empty() {
-        return;
+        return Vec::new();
     }
     let mut doomed = Vec::new();
-    for u in h.own_units() {
-        let c = h.unit(u).complex;
-        if c == 0 || !h.unit_obsolete(c) {
-            continue;
-        }
-        let ci = h.unit(c);
-        if !CP_RETIRED_TYPES.contains(&ci.unit_type) {
-            continue;
-        }
-        if ci.hit_points > 0 && !humans.iter().any(|&player| h.seen_by(c, player)) {
-            doomed.push(c);
+    for (unit, ty) in candidates {
+        if CP_RETIRED_TYPES.contains(&ty) && !humans.iter().any(|&player| seen(unit, player)) {
+            doomed.push(unit);
         }
     }
-    for &c in doomed.iter().rev() {
-        h.kill(c);
-    }
+    doomed
 }
 
-/// `EECPPendingEpoch`: an epoch researched or queued at one of the player's living buildings (`kTechNone`: none).
-pub fn pending_epoch<H: PlayerHost + ?Sized>(h: &mut H) -> i32 {
-    for u in h.own_units() {
-        let i = h.unit(u);
-        if i.complex == 0 || !h.unit_is_building(i.complex) || i.hit_points <= 0 {
+/// Walk the owner's roster in order. The outer unit supplies health, while
+/// its complex link owns the research slot and production queue.
+pub fn pending_epoch(world: &crate::World, player: &crate::world::Player) -> i32 {
+    for unit in crate::world::PlayerView::from_player(player).units_in(world) {
+        if unit.hit_points() <= 0 {
             continue;
         }
-        let research = h.unit_research(i.complex);
-        if let Some((&current, queue)) = research.split_first() {
-            if current != CP_TECH_NONE && h.is_epoch(current) {
-                return current;
-            }
-            for &t in queue {
-                if h.is_epoch(t) {
-                    return t;
-                }
-            }
+        let Some(complex) = unit.complex_unit_in(world) else { continue };
+        let category = complex.class_in(world).map_or(0, |c| c.category() as usize);
+        if !crate::units::cls_dispatch::is_building(category) {
+            continue;
+        }
+        let fields = complex.complex_fields();
+        let current = fields.mCurrentResearch;
+        if current != CP_TECH_NONE && world.tech().is_epoch_id(current) {
+            return current;
+        }
+        if let Some(entry) = fields.mBuildQueue.iter().find(|entry| world.tech().is_epoch_id(entry.mTechnology)) {
+            return entry.mTechnology;
         }
     }
     CP_TECH_NONE
 }
 
-/// `AvoidsEnemies`: a citizen, or a loaded transport that carries only citizens.
-pub fn avoids_enemies<H: PlayerHost + ?Sized>(h: &mut H, unit: u64) -> bool {
-    let category = h.unit(unit).category;
-    if category == CP_CATEGORY_LAND_CITIZEN || category == CP_CATEGORY_NAVAL_CITIZEN {
+/// A citizen, or a loaded transport carrying only citizens. A stale or
+/// empty cargo slot fails the same test as a missing class.
+pub fn avoids_enemies(world: &crate::World, unit: u64) -> bool {
+    let citizen = |category: i32| matches!(category, CP_CATEGORY_LAND_CITIZEN | CP_CATEGORY_NAVAL_CITIZEN);
+    let Some(view) = crate::world::UnitView::from_world_handle(world, unit) else { return false };
+    let Some(class) = view.class_in(world) else { return false };
+    if citizen(class.category() as i32) {
         return true;
     }
-    if !h.is_transport(unit) {
-        return false;
-    }
-    let cargo = h.cargo(unit);
-    if cargo.is_empty() {
-        return false;
-    }
-    for c in cargo {
-        let k = h.unit(c).category;
-        if k != CP_CATEGORY_LAND_CITIZEN && k != CP_CATEGORY_NAVAL_CITIZEN {
-            return false;
-        }
-    }
-    true
+    class.unit_class().fields.is_transport()
+        && view.cargo_len() > 0
+        && (0..view.cargo_len()).all(|index| {
+            view.cargo_in(world, index)
+                .and_then(|cargo| cargo.class_in(world))
+                .is_some_and(|c| citizen(c.category() as i32))
+        })
 }

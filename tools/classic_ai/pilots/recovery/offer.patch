@@ -1,0 +1,68 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -832,13 +832,22 @@
+     for _, r in ipairs(RES) do
+         local keep_food = memory.spears and view.epoch == 0 and r == "food"
+-        while not keep_food and moves < max and #rm.lists[r] > rm.wanted[r] + 1 do
+-            local id = rm.lists[r][#rm.lists[r]]
++        local offered = 0
++        while not keep_food and moves < max and #rm.lists[r] - offered > rm.wanted[r] + 1 do
++            local id = rm.lists[r][#rm.lists[r] - offered]
+             local u = records[id]
+             if u == nil or u.category == "boat" or u.action == "build" then
+                 break
+             end
+-            ai.stop({id})
+-            R.add_idle(rm, id)
+-            u.action = "idle"
++            if (r == "gold" or r == "iron") and view.epoch >= 2 and view.epoch <= 13
++                    and not memory.t.deathmatch and not F().water_map(memory)
++                    and u.action == "gather" and not u.waiting and u.inside == nil then
++                -- Leave the old job intact until a replacement order succeeds.
++                u.offer = true
++                offered = offered + 1
++            else
++                ai.stop({id})
++                R.add_idle(rm, id)
++                u.action = "idle"
++            end
+             moves = moves + 1
+         end
+@@ -900,5 +909,5 @@
+     rebalance(view, memory, records)
+     -- the listed gatherers that gather something else are moved to its list (the theMoved pass); idle ones collected
+-    local idle, boats = {}, {}
++    local idle, boats, offers = {}, {}, {}
+     for _, key in ipairs({"idle", "food", "wood", "stone", "gold", "iron"}) do
+         local list = rm.lists[key]
+@@ -934,4 +943,6 @@
+                 elseif F().busy(memory, u.id) then
+                     -- (on a ferry trip: the landing has them)
++                elseif u.offer then
++                    offers[#offers + 1] = u
+                 elseif u.action == "idle" or u.action == "explore" or (u.action == "gather" and u.waiting) then
+                     -- (an exploring citizen: one with nothing known to gather; a gatherer waiting for room at its
+@@ -945,4 +956,5 @@
+         require("classic_lua.spears").home(view, memory, ids, records, idle)
+     end
++    for _, u in ipairs(offers) do idle[#idle + 1] = u end
+     local function take()
+         return table.remove(idle, 1)
+@@ -1025,5 +1037,6 @@
+                             if not R.tower_risk(memory, u, f) then
+                                 take()
+-                                ai.repair({u.id}, f.id)
++                                local ok = ai.repair({u.id}, f.id)
++                                if u.offer and ok == "ok" then R.add_idle(rm, u.id) end
+                                 wanted = wanted - 1
+                             end
+@@ -1101,4 +1114,9 @@
+             end
+         end
++        -- Only unoccupied workers need a fallback job.
++        while #idle > 0 and idle[#idle].offer do
++            local last = table.remove(idle)
++            print(string.format("classic_lua crew.stay worker=%d kind=%s", last.id, tostring(last.gathers)))
++        end
+         if #idle > 0 then
+             assign_idle_gatherers(view, memory, idle)

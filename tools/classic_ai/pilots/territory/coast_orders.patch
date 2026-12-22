@@ -1,0 +1,62 @@
+--- a/classic_lua/resource.lua
++++ b/classic_lua/resource.lua
+@@ -886,7 +886,7 @@
+ end
+
+ -- Do not send an idle boat to fish near a known enemy warship.
+-local function exposed_fish(u)
++function M.exposed_fish(u)
+     local ships = M.memo("fishing_threats", function()
+         local result = {}
+         for _, m in ipairs(ai.memory{enemy = true, armed = true}) do
+@@ -907,7 +907,7 @@
+     local list = {}
+     for _, id in ipairs(rm.fish) do
+         local u = M.unit(id)
+-        if u ~= nil and (u.amount or 0) > 0 and not (memory.spears and exposed_fish(u)) then
++        if u ~= nil and (u.amount or 0) > 0 and not (memory.spears and M.exposed_fish(u)) then
+             list[#list + 1] = u
+         end
+     end
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -74,7 +74,7 @@
+     end)
+ end
+
+-function M.coast_boats_wanted_now(view, memory)
++function M.coast_boats_wanted_now(view, memory, protected)
+     local rm = R.state(memory)
+     local p = memory.t.personality
+     if rm.uses_fishing or not p.coast_fishing or view.epoch < 1 then
+@@ -106,7 +106,7 @@
+                 end
+                 ok = R.d2(u.x, u.y, docks[k].x, docks[k].y) <= 900
+             end
+-            if ok then
++            if ok and (not protected or not R.exposed_fish(u)) then
+                 n = n + 1
+             end
+         end
+@@ -207,6 +207,21 @@
+     -- (EECPRMRequestBoats' count: the boats it has, requested or being made; fixed in the C++ too, AI_RESEARCH 8.56)
+     local um = U().state(memory)
+     if (um.waiting[boat] or 0) == 0 and not U().in_production(view, boat) and #ai.units{type = boat} < wanted then
++        -- Observe the ordinary replacement request only. Keep the scout,
++        -- opening fleet and island food supply independent of this check.
++        if view.epoch >= 2 and not memory.t.deathmatch and not F().water_map(memory) then
++            local have = #ai.units{type = boat}
++            local safe = M.coast_boats_wanted_now(view, memory, true)
++            local clear = 0
++            for _, id in ipairs(ai.units{type = C.dock, built = true}) do
++                local d = R.unit(id)
++                if d and not R.exposed_fish(d) then clear = clear + 1 end
++            end
++            local wait = false
++            print(string.format("classic_lua fish.request have=%d wanted=%d safe=%d docks=%d clear=%d wait=%d",
++                have, wanted, safe, built, clear, wait and 1 or 0))
++            if wait then return end
++        end
+         U().request(view, memory, boat, 1)
+     end
+ end

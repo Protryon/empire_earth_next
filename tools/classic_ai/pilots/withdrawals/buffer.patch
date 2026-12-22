@@ -1,0 +1,11 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -130,7 +130,7 @@
+     end
+     local function under_fire(tx, ty)
+         for _, u in ipairs(ships) do
+-            if near(u, tx, ty, 3 + (u.range or 0) / 100) then return true end
++            if near(u, tx, ty, 5 + (u.range or 0) / 100) then return true end
+         end
+         return false
+     end

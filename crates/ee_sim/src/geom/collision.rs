@@ -10,8 +10,8 @@
 //!   models in the model cache's store (ee_render `model_cache.rs`) and freed individually when its node goes. Persistent
 //!   models outlive a single game, so `World::clear` does not clear `CollisionStore`.
 //! - **Procedural models:** The farm attaches its ground with a crop sub-model for shot
-//!   intersections. The renderer refreshes these entries when the geometry changes and
-//!   removes them when it releases the generated models. Other generated meshes are visual only.
+//!   intersections. The simulation refreshes these entries when geometry changes and
+//!   removes them when it releases the field. Other generated meshes are visual only.
 //! - **No runtime mutation propagation:** Runtime mutations to a renderer `GEModel` (such as
 //!   `set_transform(Internal)` or direct vertex writes) do **not** propagate to `CollisionStore`.
 
@@ -19,6 +19,7 @@ use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeBoundingBox, GeTransformation,
 
 use crate::geom::physical_walk::{line_walk, scaled_walk, GePhysicalMaterial, Models, Placed, TriangleKey};
 use crate::world::unit::Unit;
+use std::sync::Arc;
 
 /// Typed generational handle identifying a [`CollisionModel`] inside [`CollisionStore`].
 ///
@@ -58,18 +59,19 @@ pub struct CollisionFrame {
     pub vertex_slot: Option<usize>,
 }
 
-/// Plain, sim-owned collision geometry for one model node (root or sub-model).
+/// Geometry arrays can be shared across standalone sessions. Only the
+/// child IDs belong to a particular registry.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CollisionModel {
     pub has_parent: bool,
     pub center: Ge3DPoint,
     pub lod_count: u32,
-    pub materials: Vec<CollisionMaterial>,
+    pub materials: Arc<[CollisionMaterial]>,
     /// Per-LOD triangle vertex indices (3 `u16` indices per polygon, matching `GEPolygonArray`).
-    pub lod_indices: Vec<Vec<u16>>,
+    pub lod_indices: Arc<[Vec<u16>]>,
     /// Unique vertex-position arrays (one per non-shared frame).
-    pub vertex_arrays: Vec<Vec<Ge3DPoint>>,
-    pub frames: Vec<CollisionFrame>,
+    pub vertex_arrays: Arc<[Vec<Ge3DPoint>]>,
+    pub frames: Arc<[CollisionFrame]>,
     pub sub_models: Vec<CollisionModelId>,
 }
 
@@ -404,9 +406,9 @@ mod tests {
             has_parent,
             center: Ge3DPoint::new(0.0, 0.0, 0.0),
             lod_count: 1,
-            materials: vec![CollisionMaterial { vertex_start: 0, lod_ranges: vec![(0, 2)] }],
-            lod_indices: vec![vec![0, 1, 2, 0, 2, 3]],
-            vertex_arrays: vec![verts],
+            materials: vec![CollisionMaterial { vertex_start: 0, lod_ranges: vec![(0, 2)] }].into(),
+            lod_indices: vec![vec![0, 1, 2, 0, 2, 3]].into(),
+            vertex_arrays: vec![verts].into(),
             frames: vec![
                 CollisionFrame {
                     internal_transform: GeTransformation::IDENTITY,
@@ -425,7 +427,8 @@ mod tests {
                     bbox,
                     vertex_slot: Some(0),
                 },
-            ],
+            ]
+            .into(),
             sub_models,
         }
     }
@@ -480,7 +483,7 @@ mod tests {
     fn line_walk_traverses_sub_models() {
         let store = CollisionStore::new();
         let mut child = unit_cube_model(true, vec![]);
-        child.frames[0].internal_transform.m[0][3] = 10.0;
+        Arc::make_mut(&mut child.frames)[0].internal_transform.m[0][3] = 10.0;
         let child_id = store.insert(child);
         let parent_id = store.insert(unit_cube_model(false, vec![child_id]));
 

@@ -3,7 +3,7 @@
 //! the golden hashes in `crates/ee_game/snapshots/`.
 
 use super::*;
-use crate::screens::menus::event_for_control;
+use crate::menu::menus::event_for_control;
 use iced_core::{Point, Rectangle, Settings, Theme};
 use iced_test::simulator::Simulator;
 
@@ -40,7 +40,7 @@ fn simulator(s: &SinglePlayer) -> Simulator<'_, Message, Theme, Cpu> {
 fn a_press_is_its_screen_event() {
     let mut s = screen();
     for b in &BUTTONS {
-        assert_eq!(s.update(Message::Press(b.event)), Some(Action::Event(b.event)));
+        assert_eq!(s.update(Message::Press(b.command)), Some(Action::Command(b.command)));
     }
     assert_eq!(s.help, None);
 }
@@ -83,14 +83,15 @@ fn new_texts_drop_the_help_and_refresh_player_name() {
 #[test]
 fn the_buttons_send_the_toolkit_forms_events() {
     for (b, id) in BUTTONS.iter().zip(TOOLKIT_EVENTS) {
-        assert_eq!(b.event, event_for_control(id), "{}", b.key);
+        assert_eq!(b.command.event(), event_for_control(id), "{}", b.key);
     }
 }
 
 #[test]
 fn texts_come_from_the_host_in_the_games_language() {
-    let mut host = crate::screens::menus::fake::Rec::default();
-    let t = Texts::read(&mut host);
+    let sim_world = &mut ee_sim::World::new();
+    let mut host = crate::menu::menus::fake::Rec::default();
+    let t = Texts::read(&mut host, sim_world);
     assert_eq!(t.title, "S7055");
     assert_eq!(t.labels, ["S7058", "S7056", "S7082", "S7059", "S7062", "S7061"]);
     assert_eq!(t.helps, ["S8583", "S8584", "S8586", "S8585", "S8587", "S8576"]);
@@ -118,9 +119,9 @@ fn every_button_clicks_to_its_event() {
         let mut ui = simulator(&s);
         ui.click(label).unwrap_or_else(|e| panic!("{label}: {e:?}"));
         let messages: Vec<Message> = ui.into_messages().collect();
-        let presses: Vec<u32> =
+        let presses: Vec<MenuCommand> =
             messages.iter().filter_map(|m| if let Message::Press(e) = m { Some(*e) } else { None }).collect();
-        assert_eq!(presses, vec![b.event], "{label}: {messages:?}");
+        assert_eq!(presses, vec![b.command], "{label}: {messages:?}");
     }
 }
 
@@ -139,10 +140,12 @@ fn hovering_a_button_shows_its_help_line() {
     }
     // not before the pointer has rested the form's help delay (1.6 s)
     assert!(simulator(&s).find("SP Help 0").is_err(), "no help before the delay");
-    s.set_pointer_rest(std::time::Duration::from_millis(1600));
+    s.set_pointer_rest(std::time::Duration::from_millis(1600), centre);
     let mut ui = simulator(&s);
-    ui.find("SP Help 0").expect("the random map button's help line");
+    let text = ui.find("SP Help 0").expect("the random map button's help line").bounds();
     assert!(ui.find("SP Help 1").is_err());
+    // at the pointer (the form's mUseToolTips): 32 px below it, the text inside the banner's padding
+    assert_eq!((text.x, text.y), ((centre.x + 0.5).floor() + 4.0, centre.y.floor() + 32.0 + 1.0), "{text:?}");
 }
 
 #[test]
@@ -173,7 +176,7 @@ fn pixels_plain_and_hovered() {
     };
     let centre: Point = button_rect(&BUTTONS[0], SIZE).center();
     s.update(Message::Hover(0, true));
-    s.set_pointer_rest(std::time::Duration::from_secs(5));
+    s.set_pointer_rest(std::time::Duration::from_secs(5), centre);
     let mut ui = simulator(&s);
     ui.point_at(centre);
     ui.simulate([iced_core::Event::Mouse(iced_core::mouse::Event::CursorMoved { position: centre })]);

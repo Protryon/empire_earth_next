@@ -1,0 +1,11 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -183,7 +183,7 @@
+         local covered = local_cover > 0 and protected_road(towers, memory.town_x, memory.town_y, x, y)
+         print(string.format("G.response at=%d,%d raiders=%d remote=%d towers=%d road=%d", x, y, #raiders,
+             remote and 1 or 0, local_cover, covered and 1 or 0))
+-        if covered then remote = false end
++        remote = not covered
+     end
+     local army_only = memory.cp and memory.cp.epoch >= 2 and #raiders > MAX_RAIDERS
+     -- A lone warship can bombard the shore. Citizens sent to fight

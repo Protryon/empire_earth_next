@@ -6,7 +6,7 @@
 //! pointers, so the storage is the C++ struct's on every platform; the UI's units fill it at static initialization). Each is exported under the C++ symbol: MSVC's
 //! mangled name on Windows (from the link map), the plain name elsewhere (Itanium does not mangle a global's name).
 //! Rust reads and writes them through `get!`, `have!` and `set!` where a host case only did that, and passes a
-//! few pointers on to a Rust export (gDataPath, gGraphics, gPhysics, gDataPreLoading: reads on the thread that
+//! few pointers on to a Rust export (gDataPath, gGraphics, gDataPreLoading: reads on the thread that
 //! owns the object). Types: a pointer is `*mut c_void` (the C++'s typed
 //! pointer has the same size and alignment), `long` is `c_long` (32 bits on Windows, 64 on LP64), `bool` is `bool`.
 #![allow(non_upper_case_globals)]
@@ -176,21 +176,14 @@ ee_globals! {
     ptr gConductor = "?gConductor@@3PEAVSEMixer@@EA";
     ptr gSoundManager = "?gSoundManager@@3PEAVSESoundManager@@EA";
     ptr gCommunications = "?gCommunications@@3PEAVNESynchronousCommunications@@EA";
-    ptr gArtificialIntelligence = "?gArtificialIntelligence@@3PEAVEEArtificialIntelligence@@EA";
     ptr gCheatCodes = "?gCheatCodes@@3PEAVEECheatCodes@@EA";
     ptr gUIManager = "?gUIManager@@3PEAVUIManager@@EA";
     ptr gMouse = "?gMouse@@3PEAVEEMouse@@EA";
     ptr gUserInterface = "?gUserInterface@@3PEAVEEUserInterface@@EA";
-    ptr gMousePointer = "?gMousePointer@@3PEAVRTSMousePointer@@EA";
     ptr gGraphics = "?gGraphics@@3PEAVEEGraphics@@EA";
     ptr gDataPreLoading = "?gDataPreLoading@@3PEAVEEDataPreLoading@@EA";
-    ptr gPhysics = "?gPhysics@@3PEAVEEPhysics@@EA";
-    ptr gDataPath = "?gDataPath@@3PEAVFSPath@@EA";
-    ptr gRasterizer = "?gRasterizer@@3PEAVGERasterizer@@EA";
     ptr gInstance = "?gInstance@@3PEAUHINSTANCE__@@EA";
     ptr gGameWindow = "?gGameWindow@@3PEAVGEWindow@@EA";
-    ptr gResource = "?gResource@@3PEAVUResourceFile@@EA";
-    ptr gPhysicsSteppingUnit = "?gPhysicsSteppingUnit@@3PEAVEEComplexUnit@@EA";
     ptr gEETestFixtureConfigure = "?gEETestFixtureConfigure@@3P6AXXZEA";
     ptr gEERenderCaptureFill = "?gEERenderCaptureFill@@3P6AXAEBUEERenderFrameInfo@@IM@ZEA";
     val gAOCRomanChecksum: i32 = 1 => "?gAOCRomanChecksum@@3JA";
@@ -201,7 +194,6 @@ ee_globals! {
     val gBinaryChecksum: u32 = 0 => "?gBinaryChecksum@@3IA";
     val gSpaceTurretHeight: f32 = 0.7 => "?gSpaceTurretHeight@@3MA";
     val gSpaceStationHeight: f32 = 1.5 => "?gSpaceStationHeight@@3MA";
-    val gCollisionDetectionUnit: u32 = 2000 => "?gCollisionDetectionUnit@@3KA";
     // port: the farthest zoom (1.0 in the original; the camera's distance grows linearly past it, its pitch stays at
     // the farthest), from config.yaml's camera: maximum_zoom_out (EEPreferences; was EECameraControl.cpp's)
     val gCameraMaxZoom: f32 = 2.0 => "?gCameraMaxZoom@@3MA";
@@ -272,6 +264,11 @@ macro_rules! swap {
 #[allow(unused_imports)]
 pub(crate) use swap;
 
+/// `gSoundManager` as its handle (`None`: no sound manager).
+pub(crate) fn sound_manager() -> Option<ee_audio::sound::managerobj::SoundManagerId> {
+    ee_audio::sound::managerobj::SoundManagerId::from_raw(get!(gSoundManager) as usize)
+}
+
 #[cfg(test)]
 static TEST_POINTER: PtrSlot = AtomicPtr::new(core::ptr::null_mut());
 
@@ -304,19 +301,24 @@ mod tests {
         assert_eq!(colors[..6], [0, 1, 4, 9, 2, 15]);
         assert!(!crate::sim_world::shared().camera.following() && !get!(gLocalPlayerOut));
         assert!(get!(gB4C3220));
-        assert!(get!(gPhysics).is_null());
     }
 
     #[test]
     fn symbols_are_msvc_names() {
-        assert_eq!(NAMES.len(), 44);
+        assert_eq!(NAMES.len(), 36);
         for retired in [
+            "gDataPath",
+            "gPhysics",
+            "gPhysicsSteppingUnit",
             "gCollisionPeriod",
+            "gCollisionDetectionUnit",
             "gGhostUnitsChanged",
             "gSightUpdatesEnabled",
             "gFreeCamera",
             "gCameraFollowing",
             "gDeferComputerPlayerRestore",
+            "gMousePointer",
+            "gRasterizer",
         ] {
             assert!(NAMES.iter().all(|(name, _)| *name != retired));
         }

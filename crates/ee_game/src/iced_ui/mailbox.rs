@@ -8,9 +8,9 @@ use iced_core::{Event, Point, Rectangle};
 pub(super) use super::actions::ScreenAction;
 use super::{
     campaign, campaign_editor, campaign_scenario, chat_input, chat_log, civ_builder, civ_choice, custom_campaign,
-    diplomacy, editor_subscreens, editor_triggers, file_picker, game_tools, hud, hud_model, lan_lobby, main_menu,
-    modal_dialog, nav, pause_menu, post_game, random_map, save_game, scenario_editor, scenario_intro, settings,
-    single_player, splash, theme, won_dialogs, won_internet, won_staging, ScreenId,
+    diplomacy, editor_subscreens, editor_triggers, file_picker, game_tools, hud, hud_model, lan_lobby, lobby_dialogs,
+    lobby_internet, lobby_staging, main_menu, modal_dialog, nav, pause_menu, post_game, random_map, save_game,
+    scenario_editor, scenario_intro, settings, single_player, splash, theme, ScreenId,
 };
 
 #[cfg_attr(test, allow(dead_code))]
@@ -41,9 +41,9 @@ pub(super) enum OpenedTexts {
     CampaignEditor(Box<campaign_editor::Snapshot>),
     EditorTriggers(Box<editor_triggers::Snapshot>),
     LanLobby(Box<lan_lobby::Snapshot>),
-    WonInternet(Box<won_internet::Snapshot>),
-    WonDialogs(Box<won_dialogs::Snapshot>),
-    WonStaging(Box<won_staging::Snapshot>),
+    LobbyInternet(Box<lobby_internet::Snapshot>),
+    LobbyDialogs(Box<lobby_dialogs::Snapshot>),
+    LobbyStaging(Box<lobby_staging::Snapshot>),
     ModalDialog(modal_dialog::Snapshot),
 }
 
@@ -79,9 +79,9 @@ impl OpenedTexts {
             OpenedTexts::CampaignEditor(_) => ScreenId::CampaignEditor,
             OpenedTexts::EditorTriggers(_) => ScreenId::EditorTriggers,
             OpenedTexts::LanLobby(_) => ScreenId::LanLobby,
-            OpenedTexts::WonInternet(_) => ScreenId::WonInternet,
-            OpenedTexts::WonDialogs(_) => ScreenId::WonDialogs,
-            OpenedTexts::WonStaging(_) => ScreenId::WonStaging,
+            OpenedTexts::LobbyInternet(_) => ScreenId::LobbyInternet,
+            OpenedTexts::LobbyDialogs(_) => ScreenId::LobbyDialogs,
+            OpenedTexts::LobbyStaging(_) => ScreenId::LobbyStaging,
             OpenedTexts::ModalDialog(_) => ScreenId::ModalDialog,
         }
     }
@@ -116,9 +116,9 @@ pub(super) enum ScreenMessage {
     CampaignEditor(campaign_editor::Message),
     EditorTriggers(editor_triggers::Message),
     LanLobby(lan_lobby::Message),
-    WonInternet(won_internet::Message),
-    WonDialogs(won_dialogs::Message),
-    WonStaging(won_staging::Message),
+    LobbyInternet(lobby_internet::Message),
+    LobbyDialogs(lobby_dialogs::Message),
+    LobbyStaging(lobby_staging::Message),
     ModalDialog(modal_dialog::Message),
 }
 
@@ -141,23 +141,23 @@ pub(super) struct Mailbox {
     pub(super) scenario_music: Option<Vec<u8>>,
     /// the civilization builder's forms' model (the UI thread's: `with_civ_builder`)
     #[cfg_attr(test, allow(dead_code))]
-    pub(super) civ_builder: crate::screens::civ_builder_model::CivBuilderForms,
+    pub(super) civ_builder: crate::civilization::civ_builder_model::CivBuilderForms,
     /// the game lobby's form's model (the UI thread's, read by the fixture's poll: `with_lobby`)
     #[cfg_attr(test, allow(dead_code))]
-    pub(super) lobby: crate::screens::lobby_model::LobbyControls,
+    pub(super) lobby: crate::lobby::setup_model::LobbyControls,
     /// the game settings form's model (the UI thread's, read by the fixture's poll: `with_settings`)
     #[cfg_attr(test, allow(dead_code))]
-    pub(super) settings: crate::screens::settings_model::SettingsControls,
+    pub(super) settings: crate::menu::settings_model::SettingsControls,
     /// the campaign scenario selection screen's manager (the campaign chosen and its texts: `campaign_form_manager`),
     /// from its first use until the UI manager goes, as the form that held it lived
     #[cfg(not(test))]
-    pub(super) campaign_form: Option<crate::screens::form_managers::CampaignManager>,
+    pub(super) campaign_form: Option<crate::menu::form_managers::CampaignManager>,
     /// the scenario intro screen's manager (its media, files and flags: `sci_form_manager`), the same way
     #[cfg(not(test))]
-    pub(super) intro_form: Option<crate::screens::form_managers::SciManager>,
+    pub(super) intro_form: Option<crate::menu::form_managers::SciManager>,
     /// the civilization choice's model (the UI thread's: `with_civ_choice`)
     #[cfg_attr(test, allow(dead_code))]
-    pub(super) civ_choice: crate::screens::civ_choice::CivChoice,
+    pub(super) civ_choice: crate::civilization::civ_choice::CivChoice,
     /// the toolkit form under the top screen (its id; 0 for none): the fixture's `iclick` names it, as its `click`
     /// does, also for a screen that is no toolkit form of its own (the editor's sub-dialogs over the editor's form)
     pub(super) top_form: u32,
@@ -239,18 +239,18 @@ pub(super) struct Mailbox {
     pub(super) updated_lan_lobby: Option<Box<lan_lobby::Snapshot>>,
     #[cfg_attr(test, allow(dead_code))]
     pub(super) last_lan_lobby: Option<lan_lobby::Snapshot>,
-    /// to the WON Internet lobby screen: live rooms/games/players/chat refreshes
-    pub(super) updated_won_internet: Option<Box<won_internet::Snapshot>>,
+    /// to the Internet lobby screen: live rooms/games/players/chat refreshes
+    pub(super) updated_lobby_internet: Option<Box<lobby_internet::Snapshot>>,
     #[cfg_attr(test, allow(dead_code))]
-    pub(super) last_won_internet: Option<won_internet::Snapshot>,
-    /// to the WON dialogs overlay: live dialog refreshes
-    pub(super) updated_won_dialogs: Option<Box<won_dialogs::Snapshot>>,
+    pub(super) last_lobby_internet: Option<lobby_internet::Snapshot>,
+    /// to the lobby dialogs overlay: live dialog refreshes
+    pub(super) updated_lobby_dialogs: Option<Box<lobby_dialogs::Snapshot>>,
     #[cfg_attr(test, allow(dead_code))]
-    pub(super) last_won_dialogs: Option<won_dialogs::Snapshot>,
+    pub(super) last_lobby_dialogs: Option<lobby_dialogs::Snapshot>,
     /// to the multiplayer staging room: live slots/settings/transfer/chat refreshes
-    pub(super) updated_won_staging: Option<Box<won_staging::Snapshot>>,
+    pub(super) updated_lobby_staging: Option<Box<lobby_staging::Snapshot>>,
     #[cfg_attr(test, allow(dead_code))]
-    pub(super) last_won_staging: Option<won_staging::Snapshot>,
+    pub(super) last_lobby_staging: Option<lobby_staging::Snapshot>,
     /// to the generic modal dialog: live refreshes
     pub(super) updated_modal_dialog: Option<modal_dialog::Snapshot>,
     #[cfg_attr(test, allow(dead_code))]
@@ -291,6 +291,45 @@ pub(super) struct Mailbox {
 }
 
 impl Mailbox {
+    /// A loading screen covers every layer. Make it drawable as soon as its open event has filled
+    /// the model, before the first frame at the game resolution can reuse the setup screen.
+    pub(super) fn publish_splash(&mut self) {
+        let Some(model) = self.nav.model_of(splash::FORM_SPLASH) else { return };
+        let snapshot = OpenedTexts::Splash(splash::Snapshot::read(model));
+        self.opened.clear();
+        self.publish_stack(vec![ScreenId::Splash], splash::FORM_SPLASH, vec![snapshot], false);
+    }
+
+    pub(super) fn publish_stack(
+        &mut self,
+        ids: Vec<ScreenId>,
+        top_form: u32,
+        opened: Vec<OpenedTexts>,
+        modal_changed: bool,
+    ) {
+        let top_changed =
+            self.stack.last() != ids.last() || (modal_changed && ids.last() == Some(&ScreenId::ModalDialog));
+        if top_changed {
+            // the input and the actions were the old top screen's
+            self.events.clear();
+            self.outbox.clear();
+            self.probed.clear();
+            self.hud_hit_rects.clear();
+            self.hud_mouse_captured = false;
+            self.text_focused = false;
+            self.focusable_bounds.clear();
+        }
+        if ids.is_empty() {
+            self.sound_cache.clear();
+        }
+        for texts in &opened {
+            self.remember_opened(texts);
+        }
+        self.opened.extend(opened);
+        self.stack = ids;
+        self.top_form = top_form;
+    }
+
     /// A world form may disappear without an explicit pop on the model stack.
     /// Resume the uncovered screen, unless its activation already selected music.
     pub(super) fn uncovered_music(&mut self, top: Option<ScreenId>) -> Option<ScreenId> {
@@ -365,17 +404,17 @@ impl Mailbox {
                 self.last_lan_lobby = Some(lan_lobby::Snapshot::clone(s));
                 self.updated_lan_lobby = None;
             }
-            OpenedTexts::WonInternet(s) => {
-                self.last_won_internet = Some(won_internet::Snapshot::clone(s));
-                self.updated_won_internet = None;
+            OpenedTexts::LobbyInternet(s) => {
+                self.last_lobby_internet = Some(lobby_internet::Snapshot::clone(s));
+                self.updated_lobby_internet = None;
             }
-            OpenedTexts::WonDialogs(s) => {
-                self.last_won_dialogs = Some(won_dialogs::Snapshot::clone(s));
-                self.updated_won_dialogs = None;
+            OpenedTexts::LobbyDialogs(s) => {
+                self.last_lobby_dialogs = Some(lobby_dialogs::Snapshot::clone(s));
+                self.updated_lobby_dialogs = None;
             }
-            OpenedTexts::WonStaging(s) => {
-                self.last_won_staging = Some(won_staging::Snapshot::clone(s));
-                self.updated_won_staging = None;
+            OpenedTexts::LobbyStaging(s) => {
+                self.last_lobby_staging = Some(lobby_staging::Snapshot::clone(s));
+                self.updated_lobby_staging = None;
             }
             OpenedTexts::ModalDialog(s) => {
                 self.last_modal_dialog = Some(s.clone());

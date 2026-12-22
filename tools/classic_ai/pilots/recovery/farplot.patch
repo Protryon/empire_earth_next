@@ -1,0 +1,11 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -624,6 +624,6 @@
+                 end
+                 local dist = math.max(math.abs(tx - x), math.abs(ty - y))
+-                if not check("tight", 4, math.min(near, dist - 1), false, false) then
+-                    check("near", 4, near, true, true)
++                if not check("outer", near + 1, limit, true, false) then
++                    check("edge", near + 1, limit, false, true)
+                 end
+             end

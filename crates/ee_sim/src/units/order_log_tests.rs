@@ -119,3 +119,28 @@ fn the_wire_reads_by_the_record_layout() {
     assert_eq!(w.f32(2), 7.5);
     assert!(w.bytes(2, 1).is_none());
 }
+
+#[test]
+fn a_borrowed_log_resolves_saved_targets_and_keeps_empty_group_slots() {
+    let mut world = crate::World::new();
+    let class_id = crate::ids::ClassId::new(1);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mUnitType = 44;
+    world.unit_classes_mut().insert(class_id, class);
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.unit.mUnitClass = Some(class_id);
+    unit.rts.mUnitID = 74;
+    unit.rts.mTileX = 5;
+    unit.rts.mTileY = 8;
+    let (key, handle) = world.units_mut().insert(unit, false);
+    world.units_mut().register_saved_id(crate::ids::SavedUnitId::new(91), key);
+    let group = world.groups_mut().alloc(crate::world::Group { units: vec![handle, 0], ..Default::default() });
+    let mut player = crate::world::Player::new();
+    player.objects.mActiveGroup = Some(group);
+    let mut game = Game { world: &world, player: PlayerView::from_player(&player) };
+    assert_eq!(game.group_units(), vec![Some((44, 74)), None]);
+    assert_eq!(game.target(91), Some((44, 0, 5, 8)));
+    world.groups_mut().remove(group);
+    assert!(Game { world: &world, player: PlayerView::from_player(&player) }.group_units().is_empty());
+}

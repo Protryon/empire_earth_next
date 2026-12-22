@@ -22,13 +22,63 @@ use crate::records::EeAreaEffectList;
 use crate::world::addr_map::AddrMap;
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
+#[cfg(not(test))]
+#[path = "unit_pool.rs"]
+pub(crate) mod pool_checkpoint;
+
+/// A portable checkpoint cannot resolve a transient or ambiguous unit identity.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SavedUnitError {
+    Unregistered,
+    Missing(SavedUnitId),
+    Ambiguous(SavedUnitId),
+}
+
+// Player buckets exclude dying units. Scan the arena once so a retained
+// dying unit is still available and duplicate IDs cannot bind by chance.
+pub(crate) struct UnitsById(BTreeMap<SavedUnitId, Option<UnitId>>);
+
+impl UnitsById {
+    pub(crate) fn read(world: &crate::World) -> Self {
+        let mut ids = BTreeMap::new();
+        for (key, unit) in world.units().iter() {
+            let id = SavedUnitId::new(unit.rts.mUnitID);
+            if id.raw() != u32::MAX {
+                ids.entry(id).and_modify(|slot| *slot = None).or_insert(Some(key));
+            }
+        }
+        Self(ids)
+    }
+
+    pub(crate) fn resolve(&self, id: SavedUnitId) -> Result<UnitId, SavedUnitError> {
+        self.0.get(&id).ok_or(SavedUnitError::Missing(id))?.ok_or(SavedUnitError::Ambiguous(id))
+    }
+
+    pub(crate) fn saved(&self, world: &crate::World, handle: u64) -> Result<SavedUnitId, SavedUnitError> {
+        let unit = world.units().get_by_handle(handle).ok_or(SavedUnitError::Unregistered)?;
+        if unit.rts.mUnitID == u32::MAX {
+            return Err(SavedUnitError::Unregistered);
+        }
+        let id = SavedUnitId::new(unit.rts.mUnitID);
+        self.resolve(id)?;
+        Ok(id)
+    }
+}
+
 /// Select one record from a single arena. Only the legacy saved-ID lookup
 /// may fall back to the plain-state store. A retained ID never does.
 #[derive(Clone, Copy)]
 pub enum UnitKey {
     Handle(u64),
+    /// Published player slot and hash bucket, including staged reloads.
+    PlayerBucket(u32),
     /// Resolve the parent and follow its generational link in the same arena.
     ComplexOf(u64),
+    /// Resolve a passenger in the carrier's current cargo list, including holes.
+    Cargo {
+        carrier: u64,
+        index: usize,
+    },
     /// A building image points to its source unit through the image arena.
     Doppelganger(crate::ids::DoppelgangerId),
     Id(UnitId),
@@ -58,7 +108,13 @@ impl UnitKey {
         let units = world.units();
         let id = match self {
             Self::Handle(handle) => units.id_of_handle(handle)?,
+            Self::PlayerBucket(id) => {
+                units.id_of_handle(crate::units::player_units::UnitQuery::WorldId(id).resolve(world)?)?
+            }
             Self::ComplexOf(handle) => units.get_by_handle(handle)?.unit.mComplexUnit?,
+            Self::Cargo { carrier, index } => {
+                units.get_by_handle(carrier)?.complex.mCargo.get(index).copied().flatten()?
+            }
             Self::Doppelganger(id) => units.id_of_handle(world.doppelganger(id)?.base.mUnit.raw() as u64)?,
             Self::Id(id) => id,
             Self::SavedOrLegacy(saved) => {
@@ -137,6 +193,7 @@ pub struct PendingComplexUnitRefs {
     pub container: u32,
     pub gathered_resource: u32,
     pub last_attacker: u32,
+    pub blocking_unit: Option<crate::ids::SavedUnitId>,
     pub owner: u32,
     pub mine: u32,
     pub holder: u32,
@@ -537,6 +594,8 @@ impl UnitEntry {
 /// and H6 holder-count lifetime tracking.
 #[derive(Debug, Default)]
 pub struct Units {
+    heap_complex_units: bool,
+    check_links: bool,
     /// First unit of the x-sorted world chain.
     pub(crate) chain_first: Option<UnitId>,
     /// Gatherers using each resource, keyed by the RTS unit id. Like the original
@@ -551,9 +610,28 @@ pub struct Units {
 }
 
 impl Units {
+    /// The allocation and chain diagnostics belong to this arena, including across map resets.
+    pub fn configure_diagnostics(&mut self, heap_complex_units: bool, check_links: bool) {
+        self.heap_complex_units = heap_complex_units;
+        self.check_links = check_links;
+    }
+
+    pub(crate) fn checks_links(&self) -> bool {
+        cfg!(test) || self.check_links
+    }
+
+    pub(crate) fn pools_complex_units(&self) -> bool {
+        !self.heap_complex_units
+    }
+
     /// Creates an empty unit arena.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Snapshot validation must neither insert zero entries nor count them as claims.
+    pub(crate) fn active_resource_users(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
+        self.resource_users.iter().filter_map(|(&id, &count)| (count != 0).then_some((id, count)))
     }
 
     /// Looking up an untracked resource creates its zero count.
@@ -756,6 +834,11 @@ impl Units {
         id.and_then(|id| self.handle_of(id)).unwrap_or(0)
     }
 
+    /// The first live unit of the x-sorted placement chain.
+    pub fn first_placed(&self) -> Option<&Unit> {
+        self.get(self.chain_first?)
+    }
+
     /// Looks up a unit by transitional `u64` handle.
     #[inline]
     pub fn get_by_handle(&self, handle: u64) -> Option<&Unit> {
@@ -884,6 +967,23 @@ mod tests {
     use crate::ids::PlayerId;
 
     #[test]
+    fn cargo_selection_keeps_holes_and_requires_the_passenger_generation() {
+        let mut world = crate::World::new();
+        let (id, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let mut vehicle = Box::new(Unit::new(true));
+        vehicle.complex.mCargo = vec![None, Some(id)];
+        let (_, carrier) = world.units_mut().insert(vehicle, false);
+        let key = UnitKey::Cargo { carrier, index: 1 };
+        assert_eq!(key.resolve(&world).unwrap().0, id);
+        for index in [0, 2] {
+            assert!(UnitKey::Cargo { carrier, index }.resolve(&world).is_none());
+        }
+        world.units_mut().remove(id);
+        world.units_mut().insert(Box::new(Unit::new(true)), false);
+        assert!(key.resolve(&world).is_none());
+    }
+
+    #[test]
     fn image_selection_checks_the_image_generation_and_the_source_unit() {
         use crate::units::obj_fields::DoppelgangerObj;
         use crate::units::player_objects::UnitPtrHandle;
@@ -913,6 +1013,7 @@ mod tests {
         units.set_gathering(gatherer, false);
         assert!(units.resource_users.is_empty(), "a release of an untracked unit adds nothing");
         assert_eq!(units.resource_users(a), 0);
+        assert_eq!(units.active_resource_users().count(), 0);
         assert_eq!(units.resource_users.get(&7), Some(&0), "a read adds the unit at 0");
         units.set_gathering(gatherer, false);
         assert_eq!(units.resource_users.get(&7), Some(&0), "not below 0");
@@ -924,6 +1025,7 @@ mod tests {
         units.set_gathering(gatherer, false);
         assert_eq!(units.resource_users(a), 1);
         assert_eq!(units.resource_users(b), 1);
+        assert!(units.active_resource_users().eq([(7, 1), (8, 1)]));
         units.remove(one);
         units.set_gathering(gatherer, false);
         assert_eq!(units.resource_users.get(&7), Some(&1), "a stale link cannot release a new unit's claim");

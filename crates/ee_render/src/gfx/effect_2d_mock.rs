@@ -1,7 +1,7 @@
 //! A scripted `Effect2DHost` and an in-memory effect file for the twenty-first round's 2D effects' tests
 //! (`effect_icons.rs`, `effect_glow.rs`, `effect_decal.rs`): every call logged, the answers set by the test.
 
-use ee_base::math::types::{Ge3DPoint, GeTransformation};
+use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
 
 use crate::gfx::effect_2d::Effect2DHost;
 use crate::gfx::effect_confirm::{EeGfxConfirmGoal, EeGfxConfirmUnit};
@@ -10,10 +10,11 @@ use crate::gfx::effect_icons::EeGfxIconUnit;
 use crate::gfx::effect_sprite::EeGfx2DPoint;
 use crate::gfx::effect_state::{EeGfxParticleTick, EffectFile};
 use crate::gfx::effect_vent::EeGfxFrames;
-use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
+use crate::gfx::raster::EeGfxModel;
 
 #[derive(Default)]
 pub struct Host {
+    pub random: std::sync::Arc<crate::gfx::effect_state::EffectRandom>,
     pub calls: Vec<String>,
     pub base: i32,
     pub media: i32,
@@ -21,20 +22,18 @@ pub struct Host {
     pub unit: EeGfxIconUnit,
     /// the points under an area effect
     pub covered: Vec<(f32, f32)>,
-    pub pending: i32,
-    pub selected: bool,
-    pub owner: bool,
-    pub ghosts: u32,
     pub set_up: EeGfxGlowSetUp,
     pub names: Vec<&'static str>,
     pub place: EeGfxGlowPlace,
     pub area: EeGfxGlowArea,
-    pub rows: u32,
     pub tick: EeGfxParticleTick,
 }
 
 impl Effect2DHost for Host {
-    fn base_queue(&mut self) -> i32 {
+    fn effect_random(&self) -> std::sync::Arc<crate::gfx::effect_state::EffectRandom> {
+        self.random.clone()
+    }
+    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32 {
         self.calls.push("base".into());
         self.base
     }
@@ -47,7 +46,7 @@ impl Effect2DHost for Host {
     fn frames(&mut self, _index: u32) -> EeGfxFrames {
         EeGfxFrames::default()
     }
-    fn move_to_point(&mut self, _at: Ge3DPoint) {
+    fn move_to_point(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord, _at: Ge3DPoint) {
         self.calls.push("move".into());
     }
     fn model(&mut self) -> EeGfxModel {
@@ -59,7 +58,7 @@ impl Effect2DHost for Host {
     fn confirm_enemy(&mut self) -> bool {
         false
     }
-    fn confirm_goal(&mut self, _goal_index: u32, _tile_x: i32, _tile_y: i32) -> EeGfxConfirmGoal {
+    fn confirm_goal(&mut self, _goal_index: u32, _tile: [i32; 2]) -> EeGfxConfirmGoal {
         EeGfxConfirmGoal::NoUnit
     }
     fn confirm_unit(&mut self) -> EeGfxConfirmUnit {
@@ -71,9 +70,6 @@ impl Effect2DHost for Host {
     fn terrain_z(&mut self, _x: f32, _y: f32) -> f32 {
         0.0
     }
-    fn command_texture(&mut self, _index: u32) -> EeGfxTexture {
-        EeGfxTexture::NONE
-    }
     fn object_media(&mut self) -> i32 {
         self.calls.push("media".into());
         self.media
@@ -81,24 +77,9 @@ impl Effect2DHost for Host {
     fn icon_unit(&mut self) -> EeGfxIconUnit {
         self.unit
     }
-    fn area_effect(&mut self, kind: i32, x: f32, y: f32, player: u32) -> bool {
-        self.calls.push(format!("area {kind} {x} {y} {player}"));
-        self.covered.iter().any(|&(a, b)| (a - x).abs() < 1e-4 && (b - y).abs() < 1e-4)
-    }
-    fn area_effects(&mut self) -> i32 {
-        self.pending
-    }
-    fn set_area_effects(&mut self, count: i32) {
-        self.pending = count;
-    }
-    fn icons_selected(&mut self) -> bool {
-        self.selected
-    }
-    fn icons_owner(&mut self) -> bool {
-        self.owner
-    }
-    fn ghost_units(&mut self) -> u32 {
-        self.ghosts
+    fn area_effect(&mut self, area_type: i32, at: Ge2DPoint, player: u32) -> bool {
+        self.calls.push(format!("area {area_type} {} {} {player}", at.x, at.y));
+        self.covered.iter().any(|&(a, b)| (a - at.x).abs() < 1e-4 && (b - at.y).abs() < 1e-4)
     }
     fn ground_point(&mut self, at: Ge3DPoint) -> EeGfx2DPoint {
         EeGfx2DPoint { has: at.x >= 0.0, point: Ge3DPoint { z: at.z - 1.0, ..at } }
@@ -118,9 +99,6 @@ impl Effect2DHost for Host {
     }
     fn glow_area(&mut self) -> EeGfxGlowArea {
         self.area
-    }
-    fn glow_rows(&mut self) -> u32 {
-        self.rows
     }
     fn particle_tick(&mut self, _at: Ge3DPoint) -> EeGfxParticleTick {
         self.tick

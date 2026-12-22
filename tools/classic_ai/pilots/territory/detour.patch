@@ -1,0 +1,73 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -43,6 +43,59 @@
+     end
+     ai.move(ids, x, y, {forced = true})
+ end
++
++-- Use a different refuge for workers who would have to cross the raid.
++local function through(c,enemy,x,y)
++    local dx,dy=x-c.x,y-c.y
++    local nx,ny=enemy.x-c.x,enemy.y-c.y
++    local along=nx*dx+ny*dy
++    if along<=0 then return false end
++    local length=dx*dx+dy*dy
++    if along>=length then return R.d2(enemy.x,enemy.y,x,y)<=16 end
++    local cross=nx*dy-ny*dx
++    return cross*cross<=16*length
++end
++
++local function split_retreat(memory,workers,ids,raiders,hx,hy,x,y,time)
++    if not memory.cp or memory.cp.epoch<2 or memory.t.deathmatch or #workers<20 or #raiders<=MAX_RAIDERS
++        or not memory.town_x or memory.town_x<0 then return false end
++    local options={}
++    for _,d in ipairs(R.drops(false)) do
++        if d.built and R.d2(d.x,d.y,hx,hy)>36 and R.d2(d.x,d.y,x,y)>MILITIA_RANGE*MILITIA_RANGE
++            and R.d2(d.x,d.y,memory.town_x,memory.town_y)<=24*24 and not R.danger_at(memory,d.x,d.y)
++            and ai.reach(x,y,d.x,d.y) and #ai.seen{enemy=true,armed=true,near={d.x,d.y,9},limit=1}==0 then
++            options[#options+1]={x=d.x,y=d.y,ids={}}
++        end
++    end
++    if #options==0 then return false end
++    local main={}
++    for _,c in ipairs(workers) do
++        local nearest,range
++        for _,r in ipairs(raiders) do
++            local dist=R.d2(c.x,c.y,r.x,r.y)
++            if not range or dist<range then nearest,range=r,dist end
++        end
++        local other,distance
++        if nearest and through(c,nearest,hx,hy) then
++            for _,d in ipairs(options) do
++                local dd=R.d2(c.x,c.y,d.x,d.y)
++                if (not distance or dd<distance) and not through(c,nearest,d.x,d.y) then
++                    other,distance=d,dd
++                end
++            end
++        end
++        local group=other and other.ids or main
++        group[#group+1]=c.id
++    end
++    if #main==#ids then return false end
++    if #main>0 then retreat(memory,main,hx,hy,time) end
++    for _,d in ipairs(options) do
++        if #d.ids>0 then retreat(memory,d.ids,d.x,d.y,time) end
++    end
++    print(string.format("classic_lua militia.detour at=%d,%d workers=%d diverted=%d",x,y,#ids,#ids-#main))
++    return true
++end
++
+
+ local function add_zone(memory, x, y, time)
+     local rm = R.state(memory)
+@@ -288,7 +341,9 @@
+                 ids[#ids + 1] = c.id
+             end
+             R.add_idle_batch(rm, ids)
+-            retreat(memory, ids, hx, hy, time)
++            if not split_retreat(memory,citizens,ids,raiders,hx,hy,x,y,time) then
++                retreat(memory, ids, hx, hy, time)
++            end
+             add_zone(memory, x, y, time)
+             -- A raid on the town edge can disappear from the town
+             -- threat estimate while workers are still withdrawing.

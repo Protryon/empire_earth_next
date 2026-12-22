@@ -98,11 +98,11 @@ impl<'a> Mesh<'a> {
     }
 
     /// Triangle `p`'s three vertex indices (as unsigned longs, the original's `SetVertexIndex` argument).
-    pub fn triangle(&mut self, p: i64, a: i64, b: i64, c: i64) {
+    pub fn triangle(&mut self, p: i64, vertices: [i64; 3]) {
         match usize::try_from(p).ok().and_then(|p| self.triangles.get_mut(p)) {
             Some(t) => {
                 t.set = 1;
-                t.v = [a as u32, b as u32, c as u32];
+                t.v = vertices.map(|i| i as u32);
             }
             None => self.dropped += 1,
         }
@@ -122,8 +122,8 @@ mod tests {
         m.opacity(1, 0.5);
         m.point(2, Ge3DPoint::default());
         m.opacity(-1, 0.5);
-        m.triangle(0, 0, 1, 1);
-        m.triangle(1, 0, 1, 1);
+        m.triangle(0, [0, 1, 1]);
+        m.triangle(1, [0, 1, 1]);
         assert_eq!(m.dropped, 3);
         assert_eq!(v[1].set, EE_GFX_MESH_POINT | EE_GFX_MESH_OPACITY);
         assert_eq!(v[0].set, 0);

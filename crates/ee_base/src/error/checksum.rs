@@ -15,14 +15,14 @@ pub struct Entry {
 
 /// A checksum set (`ESChecksum`).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct EeErrorChecksum {
+pub struct ErrorChecksum {
     pub verbose: bool,
     pub entries: Vec<Entry>,
 }
 
-impl EeErrorChecksum {
+impl ErrorChecksum {
     pub fn new(verbose: bool) -> Self {
-        EeErrorChecksum { verbose, entries: Vec::new() }
+        ErrorChecksum { verbose, entries: Vec::new() }
     }
 
     /// `AddChecksum(description, value)`: a new entry in a verbose set, else the value added to the sum. The value
@@ -51,7 +51,7 @@ impl EeErrorChecksum {
 
     /// `Compare`: whether `other` matches this set entry by entry, and one error text per mismatch (the original's
     /// texts, with their final '\n').
-    pub fn compare(&self, other: &EeErrorChecksum) -> (bool, Vec<Vec<u8>>) {
+    pub fn compare(&self, other: &ErrorChecksum) -> (bool, Vec<Vec<u8>>) {
         let mut errors = Vec::new();
         if self.verbose != other.verbose {
             errors.push(
@@ -117,12 +117,12 @@ mod tests {
 
     #[test]
     fn verbose_and_summed_sets() {
-        let mut v = EeErrorChecksum::new(true);
+        let mut v = ErrorChecksum::new(true);
         v.add(b"EEMap", 0xffff_fff0);
         v.add(b"EEPlayer", 0x20);
         assert_eq!(v.entries.len(), 2);
         assert_eq!(v.total(), 0x10);
-        let mut s = EeErrorChecksum::new(false);
+        let mut s = ErrorChecksum::new(false);
         s.add(b"EEMap", 5);
         s.add(b"EEPlayer", 7);
         assert_eq!(s.entries, vec![Entry { description: vec![], checksum: 12 }]);
@@ -139,7 +139,7 @@ mod tests {
 
     #[test]
     fn wide_push_and_clear() {
-        let mut c = EeErrorChecksum::new(true);
+        let mut c = ErrorChecksum::new(true);
         c.add(b"EEMap", 3);
         c.add_wide(Some(b"ab"), 42);
         c.add_wide(None, 7);
@@ -148,7 +148,7 @@ mod tests {
         assert_eq!(c.entries[2], Entry { description: b"UWideString ((null))".to_vec(), checksum: 7 });
         assert_eq!(c.total(), 52);
 
-        let mut d = EeErrorChecksum::new(false);
+        let mut d = ErrorChecksum::new(false);
         d.push(b"loaded", 9);
         assert_eq!(d.entries, vec![Entry { description: b"loaded".to_vec(), checksum: 9 }]);
         c.clone_from(&d);

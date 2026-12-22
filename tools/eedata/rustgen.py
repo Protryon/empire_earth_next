@@ -91,6 +91,8 @@ def gen_mirror(sname, st):
     packed = any(f['off'] % field_align(f) for f in fields)
     o = ['#[derive(Clone, Copy)]', '#[allow(non_camel_case_types, dead_code)]']
     o.append('#[repr(C, packed)]' if packed else '#[repr(C)]')
+    if sname == 'EEUnitClassRecord':
+        o.append('#[derive(bytemuck::Zeroable)]')
     o.append(f'pub struct {sname} {{')
     at, gap = 0, 0
     for f in fields:

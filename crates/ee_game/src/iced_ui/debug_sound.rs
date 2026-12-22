@@ -8,7 +8,10 @@ use super::theme::{self, place, scale_frac_rect};
 use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
 use super::FORM_DEBUG_SOUND as FORM;
-use crate::screens::{debug_sound::event_for_control, menus::MenuHost};
+use crate::menu::{
+    debug_sound::{event_for_control, Command, Slider},
+    menus::MenuHost,
+};
 
 /// Form 22's controls in form-index order. Control 0 closes the panel, then each
 /// sound has a vertical slider, a name and a numeric label (dbuicontrols).
@@ -69,12 +72,12 @@ pub(crate) fn control_event(index: u32) -> Option<u32> {
 }
 
 impl Message {
-    pub(crate) fn event(&self) -> Option<(u32, Option<i32>)> {
+    pub(crate) fn command(&self) -> Option<Command> {
         match *self {
             Self::Adjust { slot, range } if slot < SLIDERS.len() && (0..=100).contains(&range) => {
-                Some((event_for_control(107 + slot as u32), Some(range)))
+                Some(Command::Adjust { slider: Slider::ALL[slot], range: Some(range) })
             }
-            Self::Close => Some((control_event(0)?, None)),
+            Self::Close => Some(Command::Close),
             _ => None,
         }
     }
@@ -87,9 +90,13 @@ pub struct Texts {
 }
 
 impl Texts {
-    pub fn read(host: &mut impl MenuHost) -> Self {
-        let mut string = |id| String::from_utf8_lossy(&host.string(id)).into_owned();
-        Self { close: string(30228), names: std::array::from_fn(|slot| string(29800 + slot as u32)) }
+    pub fn read(host: &mut impl MenuHost, sim_world: &mut ee_sim::World) -> Self {
+        let mut string =
+            |id, sim_world: &mut ee_sim::World| String::from_utf8_lossy(&host.string(id, sim_world)).into_owned();
+        Self {
+            close: string(30228, sim_world),
+            names: std::array::from_fn(|slot| string(29800 + slot as u32, sim_world)),
+        }
     }
 }
 
@@ -99,7 +106,7 @@ pub struct Panel {
     fonts: ScreenFonts,
     cache: FontCache,
     ranges: [i32; 10],
-    values: crate::screens::debug_sound::Values,
+    values: crate::menu::debug_sound::Values,
 }
 
 impl Panel {
@@ -118,14 +125,14 @@ impl Panel {
     }
 
     pub fn update(&mut self, message: Message) -> Option<Message> {
-        message.event()?;
+        message.command()?;
         if let Message::Adjust { slot, range } = message {
             self.ranges[slot] = range;
         }
         Some(message)
     }
 
-    pub fn show_values(&mut self, values: crate::screens::debug_sound::Values) {
+    pub fn show_values(&mut self, values: crate::menu::debug_sound::Values) {
         self.values = values;
     }
 

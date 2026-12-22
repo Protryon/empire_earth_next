@@ -13,20 +13,16 @@ name = "eemodel_gate"
 path = "src/bin/eemodel_gate.rs"
 
 [dependencies]
+slab = "0.4.11"
+glam = "0.25"
 ee_base = { path = "../ee_base" }
 ee_data = { path = "../ee_data" }
 ee_sim = { path = "../ee_sim" }
-# the models' glTF files (openformats/document.rs): the GLB container and the document's serde structures; none of
-# its importer (files, images), the game resolves buffers and textures itself
-gltf = { version = "1.4.1", default-features = false, features = ["extras", "extensions", "names"] }
-# a model's EE_model extension and material extras (openformats/json.rs); `float_roundtrip`: every number is the
-# nearest double of its text, in the glTF document too (the vertices' and transforms' floats)
-serde_json = { version = "1.0.143", features = ["float_roundtrip"] }
+ee_models = { path = "../ee_models", features = ["gltf"] }
 # the Graphics Engine's JPG and JPG2 surface files are written with it (libjpeg left the tree, 2026-11-17)
 jpeg-encoder = "0.7.1"
 log = "0.4"
-parking_lot = "0.12"
-raw-window-handle = "0.6"
+parking_lot = { version = "0.12", features = ["arc_lock"] }
 wgpu = { version = "27.0.1", default-features = false, features = ["std", "parking_lot", "wgsl", "dx12", "metal", "counters"] }
 
 # the backends wgpu 24 turned on by target and wgpu 27 leaves to features: Vulkan on Windows and Linux (Windows

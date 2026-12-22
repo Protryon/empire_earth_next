@@ -12,9 +12,9 @@
 use crate::astar::area_goals::{
     KIND_CLIFF, KIND_FOREST, KIND_GAIA_OBSTACLE, KIND_GATE, KIND_MAP_EDGE, KIND_UNIT_OBSTACLE, KIND_WALL, KIND_WATER,
 };
+use crate::astar::cm_query::PathRegion;
 use crate::astar::goals::{TERRAIN_DEEP_WATER, TERRAIN_SPACE};
 use crate::astar::modifiers::TERRAIN_SHALLOW_WATER;
-use crate::astar::path_area_kind::{PATH_LAND_MASS, PATH_NON_SPACE, PATH_SPACE_REGION, PATH_WATER_BODY};
 
 /// The neighbours' offsets in the C++'s push order (`x - 1`, then `x`, then `x + 1`; `y - 1` before `y + 1`).
 pub const NEIGHBOURS: [(i32, i32); 8] = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)];
@@ -45,8 +45,8 @@ fn index_of(dx: i32, dy: i32) -> usize {
 /// 0x421a18 `GetAdjacentAreaID`: the `kind` region id of a fitting path area next to a tile (`centre`), 0 if none.
 /// The land mass skips water, cliff..forest and map-edge areas unless of kind `area_kind`; the others take the
 /// first neighbour of the region's terrain, from the last offset back.
-pub fn adjacent_area_id(kind: i32, area_kind: i32, centre: &EeAreaTile, n: &[EeAreaTile; 8]) -> u16 {
-    if kind == PATH_LAND_MASS {
+pub fn adjacent_area_id(kind: PathRegion, area_kind: i32, centre: &EeAreaTile, n: &[EeAreaTile; 8]) -> u16 {
+    if kind == PathRegion::LandMass {
         for t in n.iter().rev() {
             if !t.tile {
                 continue;
@@ -61,11 +61,11 @@ pub fn adjacent_area_id(kind: i32, area_kind: i32, centre: &EeAreaTile, n: &[EeA
         return 0;
     }
     let fits = |terrain: i32| {
-        if kind == PATH_WATER_BODY {
+        if kind == PathRegion::WaterBody {
             terrain == TERRAIN_DEEP_WATER || terrain == TERRAIN_SHALLOW_WATER
         } else {
-            (kind == PATH_SPACE_REGION && terrain == TERRAIN_SPACE)
-                || (kind == PATH_NON_SPACE && terrain != TERRAIN_SPACE)
+            (kind == PathRegion::Space && terrain == TERRAIN_SPACE)
+                || (kind == PathRegion::Surface && terrain != TERRAIN_SPACE)
         }
     };
     if !centre.tile || !fits(centre.terrain) {
@@ -75,9 +75,9 @@ pub fn adjacent_area_id(kind: i32, area_kind: i32, centre: &EeAreaTile, n: &[EeA
         if !t.tile || !fits(t.terrain) || !t.area {
             continue;
         }
-        return if kind == PATH_WATER_BODY {
+        return if kind == PathRegion::WaterBody {
             t.water_body
-        } else if kind == PATH_SPACE_REGION {
+        } else if kind == PathRegion::Space {
             t.space_region
         } else {
             t.surface_region
@@ -296,21 +296,21 @@ mod tests {
             EeAreaTile { terrain: TERRAIN_SHALLOW_WATER, water_body: 4, surface_region: 6, ..area(1, KIND_WATER, 1) };
         n[5] = EeAreaTile { terrain: 0, water_body: 5, surface_region: 7, land_mass: 8, ..area(2, KIND_LAND, 1) };
         n[7] = EeAreaTile { tile: false, ..n[5] };
-        assert_eq!(adjacent_area_id(PATH_WATER_BODY, KIND_WATER, &centre, &n), 4);
-        assert_eq!(adjacent_area_id(PATH_NON_SPACE, KIND_WATER, &centre, &n), 7);
-        assert_eq!(adjacent_area_id(PATH_SPACE_REGION, KIND_WATER, &centre, &n), 0);
-        assert_eq!(adjacent_area_id(PATH_LAND_MASS, KIND_WATER, &centre, &n), 8);
+        assert_eq!(adjacent_area_id(PathRegion::WaterBody, KIND_WATER, &centre, &n), 4);
+        assert_eq!(adjacent_area_id(PathRegion::Surface, KIND_WATER, &centre, &n), 7);
+        assert_eq!(adjacent_area_id(PathRegion::Space, KIND_WATER, &centre, &n), 0);
+        assert_eq!(adjacent_area_id(PathRegion::LandMass, KIND_WATER, &centre, &n), 8);
         // land mass: cliff..forest and the map edge only of the asked kind; water never
         n[5].kind = KIND_FOREST;
-        assert_eq!(adjacent_area_id(PATH_LAND_MASS, KIND_WATER, &centre, &n), 0);
-        assert_eq!(adjacent_area_id(PATH_LAND_MASS, KIND_FOREST, &centre, &n), 8);
+        assert_eq!(adjacent_area_id(PathRegion::LandMass, KIND_WATER, &centre, &n), 0);
+        assert_eq!(adjacent_area_id(PathRegion::LandMass, KIND_FOREST, &centre, &n), 8);
         n[5].kind = KIND_WATER;
-        assert_eq!(adjacent_area_id(PATH_LAND_MASS, KIND_WATER, &centre, &n), 0);
+        assert_eq!(adjacent_area_id(PathRegion::LandMass, KIND_WATER, &centre, &n), 0);
         n[5].kind = KIND_GATE;
-        assert_eq!(adjacent_area_id(PATH_LAND_MASS, KIND_LAND, &centre, &n), 8);
+        assert_eq!(adjacent_area_id(PathRegion::LandMass, KIND_LAND, &centre, &n), 8);
         let off = EeAreaTile { tile: false, ..centre };
-        assert_eq!(adjacent_area_id(PATH_WATER_BODY, KIND_WATER, &off, &n), 0);
+        assert_eq!(adjacent_area_id(PathRegion::WaterBody, KIND_WATER, &off, &n), 0);
         let space = EeAreaTile { terrain: TERRAIN_SPACE, ..centre };
-        assert_eq!(adjacent_area_id(PATH_NON_SPACE, KIND_WATER, &space, &n), 0);
+        assert_eq!(adjacent_area_id(PathRegion::Surface, KIND_WATER, &space, &n), 0);
     }
 }

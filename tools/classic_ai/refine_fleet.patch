@@ -1,0 +1,56 @@
+--- a/classic_lua/sea.lua
++++ b/classic_lua/sea.lua
+@@ -743,10 +743,45 @@
+     -- danger here: the seen enemy warships and armed buildings within 10 tiles
+     local near = ai.seen{enemy = true, armed = true, near = {cx, cy, 10}}
+     local foe = armed_strength(near)
++    local function rejoin(x, y, mode)
++        if view.epoch >= 2 and (mode == "hunt" or mode == "scout" or mode == "guard") and foe == 0
++            and #ships >= 2 and view.time >= (f.join_at or 0) then
++            -- Only recover idle stragglers between normal movement orders.
++            -- Join the densest cluster, breaking ties toward the destination.
++            local anchor, count, best = nil, 0, nil
++            for _, ship in ipairs(ships) do
++                local n = 0
++                for _, peer in ipairs(ships) do
++                    if d2(ship.x, ship.y, peer.x, peer.y) <= 36 then n = n + 1 end
++                end
++                local dist = d2(ship.x, ship.y, x, y)
++                if n > count or (n == count and (dist < best or (dist == best and ship.id < anchor.id))) then
++                    anchor, count, best = ship, n, dist
++                end
++            end
++            local area = ai.area(anchor.x, anchor.y)
++            if area and area.category == 2 and count * 2 >= #ships then
++                local late = {}
++                for _, ship in ipairs(ships) do
++                    if ship.action == "idle" and d2(ship.x, ship.y, anchor.x, anchor.y) > 36
++                        and d2(ship.x, ship.y, x, y) > best then
++                        local water = ai.area(ship.x, ship.y)
++                        if water and water.category == 2 and water.id == area.id then late[#late + 1] = ship.id end
++                    end
++                end
++                if #late > 0 and ai.move(late, anchor.x, anchor.y, {forced = false, formation = true}) == "ok" then
++                    f.join_at = view.time + 12000
++                    print(string.format("classic_lua trial.fleet join ready=%d late=%d", count, #late))
++                end
++            end
++        end
++    end
+     local function go(x, y, mode)
+         if f.mode ~= mode or f.gx ~= x or f.gy ~= y or view.time - (f.move_t or 0) >= 15000 then
+             f.mode, f.gx, f.gy, f.move_t = mode, x, y, view.time
+             ai.move(ids, x, y, {forced = true, formation = true})
++        else
++            rejoin(x, y, mode)
+         end
+     end
+     if foe * 2 > own * 3 then
+@@ -835,6 +870,7 @@
+         go(hx, hy, "guard")
+     else
+         f.mode = "guard"
++        if hx then rejoin(hx, hy, "guard") end
+     end
+ end
+ 

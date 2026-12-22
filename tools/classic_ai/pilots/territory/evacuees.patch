@@ -1,0 +1,35 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -871,6 +871,19 @@
+     end
+ end
+
++local function stay_back(view,memory,u)
++    if view.epoch < 2 or memory.t.deathmatch or u.action~="idle" then return false end
++    local mi=memory.militia
++    local fled=mi and mi.retreat and mi.retreat[u.id]
++    if not fled or view.time - fled >= 30000 then return false end
++    local zones=memory.rm and memory.rm.danger
++    if not zones then return false end
++    for _,z in ipairs(zones) do
++        if view.time-z.t < 30000 and R.d2(u.x,u.y,z.x,z.y)<=8*8 then return true end
++    end
++    return false
++end
++
+ -- AssignGatherers: every 10 s
+ local function assign_gatherers(view, memory)
+     local rm = R.state(memory)
+@@ -925,7 +938,11 @@
+                 elseif u.action == "idle" or u.action == "explore" or (u.action == "gather" and u.waiting) then
+                     -- (an exploring citizen: one with nothing known to gather; a gatherer waiting for room at its
+                     -- resource, as the classic's idle list takes it)
+-                    idle[#idle + 1] = u
++                    if not stay_back(view,memory,u) then
++                        idle[#idle + 1] = u
++                    else
++                        print(string.format("classic_lua flee.wait id=%d at=%d,%d",u.id,u.x,u.y))
++                    end
+                 end
+             end
+         end

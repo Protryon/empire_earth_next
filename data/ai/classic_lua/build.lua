@@ -12,6 +12,12 @@ local M = {}
 
 local d2 = R.d2
 
+-- Direct Town Centers use the patch placement rules. In the spear
+-- opening, ordinary settlements use the same sites and retry rules.
+function M.patch_drop(memory, class)
+    return class == C.town_center or (class == C.settlement and memory.spears ~= nil)
+end
+
 function M.state(memory)
     local bm = memory.bm
     if bm == nil then
@@ -51,12 +57,28 @@ function M.has_later_requests(view, memory)
     return false
 end
 
+-- A Temple can wait behind more urgent construction. Check the training
+-- queues both when requesting another one and when we reach its order.
+function M.temple_needed(memory)
+    if memory.t.deathmatch then return true end
+    for _, id in ipairs(R.of_type(C.temple)) do
+        local u = R.unit(id)
+        if not u or not u.built or not u.producing or not u.queued or #u.queued == 0 then
+            return false
+        end
+    end
+    return true
+end
+
 -- QueueBuilding(class, append, front): in the class's epoch queue (append: always; else once, and not while one is
 -- unfinished, at the front or the back), its cost into the needs. The personality's vetoes (the C++ classic's, for
 -- the classic engine only): no houses in the Prehistoric with the claim range; before the Copper Age at most
 -- early_trainers barracks and archery ranges
 function M.queue(view, memory, class, append, front, x, y)
     local p = memory.t.personality
+    if memory.spears and view.epoch == 0 and require("classic_lua.spears").defer(view, memory, class) then
+        return
+    end
     if class == C.house and p.claim_range and view.epoch <= 0 then
         return
     end
@@ -95,6 +117,7 @@ function M.queue(view, memory, class, append, front, x, y)
     end
     R.add_costs(memory, U().ledger_cost(class), 1)
     print(string.format("classic_lua build.queue %s e=%d", class, t.epoch))
+    return item
 end
 
 -- DropObsoleteRequests
@@ -435,6 +458,49 @@ local function choke_tower_site(view, memory, class)
     return nil
 end
 
+-- A tower requested by the economy has a particular crew to protect.
+-- A different drop site can become the builder's first choice while the
+-- order waits, and the original crew may have moved on.
+local function crew_tower_site(view, memory, class, request)
+    if not request or view.epoch < 2 or memory.t.deathmatch then return end
+    local tx, ty = R.town(view)
+    local u = R.unit(request)
+    if not tx or not u or R.gatherers(request) == 0 or not R.in_claim(view, memory, u.x, u.y)
+        or R.danger_at(memory, u.x, u.y) or not ai.reach(tx, ty, u.x, u.y) then
+        return
+    end
+    local info = R.class_of(class)
+    local range = (info.range or 0) // 100
+    if range < 3 then return end
+    local offset = (info.size or 0) // 2
+    local spacing = T.b(memory, "tower_spacing_k") * range // 1000
+    -- Leave room for the miners. Prefer the town side of the patch.
+    local sites = {}
+    for i, delta in ipairs({{3, 0}, {-3, 0}, {0, 3}, {0, -3}, {2, 2}, {-2, 2}, {2, -2}, {-2, -2}}) do
+        local x, y = u.x + delta[1], u.y + delta[2]
+        if x >= offset and y >= offset then
+            sites[#sites + 1] = {x = x - offset, y = y - offset, distance = d2(tx, ty, x, y), order = i}
+        end
+    end
+    table.sort(sites, function(a, b)
+        if a.distance ~= b.distance then return a.distance < b.distance end
+        return a.order < b.order
+    end)
+    for _, site in ipairs(sites) do
+        local x, y = site.x, site.y
+        -- These eight single-tile checks do not use up the general
+        -- ring searches that other construction requests rely on.
+        if not M.tower_near(view, x, y, spacing * spacing) and not R.enemy_near(x, y)
+            and not R.danger_at(memory, x, y) and ai.reach(tx, ty, x, y)
+            and ai.find_site(class, x, y, {max = 0, margin = true}) then
+            print(string.format("classic_lua tower.guard target=%d site=%d,%d workers=%d", request, x, y,
+                R.gatherers(request)))
+            return x, y
+        end
+    end
+end
+
+
 -- FindTowerSite: an island map's coasts first; then the centres with a drop site, the active ones nearest the town
 -- first; then the gates; then the choke points by the towns
 local function find_tower_site(view, memory, class)
@@ -473,33 +539,71 @@ local function find_tower_site(view, memory, class)
     return choke_tower_site(view, memory, class)
 end
 
--- FindGranarySite: just beyond a centre's drop-off distance (within the claim range with the personality's claim
--- range, nearest home first). DEVIATION: the room for the farms round it is not tested
-local function find_granary_site(view, memory)
-    local rm = R.state(memory)
-    local r = radius(memory)
-    local claim = memory.t.personality.claim_range
-    local list = {}
+-- Prefer a full ring near town. Search farther only when the inner ring
+-- cannot fit seven fields. The engine checks the actual planting sites.
+local function find_granary_site(view, memory, backup)
+    local retry = memory.bm and memory.bm.granary_retry
+    if retry then
+        if view.time < retry and require("classic_lua.econ").can_wait_for_fields(view, memory) then
+            return nil
+        end
+        memory.bm.granary_retry = nil
+    end
     local tx, ty = R.town(view)
-    for _, c in ipairs(rm.centres) do
-        if not claim or tx == nil or d2(c.x, c.y, tx, ty) <= R.claim_range(memory) * R.claim_range(memory) then
-            list[#list + 1] = c
+    if not tx then
+        local centre = R.state(memory).centres[1]
+        if not centre then return nil end
+        tx, ty = centre.x, centre.y
+    end
+    -- Even the corners of the square search must fit inside the claim.
+    local claim = memory.t.personality.claim_range and R.claim_range(memory) or R.CLAIM_MAX
+    local limit = math.min(30, claim * 7 // 10)
+    local x, y, plots
+    local function search(lo, hi, margin)
+        local sx, sy, n = R.find_site(C.granary, tx, ty, {
+            min = lo, max = hi, margin = margin, safe = true, farms = true,
+        })
+        -- An older executable can accept the options and return only x,y.
+        -- Keep its first valid site without reporting a made-up plot count.
+        if sx and (not x or (n or 0) > (plots or 0)) and not R.danger_at(memory, sx, sy)
+                and (not backup or not R.enemy_near(sx, sy))
+                and not M.stalled_site(view, memory, C.granary, sx, sy) then
+            x, y, plots = sx, sy, n
         end
     end
-    if claim then
-        nearest_home_first(view, list)
+    local near = math.min(13, limit)
+    if backup then
+        -- Try the inner ring before looking farther out. Three plots
+        -- near home can produce food while the larger site is cut off.
+        local inner = math.min(8, near)
+        search(4, inner, false)
+        if (plots or 0) < 3 and inner < near then search(inner + 1, near, false) end
+        if not plots or plots < 3 then return nil end
+        print(string.format("classic_lua granary.site x=%d y=%d plots=%d relief=1", x, y, plots))
+        return x, y
     end
-    local gx, gy = R.scan_sites(memory, "granary", list, function(c)
-        local x, y = R.find_site(C.granary, c.x, c.y, {min = r + 1, max = math.min(30, r + 29), margin = true})
-        if x ~= nil and (not claim or tx == nil or d2(x, y, tx, ty) <= R.claim_range(memory) * R.claim_range(memory)) then
-            return x, y
+    search(4, near, true)
+    if (plots or 0) < 7 and near < limit then search(near + 1, limit, true) end
+    local detail = ""
+    if (plots or 0) < 4 then
+        -- On a cramped coast try the exact footprints without an extra
+        -- border. A miss lets start_building expand a small claim.
+        search(4, limit, false)
+        if plots and plots < 4 then
+            if claim < R.CLAIM_MAX then return nil end
+            local wait
+            wait, detail = require("classic_lua.econ").can_wait_for_fields(view, memory)
+            if wait then
+                M.state(memory).granary_retry = view.time + 60000
+                print(string.format("classic_lua granary.defer plots=%d%s", plots, detail))
+                return nil
+            end
         end
-        return nil
-    end)
-    if gx ~= nil then
-        return gx, gy
     end
-    return nil
+    if plots then
+        print(string.format("classic_lua granary.site x=%d y=%d plots=%d%s", x, y, plots, detail))
+    end
+    return x, y   -- the third return slot is reserved for an existing foundation id
 end
 
 -- FindCenterSite: a settlement at a centre without a drop site; a temple, university or hospital at one with a drop
@@ -600,6 +704,28 @@ local function stalled_site(view, memory, class, x, y)
 end
 M.stalled_site = stalled_site
 
+-- While miners unload, the closest tile can be occupied. Avoid that
+-- exact tile on the first retry. Nearby tiles stay available unless
+-- the site stalled twice. lib.place.spot accepts the same tile keys.
+function M.blocked_tiles(view, memory, class)
+    local blocked
+    for _, st in pairs(M.state(memory).stalls or {}) do
+        if st.class == class and (st.forever or view.time - st.t <= STALL_MEMORY_MS) then
+            blocked = blocked or {}
+            blocked[st.x .. "," .. st.y] = true
+        end
+    end
+    return blocked
+end
+
+-- A dock against the edge of the diamond can seal its own launch
+-- pocket. Prefer sites with room for the dock, exit and first turn.
+-- Probe the map boundary only, without reading unexplored terrain.
+local function launch_room(x, y)
+    return ai.tile(x - 3, y - 3) ~= nil and ai.tile(x + 3, y + 3) ~= nil
+       and ai.tile(x - 3, y + 3) ~= nil and ai.tile(x + 3, y - 3) ~= nil
+end
+
 local function find_shore_site(view, memory, class)
     local sites = water_sites(view, memory)
     if #sites == 0 then
@@ -614,16 +740,17 @@ local function find_shore_site(view, memory, class)
             end
         end
     end
-    local asked = 0
+    -- For the first navy yard, keep a second choice seven tiles from
+    -- existing docks if the wider spacing leaves only edge sites.
+    local first_yard = class == C.navy_yard and #ai.units{type = C.navy_yard} == 0
+    local asked, fallback, compact = 0, nil, nil
     for _, s in ipairs(sites) do
         local x, y = s[1], s[2]
-        local near = false
+        local clearance = 76
         for _, u in ipairs(docks) do
-            if d2(u.x, u.y, x, y) <= 75 then
-                near = true
-                break
-            end
+            clearance = math.min(clearance, d2(u.x, u.y, x, y))
         end
+        local near = clearance <= 75 and (not first_yard or compact ~= nil or clearance <= 49)
         -- New (AI_RESEARCH 8.89): not a site that stalled twice (stalled_site). start_building tested only the site
         -- found, and this search returned the same nearest site every time: a dock between two of the player's own
         -- towers stalled, was barred ten minutes, then was chosen again, while no other site was looked at
@@ -631,13 +758,25 @@ local function find_shore_site(view, memory, class)
             -- (the classic asks FindBuilderForTile at every site; the port at the first 48 placeable sites, for the
             -- step's budget)
             if M.find_builder(memory, x, y, class) ~= nil then
-                return x, y
+                if launch_room(x, y) then
+                    if clearance > 75 then
+                        return x, y
+                    end
+                    compact = s
+                elseif #docks == 0 then
+                    fallback = fallback or s
+                end
             end
             asked = asked + 1
             if asked >= 48 then
-                return nil
+                break
             end
         end
+    end
+    -- Keep a first port possible even on a narrow coast.
+    fallback = compact or fallback
+    if fallback ~= nil then
+        return fallback[1], fallback[2]
     end
     return nil
 end
@@ -671,10 +810,15 @@ function M.find_site(view, memory, class)
         end
         return nil
     end
-    -- (airports, anti-air, space and wonder sites: not ported; the town centre's rings)
+    -- Other sites use the town centre rings.
     local tx, ty = R.town(view)
     if tx == nil then
         return nil
+    end
+    if class == C.space_dock then
+        -- Space docks straddle the coast. The engine checks their border
+        -- and launch side, so a full extra ring of land is unnecessary.
+        return R.find_site(class, tx, ty, {max = 30})
     end
     return R.find_site(class, tx, ty, {min = 3, max = 20, margin = true})
 end
@@ -683,7 +827,7 @@ end
 -- StartBuilding: a site and a builder; -> whether the request is done
 
 local DROP_WITHOUT_BUILDER = {}
-local function start_building(view, memory, req)
+local function start_building(view, memory, req, epoch_queue)
     local class = req.class
     if (class:find("^b_wall") ~= nil) then
         return true   -- walls go to the wall manager (not ported yet)
@@ -693,8 +837,13 @@ local function start_building(view, memory, req)
         return false
     end
     local x, y, fid = req.x, req.y, nil
-    if x == 0 and y == 0 then
-        x, y, fid = M.find_site(view, memory, class)
+    if req.backup_of then
+        local original = R.unit(req.backup_of)
+        if original and (original.built or original.hp > 1) then return true end
+        x, y = find_granary_site(view, memory, true)
+    elseif x == 0 and y == 0 then
+        x, y = crew_tower_site(view, memory, class, req.guard)
+        if not x then x, y, fid = M.find_site(view, memory, class) end
     end
     if x == nil then
         -- New (AI_RESEARCH 8.88): a farm request with no farm foundation left is done. Its foundation was built by
@@ -702,6 +851,18 @@ local function start_building(view, memory, req)
         -- building counts queue the next granary (whose foundations are the next farms) only while no farm is queued,
         -- so a town stood at its first granary's 3 farms from the Copper Age on (the C++ classic keeps the request)
         if class == C.farm or class == C.robotic_farm then
+            return true
+        end
+        -- Earlier requests can consume the whole step's site budget before
+        -- the last Granary search. Give it one fresh turn ahead of them.
+        if class == C.granary and epoch_queue > 0 and R.site_budget_spent() and not memory.bm.granary_retry then
+            memory.bm.granary_first = epoch_queue
+        end
+        if req.backup_of then
+            -- Retry a search interrupted by the budget. A completed
+            -- search with no local site must not expand the claim.
+            if R.site_budget_spent() then return false end
+            print("classic_lua granary.skip id=" .. req.backup_of .. " reason=no_home_site")
             return true
         end
         -- no site: with the claim range a farm, granary or settlement claims more land
@@ -756,6 +917,54 @@ local function assign_builders(view, memory)
     end
 end
 
+-- A gatherer returning a load can join an unfinished drop site without
+-- an AI repair order. Workers standing on the footprint can then draw in
+-- more helpers for the rest of the game without setting "stalled".
+local function crowded_foundation(b, ids, targets)
+    local crew = {}
+    for k, worker in ipairs(ids) do
+        if targets[k] == b.id then crew[#crew + 1] = worker end
+    end
+    if #crew < 8 then return false end
+    local loc = ai.get(crew, {"action", "x", "y"})
+    local near = 0
+    for k = 1, #crew do
+        if loc.action[k] == "build" and d2(loc.x[k], loc.y[k], b.x, b.y) <= 9 then
+            near = near + 1
+        end
+    end
+    return near >= 8, near
+end
+
+-- Require a full minute with eight builders on site and no progress
+-- beyond the initial hit point. Leave normal construction and repairs
+-- alone. Canceling the foundation releases the workers' gather goals.
+local function check_storage(view, bm, ids, targets, done)
+    local waiting
+    for _, id in ipairs(ai.units{type = {C.settlement, C.town_center}, built = false}) do
+        local b = not done[id] and ai.unit(id)
+        if b and not b.pending and not b.built and b.hp == 1 then
+            local crowded, near = crowded_foundation(b, ids, targets)
+            if crowded then
+                local since = bm.blocked and bm.blocked[id] or view.time
+                if view.time - since < 60000 then
+                    waiting = waiting or {}
+                    waiting[id] = since
+                elseif ai.delete({id}) == "ok" then
+                    -- Reuse the existing ten-minute site exclusion. Let
+                    -- the economy choose the next drop beside its patch.
+                    local key = string.format("%s@%d,%d", b.type, b.x, b.y)
+                    bm.stalls = bm.stalls or {}
+                    bm.stalls[key] = {n = 2, t = view.time, class = b.type, x = b.x, y = b.y}
+                    print(string.format("classic_lua build.blocked id=%d class=%s x=%d y=%d near=%d ms=%d",
+                        id, b.type, b.x, b.y, near, view.time - since))
+                end
+            end
+        end
+    end
+    bm.blocked = waiting
+end
+
 -- Update: every 3 s the first buildable request of each epoch to the current one (up to 4 tried; one started),
 -- the builders every 2 minutes
 -- CancelStalledBuilds: a builder waiting for its foundation's site to clear while another unit holds it (the record's
@@ -770,6 +979,7 @@ local function cancel_stalled(view, memory)
     end
     local ids = ai.units{category = "citizen"}
     if #ids == 0 then
+        bm.blocked = nil
         return
     end
     local cols = ai.get(ids, {"stalled", "target"})
@@ -780,10 +990,14 @@ local function cancel_stalled(view, memory)
             done[target] = true
             local b = R.unit(target)
             if b ~= nil then
-                local t = U().class_tech(view, b.type)
-                local e = t ~= nil and (t.epoch or 0) + 1 or 1
-                bm.q[e] = bm.q[e] or {}
-                table.insert(bm.q[e], 1, {class = b.type, x = 0, y = 0})
+                -- Patch orders need a fresh site. A generic request
+                -- would build the replacement back in town.
+                if not M.patch_drop(memory, b.type) then
+                    local t = U().class_tech(view, b.type)
+                    local e = t ~= nil and (t.epoch or 0) + 1 or 1
+                    bm.q[e] = bm.q[e] or {}
+                    table.insert(bm.q[e], 1, {class = b.type, x = 0, y = 0})
+                end
                 ai.delete({target})
                 local tx, ty = R.town(view)
                 if tx ~= nil then
@@ -804,6 +1018,24 @@ local function cancel_stalled(view, memory)
             end
         end
     end
+    check_storage(view, bm, ids, cols.target, done)
+end
+
+-- On a Space Age deathmatch opening, older requests can exhaust all
+-- four attempts every step. Try one queued dock first so the fleet can
+-- launch while there are still builders and resources.
+local function first_dock(view, memory, bm)
+    if not memory.t.space or not memory.t.deathmatch or view.epoch ~= 14 or #R.of_type(C.space_dock) > 0 then
+        return nil
+    end
+    local tech = U().class_tech(view, C.space_dock)
+    if tech and tech.producible and not tech.obsolete then
+        for i, req in ipairs(bm.q[tech.epoch + 1]) do
+            if req.class == C.space_dock then
+                return bm.q[tech.epoch + 1], i
+            end
+        end
+    end
 end
 
 function M.update(view, memory)
@@ -813,18 +1045,39 @@ function M.update(view, memory)
     end
     cancel_stalled(view, memory)
     local tried, started = 0, false
-    for e = 1, view.epoch + 1 do
+    local priority, index = first_dock(view, memory, bm)
+    local retry
+    if not priority and bm.granary_first then
+        local list = bm.q[bm.granary_first]
+        bm.granary_first = nil
+        for i, req in ipairs(list) do
+            if req.class == C.granary then
+                priority, index, retry = list, i, req
+                break
+            end
+        end
+    end
+    for e = priority and 0 or 1, view.epoch + 1 do
         if started or tried >= 4 then
             break
         end
-        local list = bm.q[e]
-        local left = #list
+        local list = e == 0 and priority or bm.q[e]
+        local left = e == 0 and 1 or #list
+        -- A failed priority request rotated to the back of its normal queue.
+        if e > 0 and retry and list == priority and list[left] == retry then left = left - 1 end
         while left > 0 and not started and tried < 4 do
             left = left - 1
-            local req = table.remove(list, 1)
+            local req = table.remove(list, e == 0 and index or 1)
             local t = U().class_tech(view, req.class)
             if t ~= nil and t.obsolete then
                 -- dropped
+            elseif req.class == C.temple and not M.temple_needed(memory) then
+                R.remove_costs(memory, U().ledger_cost(req.class), 1)
+            elseif M.patch_drop(memory, req.class) and (req.x ~= 0 or req.y ~= 0)
+                and (stalled_site(view, memory, req.class, req.x, req.y) or not ai.can_place(req.class, req.x, req.y)) then
+                -- A gatherer may have started a drop site while the order
+                -- waited. Let the economy choose again on the next pass.
+                R.remove_costs(memory, U().ledger_cost(req.class), 1)
             elseif t == nil or not t.producible
                 or not U().can_afford(view, memory, U().cost(req.class), 1, req.class) then
                 -- (CanProduceUnitType: producible and affordable, the classic's CanAfford)
@@ -832,7 +1085,7 @@ function M.update(view, memory)
                 break
             else
                 tried = tried + 1
-                if start_building(view, memory, req) then
+                if start_building(view, memory, req, e) then
                     print(string.format("classic_lua build.start %s", req.class))
                     R.remove_costs(memory, U().ledger_cost(req.class), 1)
                     started = true

@@ -1,9 +1,12 @@
 //! The live preloader's TS queue. The game starts and drains the worker.
 //! Both gameplay and UI posts enter that same queue, serialized with quit.
-use ee_base::ts::{EeTsThread, PlatHost, ScopedEvent, EE_TS_NOT_FOUND};
+use ee_base::ts::{Event, MessageThread};
 use std::sync::{Arc, Mutex};
 
 pub const MESSAGE_QUIT: u32 = 0x401;
+/// A post's results: posted, or no running worker (`keseNotFound`).
+pub const POST_OK: i32 = 0;
+pub const POST_NOT_FOUND: i32 = 3;
 pub const MESSAGE_QUEUE_DONE: u32 = 0x40c;
 pub const MESSAGE_LOAD_GAME: u32 = 0x402;
 #[derive(Clone, Copy)]
@@ -31,10 +34,10 @@ enum Post {
 }
 
 pub struct Worker {
-    pub thread: Arc<EeTsThread>,
-    pub created: ScopedEvent,
-    pub done: ScopedEvent,
-    pub queue_done: ScopedEvent,
+    pub thread: Arc<MessageThread>,
+    pub created: Event,
+    pub done: Event,
+    pub queue_done: Event,
 }
 
 struct Active {
@@ -74,7 +77,7 @@ impl PreloadQueue {
         let active = slot.as_mut()?;
         if !active.stopping {
             active.stopping = true;
-            active.worker.thread.post(&PlatHost, MESSAGE_QUIT, std::ptr::null_mut(), std::ptr::null_mut(), true);
+            active.worker.thread.post(MESSAGE_QUIT, 0, 0, true);
         }
         Some(active.worker.clone())
     }
@@ -96,49 +99,43 @@ impl PreloadQueue {
             Post::Barrier => (MESSAGE_QUEUE_DONE, 0, 0),
         };
         let slot = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(active) = slot.as_ref() else { return EE_TS_NOT_FOUND };
+        let Some(active) = slot.as_ref() else { return POST_NOT_FOUND };
         if active.stopping || expected.is_some_and(|worker| !Arc::ptr_eq(&active.worker, worker)) {
-            return EE_TS_NOT_FOUND;
+            return POST_NOT_FOUND;
         }
-        active.worker.thread.post(
-            &PlatHost,
-            message,
-            std::ptr::without_provenance_mut(first),
-            std::ptr::without_provenance_mut(second),
-            true,
-        )
+        active.worker.thread.post(message, first, second, true);
+        POST_OK
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ee_base::ts::{Scheduler, EE_TS_OK};
+    use ee_base::ts::Scheduler;
     #[test]
     fn media_posts_barrier_and_quit_share_order_and_identity() {
         let queue = PreloadQueue::default();
         let scheduler = Scheduler::new();
-        assert_eq!(scheduler.initialize(&PlatHost), EE_TS_OK);
-        let thread = scheduler.current_arc(&PlatHost).unwrap();
+        let thread = scheduler.register_current();
         let start = || {
             Ok::<Worker, ()>(Worker {
                 thread: thread.clone(),
-                created: ScopedEvent::create(true).unwrap(),
-                done: ScopedEvent::create(true).unwrap(),
-                queue_done: ScopedEvent::create(true).unwrap(),
+                created: Event::new(true),
+                done: Event::new(true),
+                queue_done: Event::new(true),
             })
         };
         let first = queue.start(start).unwrap();
         queue.post_media(MediaPost::UnloadClass, -1, -2);
-        assert_eq!(queue.load_game(true, false), EE_TS_OK);
-        assert_eq!(queue.barrier(&first), EE_TS_OK);
+        assert_eq!(queue.load_game(true, false), POST_OK);
+        assert_eq!(queue.barrier(&first), POST_OK);
         queue.shutdown().unwrap();
         queue.shutdown().unwrap();
-        assert_eq!(queue.load_game(false, true), EE_TS_NOT_FOUND);
+        assert_eq!(queue.load_game(false, true), POST_NOT_FOUND);
         let second = queue.start(start).unwrap();
         assert!(queue.remove(Arc::as_ptr(&first) as usize).is_none());
-        assert_eq!(queue.barrier(&first), EE_TS_NOT_FOUND);
-        assert_eq!(queue.barrier(&second), EE_TS_OK);
+        assert_eq!(queue.barrier(&first), POST_NOT_FOUND);
+        assert_eq!(queue.barrier(&second), POST_OK);
         for (id, a, b) in [
             (0x409, usize::MAX, usize::MAX - 1),
             (0x402, 1, 0),
@@ -146,13 +143,11 @@ mod tests {
             (MESSAGE_QUIT, 0, 0),
             (MESSAGE_QUEUE_DONE, 0, 0),
         ] {
-            let (result, posted) = thread.receive(&PlatHost, &scheduler);
-            assert_eq!(result, EE_TS_OK);
-            let posted = posted.unwrap();
-            assert_eq!((posted.message, posted.parameter1 as usize, posted.parameter2 as usize), (id, a, b));
+            let posted = thread.receive(&scheduler).unwrap();
+            assert_eq!((posted.message, posted.first, posted.second), (id, a, b));
         }
         assert!(queue.remove(Arc::as_ptr(&second) as usize).is_some());
         assert!(queue.current().is_none());
-        scheduler.shutdown(&PlatHost);
+        scheduler.shutdown();
     }
 }

@@ -1,0 +1,101 @@
+--- a/classic_lua/main.lua
++++ b/classic_lua/main.lua
+@@ -555,4 +555,5 @@
+     end
+     CIV.update(view, memory)
++    SEA.protect(view, memory)
+     EXPLORE.step(view, memory)   -- (ExplorationManager: before the combat's defence takes the free soldiers)
+     MIL.counter_siege(view, memory)
+--- a/classic_lua/sea.lua
++++ b/classic_lua/sea.lua
+@@ -425,3 +425,90 @@
+ end
+
++-- Prototype for Continental. A visible warship within the fishing grounds may merit protection.
++function M.protect(view, memory)
++    if view.epoch < 2 or view.epoch > 5 or memory.t.deathmatch or FERRY().water_map(memory) then return end
++    local s,a = state(memory),army(memory)
++    if not a or view.time < (s.patrol or 0) or G.over_share(600) then return end
++    s.patrol = view.time + 3000
++    local g = G.role(a,"fishguard")
++    local function release()
++        if g and view.time >= (s.patrol_end or 0) then G.disband(a,g) end
++    end
++    if view.boats < 1 then return release() end
++    local target,sea,saved,range
++    local foes = ai.seen{category="ship",armed=true,enemy=true,limit=24}
++    if #foes == 0 then return release() end
++    local boats = ai.units{category="boat",limit=24}
++    local fish = ai.get(boats,{"x","y"})
++    for _, id in ipairs(foes) do
++        local e = ai.unit(id)
++        if e then
++            local count,nearest = 0, 1000000
++            for i = 1,#boats do
++                if fish.x[i] ~= nil then
++                    local dist = d2(fish.x[i],fish.y[i],e.x,e.y)
++                    if dist <= 24^2 then count = count + 1; nearest = math.min(dist, nearest) end
++                end
++            end
++            if count>0 and (not target or count>saved or (count==saved and nearest<range)) then
++                local t = ai.tile(e.x,e.y)
++                if t and (t.sea or 0) ~= 0 then target,sea,saved,range=e,t.sea,count,nearest end
++            end
++        end
++    end
++    if not target then return release() end
++    s.patrol_end = view.time + 45000
++    local have,local_count=0,0
++    for _,id in ipairs(ai.units{category="ship", limit=24})do
++        local u = ai.unit(id)
++        if u and not u.inside and (u.attack or 0)>0 then
++            local t = ai.tile(u.x,u.y)
++            if t and t.sea==sea and d2(u.x,u.y,target.x,target.y)<=32^2 then local_count=local_count+1 end
++        end
++    end
++    for _,id in ipairs(ai.units{category="ship", held="engine",limit=12})do
++        if g and #g.units>=2 then break end
++        local u = ai.unit(id)
++        if u and not u.inside and (u.attack or 0)>0 then
++            local t = ai.tile(u.x,u.y)
++            if t and t.sea==sea and d2(u.x,u.y,target.x,target.y)<=40^2 then
++                g = g or G.create(a,{role="fishguard",task="defend",manual=true})
++                G.add(a,g,{id})
++            end
++        end
++    end
++    if g then
++        have=#g.units
++        if have>0 and (s.hunt_id~=target.id or s.guard_n~=have or view.time>=(s.hunt_time or 0)) then
++            local code = ai.attack(g.units,target.id)
++            s.hunt_id,s.guard_n,s.hunt_time = target.id,have,view.time+12000
++            print(string.format("classic_lua sea.guard n=%d boats=%d opponent=%s pos=%d,%d result=%s",have,saved,target.type,target.x,target.y,code))
++        end
++    end
++    if saved < 4 or local_count>=2 or have>=2 or view.time<(s.guard_req or 0)
++        or view.population >= view.population_cap-2 or G.over_share(720) then return end
++    local class
++    local wanted = (target.type:find("battleship",1,true) or target.type:find("catapult",1,true)) and "_galley" or "_frigate"
++    for _,c in ipairs(view.costs or {}) do
++        if c.military and not c.building and c.type:sub(-#wanted)==wanted then class=c.type; break end
++    end
++    if not class or U().in_production(view,class) then return end
++    local cost = U().cost(class)
++    for _,r in ipairs({"food","wood","gold","stone","iron"}) do
++        if (cost[r] or 0)>view.stock[r] then return end
++    end
++    local funded = U().can_afford(view,memory,cost,1,class)
++    for _,u in ipairs(U().producers(view,class,true)) do
++        if u.queue==0 and d2(u.x,u.y,target.x,target.y)<=36^2 then
++            local _,_,ocean = ai.shore(u.x,u.y,{max=5,sea=sea})
++            if ocean==sea and ai.train(u.id,class,1)=="ok" then
++                s.guard_req=view.time+90000
++                U().cancel_request(memory,class,1)
++                print(string.format("classic_lua sea.fund ship=%s foe=%s boats=%d nearby=%d d2=%d reserve=%d",class,target.type,saved,local_count,range,funded and 0 or 1))
++                return
++            end
++        end
++    end
++end
++
+ local fleet_step   -- (below: the fleet)

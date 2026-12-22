@@ -1,460 +1,204 @@
-//! `GEFont`, `GEText` and `GEWindow` as whole Rust objects (R4.3, sixteenth part): every member of GEFont.cpp,
-//! GEText.cpp and GEWindow.cpp and of their headers' inline members: the old UI's 2D objects (until iced Phase 3).
-//! `GEMaterial`, a 3D model's, went with the models' materials (R4.5b step 4: the loaded record's, `ModelInfo`).
+//! `GEWindow`: the game window's platform window, its client size and origin. (`GEFont` and `GEText` went: nothing
+//! made one since the old UI's text moved to the platform's fonts; `GEMaterial` went with the models' materials.)
 //!
-//! As `prim.rs`: the C++ classes stay the types the models, the UI and the renderer use; their only member is the
-//! object and their methods are one-line forwarders. A font keeps its `UReferenceCounter` base (the
-//! count stays C++). The calls the originals made on other objects are one host's operations (`EeGeObjOp`,
-//! `GEObjectHost` in GEBitmap.cpp), in the original's order, where they cross into C++: making and deleting the
-//! `UString`s and `UWideString`s they held by value, releasing the textures, fonts and font bitmaps they referenced
-//! (a release may delete), the platform's fonts and windows. The strings' reads, assignments and comparisons, the
-//! references taken and a font's object are read in place (`cppobj.rs`, R4.3 part 17). The text extent is
-//! `font_ffi.rs`'s.
+//! The game holds a window as a `GEWindow*`, the address of its boxed [`GameWindow`] (`game_hosts::create_game_window`),
+//! which the DX7 plug-in and the game's glue read through a `cppobj::WindowShell`. Its platform calls are
+//! [`WindowPlatform`]'s.
 
-use std::ffi::c_void;
+use std::collections::BTreeMap;
+use std::sync::Mutex;
 
-use crate::ge::cppobj;
-use crate::ge::font_ffi::{ee_ge_text_extent, GeTextOps};
-use ee_base::math::types::{Ge2DPoint, GeRectangle};
+use ee_base::math::types::Ge2DPoint;
+use ee_base::plat_winit::GameWindow as PlatformWindow;
 
-/// The calls the four classes make on other objects.
-#[repr(u32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EeGeObjOp {
-    /// `new UString` -> the string.
-    StrNew = 1,
-    /// `new UString(*a)` -> the string.
-    StrCopy,
-    /// `delete obj` (a `UString`).
-    StrDelete,
-    /// `new UWideString(a)` (a capacity in characters) -> the string.
-    WStrNew,
-    /// `delete obj` (a `UWideString`).
-    WStrDelete,
-    /// `obj->Dereference()` (a `GETexture`: its own).
-    TexDereference,
-    /// `obj->Dereference()` (a `UReferenceCounter`).
-    RefDereference,
-    /// `PlatFontCreate(obj, a, b & 1, (b >> 1) & 1, (b >> 2) & 1, (b >> 3) & 1)` (face, height, bold, italic,
-    /// underline, antialiased) -> the font or NULL.
-    PlatFontCreate,
-    /// `PlatFontDestroy(obj)`.
-    PlatFontDestroy,
-    /// `PlatFontGetMetrics(obj, ...)`'s `mHeight`.
-    PlatFontHeight,
-    /// The platform's text functions (`GeTextOps`: `font_ffi::platform_text_ops`).
-    TextOps,
-    /// `PlatWindowDestroy(obj)`.
-    PlatWindowDestroy,
-    /// `PlatWindowSetSize(obj, a, b)`.
-    PlatWindowSetSize,
-    /// Fake host position (`int32_t*` outputs).
-    #[cfg(test)]
-    PlatWindowPosition,
+/// The platform calls a window makes.
+pub trait WindowPlatform: Sync {
+    /// `GameWindow::position`: the client area's top-left corner on the screen.
+    fn position(&self, window: PlatformWindow) -> (i32, i32);
+    /// `GameWindow::set_size`.
+    fn set_size(&self, window: PlatformWindow, width: i32, height: i32);
+    /// `GameWindow::destroy`.
+    fn destroy(&self, window: PlatformWindow);
 }
 
-/// The C++ host: `owner` is the C++ object making the call.
-pub type EeGeObjHostFn = unsafe fn(owner: *mut c_void, op: EeGeObjOp, obj: *mut c_void, a: isize, b: isize) -> isize;
-
-/// A host and the C++ object it serves.
-#[derive(Clone, Copy)]
-pub(crate) struct Host {
-    pub(crate) host: EeGeObjHostFn,
-    pub(crate) owner: usize,
-}
-
-impl Host {
-    /// # Safety
-    /// The operation's arguments are as `EeGeObjOp` describes.
-    pub(crate) unsafe fn op(self, op: EeGeObjOp, obj: usize, a: isize, b: isize) -> isize {
-        #[cfg(not(test))]
-        if let Some(r) = platform_op(op, obj, a, b) {
-            return r;
-        }
-        (self.host)(self.owner as *mut c_void, op, obj as *mut c_void, a, b)
-    }
-}
-
-/// The platform font, text and window calls (`PlatFontCreate`, `PlatFontDestroy`, `PlatFontGetMetrics`' height, the
-/// text functions' table, `PlatWindowDestroy`, `PlatWindowSetSize`: ee_base, Rust since the
-/// platform layer moved) and the objects' strings' news and deletes (cppobj.rs `owned`) made here rather than
-/// through the C++ host; a test's fake host answers them instead.
-///
-/// # Safety
-/// The operation's arguments are as `EeGeObjOp` describes.
+/// The platform's windows (ee_base).
 #[cfg(not(test))]
-unsafe fn platform_op(op: EeGeObjOp, obj: usize, a: isize, b: isize) -> Option<isize> {
-    use ee_base::plat_ui::font::{PlatFont, PlatFontCreate, PlatFontDestroy, PlatFontGetMetrics, PlatFontMetrics};
-    use ee_base::plat_winit::exports as plat_window;
-    Some(match op {
-        EeGeObjOp::PlatFontCreate => {
-            let flag = |bit: isize| ((b >> bit) & 1) as std::ffi::c_int;
-            let face = obj as *const std::ffi::c_char;
-            PlatFontCreate(face, a as i32, flag(0), flag(1), flag(2), flag(3)) as isize
-        }
-        EeGeObjOp::PlatFontDestroy => {
-            PlatFontDestroy(obj as *mut PlatFont);
-            0
-        }
-        EeGeObjOp::PlatFontHeight => {
-            let mut metrics: PlatFontMetrics = std::mem::zeroed();
-            PlatFontGetMetrics(obj as *const PlatFont, &mut metrics);
-            metrics.height as isize
-        }
-        EeGeObjOp::TextOps => crate::ge::font_ffi::platform_text_ops() as isize,
-        EeGeObjOp::PlatWindowDestroy => {
-            plat_window::PlatWindowDestroy(obj as *mut _);
-            0
-        }
-        EeGeObjOp::PlatWindowSetSize => {
-            plat_window::PlatWindowSetSize(obj as *mut _, a as i32, b as i32);
-            0
-        }
-        // the objects' own strings (cppobj.rs `owned`; were the C++ host's news and deletes)
-        EeGeObjOp::StrNew => cppobj::owned::str_new() as isize,
-        EeGeObjOp::StrCopy => cppobj::owned::str_new_copy(a as usize) as isize,
-        EeGeObjOp::StrDelete => {
-            cppobj::owned::str_delete(obj);
-            0
-        }
-        EeGeObjOp::WStrNew => cppobj::owned::wstr_new(a as u32) as isize,
-        EeGeObjOp::WStrDelete => {
-            cppobj::owned::wstr_delete(obj);
-            0
-        }
-        _ => return None,
-    })
-}
+pub struct Platform;
 
-// ---- GEFont
-
-/// The font.
-#[must_use = "release the font with ee_ge_font_destroy"]
-pub struct EeGeFont {
-    host: Host,
-    /// `mName` (a C++ `UString`).
-    name: usize,
-    /// `mFont` (a `PlatFont*`, NULL when none was made).
-    font: usize,
-    quality: u32,
-    style: u32,
-    /// `mFontBitmap` (referenced).
-    #[cfg(test)]
-    bitmap: usize,
-    size: u32,
-    /// Measured cell height, zero when the platform font is unavailable.
-    pub height: i32,
-}
-
-/// `GEFont(name, size, style, quality)`: the name copied, the platform font made (height `-size`; bold, italic and
-/// underline from the style's bits 0-2; antialiased only for quality 2) and its cell height read.
-///
-/// # Safety
-/// `host` serves `owner` until `ee_ge_font_destroy`; `name` is a `UString`.
-pub unsafe fn ee_ge_font_new(
-    host: EeGeObjHostFn,
-    owner: *mut c_void,
-    name: *const c_void,
-    size: u32,
-    style: u32,
-    quality: u32,
-) -> EeGeFont {
-    let host = Host { host, owner: owner as usize };
-    let name = host.op(EeGeObjOp::StrCopy, 0, name as isize, 0) as usize;
-    let face = cppobj::str_text(name) as usize;
-    let flags = (style & 1) | (((style >> 1) & 1) << 1) | (((style >> 2) & 1) << 2) | ((quality == 2) as u32) << 3;
-    let height = (size as i32).wrapping_neg();
-    let font = host.op(EeGeObjOp::PlatFontCreate, face, height as isize, flags as isize) as usize;
-    let mut cell: i32 = 0;
-    if font != 0 {
-        cell = host.op(EeGeObjOp::PlatFontHeight, font, 0, 0) as i32;
+#[cfg(not(test))]
+impl WindowPlatform for Platform {
+    fn position(&self, window: PlatformWindow) -> (i32, i32) {
+        window.position()
     }
-    EeGeFont {
-        host,
-        name,
-        font,
-        quality,
-        style,
-        #[cfg(test)]
-        bitmap: 0,
-        size,
-        height: cell,
+    fn set_size(&self, window: PlatformWindow, width: i32, height: i32) {
+        window.set_size(width, height);
+    }
+    fn destroy(&self, window: PlatformWindow) {
+        window.destroy();
     }
 }
 
-/// `~GEFont`: the platform font destroyed, then the name.
-///
-/// # Safety
-/// The host must be live and all users of this font released.
-pub unsafe fn ee_ge_font_destroy(f: EeGeFont) {
-    f.host.op(EeGeObjOp::PlatFontDestroy, f.font, 0, 0);
-    #[cfg(test)]
-    if f.bitmap != 0 {
-        f.host.op(EeGeObjOp::RefDereference, f.bitmap, 0, 0);
-    }
-    f.host.op(EeGeObjOp::StrDelete, f.name, 0, 0);
-}
-
-/// `CompareFont(name, style, quality, size)`: the quality, style and size, then the name.
-///
-/// # Safety
-/// `f` has a live name and `name` is a `UString`.
-pub unsafe fn ee_ge_font_compare(f: &EeGeFont, name: *const c_void, style: u32, quality: u32, size: u32) -> bool {
-    f.quality == quality && f.style == style && f.size == size && cppobj::str_equal(f.name, name as usize)
-}
-
-/// `SetFontBitmap(bitmap)`: stored and referenced (the old one is kept referenced, as the original did).
-///
-/// # Safety
-/// `bitmap` is a font bitmap.
-#[cfg(test)]
-pub unsafe fn ee_ge_font_set_bitmap(f: &mut EeGeFont, bitmap: *mut c_void) {
-    f.bitmap = bitmap as usize;
-    cppobj::reference(bitmap as usize);
-}
-
-// ---- GEText
-
-/// The text.
-#[must_use = "release the text with ee_ge_text_destroy"]
-pub struct EeGeText {
-    host: Host,
-    location: Ge2DPoint,
-    background: [f32; 3],
-    foreground: [f32; 3],
-    extent: GeRectangle,
-    /// `mText` (a C++ `UWideString`).
-    text: usize,
-    /// `mFont` (a referenced `GEFont`).
-    font: usize,
-    alignment: u32,
-    transparent: bool,
-}
-
-/// `GEText(font)`: at the origin, white on white, an empty extent, a 256-character string, the font referenced,
-/// opaque, left-aligned.
-///
-/// # Safety
-/// `host` serves `owner` until `ee_ge_text_destroy`; `font` is a `GEFont`.
-pub unsafe fn ee_ge_text_new(host: EeGeObjHostFn, owner: *mut c_void, font: *mut c_void) -> EeGeText {
-    let host = Host { host, owner: owner as usize };
-    let text = host.op(EeGeObjOp::WStrNew, 0, 0x100, 0) as usize;
-    cppobj::reference(font as usize);
-    EeGeText {
-        host,
-        location: Ge2DPoint::default(),
-        background: [1.0; 3],
-        foreground: [1.0; 3],
-        extent: GeRectangle::default(),
-        text,
-        font: font as usize,
-        alignment: 0,
-        transparent: false,
-    }
-}
-
-/// `~GEText`: the font released, then the string.
-///
-/// # Safety
-/// The host and referenced font must still be live.
-pub unsafe fn ee_ge_text_destroy(t: EeGeText) {
-    t.host.op(EeGeObjOp::RefDereference, t.font, 0, 0);
-    t.host.op(EeGeObjOp::WStrDelete, t.text, 0, 0);
-}
-
-/// `ComputeTextExtent()`: nothing without a platform font; else the font's cell height and `ee_ge_text_extent` over
-/// the text's bytes and character count.
-///
-/// # Safety
-/// `t`'s text string and font are live.
-unsafe fn compute_extent(t: &mut EeGeText) {
-    let text = t.text;
-    if let Some(extent) = text_measure(t, cppobj::wstr_text(text), cppobj::wstr_length(text)) {
-        t.extent = extent;
-    }
-}
-
-/// The extent `SetText` would give `p` for `bytes` (NUL-terminated, `characters` characters) in `p`'s font, through
-/// `p`'s host; None (the text keeps its extent) for a font without its OS font. `p` itself is unchanged: a fresh
-/// `GEText` of the same font measuring the same string.
-///
-/// # Safety
-/// `p` is live; `bytes` is NUL-terminated.
-pub unsafe fn text_measure(p: &EeGeText, bytes: *const std::ffi::c_char, characters: u32) -> Option<GeRectangle> {
-    let (host, font) = (p.host, p.font);
-    let os = (*cppobj::counted::<EeGeFont>(font)).font;
-    if os == 0 {
-        return None;
-    }
-    let height = host.op(EeGeObjOp::PlatFontHeight, os, 0, 0) as i32;
-    let ops = host.op(EeGeObjOp::TextOps, 0, 0, 0) as *const GeTextOps;
-    let mut extent = GeRectangle::default();
-    ee_ge_text_extent(ops, os as *const c_void, bytes, characters, height, &mut extent);
-    Some(extent)
-}
-
-/// `operator=(from)`: the font released and `from`'s referenced, then the flags, the string, the extent, the colours
-/// and the location.
-///
-/// # Safety
-/// Both text objects have live hosts, fonts and strings.
-pub unsafe fn ee_ge_text_assign(dst: &mut EeGeText, src: &EeGeText) {
-    dst.host.op(EeGeObjOp::RefDereference, dst.font, 0, 0);
-    dst.font = src.font;
-    cppobj::reference(dst.font);
-    dst.transparent = src.transparent;
-    dst.alignment = src.alignment;
-    cppobj::wstr_assign(dst.text, src.text);
-    dst.extent = src.extent;
-    dst.foreground = src.foreground;
-    dst.background = src.background;
-    dst.location = src.location;
-}
-
-/// `SetFont(font)`: the old font released, the new one referenced, the extent measured again.
-///
-/// # Safety
-/// `t` has a live host and `font` is a `GEFont`.
-pub unsafe fn ee_ge_text_set_font(t: &mut EeGeText, font: *mut c_void) {
-    t.host.op(EeGeObjOp::RefDereference, t.font, 0, 0);
-    t.font = font as usize;
-    cppobj::reference(font as usize);
-    compute_extent(t);
-}
-
-/// `SetText(text)`: the string assigned, the extent measured again.
-///
-/// # Safety
-/// `t` has a live host and `text` is a `UWideString`.
-pub unsafe fn ee_ge_text_set_text(t: &mut EeGeText, text: *const c_void) {
-    cppobj::wstr_assign(t.text, text as usize);
-    compute_extent(t);
-}
-
-// ---- GEWindow
-
-// Diagnostic readers run on other threads. They only have the GEWindow owner
-// token, which can outlive its window across display reactivation. Publish each
-// size pair together and never hold this lock across a platform call.
-static CLIENT_SIZES: std::sync::Mutex<std::collections::BTreeMap<usize, (u32, u32)>> =
-    std::sync::Mutex::new(std::collections::BTreeMap::new());
+// Diagnostic readers run on other threads. They only have the GEWindow owner token, which can outlive its window
+// across display reactivation. Publish each size pair together and never hold this lock across a platform call.
+static CLIENT_SIZES: Mutex<BTreeMap<usize, (u32, u32)>> = Mutex::new(BTreeMap::new());
 
 /// Client dimensions in game pixels for the live GEWindow identified by `owner`.
 pub fn window_client_size(owner: usize) -> Option<(u32, u32)> {
     CLIENT_SIZES.lock().unwrap_or_else(|e| e.into_inner()).get(&owner).copied()
 }
 
-fn publish_size(host: Host, width: u32, height: u32) {
-    if host.owner != 0 {
-        CLIENT_SIZES.lock().unwrap_or_else(|e| e.into_inner()).insert(host.owner, (width, height));
+fn publish_size(owner: usize, width: u32, height: u32) {
+    if owner != 0 {
+        CLIENT_SIZES.lock().unwrap_or_else(|e| e.into_inner()).insert(owner, (width, height));
     }
 }
 
 /// The window.
-pub struct EeGeWin {
-    host: Host,
-    /// `mWindow` (a `PlatWindow*`).
-    window: usize,
-    /// `mClientOrigin`, written by `GetClientOrigin`.
+pub struct GameWindow {
+    platform: &'static dyn WindowPlatform,
+    /// The `GEWindow*` the game holds (the key of its published size).
+    owner: usize,
+    /// `mWindow`: the platform window.
+    window: PlatformWindow,
+    /// `mClientOrigin`, written by [`GameWindow::origin`].
     origin: Ge2DPoint,
     width: u32,
     height: u32,
-    /// `mDepth` (the creation style; nothing reads it).
-    depth: u32,
-    /// `mIsFullScreen`: the destructor destroys the platform window.
+    /// `mIsFullScreen`: dropping the window destroys the platform window.
     full_screen: bool,
 }
 
-/// `GEWindow(window, width, height, depth, full screen)`.
-pub fn ee_ge_win_new(
-    host: EeGeObjHostFn,
-    owner: *mut c_void,
-    window: *mut c_void,
-    width: u32,
-    height: u32,
-    depth: u32,
-    full_screen: bool,
-) -> *mut EeGeWin {
-    let host = Host { host, owner: owner as usize };
-    publish_size(host, width, height);
-    Box::into_raw(Box::new(EeGeWin {
-        host,
-        window: window as usize,
-        origin: Ge2DPoint::default(),
-        width,
-        height,
-        depth,
-        full_screen,
-    }))
-}
-
-/// `~GEWindow`: the platform window destroyed only in full-screen mode.
-///
-/// # Safety
-/// `p` is from `ee_ge_win_new`; it is not used again.
-pub unsafe fn ee_ge_win_destroy(p: *mut EeGeWin) {
-    let w = Box::from_raw(p);
-    CLIENT_SIZES.lock().unwrap_or_else(|e| e.into_inner()).remove(&w.host.owner);
-    let _ = w.depth;
-    if w.full_screen {
-        w.host.op(EeGeObjOp::PlatWindowDestroy, w.window, 0, 0);
+impl GameWindow {
+    /// `GEWindow(window, width, height, depth, full screen)` held by the game as `owner`; its size published.
+    pub fn new(
+        platform: &'static dyn WindowPlatform,
+        owner: usize,
+        window: PlatformWindow,
+        width: u32,
+        height: u32,
+        full_screen: bool,
+    ) -> Self {
+        publish_size(owner, width, height);
+        Self { platform, owner, window, origin: Ge2DPoint::default(), width, height, full_screen }
     }
-}
 
-/// `GetClientOrigin()`: the platform window's position, stored in the object and returned.
-///
-/// # Safety
-/// `p` is live.
-pub unsafe fn ee_ge_win_origin(p: *mut EeGeWin) -> *const Ge2DPoint {
+    /// [`Self::new`] in a box, with a stable key shared by its shell and size publication.
+    pub fn boxed(
+        platform: &'static dyn WindowPlatform,
+        window: PlatformWindow,
+        width: u32,
+        height: u32,
+        full_screen: bool,
+    ) -> Box<Self> {
+        Box::new(Self::new(platform, super::cppobj::next_key(), window, width, height, full_screen))
+    }
+
     #[cfg(not(test))]
-    let (x, y) = ee_base::plat_winit::exports::PlatWindowGetPosition((*p).window as *mut _);
-    #[cfg(test)]
-    let (x, y) = {
-        let (mut x, mut y) = (0i32, 0i32);
-        (*p).host.op(
-            EeGeObjOp::PlatWindowPosition,
-            (*p).window,
-            std::ptr::from_mut(&mut x) as isize,
-            std::ptr::from_mut(&mut y) as isize,
-        );
-        (x, y)
-    };
-    (*p).origin = Ge2DPoint { x: x as f32, y: y as f32 };
-    &(*p).origin
-}
+    pub(super) fn owner_key(&self) -> usize {
+        self.owner
+    }
 
-/// `GetWidth()` (`height` false) or `GetHeight()`.
-///
-/// # Safety
-/// `p` is live.
-pub unsafe fn ee_ge_win_size(p: *const EeGeWin, height: bool) -> u32 {
-    if height {
-        (*p).height
-    } else {
-        (*p).width
+    /// `GetClientOrigin()`: the platform window's position, kept in the window.
+    pub fn origin(&mut self) -> &Ge2DPoint {
+        let (x, y) = self.platform.position(self.window);
+        self.origin = Ge2DPoint { x: x as f32, y: y as f32 };
+        &self.origin
+    }
+
+    /// `GetWidth()`.
+    pub fn width(&self) -> u32 {
+        self.width
+    }
+
+    /// `GetHeight()`.
+    pub fn height(&self) -> u32 {
+        self.height
+    }
+
+    /// `GetWidth()` (`height` false) or `GetHeight()`.
+    pub fn size(&self, height: bool) -> u32 {
+        if height {
+            self.height
+        } else {
+            self.width
+        }
+    }
+
+    /// `GetOSRepresentation()`: the platform window.
+    pub fn os_window(&self) -> PlatformWindow {
+        self.window
+    }
+
+    /// `Resize(width, height)`: the platform window's client area, then the stored size.
+    pub fn resize(&mut self, width: u32, height: u32) {
+        self.platform.set_size(self.window, width as i32, height as i32);
+        self.width = width;
+        self.height = height;
+        publish_size(self.owner, width, height);
     }
 }
 
-/// `GetOSRepresentation()`: the `PlatWindow*`.
-///
-/// # Safety
-/// `p` is live.
-pub unsafe fn ee_ge_win_os(p: *const EeGeWin) -> *mut c_void {
-    (*p).window as *mut c_void
-}
-
-/// `Resize(width, height)`: the platform window's client area, then the stored size.
-///
-/// # Safety
-/// `p` is live.
-pub unsafe fn ee_ge_win_resize(p: *mut EeGeWin, width: u32, height: u32) {
-    let (host, window) = ((*p).host, (*p).window);
-    host.op(EeGeObjOp::PlatWindowSetSize, window, width as i32 as isize, height as i32 as isize);
-    (*p).width = width;
-    (*p).height = height;
-    publish_size(host, width, height);
+impl Drop for GameWindow {
+    /// `~GEWindow`: the size unpublished; the platform window destroyed only in full-screen mode.
+    fn drop(&mut self) {
+        CLIENT_SIZES.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.owner);
+        if self.full_screen {
+            self.platform.destroy(self.window);
+        }
+    }
 }
 
 #[cfg(test)]
-#[path = "smallobj_tests.rs"]
-mod tests;
+mod tests {
+    use super::*;
+
+    #[derive(Default)]
+    struct Fake(Mutex<Vec<String>>);
+
+    impl Fake {
+        fn take(&self) -> Vec<String> {
+            std::mem::take(&mut self.0.lock().unwrap())
+        }
+    }
+
+    impl WindowPlatform for Fake {
+        fn position(&self, window: PlatformWindow) -> (i32, i32) {
+            self.0.lock().unwrap().push(format!("position {:#x}", window.to_raw()));
+            (12, -4)
+        }
+        fn set_size(&self, window: PlatformWindow, width: i32, height: i32) {
+            self.0.lock().unwrap().push(format!("size {:#x} {width} {height}", window.to_raw()));
+        }
+        fn destroy(&self, window: PlatformWindow) {
+            self.0.lock().unwrap().push(format!("destroy {:#x}", window.to_raw()));
+        }
+    }
+
+    fn window(raw: usize) -> PlatformWindow {
+        PlatformWindow::from_raw(raw).expect("a nonzero id")
+    }
+
+    #[test]
+    fn window_origin_resize_and_destruction() {
+        static FAKE: std::sync::LazyLock<Fake> = std::sync::LazyLock::new(Fake::default);
+        let owner = 0x7000;
+        let mut w = GameWindow::new(&*FAKE, owner, window(0x400), 640, 480, true);
+        assert_eq!(window_client_size(0), None);
+        assert_eq!(window_client_size(owner), Some((640, 480)));
+        assert_eq!((w.width(), w.height(), w.size(true)), (640, 480, 480));
+        assert_eq!(w.os_window(), window(0x400));
+        assert_eq!(*w.origin(), Ge2DPoint { x: 12.0, y: -4.0 });
+        w.resize(800, 600);
+        assert_eq!(std::thread::spawn(move || window_client_size(owner)).join().unwrap(), Some((800, 600)));
+        assert_eq!(w.width(), 800);
+        assert_eq!(FAKE.take(), ["position 0x400", "size 0x400 800 600"]);
+        drop(w);
+        assert_eq!(window_client_size(owner), None);
+        assert_eq!(FAKE.take(), ["destroy 0x400"]);
+        let v = GameWindow::new(&*FAKE, owner, window(0x500), 1, 1, false);
+        assert_eq!(window_client_size(owner), Some((1, 1)));
+        drop(v);
+        assert_eq!(window_client_size(owner), None);
+        assert!(FAKE.take().is_empty());
+    }
+}

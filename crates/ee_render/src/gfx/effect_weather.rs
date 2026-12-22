@@ -8,20 +8,20 @@
 //! Step, Load, Save and the set-up's placing are simulation-side (the drops' random draws come from the effects'
 //! generator: RUST_PLAN 2.1); the models, the queue and the draws are the renderer's.
 
+use crate::gestate::{BlendFactor, ZBufferMode};
+use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::gfx::draw_list::DrawList;
+use crate::gfx::effect_common::with_storm;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
 use crate::gfx::effect_state::{identity, EeGfxEffectRecord, EffectFile};
 use crate::gfx::effect_storm::{self, EeGfxStormDraws, StormHost, EE_GFX_EFFECT_KIND_RAIN, EE_GFX_EFFECT_KIND_SNOW};
 use crate::gfx::effects::{EeGfxColor, EeGfxTexCoord};
-use crate::gfx::ffi_effect::{on_storm, put_storm, take_storm};
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, EE_GFX_MESH_COORD, EE_GFX_MESH_POINT};
-use crate::gfx::raster::{
-    EeGfxModel, EeGfxTextureLoad, ADDRESSING_CLAMP, BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, ZBUFFER_TEST_ONLY,
-};
+use crate::gfx::raster::{EeGfxModel, EeGfxTextureLoad, ADDRESSING_CLAMP};
 use crate::renderer::built_models::ModelCounts;
 
 const OK: i32 = 0;
@@ -42,7 +42,7 @@ pub const EE_GFX_RAIN_FADE_TIME: f32 = 6500.0;
 pub const EE_GFX_RAIN_FADE_SHARE: f32 = 0.4;
 
 /// Whether `kind` is a weather storm's.
-pub fn is_weather(kind: i32) -> bool {
+pub fn is_weather(kind: EffectKind) -> bool {
     kind == EE_GFX_EFFECT_KIND_RAIN || kind == EE_GFX_EFFECT_KIND_SNOW
 }
 
@@ -50,68 +50,44 @@ pub fn is_weather(kind: i32) -> bool {
 pub(crate) struct Weather<'a, H: Effect3DHost>(pub(crate) &'a mut H);
 
 impl<H: Effect3DHost> StormHost for Weather<'_, H> {
-    fn on_map(&mut self, x: i32, y: i32) -> bool {
-        self.0.storm_on_map(x, y)
-    }
     fn is_water(&mut self, x: i32, y: i32) -> bool {
         self.0.storm_is_water(x, y)
     }
     fn ground_z(&mut self, x: i32, y: i32) -> f32 {
         self.0.storm_ground_z(x, y)
     }
-    fn step_toward(&mut self, from: [i32; 2], to: [i32; 2]) -> [i32; 2] {
-        self.0.storm_step_toward(from, to)
-    }
+}
+impl<H: Effect3DHost> effect_storm::RainHost for Weather<'_, H> {
     fn ripple(&mut self, x: f32, y: f32) {
         self.0.storm_ripple(x, y)
     }
 }
 
 /// `EEPlaceStorm`: the storm moved to a fresh transformation at `p` (`SetTransformation`).
-///
-/// # Safety
-/// As `effect_rising::effect3d`.
-unsafe fn place<H: Effect3DHost>(r: *mut EeGfxEffectRecord, h: &mut H, p: Ge3DPoint) {
+fn place<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H, p: Ge3DPoint) {
     let mut t = identity();
     t.m[0][3] = p.x;
     t.m[1][3] = p.y;
     t.m[2][3] = p.z;
-    // SAFETY: the function's contract; no reference is kept across `h.move_to`
-    let pos = unsafe {
-        (*r).transformation = t;
-        Ge3DPoint { x: (*r).transformation.x(), y: (*r).transformation.y(), z: (*r).transformation.z() }
-    };
-    h.move_to(pos);
+    r.transformation = t;
+    h.move_to_transformation(r);
 }
 
 /// `Virtual64`: the graphic effect's fall speed, spawn height, density and duration; the rain's sound ids and their
 /// media; the drop or flake model on first use.
-///
-/// # Safety
-/// As `effect_rising::effect3d`.
-unsafe fn settings<H: Effect3DHost>(r: *mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H, x: &mut DrawList) {
-    // SAFETY (every access below): the function's contract; no reference is kept across a host call
-    let rain = unsafe {
-        let rec = &mut *r;
-        let s = &mut rec.storm;
-        s.fall_speed = g.param1;
-        s.spawn_height = g.param2;
-        s.density = g.param3;
-        s.duration = g.duration;
-        let rain = rec.kind == EE_GFX_EFFECT_KIND_RAIN;
-        if rain {
-            s.sounds = [g.int_param1 as u32, g.int_param2 as u32, g.int_param3 as u32];
-        }
-        rain
-    };
+fn settings<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H, x: &mut DrawList) {
+    let s = &mut r.storm;
+    s.fall_speed = g.param1;
+    s.spawn_height = g.param2;
+    s.density = g.param3;
+    s.duration = g.duration;
+    let rain = r.kind == EE_GFX_EFFECT_KIND_RAIN;
     if rain {
-        h.rain_media();
+        s.sounds = [g.int_param1 as u32, g.int_param2 as u32, g.int_param3 as u32];
+        h.rain_media(r);
     }
-    // SAFETY: as above; `rain_model`/`snow_model` do not touch `r`
-    unsafe {
-        if (*r).storm.model.is_null() {
-            (*r).storm.model = if rain { rain_model(x) } else { snow_model(x) };
-        }
+    if r.storm.model.is_null() {
+        r.storm.model = if rain { rain_model(x) } else { snow_model(x) };
     }
 }
 
@@ -125,9 +101,9 @@ fn vertex(x: f32, y: f32, z: f32, u: f32, v: f32) -> EeGfxMeshVertex {
     }
 }
 
-/// A triangle.
-fn triangle(a: u32, b: u32, c: u32) -> EeGfxMeshTriangle {
-    EeGfxMeshTriangle { set: 1, v: [a, b, c] }
+/// A triangle over vertices `v`.
+fn triangle(v: [u32; 3]) -> EeGfxMeshTriangle {
+    EeGfxMeshTriangle { set: 1, v }
 }
 
 /// The raindrop (`EEE3DRain::Virtual64`, 0xf7792): one triangle standing up, 0.04 wide and 0.6 long, light blue at
@@ -140,7 +116,7 @@ fn rain_model(x: &mut DrawList) -> EeGfxModel {
         vertex(RAIN_DROP_WIDTH * 0.5, 0.0, 0.0, 1.0, 1.0),
         vertex(0.0, 0.0, RAIN_DROP_LENGTH, 0.5, 0.0),
     ];
-    x.store_mesh(model, &v, &[triangle(0, 1, 2)]);
+    x.store_mesh(model, &v, &[triangle([0, 1, 2])]);
     x.material_ranges(model, 1, 3);
     x.model_material_opacity(model, RAIN_OPACITY);
     x.model_color(model, RAIN_COLOR);
@@ -162,7 +138,7 @@ fn snow_model(x: &mut DrawList) -> EeGfxModel {
         vertex(w * 0.5, 0.0, 0.0, 1.0, 1.0),
         vertex(w * -0.5, 0.0, 0.0, 0.0, 1.0),
     ];
-    x.store_mesh(model, &v, &[triangle(0, 1, 2), triangle(0, 2, 3)]);
+    x.store_mesh(model, &v, &[triangle([0, 1, 2]), triangle([0, 2, 3])]);
     x.material_ranges(model, 2, 4);
     x.model_material_opacity(model, SNOW_OPACITY);
     x.model_texture(model, texture);
@@ -173,25 +149,16 @@ fn snow_model(x: &mut DrawList) -> EeGfxModel {
 
 /// `Queue` (the rain's 0xf76da, the snow's 0xf9e42): the base's, then the drops copied for the frame's draw and the
 /// storm queued in render queue 4.
-///
-/// # Safety
-/// As `effect_rising::effect3d`.
-unsafe fn queue<H: Effect3DHost>(r: *mut EeGfxEffectRecord, h: &mut H) -> i32 {
-    let res = h.base_queue();
+fn queue<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H) -> i32 {
+    let res = h.base_queue(r);
     if res != OK {
         return res;
     }
-    // SAFETY: the function's contract; the queue runs under the world's lock (no step takes the lists meanwhile)
-    unsafe {
-        if (*r).storm.draws.is_null() {
-            (*r).storm.draws = Box::into_raw(Box::default());
-        }
-        let d: &mut EeGfxStormDraws = &mut *(*r).storm.draws;
-        d.draws.clear();
-        if let Some(l) = (*r).storm.lists.as_ref() {
-            d.draws.resize(l.drops.len(), Default::default());
-            effect_storm::storm_draws(l, &mut d.draws);
-        }
+    let d: &mut EeGfxStormDraws = r.storm.draws.get_or_insert_with(Box::default);
+    d.draws.clear();
+    if let Some(l) = r.storm.lists.as_deref() {
+        d.draws.resize(l.drops.len(), Default::default());
+        effect_storm::storm_draws(l, &mut d.draws);
     }
     h.queue(4);
     res
@@ -200,24 +167,18 @@ unsafe fn queue<H: Effect3DHost>(r: *mut EeGfxEffectRecord, h: &mut H) -> i32 {
 /// `DrawPass6` (the rain's 0xf7b55, the snow's 0xfa404): the graphic object's alpha reference, depth test only, alpha
 /// blending, the clouds' light and the scene's fog; then every queued drop's model turned to the camera (a flake also
 /// spun by its angle and fading within 1 of the camera); the first draw error stops it.
-///
-/// # Safety
-/// As `effect_rising::effect3d`.
-unsafe fn draw(r: *mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, x: &mut DrawList) -> i32 {
+fn draw(r: &EeGfxEffectRecord, g: &EeGfxGraphicFacts, x: &mut DrawList) -> i32 {
     x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
-    x.set_zbuffer(ZBUFFER_TEST_ONLY);
-    x.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
+    x.set_zbuffer(ZBufferMode::TestOnly);
+    x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
     x.set_shading_source(0);
     x.lighting(EeGfxLighting::Cloud);
     x.lighting(EeGfxLighting::SceneFog);
-    // SAFETY: the function's contract; the draws are only written by the queue (the same thread)
-    let (snow, model, draws) = unsafe {
-        let d = (*r).storm.draws.as_ref();
-        ((*r).kind == EE_GFX_EFFECT_KIND_SNOW, (*r).storm.model, d.map_or(Vec::new(), |d| d.draws.clone()))
-    };
+    let (snow, model) = (r.kind == EE_GFX_EFFECT_KIND_SNOW, r.storm.model);
+    let draws = r.storm.draws.as_deref().map_or(&[][..], |d| &d.draws[..]);
     let mut t = identity();
     let mut res = OK;
-    for d in &draws {
+    for d in draws {
         if res != OK {
             break;
         }
@@ -246,57 +207,52 @@ unsafe fn draw(r: *mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, x: &mut DrawLis
 }
 
 /// The weather storms' virtuals.
-///
-/// # Safety
-/// As `effect_rising::effect3d`.
-pub unsafe fn weather<H: Effect3DHost>(
+pub fn weather<H: Effect3DHost>(
     op: EeGfxEffect3DOp,
-    r: *mut EeGfxEffectRecord,
+    r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut DrawList,
 ) -> i32 {
-    // SAFETY (every access below): the function's contract; no reference to the record is kept across a host call
-    // (the storm host's calls read nothing of it)
-    unsafe {
-        match op {
-            // 0x4fb0c8 after `ee_gfx_storm_new` took the tiles: centred on them; the rain's first thunder (0xf7394)
-            EeGfxEffect3DOp::Create => {
-                if let Some(p) = on_storm(r, |r, l| effect_storm::storm_center(r, l, &mut Weather(h))) {
-                    place(r, h, p);
-                }
-                if (*r).kind == EE_GFX_EFFECT_KIND_RAIN {
-                    crate::gfx::ffi_effect::ee_gfx_rain_new(&mut *r);
-                }
-                OK
-            }
-            // 0x4fa291: the settings, then the storm at its tiles' mean with its radius
-            EeGfxEffect3DOp::SetUp => {
-                settings(r, g, h, x);
-                let p = on_storm(r, |r, l| effect_storm::storm_set_up(r, l, &mut Weather(h)));
+    match op {
+        // 0x4fb0c8 after `init_storm` took the tiles: centred on them; the rain's first thunder (0xf7394)
+        EeGfxEffect3DOp::Create => {
+            if let Some(p) = with_storm(r, |r, l| effect_storm::storm_center(r, l, &mut Weather(h))) {
                 place(r, h, p);
-                OK
             }
-            // 0x4f7d0f / 0x4fa5f3 after the base's: the settings again, the saved drops respawned
-            EeGfxEffect3DOp::Repair => {
-                settings(r, g, h, x);
-                on_storm(r, |r, l| effect_storm::storm_repair(r, l, &mut Weather(h)));
-                OK
+            if r.kind == EE_GFX_EFFECT_KIND_RAIN {
+                r.init_rain(&h.effect_random());
             }
-            EeGfxEffect3DOp::Queue => queue(r, h),
-            EeGfxEffect3DOp::DrawPass6 => draw(r, g, x),
-            // the rain's 0xf7e3f: its sounds (the loop at the start or after a load, the thunder when its timer runs
-            // out, both levels); then the storm's 0xfa70d: the drops and the age
-            EeGfxEffect3DOp::Step => {
-                if (*r).kind == EE_GFX_EFFECT_KIND_RAIN {
-                    let start = (*r).storm.elapsed == 0.0 || (*r).storm.restored;
-                    let rumble = crate::gfx::ffi_effect::ee_gfx_rain_rumble(&mut *r, g.tick_time);
-                    h.rain_sounds(start, rumble);
-                }
-                on_storm(r, |r, l| effect_storm::storm_step(r, l, g.tick_time, g.world_speed, &mut Weather(h)))
-            }
-            _ => OK,
+            OK
         }
+        // 0x4fa291: the settings, then the storm at its tiles' mean with its radius
+        EeGfxEffect3DOp::SetUp => {
+            settings(r, g, h, x);
+            let p = with_storm(r, |r, l| effect_storm::storm_set_up(r, l, &mut Weather(h)));
+            place(r, h, p);
+            OK
+        }
+        // 0x4f7d0f / 0x4fa5f3 after the base's: the settings again, the saved drops respawned
+        EeGfxEffect3DOp::Repair => {
+            settings(r, g, h, x);
+            let rng = h.effect_random();
+            with_storm(r, |r, l| effect_storm::storm_repair(&rng, r, l, &mut Weather(h)));
+            OK
+        }
+        EeGfxEffect3DOp::Queue => queue(r, h),
+        EeGfxEffect3DOp::DrawPass6 => draw(r, g, x),
+        // the rain's 0xf7e3f: its sounds (the loop at the start or after a load, the thunder when its timer runs
+        // out, both levels); then the storm's 0xfa70d: the drops and the age
+        EeGfxEffect3DOp::Step => {
+            let rng = h.effect_random();
+            if r.kind == EE_GFX_EFFECT_KIND_RAIN {
+                let start = r.storm.elapsed == 0.0 || r.storm.restored;
+                let rumble = r.rain_rumble(&rng, g.tick_time);
+                h.rain_sounds(r, start, rumble);
+            }
+            with_storm(r, |r, l| effect_storm::storm_step(&rng, r, l, g.tick_time, g.world_speed, &mut Weather(h)))
+        }
+        _ => OK,
     }
 }
 
@@ -306,15 +262,7 @@ pub fn weather_file<F: EffectFile>(load: bool, base: i32, r: &mut EeGfxEffectRec
     if base != OK {
         return base;
     }
-    let rp: *mut EeGfxEffectRecord = r;
-    // SAFETY: `r` is the only reference to the record; the lists are taken out and put back around the call
-    unsafe {
-        let mut l = take_storm(rp);
-        let res =
-            if load { effect_storm::load_storm(&mut *rp, &mut l, f) } else { effect_storm::save_storm(&*rp, &l, f) };
-        put_storm(rp, l);
-        res
-    }
+    with_storm(r, |r, l| if load { effect_storm::load_storm(r, l, f) } else { effect_storm::save_storm(r, l, f) })
 }
 
 #[cfg(test)]

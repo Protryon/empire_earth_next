@@ -4,16 +4,17 @@
 //! over its second half. Its age is the aged record's (`effect_state::aged_step`, `load_aged`, `save_aged`); the C++
 //! host places it (`spawn_point`), loads the media (`object_media`) and keeps `EEEffect2D`'s queue, Load and Save.
 
+use crate::gestate::{BlendFactor, ZBufferMode};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_2d::Effect2DHost;
+use crate::gfx::effect_reads::TagKind;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_state::{aged_step, load_aged, save_aged, EeGfxEffectRecord, EffectFile};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
-use crate::gfx::raster::{BLEND_ONE, ZBUFFER_TEST_ONLY};
 
 /// The shockwave's virtuals.
 ///
@@ -39,22 +40,22 @@ pub fn shockwave<H: Effect2DHost>(
                 r.aged.draw_age = 0.0;
                 r.position = r.sprite.start;
             }
-            h.move_to_point(r.position);
+            h.move_to_position(r);
             0
         }
         // 0xe6259: a unit's at one of its kind 4 tag points; the radius; the media
         EeGfxEffect3DOp::SetUp => {
             if g.has_unit {
-                let p = h.spawn_point(4);
+                let p = h.spawn_point(TagKind::SHOCKWAVE);
                 r.position = p;
-                h.move_to_point(r.position);
+                h.move_to_position(r);
             }
             r.bounding_radius = g.size;
             h.object_media()
         }
         // `EEEffect2D::Queue`, then the draw copy and render queue 4
         EeGfxEffect3DOp::Queue => {
-            let result = h.base_queue();
+            let result = h.base_queue(r);
             if result == 0 {
                 r.aged.draw_age = r.aged.age;
                 h.queue(4);
@@ -69,8 +70,8 @@ pub fn shockwave<H: Effect2DHost>(
             let age = r.aged.draw_age;
             let fade = (1.0 - age) * (1.0 - age);
             let factor = if g.flag1 { fade * fade } else { 1.0 - fade * fade };
-            x.set_zbuffer(ZBUFFER_TEST_ONLY);
-            x.set_blending(BLEND_ONE, BLEND_ONE);
+            x.set_zbuffer(ZBufferMode::TestOnly);
+            x.set_blending(BlendFactor::One, BlendFactor::One);
             x.set_shading_source(0);
             x.lighting(EeGfxLighting::White);
             let texture = h.object_texture(0);

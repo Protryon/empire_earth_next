@@ -1,0 +1,44 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4111,6 +4111,23 @@
+ -- both the building and the troops that can bring it down are there.
+ local Metal = {}
+
++-- A miner has a melee attack too. Count a citizen as a defender
++-- only while fighting. A new party wants a clear site, a guard
++-- already there can handle one soldier.
++local function defended_mine(site, holding)
++    local n = 0
++    local ids = ai.seen{enemy = true, armed = true, near = {site.x, site.y, G.TOWER_AVOID}, limit = 24}
++    if #ids == 24 then return true end
++    for _, id in ipairs(ids) do
++        local u = R.unit(id)
++        if u and (u.category ~= "citizen" or u.action == "attack") then
++            if not holding or u.category ~= "soldier" or n > 0 then return true end
++            n = n + 1
++        end
++    end
++    return false
++end
++
+ do
+     local function breaker(kind)
+         return kind == "inf02_sampson" or kind == "siege04_ram" or kind == "siege06_heavy_ram" or TAC.SIEGE[kind]
+@@ -4162,7 +4179,7 @@
+                                 if not score or value > score then best, score, target = u, value, b end
+                             end
+                         end
+-                        if n >= 4 and not defended and #ai.seen{enemy = true, armed = true, near = {u.x, u.y, 8}, limit = 1} == 0 then
++                        if n >= 4 and not defended and not defended_mine(u, false) then
+                             local value = n * 1200 - d2(view.town_x, view.town_y, u.x, u.y)
+                             if not priority or value > priority then exposed, priority = u, value end
+                         end
+@@ -4402,7 +4419,7 @@
+     if not u or (u.amount or 0) <= 0 or (h and (#h.units < 3 or view.time >= h.release))
+             or (fled and view.time - fled < M.RAID.gap_ms)
+             or #ai.memory{enemy = true, buildings = true, armed = true, near = {u.x, u.y, G.TOWER_AVOID}, limit = 1} > 0
+-            or #ai.seen{enemy = true, armed = true, near = {u.x, u.y, 9}, limit = 2} >= 2 then
++            or defended_mine(u, true) then
+         if h then
+             print(string.format("classic_lua metal.leave patch=%d held=%d n=%d", patch, view.time - h.created, #h.units))
+             G.disband(a, h)

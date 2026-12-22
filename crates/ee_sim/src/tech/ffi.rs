@@ -1,10 +1,5 @@
-//! Safe Rust entry points for the tech tree, `EEEvent`, and the calamity classes.
+//! Safe Rust entry points for the tech tree and `EEEvent`.
 
-use crate::tech::calamity_start;
-use crate::tech::calamity_update::{
-    self, CalamityHost, EeCalamityCall, EeCalamityParams, EeCalamityReply, EeCalamityState,
-};
-use crate::tech::contagion::{self, EeCalamityDiscrete};
 use crate::tech::tree::{self, EeTechCostInput, SumCostsView};
 
 /// `EETechTreeNode::GetCost`.
@@ -33,71 +28,6 @@ pub fn ee_tech_class_costs(costs: &[i32; 7], k: u32, factors: &[f32; 4]) -> [i32
 /// `EETechTree::SumCosts`: adds to the seven `costs`.
 pub fn ee_tech_sum_costs(view: &mut impl SumCostsView, id: i32, unit_class: i32, costs: &mut [i32; 7]) {
     tree::sum_costs(view, id, unit_class, costs);
-}
-
-struct FnCalamityHost<F>(F);
-
-impl<F: FnMut(&mut EeCalamityState, &EeCalamityCall) -> EeCalamityReply> CalamityHost for FnCalamityHost<F> {
-    fn call(&mut self, state: &mut EeCalamityState, call: &EeCalamityCall) -> EeCalamityReply {
-        // the target's, the caster's and the map's plain members are the world views' (calamity_views.rs)
-        #[cfg(not(test))]
-        {
-            let mut handle = |op| (self.0)(state, &EeCalamityCall::new(op)).key;
-            if let Some(reply) = crate::tech::calamity_views::answer(&mut handle, call) {
-                return reply;
-            }
-        }
-        (self.0)(state, call)
-    }
-}
-
-/// A calamity class's `Update(calamity, elapsed)` (`calamity_update::update`); `state` in and out.
-pub fn ee_calamity_update(
-    params: &EeCalamityParams,
-    state: &mut EeCalamityState,
-    elapsed: f32,
-    host: impl FnMut(&mut EeCalamityState, &EeCalamityCall) -> EeCalamityReply,
-) -> i32 {
-    calamity_update::update(&mut FnCalamityHost(host), state, params, elapsed)
-}
-
-/// A calamity class's `Start(calamity)` (`calamity_start::start`); `state` in and out; whether it started.
-pub fn ee_calamity_start(
-    params: &EeCalamityParams,
-    state: &mut EeCalamityState,
-    host: impl FnMut(&mut EeCalamityState, &EeCalamityCall) -> EeCalamityReply,
-) -> bool {
-    calamity_start::start(&mut FnCalamityHost(host), state, params)
-}
-
-/// A calamity class's `Stop(calamity)` (`calamity_start::stop`); `state` in and out.
-pub fn ee_calamity_stop(
-    params: &EeCalamityParams,
-    state: &mut EeCalamityState,
-    host: impl FnMut(&mut EeCalamityState, &EeCalamityCall) -> EeCalamityReply,
-) {
-    calamity_start::stop(&mut FnCalamityHost(host), state, params)
-}
-
-/// `EECalamity::GetDiscreteUpdates` (`contagion::discrete_updates`).
-pub fn ee_calamity_discrete_updates(elapsed: f32, discrete: f32) -> EeCalamityDiscrete {
-    contagion::discrete_updates(elapsed, discrete)
-}
-
-/// The fire's burn on infection (`contagion::fire_burn`).
-pub fn ee_contagion_fire_burn(burn: i32, max_hit_points: i32) -> i32 {
-    contagion::fire_burn(burn, max_hit_points)
-}
-
-/// `EETechTreeNode::NeedsUnitMedia` (`tree::needs_unit_media`).
-pub fn ee_tech_needs_unit_media(
-    has_class: bool,
-    family: i32,
-    editor_obsoleted: bool,
-    obsolete_epoch: i32,
-    start_epoch: i32,
-) -> bool {
-    tree::needs_unit_media(has_class, family, editor_obsoleted, obsolete_epoch, start_epoch)
 }
 
 /// `EETechTreeEpoch::GetBuildTime` (`tree::epoch_build_time`).

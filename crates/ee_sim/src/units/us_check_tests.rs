@@ -4,7 +4,6 @@ use super::*;
 /// agrees unless told otherwise.
 #[derive(Default)]
 struct Mock {
-    stopped: bool,
     filled: Vec<(u64, u32, u64)>,
     records: Vec<Record>,
     off_map: u32,
@@ -59,9 +58,8 @@ impl Output for Mock {
     fn tick(&mut self) -> u32 {
         0
     }
-    fn stop(&mut self) {
-        assert_eq!(self.records.len(), 1);
-        self.stopped = true;
+    fn begin(&self, tag: u32) -> Record {
+        Record::for_recording(tag, Default::default())
     }
     fn record(&mut self, r: &Record) {
         self.records.push(r.clone());
@@ -76,20 +74,19 @@ fn the_usck_tag_is_the_combat_tags_order() {
 #[test]
 fn a_consistent_world_records_usck_and_goes_on() {
     let mut h = Mock { store_flags: (6, 6), ..Default::default() };
-    assert_eq!(inspect(&mut h).publish(&mut h, 7), 2);
+    assert_eq!(inspect(&mut h).publish(&mut h, 7), Ok(2));
     assert_eq!(h.filled, vec![(11, 1, 104), (12, 1, 104)]);
     assert_eq!(h.records.len(), 1);
     assert_eq!(h.records[0].tag, USCK);
     assert_eq!(h.records[0].data, [7u32, 2, 0].iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>());
-    assert!(!h.stopped);
 }
 
 #[test]
-fn a_checksum_difference_stops_the_run() {
+fn a_checksum_difference_is_returned_after_recording() {
     let mut h = Mock { store_flags: (6, 5), ..Default::default() };
-    inspect(&mut h).publish(&mut h, 1);
+    assert_eq!(inspect(&mut h).publish(&mut h, 1), Err(Divergence::UnitStore));
     assert_eq!(h.records[0].data[8], 1);
-    assert!(h.stopped);
+    assert_eq!(h.records.len(), 1);
 }
 
 #[test]

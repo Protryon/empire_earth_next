@@ -260,8 +260,6 @@ define_generational_id! {
     ScenarioEffEntryId;
     /// Generational key for an air traffic controller (`EeUnitsAtc`).
     AtcId;
-    /// Generational key for a scenario dialog message (`EESMDialogMessage`).
-    ScenarioMessageId;
     /// Generational key for a scenario manager (`ScenarioManager`) in `ScenarioStore`.
     ScenarioManagerId;
     /// Generational key for a path request (`EEAutoPathRequest`) in the world's path-request arena.
@@ -338,8 +336,6 @@ define_opaque_handle! {
     ActionHandle;
     /// Retained effect in a unit or manager list.
     AreaEffectHandle;
-    /// An area effect's retained source template.
-    AreaTemplateHandle;
     /// An area effect's retained complex unit.
     AreaOwnerHandle;
     /// A template's graphic effect.
@@ -348,7 +344,7 @@ define_opaque_handle! {
     AreaMediaHandle;
     /// Non-zero handle to a computer-player herd (`EEHerd`).
     HerdHandle;
-    /// Non-zero handle to a sound-manager node (`SoundInstance`).
+    /// Logical voice ID issued by this world, independent of the sound device.
     SoundInstanceHandle;
 }
 

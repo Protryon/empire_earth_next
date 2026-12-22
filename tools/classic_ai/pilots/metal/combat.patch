@@ -1,0 +1,44 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4267,6 +4267,41 @@
+         end
+         return
+     end
++    local screens = 0
++    if foe > 0 then
++        local guards, counts = {}, {}
++        for _, id in ipairs(ai.seen{enemy = true, category = "soldier", armed = true, near = {b.x, b.y, 7}, limit = 12}) do
++            local u = R.unit(id)
++            if u then guards[#guards + 1], counts[id] = u, 0 end
++        end
++        local assault = {}
++        local commit = #g.units // 2
++        local goals = {}
++        for _, id in ipairs(g.units) do
++            local u = R.unit(id)
++            if u and not u.inside and not G.committed[id] and (u.attack or 0) > 0 and ai.can_hurt(u.type, target.type) then
++                local pick, bd
++                if screens < commit and not breaker(u.type) then
++                    for _, enemy in ipairs(guards) do
++                        local d = d2(u.x, u.y, enemy.x, enemy.y)
++                        if d <= 64 and counts[enemy.id] < 3 and (not bd or d < bd) then
++                            pick, bd = enemy, d
++                        end
++                    end
++                end
++                local goal = pick and pick.id or b.id
++                if pick then counts[goal], screens = counts[goal] + 1, screens + 1 end
++                if u.action ~= "attack" or u.target ~= goal then
++                    goals[goal] = goals[goal] or {}
++                    goals[goal][#goals[goal] + 1] = id
++                end
++            end
++        end
++        live = goals[b.id] or {}
++        for _, guard in ipairs(guards) do
++            if goals[guard.id] then ai.attack(goals[guard.id], guard.id) end
++        end
++    end
+     if #live > 0 and ai.attack(live, b.id) ~= "ok" then
+         g.manual, g.breach = false, nil
+         return

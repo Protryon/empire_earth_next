@@ -1,0 +1,37 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -651,7 +651,24 @@
+ local function start_production(view, memory, q, count)
+     local allowed, budget, price = field_room(view, memory, q, count)
++    local units = M.producers(view, q.class, true)
++    if budget and allowed < count and view.town_x >= 0 and R.class_of(q.class).category == "soldier" then
++        local alarm = true
++        if alarm then
++            local free = {}
++            for _, u in ipairs(units) do
++                if u.queue == 0 and not (budget.used and budget.used[u.id])
++                    and R.d2(view.town_x, view.town_y, u.x, u.y) <= 576 then
++                    free[#free + 1] = u
++                end
++            end
++            if #free > allowed then
++                allowed = math.min(count, #free)
++                units = free
++                print(string.format("classic_lua relief.local type=%s idle=%d n=%d", q.class, #free, allowed))
++            end
++        end
++    end
+     if allowed <= 0 then return 0 end
+     count = allowed
+-    local units = M.producers(view, q.class, true)
+     if #units == 0 then
+         return 0
+@@ -668,4 +685,8 @@
+         if code ~= "ok" then
+             break
++        end
++        if budget then
++            budget.used = budget.used or {}
++            budget.used[units[j].id] = true
+         end
+         made = made + 1

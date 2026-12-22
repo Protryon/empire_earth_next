@@ -47,7 +47,12 @@ impl EeRtsMiniMapFields {
 // without invalidating its in-flight map or restoring it over a newer one.
 #[derive(Default)]
 pub struct MiniMap {
-    active: Mutex<Option<Arc<Owner>>>,
+    active: Mutex<Option<InstalledMap>>,
+}
+
+struct InstalledMap {
+    owner: Arc<Owner>,
+    redraw_requested: bool,
 }
 
 impl std::fmt::Debug for MiniMap {
@@ -104,7 +109,7 @@ impl Owner {
 impl MiniMap {
     pub fn install(&self) {
         let next = Arc::new(Owner::new());
-        *self.active.lock().unwrap() = Some(next);
+        *self.active.lock().unwrap() = Some(InstalledMap { owner: next, redraw_requested: false });
     }
     pub fn remove(&self) {
         self.active.lock().unwrap().take();
@@ -112,8 +117,17 @@ impl MiniMap {
     pub fn installed(&self) -> bool {
         self.active.lock().unwrap().is_some()
     }
+    /// Invalidate the current layers without waiting for the renderer's loan.
+    pub(crate) fn request_redraw(&self) {
+        if let Some(map) = self.active.lock().unwrap().as_mut() {
+            map.redraw_requested = true;
+        }
+    }
+    pub fn take_redraw_request(&self) -> bool {
+        self.active.lock().unwrap().as_mut().is_some_and(|map| std::mem::take(&mut map.redraw_requested))
+    }
     pub fn visit<R>(&self, visit: impl FnOnce(&mut EeRtsMiniMapFields) -> R) -> Option<R> {
-        let owner = self.active.lock().unwrap().clone()?;
+        let owner = self.active.lock().unwrap().as_ref()?.owner.clone();
         owner.visit(visit)
     }
     pub fn ping(&self, [x, y]: [f32; 2]) {
@@ -160,6 +174,24 @@ mod tests {
         let mut map = EeRtsMiniMapFields::new();
         map.layers.map_to_cell = identity();
         map
+    }
+
+    #[test]
+    fn redraw_requests_coalesce_and_belong_to_one_installed_map() {
+        let map = MiniMap::default();
+        let other = MiniMap::default();
+        other.install();
+        map.request_redraw();
+        map.install();
+        assert!(!map.take_redraw_request());
+        map.visit(|_| map.request_redraw()).unwrap();
+        map.request_redraw();
+        assert!(!other.take_redraw_request());
+        assert!(map.take_redraw_request());
+        assert!(!map.take_redraw_request());
+        map.request_redraw();
+        map.install();
+        assert!(!map.take_redraw_request());
     }
 
     #[test]

@@ -1,0 +1,29 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -515,4 +515,26 @@
+         search(4, limit, false)
+         if plots and plots < 4 and claim < R.CLAIM_MAX then return nil end
++        -- A square around town omits the ends of the circular claim.
++        -- Look only around a built, staffed base on the same land.
++        if plots and plots < 4 then
++            for _, d in ipairs(R.drops(false)) do
++                local dist = d2(tx, ty, d.x, d.y)
++                if d.built and dist > 20*20 and dist <= claim*claim
++                        and not R.danger_at(memory, d.x, d.y) and not R.enemy_near(d.x, d.y)
++                        and ai.reach(tx, ty, d.x, d.y)
++                        and #ai.units{category="citizen", near={d.x,d.y,8}, limit=3} >= 3 then
++                    local sx, sy, n = R.find_site(C.granary, d.x, d.y,
++                        {min=2, max=8, margin=false, safe=true, farms=true})
++                    if n and n > plots and d2(tx, ty, sx, sy) <= claim * claim
++                            and not R.danger_at(memory, sx, sy)
++                            and not M.stalled_site(view, memory, C.granary, sx, sy) then
++                        print(string.format("classic_lua granary.outpost x=%d y=%d plots=%d", sx,sy,n))
++                        x, y, plots = sx, sy, n
++                        if n >= 7 then break end
++                    end
++                    if R.site_budget_spent() then break end
++                end
++            end
++        end
+     end
+     if plots then

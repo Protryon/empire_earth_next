@@ -1,7 +1,7 @@
 //! The Campaign Scenario Select screen (form 33, `campaign_scenario_select_form`) in iced: the tiled
 //! `bkg_boats_planes` background, campaign title, scenario list box, scenario intro/description panel, difficulty
 //! combo box, optional campaign progress line, and gold Start Game / Back buttons. All interactions dispatch
-//! through `screens::scenario_screens`.
+//! through `menu::scenario_screens`.
 
 use ee_iced::{ButtonSkin, ComboSkin, Element, ProbeWrap, SkinnedButton, SkinnedCombo, UiRenderer};
 use iced_core::{Border, Color, Length, Rectangle, Size};
@@ -10,7 +10,7 @@ use iced_widget::{button, column, container, image, scrollable, Space, Stack};
 use super::theme::{self, DESIGN};
 use super::toolkit_text::{self, Align, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
-use crate::screens::scenario_screens::{
+use crate::menu::scenario_screens::{
     ScenarioHost, EE_SCREENS_CS_BACK, EE_SCREENS_CS_DIFFICULTY, EE_SCREENS_CS_SELECT_SCENARIO, EE_SCREENS_CS_START,
     EE_SCREENS_GAME_CAMPAIGN_ALL_OPEN_GET, EE_SCREENS_GAME_DIFFICULTY, EE_SCREENS_TEXT_CS_COMPLETED,
     EE_SCREENS_TEXT_CS_DESCRIPTION, EE_SCREENS_TEXT_CS_PROGRESS, EE_SCREENS_TEXT_CS_SCENARIOS, SC_FORM_SELECT,
@@ -35,7 +35,7 @@ pub(crate) fn control_event(control: u32) -> Option<u32> {
     }
 }
 
-/// String IDs (`dbuicontrols.csv` & `screens::scenario_screens`).
+/// String IDs (`dbuicontrols.csv` & `menu::scenario_screens`).
 const IDS_TITLE_FALLBACK: u32 = 7056;
 const IDS_SELECT_SCENARIO: u32 = 7090;
 const IDS_SCENARIO_INTRO: u32 = 7098;
@@ -83,7 +83,7 @@ pub enum Action {
     SelectScenario(u32),
     /// Select difficulty `level` on form 33 control 6 and dispatch `EE_SCREENS_CS_DIFFICULTY`.
     SelectDifficulty(u32),
-    /// Dispatch a `screens::scenario_screens` event (`EE_SCREENS_CS_START` / `EE_SCREENS_CS_BACK`).
+    /// Dispatch a `menu::scenario_screens` event (`EE_SCREENS_CS_START` / `EE_SCREENS_CS_BACK`).
     Event(u32),
 }
 
@@ -126,8 +126,8 @@ impl Snapshot {
     }
 
     /// Read game state and localized labels outside the navigation lock.
-    pub fn read(host: &mut impl ScenarioHost) -> Snapshot {
-        let mut string = |id: u32| String::from_utf8_lossy(&host.string(id)).into_owned();
+    pub fn read(host: &mut impl ScenarioHost, sim_world: &mut ee_sim::World) -> Snapshot {
+        let mut string = |id: u32| String::from_utf8_lossy(&host.string(id, sim_world)).into_owned();
         let title = string(IDS_TITLE_FALLBACK);
         let select_label = string(IDS_SELECT_SCENARIO);
         let intro_label = string(IDS_SCENARIO_INTRO);
@@ -139,24 +139,26 @@ impl Snapshot {
         drop(string);
 
         let description =
-            String::from_utf8_lossy(&host.text(FORM_CAMPAIGN_SCENARIO, EE_SCREENS_TEXT_CS_DESCRIPTION, 0)).into_owned();
-        let raw_diff = host.call(FORM_CAMPAIGN_SCENARIO, EE_SCREENS_GAME_DIFFICULTY, 0, 0, 0, 0) as usize;
+            String::from_utf8_lossy(&host.text(FORM_CAMPAIGN_SCENARIO, EE_SCREENS_TEXT_CS_DESCRIPTION, 0, sim_world))
+                .into_owned();
+        let raw_diff = host.call(FORM_CAMPAIGN_SCENARIO, EE_SCREENS_GAME_DIFFICULTY, 0, 0, 0, 0, sim_world) as usize;
         let difficulty = raw_diff.min(difficulties.len().saturating_sub(1));
 
-        let all_open = host.call(FORM_CAMPAIGN_SCENARIO, EE_SCREENS_GAME_CAMPAIGN_ALL_OPEN_GET, 0, 0, 0, 0) != 0;
+        let all_open =
+            host.call(FORM_CAMPAIGN_SCENARIO, EE_SCREENS_GAME_CAMPAIGN_ALL_OPEN_GET, 0, 0, 0, 0, sim_world) != 0;
         let progress_label = if all_open {
             String::new()
         } else {
             let count_nul = |bytes: &[u8]| bytes.split(|&b| b == 0).filter(|s| !s.is_empty()).count();
-            let total = count_nul(&host.text(FORM_CAMPAIGN_SCENARIO, EE_SCREENS_TEXT_CS_SCENARIOS, 0));
-            let done = count_nul(&host.text(FORM_CAMPAIGN_SCENARIO, EE_SCREENS_TEXT_CS_COMPLETED, 0));
+            let total = count_nul(&host.text(FORM_CAMPAIGN_SCENARIO, EE_SCREENS_TEXT_CS_SCENARIOS, 0, sim_world));
+            let done = count_nul(&host.text(FORM_CAMPAIGN_SCENARIO, EE_SCREENS_TEXT_CS_COMPLETED, 0, sim_world));
             if done == 0 || total == 0 {
                 String::new()
             } else if done >= total {
-                String::from_utf8_lossy(&host.string(IDS_CAMPAIGN_COMPLETED)).into_owned()
+                String::from_utf8_lossy(&host.string(IDS_CAMPAIGN_COMPLETED, sim_world)).into_owned()
             } else {
                 let arg = (done as u32) << 16 | (total as u32);
-                String::from_utf8_lossy(&host.text(FORM_CAMPAIGN_SCENARIO, EE_SCREENS_TEXT_CS_PROGRESS, arg))
+                String::from_utf8_lossy(&host.text(FORM_CAMPAIGN_SCENARIO, EE_SCREENS_TEXT_CS_PROGRESS, arg, sim_world))
                     .into_owned()
             }
         };
@@ -569,7 +571,7 @@ impl CampaignScenarioScreen {
     }
 }
 
-/// Scenario select and difficulty change events (`screens::scenario_screens`).
+/// Scenario select and difficulty change events (`menu::scenario_screens`).
 pub const EVENT_SELECT_SCENARIO: u32 = EE_SCREENS_CS_SELECT_SCENARIO;
 pub const EVENT_DIFFICULTY: u32 = EE_SCREENS_CS_DIFFICULTY;
 

@@ -1,9 +1,5 @@
-//! A player's civilization's purchases (`EECivilization`, `Empire Earth/EECivilization.cpp`): the costs, whether a
-//! list of upgrades is affordable, and the order a loaded civilization's upgrades are applied in. The C++ class keeps
-//! its members (the purchased and deferred upgrade vectors, the points, the name) and its save format; the upgrades
-//! apply through `EECivilizationManager::ApplyUpgrade` (the callback), which is Rust's `civ_apply` behind the C++'s
-//! capture hooks.
-use super::civ::{self, CivTables, EeTechCivLevel, EeTechCivUpgrade, UpgradeInfo, LEVEL_BITS, LEVEL_MASK};
+//! Civilization pricing and purchase budgets. Replay and save repair are in civ_session.
+use super::civ::{CivTables, EeTechCivLevel, EeTechCivUpgrade, LEVEL_BITS, LEVEL_MASK};
 
 /// The attribute index of the upgrades a loaded civilization applies last (`ApplyDeferred`) and the world takes from
 /// player 0 (`ApplyLevel21ToWorld`): the population limit's.
@@ -21,8 +17,8 @@ pub fn upgrade_cost(base: i32, step: i32, list: &[EeTechCivUpgrade], upgrade: Ee
     base.wrapping_add(step.wrapping_mul(count)) as u32
 }
 
-fn cost_now(info: Option<UpgradeInfo>, list: &[EeTechCivUpgrade], upgrade: EeTechCivUpgrade) -> u32 {
-    let Some(info) = info else { return 0 };
+pub(super) fn cost_now(tables: &CivTables, list: &[EeTechCivUpgrade], upgrade: EeTechCivUpgrade) -> u32 {
+    let Some(info) = tables.upgrade_info(upgrade >> LEVEL_BITS, upgrade & LEVEL_MASK) else { return 0 };
     upgrade_cost(base_cost(Some(info.level)), info.step, list, upgrade)
 }
 
@@ -45,39 +41,59 @@ pub fn can_afford_all(
     true
 }
 
-/// `Reapply`: applies the purchased upgrades in order until one fails, deferring those of the deferred index;
-/// returns whether every applied one succeeded and the deferred ones.
-pub fn reapply(purchased: &[EeTechCivUpgrade], mut apply: impl FnMut(EeTechCivUpgrade) -> bool) -> (bool, Vec<u32>) {
-    let mut deferred = Vec::new();
-    let mut applied = true;
-    for &u in purchased {
-        if !applied {
-            break;
-        }
-        if u & LEVEL_MASK == EE_TECH_CIV_DEFERRED_INDEX {
-            deferred.push(u);
-        } else {
-            applied = apply(u);
-        }
-    }
-    (applied, deferred)
+/// Pricing and purchases belong to the same World, including staged players.
+/// Release the read guard before querying lobby options or applying effects.
+pub struct UpgradeBudget {
+    tables: std::sync::Arc<CivTables>,
+    available: u32,
+    purchased: Vec<u32>,
 }
 
-/// `ApplyDeferred`: applies the upgrades in order until one fails; whether all did.
-pub fn apply_all(upgrades: &[EeTechCivUpgrade], mut apply: impl FnMut(EeTechCivUpgrade) -> bool) -> bool {
-    upgrades.iter().all(|&u| apply(u))
+impl UpgradeBudget {
+    pub fn snapshot_in(world: &crate::World, player: u64) -> Option<Self> {
+        if player == 0 {
+            return None;
+        }
+        let civ = &world.player_by_handle(player)?.civilization;
+        Some(UpgradeBudget {
+            tables: world.tech().civ.clone(),
+            available: civ.mAvailablePoints,
+            purchased: civ.mPurchasedUpgrades.as_slice().to_vec(),
+        })
+    }
+
+    pub fn affords_all(&self, upgrades: &[EeTechCivUpgrade], allow_custom: bool) -> bool {
+        ee_tech_civ_can_afford_all(&self.tables, &self.purchased, upgrades, self.available, allow_custom)
+    }
+
+    pub fn quote(&self, upgrade: u32, allow: bool) -> (bool, u32) {
+        let mut cost = 0;
+        let affordable =
+            ee_tech_civ_can_afford(&self.tables, upgrade, &self.purchased, self.available, allow, Some(&mut cost));
+        (affordable, cost)
+    }
+
+    pub fn commit(&self, civ: &mut crate::units::player_civ::EeGameCivFields, upgrade: u32, cost: u32) -> bool {
+        if civ.mAvailablePoints != self.available || civ.mPurchasedUpgrades.as_slice() != self.purchased {
+            return false;
+        }
+        civ.mAvailablePoints = self.available.wrapping_sub(cost);
+        civ.mPurchasedUpgrades.push(upgrade);
+        true
+    }
 }
 
 /// `CanAfford`: `upgrade`'s cost against `list` into `out_cost` (when `Some`); whether it is affordable (always with
 /// custom civilizations off).
-pub fn ee_tech_civ_can_afford(
+pub(super) fn ee_tech_civ_can_afford(
+    tables: &CivTables,
     upgrade: EeTechCivUpgrade,
     list: &[EeTechCivUpgrade],
     available: u32,
     allow_custom: bool,
     out_cost: Option<&mut u32>,
 ) -> bool {
-    let cost = cost_now(civ::upgrade_info(upgrade >> LEVEL_BITS, upgrade & LEVEL_MASK), list, upgrade);
+    let cost = cost_now(tables, list, upgrade);
     if let Some(out) = out_cost {
         *out = cost;
     }
@@ -90,7 +106,8 @@ pub fn ee_tech_civ_base_cost(tables: &CivTables, upgrade: EeTechCivUpgrade) -> i
 }
 
 /// [`can_afford_all`] with the loaded tables.
-pub fn ee_tech_civ_can_afford_all(
+pub(super) fn ee_tech_civ_can_afford_all(
+    tables: &CivTables,
     purchased: &[EeTechCivUpgrade],
     upgrades: &[EeTechCivUpgrade],
     available: u32,
@@ -99,10 +116,7 @@ pub fn ee_tech_civ_can_afford_all(
     if upgrades.is_empty() {
         return true;
     }
-    let tables = civ::catalog();
-    can_afford_all(purchased, upgrades, available, allow_custom, |list, u| {
-        cost_now(tables.upgrade_info(u >> LEVEL_BITS, u & LEVEL_MASK), list, u)
-    })
+    can_afford_all(purchased, upgrades, available, allow_custom, |list, u| cost_now(tables, list, u))
 }
 
 #[cfg(test)]
@@ -133,26 +147,5 @@ mod tests {
         assert!(!can_afford_all(&[up(1, 5)], &[up(1, 1)], 19, true, cost));
         assert!(can_afford_all(&[up(1, 5)], &[up(1, 1)], 0, false, cost));
         assert!(can_afford_all(&[], &[], 0, true, cost));
-    }
-
-    #[test]
-    fn reapply_defers_the_population_limit_and_stops_at_a_failure() {
-        let list = [up(1, 1), up(2, 0x15), up(3, 2), up(4, 0x15), up(5, 3)];
-        let mut seen = Vec::new();
-        let (ok, deferred) = reapply(&list, |u| {
-            seen.push(u);
-            u != up(3, 2)
-        });
-        assert!(!ok);
-        assert_eq!(seen, vec![up(1, 1), up(3, 2)]);
-        assert_eq!(deferred, vec![up(2, 0x15)]);
-        let (ok, deferred) = reapply(&list, |_| true);
-        assert!(ok && deferred == vec![up(2, 0x15), up(4, 0x15)]);
-        let mut n = 0;
-        assert!(!apply_all(&[1, 2, 3], |u| {
-            n += 1;
-            u != 2
-        }));
-        assert_eq!(n, 2);
     }
 }

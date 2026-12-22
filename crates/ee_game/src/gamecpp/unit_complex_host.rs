@@ -2,14 +2,13 @@
 #![allow(clippy::unnecessary_cast, clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 #![cfg_attr(test, allow(unused_imports, dead_code, unused_variables))]
 
-use ee_base::fs::spec::EeFsSpec;
-use ee_base::fs::CppFile;
+use ee_base::fs::FileHandle;
 
-fn write_fs_str(spec: *mut EeFsSpec, s: &[u8]) {
-    CppFile(spec.cast()).as_file_mut().write_bytes(s);
+fn write_fs_str(file: FileHandle, s: &[u8]) {
+    let _ = ee_base::fs::FsWrite::write_bytes(&mut { file }, s);
 }
 
-pub(crate) fn dump_unit_leaks(file: *mut EeFsSpec, leaks: Vec<ee_sim::units::player_rest::LeakedUnit>) {
+pub(crate) fn dump_unit_leaks(file: FileHandle, leaks: Vec<ee_sim::units::player_rest::LeakedUnit>) {
     use ee_sim::units::player_rest::LeakedUnit;
     write_fs_str(file, b"\n\n**********LEAKED UNITS*********\n\n");
     for LeakedUnit { tile: [x, y], id, command: cmd_type, growth, class_name: cname } in leaks {

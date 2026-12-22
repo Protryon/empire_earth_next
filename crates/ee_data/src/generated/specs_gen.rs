@@ -3318,6 +3318,7 @@ pub mod records {
     #[derive(Clone, Copy)]
     #[allow(non_camel_case_types, dead_code)]
     #[repr(C)]
+    #[derive(bytemuck::Zeroable)]
     pub struct EEUnitClassRecord {
         pub name: [u8; 100],
         pub unused_row_id: [u8; 4],

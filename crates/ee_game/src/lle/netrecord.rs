@@ -39,7 +39,7 @@ pub(super) fn release(id: usize) {
 }
 
 fn text(bytes: &[u8]) -> Vec<u8> {
-    bytes.split(|&byte| byte == 0).next().unwrap_or_default().to_vec()
+    ee_base::ustring::until_nul(bytes).to_vec()
 }
 
 impl EeNeRecordObj {
@@ -72,7 +72,7 @@ impl Drop for EeNeRecordObj {
 }
 
 /// Build an engine record from a received packet or the remaining part of a tick.
-pub fn build(data: &[u8]) -> usize {
+pub fn build(data: &[u8], recording: Option<&ee_sim::app::capture::Recording>) -> usize {
     let Some(&t) = data.get(1) else { return 0 };
     let class = ee_netmsg_ne_type(t).class_id;
     if class == u32::MAX {
@@ -102,7 +102,7 @@ pub fn build(data: &[u8]) -> usize {
                     if !matches!(rest[1],0x20..=0x3c|0x41..=0xfd) {
                         break;
                     }
-                    let input = nemsg::convert_memory(rest);
+                    let input = nemsg::convert_memory(rest, recording);
                     if input == 0 {
                         return 0;
                     }
@@ -133,8 +133,8 @@ pub fn input_at(record: usize, index: usize) -> usize {
 /// `kErrorOK`, `kErrorBadPath`, `kErrorBeyondEnd`.
 const OK: i32 = 0;
 /// (round 8 had 0x10 and 6, kErrorNotReadable and kErrorBusy: tests/net's ne_message_test golden has the original's)
-const BAD_PATH: i32 = ee_base::lle_enums::ESError::kErrorBadPath as i32;
-const BEYOND_END: i32 = ee_base::lle_enums::ESError::kErrorBeyondEnd as i32;
+const BAD_PATH: i32 = ee_base::lle_enums::ErrorCode::BadPath as i32;
+const BEYOND_END: i32 = ee_base::lle_enums::ErrorCode::BeyondEnd as i32;
 
 /// The verifies' file (the original's `__FILE__`).
 #[cfg(not(test))]
@@ -315,7 +315,7 @@ mod tests {
         let request = new_filled(0x22, &[1, 0xfeed_beef], &[b"v1", &name]);
         drop(name);
         assert!(is_engine_handle(request));
-        let copy = build(&nemsg::export_msg_bytes(request));
+        let copy = build(&nemsg::export_msg_bytes(request), None);
         let version = string(request, 1);
         nemsg::release(request);
         assert_ne!(request, copy);
@@ -388,9 +388,9 @@ mod tests {
             assert_eq!(&wire[..4], &[0, t, 3, 4]);
             nemsg::release(m);
             for len in 0..wire.len() {
-                assert_eq!(build(&wire[..len]), 0, "type {t:#x} length {len}");
+                assert_eq!(build(&wire[..len], None), 0, "type {t:#x} length {len}");
             }
-            let copy = build(&wire);
+            let copy = build(&wire, None);
             assert_ne!(copy, 0);
             assert_eq!(nemsg::export_msg_bytes(copy), wire, "type {t:#x}");
             nemsg::release(copy);
@@ -409,7 +409,7 @@ mod tests {
         wire.extend_from_slice(&known);
         wire.extend_from_slice(&[0, 0xfe, 0, 0]);
         wire.extend_from_slice(&known);
-        let rebuilt = build(&wire);
+        let rebuilt = build(&wire, None);
         assert_ne!(rebuilt, 0);
         assert_eq!(input_count(rebuilt), 1);
         assert_eq!(nemsg::export_msg_bytes(input_at(rebuilt, 0)), known);

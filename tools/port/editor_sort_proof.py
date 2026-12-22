@@ -2,19 +2,19 @@
 
 The lists (the object screen's unit types, the effect and condition types' technologies, the terrain tab's terrains)
 are sorted by name, the names tie, and MSVC's std::sort is not stable above 32 elements. Rust sorts them with
-ee_sim::units::msvc_sort (ee_game screens editor_sorted.rs). This script proves the two orders equal:
+ee_sim::units::msvc_sort (ee_game editor editor_sorted.rs). This script proves the two orders equal:
 
 1. the lists as the editor builds them, before the sort (tools/port/editor_sort_lists.txt: each element's id and its
    name's string id; dumped from the game once, language-neutral; the technologies in both forms, with and without
    those that make a unit), with every language's names (the eleven
-   src/Empire Earth/Language/Language*.rc, read as tools/lang_strings.py reads them for the game's table);
+   data/lang/*/strings.csv catalogs);
 2. the Rust half (ee_game's test `editor_sort_emit`): each name's rank under the game's real comparator, checked
    against the comparator for every pair, and msvc_sort's order with the real comparator;
 3. the C++ half (tools/port/editor_sort_driver.cpp, clang-cl with the MSVC STL): std::sort's order over the same
    ranks;
 4. the two orders compared, case by case, and the two sorts' comparisons (each side's count and hash of the pairs
    it compared, in order: the terrain tab's comparator keeps the last name for a string a language lacks, so the
-   same order needs the same questions); the golden rust/crates/ee_game/src/screens/editor_sort_golden.txt written
+   same order needs the same questions); the golden crates/ee_game/src/editor/editor_sort_golden.txt written
    (the head, the ids, the ranks, the C++ order, the C++ comparisons), which the test `sorted_lists_keep_the_msvc_order` checks on every
    run of the Rust gate.
 
@@ -32,7 +32,7 @@ import lang_strings   # noqa: E402
 import rust_build     # noqa: E402
 
 LISTS = ROOT / "tools" / "port" / "editor_sort_lists.txt"
-GOLDEN = ROOT / "rust" / "crates" / "ee_game" / "src" / "screens" / "editor_sort_golden.txt"
+GOLDEN = ROOT / "crates" / "ee_game" / "src" / "editor" / "editor_sort_golden.txt"
 OUT = ROOT / "build" / "editor_sort"
 
 
@@ -45,9 +45,9 @@ def main():
             lists[name] = [tuple(int(v) for v in item.split(":")) for item in items]
     assert sorted(lists) == ["techs", "techs2", "terrains", "types"], sorted(lists)
     cases, missing = [], []
-    for rc in sorted((ROOT / "src" / "Empire Earth" / "Language").glob("Language*.rc")):
-        language = rc.stem.partition(".")[2] or "en"
-        _, strings = lang_strings.parse_rc(rc)
+    for path in sorted(lang_strings.LANG.glob("*/strings.csv")):
+        language = path.parent.name
+        strings = lang_strings.read_table(path, ["id", "text"])
         for name, items in sorted(lists.items()):
             rows = []
             for ident, key in items:

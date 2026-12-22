@@ -1,26 +1,23 @@
 //! The Game Tools menu (form 9, `game_tools_menu`) in iced: the boats/planes background, title label, four gold
 //! buttons (Civilization Builder, Scenario Editor, Campaign Editor, Return to Main Menu) and hover help banner.
-//! All button presses dispatch through `screens::menus::dispatch`.
+//! All button presses dispatch through `menu::menus::execute`.
 
 use ee_iced::{ButtonSkin, Element, SkinnedButton, UiRenderer};
 use iced_core::{Color, Length, Size};
 use iced_widget::{container, text, Stack};
 
 use super::theme::{self, DESIGN};
-use crate::screens::menus::{
-    MenuHost, EE_SCREENS_EDITORS_CAMPAIGN_EDITOR, EE_SCREENS_EDITORS_CIV_BUILDER, EE_SCREENS_EDITORS_MAIN_MENU,
-    EE_SCREENS_EDITORS_SCENARIO_EDITOR,
-};
+use crate::menu::menus::{MenuCommand, MenuHost};
 
 /// The help banner's delay (`dbuiforms.csv` game_tools_menu: `mHelpTextTimeDelay` 800).
 pub const HELP_DELAY: theme::HelpDelay = theme::HelpDelay::ms(800);
 
-/// One menu button: probe key, label string ID, help string ID, screen event, and fractional rectangle (`dbuicontrols.csv`).
+/// One menu button: probe key, label string ID, help string ID, screen command, and fractional rectangle (`dbuicontrols.csv`).
 struct ButtonDef {
     key: &'static str,
     label: u32,
     help: u32,
-    event: u32,
+    command: MenuCommand,
     rect: [f32; 4],
 }
 
@@ -35,28 +32,28 @@ const BUTTONS: [ButtonDef; 4] = [
         key: "civ_builder",
         label: 30617,
         help: 8575,
-        event: EE_SCREENS_EDITORS_CIV_BUILDER,
+        command: MenuCommand::CivilizationBuilder,
         rect: [0.30498534, 0.29335073, 0.69501466, 0.40156454],
     },
     ButtonDef {
         key: "scenario_editor",
         label: 30202,
         help: 8573,
-        event: EE_SCREENS_EDITORS_SCENARIO_EDITOR,
+        command: MenuCommand::ScenarioEditor,
         rect: [0.30498534, 0.42764017, 0.69501466, 0.535854],
     },
     ButtonDef {
         key: "campaign_editor",
         label: 7046,
         help: 8574,
-        event: EE_SCREENS_EDITORS_CAMPAIGN_EDITOR,
+        command: MenuCommand::CampaignEditor,
         rect: [0.30498534, 0.5619296, 0.69501466, 0.6701434],
     },
     ButtonDef {
         key: "return_to_main",
         label: 7061,
         help: 8576,
-        event: EE_SCREENS_EDITORS_MAIN_MENU,
+        command: MenuCommand::LeaveTools,
         rect: [0.30498534, 0.8305085, 0.69501466, 0.9387223],
     },
 ];
@@ -65,14 +62,14 @@ const BUTTONS: [ButtonDef; 4] = [
 /// EE-SIM's), if it has one.
 pub(crate) fn control_event(control: u32) -> Option<u32> {
     let n = control.checked_sub(1)?;
-    BUTTONS.get(n as usize).map(|b| b.event)
+    BUTTONS.get(n as usize).map(|b| b.command.event())
 }
 
 /// Messages produced by the Game Tools menu widgets.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Message {
-    /// A menu button's screen event (`EE_SCREENS_EDITORS_*`).
-    Press(u32),
+    /// A menu button command.
+    Press(MenuCommand),
     /// Pointer entered (`true`) or left (`false`) button `n`.
     Hover(usize, bool),
 }
@@ -86,11 +83,12 @@ pub struct Texts {
 }
 
 impl Texts {
-    pub fn read(host: &mut impl MenuHost) -> Texts {
-        let mut string = |id: u32| String::from_utf8_lossy(&host.string(id)).into_owned();
-        let title = string(TITLE_STRING);
-        let labels = BUTTONS.iter().map(|b| string(b.label)).collect();
-        let helps = BUTTONS.iter().map(|b| string(b.help)).collect();
+    pub fn read(host: &mut impl MenuHost, sim_world: &mut ee_sim::World) -> Texts {
+        let mut string =
+            |id: u32, sim_world: &mut ee_sim::World| String::from_utf8_lossy(&host.string(id, sim_world)).into_owned();
+        let title = string(TITLE_STRING, sim_world);
+        let labels = BUTTONS.iter().map(|b| string(b.label, sim_world)).collect();
+        let helps = BUTTONS.iter().map(|b| string(b.help, sim_world)).collect();
         Texts { title, labels, helps }
     }
 }
@@ -128,6 +126,8 @@ pub struct GameTools {
     help: Option<usize>,
     /// the pointer's rest (the help banner's delay)
     pointer_rest: std::time::Duration,
+    /// where the help banner shows (the pointer when it matured)
+    help_at: theme::HelpAnchor,
 }
 
 #[cfg(test)]
@@ -141,10 +141,11 @@ impl GameTools {
         self.assets.preload_images()
     }
 
-    /// How long the game's pointer has rested (the runtime's, each frame): the help banner waits for
-    /// [`HELP_DELAY`].
-    pub fn set_pointer_rest(&mut self, rested: std::time::Duration) {
+    /// How long the game's pointer has rested and where it is (the runtime's, each frame): the help banner waits
+    /// for [`HELP_DELAY`] and shows at the pointer of that frame ([`theme::HelpAnchor`]).
+    pub fn set_pointer_rest(&mut self, rested: std::time::Duration, pointer: iced_core::Point) {
         self.pointer_rest = rested;
+        self.help_at.frame(HELP_DELAY.shown(self.help_key(), rested), pointer);
     }
 
     /// The hovered button whose help waits (the runtime's help delay).
@@ -153,7 +154,13 @@ impl GameTools {
     }
 
     pub fn new(assets: Assets, texts: Texts) -> GameTools {
-        GameTools { assets, texts, help: None, pointer_rest: std::time::Duration::ZERO }
+        GameTools {
+            assets,
+            texts,
+            help: None,
+            pointer_rest: std::time::Duration::ZERO,
+            help_at: theme::HelpAnchor::default(),
+        }
     }
 
     /// Refreshes localized texts when form 9 (re)opens.
@@ -163,7 +170,7 @@ impl GameTools {
     }
 
     /// Processes a widget message; returns `Some(event)` when a button is pressed.
-    pub fn update(&mut self, message: Message) -> Option<u32> {
+    pub fn update(&mut self, message: Message) -> Option<MenuCommand> {
         match message {
             Message::Press(event) => Some(event),
             Message::Hover(n, true) => {
@@ -179,9 +186,9 @@ impl GameTools {
         }
     }
 
-    /// The runtime's glue: a message's actions (the buttons are menu events, `screens::menus::dispatch`).
+    /// The runtime's glue: a message's actions (the buttons issue menu commands, `menu::menus::execute`).
     pub(super) fn actions(&mut self, message: Message) -> Vec<super::actions::ScreenAction> {
-        super::actions::sent(self.update(message).map(super::actions::MenuAction::Event))
+        super::actions::sent(self.update(message).map(super::actions::MenuAction::Command))
     }
 
     /// Lays out form 9 at `size` (`R`: `iced_wgpu` in game or `iced_tiny_skia` in unit tests).
@@ -211,26 +218,19 @@ impl GameTools {
         for (n, b) in BUTTONS.iter().enumerate() {
             let label = self.texts.labels.get(n).cloned().unwrap_or_default();
             let r = theme::scale_frac_rect(b.rect, size);
-            let mut btn_skin = skin.clone();
-            if n == 0 && self.help.is_none() {
-                btn_skin.text_color = btn_skin.focus_color;
-            }
-            let button = SkinnedButton::new(btn_skin, b.key, label)
-                .on_press(Message::Press(b.event))
+            // no button keeps a focus colour (the original's first, focused control did): only the hovered one
+            let button = SkinnedButton::new(skin.clone(), b.key, label)
+                .on_press(Message::Press(b.command))
                 .on_hover(move |over| Message::Hover(n, over));
             layers.push(theme::place(button, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height)));
         }
 
-        // Tooltip banner (`game_tools_menu_tool_tips`, control 5)
+        // The tool tip (`game_tools_menu_tool_tips`, control 5) at the pointer (the form's mUseToolTips)
         let help = HELP_DELAY.shown(self.help, self.pointer_rest);
         if let Some(help) = help.and_then(|n| self.texts.helps.get(n)).filter(|h| !h.is_empty()) {
-            layers.push(theme::place(
-                theme::help_banner(help, sx, sy),
-                0.0,
-                750.0 * sy,
-                Length::Shrink,
-                Length::Shrink,
-            ));
+            if let Some(at) = self.help_at.at(self.help_key()) {
+                layers.push(theme::help_popup(help, sx, sy, at));
+            }
         }
 
         Stack::with_children(layers).width(Length::Fill).height(Length::Fill).into()

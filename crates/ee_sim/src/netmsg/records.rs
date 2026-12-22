@@ -62,7 +62,7 @@ const fn select_units(message_type: u8, label: &'static str) -> RecordType {
 
 /// The record types, by codec class (a `rec` row: the class's one message type in `TYPES`; a `rec_type` row names
 /// its type).
-pub static RECORD_TYPES: [RecordType; 108] = [
+pub static RECORD_TYPES: [RecordType; 109] = [
     rec(EE_NETMSG_ADD_REMOVE_RESOURCES, PAUSED, "Add Remove Resources\0"),
     rec(EE_NETMSG_ATTACK_PLAYERS, 0, "Attack Players\0"),
     rec(EE_NETMSG_CAMERA_LOCATION_INFO, 0, "Camera Location\0"),
@@ -187,6 +187,8 @@ pub static RECORD_TYPES: [RecordType; 108] = [
         ..rec(EE_NETMSG_LOAD_OR_SAVE_GAME, PAUSED | WHEN_OUT, "Load or Save\0")
     },
     rec(EE_NETMSG_START_LOADING, PAUSED, "Start Loading\0"),
+    // port
+    rec(EE_NETMSG_COMPUTER_AI, 0, "Computer AI\0"),
 ];
 
 /// The record type of a message type, if it is one: a row naming the type, else the row of the type's class.
@@ -227,6 +229,48 @@ pub const EE_NETMSG_RECORD_FIELD_LIST: u8 = 7;
 pub const EE_NETMSG_RECORD_FIELD_BLOB: u8 = 8;
 /// A member that is not on the wire, as bytes (the box selection's rectangle).
 pub const EE_NETMSG_RECORD_FIELD_RAW: u8 = 9;
+
+/// A fixed numeric argument supplied by the local AI or the network sender.
+/// The record layout determines the conversion and the number of low bytes.
+#[derive(Clone, Copy)]
+pub enum NumericValue {
+    Integer(i64),
+    Floats([f32; 3]),
+}
+
+impl NumericValue {
+    pub fn forms(self) -> (i64, f32, bool) {
+        match self {
+            Self::Integer(i) => (i, i as f32, i != 0),
+            Self::Floats([x, ..]) => (x as i64, x, x != 0.0),
+        }
+    }
+
+    pub fn write(self, field: EeNetMsgRecordField, record: &mut [u8]) -> bool {
+        let start = field.offset as usize;
+        let (integer, float, boolean) = self.forms();
+        match field.kind {
+            EE_NETMSG_RECORD_FIELD_INTEGER => {
+                let n = field.size as usize;
+                record[start..start + n].copy_from_slice(&integer.to_le_bytes()[..n]);
+            }
+            EE_NETMSG_RECORD_FIELD_BOOL => record[start] = u8::from(boolean),
+            EE_NETMSG_RECORD_FIELD_FLOAT => record[start..start + 4].copy_from_slice(&float.to_le_bytes()),
+            EE_NETMSG_RECORD_FIELD_POINT | EE_NETMSG_RECORD_FIELD_VECTOR => {
+                let xyz = match self {
+                    Self::Integer(_) => [0.; 3],
+                    Self::Floats(values) => values,
+                };
+                for (chunk, x) in record[start..start + field.size as usize].as_chunks_mut::<4>().0.iter_mut().zip(xyz)
+                {
+                    chunk.copy_from_slice(&x.to_le_bytes());
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+}
 
 fn field_kind(kind: Kind) -> Option<u8> {
     Some(match kind {
@@ -599,7 +643,7 @@ mod tests {
             (0x88, 0, 9, 0),
             (0x89, 0, 9, 0),
             (0x79, 0, 5, 0),
-            (0xa9, 1, 53, 0),
+            (0xa9, 1, 53, 1), // port: + Lock Difficulty (1)
             (0x60, 1, 13, 0),
             (0x91, 0, 5, 0),
             (0x5f, 0, 9, 0),
@@ -632,7 +676,7 @@ mod tests {
             (0x4d, 0, 21, 0),
             (0x73, 0, 9, 0),
             (0x44, 0, 26, 0),
-            (0x5b, 1, 17, 23),
+            (0x5b, 1, 17, 27), // port: + the computer difficulty (4)
             (0xaa, 0, 21, 0),
             (0x6a, 1, 8, 0),
             (0x6d, 0, 6, 0),

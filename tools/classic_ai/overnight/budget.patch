@@ -1,0 +1,17 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -338,4 +338,14 @@
+     end
+     local share, reserved = M.reserve_share(view, memory)
++    -- Delay discretionary military spending only while an advance is pending.
++    if view.epoch >= 2 and reserved and share < 750 and class and M.is_military_class(class)
++        and view.citizens >= 60 and #ai.units{category="soldier", limit=32} >= 32
++        and view.town_x >= 0 and #ai.seen{enemy=true, armed=true, near={view.town_x, view.town_y, 30}, limit=1} == 0 then
++        share = 750
++        if view.time >= (memory.cp.budget_log or 0) then
++            memory.cp.budget_log = view.time + 30000
++            print("classic_lua trial.budget military reserve=750")
++        end
++    end
+     if reserved == nil or share <= 0 then
+         return true

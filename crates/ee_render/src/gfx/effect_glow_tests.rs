@@ -3,6 +3,7 @@
 use super::*;
 use crate::gfx::effect_2d::{effect2d, effect2d_file};
 use crate::gfx::effect_2d_mock::{Host, Mem};
+use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::raster::LogRaster;
 
 #[test]
@@ -85,8 +86,7 @@ fn step_blinks_the_spots_on_screen_and_hides_off_it() {
         set_up: EeGfxGlowSetUp { count: 2, position: Ge3DPoint::default() },
         names: vec!["light_255_0_0_100_200_0", "light_0_255_0_50_100_300"],
         place: EeGfxGlowPlace { show: true, has_tags: true, position: Ge3DPoint { x: 5.0, y: 6.0, z: 7.0 } },
-        area: EeGfxGlowArea { x: 10, y: 10, width: 20, height: 20, tile_x: 8, tile_y: 32 },
-        rows: 1,
+        area: EeGfxGlowArea { rows: 1, x: 10, y: 10, width: 20, height: 20, tile_x: 8, tile_y: 32 },
         ..Default::default()
     };
     let mut x = LogRaster::default();
@@ -128,7 +128,7 @@ fn step_blinks_the_spots_on_screen_and_hides_off_it() {
         );
         // no visible rows: hidden; no hit points: 7
         h.area.tile_y = 20;
-        h.rows = 0;
+        h.area.rows = 0;
         x.drawn(EeGfxEffect3DOp::Step.draws(), |l| effect2d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, l));
         assert!(r.glow.hidden);
         let g = EeGfxGraphicFacts { unit_hit_points: 0, ..g };
@@ -145,9 +145,9 @@ fn the_file_holds_the_age() {
     r.glow.age = 1234.5;
     let mut h = Host::default();
     let mut f = Mem::default();
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut f, 0, 0, &mut h), 0);
+    assert_eq!(effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut f, SaveVersion::default(), &mut h), 0);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_LIGHT_GLOW);
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut f, 0, 0, &mut h), 0);
+    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut f, SaveVersion::default(), &mut h), 0);
     assert_eq!(back.glow.age, 1234.5);
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut f, 0, 0, &mut h), 3);
+    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut f, SaveVersion::default(), &mut h), 3);
 }

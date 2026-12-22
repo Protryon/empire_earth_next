@@ -11,12 +11,11 @@ use ee_sim::netmsg::classes::CLASSES;
 use ee_sim::netmsg::ffi::{ee_netmsg_fixed_size, Incoming, Member, Outgoing, Source};
 use ee_sim::netmsg::records::{
     ee_netmsg_record_class, ee_netmsg_record_field, ee_netmsg_record_member, ee_netmsg_record_rules,
-    EeNetMsgRecordField, EE_NETMSG_RECORD_FIELD_BLOB, EE_NETMSG_RECORD_FIELD_BOOL, EE_NETMSG_RECORD_FIELD_FLOAT,
-    EE_NETMSG_RECORD_FIELD_INTEGER, EE_NETMSG_RECORD_FIELD_LIST, EE_NETMSG_RECORD_FIELD_NONE,
-    EE_NETMSG_RECORD_FIELD_RAW, EE_NETMSG_RECORD_FIELD_STRING,
+    EeNetMsgRecordField, NumericValue, EE_NETMSG_RECORD_FIELD_BLOB, EE_NETMSG_RECORD_FIELD_LIST,
+    EE_NETMSG_RECORD_FIELD_NONE, EE_NETMSG_RECORD_FIELD_STRING,
 };
 
-use crate::screens::game_actions::{EeScreensGaValue, EE_SCREENS_GA_VALUE_FLOAT, EE_SCREENS_GA_VALUE_POINT};
+use crate::commands::game_actions::{EeScreensGaValue, EE_SCREENS_GA_VALUE_FLOAT, EE_SCREENS_GA_VALUE_POINT};
 
 use super::P;
 use crate::lle::nemsg::MessageHeader;
@@ -56,7 +55,7 @@ pub struct EeGamecppMrValue<'a> {
 
 fn verify(ok: bool, line: i64) {
     if !ok {
-        crate::gamecpp::gameops_direct::verify(0, &[0, line], &[]);
+        crate::gamecpp::gameops_direct::verify(false, line);
     }
 }
 
@@ -93,7 +92,7 @@ impl GameMessage {
     }
 
     fn assign_text(&mut self, bytes: &[u8]) {
-        self.string = Arc::from(bytes.split(|&b| b == 0).next().unwrap_or_default());
+        self.string = Arc::from(ee_base::ustring::until_nul(bytes));
     }
 }
 
@@ -102,6 +101,30 @@ static RECORDS: Messages<GameMessage> = Messages::new(2);
 /// Snapshot the message's fixed payload before order logging enters world callbacks.
 pub(crate) fn fixed_fields(m: P) -> [u8; ee_sim::netmsg::records::EE_NETMSG_RECORD_BYTES] {
     RECORDS.with(m, |r| r.record)
+}
+
+/// Snapshot the same local fields as execute_body, including strings
+/// stored outside the fixed record and independent of its list.
+pub(crate) struct TapeFields {
+    pub slot: u8,
+    pub fast: u8,
+    pub fields: [u8; MR_RECORD_BYTES],
+    pub list: Arc<[u8]>,
+    pub text: Option<Arc<[u8]>>,
+}
+
+pub(crate) fn tape_fields(m: P) -> TapeFields {
+    RECORDS.with(m, |r| {
+        let class = &CLASSES[ee_netmsg_record_class(r.header.message_type) as usize];
+        let has_text = class.fields.iter().any(|f| f.kind == ee_sim::netmsg::schema::Kind::WStr);
+        TapeFields {
+            slot: r.header.originating_slot,
+            fast: r.fast_selection_id,
+            fields: r.record,
+            list: r.list.clone(),
+            text: has_text.then(|| r.string.clone()),
+        }
+    })
 }
 
 pub(crate) fn set_fast_id(m: P, value: u8) {
@@ -192,22 +215,22 @@ pub(crate) fn with_outgoing<R>(m: P, run: impl FnOnce(u32, &Outgoing<'_>) -> R) 
     run(class, &Outgoing { header, members })
 }
 
-/// `EEMRecord::Execute` (`framing` 0), `EEMessage::ExecuteSelectionMessage` (1), `ExecuteMessage` (2): the
-/// type's body (ee_netmsg bodies.rs) over the record and its list (was EEMessage.cpp's EENetMsgExecute).
-pub fn execute(m: P, framing: u8) {
+pub use ee_sim::netmsg::batch::Framing;
+
+/// Run the message on a private copy of its fields, releasing the record
+/// table before entering the simulation or the fast-selection lock.
+pub fn execute(
+    owner: &'static crate::sim_world::WorldCell,
+    m: P,
+    framing: Framing,
+    shared: &ee_sim::world::game_hooks::SharedWorld,
+    sim_world: &mut ee_sim::World,
+) {
     let (kind, slot, fast) =
         RECORDS.with(m, |r| (r.header.message_type, r.header.originating_slot, r.fast_selection_id));
     execute_body(m, |fields, list| {
-        ee_sim::netmsg::bodies::ee_netmsg_execute(
-            &mut super::msg_host::Network,
-            m as u64,
-            kind,
-            slot,
-            fast,
-            fields,
-            list,
-            framing,
-        )
+        let frame = super::msg_host::Frame { message: m as u64, kind, slot, fast, fields, list };
+        super::msg_host::Network { owner, shared }.execute(frame, framing, sim_world);
     });
 }
 
@@ -274,24 +297,13 @@ pub(crate) fn rectangle(m: P) -> ee_base::math::types::GeRectangle {
     ee_base::math::types::GeRectangle { bottom: number(0), left: number(4), right: number(8), top: number(12) }
 }
 
-/// A sender's value as the member's integer, float and bool (an integer truncated, a float's integer part).
-pub fn value_forms(v: &EeGamecppMrValue) -> (i64, f32, bool) {
-    let float = if v.is_float { v.floats[0] } else { v.integer as f32 };
-    let integer = if v.is_float { v.floats[0] as i64 } else { v.integer };
-    let boolean = integer != 0 || (v.is_float && v.floats[0] != 0.0);
-    (integer, float, boolean)
-}
-
-/// The bytes a fixed member of `kind` and `size` takes from a value (None: the member is not in the record).
-pub fn member_bytes(kind: u8, size: usize, v: &EeGamecppMrValue) -> Option<Vec<u8>> {
-    let (integer, float, boolean) = value_forms(v);
-    match kind {
-        EE_NETMSG_RECORD_FIELD_STRING | EE_NETMSG_RECORD_FIELD_LIST | EE_NETMSG_RECORD_FIELD_BLOB => None,
-        EE_NETMSG_RECORD_FIELD_RAW => None,
-        EE_NETMSG_RECORD_FIELD_INTEGER => Some(integer.to_le_bytes()[..size].to_vec()),
-        EE_NETMSG_RECORD_FIELD_BOOL => Some(vec![boolean as u8]),
-        EE_NETMSG_RECORD_FIELD_FLOAT => Some(float.to_le_bytes().to_vec()),
-        _ => Some(v.floats.iter().flat_map(|x| x.to_le_bytes()).take(size).collect()), // a point or a vector
+impl EeGamecppMrValue<'_> {
+    fn numeric(&self) -> NumericValue {
+        if self.is_float {
+            NumericValue::Floats(self.floats)
+        } else {
+            NumericValue::Integer(self.integer)
+        }
     }
 }
 
@@ -323,9 +335,7 @@ pub fn new_record(kind: u8, values: &[EeGamecppMrValue]) -> P {
                 }
             }
             _ => {
-                if let Some(b) = member_bytes(f.kind, f.size as usize, v) {
-                    r.record[f.offset as usize..][..b.len()].copy_from_slice(&b);
-                }
+                v.numeric().write(f, &mut r.record);
             }
         }
     }
@@ -355,9 +365,9 @@ impl EeGamecppMrValue<'_> {
 }
 
 /// Copy the options before allocating a message or calling any host code.
-pub(crate) fn new_full_options() -> P {
-    let o = *super::records::lobby_options();
-    let map_type = super::records::lobby_options_ptr() + super::global_objects::OPT_MAP_TYPE;
+pub(crate) fn new_full_options(shared: &ee_sim::world::game_hooks::SharedWorld) -> P {
+    let o = crate::gamecpp::records::lobby_options(shared);
+    let map_type = super::records::lobby_options_ptr(shared) + super::global_objects::OPT_MAP_TYPE;
     let map_name = super::wstr::bytes(map_type);
     let i = |x: i64| EeGamecppMrValue::integer(x);
     let values = [
@@ -380,6 +390,7 @@ pub(crate) fn new_full_options() -> P {
         i(o.mVictory as i64),
         i(o.mWondersForVictory as i32 as i64),
         EeGamecppMrValue::string(&map_name),
+        i(o.mLockDifficulty as i64), // port
     ];
     new_record(EEMessageID::kMessageFullGameOptions as u8, &values)
 }
@@ -401,6 +412,7 @@ pub(crate) fn new_full_player(p: &EeAppOptionsPlayerFields, name: &[u8]) -> P {
         i(p.mIsLocal as i64),
         i(p.mB36 as i64),
         i(p.mEngine as i32 as i64),
+        i(p.mComputerDifficulty.map_or(-1, i64::from)),
     ];
     new_record(EEMessageID::kMessageFullPlayerInformation as u8, &values)
 }
@@ -455,6 +467,18 @@ pub fn is_response(m: P, other: P) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use ee_sim::netmsg::records::{
+        EE_NETMSG_RECORD_FIELD_BOOL, EE_NETMSG_RECORD_FIELD_FLOAT, EE_NETMSG_RECORD_FIELD_INTEGER,
+    };
+    fn value_forms(v: &EeGamecppMrValue) -> (i64, f32, bool) {
+        v.numeric().forms()
+    }
+
+    fn member_bytes(kind: u8, size: usize, v: &EeGamecppMrValue) -> Option<Vec<u8>> {
+        let mut data = vec![0; size];
+        v.numeric().write(EeNetMsgRecordField { kind, offset: 0, size: size as u32 }, &mut data).then_some(data)
+    }
 
     fn value(integer: i64, floats: [f32; 3], is_float: bool) -> EeGamecppMrValue<'static> {
         EeGamecppMrValue { integer, floats, is_float, string: None, list: None }
@@ -563,6 +587,12 @@ mod tests {
             let imported = new_record_from(&wire);
             assert_ne!(imported, 0, "{kind:#x}");
             assert_eq!(nemsg::export_msg_bytes(imported), wire, "{kind:#x}");
+            let snapshot = tape_fields(imported);
+            assert_eq!((snapshot.fast, snapshot.slot), (7, 4));
+            assert_eq!(snapshot.fields, fixed_fields(imported));
+            with_list(imported, |live| assert_eq!(&*snapshot.list, live));
+            let live = string(imported);
+            assert_eq!(snapshot.text.as_deref().unwrap_or_default(), &*live, "{kind:#x}");
             nemsg::release(imported);
         }
     }

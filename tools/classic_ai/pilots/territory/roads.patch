@@ -1,0 +1,99 @@
+--- a/classic_lua/resource.lua
++++ b/classic_lua/resource.lua
+@@ -1016,6 +1016,88 @@
+ -- ---------------------------------------------------------------------------------------------------------------
+ -- SendToGather: an idle citizen (or one already gathering) to a resource; on the lists under its resource
+
++-- Diagnostic. Coverage of a coarse path by existing local defenders.
++local function defended()
++    local g = {troops={},towers={},enemies={},memo={}}
++    for _,id in ipairs(ai.units{category="building",built=true}) do
++        local b = ai.unit(id)
++        if b and (b.attack or 0)>0 and b.type:find("tower") then
++            local off=(class_of(b.type).size or 0)//2
++            local r=math.max(1,(b.range or 0)//100)
++            g.towers[#g.towers+1]={x=b.x+off,y=b.y+off,r=r*r}
++        end
++    end
++    for _,id in ipairs(ai.units{category="soldier"}) do
++        local u=ai.unit(id)
++        if u and not u.inside and (u.attack or 0)>0 and class_of(u.type).domain=="land" then
++            g.troops[#g.troops+1]=u
++        end
++    end
++    for _,id in ipairs(ai.seen{enemy=true,armed=true}) do
++        local u=ai.unit(id)
++        if u and u.category~="citizen" and u.category~="boat" and (u.attack or 0)>0 then
++            g.enemies[#g.enemies+1]=u
++        end
++    end
++    return g
++end
++local function point(g,x,y)
++    local key = x*65536+y
++    local p=g.memo[key]
++    if p then return p end
++    local a,b,c=0,0,0
++    for _,v in ipairs(g.towers) do
++        if d2(v.x,v.y,x,y)<=v.r then a=a+1 end
++    end
++    for _,v in ipairs(g.troops) do
++        if d2(v.x,v.y,x,y)<=8*8 and ai.reach(x,y,v.x,v.y) then b=b+1 end
++    end
++    for _,v in ipairs(g.enemies) do
++        if d2(v.x,v.y,x,y)<=8*8 then c=c+1 end
++    end
++    p={a,b,c}
++    g.memo[key]=p
++    return p
++end
++local function grade(g,x,y,w)
++    if not x or x<0 then return -1,-1,-1 end
++    local points=ai.route(x,y,w.x,w.y,{avoid=0,avoid_lost=0})
++    if not points then return -1,-1,-1 end
++    local a,b,c=0,0,0
++    for _,to in ipairs(points) do
++        local dx,dy=to[1]-x,to[2]-y
++        local n=math.max(1,(math.max(math.abs(dx),math.abs(dy))+3)//4)
++        for k=0,n-1 do
++            local p=point(g,x+dx*k//n,y+dy*k//n)
++            if p[1]<1 and p[2]<2 then a=a+1 end
++            if p[3]>0 then b=b+1 end
++            c=c+1
++        end
++        x,y=to[1],to[2]
++    end
++    local p=point(g,w.x,w.y)
++    return a+((p[1]<1 and p[2]<2) and 1 or 0),b+(p[3]>0 and 1 or 0),c+1
++end
++local function print_path(memory,id,res)
++    if not (MINERALS[res.kind] and memory.cp and memory.cp.epoch>=2) then return end
++    local u=ai.unit(id)
++    if not u then return end
++    local g=M.memo("diag.defenders",defended)
++    local p=point(g,res.x,res.y)
++    local x,y=memory.town_x,memory.town_y
++    local paths=M.memo("diag.town",function() return {} end)
++    if not paths[res.id] then paths[res.id]={grade(g,x,y,res)} end
++    local h=paths[res.id]
++    local a,b,c=grade(g,u.x,u.y,res)
++    local drop=99999
++    for _,d in ipairs(M.drops(false)) do
++        if d.built then drop=math.min(drop,d2(d.x,d.y,res.x,res.y)) end
++    end
++    print(string.format("J.cover id=%d target=%d origin=%d,%d base=%d,%d drop=%d guard=%d,%d,%d home=%d,%d,%d trip=%d,%d,%d",
++          id,res.id,u.x,u.y,x or -1,y or -1,drop,p[1],p[2],p[3],h[1],h[2],h[3],a,b,c))
++end
++
++
+ function M.send_to_gather(memory, id, res)
+     local rm = M.state(memory)
+     local code = ai.gather({id}, res.id)
+@@ -1024,6 +1106,7 @@
+         return false
+     end
+     print(string.format("J.gather id=%d target=%d res=%s x=%d y=%d seen=%d", id,res.id,res.kind or "-",res.x or -1,res.y or -1,M.gatherers(res.id)))
++    print_path(memory,id,res)
+     M.add_gatherers(res.id, 1)
+     M.remove_gatherer(rm, id)
+     M.add_gatherer(rm, id, res.kind)

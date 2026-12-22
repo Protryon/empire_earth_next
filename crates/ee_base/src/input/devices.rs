@@ -7,16 +7,11 @@
 //!
 //! Entities: the keys the keyboard created (121, by scan code), the three either-side keys 0xe0..0xe2 (Control,
 //! Shift, Alt: a left/right pair), and the mouse's X, Y, Z axes and four buttons (0..6). C++ holds them as
-//! `ISEntity*`, pointers to the immutable records of `ffi.rs`; their state is the system keyboard's or mouse's.
+//! `ISEntity*`; here they are [`super::system::Entity`] values, whose state is the system keyboard's or mouse's.
 
-use super::{Device, EeInputMouseState, EeInputRecord, INPUT_NOT_ACQUIRED, INPUT_OK, INPUT_OVERFLOW};
-use std::ffi::{CStr, CString};
+use super::{Device, InputError, InputRecord, MouseState, NotAcquired, RecordsRead};
 
 include!("keytable.rs");
-
-/// The engine's error codes the devices return (`kErrorOK`, `kErrorBeyondEnd`).
-pub(crate) const ERROR_OK: i32 = 0;
-pub(crate) const ERROR_BEYOND_END: i32 = 0xa;
 
 /// The either-side keys: (index, left key, right key) for Control, Shift and Alt.
 pub(crate) const EXTENDED: [(usize, usize, usize); 3] = [(0xe0, 0x1d, 0x9d), (0xe1, 0x2a, 0x36), (0xe2, 0x38, 0xb8)];
@@ -77,10 +72,10 @@ fn check_double(pressed: bool, time: u32, window: u32, last_press: &mut u32, dou
     }
 }
 
-fn get_data(dev: Option<&Device>, out: Option<&mut [EeInputRecord]>, count: u32) -> (i32, u32) {
+fn read_records(dev: Option<&Device>, out: Option<&mut [InputRecord]>, count: u32) -> Result<RecordsRead, NotAcquired> {
     match dev {
-        Some(d) => d.get_data(out, count),
-        None => (INPUT_NOT_ACQUIRED, 0),
+        Some(d) => d.read_records(out, count),
+        None => Err(NotAcquired),
     }
 }
 
@@ -95,7 +90,7 @@ pub enum KeyKind {
 
 /// The system keyboard (`ISKeyboard`).
 pub struct Keyboard {
-    names: Vec<Option<CString>>,
+    names: Vec<Option<Vec<u8>>>,
     pub(crate) status: [u8; 256],
     pub(crate) last: [u8; 256],
     pub(crate) modifiers: u32,
@@ -109,9 +104,9 @@ pub struct Keyboard {
 }
 
 impl Keyboard {
-    /// The constructor: the keys named by `names` (in `KEY_CODES`' order; `None`: the English table), resumed (the
+    /// The constructor: the keys named by `names` (UTF-8, in `KEY_CODES`' order; `None`: the English table), resumed (the
     /// state read), then the either-side keys "<left> and <right>"; left suspended.
-    pub fn new(names: Option<&[CString]>, dev: Option<&Device>, time: u32, window: u32) -> Keyboard {
+    pub fn new(names: Option<&[Vec<u8>]>, dev: Option<&Device>, time: u32, window: u32) -> Keyboard {
         let mut k = Keyboard {
             names: vec![None; 256],
             status: [0; 256],
@@ -127,7 +122,7 @@ impl Keyboard {
         for (i, &code) in KEY_CODES.iter().enumerate() {
             let name = match names {
                 Some(n) => n.get(i).cloned().unwrap_or_default(),
-                None => CString::new(KEY_NAMES[i]).unwrap_or_default(),
+                None => KEY_NAMES[i].as_bytes().to_vec(),
             };
             k.names[code as usize] = Some(name);
         }
@@ -135,10 +130,10 @@ impl Keyboard {
         k.status = [0; 256];
         k.last = [0; 256];
         for (index, left, right) in EXTENDED {
-            let mut name = k.names[left].as_ref().map(|n| n.as_bytes().to_vec()).unwrap_or_default();
+            let mut name = k.names[left].clone().unwrap_or_default();
             name.extend_from_slice(b" and ");
-            name.extend_from_slice(k.names[right].as_ref().map(|n| n.as_bytes()).unwrap_or_default());
-            k.names[index] = Some(CString::new(name).unwrap_or_default());
+            name.extend_from_slice(k.names[right].as_deref().unwrap_or_default());
+            k.names[index] = Some(name);
         }
         k.overflowed = false;
         k.suspend(dev);
@@ -153,16 +148,17 @@ impl Keyboard {
         }
     }
 
-    pub fn name(&self, index: usize) -> Option<&CStr> {
+    /// A key's name (UTF-8).
+    pub fn name(&self, index: usize) -> Option<&[u8]> {
         self.names.get(index)?.as_deref()
     }
 
-    /// `GetEntity`: (result, whether an entity is there).
-    pub fn entity(&self, index: u32) -> (i32, bool) {
+    /// `GetEntity`: whether a key is there; an index past the table is an error.
+    pub fn entity(&self, index: u32) -> Result<bool, InputError> {
         if index <= 255 {
-            (ERROR_OK, self.kind(index as usize) != KeyKind::None)
+            Ok(self.kind(index as usize) != KeyKind::None)
         } else {
-            (ERROR_BEYOND_END, false)
+            Err(InputError::BeyondEnd)
         }
     }
 
@@ -199,23 +195,22 @@ impl Keyboard {
             }
         }
         self.overflowed = false;
-        let mut data = [EeInputRecord::default(); 256];
-        let (result, count) = get_data(dev, Some(&mut data), 256);
-        if result == INPUT_NOT_ACQUIRED {
+        let mut data = [InputRecord::default(); 256];
+        let Ok(RecordsRead { count, overflowed }) = read_records(dev, Some(&mut data), 256) else {
             return;
-        }
-        if result == INPUT_OVERFLOW {
+        };
+        if overflowed {
             self.overflowed = true;
             self.recompute(dev, time, window);
         } else if count > 0 {
             self.overflowed = true;
             for record in &data[..count as usize] {
-                let ofs = record.dwOfs as usize;
+                let ofs = record.offset as usize;
                 if ofs > 255 {
                     continue; // the keyboard's device records scan codes 1..=0xff only
                 }
-                let modifier = modifier_state(record.dwOfs);
-                if record.dwData & 0x80 != 0 {
+                let modifier = modifier_state(record.offset);
+                if record.data & 0x80 != 0 {
                     if self.status[ofs] & 1 == 0 {
                         self.keys_down = self.keys_down.wrapping_add(1);
                         self.status[ofs] = self.status[ofs].wrapping_add(1);
@@ -239,15 +234,12 @@ impl Keyboard {
 
     /// Rereads the whole state (the buffered events discarded, the modifiers reset).
     fn recompute(&mut self, dev: Option<&Device>, time: u32, window: u32) {
-        let mut state = [0u8; 256];
         self.status = [0; 256];
         self.last = [0; 256];
         self.modifiers = 0;
         let Some(d) = dev else { return };
-        if d.get_key_state(&mut state) != INPUT_OK {
-            return;
-        }
-        d.get_data(None, u32::MAX);
+        let Ok(state) = d.key_state() else { return };
+        let _ = d.read_records(None, u32::MAX);
         self.keys_down = 0;
         for (i, &s) in state.iter().enumerate() {
             if s & 0x80 == 0x80 {
@@ -341,17 +333,26 @@ impl Keyboard {
 
 /// The mouse's entities: the X, Y, Z axes, then the left, right, middle and side buttons.
 pub(crate) const MOUSE_ENTITY_COUNT: usize = 7;
-const MOUSE_NAMES: [&CStr; MOUSE_ENTITY_COUNT] =
-    [c"X Axis", c"Y Axis", c"Z Axis", c"Left button", c"Right button", c"Middle button", c"Other button"];
+const MOUSE_NAMES: [&str; MOUSE_ENTITY_COUNT] =
+    ["X Axis", "Y Axis", "Z Axis", "Left button", "Right button", "Middle button", "Other button"];
 /// The axes' granularity (DirectInput's: 1 for X and Y, `WHEEL_DELTA` for the wheel).
 const AXIS_GRANULARITY: [i32; 3] = [1, 1, 120];
+
+/// One physical button transition. On release, Shift includes the matching press.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ButtonChange {
+    pub down: bool,
+    pub shift: bool,
+}
 
 /// The system mouse (`ISMouse`).
 pub struct Mouse {
     pub(crate) buttons: [u8; 4],
     pub(crate) last_buttons: [u8; 4],
-    pub(crate) state: EeInputMouseState,
-    pub(crate) last_state: EeInputMouseState,
+    shifted: [bool; 4],
+    changes: [Vec<ButtonChange>; 4],
+    pub(crate) state: MouseState,
+    pub(crate) last_state: MouseState,
     pub(crate) overflowed: bool,
     use_buffered: bool,
     suspended: bool,
@@ -365,8 +366,10 @@ impl Mouse {
         let mut m = Mouse {
             buttons: [0; 4],
             last_buttons: [0; 4],
-            state: EeInputMouseState::default(),
-            last_state: EeInputMouseState::default(),
+            shifted: [false; 4],
+            changes: Default::default(),
+            state: MouseState::default(),
+            last_state: MouseState::default(),
             overflowed: false,
             use_buffered: true,
             suspended: false,
@@ -381,25 +384,25 @@ impl Mouse {
         m
     }
 
-    pub fn name(index: usize) -> Option<&'static CStr> {
-        MOUSE_NAMES.get(index).copied()
+    pub fn name(index: usize) -> Option<&'static [u8]> {
+        MOUSE_NAMES.get(index).map(|n| n.as_bytes())
     }
 
-    /// `GetEntity`: (result, whether an entity is there).
-    pub fn entity(index: u32) -> (i32, bool) {
+    /// `GetEntity`: every index in range is an axis or a button.
+    pub fn entity(index: u32) -> Result<bool, InputError> {
         if index < MOUSE_ENTITY_COUNT as u32 {
-            (ERROR_OK, true)
+            Ok(true)
         } else {
-            (ERROR_BEYOND_END, false)
+            Err(InputError::BeyondEnd)
         }
     }
 
     pub fn should_update(&self) -> bool {
         self.overflowed
             || self.buttons != self.last_buttons
-            || self.state.lX != 0
-            || self.state.lY != 0
-            || self.state.lZ != 0
+            || self.state.x != 0
+            || self.state.y != 0
+            || self.state.z != 0
     }
 
     pub fn set_use_buffered_movement(&mut self, used: bool) {
@@ -412,22 +415,25 @@ impl Mouse {
 
     /// Clears the state, then reads the device's buttons and motion directly and flushes its buffer.
     fn recompute(&mut self, dev: Option<&Device>) {
-        self.state = EeInputMouseState::default();
-        self.last_state = EeInputMouseState::default();
+        self.state = MouseState::default();
+        self.last_state = MouseState::default();
         self.buttons = [0; 4];
         self.last_buttons = [0; 4];
+        self.shifted = [false; 4];
+        self.changes.iter_mut().for_each(Vec::clear);
         let Some(d) = dev else { return };
-        if d.get_mouse_state(&mut self.state) != INPUT_OK {
-            return;
+        match d.mouse_state() {
+            Ok(state) => self.state = state,
+            Err(NotAcquired) => return,
         }
-        d.get_data(None, u32::MAX);
+        let _ = d.read_records(None, u32::MAX);
         for i in 0..4 {
-            self.buttons[i] = (self.state.rgbButtons[i] & 0x80 == 0x80) as u8;
+            self.buttons[i] = (self.state.buttons[i] & 0x80 == 0x80) as u8;
         }
         if !self.use_buffered {
-            self.state.lX = 0;
-            self.state.lY = 0;
-            self.state.lZ = 0;
+            self.state.x = 0;
+            self.state.y = 0;
+            self.state.z = 0;
         }
         self.last_buttons = self.buttons;
         self.last_state = self.state;
@@ -437,41 +443,45 @@ impl Mouse {
     pub fn refresh(&mut self, dev: Option<&Device>, time: u32, window: u32) {
         self.last_state = self.state;
         self.last_buttons = self.buttons;
-        let mut data = [EeInputRecord::default(); 256];
-        let (result, count) = get_data(dev, Some(&mut data), 256);
-        self.state.lX = 0;
-        self.state.lY = 0;
-        self.state.lZ = 0;
+        self.changes.iter_mut().for_each(Vec::clear);
+        let mut data = [InputRecord::default(); 256];
+        let read = read_records(dev, Some(&mut data), 256);
+        self.state.x = 0;
+        self.state.y = 0;
+        self.state.z = 0;
         self.overflowed = false;
-        if result != INPUT_NOT_ACQUIRED && count > 0 {
+        if let Ok(RecordsRead { count: count @ 1.., overflowed }) = read {
             self.overflowed = true;
-            if result == INPUT_OVERFLOW {
+            if overflowed {
                 self.recompute(dev);
             } else {
-                let mut s = EeInputMouseState::default();
-                if dev.map(|d| d.get_mouse_state(&mut s)) == Some(INPUT_OK) {
-                    self.state.lX = s.lX;
-                    self.state.lY = s.lY;
+                if let Some(Ok(s)) = dev.map(Device::mouse_state) {
+                    self.state.x = s.x;
+                    self.state.y = s.y;
                 }
                 for record in &data[..count as usize] {
-                    let value = record.dwData;
-                    match record.dwOfs {
+                    let value = record.data;
+                    match record.offset {
                         12..=15 => {
-                            let b = (record.dwOfs - 12) as usize;
-                            self.state.rgbButtons[b] = value as u8;
+                            let b = (record.offset - 12) as usize;
+                            self.state.buttons[b] = value as u8;
                             let held = self.buttons[b] & 1 != 0;
                             if (value & 0x80 == 0x80 && !held) || (value == 0 && held) {
+                                // Shift can be released before the mouse, even within this buffer.
+                                // A new press starts a fresh click for this physical button.
+                                self.shifted[b] = record.shift || (held && self.shifted[b]);
+                                self.changes[b].push(ButtonChange { down: !held, shift: self.shifted[b] });
                                 self.buttons[b] = self.buttons[b].wrapping_add(1);
                             }
                         }
-                        8 => self.state.lZ = self.state.lZ.wrapping_add(value as i32),
+                        8 => self.state.z = self.state.z.wrapping_add(value as i32),
                         _ => {}
                     }
                 }
                 if !self.use_buffered {
-                    self.state.lX = 0;
-                    self.state.lY = 0;
-                    self.state.lZ = 0;
+                    self.state.x = 0;
+                    self.state.y = 0;
+                    self.state.z = 0;
                 }
             }
         }
@@ -483,14 +493,13 @@ impl Mouse {
 
     /// `RefreshXY`: the motion since the last read (zero when buffered movement is off).
     pub fn refresh_xy(&mut self, dev: Option<&Device>) {
-        let mut s = EeInputMouseState::default();
-        if dev.map(|d| d.get_mouse_state(&mut s)) == Some(INPUT_OK) {
-            self.state.lX = s.lX;
-            self.state.lY = s.lY;
+        if let Some(Ok(s)) = dev.map(Device::mouse_state) {
+            self.state.x = s.x;
+            self.state.y = s.y;
         }
         if !self.use_buffered {
-            self.state.lX = 0;
-            self.state.lY = 0;
+            self.state.x = 0;
+            self.state.y = 0;
         }
     }
 
@@ -513,9 +522,9 @@ impl Mouse {
 
     pub fn value(&self, index: usize) -> i32 {
         match index {
-            0 => self.state.lX,
-            1 => self.state.lY,
-            2 => self.state.lZ,
+            0 => self.state.x,
+            1 => self.state.y,
+            2 => self.state.z,
             3..=6 => (self.buttons[index - 3] & 1) as i32,
             _ => 0,
         }
@@ -551,6 +560,19 @@ impl Mouse {
     pub fn just_double_pressed(&self, index: usize) -> bool {
         matches!(index, 3..=6) && self.double[index - 3]
     }
+
+    pub(super) fn shifted_click(&self, index: usize) -> bool {
+        matches!(index, 3..=6)
+            && self.shifted[index - 3]
+            && (self.value(index) != 0 || self.unpressed_amount(index) != 0)
+    }
+
+    pub(super) fn button_changes(&self, index: usize) -> Vec<ButtonChange> {
+        match index {
+            3..=6 => self.changes[index - 3].clone(),
+            _ => Vec::new(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -566,21 +588,21 @@ mod tests {
             assert!(!(0xe0..=0xe2).contains(&c));
         }
         let k = Keyboard::new(None, None, 0, 250);
-        assert_eq!(k.name(0x1e).unwrap().to_str().unwrap(), "A key");
-        assert_eq!(k.name(0xe1).unwrap().to_str().unwrap(), "SHIFT key (left) and SHIFT key (right)");
+        assert_eq!(k.name(0x1e).unwrap(), b"A key");
+        assert_eq!(k.name(0xe1).unwrap(), b"SHIFT key (left) and SHIFT key (right)");
         assert!(k.name(0).is_none());
-        assert_eq!(k.entity(0), (ERROR_OK, false));
-        assert_eq!(k.entity(256), (ERROR_BEYOND_END, false));
-        assert_eq!(Mouse::entity(6), (ERROR_OK, true));
-        assert_eq!(Mouse::entity(7), (ERROR_BEYOND_END, false));
+        assert_eq!(k.entity(0), Ok(false));
+        assert_eq!(k.entity(256), Err(InputError::BeyondEnd));
+        assert_eq!(Mouse::entity(6), Ok(true));
+        assert_eq!(Mouse::entity(7), Err(InputError::BeyondEnd));
     }
 
     #[test]
     fn resource_names_and_either_side_keys() {
-        let names: Vec<CString> = (0..KEY_CODES.len()).map(|i| CString::new(format!("k{i}")).unwrap()).collect();
+        let names: Vec<Vec<u8>> = (0..KEY_CODES.len()).map(|i| format!("k{i}").into_bytes()).collect();
         let k = Keyboard::new(Some(&names), None, 0, 250);
-        assert_eq!(k.name(0x01).unwrap().to_str().unwrap(), "k0");
-        assert_eq!(k.name(0xe0).unwrap().to_str().unwrap(), "k28 and k102");
+        assert_eq!(k.name(0x01).unwrap(), b"k0");
+        assert_eq!(k.name(0xe0).unwrap(), b"k28 and k102");
     }
 
     #[test]

@@ -11,7 +11,6 @@ use ee_base::math::types::{GeQuaternion, GeTransformation, GeVector};
 use ee_base::math::um::{um_arccos, um_arctan2, um_cos};
 
 /// A flight step's inputs (the capture's CBPJ, CBPS, CBMA, CBMH layout; each step reads its own fields).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatFlightIn {
     /// the unit's location (`mMatrix`, row by row) (Step2, Accelerate, Home)
@@ -42,7 +41,6 @@ pub struct EeCombatFlightIn {
 }
 
 /// A flight step's outputs.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatFlightOut {
     /// the unit moved (Step2 may not; its location is then the input's)

@@ -1,72 +1,68 @@
-//! The platform's input events (`ee_base::plat_ui::event`'s `PLAT_EVENT_*`, from winit) as iced events.
+//! The window's input events (`ee_base::plat_ui::event`, from winit) as iced events.
 //!
 //! Positions are not taken from the platform: the cursor is the game's own pointer, which the frame passes to
 //! [`crate::Overlay::frame`] in the game's pixels (so it is exactly where the pointer is drawn, and the fixture's
 //! pointer commands move it too).
 
+use ee_base::plat_ui::event::{self as platform, KeyEvent};
 use iced_core::keyboard::{self, key, Key, Location, Modifiers};
 use iced_core::{input_method, mouse, Event, SmolStr};
 
-/// `PLAT_EVENT_KEY_DOWN`, `_UP`, `_TEXT`, `_TEXT_EDITING` (ee_base/src/plat_ui/event.rs).
-pub const PLAT_EVENT_KEY_DOWN: u32 = 9;
-pub const PLAT_EVENT_KEY_UP: u32 = 10;
-pub const PLAT_EVENT_TEXT: u32 = 11;
-pub const PLAT_EVENT_TEXT_EDITING: u32 = 12;
-
-/// `PLAT_EVENT_FOCUS_GAINED`, `_LOST` (ee_base/src/plat_ui/event.rs).
-pub const PLAT_EVENT_FOCUS_GAINED: u32 = 4;
-pub const PLAT_EVENT_FOCUS_LOST: u32 = 5;
-
-/// `PLAT_EVENT_MOUSE_DOWN`, `_UP`, `_WHEEL` (ee_base/src/plat_ui/event.rs).
-pub const PLAT_EVENT_MOUSE_DOWN: u32 = 14;
-pub const PLAT_EVENT_MOUSE_UP: u32 = 15;
-pub const PLAT_EVENT_MOUSE_WHEEL: u32 = 16;
-
-/// `PLAT_MOD_*` bits (ee_base/src/plat_ui/keys.rs).
-pub const PLAT_MOD_SHIFT: u32 = 0x1;
-pub const PLAT_MOD_CONTROL: u32 = 0x2;
-pub const PLAT_MOD_ALT: u32 = 0x4;
-pub const PLAT_MOD_GUI: u32 = 0x8;
-
-/// The platform's mouse button (1 left, 2 middle, 3 right, 4 and 5 the side buttons).
-fn button(platform: u32) -> mouse::Button {
-    match platform {
-        1 => mouse::Button::Left,
-        2 => mouse::Button::Middle,
-        3 => mouse::Button::Right,
-        4 => mouse::Button::Back,
-        5 => mouse::Button::Forward,
-        other => mouse::Button::Other(other as u16),
+/// The platform's mouse button as iced's.
+fn button(button: platform::MouseButton) -> mouse::Button {
+    match button {
+        platform::MouseButton::Left => mouse::Button::Left,
+        platform::MouseButton::Middle => mouse::Button::Middle,
+        platform::MouseButton::Right => mouse::Button::Right,
+        platform::MouseButton::Back => mouse::Button::Back,
+        platform::MouseButton::Forward => mouse::Button::Forward,
+        platform::MouseButton::Other(n) => mouse::Button::Other(n),
     }
 }
 
-/// A platform mouse event (`event_type`, its button and wheel) as iced's; `None` for every other event.
-pub fn mouse_event(event_type: u32, platform_button: u32, wheel: f32) -> Option<Event> {
-    let event = match event_type {
-        PLAT_EVENT_MOUSE_DOWN => mouse::Event::ButtonPressed(button(platform_button)),
-        PLAT_EVENT_MOUSE_UP => mouse::Event::ButtonReleased(button(platform_button)),
-        PLAT_EVENT_MOUSE_WHEEL => mouse::Event::WheelScrolled { delta: mouse::ScrollDelta::Lines { x: 0.0, y: wheel } },
-        _ => return None,
-    };
-    Some(Event::Mouse(event))
-}
-
-/// Platform `PLAT_MOD_*` bits as iced [`Modifiers`].
-pub fn modifiers(platform: u32) -> Modifiers {
+/// The platform's modifiers as iced [`Modifiers`] (the lock keys have no iced counterpart).
+pub fn modifiers(platform: platform::Modifiers) -> Modifiers {
     let mut out = Modifiers::empty();
-    if platform & PLAT_MOD_SHIFT != 0 {
-        out |= Modifiers::SHIFT;
-    }
-    if platform & PLAT_MOD_CONTROL != 0 {
-        out |= Modifiers::CTRL;
-    }
-    if platform & PLAT_MOD_ALT != 0 {
-        out |= Modifiers::ALT;
-    }
-    if platform & PLAT_MOD_GUI != 0 {
-        out |= Modifiers::LOGO;
+    for (flag, iced) in [
+        (platform::Modifiers::SHIFT, Modifiers::SHIFT),
+        (platform::Modifiers::CONTROL, Modifiers::CTRL),
+        (platform::Modifiers::ALT, Modifiers::ALT),
+        (platform::Modifiers::GUI, Modifiers::LOGO),
+    ] {
+        if platform.contains(flag) {
+            out |= iced;
+        }
     }
     out
+}
+
+/// A window event as iced's: mouse buttons and the wheel, keys, committed text and the input method's
+/// composition, and the window's keyboard focus (a focused text input stops blinking). Ignores pointer motion
+/// (the cursor is the game's), keys without a scan code or recognized virtual key, empty commits, and a resize
+/// (the screens are laid out at the frame's size).
+pub fn to_iced(event: &platform::Event) -> Option<Event> {
+    use platform::Event as E;
+    Some(match event {
+        E::MouseDown(e) => Event::Mouse(mouse::Event::ButtonPressed(button(e.button))),
+        E::MouseUp(e) => Event::Mouse(mouse::Event::ButtonReleased(button(e.button))),
+        E::MouseWheel { notches, .. } => {
+            Event::Mouse(mouse::Event::WheelScrolled { delta: mouse::ScrollDelta::Lines { x: 0.0, y: *notches } })
+        }
+        E::KeyDown(key) => key_event(key, true)?,
+        E::KeyUp(key) => key_event(key, false)?,
+        E::Text(text) if text.is_empty() => return None,
+        E::Text(text) => Event::InputMethod(input_method::Event::Commit(text.clone())),
+        E::TextEditing { text, selection } => {
+            let selection = selection.as_ref().map(|r| {
+                let start = r.start.min(text.len());
+                start..r.end.clamp(start, text.len())
+            });
+            Event::InputMethod(input_method::Event::Preedit(text.clone(), selection))
+        }
+        E::FocusGained => Event::Window(iced_core::window::Event::Focused),
+        E::FocusLost => Event::Window(iced_core::window::Event::Unfocused),
+        _ => return None,
+    })
 }
 
 /// A Win32/PlatKeys virtual key code as an iced [`Key`].
@@ -107,38 +103,25 @@ fn virtual_key(vk: u32) -> Option<Key> {
     Some(Key::Named(named))
 }
 
-/// Fields of a platform key event (`PlatKeyData` + `event_type`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct KeyInput {
-    pub event_type: u32,
-    pub virtual_key: u32,
-    pub modifiers: u32,
-    pub repeat: bool,
-}
-
-/// Fields of a platform text / IME event (`PlatTextData` + `event_type`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TextInput<'a> {
-    pub event_type: u32,
-    pub bytes: &'a [u8],
-    pub cursor: i32,
-    pub length: i32,
-}
-
-/// A platform key event (`PLAT_EVENT_KEY_DOWN` / `_UP`) as iced's; `None` for other events or unmapped keys.
+/// Route physical keys even when the logical key is unknown. Otherwise typing a comma in chat
+/// also selects an idle military unit on the HUD.
 ///
-/// `text` is left `None` on `KeyPressed` because the platform delivers typed characters separately via [`PLAT_EVENT_TEXT`]
-/// (converted by [`text_event`]).
-pub fn key_event(input: KeyInput) -> Option<Event> {
-    let key = virtual_key(input.virtual_key)?;
+/// `text` is left `None` on `KeyPressed` because the platform delivers typed characters separately as
+/// [`platform::Event::Text`].
+fn key_event(input: &KeyEvent, pressed: bool) -> Option<Event> {
+    let key = match virtual_key(input.virtual_key) {
+        Some(key) => key,
+        None if input.scan_code != 0 => Key::Unidentified,
+        None => return None,
+    };
     let mods = modifiers(input.modifiers);
     let modified_key = match &key {
         Key::Character(c) if mods.shift() => Key::Character(SmolStr::from(c.to_uppercase())),
         other => other.clone(),
     };
     let physical_key = key::Physical::Unidentified(key::NativeCode::Unidentified);
-    let event = match input.event_type {
-        PLAT_EVENT_KEY_DOWN => keyboard::Event::KeyPressed {
+    let event = if pressed {
+        keyboard::Event::KeyPressed {
             key,
             modified_key,
             physical_key,
@@ -146,54 +129,17 @@ pub fn key_event(input: KeyInput) -> Option<Event> {
             modifiers: mods,
             text: None,
             repeat: input.repeat,
-        },
-        PLAT_EVENT_KEY_UP => keyboard::Event::KeyReleased {
-            key,
-            modified_key,
-            physical_key,
-            location: Location::Standard,
-            modifiers: mods,
-        },
-        _ => return None,
+        }
+    } else {
+        keyboard::Event::KeyReleased { key, modified_key, physical_key, location: Location::Standard, modifiers: mods }
     };
     Some(Event::Keyboard(event))
 }
 
-/// A platform text / IME event (`PLAT_EVENT_TEXT`, `PLAT_EVENT_TEXT_EDITING`) as an iced [`input_method::Event`].
-/// `input.bytes` is a NUL-terminated UTF-8 buffer (as in `PlatTextData::text`).
-pub fn text_event(input: TextInput<'_>) -> Option<Event> {
-    let end = input.bytes.iter().position(|&b| b == 0).unwrap_or(input.bytes.len());
-    let text = String::from_utf8_lossy(&input.bytes[..end]).into_owned();
-    let event = match input.event_type {
-        PLAT_EVENT_TEXT => {
-            if text.is_empty() {
-                return None;
-            }
-            input_method::Event::Commit(text)
-        }
-        PLAT_EVENT_TEXT_EDITING => {
-            let range = if input.cursor >= 0 && input.length >= 0 {
-                let start = (input.cursor as usize).min(text.len());
-                let finish = start.saturating_add(input.length as usize).min(text.len());
-                Some(start..finish)
-            } else {
-                None
-            };
-            input_method::Event::Preedit(text, range)
-        }
-        _ => return None,
-    };
-    Some(Event::InputMethod(event))
-}
-
-/// A platform window event as iced's: the window's keyboard focus gained or lost (a focused text input stops
-/// blinking); `None` for every other event. A resize needs none: the screens are laid out at the frame's size.
-pub fn window_event(event_type: u32) -> Option<Event> {
-    match event_type {
-        PLAT_EVENT_FOCUS_GAINED => Some(Event::Window(iced_core::window::Event::Focused)),
-        PLAT_EVENT_FOCUS_LOST => Some(Event::Window(iced_core::window::Event::Unfocused)),
-        _ => None,
-    }
+/// A platform key press of `virtual_key` with `modifiers`.
+#[cfg(test)]
+pub(crate) fn key_down(virtual_key: u32, modifiers: platform::Modifiers) -> platform::Event {
+    platform::Event::KeyDown(KeyEvent { scan_code: 0, virtual_key, modifiers, repeat: false })
 }
 
 /// Whether `event` is a press of Ctrl+V (the paste: the platform's clipboard is read for it).
@@ -229,16 +175,32 @@ pub fn click_at(position: iced_core::Point) -> [Event; 3] {
 mod tests {
     use super::*;
     use key::Named;
+    use platform::{Event as P, Modifiers as M, MouseButton, MouseButtonEvent};
+
+    fn key_up(virtual_key: u32, modifiers: M) -> P {
+        P::KeyUp(KeyEvent { scan_code: 0, virtual_key, modifiers, repeat: false })
+    }
 
     #[test]
     fn buttons_and_the_wheel_convert() {
-        assert_eq!(mouse_event(14, 1, 0.0), Some(Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))));
-        assert_eq!(mouse_event(15, 3, 0.0), Some(Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Right))));
+        let click = |button| MouseButtonEvent { x: 0, y: 0, button, clicks: 1, modifiers: M::empty() };
         assert_eq!(
-            mouse_event(16, 0, -1.0),
+            to_iced(&P::MouseDown(click(MouseButton::Left))),
+            Some(Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)))
+        );
+        assert_eq!(
+            to_iced(&P::MouseUp(click(MouseButton::Right))),
+            Some(Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Right)))
+        );
+        assert_eq!(
+            to_iced(&P::MouseDown(click(MouseButton::Other(7)))),
+            Some(Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Other(7))))
+        );
+        assert_eq!(
+            to_iced(&P::MouseWheel { x: 0, y: 0, notches: -1.0, modifiers: M::empty() }),
             Some(Event::Mouse(mouse::Event::WheelScrolled { delta: mouse::ScrollDelta::Lines { x: 0.0, y: -1.0 } }))
         );
-        assert_eq!(mouse_event(13, 0, 0.0), None);
+        assert_eq!(to_iced(&P::MouseMove { x: 0, y: 0, dx: 1, dy: 1, modifiers: M::empty() }), None);
     }
 
     #[test]
@@ -257,8 +219,7 @@ mod tests {
             (0x23, Named::End),
         ];
         for (vk, expected) in cases {
-            let down =
-                key_event(KeyInput { event_type: PLAT_EVENT_KEY_DOWN, virtual_key: vk, modifiers: 0, repeat: false });
+            let down = to_iced(&key_down(vk, M::empty()));
             assert!(
                 matches!(
                     down,
@@ -271,35 +232,23 @@ mod tests {
                 ),
                 "vk 0x{vk:02x} -> {down:?}"
             );
-            let up =
-                key_event(KeyInput { event_type: PLAT_EVENT_KEY_UP, virtual_key: vk, modifiers: 0, repeat: false });
+            let up = to_iced(&key_up(vk, M::empty()));
             assert!(
                 matches!(up, Some(Event::Keyboard(keyboard::Event::KeyReleased { key: Key::Named(n), .. })) if n == expected),
                 "up vk 0x{vk:02x} -> {up:?}"
             );
         }
-        assert_eq!(
-            key_event(KeyInput { event_type: PLAT_EVENT_MOUSE_DOWN, virtual_key: 0x0D, modifiers: 0, repeat: false }),
-            None
-        );
-        assert_eq!(
-            key_event(KeyInput { event_type: PLAT_EVENT_KEY_DOWN, virtual_key: 0, modifiers: 0, repeat: false }),
-            None
-        );
+        assert_eq!(to_iced(&key_down(0, M::empty())), None);
     }
 
     #[test]
     fn modifiers_and_letters_convert() {
         assert_eq!(
-            modifiers(PLAT_MOD_SHIFT | PLAT_MOD_CONTROL | PLAT_MOD_ALT | PLAT_MOD_GUI),
+            modifiers(M::SHIFT | M::CONTROL | M::ALT | M::GUI | M::CAPS_LOCK | M::NUM_LOCK),
             Modifiers::SHIFT | Modifiers::CTRL | Modifiers::ALT | Modifiers::LOGO
         );
-        let ev = key_event(KeyInput {
-            event_type: PLAT_EVENT_KEY_DOWN,
-            virtual_key: 0x41,
-            modifiers: PLAT_MOD_SHIFT,
-            repeat: true,
-        });
+        let ev =
+            to_iced(&P::KeyDown(KeyEvent { scan_code: 0x1e, virtual_key: 0x41, modifiers: M::SHIFT, repeat: true }));
         assert!(matches!(
             ev,
             Some(Event::Keyboard(keyboard::Event::KeyPressed {
@@ -314,43 +263,41 @@ mod tests {
 
     #[test]
     fn focus_events_convert_and_others_do_not() {
-        assert_eq!(window_event(PLAT_EVENT_FOCUS_GAINED), Some(Event::Window(iced_core::window::Event::Focused)));
-        assert_eq!(window_event(PLAT_EVENT_FOCUS_LOST), Some(Event::Window(iced_core::window::Event::Unfocused)));
-        assert_eq!(window_event(3), None, "a resize: the frame's size lays the screens out");
-        assert_eq!(window_event(PLAT_EVENT_KEY_DOWN), None);
+        assert_eq!(to_iced(&P::FocusGained), Some(Event::Window(iced_core::window::Event::Focused)));
+        assert_eq!(to_iced(&P::FocusLost), Some(Event::Window(iced_core::window::Event::Unfocused)));
+        assert_eq!(to_iced(&P::Resized { width: 1, height: 1 }), None, "the frame's size lays the screens out");
+        assert_eq!(to_iced(&P::Close), None);
     }
 
     #[test]
     fn paste_and_escape_are_recognized() {
-        let press = |vk, modifiers| {
-            key_event(KeyInput { event_type: PLAT_EVENT_KEY_DOWN, virtual_key: vk, modifiers, repeat: false }).unwrap()
-        };
+        let press = |vk, modifiers| to_iced(&key_down(vk, modifiers)).unwrap();
         // the platform's command key: Ctrl, Cmd on macOS
-        let command = if cfg!(target_os = "macos") { PLAT_MOD_GUI } else { PLAT_MOD_CONTROL };
+        let command = if cfg!(target_os = "macos") { M::GUI } else { M::CONTROL };
         assert!(is_paste(&press(0x56, command)));
-        assert!(!is_paste(&press(0x56, 0)), "a plain v is typed");
+        assert!(!is_paste(&press(0x56, M::empty())), "a plain v is typed");
         assert!(!is_paste(&press(0x43, command)));
-        assert!(is_escape(&press(0x1B, 0)));
-        assert!(is_escape(
-            &key_event(KeyInput { event_type: PLAT_EVENT_KEY_UP, virtual_key: 0x1B, modifiers: 0, repeat: false })
-                .unwrap()
-        ));
-        assert!(!is_escape(&press(0x0D, 0)));
+        assert!(is_escape(&press(0x1B, M::empty())));
+        assert!(is_escape(&to_iced(&key_up(0x1B, M::empty())).unwrap()));
+        assert!(!is_escape(&press(0x0D, M::empty())));
     }
 
     #[test]
     fn text_and_preedit_convert() {
-        let mut buf = [0u8; 64];
-        buf[..5].copy_from_slice(b"Hello");
         assert_eq!(
-            text_event(TextInput { event_type: PLAT_EVENT_TEXT, bytes: &buf, cursor: 0, length: 0 }),
+            to_iced(&P::Text("Hello".into())),
             Some(Event::InputMethod(input_method::Event::Commit("Hello".into())))
         );
-        assert_eq!(text_event(TextInput { event_type: PLAT_EVENT_TEXT, bytes: &[0; 4], cursor: 0, length: 0 }), None);
+        assert_eq!(to_iced(&P::Text(String::new())), None);
+        let preedit = |selection| to_iced(&P::TextEditing { text: "Hello".into(), selection });
         assert_eq!(
-            text_event(TextInput { event_type: PLAT_EVENT_TEXT_EDITING, bytes: &buf, cursor: 1, length: 3 }),
+            preedit(Some(1..4)),
             Some(Event::InputMethod(input_method::Event::Preedit("Hello".into(), Some(1..4))))
         );
-        assert_eq!(text_event(TextInput { event_type: PLAT_EVENT_KEY_DOWN, bytes: &buf, cursor: 0, length: 0 }), None);
+        assert_eq!(
+            preedit(Some(3..9)),
+            Some(Event::InputMethod(input_method::Event::Preedit("Hello".into(), Some(3..5))))
+        );
+        assert_eq!(preedit(None), Some(Event::InputMethod(input_method::Event::Preedit("Hello".into(), None))));
     }
 }

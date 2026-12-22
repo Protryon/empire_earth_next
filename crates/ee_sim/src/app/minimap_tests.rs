@@ -26,7 +26,7 @@ impl MiniMapHost for Mock {
         self.asked.push((x, y));
         self.sight.get(&(x, y)).copied()
     }
-    fn tile_items(&mut self, x: i32, y: i32, out: &mut Vec<EeAppMiniMapItem>) {
+    fn tile_items(&mut self, x: i32, y: i32, out: &mut Vec<EeAppMiniMapItem>, _sim_world: &crate::World) {
         out.extend(self.items.get(&(x, y)).into_iter().flatten().copied());
     }
     fn terrain_color(&mut self, _id: u32) -> [f32; 3] {
@@ -93,11 +93,12 @@ fn invalid_cell_coordinates_cannot_wrap_into_another_row() {
 
 #[test]
 fn a_full_redraw_clears_stale_pixels_outside_the_new_map() {
+    let sim_world = &mut crate::World::new();
     let mut f = Fixture::new();
     let mut h = Mock::default();
     f.map.count_cell(&mut h, 2, 3, true);
     assert_eq!(f.pixel(2, 4), 0x777);
-    f.map.redraw(&mut h);
+    f.map.redraw(&mut h, sim_world);
     assert_eq!(f.pixel(2, 4), 0xf000);
 }
 
@@ -255,6 +256,7 @@ fn the_redraw_walks_the_diagonals_then_the_edges() {
 
 #[test]
 fn the_redraw_clears_then_counts_and_adds_every_tile() {
+    let sim_world = &mut crate::World::new();
     let mut f = Fixture::new();
     let mut h = Mock::default();
     f.map.counts[7] = 9;
@@ -267,7 +269,7 @@ fn the_redraw_clears_then_counts_and_adds_every_tile() {
         (0, 0),
         vec![building(1, 0x111, 0), EeAppMiniMapItem { unit: true, x: 0, y: 0, ..building(1, 0x0b0, 0) }],
     );
-    f.map.redraw(&mut h);
+    f.map.redraw(&mut h, sim_world);
     assert_eq!(h.asked, vec![(0, 1), (1, 1), (0, 0), (1, 0)]);
     assert_eq!(f.map.counts[7], 0);
     // (0, 1): seen, visibility 3: two counts on (from 0: 2 then 3)
@@ -289,7 +291,10 @@ fn pixel_colours_average_the_lit_vertices_or_take_the_nearest() {
     let c = f.map.pixel_color(&mut h, light, 5, 5);
     assert_eq!(c, [0.5 * 1.0 + 0.102745101, 0.132549018 + 0.5 * 1.0, (0.188235298f32 + 0.25 * 2.0).min(1.0)]);
     f.map.redraw_pixels(&mut h, light, [5, 6, 5, 6], |bits, pitch| {
-        assert_eq!(bits[pitch * 5 + 5], ee_data::pixel::pack_float(7, c[0], c[1], c[2], 1.0) as u16);
+        assert_eq!(
+            bits[pitch * 5 + 5],
+            ee_data::pixel::pack_float(ee_data::pixel::PixelFormatId::R5G6B5, c[0], c[1], c[2], 1.0) as u16
+        );
     });
     // the nearest vertex unlit, or off the mesh: black
     assert_eq!(f.map.pixel_color(&mut h, light, 2, 2), [0.0, 0.0, 0.0]);

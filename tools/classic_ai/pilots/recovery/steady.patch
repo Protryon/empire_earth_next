@@ -1,0 +1,10 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -839,5 +839,6 @@
+                 break
+             end
+-            if (r == "gold" or r == "iron") and view.epoch >= 2 and view.epoch <= 13
++            if ((r == "gold" or r == "iron") and rm.wanted[r] == 0
++                    and view.stock[r] < 200 and view.stock.wood >= 300) and view.epoch >= 2 and view.epoch <= 13
+                     and not memory.t.deathmatch and not F().water_map(memory)
+                     and u.action == "gather" and not u.waiting and u.inside == nil then

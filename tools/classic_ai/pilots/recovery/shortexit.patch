@@ -1,0 +1,55 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -176,6 +176,41 @@
+     if best then
+         print(string.format("classic_lua militia.away n=%d from=%d,%d to=%d,%d", n, hx, hy, ax, ay))
+         return ax, ay
++    end
++    return hx, hy
++end
++
++-- A fallback drop can be on the enemy side of the fight. Check
++-- eight known tiles just outside the raid for a way out near home.
++local exits = {{12,0},{9,9},{0,12},{-9,9},{-12,0},{-9,-9},{0,-12},{9,-9}}
++local function escape(memory, workers, raiders, x, y, hx, hy)
++    local n = #workers
++    local cx, cy, rx, ry = 0, 0, 0, 0
++    for _, c in ipairs(workers) do cx, cy = cx + c.x, cy + c.y end
++    for _, r in ipairs(raiders) do rx, ry = rx + r.x, ry + r.y end
++    local dx, dy = cx * #raiders - rx * n, cy * #raiders - ry * n
++    local function projection(a, b)
++        return (a * n - cx) * dx + (b * n - cy) * dy
++    end
++    if projection(hx, hy) > 0 then return hx, hy end
++    local score, bx, by = 0
++    local center = {x=cx//n, y=cy//n}
++    for _, delta in ipairs(exits) do
++        local a, b = x + delta[1], y + delta[2]
++        local p = projection(a, b)
++        if p > score and near({x=a,y=b}, memory.town_x, memory.town_y, 2 * HOME_RANGE) then
++            local tile = ai.tile(a, b)
++            if tile and (tile.continent or 0) ~= 0 and ai.reach(x, y, a, b)
++                    and not R.danger_at(memory, a, b)
++                    and not R.tower_risk(memory, center, {x=a, y=b}, true)
++                    and #ai.seen{enemy=true, armed=true, near={a, b, FLEE_RANGE}, limit=1} == 0 then
++                score, bx, by = p, a, b
++            end
++        end
++    end
++    if bx then
++        print(string.format("classic_lua militia.exit n=%d hit=%d,%d from=%d,%d to=%d,%d", n, x, y, hx, hy, bx, by))
++        return bx, by
+     end
+     return hx, hy
+ end
+@@ -388,6 +423,10 @@
+             citizens = exposed_workers(citizens, victim, raiders)
+             if fallback and #citizens >= LARGE_GROUP then hx, hy = away(citizens, raiders, x, y, hx, hy, memory) end
+             print(string.format("classic_lua militia.focus at=%d,%d nearby=%d pulled=%d", x, y, nearby, #citizens))
++        end
++        if fallback and hx and tx and tx >= 0 and targeted_retreat(memory)
++                and #citizens > 0 and #citizens < LARGE_GROUP then
++            hx, hy = escape(memory, citizens, raiders, x, y, hx, hy)
+         end
+         print(string.format("classic_lua militia run citizens=%d soldiers=%d raiders=%d odds=%.2f tower=%d", hx ~= nil and #citizens or 0,
+             #soldiers, #raiders, rhp * rat > 0 and full_strength / (1000 * rhp * rat) or 0, tower ~= nil and 1 or 0))

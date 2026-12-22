@@ -170,6 +170,9 @@ impl<T: LeCodec, const N: usize> LeCodec for [T; N] {
 macro_rules! impl_le_record {
     ($name:ident { $($field:ident),* $(,)? }) => {
         impl $name {
+            /// The size of a record.
+            pub const SIZE: usize = core::mem::size_of::<Self>();
+
             pub fn from_bytes(bytes: &[u8]) -> Self {
                 let mut r = LeReader::new(bytes);
                 Self { $($field: r.read(),)* }

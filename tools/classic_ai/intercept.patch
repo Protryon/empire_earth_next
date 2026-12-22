@@ -1,0 +1,100 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4317,4 +4317,91 @@
+ end
+
++-- Isolate the worker guard from hospital retreats. Keep the original
++-- eligibility checks so that opportunities are comparable to the Post trial.
++function M.intercept(view, memory, a)
++    if view.epoch < 2 then return end
++    local now = view.time
++    a.cover = a.cover or {}
++    for _, id in ipairs(ai.keys(a.cover)) do
++        if now >= a.cover[id] then a.cover[id] = nil else G.committed[id] = true end
++    end
++    if now < (a.next_triage or 0) then return end
++    a.next_triage = now + 2000
++    if #ai.units{type = C.hospital, built = true} == 0 or view.town_x < 0
++        or view.population * 100 >= view.population_cap * 95
++        or U.military(view, memory, false) >= unit_limit(view, memory)
++        or #ai.seen{enemy = true, armed = true, near = {view.town_x, view.town_y, GUARD_RADIUS}} > 0 then
++        return
++    end
++
++    local function post(g, worker, enemy, e)
++        if G.over_share(700) then return false end
++        local cols = ai.get(g.units, {"x", "y", "hp", "hp_max", "inside", "attack"})
++        local first, second, best, next_best = nil, nil, 145, 145
++        for k, id in ipairs(g.units) do
++            if not G.committed[id] and not cols.inside[k] and cols.hp[k] and cols.hp_max[k]
++                and cols.hp[k] * 2 > cols.hp_max[k] and (cols.attack[k] or 0) > 0 then
++                local d = d2(cols.x[k], cols.y[k], e.x, e.y)
++                if d < best then
++                    second, next_best, first, best = first, best, id, d
++                elseif d < next_best then
++                    second, next_best = id, d
++                end
++            end
++        end
++        if not first then return false end
++        local ids = {first, second}
++        if ai.attack(ids, enemy) ~= "ok" then return false end
++        g.post_until = now + 10000
++        for _, id in ipairs(ids) do
++            a.cover[id], G.committed[id], g.aims[id] = g.post_until, true, nil
++        end
++        print(string.format("classic_lua hospital.post group=%d troops=%d worker=%d enemy=%d guards=%d,%d",
++            g.id, #ids, worker, enemy, first, second or 0))
++        return true
++    end
++
++    local function protect(g, u)
++        if not u or u.inside or d2(u.x, u.y, view.town_x, view.town_y) <= GUARD_RADIUS * GUARD_RADIUS then
++            return false
++        end
++        local tech = U.class_tech(view, u.type)
++        if not tech or tech.obsolete or (cls(u.type).epoch or 0) < view.epoch - 1 then return false end
++        local workers = ai.units{category = "citizen", near = {u.x, u.y, 14}, limit = 3}
++        for _, id in ipairs(workers) do
++            local w = ai.unit(id)
++            if w and not w.inside then
++                local dw = d2(u.x, u.y, w.x, w.y)
++                local threats = ai.seen{enemy = true, armed = true, near = {w.x, w.y, 18}, limit = 4}
++                for _, enemy in ipairs(threats) do
++                    local e = ai.unit(enemy)
++                    if e then
++                        local de = d2(w.x, w.y, e.x, e.y)
++                        if de <= 64 or dw + d2(u.x, u.y, e.x, e.y) <= de + 32 then
++                            return post(g, id, enemy, e)
++                        end
++                    end
++                end
++            end
++        end
++        return false
++    end
++
++    for _, g in ipairs(G.all(a)) do
++        if g.task == "attack" and g.role == "army" and g.mission == 2 and g.state == "fighting"
++            and #g.units >= 4 and not g.sea and not g.air and not g.manual
++            and now >= (g.post_until or 0) and not G.over_share(750) then
++            local col = ai.get(g.units, {"hp", "hp_max"})
++            for k, id in ipairs(g.units) do
++                local hp, mx = col.hp[k], col.hp_max[k]
++                if hp and mx and hp > 0 and hp * 100 <= mx * 40 and not G.committed[id]
++                    and protect(g, ai.unit(id)) then
++                    break
++                end
++            end
++        end
++    end
++end
++
+ function M.step(view, memory)
+     local a = army(memory)
+@@ -4373,4 +4460,5 @@
+         end
+     end
++    M.intercept(view, memory, a)
+     -- (at most GROUPS_A_STEP groups a step, in turn: lib.groups' step_max; a deathmatch's groups passed the step's
+     -- instruction budget)

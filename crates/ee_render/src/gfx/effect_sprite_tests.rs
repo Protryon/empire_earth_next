@@ -3,12 +3,13 @@
 use super::*;
 use crate::gfx::effect_2d::{effect2d, effect2d_file};
 use crate::gfx::effect_confirm::{EeGfxConfirmGoal, EeGfxConfirmUnit};
-use crate::gfx::effect_state::{set_random_seed, EE_GFX_EFFECT_KIND_WATER_RIPPLE};
+use crate::gfx::effect_state::{EffectRandom, EE_GFX_EFFECT_KIND_WATER_RIPPLE};
 use crate::gfx::effect_vent::EeGfxFrames;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
 
 #[derive(Default)]
 struct Host {
+    random: std::sync::Arc<EffectRandom>,
     calls: Vec<String>,
     base: i32,
     media: i32,
@@ -20,7 +21,10 @@ struct Host {
 }
 
 impl Effect2DHost for Host {
-    fn base_queue(&mut self) -> i32 {
+    fn effect_random(&self) -> std::sync::Arc<EffectRandom> {
+        self.random.clone()
+    }
+    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32 {
         self.calls.push("base".into());
         self.base
     }
@@ -33,7 +37,7 @@ impl Effect2DHost for Host {
     fn frames(&mut self, _index: u32) -> EeGfxFrames {
         self.frames
     }
-    fn move_to_point(&mut self, _at: Ge3DPoint) {
+    fn move_to_point(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord, _at: Ge3DPoint) {
         self.calls.push("move".into());
     }
     fn model(&mut self) -> EeGfxModel {
@@ -45,7 +49,7 @@ impl Effect2DHost for Host {
     fn confirm_enemy(&mut self) -> bool {
         false
     }
-    fn confirm_goal(&mut self, _goal_index: u32, _tile_x: i32, _tile_y: i32) -> EeGfxConfirmGoal {
+    fn confirm_goal(&mut self, _goal_index: u32, _tile: [i32; 2]) -> EeGfxConfirmGoal {
         EeGfxConfirmGoal::NoUnit
     }
     fn confirm_unit(&mut self) -> EeGfxConfirmUnit {
@@ -61,9 +65,6 @@ impl Effect2DHost for Host {
     fn terrain_z(&mut self, _x: f32, _y: f32) -> f32 {
         0.0
     }
-    fn command_texture(&mut self, _index: u32) -> EeGfxTexture {
-        EeGfxTexture::NONE
-    }
     fn object_media(&mut self) -> i32 {
         self.calls.push("media".into());
         self.media
@@ -72,16 +73,16 @@ impl Effect2DHost for Host {
         self.calls.push(format!("texture {index}"));
         EeGfxTexture::NONE
     }
-    fn tag_count(&mut self, kind: u32) -> i32 {
-        self.calls.push(format!("tags {kind}"));
+    fn tag_count(&mut self, kind: TagKind) -> i32 {
+        self.calls.push(format!("tags {}", kind.0));
         self.tags
     }
-    fn tag_point(&mut self, kind: u32, index: u32) -> EeGfx2DPoint {
-        self.calls.push(format!("tag {kind} {index}"));
+    fn tag_point(&mut self, kind: TagKind, index: u32) -> EeGfx2DPoint {
+        self.calls.push(format!("tag {} {index}", kind.0));
         EeGfx2DPoint { has: self.complex, point: Ge3DPoint { x: index as f32, y: 1.0, z: 2.0 } }
     }
-    fn weapon_point(&mut self, site: i32) -> Ge3DPoint {
-        self.calls.push(format!("weapon {site}"));
+    fn weapon_point(&mut self) -> Ge3DPoint {
+        self.calls.push("weapon".into());
         Ge3DPoint { x: 9.0, y: 8.0, z: 7.0 }
     }
     fn animation_sound(&mut self, l: Ge3DPoint, frame: u32, changed: bool, _part0: bool) {
@@ -218,6 +219,12 @@ fn impact_queues_and_draws() {
             "fog 0"
         ]
     );
+    // Snapshot drawing has no access to the simulation random stream.
+    let spinning = EeGfxGraphicFacts { int_param1: 1, ..g };
+    for _ in 0..2 {
+        run(EeGfxEffect3DOp::DrawPass6, &mut r, &spinning, &mut h, &mut x);
+    }
+    assert_eq!(h.random.random_seed(), 1);
     // the blood impact: nothing with blood off, red then white with it on
     r.kind = EE_GFX_EFFECT_KIND_IMPACT_BLOOD;
     let mut x = LogRaster::default();
@@ -235,7 +242,7 @@ fn muzzle_flash_starts_at_the_weapon_point() {
     let mut h = Host { frames: frames(), media: 3, ..Default::default() };
     let mut x = LogRaster::default();
     assert_eq!(run(EeGfxEffect3DOp::SetUp, &mut r, &facts(), &mut h, &mut x), 0);
-    assert_eq!(h.calls, ["weapon 3", "media", "move"]);
+    assert_eq!(h.calls, ["weapon", "media", "move"]);
     assert_eq!(r.position, Ge3DPoint { x: 9.0, y: 8.0, z: 7.0 });
     assert_eq!((r.sprite.start, r.sprite.frame), (r.position, 2));
 }
@@ -302,15 +309,15 @@ fn impact_files_keep_the_tag_from_0_245() {
     r.sprite.tag_index = 2;
     let mut h = Host::default();
     let mut m = Mem::default();
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut m, 0, 0x10c, &mut h), 0);
+    assert_eq!(effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut m, SaveVersion::minor(0x10c), &mut h), 0);
     assert_eq!(m.items.len(), 7);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_IMPACT);
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut m, 0, 0x10c, &mut h), 0);
+    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut m, SaveVersion::minor(0x10c), &mut h), 0);
     assert_eq!(back.sprite, r.sprite);
     let mut old = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_IMPACT);
     old.sprite.tag_index = 9;
     m.at = 0;
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut old, &mut m, 0, 0xf4, &mut h), 0);
+    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut old, &mut m, SaveVersion::minor(0xf4), &mut h), 0);
     assert_eq!(old.sprite.tag_index, 0);
     assert_eq!(h.calls, ["media", "media"]);
 }
@@ -332,7 +339,7 @@ fn lightning_flickers_and_stops_on_a_failed_load() {
     assert_eq!(x.calls.len(), 12);
     let mut m = Mem { items: vec![0, 1], ..Default::default() };
     let mut failing = Host { media: 5, ..Default::default() };
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut r, &mut m, 0, 0, &mut failing), 5);
+    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut r, &mut m, SaveVersion::default(), &mut failing), 5);
     assert_eq!(m.at, 0);
 }
 
@@ -383,9 +390,9 @@ fn pulse_wave_shrinks_on_a_hit_and_grows_back() {
     assert!(x.calls.contains(&"scale 4".to_string()));
     assert!(x.calls.iter().any(|c| c.starts_with("ambient 0.49") || c.starts_with("ambient 0.50")));
     let mut m = Mem::default();
-    effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut m, 0, 0, &mut h);
+    effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut m, SaveVersion::default(), &mut h);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_PULSE_WAVE);
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut m, 0, 0, &mut h), 0);
+    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut m, SaveVersion::default(), &mut h), 0);
     assert_eq!((back.sprite.age, back.sprite.radius, back.sprite.hit_points), (r.sprite.age, r.sprite.radius, 10));
 }
 
@@ -408,11 +415,31 @@ fn ripple_sits_at_water_level_while_its_tile_is_blocked() {
 }
 
 #[test]
+fn interleaved_fire_trails_draw_once_from_their_own_host() {
+    let mut a = Host::default();
+    let mut b = Host::default();
+    let mut reference = ee_base::random::URandom::new(1);
+    let mut x = LogRaster::default();
+    let mut create = |host: &mut Host| {
+        let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_FIRE_TRAIL);
+        run(EeGfxEffect3DOp::Create, &mut r, &facts(), host, &mut x);
+        r.sprite.rotation
+    };
+    for _ in 0..3 {
+        let first = create(&mut a);
+        assert_eq!(b.random.random_seed(), reference.seed);
+        reference.generate();
+        assert_eq!(a.random.random_seed(), reference.seed);
+        assert_eq!(create(&mut b), first);
+        assert_eq!(b.random.random_seed(), reference.seed);
+    }
+}
+
+#[test]
 fn fire_trail_drifts_rises_and_glows() {
-    let _turn = crate::gfx::effect_state::RANDOM_TESTS.lock();
-    set_random_seed(1);
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_FIRE_TRAIL);
     let mut h = Host { complex: true, ..Default::default() };
+    h.random.set_random_seed(1);
     let mut x = LogRaster::default();
     let g = facts();
     run(EeGfxEffect3DOp::Create, &mut r, &g, &mut h, &mut x);

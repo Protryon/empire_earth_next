@@ -7,9 +7,9 @@
 //! driver's `state` lines after every call.
 
 use super::*;
-use crate::ge::managers::c_bytes;
+use crate::ge::cppobj::testing;
+use std::cell::RefCell;
 use std::collections::BTreeMap as Map;
-use std::ffi::c_char;
 
 // ---- the trace's tokens (were the model manager's replay's, shared)
 
@@ -20,6 +20,29 @@ fn id(tok: &[u8]) -> usize {
     }
     let n: usize = std::str::from_utf8(&tok[1..]).unwrap().parse().unwrap();
     ((tok[0] as usize) << 32) | n
+}
+
+/// The replay's screen `v` (None for 0) as the shell the manager holds: a real screen record the mock answers for by
+/// its token.
+fn screen_of(v: usize) -> Option<ScreenShell> {
+    (v != 0).then(|| SHELLS.with_borrow_mut(|(screens, _)| *screens.entry(v).or_insert_with(testing::screen)))
+}
+
+/// The replay's surface `v`, as [`screen_of`]: a real counted surface.
+fn surface_of(v: usize) -> SurfaceShell {
+    SHELLS.with_borrow_mut(|(_, surfaces)| *surfaces.entry(v).or_insert_with(testing::surface))
+}
+
+/// A held screen's token (0 for none).
+fn screen_id(s: Option<ScreenShell>) -> usize {
+    s.map_or(0, |s| {
+        SHELLS.with_borrow(|(screens, _)| screens.iter().find(|&(_, &x)| x == s).map(|(&v, _)| v)).expect("a screen")
+    })
+}
+
+/// A surface's token.
+fn surface_id(s: SurfaceShell) -> usize {
+    SHELLS.with_borrow(|(_, surfaces)| surfaces.iter().find(|&(_, &x)| x == s).map(|(&v, _)| v)).expect("a surface")
 }
 
 /// The trace token of an object.
@@ -34,11 +57,6 @@ fn tok(v: usize) -> Vec<u8> {
 
 fn cat(parts: &[&[u8]]) -> Vec<u8> {
     parts.concat()
-}
-
-fn cstr(p: isize) -> Vec<u8> {
-    // SAFETY: the Rust object passes NUL-terminated names
-    unsafe { c_bytes(p as *const c_char) }.to_vec()
 }
 
 /// The bracketed name of a line and the tokens around it.
@@ -102,10 +120,21 @@ struct Replay {
     lines: Vec<Vec<u8>>,
     at: usize,
     world: World,
-    mgr: *mut EeGeTextureManager,
     last_dump: usize,
-    /// A mock host's failure (a panic cannot unwind through the Rust object's `extern "C"` host call).
-    failed: Option<String>,
+    /// The driver's texture pack (`ext pack`), carried from sequence to sequence as the original's statics were;
+    /// the manager loads through it from its next call.
+    pack: TexturePack,
+}
+
+thread_local! {
+    static REPLAY: RefCell<Option<Replay>> = const { RefCell::new(None) };
+    /// The shells the manager holds for the replay's screens and surfaces, by token.
+    static SHELLS: RefCell<(Map<usize, ScreenShell>, Map<usize, SurfaceShell>)> = RefCell::default();
+}
+
+/// `f` on the running replay (no call into the manager is made while it runs).
+fn replay<R>(f: impl FnOnce(&mut Replay) -> R) -> R {
+    REPLAY.with_borrow_mut(|replay| f(replay.as_mut().expect("a running replay")))
 }
 
 fn words(line: &[u8]) -> Vec<&[u8]> {
@@ -119,7 +148,7 @@ fn unum(t: &[u8]) -> u64 {
 fn desc_text(d: &EeGeSurfaceDescription) -> Vec<u8> {
     format!(
         "{},{},{},{},{},{}",
-        d.pixel_format,
+        d.pixel_format as u32,
         d.surface_volatility,
         d.pixel_depth,
         d.is_3d_renderable as u8,
@@ -206,7 +235,7 @@ impl Replay {
                     let (_, dir, after) = split_named(line);
                     let dir = if dir == b"(null)" { Vec::new() } else { dir };
                     let (s, m) = (num(after[0]) as i32, num(after[1]) as i32);
-                    with_pack(|k| k.set(&dir, s, m));
+                    self.pack.set(&dir, s, m);
                 }
                 _ => {}
             },
@@ -268,174 +297,6 @@ impl Replay {
         x
     }
 
-    fn nested(&mut self) {
-        while self.peek().starts_with(b"call ") {
-            self.call();
-        }
-    }
-
-    fn op(&mut self, op: EeGeManOp, obj: usize, a: isize, b: isize, c: isize) -> isize {
-        use EeGeManOp as O;
-        use EeGeTexField as F;
-        let o = tok(obj);
-        match op {
-            O::LockCreate => {
-                // SAFETY: the object's out pointer
-                unsafe { *(a as *mut usize) = id(&self.expect_answer(b"LockCreate")[0]) };
-                0
-            }
-            O::LockDestroy => {
-                let d = self.world.depth.get(&obj).copied().unwrap_or(0).to_string();
-                self.expect(&cat(&[b"LockDestroy ", &o, b" depth ", d.as_bytes()]));
-                0
-            }
-            O::LockEnter => {
-                self.expect(&cat(&[b"LockEnter ", &o]));
-                0
-            }
-            O::LockLeave => {
-                self.expect(&cat(&[b"LockLeave ", &o]));
-                0
-            }
-            O::PathReference => {
-                self.expect(&cat(&[b"PathReference ", &o]));
-                0
-            }
-            O::PathDereference => {
-                self.expect(&cat(&[b"PathDereference ", &o]));
-                0
-            }
-            O::RefCount => self.t(obj).refs as isize,
-            O::BaseDereference => {
-                self.expect(&cat(&[b"BaseDereference ", &o]));
-                0
-            }
-            O::DumpText => {
-                self.world.dumps.entry(obj).or_default().extend_from_slice(&cstr(a));
-                0
-            }
-            O::LockVerify => 0,
-            O::TexFindFile => {
-                let r = self.expect_answer(&cat(&[b"TexFindFile ", &o, b" [", &cstr(a), b"]"]));
-                let result = num(&r[0]);
-                if result == 0 {
-                    // SAFETY: the out pointer the Rust object passes
-                    unsafe { *(c as *mut usize) = id(&r[1]) };
-                }
-                result as isize
-            }
-            O::TexFreeFile => {
-                self.expect(&cat(&[b"TexFreeFile ", &o]));
-                0
-            }
-            O::TexNew => self.expect_new(b"TexNew", &[b"G"]) as isize,
-            O::TexNewFromSurface => self.expect_new(b"TexNewFromSurface", &[&o, b"G"]) as isize,
-            O::TexLoad => {
-                // SAFETY: the Rust object's arguments
-                let l = unsafe { &*(a as *const EeGeTexLoad) };
-                // SAFETY: the description the arguments point at
-                let d = unsafe { &mut *l.description };
-                let want = cat(&[
-                    b"TexLoad ",
-                    &o,
-                    b" ",
-                    &tok(l.file as usize),
-                    b" ",
-                    &tok(b as usize),
-                    format!(
-                        " mips {} drop {} ff {} desc ",
-                        l.create_mipmaps as u8, l.num_mip_levels_to_drop, l.frame_format
-                    )
-                    .as_bytes(),
-                    &desc_text(d),
-                ]);
-                self.expect(&want);
-                self.nested();
-                self.sides();
-                let line = self.peek().to_vec();
-                let t = words(&line);
-                if t.len() != 4 || t[0] != b"=>" || t[2] != b"desc" {
-                    self.fail("expected the load's result");
-                }
-                let v: Vec<u64> = t[3].split(|&c| c == b',').map(unum).collect();
-                d.pixel_format = v[0] as u32;
-                d.surface_volatility = v[1] as u32;
-                d.pixel_depth = v[2] as u32;
-                d.is_3d_renderable = v[3] != 0;
-                d.is_transparency_enabled = v[4] != 0;
-                d.no_alpha = v[5] != 0;
-                self.take();
-                num(t[1]) as isize
-            }
-            O::TexGet => {
-                let x = self.t(obj).clone();
-                match a {
-                    a if a == F::FromPack as isize => x.pack as isize,
-                    a if a == F::PackMipLevels as isize => x.pack_mips as isize,
-                    a if a == F::NumMipLevelsToDrop as isize => x.drop as isize,
-                    a if a == F::CreateMipMaps as isize => x.mips as isize,
-                    a if a == F::FrameFormat as isize => x.frame_format as isize,
-                    a if a == F::FrameCount as isize => x.count as isize,
-                    _ => self.fail("an unknown field read"),
-                }
-            }
-            O::TexSet => {
-                match a {
-                    a if a == F::FromPack as isize => self.t(obj).pack = b != 0,
-                    a if a == F::PackMipLevels as isize => self.t(obj).pack_mips = b as i64,
-                    a if a == F::NumMipLevelsToDrop as isize => self.t(obj).drop = b as u32 as u64,
-                    a if a == F::IsManaged as isize => self.t(obj).managed = b != 0,
-                    a if a == F::Promoted as isize => {
-                        self.expect(&cat(&[b"TexSetPromoted ", &o, if b != 0 { b" 1" } else { b" 0" }]))
-                    }
-                    _ => self.fail("an unknown field write"),
-                }
-                0
-            }
-            O::TexSetLogicalShift => {
-                self.expect(&cat(&[b"TexSetLogicalShift ", &o, b" ", (a as u32).to_string().as_bytes()]));
-                0
-            }
-            O::TexStage => self.t(obj).stage[a as usize - 1] as isize,
-            O::TexSetStage => {
-                let v = (b as u32).to_string();
-                self.expect(&cat(&[b"TexSetStage ", &o, b" ", a.to_string().as_bytes(), b" ", v.as_bytes(), b" -1"]));
-                0
-            }
-            O::TexFrame => {
-                let x = self.t(obj).clone();
-                (if x.frame_format == 0 { x.frames[a as usize] } else { x.frames[0] }) as isize
-            }
-            O::TexReference => {
-                self.expect(&cat(&[b"Reference ", &o]));
-                0
-            }
-            O::TexDereference => {
-                self.expect(&cat(&[b"TexDereference ", &o]));
-                self.nested();
-                0
-            }
-            O::TexSurfaceDescription => {
-                let surface = self.t(obj).surface;
-                let s = self.world.surf[&surface];
-                // SAFETY: the description the Rust object passes
-                let d = unsafe { &mut *(a as *mut EeGeSurfaceDescription) };
-                d.pixel_format = s[0] as u32;
-                d.pixel_depth = s[1] as u32;
-                d.surface_volatility = s[2] as u32;
-                d.is_3d_renderable = s[3] != 0;
-                d.is_transparency_enabled = s[4] != 0;
-                0
-            }
-            O::TexRecreate => {
-                let r = self.expect_answer(&cat(&[b"TexRecreate ", &o, b" ", &tok(a as usize)]));
-                num(&r[0]) as isize
-            }
-            O::TexAllocatedSize => self.t(obj).alloc as isize,
-            O::TexPackLog => 0,
-        }
-    }
-
     fn description(t: &[&[u8]]) -> EeGeTextureDescription {
         EeGeTextureDescription {
             surface_volatility: unum(t[0]) as u32,
@@ -448,71 +309,6 @@ impl Replay {
             create_mipmaps: t[7] == b"1",
             use_texture_pack: t[8] == b"1",
         }
-    }
-
-    fn call(&mut self) {
-        let line = self.peek().to_vec();
-        self.take();
-        let t = words(&line);
-        let p = self.mgr;
-        let me = self as *mut Replay as *mut c_void;
-        // SAFETY: the object is the replay's; the mock host serves it
-        let ret: Vec<u8> = unsafe {
-            match t[1] {
-                b"new" => {
-                    self.mgr = ee_ge_texman_new(host, me, id(t[2]) as *mut c_void);
-                    (*self.mgr).direct = false;
-                    Vec::new()
-                }
-                b"free" => {
-                    ee_ge_texman_free(p);
-                    Vec::new()
-                }
-                b"load" | b"reload" => {
-                    let (_, name, after) = split_named(&line);
-                    let d = Self::description(&after);
-                    let cname = crate::ge::managers::c_string(&name);
-                    if t[1] == b"load" {
-                        tok(ee_ge_texman_load(p, cname.as_ptr().cast(), &d) as usize)
-                    } else {
-                        ee_ge_texman_reload(p, cname.as_ptr().cast(), &d).to_string().into_bytes()
-                    }
-                }
-                b"make" => tok(ee_ge_texman_make(p, id(t[2]) as *mut c_void) as usize),
-                b"promote" => ee_ge_texman_promote(p, id(t[2]) as *mut c_void).to_string().into_bytes(),
-                b"refresh_all" => ee_ge_texman_refresh_all(p).to_string().into_bytes(),
-                b"remove" => ee_ge_texman_remove(p, id(t[2]) as *mut c_void).to_string().into_bytes(),
-                b"remove_all" => ee_ge_texman_remove_all(p).to_string().into_bytes(),
-                b"set_path" => {
-                    ee_ge_texman_set_path(p, id(t[2]) as *mut c_void);
-                    Vec::new()
-                }
-                b"update_mip" => {
-                    ee_ge_texman_update_mip_filter(p, unum(t[2]) as u32);
-                    Vec::new()
-                }
-                b"dump" => {
-                    self.last_dump = id(t[2]);
-                    ee_ge_texman_dump(p, id(t[2]) as *mut c_void);
-                    Vec::new()
-                }
-                b"footprint" => ee_ge_texman_footprint(&*p).to_string().into_bytes(),
-                b"count" => ee_ge_texman_count(&*p).to_string().into_bytes(),
-                b"screen" => tok(ee_ge_texman_screen(&*p) as usize),
-                b"path" => tok((*p).texture_path() as usize),
-                b"at" => tok(ee_ge_texman_at(&*p, unum(t[2]) as u32) as usize),
-                b"set_screen" => {
-                    ee_ge_texman_set_screen(p, id(t[2]) as *mut c_void);
-                    Vec::new()
-                }
-                _ => self.fail("an unknown call"),
-            }
-        };
-        if let Some(what) = self.failed.take() {
-            panic!("{what}");
-        }
-        let want = if ret.is_empty() { b"ret".to_vec() } else { cat(&[b"ret ", &ret]) };
-        self.expect(&want);
     }
 
     fn state_line(&self, x: usize, e: &Tex) -> Vec<u8> {
@@ -541,52 +337,168 @@ impl Replay {
         ])
     }
 
-    fn sequence(&mut self) {
-        loop {
-            let line = self.peek().to_vec();
-            if line.starts_with(b"call ") {
-                self.call();
-            } else if line.starts_with(b"state ") {
-                // the driver's states, every live texture in id order
-                let states: Vec<Vec<u8>> = self.world.tex.iter().map(|(x, e)| self.state_line(*x, e)).collect();
-                for s in states {
-                    if self.peek() != s.as_slice() {
-                        self.fail(&format!("expected `{}`", String::from_utf8_lossy(&s)));
-                    }
-                    self.at += 1;
-                }
-                // the next block (a call that traced nothing) starts again at the first texture
-                let first = states_first(&self.world);
-                if self.peek().starts_with(b"state ") && Some(words(self.peek())[1].to_vec()) != first {
-                    self.fail("a texture the world does not have");
-                }
-            } else if let Some(text) = line.strip_prefix(b"file ") {
-                let got = self.world.dumps.remove(&self.last_dump).unwrap_or_default();
-                let got: Vec<u8> = got.iter().map(|&c| if c == b'\n' { b'|' } else { c }).collect();
-                if got != text {
-                    self.fail("a different dump");
+    /// The sequence's next line other than a call: true at its end.
+    fn step(&mut self) -> bool {
+        let line = self.peek().to_vec();
+        if line.starts_with(b"state ") {
+            // the driver's states, every live texture in id order
+            let states: Vec<Vec<u8>> = self.world.tex.iter().map(|(x, e)| self.state_line(*x, e)).collect();
+            for s in states {
+                if self.peek() != s.as_slice() {
+                    self.fail(&format!("expected `{}`", String::from_utf8_lossy(&s)));
                 }
                 self.at += 1;
-            } else if line.starts_with(b"end ") {
-                let w = &self.world;
-                let paths: Vec<String> = (1..=3)
-                    .map(|i| w.paths.get(&id(format!("P{i}").as_bytes())).copied().unwrap_or(1).to_string())
-                    .collect();
-                let want = format!(
-                    "end textures {} paths {} locks {} files {}",
-                    w.tex.len(),
-                    paths.join(" "),
-                    w.locks,
-                    w.files
-                );
-                if line != want.as_bytes() {
-                    self.fail(&format!("expected `{want}`"));
-                }
-                return;
-            } else {
-                // the driver's own actions and what the fakes did for them (a texture released by its holder)
-                self.take();
             }
+            // the next block (a call that traced nothing) starts again at the first texture
+            let first = states_first(&self.world);
+            if self.peek().starts_with(b"state ") && Some(words(self.peek())[1].to_vec()) != first {
+                self.fail("a texture the world does not have");
+            }
+        } else if let Some(text) = line.strip_prefix(b"file ") {
+            let got = self.world.dumps.remove(&self.last_dump).unwrap_or_default();
+            let got: Vec<u8> = got.iter().map(|&c| if c == b'\n' { b'|' } else { c }).collect();
+            if got != text {
+                self.fail("a different dump");
+            }
+            self.at += 1;
+        } else if line.starts_with(b"end ") {
+            let w = &self.world;
+            let paths: Vec<String> = (1..=3)
+                .map(|i| w.paths.get(&id(format!("P{i}").as_bytes())).copied().unwrap_or(1).to_string())
+                .collect();
+            let want =
+                format!("end textures {} paths {} locks {} files {}", w.tex.len(), paths.join(" "), w.locks, w.files);
+            if line != want.as_bytes() {
+                self.fail(&format!("expected `{want}`"));
+            }
+            return true;
+        } else {
+            // the driver's own actions and what the fakes did for them (a texture released by its holder)
+            self.take();
+        }
+        false
+    }
+}
+
+/// The driver's nested calls (a fake that called the manager again).
+fn nested(manager: &mut EeGeTextureManager<Mock>) {
+    while replay(|r| r.peek().starts_with(b"call ")) {
+        call(manager);
+    }
+}
+
+/// The fake texture's `Load`: the trace's line, its nested calls, then its result.
+fn replay_load(manager: &mut EeGeTextureManager<Mock>, obj: usize, l: TextureLoad<'_, usize>, screen: usize) -> i32 {
+    let o = tok(obj);
+    let d = l.description;
+    let want = cat(&[
+        b"TexLoad ",
+        &o,
+        b" ",
+        &tok(*l.file),
+        b" ",
+        &tok(screen),
+        format!(" mips {} drop {} ff {} desc ", l.create_mipmaps as u8, l.num_mip_levels_to_drop, l.frame_format)
+            .as_bytes(),
+        &desc_text(d),
+    ]);
+    replay(|r| r.expect(&want));
+    nested(manager);
+    replay(|r| {
+        r.sides();
+        let line = r.peek().to_vec();
+        let t = words(&line);
+        if t.len() != 4 || t[0] != b"=>" || t[2] != b"desc" {
+            r.fail("expected the load's result");
+        }
+        let v: Vec<u64> = t[3].split(|&c| c == b',').map(unum).collect();
+        d.pixel_format = PixelFormatId::from_u32(v[0] as u32).unwrap();
+        d.surface_volatility = v[1] as u32;
+        d.pixel_depth = v[2] as u32;
+        d.is_3d_renderable = v[3] != 0;
+        d.is_transparency_enabled = v[4] != 0;
+        d.no_alpha = v[5] != 0;
+        r.take();
+        num(t[1]) as i32
+    })
+}
+
+/// One of the driver's calls on the manager and its `ret` line.
+fn call(m: &mut EeGeTextureManager<Mock>) {
+    let line = replay(|r| {
+        let line = r.peek().to_vec();
+        r.take();
+        line
+    });
+    let t = words(&line);
+    m.pack_mut().clone_from(&replay(|r| r.pack.clone()));
+    let code = |r: Result<(), i32>| r.err().unwrap_or(OK).to_string().into_bytes();
+    let ret: Vec<u8> = match t[1] {
+        b"load" | b"reload" => {
+            let (_, name, after) = split_named(&line);
+            let d = Replay::description(&after);
+            if t[1] == b"load" {
+                tok(m.load(&mut crate::ge::cppobj::outer_gx(), &name, &d).unwrap_or(0))
+            } else {
+                code(m.reload(&mut crate::ge::cppobj::outer_gx(), &name, &d))
+            }
+        }
+        b"make" => tok(m.make(surface_of(id(t[2])))),
+        b"promote" => {
+            m.promote(id(t[2]));
+            b"0".to_vec()
+        }
+        b"refresh_all" => code(m.refresh_all(&mut crate::ge::cppobj::outer_gx())),
+        b"remove" => code(m.remove(&mut crate::ge::cppobj::outer_gx(), id(t[2]))),
+        b"remove_all" => code(m.remove_all(&mut crate::ge::cppobj::outer_gx())),
+        b"set_path" => {
+            m.set_path(MockPath::of(t[2]).as_ref());
+            Vec::new()
+        }
+        b"update_mip" => {
+            m.update_mip_filter(unum(t[2]) as u32);
+            Vec::new()
+        }
+        b"dump" => {
+            replay(|r| r.last_dump = id(t[2]));
+            m.dump(id(t[2]));
+            Vec::new()
+        }
+        b"footprint" => m.footprint().to_string().into_bytes(),
+        b"count" => m.count().to_string().into_bytes(),
+        b"screen" => tok(screen_id(m.screen())),
+        b"path" => tok(m.texture_path().map_or(0, |path| path.id)),
+        b"at" => tok(m.texture_at(unum(t[2]) as usize).unwrap_or(0)),
+        b"set_screen" => {
+            m.set_screen(screen_of(id(t[2])));
+            Vec::new()
+        }
+        _ => replay(|r| r.fail("an unknown call")),
+    };
+    let want = if ret.is_empty() { b"ret".to_vec() } else { cat(&[b"ret ", &ret]) };
+    replay(|r| r.expect(&want));
+}
+
+/// A sequence of the driver's: its calls, the states and dumps it wrote, its end.
+fn sequence() {
+    let mut manager = None;
+    loop {
+        let line = replay(|r| r.peek().to_vec());
+        if line.starts_with(b"call new ") {
+            let pack = replay(|r| {
+                r.take();
+                r.pack.clone()
+            });
+            manager = Some(EeGeTextureManager::new(&MOCK, Some(1), MockPath::of(words(&line)[2]).as_ref(), pack));
+            replay(|r| r.expect(b"ret"));
+        } else if line == b"call free" {
+            replay(|r| r.take());
+            manager.take().expect("a made manager").destroy(&mut crate::ge::cppobj::outer_gx());
+            replay(|r| r.expect(b"ret"));
+        } else if line.starts_with(b"call ") {
+            call(manager.as_deref_mut().expect("a made manager"));
+        } else if replay(Replay::step) {
+            return;
         }
     }
 }
@@ -596,20 +508,228 @@ fn states_first(w: &World) -> Option<Vec<u8>> {
     w.tex.keys().next().map(|&x| tok(x))
 }
 
-unsafe fn host(owner: *mut c_void, op: EeGeManOp, obj: *mut c_void, a: isize, b: isize, c: isize) -> isize {
-    // SAFETY: the owner is the replay running the sequence
-    let r = unsafe { &mut *(owner as *mut Replay) };
-    if r.failed.is_some() {
-        return 0;
+/// The traced fakes of the driver: each call out of the manager is the trace's next line (or a world read).
+struct Mock;
+
+/// A traced path: the trace's token. The manager's clone is `PathReference`, the drop of that clone
+/// `PathDereference`; the replay's own value (`held` false) is neither.
+struct MockPath {
+    id: usize,
+    held: bool,
+}
+
+impl MockPath {
+    /// The trace's path token (`0`: none).
+    fn of(token: &[u8]) -> Option<MockPath> {
+        let id = id(token);
+        (id != 0).then_some(MockPath { id, held: false })
     }
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| r.op(op, obj as usize, a, b, c))) {
-        Ok(v) => v,
-        Err(e) => {
-            let what = e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()));
-            r.failed = Some(what.unwrap_or_default());
-            0
+}
+
+impl Clone for MockPath {
+    fn clone(&self) -> Self {
+        replay(|r| r.expect(&cat(&[b"PathReference ", &tok(self.id)])));
+        MockPath { id: self.id, held: true }
+    }
+}
+
+impl Drop for MockPath {
+    fn drop(&mut self) {
+        if self.held {
+            replay(|r| r.expect(&cat(&[b"PathDereference ", &tok(self.id)])));
         }
     }
+}
+
+static MOCK: Mock = Mock;
+
+/// The stage setting's index in the trace (`EeGeTexStage`: alpha 1 .. addressing 7) and its value (the bias's bits).
+fn stage_index(setting: StageSetting) -> (usize, u32) {
+    match setting {
+        StageSetting::AlphaMode(v) => (1, v),
+        StageSetting::ColorMode(v) => (2, v),
+        StageSetting::MagFilterMode(v) => (3, v),
+        StageSetting::MinFilterMode(v) => (4, v),
+        StageSetting::MipFilterMode(v) => (5, v),
+        StageSetting::MipMapBias(v) => (6, v.to_bits()),
+        StageSetting::TextureAddressingMode(v) => (7, v),
+    }
+}
+
+/// Record the real mutex and guard lifetimes in the driver's call stream.
+pub(super) struct TextureLock {
+    gate: std::sync::Arc<parking_lot::ReentrantMutex<()>>,
+    id: usize,
+}
+
+impl Default for TextureLock {
+    fn default() -> Self {
+        Self { gate: Default::default(), id: id(&replay(|r| r.expect_answer(b"LockCreate"))[0]) }
+    }
+}
+
+impl Drop for TextureLock {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            assert!(!self.gate.is_locked());
+            replay(|r| {
+                let d = r.world.depth.get(&self.id).copied().unwrap_or(0).to_string();
+                r.expect(&cat(&[b"LockDestroy ", &tok(self.id), b" depth ", d.as_bytes()]));
+            });
+        }
+    }
+}
+
+impl TextureLock {
+    pub(super) fn lock_arc(&self) -> impl Sized {
+        struct Leave(usize);
+        impl Drop for Leave {
+            fn drop(&mut self) {
+                if !std::thread::panicking() {
+                    replay(|r| r.expect(&cat(&[b"LockLeave ", &tok(self.0)])));
+                }
+            }
+        }
+        let guard = self.gate.lock_arc();
+        replay(|r| r.expect(&cat(&[b"LockEnter ", &tok(self.id)])));
+        (guard, Leave(self.id))
+    }
+}
+
+impl ManagerHost for Mock {
+    type Manager = usize;
+    type Texture = usize;
+    type File = usize;
+    type Path = MockPath;
+    type DumpFile = usize;
+
+    fn dump_text(&self, file: usize, text: &[u8]) {
+        replay(|r| r.world.dumps.entry(file).or_default().extend_from_slice(text));
+    }
+    fn find_file(&self, path: Option<&MockPath>, name: &[u8]) -> Result<usize, FindError> {
+        let path = path.map_or(0, |path| path.id);
+        let r = replay(|r| r.expect_answer(&cat(&[b"TexFindFile ", &tok(path), b" [", name, b"]"])));
+        // The golden's statuses: 0, else a missing file.
+        match num(&r[0]) as i32 {
+            OK => Ok(id(&r[1])),
+            _ => Err(FindError::NotFound),
+        }
+    }
+    fn free_file(&self, file: usize) {
+        replay(|r| r.expect(&cat(&[b"TexFreeFile ", &tok(file)])));
+    }
+    fn texture_new(&self, _manager: usize) -> usize {
+        replay(|r| r.expect_new(b"TexNew", &[b"G"]))
+    }
+    fn texture_new_on_surface(&self, _manager: usize, surface: SurfaceShell) -> usize {
+        let surface = surface_id(surface);
+        replay(|r| r.expect_new(b"TexNewFromSurface", &[&tok(surface), b"G"]))
+    }
+    fn texture_reference_count(&self, texture: usize) -> u32 {
+        replay(|r| r.t(texture).refs as u32)
+    }
+    fn texture_reference(&self, texture: usize) {
+        replay(|r| r.expect(&cat(&[b"Reference ", &tok(texture)])));
+    }
+    fn texture_release(&self, _gx: &mut dyn Gx, texture: usize) {
+        replay(|r| r.expect(&cat(&[b"BaseDereference ", &tok(texture)])));
+    }
+    fn texture_dereference(&self, manager: &mut EeGeTextureManager<Self>, _gx: &mut dyn Gx, texture: usize) {
+        replay(|r| r.expect(&cat(&[b"TexDereference ", &tok(texture)])));
+        nested(manager);
+    }
+    fn texture_load(
+        &self,
+        manager: &mut EeGeTextureManager<Self>,
+        _gx: &mut dyn Gx,
+        texture: usize,
+        load: TextureLoad<'_, usize>,
+        screen: Option<ScreenShell>,
+    ) -> i32 {
+        replay_load(manager, texture, load, screen_id(screen))
+    }
+    fn texture_facts(&self, texture: usize) -> TextureFacts {
+        let x = replay(|r| r.t(texture).clone());
+        TextureFacts {
+            from_pack: x.pack,
+            pack_mip_levels: x.pack_mips as i32,
+            drop: x.drop as u32,
+            create_mipmaps: x.mips,
+            frame_format: x.frame_format as u32,
+            frame_count: x.count as u32,
+        }
+    }
+    fn set_texture_pack(&self, texture: usize, from_pack: bool, levels: i32) {
+        replay(|r| {
+            let x = r.t(texture);
+            x.pack = from_pack;
+            x.pack_mips = levels as i64;
+        });
+    }
+    fn set_texture_drop(&self, texture: usize, drop: u32) {
+        replay(|r| r.t(texture).drop = drop as u64);
+    }
+    fn set_texture_managed(&self, texture: usize) {
+        replay(|r| r.t(texture).managed = true);
+    }
+    fn set_texture_promoted(&self, texture: usize) {
+        replay(|r| r.expect(&cat(&[b"TexSetPromoted ", &tok(texture), b" 1"])));
+    }
+    fn set_texture_logical_shift(&self, texture: usize, shift: u32) {
+        replay(|r| r.expect(&cat(&[b"TexSetLogicalShift ", &tok(texture), b" ", shift.to_string().as_bytes()])));
+    }
+    fn texture_stage(&self, texture: usize) -> TextureStage {
+        let s = replay(|r| r.t(texture).stage);
+        TextureStage {
+            texture: 0,
+            alpha_mode: s[0] as u32,
+            color_mode: s[1] as u32,
+            mag_filter_mode: s[2] as u32,
+            min_filter_mode: s[3] as u32,
+            mip_filter_mode: s[4] as u32,
+            mip_map_bias: f32::from_bits(s[5] as u32),
+            texture_addressing_mode: s[6] as u32,
+        }
+    }
+    fn set_texture_stage(&self, texture: usize, setting: StageSetting) {
+        let (index, value) = stage_index(setting);
+        replay(|r| {
+            r.expect(&cat(&[
+                b"TexSetStage ",
+                &tok(texture),
+                b" ",
+                index.to_string().as_bytes(),
+                b" ",
+                value.to_string().as_bytes(),
+                b" -1",
+            ]))
+        });
+    }
+    fn texture_frame(&self, texture: usize, frame: u32) -> Option<usize> {
+        let x = replay(|r| r.t(texture).clone());
+        let frame = if x.frame_format == 0 { x.frames[frame as usize] } else { x.frames[0] };
+        (frame != 0).then_some(frame)
+    }
+    fn texture_surface_description(&self, texture: usize, d: &mut EeGeSurfaceDescription) {
+        let s = replay(|r| {
+            let surface = r.t(texture).surface;
+            r.world.surf[&surface]
+        });
+        d.pixel_format = PixelFormatId::from_u32(s[0] as u32).unwrap();
+        d.pixel_depth = s[1] as u32;
+        d.surface_volatility = s[2] as u32;
+        d.is_3d_renderable = s[3] != 0;
+        d.is_transparency_enabled = s[4] != 0;
+    }
+    fn texture_recreate(&self, _gx: &mut dyn Gx, texture: usize, screen: Option<ScreenShell>) -> i32 {
+        let screen = screen_id(screen);
+        let r = replay(|r| r.expect_answer(&cat(&[b"TexRecreate ", &tok(texture), b" ", &tok(screen)])));
+        num(&r[0]) as i32
+    }
+    fn texture_allocated_size(&self, texture: usize) -> u32 {
+        replay(|r| r.t(texture).alloc as u32)
+    }
+    fn texture_pack_log(&self, _texture: usize, _name: &[u8], _dropped: i32) {}
 }
 
 #[test]
@@ -619,18 +739,20 @@ fn the_texture_managers_golden_sequences_replay() {
     assert!(seqs.len() >= 40);
     let _globals = managers::test_globals();
     let mut lines_replayed = 0;
+    let mut pack = TexturePack::default();
     for (n, lines) in seqs {
         let count = lines.len();
-        let mut r =
-            Replay { lines, at: 0, world: World::default(), mgr: std::ptr::null_mut(), last_dump: 0, failed: None };
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| r.sequence()));
+        let r = Replay { lines, at: 0, world: World::default(), last_dump: 0, pack };
+        REPLAY.with_borrow_mut(|replay| *replay = Some(r));
+        let result = std::panic::catch_unwind(sequence);
+        let r = REPLAY.with_borrow_mut(|replay| replay.take()).expect("the replay");
+        pack = r.pack;
         if let Err(e) = result {
             let what = e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()));
             panic!("sequence {n}: {}", what.unwrap_or_default());
         }
         lines_replayed += count;
     }
-    with_pack(|k| k.set(b"", 0, 0));
     assert!(lines_replayed > 10000, "{lines_replayed}");
 }
 
@@ -647,80 +769,10 @@ fn the_surface_description_follows_the_texture_description() {
         create_mipmaps: true,
         use_texture_pack: true,
     };
-    let mut d = EeGeSurfaceDescription { kind: 6, width: 9, ..Default::default() };
+    let mut d = EeGeSurfaceDescription { kind: SurfaceType::MipMappedTexture, width: 9, ..Default::default() };
     surface_description_for(&t, &mut d);
-    assert_eq!((d.pixel_depth, d.pixel_format, d.no_alpha), (32, managers::FORMAT_A8R8G8B8, true));
+    assert_eq!((d.pixel_depth, d.pixel_format, d.no_alpha), (32, PixelFormatId::A8R8G8B8, true));
     assert_eq!((d.surface_volatility, d.is_3d_renderable, d.is_transparency_enabled), (2, true, false));
-    assert_eq!((d.kind, d.width), (6, 9), "the rest as it was");
-    assert_eq!(buffered(vec![b'a'; 100], 64).len(), 64);
-}
-
-/// A texture's host that answers nothing (the direct path's test makes no call out but the stage setters' marks).
-unsafe fn quiet_tex_host(
-    _owner: *mut c_void,
-    _op: crate::ge::texobj_tex::EeGeTexOp,
-    _obj: *mut c_void,
-    _a: isize,
-    _b: isize,
-    _c: isize,
-) -> isize {
-    0
-}
-
-/// LLE round 8: the texture operations a C++-made manager answers on the texture's Rust object (`tex_direct`) give
-/// what the C++ host's forwarder gave: the getters' casts, the setters' values, the stage and its bias bits, the
-/// reference count read in place; the operations the C++ keeps are not answered.
-#[test]
-fn a_cpp_managers_texture_operations_are_the_forwarders_calls() {
-    use crate::ge::cppobj::CppCounted;
-    use crate::ge::texobj_tex::{self as tex, EeGeTexVal};
-    let mut cpp = CppCounted { kind: 0, count: 3, rust: std::ptr::null_mut() };
-    let obj = &mut cpp as *mut CppCounted as usize;
-    let t = EeGeTexture::create(quiet_tex_host, obj, 0);
-    cpp.rust = t.cast();
-    unsafe {
-        let d = |op, a: isize, b: isize| tex_direct(op, obj, a, b);
-        assert_eq!(d(EeGeManOp::RefCount, 0, 0), Some(3));
-        assert_eq!(d(EeGeManOp::TexReference, 0, 0), Some(0));
-        assert_eq!(cpp.count, 4, "Reference() is the count's increment");
-        // the setters and their getters
-        assert_eq!(d(EeGeManOp::TexSet, EeGeTexField::FromPack as isize, 5), Some(0));
-        assert_eq!(tex::ee_ge_tex_get(t, EeGeTexVal::FromPack), 1, "SetIsFromTexturePack(b != 0)");
-        assert_eq!(d(EeGeManOp::TexGet, EeGeTexField::FromPack as isize, 0), Some(1));
-        d(EeGeManOp::TexSet, EeGeTexField::PackMipLevels as isize, -2);
-        assert_eq!(d(EeGeManOp::TexGet, EeGeTexField::PackMipLevels as isize, 0), Some(-2), "long, sign-extended");
-        d(EeGeManOp::TexSet, EeGeTexField::NumMipLevelsToDrop as isize, 3);
-        assert_eq!(d(EeGeManOp::TexGet, EeGeTexField::NumMipLevelsToDrop as isize, 0), Some(3));
-        d(EeGeManOp::TexSet, EeGeTexField::IsManaged as isize, 9);
-        assert_eq!(tex::ee_ge_tex_get(t, EeGeTexVal::IsManaged), 1);
-        d(EeGeManOp::TexSet, EeGeTexField::Promoted as isize, 1);
-        assert_eq!(tex::ee_ge_tex_get(t, EeGeTexVal::IsPromoted), 1, "SetIsPromoted");
-        assert_eq!(d(EeGeManOp::TexGet, EeGeTexField::FrameCount as isize, 0), Some(1));
-        assert_eq!(d(EeGeManOp::TexGet, EeGeTexField::FrameFormat as isize, 0), Some(1));
-        assert_eq!(d(EeGeManOp::TexGet, EeGeTexField::CreateMipMaps as isize, 0), Some(0));
-        // the stage: the constructor's, then a setter and the bias as its bits
-        assert_eq!(d(EeGeManOp::TexStage, EeGeTexStage::TextureAddressingMode as isize, 0), Some(ADDRESSING_CLAMP));
-        assert_eq!(d(EeGeManOp::TexStage, EeGeTexStage::MipFilterMode as isize, 0), Some(MIP_FILTER_POINT));
-        d(EeGeManOp::TexSetStage, EeGeTexStage::ColorMode as isize, STAGE_OP_MODULATE);
-        assert_eq!(d(EeGeManOp::TexStage, EeGeTexStage::ColorMode as isize, 0), Some(STAGE_OP_MODULATE));
-        assert_eq!((*tex::ee_ge_tex_stage(t)).color_mode, STAGE_OP_MODULATE as u32);
-        d(EeGeManOp::TexSetStage, EeGeTexStage::MipMapBias as isize, 1.5f32.to_bits() as isize);
-        assert_eq!((*tex::ee_ge_tex_stage(t)).mip_map_bias, 1.5);
-        assert_eq!(d(EeGeManOp::TexStage, EeGeTexStage::MipMapBias as isize, 0), Some(1.5f32.to_bits() as isize));
-        assert_eq!(
-            d(EeGeManOp::TexFrame, 0, 0),
-            Some(tex::ee_ge_tex_frame_texture(&*t, 0) as isize),
-            "GetFrameTexture"
-        );
-        // the surface description from the texture's surface, through the texture's own host (here 0s)
-        let mut desc = EeGeSurfaceDescription { pixel_format: 7, kind: 5, ..Default::default() };
-        assert_eq!(d(EeGeManOp::TexSurfaceDescription, &mut desc as *mut EeGeSurfaceDescription as isize, 0), Some(0));
-        assert_eq!((desc.pixel_format, desc.kind), (0, 5), "the surface's five values, the rest kept");
-        // what stays the C++'s
-        for op in [EeGeManOp::TexNew, EeGeManOp::BaseDereference, EeGeManOp::LockEnter] {
-            assert_eq!(d(op, 0, 0), None, "{op:?}");
-        }
-        assert_eq!(d(EeGeManOp::TexGet, 99, 0), None, "an unknown field");
-        drop(Box::from_raw(t));
-    }
+    assert_eq!((d.kind, d.width), (SurfaceType::MipMappedTexture, 9), "the rest as it was");
+    assert_eq!(buffered(vec![b'a'; 100], 64).len(), 63, "the text a 64-byte C buffer holds");
 }

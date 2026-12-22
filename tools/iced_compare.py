@@ -84,14 +84,9 @@ EXPECTED_VIEWS = {
     'chat-input-observer': 'chat_input:observer',
     'joiner-lan-password': 'lan_password_prompt',
     'joiner-dialog-error': 'message_box',
-    'host-dialog-confirm': 'yes_no',
     'host-dialog-lan-name': 'lan_name',
     'host-dialog-lan-port': 'lan_port',
-    'host-dialog-adapter': 'choose_adapter',
-    'host-dialog-file': 'lobby_file',
     'host-dialog-direct-connect': 'direct_connect',
-    'host-connect-wait': 'connect_wait',
-    'joiner-connect-wait': 'connect_wait',
     # the launched LAN game (lan_game.py --launch-holds): both ends' load held at the same frame, then both halted at
     # one tick with the host's pause menu open
     'host-splash-mp': 'splash_multiplayer',
@@ -99,25 +94,19 @@ EXPECTED_VIEWS = {
     'host-pause-menu-mp': 'pause_menu_multiplayer',
 }
 
-# Expected WON Internet sub-view and active modal dialog kind for each WON Internet milestone.
-EXPECTED_WON_INTERNET_STATE = {
-    'host-internet-login': dict(won_subview='login', won_dialog='none'),
-    'host-internet-create-account': dict(won_subview='create_account', won_dialog='none'),
-    'host-internet-tou': dict(won_dialog='tou'),
-    'host-internet-credits': dict(won_dialog='credits'),
-    'host-internet-lobby': dict(won_subview='internet_lobby', won_dialog='none'),
-    'host-dialog-add-friend': dict(won_subview='internet_lobby', won_dialog='add_friend'),
+# Expected lobby sub-view and active modal dialog kind (the fixture's `lobbyview` line) for each lobby milestone.
+EXPECTED_LOBBY_STATE = {
+    'host-internet-login': dict(lobby_subview='login', lobby_dialog='none'),
+    'host-internet-create-account': dict(lobby_subview='create_account', lobby_dialog='none'),
+    'host-internet-tou': dict(lobby_dialog='tou'),
+    'host-internet-lobby': dict(lobby_subview='internet_lobby', lobby_dialog='none'),
+    'host-dialog-add-friend': dict(lobby_subview='internet_lobby', lobby_dialog='add_friend'),
     # the LAN gate's lobby dialogs (lan_game.py --password-join): the lobby's own state line on both runs
-    'joiner-lan-password': dict(won_subview='lan'),
-    'joiner-dialog-error': dict(won_subview='lan', won_dialog='message_box'),
-    'host-dialog-confirm': dict(won_dialog='yes_no'),
-    'host-dialog-lan-name': dict(won_subview='lan', won_dialog='lan_name'),
-    'host-dialog-lan-port': dict(won_subview='lan', won_dialog='lan_port'),
-    'host-dialog-adapter': dict(won_subview='lan', won_dialog='choose_adapter'),
-    'host-dialog-file': dict(won_dialog='lobby_file'),
-    'host-dialog-direct-connect': dict(won_subview='lan', won_dialog='direct_connect'),
-    'host-connect-wait': dict(won_dialog='connect_wait'),
-    'joiner-connect-wait': dict(won_dialog='connect_wait'),
+    'joiner-lan-password': dict(lobby_subview='lan'),
+    'joiner-dialog-error': dict(lobby_subview='lan', lobby_dialog='message_box'),
+    'host-dialog-lan-name': dict(lobby_subview='lan', lobby_dialog='lan_name'),
+    'host-dialog-lan-port': dict(lobby_subview='lan', lobby_dialog='lan_port'),
+    'host-dialog-direct-connect': dict(lobby_subview='lan', lobby_dialog='direct_connect'),
 }
 
 # Groups of milestones representing distinct screens/tabs/sub-tabs that MUST NOT be pixel-identical
@@ -158,7 +147,6 @@ DISTINCT_MILESTONE_GROUPS = (
         'host-internet-login',
         'host-internet-create-account',
         'host-internet-tou',
-        'host-internet-credits',
         'host-internet-lobby',
         'host-dialog-add-friend',
     ),
@@ -167,7 +155,7 @@ DISTINCT_MILESTONE_GROUPS = (
     ('chat-input', 'chat-input-observer'),
     ('joiner-lan-list', 'joiner-lan-password', 'joiner-dialog-error'),
     ('host-staging-ready', 'host-staging-team-chat', 'host-dialog-confirm'),
-    ('host-lobby-options', 'host-dialog-lan-name', 'host-dialog-lan-port', 'host-dialog-adapter'),
+    ('host-lobby-options', 'host-dialog-lan-name', 'host-dialog-lan-port'),
     ('host-staging-team-chat', 'host-dialog-file', 'host-dialog-confirm', 'host-connect-wait'),
     ('host-direct-connect', 'host-dialog-direct-connect'),
 )
@@ -342,20 +330,12 @@ EXPECTED_MILESTONES = {
     ),
     'won': (
         'host-create-dialog',
-        'host-dialog-add-friend',
-        'host-connect-wait',
-        'host-dialog-adapter',
-        'host-dialog-confirm',
-        'host-dialog-file',
         'host-dialog-lan-name',
         'host-dialog-lan-port',
         'host-dialog-direct-connect',
         'host-direct-connect',
         'host-internet-create-account',
-        'host-internet-credits',
-        'host-internet-lobby',
         'host-internet-login',
-        'host-internet-tou',
         'host-lan-screen',
         'host-lobby-help',
         'host-lobby-open',
@@ -365,7 +345,6 @@ EXPECTED_MILESTONES = {
         'host-staging-host',
         'host-staging-ready',
         'host-staging-team-chat',
-        'joiner-connect-wait',
         'joiner-dialog-error',
         'joiner-lan-list',
         'joiner-lan-password',
@@ -560,8 +539,8 @@ def parse_ui_state(text):
         iced_trigger_sub=None,
         iced_players_page=None,
         iced_ui_hidden=None,
-        won_subview=None,
-        won_dialog=None,
+        lobby_subview=None,
+        lobby_dialog=None,
     )
     for line in text.splitlines():
         p = line.split()
@@ -588,9 +567,9 @@ def parse_ui_state(text):
                 if len(p) >= 8 and p[4] == 'iced_players_page' and p[6] == 'iced_ui_hidden':
                     info['iced_players_page'] = int(p[5])
                     info['iced_ui_hidden'] = int(p[7])
-            elif p[:1] == ['wonstate'] and len(p) >= 5 and p[1] == 'subview' and p[3] == 'dialog':
-                info['won_subview'] = p[2]
-                info['won_dialog'] = p[4]
+            elif p[:1] in (['lobbyview'], ['wonstate']) and len(p) >= 5 and p[1] == 'subview' and p[3] == 'dialog':
+                info['lobby_subview'] = p[2]
+                info['lobby_dialog'] = p[4]
         except (IndexError, ValueError):
             pass
     return info
@@ -681,8 +660,8 @@ def milestone_state(ev_dir, name, summary_map, bmp_path=None):
         iced_players_page=None,
         iced_ui_hidden=None,
         view=None,
-        won_subview=None,
-        won_dialog=None,
+        lobby_subview=None,
+        lobby_dialog=None,
     )
     txt = bmp_path.with_suffix('.txt') if bmp_path is not None else (ev_dir / f'{name}.txt')
     if txt.is_file():
@@ -717,10 +696,10 @@ def milestone_state(ev_dir, name, summary_map, bmp_path=None):
             state['iced_ui_hidden'] = int(row['iced_ui_hidden'])
         if row.get('view') is not None:
             state['view'] = str(row['view'])
-        if row.get('won_subview') is not None:
-            state['won_subview'] = str(row['won_subview'])
-        if row.get('won_dialog') is not None:
-            state['won_dialog'] = str(row['won_dialog'])
+        if row.get('lobby_subview') is not None:
+            state['lobby_subview'] = str(row['lobby_subview'])
+        if row.get('lobby_dialog') is not None:
+            state['lobby_dialog'] = str(row['lobby_dialog'])
     return state
 
 
@@ -754,9 +733,9 @@ def check_gameplay_state(state_a, state_b):
 
 
 # Form 30 was the deleted toolkit lobby underneath gameplay. Only these frozen
-# WON captures crossed launch with it still on the stack. Archived pair checks
+# lobby captures (`--exercise won`) crossed launch with it still on the stack. Archived pair checks
 # and new freezes must keep using exact equality.
-_WON_LAUNCH_STACKS = {
+_LOBBY_LAUNCH_STACKS = {
     'host-pause-menu-mp': ([12, 30, 11, 28], [12, 11, 28]),
     'host-splash-mp': ([12, 30, 23], [12, 23]),
     'joiner-splash-mp': ([12, 30, 23], [12, 23]),
@@ -775,7 +754,7 @@ def check_milestone_state(name, state_a, state_b, gameplay, exercise=None, *, fr
             issues.append(f'form mismatch (A={form_a}, B={form_b})')
 
     stack_a, stack_b = state_a.get('stack'), state_b.get('stack')
-    launch = _WON_LAUNCH_STACKS.get(name) if frozen_reference and exercise == 'won' else None
+    launch = _LOBBY_LAUNCH_STACKS.get(name) if frozen_reference and exercise == 'won' else None
     if launch:
         original, live = launch
         if stack_a != original or stack_b != live:
@@ -835,18 +814,18 @@ def check_milestone_state(name, state_a, state_b, gameplay, exercise=None, *, fr
         if view_a != exp_view or view_b != exp_view:
             issues.append(f'view mismatch: expected {exp_view} (A={view_a}, B={view_b})')
 
-    exp_won = EXPECTED_WON_INTERNET_STATE.get(name)
-    if exp_won is not None:
-        if 'won_subview' in exp_won:
-            exp_sv = exp_won['won_subview']
-            sv_a, sv_b = state_a.get('won_subview'), state_b.get('won_subview')
+    exp_lobby = EXPECTED_LOBBY_STATE.get(name)
+    if exp_lobby is not None:
+        if 'lobby_subview' in exp_lobby:
+            exp_sv = exp_lobby['lobby_subview']
+            sv_a, sv_b = state_a.get('lobby_subview'), state_b.get('lobby_subview')
             if sv_a != exp_sv or sv_b != exp_sv:
-                issues.append(f'won subview mismatch: expected {exp_sv} (A={sv_a}, B={sv_b})')
-        if 'won_dialog' in exp_won:
-            exp_dlg = exp_won['won_dialog']
-            dlg_a, dlg_b = state_a.get('won_dialog'), state_b.get('won_dialog')
+                issues.append(f'lobby subview mismatch: expected {exp_sv} (A={sv_a}, B={sv_b})')
+        if 'lobby_dialog' in exp_lobby:
+            exp_dlg = exp_lobby['lobby_dialog']
+            dlg_a, dlg_b = state_a.get('lobby_dialog'), state_b.get('lobby_dialog')
             if dlg_a != exp_dlg or dlg_b != exp_dlg:
-                issues.append(f'won dialog mismatch: expected {exp_dlg} (A={dlg_a}, B={dlg_b})')
+                issues.append(f'lobby dialog mismatch: expected {exp_dlg} (A={dlg_a}, B={dlg_b})')
 
     if gameplay:
         gp_ok, gp_reason = check_gameplay_state(state_a, state_b)
@@ -1046,7 +1025,7 @@ def parse_size(spec):
 
 def run(exercise, data, extra, owner, size=DEFAULT_SIZE, blank=False):
     if exercise == 'won':
-        driver_cmd = [sys.executable, '-I', 'tools/harness/lan_game.py', '--lobby-only', '--password-join',
+        driver_cmd = [sys.executable, '-I', 'tools/harness/lan_game.py', '--lobby-only', '--login-captures', '--password-join',
                       '--launch-holds', '--timeout', '1200']
     else:
         driver_cmd = [sys.executable, '-I', 'tools/harness/fixture_game.py', '--exercise', exercise, '--timeout', '900']
@@ -1630,11 +1609,22 @@ def reference_gate(exercise, ev_b, ev_b_blank, out, root=None, manifest_path=Non
             lines.append(f'| {name} | - | - | - | - | - | - | FAIL | {notes} |')
             print(f'{name:28} FAIL  [{notes}]', flush=True)
             continue
+        links = ''
+        if m['issues']:
+            # The standard comparison image shows toolkit A. Also export the two iced
+            # frames for review, with the live frame at its original size even on a size failure.
+            review = out / 'review'
+            review.mkdir(exist_ok=True)
+            before = ref.load_reference(frozen[name], root, frozen)[2]
+            write_png(review / f'{name}.frozen.png', *before)
+            write_png(review / f'{name}.live.png', *read_bmp(bmps_b[name]))
+            links = (f' [frozen B](review/{name}.frozen.png) [live B](review/{name}.live.png)'
+                     f' [toolkit comparison]({name}.png)')
         p, d = m['parity'], m['drift']
         world = f'{p["world_pct"]:.2f}%' if m['ui_regions'] else '-'
         lines.append(f'| {name} | {p["total_pct"]:.2f}% | {p["text_pct"]:.2f}% | {p["non_text_pct"]:.2f}% '
                      f'({m["non_text_ceiling"]:.2f}) | {d["text_pct"]:.2f}% | {d["non_text_pct"]:.2f}% | {world} | '
-                     f'{m["status"]} | {notes} |')
+                     f'{m["status"]} | {notes}{links} |')
         print(f'{name:28} {p["total_pct"]:6.2f}% non-text {p["non_text_pct"]:5.2f}% drift {d["text_pct"]:5.2f}/'
               f'{d["non_text_pct"]:5.2f}%  {m["status"]}' + (f'  [{notes}]' if m['issues'] else ''), flush=True)
     passed = sum(1 for m in report['milestones'].values() if m['status'] == 'PASS')

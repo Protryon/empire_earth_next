@@ -1,8 +1,8 @@
-//! The relay's frames (`GET /v1/games/{gameId}/relay`, binary WebSocket messages): the lockstep byte streams,
+//! The relay's frames (`GET /v1/games/{gameId}/relay`, binary WebSocket messages): the lockstep's traffic,
 //! unchanged, multiplexed by peer.
 //!
-//! A frame is `[u8 channel][u16 peer, big-endian][payload]`. Channel 0 carries the game stream (the LAN's TCP
-//! 33334), 1 the transfer stream (33335), 2 control messages ([`Control`], JSON). The host's connection carries every
+//! A frame is `[u8 channel][u16 peer, big-endian][payload]`. Channel 0 carries the game's datagrams (the LAN's UDP
+//! 33334, one per frame), 1 the transfer stream (33335), 2 control messages ([`Control`], JSON). The host's connection carries every
 //! peer's streams, told apart by `peer`; a client's carries only its own, with `peer` its own number. Peer 0 is the
 //! host ([`HOST_PEER`]).
 
@@ -24,7 +24,7 @@ pub const MAX_PAYLOAD: usize = 64 * 1024;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum Channel {
-    /// The lockstep game stream (TCP 33334 on a LAN).
+    /// The lockstep game traffic (UDP datagrams on 33334 on a LAN), one datagram per frame.
     Game = 0,
     /// The transfer stream (TCP 33335 on a LAN).
     Transfer = 1,

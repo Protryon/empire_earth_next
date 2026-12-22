@@ -3,6 +3,7 @@
 use super::*;
 use crate::gfx::effect_2d::{effect2d, effect2d_file};
 use crate::gfx::effect_confirm::{EeGfxConfirmGoal, EeGfxConfirmUnit};
+use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::effect_state::EE_GFX_EFFECT_KIND_SHOCKWAVE;
 use crate::gfx::effect_vent::EeGfxFrames;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
@@ -15,7 +16,7 @@ struct Host {
 }
 
 impl Effect2DHost for Host {
-    fn base_queue(&mut self) -> i32 {
+    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32 {
         self.calls.push("base".into());
         self.base
     }
@@ -28,7 +29,7 @@ impl Effect2DHost for Host {
     fn frames(&mut self, _index: u32) -> EeGfxFrames {
         EeGfxFrames::default()
     }
-    fn move_to_point(&mut self, _at: Ge3DPoint) {
+    fn move_to_point(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord, _at: Ge3DPoint) {
         self.calls.push("move".into());
     }
     fn model(&mut self) -> EeGfxModel {
@@ -40,7 +41,7 @@ impl Effect2DHost for Host {
     fn confirm_enemy(&mut self) -> bool {
         false
     }
-    fn confirm_goal(&mut self, _goal_index: u32, _tile_x: i32, _tile_y: i32) -> EeGfxConfirmGoal {
+    fn confirm_goal(&mut self, _goal_index: u32, _tile: [i32; 2]) -> EeGfxConfirmGoal {
         EeGfxConfirmGoal::NoUnit
     }
     fn confirm_unit(&mut self) -> EeGfxConfirmUnit {
@@ -52,11 +53,8 @@ impl Effect2DHost for Host {
     fn terrain_z(&mut self, _x: f32, _y: f32) -> f32 {
         0.0
     }
-    fn command_texture(&mut self, _index: u32) -> EeGfxTexture {
-        EeGfxTexture::NONE
-    }
-    fn spawn_point(&mut self, kind: u32) -> Ge3DPoint {
-        self.calls.push(format!("spawn {kind}"));
+    fn spawn_point(&mut self, kind: TagKind) -> Ge3DPoint {
+        self.calls.push(format!("spawn {}", kind.0));
         Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 }
     }
     fn object_media(&mut self) -> i32 {
@@ -203,12 +201,12 @@ fn load_and_save_the_age() {
     r.aged.age = 0.375;
     let mut h = Host::default();
     let mut f = Mem(Vec::new(), 0);
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut f, 0, 0, &mut h), 0);
+    assert_eq!(effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut f, SaveVersion::default(), &mut h), 0);
     assert_eq!(f.0, [0.375f32.to_bits()]);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SHOCKWAVE);
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut f, 0, 0, &mut h), 0);
+    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut f, SaveVersion::default(), &mut h), 0);
     assert_eq!((back.aged.age, h.calls.as_slice()), (0.375, ["media".to_string()].as_slice()));
     // a short file: the read's error (the media's result ignored)
     let mut h = Host { media: 5, ..Default::default() };
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut f, 0, 0, &mut h), 3);
+    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut f, SaveVersion::default(), &mut h), 3);
 }

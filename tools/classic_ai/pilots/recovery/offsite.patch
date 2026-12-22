@@ -1,0 +1,26 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -912,12 +912,17 @@
+                 if near >= 8 then
+                     local since = bm.blocked and bm.blocked[id] or view.time
+                     if view.time - since >= 60000 then
+-                        if ai.delete({id}) == "ok" then
+-                            local key = string.format("%s@%d,%d", b.type, b.x, b.y)
+-                            bm.stalls = bm.stalls or {}
+-                            bm.stalls[key] = {n = 2, t = view.time, class = b.type, x = b.x, y = b.y}
+-                            print(string.format("classic_lua build.blocked id=%d class=%s x=%d y=%d near=%d ms=%d",
+-                                id, b.type, b.x, b.y, near, view.time - since))
++                        local tx, ty = R.town(view)
++                        if tx then
++                            local clear = {}
++                            for k, worker in ipairs(crew) do
++                                if loc.action[k] == "build" and d2(loc.x[k], loc.y[k], b.x, b.y) <= 2 then
++                                    clear[#clear + 1] = worker
++                                end
++                            end
++                            if #clear > 0 and ai.move(clear, tx, ty) == "ok" then
++                                print(string.format("classic_lua build.clear id=%d near=%d moved=%d", id, near, #clear))
++                            end
+                         end
+                     else
+                         waiting = waiting or {}

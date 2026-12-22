@@ -14,11 +14,12 @@ use std::fs;
 use std::path::Path;
 use std::process::ExitCode;
 
+use ee_base::math::types as ge;
 use ee_base::png::png_to_texture;
 use ee_base::png::PngTexture;
-use ee_render::ge::model_store::{CemModel, SharedFrames};
 use ee_render::openformats::gltf_to_model;
 use ee_render::openformats::Resolver;
+use ee_sim::geom::model_store::{CemModel, SharedFrames};
 
 /// FNV-1a over every field the game stores, floats by their bits.
 struct Hash(u64);
@@ -46,7 +47,7 @@ impl Hash {
 }
 
 fn hash_model(h: &mut Hash, m: &CemModel) {
-    h.u(m.result as u64);
+    h.u(m.status() as u64);
     match m.counts {
         None => h.u(0),
         Some(c) => {
@@ -57,8 +58,15 @@ fn hash_model(h: &mut Hash, m: &CemModel) {
         }
     }
     h.s(&m.name);
-    h.u(m.center.len() as u64);
-    m.center.iter().for_each(|&v| h.f(v));
+    // the recorded digests hash the stored fields as the reader's value lists (a length, then the values)
+    let floats = |h: &mut Hash, values: &[f32]| {
+        h.u(values.len() as u64);
+        values.iter().for_each(|&v| h.f(v));
+    };
+    // (a refused model's reader set no centre)
+    let ge::Ge3DPoint { x, y, z } = m.center;
+    let center = [x, y, z];
+    floats(h, if m.counts.is_some() { &center } else { &[] });
     h.u(m.lods.len() as u64);
     for l in &m.lods {
         h.u(l.created.map_or(u64::MAX, |c| c as u64));
@@ -68,15 +76,19 @@ fn hash_model(h: &mut Hash, m: &CemModel) {
     h.u(m.materials.len() as u64);
     for mat in &m.materials {
         h.s(&mat.name);
-        h.u(mat.values.len() as u64);
-        mat.values.iter().for_each(|&v| h.u(v as u64));
+        let values: Vec<u32> = std::iter::once(mat.texture_index)
+            .chain(mat.lod_ranges.iter().flat_map(|&(start, count)| [start, count]))
+            .chain([mat.vertex_start, mat.vertex_count])
+            .collect();
+        h.u(values.len() as u64);
+        values.iter().for_each(|&v| h.u(v as u64));
         h.s(&mat.texture_filename);
     }
     h.u(m.tag_point_names.len() as u64);
     m.tag_point_names.iter().for_each(|n| h.s(n));
     h.u(m.frames.len() as u64);
     for f in &m.frames {
-        h.u(f.radius.map_or(u64::MAX, |r| r.to_bits() as u64));
+        h.u(f.radius.to_bits() as u64);
         h.u(f.target as u64);
         let points = |h: &mut Hash, p: &[ee_base::math::types::Ge3DPoint]| {
             h.u(p.len() as u64);
@@ -88,10 +100,9 @@ fn hash_model(h: &mut Hash, m: &CemModel) {
         h.u(f.uvs.len() as u64);
         f.uvs.iter().for_each(|uv| uv.iter().for_each(|&v| h.f(v)));
         points(h, &f.tag_points);
-        h.u(f.transform.len() as u64);
-        f.transform.iter().for_each(|&v| h.f(v));
-        h.u(f.bbox.len() as u64);
-        f.bbox.iter().for_each(|&v| h.f(v));
+        floats(h, f.transform.m.as_flattened());
+        let [a, b] = f.bbox;
+        floats(h, &[a.x, a.y, a.z, b.x, b.y, b.z]);
     }
     h.u(m.sub_models.len() as u64);
     m.sub_models.iter().for_each(|s| hash_model(h, s));

@@ -1,0 +1,27 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4304,7 +4304,6 @@
+         local b, now = g.breach, view.time
+         if g.task ~= "raid" then end_attack(g); return end
+         if not g.cx or (not b.at and d2(g.cx, g.cy, b.x, b.y) > 15 * 15) or now < (b.check or 0) then return end
+-        b.check = now + 2000
+         local target, site = visible(g, b), R.unit(b.patch)
+         if not target then
+             local tile = ai.tile(b.x, b.y)
+@@ -4320,6 +4319,8 @@
+             return
+         end
+
++        -- On first sight, act in the same step as the normal flee check.
++        b.check = now + 2000
+         local units, near, siege, strength = {}, 0, 0, 0
+         for _, id in ipairs(g.units) do
+             local u = R.unit(id)
+@@ -4357,6 +4358,7 @@
+             return
+         end
+         if not orders(units, target, guards, #g.units // 2) then
++            print(string.format("classic_lua metal.abort tower=%d why=order", b.id))
+             end_attack(g)
+             G.retreat(view, a, g, g.home_x, g.home_y)
+             return

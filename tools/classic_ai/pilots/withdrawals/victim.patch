@@ -1,0 +1,29 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -103,6 +103,7 @@
+     mi.fight = mi.fight or {}
+     for _, id in ipairs(ids) do mi.fight[id] = math.max(mi.fight[id] or 0, time + 12000) end
+     print(string.format("classic_lua militia.screen sent=%d at=%d,%d raiders=%d", n, x, y, #raiders))
++    return n
+ end
+
+ -- Allow two tiles beyond weapon range for movement and unit footprints,
+@@ -310,7 +311,8 @@
+             mi.fight[s.id] = time + 20000
+         end
+     elseif full_strength < required then
+-        if not remote and #citizens > 0 then cover_retreat(mi, time, soldiers, raiders, x, y) end
++        local covering
++        if not remote and #citizens > 0 then covering = cover_retreat(mi, time, soldiers, raiders, x, y) end
+         local hx, hy
+         local tx, ty = memory.town_x, memory.town_y
+         local fallback = false
+@@ -341,7 +343,7 @@
+         if targeted then
+             local pull = {}
+             for _, c in ipairs(citizens) do
+-                if c.id == victim.id or exposed(c, raiders) then pull[#pull + 1] = c end
++                if c.id == victim.id or (not covering and exposed(c, raiders)) then pull[#pull + 1] = c end
+             end
+             citizens = pull
+             if fallback and #pull >= LARGE_GROUP then hx, hy = away(pull, raiders, x, y, hx, hy, memory) end

@@ -159,6 +159,9 @@ local function attempt_advance(view, memory)
     end
     local missing = e.required_sol - e.current_sol
     if missing > 0 then
+        if memory.spears and view.epoch == 2 then
+            require("classic_lua.spears").prepare_bronze(view, memory)
+        end
         if not civ.sol_requested and civ.enabled_advance then
             RS.research_cheapest(view, memory, missing)
             civ.sol_requested = true
@@ -289,6 +292,9 @@ local function check_building_counts(view, memory)
                 local wanted = (count + per - 1) // per
                 if max > 0 and wanted > max then
                     wanted = max
+                end
+                if class == C.temple and wanted > 1 and not B.temple_needed(memory) then
+                    wanted = 1
                 end
                 if class == C.dock and wanted > 2 and t.personality.coast_fishing then
                     wanted = 2
@@ -431,7 +437,7 @@ local function fill_garrison(view, memory, id)
         -- (island and planets maps: a town centre hires its garrison - the citizens trained for the free room,
         -- at once when affordable, else requested; they fill it as they come out)
         if U.can_afford(view, memory, U.cost(C.citizen), room, C.citizen) then
-            ai.train(id, C.citizen, math.min(room, 5))
+            if ai.train(id, C.citizen, math.min(room, 5)) == "ok" then R.touch(id) end
         elseif not U.is_requested(memory, C.citizen) then
             U.request(view, memory, C.citizen, room)
         end
@@ -491,6 +497,9 @@ local function choose_garrison(view, memory)
     -- a nomad/no-capitol start's only town is a settlement: fill it even while citizens are queued and without the
     -- workers a second centre would need (the settlement becomes the seat's town centre)
     local no_town = #ai.units{type = C.town_center, built = true} + #ai.units{type = C.capitol, built = true} == 0
+    -- A paid promotion takes five workers off food just as we start
+    -- saving for Stone. Never delay a townless player's only center.
+    if memory.spears and not no_town and not memory.t.fills_garrison and view.epoch == 0 then return end
     if not no_town and (U.is_requested(memory, C.citizen) or U.is_requested(memory, C.female_citizen)) then
         return
     end

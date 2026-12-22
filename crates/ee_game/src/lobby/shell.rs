@@ -1,0 +1,617 @@
+//! The lobby's shell: the window the multiplayer lobby's iced screens draw in, from the main menu's Multiplayer to
+//! the main menu again (docs/progress/lan-on-lobby-protocol-plan.md L6).
+//!
+//! - Open and shown: the lobby takes the game's window (the game's input suspended, the pointer moved between the
+//!   back buffer's pixels and the window's) and the game's pump drives it ([`driving`]) until it is left or a game
+//!   is launched from it.
+//! - The page: the Internet page (its login and rooms, `protocol_live`) or the LAN page (`lan_protocol_live`) with
+//!   its tabs; the Options and Help tabs are the shell's ([`super::prefs`], [`super::help`]).
+//! - Its own dialogs, over either page: the LAN name and port, a message (a game dissolved while it was played).
+//! - A run ends at the end of a pump ([`dispatch`]): left (the lobby closes), or launched (a hosted game's start
+//!   posted, the lobby hidden until the game returns: [`return_from_game`]).
+//!
+//! UI thread only, but for the open and shown flags and the lobby lock (the graphics thread reads them).
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, MutexGuard};
+
+use super::types::{HelpAction, HelpBrowserState, LanTab, LobbyOptionFlag};
+use super::{help, prefs};
+
+static OPEN: AtomicBool = AtomicBool::new(false);
+static SHOWN: AtomicBool = AtomicBool::new(false);
+
+/// The lobby's page.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Page {
+    /// The Internet page: its login, then its rooms.
+    #[default]
+    Internet,
+    /// The LAN page and its tabs.
+    Lan,
+}
+
+/// The shell's dialogs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Dialog {
+    /// A message with an OK.
+    Message { title: String, details: String },
+    /// The LAN name to add (Options -> Add).
+    LanName,
+    /// The LAN broadcast port (Options -> Change).
+    LanPort,
+}
+
+impl Dialog {
+    /// Its name on the fixture's `lobbyview` line.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Dialog::Message { .. } => "message_box",
+            Dialog::LanName => "lan_name",
+            Dialog::LanPort => "lan_port",
+        }
+    }
+}
+
+/// How a run of the lobby ends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum End {
+    /// Back to the main menu.
+    Leave,
+    /// Into a game launched from the lobby (the host's start posted first).
+    Launched { hosted: bool },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Run {
+    /// Not driven (closed, or a game is played).
+    Stopped,
+    Running,
+    /// Ends at the end of this pump.
+    Ending(End),
+}
+
+struct Shell {
+    page: Page,
+    /// The LAN page's tab (never `Game`).
+    tab: LanTab,
+    /// The Help tab's page, read once a visit.
+    help: Option<String>,
+    dialogs: Vec<Dialog>,
+    run: Run,
+    /// A launched game returns to the lobby when its form closes ([`take_game_return`]).
+    return_after_game: bool,
+    /// The game ended while it was played (the host left): said when the lobby shows again.
+    game_done: bool,
+}
+
+impl Shell {
+    const fn new() -> Self {
+        Shell {
+            page: Page::Internet,
+            tab: LanTab::Lan,
+            help: None,
+            dialogs: Vec::new(),
+            run: Run::Stopped,
+            return_after_game: false,
+            game_done: false,
+        }
+    }
+}
+
+fn shell() -> MutexGuard<'static, Shell> {
+    static SHELL: Mutex<Shell> = Mutex::new(Shell::new());
+    SHELL.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The lobby is open (from the main menu's Multiplayer until it is left, a launched game included).
+pub fn is_open() -> bool {
+    OPEN.load(Ordering::Acquire)
+}
+
+/// The lobby has the game's window.
+pub fn is_shown() -> bool {
+    SHOWN.load(Ordering::Acquire)
+}
+
+/// The game's pump drives the lobby (it is open and no game is played).
+pub fn driving() -> bool {
+    shell().run != Run::Stopped
+}
+
+pub fn page() -> Page {
+    shell().page
+}
+
+/// The lobby shows its Internet page.
+pub fn on_internet_page() -> bool {
+    is_open() && page() == Page::Internet
+}
+
+/// The lobby shows its LAN page.
+pub fn on_lan_page() -> bool {
+    is_open() && page() == Page::Lan
+}
+
+/// The LAN page's tab.
+pub fn lan_tab() -> LanTab {
+    shell().tab
+}
+
+/// Shows the Internet page.
+pub fn show_internet() {
+    if is_open() {
+        shell().page = Page::Internet;
+    }
+}
+
+/// Shows the LAN page on `tab`.
+pub fn show_lan(tab: LanTab) {
+    if is_open() {
+        let mut s = shell();
+        if s.page != Page::Lan {
+            s.page = Page::Lan;
+            s.help = None;
+        }
+        drop(s);
+        set_lan_tab(tab);
+    }
+}
+
+/// Selects a tab of the LAN page (`Game` is the staging room's, not a tab to select).
+pub fn set_lan_tab(tab: LanTab) {
+    if tab != LanTab::Game {
+        shell().tab = tab;
+    }
+}
+
+/// The game screen type the fixture reports: the LAN tab 1, Direct Connect 3, else 0.
+pub fn screen_type() -> i32 {
+    if !on_lan_page() {
+        return 0;
+    }
+    match lan_tab() {
+        LanTab::Lan => 1,
+        LanTab::DirectConnect => 3,
+        _ => 0,
+    }
+}
+
+// ---- the dialogs
+
+/// The top dialog (none while the lobby is closed).
+pub fn dialog() -> Option<Dialog> {
+    if !is_open() {
+        return None;
+    }
+    shell().dialogs.last().cloned()
+}
+
+pub fn has_dialog() -> bool {
+    dialog().is_some()
+}
+
+fn ask(dialog: Dialog) {
+    if is_open() {
+        shell().dialogs.push(dialog);
+    }
+}
+
+/// Closes the top dialog (its Cancel or OK).
+pub fn end_dialog() {
+    shell().dialogs.pop();
+}
+
+/// Pops the top dialog when `matches` takes it.
+fn answer(matches: impl FnOnce(&Dialog) -> bool) -> bool {
+    let mut s = shell();
+    if !s.dialogs.last().is_some_and(matches) {
+        return false;
+    }
+    s.dialogs.pop();
+    true
+}
+
+pub fn ask_lan_name() {
+    ask(Dialog::LanName);
+}
+
+pub fn ask_lan_port() {
+    ask(Dialog::LanPort);
+}
+
+/// The LAN name dialog's OK: the name chosen. False when that dialog is not open.
+pub fn submit_lan_name(name: &str) -> bool {
+    let answered = answer(|d| *d == Dialog::LanName);
+    if answered {
+        prefs::set_lan_name(name);
+    }
+    answered
+}
+
+/// The LAN port dialog's OK. False when that dialog is not open.
+pub fn submit_lan_port(port: u16) -> bool {
+    let answered = answer(|d| *d == Dialog::LanPort);
+    if answered {
+        prefs::set_lan_port(port);
+    }
+    answered
+}
+
+/// The LAN port dialog's ports: the broadcast port it edits and the game's port it must differ from.
+pub fn lan_port_dialog_ports() -> (u16, u16) {
+    (prefs::lan_port(), prefs::game_port())
+}
+
+// ---- the Options and Help tabs
+
+/// An Options tab switch: saved, the lobby music started or stopped at once.
+pub fn set_option_flag(flag: LobbyOptionFlag, value: bool) {
+    prefs::set_flag(flag, value);
+    if flag == LobbyOptionFlag::LobbyMusic && is_shown() {
+        #[cfg(not(test))]
+        game::lobby_music(value);
+    }
+}
+
+/// The Help tab: its home page, read once a visit.
+pub fn help_state() -> HelpBrowserState {
+    let mut s = shell();
+    if s.page != Page::Lan || s.tab != LanTab::Help {
+        return HelpBrowserState::default();
+    }
+    let text = s.help.get_or_insert_with(help::home_page).clone();
+    HelpBrowserState { text, ..Default::default() }
+}
+
+/// The Help tab's viewer has one page: Home and Refresh read it again.
+pub fn help_action(action: HelpAction) {
+    if matches!(action, HelpAction::Home | HelpAction::Refresh) {
+        shell().help = None;
+    }
+}
+
+// ---- the run
+
+/// Leaves the lobby for the main menu (at the end of this pump).
+pub fn exit() {
+    let mut s = shell();
+    if s.run == Run::Running {
+        s.run = Run::Ending(End::Leave);
+    }
+}
+
+/// Ends the run into a game the lobby launched (its network session made, its players connected): at the end of
+/// this pump the host's start is posted and the lobby hidden until the game returns. False when no run is driven.
+pub fn launch_external(hosted: bool) -> bool {
+    let mut s = shell();
+    if s.run != Run::Running {
+        return false;
+    }
+    s.run = Run::Ending(End::Launched { hosted });
+    true
+}
+
+/// Convert a system cursor in client pixels to the scene's back-buffer coordinates.
+/// Minimized windows and surfaces being resized can have no usable extent.
+fn lobby_pointer([x, y]: [i32; 2], [cw, ch]: [i32; 2], [w, h]: [i32; 2]) -> Option<ee_base::math::types::Ge2DPoint> {
+    if cw <= 0 || ch <= 0 || w <= 0 || h <= 0 {
+        return None;
+    }
+    Some(ee_base::math::types::Ge2DPoint { x: x as f32 * w as f32 / cw as f32, y: y as f32 * h as f32 / ch as f32 })
+}
+
+/// Input before the screens see it: the window's close leaves the lobby.
+pub fn observe_input(event: &ee_base::plat_ui::event::Event) {
+    use ee_base::plat_ui::event::Event;
+    match event {
+        Event::Close => exit(),
+        // port: the screens hit-test where the game's pointer is, which the lobby's suspended game input leaves
+        // where the lobby opened: it follows the system pointer while the lobby is shown
+        #[cfg(not(test))]
+        Event::MouseMove { x, y, .. }
+        | Event::MouseDown(ee_base::plat_ui::event::MouseButtonEvent { x, y, .. })
+        | Event::MouseUp(ee_base::plat_ui::event::MouseButtonEvent { x, y, .. }) => game::pointer_moved(*x, *y),
+        _ => {}
+    }
+}
+
+/// The game's form closed: true once after a launched game (the lobby comes back).
+pub fn take_game_return() -> bool {
+    std::mem::take(&mut shell().return_after_game)
+}
+
+/// `EESetQuitFlag`: the game ended while the lobby was hidden (said when it shows again).
+pub fn set_quit_flag() {
+    if !is_shown() {
+        shell().game_done = true;
+    }
+}
+
+/// The run's end (at the end of a pump), if one was asked for.
+fn take_end() -> Option<End> {
+    let mut s = shell();
+    let Run::Ending(end) = s.run else { return None };
+    s.run = Run::Stopped;
+    // the dialogs do not outlive the run
+    s.dialogs.clear();
+    if let End::Launched { .. } = end {
+        s.return_after_game = true;
+        s.game_done = false;
+    }
+    Some(end)
+}
+
+/// The lobby's state back to an opened lobby's.
+fn reset(run: Run) {
+    *shell() = Shell { run, ..Shell::new() };
+}
+
+/// `EELobbyLock()`: the lobby's lock (shared with the graphics thread).
+pub fn lobby_lock() {
+    lock().enter();
+}
+
+/// `EELobbyUnlock()`.
+pub fn lobby_unlock() {
+    lock().leave();
+}
+
+fn lock() -> &'static ee_base::ts::ReentrantMutex {
+    static LOCK: ee_base::ts::ReentrantMutex = ee_base::ts::ReentrantMutex::new();
+    &LOCK
+}
+
+#[cfg(not(test))]
+pub use game::{dispatch, open, post_return_from_game, return_from_game, run_transition, shutdown};
+
+/// The shell on the game: the window, its input and pointer, the music, the transitions.
+#[cfg(not(test))]
+mod game {
+    use std::sync::atomic::{AtomicI32, Ordering};
+
+    use super::{lobby_lock, lobby_unlock, prefs, reset, shell, take_end, Dialog, End, Run, OPEN, SHOWN};
+    use crate::commands::queue::LobbyTransition;
+    use crate::gamecpp::globals::{get, have};
+    use ee_base::input::system as input;
+    use ee_base::plat_winit::{self as plat, GameWindow};
+
+    /// The back buffer's size when the lobby was last shown over it.
+    static WIDTH: AtomicI32 = AtomicI32::new(0);
+    static HEIGHT: AtomicI32 = AtomicI32::new(0);
+
+    fn music_volume(volume: f32) {
+        if let Some(manager) = crate::gamecpp::globals::sound_manager() {
+            ee_audio::sound::menu_music::set_volume(manager, volume);
+        }
+    }
+
+    fn menu_volume() -> f32 {
+        crate::gamecpp::global_objects::with_settings(|settings| settings.mMusicVolume)
+    }
+
+    /// The lobby's music: the menu music at the player's volume, or silent.
+    pub(super) fn lobby_music(on: bool) {
+        music_volume(if on { menu_volume() } else { 0.0 });
+    }
+
+    fn game_window() -> usize {
+        crate::ui_host::obj_direct::game_window_os(get!(gGameWindow) as usize)
+    }
+
+    fn client_size() -> [i32; 2] {
+        GameWindow::current().map_or((0, 0), GameWindow::client_size).into()
+    }
+
+    fn back_buffer_size() -> Option<[i32; 2]> {
+        let surface = crate::gamecpp::rast::rast().secondary_surface()?;
+        Some(crate::rts::ge_direct::surface_size(surface).map(|side| side as i32))
+    }
+
+    fn set_pointer(pointer: i32) {
+        crate::rts::mouse::with(|m| m.set_pointer(pointer));
+    }
+
+    /// The lobby in the game's place: the game's input suspended, the system pointer where the game's was.
+    fn show() {
+        if SHOWN.load(Ordering::Acquire) || !OPEN.load(Ordering::Acquire) {
+            return;
+        }
+        let window = game_window();
+        let mouse = have!(gMouse);
+        let mut cursor = [0.0f32; 2];
+        if mouse {
+            let at = crate::rts::mouse::position();
+            cursor = [at.x, at.y];
+            set_pointer(6);
+        }
+        if let Some([width, height]) = back_buffer_size() {
+            WIDTH.store(width, Ordering::Relaxed);
+            HEIGHT.store(height, Ordering::Relaxed);
+        }
+        lobby_lock();
+        SHOWN.store(true, Ordering::Release);
+        input::keyboard().inspect(|k| k.suspend());
+        input::mouse().inspect(|m| m.suspend());
+        lobby_unlock();
+        plat::start_text_input();
+        plat::show_cursor(true);
+        let (w, h) = (WIDTH.load(Ordering::Relaxed), HEIGHT.load(Ordering::Relaxed));
+        if mouse && window != 0 && w > 0 && h > 0 {
+            // the game's pointer is in back buffer pixels, the window's in client pixels
+            let [cw, ch] = client_size();
+            let x = (cursor[0] * cw as f32 / w as f32) as i32;
+            let y = (cursor[1] * ch as f32 / h as f32) as i32;
+            if let Some(window) = GameWindow::from_raw(window) {
+                let _ = window.warp_mouse(x, y);
+            }
+        }
+    }
+
+    /// port: the system pointer at `x`, `y` (client pixels) over the shown lobby: the game's pointer there, in back
+    /// buffer pixels (the scaling of [`hide`]).
+    pub(super) fn pointer_moved(x: i32, y: i32) {
+        if !SHOWN.load(Ordering::Acquire) || !have!(gMouse) {
+            return;
+        }
+        update_pointer([x, y], client_size());
+    }
+
+    fn update_pointer(pointer: [i32; 2], client: [i32; 2]) {
+        // A lobby page can change the back-buffer size after the lobby opens.
+        let size = back_buffer_size().unwrap_or([WIDTH.load(Ordering::Relaxed), HEIGHT.load(Ordering::Relaxed)]);
+        if let Some(at) = super::lobby_pointer(pointer, client, size) {
+            crate::rts::mouse::with(|m| m.set_position(at));
+        }
+    }
+
+    /// The game's window back: its input resumed, its pointer where the system pointer is.
+    fn hide() {
+        if !SHOWN.load(Ordering::Acquire) {
+            return;
+        }
+        let window = game_window();
+        let (pointer, size) = if window != 0 { (plat::mouse_state().0, client_size()) } else { ([0; 2], [0; 2]) };
+        lobby_lock();
+        SHOWN.store(false, Ordering::Release);
+        lobby_unlock();
+        crate::frame::request_redraw();
+        input::keyboard().inspect(|k| k.resume());
+        input::mouse().inspect(|m| m.resume());
+        plat::reset_cursor();
+        plat::show_cursor(false);
+        if have!(gMouse) {
+            update_pointer(pointer, size);
+            set_pointer(0);
+        }
+        // a joining player's start of loading that came before the launch's end
+        crate::lobby::launch::finish_join_loading();
+    }
+
+    /// The main menu's Multiplayer: the lobby opened on its Internet page, shown, its music on (when the player
+    /// has it on), driven.
+    pub fn open() {
+        if OPEN.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        reset(Run::Stopped);
+        show();
+        lobby_music(prefs::flag(crate::lobby::types::LobbyOptionFlag::LobbyMusic));
+        shell().run = Run::Running;
+    }
+
+    /// The lobby closed: the game's window, cursor and menu music back.
+    fn close() {
+        if !OPEN.load(Ordering::Acquire) {
+            return;
+        }
+        hide();
+        OPEN.store(false, Ordering::Release);
+        reset(Run::Stopped);
+        plat::show_cursor(false);
+        music_volume(menu_volume());
+    }
+
+    /// `EELobbyShutdown()`: the game is quitting.
+    pub fn shutdown() {
+        close();
+    }
+
+    /// Once a pump, after the screens: a run asked to end ends.
+    pub fn dispatch() {
+        match take_end() {
+            None => {}
+            Some(End::Leave) => close(),
+            Some(End::Launched { hosted }) => {
+                if hosted {
+                    crate::commands::runtime::post_lobby(LobbyTransition::StartHostedGame);
+                }
+                lobby_music(false);
+                hide();
+            }
+        }
+    }
+
+    /// Back from a launched game: the lobby shown again (a dissolved game said), driven.
+    pub fn return_from_game() {
+        if !OPEN.load(Ordering::Acquire) {
+            return;
+        }
+        show();
+        lobby_music(prefs::flag(crate::lobby::types::LobbyOptionFlag::LobbyMusic));
+        let mut s = shell();
+        if std::mem::take(&mut s.game_done) {
+            let text = |name| crate::lobby::strings::text("RoutingLogic", name);
+            s.dialogs
+                .push(Dialog::Message { title: text("GameDissolvedTitle"), details: text("GameDissolvedDetails") });
+        }
+        s.run = Run::Running;
+    }
+
+    /// The game's form closed after a launched game: the lobby's return queued after the summary's swap.
+    pub fn post_return_from_game() {
+        crate::commands::runtime::post_lobby(LobbyTransition::ReturnFromGame);
+    }
+
+    /// A lobby transition the user interface thread runs.
+    pub fn run_transition(transition: LobbyTransition, sim_world: &ee_sim::World) {
+        match transition {
+            LobbyTransition::Open => open(),
+            LobbyTransition::ReturnFromGame if !crate::iced_ui::defer_lobby_return() => {
+                crate::iced_ui::lobby_game_returned();
+                return_from_game();
+            }
+            LobbyTransition::ReturnFromGame => {}
+            LobbyTransition::StartHostedGame => crate::lobby::launch::session::start_hosted_game(sim_world),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lobby_pointer_tracks_each_axis_after_a_resize() {
+        let at = lobby_pointer([200, 150], [800, 600], [1280, 720]).unwrap();
+        assert_eq!([at.x, at.y], [320.0, 180.0]);
+        let resized = lobby_pointer([200, 150], [800, 600], [1024, 768]).unwrap();
+        assert_eq!([resized.x, resized.y], [256.0, 192.0]);
+        let subpixel = lobby_pointer([1, 1], [800, 600], [1200, 750]).unwrap();
+        assert_eq!([subpixel.x, subpixel.y], [1.5, 1.25]);
+    }
+
+    #[test]
+    fn lobby_pointer_ignores_unusable_client_and_buffer_sizes() {
+        for size in [[0, 600], [800, 0], [-1, 600], [800, -1]] {
+            assert!(lobby_pointer([20, 10], size, [1280, 720]).is_none());
+            assert!(lobby_pointer([20, 10], [800, 600], size).is_none());
+        }
+    }
+
+    #[test]
+    fn a_run_ends_once_and_a_launch_returns_once() {
+        reset(Run::Running);
+        assert!(driving());
+        assert!(launch_external(true));
+        assert!(!launch_external(false), "one end a run");
+        exit();
+        assert_eq!(take_end(), Some(End::Launched { hosted: true }));
+        assert!(!driving());
+        assert_eq!(take_end(), None);
+        assert!(take_game_return());
+        assert!(!take_game_return());
+        reset(Run::Stopped);
+    }
+
+    #[test]
+    fn dialogs_are_answered_by_their_own_kind() {
+        reset(Run::Stopped);
+        shell().dialogs.push(Dialog::LanPort);
+        assert_eq!(Dialog::LanPort.name(), "lan_port");
+        assert!(!answer(|d| *d == Dialog::LanName));
+        assert!(answer(|d| *d == Dialog::LanPort));
+        assert!(shell().dialogs.is_empty());
+        reset(Run::Stopped);
+    }
+}

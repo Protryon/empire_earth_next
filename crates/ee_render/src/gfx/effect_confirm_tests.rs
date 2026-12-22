@@ -17,7 +17,7 @@ struct Host {
 }
 
 impl Effect2DHost for Host {
-    fn base_queue(&mut self) -> i32 {
+    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32 {
         self.calls.push("base".into());
         self.queue_result
     }
@@ -32,7 +32,7 @@ impl Effect2DHost for Host {
         self.calls.push(format!("frames {index}"));
         self.frames
     }
-    fn move_to_point(&mut self, _at: Ge3DPoint) {
+    fn move_to_point(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord, _at: Ge3DPoint) {
         self.calls.push("move".into());
     }
     fn model(&mut self) -> EeGfxModel {
@@ -46,8 +46,8 @@ impl Effect2DHost for Host {
         self.calls.push("enemy".into());
         self.enemy
     }
-    fn confirm_goal(&mut self, goal_index: u32, tile_x: i32, tile_y: i32) -> EeGfxConfirmGoal {
-        self.calls.push(format!("goal {goal_index} {tile_x} {tile_y}"));
+    fn confirm_goal(&mut self, goal_index: u32, [x, y]: [i32; 2]) -> EeGfxConfirmGoal {
+        self.calls.push(format!("goal {goal_index} {x} {y}"));
         self.goal
     }
     fn confirm_unit(&mut self) -> EeGfxConfirmUnit {
@@ -64,7 +64,7 @@ impl Effect2DHost for Host {
         self.calls.push(format!("terrain {x} {y}"));
         7.0
     }
-    fn command_texture(&mut self, index: u32) -> EeGfxTexture {
+    fn command_texture(&mut self, _x: &DrawList, index: u32) -> EeGfxTexture {
         self.calls.push(format!("command texture {index}"));
         EeGfxTexture::NONE
     }

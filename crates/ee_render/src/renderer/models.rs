@@ -673,9 +673,14 @@ pub fn frame_uniforms(d: &ModelDraws) -> [f32; 36] {
 /// Runs of pieces drawn as one instanced draw: consecutive pieces of one mesh, index range, frames, texture and
 /// pipeline (blend, depth, culling); each run the range of pieces it draws.
 pub fn instance_runs(d: &ModelDraws) -> Vec<Range<u32>> {
+    runs_for(&d.pieces, &d.states)
+}
+
+/// Instance indices are relative to the slice uploaded by this flush.
+pub(super) fn runs_for(pieces: &[ModelPiece], states: &[ModelState]) -> Vec<Range<u32>> {
     let mut runs: Vec<Range<u32>> = Vec::new();
     let key = |p: &ModelPiece| {
-        let s = &d.states[p.state as usize];
+        let s = &states[p.state as usize];
         (
             p.mesh,
             p.indices.clone(),
@@ -688,13 +693,12 @@ pub fn instance_runs(d: &ModelDraws) -> Vec<Range<u32>> {
             s.culling,
         )
     };
-    for (i, p) in d.pieces.iter().enumerate() {
+    for (i, p) in pieces.iter().enumerate() {
         let i = i as u32;
         match runs.last_mut() {
             Some(run)
-                if key(&d.pieces[run.start as usize]) == key(p)
-                    && d.states[d.pieces[run.start as usize].state as usize].depth
-                        == d.states[p.state as usize].depth =>
+                if key(&pieces[run.start as usize]) == key(p)
+                    && states[pieces[run.start as usize].state as usize].depth == states[p.state as usize].depth =>
             {
                 run.end = i + 1
             }

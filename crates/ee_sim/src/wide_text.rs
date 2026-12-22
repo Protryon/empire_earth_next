@@ -1,24 +1,14 @@
-//! An owned `UWideString` value ([`WideText`]): the text a sim record keeps (a player's, civilization's and
-//! statistics' names, an upgrade's name, the scenario elements' and manager's texts). It replaces the handle to a
-//! heap `EeUWideString` the records held as an integer: the text is the record's own, `Send`, cloned and dropped with
-//! it, and read or written only through the record.
-//!
-//! A text is unallocated (the C++'s NULL `UWideString` record: writes do nothing, reads are empty) or holds the
-//! bytes up to their first NUL. The file form and the loaded text's conversion are `UWideString::Load` / `Save`'s
-//! (ee_base ustring fileio.rs), through a temporary record.
+//! Simulation names and scenario text. An unallocated value ignores writes.
+//! An allocated value owns bytes up to the first NUL. Save I/O uses the
+//! byte-oriented legacy codec, including per-file Windows-1252 decoding.
 
 use ee_base::fs::{FsFile, FsWrite};
 use ee_base::plat_core::utf8;
-use ee_base::ustring::{uwstring_load, uwstring_save, EeUWideString, EeUWideStringObj};
+use ee_base::ustring::{load_wide_text, save_wide_text, until_nul, UWideString};
 
 /// An owned `UWideString` value (None: unallocated).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct WideText(Option<Vec<u8>>);
-
-/// `bytes` up to their first NUL.
-fn until_nul(bytes: &[u8]) -> &[u8] {
-    bytes.iter().position(|&b| b == 0).map_or(bytes, |n| &bytes[..n])
-}
 
 impl WideText {
     /// An unallocated text (writes do nothing).
@@ -93,34 +83,26 @@ impl WideText {
         }
     }
 
-    /// A new `UWideString` record holding a copy of the text (an unallocated text gives a NULL one), for the
-    /// interfaces that still take one; the caller owns it and frees it.
-    pub fn to_obj(&self) -> EeUWideStringObj {
+    /// A [`UWideString`] holding a copy of the text (an unallocated text gives an unallocated one), for the
+    /// interfaces that still take one.
+    pub fn to_obj(&self) -> UWideString {
         match &self.0 {
-            Some(text) => EeUWideStringObj::from_bytes(text),
-            None => EeUWideStringObj::null(),
+            Some(text) => UWideString::from_bytes(text),
+            None => UWideString::unallocated(),
         }
     }
 
     /// `UWideString::Load(file)`: the byte size, then the bytes (converted as a loaded string is); on a failure the
-    /// text is emptied. Nothing is read into an unallocated text (0).
-    pub fn load(&mut self, file: &mut dyn FsFile) -> i32 {
-        let Some(text) = &mut self.0 else { return 0 };
-        let mut record = EeUWideString::new();
-        let result = uwstring_load(&mut record, file);
-        text.clear();
-        text.extend_from_slice(record.as_bytes());
-        record.free_buffer();
-        result
+    /// text is emptied. Nothing is read into an unallocated text.
+    pub fn load(&mut self, file: &mut dyn FsFile) -> ee_base::fs::Result<()> {
+        let Some(text) = &mut self.0 else { return Ok(()) };
+        load_wide_text(file, text)
     }
 
-    /// `UWideString::Save(file)`: the byte size, then the bytes. Nothing is written for an unallocated text (0).
-    pub fn save(&self, file: &mut dyn FsWrite) -> i32 {
-        let Some(text) = &self.0 else { return 0 };
-        let mut record = EeUWideString::from_bytes(text);
-        let result = uwstring_save(&record, file);
-        record.free_buffer();
-        result
+    /// `UWideString::Save(file)`: the byte size, then the bytes. Nothing is written for an unallocated text.
+    pub fn save(&self, file: &mut dyn FsWrite) -> ee_base::fs::Result<()> {
+        let Some(text) = &self.0 else { return Ok(()) };
+        save_wide_text(file, text)
     }
 }
 
@@ -153,19 +135,48 @@ mod tests {
     #[test]
     fn the_checksum_is_the_records() {
         for text in [&b""[..], b"Player 1", "h\u{e9}llo".as_bytes(), b"\xff\x80"] {
-            let mut record = EeUWideString::from_bytes(text);
+            let record = UWideString::from_bytes(text);
             assert_eq!(WideText::from_bytes(text).checksum(), record.checksum(), "{text:?}");
-            record.free_buffer();
+        }
+    }
+
+    #[test]
+    fn null_is_absent_but_an_empty_value_has_a_terminator() {
+        let mut file = ee_base::fs::MemoryBuffer::new(32, true, 1);
+        WideText::null().save(&mut file).unwrap();
+        assert!(file.contents().is_empty());
+        WideText::new().save(&mut file).unwrap();
+        assert_eq!(file.contents(), [1, 0, 0, 0, 0]);
+        file.rewind();
+        let mut null = WideText::null();
+        null.load(&mut file).unwrap();
+        assert!(null.is_null());
+        let mut loaded = WideText::from_bytes(b"old");
+        loaded.load(&mut file).unwrap();
+        assert_eq!(loaded, WideText::new());
+    }
+
+    #[test]
+    fn each_save_decodes_with_its_own_text_mode() {
+        use ee_base::fs::{MemoryBuffer, TextDecoding};
+        let mut text = WideText::new();
+        let mut file = MemoryBuffer::new(32, true, 1);
+        WideText::from_bytes("é".as_bytes()).save(&mut file).unwrap();
+        for (mode, expected) in [(TextDecoding::Windows1252, "\u{c3}\u{a9}"), (TextDecoding::Auto, "é")] {
+            file.rewind();
+            file.set_text_decoding(mode);
+            text.load(&mut file).unwrap();
+            assert_eq!(text.bytes(), expected.as_bytes());
         }
     }
 
     #[test]
     fn a_saved_text_loads_back() {
-        let mut file = ee_base::fs::EeFsMemFile::new(64, true, 1);
-        assert_eq!(WideText::from_bytes(b"Start").save(&mut file), 0);
-        file.set_position(0, 0);
+        let mut file = ee_base::fs::MemoryBuffer::new(64, true, 1);
+        assert_eq!(WideText::from_bytes(b"Start").save(&mut file), Ok(()));
+        file.rewind();
         let mut back = WideText::new();
-        assert_eq!(back.load(&mut file), 0);
+        assert_eq!(back.load(&mut file), Ok(()));
         assert_eq!(back.bytes(), b"Start");
     }
 }

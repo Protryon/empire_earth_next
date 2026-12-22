@@ -13,6 +13,10 @@ use std::time::Duration;
 use crate::net::lagloss::LagLoss;
 use crate::net::qhost::*;
 use crate::net::recplay::RecPlay;
+use ee_base::fs;
+
+/// A file: the record's number.
+type File = usize;
 
 const GOLDEN: &str = include_str!("golden_queues.txt");
 
@@ -109,6 +113,9 @@ impl Replay {
 }
 
 impl QHost for Replay {
+    type Event = usize;
+    type Thread = usize;
+    type File = File;
     fn time(&self) -> u32 {
         self.num("0".into()) as u32
     }
@@ -121,26 +128,25 @@ impl QHost for Replay {
     fn fpu_check(&self) {
         self.num("3".into());
     }
-    fn event_new(&self) -> Ev {
+    fn event_new(&self) -> usize {
         id(&self.op("4".into()))
     }
-    fn event_free(&self, e: Ev) {
+    fn event_free(&self, e: &usize) {
         self.num(format!("5 e{e}"));
     }
-    fn event_set(&self, e: Ev) {
+    fn event_set(&self, e: &usize) {
         self.num(format!("6 e{e}"));
     }
-    fn event_clear(&self, e: Ev) {
+    fn event_clear(&self, e: &usize) {
         self.num(format!("7 e{e}"));
     }
-    fn event_wait(&self, e: Ev, timeout: u32) -> i32 {
-        self.num(format!("8 e{e} {timeout}")) as i32
+    fn event_wait(&self, e: &usize, timeout: u32) -> Wait {
+        Wait::from_status(self.num(format!("8 e{e} {timeout}")) as i32)
     }
-    fn thread_new(&self, kind: u32, _obj: usize, out: &mut Thr) -> i32 {
+    fn thread_new(&self, kind: u32, _obj: usize) -> Option<usize> {
         let answer = self.op(format!("9 {kind}"));
         let (t, r) = answer.split_once(' ').unwrap();
         let k = id(t);
-        *out = k;
         let host = self.clone();
         let handle = std::thread::spawn(move || {
             ME.with(|m| m.set(k));
@@ -161,12 +167,12 @@ impl QHost for Replay {
             host.switch_to(next.parse().unwrap(), true);
         });
         self.0.threads.lock().unwrap().insert(k, handle);
-        r.parse().unwrap()
+        (r.parse::<i32>().unwrap() == ERROR_OK).then_some(k)
     }
-    fn thread_name(&self, t: Thr, name: &str) {
+    fn thread_name(&self, t: &usize, name: &str) {
         self.num(format!("10 t{t} {name}"));
     }
-    fn thread_free(&self, t: Thr) {
+    fn thread_free(&self, t: usize) {
         self.num(format!("11 t{t}"));
         let handle = self.0.threads.lock().unwrap().remove(&t);
         if let Some(h) = handle {
@@ -195,36 +201,36 @@ impl QHost for Replay {
     fn deliver(&self, kind: u32, m: Msg) -> i32 {
         self.num(format!("17 {kind} m{m}")) as i32
     }
-    fn file_create(&self, f: FileH) -> i32 {
-        self.num(format!("18 f{f}")) as i32
+    fn file_create(&self, f: File) -> fs::Result<()> {
+        fs::Error::check(self.num(format!("18 f{f}")) as i32)
     }
-    fn file_delete(&self, f: FileH) -> i32 {
-        self.num(format!("19 f{f}")) as i32
+    fn file_delete(&self, f: File) -> fs::Result<()> {
+        fs::Error::check(self.num(format!("19 f{f}")) as i32)
     }
-    fn file_open(&self, f: FileH, access: u32) -> i32 {
-        self.num(format!("20 f{f} {access}")) as i32
+    fn file_open(&self, f: File, access: FileAccess) -> fs::Result<()> {
+        fs::Error::check(self.num(format!("20 f{f} {}", access.bits())) as i32)
     }
-    fn file_close(&self, f: FileH) {
+    fn file_close(&self, f: File) {
         self.num(format!("21 f{f}"));
     }
-    fn file_write(&self, f: FileH, data: &[u8]) -> i32 {
-        self.num(format!("22 f{f} {}", hex(data))) as i32
+    fn file_write(&self, f: File, data: &[u8]) -> fs::Result<()> {
+        fs::Error::check(self.num(format!("22 f{f} {}", hex(data))) as i32)
     }
-    fn file_write_u32(&self, f: FileH, value: u32) -> i32 {
-        self.num(format!("23 f{f} {value}")) as i32
+    fn file_write_u32(&self, f: File, value: u32) -> fs::Result<()> {
+        fs::Error::check(self.num(format!("23 f{f} {value}")) as i32)
     }
-    fn file_read_u32(&self, f: FileH, value: &mut u32) -> i32 {
+    fn file_read_u32(&self, f: File, value: &mut u32) -> fs::Result<()> {
         let answer = self.op(format!("24 f{f} {value}"));
         let (r, v) = answer.split_once(' ').unwrap();
         *value = v.parse().unwrap();
-        r.parse().unwrap()
+        fs::Error::check(r.parse().unwrap())
     }
-    fn file_read(&self, f: FileH, buf: &mut [u8]) -> i32 {
+    fn file_read(&self, f: File, buf: &mut [u8]) -> fs::Result<()> {
         let answer = self.op(format!("25 f{f} {}", buf.len()));
         let (r, bytes) = answer.split_once(' ').unwrap();
         let bytes = unhex(bytes);
         buf[..bytes.len()].copy_from_slice(&bytes);
-        r.parse().unwrap()
+        fs::Error::check(r.parse().unwrap())
     }
 }
 
@@ -323,7 +329,7 @@ fn replay(lines: Vec<String>) {
             }
             ["rp", "record", f] => {
                 let r = rec.as_ref().unwrap().record_mode_file(id(f));
-                expect_ret(&host, r as i64);
+                expect_ret(&host, r.err().map_or(0, fs::Error::code) as i64);
             }
             ["rp", "recordnet"] => {
                 let r = rec.as_ref().unwrap().record_mode_network();
@@ -331,8 +337,9 @@ fn replay(lines: Vec<String>) {
             }
             ["rp", "play", f] => {
                 let r = rec.as_ref().unwrap();
-                let v = r.playback_mode_file(&**r as *const RecPlay<Replay> as usize, id(f));
-                expect_ret(&host, v as i64);
+                let started = r.playback_mode_file(&**r as *const RecPlay<Replay> as usize, id(f));
+                // the original's creation result: kErrorFailed when the thread did not start
+                expect_ret(&host, if started { 0 } else { 9 });
             }
             ["rp", "playnet"] => {
                 let r = rec.as_ref().unwrap().playback_mode_network();
@@ -392,6 +399,8 @@ fn the_golden_replays() {
 struct Log {
     ops: Mutex<Vec<String>>,
     clock: Mutex<u32>,
+    /// The record-file answers in call order (Ok once none is left).
+    files: Mutex<std::collections::VecDeque<fs::Result<()>>>,
 }
 
 #[derive(Clone, Default)]
@@ -401,9 +410,16 @@ impl Plain {
     fn log(&self, s: String) {
         self.0.ops.lock().unwrap().push(s);
     }
+    fn file(&self, s: String) -> fs::Result<()> {
+        self.log(s);
+        self.0.files.lock().unwrap().pop_front().unwrap_or(Ok(()))
+    }
 }
 
 impl QHost for Plain {
+    type Event = usize;
+    type Thread = usize;
+    type File = File;
     fn time(&self) -> u32 {
         *self.0.clock.lock().unwrap()
     }
@@ -412,25 +428,24 @@ impl QHost for Plain {
     }
     fn fpu_start(&self) {}
     fn fpu_check(&self) {}
-    fn event_new(&self) -> Ev {
+    fn event_new(&self) -> usize {
         1
     }
-    fn event_free(&self, _e: Ev) {}
-    fn event_set(&self, e: Ev) {
+    fn event_free(&self, _e: &usize) {}
+    fn event_set(&self, e: &usize) {
         self.log(format!("set {e}"));
     }
-    fn event_clear(&self, _e: Ev) {}
-    fn event_wait(&self, _e: Ev, _timeout: u32) -> i32 {
-        ERROR_OK
+    fn event_clear(&self, _e: &usize) {}
+    fn event_wait(&self, _e: &usize, _timeout: u32) -> Wait {
+        Wait::Set
     }
-    fn thread_new(&self, _kind: u32, _obj: usize, out: &mut Thr) -> i32 {
-        *out = 9;
-        0
+    fn thread_new(&self, _kind: u32, _obj: usize) -> Option<usize> {
+        Some(9)
     }
-    fn thread_name(&self, _t: Thr, name: &str) {
+    fn thread_name(&self, _t: &usize, name: &str) {
         self.log(format!("name {name}"));
     }
-    fn thread_free(&self, _t: Thr) {}
+    fn thread_free(&self, _t: usize) {}
     fn msg_reference(&self, m: Msg) {
         self.log(format!("ref {m}"));
     }
@@ -451,29 +466,28 @@ impl QHost for Plain {
         self.log(format!("deliver {kind} {m}"));
         0
     }
-    fn file_create(&self, _f: FileH) -> i32 {
-        0
+    fn file_create(&self, f: File) -> fs::Result<()> {
+        self.file(format!("create {f}"))
     }
-    fn file_delete(&self, _f: FileH) -> i32 {
-        0
+    fn file_delete(&self, f: File) -> fs::Result<()> {
+        self.file(format!("delete {f}"))
     }
-    fn file_open(&self, _f: FileH, _access: u32) -> i32 {
-        0
+    fn file_open(&self, f: File, access: FileAccess) -> fs::Result<()> {
+        self.file(format!("open {f} {access:?}"))
     }
-    fn file_close(&self, _f: FileH) {}
-    fn file_write(&self, _f: FileH, data: &[u8]) -> i32 {
+    fn file_close(&self, _f: File) {}
+    fn file_write(&self, _f: File, data: &[u8]) -> fs::Result<()> {
         self.log(format!("write {}", hex(data)));
-        0
+        Ok(())
     }
-    fn file_write_u32(&self, _f: FileH, value: u32) -> i32 {
-        self.log(format!("write32 {value}"));
-        0
+    fn file_write_u32(&self, _f: File, value: u32) -> fs::Result<()> {
+        self.file(format!("write32 {value}"))
     }
-    fn file_read_u32(&self, _f: FileH, _value: &mut u32) -> i32 {
-        1
+    fn file_read_u32(&self, _f: File, _value: &mut u32) -> fs::Result<()> {
+        fs::Error::check(1)
     }
-    fn file_read(&self, _f: FileH, _buf: &mut [u8]) -> i32 {
-        1
+    fn file_read(&self, _f: File, _buf: &mut [u8]) -> fs::Result<()> {
+        fs::Error::check(1)
     }
 }
 
@@ -511,10 +525,21 @@ fn a_record_is_time_size_message() {
     let host = Plain::default();
     *host.0.clock.lock().unwrap() = 0x0102_0304;
     let r = RecPlay::new(host.clone());
-    r.record_mode_file(4);
+    assert_eq!(r.record_mode_file(4), Ok(()));
     r.process(7);
     let ops = host.0.ops.lock().unwrap().clone();
-    assert_eq!(ops, vec!["write32 16909060", "write 0403020103000000070809", "ref 7", "deliver 2 7", "deref 7"]);
+    assert_eq!(
+        ops,
+        vec![
+            "create 4",
+            "open 4 Write",
+            "write32 16909060",
+            "write 0403020103000000070809",
+            "ref 7",
+            "deliver 2 7",
+            "deref 7"
+        ]
+    );
     assert_eq!(export_timestamped(&host, 7, 1), vec![1, 0, 0, 0, 3, 0, 0, 0, 7, 8, 9]);
 }
 
@@ -526,4 +551,25 @@ fn a_null_recorders_calls_are_harmless_and_a_missing_event_is_not_set() {
     r.set_normal_playback();
     assert!(!r.playback_complete());
     assert_eq!(host.0.ops.lock().unwrap().clone(), vec!["verify 86"]);
+}
+
+/// An existing record file is deleted and made again before it is opened, each step in the original's order; a
+/// failed step fails the verification at its line, and the first word's write error is the result unchanged.
+#[test]
+fn record_mode_remakes_an_existing_file_and_returns_the_write_error() {
+    let host = Plain::default();
+    *host.0.clock.lock().unwrap() = 5;
+    host.0.files.lock().unwrap().extend([
+        Err(fs::Error::AlreadyExists),
+        fs::Error::check(9),
+        Ok(()),
+        Ok(()),
+        fs::Error::check(4),
+    ]);
+    let r = RecPlay::new(host.clone());
+    assert_eq!(r.record_mode_file(3).map_err(fs::Error::code), Err(4));
+    assert_eq!(
+        host.0.ops.lock().unwrap().clone(),
+        vec!["create 3", "delete 3", "verify 368", "create 3", "open 3 Write", "write32 5"]
+    );
 }

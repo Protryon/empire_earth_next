@@ -1,0 +1,700 @@
+//! Scenario operations still using the editor statement hosts and the map seed generator.
+
+// (the casts of `long`s are no-ops on Windows and conversions on LP64)
+#![allow(clippy::unnecessary_cast)]
+
+use crate::editor::editor_calls as calls;
+use crate::editor::editor_sefmx::*;
+use crate::editor::editor_tscreen::TriggerCommand;
+
+// ---- the editor events' statements (`ee_screenscpp_sex`; p0 the object, p1 the form)
+/// `gWorld.mScenarioManager->mShowDebugIDs`, set to i0 != 0.
+pub const EE_SCREENS_SEX_DEBUG_IDS: u32 = 0;
+pub const EE_SCREENS_SEX_SET_DEBUG_IDS: u32 = 1;
+/// `new EEACenterCamera` (an action), p0's `SetUnit(the form's selected unit i0)`, `SetLocation(i0, i1)`.
+pub const EE_SCREENS_SEX_NEW_CENTER: u32 = 2;
+pub const EE_SCREENS_SEX_CENTER_UNIT: u32 = 3;
+pub const EE_SCREENS_SEX_CENTER_LOCATION: u32 = 4;
+/// `new EESEARust(kSEASave)`, `(kSEATest)`, `(kSEAExit)`.
+pub const EE_SCREENS_SEX_NEW_SAVE_ACTION: u32 = 7;
+pub const EE_SCREENS_SEX_NEW_TEST_ACTION: u32 = 8;
+/// `gUIManager->DisplayYesNoCancel(gSefxText, 1, NULL, the save and exit answers)`.
+pub const EE_SCREENS_SEX_ASK_EXIT: u32 = 9;
+
+const TABSX_IDS_SAVE_SCENARIO_BEFORE_EXITING: i32 = 10014;
+#[cfg(not(test))]
+const TABSX_SCREEN_TRIGGER: u32 = 0;
+#[cfg(not(test))]
+const TABSX_SCREEN_CONDITION: u32 = 1;
+const TABSX_SCREEN_EFFECT: u32 = 2;
+const TABSX_SCREEN_OBJECT: u32 = 3;
+#[cfg(not(test))]
+const TABSX_SCREEN_AREA: u32 = 4;
+const TABSX_TAB_UNITS: u32 = 3;
+const TABSX_TAB_TRIGGERS: u32 = 4;
+const TABSX_TAB_PLAYERS: u32 = 5;
+
+/// A statement over copies of its numbers.
+fn st(x: &mut Sefmx, op: u32, p: [usize; 3], a: [i32; 4], f: [f32; 4], sim_world: &mut ee_sim::World) -> i32 {
+    let (mut a, mut f) = (a, f);
+    x(op, p, &mut a, &mut f, sim_world)
+}
+
+/// A statement on p0 with p1 and no numbers.
+fn on(x: &mut Sefmx, op: u32, c: usize, q: usize, sim_world: &mut ee_sim::World) -> i32 {
+    st(x, op, [c, q, 0], [0; 4], [0.0; 4], sim_world)
+}
+
+/// A making statement: the object's handle, from i0 (low 32 bits) and i1 (high).
+fn mk(x: &mut Sefmx, op: u32, p: [usize; 3], a: [i32; 4], f: [f32; 4], sim_world: &mut ee_sim::World) -> usize {
+    let (mut a, mut f) = (a, f);
+    x(op, p, &mut a, &mut f, sim_world);
+    (a[0] as u32 as usize) | ((a[1] as u32 as usize) << 32)
+}
+
+/// The first integer draw from a fresh generator seeded with the current clock.
+pub(crate) fn map_seed(seed: u32) -> i32 {
+    let mut random =
+        ee_base::random::LcgRandom { seed, multiplier: 0x343fd, modulus: 0x8000_0000, increment: 0x269ec3 };
+    random.generate_int(0, 1_000_000)
+}
+
+// ------------------------------------------------------------------------------------------- the editor's events
+
+thread_local! {
+    /// `EE_SCREENS_SE_OP_AREA_CENTER`'s centre, for `EE_SCREENS_SE_OP_CENTER_ON_AREA` (the C++'s `sAreaCenter`).
+    static AREA_CENTER: core::cell::Cell<[f32; 2]> = const { core::cell::Cell::new([0.0; 2]) };
+}
+
+fn tab_of(form: usize, tab: u32) -> usize {
+    calls::segr_tab(calls::tab_group(form, tab))
+}
+
+/// Choose a row from the shared trigger list without dispatching through a toolkit list box.
+#[cfg(not(test))]
+pub(crate) fn choose_trigger_entry(form: usize, row: u32, sim_world: &mut ee_sim::World) {
+    let tab = tab_of(form, TABSX_TAB_TRIGGERS);
+    if tab != 0 {
+        calls::send_trigger(tab, TriggerCommand::ChooseEntry(row), sim_world);
+    }
+}
+
+/// Select the page by id without a radio button or synthetic event.
+#[cfg(not(test))]
+pub(crate) fn show_trigger_tab(form: usize, id: u32, sim_world: &mut ee_sim::World) {
+    let tab = tab_of(form, TABSX_TAB_TRIGGERS);
+    if tab != 0 {
+        calls::send_trigger(tab, TriggerCommand::ShowTab(id), sim_world);
+    }
+}
+
+#[cfg(not(test))]
+pub(crate) fn statement_action(
+    form: usize,
+    action: crate::editor::editor_trigger::StatementAction,
+    sim_world: &mut ee_sim::World,
+) {
+    let tab = tab_of(form, TABSX_TAB_TRIGGERS);
+    if tab != 0 {
+        let (what, arg) = action.command();
+        calls::sets_sub_op(tab, TABSX_SCREEN_TRIGGER, what, arg, 0, sim_world);
+    }
+}
+
+#[cfg(not(test))]
+fn refresh_trigger_screen(form: usize, sim_world: &mut ee_sim::World) {
+    let tab = tab_of(form, TABSX_TAB_TRIGGERS);
+    if tab != 0 {
+        calls::send_trigger(tab, TriggerCommand::RefreshScreen, sim_world);
+    }
+}
+
+/// PlayerCombo::ChangeSelection refreshed the current trigger page. Release the
+/// model lock before refreshing because this callback can read the same form.
+#[cfg(not(test))]
+pub(crate) fn select_object_player(
+    form: usize,
+    role: crate::editor::editor_object::ObjectPlayer,
+    line: u32,
+    sim_world: &mut ee_sim::World,
+) {
+    crate::editor::editor_form_ffi::update_model(form, |m| role.select(&mut m.object_fields, line));
+    refresh_trigger_screen(form, sim_world);
+}
+
+#[cfg(not(test))]
+pub(crate) fn cycle_object_filter(form: usize, filter: crate::editor::editor_object::ObjectFilter) {
+    crate::editor::editor_form_ffi::update_model(form, |m| m.object_fields.cycle(filter));
+}
+
+/// Family and class changes regenerate an automatic object name immediately.
+#[cfg(not(test))]
+pub(crate) fn select_object_category(
+    form: usize,
+    category: crate::editor::editor_object::ObjectCategory,
+    line: usize,
+    sim_world: &mut ee_sim::World,
+) {
+    crate::editor::editor_form_ffi::update_model(form, |m| category.select(&mut m.object_fields, line));
+    let tab = tab_of(form, TABSX_TAB_TRIGGERS);
+    if tab != 0 {
+        calls::sets_sub_op(
+            tab,
+            TABSX_SCREEN_OBJECT,
+            crate::editor::editor_object::EE_SCREENS_SEOB_UPDATE_SELECTION,
+            0,
+            0,
+            sim_world,
+        );
+    }
+}
+
+#[cfg(not(test))]
+pub(crate) fn compare_condition_player(form: usize, compare: bool) {
+    crate::editor::editor_form_ffi::update_model(form, |m| m.trigger_draft.set_comparison(compare));
+}
+
+#[cfg(not(test))]
+pub(crate) fn select_effect_choice(form: usize, (index, line): (usize, usize), sim_world: &mut ee_sim::World) {
+    use crate::editor::editor_subscreens::*;
+    let mut notify = None;
+    crate::editor::editor_form_ffi::update_model(form, |m| {
+        let choices = &mut m.trigger_draft.effect_choices;
+        let Some(field) = choices.get_mut(index) else { return };
+        field.select(line as u32);
+        notify = match index {
+            0 => Some(EE_SCREENS_SESC_CHANGE_ACTION),
+            1 if m.trigger_types.effect == 6 && choices[0].selected == Some(5) => Some(EE_SCREENS_SESC_AI_ATTRIBUTE),
+            4 | 5 => Some(EE_SCREENS_SESC_REFRESH),
+            _ => None,
+        };
+    });
+    if let Some(op) = notify {
+        let tab = tab_of(form, TABSX_TAB_TRIGGERS);
+        if tab != 0 {
+            calls::sets_sub_op(tab, TABSX_SCREEN_EFFECT, op, 0, 0, sim_world);
+        }
+    }
+}
+
+#[cfg(not(test))]
+pub(crate) fn select_effect_target(form: usize, (index, line): (usize, usize), sim_world: &mut ee_sim::World) {
+    use crate::editor::editor_subscreens::{EE_SCREENS_SESC_CHANGE_ACTION, EE_SCREENS_SESC_REFRESH};
+    let mut selected = false;
+    crate::editor::editor_form_ffi::update_model(form, |m| {
+        let Some(field) = m.trigger_draft.effect_targets.choices.get_mut(index) else { return };
+        if field.bounds.is_some() && line < field.lines.len() {
+            field.select(line as u32);
+            selected = true;
+        }
+    });
+    if !selected {
+        return;
+    }
+    let tab = tab_of(form, TABSX_TAB_TRIGGERS);
+    if tab != 0 {
+        let op = if index == 0 { EE_SCREENS_SESC_CHANGE_ACTION } else { EE_SCREENS_SESC_REFRESH };
+        calls::sets_sub_op(tab, TABSX_SCREEN_EFFECT, op, 0, 0, sim_world);
+    }
+}
+
+#[cfg(not(test))]
+pub(crate) fn select_effect_player(
+    form: usize,
+    role: crate::editor::editor_tscreen::TriggerPlayer,
+    line: u32,
+    sim_world: &mut ee_sim::World,
+) {
+    crate::editor::editor_form_ffi::update_model(form, |m| m.trigger_draft.effect_players[role as usize].select(line));
+    refresh_trigger_screen(form, sim_world);
+}
+
+#[cfg(not(test))]
+pub(crate) fn select_condition_player(
+    form: usize,
+    role: crate::editor::editor_tscreen::TriggerPlayer,
+    line: u32,
+    sim_world: &mut ee_sim::World,
+) {
+    crate::editor::editor_form_ffi::update_model(form, |m| {
+        m.trigger_draft.condition_players.select(role as usize, line)
+    });
+    refresh_trigger_screen(form, sim_world);
+}
+
+#[cfg(not(test))]
+pub(crate) fn select_condition_trigger(form: usize, index: usize, sim_world: &mut ee_sim::World) {
+    crate::editor::editor_form_ffi::update_model(form, |m| m.trigger_draft.condition_trigger.select(index));
+    refresh_trigger_screen(form, sim_world);
+}
+
+#[cfg(not(test))]
+pub(crate) fn set_condition_check(form: usize, index: usize, checked: bool) {
+    if index >= 3 {
+        return;
+    }
+    crate::editor::editor_form_ffi::update_model(form, |m| {
+        m.trigger_draft.condition_checks[index] = checked;
+        if m.trigger_types.condition == crate::editor::editor_conditions::GAME_ATTRIBUTE {
+            m.trigger_draft.show_game_fields();
+        }
+    });
+}
+
+#[cfg(not(test))]
+pub(crate) fn update_condition_hour(
+    form: usize,
+    change: impl FnOnce(&mut crate::editor::editor_tscreen::ConditionHour),
+) {
+    crate::editor::editor_form_ffi::update_model(form, |m| change(&mut m.trigger_draft.hour));
+}
+
+#[cfg(not(test))]
+pub(crate) fn choose_effect_radio(form: usize, index: usize, sim_world: &mut ee_sim::World) {
+    let tab = tab_of(form, TABSX_TAB_TRIGGERS);
+    if tab != 0 && index < 6 {
+        calls::sets_sub_op(
+            tab,
+            TABSX_SCREEN_EFFECT,
+            crate::editor::editor_subscreens::CHOOSE_EFFECT_RADIO,
+            index as u32,
+            0,
+            sim_world,
+        );
+    }
+}
+
+/// Publish the requested scenario type before any hide/show callback re-enters the editor.
+#[cfg(not(test))]
+pub(crate) fn select_trigger_type(
+    form: usize,
+    choice: crate::editor::editor_subscreens::TypeChoice,
+    sim_world: &mut ee_sim::World,
+) {
+    use crate::editor::editor_subscreens::{TypeChoice, EE_SCREENS_SESC_CHANGE_TYPE};
+    let mut valid = false;
+    crate::editor::editor_form_ffi::update_model(form, |m| valid = choice.select(&mut m.trigger_types));
+    if !valid {
+        return;
+    }
+    let sub = match choice {
+        TypeChoice::Condition(_) => TABSX_SCREEN_CONDITION,
+        TypeChoice::Effect(_) => TABSX_SCREEN_EFFECT,
+    };
+    let tab = tab_of(form, TABSX_TAB_TRIGGERS);
+    if tab != 0 {
+        calls::sets_sub_op(tab, sub, EE_SCREENS_SESC_CHANGE_TYPE, 0, 0, sim_world);
+    }
+}
+
+/// Changing a parent regenerates the object's name.
+#[cfg(not(test))]
+pub(crate) fn select_object_reference(
+    form: usize,
+    reference: crate::editor::editor_object::ObjectReference,
+    line: u32,
+    sim_world: &mut ee_sim::World,
+) {
+    use crate::editor::editor_object::{ObjectReference, EE_SCREENS_SEOB_UPDATE_SELECTION};
+    crate::editor::editor_form_ffi::update_model(form, |m| reference.select(&mut m.object_fields, line));
+    if reference != ObjectReference::Parent {
+        return;
+    }
+    let tab = tab_of(form, TABSX_TAB_TRIGGERS);
+    if tab != 0 {
+        calls::sets_sub_op(tab, TABSX_SCREEN_OBJECT, EE_SCREENS_SEOB_UPDATE_SELECTION, 0, 0, sim_world);
+    }
+}
+
+/// Enter on either object count commits the entry before recalculating its automatic name.
+#[cfg(not(test))]
+pub(crate) fn commit_object_counts(form: usize, sim_world: &mut ee_sim::World) {
+    use crate::editor::editor_object::{EE_SCREENS_SEOB_STORE, EE_SCREENS_SEOB_UPDATE_SELECTION};
+    let tab = tab_of(form, TABSX_TAB_TRIGGERS);
+    if tab != 0 {
+        calls::sets_sub_op(tab, TABSX_SCREEN_OBJECT, EE_SCREENS_SEOB_STORE, 0, 0, sim_world);
+        calls::sets_sub_op(tab, TABSX_SCREEN_OBJECT, EE_SCREENS_SEOB_UPDATE_SELECTION, 0, 0, sim_world);
+    }
+}
+
+/// Iced passes the complete mode so the two anchor types remain distinct when the scenario is saved.
+#[cfg(not(test))]
+pub(crate) fn select_area_mode(form: usize, mode: crate::editor::editor_area::AreaMode, sim_world: &mut ee_sim::World) {
+    let tab = tab_of(form, TABSX_TAB_TRIGGERS);
+    if tab != 0 {
+        calls::sets_sub_op(
+            tab,
+            TABSX_SCREEN_AREA,
+            crate::editor::editor_area::EE_SCREENS_SEAR_SET_MODE,
+            mode as u32,
+            0,
+            sim_world,
+        );
+    }
+}
+
+/// Compose operations on the live editor form.
+pub fn se(x: &mut Sefmx, y: &mut Sefmx, form: usize, op: u32, a: u32, sim_world: &mut ee_sim::World) -> Option<u32> {
+    use crate::editor::editor_calls::*;
+    use crate::editor::editor_form::*;
+    use crate::editor::scenario_editor::*;
+    let none = [0.0f32; 4];
+    let triggers = || tab_of(form, TABSX_TAB_TRIGGERS);
+    let sub = |screen: u32, what: u32, a: u32, b: u32, sim_world: &mut ee_sim::World| {
+        sets_sub_op(triggers(), screen, what, a, b, sim_world)
+    };
+    Some({
+        match op {
+            EE_SCREENS_SE_OP_TAB => {
+                let what = match a {
+                    EE_SCREENS_SE_TAB_SELECT_ENTRY => TriggerCommand::SelectEntry,
+                    EE_SCREENS_SE_TAB_NEW_ENTRY => TriggerCommand::NewEntry,
+                    EE_SCREENS_SE_TAB_DUPLICATE_ENTRY => TriggerCommand::DuplicateEntry,
+                    EE_SCREENS_SE_TAB_DELETE_ENTRY => TriggerCommand::DeleteEntry,
+                    EE_SCREENS_SE_TAB_INC_PRIORITY => TriggerCommand::IncPriority,
+                    EE_SCREENS_SE_TAB_DEC_PRIORITY => TriggerCommand::DecPriority,
+                    EE_SCREENS_SE_TAB_ALPHA_SORT => TriggerCommand::AlphaSort,
+                    _ => TriggerCommand::SelectName,
+                };
+                send_trigger(triggers(), what, sim_world);
+                0
+            }
+            EE_SCREENS_SE_OP_TOGGLE_DEBUG_IDS => {
+                let shown = on(y, EE_SCREENS_SEX_DEBUG_IDS, 0, 0, sim_world) != 0;
+                st(y, EE_SCREENS_SEX_SET_DEBUG_IDS, [0; 3], [(!shown) as i32, 0, 0, 0], none, sim_world);
+                0
+            }
+            EE_SCREENS_SE_OP_OBJECT_SET_MAP => {
+                use crate::editor::editor_object::EE_SCREENS_SEOB_SET_SELECT_ON_MAP;
+                sub(TABSX_SCREEN_OBJECT, EE_SCREENS_SEOB_SET_SELECT_ON_MAP, (a != 0) as u32, 0, sim_world);
+                0
+            }
+            EE_SCREENS_SE_OP_OBJECT_IS_MAP => {
+                (sub(
+                    TABSX_SCREEN_OBJECT,
+                    crate::editor::editor_object::EE_SCREENS_SEOB_IS_SELECT_ON_MAP,
+                    0,
+                    0,
+                    sim_world,
+                ) != 0) as u32
+            }
+            EE_SCREENS_SE_OP_MANAGER_CLEAR_SELECTION => {
+                run_form_command(FormCommand::ClearSelection, sim_world);
+                0
+            }
+            EE_SCREENS_SE_OP_OBJECT_CLEAR_UNIT_LIST => {
+                sub(
+                    TABSX_SCREEN_OBJECT,
+                    crate::editor::editor_object::EE_SCREENS_SEOB_CLEAR_UNIT_LIST,
+                    0,
+                    0,
+                    sim_world,
+                );
+                0
+            }
+            EE_SCREENS_SE_OP_FORM_CLEAR_SELECTION => {
+                run_form_command(FormCommand::ClearSelection, sim_world);
+                0
+            }
+            EE_SCREENS_SE_OP_OBJECT_CLEAR_IDS => {
+                sub(TABSX_SCREEN_OBJECT, crate::editor::editor_object::EE_SCREENS_SEOB_CLEAR_UNIT_IDS, 0, 0, sim_world);
+                0
+            }
+            EE_SCREENS_SE_OP_OBJECT_UPDATE_SELECTION => {
+                sub(
+                    TABSX_SCREEN_OBJECT,
+                    crate::editor::editor_object::EE_SCREENS_SEOB_UPDATE_SELECTION,
+                    0,
+                    0,
+                    sim_world,
+                );
+                0
+            }
+            EE_SCREENS_SE_OP_SELECTED_UNIT_COUNT => sefm_selected_count(),
+            EE_SCREENS_SE_OP_CENTER_ON_UNIT => {
+                let action = mk(y, EE_SCREENS_SEX_NEW_CENTER, [0; 3], [0; 4], none, sim_world);
+                st(y, EE_SCREENS_SEX_CENTER_UNIT, [action, form, 0], [a as i32, 0, 0, 0], none, sim_world);
+                on(x, EE_SCREENS_SEFMX_DEREF_ACTION, action, 0, sim_world);
+                0
+            }
+            EE_SCREENS_SE_OP_AREA_CENTER => {
+                let Some(c) = area_center() else { return Some(0) };
+                AREA_CENTER.with(|k| k.set(c));
+                1
+            }
+            EE_SCREENS_SE_OP_CENTER_ON_AREA => {
+                let c = AREA_CENTER.with(|k| k.get());
+                let action = mk(y, EE_SCREENS_SEX_NEW_CENTER, [0; 3], [0; 4], none, sim_world);
+                let at = [c[0] as i32 as i32, c[1] as i32 as i32, 0, 0];
+                st(y, EE_SCREENS_SEX_CENTER_LOCATION, [action, 0, 0], at, none, sim_world);
+                on(x, EE_SCREENS_SEFMX_DEREF_ACTION, action, 0, sim_world);
+                0
+            }
+            EE_SCREENS_SE_OP_EFFECT_ACTION => {
+                sub(
+                    TABSX_SCREEN_EFFECT,
+                    crate::editor::editor_subscreens::EE_SCREENS_SESC_CHANGE_ACTION,
+                    0,
+                    0,
+                    sim_world,
+                );
+                0
+            }
+            EE_SCREENS_SE_OP_UNIT_RESELECT => {
+                seun_call(tab_of(form, TABSX_TAB_UNITS), EE_SCREENS_SEUN_RESELECT, 0, 0, sim_world);
+                0
+            }
+            EE_SCREENS_SE_OP_PLAYER_FILL_TECH | EE_SCREENS_SE_OP_PLAYER_REBUILD_TECH => {
+                with_players(tab_of(form, TABSX_TAB_PLAYERS), |tab, h| {
+                    if op == EE_SCREENS_SE_OP_PLAYER_FILL_TECH {
+                        tab.fill_tech_lists(h, sim_world);
+                    } else {
+                        tab.rebuild_tech_lists(h, sim_world);
+                    }
+                });
+                0
+            }
+            EE_SCREENS_SE_OP_HOME_ROTATION => {
+                on(x, EE_SCREENS_SEFMX_TURN_RESET, 0, 0, sim_world);
+                on(x, EE_SCREENS_SEFMX_TURN_VIEW, 0, 0, sim_world);
+                st(
+                    x,
+                    EE_SCREENS_SEFMX_TURN_YPR,
+                    [0; 3],
+                    [0; 4],
+                    [core::f32::consts::FRAC_PI_4, -0.610_865_24, 0.0, 0.0],
+                    sim_world,
+                );
+                on(x, EE_SCREENS_SEFMX_CAMERA_OFFSET_TURN, 0, 0, sim_world);
+                0
+            }
+            EE_SCREENS_SE_OP_LOAD_TRIGGERS => {
+                load_triggers(x, sim_world);
+                0
+            }
+            EE_SCREENS_SE_OP_POST_LOAD_EVENT => {
+                let e = mk(x, EE_SCREENS_SEFMX_SCREEN_EVENT, [0; 3], [a as i32, 0, 0, 0], none, sim_world);
+                run_form_command(FormCommand::PostLoad(e), sim_world);
+                on(x, EE_SCREENS_SEFMX_EVENT_RELEASE, e, 0, sim_world);
+                0
+            }
+            EE_SCREENS_SE_OP_POST_ACTION => {
+                let action = match a {
+                    EE_SCREENS_SE_ACTION_SAVE => mk(y, EE_SCREENS_SEX_NEW_SAVE_ACTION, [0; 3], [0; 4], none, sim_world),
+                    EE_SCREENS_SE_ACTION_TEST => mk(y, EE_SCREENS_SEX_NEW_TEST_ACTION, [0; 3], [0; 4], none, sim_world),
+                    _ => mk(x, EE_SCREENS_SEFMX_NEW_EXIT_ACTION, [0; 3], [0; 4], none, sim_world),
+                };
+                on(x, EE_SCREENS_SEFMX_POST_ACTION, action, 0, sim_world);
+                on(x, EE_SCREENS_SEFMX_DEREF_ACTION, action, 0, sim_world);
+                0
+            }
+            EE_SCREENS_SE_OP_ASK_EXIT => {
+                st(
+                    x,
+                    EE_SCREENS_SEFMX_STRING,
+                    [0; 3],
+                    [TABSX_IDS_SAVE_SCENARIO_BEFORE_EXITING, 0, 0, 0],
+                    none,
+                    sim_world,
+                );
+                on(y, EE_SCREENS_SEX_ASK_EXIT, 0, 0, sim_world);
+                0
+            }
+            EE_SCREENS_SE_OP_EXIT_AFTER_SAVE => {
+                exit_after_save();
+                0
+            }
+            _ => return None,
+        }
+    })
+}
+
+#[cfg(not(test))]
+/// The editor events' statements (once EESEEvents.cpp's `ee_screenscpp_sex`): the debug-ids flag on the scenario
+/// manager's record. Actions and exit questions use the form host (`EE_SCREENS_SEFMX_SEX`
+/// plus the op).
+pub fn sex(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4], sim_world: &mut ee_sim::World) -> i32 {
+    match op {
+        EE_SCREENS_SEX_DEBUG_IDS | EE_SCREENS_SEX_SET_DEBUG_IDS => {
+            use crate::editor::editor_world::current_manager;
+            let Some(mid) = current_manager(sim_world) else {
+                return 0;
+            };
+            ({
+                let world = &mut *sim_world;
+                world.scenario_mut().manager_mut(mid).map(|mgr| {
+                    if op == EE_SCREENS_SEX_SET_DEBUG_IDS {
+                        mgr.fields.mShowDebugIDs = i[0] != 0;
+                        0
+                    } else {
+                        mgr.fields.mShowDebugIDs as i32
+                    }
+                })
+            })
+            .unwrap_or(0)
+        }
+        _ => cpp(EE_SCREENS_SEFMX_SEX + op, p, i, f, sim_world),
+    }
+}
+/// The CRT's `sprintf(text, format, value)` of one floating conversion (`%f`, `%e`, `%g` with the flags `-`, `+`,
+/// space, `#`, `0`, a width and a precision; `%%`), the rest of the format copied: the slider labels' formats
+/// ("%2.0f", "%#2.1f", "%g").
+pub fn c_float_text(format: &[u8], value: f64) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut k = 0;
+    while k < format.len() {
+        if format[k] != b'%' {
+            out.push(format[k]);
+            k += 1;
+            continue;
+        }
+        let start = k;
+        k += 1;
+        let (mut left, mut plus, mut space, mut alt, mut zero) = (false, false, false, false, false);
+        while let Some(&c) = format.get(k) {
+            match c {
+                b'-' => left = true,
+                b'+' => plus = true,
+                b' ' => space = true,
+                b'#' => alt = true,
+                b'0' => zero = true,
+                _ => break,
+            }
+            k += 1;
+        }
+        let mut width = 0usize;
+        while let Some(c) = format.get(k).filter(|c| c.is_ascii_digit()) {
+            width = width * 10 + (c - b'0') as usize;
+            k += 1;
+        }
+        let mut precision = None;
+        if format.get(k) == Some(&b'.') {
+            k += 1;
+            let mut n = 0usize;
+            while let Some(c) = format.get(k).filter(|c| c.is_ascii_digit()) {
+                n = n * 10 + (c - b'0') as usize;
+                k += 1;
+            }
+            precision = Some(n);
+        }
+        while matches!(format.get(k), Some(b'l' | b'L' | b'h')) {
+            k += 1;
+        }
+        let Some(&conversion) = format.get(k) else {
+            out.extend_from_slice(&format[start..]);
+            break;
+        };
+        k += 1;
+        let body = match conversion {
+            b'%' => {
+                out.push(b'%');
+                continue;
+            }
+            b'f' | b'F' => fixed(value.abs(), precision.unwrap_or(6), alt),
+            b'e' | b'E' => exponent(value.abs(), precision.unwrap_or(6), alt, conversion == b'E'),
+            b'g' | b'G' => general(value.abs(), precision.unwrap_or(6), alt, conversion == b'G'),
+            _ => {
+                out.extend_from_slice(&format[start..k]);
+                continue;
+            }
+        };
+        let sign: &[u8] = if value.is_sign_negative() && !value.is_nan() {
+            b"-"
+        } else if plus {
+            b"+"
+        } else if space {
+            b" "
+        } else {
+            b""
+        };
+        let length = sign.len() + body.len();
+        let pad = width.saturating_sub(length);
+        if left {
+            out.extend_from_slice(sign);
+            out.extend_from_slice(&body);
+            out.extend(core::iter::repeat_n(b' ', pad));
+        } else if zero && value.is_finite() {
+            out.extend_from_slice(sign);
+            out.extend(core::iter::repeat_n(b'0', pad));
+            out.extend_from_slice(&body);
+        } else {
+            out.extend(core::iter::repeat_n(b' ', pad));
+            out.extend_from_slice(sign);
+            out.extend_from_slice(&body);
+        }
+    }
+    out
+}
+
+/// `%.Nf` of a non-negative value (`#`: the point kept with no digits after it).
+fn fixed(v: f64, precision: usize, alt: bool) -> Vec<u8> {
+    if !v.is_finite() {
+        return if v.is_nan() { b"nan".to_vec() } else { b"inf".to_vec() };
+    }
+    let mut t = format!("{v:.precision$}").into_bytes();
+    if alt && precision == 0 {
+        t.push(b'.');
+    }
+    t
+}
+
+/// `%.Ne` of a non-negative value: the exponent signed, at least two digits.
+fn exponent(v: f64, precision: usize, alt: bool, upper: bool) -> Vec<u8> {
+    if !v.is_finite() {
+        return fixed(v, precision, alt);
+    }
+    let t = format!("{v:.precision$e}");
+    let (mantissa, e) = t.split_once('e').unwrap_or((&t, "0"));
+    let e: i32 = e.parse().unwrap_or(0);
+    let mut out = mantissa.as_bytes().to_vec();
+    if alt && precision == 0 {
+        out.push(b'.');
+    }
+    out.push(if upper { b'E' } else { b'e' });
+    out.push(if e < 0 { b'-' } else { b'+' });
+    out.extend_from_slice(format!("{:02}", e.unsigned_abs()).as_bytes());
+    out
+}
+
+/// `%.Ng` of a non-negative value: N significant digits (at least 1), the fixed form for an exponent from -4 to
+/// N-1, else the exponent form; trailing zeros (and a bare point) dropped unless `#`.
+fn general(v: f64, precision: usize, alt: bool, upper: bool) -> Vec<u8> {
+    if !v.is_finite() {
+        return fixed(v, precision, alt);
+    }
+    let p = precision.max(1);
+    // the exponent after rounding to p digits
+    let e = if v == 0.0 {
+        0
+    } else {
+        let t = format!("{:.*e}", p - 1, v);
+        t.split_once('e').map_or(0, |(_, e)| e.parse::<i32>().unwrap_or(0))
+    };
+    let mut out = if e < -4 || e >= p as i32 {
+        exponent(v, p - 1, alt, upper)
+    } else {
+        fixed(v, (p as i32 - 1 - e) as usize, alt)
+    };
+    if !alt {
+        let (digits, tail) = match out.iter().position(|&c| c == b'e' || c == b'E') {
+            Some(at) => (out[..at].to_vec(), out[at..].to_vec()),
+            None => (out.clone(), Vec::new()),
+        };
+        let mut digits = digits;
+        if digits.contains(&b'.') {
+            while digits.last() == Some(&b'0') {
+                digits.pop();
+            }
+            if digits.last() == Some(&b'.') {
+                digits.pop();
+            }
+        }
+        digits.extend_from_slice(&tail);
+        out = digits;
+    }
+    out
+}
+
+#[cfg(test)]
+#[path = "editor_tabsx_tests.rs"]
+mod tests;

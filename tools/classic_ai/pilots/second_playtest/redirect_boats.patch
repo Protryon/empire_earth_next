@@ -1,0 +1,29 @@
+--- a/classic_lua/resource.lua
++++ b/classic_lua/resource.lua
+@@ -887,5 +887,5 @@
+
+ -- Do not send an idle boat to fish near a known enemy warship.
+-local function exposed_fish(u)
++function M.exposed_fish(u)
+     local ships = M.memo("fishing_threats", function()
+         local result = {}
+@@ -908,5 +908,5 @@
+     for _, id in ipairs(rm.fish) do
+         local u = M.unit(id)
+-        if u ~= nil and (u.amount or 0) > 0 and not (memory.spears and exposed_fish(u)) then
++        if u ~= nil and (u.amount or 0) > 0 and not (memory.spears and M.exposed_fish(u)) then
+             list[#list + 1] = u
+         end
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -896,4 +896,10 @@
+                     if key == "idle" then   -- (the classic: every boat of the idle list, whatever it does)
+                         boats[#boats + 1] = u
++                    elseif memory.spears and u.action == "gather" and u.target then
++                        local fish = R.unit(u.target)
++                        if fish and R.exposed_fish(fish) then
++                            boats[#boats + 1] = u
++                            print(string.format("classic_lua fish.change id=%d from=%d,%d", u.id, fish.x, fish.y))
++                        end
+                     end
+                 elseif F().busy(memory, u.id) then

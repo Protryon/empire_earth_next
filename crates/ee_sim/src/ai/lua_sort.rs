@@ -182,40 +182,31 @@ pub(crate) fn table_sort(ctx: LuaCtx<'_>) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::ffi::c_void;
 
-    unsafe extern "C-unwind" fn test_table_sort(l: *mut lua_State) -> i32 {
-        table_sort(LuaCtx::from_raw(l))
-    }
-
-    unsafe extern "C" fn alloc(_: *mut c_void, block: *mut c_void, _: usize, new: usize) -> *mut c_void {
-        if new == 0 {
-            libc::free(block);
-            return std::ptr::null_mut();
+    struct TestTableSort;
+    impl Callback for TestTableSort {
+        fn invoke(l: Context<'_>) -> i32 {
+            table_sort(LuaCtx::new(l))
         }
-        libc::realloc(block, new)
     }
 
     /// Runs a chunk with `sort` (this module's) and `table.sort` (the library's) -> its result's text.
     fn run(chunk: &str) -> String {
-        unsafe {
-            let raw = lua_newstate(alloc, std::ptr::null_mut(), 0x5eed_5eed);
-            let l = LuaCtx::from_raw(raw);
-            l.requiref(c"_G", luaopen_base, true);
-            l.requiref(c"table", luaopen_table, true);
-            l.requiref(c"string", luaopen_string, true);
-            l.set_top(0);
-            l.push_global_table();
-            l.push_cfunction(test_table_sort);
-            l.set_field(1, c"sort");
-            l.set_top(0);
-            let st = l.load_buffer_text(chunk.as_bytes(), c"=t");
-            assert_eq!(st, LUA_OK, "{}", l.to_cstr(-1).unwrap().to_string_lossy());
-            l.pcall(0, 1, 0);
-            let text = l.tolstring_aux(-1).unwrap().to_string_lossy().into_owned();
-            lua_close(raw);
-            text
-        }
+        let vm = Vm::new((), usize::MAX, 0x5eed_5eed);
+        let l = vm.context();
+        l.requiref(c"_G", Function::BASE, true);
+        l.requiref(c"table", Function::TABLE, true);
+        l.requiref(c"string", Function::STRING, true);
+        l.set_top(0);
+        l.push_global_table();
+        l.push_cfunction(Function::new::<TestTableSort>());
+        l.set_field(1, c"sort");
+        l.set_top(0);
+        let st = l.load_buffer_text(chunk.as_bytes(), c"=t");
+        assert_eq!(st, LUA_OK, "{}", l.to_cstr(-1).unwrap().to_string_lossy());
+        l.pcall(0, 1, 0);
+        let text = l.tolstring_aux(-1).unwrap().to_string_lossy().into_owned();
+        text
     }
 
     #[test]

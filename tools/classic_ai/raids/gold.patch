@@ -1,0 +1,19 @@
+--- a/classic_lua/resource.lua
++++ b/classic_lua/resource.lua
+@@ -940,6 +940,16 @@
+     if code ~= "ok" then
+         return false
+     end
++    if res.kind == "gold" then
++        local u = ai.unit(id)
++        if u and res.x then
++            local near = {}
++            for _, t in ipairs(memory.worker_towers or {}) do
++                if sStep.time < t.until_ms then near[#near + 1] = string.format("%d,%d,%d", t.x,t.y,t.radius) end
++            end
++            print(string.format("probe.gold unit=%d from=%d,%d mine=%d to=%d,%d known=%s", id,u.x,u.y,res.id,res.x,res.y,table.concat(near,"/")))
++        end
++    end
+     M.add_gatherers(res.id, 1)
+     M.remove_gatherer(rm, id)
+     M.add_gatherer(rm, id, res.kind)

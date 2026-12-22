@@ -1,4 +1,4 @@
-//! `platform/PlatConfig.h`: the configuration file config.yaml, YAML read and written through `crate::yaml`
+//! The configuration file config.yaml, YAML read and written through `crate::yaml`
 //! (serde-saphyr; docs/MODERNIZATION_PLAN.md A5). One implementation on every system: the C runtime's stdio for the
 //! file (its bytes are the path, as the game's other code opens files), the data root (`path`) for its place. The
 //! whole file is kept in memory as a tree of blocks (keys that differ only in ASCII case are one key), loaded on
@@ -406,13 +406,11 @@ fn getenv(name: &str) -> Option<Vec<u8>> {
 
 /// The data root's config.yaml, as a native path.
 fn primary_path() -> Vec<u8> {
-    let Some(mut path) = crate::plat_core::path::data_root_native() else {
+    let Ok(root) = crate::plat_core::path::native_data_root() else {
         return b"config.yaml".to_vec();
     };
-    if !path.is_empty() && path.last() != Some(&b'/') && path.last() != Some(&b'\\') {
-        path.push(SEPARATOR);
-    }
-    path.extend_from_slice(b"config.yaml");
+    let mut path = root.join("config.yaml").into_os_string().into_encoded_bytes();
+    path.shrink_to_fit();
     path
 }
 
@@ -449,7 +447,7 @@ fn make_directories(path: &[u8]) -> bool {
 }
 
 fn choose_path() -> Vec<u8> {
-    if let Some(path) = getenv("EE_CONFIG") {
+    if let Some(path) = super::sim::config_override().or_else(|| getenv("EE_CONFIG")) {
         return path;
     }
     let primary = primary_path();
@@ -504,7 +502,7 @@ impl Store {
         let Some(mut user) = user_directory() else {
             return false;
         };
-        if getenv("EE_CONFIG").is_some() || !make_directories(&user) {
+        if super::sim::config_override().or_else(|| getenv("EE_CONFIG")).is_some() || !make_directories(&user) {
             return false;
         }
         user.push(SEPARATOR);
@@ -594,6 +592,18 @@ pub fn get_int(block: &[u8], key: &[u8]) -> Option<i32> {
 
 pub fn set_string(block: &[u8], key: &[u8], value: &[u8]) -> bool {
     with_store(|store| store.set(block, key, as_c_text(value).to_vec(), false))
+}
+
+/// Preferences applied on the next launch must not appear saved in memory if the write failed.
+pub(crate) fn save_restart_preference(key: &[u8], value: &[u8]) -> bool {
+    with_store(|store| {
+        let previous = store.root.clone();
+        if store.set(b"", key, value.to_vec(), false) {
+            return true;
+        }
+        store.root = previous;
+        false
+    })
 }
 
 pub fn set_int(block: &[u8], key: &[u8], value: i32) -> bool {

@@ -1,15 +1,12 @@
 //! Renderer access to the winit window, process environment and wgpu log.
 
-use std::ffi::{c_void, CString};
+use std::ffi::CString;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::gx::abi::NativeWindow;
 use crate::gx::gx::Platform;
 use crate::gx::modes::DisplayInfo;
 
-use ee_base::plat_winit::exports::{
-    PlatWindowGetClientSize, PlatWindowGetDisplayLogicalSize, PlatWindowGetDisplaySize, PlatWindowGetNative,
-};
+use ee_base::plat_winit::{primary_display_logical_size, primary_display_size, GameWindow};
 
 /// `GXLog`: the game's debug output (the harness and the debugger read it) and, with `EE_GX_LOG`, stderr.
 pub fn gx_log(line: &str) {
@@ -17,7 +14,7 @@ pub fn gx_log(line: &str) {
     text.truncate(1021); // the C++'s 1024-byte buffer
     text.push('\n');
     if let Ok(text) = CString::new(text) {
-        ee_base::plat_core::message::PlatDebugOutput(&text);
+        ee_base::plat_core::message::debug_output(&text);
         if std::env::var_os("EE_GX_LOG").is_some() {
             eprint!("{}", text.to_string_lossy());
         }
@@ -36,23 +33,16 @@ impl Platform for RealPlatform {
         gx_log(line);
     }
 
-    fn client_size(&self, window: *mut c_void) -> (i32, i32) {
-        PlatWindowGetClientSize(window.cast())
+    fn client_size(&self, window: GameWindow) -> (i32, i32) {
+        window.client_size()
     }
 
     fn display_info(&self) -> DisplayInfo {
-        DisplayInfo {
-            logical: PlatWindowGetDisplayLogicalSize(std::ptr::null_mut()),
-            pixels: PlatWindowGetDisplaySize(std::ptr::null_mut()),
-        }
-    }
-
-    fn native_window(&self, window: *mut c_void) -> NativeWindow {
-        PlatWindowGetNative(window.cast()).unwrap_or_default()
+        DisplayInfo { logical: primary_display_logical_size(), pixels: primary_display_size() }
     }
 
     fn now_ms(&self) -> u64 {
-        ee_base::plat_core::time::PlatTimeMilliseconds64()
+        ee_base::plat_core::time::milliseconds64()
     }
 
     fn now_us(&self) -> u64 {
@@ -64,71 +54,13 @@ impl Platform for RealPlatform {
         std::thread::sleep(std::time::Duration::from_micros(microseconds));
     }
 
+    /// `EE_GX_STDERR`: standard error into a file (a bad path leaves it where it was).
     fn redirect_stderr(&self, path: &str) {
-        redirect_stderr(path);
+        let _ = ee_base::plat_core::message::redirect_stderr(std::path::Path::new(path));
     }
 
     fn install_wgpu_log(&self, level: &str) {
         install_wgpu_log(level);
-    }
-}
-
-#[cfg(windows)]
-fn redirect_stderr(path: &str) {
-    const GENERIC_WRITE: u32 = 0x4000_0000;
-    const FILE_SHARE_READ: u32 = 1;
-    const CREATE_ALWAYS: u32 = 2;
-    const STD_ERROR_HANDLE: u32 = (-12i32) as u32;
-    extern "system" {
-        fn CreateFileA(
-            name: *const std::ffi::c_char,
-            access: u32,
-            share: u32,
-            security: *mut c_void,
-            disposition: u32,
-            flags: u32,
-            template: *mut c_void,
-        ) -> *mut c_void;
-        fn SetStdHandle(which: u32, handle: *mut c_void) -> i32;
-    }
-    let Ok(path) = CString::new(path) else { return };
-    // SAFETY: Win32 calls with a valid NUL-terminated path
-    unsafe {
-        let handle = CreateFileA(
-            path.as_ptr(),
-            GENERIC_WRITE,
-            FILE_SHARE_READ,
-            std::ptr::null_mut(),
-            CREATE_ALWAYS,
-            0,
-            std::ptr::null_mut(),
-        );
-        if handle as isize != -1 {
-            SetStdHandle(STD_ERROR_HANDLE, handle);
-        }
-    }
-}
-
-#[cfg(unix)]
-fn redirect_stderr(path: &str) {
-    extern "C" {
-        fn open(name: *const std::ffi::c_char, flags: i32, ...) -> i32;
-        fn dup2(from: i32, to: i32) -> i32;
-        fn close(fd: i32) -> i32;
-    }
-    const O_WRONLY: i32 = 1;
-    #[cfg(target_os = "linux")]
-    const O_CREAT_TRUNC: i32 = 0o100 | 0o1000;
-    #[cfg(target_os = "macos")]
-    const O_CREAT_TRUNC: i32 = 0x200 | 0x400;
-    let Ok(path) = CString::new(path) else { return };
-    // SAFETY: POSIX calls with a valid NUL-terminated path; file descriptor 2 is stderr
-    unsafe {
-        let fd = open(path.as_ptr(), O_WRONLY | O_CREAT_TRUNC, 0o644);
-        if fd >= 0 {
-            dup2(fd, 2);
-            close(fd);
-        }
     }
 }
 
@@ -182,7 +114,7 @@ mod tests {
 
     #[test]
     fn the_stderr_redirect_tolerates_a_bad_path() {
-        redirect_stderr("/no/such/directory/at/all/here\0"); // a NUL: refused before the OS
+        RealPlatform.redirect_stderr("/no/such/directory/at/all/here\0"); // a NUL: refused before the OS
     }
 
     #[test]

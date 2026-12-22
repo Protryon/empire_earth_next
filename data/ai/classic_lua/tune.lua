@@ -33,6 +33,7 @@ M.C = {
     cyber_factory = "b_cyber_factory",      -- 0x45
     cyber_lab = "b_cyber_laboratory",
     space_dock = "b_space_dock",
+    space_carrier = "sp15_space_carrier",
     fish = "res_fish",                      -- 0x13b
     robotic_farm = "b_robotic_farm",        -- 0x33a
     priest_tower = "b_priest_tower",
@@ -50,14 +51,14 @@ function M.tower_class(epoch)
     return TOWERS[epoch]
 end
 
--- EECPCivilizationManager::GetFishingBoatClass
+-- Class to order at the dock. The automatic fishing boat upgrades
+-- in dbtechtree.csv start in Bronze, Imperial, WWII and Digital.
 function M.fishing_boat_class(epoch)
-    if epoch <= 2 then
-        return "s02_fishing_boat_stone"
-    elseif epoch <= 8 then
-        return "s04_fishing_boat_bronze"
-    end
-    return "s11_fishing_boat_modern"
+    if epoch < 3 then return "s02_fishing_boat_stone" end
+    if epoch < 7 then return "s04_fishing_boat_bronze" end
+    if epoch < 10 then return "s08_fishing_boat_imperial" end
+    if epoch < 12 then return "s11_fishing_boat_modern" end
+    return "s13_digital_fishing_boat"
 end
 
 -- EECPCivilizationManager::GetAntiAirClass (0 before WW1)
@@ -97,13 +98,14 @@ M.COUNTED = {
     {key = "space_turret", num = 0x302, per = "units_per_tower", max = "tower_max", space_turret = true},
 }
 
--- reads the seat's tuning into memory once
+-- reads the seat's tuning into memory once, and again when its difficulty changes in the game (port: ai.difficulty();
+-- the difficulty's values and cheats then follow the new one)
 function M.load(memory)
-    if memory.t ~= nil then
-        return memory.t
+    local t = memory.t
+    if t == nil or (ai.difficulty ~= nil and ai.difficulty() ~= t.difficulty) then
+        t = ai.tuning()
+        memory.t = t
     end
-    local t = ai.tuning()
-    memory.t = t
     return t
 end
 

@@ -1,45 +1,29 @@
-//! The energy wall (kind 0x34) whole in Rust (`EEE3DEnergyWall`, deleted; `wall` below): the posts' segment ends,
-//! the segments found around the posts every 500 ms, the queue's alpha, colour and texture frame, the ground strips
-//! of pass 6, Load (and the files before 0.250) and Save. The C++ host answers the posts' places on the unit (a
-//! gate's two end parts), the friendly wall pieces on the tiles, the gate's opening and the owner's colour;
-//! `EEE3DRust::IsTileVisible` marks the wall seen through a doppelganger.
-//!
-//! Simulation state (RUST_PLAN 2.1): the C++'s f32 operations in order.
+//! Energy wall host queries, save format and queued appearance. The
+//! simulation determines post geometry, scan timing and neighbor order.
 
+use crate::gfx::effect_kinds::EffectKind;
+use crate::gfx::effect_state::SaveVersion;
 use ee_base::math::types::Ge3DPoint;
-use ee_base::math::um;
+use ee_sim::world::effect_store::wall::EnergyWall;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
-use crate::gfx::effect_state::{load_point, random_long, save_point, EeGfxEffectRecord, EffectFile};
+use crate::gfx::effect_state::{load_point, save_point, EeGfxEffectRecord, EffectFile};
 use crate::gfx::effects::EeGfxColor;
 
 /// `kEffect3DEnergyWall`
-pub const EE_GFX_EFFECT_KIND_ENERGY_WALL: i32 = 0x34;
+pub const EE_GFX_EFFECT_KIND_ENERGY_WALL: EffectKind = EffectKind(0x34);
 
 /// `kErrorOK`.
 const OK: i32 = 0;
 
-/// The segment ends around a post (`sEnergyWallOffsetX/Y`, `sEnergyWallTileX/Y`: 1..4 around the first post, 5..8
-/// around a gate's second).
-const OFFSET_X: [i32; 9] = [0, -1, -1, 0, 1, -1, -1, 0, 1];
-const OFFSET_Y: [i32; 9] = [0, 0, -1, -1, -1, 0, -1, -1, -1];
-/// ms between two searches for the segments.
-const SEGMENT_TIME: i32 = 500;
-
-/// `EEE3DEnergyWall`'s state.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// Saved simulation state alongside the renderer's queued appearance.
+#[derive(Clone, Debug, PartialEq)]
 pub struct EeGfxEffectWall {
-    /// `mPoints`: [0] and [9] the posts, [1..4] and [5..8] the segment ends (saved)
-    pub points: [Ge3DPoint; 10],
-    /// `mSegments`: bit i, segment i is drawn (saved)
-    pub segments: u32,
-    /// `mTimer`: ms to the next search (saved)
-    pub timer: i32,
-    /// `mPlaced` (saved)
-    pub placed: bool,
-    /// `mGate`: two posts (saved)
-    pub gate: bool,
+    pub state: EnergyWall,
+    /// The free camera rescans neighbors for display only. Never replace the
+    /// saved segment heights and mask between simulation scans.
+    free_camera: Option<Box<EnergyWall>>,
     /// `mSeen`: seen only through a doppelganger since the last queue (the texture frame restarts)
     pub seen: bool,
     /// `mAlpha`, `mGateAlpha`: the strips' and the gate's (the queue's)
@@ -55,11 +39,8 @@ pub struct EeGfxEffectWall {
 impl Default for EeGfxEffectWall {
     fn default() -> EeGfxEffectWall {
         EeGfxEffectWall {
-            points: [Ge3DPoint::default(); 10],
-            segments: 0,
-            timer: 0,
-            placed: false,
-            gate: false,
+            state: EnergyWall::default(),
+            free_camera: None,
             seen: false,
             alpha: 0.0,
             gate_alpha: 0.0,
@@ -76,52 +57,20 @@ pub trait WallHost {
     fn wall_piece(&mut self, x: i32, y: i32) -> Option<f32>;
 }
 
-/// `Place`'s part after the C++ set the posts (and `gate`): the segment ends around them, no segment, the timer
-/// due, placed.
-pub fn wall_place(r: &mut EeGfxEffectRecord) {
-    let w = &mut r.wall;
-    for i in 1..5 {
-        w.points[i].x = w.points[0].x + OFFSET_X[i] as f32;
-        w.points[i].y = w.points[0].y + OFFSET_Y[i] as f32;
-    }
-    if w.gate {
-        for i in 5..9 {
-            w.points[i].x = w.points[9].x + OFFSET_X[i] as f32;
-            w.points[i].y = w.points[9].y + OFFSET_Y[i] as f32;
-        }
-    }
-    w.timer = 0;
-    w.segments = 0;
-    w.placed = true;
-}
-
 /// `FindSegments`: the segments towards the friendly wall pieces around each post, their ends raised to the piece
 /// (`height`: the graphic effect's `GetParam6()`).
-pub fn wall_find_segments<H: WallHost>(r: &mut EeGfxEffectRecord, height: f32, host: &mut H) {
-    let w = &mut r.wall;
-    w.segments = 0;
-    let posts: &[(usize, usize, usize)] = if w.gate { &[(0, 1, 5), (9, 5, 9)] } else { &[(0, 1, 5)] };
-    for &(post, from, to) in posts {
-        let x = um::floor(w.points[post].x);
-        let y = um::floor(w.points[post].y);
-        for i in from..to {
-            if let Some(z) = host.wall_piece(x.wrapping_add(OFFSET_X[i]), y.wrapping_add(OFFSET_Y[i])) {
-                w.segments |= 1 << i;
-                w.points[i].z = height + z;
-            }
+fn wall_find_segments<H: WallHost>(wall: &mut EnergyWall, height: f32, host: &mut H) {
+    for segment in wall.search() {
+        let [x, y] = segment.tile;
+        if let Some(z) = host.wall_piece(x, y) {
+            wall.connect(segment, height, z);
         }
     }
 }
 
 /// `Step`'s timer (after the C++ placed an unplaced wall): whether the segments are due again (every 500 ms).
 pub fn wall_step(r: &mut EeGfxEffectRecord, tick_time: f32) -> bool {
-    let w = &mut r.wall;
-    w.timer = w.timer.wrapping_sub(tick_time as i32);
-    if w.timer > 0 {
-        return false;
-    }
-    w.timer = SEGMENT_TIME;
-    true
+    r.wall.state.scan_due(tick_time)
 }
 
 /// `Load`'s own reads (0.250 on) after `EEEffect3D::Load`'s and the graphic's media load (`media`: its result, the
@@ -131,10 +80,10 @@ pub fn load_wall<F: EffectFile>(r: &mut EeGfxEffectRecord, f: &mut F, media: i32
     let w = &mut r.wall;
     let mut res = media;
     if res == OK {
-        res = f.read_bool(&mut w.gate);
+        res = f.read_bool(&mut w.state.gate);
     }
     if res == OK {
-        for p in &mut w.points {
+        for p in &mut w.state.points {
             res = load_point(f, p);
             if res != OK {
                 break;
@@ -142,13 +91,13 @@ pub fn load_wall<F: EffectFile>(r: &mut EeGfxEffectRecord, f: &mut F, media: i32
         }
     }
     if res == OK {
-        res = f.read_u32(&mut w.segments);
+        res = f.read_u32(&mut w.state.segments);
     }
     if res == OK {
-        res = f.read_i32(&mut w.timer);
+        res = f.read_i32(&mut w.state.timer);
     }
     if res == OK {
-        res = f.read_bool(&mut w.placed);
+        res = f.read_bool(&mut w.state.placed);
     }
     res
 }
@@ -170,10 +119,10 @@ pub fn load_wall_old<F: EffectFile>(r: &mut EeGfxEffectRecord, f: &mut F, media:
         res = f.read_f32(&mut value);
     }
     if res == OK {
-        res = f.read_bool(&mut w.placed);
+        res = f.read_bool(&mut w.state.placed);
     }
     if res == OK {
-        res = f.read_bool(&mut w.gate);
+        res = f.read_bool(&mut w.state.gate);
         if res == OK {
             for _ in 0..18 {
                 res = load_point(f, &mut point);
@@ -182,41 +131,41 @@ pub fn load_wall_old<F: EffectFile>(r: &mut EeGfxEffectRecord, f: &mut F, media:
                 }
             }
             if res == OK {
-                res = f.read_u32(&mut w.segments);
+                res = f.read_u32(&mut w.state.segments);
             }
             if res == OK {
-                res = f.read_i32(&mut w.timer);
+                res = f.read_i32(&mut w.state.timer);
             }
         }
     } else {
-        w.gate = false;
+        w.state.gate = false;
     }
-    w.placed = false;
+    w.state.placed = false;
     res
 }
 
 /// `Save`'s own writes after `EEEffect3D::Save`'s.
 pub fn save_wall<F: EffectFile>(r: &EeGfxEffectRecord, f: &mut F) -> i32 {
     let w = &r.wall;
-    let mut res = f.write_bool(w.gate);
+    let mut res = f.write_bool(w.state.gate);
     if res != OK {
         return res;
     }
-    for p in &w.points {
+    for p in &w.state.points {
         res = save_point(f, p);
         if res != OK {
             return res;
         }
     }
-    res = f.write_u32(w.segments);
+    res = f.write_u32(w.state.segments);
     if res != OK {
         return res;
     }
-    res = f.write_i32(w.timer);
+    res = f.write_i32(w.state.timer);
     if res != OK {
         return res;
     }
-    f.write_bool(w.placed)
+    f.write_bool(w.state.placed)
 }
 
 /// The segment search over the effect host's wall pieces.
@@ -233,37 +182,21 @@ impl<H: Effect3DHost> WallHost for Pieces<'_, H> {
 fn place<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H) {
     let position = h.complex_position();
     let posts = h.wall_gate_posts();
-    // SAFETY (every access below): the virtuals' contract; no reference to the record lives across a host call
-    {
-        let w = &mut r.wall;
-        w.gate = false;
-        if let Some((first, second)) = posts {
-            w.points[0] = first;
-            w.points[9] = second;
-            w.points[0].z = g.param6 + first.z;
-            w.points[9].z = g.param6 + second.z;
-            w.gate = true;
-        } else {
-            w.points[0].x = position.x;
-            w.points[0].y = position.y;
-            w.points[0].z = g.param6 + position.z;
-        }
-        wall_place(r);
-    }
+    r.wall.state.place_posts(position, posts, g.param6);
     let mut t = h.unit_location();
     let at = h.complex_position();
     t.m[0][3] = at.x;
     t.m[1][3] = at.y;
     t.m[2][3] = at.z;
     r.transformation = t;
-    h.move_to(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
+    h.move_to_transformation(r);
     r.bounding_radius = 2.828;
 }
 
 /// `FindSegments` (the posts' friendly wall pieces through the host).
 fn find_segments<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H) {
     // SAFETY: the virtuals' contract; the host's wall pieces do not read the record
-    wall_find_segments(r, g.param6, &mut Pieces(h))
+    wall_find_segments(&mut r.wall.state, g.param6, &mut Pieces(h))
 }
 
 /// The energy wall's virtuals (kind 0x34, `EEE3DEnergyWall`, deleted):
@@ -292,15 +225,19 @@ pub fn wall<H: Effect3DHost>(
         EeGfxEffect3DOp::SetUp => h.load_media(),
         EeGfxEffect3DOp::Queue => {
             // SAFETY (every access below): the function's contract; no reference lives across a host call
-            if !r.wall.placed {
+            if !r.wall.state.placed {
                 return 0;
             }
-            let res = h.base_queue();
+            let res = h.base_queue(r);
             if res != 0 {
                 return res;
             }
             if g.free_camera {
-                find_segments(r, g, h);
+                let wall = r.wall.free_camera.get_or_insert_with(Box::default);
+                **wall = r.wall.state;
+                wall_find_segments(wall, g.param6, &mut Pieces(h));
+            } else {
+                r.wall.free_camera = None;
             }
             if let Some(open) = h.gate_open() {
                 r.wall.gate_alpha = (1.0 - open) * (g.param3 - g.param2) + g.param2;
@@ -313,30 +250,31 @@ pub fn wall<H: Effect3DHost>(
                 }
             }
             let color = h.player_color();
-            let w = &mut r.wall;
-            w.color = color;
+            r.wall.color = color;
             let frame = if g.free_camera {
-                random_long(0, 0x20)
-            } else if w.seen {
-                w.seen = false;
+                ee_base::math::um::lrintf(r.frame_random(g.game_time_bits).generate() * 32.0)
+            } else if r.wall.seen {
+                r.wall.seen = false;
                 0
             } else {
                 g.game_time_bits as i32
             };
+            let w = &mut r.wall;
             w.offset_u = (frame & 7) as f32 * 0.14;
             w.offset_v = (frame >> 2 & 7) as f32 * 0.14;
             h.queue(4);
             0
         }
         EeGfxEffect3DOp::DrawPass6 => {
-            let w = r.wall;
+            let w = &r.wall;
+            let state = w.free_camera.as_deref().unwrap_or(&w.state);
             let size = (g.param4, g.param5);
             let offset = (w.offset_u, w.offset_v);
             for i in 1..5 {
-                if w.segments & (1 << i) != 0 {
+                if state.segments & (1 << i) != 0 {
                     x.ground_strip(
-                        &w.points[0],
-                        &w.points[i],
+                        &state.points[0],
+                        &state.points[i],
                         g.param1,
                         w.color,
                         offset,
@@ -347,15 +285,25 @@ pub fn wall<H: Effect3DHost>(
                     );
                 }
             }
-            if !w.gate {
+            if !state.gate {
                 return 0;
             }
-            x.ground_strip(&w.points[0], &w.points[9], g.param1, w.color, offset, size, w.gate_alpha, 1.0, g.alpha_ref);
+            x.ground_strip(
+                &state.points[0],
+                &state.points[9],
+                g.param1,
+                w.color,
+                offset,
+                size,
+                w.gate_alpha,
+                1.0,
+                g.alpha_ref,
+            );
             for i in 5..9 {
-                if w.segments & (1 << i) != 0 {
+                if state.segments & (1 << i) != 0 {
                     x.ground_strip(
-                        &w.points[9],
-                        &w.points[i],
+                        &state.points[9],
+                        &state.points[i],
                         g.param1,
                         w.color,
                         offset,
@@ -369,7 +317,7 @@ pub fn wall<H: Effect3DHost>(
             0
         }
         EeGfxEffect3DOp::Step => {
-            if !r.wall.placed {
+            if !r.wall.state.placed {
                 place(r, g, h);
             }
             if wall_step(r, g.tick_time) {
@@ -389,15 +337,14 @@ pub fn wall_file<H: Effect3DHost, F: EffectFile>(
     base: i32,
     r: &mut EeGfxEffectRecord,
     f: &mut F,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
     h: &mut H,
 ) -> i32 {
     if !load {
         return if base != OK { base } else { save_wall(r, f) };
     }
     let media = h.load_media();
-    if major == 0 && minor < 0xfa {
+    if version < SaveVersion::minor(0xfa) {
         load_wall_old(r, f, media)
     } else {
         load_wall(r, f, media)
@@ -427,49 +374,49 @@ mod tests {
     }
 
     fn wall(gate: bool) -> EeGfxEffectRecord {
-        let mut r = EeGfxEffectRecord::new(0x37);
-        r.wall.points[0] = Ge3DPoint { x: 10.5, y: 10.5, z: 1.0 };
-        r.wall.points[9] = Ge3DPoint { x: 20.5, y: 10.5, z: 1.0 };
-        r.wall.gate = gate;
-        r.wall.segments = 0xff;
-        r.wall.timer = 77;
-        wall_place(&mut r);
+        let mut r = EeGfxEffectRecord::new(EffectKind(0x37));
+        r.wall.state.points[0] = Ge3DPoint { x: 10.5, y: 10.5, z: 1.0 };
+        r.wall.state.points[9] = Ge3DPoint { x: 20.5, y: 10.5, z: 1.0 };
+        r.wall.state.gate = gate;
+        r.wall.state.segments = 0xff;
+        r.wall.state.timer = 77;
+        r.wall.state.place();
         r
     }
 
     #[test]
     fn place_sets_the_ends_around_the_posts() {
         let r = wall(false);
-        assert_eq!((r.wall.timer, r.wall.segments, r.wall.placed), (0, 0, true));
-        assert_eq!((r.wall.points[1].x, r.wall.points[1].y), (9.5, 10.5));
-        assert_eq!((r.wall.points[4].x, r.wall.points[4].y), (11.5, 9.5));
-        assert_eq!(r.wall.points[5], Ge3DPoint::default());
+        assert_eq!((r.wall.state.timer, r.wall.state.segments, r.wall.state.placed), (0, 0, true));
+        assert_eq!((r.wall.state.points[1].x, r.wall.state.points[1].y), (9.5, 10.5));
+        assert_eq!((r.wall.state.points[4].x, r.wall.state.points[4].y), (11.5, 9.5));
+        assert_eq!(r.wall.state.points[5], Ge3DPoint::default());
         let g = wall(true);
-        assert_eq!((g.wall.points[6].x, g.wall.points[6].y), (19.5, 9.5));
-        assert_eq!((g.wall.points[8].x, g.wall.points[8].y), (21.5, 9.5));
+        assert_eq!((g.wall.state.points[6].x, g.wall.state.points[6].y), (19.5, 9.5));
+        assert_eq!((g.wall.state.points[8].x, g.wall.state.points[8].y), (21.5, 9.5));
     }
 
     #[test]
     fn segments_reach_the_owners_pieces() {
         let mut r = wall(false);
         let mut m = Map(Vec::new());
-        wall_find_segments(&mut r, 0.5, &mut m);
+        wall_find_segments(&mut r.wall.state, 0.5, &mut m);
         assert_eq!(m.0, vec![(9, 10), (9, 9), (10, 9), (11, 9)]);
-        assert_eq!(r.wall.segments, 0b110);
-        assert_eq!((r.wall.points[1].z, r.wall.points[2].z), (2.5, 2.5));
+        assert_eq!(r.wall.state.segments, 0b110);
+        assert_eq!((r.wall.state.points[1].z, r.wall.state.points[2].z), (2.5, 2.5));
         let mut g = wall(true);
         let mut m = Map(Vec::new());
-        wall_find_segments(&mut g, 0.5, &mut m);
+        wall_find_segments(&mut g.wall.state, 0.5, &mut m);
         assert_eq!(m.0.len(), 8);
-        assert_eq!(g.wall.segments, 0b10_0110);
-        assert_eq!(g.wall.points[5].z, 5.5);
+        assert_eq!(g.wall.state.segments, 0b10_0110);
+        assert_eq!(g.wall.state.points[5].z, 5.5);
     }
 
     #[test]
     fn the_timer_runs_every_500_ms() {
         let mut r = wall(false);
         assert!(wall_step(&mut r, 100.9));
-        assert_eq!(r.wall.timer, 500);
+        assert_eq!(r.wall.state.timer, 500);
         for _ in 0..4 {
             assert!(!wall_step(&mut r, 100.9));
         }
@@ -528,16 +475,16 @@ mod tests {
     #[test]
     fn save_and_load_round_trip() {
         let mut r = wall(true);
-        r.wall.segments = 0b1010;
-        r.wall.timer = 123;
+        r.wall.state.segments = 0b1010;
+        r.wall.state.timer = 123;
         let mut m = Mem::default();
         assert_eq!(save_wall(&r, &mut m), 0);
         assert_eq!(m.items.len(), 1 + 30 + 3);
-        let mut back = EeGfxEffectRecord::new(0x37);
+        let mut back = EeGfxEffectRecord::new(EffectKind(0x37));
         assert_eq!(load_wall(&mut back, &mut m, 0), 0);
         assert_eq!(back.wall, r.wall);
         // a failed media load: nothing read
-        let mut none = EeGfxEffectRecord::new(0x37);
+        let mut none = EeGfxEffectRecord::new(EffectKind(0x37));
         let mut m2 = Mem::default();
         assert_eq!(load_wall(&mut none, &mut m2, 6), 6);
         assert_eq!(m2.at, 0);
@@ -557,16 +504,19 @@ mod tests {
         }
         m.items.push(('u', 0b11));
         m.items.push(('i', 250));
-        let mut r = EeGfxEffectRecord::new(0x37);
+        let mut r = EeGfxEffectRecord::new(EffectKind(0x37));
         assert_eq!(load_wall_old(&mut r, &mut m, 0), 0);
         assert_eq!(m.at, m.items.len());
-        assert_eq!((r.wall.gate, r.wall.placed, r.wall.segments, r.wall.timer), (true, false, 0b11, 250));
-        assert_eq!(r.wall.points, [Ge3DPoint::default(); 10]);
+        assert_eq!(
+            (r.wall.state.gate, r.wall.state.placed, r.wall.state.segments, r.wall.state.timer),
+            (true, false, 0b11, 250)
+        );
+        assert_eq!(r.wall.state.points, [Ge3DPoint::default(); 10]);
         // a short file before the gate flag: no gate
         let mut short = Mem { items: vec![('f', 0)], at: 0 };
-        let mut s = EeGfxEffectRecord::new(0x37);
-        s.wall.gate = true;
+        let mut s = EeGfxEffectRecord::new(EffectKind(0x37));
+        s.wall.state.gate = true;
         assert_eq!(load_wall_old(&mut s, &mut short, 0), 3);
-        assert!(!s.wall.gate);
+        assert!(!s.wall.state.gate);
     }
 }

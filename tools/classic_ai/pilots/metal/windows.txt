@@ -1,0 +1,17 @@
+347 347 1 6900 7980 survey mark recon supply
+359 359 1 7770 8820 survey
+376.1 376 1 2940 4080 survey seek recon supply mass ram force urge rush fight drill outpost
+377.2 377 2 3060 4140 survey seek mark recon fresh onsite breach single finish two combat clear follow strike secure prep draft focus station outpost pressure
+378.2 378 2 3300 4350 survey seek mark recon outpost
+379.2 379 2 4500 5880 recon onsite combat drill strike prep focus station outpost pressure
+380.1 380 1 2910 4230 recon fresh camp holdcamp anchorcamp claimcamp onsite force strike plan prep draft focus outpost pressure
+381.2 381 2 5310 6810 recon supply fresh anchor nearby onsite combat strong station outpost pressure
+382.2 382 2 5010 6570 recon onsite combat drill station outpost pressure
+383.1 383 1 4410 5730 recon combat miners outpost
+384.2 384 2 2700 3900 recon fresh breach single rush combat follow strike secure prep draft focus station miners outpost pressure
+385.2 385 2 2580 3780 recon camp holdcamp anchorcamp claimcamp nearby labor onsite dig rush miners outpost pressure
+386.2 386 2 2940 4200 recon fresh hold anchor claim nearby onsite dig fight drill strike strong prep draft focus open station miners outpost contacts watchpost pressure
+388.1 388 1 5800 7300 recon combat outpost
+389.2 389 2 5400 6940 recon combat outpost
+391.1 391 1 5250 6390 recon supply drill outpost
+bridge 1627443 2 3090 5100 survey mark recon onsite strike plan prep focus outpost pressure

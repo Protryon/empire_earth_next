@@ -1,0 +1,17 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4016,5 +4016,13 @@
+         return
+     end
+-    local n = math.min(o.max, #pool.units - o.keep)
++    local keep = o.keep
++    if view.epoch >= 2 then
++        keep = math.max(keep, math.min(8, #pool.units // 4))
++        if #ai.seen{enemy=true, armed=true, near={view.town_x, view.town_y, 26}, limit=1} > 0 then
++            return
++        end
++        print(string.format("classic_lua trial.reserve keep=%d", keep))
++    end
++    local n = math.min(o.max, #pool.units - keep)
+     local ids = {}
+     for k = 1, n do

@@ -1,0 +1,18 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -377,9 +377,10 @@
+     if memory.t.personality.claim_needed then
+         local rm = R.state(memory)
+-        -- If the iron crew leaves while saving for Copper, keep paying
+-        -- for immediate defenders and workers. Only use the surplus to
+-        -- prepay a line of recruits. Spearmen need both food and iron.
+-        local hold = memory.spears and view.epoch == 1 and share == 1000
+-            and (reserved.iron or 0) > view.stock.iron and #rm.lists.iron == 0
++        -- During a metal shortage, allow immediate training. Keep the
++        -- savings for the advance out of the waiting line.
++        local hold = memory.spears and share == 1000
++            and (view.epoch == 1 or view.epoch == 2)
++            and ((reserved.iron or 0) > view.stock.iron and #rm.lists.iron == 0
++                or view.epoch == 2 and (reserved.gold or 0) > view.stock.gold and #rm.lists.gold == 0)
+             and (citizen or class and R.class_of(class).category == "soldier")
+         if hold then

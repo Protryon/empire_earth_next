@@ -1,0 +1,43 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -496,7 +496,26 @@
+ end
+
++-- Late raids can leave a whole ring of fields unsafe for workers.
++-- Keep the small-site fallback for new towns and for food shortages.
++local function can_wait_for_fields(view, memory)
++    -- Use the same reserve and mine staffing rules as the next
++    -- fifteen citizens in the economy manager's immediate demand.
++    if not U().can_afford(view, memory, U().cost(C.citizen), 15, C.citizen) then return false end
++    local farm = memory.civ and memory.civ.farm_type or C.farm
++    local empty = 0
++    for _, id in ipairs(ai.units{type = farm, built = true}) do
++        if R.gatherers(id) == 0 then
++            empty = empty + 1
++            if empty >= 8 then return true end
++        end
++    end
++    return false
++end
++
+ -- Prefer a full ring near town. Search farther only when the inner ring
+ -- cannot fit seven fields. The engine checks the actual planting sites.
+ local function find_granary_site(view, memory)
++    local retry = memory.bm and memory.bm.granary_retry
++    if retry and view.time < retry and can_wait_for_fields(view, memory) then return nil end
+     local tx, ty = R.town(view)
+     if not tx then
+@@ -527,5 +546,12 @@
+         -- border. A miss lets start_building expand a small claim.
+         search(4, limit, false)
+-        if plots and plots < 4 and claim < R.CLAIM_MAX then return nil end
++        if plots and plots < 4 then
++            if claim < R.CLAIM_MAX then return nil end
++            if can_wait_for_fields(view, memory) then
++                M.state(memory).granary_retry = view.time + 60000
++                print(string.format("classic_lua granary.defer plots=%d", plots))
++                return nil
++            end
++        end
+     end
+     if plots then

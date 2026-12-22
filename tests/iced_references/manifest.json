@@ -63,8 +63,8 @@
        24
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -125,8 +125,8 @@
        8
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -188,8 +188,8 @@
        33
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": true,
      "ui_holes": null,
@@ -253,8 +253,8 @@
        18
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": [
@@ -357,8 +357,8 @@
        18
       ],
       "view": "chat_input:observer",
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": [
@@ -461,8 +461,8 @@
        29
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": [
@@ -561,8 +561,8 @@
        7
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": true,
      "ui_holes": null,
@@ -624,8 +624,8 @@
        35
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": [
@@ -726,8 +726,8 @@
        17
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": true,
      "ui_holes": null,
@@ -790,8 +790,8 @@
        15
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -854,8 +854,8 @@
        16
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": true,
      "ui_holes": null,
@@ -921,8 +921,8 @@
        4294967294
       ],
       "view": "modal_dialog:question",
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": [
@@ -1023,8 +1023,8 @@
        34
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -1089,8 +1089,8 @@
        27
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": [
@@ -1189,8 +1189,8 @@
        4294967295
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -1252,8 +1252,8 @@
        4294967295
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -1315,8 +1315,8 @@
        4294967295
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -1377,8 +1377,8 @@
        4294967295
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -1440,8 +1440,8 @@
        4294967295
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -1503,8 +1503,8 @@
        4294967295
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -1566,8 +1566,8 @@
        4294967295
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -1629,8 +1629,8 @@
        4294967295
       ],
       "view": "combo_open",
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -1692,8 +1692,8 @@
        4294967295
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -1755,8 +1755,8 @@
        4294967295
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -1818,8 +1818,8 @@
        4294967295
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -1881,8 +1881,8 @@
        4294967295
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -1944,8 +1944,8 @@
        4294967295
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -2007,8 +2007,8 @@
        4294967295
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": true,
      "ui_holes": null,
@@ -2070,8 +2070,8 @@
        4294967295
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -2132,8 +2132,8 @@
        4294967295
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -2195,8 +2195,8 @@
        4294967295
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -2258,8 +2258,8 @@
        4294967295
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -2321,8 +2321,8 @@
        4294967295
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -2384,8 +2384,8 @@
        4294967295
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -2446,8 +2446,8 @@
        4294967295
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -2507,8 +2507,8 @@
        9
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -2570,8 +2570,8 @@
        11
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": [
@@ -2769,8 +2769,8 @@
        11
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": [
@@ -2980,8 +2980,8 @@
        11
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": [
@@ -3207,8 +3207,8 @@
        11
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": [
@@ -3430,8 +3430,8 @@
        11
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": [
@@ -3641,8 +3641,8 @@
        4
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -3704,8 +3704,8 @@
        13
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -3764,8 +3764,8 @@
        12
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -3826,8 +3826,8 @@
        4294967294
       ],
       "view": "modal_dialog:cancel",
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -3888,8 +3888,8 @@
        4294967294
       ],
       "view": "modal_dialog:message",
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -3950,8 +3950,8 @@
        4294967294
       ],
       "view": "modal_dialog:password",
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -4012,8 +4012,8 @@
        4294967294
       ],
       "view": "modal_dialog:yes_no_cancel",
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -4078,8 +4078,8 @@
        28
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": [
@@ -4178,8 +4178,8 @@
        25
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -4241,8 +4241,8 @@
        25
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -4304,8 +4304,8 @@
        25
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -4367,8 +4367,8 @@
        25
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -4430,8 +4430,8 @@
        25
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -4493,8 +4493,8 @@
        25
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -4556,8 +4556,8 @@
        25
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -4619,8 +4619,8 @@
        26
       ],
       "view": "combo_open",
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -4682,8 +4682,8 @@
        26
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -4748,8 +4748,8 @@
        3
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -4811,8 +4811,8 @@
        19
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": true,
      "ui_holes": null,
@@ -4875,8 +4875,8 @@
        19
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": true,
      "ui_holes": null,
@@ -4939,8 +4939,8 @@
        19
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": true,
      "ui_holes": null,
@@ -5003,8 +5003,8 @@
        19
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -5066,8 +5066,8 @@
        20
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -5127,8 +5127,8 @@
        5
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -5193,8 +5193,8 @@
        5
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -5255,8 +5255,8 @@
        5
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -5317,8 +5317,8 @@
        5
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -5379,8 +5379,8 @@
        6
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -5441,8 +5441,8 @@
        23
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -5508,8 +5508,8 @@
        11
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": [
@@ -5702,8 +5702,8 @@
        12
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -5764,8 +5764,8 @@
        26
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -5825,8 +5825,8 @@
        5
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -5886,8 +5886,8 @@
        12
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -5948,8 +5948,8 @@
        5
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -6010,8 +6010,8 @@
        5
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -6072,8 +6072,8 @@
        6
       ],
       "view": null,
-      "won_dialog": null,
-      "won_subview": null
+      "lobby_dialog": null,
+      "lobby_subview": null
      },
      "text_exception": false,
      "ui_holes": null,
@@ -6084,67 +6084,6 @@
   },
   "won": {
    "milestones": {
-    "host-connect-wait": {
-     "a_base": "host-create-dialog",
-     "files": {
-      "a": {
-       "bytes": 248511,
-       "path": "won/host-connect-wait.a.png",
-       "sha256": "aa26312de9a4b45dfb95064351d73c2767b51b977fc8a49176e0bb074a81bc1e"
-      },
-      "a_ink": {
-       "bytes": 3905,
-       "path": "won/host-connect-wait.a-ink.png",
-       "sha256": "5e054dde0a13f71c82b1bfd20e713dd63b31a2da0633efb0eee5f58130ab42cf"
-      },
-      "b_delta": {
-       "bytes": 193418,
-       "path": "won/host-connect-wait.b-delta.png",
-       "sha256": "c44f6e06d235e8ca95245e44a1c4293c3c79b83c5068c1427e0393ab8cd1428e"
-      },
-      "b_ink": {
-       "bytes": 3263,
-       "path": "won/host-connect-wait.b-ink.png",
-       "sha256": "83952f83457bf92fcc7dc4e30075d2d3c626af8633b6d4b62ea075e89ba44b9a"
-      }
-     },
-     "gameplay": false,
-     "measured": {
-      "non_text_pct": 0.3058,
-      "text_pct": 0.9515,
-      "total_pct": 1.2573,
-      "world_pct": 0.0
-     },
-     "runs": {
-      "a": "20261210-151514-s2",
-      "a_blank": "20261210-152424-s0",
-      "b": "20261210-160808-s0",
-      "b_blank": "20261210-152749-s0"
-     },
-     "state_a": {
-      "editor_players_page": null,
-      "editor_tab": null,
-      "editor_trigger_sub": null,
-      "editor_ui_hidden": null,
-      "form": 12,
-      "iced_editor_tab": null,
-      "iced_players_page": null,
-      "iced_top_form": null,
-      "iced_trigger_sub": null,
-      "iced_ui_hidden": null,
-      "pt": 0,
-      "selection": null,
-      "stack": [
-       12
-      ],
-      "view": "connect_wait",
-      "won_dialog": "connect_wait",
-      "won_subview": "lan"
-     },
-     "text_exception": false,
-     "ui_holes": null,
-     "ui_regions": null
-    },
     "host-create-dialog": {
      "files": {
       "a": {
@@ -6198,191 +6137,8 @@
        12
       ],
       "view": null,
-      "won_dialog": "none",
-      "won_subview": "lan"
-     },
-     "text_exception": false,
-     "ui_holes": null,
-     "ui_regions": null
-    },
-    "host-dialog-adapter": {
-     "a_base": "host-create-dialog",
-     "files": {
-      "a": {
-       "bytes": 520441,
-       "path": "won/host-dialog-adapter.a.png",
-       "sha256": "80e69ac645d969e05d8aa30fa53c6009dc3fc4c69a1880955d3145cdc6e4da4a"
-      },
-      "a_ink": {
-       "bytes": 5873,
-       "path": "won/host-dialog-adapter.a-ink.png",
-       "sha256": "609655fd78d327af0c802092ff3dadeb4d526f172fa553fd69d0c1a0feb5b1eb"
-      },
-      "b_delta": {
-       "bytes": 62978,
-       "path": "won/host-dialog-adapter.b-delta.png",
-       "sha256": "3c2b8c2c1fb921643649c5dcf4ae85431d961d356c3c2d3272048b30eddb12e2"
-      },
-      "b_ink": {
-       "bytes": 6015,
-       "path": "won/host-dialog-adapter.b-ink.png",
-       "sha256": "ea447c4c7468f210f238c16f56effc6e610340f0484424f4bc123a417981052b"
-      }
-     },
-     "gameplay": false,
-     "measured": {
-      "non_text_pct": 0.178,
-      "text_pct": 1.3643,
-      "total_pct": 1.5423,
-      "world_pct": 0.0
-     },
-     "runs": {
-      "a": "20261210-151514-s2",
-      "a_blank": "20261210-152424-s0",
-      "b": "20261210-151939-s2",
-      "b_blank": "20261210-152749-s0"
-     },
-     "state_a": {
-      "editor_players_page": null,
-      "editor_tab": null,
-      "editor_trigger_sub": null,
-      "editor_ui_hidden": null,
-      "form": 12,
-      "iced_editor_tab": null,
-      "iced_players_page": null,
-      "iced_top_form": null,
-      "iced_trigger_sub": null,
-      "iced_ui_hidden": null,
-      "pt": 0,
-      "selection": null,
-      "stack": [
-       12
-      ],
-      "view": "choose_adapter",
-      "won_dialog": "choose_adapter",
-      "won_subview": "lan"
-     },
-     "text_exception": false,
-     "ui_holes": null,
-     "ui_regions": null
-    },
-    "host-dialog-add-friend": {
-     "a_base": "host-create-dialog",
-     "files": {
-      "a": {
-       "bytes": 221822,
-       "path": "won/host-dialog-add-friend.a.png",
-       "sha256": "179a92539329ee36d9d34b00aff23925377308b20ff1798d958779387dc4ee3a"
-      },
-      "a_ink": {
-       "bytes": 4369,
-       "path": "won/host-dialog-add-friend.a-ink.png",
-       "sha256": "1a17784093f3530ceaa542721071ac2795708dd34543a2199214d6a4c364b522"
-      },
-      "b_delta": {
-       "bytes": 220674,
-       "path": "won/host-dialog-add-friend.b-delta.png",
-       "sha256": "051b7004532863d5faf21f60e02f9e09d3adf122461c974379d4d62f03e32974"
-      },
-      "b_ink": {
-       "bytes": 4245,
-       "path": "won/host-dialog-add-friend.b-ink.png",
-       "sha256": "5c83bef24906324809e2c476ade5cdf90e6af4b078b4b97e1e9e50d0e12064cd"
-      }
-     },
-     "gameplay": false,
-     "measured": {
-      "non_text_pct": 0.5549,
-      "text_pct": 0.8121,
-      "total_pct": 1.3671,
-      "world_pct": 0.0
-     },
-     "runs": {
-      "a": "20261210-151514-s2",
-      "a_blank": "20261210-152424-s0",
-      "b": "20261210-151939-s2",
-      "b_blank": "20261210-152749-s0"
-     },
-     "state_a": {
-      "editor_players_page": null,
-      "editor_tab": null,
-      "editor_trigger_sub": null,
-      "editor_ui_hidden": null,
-      "form": 12,
-      "iced_editor_tab": null,
-      "iced_players_page": null,
-      "iced_top_form": null,
-      "iced_trigger_sub": null,
-      "iced_ui_hidden": null,
-      "pt": 0,
-      "selection": null,
-      "stack": [
-       12
-      ],
-      "view": null,
-      "won_dialog": "add_friend",
-      "won_subview": "internet_lobby"
-     },
-     "text_exception": false,
-     "ui_holes": null,
-     "ui_regions": null
-    },
-    "host-dialog-confirm": {
-     "a_base": "host-create-dialog",
-     "files": {
-      "a": {
-       "bytes": 212917,
-       "path": "won/host-dialog-confirm.a.png",
-       "sha256": "c29015a9e10a17e23ed141464d8603560c0b7b50dd95da3327195dff1f0444be"
-      },
-      "a_ink": {
-       "bytes": 4380,
-       "path": "won/host-dialog-confirm.a-ink.png",
-       "sha256": "032ed99da43374548c73d00e73dac75f40f7ff19986dc47d3fc20c2bbd22fe22"
-      },
-      "b_delta": {
-       "bytes": 226099,
-       "path": "won/host-dialog-confirm.b-delta.png",
-       "sha256": "1264cd2ea0b75dbd2d1498ae1d9e9a52c359ab7a2e2c06e0ce69112e0f27ee87"
-      },
-      "b_ink": {
-       "bytes": 3752,
-       "path": "won/host-dialog-confirm.b-ink.png",
-       "sha256": "ca16b92f27bbdbf110dcd4d588b7f7bcc47b345f5801a79f6f4b16d9cef3e2f6"
-      }
-     },
-     "gameplay": false,
-     "measured": {
-      "non_text_pct": 0.7072,
-      "text_pct": 1.1173,
-      "total_pct": 1.8246,
-      "world_pct": 0.0
-     },
-     "runs": {
-      "a": "20261210-151514-s2",
-      "a_blank": "20261210-152424-s0",
-      "b": "20261210-160808-s0",
-      "b_blank": "20261210-152749-s0"
-     },
-     "state_a": {
-      "editor_players_page": null,
-      "editor_tab": null,
-      "editor_trigger_sub": null,
-      "editor_ui_hidden": null,
-      "form": 12,
-      "iced_editor_tab": null,
-      "iced_players_page": null,
-      "iced_top_form": null,
-      "iced_trigger_sub": null,
-      "iced_ui_hidden": null,
-      "pt": 0,
-      "selection": null,
-      "stack": [
-       12
-      ],
-      "view": "yes_no",
-      "won_dialog": "yes_no",
-      "won_subview": "lan"
+      "lobby_dialog": "none",
+      "lobby_subview": "lan"
      },
      "text_exception": false,
      "ui_holes": null,
@@ -6442,69 +6198,8 @@
        12
       ],
       "view": "direct_connect",
-      "won_dialog": "direct_connect",
-      "won_subview": "lan"
-     },
-     "text_exception": false,
-     "ui_holes": null,
-     "ui_regions": null
-    },
-    "host-dialog-file": {
-     "a_base": "host-create-dialog",
-     "files": {
-      "a": {
-       "bytes": 305286,
-       "path": "won/host-dialog-file.a.png",
-       "sha256": "6392e07b8e024e623c95ac5c03139735dd8c546aff34af17a6480417d667ff31"
-      },
-      "a_ink": {
-       "bytes": 3938,
-       "path": "won/host-dialog-file.a-ink.png",
-       "sha256": "0e1850af543fc0025b080954eff6f170b03523ca202a1ac2ad832233109f1670"
-      },
-      "b_delta": {
-       "bytes": 169568,
-       "path": "won/host-dialog-file.b-delta.png",
-       "sha256": "d43571994bc952d12839ed74bf2445051fbc4199eb690e040f18ca63427d0de1"
-      },
-      "b_ink": {
-       "bytes": 3308,
-       "path": "won/host-dialog-file.b-ink.png",
-       "sha256": "bf00f67111a58e13ddb298a6ddafe4613152d43599f7a3b10951862e26f18b3d"
-      }
-     },
-     "gameplay": false,
-     "measured": {
-      "non_text_pct": 0.2738,
-      "text_pct": 0.906,
-      "total_pct": 1.1798,
-      "world_pct": 0.0
-     },
-     "runs": {
-      "a": "20261210-151514-s2",
-      "a_blank": "20261210-152424-s0",
-      "b": "20261210-160808-s0",
-      "b_blank": "20261210-152749-s0"
-     },
-     "state_a": {
-      "editor_players_page": null,
-      "editor_tab": null,
-      "editor_trigger_sub": null,
-      "editor_ui_hidden": null,
-      "form": 12,
-      "iced_editor_tab": null,
-      "iced_players_page": null,
-      "iced_top_form": null,
-      "iced_trigger_sub": null,
-      "iced_ui_hidden": null,
-      "pt": 0,
-      "selection": null,
-      "stack": [
-       12
-      ],
-      "view": "lobby_file",
-      "won_dialog": "lobby_file",
-      "won_subview": "lan"
+      "lobby_dialog": "direct_connect",
+      "lobby_subview": "lan"
      },
      "text_exception": false,
      "ui_holes": null,
@@ -6564,8 +6259,8 @@
        12
       ],
       "view": "lan_name",
-      "won_dialog": "lan_name",
-      "won_subview": "lan"
+      "lobby_dialog": "lan_name",
+      "lobby_subview": "lan"
      },
      "text_exception": false,
      "ui_holes": null,
@@ -6625,8 +6320,8 @@
        12
       ],
       "view": "lan_port",
-      "won_dialog": "lan_port",
-      "won_subview": "lan"
+      "lobby_dialog": "lan_port",
+      "lobby_subview": "lan"
      },
      "text_exception": false,
      "ui_holes": null,
@@ -6686,8 +6381,8 @@
        12
       ],
       "view": null,
-      "won_dialog": "none",
-      "won_subview": "lan"
+      "lobby_dialog": "none",
+      "lobby_subview": "lan"
      },
      "text_exception": false,
      "ui_holes": null,
@@ -6746,130 +6441,8 @@
        12
       ],
       "view": null,
-      "won_dialog": "none",
-      "won_subview": "create_account"
-     },
-     "text_exception": false,
-     "ui_holes": null,
-     "ui_regions": null
-    },
-    "host-internet-credits": {
-     "a_base": "host-internet-create-account",
-     "files": {
-      "a": {
-       "bytes": 220891,
-       "path": "won/host-internet-credits.a.png",
-       "sha256": "cea8564103a94bbf325b3531482e5ddbe7c7e709c8dc7f3326fd5e98c9543dc6"
-      },
-      "a_ink": {
-       "bytes": 4421,
-       "path": "won/host-internet-credits.a-ink.png",
-       "sha256": "00956801e18ceee1c47d5c74fb0540da5d39ff1d100d5912dceb503befb66f18"
-      },
-      "b_delta": {
-       "bytes": 59465,
-       "path": "won/host-internet-credits.b-delta.png",
-       "sha256": "886285efc3a23c830ccb12b14fd29d68a03eeff0a27d5c4ccf4f9b6cfa153816"
-      },
-      "b_ink": {
-       "bytes": 4079,
-       "path": "won/host-internet-credits.b-ink.png",
-       "sha256": "f490a5a4e981605190977e8be944441e9dad83b54dab436735ad399802f9e8f6"
-      }
-     },
-     "gameplay": false,
-     "measured": {
-      "non_text_pct": 0.5118,
-      "text_pct": 0.344,
-      "total_pct": 0.8558,
-      "world_pct": 0.0
-     },
-     "runs": {
-      "a": "20261210-151514-s2",
-      "a_blank": "20261210-152424-s0",
-      "b": "20261210-151939-s2",
-      "b_blank": "20261210-152749-s0"
-     },
-     "state_a": {
-      "editor_players_page": null,
-      "editor_tab": null,
-      "editor_trigger_sub": null,
-      "editor_ui_hidden": null,
-      "form": 12,
-      "iced_editor_tab": null,
-      "iced_players_page": null,
-      "iced_top_form": null,
-      "iced_trigger_sub": null,
-      "iced_ui_hidden": null,
-      "pt": 0,
-      "selection": null,
-      "stack": [
-       12
-      ],
-      "view": null,
-      "won_dialog": "credits",
-      "won_subview": "login"
-     },
-     "text_exception": false,
-     "ui_holes": null,
-     "ui_regions": null
-    },
-    "host-internet-lobby": {
-     "a_base": "host-create-dialog",
-     "files": {
-      "a": {
-       "bytes": 224075,
-       "path": "won/host-internet-lobby.a.png",
-       "sha256": "869ef4ece0f90889d46acdf88c409055124553e653604738403df58323a4482d"
-      },
-      "a_ink": {
-       "bytes": 3998,
-       "path": "won/host-internet-lobby.a-ink.png",
-       "sha256": "fa924acdf923344bbf9c6654d6c611f1219714437af3d702283a35fce294ee04"
-      },
-      "b_delta": {
-       "bytes": 220939,
-       "path": "won/host-internet-lobby.b-delta.png",
-       "sha256": "5b207a016f9ae4f78cbd279a8a87a4b8ba4fdc4f5c4f4ce1a0229904b7f0d493"
-      },
-      "b_ink": {
-       "bytes": 3933,
-       "path": "won/host-internet-lobby.b-ink.png",
-       "sha256": "74de00e0826d1d99c1bc22462dfe726463865b0749a1ced149e9d2e1a2f7fdda"
-      }
-     },
-     "gameplay": false,
-     "measured": {
-      "non_text_pct": 0.5048,
-      "text_pct": 0.7684,
-      "total_pct": 1.2732,
-      "world_pct": 0.0
-     },
-     "runs": {
-      "a": "20261210-151514-s2",
-      "a_blank": "20261210-152424-s0",
-      "b": "20261210-151939-s2",
-      "b_blank": "20261210-152749-s0"
-     },
-     "state_a": {
-      "editor_players_page": null,
-      "editor_tab": null,
-      "editor_trigger_sub": null,
-      "editor_ui_hidden": null,
-      "form": 12,
-      "iced_editor_tab": null,
-      "iced_players_page": null,
-      "iced_top_form": null,
-      "iced_trigger_sub": null,
-      "iced_ui_hidden": null,
-      "pt": 0,
-      "selection": null,
-      "stack": [
-       12
-      ],
-      "view": null,
-      "won_dialog": "none",
-      "won_subview": "internet_lobby"
+      "lobby_dialog": "none",
+      "lobby_subview": "create_account"
      },
      "text_exception": false,
      "ui_holes": null,
@@ -6929,69 +6502,8 @@
        12
       ],
       "view": null,
-      "won_dialog": "none",
-      "won_subview": "login"
-     },
-     "text_exception": false,
-     "ui_holes": null,
-     "ui_regions": null
-    },
-    "host-internet-tou": {
-     "a_base": "host-internet-create-account",
-     "files": {
-      "a": {
-       "bytes": 334166,
-       "path": "won/host-internet-tou.a.png",
-       "sha256": "02f1efe1d16c58555bed2f21da144dd25b4caaed66fad7a470c0c090e27ea7ab"
-      },
-      "a_ink": {
-       "bytes": 4406,
-       "path": "won/host-internet-tou.a-ink.png",
-       "sha256": "2969c9cbca414bd73faef7be26b9b0e1a26d1e50c72b04cee40d3aa1645c5220"
-      },
-      "b_delta": {
-       "bytes": 56764,
-       "path": "won/host-internet-tou.b-delta.png",
-       "sha256": "ea88aa87bb6f1f22683eaf255c287bcfabed05ba2c3365508e8ad6cda3cbeb06"
-      },
-      "b_ink": {
-       "bytes": 4437,
-       "path": "won/host-internet-tou.b-ink.png",
-       "sha256": "f6241db8293e279cc6244ce8a0ebfb7d4834ffc54da767d2d22359ce95224712"
-      }
-     },
-     "gameplay": false,
-     "measured": {
-      "non_text_pct": 0.1981,
-      "text_pct": 0.4775,
-      "total_pct": 0.6756,
-      "world_pct": 0.0
-     },
-     "runs": {
-      "a": "20261210-151514-s2",
-      "a_blank": "20261210-152424-s0",
-      "b": "20261210-151939-s2",
-      "b_blank": "20261210-152749-s0"
-     },
-     "state_a": {
-      "editor_players_page": null,
-      "editor_tab": null,
-      "editor_trigger_sub": null,
-      "editor_ui_hidden": null,
-      "form": 12,
-      "iced_editor_tab": null,
-      "iced_players_page": null,
-      "iced_top_form": null,
-      "iced_trigger_sub": null,
-      "iced_ui_hidden": null,
-      "pt": 0,
-      "selection": null,
-      "stack": [
-       12
-      ],
-      "view": null,
-      "won_dialog": "tou",
-      "won_subview": "login"
+      "lobby_dialog": "none",
+      "lobby_subview": "login"
      },
      "text_exception": false,
      "ui_holes": null,
@@ -7051,8 +6563,8 @@
        12
       ],
       "view": null,
-      "won_dialog": "none",
-      "won_subview": "lan"
+      "lobby_dialog": "none",
+      "lobby_subview": "lan"
      },
      "text_exception": false,
      "ui_holes": null,
@@ -7111,8 +6623,8 @@
        12
       ],
       "view": null,
-      "won_dialog": "none",
-      "won_subview": "lan"
+      "lobby_dialog": "none",
+      "lobby_subview": "lan"
      },
      "text_exception": true,
      "ui_holes": null,
@@ -7172,8 +6684,8 @@
        12
       ],
       "view": null,
-      "won_dialog": "none",
-      "won_subview": "init_failed"
+      "lobby_dialog": "none",
+      "lobby_subview": "init_failed"
      },
      "text_exception": false,
      "ui_holes": null,
@@ -7233,8 +6745,8 @@
        12
       ],
       "view": null,
-      "won_dialog": "none",
-      "won_subview": "lan"
+      "lobby_dialog": "none",
+      "lobby_subview": "lan"
      },
      "text_exception": false,
      "ui_holes": null,
@@ -7296,8 +6808,8 @@
        28
       ],
       "view": "pause_menu_multiplayer",
-      "won_dialog": "connect_wait",
-      "won_subview": "lan"
+      "lobby_dialog": "connect_wait",
+      "lobby_subview": "lan"
      },
      "text_exception": false,
      "ui_holes": [
@@ -7396,8 +6908,8 @@
        23
       ],
       "view": "splash_multiplayer",
-      "won_dialog": "connect_wait",
-      "won_subview": "lan"
+      "lobby_dialog": "connect_wait",
+      "lobby_subview": "lan"
      },
      "text_exception": false,
      "ui_holes": null,
@@ -7457,8 +6969,8 @@
        12
       ],
       "view": null,
-      "won_dialog": "none",
-      "won_subview": "lan"
+      "lobby_dialog": "none",
+      "lobby_subview": "lan"
      },
      "text_exception": false,
      "ui_holes": null,
@@ -7518,8 +7030,8 @@
        12
       ],
       "view": null,
-      "won_dialog": "none",
-      "won_subview": "lan"
+      "lobby_dialog": "none",
+      "lobby_subview": "lan"
      },
      "text_exception": true,
      "ui_holes": null,
@@ -7579,69 +7091,8 @@
        12
       ],
       "view": null,
-      "won_dialog": "none",
-      "won_subview": "lan"
-     },
-     "text_exception": false,
-     "ui_holes": null,
-     "ui_regions": null
-    },
-    "joiner-connect-wait": {
-     "a_base": "host-lobby-help",
-     "files": {
-      "a": {
-       "bytes": 463687,
-       "path": "won/joiner-connect-wait.a.png",
-       "sha256": "f759cc942254b5bc8cf950cda3885637842ec9bc2c4fe0752d640e7fcc28e7c5"
-      },
-      "a_ink": {
-       "bytes": 3878,
-       "path": "won/joiner-connect-wait.a-ink.png",
-       "sha256": "d3e2ba2e01e8f5405f5aaf71357f82dc1cd1ce9f8d957aa1bcdd6aa28f7b2cc9"
-      },
-      "b_delta": {
-       "bytes": 192053,
-       "path": "won/joiner-connect-wait.b-delta.png",
-       "sha256": "025abddc72603ee5d71db144f9229cccefbcb9f8f3eff70585e129767a6ecfdb"
-      },
-      "b_ink": {
-       "bytes": 3226,
-       "path": "won/joiner-connect-wait.b-ink.png",
-       "sha256": "83e70f663bc236d3d454c97a245550829e8e5f9507afeac0ee77ee48947af073"
-      }
-     },
-     "gameplay": false,
-     "measured": {
-      "non_text_pct": 0.2405,
-      "text_pct": 0.934,
-      "total_pct": 1.1744,
-      "world_pct": 0.0
-     },
-     "runs": {
-      "a": "20261210-151514-s2",
-      "a_blank": "20261210-152424-s0",
-      "b": "20261210-160808-s0",
-      "b_blank": "20261210-152749-s0"
-     },
-     "state_a": {
-      "editor_players_page": null,
-      "editor_tab": null,
-      "editor_trigger_sub": null,
-      "editor_ui_hidden": null,
-      "form": 12,
-      "iced_editor_tab": null,
-      "iced_players_page": null,
-      "iced_top_form": null,
-      "iced_trigger_sub": null,
-      "iced_ui_hidden": null,
-      "pt": 0,
-      "selection": null,
-      "stack": [
-       12
-      ],
-      "view": "connect_wait",
-      "won_dialog": "connect_wait",
-      "won_subview": "lan"
+      "lobby_dialog": "none",
+      "lobby_subview": "lan"
      },
      "text_exception": false,
      "ui_holes": null,
@@ -7701,8 +7152,8 @@
        12
       ],
       "view": "message_box",
-      "won_dialog": "message_box",
-      "won_subview": "lan"
+      "lobby_dialog": "message_box",
+      "lobby_subview": "lan"
      },
      "text_exception": false,
      "ui_holes": null,
@@ -7762,8 +7213,8 @@
        12
       ],
       "view": null,
-      "won_dialog": "none",
-      "won_subview": "lan"
+      "lobby_dialog": "none",
+      "lobby_subview": "lan"
      },
      "text_exception": false,
      "ui_holes": null,
@@ -7823,8 +7274,8 @@
        12
       ],
       "view": "lan_password_prompt",
-      "won_dialog": "password",
-      "won_subview": "lan"
+      "lobby_dialog": "password",
+      "lobby_subview": "lan"
      },
      "text_exception": false,
      "ui_holes": null,
@@ -7884,8 +7335,8 @@
        12
       ],
       "view": null,
-      "won_dialog": "none",
-      "won_subview": "lan"
+      "lobby_dialog": "none",
+      "lobby_subview": "lan"
      },
      "text_exception": false,
      "ui_holes": null,
@@ -7945,8 +7396,8 @@
        12
       ],
       "view": null,
-      "won_dialog": "none",
-      "won_subview": "init_failed"
+      "lobby_dialog": "none",
+      "lobby_subview": "init_failed"
      },
      "text_exception": false,
      "ui_holes": null,
@@ -8008,8 +7459,8 @@
        23
       ],
       "view": "splash_multiplayer",
-      "won_dialog": "connect_wait",
-      "won_subview": "lan"
+      "lobby_dialog": "connect_wait",
+      "lobby_subview": "lan"
      },
      "text_exception": false,
      "ui_holes": null,
@@ -8069,8 +7520,8 @@
        12
       ],
       "view": null,
-      "won_dialog": "none",
-      "won_subview": "lan"
+      "lobby_dialog": "none",
+      "lobby_subview": "lan"
      },
      "text_exception": false,
      "ui_holes": null,
@@ -8130,8 +7581,8 @@
        12
       ],
       "view": null,
-      "won_dialog": "none",
-      "won_subview": "lan"
+      "lobby_dialog": "none",
+      "lobby_subview": "lan"
      },
      "text_exception": false,
      "ui_holes": null,

@@ -1,0 +1,35 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -2537,6 +2537,26 @@
+ end
+
++function M.hold_guard(view, memory, g)
++    if g.sea or g.mission ~= 2 then return end
++    local n = M.deployment(view, memory, g, #g.units)
++    if n >= #g.units then return end
++    local units, a = {}, army(memory)
++    for i = n + 1, #g.units do units[#units + 1] = g.units[i] end
++    local guard = G.role(a, "relief")
++    if not guard then
++        guard = G.create(a, {task="defend",role="relief",x=view.town_x,y=view.town_y,radius=GUARD_RADIUS})
++    end
++    G.add(a, guard, units)
++    guard.until_ms = view.time + 120000
++    g.started = math.max(#g.units, g.started - #units)
++    a.next_raid = math.max(a.next_raid or 0, view.time + 60000)
++end
++
+ local function update_groups(view, memory)
+     local mem = army(memory)
++    local guard = G.role(mem, "relief")
++    if guard and view.time >= guard.until_ms and guard.state ~= "fighting" then
++        G.disband(mem,guard,false)
++    end
+     -- (the transports the crossings hold, for the ferries)
+     memory.cross_ships = {}
+@@ -2569,4 +2589,5 @@
+                 end
+                 if #g.units > 0 and (all or view.time - g.phase_t >= GATHER_MS) then
++                    M.hold_guard(view, memory, g)
+                     g.phase = "task"
+                     assign_task(view, memory, g)

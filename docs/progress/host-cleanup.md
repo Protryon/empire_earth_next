@@ -281,6 +281,48 @@ are the World hooks, player services, goal operations, tree operations,
 random map operations and camera services. The mutable storage count is
 zero, but session isolation remains incomplete while these paths exist.
 
+## Session ownership at `a2578ed80`
+
+The static World census fell from 125 to 86 call sites across the workspace.
+Of these, 73 are in `ee_sim` and 13 in `ee_game`. The separate SharedWorld
+scan found zero direct and zero wrapped lookups in `ee_sim`, down from 235
+and 162. In `ee_game` it still finds 62 direct and 74 wrapped lookups.
+
+One production service registration remains. Its three fields give access
+to the game World, published records and renderer effects. The World trait
+still provides an ambient route to a writable recording. Treat each of
+these as global access until the caller supplies its own session. The
+SharedWorld count alone cannot establish isolation.
+
+The physics random stream, recording and two phases of load callbacks
+belong to the session. The first tick drains callbacks in registration
+order within each phase. It releases the queue lock before running them.
+Aborting a load discards both phases. Tests cover separate Worlds, callbacks
+that enqueue more work and a failed load followed by another restore.
+
+## Session ownership through round 50
+
+| Checkpoint | World sites in ee_sim | World sites in ee_game | Implicit SharedWorld sites across crates |
+| --- | ---: | ---: | ---: |
+| Windows fixes, `f6c1c3ece` | 112 | 13 | 397 |
+| Round 47, `524b01118` | 64 | 13 | 96 |
+| Round 48, `c10b9aa44` | 59 | 13 | 89 |
+| Round 49, `a451d2bca` | 57 | 13 | 88 |
+| Round 50, `99a1d5878` | 49 | 10 | 87 |
+
+The 49 simulation sites include 43 direct calls and six calls through thin
+wrappers. These are static counts from `tools/port/unsafe_census.py`.
+A single call in a generic player, unit or goal query can serve many
+callers. A caller that supplies an existing borrow no longer needs the
+registered World even if the generic query stays in the count.
+
+The remaining `HOOKS` registration can still read and mutate the World.
+Publication and renderer access have left that registration. The game
+chooses the startup inputs and the load destination retains its arena
+through restoration. Review the [input audit](sim-inputs.md) alongside
+the census. Passing a session to a function only helps isolation if its
+callees use that same session.
+
 ## Original work plan at `83cc2cf10`
 
 1. **Repair saved build queues.** In `units/dop_repair.rs`, follow the loop

@@ -1,0 +1,16 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -3948,5 +3948,12 @@
+         asked = asked + (um.waiting[c] or 0)
+     end
+-    local surplus = #ids + asked - (cap * memory.t.behavior.citizen_percentage_k + 999) // 1000
++    local target = (cap * memory.t.behavior.citizen_percentage_k + 999) // 1000
++    local surplus = #ids + asked - target
++    if view.epoch >= 3 then
++        -- Keep active workers while there is space for a standing army batch.
++        -- An unfilled citizen request cannot by itself justify a deletion.
++        local room = math.max(0, cap - view.population)
++        surplus = math.min(#ids - target, 5 - room)
++    end
+     if surplus <= 0 or #ids == 0 then
+         return

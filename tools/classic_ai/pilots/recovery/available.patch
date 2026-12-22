@@ -1,0 +1,33 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -823,4 +823,19 @@
+         return
+     end
++    local function covered()
++        local need = 0
++        for _, r in ipairs(RES) do
++            need = need + math.max(0, rm.wanted[r] - #rm.lists[r])
++        end
++        if #rm.lists.idle < need then return false end
++        for _, id in ipairs(rm.lists.idle) do
++            local v = records[id]
++            if v and v.category == "citizen" and not v.inside and v.action == "idle" and not F().busy(memory, id) then
++                need = need - 1
++                if need <= 0 then return true end
++            end
++        end
++        return false
++    end
+     local moves, max = 0, memory.t.personality.moves_per_cycle or 0
+     for _, r in ipairs(RES) do
+@@ -839,4 +854,10 @@
+                     local wood = rm.lists.wood
+                     local last = records[wood[#wood]]
++                    if view.epoch >= 2 and view.epoch <= 13 and not memory.t.deathmatch
++                            and view.stock[r] < 200 and view.stock.wood >= 300 and (covered()) then
++                        print(string.format("classic_lua crew.hold worker=%d kind=%s mine=%d crew=%d want=%d wood=%d wantwood=%d tail=%s",
++                            id, r, u.target, #rm.lists[r], rm.wanted[r], #wood, rm.wanted.wood, last and last.action or "none"))
++                        break
++                    end
+                     u.released = {kind=r, crew=#rm.lists[r], wood=#wood, tail=last and last.action or "none"}
+                 end

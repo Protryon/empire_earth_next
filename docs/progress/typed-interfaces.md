@@ -1,0 +1,67 @@
+# Typed interfaces in game and simulation
+
+The first four cleanup tracks landed together in `46bba4831e`, based on `496b62e7d6`. They cover 108 game files and 81 simulation files. The [native boundary report](game-native-boundary.md) covers the preceding work.
+
+## Identities and lifetimes
+
+- The world form registry issues monotonically increasing odd keys from 3. This keeps keys separate from the civilization menu sentinel and aligned player addresses. Removing a form retires its key. A delayed event cannot resolve to a newly allocated form at a reused address. Navigation and queued signals use `Option<FormKey>`. The message and atomic storage boundaries still encode zero for absence.
+- A ground pick returns a position, hit flag and optional borrowed tile. A miss can have a closest tile. Picks resolve their original tile even while a second map is staged. Map lookup and some downstream UI messages still carry numeric keys.
+- AI switching, scheduled starts, script bindings and save paths use `CpHandle`. A staged computer player can resolve before publication. Published controller links must match the seat. Missing controllers now fail computer-player save or load. Lua closures keep one integer upvalue in place of light userdata. The Lua implementation and accepted unsafe boundary are unchanged. The handle still represents a player with a 64-bit value.
+- Scenario callbacks carry typed effect and object IDs. Airport operations check the unit generation before passing the airport to the existing air traffic controller. Dialog tests cover both 0.199 and 0.200.
+
+## Game operations
+
+The condition and effect pages replaced 22 numbered host operations with direct draft edits, typed scenario access and resource calls. Six lifecycle codes became `DetailEvent` variants. Other trigger pages still use shared numeric dispatch.
+
+Campaign model and editor code replaced 34 operation codes and 17 field, list, directory and control selectors with methods and domain types. The UI retains scenario lists as vectors. Shared dialog callbacks and recorded event streams keep their original numeric encodings.
+
+## Simulation queries
+
+Pathfinding, transport, placement, AI, landing and area repair use `PathRegion`. Rust callers must choose water body, land mass, space or surface. The four capture codes remain 1 through 4 in that order. Tests check region selection and exact CNTQ bytes.
+
+## Runtime records and file formats
+
+The game registry owns a single shared `SaveChunk` enum per key. Its variant determines dispatch and the tag used on disk. This removes the separate type-erased allocation, downcasts and leading tag fields. Managers still need an explicit ownership transfer into the world. Staged records drop with their last reader. Tests check the eleven wire tags, retirement, failed loads and the exact 32-byte world field stream, including the Carbon flag introduced in 0.239.
+
+The map transfer now owns its terrain selections directly. Physics, music, ambient audio, player snapshots, HUD plans and input records use native Rust layouts. The game still has fixture and offset dependencies in global records, settings, UI records, events and the game view. Seven unused opaque RTS types and the separate map save context were removed. See the [simulation layout audit](sim-layouts.md) for the combat codecs, removed public symbols and retained database contracts.
+
+The follow-up in `53c37f166e` removed the obsolete public music kind constant and unused song tag. All five top-level effect pages now explicitly handle every detail event.
+
+## Census
+
+Run `python3 -I tools/port/unsafe_census.py --ratchet 496b62e7d6` from the repository root. The census uses text matches. It can count inline tests and comments, and one function can appear in multiple rows. These counts measure patterns, not independent defects or a percentage of work complete.
+
+| Pattern | Game before | Game after | Sim before | Sim after |
+| --- | ---: | ---: | ---: | ---: |
+| Three or more plain integer parameters | 318 | 312 | 567 | 563 |
+| Integer dispatch | 573 | 528 | 191 | 175 |
+| Functions with raw pointer parameters | 33 | 16 | 15 | 6 |
+| C-style function names | 159 | 159 | 128 | 127 |
+| Explicit pointer casts | 31 | 22 | 10 | 9 |
+| C type mentions | 251 | 190 | 300 | 275 |
+| **Six patterns combined** | **1,365** | **1,227** | **1,211** | **1,155** |
+| C layout matches | 48 | 14 | 154 | 42 |
+| Unsafe blocks | 0 | 0 | 0 | 0 |
+
+The six patterns across all 19 crates fell from 2,952 to 2,758. C layout matches fell from 331 to 185. The workspace still has 61 unsafe blocks, all in base, platform and Lua. The game and simulation lint policies are unchanged.
+
+## What remains
+
+- Of the 16 game signatures, five are UI lifecycle or owner lookups. Four are in gamecpp, two in preloading and two in editor calls. The menu, tech tree and RTS have one each. The next step is to pass owner references through UI creation and destruction and check stale callbacks against the owning registry.
+- Simulation has five production signature matches and one inline test helper. The production matches are player references, unit registration and removal, the first physics phase and a unit-class pointer conversion macro. Unit registration needs a stable identity that survives relocation and rejects stale removal.
+- Neither the signature count nor the cast count measures every numeric handle. The saved-game list still passes integer keys to the typed registry. Air traffic and several UI, map and scenario interfaces still encode identities at their boundaries.
+
+The [standard types follow-up](standard-types.md) covers the subsequent migration and its compatibility checks.
+
+## Validation
+
+The initial release editor comparison caught 44 lines with incorrect condition labels starting at editor step 634. A shared helper looked up the effect name for both pages. Commit `bd0e0a148b` uses the condition field for condition refresh and restricts effect naming helpers to effect contexts. A new test verifies generated and custom labels in both the draft and scenario record. The original script and expected output are unchanged.
+
+Final checks on `bd0e0a148b` on December 19, 2026
+
+- Eight crates passed 9,832 tests with seven ignored. This includes the campaign model and editor replays, the new label test, region and scenario checks and the registry and field codec tests. The native random sequence test could not launch its child during an earlier overlapping rebuild. The same test passed in the final full suite.
+- Workspace checks covered tests and examples. Formatting, diff checks, simulation globals, extern C classification, generated specs, the census self-test and the per-crate ratchet all passed. The production global World count remains zero.
+- The Windows GNU target passed `cargo check -p ee_game --target x86_64-pc-windows-gnu --features test_profile`. The resource compiler was unavailable, so this did not verify the embedded icon, cursors or runtime on Windows.
+- The release LAN fixture passed direct join, two-way staging chat, launch and play. The live tour passed input and view checks with all 54 distinct trace lines matching.
+- The release editor produced all 9,358 expected lines byte for byte. The trace numbers threads by first access. Under parallel load a view read can precede the version lookup and split a repeat count. That run matched a pre-change trace with the same startup order (25,317 lines). A repeat with CPU affinity limited to one core matched the original 25,315 ordered trace lines. Both produced identical editor output.
+- The release seed-2 simulation ran for 2,700 game seconds and matched all 3,086 baseline checksum samples byte for byte. Loading the save taken at 600,000 ms matched all 2,400 remaining samples starting at offset 686.

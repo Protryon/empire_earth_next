@@ -14,6 +14,8 @@
 //! rasterizer table (`raster.rs`). The record is reached through its raw pointer field by field: the C++ reads it
 //! during the host calls (the region move), so no Rust reference to it lives across one.
 
+use crate::gestate::{BlendFactor, CompareFunction, ZBufferMode};
+use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um::floor_unsigned;
 
@@ -22,14 +24,10 @@ use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost
 use crate::gfx::effect_state::{identity, EeGfxEffectRecord, EffectFile};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
-use crate::gfx::raster::{
-    BLEND_INV_SRC_ALPHA, BLEND_ONE, BLEND_SRC_ALPHA, COMPARE_LESS, COMPARE_LESS_EQUAL, ZBUFFER_TEST_AND_WRITE,
-    ZBUFFER_TEST_ONLY,
-};
 
 /// `kEffect3DNuclearExplosion`, `kEffect3DEnergyWave`.
-pub const EE_GFX_EFFECT_KIND_NUCLEAR_EXPLOSION: i32 = 0x28;
-pub const EE_GFX_EFFECT_KIND_ENERGY_WAVE: i32 = 0x47;
+pub const EE_GFX_EFFECT_KIND_NUCLEAR_EXPLOSION: EffectKind = EffectKind(0x28);
+pub const EE_GFX_EFFECT_KIND_ENERGY_WAVE: EffectKind = EffectKind(0x47);
 
 /// `kErrorOK`.
 const OK: i32 = 0;
@@ -109,12 +107,12 @@ pub(crate) fn blast<H: Effect3DHost>(
             t.m[1][3] = p.y;
             t.m[2][3] = p.z;
             r.transformation = t;
-            h.move_to(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
+            h.move_to_transformation(r);
             r.bounding_radius = g.size;
             h.load_media()
         }
         EeGfxEffect3DOp::Queue => {
-            let result = h.base_queue();
+            let result = h.base_queue(r);
             if result == 0 {
                 {
                     let b = &mut r.blast;
@@ -175,8 +173,8 @@ fn draw_explosion<H: Effect3DHost>(
     let lift = (1.0 - fall * fall) * height * 0.5;
     x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
     let fog = x.get_fog();
-    x.set_zbuffer(ZBUFFER_TEST_AND_WRITE);
-    x.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
+    x.set_zbuffer(ZBufferMode::TestAndWrite);
+    x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
     x.set_shading_source(0);
     x.lighting(EeGfxLighting::Unit);
     let texture = h.texture_at(STEM);
@@ -208,11 +206,11 @@ fn draw_explosion<H: Effect3DHost>(
     let mut light = x.fog_factor(&position, fog);
     light = (1.0 - draw_flash * draw_flash) * light;
     x.set_ambient(EeGfxColor { red: light, green: light, blue: light });
-    x.set_blending(BLEND_ONE, BLEND_ONE);
+    x.set_blending(BlendFactor::One, BlendFactor::One);
     x.set_shading_source(0);
     x.depth_range(0.0, 0.0);
-    x.set_zbuffer(ZBUFFER_TEST_ONLY);
-    x.set_zcompare(COMPARE_LESS);
+    x.set_zbuffer(ZBufferMode::TestOnly);
+    x.set_zcompare(CompareFunction::Less);
     x.model_color(flash, EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 });
     x.model_material_opacity(flash, 1.0);
     let mut f = camera;
@@ -226,8 +224,8 @@ fn draw_explosion<H: Effect3DHost>(
     let result = x.model_draw(flash, 1.0);
     x.set_fog(fog);
     x.depth_range(0.0, 1.0);
-    x.set_zbuffer(ZBUFFER_TEST_AND_WRITE);
-    x.set_zcompare(COMPARE_LESS_EQUAL);
+    x.set_zbuffer(ZBufferMode::TestAndWrite);
+    x.set_zcompare(CompareFunction::LessEqual);
     result
 }
 
@@ -258,12 +256,12 @@ fn wave<H: Effect3DHost>(
             t.m[1][3] = p.y;
             t.m[2][3] = p.z;
             r.transformation = t;
-            h.move_to(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
+            h.move_to_transformation(r);
             r.bounding_radius = g.size;
             h.load_media()
         }
         EeGfxEffect3DOp::Queue => {
-            let result = h.base_queue();
+            let result = h.base_queue(r);
             if result == 0 {
                 let phase = {
                     r.blast.draw_phase = r.blast.phase;

@@ -1,0 +1,47 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -303,4 +303,8 @@
+             by[t.id] = by[t.id] or {}
+             by[t.id][#by[t.id] + 1] = u.id
++            if u.category == "citizen" and memory.cp and memory.cp.epoch >= 2 then
++                mi.pursuit = mi.pursuit or {}
++                mi.pursuit[u.id] = {x = x, y = y, ms = time, enemy = t.id}
++            end
+         end
+         for _, rid in ipairs(ai.keys(by)) do
+@@ -684,7 +688,35 @@
+ end
+
++-- A hit mobilizes the local workers. Follow only that attack order.
++local function check_pursuit(view, memory)
++    local mi = memory.militia
++    local active = mi and mi.pursuit
++    if not active then return end
++    local pull = {}
++    for _, id in ipairs(ai.keys(active)) do
++        local task = active[id]
++        if view.time - task.ms >= 250 then
++            local u = ai.unit(id)
++            if not u or u.inside ~= nil or u.action ~= "attack" or u.target ~= task.enemy then
++                active[id] = nil
++            else
++                local foe = ai.unit(task.enemy)
++                if not near(u, task.x, task.y, 10) or (foe and not near(foe, task.x, task.y, 10)) then
++                    pull[#pull + 1] = id
++                    active[id] = nil
++                end
++            end
++        end
++    end
++    if #pull > 0 then
++        local code, _, n = ai.stop(pull)
++        print(string.format("classic_lua militia.pursuit selected=%d stopped=%d code=%s", #pull, n or 0, tostring(code)))
++    end
++end
++
+ -- EECPRMFleeRaids: recall gatherers for 30 s. Older saves and ordinary
+ -- raids use the original eight tiles. Local recalls use four.
+ function M.flee(view, memory)
++    check_pursuit(view, memory)
+     local rm = R.state(memory)
+     -- Apply the same tower memory to existing work orders. A safe destination

@@ -1,53 +1,26 @@
 //! The engine's clock, events and threads, called directly by the game's server and client.
 
-use crate::net::qhost::{Ev, Thr};
-use std::sync::OnceLock;
+use crate::net::qhost::{Wait, WaitAny};
+use ee_base::ts::{self, MessageThread, SCHEDULER};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
+
+/// The engine's event (`TSEvent`): shared by the queues, the threads that wait on it and the sockets that signal it.
+pub type Event = ee_net_tcp::host::Event;
+/// The engine's thread (`TSThread`), registered with the scheduler.
+pub type Thread = Arc<MessageThread>;
 
 /// Monotonic real-time epoch for unscaled transport timeouts and RTT measurement.
 static REAL_EPOCH: OnceLock<Instant> = OnceLock::new();
 
-/// `PLAT_WAIT_TIMEOUT` (`TSEvent::WaitAny` timeout return value).
-const WAIT_ANY_TIMEOUT: i32 = -1;
-
 /// The engine's safe APIs, imported.
 #[cfg(not(test))]
 mod sys {
-    pub fn ee_time_get() -> u32 {
-        ee_base::time::ee_time_get()
-    }
-    pub fn event_new(manual: bool) -> usize {
-        ee_base::ts::safe::event_new(manual)
-    }
-    pub fn event_free(event: usize) {
-        ee_base::ts::safe::event_free(event)
-    }
-    pub fn event_set(event: usize) -> i32 {
-        ee_base::ts::safe::event_set(event)
-    }
-    pub fn event_clear(event: usize) -> i32 {
-        ee_base::ts::safe::event_clear(event)
-    }
-    pub fn event_wait(event: usize, timeout: u32) -> i32 {
-        ee_base::ts::safe::event_wait(event, timeout)
-    }
-    pub fn event_wait_any(events: &[usize], timeout: u32) -> i32 {
-        ee_base::ts::safe::event_wait_any(events, timeout)
-    }
-    pub fn thread_spawn(f: Box<dyn FnOnce() + Send + 'static>, stack: u32, suspended: bool) -> usize {
-        ee_base::ts::safe::thread_spawn(f, stack, suspended)
-    }
-    pub fn thread_free(thread: usize) -> i32 {
-        ee_base::ts::safe::thread_free(thread)
-    }
-    pub fn thread_set_priority(thread: usize, priority: i32) -> i32 {
-        ee_base::ts::safe::thread_set_priority(thread, priority)
-    }
-    pub fn thread_set_name(thread: usize, name: &str) {
-        ee_base::ts::safe::thread_set_name(thread, name)
+    pub fn current_time() -> u32 {
+        ee_base::time::current_time()
     }
     pub fn sleep_ms(milliseconds: u32) {
-        ee_base::plat_core::time::PlatSleep(milliseconds)
+        ee_base::plat_core::time::sleep(milliseconds)
     }
     pub fn sim_clock_scale() -> Option<(u32, u32)> {
         ee_base::plat_core::sim_clock::scale().map(|s| (s.num, s.den))
@@ -56,47 +29,17 @@ mod sys {
         ee_base::error::verify(file, line, expression)
     }
     pub fn fp_set_precision(precision: u32) {
-        ee_base::util::ee_util_fp_set_precision(precision)
+        ee_base::util::fp::set_precision(precision)
     }
     pub fn fp_check() {
-        ee_base::util::ee_util_fp_check()
+        ee_base::util::fp::check()
     }
 }
 
 /// Under `cargo test` the hosts are the goldens' worlds (never native): nothing calls these.
 #[cfg(test)]
 mod sys {
-    pub fn ee_time_get() -> u32 {
-        unreachable!()
-    }
-    pub fn event_new(_: bool) -> usize {
-        unreachable!()
-    }
-    pub fn event_free(_: usize) {
-        unreachable!()
-    }
-    pub fn event_set(_: usize) -> i32 {
-        unreachable!()
-    }
-    pub fn event_clear(_: usize) -> i32 {
-        unreachable!()
-    }
-    pub fn event_wait(_: usize, _: u32) -> i32 {
-        unreachable!()
-    }
-    pub fn event_wait_any(_: &[usize], _: u32) -> i32 {
-        unreachable!()
-    }
-    pub fn thread_spawn(_: Box<dyn FnOnce() + Send + 'static>, _: u32, _: bool) -> usize {
-        unreachable!()
-    }
-    pub fn thread_free(_: usize) -> i32 {
-        unreachable!()
-    }
-    pub fn thread_set_priority(_: usize, _: i32) -> i32 {
-        unreachable!()
-    }
-    pub fn thread_set_name(_: usize, _: &str) {
+    pub fn current_time() -> u32 {
         unreachable!()
     }
     pub fn sleep_ms(_: u32) {
@@ -116,12 +59,9 @@ mod sys {
     }
 }
 
-/// `PLAT_PRIORITY_TIME_CRITICAL` (platform/PlatThread.h)
-const PRIORITY_TIME_CRITICAL: i32 = 15;
-
 /// `TMGetTime()` (scaled sim clock — game pacing only).
 pub fn time() -> u32 {
-    sys::ee_time_get()
+    sys::current_time()
 }
 
 /// Real-time monotonic milliseconds (wrapping at 32 bits), never scaled by the harness time factor.
@@ -130,49 +70,53 @@ pub fn real_time() -> u32 {
     epoch.elapsed().as_millis() as u32
 }
 
-/// `TSScheduler::CreateEvent(out)` (manually reset): 0 when it failed
-pub fn event_new() -> Ev {
-    sys::event_new(true)
-}
-
-/// `TSScheduler::DestroyEvent`
-pub fn event_free(e: Ev) {
-    sys::event_free(e)
+/// `TSScheduler::CreateEvent` (manually reset).
+pub fn event_new() -> Event {
+    Arc::new(ts::Event::new(true))
 }
 
 /// `Set()`
-pub fn event_set(e: Ev) {
-    sys::event_set(e);
+pub fn event_set(e: &Event) {
+    e.set();
 }
 
 /// `Clear()`
-pub fn event_clear(e: Ev) {
-    sys::event_clear(e);
+pub fn event_clear(e: &Event) {
+    e.reset();
 }
 
-/// `Wait(timeout)`
-pub fn event_wait(e: Ev, timeout: u32) -> i32 {
-    sys::event_wait(e, timeout)
+/// `Wait(timeout)` (scaled sim clock).
+pub fn event_wait(e: &Event, timeout: u32) -> Wait {
+    if e.wait_timeout(timeout) {
+        Wait::Set
+    } else {
+        Wait::TimedOut
+    }
+}
+
+fn wait_any_now(events: &[&Event], timeout: u32) -> WaitAny {
+    let refs: Vec<&ts::Event> = events.iter().map(|e| &***e).collect();
+    ts::Event::wait_any(&refs, timeout).map_or(WaitAny::TimedOut, WaitAny::Set)
 }
 
 /// `TSEvent::WaitAny(events, count, timeout)` (scaled sim clock — game pacing only).
-pub fn wait_any(events: &[Ev], timeout: u32) -> i32 {
-    sys::event_wait_any(events, timeout)
+pub fn wait_any(events: &[&Event], timeout: u32) -> WaitAny {
+    wait_any_now(events, timeout)
 }
 
 /// Unscaled `TSEvent::WaitAny`: waits up to `timeout` real milliseconds, ignoring the harness time factor.
-pub fn wait_any_real(events: &[Ev], timeout: u32) -> i32 {
+pub fn wait_any_real(events: &[&Event], timeout: u32) -> WaitAny {
     if timeout == 0 || timeout == u32::MAX {
-        return sys::event_wait_any(events, timeout);
+        return wait_any_now(events, timeout);
     }
     let deadline = Instant::now() + Duration::from_millis(u64::from(timeout));
     loop {
         let now = Instant::now();
         let Some(rem) = deadline.checked_duration_since(now) else {
-            return WAIT_ANY_TIMEOUT;
+            return WaitAny::TimedOut;
         };
         if rem.is_zero() {
-            return WAIT_ANY_TIMEOUT;
+            return WaitAny::TimedOut;
         }
         let rem_ms = rem.as_nanos().div_ceil(1_000_000).max(1);
         let virtual_ms = match sys::sim_clock_scale() {
@@ -182,16 +126,16 @@ pub fn wait_any_real(events: &[Ev], timeout: u32) -> i32 {
             }
             None => rem_ms.min(u128::from(u32::MAX - 1)) as u32,
         };
-        let r = sys::event_wait_any(events, virtual_ms);
-        if r != WAIT_ANY_TIMEOUT {
+        let r = wait_any_now(events, virtual_ms);
+        if r != WaitAny::TimedOut {
             return r;
         }
     }
 }
 
-/// `SetPriority(PLAT_PRIORITY_TIME_CRITICAL)`
-pub fn thread_priority(t: Thr) {
-    sys::thread_set_priority(t, PRIORITY_TIME_CRITICAL);
+/// `SetPriority(TimeCritical)`
+pub fn thread_priority(t: &Thread) {
+    t.set_priority(ts::ThreadPriority::TimeCritical);
 }
 
 /// `PlatSleep(ms)` (scaled sim clock).
@@ -205,13 +149,13 @@ pub fn sleep_real(ms: u32) {
 }
 
 /// `SetName(name)`
-pub fn thread_name(t: Thr, name: &str) {
-    sys::thread_set_name(t, name)
+pub fn thread_name(t: &Thread, name: &str) {
+    t.set_name(name)
 }
 
-/// `TSScheduler::DestroyThread`
-pub fn thread_free(t: Thr) {
-    sys::thread_free(t);
+/// `TSScheduler::DestroyThread`: unregistered (the thread runs on).
+pub fn thread_free(t: Thread) {
+    let _ = SCHEDULER.unregister(&t);
 }
 
 /// The original units a queue's verification names (`QHost::verify`'s unit), the first out of range
@@ -234,7 +178,7 @@ pub fn fpu_start() {
     sys::fp_set_precision(0x10000)
 }
 
-/// `ee_util_fp_check()`
+/// `fp::check()`
 pub fn fpu_check() {
     sys::fp_check()
 }
@@ -242,42 +186,52 @@ pub fn fpu_check() {
 fn run_thread(kind: u32, obj: usize) {
     match kind {
         2 => {
-            crate::net::ffi_client::cl_lag_thread(obj);
+            if let Some(id) = crate::net::ffi_client::ClientId::from_raw(obj) {
+                id.lag_thread();
+            }
         }
         3 => {
-            crate::net::ffi_client::cl_playback_thread(obj);
+            if let Some(id) = crate::net::ffi_client::ClientId::from_raw(obj) {
+                id.playback_thread();
+            }
         }
         4 => {
-            crate::net::ffi_client::cl_main_thread(obj);
+            if let Some(id) = crate::net::ffi_client::ClientId::from_raw(obj) {
+                id.main_thread();
+            }
         }
         5 => {
-            crate::net::ffi_client::cl_receive_thread(obj);
+            if let Some(id) = crate::net::ffi_client::ClientId::from_raw(obj) {
+                id.receive_thread();
+            }
         }
         6 => {
-            crate::net::ffi_server::sv_playback_thread(obj);
+            if let Some(id) = crate::net::ffi_server::ServerId::from_raw(obj) {
+                id.playback_thread();
+            }
         }
         7 => {
-            crate::net::ffi_server::sv_main_thread(obj);
+            if let Some(id) = crate::net::ffi_server::ServerId::from_raw(obj) {
+                id.main_thread();
+            }
         }
         8 => {
-            crate::net::ffi_server::sv_send_thread(obj);
+            if let Some(id) = crate::net::ffi_server::ServerId::from_raw(obj) {
+                id.send_thread();
+            }
         }
         9 => {
-            crate::net::ffi_server::sv_xfer_thread(obj);
+            if let Some(id) = crate::net::ffi_server::ServerId::from_raw(obj) {
+                id.xfer_thread();
+            }
         }
         _ => {}
     }
 }
 
 /// `TSScheduler::CreateThread(out, the kind's entry, obj, 0, false)`
-pub fn thread_new(kind: u32, obj: usize, out: &mut Thr) -> i32 {
-    let t = sys::thread_spawn(Box::new(move || run_thread(kind, obj)), 0, false);
-    *out = t;
-    if t != 0 {
-        0
-    } else {
-        9
-    }
+pub fn thread_new(kind: u32, obj: usize) -> Option<Thread> {
+    SCHEDULER.spawn(0, move || run_thread(kind, obj)).ok()
 }
 
 #[cfg(test)]

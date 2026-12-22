@@ -1,0 +1,45 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -838,6 +838,8 @@
+         if class == C.farm or class == C.robotic_farm then
+             return true
+         end
++        -- A cut-off search says nothing about whether the town needs more land.
++        if class == C.granary and R.site_budget_spent() then return false, true end
+         -- no site: with the claim range a farm, granary or settlement claims more land
+         if memory.t.personality.claim_range and (class == C.farm or class == C.granary or class == C.settlement) then
+             R.claim_expand(view, memory)
+@@ -1019,6 +1021,18 @@
+     cancel_stalled(view, memory)
+     local tried, started = 0, false
+     local priority, index = first_dock(view, memory, bm)
++    -- A failed search for another building can use all 16 site checks.
++    -- Give the interrupted Granary one fresh turn, after the opening dock.
++    if not priority and bm.granary_first then
++        local list = bm.q[bm.granary_first]
++        bm.granary_first = nil
++        for i, req in ipairs(list) do
++            if req.class == C.granary then
++                priority, index = list, i
++                break
++            end
++        end
++    end
+     for e = priority and 0 or 1, view.epoch + 1 do
+         if started or tried >= 4 then
+             break
+@@ -1045,11 +1059,13 @@
+                 break
+             else
+                 tried = tried + 1
+-                if start_building(view, memory, req) then
++                local built, interrupted = start_building(view, memory, req)
++                if built then
+                     print(string.format("classic_lua build.start %s", req.class))
+                     R.remove_costs(memory, U().ledger_cost(req.class), 1)
+                     started = true
+                 else
++                    if interrupted and e > 0 then bm.granary_first = e end
+                     list[#list + 1] = req
+                 end
+             end

@@ -9,7 +9,7 @@
 use std::mem::{offset_of, size_of};
 
 use super::graphic_effects::GraphicEffects;
-use ee_base::ustring::{EeUString, EeUStringObj};
+use ee_base::ustring::UString;
 use std::sync::Arc;
 
 use crate::ids::ClassId;
@@ -32,8 +32,8 @@ pub struct UnitClass {
     /// Media, graphic effect, AI script, physics model, and related-class pointers.
     pub links: EeUnitsUnitClassLinks,
     /// Owned strings keep the pointer-sized slots of the legacy class prefix.
-    ai_script_name_rec: Box<EeUString>,
-    name_rec: Box<EeUString>,
+    ai_script_name_rec: UString,
+    name_rec: UString,
     /// Transitional `(begin, end, cap)` mirror of `research_technologies` for screen readers.
     research_begin: usize,
     research_end: usize,
@@ -59,8 +59,8 @@ const _: () = {
         offset_of!(UnitClass, ai_script_name_rec)
             == offset_of!(UnitClassHead, links) + size_of::<EeUnitsUnitClassLinks>()
     );
-    assert!(offset_of!(UnitClass, name_rec) == offset_of!(UnitClass, ai_script_name_rec) + size_of::<EeUStringObj>());
-    assert!(offset_of!(UnitClass, research_begin) == offset_of!(UnitClass, name_rec) + size_of::<EeUStringObj>());
+    assert!(offset_of!(UnitClass, name_rec) == offset_of!(UnitClass, ai_script_name_rec) + size_of::<UString>());
+    assert!(offset_of!(UnitClass, research_begin) == offset_of!(UnitClass, name_rec) + size_of::<UString>());
     assert!(offset_of!(UnitClass, research_cap) == offset_of!(UnitClass, research_begin) + 2 * size_of::<usize>());
 };
 
@@ -77,8 +77,8 @@ impl UnitClass {
             _head_pad: [0; 2],
             fields: EeUnitsUnitClassFields::default(),
             links: EeUnitsUnitClassLinks::default(),
-            ai_script_name_rec: Box::default(),
-            name_rec: Box::default(),
+            ai_script_name_rec: UString::default(),
+            name_rec: UString::default(),
             research_begin: 0,
             research_end: 0,
             research_cap: 0,
@@ -116,11 +116,11 @@ impl UnitClass {
         &self.ai_script_name_text
     }
 
-    pub fn name_ustring(&self) -> &EeUString {
+    pub fn name_ustring(&self) -> &UString {
         &self.name_rec
     }
 
-    fn assign_owned_ustring(record: &mut EeUString, raw: &[u8]) -> String {
+    fn assign_owned_ustring(record: &mut UString, raw: &[u8]) -> String {
         let len = raw.iter().position(|&b| b == 0).unwrap_or(raw.len());
         record.assign_bytes(&raw[..len]);
         String::from_utf8_lossy(&raw[..len]).into_owned()
@@ -352,6 +352,14 @@ impl UnitClassTable {
         self.get(id)
     }
 
+    /// Placement checks the category before the class necessarily has a slot.
+    pub(crate) fn by_handle_or_pending(&self, handle: u64) -> Option<&UnitClass> {
+        if handle == 0 {
+            return None;
+        }
+        self.by_handle(handle).or_else(|| self.pending.iter().map(Box::as_ref).find(|c| c.as_handle() == handle))
+    }
+
     /// Mutably looks up a class (registered or pending) by its stable handle (`u64`).
     pub fn by_handle_mut(&mut self, handle: u64) -> Option<&mut UnitClass> {
         if handle == 0 {
@@ -419,48 +427,6 @@ impl UnitClassTable {
     }
 }
 
-/// Read the installed classes in slot order. Release the borrow before
-/// creating objects or invoking any simulation callbacks.
-pub fn with_class_table<R>(read: impl FnOnce(&UnitClassTable) -> R) -> R {
-    crate::world::game_hooks::with_world(|world| read(world.unit_classes()))
-}
-
-/// Read one result from the installed class and family tables. Results must
-/// own their data so no borrow crosses editor or localization callbacks.
-pub(crate) trait ClassQuery: Sized {
-    type Output;
-    fn read(self, classes: &UnitClassTable) -> Self::Output;
-
-    fn query(self) -> Self::Output {
-        with_class_table(|classes| self.read(classes))
-    }
-}
-
-/// One database publication step. File reads, media callbacks and disposal
-/// of replaced tables happen outside the mutable simulation borrow.
-pub(crate) trait CatalogUpdate: Sized {
-    type Output;
-    fn apply_in(self, world: &mut crate::World) -> Self::Output;
-
-    fn apply(self) -> Self::Output {
-        crate::world::game_hooks::with_world_mut(|world| self.apply_in(world))
-    }
-}
-
-struct SlotCount;
-impl ClassQuery for SlotCount {
-    type Output = usize;
-
-    fn read(self, classes: &UnitClassTable) -> usize {
-        classes.len()
-    }
-}
-
-/// Number of slots in the active unit-class table (`EEUnitClassCount()`).
-pub fn class_table_len() -> usize {
-    SlotCount.query()
-}
-
 /// TEST ONLY: installs `classes` (slot `i` = `classes[i]`) as the World's unit-class table, through the World lock as
 /// the game's own `CreateUnitClasses` does, until the guard drops (the table is cleared then). Returns the guard and
 /// each slot's handle (0 for an empty slot).
@@ -499,12 +465,12 @@ mod tests {
         let mut class = UnitClass::new();
         class.set_name_bytes(b"A\xff\0unused");
         class.set_ai_script_name_bytes(b"worker\0unused");
-        assert_eq!(class.name_ustring().as_bytes(), b"A\xff");
+        assert_eq!(class.name_ustring().bytes(), b"A\xff");
         assert_eq!(class.name_str(), "A�");
         assert_eq!(class.ai_script_name_str(), "worker");
         class.set_name_bytes(b"");
-        assert!(class.name_ustring().as_bytes().is_empty());
-        assert_eq!(class.ai_script_name_rec.as_bytes(), b"worker");
+        assert!(class.name_ustring().bytes().is_empty());
+        assert_eq!(class.ai_script_name_rec.bytes(), b"worker");
     }
 
     #[test]
@@ -567,5 +533,31 @@ mod tests {
         table.clear();
         assert!(table.is_empty());
         assert_eq!(table.len(), 0);
+    }
+
+    #[test]
+    fn class_ref_resolves_shared_class_ids_independently_across_worlds() {
+        use crate::units::rec::ClassRef;
+
+        let mut first = crate::World::new();
+        let mut second = crate::World::new();
+        let id = ClassId::new(4);
+
+        let mut a = UnitClass::new();
+        a.fields.mUnitType = 17;
+        a.set_name_bytes(b"Alpha\0");
+        let handle_a = first.unit_classes_mut().insert(id, a);
+
+        let mut b = UnitClass::new();
+        b.fields.mUnitType = 42;
+        b.set_name_bytes(b"Bravo\0");
+        let handle_b = second.unit_classes_mut().insert(id, b);
+
+        assert_eq!(ClassRef::Slot(id).resolve(&first).unwrap().name_str(), "Alpha");
+        assert_eq!(ClassRef::Slot(id).resolve(&second).unwrap().name_str(), "Bravo");
+        assert_eq!(ClassRef::Handle(handle_a).resolve(&first).unwrap().fields.mUnitType, 17);
+        assert_eq!(ClassRef::Handle(handle_b).resolve(&second).unwrap().fields.mUnitType, 42);
+        assert!(ClassRef::Handle(handle_a).resolve(&second).is_none());
+        assert!(ClassRef::Handle(handle_b).resolve(&first).is_none());
     }
 }

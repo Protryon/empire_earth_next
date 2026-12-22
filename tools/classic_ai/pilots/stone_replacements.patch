@@ -1,0 +1,41 @@
+--- a/classic_lua/spears.lua
++++ b/classic_lua/spears.lua
+@@ -75,4 +75,14 @@
+ function M.free_workers(view, memory)
+     if view.stock.wood >= 400 and #R.state(memory).lists.food <= 12 then return 20 end
+     return 30
++end
++
++-- Losing the first party can leave the town undefended for the entire
++-- Copper saving period. Allow paid replacements up to seven soldiers.
++-- Another small raid needs ten. Include troops away from home and read
++-- the live queues so earlier orders this step also use up the allowance.
++function M.rebuild(view, class, n)
++    if class ~= SPEAR or n > 7 then return false end
++    local room = 7 - #ai.units{category = "soldier"} - n
++    return room >= 0 and U.military_in_production_now(view) <= room
+ end
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -330,9 +330,9 @@
+         return true
+     end
+     local threshold = RESERVE_FREE_WORKERS
+-    if memory.spears then
++    local opening = memory.spears and require("classic_lua.spears")
++    if opening then
+         -- Bank food for Stone earlier, then grow while saving for Copper.
+-        local opening = require("classic_lua.spears")
+         if view.epoch == 0 then
+             threshold = opening.free_workers(view, memory)
+         elseif view.epoch == 1 then
+@@ -386,6 +386,9 @@
+         local c = (cost[r] or 0) * n
+         local keep = (reserved[r] or 0) * share // 1000
+         if c > 0 and keep > 0 and view.stock[r] - c < keep then
++            if opening and view.epoch == 1 and not few then
++                return opening.rebuild(view, class, n)
++            end
+             return false
+         end
+     end

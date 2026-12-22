@@ -1,5 +1,5 @@
 //! The in-game chat log / previous messages dialog (form 29, `chat_log_form`) in iced: the ornate silver panel
-//! (`EEGenericBack`), title label, scrollable message log (formatted identically to `screens::chat::open_log`, or a
+//! (`EEGenericBack`), title label, scrollable message log (formatted identically to `menu::chat::open_log`, or a
 //! centered empty-state message), and Close button (`EE_SCREENS_CL_CLOSE`).
 
 use ee_iced::{Element, FlatButton, PanelSkin, SkinnedPanel, UiRenderer};
@@ -9,7 +9,7 @@ use iced_widget::{container, mouse_area, opaque, scrollable, Space, Stack};
 use super::theme::{self, DESIGN};
 use super::toolkit_text::{self, Align, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
-use crate::screens::chat::{ChatHost, EE_SCREENS_CL_CLOSE};
+use crate::menu::chat::{ChatHost, EE_SCREENS_CL_CLOSE};
 
 /// Panel rectangle (`dbuiback.csv` `chat_log_bg`: fractional `[left, top, right, bottom]`).
 const PANEL_RECT: [f32; 4] = [0.10012516, 0.08347245, 0.9011264, 0.6761269];
@@ -20,7 +20,7 @@ const LOG_BOX_RECT: [f32; 4] = [0.1377, 0.1369, 0.8636, 0.6010];
 /// Close button rectangle (`dbuicontrols.csv` control 2 `chat_log_close_button`).
 pub(crate) const CLOSE_BUTTON_RECT: [f32; 4] = [0.3442, 0.6177, 0.6571, 0.6511];
 
-/// String IDs (`dbuicontrols.csv` & `screens::chat`).
+/// String IDs (`dbuicontrols.csv` & `menu::chat`).
 const IDS_TITLE: u32 = 7133;
 const IDS_CLOSE: u32 = 31706;
 const IDS_NO_CHAT_MESSAGES: u32 = 31707;
@@ -46,13 +46,14 @@ pub struct Texts {
 
 impl Texts {
     /// The strings from `host` (`ChatHost`) and the log's lines from its label in the screen's model (`log`, as the
-    /// open event `screens::chat::open_log` wrote it: a line per entry; `centered`: the empty log's centred
+    /// open event `menu::chat::open_log` wrote it: a line per entry; `centered`: the empty log's centred
     /// "no chat messages", which the view draws from `empty_message`).
-    pub fn read(host: &mut impl ChatHost, log: &[u8], centered: bool) -> Texts {
-        let mut string = |id: u32| String::from_utf8_lossy(&host.string(id)).into_owned();
-        let title = string(IDS_TITLE);
-        let close_label = string(IDS_CLOSE);
-        let empty_message = string(IDS_NO_CHAT_MESSAGES);
+    pub fn read(host: &mut impl ChatHost, log: &[u8], centered: bool, sim_world: &mut ee_sim::World) -> Texts {
+        let mut string =
+            |id: u32, sim_world: &mut ee_sim::World| String::from_utf8_lossy(&host.string(id, sim_world)).into_owned();
+        let title = string(IDS_TITLE, sim_world);
+        let close_label = string(IDS_CLOSE, sim_world);
+        let empty_message = string(IDS_NO_CHAT_MESSAGES, sim_world);
         let lines = if centered {
             Vec::new()
         } else {
@@ -202,7 +203,7 @@ impl ChatLogDialog {
         let log_content: Element<'_, Message, R> =
             match self.fonts.control(fonts.of(FORM_CHAT_LOG, CTL_LOG), lr, LOG_BORDER, size.height, designed_height) {
                 Some(font) if self.texts.lines.is_empty() && !self.texts.empty_message.is_empty() => {
-                    // `screens::chat::open_log` centers `[No chat messages]` horizontally (`EE_SCREENS_OP_CL_CENTER`).
+                    // `menu::chat::open_log` centers `[No chat messages]` horizontally.
                     let inset = 1.0;
                     let text_w = font.measure(&self.texts.empty_message) as f32;
                     let avail_w = (inner.width - 1.0 - 2.0 * inset).max(0.0);

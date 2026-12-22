@@ -7,12 +7,11 @@
 //! original ordered by texture address; equal keys in insertion order) with the pools, ghosts and lines. Only a game with a window fills and draws them (the tour; RFIL compares the
 //! fills).
 
-use std::ffi::{c_char, c_void};
 use std::sync::{LazyLock, Mutex};
 
 use ee_render::gfx::fill::EeGfxFillObject;
 use ee_render::gfx::rfil::{
-    EeGfxListGhost, EeGfxListLine, EeGfxListUnit, EeGfxRfilFrame, EeGfxRfilPair, EeGfxRfilPairs, EeGfxRfilSpan,
+    EeGfxListGhost, EeGfxListLine, EeGfxListUnit, EeGfxRfilFrame, EeGfxRfilPair, EeGfxRfilPairs,
 };
 use ee_render::renderer::terrain_state::texture_key;
 use ee_render::renderer::textures::AnimatedTextureId;
@@ -43,9 +42,40 @@ fn lists() -> std::sync::MutexGuard<'static, Lists> {
     LISTS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// The map of the units' (`objects` false) or the objects' map `k` (0..2).
-fn map_index(objects: bool, k: i64) -> usize {
-    k as usize + if objects { 3 } else { 0 }
+/// A render map's layer: the models drawn solid, those drawn see-through, the shadows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Layer {
+    Solid = 0,
+    SeeThrough = 1,
+    Shadow = 2,
+}
+
+impl Layer {
+    /// The layer a model is drawn in.
+    pub fn drawn(see_through: bool) -> Self {
+        if see_through {
+            Self::SeeThrough
+        } else {
+            Self::Solid
+        }
+    }
+}
+
+/// One of the six render maps: the render units' (`mUnits0..2`) or the map objects' (`mShadows0..2`) of a layer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RenderMap {
+    Units(Layer),
+    Objects(Layer),
+}
+
+impl RenderMap {
+    /// The map's place in the view's `maps` (the units' 0..2, the objects' 3..5).
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Units(layer) => layer as usize,
+            Self::Objects(layer) => 3 + layer as usize,
+        }
+    }
 }
 
 /// A multimap's order: by key, equal keys in insertion order (a stable sort).
@@ -69,9 +99,9 @@ pub fn clear() {
 }
 
 /// A map's insert by texture.
-pub fn insert(objects: bool, k: i64, texture: Option<AnimatedTextureId>, item: usize) {
+pub fn insert(map: RenderMap, texture: Option<AnimatedTextureId>, item: usize) {
     let mut l = lists();
-    let i = map_index(objects, k);
+    let i = map.index();
     std::sync::Arc::make_mut(&mut l.maps[i]).push(EeGfxRfilPair { key: texture_key(texture), value: item });
     l.sorted[i] = false;
 }
@@ -98,10 +128,6 @@ pub fn clear_selected() {
     l.selected_object = 0;
 }
 
-fn span(data: usize, count: usize) -> EeGfxRfilSpan {
-    EeGfxRfilSpan { data: data as *const c_void, count }
-}
-
 // ---- the pools
 
 /// The render units' and objects' pool sizes.
@@ -109,7 +135,7 @@ const UNIT_POOL: usize = 0x200;
 const OBJECT_POOL: usize = 0x600;
 
 /// The frame's pools and lists: the render units and objects with their counts, the ghost records, the 3D lines,
-/// the labelled unit and its owner's name (its bytes and a NUL), the rectangle's picked unit ids.
+/// the labelled unit and its owner's name, the rectangle's picked unit ids.
 pub struct Pools {
     pub units: Vec<EeGfxListUnit>,
     pub objects: Vec<EeGfxFillObject>,
@@ -131,7 +157,7 @@ static POOLS: LazyLock<Mutex<Pools>> = LazyLock::new(|| {
         ghosts: Vec::new(),
         lines: Vec::new(),
         label_unit: 0,
-        label_name: vec![0],
+        label_name: Vec::new(),
         picked: Vec::new(),
     })
 });
@@ -174,7 +200,6 @@ pub fn set_label(unit: usize, name: &[u8]) {
         p.label_unit = unit;
         p.label_name.clear();
         p.label_name.extend_from_slice(name);
-        p.label_name.push(0);
     });
 }
 
@@ -184,35 +209,39 @@ pub(crate) fn lines_snapshot() -> Vec<(Vec<[f32; 4]>, ee_render::gfx::raster::Ee
     with_pools(|p| p.lines.iter().map(|l| (l.points.clone(), l.texture, l.width)).collect())
 }
 
-/// The render lists as ee_gfx reads them in place (rfil.rs, units_lists.rs): the pools and vectors, the maps in
-/// their order (valid until the next fill).
-pub fn view(f: &mut EeGfxRfilFrame) {
-    with_pools(|p| {
-        f.units = p.units.as_ptr();
-        f.units_used = p.unit_count as usize;
-        f.shadows = p.objects.as_ptr();
-        f.shadows_used = p.object_count as usize;
-        f.label_unit = p.label_unit as *const c_void;
-        f.label_name = p.label_name.as_ptr().cast::<c_char>();
-        f.picked_ids = span(p.picked.as_ptr() as usize, p.picked.len());
-        f.ghosts = span(p.ghosts.as_ptr() as usize, p.ghosts.len());
-        f.lines = span(p.lines.as_ptr() as usize, p.lines.len());
-    });
-    {
-        let mut l = lists();
-        let l = &mut *l;
-        for (i, m) in l.maps.iter_mut().enumerate() {
-            if !l.sorted[i] {
-                order(std::sync::Arc::make_mut(m).as_mut_slice());
-                l.sorted[i] = true;
-            }
-            f.maps[i] = m.clone();
+/// The render lists as ee_gfx reads them (rfil.rs, units_lists.rs), lent to `f` with both locks held: the pools'
+/// used entries and vectors, the maps in their order, and `graphics` (the session's graphic objects, which the entries
+/// name). `f` must not fill the lists.
+pub fn with_view<R>(
+    graphics: Option<&ee_sim::geom::graphic_store::GraphicLibrary>,
+    f: impl FnOnce(EeGfxRfilFrame<'_>) -> R,
+) -> R {
+    let pools = POOLS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut guard = lists();
+    let lists = &mut *guard;
+    for (i, m) in lists.maps.iter_mut().enumerate() {
+        if !lists.sorted[i] {
+            order(std::sync::Arc::make_mut(m).as_mut_slice());
+            lists.sorted[i] = true;
         }
-        f.selected_units = span(l.selected_units.as_ptr() as usize, l.selected_units.len());
-        f.selected_objects = span(l.selected_objects.as_ptr() as usize, l.selected_objects.len());
-        f.selected_unit = l.selected_unit as *const c_void;
-        f.selected_object = l.selected_object as *const c_void;
     }
+    let lists = &*lists;
+    f(EeGfxRfilFrame {
+        units: &pools.units[..pools.unit_count as usize],
+        shadows: &pools.objects[..pools.object_count as usize],
+        maps: lists.maps.clone(),
+        selected_units: &lists.selected_units,
+        selected_objects: &lists.selected_objects,
+        selected_unit: lists.selected_unit,
+        selected_object: lists.selected_object,
+        label_unit: pools.label_unit,
+        label_name: &pools.label_name,
+        picked_ids: &pools.picked,
+        ghosts: &pools.ghosts,
+        lines: &pools.lines,
+        graphics,
+        ..EeGfxRfilFrame::default()
+    })
 }
 
 #[cfg(test)]
@@ -222,10 +251,10 @@ mod tests {
     #[test]
     fn empty_frame_has_no_storage_or_selections() {
         let frame = EeGfxRfilFrame::default();
-        assert!(frame.shadows.is_null() && frame.shadows_used == 0);
+        assert!(frame.shadows.is_empty());
         assert!(frame.maps.iter().all(|m| m.is_empty()));
-        assert!(frame.selected_unit.is_null() && frame.selected_object.is_null());
-        assert!(frame.picked_ids.data.is_null() && frame.picked_ids.count == 0);
+        assert!(frame.selected_unit == 0 && frame.selected_object == 0);
+        assert!(frame.picked_ids.is_empty());
     }
 
     #[test]
@@ -244,9 +273,12 @@ mod tests {
 
     #[test]
     fn the_objects_maps_follow_the_units() {
-        assert_eq!(map_index(false, 0), 0);
-        assert_eq!(map_index(false, 2), 2);
-        assert_eq!(map_index(true, 0), 3);
-        assert_eq!(map_index(true, 2), 5);
+        assert_eq!(RenderMap::Units(Layer::Solid).index(), 0);
+        assert_eq!(RenderMap::Units(Layer::Shadow).index(), 2);
+        assert_eq!(RenderMap::Objects(Layer::Solid).index(), 3);
+        assert_eq!(RenderMap::Objects(Layer::SeeThrough).index(), 4);
+        assert_eq!(RenderMap::Objects(Layer::Shadow).index(), 5);
+        assert_eq!(Layer::drawn(true), Layer::SeeThrough);
+        assert_eq!(Layer::drawn(false), Layer::Solid);
     }
 }

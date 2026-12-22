@@ -6,7 +6,7 @@
 //! The walk is over [`HiddenHost`] (the views in the game, a mock in the tests): the same tiles in the same order,
 //! each flag written as the original wrote it (a later read of the same unit sees it).
 
-use crate::world::view::{UnitView, WorldView};
+use crate::world::view::{MapView, UnitView, WorldView};
 
 /// `kHiddenFlagPhaseMask`, `kHiddenFlagMoved`, `kHiddenFlagHidden` (ee/EEUnitClassIDs.h)
 pub const EE_UNITS_HIDDEN_PHASE_MASK: u8 = 3;
@@ -208,12 +208,14 @@ pub fn update_hidden(host: &mut dyn HiddenHost, unit: u64, me: &HiddenSelf) -> b
 /// World-backed [`HiddenHost`] reading and updating `Unit::hidden_flags` atomically under `&World`.
 struct WorldHidden<'w> {
     world: &'w crate::World,
-    view: Option<WorldView<'w>>,
+    map: Option<MapView<'w>>,
 }
 
 impl<'w> WorldHidden<'w> {
     fn new(world: &'w crate::World) -> Self {
-        Self { world, view: WorldView::from_world(world) }
+        // Movement and its obstacle checks must agree on the active map.
+        // An unpublished staging map does not yet participate in either.
+        Self { world, map: super::rec::order_map(world) }
     }
     fn unit(&self, unit: u64) -> Option<UnitView<'w>> {
         UnitView::from_world_handle(self.world, unit)
@@ -233,7 +235,7 @@ impl<'w> WorldHidden<'w> {
             me.cloaked = u.cloakable() && u.cloaked();
             me.foundation = c.mIsFoundation;
             me.next_part = u.next_part_id().and_then(|id| self.world.units().get(id)).map_or(0, |n| n.as_handle());
-            let local = self.view.and_then(|w| w.current_player_in(self.world));
+            let local = WorldView::from_world(self.world).and_then(|w| w.current_player_in(self.world));
             me.seen_by_local = match (local, u.player_in(self.world)) {
                 (Some(l), Some(p)) => l.handle() == p.handle() || p.enemy(l.id() as usize) == 0,
                 (None, _) => true,
@@ -246,13 +248,13 @@ impl<'w> WorldHidden<'w> {
 
 impl HiddenHost for WorldHidden<'_> {
     fn in_cinematic(&self) -> bool {
-        self.view.is_some_and(|w| w.in_cinematic())
+        self.world.in_cinematic()
     }
     fn game_time(&self) -> i32 {
-        self.view.map_or(0, |w| w.game_time() as i32)
+        self.world.unit_clock().map_or(0, |p| p.mGameTime)
     }
     fn tile_units(&self, x: i64, y: i64) -> Option<Vec<u64>> {
-        let tile = self.view?.map()?.tile(x, y)?;
+        let tile = self.map?.tile(x, y)?;
         Some(tile.units_in(self.world).flatten().map(|u| u.handle()).collect())
     }
     fn facts(&self, unit: u64) -> HiddenFacts {

@@ -1,0 +1,12 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -290,7 +290,8 @@
+             local far
+             for _, d in ipairs(R.drops(false)) do
+                 local dd = R.d2(d.x, d.y, x, y)
+-                if d.built and (far == nil or dd > far) then
++                if d.built and (far == nil or dd > far) and (#citizens < LARGE_GROUP
++                    or not targeted_retreat(memory) or ai.reach(x, y, d.x, d.y)) then
+                     far, hx, hy = dd, d.x, d.y
+                 end
+             end

@@ -1,0 +1,11 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4198,7 +4198,7 @@
+     local siege, extra = Metal.escorts(view, memory, ids)
+     if siege == 0 then
+
+-        if not (false) then return end
++        if not (#ids >= 24 and tower.hp <= 2200) then return end
+     end
+     for _, id in ipairs(extra) do ids[#ids + 1] = id end
+     return best, {id = tower.id, x = tower.x, y = tower.y, type = tower.type, hp = tower.hp,

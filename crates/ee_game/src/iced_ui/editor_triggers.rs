@@ -11,9 +11,9 @@
 //! - Reuses `ee_iced` editor widgets ([`TreeView`], [`PropertyGrid`], [`PaletteList`]) and chrome ([`SkinnedPanel`],
 //!   [`FlatButton`], [`ProbeWrap`]).
 //! - Pure safe Rust: reads through [`EditorTriggersHost`] and dispatches through
-//!   `screens::scenario_editor_ffi` / safe toolkit control ops (never `with_world_mut`).
+//!   `editor::scenario_editor_ffi` / safe toolkit control ops (never `with_world_mut`).
 
-use crate::screens::editor_form::MINIMAP_SIZE;
+use crate::editor::editor_form::MINIMAP_SIZE;
 use ee_iced::{
     toggle_tree_node, EditorWidgetSkin, Element, FlatButton, FlatButtonSkin, PaletteItem, PaletteList, ProbeWrap,
     PropertyChange, PropertyGrid, PropertyRow, PropertyValue, TreeNode, UiRenderer,
@@ -23,33 +23,33 @@ use iced_widget::{button, column, container, image, row, scrollable, text, Space
 
 use super::editor_subscreens::{self, help::HelpPopup, slider::EditorSliderInput};
 use super::hud::{is_point_in_rects, MinimapSnapshot};
-use super::scenario_editor::{self, EditorChromeAssets, ToolbarAction, CTL_TAB_BASE, RECT_BOTTOM_PANEL};
+use super::scenario_editor::{self, EditorChromeAssets, ToolbarAction, ToolbarCommand, RECT_BOTTOM_PANEL};
 use super::theme::{self, DESIGN};
-use crate::screens::editor_area::{AreaMode, TriggerArea};
-use crate::screens::editor_ids::{
+use crate::editor::editor_area::{AreaMode, TriggerArea};
+use crate::editor::editor_ids::{
     EE_SCREENS_SE_ENTITY_GROUP_AREA, EE_SCREENS_SE_ENTITY_GROUP_CONDITION, EE_SCREENS_SE_ENTITY_GROUP_EFFECT,
     EE_SCREENS_SE_ENTITY_GROUP_OBJECT, EE_SCREENS_SE_ENTITY_GROUP_TRIGGER, EE_SCREENS_SE_TRIGGER_SCREEN_AREA,
     EE_SCREENS_SE_TRIGGER_SCREEN_CONDITION, EE_SCREENS_SE_TRIGGER_SCREEN_EFFECT, EE_SCREENS_SE_TRIGGER_SCREEN_OBJECT,
     EE_SCREENS_SE_TRIGGER_SCREEN_TRIGGER, EE_SCREENS_SE_TRIGGER_TAB_AREA, EE_SCREENS_SE_TRIGGER_TAB_CONDITION,
     EE_SCREENS_SE_TRIGGER_TAB_EFFECT, EE_SCREENS_SE_TRIGGER_TAB_OBJECT, EE_SCREENS_SE_TRIGGER_TAB_TRIGGER,
 };
-use crate::screens::editor_object::{
+use crate::editor::editor_object::{
     FilterState, ObjectCategory, ObjectChoice, ObjectFields, ObjectFilter, ObjectFlag, ObjectMode, ObjectNumber,
     ObjectPlayer, ObjectReference,
 };
-use crate::screens::editor_subscreens::{TriggerTypes, TypeChoice};
-use crate::screens::editor_trigger::{
+use crate::editor::editor_subscreens::{TriggerTypes, TypeChoice};
+use crate::editor::editor_trigger::{
     ClauseEdit, StatementAction, TriggerFlag, TriggerOptions, TriggerRows, TriggerStatement,
 };
-use crate::screens::editor_trigger::{
+use crate::editor::editor_trigger::{
     EE_SCREENS_SETR_FIRST_CONDITION_OPERATOR, EE_SCREENS_SETR_FIRST_EFFECT_OPERATOR,
     EE_SCREENS_SETR_REMOVE_FIRST_CONDITION, EE_SCREENS_SETR_REMOVE_FIRST_EFFECT,
     EE_SCREENS_SETR_REMOVE_SECOND_CONDITION, EE_SCREENS_SETR_REMOVE_SECOND_EFFECT,
     EE_SCREENS_SETR_SECOND_CONDITION_OPERATOR, EE_SCREENS_SETR_SECOND_EFFECT_OPERATOR,
 };
-use crate::screens::editor_tscreen::EffectText;
-use crate::screens::editor_tscreen::TriggerPlayer;
-use crate::screens::scenario_editor::{
+use crate::editor::editor_tscreen::EffectText;
+use crate::editor::editor_tscreen::TriggerPlayer;
+use crate::editor::scenario_editor::{
     EE_SCREENS_SE_ALPHA_SORT, EE_SCREENS_SE_CENTER_CAMERA_ON_AREA, EE_SCREENS_SE_DEC_PRIORITY,
     EE_SCREENS_SE_DELETE_ENTRY, EE_SCREENS_SE_DUPLICATE_ENTRY, EE_SCREENS_SE_INC_PRIORITY, EE_SCREENS_SE_NEW_ENTRY,
     EE_SCREENS_SE_SELECT_NAME, EE_SCREENS_SE_SHOW_DEBUG_IDS,
@@ -57,8 +57,7 @@ use crate::screens::scenario_editor::{
 
 // Toolkit control IDs on `EESETriggerScreen` and its five sub-screens (`editor_tscreen.rs`, `editor_trigger.rs`,
 // `editor_subscreens.rs`, `editor_conditions.rs`, `editor_object.rs`, `editor_area.rs`).
-pub const CTL_HIDE_UI_CHECKBOX: u32 =
-    crate::screens::editor_ids::EE_SCREENS_SE_SCENARIO_EDITOR_HIDE_UI_CHECK_BOX as u32;
+pub const CTL_HIDE_UI_CHECKBOX: u32 = crate::editor::editor_ids::EE_SCREENS_SE_SCENARIO_EDITOR_HIDE_UI_CHECK_BOX as u32;
 pub const CTL_TAB_TRIGGER: u32 = EE_SCREENS_SE_TRIGGER_TAB_TRIGGER as u32;
 pub const CTL_TAB_CONDITION: u32 = EE_SCREENS_SE_TRIGGER_TAB_CONDITION as u32;
 pub const CTL_TAB_EFFECT: u32 = EE_SCREENS_SE_TRIGGER_TAB_EFFECT as u32;
@@ -142,7 +141,7 @@ const IDS_TAB_CONDITION: u32 = 30300;
 const IDS_TAB_EFFECT: u32 = 30301;
 const IDS_TAB_OBJECT: u32 = 30302;
 const IDS_TAB_AREA: u32 = 30303;
-const IDS_NEW: u32 = crate::screens::editor_tscreen::EE_SCREENS_SETS_IDS_NEW;
+const IDS_NEW: u32 = crate::editor::editor_tscreen::EE_SCREENS_SETS_IDS_NEW;
 const IDS_DUPLICATE: u32 = 30305;
 const IDS_DELETE: u32 = 30306;
 const IDS_NAME: u32 = 30307;
@@ -173,7 +172,7 @@ const IDS_DIPLOMACY: u32 = 30365;
 const IDS_MESSAGE: u32 = 30368;
 const IDS_DURATION_SECS: u32 = 30369;
 const IDS_CLEAR: u32 = 30371;
-const IDS_DESCRIPTION: u32 = crate::screens::editor_tscreen::EE_SCREENS_SETS_IDS_DESCRIPTION;
+const IDS_DESCRIPTION: u32 = crate::editor::editor_tscreen::EE_SCREENS_SETS_IDS_DESCRIPTION;
 const IDS_SECONDS: u32 = 30379;
 const IDS_USE_AREA: u32 = 30382;
 const IDS_STATE: u32 = 30384;
@@ -546,8 +545,8 @@ pub trait EditorTriggersHost {
     fn string(&mut self, id: u32) -> String;
     fn load_status(&mut self) -> String;
     fn ui_hidden(&mut self) -> bool;
-    fn toolbar(&mut self) -> crate::screens::editor_tscreen::TriggerToolbar {
-        crate::screens::editor_tscreen::TriggerToolbar::default()
+    fn toolbar(&mut self) -> crate::editor::editor_tscreen::TriggerToolbar {
+        crate::editor::editor_tscreen::TriggerToolbar::default()
     }
     fn trigger_rows(&mut self) -> TriggerRows {
         Default::default()
@@ -567,11 +566,11 @@ pub trait EditorTriggersHost {
     fn trigger_options(&mut self) -> TriggerOptions {
         TriggerOptions::default()
     }
-    fn trigger_draft(&mut self) -> crate::screens::editor_tscreen::TriggerDraft {
+    fn trigger_draft(&mut self) -> crate::editor::editor_tscreen::TriggerDraft {
         Default::default()
     }
-    fn trigger_entries(&mut self) -> crate::screens::editor_tscreen::TriggerEntries {
-        crate::screens::editor_tscreen::TriggerEntries::default()
+    fn trigger_entries(&mut self) -> crate::editor::editor_tscreen::TriggerEntries {
+        crate::editor::editor_tscreen::TriggerEntries::default()
     }
     fn area_state(&mut self) -> TriggerArea {
         TriggerArea::default()
@@ -977,14 +976,14 @@ impl Snapshot {
                 if caption.visible {
                     detail_controls.push(DetailControl {
                         id: 0x96a + index as u32,
-                        kind: if caption.alignment == Some(crate::screens::editor_effects::AL_RIGHT) {
+                        kind: if caption.alignment == Some(ee_render::gestate::TextAlignment::Right) {
                             DetailControlKind::RightLabel
                         } else {
                             DetailControlKind::Label
                         },
                         rect: caption.rect.map(|v| v as f32),
                         text: String::from_utf8_lossy(&caption.text).into_owned(),
-                        centered: caption.alignment == Some(crate::screens::editor_effects::AL_CENTER),
+                        centered: caption.alignment == Some(ee_render::gestate::TextAlignment::Center),
                         checked: false,
                         selected: None,
                         lines: Vec::new(),
@@ -993,7 +992,7 @@ impl Snapshot {
                 }
             }
             if draft.military.visible {
-                use crate::screens::editor_tscreen::military::{FIRST, RECTS};
+                use crate::editor::editor_tscreen::military::{FIRST, RECTS};
                 for (index, rect) in RECTS.into_iter().enumerate() {
                     detail_controls.push(DetailControl {
                         id: FIRST + index as u32,
@@ -1011,7 +1010,7 @@ impl Snapshot {
             for (index, slider) in draft.effect_sliders.iter().enumerate() {
                 if slider.visible {
                     detail_controls.push(DetailControl {
-                        id: crate::screens::editor_tscreen::sliders::FIRST + index as u32,
+                        id: crate::editor::editor_tscreen::sliders::FIRST + index as u32,
                         kind: DetailControlKind::Slider,
                         rect: slider.track.rect.map(|n| n as f32),
                         text: String::new(),
@@ -1216,7 +1215,7 @@ fn object_players(host: &mut impl EditorTriggersHost, fields: &ObjectFields, rol
     player_labels(host, role.list(fields))
 }
 
-fn player_labels(host: &mut impl EditorTriggersHost, list: crate::screens::editor_players::PlayerList) -> Vec<String> {
+fn player_labels(host: &mut impl EditorTriggersHost, list: crate::editor::editor_players::PlayerList) -> Vec<String> {
     (0..list.len())
         .map(|row| String::from_utf8_lossy(&list.label(row, |id| host.string(id).into_bytes())).into_owned())
         .collect()
@@ -1361,7 +1360,7 @@ fn append_object_fields(
             0x844,
             K::Check,
             [379.0, 545.0, 478.0, 564.0],
-            tr(host, crate::screens::editor_object::IDS_DYNAMIC),
+            tr(host, crate::editor::editor_object::IDS_DYNAMIC),
             fields.dynamic,
         );
         let y = 567.0 + font;
@@ -1378,7 +1377,7 @@ fn append_object_fields(
 /// Each caption follows its field's visibility. Use the original editor font height reflected
 /// in the first field's position so scaled and translated screens follow the same layout.
 fn append_object_labels(host: &mut impl EditorTriggersHost, controls: &mut Vec<DetailControl>) {
-    use crate::screens::editor_object as obj;
+    use crate::editor::editor_object as obj;
     let font = controls
         .iter()
         .find(|c| matches!(c.id, CTL_OBJECT_OWNER_COMBO | CTL_OBJECT_UNIT_LIST))
@@ -1644,7 +1643,7 @@ fn read_trigger_effects(rows: &TriggerRows) -> Vec<TriggerEffectClause> {
 fn read_condition_preview(
     host: &mut impl EditorTriggersHost,
     ty: ConditionType,
-    draft: &crate::screens::editor_tscreen::TriggerDraft,
+    draft: &crate::editor::editor_tscreen::TriggerDraft,
 ) -> Vec<PropertyRow> {
     let player_row = |host: &mut _, id, label, index: usize| PropertyRow {
         id,
@@ -1761,7 +1760,7 @@ fn read_condition_preview(
 fn read_effect_props(
     host: &mut impl EditorTriggersHost,
     ty: EffectType,
-    draft: &crate::screens::editor_tscreen::TriggerDraft,
+    draft: &crate::editor::editor_tscreen::TriggerDraft,
 ) -> Vec<PropertyRow> {
     let amount = draft.effect_amount.value();
     let first = draft.effect_checks[0];
@@ -2003,7 +2002,7 @@ pub enum Action {
     ChooseEffectRadio(usize),
     SetObjectCategory(ObjectCategory, usize),
     SetEffectTarget(usize, usize),
-    TriggerControl(u32),
+    Toolbar(ToolbarCommand),
     SetTriggerName(String),
     SetTriggerDescription(String),
     MoveMilitaryObject {
@@ -2272,14 +2271,14 @@ impl EditorTriggersScreen {
                 self.open_combo = None;
                 vec![Action::ShowTab(sub)]
             }
-            Message::SwitchFormTab(idx) => vec![Action::TriggerControl(CTL_TAB_BASE + idx as u32)],
+            Message::SwitchFormTab(idx) => vec![Action::Toolbar(ToolbarCommand::Tab(idx as u32))],
             Message::BackToEditor => {
                 // Switch back to the Map tab (index 0) on `EEUIFScenarioEditor`.
-                vec![Action::TriggerControl(CTL_TAB_BASE)]
+                vec![Action::Toolbar(ToolbarCommand::Tab(0))]
             }
             Message::ToggleHideUi => {
                 self.snapshot.ui_hidden = !self.snapshot.ui_hidden;
-                vec![Action::TriggerControl(CTL_HIDE_UI_CHECKBOX)]
+                vec![Action::Toolbar(ToolbarCommand::TogglePanels)]
             }
             Message::EntryToolbar(op) => {
                 if op == EntryToolbarOp::ShowDebugIds {
@@ -2549,7 +2548,7 @@ impl EditorTriggersScreen {
                     CTL_TRIGGER_TIMER => TriggerFlag::Timer,
                     CTL_TRIGGER_LOOPING => TriggerFlag::Looping,
                     CTL_TRIGGER_CINEMATIC => TriggerFlag::Cinematic,
-                    _ => return vec![Action::TriggerControl(control)],
+                    _ => return Vec::new(),
                 };
                 let Some(dc) = self.snapshot.detail_controls.iter_mut().find(|d| d.id == control) else {
                     return Vec::new();
@@ -2578,21 +2577,21 @@ impl EditorTriggersScreen {
                             return vec![Action::SetEffectText(field, dc.text.clone())];
                         }
                         if control == CTL_EFFECT_NUM_EDIT {
-                            dc.text = crate::screens::editor_tscreen::TriggerDraft::number_text(&text);
+                            dc.text = crate::editor::editor_tscreen::TriggerDraft::number_text(&text);
                             return vec![Action::SetEffectAmount(dc.text.clone())];
                         }
                         if matches!(control, CTL_CONDITION_NUM_EDIT | CTL_CONDITION_NUM_EDIT_1) {
                             let index = (control - CTL_CONDITION_NUM_EDIT) as usize;
-                            dc.text = crate::screens::editor_tscreen::TriggerDraft::number_text(&text);
+                            dc.text = crate::editor::editor_tscreen::TriggerDraft::number_text(&text);
                             return vec![Action::SetConditionNumber(index, dc.text.clone())];
                         }
                         if control == CTL_CONDITION_CHAT_EDIT {
-                            let line = crate::screens::editor_tscreen::TriggerDraft::chat_line(text.as_bytes());
+                            let line = crate::editor::editor_tscreen::TriggerDraft::chat_line(text.as_bytes());
                             dc.text = String::from_utf8_lossy(line).into_owned();
                             return vec![Action::SetConditionChat(dc.text.clone())];
                         }
                         if let Some(field) = object_number(control) {
-                            dc.text = crate::screens::editor_object::numeric_edit(&text).to_string();
+                            dc.text = crate::editor::editor_object::numeric_edit(&text).to_string();
                             return vec![Action::SetObjectNumber(field, dc.text.clone())];
                         }
                         if let Some(slot) = CTL_TRIGGER_EFF_DELAY.iter().position(|&id| id == control) {
@@ -2610,7 +2609,7 @@ impl EditorTriggersScreen {
             },
             Message::Toolbar(act) => match scenario_editor::toolbar_call(act) {
                 scenario_editor::ToolbarCall::Event(ev) => vec![Action::ScenarioEvent(ev)],
-                scenario_editor::ToolbarCall::Control(c) => vec![Action::TriggerControl(c)],
+                scenario_editor::ToolbarCall::Command(command) => vec![Action::Toolbar(command)],
             },
             Message::SelectDetailListLine { control, line } => {
                 self.open_combo = None;
@@ -2620,7 +2619,7 @@ impl EditorTriggersScreen {
                         if control == CTL_OBJECT_UNIT_LIST {
                             vec![Action::SelectObjectUnit(line as u32)]
                         } else {
-                            use crate::screens::editor_tscreen::military::{FIRST, RECTS};
+                            use crate::editor::editor_tscreen::military::{FIRST, RECTS};
                             let Some(side) = control.checked_sub(FIRST).filter(|&id| id < RECTS.len() as u32) else {
                                 return Vec::new();
                             };
@@ -2715,7 +2714,7 @@ impl EditorTriggersScreen {
         let parchment_skin = parchment_editor_skin(sx, sy);
 
         if self.snapshot.ui_hidden {
-            // `editor_events.rs:575`: unchecking Hide UI expands the 3D viewport to `0..606`, hiding the upper trigger
+            // `EditorViewport::request`: unchecking Hide UI expands the 3D viewport to `0..606`, hiding the upper trigger
             // workbench (`y = 447..606`) and trigger detail controls while keeping the bottom panel (`y = 606..768`),
             // icon strip, minimap, and unchecked Hide UI checkbox visible.
             let mut hidden_layers: Vec<Element<'a, Message, R>> = Vec::with_capacity(20);
@@ -3622,7 +3621,7 @@ impl EditorTriggersScreen {
                                 .width(Length::Fill)
                                 .style(|_, _| button::Style { background: None, ..button::Style::default() })
                                 .on_press(Message::SelectDetailListLine { control: dc.id, line: i });
-                            use crate::screens::editor_tscreen::military::FIRST;
+                            use crate::editor::editor_tscreen::military::FIRST;
                             let key = match dc.id {
                                 CTL_OBJECT_UNIT_LIST => "et_obj_unit",
                                 FIRST => "et_military_available",

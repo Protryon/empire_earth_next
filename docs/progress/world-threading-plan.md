@@ -1,5 +1,7 @@
 # World threading plan (simthread, 2026-12-09, base `c479fcc2e`)
 
+> Historical plan. Follow the [borrowed World pivot](ee-sim-ownership-pivot.md) for current work.
+
 The goal: `ee_sim::World` stops being a global. The game loop in ee_game owns it, and every call path receives
 it as `&World` / `&mut World`. This document is the design and the lane plan; the measure is the census's `[world]`
 section (`tools/port/unsafe_census.py`, below). Paths are under `crates/` unless they say otherwise.

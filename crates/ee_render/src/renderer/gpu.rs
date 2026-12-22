@@ -1,0 +1,258 @@
+//! The GPU the game draws with: the wgpu instance, adapter, device and queue, chosen once from the `EE_WGPU_*`
+//! switches (DX12, else Vulkan, on Windows; WARP or the platform's software adapter when no GPU answers or
+//! `EE_WGPU_FALLBACK` asks for it). GX's display draws with a clone until it is gone (R4).
+
+use wgpu::{
+    Adapter, Backend, BackendOptions, Backends, DeviceDescriptor, DeviceType, Dx12BackendOptions, Dx12Compiler,
+    GlBackendOptions, Instance, InstanceDescriptor, InstanceFlags, Limits, MemoryHints, PowerPreference,
+    RequestAdapterOptions,
+};
+
+/// What to bring the device up with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GpuConfig {
+    pub backends: Backends,
+    pub flags: InstanceFlags,
+    /// DX12's shader compiler: DXC instead of FXC (`EE_WGPU_DX12_COMPILER=dxc`)
+    pub dxc: bool,
+    /// the software adapter first (`EE_WGPU_FALLBACK`)
+    pub force_fallback: bool,
+}
+
+impl GpuConfig {
+    /// The `EE_WGPU_BACKEND`, `EE_WGPU_FLAGS`, `EE_WGPU_DX12_COMPILER` and `EE_WGPU_FALLBACK` switches, read through
+    /// `env`.
+    pub fn from_env(env: impl Fn(&str) -> Option<String>) -> GpuConfig {
+        let backends = match env("EE_WGPU_BACKEND").map(|b| b.to_ascii_lowercase()).as_deref() {
+            Some("dx12") => Backends::DX12,
+            Some("vulkan") => Backends::VULKAN,
+            Some("gl") => Backends::GL,
+            Some("metal") => Backends::METAL,
+            _ => Backends::DX12 | Backends::VULKAN | Backends::METAL,
+        };
+        let flags = env("EE_WGPU_FLAGS")
+            .map_or(InstanceFlags::empty(), |text| instance_flags(crate::gx::cformat::strtoul_0(&text)));
+        GpuConfig {
+            backends,
+            flags,
+            dxc: env("EE_WGPU_DX12_COMPILER").is_some_and(|c| c.eq_ignore_ascii_case("dxc")),
+            force_fallback: env("EE_WGPU_FALLBACK").is_some(),
+        }
+    }
+}
+
+/// `EE_WGPU_FLAGS`' bits (WebGPU's instance flags: 1 debug, 2 validation, 4 no HAL labels) as wgpu's.
+pub fn instance_flags(bits: u32) -> InstanceFlags {
+    let mut flags = InstanceFlags::empty();
+    if bits & 1 != 0 {
+        flags |= InstanceFlags::DEBUG;
+    }
+    if bits & 2 != 0 {
+        flags |= InstanceFlags::VALIDATION;
+    }
+    if bits & 4 != 0 {
+        flags |= InstanceFlags::DISCARD_HAL_LABELS;
+    }
+    flags
+}
+
+/// Why there is no GPU.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GpuError {
+    NoAdapter,
+    NoDevice,
+}
+
+impl std::fmt::Display for GpuError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            GpuError::NoAdapter => "no adapter",
+            GpuError::NoDevice => "no device",
+        })
+    }
+}
+
+/// The adapter, as the log and the device identifier report it (WebGPU's numberings for the backend and type).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AdapterInfo {
+    pub name: String,
+    pub vendor_id: u32,
+    pub device_id: u32,
+    pub backend: u32,
+    pub device_type: u32,
+}
+
+/// The device and what made it. Clones share the device.
+#[derive(Clone)]
+pub struct Gpu {
+    pub instance: Instance,
+    pub adapter: Adapter,
+    pub device: wgpu::Device,
+    pub queue: wgpu::Queue,
+}
+
+impl Gpu {
+    /// The first adapter the config allows (then the fallback adapter) and its device at the base limits; wgpu's
+    /// errors go to `log` instead of panicking.
+    pub fn new(config: &GpuConfig, log: fn(&str)) -> Result<Gpu, GpuError> {
+        let instance = Instance::new(&InstanceDescriptor {
+            backends: config.backends,
+            flags: config.flags,
+            backend_options: BackendOptions {
+                gl: GlBackendOptions::default(),
+                dx12: Dx12BackendOptions {
+                    shader_compiler: if config.dxc { Dx12Compiler::StaticDxc } else { Dx12Compiler::Fxc },
+                    ..Dx12BackendOptions::default()
+                },
+                ..BackendOptions::default()
+            },
+            ..InstanceDescriptor::default()
+        });
+        // Windows: DX12 (WARP without a GPU), else Vulkan; Linux: Vulkan; macOS: Metal
+        let adapter = [false, true]
+            .into_iter()
+            .find_map(|fallback| {
+                block_on(instance.request_adapter(&RequestAdapterOptions {
+                    power_preference: PowerPreference::HighPerformance,
+                    force_fallback_adapter: fallback || config.force_fallback,
+                    compatible_surface: None,
+                }))
+                .ok()
+            })
+            .ok_or(GpuError::NoAdapter)?;
+        let (device, queue) = block_on(adapter.request_device(&DeviceDescriptor {
+            label: None,
+            required_limits: base_limits(&adapter.limits()),
+            memory_hints: MemoryHints::default(),
+            ..DeviceDescriptor::default()
+        }))
+        .map_err(|_| GpuError::NoDevice)?;
+        device.on_uncaptured_error(std::sync::Arc::new(move |error| {
+            // WGPUErrorType's numbering
+            let kind = match &error {
+                wgpu::Error::OutOfMemory { .. } => 3,
+                wgpu::Error::Validation { .. } => 2,
+                wgpu::Error::Internal { .. } => 4,
+            };
+            log(&format!("GX: wgpu error {kind}: {error}"));
+        }));
+        Ok(Gpu { instance, adapter, device, queue })
+    }
+
+    pub fn info(&self) -> AdapterInfo {
+        let info = self.adapter.get_info();
+        AdapterInfo {
+            name: info.name,
+            vendor_id: info.vendor,
+            device_id: info.device,
+            backend: backend_number(info.backend),
+            device_type: device_type_number(info.device_type),
+        }
+    }
+}
+
+/// Runs a wgpu future to its end on this thread (they finish without an executor).
+pub(crate) fn block_on<F: std::future::Future>(future: F) -> F::Output {
+    let mut future = std::pin::pin!(future);
+    let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+    loop {
+        if let std::task::Poll::Ready(value) = future.as_mut().poll(&mut context) {
+            return value;
+        }
+        std::thread::yield_now();
+    }
+}
+
+/// The default limits at the adapter's texture sizes, falling back to the downlevel sets (wgpu-native's
+/// `get_base_device_limits_from_adapter_limits`).
+fn base_limits(adapter: &Limits) -> Limits {
+    let default = Limits::default();
+    let with = |base: Limits| Limits {
+        max_texture_dimension_1d: adapter.max_texture_dimension_1d.min(default.max_texture_dimension_1d),
+        max_texture_dimension_2d: adapter.max_texture_dimension_2d.min(default.max_texture_dimension_2d),
+        max_texture_dimension_3d: adapter.max_texture_dimension_3d.min(default.max_texture_dimension_3d),
+        ..base
+    };
+    [Limits::default(), Limits::downlevel_defaults()]
+        .into_iter()
+        .map(with)
+        .find(|candidate| candidate.check_limits(adapter))
+        .unwrap_or_else(|| with(Limits::downlevel_webgl2_defaults()))
+}
+
+fn backend_number(backend: Backend) -> u32 {
+    match backend {
+        Backend::Noop => 1,
+        Backend::BrowserWebGpu => 2,
+        Backend::Dx12 => 4,
+        Backend::Metal => 5,
+        Backend::Vulkan => 6,
+        Backend::Gl => 7,
+    }
+}
+
+fn device_type_number(device_type: DeviceType) -> u32 {
+    match device_type {
+        DeviceType::DiscreteGpu => 1,
+        DeviceType::IntegratedGpu => 2,
+        DeviceType::Cpu => 3,
+        DeviceType::VirtualGpu | DeviceType::Other => 4,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    fn config(vars: &[(&str, &str)]) -> GpuConfig {
+        let vars: HashMap<String, String> = vars.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        GpuConfig::from_env(|name| vars.get(name).cloned())
+    }
+
+    #[test]
+    fn the_environment_selects_backends_and_flags() {
+        let cfg = config(&[
+            ("EE_WGPU_BACKEND", "VULKAN"),
+            ("EE_WGPU_FLAGS", "3"),
+            ("EE_WGPU_FALLBACK", "1"),
+            ("EE_WGPU_DX12_COMPILER", "DXC"),
+        ]);
+        assert_eq!(cfg.backends, Backends::VULKAN);
+        assert_eq!(cfg.flags, InstanceFlags::DEBUG | InstanceFlags::VALIDATION);
+        assert!(cfg.force_fallback && cfg.dxc);
+        let cfg = config(&[]);
+        assert_eq!(cfg.backends, Backends::DX12 | Backends::VULKAN | Backends::METAL);
+        assert_eq!(cfg.flags, InstanceFlags::empty());
+        assert!(!cfg.force_fallback && !cfg.dxc);
+        assert_eq!(config(&[("EE_WGPU_BACKEND", "gl")]).backends, Backends::GL);
+        assert_eq!(config(&[("EE_WGPU_FLAGS", "0x4")]).flags, InstanceFlags::DISCARD_HAL_LABELS);
+    }
+
+    #[test]
+    fn instance_flags_translate_the_webgpu_bits() {
+        assert_eq!(instance_flags(0), InstanceFlags::empty());
+        assert_eq!(instance_flags(1), InstanceFlags::DEBUG);
+        assert_eq!(instance_flags(2), InstanceFlags::VALIDATION);
+        assert_eq!(instance_flags(3), InstanceFlags::DEBUG | InstanceFlags::VALIDATION);
+        assert_eq!(instance_flags(4), InstanceFlags::DISCARD_HAL_LABELS);
+    }
+
+    #[test]
+    fn limits_prefer_the_defaults_and_clamp_to_the_adapter() {
+        let adapter = Limits { max_texture_dimension_2d: 4096, ..Limits::default() };
+        let limits = base_limits(&adapter);
+        assert_eq!(limits.max_texture_dimension_2d, 4096);
+        assert_eq!(limits.max_bind_groups, Limits::default().max_bind_groups);
+        let limits = base_limits(&Limits::downlevel_webgl2_defaults());
+        assert_eq!(limits.max_storage_buffers_per_shader_stage, 0);
+    }
+
+    #[test]
+    fn numberings_are_webgpu_h_values() {
+        assert_eq!(backend_number(Backend::Dx12), 4);
+        assert_eq!(backend_number(Backend::Vulkan), 6);
+        assert_eq!(device_type_number(DeviceType::Cpu), 3);
+        assert_eq!(device_type_number(DeviceType::DiscreteGpu), 1);
+    }
+}

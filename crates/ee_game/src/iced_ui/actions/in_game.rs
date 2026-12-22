@@ -6,9 +6,9 @@ use crate::iced_ui::{chat_input, chat_log, debug_sound, diplomacy, hud, pause_me
 /// An in-game screen's action, run by `bridge::hud::run_in_game_action` on the sender's form.
 #[derive(Debug, PartialEq)]
 pub(crate) enum InGameAction {
-    /// The pause menu's event (`screens::main_game_options_ffi::dispatch`).
+    /// The pause menu's event (`menu::main_game_options_ffi::dispatch`).
     PauseMenuEvent(u32),
-    /// The chat log's event (`screens::chat_ffi::dispatch`).
+    /// The chat log's event (`menu::chat_ffi::dispatch`).
     ChatEvent(u32),
     Hud(hud::Action),
     Diplomacy(diplomacy::Action),
@@ -29,7 +29,9 @@ impl InGameAction {
             ) | InGameAction::PauseMenuEvent(_)
                 | InGameAction::ChatEvent(_)
                 | InGameAction::DebugSound(debug_sound::Message::Close)
-                | InGameAction::Diplomacy(diplomacy::Action::Event(_) | diplomacy::Action::TributeClick { .. })
+                | InGameAction::Diplomacy(
+                    diplomacy::Action::Event(_) | diplomacy::Action::TributeClick { .. } | diplomacy::Action::Ok { .. }
+                )
                 | InGameAction::ChatInput(chat_input::Action::Event(_))
         )
     }

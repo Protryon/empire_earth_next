@@ -65,8 +65,8 @@ struct EditorDigest<'a> {
 }
 
 impl PlayerUnitScan for EditorDigest<'_> {
-    fn begin(&mut self, world: &WorldView<'_>) -> bool {
-        let Some(map) = world.map() else { return false };
+    fn begin(&mut self, arena: &ee_sim::World, world: Option<&WorldView<'_>>) -> bool {
+        let Some(map) = world.and_then(|view| view.in_arena(arena).map()) else { return false };
         let out = &mut self.out;
         let terrain = &map.as_map().terrain;
         let size = map.size();

@@ -4,7 +4,7 @@
 //! builder, the tech tree and the scenario editor ask. The C++ classes are inline readers (ee/EEUnitSetManager.h): an
 //! `EEUnitSet*` is this module's set, boxed (its address is stable until the table is cleared).
 
-use crate::world::unit_class::{CatalogUpdate, ClassQuery, UnitClassTable};
+use crate::world::unit_class::UnitClassTable;
 use std::collections::BTreeSet;
 
 /// One record of dbunitset (`EEUnitSetRecord`, 184 bytes: tools/eedata reads its layout here, overlay.py).
@@ -58,6 +58,62 @@ impl DbUnitSet {
         r.mShowInEditor = bytes[0xb4];
         r
     }
+}
+
+// Unit-set membership recurses through both referenced sets. Reject cycles
+// before the class loader can begin following malformed links.
+pub(crate) fn check_native_sets(sets: &[DbUnitSet]) -> Result<(), &'static str> {
+    #[derive(Clone, Copy)]
+    struct Expansion {
+        depth: usize,
+        size: usize,
+    }
+    fn visit(
+        sets: &[DbUnitSet],
+        index: usize,
+        work: &mut [Option<Expansion>],
+        active: usize,
+    ) -> Result<Expansion, &'static str> {
+        if active >= 64 {
+            return Err("native unit sets nested too deeply");
+        }
+        if let Some(cached) = work[index] {
+            if cached.depth == 0 {
+                return Err("cyclic native unit set");
+            }
+            // A preceding root may have visited this entire subtree.
+            if active + cached.depth > 64 {
+                return Err("native unit sets nested too deeply");
+            }
+            return Ok(cached);
+        }
+        work[index] = Some(Expansion { depth: 0, size: 0 });
+        let row = &sets[index];
+        let mut tree = Expansion { depth: 1, size: 1 };
+        for link in [row.mIncludedSet, row.mExcludedSet] {
+            if link > 0 {
+                let slot = link as usize;
+                if sets.get(slot).is_none_or(|set| set.mID <= 0) {
+                    return Err("unresolved native unit set");
+                }
+                let child = visit(sets, slot, work, active + 1)?;
+                tree.depth = tree.depth.max(child.depth + 1);
+                tree.size += child.size;
+                if tree.size > 4096 {
+                    return Err("native unit set expansion exceeds limit");
+                }
+            }
+        }
+        work[index] = Some(tree);
+        Ok(tree)
+    }
+    let mut work = vec![None; sets.len()];
+    for (index, set) in sets.iter().enumerate() {
+        if set.mID > 0 {
+            visit(sets, index, &mut work, 0)?;
+        }
+    }
+    Ok(())
 }
 
 /// A unit set.
@@ -147,7 +203,7 @@ pub fn link(sets: &mut UnitSets, links: &[(i32, i32)]) {
 }
 
 #[derive(Debug, Default)]
-pub(crate) struct UnitSetTable {
+pub struct UnitSetTable {
     sets: UnitSets,
     links: Vec<(i32, i32)>,
 }
@@ -216,12 +272,10 @@ pub fn link_in(w: &mut crate::World) {
     link(&mut table.sets, &links);
 }
 
-struct ReplaceSets<'a>(&'a [DbUnitSet]);
+pub struct ReplaceSets<'a>(pub &'a [DbUnitSet]);
 
-impl CatalogUpdate for ReplaceSets<'_> {
-    type Output = UnitSetTable;
-
-    fn apply_in(self, world: &mut crate::World) -> UnitSetTable {
+impl ReplaceSets<'_> {
+    pub fn apply_in(self, world: &mut crate::World) -> UnitSetTable {
         let classes = world.unit_classes_mut();
         let families = classes.damage.rows() as u32;
         let mut table = UnitSetTable::default();
@@ -235,9 +289,9 @@ impl CatalogUpdate for ReplaceSets<'_> {
     }
 }
 
-/// Publish a complete table in a single borrow. File reads have already finished.
-pub fn replace_records(records: &[DbUnitSet]) {
-    drop(ReplaceSets(records).apply());
+#[cfg(test)]
+pub(crate) fn replace_records(records: &[DbUnitSet]) {
+    drop(crate::world::game_hooks::with_world_mut(|world| ReplaceSets(records).apply_in(world)));
 }
 
 /// Number of slots in the supplied world, including unused records.
@@ -280,33 +334,21 @@ pub fn set_name_in(w: &crate::World, index: usize) -> Option<Vec<u8>> {
 
 /// Display names and the original database slot numbers. Keep holes and
 /// hidden rows out of the editor without renumbering subsequent sets.
-struct EditorSets;
-impl ClassQuery for EditorSets {
-    type Output = Vec<(u32, Vec<u8>)>;
-    fn read(self, classes: &UnitClassTable) -> Self::Output {
-        classes
-            .unit_sets
-            .sets
-            .iter()
-            .enumerate()
-            .filter_map(|(index, row)| {
-                let set = row.as_ref()?;
-                if !set.show_in_editor {
-                    return None;
-                }
-                let name = set.name.strip_suffix(&[0]).unwrap_or(&set.name);
-                Some((index as u32, name.to_vec()))
-            })
-            .collect()
-    }
-}
-
 pub fn editor_sets_in(w: &crate::World) -> Vec<(u32, Vec<u8>)> {
-    EditorSets.read(w.unit_classes())
-}
-
-pub fn editor_sets() -> Vec<(u32, Vec<u8>)> {
-    EditorSets.query()
+    w.unit_classes()
+        .unit_sets
+        .sets
+        .iter()
+        .enumerate()
+        .filter_map(|(index, row)| {
+            let set = row.as_ref()?;
+            if !set.show_in_editor {
+                return None;
+            }
+            let name = set.name.strip_suffix(&[0]).unwrap_or(&set.name);
+            Some((index as u32, name.to_vec()))
+        })
+        .collect()
 }
 
 fn set_in(w: &crate::World, index: usize) -> Option<&EeUnitSet> {
@@ -321,48 +363,18 @@ impl UnitClassTable {
     }
 }
 
-/// Each linked set tests the same family. Resolve it once per queried type.
-struct Membership {
-    index: usize,
-    unit_type: u32,
-}
-
-impl ClassQuery for Membership {
-    type Output = bool;
-    fn read(self, classes: &UnitClassTable) -> bool {
-        classes.set_membership(self.unit_type)(self.index)
-    }
-}
-
-struct Variant<'a> {
-    sets: &'a [i32; 10],
-    unit_type: u32,
-}
-
-impl ClassQuery for Variant<'_> {
-    type Output = Option<usize>;
-    fn read(self, classes: &UnitClassTable) -> Self::Output {
-        let member = classes.set_membership(self.unit_type);
-        self.sets.iter().position(|&index| index > 0 && member(index as usize))
-    }
-}
-
 /// The first enabled set wins, even when its multiplier is zero.
-pub fn variant_factor(unit_type: u32, sets: &[i32; 10], factors: &[f32; 10]) -> f32 {
+pub(crate) fn variant_factor(classes: &UnitClassTable, unit_type: u32, sets: &[i32; 10], factors: &[f32; 10]) -> f32 {
     if !sets.iter().any(|&id| id > 0) {
         return 0.0;
     }
-    Variant { sets, unit_type }.query().map_or(0.0, |i| factors[i])
+    let member = classes.set_membership(unit_type);
+    sets.iter().position(|&index| index > 0 && member(index as usize)).map_or(0.0, |i| factors[i])
 }
 
-/// [`ee_unit_sets_contains`] operating directly on `w`.
+/// Each linked set tests the same family. Resolve it once per queried type.
 pub fn contains_in(w: &crate::World, index: usize, unit_type: u32) -> bool {
-    Membership { index, unit_type }.read(w.unit_classes())
-}
-
-/// `EEUnitSetManager::Contains(type, set)`: false for no set at `index`.
-pub fn ee_unit_sets_contains(index: usize, unit_type: u32) -> bool {
-    Membership { index, unit_type }.query()
+    w.unit_classes().set_membership(unit_type)(index)
 }
 
 /// Whether the set has no families or types (also true for an unused slot).
@@ -388,6 +400,39 @@ pub fn unit_types_in(w: &crate::World, index: usize) -> Vec<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_depth_includes_cached_children_in_both_directions() {
+        for count in [64, 65] {
+            for reverse in [false, true] {
+                let mut rows = vec![DbUnitSet::default()];
+                for id in 1..=count {
+                    let link = if reverse {
+                        id - 1
+                    } else if id == count {
+                        0
+                    } else {
+                        id + 1
+                    };
+                    rows.push(record(id, &[], &[], link, 0));
+                }
+                let expected = if count == 64 { Ok(()) } else { Err("native unit sets nested too deeply") };
+                assert_eq!(check_native_sets(&rows), expected);
+            }
+        }
+    }
+
+    #[test]
+    fn native_exclusions_count_toward_cycles_and_expanded_size() {
+        let mut rows = vec![DbUnitSet::default(), record(1, &[], &[], 0, 1)];
+        assert_eq!(check_native_sets(&rows), Err("cyclic native unit set"));
+        rows[1].mExcludedSet = 0;
+        for id in 2..=13 {
+            rows.push(record(id, &[], &[], id - 1, id - 1));
+        }
+        assert_eq!(check_native_sets(&rows[..13]), Ok(()));
+        assert_eq!(check_native_sets(&rows), Err("native unit set expansion exceeds limit"));
+    }
 
     fn record(id: i32, families: &[u32], types: &[i32], inc: i32, exc: i32) -> DbUnitSet {
         let mut r = DbUnitSet { mID: id, mIncludedSet: inc, mExcludedSet: exc, ..DbUnitSet::default() };
@@ -423,6 +468,27 @@ mod tests {
         assert_eq!(sets[1].as_ref().unwrap().name, b"set\0");
         assert!(sets[4].as_ref().unwrap().is_empty());
         assert_eq!(sets[4].as_ref().unwrap().excluded, 0, "a link past the table is none");
+    }
+
+    #[test]
+    fn null_and_stale_units_test_type_zero_in_the_same_world() {
+        use crate::units::UnitMembership;
+        let mut world = crate::World::new();
+        load_db_record_in(&mut world, &record(1, &[], &[12], 0, 0));
+        load_db_record_in(&mut world, &record(2, &[], &[], 0, 0));
+        let id = crate::ids::ClassId::new(12);
+        let mut class = crate::world::UnitClass::new();
+        class.fields.mUnitType = 12;
+        world.unit_classes_mut().insert(id, class);
+        let (uid, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        world.units_mut().get_mut(uid).unwrap().unit.mUnitClass = Some(id);
+        assert!(UnitMembership { unit, index: 0 }.resolve(&world));
+        let removed = world.units_mut().remove(uid).unwrap();
+        for unit in [0, unit] {
+            assert!(!UnitMembership { unit, index: 0 }.resolve(&world));
+            assert!(UnitMembership { unit, index: 1 }.resolve(&world));
+        }
+        drop(removed);
     }
 
     #[test]
@@ -465,21 +531,36 @@ mod tests {
 
     #[test]
     fn variant_ignores_disabled_slots_and_uses_the_first_matching_factor() {
-        replace_records(&[
+        let mut world = crate::World::new();
+        ReplaceSets(&[
             record(1, &[], &[12], 0, 0),
             record(2, &[], &[14], 0, 0),
             record(3, &[], &[12], 0, 0),
             record(4, &[], &[12], 0, 0),
-        ]);
+        ])
+        .apply_in(&mut world);
         let sets = [0, -1, 1, 99, 2, 3, 0, 0, 0, 0];
         let mut factors = [9.0; 10];
         factors[4] = -0.0;
-        assert_eq!(variant_factor(12, &sets, &factors).to_bits(), (-0.0f32).to_bits());
+        assert_eq!(variant_factor(world.unit_classes(), 12, &sets, &factors).to_bits(), (-0.0f32).to_bits());
         factors[4] = 1.75;
-        assert_eq!(variant_factor(12, &sets, &factors), 1.75);
-        assert_eq!(variant_factor(13, &sets, &factors), 0.0);
-        assert_eq!(variant_factor(14, &sets, &factors), 9.0);
-        replace_records(&[]);
+        assert_eq!(variant_factor(world.unit_classes(), 12, &sets, &factors), 1.75);
+        assert_eq!(variant_factor(world.unit_classes(), 13, &sets, &factors), 0.0);
+        assert_eq!(variant_factor(world.unit_classes(), 14, &sets, &factors), 9.0);
+
+        use crate::units::player_civ;
+        assert_eq!(player_civ::variant_factor(&world, 12), 0.0);
+        let mut data = ee_data::tables::SimulationData::default();
+        data.variants.push(Default::default());
+        data.variants.push(ee_data::tables::EeDataGameVariantFields {
+            mSets: sets,
+            mFactors: factors,
+            ..Default::default()
+        });
+        world.install_data(data.into());
+        assert_eq!(player_civ::variant_factor(&world, 12), 0.0);
+        world.set_game_variant(1);
+        assert_eq!(player_civ::variant_factor(&world, 12), 1.75);
     }
 
     #[test]
@@ -513,7 +594,7 @@ mod tests {
         assert_eq!(unit_types_in(&w, 0).into_iter().take(1).collect::<Vec<_>>(), [12]);
         assert_eq!(unit_types_in(&w, 1).len(), 0);
         assert_eq!(unit_types_in(&w, 7).len(), 0);
-        assert!(!ee_unit_sets_contains(1, 12), "an unused slot holds nothing");
+        assert!(!contains_in(&w, 1, 12), "an unused slot holds nothing");
         assert_eq!(ee_unit_sets_record_size(), 184);
         replace_records(&[]);
         assert_eq!(crate::world::game_hooks::with_world(count_in), 0);

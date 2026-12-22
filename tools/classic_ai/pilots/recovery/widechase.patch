@@ -1,0 +1,9 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -702,5 +702,5 @@
+             else
+                 local foe = ai.unit(task.enemy)
+-                if not near(u, task.x, task.y, 10) or (foe and not near(foe, task.x, task.y, 10)) then
++                if not near(u, task.x, task.y, 15) or (foe and not near(foe, task.x, task.y, 15)) then
+                     pull[#pull + 1] = id
+                     active[id] = nil

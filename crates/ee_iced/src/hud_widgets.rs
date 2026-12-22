@@ -107,7 +107,7 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for TiledSprite {
         // tile span `w = rect_w / across`, stride `w + 1.0`, each tile's `[x, x + w]` rounded to nearest inclusive
         // pixel (`+ 1.0` exclusive). Single-tile sprites (`across == 1.0`, `down == 1.0`) fill `bounds` directly.
         if (self.across - 1.0).abs() < 1e-4 && (self.down - 1.0).abs() < 1e-4 {
-            let picture = image::Image::new(self.handle.clone()).filter_method(self.filter).snap(false);
+            let picture = image::Image::new(self.handle.clone()).filter_method(self.filter).snap(true);
             renderer.draw_image(picture, bounds, clip);
             return;
         }
@@ -135,7 +135,7 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for TiledSprite {
                     continue;
                 }
                 let tile_rect = Rectangle { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
-                let picture = image::Image::new(self.handle.clone()).filter_method(self.filter).snap(false);
+                let picture = image::Image::new(self.handle.clone()).filter_method(self.filter).snap(true);
                 renderer.draw_image(picture, tile_rect, clip);
             }
         }
@@ -166,8 +166,8 @@ pub struct ButtonClick {
 #[derive(Default)]
 struct SpriteButtonState {
     last_click: Option<mouse::Click>,
-    pressed: bool,
-    right_pressed: bool,
+    pressed: Option<keyboard::Modifiers>,
+    right_pressed: Option<keyboard::Modifiers>,
     hovered: bool,
     modifiers: keyboard::Modifiers,
 }
@@ -377,20 +377,20 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SpriteBu
         let over = cursor.is_over(layout.bounds());
         state.hovered = over;
         if self.disabled {
-            state.pressed = false;
+            state.pressed = None;
             if !self.allow_cancel {
-                state.right_pressed = false;
+                state.right_pressed = None;
                 return;
             }
         }
         let interactive = !self.disabled && (self.on_press.is_some() || self.on_click.is_some());
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) if over && interactive => {
-                state.pressed = true;
+                state.pressed = Some(state.modifiers);
                 shell.capture_event();
             }
-            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) if state.pressed => {
-                state.pressed = false;
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
+                let Some(start) = state.pressed.take() else { return };
                 if over {
                     if let Some(on_click) = &self.on_click {
                         let click = mouse::Click::new(
@@ -402,7 +402,8 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SpriteBu
                         shell.publish(on_click(ButtonClick {
                             right_button: false,
                             double: click.kind() == mouse::click::Kind::Double,
-                            shift: state.modifiers.shift(),
+                            // Releasing Shift a moment before the mouse still batches this click.
+                            shift: start.shift() || state.modifiers.shift(),
                             ctrl: state.modifiers.control(),
                             alt: state.modifiers.alt(),
                         }));
@@ -413,18 +414,18 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SpriteBu
                 }
             }
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)) if over && self.on_click.is_some() => {
-                state.right_pressed = true;
+                state.right_pressed = Some(state.modifiers);
                 shell.capture_event();
             }
-            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Right)) if state.right_pressed => {
-                state.right_pressed = false;
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Right)) => {
+                let Some(start) = state.right_pressed.take() else { return };
                 if over {
                     if let Some(on_click) = &self.on_click {
                         state.last_click = None;
                         shell.publish(on_click(ButtonClick {
                             right_button: true,
                             double: false,
-                            shift: state.modifiers.shift(),
+                            shift: start.shift() || state.modifiers.shift(),
                             ctrl: state.modifiers.control(),
                             alt: state.modifiers.alt(),
                         }));
@@ -467,7 +468,7 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SpriteBu
         let bounds = layout.bounds();
         let Some(clip) = bounds.intersection(viewport) else { return };
         let state = tree.state.downcast_ref::<SpriteButtonState>();
-        let is_pressed = state.pressed && state.hovered;
+        let is_pressed = state.pressed.is_some() && state.hovered;
         let opacity = if is_pressed { 1.0 } else { self.face_opacity };
         let fade = |color: Color| Color { a: color.a * opacity, ..color };
 
@@ -484,13 +485,13 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SpriteBu
 
         if let Some(underlay) = &self.underlay {
             // `EEButtonObject` sets `MinFilterMode = 0, MagFilterMode = 0` (`db_media.rs`): point-sampled icons.
-            let picture = image::Image::new(underlay.clone()).filter_method(image::FilterMethod::Nearest).snap(false);
+            let picture = image::Image::new(underlay.clone()).filter_method(image::FilterMethod::Nearest).snap(true);
             renderer.draw_image(picture, bounds, clip);
             if self.disabled {
                 if let Some(dither) = &self.dither {
                     renderer.with_layer(clip, |renderer| {
                         let dp =
-                            image::Image::new(dither.clone()).filter_method(image::FilterMethod::Linear).snap(false);
+                            image::Image::new(dither.clone()).filter_method(image::FilterMethod::Linear).snap(true);
                         renderer.draw_image(dp, bounds, clip);
                     });
                 }
@@ -501,7 +502,7 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SpriteBu
         if let Some(handle) = sprite {
             let picture = image::Image::new(handle.clone())
                 .filter_method(image::FilterMethod::Linear)
-                .snap(false)
+                .snap(true)
                 .opacity(opacity);
             if self.underlay.is_some() {
                 renderer.with_layer(clip, |renderer| renderer.draw_image(picture, bounds, clip));
@@ -518,7 +519,7 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SpriteBu
                 width: (bounds.width - inset * 2.0).max(1.0),
                 height: (bounds.height - inset * 2.0).max(1.0),
             };
-            let picture = image::Image::new(overlay.clone()).filter_method(image::FilterMethod::Linear).snap(false);
+            let picture = image::Image::new(overlay.clone()).filter_method(image::FilterMethod::Linear).snap(true);
             renderer.draw_image(picture, inner, clip);
         }
 
@@ -1033,7 +1034,7 @@ impl<M, R: crate::UiRenderer + 'static> Widget<M, iced_core::Theme, R> for HudMi
         }
         if !drew_gpu {
             if let Some(handle) = &self.image {
-                let picture = image::Image::new(handle.clone()).filter_method(image::FilterMethod::Nearest).snap(false);
+                let picture = image::Image::new(handle.clone()).filter_method(image::FilterMethod::Nearest).snap(true);
                 renderer.draw_image(picture, bounds, clip);
             }
         }
@@ -1048,7 +1049,7 @@ impl<M, R: crate::UiRenderer + 'static> Widget<M, iced_core::Theme, R> for HudMi
             // Keep the overlay separate from the cached texture. Off-map portions are clipped, never stretched.
             if let Some(visible) = rect.intersection(&clip) {
                 renderer.with_layer(clip, |renderer| {
-                    renderer.draw_image(image::Image::new(flare.image.clone()).snap(false), rect, visible);
+                    renderer.draw_image(image::Image::new(flare.image.clone()).snap(true), rect, visible);
                 });
             }
         }
@@ -1215,7 +1216,7 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for HudStatusBar {
                     width: icon_size.round() + 1.0,
                     height: icon_size.round() + 1.0,
                 };
-                let picture = image::Image::new(icon.clone()).filter_method(image::FilterMethod::Linear).snap(false);
+                let picture = image::Image::new(icon.clone()).filter_method(image::FilterMethod::Linear).snap(true);
                 renderer.draw_image(picture, icon_rect, clip);
             }
             let inset = bounds.height * 0.46;
@@ -1657,7 +1658,7 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for HudUnitIconBar<
             }
             if let Some(handle) = &slot.icon {
                 let rect = Rectangle { x, y: icon_y, width: draw_w, height: icon_draw_h };
-                let picture = image::Image::new(handle.clone()).filter_method(image::FilterMethod::Nearest).snap(false);
+                let picture = image::Image::new(handle.clone()).filter_method(image::FilterMethod::Nearest).snap(true);
                 renderer.draw_image(picture, rect, clip);
             }
         }
@@ -1707,7 +1708,7 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for HudUnitIconBar<
                 let frame_rect = Rectangle { x, y: bounds.y, width: draw_w, height: icon_h + 1.0 };
                 if let Some(frame) = &self.frame {
                     let picture =
-                        image::Image::new(frame.clone()).filter_method(image::FilterMethod::Linear).snap(false);
+                        image::Image::new(frame.clone()).filter_method(image::FilterMethod::Linear).snap(true);
                     renderer.draw_image(picture, frame_rect, clip);
                 }
                 if slot.marked {
@@ -1739,6 +1740,7 @@ impl<'a, M: 'a, R: crate::UiRenderer + 'a> From<HudUnitIconBar<'a, M>> for Eleme
 /// wrappers that would occlude sibling widgets from mouse hit-testing in a `Stack`.
 pub struct FixedCanvas<'a, M, R> {
     items: Vec<(Rectangle, Element<'a, M, iced_core::Theme, R>)>,
+    keys: CanvasKeys,
     /// Index where controls begin: items at `>= layer_split` are drawn in a fresh `renderer.with_layer` pass
     /// so `iced_wgpu` composites controls (text, buttons, minimap) ON TOP of any `LayeredQuad` backgrounds.
     layer_split: Option<usize>,
@@ -1746,17 +1748,35 @@ pub struct FixedCanvas<'a, M, R> {
     height: Length,
 }
 
+/// (Control id, child index) for controls whose position in the draw list can change mid-click.
+#[derive(Clone, Default, PartialEq)]
+struct CanvasKeys(Vec<(u32, usize)>);
+
 impl<'a, M, R: crate::UiRenderer> FixedCanvas<'a, M, R> {
     pub fn new(items: Vec<(Rectangle, Element<'a, M, iced_core::Theme, R>)>) -> Self {
-        Self { items, layer_split: None, width: Length::Fill, height: Length::Fill }
+        Self { items, keys: CanvasKeys::default(), layer_split: None, width: Length::Fill, height: Length::Fill }
     }
 
     pub fn with_layer_split(items: Vec<(Rectangle, Element<'a, M, iced_core::Theme, R>)>, split: usize) -> Self {
-        Self { items, layer_split: Some(split), width: Length::Fill, height: Length::Fill }
+        Self { layer_split: Some(split), ..Self::new(items) }
+    }
+
+    /// Keep each keyed control's input state across insertions and removals elsewhere on the canvas.
+    pub fn keyed(mut self, keys: Vec<(u32, usize)>) -> Self {
+        self.keys = CanvasKeys(keys);
+        self
     }
 }
 
 impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for FixedCanvas<'_, M, R> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<CanvasKeys>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(self.keys.clone())
+    }
+
     fn size(&self) -> Size<Length> {
         Size::new(self.width, self.height)
     }
@@ -1766,6 +1786,20 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for FixedCanvas<'_,
     }
 
     fn diff(&self, tree: &mut Tree) {
+        let previous = tree.state.downcast_mut::<CanvasKeys>();
+        if *previous != self.keys {
+            // Move all old keyed children out first. A removed control must never hand a
+            // pending press to a different button that now occupies the same index.
+            let mut saved = std::collections::BTreeMap::new();
+            for &(id, index) in &previous.0 {
+                saved.insert(id, std::mem::replace(&mut tree.children[index], Tree::empty()));
+            }
+            tree.children.resize_with(self.items.len(), Tree::empty);
+            for &(id, index) in &self.keys.0 {
+                tree.children[index] = saved.remove(&id).unwrap_or_else(Tree::empty);
+            }
+            previous.clone_from(&self.keys);
+        }
         let elements: Vec<&Element<'_, M, iced_core::Theme, R>> = self.items.iter().map(|(_, el)| el).collect();
         tree.diff_children(&elements);
     }
@@ -2090,7 +2124,6 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for ClippedLabel {
         if pieces.is_empty() {
             return;
         }
-        let inner_w = (bounds.width - self.pad_x * 2.0).max(1.0);
         let tx = match self.align_x {
             text::Alignment::Left => bounds.x + self.pad_x,
             text::Alignment::Right => bounds.x + bounds.width - self.pad_x,
@@ -2100,7 +2133,11 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for ClippedLabel {
         for piece in pieces {
             let text_val = iced_core::Text {
                 content: self.content.clone(),
-                bounds: Size::new(inner_w, bounds.height),
+                // iced's text cache lays the text out at this width and does not read `wrapping` (iced_graphics
+                // 0.14 text/cache.rs): a label shaping a pixel wider than it was measured lost its last word to a
+                // second line the clip hid. Unbounded it stays on one line (placed by its own width) and the clip
+                // cuts it at the label.
+                bounds: Size::new(f32::INFINITY, bounds.height),
                 size: Pixels(self.text_size),
                 line_height: text::LineHeight::default(),
                 font: self.font,

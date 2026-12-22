@@ -9,7 +9,7 @@
 //! `dump`, `end`.
 
 use crate::sound::fake::{hex, signed, Fake};
-use crate::sound::manager::{Host, Node, SoundManager, NONE};
+use crate::sound::manager::{result_code, Host, Node, SoundManager, NONE, OK};
 
 struct Run {
     h: Fake,
@@ -155,25 +155,29 @@ impl Run {
                         self.slots[arg::<usize>(t, 1)] = n;
                         signed(n.map_or(NONE, |n| h.node(n).instance_id)).to_string()
                     }
-                    "stop" => m.stop(h, u(t, 1), arg::<u8>(t, 2) != 0).to_string(),
+                    "stop" => {
+                        m.stop(h, u(t, 1), arg::<u8>(t, 2) != 0);
+                        OK.to_string()
+                    }
                     "stopn" => {
                         // Stop(node): the node's id, then Stop(id)
                         let id = self.slots[arg::<usize>(t, 1)].map_or(NONE, |n| h.node(n).instance_id);
-                        m.stop(h, id, arg::<u8>(t, 2) != 0).to_string()
+                        m.stop(h, id, arg::<u8>(t, 2) != 0);
+                        OK.to_string()
                     }
-                    "vol" => m.set_volume(h, u(t, 1), arg(t, 2)).to_string(),
-                    "pan" => m.set_pan(h, u(t, 1), arg(t, 2)).to_string(),
-                    "pitch" => m.set_pitch(h, u(t, 1), arg(t, 2)).to_string(),
-                    "params" => m.set_parameters(h, u(t, 1), arg(t, 2), arg(t, 3), arg(t, 4)).to_string(),
+                    "vol" => result_code(m.set_volume(h, u(t, 1), arg(t, 2))).to_string(),
+                    "pan" => result_code(m.set_pan(h, u(t, 1), arg(t, 2))).to_string(),
+                    "pitch" => result_code(m.set_pitch(h, u(t, 1), arg(t, 2))).to_string(),
+                    "params" => result_code(m.set_parameters(h, u(t, 1), arg(t, 2), arg(t, 3), arg(t, 4))).to_string(),
                     "voln" | "pann" | "pitchn" | "paramsn" => {
                         // the C++ node setters do nothing for a null node
                         let Some(n) = self.slots[arg::<usize>(t, 1)] else { return format!("{}=0", t[0]) };
-                        match t[0] {
+                        result_code(match t[0] {
                             "voln" => SoundManager::node_set_volume(h, n, arg(t, 2)),
                             "pann" => SoundManager::node_set_pan(h, n, arg(t, 2)),
                             "pitchn" => SoundManager::node_set_pitch(h, n, arg(t, 2)),
                             _ => SoundManager::node_set_parameters(h, n, arg(t, 2), arg(t, 3), arg(t, 4)),
-                        }
+                        })
                         .to_string()
                     }
                     "get" => {
@@ -209,12 +213,18 @@ impl Run {
                         m.update_one_shots(h);
                         String::new()
                     }
-                    "oneshot" => m.register_one_shot(h, u(t, 1), u(t, 2)).to_string(),
-                    "stopos" => m.stop_all_one_shots(h).to_string(),
-                    "unload" => m.unload(h, u(t, 1)).to_string(),
-                    "maxch" => m.set_max_channels(h, u(t, 1)).to_string(),
+                    "oneshot" => {
+                        m.register_one_shot(h, u(t, 1), u(t, 2));
+                        OK.to_string()
+                    }
+                    "stopos" => {
+                        m.stop_all_one_shots(h);
+                        OK.to_string()
+                    }
+                    "unload" => result_code(m.unload(h, u(t, 1))).to_string(),
+                    "maxch" => result_code(m.set_max_channels(h, u(t, 1))).to_string(),
                     "pct" => m.set_category_percentage(u(t, 1), arg(t, 2)).to_string(),
-                    "prio" => m.set_category_priority(u(t, 1), u(t, 2)).to_string(),
+                    "prio" => result_code(m.set_category_priority(u(t, 1), u(t, 2))).to_string(),
                     other => panic!("unknown op {other}"),
                 }
             }

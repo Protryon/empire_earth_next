@@ -1,0 +1,82 @@
+--- a/classic_lua/resource.lua
++++ b/classic_lua/resource.lua
+@@ -638,5 +638,5 @@
+ -- The direct segment is an estimate. Let workers already under fire move
+ -- toward safety if their distance from the tower increases throughout.
+-function M.tower_risk(memory, unit, target)
++function M.tower_risk(memory, unit, target, inspect)
+     if not memory.worker_towers or not target then return false end
+     if not unit then
+@@ -657,4 +657,7 @@
+             if at_site or mine_blocked(t, target.id)
+                 or (CHECK_CROSSING and along > 0 and along < len2 and cross * cross <= r2 * len2) then
++                if inspect then
++                    return true, at_site and "tower" or mine_blocked(t, target.id) and "warning" or "crossing"
++                end
+                 if memory.tower_log ~= sStep.time then
+                     memory.tower_log = sStep.time
+@@ -1042,3 +1045,64 @@
+ end
+
++-- End-of-step snapshot. Read the same field exclusions and tower
++-- warnings the job search uses, without queuing work or consuming its
++-- rate-limited tower log. A route from town is a reference point only.
++function M.supply(view, memory)
++    if view.epoch < 2 or view.epoch > 13 or memory.t.deathmatch or view.town_x < 0 then return end
++    local over = require("lib.groups").over_share
++    if over(750) then return end
++    local rm = memory.rm
++    local spare = M.total_gatherers(rm)
++    for _, r in ipairs(RES) do spare = spare - rm.wanted[r] end
++    local farm = memory.civ and memory.civ.farm_type or C.farm
++    local staffed, free, recent, enemy = 0, 0, 0, 0
++    local open, hit, unsafe = 0, 0, 0
++    for i, id in ipairs(ai.units{type = farm}) do
++        if i % 8 == 0 and over(850) then return end
++        local u = M.unit(id)
++        if u then
++            if u.built then
++                if M.gatherers(id) > 0 then staffed = staffed + 1
++                elseif M.danger_at(memory, u.x, u.y) then recent = recent + 1
++                elseif M.enemy_near(u.x, u.y) then enemy = enemy + 1
++                else free = free + 1 end
++            elseif M.danger_at(memory, u.x, u.y) then hit = hit + 1
++            elseif M.enemy_near(u.x, u.y) then unsafe = unsafe + 1
++            else open = open + 1 end
++        end
++    end
++    print(string.format("classic_lua supply.fields staffed=%d free=%d recent=%d enemy=%d unfinished=%d open=%d hit=%d unsafe=%d spare=%d",
++        staffed, free, recent, enemy, open + hit + unsafe, open, hit, unsafe, spare))
++
++    local origin = {x = view.town_x, y = view.town_y}
++    local limit = T.b(memory, "mining_limit")
++    local function status(c, u, n)
++        if (u.amount or 0) <= 0 then return "empty" end
++        if not c.active then return "inactive" end
++        if n >= limit then return "full" end
++        local blocked, why = M.tower_risk(memory, origin, u, true)
++        if blocked then return why end
++        if M.danger_at(memory, u.x, u.y) then return "recent" end
++        if M.enemy_near(u.x, u.y) then return "enemy" end
++        if not ai.reach(origin.x, origin.y, u.x, u.y) then return "disconnected" end
++        return "open"
++    end
++    local sites = {gold = {}, iron = {}}
++    for _, c in ipairs(rm.centres) do
++        if over(850) then return end
++        for _, id in ipairs(c.u) do
++            local u = M.unit(id)
++            local out = u and sites[u.kind]
++            if out and #out < 8 then
++                local n = M.gatherers(id)
++                out[#out + 1] = string.format("%d:%d,%d:%d:%s", id, u.x, u.y, n, status(c, u, n))
++            end
++        end
++    end
++    for _, r in ipairs({"gold", "iron"}) do
++        print(string.format("classic_lua supply.mines kind=%s want=%d assigned=%d limit=%d from=%d,%d sites=%s",
++            r, rm.wanted[r], #rm.lists[r], limit, origin.x, origin.y, table.concat(sites[r], "/")))
++    end
++end
++
+ return M

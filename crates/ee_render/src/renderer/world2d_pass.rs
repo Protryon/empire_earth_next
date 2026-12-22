@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use ee_base::plat_ui::font::{create_font, draw_into, PlatFont, PlatFontRegisterBuiltIn};
+use ee_base::plat_ui::font::{draw_into, register_builtin_fonts, Font};
 use wgpu::util::DeviceExt;
 
 use super::frame::{Rect, Rgba};
@@ -64,7 +64,7 @@ pub struct World2dPass {
     white: Option<wgpu::TextureView>,
     sampler_repeat: Option<wgpu::Sampler>,
     sampler_clamp: Option<wgpu::Sampler>,
-    fonts: HashMap<(i32, bool), Option<Box<PlatFont>>>,
+    fonts: HashMap<(i32, bool), Option<Font>>,
     fonts_registered: bool,
 }
 
@@ -218,19 +218,19 @@ impl World2dPass {
         })
     }
 
-    fn font(&mut self, height: i32, bold: bool) -> Option<&PlatFont> {
+    fn font(&mut self, height: i32, bold: bool) -> Option<&Font> {
         if !self.fonts_registered {
-            let _ = PlatFontRegisterBuiltIn();
+            let _ = register_builtin_fonts();
             self.fonts_registered = true;
         }
         let h = height.max(6);
         self.fonts
             .entry((h, bold))
             .or_insert_with(|| {
-                create_font(b"Tahoma", h, bold, false, false, true)
-                    .or_else(|| create_font(b"Arial", h, bold, false, false, true))
+                Font::new(b"Tahoma", h, bold, false, false, true)
+                    .or_else(|| Font::new(b"Arial", h, bold, false, false, true))
             })
-            .as_deref()
+            .as_ref()
     }
 
     /// Draws all recorded in-world 2D primitives; returns the number of GPU draw calls submitted.
@@ -325,11 +325,12 @@ impl World2dPass {
         let mut i = 0;
         while i < lines.len() {
             let depth_zero = lines[i].depth_test_zero && targets.depth.is_some();
-            let tex = lines[i].texture;
+            let (tex, blended) = (lines[i].texture, lines[i].blended);
             let mut j = i + 1;
             while j < lines.len()
                 && (lines[j].depth_test_zero && targets.depth.is_some()) == depth_zero
                 && lines[j].texture == tex
+                && lines[j].blended == blended
             {
                 j += 1;
             }
@@ -346,9 +347,10 @@ impl World2dPass {
             let verts = build_line_vertices(&lines[i..j], coord_size);
             if !verts.is_empty() {
                 let depth_kind = if depth_zero { DepthKind::TestZeroLess } else { DepthKind::None };
+                let blend = if blended { BlendKind::Alpha } else { BlendKind::Opaque };
                 let pipeline = self.pipeline(
                     targets.device,
-                    (targets.color_format, wgpu::PrimitiveTopology::LineList, BlendKind::Opaque, depth_kind),
+                    (targets.color_format, wgpu::PrimitiveTopology::LineList, blend, depth_kind),
                 );
                 let view_owned = tex.and_then(|id| textures.view(targets.device, targets.queue, id));
                 let view = view_owned.unwrap_or_else(|| self.white.as_ref().expect("white initialized"));

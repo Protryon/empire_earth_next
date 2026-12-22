@@ -9,9 +9,10 @@
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong differ per target
 
 use std::collections::BTreeMap;
-use std::ffi::{c_char, CStr};
 use std::ops::Bound::{Excluded, Unbounded};
 use std::sync::atomic::{AtomicU32, Ordering};
+
+use crate::gestate::PixelFormatId;
 
 /// `kErrorOK`.
 pub const OK: i32 = 0;
@@ -20,19 +21,14 @@ pub const NOT_FOUND: i32 = 3;
 /// The managers' "still in use" result.
 pub const IN_USE: i32 = 5;
 
-/// `GESurface`'s A8R8G8B8, A4R4G4B4 and R5G6B5 format numbers.
-pub const FORMAT_A8R8G8B8: u32 = 0;
-pub const FORMAT_A4R4G4B4: u32 = 2;
-pub const FORMAT_R5G6B5: u32 = 7;
-
 /// The surface description a texture description's depth and alpha ask for (`LoadTexture`, `ReloadTexture`):
 /// (pixel depth, pixel format, no alpha). 16 bits: A4R4G4B4 with alpha, else R5G6B5; otherwise 32-bit A8R8G8B8 whose
 /// `mNoAlpha` is the description's lack of alpha.
-pub fn surface_format(pixel_depth: u32, has_alpha: bool) -> (u32, u32, bool) {
+pub fn surface_format(pixel_depth: u32, has_alpha: bool) -> (u32, PixelFormatId, bool) {
     if pixel_depth == 16 {
-        (16, if has_alpha { FORMAT_A4R4G4B4 } else { FORMAT_R5G6B5 }, false)
+        (16, if has_alpha { PixelFormatId::A4R4G4B4 } else { PixelFormatId::R5G6B5 }, false)
     } else {
-        (32, FORMAT_A8R8G8B8, !has_alpha)
+        (32, PixelFormatId::A8R8G8B8, !has_alpha)
     }
 }
 
@@ -56,28 +52,8 @@ pub(crate) fn dump_line(kind: &str, name: &[u8], count: i32) -> Vec<u8> {
     line
 }
 
-/// The C string at `s` as bytes (empty for NULL).
-///
-/// # Safety
-/// `s` is NULL or NUL-terminated.
-pub(crate) unsafe fn c_bytes<'a>(s: *const c_char) -> &'a [u8] {
-    if s.is_null() {
-        &[]
-    } else {
-        CStr::from_ptr(s).to_bytes()
-    }
-}
-
-/// `bytes` NUL-terminated (a name from a C string or the counters' format: no NUL inside).
-pub(crate) fn c_string(bytes: &[u8]) -> Vec<u8> {
-    let mut v = Vec::with_capacity(bytes.len() + 1);
-    v.extend(bytes.iter().copied().take_while(|&b| b != 0));
-    v.push(0);
-    v
-}
-
 /// The entry after `key` in `map` (the first for `None`): the walk of a `std::map` that its callees may change.
-pub(crate) fn next_after(map: &BTreeMap<Vec<u8>, usize>, key: Option<&[u8]>) -> Option<(Vec<u8>, usize)> {
+pub(crate) fn next_after<T: Copy>(map: &BTreeMap<Vec<u8>, T>, key: Option<&[u8]>) -> Option<(Vec<u8>, T)> {
     match key {
         None => map.iter().next(),
         Some(k) => map.range::<[u8], _>((Excluded(k), Unbounded)).next(),
@@ -85,20 +61,11 @@ pub(crate) fn next_after(map: &BTreeMap<Vec<u8>, usize>, key: Option<&[u8]>) -> 
     .map(|(k, v)| (k.clone(), *v))
 }
 
-/// A managers' dump's text written to its file (`fprintf(*(FSFileSpec*)file, "%s", text)`; nothing without a
-/// stream).
-///
-/// # Safety
-/// `file` is a live `FSFileSpec`.
-pub unsafe fn write_dump(file: usize, text: &[u8]) {
-    extern "C" {
-        fn fputs(s: *const c_char, stream: *mut std::ffi::c_void) -> std::ffi::c_int;
-    }
-    let stream = ee_base::fs::CppFile(file as *mut std::ffi::c_void).as_file().as_spec().stream;
-    if !stream.is_null() {
-        let text = c_string(text);
-        fputs(text.as_ptr().cast(), stream);
-    }
+/// A managers' dump's text written to its file (`fprintf(*(FSFileSpec*)file, "%s", text)`; nothing without an
+/// open stream).
+pub fn write_dump(file: ee_base::fs::FileHandle, text: &[u8]) {
+    let text = ee_base::ustring::until_nul(text);
+    file.with(|f| f.spec_mut().write_stream(text));
 }
 
 static TEXTURE_NUMBER: AtomicU32 = AtomicU32::new(1);
@@ -128,11 +95,12 @@ mod tests {
 
     #[test]
     fn surface_formats_follow_the_depth_and_alpha() {
-        assert_eq!(surface_format(16, true), (16, FORMAT_A4R4G4B4, false));
-        assert_eq!(surface_format(16, false), (16, FORMAT_R5G6B5, false));
-        assert_eq!(surface_format(32, true), (32, FORMAT_A8R8G8B8, false));
-        assert_eq!(surface_format(32, false), (32, FORMAT_A8R8G8B8, true));
-        assert_eq!(surface_format(24, false), (32, FORMAT_A8R8G8B8, true)); // anything but 16 is 32
+        assert_eq!(surface_format(16, true), (16, PixelFormatId::A4R4G4B4, false));
+        assert_eq!(surface_format(16, false), (16, PixelFormatId::R5G6B5, false));
+        assert_eq!(surface_format(32, true), (32, PixelFormatId::A8R8G8B8, false));
+        assert_eq!(surface_format(32, false), (32, PixelFormatId::A8R8G8B8, true));
+        assert_eq!(surface_format(24, false), (32, PixelFormatId::A8R8G8B8, true));
+        // anything but 16 is 32
     }
 
     #[test]

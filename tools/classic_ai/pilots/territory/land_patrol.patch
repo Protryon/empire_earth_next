@@ -1,0 +1,16 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -1737,11 +1737,12 @@
+ local function continent_point(view, x, y)
+     local here = ai.tile(x, y)
+     local cont = here ~= nil and here.continent or nil
++    if not cont or cont == 0 then return end
+     local m = ai.map()
+     for _ = 1, 8 do
+         local px, py = ai.random(0, m.width - 1), ai.random(0, m.height - 1)
+         local t = ai.tile(px, py)
+-        if t ~= nil and t.land and (cont == nil or t.continent == cont) then
++        if t and t.continent == cont then
+             return px, py
+         end
+     end

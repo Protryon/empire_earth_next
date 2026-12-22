@@ -1,0 +1,38 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -3977,4 +3977,20 @@
+ end
+
++-- Count effective cover at the worker, not soldiers merely ordered there.
++-- Cap both queries. A saturated threat sample always fails the parity test.
++local function worksite_cover(w, excluded, recovering)
++    local threats = ai.seen{enemy=true, armed=true, near={w.x, w.y, 12}, limit=9}
++    local ready = 0
++    for _, id in ipairs(ai.units{category="soldier", near={w.x, w.y, 8}, limit=8}) do
++        if not excluded[id] and not recovering[id] then
++            local u = ai.unit(id)
++            if u and not u.inside and (u.attack or 0) > 0 and u.hp * 2 > u.hp_max then
++                ready = ready + 1
++            end
++        end
++    end
++    return ready, #threats
++end
++
+ local function raid_step(view, memory)
+     local a = army(memory)
+@@ -4401,5 +4417,13 @@
+                         if de <= 64 or dw + d2(u.x, u.y, e.x, e.y) <= de + 32 then
+                             if intercept(g, id, enemy, e) then
+-                                return G.committed[unit] == true
++                                if G.committed[unit] then return true end
++                                local ready, foes = worksite_cover(w, {[unit]=true}, a.recovering)
++                                local hold = ready < math.max(1, foes)
++                                if now >= (a.watch_trace or 0) then
++                                    a.watch_trace = now + 2000
++                                    print(string.format("classic_lua trial.watch worker=%d x=%d y=%d unit=%d group=%d ready=%d foes=%d hold=%d",
++                                        id, w.x, w.y, unit, g.id, ready, foes, hold and 1 or 0))
++                                end
++                                return hold
+                             end
+                             if now >= (a.screen_trace or 0) then

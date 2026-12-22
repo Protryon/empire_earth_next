@@ -15,18 +15,15 @@ pub fn selectable(category: usize, unit_type: u32, flare: bool) -> bool {
     }
 }
 
-pub fn unload_failed_text(class: u64) -> i32 {
-    crate::units::rec::with_class(class, |c| {
-        let kinds = class_kinds_of(c.category() as u32);
-        if kinds & EE_CLASS_KIND_FORTRESS != 0 {
-            0x7c39
-        } else if kinds & EE_CLASS_KIND_TRANSPORT != 0 {
-            0x7c38
-        } else {
-            0
-        }
-    })
-    .unwrap_or(0)
+pub(crate) fn unload_message(category: u32) -> i32 {
+    let kinds = class_kinds_of(category);
+    if kinds & EE_CLASS_KIND_FORTRESS != 0 {
+        0x7c39
+    } else if kinds & EE_CLASS_KIND_TRANSPORT != 0 {
+        0x7c38
+    } else {
+        0
+    }
 }
 
 pub fn is_building(category: usize) -> bool {
@@ -40,8 +37,9 @@ pub fn flies_over(category: usize, domains: u8) -> bool {
     })
 }
 
-pub fn class_flies_over(class: u64) -> bool {
-    crate::units::rec::with_class(class, |c| flies_over(c.category() as usize, c.domains())).unwrap_or(false)
+pub fn class_flies_over(class: u64, world: &crate::World) -> bool {
+    crate::world::ClassView::from_world_handle(world, class)
+        .is_some_and(|c| flies_over(c.category() as usize, c.domains()))
 }
 
 /// Aircraft require air traffic control and exclude building classes.
@@ -54,8 +52,8 @@ pub fn is_aircraft(c: &crate::world::UnitClass) -> bool {
         && !is_land_building(category as usize)
 }
 
-pub fn class_is_land_building(class: u64) -> bool {
-    crate::units::rec::with_class(class, |c| is_land_building(c.category() as usize)).unwrap_or(false)
+pub fn class_is_land_building(class: u64, world: &crate::World) -> bool {
+    crate::world::ClassView::from_world_handle(world, class).is_some_and(|c| is_land_building(c.category() as usize))
 }
 
 /// Fortresses override the naval and space exclusions before the base building test.

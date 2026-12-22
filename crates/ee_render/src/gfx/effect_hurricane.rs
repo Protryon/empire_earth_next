@@ -9,17 +9,18 @@
 //! through the rasterizer table (`raster.rs`). The record is reached through its raw pointer field by field: the C++
 //! reads it during the host calls (the region move), so no Rust reference to it lives across one.
 
+use crate::gestate::{BlendFactor, CullMode, ZBufferMode};
+use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::um::lrintf;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_orbit::{copy_orbitals, keep_angles, turn_orbitals, update_orbitals};
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
-use crate::gfx::effect_state::{identity, random, EeGfxEffectRecord, EffectFile};
+use crate::gfx::effect_state::{identity, EeGfxEffectRecord, EffectFile, EffectRandom};
 use crate::gfx::lighting::EeGfxLighting;
-use crate::gfx::raster::{BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, CULL_CW, ZBUFFER_TEST_AND_WRITE};
 
 /// `kEffect3DHurricane`.
-pub const EE_GFX_EFFECT_KIND_HURRICANE: i32 = 0x24;
+pub const EE_GFX_EFFECT_KIND_HURRICANE: EffectKind = EffectKind(0x24);
 
 /// `kErrorOK`.
 const OK: i32 = 0;
@@ -53,16 +54,12 @@ pub(crate) fn hurricane<H: Effect3DHost>(
             }
             let location = h.unit_location();
             r.transformation = location;
-            h.move_to(ee_base::math::types::Ge3DPoint {
-                x: r.transformation.x(),
-                y: r.transformation.y(),
-                z: r.transformation.z(),
-            });
+            h.move_to_transformation(r);
             r.bounding_radius = g.size;
             result
         }
         EeGfxEffect3DOp::Queue => {
-            let result = h.base_queue();
+            let result = h.base_queue(r);
             if result == 0 {
                 {
                     let o = &mut r.orbit;
@@ -118,20 +115,17 @@ fn step<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &m
     }
     let location = h.unit_location();
     r.transformation = location;
-    h.move_to(ee_base::math::types::Ge3DPoint {
-        x: r.transformation.x(),
-        y: r.transformation.y(),
-        z: r.transformation.z(),
-    });
+    h.move_to_transformation(r);
     time = elapsed + time;
     let spawn = {
         r.orbit.spawn_time -= elapsed;
         r.orbit.spawn_time
     };
     if spawn <= 0.0 && g.has_linked1 {
-        let point = spawn_point(h, old);
+        let rng = h.effect_random();
+        let point = spawn_point(h, old, &rng);
         result = h.spawn(&point);
-        let spread = (0.5 - random()) * g.int_param2 as f32 + g.int_param1 as f32;
+        let spread = (0.5 - rng.random()) * g.int_param2 as f32 + g.int_param1 as f32;
         r.orbit.spawn_time = spread;
     }
     let frame_time = animation.frame_time as f32;
@@ -152,12 +146,12 @@ fn step<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &m
 
 /// `GetSpawnPoint`: a random tag point of kind 6 of the graphic at `frame` around the unit (scaled by the graphic
 /// effect's size); the origin when the graphic has none (no draw then).
-fn spawn_point<H: Effect3DHost>(h: &mut H, frame: u32) -> ee_base::math::types::Ge3DPoint {
+fn spawn_point<H: Effect3DHost>(h: &mut H, frame: u32, rng: &EffectRandom) -> ee_base::math::types::Ge3DPoint {
     let count = h.spawn_count();
     if count == 0 {
         return ee_base::math::types::Ge3DPoint::default();
     }
-    let mut index = lrintf(random() * count as f32) as u32;
+    let mut index = lrintf(rng.random() * count as f32) as u32;
     if index == count {
         index = count - 1;
     }
@@ -172,9 +166,9 @@ fn draw<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &m
     let model = h.model();
     let culling = x.get_culling();
     x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
-    x.set_culling(CULL_CW);
-    x.set_zbuffer(ZBUFFER_TEST_AND_WRITE);
-    x.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
+    x.set_culling(CullMode::Cw);
+    x.set_zbuffer(ZBufferMode::TestAndWrite);
+    x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
     x.set_shading_source(0);
     x.lighting(EeGfxLighting::Unit);
     // SAFETY (every access below): the function's contract

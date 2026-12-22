@@ -1,0 +1,44 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -181,18 +181,35 @@
+         print(string.format("classic_lua militia fight citizens=%d soldiers=%d raiders=%d odds=%.2f tower=%d", #all - #soldiers,
+             #soldiers, #raiders, rhp * rat > 0 and hp * at / (rhp * rat) or 0, tower ~= nil and 1 or 0))
+-        -- each to the nearest raider (batched by target)
+-        local by = {}
++        -- Reserve one nominal volley. Never pull a defender toward a
++        -- distant target to avoid overkill or interrupt the army controller.
++        local by, fire, changed = {}, {}, 0
++        local focus = memory.cp and memory.cp.epoch >= 2 and #raiders > 1
+         for _, u in ipairs(all) do
+-            local t, bd
++            local reach = math.max(1, (u.range or 0) // 100)
++            local nearest, distance, pick, best
+             for _, r in ipairs(raiders) do
+                 local dd = R.d2(r.x, r.y, u.x, u.y)
+-                if bd == nil or dd < bd then
+-                    t, bd = r, dd
+-                end
++                if distance == nil or dd < distance then nearest, distance = r, dd end
++                if focus and dd <= reach * reach then
++                    local reserved = fire[r.id] or 0
++                    local remaining = r.hp - reserved
++                    if remaining > 0 then
++                        -- Complete a kill first, then concentrate existing fire.
++                        local rank = remaining <= (u.attack or 0) and 0 or (reserved > 0 and 1 or 2)
++                        local score = rank * 10000 + dd
++                        if not best or score < best then pick, best = r, score end
++                    end
++                end
++            end
++            local t = pick or nearest
++            if pick then
++                fire[t.id] = (fire[t.id] or 0) + (u.attack or 0)
++                if t.id ~= nearest.id then changed = changed + 1 end
+             end
+             by[t.id] = by[t.id] or {}
+             by[t.id][#by[t.id] + 1] = u.id
+         end
++        if changed > 0 then print(string.format("classic_lua trial.focus redirected=%d", changed)) end
+         for _, rid in ipairs(ai.keys(by)) do
+             ai.attack(by[rid], rid)
+         end

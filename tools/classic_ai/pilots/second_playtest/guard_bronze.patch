@@ -1,0 +1,10 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -256,5 +256,6 @@
+             -- Spend savings only if the attackers outnumber both the
+             -- available defenders and the largest covering party.
+-            if army_only and memory.spears and #raiders > DEFENDERS and #raiders > #soldiers then
++            if army_only and memory.spears and memory.cp.epoch >= 3
++                    and #raiders > DEFENDERS and #raiders > #soldiers then
+                 mi.guard_until = time + RECALL_MS
+             end

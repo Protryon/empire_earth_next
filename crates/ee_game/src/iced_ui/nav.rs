@@ -14,7 +14,7 @@
 //! for the UI thread. The stack is the mailbox's, written by the UI thread (the screen
 //! events' push and pop, [`crate::iced_ui::nav_push`]) and read by its pump and the fixture's poll.
 
-use crate::screens::dialog::model::Model as Modal;
+use crate::menu::dialog::model::Model as Modal;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Weak};
 
@@ -40,7 +40,7 @@ pub(crate) struct NavEntry {
 }
 
 /// What a model-backed screen keeps that its form's controls kept, read and written by its logic through its host
-/// (`screens::menus_ffi::Form` without a form), by control: its edit boxes' texts (the single player screen's player
+/// (`menu::menus_ffi::Form` without a form), by control: its edit boxes' texts (the single player screen's player
 /// name, control 8), its list boxes' lines and selections and its text labels' texts (the custom campaign dialog's
 /// campaigns and description), and the events its logic hung on its lists' selection changes (the custom campaign
 /// list's; a button's trigger is the iced screen's own press), its combo boxes' lines and selections, its controls'
@@ -81,7 +81,7 @@ pub(crate) struct Model {
     /// The observer flag captured when opening chat, for the fixture polling outside the simulation lock.
     pub(super) chat_observer: Option<bool>,
     /// Form 22's numeric labels, set only for sounds the selected unit has.
-    pub(crate) sound_values: crate::screens::debug_sound::Values,
+    pub(crate) sound_values: crate::menu::debug_sound::Values,
     backgrounds: BTreeMap<u32, bool>,
     groups: BTreeMap<u32, bool>,
     tab_stop: Option<u32>,
@@ -683,7 +683,7 @@ pub(crate) fn control_event(screen: ScreenId, control: u32, game: GameState) -> 
 
 /// The first toolkit control of a model-backed screen whose event is `event` (the fixture's `clickevent`, EE-SIM's
 /// control search), as `event_of` names a control's event.
-pub(crate) fn event_control(event: u32, event_of: impl Fn(u32) -> Option<u32>) -> Option<u32> {
+pub(crate) fn event_control(event: u32, mut event_of: impl FnMut(u32) -> Option<u32>) -> Option<u32> {
     (0..MAX_CONTROLS).find(|&c| event_of(c) == Some(event))
 }
 

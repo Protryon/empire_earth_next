@@ -22,8 +22,8 @@ struct FakeTriggersHost {
     options: TriggerOptions,
     rows: TriggerRows,
     statement: Option<TriggerStatement>,
-    draft: crate::screens::editor_tscreen::TriggerDraft,
-    entries: crate::screens::editor_tscreen::TriggerEntries,
+    draft: crate::editor::editor_tscreen::TriggerDraft,
+    entries: crate::editor::editor_tscreen::TriggerEntries,
     area_state: TriggerArea,
     active_sub: Option<usize>,
     object_fields: ObjectFields,
@@ -187,10 +187,10 @@ impl EditorTriggersHost for FakeTriggersHost {
     fn trigger_options(&mut self) -> TriggerOptions {
         self.options.clone()
     }
-    fn trigger_draft(&mut self) -> crate::screens::editor_tscreen::TriggerDraft {
+    fn trigger_draft(&mut self) -> crate::editor::editor_tscreen::TriggerDraft {
         self.draft.clone()
     }
-    fn trigger_entries(&mut self) -> crate::screens::editor_tscreen::TriggerEntries {
+    fn trigger_entries(&mut self) -> crate::editor::editor_tscreen::TriggerEntries {
         self.entries.clone()
     }
     fn area_state(&mut self) -> TriggerArea {
@@ -210,9 +210,9 @@ impl EditorTriggersHost for FakeTriggersHost {
 }
 
 fn synthetic_assets() -> Assets {
-    let panel_rgba = Rgba { width: 16, height: 16, pixels: [225, 210, 175, 255].repeat(16 * 16) };
-    let buttons_rgba = Rgba { width: 256, height: 256, pixels: [120, 105, 80, 255].repeat(256 * 256) };
-    let controls_sheet = Rgba { width: 128, height: 128, pixels: [180, 185, 190, 255].repeat(128 * 128) };
+    let panel_rgba = Rgba { width: 16, height: 16, pixels: [225, 210, 175, 255].repeat(16 * 16), scale: 1 };
+    let buttons_rgba = Rgba { width: 256, height: 256, pixels: [120, 105, 80, 255].repeat(256 * 256), scale: 1 };
+    let controls_sheet = Rgba { width: 128, height: 128, pixels: [180, 185, 190, 255].repeat(128 * 128), scale: 1 };
     Assets { chrome: EditorChromeAssets::from_textures(&panel_rgba, &buttons_rgba, &controls_sheet) }
 }
 
@@ -333,7 +333,7 @@ fn the_amount_and_elapsed_time_controls_follow_the_selected_condition() {
     h.trigger_types.condition = 2;
     h.draft.set_number(0, "456");
     h.draft.choices[1] =
-        crate::screens::editor_tscreen::ConditionChoice::new([b"=".to_vec(), b">".to_vec()], [297, 646, 347, 664]);
+        crate::editor::editor_tscreen::ConditionChoice::new([b"=".to_vec(), b">".to_vec()], [297, 646, 347, 664]);
     h.draft.choices[1].select(0);
     h.draft.compare_player_attribute = false;
     let snapshot = Snapshot::read(&mut h);
@@ -631,10 +631,10 @@ fn update_dispatches_trigger_statement_and_toolbar_events() {
     assert_eq!(screen.snapshot().trigger_effects.len(), 1);
 
     // Back to editor & Hide UI toggle
-    assert_eq!(screen.update(Message::BackToEditor), vec![Action::TriggerControl(CTL_TAB_BASE)]);
-    assert_eq!(screen.update(Message::ToggleHideUi), vec![Action::TriggerControl(CTL_HIDE_UI_CHECKBOX)]);
+    assert_eq!(screen.update(Message::BackToEditor), vec![Action::Toolbar(ToolbarCommand::Tab(0))]);
+    assert_eq!(screen.update(Message::ToggleHideUi), vec![Action::Toolbar(ToolbarCommand::TogglePanels)]);
     assert!(screen.snapshot().ui_hidden);
-    assert_eq!(screen.update(Message::ToggleHideUi), vec![Action::TriggerControl(CTL_HIDE_UI_CHECKBOX)]);
+    assert_eq!(screen.update(Message::ToggleHideUi), vec![Action::Toolbar(ToolbarCommand::TogglePanels)]);
     assert!(!screen.snapshot().ui_hidden);
 }
 
@@ -731,7 +731,7 @@ fn upper_3d_viewport_is_transparent_in_hit_rects() {
 
     screen.update(Message::ToggleHideUi);
     let hidden = screen.hit_rects(SIZE);
-    // `editor_events.rs:575`: unchecking Hide UI expands the 3D viewport to 0..606, hiding the upper trigger
+    // `EditorViewport::request`: unchecking Hide UI expands the 3D viewport to 0..606, hiding the upper trigger
     // workbench (447..606) while keeping the bottom panel (606..768) and minimap visible.
     assert_eq!(hidden.len(), 2);
     assert!(is_point_over_triggers_ui(Point::new(859.0, 728.0), &hidden));
@@ -861,11 +861,11 @@ fn trigger_toolbar_events_match_toolkit_constants() {
     let mut screen = EditorTriggersScreen::new(synthetic_assets(), Snapshot::read(&mut sample));
     let actions = screen.update(Message::EntryToolbar(EntryToolbarOp::New));
     assert!(actions.iter().any(
-        |a| matches!(a, Action::ScenarioEvent(ev) if *ev == crate::screens::scenario_editor::EE_SCREENS_SE_NEW_ENTRY)
+        |a| matches!(a, Action::ScenarioEvent(ev) if *ev == crate::editor::scenario_editor::EE_SCREENS_SE_NEW_ENTRY)
     ));
     let actions = screen.update(Message::EntryToolbar(EntryToolbarOp::Delete));
     assert!(actions.iter().any(
-        |a| matches!(a, Action::ScenarioEvent(ev) if *ev == crate::screens::scenario_editor::EE_SCREENS_SE_DELETE_ENTRY)
+        |a| matches!(a, Action::ScenarioEvent(ev) if *ev == crate::editor::scenario_editor::EE_SCREENS_SE_DELETE_ENTRY)
     ));
 }
 
@@ -942,8 +942,8 @@ fn hide_ui_checkbox_dispatches_roundtrips_and_matches_toolkit_checked_state() {
         vec![Message::ToggleHideUi]
     );
 
-    // 2. ToggleHideUi emits Action::TriggerControl(CTL_HIDE_UI_CHECKBOX); host unchecks & refresh_snapshot keeps ui_hidden=true.
-    assert_eq!(screen.update(Message::ToggleHideUi), vec![Action::TriggerControl(CTL_HIDE_UI_CHECKBOX)]);
+    // 2. ToggleHideUi emits Action::Toolbar(ToolbarCommand::TogglePanels); host unchecks & refresh_snapshot keeps ui_hidden=true.
+    assert_eq!(screen.update(Message::ToggleHideUi), vec![Action::Toolbar(ToolbarCommand::TogglePanels)]);
     assert!(screen.snapshot().ui_hidden);
     host.checked.remove(&CTL_HIDE_UI_CHECKBOX);
     screen.refresh_snapshot(Snapshot::read(&mut host));
@@ -965,7 +965,7 @@ fn hide_ui_checkbox_dispatches_roundtrips_and_matches_toolkit_checked_state() {
         vec![Message::ToggleHideUi]
     );
 
-    assert_eq!(screen.update(Message::ToggleHideUi), vec![Action::TriggerControl(CTL_HIDE_UI_CHECKBOX)]);
+    assert_eq!(screen.update(Message::ToggleHideUi), vec![Action::Toolbar(ToolbarCommand::TogglePanels)]);
     host.checked.insert(CTL_HIDE_UI_CHECKBOX);
     screen.refresh_snapshot(Snapshot::read(&mut host));
     assert!(!screen.snapshot().ui_hidden);
@@ -1084,7 +1084,7 @@ fn edit_boxes_lists_and_sliders_dispatch_their_actions() {
     );
     assert_eq!(
         screen.update(Message::Toolbar(ToolbarAction::Test)),
-        vec![Action::ScenarioEvent(crate::screens::scenario_editor::EE_SCREENS_SE_TEST_SCENARIO)]
+        vec![Action::ScenarioEvent(crate::editor::scenario_editor::EE_SCREENS_SE_TEST_SCENARIO)]
     );
 }
 
@@ -1157,7 +1157,7 @@ fn trigger_flags_and_timer_are_driven_by_the_draft() {
 
 #[test]
 fn statement_buttons_and_row_names_follow_the_visible_clause_window() {
-    use crate::screens::editor_trigger::ClauseWindow;
+    use crate::editor::editor_trigger::ClauseWindow;
     let mut host = FakeTriggersHost::sample();
     host.active_sub = Some(0);
     host.statement = Some(TriggerStatement {
@@ -1189,7 +1189,7 @@ fn statement_buttons_and_row_names_follow_the_visible_clause_window() {
 
 #[test]
 fn statement_edits_use_the_visible_operators_and_targets() {
-    use crate::screens::editor_trigger::ClauseWindow;
+    use crate::editor::editor_trigger::ClauseWindow;
     let mut host = FakeTriggersHost::sample();
     host.active_sub = Some(0);
     host.statement = Some(TriggerStatement {
@@ -1605,7 +1605,7 @@ fn effect_captions_follow_action_visibility_and_alignment() {
     caption.visible = true;
     caption.rect = [142, 688, 191, 708];
     caption.text = b"10:50".as_slice().into();
-    caption.alignment = Some(crate::screens::editor_effects::AL_RIGHT);
+    caption.alignment = Some(ee_render::gestate::TextAlignment::Right);
     let snap = Snapshot::read(&mut host);
     let field = snap.detail_controls.iter().find(|d| d.id == 0x96f).unwrap();
     assert_eq!(field.rect, [142., 688., 191., 708.]);

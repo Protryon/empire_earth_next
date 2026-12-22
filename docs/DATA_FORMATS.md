@@ -124,9 +124,17 @@ Not loaded although they are present or referenced:
   level dropped, so the GPU surface is half its size (a 2x2 box filter, `DX7Surface::CopyWithFilter`). The texture
   quality setting ("MIP Levels to Drop") stacks on top. Every texture the texture manager loads may come from the
   pack: world skins, terrain and effects, UI pieces, buttons and background tiles
-  (`GETextureDescription::mUseTexturePack`, true by default). The mouse pointers come from it too
-  (`RTSMouse::LoadPointer`). Pictures read as data (`textures\ColorPalette`, `WaterPalette`, `Volcano`) never do.
-  They are read around the texture manager, and the pack lookup also refuses them by name.
+  (`GETextureDescription::mUseTexturePack`, true by default; the right drag's facing arrow too, whose zeroed
+  description had kept it out). So do the pictures read around the manager: the mouse pointers
+  (`RTSMouse::LoadPointer`) and the mini map's flare (`preferences::pack_texture_png`), every iced screen's and the
+  HUD's pieces (`theme::texture`), and the editor's terrain previews (halved by their logical size, so the pack's
+  file keeps its detail). Pictures read as data (`textures\ColorPalette`, `WaterPalette`, `Volcano`) never do.
+  They are read around the texture manager, and the pack lookup also refuses them by name. The few `textures\`
+  pictures the pack does not hold on purpose (the palettes, `white_*` fills, `dither`, `DottedLine`, `AreaEffect`,
+  `CircleAreaEffect`, `UnitSelection`, `sfx_black`, a few `fx_*`) load the original. A test keeps it so
+  (`gamecpp/texture_pack_scan_tests.rs`): every source line that can read a `textures\` file past the manager (a
+  `Data/Textures/` path, a PNG decode, a search-path read, a `textures\` literal given to the renderer's name cache,
+  a load with the pack off) is listed there with its reason, and a new one fails until it goes through the pack.
   A pack surface has two sizes. Its **logical** size is the original's (`GESurface::GetWidth`/`GetHeight`,
   `GETexture::GetWidth`, ...), and every layout, source rectangle, sprite cell, hot spot and UV the game computes uses
   it, so the 2D code is unchanged. Its **pixel** size is 4x (2x at resolution 2): `GESurface::GetPixelWidth`/
@@ -139,7 +147,11 @@ Not loaded although they are present or referenced:
   The cache is keyed by name, so a texture's first load decides the file for every user of that name.
   The setting applies to textures loaded after it changes. Textures already cached keep theirs until they are
   released, so the settings screen says to restart. `GETextureManager::SetTexturePack`, `EESetTextureResolution`
-  (EEPreferences.cpp); `EE_TEXTURE_PACK_LOG=1` prints every pack texture and pointer loaded with both sizes.
+  (EEPreferences.cpp). `EE_TEXTURE_PACK_LOG=1` prints every pack texture the GE manager loads with both sizes, and
+  every texture read that bypassed the pack: `texture pack: <loader> read textures\<name> although the pack has
+  textures-4x\<name>` (a read of an original the pack holds while the pack is on: the search path's reads, the
+  renderer's and the sky's fallbacks, the iced screens' `theme::texture`; `renderer::texture_pack_log`, once per
+  line). `EE_TEXTURE_PACK_LOG=all` also logs every such read, pack or original. The lines go to the game's log.
 
 ### 2.1a The settings file `config.yaml` (port)
 
@@ -166,8 +178,9 @@ lost. The keys are the rows of `EESettingRows` (`src/Empire Earth/Empire Earth/E
 | `screenshots` | `jpg`, `end_game` |
 | `debug` | `game_log` (`Logs/game-*.log`), `oos_handling` |
 | `ai` | `scenario_engine`: the AI id (`Data/ai/ais.json`, e.g. `ageofai`) a scenario's or the scenario editor's computer player plays when the scenario names none; empty: Classic |
+| `lobby` | the Internet lobby (docs/progress/lobby-protocol-plan.md; read by `ee_net::lobby::settings`, not a row of `EESettingRows`): `server` (`https://` URL; empty, the default: LAN only), `allow_insecure_loopback` (`http://` only to 127.0.0.1/::1), `ca_file` (an extra CA, PEM). A refused value is reported on stderr and turns Internet play off |
 | `recent` | `game_file`, `scenario_file`, `quick_save`, `auto_save`, `post_game_stats_page` |
-| `game_options` | the last random map's options: `map: {size, type}`, `starting_resources`, `epochs: {start, end}`, `unit_limit`, `wonders_for_victory`, `variant`, `difficulty`, `speed`, `record_game`, `reveal_map`, `allow_custom_civs`, `lock_teams`, `lock_speed`, `cheat_codes`, `victory_allowed` |
+| `game_options` | the last random map's options: `map: {size, type}`, `starting_resources`, `epochs: {start, end}`, `unit_limit`, `wonders_for_victory`, `variant`, `difficulty`, `speed`, `record_game`, `reveal_map`, `allow_custom_civs`, `lock_teams`, `lock_speed`, `lock_difficulty` (port: the LAN lobby's Lock Difficulty), `cheat_codes`, `victory_allowed` |
 
 A value out of its range is replaced by the default (or clamped, for the detail levels, volumes and speeds). Not
 stored any more, so fixed at their defaults: the rasterizer name (one renderer), the bit depths (always 32),
@@ -264,7 +277,7 @@ u32   reserved = 0
   needs a global rewrite. Unit "types" (`mUnitType`, up to 0x366) are a separate id space: `gUnitClassTable` has 0x367
   slots and is indexed by `mUnitType`, not by dbobjects row.
 * **Language strings:** every `mNameID`/`mNameStringID`/`mStringTable*` field is a string id in `Language.dll`
-  (source: `src/Empire Earth/Language/Language.rc`). Example: CP behaviour row i is named by string 28000+i.
+  (runtime catalog: `data/lang/<tag>/strings.csv`). Example: CP behaviour row i is named by string 28000+i.
 
 ### 2.5 How the `0xCC` and index columns let a converter shrink the text
 
@@ -2062,7 +2075,7 @@ The models and textures are described in full, with their open forms (glTF, PNG)
 | `.wav` / `.mp3` | sounds, music, campaign voice | sound engine (this port: symphonia) | standard formats |
 | `.sgt` | DirectMusic segments named by `dbmusic.mFileName + ".sgt"` | `EEMusicObject` (this port: the Rust DirectMusic engine, `ee_audio::dmusic`) | DirectMusic RIFF; the styles' and bands' DLS collections are converted to SoundFonts (`.sf2`, `tools/dls2sf2.py`) |
 | `.jpg` scenario images, `.ttf` (movies: none, the game has no movie player since 2026-11-17) | scenarios | image loaders | standard formats |
-| `Language.dll` | install root | `UResourceFile` (`gResource->GetString`) | Win32 STRINGTABLE; the source is `src/Empire Earth/Language/Language.rc`. Every `*NameID` in the db points here. |
+| `Language.dll` | install root | `UResourceFile` (`gResource->GetString`) | Win32 STRINGTABLE; the runtime equivalent is `data/lang/<tag>/strings.csv`. Every `*NameID` in the db points here. |
 
 ---
 

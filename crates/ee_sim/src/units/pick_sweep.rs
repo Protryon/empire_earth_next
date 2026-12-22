@@ -115,9 +115,7 @@ pub(super) const FILL_TAG: u32 = u32::from_le_bytes(*b"USFL");
 
 /// `EEWorld::GetPlayerIndex` uses the last match and -1 for none.
 pub(super) fn player_index(view: &WorldView<'_>, player: u64) -> i32 {
-    (0..view.num_players() as usize)
-        .rfind(|&i| view.player(i).map_or(0, |p| p.handle()) == player)
-        .map_or(-1, |i| i as i32)
+    (0..view.num_players() as usize).rfind(|&i| view.player_handle(i).unwrap_or(0) == player).map_or(-1, |i| i as i32)
 }
 
 /// The two sweep inputs follow the same linked lists. Retain empty slots
@@ -131,7 +129,7 @@ impl SelectionInputs {
     pub(crate) fn read<'a>(world: &'a crate::World, view: WorldView<'a>) -> Self {
         let (picks, fills) = (0..view.num_players() as usize)
             .map(|i| {
-                let Some(owner) = view.player(i) else { return (None, None) };
+                let Some(owner) = view.in_arena(world).player(i) else { return (None, None) };
                 let player = owner.handle();
                 let index = player_index(&view, player);
                 let mut picks = List { player, index, ids: Vec::new() };

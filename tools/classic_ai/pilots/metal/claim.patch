@@ -1,0 +1,85 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4203,4 +4203,5 @@
+     if #guard < 4 then return end
+     local group = G.create(a, {role = "ore", task = "defend", manual = true, x = u.x, y = u.y, radius = 5, units = guard})
+     group.ore, group.release = patch, view.time + 150000
++    a.guard_mine = group.id
+     ai.move(guard, u.x, u.y, {forced = true})
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -871,6 +871,66 @@
+     end
+ end
+
++-- A single expedition from nearby woodcutters while the party
++-- still holds the mine. Existing workers may have stayed in flight.
++local function take_mine(view, memory, records)
++    local a = memory.army
++    if not a or not a.guard_mine then return end
++    local group = a.groups and a.groups[a.guard_mine]
++    if not group or group.sent or group.role ~= "ore" or view.time - group.created < 20000
++        or group.release - view.time < 80000 or view.threat_strength > 0 then return end
++    local patch = R.unit(group.ore)
++    if not patch or (patch.amount or 0) < 300 then return end
++    local x, y = patch.x, patch.y
++    if R.danger_at(memory, x, y) or #ai.seen{enemy = true, armed = true, near = {x, y, 8}, limit = 1} > 0
++        or #ai.memory{enemy = true, buildings = true, armed = true, near = {x, y, 9}, limit = 1} > 0 then return end
++    local guards = 0
++    for _, id in ipairs(group.units) do
++        local u = R.unit(id)
++        if u and not u.inside and R.d2(u.x, u.y, x, y) <= 6 * 6 then guards = guards + 1 end
++    end
++    if guards < 4 then return end
++    local rm = R.state(memory)
++    local count = 0
++    for id, target in pairs(rm.mine_orders or {}) do
++        if target == patch.id and records[id] then count = count + 1 end
++    end
++    local room = T.b(memory, "mining_limit") - math.max(count, R.gatherers(patch.id))
++    local places = math.min(3, room, #rm.lists.wood - 16)
++    if places <= 0 then return end
++    local crew = {}
++    for _, id in ipairs(rm.lists.wood) do
++        local u = records[id]
++        if u and u.category == "citizen" and u.action == "gather" and u.gathers == "wood"
++            and not u.inside and not u.waiting and not F().busy(memory, id)
++            and R.d2(u.x, u.y, x, y) <= 34 * 34 and ai.reach(u.x, u.y, x, y) and not R.tower_risk(memory, u, patch) then
++            local safe = true
++            for i = 1, 3 do
++                local sx, sy = u.x + (x - u.x) * i // 4, u.y + (y - u.y) * i // 4
++                if R.danger_at(memory, sx, sy) or #ai.seen{enemy = true, armed = true, near = {sx, sy, 6}, limit = 1} > 0
++                    or #ai.memory{enemy = true, armed = true, buildings = true, near = {sx, sy, 7}, limit = 1} > 0 then
++                    safe = false
++                    break
++                end
++            end
++            if safe then crew[#crew + 1] = {id=id, d=R.d2(u.x, u.y, x, y)} end
++        end
++    end
++    table.sort(crew, function(l, r) return l.d < r.d or (l.d == r.d and l.id < r.id) end)
++    local n = 0
++    for k = 1, math.min(#crew, places) do
++        local id = crew[k].id
++        if R.send_to_gather(memory, id, patch) then
++            records[id] = nil
++            n = n + 1
++            print(string.format("classic_lua metal.work group=%d patch=%d kind=%s id=%d d2=%d cover=%d",
++                group.id, patch.id, patch.kind, id, crew[k].d, guards))
++        end
++    end
++    if n > 0 then group.sent = true end
++end
++
++
+ -- AssignGatherers: every 10 s
+ local function assign_gatherers(view, memory)
+     local rm = R.state(memory)
+@@ -887,6 +947,7 @@
+         end
+     end
+     rebalance(view, memory, records)
++    take_mine(view, memory, records)
+     -- the listed gatherers that gather something else are moved to its list (the theMoved pass); idle ones collected
+     local idle, boats = {}, {}
+     for _, key in ipairs({"idle", "food", "wood", "stone", "gold", "iron"}) do

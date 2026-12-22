@@ -3,12 +3,12 @@
 //! for all three tabs (`Video`, `Audio`, `Interface`).
 
 use super::*;
-use crate::screens::settings::EeScreensVideoMode;
-use crate::screens::settings_form::{
+use crate::menu::settings::EeScreensVideoMode;
+use crate::menu::settings_form::{
     event_for_control, EeScreensSettingsRecord, EE_SCREENS_GS_ADVANCED_CHANGED, EE_SCREENS_GS_IN_GAME_OK,
     EE_SCREENS_GS_OUT_OF_GAME_OK, EE_SCREENS_GS_PORT_QUALITY,
 };
-use crate::screens::settings_model::{specs, SettingsControls, Trigger, TRIGGER_BUTTON_UP, TRIGGER_SELECTION};
+use crate::menu::settings_model::{specs, SettingsControls, Trigger, TRIGGER_BUTTON_UP, TRIGGER_SELECTION};
 use iced_core::{Rectangle, Settings, Theme};
 use iced_test::simulator::Simulator;
 use SettingsAct::{Check, Click, Pick, Radio, Range};
@@ -214,7 +214,7 @@ impl SettingsHost for FakeSettingsHost {
     fn trigger(&mut self, _: u32, _: u32, _: u32) {
         self.mutations += 1;
     }
-    fn slider_label(&mut self, _: u32, _: u32, _: Option<u32>) {
+    fn slider_label(&mut self, _: u32, _: u32, _: Option<u32>, _sim_world: &mut ee_sim::World) {
         self.mutations += 1;
     }
     fn music_file(&mut self) -> Vec<u8> {
@@ -223,24 +223,17 @@ impl SettingsHost for FakeSettingsHost {
     fn set_music_file(&mut self, _: &[u8]) {
         self.mutations += 1;
     }
-    fn string(&mut self, id: u32) -> Vec<u8> {
+    fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         format!("S{id}").into_bytes()
     }
-    fn question(&mut self, _: &[u8]) {
+    fn question(&mut self, _: &[u8], _sim_world: &mut ee_sim::World) {
         self.mutations += 1;
     }
-    fn pop(&mut self) {
+    fn pop(&mut self, _sim_world: &mut ee_sim::World) {
         self.mutations += 1;
     }
-    fn call(&mut self, _: u32) {
-        self.mutations += 1;
-    }
-    fn call_with(&mut self, op: u32, _: u32, _: u32) -> u32 {
-        if op == EE_SCREENS_GAME_NOT_KOREAN {
-            1
-        } else {
-            0
-        }
+    fn show_blood_allowed(&mut self, _world: &mut ee_sim::World) -> bool {
+        true
     }
     fn settings(&mut self, _: bool) -> EeScreensSettingsRecord {
         EeScreensSettingsRecord::default()
@@ -248,13 +241,13 @@ impl SettingsHost for FakeSettingsHost {
     fn put_settings(&mut self, _: &EeScreensSettingsRecord) {
         self.mutations += 1;
     }
-    fn output_devices(&mut self) -> Vec<Vec<u8>> {
+    fn output_devices(&mut self, _sim_world: &mut ee_sim::World) -> Vec<Vec<u8>> {
         vec![b"Headphones".to_vec(), b"Speakers".to_vec()]
     }
-    fn text(&mut self, _: u32, _: u32) -> Vec<u8> {
+    fn text(&mut self, _: u32, _: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         panic!("the settings view must use the form's device order without querying the system again")
     }
-    fn put_text(&mut self, _: u32, _: u32, _: &[u8]) {
+    fn put_text(&mut self, _: u32, _: u32, _: &[u8], _sim_world: &mut ee_sim::World) {
         self.mutations += 1;
     }
     fn modes(&mut self, _: u32, _: u32) -> Vec<EeScreensVideoMode> {
@@ -353,6 +346,7 @@ fn one_trigger_per_detail_or_music_quality_change() {
 
 #[test]
 fn confirmed_defaults_replace_all_three_tabs_without_leaving_the_active_one() {
+    let sim_world = &mut ee_sim::World::new();
     use crate::iced_ui::mailbox::{Mailbox, OpenedTexts};
 
     let mut screen = screen();
@@ -366,7 +360,7 @@ fn confirmed_defaults_replace_all_three_tabs_without_leaving_the_active_one() {
         // Until the dialog is accepted, the user's edits remain visible.
         assert_eq!(screen.state.sound_volume, 2);
         mailbox.settings.groups = (1..=3).map(|i| (i, i == group)).collect();
-        let texts = Texts::read(&mut FakeSettingsHost::default(), true);
+        let texts = Texts::read(&mut FakeSettingsHost::default(), true, sim_world);
         queue_restored(&mut mailbox, texts);
         let Some(OpenedTexts::Settings(refreshed)) = mailbox.opened.pop() else {
             panic!("missing restored settings");
@@ -444,8 +438,9 @@ fn audio_and_interface_updates_clamp_and_emit_actions() {
 
 #[test]
 fn texts_read_populates_strings_and_initial_state_without_mutating_host() {
+    let sim_world = &mut ee_sim::World::new();
     let mut host = FakeSettingsHost::default();
-    let t = Texts::read(&mut host, false);
+    let t = Texts::read(&mut host, false, sim_world);
     assert_eq!(host.mutations, 0, "Texts::read must not mutate the host");
     assert_eq!(t.video_tab, "S7006");
     assert_eq!(t.audio_tab, "S7007");
@@ -534,6 +529,21 @@ fn probe_lists_tabs_controls_and_bottom_buttons() {
     assert!(iface_keys.contains(&"side_scroll"));
     assert!(iface_keys.contains(&"zoom_out"));
     assert!(iface_keys.contains(&"autosave_freq"));
+    assert!(iface_keys.contains(&"language"));
+}
+
+#[test]
+fn language_selection_is_pending_until_ok_and_cancel_discards_it() {
+    let mut s = screen();
+    let initial = s.language;
+    let active = strings::active_language();
+    let other = (initial + 1) % strings::languages().len();
+    assert_eq!(s.update(Message::Language(other)), None);
+    assert_eq!(s.language, other);
+    assert_eq!(strings::active_language(), active);
+    s.update(Message::Cancel);
+    assert_eq!(s.language, initial);
+    assert_eq!(strings::preferred_language(), initial);
 }
 
 // ---- Level 3: CPU Pixel snapshots
@@ -564,6 +574,55 @@ fn pixels_all_three_tabs() {
 
 #[test]
 fn layout_fits_viewport_at_800x600_and_1920x1080() {
-    let s = screen();
-    crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("settings", |size| s.view::<Cpu>(size));
+    let mut s = screen();
+    for tab in [Tab::Video, Tab::Interface] {
+        s.update(Message::SelectTab(tab));
+        crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("settings", |size| s.view::<Cpu>(size));
+    }
+}
+
+#[test]
+fn language_ok_takes_effect_on_next_launch() {
+    use std::{fs, process};
+    if let Ok(phase) = std::env::var("EE_TEST_LANGUAGE_PHASE") {
+        strings::initialize_language().unwrap();
+        let mut s = screen();
+        let german = strings::languages().iter().position(|l| l.tag == "de").unwrap();
+        if phase == "save" {
+            assert_eq!(strings::resource_strings_language(), 0x409);
+            s.update(Message::Language(german));
+            assert_eq!(s.update(Message::Ok), Some(Action::new(CTL_OK, SettingsAct::Click)));
+            assert_eq!(strings::resource_strings_language(), 0x409);
+            assert_eq!(screen().language, german);
+        } else {
+            assert_eq!(strings::resource_strings_language(), 0x407);
+            assert_eq!(strings::resource_string(33181), Some("Sprache"));
+            assert_eq!(strings::resource_string(33179), Some("Schwierigkeitsgrad sperren"));
+            assert_eq!(crate::lobby::strings::text("ServerListCtrl", "JoinGame"), "In Spiel einklinken");
+        }
+        return;
+    }
+
+    // Separate processes exercise both OnceLock caches without changing another test's config.
+    let root = std::env::temp_dir().join(format!("ee-language-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    for tag in ["en", "de"] {
+        let dst = root.join("Data/lang").join(tag);
+        fs::create_dir_all(&dst).unwrap();
+        for name in ["strings.csv", "language.yaml", "lobby.csv"] {
+            fs::copy(strings::language_root().join(tag).join(name), dst.join(name)).unwrap();
+        }
+    }
+    for phase in ["save", "restart"] {
+        let result = process::Command::new(std::env::current_exe().unwrap())
+            .arg("language_ok_takes_effect_on_next_launch")
+            .env("EE_TEST_LANGUAGE_PHASE", phase)
+            .env("EE_DATA_ROOT", &root)
+            .env("EE_CONFIG", root.join("config.yaml"))
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{result:?}");
+        assert!(root.join("config.yaml").exists());
+    }
+    fs::remove_dir_all(root).unwrap();
 }

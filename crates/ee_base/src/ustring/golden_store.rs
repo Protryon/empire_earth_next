@@ -4,6 +4,7 @@
 //! `golden_store.txt` holds the first 60 sequences; `EE_USTRING_STORE_GOLDEN=<file>` replays a longer run.
 
 use super::*;
+use crate::fs::TextDecoding;
 
 fn unhex(s: &str) -> Vec<u8> {
     if s == "-" {
@@ -19,7 +20,7 @@ fn hex(b: &[u8]) -> String {
     b.iter().map(|c| format!("{c:02x}")).collect()
 }
 
-fn state(s: &EeUString) -> String {
+fn state(s: &Record) -> String {
     let bytes = &s.buf()[..s.capacity as usize];
     format!(" = {} {} {}", s.length, s.capacity, hex(bytes))
 }
@@ -28,7 +29,7 @@ fn idx(k: &str) -> usize {
     k.parse::<usize>().unwrap()
 }
 
-fn split_pair(slots: &mut [EeUString], k: usize, j: usize) -> (&mut EeUString, &EeUString) {
+fn split_pair(slots: &mut [Record], k: usize, j: usize) -> (&mut Record, &Record) {
     assert_ne!(k, j);
     if k < j {
         let (a, b) = slots.split_at_mut(j);
@@ -40,12 +41,13 @@ fn split_pair(slots: &mut [EeUString], k: usize, j: usize) -> (&mut EeUString, &
 }
 
 struct Replay {
-    slots: Vec<EeUString>,
+    mode: TextDecoding,
+    slots: Vec<Record>,
 }
 
 impl Replay {
     /// Slot `k` becomes `s` (the old one freed): its state.
-    fn replace(&mut self, k: &str, s: EeUString) -> String {
+    fn replace(&mut self, k: &str, s: Record) -> String {
         let i = idx(k);
         if !self.slots[i].string.is_empty() {
             self.slots[i].free_buffer();
@@ -60,16 +62,16 @@ impl Replay {
             "seq" | "def" | "leg" => {
                 match f[0] {
                     "def" => set_default_allocation(n(1)),
-                    "leg" => ee_ustring_set_legacy_text_load(f[1] == "1"),
+                    "leg" => self.mode = if f[1] == "1" { TextDecoding::Windows1252 } else { TextDecoding::Auto },
                     _ => {}
                 }
                 String::new()
             }
             "new" => {
                 let s = match f[2] {
-                    "d" => EeUString::new(),
-                    "n" => EeUString::with_capacity(n(3)),
-                    "s" => EeUString::from_bytes(&unhex(f[3])),
+                    "d" => Record::new(),
+                    "n" => Record::with_capacity(n(3)),
+                    "s" => Record::from_bytes(&unhex(f[3])),
                     _ => self.slots[idx(f[3])].clone_record(),
                 };
                 self.replace(f[1], s)
@@ -197,7 +199,7 @@ impl Replay {
             }
             "tok" | "nest" => {
                 let (ki, ji) = (idx(f[1]), idx(f[2]));
-                let mut brackets = if f[0] == "nest" { Some(EeUString::from_bytes(&unhex(f[3]))) } else { None };
+                let mut brackets = if f[0] == "nest" { Some(Record::from_bytes(&unhex(f[3]))) } else { None };
                 let text = self.slots[ki].text_bytes();
                 let seps = self.slots[ji].text_bytes();
                 let pairs = if let Some(b) = brackets.as_ref() {
@@ -239,7 +241,7 @@ impl Replay {
                         result = 9;
                     }
                 }
-                k.load_end(result == 0 && length != 0, length);
+                k.load_end(result == 0 && length != 0, length, self.mode);
                 format!(" = {result}{}", state(k))
             }
             "save" => {
@@ -294,12 +296,12 @@ impl Replay {
 
 /// -> (lines, lines that differ, the first difference)
 fn replay(golden: &str) -> (usize, usize, Option<String>) {
-    // the legacy text flag and the default capacities are process-wide: one replay at a time
+    // the default capacities are process-wide: one replay at a time
     let _held = crate::ustring::GOLDEN_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let (mut failed, mut first) = (0, None);
     let mut count = 0;
-    let null = || EeUString { string: Box::default(), length: 0, capacity: 0 };
-    let mut r = Replay { slots: (0..4).map(|_| null()).collect() };
+    let null = || Record { string: Box::default(), length: 0, capacity: 0 };
+    let mut r = Replay { mode: TextDecoding::Auto, slots: (0..4).map(|_| null()).collect() };
     for line in golden.lines() {
         count += 1;
         let f: Vec<&str> = line.split(' ').collect();

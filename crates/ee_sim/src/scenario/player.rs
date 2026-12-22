@@ -1,123 +1,120 @@
-//! Player effects recurse through the host for each resource to preserve capture order.
+//! Resolve player attributes from the retained scenario view. Compound
+//! writes share one edit. Resource recursion gets its own capture per item.
 
-use crate::scenario::host::{Host, ScenarioRead};
+use crate::world::player_fields::EeUnitsPlayerSaved;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PlayerChange {
-    SetAttribute(u32, i32, i32),
+#[derive(Clone, Copy, Debug)]
+pub struct SetAttribute {
+    pub attribute: u32,
+    pub mode: i32,
+    pub amount: i32,
+}
+
+pub(super) enum Change {
     Resource(usize, i32),
-    ShareBonus(i32),
-    /// A saved game replays this population cap through a copy of the current effect.
-    PendingPopulation(u32, u32),
-    Difficulty(i32),
+    Population { bonus: i32, pending_player: u32, amount: u32 },
+    Difficulty(u32),
     Variable(usize, u32),
-    Tribute(usize, u32),
-    AddTribute(i32, i32, i32),
+    Tribute { index: usize, series: i32, delta: i32, value: u32 },
+    AddTribute { received: bool, resource: i32, amount: i32 },
     StatisticAdd(i32, i32),
     StatisticSet(i32, i32),
     MiningLimit(i32),
 }
 
-/// The value modes (`kSMValueMode*`).
-const MODE_EXACTLY: i32 = 0;
-const MODE_DECREASE: i32 = 2;
-
-/// The tribute attributes (21..30): the `mTributes` index, the direction (0 sent, 1 received), the resource.
-fn tribute(attribute: u32) -> (i64, i64, i64) {
-    let k = (attribute - 21) as i64;
-    let direction = k % 2;
-    // food, wood, stone, gold, iron
-    let resource = 2 + k / 2;
-    (direction * 5 + resource - 2, direction, resource)
+pub(super) enum Plan {
+    Skip,
+    RandomResource,
+    AllResources,
+    Apply(Change),
 }
 
-/// `EESMEffect::SetPlayerAttribute(player, attribute, mode, amount)`.
-pub fn set_player_attribute<H: Host>(h: &mut H, player: i32, attribute: u32, mode: i32, amount: i32) {
-    let mut a = amount;
-    if mode == MODE_DECREASE {
-        a = a.wrapping_neg();
+struct Current<'a> {
+    saved: &'a EeUnitsPlayerSaved,
+    id: u32,
+    population: i32,
+    share: i32,
+    difficulty: Option<u32>,
+    mining: i32,
+}
+
+impl SetAttribute {
+    pub(super) fn plan(self, world: &crate::World, view: Option<crate::world::WorldView<'_>>, slot: i32) -> Plan {
+        let Some(view) = view else { return Plan::Skip };
+        let Some(player) = view.in_arena(world).player(slot as usize) else { return Plan::Skip };
+        self.for_player(player.player(), view.player_population_limit() as i32)
     }
-    let p = player;
-    if h.read(ScenarioRead::PlayerExists(p)) == 0 {
-        return;
+
+    pub(super) fn for_player(self, p: &crate::world::Player, population: i32) -> Plan {
+        self.decide(Current {
+            saved: &p.saved,
+            id: p.rts.mPlayerID,
+            population,
+            share: p.fields.mShareBonus,
+            difficulty: p.computer.as_deref().map(|cp| cp.fields.mDifficulty),
+            mining: p.fields.mMiningLimit,
+        })
     }
-    let exact = mode == MODE_EXACTLY;
-    // a field set to the amount, or raised by it (wrapping as the C++ `long`)
-    let level = |old: i32| if exact { a } else { old.wrapping_add(a) };
-    match attribute {
-        0 => {
-            let resource = h.read(ScenarioRead::Random(2, 6));
-            h.change_player(player, PlayerChange::SetAttribute(resource as u32, mode, amount));
-        }
-        1 => {
-            for resource in 2_i32..7 {
-                h.change_player(player, PlayerChange::SetAttribute(resource as u32, mode, amount));
+
+    fn decide(self, player: Current<'_>) -> Plan {
+        use Change::*;
+        let exact = self.mode == 0;
+        let amount = if self.mode == 2 { self.amount.wrapping_neg() } else { self.amount };
+        let level = |old: i32| if exact { amount } else { old.wrapping_add(amount) };
+        let attribute = self.attribute;
+        Plan::Apply(match attribute {
+            0 => return Plan::RandomResource,
+            1 => return Plan::AllResources,
+            2..=6 => {
+                // Stone, gold, wood, food, iron.
+                let index = [4, 5, 3, 2, 6][(attribute - 2) as usize];
+                Resource(index, level(player.saved.mResourceCaps[index]))
             }
-        }
-        2..=6 => {
-            // stone, gold, wood, food, iron (kResource*)
-            let index = [4, 5, 3, 2, 6][(attribute - 2) as usize];
-            let old = h.read(ScenarioRead::Resource(p, index)) as i32;
-            h.change_player(player, PlayerChange::Resource(index as usize, level(old)));
-        }
-        7 | 9 => {}
-        8 => {
-            let world = h.read(ScenarioRead::WorldPopulationLimit) as i32;
-            let limit = if exact {
-                a.wrapping_sub(world)
-            } else {
-                (h.read(ScenarioRead::ShareBonus(p)) as i32).wrapping_add(a)
-            };
-            h.change_player(player, PlayerChange::ShareBonus(limit));
-            let id = h.read(ScenarioRead::PlayerId(p)) as u32;
-            let world = h.read(ScenarioRead::WorldPopulationLimit) as i32;
-            h.change_player(
-                player,
-                PlayerChange::PendingPopulation(id.wrapping_add(6), world.wrapping_add(limit) as u32),
-            );
-        }
-        10 => {
-            let difficulty = h.read(ScenarioRead::ComputerDifficulty(p));
-            if difficulty >= 0 {
-                let mut v = if exact { a } else { a.wrapping_add(difficulty as u32 as i32) };
-                if v >= 3 {
-                    v = 2;
+            8 => {
+                let bonus = if exact { amount.wrapping_sub(player.population) } else { level(player.share) };
+                Population {
+                    bonus,
+                    pending_player: player.id.wrapping_add(6),
+                    amount: player.population.wrapping_add(bonus) as u32,
                 }
-                if !exact && v < 0 {
-                    v = 0;
+            }
+            10 => {
+                let Some(old) = player.difficulty else { return Plan::Skip };
+                let value = level(old as i32).min(2);
+                Difficulty(if exact { value } else { value.max(0) } as u32)
+            }
+            11..=20 => {
+                let index = (attribute - 11) as usize;
+                Variable(index, level(player.saved.mScenarioVariables[index] as i32) as u32)
+            }
+            21..=30 => {
+                // Alternating sent/received attributes address two five-resource rows.
+                let ordinal = (attribute - 21) as usize;
+                let received = ordinal & 1 != 0;
+                let resource = ordinal / 2;
+                if exact {
+                    let index = usize::from(received) * 5 + resource;
+                    Tribute {
+                        index,
+                        series: 0x11 + i32::from(received),
+                        delta: amount.wrapping_sub(player.saved.mTributes[index] as i32),
+                        value: amount as u32,
+                    }
+                } else {
+                    AddTribute { received, resource: resource as i32 + 2, amount }
                 }
-                h.change_player(player, PlayerChange::Difficulty(v));
             }
-        }
-        11..=20 => {
-            let index = (attribute - 11) as i32;
-            let old = h.read(ScenarioRead::Variable(p, index)) as u32;
-            let new = if exact { a as u32 } else { old.wrapping_add(a as u32) };
-            h.change_player(player, PlayerChange::Variable(index as usize, new));
-        }
-        21..=30 => {
-            let (index, direction, resource) = tribute(attribute);
-            if exact {
-                let old = h.read(ScenarioRead::Tribute(p, index as i32)) as u32 as i32;
-                let series = if direction == 0 { 0x11 } else { 0x12 };
-                h.change_player(player, PlayerChange::StatisticAdd(series, a.wrapping_sub(old)));
-                h.change_player(player, PlayerChange::Tribute(index as usize, a as u32));
-            } else {
-                h.change_player(player, PlayerChange::AddTribute(direction as i32, resource as i32, a));
+            31..=60 => {
+                let series = (attribute - 30) as i32;
+                if exact {
+                    StatisticSet(series, amount)
+                } else {
+                    StatisticAdd(series, amount)
+                }
             }
-        }
-        _ => {
-            if attribute.wrapping_sub(30) < 31 {
-                let series = attribute.wrapping_sub(30) as i32;
-                h.change_player(
-                    player,
-                    if exact { PlayerChange::StatisticSet(series, a) } else { PlayerChange::StatisticAdd(series, a) },
-                );
-            } else if attribute == 61 {
-                let old = h.read(ScenarioRead::MiningLimit(p)) as i32;
-                h.change_player(player, PlayerChange::MiningLimit(level(old)));
-            }
-        }
+            61 => MiningLimit(level(player.mining)),
+            _ => return Plan::Skip,
+        })
     }
 }
 
@@ -125,7 +122,6 @@ pub fn set_player_attribute<H: Host>(h: &mut H, player: i32, attribute: u32, mod
 #[allow(clippy::field_reassign_with_default)]
 mod tests {
     use super::*;
-    use crate::scenario::host::Host;
     use std::fmt::Write as _;
 
     /// The driver's stand-in world (golden_player_attribute.txt, gen_pa_driver.py): player slot 3 (none, a human,
@@ -133,10 +129,8 @@ mod tests {
     struct Mock {
         exists: bool,
         computer: Option<u32>,
-        resources: [i32; 7],
+        saved: EeUnitsPlayerSaved,
         share: i32,
-        variables: [u32; 10],
-        tributes: [u32; 10],
         mining: i32,
         seq: u32,
         log: String,
@@ -147,10 +141,13 @@ mod tests {
             Mock {
                 exists: kind > 0,
                 computer: (kind == 2).then_some(1),
-                resources: std::array::from_fn(|i| 1000 + 10 * i as i32),
+                saved: EeUnitsPlayerSaved {
+                    mResourceCaps: std::array::from_fn(|i| 1000 + 10 * i as i32),
+                    mScenarioVariables: std::array::from_fn(|i| 100 + i as u32),
+                    mTributes: std::array::from_fn(|i| 200 + i as u32),
+                    ..Default::default()
+                },
                 share: 5,
-                variables: std::array::from_fn(|i| 100 + i as u32),
-                tributes: std::array::from_fn(|i| 200 + i as u32),
                 mining: 7,
                 seq: 0,
                 log: String::new(),
@@ -159,7 +156,7 @@ mod tests {
         /// The driver's dump (32-bit `%ld` / `%lu`).
         fn dump(&mut self) {
             self.log.push_str(" |");
-            for r in self.resources {
+            for r in self.saved.mResourceCaps {
                 write!(self.log, " {}", r).unwrap();
             }
             write!(self.log, " sb={}", self.share).unwrap();
@@ -167,58 +164,73 @@ mod tests {
                 write!(self.log, " d={}", d).unwrap();
             }
             self.log.push_str(" v=");
-            for v in self.variables {
+            for v in self.saved.mScenarioVariables {
                 write!(self.log, "{},", v).unwrap();
             }
             self.log.push_str(" t=");
-            for t in self.tributes {
+            for t in self.saved.mTributes {
                 write!(self.log, "{},", t).unwrap();
             }
             write!(self.log, " m={}", self.mining).unwrap();
         }
     }
 
-    impl Host for Mock {
-        fn read(&mut self, op: ScenarioRead) -> i64 {
-            match op {
-                ScenarioRead::PlayerExists(a) => (self.exists && a == 3) as i64,
-                ScenarioRead::Random(a, b) => {
-                    let v = a as i64 + (self.seq % (b - a + 1) as u32) as i64;
-                    self.seq += 1;
-                    write!(self.log, " Random({a},{b})={v}").unwrap();
-                    v
-                }
-                ScenarioRead::Resource(_a, b) => self.resources[b as usize] as i64,
-                ScenarioRead::ComputerDifficulty(_a) => self.computer.map_or(-1, |d| d as i64),
-                ScenarioRead::Variable(_a, b) => self.variables[b as usize] as i64,
-                ScenarioRead::Tribute(_a, b) => self.tributes[b as usize] as i64,
-                ScenarioRead::MiningLimit(_a) => self.mining as i64,
-                ScenarioRead::ShareBonus(_a) => self.share as i64,
-                ScenarioRead::WorldPopulationLimit => 200,
-                ScenarioRead::PlayerId(_a) => 3,
-                _ => panic!("read {op:?}"),
-            }
+    impl Mock {
+        fn resource(&mut self, request: SetAttribute, attribute: u32) {
+            write!(self.log, " R(3,{},{},{})", attribute, request.mode, request.amount).unwrap();
+            self.apply(SetAttribute { attribute, ..request });
         }
-        fn change_player(&mut self, player: i32, change: PlayerChange) {
+
+        fn apply(&mut self, request: SetAttribute) {
+            if !self.exists {
+                return;
+            }
+            let plan = request.decide(Current {
+                saved: &self.saved,
+                id: 3,
+                population: 200,
+                share: self.share,
+                difficulty: self.computer,
+                mining: self.mining,
+            });
+            let change = match plan {
+                Plan::Skip => return,
+                Plan::RandomResource => {
+                    let v = 2 + self.seq % 5;
+                    self.seq += 1;
+                    write!(self.log, " Random(2,6)={v}").unwrap();
+                    self.resource(request, v);
+                    return;
+                }
+                Plan::AllResources => {
+                    for attribute in 2..=6 {
+                        self.resource(request, attribute);
+                    }
+                    return;
+                }
+                Plan::Apply(change) => change,
+            };
             match change {
-                PlayerChange::SetAttribute(b, c, d) => {
-                    write!(self.log, " R({},{},{},{})", player, b, c, d).unwrap();
-                    set_player_attribute(self, player, b, c, d);
+                Change::Resource(index, value) => self.saved.mResourceCaps[index] = value,
+                Change::Population { bonus, pending_player, amount } => {
+                    self.share = bonus;
+                    write!(self.log, " Pending({pending_player},0,{amount})").unwrap();
                 }
-                PlayerChange::Resource(b, c) => self.resources[b] = c,
-                PlayerChange::ShareBonus(b) => self.share = b,
-                PlayerChange::PendingPopulation(b, c) => write!(self.log, " Pending({},0,{})", b, c).unwrap(),
-                PlayerChange::Difficulty(b) => self.computer = Some(b as u32),
-                PlayerChange::Variable(b, c) => self.variables[b] = c,
-                PlayerChange::Tribute(b, c) => self.tributes[b] = c,
-                PlayerChange::AddTribute(b, c, d) => {
-                    let i = (b * 5 + c - 2) as usize;
-                    self.tributes[i] = self.tributes[i].wrapping_add(d as u32);
-                    write!(self.log, " AddTribute({},{},{})", b, c, d).unwrap();
+                Change::Difficulty(value) => self.computer = Some(value),
+                Change::Variable(index, value) => self.saved.mScenarioVariables[index] = value,
+                Change::Tribute { index, series, delta, value } => {
+                    write!(self.log, " StatAdd({series},{delta})").unwrap();
+                    self.saved.mTributes[index] = value;
                 }
-                PlayerChange::StatisticAdd(b, c) => write!(self.log, " StatAdd({},{})", b, c).unwrap(),
-                PlayerChange::StatisticSet(b, c) => write!(self.log, " StatSet({},{})", b, c).unwrap(),
-                PlayerChange::MiningLimit(b) => self.mining = b,
+                Change::AddTribute { received, resource, amount } => {
+                    let direction = i32::from(received);
+                    let index = (direction * 5 + resource - 2) as usize;
+                    self.saved.mTributes[index] = self.saved.mTributes[index].wrapping_add(amount as u32);
+                    write!(self.log, " AddTribute({direction},{resource},{amount})").unwrap();
+                }
+                Change::StatisticAdd(b, c) => write!(self.log, " StatAdd({b},{c})").unwrap(),
+                Change::StatisticSet(b, c) => write!(self.log, " StatSet({b},{c})").unwrap(),
+                Change::MiningLimit(value) => self.mining = value,
             }
         }
     }
@@ -238,7 +250,7 @@ mod tests {
                 continue;
             }
             let mut m = Mock::new(kind);
-            set_player_attribute(&mut m, 3, attribute, mode, amount as i32);
+            m.apply(SetAttribute { attribute, mode, amount: amount as i32 });
             m.dump();
             assert_eq!(m.log, want, "{head}");
             n += 1;

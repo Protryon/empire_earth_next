@@ -1,0 +1,11 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -397,7 +397,7 @@
+                     moving = moving + 1
+                     if c.tx == hx and c.ty == hy then same = same + 1 end
+                     if R.d2(c.tx, c.ty, hx, hy) <= 4 then close = close + 1 end
+-                    repeat_move = false
++                    repeat_move = c.tx == hx and c.ty == hy
+                 end
+                 if not repeat_move then fresh[#fresh + 1] = c end
+             end

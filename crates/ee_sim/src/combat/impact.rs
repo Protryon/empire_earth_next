@@ -13,6 +13,18 @@ use ee_base::math::types::Ge3DPoint;
 pub const EE_COMBAT_IMPACT_PROJECTILE_GROUND: i32 = 0;
 /// `EEUCProjectile::CheckWaterImpact`.
 pub const EE_COMBAT_IMPACT_PROJECTILE_WATER: i32 = 1;
+/// The unit layer must yield to a goal-location callback exactly when
+/// the ground test reaches that read. CP bases may fly without a goal.
+pub(crate) fn missile_eligible(i: &EeCombatImpactIn) -> bool {
+    let base = i.launcher_cp_base != 0;
+    let goal = i.has_goal != 0;
+    if base {
+        !goal || i.goal_kind == GOAL_ATTACK_GROUND
+    } else {
+        goal
+    }
+}
+
 /// `EEUCMissile::CheckGroundImpact`.
 pub const EE_COMBAT_IMPACT_MISSILE_GROUND: i32 = 2;
 /// `EEUCMissile::CheckWaterImpact`.
@@ -38,7 +50,6 @@ const MISSILE_PROXIMITY_SQUARED: f32 = 2.25;
 
 /// An impact test's reads (the capture's CBGI and CBWI layout). The `*_read` fields and the values beside them are
 /// the lazy reads, written by the test.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatImpactIn {
     /// `EE_COMBAT_IMPACT_*`
@@ -85,7 +96,6 @@ pub struct EeCombatImpactIn {
 }
 
 /// An impact test's outcome.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatImpactOut {
     /// the test's answer
@@ -113,10 +123,16 @@ pub struct EeCombatImpactTarget {
     pub unit_tile: [i32; 2],
 }
 
+/// A ground projection and the optional comparison with the goal tile.
+/// Both are sampled after the goal-location callback.
+pub struct GroundSample {
+    pub height: f32,
+    pub same_tile: bool,
+}
+
 /// The lazy reads.
 pub trait ImpactHost {
-    /// `EEMap::GetGroundPoint`'s height under `p`
-    fn ground_z(&mut self, p: [f32; 3]) -> f32;
+    fn ground(&mut self, p: [f32; 3], goal: Option<[f32; 2]>) -> GroundSample;
     /// the unit's tile's height
     fn tile_height(&mut self) -> f32;
     /// the attack-unit goal's target footprint and the unit's tile
@@ -125,8 +141,6 @@ pub trait ImpactHost {
     fn goal_location(&mut self) -> [f32; 3];
     /// `EEIsOnTargetTiles` of the attack-unit goal's target
     fn on_target_tiles(&mut self) -> bool;
-    /// the tile of (`UMFloatToLong(x)`, `UMFloatToLong(y)`) is the unit's
-    fn same_tile(&mut self, x: f32, y: f32) -> bool;
     /// `CanMoveOnTerrain` on the unit's tile's terrain
     fn can_move(&mut self) -> bool;
 }
@@ -145,7 +159,7 @@ pub fn projectile_ground(i: &mut EeCombatImpactIn, host: &mut dyn ImpactHost) ->
     }
     let ground = if i.tile_present != 0 {
         i.ground_read = 1;
-        i.ground_z = host.ground_z(i.position);
+        i.ground_z = host.ground(i.position, None).height;
         i.ground_z
     } else {
         i.tile_height = host.tile_height();
@@ -220,7 +234,7 @@ pub fn missile_ground(i: &mut EeCombatImpactIn, host: &mut dyn ImpactHost) -> Ee
     let base = i.launcher_cp_base != 0;
     let goal = i.has_goal != 0;
     let attack_ground = i.goal_kind == GOAL_ATTACK_GROUND;
-    if (!base && !goal) || (base && goal && !attack_ground) {
+    if !missile_eligible(i) {
         return out;
     }
     let mut near = false;
@@ -244,13 +258,15 @@ pub fn missile_ground(i: &mut EeCombatImpactIn, host: &mut dyn ImpactHost) -> Ee
         i.on_target = host.on_target_tiles() as i32;
         off_target = i.on_target == 0;
     }
-    if !off_target && base {
+    let goal_tile = (!off_target && base).then_some([i.goal_location[0], i.goal_location[1]]);
+    let ground = host.ground(i.position, goal_tile);
+    if goal_tile.is_some() {
         i.same_tile_read = 1;
-        i.same_tile = host.same_tile(i.goal_location[0], i.goal_location[1]) as i32;
+        i.same_tile = i32::from(ground.same_tile);
     }
     let offset = if off_target || i.same_tile != 0 { MISSILE_HEIGHT_OFFSET } else { 0.0 };
     i.ground_read = 1;
-    i.ground_z = host.ground_z(i.position);
+    i.ground_z = ground.height;
     out.offset = offset;
     out.stage = 3;
     if i.position[2] < i.ground_z + offset && i.ground_z >= 0.0 && i.launcher_missile_base == 0 {
@@ -266,7 +282,7 @@ pub fn missile_ground(i: &mut EeCombatImpactIn, host: &mut dyn ImpactHost) -> Ee
 pub fn torpedo_ground(i: &mut EeCombatImpactIn, host: &mut dyn ImpactHost) -> EeCombatImpactOut {
     let mut out = EeCombatImpactOut { stage: 1, ..Default::default() };
     i.ground_read = 1;
-    i.ground_z = host.ground_z(i.position);
+    i.ground_z = host.ground(i.position, None).height;
     if i.position[2] <= i.ground_z && i.ground_z >= 0.0 {
         out.stage = 2;
         out.result = 1;
@@ -291,8 +307,8 @@ pub fn impact(i: &mut EeCombatImpactIn, host: &mut dyn ImpactHost) -> EeCombatIm
 pub struct RecordHost(pub EeCombatImpactIn);
 
 impl ImpactHost for RecordHost {
-    fn ground_z(&mut self, _p: [f32; 3]) -> f32 {
-        self.0.ground_z
+    fn ground(&mut self, _p: [f32; 3], goal: Option<[f32; 2]>) -> GroundSample {
+        GroundSample { height: self.0.ground_z, same_tile: goal.is_some() && self.0.same_tile != 0 }
     }
     fn tile_height(&mut self) -> f32 {
         self.0.tile_height
@@ -310,9 +326,6 @@ impl ImpactHost for RecordHost {
     }
     fn on_target_tiles(&mut self) -> bool {
         self.0.on_target != 0
-    }
-    fn same_tile(&mut self, _x: f32, _y: f32) -> bool {
-        self.0.same_tile != 0
     }
     fn can_move(&mut self) -> bool {
         self.0.can_move != 0
@@ -366,9 +379,12 @@ mod tests {
     }
 
     impl ImpactHost for Fixed {
-        fn ground_z(&mut self, _p: [f32; 3]) -> f32 {
+        fn ground(&mut self, _p: [f32; 3], goal: Option<[f32; 2]>) -> GroundSample {
+            if goal.is_some() {
+                self.calls.push("same tile");
+            }
             self.calls.push("ground");
-            self.ground
+            GroundSample { height: self.ground, same_tile: goal.is_some() && self.same }
         }
         fn tile_height(&mut self) -> f32 {
             self.calls.push("height");
@@ -385,10 +401,6 @@ mod tests {
         fn on_target_tiles(&mut self) -> bool {
             self.calls.push("on target");
             self.on_target
-        }
-        fn same_tile(&mut self, _x: f32, _y: f32) -> bool {
-            self.calls.push("same tile");
-            self.same
         }
         fn can_move(&mut self) -> bool {
             self.calls.push("move");

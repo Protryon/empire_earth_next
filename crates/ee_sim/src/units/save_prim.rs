@@ -1,6 +1,8 @@
 //! Save sections use fixed-width fields and byte runs from the open FSFile.
 //! Reads update seeded values directly, including partial reads.
 
+use ee_base::fs::ResultCode as _;
+
 /// A single field of the original stream. Reads borrow their destination so a
 /// short read or failure preserves exactly the bytes left untouched by the file.
 #[derive(Debug)]
@@ -18,6 +20,11 @@ pub enum Primitive<'a> {
 }
 /// Save sections interleave these fields with their own domain-specific work.
 pub trait SaveIo {
+    /// In-memory readers can reject oversized runs before allocating them.
+    fn remaining_bytes(&self) -> Option<usize> {
+        None
+    }
+
     fn transfer(&mut self, field: Primitive<'_>) -> i32;
     fn read_ulong(&mut self, v: &mut u32) -> i32 {
         self.transfer(Primitive::ReadU32(v))
@@ -50,21 +57,84 @@ pub trait SaveIo {
         self.transfer(Primitive::WriteU16(v))
     }
 }
+/// Strict reader for standalone imports of current little-endian saves.
+/// Only commit the resulting values once the enclosing record is complete.
+pub(crate) struct NativeFields<'a>(pub &'a [u8]);
+
+impl<'a> NativeFields<'a> {
+    pub(crate) fn number(&mut self) -> Result<u32, &'static str> {
+        self.take().map(u32::from_le_bytes).ok_or("truncated native field")
+    }
+    pub(crate) fn flag(&mut self) -> Result<bool, &'static str> {
+        match self.take() {
+            Some([0]) => Ok(false),
+            Some([1]) => Ok(true),
+            _ => Err("invalid saved flag"),
+        }
+    }
+    pub(crate) fn text(&mut self) -> Result<&'a [u8], &'static str> {
+        let len = self.number()? as usize;
+        let (value, tail) = self.0.split_at_checked(len).ok_or("truncated native string")?;
+        if value.last() != Some(&0) {
+            return Err("unterminated native string");
+        }
+        self.0 = tail;
+        Ok(&value[..len - 1])
+    }
+}
+
+impl NativeFields<'_> {
+    pub(crate) fn take<const N: usize>(&mut self) -> Option<[u8; N]> {
+        let (field, rest) = self.0.split_first_chunk()?;
+        self.0 = rest;
+        Some(*field)
+    }
+
+    fn read(&mut self, field: Primitive<'_>) -> Option<()> {
+        use Primitive::*;
+        match field {
+            ReadU16(v) => *v = u16::from_le_bytes(self.take()?),
+            ReadU32(v) => *v = u32::from_le_bytes(self.take()?),
+            ReadI32(v) => *v = i32::from_le_bytes(self.take()?),
+            ReadF32(v) => *v = f32::from_le_bytes(self.take()?),
+            ReadBool(v) => {
+                *v = match self.take()? {
+                    [0] => false,
+                    [1] => true,
+                    _ => return None,
+                }
+            }
+            _ => return None,
+        }
+        Some(())
+    }
+}
+
+impl SaveIo for NativeFields<'_> {
+    fn remaining_bytes(&self) -> Option<usize> {
+        Some(self.0.len())
+    }
+
+    fn transfer(&mut self, field: Primitive<'_>) -> i32 {
+        i32::from(self.read(field).is_none())
+    }
+}
+
 impl SaveIo for crate::units::player_save::SaveCtx {
     fn transfer(&mut self, field: Primitive<'_>) -> i32 {
-        use ee_base::fs::{CppFile, FsFile, FsWrite};
-        let mut f = CppFile(self.as_ptr());
+        use ee_base::fs::{FsFile, FsWrite};
+        let mut f = self.file();
         match field {
-            Primitive::ReadU32(v) => f.read_u32(v),
-            Primitive::ReadI32(v) => f.read_i32(v),
-            Primitive::ReadF32(v) => f.read_f32(v),
-            Primitive::ReadBool(v) => f.read_bool(v),
-            Primitive::ReadU16(v) => f.read_u16(v),
-            Primitive::WriteU32(v) => f.write_u32(v),
-            Primitive::WriteI32(v) => f.write_i32(v),
-            Primitive::WriteF32(v) => f.write_f32(v),
-            Primitive::WriteBool(v) => f.write_bool(v),
-            Primitive::WriteU16(v) => f.write_u16(v),
+            Primitive::ReadU32(v) => f.read_u32().store_in(v),
+            Primitive::ReadI32(v) => f.read_i32().store_in(v),
+            Primitive::ReadF32(v) => f.read_f32().store_in(v),
+            Primitive::ReadBool(v) => f.read_bool().store_in(v),
+            Primitive::ReadU16(v) => f.read_u16().store_in(v),
+            Primitive::WriteU32(v) => f.write_u32(v).code(),
+            Primitive::WriteI32(v) => f.write_i32(v).code(),
+            Primitive::WriteF32(v) => f.write_f32(v).code(),
+            Primitive::WriteBool(v) => f.write_bool(v).code(),
+            Primitive::WriteU16(v) => f.write_u16(v).code(),
         }
     }
 }
@@ -74,18 +144,44 @@ pub trait FilePrims {
     fn read_bytes(&mut self, data: &mut [u8], read: &mut u32) -> i32;
     fn write_bytes(&mut self, data: &[u8], written: &mut u32) -> i32;
 }
+impl FilePrims for NativeFields<'_> {
+    fn read_bytes(&mut self, data: &mut [u8], read: &mut u32) -> i32 {
+        let Some((bytes, rest)) = self.0.split_at_checked(data.len()) else { return 1 };
+        data.copy_from_slice(bytes);
+        self.0 = rest;
+        *read = bytes.len() as u32;
+        0
+    }
+
+    fn write_bytes(&mut self, _: &[u8], _: &mut u32) -> i32 {
+        1
+    }
+}
+
 impl FilePrims for crate::units::player_save::SaveCtx {
     fn read_bytes(&mut self, data: &mut [u8], read: &mut u32) -> i32 {
-        use ee_base::fs::CppFile;
-        let (r, n) = CppFile(self.as_ptr()).read_text(data);
-        *read = n;
-        r
+        match self.file().read_text(data) {
+            Ok(n) => {
+                *read = n as u32;
+                0
+            }
+            Err(e) => {
+                *read = 0;
+                e.code()
+            }
+        }
     }
     fn write_bytes(&mut self, data: &[u8], written: &mut u32) -> i32 {
-        use ee_base::fs::CppFile;
-        let (r, n) = CppFile(self.as_ptr()).write_text(data);
-        *written = n;
-        r
+        match self.file().write_text(data) {
+            Ok(n) => {
+                *written = n as u32;
+                0
+            }
+            Err(e) => {
+                *written = 0;
+                e.code()
+            }
+        }
     }
 }
 /// Reads 16 improvement levels as 0x40 raw native-endian bytes (`FSFile::Read(char*, 0x40, read)`).

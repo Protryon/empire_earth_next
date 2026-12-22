@@ -2,36 +2,31 @@
 //! in iced: the Caesar battle background, title, 8 player rows (name/type, team, color swatch, citizens, AI engine),
 //! the Game Options panel (Game Type, 10 option combo boxes, 5 checkboxes), and the Start Game / Cancel buttons.
 //!
-//! All state changes are dispatched through `screens::lobby_form` (`LobbyEvent`, `LobbyCombo`, `LobbyCheckbox`),
+//! The graphics thread emits typed setup commands for the UI thread,
 //! never touching the world directly. Layout coordinates follow `dbuicontrols.csv` and `ui_manager.rs`'s
 //! `LOBBY_PLAYER_SHRINK` / engine column, designed at 1024 x 768 and scaled to the viewport.
 
 use ee_iced::{BevelRect, Element, FlatButton, PanelSkin, PlacedText, ProbeWrap, SkinnedPanel, UiRenderer};
 use iced_core::{alignment, Border, Color, ContentFit, Length, Rectangle, Size};
-use iced_widget::{button, column, container, image, mouse_area, row, scrollable, Space, Stack};
+use iced_widget::{button, image, mouse_area, row, Space, Stack};
 
 use super::theme::{self, DESIGN};
-use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
+use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout, ToggleBox};
 use super::ui_db::{ScreenFonts, UiDb};
-use crate::screens::lobby_form::{
-    LobbyHost, EE_SCREENS_GAME_LE_FIND_GENERATOR, EE_SCREENS_GAME_LE_RULE, EE_SCREENS_LE_CANCEL,
-    EE_SCREENS_LE_CHEAT_CODES, EE_SCREENS_LE_CITIZENS, EE_SCREENS_LE_COLOR_DOWN, EE_SCREENS_LE_COLOR_UP,
-    EE_SCREENS_LE_CUSTOM_CIVS, EE_SCREENS_LE_DIFFICULTY, EE_SCREENS_LE_ENGINE, EE_SCREENS_LE_EPOCH_END,
-    EE_SCREENS_LE_EPOCH_START, EE_SCREENS_LE_LOCK_SPEED, EE_SCREENS_LE_LOCK_TEAMS, EE_SCREENS_LE_MAP_SIZE,
-    EE_SCREENS_LE_MAP_TYPE, EE_SCREENS_LE_PLAYER_TYPE, EE_SCREENS_LE_RESOURCES, EE_SCREENS_LE_REVEAL_MAP,
-    EE_SCREENS_LE_RULE_DIFFICULTIES, EE_SCREENS_LE_RULE_DIFFICULTY_NAME, EE_SCREENS_LE_RULE_ENGINES,
-    EE_SCREENS_LE_RULE_EPOCHS, EE_SCREENS_LE_RULE_EPOCH_TITLE, EE_SCREENS_LE_RULE_GENERATORS,
-    EE_SCREENS_LE_RULE_MAP_SIZES, EE_SCREENS_LE_RULE_MAP_SIZE_NAME, EE_SCREENS_LE_RULE_RESOURCE_LEVELS,
-    EE_SCREENS_LE_RULE_RESOURCE_LEVEL_NAME, EE_SCREENS_LE_RULE_SPEEDS, EE_SCREENS_LE_RULE_SPEED_NAME,
-    EE_SCREENS_LE_RULE_UNIT_MAXIMUM, EE_SCREENS_LE_RULE_UNIT_MINIMUM, EE_SCREENS_LE_RULE_UNIT_STEP,
-    EE_SCREENS_LE_RULE_VARIANTS, EE_SCREENS_LE_RULE_VARIANT_NAME, EE_SCREENS_LE_RULE_VARIANT_SELECTABLE,
-    EE_SCREENS_LE_RULE_WONDERS_MAXIMUM, EE_SCREENS_LE_SOURCE_LOBBY, EE_SCREENS_LE_SPEED, EE_SCREENS_LE_START,
-    EE_SCREENS_LE_TEAM, EE_SCREENS_LE_UNIT_LIMIT, EE_SCREENS_LE_VARIANT, EE_SCREENS_LE_WONDERS,
-    EE_SCREENS_TEXT_LE_ENGINE, EE_SCREENS_TEXT_LE_GENERATOR_DISPLAY, LE_FORM_LOBBY,
+use crate::lobby::lobby_form::{
+    LobbyCall, LobbyHost, LobbyText, EE_SCREENS_LE_RULE_DIFFICULTIES, EE_SCREENS_LE_RULE_DIFFICULTY_NAME,
+    EE_SCREENS_LE_RULE_GENERATORS, EE_SCREENS_LE_RULE_MAP_SIZES, EE_SCREENS_LE_RULE_MAP_SIZE_NAME,
+    EE_SCREENS_LE_RULE_RESOURCE_LEVELS, EE_SCREENS_LE_RULE_RESOURCE_LEVEL_NAME, EE_SCREENS_LE_RULE_SPEEDS,
+    EE_SCREENS_LE_RULE_SPEED_NAME, EE_SCREENS_LE_RULE_UNIT_MAXIMUM, EE_SCREENS_LE_RULE_UNIT_MINIMUM,
+    EE_SCREENS_LE_RULE_UNIT_STEP, EE_SCREENS_LE_RULE_VARIANTS, EE_SCREENS_LE_RULE_VARIANT_NAME,
+    EE_SCREENS_LE_RULE_VARIANT_SELECTABLE, EE_SCREENS_LE_RULE_WONDERS_MAXIMUM, EE_SCREENS_LE_SOURCE_LOBBY,
+    LE_FORM_LOBBY,
 };
+pub use crate::lobby::setup::Command as Action;
+use crate::lobby::setup::{Choice, Flag, Seat};
 
 /// Number of player rows shown on the Random Map Setup screen (`lobby.rs`: `slot < 8`).
-pub const VISIBLE_SLOTS: usize = 8;
+pub const VISIBLE_SLOTS: usize = Seat::COUNT;
 
 /// Toolkit control indices on form 26 (`dbuicontrols.csv` + `ui_manager.rs`).
 /// The lobby form (`multi_single_setup_screen_lobby`).
@@ -100,19 +95,12 @@ const CITIZENS_KEYS: [&str; VISIBLE_SLOTS] =
 const ENGINE_KEYS: [&str; VISIBLE_SLOTS] =
     ["engine_0", "engine_1", "engine_2", "engine_3", "engine_4", "engine_5", "engine_6", "engine_7"];
 
-/// The toolkit's combo box drop-down at 1024 x 768 (measured): its line pitch, its sunken bevel, the lines it shows
-/// before scrolling, and the selection's colour.
-const LIST_LINE_PITCH: f32 = 17.0;
-const LIST_BEVEL: f32 = 2.0;
-const LIST_MAX_LINES: usize = 10;
-const LIST_SELECTION: Color = Color::from_rgb(0.0, 0.0, 1.0);
-
 /// Metadata for one Game Options combo box (in toolkit control order).
 #[derive(Clone, Copy, Debug)]
 pub struct ComboSpec {
     pub key: &'static str,
     pub control: u32,
-    pub event: u32,
+    pub choice: Choice,
     pub label_str: u32,
     pub label_rect: [f32; 4],
     pub box_rect: [f32; 4],
@@ -122,7 +110,7 @@ pub const OPTION_COMBOS: [ComboSpec; 10] = [
     ComboSpec {
         key: "map_size",
         control: CTL_MAP_SIZE,
-        event: EE_SCREENS_LE_MAP_SIZE,
+        choice: Choice::MapSize,
         label_str: 30246,
         label_rect: [540.0, 140.0, 750.0, 160.0],
         box_rect: [540.0, 160.0, 749.0, 180.0],
@@ -130,7 +118,7 @@ pub const OPTION_COMBOS: [ComboSpec; 10] = [
     ComboSpec {
         key: "map_type",
         control: CTL_MAP_TYPE,
-        event: EE_SCREENS_LE_MAP_TYPE,
+        choice: Choice::MapType,
         label_str: 30251,
         label_rect: [540.0, 200.0, 750.0, 220.0],
         box_rect: [540.0, 220.0, 749.0, 240.0],
@@ -138,7 +126,7 @@ pub const OPTION_COMBOS: [ComboSpec; 10] = [
     ComboSpec {
         key: "resources",
         control: CTL_RESOURCES,
-        event: EE_SCREENS_LE_RESOURCES,
+        choice: Choice::Resources,
         label_str: 30252,
         label_rect: [540.0, 260.0, 750.0, 280.0],
         box_rect: [540.0, 280.0, 749.0, 300.0],
@@ -146,7 +134,7 @@ pub const OPTION_COMBOS: [ComboSpec; 10] = [
     ComboSpec {
         key: "epoch_start",
         control: CTL_EPOCH_START,
-        event: EE_SCREENS_LE_EPOCH_START,
+        choice: Choice::EpochStart,
         label_str: 30255,
         label_rect: [540.0, 320.0, 750.0, 340.0],
         box_rect: [540.0, 340.0, 749.0, 360.0],
@@ -154,7 +142,7 @@ pub const OPTION_COMBOS: [ComboSpec; 10] = [
     ComboSpec {
         key: "epoch_end",
         control: CTL_EPOCH_END,
-        event: EE_SCREENS_LE_EPOCH_END,
+        choice: Choice::EpochEnd,
         label_str: 30256,
         label_rect: [540.0, 380.0, 750.0, 400.0],
         box_rect: [540.0, 400.0, 749.0, 420.0],
@@ -162,7 +150,7 @@ pub const OPTION_COMBOS: [ComboSpec; 10] = [
     ComboSpec {
         key: "unit_limit",
         control: CTL_UNIT_LIMIT,
-        event: EE_SCREENS_LE_UNIT_LIMIT,
+        choice: Choice::UnitLimit,
         label_str: 30277,
         label_rect: [540.0, 440.0, 750.0, 460.0],
         box_rect: [540.0, 460.0, 749.0, 480.0],
@@ -170,7 +158,7 @@ pub const OPTION_COMBOS: [ComboSpec; 10] = [
     ComboSpec {
         key: "wonders",
         control: CTL_WONDERS,
-        event: EE_SCREENS_LE_WONDERS,
+        choice: Choice::Wonders,
         label_str: 30278,
         label_rect: [785.0, 260.0, 995.0, 280.0],
         box_rect: [785.0, 280.0, 994.0, 300.0],
@@ -178,7 +166,7 @@ pub const OPTION_COMBOS: [ComboSpec; 10] = [
     ComboSpec {
         key: "game_variant",
         control: CTL_VARIANT,
-        event: EE_SCREENS_LE_VARIANT,
+        choice: Choice::Variant,
         label_str: 7099,
         label_rect: [785.0, 80.0, 995.0, 100.0],
         box_rect: [785.0, 100.0, 994.0, 120.0],
@@ -186,7 +174,7 @@ pub const OPTION_COMBOS: [ComboSpec; 10] = [
     ComboSpec {
         key: "difficulty",
         control: CTL_DIFFICULTY,
-        event: EE_SCREENS_LE_DIFFICULTY,
+        choice: Choice::Difficulty,
         label_str: 30279,
         label_rect: [785.0, 140.0, 995.0, 160.0],
         box_rect: [785.0, 160.0, 994.0, 180.0],
@@ -194,19 +182,22 @@ pub const OPTION_COMBOS: [ComboSpec; 10] = [
     ComboSpec {
         key: "game_speed",
         control: CTL_SPEED,
-        event: EE_SCREENS_LE_SPEED,
+        choice: Choice::Speed,
         label_str: 7100,
         label_rect: [785.0, 200.0, 995.0, 220.0],
         box_rect: [785.0, 220.0, 994.0, 240.0],
     },
 ];
 
+/// The Game Options check box's bitmap (`Checkbox`: the toolkit's 20 px column) on the 1024 x 768 form.
+pub(crate) const CHECK_BOX_PX: f32 = 20.0;
+
 /// Metadata for one Game Options checkbox (in toolkit control order).
 #[derive(Clone, Copy, Debug)]
 pub struct CheckSpec {
     pub key: &'static str,
     pub control: u32,
-    pub event: u32,
+    pub flag: Flag,
     pub label_str: u32,
     pub rect: [f32; 4],
 }
@@ -215,35 +206,35 @@ pub const OPTION_CHECKS: [CheckSpec; 5] = [
     CheckSpec {
         key: "reveal_map",
         control: CTL_CHECK_REVEAL,
-        event: EE_SCREENS_LE_REVEAL_MAP,
+        flag: Flag::RevealMap,
         label_str: 30283,
         rect: [790.0, 340.0, 995.0, 360.0],
     },
     CheckSpec {
         key: "custom_civs",
         control: CTL_CHECK_CUSTOM,
-        event: EE_SCREENS_LE_CUSTOM_CIVS,
+        flag: Flag::CustomCivs,
         label_str: 7170,
         rect: [790.0, 380.0, 995.0, 400.0],
     },
     CheckSpec {
         key: "lock_teams",
         control: CTL_CHECK_LOCK_TEAMS,
-        event: EE_SCREENS_LE_LOCK_TEAMS,
+        flag: Flag::LockTeams,
         label_str: 30282,
         rect: [790.0, 420.0, 995.0, 440.0],
     },
     CheckSpec {
         key: "lock_speed",
         control: CTL_CHECK_LOCK_SPEED,
-        event: EE_SCREENS_LE_LOCK_SPEED,
+        flag: Flag::LockSpeed,
         label_str: 7103,
         rect: [790.0, 460.0, 995.0, 480.0],
     },
     CheckSpec {
         key: "cheat_codes",
         control: CTL_CHECK_CHEATS,
-        event: EE_SCREENS_LE_CHEAT_CODES,
+        flag: Flag::CheatCodes,
         label_str: 30284,
         rect: [790.0, 500.0, 995.0, 520.0],
     },
@@ -296,14 +287,14 @@ pub enum ComboId {
 }
 
 impl ComboId {
-    pub fn control_and_event(self) -> (u32, u32) {
-        match self {
-            ComboId::PlayerType(s) => (CTL_PLAYER_TYPE_BASE + s as u32, EE_SCREENS_LE_PLAYER_TYPE),
-            ComboId::Team(s) => (CTL_TEAM_BASE + s as u32, EE_SCREENS_LE_TEAM),
-            ComboId::Citizens(s) => (CTL_CITIZENS_BASE + s as u32, EE_SCREENS_LE_CITIZENS),
-            ComboId::Engine(s) => (CTL_ENGINE_BASE + s as u32, EE_SCREENS_LE_ENGINE),
-            ComboId::Option(i) => (OPTION_COMBOS[i].control, OPTION_COMBOS[i].event),
-        }
+    fn choice(self) -> Option<Choice> {
+        Some(match self {
+            Self::PlayerType(s) => Choice::PlayerType(Seat::new(s)?),
+            Self::Team(s) => Choice::Team(Seat::new(s)?),
+            Self::Citizens(s) => Choice::Citizens(Seat::new(s)?),
+            Self::Engine(s) => Choice::Engine(Seat::new(s)?),
+            Self::Option(i) => OPTION_COMBOS.get(i)?.choice,
+        })
     }
 }
 
@@ -366,15 +357,14 @@ fn utf8(bytes: Vec<u8>) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
-fn rule(host: &mut impl LobbyHost, rule_id: u32, arg: u32) -> u32 {
-    host.call(LE_FORM_LOBBY, EE_SCREENS_GAME_LE_RULE, rule_id, arg, 0, 0)
+fn rule(host: &mut impl LobbyHost, rule_id: u32, arg: u32, sim_world: &mut ee_sim::World) -> u32 {
+    host.call(LE_FORM_LOBBY, LobbyCall::Rule { table: rule_id, index: arg }, sim_world)
 }
 
 fn player_rgb(color_index: u32) -> [u8; 3] {
     #[cfg(not(test))]
     {
-        let mut rgb = [0.0f32; 3];
-        ee_data::tables::ee_data_player_color(color_index as usize, 0, &mut rgb);
+        let rgb = ee_data::tables::player_color(color_index as usize, 0);
         [
             (rgb[0].clamp(0.0, 1.0) * 255.0).round() as u8,
             (rgb[1].clamp(0.0, 1.0) * 255.0).round() as u8,
@@ -399,7 +389,7 @@ fn player_rgb(color_index: u32) -> [u8; 3] {
 
 impl Snapshot {
     /// Reads all localized strings, option lists, current option values, and the 8 player slots from `host`.
-    pub fn read(host: &mut impl LobbyHost) -> Snapshot {
+    pub fn read(host: &mut impl LobbyHost, sim_world: &mut ee_sim::World) -> Snapshot {
         let title = utf8(host.string(STR_TITLE));
         let header_players = utf8(host.string(STR_PLAYERS));
         let header_team = utf8(host.string(STR_TEAM));
@@ -418,13 +408,15 @@ impl Snapshot {
         let team_options: Vec<String> = ["-".to_string(), "1".into(), "2".into(), "3".into(), "4".into()].into();
         let citizens_options: Vec<String> = (1..=20).map(|n| n.to_string()).collect();
 
-        let engine_count = rule(host, EE_SCREENS_LE_RULE_ENGINES, 0);
-        let engine_options: Vec<String> =
-            (0..engine_count).map(|i| utf8(host.text(LE_FORM_LOBBY, EE_SCREENS_TEXT_LE_ENGINE, i))).collect();
+        let engines = host.engine_choices();
+        let engine_options: Vec<String> = engines
+            .iter()
+            .map(|&choice| utf8(host.text(LE_FORM_LOBBY, LobbyText::Engine(choice), sim_world)))
+            .collect();
 
         let mut slots = Vec::with_capacity(VISIBLE_SLOTS);
         for slot in 0..VISIBLE_SLOTS {
-            let p = host.player(EE_SCREENS_LE_SOURCE_LOBBY, slot as u32);
+            let p = host.player(EE_SCREENS_LE_SOURCE_LOBBY, slot as u32, sim_world);
             let kind = p.r.kind;
             let type_selected = if kind == 3 {
                 0 // Open
@@ -442,7 +434,7 @@ impl Snapshot {
             } else {
                 player_type_options.get(type_selected).cloned().unwrap_or_default()
             };
-            let engine = crate::screens::lobby::engine_choice(p.r.engine, engine_count) as usize;
+            let engine = crate::lobby::players::engine_line(p.r.engine, engines) as usize;
             slots.push(PlayerSlot {
                 slot,
                 kind,
@@ -460,36 +452,32 @@ impl Snapshot {
             });
         }
 
-        let o = host.options(EE_SCREENS_LE_SOURCE_LOBBY);
+        let o = host.options(EE_SCREENS_LE_SOURCE_LOBBY, sim_world);
 
-        let map_sizes: Vec<String> = (0..rule(host, EE_SCREENS_LE_RULE_MAP_SIZES, 0))
+        let map_sizes: Vec<String> = (0..rule(host, EE_SCREENS_LE_RULE_MAP_SIZES, 0, sim_world))
             .map(|i| {
-                let id = rule(host, EE_SCREENS_LE_RULE_MAP_SIZE_NAME, i);
+                let id = rule(host, EE_SCREENS_LE_RULE_MAP_SIZE_NAME, i, sim_world);
                 utf8(host.string(id))
             })
             .collect();
 
-        let map_types: Vec<String> = (0..rule(host, EE_SCREENS_LE_RULE_GENERATORS, 0))
-            .map(|i| utf8(host.text(LE_FORM_LOBBY, EE_SCREENS_TEXT_LE_GENERATOR_DISPLAY, i)))
+        let map_types: Vec<String> = (0..rule(host, EE_SCREENS_LE_RULE_GENERATORS, 0, sim_world))
+            .map(|i| utf8(host.text(LE_FORM_LOBBY, LobbyText::GeneratorDisplay(i), sim_world)))
             .collect();
-        let found_gen =
-            host.call(LE_FORM_LOBBY, EE_SCREENS_GAME_LE_FIND_GENERATOR, EE_SCREENS_LE_SOURCE_LOBBY, 0, 0, 0);
+        let found_gen = host.call(LE_FORM_LOBBY, LobbyCall::FindGenerator(EE_SCREENS_LE_SOURCE_LOBBY), sim_world);
         let map_type_sel = if found_gen & 0x8000_0000 == 0 { (found_gen & 0x7fff_ffff) as usize } else { 0 };
 
-        let resources: Vec<String> = (0..rule(host, EE_SCREENS_LE_RULE_RESOURCE_LEVELS, 0))
+        let resources: Vec<String> = (0..rule(host, EE_SCREENS_LE_RULE_RESOURCE_LEVELS, 0, sim_world))
             .map(|i| {
-                let id = rule(host, EE_SCREENS_LE_RULE_RESOURCE_LEVEL_NAME, i);
+                let id = rule(host, EE_SCREENS_LE_RULE_RESOURCE_LEVEL_NAME, i, sim_world);
                 utf8(host.string(id))
             })
             .collect();
 
-        let epoch_count = rule(host, EE_SCREENS_LE_RULE_EPOCHS, 0);
-        let epoch_starts: Vec<String> = (0..=epoch_count)
-            .map(|i| {
-                let id = rule(host, EE_SCREENS_LE_RULE_EPOCH_TITLE, i);
-                utf8(host.string(id))
-            })
-            .collect();
+        let titles = host.epoch_titles(sim_world);
+        let epoch_count = titles.count;
+        let epoch_starts: Vec<String> =
+            (0..=epoch_count).map(|i| utf8(host.string(titles.title_id(i) as u32))).collect();
         // lobby_form::update_epoch_end trims earlier epochs. The lobby adds the start back to the
         // selected line, except for a random start (the final start-only entry).
         let epoch_start = o.epoch_start.max(0) as usize;
@@ -497,9 +485,9 @@ impl Snapshot {
         let epoch_ends = epoch_starts[first_end..epoch_count as usize].to_vec();
         let epoch_end = (o.epoch_end.max(0) as usize).saturating_sub(first_end);
 
-        let unit_min = rule(host, EE_SCREENS_LE_RULE_UNIT_MINIMUM, 0);
-        let unit_max = rule(host, EE_SCREENS_LE_RULE_UNIT_MAXIMUM, 0);
-        let unit_step = rule(host, EE_SCREENS_LE_RULE_UNIT_STEP, 0).max(1);
+        let unit_min = rule(host, EE_SCREENS_LE_RULE_UNIT_MINIMUM, 0, sim_world);
+        let unit_max = rule(host, EE_SCREENS_LE_RULE_UNIT_MAXIMUM, 0, sim_world);
+        let unit_step = rule(host, EE_SCREENS_LE_RULE_UNIT_STEP, 0, sim_world).max(1);
         let mut unit_limits = Vec::new();
         let mut cur = unit_min;
         while cur <= unit_max {
@@ -511,35 +499,35 @@ impl Snapshot {
         }
         let unit_sel = if o.unit_limit >= unit_min { ((o.unit_limit - unit_min) / unit_step) as usize } else { 0 };
 
-        let wonders_max = rule(host, EE_SCREENS_LE_RULE_WONDERS_MAXIMUM, 0);
+        let wonders_max = rule(host, EE_SCREENS_LE_RULE_WONDERS_MAXIMUM, 0, sim_world);
         let mut wonders = vec![utf8(host.string(STR_OFF))];
         for n in 1..=wonders_max {
             wonders.push(n.to_string());
         }
 
-        let variant_count = rule(host, EE_SCREENS_LE_RULE_VARIANTS, 0);
+        let variant_count = rule(host, EE_SCREENS_LE_RULE_VARIANTS, 0, sim_world);
         let mut variants = Vec::new();
         let mut variant_sel = 0usize;
         for i in 0..variant_count {
-            if rule(host, EE_SCREENS_LE_RULE_VARIANT_SELECTABLE, i) != 0 {
+            if rule(host, EE_SCREENS_LE_RULE_VARIANT_SELECTABLE, i, sim_world) != 0 {
                 if i == o.variant {
                     variant_sel = variants.len();
                 }
-                let id = rule(host, EE_SCREENS_LE_RULE_VARIANT_NAME, i);
+                let id = rule(host, EE_SCREENS_LE_RULE_VARIANT_NAME, i, sim_world);
                 variants.push(utf8(host.string(id)));
             }
         }
 
-        let difficulties: Vec<String> = (0..rule(host, EE_SCREENS_LE_RULE_DIFFICULTIES, 0))
+        let difficulties: Vec<String> = (0..rule(host, EE_SCREENS_LE_RULE_DIFFICULTIES, 0, sim_world))
             .map(|i| {
-                let id = rule(host, EE_SCREENS_LE_RULE_DIFFICULTY_NAME, i);
+                let id = rule(host, EE_SCREENS_LE_RULE_DIFFICULTY_NAME, i, sim_world);
                 utf8(host.string(id))
             })
             .collect();
 
-        let speeds: Vec<String> = (0..rule(host, EE_SCREENS_LE_RULE_SPEEDS, 0))
+        let speeds: Vec<String> = (0..rule(host, EE_SCREENS_LE_RULE_SPEEDS, 0, sim_world))
             .map(|i| {
-                let id = rule(host, EE_SCREENS_LE_RULE_SPEED_NAME, i);
+                let id = rule(host, EE_SCREENS_LE_RULE_SPEED_NAME, i, sim_world);
                 utf8(host.string(id))
             })
             .collect();
@@ -615,8 +603,9 @@ impl Assets {
 
     #[cfg(test)]
     pub(crate) fn synthetic() -> Assets {
-        let solid =
-            |r: u8, g: u8, b: u8| ee_iced::Rgba { width: 20, height: 20, pixels: [r, g, b, 255].repeat(400) }.handle();
+        let solid = |r: u8, g: u8, b: u8| {
+            ee_iced::Rgba { width: 20, height: 20, pixels: [r, g, b, 255].repeat(400), scale: 1 }.handle()
+        };
         Assets {
             background: theme::synthetic_background(60),
             panel: Box::new(theme::synthetic_panel_skin()),
@@ -631,10 +620,9 @@ impl Assets {
         let background = theme::tiled_background("bkg_caesar_battle", 4, 3)?;
         let panel = Box::new(theme::load_panel_skin()?);
         let controls = theme::texture("uicontrols")?;
-        let s = if controls.width >= 128 && controls.width.is_multiple_of(128) { controls.width / 128 } else { 1 };
-        let check_on = controls.cut(0..20 * s, 0..20 * s).handle();
-        let check_off = controls.cut(40 * s..60 * s, 0..20 * s).handle();
-        let combo_arrow = controls.cut(100 * s..120 * s, 20 * s..40 * s).handle();
+        let check_on = controls.cut(0..20, 0..20).handle();
+        let check_off = controls.cut(40..60, 0..20).handle();
+        let combo_arrow = controls.cut(100..120, 20..40).handle();
         Ok(Assets { background, panel, check_on, check_off, combo_arrow, fonts: fonts(db)? })
     }
 }
@@ -654,17 +642,6 @@ pub enum Message {
     SelectCombo(ComboId, usize),
     /// Toggle a Game Options checkbox (`index` in `0..5`).
     ToggleCheck(usize),
-}
-
-/// Actions sent from the graphics thread back to the UI thread.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Action {
-    /// Dispatch a lobby event on `control` (`lobby_form_ffi::dispatch`).
-    LobbyEvent { control: u32, event: u32 },
-    /// Select `selection` on toolkit combo `control` and dispatch `event`.
-    LobbyCombo { control: u32, selection: u32, event: u32 },
-    /// Set toolkit checkbox `control` to `checked` and dispatch `event`.
-    LobbyCheckbox { control: u32, checked: bool, event: u32 },
 }
 
 /// The Random Map Setup screen state.
@@ -694,7 +671,10 @@ const CTL_GAME_TYPE_VALUE: u32 = 194;
 fn combo_font_control(id: ComboId) -> u32 {
     match id {
         ComboId::Engine(s) => CTL_CITIZENS_BASE + s as u32,
-        _ => id.control_and_event().0,
+        ComboId::PlayerType(s) => CTL_PLAYER_TYPE_BASE + s as u32,
+        ComboId::Team(s) => CTL_TEAM_BASE + s as u32,
+        ComboId::Citizens(s) => CTL_CITIZENS_BASE + s as u32,
+        ComboId::Option(i) => OPTION_COMBOS[i].control,
     }
 }
 
@@ -773,16 +753,15 @@ impl RandomMap {
         match message {
             Message::StartGame => {
                 self.open_combo = None;
-                Some(Action::LobbyEvent { control: CTL_START_GAME, event: EE_SCREENS_LE_START })
+                Some(Action::Start)
             }
             Message::Cancel => {
                 self.open_combo = None;
-                Some(Action::LobbyEvent { control: CTL_CANCEL, event: EE_SCREENS_LE_CANCEL })
+                Some(Action::Cancel)
             }
             Message::CycleColor { slot, back } => {
                 self.open_combo = None;
-                let event = if back { EE_SCREENS_LE_COLOR_DOWN } else { EE_SCREENS_LE_COLOR_UP };
-                Some(Action::LobbyEvent { control: CTL_COLOR_BASE + slot as u32, event })
+                Some(Action::CycleColor { seat: Seat::new(slot)?, back })
             }
             Message::ToggleCombo(id) => {
                 self.open_combo = if self.open_combo == Some(id) { None } else { Some(id) };
@@ -790,42 +769,23 @@ impl RandomMap {
             }
             Message::SelectCombo(id, index) => {
                 self.open_combo = None;
+                let choice = id.choice()?;
+                let line = u32::try_from(index).ok()?;
                 match id {
-                    ComboId::PlayerType(s) => {
-                        if let Some(slot) = self.snapshot.slots.get_mut(s) {
-                            slot.type_selected = index;
-                        }
-                    }
-                    ComboId::Team(s) => {
-                        if let Some(slot) = self.snapshot.slots.get_mut(s) {
-                            slot.team = index;
-                        }
-                    }
-                    ComboId::Citizens(s) => {
-                        if let Some(slot) = self.snapshot.slots.get_mut(s) {
-                            slot.citizens = index;
-                        }
-                    }
-                    ComboId::Engine(s) => {
-                        if let Some(slot) = self.snapshot.slots.get_mut(s) {
-                            slot.engine = index;
-                        }
-                    }
-                    ComboId::Option(i) => {
-                        if let Some(combo) = self.snapshot.combos.get_mut(i) {
-                            combo.selected = index;
-                        }
-                    }
+                    ComboId::PlayerType(s) => self.snapshot.slots.get_mut(s)?.type_selected = index,
+                    ComboId::Team(s) => self.snapshot.slots.get_mut(s)?.team = index,
+                    ComboId::Citizens(s) => self.snapshot.slots.get_mut(s)?.citizens = index,
+                    ComboId::Engine(s) => self.snapshot.slots.get_mut(s)?.engine = index,
+                    ComboId::Option(i) => self.snapshot.combos.get_mut(i)?.selected = index,
                 }
-                let (control, event) = id.control_and_event();
-                Some(Action::LobbyCombo { control, selection: index as u32, event })
+                Some(Action::Select { choice, line })
             }
             Message::ToggleCheck(i) => {
                 self.open_combo = None;
                 let spec = OPTION_CHECKS.get(i)?;
                 let check = self.snapshot.checks.get_mut(i)?;
                 check.checked = !check.checked;
-                Some(Action::LobbyCheckbox { control: spec.control, checked: check.checked, event: spec.event })
+                Some(Action::Set { flag: spec.flag, checked: check.checked })
             }
         }
     }
@@ -874,7 +834,6 @@ impl RandomMap {
         &self,
         id: ComboId,
         size: Size,
-        sy: f32,
     ) -> Option<Element<'a, Message, R>> {
         let (rect, options, selected): (Rectangle, &[String], usize) = match id {
             ComboId::PlayerType(s) => (
@@ -901,67 +860,17 @@ impl RandomMap {
                 (theme::scale_rect(spec.box_rect, size), &combo.options, combo.selected)
             }
         };
-        if options.is_empty() {
-            return None;
-        }
-        // the toolkit's drop-down (UIComboBox's list, a UILBString), measured at 1024 x 768: right under the text
-        // box, one pixel in on the left, a 2 px sunken bevel around a black list, a line every 17 px from 2 px in,
-        // the selection pure blue from the line's top for 16 px, white text in the combo box's font
-        let line = LIST_LINE_PITCH * sy;
-        let border = LIST_BEVEL * sy;
-        let shown = LIST_MAX_LINES.min(options.len());
-        let popup_h = shown as f32 * line + 3.0 * border;
-        let (x, w) = (rect.x + sy, rect.width - sy);
-        let y = if rect.y + rect.height + popup_h <= size.height {
-            rect.y + rect.height
-        } else {
-            (rect.y - popup_h).max(0.0)
-        };
-        let font = self.font(combo_font_control(id));
         let layout = self.text_layout(size);
-        let mut layers: Vec<Element<'a, Message, R>> = vec![BevelRect::new(Color::BLACK, border, false).into()];
-        let mut scroll_rows = Vec::new();
-        for (idx, opt) in options.iter().enumerate() {
-            let item_rect = Rectangle { x: 0.0, y: 0.0, width: w - border, height: line };
-            let label = placed(layout.combo(opt, item_rect, font, 0.0, Color::WHITE));
-            let mut item = Stack::new();
-            if idx == selected {
-                item = item.push(
-                    container(Space::new())
-                        .width(Length::Fill)
-                        .height(Length::Fixed(line - sy))
-                        .style(|_| container::Style { background: Some(LIST_SELECTION.into()), ..Default::default() }),
-                );
-            }
-            let item = button(item.push(label).width(Length::Fill).height(Length::Fill))
-                .on_press(Message::SelectCombo(id, idx))
-                .padding(0)
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .style(|_theme, _status| button::Style { background: None, ..Default::default() });
-            if shown < options.len() {
-                scroll_rows.push(item.height(Length::Fixed(line)).into());
-            } else {
-                let top = border + idx as f32 * line;
-                layers.push(theme::place(item, sy, top, Length::Fixed(w - border - sy), Length::Fixed(line)));
-            }
-        }
-        // Keep the bevel fixed around a long list. The whole column is in lobby order so a scrolled
-        // click still sends the original selection index (for instance, 19 for twenty starting citizens).
-        if !scroll_rows.is_empty() {
-            let list = scrollable(column(scroll_rows).width(Length::Fill)).width(Length::Fill).height(Length::Fill);
-            layers.push(theme::place(
-                list,
-                sy,
-                border,
-                Length::Fixed(w - border - sy),
-                Length::Fixed(shown as f32 * line),
-            ));
-        }
-        let list = Stack::with_children(layers).width(Length::Fixed(w)).height(Length::Fixed(popup_h));
-        // probed as `combo_popup`: the fixture tells the open drop-down from the closed screen by it
-        let list = ProbeWrap::new("combo_popup", options.get(selected).cloned().unwrap_or_default(), list);
-        Some(theme::place(list, x, y, Length::Fixed(w), Length::Fixed(popup_h)))
+        super::drop_list::drop_list(
+            rect,
+            size,
+            options,
+            Some(selected),
+            &layout,
+            self.font(combo_font_control(id)),
+            "combo_popup",
+            |idx| Message::SelectCombo(id, idx),
+        )
     }
 
     /// The screen's text laid out the toolkit's way at the window's `size` (the form is designed 1024 x 768).
@@ -973,6 +882,15 @@ impl RandomMap {
     /// The font of the form's control `control` (its `dbuicontrols` record).
     fn font(&self, control: u32) -> ControlFont {
         self.assets.fonts.of(FORM_RANDOM_MAP, control)
+    }
+
+    /// Game Options check box `i`'s label at `size`: beside the box as the screen draws it (`CHECK_BOX_PX` scaled by
+    /// the window's width), so a window wider than the form's 1024 px does not draw the box under the label.
+    pub(crate) fn check_label(&self, tk: &TextLayout<'_>, i: usize, size: Size) -> Option<ee_iced::PlacedText> {
+        let (spec, check) = (OPTION_CHECKS.get(i)?, self.snapshot.checks.get(i)?);
+        let sx = size.width / DESIGN.width;
+        let rect = theme::scale_rect(spec.rect, size);
+        tk.toggle(&check.label, rect, self.font(spec.control), 0.0, ToggleBox::column(sx), Color::WHITE)
     }
 
     /// The screen laid out at `size` (`R`: the game's renderer, or a test's).
@@ -1210,11 +1128,11 @@ impl RandomMap {
             let content = Stack::new()
                 .push(
                     image(icon)
-                        .width(Length::Fixed(20.0 * sx))
-                        .height(Length::Fixed(20.0 * sy))
+                        .width(Length::Fixed(CHECK_BOX_PX * sx))
+                        .height(Length::Fixed(CHECK_BOX_PX * sy))
                         .content_fit(ContentFit::Fill),
                 )
-                .push(placed(tk.toggle(&check.label, r, self.font(spec.control), 0.0, false, Color::WHITE)));
+                .push(placed(self.check_label(&tk, i, size)));
             let btn = button(content)
                 .on_press(Message::ToggleCheck(i))
                 .padding(0)
@@ -1242,7 +1160,7 @@ impl RandomMap {
 
         // Floating dropdown popup on top of everything when a combo box is open
         if let Some(open_id) = self.open_combo {
-            if let Some(popup) = self.open_combo_popup(open_id, size, sy) {
+            if let Some(popup) = self.open_combo_popup(open_id, size) {
                 layers.push(popup);
             }
         }

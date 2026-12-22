@@ -3,19 +3,24 @@
 use super::*;
 use crate::gfx::effect_2d::{effect2d, effect2d_file};
 use crate::gfx::effect_confirm::{EeGfxConfirmGoal, EeGfxConfirmUnit};
-use crate::gfx::effect_state::set_random_seed;
+use crate::gfx::effect_state::EffectRandom;
+use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::effect_vent::EeGfxFrames;
-use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
+use crate::gfx::raster::{EeGfxModel, LogRaster};
 use ee_base::math::types::GeTransformation;
 
 #[derive(Default)]
 struct Host {
+    random: std::sync::Arc<EffectRandom>,
     calls: Vec<String>,
     frames: EeGfxFrames,
 }
 
 impl Effect2DHost for Host {
-    fn base_queue(&mut self) -> i32 {
+    fn effect_random(&self) -> std::sync::Arc<EffectRandom> {
+        self.random.clone()
+    }
+    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32 {
         0
     }
     fn queue(&mut self, index: u32) {
@@ -27,7 +32,7 @@ impl Effect2DHost for Host {
     fn frames(&mut self, _index: u32) -> EeGfxFrames {
         self.frames
     }
-    fn move_to_point(&mut self, _at: Ge3DPoint) {
+    fn move_to_point(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord, _at: Ge3DPoint) {
         self.calls.push("move".into());
     }
     fn model(&mut self) -> EeGfxModel {
@@ -39,7 +44,7 @@ impl Effect2DHost for Host {
     fn confirm_enemy(&mut self) -> bool {
         false
     }
-    fn confirm_goal(&mut self, _goal_index: u32, _tile_x: i32, _tile_y: i32) -> EeGfxConfirmGoal {
+    fn confirm_goal(&mut self, _goal_index: u32, _tile: [i32; 2]) -> EeGfxConfirmGoal {
         EeGfxConfirmGoal::NoUnit
     }
     fn confirm_unit(&mut self) -> EeGfxConfirmUnit {
@@ -50,9 +55,6 @@ impl Effect2DHost for Host {
     }
     fn terrain_z(&mut self, _x: f32, _y: f32) -> f32 {
         0.0
-    }
-    fn command_texture(&mut self, _index: u32) -> EeGfxTexture {
-        EeGfxTexture::NONE
     }
     fn object_media(&mut self) -> i32 {
         self.calls.push("media".into());
@@ -138,13 +140,12 @@ impl EffectFile for Mem {
 
 #[test]
 fn breath_takes_its_timings_from_the_mouth_and_the_move() {
-    let _turn = crate::gfx::effect_state::RANDOM_TESTS.lock();
-    set_random_seed(4);
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_WINTER_BREATH);
     r.sprite.start = Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 };
     r.sprite.flag = true;
     r.sprite.shrinking = true;
     let mut h = Host::default();
+    h.random.set_random_seed(4);
     let mut x = LogRaster::default();
     let g = facts();
     run(EeGfxEffect3DOp::CreateBetween, &mut r, &g, &mut h, &mut x);
@@ -165,10 +166,10 @@ fn breath_takes_its_timings_from_the_mouth_and_the_move() {
     run(EeGfxEffect3DOp::DrawPass6, &mut r, &g, &mut h, &mut x);
     assert_eq!(x.calls.len(), 3);
     let mut m = Mem::default();
-    effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut m, 0, 0, &mut h);
+    effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut m, SaveVersion::default(), &mut h);
     assert_eq!(m.items.len(), 14);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_WINTER_BREATH);
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut m, 0, 0, &mut h), 0);
+    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut m, SaveVersion::default(), &mut h), 0);
     assert_eq!(back.sprite, r.sprite);
 }
 
@@ -189,10 +190,10 @@ fn projectile_runs_its_line_in_the_duration() {
     assert_eq!((r.sprite.frame, r.sprite.time), (0, 0.0));
     assert_eq!(r.position.x, 3.0 * r.sprite.age + 1.0);
     let mut m = Mem::default();
-    effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut m, 0, 0, &mut h);
+    effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut m, SaveVersion::default(), &mut h);
     assert_eq!(m.items.len(), 16);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_LINEAR_PROJECTILE);
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut m, 0, 0, &mut h), 0);
+    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut m, SaveVersion::default(), &mut h), 0);
     assert_eq!(
         (back.sprite.start, back.sprite.velocity, back.sprite.age),
         (r.sprite.start, r.sprite.velocity, r.sprite.age)

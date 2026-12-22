@@ -1,0 +1,11 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -616,4 +616,8 @@
+     if food_short and gatherers > 0 and view.epoch >= 2 and not rm.uses_fishing then
+         vacancies = #R.farms(memory, true, 8)
++        if view.stock.food < 150 and view.stock.wood >= 300 and #rm.lists.wood >= 20 and vacancies == 0 then
++            vacancies = #R.farms(memory, false, 4)
++            if vacancies > 0 then print(string.format("classic_lua food.foundations n=%d", vacancies)) end
++        end
+     end
+     local wanted = {food = 0, wood = 0, stone = 0, gold = 0, iron = 0}

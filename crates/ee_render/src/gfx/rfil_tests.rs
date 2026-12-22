@@ -77,10 +77,10 @@ fn a_frame_of_objects_writes_its_keys_pools_and_lists() {
         gap: [0; 3],
     };
     let shadows = [shadow];
-    let map = [EeGfxRfilPair { key: 0x77, value: &shadows[0] as *const _ as usize }];
-    let selected = [&shadows[0] as *const EeGfxFillObject];
+    let shadow_key = std::ptr::from_ref(&shadows[0]).addr();
+    let map = [EeGfxRfilPair { key: 0x77, value: shadow_key }];
+    let selected = [shadow_key];
     let ids: [u32; 2] = [5, 9];
-    let empty = EeGfxRfilSpan { data: std::ptr::null(), count: 0 };
     let mut maps: [EeGfxRfilPairs; 6] = Default::default();
     maps[5] = std::sync::Arc::new(map.to_vec());
     let frame = EeGfxRfilFrame {
@@ -94,23 +94,23 @@ fn a_frame_of_objects_writes_its_keys_pools_and_lists() {
         world_key: 0x1234,
         fighting: 2.0,
         unit_count: 3.0,
-        units: std::ptr::null(),
-        units_used: 0,
-        shadows: shadows.as_ptr(),
-        shadows_used: 1,
+        units: &[],
+        shadows: &shadows,
         maps,
-        selected_units: empty,
-        selected_objects: EeGfxRfilSpan { data: selected.as_ptr() as *const c_void, count: 1 },
-        selected_unit: std::ptr::null(),
-        selected_object: &shadows[0] as *const _ as *const c_void,
-        label_unit: std::ptr::null(),
-        label_name: std::ptr::null(),
-        picked_ids: EeGfxRfilSpan { data: ids.as_ptr() as *const c_void, count: 2 },
-        ghosts: empty,
-        lines: empty,
+        selected_units: &[],
+        selected_objects: &selected,
+        selected_unit: 0,
+        selected_object: shadow_key,
+        label_unit: 0,
+        label_name: &[],
+        picked_ids: &ids,
+        ghosts: &[],
+        lines: &[],
+        graphics: None,
     };
-    // SAFETY: the frame's own arrays
-    let data = unsafe { record(&ClassNames::default(), &frame) };
+    let data = record(&Default::default(), &ClassNames::default(), &frame);
+    assert!(std::ptr::eq(frame.shadow_at(selected[0]).unwrap(), &shadows[0]));
+    assert!(frame.shadow_at(selected[0] + 1).is_none() && frame.unit_at(selected[0]).is_none());
     let mut w = Writer::default();
     for v in [11u32, 22, 33] {
         w.u32(v);
@@ -127,7 +127,7 @@ fn a_frame_of_objects_writes_its_keys_pools_and_lists() {
     w.f32(0.25);
     w.f32(0.75);
     let mut expect = Writer::default();
-    let digest = shadow_digest(&mut expect, &shadow);
+    let digest = shadow_digest(None, &mut expect, &shadow);
     w.u64(digest);
     for _ in 0..5 {
         w.u32(0);

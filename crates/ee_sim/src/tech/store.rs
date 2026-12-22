@@ -4,7 +4,7 @@
 //! (`gTechTree` is loaded once at start): [`crate::World::clear`] leaves it alone; nodes and data go when their
 //! tree frees them.
 //!
-//! The walks reach the store in short windows ([`with`], [`with_mut`]): a host call into ee_game may re-enter the
+//! Tree walks borrow the store from the world for one phase at a time: a host call into ee_game may re-enter the
 //! world, so no borrow of the store lives across one.
 
 use std::collections::BTreeMap;
@@ -94,6 +94,10 @@ pub struct TechStore {
 }
 
 impl TechStore {
+    pub fn civ_tables(&self) -> &std::sync::Arc<super::civ::CivTables> {
+        &self.civ
+    }
+
     pub(crate) fn civ_mut(&mut self) -> &mut super::civ::CivTables {
         std::sync::Arc::make_mut(&mut self.civ)
     }
@@ -105,6 +109,10 @@ impl TechStore {
     /// Frees a tech tree.
     pub fn remove_tree(&mut self, id: TechTreeId) -> Option<EeTechTreeFields> {
         self.trees.remove(id)
+    }
+    /// The database's global tech tree, when already allocated.
+    pub fn existing_global_tree(&self) -> Option<TechTreeId> {
+        self.global_tree
     }
     /// The database's global tech tree (`gTechTree`), allocated on first access.
     pub fn global_tree(&mut self) -> TechTreeId {
@@ -123,6 +131,30 @@ impl TechStore {
     pub fn tree_fields_mut(&mut self, id: TechTreeId) -> &mut EeTechTreeFields {
         self.trees.get_mut(id).expect("live tech tree")
     }
+    /// GetNodeIDs enumerates the lookup keys in epoch order, never the epoch nodes.
+    pub fn node_keys(&self, tree: TechTreeId, epoch: Option<i32>) -> impl Iterator<Item = i32> + '_ {
+        self.tree_fields(tree)
+            .epochs()
+            .iter()
+            .enumerate()
+            .filter(move |(i, _)| epoch.is_none_or(|index| usize::try_from(index) == Ok(*i)))
+            .filter_map(move |(_, &node)| self.lists(node))
+            .flat_map(|lists| lists.nodes.keys().copied())
+    }
+
+    /// Lua lists technologies from the requested epoch back to the first.
+    /// Reverse only the epochs, preserving each epoch's ascending node keys.
+    pub fn node_keys_through(&self, tree: TechTreeId, last: i32) -> impl Iterator<Item = i32> + '_ {
+        let count = usize::try_from(last).map_or(0, |i| i + 1);
+        self.tree_fields(tree)
+            .epochs()
+            .iter()
+            .take(count)
+            .rev()
+            .filter_map(|id| self.lists(*id))
+            .flat_map(|lists| lists.nodes.keys().copied())
+    }
+
     /// Resolve a technology using this store's epoch catalogue.
     pub fn tree_get(&self, tree: TechTreeId, id: i32) -> Option<TechNodeId> {
         self.tree_get_in_epoch(tree, id, self.epochs.epoch_of(id))
@@ -166,6 +198,10 @@ impl TechStore {
     pub fn lists_mut(&mut self, id: TechNodeId) -> Option<&mut EpochLists> {
         self.nodes.get_mut(id)?.lists.as_mut()
     }
+    /// The epoch's nodes, in their map's order (none for a node).
+    pub fn epoch_nodes(&self, epoch: TechNodeId) -> Vec<TechNodeId> {
+        self.lists(epoch).map_or_else(Vec::new, |l| l.nodes.values().copied().collect())
+    }
     /// A new node data record (`new RTSTechTreeNodeData()`: zeroed, no unit classes).
     pub fn new_data(&mut self) -> TechDataId {
         self.data.insert(TechNodeData::default())
@@ -206,6 +242,20 @@ impl TechStore {
         let d = self.data.get_mut(node.fields.mData?)?;
         Some((&mut node.fields, d))
     }
+    /// Saved counters refer to epoch slots. Apply them in stream order,
+    /// including duplicates, before the availability walk can fire events.
+    pub(super) fn restore_counters(&mut self, tree: TechTreeId) -> i32 {
+        let fields = self.trees.get(tree).expect("live tech tree");
+        if let Some(saved) = fields.mSaved.as_ref() {
+            for &(epoch, sol) in &saved.sols {
+                if let Some(node) = fields.epoch(epoch.into()) {
+                    self.nodes.get_mut(node).expect("live epoch").fields.mCurrentSOL = sol;
+                }
+            }
+        }
+        fields.epochs().len() as i32
+    }
+
     /// The live node count (the tests).
     pub fn node_count(&self) -> usize {
         self.nodes.len()
@@ -218,90 +268,45 @@ impl TechStore {
 
 /// Read the technology tables and their owning world together. Use the borrowed
 /// world for dependent lookups and defer callbacks until after this read.
+#[cfg(test)]
 #[track_caller]
 pub fn with<R>(f: impl FnOnce(&TechStore, &crate::World) -> R) -> R {
     crate::world::game_hooks::with_world(|w| f(w.tech(), w))
 }
 
 /// Runs `f` on the world's tech store, mutably (no host call or other world access inside `f`).
+#[cfg(test)]
 #[track_caller]
 pub fn with_mut<R>(f: impl FnOnce(&mut TechStore) -> R) -> R {
     crate::world::game_hooks::with_world_mut(|w| f(w.tech_mut()))
 }
 
 /// A new tech tree in the world's tech store.
+#[cfg(test)]
 #[track_caller]
 pub fn new_tree() -> TechTreeId {
     with_mut(TechStore::new_tree)
 }
 
 /// Frees a tech tree in the world's tech store.
+#[cfg(test)]
 #[track_caller]
 pub fn remove_tree(id: TechTreeId) -> Option<EeTechTreeFields> {
     with_mut(|s| s.remove_tree(id))
 }
 
-/// The database's global tech tree (`gTechTree`), allocated on first access.
-#[track_caller]
-pub fn global_tree() -> TechTreeId {
-    if let Some(id) = with(|s, _| s.global_tree) {
-        return id;
-    }
-    with_mut(TechStore::global_tree)
-}
-
 /// Reads a live tech tree's fields.
+#[cfg(test)]
 #[track_caller]
 pub fn with_tree<R>(id: TechTreeId, f: impl FnOnce(&EeTechTreeFields) -> R) -> R {
     with(|s, _| f(s.tree_fields(id)))
 }
 
 /// Mutates a live tech tree's fields.
+#[cfg(test)]
 #[track_caller]
 pub fn with_tree_mut<R>(id: TechTreeId, f: impl FnOnce(&mut EeTechTreeFields) -> R) -> R {
     with_mut(|s| f(s.tree_fields_mut(id)))
-}
-
-/// `EETechTree::Get` on a tree in the world's tech store.
-#[track_caller]
-pub fn tree_get(tree: TechTreeId, id: i32) -> Option<TechNodeId> {
-    with(|s, _| s.tree_get(tree, id))
-}
-
-/// A copy of the node's plain members.
-#[track_caller]
-pub fn fields(id: TechNodeId) -> EeTechNodeFields {
-    with(|s, _| *s.fields(id))
-}
-
-/// A copy of the node's data's plain members (None: no data).
-#[track_caller]
-pub fn data_fields(id: TechNodeId) -> Option<EeTechNodeDataFields> {
-    with(|s, _| s.node_data(id).map(|d| d.fields))
-}
-
-/// Changes the node's plain members.
-#[track_caller]
-pub fn update<R>(id: TechNodeId, f: impl FnOnce(&mut EeTechNodeFields) -> R) -> R {
-    with_mut(|s| f(s.fields_mut(id)))
-}
-
-/// Whether the node is an epoch.
-#[track_caller]
-pub fn is_epoch(id: TechNodeId) -> bool {
-    with(|s, _| s.node(id).is_some_and(TechNode::is_epoch))
-}
-
-/// The epoch's nodes, in their map's order (none for a node).
-#[track_caller]
-pub fn epoch_nodes(epoch: TechNodeId) -> Vec<TechNodeId> {
-    with(|s, _| s.lists(epoch).map_or_else(Vec::new, |l| l.nodes.values().copied().collect()))
-}
-
-/// The epoch's node ids, in their map's order (none for a node).
-#[track_caller]
-pub fn epoch_node_ids(epoch: TechNodeId) -> Vec<i32> {
-    with(|s, _| s.lists(epoch).map_or_else(Vec::new, |l| l.nodes.keys().copied().collect()))
 }
 
 /// A node with these members and data in the world's store (the tests' fixtures).
@@ -343,6 +348,25 @@ mod tests {
         assert_eq!(effect(1, Some(0)), None);
         assert_eq!(effect(2, None), None);
         assert_eq!(effect(2, Some(0)), Some(42));
+    }
+
+    #[test]
+    fn tech_lists_reverse_epochs_only_and_retain_repeated_keys() {
+        let mut store = TechStore::default();
+        let tree = store.new_tree();
+        for keys in [[20, 10], [40, 20]] {
+            let epoch = store.new_node(true);
+            store.tree_fields_mut(tree).epochs_mut().push(epoch);
+            for key in keys {
+                let node = store.new_node(false);
+                store.lists_mut(epoch).unwrap().nodes.insert(key, node);
+            }
+        }
+        let through = |last| store.node_keys_through(tree, last).collect::<Vec<_>>();
+        assert!(through(-1).is_empty());
+        assert_eq!(through(0), [10, 20]);
+        assert_eq!(through(i32::MAX), [20, 40, 10, 20]);
+        assert_eq!(store.node_keys(tree, None).collect::<Vec<_>>(), [10, 20, 20, 40]);
     }
 
     #[test]

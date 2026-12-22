@@ -1,0 +1,57 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -478,4 +478,40 @@
+ end
+
++-- Score only worked, visible metal deposits. Use the reported positions
++-- in hundredths of a tile and the tile corner for simple resource objects.
++local function mine_site(view, candidates, original)
++    if view.epoch < 2 or #candidates < 2 then return original end
++    local mines = {}
++    for _, resource in ipairs({"gold", "iron"}) do
++        for _, id in ipairs(ai.resources{kind=resource}) do
++            local n = R.gatherers(id)
++            if n > 0 then
++                local u = R.unit(id)
++                if u and (u.amount or 0) > 0 then
++                    mines[#mines + 1] = {x=u.px or u.x*100, y=u.py or u.y*100, miners=n}
++                end
++            end
++        end
++    end
++    local best, score = original, 0
++    for _, id in ipairs(candidates) do
++        local u = R.unit(id)
++        if u then
++            local x, y = u.px or u.x*100, u.py or u.y*100
++            local n = 0
++            for _, m in ipairs(mines) do
++                if R.d2(x, y, m.x, m.y) <= 20 * 10000 then
++                    n = n + m.miners
++                end
++            end
++            if n > score or (n == score and id == original) then best, score = id, n end
++        end
++    end
++    if best ~= original then
++        print(string.format("classic_lua trial.mine store=%d workers=%d", best, score))
++    end
++    return best
++end
++
+ local function choose_garrison(view, memory)
+     local civ = M.state(memory)
+@@ -521,5 +557,5 @@
+         return
+     end
+-    local id = candidates[ai.random(1, #candidates)]
++    local id = mine_site(view, candidates, candidates[ai.random(1, #candidates)])
+     local u = R.unit(id)
+     local room = (R.class_of(C.settlement).garrison or 0) - (u.garrisoned or 0)
+@@ -555,5 +591,5 @@
+         return
+     end
+-    local id = candidates[ai.random(1, #candidates)]
++    local id = mine_site(view, candidates, candidates[ai.random(1, #candidates)])
+     local u = R.unit(id)
+     local room = (R.class_of(C.town_center).garrison or 0) - (u.garrisoned or 0)

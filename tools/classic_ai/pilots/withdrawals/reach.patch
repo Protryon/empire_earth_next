@@ -1,0 +1,27 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -99,6 +99,15 @@
+     mi.fight = mi.fight or {}
+     for _, id in ipairs(ids) do mi.fight[id] = math.max(mi.fight[id] or 0, time + 12000) end
+     print(string.format("classic_lua militia.screen sent=%d at=%d,%d raiders=%d", n, x, y, #raiders))
++end
++
++-- Give a raider time to reach a worker before the next decision.
++local function exposed(c, raiders)
++    for _, r in ipairs(raiders) do
++        local reach = math.max(3, 2 + (r.range or 0) / 100)
++        if near(c, r.x, r.y, reach) then return true end
++    end
++    return false
+ end
+
+ -- EECPRMMilitia: the citizens within 10 tiles and the soldiers within 30 not attacking (and the built towers within
+@@ -284,7 +293,7 @@
+         if hx and nearby >= 20 and memory.cp and memory.cp.epoch >= 2 and not memory.t.deathmatch then
+             local pull = {}
+             for _, c in ipairs(citizens) do
+-                if near(c, x, y, 4) then pull[#pull + 1] = c end
++                if c.id == victim.id or exposed(c, raiders) then pull[#pull + 1] = c end
+             end
+             if #pull > 0 then
+                 citizens, flee = pull, 16

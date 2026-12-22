@@ -7,12 +7,13 @@ use std::sync::Mutex;
 use arboard::Clipboard;
 use rfd::{MessageDialog, MessageDialogResult, MessageLevel};
 
-use super::{on_main, set_last_error};
+use super::on_main;
 
 // Startup supplies these before the event loop and its State exist.
 static APP: Mutex<(String, u32)> = Mutex::new((String::new(), 0));
 
-pub fn PlatWindowSetAppName(name: &str, icon_resource: u32) {
+/// The window class and default title, and on Windows the icon resource, for windows created later.
+pub fn set_app_name(name: &str, icon_resource: u32) {
     *APP.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = (name.to_owned(), icon_resource);
 }
 
@@ -37,14 +38,7 @@ fn with_clipboard<T: Send + 'static>(
         };
         op(clipboard)
     })?;
-    match result {
-        Ok(value) => Some(value),
-        Err(arboard::Error::ContentNotAvailable) => None,
-        Err(error) => {
-            set_last_error(error.to_string().as_bytes());
-            None
-        }
-    }
+    result.ok()
 }
 
 pub fn set_clipboard_text(text: &str) -> bool {
@@ -61,16 +55,11 @@ pub fn clipboard_text() -> Option<String> {
 }
 
 /// Launch the URL's registered handler without waiting for the browser to close.
-pub fn open_url(url: &str) -> bool {
+pub fn open_url(url: &str) -> std::io::Result<()> {
     if url.trim().is_empty() {
-        set_last_error(b"no URL");
-        return false;
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "no URL"));
     }
-    if let Err(error) = open::that_detached(url) {
-        set_last_error(error.to_string().as_bytes());
-        return false;
-    }
-    true
+    open::that_detached(url)
 }
 
 /// Simulation mode bypasses this callback in `plat_core::message`.

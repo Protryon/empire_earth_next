@@ -17,7 +17,7 @@ enum Msg {
 }
 
 fn solid(w: u32, h: u32, rgba: [u8; 4]) -> Rgba {
-    Rgba { width: w, height: h, pixels: (0..w * h).flat_map(|_| rgba).collect() }
+    Rgba { width: w, height: h, pixels: (0..w * h).flat_map(|_| rgba).collect(), scale: 1 }
 }
 
 fn synthetic_panel_texture() -> Rgba {
@@ -36,7 +36,7 @@ fn synthetic_panel_texture() -> Rgba {
             pixels.extend_from_slice(&color);
         }
     }
-    Rgba { width: 64, height: 64, pixels }
+    Rgba { width: 64, height: 64, pixels, scale: 1 }
 }
 
 fn toggle_skin() -> ToggleSkin {
@@ -247,6 +247,73 @@ fn combo_opens_selects_probes_and_renders() {
 }
 
 #[test]
+fn combo_hover_redraws_and_highlights_one_row_without_changing_the_selection() {
+    let mut state = ComboState { open: true, hovered_item: Some(0), ..Default::default() };
+    let skin = ComboSkin { hover_background: Color::from_rgb(0.0, 0.0, 1.0), ..combo_skin() };
+    let options = vec!["First".into(), "Second".into()];
+    let mut combo = ComboOverlay {
+        state: &mut state,
+        skin: &skin,
+        options: &options,
+        selected: 0,
+        on_select: &Msg::Select,
+        bounds: Rectangle::new(Point::ORIGIN, Size::new(220.0, 44.0)),
+        item_height: 22.0,
+    };
+    let mut renderer = Cpu::new(Font::DEFAULT, Pixels(14.0));
+    let node = layout::Node::new(combo.bounds.size());
+    let layout = Layout::new(&node);
+    let mut messages = Vec::new();
+    let mut shell = Shell::new(&mut messages);
+    let position = Point::new(100.0, 33.0);
+    let cursor = mouse::Cursor::Available(position);
+    overlay::Overlay::<Msg, Theme, Cpu>::update(
+        &mut combo,
+        &moved(position),
+        layout,
+        cursor,
+        &renderer,
+        &mut iced_core::clipboard::Null,
+        &mut shell,
+    );
+    assert_eq!(shell.redraw_request(), iced_core::window::RedrawRequest::NextFrame);
+    assert_eq!(combo.state.hovered_item, Some(1));
+    assert_eq!(combo.selected, 0);
+    overlay::Overlay::<Msg, Theme, Cpu>::draw(
+        &combo,
+        &mut renderer,
+        &Theme::Dark,
+        &renderer::Style { text_color: Color::WHITE },
+        layout,
+        cursor,
+    );
+    let mut pixels = tiny_skia::Pixmap::new(220, 44).unwrap();
+    let mut mask = tiny_skia::Mask::new(220, 44).unwrap();
+    let viewport = iced_graphics::Viewport::with_physical_size(Size::new(220, 44), 1.0);
+    renderer.draw(&mut pixels.as_mut(), &mut mask, &viewport, &[combo.bounds], Color::BLACK);
+    let blue = |y| {
+        let p = pixels.pixel(200, y).unwrap();
+        [p.blue(), p.green(), p.red()] == [0, 0, 255]
+    };
+    assert!(!blue(11), "saved choice must lose its highlight when another row is hovered");
+    assert!(blue(33));
+    assert!(messages.is_empty(), "hover must not select");
+    let mut shell = Shell::new(&mut messages);
+    let outside = Point::new(300.0, 100.0);
+    overlay::Overlay::<Msg, Theme, Cpu>::update(
+        &mut combo,
+        &moved(outside),
+        layout,
+        mouse::Cursor::Available(outside),
+        &renderer,
+        &mut iced_core::clipboard::Null,
+        &mut shell,
+    );
+    assert_eq!(combo.state.hovered_item, None);
+    assert_eq!(shell.redraw_request(), iced_core::window::RedrawRequest::NextFrame);
+}
+
+#[test]
 fn panel_clip_to_matches_toolkit_edge_cropping() {
     // Build a 64x64 texture where each edge column x=57..64 has a distinct R value (30..=210 step 30).
     let mut pixels = Vec::with_capacity(64 * 64 * 4);
@@ -256,7 +323,7 @@ fn panel_clip_to_matches_toolkit_edge_cropping() {
             pixels.extend_from_slice(&color);
         }
     }
-    let skin = PanelSkin::cut(&Rgba { width: 64, height: 64, pixels });
+    let skin = PanelSkin::cut(&Rgba { width: 64, height: 64, pixels, scale: 1 });
     let (w, h) = (100u32, 80u32);
     let size = Size::new(w as f32, h as f32);
     // Clip 2px off left, top, and right (matching diplomacy's 2px form-clip overhang), 0px off bottom.

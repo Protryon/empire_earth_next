@@ -1,22 +1,22 @@
 //! The LAN browser, Direct Connect, Options, Help, and the host and password forms.
-//! The game room is owned by `won_staging`. The browser reads its snapshot through
-//! `won/lan.rs` and sends actions to the lobby on the UI thread.
+//! The game room is owned by `lobby_staging`. The browser reads its snapshot through
+//! `lobby_screens/lan.rs` and sends actions to the lobby on the UI thread.
 
+use crate::lobby::types::{GameKey, HelpAction, HelpBrowserState, LanTab, LobbyOptionFlag, LobbyOptionsState};
 use ee_iced::{Element, ProbeWrap, UiRenderer};
-use ee_won_lobby::lanview::{GameKey, HelpAction, HelpBrowserState, LanTab, LobbyOptionFlag, LobbyOptionsState};
 use iced_core::{alignment, Border, Color, Font, Length, Size};
 use iced_widget::{button, column, container, image, row, scrollable, text, text_input, Space};
 
+use super::lobby_screens::browser;
+use super::lobby_screens::fonts::{self as lobby_fonts, LobbyFontId, LobbyFonts};
+use super::lobby_screens::server_details::{self as info, Choice, Server};
+use super::lobby_screens::server_list::{self, Column};
+use super::lobby_screens::skin::{
+    self, place_design, place_in_tab_bg, EtchedFrame3D, EtchedSeparator, LobbyButton, LobbyCheck, LobbyCombo,
+    LobbySkinAssets, LobbySpriteButton, NineSlicePanel, SunkenFrame3D,
+};
 use super::theme::{self, DESIGN};
 use super::toolkit_text::{Face, FontCache};
-use super::won::browser;
-use super::won::fonts::{self as won_fonts, LobbyFontId, LobbyFonts};
-use super::won::server_details::{self as info, Choice, Server};
-use super::won::server_list::{self, Column};
-use super::won::skin::{
-    self, place_design, place_in_tab_bg, EtchedFrame3D, EtchedSeparator, NineSlicePanel, SunkenFrame3D, WonButton,
-    WonCheck, WonCombo, WonSkinAssets, WonSpriteButton,
-};
 
 /// The form id iced claims for the LAN lobby.
 pub const FORM_LAN_LOBBY: u32 = 30;
@@ -54,7 +54,7 @@ const STATUS_FULL_COLOR: Color = Color::from_rgb8(220, 95, 95);
 const ROW_SELECTED_BG: Color = Color::BLACK;
 const INPUT_BG: Color = Color::from_rgba(0.0, 0.0, 0.0, 0.55);
 
-/// The lobby's texts the screen shows, from its resource files (`ee_won_lobby::lobbystrings`, the old GUI's ids:
+/// The lobby's texts the screen shows, from its resource files (`crate::lobby::strings`, the old GUI's ids:
 /// `resource.name`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Texts {
@@ -119,7 +119,6 @@ pub struct Texts {
     pub lobby_music: String,
     pub show_games_in_progress: String,
     pub show_confirmations: String,
-    pub default_tab_label: String,
     pub connection_speed_label: String,
     pub connection_speeds: Vec<String>,
     pub username_label: String,
@@ -128,7 +127,6 @@ pub struct Texts {
     pub local_address_label: String,
     pub lan_broadcast_port_label: String,
     pub change_label: String,
-    pub choose_network_adapter: String,
     pub reset_filters: String,
     pub restore_defaults: String,
     pub browser: browser::Labels,
@@ -187,7 +185,6 @@ impl Texts {
             lobby_music: get("LobbyOptions", "LobbyMusic"),
             show_games_in_progress: get("LobbyOptions", "ShowGamesInProgress"),
             show_confirmations: get("LobbyOptions", "ShowConfirmations"),
-            default_tab_label: get("LobbyOptions", "DefaultTab"),
             connection_speed_label: get("LobbyOptions", "ConnectionSpeed"),
             connection_speeds,
             username_label: get("LobbyOptions", "UsernamePrompt"),
@@ -196,7 +193,6 @@ impl Texts {
             local_address_label: get("LobbyOptions", "LocalAddress"),
             lan_broadcast_port_label: get("LobbyOptions", "LANBroadcastPort"),
             change_label: get("LobbyOptions", "Change"),
-            choose_network_adapter: get("LobbyOptions", "ChooseNetworkAdapter"),
             reset_filters: get("LobbyOptions", "ResetFilters"),
             restore_defaults: get("LobbyOptions", "RestoreDefaults"),
             browser: browser::Labels::read(get),
@@ -398,13 +394,13 @@ pub enum Message {
     ConfirmCreateGame,
     CancelCreateGame,
     ToggleOptionFlag(LobbyOptionFlag),
-    CycleDefaultTab,
     CycleConnectionSpeed,
+    SetConnectionSpeed(usize),
     CycleLanUsername,
+    SetLanUsername(usize),
     AddLanUsername,
     RemoveLanUsername,
     ChangeLanBroadcastPort,
-    ChooseNetworkAdapter,
     ResetFilters,
     RestoreDefaults,
     HelpBack,
@@ -418,7 +414,7 @@ pub enum Message {
     HelpFindPrev,
 }
 
-/// The lobby's actions the screen asks for (run on the UI thread, `won/lan.rs`).
+/// The lobby's actions the screen asks for (run on the UI thread, `lobby_screens/lan.rs`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
     Inspect(info::Target, info::Request),
@@ -432,12 +428,10 @@ pub enum Action {
     JoinGame { target: info::Target, password: String },
     HostGame { name: String, password: String },
     SetOptionFlag { flag: LobbyOptionFlag, value: bool },
-    SetDefaultTab(String),
     SetConnectionSpeed(usize),
     AddLanUsername,
     RemoveLanUsername,
     ChangeLanBroadcastPort,
-    ChooseNetworkAdapter,
     ResetFilters,
     RestoreDefaults,
     HelpAction(HelpAction),
@@ -447,19 +441,19 @@ pub enum Action {
 /// The screen's pictures.
 #[derive(Clone)]
 pub struct Assets {
-    pub(super) won: WonSkinAssets,
-    /// The lobby's fonts (the installed translation's `_LobbyResource.cfg` fonts, `won::fonts`).
+    pub(super) skin: LobbySkinAssets,
+    /// The lobby's fonts (the installed translation's `_LobbyResource.cfg` fonts, `lobby_screens::fonts`).
     fonts: LobbyFonts,
 }
 
 impl Assets {
     #[cfg(test)]
     pub(crate) fn synthetic() -> Assets {
-        Assets { won: WonSkinAssets::synthetic(), fonts: LobbyFonts::for_language("en") }
+        Assets { skin: LobbySkinAssets::synthetic(), fonts: LobbyFonts::for_language("en") }
     }
 
     pub fn load() -> Result<Assets, String> {
-        Ok(Assets { won: WonSkinAssets::load()?, fonts: LobbyFonts::installed() })
+        Ok(Assets { skin: LobbySkinAssets::load()?, fonts: LobbyFonts::installed() })
     }
 }
 
@@ -484,20 +478,20 @@ pub struct LanLobbyScreen {
 }
 
 impl LanLobbyScreen {
-    /// The lobby's pictures to upload before the first frame ([`WonSkinAssets::preload_images`]).
+    /// The lobby's pictures to upload before the first frame ([`LobbySkinAssets::preload_images`]).
     pub fn preload_images(&self) -> Vec<iced_core::image::Handle> {
-        self.assets.won.preload_images()
+        self.assets.skin.preload_images()
     }
 
-    /// The scale the frame is drawn at (the mono text is drawn where it is 1, see `won::fonts::lobby_text`).
+    /// The scale the frame is drawn at (the mono text is drawn where it is 1, see `lobby_screens::fonts::lobby_text`).
     pub fn set_render_scale(&mut self, scale: f32) {
         self.fonts.set_render_scale(scale);
     }
 
-    /// The lobby's option button (`OptionButton`) labelled `label` in its MediumFont (`won::fonts::lobby_label`).
-    fn option_button(&self, label: impl Into<String>, sx: f32, sy: f32) -> WonButton<Message> {
+    /// The lobby's option button (`OptionButton`) labelled `label` in its MediumFont (`lobby_screens::fonts::lobby_label`).
+    fn option_button(&self, label: impl Into<String>, sx: f32, sy: f32) -> LobbyButton<Message> {
         let medium = self.assets.fonts.get(LobbyFontId::Medium);
-        WonButton::new(self.assets.won.option_button.clone(), label, medium.px(sy) as f32, sx, sy).lobby_font(
+        LobbyButton::new(self.assets.skin.option_button.clone(), label, medium.px(sy) as f32, sx, sy).lobby_font(
             &self.fonts,
             medium,
             sy,
@@ -726,22 +720,17 @@ impl LanLobbyScreen {
                 *slot = !*slot;
                 vec![Action::SetOptionFlag { flag, value: *slot }]
             }
-            Message::CycleDefaultTab => {
-                let t = &self.snapshot.texts;
-                let choices = [&t.title, &t.direct_connect, &t.options_tab, &t.help_tab];
-                let cur = choices
-                    .iter()
-                    .position(|c| c.eq_ignore_ascii_case(&self.snapshot.options.default_tab))
-                    .unwrap_or(0);
-                let next = choices[(cur + 1) % choices.len()].clone();
-                self.snapshot.options.default_tab = next.clone();
-                vec![Action::SetDefaultTab(next)]
-            }
             Message::CycleConnectionSpeed => {
                 let count = self.snapshot.texts.connection_speeds.len().max(1);
                 let next = (self.snapshot.options.connection_speed_index + 1) % count;
-                self.snapshot.options.connection_speed_index = next;
-                vec![Action::SetConnectionSpeed(next)]
+                self.update(Message::SetConnectionSpeed(next))
+            }
+            Message::SetConnectionSpeed(idx) => {
+                if idx >= self.snapshot.texts.connection_speeds.len() {
+                    return Vec::new();
+                }
+                self.snapshot.options.connection_speed_index = idx;
+                vec![Action::SetConnectionSpeed(idx)]
             }
             Message::CycleLanUsername => {
                 let names = &self.snapshot.options.usernames;
@@ -749,7 +738,10 @@ impl LanLobbyScreen {
                     return Vec::new();
                 }
                 let cur = names.iter().position(|n| n == &self.snapshot.options.selected_username).unwrap_or(0);
-                let next = names[(cur + 1) % names.len()].clone();
+                self.update(Message::SetLanUsername((cur + 1) % names.len()))
+            }
+            Message::SetLanUsername(idx) => {
+                let Some(next) = self.snapshot.options.usernames.get(idx).cloned() else { return Vec::new() };
                 self.snapshot.options.selected_username = next.clone();
                 self.snapshot.player_name = next.clone();
                 vec![Action::SetPlayerName(next)]
@@ -757,7 +749,6 @@ impl LanLobbyScreen {
             Message::AddLanUsername => vec![Action::AddLanUsername],
             Message::RemoveLanUsername => vec![Action::RemoveLanUsername],
             Message::ChangeLanBroadcastPort => vec![Action::ChangeLanBroadcastPort],
-            Message::ChooseNetworkAdapter => vec![Action::ChooseNetworkAdapter],
             Message::ResetFilters => {
                 self.snapshot.server_lists = Default::default();
                 vec![Action::ResetFilters]
@@ -810,18 +801,18 @@ impl LanLobbyScreen {
                 self.push_password_layers(&mut layers, size, sx, sy);
             }
         }
-        skin::won_root_chrome_tabs(
-            &self.assets.won,
+        skin::lobby_root_chrome_tabs(
+            &self.assets.skin,
             size,
-            [&t.title, &t.direct_connect, &t.game_tab, &t.options_tab, &t.help_tab],
-            [
+            &[&t.title, &t.direct_connect, &t.game_tab, &t.options_tab, &t.help_tab],
+            &[
                 Some("lan_tab_lan"),
                 Some("lan_tab_direct"),
                 Some("lan_tab_game"),
                 Some("lan_tab_options"),
                 Some("lan_tab_help"),
             ],
-            [
+            &[
                 Some(Message::SelectTab(LanTab::Lan)),
                 Some(Message::SelectTab(LanTab::DirectConnect)),
                 self.snapshot.in_staging.then_some(Message::SelectTab(LanTab::Game)),
@@ -843,11 +834,11 @@ impl LanLobbyScreen {
         size: Size,
     ) {
         let t = &self.snapshot.texts;
-        let won = &self.assets.won;
-        let lan = &won.layout.lan;
+        let skin = &self.assets.skin;
+        let lan = &skin.layout.lan;
         // The tab bar and banner keep their native pixel sizes at every resolution.
         // Fit both rows of interactive headers inside the area between them.
-        let tab_bg = won.layout.root.tab_bg;
+        let tab_bg = skin.layout.root.tab_bg;
         let sx = 1.0 + (size.width.round() - DESIGN.width) / (tab_bg[2] - tab_bg[0]);
         let sy = 1.0 + (size.height.round() - DESIGN.height) / (tab_bg[3] - tab_bg[1]);
         let is_direct = self.snapshot.active_tab == LanTab::DirectConnect;
@@ -986,8 +977,8 @@ impl LanLobbyScreen {
     ) {
         let t = &self.snapshot.texts;
         let o = &self.snapshot.options;
-        let won = &self.assets.won;
-        let opt = &won.layout.options;
+        let skin = &self.assets.skin;
+        let opt = &skin.layout.options;
         let lbl_px = self.assets.fonts.get(LobbyFontId::Default).px(sy) as f32;
         let default = self.assets.fonts.get(LobbyFontId::Default);
 
@@ -1024,7 +1015,7 @@ impl LanLobbyScreen {
         for (i, (key, flag, checked, label)) in checks.into_iter().enumerate() {
             let y0 = opt.check_y0 + (i as f32) * opt.check_step;
             let chk: Element<'_, Message, R> =
-                WonCheck::new(won.checkbox.clone(), checked, label.to_owned(), lbl_px, sx, sy)
+                LobbyCheck::new(skin.checkbox.clone(), checked, label.to_owned(), lbl_px, sx, sy)
                     .lobby_font(&self.fonts, default, sy)
                     .on_press_maybe(Some(Message::ToggleOptionFlag(flag)))
                     .into();
@@ -1035,31 +1026,7 @@ impl LanLobbyScreen {
             ));
         }
 
-        // Right column of Common Options: Default Tab, Connection Speed, Username + Add/Remove
-        let default_tab_val = if o.default_tab.is_empty() { t.title.clone() } else { o.default_tab.clone() };
-        let tab_combo: Element<'_, Message, R> =
-            WonCombo::new(won.combo_button.clone(), default_tab_val.clone(), lbl_px, sx, sy, true)
-                .lobby_font(&self.fonts, default, sy)
-                .on_press_maybe(Some(Message::CycleDefaultTab))
-                .into();
-        layers.push(place_design(
-            opt.default_tab_combo,
-            size,
-            ProbeWrap::new("lan_opt_default_tab", default_tab_val, tab_combo),
-        ));
-        layers.push(place_design(
-            opt.default_tab_label,
-            size,
-            container(
-                text(t.default_tab_label.trim_end_matches(':').to_owned())
-                    .size(lbl_px)
-                    .font(normal())
-                    .color(Color::WHITE),
-            )
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .align_y(alignment::Vertical::Center),
-        ));
+        // Right column of Common Options: Connection Speed, Username + Add/Remove
 
         let speed_val = t
             .connection_speeds
@@ -1068,9 +1035,17 @@ impl LanLobbyScreen {
             .cloned()
             .unwrap_or_default();
         let speed_combo: Element<'_, Message, R> =
-            WonCombo::new(won.combo_button.clone(), speed_val.clone(), lbl_px, sx, sy, true)
+            LobbyCombo::new(skin.combo_button.clone(), speed_val.clone(), lbl_px, sx, sy, true)
                 .lobby_font(&self.fonts, default, sy)
                 .on_press_maybe(Some(Message::CycleConnectionSpeed))
+                .list(
+                    t.connection_speeds
+                        .iter()
+                        .enumerate()
+                        .map(|(i, s)| (s.clone(), Message::SetConnectionSpeed(i)))
+                        .collect(),
+                    Some(o.connection_speed_index),
+                )
                 .into();
         layers.push(place_design(opt.speed_combo, size, ProbeWrap::new("lan_opt_speed", speed_val, speed_combo)));
         layers.push(place_design(
@@ -1093,9 +1068,13 @@ impl LanLobbyScreen {
             o.selected_username.clone()
         };
         let user_combo: Element<'_, Message, R> =
-            WonCombo::new(won.combo_button.clone(), user_val.clone(), lbl_px, sx, sy, true)
+            LobbyCombo::new(skin.combo_button.clone(), user_val.clone(), lbl_px, sx, sy, true)
                 .lobby_font(&self.fonts, default, sy)
                 .on_press_maybe(Some(Message::CycleLanUsername))
+                .list(
+                    o.usernames.iter().enumerate().map(|(i, n)| (n.clone(), Message::SetLanUsername(i))).collect(),
+                    o.usernames.iter().position(|n| n == &user_val),
+                )
                 .into();
         layers.push(place_design(opt.username_combo, size, ProbeWrap::new("lan_opt_username", user_val, user_combo)));
         layers.push(place_design(
@@ -1173,17 +1152,6 @@ impl LanLobbyScreen {
             ProbeWrap::new("lan_opt_change_port", t.change_label.clone(), change_port_btn),
         ));
 
-        let adapter_btn: Element<'_, Message, R> = self
-            .option_button(t.choose_network_adapter.clone(), sx, sy)
-            .translucent(true)
-            .on_press(Message::ChooseNetworkAdapter)
-            .into();
-        layers.push(place_design(
-            opt.btn_choose_adapter,
-            size,
-            ProbeWrap::new("lan_opt_adapter", t.choose_network_adapter.clone(), adapter_btn),
-        ));
-
         // ---- Bottom-right Reset Filters / Restore Defaults buttons
         let reset_btn: Element<'_, Message, R> = self
             .option_button(t.reset_filters.clone(), sx, sy)
@@ -1220,7 +1188,7 @@ impl LanLobbyScreen {
             state: &self.snapshot.help,
             fonts: &self.fonts,
             lobby_fonts: &self.assets.fonts,
-            won: &self.assets.won,
+            skin: &self.assets.skin,
             query: &self.help_find_query,
             case_sensitive: self.help_case_sensitive,
             internet: false,
@@ -1249,18 +1217,18 @@ impl LanLobbyScreen {
         is_direct: bool,
     ) -> Element<'a, Message, R> {
         let t = &self.snapshot.texts;
-        let won = &self.assets.won;
+        let skin = &self.assets.skin;
 
         let header = server_list::Header {
             filters: self.snapshot.filters(),
             labels: &t.server_labels,
-            skin: won,
+            skin,
             scale: [sx, sy],
             message: Message::ServerList,
         };
         let col_cell = |col: Column, label: &str, w: Length| -> Element<'a, Message, R> {
             let title = header.filters.title(col, label);
-            let hdr_bg = NineSlicePanel::new(won.header_button.frames[0].clone(), 1.0, 1.0);
+            let hdr_bg = NineSlicePanel::new(skin.header_button.frames[0].clone(), 1.0, 1.0);
             // the header button's text (DefaultFont) 12 in and 6 down, as the lobby's TransparentHeader draws it
             let hdr_lbl =
                 container(self.lobby_cell(&title, LobbyFontId::Default, Color::WHITE, (12.0 * sx).round(), sy))
@@ -1275,7 +1243,7 @@ impl LanLobbyScreen {
             header.cell(col, label, w, top_btn.into())
         };
 
-        let lan = &won.layout.lan;
+        let lan = &skin.layout.lan;
         let cols: Element<'a, Message, R> = if is_direct {
             row![
                 col_cell(Column::Icon, &t.icon_name, Length::Fixed(lan.col_icon_w * sx)),
@@ -1316,7 +1284,7 @@ impl LanLobbyScreen {
             .into()
     }
 
-    /// A lobby text (`won::fonts::lobby_text`) at `(x, y)` from its cell's top-left, design pixels.
+    /// A lobby text (`lobby_screens::fonts::lobby_text`) at `(x, y)` from its cell's top-left, design pixels.
     fn lobby_cell<'a, R: UiRenderer + 'static>(
         &self,
         content: &str,
@@ -1326,7 +1294,7 @@ impl LanLobbyScreen {
         sy: f32,
     ) -> Element<'a, Message, R> {
         let lobby = self.assets.fonts.get(font);
-        let label: Element<'a, Message, R> = match won_fonts::lobby_text(&self.fonts, lobby, sy, content, color) {
+        let label: Element<'a, Message, R> = match lobby_fonts::lobby_text(&self.fonts, lobby, sy, content, color) {
             Some(t) => t.into(),
             None => text(content.to_owned())
                 .size(lobby.px(sy) as f32)
@@ -1350,8 +1318,8 @@ impl LanLobbyScreen {
         sy: f32,
         is_direct: bool,
     ) -> Element<'a, Message, R> {
-        let won = &self.assets.won;
-        let lan = &won.layout.lan;
+        let skin = &self.assets.skin;
+        let lan = &skin.layout.lan;
         let default_font = self.assets.fonts.get(LobbyFontId::Default);
         let line_h = self.fonts.get(Face::Sans, default_font.px(sy), false).map_or(16.0, |f| f.line_height() as f32);
         let row_h = (line_h.max(16.0 * sy) + 2.0 * sy).round();
@@ -1360,7 +1328,7 @@ impl LanLobbyScreen {
         let mut rows = column![].width(Length::Fill);
         for (idx, (_, game)) in self.snapshot.visible_games().into_iter().enumerate() {
             let selected = self.snapshot.selected_game == Some(game.key);
-            let color = if game.in_progress { won.layout.skin.text_disabled } else { Color::WHITE };
+            let color = if game.in_progress { skin.layout.skin.text_disabled } else { Color::WHITE };
             let at = |x: f32, y: f32, e: Element<'a, Message, R>| -> Element<'a, Message, R> {
                 container(e).padding(iced_core::Padding { left: x, top: y, ..iced_core::Padding::ZERO }).into()
             };
@@ -1378,17 +1346,17 @@ impl LanLobbyScreen {
                 map: &game.map_type,
                 labels: &self.snapshot.texts.game_info,
                 menu: &self.game_menu,
-                skin: won,
+                skin,
                 scale: [sx, sy],
                 message: Message::GameInfo,
             };
-            let arrow = if game.details.show { &won.game_open_icon } else { &won.game_closed_icon };
+            let arrow = if game.details.show { &skin.game_open_icon } else { &skin.game_closed_icon };
             let mut icon_cell = iced_widget::Stack::new().push(at((15.0 * sx).round(), icon_y, picture(arrow)));
             if game.has_password {
-                icon_cell = icon_cell.push(at(0.0, icon_y, picture(&won.password_icon)));
+                icon_cell = icon_cell.push(at(0.0, icon_y, picture(&skin.password_icon)));
             }
             let skill_cell: Element<'a, Message, R> = match game.skill {
-                s @ 1..=4 => at(0.0, icon_y, picture(&won.skill_icons[usize::from(s) - 1])),
+                s @ 1..=4 => at(0.0, icon_y, picture(&skin.skill_icons[usize::from(s) - 1])),
                 _ => Space::new().into(),
             };
             let players = format!("{}/{}", game.players, game.max_players);
@@ -1464,14 +1432,14 @@ impl LanLobbyScreen {
     ) {
         let t = &self.snapshot.texts;
         let f = &self.create_form;
-        let won = &self.assets.won;
+        let skin = &self.assets.skin;
         let lbl_px = (12.0 * sy).max(9.0);
 
         // `Dialog2.png` 9-slice modal directly over full-brightness browser (no dark dim backdrop)
         layers.push(place_design(
-            won.layout.lan.create_modal,
+            skin.layout.lan.create_modal,
             size,
-            NineSlicePanel::new(won.dialog_back.clone(), sx, sy),
+            NineSlicePanel::new(skin.dialog_back.clone(), sx, sy),
         ));
 
         // Header: title + close button + separator
@@ -1483,7 +1451,7 @@ impl LanLobbyScreen {
         layers.push(place_design(
             [620.0, 267.0, 640.0, 287.0],
             size,
-            WonSpriteButton::new(won.close_button.clone(), Some(Message::CancelCreateGame)),
+            LobbySpriteButton::new(skin.close_button.clone(), Some(Message::CancelCreateGame)),
         ));
         layers.push(place_design([378.0, 284.0, 615.0, 286.0], size, EtchedSeparator));
 
@@ -1506,7 +1474,7 @@ impl LanLobbyScreen {
             .size((12.0 * sy).max(9.0))
             .font(normal())
             .padding([2.0 * sy, 4.0 * sx])
-            .style(subtle_input_style);
+            .style(name_input_style);
         layers.push(place_design(
             [472.0, 299.0, 638.0, 315.0],
             size,
@@ -1524,7 +1492,7 @@ impl LanLobbyScreen {
         layers.push(place_design(
             [470.0, 328.0, 640.0, 350.0],
             size,
-            WonCombo::<Message>::new(won.combo_button.clone(), t.status_open.clone(), lbl_px, sx, sy, true),
+            LobbyCombo::<Message>::new(skin.combo_button.clone(), t.status_open.clone(), lbl_px, sx, sy, true),
         ));
 
         // Radio buttons: Open to Public / Password Protect
@@ -1532,12 +1500,12 @@ impl LanLobbyScreen {
         layers.push(place_design(
             [383.0, 363.0, 560.0, 383.0],
             size,
-            WonCheck::<Message>::new(won.radio.clone(), !has_pw, t.open_to_public.clone(), lbl_px, sx, sy),
+            LobbyCheck::<Message>::new(skin.radio.clone(), !has_pw, t.open_to_public.clone(), lbl_px, sx, sy),
         ));
         layers.push(place_design(
             [383.0, 396.0, 560.0, 416.0],
             size,
-            WonCheck::<Message>::new(won.radio.clone(), has_pw, t.password_protect.clone(), lbl_px, sx, sy),
+            LobbyCheck::<Message>::new(skin.radio.clone(), has_pw, t.password_protect.clone(), lbl_px, sx, sy),
         ));
 
         // Password input (subtle/transparent when empty, always probed for tests & password entry)
@@ -1585,18 +1553,18 @@ impl LanLobbyScreen {
         sy: f32,
     ) {
         let t = &self.snapshot.texts;
-        let won = &self.assets.won;
+        let skin = &self.assets.skin;
 
         layers.push(place_design(
-            won.layout.lan.password_modal,
+            skin.layout.lan.password_modal,
             size,
-            NineSlicePanel::new(won.dialog_back.clone(), sx, sy),
+            NineSlicePanel::new(skin.dialog_back.clone(), sx, sy),
         ));
         // the lobby's PasswordDialog at 1024 x 768 (measured from its frame: GenericDialog.cfg's title, close button
         // and rule as every lobby prompt draws them): the title (TitleFont) 30 in and 8 down, the close button 30 in
         // from the right and 10 down, the etched rule 27 down from 25 in to 55 from the right, the password input
         // (no label, a 2-pixel sunken bevel) the dialog's width, OK and Cancel (100 x 29) below it 10 apart
-        let [left, top, right, _] = won.layout.lan.password_modal;
+        let [left, top, right, _] = skin.layout.lan.password_modal;
         layers.push(place_design(
             [left + 30.0, top + 8.0, right - 57.0, top + 28.0],
             size,
@@ -1605,7 +1573,7 @@ impl LanLobbyScreen {
         layers.push(place_design(
             [right - 50.0, top + 10.0, right - 30.0, top + 30.0],
             size,
-            WonSpriteButton::new(won.close_button.clone(), Some(Message::CancelJoin)),
+            LobbySpriteButton::new(skin.close_button.clone(), Some(Message::CancelJoin)),
         ));
         layers.push(place_design([left + 25.0, top + 27.0, right - 55.0, top + 30.0], size, EtchedSeparator));
         let input_rect = [407.0, 363.0, 617.0, 384.0];
@@ -1663,6 +1631,13 @@ fn input_style(_theme: &iced_core::Theme, status: text_input::Status) -> text_in
         value: Color::WHITE,
         selection: ROW_SELECTED_BG,
     }
+}
+
+/// The create form's name field: [`subtle_input_style`] with its text always shown. A text input's status comes from
+/// the window's redraw requests, which the game's overlay sends only while an input method composes, so the field
+/// is drawn unfocused (its status `Disabled`) as it is typed into and the subtle style's text would not be seen.
+fn name_input_style(theme: &iced_core::Theme, status: text_input::Status) -> text_input::Style {
+    text_input::Style { value: Color::WHITE, ..subtle_input_style(theme, status) }
 }
 
 fn subtle_input_style(_theme: &iced_core::Theme, status: text_input::Status) -> text_input::Style {

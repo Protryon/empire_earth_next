@@ -1,0 +1,42 @@
+--- a/classic_lua/walls.lua
++++ b/classic_lua/walls.lua
+@@ -167,6 +167,31 @@
+     return way
+ end
+
++-- Trial: build Copper walls near home or under a working tower.
++-- A distant choke without cover can wait for Bronze.
++local function covered_gate(view, memory, ax, ay, bx, by)
++    if view.epoch ~= 2 or memory.t.deathmatch or not view.town_x or view.town_x < 0 then return true end
++    local x, y = (ax + bx) // 2, (ay + by) // 2
++    if d2(x, y, view.town_x, view.town_y) <= 24 * 24 then return true end
++    local towers = R.memo("wall_towers", function()
++        local list = {}
++        for _, id in ipairs(ai.units{category = "building", built = true}) do
++            local u = R.unit(id)
++            if u and (u.attack or 0) > 0 and u.type:find("tower") then
++                local offset = (R.class_of(u.type).size or 0) // 2
++                local range = (u.range or 0) // 100
++                list[#list + 1] = {x = u.x + offset, y = u.y + offset, reach = range * range}
++            end
++        end
++        return list
++    end)
++    for _, t in ipairs(towers) do
++        if d2(t.x, t.y, x, y) <= t.reach then return true end
++    end
++    print(string.format("classic_lua wall.exposed at=%d,%d", x, y))
++    return false
++end
++
+ local function line_cost_ok(view, memory, ax, ay, bx, by)
+     local class = WALLS[view.epoch]
+     if class == nil then
+@@ -174,6 +199,7 @@
+     end
+     local n = #ai.wall_line(ax, ay, bx, by)
+     return U().can_afford(view, memory, U().cost(class), n, class)
++        and covered_gate(view, memory, ax, ay, bx, by)
+ end
+
+ local function gate_near(x, y, r2)

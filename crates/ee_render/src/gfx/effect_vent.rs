@@ -12,17 +12,18 @@
 //! The jets are a Rust list the record owns (`vent.parts`, made on first use, freed with the record). The C++ host
 //! answers the tag points (`vent_lists`, `vent_count`, `vent_offsets`, `vent_points`) and places the sub-effects.
 
+use crate::gestate::{BlendFactor, ZBufferMode};
+use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
-use crate::gfx::effect_state::{identity, random, random_float, random_long, EeGfxEffectRecord};
+use crate::gfx::effect_state::{identity, EeGfxEffectRecord};
 use crate::gfx::lighting::EeGfxLighting;
-use crate::gfx::raster::{BLEND_INV_SRC_ALPHA, BLEND_ONE, BLEND_SRC_ALPHA, ZBUFFER_TEST_ONLY};
 
 /// `kEffect3DDamageVent`
-pub const EE_GFX_EFFECT_KIND_DAMAGE_VENT: i32 = 0x35;
+pub const EE_GFX_EFFECT_KIND_DAMAGE_VENT: EffectKind = EffectKind(0x35);
 
 /// ms between two matches of the jets to the damage.
 const COUNT_CHECK_TIME: f32 = 2000.0;
@@ -76,16 +77,16 @@ impl EeGfxVentPart {
 }
 
 /// The jets (`mParts`).
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct EeGfxVentParts {
     pub list: Vec<EeGfxVentPart>,
 }
 
 /// The damage vent's state.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct EeGfxEffectVent {
     /// `mParts` (made on first use; owned by the record)
-    pub parts: *mut EeGfxVentParts,
+    pub parts: Option<Box<EeGfxVentParts>>,
     /// `mDrawCount`: the queue's jet count
     pub draw_count: u32,
     /// `mNextCountCheckTime`: ms to the next match of the jets to the damage
@@ -94,7 +95,7 @@ pub struct EeGfxEffectVent {
 
 impl Default for EeGfxEffectVent {
     fn default() -> EeGfxEffectVent {
-        EeGfxEffectVent { parts: std::ptr::null_mut(), draw_count: 0, next_count_time: 0.0 }
+        EeGfxEffectVent { parts: None, draw_count: 0, next_count_time: 0.0 }
     }
 }
 
@@ -127,14 +128,8 @@ pub struct EeGfxFrames {
 ///
 /// # Safety
 /// `r` is a live record; no other reference to its jets lives.
-pub(crate) fn parts<'a>(r: &mut EeGfxEffectRecord) -> &'a mut Vec<EeGfxVentPart> {
-    // SAFETY: the function's contract; the list is the record's own Box
-    unsafe {
-        if r.vent.parts.is_null() {
-            r.vent.parts = Box::into_raw(Box::default());
-        }
-        &mut (*r.vent.parts).list
-    }
+pub(crate) fn parts(r: &mut EeGfxEffectRecord) -> &mut Vec<EeGfxVentPart> {
+    &mut r.vent.parts.get_or_insert_with(Box::default).list
 }
 
 /// `Aim`: the jet's orientation from its vent's offset towards its aim's, turned to the jet axis.
@@ -151,6 +146,7 @@ fn aim<H: Effect3DHost>(tag: i32, h: &mut H) -> GeTransformation {
 /// # Safety
 /// As `damage_vent`.
 fn step<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, health: f32, h: &mut H) -> i32 {
+    let rng = h.effect_random();
     let position = h.unit_position();
     let mut t = identity();
     t.m[0][3] = position.x;
@@ -160,7 +156,7 @@ fn step<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, healt
     t.m[3] = [0.0, 0.0, 0.0, 1.0];
     // SAFETY (every access below): the function's contract; no reference to the record lives across a host call
     r.transformation = t;
-    h.move_to(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
+    h.move_to_transformation(r);
     let elapsed = g.tick_time;
     let due = {
         r.vent.next_count_time -= elapsed;
@@ -180,7 +176,7 @@ fn step<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, healt
                 list.pop();
             }
         } else if have < wanted {
-            let mut tag = random_long(0, count.wrapping_sub(1) as i32);
+            let mut tag = rng.random_long(0, count.wrapping_sub(1) as i32);
             let list = parts(r);
             let mut other = 0;
             while other < list.len() {
@@ -194,7 +190,7 @@ fn step<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, healt
                     other = 0;
                 }
             }
-            let mut part = EeGfxVentPart::new(tag, random_float(g.param3, g.param4));
+            let mut part = EeGfxVentPart::new(tag, rng.random_float(g.param3, g.param4));
             if !g.flag1 {
                 part.orientation = aim(tag, h);
             }
@@ -265,11 +261,11 @@ fn step<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, healt
             if !(p.next_sub <= 0.0) {
                 continue;
             }
-            p.next_sub = random_float(g.param6, g.param7);
+            p.next_sub = rng.random_float(g.param6, g.param7);
             let spread = g.param8;
-            let z = (0.5 - random()) * spread + points.from.z;
-            let y = (0.5 - random()) * spread + points.from.y;
-            let x = (0.5 - random()) * spread + points.from.x;
+            let z = (0.5 - rng.random()) * spread + points.from.z;
+            let y = (0.5 - rng.random()) * spread + points.from.y;
+            let x = (0.5 - rng.random()) * spread + points.from.x;
             Ge3DPoint { x, y, z }
         };
         h.place_linked(&place);
@@ -297,7 +293,7 @@ pub fn damage_vent<H: Effect3DHost>(
             res
         }
         EeGfxEffect3DOp::Queue => {
-            let res = h.base_queue();
+            let res = h.base_queue(r);
             if res == 0 {
                 // SAFETY: the function's contract; the list is the record's
                 let list = parts(r);
@@ -319,12 +315,12 @@ pub fn damage_vent<H: Effect3DHost>(
             let mut res = 0;
             x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
             let fog = x.get_fog();
-            x.set_zbuffer(ZBUFFER_TEST_ONLY);
+            x.set_zbuffer(ZBufferMode::TestOnly);
             x.set_shading_source(0);
             if g.flag2 {
-                x.set_blending(BLEND_ONE, BLEND_ONE);
+                x.set_blending(BlendFactor::One, BlendFactor::One);
             } else {
-                x.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
+                x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
             }
             x.lighting(EeGfxLighting::White);
             x.model_own_texture(model, texture);

@@ -52,16 +52,16 @@ Each call site is classified into one of:
 | `src/net/client.rs:737-738` | `self.host.real_time()` | `CommRecv` remaining silence step after empty read |
 | `src/net/client.rs:826` | `self.host.real_time()` | `CommRecv` timestamp read on connection-lost transition |
 | `src/net/client.rs:836` | `self.host.real_time()` | `CommRecv` reset `last_time` after silence step warning/timeout |
-| `src/net/server.rs:211` | `EeNetMmOp::Time => s.host.real_time()` | `NEMessageManager` clock (feeds RTT & xfer progress below) |
+| `src/net/server.rs` | `Back::time`: `self.s().host.real_time()` | `NEMessageManager` clock (feeds RTT & xfer progress below) |
 | `src/net/server.rs:654` | `s.host.real_time()` | `NESynchronousServer` `application_start_time` |
 | `src/net/server.rs:1189-1190` | `self.host.real_time()` | `send_communications_tick` 3 s keepalive ping interval (`MSG_PLAYER_CONNECTION_CHECK`) |
 | `src/net/server.rs:1376` | `self.host.wait_any_real(&events, timeout)` | Server `CommMain` S2AW timeout & 20 s reconnect wait |
 | `src/net/server.rs:1422,1434,1441,1452,1486,1495,1499` | `self.host.real_time()` | Server `CommMain` S2AW deadline/retry & reconnect wait deadlines (20 s / 3 s migrated) |
 | `src/net/server.rs:1596` | `self.host.wait_any_real(&events, timeout)` | Server `CommXfer` 500 ms file-transfer pump interval |
 | `src/net/server.rs:1613` | `self.host.sleep_real(1)` | Server `CommXfer` 1 ms yield between transfer pumps |
-| `src/net/msgmgr.rs:356` | `self.host.time()` (via `EeNetMmOp::Time`) | Client RTT calculation (`now - time_sent`) |
-| `src/net/msgmgr.rs:503,505` | `self.host.time()` (via `EeNetMmOp::Time`) | File-transfer progress notification throttle (2 s) |
-| `src/net/msgmgr.rs:653` | `self.host.time()` (via `EeNetMmOp::Time`) | Guaranteed message `time_sent` timestamp for RTT |
+| `src/net/msgmgr.rs:356` | `self.host.time()` (via the server's `Back::time`) | Client RTT calculation (`now - time_sent`) |
+| `src/net/msgmgr.rs:503,505` | `self.host.time()` (via the server's `Back::time`) | File-transfer progress notification throttle (2 s) |
+| `src/net/msgmgr.rs:653` | `self.host.time()` (via the server's `Back::time`) | Guaranteed message `time_sent` timestamp for RTT |
 | `src/net/tcp_host.rs:111-116` | `PlatHost::sleep_ms` / `PlatHost::time_ms` | `ee_net_tcp::Host` real-time sleep & clock backing LAN discovery and xfer retries |
 
 ### Unscaled / infinite waits (no change needed) — 6 groups

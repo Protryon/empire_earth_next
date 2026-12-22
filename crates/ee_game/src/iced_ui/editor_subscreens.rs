@@ -1,21 +1,21 @@
 //! Scenario Editor sub-dialogs in iced (`docs/progress/iced-migration-plan.md`, Phase 2.5):
 //!
-//! - **Map** (`screens/editor_map.rs`, `EEUIFSEMap`): Blank / Random / Elevation File map generation, size, terrain,
+//! - **Map** (`editor/editor_map.rs`, `EEUIFSEMap`): Blank / Random / Elevation File map generation, size, terrain,
 //!   style, seed, elevation cutoff/depth parameters, and `Create Map`.
-//! - **Players** (`screens/editor_players.rs`, `EESEPlayerScreen`): Player selector, General / Diplomacy / AI / Game
+//! - **Players** (`editor/editor_players.rs`, `EESEPlayerScreen`): Player selector, General / Diplomacy / AI / Game
 //!   Options sub-pages, player attributes, diplomacy stance matrix, and AI flags.
-//! - **Areas** (`screens/editor_area.rs`, `EESETSArea`): Scenario areas hierarchy (`TreeView`), Rectangular vs Town
+//! - **Areas** (`editor/editor_area.rs`, `EESETSArea`): Scenario areas hierarchy (`TreeView`), Rectangular vs Town
 //!   Tile mode, coordinates inspector (`PropertyGrid`), list management, and `Center Camera`.
-//! - **Instructions** (`screens/editor_instructions.rs`, `EESEInstructions`): Map/Movie/Sound media files,
+//! - **Instructions** (`editor/editor_instructions.rs`, `EESEInstructions`): Map/Movie/Sound media files,
 //!   Instructions/Hints/History/Aftermath texts, Localization file, Import/Export, and `///` text lookup.
-//! - **Groups** (`screens/editor_unit.rs`): Scenario unit list view (`TreeView`) and properties (`PropertyGrid`).
-//! - **Tech** (`screens/editor_players.rs`): Per-player tech tree page with 4 unit-type radios, Enabled/Disabled tech
+//! - **Groups** (`editor/editor_unit.rs`): Scenario unit list view (`TreeView`) and properties (`PropertyGrid`).
+//! - **Tech** (`editor/editor_players.rs`): Per-player tech tree page with 4 unit-type radios, Enabled/Disabled tech
 //!   lists, 4 move-arrow buttons (`>`, `<`, `>>`, `<<`), and `Display Epochs` checkbox.
 //!
 //! Pure safe Rust, generic over [`ee_iced::UiRenderer`] for both `iced_wgpu` and `iced_tiny_skia`,
-//! dispatching strictly through `screens::scenario_editor_ffi` and safe toolkit control triggers (never `with_world_mut`).
+//! dispatching strictly through `editor::scenario_editor_ffi` and safe toolkit control triggers (never `with_world_mut`).
 
-use crate::screens::editor_area::{AreaMode, TriggerArea};
+use crate::editor::editor_area::{AreaMode, TriggerArea};
 use std::collections::BTreeMap;
 
 use ee_iced::{
@@ -25,23 +25,23 @@ use ee_iced::{
 use iced_core::{alignment, Background, Border, Color, ContentFit, Length, Rectangle, Size};
 use iced_widget::{button, column, container, image, mouse_area, row, scrollable, text, text_input, Space, Stack};
 
-use super::scenario_editor::{self, EditorChromeAssets, ToolbarAction};
+use super::scenario_editor::{self, EditorChromeAssets, ToolbarAction, ToolbarCommand};
 use super::theme;
-use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
-use crate::gamecpp::startup::{FONT_ARIAL18, FONT_U531930, FONT_U531934, FONT_U531938};
-use crate::screens::editor_groups::{TAB_INSTRUCTIONS, TAB_MAP, TAB_PLAYERS, TAB_TRIGGERS, TAB_UNITS};
-use crate::screens::editor_players::{
+use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout, ToggleBox};
+use crate::editor::editor_groups::{TAB_INSTRUCTIONS, TAB_MAP, TAB_PLAYERS, TAB_TRIGGERS, TAB_UNITS};
+use crate::editor::editor_players::{
     PlayerPage, TechArrow, TechFilter, EE_SCREENS_SEPL_IDS_ALL_PLAYERS, EE_SCREENS_SEPL_IDS_DISABLE_TECHNOLOGIES,
     EE_SCREENS_SEPL_IDS_DISPLAY_EPOCHS, EE_SCREENS_SEPL_IDS_ENABLE_TECHNOLOGIES, EE_SCREENS_SEPL_IDS_END_EPOCH,
     EE_SCREENS_SEPL_IDS_LOBBY_RESOURCES, EE_SCREENS_SEPL_IDS_MAX_PLAYERS, EE_SCREENS_SEPL_IDS_RESOURCE_NAME_FIRST,
     EE_SCREENS_SEPL_IDS_SE_ACTIVE, EE_SCREENS_SEPL_IDS_SE_CIVILIZATION, EE_SCREENS_SEPL_IDS_SE_HUMAN,
     EE_SCREENS_SEPL_IDS_SE_PLAYER, EE_SCREENS_SEPL_IDS_START_EPOCH, EE_SCREENS_SEPL_IDS_UNIT_TYPES,
 };
-use crate::screens::scenario_editor::{
+use crate::editor::scenario_editor::{
     EE_SCREENS_SE_ALPHA_SORT, EE_SCREENS_SE_CENTER_CAMERA_ON_AREA, EE_SCREENS_SE_DEC_PRIORITY,
     EE_SCREENS_SE_DELETE_ENTRY, EE_SCREENS_SE_DUPLICATE_ENTRY, EE_SCREENS_SE_INC_PRIORITY, EE_SCREENS_SE_NEW_ENTRY,
     EE_SCREENS_SE_NEW_PLAYER, EE_SCREENS_SE_OPEN_CIV_BUILDER,
 };
+use crate::gamecpp::startup::{FONT_ARIAL18, FONT_U531930, FONT_U531934, FONT_U531938};
 use help::HelpPopup;
 
 mod instructions;
@@ -93,11 +93,11 @@ pub const CTL_PLAYERS_ALL_AI_FIRST: u32 = 408;
 pub const CTL_PLAYERS_ALL_SLIDER: u32 = 416;
 pub const CTL_PLAYERS_ALL_SLIDER_LABEL: u32 = 417;
 /// The options page's sliders (the game's unit limit, the wonders for victory) and its five check boxes.
-pub use crate::screens::editor_players::options::{
+pub use crate::editor::editor_players::options::{
     CHECKS as CTL_OPT_CHECKS, UNIT_LIMIT as CTL_OPT_UNIT_LIMIT, WONDERS as CTL_OPT_WONDERS,
 };
 /// The diplomacy grid's first button: the upper triangle's pairs from here in `pair_index` order.
-pub const CTL_PLAYERS_DIPLOMACY_BASE: u32 = crate::screens::editor_players::DIPLOMACY_FIRST;
+pub const CTL_PLAYERS_DIPLOMACY_BASE: u32 = crate::editor::editor_players::DIPLOMACY_FIRST;
 pub const CTL_TECH_ENABLED_LIST: u32 = 0x154;
 pub const CTL_TECH_DISABLED_LIST: u32 = 0x155;
 pub const CTL_UNIT_LIST: u32 = 0x3f1;
@@ -113,13 +113,13 @@ pub const INSTR_FILE_COMBOS: [u32; 3] = [CTL_INSTR_MAP_FILES, CTL_INSTR_MOVIE_FI
 pub const CTL_INSTR_TEXT: u32 = 0x453;
 pub const CTL_INSTR_HINTS: u32 = 0x457;
 /// History has its own model key despite sharing the original Hints control id.
-pub const CTL_INSTR_HISTORY: u32 = crate::screens::editor_instructions::HISTORY;
+pub const CTL_INSTR_HISTORY: u32 = crate::editor::editor_instructions::HISTORY;
 /// The Instructions tab's text boxes: Enter runs the box's own Enter (the `///` text lookup's screen event).
 pub const INSTR_TEXT_BOXES: [u32; 3] = [CTL_INSTR_TEXT, CTL_INSTR_HINTS, CTL_INSTR_HISTORY];
 pub const CTL_INSTR_IMPORT: u32 = 0x458;
 pub const CTL_INSTR_EXPORT: u32 = 0x459;
 pub const CTL_INSTR_LOCALIZATION_LABEL: u32 = 0x45a;
-pub const CTL_INSTR_LOCALIZATION: u32 = crate::screens::editor_instructions::LOCALIZATION;
+pub const CTL_INSTR_LOCALIZATION: u32 = crate::editor::editor_instructions::LOCALIZATION;
 pub const CTL_LOAD_TEXT: u32 = 9;
 pub const CTL_HELP_LABEL: u32 = 0x10;
 pub const CTL_PLAYER_COMBO: u32 = 0x149;
@@ -159,7 +159,7 @@ const IDS_CPU: u32 = 30455;
 /// Layout bounds of the centered sub-dialog frame (fractional 1024 x 768 coordinates).
 pub const RECT_DIALOG: [f32; 4] = [0.04, 0.05, 0.96, 0.95];
 
-/// Returns `true` when `form_tab` (`screens::editor_groups::TAB_*`) is a full-view sub-screen tab
+/// Returns `true` when `form_tab` (`editor::editor_groups::TAB_*`) is a full-view sub-screen tab
 /// (`editor_form.rs`: only `TAB_PLAYERS` and `TAB_INSTRUCTIONS` have `full_view: true`).
 pub const fn is_subscreen_tab(form_tab: usize) -> bool {
     matches!(form_tab as u32, TAB_PLAYERS | TAB_INSTRUCTIONS)
@@ -221,7 +221,7 @@ impl SubscreenKind {
     }
 }
 
-pub use crate::screens::editor_map::MapMode;
+pub use crate::editor::editor_map::MapMode;
 
 impl MapMode {
     pub const fn string_id(self) -> u32 {
@@ -316,10 +316,10 @@ pub trait EditorSubscreensHost {
         0
     }
     fn active_tab_index(&mut self) -> usize;
-    fn game_options(&mut self) -> Option<crate::screens::editor_players::options::GameOptions> {
+    fn game_options(&mut self) -> Option<crate::editor::editor_players::options::GameOptions> {
         None
     }
-    fn diplomacy_grid(&mut self) -> Option<(crate::screens::editor_players::DiplomacyGrid, usize)> {
+    fn diplomacy_grid(&mut self) -> Option<(crate::editor::editor_players::DiplomacyGrid, usize)> {
         None
     }
     fn diplomacy_stance(&mut self, _a: usize, _b: usize) -> Option<DiplomaticStance> {
@@ -328,11 +328,11 @@ pub trait EditorSubscreensHost {
     fn player_color_rgb(&mut self, _player_idx: usize) -> [u8; 3] {
         [0, 0, 0]
     }
-    fn trigger_draft(&mut self) -> crate::screens::editor_tscreen::TriggerDraft {
+    fn trigger_draft(&mut self) -> crate::editor::editor_tscreen::TriggerDraft {
         Default::default()
     }
-    fn trigger_entries(&mut self) -> crate::screens::editor_tscreen::TriggerEntries {
-        crate::screens::editor_tscreen::TriggerEntries::default()
+    fn trigger_entries(&mut self) -> crate::editor::editor_tscreen::TriggerEntries {
+        crate::editor::editor_tscreen::TriggerEntries::default()
     }
     fn area_state(&mut self) -> TriggerArea {
         TriggerArea::default()
@@ -342,7 +342,7 @@ pub trait EditorSubscreensHost {
         None
     }
     /// List `control`'s window and its scroll bar's thumb, as the toolkit holds them.
-    fn tech_marks(&mut self, _control: u32) -> Vec<usize> {
+    fn tech_marks(&mut self, _control: u32, _sim_world: &ee_sim::World) -> Vec<usize> {
         Vec::new()
     }
     fn list_scroll(&mut self, _control: u32) -> Option<scroll::ListScroll> {
@@ -402,7 +402,7 @@ impl DiplomacyCell {
 /// The diplomacy grid's buttons in their making order: each pair `row < col` of the 16 players.
 pub fn diplomacy_pairs() -> impl Iterator<Item = (u32, u32, u32)> {
     (1..=16u32).flat_map(|row| {
-        let first = crate::screens::editor_players::pair_index(row);
+        let first = crate::editor::editor_players::pair_index(row);
         (row + 1..=16).map(move |col| (CTL_PLAYERS_DIPLOMACY_BASE + first + (col - row - 1), row, col))
     })
 }
@@ -423,6 +423,7 @@ pub struct GameOptionsPageSnapshot {
     pub player_names: Vec<String>,
     pub unit_limit_label: String,
     pub unit_limit_value: i32,
+    pub unit_limit_range: (i32, i32),
     pub unit_limit_text: String,
     pub per_player_label: String,
     pub per_player_text: String,
@@ -515,7 +516,7 @@ pub struct Snapshot {
     // Groups (unit list `CTL_UNIT_LIST`)
     pub groups_tree: Vec<TreeNode>,
     pub selected_group: Option<u32>,
-    // Tech (`screens/editor_players.rs:691-733`: Player label 0x145, 4 type buttons, 2 lists, 4 arrows, 1 checkbox)
+    // Tech (`editor/editor_players.rs:691-733`: Player label 0x145, 4 type buttons, 2 lists, 4 arrows, 1 checkbox)
     pub tech_player_label: String,
     pub tech_unit_types_label: String,
     pub tech_enable_label: String,
@@ -579,7 +580,7 @@ fn read_number_edit(host: &mut impl EditorSubscreensHost, control: u32) -> i32 {
 
 impl Snapshot {
     /// Reads the live Scenario Editor sub-dialogs state from `host`. Empty live lists stay empty (no demo/placeholder data).
-    pub fn read(host: &mut impl EditorSubscreensHost) -> Self {
+    pub fn read(host: &mut impl EditorSubscreensHost, sim_world: &ee_sim::World) -> Self {
         let mut active_subscreen = SubscreenKind::from_form_tab_index(host.active_tab_index());
         let live_players_page = host.players_page();
         let players_page = if active_subscreen == SubscreenKind::Players {
@@ -779,7 +780,10 @@ impl Snapshot {
             opt_player_names.push(if lbl.is_empty() && i == 0 { human_str.clone() } else { lbl });
         }
         let options = host.game_options();
-        let unit_limit_value = options.map_or(500, |o| o.population.value);
+        let unit_limit_value =
+            options.map_or(crate::app::game_options::DEFAULT_UNIT_LIMIT as i32, |o| o.population.value);
+        let unit_limit_range = options
+            .map_or((50, crate::app::game_options::MAX_UNIT_LIMIT as i32), |o| (o.population.min, o.population.max));
         let unit_limit_thumb = options.map(|o| o.population.thumb());
         let unit_limit_text = unit_limit_value.to_string();
         let per_player_text = (unit_limit_value / opt_player_count.max(1) as i32).to_string();
@@ -796,18 +800,19 @@ impl Snapshot {
         let game_options_page = GameOptionsPageSnapshot {
             diplomacy_title: opt_ctl_or_str(
                 host,
-                crate::screens::editor_players::EE_SCREENS_SEPL_IDS_MUTUAL_DIPLOMACY_SETTINGS,
+                crate::editor::editor_players::EE_SCREENS_SEPL_IDS_MUTUAL_DIPLOMACY_SETTINGS,
                 "Mutual Diplomacy Settings",
             ),
             options_title: opt_ctl_or_str(
                 host,
-                crate::screens::editor_players::EE_SCREENS_SEPL_IDS_GAME_OPTIONS,
+                crate::editor::editor_players::EE_SCREENS_SEPL_IDS_GAME_OPTIONS,
                 "Game Options",
             ),
             player_count: opt_player_count,
             player_names: opt_player_names,
             unit_limit_label: opt_ctl_or_str(host, 30448, "Game Unit Limit"),
             unit_limit_value,
+            unit_limit_range,
             unit_limit_text,
             per_player_label: opt_ctl_or_str(host, 30449, "Per Player"),
             per_player_text,
@@ -855,7 +860,7 @@ impl Snapshot {
                 if let Some(grid) = grid.as_ref().filter(|_| r != c) {
                     let (a, b) = (r.min(c), r.max(c));
                     let id = CTL_PLAYERS_DIPLOMACY_BASE
-                        + crate::screens::editor_players::pair_index(a as u32 + 1)
+                        + crate::editor::editor_players::pair_index(a as u32 + 1)
                         + (b - a - 1) as u32;
                     *cell = if grid.stance(id).is_some_and(|p| p.allies) {
                         DiplomaticStance::Ally
@@ -1048,7 +1053,7 @@ impl Snapshot {
             tech_type_labels,
             tech_active_type,
             tech_marks: if active_subscreen == SubscreenKind::Tech {
-                [host.tech_marks(CTL_TECH_ENABLED_LIST), host.tech_marks(CTL_TECH_DISABLED_LIST)]
+                [host.tech_marks(CTL_TECH_ENABLED_LIST, sim_world), host.tech_marks(CTL_TECH_DISABLED_LIST, sim_world)]
             } else {
                 Default::default()
             },
@@ -1119,10 +1124,11 @@ pub enum Action {
     SetDisplayEpochs(bool),
     ToggleDiplomacy(u32),
     MoveTechnology(TechArrow),
-    /// Dispatch a scenario editor screen event through `screens::scenario_editor_ffi::dispatch`.
+    /// Dispatch a scenario editor screen event through `editor::scenario_editor_ffi::dispatch`.
     ScenarioEvent(u32),
     ShowTriggerTab(super::editor_triggers::TriggerSubScreen),
     /// Trigger a toolkit control's `ButtonUp` on the live `EEUIFScenarioEditor` form.
+    Toolbar(ToolbarCommand),
     TriggerControl(u32),
     /// Select a line in a toolkit list box / combo box control on the live `EEUIFScenarioEditor` form.
     SelectListLine {
@@ -1199,7 +1205,7 @@ pub enum Message {
     ExportText,
     // Groups (unit list)
     GroupTreeSelect(u32),
-    // Tech (`screens/editor_players.rs:691-733`)
+    // Tech (`editor/editor_players.rs:691-733`)
     SelectTechType(usize),
     SelectEnabledTech(usize),
     SelectDisabledTech(usize),
@@ -1484,7 +1490,7 @@ impl EditorSubscreensScreen {
                 }
                 let mut actions = Vec::new();
                 if let Some(tab) = kind.form_tab_index() {
-                    actions.push(Action::TriggerControl(CTL_TAB_BASE + tab));
+                    actions.push(Action::Toolbar(ToolbarCommand::Tab(tab)));
                 }
                 if kind == SubscreenKind::Areas {
                     actions.push(Action::ShowTriggerTab(super::editor_triggers::TriggerSubScreen::Areas));
@@ -1703,11 +1709,11 @@ impl EditorSubscreensScreen {
                     Vec::new()
                 }
             }
-            Message::SwitchFormTab(idx) => vec![Action::TriggerControl(CTL_TAB_BASE + idx as u32)],
-            Message::CloseDialog => vec![Action::TriggerControl(CTL_TAB_BASE + 2)], // Return to Terrain view
+            Message::SwitchFormTab(idx) => vec![Action::Toolbar(ToolbarCommand::Tab(idx as u32))],
+            Message::CloseDialog => vec![Action::Toolbar(ToolbarCommand::Tab(2))], // Return to Terrain view
             Message::Toolbar(act) => match scenario_editor::toolbar_call(act) {
                 scenario_editor::ToolbarCall::Event(ev) => vec![Action::ScenarioEvent(ev)],
-                scenario_editor::ToolbarCall::Control(c) => vec![Action::TriggerControl(c)],
+                scenario_editor::ToolbarCall::Command(command) => vec![Action::Toolbar(command)],
             },
         }
     }
@@ -2248,8 +2254,14 @@ impl EditorSubscreensScreen {
                     .into()
             };
             layers.push(place(600.0, 100.0, 175.0, 14.0, med_label(opt.unit_limit_label.as_str(), 175.0, 14.0)));
-            let unit_limit =
-                horiz_slider(CTL_OPT_UNIT_LIMIT, 600.0, 125.0, opt.unit_limit_value, (100, 1200), opt.unit_limit_thumb);
+            let unit_limit = horiz_slider(
+                CTL_OPT_UNIT_LIMIT,
+                600.0,
+                125.0,
+                opt.unit_limit_value,
+                opt.unit_limit_range,
+                opt.unit_limit_thumb,
+            );
             layers.push(place(600.0, 114.0, 125.0, 20.0, unit_limit));
             layers.push(place(725.0, 114.0, 50.0, 14.0, med_label(opt.unit_limit_text.as_str(), 50.0, 14.0)));
             layers.push(place(600.0, 134.0, 125.0, 14.0, med_label(opt.per_player_label.as_str(), 125.0, 14.0)));
@@ -2283,7 +2295,7 @@ impl EditorSubscreensScreen {
                     ..container::Style::default()
                 });
                 let el: Element<'a, Message, R> = if let Some(placed) =
-                    text_layout.toggle(caption, rect, med_font, 0.0, false, gold)
+                    text_layout.toggle(caption, rect, med_font, 0.0, ToggleBox::column(sx), gold)
                 {
                     Stack::with_children(vec![bg_row.into(), placed.width(Length::Fill).height(Length::Fill).into()])
                         .width(Length::Fill)
@@ -2795,7 +2807,7 @@ impl EditorSubscreensScreen {
         row![left, right].spacing(10.0).width(Length::Fill).height(Length::Fill).into()
     }
 
-    /// Renders the Instructions full-view tab (`screens/editor_instructions.rs:146-210`).
+    /// Renders the Instructions full-view tab (`editor/editor_instructions.rs:146-210`).
     fn push_instructions_full_view<'a, R: UiRenderer + 'static>(
         &'a self,
         layers: &mut Vec<Element<'a, Message, R>>,
@@ -3008,7 +3020,7 @@ impl EditorSubscreensScreen {
 
     /// Renders the Groups / Units list (`CTL_UNIT_LIST`, `0x3f1`) using the toolkit's `EE_SCREENS_SEPL_FONT_530`
     /// (`gU531930`, the game's Arial 10), yellow foreground on `YELLOW_BG` (`0.40`), blue
-    /// selection highlight, and sunken 2px bevel frame (`screens/editor_unit.rs:351-359`).
+    /// selection highlight, and sunken 2px bevel frame (`editor/editor_unit.rs:351-359`).
     fn view_groups<R: UiRenderer + 'static>(&self, sx: f32, sy: f32) -> Element<'_, Message, R> {
         let font = theme::sans(iced_core::font::Weight::Normal);
         let text_sz = (12.0 * sy).clamp(9.0, 16.0);
@@ -3080,7 +3092,7 @@ impl EditorSubscreensScreen {
         ProbeWrap::new("esub_groups_tree", label, list_box).into()
     }
 
-    /// Renders the Tech view at the toolkit's exact absolute positions and styling (`screens/editor_players.rs:691-733`):
+    /// Renders the Tech view at the toolkit's exact absolute positions and styling (`editor/editor_players.rs:691-733`):
     /// - `page_label` headers (`0x145` Player, `0x146` Unit Types, `0x147` Enable, `0x148` Disable) using the
     ///   screen's `gSeplScreenFont` (`gU531938` = Tahoma 14) in yellow on `YELLOW_BG` (`0.40`)
     /// - 4 unit-type radio buttons (`0x14a..=0x14d`) at `x=5, y=220..`, `140x24` (+2px gap)

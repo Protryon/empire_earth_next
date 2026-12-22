@@ -1,0 +1,11 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -1580,7 +1580,7 @@
+             -- A formed land attack need not wait ten minutes for every requested class.
+             local expired = view.time >= (g.deadline or 0)
+             local release = not expired and view.epoch >= 2 and g.role == "army" and g.mission == 2
+-                and not g.air and not g.sea and g.phase == "wait" and #g.units >= 12
++                and not g.air and not g.sea and g.phase == "wait" and #g.units >= 16
+                 and view.time - g.phase_t >= 180000 and g.state ~= "fighting" and view.town_x >= 0
+                 and #ai.seen{enemy = true, armed = true, near = {view.town_x, view.town_y, GUARD_RADIUS}} == 0
+             if release then

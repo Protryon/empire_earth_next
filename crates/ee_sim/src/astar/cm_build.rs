@@ -13,7 +13,7 @@
 
 use crate::astar::cm::{EeAStarCmRecord, EeAStarCmShore, EeAStarCmTable};
 use crate::astar::cm_host;
-use crate::astar::continent_grid::{ContinentGrid, EePoint};
+use crate::astar::continent_grid::{ContinentGrid, TilePoint};
 use crate::astar::hull::EeHullPoint;
 use crate::astar::objects;
 use crate::astar::tile_values;
@@ -22,7 +22,7 @@ const CATEGORY_LAND: u8 = 1;
 const CATEGORY_WATER: u8 = 2;
 const CATEGORY_SPACE: u8 = 4;
 
-fn hull_point(p: EePoint) -> EeHullPoint {
+fn hull_point(p: TilePoint) -> EeHullPoint {
     EeHullPoint { x: p.x as i32, y: p.y as i32 }
 }
 
@@ -30,7 +30,7 @@ impl EeAStarCmRecord {
     /// `CreateContinentGrid`'s store: the grid's continent ids and adjacency into the record's grids (made before, of
     /// the map's tiles and the continent count squared), each neighbour pair onto its continent, the shore and ice shore
     /// lists, each continent's shore tiles.
-    pub fn apply_continent_grid(&mut self, grid: ContinentGrid) {
+    pub(super) fn apply_continent_grid(&mut self, areas: &mut objects::AreaTable, grid: ContinentGrid) {
         if let Some(g) = self.continent_ids.as_mut() {
             for (k, &id) in grid.ids.iter().enumerate() {
                 if let Some(v) = g.get_mut(k) {
@@ -48,7 +48,9 @@ impl EeAStarCmRecord {
         for pair in &grid.neighbors {
             let c = self.table_at(EeAStarCmTable::Continents, pair.id as usize);
             let other = self.table_at(EeAStarCmTable::Continents, pair.neighbor as usize);
-            objects::with_continent(c, |rec| rec.lists_mut().neighbors_mut().push(other));
+            if let Some(continent) = areas.continent_mut(c) {
+                continent.rec.lists_mut().neighbors_mut().push(other);
+            }
         }
         let shore: Vec<EeHullPoint> = grid.shore.iter().map(|&p| hull_point(p)).collect();
         let ice: Vec<EeHullPoint> = grid.ice_shore.iter().map(|&p| hull_point(p)).collect();
@@ -56,7 +58,9 @@ impl EeAStarCmRecord {
         self.tables_mut().shore[EeAStarCmShore::IceShore as usize] = ice;
         for s in &grid.continent_shore {
             let c = self.table_at(EeAStarCmTable::Continents, s.id as usize);
-            objects::with_continent(c, |rec| rec.lists_mut().add_shore_tile(hull_point(s.tile)));
+            if let Some(continent) = areas.continent_mut(c) {
+                continent.rec.lists_mut().add_shore_tile(hull_point(s.tile));
+            }
         }
     }
 }
@@ -64,22 +68,14 @@ impl EeAStarCmRecord {
 impl EeAStarCmRecord {
     /// `UpdateTileValues(water)`: every tile's terrain (and, for the land pass, its wood weight) to `tile_values`; the
     /// non-zero values into the tile value grid and the map tiles' AI values; the ice shore list emptied.
-    pub fn update_tile_values(&mut self, water: bool) {
+    pub(super) fn update_tile_values(&mut self, w: &mut crate::World, water: bool) {
         let size = self.width as i64;
         let count = (size.max(0) * size.max(0)) as usize;
         let mut terrain = vec![0i32; count];
         let mut weights = vec![0i32; if water { 0 } else { count }];
-        for x in (0..size).rev() {
-            for y in (0..size).rev() {
-                let at = (x * size + y) as usize;
-                terrain[at] = cm_host::terrain(x as i32, y as i32) as i32;
-                if !water {
-                    weights[at] = cm_host::resource_weight(x as i32, y as i32) as i32;
-                }
-            }
-        }
-        let points = |list: &[EeHullPoint]| -> Vec<EePoint> {
-            list.iter().map(|p| EePoint { x: p.x as i32, y: p.y as i32 }).collect()
+        cm_host::tile_inputs(w, size, &mut terrain, &mut weights);
+        let points = |list: &[EeHullPoint]| -> Vec<TilePoint> {
+            list.iter().map(|p| TilePoint { x: p.x as i32, y: p.y as i32 }).collect()
         };
         let shore = points(&self.tables().shore[EeAStarCmShore::Shore as usize]);
         let ice = points(&self.tables().shore[EeAStarCmShore::IceShore as usize]);
@@ -95,47 +91,39 @@ impl EeAStarCmRecord {
         };
         tile_values::update_tile_values(&world, &mut values, &mut bytes);
         let width = self.width;
-        crate::astar::world_view::write_world(|w| {
-            for x in (0..size).rev() {
-                for y in (0..size).rev() {
-                    let at = (x * size + y) as usize;
-                    if values[at] == 0 {
-                        continue;
-                    }
-                    let cell = width.wrapping_mul(x as u32).wrapping_add(y as u32) as usize;
-                    if let Some(g) = self.tile_values.as_mut() {
-                        if let Some(v) = g.get_mut(cell) {
-                            *v = values[at] as i32;
-                        }
-                    }
-                    cm_host::set_ai_value(w, x as i32, y as i32, bytes[at] as i8);
+        for x in (0..size).rev() {
+            for y in (0..size).rev() {
+                let at = (x * size + y) as usize;
+                if values[at] == 0 {
+                    continue;
                 }
+                let cell = width.wrapping_mul(x as u32).wrapping_add(y as u32) as usize;
+                if let Some(g) = self.tile_values.as_mut() {
+                    if let Some(v) = g.get_mut(cell) {
+                        *v = values[at] as i32;
+                    }
+                }
+                cm_host::set_ai_value(w, x as i32, y as i32, bytes[at] as i8);
             }
-        });
+        }
         self.tables_mut().shore[EeAStarCmShore::IceShore as usize].clear();
     }
 
     /// `EEAIRectangleArea::UpdateContinents`: its tiles on the map counted by their continent's category, the
     /// continent with most of them (the lowest id on a tie, 0 for none) stored and returned.
-    pub fn rect_update_continents(&self, area: u64) -> u16 {
-        let Some((left, right, top, bottom)) = objects::with_rect(area, |rec| {
-            rec.num_land_tiles = 0;
-            rec.num_water_tiles = 0;
-            rec.num_space_tiles = 0;
-            (rec.rect.left, rec.rect.right, rec.rect.top, rec.rect.bottom)
-        }) else {
-            return 0;
-        };
+    pub(super) fn rect_update_continents_in(&self, w: &mut crate::World, area: u64) -> u16 {
+        let Some(rect) = objects::with_rect_in(w, area, |rec| rec.rect) else { return 0 };
         let mut counts: std::collections::BTreeMap<u16, i32> = std::collections::BTreeMap::new();
         let (mut land, mut water, mut space) = (0i32, 0i32, 0i32);
-        let mut x = left;
-        while x <= right {
-            let mut y = top;
-            while y <= bottom {
-                if cm_host::terrain(x as i32, y as i32) >= 0 {
-                    let id = self.continent_id_at(x, y);
+        let mut x = rect.left;
+        while x <= rect.right {
+            let mut y = rect.top;
+            while y <= rect.bottom {
+                let pt = crate::astar::continent_grid::TilePoint { x: x as i32, y: y as i32 };
+                if cm_host::terrain_in(w, pt) >= 0 {
+                    let id = self.continent_id_at_in(w, pt);
                     let c = if id != 0 { self.table_at(EeAStarCmTable::Continents, id as usize) } else { 0 };
-                    if let Some((cat, cid)) = objects::with_continent(c, |cr| (cr.category, cr.id)) {
+                    if let Some((cat, cid)) = objects::inspect_continent_in(w, c, |cr| (cr.category, cr.id)) {
                         match cat {
                             CATEGORY_LAND => land += 1,
                             CATEGORY_WATER => water += 1,
@@ -157,7 +145,7 @@ impl EeAStarCmRecord {
                 best = id;
             }
         }
-        objects::with_rect(area, |rec| {
+        objects::with_rect_in(w, area, |rec| {
             rec.num_land_tiles = land;
             rec.num_water_tiles = water;
             rec.num_space_tiles = space;
@@ -175,7 +163,7 @@ mod tests {
     fn tile_values_of_an_empty_map() {
         let r = &mut EeAStarCmRecord::new();
         r.tables_mut().shore[EeAStarCmShore::IceShore as usize].push(EeHullPoint { x: 1, y: 1 });
-        r.update_tile_values(true);
+        r.update_tile_values(&mut crate::World::new(), true);
         assert!(r.tables().shore[EeAStarCmShore::IceShore as usize].is_empty());
     }
 }

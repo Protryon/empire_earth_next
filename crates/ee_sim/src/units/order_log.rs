@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 
 use crate::netmsg::records::record_member;
-use crate::world::{GroupView, PlayerView, UnitView, WorldRead};
+use crate::world::{PlayerView, UnitView};
 
 /// The member reads the log makes: a record's bytes by wire index.
 pub trait OrderRecord {
@@ -315,9 +315,8 @@ fn select_line(last: &mut Vec<String>, id: u64, units: &str, time: u64) -> Optio
 // ------------------------------------------------------------------------------------------------ the game's world
 
 struct Game<'t> {
-    t: &'t WorldRead,
+    world: &'t crate::World,
     player: PlayerView<'t>,
-    group: Option<GroupView<'t>>,
 }
 
 /// The legacy order log kept the first 256 bytes, even for multibyte names.
@@ -340,52 +339,69 @@ impl OrderWorld for Game<'_> {
         log_name(&crate::ai::names_db::tech_name(self.player.player().ai_session(), tech))
     }
     fn target(&mut self, id: i64) -> Option<(i64, u64, i64, i64)> {
-        let u = UnitView::of(self.t, crate::ids::SavedUnitId::new(id as u32))?;
-        let c = u.class()?;
+        let (key, _) =
+            crate::world::unit::UnitKey::from(crate::ids::SavedUnitId::new(id as u32)).resolve(self.world)?;
+        let u = UnitView::from_world_id(self.world, key)?;
+        let c = u.class_in(self.world)?;
         let (x, y) = u.tile_xy();
-        Some((c.unit_type() as i64, u.player().map_or(0, |p| u64::from(p.id())), x, y))
+        Some((c.unit_type() as i64, u.player_in(self.world).map_or(0, |p| u64::from(p.id())), x, y))
     }
     fn makes_unit(&mut self, tech: i64) -> Option<i64> {
-        let node = self.player.tech_tree()?.node(tech)?;
-        let data = node.data()?;
+        let data = self.player.tech_tree_in(self.world)?.node(tech)?.data()?;
         data.mMakesUnit.then_some(i64::from(data.mUnitClass))
     }
     fn group_units(&mut self) -> Vec<Option<(i64, u64)>> {
-        let Some(g) = self.group else { return Vec::new() };
-        (0..g.len())
-            .map(|i| {
-                // SAFETY: a live group's unit
-                let u = crate::units::rec::unit_view(self.t, g.unit_handle(i))?;
-                Some((u.class()?.unit_type() as i64, u64::from(u.id())))
+        let Some(g) = self.world.groups().get_raw(self.player.active_group_handle()) else { return Vec::new() };
+        g.units
+            .iter()
+            .map(|&handle| {
+                let u = UnitView::from_world_handle(self.world, handle)?;
+                Some((u.class_in(self.world)?.unit_type() as i64, u64::from(u.id())))
             })
             .collect()
+    }
+}
+
+/// Keep the selection-history lock and log output outside the simulation borrow.
+pub enum LogEntry {
+    Order(String),
+    Selection { player: u64, units: String, time: u64 },
+}
+
+impl LogEntry {
+    pub fn finish(self, log: &crate::world::game_log::GameLog) -> Option<String> {
+        match self {
+            Self::Order(line) => Some(line),
+            Self::Selection { player, units, time } => {
+                select_line(&mut log.last_selection.lock().unwrap_or_else(|e| e.into_inner()), player, &units, time)
+            }
+        }
     }
 }
 
 /// `EEPhysicsLogOrder` (`select` 0) and `EEPhysicsLogSelection` (1), while a game log is open (the C++ asks): the line
 /// for a human `player`'s message of type
 /// `ty` (its `EEMRecord::mRecord` bytes, or empty for a message that is not a record) at game time `time`;
-/// `group` is the player's `mActiveGroup`.
-pub fn ee_units_order_log(player: u64, group: u64, ty: u8, bytes: &[u8], time: u32, select: u8) -> Option<String> {
-    if player == 0 {
+/// The physics frame supplies the player selected by the message's originating
+/// slot. Resolve its group at the point of logging (after a selection executes).
+pub fn ee_units_order_log(
+    world: &crate::World,
+    player: PlayerView<'_>,
+    ty: u8,
+    bytes: &[u8],
+    time: u32,
+    select: u8,
+) -> Option<LogEntry> {
+    if !player.player().is_human() {
         return None;
     }
-    crate::units::rec::with_read(|t| {
-        let w = t.view()?;
-        let p = (0..w.num_players() as usize).find_map(|i| w.player(i).filter(|p| p.handle() == player))?;
-        if !crate::units::uu_direct::with_game(|g| g.is_human(player)) {
-            return None;
-        }
-        let group = crate::units::rec::group_view(t, group);
-        let mut w = Game { t, player: p, group };
-        let id = u64::from(p.id());
-        if select != 0 {
-            let selected = units(&mut w);
-            super::notes::with(|d| select_line(&mut d.last_selection, id, &selected, u64::from(time)))
-        } else {
-            order_line(ty, &Wire { ty, record: bytes }, &mut w, u64::from(time), id)
-        }
-    })
+    let mut w = Game { world, player };
+    let id = u64::from(player.id());
+    if select != 0 {
+        Some(LogEntry::Selection { player: id, units: units(&mut w), time: u64::from(time) })
+    } else {
+        order_line(ty, &Wire { ty, record: bytes }, &mut w, u64::from(time), id).map(LogEntry::Order)
+    }
 }
 
 #[cfg(test)]

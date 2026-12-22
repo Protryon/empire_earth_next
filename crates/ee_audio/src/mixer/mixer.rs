@@ -77,7 +77,7 @@ impl SampleData {
     }
 
     #[cfg(test)]
-    fn tone(frames: u32, channels: u32, rate: u32) -> Arc<SampleData> {
+    pub(crate) fn tone(frames: u32, channels: u32, rate: u32) -> Arc<SampleData> {
         let pcm = (0..frames * channels).map(|i| (i64::from(i) * 7 % 200 - 100) as f32 / 128.0).collect::<Vec<f32>>();
         Arc::new(SampleData { pcm, frames, channels, rate, frame_bytes: channels * 2 })
     }
@@ -131,6 +131,65 @@ struct State {
     maximum_channels: u32,
     device_rate: u32,
     active: bool,
+    limiter: Limiter,
+}
+
+/// Peak above which [`Limiter`] lowers the mix's gain (a little under full scale).
+pub const LIMIT: f32 = 0.98;
+
+/// How fast the limiter's gain recovers once the mix is quiet again (seconds to about 63 %).
+const LIMITER_RELEASE_SECONDS: f64 = 0.15;
+
+/// The output stage's limiter: instead of the hard clip a plain sum of many voices hit (thirty loud work sounds
+/// summed to many times full scale, heard as distortion that buried the short interface sounds), the gain drops
+/// at once to keep every frame's peak at [`LIMIT`], and comes back smoothly. A frame at or under the limit with
+/// the gain recovered passes unchanged.
+#[derive(Clone, Copy, Debug)]
+struct Limiter {
+    /// Off: the plain clamp of the C++ mixer (its goldens).
+    enabled: bool,
+    gain: f32,
+    /// The per-frame share of the way back to unity gain.
+    release: f32,
+}
+
+impl Limiter {
+    fn new(rate: u32) -> Self {
+        let release =
+            if rate == 0 { 1.0 } else { 1.0 - (-1.0 / (LIMITER_RELEASE_SECONDS * f64::from(rate))).exp() as f32 };
+        Limiter { enabled: true, gain: 1.0, release }
+    }
+
+    /// One stereo frame through the limiter.
+    fn apply(&mut self, frame: &mut [f32; 2]) {
+        let peak = frame.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        let target = if peak > LIMIT && self.enabled { LIMIT / peak } else { 1.0 };
+        if target <= self.gain {
+            self.gain = target;
+        } else {
+            // Once a release step rounds away, finish it. Otherwise a single loud sample leaves
+            // the gain just below unity and every later frame counts as limited, even silence.
+            let next = self.gain + (target - self.gain) * self.release;
+            self.gain = if next == self.gain { target } else { next };
+        }
+        for v in frame.iter_mut() {
+            *v = (*v * self.gain).clamp(-1.0, 1.0);
+        }
+    }
+}
+
+/// The output stage's levels since the last [`Mixer::take_stats`] (`EE_SOUND_STATS`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct MixStats {
+    /// Mixed frames.
+    pub frames: u64,
+    /// Frames the limiter turned down.
+    pub limited_frames: u64,
+    /// The largest sample before the limiter, and after it.
+    pub peak_in: f32,
+    pub peak_out: f32,
+    /// The most channels playing in one mix.
+    pub most_playing: u32,
 }
 
 struct Sources {
@@ -144,6 +203,7 @@ pub struct Mixer<H: SampleHost> {
     pub host: H,
     state: Mutex<State>,
     sources: Mutex<Sources>,
+    stats: Mutex<MixStats>,
 }
 
 impl<H: SampleHost> Mixer<H> {
@@ -158,7 +218,9 @@ impl<H: SampleHost> Mixer<H> {
                 maximum_channels: 0,
                 device_rate: 0,
                 active: false,
+                limiter: Limiter::new(0),
             }),
+            stats: Mutex::new(MixStats::default()),
             sources: Mutex::new(Sources { music: None, buffer: Vec::new() }),
         }
     }
@@ -172,6 +234,7 @@ impl<H: SampleHost> Mixer<H> {
         {
             let mut state = self.state();
             state.device_rate = rate;
+            state.limiter = Limiter::new(rate);
             state.maximum_channels = MAXIMUM_CHANNELS;
             state.active = true;
         }
@@ -427,6 +490,7 @@ impl<H: SampleHost> Mixer<H> {
         out.fill(0.0);
         let frames = out.len() / 2;
         let (volume, master);
+        let mut playing = 0u32;
         {
             let mut state = self.state();
             for channel in state.channels.iter_mut() {
@@ -436,6 +500,7 @@ impl<H: SampleHost> Mixer<H> {
                 if !channel.playing || data.frames == 0 || channel.step <= 0.0 {
                     continue;
                 }
+                playing += 1;
                 render_channel(channel, &data, out, frames);
             }
             volume = state.volume;
@@ -453,11 +518,36 @@ impl<H: SampleHost> Mixer<H> {
                 source(context, &mut sources.buffer[..out.len()]);
             }
         }
+        let mut peak_in = 0.0f32;
         for (i, sample) in out.iter_mut().enumerate() {
             let music = if has_music { sources.buffer[i] } else { 0.0 };
-            let v = (*sample * volume + music) * master;
-            *sample = v.clamp(-1.0, 1.0);
+            *sample = (*sample * volume + music) * master;
+            peak_in = peak_in.max(sample.abs());
         }
+        drop(sources);
+        let mut limited = 0u64;
+        let mut peak_out = 0.0f32;
+        {
+            let mut state = self.state();
+            for frame in out.as_chunks_mut::<2>().0 {
+                state.limiter.apply(frame);
+                if state.limiter.gain < 1.0 {
+                    limited += 1;
+                }
+                peak_out = peak_out.max(frame[0].abs()).max(frame[1].abs());
+            }
+        }
+        let mut stats = self.stats.lock().expect("no panics while locked");
+        stats.frames += frames as u64;
+        stats.limited_frames += limited;
+        stats.peak_in = stats.peak_in.max(peak_in);
+        stats.peak_out = stats.peak_out.max(peak_out);
+        stats.most_playing = stats.most_playing.max(playing);
+    }
+
+    /// The levels since the last call, and a fresh count.
+    pub fn take_stats(&self) -> MixStats {
+        std::mem::take(&mut *self.stats.lock().expect("no panics while locked"))
     }
 }
 
@@ -616,6 +706,8 @@ mod tests {
         m.activated(44100);
         // the tool mixes 4 channels; bind() replaces the first ones, the rest stay empty
         m.state().channels.truncate(4);
+        // the C++ clamped the sum where the limiter now turns it down ("two-channels" goes over)
+        m.state().limiter.enabled = false;
         m
     }
 
@@ -849,6 +941,70 @@ mod tests {
         m.set_music_source(None, 0);
         m.mix(&mut out);
         assert_eq!(out, [0.0; 4]);
+    }
+
+    /// A constant full-scale sample (a worst case for summing: every voice in phase).
+    fn loud(frames: u32) -> Arc<SampleData> {
+        Arc::new(SampleData { pcm: vec![0.9; frames as usize], frames, channels: 1, rate: 44100, frame_bytes: 2 })
+    }
+
+    #[test]
+    fn many_loud_voices_never_saturate_the_output() {
+        let m = mixer();
+        let data = loud(44100);
+        for channel in 0..MAXIMUM_CHANNELS {
+            let s = sample(&m, 100 + channel as usize, &data);
+            assert_eq!(m.set_channel_sample(channel, s), OK);
+            assert_eq!(m.play_channel(channel), OK);
+        }
+        let mut out = vec![0.0f32; 1024];
+        m.mix(&mut out);
+        // 32 voices at 0.9 sum to 28.8: a plain clamp would hold every sample at exactly 1.0
+        assert!(out.iter().all(|v| v.abs() <= LIMIT + 1e-6), "peak {:?}", out.iter().fold(0.0f32, |a, v| a.max(*v)));
+        assert!(out.iter().all(|v| *v > 0.5), "the limiter keeps the level, it does not mute");
+        let stats = m.take_stats();
+        assert_eq!(stats.most_playing, MAXIMUM_CHANNELS);
+        assert!(stats.peak_in > 28.0 && stats.peak_out <= LIMIT + 1e-6, "{stats:?}");
+        assert_eq!(stats.limited_frames, 512);
+        assert_eq!(m.take_stats(), MixStats::default(), "taking the stats resets them");
+    }
+
+    #[test]
+    fn a_mix_under_the_limit_passes_unchanged() {
+        let m = mixer();
+        let data = SampleData::tone(1000, 1, 44100);
+        let s = sample(&m, 1, &data);
+        m.set_sample_volume(s, 0.5);
+        m.set_channel_sample(0, s);
+        m.play_channel(0);
+        let mut out = vec![0.0f32; 200];
+        m.mix(&mut out);
+        for (i, v) in out.as_chunks::<2>().0.iter().enumerate() {
+            assert_eq!(v[0], data.pcm[i] * 0.5);
+        }
+        assert_eq!(m.take_stats().limited_frames, 0);
+    }
+
+    #[test]
+    fn the_limiter_recovers_after_a_loud_burst() {
+        let m = mixer();
+        let data = loud(4410); // 0.1 s
+        for channel in 0..8 {
+            let s = sample(&m, 100 + channel as usize, &data);
+            m.set_channel_sample(channel, s);
+            m.play_channel(channel);
+        }
+        let mut out = vec![0.0f32; 2 * 4410];
+        m.mix(&mut out);
+        assert!(m.state().limiter.gain < 0.2);
+        let mut quiet = vec![0.0f32; 2 * 44100];
+        m.mix(&mut quiet);
+        assert!(m.state().limiter.gain > 0.99, "{}", m.state().limiter.gain);
+        m.mix(&mut quiet);
+        assert_eq!(m.state().limiter.gain, 1.0);
+        m.take_stats();
+        m.mix(&mut quiet);
+        assert_eq!(m.take_stats().limited_frames, 0);
     }
 
     #[test]

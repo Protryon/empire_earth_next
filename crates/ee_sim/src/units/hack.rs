@@ -4,13 +4,74 @@
 //! whether its four corners are on the map. The creations (the unit at the ground point facing pi, its reload and
 //! power; the building at its corner, built; the creation sounds) are host calls.
 
-use crate::units::host::{ConstructionHost, HostRef};
+use crate::units::host::{ConstructionHost, PlayerRef};
 
 /// `kNoUnitClass` as the message's `int32_t`
 const NO_UNIT_CLASS: i32 = -1;
 /// `kUnitCategoryAmbient`, `kUnitCategoryResource`
 const CATEGORY_AMBIENT: u32 = 0;
 const CATEGORY_RESOURCE: u32 = 1;
+
+/// Resolve the requested class, its actual owner and any valid footprint
+/// together. Creation and completion may reenter, so return only values.
+#[derive(Clone, Copy, Debug)]
+pub struct Request {
+    pub unit_type: i32,
+    pub center: [f32; 2],
+    pub player: i64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Placement {
+    Unit(i64),
+    Building(i64, [i64; 2]),
+}
+
+impl Request {
+    pub(super) fn class(self, fallback: impl FnOnce() -> i32) -> i32 {
+        if self.unit_type == NO_UNIT_CLASS {
+            fallback()
+        } else {
+            self.unit_type
+        }
+    }
+    pub(super) fn placement(
+        self,
+        category: u32,
+        building: bool,
+        origin: impl FnOnce(i64) -> Option<[i64; 2]>,
+    ) -> Option<Placement> {
+        let player = if matches!(category, CATEGORY_AMBIENT | CATEGORY_RESOURCE) { 0 } else { self.player };
+        if building {
+            origin(player).map(|tile| Placement::Building(player, tile))
+        } else {
+            Some(Placement::Unit(player))
+        }
+    }
+}
+
+#[cfg(not(test))]
+impl super::player::PlayerQuery for Request {
+    type Output = (i32, Option<Placement>);
+    fn read(self, world: &crate::World, sender: u64) -> Self::Output {
+        let unit_type = self.class(|| {
+            crate::world::PlayerView::from_world_handle(world, sender)
+                .map_or(0, |p| p.player().fields.mHackUnitClass as i32)
+        });
+        let Some(class) = usize::try_from(unit_type).ok().and_then(|slot| world.unit_classes().at(slot)) else {
+            return (unit_type, None);
+        };
+        let placement = self.placement(class.fields.mCategory, class.fields.mIsLandBuildingClass, |player| {
+            super::host_fwd::placement_upgrade(
+                world,
+                player,
+                super::host_fwd::Placement::Origin(unit_type, self.center),
+            )
+            .origin
+        });
+        (unit_type, placement)
+    }
+}
 
 /// Validate every occupied corner against the same map, in engine order.
 /// The class scale is truncated before division, including for odd sizes.
@@ -37,21 +98,21 @@ pub(super) fn building_origin(
 /// keeps (the sender's cheat class when it named none).
 pub fn hack_new_unit(
     host: &mut impl ConstructionHost,
-    sender: HostRef,
+    sender: PlayerRef,
     unit_type: i32,
     x: f32,
     y: f32,
     player_id: i64,
+    sim_world: &mut crate::World,
 ) -> i32 {
-    let unit_type = if unit_type == NO_UNIT_CLASS { host.player_hack_class(sender) } else { unit_type };
-    let Some((category, land_building)) = host.unit_class_info(unit_type) else { return unit_type };
-    let player_id = if category == CATEGORY_AMBIENT || category == CATEGORY_RESOURCE { 0 } else { player_id };
-    if !land_building {
-        host.hack_create_unit(unit_type, x, y, player_id);
-        return unit_type;
-    }
-    if let Some([left, bottom]) = host.building_origin(player_id, unit_type, [x, y]) {
-        host.hack_create_building(unit_type, left, bottom, player_id);
+    let (unit_type, placement) =
+        host.hack_placement(sender, Request { unit_type, center: [x, y], player: player_id }, sim_world);
+    match placement {
+        Some(Placement::Unit(player)) => host.hack_create_unit(unit_type, x, y, player, sim_world),
+        Some(Placement::Building(player, [left, bottom])) => {
+            host.hack_create_building(unit_type, [left, bottom], player, sim_world)
+        }
+        None => {}
     }
     unit_type
 }
@@ -60,9 +121,8 @@ pub fn hack_new_unit(
 mod tests {
     use super::*;
     use crate::units::host::tests::{Call, MockHost};
-    use std::ffi::c_void;
 
-    const P: HostRef = HostRef(0x500 as *mut c_void);
+    const P: PlayerRef = PlayerRef(0x500);
 
     fn host() -> MockHost {
         let mut h = MockHost { class_count: 100, hack_class: 6, scale: 3.0, map_size: 50, ..Default::default() };
@@ -74,27 +134,29 @@ mod tests {
 
     #[test]
     fn a_unit_at_the_point_and_a_resource_for_the_world() {
+        let sim_world = &mut crate::World::new();
         let mut h = host();
-        assert_eq!(hack_new_unit(&mut h, P, 5, 10.5, 11.5, 2), 5);
+        assert_eq!(hack_new_unit(&mut h, P, 5, 10.5, 11.5, 2, sim_world), 5);
         assert_eq!(h.calls, vec![Call::HackUnit(5, 10.5f32.to_bits(), 11.5f32.to_bits(), 2)]);
         h.calls.clear();
-        hack_new_unit(&mut h, P, 7, 1.0, 1.0, 2);
+        hack_new_unit(&mut h, P, 7, 1.0, 1.0, 2, sim_world);
         assert_eq!(h.calls, vec![Call::HackUnit(7, 1.0f32.to_bits(), 1.0f32.to_bits(), 0)]);
         // out of the table, no class: nothing
         h.calls.clear();
-        assert_eq!(hack_new_unit(&mut h, P, 100, 1.0, 1.0, 2), 100);
-        assert_eq!(hack_new_unit(&mut h, P, 8, 1.0, 1.0, 2), 8);
+        assert_eq!(hack_new_unit(&mut h, P, 100, 1.0, 1.0, 2, sim_world), 100);
+        assert_eq!(hack_new_unit(&mut h, P, 8, 1.0, 1.0, 2, sim_world), 8);
         assert!(h.calls.is_empty());
     }
 
     #[test]
     fn a_building_from_the_cheat_class_needs_its_corners_on_the_map() {
+        let sim_world = &mut crate::World::new();
         let mut h = host();
         // the scale 3 gives a half of 1 (a whole number): the corners 9..11
-        assert_eq!(hack_new_unit(&mut h, P, NO_UNIT_CLASS, 10.0, 10.0, 1), 6);
+        assert_eq!(hack_new_unit(&mut h, P, NO_UNIT_CLASS, 10.0, 10.0, 1, sim_world), 6);
         assert_eq!(h.calls, vec![Call::HackBuilding(6, 9, 9, 1)]);
         h.calls.clear();
-        hack_new_unit(&mut h, P, 6, 49.5, 10.0, 1);
+        hack_new_unit(&mut h, P, 6, 49.5, 10.0, 1, sim_world);
         assert!(h.calls.is_empty());
     }
     #[test]

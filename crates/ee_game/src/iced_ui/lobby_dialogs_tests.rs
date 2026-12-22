@@ -1,0 +1,659 @@
+//! Comprehensive Level 1–3 unit tests for the iced lobby dialogs suite (`lobby_dialogs.rs`): their texts from the
+//! lobby's English resource files, their logic, the widgets and their probe keys, the pixels.
+
+use super::*;
+use iced_core::{Settings, Theme};
+use iced_test::simulator::Simulator;
+
+type Cpu = iced_tiny_skia::Renderer;
+
+const SIZE_800X600: Size = Size::new(800.0, 600.0);
+
+fn english() -> Texts {
+    let s = crate::lobby::strings::strings();
+    Texts::read(|r, n| s.get(r, n).map(str::to_owned))
+}
+
+/// The dialog's screen with the English texts and synthetic assets.
+fn screen(dialog: LobbyDialog) -> LobbyDialogsScreen {
+    LobbyDialogsScreen::new(Assets::synthetic(), english(), dialog)
+}
+
+#[test]
+fn initialization_error_is_dismissible_even_without_lobby_assets() {
+    theme::load_test_fonts();
+    let error = StartupError { title: "Lobby Error".into(), details: "Missing configuration".into(), ok: "Ok".into() };
+    let mut ui =
+        Simulator::<_, Theme, Cpu>::with_size(Settings::default(), SIZE_800X600, error.view::<Cpu>(SIZE_800X600));
+    ui.find("Lobby Error").expect("title");
+    ui.find("Missing configuration").expect("init error");
+    check_golden(&mut ui, "lobby_dialog_startup_error_800x600");
+    ui.click("Ok").expect("dismiss");
+    assert_eq!(ui.into_messages().collect::<Vec<_>>(), vec![Message::ErrorBack]);
+}
+
+fn sim(s: &LobbyDialogsScreen) -> Simulator<'_, Message, Theme, Cpu> {
+    Simulator::with_size(Settings::default(), SIZE_800X600, s.view::<Cpu>(SIZE_800X600))
+}
+
+fn probe_keys(s: &LobbyDialogsScreen) -> Vec<&'static str> {
+    let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
+    ee_iced::probe::probe(s.view::<Cpu>(SIZE_800X600), SIZE_800X600, &mut renderer).into_iter().map(|p| p.key).collect()
+}
+
+fn sample_direct_connect() -> DirectConnectDialog {
+    DirectConnectDialog { name_input: "Home LAN Server".into(), address_input: "192.168.1.42:33334".into() }
+}
+
+fn sample_connect_wait(is_host: bool) -> ConnectWaitDialog {
+    ConnectWaitDialog::new(
+        "Mediterranean 2v2",
+        is_host,
+        vec![
+            ConnectPlayerRow { slot: 0, name: "Caesar".into(), ping_ms: Some(0), state: ConnectPlayerState::Connected },
+            ConnectPlayerRow {
+                slot: 1,
+                name: "Hannibal".into(),
+                ping_ms: Some(24),
+                state: ConnectPlayerState::Connected,
+            },
+            ConnectPlayerRow {
+                slot: 2,
+                name: "Scipio".into(),
+                ping_ms: Some(68),
+                state: ConnectPlayerState::Connecting,
+            },
+            ConnectPlayerRow { slot: 3, name: "Alexander".into(), ping_ms: None, state: ConnectPlayerState::TimedOut },
+        ],
+    )
+}
+
+fn sample_lobby_file() -> LobbyFileDialog {
+    LobbyFileDialog::new(vec!["Epoch_Rush_Final".into(), "Roman_Conquest_Turn42".into()])
+}
+
+// =====================================================================================================================
+// Level 1: Pure Logic & Validation
+// =====================================================================================================================
+
+#[test]
+fn lan_port_validation_range_and_game_port_clash() {
+    assert_eq!(validate_lan_port("", 33334), Err(LanPortError::Empty));
+    assert_eq!(validate_lan_port("abc", 33334), Err(LanPortError::NotANumber));
+    assert_eq!(validate_lan_port("4999", 33334), Err(LanPortError::OutOfRange));
+    assert_eq!(validate_lan_port("65536", 33334), Err(LanPortError::OutOfRange));
+    assert_eq!(validate_lan_port("33334", 33334), Err(LanPortError::ClashesWithGamePort(33334)));
+    assert_eq!(validate_lan_port("5000", 33334), Ok(5000));
+    assert_eq!(validate_lan_port("65535", 33334), Ok(65535));
+    assert_eq!(validate_lan_port("8585", 33334), Ok(8585));
+
+    // Screen update enforces validation
+    let mut s = screen(LobbyDialog::LanPort(LanPortDialog::new(8585, 33334)));
+    s.update(Message::LanPortChanged("4999".into()));
+    assert!(s.update(Message::LanPortOk).is_empty());
+
+    s.update(Message::LanPortChanged("33334".into()));
+    assert!(s.update(Message::LanPortOk).is_empty());
+
+    s.update(Message::LanPortChanged("65536".into()));
+    assert!(s.update(Message::LanPortOk).is_empty());
+
+    s.update(Message::LanPortChanged("9001".into()));
+    assert_eq!(s.update(Message::LanPortOk), vec![Action::SetLanPort(9001)]);
+    assert_eq!(s.update(Message::LanPortCancel), vec![Action::DismissDialog]);
+}
+
+#[test]
+fn empty_input_guards_for_lan_name_password_add_friend_and_direct_connect() {
+    // LAN Name
+    let mut lan = screen(LobbyDialog::LanName(LanNameDialog::new("   ")));
+    assert!(lan.update(Message::LanNameOk).is_empty());
+    lan.update(Message::LanNameChanged("Scipio".into()));
+    assert_eq!(lan.update(Message::LanNameOk), vec![Action::SetLanName("Scipio".into())]);
+    assert_eq!(lan.update(Message::LanNameCancel), vec![Action::DismissDialog]);
+
+    // Password (empty blocked; whitespace password allowed if non-empty, matching WON PasswordDialog::CheckInput)
+    let mut pw = screen(LobbyDialog::Password(PasswordDialog::new("Enter room password")));
+    assert!(pw.update(Message::PasswordOk).is_empty());
+    pw.update(Message::PasswordChanged("s3cr3t".into()));
+    assert_eq!(pw.update(Message::PasswordOk), vec![Action::SubmitPassword("s3cr3t".into())]);
+    assert_eq!(pw.update(Message::PasswordCancel), vec![Action::DismissDialog]);
+
+    // Add Friend
+    let mut af = screen(LobbyDialog::AddFriend(AddFriendDialog::new()));
+    assert!(af.update(Message::AddFriendOk).is_empty());
+    af.update(Message::AddFriendChanged("   ".into()));
+    assert!(af.update(Message::AddFriendOk).is_empty());
+    af.update(Message::AddFriendChanged("  Augustus  ".into()));
+    assert_eq!(af.update(Message::AddFriendOk), vec![Action::AddFriend("Augustus".into())]);
+    assert_eq!(af.update(Message::AddFriendCancel), vec![Action::DismissDialog]);
+
+    // Direct Connect: Add hands the name and the address to the lobby as typed (its dialog checks nothing: the lobby
+    // refuses an address it cannot resolve); the inputs keep their MaxChars
+    let mut dc = screen(LobbyDialog::DirectConnect(DirectConnectDialog::new()));
+    assert_eq!(
+        dc.update(Message::DirectConnectAdd),
+        vec![Action::DirectConnect { name: "".into(), address: "".into() }]
+    );
+    dc.update(Message::DirectConnectNameChanged("x".repeat(DC_NAME_MAX_CHARS + 5)));
+    dc.update(Message::DirectConnectAddressChanged("y".repeat(DC_ADDRESS_MAX_CHARS + 5)));
+    if let LobbyDialog::DirectConnect(d) = dc.dialog() {
+        assert_eq!(d.name_input.chars().count(), DC_NAME_MAX_CHARS);
+        assert_eq!(d.address_input.chars().count(), DC_ADDRESS_MAX_CHARS);
+    } else {
+        panic!("expected DirectConnect");
+    }
+}
+
+#[test]
+fn direct_connect_add_sends_the_name_and_address_and_cancel_dismisses() {
+    let mut s = screen(LobbyDialog::DirectConnect(DirectConnectDialog::new()));
+    s.update(Message::DirectConnectNameChanged("Office".into()));
+    s.update(Message::DirectConnectAddressChanged("10.20.30.40:33350".into()));
+    assert_eq!(
+        s.update(Message::DirectConnectAdd),
+        vec![Action::DirectConnect { name: "Office".into(), address: "10.20.30.40:33350".into() }]
+    );
+    assert_eq!(s.update(Message::DirectConnectCancel), vec![Action::DismissDialog]);
+}
+
+#[test]
+fn connect_wait_state_transitions_progress_and_host_vs_client_actions() {
+    let mut dlg = sample_connect_wait(true);
+    assert_eq!(dlg.connected_counts(), (2, 4));
+    assert!(!dlg.all_connected());
+    assert!(dlg.has_failure());
+    assert!((dlg.progress_fraction() - 0.5).abs() < 0.001);
+
+    // Transition remaining players to Connected
+    assert!(dlg.set_player_state(2, ConnectPlayerState::Connected, Some(45)));
+    assert!(dlg.set_player_state(3, ConnectPlayerState::Connected, Some(92)));
+    assert!(!dlg.set_player_state(99, ConnectPlayerState::Failed, None));
+    assert!(dlg.all_connected());
+    assert!(!dlg.has_failure());
+    assert!((dlg.progress_fraction() - 1.0).abs() < 0.001);
+
+    // The one button ends the lobby's dialog cancelled: the host's Abort Launch, a player's Leave Game
+    let mut host_screen = screen(LobbyDialog::ConnectWait(dlg.clone()));
+    assert_eq!(host_screen.update(Message::ConnectAbortLaunch), vec![Action::AbortLaunch]);
+    assert!(host_screen.update(Message::ConnectLeaveGame).is_empty());
+
+    dlg.is_host = false;
+    let mut client_screen = screen(LobbyDialog::ConnectWait(dlg));
+    assert!(client_screen.update(Message::ConnectAbortLaunch).is_empty());
+    assert_eq!(client_screen.update(Message::ConnectLeaveGame), vec![Action::AbortLaunch]);
+}
+
+#[test]
+fn lobby_file_dialog_load_delete_and_cancel_act_on_the_selected_entry() {
+    let mut s = screen(LobbyDialog::LobbyFile(sample_lobby_file()));
+    // nothing selected (the lobby's list starts so): Load and Delete still go to the lobby, as its buttons do
+    assert_eq!(s.update(Message::FileLoad), vec![Action::LoadSavedGame { index: None }]);
+    assert_eq!(s.update(Message::FileRequestDelete), vec![Action::DeleteSavedGame { index: None }]);
+    assert!(s.update(Message::FileSelect(7)).is_empty());
+
+    s.update(Message::FileSelect(1));
+    assert_eq!(s.update(Message::FileLoad), vec![Action::LoadSavedGame { index: Some(1) }]);
+    // Delete goes to the lobby, which asks first (its question is the lobby's YesNo)
+    assert_eq!(s.update(Message::FileRequestDelete), vec![Action::DeleteSavedGame { index: Some(1) }]);
+    assert_eq!(s.update(Message::FileCancel), vec![Action::DismissDialog]);
+
+    // the lobby's own selection and order are kept
+    let d = LobbyFileDialog::from_lobby(vec!["b".into(), "a".into()], Some(1));
+    assert_eq!(d.selected_file(), Some("a"));
+    assert_eq!(LobbyFileDialog::from_lobby(vec!["b".into()], Some(3)).selected, None);
+}
+
+#[test]
+fn status_confirm_and_error_modals_logic() {
+    // Non-cancellable status ignores cancel
+    let mut st_block = screen(LobbyDialog::Status(StatusDialog::new("Please Wait", "Loading...", false)));
+    assert!(st_block.update(Message::StatusCancel).is_empty());
+
+    // Cancellable status emits CancelStatus
+    let mut st_cancel = screen(LobbyDialog::Status(StatusDialog::new("Searching", "Finding games...", true)));
+    assert_eq!(st_cancel.update(Message::StatusCancel), vec![Action::CancelStatus]);
+
+    // Confirm OK/Cancel & Yes/No
+    let mut c = screen(LobbyDialog::Confirm(ConfirmDialog::yes_no("Kick Player", "Kick Hannibal from the game?")));
+    assert_eq!(c.update(Message::ConfirmAccept), vec![Action::ConfirmAccepted]);
+    assert_eq!(c.update(Message::ConfirmCancel), vec![Action::DismissDialog]);
+
+    // ErrorScreen retryable vs non-retryable
+    let mut err = screen(LobbyDialog::Error(ErrorScreen::default()));
+    assert_eq!(err.update(Message::ErrorRetry), vec![Action::RetryLobby]);
+    assert_eq!(err.update(Message::ErrorBack), vec![Action::DismissDialog]);
+
+    let mut err_no_retry = screen(LobbyDialog::Error(ErrorScreen::new("Lobby Error", "Fatal socket failure.", false)));
+    assert!(err_no_retry.update(Message::ErrorRetry).is_empty());
+    assert_eq!(err_no_retry.update(Message::ErrorBack), vec![Action::DismissDialog]);
+}
+
+#[test]
+fn snapshot_read_from_host_trait_and_click_sound_classification() {
+    struct FakeHost(Option<LobbyDialog>);
+    impl LobbyDialogsHost for FakeHost {
+        fn texts(&mut self) -> Texts {
+            english()
+        }
+
+        fn active_dialog(&mut self) -> Option<LobbyDialog> {
+            self.0.clone()
+        }
+    }
+
+    let mut empty = FakeHost(None);
+    assert!(Snapshot::read(&mut empty).is_none());
+
+    let mut active = FakeHost(Some(LobbyDialog::LanPort(LanPortDialog::default())));
+    let snap = Snapshot::read(&mut active).expect("snapshot");
+    assert!(matches!(snap.dialog, LobbyDialog::LanPort(_)));
+    assert_eq!(snap.texts, english());
+
+    assert!(Action::SetLanPort(8585).plays_click_sound());
+    assert!(Action::DismissDialog.plays_click_sound());
+    assert!(Action::DirectConnect { name: String::new(), address: String::new() }.plays_click_sound());
+}
+
+#[test]
+fn texts_read_every_id_the_old_gui_uses() {
+    let t = english();
+    assert_eq!(t.ok, "OK");
+    assert_eq!(t.direct_connect_title, "Direct Connection Data...");
+    assert_eq!(t.state_timed_out, "The operation timed out.");
+    for text in t.all() {
+        assert!(!text.is_empty() && !text.contains("Ctrl.") && !text.contains("Dialog."), "missing: {text}");
+    }
+    // a missing text shows its id
+    let none = Texts::read(|_, _| None);
+    assert_eq!(none.ok, "LobbyGlobal.OK");
+    assert_eq!(none.state_timed_out, "WONStatus.TimedOut");
+}
+
+#[test]
+fn the_screen_source_has_no_literal_user_facing_text() {
+    // every string literal outside the tests is a probe key, a mark without words, a format of values, or a text's
+    // id in a lookup
+    let source = include_str!("lobby_dialogs.rs");
+    let code = &source[..source.find("#[cfg(test)]\n#[path").expect("the tests' module")];
+    for (n, line) in code.lines().enumerate() {
+        let line = line.trim();
+        if line.starts_with("//") {
+            continue;
+        }
+        let mut rest = line;
+        while let Some(start) = rest.find('"') {
+            let after = &rest[start + 1..];
+            let Some(end) = after.find('"') else { break };
+            let literal = &after[..end];
+            rest = &after[end + 1..];
+            let key_like = literal.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+            // a format's placeholders ("{r}.{n}") are values, not words
+            let mut bare = String::new();
+            let mut depth = 0;
+            for c in literal.chars() {
+                match c {
+                    '{' => depth += 1,
+                    '}' => depth -= 1,
+                    _ if depth == 0 => bare.push(c),
+                    _ => {}
+                }
+            }
+            let no_words = !bare.chars().any(|c| c.is_alphabetic());
+            let lookup_id = (line.contains("get(") || line.contains("lookup("))
+                && literal.chars().all(|c| c.is_ascii_alphanumeric() || c == '{' || c == '}');
+            assert!(key_like || no_words || lookup_id, "line {}: a literal text: {literal:?}", n + 1);
+        }
+    }
+}
+
+// =====================================================================================================================
+// Level 2: iced_test::Simulator Interaction & Probe Tests (Every Dialog Variant)
+// =====================================================================================================================
+
+#[test]
+fn simulator_direct_connect_and_probes() {
+    theme::load_test_fonts();
+    let s = screen(LobbyDialog::DirectConnect(sample_direct_connect()));
+    let mut ui = sim(&s);
+    ui.find("Direct Connection Data...").expect("title");
+    ui.find("Name: ").expect("the name's label");
+    ui.find("Address: ").expect("the address' label");
+    ui.click("Add").expect("Add button");
+    ui.click("Cancel").expect("Cancel button");
+    let msgs: Vec<Message> = ui.into_messages().collect();
+    assert_eq!(msgs, vec![Message::DirectConnectAdd, Message::DirectConnectCancel]);
+    let keys = probe_keys(&s);
+    for expected in ["lobby_dc_name", "lobby_dc_address", "lobby_dc_add", "lobby_dc_cancel"] {
+        assert!(keys.contains(&expected), "missing {expected} in {keys:?}");
+    }
+    // nothing the lobby's dialog does not have: no saved hosts' list, no port input, no Connect
+    for gone in ["lobby_dc_history_0", "lobby_dc_port", "lobby_dc_connect", "lobby_dc_remove"] {
+        assert!(!keys.contains(&gone), "{gone} is not the lobby's");
+    }
+}
+
+#[test]
+fn simulator_lan_name_and_lan_port_and_probes() {
+    theme::load_test_fonts();
+
+    // LAN Name
+    let lan_name = screen(LobbyDialog::LanName(LanNameDialog::new("Caesar")));
+    let mut ui = sim(&lan_name);
+    ui.find("Enter Name...").expect("title");
+    ui.click("OK").expect("OK button");
+    ui.click("Cancel").expect("Cancel button");
+    assert_eq!(ui.into_messages().collect::<Vec<_>>(), vec![Message::LanNameOk, Message::LanNameCancel]);
+    assert!(probe_keys(&lan_name).contains(&"lobby_lan_name_input"));
+
+    // LAN Port (valid)
+    let lan_port = screen(LobbyDialog::LanPort(LanPortDialog::new(8585, 33334)));
+    let mut ui = sim(&lan_port);
+    ui.find("Specify Port...").expect("title");
+    ui.find("Broadcast Port:").expect("the port's label");
+    ui.find("Port must be in the range of 5000-65535,").expect("the rule");
+    ui.find("and must differ from game port: 33334").expect("the game port");
+    ui.click("OK").expect("OK button");
+    ui.click("Cancel").expect("Cancel button");
+    assert_eq!(ui.into_messages().collect::<Vec<_>>(), vec![Message::LanPortOk, Message::LanPortCancel]);
+
+    // LAN Port (a clash keeps OK disabled; the rule stays shown)
+    let lan_clash = screen(LobbyDialog::LanPort(LanPortDialog::new(33334, 33334)));
+    let mut ui = sim(&lan_clash);
+    ui.find("and must differ from game port: 33334").expect("the rule");
+    ui.click("OK").expect("OK button");
+    assert!(ui.into_messages().next().is_none(), "OK is disabled on a clash");
+}
+
+#[test]
+fn simulator_password_and_add_friend_and_probes() {
+    theme::load_test_fonts();
+
+    let mut pw_dlg = PasswordDialog::new("Enter password for Roman Conquest");
+    pw_dlg.password_input = "secret".into();
+    let pw = screen(LobbyDialog::Password(pw_dlg));
+    let mut ui = sim(&pw);
+    ui.find("Enter Password...").expect("title");
+    ui.find("Enter password for Roman Conquest").expect("the lobby's prompt");
+    ui.find("Password:").expect("the label");
+    ui.click("OK").expect("OK button");
+    ui.click("Cancel").expect("Cancel button");
+    assert_eq!(ui.into_messages().collect::<Vec<_>>(), vec![Message::PasswordOk, Message::PasswordCancel]);
+    assert!(probe_keys(&pw).contains(&"lobby_password_input"));
+
+    let mut af_dlg = AddFriendDialog::new();
+    af_dlg.username_input = "Augustus".into();
+    let af = screen(LobbyDialog::AddFriend(af_dlg));
+    let mut ui = sim(&af);
+    ui.find("Enter username...").expect("title");
+    ui.click("OK").expect("OK button");
+    ui.click("Cancel").expect("Cancel button");
+    assert_eq!(ui.into_messages().collect::<Vec<_>>(), vec![Message::AddFriendOk, Message::AddFriendCancel]);
+    assert!(probe_keys(&af).contains(&"lobby_add_friend_input"));
+}
+
+#[test]
+fn simulator_connect_wait_host_and_client_and_probes() {
+    theme::load_test_fonts();
+    let host = screen(LobbyDialog::ConnectWait(sample_connect_wait(true)));
+    let mut ui = sim(&host);
+    ui.find("Connecting to Game...").expect("title");
+    for name in ["Caesar", "Hannibal", "Scipio", "Alexander"] {
+        ui.find(name).expect("a player's line");
+    }
+    ui.click("Abort Launch").expect("Abort Launch button");
+    assert_eq!(ui.into_messages().collect::<Vec<_>>(), vec![Message::ConnectAbortLaunch]);
+    let host_keys = probe_keys(&host);
+    assert!(host_keys.contains(&"lobby_connect_abort"));
+    assert!(!host_keys.contains(&"lobby_connect_leave"));
+    assert!(host_keys.contains(&"lobby_connect_row_0"));
+    assert!(host_keys.contains(&"lobby_connect_row_3"));
+
+    let client = screen(LobbyDialog::ConnectWait(sample_connect_wait(false)));
+    let mut ui = sim(&client);
+    ui.click("Leave Game").expect("Leave Game button");
+    assert_eq!(ui.into_messages().collect::<Vec<_>>(), vec![Message::ConnectLeaveGame]);
+    assert!(!probe_keys(&client).contains(&"lobby_connect_abort"));
+}
+
+#[test]
+fn simulator_lobby_file_and_probes() {
+    theme::load_test_fonts();
+    let s = screen(LobbyDialog::LobbyFile(LobbyFileDialog::from_lobby(
+        vec!["Epoch_Rush_Final".into(), "Roman_Conquest_Turn42".into()],
+        Some(0),
+    )));
+    let mut ui = sim(&s);
+    ui.find("Load Saved Game...").expect("title");
+    ui.click("Roman_Conquest_Turn42").expect("select second save");
+    ui.click("Load").expect("Load button");
+    ui.click("Delete").expect("Delete button");
+    ui.click("Cancel").expect("Cancel button");
+    assert_eq!(
+        ui.into_messages().collect::<Vec<_>>(),
+        vec![Message::FileSelect(1), Message::FileLoad, Message::FileRequestDelete, Message::FileCancel]
+    );
+    let keys = probe_keys(&s);
+    for key in ["lobby_file_row_0", "lobby_file_row_1", "lobby_file_load", "lobby_file_delete", "lobby_file_cancel"] {
+        assert!(keys.contains(&key), "{key}");
+    }
+}
+
+#[test]
+fn simulator_status_confirm_and_error_and_probes() {
+    theme::load_test_fonts();
+
+    // Status
+    let st = screen(LobbyDialog::Status(StatusDialog::new("Connecting", "Contacting WON master server...", true)));
+    let mut ui = sim(&st);
+    ui.find("Contacting WON master server...").expect("status body");
+    ui.click("Cancel").expect("Cancel button");
+    assert_eq!(ui.into_messages().collect::<Vec<_>>(), vec![Message::StatusCancel]);
+
+    // Confirm (OK/Cancel)
+    let okc = screen(LobbyDialog::Confirm(ConfirmDialog::ok_cancel("Leave Lobby", "Return to the main menu?")));
+    let mut ui = sim(&okc);
+    ui.click("OK").expect("OK button");
+    ui.click("Cancel").expect("Cancel button");
+    assert_eq!(ui.into_messages().collect::<Vec<_>>(), vec![Message::ConfirmAccept, Message::ConfirmCancel]);
+
+    // Confirm (Yes/No)
+    let yn = screen(LobbyDialog::Confirm(ConfirmDialog::yes_no("Overwrite Save", "Replace existing saved game?")));
+    let mut ui = sim(&yn);
+    ui.click("Yes").expect("Yes button");
+    ui.click("No").expect("No button");
+    assert_eq!(ui.into_messages().collect::<Vec<_>>(), vec![Message::ConfirmAccept, Message::ConfirmCancel]);
+
+    // Error Screen
+    let err = screen(LobbyDialog::Error(ErrorScreen::default()));
+    let mut ui = sim(&err);
+    ui.find("Init Failed").expect("error title");
+    ui.find("Failed to initialize online system.").expect("error details");
+    ui.click("Retry").expect("Retry button");
+    ui.click("Back").expect("Back button");
+    assert_eq!(ui.into_messages().collect::<Vec<_>>(), vec![Message::ErrorRetry, Message::ErrorBack]);
+}
+
+// =====================================================================================================================
+// Level 3: Deterministic tiny-skia CPU Render Golden Hashes (800x600)
+// =====================================================================================================================
+
+fn check_golden(ui: &mut Simulator<'_, Message, Theme, Cpu>, name: &str) -> String {
+    let path = format!("{}/snapshots/{name}", env!("CARGO_MANIFEST_DIR"));
+    let snapshot = ui.snapshot(&Theme::Dark).expect("a snapshot");
+    assert!(
+        snapshot.matches_hash(&path).expect("the golden"),
+        "{name}: the pixels changed (snapshots/{name}-tiny-skia.sha256)"
+    );
+    std::fs::read_to_string(format!("{path}-tiny-skia.sha256")).expect("the golden")
+}
+
+#[test]
+fn pixels_800x600_golden_hashes() {
+    theme::load_test_fonts();
+
+    let direct_connect = {
+        let s = screen(LobbyDialog::DirectConnect(sample_direct_connect()));
+        let mut ui = sim(&s);
+        check_golden(&mut ui, "lobby_dialog_direct_connect")
+    };
+    let connect_wait = {
+        let s = screen(LobbyDialog::ConnectWait(sample_connect_wait(true)));
+        let mut ui = sim(&s);
+        check_golden(&mut ui, "lobby_dialog_connect_wait")
+    };
+    let lobby_file = {
+        let s = screen(LobbyDialog::LobbyFile(LobbyFileDialog::from_lobby(
+            vec!["Epoch_Rush_Final".into(), "Roman_Conquest_Turn42".into()],
+            Some(1),
+        )));
+        let mut ui = sim(&s);
+        check_golden(&mut ui, "lobby_dialog_lobby_file")
+    };
+    let add_friend = {
+        let mut dlg = AddFriendDialog::new();
+        dlg.username_input = "Augustus".into();
+        let s = screen(LobbyDialog::AddFriend(dlg));
+        let mut ui = sim(&s);
+        check_golden(&mut ui, "lobby_dialog_add_friend")
+    };
+
+    assert_ne!(direct_connect, connect_wait);
+    assert_ne!(direct_connect, lobby_file);
+    assert_ne!(connect_wait, lobby_file);
+    assert_ne!(add_friend, direct_connect);
+    assert_ne!(add_friend, lobby_file);
+}
+
+/// The lobby's message boxes and prompts the live LAN gate shows (the wrong password's message, the dissolve
+/// question) and their siblings: each its own golden, each unlike the others.
+#[test]
+fn pixels_message_boxes_and_prompts_golden_hashes() {
+    theme::load_test_fonts();
+    let shots = [
+        (
+            "lobby_dialog_error",
+            LobbyDialog::Error(ErrorScreen::new("Join Game Error", "The password you entered is not correct.", false)),
+        ),
+        (
+            "lobby_dialog_confirm",
+            LobbyDialog::Confirm(ConfirmDialog::yes_no("Leave Game", "Do you want to dissolve this game?")),
+        ),
+        ("lobby_dialog_create_game", LobbyDialog::CreateGame { internet: true, form: CreateGame::default() }),
+        (
+            "lobby_dialog_status",
+            LobbyDialog::Status(StatusDialog::new("Joining Game", "Connecting to the game...", true)),
+        ),
+        ("lobby_dialog_password", LobbyDialog::Password(PasswordDialog::new("This game requires a password."))),
+        ("lobby_dialog_lan_name", LobbyDialog::LanName(LanNameDialog::new("lanhost"))),
+        ("lobby_dialog_lan_port", LobbyDialog::LanPort(LanPortDialog::new(8585, 33334))),
+    ];
+    let hashes: Vec<String> = shots
+        .into_iter()
+        .map(|(name, dialog)| {
+            let s = screen(dialog);
+            let mut ui = sim(&s);
+            check_golden(&mut ui, name)
+        })
+        .collect();
+    for (i, a) in hashes.iter().enumerate() {
+        for b in &hashes[i + 1..] {
+            assert_ne!(a, b, "two dialogs drew the same pixels");
+        }
+    }
+}
+
+#[test]
+fn dialog_controls_dispatch_expected_actions() {
+    let mut s = screen(LobbyDialog::DirectConnect(sample_direct_connect()));
+    assert!(!s.update(Message::DirectConnectCancel).is_empty());
+}
+
+#[test]
+fn layout_fits_viewport_at_800x600_and_1920x1080() {
+    let s = screen(LobbyDialog::LanPort(LanPortDialog::new(8585, 33334)));
+    crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("lobby_dialogs", |size| s.view::<Cpu>(size));
+}
+
+#[test]
+fn the_port_prompt_stands_where_the_lobby_lays_it_out() {
+    theme::load_test_fonts();
+    let size = Size::new(1024.0, 768.0);
+    let s = screen(LobbyDialog::LanPort(LanPortDialog::new(8585, 33334)));
+    let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
+    let probed = ee_iced::probe::probe(s.view::<Cpu>(size), size, &mut renderer);
+    let at = |key: &str| probed.iter().find(|p| p.key == key).unwrap_or_else(|| panic!("{key}")).bounds;
+    // measured from the lobby's LANPortDialog at 1024 x 768: the input 135 in and 39 down from the frame (2-pixel
+    // bevel), OK and Cancel 122 down, 100 x 29
+    let [left, top, _, _] = LOBBY_PORT_FRAME;
+    let input = at("lobby_lan_port_input");
+    assert_eq!((input.x, input.y, input.width, input.height.round()), (left + 135.0, top + 39.0, 132.0, 21.0));
+    let ok = at("lobby_lan_port_ok");
+    assert_eq!((ok.x, ok.y, ok.width, ok.height.round()), (left + 43.0, top + 122.0, 100.0, 29.0));
+    let cancel = at("lobby_lan_port_cancel");
+    assert_eq!((cancel.x, cancel.y), (left + 159.0, top + 122.0));
+}
+
+#[test]
+fn host_form_tracks_access_skill_password_and_input_limits() {
+    theme::load_test_fonts();
+    let mut s = screen(LobbyDialog::CreateGame { internet: true, form: CreateGame::default() });
+    let keys = probe_keys(&s);
+    for key in
+        ["lobby_create_name", "lobby_create_skill", "lobby_create_invite", "lobby_create_ask", "lobby_create_cancel"]
+    {
+        assert!(keys.contains(&key), "{key}");
+    }
+    assert!(!keys.contains(&"lobby_create_password"));
+    assert!(s.update(Message::ConfirmGame).is_empty());
+    s.update(Message::GameNameChanged("名".repeat(81)));
+    s.update(Message::ToggleGameSkills);
+    assert!(probe_keys(&s).contains(&"lobby_skill_expert"));
+    let mut ui = sim(&s);
+    ui.click("Expert").expect("skill menu");
+    assert_eq!(ui.into_messages().collect::<Vec<_>>(), [Message::SelectGameSkill(4)]);
+    s.update(Message::SelectGameSkill(4));
+    assert!(!probe_keys(&s).contains(&"lobby_skill_expert"));
+    s.update(Message::GameAccessChanged(GameAccess::Password));
+    assert!(probe_keys(&s).contains(&"lobby_create_password"));
+    assert!(s.update(Message::ConfirmGame).is_empty());
+    s.update(Message::GamePasswordChanged("p".repeat(33)));
+    assert_eq!(
+        s.update(Message::ConfirmGame),
+        vec![Action::CreateGame(CreateGame {
+            name: "名".repeat(80),
+            access: GameAccess::Password,
+            password: "p".repeat(32),
+            skill: 4,
+        })]
+    );
+    s.update(Message::SelectGameSkill(0));
+    s.update(Message::GameAccessChanged(GameAccess::AskToJoin));
+    assert!(!probe_keys(&s).contains(&"lobby_create_password"));
+    assert_eq!(
+        s.update(Message::ConfirmGame),
+        vec![Action::CreateGame(CreateGame {
+            name: "名".repeat(80),
+            access: GameAccess::AskToJoin,
+            password: String::new(),
+            skill: 0,
+        })]
+    );
+    assert_eq!(s.update(Message::CancelGame), vec![Action::DismissDialog]);
+}
+
+#[test]
+fn host_dialog_simulator_submits_and_restricts_internet_choices() {
+    theme::load_test_fonts();
+    let form = CreateGame { name: "Game".into(), ..Default::default() };
+    let mut s = screen(LobbyDialog::CreateGame { internet: false, form: form.clone() });
+    let keys = probe_keys(&s);
+    assert!(!keys.contains(&"lobby_create_invite") && !keys.contains(&"lobby_create_ask"));
+    s.update(Message::GameAccessChanged(GameAccess::InviteOnly));
+    let mut ui = sim(&s);
+    ui.find("Host Game...").expect("host title");
+    ui.click("Create Game").expect("create button");
+    let messages: Vec<_> = ui.into_messages().collect();
+    assert_eq!(messages, [Message::ConfirmGame]);
+    assert_eq!(s.update(Message::ConfirmGame), vec![Action::CreateGame(form)]);
+}

@@ -1,11 +1,14 @@
 //! The Sound Engine's small objects whole in Rust: the instance node (`SESMInstanceNode`: pooled, reference counted,
 //! held by units, unit classes and effects), the sample (`SESample`: a mixer's wave data with its playing state) and
-//! the score (`SEScore`: a dmusic segment). All objects are addressed by safe 1-based `usize` handles (0 = none).
+//! the score (`SEScore`: a dmusic segment). They are [`Node`], [`Sample`] and [`Score`] handles (1-based, never 0);
+//! the calls are methods on the handles, and a handle whose object is gone reads as `None` and changes nothing.
+//! Nodes held by game records as raw values are reached through [`node_reference`] and [`node_dereference`].
 
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
-use crate::sound::manager::{NodeFields, NONE};
+use crate::mixer::SampleData;
+use crate::sound::conductor::Score;
+use crate::sound::manager::{Node, NodeFields, Sample, NONE};
 use crate::sound::mixerobj;
 use crate::sound::sys;
 
@@ -16,7 +19,8 @@ struct NodeSlot {
     fields: NodeFields,
 }
 
-const CLEARED: NodeFields = NodeFields {
+/// A new node's fields (and a missing node's, for the manager's bookkeeping).
+pub(crate) const CLEARED: NodeFields = NodeFields {
     category: NONE,
     sample_id: NONE,
     max_instances: 0,
@@ -33,7 +37,7 @@ static NODES: Mutex<Vec<Option<NodeSlot>>> = Mutex::new(Vec::new());
 /// The free node handles (the pool's free slots, LIFO).
 static POOL: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 /// `sSoundNodePoolLock`.
-static POOL_LOCK: AtomicUsize = AtomicUsize::new(0);
+static POOL_LOCK: Mutex<Option<Arc<sys::Section>>> = Mutex::new(None);
 
 fn nodes() -> std::sync::MutexGuard<'static, Vec<Option<NodeSlot>>> {
     NODES.lock().unwrap_or_else(|e| e.into_inner())
@@ -43,15 +47,26 @@ fn pool() -> std::sync::MutexGuard<'static, Vec<usize>> {
     POOL.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// `CreateSoundPoolLock`: a new section (a previous one is left as it was, as the original left it).
+fn pool_lock() -> Option<Arc<sys::Section>> {
+    POOL_LOCK.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// `f` under the pool's lock (when there is one).
+fn with_pool_lock<R>(f: impl FnOnce() -> R) -> R {
+    let lock = pool_lock();
+    let _guard = lock.as_ref().map(|lock| lock.lock());
+    f()
+}
+
+/// `CreateSoundPoolLock`: a new section (a previous one is dropped without its `DestroyCriticalSection`, as the
+/// original left it).
 pub(crate) fn create_pool_lock() {
-    POOL_LOCK.store(sys::ee_ts_section_new(), Ordering::SeqCst);
+    *POOL_LOCK.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::default());
 }
 
 /// `GetNewSoundInstance`: a cleared node with one reference, taken under the pool's lock.
-pub(crate) fn node_new() -> usize {
-    let lock = POOL_LOCK.load(Ordering::SeqCst);
-    sys::locked(lock, || {
+pub(crate) fn node_new() -> Node {
+    Node(with_pool_lock(|| {
         if let Some(h) = pool().pop() {
             let mut tbl = nodes();
             if let Some(Some(slot)) = tbl.get_mut(h - 1) {
@@ -70,54 +85,71 @@ pub(crate) fn node_new() -> usize {
             tbl.push(Some(slot));
             tbl.len()
         }
-    })
+    }))
 }
 
-pub(crate) fn node_fields(n: usize) -> NodeFields {
-    nodes().get(n.wrapping_sub(1)).and_then(|s| s.as_ref()).map_or(CLEARED, |s| s.fields)
-}
-
-pub(crate) fn node_set_fields(n: usize, fields: NodeFields) {
-    if let Some(Some(slot)) = nodes().get_mut(n.wrapping_sub(1)) {
-        slot.fields = fields;
+impl Node {
+    /// The node's fields (None: no such node).
+    pub fn fields(self) -> Option<NodeFields> {
+        nodes().get(self.0.wrapping_sub(1)).and_then(|s| s.as_ref()).map(|s| s.fields)
     }
-}
 
-/// `SESMInstanceNode::Reference`.
-pub fn ee_sound_node_reference(node: usize) {
-    if let Some(Some(slot)) = nodes().get_mut(node.wrapping_sub(1)) {
-        slot.refs = slot.refs.wrapping_add(1);
-    }
-}
-
-/// `SESMInstanceNode::Dereference`: the last reference returns the node to the pool (under the pool's lock).
-pub fn ee_sound_node_dereference(node: usize) {
-    let returned = {
-        let mut tbl = nodes();
-        let Some(Some(slot)) = tbl.get_mut(node.wrapping_sub(1)) else {
-            return;
-        };
-        if slot.refs > 1 {
-            slot.refs -= 1;
-            false
-        } else {
-            slot.refs = 0;
-            slot.free = true;
-            true
+    pub(crate) fn set_fields(self, fields: NodeFields) {
+        if let Some(Some(slot)) = nodes().get_mut(self.0.wrapping_sub(1)) {
+            slot.fields = fields;
         }
-    };
-    if returned {
-        sys::locked(POOL_LOCK.load(Ordering::SeqCst), || pool().push(node));
+    }
+
+    /// `SESMInstanceNode::Reference`.
+    pub fn reference(self) {
+        if let Some(Some(slot)) = nodes().get_mut(self.0.wrapping_sub(1)) {
+            slot.refs = slot.refs.wrapping_add(1);
+        }
+    }
+
+    /// `SESMInstanceNode::Dereference`: the last reference returns the node to the pool (under the pool's lock).
+    pub fn dereference(self) {
+        let returned = {
+            let mut tbl = nodes();
+            let Some(Some(slot)) = tbl.get_mut(self.0.wrapping_sub(1)) else {
+                return;
+            };
+            if slot.refs > 1 {
+                slot.refs -= 1;
+                false
+            } else {
+                slot.refs = 0;
+                slot.free = true;
+                true
+            }
+        };
+        if returned {
+            with_pool_lock(|| pool().push(self.0));
+        }
+    }
+}
+
+/// [`Node::reference`] of a node a game record holds as a raw value (0: none, nothing).
+pub fn node_reference(raw: usize) {
+    if raw != 0 {
+        Node(raw).reference();
+    }
+}
+
+/// [`Node::dereference`] of a node a game record holds as a raw value (0: none, nothing).
+pub fn node_dereference(raw: usize) {
+    if raw != 0 {
+        Node(raw).dereference();
     }
 }
 
 /// `SESoundManager::CleanupMemoryPoolAndDestroyCriticalSections`: once; frees the free nodes and the pool's lock.
-pub fn ee_sound_pool_cleanup() {
-    let lock = POOL_LOCK.load(Ordering::SeqCst);
-    if lock == 0 {
+pub fn pool_cleanup() {
+    let Some(lock) = pool_lock() else {
         return;
-    }
-    sys::locked(lock, || {
+    };
+    {
+        let _guard = lock.lock();
         let freed = std::mem::take(&mut *pool());
         let mut tbl = nodes();
         for h in freed {
@@ -125,18 +157,20 @@ pub fn ee_sound_pool_cleanup() {
                 *slot = None;
             }
         }
-    });
-    sys::ee_ts_section_free(lock);
-    POOL_LOCK.store(0, Ordering::SeqCst);
+    }
+    #[cfg(test)]
+    lock.record_destroy();
+    *POOL_LOCK.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
 /// A sample: the mixer it was made for, its wave data (the mixer's) and its playing state.
 #[derive(Clone)]
-pub struct EeSoundSample {
-    /// NUL-terminated.
+struct SampleSlot {
+    /// Without a terminating NUL.
     filename: Vec<u8>,
-    data: usize,
-    pub(crate) mixer: usize,
+    /// The decoded wave, shared with the sample's duplicates.
+    data: Option<Arc<SampleData>>,
+    mixer: Option<mixerobj::MixerId>,
     pan: f32,
     pitch: f32,
     volume: f32,
@@ -149,36 +183,28 @@ pub struct EeSoundSample {
     looping: bool,
 }
 
-static SAMPLES: Mutex<Vec<Option<EeSoundSample>>> = Mutex::new(Vec::new());
+static SAMPLES: Mutex<Vec<Option<SampleSlot>>> = Mutex::new(Vec::new());
 
-fn samples() -> std::sync::MutexGuard<'static, Vec<Option<EeSoundSample>>> {
+fn samples() -> std::sync::MutexGuard<'static, Vec<Option<SampleSlot>>> {
     SAMPLES.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-fn sample_alloc(s: EeSoundSample) -> usize {
+fn sample_alloc(s: SampleSlot) -> Sample {
     let mut tbl = samples();
-    if let Some(i) = tbl.iter().position(Option::is_none) {
+    Sample(if let Some(i) = tbl.iter().position(Option::is_none) {
         tbl[i] = Some(s);
         i + 1
     } else {
         tbl.push(Some(s));
         tbl.len()
-    }
-}
-
-fn with_sample<R>(s: usize, default: R, f: impl FnOnce(&EeSoundSample) -> R) -> R {
-    samples().get(s.wrapping_sub(1)).and_then(|o| o.as_ref()).map_or(default, f)
-}
-
-fn with_sample_mut<R>(s: usize, default: R, f: impl FnOnce(&mut EeSoundSample) -> R) -> R {
-    samples().get_mut(s.wrapping_sub(1)).and_then(|o| o.as_mut()).map_or(default, f)
+    })
 }
 
 /// `new SESample`: full volume, centred, normal pitch, no channel, for the active mixer.
-pub(crate) fn sample_new() -> usize {
-    sample_alloc(EeSoundSample {
-        filename: vec![0],
-        data: 0,
+pub(crate) fn sample_new() -> Sample {
+    sample_alloc(SampleSlot {
+        filename: Vec::new(),
+        data: None,
         mixer: mixerobj::active(),
         pan: 0.0,
         pitch: 1.0,
@@ -192,254 +218,252 @@ pub(crate) fn sample_new() -> usize {
     })
 }
 
-/// `delete sample`: the mixer deletes its wave data first (0: nothing).
-pub(crate) fn sample_delete(s: usize) {
-    if s == 0 {
-        return;
+/// The sample's state as the wave loader fills it (`SPIMLoadWaveData`).
+#[derive(Clone, Default)]
+pub struct WaveMeta<'a> {
+    pub filename: &'a [u8],
+    pub data: Option<Arc<SampleData>>,
+    pub length_in_bytes: u32,
+    pub bits: u32,
+    pub length_in_samples: u32,
+    pub rate: u32,
+}
+
+impl Sample {
+    fn with<R>(self, f: impl FnOnce(&SampleSlot) -> R) -> Option<R> {
+        samples().get(self.0.wrapping_sub(1)).and_then(|o| o.as_ref()).map(f)
     }
-    let mixer = with_sample(s, 0, |obj| obj.mixer);
-    mixerobj::delete_wave_data(mixer, s);
-    if let Some(slot) = samples().get_mut(s.wrapping_sub(1)) {
-        *slot = None;
+
+    fn with_mut<R>(self, f: impl FnOnce(&mut SampleSlot) -> R) -> Option<R> {
+        samples().get_mut(self.0.wrapping_sub(1)).and_then(|o| o.as_mut()).map(f)
+    }
+
+    /// `delete sample`: the mixer deletes its wave data first.
+    pub(crate) fn delete(self) {
+        let mixer = self.with(|o| o.mixer).flatten();
+        mixerobj::delete_wave_data(mixer, self.0);
+        if let Some(slot) = samples().get_mut(self.0.wrapping_sub(1)) {
+            *slot = None;
+        }
+    }
+
+    /// The copy constructor (`SPIMDuplicateSample`'s `new SESample(*inSample)`): the state without the wave data
+    /// and the channel.
+    pub fn duplicate(self) -> Option<Sample> {
+        let copy = self.with(|o| SampleSlot { data: None, mixer_channel: NONE, ..o.clone() })?;
+        Some(sample_alloc(copy))
+    }
+
+    /// The decoded wave (None: no such sample, or none loaded).
+    pub fn data(self) -> Option<Arc<SampleData>> {
+        self.with(|o| o.data.clone()).flatten()
+    }
+    pub fn is_looping(self) -> Option<bool> {
+        self.with(|o| o.looping)
+    }
+    pub fn length_in_bytes(self) -> Option<u32> {
+        self.with(|o| o.length_bytes)
+    }
+    pub fn length_in_samples(self) -> Option<u32> {
+        self.with(|o| o.length_samples)
+    }
+    /// The mixer's channel (`NONE`: on none).
+    pub fn mixer_channel(self) -> Option<u32> {
+        self.with(|o| o.mixer_channel)
+    }
+    pub fn pan(self) -> Option<f32> {
+        self.with(|o| o.pan)
+    }
+    pub fn pitch(self) -> Option<f32> {
+        self.with(|o| o.pitch)
+    }
+    pub fn bits(self) -> Option<u32> {
+        self.with(|o| o.bits)
+    }
+    pub fn rate(self) -> Option<u32> {
+        self.with(|o| o.rate)
+    }
+    pub fn volume(self) -> Option<f32> {
+        self.with(|o| o.volume)
+    }
+    /// The file name (without a terminating NUL).
+    pub fn filename(self) -> Option<Vec<u8>> {
+        self.with(|o| o.filename.clone())
+    }
+    /// The mixer the sample was made for.
+    pub(crate) fn mixer(self) -> Option<mixerobj::MixerId> {
+        self.with(|o| o.mixer).flatten()
+    }
+
+    // The state as stored (the plug-in's and the wave loader's side; the game's goes through the mixer below).
+    pub fn store_data(self, v: Option<Arc<SampleData>>) {
+        self.with_mut(|o| o.data = v);
+    }
+    pub fn store_mixer_channel(self, v: u32) {
+        self.with_mut(|o| o.mixer_channel = v);
+    }
+    pub fn store_looping(self, v: bool) {
+        self.with_mut(|o| o.looping = v);
+    }
+    pub fn store_pan(self, v: f32) {
+        self.with_mut(|o| o.pan = v);
+    }
+    pub fn store_pitch(self, v: f32) {
+        self.with_mut(|o| o.pitch = v);
+    }
+    pub fn store_volume(self, v: f32) {
+        self.with_mut(|o| o.volume = v);
+    }
+    /// The loaded wave's file name, data and format.
+    pub fn store_wave(self, wave: WaveMeta) {
+        self.with_mut(|o| {
+            o.filename = wave.filename.strip_suffix(b"\0").unwrap_or(wave.filename).to_vec();
+            o.data = wave.data;
+            o.length_bytes = wave.length_in_bytes;
+            o.bits = wave.bits;
+            o.length_samples = wave.length_in_samples;
+            o.rate = wave.rate;
+        });
+    }
+
+    /// `SetIsLooping` through the sample's mixer (`SPIMSetSampleLooping`).
+    pub fn set_looping(self, looping: bool) {
+        mixerobj::spim(self.mixer()).set_sample_looping.expect("SPIMSetSampleLooping")(self.0, looping)
+    }
+    /// `SetVolume` through the sample's mixer: the plug-in's code.
+    pub fn set_volume(self, v: f32) -> i32 {
+        mixerobj::spim(self.mixer()).set_sample_volume.expect("SPIMSetSampleVolume")(self.0, v)
+    }
+    /// `SetPan` through the sample's mixer: the plug-in's code.
+    pub fn set_pan(self, v: f32) -> i32 {
+        mixerobj::spim(self.mixer()).set_sample_pan.expect("SPIMSetSamplePan")(self.0, v)
+    }
+    /// `SetPitch` through the sample's mixer: the plug-in's code.
+    pub fn set_pitch(self, v: f32) -> i32 {
+        mixerobj::spim(self.mixer()).set_sample_pitch.expect("SPIMSetSamplePitch")(self.0, v)
+    }
+    /// `LoadWaveData(spec)` (`SPIMLoadWaveData`): the plug-in's code.
+    pub fn load_wave_data(self, spec: &crate::sound::manager::FileSpec) -> i32 {
+        mixerobj::spim(self.mixer()).load_wave_data.expect("SPIMLoadWaveData")(spec, self.0)
     }
 }
 
-/// The copy constructor (`SPIMDuplicateSample`'s `new SESample(*inSample)`): the state without the wave data and
-/// the channel.
-pub fn ee_sound_sample_duplicate(s: usize) -> usize {
-    let Some(copy) = with_sample(s, None, |obj| {
-        Some(EeSoundSample {
-            filename: obj.filename.clone(),
-            data: 0,
-            mixer: obj.mixer,
-            pan: obj.pan,
-            pitch: obj.pitch,
-            volume: obj.volume,
-            mixer_channel: NONE,
-            length_bytes: obj.length_bytes,
-            length_samples: obj.length_samples,
-            bits: obj.bits,
-            rate: obj.rate,
-            looping: obj.looping,
-        })
-    }) else {
-        return 0;
-    };
-    sample_alloc(copy)
-}
-
-pub fn ee_sound_sample_data(s: usize) -> usize {
-    with_sample(s, 0, |o| o.data)
-}
-pub fn ee_sound_sample_is_looping(s: usize) -> bool {
-    with_sample(s, false, |o| o.looping)
-}
-pub fn ee_sound_sample_length_in_bytes(s: usize) -> u32 {
-    with_sample(s, 0, |o| o.length_bytes)
-}
-pub fn ee_sound_sample_length_in_samples(s: usize) -> u32 {
-    with_sample(s, 0, |o| o.length_samples)
-}
-pub fn ee_sound_sample_mixer_channel(s: usize) -> u32 {
-    with_sample(s, NONE, |o| o.mixer_channel)
-}
-pub fn ee_sound_sample_pan(s: usize) -> f32 {
-    with_sample(s, 0.0, |o| o.pan)
-}
-pub fn ee_sound_sample_pitch(s: usize) -> f32 {
-    with_sample(s, 0.0, |o| o.pitch)
-}
-pub fn ee_sound_sample_bits(s: usize) -> u32 {
-    with_sample(s, 0, |o| o.bits)
-}
-pub fn ee_sound_sample_rate(s: usize) -> u32 {
-    with_sample(s, 0, |o| o.rate)
-}
-pub fn ee_sound_sample_volume(s: usize) -> f32 {
-    with_sample(s, 0.0, |o| o.volume)
-}
-pub fn ee_sound_sample_set_data(s: usize, v: usize) {
-    with_sample_mut(s, (), |o| o.data = v);
-}
-pub fn ee_sound_sample_set_length_in_bytes(s: usize, v: u32) {
-    with_sample_mut(s, (), |o| o.length_bytes = v);
-}
-pub fn ee_sound_sample_set_length_in_samples(s: usize, v: u32) {
-    with_sample_mut(s, (), |o| o.length_samples = v);
-}
-pub fn ee_sound_sample_set_mixer_channel(s: usize, v: u32) {
-    with_sample_mut(s, (), |o| o.mixer_channel = v);
-}
-pub fn ee_sound_sample_set_bits(s: usize, v: u32) {
-    with_sample_mut(s, (), |o| o.bits = v);
-}
-pub fn ee_sound_sample_set_rate(s: usize, v: u32) {
-    with_sample_mut(s, (), |o| o.rate = v);
-}
-pub fn ee_sound_sample_set_the_is_looping(s: usize, v: bool) {
-    with_sample_mut(s, (), |o| o.looping = v);
-}
-pub fn ee_sound_sample_set_the_pan(s: usize, v: f32) {
-    with_sample_mut(s, (), |o| o.pan = v);
-}
-pub fn ee_sound_sample_set_the_pitch(s: usize, v: f32) {
-    with_sample_mut(s, (), |o| o.pitch = v);
-}
-pub fn ee_sound_sample_set_the_volume(s: usize, v: f32) {
-    with_sample_mut(s, (), |o| o.volume = v);
-}
-
-pub fn ee_sound_sample_filename(s: usize) -> Vec<u8> {
-    with_sample(s, vec![0], |o| o.filename.clone())
-}
-
-pub fn ee_sound_sample_set_filename(s: usize, name: &[u8]) {
-    let mut v = name.to_vec();
-    if v.last() != Some(&0) {
-        v.push(0);
-    }
-    with_sample_mut(s, (), |o| o.filename = v);
-}
-
-pub(crate) fn sample_mixer(s: usize) -> usize {
-    with_sample(s, 0, |o| o.mixer)
-}
-
-/// Through the sample's mixer: `SetIsLooping` (`SPIMSetSampleLooping`).
-pub fn ee_sound_sample_set_is_looping(s: usize, looping: bool) {
-    mixerobj::spim(sample_mixer(s)).set_sample_looping.expect("SPIMSetSampleLooping")(s, looping)
-}
-
-/// `SetVolume`, `SetPan`, `SetPitch` through the sample's mixer: the mixer's result.
-pub fn ee_sound_sample_set_volume(s: usize, v: f32) -> i32 {
-    mixerobj::spim(sample_mixer(s)).set_sample_volume.expect("SPIMSetSampleVolume")(s, v)
-}
-pub fn ee_sound_sample_set_pan(s: usize, v: f32) -> i32 {
-    mixerobj::spim(sample_mixer(s)).set_sample_pan.expect("SPIMSetSamplePan")(s, v)
-}
-pub fn ee_sound_sample_set_pitch(s: usize, v: f32) -> i32 {
-    mixerobj::spim(sample_mixer(s)).set_sample_pitch.expect("SPIMSetSamplePitch")(s, v)
-}
-/// `LoadWaveData(spec)` (`SPIMLoadWaveData`).
-pub fn ee_sound_sample_load_wave_data(s: usize, spec: usize) -> i32 {
-    mixerobj::spim(sample_mixer(s)).load_wave_data.expect("SPIMLoadWaveData")(spec, s)
-}
-
-// The plug-in's safe view of a sample (`mixer::ffi`'s `PlatHost`).
+// The plug-in's safe view of a sample (`mixer::real`'s `PlatHost`): raw sample handles, a missing sample's defaults.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) mod mixer_host {
     use super::*;
 
     pub fn mixer_channel(s: usize) -> u32 {
-        ee_sound_sample_mixer_channel(s)
+        Sample(s).mixer_channel().unwrap_or(NONE)
     }
     pub fn set_mixer_channel(s: usize, channel: u32) {
-        ee_sound_sample_set_mixer_channel(s, channel);
+        Sample(s).store_mixer_channel(channel);
     }
-    pub fn data(s: usize) -> usize {
-        ee_sound_sample_data(s)
+    pub fn data(s: usize) -> Option<Arc<SampleData>> {
+        Sample(s).data()
     }
-    pub fn set_data(s: usize, data: usize) {
-        ee_sound_sample_set_data(s, data);
+    pub fn set_data(s: usize, data: Option<Arc<SampleData>>) {
+        Sample(s).store_data(data);
     }
     pub fn is_looping(s: usize) -> bool {
-        ee_sound_sample_is_looping(s)
+        Sample(s).is_looping().unwrap_or(false)
     }
     pub fn pan(s: usize) -> f32 {
-        ee_sound_sample_pan(s)
+        Sample(s).pan().unwrap_or(0.0)
     }
     pub fn pitch(s: usize) -> f32 {
-        ee_sound_sample_pitch(s)
+        Sample(s).pitch().unwrap_or(0.0)
     }
     pub fn volume(s: usize) -> f32 {
-        ee_sound_sample_volume(s)
+        Sample(s).volume().unwrap_or(0.0)
     }
     pub fn set_is_looping(s: usize, looping: bool) {
-        ee_sound_sample_set_the_is_looping(s, looping);
+        Sample(s).store_looping(looping);
     }
     pub fn set_pan(s: usize, v: f32) {
-        ee_sound_sample_set_the_pan(s, v);
+        Sample(s).store_pan(v);
     }
     pub fn set_pitch(s: usize, v: f32) {
-        ee_sound_sample_set_the_pitch(s, v);
+        Sample(s).store_pitch(v);
     }
     pub fn set_volume(s: usize, v: f32) {
-        ee_sound_sample_set_the_volume(s, v);
+        Sample(s).store_volume(v);
     }
     pub fn duplicate(s: usize) -> usize {
-        ee_sound_sample_duplicate(s)
+        Sample(s).duplicate().map_or(0, |d| d.0)
     }
     pub fn set_wave_meta(
         s: usize,
         filename: &[u8],
-        data: usize,
+        data: Arc<SampleData>,
         length_in_bytes: u32,
         bits: u32,
         length_in_samples: u32,
         rate: u32,
     ) {
-        with_sample_mut(s, (), |obj| {
-            obj.filename.clear();
-            obj.filename.extend_from_slice(filename);
-            obj.filename.push(0);
-            obj.data = data;
-            obj.length_bytes = length_in_bytes;
-            obj.bits = bits;
-            obj.length_samples = length_in_samples;
-            obj.rate = rate;
-        });
+        Sample(s).store_wave(WaveMeta { filename, data: Some(data), length_in_bytes, bits, length_in_samples, rate });
     }
 }
 
 /// A score: one dmusic segment (one reference, released with the score).
-pub struct EeSoundScore {
-    pub(crate) segment: usize,
-    pub(crate) secondary: bool,
+struct ScoreSlot {
+    segment: sys::SegmentId,
+    secondary: bool,
 }
 
-static SCORES: Mutex<Vec<Option<EeSoundScore>>> = Mutex::new(Vec::new());
+static SCORES: Mutex<Vec<Option<ScoreSlot>>> = Mutex::new(Vec::new());
 
-fn scores() -> std::sync::MutexGuard<'static, Vec<Option<EeSoundScore>>> {
+fn scores() -> std::sync::MutexGuard<'static, Vec<Option<ScoreSlot>>> {
     SCORES.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-pub(crate) fn score_new(segment: usize, secondary: bool) -> usize {
+/// `new SEScore(segment)`.
+pub(crate) fn score_new(segment: sys::SegmentId, secondary: bool) -> Score {
     let mut tbl = scores();
-    let s = EeSoundScore { segment, secondary };
-    if let Some(i) = tbl.iter().position(Option::is_none) {
+    let s = ScoreSlot { segment, secondary };
+    Score(if let Some(i) = tbl.iter().position(Option::is_none) {
         tbl[i] = Some(s);
         i + 1
     } else {
         tbl.push(Some(s));
         tbl.len()
+    })
+}
+
+impl Score {
+    fn with<R>(self, f: impl FnOnce(&ScoreSlot) -> R) -> Option<R> {
+        scores().get(self.0.wrapping_sub(1)).and_then(|o| o.as_ref()).map(f)
     }
-}
 
-/// `delete score`: releases its segment.
-pub(crate) fn score_delete(s: usize) {
-    let seg = scores().get_mut(s.wrapping_sub(1)).and_then(Option::take).map(|o| o.segment);
-    if let Some(seg) = seg {
-        sys::dm_segment_release(seg);
+    /// `delete score`: releases its segment.
+    pub(crate) fn delete(self) {
+        let seg = scores().get_mut(self.0.wrapping_sub(1)).and_then(Option::take).map(|o| o.segment);
+        if let Some(seg) = seg {
+            sys::dm_segment_release(seg);
+        }
     }
-}
 
-pub(crate) fn score_segment(s: usize) -> usize {
-    scores().get(s.wrapping_sub(1)).and_then(|o| o.as_ref()).map_or(0, |o| o.segment)
-}
+    /// The dmusic segment (None: no such score).
+    pub(crate) fn segment(self) -> Option<sys::SegmentId> {
+        self.with(|o| o.segment)
+    }
 
-/// `SEScore::GetIsSecondaryScore`.
-pub fn ee_sound_score_is_secondary(s: usize) -> bool {
-    scores().get(s.wrapping_sub(1)).and_then(|o| o.as_ref()).is_some_and(|o| o.secondary)
-}
+    /// `SEScore::GetIsSecondaryScore` (None: no such score).
+    pub fn is_secondary(self) -> Option<bool> {
+        self.with(|o| o.secondary)
+    }
 
-/// `SEScore::GetRepeatCount`.
-pub fn ee_sound_score_repeat_count(s: usize) -> u32 {
-    sys::dm_segment_get_repeats(score_segment(s))
-}
+    /// `SEScore::GetRepeatCount` (None: no such score).
+    pub fn repeat_count(self) -> Option<u32> {
+        self.segment().map(sys::dm_segment_get_repeats)
+    }
 
-/// `SEScore::SetRepeatCount` (the game loops a score with a large count).
-pub fn ee_sound_score_set_repeat_count(s: usize, count: u32) {
-    sys::dm_segment_set_repeats(score_segment(s), count)
+    /// `SEScore::SetRepeatCount` (the game loops a score with a large count; no such score: nothing).
+    pub fn set_repeat_count(self, count: u32) {
+        if let Some(segment) = self.segment() {
+            sys::dm_segment_set_repeats(segment, count)
+        }
+    }
 }
 
 #[cfg(test)]
@@ -448,10 +472,10 @@ mod tests {
 
     #[test]
     fn a_duplicate_keeps_the_state_but_not_the_wave_or_channel() {
-        let s = sample_alloc(EeSoundSample {
-            filename: b"x.wav\0".to_vec(),
-            data: 8,
-            mixer: 0,
+        let s = sample_alloc(SampleSlot {
+            filename: b"x.wav".to_vec(),
+            data: Some(SampleData::tone(8, 1, 8000)),
+            mixer: None,
             pan: 0.5,
             pitch: 2.0,
             volume: 0.25,
@@ -462,23 +486,40 @@ mod tests {
             rate: 22050,
             looping: true,
         });
-        let d = ee_sound_sample_duplicate(s);
-        assert_eq!(ee_sound_sample_data(d), 0);
-        assert_eq!(ee_sound_sample_mixer_channel(d), NONE);
-        assert_eq!(ee_sound_sample_filename(d), b"x.wav\0");
-        assert_eq!((ee_sound_sample_pan(d), ee_sound_sample_pitch(d), ee_sound_sample_volume(d)), (0.5, 2.0, 0.25));
+        let d = s.duplicate().unwrap();
+        assert!(d.data().is_none());
+        assert_eq!(d.mixer_channel(), Some(NONE));
+        assert_eq!(d.filename().as_deref(), Some(&b"x.wav"[..]));
+        assert_eq!((d.pan(), d.pitch(), d.volume()), (Some(0.5), Some(2.0), Some(0.25)));
         assert_eq!(
-            (
-                ee_sound_sample_length_in_bytes(d),
-                ee_sound_sample_length_in_samples(d),
-                ee_sound_sample_bits(d),
-                ee_sound_sample_rate(d),
-            ),
-            (10, 5, 8, 22050)
+            (d.length_in_bytes(), d.length_in_samples(), d.bits(), d.rate()),
+            (Some(10), Some(5), Some(8), Some(22050))
         );
-        assert!(ee_sound_sample_is_looping(d));
+        assert_eq!(d.is_looping(), Some(true));
         let mut tbl = samples();
-        tbl[d - 1] = None;
-        tbl[s - 1] = None;
+        tbl[d.0 - 1] = None;
+        tbl[s.0 - 1] = None;
+    }
+
+    #[test]
+    fn a_missing_object_reads_as_none() {
+        // never made in this process: the tables cannot hold it
+        let s = Sample(usize::MAX);
+        assert_eq!(s.duplicate(), None);
+        assert_eq!(s.volume(), None);
+        assert_eq!(s.filename(), None);
+        s.store_volume(0.5);
+        assert_eq!(s.volume(), None);
+        assert_eq!(mixer_host::mixer_channel(s.0), NONE);
+        let score = Score(usize::MAX);
+        assert_eq!(score.segment(), None);
+        assert_eq!(score.is_secondary(), None);
+        assert_eq!(score.repeat_count(), None);
+        let node = Node(usize::MAX);
+        assert_eq!(node.fields(), None);
+        node.reference();
+        node.dereference();
+        node_reference(0);
+        node_dereference(0);
     }
 }

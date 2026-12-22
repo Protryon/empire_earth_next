@@ -1,0 +1,21 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4132,8 +4132,6 @@
+                 local home = d2(view.town_x, view.town_y, u.x, u.y)
+                 local other = (e.town_x or -1) >= 0 and d2(e.town_x, e.town_y, u.x, u.y) or -1
+                 local troops = #ai.seen{enemy = true, category = "soldier", near = {u.x, u.y, 8}, limit = 12}
+-                print(string.format("classic_lua metal.site id=%d kind=%s pos=%d,%d home=%d other=%d workers=%d busy=%d towers=%d troops=%d storage=%d",
+-                    id, r, u.x, u.y, home, other, #ids, busy, towers, troops, storage))
+                 if towers == 0 and #ids >= 2 and busy > 0 then
+                     local score = 450 * math.min(6, busy) + 150 * math.min(6, #ids) - 240 * troops - home
+                     if not best or score > priority or (score == priority and id < best.id) then
+@@ -4240,7 +4238,8 @@
+     g.route, g.route_avoid = true, RAID_ROUTE_AVOID   -- (lib.groups: the legs by ai.route round the known towers)
+     g.raid_n, g.raid_sent = #ids, view.time
+     if metal then
+-        print(string.format("classic_lua metal.option group=%d patch=%d kind=%s pos=%d,%d enemy=%d force=%d",
++        g.x, g.y, g.same_land = metal.x, metal.y, true
++        print(string.format("classic_lua metal.send group=%d patch=%d kind=%s pos=%d,%d enemy=%d force=%d",
+             g.id, metal.id, metal.kind, metal.x, metal.y, e.player, #ids))
+     end
+     if warning then

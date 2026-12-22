@@ -3,7 +3,10 @@
 //!
 //! Built on the CPU each frame and tested without a device; drawn by [`super::world2d_pass::World2dPass`].
 
+use glam::{Vec2, Vec4};
+
 use super::frame::{Rect, Rgba};
+use super::models::Compare;
 use super::textures::TextureId;
 
 /// Line endpoint nudge matching `dx7/draw2d.rs` (`kLineOffset = 0.001`).
@@ -62,6 +65,48 @@ pub struct World2dLine {
     pub texture: Option<TextureId>,
     /// When true, drawn at depth 0.0 with `CompareFunction::Less` (no depth write), matching classic `draw_placement`.
     pub depth_test_zero: bool,
+    /// When true, blended by the vertices' alpha over the frame (the effects' fading screen lines); else opaque.
+    pub blended: bool,
+    /// The alpha test the line's fragments meet (the scene's, for an effect's line): the test and its reference
+    /// (0..255) against the fragment's alpha (0..255, rounded), as the classic device's alpha test. None: no test.
+    pub alpha_test: Option<(Compare, f32)>,
+}
+
+impl World2dLine {
+    /// The part of the line whose alpha (interpolated linearly from end to end, as the rasteriser interpolates the
+    /// vertices' colours) passes the alpha test, as one segment: None when no part of it does. A test that keeps
+    /// one exact alpha (`Equal`) keeps nothing; `NotEqual` keeps the whole line.
+    pub fn alpha_tested(&self) -> Option<World2dLine> {
+        let Some((test, reference)) = self.alpha_test else { return Some(*self) };
+        let (a0, a1) = (self.start_color.a * 255.0, self.end_color.a * 255.0);
+        // `round(a) OP reference` as a bound on the unrounded alpha: kept where `a >= bound` (above) or `a < bound`
+        let (bound, above) = match test {
+            Compare::Always | Compare::NotEqual => return Some(*self),
+            Compare::Never | Compare::Equal => return None,
+            Compare::Greater => (reference + 0.5, true),
+            Compare::GreaterEqual => (reference - 0.5, true),
+            Compare::Less => (reference - 0.5, false),
+            Compare::LessEqual => (reference + 0.5, false),
+        };
+        let keeps = |a: f32| if above { a >= bound } else { a < bound };
+        match (keeps(a0), keeps(a1)) {
+            (true, true) => Some(*self),
+            (false, false) => None,
+            (start_kept, _) => {
+                let t = (bound - a0) / (a1 - a0);
+                let lerp2 = |p: [f32; 2], q: [f32; 2]| Vec2::from(p).lerp(Vec2::from(q), t).to_array();
+                let channels = |c: Rgba| Vec4::new(c.r, c.g, c.b, c.a);
+                let [r, g, b, a] = channels(self.start_color).lerp(channels(self.end_color), t).to_array();
+                let cut = Rgba::new(r, g, b, a);
+                let (point, uv) = (lerp2(self.start, self.end), lerp2(self.uv_start, self.uv_end));
+                Some(if start_kept {
+                    World2dLine { end: point, end_color: cut, uv_end: uv, ..*self }
+                } else {
+                    World2dLine { start: point, start_color: cut, uv_start: uv, ..*self }
+                })
+            }
+        }
+    }
 }
 
 /// Which of the two bar rhombus slots (`0` fill, `1` background) is being updated or drawn.
@@ -152,6 +197,8 @@ impl World2dDraws {
             uv_end: [end_u, 1.0],
             texture,
             depth_test_zero: true,
+            blended: false,
+            alpha_test: None,
         });
     }
 
@@ -168,8 +215,36 @@ impl World2dDraws {
                 uv_end: [1.0, 1.0],
                 texture: None,
                 depth_test_zero: false,
+                blended: false,
+                alpha_test: None,
             });
         }
+    }
+
+    /// Records an effect's screen line (the marching order's line between its projected ends): white, fading from
+    /// `opacity.0` at `start` to `opacity.1` at `end`, untextured, alpha-blended and depth-tested against z = 0.0
+    /// with no depth write, as the classic `Draw(GELine*)` drew it in the effect's states (fog off, z test only,
+    /// `kCompareLess`, source-alpha blending); `alpha_test` the scene's alpha test then (the marching line's graphic
+    /// object's reference: alpha above 0.5, cutting the line where it has faded to half).
+    pub fn push_effect_line(
+        &mut self,
+        start: [f32; 2],
+        end: [f32; 2],
+        opacity: (f32, f32),
+        alpha_test: Option<(Compare, f32)>,
+    ) {
+        self.lines.push(World2dLine {
+            start,
+            end,
+            start_color: Rgba::new(1.0, 1.0, 1.0, opacity.0),
+            end_color: Rgba::new(1.0, 1.0, 1.0, opacity.1),
+            uv_start: [0.0, 0.0],
+            uv_end: [1.0, 1.0],
+            texture: None,
+            depth_test_zero: true,
+            blended: true,
+            alpha_test,
+        });
     }
 
     /// Records a floating in-world label.
@@ -224,7 +299,7 @@ pub fn build_quad_vertices(quads: &[World2dQuad], size: (u32, u32)) -> (Vec<Worl
 /// Builds clip-space `LineList` vertices for a slice of [`World2dLine`]s (applying `LINE_OFFSET`).
 pub fn build_line_vertices(lines: &[World2dLine], size: (u32, u32)) -> Vec<World2dVertex> {
     let mut vertices = Vec::with_capacity(lines.len() * 2);
-    for l in lines {
+    for l in lines.iter().filter_map(World2dLine::alpha_tested) {
         let sc = l.start_color;
         let ec = l.end_color;
         vertices.push(World2dVertex {

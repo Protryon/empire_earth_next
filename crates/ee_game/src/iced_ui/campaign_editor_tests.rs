@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use super::*;
-use crate::screens::campaign_editor::event_for_control;
+use crate::menu::campaign_editor::event_for_control;
 use ee_iced::Rgba;
 use iced_core::{Font, Pixels, Settings, Theme};
 use iced_test::simulator::Simulator;
@@ -107,7 +107,7 @@ impl CampaignEditorUiHost for FakeCampaignEditorHost {
         self.combo_sel.get(&control).copied()
     }
 
-    fn is_unlocked(&mut self) -> bool {
+    fn is_unlocked(&mut self, _sim_world: &mut ee_sim::World) -> bool {
         self.unlocked
     }
 
@@ -121,10 +121,10 @@ impl CampaignEditorUiHost for FakeCampaignEditorHost {
 }
 
 fn synthetic_assets() -> Assets {
-    let background = Rgba { width: 16, height: 16, pixels: [210, 195, 165, 255].repeat(16 * 16) }.handle();
-    let button_rgba = Rgba { width: 256, height: 256, pixels: [90, 110, 75, 255].repeat(256 * 256) };
+    let background = Rgba { width: 16, height: 16, pixels: [210, 195, 165, 255].repeat(16 * 16), scale: 1 }.handle();
+    let button_rgba = Rgba { width: 256, height: 256, pixels: [90, 110, 75, 255].repeat(256 * 256), scale: 1 };
     let button = theme::gold_button_skin(&button_rgba);
-    let sheet = Rgba { width: 128, height: 128, pixels: [180, 185, 190, 255].repeat(128 * 128) };
+    let sheet = Rgba { width: 128, height: 128, pixels: [180, 185, 190, 255].repeat(128 * 128), scale: 1 };
     let controls = theme::control_skins(&sheet);
     let fonts = super::fonts(&crate::iced_ui::ui_db::UiDb::repo()).expect("form 24's fonts");
     Assets { background, button, controls, fonts }
@@ -140,8 +140,9 @@ fn check_snapshot(ui: &mut Simulator<'_, Message, Theme, Cpu>, name: &str) -> St
 
 #[test]
 fn snapshot_reads_host_and_handles_empty_defaults() {
+    let sim_world = &mut ee_sim::World::new();
     let mut host = FakeCampaignEditorHost::sample();
-    let snap = Snapshot::read(&mut host);
+    let snap = Snapshot::read(&mut host, sim_world);
     assert_eq!(snap.name, "Greek Odyssey");
     assert_eq!(snap.author, "Homer");
     assert_eq!(snap.selected_background, 1);
@@ -150,7 +151,7 @@ fn snapshot_reads_host_and_handles_empty_defaults() {
     assert!(snap.unlocked);
 
     let mut empty = FakeCampaignEditorHost::with_strings();
-    let snap_empty = Snapshot::read(&mut empty);
+    let snap_empty = Snapshot::read(&mut empty, sim_world);
     assert_eq!(snap_empty.backgrounds, vec!["<NONE>"]);
     assert!(!snap_empty.unlocked);
     assert_eq!(snap_empty.labels[0], "Campaign Name");
@@ -159,8 +160,9 @@ fn snapshot_reads_host_and_handles_empty_defaults() {
 
 #[test]
 fn update_handles_metadata_scenario_reorder_and_matches_toolkit_event_ids() {
+    let sim_world = &mut ee_sim::World::new();
     let mut host = FakeCampaignEditorHost::sample();
-    let mut screen = CampaignEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    let mut screen = CampaignEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host, sim_world));
 
     // Metadata edits
     assert_eq!(
@@ -229,9 +231,10 @@ fn update_handles_metadata_scenario_reorder_and_matches_toolkit_event_ids() {
 
 #[test]
 fn simulator_probes_and_clicks_campaign_editor() {
+    let sim_world = &mut ee_sim::World::new();
     theme::load_test_fonts();
     let mut host = FakeCampaignEditorHost::sample();
-    let screen = CampaignEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    let screen = CampaignEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host, sim_world));
 
     let mut renderer = Cpu::new(Font::with_name("Fira Sans"), Pixels(16.0));
     let probed = ee_iced::probe::probe(screen.view::<Cpu>(SIZE), SIZE, &mut renderer);
@@ -272,14 +275,15 @@ fn simulator_probes_and_clicks_campaign_editor() {
 
 #[test]
 fn locked_campaign_shows_read_only_labels_and_keeps_common_controls_active() {
+    let sim_world = &mut ee_sim::World::new();
     theme::load_test_fonts();
     let mut host = FakeCampaignEditorHost::sample();
-    let mut screen = CampaignEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    let mut screen = CampaignEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host, sim_world));
     screen.update(Message::SelectAsset(0));
     host.unlocked = false;
     host.labels.insert(25, "Author from the label".into());
     host.labels.insert(27, "A locked campaign".into());
-    screen.set_snapshot(Snapshot::read(&mut host));
+    screen.set_snapshot(Snapshot::read(&mut host, sim_world));
     assert_eq!(screen.snapshot().author, "Author from the label");
     assert_eq!(screen.snapshot().description, "A locked campaign");
     assert_eq!(screen.snapshot().background_label, "");
@@ -349,16 +353,17 @@ fn locked_campaign_shows_read_only_labels_and_keeps_common_controls_active() {
     assert!(screen.update(Message::SaveCampaign).is_empty(), "wait for the host to confirm");
 
     host.unlocked = true;
-    screen.set_snapshot(Snapshot::read(&mut host));
+    screen.set_snapshot(Snapshot::read(&mut host, sim_world));
     assert_eq!(screen.snapshot().author, "Homer");
     assert_eq!(screen.update(Message::SaveCampaign), [Action::Event(EE_SCREENS_CE_SAVE)]);
 }
 
 #[test]
 fn golden_snapshots_for_campaign_editor() {
+    let sim_world = &mut ee_sim::World::new();
     theme::load_test_fonts();
     let mut host = FakeCampaignEditorHost::sample();
-    let mut screen = CampaignEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    let mut screen = CampaignEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host, sim_world));
 
     let h_plain = {
         let mut ui_plain: Simulator<'_, Message, Theme, Cpu> =
@@ -380,16 +385,18 @@ fn golden_snapshots_for_campaign_editor() {
 
 #[test]
 fn layout_fits_viewport_at_800x600_and_1920x1080() {
+    let sim_world = &mut ee_sim::World::new();
     let mut host = FakeCampaignEditorHost::sample();
-    let screen = CampaignEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    let screen = CampaignEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host, sim_world));
     crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("campaign_editor", |size| screen.view::<Cpu>(size));
 }
 
 #[test]
 fn the_assets_list_selects_a_line_as_the_toolkits_list_does() {
+    let sim_world = &mut ee_sim::World::new();
     theme::load_test_fonts();
     let mut host = FakeCampaignEditorHost::sample();
-    let mut screen = CampaignEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    let mut screen = CampaignEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host, sim_world));
     let mut renderer = Cpu::new(Font::with_name("Fira Sans"), Pixels(16.0));
     let probed = ee_iced::probe::probe(screen.view::<Cpu>(SIZE), SIZE, &mut renderer);
     let list = probed.iter().find(|p| p.key == "ce_list_assets").expect("the assets list").bounds;
@@ -410,7 +417,7 @@ fn the_assets_list_selects_a_line_as_the_toolkits_list_does() {
     screen.update(Message::SelectAsset(1));
     let mut other = FakeCampaignEditorHost::sample();
     other.lists.insert(CTL_ASSETS_LIST, vec!["rome_bg.jpg".into()]);
-    screen.set_snapshot(Snapshot::read(&mut other));
+    screen.set_snapshot(Snapshot::read(&mut other, sim_world));
     let probed = ee_iced::probe::probe(screen.view::<Cpu>(SIZE), SIZE, &mut renderer);
     let label = &probed.iter().find(|p| p.key == "ce_list_assets").expect("the assets list").label;
     assert_eq!(label, "1 items");
@@ -428,6 +435,7 @@ fn overflowing_description() -> EditScroll {
 
 #[test]
 fn the_description_box_shows_the_toolkits_lines_and_bar() {
+    let sim_world = &mut ee_sim::World::new();
     theme::load_test_fonts();
     let mut host = FakeCampaignEditorHost::sample();
     // the lines fit: no bar, the box keeps the bar's 20 pixels
@@ -436,14 +444,14 @@ fn the_description_box_shows_the_toolkits_lines_and_bar() {
         scroll: edit_scroll::ListScroll { top: 0, shown: 15, thumb: None, track_top: None },
         bar: [993, 137, 1012, 382],
     });
-    let screen = CampaignEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    let screen = CampaignEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host, sim_world));
     let mut renderer = Cpu::new(Font::with_name("Fira Sans"), Pixels(16.0));
     let probed = ee_iced::probe::probe(screen.view::<Cpu>(SIZE), SIZE, &mut renderer);
     let fitted = probed.iter().find(|p| p.key == "ce_input_description").expect("the description box").bounds;
     assert!(!probed.iter().any(|p| p.key == "list_scroll_slider"), "no bar while the lines fit");
 
     host.description_scroll = Some(overflowing_description());
-    let screen = CampaignEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    let screen = CampaignEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host, sim_world));
     let probed = ee_iced::probe::probe(screen.view::<Cpu>(SIZE), SIZE, &mut renderer);
     let wide = probed.iter().find(|p| p.key == "ce_input_description").expect("the description box").bounds;
     assert!(wide.width > fitted.width + 15.0, "the box widens over the bar: {fitted:?} -> {wide:?}");
@@ -461,7 +469,7 @@ fn the_description_box_shows_the_toolkits_lines_and_bar() {
         [-1, 1].map(|by| Message::DescriptionScroll(ListScrollCall::Step { control: CTL_DESCRIPTION_EDIT, by })).into();
     assert_eq!(msgs, calls);
     // an arrow steps the bar a line within its range (on another screen: this one's picture is the golden's)
-    let mut stepped = CampaignEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    let mut stepped = CampaignEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host, sim_world));
     assert_eq!(stepped.update(calls[1].clone()), vec![Action::DescriptionTop(5)]);
     assert_eq!(stepped.update(calls[0].clone()), vec![Action::DescriptionTop(4)]);
     // the wheel is not the box's
@@ -475,10 +483,11 @@ fn the_description_box_shows_the_toolkits_lines_and_bar() {
 
 #[test]
 fn the_model_backed_description_box_wraps_and_scrolls_its_text_as_the_toolkits_box() {
+    let sim_world = &mut ee_sim::World::new();
     theme::load_test_fonts();
     let mut host = FakeCampaignEditorHost::sample();
     host.description_top = Some(0);
-    let screen = CampaignEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    let screen = CampaignEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host, sim_world));
     let es = screen.snapshot().description_scroll.clone().expect("laid out from the text");
     assert_eq!(es.lines, ["A three-part Bronze Age campaign."]);
     assert_eq!((es.scroll.top, es.scroll.thumb), (0, None), "the lines fit: no bar");
@@ -486,12 +495,12 @@ fn the_model_backed_description_box_wraps_and_scrolls_its_text_as_the_toolkits_b
     // a long text wraps at word breaks into more lines than the box shows: its bar, its thumb at the top
     let text: String = (0..60).map(|i| format!("word{i} ")).collect();
     host.edits.insert(CTL_DESCRIPTION_EDIT, text.clone());
-    let mut screen = CampaignEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    let mut screen = CampaignEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host, sim_world));
     let es = screen.snapshot().description_scroll.clone().unwrap();
     assert!(es.lines.len() > 1 && es.lines.concat() == text, "{:?}", es.lines);
     let text: String = (0..40).map(|i| format!("line {i}\n")).collect();
     host.edits.insert(CTL_DESCRIPTION_EDIT, text);
-    screen.set_snapshot(Snapshot::read(&mut host));
+    screen.set_snapshot(Snapshot::read(&mut host, sim_world));
     let es = screen.snapshot().description_scroll.clone().unwrap();
     let thumb = es.scroll.thumb.expect("the bar");
     assert_eq!(es.scroll.track_top, Some(thumb[1]));
@@ -508,8 +517,8 @@ fn the_model_backed_description_box_wraps_and_scrolls_its_text_as_the_toolkits_b
 
 #[test]
 fn the_buttons_events_are_their_triggers() {
-    assert_eq!(control_event(4), Some(crate::screens::campaign_editor::EE_SCREENS_CE_SAVE));
-    assert_eq!(control_event(21), Some(crate::screens::campaign_editor::EE_SCREENS_CE_MAIN_SCREEN));
-    assert_eq!(control_event(39), Some(crate::screens::campaign_editor::EE_SCREENS_CE_PASSWORD));
+    assert_eq!(control_event(4), Some(crate::menu::campaign_editor::EE_SCREENS_CE_SAVE));
+    assert_eq!(control_event(21), Some(crate::menu::campaign_editor::EE_SCREENS_CE_MAIN_SCREEN));
+    assert_eq!(control_event(39), Some(crate::menu::campaign_editor::EE_SCREENS_CE_PASSWORD));
     assert_eq!(control_event(10), None, "the campaign list's event is its selection's");
 }

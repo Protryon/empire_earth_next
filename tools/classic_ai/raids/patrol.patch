@@ -1,0 +1,115 @@
+--- a/army.lua
++++ b/army.lua
+@@ -1410,4 +1410,5 @@
+
+ local function set_place(g, task, x, y, radius, target)
++    g.patrol_left = nil
+     g.task = task
+     g.x, g.y = x, y
+@@ -1842,4 +1843,8 @@
+ end
+
++local function patrol_distance(g, x, y)
++    return math.max(math.abs(x - g.x), math.abs(y - g.y))
++end
++
+ -- AssignSeaTask: FindSeaTarget finds nothing (the original's); a quarter of the time a known unit of the target
+ -- player on the sub-group's water (its main continent); else a random point of that water (the defend tasks of
+@@ -1895,4 +1900,5 @@
+         if px ~= nil then
+             set_place(g, "defend", px, py, GUARD_RADIUS, 0)
++            g.patrol_left = patrol_distance(g, x, y)
+             why = "sea"
+         end
+@@ -1917,7 +1923,20 @@
+ end
+
++-- A landing's beach and a flare may be inland. Only commit a fleet to
++-- a point in the same water or space region as its lead ship.
++local function fleet_can_reach(g, x, y)
++    local target = ai.area(x, y)
++    if not target or target.category ~= (g.spaceship and 4 or 2) then return false end
++    local ship = R.unit(g.units[1])
++    local here = ship and ai.area(ship.x, ship.y)
++    return here and here.id == target.id
++end
++
+ -- AssignLandTask: an attack (mission 0 or 2) goes for the target's territory (the weakest region first); else the
+ -- defence ladder; else back to the rally point. A sea sub-group: AssignSeaTask
+ local function assign_task(view, memory, g)
++    if g.sea and g.goto_x ~= nil and not fleet_can_reach(g, g.goto_x, g.goto_y) then
++        g.goto_x, g.goto_y = nil, nil
++    end
+     if g.goto_x ~= nil then
+         -- (an attack-location task: CombatManager::Attack's, the flare's or the landing's cover)
+@@ -2065,5 +2084,6 @@
+             -- CoverLanding: the air, sea and space groups sent to cover the beach
+             if L.site_x ~= nil then
+-                M.attack_at(view, memory, L.site_x, L.site_y, {air = true, sea = true, space = true, why = "cover"})
++                M.attack_at(view, memory, L.site_x, L.site_y, {air = true, sea = true, space = true, why = "cover",
++                    water_x = L.water_x, water_y = L.water_y})
+             end
+             return
+@@ -2432,7 +2452,10 @@
+                 elseif g.task == "defend" and g.mission ~= 3 and g.state ~= "fighting"
+                         and (g.sea or g.state == "arrived") and view.time >= (g.task_check or 0) then
+-                    -- IsLocationTaskValid: at its place (and its check time past) a defence task is dropped half
+-                    -- the time, else looked at again in 10-120 s (a sea sub-group's place: done once looked at)
+-                    if g.sea or ai.random(0, 1) == 0 then
++                    -- A random patrol can take longer than its check timer.
++                    -- Keep the destination while the fleet is closing on it.
++                    local left = g.sea and g.patrol_left and g.cx and patrol_distance(g, g.cx, g.cy)
++                    if left and g.state == "moving" and left <= g.patrol_left - 3 then
++                        g.patrol_left, g.task_check = left, view.time + 30000
++                    elseif g.sea or ai.random(0, 1) == 0 then
+                         assign_task(view, memory, g)
+                     else
+@@ -3539,5 +3562,5 @@
+ -- (land, air, sea, space) up to the first that is not attacking already are sent at the tile; else the nearest
+ -- attacking group with no active task or within ~17 tiles; none sent and the share not reached: a new attack group
+--- (when allowed). DEVIATIONS: the space map's transport rule and the near-water filter are not ported
++-- (when allowed). Fleets cover the water beside a landing. The space map's transport rule is not ported.
+ function M.attack_at(view, memory, x, y, opts)
+     local a = army(memory)
+@@ -3556,5 +3579,10 @@
+         end
+     end
++    local function destination(g)
++        if g.sea and opts.water_x ~= nil then return opts.water_x, opts.water_y end
++        return x, y
++    end
+     local function kind_ok(g)
++        if g.sea and not fleet_can_reach(g, destination(g)) then return false end
+         if g.space or g.spaceship then
+             return opts.space
+@@ -3593,5 +3621,5 @@
+     else
+         for _, g in ipairs(by_distance(attacking)) do
+-            if g.x < 0 or d2(g.cx or g.x, g.cy or g.y, x, y) <= 300 then
++            if kind_ok(g) and (g.x < 0 or d2(g.cx or g.x, g.cy or g.y, x, y) <= 300) then
+                 selected[#selected + 1] = g
+                 break
+@@ -3607,5 +3635,6 @@
+             assign_air_task(view, memory, g)
+         else
+-            set_place(g, "attack", x, y, 0, enemy)
++            local tx, ty = destination(g)
++            set_place(g, "attack", tx, ty, 0, enemy)
+         end
+     end
+--- a/lib/groups.lua
++++ b/lib/groups.lua
+@@ -1008,8 +1008,10 @@
+         end
+         if others then
+-            if land ~= nil then
++            -- A fleet can fire at a shore target. Sending its members
++            -- to the target's land tile cancels their attacks.
++            if land == nil then
++                avoid_ships(g, recs, cands)
++            elseif not g.sea then
+                 move(g, cx, cy, land.u.x, land.u.y, false)
+-            else
+-                avoid_ships(g, recs, cands)
+             end
+         end

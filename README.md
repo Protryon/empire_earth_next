@@ -43,17 +43,18 @@ There is no aim to stay compatible with the original's data files, saved games o
 | macOS (Apple Silicon) | Plays: the menus, the lobby, games against computer players. |
 | Linux x86_64 | Builds and runs; it runs the headless test games. Play with the real data is less tried. |
 
-- **Data:** `data/db` (the tables and rules) and `data/ai` (the computer players) are in this repository. The
-  models, textures, sounds, music and fonts come from the media release
+- **Data:** `data/db` (the tables and rules), `data/lang` (translations) and `data/ai` (the computer players) are in this repository.
+  The models, textures, sounds and music come from the media release
   [open-media-38dc66f1e](https://github.com/Protryon/empire_earth_next/releases/tag/open-media-38dc66f1e)
   (`ee_open_media-38dc66f1e.zip`); the optional 4x textures (1.3 GB) from
   [open-textures-4x-cb74e27](https://github.com/Protryon/empire_earth_next/releases/tag/open-textures-4x-cb74e27)
   (`ee_textures_4x-cb74e27.zip`).
-- **Computer players:** three, all in Lua (`data/ai`). They are "Classic", a port of the original game's computer
-  player; "Boom", an economic opener; and "Age of AI", a port of Grille's
-  [Empire Earth: Age of AI](https://github.com/Grille/Empire-Earth-Age-of-AI).
+- **Computer players** include Classic, a Lua port of the original game's computer player, and Age of AI,
+  a port of Grille's [Empire Earth: Age of AI](https://github.com/Grille/Empire-Earth-Age-of-AI).
+  Random picks between the two.
 - **Movies:** none. The game skips them, as the original did when a movie file was missing.
-- **Online:** the original online services are long gone. The lobby works for LAN games.
+- **Online:** the original online services are long gone. Internet games run through our own lobby server
+  (`ee_lobby_server`) and its relay; LAN and Direct Connect games through a lobby the host runs in the game.
 - **UI (`iced` migration)** — All screens use iced by default. Model-backed menus ignore their old
   `ui_iced` settings. The HUD, scenario editor and multiplayer screens still have switches during
   migration. Remove the `ui_iced` block from an older `config.yaml` to restore the defaults.
@@ -64,9 +65,13 @@ There is no aim to stay compatible with the original's data files, saved games o
 
 ## Playing it
 
+Choose **Settings > Interface > Language**, click **OK**, then restart. You can also set the top-level
+`language` key in `config.yaml` (for example, `language: de`). Missing translations use English.
+See the [translation guide](docs/TRANSLATIONS.md) for available languages and instructions for adding a pack.
+
 The game is one program plus one `Data` folder. Part of `Data` comes from this repository: `data/db` holds the
-tables and rules, and `data/ai` the computer players. The rest (the models, textures, sounds, music and fonts)
-comes from this repository's [releases](https://github.com/Protryon/empire_earth_next/releases), and
+tables and rules, `data/lang` the translations and `data/ai` the computer players. Setup fetches the fonts.
+The media comes from this repository's [releases](https://github.com/Protryon/empire_earth_next/releases), and
 `tools/fetch_data.py` downloads it for you. The optional 4x textures add 1.3 GB.
 
 For now you build the game yourself. It takes a few minutes.
@@ -142,12 +147,12 @@ The game's settings (`config.yaml`) and its logs are written to `build/data-root
 `python -I tools/make_play_dir.py C:\EE-play --data build/data-root` makes a stand-alone folder to play from.
 
 `python -I tools/update_play_dir.py C:\EE-play` refreshes an existing play folder with the current build (exe, pdb,
-`Data/db` and `Data/ai`) while preserving its `config.yaml` and `Data/ai/ageofai/settings.lua` (the LLM key). Use
+`Data/db`, `Data/lang` and `Data/ai`) while preserving its `config.yaml` and `Data/ai/ageofai/settings.lua` (the LLM key). Use
 `--data` to refresh the media too.
 
 ## Modding
 
-Edit the files under `data/db` and `data/ai`; the game reads them directly the next time it starts.
+Edit the files under `data/db`, `data/lang` and `data/ai`; the game reads them directly the next time it starts.
 - **Rules documents:** `combat.yaml`, `gameoptions.yaml`, `civbuilder.yaml`, `civpowers.yaml`,
   `aipersonalities.yaml` and `epochs.yaml`.
 - **Game tables:** units, techs, effects and the rest, in CSV and YAML.
@@ -196,6 +201,7 @@ them. Keep one concern per change. History is merged, never rebased.
 | [docs/RUST_PLAN.md](docs/RUST_PLAN.md), [docs/progress/](docs/progress/) | the move to Rust, area by area |
 | [docs/MODDING_PLAN.md](docs/MODDING_PLAN.md), [docs/DATA_FORMATS.md](docs/DATA_FORMATS.md), [docs/MODEL_FORMATS.md](docs/MODEL_FORMATS.md) | rules as data, the file formats |
 | [docs/AI_RESEARCH.md](docs/AI_RESEARCH.md), [docs/AI_LUA_PLAN.md](docs/AI_LUA_PLAN.md) | the computer players |
+| [Classic AI campaign](docs/CLASSIC_AI_CAMPAIGN.md) | playtest notes, experiment results, rejected changes and replay instructions |
 | [tools/harness/README.md](tools/harness/README.md) | the live-game test harness |
 
 ## License

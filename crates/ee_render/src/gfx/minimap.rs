@@ -54,15 +54,18 @@ pub struct EeGfxMiniMapTransforms {
     pub pixel_height: u32,
 }
 
+/// A map's extent as the mini-map reads it: `height` (`mL195610`) by `width` (`mL195614`) tiles, `size` tiles per
+/// side.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MapExtent {
+    pub height: i32,
+    pub width: i32,
+    pub size: i32,
+}
+
 /// The rotated, flipped, centred map-to-grid transformation for a grid of `side` pixels and its inverse.
-fn grid(
-    height: i32,
-    width: i32,
-    size: i32,
-    side: f32,
-    last: f32,
-    diagonal: f32,
-) -> (GeTransformation, GeTransformation) {
+fn grid(map: MapExtent, side: f32, last: f32, diagonal: f32) -> (GeTransformation, GeTransformation) {
+    let MapExtent { height, width, size } = map;
     let mut to = GeTransformation::IDENTITY;
     to.rotate(MINUS_QUARTER_PI, 0.0, 0.0);
     let scale = last / diagonal;
@@ -91,13 +94,14 @@ fn grid(
     (to, back)
 }
 
-/// `SetMap` for a map of `height` (`mL195610`) by `width` (`mL195614`) tiles and `size` tiles per side.
-pub fn transforms(height: i32, width: i32, size: i32) -> EeGfxMiniMapTransforms {
+/// `SetMap` for a map of `map`'s extent.
+pub fn transforms(map: MapExtent) -> EeGfxMiniMapTransforms {
+    let MapExtent { height, width, .. } = map;
     let (larger, mut smaller) =
         if height > width { (height as f32, width as f32) } else { (width as f32, height as f32) };
     smaller = if smaller < 64.0 { smaller } else { 64.0 };
     let diagonal = larger * SQRT_2;
-    let (map_to_pixel, pixel_to_map) = grid(height, width, size, MINI_MAP_SIZE, MINI_MAP_LAST, diagonal);
+    let (map_to_pixel, pixel_to_map) = grid(map, MINI_MAP_SIZE, MINI_MAP_LAST, diagonal);
     let a = apply_2d(&pixel_to_map, Ge2DPoint { x: 0.0, y: 0.0 });
     let b = apply_2d(&pixel_to_map, Ge2DPoint { x: 1.0, y: 1.0 });
     let mut d = b.x - a.x;
@@ -112,7 +116,7 @@ pub fn transforms(height: i32, width: i32, size: i32) -> EeGfxMiniMapTransforms 
         d = -d;
     }
     let pixel_height = ceil_unsigned(d);
-    let (map_to_cell, cell_to_map) = grid(height, width, size, smaller, smaller - 1.0, diagonal);
+    let (map_to_cell, cell_to_map) = grid(map, smaller, smaller - 1.0, diagonal);
     EeGfxMiniMapTransforms { map_to_pixel, pixel_to_map, map_to_cell, cell_to_map, pixel_width, pixel_height }
 }
 
@@ -268,7 +272,7 @@ mod tests {
 
     #[test]
     fn the_pixel_transformation_inverts() {
-        let t = transforms(128, 128, 128);
+        let t = transforms(MapExtent { height: 128, width: 128, size: 128 });
         for (x, y) in [(0.0, 0.0), (40.0, 70.0), (128.0, 0.0), (127.0, 128.0)] {
             let p = apply_2d(&t.map_to_pixel, Ge2DPoint { x, y });
             let q = apply_2d(&t.pixel_to_map, p);

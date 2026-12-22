@@ -2,7 +2,6 @@
 //! files, its messages and the lobby actions they ask for, the widgets and their probe keys, the pixels.
 
 use super::*;
-use ee_won_lobby::lobbystrings::LobbyStrings;
 use iced_core::{Settings, Theme};
 use iced_test::simulator::Simulator;
 
@@ -10,14 +9,8 @@ type Cpu = iced_tiny_skia::Renderer;
 
 const SIZE: Size = Size::new(1024.0, 768.0);
 
-const EN_LOBBY: &str = include_str!("../../../../src/Empire Earth/Language/WONLobby/en/_LobbyResource.cfg");
-const EN_GAME: &str = include_str!("../../../../src/Empire Earth/Language/WONLobby/en/_GameResource.cfg");
-
-/// The English texts, from the committed resource files (the ids the old GUI uses).
 fn english() -> Texts {
-    let mut s = LobbyStrings::default();
-    s.parse(EN_LOBBY);
-    s.parse(EN_GAME);
+    let s = crate::lobby::strings::strings();
     Texts::read(|r, n| s.get(r, n).map(str::to_owned))
 }
 
@@ -328,18 +321,18 @@ fn the_browser_widgets_send_their_messages() {
             "lan_tab_help",
             "lan_tab_lan",
             "lan_tab_options",
-            "won_filter_epoch",
-            "won_filter_map",
-            "won_filter_name",
-            "won_filter_players",
-            "won_filter_skill",
-            "won_game_info",
-            "won_sort_epoch",
-            "won_sort_icon",
-            "won_sort_map",
-            "won_sort_name",
-            "won_sort_players",
-            "won_sort_skill",
+            "lobby_filter_epoch",
+            "lobby_filter_map",
+            "lobby_filter_name",
+            "lobby_filter_players",
+            "lobby_filter_skill",
+            "lobby_game_info",
+            "lobby_sort_epoch",
+            "lobby_sort_icon",
+            "lobby_sort_map",
+            "lobby_sort_name",
+            "lobby_sort_players",
+            "lobby_sort_skill",
         ]
     );
 }
@@ -430,7 +423,7 @@ fn direct_connect() -> Snapshot {
         details: info::Details {
             show: true,
             can_query: true,
-            options: Some(ee_won_lobby::lanview::GameOptions([0, 2, 0, 2, 2, 8, 1, 1, 1, 500, 0, 1, 0, 1, 0, 0])),
+            options: Some(crate::lobby::types::GameOptions([0, 2, 0, 2, 2, 8, 1, 1, 1, 500, 0, 1, 0, 1, 0, 0])),
             players: vec!["Augustus".into()],
             ..Default::default()
         },
@@ -511,7 +504,6 @@ fn options_snapshot() -> Snapshot {
         lobby_music: true,
         show_games_in_progress: true,
         show_confirmations: true,
-        default_tab: "LAN".into(),
         connection_speed_index: 2,
         usernames: vec!["Augustus".into(), "Octavian".into()],
         selected_username: "Augustus".into(),
@@ -538,7 +530,6 @@ fn options_tab_renders_and_dispatches_actions() {
         ui.click("Add").expect("Add username");
         ui.click("Remove").expect("Remove username");
         ui.click("Change").expect("Change port");
-        ui.click("Choose Network Adapter...").expect("Choose Network Adapter");
         ui.click("Reset Filters").expect("Reset Filters");
         ui.click("Restore Defaults").expect("Restore Defaults");
         let msgs: Vec<Message> = ui.into_messages().collect();
@@ -550,7 +541,6 @@ fn options_tab_renders_and_dispatches_actions() {
                 Message::AddLanUsername,
                 Message::RemoveLanUsername,
                 Message::ChangeLanBroadcastPort,
-                Message::ChooseNetworkAdapter,
                 Message::ResetFilters,
                 Message::RestoreDefaults,
             ]
@@ -560,11 +550,9 @@ fn options_tab_renders_and_dispatches_actions() {
         s.update(Message::ToggleOptionFlag(LobbyOptionFlag::ShowBanners)),
         vec![Action::SetOptionFlag { flag: LobbyOptionFlag::ShowBanners, value: false }]
     );
-    assert_eq!(s.update(Message::CycleDefaultTab), vec![Action::SetDefaultTab("Direct Connect".into())]);
     assert_eq!(s.update(Message::CycleConnectionSpeed), vec![Action::SetConnectionSpeed(3)]);
     assert_eq!(s.update(Message::CycleLanUsername), vec![Action::SetPlayerName("Octavian".into())]);
     assert_eq!(s.update(Message::ChangeLanBroadcastPort), vec![Action::ChangeLanBroadcastPort]);
-    assert_eq!(s.update(Message::ChooseNetworkAdapter), vec![Action::ChooseNetworkAdapter]);
     assert_eq!(s.update(Message::ResetFilters), vec![Action::ResetFilters]);
     assert_eq!(s.update(Message::RestoreDefaults), vec![Action::RestoreDefaults]);
 
@@ -577,13 +565,11 @@ fn options_tab_renders_and_dispatches_actions() {
         "lan_opt_music",
         "lan_opt_in_progress",
         "lan_opt_confirm",
-        "lan_opt_default_tab",
         "lan_opt_speed",
         "lan_opt_username",
         "lan_opt_user_add",
         "lan_opt_user_remove",
         "lan_opt_change_port",
-        "lan_opt_adapter",
         "lan_opt_reset_filters",
         "lan_opt_restore_defaults",
     ] {
@@ -690,7 +676,7 @@ fn the_list_rows_stand_where_the_lobby_paints_them() {
     let row = |i: usize| probed.iter().find(|p| p.key == GAME_ROW_KEYS[i]).expect("a row").bounds;
     // the list area's top-left 2 pixels in, rows the list font's line (or the details arrow's 16) plus 2 tall, from
     // the list's left to its right less the header's end
-    let lan = &WonSkinAssets::synthetic().layout.lan;
+    let lan = &LobbySkinAssets::synthetic().layout.lan;
     let (r0, r1) = (row(0), row(1));
     assert_eq!((r0.x, r0.y), (lan.list_body[0] + 2.0, lan.list_body[1] + 2.0));
     assert_eq!(r1.y, r0.y + r0.height);
@@ -741,7 +727,7 @@ fn column_headers_accept_clicks_and_filter_edits_at_both_sizes() {
         let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.));
         let probes = ee_iced::probe::probe(s.view::<Cpu>(size), size, &mut renderer);
         let mut ui = Simulator::with_size(Settings::default(), size, s.view::<Cpu>(size));
-        for key in ["won_sort_name", "won_filter_name"] {
+        for key in ["lobby_sort_name", "lobby_filter_name"] {
             let point = probes.iter().find(|p| p.key == key).unwrap().bounds.center();
             ui.point_at(point);
             ui.simulate(ee_iced::events::click_at(point));
@@ -760,7 +746,7 @@ fn the_column_arrow_opens_a_menu_of_localized_presets() {
     let s = LanLobbyScreen::new(Assets::synthetic(), browser());
     let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.));
     let probes = ee_iced::probe::probe(s.view::<Cpu>(SIZE), SIZE, &mut renderer);
-    let input = probes.iter().find(|p| p.key == "won_filter_players").unwrap().bounds;
+    let input = probes.iter().find(|p| p.key == "lobby_filter_players").unwrap().bounds;
     let mut ui = simulator(&s);
     // The localized Open preset follows No Filter and Add/Remove.
     let arrow = iced_core::Point::new(input.x + input.width + 9., input.center_y());
@@ -784,7 +770,7 @@ fn game_info_toggles_details_and_context_actions_validate_the_live_target() {
     let target = Target { server: Server::Lan(key(10)), name: "Roman Conquest".into() };
     let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.));
     let probes = ee_iced::probe::probe(s.view::<Cpu>(SIZE), SIZE, &mut renderer);
-    let point = probes.iter().find(|p| p.key == "won_game_info").unwrap().bounds.center();
+    let point = probes.iter().find(|p| p.key == "lobby_game_info").unwrap().bounds.center();
     let mut ui = simulator(&s);
     ui.point_at(point);
     ui.simulate(ee_iced::events::click_at(point));
@@ -798,12 +784,12 @@ fn game_info_toggles_details_and_context_actions_validate_the_live_target() {
     assert_eq!(menu, Message::GameInfo(Event(target.clone(), Choice::Menu)));
     s.update(menu);
     let keys = probe_keys(&s);
-    assert!(keys.contains(&"won_game_menu_query") && keys.contains(&"won_game_menu_show"));
-    assert!(!keys.contains(&"won_game_menu_ping") && !keys.contains(&"won_game_menu_remove"));
+    assert!(keys.contains(&"lobby_game_menu_query") && keys.contains(&"lobby_game_menu_show"));
+    assert!(!keys.contains(&"lobby_game_menu_ping") && !keys.contains(&"lobby_game_menu_remove"));
     let mut replacement = browser();
     replacement.games[0].name = "New game".into();
     s.refresh_snapshot(replacement);
-    assert!(!probe_keys(&s).contains(&"won_game_menu_join"));
+    assert!(!probe_keys(&s).contains(&"lobby_game_menu_join"));
     assert!(s.update(Message::GameInfo(Event(target, Choice::Join))).is_empty());
 
     s.refresh_snapshot(direct_connect());
@@ -819,14 +805,14 @@ fn game_info_toggles_details_and_context_actions_validate_the_live_target() {
 
 #[test]
 fn lan_filter_menu_saves_and_removes_the_typed_value() {
-    use ee_won_lobby::server_filter::{Field, PresetChange, Presets};
+    use crate::lobby::filters::{Field, PresetChange, Presets};
     use server_list::Edit;
     theme::load_test_fonts();
     let mut s = LanLobbyScreen::new(Assets::synthetic(), browser());
     let click_second = |s: &LanLobbyScreen| {
         let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.));
         let probes = ee_iced::probe::probe(s.view::<Cpu>(SIZE), SIZE, &mut renderer);
-        let input = probes.iter().find(|p| p.key == "won_filter_name").unwrap().bounds;
+        let input = probes.iter().find(|p| p.key == "lobby_filter_name").unwrap().bounds;
         let mut ui = simulator(s);
         for point in [
             iced_core::Point::new(input.x + input.width + 9., input.center_y()),
@@ -956,4 +942,83 @@ fn browsing_a_joined_lan_game_enables_return_and_blocks_replacement() {
     assert_eq!(s.update(Message::SelectTab(LanTab::Game)), [Action::SelectTab(LanTab::Game)]);
     s.refresh_snapshot(browser());
     assert!(s.update(Message::SelectTab(LanTab::Game)).is_empty());
+}
+
+#[test]
+fn the_host_form_s_name_is_seen_in_every_status_of_its_field() {
+    // the overlay sends no redraw requests, so the field is drawn with the status `Disabled` while it is typed into
+    for status in [
+        text_input::Status::Disabled,
+        text_input::Status::Active,
+        text_input::Status::Hovered,
+        text_input::Status::Focused { is_hovered: false },
+    ] {
+        assert_eq!(name_input_style(&Theme::Dark, status).value, Color::WHITE, "{status:?}");
+    }
+}
+
+#[test]
+fn options_combos_open_dropdown_lists_and_pick_directly() {
+    theme::load_test_fonts();
+    let mut snap = browser();
+    snap.active_tab = LanTab::Options;
+    snap.options.connection_speed_index = 0;
+    snap.options.usernames = vec!["Alpha".into(), "Beta".into(), "Gamma".into()];
+    snap.options.selected_username = "Alpha".into();
+    let mut screen = LanLobbyScreen::new(Assets::synthetic(), snap);
+
+    let probe_bounds = |s: &LanLobbyScreen, key: &str| {
+        let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
+        ee_iced::probe::probe(s.view::<Cpu>(DESIGN), DESIGN, &mut renderer)
+            .into_iter()
+            .find(|p| p.key == key)
+            .unwrap()
+            .bounds
+    };
+
+    // Connection speed: pick index 2 directly.
+    let speed = probe_bounds(&screen, "lan_opt_speed");
+    let line = speed.height.round().max(12.0);
+    let mut ui = simulator(&screen);
+    ui.point_at(speed.center());
+    ui.simulate(ee_iced::events::click_at(speed.center()));
+    let pick2 = iced_core::Point::new(speed.center_x(), speed.y + speed.height + 1.0 + 2.5 * line);
+    ui.point_at(pick2);
+    ui.simulate(ee_iced::events::click_at(pick2));
+    let msgs: Vec<_> = ui.into_messages().collect();
+    assert_eq!(msgs, [Message::SetConnectionSpeed(2)]);
+    assert_eq!(screen.update(msgs[0].clone()), [Action::SetConnectionSpeed(2)]);
+
+    // LAN username: pick "Gamma" (index 2) directly.
+    let user = probe_bounds(&screen, "lan_opt_username");
+    let uline = user.height.round().max(12.0);
+    let mut ui = simulator(&screen);
+    ui.point_at(user.center());
+    ui.simulate(ee_iced::events::click_at(user.center()));
+    let pick_gamma = iced_core::Point::new(user.center_x(), user.y + user.height + 1.0 + 2.5 * uline);
+    ui.point_at(pick_gamma);
+    ui.simulate(ee_iced::events::click_at(pick_gamma));
+    let msgs: Vec<_> = ui.into_messages().collect();
+    assert_eq!(msgs, [Message::SetLanUsername(2)]);
+    assert_eq!(screen.update(msgs[0].clone()), [Action::SetPlayerName("Gamma".into())]);
+    assert_eq!(screen.snapshot().player_name, "Gamma");
+}
+
+#[test]
+fn fleet_backdrop_stays_native_at_1024_and_covers_widescreen_tab_body() {
+    use super::super::lobby_screens::skin::LobbyClippedImage;
+    use iced_core::{image, Rectangle};
+
+    let img = LobbyClippedImage::new(image::Handle::from_rgba(1, 1, vec![0, 0, 0, 255]), 1014.0, 600.0);
+
+    // 1024x768 tab_bg is 1006x583: stays 1:1 native 1014x600 with Nearest.
+    let (r43, f43) = img.drawn_rect(Rectangle { x: 9.0, y: 104.0, width: 1006.0, height: 583.0 });
+    assert_eq!((r43.x, r43.y, r43.width, r43.height), (9.0, 104.0, 1014.0, 600.0));
+    assert_eq!(f43, image::FilterMethod::Nearest);
+
+    // 1366x768 (16:9 widescreen) tab_bg is 1348x583: scales uniformly to cover the full width.
+    let (r169, f169) = img.drawn_rect(Rectangle { x: 9.0, y: 104.0, width: 1348.0, height: 583.0 });
+    assert!(r169.width >= 1348.0, "must cover full widescreen width: {r169:?}");
+    assert!(r169.height >= 583.0, "must cover full height: {r169:?}");
+    assert_eq!(f169, image::FilterMethod::Linear);
 }

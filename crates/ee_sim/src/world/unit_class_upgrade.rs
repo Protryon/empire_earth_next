@@ -5,10 +5,10 @@
 //! and every unit's `mStats` points to its player's upgrade for its class.
 
 use std::mem::offset_of;
-use std::sync::atomic::AtomicBool;
 
 use crate::ids::ClassId;
 use crate::units::stats::{stats_from_fields, EeUnitStatsRecord};
+use crate::units::upgrade_media::PendingLoad;
 use crate::wide_text::WideText;
 use crate::world::heads::UnitClassUpgradeHead;
 use crate::world::stats_fields::{EeUnitsUnitClassUpgradeFields, EeUnitsUnitClassUpgradeLinks};
@@ -27,8 +27,8 @@ pub struct UnitClassUpgrade {
     pub total_cost: i32,
     /// `mName`: the upgraded class's name (a civilization's or a scenario's rename).
     name: WideText,
-    pub is_loading_media: AtomicBool,
-    pub is_loading_buttons: AtomicBool,
+    pub(crate) pending_media: Option<PendingLoad>,
+    pub(crate) pending_buttons: Option<PendingLoad>,
 }
 
 const _: () = {
@@ -54,8 +54,8 @@ impl UnitClassUpgrade {
             levels: [1; 16],
             total_cost: 0,
             name: WideText::new(),
-            is_loading_media: AtomicBool::new(false),
-            is_loading_buttons: AtomicBool::new(false),
+            pending_media: None,
+            pending_buttons: None,
         })
     }
 

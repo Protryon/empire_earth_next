@@ -1,0 +1,160 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -806,8 +806,10 @@
+     if w ~= nil then
+         used(w.id)
+         if fid ~= nil then
++            print(string.format("J.repair id=%d",w.id))
+             ai.repair({w.id}, fid)
+         else
++            print(string.format("J.build id=%d",w.id))
+             local code, reason, n, id = ai.build({w.id}, class, x, y)
+             if code ~= "ok" then
+                 return false
+@@ -838,6 +840,7 @@
+             local w = M.find_builder(memory, b.x, b.y, b.type)
+             if w ~= nil then
+                 used(w.id)
++                print(string.format("J.repair id=%d",w.id))
+                 ai.repair({w.id}, id)
+                 building[id] = true
+             end
+@@ -880,6 +883,7 @@
+                 ai.delete({target})
+                 local tx, ty = R.town(view)
+                 if tx ~= nil then
++                    print(string.format("J.move id=%d",ids[k]))
+                     ai.move({ids[k]}, tx, ty)
+                 end
+                 -- New (not the C++'s): the stalled site remembered; one that stalled twice in ten minutes is not
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -410,6 +410,7 @@
+         end
+         if best ~= nil then
+             table.remove(workers, bk)
++            print(string.format("J.repair id=%d",best.id))
+             ai.repair({best.id}, b.id)
+         end
+     end
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -406,6 +406,7 @@
+                 if ok then
+                     local x, y = drop_site(view, memory, storage, res, r)
+                     if storage_fits(storage, res, x, y, r, close, first_food) then
++                        print(string.format("J.build id=%d",ids[k]))
+                         local code = ai.build({ids[k]}, storage, x, y)
+                         if code == 0 or code == true or code == 'ok' then
+                             rm.settle_for[kind] = {x = x, y = y, t = view.time}
+@@ -802,6 +803,7 @@
+         if u.action == "build" and u.target ~= nil then
+             local b = R.unit(u.target)
+             if b == nil or (b.built and (b.hp or 0) >= (b.hp_max or 0)) then
++                print(string.format("J.stop id=%d",id))
+                 ai.stop({id})
+                 R.add_idle(rm, id)
+                 u.action = "idle"
+@@ -826,6 +828,7 @@
+             if u == nil or u.category == "boat" or u.action == "build" then
+                 break
+             end
++            print(string.format("J.stop id=%d",id))
+             ai.stop({id})
+             R.add_idle(rm, id)
+             u.action = "idle"
+@@ -893,6 +896,9 @@
+         local list = rm.lists[key]
+         for k = #list, 1, -1 do
+             local u = records[list[k]]
++            if u and u.action == "move" and not u.target and u.category == "citizen" and not u.inside and rm.mine_orders and rm.mine_orders[u.id] then
++                print(string.format("J.walk id=%d target=%d x=%d y=%d", u.id,rm.mine_orders[u.id],u.x,u.y))
++            end
+             local kind = u ~= nil and u.action == "gather" and u.gathers or nil
+             if kind ~= nil and u.target ~= nil then
+                 local t = R.unit(u.target)
+@@ -1009,6 +1015,7 @@
+                             if u == nil then break end
+                             if not R.tower_risk(memory, u, f) then
+                                 take()
++                                print(string.format("J.repair id=%d",u.id))
+                                 ai.repair({u.id}, f.id)
+                                 wanted = wanted - 1
+                             end
+--- a/classic_lua/main.lua
++++ b/classic_lua/main.lua
+@@ -399,9 +399,11 @@
+                 else
+                     local wx, wy = nomad_water(sx, sy, sea, u.x, u.y)
+                     if wx ~= nil then
++                        print(string.format("J.move id=%d",id))
+                         ai.move({id}, wx, wy, {forced = true})
+                     else
+                         -- the water in front is unexplored: the move still takes the boat toward the beach
++                        print(string.format("J.move id=%d",id))
+                         ai.move({id}, sx, sy, {forced = true})
+                     end
+                     sailed = true
+@@ -462,6 +464,7 @@
+                     end
+                 end
+                 if builder ~= nil then
++                    print(string.format("J.build id=%d",builder))
+                     ai.build({builder}, storage, x, y)
+                 end
+                 return
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -41,6 +41,7 @@
+     for _, id in ipairs(ids) do
+         mi.retreat[id] = time
+     end
++    for k=1,#ids,10 do print(string.format("J.flee x=%d y=%d ids=%s",x,y,table.concat(ids,",",k,math.min(k+9,#ids)))) end
+     ai.move(ids, x, y, {forced = true})
+ end
+
+@@ -252,6 +253,8 @@
+             by[t.id][#by[t.id] + 1] = u.id
+         end
+         for _, rid in ipairs(ai.keys(by)) do
++            local send = by[rid]
++            for k=1,#send,10 do print(string.format("J.fight target=%d ids=%s",rid,table.concat(send,",",k,math.min(k+9,#send)))) end
+             ai.attack(by[rid], rid)
+         end
+         -- (the soldiers sent stay in the fight: their groups give them no orders for the militia's period - in the
+@@ -288,6 +291,7 @@
+                 ids[#ids + 1] = c.id
+             end
+             R.add_idle_batch(rm, ids)
++            print(string.format("J.run x=%d y=%d dest=%d,%d raiders=%d citizens=%d",x,y,hx,hy,#raiders,#ids))
+             retreat(memory, ids, hx, hy, time)
+             add_zone(memory, x, y, time)
+             -- A raid on the town edge can disappear from the town
+@@ -514,6 +518,7 @@
+     for _, e in ipairs(events) do
+         -- A lethal first hit can remove the worker before ai.unit returns it.
+         if e.kind == "died" and e.killer and (e.type == "citizen" or e.type == "female_citizen") then
++            print(string.format("J.death id=%d killer=%d",e.unit,e.killer))
+             local a = ai.unit(e.killer)
+             if enemy_guard_tower(memory, a) then
+                 R.note_tower(memory, a, time, e.unit)
+@@ -550,6 +555,9 @@
+         if e.kind == "attacked" and e.attacker ~= nil then
+             local v = ai.unit(e.unit)
+             local a = ai.unit(e.attacker)
++            if v and v.category == "citizen" and a then
++                print(string.format("J.hit id=%d x=%d y=%d by=%d ax=%d ay=%d action=%s",e.unit,v.x,v.y,e.attacker,a.x,a.y,v.action or "-"))
++            end
+             -- EECPRMNavalFlee's danger zone: the engine's naval flight moves the own units round a unit under a
+             -- warship's fire (the boats round a boat; the citizens and melee soldiers round a land unit), but puts its
+             -- zone on the classic's own lists, which the script's gatherers are not on. The zone where any left, once
+--- a/classic_lua/resource.lua
++++ b/classic_lua/resource.lua
+@@ -1023,6 +1023,7 @@
+     if code ~= "ok" then
+         return false
+     end
++    print(string.format("J.gather id=%d target=%d res=%s x=%d y=%d seen=%d", id,res.id,res.kind or "-",res.x or -1,res.y or -1,M.gatherers(res.id)))
+     M.add_gatherers(res.id, 1)
+     M.remove_gatherer(rm, id)
+     M.add_gatherer(rm, id, res.kind)

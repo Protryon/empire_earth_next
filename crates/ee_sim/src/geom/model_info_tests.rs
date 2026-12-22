@@ -2,7 +2,10 @@ use super::*;
 use crate::geom::model_store::{CemFrame, CemMaterial, CemPolygons, Counts};
 use ee_base::math::types::GeVector;
 
-fn frame(target: u32, radius: Option<f32>, tags: &[f32], ty: f32, bbox: &[f32]) -> CemFrame {
+fn frame(target: usize, radius: f32, tags: &[f32], ty: f32, bbox: [f32; 6]) -> CemFrame {
+    let mut transform = GeTransformation::IDENTITY;
+    transform.m[0][3] = 0.5;
+    transform.m[1][3] = ty;
     CemFrame {
         radius,
         target,
@@ -10,47 +13,57 @@ fn frame(target: u32, radius: Option<f32>, tags: &[f32], ty: f32, bbox: &[f32]) 
         normals: vec![GeVector::new(0.0, 0.0, 1.0); 3],
         uvs: vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]],
         tag_points: tags.chunks(3).map(|c| Ge3DPoint::new(c[0], c[1], c[2])).collect(),
-        transform: vec![1.0, 0.0, 0.0, 0.5, 0.0, 1.0, 0.0, ty, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0],
-        bbox: bbox.to_vec(),
+        transform,
+        bbox: [Ge3DPoint::new(bbox[0], bbox[1], bbox[2]), Ge3DPoint::new(bbox[3], bbox[4], bbox[5])],
     }
 }
 
-/// A root with tag points, a shared frame, two levels of detail, materials with every value, a sub-model and a
-/// refused sub-model.
+/// A root with tag points, a shared frame, two levels of detail, materials (one with a range for one level only), a
+/// sub-model and a refused sub-model.
 pub(crate) fn sample() -> (CemModel, Vec<(u32, i32)>) {
     let sub = CemModel {
         counts: Some(Counts { polygon: 1, vertex: 3, tag_point: 1, material: 1, frame: 3, sub_model: 0, lod: 1 }),
         name: b"turret".to_vec(),
-        center: vec![0.5, 0.25],
+        center: Ge3DPoint::new(0.5, 0.25, 0.0),
         lods: vec![CemPolygons { created: None, indices: vec![0, 1, 2] }],
         materials: vec![CemMaterial {
             name: b"player color".to_vec(),
-            values: vec![2, 0, 1, 0, 3],
+            texture_index: 2,
+            lod_ranges: vec![(0, 1)],
+            vertex_start: 0,
+            vertex_count: 3,
             texture_filename: b"skin".to_vec(),
         }],
         tag_point_names: vec![b"weapon_mount01".to_vec()],
-        frames: vec![frame(0, Some(1.5), &[1.0, 2.0, 3.0], 0.0, &[0.0, 0.0, 0.0, 1.0, 1.0, 0.5])],
+        frames: vec![frame(0, 1.5, &[1.0, 2.0, 3.0], 0.0, [0.0, 0.0, 0.0, 1.0, 1.0, 0.5])],
         ..CemModel::default()
     };
-    let refused = CemModel { result: 1, ..CemModel::default() };
+    let refused = CemModel::refused();
     let root = CemModel {
         counts: Some(Counts { polygon: 2, vertex: 3, tag_point: 2, material: 3, frame: 3, sub_model: 3, lod: 2 }),
         name: b"tank".to_vec(),
-        center: vec![0.1, 0.2, 0.3],
+        center: Ge3DPoint::new(0.1, 0.2, 0.3),
         lods: vec![
             CemPolygons { created: None, indices: vec![0, 1, 2, 0, 2, 1] },
             CemPolygons { created: Some(1), indices: vec![0, 1, 2] },
         ],
         materials: vec![
-            CemMaterial { name: b"hull".to_vec(), values: vec![1, 0, 1, 0, 1, 0, 3], texture_filename: b"a".to_vec() },
-            CemMaterial { name: b"trim".to_vec(), values: vec![0, 1, 1], texture_filename: Vec::new() },
+            CemMaterial {
+                name: b"hull".to_vec(),
+                texture_index: 1,
+                lod_ranges: vec![(0, 1), (0, 1)],
+                vertex_start: 0,
+                vertex_count: 3,
+                texture_filename: b"a".to_vec(),
+            },
+            CemMaterial { name: b"trim".to_vec(), lod_ranges: vec![(1, 1)], ..CemMaterial::default() },
         ],
         tag_point_names: vec![b"attack".to_vec(), b"status bar".to_vec()],
         frames: vec![
-            frame(0, Some(3.0), &[1.0, 0.0, 0.0, 0.0, 0.0, 2.0], 0.0, &[-1.0, -1.0, 0.0, 1.0, 1.0, 2.0]),
-            frame(1, None, &[4.0, 0.0, 0.0, 0.0, 0.0, 5.0], 1.0, &[-1.0, -1.0, 0.0]),
+            frame(0, 3.0, &[1.0, 0.0, 0.0, 0.0, 0.0, 2.0], 0.0, [-1.0, -1.0, 0.0, 1.0, 1.0, 2.0]),
+            frame(1, 1.25, &[4.0, 0.0, 0.0, 0.0, 0.0, 5.0], 1.0, [-1.0, -1.0, 0.0, 1.0, 0.0, 1.0]),
             // frame 2 shares frame 1's arrays: its tag points go to frame 1's
-            frame(1, Some(2.5), &[7.0, 0.0, 0.0, 0.0, 0.0, 8.0], 2.0, &[-2.0, -2.0, 0.0, 2.0, 2.0, 4.0]),
+            frame(1, 2.5, &[7.0, 0.0, 0.0, 0.0, 0.0, 8.0], 2.0, [-2.0, -2.0, 0.0, 2.0, 2.0, 4.0]),
         ],
         sub_models: vec![sub, refused],
         ..CemModel::default()
@@ -66,19 +79,19 @@ fn the_facts_are_the_files_with_the_arrays_defaults() {
     assert_eq!(info.center, Ge3DPoint::new(0.1, 0.2, 0.3));
     assert_eq!(info.frame_count(), 3);
     assert_eq!(info.tag_count(), 2);
-    assert_eq!(info.radius(1), Some(0.0), "no radius in the file: the array's 0");
+    assert_eq!(info.radius(1), Some(1.25));
     assert_eq!(info.internal(2).unwrap().y(), 2.0);
-    // a short box keeps the unit box's dimensions
-    let short = info.bounding_box(1).unwrap();
-    assert_eq!((short.width, short.height, short.depth), (1.0, 1.0, 1.0));
-    assert_eq!(short.bottom_left_front, Ge3DPoint::new(-1.0, -1.0, 0.0));
+    // a box's dimensions from its corners as read: width x, height z, depth y
+    let flat = info.bounding_box(1).unwrap();
+    assert_eq!((flat.width, flat.height, flat.depth), (2.0, 1.0, 1.0));
+    assert_eq!(flat.bottom_left_front, Ge3DPoint::new(-1.0, -1.0, 0.0));
     assert_eq!(info.bounding_box(0).unwrap().height, 2.0);
     // the shared frame reads (and its file wrote) frame 1's tag points
     assert_eq!(info.tag_point(1, 1), Some(Ge3DPoint::new(0.0, 0.0, 8.0)));
     assert_eq!(info.tag_point(1, 2), info.tag_point(1, 1));
     assert_eq!(info.tag_point(0, 0), Some(Ge3DPoint::new(1.0, 0.0, 0.0)));
     assert_eq!(info.tag_point(2, 0), None);
-    // the materials: every value of the first, the second short, the third the constructor's
+    // the materials: every value of the first, the second with one level's range, the third the constructor's
     assert_eq!(
         info.materials[0],
         MaterialInfo {

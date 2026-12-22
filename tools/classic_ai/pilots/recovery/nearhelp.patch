@@ -1,0 +1,12 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -411,7 +411,8 @@
+         local best, bd, bk
+         for k, w in ipairs(workers) do
+             local dd = R.d2(w.x, w.y, b.x, b.y)
+-            if (bd == nil or dd < bd) and (b.type == C.dock or ai.reach(w.x, w.y, b.x, b.y)) then
++            local far = pending[b.id] and view.time - pending[b.id] >= 60000 and dd > 12 * 12
++            if not far and (bd == nil or dd < bd) and (b.type == C.dock or ai.reach(w.x, w.y, b.x, b.y)) then
+                 best, bd, bk = w, dd, k
+             end
+         end

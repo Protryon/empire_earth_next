@@ -1,26 +1,25 @@
 //! The In-Game Chat Input Popup dialog (form 18, `chat_in_game_pop_up_dialog`) in iced: the ornate silver bar
 //! (`EEGenericBack`), "Chat:" label, text input box (Enter sends via `EE_SCREENS_CH_SEND`), and four recipient
 //! radio buttons (Allies, All, Enemies, Custom; hidden for observers). All actions dispatch through
-//! `screens::chat`.
+//! `menu::chat`.
 
 use ee_iced::{Element, PanelSkin, ProbeWrap, SkinnedPanel, SkinnedToggle, ToggleSkin, UiRenderer};
 use iced_core::{Border, Color, Length, Size};
 use iced_widget::{container, text_input, Space, Stack};
 
 use super::theme::{self, DESIGN};
-use super::toolkit_text::{Align, FontCache, TextLayout};
+use super::toolkit_text::{Align, FontCache, TextLayout, ToggleBox};
 use super::ui_db::{ScreenFonts, UiDb};
-use crate::screens::chat::{
-    ChatHost, EE_SCREENS_CH_ESCAPE, EE_SCREENS_CH_SEND, EE_SCREENS_CH_SEND_TYPE_ALL, EE_SCREENS_CH_SEND_TYPE_ALLIES,
-    EE_SCREENS_CH_SEND_TYPE_CUSTOM, EE_SCREENS_CH_SEND_TYPE_ENEMIES, EE_SCREENS_GAME_CH_OBSERVER,
+use crate::menu::chat::{
+    ChatHost, ChatOp, ChatText, EE_SCREENS_CH_ESCAPE, EE_SCREENS_CH_SEND, EE_SCREENS_CH_SEND_TYPE_ALL,
+    EE_SCREENS_CH_SEND_TYPE_ALLIES, EE_SCREENS_CH_SEND_TYPE_CUSTOM, EE_SCREENS_CH_SEND_TYPE_ENEMIES,
 };
-use crate::screens::menus::EE_SCREENS_TEXT_EDIT;
-use crate::screens::settings_form::EE_SCREENS_OP_RADIO;
 
 /// Form ID (`dbuiforms.csv`, `chat_in_game_pop_up_dialog`).
 pub const FORM_CHAT_INPUT: u32 = 18;
 /// Edit box control ID (`dbuicontrols.csv`, `chat_text_edit_box`).
 pub const CTL_EDIT: u32 = 1;
+pub(crate) const INPUT_ID: &str = "chat_input";
 /// Radio button control IDs (`dbuicontrols.csv`).
 pub const CTL_ALLY: u32 = 2;
 pub const CTL_ALL: u32 = 3;
@@ -115,7 +114,7 @@ pub enum Action {
     SetEditText(String),
     /// Radio `control` checked on the screen's model (its check fires `EE_SCREENS_CH_SEND_TYPE_*`).
     SelectRecipient(u32),
-    /// Dispatch a `screens::chat` event (`EE_SCREENS_CH_SEND` / `EE_SCREENS_CH_ESCAPE`).
+    /// Dispatch a `menu::chat` event (`EE_SCREENS_CH_SEND` / `EE_SCREENS_CH_ESCAPE`).
     Event(u32),
 }
 
@@ -131,18 +130,24 @@ pub struct Snapshot {
 
 impl Snapshot {
     /// Reads labels, initial edit text, observer flag, and active recipient radio from `host`.
-    pub fn read(host: &mut impl ChatHost) -> Snapshot {
-        let mut string = |id: u32| String::from_utf8_lossy(&host.string(id)).into_owned();
-        let title = string(IDS_TITLE);
-        let radio_labels = [string(IDS_ALLY), string(IDS_ALL), string(IDS_ENEMY), string(IDS_CUSTOM)];
-        let text = String::from_utf8_lossy(&host.text(EE_SCREENS_TEXT_EDIT, CTL_EDIT)).into_owned();
-        let is_observer = host.call(EE_SCREENS_GAME_CH_OBSERVER, 0, 0, 0) != 0;
+    pub fn read(host: &mut impl ChatHost, sim_world: &mut ee_sim::World) -> Snapshot {
+        let mut string =
+            |id: u32, sim_world: &mut ee_sim::World| String::from_utf8_lossy(&host.string(id, sim_world)).into_owned();
+        let title = string(IDS_TITLE, sim_world);
+        let radio_labels = [
+            string(IDS_ALLY, sim_world),
+            string(IDS_ALL, sim_world),
+            string(IDS_ENEMY, sim_world),
+            string(IDS_CUSTOM, sim_world),
+        ];
+        let text = String::from_utf8_lossy(&host.text(ChatText::Input, sim_world)).into_owned();
+        let is_observer = host.call(ChatOp::Observer, sim_world) != 0;
 
-        let recipient = if host.call(EE_SCREENS_OP_RADIO, CTL_ALLY, 0, 0) != 0 {
+        let recipient = if host.call(ChatOp::Checked(CTL_ALLY), sim_world) != 0 {
             Recipient::Allies
-        } else if host.call(EE_SCREENS_OP_RADIO, CTL_ENEMY, 0, 0) != 0 {
+        } else if host.call(ChatOp::Checked(CTL_ENEMY), sim_world) != 0 {
             Recipient::Enemies
-        } else if host.call(EE_SCREENS_OP_RADIO, CTL_CUSTOM, 0, 0) != 0 {
+        } else if host.call(ChatOp::Checked(CTL_CUSTOM), sim_world) != 0 {
             Recipient::Custom
         } else {
             Recipient::All
@@ -288,6 +293,7 @@ impl ChatInputDialog {
         // Chat edit box (`chat_text_edit_box`, control 1: solid black fill with silver border)
         let er = theme::scale_frac_rect(RECT_EDIT, size);
         let input = text_input("", &self.snapshot.text)
+            .id(INPUT_ID)
             .size(15.0 * sy)
             .font(theme::sans(iced_core::font::Weight::Normal))
             .padding([4.0 * sy, 6.0 * sx])
@@ -324,8 +330,14 @@ impl ChatInputDialog {
                 let rr = theme::scale_frac_rect(RECT_RADIOS[recipient.index()], size);
                 let checked = self.snapshot.recipient == recipient;
                 let label = self.snapshot.radio_labels[recipient.index()].clone();
-                let placed_label =
-                    tk.toggle(&label, rr, fonts.of(FORM_CHAT_INPUT, recipient.control()), 0.0, false, Color::WHITE);
+                let placed_label = tk.toggle(
+                    &label,
+                    rr,
+                    fonts.of(FORM_CHAT_INPUT, recipient.control()),
+                    0.0,
+                    ToggleBox::Column(20.0),
+                    Color::WHITE,
+                );
                 let toggle = SkinnedToggle::new(radio_skin.clone(), recipient.key(), label, checked)
                     .placed_label(placed_label)
                     .on_press(Message::SelectRecipient(recipient));

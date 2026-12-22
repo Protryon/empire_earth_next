@@ -1,7 +1,7 @@
 //! The Scenario Intro / Briefing / Objectives / Hints dialog (form 19, `scenario_intro_screen_briefing_screen`) in
 //! iced: the cyber-ninja background, upper and lower ornate silver panels (`EEGenericBack`), page title, scrollable
 //! briefing/hints/history text, hover help banner, and up to seven action buttons (Map, Briefing, History, Hints,
-//! Movie/Audio, Start Game, Back). All button presses dispatch through `screens::scenario_screens`.
+//! Movie/Audio, Start Game, Back). All button presses dispatch through `menu::scenario_screens`.
 
 use ee_iced::{Element, PanelSkin, ProbeWrap, SkinnedPanel, UiRenderer};
 use iced_core::layout::{self, Layout};
@@ -14,11 +14,10 @@ use iced_widget::{container, image, mouse_area, text, Space, Stack};
 use super::theme::{self, DESIGN};
 use super::toolkit_text;
 use super::ui_db::{ScreenFonts, UiDb};
-use crate::screens::scenario_screens::{
-    ScenarioHost, EE_SCREENS_GAME_SI_FLAGS, EE_SCREENS_GAME_SI_OPEN_MAP, EE_SCREENS_GAME_SI_OPEN_SOUND,
-    EE_SCREENS_SI_BACK, EE_SCREENS_SI_BRIEFING, EE_SCREENS_SI_FLAG_IN_GAME, EE_SCREENS_SI_HINTS, EE_SCREENS_SI_HISTORY,
-    EE_SCREENS_SI_MAP, EE_SCREENS_SI_MOVIE, EE_SCREENS_SI_START, EE_SCREENS_TEXT_SI_BRIEFING, EE_SCREENS_TEXT_SI_HINTS,
-    EE_SCREENS_TEXT_SI_HISTORY, SC_FORM_INTRO,
+use crate::menu::scenario_screens::{
+    ScenarioHost, EE_SCREENS_GAME_SI_FLAGS, EE_SCREENS_SI_BACK, EE_SCREENS_SI_BRIEFING, EE_SCREENS_SI_FLAG_IN_GAME,
+    EE_SCREENS_SI_HINTS, EE_SCREENS_SI_HISTORY, EE_SCREENS_SI_MAP, EE_SCREENS_SI_MOVIE, EE_SCREENS_SI_START,
+    EE_SCREENS_TEXT_SI_BRIEFING, EE_SCREENS_TEXT_SI_HINTS, EE_SCREENS_TEXT_SI_HISTORY, SC_FORM_INTRO,
 };
 
 /// Form ID (`dbuiforms.csv`).
@@ -34,7 +33,7 @@ pub enum Page {
     Map,
 }
 
-/// String IDs (`dbuicontrols.csv` & `screens::scenario_screens`).
+/// String IDs (`dbuicontrols.csv` & `menu::scenario_screens`).
 const IDS_MAP: u32 = 7074;
 const IDS_BRIEFING: u32 = 7075;
 const IDS_HISTORY: u32 = 7076;
@@ -156,20 +155,24 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
-    pub fn read(host: &mut impl ScenarioHost) -> Snapshot {
-        let mut string = |id: u32| String::from_utf8_lossy(&host.string(id)).into_owned();
-        let button_labels = BUTTONS.iter().map(|b| string(b.string_id)).collect();
-        let no_description = string(IDS_NO_DESCRIPTION);
+    pub fn read(host: &mut impl ScenarioHost, sim_world: &mut ee_sim::World) -> Snapshot {
+        let mut string =
+            |id: u32, sim_world: &mut ee_sim::World| String::from_utf8_lossy(&host.string(id, sim_world)).into_owned();
+        let button_labels = BUTTONS.iter().map(|b| string(b.string_id, sim_world)).collect();
+        let no_description = string(IDS_NO_DESCRIPTION, sim_world);
 
         let briefing =
-            String::from_utf8_lossy(&host.text(FORM_SCENARIO_INTRO, EE_SCREENS_TEXT_SI_BRIEFING, 0)).into_owned();
+            String::from_utf8_lossy(&host.text(FORM_SCENARIO_INTRO, EE_SCREENS_TEXT_SI_BRIEFING, 0, sim_world))
+                .into_owned();
         let history =
-            String::from_utf8_lossy(&host.text(FORM_SCENARIO_INTRO, EE_SCREENS_TEXT_SI_HISTORY, 0)).into_owned();
-        let hints = String::from_utf8_lossy(&host.text(FORM_SCENARIO_INTRO, EE_SCREENS_TEXT_SI_HINTS, 0)).into_owned();
+            String::from_utf8_lossy(&host.text(FORM_SCENARIO_INTRO, EE_SCREENS_TEXT_SI_HISTORY, 0, sim_world))
+                .into_owned();
+        let hints = String::from_utf8_lossy(&host.text(FORM_SCENARIO_INTRO, EE_SCREENS_TEXT_SI_HINTS, 0, sim_world))
+            .into_owned();
 
-        let has_map = host.call(FORM_SCENARIO_INTRO, EE_SCREENS_GAME_SI_OPEN_MAP, 0, 0, 0, 0) != 0;
-        let has_sound = host.call(FORM_SCENARIO_INTRO, EE_SCREENS_GAME_SI_OPEN_SOUND, 0, 0, 0, 0) != 0;
-        let flags = host.call(FORM_SCENARIO_INTRO, EE_SCREENS_GAME_SI_FLAGS, 0, 0, 0, 0);
+        let has_map = host.open_intro_map(sim_world);
+        let has_sound = host.open_intro_sound(sim_world);
+        let flags = host.call(FORM_SCENARIO_INTRO, EE_SCREENS_GAME_SI_FLAGS, 0, 0, 0, 0, sim_world);
         let in_game = (flags & EE_SCREENS_SI_FLAG_IN_GAME) != 0;
 
         Snapshot {
@@ -224,10 +227,8 @@ impl Assets {
         let background = theme::tiled_background("bkg_cyber_ninja", 4, 3)?;
         let panel = theme::load_panel_skin()?;
         let cut = |tex: &ee_iced::Rgba, top_half: bool| {
-            let s = (tex.width / 256).max(1);
-            let y0 = if top_half { 0 } else { 128 * s };
-            let y1 = if top_half { 128 * s } else { 256 * s };
-            tex.cut(0..(128 * s).min(tex.width), y0..y1.min(tex.height)).handle()
+            let (y0, y1) = if top_half { (0, 128) } else { (128, 256) };
+            tex.cut(0..128, y0..y1).handle()
         };
         let map_tex = theme::texture("scenario_map")?;
         let hist_tex = theme::texture("scenario_history")?;
@@ -243,8 +244,7 @@ impl Assets {
             cut(&cancel_tex, true), // 6: back
         ];
         let controls = theme::texture(&theme::active_theme().ui_controls_texture)?;
-        let cs = if controls.width >= 128 && controls.width.is_multiple_of(128) { controls.width / 128 } else { 1 };
-        let cell = |x0: u32, x1: u32, y0: u32, y1: u32| controls.cut(x0 * cs..x1 * cs, y0 * cs..y1 * cs).handle();
+        let cell = |x0: u32, x1: u32, y0: u32, y1: u32| controls.cut(x0..x1, y0..y1).handle();
         Ok(Assets {
             background,
             panel,
@@ -321,7 +321,7 @@ impl ScenarioIntroDialog {
         }
     }
 
-    /// Active page title (or empty on Map view, matching `screens::scenario_screens::dispatch`).
+    /// Active page title (or empty on Map view, matching `menu::scenario_screens::dispatch`).
     pub fn active_title(&self) -> &str {
         match self.page {
             Page::Briefing => self.snapshot.button_labels.get(1).map_or("", String::as_str),
@@ -560,7 +560,7 @@ pub(crate) fn decode_backdrop_bytes(bytes: &[u8]) -> Option<theme::MapBackdrop> 
         let png = ee_base::png::png_to_texture(&[bytes]).ok()?;
         let frame = png.frames.first()?;
         let rgba = match frame.channels {
-            4 => ee_iced::Rgba { width: frame.width, height: frame.height, pixels: frame.pixels.clone() },
+            4 => ee_iced::Rgba { width: frame.width, height: frame.height, pixels: frame.pixels.clone(), scale: 1 },
             _ => ee_iced::Rgba::from_rgb(frame.width, frame.height, &frame.pixels),
         };
         return Some(theme::MapBackdrop { width: rgba.width, height: rgba.height, handle: rgba.handle() });
@@ -574,7 +574,11 @@ pub(crate) fn decode_backdrop_bytes(bytes: &[u8]) -> Option<theme::MapBackdrop> 
         let b = (argb & 0xFF) as u8;
         pixels.extend_from_slice(&[r, g, b, 255]);
     }
-    Some(theme::MapBackdrop { handle: ee_iced::Rgba { width: w, height: h, pixels }.handle(), width: w, height: h })
+    Some(theme::MapBackdrop {
+        handle: ee_iced::Rgba { width: w, height: h, pixels, scale: 1 }.handle(),
+        width: w,
+        height: h,
+    })
 }
 
 /// Width reserved for the scrollbar in the original label layout.

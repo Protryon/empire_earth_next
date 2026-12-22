@@ -5,8 +5,8 @@ row,id,mFloatValue,mFloatValue2,mLongValue,mLongValue2
 21,conversions_statistic_max,,,25,
 22,gatherers_per_resource_max,,,6,
 25,chat_log_display_time,,,6500,
-26,unit_limit_range,,,50,1200
-27,unit_limit_default,,,500,
+26,unit_limit_range,,,50,5000
+27,unit_limit_default,,,2000,
 34,wonder_victory_time,,,1800,
 35,area_conversion_radius,0.78,,,
 36,wonder_population_bonus,0.2,0.2,,

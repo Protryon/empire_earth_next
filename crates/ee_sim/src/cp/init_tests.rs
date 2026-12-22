@@ -4,10 +4,10 @@ use super::*;
 fn table() -> Vec<EeCpBehavior> {
     (0..EE_CP_BEHAVIORS)
         .map(|k| EeCpBehavior {
-            index: k as i32,
-            i1: k as i32 * 10 + 1,
-            i2: k as i32 * 10 + 2,
-            fv: k as f32 + 0.25,
+            mIndex: k as i32,
+            mIntValue1: k as i32 * 10 + 1,
+            mIntValue2: k as i32 * 10 + 2,
+            mFloatValue: k as f32 + 0.25,
             ..Default::default()
         })
         .collect()

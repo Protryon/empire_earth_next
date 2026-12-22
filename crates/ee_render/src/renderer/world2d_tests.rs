@@ -10,7 +10,7 @@ use super::test_gpu;
 use super::textures::{Image, TextureLoad, Textures};
 use super::world2d::{
     build_line_vertices, build_quad_vertices, scissor_rect, BarSlot, World2dAlign, World2dDraws, World2dLabel,
-    LINE_OFFSET,
+    World2dLine, LINE_OFFSET,
 };
 use super::{Pass, Renderer};
 
@@ -325,8 +325,8 @@ fn pointer_pass_draws_color_keyed_sprite_and_shift_overlay() {
         ],
     }
     .with_color_key(POINTER_COLOR_KEY);
-    let ptr_id = r.textures_mut().insert(ptr_img, TextureLoad::default());
-    let ov_id = r.textures_mut().insert(ov_img, TextureLoad::default());
+    let ptr_id = r.texture_library().textures().insert(ptr_img, TextureLoad::default());
+    let ov_id = r.texture_library().textures().insert(ov_img, TextureLoad::default());
     r.frame_mut().unwrap().pointer =
         Some(PointerDesc { position: [4.8, 4.2], size: [4.0, 4.0], texture: ptr_id, overlay: Some(ov_id) });
     assert!(r.run_pass(Pass::Pointer, Some(&targets)));
@@ -338,4 +338,51 @@ fn pointer_pass_draws_color_keyed_sprite_and_shift_overlay() {
     assert_eq!(pixel(&px, 16, 7, 7), [0, 255, 0, 255], "bottom-right shift overlay draws green on top");
     assert_eq!(pixel(&px, 16, 0, 0), [200, 100, 50, 255], "outside pointer preserves background");
     r.end_frame();
+}
+
+#[test]
+fn an_effect_line_is_white_fading_blended_and_tested_against_zero() {
+    let mut draws = World2dDraws::default();
+    draws.push_effect_line([10.0, 20.0], [30.0, 40.0], (1.0, 0.3), None);
+    let l = draws.lines[0];
+    assert_eq!((l.start_color, l.end_color), (Rgba::new(1.0, 1.0, 1.0, 1.0), Rgba::new(1.0, 1.0, 1.0, 0.3)));
+    assert!(l.blended && l.depth_test_zero && l.texture.is_none());
+    let v = build_line_vertices(&draws.lines, (100, 100));
+    assert_eq!((v[0].color[3], v[1].color[3]), (1.0, 0.3));
+    assert!((v[1].position[1] - (1.0 - (40.0 + LINE_OFFSET + 0.5) / 100.0 * 2.0)).abs() < 1e-6);
+}
+
+#[test]
+fn an_alpha_tested_line_keeps_only_the_part_that_passes() {
+    use super::models::Compare;
+    let mut draws = World2dDraws::default();
+    // the marching line's test: alpha (0..255, rounded) greater than 127, from 1.0 down to 0.3
+    draws.push_effect_line([0.0, 0.0], [70.0, 0.0], (1.0, 0.3), Some((Compare::Greater, 127.0)));
+    let l = draws.lines[0].alpha_tested().expect("its opaque start passes");
+    // kept while alpha * 255 >= 127.5: alpha 0.5 at 5/7 of the way
+    assert!((l.end[0] - 50.0).abs() < 1e-3, "{:?}", l.end);
+    assert!((l.end_color.a - 0.5).abs() < 1e-6);
+    assert_eq!((l.start, l.start_color), (draws.lines[0].start, draws.lines[0].start_color));
+    // a fade the other way keeps the end
+    let up = World2dLine {
+        start_color: Rgba::new(1.0, 1.0, 1.0, 0.3),
+        end_color: Rgba::new(1.0, 1.0, 1.0, 1.0),
+        ..draws.lines[0]
+    };
+    let kept = up.alpha_tested().expect("its opaque end passes");
+    assert!((kept.start[0] - 20.0).abs() < 1e-3, "{:?}", kept.start);
+    // all below, none kept; no test, all kept; an opaque line under the test, all kept
+    let faint =
+        World2dLine { start_color: Rgba::new(1.0, 1.0, 1.0, 0.3), end_color: Rgba::new(1.0, 1.0, 1.0, 0.4), ..up };
+    assert_eq!(faint.alpha_tested(), None);
+    assert_eq!(
+        World2dLine { alpha_test: None, ..faint }.alpha_tested(),
+        Some(World2dLine { alpha_test: None, ..faint })
+    );
+    let opaque =
+        World2dLine { start_color: Rgba::new(1.0, 1.0, 1.0, 1.0), end_color: Rgba::new(1.0, 1.0, 1.0, 1.0), ..up };
+    assert_eq!(opaque.alpha_tested(), Some(opaque));
+    // the vertices drawn are the kept part's
+    assert_eq!(build_line_vertices(&[faint], (100, 100)).len(), 0);
+    assert_eq!(build_line_vertices(&draws.lines, (100, 100)).len(), 2);
 }

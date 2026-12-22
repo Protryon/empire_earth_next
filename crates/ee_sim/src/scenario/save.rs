@@ -6,6 +6,7 @@ use crate::scenario::fields::*;
 use crate::scenario::ftol;
 use crate::scenario::stream::{EeScenarioEntry, Seq, Stream};
 use crate::scenario::trigger_members::TriggerList;
+use ee_base::fs::ResultCode as _;
 /// The effect's string slots (`EESMEffect`'s members; the C++ hands them in this order).
 pub const EE_SCENARIO_EFFECT_NAME: u32 = 0;
 pub const EE_SCENARIO_EFFECT_TEXT: u32 = 1;
@@ -419,7 +420,12 @@ pub fn trigger_load<S: Stream>(s: &mut S, f: &mut EeScenarioTriggerFields) -> i3
 
 /// `EESMTrigger::Save`: the settings, the condition entries (NOT flag, operator, index), the effect entries (delay,
 /// operator, index); the effects' count is written only after no error.
-pub fn trigger_save<S: Stream>(s: &mut S, f: &EeScenarioTriggerFields) -> i32 {
+pub fn trigger_save<S: Stream>(
+    s: &mut S,
+    f: &EeScenarioTriggerFields,
+    conditions: &[EeScenarioEntry],
+    effects: &[EeScenarioEntry],
+) -> i32 {
     let mut q = Seq::new(s);
     q.put_string(0);
     q.put_string(1);
@@ -430,50 +436,23 @@ pub fn trigger_save<S: Stream>(s: &mut S, f: &EeScenarioTriggerFields) -> i32 {
     q.put_ulong(f.mConditionDuration);
     q.put_ulong(f.mConditionStartTime);
     q.put_ulong(f.mID);
-    let count = q.s.entry_count(TriggerList::Conditions);
-    q.put_ulong(count);
-    if q.ok() {
-        let mut i: u32 = 0;
-        while i < q.s.entry_count(TriggerList::Conditions) {
-            let e = q.s.entry_at(TriggerList::Conditions, i);
-            q.r = q.s.write_bool(e.first != 0);
-            if q.r == 0 {
-                q.r = q.s.write_ulong(e.op as u32);
-            }
-            if q.r != 0 {
-                break;
-            }
-            q.r = q.s.write_ulong(e.value);
-            if q.r != 0 {
-                break;
-            }
-            i += 1;
+    q.put_ulong(conditions.len() as u32);
+    for e in conditions {
+        q.put_bool(e.first != 0);
+        q.put_ulong(e.op as u32);
+        q.put_ulong(e.value);
+        if !q.ok() {
+            return q.r;
         }
     }
-    if q.r != 0 {
-        return q.r;
-    }
-    let count = q.s.entry_count(TriggerList::Effects);
-    q.r = q.s.write_ulong(count);
-    if q.r != 0 {
-        return q.r;
-    }
-    let mut i: u32 = 0;
-    while i < q.s.entry_count(TriggerList::Effects) {
-        let e = q.s.entry_at(TriggerList::Effects, i);
-        let mut r = q.s.write_ulong(e.first);
-        if r == 0 {
-            r = q.s.write_ulong(e.op as u32);
+    q.put_ulong(effects.len() as u32);
+    for e in effects {
+        q.put_ulong(e.first);
+        q.put_ulong(e.op as u32);
+        q.put_ulong(e.value);
+        if !q.ok() {
+            return q.r;
         }
-        if r != 0 {
-            return r;
-        }
-        r = q.s.write_ulong(e.value);
-        if r != 0 {
-            return r;
-        }
-        q.r = r;
-        i += 1;
     }
     q.r
 }
@@ -547,15 +526,6 @@ pub fn strings<S: Stream>(s: &mut S, count: u32, save: bool) -> i32 {
     q.r
 }
 
-/// A dialog message's numbers (`EESMDialogMessage`'s members, each the C++ member's address).
-pub struct EeScenarioMessageNumbers {
-    pub scroll_speed: *mut i32,
-    pub unit_type: *mut u32,
-    pub duration: *mut u32,
-    pub unit_id: *mut u32,
-    pub cinematic: *mut bool,
-}
-
 /// `EESMDialogMessage::Load` (`save` false: the text (string 0), the unit type, the sound (string 1), the duration,
 /// the unit, the scroll speed, and from version 0.200 on the cinematic flag) or `::Save` (all of them): the first
 /// error.
@@ -611,11 +581,11 @@ pub fn scan_manager_effects(
 
     impl Stream for FileScan<'_> {
         fn read_ulong(&mut self, value: &mut u32) -> i32 {
-            self.file.read_u32(value)
+            self.file.read_u32().store_in(value)
         }
         fn read_long(&mut self, value: &mut i32) -> i32 {
             let mut u = 0u32;
-            let r = self.file.read_u32(&mut u);
+            let r = self.file.read_u32().store_in(&mut u);
             if r == 0 {
                 *value = u as i32;
             }
@@ -623,7 +593,7 @@ pub fn scan_manager_effects(
         }
         fn read_float(&mut self, value: &mut f32) -> i32 {
             let mut u = 0u32;
-            let r = self.file.read_u32(&mut u);
+            let r = self.file.read_u32().store_in(&mut u);
             if r == 0 {
                 *value = f32::from_bits(u);
             }
@@ -631,38 +601,37 @@ pub fn scan_manager_effects(
         }
         fn read_bool(&mut self, value: &mut bool) -> i32 {
             let mut b = [0u8; 1];
-            let (r, n) = self.file.read_bytes(&mut b);
-            if r != 0 {
-                r
-            } else if n != 1 {
-                ee_base::fs::status::FAILED
-            } else {
-                *value = b[0] != 0;
-                0
+            match self.file.read_bytes(&mut b) {
+                Err(e) => e.code(),
+                Ok(1) => {
+                    *value = b[0] != 0;
+                    0
+                }
+                Ok(_) => ee_base::fs::Error::Failed.code(),
             }
         }
         fn write_ulong(&mut self, _: u32) -> i32 {
-            ee_base::fs::status::FAILED
+            ee_base::fs::Error::Failed.code()
         }
         fn write_long(&mut self, _: i32) -> i32 {
-            ee_base::fs::status::FAILED
+            ee_base::fs::Error::Failed.code()
         }
         fn write_float(&mut self, _: f32) -> i32 {
-            ee_base::fs::status::FAILED
+            ee_base::fs::Error::Failed.code()
         }
         fn write_bool(&mut self, _: bool) -> i32 {
-            ee_base::fs::status::FAILED
+            ee_base::fs::Error::Failed.code()
         }
         fn load_string(&mut self, slot: u32) -> i32 {
             let mut text = crate::wide_text::WideText::new();
             let r = text.load(self.file);
-            if r == 0 && self.reading_effect && slot == EE_SCENARIO_EFFECT_FILE_NAME {
+            if r == Ok(()) && self.reading_effect && slot == EE_SCENARIO_EFFECT_FILE_NAME {
                 self.file_name = text.bytes_vec();
             }
-            r
+            r.code()
         }
         fn save_string(&mut self, _: u32) -> i32 {
-            ee_base::fs::status::FAILED
+            ee_base::fs::Error::Failed.code()
         }
         fn list_clear(&mut self) {}
         fn list_push(&mut self, _: u32) {}
@@ -712,7 +681,7 @@ pub fn scan_manager_effects(
 
     let mut scan = FileScan { file, major, minor, reading_effect: false, file_name: Vec::new(), effects: Vec::new() };
     let mut mgr_fields = crate::scenario::manager::EeScenarioManagerFields::default();
-    let r = crate::scenario::manager::load(&mut scan, &mut mgr_fields, minor, &mut |_| {});
+    let r = crate::scenario::manager::load(&mut scan, &mut mgr_fields, minor, None);
     if r == 0 {
         Ok(scan.effects)
     } else {
@@ -732,14 +701,15 @@ mod tests {
         let mut b = Bytes::default();
         b.strings = vec![b"hi".to_vec(), b"snd".to_vec()];
         assert_eq!(message_io(&mut b, &mut n.clone(), 0, 200, true), 0);
-        let data = b.data.clone();
+        let data = b.data;
+        assert_eq!(data, b"\x03\0\0\0hi\0\x11\0\0\0\x04\0\0\0snd\0\xa0\x0f\0\0\x63\0\0\0\xfd\xff\xff\xff\x01");
         let mut r = Bytes::over(data.clone());
         let mut got = MessageNumbers::default();
         assert_eq!(message_io(&mut r, &mut got, 0, 200, false), 0);
         assert_eq!(got, n);
         assert_eq!(r.strings, vec![b"hi".to_vec(), b"snd".to_vec()]);
         // 0.199: the same reads without the flag (it stays as it was)
-        let mut r = Bytes::over(data);
+        let mut r = Bytes::over(data[..data.len() - 1].to_vec());
         let mut old = MessageNumbers::default();
         assert_eq!(message_io(&mut r, &mut old, 0, 199, false), 0);
         assert_eq!(old, MessageNumbers { cinematic: false, ..n });
@@ -881,8 +851,9 @@ mod tests {
         let mut b = Bytes::default();
         b.strings = vec![b"t".to_vec(), Vec::new()];
         let e = |first, op, value| EeScenarioEntry { first, op, value };
-        b.entries = [vec![e(1, 1, 4), e(0, 0, 0xffff_ffff)], vec![e(30, 2, 1), e(0, 0, 2)]];
-        assert_eq!(trigger_save(&mut b, &f), 0);
+        let conditions = [e(1, 1, 4), e(0, 0, 0xffff_ffff)];
+        let effects = [e(30, 2, 1), e(0, 0, 2)];
+        assert_eq!(trigger_save(&mut b, &f, &conditions, &effects), 0);
         // 2 strings (6 + 5), 4 bools, 3 numbers, 2 counts, 2 conditions of 9 bytes, 2 effects of 12
         assert_eq!(b.data.len(), 11 + 4 + 12 + 8 + 18 + 24);
         let mut r = Bytes::over(b.data.clone());
@@ -942,10 +913,10 @@ mod tests {
 
     #[test]
     fn scan_manager_effects_reads_effect_media_without_touching_world() {
-        use ee_base::fs::{EeFsMemFile, FsWrite};
+        use ee_base::fs::{FsWrite, MemoryBuffer};
 
         struct MemWriter<'a> {
-            mem: &'a mut EeFsMemFile,
+            mem: &'a mut MemoryBuffer,
             strings: Vec<Vec<u8>>,
         }
         impl Stream for MemWriter<'_> {
@@ -962,23 +933,23 @@ mod tests {
                 9
             }
             fn write_ulong(&mut self, v: u32) -> i32 {
-                self.mem.write_u32(v)
+                self.mem.write_u32(v).code()
             }
             fn write_long(&mut self, v: i32) -> i32 {
-                self.mem.write_u32(v as u32)
+                self.mem.write_u32(v as u32).code()
             }
             fn write_float(&mut self, v: f32) -> i32 {
-                self.mem.write_u32(v.to_bits())
+                self.mem.write_u32(v.to_bits()).code()
             }
             fn write_bool(&mut self, v: bool) -> i32 {
-                self.mem.write_bytes(&[u8::from(v)]).0
+                self.mem.write_bytes(&[u8::from(v)]).code()
             }
             fn load_string(&mut self, _: u32) -> i32 {
                 9
             }
             fn save_string(&mut self, slot: u32) -> i32 {
                 let bytes = self.strings.get(slot as usize).map_or(&[][..], Vec::as_slice);
-                crate::wide_text::WideText::from_bytes(bytes).save(self.mem)
+                crate::wide_text::WideText::from_bytes(bytes).save(self.mem).code()
             }
             fn list_clear(&mut self) {}
             fn list_push(&mut self, _: u32) {}
@@ -990,8 +961,8 @@ mod tests {
             }
         }
 
-        let mut mem = EeFsMemFile::new(1024, true, 1);
-        let write_u32 = |m: &mut EeFsMemFile, v: u32| assert_eq!(m.write_u32(v), 0);
+        let mut mem = MemoryBuffer::new(1024, true, 1);
+        let write_u32 = |m: &mut MemoryBuffer, v: u32| assert_eq!(m.write_u32(v), Ok(()));
         // 0 triggers, 0 conditions, 1 effect (`mType = 2`, `mMediaAction = 0`, `mFileName = "horn.wav"`)
         write_u32(&mut mem, 0);
         write_u32(&mut mem, 0);
@@ -1019,10 +990,10 @@ mod tests {
             assert_eq!(strings(&mut w, 7, true), 0);
         }
         // minor >= 0x14: mIsMovingCamera (bool), mStartX (f32), mStartY (f32), mShowDebugIDs (bool)
-        assert_eq!(mem.write_bytes(&[0]).0, 0);
+        assert_eq!(mem.write_bytes(&[0]).code(), 0);
         write_u32(&mut mem, 0);
         write_u32(&mut mem, 0);
-        assert_eq!(mem.write_bytes(&[0]).0, 0);
+        assert_eq!(mem.write_bytes(&[0]).code(), 0);
         // 0 dialog messages
         write_u32(&mut mem, 0);
         // export name + last chat strings
@@ -1030,7 +1001,7 @@ mod tests {
             let mut w = MemWriter { mem: &mut mem, strings: vec![Vec::new(); 2] };
             assert_eq!(strings(&mut w, 2, true), 0);
         }
-        assert_eq!(mem.set_position(0, 0), 0);
+        assert_eq!(mem.set_position(0, 0), Ok(()));
 
         let scanned = scan_manager_effects(&mut mem, 1, 0x2a).expect("valid scenario chunk");
         assert_eq!(scanned, vec![(2, 0, b"horn.wav".to_vec())]);

@@ -1,0 +1,11 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4196,7 +4196,7 @@
+     end
+     if not best then return end
+     local siege, extra = Metal.escorts(view, memory, ids)
+-    if siege == 0 then
++    if siege < 2 then
+
+         if not (false) then return end
+     end

@@ -74,6 +74,21 @@ impl World {
     }
 }
 
+impl crate::combat::pursuer::Pursuit for World {
+    fn links(&mut self, unit: EeCombatHandle, sim_world: &crate::World) -> [EeCombatHandle; 2] {
+        self.list_links(unit, sim_world)
+    }
+    fn head(&mut self, unit: EeCombatHandle) -> bool {
+        self.dummy_head(unit)
+    }
+    fn pursuing_tile(&mut self, unit: EeCombatHandle) -> Option<(i32, i32)> {
+        self.check("pursues", unit).then(|| self.unit(unit).footprint)
+    }
+    fn distance(&mut self, unit: EeCombatHandle, distance: i32, sim_world: &crate::World) {
+        self.trace(unit, distance, 0, sim_world);
+    }
+}
+
 impl SearchHost for World {
     fn regions(&mut self, left: i32, top: i32, right: i32, bottom: i32) -> (i32, i32, i32, i32) {
         (left.div_euclid(4), top.div_euclid(4), right.div_euclid(4), bottom.div_euclid(4))
@@ -84,14 +99,29 @@ impl SearchHost for World {
     fn region_unit(&mut self, x: i32, y: i32, index: i32) -> EeCombatHandle {
         self.regions[&(x, y)][index as usize]
     }
-    fn unit_tile(&mut self, unit: EeCombatHandle) -> (i32, i32) {
+    fn unit_tile(&mut self, unit: EeCombatHandle, _sim_world: &crate::World) -> (i32, i32) {
         assert_ne!(unit, 99, "the dummy head's tile is never read");
         self.unit(unit).tile
     }
-    fn unit_position(&mut self, unit: EeCombatHandle) -> (f32, f32) {
-        self.unit(unit).position
+    fn region_position(
+        &mut self,
+        unit: EeCombatHandle,
+        area: &EeCombatSearchIn,
+        sim_world: &crate::World,
+    ) -> Option<(f32, f32)> {
+        (area.contains_tile(self.unit_tile(unit, sim_world)) && self.check("candidate", unit))
+            .then(|| self.unit(unit).position)
     }
-    fn list_links(&mut self, unit: EeCombatHandle) -> [EeCombatHandle; 2] {
+    fn region_target(
+        &mut self,
+        unit: EeCombatHandle,
+        area: Option<&EeCombatSearchIn>,
+        sim_world: &crate::World,
+    ) -> Option<EeCombatSearchTarget> {
+        (area.is_none_or(|area| area.contains_tile(self.unit_tile(unit, sim_world))) && self.check("candidate", unit))
+            .then(|| self.target(unit, sim_world))
+    }
+    fn list_links(&mut self, unit: EeCombatHandle, _sim_world: &crate::World) -> [EeCombatHandle; 2] {
         self.link_reads.push(unit);
         let at = self.list.iter().position(|&u| u == unit).unwrap();
         [self.list.get(at.wrapping_sub(1)).copied().unwrap_or(0), self.list.get(at + 1).copied().unwrap_or(0)]
@@ -99,86 +129,63 @@ impl SearchHost for World {
     fn dummy_head(&mut self, unit: EeCombatHandle) -> bool {
         unit == 99
     }
-    fn candidate(&mut self, t: u64) -> bool {
-        self.check("candidate", t)
-    }
-    fn nature(&mut self, t: u64) -> bool {
-        self.check("nature", t)
-    }
-    fn attacked_by(&mut self, t: u64) -> bool {
-        self.check("attacked_by", t)
-    }
-    fn wall(&mut self, t: u64) -> bool {
-        self.check("wall", t)
-    }
-    fn can_target_class(&mut self, t: u64) -> bool {
+    fn visible_target(&mut self, t: u64, list: bool, _sim_world: &mut crate::World) -> bool {
+        if list {
+            let kind_six = self.check("tech_kind_6", t);
+            let enemy = !self.check("not_enemy", t);
+            let nature = enemy && self.check("nature", t);
+            let check = TargetCheck { kind_six, enemy, nature };
+            if !check.acceptable(|| self.check("attacked_by", t)) {
+                return false;
+            }
+        } else if (self.check("nature", t) && !self.check("attacked_by", t)) || self.check("wall", t) {
+            return false;
+        }
         self.check("can_target_class", t)
+            && !self.check("foundation", t)
+            && (!list || self.check("alive", t))
+            && self.check("seen", t)
+            && (list || !self.check("other_continent", t))
+            && !self.check("part_left_out", t)
     }
-    fn foundation(&mut self, t: u64) -> bool {
-        self.check("foundation", t)
-    }
-    fn seen(&mut self, t: u64) -> bool {
-        self.check("seen", t)
-    }
-    fn other_continent(&mut self, t: u64) -> bool {
-        self.check("other_continent", t)
-    }
-    fn part_left_out(&mut self, t: u64) -> bool {
-        self.check("part_left_out", t)
-    }
-    fn priest(&mut self, t: u64) -> bool {
+    fn priest(&mut self, t: u64, _sim_world: &crate::World) -> bool {
         self.check("priest", t)
     }
-    fn can_priest_convert(&mut self, t: u64) -> bool {
+    fn can_priest_convert(&mut self, t: u64, _sim_world: &mut crate::World) -> bool {
         self.check("can_priest_convert", t)
     }
-    fn can_attack_class(&mut self, t: u64) -> bool {
+    fn can_attack_class(&mut self, t: u64, _sim_world: &crate::World) -> bool {
         self.check("can_attack_class", t)
     }
-    fn ignored(&mut self, t: u64) -> bool {
+    fn ignored(&mut self, t: u64, _sim_world: &mut crate::World) -> bool {
         self.check("ignored", t)
     }
-    fn attacks_unit(&mut self, t: u64) -> bool {
+    fn attacks_unit(&mut self, t: u64, _sim_world: &crate::World) -> bool {
         self.check("attacks_unit", t)
     }
-    fn list_target(&mut self, t: u64) -> TargetCheck {
-        let kind_six = self.check("tech_kind_6", t);
-        let enemy = !self.check("not_enemy", t);
-        let nature = enemy && self.check("nature", t);
-        TargetCheck { kind_six, enemy, nature }
-    }
-    fn alive(&mut self, t: u64) -> bool {
-        self.check("alive", t)
-    }
-    fn pursues(&mut self, t: u64) -> bool {
-        self.check("pursues", t)
-    }
-    fn target(&mut self, unit: EeCombatHandle) -> EeCombatSearchTarget {
+    fn target(&mut self, unit: EeCombatHandle, _sim_world: &crate::World) -> EeCombatSearchTarget {
         self.unit(unit).target
     }
-    fn hit_distance_squared(&mut self, unit: EeCombatHandle, x: f32, y: f32) -> f32 {
+    fn hit_distance_squared(&mut self, unit: EeCombatHandle, x: f32, y: f32, _sim_world: &mut crate::World) -> f32 {
         self.log.push(format!("distance {unit} {x} {y}"));
         self.unit(unit).distance
     }
-    fn attack_factor(&mut self, unit: EeCombatHandle) -> f32 {
+    fn attack_factor(&mut self, unit: EeCombatHandle, _sim_world: &crate::World) -> f32 {
         self.log.push(format!("factor {unit}"));
         self.unit(unit).to_hit
     }
-    fn line_blocked(&mut self, unit: EeCombatHandle) -> bool {
+    fn line_blocked(&mut self, unit: EeCombatHandle, _sim_world: &crate::World) -> bool {
         self.log.push(format!("line {unit}"));
         self.unit(unit).blocked
     }
-    fn reachable(&mut self, unit: EeCombatHandle) -> bool {
+    fn reachable(&mut self, unit: EeCombatHandle, _sim_world: &mut crate::World) -> bool {
         self.log.push(format!("reachable {unit}"));
         self.unit(unit).reachable
     }
-    fn ignore(&mut self, unit: EeCombatHandle) {
+    fn ignore(&mut self, unit: EeCombatHandle, _sim_world: &mut crate::World) {
         self.log.push(format!("ignore {unit}"));
     }
-    fn footprint_tile(&mut self, unit: EeCombatHandle) -> (i32, i32) {
-        self.unit(unit).footprint
-    }
-    fn trace(&mut self, unit: EeCombatHandle, code: i32, score: i32) {
+    fn trace(&mut self, unit: EeCombatHandle, code: i32, score: i32, _sim_world: &crate::World) {
         self.traces.push((unit, code, score));
     }
 }
@@ -231,6 +238,7 @@ fn enemy(tile: (i32, i32), distance: f32) -> Unit {
 
 #[test]
 fn search_target_scores_and_keeps_the_best() {
+    let sim_world = &mut crate::World::new();
     let mut w = World::default();
     let near = w.add(enemy((6, 5), 4.0)); // in range: 100 + near 16 + hit 50 = 166
     let far = w.add(enemy((9, 5), 49.0)); // out of range 36: near lrintf(64/49) = 1, + 50 = 51
@@ -238,7 +246,7 @@ fn search_target_scores_and_keeps_the_best() {
         w.add(Unit { target: EeCombatSearchTarget { attack: 5.0, ..enemy((5, 6), 4.0).target }, ..enemy((5, 6), 4.0) });
     w.regions.insert((1, 1), vec![near, weak]);
     w.regions.insert((2, 1), vec![far]);
-    let out = search_target(&input(), &mut w);
+    let out = search_target(&input(), &mut w, sim_world);
     // every region is one of the nine near the unit's; the two of them permuted from 0 keep their order and are
     // walked from the back: (2, 1) first, then (1, 1) from its back
     assert_eq!(
@@ -256,6 +264,7 @@ fn search_target_scores_and_keeps_the_best() {
 
 #[test]
 fn search_target_rejects_ignores_and_stops_at_the_preferred_type() {
+    let sim_world = &mut crate::World::new();
     let mut w = World::default();
     let blocked = w.add(Unit { blocked: true, ..enemy((6, 6), 4.0) });
     let unreachable = w.add(Unit { reachable: false, ..enemy((6, 7), 4.0) });
@@ -267,7 +276,7 @@ fn search_target_rejects_ignores_and_stops_at_the_preferred_type() {
     w.regions.insert((1, 1), vec![after, preferred, unreachable, blocked]);
     let mut i = input();
     i.x = 6; // the search tile is not the unit's: distances from the tile's centre
-    let out = search_target(&i, &mut w);
+    let out = search_target(&i, &mut w, sim_world);
     assert_eq!(
         w.traces,
         vec![
@@ -283,6 +292,7 @@ fn search_target_rejects_ignores_and_stops_at_the_preferred_type() {
 
 #[test]
 fn search_target_scores_a_large_unit_once_and_asks_lazily() {
+    let sim_world = &mut crate::World::new();
     let mut w = World::default();
     let mut big = enemy((6, 6), 100.0); // beyond the reach of 64
     big.target.multiple = 1;
@@ -290,7 +300,7 @@ fn search_target_scores_a_large_unit_once_and_asks_lazily() {
     let nature = w.add(enemy((5, 7), 4.0));
     w.tests.insert(("nature", nature));
     w.regions.insert((1, 1), vec![nature, big, big]);
-    search_target(&input(), &mut w);
+    search_target(&input(), &mut w, sim_world);
     assert_eq!(
         w.traces,
         vec![
@@ -307,6 +317,7 @@ fn search_target_scores_a_large_unit_once_and_asks_lazily() {
 
 #[test]
 fn search_target_melee_scores_the_near_units_by_distance() {
+    let sim_world = &mut crate::World::new();
     let mut w = World::default();
     let a = w.add(Unit { position: (9.0, 5.5), ..enemy((6, 5), 9.0) });
     let b = w.add(Unit { position: (6.0, 5.5), ..enemy((6, 6), 4.0) });
@@ -314,7 +325,7 @@ fn search_target_melee_scores_the_near_units_by_distance() {
     w.regions.insert((1, 1), vec![a, b, c]);
     let mut i = input();
     i.melee = 1;
-    search_target(&i, &mut w);
+    search_target(&i, &mut w, sim_world);
     // by distance from (5.5, 5.5); c and b tie, in insertion order (the region from its back: c first)
     let order: Vec<EeCombatHandle> = w.traces.iter().map(|t| t.0).collect();
     assert_eq!(order, vec![c, b, a]);
@@ -322,13 +333,14 @@ fn search_target_melee_scores_the_near_units_by_distance() {
 
 #[test]
 fn search_along_list_walks_both_ways() {
+    let sim_world = &mut crate::World::new();
     let mut w = World::default();
     let unit = w.add(enemy((5, 5), 0.0));
     let left = w.add(enemy((4, 5), 4.0));
     let right = w.add(Unit { blocked: true, ..enemy((6, 5), 4.0) });
     let far = w.add(enemy((30, 5), 4.0));
     w.list = vec![99, left, unit, right, far];
-    let out = search_along_list(&input(), unit, &mut w);
+    let out = search_along_list(&input(), unit, &mut w, sim_world);
     assert_eq!(w.link_reads, [unit, left, right]);
     // forward (prev) to `left`, then the backward side: `right` is blocked (no shoots-high test there)
     assert_eq!(w.traces, vec![(left, EE_COMBAT_SEARCH_TRACE_BEST, 166), (right, EE_COMBAT_SEARCH_TRACE_REJECTED, 0)]);
@@ -341,11 +353,12 @@ fn search_along_list_walks_both_ways() {
 
 #[test]
 fn search_along_list_ends_without_a_forward_neighbour() {
+    let sim_world = &mut crate::World::new();
     let mut w = World::default();
     let unit = w.add(enemy((5, 5), 0.0));
     let right = w.add(enemy((6, 5), 4.0));
     w.list = vec![unit, right];
-    let out = search_along_list(&input(), unit, &mut w);
+    let out = search_along_list(&input(), unit, &mut w, sim_world);
     assert!(w.traces.is_empty());
     assert_eq!(out.best, 0);
     // no attack: nothing is asked
@@ -355,12 +368,13 @@ fn search_along_list_ends_without_a_forward_neighbour() {
     w.list = vec![left, unit];
     let mut i = input();
     i.attack = 0.0;
-    search_along_list(&i, unit, &mut w);
+    search_along_list(&i, unit, &mut w, sim_world);
     assert!(w.log.is_empty());
 }
 
 #[test]
 fn pursuer_of_keeps_the_first_nearest() {
+    let sim_world = &mut crate::World::new();
     let mut w = World::default();
     let unit = w.add(enemy((5, 5), 0.0));
     let a = w.add(Unit { footprint: (7, 5), ..Unit::default() });
@@ -369,7 +383,7 @@ fn pursuer_of_keeps_the_first_nearest() {
     w.tests.insert(("pursues", a));
     w.tests.insert(("pursues", b));
     w.list = vec![99, b, a, unit, c];
-    assert_eq!(pursuer_of(unit, 5, 5, &mut w), a);
+    assert_eq!(pursuer_of(unit, 5, 5, &mut w, sim_world), a);
     // a (4) forward first, then c does not pursue, then b ties a and is not taken
     assert_eq!(w.traces, vec![(a, 4, 0), (b, 4, 0)]);
 }

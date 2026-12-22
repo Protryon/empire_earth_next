@@ -4,11 +4,11 @@
 
 use super::*;
 use crate::iced_ui::nav::GameState;
-use crate::screens::factories::EE_SCREENS_CPP_CANCEL_LOAD;
-use crate::screens::save_load::{
+use crate::menu::save_load::{
     save_load_event_for, scenario_load_event_for, sp_load_event_for, EE_SCREENS_SL_LOAD_GAME,
     EE_SCREENS_SL_LOAD_SCENARIO,
 };
+use crate::ui_runtime::factories::EE_SCREENS_CPP_CANCEL_LOAD;
 use iced_core::{Settings, Theme};
 use iced_test::simulator::Simulator;
 

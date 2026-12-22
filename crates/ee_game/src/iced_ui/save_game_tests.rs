@@ -1,7 +1,7 @@
 //! Unit tests (Levels 1–3) for the iced In-Game Save Game dialog (form 3, `in_game_scenario_save_game_screen`).
 
 use super::*;
-use crate::screens::save_load::save_load_event_for;
+use crate::menu::save_load::save_load_event_for;
 use iced_core::{Settings, Theme};
 use iced_test::simulator::Simulator;
 

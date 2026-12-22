@@ -2,7 +2,7 @@
 //! (`EEGenericBack_gold`), the context-sensitive buttons (Return to Game, Resign, Pause/Unpause, Restart Game,
 //! Play Saved Game, Play Scenario, Save Game, Game Settings, Exit/Return to Editor), and the hover tooltip bar.
 //!
-//! All button presses dispatch through `screens::main_game_options::dispatch` over `OptionsHost`, so pause state,
+//! All button presses dispatch through `menu::main_game_options::dispatch` over `OptionsHost`, so pause state,
 //! confirmation dialogs, save/load transitions, settings, and editor return behave identically to the toolkit form.
 
 use ee_iced::{Element, FlatButton, FlatButtonSkin, PanelSkin, SkinnedPanel, UiRenderer};
@@ -13,7 +13,7 @@ use super::nav::Model;
 use super::theme::{self, DESIGN};
 use super::toolkit_text::{FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
-use crate::screens::main_game_options::{
+use crate::menu::main_game_options::{
     OptionsHost, EE_SCREENS_GO_BRIEFING, EE_SCREENS_GO_EXIT, EE_SCREENS_GO_LOAD_SAVED_GAME,
     EE_SCREENS_GO_LOAD_SCENARIO, EE_SCREENS_GO_PAUSE, EE_SCREENS_GO_PREVIOUS_MESSAGES, EE_SCREENS_GO_RESIGN,
     EE_SCREENS_GO_RESTART, EE_SCREENS_GO_RETURN_TO_EDITOR, EE_SCREENS_GO_RETURN_TO_GAME, EE_SCREENS_GO_SAVE_GAME,
@@ -23,10 +23,10 @@ use crate::screens::main_game_options::{
 /// Form 28 panel rectangle (`dbuiback.csv` `in_game_options_background`: fractional `[left, top, right, bottom]`).
 const PANEL_RECT: [f32; 4] = [0.2252816, 0.08347245, 0.77597, 0.5175292];
 
-/// Tooltip bar rectangle (`dbuicontrols.csv` control 11 `igo_tool_tips`).
-const TOOLTIP_RECT: [f32; 4] = [0.2253, 0.5326, 0.7747, 0.5659];
+/// The help delay (`dbuiforms.csv` in_game_options_form: `mHelpTextTimeDelay` 1000).
+pub const HELP_DELAY: theme::HelpDelay = theme::HelpDelay::ms(1000);
 
-/// Tooltip bar background colour (`dbuicontrols.csv` control 11: 233, 226, 211).
+/// The tool tip's background colour (`dbuicontrols.csv` control 11: 233, 226, 211).
 const TOOLTIP_BG_COLOR: Color = Color::from_rgb8(233, 226, 211);
 
 /// Button fill colour (`dbuicontrols.csv` controls 0..=10: 20, 20, 0, opacity 0.9).
@@ -155,7 +155,7 @@ pub const BUTTONS: [ButtonDef; 11] = [
 /// Messages produced by the pause menu widgets.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Message {
-    /// A button was pressed (carries its `screens::main_game_options` event code).
+    /// A button was pressed (carries its `menu::main_game_options` event code).
     Press(u32),
     /// Pointer entered (`true`) or left (`false`) button index `n`.
     Hover(usize, bool),
@@ -185,23 +185,25 @@ impl Default for Texts {
 
 impl Texts {
     /// The buttons' texts, help strings and visibility from the screen's model `model`, as the menu's open
-    /// (`screens::main_game_options`, `EEUIEMGOEOpenOptionsScreen`) set them over their rows' (`host`'s strings): Pause
+    /// (`menu::main_game_options`, `EEUIEMGOEOpenOptionsScreen`) set them over their rows' (`host`'s strings): Pause
     /// renamed Unpause in a paused game, Exit renamed Return to Editor with its help in the editor's test game, the
     /// host's and single player's buttons shown or hidden.
-    pub(crate) fn read(host: &mut impl OptionsHost, model: &Model) -> Texts {
-        let mut string = |id: u32| String::from_utf8_lossy(&host.string(id)).into_owned();
+    pub(crate) fn read(host: &mut impl OptionsHost, model: &Model, sim_world: &mut ee_sim::World) -> Texts {
+        let mut string =
+            |id: u32, sim_world: &mut ee_sim::World| String::from_utf8_lossy(&host.string(id, sim_world)).into_owned();
         let labels = BUTTONS
             .iter()
             .map(|b| {
                 let set = model.label(b.control);
                 if set.is_empty() {
-                    string(b.label_id)
+                    string(b.label_id, sim_world)
                 } else {
                     String::from_utf8_lossy(&set).into_owned()
                 }
             })
             .collect();
-        let helps = BUTTONS.iter().map(|b| string(model.string_id(b.control).unwrap_or(b.help_id))).collect();
+        let helps =
+            BUTTONS.iter().map(|b| string(model.string_id(b.control).unwrap_or(b.help_id), sim_world)).collect();
         let visible = BUTTONS.map(|b| model.shown(b.control).unwrap_or(b.default_visible));
         let in_editor =
             model.trigger(BUTTONS[10].control, super::nav::Trigger::ButtonUp) == Some(EE_SCREENS_GO_RETURN_TO_EDITOR);
@@ -244,10 +246,9 @@ impl Assets {
                 tiles.push(theme::texture(&format!("eebackground_{row}_{col}"))?);
             }
         }
-        let tile_scale = (tiles[0].width / 256).max(1);
         let stitched = ee_iced::Rgba::tiles(&tiles, 3);
-        let cw = (640 * tile_scale).min(stitched.width);
-        let ch = (480 * tile_scale).min(stitched.height);
+        let cw = 640.min(stitched.logical_width());
+        let ch = 480.min(stitched.logical_height());
         let background = stitched.cut(0..cw, 0..ch).handle();
         let panel = theme::load_gold_panel_skin()?;
         Ok(Assets { background, panel, fonts: fonts(db)? })
@@ -259,6 +260,10 @@ pub struct PauseMenu {
     assets: Assets,
     texts: Texts,
     help: Option<usize>,
+    /// the pointer's rest (the tool tip's delay)
+    pointer_rest: std::time::Duration,
+    /// where the tool tip shows (the pointer when it matured)
+    help_at: theme::HelpAnchor,
     /// The toolkit's fonts for the button texts (`toolkit_text`).
     fonts: FontCache,
 }
@@ -291,7 +296,26 @@ impl PauseMenu {
     }
 
     pub fn new(assets: Assets, texts: Texts) -> PauseMenu {
-        PauseMenu { assets, texts, help: None, fonts: FontCache::default() }
+        PauseMenu {
+            assets,
+            texts,
+            help: None,
+            pointer_rest: std::time::Duration::ZERO,
+            help_at: theme::HelpAnchor::default(),
+            fonts: FontCache::default(),
+        }
+    }
+
+    /// How long the game's pointer has rested and where it is (the runtime's, each frame): the tool tip waits for
+    /// [`HELP_DELAY`] and shows at the pointer of that frame ([`theme::HelpAnchor`]).
+    pub fn set_pointer_rest(&mut self, rested: std::time::Duration, pointer: iced_core::Point) {
+        self.pointer_rest = rested;
+        self.help_at.frame(HELP_DELAY.shown(self.help_key(), rested), pointer);
+    }
+
+    /// The hovered button whose help waits (the runtime's help delay).
+    pub fn help_key(&self) -> Option<theme::HelpKey> {
+        self.help.map(|n| n as theme::HelpKey)
     }
 
     /// Refreshes texts and visibility when form 28 (re)opens.
@@ -300,7 +324,7 @@ impl PauseMenu {
         self.help = None;
     }
 
-    /// Handles a widget message; returns the `screens::main_game_options` event code when a button is pressed.
+    /// Handles a widget message; returns the `menu::main_game_options` event code when a button is pressed.
     pub fn update(&mut self, message: Message) -> Option<u32> {
         match message {
             Message::Press(event) => {
@@ -384,20 +408,22 @@ impl PauseMenu {
             layers.push(theme::place(button, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height)));
         }
 
-        // Hover tooltip bar (`igo_tool_tips`, control 11)
-        if let Some(help) = self.help.and_then(|n| self.texts.helps.get(n)).filter(|h| !h.is_empty()) {
-            let tr = theme::scale_frac_rect(TOOLTIP_RECT, size);
-            let tip = container(
-                text(help.clone())
-                    .size(12.0 * sy)
-                    .font(theme::sans(iced_core::font::Weight::Normal))
-                    .color(Color::BLACK),
-            )
-            .center_x(Length::Fill)
-            .center_y(Length::Fill)
-            .padding([2.0 * sy, 6.0 * sx])
-            .style(|_| container::Style { background: Some(TOOLTIP_BG_COLOR.into()), ..Default::default() });
-            layers.push(theme::place(tip, tr.x, tr.y, Length::Fixed(tr.width), Length::Fixed(tr.height)));
+        // The tool tip (`igo_tool_tips`, control 11: mFitRectToText) at the pointer, in the form (the form's
+        // mUseToolTips; its database row below the panel is only where the label starts)
+        let help = HELP_DELAY.shown(self.help, self.pointer_rest);
+        if let Some(help) = help.and_then(|n| self.texts.helps.get(n)).filter(|h| !h.is_empty()) {
+            if let Some(at) = self.help_at.at(self.help_key()) {
+                let tip = container(
+                    text(help.clone())
+                        .size(12.0 * sy)
+                        .font(theme::sans(iced_core::font::Weight::Normal))
+                        .color(Color::BLACK),
+                )
+                .padding([2.0 * sy, 6.0 * sx])
+                .style(|_| container::Style { background: Some(TOOLTIP_BG_COLOR.into()), ..Default::default() });
+                let form = theme::scale_frac_rect(PANEL_RECT, size);
+                layers.push(theme::help_popup_in(tip, at, Some(form)));
+            }
         }
 
         Stack::with_children(layers).width(Length::Fill).height(Length::Fill).into()

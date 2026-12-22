@@ -1,0 +1,12 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -1607,7 +1607,8 @@
+                 and view.time - g.phase_t >= 180000 and g.state ~= "fighting" and view.town_x >= 0
+                 and #ai.seen{enemy = true, armed = true, near = {view.town_x, view.town_y, GUARD_RADIUS}} == 0
+             if release then
+-                cover_at_home(view, memory, g, "release")
++                local near, cover = cover_at_home(view, memory, g, "release")
++                if near and #near >= 4 and cover < 6 then release = false end
+             end
+             if release then
+                 print(string.format("classic_lua army.release id=%d filled=%d cancelled=%d", g.id, #g.units, #g.slots))

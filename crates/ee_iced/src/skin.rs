@@ -18,39 +18,92 @@ use std::ops::Range;
 use crate::probe::ProbeTag;
 
 /// An RGBA picture (rows top first, 4 bytes a pixel).
+///
+/// A texture from a pack (`Data/Textures-4x`, docs/DATA_FORMATS.md "Texture packs") has two sizes: its pixels
+/// (`width` x `height`) and its **logical** size, the original texture's (`logical_width` x `logical_height`), with
+/// `scale` pixels to a logical one (1 for an original texture, 4 for a pack one, 2 at texture resolution 2). Every
+/// rectangle the game names in a texture (the db's source rectangles, atlas cells, button frames) is in logical
+/// pixels, and [`Rgba::cut`] takes logical pixels, so a cut is the same part of the picture at any scale; the part
+/// keeps the pack's pixels.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rgba {
     pub width: u32,
     pub height: u32,
     pub pixels: Vec<u8>,
+    /// pixels per logical pixel (1: an original texture)
+    pub scale: u32,
 }
 
 impl Rgba {
     /// RGB rows (3 bytes a pixel) as RGBA, opaque.
     pub fn from_rgb(width: u32, height: u32, pixels: &[u8]) -> Rgba {
-        Rgba { width, height, pixels: pixels.as_chunks::<3>().0.iter().flat_map(|p| [p[0], p[1], p[2], 255]).collect() }
+        let pixels = pixels.as_chunks::<3>().0.iter().flat_map(|p| [p[0], p[1], p[2], 255]).collect();
+        Rgba { width, height, pixels, scale: 1 }
     }
 
-    /// The part `columns` x `rows` (clamped to the picture).
+    /// The same picture with `scale` pixels to a logical one (a texture pack's file).
+    pub fn with_scale(mut self, scale: u32) -> Rgba {
+        self.scale = scale.max(1);
+        self
+    }
+
+    /// The width in logical pixels (the original texture's).
+    pub fn logical_width(&self) -> u32 {
+        self.width / self.scale.max(1)
+    }
+
+    /// The height in logical pixels (the original texture's).
+    pub fn logical_height(&self) -> u32 {
+        self.height / self.scale.max(1)
+    }
+
+    /// The part `columns` x `rows`, in logical pixels (clamped to the picture), at the picture's scale.
     pub fn cut(&self, columns: Range<u32>, rows: Range<u32>) -> Rgba {
-        let (x1, y1) = (columns.end.min(self.width), rows.end.min(self.height));
-        let (x0, y0) = (columns.start.min(x1), rows.start.min(y1));
+        let s = self.scale.max(1);
+        let (x1, y1) = (columns.end.saturating_mul(s).min(self.width), rows.end.saturating_mul(s).min(self.height));
+        let (x0, y0) = (columns.start.saturating_mul(s).min(x1), rows.start.saturating_mul(s).min(y1));
         let mut pixels = Vec::with_capacity(((x1 - x0) * (y1 - y0) * 4) as usize);
         for y in y0..y1 {
             let row = (y * self.width * 4) as usize;
             pixels.extend_from_slice(&self.pixels[row + (x0 * 4) as usize..row + (x1 * 4) as usize]);
         }
-        Rgba { width: x1 - x0, height: y1 - y0, pixels }
+        Rgba { width: x1 - x0, height: y1 - y0, pixels, scale: s }
+    }
+
+    /// The picture with each pixel repeated `factor` x `factor` times (its logical size unchanged).
+    fn upscale_nearest(&self, factor: u32) -> Rgba {
+        if factor <= 1 {
+            return self.clone();
+        }
+        let (w, h) = (self.width * factor, self.height * factor);
+        let mut pixels = Vec::with_capacity((w * h * 4) as usize);
+        for y in 0..h {
+            let row = ((y / factor) * self.width * 4) as usize;
+            for x in 0..w {
+                let i = row + ((x / factor) * 4) as usize;
+                pixels.extend_from_slice(&self.pixels[i..i + 4]);
+            }
+        }
+        Rgba { width: w, height: h, pixels, scale: self.scale.max(1) * factor }
     }
 
     /// Pictures side by side in a grid (`columns` wide, rows top first), as one picture: a tiled background.
+    /// Tiles of different scales (a pack holding only some of them) are brought to the largest.
     pub fn tiles(tiles: &[Rgba], columns: usize) -> Rgba {
+        let scale = tiles.iter().map(|t| t.scale.max(1)).max().unwrap_or(1);
+        let owned: Vec<Rgba>;
+        let tiles = if tiles.iter().all(|t| t.scale.max(1) == scale) {
+            tiles
+        } else {
+            owned = tiles.iter().map(|t| t.upscale_nearest(scale / t.scale.max(1))).collect();
+            &owned
+        };
         let rows = tiles.len().div_ceil(columns.max(1));
         let width: u32 = tiles.iter().take(columns).map(|t| t.width).sum();
         let row_heights: Vec<u32> =
             (0..rows).map(|r| tiles[r * columns..].iter().take(columns).map(|t| t.height).max().unwrap_or(0)).collect();
         let height: u32 = row_heights.iter().sum();
-        let mut out = Rgba { width, height, pixels: vec![0; (width * height * 4) as usize] };
+        let mut out = Rgba { width, height, pixels: vec![0; (width * height * 4) as usize], scale };
         let mut top = 0;
         for (r, row_height) in row_heights.iter().enumerate() {
             let mut left = 0;
@@ -80,7 +133,7 @@ impl Rgba {
                 pixels[dst..dst + 4].copy_from_slice(&self.pixels[src..src + 4]);
             }
         }
-        Rgba { width: self.width, height: self.height, pixels }
+        Rgba { width: self.width, height: self.height, pixels, scale: self.scale }
     }
 
     /// Mirrors the picture top-to-bottom.
@@ -93,7 +146,7 @@ impl Rgba {
             let dst = (h - 1 - y) * stride;
             pixels[dst..dst + stride].copy_from_slice(&self.pixels[src..src + stride]);
         }
-        Rgba { width: self.width, height: self.height, pixels }
+        Rgba { width: self.width, height: self.height, pixels, scale: self.scale }
     }
 
     /// Rotates the picture 90 degrees clockwise.
@@ -109,7 +162,7 @@ impl Rgba {
                 pixels[dst..dst + 4].copy_from_slice(&self.pixels[src..src + 4]);
             }
         }
-        Rgba { width: self.height, height: self.width, pixels }
+        Rgba { width: self.height, height: self.width, pixels, scale: self.scale }
     }
 
     /// Rotates the picture 90 degrees counter-clockwise.
@@ -125,7 +178,7 @@ impl Rgba {
                 pixels[dst..dst + 4].copy_from_slice(&self.pixels[src..src + 4]);
             }
         }
-        Rgba { width: self.height, height: self.width, pixels }
+        Rgba { width: self.height, height: self.width, pixels, scale: self.scale }
     }
 
     /// Halves both dimensions with a 2x2 box filter (used when `texture_resolution == 2` drops one MIP level
@@ -153,7 +206,23 @@ impl Rgba {
                 }
             }
         }
-        Rgba { width: nw, height: nh, pixels }
+        // a pack picture keeps its logical size (one MIP level dropped); an original one is made smaller
+        Rgba { width: nw, height: nh, pixels, scale: (self.scale / 2).max(1) }
+    }
+
+    /// The picture with its colour times `factor` (each channel clamped, alpha kept): a lit copy of a frame.
+    pub fn brightened(&self, factor: f32) -> Rgba {
+        let pixels = self
+            .pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .flat_map(|&[r, g, b, a]| {
+                let lit = |c: u8| (f32::from(c) * factor).round().clamp(0.0, 255.0) as u8;
+                [lit(r), lit(g), lit(b), a]
+            })
+            .collect();
+        Rgba { pixels, ..self.clone() }
     }
 
     /// The picture as an iced image.
@@ -168,21 +237,21 @@ pub struct Slices {
     pub left: image::Handle,
     pub middle: image::Handle,
     pub right: image::Handle,
-    /// texels: the caps' widths and the frame's height
+    /// logical texels: the caps' widths and the frame's height
     pub left_width: f32,
     pub right_width: f32,
     pub height: f32,
 }
 
 impl Slices {
-    /// The frame `rows` of `texture`, its stretched middle `middle` (the caps: the columns either side).
+    /// The frame `rows` of `texture`, its stretched middle `middle` (logical pixels) (the caps: the columns either side).
     pub fn cut(texture: &Rgba, middle: Range<u32>, rows: Range<u32>) -> Slices {
         Slices {
             left: texture.cut(0..middle.start, rows.clone()).handle(),
             middle: texture.cut(middle.clone(), rows.clone()).handle(),
-            right: texture.cut(middle.end..texture.width, rows.clone()).handle(),
+            right: texture.cut(middle.end..texture.logical_width(), rows.clone()).handle(),
             left_width: middle.start as f32,
-            right_width: texture.width.saturating_sub(middle.end) as f32,
+            right_width: texture.logical_width().saturating_sub(middle.end) as f32,
             height: rows.end.saturating_sub(rows.start).max(1) as f32,
         }
     }
@@ -201,7 +270,10 @@ impl Slices {
         let mut part = |handle: &image::Handle, x0: f32, x1: f32| {
             if x1 > x0 && y1 > y0 {
                 let rect = Rectangle { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
-                let picture = image::Image::new(handle.clone()).filter_method(image::FilterMethod::Linear).snap(false);
+                // Snap to physical pixels so adjacent slices meet on whole physical edges at fractional render scales
+                // (e.g. 1.875x at 2560x1440): with `snap(false)`, a shared `.5` physical edge leaves a 1 px slit where
+                // iced_wgpu's fragment `uv >= atlas.xy` check drops the boundary pixel.
+                let picture = image::Image::new(handle.clone()).filter_method(image::FilterMethod::Linear).snap(true);
                 renderer.draw_image(picture, rect, clip);
             }
         };
@@ -216,6 +288,9 @@ impl Slices {
 pub struct ButtonSkin {
     pub normal: Slices,
     pub pressed: Slices,
+    /// the frame while the pointer is over the button (the toolkit's focused bitmap, `mFocusedFileName`); `None`
+    /// keeps the normal frame (the label's colour is then the only highlight)
+    pub hovered: Option<Slices>,
     pub font: iced_core::Font,
     /// the label's size in the layout's pixels
     pub text_size: f32,
@@ -383,7 +458,12 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SkinnedB
         let state = tree.state.downcast_ref::<State>();
         let bounds = layout.bounds();
         let pressed = state.pressed && state.hovered;
-        let slices = if pressed { &self.skin.pressed } else { &self.skin.normal };
+        let hovered = state.hovered && self.on_press.is_some();
+        let slices = match &self.skin.hovered {
+            _ if pressed => &self.skin.pressed,
+            Some(lit) if hovered => lit,
+            _ => &self.skin.normal,
+        };
         slices.draw(renderer, bounds, *viewport);
         if self.focused {
             renderer.fill_quad(
@@ -438,7 +518,7 @@ mod tests {
 
     fn picture(width: u32, height: u32) -> Rgba {
         let pixels = (0..width * height).flat_map(|i| [i as u8, (i >> 8) as u8, 7, 255]).collect();
-        Rgba { width, height, pixels }
+        Rgba { width, height, pixels, scale: 1 }
     }
 
     #[test]
@@ -450,6 +530,40 @@ mod tests {
         assert_eq!(&c.pixels[0..4], &p.pixels[5 * 4..5 * 4 + 4]);
         assert_eq!(&c.pixels[8..12], &p.pixels[(2 * 4 + 1) * 4..(2 * 4 + 1) * 4 + 4]);
         assert_eq!(p.cut(3..9, 0..9).width, 1);
+    }
+
+    #[test]
+    fn a_pack_picture_is_cut_in_logical_pixels() {
+        let p = picture(8, 6);
+        let pack = p.upscale_nearest(4);
+        assert_eq!((pack.width, pack.height, pack.scale), (32, 24, 4));
+        assert_eq!((pack.logical_width(), pack.logical_height()), (8, 6));
+        // the same part as the original's, at the pack's pixels
+        assert_eq!(pack.cut(1..5, 2..6), p.cut(1..5, 2..6).upscale_nearest(4));
+        // clamped to the logical size
+        assert_eq!(pack.cut(6..20, 0..20), p.cut(6..20, 0..20).upscale_nearest(4));
+        // mirrored and rotated parts keep the scale; one MIP level dropped halves it
+        assert_eq!(pack.cut(0..2, 0..2).flip_h().scale, 4);
+        assert_eq!(pack.rotate_cw().logical_width(), 6);
+        let half = pack.downsample_2x();
+        assert_eq!((half.width, half.scale, half.logical_width()), (16, 2, 8));
+        assert_eq!(half.cut(1..5, 2..6), p.cut(1..5, 2..6).upscale_nearest(2));
+        // a button cut in three: the same caps (logical texels) as the original's
+        let a = Slices::cut(&p, 2..6, 1..4);
+        let b = Slices::cut(&pack, 2..6, 1..4);
+        assert_eq!((a.left_width, a.right_width, a.height), (b.left_width, b.right_width, b.height));
+        let image::Handle::Rgba { width, pixels, .. } = &b.right else { panic!("an RGBA handle") };
+        let want = p.cut(6..8, 1..4).upscale_nearest(4);
+        assert_eq!((*width, &pixels[..]), (want.width, &want.pixels[..]));
+    }
+
+    #[test]
+    fn tiles_of_mixed_scales_meet_at_the_largest() {
+        // a pack holding only some tiles of a background
+        let tiles = [picture(2, 2).upscale_nearest(4), picture(2, 2)];
+        let all = Rgba::tiles(&tiles, 2);
+        assert_eq!((all.width, all.height, all.scale), (16, 8, 4));
+        assert_eq!(all.cut(2..4, 0..2), picture(2, 2).upscale_nearest(4));
     }
 
     #[test]
@@ -498,13 +612,14 @@ mod tests {
                 // row 1: (0,1)=[40,0,0,255], (1,1)=[80,80,120,255], (2,1)=[200,100,50,255], (3,1)=[200,100,50,255]
                 40, 0, 0, 255, 80, 80, 120, 255, 200, 100, 50, 255, 200, 100, 50, 255,
             ],
+            scale: 1,
         };
         let d = p.downsample_2x();
         assert_eq!((d.width, d.height), (2, 1));
         assert_eq!(&d.pixels[0..4], &[40, 40, 60, 255]);
         assert_eq!(&d.pixels[4..8], &[200, 100, 50, 255]);
         // 1x1 is unchanged
-        let tiny = Rgba { width: 1, height: 1, pixels: vec![9, 8, 7, 255] };
+        let tiny = Rgba { width: 1, height: 1, pixels: vec![9, 8, 7, 255], scale: 1 };
         assert_eq!(tiny.downsample_2x(), tiny);
     }
 }

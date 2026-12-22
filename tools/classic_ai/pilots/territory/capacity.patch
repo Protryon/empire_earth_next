@@ -1,0 +1,13 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -893,6 +893,10 @@
+         local list = rm.lists[key]
+         for k = #list, 1, -1 do
+             local u = records[list[k]]
++            if view.epoch >= 2 and not memory.t.deathmatch and u and u.action == "move" and not u.target
++                and u.category == "citizen" and not u.inside and rm.mine_orders and rm.mine_orders[u.id] then
++                R.add_gatherers(rm.mine_orders[u.id], 1)
++            end
+             local kind = u ~= nil and u.action == "gather" and u.gathers or nil
+             if kind ~= nil and u.target ~= nil then
+                 local t = R.unit(u.target)

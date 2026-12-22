@@ -1,0 +1,12 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -143,5 +143,8 @@
+     for _, id in ipairs(ai.units{category = "citizen", near = {x, y, MILITIA_RANGE}}) do
+         local u = ai.unit(id)
+-        if u ~= nil and u.inside == nil and u.action ~= "build" then
++        -- Let nearby workers finish a retreat already in progress.
++        -- A direct hit can still send the victim to a different refuge.
++        if u ~= nil and u.inside == nil and u.action ~= "build"
++                and not (army_only and u.action == "move" and id ~= victim.id and mi.retreat and mi.retreat[id]) then
+             citizens[#citizens + 1] = u
+             if not army_only then hp, at = hp + (u.hp or 0), at + (u.attack or 0) end

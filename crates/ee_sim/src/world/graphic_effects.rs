@@ -3,9 +3,25 @@
 use crate::geom::graphic_store::GraphicLibrary;
 use ee_data::tables::EeDataGraphicEffectFields;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, RwLock};
 
 pub const KINDS: usize = 0x48;
+
+/// An `EEGraphicEffect*`: a row handle in the session's graphic effect table (never 0).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct GraphicEffectId(std::num::NonZeroUsize);
+
+impl GraphicEffectId {
+    /// The id of a table handle (0: none).
+    pub fn from_handle(handle: usize) -> Option<Self> {
+        std::num::NonZeroUsize::new(handle).map(GraphicEffectId)
+    }
+    /// The table handle.
+    pub fn handle(self) -> usize {
+        self.0.get()
+    }
+}
 
 /// Database effect kinds can include modded values outside the stock enum.
 /// Only the first 72 kinds have a corresponding graphic media list.
@@ -34,6 +50,11 @@ pub struct GraphicEffectRecord {
 }
 
 impl GraphicEffectRecord {
+    /// The optional follow-on effect resolved when the table was installed.
+    pub fn linked_id(&self, slot: usize) -> Option<GraphicEffectId> {
+        GraphicEffectId::from_handle(*self.linked.get(slot)?)
+    }
+
     fn from_row(row: &EffectRow) -> Box<Self> {
         Box::new(Self {
             fields: row.fields,
@@ -53,6 +74,8 @@ struct Rows {
 
 #[derive(Default)]
 pub struct GraphicEffects {
+    detail: AtomicU32,
+    capture_depth: AtomicU32,
     rows: RwLock<Rows>,
     by_kind: RwLock<Vec<Vec<usize>>>,
     ids: Mutex<BTreeSet<u32>>,
@@ -65,6 +88,33 @@ impl std::fmt::Debug for GraphicEffects {
 }
 
 impl GraphicEffects {
+    /// Applies to existing effects as well as rows loaded after the change.
+    pub fn set_detail(&self, level: u32) {
+        self.detail.store(level, Ordering::Relaxed);
+    }
+
+    pub fn detail(&self) -> u32 {
+        if self.capture_depth.load(Ordering::Relaxed) != 0 {
+            0xff
+        } else {
+            self.detail.load(Ordering::Relaxed)
+        }
+    }
+
+    /// Exercise every detail level during the effects sweep. Leave the actual
+    /// preference untouched, including changes published while the sweep runs.
+    pub fn with_capture_detail(&self, run: impl FnOnce()) {
+        struct Restore<'a>(&'a AtomicU32);
+        impl Drop for Restore<'_> {
+            fn drop(&mut self) {
+                self.0.fetch_sub(1, Ordering::Relaxed);
+            }
+        }
+        self.capture_depth.fetch_add(1, Ordering::Relaxed);
+        let _restore = Restore(&self.capture_depth);
+        run();
+    }
+
     pub fn read<T>(&self, handle: usize, f: impl FnOnce(&GraphicEffectRecord) -> T) -> Option<T> {
         self.rows.read().unwrap().records.get(&handle).map(|r| f(r))
     }
@@ -117,8 +167,26 @@ impl GraphicEffects {
         }
     }
 
+    /// The current row at this database index. Vacant and missing rows have no id.
+    pub fn id(&self, index: u32) -> Option<GraphicEffectId> {
+        GraphicEffectId::from_handle(self.get(index))
+    }
+
     pub fn get(&self, index: u32) -> usize {
         self.rows.read().unwrap().indices.get(index as usize).copied().unwrap_or_default()
+    }
+    /// Scenario editor selection rows follow database order and exclude
+    /// gaps, hidden entries and rows retained from a previous table.
+    pub fn scenario_choices(&self) -> Vec<(u32, u32)> {
+        let table = self.rows.read().unwrap();
+        table
+            .indices
+            .iter()
+            .filter_map(|handle| {
+                let f = &table.records.get(handle)?.fields;
+                f.mIsScenarioListed.then_some((f.mID, f.mNameStringId as u32))
+            })
+            .collect()
     }
     pub fn fields(&self, index: u32) -> Option<EeDataGraphicEffectFields> {
         let table = self.rows.read().unwrap();
@@ -158,35 +226,226 @@ impl GraphicEffects {
 
     /// Visit this row and then its three links in order. Neither the table
     /// nor the object registry is locked while media is loaded or released.
-    pub fn load(&self, graphics: &GraphicLibrary, handle: usize, loading: bool, on_demand: bool) {
-        self.visit(handle, loading, &mut |object, id| {
-            if let Some(row) = graphics.lookup(object) {
-                if on_demand && row.usage.count() == 0 {
-                    if let Some(id) = id {
-                        self.ids.lock().unwrap().insert(id);
-                    }
-                }
-                row.load_media(loading);
-            }
-        });
+    pub fn load(
+        &self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        graphics: &GraphicLibrary,
+        handle: usize,
+        loading: bool,
+        on_demand: bool,
+        sim_world: &mut crate::World,
+    ) {
+        for row in self.media_rows(graphics, handle, loading, on_demand) {
+            row.load_media(owner, loading, sim_world);
+        }
     }
 
-    fn visit(&self, handle: usize, loading: bool, apply: &mut impl FnMut(usize, Option<u32>)) {
-        let Some((object, kind, id, linked)) = self.read(handle, |record| {
-            record.loads.fetch_add(if loading { 1 } else { -1 }, std::sync::atomic::Ordering::Relaxed);
-            (record.object, record.fields.mKind, record.fields.mID, record.linked)
-        }) else {
-            return;
+    /// Consume in order. Each step releases both registries before yielding
+    /// the row. A load can replace the catalog before the next lookup.
+    pub fn media_rows<'a>(
+        &'a self,
+        graphics: &'a GraphicLibrary,
+        handle: usize,
+        loading: bool,
+        on_demand: bool,
+    ) -> impl Iterator<Item = std::sync::Arc<crate::geom::graphic_store::GraphicRow>> + 'a {
+        let mut first = Some(handle);
+        let mut links: Vec<(usize, std::array::IntoIter<usize, 3>)> = Vec::new();
+        let mut objects = Vec::new().into_iter();
+        std::iter::from_fn(move || loop {
+            if let Some(object) = objects.next() {
+                if let Some(row) = graphics.lookup(object) {
+                    return Some(row);
+                }
+                continue;
+            }
+            let next = first.take().or_else(|| loop {
+                let (_, children) = links.last_mut()?;
+                if let Some(child) = children.find(|&child| child != 0) {
+                    // Ignore a cycle, but visit repeated siblings in full.
+                    if !links.iter().any(|(ancestor, _)| *ancestor == child) {
+                        return Some(child);
+                    }
+                } else {
+                    links.pop();
+                }
+            })?;
+            let Some((object, kind, id, linked)) = self.read(next, |record| {
+                record.loads.fetch_add(if loading { 1 } else { -1 }, std::sync::atomic::Ordering::Relaxed);
+                (record.object, GraphicKind(record.fields.mKind), record.fields.mID, record.linked)
+            }) else {
+                continue;
+            };
+            if linked != [0; 3] {
+                links.push((next, linked.into_iter()));
+            }
+            if object == 0 {
+                objects = self.kind_list(kind).into_iter();
+            } else if let Some(row) = graphics.lookup(object) {
+                if on_demand && row.usage.count() == 0 {
+                    self.ids.lock().unwrap().insert(id);
+                }
+                return Some(row);
+            }
+        })
+    }
+}
+
+/// Media selection for one effect during construction or save restoration.
+/// A setup cannot keep the physics stream alive or choose a different catalog.
+pub struct EffectMediaSetup<'a> {
+    catalog: &'a GraphicEffects,
+    effect: usize,
+    random: std::sync::Weak<ee_base::random::RandomStream>,
+    _thread: std::marker::PhantomData<std::rc::Rc<()>>,
+}
+
+impl super::game_hooks::SharedWorld {
+    pub(super) fn effect_media_setup<'a>(
+        &self,
+        resources: &'a super::game_hooks::EffectResources,
+        effect: usize,
+    ) -> Option<EffectMediaSetup<'a>> {
+        std::ptr::eq(self.effect_resources().as_ref(), resources).then(|| EffectMediaSetup {
+            catalog: &resources.graphic_effects,
+            effect,
+            random: std::sync::Arc::downgrade(&self.random),
+            _thread: std::marker::PhantomData,
+        })
+    }
+}
+
+impl EffectMediaSetup<'_> {
+    /// Resolve each part just before loading its media. A callback can change
+    /// the next part's choices. Release catalog locks before the physics draw,
+    /// which can also reenter via tracing. Even an empty fallback takes one draw.
+    pub fn select(&self) -> usize {
+        let Some(random) = self.random.upgrade() else { return 0 };
+        let Some((object, kind)) = self.catalog.read(self.effect, |row| (row.object, row.fields.mKind)) else {
+            return 0;
         };
         if object != 0 {
-            apply(object, Some(id));
-        } else {
-            for object in self.kind_list(GraphicKind(kind)) {
-                apply(object, None);
-            }
+            return object;
         }
-        for next in linked.into_iter().filter(|&next| next != 0) {
-            self.visit(next, loading, apply);
-        }
+        let list = self.catalog.kind_list(GraphicKind(kind));
+        let pick = random.generate_int(0, (list.len() as i32).wrapping_sub(1));
+        list.get(pick as usize).copied().unwrap_or(0)
     }
+}
+
+#[test]
+fn effect_ids_distinguish_database_indices_from_retained_rows() {
+    let effects = GraphicEffects::default();
+    let row = || Some(EffectRow { fields: Default::default(), object: 0, linked: [2, 1, 99] });
+    effects.replace(vec![row(), None, row()]);
+    let first = effects.id(0).unwrap();
+    let linked = effects.id(2).unwrap();
+    assert_eq!(effects.id(1), None);
+    assert_eq!(effects.id(99), None);
+    effects
+        .read(first.handle(), |record| {
+            assert_eq!(record.linked_id(0), Some(linked));
+            assert_eq!(record.linked_id(1), None);
+            assert_eq!(record.linked_id(2), None);
+            assert_eq!(record.linked_id(3), None);
+        })
+        .unwrap();
+    effects.retain(first.handle());
+    effects.replace(vec![row()]);
+    assert_ne!(effects.id(0), Some(first));
+    assert!(effects.read(first.handle(), |_| ()).is_some());
+    effects.release(first.handle());
+    assert!(effects.read(first.handle(), |_| ()).is_none());
+}
+
+#[test]
+fn capture_restores_the_latest_detail_for_its_own_catalog() {
+    let left = GraphicEffects::default();
+    let right = GraphicEffects::default();
+    assert_eq!(left.detail(), 0);
+    left.set_detail(2);
+    right.set_detail(1);
+    left.with_capture_detail(|| {
+        assert_eq!(left.detail(), 0xff);
+        assert_eq!(right.detail(), 1);
+    });
+    assert_eq!(left.detail(), 2);
+    left.with_capture_detail(|| {
+        left.set_detail(0);
+        assert_eq!(left.detail(), 0xff);
+    });
+    assert_eq!(left.detail(), 0);
+    assert_eq!(right.detail(), 1);
+}
+
+#[test]
+fn explicit_media_skips_the_draw_and_random_kinds_always_advance() {
+    let session = super::game_hooks::SharedWorld::default();
+    let select = |effect| session.effect_media_setup(session.effect_resources(), effect).unwrap().select();
+    let table = &session.graphic_effects;
+    let mut expected = ee_base::random::LcgRandom::default();
+    let direct = table.fixture(Default::default(), 31);
+    let fallback = table.fixture(EeDataGraphicEffectFields { mKind: 4, ..Default::default() }, 0);
+    assert_eq!(select(0), 0);
+    assert_eq!(select(direct), 31);
+    assert_eq!(session.random.seed(), expected.seed);
+    assert_eq!(select(fallback), 0);
+    assert_eq!(session.random.seed(), expected.next_in_series());
+    table.file_media(&[(32, Some(5)), (33, Some(4))]);
+    assert_eq!(select(fallback), 33);
+    assert_eq!(session.random.seed(), expected.next_in_series());
+    assert_eq!(session.effect_random.random_seed(), 1);
+}
+
+#[test]
+fn effect_media_takes_its_choices_and_draw_from_the_same_session() {
+    let session = super::game_hooks::SharedWorld::default();
+    let other = super::game_hooks::SharedWorld::default();
+    let mut expected = ee_base::random::LcgRandom::default();
+    let catalog = session.graphic_effects.clone();
+    let fallback = catalog.fixture(EeDataGraphicEffectFields { mKind: 5, ..Default::default() }, 0);
+    catalog.file_media(&[(41, Some(5)), (42, Some(5))]);
+    let setup = session.effect_media_setup(session.effect_resources(), fallback).unwrap();
+    assert_eq!(other.effect_media_setup(other.effect_resources(), fallback).unwrap().select(), 0);
+    assert_eq!(other.random.seed(), expected.seed);
+    session.random.set_trace(Some(std::sync::Arc::new(move |stream, _| {
+        stream.set_trace(None);
+        catalog.release(fallback);
+        catalog.file_media(&[(43, Some(5))]);
+    })));
+    let pick = expected.generate_int(0, 1);
+    assert_eq!(setup.select(), [41, 42][pick as usize]);
+    assert_eq!(setup.select(), 0);
+    assert_eq!(session.random.seed(), expected.seed);
+}
+
+#[test]
+fn retained_media_cannot_keep_the_gameplay_stream_or_use_another_sessions_draws() {
+    use super::game_hooks::WorldStore;
+    use super::WorldRead;
+    let store = std::sync::Arc::new(WorldStore::default());
+    let vm = std::sync::Arc::downgrade(&store);
+    let token = WorldRead::unpublished_for(&vm);
+    let session = store.shared();
+    let resources = session.effect_resources().clone();
+    let random = std::sync::Arc::downgrade(&session.random);
+    let effect = resources.graphic_effects.fixture(EeDataGraphicEffectFields { mKind: 4, ..Default::default() }, 0);
+    resources.graphic_effects.file_media(&[(31, Some(4))]);
+    let foreign = WorldStore::default();
+    assert!(WorldRead::unpublished_for(&foreign).effect_media_setup(&resources, effect).is_none());
+    assert!(WorldRead::unpublished().effect_media_setup(&resources, effect).is_none());
+    let mut expected = ee_base::random::LcgRandom::default();
+    assert_eq!(session.random.seed(), expected.seed);
+    assert_eq!(foreign.shared().random.seed(), expected.seed);
+    let setup = token.effect_media_setup(&resources, effect).unwrap();
+    assert_eq!(setup.select(), 31);
+    assert_eq!(session.random.seed(), expected.next_in_series());
+    resources.graphic_effects.file_media(&[(32, Some(4))]);
+    assert_eq!(setup.select(), 32);
+    assert_eq!(session.random.seed(), expected.next_in_series());
+    drop(store);
+    drop(session);
+    assert!(random.upgrade().is_none());
+    assert_eq!(setup.select(), 0);
+    assert!(token.effect_media_setup(&resources, effect).is_none());
 }

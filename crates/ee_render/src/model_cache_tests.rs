@@ -3,27 +3,30 @@
 //! commit that added the cache, fixtures and retail models, until the GE model went.)
 
 use super::*;
-use crate::ge::model_store::{CemFrame, CemMaterial, CemPolygons};
 use crate::renderer::model_store::ModelDrawState;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
+use ee_sim::geom::model_store::{CemFrame, CemMaterial, CemPolygons, ModelError};
 
 /// A two-level model with two frames and a second level of detail, and its one sub-model with two frames.
 fn tank() -> CemModel {
     let child_cem = CemModel {
-        result: 0,
+        result: Ok(()),
         counts: Some(Counts { polygon: 1, vertex: 3, tag_point: 0, material: 1, frame: 2, sub_model: 0, lod: 1 }),
         name: b"turret_sub".to_vec(),
-        center: vec![0.5, 0.25, 1.0],
+        center: Ge3DPoint::new(0.5, 0.25, 1.0),
         lods: vec![CemPolygons { created: None, indices: vec![0, 1, 2] }],
         materials: vec![CemMaterial {
             name: b"sub_mat".to_vec(),
-            values: vec![0, 0, 1, 0, 3],
+            texture_index: 0,
+            lod_ranges: vec![(0, 1)],
+            vertex_start: 0,
+            vertex_count: 3,
             texture_filename: Vec::new(),
         }],
         tag_point_names: Vec::new(),
         frames: vec![
             CemFrame {
-                radius: Some(1.5),
+                radius: 1.5,
                 target: 0,
                 points: vec![
                     Ge3DPoint::new(0.0, 0.0, 0.0),
@@ -33,11 +36,13 @@ fn tank() -> CemModel {
                 normals: vec![GeVector::new(0.0, 0.0, 1.0); 3],
                 uvs: vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]],
                 tag_points: Vec::new(),
-                transform: vec![1.0, 0.0, 0.0, 2.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0],
-                bbox: vec![0.0, 0.0, 0.0, 1.0, 1.0, 0.5],
+                transform: GeTransformation {
+                    m: [[1.0, 0.0, 0.0, 2.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]],
+                },
+                bbox: [Ge3DPoint::new(0.0, 0.0, 0.0), Ge3DPoint::new(1.0, 1.0, 0.5)],
             },
             CemFrame {
-                radius: Some(2.0),
+                radius: 2.0,
                 target: 1,
                 points: vec![
                     Ge3DPoint::new(0.0, 0.0, 0.25),
@@ -47,30 +52,46 @@ fn tank() -> CemModel {
                 normals: vec![GeVector::new(0.0, 1.0, 0.0); 3],
                 uvs: vec![[0.1, 0.1], [0.9, 0.1], [0.1, 0.9]],
                 tag_points: Vec::new(),
-                transform: vec![1.0, 0.0, 0.0, 4.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0],
-                bbox: vec![0.0, 0.0, 0.25, 1.5, 1.5, 0.75],
+                transform: GeTransformation {
+                    m: [[1.0, 0.0, 0.0, 4.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]],
+                },
+                bbox: [Ge3DPoint::new(0.0, 0.0, 0.25), Ge3DPoint::new(1.5, 1.5, 0.75)],
             },
         ],
         sub_models: Vec::new(),
     };
 
     CemModel {
-        result: 0,
+        result: Ok(()),
         counts: Some(Counts { polygon: 2, vertex: 4, tag_point: 0, material: 2, frame: 2, sub_model: 1, lod: 2 }),
         name: b"tank_root".to_vec(),
-        center: vec![0.1, 0.2, 0.3],
+        center: Ge3DPoint::new(0.1, 0.2, 0.3),
         lods: vec![
             CemPolygons { created: None, indices: vec![0, 1, 2, 0, 2, 3] },
             CemPolygons { created: Some(1), indices: vec![0, 1, 3] },
         ],
         materials: vec![
-            CemMaterial { name: b"hull_mat".to_vec(), values: vec![0, 0, 1, 0, 1, 0, 3], texture_filename: Vec::new() },
-            CemMaterial { name: b"trim_mat".to_vec(), values: vec![0, 1, 1, 0, 0, 1, 3], texture_filename: Vec::new() },
+            CemMaterial {
+                name: b"hull_mat".to_vec(),
+                texture_index: 0,
+                lod_ranges: vec![(0, 1), (0, 1)],
+                vertex_start: 0,
+                vertex_count: 3,
+                texture_filename: Vec::new(),
+            },
+            CemMaterial {
+                name: b"trim_mat".to_vec(),
+                texture_index: 0,
+                lod_ranges: vec![(1, 1), (0, 0)],
+                vertex_start: 1,
+                vertex_count: 3,
+                texture_filename: Vec::new(),
+            },
         ],
         tag_point_names: Vec::new(),
         frames: vec![
             CemFrame {
-                radius: Some(3.0),
+                radius: 3.0,
                 target: 0,
                 points: vec![
                     Ge3DPoint::new(-1.0, -1.0, 0.0),
@@ -81,11 +102,13 @@ fn tank() -> CemModel {
                 normals: vec![GeVector::new(0.0, 0.0, 1.0); 4],
                 uvs: vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
                 tag_points: Vec::new(),
-                transform: vec![1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0],
-                bbox: vec![-1.0, -1.0, 0.0, 1.0, 1.0, 0.0],
+                transform: GeTransformation {
+                    m: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]],
+                },
+                bbox: [Ge3DPoint::new(-1.0, -1.0, 0.0), Ge3DPoint::new(1.0, 1.0, 0.0)],
             },
             CemFrame {
-                radius: Some(3.5),
+                radius: 3.5,
                 target: 1,
                 points: vec![
                     Ge3DPoint::new(-1.2, -1.2, 0.5),
@@ -96,8 +119,10 @@ fn tank() -> CemModel {
                 normals: vec![GeVector::new(0.0, 0.0, 1.0); 4],
                 uvs: vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
                 tag_points: Vec::new(),
-                transform: vec![1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0],
-                bbox: vec![-1.2, -1.2, 0.5, 1.2, 1.2, 0.5],
+                transform: GeTransformation {
+                    m: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 1.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]],
+                },
+                bbox: [Ge3DPoint::new(-1.2, -1.2, 0.5), Ge3DPoint::new(1.2, 1.2, 0.5)],
             },
         ],
         sub_models: vec![child_cem],
@@ -113,21 +138,30 @@ pub(crate) fn hierarchy() -> CemModel {
             tag_point: 0,
             material: 1,
             frame: 1,
-            sub_model: subs.len() as u32,
+            sub_model: subs.len(),
             lod: 1,
         }),
         name: name.to_vec(),
-        center: vec![0.0, 0.0, 0.0],
+        center: Ge3DPoint::new(0.0, 0.0, 0.0),
         lods: vec![CemPolygons { created: None, indices: vec![0, 1, 2] }],
-        materials: vec![CemMaterial { name: b"m".to_vec(), values: vec![0, 0, 1, 0, 3], texture_filename: Vec::new() }],
+        materials: vec![CemMaterial {
+            name: b"m".to_vec(),
+            texture_index: 0,
+            lod_ranges: vec![(0, 1)],
+            vertex_start: 0,
+            vertex_count: 3,
+            texture_filename: Vec::new(),
+        }],
         frames: vec![CemFrame {
-            radius: Some(1.0),
+            radius: 1.0,
             target: 0,
             points: vec![Ge3DPoint::new(0.0, 0.0, 0.0), Ge3DPoint::new(1.0, 0.0, 0.0), Ge3DPoint::new(0.0, 1.0, 0.0)],
             normals: vec![GeVector::new(0.0, 0.0, 1.0); 3],
             uvs: vec![[0.0, 0.0]; 3],
-            transform: vec![1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0],
-            bbox: vec![0.0, 0.0, 0.0, 1.0, 1.0, 0.0],
+            transform: GeTransformation {
+                m: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]],
+            },
+            bbox: [Ge3DPoint::new(0.0, 0.0, 0.0), Ge3DPoint::new(1.0, 1.0, 0.0)],
             ..CemFrame::default()
         }],
         sub_models: subs,
@@ -138,22 +172,31 @@ pub(crate) fn hierarchy() -> CemModel {
 
 /// A model whose frame 1 shares frame 0's vertices (and frame 2 a frame past the frames: none).
 fn shared_frames() -> (CemModel, Vec<(u32, i32)>) {
-    let frame = |target: u32, z: f32| CemFrame {
-        radius: Some(1.0),
+    let frame = |target: usize, z: f32| CemFrame {
+        radius: 1.0,
         target,
         points: vec![Ge3DPoint::new(0.0, 0.0, z), Ge3DPoint::new(1.0, 0.0, z), Ge3DPoint::new(0.0, 1.0, z)],
         normals: vec![GeVector::new(0.0, 0.0, 1.0); 3],
         uvs: vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]],
-        transform: vec![1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0],
-        bbox: vec![0.0, 0.0, 0.0, 1.0, 1.0, 0.0],
+        transform: GeTransformation {
+            m: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]],
+        },
+        bbox: [Ge3DPoint::new(0.0, 0.0, 0.0), Ge3DPoint::new(1.0, 1.0, 0.0)],
         ..CemFrame::default()
     };
     let model = CemModel {
         counts: Some(Counts { polygon: 1, vertex: 3, tag_point: 0, material: 1, frame: 3, sub_model: 0, lod: 1 }),
         name: b"shared".to_vec(),
-        center: vec![0.0, 0.0, 0.0],
+        center: Ge3DPoint::new(0.0, 0.0, 0.0),
         lods: vec![CemPolygons { created: None, indices: vec![0, 1, 2] }],
-        materials: vec![CemMaterial { name: b"m".to_vec(), values: vec![0, 0, 1, 0, 3], texture_filename: Vec::new() }],
+        materials: vec![CemMaterial {
+            name: b"m".to_vec(),
+            texture_index: 0,
+            lod_ranges: vec![(0, 1)],
+            vertex_start: 0,
+            vertex_count: 3,
+            texture_filename: Vec::new(),
+        }],
         frames: vec![frame(0, 0.0), frame(2, 0.5)],
         ..CemModel::default()
     };
@@ -241,21 +284,22 @@ fn the_nodes_hold_their_records_and_the_walks_find_root_and_path() {
     for h in [root, child, grandchild] {
         assert!(!cache.collision_id(h).is_null());
     }
-    assert_eq!(cache.remove(root), OK);
+    assert_eq!(cache.remove(root), Ok(()));
 }
 
 #[test]
 fn collision_tree_and_release_stay_in_the_supplied_registry() {
     let original = CollisionStore::new();
-    let mut nodes = Vec::new();
-    let root = store_collision(&original.shared(), &hierarchy(), &[], false, &mut nodes);
-    let ids: Vec<_> = nodes.iter().map(|node| node.collision.as_ref().unwrap().id()).collect();
-    assert_eq!(ids.len(), 3);
-    assert_eq!(root, ids[0]);
+    let cache = ModelCache::new();
+    let root = cache.store(&original.shared(), b"tree", &hierarchy(), &[]).unwrap();
+    let child = cache.sub_model(root, 0).unwrap();
+    let grandchild = cache.sub_model(child, 0).unwrap();
+    let ids = [root, child, grandchild].map(|h| cache.collision_id(h));
+    assert_eq!(original.len(), 3);
     for pair in ids.windows(2) {
         assert_eq!(original.with_model(pair[0], |model| model.sub_models[0]), Some(pair[1]));
     }
-    drop(nodes);
+    cache.remove(root).unwrap();
     assert!(ids.into_iter().all(|id| !original.contains(id)));
 }
 
@@ -271,7 +315,7 @@ fn simulation_placements_share_renderer_references_and_collision_ids() {
     let mut slot = None;
     assert_eq!(models.set_placed_model(&mut slot, Some(root)), id);
     assert_eq!(cache.references(root), 2);
-    assert_eq!(cache.remove_all(), managers::IN_USE);
+    assert_eq!(cache.remove_all(), Err(RemoveError::InUse));
     cache.reference(root);
     assert_eq!(models.set_placed_model(&mut slot, Some(root)), id);
     assert_eq!(cache.references(root), 3);
@@ -281,6 +325,49 @@ fn simulation_placements_share_renderer_references_and_collision_ids() {
     assert!(!cache.is_live(root));
     assert!(models.info(root).is_none());
     assert!(!owner.collision().contains(id));
+}
+
+#[test]
+fn simulation_release_invalidates_geometry_before_draw_resources_are_reclaimed() {
+    let cache = ModelCache::new();
+    let world = ee_sim::World::with_models(cache.model_reader());
+    let root = cache.store(world.collision(), b"retired", &hierarchy(), &[]).unwrap();
+    let child = cache.sub_model(root, 0).unwrap();
+    let collision = cache.collision_id(child);
+    let root_mesh = Arc::downgrade(&cache.mesh(root).unwrap());
+    let child_mesh = Arc::downgrade(&cache.mesh(child).unwrap());
+    let models = world.shared.models.clone();
+    std::thread::spawn(move || models.dereference(root)).join().unwrap();
+
+    assert!(!world.collision().contains(collision));
+    assert!(world.shared.models.info(root).is_none());
+    assert!(cache.mesh(child).is_none());
+    assert!(cache.render_entries(root).is_none());
+    assert!(cache.with_root_draw(child, |_, _| ()).is_none());
+    assert!(cache.draw_view(root, true).is_none());
+
+    // Nothing released on the simulation thread entered the draw cache.
+    assert!(root_mesh.upgrade().is_some());
+    assert!(child_mesh.upgrade().is_some());
+    cache.release_retired();
+    assert!(root_mesh.upgrade().is_none());
+    assert!(child_mesh.upgrade().is_none());
+    assert!(cache.draws.lock().is_empty());
+}
+
+#[test]
+fn cache_teardown_drains_simulation_releases_even_without_a_frame() {
+    let cache = ModelCache::new();
+    let world = ee_sim::World::with_models(cache.model_reader());
+    let first = cache.store(world.collision(), b"first", &hierarchy(), &[]).unwrap();
+    let second = cache.store(world.collision(), b"second", &hierarchy(), &[]).unwrap();
+    world.shared.models.dereference(first);
+    assert!(!cache.is_live(first));
+    assert!(cache.is_live(second));
+    assert_eq!(cache.remove_all(), Ok(()));
+    assert!(!cache.is_live(second));
+    assert!(cache.draws.lock().is_empty());
+    assert!(cache.table.take_retired().is_empty());
 }
 
 /// The references: the cache holds one on a root; above two a dereference drops one; at two or one the root leaves
@@ -299,7 +386,7 @@ fn the_last_outside_dereference_uncaches_and_releases_the_root() {
     cache.dereference(root);
     assert_eq!(cache.references(root), 2);
     // held by a record: the cache keeps it
-    assert_eq!(cache.remove_all(), managers::IN_USE);
+    assert_eq!(cache.remove_all(), Err(RemoveError::InUse));
     assert!(cache.is_live(root));
     cache.dereference(root);
     assert!(!cache.is_live(root) && !cache.is_live(child));
@@ -317,7 +404,7 @@ fn the_last_outside_dereference_uncaches_and_releases_the_root() {
     cache.reference(child);
     cache.dereference(child);
     assert!(cache.is_live(child) && cache.is_live(again));
-    assert_eq!(cache.remove_all(), OK);
+    assert_eq!(cache.remove_all(), Ok(()));
     assert!(!cache.is_live(again));
 }
 
@@ -326,8 +413,8 @@ fn the_last_outside_dereference_uncaches_and_releases_the_root() {
 fn a_refused_model_is_not_kept_and_the_dump_lists_the_cache() {
     let cache = ModelCache::new();
     let owner = ee_sim::World::new();
-    let refused = CemModel { result: 9, ..hierarchy() };
-    assert_eq!(cache.store(&owner.shared.collision, b"refused", &refused, &[]), None);
+    let refused = CemModel { result: Err(ModelError::Refused), ..hierarchy() };
+    assert_eq!(cache.store(&owner.shared.collision, b"refused", &refused, &[]), Err(ModelError::Refused));
     let b = cache.store(&owner.shared.collision, b"b", &hierarchy(), &[]).unwrap();
     let a = cache.store(&owner.shared.collision, b"a", &hierarchy(), &[]).unwrap();
     cache.reference(b);
@@ -337,7 +424,7 @@ fn a_refused_model_is_not_kept_and_the_dump_lists_the_cache() {
     let b_at = text.find("The b model file is loaded in memory with a reference count of 2.").unwrap();
     assert!(a_at < b_at);
     cache.dereference(b);
-    assert_eq!(cache.remove_all(), OK);
+    assert_eq!(cache.remove_all(), Ok(()));
     assert!(!cache.is_live(a) && !cache.is_live(b));
 }
 
@@ -358,5 +445,24 @@ fn a_vertex_edit_reaches_the_frames_sharing_frame_0() {
     assert_eq!(frame(0)[2].uv, [0.0, 1.25]);
     // frame 2's source is past the frames: no array, default vertices
     assert_eq!(frame(2), vec![ModelVertex::default(); 3]);
-    assert_eq!(cache.remove(root), OK);
+    assert_eq!(cache.remove(root), Ok(()));
+}
+
+/// A released root's renderer entries leave the renderer at the next frame's start, not at its release.
+#[test]
+fn a_released_roots_renderer_entries_go_at_the_next_frame() {
+    use crate::renderer::Renderer;
+    let cache = ModelCache::new();
+    let owner = ee_sim::World::new();
+    let root = cache.store(&owner.shared.collision, b"tank", &tank(), &[]).expect("stored");
+    assert_eq!(cache.render_entries(root).map(|e| e.static_id), Some(None), "no renderer entry at the load");
+    let mut renderer = Renderer::new();
+    let view = cache.draw_view(root, true).expect("live");
+    let id = renderer.register_static_loaded(|meshes| view.loaded_model(meshes)).expect("registered at a draw");
+    cache.set_render_entries(root, RenderEntries { static_id: Some(id), dynamic_id: None });
+    assert_eq!(cache.remove(root), Ok(()));
+    assert!(renderer.model_store().get(id).is_some(), "kept until the frame");
+    cache.release_entries(&mut renderer);
+    assert!(renderer.model_store().get(id).is_none());
+    cache.release_entries(&mut renderer);
 }

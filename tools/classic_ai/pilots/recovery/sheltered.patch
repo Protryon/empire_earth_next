@@ -1,0 +1,74 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -538,4 +538,64 @@
+     end
+     return choke_tower_site(view, memory, class)
++end
++
++-- FarmPlot plants a ring one farm width from the Granary. At most
++-- eight positions matter. A danger check can include a position that
++-- is also blocked by terrain, so subtracting this count from the
++-- physical plot count gives a lower bound on usable fields.
++local function unsafe_fields(memory, x, y, width)
++    local blocked = 0
++    for i = -1, 1 do
++        for j = -1, 1 do
++            if i ~= 0 or j ~= 0 then
++                local fx, fy = x + i * width, y + j * width
++                if R.danger_at(memory, fx, fy) or R.enemy_near(fx, fy) then
++                    blocked = blocked + 1
++                end
++            end
++        end
++    end
++    return blocked
++end
++
++-- If the normal site has at most three safe positions, try land
++-- around nearby drop sites. Keep the original plan on any miss.
++local function sheltered_granary(view, memory, tx, ty, claim, x, y)
++    if view.epoch < 2 or view.epoch > 13 or memory.t.deathmatch or not R.enemy_near(x, y) then return end
++    local over = require("lib.groups").over_share
++    if over(700) then return end
++    local farm = memory.civ and memory.civ.farm_type or C.farm
++    local width = (ai.class(farm) or {}).size or 0
++    if width <= 0 or width > 4 then return end
++    local blocked = unsafe_fields(memory, x, y, width)
++    if blocked < 5 then return end
++
++    local centres = {}
++    for _, d in ipairs(R.drops(false)) do
++        local dist = d2(tx, ty, d.x, d.y)
++        if d.built and dist >= 36 and dist <= claim * claim and not R.danger_at(memory, d.x, d.y)
++                and not R.enemy_near(d.x, d.y) and ai.reach(tx, ty, d.x, d.y) then
++            centres[#centres + 1] = {x = d.x, y = d.y, id = d.id, dist = dist}
++        end
++    end
++    table.sort(centres, function(a, b)
++        if a.dist ~= b.dist then return a.dist < b.dist end
++        return a.id < b.id
++    end)
++    for i = 1, math.min(#centres, 3) do
++        if over(700) then return end
++        local d = centres[i]
++        local sx, sy, n = R.find_site(C.granary, d.x, d.y, {
++            min = 3, max = 9, margin = true, safe = true, farms = true,
++        })
++        if sx and n and n >= 4 and d2(tx, ty, sx, sy) <= claim * claim and ai.reach(tx, ty, sx, sy)
++                and not R.danger_at(memory, sx, sy) and not R.enemy_near(sx, sy)
++                and not M.stalled_site(view, memory, C.granary, sx, sy) then
++            local unsafe = unsafe_fields(memory, sx, sy, width)
++            if n - unsafe >= 4 then
++                return sx, sy, n, string.format(" old=%d,%d blocked=%d drop=%d unsafe=%d", x, y, blocked, d.id, unsafe)
++            end
++        end
++    end
+ end
+
+@@ -591,4 +651,6 @@
+     end
+     if plots then
++        local sx, sy, n, note = sheltered_granary(view, memory, tx, ty, claim, x, y)
++        if sx then x, y, plots, detail = sx, sy, n, note end
+         print(string.format("classic_lua granary.site x=%d y=%d plots=%d%s", x, y, plots, detail))
+     end

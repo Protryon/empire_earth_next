@@ -1,0 +1,20 @@
+--- a/lib/groups.lua
++++ b/lib/groups.lua
+@@ -1111,12 +1111,17 @@
+         local done = 0
+         for k = 0, max - 1 do
+             if k > 0 and over_share(mem.step_used_k, setup) then
++                local used, budget = ai.used()
++                print(string.format("audit.break used=%d budget=%d setup=%d share=%d", used, budget, setup or 0, mem.step_used_k))
+                 break
+             end
+             group_step(all[(first + k) % #all + 1], view, mem)
+             done = done + 1
+         end
+         mem.step_next = first + done
++        if mem.step_used_k then
++            print(string.format("audit.cursor first=%d done=%d total=%d next=%d", first, done, #all, mem.step_next))
++        end
+     end
+     if view.time % 30000 < 1000 then
+         for _, g in ipairs(M.all(mem)) do

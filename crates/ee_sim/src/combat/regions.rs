@@ -15,9 +15,11 @@ use crate::combat::walks::EeCombatHandle;
 pub struct EeCombatUnitRegions {
     /// tiles per region side (the callers divide tile coordinates by it)
     size: i32,
-    /// regions per side
-    side: u32,
-    /// the regions, column-major as the original's array (`x * side + y`)
+    /// Full tables start at zero. A detached target search retains the
+    /// original region coordinates in its clipped rectangle.
+    origin: [u32; 2],
+    dimensions: [u32; 2],
+    /// The regions, column-major as the original's array (`x * height + y`).
     regions: Vec<Vec<EeCombatHandle>>,
 }
 
@@ -26,7 +28,7 @@ impl EeCombatUnitRegions {
     /// size over `size`).
     pub fn new(side: u32, size: i32) -> Self {
         let count = (side as usize) * (side as usize);
-        EeCombatUnitRegions { size, side, regions: vec![Vec::new(); count] }
+        EeCombatUnitRegions { size, origin: [0; 2], dimensions: [side; 2], regions: vec![Vec::new(); count] }
     }
 
     pub fn size(&self) -> i32 {
@@ -38,21 +40,45 @@ impl EeCombatUnitRegions {
         self.regions.len()
     }
 
+    fn index(&self, x: u32, y: u32) -> Option<usize> {
+        let x = x.checked_sub(self.origin[0])?;
+        let y = y.checked_sub(self.origin[1])?;
+        let [width, height] = self.dimensions;
+        if x >= width || y >= height {
+            return None;
+        }
+        Some(x as usize * height as usize + y as usize)
+    }
+
     /// `GetRegion(x, y)`: none off the grid (the coordinates unsigned, as the original's compare).
     pub fn region(&self, x: u32, y: u32) -> Option<&Vec<EeCombatHandle>> {
-        if x < self.side && y < self.side {
-            Some(&self.regions[x as usize * self.side as usize + y as usize])
-        } else {
-            None
-        }
+        self.index(x, y).map(|index| &self.regions[index])
     }
 
     fn region_mut(&mut self, x: u32, y: u32) -> Option<&mut Vec<EeCombatHandle>> {
-        if x < self.side && y < self.side {
-            Some(&mut self.regions[x as usize * self.side as usize + y as usize])
-        } else {
-            None
+        let index = self.index(x, y)?;
+        Some(&mut self.regions[index])
+    }
+
+    /// Copy only the columns and rows inspected by this walk. Keep empty
+    /// cells (distinct from off-map), duplicate members and insertion order.
+    pub(crate) fn search_window(&self, [left, top, right, bottom]: [i32; 4]) -> Self {
+        let (left, top, right, bottom) = self.rect(left, top, right, bottom);
+        let clip = |lo: i32, hi: i32, start: u32, length: u32| {
+            let first = start.max(lo.max(0) as u32);
+            let end = (start + length).min(u32::try_from(i64::from(hi) + 1).unwrap_or(0));
+            (first, end.saturating_sub(first))
+        };
+        let (x, width) = clip(left, right, self.origin[0], self.dimensions[0]);
+        let (y, height) = clip(top, bottom, self.origin[1], self.dimensions[1]);
+        let mut regions = Vec::with_capacity(width as usize * height as usize);
+        if height != 0 {
+            for column in x..x + width {
+                let index = self.index(column, y).expect("clipped search column");
+                regions.extend_from_slice(&self.regions[index..index + height as usize]);
+            }
         }
+        Self { size: self.size, origin: [x, y], dimensions: [width, height], regions }
     }
 
     /// The region at `index` of the array.
@@ -180,7 +206,7 @@ fn unit_id_in(w: &crate::World, unit: EeCombatHandle) -> u32 {
     crate::combat::store::unit_of_in(w, unit).map_or(u32::MAX, |r| r.id)
 }
 
-/// [`regions_order`] operating directly on `w`.
+/// The saved region order. An absent table encodes a count of zero.
 pub fn regions_order_in(w: &crate::World, table: Option<&EeCombatUnitRegions>) -> Vec<u32> {
     match table {
         Some(t) => t.order(|u| unit_id_in(w, u)),
@@ -188,12 +214,8 @@ pub fn regions_order_in(w: &crate::World, table: Option<&EeCombatUnitRegions>) -
     }
 }
 
-/// The saved order (see [`EeCombatUnitRegions::order`]; `None`: no region).
-pub fn regions_order(table: Option<&EeCombatUnitRegions>) -> Vec<u32> {
-    crate::combat::world_views::read_world(|w| regions_order_in(w, table))
-}
-
-/// [`regions_restore`] operating directly on `w`.
+/// Restore one region's order. Returns 1 on success, 0 for a different set of units,
+/// or -1 when there is no table or the region index is out of range.
 pub fn regions_restore_in(w: &crate::World, table: Option<&mut EeCombatUnitRegions>, index: u32, ids: &[u32]) -> i32 {
     let Some(t) = table else {
         return -1;
@@ -202,12 +224,6 @@ pub fn regions_restore_in(w: &crate::World, table: Option<&mut EeCombatUnitRegio
         return -1;
     }
     i32::from(t.restore(index as usize, ids, |u| unit_id_in(w, u)))
-}
-
-/// Puts back saved region `index`'s order from `ids`: 1 put back, 0 the region holds other
-/// units, -1 no table or no such region (the load stops putting back).
-pub fn regions_restore(table: Option<&mut EeCombatUnitRegions>, index: u32, ids: &[u32]) -> i32 {
-    crate::combat::world_views::read_world(|w| regions_restore_in(w, table, index, ids))
 }
 
 #[cfg(test)]

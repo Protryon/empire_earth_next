@@ -185,6 +185,8 @@ def run(a):
             summary['box_select'] = fixture_driver.box_select(g, GAME)
         if a.orders and a.exercise == 'random-game':
             summary['orders'] = fixture_driver.orders(g, GAME)
+        if a.scroll_check and a.exercise == 'random-game':
+            summary['scroll_check'] = fixture_driver.scroll_check(g, GAME)
         summary.update(outcome=outcome, final=g.state()['telemetry'], wall_seconds=played['wall_seconds'])
         g.note(f'END {outcome}: {summary["final"]}')
         summary['result'] = 'PASS'
@@ -228,6 +230,9 @@ def main():
                     help='random-game: box selections in the game view after the play (fixture_driver.box_select)')
     ap.add_argument('--orders', action='store_true',
                     help='random-game: orders through the real input path after the play (fixture_driver.orders)')
+    ap.add_argument('--scroll-check', action='store_true',
+                    help='random-game: the camera scrolled by key, screen edge and zoom after the play '
+                         '(fixture_driver.scroll_check)')
     ap.add_argument('--timeout', type=float, default=120, help='seconds to reach the main menu')
     ap.add_argument('--lobby-check', action='append', default=[], help='ai-game: CONTROL=0|1, a lobby check box')
     ap.add_argument('--zoom-captures', type=int, nargs='*', default=[],

@@ -1,0 +1,100 @@
+--- a/classic_lua/main.lua
++++ b/classic_lua/main.lua
+@@ -255,4 +255,11 @@
+     local room = (cap * (1000 - memory.t.behavior.citizen_percentage_k) + 999) // 1000 - army
+     local wanted = math.min(target - army, room, 5)
++    if view.epoch >= 2 and not memory.t.deathmatch and room > 0 then
++        local prev = wanted
++        wanted = U.recruits(view, memory, fav, math.min(room,5))
++        if wanted ~= math.max(0,prev) then
++            print(string.format("classic_lua relief.aim type=%s before=%d after=%d", fav, prev, wanted))
++        end
++    end
+     if wanted > 0 then
+         U.request(view, memory, fav, wanted)
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -557,5 +557,5 @@
+ -- interrupt deliveries for a minute even when a mine is operating.
+ local WINDOW = 3 * 60000
+-local HORIZON = 8
++local HORIZON = 5
+
+ function M.track_income(view, memory)
+@@ -628,29 +628,43 @@
+ end
+
+-local function field_room(view, memory, q, count)
+-    if view.epoch < 2 or memory.t.deathmatch or not field_unit(q.class) then return count end
+-    local budget = M.field_budget(view, memory)
+-    local cost = M.cost(q.class)
+-    local n, limit = count
++-- Issue orders against the army we can replace from deliveries.
++-- An unfilled request also uses up a share of the next order.
++local function recruit_budget(view, memory)
++    local b = M.field_budget(view, memory)
++    local room, waiting = {}, {}
++    for _, r in ipairs(RES) do room[r] = b.room[r] end
++    for _, list in ipairs(M.state(memory).req) do
++        for _, q in ipairs(list) do
++            if q.n > 0 and field_unit(q.class) then
++                waiting[q.class] = (waiting[q.class] or 0) + q.n
++                local price = M.cost(q.class)
++                for _, r in ipairs(RES) do
++                    room[r] = room[r] - (price[r] or 0) * q.n
++                end
++            end
++        end
++    end
++    return room, waiting
++end
++
++local function fit_order(room, class, n)
++    if not field_unit(class) then return n end
++    local price = M.cost(class)
+     for _, r in ipairs(RES) do
+-        local c = cost[r] or 0
+-        if c > 0 and budget.room[r] < n * c then
+-            n, limit = math.max(0, budget.room[r] // c), r
+-        end
+-    end
+-    if limit and view.time >= (memory.um.budget_log or 0) then
+-        memory.um.budget_log = view.time + 30000
+-        print(string.format("classic_lua relief.budget n=%d type=%s order=%d/%d r=%s value=%d rate=%d minutes=%d",
+-            budget.count, q.class, n, count, limit, budget.value[limit], budget.income[limit], HORIZON))
+-    end
+-    return n, budget, cost
+-end
++        local unit = price[r] or 0
++        if unit > 0 then n = math.max(0, math.min(n, room[r] // unit)) end
++    end
++    for _, r in ipairs(RES) do room[r] = room[r] - (price[r] or 0) * n end
++    return n
++end
++
++function M.recruits(view, memory, class, room)
++    return fit_order(recruit_budget(view, memory), class, room)
++end
++
+
+ -- StartProduction: the request's units round robin at the least busy built producers (ai.train one at a time);
+ -- -> how many were started
+ local function start_production(view, memory, q, count)
+-    local allowed, budget, price = field_room(view, memory, q, count)
+-    if allowed <= 0 then return 0 end
+-    count = allowed
+     local units = M.producers(view, q.class, true)
+     if #units == 0 then
+@@ -674,12 +688,4 @@
+             j = 1
+         end
+-    end
+-    if budget and made > 0 then
+-        for _, r in ipairs(RES) do
+-            local cost = (price[r] or 0) * made
+-            budget.room[r] = budget.room[r] - cost
+-            budget.value[r] = budget.value[r] + cost
+-        end
+-        budget.count = budget.count + made
+     end
+     local um = M.state(memory)

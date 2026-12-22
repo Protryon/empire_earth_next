@@ -2,10 +2,12 @@
 //! to the device the first time a pass draws with them, and found again by name. Each is a [`TextureId`] into the
 //! renderer's own table, never an address.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use super::ids::{Id, Table};
 use super::models::{AddressMode, StageOp};
+use super::texture_files::{self, TextureFiles, TexturePack, TextureRequest};
 
 /// An RGBA image, 8 bits a channel, top row first.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -18,10 +20,13 @@ pub struct Image {
 impl Image {
     /// From a PNG texture's first frame (RGB frames get an opaque alpha).
     pub fn from_png(png: &ee_base::png::PngTexture) -> Option<Image> {
-        let frame = png.frames.first()?;
+        Self::from_frame(Cow::Borrowed(png.frames.first()?))
+    }
+
+    fn from_frame(frame: Cow<'_, ee_base::png::PngFrame>) -> Option<Image> {
         let (width, height) = (frame.width, frame.height);
         let rgba = match frame.channels {
-            4 => frame.pixels.clone(),
+            4 => frame.into_owned().pixels,
             3 => frame.pixels.as_chunks::<3>().0.iter().flat_map(|&[r, g, b]| [r, g, b, 255]).collect(),
             _ => return None,
         };
@@ -53,7 +58,7 @@ impl Image {
         let source: Vec<u32> =
             self.rgba.as_chunks::<4>().0.iter().map(|&[r, g, b, a]| u32::from_le_bytes([b, g, r, a])).collect();
         copy_with_filter(
-            &crate::dx7::surfobj::FormatOps(crate::gestate::GEPixelFormatID::kPixelFormatA8R8G8B8 as u32),
+            &crate::dx7::surfobj::FormatOps(crate::gestate::PixelFormatId::A8R8G8B8),
             rect(self.width, self.height),
             rect(width, height),
             self.width,
@@ -104,7 +109,7 @@ pub fn levels(image: Image, load: TextureLoad) -> Vec<Image> {
 pub fn levels_a4r4g4b4(mut image: Image, load: TextureLoad) -> Vec<Image> {
     use crate::dx7::filter::{copy_with_filter, Rect};
     use crate::ge::pixel;
-    const A4R4G4B4: u32 = crate::gestate::GEPixelFormatID::kPixelFormatA4R4G4B4 as u32;
+    const A4R4G4B4: crate::gestate::PixelFormatId = crate::gestate::PixelFormatId::A4R4G4B4;
 
     if load.opaque {
         image.rgba.iter_mut().skip(3).step_by(4).for_each(|a| *a = 255);
@@ -185,7 +190,13 @@ fn read_texture_fallback(name: &str) -> Option<ee_base::png::PngTexture> {
     let lower = stem.to_ascii_lowercase();
     let base = lower.strip_suffix(".png").unwrap_or(&lower);
     let bytes = std::fs::read(format!("Data/Textures/{base}.png")).ok()?;
-    ee_base::png::png_to_texture(&[&bytes]).ok()
+    let png = ee_base::png::png_to_texture(&[&bytes]).ok()?;
+    super::texture_pack_log::original(
+        "the renderer's fallback",
+        format!("textures\\{base}").as_bytes(),
+        super::texture_pack_log::pack_file_on_disk,
+    );
+    Some(png)
 }
 
 impl Textures {
@@ -372,6 +383,29 @@ impl AnimatedTextures {
         Some(*texture)
     }
 
+    fn use_at(&mut self, name: &str, stage: TextureStage) -> Option<AnimatedTextureId> {
+        let id = self.use_loaded(name)?;
+        self.set_stage(id, stage);
+        Some(id)
+    }
+
+    fn insert_frames(
+        &mut self,
+        files: &TextureFiles,
+        ids: Vec<Option<TextureId>>,
+        stage: TextureStage,
+    ) -> Option<AnimatedTextureId> {
+        if !ids.iter().any(Option::is_some) {
+            return None;
+        }
+        let id = self.insert_loaded(&files.name, files.frames[0].1, ids, stage);
+        if files.from_pack {
+            let (file, load) = &files.decode[0];
+            self.set_packed(id, file, *load);
+        }
+        Some(id)
+    }
+
     /// A texture of `frames` loaded as `name` (its first frame's load `load`), showing frame 0, sampled as `stage`:
     /// its first use, found again by [`AnimatedTextures::use_loaded`].
     pub fn insert_loaded(
@@ -463,6 +497,145 @@ impl AnimatedTextures {
 
     pub fn is_empty(&self) -> bool {
         self.table.is_empty()
+    }
+}
+
+/// The two texture tables: the decoded textures and the textures materials hold.
+#[derive(Default)]
+pub struct TextureTables {
+    pub textures: Textures,
+    pub animated: AnimatedTextures,
+}
+
+/// The renderer's textures, shared with the game's loaders: a load or a release reaches them from any thread without
+/// the graphics system, and the passes borrow them while they draw. One thread holds them at a time; the graphics
+/// thread takes them only while it holds the system (system, then textures), a loader takes them alone.
+#[derive(Default)]
+pub struct TextureLibrary {
+    tables: parking_lot::Mutex<TextureTables>,
+    /// the thread holding the tables (its [`thread_key`]; 0 when none), to catch a lock again on that thread
+    holder: std::sync::atomic::AtomicUsize,
+}
+
+/// This thread's key: the address of a thread-local, unique among the live threads.
+fn thread_key() -> usize {
+    thread_local! {
+        static KEY: u8 = const { 0 };
+    }
+    KEY.with(|k| std::ptr::from_ref(k) as usize)
+}
+
+/// Part of the texture tables, held by this thread until dropped.
+pub struct TexturesHeld<'a, T> {
+    held: parking_lot::MappedMutexGuard<'a, T>,
+    holder: &'a std::sync::atomic::AtomicUsize,
+}
+
+impl<T> std::ops::Deref for TexturesHeld<'_, T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        &self.held
+    }
+}
+
+impl<T> std::ops::DerefMut for TexturesHeld<'_, T> {
+    fn deref_mut(&mut self) -> &mut T {
+        &mut self.held
+    }
+}
+
+impl<T> Drop for TexturesHeld<'_, T> {
+    fn drop(&mut self) {
+        // released before the lock is (the guard drops after this): no other thread sees its own key here
+        self.holder.store(0, std::sync::atomic::Ordering::Release);
+    }
+}
+
+impl TextureLibrary {
+    fn held<T>(&self, part: impl FnOnce(&mut TextureTables) -> &mut T) -> TexturesHeld<'_, T> {
+        use std::sync::atomic::Ordering;
+        let me = thread_key();
+        assert!(
+            self.holder.load(Ordering::Acquire) != me,
+            "the texture library is locked again on the thread that holds it"
+        );
+        let held = parking_lot::MutexGuard::map(self.tables.lock(), part);
+        self.holder.store(me, Ordering::Release);
+        TexturesHeld { held, holder: &self.holder }
+    }
+
+    /// Load a model texture. The read which chooses the pack and counts the frames has already
+    /// decoded every PNG. Keep those pixels and build MIP chains without blocking draws.
+    pub fn load_animated(
+        &self,
+        name: &str,
+        stage: TextureStage,
+        request: &TextureRequest,
+        pack: impl FnOnce() -> TexturePack,
+        mut read: impl FnMut(&str) -> Option<ee_base::png::PngTexture>,
+    ) -> Option<AnimatedTextureId> {
+        let stem = &name[..texture_files::texture_stem(name.as_bytes())];
+        if let Some(id) = self.animated().use_at(stem, stage) {
+            return Some(id);
+        }
+
+        let mut frames = Vec::new();
+        let files = texture_files::texture_files(name, request, &pack(), |file| {
+            frames = read(file)?.frames;
+            Some(frames.len() as u32)
+        })?;
+        let keys: Vec<_> = files.decode.iter().map(|(file, load)| (file.to_ascii_lowercase(), *load)).collect();
+        {
+            let mut tables = self.lock();
+            if let Some(id) = tables.animated.use_at(stem, stage) {
+                return Some(id);
+            }
+            // A released animation may still have every frame in the name cache (including misses).
+            let cached: Option<Vec<_>> = keys.iter().map(|k| tables.textures.by_name.get(k).copied()).collect();
+            if let Some(ids) = cached {
+                return tables.animated.insert_frames(&files, ids, stage);
+            }
+        }
+
+        // A grid texture uses just the first frame. Each separate frame has its own load.
+        let mut prepared: Vec<_> = keys
+            .iter()
+            .zip(frames)
+            .map(|((_, load), frame)| {
+                Image::from_frame(Cow::Owned(frame)).map(|image| Texture { levels: levels(image, *load), view: None })
+            })
+            .collect();
+
+        // Another loader may have won the race or the tables may have been cleared. Never carry
+        // IDs across the unlocked interval. Give existing entries priority and count each use.
+        let mut tables = self.lock();
+        let TextureTables { textures, animated } = &mut *tables;
+        if let Some(id) = animated.use_at(stem, stage) {
+            return Some(id);
+        }
+        let ids = keys
+            .into_iter()
+            .zip(&mut prepared)
+            .map(|(key, frame)| {
+                *textures.by_name.entry(key).or_insert_with(|| frame.take().map(|t| textures.table.insert(t)))
+            })
+            .collect();
+        animated.insert_frames(&files, ids, stage)
+    }
+
+    /// Both tables.
+    pub fn lock(&self) -> TexturesHeld<'_, TextureTables> {
+        self.held(|t| t)
+    }
+
+    /// The decoded textures.
+    pub fn textures(&self) -> TexturesHeld<'_, Textures> {
+        self.held(|t| &mut t.textures)
+    }
+
+    /// The textures materials hold.
+    pub fn animated(&self) -> TexturesHeld<'_, AnimatedTextures> {
+        self.held(|t| &mut t.animated)
     }
 }
 

@@ -1,103 +1,85 @@
-//! What the Sound Engine's objects reach outside the crate: the Thread System (`ee_base::ts::safe`), the music engine
-//! (`crate::dmusic::seam`), the mixer plug-in (`crate::mixer::ffi`), the platform layer, and `ee_base` fs/error/util.
+//! What the Sound Engine's objects reach outside the crate: the Thread System (`ee_base::ts`'s events
+//! and threads), the music engine (`crate::dmusic::seam`), the mixer plug-in (`crate::mixer::real`), the platform layer, and `ee_base` fs/error/util.
 //! Under `cfg(test)`, the Sound Engine objects' golden replay (`golden_objects.rs`) provides fakes.
 
-/// `DmResult_SUCCESS`, `DmLoader_DOWNLOAD`, `DmTiming_MEASURE`, `DmRender_FLOAT | DmRender_STEREO`.
-pub(crate) const DM_SUCCESS: i32 = 0;
+/// `DmLoader_DOWNLOAD`.
 pub(crate) const DM_LOADER_DOWNLOAD: i32 = 1;
-pub(crate) const DM_TIMING_MEASURE: i32 = 4;
-pub(crate) const DM_RENDER_FLOAT_STEREO: i32 = 2 | 4;
+pub(crate) use crate::dmusic::seam::{LoaderId, PerformanceId, SegmentId, TIMING_MEASURE as DM_TIMING_MEASURE};
 
-/// `kTSWaitInfinite`, `kTSWaitTimeout`, `kTSWaitFailed` (`PLAT_WAIT_*`).
+/// `kTSWaitInfinite`.
 pub(crate) const WAIT_INFINITE: u32 = 0xffff_ffff;
-pub(crate) const WAIT_TIMEOUT: i32 = -1;
-pub(crate) const WAIT_FAILED: i32 = -2;
 
 #[cfg(not(test))]
 pub use ee_base::fs::spec::read_plat_file;
 
 #[cfg(not(test))]
-pub use ee_base::plat_core::time::PlatSleep;
+pub use ee_base::plat_core::time::sleep;
 
+/// The manager and conductor own their locks. Node pool calls can retain a shared lock across cleanup.
+/// Tests trace guard lifetimes while acquiring the same reentrant mutex.
 #[cfg(not(test))]
-#[allow(non_snake_case)]
-pub fn PlatGetLastError() -> u32 {
-    ee_base::plat_sys::thread::last_error()
-}
+pub(crate) type Section = parking_lot::ReentrantMutex<()>;
 
+/// The scheduler owns the sound events and threads.
 #[cfg(not(test))]
-pub(crate) fn ee_ts_section_new() -> usize {
-    ee_base::ts::safe::section_new()
-}
-#[cfg(not(test))]
-pub(crate) fn ee_ts_section_free(section: usize) {
-    ee_base::ts::safe::section_free(section);
-}
-#[cfg(not(test))]
-pub(crate) fn ee_ts_section_enter(section: usize) {
-    ee_base::ts::safe::section_enter(section);
-}
-#[cfg(not(test))]
-pub(crate) fn ee_ts_section_leave(section: usize) {
-    ee_base::ts::safe::section_leave(section);
-}
-#[cfg(not(test))]
-pub(crate) fn ee_ts_event_new(out: &mut usize, manual: bool) -> i32 {
-    let h = ee_base::ts::safe::event_new(manual);
-    *out = h;
-    if h != 0 {
-        0
-    } else {
-        1
+mod threads {
+    use super::WaitAny;
+    use ee_base::ts::{self, MessageThread, SCHEDULER};
+    use std::sync::Arc;
+
+    /// A `TSEvent`.
+    pub(crate) type Event = Arc<ts::Event>;
+    /// A `TSThread` (registered with the scheduler).
+    pub(crate) type Thread = Arc<MessageThread>;
+
+    pub(crate) fn event_new(manual: bool) -> Event {
+        Arc::new(ts::Event::new(manual))
+    }
+    /// `DestroyEvent`: the event goes with its last holder.
+    pub(crate) fn event_free(_event: &Event) {}
+    pub(crate) fn event_set(event: &Event) {
+        event.set();
+    }
+    pub(crate) fn event_clear(event: &Event) {
+        event.reset();
+    }
+    /// Whether it was set before `timeout` ms passed.
+    pub(crate) fn event_wait(event: &Event, timeout: u32) -> bool {
+        event.wait_timeout(timeout)
+    }
+    pub(crate) fn event_wait_any(events: &[&Event], timeout: u32) -> WaitAny {
+        let refs: Vec<&ts::Event> = events.iter().map(|e| &***e).collect();
+        ts::Event::wait_any(&refs, timeout).map_or(WaitAny::TimedOut, WaitAny::Set)
+    }
+    /// A scheduler thread running `f` (`stack` bytes, 0 for the default); None when it could not start.
+    pub(crate) fn thread_spawn(f: Box<dyn Fn() + Send + 'static>, stack: u32) -> Option<Thread> {
+        SCHEDULER.spawn(stack, f).ok()
+    }
+    /// `DestroyThread`: unregistered from the scheduler (the thread runs on).
+    pub(crate) fn thread_free(thread: &Thread) {
+        let _ = SCHEDULER.unregister(thread);
+    }
+    pub(crate) fn thread_set_name(thread: &Thread, name: &str) {
+        thread.set_name(name);
     }
 }
 #[cfg(not(test))]
-pub(crate) fn ee_ts_event_free(event: usize) {
-    ee_base::ts::safe::event_free(event);
-}
-#[cfg(not(test))]
-pub(crate) fn ee_ts_event_set(event: usize) -> i32 {
-    ee_base::ts::safe::event_set(event)
-}
-#[cfg(not(test))]
-pub(crate) fn ee_ts_event_clear(event: usize) -> i32 {
-    ee_base::ts::safe::event_clear(event)
-}
-#[cfg(not(test))]
-pub(crate) fn ee_ts_event_wait(event: usize, timeout: u32) -> i32 {
-    ee_base::ts::safe::event_wait(event, timeout)
-}
-#[cfg(not(test))]
-pub(crate) fn ee_ts_event_wait_any(events: &[usize], timeout: u32) -> i32 {
-    ee_base::ts::safe::event_wait_any(events, timeout)
-}
-#[cfg(not(test))]
-pub(crate) fn ee_ts_thread_spawn(
-    out: &mut usize,
-    f: Box<dyn Fn() + Send + 'static>,
-    stack: u32,
-    suspended: bool,
-) -> i32 {
-    let h = ee_base::ts::safe::thread_spawn(Box::new(f), stack, suspended);
-    *out = h;
-    if h != 0 {
-        0
-    } else {
-        1
-    }
-}
-#[cfg(not(test))]
-pub(crate) fn ee_ts_thread_free(thread: usize) -> i32 {
-    ee_base::ts::safe::thread_free(thread)
-}
-#[cfg(not(test))]
-pub(crate) fn ee_ts_thread_set_name(thread: usize, name: &str) {
-    ee_base::ts::safe::thread_set_name(thread, name);
+pub(crate) use threads::*;
+
+/// What a wait on several events ended with (`TSEvent::WaitAny`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WaitAny {
+    /// The index of the (first) event that was set.
+    Set(usize),
+    TimedOut,
+    /// Only the golden's scripted waits fail: a std wait cannot.
+    #[cfg_attr(not(test), allow(dead_code))]
+    Failed,
 }
 
 #[cfg(not(test))]
-pub(crate) fn ee_util_register_shutdown(function: fn(bool)) -> i32 {
-    ee_base::util::register_shutdown_fn(function)
+pub(crate) fn ee_util_register_shutdown(function: fn(bool)) {
+    ee_base::util::system::register_shutdown(function);
 }
 
 #[cfg(not(test))]
@@ -109,26 +91,26 @@ pub use crate::dmusic::seam::{
 };
 
 #[cfg(not(test))]
-pub fn load_spim(_module: usize) -> crate::sound::mixerobj::EeSoundSpim {
-    crate::mixer::ffi::real_spim()
+pub fn load_spim(_module: usize) -> crate::sound::mixerobj::Spim {
+    crate::mixer::real::real_spim()
 }
 
 #[cfg(not(test))]
 pub fn module_is_valid(_module: usize) -> bool {
-    crate::mixer::ffi::plugin_is_valid()
+    crate::mixer::real::plugin_is_valid()
 }
 
 #[cfg(not(test))]
 pub fn module_unload(_module: usize) {}
 
 #[cfg(not(test))]
-pub fn first_module(start: &mut crate::sound::mixerobj::EeSoundMixerStart) -> i32 {
+pub fn first_module(start: &mut crate::sound::mixerobj::MixerStart) -> i32 {
     start.module = crate::mixer::plugin::MODULE;
     0
 }
 
 #[cfg(not(test))]
-pub fn next_module(start: &mut crate::sound::mixerobj::EeSoundMixerStart) -> i32 {
+pub fn next_module(start: &mut crate::sound::mixerobj::MixerStart) -> i32 {
     start.module = 0;
     crate::mixer::plugin::NO_MORE_FILES
 }
@@ -142,13 +124,13 @@ pub fn ee_soundcpp_verify(expression: &str, line: u32) {
 /// `UMSetFloatingPointPrecision(kFPPrecision53)`.
 #[cfg(not(test))]
 pub fn ee_soundcpp_fp_precision53() {
-    ee_base::util::ee_util_fp_set_precision(0x10000);
+    ee_base::util::fp::set_precision(0x10000);
 }
 
 /// The scavenger loop's checks: 53-bit precision and round-to-nearest, set again when they differ.
 #[cfg(not(test))]
 pub fn ee_soundcpp_fp_check() {
-    ee_base::util::ee_util_fp_check();
+    ee_base::util::fp::check();
 }
 
 #[cfg(test)]
@@ -158,11 +140,9 @@ pub(crate) use crate::sound::golden_objects::fakes::{
     dm_performance_set_groove_level, dm_performance_set_reverb, dm_performance_set_volume, dm_performance_stop,
     dm_segment_get_repeats, dm_segment_release, dm_segment_set_repeats, ee_soundcpp_file_delete, ee_soundcpp_find_file,
     ee_soundcpp_fp_check, ee_soundcpp_fp_precision53, ee_soundcpp_path_dereference, ee_soundcpp_path_reference,
-    ee_soundcpp_verify, ee_ts_event_clear, ee_ts_event_free, ee_ts_event_new, ee_ts_event_set, ee_ts_event_wait,
-    ee_ts_event_wait_any, ee_ts_section_enter, ee_ts_section_free, ee_ts_section_leave, ee_ts_section_new,
-    ee_ts_thread_free, ee_ts_thread_set_name, ee_ts_thread_spawn, ee_util_register_shutdown, first_module,
-    general_midi_set, load_spim, module_is_valid, module_unload, next_module, read_plat_file, PlatGetLastError,
-    PlatSleep,
+    ee_soundcpp_verify, ee_util_register_shutdown, event_clear, event_free, event_new, event_set, event_wait,
+    event_wait_any, first_module, general_midi_set, load_spim, module_is_valid, module_unload, next_module,
+    read_plat_file, sleep, thread_free, thread_set_name, thread_spawn, Event, Section, Thread,
 };
 
 /// Calls `ee_soundcpp_verify` when `ok` is false (`ESVERIFY_AT(expression, line)`).
@@ -171,12 +151,4 @@ pub(crate) fn verify(ok: bool, expression: &'static [u8], line: u32) {
         let s = std::str::from_utf8(expression.strip_suffix(b"\0").unwrap_or(expression)).unwrap_or("");
         ee_soundcpp_verify(s, line);
     }
-}
-
-/// The section's `Enter` ... `Leave` around `f` (a TSCriticalSection held as the C++ held it).
-pub(crate) fn locked<R>(section: usize, f: impl FnOnce() -> R) -> R {
-    ee_ts_section_enter(section);
-    let r = f();
-    ee_ts_section_leave(section);
-    r
 }

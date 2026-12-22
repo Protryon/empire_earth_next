@@ -3,12 +3,13 @@
 use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
-use crate::gfx::effect_state::{identity, random_seed};
+use crate::gfx::effect_state::{identity, EffectRandom};
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
 use ee_base::math::types::{GeTransformation, GeVector};
 
 #[derive(Default)]
 struct Host {
+    rng: std::sync::Arc<EffectRandom>,
     calls: Vec<String>,
     queue_result: i32,
     gate: bool,
@@ -17,17 +18,20 @@ struct Host {
 }
 
 impl Effect3DHost for Host {
+    fn effect_random(&self) -> std::sync::Arc<EffectRandom> {
+        self.rng.clone()
+    }
     fn unit_position(&mut self) -> Ge3DPoint {
         Ge3DPoint::default()
     }
     fn model_height(&mut self) -> f32 {
         0.0
     }
-    fn move_to(&mut self, _at: Ge3DPoint) {
+    fn move_to(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord, _at: Ge3DPoint) {
         self.calls.push("move".into());
     }
     fn create_line(&mut self, _s: &Ge3DPoint, _d: &GeVector, _l: u32) {}
-    fn base_queue(&mut self) -> i32 {
+    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32 {
         self.calls.push("base".into());
         self.queue_result
     }
@@ -48,7 +52,6 @@ impl Effect3DHost for Host {
     fn model_at(&mut self, _index: u32) -> EeGfxModel {
         EeGfxModel::NULL
     }
-    fn shot_hit(&mut self, _at: Ge3DPoint) {}
     fn beam_start(&mut self) -> Ge3DPoint {
         Ge3DPoint::default()
     }
@@ -113,8 +116,7 @@ fn facts() -> EeGfxGraphicFacts {
 
 fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (i32, Vec<String>) {
     let mut x = LogRaster::default();
-    // SAFETY: a live record, no other reference during the call
-    let res = unsafe { x.drawn(op.draws(), |l| effect3d(op, r, g, h, l)) };
+    let res = x.drawn(op.draws(), |l| effect3d(op, r, g, h, l));
     (res, x.calls)
 }
 
@@ -125,10 +127,10 @@ fn a_wall_is_placed_on_its_unit_and_finds_its_segments_when_made() {
     assert_eq!(run(EeGfxEffect3DOp::Create, &mut r, &facts(), &mut h).0, 0);
     assert_eq!(h.calls[..5], ["position", "posts", "location", "position", "move"]);
     assert_eq!(h.calls[5..], ["piece 9 10", "piece 9 9", "piece 10 9", "piece 11 9"]);
-    let w = r.wall;
-    assert_eq!((w.placed, w.gate, w.segments, w.timer), (true, false, 0b10, 0));
-    assert_eq!(w.points[0], Ge3DPoint { x: 10.5, y: 10.5, z: 1.5 });
-    assert_eq!(w.points[1], Ge3DPoint { x: 9.5, y: 10.5, z: 2.5 });
+    let w = &r.wall;
+    assert_eq!((w.state.placed, w.state.gate, w.state.segments, w.state.timer), (true, false, 0b10, 0));
+    assert_eq!(w.state.points[0], Ge3DPoint { x: 10.5, y: 10.5, z: 1.5 });
+    assert_eq!(w.state.points[1], Ge3DPoint { x: 9.5, y: 10.5, z: 2.5 });
     // the location's orientation at the unit's place
     assert_eq!(r.transformation.m[0][0], 2.0);
     assert_eq!((r.transformation.m[0][3], r.transformation.m[1][3], r.transformation.m[2][3]), (10.5, 10.5, 1.0));
@@ -140,10 +142,10 @@ fn a_gates_posts_are_its_end_parts() {
     let mut h = Host { gate: true, ..Host::default() };
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ENERGY_WALL);
     run(EeGfxEffect3DOp::Create, &mut r, &facts(), &mut h);
-    let w = r.wall;
-    assert!(w.gate);
-    assert_eq!((w.points[0].z, w.points[9]), (1.5, Ge3DPoint { x: 20.5, y: 10.5, z: 2.5 }));
-    assert_eq!(w.segments, 0b10_0010);
+    let w = &r.wall;
+    assert!(w.state.gate);
+    assert_eq!((w.state.points[0].z, w.state.points[9]), (1.5, Ge3DPoint { x: 20.5, y: 10.5, z: 2.5 }));
+    assert_eq!(w.state.segments, 0b10_0010);
     assert_eq!(h.calls.iter().filter(|c| c.starts_with("piece")).count(), 8);
 }
 
@@ -163,7 +165,7 @@ fn the_wall_queues_its_alpha_colour_and_frame() {
     h.calls.clear();
     assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h).0, 0);
     assert_eq!(h.calls, ["base", "open", "hidden", "color", "queue 4"]);
-    let w = r.wall;
+    let w = &r.wall;
     assert_eq!((w.alpha, w.gate_alpha), (0.6, 0.75 * (0.6 - 0.2) + 0.2));
     assert_eq!(w.color, EeGfxColor { red: 0.5, green: 0.25, blue: 1.0 });
     // frame 13: (5, 3) x 0.14
@@ -178,11 +180,19 @@ fn the_wall_queues_its_alpha_colour_and_frame() {
     assert_eq!((r.wall.alpha, r.wall.gate_alpha, r.wall.offset_u), (0.0, 0.0, 5.0 * 0.14));
     // a free camera: the segments again and a random frame
     h.calls.clear();
-    let _turn = crate::gfx::effect_state::RANDOM_TESTS.lock();
-    let seed = random_seed();
     run(EeGfxEffect3DOp::Queue, &mut r, &EeGfxGraphicFacts { free_camera: true, ..facts() }, &mut h);
     assert!(h.calls.iter().any(|c| c.starts_with("piece")));
-    assert_ne!(seed, random_seed());
+    assert_eq!(h.rng.random_seed(), 1);
+    let frame = (r.wall.offset_u, r.wall.offset_v);
+    r.wall.state.segments = 0;
+    let saved = r.wall.state;
+    run(EeGfxEffect3DOp::Queue, &mut r, &EeGfxGraphicFacts { free_camera: true, ..facts() }, &mut h);
+    assert_eq!((r.wall.offset_u, r.wall.offset_v), frame);
+    assert_eq!(r.wall.state, saved);
+    assert_eq!(run(EeGfxEffect3DOp::DrawPass6, &mut r, &facts(), &mut h).1.len(), 1);
+    run(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h);
+    assert!(run(EeGfxEffect3DOp::DrawPass6, &mut r, &facts(), &mut h).1.is_empty());
+    assert_eq!(h.rng.random_seed(), 1);
 }
 
 #[test]
@@ -199,7 +209,7 @@ fn the_wall_draws_a_strip_to_each_segment_and_across_a_gate() {
     assert!(calls[1].starts_with("strip 10.5 10.5 1.5 to 20.5 10.5 2.5"));
     assert!(calls[1].ends_with("0.2 1 0.125"));
     assert!(calls[2].starts_with("strip 20.5 10.5 2.5 to 19.5 10.5 2.5"));
-    r.wall.gate = false;
+    r.wall.state.gate = false;
     assert_eq!(run(EeGfxEffect3DOp::DrawPass6, &mut r, &facts(), &mut h).1.len(), 1);
     for op in [EeGfxEffect3DOp::DrawPass2, EeGfxEffect3DOp::DrawPass4, EeGfxEffect3DOp::DrawPass5] {
         assert_eq!(run(op, &mut r, &facts(), &mut h), (0, vec![]));
@@ -214,9 +224,9 @@ fn an_unplaced_wall_is_placed_at_its_step_and_searches_every_500_ms() {
     assert_eq!(h.calls, ["media"]);
     h.calls.clear();
     assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h).0, 0);
-    assert!(r.wall.placed);
+    assert!(r.wall.state.placed);
     assert_eq!(h.calls.iter().filter(|c| c.starts_with("piece")).count(), 4);
-    assert_eq!(r.wall.timer, 500);
+    assert_eq!(r.wall.state.timer, 500);
     h.calls.clear();
     for _ in 0..4 {
         run(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h);
@@ -278,22 +288,34 @@ fn the_wall_saves_after_the_base_and_loads_by_version() {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ENERGY_WALL);
     run(EeGfxEffect3DOp::Create, &mut r, &facts(), &mut h);
     let mut m = Words::default();
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 4, &mut r, &mut m, 0, 268, &mut h), 4);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 4, &mut r, &mut m, SaveVersion::minor(268), &mut h), 4);
     assert!(m.0.is_empty());
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 0, &mut r, &mut m, 0, 268, &mut h), 0);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 0, &mut r, &mut m, SaveVersion::minor(268), &mut h), 0);
     assert_eq!(m.0.len(), 34);
     h.calls.clear();
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ENERGY_WALL);
     // the base's result is ignored
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 4, &mut back, &mut Words(m.0.clone(), 0), 0, 268, &mut h), 0);
+    assert_eq!(
+        effect3d_file(EeGfxEffect3DOp::Load, 4, &mut back, &mut Words(m.0.clone(), 0), SaveVersion::minor(268), &mut h),
+        0
+    );
     assert_eq!(h.calls, ["media"]);
-    assert_eq!((back.wall.points, back.wall.segments, back.wall.placed), (r.wall.points, r.wall.segments, true));
+    assert_eq!(
+        (back.wall.state.points, back.wall.state.segments, back.wall.state.placed),
+        (r.wall.state.points, r.wall.state.segments, true)
+    );
     // before 0.250: the old reads, unplaced
     let mut old = vec![0u32; 7];
     old.extend([1, 1]);
     old.extend([0u32; 54]);
     old.extend([0b11, 250]);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ENERGY_WALL);
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 0, &mut back, &mut Words(old, 0), 0, 249, &mut h), 0);
-    assert_eq!((back.wall.gate, back.wall.placed, back.wall.segments, back.wall.timer), (true, false, 0b11, 250));
+    assert_eq!(
+        effect3d_file(EeGfxEffect3DOp::Load, 0, &mut back, &mut Words(old, 0), SaveVersion::minor(249), &mut h),
+        0
+    );
+    assert_eq!(
+        (back.wall.state.gate, back.wall.state.placed, back.wall.state.segments, back.wall.state.timer),
+        (true, false, 0b11, 250)
+    );
 }

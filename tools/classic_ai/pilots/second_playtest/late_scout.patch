@@ -1,0 +1,8 @@
+--- a/classic_lua/explore.lua
++++ b/classic_lua/explore.lua
+@@ -98,5 +98,4 @@
+     -- trigger another order, and a dead dog should not drain the town.
+     if ex.dog_time then return view.time - ex.dog_time < 120000 end
+-    if view.time > 14 * 60000 then return false end
+     local tech = U.class_tech(view, dog)
+     if not tech or not tech.producible or tech.obsolete then return false end

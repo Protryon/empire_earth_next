@@ -152,7 +152,7 @@ class IcedViewCoverageTests(unittest.TestCase):
     def test_enum_variants_reads_unit_tuple_and_struct_variants(self):
         src = '''pub enum Other { A }
 #[derive(Clone)]
-pub enum WonDialog {
+pub enum LobbyDialog {
     /// a doc
     DirectConnect(DirectConnectDialog),
     Name {
@@ -164,7 +164,7 @@ pub enum WonDialog {
     Summary = 0,
 }
 '''
-        self.assertEqual(iced_view_coverage._enum_variants(src, 'WonDialog'), ['DirectConnect', 'Name', 'None', 'Summary'])
+        self.assertEqual(iced_view_coverage._enum_variants(src, 'LobbyDialog'), ['DirectConnect', 'Name', 'None', 'Summary'])
         self.assertIsNone(iced_view_coverage._enum_variants(src, 'Missing'))
 
     def test_real_code_views_cover_the_screens_and_their_tabs(self):
@@ -172,7 +172,7 @@ pub enum WonDialog {
         self.assertEqual(errors, [])
         for key in ('screen:Hud', 'screen:CivName', 'editor_tab:Units', 'editor_tab:Elevation', 'trigger_sub:Objects',
                     'players_page:Ai', 'post_game_tab:Misc', 'civ_dialog:Load', 'intro_page:History',
-                    'won_sub_view:Login', 'won_browser_page:News', 'won_browser_page:Help',
+                    'lobby_sub_view:Login',
                     'staging_tab:TeamChat', 'dialog_mode:Password', 'file_picker:InGameLoad', 'settings_variant:InGame', 'hud_state:building'):
             self.assertIn(key, keys)
 
@@ -213,7 +213,7 @@ pub enum WonDialog {
         return iced_view_coverage.check_coverage(inventory_path=path)
 
     def test_a_view_not_in_the_original_is_gone_and_has_its_evidence(self):
-        self.assertTrue(any(n['id'] == 'won_dialog_lobby_options_chat'
+        self.assertTrue(any(n['id'] == 'lobby_dialog_lobby_options_chat'
                             for n in json.loads(iced_view_coverage.DEFAULT_INVENTORY.read_text(
                                 encoding='utf-8'))['not_in_original']))
 

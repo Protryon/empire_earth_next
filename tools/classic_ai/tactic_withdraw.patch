@@ -1,0 +1,72 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4374,5 +4374,69 @@
+     end
+     -- (at most GROUPS_A_STEP groups a step, in turn: lib.groups' step_max; a deathmatch's groups passed the step's
+     -- instruction budget)
++    -- Pull one wounded soldier back while nearby healthy allies cover it.
++    if view.epoch >= 2 then
++        a.withdraw = a.withdraw or {}
++        for _, id in ipairs(ai.keys(a.withdraw)) do
++            local u = ai.unit(id)
++            if not u or view.time >= a.withdraw[id] or u.hp * 10 >= u.hp_max * 9 then
++                print(string.format("classic_lua trial.return id=%d alive=%d", id, u and 1 or 0))
++                a.withdraw[id] = nil
++            else
++                G.committed[id] = true
++            end
++        end
++        if view.time >= (a.withdraw_at or 0) then
++            a.withdraw_at = view.time + 3000
++            for _, g in ipairs(G.all(a)) do
++                if G.over_share(600) then break end
++                if g.task == "attack" and g.state == "fighting" and #g.units >= 4
++                    and not g.manual and not g.sea and not g.air then
++                    local weak, healthy, last = nil, {}, g.last_health or {}
++                    g.last_health = {}
++                    for _, id in ipairs(g.units) do
++                        local u = not G.committed[id] and ai.unit(id)
++                        if u and not u.inside and (u.hp_max or 0) > 0 and (u.attack or 0) > 0 then
++                            g.last_health[id] = u.hp
++                            local burst = ((last[id] or u.hp) - u.hp) * 5 >= u.hp_max
++                            if u.hp * 100 <= u.hp_max * (burst and 55 or 35) then
++                                if not weak or u.hp * weak.hp_max < weak.hp * u.hp_max then weak = u end
++                            elseif u.hp * 2 >= u.hp_max then
++                                healthy[#healthy + 1] = u
++                            end
++                        end
++                    end
++                    if weak then
++                        local cover = 0
++                        for _, ally in ipairs(healthy) do
++                            if d2(weak.x, weak.y, ally.x, ally.y) <= 64 then cover = cover + 1 end
++                        end
++                        if cover >= 3 then
++                            local x, y = home()
++                            local best = 401
++                            for _, sid in ipairs(ai.units{type = C.hospital, built = true}) do
++                                local site = ai.unit(sid)
++                                local dist = site and d2(weak.x, weak.y, site.x, site.y)
++                                if dist and dist < best and ai.reach(weak.x, weak.y, site.x, site.y)
++                                    and #ai.seen{enemy = true, armed = true, near = {site.x, site.y, 8}} == 0 then
++                                    x, y, best = site.x, site.y, dist
++                                end
++                            end
++                            if x and x >= 0 and d2(weak.x, weak.y, x, y) > 16
++                                and ai.reach(weak.x, weak.y, x, y)
++                                and #ai.seen{enemy = true, armed = true, near = {x, y, 8}} == 0
++                                and ai.move({weak.id}, x, y, {forced = true}) == "ok" then
++                                a.withdraw[weak.id] = view.time + 20000
++                                G.committed[weak.id] = true
++                                g.aims[weak.id] = nil
++                                print(string.format("classic_lua trial.withdraw id=%d cover=%d", weak.id, cover))
++                                break
++                            end
++                        end
++                    end
++                end
++            end
++        end
++    end
+     a.step_max = GROUPS_A_STEP
+     a.step_used_k = GROUPS_USED_K

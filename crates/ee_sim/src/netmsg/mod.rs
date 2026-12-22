@@ -21,6 +21,9 @@
 //! - `decisions`: the capture's NMDC records, the decisions over edge values and the real players (TEST ONLY);
 //! - `ffi`: the C ABI.
 
+#[cfg(not(test))]
+pub(crate) mod ai_units;
+pub mod batch;
 pub mod bodies;
 pub mod capture;
 pub mod classes;
@@ -42,7 +45,7 @@ mod tests {
 
     #[test]
     fn the_table_is_whole() {
-        assert_eq!(CLASSES.len(), 104);
+        assert_eq!(CLASSES.len(), 104 + 1, "the original's and the port's (EEMComputerAI)");
         // every class starts with the selection id, and each class but one imports what it exports
         for c in &CLASSES {
             assert_eq!(c.fields[0].name, "mFastSelectionID", "{}", c.name);
@@ -67,6 +70,7 @@ mod tests {
         assert_eq!(size("EEMBuildWall"), Some(29));
         assert_eq!(size("EEMPayTribute"), Some(26));
         assert_eq!(size("EEMChangeFormation"), Some(10));
+        assert_eq!(size("EEMComputerAI"), Some(17), "port");
         assert_eq!(size("EEMSelectUnits"), None);
         assert_eq!(size("EEMFullPlayerInformation"), None);
     }

@@ -5,11 +5,8 @@
 //! renderer decodes them ([`super::textures::Textures`]); the GE texture manager, while it lives, makes the same
 //! decisions through these functions.
 //!
-//! The renderer decodes a texture from its cache name's files (`<name>`, `<name>@1`, ...) whether or not the pack
-//! had it: the pack decides the file's frame count and the load (a pack file always gets a MIP chain), as the GE
-//! texture's facts did when the renderer read them.
-
-use std::sync::Mutex;
+//! The game sees the original name and logical load. The renderer uses the selected file's frames
+//! (`<name>`, `<name>@1`, ...) at the pack's resolution when available.
 
 use super::textures::TextureLoad;
 
@@ -115,14 +112,6 @@ impl TexturePack {
     }
 }
 
-static PACK: Mutex<TexturePack> =
-    Mutex::new(TexturePack { directory: Vec::new(), enabled: false, scale_shift: 0, mip_levels_to_drop: 0 });
-
-/// The game's one texture pack (`GETextureManager`'s statics).
-pub fn with_pack<R>(f: impl FnOnce(&mut TexturePack) -> R) -> R {
-    let mut pack = PACK.lock().unwrap_or_else(|e| e.into_inner());
-    f(&mut pack)
-}
 /// What a loader asks of a texture: the fields of `GETextureDescription` the texture manager's decisions read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TextureRequest {

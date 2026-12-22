@@ -1,7 +1,7 @@
 //! The Custom Campaign Picker dialog (form 34, `choose_custom_campaign_form`) in iced: the ornate silver panel
 //! (`EEGenericBack`), centered title, custom campaign list with blue selection highlight, scrollable campaign
 //! description pane, and OK / Cancel buttons. All selections and button presses dispatch through
-//! `screens::custom_campaign`.
+//! `menu::custom_campaign`.
 
 use ee_iced::{Element, FlatButton, PanelSkin, ProbeWrap, SkinnedPanel, UiRenderer};
 use iced_core::{Border, Color, Length, Size};
@@ -10,7 +10,9 @@ use iced_widget::{button, column, container, scrollable, Space, Stack};
 use super::theme::{self, DESIGN};
 use super::toolkit_text::{self, Align, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
-use crate::screens::custom_campaign::{CC_DESCRIPTION, EE_SCREENS_CC_CANCEL, EE_SCREENS_CC_OK, EE_SCREENS_CC_SELECT};
+use crate::menu::custom_campaign::{
+    Command, CC_DESCRIPTION, EE_SCREENS_CC_CANCEL, EE_SCREENS_CC_OK, EE_SCREENS_CC_SELECT,
+};
 
 /// Form ID (`dbuiforms.csv`, `choose_custom_campaign_form`).
 pub const FORM_CUSTOM_CAMPAIGN: u32 = 34;
@@ -63,16 +65,17 @@ pub enum Message {
 pub enum Action {
     /// Select a campaign in the model and fire its selection event when the row changes.
     SelectCampaign(u32),
-    /// Dispatch a `screens::custom_campaign` event (`EE_SCREENS_CC_OK` / `EE_SCREENS_CC_CANCEL`).
-    Event(u32),
+    Accept,
+    Cancel,
 }
 
 impl Action {
     /// Update the screen model and return the one event to run before the next action in the batch.
-    pub(super) fn apply(self, model: &mut super::nav::Model) -> Option<u32> {
+    pub(super) fn apply(self, model: &mut super::nav::Model) -> Option<Command> {
         match self {
-            Self::SelectCampaign(line) => model.list_select(CTL_CAMPAIGN_LIST, line, true),
-            Self::Event(event) => Some(event),
+            Self::SelectCampaign(line) => model.list_select(CTL_CAMPAIGN_LIST, line, true).and_then(Command::decode),
+            Self::Accept => Some(Command::Accept),
+            Self::Cancel => Some(Command::Cancel),
         }
     }
 }
@@ -135,10 +138,9 @@ impl Assets {
                 tiles.push(theme::texture(&format!("camped_{row}_{col}"))?);
             }
         }
-        let tile_scale = (tiles[0].width / 256).max(1);
         let stitched = ee_iced::Rgba::tiles(&tiles, 4);
-        let cw = (800 * tile_scale).min(stitched.width);
-        let ch = (600 * tile_scale).min(stitched.height);
+        let cw = 800.min(stitched.logical_width());
+        let ch = 600.min(stitched.logical_height());
         let background = stitched.cut(0..cw, 0..ch).handle();
         let panel = theme::load_panel_skin()?;
         Ok(Assets { background, panel, fonts: fonts(db)? })
@@ -227,8 +229,8 @@ impl CustomCampaignDialog {
                     None
                 }
             }
-            Message::Ok => Some(Action::Event(EE_SCREENS_CC_OK)),
-            Message::Cancel => Some(Action::Event(EE_SCREENS_CC_CANCEL)),
+            Message::Ok => Some(Action::Accept),
+            Message::Cancel => Some(Action::Cancel),
         }
     }
 

@@ -284,6 +284,7 @@ impl Case {
         let facts = EeGfxPickUnit {
             complex: unit.complex,
             gaia: unit.player == self.gaia,
+            armed: false,
             wall: class.wall,
             hit_points: unit.hit_points,
             family: class.family,
@@ -346,7 +347,7 @@ impl Case {
             let Some(u) = self.get_unit(self.entries[i].id) else { continue };
             let saved = self.entries[i].scale;
             let kind = self.priority_of(u, false);
-            self.entries[i].scale = pick_scale(kind, saved);
+            self.entries[i].scale = pick_scale(kind == PRIORITY_TREE, saved);
             if self.units[u].tile_x != -10000 {
                 if let Some(d) = self.intersects(i, &line, 1) {
                     distance = d;
@@ -373,7 +374,7 @@ impl Case {
                 self.log.i(ortho as i64);
                 self.log.h(self.entries[index].scale);
                 let pixels = self.answers[index].pixels;
-                hits[h].large = is_large(pixels, t.pixel, hits[h].kind);
+                hits[h].large = is_large(pixels, t.pixel, hits[h].kind == PRIORITY_TREE);
             }
             if hits[h].kind == 2 {
                 self.entries[index].scale = saved;

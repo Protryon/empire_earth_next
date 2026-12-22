@@ -1,0 +1,40 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -893,6 +893,12 @@
+         local list = rm.lists[key]
+         for k = #list, 1, -1 do
+             local u = records[list[k]]
++            if view.epoch >= 2 and not memory.t.deathmatch and u and u.action == "move" and not u.target
++                and u.category == "citizen" and not u.inside and rm.mine_orders and rm.mine_orders[u.id] then
++                local incoming = R.memo("incoming",function() return {} end)
++                local target = rm.mine_orders[u.id]
++                incoming[target] = (incoming[target] or 0) + 1
++            end
+             local kind = u ~= nil and u.action == "gather" and u.gathers or nil
+             if kind ~= nil and u.target ~= nil then
+                 local t = R.unit(u.target)
+@@ -1050,7 +1056,7 @@
+                     local target = R.find_resource_target(view, memory, r, idle[1], true)
+                     local n = math.min(wanted, #idle)
+                     while target ~= nil and n > 0 and #idle > 0 do
+-                        if R.gatherers(target.id) < T.b(memory, "mining_limit") then
++                        if R.bound(target.id) < T.b(memory, "mining_limit") then
+                             if R.tower_risk(memory, idle[1], target) or not R.allow_mine(memory,idle[1],target) then break end
+                             local u = take()
+                             R.send_to_gather(memory, u.id, target)
+--- a/classic_lua/resource.lua
++++ b/classic_lua/resource.lua
+@@ -699,8 +699,12 @@
+
+ -- the room of a resource unit: fewer gatherers sent than the mining limit (GetResourceUsers < mining limit; the
+ -- port counts the gatherers sent there, EECPNextAssigned)
++function M.bound(id)
++    local counts=sStep.memo.incoming
++    return M.gatherers(id) + (counts and counts[id] or 0)
++end
+ local function has_room(memory, u)
+-    return M.gatherers(u.id) < T.b(memory, "mining_limit")
++    return M.bound(u.id) < T.b(memory, "mining_limit")
+ end
+
+ -- RefreshResources: the huntable animals (food, family animal, no attack) sorted by distance from the town, and the

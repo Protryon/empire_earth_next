@@ -16,8 +16,6 @@
 
 use std::collections::BTreeMap;
 
-use crate::units::ai::EeUnitsTrigger;
-
 include!("script_names.rs");
 
 /// `kActionIdle`
@@ -54,27 +52,18 @@ pub struct Trigger {
     pub false_action: u64,
 }
 
-/// The SendParatrooperPlaneOffMap instruction. The script supplies the
-/// ownership transfer because it can grant upgrades to a new owner, including
-/// for passengers. Only the departing plane's action needs this operation.
-#[derive(Clone, Copy, Debug)]
-pub struct AircraftDeparture {
-    pub distance: f32,
-    pub flight_time_ms: i64,
-    pub transfer_to_neutral: fn(u64) -> u64,
-}
+pub(super) const DEPARTURE: u32 = crate::unit_ids::EEUnitActionID::kActionSendParatrooperPlaneOffMap as u32;
 
 /// A script action and its triggers. No external layout is required.
 #[derive(Debug)]
 pub struct Action {
     pub kind: u32,
     pub triggers: Vec<Trigger>,
-    departure: Option<Box<AircraftDeparture>>,
 }
 
 impl Action {
     pub fn new(kind: u32) -> Self {
-        Self { kind, triggers: Vec::new(), departure: None }
+        Self { kind, triggers: Vec::new() }
     }
 }
 fn new_action(kind: i32) -> Box<Action> {
@@ -199,9 +188,6 @@ pub fn add_trigger(triggers: &mut Vec<Trigger>, t: Trigger) {
 
 /// Where the parser gets a script's text.
 pub trait ScriptSource {
-    /// Bind only a departure instruction found in the fully linked script.
-    fn departure(&self) -> AircraftDeparture;
-
     /// the bytes of `Unit AI Scripts\<name>.tai`, `None` when it is missing or does not open
     fn read(&mut self, name: &[u8]) -> Option<Vec<u8>>;
 }
@@ -217,7 +203,19 @@ fn ensure_action(script: &mut Script, id: i32) {
 /// `EELoadScript`: the file's actions and triggers into the script (the includes first where they stand).
 pub fn load(name: &[u8], script: &mut Script, source: &mut (impl ScriptSource + ?Sized)) {
     let Some(bytes) = source.read(name) else { return };
-    let text = strip(&bytes);
+    let result: Result<(), std::convert::Infallible> = parse(&bytes, script, |include, script| {
+        load(include, script, source);
+        Ok(())
+    });
+    let Ok(()) = result;
+}
+
+fn parse<E>(
+    bytes: &[u8],
+    script: &mut Script,
+    mut read_include: impl FnMut(&[u8], &mut Script) -> Result<(), E>,
+) -> Result<(), E> {
+    let text = strip(bytes);
     let mut cursor = 0usize;
     let mut delimiters: &[u8] = b" ";
     let mut state = 0;
@@ -241,7 +239,7 @@ pub fn load(name: &[u8], script: &mut Script, source: &mut (impl ScriptSource + 
                     if 10 <= t.len() + 1 {
                         include = cut(&t, 10, t.len() as isize - 16);
                     }
-                    load(&include, script, source);
+                    read_include(&include, script)?;
                 } else {
                     current_action = action_id(&t);
                     ensure_action(script, current_action);
@@ -302,6 +300,7 @@ pub fn load(name: &[u8], script: &mut Script, source: &mut (impl ScriptSource + 
         }
     }
     let _ = action_name;
+    Ok(())
 }
 
 /// `EEUnitAction::Link` over the script: every trigger's actions resolved, an empty action made for one missing.
@@ -333,17 +332,77 @@ pub fn link(script: &mut Script) {
     }
 }
 
-/// File reads, linking and departure callbacks run outside the class owner.
-pub(super) fn prepare_script(name: &[u8], source: &mut (impl ScriptSource + ?Sized)) -> Box<Script> {
+/// File reads and linking run outside the class owner.
+pub fn prepare_script(name: &[u8], source: &mut (impl ScriptSource + ?Sized)) -> Box<Script> {
     let mut script = Box::new(Script::default());
     load(name, &mut script, source);
+    finish(script)
+}
+
+fn finish(mut script: Box<Script>) -> Box<Script> {
     link(&mut script);
-    let depart = crate::unit_ids::EEUnitActionID::kActionSendParatrooperPlaneOffMap as i32;
-    if let Some(action) = script.actions.get_mut(&depart) {
-        action.departure = Some(Box::new(source.departure()));
-    }
     script.actions.entry(ACTION_IDLE).or_insert_with(|| new_action(ACTION_IDLE));
     script
+}
+
+/// Script inputs supplied with a standalone object database. Names omit
+/// the .tai suffix and match the case-insensitive native file lookup.
+/// Check includes during parsing so repeated, non-recursive includes still
+/// replace triggers at their original locations.
+#[derive(Default)]
+pub struct UnitScripts {
+    files: BTreeMap<Vec<u8>, Vec<u8>>,
+}
+
+impl UnitScripts {
+    pub fn insert(&mut self, name: &[u8], source: Vec<u8>) -> Result<(), &'static str> {
+        use std::collections::btree_map::Entry;
+        let Entry::Vacant(slot) = self.files.entry(name.to_ascii_lowercase()) else {
+            return Err("duplicate unit script");
+        };
+        slot.insert(source);
+        Ok(())
+    }
+
+    pub fn prepare(&self, name: &[u8]) -> Result<Box<Script>, &'static str> {
+        let mut script = Box::new(Script::default());
+        // A cycle-free include graph may still expand exponentially.
+        let mut remaining = 8 * 1024 * 1024;
+        self.expand(name, &mut script, &mut Vec::new(), &mut remaining)?;
+        Ok(finish(script))
+    }
+
+    fn expand(
+        &self,
+        name: &[u8],
+        script: &mut Script,
+        stack: &mut Vec<Vec<u8>>,
+        remaining: &mut usize,
+    ) -> Result<(), &'static str> {
+        let key = name.to_ascii_lowercase();
+        let bytes = self.files.get(&key).ok_or("missing unit script")?;
+        if stack.contains(&key) || stack.len() >= 64 {
+            return Err("recursive or excessively nested unit script");
+        }
+        *remaining = remaining.checked_sub(bytes.len()).ok_or("unit script expansion exceeds limit")?;
+        stack.push(key);
+        parse(bytes, script, |include, script| self.expand(include, script, stack, remaining))?;
+        stack.pop();
+        Ok(())
+    }
+}
+
+impl Script {
+    /// Install a prepared script in this session. A repeated name keeps
+    /// the existing commands and their addresses, as during class loading.
+    pub fn install(
+        self: Box<Self>,
+        world: &mut crate::World,
+        name: &[u8],
+    ) -> crate::world::unit_class_fields::AiScriptHandle {
+        let script = world.scripts.get_or_publish(name, Some(self)).expect("provided script");
+        crate::world::unit_class_fields::AiScriptHandle::from_raw(std::ptr::from_ref(script) as usize)
+    }
 }
 
 impl Scripts {
@@ -378,6 +437,17 @@ pub fn class_action(world: &crate::World, class: &crate::world::UnitClass, id: i
     find_action_in(&world.scripts, class.links.mAIScript.raw() as u64, id)
 }
 
+/// Register a leaf command with the same world that will execute the test unit.
+#[cfg(any(test, feature = "test-world"))]
+pub fn fixture_command(world: &mut crate::World, kind: u32) -> crate::ids::ActionHandle {
+    let mut script = Box::<Script>::default();
+    let id = kind as i32;
+    script.actions.insert(id, new_action(id));
+    let script = script.install(world, format!("fixture command {kind}").as_bytes());
+    let action = find_action_in(&world.scripts, script.raw() as u64, id);
+    crate::ids::ActionHandle::from_u64(action).expect("installed fixture command")
+}
+
 #[cfg(test)]
 pub(super) fn find_action(script: u64, id: i32) -> u64 {
     crate::world::game_hooks::with_world(|w| find_action_in(&w.scripts, script, id))
@@ -393,6 +463,68 @@ fn find_action_in(scripts: &Scripts, script: u64, id: i32) -> u64 {
         .find(|s| std::ptr::from_ref(s.as_ref()) as u64 == script)
         .and_then(|s| s.actions.get(&id))
         .map_or(0, |a| action_addr(a))
+}
+
+/// Bind a unit to the destination's linked script. Include the
+/// instruction order and branch targets in the definition fingerprint.
+/// Script addresses are checked locally but never written to the archive.
+#[cfg(not(test))]
+pub(super) fn command_signature(
+    world: &crate::World,
+    class: &crate::world::UnitClass,
+    kind: u32,
+) -> Option<(crate::ids::ActionHandle, u64)> {
+    let handle = class_action(world, class, kind as i32);
+    let (name, id) = world.scripts.by_action.get(&handle)?;
+    let script = world.scripts.by_name.get(name)?;
+    if name.is_empty() || *id != kind as i32 {
+        return None;
+    }
+    let mut hash = crate::app::capture_record::Fnv::default();
+    hash.u32(u32::try_from(name.len()).ok()?);
+    hash.bytes(name);
+    for (&id, action) in &script.actions {
+        if action.kind != id as u32 || action.kind == DEPARTURE {
+            return None;
+        }
+        hash.i32(id);
+        hash.u32(u32::try_from(action.triggers.len()).ok()?);
+        for trigger in &action.triggers {
+            hash.u8(trigger.any_of.into());
+            hash.u8(trigger.all_of.into());
+            hash.u32(u32::try_from(trigger.conditions.len()).ok()?);
+            for condition in &trigger.conditions {
+                hash.bytes(&condition.to_le_bytes());
+            }
+            for (target, link) in [(trigger.true_id, trigger.true_action), (trigger.false_id, trigger.false_action)] {
+                let expected = if target == 0 { 0 } else { action_addr(script.actions.get(&target)?) };
+                if expected != link {
+                    return None;
+                }
+                hash.i32(target);
+            }
+        }
+    }
+    Some((crate::ids::ActionHandle::from_u64(handle)?, hash.0))
+}
+
+/// Match a simple command against its class script. The archive can bind a
+/// leaf action by script name and kind. Actions with linked triggers or a
+/// departure instruction require a wider definition than this pair.
+#[cfg(not(test))]
+pub(super) fn leaf_command<'w>(
+    world: &'w crate::World,
+    class: &crate::world::UnitClass,
+    kind: u32,
+) -> Option<(&'w [u8], crate::ids::ActionHandle)> {
+    let scripts = &world.scripts;
+    let handle = class_action(world, class, kind as i32);
+    let (name, id) = scripts.by_action.get(&handle)?;
+    let action = scripts.by_name.get(name)?.actions.get(id)?;
+    if action.kind != kind || !action.triggers.is_empty() || action.kind == DEPARTURE {
+        return None;
+    }
+    Some((name, crate::ids::ActionHandle::from_u64(handle)?))
 }
 
 /// The kind (`mType`) of a registered action handle (`None` for 0 or unknown), using a borrowed [`Scripts`].
@@ -413,31 +545,13 @@ pub fn command_kind(world: &crate::World, command: Option<crate::ids::ActionHand
     registered_command(world, command).unwrap_or(0)
 }
 
-/// Copy the instruction while the command is registered. The transfer runs
-/// outside the world borrow and can therefore replace the unit and its command.
-pub(crate) fn departure(scripts: &Scripts, action: u64) -> Option<AircraftDeparture> {
-    let (name, id) = scripts.by_action.get(&action)?;
-    scripts.by_name.get(name)?.actions.get(id)?.departure.as_deref().copied()
-}
-
 /// Copy just one trigger. Evaluating its conditions can run arbitrary game code,
 /// so the next trigger must be looked up again after those callbacks.
-pub fn trigger_view(world: &crate::World, action: u64, index: u32) -> Option<(EeUnitsTrigger, Vec<i64>)> {
+pub(super) fn trigger_view(world: &crate::World, action: u64, index: usize) -> Option<Trigger> {
     let scripts = &world.scripts;
     let (name, id) = scripts.by_action.get(&action)?;
     let a = scripts.by_name.get(name)?.actions.get(id)?;
-    let t = a.triggers.get(index as usize)?;
-    let view = EeUnitsTrigger {
-        conditions: std::ptr::null(),
-        count: t.conditions.len() as u32,
-        all_of: u8::from(t.all_of),
-        any_of: u8::from(t.any_of),
-        true_id: i64::from(t.true_id),
-        false_id: i64::from(t.false_id),
-        true_action: t.true_action,
-        false_action: t.false_action,
-    };
-    Some((view, t.conditions.clone()))
+    a.triggers.get(index).cloned()
 }
 
 /// `EEUnitAction::DeleteScripts`: every script and its actions freed.
@@ -474,13 +588,25 @@ pub fn read_script(file: &mut impl ScriptFile, name: &[u8]) -> Option<Vec<u8>> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn standalone_includes_link_and_reject_missing_or_ambiguous_files() {
+        let mut scripts = UnitScripts::default();
+        scripts.insert(b"Worker", br#"#include("base.tai")"#.to_vec()).unwrap();
+        assert!(scripts.prepare(b"worker").is_err());
+        assert!(scripts.insert(b"WORKER", vec![]).is_err());
+        scripts.insert(b"BASE", b"Idle { AlwaysTrue true(MoveToRepairSite) }".to_vec()).unwrap();
+        let script = scripts.prepare(b"worker").unwrap();
+        let branch = &script.actions[&ACTION_IDLE].triggers[0];
+        assert_eq!(branch.true_id, action_id(b"MoveToRepairSite"));
+        assert_ne!(branch.true_action, 0);
+        assert_eq!(branch.true_action, action_addr(&script.actions[&branch.true_id]));
+        scripts.insert(b"loop", br#"#include("Loop.tai")"#.to_vec()).unwrap();
+        assert!(scripts.prepare(b"loop").is_err());
+    }
+
     struct Files(Vec<(&'static str, &'static str)>);
 
     impl ScriptSource for Files {
-        fn departure(&self) -> AircraftDeparture {
-            AircraftDeparture { distance: 120., flight_time_ms: 800, transfer_to_neutral: |unit| unit + 17 }
-        }
-
         fn read(&mut self, name: &[u8]) -> Option<Vec<u8>> {
             self.0.iter().find(|(n, _)| n.as_bytes() == name).map(|(_, t)| t.as_bytes().to_vec())
         }
@@ -580,21 +706,19 @@ mod tests {
     }
 
     #[test]
-    fn only_the_linked_departure_action_owns_the_transfer() {
+    fn departure_is_resolved_only_by_the_session_that_linked_the_action() {
         let name = b"linked departure";
         let mut files = Files(vec![("linked departure", "Idle\n{\n AlwaysTrue true(SendParatrooperPlaneOffMap)\n}\n")]);
         let script = get_script(name, &mut files);
         let idle = find_action(script, ACTION_IDLE);
         let depart = find_action(script, 1023);
-        let instruction = crate::world::game_hooks::with_world(|world| {
-            assert!(departure(&world.scripts, idle).is_none());
-            assert!(departure(&world.scripts, 0).is_none());
-            assert_eq!(trigger_view(world, idle, 0).unwrap().0.true_action, depart);
-            departure(&world.scripts, depart).unwrap()
+        crate::world::game_hooks::with_world(|world| {
+            assert_ne!(action_kind_in(&world.scripts, idle), Some(DEPARTURE));
+            assert_eq!(action_kind_in(&world.scripts, 0), None);
+            assert_eq!(trigger_view(world, idle, 0).unwrap().true_action, depart);
+            assert_eq!(action_kind_in(&world.scripts, depart), Some(DEPARTURE));
+            assert_eq!(action_kind_in(&Scripts::default(), depart), None);
         });
-        assert_eq!(instruction.distance, 120.);
-        assert_eq!(instruction.flight_time_ms, 800);
-        assert_eq!((instruction.transfer_to_neutral)(8), 25);
     }
 
     #[test]
@@ -651,8 +775,8 @@ mod tests {
             assert_eq!(registered_command(world, crate::ids::ActionHandle::from_u64(1)), None);
             assert_eq!(command_kind(world, crate::ids::ActionHandle::from_u64(idle)), 5000);
             assert_eq!(command_kind(world, None), 0);
-            let (view, ids) = trigger_view(world, idle, 0).unwrap();
-            assert_eq!((view.true_action, view.any_of, ids.len()), (idle, 1, 1));
+            let view = trigger_view(world, idle, 0).unwrap();
+            assert_eq!((view.true_action, view.any_of, view.conditions.len()), (idle, true, 1));
             assert!(trigger_view(world, idle, 1).is_none());
         });
         assert_eq!(find_action(h, 1), 0);

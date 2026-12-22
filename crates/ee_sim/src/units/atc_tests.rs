@@ -33,6 +33,7 @@ struct World {
     atc: Option<crate::ids::AtcId>,
     requeue_on_reroute: Option<AtcRef>,
     append_on_release: Option<(AtcRef, Unit)>,
+    idle_on_release: Option<Unit>,
     released: Vec<usize>,
     clearance_at_release: Vec<bool>,
 }
@@ -51,6 +52,42 @@ impl World {
 }
 
 impl PlaneRecords for World {
+    fn capacity(&self, _: &crate::World, unit: Unit) -> i32 {
+        self.units[&(unit as usize)].capacity as i32
+    }
+    fn tile(&self, _: &crate::World, unit: Unit) -> (i64, i64) {
+        self.units[&(unit as usize)].tile
+    }
+    fn home_base(&self, _: &crate::World, unit: Unit) -> Unit {
+        self.units[&(unit as usize)].home
+    }
+    fn in_container(&self, _: &crate::World, unit: Unit) -> bool {
+        self.units[&(unit as usize)].container
+    }
+    fn position(&self, _: &crate::World, unit: Unit) -> [f32; 3] {
+        self.units[&(unit as usize)].loc
+    }
+    fn traffic_type(&self, _: &crate::World, unit: Unit) -> i64 {
+        self.units[&(unit as usize)].traffic
+    }
+    fn cruise_altitude(&self, _: &crate::World, unit: Unit) -> f32 {
+        self.units[&(unit as usize)].cruise
+    }
+    fn hit_points(&self, _: &crate::World, unit: Unit) -> i32 {
+        self.units[&(unit as usize)].hp as i32
+    }
+    fn command_type(&self, _: &crate::World, unit: Unit) -> i64 {
+        self.units[&(unit as usize)].command
+    }
+    fn family(&self, _: &crate::World, unit: Unit) -> i64 {
+        self.units[&(unit as usize)].family
+    }
+    fn is_aircraft(&self, _: &crate::World, unit: Unit) -> bool {
+        self.units[&(unit as usize)].aircraft
+    }
+    fn unit_id(&self, _: &crate::World, unit: Unit) -> u32 {
+        unit as usize as u32 + 0x1000
+    }
     fn weight(&self, _: &crate::World, unit: Unit) -> i32 {
         self.units[&(unit as usize)].weight as i32
     }
@@ -62,6 +99,11 @@ impl PlaneRecords for World {
             |p| self.units[&(p as usize)].weight as i32,
         )
     }
+    fn release_exiting(&mut self, _: &mut crate::World, airport: Unit, plane: Unit) {
+        if self.unit(airport).exiting == Some(plane) {
+            self.unit(airport).exiting = None;
+        }
+    }
     fn set_clearance(&mut self, _: &mut crate::world::Units, unit: Unit, requested: bool) -> bool {
         let plane = self.unit(unit);
         if requested && plane.hp as i32 <= 0 {
@@ -70,76 +112,10 @@ impl PlaneRecords for World {
         plane.clearance = requested;
         requested
     }
-}
-
-impl AtcHost for World {
-    fn capacity(&mut self, unit: Unit) -> i32 {
-        self.unit(unit).capacity as i32
-    }
-    fn reference(&mut self, unit: Unit) {
+    fn reference(&mut self, _: &mut crate::World, unit: Unit) {
         self.unit(unit).refs += 1;
     }
-    fn dereference(&mut self, unit: Unit) {
-        self.released.push(unit as usize);
-        self.clearance_at_release.push(self.units[&(unit as usize)].clearance);
-        self.unit(unit).refs -= 1;
-        if let Some((control, airport)) = self.append_on_release.take() {
-            add_airport(control, self, airport);
-        }
-    }
-    fn hit_points(&mut self, unit: Unit) -> i32 {
-        self.unit(unit).hp as i32
-    }
-    fn family(&mut self, unit: Unit) -> i64 {
-        self.unit(unit).family
-    }
-    fn command_type(&mut self, unit: Unit) -> i64 {
-        self.unit(unit).command
-    }
-    fn release_exiting(&mut self, airport: Unit, plane: Unit) {
-        if self.unit(airport).exiting == Some(plane) {
-            self.unit(airport).exiting = None;
-        }
-    }
-    fn tile(&mut self, unit: Unit) -> (i64, i64) {
-        self.unit(unit).tile
-    }
-    fn position(&mut self, unit: Unit) -> [f32; 3] {
-        self.unit(unit).loc
-    }
-    fn traffic_type(&mut self, unit: Unit) -> i64 {
-        self.unit(unit).traffic
-    }
-    fn cruise_altitude(&mut self, unit: Unit) -> f32 {
-        self.unit(unit).cruise
-    }
-    fn in_container(&mut self, unit: Unit) -> bool {
-        self.unit(unit).container
-    }
-    fn kill(&mut self, unit: Unit) {
-        self.unit(unit).killed = true;
-        self.unit(unit).hp = 0;
-        if let Some(atc) = self.atc {
-            remove_cargo_weight(AtcRef::new(atc), self, unit);
-        }
-    }
-    fn reroute(&mut self, plane: Unit, target: Unit) {
-        self.unit(plane).home = target;
-        self.unit(plane).rerouted = Some(target);
-        if let Some(control) = self.requeue_on_reroute {
-            assert_eq!(queue_request(control, self, target, plane, 1), 0);
-        }
-    }
-    fn is_aircraft(&mut self, unit: Unit) -> bool {
-        self.unit(unit).aircraft
-    }
-    fn home_base(&mut self, unit: Unit) -> Unit {
-        self.unit(unit).home
-    }
-    fn unit_id(&mut self, unit: Unit) -> u32 {
-        unit as usize as u32 + 0x1000
-    }
-    fn resolve(&mut self, id: u32) -> Unit {
+    fn resolve(&self, _: &crate::World, id: u32) -> Unit {
         let n = id as usize - 0x1000;
         if self.units.contains_key(&n) {
             u(n)
@@ -149,6 +125,69 @@ impl AtcHost for World {
     }
 }
 
+impl World {
+    fn run<P: Phase>(&mut self, control: AtcRef, mut phase: P) -> P::Output {
+        loop {
+            let result = crate::world::game_hooks::with_world_mut(|world| {
+                phase.advance(&mut Traffic { world, control, planes: self })
+            });
+            match result {
+                Continue(result) => return result,
+                Break(Action::Release(unit)) => self.dereference(unit),
+                Break(Action::Kill { unit, .. }) => self.kill(unit),
+                Break(Action::Reroute(plane, target)) => self.reroute(plane, target),
+            }
+        }
+    }
+    fn dereference(&mut self, unit: Unit) {
+        self.released.push(unit as usize);
+        self.clearance_at_release.push(self.units[&(unit as usize)].clearance);
+        self.unit(unit).refs -= 1;
+        if let Some(plane) = self.idle_on_release.take() {
+            self.unit(plane).command = ACTION_IDLE;
+        }
+        if let Some((control, airport)) = self.append_on_release.take() {
+            add_airport(control, self, airport);
+        }
+    }
+    fn kill(&mut self, unit: Unit) {
+        self.unit(unit).killed = true;
+        self.unit(unit).hp = 0;
+        if let Some(atc) = self.atc {
+            crate::world::game_hooks::with_world_mut(|world| {
+                Traffic { world, control: AtcRef(atc), planes: self }.remove_weight(unit)
+            });
+        }
+    }
+    fn reroute(&mut self, plane: Unit, target: Unit) {
+        self.unit(plane).home = target;
+        self.unit(plane).rerouted = Some(target);
+        if let Some(control) = self.requeue_on_reroute {
+            assert_eq!(queue_request(control, self, target, plane, 1), 0);
+        }
+    }
+}
+
+fn add_airport(control: AtcRef, planes: &mut World, airport: Unit) {
+    crate::world::game_hooks::with_world_mut(|world| Traffic { world, control, planes }.add_airport(airport));
+}
+fn queue_request(p: AtcRef, w: &mut World, airport: Unit, unit: Unit, kind: i32) -> i32 {
+    w.run(p, Request::new(airport, unit, Some(kind)))
+}
+fn clear_airport_queue(p: AtcRef, w: &mut World, airport: Unit, kind: i32) -> bool {
+    w.run(p, Departures { mode: Cancel::Idle { airport, filter: kind.into() }, pending: None })
+}
+fn candidates(p: AtcRef, w: &World, airport: Unit) -> Vec<Candidate> {
+    crate::world::game_hooks::with_world(|world| p.control(world).candidates_in(world, w, airport))
+}
+fn destroy(p: AtcRef, w: &mut World) {
+    let mut s = 0;
+    while s < p.slot_count() {
+        w.run(p, ReleaseSlot::new(s));
+        s += 1;
+    }
+    p.with(|a| a.slots.clear());
+}
 fn airport(capacity: i64, room: i64, tile: (i64, i64)) -> U {
     U { capacity, cargo_room: room, hp: 100, tile, ..Default::default() }
 }
@@ -171,6 +210,19 @@ fn world() -> (World, AtcRef) {
         add_airport(p, &mut w, u(n));
     }
     (w, p)
+}
+
+#[test]
+fn restore_replaces_the_saved_control_without_touching_another_players_airports() {
+    let mut arena = crate::World::new();
+    let control = EeUnitsAtc { used_cargo: 0, max_cargo: 24, slots: (1..=3).map(|i| Slot::new(u(i))).collect() };
+    let p = arena.atcs_mut().insert(control.clone());
+    let other = arena.atcs_mut().insert(control.clone());
+    let mut loaded = EeUnitsAtc { used_cargo: -2, max_cargo: 12, slots: vec![Slot::new(u(7))] };
+    loaded.slots[0].takeoff.push_back(Item::new(u(31), 2));
+    RestoreControl(p, loaded.clone()).apply_in(&mut arena);
+    assert_eq!(arena.atcs().get(p), Some(&loaded));
+    assert_eq!(arena.atcs().get(other), Some(&control));
 }
 
 #[test]
@@ -212,29 +264,46 @@ fn room_counts_landings_outside_and_departures_inside() {
     w.unit(u(2)).cargo = vec![u(11), u(12)];
     queue_request(p, &mut w, u(2), u(12), 0);
     // 10 - 2 (plane 10 not inside) + 2 (plane 12 inside, leaving)
-    assert_eq!(room(p, &mut w, 1), 10);
-    assert_eq!(free_cargo_weight(p, &mut w, u(2)), 10);
-    assert_eq!(free_cargo_weight(p, &mut w, u(7)), -1);
+    assert_eq!(with_atc(p.id(), |a| a.slots[1].room(10, |x| x == u(11) || x == u(12), |_| 2)), Some(10));
+    assert_eq!(crate::world::game_hooks::with_world(|world| free_cargo_weight(world, p, &w, u(2))), 10);
+    assert_eq!(crate::world::game_hooks::with_world(|world| free_cargo_weight(world, p, &w, u(7))), -1);
 }
 
 #[test]
 fn candidates_are_the_other_airports_with_room_nearest_first() {
     let (mut w, p) = world();
-    let c = candidates(p, &mut w, u(1));
+    let c = candidates(p, &w, u(1));
     assert_eq!(c.iter().map(|c| c.airport as usize).collect::<Vec<_>>(), vec![3, 2]);
     assert_eq!(c[0].distance, 2.0);
     assert_eq!(c[1].distance, 25.0);
     // equal distances keep the slots' order
     w.unit(u(3)).tile = (3, 4);
-    let c = candidates(p, &mut w, u(1));
+    let c = candidates(p, &w, u(1));
     assert_eq!(c.iter().map(|c| c.airport as usize).collect::<Vec<_>>(), vec![2, 3]);
     // no room: no candidate
     w.unit(u(2)).cargo_room = 0;
-    assert_eq!(candidates(p, &mut w, u(1)).len(), 1);
+    assert_eq!(candidates(p, &w, u(1)).len(), 1);
     // plane 10 stands on airport 1's tile
-    assert_eq!(find_nearest_airport(p, &mut w, u(10)), u(1));
+    assert_eq!(crate::world::game_hooks::with_world(|world| find_nearest_airport(world, p, &w, u(10))), u(1));
     p.with(|a| a.used_cargo = a.max_cargo + 1);
-    assert!(find_nearest_airport(p, &mut w, u(10)).is_null());
+    assert!(crate::world::game_hooks::with_world(|world| find_nearest_airport(world, p, &w, u(10))).is_null());
+}
+
+#[test]
+fn clearing_departures_observes_command_changes_made_by_release() {
+    let (mut w, p) = world();
+    for n in [10, 11, 12] {
+        assert_eq!(queue_request(p, &mut w, u(1), u(n), 0), 0);
+        w.unit(u(n)).clearance = true;
+    }
+    w.unit(u(11)).command = ACTION_IDLE;
+    w.idle_on_release = Some(u(12));
+    assert!(!clear_airport_queue(p, &mut w, u(1), -1));
+    assert!(clear_airport_queue(p, &mut w, u(1), 0));
+    assert_eq!(w.released, [11, 12]);
+    assert_eq!(w.clearance_at_release, [false, false]);
+    assert_eq!(p.with(|a| a.slots[0].takeoff[0].unit_ptr()), u(10));
+    assert!(p.with(|a| a.slots[0].takeoff.len() == 1));
 }
 
 #[test]
@@ -267,14 +336,23 @@ fn queue_position_and_length_read_the_home_airport() {
     queue_request(p, &mut w, u(2), u(12), 1);
     w.unit(u(11)).home = u(2);
     w.unit(u(12)).home = u(2);
-    assert_eq!(queue_position(p, &mut w, u(11), AirportQueue::Takeoff), 1);
-    assert_eq!(queue_position(p, &mut w, u(11), AirportQueue::Landing), -1);
-    assert_eq!(queue_position(p, &mut w, u(12), AirportQueue::Landing), 0);
-    assert_eq!(queue_length(p, u(2)), 2);
-    assert_eq!(queue_length(p, u(1)), 0);
-    assert!(remove_from_takeoff_queues(p, &mut w, u(10)));
-    assert!(!remove_from_takeoff_queues(p, &mut w, u(10)));
-    remove_plane(p, &mut w, u(2), u(12));
+    assert_eq!(
+        crate::world::game_hooks::with_world(|world| queue_position(world, p, &w, u(11), AirportQueue::Takeoff)),
+        1
+    );
+    assert_eq!(
+        crate::world::game_hooks::with_world(|world| queue_position(world, p, &w, u(11), AirportQueue::Landing)),
+        -1
+    );
+    assert_eq!(
+        crate::world::game_hooks::with_world(|world| queue_position(world, p, &w, u(12), AirportQueue::Landing)),
+        0
+    );
+    assert_eq!(p.with(|a| a.queue_length(2)), 2);
+    assert_eq!(p.with(|a| a.queue_length(1)), 0);
+    assert!(w.run(p, Departures { mode: Cancel::First(u(10)), pending: None }));
+    assert!(!w.run(p, Departures { mode: Cancel::First(u(10)), pending: None }));
+    w.run(p, Request::new(u(2), u(12), None));
     assert!(p.with(|a| a.slots[1].landing.is_empty()));
 }
 
@@ -287,16 +365,16 @@ fn takeoffs_clear_until_the_first_still_leaving() {
     w.unit(u(10)).loc = [0.0, 0.0, 1.0]; // 1 >= 20 * 0.05 + 0: done
     w.unit(u(11)).hp = 0; // dead: dropped
     w.unit(u(12)).loc = [0.0, 0.0, 0.5]; // still climbing
-    assert!(!update_takeoffs(p, &mut w, 1));
+    assert!(!w.run(p, Takeoffs { slot: 1, ..Default::default() }));
     assert_eq!(p.with(|a| a.slots[1].takeoff.iter().map(|i| i.unit.raw()).collect::<Vec<_>>()), vec![12]);
     assert!(w.units[&12].clearance);
     assert!(!w.units[&10].clearance);
     // type 2: by distance (sqrt 6) from the airport
     w.unit(u(12)).traffic = 2;
     w.unit(u(12)).loc = [2.0, 1.0, 1.0];
-    assert!(!update_takeoffs(p, &mut w, 1));
+    assert!(!w.run(p, Takeoffs { slot: 1, ..Default::default() }));
     w.unit(u(12)).loc = [2.0, 1.0, 1.01];
-    assert!(update_takeoffs(p, &mut w, 1));
+    assert!(w.run(p, Takeoffs { slot: 1, ..Default::default() }));
 }
 
 #[test]
@@ -309,7 +387,7 @@ fn landings_stop_at_the_first_landed_and_reroute_an_overfull_airport() {
     });
     w.unit(u(1)).cargo_room = -4; // overfull: -4 - 6 < -2
     w.unit(u(11)).container = true;
-    assert!(update_landings(p, &mut w, 0));
+    assert!(w.run(p, Landings::default()));
     // plane 10 went to the nearest airport with room (3), plane 11 landed and left the queue, 12 is untouched
     assert_eq!(w.units[&10].rerouted, Some(u(3)));
     assert_eq!(p.with(|a| a.slots[2].landing.iter().map(|i| i.unit.raw()).collect::<Vec<_>>()), vec![10]);
@@ -324,16 +402,25 @@ fn landings_stop_at_the_first_landed_and_reroute_an_overfull_airport() {
 fn a_lost_airport_kills_low_departures_and_sends_landings_away() {
     let (mut w, p) = world();
     w.unit(u(12)).weight = 20; // no airport has room for it
-    add_cargo_weight(p, &mut w, u(10));
-    add_cargo_weight(p, &mut w, u(11));
-    add_cargo_weight(p, &mut w, u(12));
+    crate::world::game_hooks::with_world_mut(|world| {
+        let weight = w.weight(world, u(10));
+        add_cargo_weight(world, p, weight)
+    });
+    crate::world::game_hooks::with_world_mut(|world| {
+        let weight = w.weight(world, u(11));
+        add_cargo_weight(world, p, weight)
+    });
+    crate::world::game_hooks::with_world_mut(|world| {
+        let weight = w.weight(world, u(12));
+        add_cargo_weight(world, p, weight)
+    });
     queue_request(p, &mut w, u(1), u(10), 0);
     queue_request(p, &mut w, u(1), u(11), 1);
     p.with(|a| a.slots[0].landing.push_back(Item::new(u(12), 1)));
     w.unit(u(12)).refs += 1;
     w.unit(u(1)).hp = 0;
     w.atc = Some(p.id());
-    update(p, &mut w);
+    w.run(p, Airports::default());
     assert!(w.units[&10].killed);
     assert_eq!(w.units[&11].rerouted, Some(u(3)));
     assert!(w.units[&12].killed);
@@ -351,9 +438,12 @@ fn rerouting_can_reenter_the_control_before_the_lost_airport_is_removed() {
     let (mut w, p) = world();
     assert_eq!(queue_request(p, &mut w, u(1), u(10), 1), 0);
     w.requeue_on_reroute = Some(p);
-    remove_airport(p, &mut w, u(1));
+    w.run(p, Airports { remove: Some(u(1)), ..Default::default() });
     assert_eq!(w.units[&10].home, u(3));
-    assert_eq!(queue_position(p, &mut w, u(10), AirportQueue::Landing), 0);
+    assert_eq!(
+        crate::world::game_hooks::with_world(|world| queue_position(world, p, &w, u(10), AirportQueue::Landing)),
+        0
+    );
     assert_eq!(w.units[&10].refs, 1);
     assert_eq!(w.units[&1].refs, 0);
     destroy(p, &mut w);
@@ -363,17 +453,20 @@ fn rerouting_can_reenter_the_control_before_the_lost_airport_is_removed() {
 #[test]
 fn replaced_planes_hand_over_their_entries_and_weight() {
     let (mut w, p) = world();
-    add_cargo_weight(p, &mut w, u(10));
+    crate::world::game_hooks::with_world_mut(|world| {
+        let weight = w.weight(world, u(10));
+        add_cargo_weight(world, p, weight)
+    });
     queue_request(p, &mut w, u(1), u(10), 1);
     queue_request(p, &mut w, u(2), u(10), 0);
     w.unit(u(11)).weight = 3;
-    replace_units(p, &mut w, &[(10, 11)]);
+    w.run(p, Swaps { remaining: &[(10, 11)], sweep: None });
     assert_eq!(p.with(|a| a.used_cargo), 3);
     assert_eq!(p.with(|a| a.slots[1].takeoff[0].unit_ptr()), u(11));
     assert_eq!((w.units[&10].refs, w.units[&11].refs), (0, 2));
     // no aircraft any more: out of every queue
     w.unit(u(12)).aircraft = false;
-    replace_units(p, &mut w, &[(11, 12)]);
+    w.run(p, Swaps { remaining: &[(11, 12)], sweep: None });
     assert!(p.with(|a| a.slots.iter().all(|s| s.landing.is_empty() && s.takeoff.is_empty())));
     assert_eq!(p.with(|a| a.used_cargo), 0);
 }
@@ -390,7 +483,7 @@ fn repair_turns_ids_into_units_and_drops_the_missing() {
     a.slots.push(s);
     a.slots.push(Slot::new(u(0x1077)));
     let p = AtcRef::new(alloc_atc(a));
-    assert_eq!(repair_pointers(p, &mut w), 0);
+    crate::world::game_hooks::with_world_mut(|world| Traffic { world, control: p, planes: &mut w }.repair());
     assert_eq!(p.with(|a| a.slots.len()), 1);
     assert_eq!(p.with(|a| a.slots[0].airport_ptr()), u(1));
     assert_eq!(p.with(|a| a.slots[0].landing.iter().map(|i| i.unit.raw()).collect::<Vec<_>>()), vec![10]);
@@ -407,7 +500,7 @@ fn the_checksum_and_the_dump_read_every_entry() {
     let queues = p.with(|atc| atc.clone());
     assert_eq!(queues.checksum_with(|unit| unit.raw() as u32 + 0x1000), 24 + 3 + ids);
     let mut lines = Vec::new();
-    dump(p, &mut w, |line| lines.push(line));
+    crate::world::game_hooks::with_world(|world| dump(world, p, &w, &mut lines));
     assert_eq!(lines.len(), 7);
     assert_eq!(lines[0], "EEAirTrafficControl::DumpOOSInformation - The max cargo weight is 24\n");
     assert_eq!(lines[3], "EEAirTrafficControl::DumpOOSInformation - The Airport 1 ID is #00001002\n");
@@ -453,10 +546,10 @@ fn removing_a_plane_reenters_before_revocation_and_keeps_the_next_item() {
         w.unit(u(n)).clearance = true;
     }
     w.append_on_release = Some((p, u(4)));
-    remove_from_entry(p, &mut w, 0, u(10));
+    w.run(p, Sweep::new(0, Selection::Remove(u(10))));
     assert_eq!(p.slot_count(), 4);
-    assert_eq!(p.airport(3), u(4));
-    assert_eq!(p.item(0, true, 0).unwrap().unit_ptr(), u(11));
+    assert_eq!(p.with(|a| a.slot_airport(3)), u(4));
+    assert_eq!(p.with(|a| a.slots[0].takeoff[0].unit_ptr()), u(11));
     assert_eq!(w.released, [10]);
     assert_eq!(w.clearance_at_release, [true]);
     assert!(!w.units[&10].clearance);
@@ -484,4 +577,312 @@ fn retirement_keeps_the_controller_visible_and_rechecks_generation_after_callbac
     assert_eq!(state.apply_in(&mut world), None);
     assert_eq!(world.player_by_handle(player).unwrap().objects.mAirTraffic[0], None);
     assert!(world.atcs().get(replacement).is_some());
+}
+
+#[test]
+fn equal_controller_ids_keep_aircraft_load_and_routing_in_the_supplied_world() {
+    let mut planes = World::default();
+    planes.add(1, airport(4, 4, (0, 0)));
+    planes.add(2, airport(8, 8, (3, 4)));
+    planes.add(10, plane(2));
+    let mut first = crate::World::new();
+    let mut second = crate::World::new();
+    let control =
+        AtcRef::new(first.atcs_mut().insert(EeUnitsAtc { slots: vec![Slot::new(u(1))], max_cargo: 4, used_cargo: 0 }));
+    let other = second.atcs_mut().insert(EeUnitsAtc { slots: vec![Slot::new(u(2))], max_cargo: 8, used_cargo: 0 });
+    assert_eq!(control.id(), other);
+    let weight = planes.weight(&first, u(10));
+    add_cargo_weight(&mut first, control, weight);
+    assert_eq!(control.control(&first).used_cargo, 2);
+    assert_eq!(control.control(&second).used_cargo, 0);
+    assert_eq!(free_cargo_weight(&first, control, &planes, u(1)), 4);
+    assert_eq!(free_cargo_weight(&second, control, &planes, u(1)), -1);
+    assert_eq!(find_nearest_airport(&first, control, &planes, u(10)), u(1));
+    assert_eq!(find_nearest_airport(&second, control, &planes, u(10)), u(2));
+}
+
+#[test]
+fn registered_planes_and_callbacks_stay_with_the_queue_owner() {
+    use crate::world::game_hooks::TestOwner;
+    fn fixture() -> (TestOwner, AtcId, Unit, Unit) {
+        let mut world = crate::World::new();
+        let id = world.atcs_mut().insert(EeUnitsAtc::default());
+        let mut airport = Box::new(crate::world::Unit::new(true));
+        airport.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        airport.complex.mCargoRoom = 5;
+        let (base, airport) = world.units_mut().insert(airport, false);
+        let mut plane = Box::new(crate::world::Unit::new(true));
+        plane.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        plane.unit.mHitPoints = 100;
+        plane.complex.mHomeBase = Some(base);
+        let (_, plane) = world.units_mut().insert(plane, false);
+        (TestOwner(std::sync::Mutex::new(world)), id, airport as Unit, plane as Unit)
+    }
+    let (a, id, airport, plane) = fixture();
+    let (b, other, second, _) = fixture();
+    assert_eq!(id, other);
+    (&a as &dyn GameWorld).update(|world| add_airport_in(world, id, airport));
+    (&b as &dyn GameWorld).update(|world| add_airport_in(world, other, second));
+    assert_eq!((&a as &dyn GameWorld).update(|sim_world| host_queue_request(&a, id, airport, plane, 0, sim_world)), 0);
+    assert_eq!(
+        (&b as &dyn GameWorld).update(|sim_world| host_queue_request(&b, other, airport, plane, 0, sim_world)),
+        3
+    );
+    let state = |owner: &dyn GameWorld| {
+        owner.inspect(|world| {
+            let count = world.atcs().get(id).unwrap().slots[0].takeoff.len();
+            (
+                count,
+                request_queued(world, id, plane),
+                airport_room(world, id, airport),
+                nearest_airport(world, id, plane),
+            )
+        })
+    };
+    assert_eq!(state(&a), (1, true, 5, airport));
+    assert_eq!(state(&b), (0, false, -1, second));
+    (&a as &dyn GameWorld).update(|sim_world| host_remove_plane(&a, id, airport, plane, sim_world));
+    assert_eq!(state(&a), (0, false, 5, airport));
+    (&a as &dyn GameWorld).update(|sim_world| ee_units_atc_remove_airport(&a, id, airport, sim_world));
+    (&b as &dyn GameWorld).update(|sim_world| ee_units_atc_remove_airport(&b, other, second, sim_world));
+}
+
+#[test]
+fn borrowed_departures_resume_in_their_own_world_after_release() {
+    fn queued<'a>(world: &'a mut crate::World, planes: &'a mut Planes) -> (Traffic<'a, Planes>, Unit) {
+        let control = AtcRef(world.atcs_mut().insert(EeUnitsAtc::default()));
+        let mut insert = || {
+            let mut unit = Box::new(crate::world::Unit::new(true));
+            unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.unit.mHitPoints = 100;
+            world.units_mut().insert(unit, false).1 as Unit
+        };
+        let airport = insert();
+        let plane = insert();
+        let mut t = Traffic { world, control, planes };
+        t.add_airport(airport);
+        assert_eq!(Request::new(airport, plane, Some(0)).advance(&mut t), Continue(0));
+        (t, plane)
+    }
+    let (mut a, mut b) = (crate::World::new(), crate::World::new());
+    let (mut left, mut right) = (Planes, Planes);
+    let (mut first, dead) = queued(&mut a, &mut left);
+    let (mut second, live) = queued(&mut b, &mut right);
+    assert_eq!(first.control.id(), second.control.id());
+    let id = first.world.units().id_of_handle(dead as u64).unwrap();
+    first.world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 0;
+    let mut tick = Airports::default();
+    assert_eq!(tick.advance(&mut first), Break(Action::Release(dead)));
+    assert_eq!(first.item(0, true, 0), Some(dead));
+    assert_eq!(Airports::default().advance(&mut second), Continue(()));
+    first.world.units_mut().release_holder(id).unwrap();
+    assert_eq!(tick.advance(&mut first), Continue(()));
+    assert_eq!(first.world.units().holders(id), Some(1));
+    assert_eq!(first.item(0, true, 0), None);
+    assert_eq!(second.item(0, true, 0), Some(live));
+    assert!(second.world.units().get_by_handle(live as u64).unwrap().complex.mIsClearanceGranted);
+
+    // A retained release finishes queue cleanup in this borrow. The last
+    // holder yields to the destructor before removing the same queue item.
+    for retained in [true, false] {
+        let mut world = crate::World::new();
+        let mut planes = Planes;
+        let (queue, unit) = queued(&mut world, &mut planes);
+        let id = queue.world.units().id_of_handle(unit as u64).unwrap();
+        queue.world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 0;
+        if !retained {
+            queue.world.units_mut().release_holder(id).unwrap();
+        }
+        let mut job = OneController { source: Controller::Known(queue.control), phase: Airports::default() };
+        let outcome = job.drain(queue.world);
+        if retained {
+            assert!(matches!(outcome, Continue(())));
+            assert_eq!(queue.world.units().holders(id), Some(1));
+        } else {
+            assert!(matches!(outcome,Break(Delivery::Last(p,_)) if p==unit));
+            assert_eq!(queue.item(0, true, 0), Some(unit));
+            assert!(matches!(job.drain(queue.world), Continue(())));
+        }
+        assert_eq!(queue.item(0, true, 0), None);
+    }
+}
+
+#[test]
+fn player_traffic_keeps_the_current_controller_and_follows_rebound_slots() {
+    struct Pause(bool);
+    impl Phase for Pause {
+        type Output = ();
+        fn advance(&mut self, _: &mut Traffic<'_, impl PlaneRecords>) -> ControlFlow<Action> {
+            if self.0 {
+                return Continue(());
+            }
+            self.0 = true;
+            Break(Action::Release(std::ptr::null_mut()))
+        }
+    }
+
+    let mut world = crate::World::new();
+    let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
+    initialize_player(&mut world, player);
+    let controls = world.player_by_handle(player).unwrap().objects.mAirTraffic;
+    let mut traffic = PlayerTraffic::new(player.into(), std::array::from_fn(|_| Pause(false)));
+    assert!(traffic.advance(&mut world).is_break());
+    assert_eq!(traffic.active.map(AtcRef::id), controls[0]);
+    let next = world.atcs_mut().insert(EeUnitsAtc::default());
+    world.player_by_handle_mut(player).unwrap().objects.mAirTraffic = [None, None, Some(next), None];
+    assert!(traffic.advance(&mut world).is_break());
+    assert_eq!(traffic.active.map(AtcRef::id), Some(next));
+    assert!(traffic.advance(&mut world).is_continue());
+    assert_eq!(traffic.phases.map(|phase| phase.0), [true, false, true, false]);
+}
+
+#[test]
+fn retiring_traffic_waits_for_each_airport_release_before_detaching_the_controller() {
+    use crate::world::game_hooks::{GameWorld, TestOwner};
+    let mut world = crate::World::new();
+    let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
+    world.install_player_from_handle(crate::ids::PlayerId::new(1).unwrap(), player);
+    initialize_player(&mut world, player);
+    let controls = world.player_by_handle(player).unwrap().objects.mAirTraffic;
+    let owner = TestOwner(std::sync::Mutex::new(world));
+    let session: &dyn GameWorld = &owner;
+    if let Some(pending) = session.update(|world| PendingTraffic::begin(world, player)) {
+        session.update(|sim_world| pending.finish(session, sim_world));
+    }
+    session.update(|sim_world| replace_player_units(session, player, &[], sim_world));
+    let mut retire = RetireTraffic::new(player);
+    let (unit, release) = session.update(|world| {
+        let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        world.units_mut().add_holder(id);
+        let mut slot = Slot::new(std::ptr::null_mut());
+        slot.airport = UnitPtrHandle::from_raw(handle as usize);
+        world.atcs_mut().get_mut(controls[2].unwrap()).unwrap().slots.push(slot);
+        let release = retire.advance(world).unwrap();
+        assert_eq!(world.player_by_handle(player).unwrap().objects.mAirTraffic, [None, None, controls[2], controls[3]]);
+        (id, release)
+    });
+    session.update(|sim_world| release.release(session, sim_world));
+    session.update(|world| {
+        assert_eq!(world.units().holders(unit), Some(1));
+        assert!(retire.advance(world).is_none());
+        assert_eq!(world.player_by_handle(player).unwrap().objects.mAirTraffic, [None; 4]);
+        assert!(controls.into_iter().flatten().all(|id| world.atcs().get(id).is_none()));
+    });
+}
+
+#[test]
+fn takeoff_cancellation_keeps_its_original_queue_after_an_aircraft_changes_control() {
+    let mut world = crate::World::new();
+    let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
+    let id = crate::ids::PlayerId::new(1).unwrap();
+    world.install_player_from_handle(id, player);
+    initialize_player(&mut world, player);
+    let controls = world.player_by_handle(player).unwrap().objects.mAirTraffic;
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mAirTrafficType = 1;
+    let slot = crate::ids::ClassId::new(1);
+    world.unit_classes_mut().insert(slot, class);
+    let mut plane = Box::new(crate::world::Unit::new(true));
+    plane.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    plane.unit.mUnitClass = Some(slot);
+    plane.rts.mPlayer = Some(id);
+    let (_, unit) = world.units_mut().insert(plane, true);
+    world.unit_ids.register(42, unit as usize);
+    let mut order = ClearOrder { id: 42, queue: None };
+    assert!(matches!(order.advance(&mut world), Continue(false)));
+    assert!(world.unit_ids.unregister(42, unit as usize));
+    assert!(order.select(&world).is_none());
+    let mut queue = Controller::Airport { unit, traffic: None };
+    assert_eq!(Some(queue.resolve(&world).unwrap().id()), controls[0]);
+    let mut request = Controller::Aircraft(unit);
+    assert_eq!(Some(request.resolve(&world).unwrap().id()), controls[0]);
+    world.class_mut(slot).unwrap().fields.mAirTrafficType = 2;
+    assert_eq!(Some(request.resolve(&world).unwrap().id()), controls[0]);
+    assert_eq!(Some(Controller::Aircraft(unit).resolve(&world).unwrap().id()), controls[1]);
+    assert_eq!(Some(queue.resolve(&world).unwrap().id()), controls[0]);
+    let selected = order.queue.as_mut().unwrap();
+    assert_eq!(Some(selected.source.resolve(&world).unwrap().id()), controls[0]);
+    assert!(matches!(selected.phase.mode,Cancel::Idle{airport,filter:DepartureFilter::All} if airport as u64 == unit));
+    let mut remove = Controller::Airport { unit, traffic: Some(3) };
+    assert_eq!(Some(remove.resolve(&world).unwrap().id()), controls[2]);
+    let mut invalid = Controller::Airport { unit, traffic: Some(0) };
+    assert!(invalid.resolve(&world).is_none());
+}
+
+#[test]
+fn a_lost_plane_credits_only_its_live_controller_and_resets_collisions() {
+    let mut world = crate::World::new();
+    let id = crate::ids::PlayerId::new(1).unwrap();
+    world.set_player(id, Box::new(crate::world::Player::new()));
+    let player = world.player_handle(id);
+    initialize_player(&mut world, player);
+    let controls = world.player(id).unwrap().objects.mAirTraffic;
+    let first = AtcRef(controls[0].unwrap());
+    let second = AtcRef(controls[1].unwrap());
+    add_cargo_weight(&mut world, first, 8);
+    add_cargo_weight(&mut world, second, 7);
+    let slot = crate::ids::ClassId::new(1);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mAirTrafficType = 2;
+    class.fields.mWeight = 3;
+    class.fields.mCategory = 7;
+    world.unit_classes_mut().insert(slot, class);
+    let mut plane = Box::new(crate::world::Unit::new(true));
+    plane.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    plane.rts.mPlayer = Some(id);
+    plane.unit.mUnitClass = Some(slot);
+    plane.complex.mCollisionResolutionCount = 5.;
+    let (key, unit) = world.units_mut().insert(plane, true);
+    let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+    (&owner as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| lose_unit(&owner, unit, sim_world));
+    let world = owner.0.into_inner().unwrap();
+    assert_eq!(first.control(&world).used_cargo, 8);
+    assert_eq!(second.control(&world).used_cargo, 4);
+    let plane = &world.units().get(key).unwrap().complex;
+    assert_eq!(plane.mCollisionResolutionCount, 0.);
+    assert_eq!(plane.mCollisionTile.mX, -10000);
+}
+
+#[test]
+fn native_air_traffic_binds_saved_ids_once_and_rejects_partial_queues() {
+    use crate::ids::{PlayerId, SavedUnitId};
+
+    let mut world = crate::World::new();
+    let owner = PlayerId::new(2).unwrap();
+    world.set_player(owner, Box::new(crate::world::Player::new()));
+    let player = world.player_handle(owner);
+    initialize_player(&mut world, player);
+    let control = world.player(owner).unwrap().objects.mAirTraffic[3].unwrap();
+    let mut insert = |id| {
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.mUnitID = id;
+        let (key, handle) = world.units_mut().insert(unit, false);
+        world.units_mut().register_saved_id(SavedUnitId::new(id), key);
+        (key, handle)
+    };
+    let (base, airport) = insert(0x0200_0001);
+    let (incoming, landing) = insert(0x0200_0002);
+    let (outgoing, takeoff) = insert(0x0200_0003);
+    let mut slot = Slot::new(0x0200_0001usize as Unit);
+    slot.landing.push_back(Item::new(0x0200_0002usize as Unit, 1));
+    slot.takeoff.push_back(Item::new(0x0200_0004usize as Unit, 3));
+    let mut saved = std::array::from_fn(|_| EeUnitsAtc::default());
+    saved[3] = EeUnitsAtc { slots: vec![slot], max_cargo: 10, used_cargo: 4 };
+
+    assert_eq!(restore_native(&mut world, player, &saved), Err("unresolved native air traffic unit"));
+    assert_eq!(world.units().holders(base), Some(1));
+    assert!(world.atcs().get(control).unwrap().slots.is_empty());
+    saved[3].slots[0].takeoff[0] = Item::new(0x0200_0003usize as Unit, 3);
+    restore_native(&mut world, player, &saved).unwrap();
+    let current = world.atcs().get(control).unwrap();
+    let bound = &current.slots[0];
+    assert_eq!(bound.airport_ptr() as u64, airport);
+    assert_eq!(bound.landing[0].unit_ptr() as u64, landing);
+    assert_eq!(bound.takeoff[0].unit_ptr() as u64, takeoff);
+    assert_eq!(current.checksum(&world), 0x0600_0006 + 1 + 3 + 10 + 4);
+    assert_eq!(restore_native(&mut world, player, &saved), Err("native air traffic already installed"));
+    for key in [base, incoming, outgoing] {
+        assert_eq!(world.units().holders(key), Some(2));
+    }
 }

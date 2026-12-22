@@ -2,8 +2,7 @@ use super::*;
 
 /// a zeroed row (every field of the generated record is an integer, float or byte array)
 fn row() -> EEUnitClassRecord {
-    // SAFETY: all-zero bytes are a valid value of every field
-    unsafe { std::mem::zeroed() }
+    Default::default()
 }
 
 fn input() -> EeUnitsUnitClassFillIn {
@@ -155,10 +154,6 @@ fn the_lookups_passed_in_and_the_influence() {
 
 struct OneScript;
 impl crate::units::script::ScriptSource for OneScript {
-    fn departure(&self) -> crate::units::script::AircraftDeparture {
-        unreachable!("no departure in this script")
-    }
-
     fn read(&mut self, name: &[u8]) -> Option<Vec<u8>> {
         (name == b"ucf_test_patrol").then(|| b"GetNextPatrolPoint\n{\n}\n".to_vec())
     }

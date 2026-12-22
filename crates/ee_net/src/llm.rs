@@ -4,7 +4,7 @@
 //! live in `ee_sim/src/ai/llm.rs`. All network I/O runs on the game's single Tokio networking runtime
 //! ([`crate::runtime::NetHandle`]) using `reqwest` with `rustls` (`ring` backend) and real wall-clock timeouts.
 //!
-//! `ee_sim` never imports this module directly; `ee_game` registers a thin bridge into `ee_sim::ai::llm` at startup.
+//! `ee_sim` never imports this module directly; `ee_game` dispatches requests and supplies replies at AI tick boundaries.
 
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -58,6 +58,12 @@ impl LlmClient {
     }
 }
 
+/// Sample the same cached initialization result that controls dispatch. This
+/// opens no connection and does not start the fallback network runtime.
+pub fn available() -> bool {
+    shared_http_client().is_ok()
+}
+
 /// Dispatches `req` on the active `ee_net` Tokio runtime (`NetHandle` installed via
 /// `ee_net::net::ffi_protocol::initialize_with_runtime`, falling back to a shared `NetRuntime` if no protocol
 /// has been initialized with one).
@@ -87,7 +93,7 @@ fn shared_http_client() -> Result<reqwest::Client, String> {
 
 fn active_net_handle() -> NetHandle {
     let mut proto = 0usize;
-    if crate::net::ffi_protocol::ee_net_pr_get(0, &mut proto) == crate::net::qhost::ERROR_OK {
+    if crate::net::ffi_protocol::pr_get(0, &mut proto) == crate::net::qhost::ERROR_OK {
         if let Some(handle) = crate::net::ffi_protocol::protocol_runtime(proto) {
             return handle;
         }

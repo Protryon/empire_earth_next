@@ -2,7 +2,7 @@
 //! sets: every call is made again and every result line must be the golden's. `golden_checksum.txt` holds the first
 //! 60 sequences; `EE_CHECKSUM_GOLDEN=<file>` replays a longer run.
 
-use super::checksum::EeErrorChecksum;
+use super::checksum::ErrorChecksum;
 
 fn unhex(s: &str) -> Vec<u8> {
     if s == "-" {
@@ -20,7 +20,7 @@ fn hex(b: &[u8]) -> String {
 
 /// -> (lines checked, sequences with a differing line, the first difference)
 fn replay(text: &str) -> (usize, usize, Option<String>) {
-    let mut sets = vec![EeErrorChecksum::new(true); 3];
+    let mut sets = vec![ErrorChecksum::new(true); 3];
     let (mut checked, mut failed, mut skipping, mut first) = (0, 0, false, None);
     for (number, line) in text.lines().enumerate() {
         let f: Vec<&str> = line.split(' ').collect();
@@ -30,7 +30,7 @@ fn replay(text: &str) -> (usize, usize, Option<String>) {
         let n = |k: usize| -> usize { f[k].parse().unwrap() };
         let got = match f[0] {
             "seq" => {
-                sets = (0..3).map(|k| EeErrorChecksum::new(f[2 + k] == "1")).collect();
+                sets = (0..3).map(|k| ErrorChecksum::new(f[2 + k] == "1")).collect();
                 skipping = false;
                 None
             }
@@ -47,7 +47,7 @@ fn replay(text: &str) -> (usize, usize, Option<String>) {
                 None
             }
             "new" => {
-                sets[n(1)] = EeErrorChecksum::new(f[2] == "1");
+                sets[n(1)] = ErrorChecksum::new(f[2] == "1");
                 None
             }
             "total" => {

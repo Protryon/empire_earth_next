@@ -6,20 +6,22 @@
 //! The C++ keeps the decal's placement helpers (`EEPlaceImpactDecal`, `EEPlaceTrackDecal`), its constructor's
 //! terrain walk, and the particle's pool.
 
+use crate::gfx::effect_kinds::EffectKind;
+use crate::gfx::effect_state::SaveVersion;
 use ee_base::math::types::Ge3DPoint;
 
 use crate::gfx::draw_list::{DrawList, SpriteKind};
 use crate::gfx::effect_2d::Effect2DHost;
+use crate::gfx::effect_common::Ground;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_state::{
     ambient_step, load_ambient, load_particle, particle_set_up, particle_step, particle_update, save_ambient,
     save_particle, EeGfxEffectRecord, EeGfxParticleSetUp, EffectFile,
 };
 use crate::gfx::effects::EeGfxColor;
-use crate::gfx::ffi_effect::Ground;
 
 /// `kEffect2DBattlefieldAmbient`, `kEffect2DParticle`.
-pub const EE_GFX_EFFECT_KIND_DECAL: i32 = 0x32;
+pub const EE_GFX_EFFECT_KIND_DECAL: EffectKind = EffectKind(0x32);
 pub use crate::gfx::effect_state::EE_GFX_EFFECT_KIND_PARTICLE_2D;
 
 /// The alpha reference of the graphic effect's object (0 without one).
@@ -55,13 +57,13 @@ pub fn decal<H: Effect2DHost>(
                 let t = r.ambient.transformation;
                 r.position = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
             }
-            h.move_to_point(r.position);
+            h.move_to_position(r);
             r.bounding_radius = g.size;
             res
         }
         // 0xdeab2: the age and size for the draw (flag 2: growing over the first tenth of life), render queue 0
         EeGfxEffect3DOp::Queue => {
-            let res = h.base_queue();
+            let res = h.base_queue(r);
             if res == 0 {
                 {
                     let a = &mut r.ambient;
@@ -109,15 +111,15 @@ fn particle<H: Effect2DHost>(
             let s = EeGfxParticleSetUp { int_param1: g.int_param1, param2: g.param2, param3: g.param3 };
             {
                 r.bounding_radius = g.size;
-                particle_set_up(r, &s);
+                particle_set_up(&h.effect_random(), r, &s);
             }
             h.object_media()
         }
         // 0xe4833: moved by the game time since the last move (`Update`), then render queue 4; 7 once it dies
         EeGfxEffect3DOp::Queue => {
-            let mut res = h.base_queue();
+            let mut res = h.base_queue(r);
             if res == 0 {
-                let tick = h.particle_tick(r.position);
+                let tick = h.particle_tick(r.display_position(r.position));
                 let ground = h.particle_ground();
                 res = particle_update(r, &tick, &mut Ground(&ground));
                 if res == 0 {
@@ -129,7 +131,7 @@ fn particle<H: Effect2DHost>(
         // 0xe5078: a sprite in the effect's colour from the start size to the size, fading with age (flag 1: glowing,
         // else blended)
         EeGfxEffect3DOp::DrawPass6 => {
-            let p = r.particle;
+            let p = r.display_particle();
             let color = EeGfxColor { red: g.param5, green: g.param6, blue: g.param7 };
             let size = (g.size - g.start_size) * p.draw_age + g.start_size;
             let kind = if g.flag1 { SpriteKind::Glow } else { SpriteKind::Blended };
@@ -148,13 +150,12 @@ fn particle<H: Effect2DHost>(
         // 0xe520d: 7 once its duration is over; else at the position the move left
         EeGfxEffect3DOp::Step => {
             let now = h.particle_tick(r.position).now;
-            let mut moved = false;
-            let res = particle_step(r, now, &mut moved);
-            if moved {
-                r.position = r.particle.draw_position;
-                h.move_to_point(r.position);
+            match particle_step(r, now) {
+                Err(result) => return result,
+                Ok(Some(at)) => h.move_to_point(r, at),
+                Ok(None) => {}
             }
-            res
+            0
         }
         _ => 0,
     }
@@ -167,8 +168,7 @@ pub fn decal_file<H: Effect2DHost, F: EffectFile>(
     load: bool,
     r: &mut EeGfxEffectRecord,
     f: &mut F,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
     h: &mut H,
 ) -> i32 {
     if load {
@@ -179,7 +179,7 @@ pub fn decal_file<H: Effect2DHost, F: EffectFile>(
             return save_particle(r, f);
         }
         let mut loaded = false;
-        let res = load_particle(r, f, major, minor, &mut loaded);
+        let res = load_particle(r, f, version, &mut loaded);
         if loaded {
             r.particle.draw_position = r.position;
             r.particle.duration = h.particle_tick(r.position).duration as i32 as f32;

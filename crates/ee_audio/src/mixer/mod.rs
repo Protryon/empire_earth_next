@@ -11,7 +11,7 @@ pub mod mixer;
 pub mod device;
 
 #[cfg(not(test))]
-pub mod ffi;
+pub mod real;
 
 /// cbindgen:ignore
 pub mod plugin;

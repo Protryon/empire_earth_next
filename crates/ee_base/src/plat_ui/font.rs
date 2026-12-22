@@ -1,21 +1,19 @@
-//! PlatFont (include/platform/PlatFont.h): GDI's metrics rebuilt from the font's tables, glyphs rendered by code
+//! The game's fonts: GDI's metrics rebuilt from the font's tables, glyphs rendered by code
 //! point (U+0020..U+00FF when the font is created, the others on first use), text drawn into pixel buffers. The port
 //! of `src/Platform/Common/PlatFont.cpp`; the bitmaps come from `ttf.rs`, the bytes stb_truetype made. Text is UTF-8
 //! (decision D6): a stray byte, a surrogate or a character the font lacks draws `?` (what the bytes Windows-1252
 //! leaves undefined drew before).
 
 use std::collections::BTreeMap;
-use std::ffi::{c_char, c_int, c_void};
 use std::sync::Mutex;
 
-use crate::plat_core::c_text;
 use crate::plat_core::utf8;
 
 use crate::plat_ui::ttf::{self, FontInfo};
 
-/// `PlatFontMetrics`: font metrics.
+/// A font's metrics (GDI's `TEXTMETRIC`).
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
-pub struct PlatFontMetrics {
+pub struct FontMetrics {
     pub height: i32,
     pub ascent: i32,
     pub descent: i32,
@@ -27,28 +25,16 @@ pub struct PlatFontMetrics {
     pub last_char: u8,
 }
 
-/// `PlatFontTarget`: the C header's layout.
-#[repr(C)]
+/// A clip rectangle for [`draw_into`].
 #[derive(Clone, Copy)]
-pub struct PlatFontTarget {
-    pub pixels: *mut c_void,
-    pub pitch: i32,
-    pub width: i32,
-    pub height: i32,
-    pub flags: u32,
-    pub scale: f32,
-}
-
-/// `PlatFontRect`
-#[derive(Clone, Copy)]
-pub struct PlatFontRect {
+pub struct FontRect {
     pub left: i32,
     pub top: i32,
     pub right: i32,
     pub bottom: i32,
 }
 
-/// `PLAT_FONT_TARGET_PREMULTIPLIED`
+/// [`draw_into`]'s flag: the target's pixels are premultiplied.
 pub const TARGET_PREMULTIPLIED: u32 = 0x1;
 
 /// `text` as a NUL-terminated buffer; a NUL inside ends the C string there.
@@ -82,7 +68,7 @@ impl Registry {
         Registry { faces: Vec::new(), aliases: Vec::new() }
     }
 
-    /// `PlatFontRegister`: `data` must stay valid (C: the font data, kept in place).
+    /// Registers a face over its font file's bytes.
     pub fn register(&mut self, face: &[u8], bold: bool, italic: bool, data: &'static [u8]) -> bool {
         if data.len() < 12 {
             return false;
@@ -138,9 +124,9 @@ pub struct Glyph {
     coverage: Vec<u8>,
 }
 
-/// What `PlatFont*` points at.
-pub struct PlatFont {
-    metrics: PlatFontMetrics,
+/// A font: a registered face at a height and style, its glyphs rendered.
+pub struct Font {
+    metrics: FontMetrics,
     antialiased: bool,
     underline: bool,
     synthetic_bold: bool,
@@ -152,11 +138,6 @@ pub struct PlatFont {
     extra: Mutex<BTreeMap<u32, Box<Glyph>>>,
     info: FontInfo<'static>,
     scale: f32,
-    face: Vec<u8>,
-    height: i32,
-    bold: i32,
-    italic: i32,
-    scaled: Mutex<BTreeMap<i32, Box<PlatFont>>>,
 }
 
 /// The character a code point is drawn as: a stray byte or a surrogate is U+FFFD.
@@ -193,12 +174,12 @@ fn create(
     registry: &Registry,
     face_name: &[u8],
     height: i32,
-    bold: i32,
-    italic: i32,
-    underline: i32,
-    antialiased: i32,
-) -> Option<Box<PlatFont>> {
-    let face = registry.find_face(face_name, bold != 0, italic != 0)?;
+    bold: bool,
+    italic: bool,
+    underline: bool,
+    antialiased: bool,
+) -> Option<Font> {
+    let face = registry.find_face(face_name, bold, italic)?;
     let info = face.info;
     let units_per_em = info.face.units_per_em() as i32;
     // usWinAscent / usWinDescent (OS/2), else hhea's ascender / descender
@@ -219,7 +200,7 @@ fn create(
     } else {
         (if height < 0 { height.wrapping_neg() } else { 12 }) as f32 / units_per_em as f32
     };
-    let mut m = PlatFontMetrics {
+    let mut m = FontMetrics {
         ascent: round(win_ascent as f32 * scale),
         descent: round(win_descent as f32 * scale),
         ..Default::default()
@@ -232,7 +213,7 @@ fn create(
     m.external_leading = external.max(0);
     m.first_char = 0x20;
     m.last_char = 0xFF;
-    let synthetic_bold = bold != 0 && !face.bold;
+    let synthetic_bold = bold && !face.bold;
     let thick = round(units_per_em as f32 * scale / 14.0);
     let mut glyphs: Vec<Glyph> = Vec::with_capacity(256);
     let mut max_advance = 0;
@@ -245,10 +226,10 @@ fn create(
     }
     m.max_char_width = max_advance;
     m.ave_char_width = if average > 0 { round(average as f32 * scale) } else { glyphs[b'x' as usize].advance };
-    Some(Box::new(PlatFont {
+    Some(Font {
         metrics: m,
-        antialiased: antialiased != 0,
-        underline: underline != 0,
+        antialiased,
+        underline,
         synthetic_bold,
         underline_offset: (m.descent + 1) / 2,
         underline_thickness: if thick > 0 { thick } else { 1 },
@@ -256,12 +237,7 @@ fn create(
         extra: Mutex::new(BTreeMap::new()),
         info,
         scale,
-        face: face_name.to_vec(),
-        height,
-        bold,
-        italic,
-        scaled: Mutex::new(BTreeMap::new()),
-    }))
+    })
 }
 
 fn u16_be(d: &[u8], at: usize) -> i32 {
@@ -274,8 +250,22 @@ fn i16_be(d: &[u8], at: usize) -> i32 {
     u16_be(d, at) as u16 as i16 as i32
 }
 
-impl PlatFont {
-    pub fn metrics(&self) -> PlatFontMetrics {
+impl Font {
+    /// A font of the registered face closest to `face_name` (`None` when no face is registered). `height` is GDI's:
+    /// positive the cell height, negative the em height, 0 a 12-pixel em.
+    pub fn new(
+        face_name: &[u8],
+        height: i32,
+        bold: bool,
+        italic: bool,
+        underline: bool,
+        antialiased: bool,
+    ) -> Option<Font> {
+        let registry = REGISTRY.lock().unwrap_or_else(|e| e.into_inner());
+        create(&registry, face_name, height, bold, italic, underline, antialiased)
+    }
+
+    pub fn metrics(&self) -> FontMetrics {
         self.metrics
     }
 
@@ -292,36 +282,6 @@ impl PlatFont {
 
     pub fn measure(&self, text: &[u8]) -> i32 {
         utf8::chars(text).map(|(_, cp, _)| self.with_glyph(cp, |g| g.advance)).sum()
-    }
-
-    fn scaled(&self, registry: &Registry, scale: f32) -> *const PlatFont {
-        #[allow(clippy::neg_cmp_op_on_partial_ord)] // a NaN is "no scale" here, as the C's !(s > 1.01f)
-        if !(scale > 1.01f32) {
-            return self as *const PlatFont;
-        }
-        let key = (scale * 64.0).round() as i32;
-        let mut map = self.scaled.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(s) = map.get(&key) {
-            return s.as_ref() as *const PlatFont;
-        }
-        let h = if self.height != 0 { self.height } else { -12 };
-        let new_height = (h as f32 * scale).round() as i32;
-        match create(
-            registry,
-            &self.face,
-            new_height,
-            self.bold,
-            self.italic,
-            i32::from(self.underline),
-            i32::from(self.antialiased),
-        ) {
-            None => self as *const PlatFont,
-            Some(s) => {
-                let p = s.as_ref() as *const PlatFont;
-                map.insert(key, s);
-                p
-            }
-        }
     }
 }
 
@@ -367,7 +327,7 @@ fn fill(pixels: &mut [u8], pitch: usize, c: Clip, rect: Clip, color: u32) {
 
 #[allow(clippy::too_many_arguments)]
 fn draw_glyph(
-    f: &PlatFont,
+    f: &Font,
     g: &Glyph,
     pixels: &mut [u8],
     pitch: usize,
@@ -404,14 +364,14 @@ fn draw_glyph(
 /// Draws `text` into a writable BGRA pixel slice (`height` rows of `pitch` bytes).
 #[allow(clippy::too_many_arguments)]
 pub fn draw_into(
-    font: &PlatFont,
+    font: &Font,
     text: &[u8],
     x: i32,
     y: i32,
     color: u32,
     opaque: bool,
     background: u32,
-    clip: Option<PlatFontRect>,
+    clip: Option<FontRect>,
     pixels: &mut [u8],
     pitch: usize,
     width: i32,
@@ -464,8 +424,6 @@ pub fn draw_into(
     }
 }
 
-// ---- the C functions (platform/PlatFont.h)
-
 include!(concat!(env!("OUT_DIR"), "/builtin_fonts.rs"));
 
 /// The built-in Liberation Sans faces (regular, bold): the game's Tahoma, for the iced UI
@@ -505,117 +463,23 @@ fn builtin_faces() -> [&'static [u8]; 12] {
 }
 
 /// Registers the twelve Liberation Sans/Serif/Mono faces built into the binary (Arial, Times New Roman, Courier New,
-/// each in its four styles, plus Tahoma and MS Sans Serif aliased to Arial). Replaces `src/Platform/Common/PlatFontData.c`.
-#[allow(non_snake_case)]
-pub fn PlatFontRegisterBuiltIn() -> c_int {
+/// each in its four styles, plus Tahoma and MS Sans Serif aliased to Arial) -> whether every face loaded.
+pub fn register_builtin_fonts() -> bool {
     let names: [&[u8]; 3] = [b"Arial", b"Times New Roman", b"Courier New"];
     let mut reg = REGISTRY.lock().unwrap_or_else(|e| e.into_inner());
-    let mut ok = 1;
+    let mut ok = true;
     for (i, data) in builtin_faces().into_iter().enumerate() {
         let (face, bold, italic) = (names[i / 4], i % 2 == 1, i % 4 >= 2);
-        if !reg.register(face, bold, italic, data) {
-            ok = 0;
-        }
+        ok &= reg.register(face, bold, italic, data);
     }
     reg.alias(b"Tahoma", b"Arial");
     reg.alias(b"MS Sans Serif", b"Arial");
     ok
 }
 
-/// # Safety
-/// `face` and `data` as the C header documents; `data` stays valid while fonts of the face exist.
-#[allow(non_snake_case)]
-pub unsafe fn PlatFontRegister(
-    face: *const c_char,
-    bold: c_int,
-    italic: c_int,
-    data: *const c_void,
-    size: u32,
-) -> c_int {
-    if face.is_null() || data.is_null() || size < 12 {
-        return 0;
-    }
-    let data: &'static [u8] = std::slice::from_raw_parts(data as *const u8, size as usize);
-    let ok =
-        REGISTRY.lock().unwrap_or_else(|e| e.into_inner()).register(c_text::bytes(face), bold != 0, italic != 0, data);
-    i32::from(ok)
-}
-
-/// Creates a font from the registered faces (safe wrapper over `REGISTRY` + `create`).
-pub fn create_font(
-    face_name: &[u8],
-    height: i32,
-    bold: bool,
-    italic: bool,
-    underline: bool,
-    antialiased: bool,
-) -> Option<Box<PlatFont>> {
-    let registry = REGISTRY.lock().unwrap_or_else(|e| e.into_inner());
-    create(
-        &registry,
-        face_name,
-        height,
-        i32::from(bold),
-        i32::from(italic),
-        i32::from(underline),
-        i32::from(antialiased),
-    )
-}
-
-/// # Safety
-/// `face` is NULL or a NUL-terminated string.
-#[allow(non_snake_case)]
-pub unsafe fn PlatFontCreate(
-    face: *const c_char,
-    height: i32,
-    bold: c_int,
-    italic: c_int,
-    underline: c_int,
-    antialiased: c_int,
-) -> *mut PlatFont {
-    let name = c_text::bytes(face);
-    let font = {
-        let registry = REGISTRY.lock().unwrap_or_else(|e| e.into_inner());
-        create(&registry, name, height, bold, italic, underline, antialiased)
-    };
-    font.map_or(std::ptr::null_mut(), Box::into_raw)
-}
-
-/// # Safety
-/// `font` is NULL or came from `PlatFontCreate` and has not been destroyed.
-#[allow(non_snake_case)]
-pub unsafe fn PlatFontDestroy(font: *mut PlatFont) {
-    if !font.is_null() {
-        drop(Box::from_raw(font));
-    }
-}
-
-/// # Safety
-/// `font` is NULL or a live font.
-#[allow(non_snake_case)]
-pub unsafe fn PlatFontScaled(font: *const PlatFont, scale: f32) -> *const PlatFont {
-    if font.is_null() {
-        return font;
-    }
-    let registry = REGISTRY.lock().unwrap_or_else(|e| e.into_inner());
-    (*font).scaled(&registry, scale)
-}
-
-/// # Safety
-/// `font` is live, `out` writable.
-#[allow(non_snake_case)]
-pub unsafe fn PlatFontGetMetrics(font: *const PlatFont, out: *mut PlatFontMetrics) {
-    *out = (*font).metrics;
-}
-
-/// # Safety
-/// `text` holds `length` bytes.
-#[allow(non_snake_case)]
-pub unsafe fn PlatFontMeasure(font: *const PlatFont, text: *const c_char, length: u32) -> i32 {
-    if length == 0 {
-        return 0;
-    }
-    (*font).measure(std::slice::from_raw_parts(text.cast::<u8>(), length as usize))
+/// Registers a face over its font file's bytes -> false when they are no font.
+pub fn register_font(face: &[u8], bold: bool, italic: bool, data: &'static [u8]) -> bool {
+    REGISTRY.lock().unwrap_or_else(|e| e.into_inner()).register(face, bold, italic, data)
 }
 
 #[cfg(test)]

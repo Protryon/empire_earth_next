@@ -1,0 +1,12 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4402,7 +4402,8 @@
+     if not u or (u.amount or 0) <= 0 or (h and (#h.units < 3 or view.time >= h.release))
+             or (fled and view.time - fled < M.RAID.gap_ms)
+             or #ai.memory{enemy = true, buildings = true, armed = true, near = {u.x, u.y, G.TOWER_AVOID}, limit = 1} > 0
+-            or #ai.seen{enemy = true, armed = true, near = {u.x, u.y, 9}, limit = 2} >= 2 then
++            or #ai.seen{enemy = true, category = "soldier", near = {u.x, u.y, 9}, limit = 2} >= 2
++            or #ai.seen{enemy = true, category = "ship", armed = true, near = {u.x, u.y, 9}, limit = 1} > 0 then
+         if h then
+             print(string.format("classic_lua metal.leave patch=%d held=%d n=%d", patch, view.time - h.created, #h.units))
+             G.disband(a, h)

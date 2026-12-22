@@ -1,56 +1,44 @@
-//! The Low-Level Engine's Time Manager whole in Rust (`src/Low-Level Engine/Time Manager` before; LLE lane round 3):
-//! the polled countdown `TMPoll`, the system-timer wrapper `TMTimer`, and the clocks `TMGetTime`, `TMGetMicroTime`,
-//! `TMGetTimeOfDay` with their initialisation. C++ keeps the class names callers use: `TMPoll` is a class holding
-//! one [`EeTimePoll`] record by value (its size and alignment are the original's 0x20 / 8, so the classes that embed
-//! a poll keep their layout) with inline forwarders; `TMTimer` owns an [`EeTimeTimer`]; `TMInitialize` registers
-//! [`ee_time_shutdown`] with the engine's shutdown list.
+//! The Low-Level Engine's Time Manager (`src/Low-Level Engine/Time Manager` before): the polled countdown
+//! [`TimePoll`], the game's timer [`Timer`], and the clocks [`current_time`], [`TimeState::micro_time`] and
+//! [`time_of_day`] with their initialisation.
 //!
-//! Kept bit for bit (the golden): `TMPoll::sCounterFrequency` is ONE shared value that every new poll overwrites
-//! (ticks per millisecond, or per microsecond for a microsecond poll, or 1 without a counter), so a microsecond poll
-//! would rescale every millisecond poll made before it. Every poll the game makes (20 constructions) is a millisecond
-//! poll on the same counter, so the shared value never changes after the first poll: kept as it was rather than
-//! fixed, which no caller would see. The arithmetic is the Windows build's: `unsigned long` is 32 bits, the times
-//! are `int64_t`, a delay compares with the elapsed time signed.
-//!
-//! `golden_time.txt` is the trace of the original units (`tests/time/tm_golden.cpp`); `golden.rs` replays it.
-
-#[cfg(test)]
-mod golden;
+//! `TimePoll`'s shared frequency ([`TimeState::poll_frequency`]) is ONE value that every new poll overwrites (ticks
+//! per millisecond, or per microsecond for a microsecond poll, or 1 without a counter), so a microsecond poll would
+//! rescale every millisecond poll made before it. Every poll the game makes is a millisecond poll on the same
+//! counter, so the shared value never changes after the first poll. A delay compares with the elapsed time signed.
 
 use std::cell::Cell;
-use std::ffi::{c_int, c_void};
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicPtr, AtomicU32, Ordering::Relaxed};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering::Relaxed};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
-use crate::plat_core::time as plat;
+use crate::plat_core::time::{self as plat, SystemTimer};
+use crate::ts::Event;
 
-/// The platform clocks the Time Manager reads (`platform/PlatTime.h`).
+/// The platform clocks the Time Manager reads (`plat_core::time`).
 pub trait Clock {
-    /// `PlatCounterFrequency`: ticks per second, 0 without a counter.
+    /// Ticks per second, 0 without a counter.
     fn counter_frequency(&self) -> i64;
-    /// `PlatCounterTicks`.
     fn counter_ticks(&self) -> i64;
-    /// `PlatTimeMilliseconds`.
     fn milliseconds(&self) -> u32;
 }
 
 /// The platform's clocks.
-pub struct PlatClock;
+pub struct SystemClock;
 
-impl Clock for PlatClock {
+impl Clock for SystemClock {
     fn counter_frequency(&self) -> i64 {
-        plat::PlatCounterFrequency()
+        plat::counter_frequency()
     }
     fn counter_ticks(&self) -> i64 {
-        plat::PlatCounterTicks()
+        plat::counter_ticks()
     }
     fn milliseconds(&self) -> u32 {
-        plat::PlatTimeMilliseconds()
+        plat::milliseconds()
     }
 }
 
-/// The Time Manager's shared values: `TMPoll::sCounterFrequency` and `TMInitialize`'s time base (the original's
-/// `gCounterFrequency`, `gMicrosecondFrequency`, `gHasPerformanceCounter`).
+/// The Time Manager's shared values: the polls' frequency and [`initialize`]'s time base.
 pub struct TimeState {
     poll_frequency: AtomicI64,
     has_counter: AtomicBool,
@@ -67,7 +55,7 @@ impl TimeState {
             per_microsecond: AtomicU32::new(0),
         }
     }
-    /// `TMPoll::sCounterFrequency`.
+    /// The counter ticks per unit of the last poll made.
     pub fn poll_frequency(&self) -> i64 {
         self.poll_frequency.load(Relaxed)
     }
@@ -80,7 +68,7 @@ impl TimeState {
         )
     }
 
-    /// `TMInitialize` without the timer resolution and the shutdown registration: the counter's frequencies.
+    /// [`initialize`] without the timer resolution: the counter's frequencies.
     pub fn initialize(&self, clock: &impl Clock) {
         let frequency = clock.counter_frequency();
         let has = frequency != 0;
@@ -91,10 +79,10 @@ impl TimeState {
         }
     }
 
-    /// `TMGetTime`: milliseconds, `pinned` instead when it is not negative (EE-SIM's scripted editor).
-    pub fn time(&self, clock: &impl Clock, pinned: i64) -> u32 {
-        if pinned >= 0 {
-            return pinned as u32;
+    /// Milliseconds on the counter (the millisecond clock without one), or `pinned` (EE-SIM's scripted editor).
+    pub fn time(&self, clock: &impl Clock, pinned: Option<u32>) -> u32 {
+        if let Some(pinned) = pinned {
+            return pinned;
         }
         if self.has_counter.load(Relaxed) {
             // 32-bit milliseconds on every data model: the times go into 32-bit message fields
@@ -103,11 +91,11 @@ impl TimeState {
         clock.milliseconds()
     }
 
-    /// `TMGetMicroTime`: microseconds from the counter (an f32 division, truncated), milliseconds without one.
+    /// Microseconds from the counter (an f32 division, truncated), milliseconds without one.
     pub fn micro_time(&self, clock: &impl Clock) -> i64 {
         if self.has_counter.load(Relaxed) {
             let per_us = f32::from_bits(self.per_microsecond.load(Relaxed));
-            // cvttss2si: in range for any counter value (2^62 ticks over at least 1 tick per microsecond)
+            // in range for any counter value (2^62 ticks over at least 1 tick per microsecond)
             return (clock.counter_ticks() as f32 / per_us) as i64;
         }
         clock.milliseconds() as i64
@@ -124,40 +112,50 @@ impl Default for TimeState {
 pub static TIME: TimeState = TimeState::new();
 
 thread_local! {
-    /// The time pinned on this thread (EE-SIM's scripted editor), -1 for none.
-    static PINNED: Cell<i64> = const { Cell::new(-1) };
+    /// The time pinned on this thread (EE-SIM's scripted editor).
+    static PINNED: Cell<Option<u32>> = const { Cell::new(None) };
 }
 
-/// `TMPoll`'s data (the original's members, in its order): a polled countdown on the counter (or the millisecond
-/// clock without one).
-#[repr(C)]
+/// The unit of a [`TimePoll`]'s delay.
+#[repr(u32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct EeTimePoll {
+pub enum TimeUnit {
+    #[default]
+    Milliseconds = 0,
+    Microseconds = 1,
+}
+
+/// A polled countdown on the counter (or the millisecond clock without one): the whole periods passed since the
+/// last poll. Embedded by value in game records, so it stays a plain `Copy` value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct TimePoll {
     /// Counter ticks (or milliseconds) at the start of the current period.
     pub start_time: i64,
     /// The time already elapsed in the period when paused (0: not paused).
     pub pause_remaining: i64,
-    /// 0: milliseconds, 1: microseconds.
-    pub time_unit: u32,
+    pub time_unit: TimeUnit,
     pub time_delay: u32,
     /// The system has a high-resolution counter.
     pub use_counter: bool,
     pub running: bool,
 }
 
-impl EeTimePoll {
-    /// The constructor: a poll firing every `delay` (ms, or us for unit 1); sets the shared frequency.
-    pub fn new(state: &TimeState, clock: &impl Clock, mut delay: u32, unit: u32, start: bool) -> Self {
-        let divisor: i64 = if unit != 0 { 1_000_000 } else { 1000 };
+impl TimePoll {
+    /// A poll firing every `delay` `unit`s; sets the shared frequency.
+    pub fn new(state: &TimeState, clock: &impl Clock, mut delay: u32, unit: TimeUnit, start: bool) -> Self {
+        let divisor: i64 = match unit {
+            TimeUnit::Milliseconds => 1000,
+            TimeUnit::Microseconds => 1_000_000,
+        };
         let frequency = clock.counter_frequency();
-        let mut poll = EeTimePoll::default();
+        let mut poll = TimePoll::default();
         if frequency != 0 {
             poll.use_counter = true;
             state.poll_frequency.store(frequency / divisor, Relaxed);
             poll.start_time = clock.counter_ticks();
         } else {
             // the millisecond clock counts milliseconds: only a microsecond delay is converted (at least 1)
-            if unit != 0 {
+            if unit == TimeUnit::Microseconds {
                 delay /= 1000;
             }
             if delay == 0 {
@@ -190,7 +188,7 @@ impl EeTimePoll {
         if self.use_counter {
             (clock.counter_ticks(), 1)
         } else {
-            (clock.milliseconds() as i64, if self.time_unit == 1 { 1000 } else { 1 })
+            (clock.milliseconds() as i64, if self.time_unit == TimeUnit::Microseconds { 1000 } else { 1 })
         }
     }
 
@@ -258,323 +256,221 @@ impl EeTimePoll {
     }
 }
 
-/// `TMTimer`'s results (lle/LowLevelEngineCore.h).
-pub const EE_TIME_OK: c_int = 0;
-pub const EE_TIME_NOT_FOUND: c_int = 3;
-pub const EE_TIME_BUSY: c_int = 5;
-
-/// The system timers a [`EeTimeTimer`] starts (`platform/PlatTime.h`).
-pub trait TimerHost {
-    fn milliseconds(&self) -> u32;
-    /// `PlatTimerStartCallback` with the timer's procedure ([`ee_time_timer_proc`]) and `user`.
-    fn start_callback(&self, interval: u32, periodic: bool, user: *mut c_void) -> u32;
-    fn start_event(&self, interval: u32, periodic: bool, event: *mut c_void) -> u32;
-    fn stop(&self, id: u32) -> bool;
+/// Why a [`Timer`] call did nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TimerError {
+    /// The timer runs: stop it first.
+    Busy,
+    /// The timer does not run.
+    NotRunning,
+    /// The timer has no callback or event to fire.
+    NoTarget,
+    /// The system timer could not be started.
+    Refused,
 }
 
-/// The platform's timers.
-pub struct PlatTimers;
-
-impl TimerHost for PlatTimers {
-    fn milliseconds(&self) -> u32 {
-        plat::PlatTimeMilliseconds()
-    }
-    fn start_callback(&self, interval: u32, periodic: bool, user: *mut c_void) -> u32 {
-        plat::start_callback(interval, periodic, Some(ee_time_timer_proc), user)
-    }
-    fn start_event(&self, interval: u32, periodic: bool, event: *mut c_void) -> u32 {
-        plat::start_event(interval, periodic, event)
-    }
-    fn stop(&self, id: u32) -> bool {
-        plat::PlatTimerStop(id) != 0
-    }
-}
-
-/// A user callback of a callback timer.
-pub type EeTimeCallback = Option<fn(*mut c_void)>;
-
-/// `TMTimer`: a system timer that calls a callback or sets an event, once or periodically. The procedure runs on the
-/// platform's timer thread, so every field is atomic (the original raced on plain fields).
-pub struct EeTimeTimer {
-    callback: Mutex<EeTimeCallback>,
-    parameter: AtomicPtr<c_void>,
-    /// The event's platform handle (the original kept the `TSEvent*` and read its handle at Start).
-    event: AtomicPtr<c_void>,
-    timer_type: AtomicU32,
-    unknown10: AtomicU32,
-    /// Milliseconds.
-    interval: AtomicU32,
-    start_time: AtomicU32,
-    timer_id: AtomicU32,
-    repeating: AtomicBool,
-    running: AtomicBool,
-}
-
-impl EeTimeTimer {
-    /// A stopped timer with an interval (ms, or us for unit 1, kept in ms) and no callback or event.
-    pub fn new(interval: u32, unit: u32, repeating: bool) -> Self {
-        EeTimeTimer {
-            callback: Mutex::new(None),
-            parameter: AtomicPtr::new(std::ptr::null_mut()),
-            event: AtomicPtr::new(std::ptr::null_mut()),
-            timer_type: AtomicU32::new(0),
-            unknown10: AtomicU32::new(0),
-            interval: AtomicU32::new(interval / if unit != 0 { 1000 } else { 1 }),
-            start_time: AtomicU32::new(0),
-            timer_id: AtomicU32::new(0),
-            repeating: AtomicBool::new(repeating),
-            running: AtomicBool::new(false),
-        }
-    }
-
-    fn running(&self) -> bool {
-        self.running.load(Relaxed)
-    }
-
-    /// Runs `set` unless the timer runs (then `EE_TIME_BUSY`).
-    fn when_stopped(&self, set: impl FnOnce()) -> c_int {
-        if self.running() {
-            return EE_TIME_BUSY;
-        }
-        set();
-        EE_TIME_OK
-    }
-
-    pub fn set_callback(&self, callback: EeTimeCallback, parameter: *mut c_void) -> c_int {
-        self.when_stopped(|| {
-            *self.callback.lock().unwrap_or_else(|e| e.into_inner()) = callback;
-            self.parameter.store(parameter, Relaxed);
+impl std::fmt::Display for TimerError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            TimerError::Busy => "the timer runs",
+            TimerError::NotRunning => "the timer does not run",
+            TimerError::NoTarget => "the timer has no callback or event",
+            TimerError::Refused => "the system timer could not be started",
         })
     }
-    pub fn set_event(&self, event: *mut c_void) -> c_int {
-        self.when_stopped(|| self.event.store(event, Relaxed))
+}
+
+impl std::error::Error for TimerError {}
+
+/// What a [`Timer`] fires.
+#[derive(Clone)]
+pub enum TimerTarget {
+    /// A callback, called on the timer's thread.
+    Callback(Arc<dyn Fn() + Send + Sync>),
+    /// An event to set.
+    Event(Arc<Event>),
+}
+
+impl std::fmt::Debug for TimerTarget {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            TimerTarget::Callback(_) => f.write_str("Callback"),
+            TimerTarget::Event(_) => f.write_str("Event"),
+        }
     }
-    pub fn set_interval(&self, interval: u32, unit: u32) -> c_int {
-        self.when_stopped(|| {
-            self.interval.store(interval / if unit != 0 { 1000 } else { 1 }, Relaxed);
-            self.unknown10.store(0, Relaxed);
-        })
-    }
-    pub fn set_repeating(&self, repeating: bool) -> c_int {
-        self.when_stopped(|| self.repeating.store(repeating, Relaxed))
-    }
-    pub fn set_timer_type(&self, timer_type: u32) -> c_int {
-        self.when_stopped(|| self.timer_type.store(timer_type, Relaxed))
+}
+
+#[derive(Debug)]
+struct TimerInner {
+    target: Option<TimerTarget>,
+    interval: Duration,
+    repeating: bool,
+    /// The running system timer.
+    system: Option<SystemTimer>,
+}
+
+/// `TMTimer`: a system timer that calls a callback or sets an event, once or periodically, and measures the time
+/// since it last started. Its settings change only while it is stopped. Dropping it stops it.
+#[derive(Debug)]
+pub struct Timer {
+    inner: Mutex<TimerInner>,
+    /// [`plat::milliseconds`] when the timer started, or last fired a repeating callback.
+    start_time: Arc<AtomicU32>,
+}
+
+impl Timer {
+    /// A stopped timer with no callback or event.
+    pub fn new(interval: Duration, repeating: bool) -> Self {
+        Timer {
+            inner: Mutex::new(TimerInner { target: None, interval, repeating, system: None }),
+            start_time: Arc::new(AtomicU32::new(0)),
+        }
     }
 
-    /// Starts the system timer; `EE_TIME_NOT_FOUND` when the platform refuses it.
-    pub fn start(&self, host: &impl TimerHost) -> c_int {
-        if self.running() {
-            return EE_TIME_BUSY;
+    fn lock(&self) -> MutexGuard<'_, TimerInner> {
+        self.inner.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The timer runs: started and not stopped, and not a one-shot timer that fired.
+    pub fn is_running(&self) -> bool {
+        Self::running(&self.lock())
+    }
+
+    fn running(inner: &TimerInner) -> bool {
+        inner.system.as_ref().is_some_and(SystemTimer::is_running)
+    }
+
+    /// Runs `set` unless the timer runs.
+    fn when_stopped(&self, set: impl FnOnce(&mut TimerInner)) -> Result<(), TimerError> {
+        let mut inner = self.lock();
+        if Self::running(&inner) {
+            return Err(TimerError::Busy);
         }
-        self.start_time.store(host.milliseconds(), Relaxed);
-        let interval = self.interval.load(Relaxed);
-        let repeating = self.repeating.load(Relaxed);
-        let id = if self.timer_type.load(Relaxed) == 0 {
-            host.start_callback(interval, repeating, self as *const Self as *mut c_void)
-        } else {
-            host.start_event(interval, repeating, self.event.load(Relaxed))
+        set(&mut inner);
+        Ok(())
+    }
+
+    /// What the timer fires (none: it cannot start).
+    pub fn set_target(&self, target: Option<TimerTarget>) -> Result<(), TimerError> {
+        self.when_stopped(|inner| inner.target = target)
+    }
+    pub fn set_callback(&self, callback: impl Fn() + Send + Sync + 'static) -> Result<(), TimerError> {
+        self.set_target(Some(TimerTarget::Callback(Arc::new(callback))))
+    }
+    pub fn set_event(&self, event: Arc<Event>) -> Result<(), TimerError> {
+        self.set_target(Some(TimerTarget::Event(event)))
+    }
+    /// The interval (a system timer's is at least 1 ms).
+    pub fn set_interval(&self, interval: Duration) -> Result<(), TimerError> {
+        self.when_stopped(|inner| inner.interval = interval)
+    }
+    pub fn set_repeating(&self, repeating: bool) -> Result<(), TimerError> {
+        self.when_stopped(|inner| inner.repeating = repeating)
+    }
+
+    /// Starts the system timer.
+    pub fn start(&self) -> Result<(), TimerError> {
+        let mut inner = self.lock();
+        if Self::running(&inner) {
+            return Err(TimerError::Busy);
+        }
+        let target = inner.target.clone().ok_or(TimerError::NoTarget)?;
+        self.start_time.store(plat::milliseconds(), Relaxed);
+        let (interval, repeating) = (inner.interval, inner.repeating);
+        let system = match target {
+            TimerTarget::Event(event) => SystemTimer::event(interval, repeating, event),
+            TimerTarget::Callback(callback) => {
+                let start_time = Arc::clone(&self.start_time);
+                SystemTimer::callback(interval, repeating, move || {
+                    if repeating {
+                        start_time.store(plat::milliseconds(), Relaxed); // the elapsed time from this firing
+                    }
+                    callback();
+                })
+            }
         };
-        self.timer_id.store(id, Relaxed);
-        if id != 0 {
-            self.running.store(true, Relaxed);
-            EE_TIME_OK
-        } else {
-            EE_TIME_NOT_FOUND
-        }
+        inner.system = Some(system.map_err(|_| TimerError::Refused)?);
+        Ok(())
     }
 
-    /// Stops the timer; `EE_TIME_NOT_FOUND` when it does not run or cannot be stopped.
-    pub fn stop(&self, host: &impl TimerHost) -> c_int {
-        if self.running() && host.stop(self.timer_id.load(Relaxed)) {
-            self.running.store(false, Relaxed);
-            return EE_TIME_OK;
-        }
-        EE_TIME_NOT_FOUND
+    /// Stops the timer.
+    pub fn stop(&self) -> Result<(), TimerError> {
+        self.stop_elapsed().map(drop)
     }
 
-    /// Stops the timer -> (result, the milliseconds since it last started, the remaining time: always 0); the
-    /// outputs are written only on success.
-    pub fn stop_elapsed(&self, host: &impl TimerHost) -> (c_int, Option<(u32, u32)>) {
-        if !self.running() {
-            return (EE_TIME_NOT_FOUND, None);
+    /// Stops the timer -> the time since it started (or last fired, repeating with a callback).
+    pub fn stop_elapsed(&self) -> Result<Duration, TimerError> {
+        let now = plat::milliseconds();
+        let system = self.lock().system.take().ok_or(TimerError::NotRunning)?;
+        if !system.stop() {
+            return Err(TimerError::NotRunning);
         }
-        let now = host.milliseconds();
-        if host.stop(self.timer_id.load(Relaxed)) {
-            let elapsed = now.wrapping_sub(self.start_time.load(Relaxed));
-            self.running.store(false, Relaxed);
-            return (EE_TIME_OK, Some((elapsed, 0)));
-        }
-        (EE_TIME_NOT_FOUND, None)
-    }
-
-    /// The system timer fired: restart the elapsed clock (repeating) or mark the timer stopped, then the callback.
-    pub fn fire(&self, host: &impl TimerHost) {
-        if self.repeating.load(Relaxed) {
-            self.start_time.store(host.milliseconds(), Relaxed);
-        } else {
-            self.running.store(false, Relaxed);
-        }
-        let callback = *self.callback.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(f) = callback {
-            f(self.parameter.load(Relaxed));
-        }
-    }
-
-    /// (callback, parameter, event, type, unknown10, interval, start, id, repeating, running) for the golden.
-    #[cfg(test)]
-    fn fields(&self) -> (usize, usize, usize, u32, u32, u32, u32, u32, bool, bool) {
-        (
-            self.callback.lock().unwrap_or_else(|e| e.into_inner()).map_or(0, |f| f as usize),
-            self.parameter.load(Relaxed) as usize,
-            self.event.load(Relaxed) as usize,
-            self.timer_type.load(Relaxed),
-            self.unknown10.load(Relaxed),
-            self.interval.load(Relaxed),
-            self.start_time.load(Relaxed),
-            self.timer_id.load(Relaxed),
-            self.repeating.load(Relaxed),
-            self.running.load(Relaxed),
-        )
+        Ok(Duration::from_millis(u64::from(now.wrapping_sub(self.start_time.load(Relaxed)))))
     }
 }
 
-/// The system timer's procedure (the original's `TMTimer::TimerCallback`): `user` is the timer's address.
-fn ee_time_timer_proc(user: *mut c_void) {
-    let timer = {
-        let slots = TIMERS.lock().unwrap_or_else(|e| e.into_inner());
-        slots.iter().flatten().find(|t| std::ptr::eq(Arc::as_ptr(t), user.cast::<EeTimeTimer>())).cloned()
-    };
-    if let Some(t) = timer {
-        t.fire(&PlatTimers);
-    }
+/// `TMInitialize`: the 1 ms timer resolution and the counter's frequencies.
+pub fn initialize() {
+    plat::begin_period(1);
+    TIME.initialize(&SystemClock);
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// The C interface (lle/TMPoll.h, lle/TMTimer.h, Time Manager.cpp)
-
-/// `TMInitialize`'s part: the 1 ms timer resolution and the counter's frequencies (C++ registers
-/// [`ee_time_shutdown`]).
-pub fn ee_time_initialize() {
-    plat::PlatTimeBeginPeriod(1);
-    TIME.initialize(&PlatClock);
+/// [`initialize`], then [`shutdown`] registered with the engine's shutdown list.
+pub fn system_initialize() {
+    initialize();
+    crate::util::system::register_shutdown(shutdown);
 }
 
-/// `TMInitialize`: [`ee_time_initialize`], then [`ee_time_shutdown`] registered with the engine's shutdown list
-/// (ee_util; always 0, `kErrorOK`).
-pub fn ee_time_system_initialize() -> i32 {
-    ee_time_initialize();
-    crate::util::system::register_shutdown_fn(ee_time_shutdown)
-}
-
-/// The Time Manager's shutdown (`URegisterShutdown`): the timer resolution restored.
-pub fn ee_time_shutdown(_forced: bool) {
-    plat::PlatTimeEndPeriod(1);
+/// The Time Manager's shutdown: the timer resolution restored.
+pub fn shutdown(_forced: bool) {
+    plat::end_period(1);
 }
 
 /// `TMGetTime`: milliseconds (32 bits on every data model), or the time pinned on this thread.
-pub fn ee_time_get() -> u32 {
-    TIME.time(&PlatClock, PINNED.with(Cell::get))
+pub fn current_time() -> u32 {
+    TIME.time(&SystemClock, PINNED.with(Cell::get))
 }
 
-/// Pins `TMGetTime` on the calling thread to `time` (-1: the clock again). TEST ONLY: EE-SIM's scripted editor.
-pub fn ee_time_pin(time: i64) {
+/// Pins [`current_time`] on the calling thread to `time` (None: the clock again). TEST ONLY: EE-SIM's scripted
+/// editor.
+pub fn pin_time(time: Option<u32>) {
     PINNED.with(|p| p.set(time))
 }
 
-/// `TMTime` (lle/LowLevelEngineCore.h): the local time of day, the month counted from 0.
-#[repr(C)]
-#[allow(non_snake_case)]
+/// The local time of day, the month counted from 0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct EeTimeOfDay {
-    pub mMonth: u32,
-    pub mDay: u32,
-    pub mYear: u32,
-    pub mHour: u32,
-    pub mMinute: u32,
-    pub mSecond: u32,
+pub struct TimeOfDay {
+    /// 0 to 11.
+    pub month: u32,
+    pub day: u32,
+    pub year: u32,
+    pub hour: u32,
+    pub minute: u32,
+    pub second: u32,
 }
 
-impl EeTimeOfDay {
-    pub fn from_local(t: &plat::PlatDateTime) -> Self {
-        EeTimeOfDay {
-            mMonth: (t.month as i32 - 1) as u32,
-            mDay: t.day as u32,
-            mYear: t.year as u32,
-            mHour: t.hour as u32,
-            mMinute: t.minute as u32,
-            mSecond: t.second as u32,
+impl TimeOfDay {
+    pub fn from_local(t: &plat::DateTime) -> Self {
+        TimeOfDay {
+            month: u32::from(t.month).wrapping_sub(1),
+            day: t.day.into(),
+            year: t.year.into(),
+            hour: t.hour.into(),
+            minute: t.minute.into(),
+            second: t.second.into(),
         }
     }
 }
 
-/// `TMGetTimeOfDay`.
-pub fn time_of_day() -> EeTimeOfDay {
-    EeTimeOfDay::from_local(&plat::local_time())
-}
-
-/// Handle id for a managed [`EeTimeTimer`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TimerId(pub usize);
-
-static TIMERS: Mutex<Vec<Option<Arc<EeTimeTimer>>>> = Mutex::new(Vec::new());
-
-fn get_timer(id: TimerId) -> Option<Arc<EeTimeTimer>> {
-    if id.0 == 0 {
-        return None;
-    }
-    TIMERS.lock().unwrap_or_else(|e| e.into_inner()).get(id.0 - 1).and_then(|t| t.clone())
-}
-
-/// `TMTimer`'s constructor -> a handle id (`timer_free` stops and frees it).
-pub fn timer_new(interval: u32, unit: u32, repeating: bool) -> usize {
-    let mut slots = TIMERS.lock().unwrap_or_else(|e| e.into_inner());
-    let arc = Arc::new(EeTimeTimer::new(interval, unit, repeating));
-    if let Some((i, slot)) = slots.iter_mut().enumerate().find(|(_, s)| s.is_none()) {
-        *slot = Some(arc);
-        i + 1
-    } else {
-        slots.push(Some(arc));
-        slots.len()
-    }
-}
-
-/// `TMTimer`'s destructor: stops the timer, then frees it (0 is ignored).
-pub fn timer_free(timer: usize) {
-    if timer == 0 {
-        return;
-    }
-    let removed = TIMERS.lock().unwrap_or_else(|e| e.into_inner()).get_mut(timer - 1).and_then(Option::take);
-    if let Some(t) = removed {
-        t.stop(&PlatTimers);
-    }
-}
-
-/// `SetEvent`: `event` is the event's platform handle (`TSEvent::mHandle`; NULL for none).
-pub fn timer_set_event(timer: TimerId, event: *mut c_void) -> c_int {
-    get_timer(timer).map_or(EE_TIME_NOT_FOUND, |t| t.set_event(event))
-}
-
-pub fn timer_set_interval(timer: TimerId, interval: u32, unit: u32) -> c_int {
-    get_timer(timer).map_or(EE_TIME_NOT_FOUND, |t| t.set_interval(interval, unit))
-}
-
-pub fn timer_set_type(timer: TimerId, timer_type: u32) -> c_int {
-    get_timer(timer).map_or(EE_TIME_NOT_FOUND, |t| t.set_timer_type(timer_type))
-}
-
-pub fn timer_start(timer: TimerId) -> c_int {
-    get_timer(timer).map_or(EE_TIME_NOT_FOUND, |t| t.start(&PlatTimers))
-}
-
-pub fn timer_stop(timer: TimerId) -> c_int {
-    get_timer(timer).map_or(EE_TIME_NOT_FOUND, |t| t.stop(&PlatTimers))
+/// The local time of day.
+pub fn time_of_day() -> TimeOfDay {
+    TimeOfDay::from_local(&plat::local_time())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::RefCell;
+    use std::sync::atomic::AtomicUsize;
 
     #[derive(Default)]
     pub(crate) struct FakeClock {
@@ -595,20 +491,12 @@ mod tests {
     }
 
     #[test]
-    fn poll_layout_is_the_originals() {
-        assert_eq!(std::mem::size_of::<EeTimePoll>(), 0x20);
-        assert_eq!(std::mem::align_of::<EeTimePoll>(), 8);
-        assert_eq!(std::mem::offset_of!(EeTimePoll, time_unit), 0x10);
-        assert_eq!(std::mem::offset_of!(EeTimePoll, running), 0x19);
-    }
-
-    #[test]
     fn a_millisecond_poll_counts_whole_periods() {
         let state = TimeState::new();
         let clock = FakeClock::default();
         clock.frequency.set(10_000_000);
         clock.ticks.set(5_000);
-        let mut p = EeTimePoll::new(&state, &clock, 100, 0, true);
+        let mut p = TimePoll::new(&state, &clock, 100, TimeUnit::Milliseconds, true);
         assert_eq!(state.poll_frequency(), 10_000);
         clock.ticks.set(5_000 + 250 * 10_000);
         assert_eq!(p.time_left(&state, &clock), 0);
@@ -624,13 +512,32 @@ mod tests {
     }
 
     #[test]
+    fn a_stopped_poll_counts_nothing_until_started() {
+        let state = TimeState::new();
+        let clock = FakeClock::default();
+        clock.frequency.set(1_000_000);
+        let mut p = TimePoll::new(&state, &clock, 10, TimeUnit::Milliseconds, false);
+        clock.ticks.set(100_000);
+        assert_eq!((p.poll(&state, &clock), p.time_left(&state, &clock)), (0, 0));
+        assert!(!p.is_paused());
+        p.start(&clock);
+        clock.ticks.set(105_000);
+        assert_eq!(p.time_left(&state, &clock), 5);
+        p.start(&clock); // running: the period goes on
+        clock.ticks.set(125_000);
+        assert_eq!(p.poll(&state, &clock), 2);
+        p.set_time_delay(0);
+        assert_eq!(p.time_delay, 1);
+    }
+
+    #[test]
     fn a_microsecond_poll_rescales_the_shared_frequency() {
         let state = TimeState::new();
         let clock = FakeClock::default();
         clock.frequency.set(10_000_000);
-        let _ms = EeTimePoll::new(&state, &clock, 100, 0, false);
+        let _ms = TimePoll::new(&state, &clock, 100, TimeUnit::Milliseconds, false);
         assert_eq!(state.poll_frequency(), 10_000);
-        let _us = EeTimePoll::new(&state, &clock, 100, 1, false);
+        let _us = TimePoll::new(&state, &clock, 100, TimeUnit::Microseconds, false);
         assert_eq!(state.poll_frequency(), 10);
     }
 
@@ -639,13 +546,13 @@ mod tests {
         let state = TimeState::new();
         let clock = FakeClock::default();
         clock.ms.set(1000);
-        let mut p = EeTimePoll::new(&state, &clock, 2500, 1, true);
+        let mut p = TimePoll::new(&state, &clock, 2500, TimeUnit::Microseconds, true);
         assert_eq!(p.time_delay, 2);
         clock.ms.set(1001);
         assert_eq!(p.time_left(&state, &clock), 1000);
         clock.ms.set(1004);
         assert_eq!(p.poll(&state, &clock), 2000);
-        let p0 = EeTimePoll::new(&state, &clock, 999, 1, false);
+        let p0 = TimePoll::new(&state, &clock, 999, TimeUnit::Microseconds, false);
         assert_eq!(p0.time_delay, 1);
     }
 
@@ -654,53 +561,120 @@ mod tests {
         let state = TimeState::new();
         let clock = FakeClock::default();
         clock.ms.set(77);
-        assert_eq!(state.time(&clock, -1), 77);
+        assert_eq!(state.time(&clock, None), 77);
+        assert_eq!(state.micro_time(&clock), 77, "milliseconds without a counter");
         clock.frequency.set(3_579_545);
         clock.ticks.set(3_579_545 * 10);
         state.initialize(&clock);
-        assert_eq!(state.time(&clock, -1), 10_001); // 3,579 ticks per millisecond
-        assert_eq!(state.time(&clock, 42), 42);
+        assert_eq!(state.base().0, 3_579);
+        assert!(state.base().2);
+        assert_eq!(state.time(&clock, None), 10_001); // 3,579 ticks per millisecond
+        assert_eq!(state.time(&clock, Some(42)), 42);
         assert!((state.micro_time(&clock) - 10_000_000).abs() <= 1);
     }
 
-    struct FakeTimers {
-        ms: Cell<u32>,
-        id: Cell<u32>,
-        stop_ok: Cell<bool>,
-        log: RefCell<Vec<String>>,
+    #[test]
+    fn the_pin_is_the_calling_threads() {
+        pin_time(Some(1234));
+        assert_eq!(current_time(), 1234);
+        std::thread::spawn(|| assert_eq!(PINNED.with(Cell::get), None)).join().unwrap();
+        pin_time(None);
+        assert_eq!(PINNED.with(Cell::get), None);
     }
-    impl TimerHost for FakeTimers {
-        fn milliseconds(&self) -> u32 {
-            self.ms.get()
+
+    #[test]
+    fn the_time_of_day_counts_months_from_0() {
+        let t = plat::DateTime { year: 2026, month: 1, day: 5, hour: 9, minute: 3, second: 7, ..Default::default() };
+        assert_eq!(
+            TimeOfDay::from_local(&t),
+            TimeOfDay { month: 0, day: 5, year: 2026, hour: 9, minute: 3, second: 7 }
+        );
+    }
+
+    /// Polls `done` every millisecond for up to 20 s (a loaded machine keeps timer threads off the CPU).
+    fn eventually(done: impl Fn() -> bool) -> bool {
+        let start = std::time::Instant::now();
+        while !done() {
+            if start.elapsed() > Duration::from_secs(20) {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(1));
         }
-        fn start_callback(&self, interval: u32, periodic: bool, _user: *mut c_void) -> u32 {
-            self.log.borrow_mut().push(format!("c {interval} {periodic}"));
-            self.id.get()
-        }
-        fn start_event(&self, interval: u32, periodic: bool, event: *mut c_void) -> u32 {
-            self.log.borrow_mut().push(format!("e {interval} {periodic} {}", event as usize));
-            self.id.get()
-        }
-        fn stop(&self, id: u32) -> bool {
-            self.log.borrow_mut().push(format!("s {id}"));
-            self.stop_ok.get()
-        }
+        true
     }
 
     #[test]
     fn a_timer_is_busy_while_running_and_reports_its_elapsed_time() {
-        let host =
-            FakeTimers { ms: Cell::new(10), id: Cell::new(7), stop_ok: Cell::new(true), log: RefCell::default() };
-        let t = EeTimeTimer::new(2500, 1, true);
-        assert_eq!(t.fields().5, 2);
-        assert_eq!(t.start(&host), EE_TIME_OK);
-        assert_eq!(t.set_interval(5, 0), EE_TIME_BUSY);
-        assert_eq!(t.start(&host), EE_TIME_BUSY);
-        host.ms.set(40);
-        assert_eq!(t.stop_elapsed(&host), (EE_TIME_OK, Some((30, 0))));
-        assert_eq!(t.stop(&host), EE_TIME_NOT_FOUND);
-        assert_eq!(*host.log.borrow(), ["c 2 true", "s 7"]);
-        host.id.set(0);
-        assert_eq!(t.start(&host), EE_TIME_NOT_FOUND);
+        // the platform clock's tests set the harness factor and reset it, which moves `plat::milliseconds` under a
+        // running timer (an elapsed of -9.5 s wrapped to 4294957 s): hold the guard they hold
+        let _clock = crate::plat_core::test_globals();
+        let t = Timer::new(Duration::from_secs(3600), true);
+        assert_eq!(t.start(), Err(TimerError::NoTarget));
+        assert_eq!(t.stop(), Err(TimerError::NotRunning));
+        let event = Arc::new(Event::new(false));
+        t.set_event(Arc::clone(&event)).unwrap();
+        t.start().unwrap();
+        assert!(t.is_running());
+        assert_eq!(t.set_interval(Duration::from_millis(5)), Err(TimerError::Busy));
+        assert_eq!(t.set_repeating(false), Err(TimerError::Busy));
+        assert_eq!(t.set_target(None), Err(TimerError::Busy));
+        assert_eq!(t.start(), Err(TimerError::Busy));
+        std::thread::sleep(Duration::from_millis(20));
+        let elapsed = t.stop_elapsed().unwrap();
+        assert!(elapsed >= Duration::from_millis(15) && elapsed < Duration::from_secs(60), "{elapsed:?}");
+        assert!(!t.is_running());
+        assert_eq!(t.stop(), Err(TimerError::NotRunning));
+        assert!(!event.wait_timeout(0), "an hour's timer did not fire");
+    }
+
+    #[test]
+    fn a_repeating_callback_timer_fires_until_stopped() {
+        let ticks = Arc::new(AtomicUsize::new(0));
+        let t = Timer::new(Duration::from_millis(2), true);
+        let theirs = Arc::clone(&ticks);
+        t.set_callback(move || {
+            theirs.fetch_add(1, Relaxed);
+        })
+        .unwrap();
+        t.start().unwrap();
+        assert!(eventually(|| ticks.load(Relaxed) >= 3));
+        t.stop().unwrap();
+        let count = ticks.load(Relaxed);
+        std::thread::sleep(Duration::from_millis(30));
+        assert!(ticks.load(Relaxed) - count <= 1, "stopped (one may have been in flight)");
+        // and starts again, with a new interval
+        t.set_interval(Duration::from_millis(1)).unwrap();
+        t.start().unwrap();
+        assert!(eventually(|| ticks.load(Relaxed) >= count + 3));
+    }
+
+    #[test]
+    fn a_one_shot_timer_is_stopped_once_it_fired() {
+        let event = Arc::new(Event::new(false));
+        let t = Timer::new(Duration::from_millis(1), false);
+        t.set_event(Arc::clone(&event)).unwrap();
+        t.start().unwrap();
+        assert!(event.wait_timeout(20_000));
+        assert!(eventually(|| !t.is_running()));
+        assert_eq!(t.stop(), Err(TimerError::NotRunning));
+        t.start().unwrap(); // and can start again
+        assert!(event.wait_timeout(20_000));
+    }
+
+    #[test]
+    fn a_dropped_timer_stops() {
+        let ticks = Arc::new(AtomicUsize::new(0));
+        let t = Timer::new(Duration::from_millis(1), true);
+        let theirs = Arc::clone(&ticks);
+        t.set_callback(move || {
+            theirs.fetch_add(1, Relaxed);
+        })
+        .unwrap();
+        t.start().unwrap();
+        assert!(eventually(|| ticks.load(Relaxed) >= 1));
+        drop(t);
+        let count = ticks.load(Relaxed);
+        std::thread::sleep(Duration::from_millis(30));
+        assert!(ticks.load(Relaxed) - count <= 1);
     }
 }

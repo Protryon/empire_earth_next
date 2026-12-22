@@ -13,9 +13,7 @@
 //! - [`calamity_class`]: the calamity classes' data as one record and their per-class virtuals as tables.
 //! - [`calamity_record`]: an active calamity's numbers as one record, its `Reset`, checksum, `Load` and `Save`.
 //! - [`calamity_cast`]: `CanCastAt` and the classes' target and location tests.
-//! - [`calamity_update`]: every calamity class's own update over a host of world calls.
-//! - [`calamity_views`]: the calamity hosts' reads of the target, the caster and the map from the world views.
-//! - [`calamity_start`]: every calamity class's `Start` and `Stop` over the same host.
+//! - [`calamity_update`]: the class identifiers used by the simulation.
 //! - [`contagion_save`]: the contagion helpers' and their manager's `Load`, `Save` and checksum.
 //! - [`contagion`]: the contagion helpers' update and spread over a host, the functors' damage arithmetic.
 //! - [`contagion_store`]: the contagion manager and its helpers whole (their lists, units, update, saves, dumps).
@@ -37,23 +35,46 @@
 
 pub mod area_effect;
 pub mod area_effect_save;
+pub(crate) mod area_manager;
 pub mod area_records;
 pub mod calamity;
+mod calamity_bomb;
+mod calamity_bomb_fx;
 pub mod calamity_cast;
 pub mod calamity_cast_world;
 pub mod calamity_class;
+mod calamity_cloak;
+mod calamity_damage;
+mod calamity_disaster;
+mod calamity_disease;
+mod calamity_disease_fx;
+mod calamity_drop;
+mod calamity_hurricane;
+mod calamity_infection;
+mod calamity_meteor;
+pub mod calamity_orders;
+mod calamity_placement;
+mod calamity_quake;
+mod calamity_quake_fx;
 pub mod calamity_record;
-pub mod calamity_start;
+mod calamity_spread;
+mod calamity_storm;
+mod calamity_teleport;
 pub mod calamity_update;
-pub mod calamity_views;
+mod calamity_volcano;
+mod calamity_warp;
+mod calamity_warp_fx;
+mod calamity_warp_travel;
 pub mod capture;
 pub mod capture_rec;
 pub mod civ;
 pub mod civ_apply;
 pub mod civ_file;
+pub mod civ_session;
 #[cfg(test)]
 mod civ_tests;
 pub mod civilization;
+mod cloak_group;
 pub mod contagion;
 pub mod contagion_functor;
 pub mod contagion_save;
@@ -65,6 +86,7 @@ pub mod nodes;
 pub mod nodes_capture;
 pub mod pricing;
 pub mod store;
+pub mod sweep;
 pub mod tech_ids;
 pub mod tree;
 pub mod tree_objects;

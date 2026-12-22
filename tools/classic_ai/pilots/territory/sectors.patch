@@ -1,0 +1,41 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -543,6 +543,38 @@
+                 print(string.format("classic_lua granary.defer plots=%d%s", plots, detail))
+                 return nil
+             end
++        end
++    end
++    -- A full ring on the far side of the claim can be an exposed
++    -- outpost. Check for an alternative around the existing town.
++    if view.epoch >= 2 and not memory.t.deathmatch and plots and plots >= 4
++        and d2(tx, ty, x, y) > 18 * 18 then
++        local threat = R.enemy_near(x, y)
++        if threat or d2(tx, ty, x, y) > 24 * 24 then
++            local threshold = math.min(plots, threat and 6 or 7)
++            local best, count, nearest
++            -- Each local test examines at most 17 x 17 origins, less
++            -- work in total than one search of radius 17.
++            for _, axis in ipairs({{0,-11}, {0,11}, {11,0}, {-11,0}}) do
++                local cx, cy = tx + axis[1], ty + axis[2]
++                if cx >= 0 and cy >= 0 and ai.reach(tx, ty, cx, cy) then
++                    local sx, sy, n = ai.find_site(C.granary, cx, cy, {
++                        min = 0, max = 8, margin = false, safe = true, farms = true,
++                    })
++                    if n and n >= threshold then
++                        local distance = d2(tx, ty, sx, sy)
++                        if distance >= 4 * 4 and distance <= 20 * 20 and distance < d2(tx, ty, x, y)
++                            and (not count or n > count or (n == count and distance < nearest))
++                            and ai.reach(tx, ty, sx, sy) and not R.enemy_near(sx, sy)
++                            and not R.danger_at(memory, sx, sy) and not M.stalled_site(view, memory, C.granary, sx, sy) then
++                            best, count, nearest = {x = sx, y = sy}, n, distance
++                        end
++                    end
++                end
++            end
++            print(string.format("G.sector old=%d,%d,%d pos=%d,%d danger=%d better=%d,%d,%d",
++                x,y,plots,tx,ty,threat and 1 or 0,best and best.x or -1,best and best.y or -1,count or 0))
++            if best then x, y, plots = best.x, best.y, count end
+         end
+     end
+     if plots then

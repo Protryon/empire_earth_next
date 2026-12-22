@@ -449,7 +449,7 @@ pub fn fill(row: &EEUnitClassRecord, input: &EeUnitsUnitClassFillIn) -> EeUnitsU
     fill_fields_body!(r_i32, r_f32, r_u8, r_b4, input)
 }
 
-/// Safe byte-slice variant of [`fill`] reading from owned `ee_data::tables::OBJECTS` bytes.
+/// Safe byte-slice variant of [`fill`] reading from an owned object record.
 #[must_use]
 pub fn fill_from_bytes(
     bytes: &[u8; ee_data::tables::EE_DATA_OBJECT_RECORD],

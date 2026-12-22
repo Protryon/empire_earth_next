@@ -105,7 +105,7 @@ dependency. Re-baseline `ai::golden::manifest_and_seats` (round 1's diff:
 `tools/eedata` (`cppgate`'s message comparison); keep the check that the shipped `data/db` compiles to the same
 content (`check` / `cppgate` content dumps). Error messages still point at the file and line.
 
-**A7. C `printf` emulators → `format!`.** At least three: `ee_game/src/screens/panel_groups.rs` (`c_printf`),
+**A7. C `printf` emulators → `format!`.** At least three: `ee_game/src/hud/panel_groups.rs` (`c_printf`),
 `ee_game/src/gamecpp/server_direct.rs` (`sprintf`), `ee_render/src/gx/cformat.rs`. Plus the `sscanf`/`atoi`
 copies (e.g. in `ee_won_net/src/http.rs`). **Verify** no remaining C++ caller still needs a C-formatted text;
 otherwise do this after the C++ removal.
@@ -168,7 +168,8 @@ engine/cache, and `ee_sim` network I/O are all removed.)
   and `socket_posix.rs` (728 lines, the `WSAEventSelect` emulation and its poll thread). **`PlatSocket*` is
   removed.**
 - WON's hand-written async layer (`AsyncOp`, `ee_won_net/src/sockobj.rs`, `socket.rs`, `hostop.rs`'s socket
-  calls) becomes tokio tasks. The WON *logic* (routing, lobby, auth, GameSpy, crypto) stays.
+  calls) becomes tokio tasks. The WON *logic* stays for LAN play; its Internet half (routing, auth, GameSpy)
+  is being removed (docs/progress/won-internet-removal.md).
 - `ee_net_tcp` (the game's lockstep transport) on the same runtime, delivering inputs to the sim through an
   ordered channel.
 - **HTTP → `reqwest` with rustls (`ring` backend, which builds with clang; avoid `aws-lc-rs`).** Replaces about
@@ -183,7 +184,6 @@ engine/cache, and `ee_sim` network I/O are all removed.)
 - Tests: no gate reaches the Internet lobby. Add tests against a local server (a std `TcpListener` or `tiny_http`
   as a dev-dependency): redirects, chunked bodies, range resume, 304 with ETag, proxy.
 - Proof: the LAN gate (`tools/harness/lan_game.py`: broadcast discovery, join, 60 s of play) and `sim_bench`.
-  GameSpy's UDP has no gate: give it a loopback test.
 
 ### D. Lua: `mlua-sys` → `mlua`
 
@@ -225,6 +225,9 @@ mean rewriting code that is about to be deleted.
 - Prove on all three platforms: full screen, resizing, focus loss, IME text input, cursor grab.
 
 **E3. One UI framework: iced.** The owner's decision: iced only, unless proven otherwise.
+
+> **Implementation update, 2026-12-18.** The [controller migration](progress/screens.md) removed the `ee_game::screens` module. The [module index](progress/screens-modules.md) tracks where the game logic moved and the migration notes identify remaining numeric interfaces.
+
 - **Layouts are code**, not data: meaningful UI changes need Rust code anyway. **The theme is data**: textures,
   colours, fonts, sounds and the localized strings.
 - Everything the player sees is iced: menus, HUD, the lobby, **the scenario editor** (it ships to players and
@@ -250,7 +253,10 @@ Win32 time shim) patches the Win32 imports. Once it is gone:
 - `ee_base/src/plat_core/time.rs` → `std::time` (it must call the exact Win32 time functions only for the time
   shim). Keep the PlatSim clock (the time factor) for the sim.
 - Thread and event wrappers (`PlatThread*`, `PlatEvent*`, `PlatMutex`) → `std::thread`, `std::sync` and channels.
-  Nothing should still cast to the platform objects.
+  Nothing should still cast to the platform objects. **Done (2026-12-16):** `ee_base::ts` is on std (`MessageThread`,
+  `Event`, `ReentrantMutex`, `ReadWriteLock`, `Scheduler` with `Arc` handles and `ts::Error`); the platform thread
+  code is gone, thread priority is a best-effort `MessageThread::set_priority`, and event timers hold an
+  `Arc<Event>`. ee_net and ee_audio hold the typed values too (`ts::HandleTable` is gone).
 
 ### G. Cross-platform multiplayer determinism
 
@@ -332,6 +338,8 @@ states for a diff.
 platform. Run EE-SIM with the same seeds on Windows, macOS arm64 and Linux, and compare the per-tick checksums and
 the final state. Use CI (PORT.md already runs `macos-latest` arm64). This shows the current state before any of
 the fixes above, and is the gate for all of them.
+*Status (2026-12-21):* `tools/sim_xplat.py` does the run and the comparison. `.github/workflows/sim-xplat.yml` runs it on
+the three platforms, started by hand; it has not run yet, so whether the platforms agree is still unknown.
 
 **G11. Integer widths.** All current targets are 64-bit. If a web build (wasm32) ever comes (E1 makes it
 possible), `usize`/`isize` become 32-bit: sim state and arithmetic use fixed widths (`i32`/`i64`), never `usize`,
@@ -425,7 +433,7 @@ would add little (E3).
 quick balance iteration. Development builds only; never mid-multiplayer.
 
 **H10. Localization with Fluent (`fluent-rs`)** in place of the string tables (`ee_base/src/string_ids.rs`,
-`ee_base/src/util/language_strings.rs`). It handles plurals and gender, and mods can ship translations. iced's
+`data/lang/<tag>/strings.csv`). It handles plurals and gender, and mods can ship translations. iced's
 text stack (E3) handles complex scripts, so CJK and right-to-left languages become possible.
 
 ### Rendering, audio and input

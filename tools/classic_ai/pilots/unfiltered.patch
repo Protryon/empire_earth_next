@@ -1,0 +1,12 @@
+--- a/classic_lua/research.lua
++++ b/classic_lua/research.lua
+@@ -151,8 +151,5 @@
+     else
+         t = tech(view, id)
+-        -- The storage upgrade can stay available while the queue forbids
+-        -- another purchase. A garrison or lost building can release it now.
+-        if t == nil or not t.available
+-            or (t.kind == 9 and not ai.tech_allowed(id)) then
++        if t == nil or not t.available then
+             return false
+         end

@@ -1,0 +1,100 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4106,50 +4106,26 @@
+     end
+ end
+
+--- A mining camp stays on the map after the scout leaves. Use only
+--- sightings, and leave guarded camps to pushes. Prefer fresh groups
+--- of workers, then the closest known metal drop.
+-local function ore_goal(view, memory, e)
+-    if view.epoch < 2 or memory.t.deathmatch then return end
+-    local best, priority
+-    for _, r in ipairs({"gold", "iron"}) do
+-        for _, id in ipairs(ai.resources{kind = r}) do
+-            local u = R.unit(id)
+-            if u and (u.amount or 0) > 0 and R.gatherers(id) == 0 and ai.reach(view.town_x, view.town_y, u.x, u.y) then
+-                local towers, storage = 0, 0
+-                for _, b in ipairs(ai.memory{enemy = true, buildings = true, near = {u.x, u.y, G.TOWER_AVOID}}) do
+-                    local k = ai.class(b.type)
+-                    if k and (k.attack or 0) > 0 then towers = towers + 1 end
+-                    if b.player == e.player and (b.type == C.settlement or b.type == C.town_center
+-                            or b.type == C.capitol) and d2(u.x, u.y, b.x, b.y) <= 25 then
+-                        storage = storage + 1
+-                    end
+-                end
+-                local known = #ai.memory{player = e.player, category = "citizen",
+-                    near = {u.x, u.y, 3}, since = view.time - 120000, limit = 6}
+-                local home = d2(view.town_x, view.town_y, u.x, u.y)
+-                local troops = #ai.seen{enemy = true, category = "soldier", near = {u.x, u.y, 8}, limit = 12}
+-                local recent = army(memory).last_mine
+-                if towers == 0 and (known >= 2 or (false))
+-                    and (not recent or recent.id ~= u.id or view.time - recent.t >= 180000 or known >= 2) then
+-                    local score = 1200 * known - 360 * troops - home
+-                    if not best or score > priority or (score == priority and id < best.id) then
+-                        best, priority = u, score
+-                    end
+-                end
+-            end
+-        end
+-    end
+-    return best
+-end
+-
+-
+--- Leave a small party only where a raid has already made contact.
+--- Break off under pressure and keep the main raid free to move on.
+ local function hold_metal(view, memory, g)
+     local a = army(memory)
+     local h = G.role(a, "ore")
+-    if not h and not (g and g.ore) then return end
++    if not h then
++        if not g or g.task ~= "raid" or g.held_mine or #g.units < 11 or g.breach or not g.cx
++            or view.epoch < 2 or memory.t.deathmatch or view.threat_strength > 0 then return end
++        local best, dist
++        for _, kind in ipairs({"iron","gold"}) do
++            for _, id in ipairs(ai.resources{kind = kind, near = {g.cx, g.cy, 10}, limit = 6}) do
++                local u = R.unit(id)
++                if u and (u.amount or 0) > 0 and R.gatherers(id) == 0 then
++                    local n = #ai.memory{player = g.target, category = "citizen", near = {u.x, u.y, 3}, since = view.time - 90000, limit = 6}
++                    local score = 100 * n - d2(g.cx, g.cy, u.x, u.y)
++                    if n >= 2 and (not dist or score > dist) then best, dist = id, score end
++                end
++            end
++        end
++        if not best then return end
++        g.ore = best
++    end
+     local patch = (h or g).ore
+     local u = R.unit(patch)
+     if not h and (g.task ~= "raid" or #g.units < 11 or g.breach or not g.cx
+@@ -4204,6 +4180,7 @@
+     local group = G.create(a, {role = "ore", task = "defend", manual = true, x = u.x, y = u.y, radius = 5, units = guard})
+     group.ore, group.release = patch, view.time + 150000
+     ai.move(guard, u.x, u.y, {forced = true})
++    g.held_mine = true
+     g.raid_n, g.ore = g.raid_n - #guard, nil
+     print(string.format("classic_lua metal.hold group=%d patch=%d pos=%d,%d n=%d", group.id, patch, u.x, u.y, #guard))
+ end
+@@ -4288,7 +4265,6 @@
+     -- the claim already matches our entire army.
+     if view.threat_strength > 0 and view.threat_strength >= view.army_strength then return end
+     local n = math.min(o.max, #pool.units - o.keep, x and 7 or o.max)
+-    local metal = ore_goal(view, memory, e)
+     local ids = {}
+     for k = 1, n do
+         ids[k] = pool.units[k]
+@@ -4302,13 +4278,6 @@
+     end
+     g.route, g.route_avoid = true, RAID_ROUTE_AVOID   -- (lib.groups: the legs by ai.route round the known towers)
+     g.raid_n, g.raid_sent = #ids, view.time
+-    if metal then
+-        g.ore = metal.id
+-        g.x, g.y, g.same_land = metal.x, metal.y, true
+-        print(string.format("classic_lua metal.send group=%d patch=%d kind=%s pos=%d,%d enemy=%d force=%d",
+-            g.id, metal.id, metal.kind, metal.x, metal.y, e.player, #ids))
+-        a.last_mine = {id = metal.id, t = view.time}
+-    end
+     if warning then
+         warning.answered, g.same_land = true, true
+         print(string.format("classic_lua army.raid response id=%d tower=%d,%d", g.id, warning.x, warning.y))

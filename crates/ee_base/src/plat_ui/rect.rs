@@ -1,5 +1,5 @@
-//! `GERectangle` (`include/lle/GERectangle.h`) as the UI code uses it: a pinned record (bottom, left, right, top;
-//! sizeof 0x10) and the float helpers of `LowLevelEngineCore.h` the UI arithmetic goes through.
+//! `GERectangle` as the UI code uses it: a pinned record (bottom, left, right, top; sizeof 0x10) and the original's
+//! float helpers the UI arithmetic goes through.
 
 pub use crate::math::types::GeRectangle as UiRect;
 

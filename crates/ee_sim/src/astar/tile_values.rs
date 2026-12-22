@@ -6,7 +6,7 @@
 //!
 //! Part of the deterministic game (RUST_PLAN 2.1): integer arithmetic only, the C++'s sums in order.
 
-use crate::astar::continent_grid::{contains_point, EePoint, NO_TILE};
+use crate::astar::continent_grid::{contains_point, TilePoint, NO_TILE};
 use crate::astar::goals::{TERRAIN_DEEP_WATER, TERRAIN_SPACE};
 use crate::astar::modifiers::TERRAIN_SHALLOW_WATER;
 
@@ -22,8 +22,8 @@ pub struct TileWorld<'a> {
     pub size: i32,
     pub terrain: &'a [i32],
     pub water: bool,
-    pub shore: &'a [EePoint],
-    pub ice_shore: &'a [EePoint],
+    pub shore: &'a [TilePoint],
+    pub ice_shore: &'a [TilePoint],
     pub weights: &'a [i32],
 }
 
@@ -39,7 +39,8 @@ fn tile_value(w: &TileWorld, x: i32, y: i32) -> i32 {
         if !is_water {
             return 0;
         }
-        let shore_at = |dx: i32, dy: i32| if contains_point(shore, EePoint { x: x + dx, y: y + dy }) { 10 } else { 0 };
+        let shore_at =
+            |dx: i32, dy: i32| if contains_point(shore, TilePoint { x: x + dx, y: y + dy }) { 10 } else { 0 };
         let mut value = shore_at(0, -1)
             + shore_at(0, 1)
             + shore_at(1, -1)
@@ -50,7 +51,7 @@ fn tile_value(w: &TileWorld, x: i32, y: i32) -> i32 {
             + shore_at(-1, 1);
         if !ice_shore.is_empty() {
             let ice_at =
-                |dx: i32, dy: i32| if contains_point(ice_shore, EePoint { x: x + dx, y: y + dy }) { 10 } else { 0 };
+                |dx: i32, dy: i32| if contains_point(ice_shore, TilePoint { x: x + dx, y: y + dy }) { 10 } else { 0 };
             value += ice_at(0, -1)
                 + ice_at(0, 1)
                 + ice_at(1, -1)
@@ -60,7 +61,7 @@ fn tile_value(w: &TileWorld, x: i32, y: i32) -> i32 {
                 + ice_at(-1, 0)
                 + ice_at(-1, 1);
         }
-        if contains_point(shore, EePoint { x, y }) {
+        if contains_point(shore, TilePoint { x, y }) {
             value = -10 - value;
         }
         value
@@ -109,16 +110,16 @@ mod tests {
     use super::*;
     use crate::astar::continent_grid::sort_unique;
 
-    fn p(x: i32, y: i32) -> EePoint {
-        EePoint { x, y }
+    fn p(x: i32, y: i32) -> TilePoint {
+        TilePoint { x, y }
     }
 
     fn run(
         size: i32,
         terrain: &[i32],
         water: bool,
-        shore: &[EePoint],
-        ice_shore: &[EePoint],
+        shore: &[TilePoint],
+        ice_shore: &[TilePoint],
         weights: &[i32],
     ) -> (Vec<i32>, Vec<i8>) {
         let mut values = vec![0; (size * size) as usize];

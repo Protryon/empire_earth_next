@@ -1,0 +1,22 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4241,4 +4241,19 @@
+     end
+     local ids, own = push_candidates(view, a)
++    -- Prefer an outlying economic building we have actually seen on this landmass.
++    if view.epoch >= 2 and #ids >= o.min then
++        local best = d2(view.town_x, view.town_y, bx, by)
++        for _, m in ipairs(ai.memory{player=e.player, buildings=true, near={view.town_x, view.town_y, 100}, limit=32}) do
++            if m.type == C.settlement or m.type == C.granary or m.type == C.town_center then
++                local dist = d2(view.town_x, view.town_y, m.x, m.y)
++                if dist < best and ai.reach(view.town_x, view.town_y, m.x, m.y) then
++                    bx, by, best = m.x, m.y, dist
++                end
++            end
++        end
++        if bx ~= e.town_x or by ~= e.town_y then
++            print(string.format("classic_lua trial.flank x=%d y=%d", bx, by))
++        end
++    end
+     if #ids < o.min then
+         return

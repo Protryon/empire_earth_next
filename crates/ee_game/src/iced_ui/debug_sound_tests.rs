@@ -1,5 +1,5 @@
 use super::*;
-use crate::screens::debug_sound::{self, DebugSoundHost, Values};
+use crate::menu::debug_sound::{self, DebugSoundHost, Values};
 use iced_core::{Settings, Theme};
 use iced_test::simulator::Simulator;
 
@@ -53,8 +53,8 @@ fn panel_routes_all_database_controls() {
             let event = db.control_events_at(FORM, index).next().unwrap();
             assert_eq!(event.trigger, 1000);
             assert_eq!(
-                message.event(),
-                Some((crate::screens::factories::control_event_for(event.event_id, true, false), Some(50)))
+                message.command(),
+                Command::decode(crate::ui_runtime::factories::control_event_for(event.event_id, true, false), Some(50))
             );
         }
         let mut ui: Simulator<'_, Message, Theme, Cpu> =
@@ -70,44 +70,40 @@ fn panel_routes_all_database_controls() {
 #[derive(Default)]
 struct Host {
     selected: bool,
-    range: Option<i32>,
     values: Values,
     volume: Option<f32>,
 }
 
 impl DebugSoundHost for Host {
-    fn select_sound(&mut self, _: u32) -> bool {
+    fn select_sound(&mut self, _: Slider, _sim_world: &mut ee_sim::World) -> bool {
         self.selected
     }
-    fn slider_value(&mut self) -> Option<i32> {
-        self.range
-    }
-    fn set_volume(&mut self, volume: f32) {
+    fn set_volume(&mut self, volume: f32, _sim_world: &mut ee_sim::World) {
         self.volume = Some(volume);
     }
-    fn show_value(&mut self, id: u32, value: i32) {
+    fn show_value(&mut self, id: Slider, value: i32) {
         self.values.set(id, value);
     }
-    fn close(&mut self) {
+    fn close(&mut self, _sim_world: &mut ee_sim::World) {
         unreachable!()
     }
 }
 
 #[test]
 fn only_selected_sounds_change_their_value_labels() {
+    let sim_world = &mut ee_sim::World::new();
     let mut panel = panel(&UiDb::repo());
     let mut host = Host::default();
     for slot in 0..10 {
         let range = slot as i32 * 10;
-        let (event, value) = panel.update(Message::Adjust { slot, range }).unwrap().event().unwrap();
-        host.range = value;
+        let command = panel.update(Message::Adjust { slot, range }).unwrap().command().unwrap();
         host.selected = false;
         let before = host.values;
-        assert_eq!(debug_sound::dispatch(&mut host, event), Some(3));
+        assert!(!debug_sound::execute(&mut host, command, sim_world));
         assert_eq!(host.values, before);
         assert_eq!(panel.ranges[slot], range);
         host.selected = true;
-        assert_eq!(debug_sound::dispatch(&mut host, event), Some(0));
+        assert!(debug_sound::execute(&mut host, command, sim_world));
         assert_eq!(host.volume, Some((100 - range) as f32 * 0.01));
         panel.show_values(host.values);
         assert_eq!(panel.values.0[slot], Some((100 - range) as u8));
@@ -148,7 +144,7 @@ fn panel_stacks_over_gameplay_and_discards_labels_on_close() {
     assert_eq!(first_value.form_index, 3);
     assert_eq!(db.control_row(606), Some(first_value));
     let model = nav.model_of(FORM).unwrap();
-    model.sound_values.set(606, 37);
+    model.sound_values.set(Slider::AcknowledgeOne, 37);
     assert_eq!(model.sound_values.0[0], Some(37));
     assert_eq!(
         nav::control_event(ScreenId::DebugSound, 0, nav::GameState::default()),

@@ -1,0 +1,16 @@
+--- a/classic_lua/walls.lua
++++ b/classic_lua/walls.lua
+@@ -327,6 +327,13 @@
+
+ -- BuildWall: a builder for every 10 tiles (the nearest available citizens), the wall ordered
+ local function build_wall(view, memory, w, r)
++    if view.epoch>=2 and not memory.t.deathmatch and view.town_x and view.town_x>=0 then
++        local x,y = (r.ax+r.bx)//2,(r.ay+r.by)//2
++        if R.d2(view.town_x,view.town_y,x,y)>24*24 and not B().tower_near(view,x,y,10*10) then
++            print(string.format("classic_lua wall.far at=%d,%d",x,y))
++            return false
++        end
++    end
+     local n = math.max(1, math.ceil(math.sqrt(d2(r.ax, r.ay, r.bx, r.by)) / 10))
+     local ids = {}
+     for _ = 1, n do

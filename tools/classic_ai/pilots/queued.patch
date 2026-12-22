@@ -1,0 +1,31 @@
+--- a/classic_lua/research.lua
++++ b/classic_lua/research.lua
+@@ -140,4 +140,22 @@
+ end
+
++-- A queued storage upgrade occupies its tree node until it is released.
++-- Recheck the producer on every step, including the tick a building is replaced.
++local function storage_busy(t)
++    for _, p in ipairs(t.producers) do
++        local ids = R.of_type(p)
++        if #ids > 0 then
++            local cols = ai.get(ids, {"producing", "queued"})
++            for k = 1, #ids do
++                if cols.producing[k] == t.id then return true end
++                for _, id in ipairs(cols.queued[k] or {}) do
++                    if id == t.id then return true end
++                end
++            end
++        end
++    end
++    return false
++end
++
+ local function try_research(view, memory, id)
+     local t
+@@ -154,4 +172,5 @@
+             return false
+         end
++        if view.epoch >= 2 and t.kind == 9 and storage_busy(t) then return false end
+     end
+     local U_ = U()

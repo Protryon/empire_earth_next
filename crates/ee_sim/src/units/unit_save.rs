@@ -12,6 +12,8 @@
 use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
 use crate::units::save_prim::SaveIo;
+use crate::world::unit_fields::EeUnitsIgnoredTarget;
+use ee_base::math::types::{Ge3DPoint, GeColor, GeOrientation, U2DPointFloat};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum SavedId {
     Frame,
@@ -32,6 +34,7 @@ pub(super) enum SavedId {
     LastResource,
     ConversionEffect,
     HealEffect,
+    BlockingUnit,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Maximum {
@@ -53,28 +56,34 @@ pub(super) trait Writer: SaveIo {
     fn id(&mut self, key: SavedId) -> i64;
     fn maximum(&mut self, key: Maximum) -> i64;
     fn scale(&mut self) -> f32;
-    fn contact(&mut self, axis: usize) -> f32;
-    fn collision_tile(&mut self) -> (i64, i64);
     fn save_build_queue(&mut self) -> i32;
     fn save_citizen_queue(&mut self) -> i32;
     fn save_cargo(&mut self) -> i32;
     fn save_waypoints(&mut self) -> i32;
     fn save_turret_angles(&mut self) -> i32;
-    fn save_goal_queues(&mut self) -> i32;
+    #[cfg(test)]
+    fn save_goal_queues(&mut self, _count: usize) -> i32;
+    #[cfg(not(test))]
+    fn queue_count(&self) -> usize;
+    #[cfg(test)]
+    fn queue_count(&self) -> usize {
+        0
+    }
     fn save_held_units(&mut self) -> i32;
     fn save_unit_variables(&mut self) -> i32;
-    fn save_ignored_targets(&mut self) -> i32;
+    fn save_ignored_targets(&mut self, targets: &[EeUnitsIgnoredTarget]) -> i32;
     fn save_bounded_path_tiles(&mut self) -> i32;
     fn save_contacts(&mut self) -> i32;
-    fn save_projectile_start(&mut self) -> i32;
+    fn save_projectile_start(&mut self, pt: Ge3DPoint) -> i32;
     fn save_location(&mut self) -> i32;
-    fn save_angular_velocity(&mut self) -> i32;
-    fn save_orientation(&mut self) -> i32;
-    fn save_pair(&mut self) -> i32;
-    fn save_color(&mut self) -> i32;
-    fn save_fire_effect(&mut self) -> i32;
+    fn save_angular_velocity(&mut self, v: GeOrientation) -> i32;
+    fn save_orientation(&mut self, v: GeOrientation) -> i32;
+    fn save_pair(&mut self, p: U2DPointFloat) -> i32;
+    fn save_color(&mut self, c: GeColor) -> i32;
+    fn save_fire_effect(&mut self, v: u32) -> i32;
+    #[cfg(test)]
     fn save_path(&mut self) -> i32;
-    fn save_last_map_position(&mut self) -> i32;
+    fn save_last_map_position(&mut self, pt: Ge3DPoint) -> i32;
 }
 /// The writer: the host and the primitives.
 struct W<'a, H: Writer> {
@@ -196,18 +205,81 @@ macro_rules! chain {
     }};
 }
 
-/// `EEComplexUnit::Save` after `EEUnit::Save`: the sections, the members and the port's live and running state, in
-/// the original's order with its three error labels (`SaveGoals`, `SaveFinalFields`, the end).
+/// The borrowed writer can transfer file primitives directly. Goal archives
+/// and path-manager work can call the simulation, so return to the owner for
+/// those sections and resume with the actual status from each.
+pub(super) enum SavePhase<'a> {
+    Begin(&'a UnitSnapshot),
+    AfterGoals(&'a EeUnitsComplexUnitFields, i32),
+    AfterPath(&'a EeUnitsComplexUnitFields, i32),
+}
+
+pub(super) enum SaveAction {
+    Goals(usize),
+    Path,
+    Done(i32),
+}
+
+impl<'a> SavePhase<'a> {
+    pub(super) fn advance(self, host: &mut impl Writer, inp: &EeUnitsUnitSaveIn) -> SaveAction {
+        let mut w = W { host };
+        let cx = match self {
+            Self::Begin(snapshot) => {
+                let Some(unit) = &snapshot.unit else { return SaveAction::Done(rts_save(w.host, &snapshot.rts, inp)) };
+                let r = unit_save(w.host, &snapshot.rts, unit, inp);
+                if r != 0 {
+                    return SaveAction::Done(r);
+                }
+                let Some(cx) = &snapshot.complex else { return SaveAction::Done(r) };
+                // An earlier error is overwritten by the goal queue count.
+                save_to_goals(&mut w, cx);
+                return SaveAction::Goals(w.host.queue_count());
+            }
+            Self::AfterGoals(cx, status) => {
+                if save_to_path(&mut w, cx, status) == 0 {
+                    return SaveAction::Path;
+                }
+                cx
+            }
+            Self::AfterPath(cx, status) => {
+                if status == 0 {
+                    save_to_final(&mut w, cx);
+                }
+                cx
+            }
+        };
+        SaveAction::Done(save_final_fields(&mut w, cx, inp))
+    }
+
+    #[cfg(test)]
+    fn run(self, host: &mut impl Writer, inp: &EeUnitsUnitSaveIn) -> i32 {
+        let cx = match self {
+            Self::Begin(snapshot) => snapshot.complex.as_ref(),
+            Self::AfterGoals(cx, _) | Self::AfterPath(cx, _) => Some(cx),
+        };
+        let mut phase = self;
+        loop {
+            phase = match phase.advance(host, inp) {
+                SaveAction::Goals(count) => Self::AfterGoals(cx.unwrap(), host.save_goal_queues(count)),
+                SaveAction::Path => Self::AfterPath(cx.unwrap(), host.save_path()),
+                SaveAction::Done(status) => return status,
+            };
+        }
+    }
+}
+
+#[cfg(test)]
 pub(super) fn complex_save_rest<H: Writer>(
     host: &mut H,
     cx: &EeUnitsComplexUnitFields,
     inp: &EeUnitsUnitSaveIn,
 ) -> i32 {
-    let mut w = W { host };
-    // (a failed write goes on at SaveGoals, whose first write starts a new result)
-    save_to_goals(&mut w, cx);
-    // SaveGoals:
-    let mut r = w.host.save_goal_queues();
+    save_to_goals(&mut W { host }, cx);
+    let count = host.queue_count();
+    SavePhase::AfterGoals(cx, host.save_goal_queues(count)).run(host, inp)
+}
+
+fn save_to_path<H: Writer>(w: &mut W<'_, H>, cx: &EeUnitsComplexUnitFields, mut r: i32) -> i32 {
     if r == 0 {
         let v = w.host.id(SavedId::ConversionEffect);
         r = w.long(v);
@@ -225,19 +297,31 @@ pub(super) fn complex_save_rest<H: Writer>(
     if r == 0 {
         w.ulong(holder);
     }
-    r = w.host.save_held_units();
-    if r == 0 {
-        save_to_final(&mut w, cx);
+    let held = w.host.save_held_units();
+    if held != 0 {
+        return held;
     }
-    // SaveFinalFields:
-    r = w.host.save_unit_variables();
+    chain!(
+        w.float(get!(cx, mGrowth)),
+        w.bool(flag!(cx, mB34F)),
+        w.bool(flag!(cx, mIsRegrowing)),
+        w.ulong(get!(cx, mNumAttackers) as i64),
+        w.ulong(get!(cx, mGrowTime) as i64),
+        w.ulong(get!(cx, mGrazeTime) as i64),
+        w.host.save_fire_effect(cx.mFireEffect.mValue),
+    )
+}
+
+fn save_final_fields<H: Writer>(w: &mut W<'_, H>, cx: &EeUnitsComplexUnitFields, inp: &EeUnitsUnitSaveIn) -> i32 {
+    // This count starts a fresh status, including after any path failure.
+    let mut r = w.host.save_unit_variables();
     if r != 0 {
         return r;
     }
     r = chain!(
         w.long(get!(cx, mFormationRank) as i64),
         w.long(get!(cx, mWaterState) as i64),
-        w.host.save_last_map_position(),
+        w.host.save_last_map_position(cx.mLastMapPosition),
         w.ulong(get!(cx, mCloaked) as i64),
         w.ulong(get!(cx, mCamouflageTimer) as i64),
         w.bool(flag!(cx, mIsSpecialAttack)),
@@ -246,6 +330,13 @@ pub(super) fn complex_save_rest<H: Writer>(
         w.float(get!(cx, mSight)),
         w.ulong(get!(cx, mU32C) as i64),
     );
+    if r == 0 && crate::save_versions::EESaveHasPushImmunity(inp.major, inp.minor) {
+        r = w.ulong(get!(cx, mPushImmuneUntil) as i64);
+    }
+    if r == 0 && crate::save_versions::EESaveHasBlockingUnit(inp.major, inp.minor) {
+        let blocker = w.host.id(SavedId::BlockingUnit);
+        r = w.ulong(blocker);
+    }
     if r == 0 && inp.live_state != 0 {
         r = chain!(
             w.float(get!(cx, mAnimationFraction)),
@@ -256,7 +347,7 @@ pub(super) fn complex_save_rest<H: Writer>(
             w.float(get!(cx, mF24C)),
             w.long(get!(cx, mAIState) as i64),
             w.ulong(get!(cx, mNextTriggerTime) as i64),
-            w.host.save_ignored_targets(),
+            w.host.save_ignored_targets(&cx.mIgnoredTargets),
         );
         if r == 0 {
             r = w.host.save_bounded_path_tiles();
@@ -289,7 +380,11 @@ fn save_to_goals<H: Writer>(w: &mut W<'_, H>, cx: &EeUnitsComplexUnitFields) -> 
     if r != 0 {
         return r;
     }
-    r = chain!(w.host.save_projectile_start(), w.host.save_location(), w.bool(flag!(cx, mIsFiringHigh)),);
+    r = chain!(
+        w.host.save_projectile_start(cx.mProjectileStart),
+        w.host.save_location(),
+        w.bool(flag!(cx, mIsFiringHigh)),
+    );
     if r != 0 {
         return r;
     }
@@ -299,14 +394,16 @@ fn save_to_goals<H: Writer>(w: &mut W<'_, H>, cx: &EeUnitsComplexUnitFields) -> 
         return r;
     }
     let frame = w.host.id(SavedId::Frame);
-    r = chain!(w.ulong(frame), w.host.save_angular_velocity(), w.host.save_orientation(),);
+    r = chain!(
+        w.ulong(frame),
+        w.host.save_angular_velocity(cx.mAngularVelocity),
+        w.host.save_orientation(cx.mOrientation),
+    );
     if r != 0 {
         return r;
     }
-    let tile_x = w.host.collision_tile().0;
-    w.long(tile_x);
-    let tile_y = w.host.collision_tile().1;
-    r = w.long(tile_y);
+    w.long(i64::from(cx.mCollisionTile.mX));
+    r = w.long(i64::from(cx.mCollisionTile.mY));
     if r != 0 {
         return r;
     }
@@ -416,9 +513,9 @@ fn save_to_goals<H: Writer>(w: &mut W<'_, H>, cx: &EeUnitsComplexUnitFields) -> 
     let mine = w.host.id(SavedId::Mine);
     r = chain!(
         w.ulong(mine),
-        w.host.save_pair(),
+        w.host.save_pair(cx.mU0DC),
         w.bool(flag!(cx, mIsDetachedFromAI)),
-        w.host.save_color(),
+        w.host.save_color(cx.mColor),
         w.bool(flag!(cx, mIsTinted)),
         w.bool(flag!(cx, mIsLocked)),
         w.ulong(get!(cx, mGateDirection) as i64),
@@ -431,20 +528,9 @@ fn save_to_goals<H: Writer>(w: &mut W<'_, H>, cx: &EeUnitsComplexUnitFields) -> 
     0
 }
 
-/// From the growth to the foundation flag (the part a failed write leaves for `SaveFinalFields`).
+/// From the morale fields to the foundation flag (the part a failed write leaves for `SaveFinalFields`).
 fn save_to_final<H: Writer>(w: &mut W<'_, H>, cx: &EeUnitsComplexUnitFields) {
-    let r = chain!(
-        w.float(get!(cx, mGrowth)),
-        w.bool(flag!(cx, mB34F)),
-        w.bool(flag!(cx, mIsRegrowing)),
-        w.ulong(get!(cx, mNumAttackers) as i64),
-        w.ulong(get!(cx, mGrowTime) as i64),
-        w.ulong(get!(cx, mGrazeTime) as i64),
-        w.host.save_fire_effect(),
-        w.host.save_path(),
-        w.long(get!(cx, mPositiveMorale) as i64),
-        w.long(get!(cx, mNegativeMorale) as i64),
-    );
+    let r = chain!(w.long(get!(cx, mPositiveMorale) as i64), w.long(get!(cx, mNegativeMorale) as i64),);
     if r != 0 {
         return;
     }
@@ -455,14 +541,8 @@ fn save_to_final<H: Writer>(w: &mut W<'_, H>, cx: &EeUnitsComplexUnitFields) {
     if r != 0 {
         return;
     }
-    for index in [0, 1] {
-        let v = w.host.contact(index);
-        if w.float(v) != 0 {
-            return;
-        }
-    }
-    let z = w.host.contact(2);
-    if chain!(w.float(z), w.float(get!(cx, mInitialContactHeading))) != 0 {
+    let contact = cx.mInitialContactLocation;
+    if chain!(w.float(contact.x), w.float(contact.y), w.float(contact.z), w.float(cx.mInitialContactHeading)) != 0 {
         return;
     }
     let behavior = w.host.id(SavedId::Behavior);
@@ -477,26 +557,27 @@ fn save_to_final<H: Writer>(w: &mut W<'_, H>, cx: &EeUnitsComplexUnitFields) {
 
 /// Snapshot scalar records before the first write. Look up related records
 /// as they are reached in the stream.
-pub(super) fn save_unit(writer: &mut impl Writer, unit_handle: u64, depth: i32, inp: &EeUnitsUnitSaveIn) -> i32 {
-    let (rts_val, unit_val, complex_val) = crate::units::rec::with_unit(unit_handle, |u| {
-        (u.rts, (depth >= 1).then_some(u.unit), (depth >= 2).then(|| u.complex.clone()))
-    })
-    .expect("live unit");
-    let host = writer;
-    let rts_ref = &rts_val;
-    let unit_ref = unit_val.as_ref();
-    let complex_ref = complex_val.as_ref();
-    let Some(unit_ref) = unit_ref else {
-        return rts_save(host, rts_ref, inp);
-    };
-    let r = unit_save(host, rts_ref, unit_ref, inp);
-    if r != 0 {
-        return r;
+pub(super) struct UnitSnapshot {
+    rts: EeUnitsRtsUnitFields,
+    unit: Option<EeUnitsUnitFields>,
+    pub(super) complex: Option<EeUnitsComplexUnitFields>,
+}
+
+impl UnitSnapshot {
+    #[cfg(test)]
+    pub(super) fn depth(&self) -> i32 {
+        i32::from(self.rts.mObjectKind.mValue)
     }
-    let Some(complex_ref) = complex_ref else {
-        return r;
-    };
-    complex_save_rest(host, complex_ref, inp)
+
+    pub(super) fn capture(u: &crate::world::Unit) -> Self {
+        let depth = u.rts.mObjectKind.mValue;
+        Self { rts: u.rts, unit: (depth >= 1).then_some(u.unit), complex: (depth >= 2).then(|| u.complex.clone()) }
+    }
+
+    #[cfg(test)]
+    pub(super) fn write(&self, host: &mut impl Writer, inp: &EeUnitsUnitSaveIn) -> i32 {
+        SavePhase::Begin(self).run(host, inp)
+    }
 }
 
 #[cfg(test)]

@@ -3,6 +3,15 @@
 use crate::app::game_options::*;
 use crate::app::save_io::*;
 
+#[test]
+fn stock_population_limits_match_the_pre_game_defaults() {
+    let rows = include_str!("../../../../data/db/dbworld.csv");
+    let range = format!("26,unit_limit_range,,,50,{MAX_UNIT_LIMIT}");
+    let default = format!("27,unit_limit_default,,,{DEFAULT_UNIT_LIMIT},");
+    assert!(rows.lines().any(|line| line == range));
+    assert!(rows.lines().any(|line| line == default));
+}
+
 /// A file as FSFile writes it (4-byte longs and floats, 1-byte bools) with the strings as length-prefixed bytes; the
 /// unknown variants and the operations seen.
 #[derive(Default)]
@@ -132,6 +141,7 @@ fn sample() -> (EeAppOptionsFields, Vec<EeAppOptionsPlayerFields>, File) {
     o.mCheatCodes = true;
     o.mIsMultiplayer = true;
     o.mIsScenarioGame = true;
+    o.mLockDifficulty = true;
     let mut players = vec![player_default(); EE_APP_OPTIONS_SLOTS as usize];
     for (i, p) in players.iter_mut().enumerate() {
         p.mType = (i % 4) as _;
@@ -166,15 +176,17 @@ fn defaults_are_the_constructors() {
 fn save_then_load_is_the_same_and_in_file_order() {
     let (o, players, mut f) = sample();
     assert_eq!(save(&mut f, &o, &players), 0);
-    // 16 slots of (4 + name + 4*6 + 3 + 4) bytes, the options' 10 longs, 8 bools, 2 strings, a long, a bool, a string
+    // 16 slots of (4 + name + 4*6 + 3 + 4) bytes, the options' 10 longs, 8 bools, 2 strings, a long, a bool, a
+    // string; port: Lock Difficulty's bool
     let names: usize = (0..16).map(|i| 4 + format!("slot {i}").len()).sum();
     let strings = 4 + 5 + 4 + 11 + 4 + 5;
-    assert_eq!(f.bytes.len(), 16 * (4 + 20 + 3 + 4) + names + 40 + 8 + strings + 4 + 1);
+    assert_eq!(f.bytes.len(), 16 * (4 + 20 + 3 + 4) + names + 40 + 8 + strings + 4 + 1 + 1);
     let bytes = f.bytes.clone();
     let mut g = File { bytes, names: vec![String::new(); 16], ..Default::default() };
     let mut o2 = options_default(&limits());
     let mut p2 = vec![player_default(); 16];
-    assert_eq!(load(&mut g, &mut o2, &mut p2, 0, 280, &limits()), 0);
+    let (major, minor) = ee_sim::save_versions::CURRENT;
+    assert_eq!(load(&mut g, &mut o2, &mut p2, major, minor, &limits()), 0);
     assert_eq!(g.at, g.bytes.len());
     let mut want = players.clone();
     for p in &mut want {
@@ -186,6 +198,32 @@ fn save_then_load_is_the_same_and_in_file_order() {
     assert_eq!(o2, o_want);
     assert_eq!(g.names, f.names);
     assert_eq!(g.strings, f.strings);
+}
+
+#[test]
+fn loading_a_slot_discards_the_previous_lobby_computers_difficulty() {
+    let (_, players, mut file) = sample();
+    assert_eq!(save_player(&mut file, &players[0], 0), 0);
+    let mut reused = player_default();
+    reused.mComputerDifficulty = Some(2);
+    let (major, minor) = ee_sim::save_versions::CURRENT;
+    assert_eq!(load_player(&mut file, &mut reused, 0, major, minor, &limits()), 0);
+    assert_eq!(reused.mComputerDifficulty, None);
+}
+
+#[test]
+fn a_save_before_0_287_has_no_lock_difficulty() {
+    let (o, players, mut f) = sample();
+    save(&mut f, &o, &players);
+    // 0.286: the options end at the map name; the lock reads off
+    let mut g =
+        File { bytes: f.bytes[..f.bytes.len() - 1].to_vec(), names: vec![String::new(); 16], ..Default::default() };
+    let mut o2 = options_default(&limits());
+    o2.mLockDifficulty = true;
+    let mut p2 = vec![player_default(); 16];
+    assert_eq!(load(&mut g, &mut o2, &mut p2, 0, 286, &limits()), 0);
+    assert_eq!(g.at, g.bytes.len());
+    assert!(!o2.mLockDifficulty);
 }
 
 #[test]
@@ -208,7 +246,7 @@ fn old_saves_renumber_the_engine_and_lack_the_map_name() {
         old.extend_from_slice(&f.bytes[at..at + n]);
         at += n + 4;
     }
-    old.extend_from_slice(&f.bytes[at..f.bytes.len() - (4 + 5)]);
+    old.extend_from_slice(&f.bytes[at..f.bytes.len() - (4 + 5 + 1)]);
     let mut g = File { bytes: old, names: vec![String::new(); 16], ..Default::default() };
     assert_eq!(load(&mut g, &mut o2, &mut p2, 0, 199, &limits()), 0);
     assert_eq!(g.at, g.bytes.len());

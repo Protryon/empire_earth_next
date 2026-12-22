@@ -1125,10 +1125,10 @@
       ]
     },
     {
-      "id": "won_internet_root",
-      "screen": "won_internet",
+      "id": "lobby_internet_root",
+      "screen": "lobby_internet",
       "form_id": 31,
-      "view": "WON Root / Multiplayer Entry Screen (Init Failed: no WON server reachable)",
+      "view": "Lobby Root / Multiplayer Entry Screen (Init Failed: no WON server reachable)",
       "fixture_reach": "lan_game.py --lobby-only: Main Menu -> Multiplayer (the WON master server unreachable: InitFailedCtrl)",
       "milestone": "host-lobby-open",
       "exercise": "won",
@@ -1138,193 +1138,73 @@
           "milestone": "joiner-lobby-open"
         }
       ],
-      "golden": "won_internet_root_1024x768",
-      "simulator_test": "won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768",
+      "golden": "lobby_internet_root_1024x768",
+      "simulator_test": "lobby_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768",
       "exclusion_reason": null,
       "code": [
-        "screen:WonInternet",
-        "won_sub_view:Root",
-        "won_root_tab:Internet"
+        "screen:LobbyInternet",
+        "lobby_sub_view:Root",
+        "lobby_root_tab:Internet"
       ]
     },
     {
-      "id": "won_internet_login",
-      "screen": "won_internet",
+      "id": "lobby_internet_login",
+      "screen": "lobby_internet",
       "form_id": 31,
-      "view": "WON Internet — Login Screen",
+      "view": "Internet — Login Screen",
       "fixture_reach": "lan_game.py --lobby-only: WON LoginScreen after simulated init complete (woninternet 1)",
       "milestone": "host-internet-login",
       "exercise": "won",
-      "golden": "won_internet_login_1024x768",
-      "simulator_test": "won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768",
+      "golden": "lobby_internet_login_1024x768",
+      "simulator_test": "lobby_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768",
       "exclusion_reason": null,
       "code": [
-        "won_sub_view:Login"
+        "lobby_sub_view:Login"
       ]
     },
     {
-      "id": "won_internet_login_help",
-      "screen": "won_internet",
-      "form_id": 31,
-      "view": "WON Internet — Login Help",
-      "fixture_reach": "lan_game.py --internet-smoke, login screen → Help (host-internet-login-help)",
-      "milestone": null,
-      "exercise": null,
-      "golden": "won_login_help_1024x768",
-      "simulator_test": "won_internet_tests::login_help_opens_the_local_page_without_requesting_terms",
-      "exclusion_reason": "The frozen original login capture shows announcements. No original Login Help page was captured before the legacy renderer was removed.",
-      "code": [
-        "won_sub_view:LoginHelp"
-      ]
-    },
-    {
-      "id": "won_internet_lost_username",
-      "screen": "won_internet",
-      "form_id": 31,
-      "view": "WON Internet — Lost Username",
-      "fixture_reach": "lan_game.py --internet-smoke, login screen → Lost Username (host-internet-lost-username)",
-      "milestone": null,
-      "exercise": null,
-      "golden": "won_login_lost_username_1024x768",
-      "simulator_test": "won_internet_tests::login_help_forms_route_only_valid_input_for_the_visible_panel",
-      "exclusion_reason": "The frozen original login capture shows the sign-in form. No original Lost Username panel was captured before the legacy renderer was removed.",
-      "code": [
-        "won_sub_view:AccountHelp"
-      ]
-    },
-    {
-      "id": "won_internet_lost_password",
-      "screen": "won_internet",
-      "form_id": 31,
-      "view": "WON Internet — Lost Password",
-      "fixture_reach": "lan_game.py --internet-smoke, login screen → Lost Password (host-internet-lost-password)",
-      "milestone": null,
-      "exercise": null,
-      "golden": "won_login_lost_password_1024x768",
-      "simulator_test": "won_internet_tests::login_help_forms_route_only_valid_input_for_the_visible_panel",
-      "exclusion_reason": "The frozen original login capture shows the sign-in form. No original Lost Password panel was captured before the legacy renderer was removed.",
-      "code": [
-        "won_sub_view:AccountHelp"
-      ]
-    },
-    {
-      "id": "won_internet_create_account",
-      "screen": "won_internet",
+      "id": "lobby_internet_create_account",
+      "screen": "lobby_internet",
       "form_id": 36,
-      "view": "WON Internet — Create Account Screen",
+      "view": "Internet — Create Account Screen",
       "fixture_reach": "lan_game.py --lobby-only: WON LoginScreen -> Create Account right panel (woninternet 2)",
       "milestone": "host-internet-create-account",
       "exercise": "won",
-      "golden": "won_internet_create_account_1024x768",
-      "simulator_test": "won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768",
+      "golden": "lobby_internet_create_account_1024x768",
+      "simulator_test": "lobby_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768",
       "exclusion_reason": null,
       "code": [
-        "won_sub_view:CreateAccount"
+        "lobby_sub_view:CreateAccount"
       ]
     },
     {
-      "id": "won_internet_tou",
-      "screen": "won_internet",
+      "id": "lobby_internet_tou",
+      "screen": "lobby_internet",
       "form_id": 31,
-      "view": "WON Internet — Terms of Use Screen",
+      "view": "Internet — Terms of Use Screen",
       "fixture_reach": "lan_game.py --lobby-only: WON LoginScreen -> Terms of Use modal dialog (woninternet 3)",
-      "milestone": "host-internet-tou",
-      "exercise": "won",
-      "golden": "won_internet_tou_1024x768",
-      "simulator_test": "won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768",
-      "exclusion_reason": null,
+      "milestone": null,
+      "exercise": null,
+      "golden": "lobby_internet_tou_1024x768",
+      "simulator_test": "lobby_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768",
+      "exclusion_reason": "The Terms of Use come from a lobby server's info (sign-up). Needs a signed-in account on a lobby server: internet_game.py drives the Internet screens with one; the LAN capture run (lan_game.py --lobby-only) has no server.",
       "code": [
-        "won_sub_view:TermsOfUse"
+        "lobby_sub_view:TermsOfUse"
       ]
     },
     {
-      "id": "won_internet_credits",
-      "screen": "won_internet",
-      "form_id": 31,
-      "view": "WON Internet — Credits Screen",
-      "fixture_reach": "lan_game.py --lobby-only: WON LoginScreen -> Credits modal dialog (woninternet 4)",
-      "milestone": "host-internet-credits",
-      "exercise": "won",
-      "golden": "won_internet_credits_1024x768",
-      "simulator_test": "won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768",
-      "exclusion_reason": null,
-      "code": [
-        "won_sub_view:Credits"
-      ]
-    },
-    {
-      "id": "won_internet_lobby",
-      "screen": "won_internet",
+      "id": "lobby_internet_lobby",
+      "screen": "lobby_internet",
       "form_id": 32,
-      "view": "WON Internet — Lobby & Rooms Screen",
+      "view": "Internet — Lobby & Rooms Screen",
       "fixture_reach": "lan_game.py --lobby-only: WON InternetScreen Lobby & Rooms (woninternet 5)",
-      "milestone": "host-internet-lobby",
-      "exercise": "won",
-      "golden": "won_internet_lobby_1024x768",
-      "simulator_test": "won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768",
-      "exclusion_reason": null,
-      "code": [
-        "won_sub_view:InternetLobby"
-      ]
-    },
-    {
-      "id": "won_internet_quick_play_novice",
-      "screen": "won_internet",
-      "form_id": 32,
-      "view": "WON Internet — Quick Play (Novice)",
-      "fixture_reach": "lan_game.py --internet-smoke, Internet lobby → Quick Play → Novice (host-internet-quick-play-novice)",
       "milestone": null,
       "exercise": null,
-      "golden": "won_internet_quick_play_800x600",
-      "simulator_test": "won_internet_tests::quick_play_preference_keyboard_and_pixels",
-      "exclusion_reason": "The frozen original Internet lobby capture shows Lobby & Rooms. No original Quick Play tab was captured before the legacy renderer was removed.",
+      "golden": "lobby_internet_lobby_1024x768",
+      "simulator_test": "lobby_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768",
+      "exclusion_reason": "Needs a signed-in account on a lobby server: internet_game.py drives the Internet screens with one; the LAN capture run (lan_game.py --lobby-only) has no server.",
       "code": [
-        "won_sub_view:InternetLobby"
-      ]
-    },
-    {
-      "id": "won_internet_quick_play_expert",
-      "screen": "won_internet",
-      "form_id": 32,
-      "view": "WON Internet — Quick Play (Expert)",
-      "fixture_reach": "lan_game.py --internet-smoke, Internet lobby → Quick Play → Expert (host-internet-quick-play-expert)",
-      "milestone": null,
-      "exercise": null,
-      "golden": "won_internet_quick_play_expert_1024x768",
-      "simulator_test": "won_internet_tests::quick_play_preference_keyboard_and_pixels",
-      "exclusion_reason": "The frozen original Internet lobby capture shows Lobby & Rooms. No original Quick Play tab was captured before the legacy renderer was removed.",
-      "code": [
-        "won_sub_view:InternetLobby"
-      ]
-    },
-    {
-      "id": "won_internet_news",
-      "screen": "won_internet",
-      "form_id": 32,
-      "view": "WON Internet — News",
-      "fixture_reach": "lan_game.py --internet-smoke, Internet lobby → News (host-internet-news)",
-      "milestone": null,
-      "exercise": null,
-      "golden": "won_internet_news_1024x768",
-      "simulator_test": "won_internet_tests::news_and_help_route_and_search_independently",
-      "exclusion_reason": "The frozen original Internet lobby capture shows Lobby & Rooms. No original Internet News tab was captured before the legacy renderer was removed.",
-      "code": [
-        "won_browser_page:News"
-      ]
-    },
-    {
-      "id": "won_internet_help",
-      "screen": "won_internet",
-      "form_id": 32,
-      "view": "WON Internet — Help",
-      "fixture_reach": "lan_game.py --internet-smoke, Internet lobby → Help (host-internet-help)",
-      "milestone": null,
-      "exercise": null,
-      "golden": "won_internet_help_1024x768",
-      "simulator_test": "won_internet_tests::news_and_help_route_and_search_independently",
-      "exclusion_reason": "The frozen original Internet lobby capture shows Lobby & Rooms. No original Internet Help tab was captured before the legacy renderer was removed.",
-      "code": [
-        "won_browser_page:Help"
+        "lobby_sub_view:InternetLobby"
       ]
     },
     {
@@ -1347,7 +1227,7 @@
       "code": [
         "screen:LanLobby",
         "lan_view:Browser",
-        "won_root_tab:Lan"
+        "lobby_root_tab:Lan"
       ]
     },
     {
@@ -1396,10 +1276,10 @@
       ]
     },
     {
-      "id": "won_direct_connect_tab",
+      "id": "lobby_direct_connect_tab",
       "screen": "lan_lobby",
       "form_id": 30,
-      "view": "WON LAN Screen — Direct Connect Tab",
+      "view": "LAN Screen — Direct Connect Tab",
       "fixture_reach": "lan_game.py --lobby-only: click Direct Connect tab from LAN lobby",
       "milestone": "host-direct-connect",
       "exercise": "won",
@@ -1407,45 +1287,45 @@
       "simulator_test": "lan_lobby_tests::the_browser_widgets_send_their_messages",
       "exclusion_reason": null,
       "code": [
-        "won_root_tab:DirectConnect"
+        "lobby_root_tab:DirectConnect"
       ]
     },
     {
-      "id": "won_dialog_create_game",
-      "screen": "won_dialogs",
+      "id": "lobby_dialog_create_game",
+      "screen": "lobby_dialogs",
       "form_id": null,
-      "view": "WON Internet Host Game dialog",
-      "fixture_reach": "From the Internet lobby, press won_game_host and accept any firewall warning to open the staging host form.",
+      "view": "Internet Host Game dialog",
+      "fixture_reach": "From the Internet lobby, press lobby_game_host and accept any firewall warning to open the staging host form.",
       "milestone": null,
       "exercise": null,
-      "golden": "won_dialog_create_game",
-      "simulator_test": "won_dialogs_tests::pixels_message_boxes_and_prompts_golden_hashes",
+      "golden": "lobby_dialog_create_game",
+      "simulator_test": "lobby_dialogs_tests::pixels_message_boxes_and_prompts_golden_hashes",
       "exclusion_reason": "The frozen WON run has no Internet Host Game capture. Its host-create-dialog shows the LAN browser's name and password form, which submits a preset and bypasses the staging dialog in stagingobj::host_certified. The original renderer for the Internet access and skill controls has been removed, so forcing the current dialog cannot produce the matching original frame for a parity comparison.",
       "code": [
-        "won_dialog:CreateGame"
+        "lobby_dialog:CreateGame"
       ]
     },
     {
-      "id": "won_dialog_direct_connect",
-      "screen": "won_dialogs",
+      "id": "lobby_dialog_direct_connect",
+      "screen": "lobby_dialogs",
       "form_id": null,
-      "view": "WON Dialog — Direct Connect (Name / Address)",
-      "fixture_reach": "lan_game.py --lobby-only: the host's Direct Connect tab -> Add: the lobby's DirectConnectDialog (LanLogic's), drawn by the lobby or by iced WonDialogs (DirectConnect, its name and address submitted into the lobby's inputs); cancelled. The joiner's Add with the loopback address lists the game on its Direct Connect tab (both runs)",
+      "view": "Lobby Dialog — Direct Connect (Name / Address)",
+      "fixture_reach": "lan_game.py --lobby-only: the host's Direct Connect tab -> Add: the lobby's DirectConnectDialog (LanLogic's), drawn by the lobby or by iced LobbyDialogs (DirectConnect, its name and address submitted into the lobby's inputs); cancelled. The joiner's Add with the loopback address lists the game on its Direct Connect tab (both runs)",
       "milestone": "host-dialog-direct-connect",
       "exercise": "won",
-      "golden": "won_dialog_direct_connect",
-      "simulator_test": "won_dialogs_tests::simulator_direct_connect_and_probes",
+      "golden": "lobby_dialog_direct_connect",
+      "simulator_test": "lobby_dialogs_tests::simulator_direct_connect_and_probes",
       "exclusion_reason": null,
       "code": [
-        "screen:WonDialogs",
-        "won_dialog:DirectConnect"
+        "screen:LobbyDialogs",
+        "lobby_dialog:DirectConnect"
       ]
     },
     {
       "id": "lan_lobby_options_tab",
       "screen": "lan_lobby",
       "form_id": 30,
-      "view": "WON LAN Screen — Options Tab (Common & Network Options)",
+      "view": "LAN Screen — Options Tab (Common & Network Options)",
       "fixture_reach": "lan_game.py --lobby-only: click the Options tab from the LAN lobby (the lobby's LobbyOptionsCtrl(true) page: CommonOptions.cfg's common and network frames plus LanOptions.cfg's LAN names and broadcast port)",
       "milestone": "host-lobby-options",
       "exercise": "won",
@@ -1457,234 +1337,213 @@
       ]
     },
     {
-      "id": "won_dialog_lobby_help",
-      "screen": "won_dialogs",
+      "id": "lobby_dialog_lobby_help",
+      "screen": "lobby_dialogs",
       "form_id": null,
-      "view": "WON Dialog — Lobby Help",
+      "view": "Lobby Dialog — Lobby Help",
       "fixture_reach": "lan_game.py --lobby-only: click Help tab from LAN lobby",
       "milestone": "host-lobby-help",
       "exercise": "won",
       "golden": null,
-      "golden_exclusion_reason": "Help tab opens lobby help / status surface; verified via won_dialogs status/confirm probes",
-      "simulator_test": "won_dialogs_tests::simulator_status_confirm_and_error_and_probes",
+      "golden_exclusion_reason": "Help tab opens lobby help / status surface; verified via lobby_dialogs status/confirm probes",
+      "simulator_test": "lobby_dialogs_tests::simulator_status_confirm_and_error_and_probes",
       "exclusion_reason": null,
       "code": [
-        "won_dialog:Status"
+        "lobby_dialog:Status"
       ]
     },
     {
-      "id": "won_dialog_connect_wait",
-      "screen": "won_dialogs",
+      "id": "lobby_dialog_connect_wait",
+      "screen": "lobby_dialogs",
       "form_id": null,
-      "view": "WON Dialog — Connect Wait Modal",
-      "fixture_reach": "lan_game.py --lobby-only --launch-holds: the host's Start with the test profile's connect hold on both ends (eeglue hold_connect_status: the players' connection statuses wait): the lobby's EELobbyConnectDialog as listed (the host ready, the joiner searching), drawn by the lobby or by iced WonDialogs (ConnectWait, its lines read from the lobby's list, its button ending the lobby's dialog); then let go on",
-      "milestone": "host-connect-wait",
-      "exercise": "won",
-      "golden": "won_dialog_connect_wait",
-      "simulator_test": "won_dialogs_tests::simulator_connect_wait_host_and_client_and_probes",
-      "exclusion_reason": null,
+      "view": "Lobby Dialog — Connect Wait Modal",
+      "fixture_reach": "lan_game.py --lobby-only --launch-holds: the host's Start with the test profile's connect hold on both ends (eeglue hold_connect_status: the players' connection statuses wait): the lobby's EELobbyConnectDialog as listed (the host ready, the joiner searching), drawn by the lobby or by iced LobbyDialogs (ConnectWait, its lines read from the lobby's list, its button ending the lobby's dialog); then let go on",
+      "milestone": null,
+      "exercise": null,
+      "golden": "lobby_dialog_connect_wait",
+      "simulator_test": "lobby_dialogs_tests::simulator_connect_wait_host_and_client_and_probes",
+      "exclusion_reason": "No longer opened: the lobby protocol's launch waits for the connections without a dialog (lobby_launch.rs); the WON LAN room that opened it is deleted.",
       "code": [
-        "won_dialog:ConnectWait"
-      ],
-      "extra_milestones": [
-        {
-          "exercise": "won",
-          "milestone": "joiner-connect-wait"
-        }
+        "lobby_dialog:ConnectWait"
       ]
     },
     {
-      "id": "won_dialog_lobby_file",
-      "screen": "won_dialogs",
+      "id": "lobby_dialog_lobby_file",
+      "screen": "lobby_dialogs",
       "form_id": null,
-      "view": "WON Dialog — Lobby File Picker",
-      "fixture_reach": "lan_game.py --lobby-only: the host's game room -> Game Type -> Saved Game (the lobby's ChangeGameType, the fixture's wongametype on both runs; the iced room's Game Type takes the same path): the lobby's EELobbyFileDialog listing the stage's two fixture saved games, drawn by the lobby or by iced WonDialogs (LobbyFile, its Load / Delete pressing the lobby's own); cancelled",
-      "milestone": "host-dialog-file",
-      "exercise": "won",
-      "golden": "won_dialog_lobby_file",
-      "simulator_test": "won_dialogs_tests::simulator_lobby_file_and_probes",
-      "exclusion_reason": null,
+      "view": "Lobby Dialog — Lobby File Picker",
+      "fixture_reach": "lan_game.py --lobby-only: the host's game room -> Game Type -> Saved Game (the lobby's ChangeGameType, the fixture's wongametype on both runs; the iced room's Game Type takes the same path): the lobby's EELobbyFileDialog listing the stage's two fixture saved games, drawn by the lobby or by iced LobbyDialogs (LobbyFile, its Load / Delete pressing the lobby's own); cancelled",
+      "milestone": null,
+      "exercise": null,
+      "golden": "lobby_dialog_lobby_file",
+      "simulator_test": "lobby_dialogs_tests::simulator_lobby_file_and_probes",
+      "exclusion_reason": "Opened from the LAN staging room's Game Type -> Saved Game; the WON fixture command that chose it (wongametype) is deleted with the WON LAN room and the iced combo has no fixture key for its rows.",
       "code": [
-        "won_dialog:LobbyFile"
+        "lobby_dialog:LobbyFile"
       ]
     },
     {
-      "id": "won_dialog_lan_name",
-      "screen": "won_dialogs",
+      "id": "lobby_dialog_lan_name",
+      "screen": "lobby_dialogs",
       "form_id": null,
-      "view": "WON Dialog — LAN Name Prompt",
-      "fixture_reach": "lan_game.py --lobby-only: the host's LAN screen -> Options -> Add: the lobby's LANNameDialog (LanLogic control 1), drawn by the lobby or by iced WonDialogs (LanName, its name submitted into the lobby's input); cancelled",
+      "view": "Lobby Dialog — LAN Name Prompt",
+      "fixture_reach": "lan_game.py --lobby-only: the host's LAN screen -> Options -> Add: the lobby's LANNameDialog (LanLogic control 1), drawn by the lobby or by iced LobbyDialogs (LanName, its name submitted into the lobby's input); cancelled",
       "milestone": "host-dialog-lan-name",
       "exercise": "won",
-      "golden": "won_dialog_lan_name",
-      "simulator_test": "won_dialogs_tests::pixels_message_boxes_and_prompts_golden_hashes",
+      "golden": "lobby_dialog_lan_name",
+      "simulator_test": "lobby_dialogs_tests::pixels_message_boxes_and_prompts_golden_hashes",
       "exclusion_reason": null,
       "code": [
-        "won_dialog:LanName"
+        "lobby_dialog:LanName"
       ]
     },
     {
-      "id": "won_dialog_lan_port",
-      "screen": "won_dialogs",
+      "id": "lobby_dialog_lan_port",
+      "screen": "lobby_dialogs",
       "form_id": null,
-      "view": "WON Dialog — LAN Port Prompt",
-      "fixture_reach": "lan_game.py --lobby-only: the host's LAN screen -> Options -> Change: the lobby's LANPortDialog (LanLogic control 2), drawn by the lobby or by iced WonDialogs (LanPort, its port submitted into the lobby's input); cancelled",
+      "view": "Lobby Dialog — LAN Port Prompt",
+      "fixture_reach": "lan_game.py --lobby-only: the host's LAN screen -> Options -> Change: the lobby's LANPortDialog (LanLogic control 2), drawn by the lobby or by iced LobbyDialogs (LanPort, its port submitted into the lobby's input); cancelled",
       "milestone": "host-dialog-lan-port",
       "exercise": "won",
-      "golden": "won_dialog_lan_port",
-      "simulator_test": "won_dialogs_tests::pixels_message_boxes_and_prompts_golden_hashes",
+      "golden": "lobby_dialog_lan_port",
+      "simulator_test": "lobby_dialogs_tests::pixels_message_boxes_and_prompts_golden_hashes",
       "exclusion_reason": null,
       "code": [
-        "won_dialog:LanPort"
+        "lobby_dialog:LanPort"
       ]
     },
     {
-      "id": "won_dialog_adapter_select",
-      "screen": "won_dialogs",
+      "id": "lobby_dialog_password_friend",
+      "screen": "lobby_dialogs",
       "form_id": null,
-      "view": "WON Dialog — Choose Network Adapter",
-      "fixture_reach": "lan_game.py --lobby-only: the host's LAN screen -> Options -> Choose Network Adapter...: the lobby's ChooseNetworkAdapterDialog (InitLogic control 3) listing this machine's adapters and the test profile's fake one (EE_TEST_FAKE_ADAPTER, the same on both runs), drawn by the lobby or by iced WonDialogs (ChooseNetworkAdapter, its rows read from the lobby's list, Activate selecting the row in it); cancelled",
-      "milestone": "host-dialog-adapter",
-      "exercise": "won",
-      "golden": "won_dialog_choose_adapter",
-      "simulator_test": "won_dialogs_tests::simulator_choose_network_adapter_and_probes",
-      "exclusion_reason": null,
-      "code": [
-        "won_dialog:ChooseNetworkAdapter"
-      ]
-    },
-    {
-      "id": "won_dialog_password_friend",
-      "screen": "won_dialogs",
-      "form_id": null,
-      "view": "WON Dialog — Password / Add Friend Prompts",
+      "view": "Lobby Dialog — Password / Add Friend Prompts",
       "fixture_reach": "lan_game.py --lobby-only: Internet Lobby -> Add Friend dialog (woninternet 6)",
-      "milestone": "host-dialog-add-friend",
-      "exercise": "won",
-      "golden": "won_dialog_add_friend",
-      "simulator_test": "won_dialogs_tests::simulator_password_and_add_friend_and_probes",
-      "exclusion_reason": null,
+      "milestone": null,
+      "exercise": null,
+      "golden": "lobby_dialog_add_friend",
+      "simulator_test": "lobby_dialogs_tests::simulator_password_and_add_friend_and_probes",
+      "exclusion_reason": "Needs a signed-in account on a lobby server: internet_game.py drives the Internet screens with one; the LAN capture run (lan_game.py --lobby-only) has no server.",
       "code": [
-        "won_dialog:Password",
-        "won_dialog:AddFriend"
+        "lobby_dialog:Password",
+        "lobby_dialog:AddFriend"
       ]
     },
     {
-      "id": "won_dialog_startup_error",
-      "screen": "won_dialogs",
+      "id": "lobby_dialog_startup_error",
+      "screen": "lobby_dialogs",
       "form_id": null,
-      "view": "WON Dialog — Lobby Initialization Error",
+      "view": "Lobby Dialog — Lobby Initialization Error",
       "fixture_reach": "Start the lobby without its configuration. The fallback dialog must work before lobby assets load.",
       "milestone": null,
       "exercise": null,
-      "golden": "won_dialog_startup_error_800x600",
-      "simulator_test": "won_dialogs_tests::initialization_error_is_dismissible_even_without_lobby_assets",
+      "golden": "lobby_dialog_startup_error_800x600",
+      "simulator_test": "lobby_dialogs_tests::initialization_error_is_dismissible_even_without_lobby_assets",
       "exclusion_reason": "The fallback renders before the lobby initializes. The original lobby fixture requires successful initialization and captures only in-lobby errors.",
       "code": [
-        "won_dialog:StartupError"
+        "lobby_dialog:StartupError"
       ]
     },
     {
-      "id": "won_dialog_error",
-      "screen": "won_dialogs",
+      "id": "lobby_dialog_error",
+      "screen": "lobby_dialogs",
       "form_id": null,
-      "view": "WON Dialog — Error / Message Box (OK)",
-      "fixture_reach": "lan_game.py --lobby-only --password-join: the joiner gives a wrong password first: the lobby's message box (lobbyops MessageBox: WrongPassword), drawn by the lobby or by iced WonDialogs (Error)",
+      "view": "Lobby Dialog — Error / Message Box (OK)",
+      "fixture_reach": "lan_game.py --lobby-only --password-join: the joiner gives a wrong password first: the lobby's message box (lobbyops MessageBox: WrongPassword), drawn by the lobby or by iced LobbyDialogs (Error)",
       "milestone": "joiner-dialog-error",
       "exercise": "won",
-      "golden": "won_dialog_error",
-      "simulator_test": "won_dialogs_tests::pixels_message_boxes_and_prompts_golden_hashes",
+      "golden": "lobby_dialog_error",
+      "simulator_test": "lobby_dialogs_tests::pixels_message_boxes_and_prompts_golden_hashes",
       "exclusion_reason": null,
       "code": [
-        "won_dialog:Error"
+        "lobby_dialog:Error"
       ]
     },
     {
-      "id": "won_dialog_confirm",
-      "screen": "won_dialogs",
+      "id": "lobby_dialog_confirm",
+      "screen": "lobby_dialogs",
       "form_id": null,
-      "view": "WON Dialog — Confirm (Yes / No)",
-      "fixture_reach": "lan_game.py --lobby-only: the host presses Leave in the staging room with a client in the game: the lobby asks to dissolve it (stagingobj leave_game: lobbyops YesNo, DissolveGame), drawn by the lobby or by iced WonDialogs (Confirm); answered No",
-      "milestone": "host-dialog-confirm",
-      "exercise": "won",
-      "golden": "won_dialog_confirm",
-      "simulator_test": "won_dialogs_tests::pixels_message_boxes_and_prompts_golden_hashes",
-      "exclusion_reason": null,
+      "view": "Lobby Dialog — Confirm (Yes / No)",
+      "fixture_reach": "lan_game.py --lobby-only: the host presses Leave in the staging room with a client in the game: the lobby asks to dissolve it (stagingobj leave_game: lobbyops YesNo, DissolveGame), drawn by the lobby or by iced LobbyDialogs (Confirm); answered No",
+      "milestone": null,
+      "exercise": null,
+      "golden": "lobby_dialog_confirm",
+      "simulator_test": "lobby_dialogs_tests::pixels_message_boxes_and_prompts_golden_hashes",
+      "exclusion_reason": "No longer opened: leaving a lobby protocol staging room asks no question (the WON LAN room's dissolve question is deleted).",
       "code": [
-        "won_dialog:Confirm"
+        "lobby_dialog:Confirm"
       ]
     },
     {
-      "id": "won_staging_host_options",
-      "screen": "won_staging",
+      "id": "lobby_staging_host_options",
+      "screen": "lobby_staging",
       "form_id": null,
-      "view": "WON Staging — Host Game Options",
+      "view": "Lobby Staging — Host Game Options",
       "fixture_reach": "lan_game.py --lobby-only: Host creates LAN game room",
       "milestone": "host-staging-host",
       "exercise": "won",
-      "golden": "won_staging_host_1024x768",
-      "simulator_test": "won_staging_tests::pixels_host_and_client_at_800x600_and_1024x768",
+      "golden": "lobby_staging_host_1024x768",
+      "simulator_test": "lobby_staging_tests::pixels_host_and_client_at_800x600_and_1024x768",
       "exclusion_reason": null,
       "code": [
-        "screen:WonStaging",
+        "screen:LobbyStaging",
         "staging_tab:GameOptions"
       ]
     },
     {
-      "id": "won_staging_host_ready",
-      "screen": "won_staging",
+      "id": "lobby_staging_host_ready",
+      "screen": "lobby_staging",
       "form_id": null,
-      "view": "WON Staging — Host Ready (Launch Enabled)",
+      "view": "Lobby Staging — Host Ready (Launch Enabled)",
       "fixture_reach": "lan_game.py --lobby-only: Joiner marks Ready; Host view updates",
       "milestone": "host-staging-ready",
       "exercise": "won",
-      "golden": "won_staging_host_1024x768",
-      "simulator_test": "won_staging_tests::host_launch_and_kick_interactive_simulator",
+      "golden": "lobby_staging_host_1024x768",
+      "simulator_test": "lobby_staging_tests::host_launch_and_kick_interactive_simulator",
       "exclusion_reason": null,
       "code": [
         "staging_tab:GameOptions"
       ]
     },
     {
-      "id": "won_staging_host_team_chat",
-      "screen": "won_staging",
+      "id": "lobby_staging_host_team_chat",
+      "screen": "lobby_staging",
       "form_id": null,
-      "view": "WON Staging — Host Team Chat Tab",
+      "view": "Lobby Staging — Host Team Chat Tab",
       "fixture_reach": "lan_game.py --lobby-only: Host switches to Team Chat tab",
       "milestone": "host-staging-team-chat",
       "exercise": "won",
-      "golden": "won_staging_team_chat",
-      "simulator_test": "won_staging_tests::team_chat_simulator_and_golden",
+      "golden": "lobby_staging_team_chat",
+      "simulator_test": "lobby_staging_tests::team_chat_simulator_and_golden",
       "exclusion_reason": null,
       "code": [
         "staging_tab:TeamChat"
       ]
     },
     {
-      "id": "won_staging_joiner_options",
-      "screen": "won_staging",
+      "id": "lobby_staging_joiner_options",
+      "screen": "lobby_staging",
       "form_id": null,
-      "view": "WON Staging — Joiner Game Options",
+      "view": "Lobby Staging — Joiner Game Options",
       "fixture_reach": "lan_game.py --lobby-only: Joiner joins Host's LAN game room",
       "milestone": "joiner-staging-joiner",
       "exercise": "won",
-      "golden": "won_staging_client_1024x768",
-      "simulator_test": "won_staging_tests::pixels_host_and_client_at_800x600_and_1024x768",
+      "golden": "lobby_staging_client_1024x768",
+      "simulator_test": "lobby_staging_tests::pixels_host_and_client_at_800x600_and_1024x768",
       "exclusion_reason": null,
       "code": [
         "staging_tab:GameOptions"
       ]
     },
     {
-      "id": "won_staging_joiner_team_chat",
-      "screen": "won_staging",
+      "id": "lobby_staging_joiner_team_chat",
+      "screen": "lobby_staging",
       "form_id": null,
-      "view": "WON Staging — Joiner Team Chat Tab",
+      "view": "Lobby Staging — Joiner Team Chat Tab",
       "fixture_reach": "lan_game.py --lobby-only: Joiner switches to Team Chat tab",
       "milestone": "joiner-staging-team-chat",
       "exercise": "won",
-      "golden": "won_staging_team_chat",
-      "simulator_test": "won_staging_tests::team_chat_simulator_and_golden",
+      "golden": "lobby_staging_team_chat",
+      "simulator_test": "lobby_staging_tests::team_chat_simulator_and_golden",
       "exclusion_reason": null,
       "code": [
         "staging_tab:TeamChat"
@@ -1801,7 +1660,7 @@
     },
     {
       "form_id": 21,
-      "id": "won_net_stat_screen",
+      "id": "lobby_net_stat_screen",
       "reason": "Retired WON statistics form. The StatsOpen and StatsCancel handlers remain only in the legacy replay tests."
     },
     {
@@ -1822,21 +1681,21 @@
   ],
   "not_in_original": [
     {
-      "id": "won_dialog_lobby_options",
-      "view": "WON Dialog — Lobby Options modal (General / Chat / Friends tabs)",
-      "evidence": "the lobby has no options dialog: its Options are a page of the LAN and Internet screens (LobbyOptionsCtrl, CommonOptions.cfg's common and network frames; LanOptions.cfg adds the LAN names and broadcast port, InternetOptions.cfg the account frame and four checks) and neither its layouts (Data/WONLobby Resources CommonOptions.cfg, LanOptions.cfg, InternetOptions.cfg: frames of check boxes and combos, no tab control; their one 'Tab' is TabSelectCombo, the Default Tab preference) nor the lobby's code (ee_won_lobby lanview LobbyDialogKind: no options dialog kind) has a Chat or Friends options tab; the friends and ignore lists are the Internet screen's UserListTabCtrl tabs. The iced WonDialogs modal was never shown by the game (nothing pushed WonDialog::LobbyOptions; the live Options page is lan_lobby's, milestone won:host-lobby-options)",
-      "removed": "iced10: WonDialog::LobbyOptions, LobbyOptionsDialog, OptionsTab, its messages, its Save action and its three goldens"
+      "id": "lobby_dialog_lobby_options",
+      "view": "Lobby Dialog — Lobby Options modal (General / Chat / Friends tabs)",
+      "evidence": "the lobby has no options dialog: its Options are a page of the LAN and Internet screens (LobbyOptionsCtrl, CommonOptions.cfg's common and network frames; LanOptions.cfg adds the LAN names and broadcast port, InternetOptions.cfg the account frame and four checks) and neither its layouts (Data/WONLobby Resources CommonOptions.cfg, LanOptions.cfg, InternetOptions.cfg: frames of check boxes and combos, no tab control; their one 'Tab' is TabSelectCombo, the Default Tab preference) nor the lobby's code (ee_lobby_lobby lanview LobbyDialogKind: no options dialog kind) has a Chat or Friends options tab; the friends and ignore lists are the Internet screen's UserListTabCtrl tabs. The iced LobbyDialogs modal was never shown by the game (nothing pushed LobbyDialog::LobbyOptions; the live Options page is lan_lobby's, milestone won:host-lobby-options)",
+      "removed": "iced10: LobbyDialog::LobbyOptions, LobbyOptionsDialog, OptionsTab, its messages, its Save action and its three goldens"
     },
     {
-      "id": "won_dialog_lobby_options_chat",
-      "view": "WON Dialog — Lobby Options (Chat / Advanced Tab)",
-      "evidence": "a tab of the invented WON Dialog — Lobby Options modal above: the toolkit has no such tab in any context: the lobby's Options page is CommonOptions.cfg's common and network frames (LanOptions.cfg adds the LAN names and broadcast port, InternetOptions.cfg the account frame and four checks); there is no Chat or Friends options tab to force, the friends list being the Internet screen's UserListTabCtrl tab",
+      "id": "lobby_dialog_lobby_options_chat",
+      "view": "Lobby Dialog — Lobby Options (Chat / Advanced Tab)",
+      "evidence": "a tab of the invented Lobby Dialog — Lobby Options modal above: the toolkit has no such tab in any context: the lobby's Options page is CommonOptions.cfg's common and network frames (LanOptions.cfg adds the LAN names and broadcast port, InternetOptions.cfg the account frame and four checks); there is no Chat or Friends options tab to force, the friends list being the Internet screen's UserListTabCtrl tab",
       "removed": "iced10 (with the modal)"
     },
     {
-      "id": "won_dialog_lobby_options_friends",
-      "view": "WON Dialog — Lobby Options (Friends / Ignore Tab)",
-      "evidence": "a tab of the invented WON Dialog — Lobby Options modal above: the toolkit has no such tab in any context: the lobby's Options page is CommonOptions.cfg's common and network frames (LanOptions.cfg adds the LAN names and broadcast port, InternetOptions.cfg the account frame and four checks); there is no Chat or Friends options tab to force, the friends list being the Internet screen's UserListTabCtrl tab",
+      "id": "lobby_dialog_lobby_options_friends",
+      "view": "Lobby Dialog — Lobby Options (Friends / Ignore Tab)",
+      "evidence": "a tab of the invented Lobby Dialog — Lobby Options modal above: the toolkit has no such tab in any context: the lobby's Options page is CommonOptions.cfg's common and network frames (LanOptions.cfg adds the LAN names and broadcast port, InternetOptions.cfg the account frame and four checks); there is no Chat or Friends options tab to force, the friends list being the Internet screen's UserListTabCtrl tab",
       "removed": "iced10 (with the modal)"
     }
   ]

@@ -13,37 +13,54 @@ impl UpdateTarget {
     pub(crate) fn from_unit(unit: &crate::world::Unit) -> Self {
         Self { unit: unit.as_handle(), id: unit.rts.mUnitID, frame: unit.physical_model.frame }
     }
+}
 
-    #[cfg(not(test))]
-    pub(crate) fn of(unit: u64) -> Self {
-        crate::units::rec::with_unit(unit, Self::from_unit).expect("a live unit")
-    }
+/// The action and its notes use the identity and session that selected the
+/// class. Retain only a weak session identity across action callbacks.
+#[cfg(not(test))]
+pub(crate) struct ActionEntry {
+    target: Option<UpdateTarget>,
+    session: std::sync::Weak<crate::world::game_hooks::SharedWorld>,
+    pub(crate) capture: Option<std::sync::Arc<crate::app::capture::Recording>>,
 }
 
 #[cfg(not(test))]
-impl UpdateTarget {
-    fn record(self, queries: crate::units::unit_queries::UnitQueries) -> Option<crate::units::store::EeUnitRecord> {
-        queries.inspect_link(|world, _| world.update_record(self.id, self.unit))
+impl ActionEntry {
+    pub(super) fn read(source: &super::unit_queries::Target<'_>) -> Self {
+        let shared = &source.world.shared;
+        Self {
+            target: source.unit().map(UpdateTarget::from_unit),
+            session: std::sync::Arc::downgrade(shared),
+            capture: shared.recording.active().then(|| shared.recording.clone()),
+        }
     }
 
-    /// Record reads validate the original unit identity after each callback.
-    pub(super) fn update(self, class: u64, sequence: crate::units::update::UpdateSequence) -> bool {
-        use crate::units::{unit_queries::UnitQueries, update_steps::LiveUpdate};
-        let queries = UnitQueries { unit: self.unit, class };
-        let mut run = LiveUpdate { queries, conversion_due: false };
-        sequence.run(self.frame, &mut run, &mut || self.record(queries));
-        run.conversion_due
-    }
-
-    pub(crate) fn action_changed(self, class: u64, sequence: crate::units::actions::ActionSequence) {
+    pub(crate) fn run(
+        &self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        class: u64,
+        sequence: crate::units::actions::ActionSequence,
+        sim_world: &mut crate::World,
+    ) {
+        let target = self.target.expect("a live unit");
+        let host = crate::units::unit_queries::ActionQueries { unit: target.unit, class, owner };
+        let Some(session) = self.session.upgrade() else { return };
+        let capture = &self.capture;
         action_scope(
-            self,
-            crate::units::notes::ee_units_note_action_begin,
-            |target| {
-                let host = crate::units::unit_queries::UnitQueries { unit: target.unit, class };
-                sequence.run(host, &mut || target.record(host));
+            target,
+            |id| {
+                if let Some(owner) = capture {
+                    owner.unit_notes().action_begin(id);
+                }
             },
-            crate::units::notes::ee_units_note_action_end,
+            |target| {
+                sequence.run(host, owner, &session, capture.as_deref(), target.id, sim_world);
+            },
+            || {
+                if let Some(owner) = capture {
+                    owner.unit_notes().action_end();
+                }
+            },
         );
     }
 }

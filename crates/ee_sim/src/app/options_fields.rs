@@ -24,6 +24,10 @@ pub struct EeAppOptionsPlayerFields {
     pub mB36: bool,
     /// a computer slot's engine choice (ee/EECPEngine.h: 0 classic, 1 random, 2 + k the manifest's entry k)
     pub mEngine: u32,
+    /// port: a computer slot's own difficulty (an index into gameoptions.yaml `difficulties`, as
+    /// `EEGameOptions::mDifficulty`), None the game's. The lobby's choice for the game's start (EEMFullPlayerInformation
+    /// carries it); not saved: a saved game's computer players keep their own (`EEComputerPlayer::mDifficulty`)
+    pub mComputerDifficulty: Option<u8>,
 }
 
 /// `EEGameOptions`' plain members (the slots, strings and lock stay C++), in the class's order.
@@ -51,4 +55,12 @@ pub struct EeAppOptionsFields {
     pub mB407: bool,
     pub mIsMultiplayer: bool,
     pub mIsScenarioGame: bool,
+    /// port: Lock Difficulty (the LAN lobby's choice, beside Lock Speed): on, no computer player's AI or difficulty
+    /// changes during a multiplayer game; off, only the host changes them
+    pub mLockDifficulty: bool,
+}
+
+/// `IsDeathmatch`: a deathmatch game (the world's game options: resources 4, not a scenario).
+pub fn is_deathmatch(options: &EeAppOptionsFields) -> bool {
+    options.mResources == 4 && !options.mIsScenarioGame
 }

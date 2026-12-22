@@ -1,0 +1,32 @@
+--- a/classic_lua/resource.lua
++++ b/classic_lua/resource.lua
+@@ -889,6 +889,29 @@
+     if tx == nil then
+         return nil
+     end
++    M.memo("wood_sample",function()
++        local function show(id,u)
++            local drop, closest
++            for _,d in ipairs(M.drops(false))do
++                local dd=d2(d.x,d.y,u.x,u.y)
++                if d.built and (not closest or dd<closest)then closest,drop=dd,d end
++            end
++            local recent=M.danger_at(memory,u.x,u.y)
++            local enemy=M.enemy_near(u.x,u.y)
++            return string.format("%d:%d,%d:%d:%d,%d:%d:%d:%d", id,u.x,u.y,M.gatherers(id),
++                drop and drop.x or -1,drop and drop.y or -1, closest or -1, recent and 1 or 0, enemy and 1 or 0)
++        end
++        local a = {}
++        for k,id in ipairs(ai.resources{kind="wood",near={tx,ty,60},limit=36})do
++            local u=M.unit(id)
++            if u then a[#a+1]=show(id,u)end
++            if k%6==0 or k==36 then
++                print(string.format("classic_lua crew.trees town=%d,%d k=%d trees=%s",tx,ty,k,table.concat(a,"/")))
++                a={}
++            end
++        end
++        return true
++    end)
+     for _, id in ipairs(ai.resources{kind = "wood", near = {tx, ty, 60}, limit = 12}) do
+         local u = M.unit(id)
+         if u ~= nil and (unit == nil or ai.reach(unit.x, unit.y, u.x, u.y)) and not M.tower_risk(memory, unit, u) then

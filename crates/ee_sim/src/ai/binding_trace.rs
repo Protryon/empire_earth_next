@@ -2,7 +2,7 @@
 //! interface's port (docs/progress/ai-lua-host.md).
 //!
 //! `EE_AI_BINDING_TRACE` set in the environment (`full`: the values' text too; anything else: their FNV-1a 64 only)
-//! makes each binding call write two lines through the registered output (the C++'s `ESDebugOut`, so EE-SIM's
+//! makes each binding call write two lines through the debug output (the C++'s `ESDebugOut`, so EE-SIM's
 //! trace file holds them beside the EE-AI lines, which `sim_oracle.py compare` keeps apart: `EE-AIB` is not
 //! `EE-AI `):
 //!
@@ -21,42 +21,21 @@
 
 use std::ffi::{CStr, CString};
 use std::fmt::Write as _;
-use std::sync::{Mutex, OnceLock};
 
 use crate::ai::lua_api::*;
 
-/// The output callback (`ESDebugOut("%s", text)`).
-pub type EeAiBindingTraceOut = fn(&CStr);
-
-#[derive(Debug, Default)]
-pub(super) struct Bindings {
-    mode: OnceLock<i32>,
-    out: Mutex<Option<EeAiBindingTraceOut>>,
-}
-
-impl Bindings {
-    fn mode(&self, read: impl FnOnce() -> Option<String>) -> i32 {
-        *self.mode.get_or_init(|| match read().as_deref() {
-            Some("full") => 2,
-            None | Some("" | "0") => 0,
-            Some(_) => 1,
-        })
-    }
-}
-
-/// 0 off, 1 hashes, 2 hashes and text (`EE_AI_BINDING_TRACE`, read once per session).
+/// The inputs are immutable for the lifetime of this session.
 fn mode(session: &super::Session) -> i32 {
-    session.traces.bindings.mode(|| std::env::var("EE_AI_BINDING_TRACE").ok())
+    match session.inputs().binding_trace.as_deref() {
+        Some("full") => 2,
+        None | Some("" | "0") => 0,
+        Some(_) => 1,
+    }
 }
 
 /// Whether the binding trace is on.
 pub(crate) fn ee_ai_binding_trace_on(session: &super::Session) -> bool {
     mode(session) > 0
-}
-
-/// Registers the trace's output.
-pub(crate) fn ee_ai_binding_trace_set_out(session: &super::Session, out: EeAiBindingTraceOut) {
-    *session.traces.bindings.out.lock().unwrap_or_else(|e| e.into_inner()) = Some(out);
 }
 
 /// FNV-1a 64.
@@ -69,17 +48,12 @@ pub fn fnv64(bytes: &[u8]) -> u64 {
     h
 }
 
-fn emit(session: &super::Session, line: &str) {
-    let out = *session.traces.bindings.out.lock().unwrap_or_else(|e| e.into_inner());
-    let Some(f) = out else {
-        eprintln!("{line}");
-        return;
-    };
+fn emit(line: &str) {
     let mut text = Vec::with_capacity(line.len() + 1);
     text.extend_from_slice(line.as_bytes());
     text.push(b'\n');
     if let Ok(c) = CString::new(text) {
-        f(&c);
+        ee_base::error::debug_out(c.to_bytes());
     }
 }
 
@@ -177,7 +151,7 @@ pub(crate) fn trace_enter(session: &super::Session, l: LuaCtx<'_>, name: &CStr) 
     }
     let text = slots_text(l, 1, l.get_top());
     let name = name.to_string_lossy();
-    emit(session, &line(session, &format!("EE-AIB > {name} a="), &text));
+    emit(&line(session, &format!("EE-AIB > {name} a="), &text));
 }
 
 /// A binding returned `results` values (the stack's top ones).
@@ -189,22 +163,29 @@ pub(crate) fn trace_leave(session: &super::Session, l: LuaCtx<'_>, name: &CStr, 
     let top = l.get_top();
     let text = slots_text(l, top - results + 1, top);
     let name = name.to_string_lossy();
-    emit(session, &line(session, &format!("EE-AIB < {name} n={results} r="), &text));
+    emit(&line(session, &format!("EE-AIB < {name} n={results} r="), &text));
 }
 
 /// A strategy step's view and orders (their `EECPLuaValue` texts).
 pub(crate) fn trace_step(session: &super::Session, player: i64, what: &str, view: &[u8], orders: &[u8]) {
-    if mode(session) == 0 {
-        return;
+    if let Some(text) = step_line(session, player, what, view, orders) {
+        emit(&text);
+    }
+}
+
+fn step_line(session: &super::Session, player: i64, what: &str, view: &[u8], orders: &[u8]) -> Option<String> {
+    let level = mode(session);
+    if level == 0 {
+        return None;
     }
     let mut s = format!("EE-AIB {what} p{player} v={:016x} o={:016x}", fnv64(view), fnv64(orders));
-    if mode(session) >= 2 {
+    if level >= 2 {
         s.push(' ');
         s.push_str(&String::from_utf8_lossy(view));
         s.push_str(" -> ");
         s.push_str(&String::from_utf8_lossy(orders));
     }
-    emit(session, &s);
+    Some(s)
 }
 
 #[cfg(test)]
@@ -213,30 +194,25 @@ mod tests {
 
     #[test]
     fn binding_trace_output_and_verbosity_are_session_local() {
-        fn receive(text: &CStr) {
-            let line = text.to_str().unwrap();
-            assert!(line.starts_with("EE-AIB step p2 "));
-            assert!(line.ends_with(" view -> orders\n"));
-        }
-        let first = super::super::Session::default();
-        let second = super::super::Session::default();
-        first.traces.bindings.mode.set(2).unwrap();
-        second.traces.bindings.mode.set(0).unwrap();
-        ee_ai_binding_trace_set_out(&first, receive);
+        let session = |level: &str| {
+            let session = super::super::Session::default();
+            session.configure(crate::ai::Inputs { binding_trace: Some(level.into()), ..Default::default() });
+            session
+        };
+        let first = session("full");
+        let second = session("0");
+        let trace = |session: &crate::ai::Session| step_line(session, 2, "step", b"view", b"orders");
+        let full = trace(&first).unwrap();
+        let hashes = trace(&session("hash")).unwrap();
+        assert!(hashes.starts_with("EE-AIB step p2 "));
+        assert_eq!(full, format!("{hashes} view -> orders"));
+        assert!(trace(&second).is_none());
+        trace_step(&second, 2, "step", b"view", b"orders");
+        assert!(trace(&session("")).is_none());
+        assert!(trace(&super::super::Session::default()).is_none());
+        assert_eq!(trace(&first).unwrap(), full);
         assert!(ee_ai_binding_trace_on(&first));
         assert!(!ee_ai_binding_trace_on(&second));
-        assert!(second.traces.bindings.out.lock().unwrap().is_none());
-        trace_step(&first, 2, "step", b"view", b"orders");
-    }
-
-    #[test]
-    fn binding_mode_is_cached_for_just_one_session() {
-        let a = Bindings::default();
-        assert_eq!(a.mode(|| Some("full".into())), 2);
-        assert_eq!(a.mode(|| panic!("already initialized")), 2);
-        for (input, expected) in [("", 0), ("0", 0), ("1", 1), ("hash", 1)] {
-            assert_eq!(Bindings::default().mode(|| Some(input.into())), expected);
-        }
     }
 
     #[test]

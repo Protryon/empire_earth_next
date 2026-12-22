@@ -1,16 +1,10 @@
-//! The AI's tile A* searches (`src/Empire Earth/AI Thread/EEAIAStar*`): the node storage and the search machine,
-//! ported line by line from the C++ (docs/RUST_PLAN.md R5b.1). The goals stay C++ for now: the machine asks them
-//! everything through `machine::Host` (in C, `ffi::EeAStarCallbacks`) in the C++'s order, and the goals ask the world
-//! through their view (`ee/EEAIAStarView.h`).
+//! Tile searches and flood fills run through the A* machine in `machine`.
+//! Each expansion binds the retained search data to one borrowed World.
+//! The goals in `goals`, `path_goals` and `area_goals` and their modifiers
+//! use `world_view::SearchView` for tile facts and capture notes.
 //!
-//! The flood goals' tile tests are Rust too (`goals`): the continent, hill and choke point fills, asking their
-//! view through `ffi::EeAStarViewCallbacks`. So are the unit path goals' hooks (`path_goals`: the land, sea and
-//! space searches and the bounded one), their modifiers' costs and tile tests (`modifiers`), and the path area and
-//! path sector fills' tile tests (`area_goals`).
-//!
-//! The graph searches (`EEAIAStarGraphMachine` over `EEAIAStarGraphStorage`: the sub sector paths and the
-//! continental chains) are `graph`: their node storage and machine, the goals and route planners staying C++ behind
-//! `ffi::EeAStarGraphCallbacks`.
+//! Subsector paths and continental chains use the graph machine in `graph`.
+//! A path expansion reads gates, neighbors and route costs from one World.
 //!
 //! The continent manager's analysis, leaf by leaf (the C++ manager keeps its objects and stores what these
 //! compute): `choke` is the choke point pass's classification and smoothing, `continent_grid` the grid, adjacency
@@ -84,6 +78,8 @@ pub mod queries;
 pub mod repair;
 pub mod request;
 pub mod search_note;
+mod search_pool;
+mod search_save;
 pub mod sector_rec;
 pub mod sectors;
 pub use ee_base::sparse::set as sparse;

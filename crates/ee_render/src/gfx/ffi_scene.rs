@@ -5,37 +5,29 @@
 use ee_base::math::types::Ge3DPoint;
 
 use crate::gfx::capture::{self, GroundHeights, EE_GFX_RING_POINTS};
-use crate::gfx::ffi_effect::EeGfxParticleGround;
+use crate::gfx::effect_common::EeGfxParticleGround;
 
 // ---- the capture's per-object arithmetic (capture.rs)
 
-struct Ground<'a>(&'a EeGfxParticleGround);
+struct Ground<'a>(&'a EeGfxParticleGround<'a>);
 
 impl GroundHeights for Ground<'_> {
     fn is_valid_tile(&mut self, x: u32, y: u32) -> bool {
-        (self.0.is_valid_tile)(self.0.context, x, y)
+        self.0.valid(x, y)
     }
     fn mesh_z(&mut self, x: f32, y: f32) -> f32 {
-        (self.0.mesh_z)(self.0.context, x, y)
+        self.0.z(x, y)
     }
 }
 
-/// `DrawGroundCircle`'s 51 points into `points` (the last the first again); returns the strip's width.
-///
-/// # Safety
-/// `ground` is readable; `points` has room for `EE_GFX_RING_POINTS`.
-pub unsafe fn ee_gfx_capture_ground_circle(
-    ground: *const EeGfxParticleGround,
+/// `DrawGroundCircle`'s 51 points on `ground` (the last the first again) and the strip's width.
+pub fn ground_circle(
+    ground: &EeGfxParticleGround,
     x: f32,
     y: f32,
     radius: f32,
-    points: *mut Ge3DPoint,
-) -> f32 {
-    // SAFETY: the function's contract
-    let (p, width) = capture::ground_circle(&mut Ground(unsafe { &*ground }), x, y, radius);
-    // SAFETY: the function's contract
-    unsafe { std::ptr::copy_nonoverlapping(p.as_ptr(), points, EE_GFX_RING_POINTS) };
-    width
+) -> ([Ge3DPoint; EE_GFX_RING_POINTS], f32) {
+    capture::ground_circle(&mut Ground(ground), x, y, radius)
 }
 
 // ---- the lighting set-ups (lighting.rs)

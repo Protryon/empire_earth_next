@@ -1,0 +1,14 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -836,4 +836,11 @@
+             local u = records[id]
+             if u == nil or u.category == "boat" or u.action == "build" then
++                break
++            end
++            if (r == "gold" or r == "iron") and view.epoch >= 2 and view.epoch <= 13 and not memory.t.deathmatch
++                    and view.stock[r] < 200 and #rm.lists.wood >= 20 and #rm.lists.wood >= rm.wanted.wood + 10
++                    and u.action == "gather" and not u.waiting then
++                print(string.format("classic_lua crew.keep kind=%s worker=%d stock=%d group=%d want=%d wood=%d",
++                    r,id,view.stock[r],#rm.lists[r],rm.wanted[r],#rm.lists.wood))
+                 break
+             end

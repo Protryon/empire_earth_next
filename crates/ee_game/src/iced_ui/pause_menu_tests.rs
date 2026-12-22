@@ -23,9 +23,10 @@ const LABELS: [&str; 11] = [
 ];
 
 /// The game as the menu's open asks it, and the screen's model its toolkit ops write, as the formless host
-/// (`screens::menus_ffi::Form::op` / `put`) writes the top screen's.
+/// (`menu::menus_ffi::Form::op` / `put`) writes the top screen's.
 #[derive(Default)]
 struct FakeOptionsHost {
+    paused_on_open: bool,
     user_paused: bool,
     is_server: bool,
     multiplayer: bool,
@@ -36,23 +37,49 @@ struct FakeOptionsHost {
 
 impl FakeOptionsHost {
     /// The menu's open run, then its texts read from the model.
-    fn opened(mut self) -> (Texts, Model) {
-        let state = std::sync::Mutex::new(crate::screens::main_game_options::MainGameOptions::new());
-        let open = crate::screens::main_game_options::EE_SCREENS_GO_OPEN;
-        assert_eq!(crate::screens::main_game_options::dispatch(&mut self, &state, open), Some(0));
+    fn opened(mut self, sim_world: &mut ee_sim::World) -> (Texts, Model) {
+        let state = std::sync::Mutex::new(crate::menu::main_game_options::MainGameOptions::new());
+        let open = crate::menu::main_game_options::EE_SCREENS_GO_OPEN;
+        assert_eq!(crate::menu::main_game_options::dispatch(&mut self, &state, open, sim_world), Some(0));
+        assert!(self.paused_on_open);
         let model = self.model.clone();
-        (Texts::read(&mut self, &model), model)
+        (Texts::read(&mut self, &model, sim_world), model)
     }
 }
 
 impl OptionsHost for FakeOptionsHost {
-    fn call(&mut self, op: u32, a: u32, b: u32, c: u32) -> u32 {
+    fn pause(&mut self) {
+        self.paused_on_open = true;
+    }
+    fn return_to_editor(&mut self) {
+        unreachable!("opening the options form cannot invoke return_to_editor");
+    }
+    fn toggle_user_pause(&mut self, _world: &mut ee_sim::World) {
+        unreachable!("opening the options form cannot invoke toggle_user_pause");
+    }
+    fn request_pause(&mut self) {
+        unreachable!("opening the options form cannot invoke request_pause");
+    }
+    fn open_scenario_load(&mut self, _world: &mut ee_sim::World) {
+        unreachable!("opening the options form cannot invoke open_scenario_load");
+    }
+    fn show_briefing(&mut self, _world: &mut ee_sim::World) {
+        unreachable!("opening the options form cannot invoke show_briefing");
+    }
+    fn exit_game(&mut self, _world: &mut ee_sim::World) {
+        unreachable!("opening the options form cannot invoke exit_game");
+    }
+    fn post_event(&mut self, _event: u32) {
+        unreachable!("opening the options form cannot invoke post_event");
+    }
+
+    fn call(&mut self, op: u32, a: u32, b: u32, c: u32, _sim_world: &mut ee_sim::World) -> u32 {
         use crate::iced_ui::nav::HotKey;
-        use crate::screens::main_game_options::*;
+        use crate::menu::main_game_options::*;
         let m = &mut self.model;
         match op {
-            crate::screens::menus::EE_SCREENS_OP_SHOW => m.set_display_mode(a, b),
-            crate::screens::settings_form::EE_SCREENS_OP_TRIGGER_HERE => {
+            crate::menu::menus::EE_SCREENS_OP_SHOW => m.set_display_mode(a, b),
+            crate::menu::settings_form::EE_SCREENS_OP_TRIGGER_HERE => {
                 m.set_trigger(a, crate::iced_ui::nav::Trigger::of(b).expect("a trigger"), c)
             }
             EE_SCREENS_OP_GO_STRING_ID => m.set_string_id(a, b),
@@ -62,21 +89,21 @@ impl OptionsHost for FakeOptionsHost {
         }
         match op {
             EE_SCREENS_GAME_GO_USER_PAUSED => self.user_paused as u32,
-            crate::screens::settings_form::EE_SCREENS_GAME_IS_SERVER => self.is_server as u32,
-            crate::screens::save_load::EE_SCREENS_GAME_MULTIPLAYER_SESSION => self.multiplayer as u32,
-            crate::screens::save_load::EE_SCREENS_GAME_IN_EDITOR => self.in_editor as u32,
+            crate::menu::settings_form::EE_SCREENS_GAME_IS_SERVER => self.is_server as u32,
+            crate::menu::save_load::EE_SCREENS_GAME_MULTIPLAYER_SESSION => self.multiplayer as u32,
+            crate::menu::save_load::EE_SCREENS_GAME_IN_EDITOR => self.in_editor as u32,
             EE_SCREENS_GAME_GO_HIDE_RESIGN => self.hide_resign as u32,
             _ => 0,
         }
     }
 
-    fn put_text(&mut self, which: u32, arg: u32, text: &[u8]) {
-        if which == crate::screens::main_game_options::EE_SCREENS_TEXT_GO_BUTTON {
+    fn put_text(&mut self, which: u32, arg: u32, text: &[u8], _sim_world: &mut ee_sim::World) {
+        if which == crate::menu::main_game_options::EE_SCREENS_TEXT_GO_BUTTON {
             self.model.set_label(arg, text);
         }
     }
 
-    fn string(&mut self, id: u32) -> Vec<u8> {
+    fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         format!("S{id}").into_bytes()
     }
 }
@@ -133,7 +160,8 @@ fn set_texts_clears_hover_and_updates_mode() {
 
 #[test]
 fn texts_read_single_player_host() {
-    let (t, model) = FakeOptionsHost { is_server: true, ..Default::default() }.opened();
+    let sim_world = &mut ee_sim::World::new();
+    let (t, model) = FakeOptionsHost { is_server: true, ..Default::default() }.opened(sim_world);
     assert_eq!(
         model.hot_key(1, crate::iced_ui::nav::HotKey::NO_MODIFIER),
         Some(EE_SCREENS_GO_RETURN_TO_GAME),
@@ -156,14 +184,15 @@ fn texts_read_single_player_host() {
 
 #[test]
 fn texts_read_paused_multiplayer_client_and_editor() {
-    let (t, _) = FakeOptionsHost { user_paused: true, multiplayer: true, ..Default::default() }.opened();
+    let sim_world = &mut ee_sim::World::new();
+    let (t, _) = FakeOptionsHost { user_paused: true, multiplayer: true, ..Default::default() }.opened(sim_world);
     assert!(t.user_paused);
     assert_eq!(t.labels[2], "S30666"); // Unpause
     assert!(!t.visible[3] && !t.visible[5] && !t.visible[6]); // SP-only buttons hidden
     assert!(!t.visible[7]); // Save hidden for non-server
 
     let editor = FakeOptionsHost { is_server: true, in_editor: true, hide_resign: true, ..Default::default() };
-    let (te, model) = editor.opened();
+    let (te, model) = editor.opened(sim_world);
     assert_eq!(model.trigger(10, crate::iced_ui::nav::Trigger::ButtonUp), Some(EE_SCREENS_GO_RETURN_TO_EDITOR));
     assert!(te.in_editor);
     assert!(!te.visible[1]); // Resign hidden
@@ -227,9 +256,32 @@ fn hovering_button_shows_tooltip() {
     for msg in messages {
         s.update(msg);
     }
+    // not before the pointer has rested the form's help delay (1 s)
+    s.set_pointer_rest(std::time::Duration::from_millis(999), centre);
+    assert!(simulator(&s).find("Pause Help 0").is_err(), "no help before the delay");
+    s.set_pointer_rest(std::time::Duration::from_millis(1000), centre);
     let mut ui = simulator(&s);
-    ui.find("Pause Help 0").expect("tooltip for Return to Game");
+    let text = ui.find("Pause Help 0").expect("tooltip for Return to Game").bounds();
     assert!(ui.find("Pause Help 1").is_err());
+    // at the pointer (the form's mUseToolTips), the text inside the tip's padding (6 x 2); Return to Game is the
+    // panel's lowest button, too near the form's bottom for 32 px below: the tip ends at the pointer
+    assert_eq!(text.x, (centre.x + 0.5).floor() + 6.0, "{text:?}");
+    let bottom = text.y + text.height + 2.0;
+    assert!((bottom - centre.y.floor()).abs() <= 1.0, "{text:?} ends at {}", centre.y);
+}
+
+#[test]
+fn the_tooltip_stays_inside_the_panel_form() {
+    // the form is the panel (in_game_options_form's offsets): near its right edge the tip ends a pixel inside it,
+    // near its bottom the tip goes above the pointer
+    let mut s = screen_sp();
+    let panel = theme::scale_frac_rect(PANEL_RECT, SIZE);
+    let at = Point::new(panel.x + panel.width - 5.0, panel.y + panel.height - 10.0);
+    s.update(Message::Hover(0, true));
+    s.set_pointer_rest(std::time::Duration::from_secs(2), at);
+    let text = simulator(&s).find("Pause Help 0").expect("the tool tip").bounds();
+    assert!(text.x + text.width <= panel.x + panel.width - 1.0 - 6.0 + 0.5, "{text:?} in {panel:?}");
+    assert!(text.y + text.height <= at.y, "{text:?} above {at:?}");
 }
 
 #[test]
@@ -275,6 +327,7 @@ fn pixels_plain_hovered_and_multiplayer() {
 
     let centre: Point = button_rect(&BUTTONS[0], SIZE).center();
     s.update(Message::Hover(0, true));
+    s.set_pointer_rest(std::time::Duration::from_secs(5), centre);
     let hovered = {
         let mut ui = simulator(&s);
         ui.point_at(centre);
@@ -298,7 +351,7 @@ fn pixels_plain_hovered_and_multiplayer() {
 
 #[test]
 fn every_button_event_is_a_valid_toolkit_options_event() {
-    use crate::screens::main_game_options::is_options_event;
+    use crate::menu::main_game_options::is_options_event;
     let s = screen_sp();
     for (i, button) in BUTTONS.iter().enumerate() {
         let ev = s.event_for_button(i);
