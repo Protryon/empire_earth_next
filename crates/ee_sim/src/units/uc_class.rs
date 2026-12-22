@@ -282,11 +282,10 @@ impl Pending<'_> {
         );
         let mut has_patrol_action = false;
         if !self.name.is_empty() {
-            let Some(script) = world.scripts.get_or_publish(self.name.as_bytes(), loaded) else {
+            let Some((key, script)) = world.scripts.get_or_publish(self.name.as_bytes(), loaded) else {
                 return Some(self);
             };
-            self.links.mAIScript =
-                crate::world::unit_class_fields::AiScriptHandle::from_raw(std::ptr::from_ref(script) as usize);
+            self.links.mAIScript = key;
             has_patrol_action = crate::units::unit_class_fields::has_patrol_action(script);
         }
         let tech = world.tech();

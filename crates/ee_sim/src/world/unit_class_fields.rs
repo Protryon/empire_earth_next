@@ -245,6 +245,14 @@ define_opaque_handle! {
     UpgradeDataHandle;
 }
 
+impl crate::ids::IssuedKey for AiScriptHandle {
+    const KIND: crate::ids::KeyKind = crate::ids::KeyKind::Script;
+
+    fn from_issued(value: core::num::NonZeroUsize) -> Self {
+        Self(value.get())
+    }
+}
+
 /// `EEUnitClass`'s handle and ID members (units round 11; were C++ members of ee/EEUnit.h), the third base of
 /// `class EEUnitClass : public UReferenceCounter, public EeUnitsUnitClassFields, public EeUnitsUnitClassLinks`, in
 /// the original's member order (+0x060 `mAIScript` .. +0x118 `mBehavior`). A record of its own: `fill` writes the
