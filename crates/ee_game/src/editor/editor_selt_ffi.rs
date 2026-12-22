@@ -81,7 +81,7 @@ fn statement(
         }
         EE_SCREENS_SELTX_R_FP_ROUNDING => fp::rounding() as i64,
         EE_SCREENS_SELTX_R_FP_ROUND0 => {
-            fp::set_rounding(0);
+            fp::round_to_nearest();
             0
         }
         EE_SCREENS_SELTX_RELEASE_EVENT => {
