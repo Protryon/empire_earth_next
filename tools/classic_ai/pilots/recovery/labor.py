@@ -3,6 +3,7 @@ import argparse
 from collections import Counter
 import csv
 from pathlib import Path
+from statistics import median
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -10,13 +11,15 @@ import crew_losses
 import game_log
 import worker_orders
 
+CITIZENS = {"1074", "1451"}
 KEYS = ("orders", "under_30", "cancels", "short_steps", "short_orders", "unpaid_trimmed", "delete_steps",
         "workers_deleted", "room_above_50", "targets", "excess_wood", "last_target")
 
 
-def measure(lines, seat, start, end):
+def measure(lines, seat, start, end, check_jobs=False):
     """Count queued units, keeping same-step refusals distinct from individual purchases."""
     last_citizen = last_short = last_delete = last_kill = None
+    budget, goals = None, []
     totals = Counter()
     for line in lines:
         event = worker_orders.EVENT.match(line)
@@ -35,7 +38,7 @@ def measure(lines, seat, start, end):
                 n = int(d["n"])
                 if op == "delete":
                     last_delete = (ms, n)
-                elif d["a"] == "1074":
+                elif d["a"] in CITIZENS:
                     if op == "train":
                         last_citizen = ms
                         totals["orders"] += n
@@ -43,7 +46,7 @@ def measure(lines, seat, start, end):
                             totals["under_30"] += n
                     else:
                         totals["cancels"] += n
-            elif op == "train" and ms == last_citizen and d["a"] != "1074" and d.get("reason") == "cannot_afford":
+            elif op == "train" and ms == last_citizen and d["a"] not in CITIZENS and d.get("reason") == "cannot_afford":
                 totals["short_steps"] += last_short != ms
                 last_short = ms
                 totals["short_orders"] += 1
@@ -58,10 +61,26 @@ def measure(lines, seat, start, end):
                 totals["workers_deleted"] += n
             elif body.startswith("classic_lua labor.trim "):
                 totals["unpaid_trimmed"] += int(game_log.kv(body)["cut"])
+            elif check_jobs and body.startswith("classic_lua labor.jobs "):
+                if budget is not None:
+                    raise ValueError(f"unpaired job count at {budget[0]}")
+                d = game_log.kv(body)
+                slots = sum(int(d[key]) for key in ("patches", "fields", "hunt", "wood", "spare"))
+                boats, ceiling, land = (int(d[key]) for key in ("boats", "ceiling", "land_target"))
+                target = min(slots + boats, ceiling)
+                if land != max(0, target - boats):
+                    raise ValueError(f"incorrect land target at {ms}")
+                budget = ms, target
+                goals.append(land)
+                totals["limited"] += slots + boats > ceiling
             elif body.startswith("classic_lua t="):
                 d = game_log.kv(body)
                 totals["targets"] += 1
                 totals["last_target"] = int(d["cit"].split("/")[1])
+                if check_jobs:
+                    if budget != (ms, totals["last_target"]):
+                        raise ValueError(f"missing or mismatched worker target at {ms}")
+                    budget = None
                 wood = int(d["gat"].split("/")[2])
                 goal = int(d["want"].split("/")[1])
                 if wood >= goal + 10 and int(d["stock"].split("/")[1]) >= 400:
@@ -70,7 +89,13 @@ def measure(lines, seat, start, end):
             d = game_log.kv(body)
             totals["room_above_50"] += int(d["cap"]) - int(d["pop"]) > 50
             last_kill = None
-    return {k: totals[k] for k in KEYS}
+    result = {k: totals[k] for k in KEYS}
+    if check_jobs:
+        if budget is not None or not goals:
+            raise ValueError("incomplete job trace")
+        result.update(land_median=median(goals), land_peak=max(goals), land_last=goals[-1],
+                      limited=totals["limited"])
+    return result
 
 
 if __name__ == "__main__":
@@ -80,6 +105,8 @@ if __name__ == "__main__":
         source.add_argument(flag, action="append", nargs=2, metavar=("LABEL", "FOLDER"))
     parser.add_argument("--since-ms", type=int, default=0)
     parser.add_argument("--until-ms", type=int)
+    parser.add_argument("--check-jobs", action="store_true",
+                        help="verify the worker target against every labor.jobs report and count binding ceilings")
     args = parser.parse_args()
 
     def read(folder, seat, end):
@@ -89,7 +116,7 @@ if __name__ == "__main__":
         if stop is not None and stop < args.since_ms:
             raise ValueError("requested interval ends before it starts")
         return dict(since_ms=args.since_ms, until_ms=stop,
-                    **measure(game_log.path_lines(folder / "game.log"), seat, args.since_ms, stop))
+                    **measure(game_log.path_lines(folder / "game.log"), seat, args.since_ms, stop, args.check_jobs))
 
     rows = list(crew_losses.rows(args.game or args.trial, bool(args.trial), reader=read))
     writer = csv.DictWriter(sys.stdout, fieldnames=rows[0], lineterminator="\n")

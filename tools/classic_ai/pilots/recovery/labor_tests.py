@@ -7,6 +7,29 @@ import labor
 
 
 class Labor(unittest.TestCase):
+    def test_job_target_includes_boats_and_matches_the_same_step(self):
+        jobs = ("EE-AI 1 p1 next next.print classic_lua labor.jobs patches=24 fields=8 hunt=0 wood=15 "
+                "boats=6 spare=12 ceiling=61 land_target=55")
+        plan = "EE-AI 1 p1 next next.print classic_lua t=1 cit=40/61 gat=0/10/12 want=6/12 stock=5/60"
+        data = labor.measure([jobs, plan], 1, 0, None, True)
+        self.assertEqual((data["limited"], data["land_peak"], data["last_target"]), (1, 55, 61))
+        for bad in ([jobs], [plan], [jobs, jobs], [jobs.replace("55", "59"), plan],
+                    [jobs, plan.replace("AI 1", "AI 2")], [jobs, plan.replace("/61", "/55")]):
+            with self.assertRaises(ValueError):
+                labor.measure(bad, 1, 0, None, True)
+
+    def test_counts_both_citizen_technologies(self):
+        lines = [
+            "EE-AI 1 p1 next next.cmd train n=1 a=1451 result=ok | f=10",
+            "EE-AI 1 p1 next next.cmd train n=0 a=1074 result=refused reason=cannot_afford",
+            "EE-AI 1 p1 next next.cmd train n=0 a=1451 result=refused reason=cannot_afford",
+            "EE-AI 1 p1 next next.cmd train n=0 a=4023 result=refused reason=cannot_afford",
+            "EE-AI 2 p1 next next.cmd cancel n=1 a=1451 result=ok",
+        ]
+        data = labor.measure(lines, 1, 0, None)
+        self.assertEqual((data["orders"], data["under_30"], data["cancels"]), (1, 1, 1))
+        self.assertEqual((data["short_steps"], data["short_orders"]), (1, 1))
+
     def test_receipts_and_refusals(self):
         lines = [
             "EE-AI 1 p1 next next.cmd train n=2 a=1074 result=ok | f=0",
