@@ -6,7 +6,7 @@ an alias, a trait, `arc_swap` or an atomic used as a lock.
 
 `tools/port/sim_locks.py` keeps it so. `tools/rust_build.py gate` runs it. Its `ALLOWED` table lists the files that
 still name a lock, and its numbers only go down. `--list` prints every site. At the start: 32 files, 124 names. Now:
-6 files, 30 names, and none through a type of a lower crate (it was three).
+6 files, 27 names, and none through a type of a lower crate (it was three).
 
 ## Done
 
@@ -79,7 +79,6 @@ Ordered by what to take next. "Threads" is who really touches it.
 
 | Where | What it guards | Threads | Replacement |
 |---|---|---|---|
-| `world/game_hooks.rs` `WorldStore::arena` | the World between its host's threads | all | below |
 | `world/game_hooks.rs` `rts_record`, `world_record`; `world/view/header.rs` | plain copies of world settings | simulation, UI, network, graphics | World fields, published to `ee_game` once a tick: "The world records and the clock" below |
 | `units/physics_save.rs` `SessionClock` | the published clock (`arc_swap`) | the simulation writes, others read outside the World | with the records, below. The daylight input arrives with the tick |
 | `geom/collision.rs`, `geom/graphic_store.rs`, `geom/model_library.rs` | models loaded on demand | the graphics thread and loaders write, the simulation reads | the libraries in `ee_render`. The World holds an immutable snapshot, replaced at a tick boundary. A load has to reach the simulation at the same tick as now. The lane `sim-models-no-locks` has these three files |
@@ -167,30 +166,33 @@ acceptable.
 
 ## WorldStore
 
-`WorldStore` becomes a plain owner: `{ session, access }` with no lock and not `Sync`. The mutex moves to
-`ee_game::sim_world::WorldCell`, which takes and releases it at the same places as now: after the frame gate, for one
-World borrow, and never while outputs are delivered. So the lock order and the waits stay the same. (An earlier plan held
-it for a whole tick. Nothing needs that, and it would add waits.) The steps:
+`WorldStore` is a plain owner of one World, with no lock and not `Sync`. The mutex is `ee_game::sim_world::WorldCell`'s,
+which takes and releases it at the same places as before: after the frame gate, for one World borrow. So the lock order
+and the waits are the same. (An earlier plan held it for a whole tick. Nothing needs that, and it would add waits.) The
+steps, all done:
 
-1. **The Lua hosts** (done). They live in the World and held a `Weak<WorldStore>`, which would make the World not `Send`
+1. **The Lua hosts.** They live in the World and held a `Weak<WorldStore>`, which would make the World not `Send`
    once `WorldStore` is not `Sync`. Every call that runs a script now gets the owner with it (`ai/lua_host.rs`,
    `BindingOwner`), and the VM keeps only which publication it belongs to. Saving the memory and closing a VM need none.
-2. **The tick functions** (done). `weather_connected`, `after_weather_connected` and
-   `finish_connected` took a `&WorldStore` and locked it several times. They get a `TickHost`, which has one operation:
+2. **The tick functions.** `weather_connected`, `after_weather_connected` and `finish_connected` took a `&WorldStore` and
+   locked it several times. They get a `TickHost`, which has one operation:
    lock, edit, unlock, deliver. `WorldCell::update` does not fit, because it also refreshes the camera and finishes
    releases. `a_connected_tick_delivers_its_outputs_in_order` holds the trace of the old code and passes on both. The one
    difference: the wind draw, the end of the weather and the last check of the tick used to leave the outputs of other
    edits in the queue, and now deliver them. In the game nothing queues any there, because each handler delivers its own.
    The AI turn runs on the same host. Its outputs still wait for the end of the turn (`WorldCell::defer_outputs`).
-3. **The outputs.** `OutputBatch` loses its guard. The host binds the network route while it holds its mutex, then
-   releases it and delivers.
-4. **The mutex** moves, `Access::Connected` keeps only the host, `borrowed_on_current_thread` asks the host's mutex,
-   `has_teams` becomes an atomic of `WorldCell` (the server asks while it holds its send lock) and `GameWorld` drops
-   `Sync`. About 15 test fixtures build `Access::Connected` by hand and change with it.
+3. **The outputs.** A batch no longer keeps the store locked. `WorldCell::locked_edit` binds the network route under the
+   mutex and returns plain records, and `dispatch_free` delivers them. A debug build stops there if this thread still
+   holds the mutex, except in a callback of `after_edit` (below). What an operation delivers in the middle of its edit
+   (`Host::present`) has the World in hand, so it runs with the mutex held, as before.
+4. **The mutex.** `Access::Connected` holds a `Host`, which reads, edits and presents, and never lends its store.
+   `WorldCell::has_teams` is an atomic that only `locked_edit` writes, at the end of each edit: nearly all writers of the
+   teams are in the simulation, so the roster mask's way, a writer in `ee_game`, does not fit. `GameWorld` is not `Sync`
+   any more, and an effect keeps a `SharedOwner`. A test whose World has no other thread is a `LocalHost`.
 
 ### Calls into the network with the mutex held
 
-These stay as they are in the four steps and are the next thing to remove, because a deadlock would come back this way:
+These are the next thing to remove, because a deadlock would come back this way:
 
 - `after_edit` has one user: farm replanting (`Output::ProposeReplant` in `sim_world.rs`), which calls
   `FarmTransport::propose_replant`. The server's or client's code runs before the edit returns.

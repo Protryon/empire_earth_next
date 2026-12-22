@@ -1042,22 +1042,6 @@ fn a_timing_publication_exposes_settings_but_cannot_follow_arena_links() {
 }
 
 #[test]
-fn event_pump_can_resume_after_an_edit_or_unwind() {
-    let store = crate::world::game_hooks::WorldStore::default();
-    assert!(!store.borrowed_on_current_thread());
-    store.inspect(|_| assert!(store.borrowed_on_current_thread()));
-    assert!(!store.borrowed_on_current_thread());
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        store.update(|_| {
-            assert!(store.borrowed_on_current_thread());
-            panic!("abort the command");
-        })
-    }));
-    assert!(result.is_err());
-    assert!(!store.borrowed_on_current_thread());
-}
-
-#[test]
 #[should_panic(expected = "nested World access on same thread")]
 fn a_concrete_read_token_still_checks_each_leaf_borrow() {
     let store = crate::world::game_hooks::WorldStore::default();

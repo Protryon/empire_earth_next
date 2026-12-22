@@ -701,7 +701,7 @@ fn paused_weather_draws_before_pending_outputs_are_delivered_and_resamples_the_c
     use std::sync::atomic::{AtomicUsize, Ordering};
     struct Probe {
         store: WorldStore,
-        deliveries: AtomicUsize,
+        deliveries: Arc<AtomicUsize>,
     }
     impl GameWorld for Probe {
         fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
@@ -732,17 +732,17 @@ fn paused_weather_draws_before_pending_outputs_are_delivered_and_resamples_the_c
     storm.fields.mState = 4;
     world.storms.add_state(1, 1, storm);
     world.improvement_rejected(vec![1]);
-    let owner = Arc::new(Probe { store: WorldStore::new(world), deliveries: AtomicUsize::new(0) });
-    let probe = owner.clone();
+    let owner = Probe { store: WorldStore::new(world), deliveries: Default::default() };
+    let deliveries = owner.deliveries.clone();
     owner.store.update(|world| {
         world.restore_gameplay_seed(17);
         world.observe_draws(move |_, world| {
-            assert_eq!(probe.deliveries.load(Ordering::Relaxed), 0);
+            assert_eq!(deliveries.load(Ordering::Relaxed), 0);
             world.set_standalone_rate(2, 1.5);
         });
     });
-    let changes = (owner.as_ref() as &dyn crate::world::game_hooks::GameWorld)
-        .update(|sim_world| Storms::step_storms(owner.as_ref(), 1, 100, &recording, None, sim_world));
+    let changes = (&owner as &dyn crate::world::game_hooks::GameWorld)
+        .update(|sim_world| Storms::step_storms(&owner, 1, 100, &recording, None, sim_world));
     owner.store.update(|world| world.ignore_draws());
     let mut expected = ee_base::random::URandom::new(17);
     expected.generate();

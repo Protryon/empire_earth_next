@@ -1772,7 +1772,7 @@ fn restored_assets_are_synchronous_and_use_the_casters_current_player_on_release
         unit_class: 11,
         ..Default::default()
     };
-    let phase = session.store.defer_outputs().unwrap();
+    assert!(session.store.begin_phase());
     let db = &shared.environment.calamities;
     support_session::update(&session, |world| world.calamity_classes.replace_classes(vec![Some(class)]));
     let mut head = CalamityHead::empty();
@@ -1799,7 +1799,7 @@ fn restored_assets_are_synchronous_and_use_the_casters_current_player_on_release
     session.store.update(|world| world.units_mut().get_by_handle_mut(caster).unwrap().rts.mPlayer = PlayerId::new(2));
     assert!(support_session::update(&session, |sim_world| db.release_order(&session, 0, sim_world)));
     session.store.update(|w| w.active_casts.remove_active(0));
-    assert!(phase.take_pending().is_none());
+    assert!(session.store.waiting_outputs().is_none());
     let effect = |load| Output::GraphicMedia(GraphicRequest { row: row.clone(), load });
     let sound = |load| Output::SoundMedia { handle: 10, load };
     assert_eq!(counts(), [(1, 1), (0, 0)]);

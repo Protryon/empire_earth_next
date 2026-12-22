@@ -1644,12 +1644,15 @@ mod tests {
         gameplay.session = store.inspect(|world| world.ai_session().clone());
         gameplay.world = Some(crate::world::WorldRead::unpublished().publication());
         let owner = BindingOwner::Standalone(weak.clone());
-        let driver = Mutex::new(Some(store));
+        thread_local! {
+            static DRIVER: RefCell<Option<Arc<WorldStore>>> = const { RefCell::new(None) };
+        }
+        DRIVER.set(Some(store));
         let alive = Arc::new(Mutex::new(false));
         let during_print = alive.clone();
-        let original = weak.clone();
-        gameplay.write = Some(Arc::new(move |_, _| {
-            drop(driver.lock().unwrap().take());
+        gameplay.write = Some(Arc::new(move |owner, _| {
+            drop(DRIVER.take());
+            let Some(BindingOwner::Standalone(original)) = owner else { panic!("missing owner") };
             *during_print.lock().unwrap() = original.upgrade().is_some();
         }));
         let mut script = LuaHost::new(gameplay, Some(&owner));

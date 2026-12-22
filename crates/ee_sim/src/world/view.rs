@@ -363,6 +363,14 @@ impl<'w> WorldRead<'w> {
         }
     }
 
+    /// The same for a World whose store the host does not lend.
+    pub fn from_host(host: &'w dyn Host, records: &PublishedWorld) -> Self {
+        Self {
+            publication: WorldPublication { records: Some(records.clone()) },
+            handles: RecordRead::new(ReadSession::Host(host)),
+        }
+    }
+
     /// Read published settings before the physics worker enters the frame gate.
     /// With no arena attached, this token cannot resolve live unit or group links.
     pub fn records_only(records: &PublishedWorld) -> Self {
