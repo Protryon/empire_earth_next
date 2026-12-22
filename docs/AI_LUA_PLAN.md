@@ -480,6 +480,8 @@ balanced, before the reserve): `done` with n=0 today, a real research where the 
 
 **Memory.** `memory` is the same table every step: integers, strings, booleans and nested tables (no floats; §3.1).
 The save keeps it, with the RNG (below).
+It is checked after every step and before a save, not after a `micro` call: what a `micro` call stores wrongly is reported
+by the next step (`in=step`) or save (`in=save`), or never when it is gone by then.
 
 **Errors.** A load, init or step that fails (syntax, runtime, budget, out of memory, a bad value, orders that are not
 an array) issues no orders for that step; the tactics' runners and reflexes go on. It writes

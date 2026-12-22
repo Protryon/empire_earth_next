@@ -545,6 +545,28 @@ impl<H: SampleHost> Mixer<H> {
         stats.most_playing = stats.most_playing.max(playing);
     }
 
+    /// What [`Mixer::mix`] of `frames` leaves behind when nobody hears it: every playing channel at the same position
+    /// to the bit, stopped at the same frame, and the music source called for the same frames. The levels
+    /// ([`Mixer::take_stats`], the limiter's gain) don't move: only the output depends on them.
+    pub fn advance(&self, frames: usize) {
+        for channel in self.state().channels.iter_mut() {
+            let Some(data_frames) = channel.data.as_ref().map(|d| d.frames) else {
+                continue;
+            };
+            if !channel.playing || data_frames == 0 || channel.step <= 0.0 {
+                continue;
+            }
+            advance_channel(channel, f64::from(data_frames), frames);
+        }
+        let mut sources = self.sources.lock().expect("no panics while locked");
+        let sources = &mut *sources;
+        if let Some((source, context)) = sources.music {
+            sources.buffer.clear();
+            sources.buffer.resize(2 * frames, 0.0);
+            source(context, &mut sources.buffer);
+        }
+    }
+
     /// The levels since the last call, and a fresh count.
     pub fn take_stats(&self) -> MixStats {
         std::mem::take(&mut *self.stats.lock().expect("no panics while locked"))
@@ -577,6 +599,43 @@ fn render_channel(channel: &mut Channel, data: &SampleData, out: &mut [f32], fra
         let right = if width > 1 { a[1] + (b[1] - a[1]) * fraction } else { left };
         out[2 * i] += left * channel.left;
         out[2 * i + 1] += right * channel.right;
+        channel.position += channel.step;
+    }
+}
+
+/// `position + step + step ...`, `times` over, with the rounding of each sum.
+fn add_repeatedly(position: f64, step: f64, times: usize) -> f64 {
+    // The floats between two powers of two are evenly spaced, so there every sum rounds the step to the same number
+    // of spaces, and the multiple is exact. Not when the step ends halfway between two of them: those sums round to
+    // the even one, so in turns.
+    let moved = (position + step) - position;
+    let end = position + moved * times as f64;
+    let exponent = |v: f64| v.to_bits() >> 52;
+    let half_space = (position.next_up() - position) / 2.0;
+    if exponent(position) == exponent(end) && (step - moved).abs() != half_space {
+        return end;
+    }
+    (0..times).fold(position, |position, _| position + step)
+}
+
+/// [`render_channel`] without the samples: the same additions to the position, whose rounding decides the frame the
+/// sound ends on.
+fn advance_channel(channel: &mut Channel, total: f64, frames: usize) {
+    // The step is positive, so the position never falls: still inside the sample after the last frame, it was
+    // inside at each one.
+    let end = add_repeatedly(channel.position, channel.step, frames);
+    if end < total {
+        channel.position = end;
+        return;
+    }
+    for _ in 0..frames {
+        if channel.position >= total {
+            if !channel.looping {
+                channel.playing = false;
+                break;
+            }
+            channel.position %= total;
+        }
         channel.position += channel.step;
     }
 }
@@ -749,6 +808,70 @@ mod tests {
         bind(&m, 0, SampleData::tone(20, 1, 44100), 0.25, 0.0, 1.0, false);
         m.state().channels[0].position = 19.5;
         check(&m, "end-interp");
+    }
+
+    #[test]
+    fn an_unheard_mix_leaves_every_channel_where_a_heard_one_does() {
+        // each call's frames, for both mixers alike
+        static HEARD: StdMutex<Vec<(usize, usize)>> = StdMutex::new(Vec::new());
+        fn source(context: usize, frames: &mut [f32]) {
+            assert!(frames.iter().all(|&v| v == 0.0), "a source adds to silence");
+            frames.fill(0.5);
+            HEARD.lock().unwrap().push((context, frames.len()));
+        }
+        let (mixed, advanced) = (mixer(), mixer());
+        for (context, m) in [&mixed, &advanced].into_iter().enumerate() {
+            m.set_music_source(Some(source), context);
+            for c in 0..MAXIMUM_CHANNELS as usize {
+                // rates and pitches with rounded steps, short loops (several turns a period) and one frame samples
+                let rate = [11025, 22050, 44100, 48000][c % 4];
+                let pitch = [1.0, 0.937, 1.063, 3.7, 0.01, 0.0, f32::NAN, 1000.0][c / 4];
+                let frames = [1, 7, 480, 4800, 9001][c % 5];
+                bind(m, c, SampleData::tone(frames, 1 + c as u32 % 2, rate), 1.0, 0.0, pitch, c % 3 == 0);
+            }
+            m.state().channels[5].playing = false;
+            m.state().channels[6].data = None;
+        }
+        let places =
+            |m: &Mixer<Mock>| m.state().channels.iter().map(|c| (c.position.to_bits(), c.playing)).collect::<Vec<_>>();
+        for period in 0..300 {
+            let frames = [480, 1, 441][period % 3];
+            mixed.mix(&mut vec![0.0; 2 * frames]);
+            advanced.advance(frames);
+            assert_eq!(places(&mixed), places(&advanced), "period {period}");
+        }
+        assert!(places(&mixed).iter().any(|c| !c.1) && places(&mixed).iter().any(|c| c.1));
+        let heard = HEARD.lock().unwrap();
+        let calls = |context| heard.iter().filter(|h| h.0 == context).map(|h| h.1).collect::<Vec<_>>();
+        assert_eq!(calls(0), calls(1));
+        assert_eq!(calls(0).len(), 300);
+    }
+
+    #[test]
+    fn repeated_sums_round_like_the_loop() {
+        let (mut multiplied, mut seed) = (0, 1u64);
+        let mut random = |below: f64| {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            (seed >> 11) as f64 / (1u64 << 53) as f64 * below
+        };
+        for case in 0..200_000 {
+            let position = [0.0, random(4.0), random(100_000.0), random(100_000.0).floor(), 65_535.9][case % 5];
+            let space = position.next_up() - position;
+            // the game's steps, and steps of a few spaces: whole, halfway between two (a tie) and near one
+            let step = match case / 5 % 5 {
+                0 => 22050.0 * f64::from(random(2.0) as f32) / 48000.0,
+                1 => space * (random(9.0).floor() + 0.5),
+                2 => space * random(3.0),
+                3 => (space * (random(9.0).floor() + 0.5)).next_up(),
+                _ => random(1.0),
+            };
+            let times = random(481.0) as usize;
+            let looped = (0..times).fold(position, |p, _| p + step);
+            let sum = add_repeatedly(position, step, times);
+            assert_eq!(sum.to_bits(), looped.to_bits(), "{position:?} + {times} x {step:?}");
+            multiplied += usize::from((position.to_bits() ^ sum.to_bits()) >> 52 == 0);
+        }
+        assert!(multiplied > 100_000);
     }
 
     #[test]

@@ -211,3 +211,12 @@ ratecrew jobrate econ@ab0824fb50 +jobmeal
 freshmeal jobfresh econ@ab0824fb50 +jobmeal
 jobplan - army@94f63669da econ@27006e662e resource@27006e662e units@27006e662e
 jobspend jobplan +
+jobreopen - units@27006e662e +
+jobrefill jobreopen +
+woodsurvey - resource@27006e662e +
+timberpost - resource@27006e662e +
+timbercrew - econ@27006e662e +
+timberjobs - econ@27006e662e resource@27006e662e +
+exitwatch - units@27006e662e +
+exitpost - units@27006e662e +
+exitpair exitpost +
