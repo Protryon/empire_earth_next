@@ -213,7 +213,7 @@ fn gs_lists(frame: &rfil::EeGfxRfilFrame<'_>, shadows: &mut Vec<EeGfxShadow>, un
 /// `quad` is the shadows' model ([`ee_render::gfx::shadows::shadow_model`], read before the system is held).
 pub fn ground_shadows_render_scene(
     g: &mut System,
-    graphics: &ee_sim::geom::graphic_store::GraphicLibrary,
+    graphics: &ee_sim::geom::graphic_store::GraphicTable,
     quad: ee_render::gfx::raster::EeGfxModel,
 ) {
     let mut shadows = Vec::new();
@@ -759,7 +759,7 @@ pub(super) fn rc_fill(
         (picked, world_key, rfil::ClassNames::capture(world, handles))
     };
     let session = owner.shared();
-    super::ro_lists::with_view(Some(&session.graphics), |lists| {
+    super::ro_lists::with_view(Some(session.graphics.active()), |lists| {
         let f = rfil::EeGfxRfilFrame {
             frame: info.frame,
             ticks,

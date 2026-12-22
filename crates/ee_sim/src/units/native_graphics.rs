@@ -2,11 +2,10 @@
 //! Only the owning world's table provides handles. No texture or device is needed.
 use super::super::save_prim::NativeFields;
 use crate::{
-    app::capture_record::{fnv, FNV_BASIS},
     geom::{
         catalog::{CatalogBuilder, ModelCatalog},
         graphic::{GraphicGeometry, ModelKey},
-        graphic_store::{EeGameGraphicObject, GraphicAllocation, GraphicTable, GRAPHIC_NAMES},
+        graphic_store::{GraphicDefinition, GraphicTable, GRAPHIC_NAMES},
         model_tree::ModelTree,
     },
     World,
@@ -82,17 +81,16 @@ impl NativeGraphics {
             }
             let (bytes, rest) = file.0.split_at_checked(DbGraphicObject::SIZE).ok_or("truncated graphic record")?;
             file.0 = rest;
-            let mut record = EeGameGraphicObject::default();
-            let sounds = graphic_object_fields(&DbGraphicObject::from_bytes(bytes), &mut record.fields);
+            let mut fields = ee_data::tables::graphic_object_default();
+            let sounds = graphic_object_fields(&DbGraphicObject::from_bytes(bytes), &mut fields);
             for k in 0..sounds.sound1.len() {
                 if sounds.sound1[k] >= slots {
-                    record.fields.mSound1Frames[k] = u32::MAX;
+                    fields.mSound1Frames[k] = u32::MAX;
                 }
                 if sounds.sound2[k] >= slots {
-                    record.fields.mSound2Frames[k] = u32::MAX;
+                    fields.mSound2Frames[k] = u32::MAX;
                 }
             }
-            let fields = record.fields;
             if fields.mMediaIndex == 0 {
                 rows.push(None);
                 continue;
@@ -139,24 +137,21 @@ impl World {
         let mut table = GraphicTable::default();
         let mut handles = Vec::with_capacity(graphics.rows.len());
         for row in &graphics.rows {
-            let mut allocation =
-                GraphicAllocation { record: Default::default(), names: Box::default(), parts: Default::default() };
+            let mut definition = GraphicDefinition::default();
             let geometry = if let Some(row) = row {
-                allocation.names = row.names.clone();
-                let record = &mut allocation.record;
-                record.file_name_hash = fnv(FNV_BASIS, &row.names[0]) as u32;
-                record.fields = row.fields;
+                definition.names = row.names.clone();
+                definition.fields = row.fields;
                 row.geometry.clone()
             } else {
-                allocation.record.fields.mMediaIndex = 0;
+                definition.fields.mMediaIndex = 0;
                 GraphicGeometry::default()
             };
-            handles.push(table.push_with_geometry(allocation, geometry));
+            handles.push(table.push_with_geometry(definition, geometry));
         }
         table.install_models(graphics.models.clone());
         let mut data = (**self.data()).clone();
         data.media = handles;
-        drop(self.shared.graphics.replace(table, |_| {}));
+        self.install_graphics(table);
         self.install_data(data.into());
         Ok(())
     }
@@ -201,8 +196,8 @@ fn native_graphics_link_by_position_and_keep_animation_timing() {
     assert_eq!(requests, 1);
     assert_eq!(world.data().media_handle(0), 0);
     let handle = world.data().media_handle(1);
-    assert_eq!(world.shared.graphics.initial_radius(handle as u64), Some(1.5));
-    let fields = world.shared.graphics.fields(handle as u64).unwrap();
+    assert_eq!(world.graphics().initial_radius(handle as u64), Some(1.5));
+    let fields = world.graphics().fields(handle as u64).unwrap();
     assert_eq!(
         (fields.mStartFrames[13], fields.mFrameCounts[13], fields.mFrameTimes[13], fields.mHoldTimes[13]),
         (8, 8, 56, 900)

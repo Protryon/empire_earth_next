@@ -255,7 +255,7 @@ impl ImpactWalk for crate::World {
         let rows = line.map(|line| {
             [line.start.x, line.start.y, line.start.z, line.direction.x, line.direction.y, line.direction.z]
         });
-        crate::geom::collision::units_scaled_walk(&self.shared.graphics.models(), a, b, rows.as_ref(), lod, scale)
+        crate::geom::collision::units_scaled_walk(self.graphics().models(), a, b, rows.as_ref(), lod, scale)
     }
 }
 

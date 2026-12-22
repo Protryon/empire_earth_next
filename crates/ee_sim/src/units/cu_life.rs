@@ -324,7 +324,7 @@ impl CopyPair<'_> {
     fn parts(&self, unit: u64) -> usize {
         let world = &*self.destination.world;
         let model = AnimationModel::read(world, unit);
-        world.shared.graphics.turret_count(model.handle)
+        world.graphics().turret_count(model.handle)
     }
     fn upgrades(&self) -> [u64; 2] {
         [self.destination.handle, self.source]
@@ -1261,7 +1261,7 @@ pub struct AnimationProgress {
     pub(crate) state: u32,
     pub(crate) frame: u32,
     #[cfg(not(test))]
-    pub(crate) graphics: std::sync::Arc<crate::geom::graphic_store::GraphicLibrary>,
+    pub(crate) graphics: std::sync::Arc<crate::geom::graphic_store::GraphicTable>,
     #[cfg(not(test))]
     target: Option<super::host_fwd::ModelTarget>,
 }
@@ -1275,7 +1275,7 @@ impl AnimationProgress {
             state: record.map_or(0, |u| u.complex.mAnimation),
             frame: record.map_or(0, |u| u.physical_model.frame),
             #[cfg(not(test))]
-            graphics: world.shared.graphics.clone(),
+            graphics: world.graphics().clone(),
             #[cfg(not(test))]
             target: {
                 use super::cu_records::RecordQuery;

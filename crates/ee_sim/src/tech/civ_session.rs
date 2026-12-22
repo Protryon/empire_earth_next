@@ -604,7 +604,7 @@ impl CivHost for Session<'_> {
         };
         let effect = assets.graphic_effects.get(id as u32);
         if effect != 0 {
-            assets.graphic_effects.load(self.owner, &assets.graphics, effect, true, false, sim_world);
+            assets.graphic_effects.load(self.owner, effect, true, false, sim_world);
             self.change_player(player, PlayerChange::Media(effect), sim_world);
         }
     }

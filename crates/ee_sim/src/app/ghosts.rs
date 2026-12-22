@@ -68,10 +68,10 @@ impl Window<'_> {
     pub(crate) fn pose_source(
         &self,
         turn: impl FnOnce(&crate::World, &mut ee_base::math::types::GeTransformation) -> i32,
-    ) -> Option<(Placement, i32, Arc<crate::geom::graphic_store::GraphicLibrary>)> {
+    ) -> Option<(Placement, i32, Arc<crate::geom::graphic_store::GraphicTable>)> {
         let mut placement = self.placement()?;
         let index = turn(self.world, &mut placement.transformation);
-        Some((placement, index, self.world.shared.graphics.clone()))
+        Some((placement, index, self.world.graphics().clone()))
     }
     pub(crate) fn mining_site(&self) -> (Placement, bool) {
         let Some(id) = self.slots.first() else { return Default::default() };

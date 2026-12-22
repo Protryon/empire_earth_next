@@ -4,7 +4,7 @@ use ee_sim::{
     geom::{
         catalog::{CatalogBuilder, ModelId},
         graphic::{row_models, ModelKey},
-        graphic_store::{GraphicAllocation, GraphicTable},
+        graphic_store::{GraphicDefinition, GraphicTable},
         model_store::{CemFrame, CemModel, Counts},
         model_tree::ModelTree,
     },
@@ -27,23 +27,22 @@ fn setup(x: f32, shift: bool) -> (World, ModelId) {
         frames: vec![CemFrame { points: vec![Ge3DPoint::new(x, 2., 3.)], ..Default::default() }],
         ..Default::default()
     };
-    let mut graphic =
-        GraphicAllocation { record: Default::default(), names: Box::default(), parts: Default::default() };
-    graphic.record.fields.mMediaIndex = 4;
+    let mut graphic = GraphicDefinition::default();
+    graphic.fields.mMediaIndex = 4;
     let mut parts = [b"".as_slice(); EE_DATA_GRAPHIC_STATES];
     (parts[3], parts[4]) = (b"walk", b"walk");
     let mut models = CatalogBuilder::default();
-    let key = row_models(b"", parts, &graphic.record.fields).1[3].clone().unwrap();
+    let key = row_models(b"", parts, &graphic.fields).1[3].clone().unwrap();
     models.add_model(key, ModelTree::from_cem(&mesh, &[]));
     if shift {
         models.add_model(ModelKey::unshared(b"another"), ModelTree::from_cem(&mesh, &[]));
     }
-    models.add_row(0, b"", parts, &graphic.record.fields);
+    models.add_row(0, b"", parts, &graphic.fields);
     let mut table = GraphicTable::default();
     let handle = table.push(graphic);
     table.install_models(models.finish().into());
-    drop(world.shared.graphics.replace(table, |_| {}));
-    let root = world.shared.graphics.model(handle as u64, 3).unwrap();
+    world.install_graphics(table);
+    let root = world.graphics().model(handle as u64, 3).unwrap();
     let mut data = (**world.data()).clone();
     data.media = vec![handle];
     world.install_data(data.into());

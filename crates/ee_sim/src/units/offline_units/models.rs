@@ -26,15 +26,14 @@ impl Catalog {
     fn index(world: &World) -> BTreeMap<ModelId, Key> {
         let mut slots = BTreeMap::new();
         for (index, &handle) in world.data().media.iter().enumerate() {
-            let Some(row) = world.shared.graphics.lookup(handle) else { continue };
+            let Some(row) = world.graphics().lookup(handle) else { continue };
             let Some(models) = row.models() else { continue };
-            let data = row.storage.lock().unwrap();
-            let record = &data.record;
+            let data = &row.definition;
             for (slot, model) in std::iter::once(models.shared).chain(models.models).enumerate() {
                 let Some(model) = model else { continue };
                 slots.entry(model).or_insert_with(|| {
                     let mut hash = Fnv::default();
-                    hash.i32(record.fields.mMediaIndex);
+                    hash.i32(data.fields.mMediaIndex);
                     name(&mut hash, &data.names[0]);
                     if slot != 0 {
                         name(&mut hash, &data.names[3 + 2 * (slot - 1)]);
@@ -53,7 +52,7 @@ impl Catalog {
         let slots = self.slots.get_or_insert_with(|| Self::index(world));
         let mut key = *slots.get(&model).ok_or("unit model missing from graphics")?;
         let mut hash = Fnv(key.digest);
-        geometry(&mut hash, &world.shared.graphics.models(), model).ok_or("incomplete unit geometry")?;
+        geometry(&mut hash, world.graphics().models(), model).ok_or("incomplete unit geometry")?;
         key.digest = hash.0;
         self.verified.insert(model, key);
         Ok(key)
@@ -83,8 +82,8 @@ impl Plan {
             let Some(key) = row.model else { continue };
             let graphic = *world.data().media.get(key.index as usize).ok_or("missing unit graphic")? as u64;
             let model = match key.slot {
-                0 => world.shared.graphics.main(graphic),
-                slot => world.shared.graphics.model(graphic, usize::from(slot - 1)),
+                0 => world.graphics().main(graphic),
+                slot => world.graphics().model(graphic, usize::from(slot - 1)),
             }
             .ok_or("missing unit model")?;
             if catalog.identity(world, model)? != key {

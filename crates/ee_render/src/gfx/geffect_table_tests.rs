@@ -1,5 +1,6 @@
 use super::*;
-use ee_sim::geom::graphic_store::{GraphicAllocation, GraphicTable};
+use crate::gfx::gobj_media::GraphicMedia;
+use ee_sim::geom::graphic_store::GraphicDefinition;
 use ee_sim::world::graphic_effects::{EffectRow, KINDS};
 use std::sync::{Arc, Mutex};
 
@@ -23,23 +24,22 @@ fn effect(kind: i32, id: u32, object: usize, linked: [u32; 3]) -> Option<EffectR
 #[test]
 fn linked_graphics_and_detached_rows_share_their_last_reference() {
     let calls = Calls::default();
-    let world = test_shared();
-    let mut graphics = GraphicTable::default();
+    let mut sim_world = ee_sim::World::new();
+    let world = sim_world.shared.clone();
+    let mut graphics = world.graphics.next_table();
     let [a, b, c, d] = [21, 22, 51, 52].map(|id| {
-        let mut owner = GraphicAllocation {
-            record: Default::default(),
-            parts: Default::default(),
-            names: Box::new(std::array::from_fn(|_| Box::default())),
-        };
-        owner.record.fields.mMediaIndex = id;
-        let handle = graphics.push(owner);
+        let mut row = GraphicDefinition::default();
+        row.fields.mMediaIndex = id;
+        let media = GraphicMedia::with_loaded(Default::default());
+        let handle = graphics.push_with_media(row, Default::default(), Some(media));
         if id == 22 {
-            graphics.lookup(handle).unwrap().usage.set_count(1);
+            GraphicMedia::of(graphics.lookup(handle).unwrap()).unwrap().usage.set_count(1);
         }
         handle
     });
     let table = &world.graphic_effects;
-    drop(world.graphics.replace(graphics, |_| {}));
+    sim_world.install_graphics(graphics);
+    let graphics = sim_world.graphics();
     table.file_media(&[(c, Some(5)), (0, None), (d, Some(5))]);
     let none = [u32::MAX; 3];
     table.replace(vec![effect(1, 20, a, [3, 1, 200]), None, effect(1, 21, b, none), effect(5, 30, 0, none)]);
@@ -57,10 +57,10 @@ fn linked_graphics_and_detached_rows_share_their_last_reference() {
     assert_eq!(table.active_fields(1), None);
     assert_eq!(table.active_fields(0), None);
     let load = |handle, loading, on_demand| {
-        for row in table.media_rows(&world.graphics, handle, on_demand) {
+        for row in table.media_rows(graphics, handle, on_demand) {
             // Re-enter the registry during each synchronous load and unload.
             let _ = table.count();
-            let id = row.storage.lock().unwrap().record.fields.mMediaIndex;
+            let id = row.definition.fields.mMediaIndex;
             calls.lock().unwrap().push((loading, id as usize));
         }
     };
@@ -73,7 +73,7 @@ fn linked_graphics_and_detached_rows_share_their_last_reference() {
     );
     assert_eq!(table.ids(), vec![20]);
     // A replacement while processing the first row keeps its link.
-    let mut pending = table.media_rows(&world.graphics, first, false);
+    let mut pending = table.media_rows(graphics, first, false);
     assert!(pending.next().is_some());
     table.replace(vec![None, None]);
     assert!(pending.next().is_some());
@@ -85,11 +85,8 @@ fn linked_graphics_and_detached_rows_share_their_last_reference() {
     load(0, true, false);
     assert_eq!(*calls.lock().unwrap(), vec![(false, 22)]);
     table.replace(vec![effect(1, 20, a, [0, 1, 1]), effect(1, 21, b, [0, u32::MAX, u32::MAX])]);
-    let rows: Vec<_> = table
-        .media_rows(&world.graphics, table.get(0), false)
-        .take(4)
-        .map(|row| row.storage.lock().unwrap().record.fields.mMediaIndex)
-        .collect();
+    let rows: Vec<_> =
+        table.media_rows(graphics, table.get(0), false).take(4).map(|row| row.definition.fields.mMediaIndex).collect();
     assert_eq!(rows, [21, 22, 22]);
     table.replace(vec![]);
     assert_eq!(table.count(), 0);

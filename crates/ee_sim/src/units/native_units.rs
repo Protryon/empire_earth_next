@@ -52,7 +52,7 @@ impl NativeSetup {
                 let unit = self.world.units().get_by_saved(base.id).ok_or("missing native model owner")?;
                 let class = unit.unit.mUnitClass.and_then(|id| self.world.class(id));
                 let graphic = crate::units::uu_body::linked_graphic(&self.world, unit, class).raw();
-                let mounts = self.world.shared.graphics.lookup(graphic).map(|row| row.turret_mounts().len());
+                let mounts = self.world.graphics().lookup(graphic).map(|row| row.turret_mounts().len());
                 let source = if unit.complex.mIsFoundation {
                     ModelSource::Foundation
                 } else {

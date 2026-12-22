@@ -7,8 +7,9 @@ use ee_base::fs::FileHandle;
 use std::sync::{Mutex, MutexGuard, Once};
 
 use super::*;
-use crate::gfx::effect_reads::tests::{register, FGobj};
+use crate::gfx::effect_reads::tests::{push_loaded, register};
 use crate::gfx::geffect_table::TestEffect;
+use crate::gfx::gobj_media::LoadedGraphic;
 
 static LOCK: Mutex<()> = Mutex::new(());
 static LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -178,14 +179,14 @@ fn world_once() {
 }
 
 /// The lock, a fresh log, regions of 4 x 4 regions of 10 tiles, one graphic effect (id 42) and its graphic object.
-pub(crate) fn setup() -> (MutexGuard<'static, ()>, TestEffect, Box<FGobj>) {
+pub(crate) fn setup() -> (MutexGuard<'static, ()>, TestEffect, Box<LoadedGraphic>) {
     let guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     world_once();
     take();
     *TILES.lock().unwrap() = true;
     let old = REGIONS.lock().replace(EffectRegions::create(4, 10));
     EffectRegions::free(old);
-    let o = Box::<FGobj>::default();
+    let o = Box::<LoadedGraphic>::default();
     let g = TestEffect::new(
         &ee_sim::world::game_hooks::test_shared().graphic_effects,
         ee_data::tables::EeDataGraphicEffectFields { mID: 42, mKind: 4, ..Default::default() },
@@ -239,9 +240,10 @@ fn region(x: i64, y: i64) -> Vec<EffectId> {
 #[test]
 fn an_effect_is_made_attached_and_destroyed_on_its_last_reference() {
     let sim_world = &mut ee_sim::World::new();
-    use ee_sim::geom::graphic_store::{GraphicAllocation, GraphicTable};
+    use ee_sim::geom::graphic_store::{GraphicDefinition, GraphicTable};
     let (_l, _g, _o) = setup();
-    let session = ee_sim::world::game_hooks::SharedWorld::default();
+    let mut loading = ee_sim::World::new();
+    let session = loading.shared.clone();
     let table = session.graphic_effects.clone();
     let graphics = std::sync::Arc::downgrade(&session.graphics);
     let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
@@ -251,14 +253,11 @@ fn an_effect_is_made_attached_and_destroyed_on_its_last_reference() {
         session: session.effect_resources(),
     };
     let mut rows = GraphicTable::default();
-    let mut owner = GraphicAllocation {
-        record: Default::default(),
-        parts: Default::default(),
-        names: Box::new(std::array::from_fn(|_| Box::default())),
-    };
-    owner.record.fields.mMediaIndex = 1;
-    let object = rows.push(owner);
-    drop(session.graphics.replace(rows, |_| {}));
+    let mut row = GraphicDefinition::default();
+    row.fields.mMediaIndex = 1;
+    let object = rows.push(row);
+    loading.install_graphics(rows);
+    drop(loading);
     let g = TestEffect::new(&table, Default::default(), object);
     let e = EffectId::new(regions(), &MockUnits, Default::default());
     assert_eq!(
@@ -440,8 +439,8 @@ fn queued_effect_and_group_color_hold_retired_rows_until_last_replay() {
     };
     loaded.mTextures[0] = crate::renderer::textures::AnimatedTextureId::from_raw(0x7100);
     let mut rows = ee_sim::geom::graphic_store::GraphicTable::default();
-    let handle = rows.push(crate::gfx::effect_reads::tests::graphic_allocation(*loaded));
-    session.graphics.retire(session.graphics.replace(rows, |_| {}));
+    let handle = push_loaded(&mut rows, Default::default(), *loaded);
+    owner.update(|w| w.install_graphics(rows));
     let e = EffectId::new(regions(), &MockUnits, Default::default());
     e.begin(EffectKind(0x24));
     let mut queue = RenderQueue::new();
@@ -455,13 +454,13 @@ fn queued_effect_and_group_color_hold_retired_rows_until_last_replay() {
         o.parts.clear();
     });
     let command = crate::gfx::draw_list::DrawItem::GroupColor {
-        object: Gobj::of(&session.graphics, handle).unwrap(),
+        object: Gobj::of(session.graphics.active(), handle).unwrap(),
         color: Default::default(),
         part: 0,
     };
-    session.graphics.retire(session.graphics.replace(Default::default(), |_| {}));
-    assert!(Gobj::of(&session.graphics, handle).is_none());
-    assert!(session.graphics.take_retired().is_empty());
+    owner.update(|w| w.install_graphics(Default::default()));
+    assert!(Gobj::of(session.graphics.active(), handle).is_none());
+    assert_eq!(session.graphics.unreachable_rows().count(), 0);
     fx(e, |o| {
         o.head.graphic_object = handle as u64;
         queue_snapshot(token, e, o, Default::default(), vec![(4, 0x7100)], sim_world);
@@ -475,10 +474,9 @@ fn queued_effect_and_group_color_hold_retired_rows_until_last_replay() {
     QUEUES.lock()[4] = queue;
     reset_scene_queues();
     assert_eq!(QUEUES.lock()[4].effects().count(), 0);
-    assert!(session.graphics.take_retired().is_empty());
+    assert_eq!(session.graphics.unreachable_rows().count(), 0);
     drop(command);
-    assert_eq!(session.graphics.take_retired().len(), 1);
-    assert!(session.graphics.take_retired().is_empty());
+    assert_eq!(session.graphics.unreachable_rows().count(), 1);
     e.release(&mut ee_sim::World::new());
 }
 
@@ -496,8 +494,8 @@ fn repeated_icon_frames_keep_the_loaded_texture_and_physics_seed() {
     };
     loaded.mTextures[0] = crate::renderer::textures::AnimatedTextureId::from_raw(0x7100);
     let mut rows = ee_sim::geom::graphic_store::GraphicTable::default();
-    let handle = rows.push(crate::gfx::effect_reads::tests::graphic_allocation(*loaded));
-    session.graphics.retire(session.graphics.replace(rows, |_| {}));
+    let handle = push_loaded(&mut rows, Default::default(), *loaded);
+    owner.update(|w| w.install_graphics(rows));
     let table = &session.graphic_effects;
     let fallback = table.fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: 4, ..Default::default() }, 0);
     table.file_media(&[(handle, Some(4))]);

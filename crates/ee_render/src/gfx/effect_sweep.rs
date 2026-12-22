@@ -213,7 +213,9 @@ pub fn sweep(world: &ee_sim::world::WorldRead, sim_world: &mut ee_sim::World) {
         if model == 0 {
             continue;
         }
-        if let Some(list) = Gobj::of(&session.graphics, model as usize).as_ref().and_then(|g| g.weapon_tags(anim)) {
+        if let Some(list) =
+            Gobj::of(session.graphics.active(), model as usize).as_ref().and_then(|g| g.weapon_tags(anim))
+        {
             if (weapon as usize) < list.len() {
                 armed = Some(source);
             }

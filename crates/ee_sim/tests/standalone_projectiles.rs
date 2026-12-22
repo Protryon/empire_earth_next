@@ -5,7 +5,12 @@ use ee_base::random::RandomStream;
 use ee_data::tables::EeDataGraphicEffectFields;
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use ee_sim::{
-    geom::graphic_store::{GraphicAllocation, GraphicTable},
+    geom::{
+        graphic::GraphicGeometry,
+        graphic_store::{GraphicDefinition, GraphicTable},
+        model_info::ModelInfo,
+        model_store::{CemFrame, CemModel, Counts},
+    },
     ids::{ClassId, SavedUnitId, StatsHandle, UnitId},
     units::tick_driver::offline::{Server, Turn},
     world::{
@@ -36,15 +41,18 @@ fn fixture(recycle: bool) -> (World, [(UnitId, u64); 2]) {
         }
     }
     let mut table = GraphicTable::default();
-    let mut model = GraphicAllocation {
-        record: Default::default(),
-        names: Box::new(std::array::from_fn(|_| Box::default())),
-        parts: Default::default(),
+    let mut model = GraphicDefinition::default();
+    model.fields.mMediaIndex = 1;
+    // One attack point and no weapon: shots start and end at the default point.
+    let shape = CemModel {
+        counts: Some(Counts { frame: 1, tag_point: 1, ..Default::default() }),
+        tag_point_names: vec![b"attack".to_vec()],
+        frames: vec![CemFrame { tag_points: vec![Ge3DPoint::new(1., 0., 2.)], ..Default::default() }],
+        ..Default::default()
     };
-    model.record.fields.mMediaIndex = 1;
-    model.record.mDefaultPoint = Ge3DPoint::new(1., 0., 2.);
-    let handle = table.push(model);
-    drop(world.shared.graphics.replace(table, |_| {}));
+    let geometry = GraphicGeometry::from_model(&ModelInfo::from_cem(&shape, &[]));
+    let handle = table.push_with_geometry(model, geometry);
+    world.install_graphics(table);
     let mut stats = UnitClassUpgrade::new(None);
     stats.links.mModel = GraphicObjectHandle::from_raw(handle);
     stats.fields.mMaxVelocity = 1.;

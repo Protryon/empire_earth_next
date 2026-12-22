@@ -74,7 +74,7 @@ pub(crate) fn unit_frame(owner: &dyn crate::world::game_hooks::GameWorld, unit: 
 }
 /// The model and its current animation are consumed together by sound and tag queries.
 pub(crate) struct UnitModel {
-    pub graphics: std::sync::Arc<crate::geom::graphic_store::GraphicLibrary>,
+    pub graphics: std::sync::Arc<crate::geom::graphic_store::GraphicTable>,
     pub handle: u64,
     pub animation: usize,
     pub weapon_tag: usize,
@@ -96,7 +96,7 @@ impl UnitModel {
 
     pub(super) fn from_record(world: &crate::World, record: Option<&crate::world::Unit>, handle: u64) -> Self {
         Self {
-            graphics: world.shared.graphics.clone(),
+            graphics: world.graphics().clone(),
             handle,
             animation: record.map_or(0, |u| u.complex.mAnimation as usize),
             weapon_tag: record.map_or(0, |u| u.complex.mWeaponTagPoint as usize),
@@ -231,7 +231,7 @@ pub(super) struct ModelTarget {
     id: crate::ids::UnitId,
     handle: u64,
     asset: ModelAsset,
-    graphics: std::sync::Arc<crate::geom::graphic_store::GraphicLibrary>,
+    graphics: std::sync::Arc<crate::geom::graphic_store::GraphicTable>,
 }
 
 impl super::cu_records::RecordQuery for ModelSource {
@@ -257,7 +257,7 @@ impl super::cu_records::RecordQuery for ModelSource {
                 ModelAsset::Main(super::uu_body::foundation_graphic(world, u.rts.mPlayer, class()).raw() as u64)
             }
         };
-        Some(ModelTarget { id, handle, asset, graphics: world.shared.graphics.clone() })
+        Some(ModelTarget { id, handle, asset, graphics: world.graphics().clone() })
     }
 }
 impl ModelSource {

@@ -61,7 +61,10 @@ fn constructed_weather_resumes_without_rebuilding_map_or_graph() {
 }
 
 fn generated() -> WorldStore {
-    let mut world = World::new();
+    generated_in(World::new())
+}
+
+fn generated_in(mut world: World) -> WorldStore {
     climate::install_map(&mut world);
     let map = world.map_mut().unwrap();
     map.fields.mMapCharacteristics = 33;
@@ -505,7 +508,7 @@ fn sparse_images_preserve_order_aliases_and_one_hold_per_distinct_image() {
 #[test]
 fn terrain_images_rebind_observed_graphics_by_slot_and_media_id() {
     use ee_sim::{
-        geom::graphic_store::GraphicAllocation,
+        geom::graphic_store::GraphicDefinition,
         units::{
             obj_fields::{DoppelgangerObj, EeUnitsDopFields},
             player_objects::{HumanPlayerHandle, UnitPtrHandle},
@@ -514,22 +517,22 @@ fn terrain_images_rebind_observed_graphics_by_slot_and_media_id() {
     };
 
     fn graphic(world: &mut World, media: i32) -> GraphicObjectHandle {
-        let mut row =
-            GraphicAllocation { record: Default::default(), names: Box::default(), parts: Default::default() };
-        row.record.fields.mMediaIndex = media;
-        let mut table = world.shared.graphics.next_table(None);
+        let mut row = GraphicDefinition::default();
+        row.fields.mMediaIndex = media;
+        let mut table = world.shared.graphics.next_table();
         let handle = table.push(row);
-        drop(world.shared.graphics.replace(table, |_| {}));
+        world.install_graphics(table);
         let mut data = (**world.data()).clone();
         data.media = vec![0, handle];
         world.install_data(data.into());
         GraphicObjectHandle::from_raw(handle)
     }
 
-    let source = generated();
+    let mut world = World::new();
+    let observed = graphic(&mut world, 401);
+    let source = generated_in(world);
     let (old, bytes, units) = source.update(|world| {
         let key = place_unit(world, 4);
-        let observed = graphic(world, 401);
         let mut image = DoppelgangerObj {
             base: EeUnitsDopFields {
                 mUnit: UnitPtrHandle::from_raw(world.units().get(key).unwrap().as_handle() as usize),

@@ -240,6 +240,7 @@ impl<I: Copy + Ord> EeGfxGraphicTags<I> {
         pick_attack(&self.points, time)
     }
 
+    #[cfg(test)]
     pub(super) fn attacks(&self) -> &[Ge3DPoint] {
         &self.points
     }

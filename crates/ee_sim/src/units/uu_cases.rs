@@ -213,14 +213,14 @@ impl View<'_> {
 
 impl Records for View<'_> {
     fn top_point(&mut self, unit: u64) -> Option<[f32; 3]> {
-        self.0.shared.graphics.top_point(self.graphic_handle(unit))
+        self.0.graphics().top_point(self.graphic_handle(unit))
     }
     fn box_top(&mut self, unit: u64) -> [f32; 3] {
         let handle = self.graphic_handle(unit);
         let complex = self.complex_record(unit);
         let animation = complex.map_or(0, |u| u.complex.mAnimation as usize);
         let frame = complex.map_or(0, |u| u.physical_model.frame);
-        self.0.shared.graphics.lookup(handle as usize).map_or([0.; 3], |row| row.box_top(animation, frame))
+        self.0.graphics().lookup(handle as usize).map_or([0.; 3], |row| row.box_top(animation, frame))
     }
     fn tile_visibility(&mut self, unit: u64, player: u64) -> u32 {
         use crate::units::player::PlayerQuery;

@@ -140,39 +140,21 @@ fn graphic_media_unload_releases_shared_texture_once_and_clears_tag_views() {
         host: &host,
         models: &crate::model_cache::ModelCache::new(),
     };
-    let mut a = [0; PARTS];
-    let mut b = a;
-    a[0] = 5;
-    b[0] = 7;
-    a[3] = 6;
-    let mut obj = GraphicMedia {
-        fields: &ee_data::tables::graphic_object_default(),
-        tags: &mut None,
-        default_point: &mut Ge3DPoint::default(),
-        top_point: &mut Ge3DPoint::default(),
-        bar: &mut Ge3DPoint::default(),
-        model_name: b"",
-        texture_name: b"shared",
-        shadow_model_name: b"",
-        shadow_texture_name: b"shadow",
-        model_names: [b""; PARTS],
-        texture_names: [b""; PARTS],
-        textures: &mut [None; PARTS],
-        models: &mut [None; PARTS],
-        model: &mut None,
-        texture: &mut None,
-        shadow_model: &mut None,
-        shadow_texture: &mut None,
-        sounds: [&a, &b],
-    };
-    obj.texture_names[3] = b"own";
-    assert_eq!(obj.load_media(&mut Found::default(), &load), 0);
-    assert!(obj.tags.is_some());
-    assert_eq!(obj.textures[3].unwrap().to_raw(), 3);
-    assert_eq!(obj.textures[4].unwrap().to_raw(), 1);
-    obj.unload_media(&host, load.models);
-    assert!(obj.tags.is_none());
-    assert!(obj.textures.iter().all(Option::is_none));
+    let mut row = GraphicDefinition::default();
+    row.sounds[0][0] = 5;
+    row.sounds[1][0] = 7;
+    row.sounds[0][3] = 6;
+    row.names[1] = b"shared".as_slice().into();
+    row.names[31] = b"shadow".as_slice().into();
+    row.names[2 + 2 * 3] = b"own".as_slice().into();
+    let mut obj = LoadedGraphic::default();
+    assert_eq!(obj.load(&row, &load), 0);
+    assert!(obj.mTags.is_some());
+    assert_eq!(obj.mTextures[3].unwrap().to_raw(), 3);
+    assert_eq!(obj.mTextures[4].unwrap().to_raw(), 1);
+    obj.unload(&row, &host, load.models);
+    assert!(obj.mTags.is_none());
+    assert!(obj.mTextures.iter().all(Option::is_none));
     assert_eq!(*TEXTURES.lock().unwrap(), [3, 1, 2]);
     assert_eq!(*SOUNDS.lock().unwrap(), [5, 7, 6, -5, -7, -6]);
 }

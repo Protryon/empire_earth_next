@@ -242,8 +242,8 @@ pub fn play_animation_sound(
     };
     let Some(Some([(first, first_frame), (second, second_frame)])) = crate::preload_media::with_graphic(go, |record| {
         Some([
-            (*record.mSounds1.get(anim)?, record.fields.mSound1Frames[anim]),
-            (record.mSounds2[anim], record.fields.mSound2Frames[anim]),
+            (*record.sounds[0].get(anim)?, record.fields.mSound1Frames[anim]),
+            (record.sounds[1][anim], record.fields.mSound2Frames[anim]),
         ])
         .map(|sounds| {
             sounds.map(|(sound, frame)| (ee_sim::world::unit_class_fields::SoundObjectHandle::from_raw(sound), frame))

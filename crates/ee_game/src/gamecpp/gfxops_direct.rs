@@ -105,7 +105,8 @@ mod imp {
         crate::gamecpp::published_window_size().map_or(0, |(w, h)| if height { h } else { w })
     }
     pub(crate) fn gobj_frame_count(session: &ee_sim::world::game_hooks::SharedWorld, gobj: P, idx: usize) -> u32 {
-        session.graphics.models().frame(session.graphics.model(gobj as u64, idx), 0).count
+        let graphics = session.graphics.active();
+        graphics.models().frame(graphics.model(gobj as u64, idx), 0).count
     }
     pub(crate) fn dx7_screen_info(
         rasterizer: rast::Rast,

@@ -100,7 +100,7 @@ pub fn add_unit(
             });
             let admitted = admits(&add);
             if admitted && index == 0 {
-                picker.models = Arc::downgrade(&world.shared.graphics.models());
+                picker.models = Arc::downgrade(world.graphics().models());
             }
             let simple_graphic = if admitted && model.is_none() {
                 let graphic = ee_sim::units::uc_anim::UnitGraphic::read(world, u);
@@ -128,7 +128,7 @@ pub fn add_unit(
     } else {
         entry.frame = 0;
         let (object, scale) = simple_graphic.expect("admitted pick without a physical model");
-        entry.model = sim_world.shared.graphics.model(object as u64, 0);
+        entry.model = sim_world.graphics().model(object as u64, 0);
         entry.volumes = None;
         entry.field = None;
         let scale = scale.expect("live unit stats for picker scale");

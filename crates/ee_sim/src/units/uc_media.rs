@@ -239,7 +239,7 @@ impl ClassMedia {
                 let fx = catalog
                     .graphic_effects
                     .get(crate::game_ids::EEGraphicEffectID::kGraphicEffectPriestConversionIndiator as u32);
-                catalog.graphic_effects.load(owner, &catalog.graphics, fx, load, false, sim_world);
+                catalog.graphic_effects.load(owner, fx, load, false, sim_world);
             }
             Self::Base(base) => base_media(owner, catalog, base, player, load, sim_world),
             Self::Buttons(buttons) => return Some(buttons),
@@ -269,7 +269,7 @@ fn calamity_media(
         for asset in class.assets() {
             match asset {
                 ClassAsset::Effect(effect) => {
-                    catalog.graphic_effects.load(owner, &catalog.graphics, effect as usize, load, false, sim_world);
+                    catalog.graphic_effects.load(owner, effect as usize, load, false, sim_world);
                 }
                 ClassAsset::Sound(sound) => {
                     catalog.object_media(owner, sound as usize, load, sim_world);
@@ -348,7 +348,7 @@ fn base_media(
     use crate::units::upgrade_media::{EE_UNITS_UPGRADE_MEDIA_LOAD, EE_UNITS_UPGRADE_MEDIA_UNLOAD};
     let graphic = |id, sim_world: &mut crate::World| {
         let fx = catalog.graphic_effects.get(id);
-        catalog.graphic_effects.load(owner, &catalog.graphics, fx, load, false, sim_world);
+        catalog.graphic_effects.load(owner, fx, load, false, sim_world);
     };
     dependencies(base.unit_type, load, base.related, base.effects, |dep, load| match dep {
         Dependency::Unit(kind) => crate::units::host_fwd::player_class_media(
@@ -362,9 +362,7 @@ fn base_media(
             super::upgrade_media::UpgradeRequest::class(player, id, load, false).submit(owner, sim_world);
         }
         Dependency::Graphic(id) => graphic(id, sim_world),
-        Dependency::Effect(effect) => {
-            catalog.graphic_effects.load(owner, &catalog.graphics, effect, load, false, sim_world)
-        }
+        Dependency::Effect(effect) => catalog.graphic_effects.load(owner, effect, load, false, sim_world),
     });
 }
 

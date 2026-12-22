@@ -40,7 +40,7 @@ impl SinkingModel {
                 (super::uu_cases::unit_position_in(target.world, u), pm.model, pm.frame, pm.location, pm.scale)
             })
             .unwrap_or(([0.; 3], None, 0, GeTransformation { m: [[0.; 4]; 4] }, 1.));
-        Self { models: target.world.shared.graphics.models(), position, model, frame, location, scale }
+        Self { models: target.world.graphics().models().clone(), position, model, frame, location, scale }
     }
 
     pub(super) fn top_z(self) -> f32 {

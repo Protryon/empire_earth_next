@@ -727,7 +727,7 @@ fn high_shot_rechecks_mode_after_the_draw_and_uses_the_committed_timer() {
 fn shot_rotation_uses_the_installed_animation_even_with_no_renderer_tags() {
     use crate::geom::{
         graphic::GraphicGeometry,
-        graphic_store::{GraphicAllocation, GraphicTable},
+        graphic_store::{GraphicDefinition, GraphicTable},
         model_info::{self, ModelInfo},
     };
     use crate::world::{unit_class_fields::GraphicObjectHandle, UnitClassUpgrade};
@@ -737,15 +737,11 @@ fn shot_rotation_uses_the_installed_animation_even_with_no_renderer_tags() {
     // Root and child each supply one point. The alternate animation has none.
     let mut geometry = GraphicGeometry::from_model(&ModelInfo::from_cem(&source, &shared));
     geometry.weapon_counts[3] = None;
-    let mut row = GraphicAllocation {
-        record: Default::default(),
-        names: Box::new(std::array::from_fn(|_| Box::default())),
-        parts: Default::default(),
-    };
-    row.record.fields.mMediaIndex = 1;
+    let mut row = GraphicDefinition::default();
+    row.fields.mMediaIndex = 1;
     let mut table = GraphicTable::default();
     let handle = table.push_with_geometry(row, geometry);
-    drop(world.shared.graphics.replace(table, |_| {}));
+    world.install_graphics(table);
     let class = crate::ids::ClassId::new(1);
     world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
     let mut stats = UnitClassUpgrade::new(Some(class));
@@ -756,7 +752,7 @@ fn shot_rotation_uses_the_installed_animation_even_with_no_renderer_tags() {
     unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     unit.complex.mAnimation = 1;
     let (id, unit) = world.units_mut().insert(unit, false);
-    assert_eq!(world.shared.graphics.part(handle as u64, 1, crate::geom::graphic::Tags::Count).tag_count, Some(2));
+    assert_eq!(world.graphics().part(handle as u64, 1, crate::geom::graphic::Tags::Count).tag_count, Some(2));
     let (tags, index) = weapon_tags(&world, unit);
     assert_eq!((tags, index), (2, 0));
     let end = ShotEnd { tags, uses_ammunition: false };
@@ -764,7 +760,7 @@ fn shot_rotation_uses_the_installed_animation_even_with_no_renderer_tags() {
     assert_eq!(weapon_tags(&world, unit), (2, 1));
     world.units_mut().get_mut(id).unwrap().complex.mAnimation = 3;
     assert_eq!(weapon_tags(&world, unit), (0, 1));
-    assert_eq!(world.shared.graphics.weapon_count(handle as u64, 3), None);
+    assert_eq!(world.graphics().weapon_count(handle as u64, 3), None);
 }
 
 #[test]

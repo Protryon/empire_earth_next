@@ -296,10 +296,10 @@ pub fn ee_gamecpp_state_repair_restorables(owner: &crate::sim_world::WorldCell, 
             Restorable::Doppelganger(r) => {
                 if let Some(repair) = r.deliver(owner, sim_world) {
                     let handle = repair.handle();
-                    let frames = shared.graphics.lookup(handle).and_then(|row| {
-                        let status = crate::preload_media::graphic_request(&shared.graphics, row, true);
-                        (status == 0)
-                            .then(|| shared.graphics.models().frame(shared.graphics.main(handle as u64), 0).count)
+                    let frames = sim_world.graphics().lookup(handle).and_then(|row| {
+                        let status = crate::preload_media::graphic_request(&shared.graphics, row.clone(), true);
+                        let graphics = sim_world.graphics();
+                        (status == 0).then(|| graphics.models().frame(graphics.main(handle as u64), 0).count)
                     });
                     repairs.model_loaded(repair, frames);
                 }

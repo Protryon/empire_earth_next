@@ -204,22 +204,21 @@ fn legacy_match_sections_leave_prepared_tables_intact() {
 }
 
 fn graphics(world: &mut World, spare: usize, media: [i32; 2]) -> [u64; 2] {
-    use ee_sim::geom::graphic_store::{GraphicAllocation, GraphicTable};
+    use ee_sim::geom::graphic_store::{GraphicDefinition, GraphicTable};
     let mut table = GraphicTable::default();
     let mut data = (**world.data()).clone();
     data.media.push(0);
     for _ in 0..spare {
-        table.push(GraphicAllocation { record: Default::default(), names: Box::default(), parts: Default::default() });
+        table.push(GraphicDefinition::default());
     }
     for (id, frame_time) in media.into_iter().zip([40, 120]) {
-        let mut row =
-            GraphicAllocation { record: Default::default(), names: Box::default(), parts: Default::default() };
-        row.record.fields.mMediaIndex = id;
-        row.record.fields.mFrameTimes[0] = frame_time;
+        let mut row = GraphicDefinition::default();
+        row.fields.mMediaIndex = id;
+        row.fields.mFrameTimes[0] = frame_time;
         data.media.push(table.push(row));
     }
     let handles = [data.media[1] as u64, data.media[2] as u64];
-    drop(world.shared.graphics.replace(table, |_| {}));
+    world.install_graphics(table);
     world.install_data(data.into());
     handles
 }
@@ -247,7 +246,7 @@ fn upgraded_animation_uses_the_saved_slot_even_when_media_ids_repeat() {
         unit.unit.mStats = StatsHandle::from_u64(handle);
         let model = UnitGraphic::read(&dest, &unit).model();
         assert_eq!(model, second);
-        assert_eq!(dest.shared.graphics.fields(model).unwrap().mFrameTimes[0], 120);
+        assert_eq!(dest.graphics().fields(model).unwrap().mFrameTimes[0], 120);
     }
     assert_eq!(dest.upgrade(private).unwrap().model_handle(), first);
     assert_eq!(save(dest).unwrap(), bytes);

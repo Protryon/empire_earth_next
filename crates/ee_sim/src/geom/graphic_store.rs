@@ -1,107 +1,45 @@
-//! Shared graphic records. The preloader publishes a complete table and
-//! retains renderer resources through the last in-flight row reader.
+//! The graphic table: what the database gives for each graphic, with the models it names. A table never changes once it
+//! is installed. The renderer's side of a row travels with it as [`RowMedia`].
 use super::catalog::{CatalogRow, ModelCatalog, ModelId};
 use super::graphic::{GraphicGeometry, GraphicPart, Tags, TurretLayout, TurretPart};
-use super::model_handle::ModelHandle;
+use crate::world::appended::Appended;
 use crate::world::handle_map::HandleMap;
-use ee_base::render_ids::AnimatedTextureId;
+use ee_base::math::types::Ge3DPoint;
 use ee_data::keys::KeyIssuer;
-use ee_data::media::MediaUse;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use ee_data::tables::{EeDataGraphicObjectFields, EE_DATA_GRAPHIC_STATES as PARTS};
+use std::sync::{Arc, OnceLock};
 
 pub const GRAPHIC_NAMES: usize = 32;
-/// The parts of the loaded shared model, as the renderer turns them.
-#[derive(Default)]
-pub struct GraphicParts {
-    pub turrets: Vec<EeTurretPart>,
-    pub orbitals: Vec<EeOrbital>,
-    pub wheels: Vec<ModelHandle>,
-}
 
-/// A graphic row's record with the names and parts it owns.
-pub struct GraphicAllocation {
-    pub record: EeGameGraphicObject,
+/// One row of the database table.
+pub struct GraphicDefinition {
+    pub fields: EeDataGraphicObjectFields,
+    /// The files of its models and textures.
     pub names: Box<[Box<[u8]>; GRAPHIC_NAMES]>,
-    pub parts: GraphicParts,
+    /// The two sounds of each animation (0: none).
+    pub sounds: [[usize; PARTS]; 2],
 }
 
-/// `EETurretPart` (ee/EEGraphicObject.h).
-#[allow(non_snake_case)]
-#[derive(Clone, Copy)]
-pub struct EeTurretPart {
-    pub mPosition: ee_base::math::types::Ge3DPoint,
-    pub mTransformation: ee_base::math::types::GeTransformation,
-    pub mModel: Option<ModelHandle>,
-}
-
-/// `EEOrbital` (ee/EEGraphicObject.h).
-#[allow(non_snake_case)]
-pub struct EeOrbital {
-    pub mModel: Option<ModelHandle>,
-    pub mSpeed: f32,
-    pub mAngle: f32,
-}
-
-/// Renderer view of an `EEGraphicObject`. The use counter is kept separately
-/// so waiting users never need a mutable borrow of a loading record.
-#[allow(non_snake_case)]
-pub struct EeGameGraphicObject {
-    pub fields: ee_data::tables::EeDataGraphicObjectFields,
-    pub mTags: Option<Box<crate::geom::tags::EeGfxGraphicTags>>,
-    pub mDefaultPoint: ee_base::math::types::Ge3DPoint,
-    pub mTopPoint: ee_base::math::types::Ge3DPoint,
-    pub mBar: ee_base::math::types::Ge3DPoint,
-    pub file_name_hash: u32,
-    /// The renderer's textures (R4.5b step 5; the original's `GETexture*`s)
-    pub mTextures: [Option<AnimatedTextureId>; 14],
-    pub mModels: [Option<ModelHandle>; 14],
-    pub mModel: Option<ModelHandle>,
-    pub mTexture: Option<AnimatedTextureId>,
-    pub mShadowModel: Option<ModelHandle>,
-    pub mShadowTexture: Option<AnimatedTextureId>,
-    pub mSounds1: [usize; 14],
-    pub mSounds2: [usize; 14],
-}
-
-impl Default for EeGameGraphicObject {
+impl Default for GraphicDefinition {
     fn default() -> Self {
-        Self {
-            fields: ee_data::tables::graphic_object_default(),
-            mTags: None,
-            mDefaultPoint: ee_base::math::types::Ge3DPoint { x: 0.0, y: 0.0, z: 0.0 },
-            mTopPoint: ee_base::math::types::Ge3DPoint { x: 0.0, y: 0.0, z: 0.0 },
-            mBar: ee_base::math::types::Ge3DPoint { x: 0.0, y: 0.0, z: 0.0 },
-            file_name_hash: 0,
-            mTextures: [None; 14],
-            mModels: [None; 14],
-            mModel: None,
-            mTexture: None,
-            mShadowModel: None,
-            mShadowTexture: None,
-            mSounds1: [0; 14],
-            mSounds2: [0; 14],
-        }
+        Self { fields: ee_data::tables::graphic_object_default(), names: Box::default(), sounds: [[0; PARTS]; 2] }
     }
 }
 
-/// Media work is supplied by the game that publishes the catalog. A pending
-/// request must still target that catalog after replacement or retirement.
-pub trait GraphicMediaLoader: Send + Sync {
-    fn load(&self, row: &GraphicRow) -> i32;
-    fn unload(&self, row: &GraphicRow) -> bool;
+/// What the renderer keeps for a row: it goes with the row, and the simulation never looks inside.
+pub trait RowMedia: std::any::Any + Send + Sync {
+    /// Whether something uses the loaded media. Only for the list of the effects used before their media.
+    fn in_use(&self) -> bool;
 }
 
 pub struct GraphicRow {
-    pub media: Option<Arc<dyn GraphicMediaLoader>>,
-    /// Fixed for the lifetime of this row, independent of renderer residency.
+    pub definition: GraphicDefinition,
     geometry: GraphicGeometry,
     targets: super::graphic::TargetPoints,
     /// The table's models, and this row's position in the table.
     catalog: Arc<ModelCatalog>,
     index: usize,
-    pub usage: MediaUse,
-    pub storage: Box<Mutex<GraphicAllocation>>,
+    media: Option<Box<dyn RowMedia>>,
 }
 
 impl GraphicRow {
@@ -111,12 +49,17 @@ impl GraphicRow {
         self.catalog.row(self.index)
     }
 
+    /// The renderer's side of the row (None: the table was made without one).
+    pub fn media(&self) -> Option<&dyn RowMedia> {
+        self.media.as_deref()
+    }
+
     /// Mounts are immutable for this row even if the active catalog changes.
     pub(crate) fn turret_mounts(&self) -> &[TurretPart] {
         self.geometry.layout.mounts()
     }
 
-    pub fn default_point(&self) -> ee_base::math::types::Ge3DPoint {
+    pub fn default_point(&self) -> Ge3DPoint {
         self.targets.default
     }
 
@@ -125,7 +68,7 @@ impl GraphicRow {
         [p.x, p.y, p.z]
     }
 
-    pub fn attack_point(&self, time: i32) -> ee_base::math::types::Ge3DPoint {
+    pub fn attack_point(&self, time: i32) -> Ge3DPoint {
         self.targets.pick(time)
     }
 }
@@ -164,11 +107,10 @@ ee_data::issued_keys! {
     GraphicKey = Graphic;
 }
 
-/// A table under construction or in use. One that will replace another table must come from
+/// A table under construction or in use. One that will follow another table must come from
 /// [`GraphicLibrary::next_table`], so that no key of the earlier table names a new row.
 #[derive(Default)]
 pub struct GraphicTable {
-    media: Option<Arc<dyn GraphicMediaLoader>>,
     rows: Vec<Option<Arc<GraphicRow>>>,
     /// Each row's key, 0 for an empty row.
     row_keys: Vec<usize>,
@@ -177,47 +119,46 @@ pub struct GraphicTable {
     models: Arc<ModelCatalog>,
 }
 
+impl std::fmt::Debug for GraphicTable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GraphicTable").field("rows", &self.rows.len()).finish_non_exhaustive()
+    }
+}
+
 impl GraphicTable {
-    pub fn with_media(media: Arc<dyn GraphicMediaLoader>) -> Self {
-        Self { media: Some(media), ..Default::default() }
+    pub fn push(&mut self, definition: GraphicDefinition) -> usize {
+        self.push_with_geometry(definition, GraphicGeometry::default())
     }
 
-    /// Snapshot a definition supplied with its parts already populated.
-    pub fn push(&mut self, owner: GraphicAllocation) -> usize {
-        let mounts = owner
-            .parts
-            .turrets
-            .iter()
-            .map(|part| {
-                let p = part.mPosition;
-                TurretPart { position: [p.x, p.y, p.z], transform: part.mTransformation.m }
-            })
-            .collect();
-        self.push_with_layout(owner, TurretLayout(mounts))
-    }
-
-    pub fn push_with_layout(&mut self, owner: GraphicAllocation, layout: TurretLayout) -> usize {
-        let weapon_counts =
-            std::array::from_fn(|part| owner.record.mTags.as_ref()?.weapon(part).map(|list| list.len() as u32));
-        self.push_with_geometry(owner, GraphicGeometry { layout, weapon_counts, ..Default::default() })
+    pub fn push_with_layout(&mut self, definition: GraphicDefinition, layout: TurretLayout) -> usize {
+        self.push_with_geometry(definition, GraphicGeometry { layout, ..Default::default() })
     }
 
     /// Install geometry alongside the graphic definition, before any output
     /// consumer runs.
-    pub fn push_with_geometry(&mut self, owner: GraphicAllocation, geometry: GraphicGeometry) -> usize {
-        if owner.record.fields.mMediaIndex == 0 {
+    pub fn push_with_geometry(&mut self, definition: GraphicDefinition, geometry: GraphicGeometry) -> usize {
+        self.push_with_media(definition, geometry, None)
+    }
+
+    /// Add a row that the renderer loads media for.
+    pub fn push_with_media(
+        &mut self,
+        definition: GraphicDefinition,
+        geometry: GraphicGeometry,
+        media: Option<Box<dyn RowMedia>>,
+    ) -> usize {
+        if definition.fields.mMediaIndex == 0 {
             self.rows.push(None);
             self.row_keys.push(0);
             return 0;
         }
         let row = Arc::new(GraphicRow {
-            media: self.media.clone(),
-            targets: geometry.targets.points(&owner.record),
+            targets: geometry.targets.points(definition.fields.mLastFrames[5] as usize),
+            definition,
             geometry,
-            usage: MediaUse::default(),
-            storage: Box::new(Mutex::new(owner)),
             catalog: Default::default(),
             index: self.rows.len(),
+            media,
         });
         let handle = self.keys.issue().raw();
         self.indices.insert(handle as u64, self.rows.len());
@@ -234,9 +175,14 @@ impl GraphicTable {
         self.models = models;
     }
 
+    /// The models its rows name.
+    pub fn models(&self) -> &Arc<ModelCatalog> {
+        &self.models
+    }
+
     /// The rows' keys in table order, 0 for each empty row.
-    pub fn keys(&self) -> Vec<usize> {
-        self.row_keys.clone()
+    pub fn keys(&self) -> &[usize] {
+        &self.row_keys
     }
 
     /// The keys of the rows that are not empty, in table order.
@@ -244,152 +190,58 @@ impl GraphicTable {
         self.row_keys.iter().copied().filter(|&key| key != 0)
     }
 
+    /// The rows that are not empty, in table order.
+    pub fn rows(&self) -> impl Iterator<Item = &Arc<GraphicRow>> {
+        self.rows.iter().flatten()
+    }
+
     pub fn row_count(&self) -> usize {
         self.rows.len()
     }
-    pub fn lookup(&self, handle: usize) -> Option<Arc<GraphicRow>> {
-        self.rows[*self.indices.get(handle as u64)?].clone()
-    }
-}
 
-#[derive(Default)]
-pub struct GraphicLibrary {
-    active: Mutex<GraphicTable>,
-    retired: Mutex<Vec<Arc<GraphicRow>>>,
-    pending: AtomicBool,
-}
-
-impl std::fmt::Debug for GraphicLibrary {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("GraphicLibrary").finish_non_exhaustive()
-    }
-}
-
-impl GraphicLibrary {
-    pub fn new() -> Self {
-        Self {
-            active: Mutex::new(GraphicTable {
-                media: None,
-                rows: Vec::new(),
-                row_keys: Vec::new(),
-                indices: HandleMap::new(),
-                keys: KeyIssuer::new(),
-                models: Default::default(),
-            }),
-            retired: Mutex::new(Vec::new()),
-            pending: AtomicBool::new(false),
-        }
+    /// The row at a database index. Technology effects address graphics so.
+    pub(crate) fn at_index(&self, index: u32) -> Option<&Arc<GraphicRow>> {
+        self.rows.get(index as usize)?.as_ref()
     }
 
-    /// Number this library's rows in a catalog of their own, so their keys differ from every other library's. It must
-    /// happen before the first row. The catalog in use is returned.
-    pub fn enter_catalog(&self, catalog: u16) -> u16 {
-        let keys = &mut self.active.lock().unwrap().keys;
-        if keys.is_unused() && keys.catalog() == 0 {
-            *keys = KeyIssuer::in_catalog(catalog);
-        }
-        keys.catalog()
+    pub fn lookup(&self, handle: usize) -> Option<&Arc<GraphicRow>> {
+        self.rows[*self.indices.get(handle as u64)?].as_ref()
     }
 
-    /// An empty table whose keys follow the ones this library already issued.
-    pub fn next_table(&self, media: Option<Arc<dyn GraphicMediaLoader>>) -> GraphicTable {
-        GraphicTable { media, keys: self.active.lock().unwrap().keys.continued(), ..Default::default() }
+    fn row(&self, handle: u64) -> Option<&GraphicRow> {
+        self.lookup(handle as usize).map(Arc::as_ref)
     }
 
-    /// Publish the index of the new rows in the same transaction. The caller
-    /// drops old media outside the lock so unloading can call sound services.
-    #[must_use]
-    pub fn replace(&self, mut next: GraphicTable, publish: impl FnOnce(&GraphicTable)) -> GraphicTable {
-        let mut current = self.active.lock().unwrap();
-        if next.handles().next().is_none() {
-            next.keys = current.keys.continued();
-        }
-        assert!(next.keys.follows(&current.keys, next.handles().count()), "a graphic table reuses keys of its library");
-        publish(&next);
-        std::mem::replace(&mut *current, next)
-    }
-
-    /// Technology effects address the active graphic table by database
-    /// index. Keep gaps and pin only this row across the delivery.
-    pub(crate) fn at_index(&self, index: u32) -> Option<Arc<GraphicRow>> {
-        self.active.lock().unwrap().rows.get(index as usize)?.clone()
-    }
-
-    pub fn lookup(&self, handle: usize) -> Option<Arc<GraphicRow>> {
-        self.active.lock().unwrap().lookup(handle)
-    }
-
-    /// An old table disappears from lookups immediately. The game releases
-    /// media only after all outstanding row readers and requests have finished.
-    pub fn retire(&self, old: GraphicTable) {
-        let mut retired = self.retired.lock().unwrap();
-        retired.extend(old.rows.into_iter().flatten());
-        self.pending.store(!retired.is_empty(), Ordering::Release);
-    }
-
-    /// Return sole ownership, in table order, outside both catalog locks.
-    pub fn take_retired(&self) -> Vec<GraphicRow> {
-        if !self.pending.load(Ordering::Acquire) {
-            return Vec::new();
-        }
-        let mut retired = self.retired.lock().unwrap();
-        let mut ready = Vec::new();
-        for row in std::mem::take(&mut *retired) {
-            match Arc::try_unwrap(row) {
-                Ok(row) => ready.push(row),
-                Err(reader) => retired.push(reader),
-            }
-        }
-        self.pending.store(!retired.is_empty(), Ordering::Release);
-        ready
-    }
-
-    /// The models of the active table.
-    pub fn models(&self) -> Arc<ModelCatalog> {
-        self.active.lock().unwrap().models.clone()
-    }
-
-    pub fn fields(&self, handle: u64) -> Option<ee_data::tables::EeDataGraphicObjectFields> {
-        self.with_fields(handle, |fields| *fields)
-    }
-
-    /// Read a few of the fields in place: the whole record is several hundred bytes, most of them tables by state.
-    pub fn with_fields<R>(
-        &self,
-        handle: u64,
-        read: impl FnOnce(&ee_data::tables::EeDataGraphicObjectFields) -> R,
-    ) -> Option<R> {
-        let row = self.lookup(handle as usize)?;
-        let storage = row.storage.lock().unwrap();
-        Some(read(&storage.record.fields))
+    pub fn fields(&self, handle: u64) -> Option<&EeDataGraphicObjectFields> {
+        Some(&self.row(handle)?.definition.fields)
     }
 
     pub fn model(&self, handle: u64, animation: usize) -> Option<ModelId> {
-        self.lookup(handle as usize)?.models()?.models.get(animation).copied().flatten()
+        self.row(handle)?.models()?.models.get(animation).copied().flatten()
     }
 
     pub fn main(&self, handle: u64) -> Option<ModelId> {
-        self.lookup(handle as usize)?.models()?.shared
+        self.row(handle)?.models()?.shared
     }
 
     pub fn top_point(&self, handle: u64) -> Option<[f32; 3]> {
-        let row = self.lookup(handle as usize)?;
+        let row = self.row(handle)?;
         let p = row.targets.top;
         row.targets.shared.then_some([p.x, p.y, p.z])
     }
 
     pub fn shared_default(&self, handle: u64) -> Option<[f32; 3]> {
-        let row = self.lookup(handle as usize)?;
+        let row = self.row(handle)?;
         let p = row.targets.default;
         row.targets.shared.then_some([p.x, p.y, p.z])
     }
 
     pub fn initial_radius(&self, handle: u64) -> Option<f32> {
-        self.lookup(handle as usize)?.geometry.initial_radius
+        self.row(handle)?.geometry.initial_radius
     }
 
     pub fn weapons(&self, handle: u64, animation: usize) -> super::graphic::WeaponMounts {
-        let Some(row) = self.lookup(handle as usize) else { return Default::default() };
+        let Some(row) = self.row(handle) else { return Default::default() };
         let geometry = &row.geometry;
         let mounts = geometry.weapons.get(animation).cloned().unwrap_or_default();
         mounts
@@ -397,15 +249,15 @@ impl GraphicLibrary {
     }
 
     pub fn weapon_count(&self, handle: u64, animation: usize) -> Option<u32> {
-        *self.lookup(handle as usize)?.geometry.weapon_counts.get(animation)?
+        *self.row(handle)?.geometry.weapon_counts.get(animation)?
     }
 
     pub fn turret_count(&self, handle: u64) -> usize {
-        self.lookup(handle as usize).map_or(0, |row| row.turret_mounts().len())
+        self.row(handle).map_or(0, |row| row.turret_mounts().len())
     }
 
     pub fn components(&self, handle: u64) -> crate::units::cu_life::GraphicComponents {
-        let Some(row) = self.lookup(handle as usize) else { return Default::default() };
+        let Some(row) = self.row(handle) else { return Default::default() };
         let models = row.models();
         crate::units::cu_life::GraphicComponents {
             turrets: row.turret_mounts().len(),
@@ -415,13 +267,77 @@ impl GraphicLibrary {
     }
 
     pub fn turret(&self, handle: u64, index: usize) -> Option<TurretPart> {
-        let row = self.lookup(handle as usize)?;
-        row.turret_mounts().get(index).copied()
+        self.row(handle)?.turret_mounts().get(index).copied()
     }
 
     pub fn part(&self, handle: u64, animation: usize, tags: Tags) -> GraphicPart {
-        let Some(row) = self.lookup(handle as usize) else { return GraphicPart::default() };
-        part_snapshot(&row, animation, tags)
+        self.row(handle).map_or_else(Default::default, |row| part_snapshot(row, animation, tags))
+    }
+}
+
+/// The graphic tables of a session. A load appends its table, and the last one is in use: the earlier ones stay for
+/// the readers that still hold their rows.
+#[derive(Debug, Default)]
+pub struct GraphicLibrary {
+    tables: Appended<Arc<GraphicTable>>,
+    /// Before the first table.
+    empty: Arc<GraphicTable>,
+    /// The catalog the rows' keys are numbered in, 0 until the session enters one.
+    catalog: OnceLock<u16>,
+}
+
+impl GraphicLibrary {
+    /// The table in use. Only [`crate::World::install_graphics`] changes it, which no match can be in progress for. A
+    /// tick reads the one its World holds.
+    pub fn active(&self) -> &Arc<GraphicTable> {
+        self.tables.iter().last().unwrap_or(&self.empty)
+    }
+
+    /// The tables no longer in use.
+    fn retired(&self) -> impl Iterator<Item = &Arc<GraphicTable>> {
+        let active = self.active();
+        self.tables.iter().filter(move |table| !Arc::ptr_eq(table, active))
+    }
+
+    /// The rows of the retired tables that only the library still holds. Nothing can take them up again.
+    pub fn unreachable_rows(&self) -> impl Iterator<Item = &GraphicRow> {
+        // The table comes first: once only the library has it, no new holder of a row can appear.
+        self.retired()
+            .filter(|table| Arc::strong_count(table) == 1)
+            .flat_map(|table| table.rows())
+            .filter(|row| Arc::strong_count(row) == 1)
+            .map(Arc::as_ref)
+    }
+
+    /// Number this library's rows in a catalog of their own, so their keys differ from every other library's. It must
+    /// happen before the first table. The catalog in use is returned.
+    pub fn enter_catalog(&self, catalog: u16) -> u16 {
+        if self.tables.iter().next().is_none() {
+            self.catalog.get_or_init(|| catalog);
+        }
+        self.catalog.get().copied().unwrap_or_default()
+    }
+
+    /// An empty table whose keys follow the ones this library already issued.
+    pub fn next_table(&self) -> GraphicTable {
+        GraphicTable { keys: self.next_keys(), ..Default::default() }
+    }
+
+    fn next_keys(&self) -> KeyIssuer<GraphicKey> {
+        let last = self.tables.iter().last().map(|table| table.keys.continued());
+        last.unwrap_or_else(|| KeyIssuer::in_catalog(self.catalog.get().copied().unwrap_or_default()))
+    }
+
+    /// Only the World appends, under its own exclusive borrow, so two loads cannot meet here.
+    pub(crate) fn append(&self, mut next: GraphicTable) -> Arc<GraphicTable> {
+        let rows = next.handles().count();
+        if rows == 0 {
+            next.keys = self.next_keys();
+        }
+        assert!(next.keys.follows(&self.next_keys(), rows), "a graphic table reuses keys of its library");
+        let next = Arc::new(next);
+        self.tables.push(next.clone());
+        next
     }
 }
 
@@ -436,15 +352,12 @@ fn part_snapshot(row: &GraphicRow, animation: usize, tags: Tags) -> GraphicPart 
         Tags::Kind(kind) => models.tags.find(model?, kind),
     });
     let scan = models.map(|models| models.points).unwrap_or_default();
-    let sounds = {
-        let record = &row.storage.lock().unwrap().record;
-        [&record.mSounds1, &record.mSounds2].map(|v| v.get(animation).copied().unwrap_or_default() as u64)
-    };
+    let sounds = row.definition.sounds.map(|v| v.get(animation).copied().unwrap_or_default() as u64);
     let points = match (tags, list) {
         (Tags::Count, _) | (_, None) => Vec::new(),
         (_, Some(list)) => list.points().iter().map(|p| (p.model, p.index)).collect(),
     };
-    let point = |p: ee_base::math::types::Ge3DPoint| [p.x, p.y, p.z];
+    let point = |p: Ge3DPoint| [p.x, p.y, p.z];
     GraphicPart {
         main: models.and_then(|models| models.shared),
         model,
@@ -472,14 +385,55 @@ mod tests {
     use crate::world::outputs::Output;
     use std::panic::Location;
 
-    fn allocation() -> GraphicAllocation {
-        let mut record = EeGameGraphicObject::default();
-        record.fields.mMediaIndex = 7;
-        GraphicAllocation {
-            record,
-            names: Box::new(std::array::from_fn(|_| Box::default())),
-            parts: Default::default(),
-        }
+    fn definition() -> GraphicDefinition {
+        let mut row = GraphicDefinition::default();
+        row.fields.mMediaIndex = 7;
+        row
+    }
+
+    #[test]
+    fn a_table_is_added_only_while_no_match_is_in_the_world() {
+        use std::panic::{catch_unwind, AssertUnwindSafe};
+        let mut world = crate::World::new();
+        let mut table = world.shared.graphics.next_table();
+        let handle = table.push(definition());
+        world.install_graphics(table);
+        let first = world.graphics().clone();
+        // A tick needs a map, and a unit names its model by its place in the table.
+        let map = world.install_map(Box::new(crate::world::Map::new(1.)));
+        let refused = |world: &mut crate::World| {
+            catch_unwind(AssertUnwindSafe(|| world.install_graphics(Default::default()))).is_err()
+        };
+        assert!(refused(&mut world));
+        world.remove_map(map);
+        let (unit, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        assert!(refused(&mut world));
+        world.units_mut().remove(unit);
+        assert!(Arc::ptr_eq(world.graphics(), &first) && Arc::ptr_eq(world.shared.graphics.active(), &first));
+        world.install_graphics(world.shared.graphics.next_table());
+        assert!(world.graphics().lookup(handle).is_none());
+        assert!(first.lookup(handle).is_some(), "a reader keeps the table it took");
+        assert_eq!(world.shared.graphics.unreachable_rows().count(), 0);
+        drop(first);
+        assert_eq!(world.shared.graphics.unreachable_rows().count(), 1);
+    }
+
+    #[test]
+    fn the_keys_of_a_table_follow_every_earlier_one() {
+        let library = GraphicLibrary::default();
+        assert_eq!(library.enter_catalog(5), 5);
+        let mut table = library.next_table();
+        let first = table.push(definition());
+        assert_eq!(ee_data::keys::catalog_of(first), 5);
+        library.append(table);
+        library.append(GraphicTable::default());
+        assert_eq!(library.enter_catalog(6), 5);
+        let mut table = library.next_table();
+        assert_ne!(table.push(definition()), first);
+        library.append(table);
+        let mut foreign = GraphicTable::default();
+        foreign.push(definition());
+        assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| library.append(foreign))).is_err());
     }
 
     /// The sample model as the shared model of two graphics, the second with an animation whose model was not found.
@@ -489,9 +443,9 @@ mod tests {
         use ee_base::math::types::Ge3DPoint;
         let (mut model, shared) = model_info::tests::sample();
         model.sub_models[0].name = b"turret_a".to_vec();
-        let mut definition = allocation();
-        definition.record.fields.mLastFrames[5] = 2;
-        let fields = definition.record.fields;
+        let mut definition = definition();
+        definition.fields.mLastFrames[5] = 2;
+        let fields = definition.fields;
         let mut parts = [b"".as_slice(); ee_data::tables::EE_DATA_GRAPHIC_STATES];
         let mut builder = CatalogBuilder::default();
         builder.add_model(row_models(b"body", parts, &fields).0, ModelTree::from_cem(&model, &shared));
@@ -500,16 +454,14 @@ mod tests {
         builder.add_row(2, b"body", parts, &fields);
         let catalog = Arc::new(builder.finish());
         let layout = TurretLayout::from_model(&model_info::ModelInfo::from_cem(&model, &shared));
-        let graphics = GraphicLibrary::new();
-        let mut table = GraphicTable::default();
+        let mut graphics = GraphicTable::default();
         let mut push = |media| {
-            let mut row = allocation();
-            row.record.fields.mMediaIndex = media;
-            table.push_with_layout(row, layout.clone())
+            let mut row = GraphicDefinition::default();
+            row.fields.mMediaIndex = media;
+            graphics.push_with_layout(row, layout.clone())
         };
         let [all, _, other] = [7, 0, 7].map(&mut push);
-        table.install_models(catalog);
-        drop(graphics.replace(table, |_| {}));
+        graphics.install_models(catalog);
         let (all, other) = (all as u64, other as u64);
 
         let models = graphics.models();
@@ -532,8 +484,8 @@ mod tests {
 
     fn row() -> Arc<GraphicRow> {
         let mut table = GraphicTable::default();
-        let handle = table.push(allocation());
-        table.lookup(handle).unwrap()
+        let handle = table.push(definition());
+        table.lookup(handle).unwrap().clone()
     }
 
     #[test]
@@ -546,12 +498,10 @@ mod tests {
         let alternate = GraphicGeometry::from_model(&ModelInfo::from_cem(&model, &shared));
         geometry.targets.replace_part(1, &alternate.targets);
         geometry.targets.replace_part(2, &Default::default());
-        let mut alloc = allocation();
-        alloc.record.fields.mLastFrames[5] = 2;
-        let graphics = GraphicLibrary::new();
-        let mut table = GraphicTable::default();
-        let id = table.push_with_geometry(alloc, geometry);
-        drop(graphics.replace(table, |_| {}));
+        let mut definition = definition();
+        definition.fields.mLastFrames[5] = 2;
+        let mut graphics = GraphicTable::default();
+        let id = graphics.push_with_geometry(definition, geometry);
         let row = graphics.lookup(id).unwrap();
         let handle = id as u64;
         // Animation one contributes both its root and child, animation two is absent.
@@ -587,11 +537,9 @@ mod tests {
         child.name = b"Turret_end".to_vec();
         model.sub_models.push(child);
         let layout = TurretLayout::from_model(&ModelInfo::from_cem(&model, &shared));
-        let graphics = GraphicLibrary::new();
-        let mut table = GraphicTable::default();
-        let id = table.push_with_layout(allocation(), layout);
-        let empty = table.push_with_layout(allocation(), TurretLayout::default());
-        drop(graphics.replace(table, |_| {}));
+        let mut graphics = GraphicTable::default();
+        let id = graphics.push_with_layout(definition(), layout);
+        let empty = graphics.push_with_layout(definition(), TurretLayout::default());
         let check = || {
             let handle = id as u64;
             assert_eq!(graphics.turret_count(handle), 2);
@@ -611,18 +559,6 @@ mod tests {
         row.clone().load_media(owner, true, sim_world);
         row.clone().load_media(owner, false, sim_world);
         drop(owner.update(crate::World::take_outputs));
-        check();
-        // A different renderer's part list cannot override either definition.
-        for handle in [id, empty] {
-            let row = graphics.lookup(handle).unwrap();
-            row.storage.lock().unwrap().parts.turrets.push(EeTurretPart {
-                mModel: None,
-                mPosition: Default::default(),
-                mTransformation: Default::default(),
-            });
-        }
-        check();
-        row.storage.lock().unwrap().parts = GraphicParts::default();
         check();
     }
 

@@ -168,7 +168,9 @@ fn camera_direction(sim_world: &ee_sim::World) -> GeVector {
 
 /// `GEPhysicalModel::Intersects(gViewport, gOrthographicView)` (false without a model).
 fn placed_visible(owner: &crate::sim_world::WorldCell, placed: &ee_render::model_cache::PlacedModel) -> bool {
-    placed.visible(&owner.shared().graphics.models(), &super::rast::game_viewport(), orthographic()).unwrap_or(false)
+    placed
+        .visible(owner.shared().graphics.active().models(), &super::rast::game_viewport(), orthographic())
+        .unwrap_or(false)
 }
 
 /// `GEPhysicalModel(model, location, scale).Intersects(gViewport, gOrthographicView)`.
@@ -711,7 +713,7 @@ impl FillHost for GameFill<'_> {
     }
     fn parts(&mut self, ru: &mut EeGfxListUnit, unit: UnitId) {
         let cx = &self.complex_rec(unit).complex;
-        let Some(object) = Gobj::of(&self.world.shared.graphics, ru.head.source as usize) else { return };
+        let Some(object) = Gobj::of(self.world.graphics(), ru.head.source as usize) else { return };
         // the unit's parts are the simulation's: the drawn part is the one at the same place in the graphic
         let models = object.row().models();
         object.with_parts(|parts| {
@@ -864,7 +866,7 @@ fn fill_live(
         }
     }
     let source = crate::gamecpp::gameops_direct::unit_model_in(unit, sim_world);
-    let Some(graphic) = Gobj::of(&owner.shared().graphics, source) else { return };
+    let Some(graphic) = Gobj::of(owner.shared().graphics.active(), source) else { return };
     if candidate.tree {
         with_pools(|p| p.objects[pool_index as usize].object = source as u64);
     } else {
@@ -994,8 +996,8 @@ fn fill_doppelganger_object(
     let place = capture::object_place(id, size, x as i32, y as i32);
     let z = terrain_in(sim_world).mesh_z(place.0, place.1);
     let t = placed(info.yaw, place.0, place.1, z);
-    let Some(graphic) = Gobj::of(&owner.shared().graphics, image.model) else { return };
-    let model = owner.shared().graphics.model(image.model as u64, image.animation() as usize);
+    let Some(graphic) = Gobj::of(owner.shared().graphics.active(), image.model) else { return };
+    let model = owner.shared().graphics.active().model(image.model as u64, image.animation() as usize);
     if object_count() >= RO_OBJECT_POOL || !model_in_view(owner, model, &t, scale) {
         return;
     }
@@ -1084,8 +1086,8 @@ fn fill_doppelganger_unit(
     if class.faces_camera {
         t.set_orientation(RotationOrder::Ypr, info.yaw, 0.0, 0.0);
     }
-    let Some(graphic) = Gobj::of(&owner.shared().graphics, image.model) else { return };
-    let model = owner.shared().graphics.model(image.model as u64, image.animation() as usize);
+    let Some(graphic) = Gobj::of(owner.shared().graphics.active(), image.model) else { return };
+    let model = owner.shared().graphics.active().model(image.model as u64, image.animation() as usize);
     if unit_count() >= RO_UNIT_POOL || !model_in_view(owner, model, &t, scale) {
         return;
     }
@@ -1260,7 +1262,7 @@ impl DrawnHost for DrawnAsk<'_> {
         let z = terrain_in(sim_world).mesh_z(x, y);
         let t = placed(session_scene(self.owner).environment(|e| e.env.camera_yaw), x, y, z);
         let graphic = crate::gamecpp::gameops_direct::unit_model_in(self.unit, sim_world);
-        let model = self.owner.shared().graphics.model(graphic as u64, 0);
+        let model = self.owner.shared().graphics.active().model(graphic as u64, 0);
         model_in_view(self.owner, model, &t, self.scale)
     }
 }

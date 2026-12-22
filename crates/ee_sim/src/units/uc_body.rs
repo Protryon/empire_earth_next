@@ -723,7 +723,7 @@ struct SoundView {
 impl SoundView {
     fn read(world: &crate::World, model: &crate::world::UnitPhysicalModel) -> Self {
         Self {
-            models: world.shared.graphics.models(),
+            models: world.graphics().models().clone(),
             location: model.location,
             scale: model.scale,
             model: model.model,
@@ -770,8 +770,7 @@ fn scheduled_sound(world: &crate::World, unit: UnitRef) -> Option<u64> {
     let class = u.unit.mUnitClass.and_then(|id| world.class(id));
     let graphic = super::uu_body::linked_graphic(world, u, class);
     let sounds = world
-        .shared
-        .graphics
+        .graphics()
         .part(graphic.raw() as u64, u.complex.mAnimation as usize, crate::geom::graphic::Tags::Count)
         .sounds;
     sounds.into_iter().find(|&s| s != 0 && audio.catalog.sample_id(s as usize).unwrap_or(u32::MAX) == sample)

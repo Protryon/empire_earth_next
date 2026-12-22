@@ -7,6 +7,7 @@ use crate::gfx::tags::EeGfxTagList;
 use crate::model_cache::NodeMesh;
 use crate::openformats::find::{find_model, FsPathHost, GraphicDefinitions};
 use ee_base::fs::path_obj::FsPath;
+use ee_data::tables::EeDataGraphicObjectFields;
 use ee_sim::geom::catalog::{ModelCatalog, ModelId};
 use ee_sim::geom::collision::CollisionModel;
 use ee_sim::geom::graphic::row_models;
@@ -44,30 +45,16 @@ fn load<'a>(row: &Row, path: Option<&Mutex<FsPath>>, cache: &'a ModelCache) -> L
         host: &host,
         models: cache,
     };
-    let (mut tags, mut points) = (None, ScanPoints::default());
-    let (mut model, mut models) = (None, [None; PARTS]);
-    GraphicMedia {
-        fields: &row.fields,
-        tags: &mut tags,
-        default_point: &mut points.default_point,
-        top_point: &mut points.top,
-        bar: &mut points.bar,
-        model_name: &row.shared,
-        texture_name: b"",
-        shadow_model_name: b"",
-        shadow_texture_name: b"",
-        model_names: std::array::from_fn(|i| &row.parts[i][..]),
-        texture_names: [b""; PARTS],
-        textures: &mut [None; PARTS],
-        models: &mut models,
-        model: &mut model,
-        texture: &mut None,
-        shadow_model: &mut None,
-        shadow_texture: &mut None,
-        sounds: [&[0; PARTS]; 2],
+    let mut definition = GraphicDefinition { fields: row.fields, ..Default::default() };
+    definition.names[0] = row.shared[..].into();
+    for (part, name) in row.parts.iter().enumerate() {
+        definition.names[3 + 2 * part] = name[..].into();
     }
-    .load_media(&mut GraphicParts::default(), &load);
-    Live { cache, model, models, tags: tags.unwrap(), points }
+    let mut loaded = LoadedGraphic::default();
+    loaded.load(&definition, &load);
+    let LoadedGraphic { mTags, mDefaultPoint, mTopPoint, mBar, mModel, mModels, .. } = loaded;
+    let points = ScanPoints { default_point: mDefaultPoint, top: mTopPoint, bar: mBar };
+    Live { cache, model: mModel, models: mModels, tags: mTags.unwrap(), points }
 }
 
 /// The loaded nodes and the catalog's, paired from the roots down.

@@ -73,7 +73,7 @@ fn a_dead_unit_does_not_turn_its_turrets_back() {
 fn turret_location_callback_rechecks_the_installed_graphic_before_applying_angles() {
     use crate::geom::{
         graphic::TurretLayout,
-        graphic_store::{GraphicAllocation, GraphicTable},
+        graphic_store::{GraphicDefinition, GraphicTable},
         model_info::{self, ModelInfo},
     };
     use crate::units::step::UnitStep;
@@ -82,15 +82,11 @@ fn turret_location_callback_rechecks_the_installed_graphic_before_applying_angle
     let (mut model, shared) = model_info::tests::sample();
     model.sub_models[0].name = b"turret_base".to_vec();
     let layout = TurretLayout::from_model(&ModelInfo::from_cem(&model, &shared));
-    let mut row = GraphicAllocation {
-        record: Default::default(),
-        names: Box::new(std::array::from_fn(|_| Box::default())),
-        parts: Default::default(),
-    };
-    row.record.fields.mMediaIndex = 7;
+    let mut row = GraphicDefinition::default();
+    row.fields.mMediaIndex = 7;
     let mut table = GraphicTable::default();
     let handle = table.push_with_layout(row, layout);
-    drop(world.shared.graphics.replace(table, |_| {}));
+    world.install_graphics(table);
     let goal = world.goals_mut().alloc(GOAL_HEAL_UNIT, false, 0);
     let mut unit = Box::new(Unit::new(true));
     unit.complex.mGoalState = Some(goal);
@@ -515,7 +511,7 @@ fn animation_uses_the_installed_tick_only_after_standalone_admission() {
     unit.complex.mAnimation = 8;
     let (_, handle) = world.units_mut().insert(Box::new(unit), false);
     let sample = |world: &crate::World| {
-        AnimationSnapshot::for_tick(&world.shared.graphics, || AnimationSnapshot::sample(world, None, handle))
+        AnimationSnapshot::for_tick(world.graphics(), || AnimationSnapshot::sample(world, None, handle))
     };
     world.set_physics_rate(10, 1.);
     assert_eq!(sample(&world).tick_ms, 0);
@@ -548,7 +544,7 @@ fn missing_graphic_retries_the_state_then_reads_the_late_clock() {
     let world = crate::World::new();
     let mut unit = crate::world::Unit::new(true);
     let mut reads = 0;
-    let input = AnimationSnapshot::for_tick(&world.shared.graphics, || {
+    let input = AnimationSnapshot::for_tick(world.graphics(), || {
         reads += 1;
         unit.complex.mAnimation = reads;
         unit.physical_model.frame = reads + 5;

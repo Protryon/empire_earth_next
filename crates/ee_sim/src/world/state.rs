@@ -15,6 +15,7 @@
 use crate::ai::units_state::{UnitsState, UnitsStateId};
 use crate::arena::Arena;
 use crate::astar::objects::{Area, AreaTable, TownTable};
+use crate::geom::graphic_store::GraphicTable;
 use crate::ids::{
     AreaId, AtcId, ClassId, DoppelgangerId, GhostId, GoalId, GroupId, PlayerHandle, PlayerId, PlayerKey, SavedUnitId,
     UnitId,
@@ -117,6 +118,8 @@ pub struct World {
     ai_units_states: Arena<UnitsStateId, UnitsState>,
     /// Immutable inputs for this session. Replace only through [`World::install_data`].
     pub(crate) data: std::sync::Arc<ee_data::tables::SimulationData>,
+    /// The graphic table every tick reads. Replace only through [`World::install_graphics`].
+    graphics: std::sync::Arc<GraphicTable>,
     /// Game options for an installed match without published records.
     /// Lobby difficulty and per-seat population remain separate lobby inputs.
     pub standalone_options: Option<crate::app::options_fields::EeAppOptionsFields>,
@@ -268,6 +271,18 @@ impl World {
         self.reload_range = None;
     }
 
+    /// The graphics with their models. The table does not change while a match is in the World.
+    pub fn graphics(&self) -> &std::sync::Arc<GraphicTable> {
+        &self.graphics
+    }
+
+    /// Install a loaded graphic table, or an empty one at teardown. A unit names its model by its place in the table,
+    /// and a tick must not see two, so this needs a World without a match: a tick runs only on a map.
+    pub fn install_graphics(&mut self, table: GraphicTable) {
+        assert!(self.maps.is_empty() && self.units.is_empty(), "a match reads the graphic table");
+        self.graphics = self.shared.graphics.append(table);
+    }
+
     /// Set the game variant for a standalone match. Like the RTS option,
     /// this is a row index, resolved against the data installed at use time.
     /// Published options take precedence. Clearing the match resets it to zero.
@@ -326,6 +341,7 @@ impl World {
             atcs: Arena::new(),
             ai_units_states: Arena::new(),
             data: Default::default(),
+            graphics: shared.graphics.active().clone(),
             standalone_options: None,
             standalone_variant: 0,
             native_restore: false,
