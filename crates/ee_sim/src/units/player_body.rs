@@ -246,6 +246,11 @@ pub enum LocalSelection {
 }
 
 impl LocalSelection {
+    /// The server's form. Without a local player there is no selection to swap, and the message still runs.
+    pub fn server(local: Option<PlayerHandle>) -> Self {
+        local.map_or(Self::Client, Self::Server)
+    }
+
     pub fn execute<H: GroupHost>(
         self,
         h: &mut H,
@@ -2980,6 +2985,24 @@ mod borrowed_player_tests {
             assert_eq!(objects.mViewedUnit.raw(), 0);
             assert_eq!(world.units().holders(id), Some(1));
         });
+    }
+
+    #[test]
+    fn a_server_without_a_local_player_still_runs_the_message() {
+        let store = WorldStore::new(crate::World::new());
+        let mut runs = 0;
+        store.update(|sim_world| {
+            LocalSelection::server(None).execute(
+                &mut OwnedGroups::for_owner(&store),
+                |world| {
+                    assert!(world.executing_local_selection);
+                    runs += 1;
+                },
+                sim_world,
+            )
+        });
+        assert_eq!(runs, 1);
+        assert!(!store.inspect(|world| world.executing_local_selection));
     }
 
     #[test]

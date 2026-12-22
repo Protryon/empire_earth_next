@@ -499,10 +499,8 @@ impl SessHost for session_objs::Frame {
         let _scope = crate::sim_world::WorldScope::read_guard();
         let Some(owner) = self.owner() else { return };
         let Some(shared) = self.message_world(&owner.shared()) else { return };
-        let Some(local) = ee_sim::ids::PlayerHandle::from_raw(crate::gamecpp::map::local_player(sim_world)) else {
-            return;
-        };
-        ee_sim::units::player_body::LocalSelection::Server(local).execute(
+        let local = ee_sim::ids::PlayerHandle::from_raw(crate::gamecpp::map::local_player(sim_world));
+        ee_sim::units::player_body::LocalSelection::server(local).execute(
             &mut ee_sim::units::group_host::GameGroups::for_owner(owner),
             |sim_world| crate::lle::nemsg::execute(owner, m as usize, &shared, sim_world),
             sim_world,
