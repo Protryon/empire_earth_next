@@ -44,6 +44,41 @@ the section: the manager's state is a plain lock now, and a call from inside wou
 Left: a load still finds, reads and decodes its file under the manager's lock, as the original did, so a play waits for
 it.
 
+## ee_net and ee_net_tcp
+
+14 mutable statics before (outside tests), 2 after. `ee_net_tcp` has none.
+
+| Static | Written by | Threads | Verdict |
+|---|---|---|---|
+| `ffi_protocol.rs` `PROTOCOL_TABLE`, `PROTOCOLS`; `tokio_host.rs` `TCP`, `NEXT_HOST`, `REGISTERED_HANDLE`, `CHOSEN_HOST_ACTIVE`, `FALLBACK_RUNTIME` | the engine's start, the lobby's launch, a session's start and end | UI, launch, the engine's threads | one `Protocol` with its plug-in, the host chosen for the next session and its runtime; `begin_session` answers the plug-in the session keeps |
+| `tokio_host.rs` `CONNS`, `SERVERS` | connect, publish, accept, close | UI, the engine's threads | gone: a `Connection` and a published server are owned by the session's client or server |
+| `ffi_comms.rs` `COMMS` | a session's start and end | UI, physics, the engine's threads | gone: `Arc<Comms>`, shared by the session and its server or client |
+| `ffi_server.rs` `SERVERS`; `ffi_client.rs` `CLIENTS` | a session's start and end | the same | gone: a `ServerHandle` or `ClientHandle` shares the slot its object lives in; a freed one is empty for every copy |
+| `protocol.rs` `PROTOCOL` (new) | the engine's start and shutdown | UI, launch, LLM calls | stays: the shutdown list, the lobby's launch and the LLM calls reach it without a session |
+| `relay_host.rs` `INSTALLED` | the lobby's launch, `admit_peers` | launch, UI | stays: the host's launch installs the relay before the game has a session, the game admits the peers later from another place; it goes when the launch hands the relay to the session |
+| `relay_host.rs` and `tokio_host.rs` `LAST_ERROR` | a failed socket call | its own | gone: a `Host`'s calls answer their error |
+
+`HTTP` and `FALLBACK_RUNTIME` in `llm.rs` and `REAL_EPOCH` in `native.rs` are `OnceLock`s.
+
+What changed beside the statics:
+
+- **No table lock across a wait.** A file transfer's send waited for room in the socket's buffer while it held the
+  process's table of servers, so every other send and receive waited with it. The plug-in's own lock went too: a slow client's file transfer kept the
+  host's network thread from accepting the next one.
+- **Statuses are `Result`s.** The plug-in answers `ProtocolError`, which carries the socket's error, the client's and
+  server's calls `NetError`; the numbers of the original engine are only made where a screen or a record wants one.
+- **No numbers for "none".** A server's sockets, the transfer listener and the transfer connection are `Option`s where
+  they were -1 and two flags; a socket's kind is an enum. A client's `disconnect` closed socket -1 and always reported a
+  failure, which every caller ignored; without a listener it now succeeds.
+- **Threads run closures.** A thread was started with a kind and a number, and looked its object up in a table; now it
+  is given its body, which holds the object. The replays run the same bodies.
+- **A failed `Connect` keeps the connection there was**, as the recorded original does.
+- **A failed `publish` closes what it opened.** When the transfer listener did not open, the game's sockets stayed open
+  and the port stayed busy until the program ended.
+- A closed port is free when `close` returns (`a_closed_port_is_free_at_once`).
+
+The goldens and the bytes sent are unchanged.
+
 ## ee_data
 
 10 mutable statics before, none after (`ee_data_startup`, the program that measures the loader, keeps its allocator's
@@ -65,8 +100,7 @@ the one static left, in `ee_game`; it goes when the session hands its tables to 
 
 ## ee_base
 
-37 statics with a lock or an atomic before (outside tests), 25 after, and 24 once `ee_net` stops recording its socket
-errors here.
+37 statics with a lock or an atomic before (outside tests), 24 after.
 
 Gone or changed:
 
@@ -75,7 +109,7 @@ Gone or changed:
 | `input/system.rs`, six: both devices, their buffered events, the double press delay, the window flag | start, window events, settings | UI, physics | one `SYSTEM`: a device and its events change together under one lock |
 | `time/mod.rs` `TIME` | start, shutdown | all | gone: `current_time()` reads the monotonic counter; a `TimePoll` is a value |
 | `error/mod.rs` `FILTERS` | start, shutdown | all | `OnceLock`, read by the first message |
-| `error/mod.rs` `NATIVE_ERROR` | file, socket and COM failures | all | goes with `ee_net`'s change: an error carries its own code |
+| `error/mod.rs` `NATIVE_ERROR` | file, socket and COM failures | all | gone: an error carries its own code |
 | `ustring/startup.rs` `STARTUP_PATHS` (two locks) | start | all | one `OnceLock` |
 | `plat_core/path.rs` `VOLUMES` | only tests | all | gone: every volume is the root |
 | `plat_core/sim.rs` `SIM_SEED_SET`, `SIM_SEED` | EE-SIM's start | start, simulation | one `Option<u32>` |
