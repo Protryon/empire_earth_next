@@ -41,12 +41,6 @@ pub const KNOWN: &[Known] = &[
         shows: Shows::Panic(&[("fs/archive.rs", "with overflow")]),
         inputs: || vec![long_member()],
     },
-    Known {
-        id: "table-row-number",
-        targets: &["db_tables"],
-        shows: Shows::Skip(row_number),
-        inputs: || vec![far_row()],
-    },
 ];
 
 /// A finding whose reader refuses it now.
@@ -113,6 +107,7 @@ pub const FIXED: &[Fixed] = &[
         },
     },
     Fixed { id: "quoted-delete", target: "numbers", inputs: || vec![b"\x7f".to_vec()] },
+    Fixed { id: "table-row-number", target: "db_tables", inputs: || vec![far_row()] },
 ];
 
 /// The open finding whose inputs must not be run, if `data` is one.
@@ -230,19 +225,6 @@ fn far_row() -> Vec<u8> {
     let seed = seeds.iter().find(|s| s[1..].starts_with(b"#eedata dbterrain\n")).expect("dbterrain");
     let text = String::from_utf8(seed.clone()).expect("a small index, then text");
     text.replacen("\n0,", "\n4000000,", 1).into_bytes()
-}
-
-/// A row number far past the rows the text can hold (any number in the text: the columns come in any order).
-fn row_number(data: &[u8]) -> bool {
-    let digits = data.split(|b| !b.is_ascii_hexdigit() && *b != b'x');
-    let number = |d: &[u8]| {
-        let text = std::str::from_utf8(d).ok()?;
-        match text.strip_prefix("0x") {
-            Some(hex) => u64::from_str_radix(hex, 16).ok(),
-            None => text.parse::<u64>().ok(),
-        }
-    };
-    digits.filter_map(number).any(|n| (4096..=1 << 24).contains(&n))
 }
 
 /// The seed with an `EE_model` extension, some of its text replaced.

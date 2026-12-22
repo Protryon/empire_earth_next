@@ -37,10 +37,6 @@ in the code, not tried, unless it says so.
 
 ### Low
 
-**`table-row-number`** (`db_tables`). Confirmed: a `dbterrain` row numbered 4,000,000, 283 bytes, allocates over
-128 MiB. It ended the process before safety1; now it is refused with "bad allocation" when memory runs out.
-- Where: `ee_data/src/content.rs` `compile`. Unlisted rows are filled up to the largest row number, 2^24 by design.
-
 **`recording-size`**, **`recording-truncated`** (`recording`). Confirmed: `00*8 ff*4`; an empty file, `00*8`,
 `00*8 01 00 00 00`.
 - Where: `ee_net/src/net/recplay.rs` `playback_thread`: `vec![0u8; size]` from the file, and verifies 142, 180 and 185
@@ -84,6 +80,9 @@ Later, on the same branch:
 - `quoted-delete` (`numbers`): a civilization saved with a U+007F in its name (Ctrl+Backspace types one) did not load
   again, as YAML refuses the character. It is written as `\x7f` now, and so are the others that YAML refuses. A file
   saved with the character itself loads too.
+- `table-row-number` (`db_tables`): a row numbered 4,000,000 in 283 bytes made as many records. No real limit is known
+  for a table's rows, so this one is chosen: a text may leave out up to 65,536 rows (the game's own leave out up to
+  about 3,700). Rows that are listed are not limited by it.
 
 By this lane, in `ee_sim`'s save readers. Their tests are beside the readers.
 
