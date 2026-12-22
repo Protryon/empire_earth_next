@@ -1,0 +1,13 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -645,8 +645,8 @@
+     local paid = production(view, C.citizen) + production(view, C.female_citizen)
+     -- Keep track of the withdrawn part of this batch. A brief alarm
+     -- can close and reopen a mine before the paid workers finish.
+-    if pending == 0 and paid == 0 then um.withdrawn = nil end
+-    if (pending > 0 or um.withdrawn) and M.hire_for_jobs(memory) then
++    if pending == 0 then um.withdrawn = nil end
++    if pending > 0 and M.hire_for_jobs(memory) then
+         local openings = math.max(0, M.wanted_citizens(view, memory) - M.workers(view, memory) - paid)
+         if pending > openings then
+             local cut = M.cancel_request(memory, C.citizen, pending - openings)

@@ -1,0 +1,66 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -602,11 +602,30 @@
+         end
+         return a.id < b.id
+     end)
++    -- Measure the area around the production building before dispatch.
++    local risk, safe_count
++    if q.class == C.citizen and view.epoch >= 2 and M.hire_for_jobs(memory) then
++        risk = {}
++        local safe = {}
++        for _, u in ipairs(units) do
++            local offset = (R.class_of(u.type).size or 0) // 2
++            local x, y = u.x + offset, u.y + offset
++            local threatened = #ai.seen{enemy=true, armed=true, near={x,y,8}, limit=1} > 0
++            risk[u.id] = threatened and 1 or 0
++            if not threatened then safe[#safe+1] = u end
++        end
++        safe_count = #safe
++        if safe_count > 0 then units = safe end
++    end
+     local made, j = 0, 1
+     for _ = 1, count do
+         local code = ai.train(units[j].id, q.class, 1)
+         if code ~= "ok" then
+             break
++        end
++        if risk then
++            print(string.format("classic_lua labor.center building=%d risk=%d safe=%d",
++                units[j].id, risk[units[j].id], safe_count))
+         end
+         -- The next request can use this same building in this step.
+         R.touch(units[j].id)
+@@ -635,8 +654,32 @@
+
+ -- Update: citizens requested while below the target (production enabled, none requested or being made), then the
+ -- requests of each epoch to the current one while there is room
++-- A census for saved-game comparisons. The first observation is
++-- the existing workforce. Log each new land citizen only once.
++local seen_workers
++local function census(view, memory)
++    local seen = seen_workers or {}
++    for _, kind in ipairs({C.citizen, C.female_citizen}) do
++        for _, id in ipairs(R.of_type(kind)) do
++            if not seen[id] then
++                seen[id] = true
++                if seen_workers then
++                    local u = R.unit(id)
++                    if u then
++                        local risk = #ai.seen{enemy=true, armed=true, near={u.x,u.y,8}, limit=1} > 0
++                        print(string.format("classic_lua labor.arrival worker=%d at=%d,%d risk=%d recent=%d",
++                            id, u.x, u.y, risk and 1 or 0, R.danger_at(memory, u.x, u.y) and 1 or 0))
++                    end
++                end
++            end
++        end
++    end
++    seen_workers = seen
++end
++
+ function M.update(view, memory)
+     local um = M.state(memory)
++    census(view, memory)
+     local inprod = in_production_count()
+     local room = view.population_cap - inprod - view.population
+     -- A ten-citizen request may outlive the jobs that prompted it.
