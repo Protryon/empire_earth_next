@@ -184,3 +184,9 @@ syncpay - units@180185c136 +
 standrate syncpay +
 firstdate syncpay +
 grossrate syncpay +
+afterbronze syncpay +
+clearplots backupgrain +
+routelog - militia@e895f9c1fa +
+rushout routelog +
+holdclear routelog +
+keepheading routelog +
