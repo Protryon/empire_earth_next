@@ -137,3 +137,11 @@ centercrew offsite +
 nearcrew offsite +
 watchbuildgold - civ@e895f9c1fa explore@e895f9c1fa militia@e895f9c1fa units@e895f9c1fa econ@e895f9c1fa +
 clearstore - civ@e895f9c1fa explore@e895f9c1fa militia@e895f9c1fa units@e895f9c1fa build@e4f918fa0f
+watchgranary - build@e4f918fa0f +
+nextgranary watchgranary +
+compactgranary watchgranary +
+firstgranary - build@e4f918fa0f +
+turngranary - build@180185c136
+crewlog turngranary civ@e4f918fa0f +
+nearhelp crewlog +
+firsthelp crewlog +

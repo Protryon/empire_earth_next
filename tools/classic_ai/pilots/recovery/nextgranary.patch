@@ -1,0 +1,31 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -1023,6 +1023,18 @@
+     cancel_stalled(view, memory)
+     local tried, started = 0, false
+     local priority, index = first_dock(view, memory, bm)
++    if bm.retry_granary and not priority then
++        bm.retry_granary = nil
++        for e = 1, view.epoch + 1 do
++            for i, req in ipairs(bm.q[e]) do
++                if req.class == C.granary then
++                    priority, index = bm.q[e], i
++                    break
++                end
++            end
++            if priority then break end
++        end
++    end
+     for e = priority and 0 or 1, view.epoch + 1 do
+         if started or tried >= 4 then
+             break
+@@ -1055,6 +1067,9 @@
+                     R.remove_costs(memory, U().ledger_cost(req.class), 1)
+                     started = true
+                 else
++                    if e > 0 and req.class == C.granary and R.site_budget_spent() then
++                        bm.retry_granary = true
++                    end
+                     list[#list + 1] = req
+                 end
+             end

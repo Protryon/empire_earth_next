@@ -1,0 +1,28 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -563,6 +563,9 @@
+         local sx, sy, n = R.find_site(C.granary, tx, ty, {
+             min = lo, max = hi, margin = margin, safe = true, farms = true,
+         })
++        print(string.format("classic_lua granary.search lo=%d hi=%d margin=%s x=%s y=%s plots=%s recent=%d blocked=%d budget=%d",
++            lo,hi,tostring(margin),tostring(sx),tostring(sy),tostring(n),sx and R.danger_at(memory,sx,sy) and 1 or 0,
++            sx and M.stalled_site(view,memory,C.granary,sx,sy) and 1 or 0, R.site_budget_spent() and 1 or 0))
+         -- An older executable can accept the options and return only x,y.
+         -- Keep its first valid site without reporting a made-up plot count.
+         if sx and (not x or (n or 0) > (plots or 0)) and not R.danger_at(memory, sx, sy)
+@@ -822,6 +825,7 @@
+         return true   -- walls go to the wall manager (not ported yet)
+     end
+     local avail = M.available_citizens()
++    if class == C.granary then print("classic_lua granary.try workers="..tostring(#avail)) end
+     if #avail == 0 then
+         return false
+     end
+@@ -1040,6 +1044,7 @@
+                 R.remove_costs(memory, U().ledger_cost(req.class), 1)
+             elseif t == nil or not t.producible
+                 or not U().can_afford(view, memory, U().cost(req.class), 1, req.class) then
++                if req.class == C.granary then print("classic_lua granary.cost producible="..tostring(t and t.producible)) end
+                 -- (CanProduceUnitType: producible and affordable, the classic's CanAfford)
+                 list[#list + 1] = req
+                 break

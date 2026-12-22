@@ -89,7 +89,7 @@ The [overlay recipes](../tools/classic_ai/pilots/recovery/overlays.txt)
 give the variant, its parent or `-`, and the steps in order.
 `module@revision` reads the committed file. `+` applies the
 patch for this variant and `+name` reuses another variant's patch.
-All 139 reconstructions matched the original script
+All 147 reconstructions matched the original script
 bytes. The tested seat inherits unchanged files from its control.
 The `game` saves use the 16-module template. The added module in
 the incumbent is inert, with no calls in its army or economy code.
@@ -1615,3 +1615,179 @@ python3 -I "$scoreEngine" --control-exe "$sim293" --exe "$simLiving" \
     "${pairs[@]}" > "$living/final.csv"
 cmp docs/classic_living_final.csv "$living/final.csv"
 ```
+
+## Replaying Granary requests
+
+Use the [corrected threat scan](#starting-with-the-corrected-threat-check),
+the High save at minute 72 and the overlay recipes. The trial
+runner must use the same version of the shared AI data as the
+duel runner. Use `simLiving` for both capture and replay. Our
+original 72-minute save used `243997cd6b` and the longer games
+used `09f9436039`. The original game matched every tick through
+the first 90:30 of the longer control. The two save messages
+were the only extra non-profile AI or game events.
+
+```bash
+plots="$danger/granaries"
+moves="$danger/move-policies"
+lua tools/classic_ai/fields_tests.lua
+lua tools/classic_ai/granary_queue_tests.lua
+python3 -I "$recipes/granary_pairs_tests.py"
+replay_plots() {
+    local output=$1 source=$2 policy=$3 checkpoint=$4
+    shift 4
+    local tag run
+    local trials=()
+    for tag in "$@"
+    do
+        run="$output/$tag/1323416794.2.$((checkpoint / 1000))"
+        python3 -I "$runner/local_trial.py" "$run" --exe "$simLiving" \
+            --source "$source" --candidate-seat 2 --incumbent "$danger/old" \
+            --control "$policy" --candidate "$moves/$tag/classic_lua" \
+            --at-ms "$checkpoint" --until-seconds 5430 || return 1
+        trials+=(--trial "$tag" "$run")
+    done
+    python3 -I tools/classic_ai/territory_rows.py --withdrawals --supply \
+        --metal --fishing --deposits "${trials[@]}" > "$output/positions.csv"
+}
+replay_plots "$plots" "$living/open/1323416794" "$danger/whole-clearstore" \
+    4320000 watchgranary nextgranary compactgranary firstgranary turngranary || exit 1
+cmp docs/classic_granary_replays.csv "$plots/positions.csv" || exit 1
+key=1323416794.2.4320
+cmp "$living/open/1323416794/resume-4320000/ticks" "$plots/watchgranary/$key/ticks" || exit 1
+for tag in nextgranary compactgranary firstgranary
+do
+    cmp "$plots/$tag/$key/ticks" "$plots/turngranary/$key/ticks" || exit 1
+done
+```
+
+Count skipped searches on the last order. A true `budget` means
+this call could not run. It stays true for the rest of the step.
+
+```bash
+python3 -I - "$plots/watchgranary/$key/game.log" <<'PY'
+from collections import Counter, defaultdict
+from pathlib import Path
+import sys
+calls = defaultdict(list)
+for line in Path(sys.argv[1]).open():
+    if " p2 next next.print classic_lua granary.search " not in line:
+        continue
+    at = int(line.split()[1])
+    if at > 4986305:
+        calls[at].append(int(line.split(" budget=")[1].split()[0]))
+assert Counter(map(tuple, calls.values())) == {(1, 1, 1): 102, (0, 0, 1): 42}
+PY
+```
+
+## Testing the retry over a whole match
+
+Use `180185c136` for the retry, the same executable for both
+arms, and the same Low and High opponents as the
+[threat comparison](#starting-with-the-corrected-threat-check).
+Capture a High save between the interrupted search and the
+retry. The High trial used a 120-minute cap. The Low runs use
+the existing 150-minute controls with the corrected threat scan.
+Seeds 506, 514 and 515 were selected first for their long waits
+in the controls and are included only once among the 16.
+
+```bash
+mkdir -p "$danger/whole-turngranary"
+git archive 180185c136 data/ai/classic_lua | tar -x -C "$danger/whole-turngranary" --strip-components=3
+for tag in clearstore turngranary
+do
+    verify=()
+    if [[ "$tag" == turngranary ]]; then verify+=(--verify-save-at-ms 4988000); fi
+    python3 -I "$runner/local_duel.py" "$plots/$tag/1323416794" \
+        --exe "$simLiving" --incumbent "$danger/old" --candidate "$danger/whole-$tag" \
+        --candidate-seat 2 --resources high --opponent-civ "Byzantine Rome" \
+        --local-player-limits --seed 1323416794 --seconds 7200 "${verify[@]}" || exit 1
+done
+cp -R "$storage" "$plots/turn-seat"
+cp "$moves/turngranary/classic_lua/build.lua" "$plots/turn-seat/"
+pairs=()
+for seed in {504..519}
+do
+    seat=$((1 + seed % 2))
+    trial="$plots/final/$seed"
+    python3 -I "$runner/local_duel.py" "$trial" --seed "$seed" --random-civ \
+        --seconds 9000 --exe "$simLiving" --candidate-seat "$seat" \
+        --incumbent "$danger/whole-livecash" --candidate "$plots/turn-seat" || exit 1
+    pairs+=(--pair "$living/open/$seed" "$trial")
+done
+pairs+=(--pair "$plots/clearstore/1323416794" "$plots/turngranary/1323416794")
+python3 -I "$recipes/granary_pairs.py" "${pairs[@]}" --positions "$plots/final.csv" --sites "$plots/sites.csv"
+cmp docs/classic_granary_final.csv "$plots/final.csv" || exit 1
+cmp docs/classic_granary_sites.csv "$plots/sites.csv" || exit 1
+```
+
+The [scorer](../tools/classic_ai/pilots/recovery/granary_pairs.py)
+checks the staged scripts and common cutoff for each pair.
+`observed_wait_ms` stops at the cutoff when a request never left
+the queue. A queue removal is distinct from a verified foundation.
+Only a site with a matching command and planting gets a store ID.
+Food is credited to the building where it was delivered. A blank
+five-minute total means the interval or trace was incomplete.
+
+## Extra helpers at distant buildings
+
+Use the two High saves from the [Granary tests](#testing-the-retry-over-a-whole-match).
+In the early replay compare `firsthelp` and `nearhelp` with `crewlog`
+to hold the rest of the build queue fixed. In the later replay
+the control already contains the Granary change.
+
+```bash
+helpers=(crewlog nearhelp firsthelp)
+replay_plots "$plots/helpers" "$living/open/1323416794" "$danger/whole-clearstore" \
+    4320000 "${helpers[@]}" || exit 1
+cmp "$plots/helpers/crewlog/$key/ticks" "$plots/turngranary/$key/ticks" || exit 1
+cmp docs/classic_remote_help.csv "$plots/helpers/positions.csv" || exit 1
+late="$plots/turngranary/1323416794"
+replay_plots "$plots/late" "$late" "$danger/whole-turngranary" \
+    4988000 "${helpers[@]}" || exit 1
+cmp docs/classic_remote_late.csv "$plots/late/positions.csv" || exit 1
+long=()
+for tag in "${helpers[@]}"
+do
+    dest="$plots/long/$tag/1323416794.2.4988"
+    python3 -I "$runner/local_trial.py" "$dest" --exe "$simLiving" \
+        --source "$late" --candidate-seat 2 --incumbent "$danger/old" \
+        --control "$danger/whole-turngranary" --candidate "$moves/$tag/classic_lua" \
+        --at-ms 4988000 --until-seconds 7200 || exit 1
+    head -n 518 "$dest/ticks" | cmp - "$plots/late/$tag/1323416794.2.4988/ticks" || exit 1
+    long+=(--trial "$tag" "$dest")
+done
+cmp "$late/resume-4988000/ticks" "$plots/long/crewlog/1323416794.2.4988/ticks" || exit 1
+python3 -I tools/classic_ai/territory_rows.py --withdrawals --supply \
+    --metal --fishing --deposits "${long[@]}" > "$plots/long/positions.csv"
+cmp docs/classic_remote_full.csv "$plots/long/positions.csv" || exit 1
+```
+
+Check the workers' assignments in the 72-minute retry.
+
+```bash
+python3 -I tools/classic_ai/worker_orders.py "$plots/turngranary/$key/game.log" \
+    --per-death --player 2 > "$plots/jobs.json"
+python3 -I - "$plots/jobs.json" <<'PY'
+import collections, json, sys
+with open(sys.argv[1]) as stream:
+    rows = json.load(stream)["casualties"]
+jobs = collections.Counter()
+for row in rows:
+    if row["ms"] < 4986305 or row["d"] < 25:
+        continue
+    order = row["before_recall"] or row["before_contact"]
+    assert row["own"] == 0 and order["action"] == "repair"
+    jobs[order["ms"], order["a"]] += 1
+assert sum(jobs.values()) == 9
+print(sorted(jobs.items()))
+PY
+```
+
+To inspect HP, add `--dump-at MS=PATH` to the simulator arguments
+for the replay. Use separate files for 4900000, 4986305, 5042700,
+5042792, 5150000, 5162000, 5265300, 5265434, 5335000 and 5385000.
+Match the IDs from the orders to `U` rows, and read `type`, `tile`
+and the hexadecimal `hp`. The instrumented replay matched every
+tick. The [unit table](../data/db/dbobjects.csv) supplies the
+class names.

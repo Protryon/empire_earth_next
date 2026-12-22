@@ -565,6 +565,14 @@ AI order. This makes the forage and foundation trips better
 places to look for avoidable travel. The trace cannot identify
 how many deaths canceling those trips would have prevented.
 
+In a [later AI rematch](CLASSIC_GRANARY_RETRY.md) the build queue
+ran out of searches before trying a safe four-plot site. After
+the retry most new deaths were among distant repair crews. In
+this human game only two of 24 victims at least 25 tiles away
+had a repair as their last order excluding recalls. Twenty-one
+had gather orders and one had a build order. The two games
+need different explanations.
+
 ## Classic in the player's place
 
 I ran Classic in both seats for 91 game minutes with the same map

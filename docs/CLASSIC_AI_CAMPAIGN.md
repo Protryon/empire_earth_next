@@ -85,6 +85,15 @@ blocked both home gold mines. Checking for positive HP let
 Classic reach Copper and kept miners on gold. The playtest log
 cannot say whether this contributed to the player's game.
 
+The [Granary retry](CLASSIC_GRANARY_RETRY.md) fixes a separate
+failure in the build queue. On the High rematch it shortened
+a twenty-minute wait to four seconds. It changed five of 16
+Low starts, increased total deliveries on all five, and cut land
+worker deaths by 124 in total. In the High game the extra
+deaths were concentrated on [distant building jobs](CLASSIC_GRANARY_RETRY.md#where-the-extra-workers-died).
+Keep those repair experiments separate from the decision to
+finish a safe Granary search.
+
 [Raids on metal mines](CLASSIC_METAL_RAIDS.md) measure both the
 attacker's income and the defender's deliveries. Several short
 tests favored sending siege against a lone tower. In complete
