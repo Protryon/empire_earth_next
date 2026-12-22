@@ -343,6 +343,7 @@ impl Game for CppGame {
         let _ = crate::rts::physics::rust::AFTER_TICK.set(super::ffi::ee_sim_driver_tick_dump);
     }
     fn quit(&self, code: i32) -> ! {
+        crate::game_log::finish();
         super::stdio::quit(code)
     }
     fn unit_value(&self, player: u64, technology: i32, unit_type: u32, sim_world: &ee_sim::World) -> i32 {

@@ -27,6 +27,7 @@ pub(crate) fn check_capture(
         if let Err(err) = recording.flush() {
             eprintln!("Could not write simulation capture: {err}");
         }
+        crate::game_log::finish();
         std::process::exit(3);
     }
 }

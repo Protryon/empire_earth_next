@@ -133,6 +133,10 @@ pub struct World {
     /// The AI database follows the world. Chat resets per game.
     pub(crate) ai_session: std::sync::Arc<crate::ai::Session>,
     pub(crate) ai_traces: crate::ai::trace_line::Traces,
+    /// When the game log takes its next sample. A new game restarts it.
+    pub game_log: super::game_log::Schedule,
+    /// Each player's selection as last written to the game log.
+    pub(crate) logged_selections: Vec<String>,
     /// Owned CP towns (`EeCpTownObj`), folded from `astar::objects::TOWN_STORE`.
     towns: TownTable,
     /// Running town and herd sequences. Reset at game start, not during staged loads.
@@ -322,6 +326,8 @@ impl World {
             live_influence: None,
             ai_session,
             ai_traces: Default::default(),
+            game_log: Default::default(),
+            logged_selections: Vec::new(),
             llm: Default::default(),
             ai_inbox: Default::default(),
             ai_game_seed: 0,
@@ -461,7 +467,7 @@ impl World {
         self.unit_diagnostics = Default::default();
         self.shared.recording.utilities.reset();
         *self.shared.recording.unit_notes() = Default::default();
-        self.shared.log.last_selection.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.logged_selections.clear();
         self.tick_count = 0;
         self.voting = Default::default();
         self.population_rules = None;

@@ -362,19 +362,17 @@ impl OrderWorld for Game<'_> {
     }
 }
 
-/// Keep the selection-history lock and log output outside the simulation borrow.
+/// The line for one order, or a selection still to be compared with the player's last one.
 pub enum LogEntry {
     Order(String),
     Selection { player: u64, units: String, time: u64 },
 }
 
 impl LogEntry {
-    pub fn finish(self, log: &crate::world::game_log::GameLog) -> Option<String> {
+    pub fn finish(self, world: &mut crate::World) -> Option<String> {
         match self {
             Self::Order(line) => Some(line),
-            Self::Selection { player, units, time } => {
-                select_line(&mut log.last_selection.lock().unwrap_or_else(|e| e.into_inner()), player, &units, time)
-            }
+            Self::Selection { player, units, time } => select_line(&mut world.logged_selections, player, &units, time),
         }
     }
 }

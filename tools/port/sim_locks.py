@@ -51,7 +51,6 @@ ALLOWED = {
     "units/uu_note.rs": 2,
     'world/camera_targets.rs': 6,
     'world/game_hooks.rs': 5,
-    'world/game_log.rs': 7,
     'world/graphic_effects.rs': 5,
     'world/preload.rs': 5,
     'world/ui_posts.rs': 5,
