@@ -3559,7 +3559,7 @@ fn prepare_walker(world: &mut World, worker: u64) {
     let mut action = |name: &[u8], trigger: &[u8], yes: &[u8], no: &[u8]| {
         let command = script::action_id(name);
         let mut action = script::Action::new(command as u32);
-        action.triggers.push(script::Trigger {
+        action.push_trigger(script::Trigger {
             conditions: vec![i64::from(script::trigger_id(trigger))],
             any_of: true,
             true_id: script::action_id(yes),
@@ -4005,7 +4005,7 @@ fn install_worker_action(world: &mut World, condition: &[u8], action: &[u8]) {
     let mut script = Box::new(script::Script::default());
     let start = script::action_id(b"PrepareToMove");
     let mut approach = script::Action::new(start as u32);
-    approach.triggers.push(script::Trigger {
+    approach.push_trigger(script::Trigger {
         conditions: vec![i64::from(script::trigger_id(condition))],
         any_of: true,
         true_id: script::action_id(action),
@@ -4054,7 +4054,7 @@ fn installed_transport_round_trip_releases_and_reinstalls_the_passenger_tile() {
         let start = script::action_id(b"PrepareToMove");
         let mut script = Box::new(script::Script::default());
         let mut approach = script::Action::new(start as u32);
-        approach.triggers.push(script::Trigger {
+        approach.push_trigger(script::Trigger {
             conditions: vec![
                 i64::from(script::trigger_id(b"GoalIsUnloadTransport")),
                 i64::from(script::trigger_id(b"ContainerInRange")),

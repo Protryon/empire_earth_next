@@ -7,6 +7,7 @@ use crate::units::script::{self, Trigger};
 use crate::units::step::UnitStep;
 use crate::units::uck_kinds::{ActionChange, ClassUpdate};
 use std::ops::ControlFlow::{self, Break, Continue};
+use std::sync::Arc;
 
 use crate::unit_ids::EEUnitActionID;
 
@@ -166,80 +167,76 @@ impl Evaluation {
     }
 }
 
-/// One trigger is stable across condition calls. A later trigger is read
-/// from the script only if this one failed to select an action.
-struct Conditions {
-    trigger: Trigger,
-    next: usize,
-    finished: bool,
-}
-
-impl Conditions {
-    fn pick(&self, passed: bool) -> Evaluation {
-        let t = &self.trigger;
-        let (id, action) = if passed { (t.true_id, t.true_action) } else { (t.false_id, t.false_action) };
+impl Trigger {
+    fn pick(&self, passed: bool, finished: bool) -> Evaluation {
+        let (id, action) = if passed { (self.true_id, self.true_action) } else { (self.false_id, self.false_action) };
         if id == 0 {
             Evaluation::NoAction
-        } else if self.finished {
+        } else if finished {
             Evaluation::GoalFinished
         } else {
             Evaluation::Command(action)
         }
     }
+}
 
-    fn advance(&mut self, event: Option<i32>) -> ControlFlow<Evaluation, u32> {
-        let all = self.trigger.all_of;
-        if !all && !self.trigger.any_of {
+/// The place in a command's triggers. A later trigger is evaluated only if the ones before it selected no action.
+/// The script is immutable, so sharing its triggers keeps them stable across the condition calls.
+struct ScriptCursor {
+    triggers: Arc<Vec<Trigger>>,
+    index: usize,
+    /// The next condition of that trigger, and whether one of them found its goal finished.
+    condition: usize,
+    finished: bool,
+}
+
+impl ScriptCursor {
+    /// A command that is not registered has no triggers.
+    fn new(world: &crate::World, command: u64) -> Self {
+        Self::over(script::action_triggers(world, command).unwrap_or_default())
+    }
+
+    fn over(triggers: Arc<Vec<Trigger>>) -> Self {
+        Self { triggers, index: 0, condition: 0, finished: false }
+    }
+
+    fn advance(&mut self, mut event: Option<i32>) -> ControlFlow<Evaluation, u32> {
+        while let Some(trigger) = self.triggers.get(self.index) {
+            match Self::evaluate(trigger, &mut self.condition, &mut self.finished, event.take()) {
+                Break(Evaluation::NoAction) => {
+                    self.index += 1;
+                    self.condition = 0;
+                    self.finished = false;
+                }
+                step => return step,
+            }
+        }
+        Break(Evaluation::NoAction)
+    }
+
+    fn evaluate(
+        trigger: &Trigger,
+        next: &mut usize,
+        finished: &mut bool,
+        event: Option<i32>,
+    ) -> ControlFlow<Evaluation, u32> {
+        let all = trigger.all_of;
+        if !all && !trigger.any_of {
             return Break(Evaluation::NoAction);
         }
         if let Some(event) = event {
             // Remember a finished goal even when a later all-of condition fails.
-            self.finished |= event == 2;
+            *finished |= event == 2;
             let passed = event != 0;
             if passed != all {
-                return Break(self.pick(passed));
+                return Break(trigger.pick(passed, *finished));
             }
         }
-        let Some(&id) = self.trigger.conditions.get(self.next) else {
-            return Break(self.pick(all));
+        let Some(&id) = trigger.conditions.get(*next) else {
+            return Break(trigger.pick(all, *finished));
         };
-        self.next += 1;
+        *next += 1;
         Continue(id as u32)
-    }
-}
-
-struct ScriptCursor {
-    command: u64,
-    index: usize,
-    current: Option<Conditions>,
-}
-
-impl ScriptCursor {
-    fn new(command: u64) -> Self {
-        Self { command, index: 0, current: None }
-    }
-
-    fn advance(&mut self, world: &crate::World, mut event: Option<i32>) -> ControlFlow<Evaluation, u32> {
-        loop {
-            let mut conditions = match self.current.take() {
-                Some(current) => current,
-                None => {
-                    let Some(trigger) = script::trigger_view(world, self.command, self.index) else {
-                        return Break(Evaluation::NoAction);
-                    };
-                    self.index += 1;
-                    Conditions { trigger, next: 0, finished: false }
-                }
-            };
-            match conditions.advance(event.take()) {
-                Break(Evaluation::NoAction) => {}
-                Break(result) => return Break(result),
-                Continue(trigger) => {
-                    self.current = Some(conditions);
-                    return Continue(trigger);
-                }
-            }
-        }
     }
 }
 
@@ -329,11 +326,12 @@ impl AiStep {
                         self.out.path = 3;
                     } else {
                         self.out.path = 4;
-                        self.phase = Phase::Evaluate { script: ScriptCursor::new(unit.command), after_drop: false };
+                        self.phase =
+                            Phase::Evaluate { script: ScriptCursor::new(step.world, unit.command), after_drop: false };
                     }
                 }
                 Phase::Evaluate { mut script, after_drop } => {
-                    let result = match script.advance(step.world, event.take()) {
+                    let result = match script.advance(event.take()) {
                         Continue(trigger) => {
                             self.phase = Phase::Evaluate { script, after_drop };
                             return Some(Effect::Check { class: step.script_class(), trigger });
@@ -364,7 +362,8 @@ impl AiStep {
                         self.phase = Phase::AfterStart { check_idle: true };
                         return Some(Effect::Start(EEUnitActionID::kActionIdle as u32));
                     }
-                    self.phase = Phase::Evaluate { script: ScriptCursor::new(unit.command), after_drop: true };
+                    self.phase =
+                        Phase::Evaluate { script: ScriptCursor::new(step.world, unit.command), after_drop: true };
                 }
                 Phase::AfterStart { check_idle } => {
                     if check_idle {
@@ -510,7 +509,7 @@ mod tests {
         let kind = id as u32;
         let mut script = script::Script::default();
         let mut action = Box::new(script::Action::new(kind));
-        action.triggers = triggers;
+        action.triggers = Arc::new(triggers);
         let command = std::ptr::from_ref(action.as_ref()) as u64;
         script.actions.insert(kind as i32, action);
         w.scripts.get_or_publish(&kind.to_le_bytes(), Some(Box::new(script))).unwrap();
@@ -534,11 +533,11 @@ mod tests {
     #[test]
     fn all_of_stops_at_the_first_false_and_any_of_at_the_first_true() {
         let t = Trigger { false_id: 2, false_action: 22, ..triggered(&[10, 11, 12], 21) };
-        let mut all = Conditions { trigger: t.clone(), next: 0, finished: false };
+        let mut all = ScriptCursor::over(Arc::new(vec![t.clone()]));
         assert_eq!(all.advance(None), Continue(10));
         assert_eq!(all.advance(Some(1)), Continue(11));
         assert_eq!(all.advance(Some(0)), Break(Evaluation::Command(22)));
-        let mut any = Conditions { trigger: Trigger { all_of: false, any_of: true, ..t }, next: 0, finished: false };
+        let mut any = ScriptCursor::over(Arc::new(vec![Trigger { all_of: false, any_of: true, ..t }]));
         assert_eq!(any.advance(None), Continue(10));
         assert_eq!(any.advance(Some(0)), Continue(11));
         assert_eq!(any.advance(Some(1)), Break(Evaluation::Command(21)));
@@ -548,7 +547,7 @@ mod tests {
     fn handled_goal_survives_a_later_failed_condition_only_when_the_branch_picks() {
         for false_id in [0, 2] {
             let t = Trigger { false_id, any_of: true, ..triggered(&[7, 9], 21) };
-            let mut all = Conditions { trigger: t, next: 0, finished: false };
+            let mut all = ScriptCursor::over(Arc::new(vec![t]));
             assert_eq!(all.advance(None), Continue(7));
             assert_eq!(all.advance(Some(2)), Continue(9));
             let expected = if false_id == 0 { Evaluation::NoAction } else { Evaluation::GoalFinished };
@@ -563,9 +562,11 @@ mod tests {
         let missing = Trigger { true_id: 0, ..triggered(&[8], 42) };
         let any = Trigger { any_of: true, false_id: 3, false_action: 19, ..Default::default() };
         let command = action(&mut w, EEUnitActionID::kActionTakeoff, vec![disabled, missing, any, triggered(&[], 99)]);
-        let mut cursor = ScriptCursor::new(command);
-        assert_eq!(cursor.advance(&w, None), Continue(8));
-        assert_eq!(cursor.advance(&w, Some(2)), Break(Evaluation::Command(19)));
+        let mut cursor = ScriptCursor::new(&w, command);
+        assert_eq!(cursor.advance(None), Continue(8));
+        // The second trigger found a finished goal, which the third one's pick does not see.
+        assert_eq!(cursor.advance(Some(2)), Break(Evaluation::Command(19)));
+        assert_eq!(ScriptCursor::new(&w, 1).advance(None), Break(Evaluation::NoAction));
     }
 
     #[test]
