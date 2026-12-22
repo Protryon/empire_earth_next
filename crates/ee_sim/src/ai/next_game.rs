@@ -2677,7 +2677,7 @@ use crate::ai::units_state::{MicroDeadline, MICRO_BUDGET, MICRO_NONE};
 
 /// Run only after the scheduler commits the next deadline and releases the World.
 fn micro_script(time: u32, cp: CpHandle, mut lua: LuaHost) -> (LuaHost, Result<Option<MicroDeadline>, MicroError>) {
-    let arg = Rc::new(Value::Map(vec![(OwnedKey::Str(b"time".to_vec()), Value::Int(time as i64))]));
+    let arg = Rc::new(Value::Map(vec![(OwnedKey::Name("time"), Value::Int(time as i64))]));
     let mut result = Value::Nil;
     let mut found = false;
     let ok = lua.entry(c"micro", true, &arg, MICRO_BUDGET, &mut result, &mut found);
