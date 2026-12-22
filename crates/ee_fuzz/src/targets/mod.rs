@@ -102,7 +102,6 @@ pub static TARGETS: &[Target] = &[
     target!("packet_factory", network::packet_factory, seeds::netmsg, &[], 4096),
     target!("unit_lists", network::unit_lists, seeds::unit_lists, &[], 1024),
     target!("tcp_datagrams", network::tcp_datagrams, seeds::tcp_datagrams, &[], 1024),
-    target!("client_receive", network::client_receive, seeds::client_receive, &[], 4096),
     target!("commands", network::commands, seeds::commands, &[], 1024),
     target!("recording", network::recording, seeds::recording, &[], 1024),
     target!("discovery", network::discovery, seeds::discovery, JSON, 1024),

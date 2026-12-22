@@ -13,7 +13,7 @@ use winit::window::Fullscreen;
 use winit::window::{Icon, Window, WindowAttributes, WindowLevel};
 
 use super::{on_main, services};
-use crate::plat_ui::window::{NativeKind, NativeWindow};
+use crate::plat_ui::window::NativeKind;
 
 /// Why a window operation failed.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -58,7 +58,7 @@ struct Snapshot {
     /// The client area's logical position on the desktop, as the event thread last read it.
     position: (i32, i32),
     /// The window's handles, read on the event thread (none in the simulation).
-    native: Option<NativeWindow>,
+    kind: Option<NativeKind>,
     /// The OS window (none in the simulation); weak, so the snapshot never keeps it open.
     window: Weak<Window>,
     fullscreen: bool,
@@ -257,7 +257,7 @@ impl GameWindow {
                 id,
                 size: size.to_physical(1.0),
                 position: (0, 0),
-                native: None,
+                kind: None,
                 window: Weak::new(),
                 fullscreen: options.fullscreen,
                 fixed: false,
@@ -292,16 +292,16 @@ impl GameWindow {
             }
             #[cfg(windows)]
             super::native::attach(&window);
-            let native = read_native(&window);
+            let kind = native_kind(&window);
             *snapshot() = Some(Snapshot {
                 id,
                 size: window.inner_size(),
                 position: read_position(&window),
-                native,
+                kind,
                 window: Arc::downgrade(&window),
                 fullscreen: options.fullscreen,
                 fixed: false,
-                restore_x11_topmost: options.topmost && native.is_some_and(|handle| handle.kind() == NativeKind::X11),
+                restore_x11_topmost: options.topmost && kind == Some(NativeKind::X11),
                 deferred_visible,
             });
             state.window = Some(window);
@@ -464,7 +464,7 @@ impl GameWindow {
     pub fn surface_window(self) -> Option<SurfaceWindow> {
         let snapshot = snapshot();
         let info = snapshot.as_ref().filter(|info| info.id == self.0)?;
-        Some(SurfaceWindow { native: info.native?, window: info.window.upgrade()? })
+        Some(SurfaceWindow { kind: info.kind?, window: info.window.upgrade()? })
     }
 }
 
@@ -472,7 +472,7 @@ impl GameWindow {
 /// give them out there only), valid while this value lives, for it holds the window open.
 #[derive(Clone)]
 pub struct SurfaceWindow {
-    native: NativeWindow,
+    kind: NativeKind,
     window: Arc<Window>,
 }
 
@@ -482,17 +482,17 @@ impl SurfaceWindow {
         self.window
     }
 
-    /// The window's handles; they stay valid while this value lives.
-    pub fn native(&self) -> NativeWindow {
-        self.native
+    /// The window's windowing system.
+    pub fn kind(&self) -> NativeKind {
+        self.kind
     }
 }
 
-/// The handles of a live window, read on the event thread (Win32 and AppKit allow access there only).
-fn read_native(window: &Window) -> Option<NativeWindow> {
+/// The windowing system of a live window, by its handles, read on the event thread (Win32 and AppKit allow access there only).
+fn native_kind(window: &Window) -> Option<NativeKind> {
     let display = window.display_handle().ok()?.as_raw();
     let handle = window.window_handle().ok()?.as_raw();
-    NativeWindow::from_raw(display, handle)
+    NativeKind::of(display, handle)
 }
 
 #[cfg(test)]

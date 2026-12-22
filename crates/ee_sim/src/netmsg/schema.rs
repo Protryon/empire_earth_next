@@ -22,7 +22,7 @@ pub enum Kind {
     Records32(u32),
     /// as many bytes as the member before it (a u8) says (`EEMSelectUnits`' compressed buffer)
     Blob,
-    /// a fixed block of this many bytes (`NEMXferMessage`'s data)
+    /// a fixed block of this many bytes (a selection's rectangle)
     Raw(u32),
     /// the players' inputs (`NEMPlayerInput`): a u8 count (the C++ `(unsigned char)size()`; only that many of the
     /// list travel), then each nested message's own bytes. Always the last member.

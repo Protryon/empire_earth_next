@@ -179,8 +179,8 @@ Internet play through one central service, reached only over HTTPS:
   host**: it carries the existing `ee_net` lockstep byte streams unchanged between the host's lockstep server and each
   client, so the lockstep protocol, its ordering and its determinism do not change.
 - Frames: binary WebSocket messages, `[u8 channel][u16 peer][payload]`; channel 0 game (the lockstep's UDP datagrams
-  on 33334, one per frame: the relay keeps frame boundaries and order), 1 transfer (33335's TCP stream; the adapter
-  adds its own one-byte open/data/close tag to each frame), 2 control (peer joined/left, keep-alive). The host's relay connection carries every peer's
+  on 33334, one per frame: the relay keeps frame boundaries and order), 1 transfer (it carried the
+  engine's file transfer; the game has none since December 2026 and drops what comes on it), 2 control (peer joined/left, keep-alive). The host's relay connection carries every peer's
   streams multiplexed by `peer`; a client's carries only its own.
 - On the client, the relay is a new implementation of `ee_net_tcp`'s `Host` trait (the seam C2.2 created),
   `ee_net::net::relay_host::RelayHost`: the plug-in and the lockstep code above it see sockets as before (virtual

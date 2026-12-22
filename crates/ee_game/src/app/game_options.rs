@@ -71,7 +71,6 @@ pub fn player_default() -> EeAppOptionsPlayerFields {
         mColor: 0,
         mTeam: 0,
         mStartingCitizens: 0,
-        mTransferID: 0,
         mIsLocal: false,
         mIsReady: false,
         mB36: true,

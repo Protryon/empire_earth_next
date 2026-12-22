@@ -2,7 +2,7 @@
 //! the NMSW game messages over edge payloads (all 0x00, all 0xff, 0x7f, 0x80, a counting pattern, random bytes;
 //! strings of 0..300 bytes, unit lists of 0..63 ids, upgrade lists), the NMCU box selections (`CompressUnits` and
 //! `DecompressUnits` over id lists, each record with the selection message built from it), the box selection's two
-//! other types, and the NMNE engine messages (0x20..0x3c by their shapes, the two communications ticks with nested
+//! other types, and the NMNE engine messages (0x20..0x3a by their shapes, the two communications ticks with nested
 //! players' inputs). The C++ capture builds each payload with the messages' factory and records what it built; the
 //! payloads and their order are the ones the capture's C++ made (one xorshift stream through all of them).
 
@@ -237,10 +237,10 @@ impl Sweep {
         }
     }
 
-    /// every engine type (0x20..0x3c) by its shape: the fixed bytes before its strings or its players' inputs (a
+    /// every engine type (0x20..0x3a) by its shape: the fixed bytes before its strings or its players' inputs (a
     /// 4-byte member follows two strings)
     fn engine_sweep(&mut self) {
-        for message_type in 0x20u8..=0x3c {
+        for message_type in 0x20u8..=0x3a {
             if crate::netmsg::ffi::ee_netmsg_class_of_type(message_type) == 0xffffffff {
                 continue;
             }

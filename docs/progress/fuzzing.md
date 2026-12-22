@@ -40,11 +40,11 @@ None.
 
 ## Fixed
 
-By lane safety1. This lane found these on `5ddfb5eebf` too; their inputs are ordinary tests now.
+By lane safety1. This lane found these on `5ddfb5eebf` too; their inputs are ordinary tests now. (A sixth, a transfer
+connection closed in the middle of a record, went with the engine's file transfer and its target `client_receive`.)
 
 | Finding | Target | What it was |
 | --- | --- | --- |
-| `transfer-stream-closed` | `client_receive` | A host that closed the transfer connection in the middle of a record ended the client (`verify`, `ee_net/src/net/client.rs`) |
 | `chunk-declared-size` | `chunk` | 29 bytes of a saved game allocated up to 4 GiB (`ee_base/src/fs/memfile.rs`) |
 | `archive-declared-size` | `archive` | 20 to 47 bytes allocated up to 4 GiB (`ee_base/src/fs/archive.rs`) |
 | `gltf-node-depth` | `gltf` | 20,000 nested nodes overflowed the 16 MiB stack (2,000 in the dev profile) |
@@ -113,10 +113,8 @@ By this lane, in `ee_sim`'s save readers. Their tests are beside the readers.
   changed. The options:
   - Use a place again once its client is reset. No wire change, but late messages of the old client must not count as
     the new one's.
-  - Take a place back when no transfer connection follows the join in some seconds. No wire change; it needs a clock
-    in the plugin and a chosen time.
-  - Limit the places of one address that have no transfer connection yet. Simple, but the number is chosen, players
-    behind one router share an address, and on a LAN a sender's address can be forged.
+  - Limit the places of one address. Simple, but the number is chosen, players behind one router share an address, and
+    on a LAN a sender's address can be forged.
   - Ask for a secret from the lobby in the join. The only one that keeps strangers out; it changes the protocol.
 - `ee_sim/src/units/player_save.rs`, the herds: the list of handles is sized from the file's count
   (`install_sites` in `player_archive.rs`, 8 bytes each) before the first herd is read. Read, not reproduced: that

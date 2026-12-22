@@ -2,17 +2,16 @@
 //!
 //! The clocks count from the first read of any of them (a process-wide [`Instant`]); the counter ticks in
 //! nanoseconds. Sleeps are `std::thread::sleep` (high resolution on Windows too). A system timer
-//! ([`SystemTimer`]) is a thread of its own that waits for [`Instant`] deadlines, then runs its action (a closure,
-//! or an event to set). Only two Windows calls remain: `GetLocalTime` (std has no local time zone) and
-//! `timeBeginPeriod`/`timeEndPeriod` ([`begin_period`]: a best effort, it makes the scheduler's waits, which the
-//! timers' longer waits are, wake within a millisecond).
+//! ([`SystemTimer`]) is a thread of its own that waits for [`Instant`] deadlines, then runs its action. Only two
+//! Windows calls remain: `GetLocalTime` (std has no local time zone) and `timeBeginPeriod`/`timeEndPeriod`
+//! ([`begin_period`]: a best effort, it makes the scheduler's waits, which the timers' longer waits are, wake within a
+//! millisecond).
 //!
 //! The harness clock (`set_time_factor`, `sim_clock`): with a factor set, the clocks here run that many times
 //! faster and the sleeps, timer intervals and wait timeouts last that much less real time. Without one, every
 //! function reads and waits in real time.
 
 use crate::plat_core::sim_clock;
-use crate::ts::Event;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -154,47 +153,15 @@ pub fn local_time() -> DateTime {
 
 // ---- system timers
 
-/// What a [`SystemTimer`] does each time it fires, on the timer's own thread.
-pub enum TimerAction {
-    Callback(Box<dyn FnMut() + Send>),
-    Event(Arc<Event>),
-}
-
-impl TimerAction {
-    fn run(&mut self) {
-        match self {
-            TimerAction::Callback(callback) => callback(),
-            TimerAction::Event(event) => event.set(),
-        }
-    }
-}
-
-impl std::fmt::Debug for TimerAction {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            TimerAction::Callback(_) => f.write_str("Callback"),
-            TimerAction::Event(_) => f.write_str("Event"),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum TimerState {
-    Running,
-    /// A one-shot timer that fired.
-    Fired,
-    Stopped,
-}
-
 #[derive(Debug)]
 struct TimerShared {
-    state: Mutex<TimerState>,
+    running: Mutex<bool>,
     wake: Condvar,
 }
 
 impl TimerShared {
-    fn lock(&self) -> MutexGuard<'_, TimerState> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    fn lock(&self) -> MutexGuard<'_, bool> {
+        self.running.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -204,7 +171,7 @@ impl TimerShared {
 /// millisecond.
 const PRECISE_SLEEP: Duration = Duration::from_millis(16);
 
-/// A periodic timer's next due time: the last due time plus the interval (it keeps its phase), or from now when it
+/// The timer's next due time: the last due time plus the interval (it keeps its phase), or from now when it
 /// fell far behind (a suspended process: no burst of catch-ups).
 fn next_due(due: Instant, interval: Duration, now: Instant) -> Instant {
     let next = due + interval;
@@ -221,9 +188,8 @@ fn real_interval(interval: Duration) -> Duration {
     sim_clock::scale().map_or(interval, |scale| scale.real_duration(interval))
 }
 
-/// A system timer: runs its [`TimerAction`] once or periodically on a thread of its own until stopped or dropped.
-/// A periodic timer keeps its phase. An action in progress when the timer is stopped runs to its end; none starts
-/// after [`SystemTimer::stop`] returns.
+/// A system timer: runs its action periodically, keeping its phase, on a thread of its own until stopped or dropped.
+/// An action in progress when the timer is stopped runs to its end; none starts after [`SystemTimer::stop`] returns.
 #[derive(Debug)]
 pub struct SystemTimer {
     shared: Arc<TimerShared>,
@@ -232,45 +198,25 @@ pub struct SystemTimer {
 impl SystemTimer {
     /// Starts a timer that first fires `interval` from now (at least 1 ms; of the harness clock when a factor is
     /// set) -> the error of the thread's creation.
-    pub fn start(interval: Duration, periodic: bool, action: TimerAction) -> std::io::Result<SystemTimer> {
-        let shared = Arc::new(TimerShared { state: Mutex::new(TimerState::Running), wake: Condvar::new() });
+    pub fn start(interval: Duration, action: impl FnMut() + Send + 'static) -> std::io::Result<SystemTimer> {
+        let shared = Arc::new(TimerShared { running: Mutex::new(true), wake: Condvar::new() });
         let period = real_interval(interval);
         let deadline = Instant::now() + period;
         let theirs = Arc::clone(&shared);
-        std::thread::Builder::new()
-            .name("timer".into())
-            .spawn(move || run(&theirs, deadline, period, periodic, action))?;
+        std::thread::Builder::new().name("timer".into()).spawn(move || run(&theirs, deadline, period, action))?;
         Ok(SystemTimer { shared })
     }
 
-    /// A timer that calls `callback`.
-    pub fn callback(
-        interval: Duration,
-        periodic: bool,
-        callback: impl FnMut() + Send + 'static,
-    ) -> std::io::Result<SystemTimer> {
-        Self::start(interval, periodic, TimerAction::Callback(Box::new(callback)))
-    }
-
-    /// A timer that sets `event`.
-    pub fn event(interval: Duration, periodic: bool, event: Arc<Event>) -> std::io::Result<SystemTimer> {
-        Self::start(interval, periodic, TimerAction::Event(event))
-    }
-
-    /// Stops the timer -> false when it was not running (stopped before, or a one-shot timer that fired).
+    /// Stops the timer -> false when it was stopped before.
     pub fn stop(&self) -> bool {
-        let mut state = self.shared.lock();
-        let was = *state == TimerState::Running;
-        if was {
-            *state = TimerState::Stopped;
-            self.shared.wake.notify_all();
-        }
+        let was = std::mem::replace(&mut *self.shared.lock(), false);
+        self.shared.wake.notify_all();
         was
     }
 
     /// The timer will fire again.
     pub fn is_running(&self) -> bool {
-        *self.shared.lock() == TimerState::Running
+        *self.shared.lock()
     }
 }
 
@@ -280,38 +226,31 @@ impl Drop for SystemTimer {
     }
 }
 
-/// Waits until `deadline` -> false when the timer stopped meanwhile. A one-shot timer is marked fired as it is
-/// due, so a stop from then on reports it not running.
-fn wait_until(shared: &TimerShared, deadline: Instant, periodic: bool) -> bool {
-    let mut state = shared.lock();
+/// Waits until `deadline` -> false when the timer stopped meanwhile.
+fn wait_until(shared: &TimerShared, deadline: Instant) -> bool {
+    let mut running = shared.lock();
     loop {
-        if *state != TimerState::Running {
+        if !*running {
             return false;
         }
         let now = Instant::now();
         if now >= deadline {
-            if !periodic {
-                *state = TimerState::Fired;
-            }
             return true;
         }
         let left = deadline - now;
         if left > PRECISE_SLEEP {
-            state = shared.wake.wait_timeout(state, left - PRECISE_SLEEP).unwrap_or_else(PoisonError::into_inner).0;
+            running = shared.wake.wait_timeout(running, left - PRECISE_SLEEP).unwrap_or_else(PoisonError::into_inner).0;
         } else {
-            drop(state);
+            drop(running);
             std::thread::sleep(left);
-            state = shared.lock();
+            running = shared.lock();
         }
     }
 }
 
-fn run(shared: &TimerShared, mut deadline: Instant, period: Duration, periodic: bool, mut action: TimerAction) {
-    while wait_until(shared, deadline, periodic) {
-        action.run();
-        if !periodic {
-            return;
-        }
+fn run(shared: &TimerShared, mut deadline: Instant, period: Duration, mut action: impl FnMut()) {
+    while wait_until(shared, deadline) {
+        action();
         deadline = next_due(deadline, period, Instant::now());
     }
 }
@@ -319,6 +258,7 @@ fn run(shared: &TimerShared, mut deadline: Instant, period: Duration, periodic: 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ts::Event;
     use std::sync::atomic::{AtomicU32, Ordering};
 
     #[test]
@@ -408,7 +348,7 @@ mod tests {
             // 25 virtual ms = 0.5 real ms: at most 2 periods a real ms (+ slack for the timer's start), and 40 ticks
             // reached however long a loaded machine takes (a 1 ms timer would need 40 real ms)
             let start = Instant::now(); // before the timer's start, as the periodic callback test's
-            let timer = SystemTimer::callback(Duration::from_millis(25), true, tick).unwrap();
+            let timer = SystemTimer::start(Duration::from_millis(25), tick).unwrap();
             wait_until_true(20_000, || ticks.load(Ordering::SeqCst) >= 40);
             assert!(timer.stop());
             let real = real_ms(start);
@@ -418,22 +358,19 @@ mod tests {
             std::thread::sleep(Duration::from_millis(30));
             assert!(ticks.load(Ordering::SeqCst) - count <= 1, "stopped");
             assert!(!timer.stop());
-            // a one-shot timer fires once and is not running any more
-            let (ticks, tick) = counter();
-            let timer = SystemTimer::callback(Duration::from_millis(100), false, tick).unwrap();
-            wait_until_true(20_000, || ticks.load(Ordering::SeqCst) >= 1);
-            std::thread::sleep(Duration::from_millis(100)); // 50 periods: a second firing would show
-            assert_eq!(ticks.load(Ordering::SeqCst), 1);
-            assert!(!timer.is_running());
-            assert!(!timer.stop());
         });
+    }
+
+    fn event_timer(interval: Duration, event: &Arc<Event>) -> SystemTimer {
+        let event = Arc::clone(event);
+        SystemTimer::start(interval, move || event.set()).unwrap()
     }
 
     #[test]
     fn an_event_timer_under_a_factor_sets_its_event() {
         with_factor(100, 1, || {
             let event = Arc::new(Event::new(false));
-            let _timer = SystemTimer::event(Duration::from_secs(1), false, Arc::clone(&event)).unwrap();
+            let _timer = event_timer(Duration::from_secs(1), &event);
             // set after 10 real ms; the wait allows 20 real s (a loaded machine keeps the timer thread off the CPU)
             assert!(event.wait_timeout(2_000_000), "set after 10 real ms");
         });
@@ -469,7 +406,7 @@ mod tests {
         // the real time from before the timer's start: this thread may lose the CPU for many periods between the
         // start's return and its next statement, and those ticks counted against a later start ("45 ticks in 120 ms")
         let start = Instant::now();
-        let timer = SystemTimer::callback(Duration::from_millis(10), true, tick).unwrap();
+        let timer = SystemTimer::start(Duration::from_millis(10), tick).unwrap();
         assert!(timer.is_running());
         wait_until_true(20_000, || ticks.load(Ordering::SeqCst) >= 5);
         sleep(100); // keeps ticking (about 10 more periods)
@@ -484,20 +421,9 @@ mod tests {
     }
 
     #[test]
-    fn a_one_shot_callback_fires_once_and_is_done() {
-        let _guard = crate::plat_core::test_globals();
-        let (ticks, tick) = counter();
-        let timer = SystemTimer::callback(Duration::from_millis(5), false, tick).unwrap();
-        wait_until_true(20_000, || ticks.load(Ordering::SeqCst) >= 1);
-        sleep(200); // 40 periods: a second firing would show
-        assert_eq!(ticks.load(Ordering::SeqCst), 1);
-        assert!(!timer.stop());
-    }
-
-    #[test]
     fn a_dropped_timer_never_fires() {
         let (ticks, tick) = counter();
-        drop(SystemTimer::callback(Duration::from_millis(5), true, tick).unwrap());
+        drop(SystemTimer::start(Duration::from_millis(5), tick).unwrap());
         std::thread::sleep(Duration::from_millis(50));
         assert_eq!(ticks.load(Ordering::SeqCst), 0);
     }
@@ -506,7 +432,7 @@ mod tests {
     fn a_long_timer_stops_at_once() {
         // the timer's thread waits on the condition variable and ends with the stop, long before its deadline
         let (ticks, tick) = counter();
-        let timer = SystemTimer::callback(Duration::from_secs(3600), false, tick).unwrap();
+        let timer = SystemTimer::start(Duration::from_secs(3600), tick).unwrap();
         assert!(timer.stop());
         assert!(!timer.is_running());
         assert_eq!(ticks.load(Ordering::SeqCst), 0);
@@ -516,7 +442,7 @@ mod tests {
     fn event_timers_set_the_event() {
         let _guard = crate::plat_core::test_globals();
         let event = Arc::new(Event::new(false));
-        let _timer = SystemTimer::event(Duration::from_millis(5), false, Arc::clone(&event)).unwrap();
+        let _timer = event_timer(Duration::from_millis(5), &event);
         assert!(event.wait_timeout(5000), "the timer set the event");
     }
 }

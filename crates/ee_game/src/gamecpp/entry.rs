@@ -525,7 +525,6 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
             #[cfg(any(not(windows), test))]
             let com = ENTRY_S_OK;
             crate::gamecpp::gameops_direct::verify(com == ENTRY_S_OK || com == ENTRY_S_FALSE, 3600);
-            ee_base::util::fp::set_precision(ee_base::lle_enums::FloatPrecision::Bits53 as u32);
             // (the original's UMFastMath::BuildSqrtTable here was empty: the square root table was not built)
             // (the original's first command-line pass here only chose whether to play the intro movies)
             // the game's directory is the data root (the executable's directory, or EE_DATA_ROOT), wherever it was

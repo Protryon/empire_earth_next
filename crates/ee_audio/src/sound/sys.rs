@@ -108,14 +108,9 @@ mod platform {
         ee_base::error::verify("C:\\EEX\\Low-Level Engine\\Sound Engine\\Sound Engine.cpp", line, expression);
     }
 
-    /// `UMSetFloatingPointPrecision(kFPPrecision53)`.
-    pub(crate) fn ee_soundcpp_fp_precision53() {
-        ee_base::util::fp::set_precision(0x10000);
-    }
-
-    /// The scavenger loop's checks: 53-bit precision and round-to-nearest, set again when they differ.
-    pub(crate) fn ee_soundcpp_fp_check() {
-        ee_base::util::fp::check();
+    /// The scavenger loop's check: the thread rounds to nearest, whatever a library left.
+    pub(crate) fn round_to_nearest() {
+        ee_base::util::fp::round_to_nearest();
     }
 }
 
