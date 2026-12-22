@@ -1,6 +1,7 @@
 -- The economy on the per-unit interface (docs/AI_LUA_UNITS.md §3, §11): the parts of a boom's economy that order
 -- single citizens. require("lib.econ_units"). Each function is called from the strategy step and keeps its state in
 -- a table of the script's memory (mem below); every one prints its own trace lines.
+local ERA = require("lib.era")
 local V = require("lib.view")
 
 local M = {}
@@ -26,7 +27,7 @@ local TC_WALK = 60000       -- the citizens sent are held this long at most
 -- opts: want (town centres wanted), min_citizens (the town at least this large), safe (no threat at home)
 function M.town_centers(view, mem, opts)
     local want = opts.want or 0
-    if want <= 1 or view.epoch >= 3 or view.town_x < 0 then   -- (3: the Bronze Age)
+    if want <= 1 or view.era >= ERA.bronze or view.town_x < 0 then   -- (3: the Bronze Age)
         return
     end
     -- (the view's counts: ai.units with a list of types found none here)

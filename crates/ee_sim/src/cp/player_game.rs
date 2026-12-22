@@ -1566,7 +1566,8 @@ impl<'t> Update<'t> {
                 let scope = Scope::event(world, &self.cp, cpev::CHOOSE_CIVILIZATION);
                 // Keep the normal random draw even when the lobby names
                 // a premade opponent for a playtest comparison.
-                let draw = super::events::choose_civilization(&self.cp.ctx.random, map.epoch, map.waterless, map.space);
+                let era = world.tech().era(map.epoch);
+                let draw = super::events::choose_civilization(&self.cp.ctx.random, era, map.waterless, map.space);
                 let file = world
                     .player_by_handle_mut(player)
                     .and_then(|p| p.computer_mut())

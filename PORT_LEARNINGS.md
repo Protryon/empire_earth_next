@@ -48672,3 +48672,13 @@ first, its stack walk can fault again before ASan can resolve the original acces
   while the server's tick holds that lock and can wait for the World to report laggers. The first frame with cliffs
   read the texture pack through the texture manager's lock, which a texture load holds while it waits for the
   graphics system.
+
+## An epoch put in front of the others finds the rules that count epochs
+
+- `eedata.py extra --front-epoch` adds an epoch before the prehistoric age. A computer players' game on that data,
+  started one epoch later, must play tick for tick like the same game on the plain data. Whatever still uses an
+  epoch's number where it means a certain age shows up as a difference.
+- It found the random-map scripts' `$StartEpoch`, and the Age of AI's home guards, towers and prophets, which were sized
+  by the number (`view.epoch`) and now go by the age (`view.era`). Reading the code had missed all of them.
+- `ee_game::mods` runs before the first table is read, at the start of the network. The table reader's folder is not
+  set there yet, so `read_own_table` takes it as an argument.

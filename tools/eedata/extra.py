@@ -12,6 +12,9 @@ rows the original fixed tables had no room for.
 * --epoch: a 16th epoch, tin_age, between the copper and the bronze age (a copy of the bronze age's entry with no
   techs of its own; it and the bronze age need no techs to advance, so a game can pass through it). Every later
   epoch moves up one place; every tech keeps its id.
+* --front-epoch: a 16th epoch, dawn_age, before the prehistoric age (a copy of its entry with no techs or event of its
+  own). A game that starts one epoch later must play like one with the vanilla tables: the test that no rule goes by an
+  epoch's number.
 * --options: game options past the original's lists (gameoptions.yaml): a 7th map size, colossal (260 tiles, the
   gigantic scripts), a 5th speed, ludicrous (3.0), and a 4th difficulty, brutal (the hard computer players; the
   damage table x 2.0 when only the target is human, x 0.5 when only the attacker is).
@@ -79,6 +82,17 @@ def add_epoch(texts):
     tin = re.sub(r'^    mRequiredSOL: \d+$', '    mRequiredSOL: 0', tin, count=1, flags=re.M)
     bronze = re.sub(r'^    mRequiredSOL: \d+$', '    mRequiredSOL: 0', bronze, count=1, flags=re.M)
     texts['epochs.yaml'] = s[:a] + tin + bronze + s[b:]
+
+
+def add_front_epoch(texts):
+    s = texts['epochs.yaml']
+    a = s.index('  - id: prehistoric_age\n')
+    b = s.index('  - id: stone_age\n')
+    dawn = s[a:b].replace('  - id: prehistoric_age\n', '  - id: dawn_age\n', 1)
+    for field, value in (('label', '"Epoch Dawn"'), ('slots', '0'), ('mResearchedEvent', '0'), ('mRequiredSOL', '0')):
+        dawn, n = re.subn(rf'^    {field}: .*$', f'    {field}: {value}', dawn, count=1, flags=re.M)
+        assert n == 1, field
+    texts['epochs.yaml'] = s[:a] + dawn + s[a:]
 
 
 EVENT_COLUMNS = ('mResearchedEvent', 'mObsoleteEvent')
@@ -179,6 +193,9 @@ def run(a):
     if getattr(a, 'epoch', False):
         add_epoch(texts)
         print('a 16th epoch, tin_age, between the copper and the bronze age')
+    if getattr(a, 'front_epoch', False):
+        add_front_epoch(texts)
+        print('a 16th epoch, dawn_age, before the prehistoric age')
     if getattr(a, 'options', False):
         add_options(texts)
         print('gameoptions: a 7th map size (colossal), a 5th speed (ludicrous), a 4th difficulty (brutal)')

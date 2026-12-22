@@ -140,17 +140,17 @@ impl GhostObj {
 /// `kUnitCategoryMiningBuilding`
 const CATEGORY_MINING_BUILDING: i64 = 0x18;
 /// the unit types with their own fills and previews
-const UNIT_TYPE_DOCK: i64 = 0x24;
-const UNIT_TYPE_FARM: i64 = 0x2a;
-const UNIT_TYPE_NAVY_YARD: i64 = 0x41;
-const UNIT_TYPE_AIRPORT: i64 = 0x42;
-const UNIT_TYPE_PATH_POINT: i64 = 0xdf;
-const UNIT_TYPE_AIRPORT_RUNWAY: i64 = 0xf0;
-const UNIT_TYPE_VOLCANO: i64 = 0x16e;
-const UNIT_TYPE_SPACE_DOCK: i64 = 0x2d8;
-const UNIT_TYPE_SPACE_TURRET: i64 = 0x302;
-const UNIT_TYPE_ORBITAL_SPACE_STATION: i64 = 0x31f;
-const UNIT_TYPE_ROBOTIC_FARM: i64 = 0x33a;
+const UNIT_TYPE_DOCK: i64 = ee_data::known::unit::B_DOCK as i64;
+const UNIT_TYPE_FARM: i64 = ee_data::known::unit::B_FARM as i64;
+const UNIT_TYPE_NAVY_YARD: i64 = ee_data::known::unit::B_NAVY_YARD as i64;
+const UNIT_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
+const UNIT_TYPE_PATH_POINT: i64 = ee_data::known::unit::PATHPOINT as i64;
+const UNIT_TYPE_AIRPORT_RUNWAY: i64 = ee_data::known::unit::B_AIRPORT_RUNWAY as i64;
+const UNIT_TYPE_VOLCANO: i64 = ee_data::known::unit::VOLCANO as i64;
+const UNIT_TYPE_SPACE_DOCK: i64 = ee_data::known::unit::B_SPACE_DOCK as i64;
+const UNIT_TYPE_SPACE_TURRET: i64 = ee_data::known::unit::B_SPACE_TURRET as i64;
+const UNIT_TYPE_ORBITAL_SPACE_STATION: i64 = ee_data::known::unit::W_ORBITAL_SPACE_STATION as i64;
+const UNIT_TYPE_ROBOTIC_FARM: i64 = ee_data::known::unit::B_ROBOTIC_FARM as i64;
 /// `kTerrainDeepWater`, `kTerrainShallowWater`, `kTerrainSpace`
 const TERRAIN_DEEP_WATER: i32 = 1;
 const TERRAIN_SHALLOW_WATER: i32 = 10;

@@ -14,7 +14,7 @@ use std::ffi::CStr;
 
 use ee_base::error::checksum::ErrorChecksum;
 use ee_base::fs::FileHandle;
-use ee_base::ustring::{save_wide_text, ByteText};
+use ee_base::ustring::{load_wide_text, save_wide_text, ByteText};
 use ee_sim::tech::calamity_record::RepairedCasts;
 use ee_sim::wide_text::WideText;
 
@@ -484,6 +484,8 @@ pub struct EeGameSaveHeaderFields {
     /// (3)
     pub mNumPlayers: u32,
     pub mChecksum: u32,
+    /// The ids of the units, technologies and epochs (empty before version 294).
+    pub mRows: std::sync::Arc<ee_data::saved_rows::Rows>,
     /// the chunks' tags in save order (was a C++ `std::vector<long>`)
     pub mChunkTypes: Vec<i32>,
 }
@@ -673,10 +675,29 @@ fn load_body(header: &Header, file: Pf, sim_world: &ee_sim::World) -> i64 {
                 if r == PF_OK {
                     r = header.edit(|f| file.read_ulong(&mut f.mChecksum));
                 }
+                if r == PF_OK {
+                    r = header.edit(|f| load_rows(f, file));
+                }
             }
         }
     }
     r
+}
+
+fn load_rows(f: &mut EeGameSaveHeaderFields, file: Pf) -> i64 {
+    f.mRows = Default::default();
+    if !ee_sim::save_versions::EESaveHasRows(f.mMajorVersion, f.mMinorVersion) {
+        return PF_OK;
+    }
+    let mut text = Vec::new();
+    let r = load_wide_text(&mut { file.0 }, &mut text).code() as i64;
+    if r != PF_OK {
+        return r;
+    }
+    let rows = std::str::from_utf8(&text).ok().and_then(ee_data::saved_rows::Rows::from_text);
+    let Some(rows) = rows else { return PF_FAILED };
+    f.mRows = std::sync::Arc::new(rows);
+    PF_OK
 }
 
 /// `EEPSaveGameHeader::LoadFromFile`: a save file opened, copied into memory and its header read from there.
@@ -754,6 +775,9 @@ pub(super) fn save_header(header: &Header, file: FileHandle) -> i32 {
     r = media_io(header, file, true);
     if r == PF_OK {
         r = header.read(|f| file.write_ulong(f.mChecksum));
+    }
+    if r == PF_OK {
+        r = header.read(|f| save_narrow(f.mRows.to_text().as_bytes(), file));
     }
     r as i32
 }

@@ -171,11 +171,11 @@ pub fn project_ground(
     } else if k & EE_CLASS_KIND_SPACE_BUILDING != 0 {
         p[2] = cruise;
     } else if k & EE_CLASS_KIND_AMBIENT != 0 {
-        if unit_type == 0x234 {
+        if unit_type as i32 == ee_data::known::unit::AMB_CATTAILS_1 {
             p[2] = 0.;
         }
     } else if k & EE_CLASS_KIND_BUILDING != 0 {
-        if matches!(unit_type, 0x24 | 0x41) {
+        if [ee_data::known::unit::B_DOCK, ee_data::known::unit::B_NAVY_YARD].contains(&(unit_type as i32)) {
             p[2] = 0.;
         } else {
             p[2] += 0.001;

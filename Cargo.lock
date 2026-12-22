@@ -1317,6 +1317,7 @@ dependencies = [
  "ee_iced",
  "ee_lobby_api",
  "ee_lobby_client",
+ "ee_mods",
  "ee_net",
  "ee_net_tcp",
  "ee_render",

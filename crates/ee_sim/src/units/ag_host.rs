@@ -575,7 +575,12 @@ impl GroupAction {
 /// `kUnitCategory*` of `IsPriest()` and `IsTransport()`; the crusaders' unit types (`IsCrusader()`)
 const PRIEST_CATEGORIES: [u64; 4] = [0xd, 0xe, 0x1a, 0x1e];
 const TRANSPORT_CATEGORIES: [u64; 5] = [0x10, 0x11, 0x12, 0x21, 0x1d];
-const CRUSADER_TYPES: [u64; 4] = [0x2e6, 0x2e7, 0x2e8, 0x2e9];
+const CRUSADER_TYPES: [u64; 4] = [
+    ee_data::known::unit::INF04_SHORT_SWORD_CRUSADER as u64,
+    ee_data::known::unit::INF06_LONGSWORD_CRUSADER as u64,
+    ee_data::known::unit::CAV04_BRONZE_SPEAR_CAVALRY_CRUSADER as u64,
+    ee_data::known::unit::CAV06_KNIGHT_CRUSADER as u64,
+];
 
 // (`c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there)
 #[allow(clippy::unnecessary_cast)]

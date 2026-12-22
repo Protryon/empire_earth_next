@@ -203,7 +203,7 @@ impl GoalPhase {
                             #[cfg(not(test))]
                             let handle = {
                                 use crate::units::uck_dispatch::game::{create_from_slot, create_unit};
-                                const TYPE_RES_EAGLE: u16 = 0x147;
+                                const TYPE_RES_EAGLE: u16 = ee_data::known::unit::RES_EAGLE as u16;
                                 create_from_slot(
                                     owner,
                                     crate::ids::ClassId::new(TYPE_RES_EAGLE),
@@ -639,12 +639,12 @@ fn inner_sphere(world: &crate::World, u: &crate::world::UnitView) -> f32 {
 
 /// `kTechNone`; `kUnitTypeMechZeusPrototype`, `kUnitTypeFarm`, `kUnitTypeDock`, `kUnitTypeNavyYard`
 const TECH_NONE: i32 = 100_000;
-const UNIT_TYPE_MECH_ZEUS_PROTOTYPE: u64 = 0xc2;
-const UNIT_TYPE_FARM: u64 = 0x2a;
+const UNIT_TYPE_MECH_ZEUS_PROTOTYPE: u64 = ee_data::known::unit::X_MECH_ZEUS_PROTOTYPE as u64;
+const UNIT_TYPE_FARM: u64 = ee_data::known::unit::B_FARM as u64;
 /// `kUnitCategoryNavalCitizen`
 const CATEGORY_NAVAL_CITIZEN: u64 = 0x16;
-const UNIT_TYPE_DOCK: u64 = 0x24;
-const UNIT_TYPE_NAVY_YARD: u64 = 0x41;
+const UNIT_TYPE_DOCK: u64 = ee_data::known::unit::B_DOCK as u64;
+const UNIT_TYPE_NAVY_YARD: u64 = ee_data::known::unit::B_NAVY_YARD as u64;
 
 /// `EEUnitClass::IsDropSite()`
 pub(crate) fn class_drop_site(c: &crate::world::view::ClassView) -> bool {
@@ -767,7 +767,7 @@ fn unit_line_of_sight(u: &crate::world::UnitView) -> f32 {
 }
 
 /// `kUnitTypeLighthouseAtAlexandria` (the owns-lighthouse test)
-const LIGHTHOUSE_AT_ALEXANDRIA: i32 = 0x3b;
+const LIGHTHOUSE_AT_ALEXANDRIA: i32 = ee_data::known::unit::W_LIGHTHOUSE_AT_ALEXANDRIA;
 
 #[cfg(not(test))]
 use crate::units::patrol_group as pg;

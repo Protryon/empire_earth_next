@@ -326,6 +326,8 @@ def generate():
             refs[fn] = {'table': r['table'], 'none': list(r.get('none', []))}
             if r.get('never'):
                 refs[fn]['never'] = True
+            if r.get('from_one'):
+                refs[fn]['from_one'] = True
         t['refs'] = refs
         tables[name] = t
     return dict(format=FORMAT_VERSION, generator='tools/eedata/specgen.py', tables=tables,

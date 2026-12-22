@@ -16,9 +16,9 @@ const ACTION_MOVE_TO_REPAIR_SITE: i64 = 8017;
 /// `kUnitCategoryGate`
 const CATEGORY_GATE: i32 = 0x19;
 /// `kUnitTypeTownCenter`, `kUnitTypeSettlement`, `kUnitTypeAirportRunway`
-const UNIT_TYPE_TOWN_CENTER: i32 = 0x23;
-const UNIT_TYPE_SETTLEMENT: i32 = 0x2b;
-const UNIT_TYPE_AIRPORT_RUNWAY: i32 = 0xf0;
+const UNIT_TYPE_TOWN_CENTER: i32 = ee_data::known::unit::B_TOWN_CENTER;
+const UNIT_TYPE_SETTLEMENT: i32 = ee_data::known::unit::B_SETTLEMENT;
+const UNIT_TYPE_AIRPORT_RUNWAY: i32 = ee_data::known::unit::B_AIRPORT_RUNWAY;
 /// the build/repair search radius (0x447404)
 const BUILD_REPAIR_RADIUS: f32 = 4.0;
 
@@ -148,7 +148,7 @@ pub(super) fn footprint_clear(
     unit_type: i32,
     sim_world: &crate::World,
 ) -> bool {
-    if unit_type == 0x2a || unit_type == 0x33a {
+    if unit_type as i32 == ee_data::known::unit::B_FARM || unit_type as i32 == ee_data::known::unit::B_ROBOTIC_FARM {
         return true;
     }
     let linked = gate_parts(h, target, sim_world);
@@ -158,7 +158,9 @@ pub(super) fn footprint_clear(
         let alone = units.len() == 1;
         if units.is_empty()
             || (alone && units[0] == target)
-            || (alone && unit_type == 0x42 && h.site_unit(units[0], sim_world).unit_type == UNIT_TYPE_AIRPORT_RUNWAY)
+            || (alone
+                && unit_type as i32 == ee_data::known::unit::B_AIRPORT
+                && h.site_unit(units[0], sim_world).unit_type == UNIT_TYPE_AIRPORT_RUNWAY)
         {
             units = h.movable_units(player, unit_type, x, y);
             result = units.is_empty();
@@ -192,7 +194,11 @@ pub(super) fn site_free(
             continue;
         }
         let r = h.site_unit(u, sim_world);
-        if (r.unit_type == UNIT_TYPE_AIRPORT_RUNWAY && unit_type == 0x42 && r.player == player) || linked.contains(&u) {
+        if (r.unit_type == UNIT_TYPE_AIRPORT_RUNWAY
+            && unit_type as i32 == ee_data::known::unit::B_AIRPORT
+            && r.player == player)
+            || linked.contains(&u)
+        {
             continue;
         }
         result = h.tile_standing(u, player, unit_type, sim_world) != 2;
@@ -402,8 +408,8 @@ const CATEGORY_LAND: i32 = 5;
 const CATEGORY_LAND_CITIZEN: i32 = 6;
 pub(super) const CATEGORY_NAVAL_CITIZEN: i32 = 0x16;
 /// `kUnitTypeFarm`, `kUnitTypeResFish`
-const UNIT_TYPE_FARM: i32 = 0x2a;
-const UNIT_TYPE_RES_FISH: i32 = 0x13b;
+const UNIT_TYPE_FARM: i32 = ee_data::known::unit::B_FARM;
+const UNIT_TYPE_RES_FISH: i32 = ee_data::known::unit::RES_FISH;
 /// `kResourceFood`, `kResourceWood`, `kResourceStone`, `kResourceGold`, `kResourceIron`
 pub(super) const RESOURCE_FOOD: i32 = 2;
 const RESOURCE_WOOD: i32 = 3;

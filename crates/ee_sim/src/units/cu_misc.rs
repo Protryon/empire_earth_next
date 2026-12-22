@@ -29,7 +29,7 @@ pub(super) fn water_or_space(terrain: i32) -> bool {
 const MOVEMENT_SEA_OR_SPACE: i64 = 4 | 8;
 const CATEGORY_LAND_CITIZEN: i64 = 6;
 const CATEGORY_GATE: i64 = 0x19;
-const UNIT_TYPE_MARKET_CP: i64 = 0x321;
+const UNIT_TYPE_MARKET_CP: i64 = ee_data::known::unit::B_MARKET_CP as i64;
 
 /// A refresh can change the selected view or the rest of the roster. Keep
 /// only the player's handle and the next slot across that callback.
