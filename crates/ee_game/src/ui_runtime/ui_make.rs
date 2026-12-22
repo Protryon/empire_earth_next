@@ -23,12 +23,6 @@ pub(crate) fn mg_hot_key_event_new(button: usize, pressed: bool) -> Option<Event
     )
 }
 
-pub(crate) fn uim_delete_wstring(text: usize) {
-    if text != 0 {
-        crate::gamecpp::str_free(text);
-    }
-}
-
 pub(crate) fn uh_post_screen_shot(size: i32, plain: bool) {
     if let Some(ui) = crate::ui_runtime::ui_objects::ui().filter(|ui| ui.mThread.is_some()) {
         let id = crate::gamecpp::render_to::ScreenCapture::request(size);

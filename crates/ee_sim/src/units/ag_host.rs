@@ -166,7 +166,9 @@ impl MarkerSource {
 }
 
 pub(super) fn prepare_order(world: &mut crate::World, plan: &mut ag::Plan) -> Option<super::goal_obj::GoalCall> {
-    let (goal, unload) = plan.prepare(world, world.has_outputs(), crate::astar::cm_unit::can_get_to_in)?;
+    let (goal, unload) = plan.prepare(world, world.has_outputs(), |world, unit, to| {
+        crate::astar::cm_unit::can_get_to_in(world, crate::ids::UnitHandle::from_u64(unit), to)
+    })?;
     if unload {
         go::GroupOrder { group: plan.group, together: Some(true), ..go::GroupOrder::new(plan.group) }.apply_in(world);
     }

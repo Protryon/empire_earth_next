@@ -1,0 +1,8 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -439,5 +439,4 @@
+                 print(string.format("classic_lua militia.refuge n=%d hit=%d,%d from=%d,%d to=%d,%d id=%d",
+                     #citizens, x, y, hx, hy, next_tower.x, next_tower.y, next_tower.id))
+-                hx, hy = next_tower.x, next_tower.y
+             end
+         end

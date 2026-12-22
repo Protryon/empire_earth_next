@@ -804,11 +804,13 @@ mod reading_tests {
                     unit.unit.mStats = ee_sim::ids::StatsHandle::from_u64(stats_handle);
                     unit.physical_model.scale = 1.0;
                     unit.physical_model.location.m[0][3] = pos_x;
-                    unit.physical_model.built_volumes = Some(ee_sim::world::unit::ModelVolumes {
-                        collision_model: ee_sim::geom::collision::CollisionModelId::NULL,
-                        center: Ge3DPoint::new(0.0, 0.0, 0.0),
-                        radius: 1.0,
-                        bbox: ee_base::math::types::GeBoundingBox { height: 4.0, ..Default::default() },
+                    unit.physical_model.built = Some(ee_sim::world::unit::BuiltModel {
+                        volumes: ee_sim::world::unit::ModelVolumes {
+                            center: Ge3DPoint::new(0.0, 0.0, 0.0),
+                            radius: 1.0,
+                            bbox: ee_base::math::types::GeBoundingBox { height: 4.0, ..Default::default() },
+                        },
+                        mesh: Default::default(),
                     });
                     let (uid, handle) = w.units_mut().insert(unit, false);
                     w.units_mut().get_mut(uid).unwrap().unit.mComplexUnit = Some(uid);

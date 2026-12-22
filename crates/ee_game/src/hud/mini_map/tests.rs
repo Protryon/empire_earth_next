@@ -1,23 +1,74 @@
 use super::*;
 
+/// The numbers of the recorded host calls.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Op {
+    HasCapture = 1,
+    LeftDown = 2,
+    Pointer = 3,
+    Center = 4,
+    Dirty = 5,
+    ReadMouse = 6,
+    TileExists = 7,
+    SendFlare = 8,
+    FlareDone = 9,
+    Release = 10,
+}
+
+/// A host whose calls are recorded by number.
+trait Trace {
+    fn op(&mut self, op: Op, a: i64, b: i64) -> i64;
+    /// The record the last `ReadMouse` gave.
+    fn mouse(&self) -> EeScreensMiniMapMouse;
+}
+
+impl<T: Trace> MouseHost for T {
+    fn has_capture(&mut self) -> bool {
+        self.op(Op::HasCapture, 0, 0) != 0
+    }
+    fn left_button_down(&mut self) -> bool {
+        self.op(Op::LeftDown, 0, 0) != 0
+    }
+    fn pointer(&mut self) -> i64 {
+        self.op(Op::Pointer, 0, 0)
+    }
+    fn center_camera(&mut self) {
+        self.op(Op::Center, 0, 0);
+    }
+    fn set_dirty(&mut self) {
+        self.op(Op::Dirty, 0, 0);
+    }
+    fn read_mouse(&mut self) -> EeScreensMiniMapMouse {
+        self.op(Op::ReadMouse, 0, 0);
+        self.mouse()
+    }
+    fn tile_exists(&mut self, (x, y): (i64, i64)) -> bool {
+        self.op(Op::TileExists, x, y) != 0
+    }
+    fn send_flare(&mut self, (x, y): (i64, i64)) {
+        self.op(Op::SendFlare, x, y);
+    }
+    fn end_flare_mode(&mut self) {
+        self.op(Op::FlareDone, 0, 0);
+    }
+    fn release_capture(&mut self) {
+        self.op(Op::Release, 0, 0);
+    }
+}
+
 /// Every op and an answer from a closure.
-struct Log<F: FnMut(u32, i64, i64, i64) -> i64> {
-    ops: Vec<u32>,
+struct Log<F: FnMut(Op) -> i64> {
+    ops: Vec<Op>,
     answer: F,
     mouse: EeScreensMiniMapMouse,
 }
 
-impl<F: FnMut(u32, i64, i64, i64) -> i64> UiHost for Log<F> {
-    fn op(&mut self, op: u32, a: i64, b: i64, c: i64, _sim_world: &mut ee_sim::World) -> i64 {
+impl<F: FnMut(Op) -> i64> Trace for Log<F> {
+    fn op(&mut self, op: Op, _a: i64, _b: i64) -> i64 {
         self.ops.push(op);
-        (self.answer)(op, a, b, c)
+        (self.answer)(op)
     }
-}
-
-impl<F: FnMut(u32, i64, i64, i64) -> i64> MouseHost for Log<F> {
-    fn read_mouse(&mut self) -> EeScreensMiniMapMouse {
-        let sim_world = &mut ee_sim::World::new();
-        self.op(EE_SCREENS_MM_OP_READ_MOUSE, 0, 0, 0, sim_world);
+    fn mouse(&self) -> EeScreensMiniMapMouse {
         self.mouse
     }
 }
@@ -67,7 +118,6 @@ fn copy_data_blinks_the_flare() {
 /// A small map's units texture covers its share of 64; the flare cursor's release sends a flare.
 #[test]
 fn update_extent_and_flare_release() {
-    let sim_world = &mut ee_sim::World::new();
     let mut u = EeScreensMiniMapUpdate { width: 32, height: 48, size: 48, ..Default::default() };
     update(&mut u);
     assert_eq!(u.extent, 0.5);
@@ -78,15 +128,15 @@ fn update_extent_and_flare_release() {
             rect: [0.0, 0.0, 10.0, 10.0],
             pixel_to_map: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
         },
-        answer: |op, _, _, _| match op {
-            EE_SCREENS_MM_OP_HAS_CAPTURE | EE_SCREENS_MM_OP_TILE_EXISTS => 1,
-            EE_SCREENS_MM_OP_POINTER => FLARE_POINTER,
+        answer: |op| match op {
+            Op::HasCapture | Op::TileExists => 1,
+            Op::Pointer => FLARE_POINTER,
             _ => 0,
         },
     };
-    assert_eq!(mouse_l_up(&mut h, sim_world), 0);
-    assert!(h.ops.contains(&EE_SCREENS_MM_OP_SEND_FLARE));
-    assert_eq!(h.ops.last(), Some(&EE_SCREENS_MM_OP_RELEASE));
+    mouse_l_up(&mut h);
+    assert!(h.ops.contains(&Op::SendFlare));
+    assert_eq!(h.ops.last(), Some(&Op::Release));
 }
 
 const GOLDEN: &str = include_str!("../golden_mini_map.txt");
@@ -184,21 +234,16 @@ struct Replay {
     line: usize,
 }
 
-impl MouseHost for Replay {
-    fn read_mouse(&mut self) -> EeScreensMiniMapMouse {
-        let sim_world = &mut ee_sim::World::new();
-        self.op(EE_SCREENS_MM_OP_READ_MOUSE, 0, 0, 0, sim_world);
-        from_bytes(&self.ops[self.at - 1].4)
-    }
-}
-
-impl UiHost for Replay {
-    fn op(&mut self, op: u32, a: i64, b: i64, _c: i64, _sim_world: &mut ee_sim::World) -> i64 {
+impl Trace for Replay {
+    fn op(&mut self, op: Op, a: i64, b: i64) -> i64 {
         let (line, at) = (self.line, self.at);
-        let want = self.ops.get(at).unwrap_or_else(|| panic!("line {line}: extra op {op}"));
-        assert_eq!((op, a, b), (want.0, want.1, want.2), "line {line}: op {at}");
+        let want = self.ops.get(at).unwrap_or_else(|| panic!("line {line}: extra op {op:?}"));
+        assert_eq!((op as u32, a, b), (want.0, want.1, want.2), "line {line}: op {at}");
         self.at += 1;
         want.3
+    }
+    fn mouse(&self) -> EeScreensMiniMapMouse {
+        from_bytes(&self.ops[self.at - 1].4)
     }
 }
 
@@ -206,7 +251,6 @@ impl UiHost for Replay {
 /// (`build/sc26/mm`, seed 1): the same records out of the same records in, the same ops in order, the same results.
 #[test]
 fn golden_mini_map() {
-    let sim_world = &mut ee_sim::World::new();
     let mut count = 0;
     for (n, line) in GOLDEN.lines().enumerate() {
         let (body, result) = line.rsplit_once('=').unwrap();
@@ -241,9 +285,13 @@ fn golden_mini_map() {
         }
         if kind == "L" || kind == "V" {
             let mut h = Replay { ops, at: 0, line: n + 1 };
-            let r = if kind == "L" { mouse_l_up(&mut h, sim_world) } else { mouse_move(&mut h, sim_world) };
+            if kind == "L" {
+                mouse_l_up(&mut h);
+            } else {
+                mouse_move(&mut h);
+            }
             assert_eq!(h.at, h.ops.len(), "line {}: ops left", n + 1);
-            assert_eq!(r, result.parse::<i64>().unwrap(), "line {}: result", n + 1);
+            assert_eq!(result, "0", "line {}: both always answered 0", n + 1);
         }
         count += 1;
     }

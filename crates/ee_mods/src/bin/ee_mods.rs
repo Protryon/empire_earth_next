@@ -106,6 +106,13 @@ fn main() -> ExitCode {
     for line in &loaded.log {
         println!("{line}");
     }
+    for t in &loaded.civilizations.traits {
+        let (units, looks) = (t.replacements.len(), t.looks.len());
+        println!("trait {} for {}: {units} unit(s) replaced, {looks} look(s)", t.name, t.tags.join(", "));
+    }
+    for d in &loaded.civilizations.declared {
+        println!("civilization {}, computers {:?}:\n{}", d.file, d.computers, String::from_utf8_lossy(&d.text));
+    }
     if let Some(out) = &c.out {
         for (name, text) in loaded.texts.iter() {
             let ext = if text.starts_with(b"#eedata") { "csv" } else { "yaml" };

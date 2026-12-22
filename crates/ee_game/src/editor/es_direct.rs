@@ -145,11 +145,6 @@ pub fn gv_comms() -> bool {
     crate::gamecpp::net::present()
 }
 
-/// `EEScratch<unsigned long>(kScratchLobbyStartTime) = TMGetTime()`.
-pub fn lobby_start_time_now() {
-    slots::LOBBY_START_TIME.store(ee_base::time::current_time(), Ordering::Relaxed)
-}
-
 // ---- the saved main game form (0x563144, gSavedMainGameForm: only the screens read it)
 
 static SAVED_MAIN_FORM: AtomicUsize = AtomicUsize::new(0);
@@ -572,24 +567,12 @@ pub fn cem_file_clear() {
     slots::CAMPAIGN_EDITOR_FILE.set(FileHandle::NULL)
 }
 
-pub fn protocol_clear() {
-    slots::SHIM_PROTOCOL.set(0)
-}
-
 pub fn ll_check_clear() {
     slots::LL_CHECK.set(FileHandle::NULL)
 }
 
 pub fn ll_check_file() -> FileHandle {
     slots::LL_CHECK.get()
-}
-
-pub fn tt_adapters_protocol_clear() {
-    slots::ADAPTERS_PROTOCOL.set(0)
-}
-
-pub fn tt_adapters_has_protocol() -> bool {
-    slots::ADAPTERS_PROTOCOL.get() != 0
 }
 
 pub fn sc_dsu_clear() {
@@ -803,9 +786,9 @@ pub fn gv_rasterizer_is_current(index: u32) -> bool {
 /// Fixed-size output names shared between enumeration and selection.
 static OUTPUT_NAMES: std::sync::Mutex<[[u8; 128]; 16]> = std::sync::Mutex::new([[0; 128]; 16]);
 
-/// `SPIMGetOutputDevices(names, 16)`.
+/// The names of the playback devices, as [`OUTPUT_NAMES`] holds them; their count.
 pub fn tt_output_devices() -> u32 {
-    let devices = ee_audio::mixer::real::SPIMGetOutputDevices();
+    let devices = ee_audio::sound::engine::output_devices();
     let mut names = OUTPUT_NAMES.lock().unwrap_or_else(|e| e.into_inner());
     let count = devices.len().min(names.len());
     for (slot, name) in names.iter_mut().zip(devices) {
@@ -826,16 +809,6 @@ pub fn tt_output_device(index: u32, out: EeScreensShimOut) {
 fn out_c_string(out: EeScreensShimOut, text: &[u8]) {
     let length = text.iter().position(|&b| b == 0).unwrap_or(text.len());
     out.0.extend_from_slice(&text[..length]);
-}
-
-/// `EEShimOutC(out, EEScratch<char[32]>(kScratchServerHost))`.
-pub fn tt_server_host(out: EeScreensShimOut) {
-    out_c_string(out, &slots::SERVER.lock().unwrap().0);
-}
-
-/// `EEShimOutC(out, EEScratch<char[20]>(kScratchServerPort))`.
-pub fn tt_server_port(out: EeScreensShimOut) {
-    out_c_string(out, &slots::SERVER.lock().unwrap().1);
 }
 
 /// `first_selected_unit(&EEScratch<EEComplexUnit*>(kScratchDsuUnit))`.

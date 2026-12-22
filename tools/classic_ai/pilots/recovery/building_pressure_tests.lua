@@ -1,6 +1,7 @@
 -- Check the repair overlay with a small set of observed units.
 local root = assert(arg[1], "expected the prepared overlays directory")
-package.path = root .. "/fixguard/?.lua;" .. "data/ai/?.lua;" .. package.path
+local policy = arg[2] or "fixguard"
+package.path = root .. "/" .. policy .. "/?.lua;data/ai/?.lua;" .. package.path
 local ERA = require("lib.era")
 local civ = require("classic_lua.civ")
 local R = require("classic_lua.resource")
@@ -21,11 +22,14 @@ local tower = {id = 40, type = "b_guard_tower_copper", x = 21, y = 20, attack = 
 local soldier = {id = 50, type = "spear", x = 25, y = 20, attack = 5, action = "attack", hp = 1}
 local people = {[10] = damaged, [11] = safe, [20] = {id = 20, x = 19, y = 20}, [30] = enemy}
 local calls, selected, hurt = 0, nil, true
+local sea = policy == "shorecover" or policy == "standstore" or policy == "guardstore"
+local raiders, guards = {30}, 0
 ai = {
     unit = function(id) return people[id] end,
     units = function(q)
         if q.category == "citizen" then assert(q.idle); return {20} end
         if q.category == "soldier" then
+            if q.near[3] == 24 then return {50, 51} end
             assert(q.near[1] == damaged.x and q.near[3] == 8)
             return people[50] and {50} or {}
         end
@@ -36,6 +40,15 @@ ai = {
     end,
     can_hurt = function(_, target) assert(target == enemy.type); return hurt end,
     reach = function() return true end,
+    seen = function(q)
+        assert(q.enemy and q.armed and q.category == "soldier" and q.limit == 4)
+        return raiders
+    end,
+    attack = function(ids, target)
+        assert(target == enemy.id and #ids == 2 and ids[1] == 50 and ids[2] == 51)
+        guards = guards + 1
+        return "ok", nil, 2
+    end,
     repair = function(ids, target)
         assert(ids[1] == 20 and #ids == 1)
         calls, selected = calls + 1, target
@@ -51,6 +64,32 @@ local function expect(id)
 end
 
 expect(11)  -- unprotected, the same worker can take another job
+enemy.category = "ship"
+expect(sea and 10 or 11)
+enemy.category = nil
+damaged.type = C.dock
+expect(sea and 10 or 11)
+damaged.type = C.settlement
+expect(policy == "standstore" and 10 or 11)
+if policy == "guardstore" then
+    enemy.category = "soldier"
+    people[50] = soldier
+    soldier.action = "move"
+    people[51] = {id = 51, type = "spear", attack = 5, action = "idle", hp = 10}
+    raiders = {30, 31, 32, 33}
+    expect(11)
+    assert(guards == 0)
+    raiders = {30}
+    expect(11)
+    expect(11)
+    assert(guards == 1 and memory.militia.fight[51] == view.time + 12000)
+    people[50], people[51], enemy.category, soldier.action = nil, nil, nil, "attack"
+end
+damaged.type = C.granary
+expect(policy == "cropcover" and 10 or 11)
+damaged.built = false
+expect(11)
+damaged.type, damaged.built = C.hospital, true
 view.era = ERA.stone
 expect(10)
 view.era = ERA.bronze

@@ -19,6 +19,8 @@ use std::rc::Rc;
 
 /// English, whose texts a mod's other languages go over.
 pub const ENGLISH: u16 = 0x0409;
+/// A key that mods for the game without The Art of Conquest have for a string, and its key here.
+const OTHER_KEYS: [(&str, &str); 1] = [("digital_age_to_nano_age", "digital_age_to_space_age")];
 /// A string's number is 16 bits, and the last one means no string.
 const NO_STRING: i64 = 0xffff;
 
@@ -137,7 +139,8 @@ impl Strings {
 
     pub fn find(&self, key: &str) -> Option<i64> {
         let key = key.to_ascii_lowercase();
-        self.game_ids.get(&key).or_else(|| self.new_ids.get(&key)).copied()
+        let own = OTHER_KEYS.iter().find(|(other, _)| *other == key).map_or(key.as_str(), |(_, own)| own);
+        self.game_ids.get(own).or_else(|| self.new_ids.get(own)).copied()
     }
 
     pub fn key(&self, id: i64) -> Option<&str> {
@@ -186,6 +189,21 @@ impl Strings {
         let id = self.make(key, cosmetic)?;
         self.texts.insert(id, text.to_string());
         Some(id)
+    }
+
+    /// The name of an upgrade into a unit, whose name is the string `unit`: the string `<the name's key>_upgrade` when
+    /// a mod gives one, else a new one, made of the game's "Upgrade to %s" and the unit's name -> its id; None when no
+    /// number is left.
+    pub fn upgrade_name(&mut self, unit: i64, unit_type: i64) -> Option<i64> {
+        let named = self.key(unit).filter(|_| unit > 0);
+        let key = named.map_or_else(|| format!("unit_{unit_type}"), str::to_string) + "_upgrade";
+        if let Some(id) = self.find(&key) {
+            return Some(id);
+        }
+        let phrase =
+            self.text(i64::from(string_ids::IDS_MOD_UPGRADE_TO)).unwrap_or_else(|| "Upgrade to %s".to_string());
+        let name = self.text(unit).unwrap_or_default();
+        self.set(&key, &phrase.replacen("%s", &name, 1), false)
     }
 
     /// A key's number, given by a file: kept only when nothing else has it.
@@ -288,6 +306,26 @@ mod tests {
         assert_eq!((s.find("ARIAL"), s.key(arial)), (Some(arial), Some("arial")));
         assert_eq!(s.set("arial", "Other", false), Some(arial));
         assert_eq!(s.given(), [ModString { id: 1, key: "arial".into(), text: "Other".into(), is_new: false }]);
+    }
+
+    /// A new string's number is past the last of the game's: each of the game's has a key.
+    #[test]
+    fn every_string_of_the_game_has_a_key() {
+        let last = string_ids::ALL.iter().map(|(_, id)| *id).max().unwrap();
+        let text = include_str!("../../../data/lang/en/strings.csv");
+        let ids = text.lines().filter_map(|l| l.split_once(',')?.0.parse::<u32>().ok()).filter(|id| *id > 33000);
+        assert_eq!(ids.max(), Some(last));
+    }
+
+    #[test]
+    fn an_upgrade_is_named_for_its_unit() {
+        let text = |id| Some(if id == string_ids::IDS_MOD_UPGRADE_TO { "Upgrade to %s" } else { "Arial" }.to_string());
+        let mut s = Strings::new(ENGLISH, Rc::new(text));
+        let id = s.upgrade_name(string_ids::IDS_ARIAL as i64, 7).unwrap();
+        assert_eq!((s.key(id), s.text(id).as_deref()), (Some("arial_upgrade"), Some("Upgrade to Arial")));
+        assert_eq!(s.upgrade_name(string_ids::IDS_ARIAL as i64, 7), Some(id));
+        let unnamed = s.upgrade_name(0, 7).unwrap();
+        assert_eq!(s.key(unnamed), Some("unit_7_upgrade"));
     }
 
     #[test]

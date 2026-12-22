@@ -13,6 +13,7 @@
 -- The library holds the seat's citizens and boats (ai.take): no C++ runner touches them. Its state is memory.verbs.
 local T = require("classic_lua.tune")
 
+local K = require("lib.classes")
 local M = {}
 M.TRACE = false   -- TEST ONLY: print lines per economy order, build start and builder
 
@@ -64,15 +65,10 @@ local function remove_value(list, v)
     end
 end
 
--- the class records of this game (not saved: static data)
-local sClass = {}
+-- the class records of this game
+local read_class = K.reader("verbs", false)
 local function cls(t)
-    local c = sClass[t]
-    if c == nil then
-        c = ai.class(t) or false
-        sClass[t] = c
-    end
-    return c or nil
+    return read_class(t) or nil
 end
 
 local function half(t)
@@ -89,7 +85,7 @@ local function is_wall(t)
 end
 
 -- the step's caches: unit records, drop sites, gatherers sent (not saved)
-local S = {time = -1}
+local S = {time = -1, units = {}, memo = {}}
 
 local function begin_cache(view)
     S = {time = view.time, units = {}, memo = {}, assigned = nil, view = view}
@@ -2385,17 +2381,21 @@ function M.wrap(A)
         W[k] = v
     end
     W.init = function(view, memory)
+        K.bind(memory)
         M.begin(view, memory)
         local orders = A.init ~= nil and A.init(view, memory) or nil
         return M.run(view, memory, orders)
     end
     W.step = function(view, memory)
+        K.bind(memory)
         M.begin(view, memory)
         local orders = A.step(view, memory)
         return M.run(view, memory, orders)
     end
     if A.micro ~= nil then
         W.micro = function(info, memory)
+            K.bind(memory)
+            begin_cache({time = -1})   -- (not the last step's records: a loaded game has none)
             cur = M.state(memory)
             return A.micro(info, memory)
         end

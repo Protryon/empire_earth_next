@@ -153,6 +153,12 @@ pub struct LuaHost {
     error: Vec<u8>,
 }
 
+impl std::fmt::Debug for LuaHost {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LuaHost").finish_non_exhaustive()
+    }
+}
+
 impl Drop for LuaHost {
     fn drop(&mut self) {
         self.close();

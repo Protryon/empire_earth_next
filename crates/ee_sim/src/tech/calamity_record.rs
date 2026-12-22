@@ -1162,6 +1162,7 @@ impl<'a> CastMedia<'a> {
             if head.fields.mHasTargetUnit {
                 let target = RepairedCasts::retain_saved(world, head.fields.mTargetUnitID);
                 head.links.mTargetUnit = target as usize;
+                head.fields.mTargetUnitID = class.named_target(head.fields.mTargetUnitID);
                 head.fields.mHasTargetUnit = target != 0;
                 missing_link |= target == 0;
             }

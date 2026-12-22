@@ -170,12 +170,12 @@ impl PlayerQuery for MissingMedia {
 pub(crate) struct ClassAt(pub usize);
 impl PlayerQuery for ClassAt {
     type Output = Option<Class>;
-    fn read(self, w: &crate::World, _: u64) -> Self::Output {
+    fn read(self, w: &crate::World, player: u64) -> Self::Output {
         let class = w.class(crate::ids::ClassId::new(self.0.try_into().ok()?))?;
         let f = &class.fields;
         Some(Class {
             handle: Some(class.as_handle()),
-            tech: f.mTechnology,
+            tech: w.technology_of(w.player_by_handle(player), class),
             weight: f.mWeight as i64,
             population: f.mWeight,
             teleporter: f.mUnitType == ee_data::known::unit::B_TELEPORTER as u32,

@@ -316,9 +316,9 @@ fn unit_hex(u: &ee_sim::world::unit::Unit, complex: bool) -> String {
             model.collision_model.generation,
             model.scale,
             model.frame,
-            u8::from(model.built_volumes.is_some())
+            u8::from(model.built.is_some())
         );
-        if let Some(v) = model.built_volumes {
+        if let Some(v) = model.built_volumes() {
             for point in [v.center, v.bbox.bottom_left_front, v.bbox.top_right_back] {
                 put!(point.x, point.y, point.z);
             }
@@ -340,8 +340,15 @@ fn f(op: O, p: usize, a: &[i64], sim_world: &ee_sim::World) -> String {
 
 /// --dump-at / --dump-load (TEST ONLY, the save/load fidelity hunt): the state the checksum line sums, item by item.
 /// Reads only (the goals' own out-of-synch checksums are read, as the checksum's flag 0x20 would).
+/// A path ending in `.world` gets every field of the World instead, as its Debug text (`xtask world-diff` compares two).
 pub fn dump_state(owner: &crate::sim_world::WorldCell, path: &str, sim_world: &mut ee_sim::World) {
     let Ok(file) = std::fs::File::create(path) else { return };
+    if path.ends_with(".world") {
+        use std::io::Write;
+        let mut file = std::io::BufWriter::with_capacity(1 << 20, file);
+        let _ = write!(file, "{sim_world:?}").and_then(|()| file.flush());
+        return;
+    }
     let mut o = Out(std::io::BufWriter::with_capacity(1 << 16, file));
     let Some(Checksum { text, game_clock, tick_random, ticks_to_process }) = checksum(owner, sim_world) else { return };
     o.push("STATE ");

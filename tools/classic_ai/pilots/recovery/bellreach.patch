@@ -1,0 +1,9 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -913,5 +913,5 @@
+     if not leader or #raid < 3 then return end
+     local x, y = leader.x, leader.y
+-    local radius = math.max(5, 2 + (leader.range or 0) / 100)
++    local radius = math.max(7, 3 + (leader.range or 0) / 100)
+     local residents = ai.units{category = "citizen", action = "gather",
+         near = {x, y, math.ceil(radius)}, limit = 8}

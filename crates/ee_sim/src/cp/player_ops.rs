@@ -335,7 +335,7 @@ impl CivilizationMap {
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum TurnAction {
-    Civilization(&'static [u8]),
+    Civilization(super::events::CivilizationFile),
     Regroup,
     Engine { population: bool },
     Kill(u64),
@@ -747,9 +747,12 @@ pub(crate) fn pay_kind(epoch: bool, class: Option<(u32, bool, bool)>) -> i32 {
 }
 
 /// `RestoreManagers`' stranded unit: placed, complex, on a cliff tile, no path point, no flier or ship, no projectile
-/// and unable to move on cliffs (`can_move` asked last, as the original's `&&` chain).
+/// and unable to move on cliffs (`can_move` asked last, as the original's `&&` chain). A load used to change tiles to
+/// cliffs under the units. A save with the tiles' types does not, and what stands on a cliff there, such as a volcano,
+/// stood on it in the saved game.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn stranded(
+    version: (u32, u32),
     tile_x: i32,
     complex: bool,
     terrain: Option<i64>,
@@ -758,7 +761,8 @@ pub(crate) fn stranded(
     projectile: bool,
     can_move: impl FnOnce() -> bool,
 ) -> bool {
-    tile_x != -10000
+    !crate::save_versions::EESaveHasTileTypes(version.0, version.1)
+        && tile_x != -10000
         && complex
         && terrain == Some(TERRAIN_CLIFF)
         && unit_type != PL_TYPE_PATH_POINT
@@ -1208,14 +1212,21 @@ mod tests {
     #[test]
     fn the_stranded_test_asks_the_terrain_last() {
         let mut asked = false;
-        assert!(stranded(3, true, Some(9), 1, 0, false, || {
+        let old = (0, 282);
+        assert!(stranded(old, 3, true, Some(9), 1, 0, false, || {
             asked = true;
             false
         }));
         assert!(asked);
-        assert!(!stranded(-10000, true, Some(9), 1, 0, false, || unreachable!()));
-        assert!(!stranded(3, true, Some(9), 1, MOVEMENT_SEA, false, || unreachable!()));
-        assert!(!stranded(3, true, Some(2), 1, 0, false, || unreachable!()));
+        assert!(!stranded(old, -10000, true, Some(9), 1, 0, false, || unreachable!()));
+        assert!(!stranded(old, 3, true, Some(9), 1, MOVEMENT_SEA, false, || unreachable!()));
+        assert!(!stranded(old, 3, true, Some(2), 1, 0, false, || unreachable!()));
+    }
+
+    /// A volcano that broke out on a cliff was killed by the load of its game.
+    #[test]
+    fn a_unit_on_a_saved_cliff_tile_is_not_stranded() {
+        assert!(!stranded((0, 283), 3, true, Some(9), 1, 0, false, || unreachable!()));
     }
 
     #[test]

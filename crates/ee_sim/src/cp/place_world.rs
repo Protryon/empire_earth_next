@@ -28,7 +28,7 @@ pub(super) fn citizen_connected(
         }
         CitizenTarget::Site { tile: [x, y], .. } | CitizenTarget::Tile([x, y]) => TilePoint { x, y },
         CitizenTarget::Unit(unit) => {
-            let (_, x, y) = cm_queries::unit_facts_in(world, unit);
+            let (_, x, y) = cm_queries::unit_facts_in(world, crate::ids::UnitHandle::from_u64(unit));
             TilePoint { x, y }
         }
     };

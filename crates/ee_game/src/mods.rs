@@ -7,10 +7,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use ee_base::plat_core::config;
 use ee_base::util::strings;
+use ee_data::traits::CivilizationMods;
 
 /// Where the mods' media go in the forms the game reads, a folder for each mod, in the Mods folder.
 const IMPORTED: &str = ".imported";
@@ -21,7 +22,9 @@ pub struct ActiveMods {
     texts: BTreeMap<String, Vec<u8>>,
     /// The mods the simulation depends on, `Id Version` each, in the order they ran.
     pub simulation: Vec<String>,
-    /// Sums those mods, the tables they changed and every mod's models (the simulation reads a model's size and tag
+    /// What they say of civilizations.
+    pub civilizations: CivilizationMods,
+    /// Sums those mods, the tables and civilizations they changed and every mod's models (the simulation reads a model's size and tag
     /// points): every player of a game needs the same.
     pub checksum: u32,
     /// The folders with the mods' media, laid out as `Data`, in the order the mods ran: a later one's files win.
@@ -96,6 +99,7 @@ impl ActiveMods {
         Self {
             texts: BTreeMap::new(),
             simulation: Vec::new(),
+            civilizations: CivilizationMods::none(),
             checksum: 0,
             media: Vec::new(),
             pictures: BTreeSet::new(),
@@ -121,13 +125,23 @@ impl ActiveMods {
             Some(stem.replace('/', "\\").into_bytes())
         });
         Self {
-            checksum: checksum(&simulation, &texts, &models),
+            checksum: checksum(&simulation, &texts, &loaded.civilizations, &models),
             pictures: pictures.collect(),
             media: media.iter().map(|m| m.folder.clone()).collect(),
+            civilizations: loaded.civilizations,
             texts,
             simulation,
             problems,
         }
+    }
+
+    /// What the simulation is given of the civilizations: with the premade ones' upgrades, once the game has read their
+    /// table.
+    pub fn for_simulation(&self, premades: impl FnOnce() -> Vec<(String, Vec<u32>)>) -> Arc<CivilizationMods> {
+        if self.civilizations.is_empty() {
+            return Arc::default();
+        }
+        Arc::new(CivilizationMods { premades: premades(), ..self.civilizations.clone() })
     }
 
     /// The media folders as the search path takes them: from the game's folder on, each before the ones ahead of it.
@@ -146,8 +160,13 @@ impl ActiveMods {
     }
 }
 
-/// FNV-1a over the mods, the tables and the models; 0 without any, so that a game without mods is what it was.
-fn checksum(simulation: &[String], texts: &BTreeMap<String, Vec<u8>>, models: &[(&String, &u64)]) -> u32 {
+/// FNV-1a over the mods, the tables, the civilizations and the models; 0 without any, so that a game without mods is what it was.
+fn checksum(
+    simulation: &[String],
+    texts: &BTreeMap<String, Vec<u8>>,
+    civilizations: &CivilizationMods,
+    models: &[(&String, &u64)],
+) -> u32 {
     let mut hash: u32 = 0x811c_9dc5;
     let mut any = false;
     let mut add = |part: &[u8]| {
@@ -159,6 +178,9 @@ fn checksum(simulation: &[String], texts: &BTreeMap<String, Vec<u8>>, models: &[
     for (name, text) in texts {
         add(name.as_bytes());
         add(text);
+    }
+    if !civilizations.is_empty() {
+        add(format!("{civilizations:?}").as_bytes());
     }
     for (name, model) in models {
         add(name.as_bytes());
@@ -178,17 +200,20 @@ mod tests {
     #[test]
     fn the_checksum_tells_mods_versions_and_tables_apart() {
         let texts = |text: &str| BTreeMap::from([("dbobjects".to_string(), text.as_bytes().to_vec())]);
+        let none = CivilizationMods::default();
         let names = |name: &str| vec![name.to_string()];
-        assert_eq!(checksum(&[], &BTreeMap::new(), &[]), 0);
-        let one = checksum(&names("a 1"), &texts("x"), &[]);
-        assert_eq!(one, checksum(&names("a 1"), &texts("x"), &[]));
+        assert_eq!(checksum(&[], &BTreeMap::new(), &none, &[]), 0);
+        let tagged = CivilizationMods { tags: vec![("japan".into(), "asian".into())], ..Default::default() };
+        let one = checksum(&names("a 1"), &texts("x"), &none, &[]);
+        assert_eq!(one, checksum(&names("a 1"), &texts("x"), &none, &[]));
         let others = [
-            checksum(&names("a 2"), &texts("x"), &[]),
-            checksum(&names("a 1"), &texts("y"), &[]),
-            checksum(&names("a 1"), &BTreeMap::new(), &[]),
-            checksum(&[], &texts("x"), &[]),
-            checksum(&names("a 1"), &texts("x"), &[(&"models/a.cem".to_string(), &1)]),
-            checksum(&names("a 1"), &texts("x"), &[(&"models/a.cem".to_string(), &2)]),
+            checksum(&names("a 1"), &texts("x"), &tagged, &[]),
+            checksum(&names("a 2"), &texts("x"), &none, &[]),
+            checksum(&names("a 1"), &texts("y"), &none, &[]),
+            checksum(&names("a 1"), &BTreeMap::new(), &none, &[]),
+            checksum(&[], &texts("x"), &none, &[]),
+            checksum(&names("a 1"), &texts("x"), &none, &[(&"models/a.cem".to_string(), &1)]),
+            checksum(&names("a 1"), &texts("x"), &none, &[(&"models/a.cem".to_string(), &2)]),
         ];
         assert!(others.iter().all(|&other| other != one && other != 0));
     }

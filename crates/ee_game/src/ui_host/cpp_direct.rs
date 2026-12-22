@@ -65,6 +65,8 @@ pub fn ug_prepare_save(sim_world: &mut ee_sim::World, owner: &crate::sim_world::
 
 /// `gWorld.RestartUnits()`.
 pub fn ug_restart_units(sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
+    // The editor applied no traits. The test of its scenario does.
+    crate::gamecpp::world::apply_standing_traits(owner, sim_world);
     crate::gamecpp::world::sight_all(owner, true, sim_world);
 }
 
