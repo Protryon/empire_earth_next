@@ -109,3 +109,24 @@ Checked:
 - Left for slice 3, which deletes their files whole: the surface objects' colour key, text lock and restore. The golden
   replay of those objects keeps a digest for every step, made by the C++, so they cannot go one by one.
 - `CLAUDE.md` still names `EE_GX_STATS`; only the owner changes that file.
+
+### Slice 3: the frame target
+
+`dx7/` and `gx/` are gone, and the surface, screen, rasterizer and start-up objects of `ge/`.
+
+- `renderer/display.rs` owns the frame: a colour and a depth texture, the clears between the passes, the read-back.
+  `renderer/system.rs` joins it to the renderer and the presenter: `open_display`, `attach_window`, `make_frame`,
+  `begin_scene`, the draws, `show`, `close_display`.
+- `renderer/settings.rs` holds what other threads read (the modes, the frame's size, the view, the frame rate) behind its
+  own small lock. A reader no longer needs the graphics system. No other lock is taken under it.
+- `window.rs` has the game window, `openformats/screenshot.rs` the picture files, `renderer/filter.rs` and `modes.rs` the
+  MIP reduction and the video modes, moved with their golden files.
+- There are no surfaces to lose, restore, lock or count: the graphics thread's release queue and its restore path went
+  with them.
+
+What differs, on purpose:
+
+- The first frame after a change of screen shows the UI one frame earlier.
+- A screenshot in a 16-bit mode keeps 8 bits a channel; the 565 surface it came from is gone.
+- Frames that are not shown (a minimized window) wait for the GPU like the shown ones, two in flight; GX allowed eight
+  submissions.

@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
-use ee_render::gx::cformat::{atof, strtoul_0};
+use ee_render::cformat::{atof, strtoul_0};
 #[cfg(not(test))]
 use ee_sim::ids::{ClassId, PlayerId, SavedUnitId};
 
@@ -103,7 +103,7 @@ fn object_radio(word: &str) -> Option<crate::editor::editor_object::ObjectMode> 
 /// The Instructions controls retain their original script indices. Hints and History share the retail id 0x457.
 fn instruction_control(word: &str, first: u32) -> Option<u32> {
     use crate::editor::editor_instructions::{HISTORY, LOCALIZATION};
-    use ee_render::gx::cformat::strtoul_0;
+    use ee_render::cformat::strtoul_0;
     if let Some(index) = word.strip_prefix('%') {
         return Some(match strtoul_0(index).checked_sub(first)? {
             7 => 0x453,

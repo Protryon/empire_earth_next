@@ -47,7 +47,7 @@ pub(crate) fn ui_message<C: Cpp + ?Sized>(
         EE_SCREENS_UI_OP_GFX_PAUSED => return c.uim_gfx_paused() as i64,
         EE_SCREENS_UI_OP_GFX_POST_RESUME => c.uim_gfx_post_resume(),
         EE_SCREENS_UI_OP_RESET_GFX_VALUES => c.uim_reset_gfx_values(),
-        // a: the capture (its event made, the shot posted and waited for, its surface and itself freed)
+        // a: the capture (its event made, the shot posted and waited for, itself freed)
         EE_SCREENS_UI_OP_SCREEN_CAPTURE => {
             if !c.uim_capture_event(p) {
                 c.uim_verify(CAPTURE_VERIFY_LINE);
@@ -55,9 +55,6 @@ pub(crate) fn ui_message<C: Cpp + ?Sized>(
             c.uim_capture_post(p);
             c.uim_capture_wait(p);
             c.uim_capture_event_free(p);
-            if c.uim_capture_width(p) != -1 {
-                c.uim_capture_surface_release(p);
-            }
             c.uim_capture_delete(p);
         }
         EE_SCREENS_UI_OP_POST_GFX_ALL => c.uim_post_gfx_all(),
@@ -108,20 +105,19 @@ mod tests {
     use crate::ui_host::game_cpp::Fake;
 
     #[test]
-    fn the_capture_waits_then_frees_its_surface_unless_none() {
+    fn the_capture_waits_then_is_freed() {
         let sim_world = &mut ee_sim::World::new();
         let mut fake = Fake::default();
-        fake.answer("uim_capture_event", &[1]).answer("uim_capture_width", &[-1]);
+        fake.answer("uim_capture_event", &[1]);
         ui_message(&mut fake, &UiPosts::new(None), EE_SCREENS_UI_OP_SCREEN_CAPTURE, 5, 0, 0, sim_world);
         assert_eq!(
             fake.calls(),
             "uim_capture_event(5)\nuim_capture_post(5)\nuim_capture_wait(5)\nuim_capture_event_free(5)\n\
-             uim_capture_width(5)\nuim_capture_delete(5)"
+             uim_capture_delete(5)"
         );
         let mut fake = Fake::default();
         ui_message(&mut fake, &UiPosts::new(None), EE_SCREENS_UI_OP_SCREEN_CAPTURE, 5, 0, 0, sim_world);
         assert!(fake.calls().starts_with("uim_capture_event(5)\nuim_verify(1956)"));
-        assert!(fake.calls().contains("uim_capture_surface_release(5)"));
     }
 
     #[test]

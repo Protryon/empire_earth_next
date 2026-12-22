@@ -30,13 +30,7 @@ impl UiHost for MessageHost<'_> {
 
     fn op(&mut self, op: u32, a: i64, b: i64, c: i64, sim_world: &mut ee_sim::World) -> i64 {
         if op == crate::ui_runtime::ui_thread::EE_SCREENS_UI_OP_CHANGE_RASTERIZER {
-            crate::ui_host::ui_calls::change_rasterizer(
-                &mut crate::ui_host::game_cpp::Ffi,
-                self.0.owner,
-                a as i32,
-                b as i32,
-                sim_world,
-            );
+            crate::ui_host::ui_calls::change_rasterizer(&mut crate::ui_host::game_cpp::Ffi, sim_world);
             return 0;
         }
         if let Ok(by_id) = crate::hud::hud_views::ById::try_from((op, [a, b, c])) {

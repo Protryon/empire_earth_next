@@ -36,7 +36,7 @@ pub(crate) fn game_window_height() -> u32 {
 }
 /// The game window's handle (0: none).
 pub(crate) fn game_window() -> usize {
-    crate::gamecpp::game_window().map_or(0, |window| window.handle())
+    crate::gamecpp::game_window().map_or(0, |window| window.key())
 }
 /// `gGameWindow != NULL`.
 pub(crate) fn ui_has_window() -> bool {
@@ -233,9 +233,10 @@ mod round13 {
     pub(crate) fn cur_shielded() -> bool {
         geometry::CURSOR_SHIELDED.get()
     }
-    /// `gRasterizer->GetViewport(gScreenIndex).GetViewRectangle().Contains(GE2DPoint(x, y))`.
+    /// Whether the frame's view rectangle contains the point (false while the display is closed).
     pub(crate) fn rasterizer_view_contains(x: f32, y: f32) -> bool {
-        let r = crate::gamecpp::rast::rast_on(screen_index()).view_rectangle();
+        let graphics = crate::rts::graphics::current_graphics();
+        let Some(r) = graphics.and_then(|g| g.settings().with_screen(|screen| screen.view)) else { return false };
         x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
     }
     /// The same for `gMouse->mPosition`.

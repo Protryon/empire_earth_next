@@ -360,7 +360,7 @@ pub struct LineDraw {
 /// Maximum number of line segments per grid-line / 3D-polyline draw (matches DX7's 0x4b0 = 1200 line cap).
 pub const MAX_GRID_LINES: usize = 0x4b0;
 
-/// How the terrain's textures are sampled: clamped, linear, MIP levels by point or linearly, anisotropic (GX's
+/// How the terrain's textures are sampled: clamped, linear, MIP levels by point or linearly, anisotropic (the
 /// texture filtering setting), the MIP bias.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TerrainSampler {
@@ -377,7 +377,7 @@ impl Default for TerrainSampler {
 
 impl TerrainSampler {
     /// The terrain textures' sampling (`EETerrainTable::LoadTexture`: MIP point, or linear when `trilinear`; bias
-    /// -1) under GX's texture filtering setting (1: MIP linear; 2: and anisotropic, 8).
+    /// -1) under the texture filtering setting (1: MIP linear; 2: and anisotropic, 8).
     pub fn for_settings(trilinear: bool, filtering: u32) -> TerrainSampler {
         TerrainSampler {
             mip_linear: trilinear || filtering >= 1,

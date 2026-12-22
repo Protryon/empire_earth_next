@@ -193,10 +193,3 @@ pub(crate) fn world_read_lock() {
 pub(crate) fn world_read_unlock() {
     crate::gamecpp::world_read_lock(false)
 }
-pub(crate) fn rasterizer_screen_count() -> u32 {
-    crate::gamecpp::rast::rast().screen_count() as u32
-}
-pub(crate) fn rasterizer_deactivate(owner: &crate::sim_world::WorldCell) -> i32 {
-    owner.graphics().with_gx(|gx| crate::gamecpp::rast::rast().deactivate(gx));
-    0 // kErrorOK
-}

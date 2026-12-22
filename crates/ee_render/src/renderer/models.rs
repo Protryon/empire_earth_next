@@ -384,7 +384,7 @@ pub struct ModelPiece {
     pub specular_power: f32,
     /// the piece's state: an index into [`ModelDraws::states`]
     pub state: u32,
-    /// the texture stage's MIP-map LOD bias (clamped to -16..15.99, matching GX)
+    /// the texture stage's MIP-map LOD bias (clamped to -16..15.99, as the original's)
     pub mip_map_bias: f32,
     /// the texture stage's addressing mode
     pub address_mode: AddressMode,

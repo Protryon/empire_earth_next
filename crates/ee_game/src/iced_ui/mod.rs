@@ -7,7 +7,7 @@
 //!   the toolkit runs its own events.
 //! - The graphics thread ([`draw_frame`], from `rts::graphics::render`): owns the screens and their iced runtime (the
 //!   renderer is not `Send`), loads each screen's pictures and fonts once, and draws the active screen into the frame
-//!   (GX's `draw_overlay`) at the game's pointer.
+//!   (`System::draw_overlay`) at the game's pointer.
 //! - The fixture ([`fixture_lines`], [`fixture_click`]): the active screen's probed widgets in `ui-state.txt` and a
 //!   click on one of them.
 //!

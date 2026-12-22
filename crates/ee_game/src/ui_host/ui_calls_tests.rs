@@ -42,16 +42,10 @@ fn resizes_the_game_screen() {
 fn changes_the_rasterizer() {
     let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
-    f.answer("rasterizer_screen_count", &[2, 2, 2]).answer("rasterizer_deactivate", &[0]);
     f.answer("menu_width", &[1024]).answer("menu_height", &[768]);
-    change_rasterizer(&mut f, &crate::sim_world::WorldCell::isolated(), 1, 0, sim_world);
+    change_rasterizer(&mut f, sim_world);
     let calls = f.calls();
-    assert!(calls.starts_with(
-        "game_window_client_origin()\nrasterizer_screen_count()\n\
-         rasterizer_release_screen(WorldCell { lock_ready: false, .. }, 0)\nrasterizer_screen_count()\nrasterizer_release_screen(WorldCell { lock_ready: false, .. }, 1)\nrasterizer_screen_count()\n\
-         delete_effect_batch_buffers()\nrasterizer_deactivate(WorldCell { lock_ready: false, .. })\nverify_rasterizer_deactivated(0)\nrasterizer_select(1)\n\
-         gfx_post_set_rasterizer(0)\nmenu_width()\nmenu_height()\ngame_window_width()"
-    ));
+    assert!(calls.starts_with("menu_width()\nmenu_height()\ngame_window_width()"));
     assert!(calls.ends_with("change_game_screen(1024, 768, false)\nmanager_relayout_all()\nmini_map()"));
 }
 

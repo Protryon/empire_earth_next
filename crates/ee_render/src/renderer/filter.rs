@@ -1,10 +1,11 @@
 //! `DX7Surface::Copy32BitWithFilter` / `Copy16BitWithFilter`: bilinear rectangle copy, pixel format through
-//! `GEUnpack*`/`GEPackColor` (C++-owned tables, reached through [`PixelOps`]).
+//! [`PixelOps`]: the filter the textures' MIP levels are made with.
 //!
 //! Golden: `golden_filter.txt`, printed by a scratch copy of the C++ loop (`DX7Surface.cpp`, the two functions, with
 //! the `GEPixelFormat` table of `Graphics Engine.cpp`), compiled with clang-cl -O1.
 
-use crate::dx7::vertex::round_to_int;
+use crate::ge::pixel;
+use crate::geval::vertarr::round_to_int;
 
 /// `GEUnpack*` and `GEPackColor` for one pixel format.
 pub trait PixelOps {
@@ -13,6 +14,28 @@ pub trait PixelOps {
     fn unpack_blue(&self, pixel: u32) -> u8;
     fn unpack_alpha(&self, pixel: u32) -> u8;
     fn pack(&self, red: i32, green: i32, blue: i32, alpha: i32) -> u32;
+}
+
+/// `GEUnpack*`/`GEPackColor` of the bilinear copy: the Graphics Engine's format tables ([`pixel`]).
+pub(crate) struct FormatOps(pub(crate) crate::gestate::PixelFormatId);
+
+impl PixelOps for FormatOps {
+    fn unpack_red(&self, p: u32) -> u8 {
+        pixel::unpack_red(self.0, p)
+    }
+    fn unpack_green(&self, p: u32) -> u8 {
+        pixel::unpack_green(self.0, p)
+    }
+    fn unpack_blue(&self, p: u32) -> u8 {
+        pixel::unpack_blue(self.0, p)
+    }
+    fn unpack_alpha(&self, p: u32) -> u8 {
+        pixel::unpack_alpha(self.0, p)
+    }
+    fn pack(&self, red: i32, green: i32, blue: i32, alpha: i32) -> u32 {
+        // `GEPackColor(format, (unsigned long)(long)red, ...)`
+        pixel::pack(self.0, red as u32, green as u32, blue as u32, alpha as u32)
+    }
 }
 
 /// A source/destination rectangle in float pixels (`GERectangle`'s left, top, right, bottom, right/bottom exclusive).

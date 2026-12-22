@@ -549,8 +549,8 @@ pub(crate) fn disp_game_size(
     width: EeScreensShimULongOut,
     height: EeScreensShimULongOut,
 ) {
-    use ee_render::gx::{gx::Platform, modes, plat::RealPlatform};
-    (*width.0, *height.0) = modes::game_size(&RealPlatform.display_info(), percent, windowed);
+    use ee_render::renderer::modes;
+    (*width.0, *height.0) = modes::game_size(&modes::display_info(), percent, windowed);
 }
 
 /// `gWorld.GetCurrentPlayer()->mSavedGroups.Reset(0x14, true)`.
@@ -1235,9 +1235,8 @@ pub(crate) fn mf_ghost_of_calamity(call: &FormCallHead, sim_world: &mut ee_sim::
     );
 }
 
-pub(crate) fn mf_fps(_call: &FormCallHead) -> f32 {
-    let scr = crate::ui_host::obj_direct::screen_index();
-    crate::gamecpp::rast::rast_on(scr).frames_per_second()
+pub(crate) fn mf_fps(call: &FormCallHead) -> f32 {
+    call.owner.and_then(|owner| owner.graphics().settings().with_screen(|s| s.frames_per_second)).unwrap_or(0.0)
 }
 
 pub(crate) fn mff_read_bool(mut file: FileHandle, field: &mut bool) -> i64 {
@@ -1803,14 +1802,6 @@ pub(crate) fn uim_capture_event_free(capture: usize) {
     ScreenCapture::release_event(capture);
 }
 
-pub(crate) fn uim_capture_width(capture: usize) -> i64 {
-    ScreenCapture::get(capture).map_or(-1, |request| request.width as i64)
-}
-
-pub(crate) fn uim_capture_surface_release(capture: usize) {
-    ScreenCapture::release_surface(capture);
-}
-
 /// `ESVerify(__FILE__, line, "TSScheduler::CreateEvent(theCapture->mCaptureComplete) == keseOK")`.
 pub(crate) fn uim_verify(line: u32) {
     ee_base::error::verify(
@@ -1853,31 +1844,6 @@ pub(crate) fn ui_set_music_volume(volume: f32) {
 /// `gConductor->GetConductor().GetVolume()`.
 pub(crate) fn conductor_volume() -> f32 {
     crate::gamecpp::persist_save::volume(true)
-}
-
-/// `gRasterizer->GetScreen(index)->Release(gGameWindow)`.
-pub(crate) fn rasterizer_release_screen(
-    owner: &crate::sim_world::WorldCell,
-    index: u32,
-    sim_world: &mut ee_sim::World,
-) {
-    crate::gamecpp::app_direct_ops::release_window_on(&owner.graphics(), index, sim_world);
-}
-
-/// `ESVERIFY_AT(result == keseOK, 252)`.
-pub(crate) fn verify_rasterizer_deactivated(result: i32) {
-    if result != 0 {
-        ee_base::error::verify(
-            "C:\\EEX\\Empire Earth\\User Interface Thread\\EEUserInterface.cpp",
-            252,
-            "inResult == keseOK",
-        );
-    }
-}
-
-/// `gRasterizer = GERasterizer::GetRasterizer(index)`.
-pub(crate) fn rasterizer_select(index: i32) {
-    crate::gamecpp::rast::select(ee_render::ge::rastobj::list::get(index as usize));
 }
 
 /// `gWorld.mLobbyOptions.mMapType = UWideString(reinterpret_cast<FSFile*>(file)->GetFile())`.

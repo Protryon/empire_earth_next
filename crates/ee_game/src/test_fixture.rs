@@ -189,16 +189,7 @@ pub fn fixture_direct(
             .unwrap_or(0)
         }
         Op::Window => {
-            if gc::rast::current().is_none() {
-                return Some(0);
-            }
-            // There is no screen during rasterizer reactivation after settings changes.
-            let screen = gc::rast::screen_index();
-            if screen >= gc::rast::rast().screen_count() {
-                return Some(0);
-            }
-            let window = gc::rast::rast_on(screen).window_handle();
-            let Some((width, height)) = ee_render::ge::smallobj::window_client_size(window) else { return Some(0) };
+            let Some((width, height)) = gc::published_window_size() else { return Some(0) };
             c.i[0] = i64::from(width);
             c.i[1] = i64::from(height);
             1

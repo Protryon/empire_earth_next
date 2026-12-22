@@ -1,6 +1,6 @@
 //! The iced UI shell (docs/progress/iced-migration-plan.md, MODERNIZATION_PLAN E3).
 //!
-//! iced draws into the game's back buffer on the game's own wgpu device (GX's `draw_overlay`), after the game's
+//! iced draws into the game's back buffer on the game's own wgpu device (`System::draw_overlay`), after the game's
 //! frame and before its software pointer, so the pointer stays on top and the fixture's frame captures show the UI.
 //! The game owns the winit loop and [`events`] turns its platform events into iced's.
 //!

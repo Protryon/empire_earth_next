@@ -691,9 +691,9 @@ pub fn tp_campaign_built_in(text: EeScreensShimText, sim_world: &mut ee_sim::Wor
     cem_built_in(text, sim_world)
 }
 
-/// `GERasterizer::GetRasterizerCount()`.
+/// The renderers the settings list: one.
 pub fn rasterizer_count() -> u32 {
-    ee_render::ge::rastobj::list::count() as u32
+    1
 }
 
 pub fn gv_rasterizer_count() -> u32 {
@@ -797,7 +797,7 @@ pub fn gv_conductor() -> usize {
 
 /// `GERasterizer::GetRasterizer(index) == gRasterizer`.
 pub fn gv_rasterizer_is_current(index: u32) -> bool {
-    ee_render::ge::rastobj::list::get(index as usize) == crate::gamecpp::rast::current()
+    index == 0
 }
 
 /// Fixed-size output names shared between enumeration and selection.
@@ -909,57 +909,42 @@ pub fn gt_map_type(options: usize, out: EeScreensShimOut) {
     str_direct::out_wide(out, options + gobj::OPT_MAP_TYPE);
 }
 
-// ---- the display devices (LLE/UI round 11: the list is Rust's, gamecpp utilities.rs `display_list`; the C++
-// vector `gDisplayRasterizers` and its shims are gone)
+// ---- the display devices: one renderer on one display (gamecpp utilities.rs)
 
-use crate::gamecpp::utilities::display_list;
+use crate::gamecpp::utilities::{DISPLAY_NAME, RENDERER_NAME};
 
 /// `EEShimOut(out, text)` of bytes.
 fn shim_out(o: EeScreensShimOut, text: &[u8]) {
     o.0.extend_from_slice(text);
 }
 
-/// The display list's rasterizer count (`gDisplayRasterizers.size()`).
-fn rasterizers() -> usize {
-    display_list(|d| d.len())
-}
-
-/// Screen `s` of rasterizer `r`'s screen count (0 past the end).
-fn screens_of(r: usize) -> usize {
-    display_list(|d| d.get(r).map_or(0, |z| z.screens.len()))
-}
-
-/// `gDisplayRasterizers.size()`.
+/// The renderers the settings list.
 pub fn display_rasterizer_count() -> u32 {
-    rasterizers() as u32
+    rasterizer_count()
 }
 
-/// `gDisplayRasterizers[index].mName`.
+/// The renderer's name ("" past the end).
 pub fn display_rasterizer_name(index: u32, o: EeScreensShimOut) {
-    let name = display_list(|d| d.get(index as usize).map(|z| z.name.clone()).unwrap_or_default());
-    shim_out(o, &name);
+    rasterizer_name(index, o);
 }
 
-/// `gDisplayRasterizers[rasterizer].mScreens.size()`.
+/// The displays of renderer `rasterizer`.
 pub fn display_screen_count(rasterizer: u32) -> u32 {
-    screens_of(rasterizer as usize) as u32
+    u32::from(rasterizer < rasterizer_count())
 }
 
-/// `gDisplayRasterizers[rasterizer].mScreens[screen].mName`.
+/// The display's name ("" past the end).
 pub fn display_screen_name(rasterizer: u32, screen: u32, o: EeScreensShimOut) {
-    let name = display_list(|d| {
-        d.get(rasterizer as usize)
-            .and_then(|z| z.screens.get(screen as usize))
-            .map(|c| c.name.clone())
-            .unwrap_or_default()
-    });
-    shim_out(o, &name);
+    if (rasterizer, screen) == (0, 0) {
+        shim_out(o, DISPLAY_NAME.as_bytes());
+    }
 }
 
-/// `GERasterizer::GetRasterizer(index)->GetName()`.
+/// The renderer's name ("" past the end).
 pub fn rasterizer_name(index: u32, o: EeScreensShimOut) {
-    let r = ee_render::ge::rastobj::list::get(index as usize);
-    shim_out(o, &crate::gamecpp::rast::rast_of(r, 0).name());
+    if index == 0 {
+        shim_out(o, RENDERER_NAME.as_bytes());
+    }
 }
 
 pub fn gv_display_rasterizers() -> u32 {

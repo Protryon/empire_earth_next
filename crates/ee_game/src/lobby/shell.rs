@@ -405,8 +405,8 @@ mod game {
     }
 
     fn back_buffer_size() -> Option<[i32; 2]> {
-        let surface = crate::gamecpp::rast::rast().secondary_surface()?;
-        Some(crate::rts::ge_direct::surface_size(surface).map(|side| side as i32))
+        let (width, height) = crate::rts::graphics::current_graphics()?.settings().with_screen(|s| s.frame)??;
+        Some([width as i32, height as i32])
     }
 
     fn set_pointer(pointer: i32) {
