@@ -298,7 +298,7 @@ impl Tick {
                 }
             }
             let Some(state) = LiveNext::existing(&cp.objects) else { continue };
-            if state.apply(|s| s.lua.as_ref().is_some_and(|vm| !vm.replay_matches(store, world, me))) {
+            if state.apply(|s| s.lua.as_ref().is_some_and(|vm| !vm.replay_matches(world, me))) {
                 return Err("AI replay interpreter replaced");
             }
         }
@@ -489,7 +489,7 @@ impl<'a> Run<'a> {
                 Work::Run(player, mut lua) => {
                     lua.set_installed_time(scripts.installed_time);
                     let Phase::Micro(micro) = &mut self.phase else { unreachable!() };
-                    let (lua, outcome) = micro_script(time, player, lua);
+                    let (lua, outcome) = micro_script(&scripts.source.binding(), time, player, lua);
                     micro.returned = Some((player, lua));
                     match outcome {
                         Ok(pending) => micro.pending = pending,

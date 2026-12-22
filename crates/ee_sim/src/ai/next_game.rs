@@ -59,7 +59,7 @@ pub struct ScriptInputs<'a> {
 }
 
 impl<'a> ScriptInputs<'a> {
-    /// Gameplay interpreters retain the cell and a publication identity.
+    /// Gameplay interpreters retain a publication identity.
     /// Neither a temporary read token nor a borrowed record may escape.
     pub(crate) fn new(
         owner: &'static dyn crate::world::game_hooks::GameWorld,
@@ -2047,15 +2047,16 @@ fn new_host(session: &Arc<Session>, seed: u64, me: CpHandle, scripts: Option<Scr
         memory_limit: 32 << 20,
         budget: 2_000_000,
         read: Some(Box::new(move |path: &str| source.module(path))),
-        write: scripts.map(|s| {
-            let binding = s.source.binding();
-            Arc::new(move |text: &CStr| print(binding.owner(), me, text)) as lua_host::WriteFn
+        write: scripts.map(|_| {
+            Arc::new(move |owner: Option<&lua_host::BindingOwner>, text: &CStr| {
+                print(owner.expect("a gameplay script prints in its World").owner(), me, text)
+            }) as lua_host::WriteFn
         }),
         check_memory: true,
-        world: scripts.map(|s| (s.world.publication(), s.source.binding())),
+        world: scripts.map(|s| s.world.publication()),
         open: scripts.map(|_| (crate::ai::units_bind::ee_ai_units_open as lua_host::OpenFn, me)),
     };
-    LuaHost::new(config)
+    LuaHost::new(config, scripts.map(|s| s.source.binding()).as_ref())
 }
 
 fn last_error(h: &LuaHost) -> (u32, Vec<u8>) {
@@ -2075,10 +2076,11 @@ fn open(
     store: &crate::world::game_hooks::WorldStore,
 ) -> bool {
     let mut lua = new_host(session, seed, me, Some(scripts));
+    let owner = &scripts.source.binding();
     lua.set_installed_time(scripts.installed_time);
     let module = cstr(script);
     let name = String::from_utf8_lossy(script);
-    if !lua.load(Some(&module), false) {
+    if !lua.load(Some(owner), Some(&module), false) {
         let (st, e) = last_error(&lua);
         store_lua(store, me, lua);
         script_error(session, store, me, "load", st, &e);
@@ -2087,7 +2089,7 @@ fn open(
     let restore =
         edit_state(store, me, |s| std::mem::take(&mut s.restore).then(|| std::mem::take(&mut s.restore_bytes)));
     if let Some(bytes) = restore {
-        if !lua.restore_memory(&bytes) {
+        if !lua.restore_memory(Some(owner), &bytes) {
             let (st, e) = last_error(&lua);
             store_lua(store, me, lua);
             script_error(session, store, me, "restore", st, &e);
@@ -2284,6 +2286,7 @@ fn strategy_step(
             return;
         }
     };
+    let owner = &scripts.source.binding();
     lua.set_installed_time(scripts.installed_time);
     let value = {
         let source = lua.session();
@@ -2292,7 +2295,7 @@ fn strategy_step(
     let mut orders = Value::Nil;
     let mut found = false;
     if !started {
-        if !lua.entry(c"init", true, &value, 0, &mut orders, &mut found) {
+        if !lua.entry(Some(owner), c"init", true, &value, 0, &mut orders, &mut found) {
             let (st, e) = last_error(&lua);
             script_error(session, store, me, "init", st, &e);
         } else {
@@ -2300,7 +2303,7 @@ fn strategy_step(
             run_orders(store, session, me, &orders, "init");
         }
     }
-    let ok = lua.entry(c"step", false, &value, 0, &mut orders, &mut found);
+    let ok = lua.entry(Some(owner), c"step", false, &value, 0, &mut orders, &mut found);
     if !ok {
         let (st, e) = last_error(&lua);
         store_lua(store, me, lua);
@@ -2333,7 +2336,7 @@ fn shadow_step(me: CpHandle, view: &Rc<Value>, orders: &Value, store: &crate::wo
     let mut theirs = Value::Nil;
     let mut found = false;
     let (mut live, mut restored) = (Vec::new(), Vec::new());
-    let ok = shadow.entry(c"step", false, view, 0, &mut theirs, &mut found)
+    let ok = shadow.entry(None, c"step", false, view, 0, &mut theirs, &mut found)
         && shadow.save_memory(&mut restored)
         && edit_state(store, me, |s| s.lua.take()).is_some_and(|mut lua| {
             let saved = lua.save_memory(&mut live);
@@ -2459,7 +2462,7 @@ fn save_check(world: &crate::World, me: CpHandle, s: &LiveNext, bytes: &[u8]) {
     if ok && copy.restore {
         let mut shadow = new_host(session, 0, me, None);
         let module = cstr(&copy.script);
-        restored = shadow.load(Some(&module), false) && shadow.restore_memory(&copy.restore_bytes);
+        restored = shadow.load(None, Some(&module), false) && shadow.restore_memory(None, &copy.restore_bytes);
         if restored {
             drop(s.apply(|s| s.shadow.replace(shadow)));
         } else {
@@ -2619,11 +2622,16 @@ pub fn next_load(
 use crate::ai::units_state::{MicroDeadline, MICRO_BUDGET, MICRO_NONE};
 
 /// Run only after the scheduler commits the next deadline and releases the World.
-fn micro_script(time: u32, cp: CpHandle, mut lua: LuaHost) -> (LuaHost, Result<Option<MicroDeadline>, MicroError>) {
+fn micro_script(
+    owner: &lua_host::BindingOwner,
+    time: u32,
+    cp: CpHandle,
+    mut lua: LuaHost,
+) -> (LuaHost, Result<Option<MicroDeadline>, MicroError>) {
     let arg = Rc::new(Value::Map(vec![(OwnedKey::Name("time"), Value::Int(time as i64))]));
     let mut result = Value::Nil;
     let mut found = false;
-    let ok = lua.entry(c"micro", true, &arg, MICRO_BUDGET, &mut result, &mut found);
+    let ok = lua.entry(Some(owner), c"micro", true, &arg, MICRO_BUDGET, &mut result, &mut found);
     let outcome = if ok {
         Ok((!found).then_some(MicroDeadline { player: cp, time: MICRO_NONE, due: false }))
     } else {
