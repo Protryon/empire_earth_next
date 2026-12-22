@@ -259,7 +259,7 @@ impl Application<'_> {
     /// or settled its predecessor. Staged callers get their capture pause
     /// even on refusal. A direct import with no effects can settle now.
     fn advance(&mut self, step: ChoiceStep<'_>, sim_world: &mut crate::World) -> Option<()> {
-        (|world: &mut crate::World| {
+        self.owner.update_in(sim_world, |world| {
             let pause = match step {
                 ChoiceStep::Open { source, name, staged } => {
                     self.player = resolve_player(world, source);
@@ -295,7 +295,7 @@ impl Application<'_> {
                 self.settle(world);
             }
             Some(())
-        })(sim_world)
+        })
     }
 
     fn settle(&self, world: &mut crate::World) {
@@ -558,7 +558,8 @@ impl Session<'_> {
     }
 
     fn edit(&self, index: i32, change: PlayerChange, sim_world: &mut crate::World) -> Option<(BoundTree, TechNodeId)> {
-        CivilizationEdit::new(sim_world, Roster::Slot(index as usize)).change(change)
+        self.owner
+            .update_in(sim_world, |world| CivilizationEdit::new(world, Roster::Slot(index as usize)).change(change))
     }
 }
 
@@ -580,7 +581,9 @@ impl CivHost for Session<'_> {
     fn apply_stats(&mut self, player: i32, batch: civ_apply::StatBatch<'_>, sim_world: &mut crate::World) {
         let mut walk = StatWalk { batch, active: None };
         while walk.pending() {
-            let next = walk.advance(CivilizationEdit::new(sim_world, Roster::Slot(player as usize)));
+            let next = self.owner.update_in(sim_world, |world| {
+                walk.advance(CivilizationEdit::new(world, Roster::Slot(player as usize)))
+            });
             match next {
                 Some(Resume::Health(post)) => post.apply(self.owner, sim_world),
                 Some(Resume::Area(group)) => crate::units::group_obj::show_selection_areas(

@@ -633,6 +633,16 @@ impl dyn GameWorld + '_ {
         std::ptr::eq(sim_world.shared.as_ref(), recipient).then(|| sim_world.draw())
     }
 
+    /// Edit the world at hand, then present what the edit queued: [`Self::update`] for a caller that already holds
+    /// the world. A step that pauses for its outputs, or whose effects read the world when they are presented,
+    /// needs this. Calling the step alone leaves its records queued until some later step presents them.
+    #[track_caller]
+    pub fn update_in<R>(&self, sim_world: &mut crate::World, f: impl FnOnce(&mut crate::World) -> R) -> R {
+        let result = f(sim_world);
+        self.flush_outputs_in(sim_world);
+        result
+    }
+
     /// Present queued records before resuming an operation that depends on callbacks.
     #[track_caller]
     pub fn flush_outputs_in(&self, sim_world: &mut crate::World) {
@@ -1167,6 +1177,21 @@ mod phase_tests {
         assert!(session.delivered.lock().unwrap().is_empty());
         notify(owner, 2);
         assert_eq!(*session.delivered.lock().unwrap(), [vec![notice(1), notice(2)]]);
+    }
+
+    /// A step under an explicit world must see its outputs presented before the next step: a shot's flash and trail
+    /// read the weapon tag before the shot moves on to the next one.
+    #[test]
+    fn a_step_in_a_held_world_presents_its_outputs_before_the_next_step() {
+        let session = Session::default();
+        let owner: &dyn GameWorld = &session;
+        let sim_world = &mut crate::World::new();
+        for unit in [1_u8, 2] {
+            assert_eq!(owner.update_in(sim_world, |world| (world.improvement_rejected(vec![unit]), unit).1), unit);
+            assert!(!sim_world.has_outputs());
+            assert_eq!(session.delivered.lock().unwrap().len(), usize::from(unit));
+        }
+        assert_eq!(*session.delivered.lock().unwrap(), [vec![notice(1)], vec![notice(2)]]);
     }
 
     #[test]

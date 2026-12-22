@@ -304,11 +304,11 @@ pub fn set_player_game_result(
 }
 
 pub(crate) fn finish_result(
-    _owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
     mut result: ee_sim::units::game_over::SeatResult,
     sim_world: &mut ee_sim::World,
 ) {
-    while let Some(next) = result.advance(sim_world) {
+    while let Some(next) = owner.update_in(sim_world, |world| result.advance(world)) {
         result = next;
     }
 }

@@ -2301,8 +2301,7 @@ impl TechHost for TreeWalk<'_> {
         change: impl FnOnce(&mut store::TechStore) -> (R, NodeNotice),
         sim_world: &mut crate::World,
     ) -> R {
-        let (result, pending) = {
-            let world = &mut *sim_world;
+        let (result, pending) = self.owner.update_in(sim_world, |world| {
             let tree = TreeMutation::new(world, self.t.0);
             let (result, notice) = change(tree.world.tech_mut());
             let pending = match notice {
@@ -2321,7 +2320,7 @@ impl TechHost for TreeWalk<'_> {
                 NodeNotice::Event { .. } => None::<crate::scenario::event::PendingEvent>,
             };
             (result, pending)
-        };
+        });
         #[cfg(not(test))]
         if let Some(event) = pending {
             event.dispatch(self.owner, sim_world);

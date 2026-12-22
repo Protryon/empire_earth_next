@@ -1437,7 +1437,7 @@ impl RosterEdit {
             clearance: Default::default(),
         };
         loop {
-            match walk.advance(sim_world, player, unit) {
+            match owner.update_in(sim_world, |world| walk.advance(world, player, unit)) {
                 #[cfg(not(test))]
                 RosterResult::Pulse { player, camouflage } => {
                     let mut changes = super::player::refs_of(owner, player).expect("completion owner");

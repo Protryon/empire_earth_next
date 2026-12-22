@@ -676,11 +676,10 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
     ) -> [bool; N] {
         #[cfg(not(test))]
         {
-            {
-                let world = &mut *sim_world;
+            self.world_owner().update_in(sim_world, |world| {
                 let mut step = super::step::UnitStep::for_tick(world, unit);
                 changes.map(|change| step.change(change))
-            }
+            })
         }
         #[cfg(test)]
         {
@@ -1364,7 +1363,7 @@ impl UnitRelease {
         let mut source = source.into();
         let mut pass = DrainPass { release: self, slots, before, death: DeathPass::default() };
         loop {
-            let (unit, call) = pass.advance(sim_world, source);
+            let (unit, call) = h.world_owner().update_in(sim_world, |world| pass.advance(world, source));
             source = unit.into();
             match call {
                 DrainPause::Done(sound) => return sound,
@@ -2034,7 +2033,7 @@ impl Completion {
         let site = media.map(|(player, _)| (player, building));
         let mut phase = SitePhase::Start;
         loop {
-            let action = self.advance_site(sim_world, media.take(), site, phase);
+            let action = owner.update_in(sim_world, |world| self.advance_site(world, media.take(), site, phase));
             match action {
                 PartAction::Site(next) => {
                     if matches!(next, SitePhase::AfterWall) {
@@ -2352,7 +2351,7 @@ impl CommandChange {
         };
         let mut pass = CommandPass { health, request: Some(self), recipient: None, install: None };
         loop {
-            let result = pass.advance(sim_world, source);
+            let result = owner.update_in(sim_world, |world| pass.advance(world, source));
             match result {
                 ControlFlow::Continue((actor, pause)) => {
                     match pause {
@@ -2577,7 +2576,7 @@ impl AnimationChange {
         let mut phase = Phase::Begin;
         let mut after = None;
         loop {
-            let change = advance(sim_world, phase, &mut after);
+            let change = h.world_owner().update_in(sim_world, |world| advance(world, phase, &mut after));
             phase = match change {
                 None => return,
                 Some(ControlFlow::Continue((model, frame, target))) => Phase::Install(model, frame, target.replace()),

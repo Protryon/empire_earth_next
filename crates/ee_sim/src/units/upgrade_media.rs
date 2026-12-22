@@ -685,7 +685,7 @@ impl UpgradeRequest {
             // delivers its sound before advancing to the next slot.
             owner.flush_before_transaction(sim_world);
             let mut driver = UpgradeDriver::new(self);
-            while let Some(work) = driver.advance(sim_world) {
+            while let Some(work) = owner.update_in(sim_world, |world| driver.advance(world)) {
                 driver.deliver(owner, work, sim_world);
             }
         }
