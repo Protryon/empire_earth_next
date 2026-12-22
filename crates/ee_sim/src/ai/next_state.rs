@@ -81,9 +81,9 @@ pub(crate) struct Capabilities {
 /// A player owns its strategy. Saving and the site queries reach it through
 /// a shared World borrow, so it is a cell. Resolve it again after any Lua
 /// call: the script can replace the strategy. Never run or drop an
-/// interpreter while editing its strategy.
+/// interpreter while editing its strategy. The box keeps moving a strategy cheap.
 #[derive(Default)]
-pub(crate) struct LiveNext(std::cell::RefCell<NextState>);
+pub(crate) struct LiveNext(Box<std::cell::RefCell<NextState>>);
 
 impl std::fmt::Debug for LiveNext {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
