@@ -52,7 +52,6 @@ ALLOWED = {
     'units/upgrade_media.rs': 8,
     "units/uu_note.rs": 2,
     'world/camera_targets.rs': 6,
-    'world/effects.rs': 8,
     'world/game_hooks.rs': 5,
     'world/game_log.rs': 7,
     'world/graphic_effects.rs': 5,
