@@ -599,18 +599,31 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
         .update(|sim_world| fixture_scene(Some(header))
             .records(|records| records.saved(u32::MAX).selected_by(0), sim_world)));
     assert_eq!(read(ScenarioRead::MapTileDry(-1, -1)), Some(0));
+    let member = crate::scenario::objeval::MemberCheck { index: 0, include_dead: true };
     fixture_scene(None).owner().update(|sim_world| {
         fixture_scene(Some(header)).records(
             |records| {
                 use crate::scenario::placement::PlacementSource;
                 assert_eq!(records.live_lists().object(0).unwrap().mUnits.items, [SOLDIER as u32]);
-                let selection = records
-                    .object_selection(id, Some(crate::scenario::objeval::MemberCheck { index: 0, include_dead: true }));
+                let selection = records.object_selection(id, Some(member));
                 assert_eq!(selection.count, 1);
-                assert!(selection.candidate.is_none()); // no installed player bucket
+                // The header's roster names the player whose bucket holds the soldier.
+                assert_eq!(selection.candidate.unwrap().id, SOLDIER as i32);
                 assert_eq!(records.saved(u32::MAX).attribute(0, false), 0);
                 assert_eq!(records.placement_sources(0, 1), [PlacementSource::Radius(1, 1, 5.5)]);
                 assert_eq!(records.attribute(u32::MAX, 0, false), 0);
+            },
+            sim_world,
+        )
+    });
+    fixture_scene(None).owner().update(|sim_world| {
+        let player = sim_world.player_by_handle_mut(fixture.player_addr as u64).unwrap();
+        player.buckets[SOLDIER as usize & 0x7f] = Default::default();
+        fixture_scene(Some(header)).records(
+            |records| {
+                let selection = records.object_selection(id, Some(member));
+                assert_eq!(selection.count, 1);
+                assert!(selection.candidate.is_none()); // the object still names a soldier no bucket holds
             },
             sim_world,
         )
