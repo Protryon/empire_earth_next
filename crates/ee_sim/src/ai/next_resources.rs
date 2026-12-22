@@ -94,7 +94,7 @@ mod tests {
         let mut lists = EeCpLists::default();
         lists.centers.push(CpCenter { main: 7, active: true, units: vec![9, 8, 7] });
         player.computer_mut().unwrap().fields.mLists = Some(Box::new(lists));
-        let me = CpHandle(world.register_unplaced_player(player));
+        let me = CpHandle(crate::ids::PlayerHandle::from_u64(world.register_unplaced_player(player)).unwrap());
         world.unit_ids.register(7, unit);
         world.unit_ids.register(9, unit + 1);
         (world, me)
@@ -122,7 +122,7 @@ mod tests {
         assert!(std::ptr::eq(objects, &player.computer().unwrap().objects));
         assert!(a.select_in(&second).is_none());
         assert!(b.select_in(&first).is_none());
-        assert!(CpHandle::default().select_in(&first).is_none());
+        assert!(CpHandle(crate::ids::PlayerHandle::fixture(0xdead_beef)).select_in(&first).is_none());
     }
 
     #[test]

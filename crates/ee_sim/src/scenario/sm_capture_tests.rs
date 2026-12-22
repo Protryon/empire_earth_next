@@ -16,9 +16,8 @@ struct Table {
     seed: u32,
     players: usize,
     files: Files,
-    header: Option<Box<crate::world::view_tests::FakeWorld>>,
-    /// `header`, once it is published in the World of the test.
-    published: Option<crate::world::Header>,
+    /// The header published in the World of the test.
+    header: Option<crate::world::Header>,
     physics: Option<super::super::entry::ScenarioPhysics>,
 }
 
@@ -79,7 +78,7 @@ impl CaptureWorld for Table {
     type Files = Files;
     fn source(&mut self) -> (crate::scenario::world_views::ScenarioContext<'_>, &mut Files) {
         {
-            let mut scene = crate::scenario::world_views::fixture_scene(self.published);
+            let mut scene = crate::scenario::world_views::fixture_scene(self.header);
             scene.physics = self.physics;
             (scene, &mut self.files)
         }
@@ -88,8 +87,9 @@ impl CaptureWorld for Table {
     fn seed(&mut self, _: &crate::World) -> u32 {
         self.seed
     }
-    fn scene(&mut self, _: &crate::World) -> CaptureScene {
-        CaptureScene { manager: self.manager, cinematic: self.header.as_ref().is_some_and(|w| w.fields.mInCinematic) }
+    fn scene(&mut self, sim_world: &crate::World) -> CaptureScene {
+        let cinematic = self.header.is_some_and(|header| header.of(sim_world).in_cinematic());
+        CaptureScene { manager: self.manager, cinematic }
     }
     fn player_count(&mut self, _sim_world: &crate::World) -> usize {
         self.players
@@ -355,7 +355,9 @@ fn an_effect_world_uses_the_admitted_input_count_and_walks_the_units() {
         let unit = world.units_mut().get_mut(f.soldier_id).unwrap();
         unit.tile_node = Some(crate::world::unit::RtsUnitLink { next: f.tree_addr, prev: 0 });
     });
-    w.header.get_or_insert_with(Default::default).rts.mGameSpeed = 2.0;
+    let mut header = crate::world::view_tests::FakeWorld::default();
+    header.rts.mGameSpeed = 2.0;
+    w.header = Some(header.publish_installed());
     crate::scenario::world_views::fixture_scene(None)
         .owner()
         .update(|sim_world| effect_world(&mut w, eid.to_raw(), (0, 0), sim_world));
@@ -771,7 +773,8 @@ fn player_attribute_uses_the_retained_slot_and_saves_groups_before_pending() {
     });
     let mut header = Box::<crate::world::view_tests::FakeWorld>::default();
     header.rts.mPlayers[2] = handle as usize;
-    let mut table = Table { manager: manager.to_raw(), seed: 91, header: Some(header), ..Default::default() };
+    let mut table =
+        Table { manager: manager.to_raw(), seed: 91, header: Some(header.publish_installed()), ..Default::default() };
     crate::scenario::world_views::fixture_scene(None)
         .owner()
         .update(|sim_world| player_attribute(&mut table, 2, 1, 2, 3, 9, (0, 0), sim_world));

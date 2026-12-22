@@ -15,7 +15,7 @@ use crate::world::UnitView;
 pub(super) struct GiveTribute {
     pub from: CpHandle,
     pub sender: i32,
-    pub to: u64,
+    pub to: crate::ids::PlayerHandle,
     pub receiver: Option<CpHandle>,
     pub amounts: [i32; 5],
 }
@@ -29,8 +29,8 @@ impl crate::units::player::PlayerMutation for GiveTribute {
             }
             let resource = RESOURCE_FOOD as i32 + k as i32;
             let transfer = crate::units::player_stats::Tribute { resource, amount };
-            crate::units::player_kind::take_resource_in(world, self.from.0, resource, amount);
-            transfer.transfer_in(world, self.from.0, self.to);
+            crate::units::player_kind::take_resource_in(world, self.from.0.raw_u64(), resource, amount);
+            transfer.transfer_in(world, self.from.0.raw_u64(), self.to.raw_u64());
             if let Some(receiver) = self.receiver {
                 crate::ai::next_game::record_tribute(world, receiver, self.sender, amount);
             }
@@ -51,7 +51,7 @@ pub(super) fn epoch_class(world: &crate::World, g: &CommandSeat<'_>, kind: Forti
     let scope = crate::cp::place_capture::placement_in(
         world,
         &g.me.view(world).expect("registered player").player().ai_session().recording,
-        g.me_handle.0,
+        g.me_handle.0.raw_u64(),
         kind as u32,
     );
     let epoch = g
@@ -114,7 +114,7 @@ pub(in crate::ai) fn enemy_near_all(world: &mut crate::World, g: &CommandSeat<'_
         .into_iter()
         .filter_map(|handle| UnitView::from_world_handle(world, handle as u64))
         .filter(|v| {
-            let theirs = v.player_in(world).is_none_or(|q| q.handle() != g.me_handle.0);
+            let theirs = v.player_in(world).is_none_or(|q| q.handle() != g.me_handle.0.raw_u64());
             let attack = v.stats().map_or(0.0, |s| s.upgrade().fields.mAttack);
             theirs && active_threat(v.hit_points(), attack, v.complex_fields().mTargetSearchTimer)
         })

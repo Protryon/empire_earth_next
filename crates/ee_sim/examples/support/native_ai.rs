@@ -165,7 +165,7 @@ fn saved_micro_loads_nested_modules_before_restoring_the_seat_rng() {
     world.set_standalone_rate(2, 1.);
     let later = SavedSchedule { next_player: 0, next_time: 10000 };
     schedule::restore_installed_players(&mut world, later).unwrap();
-    let player = world.player_handle(id);
+    let player = world.player_key(id).unwrap();
     let cp = CpHandle::from(player);
     assert!(units_bind::units_load(&mut world, cp, &units_save::encode(&Default::default())));
     let store = Arc::new(WorldStore::new(world));
@@ -184,7 +184,7 @@ fn saved_micro_loads_nested_modules_before_restoring_the_seat_rng() {
     assert_eq!(store.inspect(schedule::snapshot), later);
     let mut bytes = Vec::new();
     assert!(store.inspect(|sim_world| next_game::next_save(store.as_ref(), cp, &mut bytes, sim_world)));
-    let mut retirement = Some(PlayerRetirement::reset_scripts(player));
+    let mut retirement = Some(PlayerRetirement::reset_scripts(player.raw_u64()));
     while let Some(step) = retirement {
         retirement = store
             .update(|sim_world| step.advance(sim_world).continue_value().unwrap().resume(store.as_ref(), sim_world));
