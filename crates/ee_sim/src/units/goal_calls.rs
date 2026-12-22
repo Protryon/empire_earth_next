@@ -1,6 +1,6 @@
 //! Operations on generational goal keys.
 use super::goal_spec::{make_from, Construction};
-use crate::ids::GoalId;
+use crate::ids::{GoalId, UnitHandle};
 use crate::units::goal_obj::{GoalMutation, GoalSeed, UnloadOrder};
 use crate::units::location::EeUnitsLocationGoal;
 use crate::units::rust_goal::EeUnitsGoalIo;
@@ -32,7 +32,7 @@ impl WorkerTarget {
                 Self { unit: b.target(), site: Some((b.player, b.target_type)), gather_waiting: None }
             }
             (crate::combat::goal_dispatch::GOAL_ATTACK_UNIT, GoalKind::AttackUnit(a)) => {
-                Self { unit: a.target, ..Self::default() }
+                Self { unit: UnitHandle::opt_u64(a.target), ..Self::default() }
             }
             _ => Self::default(),
         }
@@ -325,7 +325,9 @@ pub fn visual_target_in(world: &crate::World, goal: impl Into<Option<GoalId>>) -
     let order = world.goals().get(goal)?;
     let target = match &order.state {
         GoalKind::Load(load) if order.kind == super::load::GOAL_LOAD_GARRISON => load.container(),
-        GoalKind::AttackUnit(attack) if order.kind == crate::combat::goal_dispatch::GOAL_ATTACK_UNIT => attack.target,
+        GoalKind::AttackUnit(attack) if order.kind == crate::combat::goal_dispatch::GOAL_ATTACK_UNIT => {
+            UnitHandle::opt_u64(attack.target)
+        }
         _ => return None,
     };
     world.units().id_of_handle(target)
@@ -683,7 +685,11 @@ mod tests {
         owner.update(|w| {
             w.goals_mut().set_kind_state(
                 id,
-                crate::world::GoalKind::Heal(EeCombatHealGoal { target: 17, elapsed: 8, ..Default::default() }),
+                crate::world::GoalKind::Heal(EeCombatHealGoal {
+                    target: UnitHandle::from_raw(17),
+                    elapsed: 8,
+                    ..Default::default()
+                }),
             )
         });
         let nan = f32::from_bits(0x7fc00123);
@@ -692,7 +698,7 @@ mod tests {
         assert_eq!([p.x, p.y, p.z].map(f32::to_bits), [-0.0, nan, 2.25].map(f32::to_bits));
         assert_eq!(owner.inspect(|w| goal_location_yaw_any_in(w, id)), 0.0);
         let state = owner.update(|sim_world| heal_of_for(owner, Some(id), sim_world));
-        assert_eq!((state.target, state.elapsed), (17, 8));
+        assert_eq!((state.target, state.elapsed), (UnitHandle::from_raw(17), 8));
     }
 
     #[test]
@@ -717,7 +723,10 @@ mod tests {
         let goal = world.goals_mut().alloc(GOAL_ATTACK_UNIT, false, 0);
         world.goals_mut().set_kind_state(
             goal,
-            crate::world::GoalKind::AttackUnit(EeCombatAttackGoal { target, ..Default::default() }),
+            crate::world::GoalKind::AttackUnit(EeCombatAttackGoal {
+                target: UnitHandle::from_u64(target),
+                ..Default::default()
+            }),
         );
         let holders = world.units().holders(unit);
         assert_eq!(visual_target_in(&world, goal), Some(unit));

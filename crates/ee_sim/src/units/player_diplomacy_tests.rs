@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::PlayerHandle;
 
 use crate::units::player::EeUnitsPlayerFields;
 use crate::units::player_save::EeUnitsPlayerSaved;
@@ -46,7 +47,15 @@ impl Diplomacy for World {
         self.borrows += 1;
         body(self)
     }
-    fn sight(&mut self, _: &dyn GameWorld, p: u64, on: bool, scope: SightScope, _sim_world: &mut crate::World) {
+    fn sight(
+        &mut self,
+        _: &dyn GameWorld,
+        p: Option<PlayerHandle>,
+        on: bool,
+        scope: SightScope,
+        _sim_world: &mut crate::World,
+    ) {
+        let p = PlayerHandle::opt_u64(p);
         let land = scope == SightScope::Land;
         self.log.push(format!("sight {p} {on} {land}"));
         if scope == SightScope::UnitsAndEvents {
@@ -63,11 +72,11 @@ impl Relations for World {
         self.powers
     }
 
-    fn reconcile(&mut self, other: u64, change: TeamChange) -> bool {
-        self.view(other, change.toward()).stance == 0
+    fn reconcile(&mut self, other: PlayerHandle, change: TeamChange) -> bool {
+        self.view(Some(other), change.toward()).stance == 0
     }
-    fn view(&self, p: u64, toward: usize) -> View {
-        let other = p == 7;
+    fn view(&self, p: Option<PlayerHandle>, toward: usize) -> View {
+        let other = p == Some(PlayerHandle::fixture(7));
         View {
             id: if other { 2 } else { 1 },
             save_vis: self.save_vis,
@@ -78,17 +87,18 @@ impl Relations for World {
             },
         }
     }
-    fn ally(&mut self, p: u64, other: u64, add: bool) {
+    fn ally(&mut self, p: Option<PlayerHandle>, other: Option<PlayerHandle>, add: bool) {
+        let (p, other) = (PlayerHandle::opt_u64(p), PlayerHandle::opt_u64(other));
         self.log.push(format!("ally {p} {other} {add}"));
     }
-    fn viewing(&self, _: u64) -> bool {
+    fn viewing(&self, _: PlayerHandle) -> bool {
         self.viewed_other
     }
-    fn reset_wonders(&mut self, other: u64) {
-        self.log.push(format!("timers {other}"));
+    fn reset_wonders(&mut self, other: PlayerHandle) {
+        self.log.push(format!("timers {}", other.raw()));
     }
     fn store_stance(&mut self, target: usize, stance: u32, phase: StancePhase) {
-        if matches!(phase, StancePhase::Finish {other} if other == self.current || self.current == 0) {
+        if matches!(phase, StancePhase::Finish {other} if self.current == 0 || other.raw_u64() == self.current) {
             self.log.push("visibility".into());
         }
         if let Some(slot) = self.saved.borrow_mut().mEnemies.get_mut(target) {
@@ -103,8 +113,8 @@ impl Relations for World {
     fn share_sight(&mut self, enabled: bool) {
         self.saved.borrow_mut().mSharedLOS = enabled;
     }
-    fn set_sharer(&mut self, other: u64, add: bool) {
-        self.log.push(format!("sharers {other} {add}"));
+    fn set_sharer(&mut self, other: PlayerHandle, add: bool) {
+        self.log.push(format!("sharers {} {add}", other.raw()));
     }
 }
 
@@ -130,7 +140,7 @@ fn reciprocal_stance_is_rechecked_after_sharing() {
     w.stance_after_sharing = Some(1);
     let mut r = Records::new();
     r.fields.mWonderState.powers = vec![5];
-    r.run(&mut w, |p| p.set_diplomatic_stance(owner, 7, 0, true, redraw, sim_world));
+    r.run(&mut w, |p| p.set_diplomatic_stance(owner, PlayerHandle::fixture(7), 0, true, redraw, sim_world));
     assert_eq!(w.log, ["request 7 false", "visibility", "store", "share true", "share false", "redraw"]);
 }
 
@@ -153,16 +163,16 @@ fn removing_a_duplicate_sight_sharer_keeps_the_later_entry() {
         }
     }
     let owner = Session(std::sync::Mutex::new(w), Default::default());
-    let refs = crate::units::player::refs_of(&owner, me).unwrap();
+    let refs = crate::units::player::refs_of(&owner, Some(me)).unwrap();
     with_ref(&refs, |p| {
         (&owner as &dyn crate::world::game_hooks::GameWorld)
-            .update(|sim_world| p.sight_sharer(&owner, 7, true, sim_world));
+            .update(|sim_world| p.sight_sharer(&owner, PlayerHandle::fixture(7), true, sim_world));
         (&owner as &dyn crate::world::game_hooks::GameWorld)
-            .update(|sim_world| p.sight_sharer(&owner, 8, true, sim_world));
+            .update(|sim_world| p.sight_sharer(&owner, PlayerHandle::fixture(8), true, sim_world));
         (&owner as &dyn crate::world::game_hooks::GameWorld)
-            .update(|sim_world| p.sight_sharer(&owner, 7, true, sim_world));
+            .update(|sim_world| p.sight_sharer(&owner, PlayerHandle::fixture(7), true, sim_world));
         (&owner as &dyn crate::world::game_hooks::GameWorld)
-            .update(|sim_world| p.sight_sharer(&owner, 7, false, sim_world));
+            .update(|sim_world| p.sight_sharer(&owner, PlayerHandle::fixture(7), false, sim_world));
     });
     // No buildings means neither scan has to yield for a callback.
     assert_eq!(owner.1.into_inner(), 4);
@@ -223,7 +233,7 @@ fn a_mutual_alliance_moves_both_players_sight_and_lists_the_allies() {
     let mut w = world(0);
     let mut r = Records::new();
     r.fields.mWonderState.powers = vec![5, 3, 5];
-    r.run(&mut w, |p| p.set_diplomatic_stance(owner, 7, 0, true, redraw, sim_world));
+    r.run(&mut w, |p| p.set_diplomatic_stance(owner, PlayerHandle::fixture(7), 0, true, redraw, sim_world));
     assert_eq!(r.saved.mEnemies[2], 0);
     assert_eq!(
         w.log,
@@ -258,7 +268,7 @@ fn a_one_sided_alliance_only_changes_the_stance() {
     let mut w = world(1);
     w.current = 99;
     let mut r = Records::new();
-    r.run(&mut w, |p| p.set_diplomatic_stance(owner, 7, 0, true, redraw, sim_world));
+    r.run(&mut w, |p| p.set_diplomatic_stance(owner, PlayerHandle::fixture(7), 0, true, redraw, sim_world));
     assert_eq!(r.saved.mEnemies[2], 0);
     assert_eq!(w.borrows, 1);
     assert_eq!(w.log, ["store", "share true", "share false", "redraw"]);
@@ -266,12 +276,12 @@ fn a_one_sided_alliance_only_changes_the_stance() {
     let mut w = world(1);
     w.current = 99;
     let mut r = Records::new();
-    r.run(&mut w, |p| p.set_diplomatic_stance(owner, 7, 0, false, redraw, sim_world));
+    r.run(&mut w, |p| p.set_diplomatic_stance(owner, PlayerHandle::fixture(7), 0, false, redraw, sim_world));
     assert_eq!(w.borrows, 1);
     assert_eq!(w.log[0], "ally 0 7 true");
     // the same stance: nothing
     let mut w = world(1);
-    r.run(&mut w, |p| p.set_diplomatic_stance(owner, 7, 0, false, redraw, sim_world));
+    r.run(&mut w, |p| p.set_diplomatic_stance(owner, PlayerHandle::fixture(7), 0, false, redraw, sim_world));
     assert!(w.log.is_empty());
 }
 
@@ -285,7 +295,7 @@ fn breaking_a_mutual_alliance_drops_the_allies_and_the_viewed_unit() {
     let mut r = Records::new();
     r.saved.mEnemies[2] = 0;
     r.fields.mWonderState.powers = vec![5];
-    r.run(&mut w, |p| p.set_diplomatic_stance(owner, 7, 2, true, redraw, sim_world));
+    r.run(&mut w, |p| p.set_diplomatic_stance(owner, PlayerHandle::fixture(7), 2, true, redraw, sim_world));
     assert_eq!(r.saved.mEnemies[2], 2);
     assert_eq!(
         w.log,
@@ -316,7 +326,7 @@ fn without_the_saved_visibility_only_the_stance_changes() {
     w.save_vis = false;
     w.current = 99;
     let mut r = Records::new();
-    r.run(&mut w, |p| p.set_diplomatic_stance(owner, 7, 0, true, redraw, sim_world));
+    r.run(&mut w, |p| p.set_diplomatic_stance(owner, PlayerHandle::fixture(7), 0, true, redraw, sim_world));
     assert_eq!(w.log, ["store", "share true", "share false", "redraw"]);
 }
 
@@ -327,8 +337,8 @@ fn sight_sharers_and_the_shared_line_of_sight() {
     let mut w = world(0);
     let mut r = Records::new();
     r.run(&mut w, |p| {
-        p.sight_sharer(owner, 7, true, sim_world);
-        p.sight_sharer(owner, 7, false, sim_world);
+        p.sight_sharer(owner, PlayerHandle::fixture(7), true, sim_world);
+        p.sight_sharer(owner, PlayerHandle::fixture(7), false, sim_world);
     });
     assert_eq!(
         w.log,
@@ -361,7 +371,7 @@ fn team_change_rechecks_the_reciprocal_stance_after_redraw() {
         let change = p.change_stance(
             owner,
             [1, 2],
-            7,
+            PlayerHandle::fixture(7),
             0,
             true,
             |w, _sim_world| {
@@ -372,7 +382,15 @@ fn team_change_rechecks_the_reciprocal_stance_after_redraw() {
         );
         assert!(matches!(change, Some(TeamChange::Ally(1, 2))));
         assert!(p
-            .change_stance(owner, [1, 2], 7, 0, true, |_, _| panic!("unchanged stance must not redraw"), sim_world)
+            .change_stance(
+                owner,
+                [1, 2],
+                PlayerHandle::fixture(7),
+                0,
+                true,
+                |_, _| panic!("unchanged stance must not redraw"),
+                sim_world
+            )
             .is_none());
     });
 }
@@ -384,15 +402,21 @@ fn only_mutual_stance_transitions_change_teams() {
     let mut w = world(1);
     let mut r = Records::new();
     r.run(&mut w, |p| {
-        assert!(p.change_stance(owner, [1, 2], 7, 0, true, redraw, sim_world).is_none());
-        assert!(p.change_stance(owner, [1, 2], 7, 1, true, redraw, sim_world).is_none());
+        assert!(p.change_stance(owner, [1, 2], PlayerHandle::fixture(7), 0, true, redraw, sim_world).is_none());
+        assert!(p.change_stance(owner, [1, 2], PlayerHandle::fixture(7), 1, true, redraw, sim_world).is_none());
     });
     w.other_stance = 0;
     r.run(&mut w, |p| {
-        assert!(matches!(p.change_stance(owner, [1, 2], 7, 0, true, redraw, sim_world), Some(TeamChange::Ally(1, 2))));
-        assert!(p.change_stance(owner, [1, 2], 7, 0, true, redraw, sim_world).is_none());
-        assert!(matches!(p.change_stance(owner, [1, 2], 7, 1, true, redraw, sim_world), Some(TeamChange::Break(1, 2))));
-        assert!(p.change_stance(owner, [1, 2], 7, 2, true, redraw, sim_world).is_none());
+        assert!(matches!(
+            p.change_stance(owner, [1, 2], PlayerHandle::fixture(7), 0, true, redraw, sim_world),
+            Some(TeamChange::Ally(1, 2))
+        ));
+        assert!(p.change_stance(owner, [1, 2], PlayerHandle::fixture(7), 0, true, redraw, sim_world).is_none());
+        assert!(matches!(
+            p.change_stance(owner, [1, 2], PlayerHandle::fixture(7), 1, true, redraw, sim_world),
+            Some(TeamChange::Break(1, 2))
+        ));
+        assert!(p.change_stance(owner, [1, 2], PlayerHandle::fixture(7), 2, true, redraw, sim_world).is_none());
     });
 }
 
@@ -413,11 +437,11 @@ fn load_uses_each_staged_players_own_sight_setting_and_archive_order() {
     old.saved.mEnemies[2] = 1;
     w.set_player(crate::ids::PlayerId::new(1).unwrap(), old);
     w.player_by_handle_mut(c).unwrap().saved.mEnemies[2] = 1;
-    super::restore_shared_sight(&mut w, &[c as usize, a as usize, b as usize]);
+    super::restore_shared_sight(&mut w, &[c, a, b]);
     let allies = |p| &w.player_by_handle(p).unwrap().lists.as_deref().unwrap()[PlayerList::Allies];
-    assert_eq!(allies(a), &[c, b]);
+    assert_eq!(allies(a), &[c.raw_u64(), b.raw_u64()]);
     assert!(allies(b).is_empty());
-    assert_eq!(allies(c), &[a]);
+    assert_eq!(allies(c), &[a.raw_u64()]);
 }
 
 #[test]
@@ -454,7 +478,7 @@ fn each_phase_stores_its_stance() {
     let player = w.register_unplaced_player(Box::new(crate::world::Player::new()));
     publish_stance(&mut w, player, (2, 1), StancePhase::BeforeSight);
     assert_eq!(w.player_by_handle(player).unwrap().saved.mEnemies[2], 1);
-    publish_stance(&mut w, player, (2, 0), StancePhase::Finish { other: 7 });
+    publish_stance(&mut w, player, (2, 0), StancePhase::Finish { other: PlayerHandle::fixture(7) });
     assert_eq!(w.player_by_handle(player).unwrap().saved.mEnemies[2], 0);
 }
 

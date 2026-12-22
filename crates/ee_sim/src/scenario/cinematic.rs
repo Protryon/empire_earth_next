@@ -102,7 +102,7 @@ impl<'a> Transition<'a> {
                 None => PlayerId::from_index(slot).and_then(|id| self.world.player(id)).map(|player| player.handle()),
             };
             if let Some(handle) = handle {
-                crate::units::player_rest::WonderChange::Delay(elapsed).update(self.world, handle.raw_u64());
+                crate::units::player_rest::WonderChange::Delay(elapsed).update(self.world, handle);
             }
         }
         self.manager().fields.mCinematicStartTime = 0.;

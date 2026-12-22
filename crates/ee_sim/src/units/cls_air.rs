@@ -546,10 +546,8 @@ pub(super) fn flight_target(world: &crate::World, unit: &crate::world::Unit) -> 
         }
         k if k == K::kGoalAttackUnit as u8 => {
             let GoalKind::AttackUnit(attack) = &goal.state else { return None };
-            if attack.target == 0 {
-                return None;
-            }
-            let at = world.units().get_by_handle(attack.target).and_then(|target| {
+            let target = attack.target?;
+            let at = world.units().get_by_handle(target).and_then(|target| {
                 if let Some(complex) = target.unit.mComplexUnit.and_then(|id| UnitView::from_world_id(world, id)) {
                     return Some(complex.location_in(world));
                 }
@@ -784,7 +782,7 @@ mod tests {
         let (id, handle) = world.units_mut().insert(target, false);
         world.goals_mut().get_mut(goal).unwrap().state =
             GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
-                target: handle,
+                target: crate::ids::UnitHandle::from_u64(handle),
                 ..Default::default()
             });
         assert_eq!(flight_target(&world, &flyer), Some([1.5, 0.5, 3.5]));

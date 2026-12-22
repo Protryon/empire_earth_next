@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use crate::combat::decide::*;
 use crate::combat::walks::*;
+use crate::ids::UnitHandle;
 
 fn convertible() -> EeCombatCanConvertIn {
     EeCombatCanConvertIn {
@@ -216,29 +217,37 @@ fn line_of_fire_diagonal_corners_and_skips() {
     assert_eq!(w.log, ["start false", "line 0,0 2,2", "top"]);
 }
 
+const fn unit(raw: usize) -> Option<UnitHandle> {
+    UnitHandle::from_raw(raw)
+}
+
+fn units<const N: usize>(raw: [usize; N]) -> Vec<UnitHandle> {
+    raw.into_iter().filter_map(unit).collect()
+}
+
 /// A map of tile lists; units are handles 100 + n.
 struct Field {
-    tiles: BTreeMap<(i32, i32), Vec<u64>>,
-    distance: BTreeMap<u64, f32>,
-    own: Vec<u64>,
-    untargetable: Vec<u64>,
+    tiles: BTreeMap<(i32, i32), Vec<UnitHandle>>,
+    distance: BTreeMap<UnitHandle, f32>,
+    own: Vec<UnitHandle>,
+    untargetable: Vec<UnitHandle>,
     log: Vec<String>,
 }
 
 impl AreaRead for Field {
-    fn occupants(&self, x: i32, y: i32) -> Vec<EeCombatHandle> {
+    fn occupants(&self, x: i32, y: i32) -> Vec<UnitHandle> {
         self.tiles.get(&(x, y)).cloned().unwrap_or_default()
     }
-    fn parent(&self, unit: EeCombatHandle) -> EeCombatHandle {
-        unit
+    fn parent(&self, unit: UnitHandle) -> Option<UnitHandle> {
+        Some(unit)
     }
-    fn distance(&self, unit: EeCombatHandle) -> f32 {
+    fn distance(&self, unit: UnitHandle) -> f32 {
         self.distance[&unit]
     }
-    fn targetable(&self, unit: EeCombatHandle) -> bool {
+    fn targetable(&self, unit: UnitHandle) -> bool {
         !self.untargetable.contains(&unit)
     }
-    fn same_player(&self, unit: EeCombatHandle) -> bool {
+    fn same_player(&self, unit: UnitHandle) -> bool {
         self.own.contains(&unit)
     }
 }
@@ -246,71 +255,93 @@ impl AreaRead for Field {
 fn area_victims(input: &EeCombatAreaIn, field: &mut Field) {
     let mut scan = AreaScan::new(*input);
     while let Some(unit) = scan.next(field) {
-        field.log.push(format!("hit {unit}"));
+        field.log.push(format!("hit {}", unit.raw()));
     }
 }
 
 #[test]
 fn splash_resumes_the_current_tile_but_reads_the_next_tile_after_damage() {
     let mut f = Field {
-        tiles: [((0, 0), vec![1, 2]), ((0, 1), vec![3])].into_iter().collect(),
-        distance: [(1, 0.), (2, 0.), (3, 0.), (4, 0.)].into_iter().collect(),
+        tiles: [((0, 0), units([1, 2])), ((0, 1), units([3]))].into_iter().collect(),
+        distance: [
+            (UnitHandle::fixture(1), 0.),
+            (UnitHandle::fixture(2), 0.),
+            (UnitHandle::fixture(3), 0.),
+            (UnitHandle::fixture(4), 0.),
+        ]
+        .into_iter()
+        .collect(),
         own: vec![],
         untargetable: vec![],
         log: vec![],
     };
     let mut scan = AreaScan::new(EeCombatAreaIn { radius: 1., ..Default::default() });
-    assert_eq!(scan.next(&f), Some(1));
+    assert_eq!(scan.next(&f), unit(1));
     f.tiles.clear();
-    f.tiles.insert((0, 1), vec![1, 4]);
-    assert_eq!(scan.next(&f), Some(2));
-    assert_eq!(scan.next(&f), Some(4));
+    f.tiles.insert((0, 1), units([1, 4]));
+    assert_eq!(scan.next(&f), unit(2));
+    assert_eq!(scan.next(&f), unit(4));
     assert_eq!(scan.next(&f), None);
-    assert_eq!(scan.victims, [1, 2, 4]);
+    assert_eq!(scan.victims, units([1, 2, 4]));
 }
 
 #[test]
 fn area_victims_walk_columns_then_rows_once_each() {
     let mut f = Field {
-        tiles: [((4, 5), vec![101, 102]), ((5, 4), vec![103]), ((5, 5), vec![104, 101]), ((6, 6), vec![105])]
-            .into_iter()
-            .collect(),
-        distance: [(101, 1.0), (102, 4.5), (103, 1.0), (104, 0.0), (105, 2.0)].into_iter().collect(),
-        own: vec![105],
-        untargetable: vec![103],
+        tiles: [
+            ((4, 5), units([101, 102])),
+            ((5, 4), units([103])),
+            ((5, 5), units([104, 101])),
+            ((6, 6), units([105])),
+        ]
+        .into_iter()
+        .collect(),
+        distance: [
+            (UnitHandle::fixture(101), 1.0),
+            (UnitHandle::fixture(102), 4.5),
+            (UnitHandle::fixture(103), 1.0),
+            (UnitHandle::fixture(104), 0.0),
+            (UnitHandle::fixture(105), 2.0),
+        ]
+        .into_iter()
+        .collect(),
+        own: units([105]),
+        untargetable: units([103]),
         log: Vec::new(),
     };
     // radius 1.5: ceil 2 tiles around (5, 5); 102 out of range, 103 untargetable, 105 own without friendly damage,
     // 101 once (also on the second tile), the target 104 counted as hit already
-    let input = EeCombatAreaIn { tile_x: 5, tile_y: 5, radius: 1.5, friendly_factor: 0.0, target: 104 };
+    let input = EeCombatAreaIn { tile_x: 5, tile_y: 5, radius: 1.5, friendly_factor: 0.0, target: unit(104) };
     area_victims(&input, &mut f);
     assert_eq!(f.log, ["hit 101"]);
     f.log.clear();
-    let friendly = EeCombatAreaIn { friendly_factor: 0.5, target: 0, ..input };
+    let friendly = EeCombatAreaIn { friendly_factor: 0.5, target: None, ..input };
     area_victims(&friendly, &mut f);
     assert_eq!(f.log, ["hit 101", "hit 104", "hit 105"]);
 }
 
 /// Unit regions (2 x 2 tiles each): units are handles with an id, a tile and a size.
 struct Regions {
-    tiles: BTreeMap<u64, (i32, i32)>,
-    big: Vec<u64>,
-    screened: Vec<u64>,
-    fails: BTreeMap<u64, Vec<&'static str>>,
+    tiles: BTreeMap<Option<UnitHandle>, (i32, i32)>,
+    big: Vec<Option<UnitHandle>>,
+    screened: Vec<Option<UnitHandle>>,
+    fails: BTreeMap<Option<UnitHandle>, Vec<&'static str>>,
     log: Vec<String>,
 }
 
 impl TargetHost for Regions {
     fn screen(
         &mut self,
-        unit: EeCombatHandle,
+        unit: Option<UnitHandle>,
         area: &EeCombatFindTargetIn,
         _sim_world: &mut crate::World,
     ) -> Option<RegionCandidate> {
-        (area.contains(self.tiles[&unit]) && !self.screened.contains(&unit))
-            .then_some(RegionCandidate { id: (1000 - unit) as u32, multiple: self.big.contains(&unit) })
+        (area.contains(self.tiles[&unit]) && !self.screened.contains(&unit)).then_some(RegionCandidate {
+            id: 1000 - UnitHandle::opt_raw(unit) as u32,
+            multiple: self.big.contains(&unit),
+        })
     }
-    fn eligible(&mut self, t: u64, skip_kind: bool, _sim_world: &mut crate::World) -> bool {
+    fn eligible(&mut self, t: Option<UnitHandle>, skip_kind: bool, _sim_world: &mut crate::World) -> bool {
         let kind_six = !skip_kind && self.check("tech_kind_6", t);
         let enemy = !self.check("not_enemy", t) && !self.check("disabled", t);
         let nature = enemy && self.check("nature", t);
@@ -326,7 +357,9 @@ impl TargetHost for Regions {
 
 fn regions() -> Regions {
     Regions {
-        tiles: [(1, (0, 0)), (2, (1, 1)), (3, (2, 0)), (4, (0, 2)), (5, (5, 5))].into_iter().collect(),
+        tiles: [(unit(1), (0, 0)), (unit(2), (1, 1)), (unit(3), (2, 0)), (unit(4), (0, 2)), (unit(5), (5, 5))]
+            .into_iter()
+            .collect(),
         big: Vec::new(),
         screened: Vec::new(),
         fails: BTreeMap::new(),
@@ -340,26 +373,26 @@ fn units_in_area_walks_regions_from_their_backs() {
     let area = EeCombatFindTargetIn { left: 0, top: 0, right: 3, bottom: 3 };
     let mut r = regions();
     let mut grid = crate::combat::regions::EeCombatUnitRegions::new(2, 2);
-    for (x, y, unit) in [(0, 0, 1), (0, 0, 2), (1, 0, 3), (0, 1, 4), (0, 1, 5)] {
-        grid.add(x, y, unit);
+    for (x, y, raw) in [(0, 0, 1), (0, 0, 2), (1, 0, 3), (0, 1, 4), (0, 1, 5)] {
+        grid.add(x, y, unit(raw));
     }
     // column 0: region (0,0) back to front, then (0,1) (5 is outside the area); column 1: (1,0)
-    assert_eq!(units_in_area(&area, &grid, &mut r, sim_world), [2, 1, 4, 3]);
-    r.screened = vec![1];
-    assert_eq!(units_in_area(&area, &grid, &mut r, sim_world), [2, 4, 3]);
+    assert_eq!(units_in_area(&area, &grid, &mut r, sim_world), [2, 1, 4, 3].map(unit));
+    r.screened = vec![unit(1)];
+    assert_eq!(units_in_area(&area, &grid, &mut r, sim_world), [2, 4, 3].map(unit));
     // a big unit: sorted by id (1000 - handle) and unique
     r.screened.clear();
-    r.big = vec![4];
-    grid.add(1, 0, 2);
-    assert_eq!(units_in_area(&area, &grid, &mut r, sim_world), [4, 3, 2, 1]);
+    r.big = vec![unit(4)];
+    grid.add(1, 0, unit(2));
+    assert_eq!(units_in_area(&area, &grid, &mut r, sim_world), [4, 3, 2, 1].map(unit));
 }
 
 #[test]
 fn choose_target_takes_the_first_that_passes_in_the_original_order() {
     let sim_world = &mut crate::World::new();
     let mut r = regions();
-    r.fails = [(1, vec!["not_enemy"]), (2, vec!["nature", "attacked_by"])].into_iter().collect();
-    assert_eq!(choose_target(&[1, 2, 3], true, &mut r, sim_world), Some(2));
+    r.fails = [(unit(1), vec!["not_enemy"]), (unit(2), vec!["nature", "attacked_by"])].into_iter().collect();
+    assert_eq!(choose_target(&[1, 2, 3].map(unit), true, &mut r, sim_world), Some(2));
     assert_eq!(
         r.log,
         [
@@ -381,19 +414,19 @@ fn choose_target_takes_the_first_that_passes_in_the_original_order() {
     );
     // the kind test: asked per candidate unless skipped; its last answer stays for the next candidates when skipped
     let mut r = regions();
-    r.fails = [(1, vec!["tech_kind_6"])].into_iter().collect();
-    assert_eq!(choose_target(&[1, 3], false, &mut r, sim_world), Some(1));
+    r.fails = [(unit(1), vec!["tech_kind_6"])].into_iter().collect();
+    assert_eq!(choose_target(&[1, 3].map(unit), false, &mut r, sim_world), Some(1));
     assert_eq!(r.log[..4], ["tech_kind_6 1", "not_enemy 1", "disabled 1", "nature 1"]);
     assert_eq!(r.log[4], "tech_kind_6 3");
     let mut r = regions();
-    r.fails = [(3, vec!["ignored"]), (4, vec!["seen"])].into_iter().collect();
-    assert_eq!(choose_target(&[3, 4], true, &mut r, sim_world), None);
+    r.fails = [(unit(3), vec!["ignored"]), (unit(4), vec!["seen"])].into_iter().collect();
+    assert_eq!(choose_target(&[3, 4].map(unit), true, &mut r, sim_world), None);
     assert_eq!(choose_target(&[], true, &mut r, sim_world), None);
 }
 
 impl Regions {
-    fn check(&mut self, test: &'static str, unit: EeCombatHandle) -> bool {
-        self.log.push(format!("{test} {unit}"));
+    fn check(&mut self, test: &'static str, unit: Option<UnitHandle>) -> bool {
+        self.log.push(format!("{test} {}", UnitHandle::opt_raw(unit)));
         // a test "fails" for the unit when listed: the negative tests (enemy, disabled...) answer true then
         let listed = self.fails.get(&unit).is_some_and(|v| v.contains(&test));
         match test {

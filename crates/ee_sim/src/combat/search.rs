@@ -5,7 +5,7 @@
 //! Ask each predicate in walk order. Some remove expired ignored targets or emit capture
 //! records. Region permutation uses the physics tick without drawing a random number.
 
-use crate::combat::walks::EeCombatHandle;
+use crate::ids::UnitHandle;
 use ee_base::math::types::Ge2DPoint;
 use ee_base::math::um::lrintf;
 
@@ -90,60 +90,60 @@ pub trait SearchHost {
     /// The size of region (x, y), -1 for none.
     fn region_len(&mut self, x: i32, y: i32) -> i32;
     /// The `index`th unit of region (x, y).
-    fn region_unit(&mut self, x: i32, y: i32, index: i32) -> EeCombatHandle;
+    fn region_unit(&mut self, x: i32, y: i32, index: i32) -> Option<UnitHandle>;
     /// The unit's tile.
-    fn unit_tile(&mut self, unit: EeCombatHandle, sim_world: &crate::World) -> (i32, i32);
+    fn unit_tile(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> (i32, i32);
     /// The initial near-region pass checks the tile, then eligibility, then position.
     fn region_position(
         &mut self,
-        unit: EeCombatHandle,
+        unit: Option<UnitHandle>,
         area: &EeCombatSearchIn,
         sim_world: &crate::World,
     ) -> Option<(f32, f32)>;
     /// Sorted candidates recheck eligibility without repeating the original tile test.
     fn region_target(
         &mut self,
-        unit: EeCombatHandle,
+        unit: Option<UnitHandle>,
         area: Option<&EeCombatSearchIn>,
         sim_world: &crate::World,
     ) -> Option<EeCombatSearchTarget>;
     /// Both tile-node links in x order, [previous, next]. A missing link is zero.
-    fn list_links(&mut self, unit: EeCombatHandle, sim_world: &crate::World) -> [EeCombatHandle; 2];
+    fn list_links(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> [Option<UnitHandle>; 2];
     /// `RTSDummyHead(unit) != NULL`: the list's head, not a unit.
-    fn dummy_head(&mut self, unit: EeCombatHandle) -> bool;
+    fn dummy_head(&mut self, unit: Option<UnitHandle>) -> bool;
     /// Nature, wall or list technology restrictions, then targetability,
     /// foundation, visibility and the mode-specific part check.
-    fn visible_target(&mut self, unit: EeCombatHandle, list: bool, sim_world: &mut crate::World) -> bool;
+    fn visible_target(&mut self, unit: Option<UnitHandle>, list: bool, sim_world: &mut crate::World) -> bool;
     /// The unit's (`EESearchTargetAlongList`) or the candidate's (`EESearchTarget`) class `IsPriest`.
-    fn priest(&mut self, unit: EeCombatHandle, sim_world: &crate::World) -> bool;
+    fn priest(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> bool;
     /// `EECanPriestConvert(unit, candidate)` (false for a list unit without a complex unit).
-    fn can_priest_convert(&mut self, unit: EeCombatHandle, sim_world: &mut crate::World) -> bool;
+    fn can_priest_convert(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) -> bool;
     /// `unit->CanAttackClass(candidate's class)`.
-    fn can_attack_class(&mut self, unit: EeCombatHandle, sim_world: &crate::World) -> bool;
+    fn can_attack_class(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> bool;
     /// The unit has ignored targets and `IsTargetIgnored(candidate, true)` (which may drop expired ones).
-    fn ignored(&mut self, unit: EeCombatHandle, sim_world: &mut crate::World) -> bool;
+    fn ignored(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) -> bool;
     /// The candidate's goal attacks the unit.
-    fn attacks_unit(&mut self, unit: EeCombatHandle, sim_world: &crate::World) -> bool;
+    fn attacks_unit(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> bool;
     /// The candidate's own values.
-    fn target(&mut self, unit: EeCombatHandle, sim_world: &crate::World) -> EeCombatSearchTarget;
+    fn target(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> EeCombatSearchTarget;
     /// `EEGetHitDistanceSquared(unit, candidate, x, y)`.
-    fn hit_distance_squared(&mut self, unit: EeCombatHandle, x: f32, y: f32, sim_world: &mut crate::World) -> f32;
+    fn hit_distance_squared(&mut self, unit: Option<UnitHandle>, x: f32, y: f32, sim_world: &mut crate::World) -> f32;
     /// `gToHitTable.GetAttackFactor(the unit's ammo, the candidate's class, the players)`.
-    fn attack_factor(&mut self, unit: EeCombatHandle, sim_world: &crate::World) -> f32;
+    fn attack_factor(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> f32;
     /// `EEIsLineToUnitBlocked(unit, candidate, ...)`.
-    fn line_blocked(&mut self, unit: EeCombatHandle, sim_world: &crate::World) -> bool;
+    fn line_blocked(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> bool;
     /// `EEIsAttackReachable(unit, candidate, &tile)`.
-    fn reachable(&mut self, unit: EeCombatHandle, sim_world: &mut crate::World) -> bool;
+    fn reachable(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) -> bool;
     /// `unit->IgnoreTarget(candidate)`.
-    fn ignore(&mut self, unit: EeCombatHandle, sim_world: &mut crate::World);
+    fn ignore(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World);
     /// The capture's trace of one candidate (`SEARCH_TRACE_*`, the score); nothing else.
-    fn trace(&mut self, unit: EeCombatHandle, code: i32, score: i32, sim_world: &crate::World);
+    fn trace(&mut self, unit: Option<UnitHandle>, code: i32, score: i32, sim_world: &crate::World);
 }
 
-/// A search's result: the best target (0 for none), its score, and whether the search ended early.
+/// A search's result: the best target, its score, and whether the search ended early.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatSearchOut {
-    pub best: u64,
+    pub best: Option<UnitHandle>,
     pub score: i32,
     pub done: i32,
 }
@@ -193,10 +193,10 @@ struct Search {
     immobile: bool,
     center_x: f32,
     center_y: f32,
-    best: EeCombatHandle,
+    best: Option<UnitHandle>,
     best_score: i32,
     done: bool,
-    scratch: Vec<EeCombatHandle>,
+    scratch: Vec<Option<UnitHandle>>,
 }
 
 impl Search {
@@ -226,7 +226,7 @@ impl Search {
             immobile: i.max_velocity == 0.0,
             center_x: i.x as f32 + 0.5,
             center_y: i.y as f32 + 0.5,
-            best: 0,
+            best: None,
             best_score: -100000,
             done: false,
             scratch: Vec::new(),
@@ -242,7 +242,7 @@ impl Search {
         &self,
         i: &EeCombatSearchIn,
         host: &mut dyn SearchHost,
-        unit: EeCombatHandle,
+        unit: Option<UnitHandle>,
         sim_world: &mut crate::World,
     ) -> f32 {
         if i.unit_x == i.x && i.unit_y == i.y {
@@ -290,7 +290,7 @@ impl Search {
         &mut self,
         i: &EeCombatSearchIn,
         host: &mut dyn SearchHost,
-        unit: EeCombatHandle,
+        unit: Option<UnitHandle>,
         t: EeCombatSearchTarget,
         sim_world: &mut crate::World,
     ) {
@@ -415,7 +415,7 @@ pub fn search_target(
     let (left, top, right, bottom) = host.regions(i.left, i.top, i.right, i.bottom);
     let center = (i.unit_x.wrapping_div(i.region_size), i.unit_y.wrapping_div(i.region_size));
     let position = Ge2DPoint { x: i.position_x, y: i.position_y };
-    let mut near: Vec<(f32, EeCombatHandle)> = Vec::new();
+    let mut near: Vec<(f32, Option<UnitHandle>)> = Vec::new();
     let mut outer = Vec::new();
     let mut x = left;
     while x <= right {
@@ -458,7 +458,7 @@ pub fn search_target(
 /// the backward neighbour is missing only for that side; a missing forward neighbour ends both.
 pub fn search_along_list(
     i: &EeCombatSearchIn,
-    unit: EeCombatHandle,
+    unit: Option<UnitHandle>,
     host: &mut dyn SearchHost,
     sim_world: &mut crate::World,
 ) -> EeCombatSearchOut {
@@ -470,7 +470,7 @@ pub fn search_along_list(
         backward_done = true;
     }
     let row = s.row(i).to_vec();
-    while (!forward_done || !backward_done) && forward != 0 {
+    while (!forward_done || !backward_done) && forward.is_some() {
         if !forward_done {
             if host.dummy_head(forward) || {
                 let dx = i.x.wrapping_sub(host.unit_tile(forward, sim_world).0);
@@ -493,7 +493,7 @@ pub fn search_along_list(
         if backward_done {
             continue;
         }
-        if backward == 0 || {
+        if backward.is_none() || {
             let dx = host.unit_tile(backward, sim_world).0.wrapping_sub(i.x);
             dx.wrapping_mul(dx) as f32 > s.outer_squared
         } {
@@ -519,7 +519,7 @@ impl Search {
         &mut self,
         i: &EeCombatSearchIn,
         host: &mut dyn SearchHost,
-        unit: EeCombatHandle,
+        unit: Option<UnitHandle>,
         forward: bool,
         row: &[i32],
         sim_world: &mut crate::World,

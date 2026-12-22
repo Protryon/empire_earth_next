@@ -236,8 +236,9 @@ impl TickData for LiveTick<'_> {
             self.world.unit_notes().update(55, i64::from(resource), 1);
         }
         let id = self.queries.resolve(self.world).unit().and_then(|u| u.rts.mPlayer);
-        let player = crate::units::rec::player_handle_in(self.world, id);
-        crate::units::player_kind::add_resource_in(self.world, player, resource, 1);
+        if let Some(player) = id.and_then(|id| self.world.player_key(id)) {
+            crate::units::player_kind::add_resource_in(self.world, player, resource, 1);
+        }
     }
     fn record_farm_food(&mut self) {
         self.timer_note(56);

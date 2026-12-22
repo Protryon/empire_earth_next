@@ -5,6 +5,7 @@
 //! player's parts (`RTSPlayer::Load`/`Save`, rts_player_save.rs): the colour (the shade from it), the name, the
 //! pending units and the units' save.
 
+use crate::ids::PlayerHandle;
 use crate::units::player_save::SaveFile;
 use crate::units::rts_player_save::{ee_units_rts_player_load, ee_units_rts_player_save};
 
@@ -41,12 +42,12 @@ pub(super) enum Section {
 /// RTS unit transfers enter the simulation to load and repair each unit.
 pub fn transfer_rts(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    p: u64,
+    p: PlayerHandle,
     file: SaveFile,
     save: bool,
     sim_world: &mut crate::World,
 ) -> i32 {
-    if p != 0 && !file.file.is_null() {
+    if !file.file.is_null() {
         if save {
             ee_units_rts_player_save(owner, p, file, sim_world);
         } else {
@@ -57,9 +58,9 @@ pub fn transfer_rts(
 }
 
 /// These records use only file primitives and the borrowed World.
-pub(super) fn transfer(w: &mut crate::World, p: u64, file: SaveFile, section: Section, save: bool) -> i32 {
+pub(super) fn transfer(w: &mut crate::World, p: PlayerHandle, file: SaveFile, section: Section, save: bool) -> i32 {
     let (f, major, minor) = (file.file, file.major, file.minor);
-    if p == 0 || f.is_null() {
+    if f.is_null() {
         return 0;
     }
     match section {
@@ -81,7 +82,7 @@ pub(super) fn transfer(w: &mut crate::World, p: u64, file: SaveFile, section: Se
             if save {
                 use super::player::PlayerQuery;
                 super::atc_save::AirTraffic(index as usize)
-                    .read(w, p)
+                    .read(w, Some(p))
                     .save(&mut crate::units::player_save::SaveCtx(file.file))
             } else {
                 let mut loaded = crate::units::atc::EeUnitsAtc::default();

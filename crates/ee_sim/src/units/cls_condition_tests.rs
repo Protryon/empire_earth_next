@@ -1016,7 +1016,7 @@ fn the_attack_goal_flags() {
     assert_eq!(info(&world), Some(AttackGoal::default()));
     world.goals_mut().get_mut(goal).unwrap().state =
         crate::world::GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
-            target,
+            target: crate::ids::UnitHandle::from_u64(target),
             convert: 1,
             ..Default::default()
         });

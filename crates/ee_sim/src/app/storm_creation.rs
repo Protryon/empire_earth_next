@@ -106,13 +106,11 @@ impl Choice {
                     Some(_) => PlayerId::from_index(slot)
                         .and_then(|id| world.player(id))
                         .filter(|player| player.lists.is_some())
-                        .map_or(0, crate::world::Player::as_handle),
-                    None => published().rts().get().mPlayers[slot] as u64,
+                        .map(crate::world::Player::handle),
+                    None => crate::ids::PlayerHandle::from_raw(published().rts().get().mPlayers[slot]),
                 };
-                if player != 0 {
-                    if let Some(towns) = StormTowns::read(world, player) {
-                        return Draw::Town(towns);
-                    }
+                if let Some(towns) = player.and_then(|player| StormTowns::read(world, player)) {
+                    return Draw::Town(towns);
                 }
                 largest(1)
             }

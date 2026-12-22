@@ -7,7 +7,7 @@ use ee_sim::app::{
     active::StepList,
     active_ffi::{active_list_in, queue_unit_in},
 };
-use ee_sim::ids::{ActionHandle, ClassId, PlayerId, SavedUnitId, StatsHandle, TechNodeId};
+use ee_sim::ids::{ActionHandle, ClassId, PlayerHandle, PlayerId, SavedUnitId, StatsHandle, TechNodeId};
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::netmsg::{
     batch::TickHeader,
@@ -450,7 +450,7 @@ impl Driver {
         }
         let store = WorldStore::new(world);
         if fresh {
-            let refs = player::refs_of(&store, player).unwrap();
+            let refs = player::refs_of(&store, Some(player)).unwrap();
             for unit in ambient {
                 player::with_ref(&refs, |p| store.update(|sim_world| p.add_unit(&store, unit, true, sim_world)));
             }
@@ -461,7 +461,7 @@ impl Driver {
             delivered: Mutex::default(),
             processed: 0,
             reservations: 0,
-            player,
+            player: player.raw_u64(),
             passengers,
             technology,
             effects,
@@ -534,7 +534,7 @@ impl Driver {
         let purchase = if n.is_multiple_of(2) || (n > 1 && n % 8 == 1) {
             self.processed = self.processed.wrapping_add(1);
             let owner: &dyn GameWorld = if connected { &*self } else { self.store.as_ref() };
-            let refs = player::refs_of(owner, self.player).unwrap();
+            let refs = player::refs_of(owner, PlayerHandle::from_u64(self.player)).unwrap();
             let node = self.technology.to_raw();
             let mut pending = self.reservations;
             let result = player::with_ref(&refs, |account| {

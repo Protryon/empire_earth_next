@@ -15,7 +15,7 @@ use crate::world::game_hooks::GameWorld;
 #[cfg(not(test))]
 impl DeleteRefund {
     pub(in crate::netmsg) fn credit(self, world: &mut crate::World) {
-        crate::units::player_econ::game::refund_in(world, self.player.raw_u64(), Some(self.node), 0x20, self.factor);
+        crate::units::player_econ::game::refund_in(world, Some(self.player), Some(self.node), 0x20, self.factor);
     }
 }
 
@@ -203,7 +203,7 @@ mod tests {
         player.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(head as usize);
         let mut header = FakeWorld::default();
         header.rts.mNumPlayers = 2;
-        header.rts.mPlayers[1] = world.name_player(&mut player) as usize;
+        header.rts.mPlayers[1] = world.name_player(&mut player).raw();
         world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         change_sphere(&mut world, selected, 9, true);

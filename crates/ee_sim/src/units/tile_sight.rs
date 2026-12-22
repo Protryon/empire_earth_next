@@ -5,6 +5,7 @@
 //! Two players share a visibility word. The count uses the low byte of the
 //! player's 16-bit half, but increment and decrement operate on the word.
 
+use crate::ids::PlayerHandle;
 use crate::units::load::um_floor;
 use crate::units::physics::lrintf;
 use crate::world::{view::Header, PlayerView, WorldView};
@@ -21,7 +22,7 @@ fn above(tile: &crate::world::map::Tile, player: &crate::world::Player, threshol
 
 impl crate::units::player::PlayerQuery for VisibleTile {
     type Output = bool;
-    fn read(self, world: &crate::World, player: u64) -> bool {
+    fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> bool {
         let Some(player) = world.player_by_handle(player) else {
             return false;
         };
@@ -34,7 +35,7 @@ impl VisibleTile {
     pub(super) fn for_owner(self, world: &crate::World, unit: u64) -> bool {
         use crate::units::{player::PlayerQuery, rec};
         let owner = rec::unit_in(world, unit).and_then(|u| u.rts.mPlayer);
-        self.read(world, rec::player_handle_in(world, owner))
+        self.read(world, PlayerHandle::from_u64(rec::player_handle_in(world, owner)))
     }
 }
 

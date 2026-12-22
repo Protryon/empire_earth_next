@@ -6,9 +6,9 @@ use crate::units::goal_obj::GoalFile;
 
 #[derive(Debug, PartialEq)]
 enum Event {
-    Reach(u64, [i32; 2]),
-    Location(u64),
-    Tell(u64, [u32; 3]),
+    Reach(Option<UnitHandle>, [i32; 2]),
+    Location(Option<UnitHandle>),
+    Tell(Option<UnitHandle>, [u32; 3]),
 }
 
 /// A mock world: a reachable flag, the unit's location, a file of float bits; every operation logged.
@@ -29,7 +29,7 @@ impl GoalHost for Mock {
     fn file(&mut self) -> impl GoalFile + '_ {
         &mut self.file
     }
-    fn can_reach(&mut self, u: u64, tile: [i32; 2], _sim_world: &mut crate::World) -> bool {
+    fn can_reach(&mut self, u: Option<UnitHandle>, tile: [i32; 2], _sim_world: &mut crate::World) -> bool {
         self.log.push(Event::Reach(u, tile));
         if self.join_on_reach {
             {
@@ -40,17 +40,17 @@ impl GoalHost for Mock {
         }
         self.reach
     }
-    fn location(&mut self, u: u64, _sim_world: &crate::World) -> [u32; 3] {
+    fn location(&mut self, u: Option<UnitHandle>, _sim_world: &crate::World) -> [u32; 3] {
         self.log.push(Event::Location(u));
         self.location
     }
-    fn tell_group(&mut self, u: u64, point: [u32; 3]) {
+    fn tell_group(&mut self, u: Option<UnitHandle>, point: [u32; 3]) {
         self.log.push(Event::Tell(u, point));
     }
 }
 
 const GOAL: Option<GoalId> = Some(GoalId::fixture(0x5000));
-const UNIT: u64 = 0x600;
+const UNIT: Option<UnitHandle> = UnitHandle::from_raw(0x600);
 
 #[test]
 fn the_destination_is_the_unit_when_the_tile_is_reachable_else_the_target() {
@@ -82,7 +82,7 @@ fn destination_capture_uses_group_membership_after_reachability_returns() {
     ((h.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| ground_create(h.session(), GOAL, [4., 5., 0.], sim_world)));
     let (out, capture) = (h.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
-        .update(|sim_world| ground_destination(&mut h, GOAL, unit, sim_world));
+        .update(|sim_world| ground_destination(&mut h, GOAL, UnitHandle::from_u64(unit), sim_world));
     assert!(matches!(capture.sample, GoalCapture::Destination { point, grouped: true, .. } if point == out));
 }
 
@@ -163,29 +163,35 @@ fn goal_reads_follow_the_live_complex_parent_and_default_for_stale_handles() {
     assert_eq!(host.session().inspect(|w| crate::units::ffi::UnitLookup::Live.resolve_in(w, 91)), 0);
     use crate::combat::goal_heal::{heal_of_for, repair, EeCombatHealGoal};
     let goal = Some(GoalId::fixture(0x71000));
-    let saved = GoalKind::Heal(EeCombatHealGoal { target: 91, ..Default::default() });
+    let saved = GoalKind::Heal(EeCombatHealGoal { saved: std::num::NonZeroU32::new(91), ..Default::default() });
     host.session().update(|sim_world| set_goal_kind_for(host.session(), goal, saved.clone(), sim_world));
     assert_eq!(
         ((host.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
             .update(|sim_world| repair(&mut host, goal, sim_world))),
         0
     );
-    assert_eq!(host.session().update(|sim_world| heal_of_for(host.session(), goal, sim_world)).target, parent);
+    assert_eq!(
+        host.session().update(|sim_world| heal_of_for(host.session(), goal, sim_world)).target,
+        UnitHandle::from_u64(parent)
+    );
     assert_eq!(host.session().inspect(|w| w.units().holders(key)), Some(before + 1));
-    assert_eq!(host.session().inspect(|w| rec::complex_handle_in(w, part)), parent);
-    assert_eq!(host.session().inspect(|w| super::super::goal_attack::tile(w, part)), [-2, 7]);
+    assert_eq!(
+        host.session().inspect(|w| rec::complex_of(w, UnitHandle::from_u64(part))),
+        UnitHandle::from_u64(parent)
+    );
+    assert_eq!(host.session().inspect(|w| super::super::goal_attack::tile(w, UnitHandle::from_u64(part))), [-2, 7]);
     host.session().update(|w| {
         w.units_mut().remove(key).unwrap();
         w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     });
-    assert_eq!(host.session().inspect(|w| rec::complex_handle_in(w, part)), 0);
+    assert_eq!(host.session().inspect(|w| rec::complex_of(w, UnitHandle::from_u64(part))), None);
     host.session().update(|sim_world| set_goal_kind_for(host.session(), goal, saved, sim_world));
     assert_eq!(
         ((host.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
             .update(|sim_world| repair(&mut host, goal, sim_world))),
         3
     );
-    assert_eq!(host.session().update(|sim_world| heal_of_for(host.session(), goal, sim_world)).target, 0);
+    assert_eq!(host.session().update(|sim_world| heal_of_for(host.session(), goal, sim_world)).target, None);
 }
 
 #[test]
@@ -261,7 +267,7 @@ fn ground_load(h: &mut impl GoalHost, goal: Option<GoalId>, sim_world: &mut crat
 fn ground_destination(
     h: &mut impl GoalHost,
     goal: Option<GoalId>,
-    unit: u64,
+    unit: Option<UnitHandle>,
     sim_world: &mut crate::World,
 ) -> ([u32; 3], GoalObservation) {
     let target = ground_of_for(h.session(), goal, sim_world).target;
