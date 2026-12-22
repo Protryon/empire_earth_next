@@ -76,6 +76,20 @@ fn sound_release(n: SoundNode) {
 fn sound(n: usize) -> Option<SoundNode> {
     std::num::NonZeroUsize::new(n).map(SoundNode)
 }
+
+/// A World whose header names an empty map: a particle asks its terrain for the ground.
+fn world_with_a_map() -> ee_sim::World {
+    use ee_sim::world::game_hooks::GameSession;
+    use ee_sim::world::view::{PublishedWorld, WorldRecords};
+    let mut world = ee_sim::World::new();
+    let map = world.install_map(Box::new(ee_sim::world::Map::new(1.0)));
+    let rts = ee_sim::records::EeRtsWorldFields { mMap: map as _, ..Default::default() };
+    let records = WorldRecords::standalone(rts, Default::default(), Default::default(), Default::default());
+    let shared = world.shared.clone();
+    GameSession::publish(&mut world, PublishedWorld::new(records, &shared));
+    world
+}
+
 /// The unit a test's own number stands for.
 fn unit(n: u64) -> Option<UnitHandle> {
     UnitHandle::from_u64(n)
@@ -805,7 +819,7 @@ fn file() -> EeGfxEffectFile {
 #[test]
 fn particle_draws_follow_visible_motion_without_moving_the_save_or_expiration() {
     let graphics = &stage();
-    let sim_world = &mut ee_sim::World::new();
+    let sim_world = &mut world_with_a_map();
     let (_lock, _g, _o) = setup();
     let store = ee_sim::world::game_hooks::WorldStore::default();
     let session = store.shared();
