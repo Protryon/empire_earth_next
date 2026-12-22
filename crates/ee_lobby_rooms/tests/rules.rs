@@ -338,6 +338,33 @@ fn slots_follow_who_may_change_what() {
     assert_eq!(slot_index("x").unwrap_err().code(), Some(ProblemCode::Invalid));
 }
 
+/// port: the original's per-slot starting citizens (the new lobby used to drop them, so every change elsewhere showed
+/// 5 again and every game started with 5): the host's, 1 to 20, kept when other settings change.
+#[test]
+fn starting_citizens_are_the_hosts_and_survive_other_changes() {
+    let (mut games, game) = hosted();
+    let host = member("host");
+    let guest = member("guest");
+    joined(&mut games, &game, &guest);
+    let mut out = Outbox::default();
+    let citizens = |n| SlotPatch { starting_citizens: Some(n), ..SlotPatch::default() };
+    assert_eq!(code(games.update_slot(&game, &guest.id, 1, &citizens(9), &mut out)), ProblemCode::Forbidden);
+    assert_eq!(code(games.update_slot(&game, &host.id, 1, &citizens(0), &mut out)), ProblemCode::Invalid);
+    assert_eq!(code(games.update_slot(&game, &host.id, 1, &citizens(21), &mut out)), ProblemCode::Invalid);
+    assert_eq!(code(games.update_slot(&game, &host.id, 2, &citizens(9), &mut out)), ProblemCode::Invalid, "open");
+    let mut out = Outbox::default();
+    let staging = games.update_slot(&game, &host.id, 1, &citizens(12), &mut out).unwrap();
+    assert_eq!(staging.slots[1].starting_citizens, Some(12));
+    assert!(!out.events.is_empty(), "the change is announced to everyone");
+    let team = SlotPatch { team: Some(2), ..SlotPatch::default() };
+    games.update_slot(&game, &guest.id, 1, &team, &mut out).unwrap();
+    let settings = serde_json::json!({"mode": "random_map"});
+    games.update_settings(&game, &host.id, &settings, &mut out).unwrap();
+    let staging = games.staging_for(&game, &host.id).unwrap();
+    assert_eq!((staging.slots[1].team, staging.slots[1].starting_citizens), (2, Some(12)));
+    assert_eq!(staging.slots[0].starting_citizens, None, "unset: the default");
+}
+
 #[test]
 fn ready_is_for_members_in_staging() {
     let (mut games, game) = hosted();

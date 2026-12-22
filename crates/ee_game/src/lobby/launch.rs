@@ -71,6 +71,8 @@ pub struct Player {
     /// port: a computer's AI (the lobby's engine choice) and own difficulty (None: the game's).
     pub engine: u32,
     pub computer_difficulty: Option<u8>,
+    /// port: the host's starting citizens for this slot (the room's `startingCitizens`; None: the game's default).
+    pub citizens: Option<u32>,
 }
 
 impl Player {
@@ -83,6 +85,7 @@ impl Player {
             is_local: false,
             engine: 0,
             computer_difficulty: None,
+            citizens: None,
         }
     }
 
@@ -181,6 +184,7 @@ pub fn plan(staging: &Staging, me: &Id) -> Option<Plan> {
                 team: Some(u32::from(slot.team)),
                 engine: slot.computer_engine.map_or(0, u32::from),
                 computer_difficulty: slot.computer_difficulty,
+                citizens: slot.starting_citizens.map(u32::from),
                 ..Player::none()
             },
             (SlotKind::Human, Some(user)) => Player {
@@ -189,6 +193,7 @@ pub fn plan(staging: &Staging, me: &Id) -> Option<Plan> {
                 color: Some(u32::from(slot.color.unwrap_or(slot.index))),
                 team: Some(u32::from(slot.team)),
                 is_local: &user.id == me,
+                citizens: slot.starting_citizens.map(u32::from),
                 ..Player::none()
             },
             _ => Player::none(),
@@ -359,7 +364,7 @@ pub(crate) mod session {
                     }
                     if let Some(team) = player.team {
                         fields.mTeam = team;
-                        fields.mStartingCitizens = citizens;
+                        fields.mStartingCitizens = player.citizens.unwrap_or(citizens);
                     }
                 }
                 if player.kind == 0 {

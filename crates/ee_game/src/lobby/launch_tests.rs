@@ -110,6 +110,24 @@ fn players_host_first_by_name() {
     assert!(super::plan(&s, &id("user_none")).is_none(), "not seated: no session");
 }
 
+/// The host's per-slot starting citizens reach the game (they used to be always the default 5).
+#[test]
+fn players_carry_the_hosts_starting_citizens() {
+    let s = staging(
+        json!([
+            {"index": 0, "kind": "human", "user": user("user_host", "Host"), "team": 1, "ready": true,
+             "hasFiles": true, "startingCitizens": 12},
+            {"index": 1, "kind": "computer", "team": 2, "ready": true, "hasFiles": true, "startingCitizens": 20},
+            {"index": 2, "kind": "human", "user": user("user_join", "Joiner"), "team": 2, "ready": true,
+             "hasFiles": true}
+        ]),
+        json!({}),
+    );
+    let plan = plan(&s, &id("user_join")).unwrap();
+    let citizens: Vec<_> = plan.players[..3].iter().map(|p| p.citizens).collect();
+    assert_eq!(citizens, [Some(12), Some(20), None], "unset: the game's default");
+}
+
 #[test]
 fn observers_follow_the_seats_and_connect() {
     let s = staging(

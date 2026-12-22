@@ -698,6 +698,7 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
                 },
                 color_idx: slot.color.unwrap_or(slot.index),
                 ready: slot.ready,
+                citizens: slot.starting_citizens.unwrap_or(ws::PlayerSlot::open(slot.index).citizens),
                 ..ws::PlayerSlot::open(slot.index)
             });
         }
@@ -853,6 +854,10 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
                 };
                 self.slot(slot, SlotPatch { team: Some(team), ..Default::default() })
             }
+            // the original's per-slot starting citizens (the room keeps them, so every room update shows the choice)
+            A::SetSlotCitizens { slot, citizens } => {
+                self.slot(slot, SlotPatch { starting_citizens: Some(citizens.clamp(1, 20)), ..Default::default() })
+            }
             A::SetSlotColor { slot, color_idx } => {
                 self.slot(slot, SlotPatch { color: Some(color_idx), ..Default::default() })
             }
@@ -911,13 +916,10 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
                 None => Some(LobbyAction::Launch),
             },
             A::LeaveGame => Some(LobbyAction::LeaveGame),
-            // the original's citizens and observe options, join requests, browser tabs and chat commands are WON's
-            A::SetSlotCitizens { .. }
-            | A::SetObserving { .. }
-            | A::ChatCommand { .. }
-            | A::SelectTab(_)
-            | A::Browse(_)
-            | A::AnswerJoin { .. } => None,
+            // the original's observe option, join requests, browser tabs and chat commands are WON's
+            A::SetObserving { .. } | A::ChatCommand { .. } | A::SelectTab(_) | A::Browse(_) | A::AnswerJoin { .. } => {
+                None
+            }
         };
         if let Some(mut action) = action {
             if let LobbyAction::SetSettings(patch) = &mut action {

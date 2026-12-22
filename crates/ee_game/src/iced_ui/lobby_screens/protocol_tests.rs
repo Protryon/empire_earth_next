@@ -400,6 +400,7 @@ fn staging(b: &mut FakeBackend, host: &UserSummary) {
         ready,
         has_files: true,
         reserved_name: None,
+        starting_citizens: None,
     };
     let other = |index, kind| Slot { kind, user: None, ready: false, team: 0, ..human(index, &me, 0, false) };
     let mut settings = ApiSettings { map_type: Some(3), unit_limit: Some(600), ..Default::default() };
@@ -476,6 +477,32 @@ fn staging_actions_through_the_screen() {
         tail,
         [LobbyAction::Kick { user: user("Ann").id, ban: true }, LobbyAction::Launch, LobbyAction::LeaveGame]
     );
+}
+
+/// The host's citizens choice used to be dropped, so the next room update (a guest's Ready, any setting) showed 5 again
+/// and the game started with 5. Now it goes to the room and comes back with every update.
+#[test]
+fn citizens_set_through_the_screen_survive_a_ready_and_a_setting() {
+    let mut b = signed_in();
+    staging(&mut b, &user("Max"));
+    let mut l = lobby(b);
+    let snap = l.staging_snapshot(ws::Texts::default(), vec!["A".into()], vec![[1, 2, 3]; 8]).unwrap();
+    assert_eq!(snap.slots[1].citizens, 5, "unset: the default");
+    let mut s = ws::LobbyStagingScreen::new(ws::Assets::synthetic(), snap);
+    for a in s.update(ws::Message::SetSlotCitizens(1, 12)) {
+        l.staging_action(a);
+    }
+    let patch = SlotPatch { starting_citizens: Some(12), ..Default::default() };
+    assert_eq!(l.backend().sent, [LobbyAction::SetSlot { index: 1, patch: patch.clone() }]);
+    // the room applies it, then the guest readies and the host changes a setting: two more updates
+    let staging = l.backend.state.staging.as_mut().unwrap();
+    patch.apply(&mut staging.slots[1]);
+    staging.slots[1].ready = true;
+    staging.settings.map_size = Some(4);
+    staging.revision += 2;
+    let snap = l.staging_snapshot(ws::Texts::default(), vec!["A".into()], vec![[1, 2, 3]; 8]).unwrap();
+    assert!(snap.slots[1].ready);
+    assert_eq!((snap.slots[0].citizens, snap.slots[1].citizens), (5, 12));
 }
 
 #[test]
