@@ -11,15 +11,16 @@
     rules_schema.json), and every struct's size equals its static_assert (or the size its source
     states, for the one without one).
 (d) the committed tables: the repository's data/db (the game's Data/db; --tree-db names another folder) holds
-    exactly the text files this conversion of retail makes, byte for byte, and nothing else; every difference is
-    listed (file, the lines that differ), and the folder's own texts must still compile and validate. A deliberate
-    change to data/db (a mod of the tables) therefore shows here as a difference from retail, never silently.
+    exactly the text files this conversion of retail makes, with the deliberate changes of intended.py and byte for
+    byte otherwise, and nothing else; every other difference is listed (file, the lines that differ), and the
+    folder's own texts must still compile and validate. The deliberate changes are printed too, never silent.
 """
 import collections
 import pathlib
 import time
 
 import binfmt
+import intended
 import scalars
 import specgen
 import tables
@@ -123,11 +124,11 @@ def check_committed(folder, want, spec):
         ok = False
     if missing or extra or differ:
         print(f'(d) FAIL {folder}: {len(differ)} files differ from this conversion of retail, {len(missing)} missing, '
-              f'{len(extra)} extra (a deliberate change? then the retail comparison needs to learn it; a converter '
+              f'{len(extra)} extra (a deliberate change? then list it in tools/eedata/intended.py; a converter '
               f'change: python -I tools/open_data.py db-regen and commit data/db)')
         ok = False
     elif ok:
-        print(f'(d) {folder}: {len(have)} files, identical to this conversion of retail, and they compile')
+        print(f'(d) {folder}: {len(have)} files, identical to this conversion of retail with the intended changes, and they compile')
     return ok
 
 
@@ -265,6 +266,14 @@ def run(a, spec, load_db):
     want = {f'{n}{tables.text_ext(spec, n)}': t for n, t in texts.items()}
     want.update({f'{n}.yaml': t for n, t in rtexts.items()})
     committed = pathlib.Path(a.tree_db).resolve() if getattr(a, 'tree_db', None) else ROOT / 'data' / 'db'
+    try:
+        want = intended.apply(want)
+        for n, changes in intended.INTENDED.items():
+            for retail, ours, why in changes:
+                print(f'(d) intended {n}: {retail!r} -> {ours!r}: {why}')
+    except ValueError as e:
+        print(f'(d) FAIL {e}')
+        ok = False
     ok &= check_committed(committed, want, spec)
     print(f'(a) {na}/{len(binary)} db files (+ epochs.yaml): text -> db -> text identical')
     print(f'(b) {nb}/{len(binary)} db files: every game-read value equals retail ({junk_total:,d} hole-row '

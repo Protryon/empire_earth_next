@@ -21,7 +21,8 @@
   python -I tools/open_data.py db-regen [OUT] [--game DIR] [--base DIR]
         convert the retail db tables (the same data path as a build) to text with tools/eedata, plus epochs.yaml and
         the rules documents (rules.py), into OUT (default: the repository's data/db, replacing its tables). The
-        committed data/db is that conversion; eedata.py check reports every difference between the two.
+        committed data/db is that conversion with the deliberate changes of tools/eedata/intended.py (applied for
+        data/db only); eedata.py check reports every other difference between the two.
   python -I tools/open_data.py check DIR
         counts per folder of a tree or bundle and the rules it must keep (no data.ssa, no dxm, no binary file that has
         an open replacement, only text tables in Data/db)
@@ -622,6 +623,9 @@ def cmd_db_regen(a):
     texts = tables.export_tree(dbs, spec)   # all at once: the tables reference each other's rows by id
     out.mkdir(parents=True, exist_ok=True)
     want = {f'{t}{tables.text_ext(spec, t)}': text for t, text in texts.items()}
+    if out == DB_TEXT.resolve():
+        import intended
+        want = intended.apply(want)
     changed = []
     for old in [*out.glob('*.csv'), *out.glob('*.yaml')]:
         if old.name not in want:
