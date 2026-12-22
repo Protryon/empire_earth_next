@@ -308,7 +308,7 @@ fn first_tick_restores_favorites_before_running_state_only_for_the_loaded_player
         p
     };
     let mut p = new_player();
-    let player = world.name_player(&mut p);
+    let player = crate::ids::PlayerHandle::from_u64(world.name_player(&mut p)).unwrap();
     world.set_player(slot, p);
     let loaded = || {
         let mut snapshot = EeCpFields { mFavoriteLandType: 87, mLists: Some(Box::default()), ..Default::default() };
@@ -359,16 +359,17 @@ fn two_worlds_isolate_staged_and_installed_cp_selections_and_restores() {
     };
 
     let mut first_live = make_cp(11);
-    let first_live_handle = first.name_player(&mut first_live);
+    let first_live_handle = crate::ids::PlayerHandle::from_u64(first.name_player(&mut first_live)).unwrap();
     first.set_player(slot, first_live);
-    let first_staged_handle = first.register_unplaced_player(make_cp(12));
+    let first_staged_handle = crate::ids::PlayerHandle::from_u64(first.register_unplaced_player(make_cp(12))).unwrap();
 
-    let second_staged_handle = second.register_unplaced_player(make_cp(22));
-    second.stage_player(slot, second_staged_handle as usize);
+    let second_staged_handle =
+        crate::ids::PlayerHandle::from_u64(second.register_unplaced_player(make_cp(22))).unwrap();
+    second.stage_player(slot, second_staged_handle.raw());
 
     // Same slot index in both worlds resolves only installed players for `Slot`/`Installed`,
     // while `Owner::Player` also finds staged players in its owning world only.
-    assert_eq!(Owner::Slot(1).select_in(&first).unwrap().as_handle(), first_live_handle);
+    assert_eq!(Owner::Slot(1).select_in(&first).unwrap().handle(), first_live_handle);
     assert!(Owner::Slot(1).select_in(&second).is_none());
     assert!(Owner::Installed(second_staged_handle).select_in(&second).is_none());
     assert_eq!(
@@ -377,7 +378,7 @@ fn two_worlds_isolate_staged_and_installed_cp_selections_and_restores() {
     );
     assert!(Owner::Player(first_staged_handle).select_in(&second).is_none());
 
-    second.install_player_from_handle(slot, second_staged_handle);
+    second.install_player_from_handle(slot, second_staged_handle.raw_u64());
     LoadedPlayer {
         player: first_live_handle,
         snapshot: EeCpFields { mFavoriteLandType: 51, mLists: Some(Box::default()), ..Default::default() },

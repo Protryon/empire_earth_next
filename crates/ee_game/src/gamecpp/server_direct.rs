@@ -16,7 +16,7 @@ use crate::ui_runtime::{world_form::FormKey, world_stack};
 use ee_base::ustring::until_nul as text;
 
 pub(super) fn mbs_iequal(a: &[u8], b: &[u8]) -> bool {
-    ee_base::plat_core::utf8::compare_folded(text(a), text(b)) == 0
+    ee_base::plat_core::utf8::compare_folded(text(a), text(b)).is_eq()
 }
 
 pub(super) fn mbs_equal(a: &[u8], b: &[u8]) -> bool {
@@ -66,34 +66,23 @@ pub(crate) fn new_connection_response(
 }
 
 /// `new EEMRecord(kMessagePlayerSlotInfo, {player, slot, the slot's firewall flag, address})`.
-pub(crate) fn new_slot_info(server: super::session_objs::SessionId, player: u8, slot: u8, address: P) -> P {
+pub(crate) fn new_slot_info(server: super::session_objs::SessionId, player: u8, slot: u8, address: &[u8]) -> P {
     use super::mrecord::{new_record, EeGamecppMrValue as V};
-    let address = wstr::bytes(address);
     let firewalled = super::session_objs::with_seats(server, |seats| seats.firewalled(slot)).unwrap_or(false);
     let values =
-        [V::integer(player as i64), V::integer(slot as i64), V::integer(i64::from(firewalled)), V::string(&address)];
+        [V::integer(player as i64), V::integer(slot as i64), V::integer(i64::from(firewalled)), V::string(address)];
     new_record(ee_sim::message_ids::EEMessageID::kMessagePlayerSlotInfo as u8, &values)
 }
 
-/// `server->GetClientAddress(slot, out)`.
-pub(crate) fn client_address(server: super::session_objs::SessionId, slot: u8, out: P) {
-    // No live server: no client has an address.
-    let Some(engine) = super::session_objs::handles(server).server else {
-        return;
-    };
-    let (Some(protocol), Some(published)) = (engine.protocol(), engine.server()) else {
-        return;
-    };
-    let (r, addr) = ee_net::net::ffi_protocol::pr_client_address(protocol, published, slot as u32);
-    if r == 0 {
-        wstr::assign(out, &addr);
-    }
+/// `server->GetClientAddress(slot, out)`: `None` without a live server or a client on that slot.
+pub(crate) fn client_address(server: super::session_objs::SessionId, slot: u8) -> Option<Vec<u8>> {
+    super::session_objs::handles(server).server?.client_address(slot)
 }
 
-/// `EEGetLocalAddress(protocol, the network adapter)`: the protocol's local address.
-pub(crate) fn local_address(protocol: P) -> P {
+/// `EEGetLocalAddress(protocol, the network adapter)`: this machine's address on the network of the current session.
+pub(crate) fn local_address() -> Vec<u8> {
     let adapter = super::global_objects::with_settings(|p| p.mNetworkAdapter as u32);
-    crate::lobby::launch::local_address(protocol, adapter)
+    ee_net::net::protocol::current().map_or_else(Vec::new, |protocol| protocol.plugin().get_local_address(adapter))
 }
 
 // ---- the user interface
@@ -147,10 +136,10 @@ pub(crate) fn error_display(text: &[u8], handler: Option<fn(&[u8])>, flag: bool)
     {
         use crate::menu::dialog::{
             request::{Answer, Request},
-            EE_SCREENS_DIALOG_MESSAGE,
+            Display,
         };
         let req = Request::new(text.to_vec(), [handler.map(|f| Answer::Handler(f, Vec::new())), None]);
-        crate::menu::dialog_inputs_ffi::show(EE_SCREENS_DIALOG_MESSAGE, req, flag);
+        crate::menu::dialog_inputs_ffi::show(Display::Message { show_ok: flag }, req);
     }
     #[cfg(test)]
     let _ = (text, handler, flag);
@@ -269,7 +258,7 @@ pub(crate) fn extension_kind(extension: &[u8]) -> Option<&'static [u8]> {
 
 /// `file->SetVolume(gStartupVolume)`.
 pub(crate) fn file_set_volume_startup(file: FileHandle) {
-    file.with(|f| f.as_file_mut().as_spec_mut().volume = startup_path(false));
+    file.with(|f| f.as_file_mut().as_spec_mut().volume = startup_path(false).clone());
 }
 
 /// `file->SetDirectory(gStartupDirectory + "data\\" + folder)`.
@@ -278,7 +267,7 @@ pub(crate) fn file_set_data_directory(file: FileHandle, folder: &[u8]) {
     d.extend_from_slice(folder);
     file.with(|f| {
         let dir = &mut f.spec_mut().directory;
-        *dir = startup_path(true);
+        *dir = startup_path(true).clone();
         dir.append_bytes(&d);
     });
 }

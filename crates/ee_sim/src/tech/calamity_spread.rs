@@ -60,8 +60,8 @@ fn next(world: &World, class: &ClassSnapshot, caster: u64, candidates: &mut Vec<
         if caster != 0 && class.kind == kind::AE_MIND_CONTROL {
             return Some(Action::Infect(unit));
         }
-        let from = if caster == 0 { Roster::Slot(0) } else { Roster::OwnerOf(caster) }.resolve(world);
-        let Some(to) = row.rts.mPlayer.map(|id| world.player_handle(id)) else { continue };
+        let from = if caster == 0 { Roster::Slot(0) } else { Roster::OwnerOf(caster) }.resolve_key(world);
+        let Some(to) = row.rts.mPlayer.map(|id| world.player_key(id)) else { continue };
         if from == to {
             continue;
         }

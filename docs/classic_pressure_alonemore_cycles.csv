@@ -1,0 +1,13 @@
+pair,seed,seat,policy,last_sample_ms,orders,selections,inside,near,outside,no_delivery,inside_no_delivery,quick,inside_quick,repeated,inside_repeated,hit
+drysolo,647,2,surgewatch,7440041,97,234,17,148,69,175,17,38,9,113,0,0
+drysolo,647,2,drysolo,7440041,97,234,17,148,69,175,17,38,9,113,0,0
+drysolo,653,2,surgewatch,8880032,33,50,12,12,26,43,11,14,8,1,0,0
+drysolo,653,2,drysolo,8880032,47,85,25,10,50,70,25,25,12,9,5,0
+drysolo,655,2,surgewatch,9000017,29,58,26,9,23,47,26,14,5,0,0,2
+drysolo,655,2,drysolo,9000017,42,56,27,6,23,43,26,9,7,1,1,0
+drysolo,657,1,surgewatch,7620047,36,83,0,23,60,45,0,7,0,10,0,1
+drysolo,657,1,drysolo,7620047,36,83,0,23,60,45,0,7,0,10,0,1
+drysolo,658,1,surgewatch,8340014,27,76,11,54,11,75,11,45,10,12,0,1
+drysolo,658,1,drysolo,8340014,31,73,28,16,29,72,27,38,20,10,0,1
+drysolo,659,2,surgewatch,8640005,65,84,0,41,43,71,0,6,0,17,0,0
+drysolo,659,2,drysolo,8640005,65,84,0,41,43,71,0,6,0,17,0,0

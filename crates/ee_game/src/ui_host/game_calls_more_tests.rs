@@ -27,8 +27,6 @@ fn the_hot_keys_and_chat() {
     assert!(!camera.following());
     let mut f = Fake::default();
     f.answer("hot_key_new", &[7]).answer("screen_event_new", &[8]);
-    assert_eq!(run(&mut f, EE_SCREENS_OP_CH_SEND_KEYS, 0x33, 0, 0, 0, sim_world), None);
-    assert!(f.calls().is_empty());
     replay_chat_keys(&mut f, FORM, 0x33);
     assert_eq!(
         f.calls(),
@@ -58,7 +56,7 @@ fn the_main_game() {
     assert_eq!(run(&mut f, EE_SCREENS_GAME_MG_TO_EDITOR, 0, 0, 0, 0, sim_world), Some(6));
     assert_eq!(
         f.calls(),
-        "protocol_clear()\nsc_mg_clear_ghosts(256)\nprotocol_load()\n\
+        "sc_mg_clear_ghosts(256)\n\
          world_move_player_to_editor()\nphysics_post(1026)\npost_enter_scenario_editor()\npost_pause_information(true)"
     );
     let mut f = Fake::default();
@@ -102,17 +100,13 @@ fn the_main_game() {
 }
 
 #[test]
-fn diplomacy_controls_do_not_reach_toolkit_or_game_shims() {
+fn diplomacy_controls_do_not_reach_the_game_shims() {
     let sim_world = &mut ee_sim::World::new();
-    use crate::menu::toolkit;
-    use crate::ui_host::game_texts;
     let mut f = Fake::default();
-    // Former diplomacy paint, disable and number reads, then the tribute button text.
+    // Former diplomacy paint, disable and number reads.
     for op in (0x273..=0x278).chain([0x12e]) {
-        assert_eq!(toolkit::op(op, 2, 3, sim_world), None);
         assert_eq!(run(&mut f, op, 2, 3, 1, 0, sim_world), None);
     }
-    assert_eq!(game_texts::put(&mut f, FORM, 0x7d, 25, b"100", sim_world, crate::sim_world::cell()), None);
     assert!(f.log.is_empty());
 }
 

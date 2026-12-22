@@ -116,9 +116,9 @@ fn compressed_length(file: &FileSpec, level: u32) -> u32 {
 fn fat_name(root: &FileSpec, file: &FileSpec) -> ByteText {
     let root_path = [root.volume.bytes(), &root.directory].concat();
     let name = file.full_path_bytes();
-    let mut offset = find(&name, &root_path, 0) as usize;
-    verify(offset == 0, 296, c"theOffset == 0");
-    offset += root_path.len();
+    let found = find(&name, &root_path, 0);
+    verify(found == Some(0), 296, c"theOffset == 0");
+    let offset = found.unwrap_or(name.len()) + root_path.len();
     verify(offset < name.len(), 298, c"theOffset < theFilename.GetLength()");
     ByteText::from_bytes(&name[offset.min(name.len())..])
 }
@@ -567,9 +567,7 @@ mod tests {
         assert_eq!(source.0.file.bytes(), b"t.ssa");
         let mut owned = path.find_owned(b"A.TXT").unwrap();
         assert!(path.has_file_bytes(b"A.TXT\0ignored"));
-        let mut archived = false;
-        assert!(path.archive_status(name, &mut archived));
-        assert!(archived);
+        assert_eq!(path.is_archived(name), Some(true));
         let (found_direct, status) =
             crate::fs::cppobj::archive_find_file(path.archive(0).unwrap(), b"A.TXT\0ignored").unwrap();
         assert_eq!(status, Ok(()));

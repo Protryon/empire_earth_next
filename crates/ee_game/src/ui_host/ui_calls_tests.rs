@@ -2,14 +2,11 @@
 
 use super::*;
 use crate::ui_host::game_cpp::Fake;
-use crate::ui_runtime::ui_game_calls::queue_op;
-use crate::ui_runtime::ui_thread::EE_SCREENS_UI_EV_MUSIC_VOLUME;
 
 #[test]
 fn graphics_start_requests_redraw_before_resuming() {
-    let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
-    assert_eq!(ui_game(&mut f, EE_SCREENS_UG_OP_GRAPHICS_START, 0, 0, sim_world, crate::sim_world::cell()), Some(0));
+    start_graphics(&mut f);
     assert_eq!(f.calls(), "request_redraw()\ngfx_post_resume()");
 }
 
@@ -73,96 +70,19 @@ fn updates_the_interface() {
 }
 
 #[test]
-fn the_game_starts() {
-    let sim_world = &mut ee_sim::World::new();
+fn the_fpu_is_put_back_only_when_it_changed() {
     let mut f = Fake::default();
-    assert_eq!(ui_game(&mut f, 0xffff_ffff, 0, 0, sim_world, crate::sim_world::cell()), None);
+    f.answer("fpu_rounding_mode", &[1]);
+    restore_fpu(&mut f);
+    assert_eq!(f.calls(), "fpu_precision_is_53()\nfpu_set_precision_53()\nfpu_rounding_mode()\nfpu_round_to_nearest()");
     let mut f = Fake::default();
-    ui_game(&mut f, EE_SCREENS_UG_OP_PLAYER, 2, EE_SCREENS_UG_PLAYER_HERDS, sim_world, crate::sim_world::cell());
-    assert_eq!(f.calls(), "player_register_herds(2)\nplayer_assign_herds(2)");
-    let mut f = Fake::default();
-    assert_eq!(
-        ui_game(&mut f, EE_SCREENS_UG_OP_PLAYER, 2, EE_SCREENS_UG_PLAYER_EXISTS, sim_world, crate::sim_world::cell()),
-        None
-    );
-    let mut f = Fake::default();
-    f.text("scenario_extension", b".scn");
-    ui_game(&mut f, EE_SCREENS_UG_OP_SCENARIO_OPTIONS, 0, 0, sim_world, crate::sim_world::cell());
-    assert_eq!(f.calls(), "scenario_extension(out)\nselect_default_scenario(\"ScenDefault.scn\")");
-    let mut f = Fake::default();
-    f.answer("header_new", &[3]);
-    let file = ee_base::fs::FileHandle::from_raw(9);
-    assert_eq!(crate::ui_runtime::ui_game_calls::file_op(&mut f, EE_SCREENS_UG_OP_LOAD_HEADER, file, 0, sim_world), 1);
-    assert_eq!(
-        f.calls(),
-        "header_new()\nheader_set_major(3)\nheader_set_minor(3)\nheader_load_file(3, FileHandle(9))\nheader_delete(3)"
-    );
-    let mut f = Fake::default();
-    ui_game(&mut f, EE_SCREENS_UG_OP_FPU, 1, 0, sim_world, crate::sim_world::cell());
-    assert_eq!(f.calls(), "fpu_precision_is_53()\nfpu_set_precision_53()\nfpu_rounding_mode()");
-    let mut f = Fake::default();
-    ui_game(&mut f, EE_SCREENS_UG_OP_FPU, 0, 0, sim_world, crate::sim_world::cell());
-    assert_eq!(f.calls(), "fpu_set_precision_53()");
-    let mut f = Fake::default();
-    f.answer("communications", &[1]);
-    queue_op(&mut f, QueueOp::NewClient, 0, crate::sim_world::cell());
-    assert_eq!(f.calls(), "communications()\ndelete_communications()\nnew_client()\nclient_start_threads()");
-    let mut f = Fake::default();
-    queue_op(&mut f, QueueOp::NewClient, 0, crate::sim_world::cell());
-    assert_eq!(f.calls(), "communications()");
-    let mut f = Fake::default();
-    ui_game(&mut f, EE_SCREENS_UG_OP_SERVER_LOAD, 0, 0, sim_world, crate::sim_world::cell());
-    assert_eq!(
-        f.calls(),
-        "server_allow_new_players(false)\nserver_set_load_responses(false)\nserver_set_load_state(true)\n\
-         server_set_game_state(2)\nserver_set_humans(1)\nserver_set_multiplayer(false)"
-    );
-    let mut f = Fake::default();
-    ui_game(&mut f, EE_SCREENS_UG_OP_GRAPHICS, 0, 0, sim_world, crate::sim_world::cell());
-    assert_eq!(f.calls(), "ui_resume_graphics()");
+    f.answer("fpu_precision_is_53", &[1]);
+    restore_fpu(&mut f);
+    assert_eq!(f.calls(), "fpu_precision_is_53()\nfpu_rounding_mode()");
 }
 
 #[test]
-fn the_builder_music_and_choice() {
-    let sim_world = &mut ee_sim::World::new();
-    let mut f = Fake::default();
-    f.text("form_music", b"menu.mp3");
-    ui_game(&mut f, EE_SCREENS_UG_OP_CB_MUSIC, 0, 0, sim_world, crate::sim_world::cell());
-    ui_game(&mut f, EE_SCREENS_UG_OP_CB_MUSIC, 1, 0, sim_world, crate::sim_world::cell());
-    ui_game(&mut f, EE_SCREENS_UG_OP_CB_MUSIC, 2, 0, sim_world, crate::sim_world::cell());
-    assert_eq!(
-        f.calls(),
-        "form_music(7, out)\nform_set_music(7, \"\")\n\
-         form_set_music(7, \"menu.mp3\")"
-    );
-    let mut f = Fake::default();
-    ui_game(&mut f, EE_SCREENS_UG_OP_CIV_CHOOSE, 0, 0, sim_world, crate::sim_world::cell());
-    assert_eq!(
-        f.calls(),
-        "civ_builder_button_blinking(false)\ncbh_set_civ_chosen(true)\ncbh_set_civ_locked(true)\nciv_choice_push()"
-    );
-}
-
-#[test]
-fn the_messages_events_and_actions() {
-    let sim_world = &mut ee_sim::World::new();
-    let mut f = Fake::default();
-    ui_message(&mut f, EE_SCREENS_UI_OP_LOCK, 1, sim_world, crate::sim_world::cell());
-    ui_message(&mut f, EE_SCREENS_UI_OP_LOCK, 2, sim_world, crate::sim_world::cell());
-    ui_message(&mut f, EE_SCREENS_UI_OP_UNLOCK, 1, sim_world, crate::sim_world::cell());
-    assert_eq!(f.calls(), "world_read_lock()\nworld_write_lock()\nworld_read_unlock()");
-    let mut f = Fake::default();
-    ui_message(&mut f, EE_SCREENS_UI_OP_HOST_GONE, 0, sim_world, crate::sim_world::cell());
-    assert_eq!(f.calls(), "set_quit_flag()\nboot_client_host_gone_new()\npost_action(0)\naction_dereference(0)\nclient_disconnect()\ncommunications()\nnew_client()\nclient_start_threads()");
-    let mut f = Fake::default();
-    ui_message(&mut f, EE_SCREENS_UI_OP_DIALOG_LOG, 8, sim_world, crate::sim_world::cell());
-    assert_eq!(f.calls(), "chat_log_dialog(8)");
-    let mut f = Fake::default();
-    assert_eq!(ui_event(&mut f, EE_SCREENS_UI_EV_MUSIC_VOLUME, 0), Some(0));
-    assert_eq!(f.calls(), "conductor()");
-    let mut f = Fake::default();
-    f.answer("conductor", &[1]).answer("conductor_volume", &[1]);
-    assert_eq!(ui_event(&mut f, EE_SCREENS_UI_EV_MUSIC_VOLUME, 0), Some(1.0f32.to_bits() as i64));
+fn an_action_runs_under_both_locks() {
     let mut f = Fake::default();
     with_action_batch(&mut f, || {});
     assert_eq!(
@@ -182,45 +102,4 @@ fn unwinding_an_action_releases_both_locks_in_reverse_order() {
         f.calls(),
         "manager_lock_for_copy()\nworld_write_lock()\nworld_write_unlock()\nmanager_unlock_for_copy()"
     );
-}
-
-#[test]
-fn window_events_one_call_ops() {
-    use crate::ui_runtime::ui_thread::{
-        EE_SCREENS_UI_EV_HAS, EE_SCREENS_UI_EV_SET_MASTER_VOLUME, EE_SCREENS_UI_GLOBAL_CONDUCTOR,
-        EE_SCREENS_UI_GLOBAL_WINDOW,
-    };
-    let mut f = Fake::default();
-    f.answer("conductor", &[5]).answer("ui_has_window", &[1]);
-    assert_eq!(ui_event(&mut f, EE_SCREENS_UI_EV_HAS, EE_SCREENS_UI_GLOBAL_CONDUCTOR), Some(1));
-    assert_eq!(ui_event(&mut f, EE_SCREENS_UI_EV_HAS, EE_SCREENS_UI_GLOBAL_WINDOW), Some(1));
-    let bits = 0.5f32.to_bits() as i64;
-    assert_eq!(ui_event(&mut f, EE_SCREENS_UI_EV_SET_MASTER_VOLUME, bits), Some(0));
-    assert_eq!(f.calls(), "conductor()\nui_has_window()\nui_set_master_volume(0.5)");
-}
-
-/// The master volume and the sound question ask for the sound manager: no manager reads 0.0 and false.
-#[test]
-fn master_volume_and_sound_question_need_the_sound_manager() {
-    use crate::ui_runtime::ui_thread::{
-        EE_SCREENS_UI_EV_HAS, EE_SCREENS_UI_EV_MASTER_VOLUME, EE_SCREENS_UI_GLOBAL_SOUND,
-    };
-    let mut f = Fake::default();
-    assert_eq!(ui_event(&mut f, EE_SCREENS_UI_EV_MASTER_VOLUME, 0), Some(0));
-    assert_eq!(ui_event(&mut f, EE_SCREENS_UI_EV_HAS, EE_SCREENS_UI_GLOBAL_SOUND), Some(0));
-    assert_eq!(f.calls(), "sound_manager()\nsound_manager()");
-    let mut f = Fake::default();
-    f.answer("sound_manager", &[3, 3]).answer("master_volume", &[1]);
-    assert_eq!(ui_event(&mut f, EE_SCREENS_UI_EV_MASTER_VOLUME, 0), Some(1.0f32.to_bits() as i64));
-    assert_eq!(ui_event(&mut f, EE_SCREENS_UI_EV_HAS, EE_SCREENS_UI_GLOBAL_SOUND), Some(1));
-    assert_eq!(f.calls(), "sound_manager()\nmaster_volume()\nsound_manager()");
-}
-
-#[test]
-fn quick_load_posts_a_distinct_action_and_releases_both_references() {
-    let sim_world = &mut ee_sim::World::new();
-    let mut f = Fake::default();
-    f.answer("new_editor_quick_load", &[73]);
-    assert_eq!(ui_message(&mut f, EE_SCREENS_UI_OP_QUICK_LOAD, 91, sim_world, crate::sim_world::cell()), Some(0));
-    assert_eq!(f.calls(), "new_editor_quick_load()\npost_action(73)\naction_dereference(73)\naction_dereference(91)");
 }

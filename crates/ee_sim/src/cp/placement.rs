@@ -8,6 +8,7 @@
 //! operations, `UMFloatToLong` as [`float_to_long`], the shuffles' draws through the C++ generator and the sorts with
 //! ties through the C++ `std::sort` ([`sort_by_key`]).
 
+use crate::ids::PlayerHandle;
 use ee_data::era::Era;
 use ee_data::known::unit;
 use std::collections::BTreeSet;
@@ -1142,6 +1143,14 @@ pub fn find_wonder_site<H: PlaceHost + ?Sized>(h: &mut H, class: i32, size: u32,
     result
 }
 
+/// The classes whose sites [`find_site`] takes from the collected shore tiles.
+pub(super) fn uses_collected_sites(class: i32) -> bool {
+    matches!(
+        class,
+        CP_TYPE_DOCK | CP_TYPE_NAVY_YARD | CP_TYPE_SPACE_DOCK | CP_TYPE_SPACE_TURRET | CP_TYPE_ORBITAL_STATION
+    )
+}
+
 /// `FindSite`: a building site by the class's kind (wonder, granary, dock, centre, airport, tower, production,
 /// anti-air, space) or, for farms, an unbuilt farm foundation.
 pub fn find_site<H: PlaceHost + ?Sized>(h: &mut H, s: &EeCpPlacement, class: i32, tile: &mut Tile) -> bool {
@@ -1533,12 +1542,12 @@ pub fn placement_digest(p: &EeCpPlacement) -> [u32; 8] {
 #[derive(Clone, Debug)]
 pub struct EeCpPlacementObj {
     pub town: Tile,
-    pub player: u64,
+    pub player: PlayerHandle,
     pub rust: EeCpPlacement,
 }
 
 impl EeCpPlacementObj {
-    pub fn new(player: u64) -> Self {
+    pub fn new(player: PlayerHandle) -> Self {
         Self { town: [CP_NO_TILE; 2], player, rust: EeCpPlacement::default() }
     }
 

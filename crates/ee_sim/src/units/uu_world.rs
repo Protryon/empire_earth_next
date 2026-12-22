@@ -401,21 +401,14 @@ pub(super) fn gather_distance_squared(
     at: Option<[f32; 3]>,
     _sim_world: &crate::World,
 ) -> f32 {
-    let unit_position = at.is_none().then(|| reader.unit_point(unit));
-    let (on_map, [tile_x, tile_y]) = reader.unit_tile(target);
+    let from = at.unwrap_or_else(|| reader.unit_point(unit));
+    let from = Ge2DPoint { x: from[0], y: from[1] };
+    let (on_map, [x, y]) = reader.unit_tile(target);
     if on_map {
         let p = reader.drop_point(target);
-        let from = at.or(unit_position).unwrap_or_default();
-        Ge2DPoint { x: p[0], y: p[1] }.distance_to_squared(Ge2DPoint { x: from[0], y: from[1] })
+        Ge2DPoint { x: p[0], y: p[1] }.distance_to_squared(from)
     } else {
-        let tile = Ge2DPoint { x: tile_x as f32 + 0.5, y: tile_y as f32 + 0.5 };
-        match at {
-            Some(l) => Ge2DPoint { x: l[0], y: l[1] }.distance_to_squared(tile),
-            None => {
-                let l = reader.record(unit).0.location;
-                (l[0] - tile.x) * (l[0] - tile.x) + (l[1] - tile.y) * (l[1] - tile.y)
-            }
-        }
+        from.distance_to_squared(Ge2DPoint { x: x as f32 + 0.5, y: y as f32 + 0.5 })
     }
 }
 

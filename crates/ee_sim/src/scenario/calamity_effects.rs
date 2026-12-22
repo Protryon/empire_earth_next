@@ -3,6 +3,7 @@
 
 use super::effect_types::TaskTarget;
 use super::run_state::{EeScenarioRunLists, EeScenarioRunState};
+use crate::ids::PlayerHandle;
 use crate::tech::calamity_class::{target_kind, ClassSnapshot, EE_CALAMITY_TARGET_LOCATION, EE_CALAMITY_TARGET_UNIT};
 use crate::tech::calamity_record::{CastAdmission, CastOrder, CastTarget};
 
@@ -206,7 +207,7 @@ fn issue_checked(
 /// caster's goal and movement callbacks.
 pub(super) struct CalamityChoices<'a> {
     world: &'a crate::World,
-    player: u64,
+    player: Option<crate::ids::PlayerHandle>,
 }
 
 struct CastGoal {
@@ -217,14 +218,16 @@ struct CastGoal {
 }
 
 impl<'a> CalamityChoices<'a> {
-    pub(super) fn new(world: &'a crate::World, published: Option<u64>, slot: u32) -> Self {
+    pub(super) fn new(world: &'a crate::World, published: Option<crate::ids::PlayerHandle>, slot: u32) -> Self {
         use crate::units::player_units::Roster;
-        Self { world, player: published.unwrap_or_else(|| Roster::Slot(slot as usize).resolve(world)) }
+        Self { world, player: published.or_else(|| Roster::Slot(slot as usize).resolve_key(world)) }
     }
 
     fn node(&self, id: i32) -> crate::ids::TechNodeId {
         use crate::units::player::PlayerQuery;
-        crate::tech::nodes::PlayerTechnology(id).read(self.world, self.player).expect("the tree's tech node")
+        crate::tech::nodes::PlayerTechnology(id)
+            .read(self.world, PlayerHandle::opt_u64(self.player))
+            .expect("the tree's tech node")
     }
 
     pub(super) fn collect(&self, state: &mut EeScenarioRunState, kind: CalamityIndex) {
@@ -560,7 +563,7 @@ mod tests {
         let mut player = Box::new(crate::world::Player::new());
         player.objects.mTechnologies = Some(tree);
         world.set_player(slot, player);
-        let published = Some(world.player_handle(slot));
+        let published = world.player_key(slot);
         let mut state = EeScenarioRunState::default();
         CalamityChoices::new(&world, published, 0).collect(&mut state, CalamityIndex(7));
         assert_eq!(state.lists().calamities, [100]);

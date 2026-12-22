@@ -1,6 +1,6 @@
 //! Each world owns the continent manager's counters, sector dimensions,
 //! tile grids and tables. The area tables hold handles into the world's
-//! area store. Zero denotes a missing area.
+//! area store; `None` denotes a missing area.
 //!
 //! RUST_PLAN 2.1: every container keeps the C++'s order: the serial table is `std::map<unsigned long, EEAIArea*>`'s
 //! (sorted by serial; an insert of a present serial keeps the old entry), the pending tiles `std::map<unsigned
@@ -8,6 +8,7 @@
 //! is sorted with `U2DPoint<long>::operator<` (`binary_search`).
 
 use crate::astar::hull::EeHullPoint;
+use crate::ids::{AreaHandle, AreaRef};
 
 /// The tables by id (`EeAStarCmTable`'s numbers).
 pub const EE_ASTAR_CM_TABLES: usize = 8;
@@ -65,12 +66,12 @@ pub enum EeAStarCmGrid {
 }
 
 /// One entry of the serial table.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EeAStarCmArea {
     /// the area's serial (`EEAIArea::GetSerial()` when added)
     pub serial: u32,
     /// the `EEAIArea*`
-    pub area: u64,
+    pub area: AreaRef,
 }
 
 /// One sector's pending tiles (`mSectorTiles`' entry).
@@ -88,7 +89,7 @@ pub struct EeAStarCmTables {
     // Stored separately from the live influence table, without changing manager field offsets.
     archive_region_size: Option<i32>,
     pub areas: Vec<EeAStarCmArea>,
-    pub tables: [Vec<u64>; EE_ASTAR_CM_TABLES],
+    pub tables: [Vec<Option<AreaHandle>>; EE_ASTAR_CM_TABLES],
     pub sector_tiles: Vec<SectorTiles>,
     pub shore: [Vec<EeHullPoint>; 2],
     pub free: [Vec<u16>; 2],
@@ -151,9 +152,9 @@ impl EeAStarCmTables {
     }
 
     /// `mAreas.insert((serial, area))`: a present serial keeps its area.
-    pub fn add_area(&mut self, serial: u32, area: u64) {
+    pub fn add_area(&mut self, serial: u32, area: impl Into<AreaRef>) {
         if let Err(at) = self.find_area(serial) {
-            self.areas.insert(at, EeAStarCmArea { serial, area });
+            self.areas.insert(at, EeAStarCmArea { serial, area: area.into() });
         }
     }
 
@@ -168,9 +169,9 @@ impl EeAStarCmTables {
         }
     }
 
-    /// `GetArea`: the area of `serial`, 0 if none.
-    pub fn area(&self, serial: u32) -> u64 {
-        self.find_area(serial).map(|at| self.areas[at].area).unwrap_or(0)
+    /// `GetArea`: the area of `serial`.
+    pub fn area(&self, serial: u32) -> Option<AreaRef> {
+        self.find_area(serial).ok().map(|at| self.areas[at].area)
     }
 
     /// `AddSectorTiles`' insert: `tile` appended to sector `id`'s pending tiles (a new entry in id order).
@@ -228,14 +229,14 @@ impl EeAStarCmRecord {
         &mut self.tables
     }
 
-    /// Table `table`'s entries (the objects' handles by id, 0 none).
-    pub fn table(&self, table: EeAStarCmTable) -> &[u64] {
+    /// Table `table`'s entries (the objects' handles by id).
+    pub fn table(&self, table: EeAStarCmTable) -> &[Option<AreaHandle>] {
         &self.tables.tables[table as usize]
     }
 
-    /// The object of table `table` at `index` (0: none or past the end).
-    pub fn table_at(&self, table: EeAStarCmTable, index: usize) -> u64 {
-        self.table(table).get(index).copied().unwrap_or(0)
+    /// The object of table `table` at `index`; `None` past the end too.
+    pub fn table_at(&self, table: EeAStarCmTable, index: usize) -> Option<AreaHandle> {
+        self.table(table).get(index).copied().flatten()
     }
 
     /// A grid of `count` zeroed entries in place of the old one (`new T[count]` + `memset`); `count` none frees it.
@@ -311,9 +312,9 @@ impl EeAStarCmRecord {
         });
         let free = &self.tables().free[list as usize];
         if free.is_empty() {
-            return !table.get(1..).unwrap_or_default().contains(&0);
+            return !table.get(1..).unwrap_or_default().contains(&None);
         }
-        let mut holes: Vec<_> = table.iter().map(|&h| h == 0).collect();
+        let mut holes: Vec<_> = table.iter().map(|h| h.is_none()).collect();
         for &id in free {
             if id == 0 || holes.get(usize::from(id)) != Some(&true) {
                 return false;
@@ -415,18 +416,19 @@ mod tests {
 
     #[test]
     fn serial_table_is_a_map() {
+        let area = |handle| AreaRef::Pathing(AreaHandle::fixture(handle));
         let mut r = record();
         let t = r.tables_mut();
-        t.add_area(5, 0x50);
-        t.add_area(2, 0x20);
-        t.add_area(9, 0x90);
-        t.add_area(5, 0x55); // present: kept
+        t.add_area(5, area(0x50));
+        t.add_area(2, area(0x20));
+        t.add_area(9, area(0x90));
+        t.add_area(5, area(0x55)); // present: kept
         assert_eq!(
             t.areas.iter().map(|a| (a.serial, a.area)).collect::<Vec<_>>(),
-            vec![(2, 0x20), (5, 0x50), (9, 0x90)]
+            vec![(2, area(0x20)), (5, area(0x50)), (9, area(0x90))]
         );
-        assert_eq!(t.area(5), 0x50);
-        assert_eq!(t.area(6), 0);
+        assert_eq!(t.area(5), Some(area(0x50)));
+        assert_eq!(t.area(6), None);
         assert!(t.remove_area(5));
         assert!(!t.remove_area(5));
         assert_eq!(t.areas.len(), 2);
@@ -453,7 +455,7 @@ mod tests {
             (EeAStarCmFree::PathAreas, EeAStarCmTable::PathAreas),
         ] {
             let mut r = record();
-            r.tables_mut().tables[table as usize] = vec![0, 71, 0, 72, 0];
+            r.tables_mut().tables[table as usize] = [0, 71, 0, 72, 0].map(AreaHandle::from_raw).to_vec();
             for free in [vec![], vec![2], vec![2, 2], vec![2, 1], vec![4, 0], vec![4, 5]] {
                 r.tables_mut().free[list as usize] = free;
                 assert!(!r.valid_free_ids(list));

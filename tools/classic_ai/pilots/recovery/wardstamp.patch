@@ -1,0 +1,25 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4502,4 +4502,16 @@
+             or G.over_share(700) then return end
+     local now = view.time
++    -- Observe the first eligible soldier for a fixed interval even
++    -- when treatment finishes early or the soldier receives orders.
++    local mark = a.patient_mark
++    if mark and mark.next <= 120 and now - mark.at >= mark.next * 1000 then
++        local u, h = ai.unit(mark.id), ai.unit(mark.site)
++        if u and ((u.hp or 0) <= 0 or u.player ~= memory.me) then u = nil end
++        local d = u and h and R.d2(u.x, u.y, h.x, h.y) or -1
++        print(string.format("classic_lua clinic.sample id=%d sec=%d elapsed=%d hp=%d max=%d cls=%s d=%d doing=%s",
++            mark.id, mark.next, now - mark.at, u and u.hp or 0, u and u.hp_max or 0,
++            u and u.type or "-", d, u and u.action or "-"))
++        mark.next = mark.next * 2
++    end
+     if a.ward then
+         for _, id in ipairs(ai.keys(a.ward)) do
+@@ -4568,4 +4580,5 @@
+     if not patient then return end
+     if ai.move({patient.id}, site.x, site.y, {forced = false}) == "ok" then
++        a.patient_mark = a.patient_mark or {at = now, id = patient.id, site = site.id, next = 30}
+         a.ward = a.ward or {}
+         a.ward[patient.id] = {site = site.id, start = now, hp = patient.hp, near = 0}

@@ -145,8 +145,8 @@ mod rts {
     }
 
     /// `RTSWorld::SetNumPlayers`.
-    pub fn set_num_players(w: P, n: u32, sim_world: &mut ee_sim::World) {
-        world::set_num_players_direct(w, n, sim_world);
+    pub fn set_num_players(owner: &crate::sim_world::WorldCell, w: P, n: u32, sim_world: &mut ee_sim::World) {
+        world::set_num_players_direct(owner, w, n, sim_world);
     }
 
     /// `EEPlayer::ReleasePendingUnits`.
@@ -164,7 +164,7 @@ mod rts {
     pub fn reset(_: &crate::sim_world::WorldCell, _: P, _sim_world: &mut ee_sim::World) {
         panic!("no host in the tests")
     }
-    pub fn set_num_players(_: P, _: u32, _sim_world: &mut ee_sim::World) {
+    pub fn set_num_players(_: &crate::sim_world::WorldCell, _: P, _: u32, _sim_world: &mut ee_sim::World) {
         panic!("no host in the tests")
     }
     pub fn release_pending(_: &crate::sim_world::WorldCell, _: P, _sim_world: &mut ee_sim::World) {
@@ -251,7 +251,7 @@ pub fn init(sim_world: &mut ee_sim::World) {
         r.mEnvironmentManager = 0;
         r.mCalamityHelper = 0;
     });
-    set_time_of_day(0.35, &sim_world.shared);
+    set_time_of_day(0.35, sim_world);
     for i in 0..10 {
         crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| r.mUB30[i] = 1);
     }
@@ -699,7 +699,7 @@ fn world_add_computers(owner: &crate::sim_world::WorldCell, w: P, _st: P, sim_wo
     let mut i: u32 = 0;
     while (i as usize) < super::state::players_len() {
         for c in 0..=16usize {
-            let col = ee_data::tables::player_color(c as usize, 0);
+            let col = crate::gamecpp::database::data().player_color(c as usize, 0);
             let pl_c = super::records::with_player(player(i, sim_world), |p| p.objects.mColor, sim_world);
             if col[0] == pl_c.red && col[1] == pl_c.green && col[2] == pl_c.blue {
                 used[c] = true;
@@ -903,7 +903,7 @@ pub(crate) fn start_game(
         r.mNumberOfWondersToWin = victory.mWondersForVictory;
         r.mVictoryEnabled = victory.mVictory;
     });
-    set_time_of_day(crate::gamecpp::records::state_record(st).mTimeOfDay, &sim_world.shared);
+    set_time_of_day(crate::gamecpp::records::state_record(st).mTimeOfDay, sim_world);
     super::app_direct::set_game_speed(
         owner,
         &session,
@@ -932,7 +932,7 @@ pub(crate) fn start_game(
         r.mUnitImprovementsAllowed = state.mUnitImprovementsAllowed;
         r.mCheatsEnabled = options.mCheatCodes;
     });
-    let mut camera = super::camera_io::CameraIoHost::new(sim_world.shared.clone(), owner, &owner.camera);
+    let mut camera = super::camera_io::CameraIoHost::new(sim_world, owner, &owner.camera);
     camera.reset_for_start(sim_world);
     if moved == true {
         let width = map_size(map(sim_world), sim_world);
@@ -1050,7 +1050,7 @@ pub(crate) fn start_game(
             continue;
         }
         if let Some(cp) = ee_sim::ai::CpHandle::resolve(sim_world, pl as u64) {
-            ee_sim::cp::player_game::refresh_resource_centers_in(owner, cp.player_handle().raw_u64(), sim_world);
+            ee_sim::cp::player_game::refresh_resource_centers_in(owner, cp.player_handle(), sim_world);
         } else {
             ee_sim::units::player_kind::refresh_town_groups_in(owner, pl as u64, sim_world);
         }
@@ -1065,7 +1065,7 @@ pub(crate) fn start_game(
         for i in 1..num_players(sim_world) {
             let pl = super::records::player_at(&sim_world.shared, i as usize);
             let color = super::records::with_player(pl, |p| p.objects.mColor, sim_world);
-            let idx = ee_data::tables::find_player_color(color.red, color.green, color.blue) as u32;
+            let idx = super::database::data().find_player_color([color.red, color.green, color.blue]) as u32;
             let slot = super::global_objects::opt_slot(super::records::world_options_ptr(w), (i - 1) as u32);
             super::records::edit_options_player(slot, |s| s.mColor = idx);
         }
@@ -1095,8 +1095,7 @@ pub(crate) fn start_game(
     }
     let load_type = crate::gamecpp::records::state_options(st).mLoadType;
     if load_type == 0 || load_type == 3 {
-        #[cfg(not(test))]
-        crate::menu::chat_log_ffi::ee_screens_chat_log_clear();
+        crate::menu::chat_log_ffi::clear(owner);
     }
     world_load_media(environment, sim_world);
     progress(28);
@@ -1421,12 +1420,8 @@ fn refresh_bonuses(owner: &dyn ee_sim::world::game_hooks::GameWorld, sim_world: 
     ee_sim::units::player_units::share_bonus_in(sim_world, false);
 }
 
-pub(crate) fn set_player_count(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    count: u32,
-    world: &mut ee_sim::World,
-) {
-    rts::set_num_players(super::records::world_handle(&world.shared), count, world);
+pub(crate) fn set_player_count(owner: &crate::sim_world::WorldCell, count: u32, world: &mut ee_sim::World) {
+    rts::set_num_players(owner, super::records::world_handle(&world.shared), count, world);
     refresh_bonuses(owner, world);
 }
 
@@ -1460,9 +1455,9 @@ pub(super) fn mark_options_out(id: u32, sim_world: &ee_sim::World) {
 }
 
 /// EEWorld::SetTimeOfDay: the time of day, the sun's and moon's light directions.
-pub fn set_time_of_day(time_of_day: f32, shared: &ee_sim::world::game_hooks::SharedWorld) {
+pub fn set_time_of_day(time_of_day: f32, sim_world: &mut ee_sim::World) {
     let (sun, moon) = ee_sim::scenario::player_effects::daylight(time_of_day);
-    crate::gamecpp::records::with_world_fields_mut(shared, |r| {
+    crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| {
         r.mTimeOfDay = time_of_day;
         r.mSunDirection = sun;
         r.mMoonDirection = moon;
@@ -1639,16 +1634,12 @@ pub(crate) mod direct {
         sim_world: &mut ee_sim::World,
     ) {
         #[cfg(not(test))]
-        crate::sim_world::WorldScope::outputs(sim_world).apply(|scope| {
-            let view = scope.view().expect("live scenario world");
-            crate::gamecpp::scenario_host::prepare_and_apply_pending(
-                view,
-                owner,
-                shared,
-                !crate::ui_runtime::ui_objects::in_scenario_editor(),
-                sim_world,
-            );
-        });
+        crate::gamecpp::scenario_host::prepare_and_apply_pending(
+            owner,
+            shared,
+            !crate::ui_runtime::ui_objects::in_scenario_editor(),
+            sim_world,
+        );
         #[cfg(test)]
         {
             let _ = shared;
@@ -1658,12 +1649,8 @@ pub(crate) mod direct {
     pub fn end_cinematic(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
         #[cfg(not(test))]
         {
-            let records = ee_sim::world::WorldRead::records_only(&owner.publication());
-            ee_sim::scenario::entry::end_current_cinematic(
-                owner,
-                records.view().expect("live scenario world"),
-                sim_world,
-            );
+            let header = sim_world.published().expect("live scenario world");
+            ee_sim::scenario::entry::end_current_cinematic(owner, header, sim_world);
         }
         #[cfg(test)]
         {

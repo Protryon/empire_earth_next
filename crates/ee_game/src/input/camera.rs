@@ -3,7 +3,7 @@
 //! Numeric event IDs are decoded at the form boundary. Camera values and
 //! mouse controls retain their native types during the gesture.
 
-use std::sync::Mutex;
+use std::cell::RefCell;
 
 /// The grave key's press and release around the free camera's rotation (`EEUIEDisableMouseMove`,
 /// `EEUIEEnableMouseMove`).
@@ -233,14 +233,14 @@ fn wheel_zoom<H: CameraHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) 
 /// back. Its form's record is locked only around its own reads and writes.
 fn grab_scroll<H: CameraHost + ?Sized>(
     h: &mut H,
-    grabs: &Mutex<CameraGrabs>,
+    grabs: &RefCell<CameraGrabs>,
     form: usize,
     sim_world: &mut ee_sim::World,
 ) {
     if !h.present(Axis::Middle) {
         return;
     }
-    let grabbing = grabs.lock().unwrap()[form].grabbing;
+    let grabbing = grabs.borrow()[form].grabbing;
     if grabbing {
         let x = h.value(Axis::X);
         let speed = h.grab_speed();
@@ -252,13 +252,13 @@ fn grab_scroll<H: CameraHost + ?Sized>(
             h.scroll(dx, dy, sim_world);
         }
         if h.value(Axis::Middle) == 0 {
-            grabs.lock().unwrap()[form].grabbing = false;
+            grabs.borrow_mut()[form].grabbing = false;
             #[cfg(test)]
             h.record_grab(form, false);
             h.freeze(false);
         }
     } else if h.value(Axis::Middle) == 1 {
-        grabs.lock().unwrap()[form].grabbing = true;
+        grabs.borrow_mut()[form].grabbing = true;
         #[cfg(test)]
         h.record_grab(form, true);
         h.freeze(true);
@@ -268,7 +268,7 @@ fn grab_scroll<H: CameraHost + ?Sized>(
 /// One of the camera events; `None` for another form's, else its `ProcessEvent` result (always 0).
 pub fn dispatch<H: CameraHost + ?Sized>(
     h: &mut H,
-    grabs: &Mutex<CameraGrabs>,
+    grabs: &RefCell<CameraGrabs>,
     event: u32,
     sim_world: &mut ee_sim::World,
 ) -> Option<i32> {
@@ -296,8 +296,8 @@ pub fn dispatch<H: CameraHost + ?Sized>(
 }
 
 /// A form's grab made anew or released with its form: not grabbing.
-pub fn reset_grab(grabs: &Mutex<CameraGrabs>, form: usize) {
-    if let Some(grab) = grabs.lock().unwrap().get_mut(form) {
+pub fn reset_grab(grabs: &RefCell<CameraGrabs>, form: usize) {
+    if let Some(grab) = grabs.borrow_mut().get_mut(form) {
         *grab = CameraGrab::default();
     }
 }
@@ -343,9 +343,9 @@ mod tests {
 
     #[test]
     fn a_reset_grab_is_not_grabbing() {
-        let grabs = Mutex::new([CameraGrab { grabbing: true }; 2]);
+        let grabs = RefCell::new([CameraGrab { grabbing: true }; 2]);
         reset_grab(&grabs, 1);
-        assert!(grabs.lock().unwrap()[0].grabbing && !grabs.lock().unwrap()[1].grabbing);
+        assert!(grabs.borrow()[0].grabbing && !grabs.borrow()[1].grabbing);
         reset_grab(&grabs, 7);
     }
 }

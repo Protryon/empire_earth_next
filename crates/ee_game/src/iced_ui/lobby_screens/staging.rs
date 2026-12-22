@@ -22,7 +22,7 @@ fn map_types() -> Vec<String> {
 fn colors() -> Vec<[u8; 3]> {
     (0..PLAYER_COLORS)
         .map(|index| {
-            let color = ee_data::tables::player_color(index, 0);
+            let color = crate::gamecpp::database::data().player_color(index, 0);
             color.map(|v| ((v * 255.0) as i32).clamp(0, 255) as u8)
         })
         .collect()
@@ -44,10 +44,7 @@ pub(in super::super) fn read_lobby_staging_snapshot() -> ws::Snapshot {
 
 pub(in super::super) fn dispatch_lobby_staging_action(action: ws::Action) {
     if super::protocol_live::active() {
-        return super::protocol_live::with(|l| {
-            let command = l.staging_action(action);
-            super::protocol_live::carry_out_staging(l, command);
-        });
+        return super::protocol_live::staging_action(action);
     }
     if super::lan_protocol_live::in_staging() {
         super::lan_protocol_live::staging_action(action);

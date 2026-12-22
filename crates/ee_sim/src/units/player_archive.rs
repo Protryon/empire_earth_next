@@ -103,7 +103,10 @@ impl PlayerRecords for PlayerFile<&mut crate::World, &mut EeUnitsQueued> {
         });
         use crate::cp::herd_game::HerdArchive;
         if replacement.is_some() {
-            HerdArchive::Load(Box::new(crate::astar::objects::HerdSnapshot::archive(self.owner, handle)))
+            HerdArchive::Load(Box::new(crate::astar::objects::HerdSnapshot::archive(
+                self.owner,
+                crate::ids::HerdHandle::from_u64(handle),
+            )))
         } else {
             HerdArchive::Save(Box::new(crate::cp::herd::SavedHerd::read(self.owner, handle)))
         }

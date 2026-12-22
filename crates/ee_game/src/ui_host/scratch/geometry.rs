@@ -8,12 +8,10 @@ use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeVector};
 const ORIGIN: Ge3DPoint = Ge3DPoint::new(0., 0., 0.);
 
 thread_local! {
-    pub(crate) static UNIT_POINT: Cell<Ge3DPoint> = const { Cell::new(ORIGIN) };
     pub(crate) static HOT_KEY_TARGET: Cell<Ge3DPoint> = const { Cell::new(ORIGIN) };
     pub(crate) static MOUSE_POINT: Cell<Ge3DPoint> = const { Cell::new(ORIGIN) };
     pub(crate) static MOUSE_IN_RANGE: Cell<bool> = const { Cell::new(false) };
     pub(crate) static CURSOR_SHIELDED: Cell<bool> = const { Cell::new(false) };
-    pub(crate) static WALL_TILE: Cell<[i32; 2]> = const { Cell::new([0, 0]) };
     pub(crate) static SCREEN_LINE: Cell<Ge3DLine> = const {
         Cell::new(Ge3DLine { start: ORIGIN, direction: GeVector::new(0., 0., 0.) })
     };

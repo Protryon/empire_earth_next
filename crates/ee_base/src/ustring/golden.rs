@@ -18,8 +18,8 @@ fn hex(b: &[u8]) -> String {
     b.iter().map(|c| format!("{c:02x}")).collect()
 }
 
-fn tokens_text(text: &[u8], tokens: &[(u32, u32)]) -> String {
-    tokens.iter().map(|&(a, b)| format!(" {}", hex(&text[a as usize..=b as usize]))).collect()
+fn tokens_text(tokens: &[&[u8]]) -> String {
+    tokens.iter().map(|token| format!(" {}", hex(token))).collect()
 }
 
 /// -> (lines, lines that differ, the first difference)
@@ -33,17 +33,18 @@ fn replay(golden: &str) -> (usize, usize, Option<String>) {
         let got = match f[0] {
             "find" | "back" => {
                 let needle = unhex(f[2]);
-                let start: u32 = f[3].parse().unwrap();
+                let start: usize = f[3].parse().unwrap();
                 let r =
                     if f[0] == "find" { find(&text, &needle, start) } else { find_backwards(&text, &needle, start) };
+                let r = r.unwrap_or(text.len());
                 format!("{} {} {} {start} = {r} {r}", f[0], f[1], f[2])
             }
-            "tok" => format!("tok {} {} ={}", f[1], f[2], tokens_text(&text, &tokenize(&text, &unhex(f[2])))),
+            "tok" => format!("tok {} {} ={}", f[1], f[2], tokens_text(&tokenize(&text, &unhex(f[2])))),
             _ => {
                 let brackets = unhex(f[3]);
                 let (open, close) = (brackets.first().copied().unwrap_or(0), brackets.get(1).copied().unwrap_or(0));
                 let tokens = nested_tokenize(&text, &unhex(f[2]), open, close);
-                format!("nest {} {} {} ={}", f[1], f[2], f[3], tokens_text(&text, &tokens))
+                format!("nest {} {} {} ={}", f[1], f[2], f[3], tokens_text(&tokens))
             }
         };
         if got != line {

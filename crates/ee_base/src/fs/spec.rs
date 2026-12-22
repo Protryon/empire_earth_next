@@ -30,20 +30,19 @@ const MAX_PATH: u32 = game_file::MAX_PATH as u32;
 
 #[cfg(test)]
 thread_local! {
-    /// The replays' view of the last native error recorded on this thread (`ee_error`'s value is process-wide).
+    /// The last native error on this thread, which the replays compare with the original's.
     pub(crate) static LAST_NATIVE: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
-/// `ESRecordNativeError(code)`.
-fn record_code(code: u32) {
-    crate::error::record_native_error(code);
+/// The number of a failure, for the replays only: the game sees [`Error::Native`].
+fn record_code(_code: u32) {
     #[cfg(test)]
-    if code != 0 {
-        LAST_NATIVE.with(|l| l.set(code));
+    if _code != 0 {
+        LAST_NATIVE.set(_code);
     }
 }
 
-/// `ESRecordNativeError(PlatGetLastError())` after a platform call failed with `error`.
+/// [`record_code`] after a platform call failed with `error`.
 pub(crate) fn record_native(error: &io::Error) {
     record_code(game_file::error_code(error));
 }
@@ -124,12 +123,12 @@ fn write_from(mut file: &File, data: &[u8]) -> (usize, Option<io::Error>) {
 }
 
 /// Process-lifetime startup volume string (`gStartupVolume`).
-pub(crate) fn startup_volume() -> ByteText {
+pub(crate) fn startup_volume() -> &'static ByteText {
     crate::ustring::startup_path(false)
 }
 
 /// Process-lifetime startup directory string (`gStartupDirectory`).
-pub(crate) fn startup_directory() -> ByteText {
+pub(crate) fn startup_directory() -> &'static ByteText {
     crate::ustring::startup_path(true)
 }
 
@@ -321,11 +320,6 @@ impl FileSpec {
         self.stream.is_some()
     }
 
-    /// The `FOpen` stream (`GetStream()`), if any: read, written and sought as the C runtime's stream was.
-    pub fn stream_mut(&mut self) -> Option<&mut Stream> {
-        self.stream.as_mut()
-    }
-
     /// The open file (`Open`), if any.
     pub fn file(&self) -> Option<&File> {
         match &self.handle {
@@ -400,18 +394,17 @@ impl FileSpec {
     /// backslash) and file name; the startup directory when the path has 2 bytes or less or no backslash.
     pub fn init_path(&mut self, in_path: &[u8], startup_volume: &[u8], startup_directory: &[u8]) {
         let in_path = until_nul(in_path);
-        let length = in_path.len() as u32;
-        if length > 2 {
+        if in_path.len() > 2 {
             self.volume.assign_bytes(&in_path[..2]);
             if in_path.last() == Some(&b'\\') {
                 self.directory.assign_bytes(&in_path[2..]);
                 self.file.clear();
             } else {
-                let index = find_backwards(in_path, b"\\", u32::MAX);
-                if index != length {
-                    // (a path whose only backslash is its first byte wraps to all the bytes after the volume)
-                    self.directory.assign_bytes(substring(in_path, 2, index.wrapping_sub(1)));
-                    self.file.assign_bytes(&in_path[index as usize + 1..]);
+                if let Some(index) = find_backwards(in_path, b"\\", in_path.len()) {
+                    // (a path whose only backslash is its first byte has all the bytes after the volume here)
+                    let end = if index == 0 { in_path.len() } else { index + 1 };
+                    self.directory.assign_bytes(&in_path[2..end]);
+                    self.file.assign_bytes(&in_path[index + 1..]);
                 } else {
                     self.volume.assign_bytes(startup_volume);
                     self.directory.assign_bytes(startup_directory);
@@ -774,9 +767,11 @@ impl FileSpec {
             out.volume.assign_bytes(self.volume.bytes());
             out.directory.assign_bytes(self.directory.bytes());
         } else {
-            let index = find_backwards(&self.directory, b"\\", (self.directory.len() as u32).wrapping_sub(2));
+            let directory = self.directory.bytes();
+            // (the search starts before the last byte, the directory's own backslash)
+            let above = find_backwards(directory, b"\\", directory.len().wrapping_sub(2));
             out.volume.assign_bytes(self.volume.bytes());
-            out.directory.assign_bytes(substring(&self.directory, 0, index.wrapping_add(1)));
+            out.directory.assign_bytes(above.map_or(directory, |index| &directory[..=index]));
         }
         out.file.assign_bytes(b"");
         reset(out);
@@ -1053,7 +1048,7 @@ impl TempSpec {
     /// `FSFileSpec()` initialised with the process startup volume and directory.
     pub fn startup() -> Self {
         let mut s = Self::new();
-        s.0.init(&startup_volume(), &startup_directory());
+        s.0.init(startup_volume(), startup_directory());
         s
     }
 
@@ -1100,13 +1095,6 @@ fn path(parts: &[&[u8]]) -> Vec<u8> {
 /// `a.GetLength() + b.GetLength() (+ c.GetLength()) <= PLAT_MAX_PATH`, in `unsigned long`.
 fn fits(parts: &[&[u8]]) -> bool {
     parts.iter().fold(0u32, |n, s| n.wrapping_add(s.len() as u32)) <= MAX_PATH
-}
-
-/// `length` bytes of `text` from `start`, as far as it has them.
-fn substring(text: &[u8], start: u32, length: u32) -> &[u8] {
-    let start = (start as usize).min(text.len());
-    let end = start.saturating_add(length as usize).min(text.len());
-    &text[start..end]
 }
 
 /// The fields every output spec of the original reset: closed, no handle or stream (dropped unclosed), read access.
@@ -1172,32 +1160,28 @@ pub(crate) fn read_text_file(volume: &[u8], directory: &[u8], file: &[u8]) -> Op
 /// backslash) and directory (the rest, with a backslash added) into `out`'s volume and directory.
 pub fn volume_and_directory(in_path: &[u8], out: &mut FileSpec) {
     let in_path = until_nul(in_path);
-    let end = if in_path.starts_with(b"\\\\") { find(in_path, b"\\", 2) as usize } else { in_path.len().min(2) };
+    let end = if in_path.starts_with(b"\\\\") {
+        find(in_path, b"\\", 2).unwrap_or(in_path.len())
+    } else {
+        in_path.len().min(2)
+    };
     let (volume, directory) = in_path.split_at(end);
     out.volume.assign_bytes(volume);
     out.directory.assign_bytes(directory);
     out.directory.append_bytes(b"\\");
 }
 
-/// `FSInitialize`: the startup volume and directory (upper case) from the path, or from the current directory when
-/// the path is empty or not a directory.
-pub fn ee_fs_initialize(in_path: &[u8], startup_volume: &mut ByteText, startup_directory: &mut ByteText) {
+/// The startup volume and directory (upper case): the current directory's, empty when it has no game path that fits.
+pub fn current_startup_paths() -> (ByteText, ByteText) {
     let mut spec = TempSpec::new();
-    spec.0.init(startup_volume, startup_directory);
-    let mut found = false;
-    if !in_path.is_empty() {
-        volume_and_directory(in_path, &mut spec.0);
-        found = spec.0.is_directory();
-    }
-    if !found {
-        // GetCurrentDirectory into a PLAT_MAX_PATH buffer: nothing when it fails or does not fit
-        let current = game_file::current_directory().ok().filter(|c| c.len() < MAX_PATH as usize).unwrap_or_default();
-        volume_and_directory(&current, &mut spec.0);
-    }
-    startup_volume.assign_bytes(spec.0.volume.bytes());
-    startup_directory.assign_bytes(spec.0.directory.bytes());
-    startup_volume.change_case(utf8::upper);
-    startup_directory.change_case(utf8::upper);
+    let current = game_file::current_directory().ok().filter(|c| c.len() < MAX_PATH as usize).unwrap_or_default();
+    volume_and_directory(&current, &mut spec.0);
+    let upper = |text: &ByteText| {
+        let mut text = text.clone();
+        text.change_case(utf8::upper);
+        text
+    };
+    (upper(&spec.0.volume), upper(&spec.0.directory))
 }
 
 #[cfg(test)]

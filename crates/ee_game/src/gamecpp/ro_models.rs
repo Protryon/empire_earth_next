@@ -359,7 +359,7 @@ mod live {
         name: &str,
         load: &EeGfxTextureLoad,
     ) -> Option<AnimatedTextureId> {
-        if ee_base::plat_core::sim::SIM_MODE.get() != 0 {
+        if ee_base::plat_core::sim::SIM_MODE.get() {
             return None;
         }
         let stage =

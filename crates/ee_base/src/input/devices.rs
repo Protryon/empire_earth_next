@@ -58,18 +58,12 @@ fn unpressed_amount(current: u8, last: u8) -> u32 {
 }
 
 /// A press within `window` ms of the previous one is a double press (and starts no new pair).
-fn check_double(pressed: bool, time: u32, window: u32, last_press: &mut u32, double: &mut bool) {
+fn is_double_press(pressed: bool, time: u32, window: u32, last_press: &mut u32) -> bool {
+    let double = pressed && time.wrapping_sub(*last_press) < window;
     if pressed {
-        if time.wrapping_sub(*last_press) < window {
-            *last_press = 0;
-            *double = true;
-        } else {
-            *double = false;
-            *last_press = time;
-        }
-    } else {
-        *double = false;
+        *last_press = if double { 0 } else { time };
     }
+    double
 }
 
 fn read_records(dev: Option<&Device>, out: Option<&mut [InputRecord]>, count: u32) -> Result<RecordsRead, NotAcquired> {
@@ -177,7 +171,8 @@ impl Keyboard {
     fn check_double_press(&mut self, index: usize, time: u32, window: u32) {
         if self.kind(index) == KeyKind::Key {
             let pressed = self.pressed_amount(index) > 0;
-            check_double(pressed, time, window.wrapping_add(200), &mut self.press_time[index], &mut self.double[index]);
+            let window = window.wrapping_add(200);
+            self.double[index] = is_double_press(pressed, time, window, &mut self.press_time[index]);
         }
     }
 
@@ -487,7 +482,7 @@ impl Mouse {
         }
         for b in 0..4 {
             let pressed = self.pressed_amount(3 + b) > 0;
-            check_double(pressed, time, window, &mut self.press_time[b], &mut self.double[b]);
+            self.double[b] = is_double_press(pressed, time, window, &mut self.press_time[b]);
         }
     }
 

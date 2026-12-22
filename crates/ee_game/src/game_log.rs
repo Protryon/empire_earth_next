@@ -114,7 +114,7 @@ pub fn file_name(t: &ee_base::plat_core::time::DateTime) -> String {
 /// The log wanted (the settings' game log on, not EE-SIM) -> the data root.
 fn wanted() -> Option<String> {
     let on = gobj::with_settings(|s| s.mGameLog != 0);
-    if !on || ee_base::plat_core::sim::SIM_MODE.get() != 0 {
+    if !on || ee_base::plat_core::sim::SIM_MODE.get() {
         return None;
     }
     let root = ee_base::plat_core::path::data_root().ok()?;
@@ -283,11 +283,7 @@ fn write_header(
         l.write(&format!(
             "EE-GAME 0 p{i} player kind={kind} name={} color={} rgb={:.2}/{:.2}/{:.2} civ={} personality={} cheats={} engine={} upgrades={perks}\n",
             narrow(&String::from_utf8_lossy(&crate::gamecpp::player_name(pl, sim_world))),
-            ee_data::tables::find_player_color(
-                crate::gamecpp::pcolor(pl, sim_world)[0],
-                crate::gamecpp::pcolor(pl, sim_world)[1],
-                crate::gamecpp::pcolor(pl, sim_world)[2]
-            ) as u32,
+            crate::gamecpp::database::data().find_player_color(crate::gamecpp::pcolor(pl, sim_world)),
             crate::gamecpp::pcolor(pl, sim_world)[0],
             crate::gamecpp::pcolor(pl, sim_world)[1],
             crate::gamecpp::pcolor(pl, sim_world)[2],
@@ -550,7 +546,7 @@ pub fn ee_game_log_tick(
             l.state.epoch[i] = e;
         }
     }
-    if crate::gamecpp::records::PhysicsStatus::sample(&sim_world.shared.clock).game_over && !l.state.ended {
+    if crate::gamecpp::records::PhysicsStatus::of(sim_world).game_over && !l.state.ended {
         // the game's result: a last sample and the end line
         sample(owner, &mut l, world, time, &epochs, sim_world);
         l.write(&format!("EE-GAME {time} p0 end result=over\n"));
@@ -575,22 +571,23 @@ fn chat_text(bytes: &[u8]) -> String {
 }
 
 /// Record an in-game chat message as a single line.
-pub fn ee_game_log_chat(shared: &ee_sim::world::game_hooks::SharedWorld, player: u32, bytes: &[u8]) {
-    message(shared, player, "chat", bytes);
+pub fn ee_game_log_chat(world: &ee_sim::World, player: u32, bytes: &[u8]) {
+    message(world, player, "chat", bytes);
 }
 
 /// Local notes bypass cheats, the chat packet and scenario chat triggers.
 pub(crate) fn playtest_note(world: &ee_sim::World, bytes: &[u8]) {
     let player = WorldView::from_world(world).map_or(0, |view| view.current_player_index().max(0) as u32);
-    message(&world.shared, player, "note", bytes);
+    message(world, player, "note", bytes);
 }
 
-fn message(shared: &ee_sim::world::game_hooks::SharedWorld, player: u32, kind: &str, bytes: &[u8]) {
+fn message(world: &ee_sim::World, player: u32, kind: &str, bytes: &[u8]) {
+    let shared = &world.shared;
     if !shared.log.is_open() {
         return;
     }
     let text = chat_text(bytes);
-    let time = crate::gamecpp::records::PhysicsStatus::sample(&shared.clock).game_ms as u32;
+    let time = crate::gamecpp::records::PhysicsStatus::of(world).game_ms as u32;
     shared.log.write(format!("EE-GAME {time} p{player} {kind} text={text}\n"));
 }
 
@@ -630,8 +627,8 @@ mod tests {
         let path = std::env::temp_dir().join(format!("ee-chat-{}.log", std::process::id()));
         let file = std::fs::File::create_new(&path).unwrap();
         start(&first.shared.log, file);
-        ee_game_log_chat(&other.shared, 1, b"elsewhere");
-        ee_game_log_chat(&first.shared, 2, b"here");
+        ee_game_log_chat(&other, 1, b"elsewhere");
+        ee_game_log_chat(&first, 2, b"here");
         first.shared.log.close();
         first.shared.log.sync();
         let line = std::fs::read_to_string(&path).unwrap();

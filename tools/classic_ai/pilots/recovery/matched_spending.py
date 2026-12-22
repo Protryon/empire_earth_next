@@ -44,8 +44,8 @@ def spending(lines, seat, end):
                        **{k: totals[k] for k in KINDS + RESOURCES}, total=sum(totals[k] for k in KINDS))
 
 
-def compare(a, b, prices, label, modules):
-    rows = [r for r, _ in granary_pairs.compare(a, b, prices, label, modules)]
+def compare(a, b, prices, label, modules, audit_army=None):
+    rows = [r for r, _ in granary_pairs.compare(a, b, prices, label, modules, audit_army=audit_army)]
     clocks = []
     for folder, score in zip((a, b), rows, strict=True):
         seat = score["seat"]
@@ -61,9 +61,10 @@ if __name__ == "__main__":
     parser.add_argument("--pair", required=True, type=Path, action="append", nargs=2, metavar=("OLD", "NEW"))
     parser.add_argument("--label", required=True)
     parser.add_argument("--module", required=True, action="append")
+    parser.add_argument("--audit-army", choices=("retire", "assembly", "both"))
     args = parser.parse_args()
     prices = granary_pairs.bank.exchange.prices()
-    rows = [r for a, b in args.pair for r in compare(a, b, prices, args.label, args.module)]
+    rows = [r for a, b in args.pair for r in compare(a, b, prices, args.label, args.module, args.audit_army)]
     if len({(r["seed"], r["seat"], r["policy"]) for r in rows}) != len(rows):
         parser.error("duplicate comparison")
     writer = csv.DictWriter(sys.stdout, fieldnames=rows[0], lineterminator="\n")

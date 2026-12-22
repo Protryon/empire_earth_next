@@ -1,0 +1,9 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4567,5 +4567,5 @@
+     end
+     if not patient then return end
+-    if ai.move({patient.id}, site.x, site.y, {forced = false}) == "ok" then
++    do
+         a.ward = a.ward or {}
+         a.ward[patient.id] = {site = site.id, start = now, hp = patient.hp, near = 0}

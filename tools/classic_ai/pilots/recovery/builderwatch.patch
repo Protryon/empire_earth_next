@@ -1,0 +1,15 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -973,7 +973,9 @@
+         local cols = ai.get(ids, {"action", "target", "category", "x", "y", "gathers", "inside", "waiting", "id"})
+         for k, id in ipairs(ids) do
+-            -- The gatherer's accepted build can still look like an
+-            -- available worker until the simulation processes the goal.
+-            if id ~= builder and cols.action[k] ~= nil then
++            if id == builder then
++                print(string.format("classic_lua settlement.builder id=%d action=%s waiting=%d target=%d",
++                    id, cols.action[k] or "-", cols.waiting[k] and 1 or 0, cols.target[k] or -1))
++            end
++            if cols.action[k] ~= nil then
+                 records[id] = {id = id, action = cols.action[k], target = cols.target[k], category = cols.category[k],
+                                x = cols.x[k], y = cols.y[k], gathers = cols.gathers[k], inside = cols.inside[k],

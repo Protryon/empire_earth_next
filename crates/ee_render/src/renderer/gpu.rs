@@ -30,7 +30,7 @@ impl GpuConfig {
             Some("gl") => Backends::GL,
             Some("metal") => Backends::METAL,
             // a device costs a headless game 380 MB of committed memory, its threads and its start-up
-            _ if ee_base::plat_core::sim::SIM_MODE.get() != 0 => Backends::NOOP,
+            _ if ee_base::plat_core::sim::SIM_MODE.get() => Backends::NOOP,
             _ => Backends::DX12 | Backends::VULKAN | Backends::METAL,
         };
         let flags = env("EE_WGPU_FLAGS")

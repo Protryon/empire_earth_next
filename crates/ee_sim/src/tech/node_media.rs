@@ -10,7 +10,7 @@
 use ee_base::util::strings::resource_string;
 use std::ops::ControlFlow;
 
-use crate::ids::TechNodeId;
+use crate::ids::{PlayerHandle, TechNodeId};
 use crate::tech::store::TechStore;
 use crate::units::upgrade_media::{ButtonAsset, Request, UpgradeRequest, EE_UNITS_UPGRADE_MEDIA_LOAD};
 use crate::world::unit_class_fields::ButtonHandle;
@@ -62,7 +62,7 @@ impl MediaStep {
     fn finish(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
-        player: usize,
+        player: Option<PlayerHandle>,
         load: bool,
         sim_world: &mut crate::World,
     ) {
@@ -75,11 +75,11 @@ impl MediaStep {
         };
         let slot = class as u32 as usize;
         let op = if load { EE_UNITS_UPGRADE_MEDIA_LOAD } else { Request::Unload };
-        UpgradeRequest::slot(player as u64, slot, op).submit(owner, sim_world);
+        UpgradeRequest::slot(PlayerHandle::opt_u64(player), slot, op).submit(owner, sim_world);
         if buttons {
             // Resolve the same slot again after any callbacks from the class load.
             let op = if load { Request::LoadButtons } else { Request::UnloadButtons };
-            UpgradeRequest::slot(player as u64, slot, op).submit(owner, sim_world);
+            UpgradeRequest::slot(PlayerHandle::opt_u64(player), slot, op).submit(owner, sim_world);
         }
     }
 }
@@ -156,7 +156,7 @@ impl NodeMedia {
     pub fn apply(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
-        player: usize,
+        player: Option<PlayerHandle>,
         load: bool,
         sim_world: &mut crate::World,
     ) {
@@ -182,7 +182,7 @@ impl EpochMedia {
         rest.find_map(|node| NodeMedia::for_kind(store, node, 7))
     }
 
-    fn for_player(world: &crate::World, player: u64, epoch: i32) -> Option<(Self, usize)> {
+    fn for_player(world: &crate::World, player: PlayerHandle, epoch: i32) -> Option<(Self, Option<PlayerHandle>)> {
         let player = world.player_by_handle(player).filter(|p| p.is_computer())?;
         if !world.tech().is_epoch_id(epoch) {
             return None;
@@ -192,13 +192,13 @@ impl EpochMedia {
         let owner = super::tree_objects::tree_owner_in(world, tree);
         world.tech().tree(world.tech().fields(node).mTree?)?;
         let media = Self::read(world.tech(), world.tech().epoch_nodes(node))?;
-        Some((media, owner as usize))
+        Some((media, owner))
     }
 
     fn apply(
         mut self,
         owner: &dyn crate::world::game_hooks::GameWorld,
-        player: usize,
+        player: Option<PlayerHandle>,
         load: bool,
         sim_world: &mut crate::World,
     ) {
@@ -217,7 +217,7 @@ pub(super) enum MediaWalk<'a> {
     Next(&'a mut std::vec::IntoIter<TechNodeId>),
 }
 
-type MediaProgress = ControlFlow<Option<(EpochMedia, usize)>, MediaStep>;
+type MediaProgress = ControlFlow<Option<(EpochMedia, Option<PlayerHandle>)>, MediaStep>;
 
 impl MediaWalk<'_> {
     pub(super) fn publish_next(&mut self, world: &mut crate::World, load: bool) -> Option<MediaStep> {
@@ -234,12 +234,12 @@ impl MediaWalk<'_> {
 
     /// Once the last class or effect callback has returned, the final
     /// publication edit can also choose the computer player's epoch walk.
-    fn advance(&mut self, world: &mut crate::World, player: usize, load: bool) -> MediaProgress {
+    fn advance(&mut self, world: &mut crate::World, player: Option<PlayerHandle>, load: bool) -> MediaProgress {
         if let Some(step) = self.publish_next(world, load) {
             return ControlFlow::Continue(step);
         }
         ControlFlow::Break(match self {
-            Self::Ready(media) => EpochMedia::for_player(world, player as u64, media.id),
+            Self::Ready(media) => player.and_then(|player| EpochMedia::for_player(world, player, media.id)),
             _ => None,
         })
     }
@@ -247,7 +247,7 @@ impl MediaWalk<'_> {
     pub(super) fn apply(
         mut self,
         owner: &dyn crate::world::game_hooks::GameWorld,
-        player: usize,
+        player: Option<PlayerHandle>,
         load: bool,
         sim_world: &mut crate::World,
     ) {
@@ -331,13 +331,14 @@ mod tests {
         let mut player = Box::new(crate::world::Player::new_computer());
         player.kind.mKind = EeUnitsPlayerKindTag::Human;
         player.objects.mTechnologies = Some(tree);
-        let handle = world.register_unplaced_player(player);
+        let handle = PlayerHandle::from_u64(world.register_unplaced_player(player)).unwrap();
         assert!(EpochMedia::for_player(&world, handle, 0).is_none());
-        assert!(matches!(walk.advance(&mut world, handle as usize, true), ControlFlow::Continue(MediaStep::Unit(5))));
+        assert!(matches!(walk.advance(&mut world, Some(handle), true), ControlFlow::Continue(MediaStep::Unit(5))));
         world.player_by_handle_mut(handle).unwrap().kind.mKind = EeUnitsPlayerKindTag::Computer;
-        let ControlFlow::Break(Some((media, 88))) = walk.advance(&mut world, handle as usize, true) else {
+        let ControlFlow::Break(Some((media, Some(owner)))) = walk.advance(&mut world, Some(handle), true) else {
             panic!("expected the updated computer player's epoch media");
         };
+        assert_eq!(owner.raw(), 88);
         assert_eq!(media.first.node, child);
         assert!(EpochMedia::for_player(&world, handle, 101).is_none());
     }
@@ -513,7 +514,7 @@ mod tests {
         let owner: &dyn GameWorld = &cell;
         let mut advance = || {
             let Some(step) = owner.update(|world| walk.publish_next(world, true)) else { return false };
-            owner.update(|sim_world| step.finish(owner, 7, true, sim_world));
+            owner.update(|sim_world| step.finish(owner, Some(PlayerHandle::fixture(7)), true, sim_world));
             true
         };
         assert!(advance());
@@ -562,7 +563,9 @@ mod tests {
                 sleep(),
             ]
         );
-        owner.update(|sim_world| NodeMedia::read(sim_world.tech(), n).apply(owner, 7, false, sim_world));
+        owner.update(|sim_world| {
+            NodeMedia::read(sim_world.tech(), n).apply(owner, Some(PlayerHandle::fixture(7)), false, sim_world)
+        });
         let unloaded = owner.update(|world| world.take_outputs()).unwrap();
         assert_eq!(
             unloaded,

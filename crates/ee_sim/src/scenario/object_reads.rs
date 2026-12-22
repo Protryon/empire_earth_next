@@ -12,7 +12,7 @@ pub(crate) const TERRAIN_SHALLOW_WATER: i64 = 10;
 
 /// Selection uses the complex unit in an active group but the original
 /// unit for the viewed-unit comparison.
-pub(super) fn selected_by(world: &crate::World, player: u64, unit: u64) -> bool {
+pub(super) fn selected_by(world: &crate::World, player: Option<crate::ids::PlayerHandle>, unit: u64) -> bool {
     let Some(p) = world.player_by_handle(player) else {
         return false;
     };
@@ -125,7 +125,7 @@ mod tests {
         let sim_world = &mut crate::World::new();
         use crate::world::group::Group;
         let f = crate::world::view_tests::fixture(sim_world);
-        let player = f.player_addr as u64;
+        let player = crate::ids::PlayerHandle::from_raw(f.player_addr);
         let unit = f.soldier_addr as u64;
         super::super::world_views::write_world(|world| {
             assert!(!selected_by(world, player, unit));

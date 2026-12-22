@@ -1,5 +1,5 @@
 //! The iced generic modal dialog (`EEUIFError`): all 5 modes (Message, Question, YesNoCancel, Password, Cancel),
-//! host snapshot reading, keyboard Enter routing, headless simulator interaction, fixture probe order, layout
+//! keyboard Enter routing, headless simulator interaction, fixture probe order, layout
 //! scaling, and pixel goldens in `crates/ee_game/snapshots/`.
 
 use super::*;
@@ -9,38 +9,6 @@ use iced_test::simulator::Simulator;
 type Cpu = iced_tiny_skia::Renderer;
 
 const SIZE: Size = Size::new(1024.0, 768.0);
-
-struct FakeModalHost {
-    message: String,
-    alignment: u32,
-    ok: (bool, String),
-    no: (bool, String),
-    cancel: (bool, String),
-    edit: (bool, String, bool),
-}
-
-impl ModalDialogHost for FakeModalHost {
-    fn label_text(&mut self) -> String {
-        self.message.clone()
-    }
-
-    fn label_alignment(&mut self) -> u32 {
-        self.alignment
-    }
-
-    fn button_state(&mut self, control: u32) -> (bool, String) {
-        match control {
-            CTL_OK => self.ok.clone(),
-            CTL_NO => self.no.clone(),
-            CTL_CANCEL => self.cancel.clone(),
-            _ => (false, String::new()),
-        }
-    }
-
-    fn edit_state(&mut self) -> (bool, String, bool) {
-        self.edit.clone()
-    }
-}
 
 fn question_snapshot() -> Snapshot {
     Snapshot {
@@ -117,79 +85,6 @@ fn simulator(s: &ModalDialogScreen) -> Simulator<'_, Message, Theme, Cpu> {
 }
 
 // ---- Level 1: logic & host reading
-
-#[test]
-fn snapshot_derives_all_five_modes_from_control_visibility() {
-    let mut q = FakeModalHost {
-        message: "Quit?".into(),
-        alignment: 1,
-        ok: (true, "Yes".into()),
-        no: (true, "No".into()),
-        cancel: (false, String::new()),
-        edit: (false, String::new(), false),
-    };
-    let s = Snapshot::read(&mut q);
-    assert_eq!(s.mode, DialogMode::Question);
-    assert_eq!(s.align, TextAlign::Center);
-    assert_eq!(s.ok_label, "Yes");
-    assert_eq!(s.no_label, "No");
-
-    let mut ync = FakeModalHost {
-        message: "Save?".into(),
-        alignment: 0,
-        ok: (true, "Yes".into()),
-        no: (true, "No".into()),
-        cancel: (true, "Cancel".into()),
-        edit: (false, String::new(), false),
-    };
-    let s = Snapshot::read(&mut ync);
-    assert_eq!(s.mode, DialogMode::YesNoCancel);
-    assert_eq!(s.align, TextAlign::Left);
-
-    let mut pw = FakeModalHost {
-        message: "Password:".into(),
-        alignment: 2,
-        ok: (true, "OK".into()),
-        no: (false, String::new()),
-        cancel: (false, String::new()),
-        edit: (true, "abc".into(), true),
-    };
-    let s = Snapshot::read(&mut pw);
-    assert_eq!(s.mode, DialogMode::Password);
-    assert_eq!(s.align, TextAlign::Right);
-    assert_eq!(s.edit_text, "abc");
-    assert!(s.is_password);
-
-    let mut cancel = FakeModalHost {
-        message: "Waiting...".into(),
-        alignment: 1,
-        ok: (false, String::new()),
-        no: (false, String::new()),
-        cancel: (true, "Cancel".into()),
-        edit: (false, String::new(), false),
-    };
-    assert_eq!(Snapshot::read(&mut cancel).mode, DialogMode::Cancel);
-
-    let mut msg_ok = FakeModalHost {
-        message: "Done".into(),
-        alignment: 1,
-        ok: (true, "OK".into()),
-        no: (false, String::new()),
-        cancel: (false, String::new()),
-        edit: (false, String::new(), false),
-    };
-    assert_eq!(Snapshot::read(&mut msg_ok).mode, DialogMode::Message { show_ok: true });
-
-    let mut msg_no_ok = FakeModalHost {
-        message: "Loading...".into(),
-        alignment: 1,
-        ok: (false, String::new()),
-        no: (false, String::new()),
-        cancel: (false, String::new()),
-        edit: (false, String::new(), false),
-    };
-    assert_eq!(Snapshot::read(&mut msg_no_ok).mode, DialogMode::Message { show_ok: false });
-}
 
 #[test]
 fn update_routes_buttons_edit_and_enter() {

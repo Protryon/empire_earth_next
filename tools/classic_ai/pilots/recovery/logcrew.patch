@@ -1,0 +1,11 @@
+--- a/classic_lua/resource.lua
++++ b/classic_lua/resource.lua
+@@ -1158,4 +1158,8 @@
+         if view.stock.wood < p.surplus then
+             wood = math.max(wood, math.min(#rm.lists.wood, 4 * p.wood_slots))
++            if view.era >= ERA.copper and view.era <= ERA.nano and #rm.lists.wood >= p.wood_slots
++                    and view.stock.wood < (require("classic_lua.units").cost(C.granary).wood or 0) then
++                wood = math.max(wood, p.wood_slots + limit)
++            end
+         end
+     end

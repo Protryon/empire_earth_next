@@ -1,44 +1,109 @@
 //! Channels and mixing, as the C++ `Mixer.cpp` (linear interpolation, per-side gains, loop by `fmod`, the master
-//! volume over the effects, the music added after the effects' gain).
+//! volume over the effects, the music added after the effects' gain), and the samples the channels play.
 
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::Arc;
 
-/// A channel's "no sample" value of `SESample::GetMixerChannel` (`-1`).
+use parking_lot::{Mutex, MutexGuard};
+
+/// A channel's "no sample", and a sample's "no channel".
 pub const CHANNEL_NONE: u32 = u32::MAX;
 
-/// A sample as the channel layer sees it (0 = none).
-pub type SampleHandle = usize;
+/// A sample of a mixer: its slot, counted from 1.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sample(pub usize);
 
-/// The audio source callbacks of the conductor: add interleaved stereo floats.
-pub type SourceFn = fn(context: usize, frames: &mut [f32]);
+/// The music added to the effects: called for the next interleaved stereo frames, silent on entry, on the device's
+/// thread.
+pub type MusicSource = Box<dyn FnMut(&mut [f32]) + Send>;
 
-/// The `SESample` accessors the mixer uses.
-pub trait SampleHost: Send + Sync + 'static {
-    fn mixer_channel(&self, sample: SampleHandle) -> u32;
-    fn set_mixer_channel(&self, sample: SampleHandle, channel: u32);
-    fn data(&self, sample: SampleHandle) -> Option<Arc<SampleData>>;
-    fn is_looping(&self, sample: SampleHandle) -> bool;
-    fn pan(&self, sample: SampleHandle) -> f32;
-    fn pitch(&self, sample: SampleHandle) -> f32;
-    fn volume(&self, sample: SampleHandle) -> f32;
-    fn set_is_looping(&self, sample: SampleHandle, looping: bool);
-    fn set_pan(&self, sample: SampleHandle, pan: f32);
-    fn set_pitch(&self, sample: SampleHandle, pitch: f32);
-    fn set_volume(&self, sample: SampleHandle, volume: f32);
+/// Why the mixer refused a call.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MixerRefusal {
+    /// The channel plays already, or the channels exist already.
+    ChannelBusy,
+    /// The channel holds no sample.
+    NoSample,
+    /// The channel plays another sample.
+    ChannelPlaying,
+    /// No such channel, or a volume outside 0 to 1.
+    BadParameter,
+    /// The sample is on another channel.
+    SampleOnOtherChannel,
 }
 
-/// Result codes of the SPIM entry points.
-pub const OK: i32 = 0;
-pub const NATIVE_ERROR: i32 = 1;
-pub const CHANNEL_BUSY: i32 = 2;
-pub const NO_SAMPLE: i32 = 3;
-pub const CHANNEL_PLAYING: i32 = 5;
-pub const CHANNEL_IDLE: i32 = 6;
-pub const BAD_PARAMETER: i32 = 10;
-pub const SAMPLE_ON_OTHER_CHANNEL: i32 = 13;
+impl MixerRefusal {
+    /// The plug-in's code of the original (`SPIM*`), which a few callers pass on.
+    pub const fn code(self) -> i32 {
+        match self {
+            MixerRefusal::ChannelBusy => 2,
+            MixerRefusal::NoSample => 3,
+            MixerRefusal::ChannelPlaying => 5,
+            MixerRefusal::BadParameter => 10,
+            MixerRefusal::SampleOnOtherChannel => 13,
+        }
+    }
+}
+
+/// What a channel does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChannelState {
+    Playing,
+    /// Empty, or its sample ended.
+    Idle,
+    /// No such channel.
+    Missing,
+}
 
 /// The most channels the game may create.
 pub const MAXIMUM_CHANNELS: u32 = 32;
+
+/// The player's settings of the whole output. They are set before the mixer starts and while it plays, and the
+/// device's thread reads the volume without a lock.
+#[derive(Debug)]
+pub struct OutputSettings {
+    /// The volume's bits.
+    volume: AtomicU32,
+    muted: AtomicBool,
+    device: Mutex<String>,
+}
+
+impl Default for OutputSettings {
+    fn default() -> Self {
+        OutputSettings {
+            volume: AtomicU32::new(1.0f32.to_bits()),
+            muted: AtomicBool::new(false),
+            device: Mutex::default(),
+        }
+    }
+}
+
+impl OutputSettings {
+    pub fn set_volume(&self, volume: f32) {
+        self.volume.store(volume.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+    }
+    pub fn set_muted(&self, muted: bool) {
+        self.muted.store(muted, Ordering::Relaxed);
+    }
+    pub fn set_device(&self, name: &str) {
+        *self.device.lock() = name.to_string();
+    }
+    /// The chosen device's name (empty: the system's default).
+    pub fn device(&self) -> String {
+        self.device.lock().clone()
+    }
+    fn volume(&self) -> f32 {
+        f32::from_bits(self.volume.load(Ordering::Relaxed))
+    }
+    /// The gain over the mix: the volume, or silence.
+    fn gain(&self) -> f32 {
+        if self.muted.load(Ordering::Relaxed) {
+            0.0
+        } else {
+            self.volume()
+        }
+    }
+}
 
 /// A loaded sample's decoded audio (reference counted across a sample and its duplicates).
 pub struct SampleData {
@@ -76,6 +141,12 @@ impl SampleData {
         }))
     }
 
+    /// A file's wave (None: no sound file, or an empty one).
+    pub fn decode(file: &[u8]) -> Option<Arc<SampleData>> {
+        let decoded = super::device::decode(file)?;
+        SampleData::new(file, &decoded.pcm, decoded.channels, decoded.rate)
+    }
+
     /// The sample without its audio, for a mixer that only advances: its length still ends its channel.
     pub fn unheard(&self) -> Arc<SampleData> {
         Arc::new(SampleData { pcm: Vec::new(), ..*self })
@@ -105,7 +176,7 @@ pub fn file_frame_bytes(data: &[u8], channels: u32) -> u32 {
 
 #[derive(Clone, Default)]
 struct Channel {
-    sample: Option<usize>, // the SESample*, Copy across the device thread; never dereferenced here
+    sample: Option<Sample>,
     data: Option<Arc<SampleData>>,
     position: f64,
     step: f64,
@@ -115,28 +186,108 @@ struct Channel {
     looping: bool,
 }
 
-fn gains(channel: &mut Channel, volume: f32, pan: f32) {
-    let pan = pan.clamp(-1.0, 1.0);
-    channel.left = volume * if pan > 0.0 { 1.0 - pan } else { 1.0 };
-    channel.right = volume * if pan < 0.0 { 1.0 + pan } else { 1.0 };
+impl Channel {
+    fn set_gains(&mut self, volume: f32, pan: f32) {
+        let pan = pan.clamp(-1.0, 1.0);
+        self.left = volume * if pan > 0.0 { 1.0 - pan } else { 1.0 };
+        self.right = volume * if pan < 0.0 { 1.0 + pan } else { 1.0 };
+    }
+
+    fn set_step(&mut self, pitch: f32, device_rate: u32) {
+        self.step = match &self.data {
+            Some(data) if device_rate != 0 => f64::from(data.rate) * f64::from(pitch) / f64::from(device_rate),
+            _ => 0.0,
+        };
+    }
 }
 
-fn step(channel: &mut Channel, pitch: f32, device_rate: u32) {
-    channel.step = match &channel.data {
-        Some(data) if device_rate != 0 => f64::from(data.rate) * f64::from(pitch) / f64::from(device_rate),
-        _ => 0.0,
-    };
+/// A sample: its wave, shared with its duplicates, and its playing state.
+#[derive(Clone)]
+struct SampleSlot {
+    /// None: its file could not be read or decoded.
+    data: Option<Arc<SampleData>>,
+    pan: f32,
+    pitch: f32,
+    volume: f32,
+    looping: bool,
+    /// [`CHANNEL_NONE`]: on none.
+    channel: u32,
+}
+
+/// What a sample is and does, as [`Mixer::sample`] read it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SampleState {
+    pub pan: f32,
+    pub pitch: f32,
+    pub volume: f32,
+    pub looping: bool,
+    /// [`CHANNEL_NONE`]: on none.
+    pub channel: u32,
+    /// The wave's frames and rate (0 without one).
+    pub frames: u32,
+    pub rate: u32,
+}
+
+/// The samples made and not deleted. A deleted sample's slot goes to the next one made.
+#[derive(Default)]
+struct Samples(Vec<Option<SampleSlot>>);
+
+impl Samples {
+    fn insert(&mut self, sample: SampleSlot) -> Sample {
+        if let Some(i) = self.0.iter().position(Option::is_none) {
+            self.0[i] = Some(sample);
+            return Sample(i + 1);
+        }
+        self.0.push(Some(sample));
+        Sample(self.0.len())
+    }
+    fn get(&self, s: Sample) -> Option<&SampleSlot> {
+        self.0.get(s.0.checked_sub(1)?)?.as_ref()
+    }
+    fn get_mut(&mut self, s: Sample) -> Option<&mut SampleSlot> {
+        self.0.get_mut(s.0.checked_sub(1)?)?.as_mut()
+    }
+    fn remove(&mut self, s: Sample) -> Option<SampleSlot> {
+        self.0.get_mut(s.0.checked_sub(1)?)?.take()
+    }
 }
 
 struct State {
     channels: Vec<Channel>,
+    samples: Samples,
     volume: f32,
-    master_volume: f32,
-    muted: bool,
     maximum_channels: u32,
     device_rate: u32,
     active: bool,
     limiter: Limiter,
+}
+
+impl State {
+    /// The sample's channel, when the channel holds it.
+    fn channel_of(&mut self, sample: Sample) -> Option<&mut Channel> {
+        let index = self.samples.get(sample)?.channel;
+        self.channels.get_mut(index as usize).filter(|c| c.sample == Some(sample))
+    }
+
+    /// Empties the channel; its wave, which may be the last reference to it, for the caller to drop unlocked.
+    fn stop_channel(&mut self, channel: u32) -> Result<Option<Arc<SampleData>>, MixerRefusal> {
+        let c = self.channels.get_mut(channel as usize).ok_or(MixerRefusal::BadParameter)?;
+        let sample = c.sample.take().ok_or(MixerRefusal::ChannelBusy)?;
+        c.playing = false;
+        let data = c.data.take();
+        if let Some(s) = self.samples.get_mut(sample) {
+            s.channel = CHANNEL_NONE;
+        }
+        Ok(data)
+    }
+
+    fn channel_state(&self, channel: u32) -> ChannelState {
+        match self.channels.get(channel as usize) {
+            None => ChannelState::Missing,
+            Some(c) if c.sample.is_some() && c.playing => ChannelState::Playing,
+            Some(_) => ChannelState::Idle,
+        }
+    }
 }
 
 /// Peak above which [`Limiter`] lowers the mix's gain (a little under full scale).
@@ -198,28 +349,28 @@ pub struct MixStats {
 }
 
 struct Sources {
-    music: Option<(SourceFn, usize)>,
+    music: Option<MusicSource>,
     buffer: Vec<f32>,
 }
 
-/// The mixer: the channels and the volumes under one lock, the audio sources under their own (so that clearing a
-/// source waits for the device thread to be out of it, while a source may call back into the mixer).
-pub struct Mixer<H: SampleHost> {
-    pub host: H,
+/// The mixer: the channels, samples and effects' volume under one lock, the music source under its own (so that
+/// changing the source waits for the device thread to be out of it, while the music renders without the channels'
+/// lock). Both are held only for short work: a wave is decoded before it gets here and freed after the lock.
+pub struct Mixer {
+    output: Arc<OutputSettings>,
     state: Mutex<State>,
     sources: Mutex<Sources>,
     stats: Mutex<MixStats>,
 }
 
-impl<H: SampleHost> Mixer<H> {
-    pub fn new(host: H) -> Self {
+impl Mixer {
+    pub fn new(output: Arc<OutputSettings>) -> Self {
         Mixer {
-            host,
+            output,
             state: Mutex::new(State {
                 channels: Vec::new(),
+                samples: Samples::default(),
                 volume: 1.0,
-                master_volume: 1.0,
-                muted: false,
                 maximum_channels: 0,
                 device_rate: 0,
                 active: false,
@@ -230,20 +381,20 @@ impl<H: SampleHost> Mixer<H> {
         }
     }
 
-    fn state(&self) -> std::sync::MutexGuard<'_, State> {
-        self.state.lock().expect("no panics while locked")
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock()
     }
 
     /// The device opened at `rate`: the channel limit applies and the channels are created.
     pub fn activated(&self, rate: u32) {
-        {
-            let mut state = self.state();
-            state.device_rate = rate;
-            state.limiter = Limiter::new(rate);
-            state.maximum_channels = MAXIMUM_CHANNELS;
-            state.active = true;
+        let mut state = self.state();
+        state.device_rate = rate;
+        state.limiter = Limiter::new(rate);
+        state.maximum_channels = MAXIMUM_CHANNELS;
+        state.active = true;
+        if state.channels.is_empty() {
+            state.channels = vec![Channel::default(); MAXIMUM_CHANNELS as usize];
         }
-        self.create_channels(MAXIMUM_CHANNELS);
     }
 
     /// The device closed.
@@ -257,6 +408,7 @@ impl<H: SampleHost> Mixer<H> {
         self.state().active
     }
 
+    /// The device's rate, 0 while it is closed.
     pub fn output_rate(&self) -> u32 {
         let state = self.state();
         if state.active {
@@ -266,26 +418,28 @@ impl<H: SampleHost> Mixer<H> {
         }
     }
 
-    pub fn create_channels(&self, count: u32) -> i32 {
+    /// `count` channels, or as many as there may be. [`MixerRefusal::ChannelBusy`] when there are some already.
+    pub fn create_channels(&self, count: u32) -> Result<(), MixerRefusal> {
         let mut state = self.state();
         if !state.channels.is_empty() {
-            return CHANNEL_BUSY;
+            return Err(MixerRefusal::ChannelBusy);
         }
         let count = count.min(state.maximum_channels);
         state.channels = vec![Channel::default(); count as usize];
-        OK
+        Ok(())
     }
 
-    pub fn destroy_channels(&self) -> i32 {
+    /// Every channel emptied and gone.
+    pub fn destroy_channels(&self) {
         let mut state = self.state();
         let channels = std::mem::take(&mut state.channels);
-        drop(state);
-        for channel in &channels {
-            if let Some(sample) = channel.sample {
-                self.host.set_mixer_channel(sample as SampleHandle, CHANNEL_NONE);
+        for sample in channels.iter().filter_map(|c| c.sample) {
+            if let Some(s) = state.samples.get_mut(sample) {
+                s.channel = CHANNEL_NONE;
             }
         }
-        OK
+        drop(state);
+        drop(channels);
     }
 
     pub fn channel_count(&self) -> u32 {
@@ -296,198 +450,204 @@ impl<H: SampleHost> Mixer<H> {
         self.state().maximum_channels
     }
 
-    pub fn is_channel_busy_playing(&self, channel: u32) -> i32 {
-        let state = self.state();
-        let Some(c) = state.channels.get(channel as usize) else {
-            return BAD_PARAMETER;
-        };
-        if c.sample.is_some() && c.playing {
-            CHANNEL_PLAYING
-        } else {
-            CHANNEL_IDLE
-        }
+    pub fn channel_state(&self, channel: u32) -> ChannelState {
+        self.state().channel_state(channel)
     }
 
-    pub fn play_channel(&self, channel: u32) -> i32 {
+    /// Starts the channel's sample from its beginning.
+    pub fn play_channel(&self, channel: u32) -> Result<(), MixerRefusal> {
         let mut state = self.state();
-        let Some(c) = state.channels.get_mut(channel as usize) else {
-            return BAD_PARAMETER;
-        };
+        let c = state.channels.get_mut(channel as usize).ok_or(MixerRefusal::BadParameter)?;
         if c.sample.is_none() {
-            return NO_SAMPLE;
+            return Err(MixerRefusal::NoSample);
         }
         if c.playing {
-            return CHANNEL_BUSY;
+            return Err(MixerRefusal::ChannelBusy);
         }
         // from its beginning, whatever position was set before (as Miles' AIL_start_sample: the random offset
         // SESoundManager gives a looping sound never took effect in the original; main c48163f5e)
         c.position = 0.0;
         c.playing = true;
-        OK
+        Ok(())
     }
 
-    /// Stops the channel and detaches its sample; `CHANNEL_BUSY` when the channel is empty.
-    pub fn stop_channel(&self, channel: u32) -> i32 {
+    /// Stops the channel and detaches its sample; [`MixerRefusal::ChannelBusy`] when the channel is empty.
+    pub fn stop_channel(&self, channel: u32) -> Result<(), MixerRefusal> {
+        let freed = self.state().stop_channel(channel)?;
+        drop(freed);
+        Ok(())
+    }
+
+    pub fn stop_all_channels(&self) {
         let mut state = self.state();
-        let Some(c) = state.channels.get_mut(channel as usize) else {
-            return BAD_PARAMETER;
-        };
-        let Some(sample) = c.sample.take() else {
-            return CHANNEL_BUSY;
-        };
-        c.data = None;
-        c.playing = false;
-        self.host.set_mixer_channel(sample as SampleHandle, CHANNEL_NONE);
-        OK
+        let freed: Vec<_> = (0..state.channels.len() as u32).map(|c| state.stop_channel(c)).collect();
+        drop(state);
+        drop(freed);
     }
 
-    /// Stops every channel; returns the last channel's result.
-    pub fn stop_all_channels(&self) -> i32 {
-        let mut result = OK;
-        for channel in 0..self.channel_count() {
-            result = self.stop_channel(channel);
+    /// Puts a sample on an idle channel and applies its loop, pan, pitch and volume.
+    pub fn set_channel_sample(&self, channel: u32, sample: Sample) -> Result<(), MixerRefusal> {
+        let mut state = self.state();
+        match state.channel_state(channel) {
+            ChannelState::Missing => return Err(MixerRefusal::BadParameter),
+            ChannelState::Playing => return Err(MixerRefusal::ChannelPlaying),
+            ChannelState::Idle => {}
         }
-        result
-    }
-
-    /// Puts a sample on an idle channel and applies its loop, pan, pitch and volume; a NULL sample stops the channel.
-    pub fn set_channel_sample(&self, channel: u32, sample: SampleHandle) -> i32 {
-        let busy = self.is_channel_busy_playing(channel);
-        if busy != CHANNEL_IDLE {
-            return busy;
-        }
-        if sample == 0 {
-            self.stop_channel(channel);
-            return OK;
-        }
-        let bound = self.host.mixer_channel(sample);
+        let bound = state.samples.get(sample).map_or(CHANNEL_NONE, |s| s.channel);
         if bound == channel {
-            return OK;
+            return Ok(());
         }
         if bound != CHANNEL_NONE {
-            return SAMPLE_ON_OTHER_CHANNEL;
+            return Err(MixerRefusal::SampleOnOtherChannel);
         }
-        self.stop_channel(channel);
-        {
-            let mut state = self.state();
-            let c = &mut state.channels[channel as usize];
-            c.sample = Some(sample);
-            c.data = self.host.data(sample);
-            c.position = 0.0;
-            c.playing = false;
+        let freed = state.stop_channel(channel);
+        let State { channels, samples, device_rate, .. } = &mut *state;
+        let c = &mut channels[channel as usize];
+        c.position = 0.0;
+        c.playing = false;
+        // (a deleted sample plays as one without a wave: silence)
+        c.sample = Some(sample);
+        if let Some(s) = samples.get_mut(sample) {
+            s.channel = channel;
+            c.data = s.data.clone();
+            c.looping = s.looping;
+            c.set_gains(s.volume, s.pan);
+            c.set_step(s.pitch, *device_rate);
         }
-        self.host.set_mixer_channel(sample, channel);
-        self.set_sample_looping(sample, self.host.is_looping(sample));
-        self.set_sample_pan(sample, self.host.pan(sample));
-        self.set_sample_pitch(sample, self.host.pitch(sample));
-        self.set_sample_volume(sample, self.host.volume(sample));
-        OK
+        drop(state);
+        drop(freed);
+        Ok(())
     }
 
-    fn channel_of<'a>(&self, state: &'a mut State, sample: SampleHandle) -> Option<&'a mut Channel> {
-        let index = self.host.mixer_channel(sample);
-        state.channels.get_mut(index as usize).filter(|c| c.sample == Some(sample))
+    /// A new sample of a wave (None: it could not be loaded): full volume, centred, normal pitch, on no channel.
+    pub fn add_sample(&self, data: Option<Arc<SampleData>>) -> Sample {
+        let slot = SampleSlot { data, pan: 0.0, pitch: 1.0, volume: 1.0, looping: false, channel: CHANNEL_NONE };
+        self.state().samples.insert(slot)
     }
 
-    pub fn set_sample_looping(&self, sample: SampleHandle, looping: bool) {
-        self.host.set_is_looping(sample, looping);
+    /// A copy of the sample, on no channel; it shares the wave.
+    pub fn duplicate_sample(&self, sample: Sample) -> Option<Sample> {
         let mut state = self.state();
-        if let Some(c) = self.channel_of(&mut state, sample) {
+        let copy = SampleSlot { channel: CHANNEL_NONE, ..state.samples.get(sample)?.clone() };
+        Some(state.samples.insert(copy))
+    }
+
+    /// The sample off its channel and gone.
+    pub fn delete_sample(&self, sample: Sample) {
+        let mut state = self.state();
+        let Some(slot) = state.samples.get(sample) else {
+            return;
+        };
+        let channel = slot.channel;
+        let freed = state.stop_channel(channel);
+        let slot = state.samples.remove(sample);
+        drop(state);
+        drop((freed, slot));
+    }
+
+    /// What the sample is and does (None: deleted).
+    pub fn sample(&self, sample: Sample) -> Option<SampleState> {
+        let state = self.state();
+        let s = state.samples.get(sample)?;
+        let (frames, rate) = s.data.as_ref().map_or((0, 0), |d| (d.frames, d.rate));
+        Some(SampleState {
+            pan: s.pan,
+            pitch: s.pitch,
+            volume: s.volume,
+            looping: s.looping,
+            channel: s.channel,
+            frames,
+            rate,
+        })
+    }
+
+    /// The sample's own mark of its channel, without a change to the channel.
+    pub fn mark_sample_channel(&self, sample: Sample, channel: u32) {
+        if let Some(s) = self.state().samples.get_mut(sample) {
+            s.channel = channel;
+        }
+    }
+
+    pub fn set_sample_looping(&self, sample: Sample, looping: bool) {
+        let mut state = self.state();
+        if let Some(s) = state.samples.get_mut(sample) {
+            s.looping = looping;
+        }
+        if let Some(c) = state.channel_of(sample) {
             c.looping = looping;
         }
     }
 
-    pub fn set_sample_pan(&self, sample: SampleHandle, pan: f32) -> i32 {
-        self.host.set_pan(sample, pan);
-        let volume = self.host.volume(sample);
+    /// A change of the sample's volume or pan, and so of its channel's gains.
+    fn change_gains(&self, sample: Sample, change: impl FnOnce(&mut SampleSlot)) {
         let mut state = self.state();
-        if let Some(c) = self.channel_of(&mut state, sample) {
-            gains(c, volume, pan);
+        let Some(s) = state.samples.get_mut(sample) else {
+            return;
+        };
+        change(s);
+        let (volume, pan) = (s.volume, s.pan);
+        if let Some(c) = state.channel_of(sample) {
+            c.set_gains(volume, pan);
         }
-        OK
     }
 
-    pub fn set_sample_pitch(&self, sample: SampleHandle, pitch: f32) -> i32 {
-        self.host.set_pitch(sample, pitch);
+    pub fn set_sample_pan(&self, sample: Sample, pan: f32) {
+        self.change_gains(sample, |s| s.pan = pan);
+    }
+
+    pub fn set_sample_volume(&self, sample: Sample, volume: f32) {
+        self.change_gains(sample, |s| s.volume = volume);
+    }
+
+    pub fn set_sample_pitch(&self, sample: Sample, pitch: f32) {
         let mut state = self.state();
+        if let Some(s) = state.samples.get_mut(sample) {
+            s.pitch = pitch;
+        }
         let device_rate = state.device_rate;
-        if let Some(c) = self.channel_of(&mut state, sample) {
-            step(c, pitch, device_rate);
-        }
-        OK
-    }
-
-    pub fn set_sample_volume(&self, sample: SampleHandle, volume: f32) -> i32 {
-        self.host.set_volume(sample, volume);
-        let pan = self.host.pan(sample);
-        let mut state = self.state();
-        if let Some(c) = self.channel_of(&mut state, sample) {
-            gains(c, volume, pan);
-        }
-        OK
-    }
-
-    /// The playback position in bytes of the file's format (0 when it has no channel).
-    pub fn sample_offset(&self, sample: SampleHandle) -> u32 {
-        let mut state = self.state();
-        match self.channel_of(&mut state, sample) {
-            Some(c) if c.data.is_some() => {
-                let data = c.data.as_ref().expect("checked just above");
-                (c.position as u32).wrapping_mul(data.frame_bytes)
-            }
-            _ => 0,
+        if let Some(c) = state.channel_of(sample) {
+            c.set_step(pitch, device_rate);
         }
     }
 
-    pub fn set_sample_offset(&self, sample: SampleHandle, offset: u32) -> i32 {
+    /// Moves the playback to the frame at `offset` bytes of the file's format (nothing without a channel).
+    pub fn set_sample_offset(&self, sample: Sample, offset: u32) {
         let mut state = self.state();
-        if let Some(c) = self.channel_of(&mut state, sample) {
+        if let Some(c) = state.channel_of(sample) {
             if let Some(data) = c.data.as_ref().filter(|d| d.frame_bytes != 0) {
                 c.position = f64::from(offset / data.frame_bytes);
             }
         }
-        OK
     }
 
-    /// The sample's total and remaining play time in ms, `NATIVE_ERROR` and zeros when it has no channel.
-    pub fn sample_play_back_time(&self, sample: SampleHandle) -> (i32, i32, i32) {
+    /// The sample's total and remaining play time in ms (None: it has no channel, or no wave).
+    pub fn sample_play_time(&self, sample: Sample) -> Option<(i32, i32)> {
         let mut state = self.state();
-        match self.channel_of(&mut state, sample) {
-            Some(c) => match c.data.as_ref().filter(|d| d.rate != 0) {
-                Some(data) => {
-                    let rate = f64::from(data.rate);
-                    let total = (f64::from(data.frames) * 1000.0 / rate) as i32;
-                    let position = (c.position * 1000.0 / rate) as i32;
-                    (OK, total, if position < total { total - position } else { 0 })
-                }
-                None => (NATIVE_ERROR, 0, 0),
-            },
-            None => (NATIVE_ERROR, 0, 0),
-        }
+        let c = state.channel_of(sample)?;
+        let data = c.data.as_ref().filter(|d| d.rate != 0)?;
+        let rate = f64::from(data.rate);
+        let total = (f64::from(data.frames) * 1000.0 / rate) as i32;
+        let position = (c.position * 1000.0 / rate) as i32;
+        Some((total, if position < total { total - position } else { 0 }))
     }
 
+    /// The effects' volume.
     pub fn volume(&self) -> f32 {
         self.state().volume
     }
 
-    pub fn set_volume(&self, volume: f32) -> i32 {
+    pub fn set_volume(&self, volume: f32) -> Result<(), MixerRefusal> {
         if !(0.0..=1.0).contains(&volume) {
-            return BAD_PARAMETER;
+            return Err(MixerRefusal::BadParameter);
         }
         self.state().volume = volume;
-        OK
+        Ok(())
     }
 
-    pub fn set_master_volume(&self, volume: f32) {
-        self.state().master_volume = volume.clamp(0.0, 1.0);
-    }
-
-    pub fn set_muted(&self, muted: bool) {
-        self.state().muted = muted;
-    }
-
-    pub fn set_music_source(&self, source: Option<SourceFn>, context: usize) {
-        self.sources.lock().expect("no panics while locked").music = source.map(|s| (s, context));
+    /// The music from now on (None: none). When this returns, the device's thread is out of the source before.
+    pub fn set_music_source(&self, source: Option<MusicSource>) {
+        let before = std::mem::replace(&mut self.sources.lock().music, source);
+        drop(before);
     }
 
     /// The device thread: mixes every playing channel (linear interpolation), then the music.
@@ -499,33 +659,33 @@ impl<H: SampleHost> Mixer<H> {
         {
             let mut state = self.state();
             for channel in state.channels.iter_mut() {
-                let Some(data) = channel.data.clone() else {
+                let Some(data) = channel.data.take() else {
                     continue;
                 };
-                if !channel.playing || data.frames == 0 || channel.step <= 0.0 {
-                    continue;
+                // (a NaN step plays on its first frame, as it always did)
+                let stands = !channel.playing || data.frames == 0 || channel.step <= 0.0;
+                if !stands {
+                    playing += 1;
+                    render_channel(channel, &data, out, frames);
                 }
-                playing += 1;
-                render_channel(channel, &data, out, frames);
+                channel.data = Some(data);
             }
             volume = state.volume;
-            master = if state.muted { 0.0 } else { state.master_volume };
+            master = self.output.gain();
         }
-        let mut sources = self.sources.lock().expect("no panics while locked");
-        let has_music = sources.music.is_some();
-        if has_music {
-            let sources = &mut *sources;
-            if sources.buffer.len() < out.len() {
-                sources.buffer.resize(out.len(), 0.0);
+        let mut sources = self.sources.lock();
+        let Sources { music, buffer } = &mut *sources;
+        let has_music = music.is_some();
+        if let Some(source) = music {
+            if buffer.len() < out.len() {
+                buffer.resize(out.len(), 0.0);
             }
-            sources.buffer[..out.len()].fill(0.0);
-            if let Some((source, context)) = sources.music {
-                source(context, &mut sources.buffer[..out.len()]);
-            }
+            buffer[..out.len()].fill(0.0);
+            source(&mut buffer[..out.len()]);
         }
         let mut peak_in = 0.0f32;
         for (i, sample) in out.iter_mut().enumerate() {
-            let music = if has_music { sources.buffer[i] } else { 0.0 };
+            let music = if has_music { buffer[i] } else { 0.0 };
             *sample = (*sample * volume + music) * master;
             peak_in = peak_in.max(sample.abs());
         }
@@ -542,7 +702,7 @@ impl<H: SampleHost> Mixer<H> {
                 peak_out = peak_out.max(frame[0].abs()).max(frame[1].abs());
             }
         }
-        let mut stats = self.stats.lock().expect("no panics while locked");
+        let mut stats = self.stats.lock();
         stats.frames += frames as u64;
         stats.limited_frames += limited;
         stats.peak_in = stats.peak_in.max(peak_in);
@@ -563,18 +723,17 @@ impl<H: SampleHost> Mixer<H> {
             }
             advance_channel(channel, f64::from(data_frames), frames);
         }
-        let mut sources = self.sources.lock().expect("no panics while locked");
-        let sources = &mut *sources;
-        if let Some((source, context)) = sources.music {
-            sources.buffer.clear();
-            sources.buffer.resize(2 * frames, 0.0);
-            source(context, &mut sources.buffer);
+        let Sources { music, buffer } = &mut *self.sources.lock();
+        if let Some(source) = music {
+            buffer.clear();
+            buffer.resize(2 * frames, 0.0);
+            source(buffer);
         }
     }
 
     /// The levels since the last call, and a fresh count.
     pub fn take_stats(&self) -> MixStats {
-        std::mem::take(&mut *self.stats.lock().expect("no panics while locked"))
+        std::mem::take(&mut *self.stats.lock())
     }
 }
 
@@ -648,79 +807,19 @@ fn advance_channel(channel: &mut Channel, total: f64, frames: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashMap;
-    use std::sync::Mutex as StdMutex;
 
-    #[derive(Default)]
-    struct SampleState {
-        channel: u32,
-        data: Option<Arc<SampleData>>,
-        looping: bool,
-        pan: f32,
-        pitch: f32,
-        volume: f32,
-    }
-
-    #[derive(Default)]
-    struct Mock {
-        samples: StdMutex<HashMap<usize, SampleState>>,
-    }
-
-    impl SampleHost for Mock {
-        fn mixer_channel(&self, s: SampleHandle) -> u32 {
-            self.samples.lock().unwrap()[&s].channel
-        }
-        fn set_mixer_channel(&self, s: SampleHandle, channel: u32) {
-            self.samples.lock().unwrap().get_mut(&s).unwrap().channel = channel;
-        }
-        fn data(&self, s: SampleHandle) -> Option<Arc<SampleData>> {
-            self.samples.lock().unwrap()[&s].data.clone()
-        }
-        fn is_looping(&self, s: SampleHandle) -> bool {
-            self.samples.lock().unwrap()[&s].looping
-        }
-        fn pan(&self, s: SampleHandle) -> f32 {
-            self.samples.lock().unwrap()[&s].pan
-        }
-        fn pitch(&self, s: SampleHandle) -> f32 {
-            self.samples.lock().unwrap()[&s].pitch
-        }
-        fn volume(&self, s: SampleHandle) -> f32 {
-            self.samples.lock().unwrap()[&s].volume
-        }
-        fn set_is_looping(&self, s: SampleHandle, looping: bool) {
-            self.samples.lock().unwrap().get_mut(&s).unwrap().looping = looping;
-        }
-        fn set_pan(&self, s: SampleHandle, pan: f32) {
-            self.samples.lock().unwrap().get_mut(&s).unwrap().pan = pan;
-        }
-        fn set_pitch(&self, s: SampleHandle, pitch: f32) {
-            self.samples.lock().unwrap().get_mut(&s).unwrap().pitch = pitch;
-        }
-        fn set_volume(&self, s: SampleHandle, volume: f32) {
-            self.samples.lock().unwrap().get_mut(&s).unwrap().volume = volume;
-        }
-    }
-
-    fn mixer() -> Mixer<Mock> {
-        let m = Mixer::new(Mock::default());
+    fn mixer() -> Mixer {
+        let m = Mixer::new(Arc::default());
         m.activated(44100);
         m
     }
 
-    fn sample(m: &Mixer<Mock>, id: usize, data: &Arc<SampleData>) -> SampleHandle {
-        m.host.samples.lock().unwrap().insert(
-            id,
-            SampleState {
-                channel: CHANNEL_NONE,
-                data: Some(data.clone()),
-                looping: false,
-                pan: 0.0,
-                pitch: 1.0,
-                volume: 1.0,
-            },
-        );
-        id
+    fn sample(m: &Mixer, data: &Arc<SampleData>) -> Sample {
+        m.add_sample(Some(data.clone()))
+    }
+
+    fn state_of(m: &Mixer, s: Sample) -> SampleState {
+        m.sample(s).expect("a live sample")
     }
 
     const GOLDEN: &str = include_str!("golden.txt");
@@ -735,7 +834,7 @@ mod tests {
         h
     }
 
-    fn check(m: &Mixer<Mock>, tag: &str) {
+    fn check(m: &Mixer, tag: &str) {
         let mut out = vec![0.0f32; 512];
         m.mix(&mut out);
         let t: Vec<&str> =
@@ -752,21 +851,21 @@ mod tests {
         }
     }
 
-    fn bind(m: &Mixer<Mock>, c: usize, data: Arc<SampleData>, volume: f32, pan: f32, pitch: f32, looping: bool) {
+    fn bind(m: &Mixer, c: usize, data: Arc<SampleData>, volume: f32, pan: f32, pitch: f32, looping: bool) {
         let mut state = m.state();
         let device_rate = state.device_rate;
         let channel = &mut state.channels[c];
-        channel.sample = Some(1000 + c);
+        channel.sample = Some(Sample(1000 + c));
         channel.data = Some(data);
         channel.position = 0.0;
         channel.playing = true;
         channel.looping = looping;
-        gains(channel, volume, pan);
-        step(channel, pitch, device_rate);
+        channel.set_gains(volume, pan);
+        channel.set_step(pitch, device_rate);
     }
 
-    fn golden_setup() -> Mixer<Mock> {
-        let m = Mixer::new(Mock::default());
+    fn golden_setup() -> Mixer {
+        let m = Mixer::new(Arc::default());
         m.activated(44100);
         // the tool mixes 4 channels; bind() replaces the first ones, the rest stay empty
         m.state().channels.truncate(4);
@@ -800,13 +899,13 @@ mod tests {
 
         let m = golden_setup();
         bind(&m, 0, SampleData::tone(1000, 1, 44100), 1.0, 0.0, 1.0, false);
-        m.set_volume(0.5);
-        m.set_master_volume(0.8);
+        m.set_volume(0.5).unwrap();
+        m.output.set_volume(0.8);
         check(&m, "volumes");
 
         let m = golden_setup();
         bind(&m, 0, SampleData::tone(1000, 1, 44100), 1.0, 0.0, 1.0, false);
-        m.set_muted(true);
+        m.output.set_muted(true);
         check(&m, "muted");
 
         let m = golden_setup();
@@ -818,29 +917,29 @@ mod tests {
     #[test]
     fn an_unheard_mix_leaves_every_channel_where_a_heard_one_does() {
         // each call's frames, for both mixers alike
-        static HEARD: StdMutex<Vec<(usize, usize)>> = StdMutex::new(Vec::new());
-        fn source(context: usize, frames: &mut [f32]) {
-            assert!(frames.iter().all(|&v| v == 0.0), "a source adds to silence");
-            frames.fill(0.5);
-            HEARD.lock().unwrap().push((context, frames.len()));
-        }
         let (mixed, advanced) = (mixer(), mixer());
-        for (context, m) in [&mixed, &advanced].into_iter().enumerate() {
-            m.set_music_source(Some(source), context);
+        let heard: [Arc<Mutex<Vec<usize>>>; 2] = Default::default();
+        for ((m, heard), unheard) in [&mixed, &advanced].into_iter().zip(&heard).zip([false, true]) {
+            let heard = Arc::clone(heard);
+            m.set_music_source(Some(Box::new(move |frames| {
+                assert!(frames.iter().all(|&v| v == 0.0), "a source adds to silence");
+                frames.fill(0.5);
+                heard.lock().push(frames.len());
+            })));
             for c in 0..MAXIMUM_CHANNELS as usize {
                 // rates and pitches with rounded steps, short loops (several turns a period) and one frame samples
                 let rate = [11025, 22050, 44100, 48000][c % 4];
                 let pitch = [1.0, 0.937, 1.063, 3.7, 0.01, 0.0, f32::NAN, 1000.0][c / 4];
                 let frames = [1, 7, 480, 4800, 9001][c % 5];
                 let tone = SampleData::tone(frames, 1 + c as u32 % 2, rate);
-                let data = if context == 0 { tone } else { tone.unheard() };
+                let data = if unheard { tone.unheard() } else { tone };
                 bind(m, c, data, 1.0, 0.0, pitch, c % 3 == 0);
             }
             m.state().channels[5].playing = false;
             m.state().channels[6].data = None;
         }
         let places =
-            |m: &Mixer<Mock>| m.state().channels.iter().map(|c| (c.position.to_bits(), c.playing)).collect::<Vec<_>>();
+            |m: &Mixer| m.state().channels.iter().map(|c| (c.position.to_bits(), c.playing)).collect::<Vec<_>>();
         for period in 0..300 {
             let frames = [480, 1, 441][period % 3];
             mixed.mix(&mut vec![0.0; 2 * frames]);
@@ -848,10 +947,8 @@ mod tests {
             assert_eq!(places(&mixed), places(&advanced), "period {period}");
         }
         assert!(places(&mixed).iter().any(|c| !c.1) && places(&mixed).iter().any(|c| c.1));
-        let heard = HEARD.lock().unwrap();
-        let calls = |context| heard.iter().filter(|h| h.0 == context).map(|h| h.1).collect::<Vec<_>>();
-        assert_eq!(calls(0), calls(1));
-        assert_eq!(calls(0).len(), 300);
+        assert_eq!(*heard[0].lock(), *heard[1].lock());
+        assert_eq!(heard[0].lock().len(), 300);
     }
 
     #[test]
@@ -915,138 +1012,181 @@ mod tests {
     fn set_channel_sample_binds_and_applies_the_sample_settings() {
         let m = mixer();
         let data = SampleData::tone(100, 1, 22050);
-        let s = sample(&m, 1, &data);
-        m.host.samples.lock().unwrap().get_mut(&1).unwrap().pitch = 2.0;
-        assert_eq!(m.set_channel_sample(3, s), OK);
-        assert_eq!(m.host.mixer_channel(s), 3);
+        let s = sample(&m, &data);
+        m.set_sample_pitch(s, 2.0);
+        assert_eq!(m.set_channel_sample(3, s), Ok(()));
+        assert_eq!(state_of(&m, s).channel, 3);
         let state = m.state();
         let c = &state.channels[3];
         assert!(!c.playing);
         assert_eq!(c.step, f64::from(22050u32) * 2.0 / 44100.0);
         drop(state);
-        assert_eq!(m.set_channel_sample(3, s), OK, "already on this channel");
-        assert_eq!(m.set_channel_sample(4, s), SAMPLE_ON_OTHER_CHANNEL);
-        assert_eq!(m.set_channel_sample(99, s), BAD_PARAMETER);
+        assert_eq!(m.set_channel_sample(3, s), Ok(()), "already on this channel");
+        assert_eq!(m.set_channel_sample(4, s), Err(MixerRefusal::SampleOnOtherChannel));
+        assert_eq!(m.set_channel_sample(99, s), Err(MixerRefusal::BadParameter));
     }
 
     #[test]
-    fn null_sample_stops_and_busy_channels_refuse() {
+    fn stopped_channels_let_the_sample_go_and_busy_ones_refuse() {
         let m = mixer();
         let data = SampleData::tone(100, 1, 44100);
-        let s = sample(&m, 2, &data);
-        assert_eq!(m.set_channel_sample(0, s), OK);
-        assert_eq!(m.play_channel(0), OK);
-        assert_eq!(m.set_channel_sample(0, s), CHANNEL_PLAYING);
-        assert_eq!(m.stop_channel(0), OK);
-        assert_eq!(m.stop_channel(0), CHANNEL_BUSY, "already empty");
-        assert_eq!(m.host.mixer_channel(s), CHANNEL_NONE);
-        assert_eq!(m.set_channel_sample(0, 0), OK);
+        let s = sample(&m, &data);
+        assert_eq!(m.set_channel_sample(0, s), Ok(()));
+        assert_eq!(m.play_channel(0), Ok(()));
+        assert_eq!(m.set_channel_sample(0, s), Err(MixerRefusal::ChannelPlaying));
+        assert_eq!(m.stop_channel(0), Ok(()));
+        assert_eq!(m.stop_channel(0), Err(MixerRefusal::ChannelBusy), "already empty");
+        assert_eq!(state_of(&m, s).channel, CHANNEL_NONE);
+        assert_eq!(m.stop_channel(CHANNEL_NONE), Err(MixerRefusal::BadParameter));
     }
 
     #[test]
-    fn play_channel_codes() {
+    fn play_channel_refusals() {
         let m = mixer();
-        assert_eq!(m.play_channel(99), BAD_PARAMETER);
-        assert_eq!(m.play_channel(0), NO_SAMPLE);
+        assert_eq!(m.play_channel(99), Err(MixerRefusal::BadParameter));
+        assert_eq!(m.play_channel(0), Err(MixerRefusal::NoSample));
         let data = SampleData::tone(10, 1, 44100);
-        let s = sample(&m, 3, &data);
-        m.set_channel_sample(0, s);
-        assert_eq!(m.play_channel(0), OK);
-        assert_eq!(m.play_channel(0), CHANNEL_BUSY);
+        let s = sample(&m, &data);
+        m.set_channel_sample(0, s).unwrap();
+        assert_eq!(m.play_channel(0), Ok(()));
+        assert_eq!(m.play_channel(0), Err(MixerRefusal::ChannelBusy));
         // a finished channel restarts from the start
-        m.stop_channel(0);
         let m = mixer();
-        let s = sample(&m, 3, &data);
-        m.set_channel_sample(0, s);
+        let s = sample(&m, &data);
+        m.set_channel_sample(0, s).unwrap();
         m.state().channels[0].position = 11.0;
         m.state().channels[0].playing = false;
-        assert_eq!(m.play_channel(0), OK);
+        assert_eq!(m.play_channel(0), Ok(()));
         assert_eq!(m.state().channels[0].position, 0.0);
     }
 
     #[test]
-    fn busy_state_of_a_channel() {
+    fn state_of_a_channel() {
         let m = mixer();
-        assert_eq!(m.is_channel_busy_playing(99), BAD_PARAMETER);
-        assert_eq!(m.is_channel_busy_playing(0), CHANNEL_IDLE);
+        assert_eq!(m.channel_state(99), ChannelState::Missing);
+        assert_eq!(m.channel_state(0), ChannelState::Idle);
         let data = SampleData::tone(10, 1, 44100);
-        let s = sample(&m, 4, &data);
-        m.set_channel_sample(0, s);
-        assert_eq!(m.is_channel_busy_playing(0), CHANNEL_IDLE);
-        m.play_channel(0);
-        assert_eq!(m.is_channel_busy_playing(0), CHANNEL_PLAYING);
+        let s = sample(&m, &data);
+        m.set_channel_sample(0, s).unwrap();
+        assert_eq!(m.channel_state(0), ChannelState::Idle);
+        m.play_channel(0).unwrap();
+        assert_eq!(m.channel_state(0), ChannelState::Playing);
     }
 
     #[test]
     fn sample_setters_update_their_channel() {
         let m = mixer();
         let data = SampleData::tone(10, 1, 44100);
-        let s = sample(&m, 5, &data);
-        m.set_channel_sample(1, s);
-        assert_eq!(m.set_sample_pan(s, 0.5), OK);
-        assert_eq!(m.host.pan(s), 0.5);
+        let s = sample(&m, &data);
+        m.set_channel_sample(1, s).unwrap();
+        m.set_sample_pan(s, 0.5);
+        assert_eq!(state_of(&m, s).pan, 0.5);
         m.set_sample_volume(s, 0.5);
         let state = m.state();
         let c = &state.channels[1];
         assert_eq!((c.left, c.right), (0.25, 0.5));
         drop(state);
         m.set_sample_looping(s, true);
-        assert!(m.host.is_looping(s) && m.state().channels[1].looping);
+        assert!(state_of(&m, s).looping && m.state().channels[1].looping);
         m.set_sample_pitch(s, 0.5);
         assert_eq!(m.state().channels[1].step, 0.5);
 
         // a sample not on any channel only updates itself
-        let s2 = sample(&m, 6, &data);
+        let s2 = sample(&m, &data);
         m.set_sample_pan(s2, 0.1);
-        assert_eq!(m.host.pan(s2), 0.1);
+        assert_eq!(state_of(&m, s2).pan, 0.1);
     }
 
     #[test]
     fn offsets_and_play_times() {
         let m = mixer();
         let data = SampleData::tone(44100, 1, 44100);
-        let s = sample(&m, 7, &data);
-        m.set_channel_sample(0, s);
-        assert_eq!(m.set_sample_offset(s, 4 * 2 + 1), OK);
-        assert_eq!(m.sample_offset(s), 4 * 2, "the offset is whole frames of the file's format");
-        assert_eq!(m.sample_play_back_time(s), (OK, 1000, 1000)); // 4 frames at 44.1 kHz round to 0 ms
-                                                                  // no channel: zeros and an error
-        let s2 = sample(&m, 8, &data);
-        assert_eq!(m.sample_offset(s2), 0);
-        assert_eq!(m.sample_play_back_time(s2), (NATIVE_ERROR, 0, 0));
+        let s = sample(&m, &data);
+        m.set_channel_sample(0, s).unwrap();
+        m.set_sample_offset(s, 4 * 2 + 1);
+        assert_eq!(m.state().channels[0].position, 4.0, "the offset is whole frames of the file's format");
+        assert_eq!(m.sample_play_time(s), Some((1000, 1000))); // 4 frames at 44.1 kHz round to 0 ms
+        let s2 = sample(&m, &data);
+        assert_eq!(m.sample_play_time(s2), None, "on no channel");
+    }
+
+    #[test]
+    fn a_duplicate_keeps_the_state_and_shares_the_wave_but_not_the_channel() {
+        let m = mixer();
+        let data = SampleData::tone(8, 1, 8000);
+        let s = sample(&m, &data);
+        m.set_sample_pan(s, 0.5);
+        m.set_sample_pitch(s, 2.0);
+        m.set_sample_volume(s, 0.25);
+        m.set_sample_looping(s, true);
+        m.set_channel_sample(3, s).unwrap();
+        let copy = m.duplicate_sample(s).unwrap();
+        assert_eq!(m.sample(copy), Some(SampleState { channel: CHANNEL_NONE, ..state_of(&m, s) }));
+        assert_eq!(Arc::strong_count(&data), 4, "the test's, both samples' and the channel's");
+
+        // deleting the first stops its channel; the copy keeps playing the wave
+        m.delete_sample(s);
+        assert_eq!(m.sample(s), None);
+        assert!(m.state().channels[3].sample.is_none());
+        assert_eq!(state_of(&m, copy).frames, 8);
+        m.delete_sample(copy);
+        assert_eq!(Arc::strong_count(&data), 1);
+    }
+
+    #[test]
+    fn a_missing_sample_changes_nothing() {
+        let m = mixer();
+        for s in [Sample(0), Sample(7), Sample(usize::MAX)] {
+            assert_eq!((m.sample(s), m.duplicate_sample(s), m.sample_play_time(s)), (None, None, None));
+            m.set_sample_volume(s, 0.5);
+            m.set_sample_pitch(s, 0.5);
+            m.set_sample_looping(s, true);
+            m.set_sample_offset(s, 8);
+            m.mark_sample_channel(s, 0);
+            m.delete_sample(s);
+        }
+        // a file that was no sound: a silent sample, which may still take a channel
+        let silent = m.add_sample(None);
+        assert_eq!(state_of(&m, silent).frames, 0);
+        m.set_channel_sample(0, silent).unwrap();
+        m.play_channel(0).unwrap();
+        let mut out = [1.0; 8];
+        m.mix(&mut out);
+        assert_eq!(out, [0.0; 8]);
     }
 
     #[test]
     fn volumes_and_output_rate() {
-        let m = Mixer::new(Mock::default());
+        let m = Mixer::new(Arc::default());
         assert_eq!(m.output_rate(), 0);
-        assert_eq!(m.create_channels(4), OK);
+        assert_eq!(m.create_channels(4), Ok(()));
         assert_eq!(m.channel_count(), 0, "no maximum yet");
         let m = mixer();
         assert_eq!(m.output_rate(), 44100);
-        assert_eq!(m.set_volume(1.5), BAD_PARAMETER);
-        assert_eq!(m.set_volume(0.5), OK);
+        assert_eq!(m.set_volume(1.5), Err(MixerRefusal::BadParameter));
+        assert_eq!(m.set_volume(0.5), Ok(()));
         assert_eq!(m.volume(), 0.5);
-        m.set_master_volume(2.0);
-        assert_eq!(m.state().master_volume, 1.0);
-        m.set_master_volume(-1.0);
-        assert_eq!(m.state().master_volume, 0.0);
+        m.output.set_volume(2.0);
+        assert_eq!(m.output.volume(), 1.0);
+        m.output.set_volume(-1.0);
+        assert_eq!(m.output.volume(), 0.0);
     }
 
     #[test]
     fn create_destroy_and_stop_all() {
         let m = mixer();
         assert_eq!(m.channel_count(), MAXIMUM_CHANNELS);
-        assert_eq!(m.create_channels(4), CHANNEL_BUSY);
+        assert_eq!(m.create_channels(4), Err(MixerRefusal::ChannelBusy));
         let data = SampleData::tone(10, 1, 44100);
-        let s = sample(&m, 9, &data);
-        m.set_channel_sample(0, s);
-        assert_eq!(m.stop_all_channels(), CHANNEL_BUSY, "the last channel was empty");
-        m.set_channel_sample(0, s);
-        assert_eq!(m.destroy_channels(), OK);
-        assert_eq!(m.host.mixer_channel(s), CHANNEL_NONE);
+        let s = sample(&m, &data);
+        m.set_channel_sample(0, s).unwrap();
+        m.stop_all_channels();
+        assert_eq!(state_of(&m, s).channel, CHANNEL_NONE);
+        m.set_channel_sample(0, s).unwrap();
+        m.destroy_channels();
+        assert_eq!(state_of(&m, s).channel, CHANNEL_NONE);
         assert_eq!(m.channel_count(), 0);
-        assert_eq!(m.create_channels(100), OK);
+        assert_eq!(m.create_channels(100), Ok(()));
         assert_eq!(m.channel_count(), MAXIMUM_CHANNELS, "capped");
         m.deactivated();
         assert_eq!(m.maximum_channel_count(), 0);
@@ -1055,20 +1195,13 @@ mod tests {
 
     #[test]
     fn sources_add_after_the_effects_volume() {
-        fn tone(context: usize, frames: &mut [f32]) {
-            let value = f32::from_bits(context as u32);
-            for s in frames.iter_mut() {
-                *s += value;
-            }
-        }
         let m = mixer();
-        let music = 0.25f32;
-        m.set_music_source(Some(tone), music.to_bits() as usize);
-        m.set_volume(0.0); // the music is not subject to the effects volume
+        m.set_music_source(Some(Box::new(|frames| frames.iter_mut().for_each(|s| *s += 0.25))));
+        m.set_volume(0.0).unwrap(); // the music is not subject to the effects volume
         let mut out = [0.0f32; 4];
         m.mix(&mut out);
         assert_eq!(out, [0.25; 4]);
-        m.set_music_source(None, 0);
+        m.set_music_source(None);
         m.mix(&mut out);
         assert_eq!(out, [0.0; 4]);
     }
@@ -1083,9 +1216,9 @@ mod tests {
         let m = mixer();
         let data = loud(44100);
         for channel in 0..MAXIMUM_CHANNELS {
-            let s = sample(&m, 100 + channel as usize, &data);
-            assert_eq!(m.set_channel_sample(channel, s), OK);
-            assert_eq!(m.play_channel(channel), OK);
+            let s = sample(&m, &data);
+            assert_eq!(m.set_channel_sample(channel, s), Ok(()));
+            assert_eq!(m.play_channel(channel), Ok(()));
         }
         let mut out = vec![0.0f32; 1024];
         m.mix(&mut out);
@@ -1103,10 +1236,10 @@ mod tests {
     fn a_mix_under_the_limit_passes_unchanged() {
         let m = mixer();
         let data = SampleData::tone(1000, 1, 44100);
-        let s = sample(&m, 1, &data);
+        let s = sample(&m, &data);
         m.set_sample_volume(s, 0.5);
-        m.set_channel_sample(0, s);
-        m.play_channel(0);
+        m.set_channel_sample(0, s).unwrap();
+        m.play_channel(0).unwrap();
         let mut out = vec![0.0f32; 200];
         m.mix(&mut out);
         for (i, v) in out.as_chunks::<2>().0.iter().enumerate() {
@@ -1120,9 +1253,9 @@ mod tests {
         let m = mixer();
         let data = loud(4410); // 0.1 s
         for channel in 0..8 {
-            let s = sample(&m, 100 + channel as usize, &data);
-            m.set_channel_sample(channel, s);
-            m.play_channel(channel);
+            let s = sample(&m, &data);
+            m.set_channel_sample(channel, s).unwrap();
+            m.play_channel(channel).unwrap();
         }
         let mut out = vec![0.0f32; 2 * 4410];
         m.mix(&mut out);

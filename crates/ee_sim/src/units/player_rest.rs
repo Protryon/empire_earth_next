@@ -156,7 +156,8 @@ impl crate::units::player::PlayerQuery for NearestTown {
         let (x, y) = self.point;
         let point = ee_base::sparse::TilePoint { x, y };
         closest_in_order(self.point, &lists[PlayerList::Towns], |town| {
-            crate::astar::cm_io::closest_town_tile(world, town, point, self.continent).map(|p| (p.x, p.y))
+            crate::astar::cm_io::closest_town_tile(world, crate::ids::TownHandle::from_u64(town), point, self.continent)
+                .map(|p| (p.x, p.y))
         })
     }
 }
@@ -304,7 +305,7 @@ impl EditorClassMedia {
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum GoalFinish {
-    Computer(u64),
+    Computer(crate::ids::PlayerHandle),
     Done,
     Leave(crate::ids::GroupId),
 }
@@ -315,9 +316,8 @@ impl super::step::UnitStep<'_> {
     pub(super) fn finish_goal(&mut self) -> GoalFinish {
         let Some(id) = self.key else { return GoalFinish::Done };
         let player = self.world.units().get(id).and_then(|u| u.rts.mPlayer);
-        let owner = super::rec::player_handle_in(self.world, player);
-        if self.world.player_by_handle(owner).is_some_and(crate::world::Player::is_computer) {
-            return GoalFinish::Computer(owner);
+        if let Some(owner) = player.and_then(|id| self.world.player(id)).filter(|p| p.is_computer()) {
+            return GoalFinish::Computer(owner.handle());
         }
         let Some(u) = self.world.units_mut().get_mut(id) else { return GoalFinish::Done };
         u.complex.mIsDetachedFromAI = false;
@@ -485,8 +485,8 @@ impl GameResult {
     fn prepare(world: &mut crate::World, player: u64, state: i32) -> Option<Self> {
         use crate::world::{view::WorldPublication, PlayerView};
         let pl = world.player_by_handle(player).expect("game result player");
-        let publication = WorldPublication::for_player(Some(PlayerView::from_player(pl))).read();
-        let local = publication.view().and_then(|w| w.current_player_handle()) == Some(player);
+        let publication = WorldPublication::for_player(Some(PlayerView::from_player(pl)));
+        let local = publication.view_in(world).and_then(|w| w.current_player_handle()) == Some(player);
         Self::prepare_for(world, player, state, local)
     }
 

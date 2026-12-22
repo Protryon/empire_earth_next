@@ -91,7 +91,7 @@ pub trait DetailHost {
         ee_data::tables::EE_DATA_CP_BEHAVIORS
     }
     fn behavior(&self, index: usize) -> ee_data::tables::EeDataCpBehavior {
-        ee_data::tables::cp_behavior(index)
+        crate::gamecpp::database::data().cp_behavior(index)
     }
     fn unit_name(&mut self, _unit: i32, _world: &ee_sim::World) -> u32 {
         0

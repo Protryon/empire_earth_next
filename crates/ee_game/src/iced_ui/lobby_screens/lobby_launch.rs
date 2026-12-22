@@ -4,7 +4,7 @@
 //! (`lobby::launch`); only the sockets under it differ.
 //!
 //! 1. The sockets: an Internet launch's relay opens off the UI thread (`relay_host::install` blocks on the runtime)
-//!    and becomes the socket layer of the next network session (`tokio_host::begin_session`, when the session's
+//!    and becomes the socket layer of the next network session (`Protocol::begin_session`, when the session's
 //!    server or client is made). A LAN or Direct Connect launch ([`Route::Direct`]) keeps `tokio_host`'s own LAN
 //!    sockets: the host's server listens on the game ports (33334/33335 plus the harness offset), a client
 //!    connects to the host's address as it reached the host's pocket lobby, a moment after the launch (the host's
@@ -21,16 +21,17 @@
 //!    host's leaving dissolves the game and shuts its pocket lobby down) and a new game can be hosted or joined; a
 //!    relay's socket layer gives way to the LAN's.
 
+use std::cell::Cell;
 use std::net::IpAddr;
 use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use ee_lobby_api::{Id, Launch, Staging};
 use ee_lobby_client::relay::{RelayOptions, HOST_PEER};
 use ee_net::lobby::FileData;
 
-use super::lan_launch::{DirectLaunch, DirectLauncher};
+use super::lan_launch::DirectLaunch;
 use crate::lobby::launch::{self as internet, session, Plan};
 
 /// How long the host waits for its players, and a client for its connection.
@@ -86,10 +87,15 @@ struct Making {
 }
 
 /// Where the launch is.
+#[derive(Default)]
 enum Phase {
+    #[default]
     Idle,
-    /// The relay is being opened.
-    Opening(Making),
+    /// The relay is being opened, on a thread that sends how it went.
+    Opening {
+        making: Making,
+        opened: mpsc::Receiver<Result<(), String>>,
+    },
     /// The sockets are ready: the session is made once `at` has passed.
     Ready {
         making: Making,
@@ -107,15 +113,12 @@ enum Phase {
     },
 }
 
-/// The lobby game being played (launched into the game), until the player is back in the lobby.
-fn playing() -> MutexGuard<'static, Option<(Id, Origin)>> {
-    static PLAYING: Mutex<Option<(Id, Origin)>> = Mutex::new(None);
-    PLAYING.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-fn phase() -> MutexGuard<'static, Phase> {
-    static PHASE: Mutex<Phase> = Mutex::new(Phase::Idle);
-    PHASE.lock().unwrap_or_else(|e| e.into_inner())
+// The launch belongs to the UI thread. Each step takes the phase out, works without holding anything (it makes and
+// deletes network sessions) and puts the next phase back.
+thread_local! {
+    static PHASE: Cell<Phase> = const { Cell::new(Phase::Idle) };
+    /// The lobby game being played (launched into the game), until the player is back in the lobby.
+    static PLAYING: Cell<Option<(Id, Origin)>> = const { Cell::new(None) };
 }
 
 /// A client's connection: 0 waiting, 1 accepted, 2 refused or lost.
@@ -128,9 +131,13 @@ pub fn connect_status(connected: bool) {
 
 /// A launch is being made or its game is being played (the LAN page must not leave its game meanwhile).
 pub(super) fn busy() -> bool {
-    let playing = playing().is_some();
-    let making = !matches!(*phase(), Phase::Idle);
-    playing || making
+    let phase = PHASE.take();
+    let making = !matches!(phase, Phase::Idle);
+    PHASE.set(phase);
+    let playing = PLAYING.take();
+    let busy = making || playing.is_some();
+    PLAYING.set(playing);
+    busy
 }
 
 /// The plan of `launch` for this player, with the room's file written where the game loads it; `None` (said on
@@ -151,7 +158,7 @@ fn prepare(
             .ok_or_else(|| "the file is not here".to_owned())
             .and_then(|(_, data)| write_game_file(plan.options.load_type, name, data.bytes()));
         if let Err(error) = written {
-            *phase() = Phase::Failed(format!("the game's file {name}: {error}"));
+            PHASE.set(Phase::Failed(format!("the game's file {name}: {error}")));
             return None;
         }
     }
@@ -163,8 +170,8 @@ fn prepare(
 /// goes on.
 pub(super) fn begin(launch: Launch, staging: Option<&Staging>, me: Option<&Id>, file: Option<&(String, FileData)>) {
     let Some(plan) = prepare(&launch, staging, me, file) else { return };
-    let Some(handle) = ee_net::net::tokio_host::runtime_handle() else {
-        eprintln!("lobby: no network runtime: the launch of {} is dropped", launch.game_id);
+    let Some(protocol) = ee_net::net::protocol::current() else {
+        eprintln!("lobby: no network: the launch of {} is dropped", launch.game_id);
         return;
     };
     let host = launch.peer == HOST_PEER;
@@ -176,19 +183,16 @@ pub(super) fn begin(launch: Launch, staging: Option<&Staging>, me: Option<&Id>, 
         sockets: Sockets::Relay,
         tries: 0,
     };
-    *phase() = Phase::Opening(making);
+    let (sender, opened) = mpsc::channel();
     let spawned = std::thread::Builder::new().name("lobby-launch".to_owned()).spawn(move || {
-        let result = ee_net::net::relay_host::install(&handle, &launch, RelayOptions::default());
-        let mut phase = phase();
-        *phase = match (result, std::mem::replace(&mut *phase, Phase::Idle)) {
-            (Ok(()), Phase::Opening(making)) => Phase::Ready { making, at: Instant::now() },
-            (Ok(()), _) => Phase::Idle,
-            (Err(error), _) => Phase::Failed(error.to_string()),
-        };
+        let result = ee_net::net::relay_host::install(&protocol, &launch, RelayOptions::default());
+        // nobody listens once another launch took this one's place
+        let _ = sender.send(result.map_err(|error| error.to_string()));
     });
-    if let Err(error) = spawned {
-        *phase() = Phase::Failed(error.to_string());
-    }
+    PHASE.set(match spawned {
+        Ok(_) => Phase::Opening { making, opened },
+        Err(error) => Phase::Failed(error.to_string()),
+    });
 }
 
 /// Starts a LAN or Direct Connect launch: the session over the LAN sockets, a client's connecting to the host's
@@ -215,16 +219,7 @@ pub(super) fn begin_direct(launch: DirectLaunch) {
         sockets: Sockets::Direct(address),
         tries: 0,
     };
-    *phase() = Phase::Ready { making, at };
-}
-
-/// The LAN lobby's launch code (`lan_launch::install`ed when the LAN page's lobby service starts).
-pub(super) struct DirectLaunches;
-
-impl DirectLauncher for DirectLaunches {
-    fn begin(&mut self, launch: DirectLaunch) {
-        begin_direct(launch);
-    }
+    PHASE.set(Phase::Ready { making, at });
 }
 
 /// Writes a scenario's or saved game's bytes where the game loads it by name (`Data\Scenarios\`,
@@ -244,8 +239,13 @@ fn write_game_file(load_type: u32, name: &str, bytes: &[u8]) -> Result<(), Strin
 
 /// Once a pump (the UI thread): the next step of the launch.
 pub(super) fn pump(sim_world: &ee_sim::World, world_cell: &'static crate::sim_world::WorldCell) {
-    let mut phase = phase();
-    let next = match std::mem::replace(&mut *phase, Phase::Idle) {
+    let next = match PHASE.take() {
+        Phase::Opening { making, opened } => match opened.try_recv() {
+            Ok(Ok(())) => Phase::Ready { making, at: Instant::now() },
+            Ok(Err(error)) => Phase::Failed(error),
+            Err(mpsc::TryRecvError::Empty) => Phase::Opening { making, opened },
+            Err(mpsc::TryRecvError::Disconnected) => Phase::Failed("the relay's thread stopped".to_owned()),
+        },
         Phase::Ready { making, at } if Instant::now() < at => Phase::Ready { making, at },
         Phase::Ready { making, .. } => {
             let again = (!making.host && matches!(making.sockets, Sockets::Direct(_)))
@@ -276,7 +276,7 @@ pub(super) fn pump(sim_world: &ee_sim::World, world_cell: &'static crate::sim_wo
             if connected {
                 eprintln!("lobby: everyone is connected; the game starts");
                 if crate::lobby::shell::launch_external(host) {
-                    *playing() = Some((game, origin));
+                    PLAYING.set(Some((game, origin)));
                     Phase::Idle
                 } else {
                     session::abandon();
@@ -306,19 +306,21 @@ pub(super) fn pump(sim_world: &ee_sim::World, world_cell: &'static crate::sim_wo
             eprintln!("lobby: the launch failed: {error}");
             Phase::Idle
         }
-        other => other,
+        Phase::Idle => Phase::Idle,
     };
-    *phase = next;
+    PHASE.set(next);
 }
 
 /// Back in the lobby after a game (`EELobbyReturnFromGame`): after a lobby game the game's network objects are
 /// deleted, the sessions after it are LAN ones again (a relay closes), and the player leaves the game on its lobby
 /// service (the host's leaving ends it for everyone; a player the server removed has no staging room left).
 pub fn returned() {
-    let Some((game, origin)) = playing().take() else { return };
+    let Some((game, origin)) = PLAYING.take() else { return };
     eprintln!("lobby: back from the game {game}: leaving it");
     session::abandon();
-    ee_net::net::tokio_host::end_chosen_host();
+    if let Some(protocol) = ee_net::net::protocol::current() {
+        protocol.end_chosen_host();
+    }
     let leave = |staging: Option<&Staging>| staging.is_some_and(|staging| staging.game.id == game);
     let left = match origin {
         Origin::Internet => super::protocol_live::with(|lobby| {

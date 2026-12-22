@@ -2,10 +2,12 @@
 //! world traces equal the original C++ manager's): each recorded call is made again on a fresh Rust manager whose host
 //! answers from the record, and every op the Rust makes must be the next recorded one, with the same arguments.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 
-use crate::net::msgmgr::{Host, Msg, MsgMgr};
+use crate::net::handles::NetError;
+use crate::net::msgmgr::{Host, Msg, MsgMgr, NONE32, SLOT_NONE};
+use ee_net_tcp::plugin::ProtocolError;
 
 /// A file: the record's number.
 type File = usize;
@@ -70,8 +72,13 @@ impl Host for Replay {
     fn msg_slot(&self, m: Msg) -> u8 {
         self.msg(4, m) as u8
     }
-    fn msg_send_to(&self, slot: u8, m: Msg) -> u32 {
-        self.op(5, slot.to_string(), format!("m{m}"), "0".into(), "0".into()).parse::<i64>().unwrap() as u32
+    fn msg_send_to(&self, slot: u8, m: Msg) -> Result<(), ProtocolError> {
+        match self.op(5, slot.to_string(), format!("m{m}"), "0".into(), "0".into()).as_str() {
+            "0" => Ok(()),
+            // the recorded driver's failure
+            "5" => Err(ProtocolError::WouldBlock),
+            other => panic!("no send answered {other}"),
+        }
     }
     fn msg_tick(&self, m: Msg) -> u32 {
         self.msg(6, m) as u32
@@ -180,9 +187,13 @@ fn replay(sequence: &[&str]) {
                 m.unregister_slot(n(1) as u8);
                 0
             }
-            "send" => m.send(id(w[1]), w[2] == "1") as u64,
-            "sendto" => m.send_to(id(w[1]), n(2) as u8, w[3] == "1") as u64,
-            "saw" => m.send_to_all_and_wait(id(w[1]), n(2), n(3)) as u64,
+            "send" => u64::from(m.send(id(w[1]), w[2] == "1").unwrap_or(NONE32)),
+            "sendto" => match m.send_to(id(w[1]), n(2) as u8, w[3] == "1") {
+                Ok(number) => u64::from(number),
+                Err(NetError::Protocol(_)) => 5,
+                Err(_) => u64::from(NONE32),
+            },
+            "saw" => u64::from(m.send_to_all_and_wait(id(w[1]), n(2), n(3)).unwrap_or(NONE32)),
             "logresp" => {
                 m.log_response(id(w[1]));
                 0
@@ -271,6 +282,10 @@ fn the_golden_sequences_replay() {
 #[derive(Default)]
 struct Log {
     calls: RefCell<Vec<String>>,
+    /// Run when a transfer's file is closed: another thread's work in the middle of a call.
+    on_close: RefCell<Option<Box<dyn Fn()>>>,
+    /// The slot whose answer to the stored messages is being logged.
+    answering: Cell<Option<u8>>,
 }
 
 impl Host for Log {
@@ -285,14 +300,14 @@ impl Host for Log {
         0x41
     }
     fn msg_is_response(&self, _: Msg, _: Msg) -> bool {
-        false
+        self.answering.get().is_some()
     }
     fn msg_slot(&self, _: Msg) -> u8 {
-        0
+        self.answering.get().unwrap_or(0)
     }
-    fn msg_send_to(&self, slot: u8, m: Msg) -> u32 {
+    fn msg_send_to(&self, slot: u8, m: Msg) -> Result<(), ProtocolError> {
         self.calls.borrow_mut().push(format!("send {slot} {m}"));
-        0
+        Ok(())
     }
     fn msg_tick(&self, _: Msg) -> u32 {
         0
@@ -313,7 +328,9 @@ impl Host for Log {
     fn process_system_message(&self, m: Msg) {
         self.calls.borrow_mut().push(format!("system {m}"));
     }
-    fn force_ct(&self) {}
+    fn force_ct(&self) {
+        self.calls.borrow_mut().push("force ct".to_owned());
+    }
     fn last_ct_message_id(&self) -> u32 {
         0
     }
@@ -338,7 +355,11 @@ impl Host for Log {
     fn file_open(&self, _: File) -> bool {
         true
     }
-    fn file_close(&self, _: File) {}
+    fn file_close(&self, _: File) {
+        if let Some(work) = &*self.on_close.borrow() {
+            work();
+        }
+    }
     fn file_length(&self, _: File) -> u32 {
         0
     }
@@ -357,7 +378,7 @@ fn the_ring_keeps_the_last_fifty_and_release_frees_queued_transfers() {
     assert!(m.register_slot(3));
     assert!(!m.register_slot(3));
     for i in 0..60usize {
-        assert_eq!(m.send(1000 + i, true), i as u32);
+        assert_eq!(m.send(1000 + i, true), Some(i as u32));
     }
     // number 9 left the ring, 10..59 are stored, each still owed by slot 3 (the server's own was logged? no: its
     // response is not one of these messages), so two slots owe each
@@ -376,6 +397,47 @@ fn the_ring_keeps_the_last_fifty_and_release_frees_queued_transfers() {
     assert_eq!(calls.iter().filter(|c| c.starts_with("deref")).count(), 50);
     assert_eq!(calls[0], "deref 1049");
     assert_eq!(calls[50..], ["free file 105".to_string(), "free file 106".to_string()]);
+}
+
+/// The game takes a slot out without the server's tick lock, so a tick can be sent in the middle of it.
+#[test]
+fn a_message_sent_while_a_slot_leaves_is_not_owed_by_it() {
+    let m = std::rc::Rc::new(MsgMgr::new(Log::default()));
+    m.register_slot(0xfe);
+    m.register_slot(3);
+    m.register_slot(4);
+    m.add_xfer(5, 0, 3);
+    let sender = std::rc::Rc::downgrade(&m);
+    *m.host.on_close.borrow_mut() = Some(Box::new(move || {
+        let m = sender.upgrade().unwrap();
+        m.send(1000, true);
+    }));
+    m.unregister_slot(3);
+    // the send thread and the game can both ask for the same player
+    m.unregister_slot(3);
+    assert_eq!(m.num_clients(), 2);
+    // the two that are left answer: nobody else is waited for
+    m.set_force_ct(true);
+    for slot in [0xfe, 4] {
+        m.host.answering.set(Some(slot));
+        m.log_response(99);
+    }
+    let calls = m.host.calls.borrow();
+    assert_eq!(
+        calls.iter().filter(|c| c.starts_with("send") || *c == "force ct").collect::<Vec<_>>(),
+        ["send 4 1000", "force ct"]
+    );
+}
+
+/// A message that only the leaving slot had not answered is answered by its leaving.
+#[test]
+fn a_message_owed_only_by_a_leaving_slot_is_answered() {
+    let m = MsgMgr::new(Log::default());
+    m.register_slot(3);
+    let number = m.send(1000, true).expect("a number");
+    assert_eq!((m.outstanding(number), m.who_has_not_responded(number)), (1, 3));
+    m.unregister_slot(3);
+    assert_eq!((m.outstanding(number), m.who_has_not_responded(number)), (0, SLOT_NONE));
 }
 
 impl MsgMgr<Log> {

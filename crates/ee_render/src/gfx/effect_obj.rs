@@ -201,7 +201,7 @@ pub(crate) struct Effect {
     pub parts: Vec<Part>,
     media: Option<EffectMedia>,
     farm: Option<Box<ee_sim::geom::farm::FarmGeometry>>,
-    units: &'static EffectOwner,
+    units: &'static SharedOwner,
     // Draws retain media but never extend the life of attached simulation units.
     queued_draws: usize,
     pub regions: Vec<(i64, i64)>,
@@ -264,9 +264,14 @@ impl EeGfxEffectAsk {
 /// and final release, even if a later game changes the registered world.
 #[cfg(not(test))]
 pub type EffectOwner = dyn ee_sim::world::game_hooks::GameWorld;
+/// The same, kept in an effect: other threads read those.
+#[cfg(not(test))]
+pub type SharedOwner = dyn ee_sim::world::game_hooks::GameWorld + Sync;
 
 #[cfg(test)]
 pub type EffectOwner = dyn tests::MockEffectOwner;
+#[cfg(test)]
+pub type SharedOwner = dyn tests::MockEffectOwner + Sync;
 
 fn release_endpoint(owner: &EffectOwner, unit: u64, sim_world: &mut ee_sim::World) {
     // The legacy marching-line endpoints are stored without generation IDs.
@@ -406,7 +411,7 @@ pub(super) fn effect_units(e: EffectId) -> &'static EffectOwner {
     arena::with(e, |fx| units_of(fx))
 }
 
-pub(super) fn units_of(fx: &Effect) -> &'static EffectOwner {
+pub(super) fn units_of(fx: &Effect) -> &'static SharedOwner {
     fx.units
 }
 
@@ -430,7 +435,7 @@ impl EffectId {
     /// reference.
     pub fn new(
         region_table: Option<EffectRegionsId>,
-        units: &'static EffectOwner,
+        units: &'static SharedOwner,
         graphics: std::sync::Arc<crate::gfx::raster::Graphics>,
     ) -> EffectId {
         arena::insert(Effect {
@@ -548,7 +553,7 @@ impl EffectId {
         enum Retirement {
             Live,
             Destroy,
-            Queued(&'static EffectOwner, EeGfxEffectHead, Option<Box<ee_sim::geom::farm::FarmGeometry>>),
+            Queued(&'static SharedOwner, EeGfxEffectHead, Option<Box<ee_sim::geom::farm::FarmGeometry>>),
         }
         let retirement = arena::with(self, |fx| {
             fx.head.references -= 1;
@@ -602,7 +607,7 @@ fn destroy_removed(e: EffectId, system: Option<&mut System>, sim_world: &mut ee_
 /// ends), the 2D parts and plane model (`EEEffect2D` 0x1042cf), then the base's.
 fn destroy(e: EffectId, fx: &mut Effect, mut system: Option<&mut System>, sim_world: &mut ee_sim::World) {
     let w = world();
-    let units = fx.units;
+    let units: &EffectOwner = fx.units;
     let k = fx.record.kind;
     if k == kind::MARCHING_LINE {
         remove_regions(e, fx);
@@ -1043,7 +1048,7 @@ impl EffectId {
 }
 
 fn replace_unit(fx: &mut Effect, old: u64, new: u64, sim_world: &mut ee_sim::World) {
-    let units = fx.units;
+    let units: &EffectOwner = fx.units;
     let k = fx.record.kind;
     if k == kind::FARM {
         return;
@@ -1254,7 +1259,7 @@ impl EffectId {
     /// command confirmation's), then the tracer beam's target, the marching line's ends, the kind's own, or the light
     /// glow's set-up again.
     pub fn repair(self, token: EffectScope<'_>, sim_world: &mut ee_sim::World) -> i32 {
-        let (units, k) = arena::with(self, |fx| (fx.units, fx.record.kind));
+        let (units, k) = arena::with(self, |fx| (fx.units as &EffectOwner, fx.record.kind));
         if k == kind::CONFIRMATION {
             return call_op(token, self, EeGfxEffect3DOp::Repair, EffectArg::None, sim_world);
         }
@@ -1482,45 +1487,48 @@ fn facts_at(
     }
     if g.is_some() {
         let ge = token.graphic(g);
-        let r = ge.fields();
-        // Detail filters only a visible projection. It must never suppress
-        // retirement or change which unit owns the saved counter.
-        if f.icon == ee_sim::world::effect_store::IconFrame::Visible
-            && r.mDetailLevel as u32 > token.session.graphic_effects.detail()
-        {
-            f.icon = ee_sim::world::effect_store::IconFrame::Hidden;
-        }
-        let object = ge.object();
-        f.size = r.mSize;
-        f.start_size = r.mStartSize;
-        f.param1 = r.mParam1;
-        f.param2 = r.mParam2;
-        f.param3 = r.mParam3;
-        f.param4 = r.mParam4;
-        f.param5 = r.mParam5;
-        f.param6 = r.mParam6;
-        f.flag1 = r.mFlag1;
-        f.flag2 = r.mFlag2;
-        f.param7 = r.mParam7;
-        f.param8 = r.mParam8;
-        f.duration = r.mDuration as u32;
+        let object = ge.read(|row| {
+            let r = &row.fields;
+            // Detail filters only a visible projection. It must never suppress
+            // retirement or change which unit owns the saved counter.
+            if f.icon == ee_sim::world::effect_store::IconFrame::Visible
+                && r.mDetailLevel as u32 > token.session.graphic_effects.detail()
+            {
+                f.icon = ee_sim::world::effect_store::IconFrame::Hidden;
+            }
+            f.size = r.mSize;
+            f.start_size = r.mStartSize;
+            f.param1 = r.mParam1;
+            f.param2 = r.mParam2;
+            f.param3 = r.mParam3;
+            f.param4 = r.mParam4;
+            f.param5 = r.mParam5;
+            f.param6 = r.mParam6;
+            f.flag1 = r.mFlag1;
+            f.flag2 = r.mFlag2;
+            f.param7 = r.mParam7;
+            f.param8 = r.mParam8;
+            f.duration = r.mDuration as u32;
+            f.int_param1 = r.mIntParam1 as i32;
+            f.int_param2 = r.mIntParam2 as i32;
+            f.int_param3 = r.mIntParam3 as i32;
+            f.has_linked1 = row.linked[0] != 0;
+            f.has_linked3 = row.linked[2] != 0;
+            f.alpha = r.mAlpha;
+            f.param9 = r.mParam9;
+            f.param10 = r.mParam10;
+            f.param11 = r.mParam11;
+            f.has_effect = true;
+            f.time1 = r.mTime1 as u32;
+            f.time2 = r.mTime2 as i32;
+            f.ends_with_unit = r.mEndsWithUnitOrDuration;
+            f.emit_spread = r.mEmitPositionSpread;
+            f.emit_flat = r.mIsEmitFlat;
+            row.object
+        });
+        let object = ge.object_at(object);
         f.has_object = object.is_some();
         f.alpha_ref = object.map_or(0.0, |o| o.alpha_reference());
-        f.int_param1 = r.mIntParam1 as i32;
-        f.int_param2 = r.mIntParam2 as i32;
-        f.int_param3 = r.mIntParam3 as i32;
-        f.has_linked1 = ge.linked(0).is_some();
-        f.has_linked3 = ge.linked(2).is_some();
-        f.alpha = r.mAlpha;
-        f.param9 = r.mParam9;
-        f.param10 = r.mParam10;
-        f.param11 = r.mParam11;
-        f.has_effect = true;
-        f.time1 = r.mTime1 as u32;
-        f.time2 = r.mTime2 as i32;
-        f.ends_with_unit = r.mEndsWithUnitOrDuration;
-        f.emit_spread = r.mEmitPositionSpread;
-        f.emit_flat = r.mIsEmitFlat;
     }
     f
 }

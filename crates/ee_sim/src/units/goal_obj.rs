@@ -753,9 +753,7 @@ impl GoalOrder {
     fn dispatch(self, action: GoalAction) -> Dispatch {
         use crate::units::rust_goal::BodySnapshot;
         let Some(record) = self.base else { return Dispatch::Kind(0) };
-        if matches!(action, GoalAction::Save | GoalAction::Load)
-            && record.kind != crate::units::rust_goal::GOAL_HEAL_UNIT
-        {
+        if matches!(action, GoalAction::Save | GoalAction::Load) {
             return Dispatch::Archive(record.kind, record.into());
         }
         match (record.kind, self.body) {
@@ -827,6 +825,29 @@ impl GoalOrder {
     }
 }
 
+/// A goal's answer to a trigger when its record and the units it names hold it: no search, no recorded query and no
+/// change to the world. `None` leaves the trigger to [`GoalAction::Evaluate`], which gives the same answers.
+fn known_answer(world: &World, goal: &crate::world::Goal, unit: &crate::world::Unit, event: u32) -> Option<bool> {
+    use super::rust_goal::{base_condition, GOAL_PATROL};
+    use crate::world::GoalKind;
+    #[cfg(test)]
+    if !world.goals().executes_orders() {
+        return None;
+    }
+    let trigger = i64::from(event);
+    match (goal.kind, &goal.state) {
+        (GOAL_GATHER, GoalKind::Gather(gather)) => gather.known_answer(world, unit, trigger),
+        (GOAL_LOCATION, GoalKind::Location(location)) => location.known_answer(trigger),
+        (GOAL_PATROL, _) => Some(base_condition(trigger)),
+        (super::build::GOAL_BUILD_REPAIR, _) if !super::build::is_site_trigger(trigger) => {
+            Some(base_condition(trigger))
+        }
+        // The combat conditions are recorded.
+        (kind, _) if !world.shared.recording.active() => crate::combat::goals::known_answer(kind, event),
+        _ => None,
+    }
+}
+
 /// Keep the saved goal identity even when its generation has expired. Callers
 /// take only owned condition fields or a prepared operation out of the borrow.
 pub(super) struct GoalLink<'w> {
@@ -867,10 +888,15 @@ impl<'w> GoalLink<'w> {
         self.record.and_then(crate::units::location::movement_of)
     }
 
-    pub(super) fn evaluate(&self, unit: u64, event: u32) -> GoalCall {
-        GoalRecord::from_base(self.world, self.id, self.record)
-            .prepare_targeted(self.id, GoalAction::Evaluate, Some((unit, u64::from(event))))
-            .2
+    /// The goal's answer to a trigger of `unit`, or the call that finds it.
+    pub(super) fn evaluate(&self, unit: &crate::world::Unit, event: u32) -> super::cls_condition::GoalTrigger {
+        use super::cls_condition::GoalTrigger;
+        if let Some(answer) = self.record.and_then(|goal| known_answer(self.world, goal, unit, event)) {
+            return GoalTrigger::Answered(answer);
+        }
+        let targets = Some((unit.as_handle(), u64::from(event)));
+        let record = GoalRecord::from_base(self.world, self.id, self.record);
+        GoalTrigger::Call(record.prepare_targeted(self.id, GoalAction::Evaluate, targets).2)
     }
 
     pub(super) fn prepare(&self, action: GoalAction) -> GoalCall {
@@ -1909,7 +1935,7 @@ mod tests {
             assert!(base.b1c);
             assert!(matches!(
                 resolve_dispatch(goals.get(heal), action),
-                Dispatch::Kind(crate::units::rust_goal::GOAL_HEAL_UNIT)
+                Dispatch::Archive(crate::units::rust_goal::GOAL_HEAL_UNIT, _)
             ));
         }
     }
@@ -2109,7 +2135,7 @@ mod tests {
                 f(&mut self.0.try_lock().expect("no outstanding goal world borrow"));
             }
         }
-        const CONTINENT: u64 = 0xc201;
+        const CONTINENT: crate::ids::AreaHandle = crate::ids::AreaHandle::fixture(0xc201);
         let make_world = |target: TilePoint| {
             let cell = Owner(std::sync::Mutex::new(World::new()));
             let owner: &dyn crate::world::game_hooks::GameWorld = &cell;
@@ -2126,7 +2152,7 @@ mod tests {
                     rec.width = 8;
                     rec.height = 8;
                     rec.continent_ids = Some(vec![1u16; 64].into_boxed_slice());
-                    rec.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![0, CONTINENT];
+                    rec.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![None, Some(CONTINENT)];
                 }
                 let pid = crate::ids::PlayerId::new(1).unwrap();
                 let mut player = Box::new(crate::world::Player::new());

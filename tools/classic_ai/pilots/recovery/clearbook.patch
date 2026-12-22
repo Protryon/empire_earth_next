@@ -1,0 +1,50 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -590,4 +590,12 @@
+ end
+
++-- Release the unpaid portion exactly once. Started units are paid by
++-- income and have already left the waiting count.
++local function unrequest(memory, um, q, n)
++    if n <= 0 then return end
++    R.remove_costs(memory, M.ledger_cost(q.class), n)
++    um.waiting[q.class] = math.max(0, (um.waiting[q.class] or 0) - n)
++end
++
+ -- CancelRequest: up to n of a class's unstarted requests dropped (the earliest epochs' first); their costs leave the
+ -- needs. Returns how many
+@@ -604,6 +612,5 @@
+                 q.n = q.n - take
+                 left = left - take
+-                R.remove_costs(memory, M.ledger_cost(class), take)
+-                um.waiting[class] = math.max(0, (um.waiting[class] or 0) - take)
++                unrequest(memory, um, q, take)
+                 if q.n <= 0 then
+                     table.remove(list, k)
+@@ -625,4 +632,5 @@
+             local t = M.class_tech(view, list[k].class)
+             if t ~= nil and t.obsolete_epoch < epoch then
++                unrequest(memory, um, list[k], list[k].n)
+                 table.remove(list, k)
+             end
+@@ -739,4 +747,5 @@
+                 and view.time < (civ.garrison_t or 0) + 30000
+             if t == nil or t.obsolete or q.n == 0 then
++                unrequest(memory, um, q, q.n)
+                 table.remove(list, k)
+             elseif hold then
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -145,4 +145,5 @@
+             local t = U().class_tech(view, list[k].class)
+             if t ~= nil and t.obsolete_epoch < epoch then
++                R.remove_costs(memory, U().ledger_cost(list[k].class), 1)
+                 table.remove(list, k)
+             end
+@@ -1091,5 +1092,5 @@
+             local t = U().class_tech(view, req.class)
+             if t ~= nil and t.obsolete then
+-                -- dropped
++                R.remove_costs(memory, U().ledger_cost(req.class), 1)
+             elseif req.class == C.temple and not M.temple_needed(memory) then
+                 R.remove_costs(memory, U().ledger_cost(req.class), 1)

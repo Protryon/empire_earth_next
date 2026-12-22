@@ -24,11 +24,12 @@ pub(crate) fn shutdown(preload: &PreloadQueue) {
 }
 
 /// The load's texts (ee/EEStringIDs.h): IDS_LOADING_GLOBAL_MEDIA, IDS_POPULATING_WORLD, IDS_LOADING_COMPLETE,
-/// IDS_WAITING_FOR_PLAYERS.
+/// IDS_WAITING_FOR_PLAYERS, IDS_NO_NETWORK_PORT.
 const IDS_LOADING_GLOBAL_MEDIA: i32 = 30291;
 const IDS_POPULATING_WORLD: i32 = 30294;
 const IDS_LOADING_COMPLETE: i32 = 30296;
 const IDS_WAITING_FOR_PLAYERS: i32 = 30606;
+const IDS_NO_NETWORK_PORT: u16 = 33186;
 
 type P = usize;
 
@@ -180,10 +181,19 @@ fn load_game(
     let load_type = crate::gamecpp::records::lobby_options(&owner.shared()).mLoadType as i64;
     let saved = load_type == 4 || load_type == 1 || load_type == 2;
     if saved {
-        crate::gamecpp::records::with_world_fields_mut(&owner.shared(), |r| r.mLoadingSavedGame = true);
+        owner.command(|sim_world| {
+            crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| r.mLoadingSavedGame = true)
+        });
     }
     let state = crate::gamecpp::state::StagedGame::current();
-    let created = owner.command(|sim_world| crate::gamecpp::state::create(owner, state, options.0, error.0, sim_world));
+    let created = if crate::gamecpp::net::global().is_unpublished_server() {
+        // Nobody would answer the loaded game: it would wait on its loading screen for ever.
+        let text = ee_base::util::strings::resource_string(IDS_NO_NETWORK_PORT).unwrap_or_default();
+        crate::gamecpp::wstr::assign(error.0, text.as_bytes());
+        None
+    } else {
+        owner.command(|sim_world| crate::gamecpp::state::create(owner, state, options.0, error.0, sim_world))
+    };
     drop(scope);
     let launched = created.is_some();
     if let Some(launch) = created {
@@ -209,7 +219,9 @@ fn load_game(
     let scope = crate::sim_world::WorldScope::write_guard();
     crate::gamecpp::state::reset(state);
     if saved {
-        crate::gamecpp::records::with_world_fields_mut(&owner.shared(), |r| r.mLoadingSavedGame = false);
+        owner.command(|sim_world| {
+            crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| r.mLoadingSavedGame = false)
+        });
     }
     drop(scope);
     if launched {
@@ -226,7 +238,7 @@ fn load_game(
         // kMessageStartLoadingResponse {the client's send-to slot (the server's 0xfe), the local player's id, 0}
         let slot = if net.is_client() {
             // (a freed client: slot 0; the response below has no session to go through anyway)
-            net.client.and_then(|c| c.my_send_to_slot()).unwrap_or(0) as i64
+            net.client.as_ref().and_then(|c| c.my_send_to_slot()).unwrap_or(0) as i64
         } else {
             0xfe
         };
@@ -438,6 +450,7 @@ mod tests {
         assert!(text(IDS_POPULATING_WORLD).starts_with("Populating World"));
         assert!(text(IDS_LOADING_COMPLETE).starts_with("Loading Complete"));
         assert!(text(IDS_WAITING_FOR_PLAYERS).starts_with("Waiting for players"));
+        assert!(text(i32::from(IDS_NO_NETWORK_PORT)).starts_with("The game could not open its network port"));
     }
 
     /// One test: the state is the process's (tests run in parallel).

@@ -6,12 +6,13 @@
 
 use std::fmt::Write;
 
-use crate::sound::mixers::{self, EngineHost, Host, MixerId, ModuleStep, Registry};
+use crate::sound::mixers::{self, EngineHost, Host, MixerId, ModuleStep};
 
 #[derive(Default)]
 struct Fake {
     out: String,
-    reg: Registry,
+    /// The mixers in creation order.
+    mixers: Vec<MixerId>,
     active: Option<MixerId>,
     modules: usize,
     next: usize,
@@ -52,6 +53,9 @@ impl Host for Fake {
 }
 
 impl Fake {
+    fn mixer(&self, index: usize) -> Option<MixerId> {
+        self.mixers.get(index).copied()
+    }
     fn module(&mut self, first: bool) -> ModuleStep {
         if first {
             self.next = 0;
@@ -77,7 +81,7 @@ impl EngineHost for Fake {
     fn create_mixer(&mut self) -> MixerId {
         // the constructor: registered, then the plug-in initialised
         let m = MixerId::from_raw(self.current + 1).unwrap();
-        self.reg.register(m);
+        self.mixers.push(m);
         writeln!(self.out, "initialize {}", self.current).unwrap();
         m
     }
@@ -89,21 +93,21 @@ impl EngineHost for Fake {
     fn delete_mixer(&mut self, m: MixerId) {
         // the destructor: the decisions, out of the registry, the module unloaded
         mixers::on_destroy(self, m);
-        self.reg.unregister(m);
+        self.mixers.retain(|&x| x != m);
         writeln!(self.out, "unload {}", label(m)).unwrap();
     }
     fn count(&mut self) -> u32 {
-        self.reg.count()
+        self.mixers.len() as u32
     }
     fn first(&mut self) -> Option<MixerId> {
-        self.reg.get(0)
+        self.mixers.first().copied()
     }
 }
 
 fn dump(f: &mut Fake) {
-    let list: String = f.reg.mixers.iter().map(|&m| format!(" {}", label(m))).collect();
+    let list: String = f.mixers.iter().map(|&m| format!(" {}", label(m))).collect();
     let active = f.active.map_or(-1, |m| label(m) as i64);
-    writeln!(f.out, "= count {} [{list} ] active {active}", f.reg.count()).unwrap();
+    writeln!(f.out, "= count {} [{list} ] active {active}", f.mixers.len()).unwrap();
 }
 
 fn ints<const N: usize>(t: &[&str]) -> [i32; N] {
@@ -148,13 +152,13 @@ fn mixers_equal_the_cpp() {
                 }
             }
             "use" => {
-                let m = if t[1] == "-" || t[1] == "-1" { None } else { f.reg.get(t[1].parse().unwrap()) };
+                let m = if t[1] == "-" || t[1] == "-1" { None } else { f.mixer(t[1].parse().unwrap()) };
                 let r = mixers::use_mixer(&mut f, m);
                 writeln!(f.out, "< {}", mixers::result_code(r)).unwrap();
                 dump(&mut f);
             }
             "get" => {
-                let r = f.reg.get(t[1].parse().unwrap());
+                let r = f.mixer(t[1].parse().unwrap());
                 match r {
                     Some(m) => writeln!(f.out, "< {} {}", mixers::OK, label(m)).unwrap(),
                     None => writeln!(f.out, "< {} -1", mixers::BEYOND_END).unwrap(),
@@ -162,7 +166,7 @@ fn mixers_equal_the_cpp() {
                 dump(&mut f);
             }
             "delete" => {
-                let m = f.reg.get(t[1].parse().unwrap()).unwrap();
+                let m = f.mixer(t[1].parse().unwrap()).unwrap();
                 f.delete_mixer(m);
                 dump(&mut f);
             }

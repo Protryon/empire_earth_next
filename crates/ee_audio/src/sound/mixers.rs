@@ -1,21 +1,23 @@
 //! The mixers' registry and the Sound Engine's start and shutdown decisions (`SEMixer.cpp`, `Sound Engine.cpp`):
-//! which plug-ins become mixers (every module of the sound type in the live plug-in table whose plug-in says it is
-//! valid), which mixer is active and how a change of the active mixer stops, deactivates and activates, and the
+//! which plug-ins become mixers (every sound plug-in that says it is valid), which mixer is active and how a change of the active mixer stops, deactivates and activates, and the
 //! order mixers are deleted at shutdown.
 //!
 //! The objects (a mixer's plug-in entry points and conductor, the plug-in module, the active mixer) are
 //! [`super::mixerobj`]'s. The decisions reach them through [`Host`] and [`EngineHost`]; a mixer is a [`MixerId`].
 //!
-//! The mixing itself (volumes, pan, pitch, the channels) is the plug-in's: `ee_mixer` (R3.1); the choice of channel
-//! and the voice limits are the sound manager's: [`crate::manager`].
+//! The mixing itself (volumes, pan, pitch, the channels) is the plug-in's ([`crate::mixer`]); the choice of channel
+//! and the voice limits are the sound manager's ([`super::manager`]).
 
 use std::fmt;
 use std::num::NonZeroUsize;
 
-/// `kErrorOK`, `kErrorNotFound`, `kErrorNoMoreFiles`, `kErrorFailed`: the engine's codes, kept for the module walk's
-/// results and [`MixerError::code`].
+/// `kErrorOK`.
+#[cfg(test)]
 pub(crate) const OK: i32 = 0;
+/// `kErrorNotFound` and `kErrorFailed`: the engine's codes, for [`MixerError::code`].
 pub(crate) const NOT_FOUND: i32 = 3;
+/// `kErrorNoMoreFiles`: the end of the original's module walk.
+#[cfg(test)]
 pub(crate) const NO_MORE_FILES: i32 = 7;
 pub(crate) const FAILED: i32 = 9;
 /// `kErrorBeyondEnd`: `GetMixer` past the last mixer (here a `None`).
@@ -79,6 +81,7 @@ impl fmt::Display for MixerError {
 impl std::error::Error for MixerError {}
 
 /// A result as the engine's code (`kErrorOK` for success).
+#[cfg(test)]
 pub fn result_code(r: Result<(), MixerError>) -> i32 {
     r.map_or_else(MixerError::code, |()| OK)
 }
@@ -95,42 +98,14 @@ pub enum ModuleStep {
 }
 
 impl ModuleStep {
-    /// `PIMModule::GetFirstModule`'s or `GetNextModule`'s result.
+    /// `PIMModule::GetFirstModule`'s or `GetNextModule`'s result, as the goldens' fake table answers.
+    #[cfg(test)]
     pub const fn from_code(code: i32) -> Self {
         match code {
             OK => ModuleStep::Found,
             NO_MORE_FILES => ModuleStep::End,
             code => ModuleStep::Failed(code),
         }
-    }
-}
-
-/// The registered mixers in creation order (`SEMixer::sMixers`).
-#[derive(Debug, Default)]
-pub struct Registry {
-    pub mixers: Vec<MixerId>,
-}
-
-impl Registry {
-    pub const fn new() -> Self {
-        Registry { mixers: Vec::new() }
-    }
-    /// The constructor's `sMixers.push_back(this)`.
-    pub fn register(&mut self, m: MixerId) {
-        self.mixers.push(m);
-    }
-    /// The destructor's `find` + `erase` (the first entry; none: nothing).
-    pub fn unregister(&mut self, m: MixerId) {
-        if let Some(i) = self.mixers.iter().position(|&x| x == m) {
-            self.mixers.remove(i);
-        }
-    }
-    /// `GetMixer`: None past the last (`kErrorBeyondEnd`).
-    pub fn get(&self, index: u32) -> Option<MixerId> {
-        self.mixers.get(index as usize).copied()
-    }
-    pub fn count(&self) -> u32 {
-        self.mixers.len() as u32
     }
 }
 
@@ -187,7 +162,7 @@ pub trait EngineHost {
     fn is_valid(&mut self, m: MixerId) -> bool;
     /// `delete mixer` (it leaves the registry and unloads its module).
     fn delete_mixer(&mut self, m: MixerId);
-    /// The registry's count and first mixer.
+    /// How many mixers there are, and the first made.
     fn count(&mut self) -> u32;
     fn first(&mut self) -> Option<MixerId>;
 }
@@ -226,20 +201,6 @@ mod tests {
 
     fn m(i: usize) -> MixerId {
         MixerId::from_raw(i).unwrap()
-    }
-
-    #[test]
-    fn registry_order_and_removal() {
-        let mut r = Registry::new();
-        r.register(m(1));
-        r.register(m(2));
-        r.register(m(1));
-        assert_eq!(r.get(2), Some(m(1)));
-        assert_eq!(r.get(3), None);
-        r.unregister(m(1));
-        assert_eq!(r.mixers, [m(2), m(1)]);
-        r.unregister(m(7));
-        assert_eq!(r.count(), 2);
     }
 
     #[test]

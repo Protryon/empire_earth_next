@@ -35,6 +35,9 @@ pub struct Inputs {
     pub llm_available: bool,
     pub test_spawn: bool,
     pub save_check: bool,
+    /// TEST ONLY (EE_AI_RELOAD=1): every turn runs in a new script host restored from the memory a save would hold, so
+    /// a script that keeps state anywhere else plays another game than without this.
+    pub reload: bool,
     pub trace: bool,
     pub path_trace: bool,
     pub binding_trace: Option<String>,

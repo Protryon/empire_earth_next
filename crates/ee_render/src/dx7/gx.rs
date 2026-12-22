@@ -21,9 +21,8 @@ impl Host for RawHost {
     fn sleep(&mut self, milliseconds: u32) {
         sleep(milliseconds)
     }
-    fn record_native_error(&mut self, error: i32) {
-        ee_base::error::record_native_error(error as i32 as u32);
-    }
+    /// Nothing reads the number but the tests' recorders.
+    fn record_native_error(&mut self, _error: i32) {}
 }
 
 /// The plug-in's calls on GX over the graphics system a caller holds: nothing locks.

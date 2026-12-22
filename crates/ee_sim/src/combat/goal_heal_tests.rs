@@ -290,7 +290,7 @@ fn the_checksum_and_the_location() {
 }
 
 #[test]
-fn save_and_load_write_no_base_goal_and_load_the_saved_id() {
+fn a_save_before_0_296_has_no_location_and_loads_the_saved_id() {
     let sim_world = &mut crate::World::new();
     let mut w = world();
     let first = w.actors[0];
@@ -319,7 +319,7 @@ fn save_and_load_write_no_base_goal_and_load_the_saved_id() {
             .update(|sim_world| load(&mut w, loaded, sim_world)),
         0
     );
-    // the id in the target's place, the location not saved (0, 0, 0 as the load's goal had)
+    // the id in the target's place, no location (0, 0, 0 as the load's goal had)
     assert_eq!(
         (w.session.as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| heal_of_for(
             w.session.as_ref(),
@@ -804,11 +804,11 @@ fn a_debug_text_without_a_target_and_the_load_kind() {
 
 fn save(h: &mut impl GoalHost, goal: Option<GoalId>, sim_world: &crate::World) -> i32 {
     let snapshot = read_goal(h.session(), goal, patient_in, sim_world);
-    save_patient(h, snapshot)
+    save_patient(h, snapshot, (0, 295))
 }
 fn load(h: &mut impl GoalHost, goal: Option<GoalId>, sim_world: &mut crate::World) -> i32 {
     let state = heal_of_for(h.session(), goal, sim_world);
-    load_patient(h, goal, state, sim_world)
+    load_patient(h, goal, state, (0, 295), sim_world)
 }
 fn destroy(h: &mut impl GoalHost, goal: Option<GoalId>, sim_world: &mut crate::World) {
     let state = heal_of_for(h.session(), goal, sim_world);

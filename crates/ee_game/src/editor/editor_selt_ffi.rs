@@ -56,11 +56,9 @@ impl TextFiles<'_> {
         let owner = self.owner.expect("editor text session");
         let sim_world = &mut *self.world;
         let _world = WorldWriteIfUnlocked::acquire();
-        let status = crate::sim_world::WorldScope::outputs(sim_world).apply(|scope| {
-            file.with(|file| {
-                let (view, file) = (scope.view(), file.spec_mut());
-                crate::gamecpp::scenario_text::transfer_text(owner, view, None, file, action, sim_world)
-            })
+        let status = file.with(|file| {
+            let (header, file) = (sim_world.published(), file.spec_mut());
+            crate::gamecpp::scenario_text::transfer_text(owner, header, None, file, action, sim_world)
         });
         status == 0
     }
@@ -160,7 +158,7 @@ impl TextHost for TextFiles<'_> {
     fn ask(&mut self, job: Localization, question: &[u8]) {
         use crate::menu::dialog::request::{Answer, Request};
         let request = Request::new(question.to_vec(), [Some(Answer::Localization(job)), None]);
-        crate::menu::dialog_inputs_ffi::show(crate::menu::dialog::EE_SCREENS_DIALOG_QUESTION, request, false);
+        crate::menu::dialog_inputs_ffi::show(crate::menu::dialog::Display::Question, request);
     }
 }
 
