@@ -795,6 +795,34 @@ fn receive_from_refused_join_zeroes_its_outputs() {
     assert!(server.clients.is_empty());
 }
 
+/// Join packets from ever new addresses (one host can send them all) must not number a client 0xfe: that slot is the
+/// server's own, and the engine would take the client's messages for the server's.
+#[test]
+fn receive_from_never_numbers_a_client_as_the_server() {
+    let tcp = activated();
+    let mut server = empty_server();
+    server.xfer = true;
+    let mut join = vec![0u8; 20];
+    join[1] = 0x22;
+    let packet = pack_datagram(&tcp, 5, &join);
+    let mut buffer = vec![0u8; 50];
+    let mut receive = |from: SocketAddrV4| {
+        tcp.host.0.lock().unwrap().recv_from.push_back((20, packet.clone(), from));
+        let (mut received, mut index) = (7, 7);
+        assert_eq!(tcp.receive_from(&mut server, &mut buffer, &mut received, &mut index), OK);
+        (received, index)
+    };
+    for client in 0..0xfe {
+        assert_eq!(receive(sa(1000 + client as u16, 1)), (20, client));
+    }
+    // refused as a join is while new connections are not allowed
+    assert_eq!(receive(sa(5000, 1)), (0, 0));
+    assert_eq!(receive(sa(5001, 1)), (0, 0));
+    // the clients it has still play
+    assert_eq!(receive(sa(1253, 1)), (20, 0xfd));
+    assert_eq!(server.clients.len(), MAX_CLIENTS);
+}
+
 #[test]
 fn receive_from_answers_a_query_with_an_announcement() {
     let tcp = activated();

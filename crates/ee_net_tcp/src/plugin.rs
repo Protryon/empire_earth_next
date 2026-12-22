@@ -35,6 +35,9 @@ const XFER_PORT: u16 = 33335;
 pub const ANY_PORT: i32 = -1;
 const MAX_HOST_ADDRESSES: usize = 64;
 const MAX_ADAPTERS: u32 = 64;
+/// The most clients one server numbers. The engine keeps a client's number as a send slot of one byte, and 0xfe and
+/// 0xff there are the server itself and no one: a 255th sender would have been taken for the server.
+pub const MAX_CLIENTS: usize = 0xfe;
 const QUERY_PACKET_SIZE: usize = 0x43;
 const ANNOUNCEMENT_PACKET_SIZE: usize = 0x88;
 const QUERY_PACKET_TYPE: u8 = 0x15;
@@ -687,7 +690,7 @@ impl<H: Host> Tcp<H> {
             return OK;
         }
         if n >= 4 && (buffer[1] == 0x22 || buffer[1] == 0x37) {
-            if server.allow_new_connections && from.port() != 0 {
+            if server.allow_new_connections && from.port() != 0 && server.clients.len() < MAX_CLIENTS {
                 server.clients.push(from);
                 *index = (server.clients.len() - 1) as u32;
                 *received = n as u32;
