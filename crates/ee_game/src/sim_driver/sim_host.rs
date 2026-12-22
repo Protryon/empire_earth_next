@@ -327,7 +327,7 @@ pub(super) const WORLD_TRADE_RATE_FOOD_WOOD: u32 = 92;
 
 /// `gWorldTable`'s row `id`.
 fn world(id: u32) -> ee_data::tables::EeDataWorldEntry {
-    ee_data::tables::world_entry_or_default(id)
+    crate::gamecpp::database::data().entry(id)
 }
 
 /// The player's first living building (0: none).
@@ -422,12 +422,12 @@ pub fn volcano_boulders(sim_world: &mut ee_sim::World) -> Vec<u32> {
 
 /// A rules override (EE-SIM --set; was EERulesAddOverride): Ok, else the problem.
 pub fn rules_add(text: &str) -> Result<(), String> {
-    ee_data::rules::add_override(text.as_bytes()).map_err(|e| e.to_string())
+    crate::gamecpp::database::add_override(text.as_bytes()).map_err(|e| e.to_string())
 }
 
 /// The overrides that changed nothing, each with the reason (was EERulesOverrideProblems).
 pub fn rules_problems() -> Vec<String> {
-    ee_data::rules::override_problems().iter().map(|p| String::from_utf8_lossy(p).into_owned()).collect()
+    crate::gamecpp::database::overrides().problems().iter().map(|p| String::from_utf8_lossy(p).into_owned()).collect()
 }
 
 /// The world's map and lock-ready flag (`gWorld.mMap`, [`crate::sim_world::is_lock_ready`]; `0` and `false` before the
@@ -475,11 +475,6 @@ fn capture_only_list(recording: &cap::Recording, tags: &[i64]) {
     recording.only(&list);
 }
 
-/// `EEGetRules()`'s Rust owner (`EERules::mRust`: the C++ mirror's values).
-fn rules() -> std::sync::RwLockReadGuard<'static, ee_data::rules::Rules> {
-    ee_data::ffi::game_rules()
-}
-
 /// The combat formulas' sweep of the simulation capture (combat_sweep.rs, over the world views).
 fn combat_capture_sweep(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
@@ -492,7 +487,7 @@ fn combat_capture_sweep(
         recording: &shared.recording,
         tick_ms: clock.mTickTimeMs as i32,
         tick_seconds: clock.mTickSeconds,
-        regeneration_interval: rules().combat.regeneration_interval,
+        regeneration_interval: crate::gamecpp::database::data().rules.combat.regeneration_interval,
         conversion_faith_cost: world(WORLD_CONVERSION_FAITH_COST).mLongValue,
     };
     super::combat_sweep::ee_sim_driver_combat_sweep(owner, &sweep, view, sim_world);

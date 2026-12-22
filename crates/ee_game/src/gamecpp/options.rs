@@ -23,18 +23,18 @@ const LOAD_TYPES: u32 = 6;
 /// The option strings by index (`EE_APP_OPTIONS_CAMPAIGN`, `_SCENARIO`, `_MAP_NAME`).
 const STRINGS: [usize; 3] = [gobj::OPT_CAMPAIGN_NAME, gobj::OPT_SCENARIO_NAME, gobj::OPT_MAP_NAME];
 
-pub(crate) struct OptionRulesGuard(std::sync::RwLockReadGuard<'static, ee_data::rules::Rules>);
+pub(crate) struct OptionRules(std::sync::Arc<ee_data::tables::SimulationData>);
 
-impl std::ops::Deref for OptionRulesGuard {
+impl std::ops::Deref for OptionRules {
     type Target = ee_data::generated::rules_gen::GameOptionRules;
     fn deref(&self) -> &Self::Target {
-        &self.0.game_options
+        &self.0.rules.game_options
     }
 }
 
 /// `EEGetRules().mGameOptions`: gameoptions.yaml's rules.
-pub(crate) fn option_rules() -> OptionRulesGuard {
-    OptionRulesGuard(ee_data::ffi::game_rules())
+pub(crate) fn option_rules() -> OptionRules {
+    OptionRules(super::database::data())
 }
 
 /// `EERuleLong` (ee/EERulesWorld.h): a rule number as an unsigned integer, a constant or a dbworld value.
@@ -42,7 +42,7 @@ pub(crate) fn rule_long(n: &ee_data::rules::RuleNumber) -> u32 {
     if n.world_row < 0 {
         return n.long as i32 as u32;
     }
-    let e = ee_data::tables::world_entry_or_default(n.world_row as u32);
+    let e = super::database::data().entry(n.world_row as u32);
     match n.world_value {
         0 => e.mFloatValue as i32 as u32,
         1 => e.mFloatValue2 as i32 as u32,
@@ -72,12 +72,12 @@ pub(crate) fn constructed_fields(epochs: i32) -> EeAppOptionsFields {
 /// `EEGameOptionsLimits`: gameoptions.yaml's lists and numbers, the tables' sizes (the engine choices only for a
 /// load).
 fn limits(epochs: i32, load: bool) -> EeAppOptionsLimits {
-    use ee_data::tables::EeDataList;
-    let r = option_rules();
+    let data = super::database::data();
+    let r = &data.rules.game_options;
     EeAppOptionsLimits {
         load_types: LOAD_TYPES,
-        resource_levels: EeDataList::StartingResources.count() as u32,
-        variants: EeDataList::GameVariants.count() as u32,
+        resource_levels: data.starting_resources.len() as u32,
+        variants: data.variants.len() as u32,
         epochs,
         map_sizes: r.map_sizes.len() as u32,
         map_size_default: r.map_size_default as u32,
@@ -269,7 +269,7 @@ impl SaveHost for OptionsFile {
         wstr::save(name, &mut { self.file })
     }
     fn variant_known(&mut self, index: u32) -> bool {
-        ee_data::tables::game_variant(index as usize).is_some()
+        super::database::data().game_variant(index as usize).is_some()
     }
 }
 fn slots_in(o: P) -> Vec<EeAppOptionsPlayerFields> {

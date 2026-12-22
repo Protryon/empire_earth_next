@@ -10,6 +10,7 @@
 // the C++'s own casts and tests, kept as written
 #![allow(clippy::unnecessary_cast, clippy::bool_comparison, clippy::nonminimal_bool)]
 
+use super::database;
 use crate::civilization::civ_manager_obj::CivFile;
 use ee_base::fs::FileHandle;
 use std::ffi::CStr;
@@ -18,6 +19,10 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use ee_base::math::types::GeRectangle;
 use ee_base::util::fp;
 use ee_base::util::system::register_shutdown;
+use ee_data::tables::{
+    linked, DbAiTargeting, DbColor, DbGameVariant, DbStartingResources, DbTerrainType, DbToHit, DbUnitBehavior,
+    DbUpgrade, EeDataCpBehavior, EeDataWorldEntry, SimulationData,
+};
 
 /// `keseOK`.
 const KESE_OK: i64 = 0;
@@ -1001,58 +1006,59 @@ fn load_table(
     super::file_spec_delete(file);
 }
 
-/// `EEDbLoadList(inFile, inList)`: loads a fixed-record database list into `ee_data`.
-fn db_load_list(file: FileHandle, list: ee_data::tables::EeDataList) -> i32 {
-    super::db_media::read_records(
-        file,
-        list.record_size(),
-        &mut |count| {
-            list.begin(count as usize);
-            true
-        },
-        &mut |_| {},
-        &mut |i, rec| list.load(i as usize, rec),
-        false,
-    ) as i32
+/// Reads a db table's records: the last read's status, and what `row` makes of each. `stop_on_error`: the first failed
+/// read is the last.
+fn read_rows<T>(file: FileHandle, size: usize, stop_on_error: bool, row: impl Fn(&[u8]) -> T) -> (i32, Vec<T>) {
+    let mut rows = Vec::new();
+    let mut each = |_, record: &[u8]| rows.push(row(record));
+    let status = super::db_media::read_records(file, size, &mut |_| true, &mut |_| {}, &mut each, stop_on_error);
+    (status as i32, rows)
 }
 
 fn load_starting_resources(f: FileHandle) -> i32 {
-    db_load_list(f, ee_data::tables::EeDataList::StartingResources)
+    let row = |r: &[u8]| ee_data::tables::starting_resources_fields(&DbStartingResources::from_bytes(r));
+    let (status, rows) = read_rows(f, DbStartingResources::SIZE, false, row);
+    database::edit(|data| data.starting_resources = rows.into_iter().flatten().collect());
+    status
 }
 fn load_unit_behavior(f: FileHandle) -> i32 {
-    db_load_list(f, ee_data::tables::EeDataList::UnitBehaviors)
+    let row = |r: &[u8]| ee_data::tables::unit_behavior_fields(&DbUnitBehavior::from_bytes(r));
+    let (status, rows) = read_rows(f, DbUnitBehavior::SIZE, false, row);
+    database::edit(|data| data.behaviors = linked(rows));
+    status
 }
 fn load_color_table(f: FileHandle) -> i32 {
-    db_load_list(f, ee_data::tables::EeDataList::Colors)
+    let row = |r: &[u8]| Some(ee_data::tables::player_colors(&DbColor::from_bytes(r)));
+    let (status, rows) = read_rows(f, DbColor::SIZE, false, row);
+    database::edit(|data| data.colors = rows);
+    status
 }
 fn load_terrain_type(f: FileHandle) -> i32 {
-    db_load_list(f, ee_data::tables::EeDataList::TerrainTypes)
+    let row = |r: &[u8]| ee_data::tables::terrain_type_fields(&DbTerrainType::from_bytes(r));
+    let (status, rows) = read_rows(f, DbTerrainType::SIZE, false, row);
+    database::edit(|data| data.terrain_types = rows);
+    status
 }
 fn load_upgrade(f: FileHandle) -> i32 {
-    db_load_list(f, ee_data::tables::EeDataList::Upgrades)
+    let row = |r: &[u8]| ee_data::tables::upgrade_fields(&DbUpgrade::from_bytes(r));
+    let (status, rows) = read_rows(f, DbUpgrade::SIZE, false, row);
+    database::edit(|data| data.upgrades = linked(rows));
+    status
 }
 fn load_game_variant(f: FileHandle) -> i32 {
-    db_load_list(f, ee_data::tables::EeDataList::GameVariants)
+    let row = |r: &[u8]| ee_data::tables::game_variant_fields(&DbGameVariant::from_bytes(r));
+    let (status, rows) = read_rows(f, DbGameVariant::SIZE, false, row);
+    database::edit(|data| data.variants = rows.into_iter().flatten().collect());
+    status
 }
 fn load_world(f: FileHandle) -> i32 {
-    ee_data::tables::world_clear();
-    let res = super::db_media::read_records(
-        f,
-        ee_data::tables::EeDataWorldEntry::SIZE,
-        &mut |count| {
-            ee_data::tables::world_begin(count as usize);
-            true
-        },
-        &mut |_| {},
-        &mut |i, rec| ee_data::tables::world_load(i as usize, rec),
-        true,
-    );
-    let speed = ee_data::tables::world_entry_or_default(
-        ee_data::world_constants::EEWorldConstant::kWorldGameSpeedDefault as u32,
-    )
-    .mFloatValue;
+    let (status, rows) = read_rows(f, EeDataWorldEntry::SIZE, true, EeDataWorldEntry::from_bytes);
+    let speed = database::edit(|data| {
+        data.world_entries = rows;
+        data.entry(ee_data::world_constants::EEWorldConstant::kWorldGameSpeedDefault as u32).mFloatValue
+    });
     crate::gamecpp::records::edit_state(super::global_objects::state(), |r| r.mGameSpeed = speed);
-    res as i32
+    status
 }
 fn load_family(
     _cell: &crate::sim_world::WorldCell,
@@ -1087,9 +1093,8 @@ fn load_family(
     );
     if counted {
         let v = percents.into_inner();
-        let dmg_scale = ee_data::tables::world_entry_or_default(
-            ee_data::world_constants::EEWorldConstant::kWorldDifficultyDamageScale as u32,
-        );
+        let dmg_scale =
+            database::data().entry(ee_data::world_constants::EEWorldConstant::kWorldDifficultyDamageScale as u32);
         let (rows, _) = v.as_chunks::<COLS>();
         let rows = &rows[..rows.len().min(total_count as usize)];
         let tables = ee_sim::combat::damage_table::prepare_damage_tables(
@@ -1107,24 +1112,16 @@ fn load_family(
     res as i32
 }
 fn load_ai_targeting(f: FileHandle) -> i32 {
-    super::db_media::read_records(
-        f,
-        ee_data::tables::DbAiTargeting::SIZE,
-        &mut |count| ee_data::tables::ai_targeting_begin(count as usize),
-        &mut |_| {},
-        &mut |i, rec| ee_data::tables::ai_targeting_load(i as usize, rec),
-        false,
-    ) as i32
+    let (status, rows) = read_rows(f, DbAiTargeting::SIZE, false, DbAiTargeting::from_bytes);
+    database::edit(|data| data.targeting = ee_data::tables::targeting_weights(&rows));
+    status
 }
 fn load_weapon_to_hit(f: FileHandle) -> i32 {
-    super::db_media::read_records(
-        f,
-        ee_data::tables::DbToHit::SIZE,
-        &mut |count| count == 6,
-        &mut |_| {},
-        &mut |i, rec| ee_data::tables::to_hit_load(i as usize, rec),
-        false,
-    ) as i32
+    let (status, rows) = read_rows(f, DbToHit::SIZE, false, DbToHit::from_bytes);
+    if let Some(factors) = ee_data::tables::hit_factors(&rows) {
+        database::edit(|data| data.hit_factors = factors);
+    }
+    status
 }
 fn load_unit_set(_cell: &crate::sim_world::WorldCell, f: FileHandle, sim_world: &mut ee_sim::World) -> i32 {
     use ee_sim::app::unit_sets;
@@ -1204,14 +1201,14 @@ fn truncated_area_table_keeps_an_empty_slot_instead_of_repeating_the_last_record
 }
 
 fn load_cp_behavior(f: FileHandle) -> i32 {
-    super::db_media::read_records(
-        f,
-        ee_data::tables::EeDataCpBehavior::SIZE,
-        &mut |_| true,
-        &mut |_| {},
-        &mut |_, rec| ee_data::tables::cp_behavior_load(rec),
-        false,
-    ) as i32
+    let row = |r: &[u8]| EeDataCpBehavior::from_bytes(r.as_array().expect("a whole record"));
+    let (status, rows) = read_rows(f, EeDataCpBehavior::SIZE, false, row);
+    database::edit(|data| {
+        for row in &rows {
+            ee_data::tables::cp_behavior_store(&mut data.cp_behaviors, row);
+        }
+    });
+    status
 }
 
 fn load_civ_table(file: FileHandle, table: CivFile, sim_world: &mut ee_sim::World) -> i32 {
@@ -1266,13 +1263,13 @@ fn load_database(
     sim_world: &mut ee_sim::World,
 ) {
     let publish_data = |sim_world: &mut ee_sim::World| {
-        let mut data = ee_data::tables::SimulationData::capture();
-        data.civilizations = crate::mods::active().for_simulation(|| {
+        let civilizations = crate::mods::active().for_simulation(|| {
             crate::civilization::civ_load::premades(&ee_sim::tech::capture_rec::CivilizationFiles::from_world(
                 sim_world,
             ))
         });
-        let data = std::sync::Arc::new(data);
+        database::edit(|data| data.civilizations = civilizations);
+        let data = database::data();
         cell.ui.set_chat_time(&data);
         sim_world.install_data(data);
     };
@@ -1385,7 +1382,7 @@ fn load_database(
     if !alarm.is_null() {
         crate::preload_media::sound_use(alarm, true);
     }
-    sort_effect_media(shared, ee_data::db_tables::media().snapshot());
+    sort_effect_media(shared, database::data().media.iter().copied());
     // (EEFn0FCA98, which returns 0, is checked here: 0x4c1)
     create_plane_models(&cell.graphics());
     allocate_pools();
@@ -1481,18 +1478,17 @@ fn delete_database(
     crate::preload_media::delete_media_table(&shared);
     crate::preload_media::clear_songs();
     crate::preload_media::unload_sounds(&shared);
-    use ee_data::tables::EeDataList;
-    EeDataList::Colors.clear();
-    ee_data::tables::ai_targeting_unload();
     super::db_media::terrain_unload();
     super::db_media::colors_unload();
-    EeDataList::TerrainTypes.clear();
     super::db_media::cliff_unload();
-    EeDataList::Upgrades.clear();
-    EeDataList::UnitBehaviors.clear();
-    EeDataList::StartingResources.clear();
-    EeDataList::GameVariants.clear();
-    ee_data::tables::world_clear();
+    database::edit(|data| {
+        *data = SimulationData {
+            rules: std::mem::take(&mut data.rules),
+            cp_behaviors: data.cp_behaviors,
+            hit_factors: data.hit_factors,
+            ..Default::default()
+        }
+    });
     ee_sim::World::unload_technology_database(sim_world);
     crate::gamecpp::sim_calls::cu_release_pool(cell, sim_world);
     // The host has retired the symbols backing these media and class links.

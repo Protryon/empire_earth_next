@@ -58,7 +58,7 @@ pub(crate) fn lobby_player_set_ready(i: u32, v: bool, sim_world: &ee_sim::World)
 
 /// `gWorldTable.GetLongValue(constant)`.
 pub(crate) fn world_long(constant: u32) -> i64 {
-    ee_data::tables::world_entry_or_default(constant).mLongValue as i64
+    crate::gamecpp::database::data().entry(constant).mLongValue as i64
 }
 pub(crate) fn sbt_world_long(constant: i64) -> i64 {
     world_long(constant as u32)

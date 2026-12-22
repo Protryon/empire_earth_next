@@ -62,12 +62,12 @@ pub(crate) fn terrain(index: usize) -> Option<Terrain> {
 
 #[cfg(not(test))]
 pub(crate) fn load() -> Tables {
-    use ee_data::tables::{terrain_type, EeDataList};
-    let colours = (0..EeDataList::TerrainTypes.count())
-        .filter_map(|index| {
-            let c = terrain_type(index)?;
-            c.mIsInEditor.then_some(Colour { index, id: c.mID })
-        })
+    let colours = crate::gamecpp::database::data()
+        .terrain_types
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c.mIsInEditor)
+        .map(|(index, c)| Colour { index, id: c.mID })
         .collect();
     let rows = (0..crate::gamecpp::db_media::terrains_len() as usize)
         .filter_map(terrain)

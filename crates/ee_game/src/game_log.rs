@@ -283,11 +283,7 @@ fn write_header(
         l.write(&format!(
             "EE-GAME 0 p{i} player kind={kind} name={} color={} rgb={:.2}/{:.2}/{:.2} civ={} personality={} cheats={} engine={} upgrades={perks}\n",
             narrow(&String::from_utf8_lossy(&crate::gamecpp::player_name(pl, sim_world))),
-            ee_data::tables::find_player_color(
-                crate::gamecpp::pcolor(pl, sim_world)[0],
-                crate::gamecpp::pcolor(pl, sim_world)[1],
-                crate::gamecpp::pcolor(pl, sim_world)[2]
-            ) as u32,
+            crate::gamecpp::database::data().find_player_color(crate::gamecpp::pcolor(pl, sim_world)),
             crate::gamecpp::pcolor(pl, sim_world)[0],
             crate::gamecpp::pcolor(pl, sim_world)[1],
             crate::gamecpp::pcolor(pl, sim_world)[2],

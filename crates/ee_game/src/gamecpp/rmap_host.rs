@@ -196,7 +196,8 @@ impl MapGame for RmapWorld<'_> {
 
 impl RmapWorld<'_> {
     fn script_size(&self, height: u32) -> Option<i32> {
-        ee_data::ffi::game_rules()
+        crate::gamecpp::database::data()
+            .rules
             .game_options
             .map_sizes
             .iter()

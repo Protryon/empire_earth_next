@@ -436,5 +436,5 @@ pub(crate) fn civf_chat() {
 }
 
 pub(crate) fn civm_powers_cost() -> i64 {
-    crate::gamecpp::options::rule_long(&ee_data::ffi::game_rules().civ_builder.powers_cost) as i32 as i64
+    crate::gamecpp::options::rule_long(&crate::gamecpp::database::data().rules.civ_builder.powers_cost) as i32 as i64
 }

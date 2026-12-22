@@ -871,13 +871,13 @@ pub(crate) fn pt_improvement_level(unit: usize, kind: i64, sim_world: &ee_sim::W
 pub(crate) fn pt_improvement_time(kind: i64) -> i64 {
     let row =
         (ee_data::world_constants::EEWorldConstant::kWorldImprovementTimeAreaEffect as i64 + kind as i32 as i64) as u32;
-    ee_data::tables::world_entry_or_default(row).mLongValue as u32 as i64
+    crate::gamecpp::database::data().entry(row).mLongValue as u32 as i64
 }
 
 pub(crate) fn pt_improvement_time2(kind: i64) -> i64 {
     let row =
         (ee_data::world_constants::EEWorldConstant::kWorldImprovementTimeAreaEffect as i64 + kind as i32 as i64) as u32;
-    ee_data::tables::world_entry_or_default(row).mLongValue2 as u32 as i64
+    crate::gamecpp::database::data().entry(row).mLongValue2 as u32 as i64
 }
 
 pub(crate) fn pt_total_cost(unit: usize, sim_world: &ee_sim::World) -> i64 {
@@ -1602,10 +1602,9 @@ pub(crate) fn sb_verify_count() {
 
 pub(crate) fn sbt_conversion_cost(unit: usize, sim_world: &ee_sim::World) -> i64 {
     let cx = r::complex_of(unit, sim_world);
-    let base = ee_data::tables::world_entry_or_default(
-        ee_data::world_constants::EEWorldConstant::kWorldConversionFaithCost as u32,
-    )
-    .mLongValue;
+    let base = crate::gamecpp::database::data()
+        .entry(ee_data::world_constants::EEWorldConstant::kWorldConversionFaithCost as u32)
+        .mLongValue;
     let power = crate::gamecpp::records::with_upgrade(
         ee_sim::ids::StatsHandle::opt_raw(crate::gamecpp::records::with_unit(cx, |rec| rec.unit.mStats, sim_world)),
         |rec| rec.fields.mPower,
