@@ -912,13 +912,14 @@ impl ee_net::net::ffi_server::ServerServices for GameServer {
         })
     }
     fn process_system_message(&self, m: usize) {
+        // The handler releases these two kinds: ask before it runs.
+        use ee_net::net::server::{MSG_CLIENT_CONNECTION_REQUEST, MSG_CLIENT_DISCONNECTION_NOTIFICATION};
+        let released =
+            matches!(nemsg::message_type(m), MSG_CLIENT_CONNECTION_REQUEST | MSG_CLIENT_DISCONNECTION_NOTIFICATION);
         let handled = self.1.command_until(&self.2, |sim_world| {
             logic::system_message(&mut Frame::new(self.0, true).session(), m as u64, sim_world);
         });
-        // the two kinds whose handler releases them
-        use ee_net::net::server::{MSG_CLIENT_CONNECTION_REQUEST, MSG_CLIENT_DISCONNECTION_NOTIFICATION};
-        let kind = nemsg::message_type(m);
-        if handled.is_none() && matches!(kind, MSG_CLIENT_CONNECTION_REQUEST | MSG_CLIENT_DISCONNECTION_NOTIFICATION) {
+        if handled.is_none() && released {
             nemsg::release(m);
         }
     }
@@ -1217,6 +1218,25 @@ mod tests {
         assert!(handles(first).comms.is_none());
         assert!(!with_client_tail(next, |t| t.mHasLeftGame));
         sessions().live.remove(&next);
+    }
+
+    /// Each player who leaves (or joins) sends such a message, and its handler is the last to use it.
+    #[test]
+    fn a_notice_is_released_once_whether_or_not_its_session_still_handles_it() {
+        use ee_net::net::ffi_server::ServerServices;
+        let owner: &'static _ = Box::leak(Box::new(WorldCell::isolated()));
+        let role = Role::Server(Box::new(server_record()), LoadingReplies::default(), Seats::default());
+        let (id, _) = create_session(owner, new_comms(), role);
+        let server = GameServer(id, owner, closing(id));
+        let notice = || nemsg::make_fixed(ee_net::net::server::MSG_CLIENT_DISCONNECTION_NOTIFICATION, &[0]);
+        let handled = notice();
+        server.process_system_message(handled);
+        assert!(!crate::lle::netrecord::is_live(handled));
+        server.2.close();
+        let refused = notice();
+        server.process_system_message(refused);
+        assert!(!crate::lle::netrecord::is_live(refused));
+        sessions().live.remove(&id);
     }
 
     /// Cancelling a join (or a restart, a load, a failed launch) deletes the session with the World held, and waits for
