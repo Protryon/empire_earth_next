@@ -34,6 +34,8 @@ use ee_sim::world::effects::{EffectHandle, EffectPlace};
 use ee_sim::world::game_hooks::{Access, GameWorld, OutputBatch, OutputSink, WorldStore};
 use ee_sim::world::graphic_effects::EffectRow;
 use ee_sim::world::outputs::Output;
+use ee_sim::world::preload::PreloadPost;
+use ee_sim::world::ui_posts::UiPost;
 use ee_sim::world::{Player, Unit, UnitClass};
 use ee_sim::World;
 use std::collections::VecDeque;
@@ -247,6 +249,9 @@ pub(super) enum Event {
     Finish(EffectHandle),
     SeatOut(u32),
     LocalPlayerOut,
+    /// Requests to the host's media loader and interface, which the fixture does not have.
+    Preload(PreloadPost),
+    SavedGroup(i64),
 }
 
 #[derive(Debug, PartialEq)]
@@ -699,6 +704,8 @@ impl Driver {
                 Output::FinishFire(handle) => Event::Finish(handle),
                 Output::ScenarioNotice(ee_sim::world::outputs::ScenarioNotice::SeatOut(id)) => Event::SeatOut(id),
                 Output::ScenarioNotice(ee_sim::world::outputs::ScenarioNotice::LocalPlayerOut) => Event::LocalPlayerOut,
+                Output::Preload(post) => Event::Preload(post),
+                Output::Ui(UiPost::SavedGroup(index)) => Event::SavedGroup(index),
                 other => panic!("unexpected output {other:?}"),
             })
             .collect();
@@ -748,7 +755,7 @@ impl Driver {
                     self.effects.add(key, false, handle.0);
                     assert_eq!(self.effects.find(handle.0), key);
                 }
-                Event::SeatOut(_) | Event::LocalPlayerOut => {}
+                Event::SeatOut(_) | Event::LocalPlayerOut | Event::Preload(_) | Event::SavedGroup(_) => {}
                 Event::Finish(handle) => {
                     let key = self.effects.find(handle.0);
                     assert_ne!(key, 0, "finish must follow ignition");

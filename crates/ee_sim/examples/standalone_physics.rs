@@ -93,6 +93,16 @@ fn frame_words(frame: &Frame, mut emit: impl FnMut(u32)) {
                 emit(*id);
             }
             Event::LocalPlayerOut => emit(4),
+            Event::Preload(post) => {
+                emit(5);
+                emit(post.kind as u32);
+                emit(post.player as u32);
+                emit(post.value as u32);
+            }
+            Event::SavedGroup(index) => {
+                emit(6);
+                emit(*index as u32);
+            }
             Event::Finish(handle) => {
                 emit(2);
                 emit(handle.0);
