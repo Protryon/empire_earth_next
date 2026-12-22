@@ -584,7 +584,8 @@ fn replay(lines: Vec<String>) {
                     "pause" => s.pause_game(true),
                     "unpause" => s.pause_game(false),
                     "s2aw" => {
-                        r = s.send_to_all_and_wait(id(w[1]), n(2), n(3)) as i64;
+                        // The send thread can wait for the world inside a tick, and the caller can hold the world.
+                        r = s.while_a_tick_holds_the_queue(|| s.send_to_all_and_wait(id(w[1]), n(2), n(3)) as i64);
                     }
                     "allow" => s.allow_new_players(w[1] == "1"),
                     "interval" => s.set_send_interval(n(1)),
