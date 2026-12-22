@@ -7,7 +7,6 @@
 //! passes (`assign_kind_ids`, H2) follow.
 
 use crate::ids::{AreaHandle, HerdHandle, KeyIssuer, TownHandle};
-use std::collections::BTreeMap;
 
 use crate::arena::Arena;
 use crate::astar::area::EeAStarAreaRecord;
@@ -21,6 +20,7 @@ use crate::astar::sector_rec::{EeAStarSectorRecord, EeAStarSubSectorRecord};
 use crate::cp::herd::{EeCpHerdObj, EeHerdFields};
 use crate::cp::town::{EeCpTownObj, EeTownFields};
 use crate::ids::AreaId;
+use crate::world::handle_map::HandleMap;
 
 /// Kind of area stored in [`AreaTable`]: the 8 continent-manager object tables plus CP herds and towns.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -199,9 +199,9 @@ impl Area {
 #[derive(Default)]
 pub struct AreaTable {
     arena: Arena<AreaId, Area>,
-    by_handle: BTreeMap<u64, AreaId>,
+    by_handle: HandleMap<AreaId>,
     herds: Arena<AreaId, Box<EeCpHerdObj>>,
-    herd_by_handle: BTreeMap<u64, AreaId>,
+    herd_by_handle: HandleMap<AreaId>,
     pub(crate) keys: KeyIssuer<AreaHandle>,
     pub(crate) herd_keys: KeyIssuer<HerdHandle>,
 }
@@ -216,7 +216,7 @@ impl std::fmt::Debug for AreaTable {
 #[derive(Default)]
 pub struct TownTable {
     towns: Arena<AreaId, Box<EeCpTownObj>>,
-    town_by_handle: BTreeMap<u64, AreaId>,
+    town_by_handle: HandleMap<AreaId>,
     pub(crate) keys: KeyIssuer<TownHandle>,
 }
 
@@ -244,16 +244,16 @@ impl TownTable {
     }
 
     pub fn remove_town(&mut self, handle: u64) -> Option<Box<EeCpTownObj>> {
-        let id = self.town_by_handle.remove(&handle)?;
+        let id = self.town_by_handle.remove(handle)?;
         self.towns.remove(id)
     }
 
     pub fn contains(&self, handle: u64) -> bool {
-        self.town_by_handle.contains_key(&handle)
+        self.town_by_handle.contains(handle)
     }
 
     pub fn get(&self, handle: u64) -> Option<&EeCpTownObj> {
-        let id = *self.town_by_handle.get(&handle)?;
+        let id = *self.town_by_handle.get(handle)?;
         self.towns.get(id).map(Box::as_ref)
     }
 
@@ -266,7 +266,7 @@ impl TownTable {
     }
 
     pub fn get_mut(&mut self, handle: u64) -> Option<&mut EeCpTownObj> {
-        let id = *self.town_by_handle.get(&handle)?;
+        let id = *self.town_by_handle.get(handle)?;
         self.towns.get_mut(id).map(Box::as_mut)
     }
 }
@@ -294,7 +294,7 @@ impl AreaTable {
         let Some(mut area) = self.arena.remove(id) else {
             return false;
         };
-        self.by_handle.remove(&area.as_handle());
+        self.by_handle.remove(area.as_handle());
         let subs = area.take_sub_sector_handles();
         drop(area);
         for sub in subs {
@@ -308,7 +308,7 @@ impl AreaTable {
         if handle == 0 {
             return false;
         }
-        let Some(id) = self.by_handle.remove(&handle) else {
+        let Some(id) = self.by_handle.remove(handle) else {
             return false;
         };
         if let Some(mut area) = self.arena.remove(id) {
@@ -326,7 +326,7 @@ impl AreaTable {
     /// Looks up the [`AreaId`] for transitional `handle`.
     #[inline]
     pub fn id_of(&self, handle: u64) -> Option<AreaId> {
-        self.by_handle.get(&handle).copied()
+        self.by_handle.get(handle).copied()
     }
 
     /// Looks up the transitional `u64` handle for `id`.
@@ -470,16 +470,16 @@ impl AreaTable {
 
     /// Removes a CP herd from this table and returns its owned box for teardown.
     pub fn remove_herd(&mut self, handle: u64) -> Option<Box<EeCpHerdObj>> {
-        let id = self.herd_by_handle.remove(&handle)?;
+        let id = self.herd_by_handle.remove(handle)?;
         self.herds.remove(id)
     }
 
     /// Resolves a transitional handle's [`AreaKind`] across CM areas and herds in this table.
     pub fn area_kind_of(&self, handle: u64) -> Option<AreaKind> {
-        if let Some(&id) = self.by_handle.get(&handle) {
+        if let Some(&id) = self.by_handle.get(handle) {
             return self.arena.get(id).map(|a| AreaKind::Cm(a.kind()));
         }
-        if self.herd_by_handle.contains_key(&handle) {
+        if self.herd_by_handle.contains(handle) {
             return Some(AreaKind::Herd);
         }
         None
@@ -492,13 +492,13 @@ impl AreaTable {
 
     /// The herd's record, borrowed from the table that owns the handle.
     pub fn herd_fields(&self, handle: u64) -> Option<&EeHerdFields> {
-        let id = *self.herd_by_handle.get(&handle)?;
+        let id = *self.herd_by_handle.get(handle)?;
         Some(&self.herds.get(id)?.herd)
     }
 
     /// Mutable fields of a live herd in this table.
     pub fn herd_fields_mut(&mut self, handle: u64) -> Option<&mut EeHerdFields> {
-        let id = *self.herd_by_handle.get(&handle)?;
+        let id = *self.herd_by_handle.get(handle)?;
         Some(&mut self.herds.get_mut(id)?.herd)
     }
 
@@ -610,7 +610,7 @@ impl<'a> AreaMut<'a> {
         if let Some(id) = store.id_of(handle) {
             return Some(AreaMut::Cm(&mut store.arena.get_mut(id)?.payload));
         }
-        let id = *store.herd_by_handle.get(&handle)?;
+        let id = *store.herd_by_handle.get(handle)?;
         Some(AreaMut::Herd(store.herds.get_mut(id)?))
     }
 
@@ -721,10 +721,10 @@ pub(crate) fn area_ref_in<'a>(store: &'a AreaTable, towns: &'a TownTable, handle
     if let Some(town) = towns.get(handle) {
         return Some(&town.area);
     }
-    if let Some(&id) = store.by_handle.get(&handle) {
+    if let Some(&id) = store.by_handle.get(handle) {
         return store.arena.get(id)?.payload.area_base();
     }
-    if let Some(&id) = store.herd_by_handle.get(&handle) {
+    if let Some(&id) = store.herd_by_handle.get(handle) {
         return Some(&store.herds.get(id)?.area);
     }
     None
@@ -888,7 +888,7 @@ impl PlayerArea for EeTownFields {
     }
     fn lookup(world: &crate::World, handle: u64) -> Option<(AreaId, &Self)> {
         let towns = world.towns();
-        let id = *towns.town_by_handle.get(&handle)?;
+        let id = *towns.town_by_handle.get(handle)?;
         Some((id, &towns.towns.get(id)?.town))
     }
     fn merge(world: &mut crate::World, id: AreaId, before: &Self, after: Self) {
@@ -910,7 +910,7 @@ impl PlayerArea for EeHerdFields {
     }
     fn lookup(world: &crate::World, handle: u64) -> Option<(AreaId, &Self)> {
         let store = world.areas();
-        let id = *store.herd_by_handle.get(&handle)?;
+        let id = *store.herd_by_handle.get(handle)?;
         Some((id, &store.herds.get(id)?.herd))
     }
     fn merge(world: &mut crate::World, id: AreaId, before: &Self, after: Self) {
