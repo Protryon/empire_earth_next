@@ -7,13 +7,14 @@ use crate::world::game_hooks::SharedWorld;
 use parking_lot::RwLock;
 use std::sync::{Arc, Weak};
 
+/// Show the reader a session's record in place, once. Most readers want one member of it.
+pub type ShowRecord<R> = fn(&SharedWorld, &mut dyn FnMut(&R));
+
 /// A session's copy operations. Each function reads only the supplied owner.
 #[derive(Debug)]
 pub struct HeaderReaders {
-    pub rts: fn(&SharedWorld) -> EeRtsWorldFields,
-    pub fields: fn(&SharedWorld) -> EeWorldFields,
-    /// `mInCinematic` of `fields` alone: every unit asks for it several times a tick.
-    pub in_cinematic: fn(&SharedWorld) -> bool,
+    pub rts: ShowRecord<EeRtsWorldFields>,
+    pub fields: ShowRecord<EeWorldFields>,
     pub game_options: fn(&SharedWorld) -> EeAppOptionsFields,
     pub lobby_options: fn(&SharedWorld) -> EeAppOptionsFields,
 }
@@ -100,6 +101,25 @@ impl WorldRecords {
         }
     }
 
+    /// Read a record in place; a session that ended reads as an empty record.
+    fn with<R: Default, T>(
+        &self,
+        host: impl FnOnce(&HeaderReaders) -> ShowRecord<R>,
+        owned: impl FnOnce(&OwnedHeader) -> &R,
+        read: impl FnOnce(&R) -> T,
+    ) -> T {
+        match &self.source {
+            Source::Host { session, readers } => {
+                let Some(owner) = session.upgrade() else { return read(&R::default()) };
+                let mut read = Some(read);
+                let mut value = None;
+                host(readers)(&owner, &mut |record| value = read.take().map(|read| read(record)));
+                value.expect("a header reader shows its record once")
+            }
+            Source::Standalone(records) => read(owned(&records.read())),
+        }
+    }
+
     fn read<T: Default>(
         &self,
         host: impl FnOnce(&HeaderReaders, &SharedWorld) -> T,
@@ -134,28 +154,28 @@ impl HeaderRef<'_> {
         }
     }
 
-    pub(super) fn rts(self) -> EeRtsWorldFields {
+    pub(super) fn with_rts<T>(self, read: impl FnOnce(&EeRtsWorldFields) -> T) -> T {
         match self {
-            Self::Published(records) => records.read(|r, s| (r.rts)(s), |o| o.rts),
+            Self::Published(records) => records.with(|r| r.rts, |o| &o.rts, read),
             #[cfg(test)]
-            Self::Fixture(f) => f.rts,
+            Self::Fixture(f) => read(&f.rts),
         }
+    }
+
+    pub(super) fn with_fields<T>(self, read: impl FnOnce(&EeWorldFields) -> T) -> T {
+        match self {
+            Self::Published(records) => records.with(|r| r.fields, |o| &o.fields, read),
+            #[cfg(test)]
+            Self::Fixture(f) => read(&f.fields),
+        }
+    }
+
+    pub(super) fn rts(self) -> EeRtsWorldFields {
+        self.with_rts(|rts| *rts)
     }
 
     pub(super) fn fields(self) -> EeWorldFields {
-        match self {
-            Self::Published(records) => records.read(|r, s| (r.fields)(s), |o| o.fields),
-            #[cfg(test)]
-            Self::Fixture(f) => f.fields,
-        }
-    }
-
-    pub(super) fn in_cinematic(self) -> bool {
-        match self {
-            Self::Published(records) => records.read(|r, s| (r.in_cinematic)(s), |o| o.fields.mInCinematic),
-            #[cfg(test)]
-            Self::Fixture(f) => f.fields.mInCinematic,
-        }
+        self.with_fields(|fields| *fields)
     }
 
     pub(super) fn game_options(self) -> EeAppOptionsFields {
@@ -191,9 +211,10 @@ mod tests {
     #[test]
     fn host_reads_follow_only_the_publishing_session_and_do_not_keep_it_alive() {
         static READERS: HeaderReaders = HeaderReaders {
-            rts: |s| EeRtsWorldFields { mNumPlayers: if s.shutting_down() { 1 } else { 2 }, ..Default::default() },
-            fields: |s| EeWorldFields { mClearing: s.shutting_down(), ..Default::default() },
-            in_cinematic: |_| false,
+            rts: |s, read| {
+                read(&EeRtsWorldFields { mNumPlayers: if s.shutting_down() { 1 } else { 2 }, ..Default::default() })
+            },
+            fields: |s, read| read(&EeWorldFields { mClearing: s.shutting_down(), ..Default::default() }),
             game_options: |_| EeAppOptionsFields { mDifficulty: 3, ..Default::default() },
             lobby_options: |_| EeAppOptionsFields { mDifficulty: 7, ..Default::default() },
         };

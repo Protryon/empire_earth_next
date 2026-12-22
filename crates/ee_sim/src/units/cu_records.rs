@@ -529,7 +529,7 @@ impl Query {
                 return i64::from(crate::app::unit_sets::contains_handle_in(world, id, ty));
             }
             Self::NumPlayers => {
-                return crate::world::WorldView::from_world(world).map_or(0, |v| i64::from(v.rts().get().mNumPlayers));
+                return crate::world::WorldView::from_world(world).map_or(0, |v| v.num_players() as i64);
             }
             Self::PlayerAt(slot) => {
                 return crate::ids::PlayerId::from_index(usize::from(slot))

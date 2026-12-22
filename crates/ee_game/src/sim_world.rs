@@ -222,9 +222,15 @@ impl WorldCell {
         use crate::gamecpp::{global_objects, records};
         use ee_sim::world::view::{HeaderReaders, PublishedWorld};
         static READERS: HeaderReaders = HeaderReaders {
-            rts: global_objects::world_rts,
-            fields: global_objects::world_fields,
-            in_cinematic: |owner| global_objects::with_world_fields(owner, |f| f.mInCinematic),
+            // The simulation reads these all the time. Only a record being written needs the ordered access.
+            rts: |owner, read| match owner.rts_record.try_read_recursive() {
+                Some(rts) => read(&rts),
+                None => global_objects::with_world_rts(owner, |rts| read(rts)),
+            },
+            fields: |owner, read| match owner.world_record.try_read_recursive() {
+                Some(fields) => read(&fields),
+                None => global_objects::with_world_fields(owner, |fields| read(fields)),
+            },
             game_options: |owner| records::world_options(records::world_handle(owner)),
             lobby_options: records::lobby_options,
         };
