@@ -38,8 +38,6 @@ pub struct World {
     pub(crate) live_influence: Option<crate::cp::influence::EeCpInfluence>,
     // ---- WP-A: Unit classes and stats (ClassId -> UnitClass) ----
     unit_classes: UnitClassTable,
-    /// Shared across all upgrades and game resets, like the database they protect.
-    pub(crate) upgrade_locks: std::sync::Arc<crate::units::upgrade_media::UpgradeLocks>,
     /// Whether the current selection message may update the local UI and play sounds.
     pub executing_local_selection: bool,
     pub(super) outputs: Vec<super::outputs::Output>,
@@ -287,7 +285,6 @@ impl World {
             std::sync::Arc::new(crate::ai::Session::with_outputs(shared.recording.clone(), shared.log.clone()));
         Self {
             unit_classes: UnitClassTable::with_effects(shared.graphic_effects.clone()),
-            upgrade_locks: Default::default(),
             executing_local_selection: false,
             outputs: Vec::new(),
             #[cfg(not(test))]
@@ -549,10 +546,9 @@ impl World {
             return None;
         }
         let mut upgrade = self.upgrades.remove(handle)?;
-        // A callback may retain the removed upgrade. Release waiters now,
-        // since the loader can no longer find it to publish completion.
-        upgrade.pending_media = None;
-        upgrade.pending_buttons = None;
+        // The loader can no longer find it to finish.
+        upgrade.loading_media = false;
+        upgrade.loading_buttons = false;
         Some(upgrade)
     }
 

@@ -53,7 +53,7 @@ fn tables(world: &World) -> Result<(Seats, Vec<u64>), &'static str> {
 
 fn installed(world: &World, handle: u64) -> Result<(&UnitClassUpgrade, Definition), &'static str> {
     let upgrade = world.upgrade(handle).ok_or("missing installed upgrade")?;
-    if upgrade.pending_media.is_some() || upgrade.pending_buttons.is_some() {
+    if upgrade.loading_media || upgrade.loading_buttons {
         return Err("unfinished upgrade media load");
     }
     let base = match upgrade.class_id() {

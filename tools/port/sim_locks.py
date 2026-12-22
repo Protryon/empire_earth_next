@@ -48,7 +48,6 @@ ALLOWED = {
     'units/audio.rs': 5,
     'units/notes/stream.rs': 5,
     'units/physics_save.rs': 2,
-    'units/upgrade_media.rs': 8,
     "units/uu_note.rs": 2,
     'world/camera_targets.rs': 6,
     "world/game_hooks.rs": 5,
