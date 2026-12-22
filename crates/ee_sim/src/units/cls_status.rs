@@ -82,6 +82,14 @@ pub struct StatusFields {
     regen_timer: i32,
 }
 
+impl StatusFields {
+    /// Neither camouflage timer runs and the unit cannot cloak: [`Camouflage`] would end without an event, a note
+    /// or a fade.
+    pub(super) fn no_camouflage(&self) -> bool {
+        self.timer & 0x7fff_ffff == 0 && self.second == 0 && !self.cloakable
+    }
+}
+
 impl From<&EeUnitsComplexUnitFields> for StatusFields {
     fn from(cx: &EeUnitsComplexUnitFields) -> Self {
         Self {
