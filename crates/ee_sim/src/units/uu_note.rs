@@ -16,6 +16,7 @@
 use super::notes;
 use super::notes::{Active, NoteStream};
 use crate::app::capture::Recording;
+use std::cell::Cell;
 use std::sync::{Arc, Mutex};
 
 use super::uu;
@@ -243,13 +244,12 @@ fn publish(tick: u32, calls: u32, digest: u64) {
 }
 
 /// UUTL hashes the output point even if a failed search leaves it unchanged.
-/// Preserve that history in this world's diagnostics. The search can itself
-/// record notes, so it must run with a local point and no outstanding borrow.
-pub(super) fn gather_spot(history: &Mutex<[f32; 3]>, search: impl FnOnce(&mut [f32; 3]) -> bool) -> bool {
-    // An in-flight search belongs to the original world even if a callback clears it.
-    let mut point = *history.lock().unwrap_or_else(|e| e.into_inner());
+/// Preserve that history in this world's diagnostics. The search works on a
+/// local point, so a nested search cannot disturb the outer one.
+pub(super) fn gather_spot(history: &Cell<[f32; 3]>, search: impl FnOnce(&mut [f32; 3]) -> bool) -> bool {
+    let mut point = history.get();
     let found = search(&mut point);
-    *history.lock().unwrap_or_else(|e| e.into_inner()) = point;
+    history.set(point);
     found
 }
 
@@ -541,11 +541,6 @@ mod tests {
         d
     }
 
-    fn gather_spot(search: impl FnOnce(&mut [f32; 3]) -> bool) -> bool {
-        let history = notes::with(|d, _| d.gather_spot.get_or_init(Default::default).clone());
-        super::gather_spot(&history, search)
-    }
-
     fn reset(active: bool, tick: u32) {
         notes::with(|d, _| d.utility_host = TestHost { active, records: Vec::new() });
         set_tick(tick);
@@ -603,14 +598,18 @@ mod tests {
     #[test]
     fn a_failed_tree_search_records_the_previous_point_even_after_a_nested_search() {
         reset(true, 5);
+        let world = crate::World::new();
+        let gather_spot = |search: &dyn Fn(&mut [f32; 3]) -> bool| {
+            super::gather_spot(&world.unit_diagnostics.gather_spot, |point| search(point))
+        };
         let previous = [1.25, 2.0, 3.5];
-        assert!(gather_spot(|point| {
+        assert!(gather_spot(&|point| {
             *point = previous;
             true
         }));
-        assert!(!gather_spot(|point| {
+        assert!(!gather_spot(&|point| {
             let n = Note::begin(27);
-            assert!(gather_spot(|inner| {
+            assert!(gather_spot(&|inner| {
                 *inner = [9.0; 3];
                 true
             }));
@@ -621,24 +620,11 @@ mod tests {
         drop(Note::begin(27));
         let digest = fnv(&[27, 0, 1.25f32.to_bits(), 2.0f32.to_bits(), 3.5f32.to_bits()]);
         assert_eq!(records().last(), Some(&[5, 1, digest as u32, (digest >> 32) as u32]));
-        assert!(!gather_spot(|point| {
+        assert!(!gather_spot(&|point| {
             assert_eq!(*point, previous);
             false
         }));
         reset(false, 7);
-    }
-
-    #[test]
-    fn a_search_in_flight_does_not_overwrite_a_fresh_world() {
-        assert!(gather_spot(|point| {
-            *point = [42.0; 3];
-            notes::with(|d, _| *d = Default::default());
-            true
-        }));
-        assert!(!gather_spot(|point| {
-            assert_eq!(*point, [0.0; 3]);
-            false
-        }));
     }
 
     #[test]

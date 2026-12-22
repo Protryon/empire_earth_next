@@ -154,7 +154,7 @@ fn the_queue_morphs_the_mesh_and_the_draw_restores_the_depth() {
     let mut x = LogRaster { vertices: vec![Ge3DPoint::default(); n], ..Default::default() };
     r.volcano.growth = 0.5;
     assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &mut h, &mut x), 0);
-    assert_eq!(h.rng.jitter().seed, 1);
+    assert_eq!(h.rng.jitter_seed(), 1);
     // no jitter yet (time 0 <= time 2): z between the terrain's 2 and the cone's 10
     assert_eq!(x.vertices[5], Ge3DPoint { x: 0.0, y: 0.0, z: 6.0 });
     assert_eq!(&x.calls[n..], ["bounds", "normals"]);
@@ -164,7 +164,7 @@ fn the_queue_morphs_the_mesh_and_the_draw_restores_the_depth() {
     let mut x = LogRaster { vertices: vec![Ge3DPoint::default(); n], ..Default::default() };
     run(EeGfxEffect3DOp::Queue, &mut r, &mut h, &mut x);
     assert_eq!((r.volcano.time, r.volcano.area.center.z), (301, 0.0));
-    assert_eq!(h.rng.jitter().seed, 1);
+    assert_eq!(h.rng.jitter_seed(), 1);
     assert_eq!(h.rng.random_seed(), 1);
     assert!(x.vertices.iter().enumerate().any(|(i, p)| p.x != i as f32));
     assert!(x.vertices.iter().enumerate().all(|(i, p)| (p.x - i as f32).abs() <= 0.25 && p.z == 6.0));
@@ -267,7 +267,7 @@ fn repainting_a_rising_volcano_cannot_change_the_save_or_rng() {
         };
         assert_eq!(save(&mut visible), save(&mut hidden));
     }
-    assert_eq!(h.rng.jitter().seed, 1);
+    assert_eq!(h.rng.jitter_seed(), 1);
     assert_eq!(h.rng.random_seed(), 1);
 }
 

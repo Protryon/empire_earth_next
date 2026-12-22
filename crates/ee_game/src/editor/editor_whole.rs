@@ -328,7 +328,7 @@ fn posted_move_retains_the_section_after_pickup_returns() {
     assert!(std::ptr::eq(preview.world, crate::sim_world::cell()));
     assert!(std::sync::Arc::ptr_eq(&preview.preview, &session.ghost_units));
     drop(session);
-    let _guard = preview.preview.section.lock();
+    let _guard = preview.world.ghost_section.lock();
 }
 
 impl core::fmt::Debug for SewActionRef {

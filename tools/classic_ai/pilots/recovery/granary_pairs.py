@@ -101,7 +101,7 @@ def check_modules(old, new, expected):
         raise ValueError(f"expected changes to {sorted(expected)}, got {sorted(changed)}")
 
 
-def compare(a, b, prices, label="turngranary", modules=("build.lua",), audit_skips=False):
+def compare(a, b, prices, label="turngranary", modules=("build.lua",), audit_skips=False, balances=False):
     cfg = json.loads((b / "config.json").read_text())
     seat = cfg.get("candidate_seat", 1)
     seed, = cfg["seeds"]
@@ -117,7 +117,7 @@ def compare(a, b, prices, label="turngranary", modules=("build.lua",), audit_ski
     for policy, score, folder in zip(("control", label), pair, (a, b), strict=True):
         log = folder / "game.log"
         position = territory.describe(score, log, seat, policy, withdrawals=True, metal=True,
-                                      fishing=True, supply=True, deposits=True)
+                                      fishing=True, supply=True, deposits=True, balances=balances)
         position["first_changed_tick_ms"] = change
         if audit_skips:
             position["extra_skips_same_ticks"] = skipped
@@ -140,6 +140,7 @@ if __name__ == "__main__":
     parser.add_argument("--sites", required=True, type=Path)
     parser.add_argument("--label", default="turngranary", help="candidate name in both CSVs")
     parser.add_argument("--module", action="append", help="exact set of changed filenames, default build.lua")
+    parser.add_argument("--balances", action="store_true", help="include stock and asset value at the common cutoff")
     parser.add_argument("--audit-skips", action="store_true",
                         help="on identical ticks allow and count only complete extra no_home_site requests")
     args = parser.parse_args()
@@ -148,7 +149,7 @@ if __name__ == "__main__":
     prices = bank.exchange.prices()
     modules = args.module or ["build.lua"]
     results = [record for a, b in args.pair
-               for record in compare(a, b, prices, args.label, modules, args.audit_skips)]
+               for record in compare(a, b, prices, args.label, modules, args.audit_skips, args.balances)]
     positions = [row for row, _ in results]
     requests = [site for _, rows in results for site in rows]
     if len({(row["seed"], row["seat"], row["policy"]) for row in positions}) != len(positions):

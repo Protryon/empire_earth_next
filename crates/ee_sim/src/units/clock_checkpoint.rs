@@ -39,7 +39,7 @@ impl World {
             timing,
             seed: self.gameplay_seed(),
             effects: self.shared.effect_random.random_seed(),
-            jitter: self.shared.effect_random.jitter().seed,
+            jitter: self.shared.effect_random.jitter_seed(),
         };
         Ok(image.encode())
     }
@@ -61,7 +61,7 @@ impl World {
         self.try_update_timing(|state| state.restore_timing(image.timing))?;
         self.restore_gameplay_seed(image.seed);
         self.shared.effect_random.set_random_seed(image.effects);
-        self.shared.effect_random.jitter().seed = image.jitter;
+        self.shared.effect_random.set_jitter_seed(image.jitter);
         Ok(())
     }
 }

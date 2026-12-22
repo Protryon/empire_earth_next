@@ -140,12 +140,11 @@ pub fn ee_screens_wall_terminate(
 pub fn ee_screens_gate_clear_ghosts(
     gate: &Placement<EeScreensBuildGateFields>,
     owner: &crate::sim_world::WorldCell,
-    session: &ee_sim::world::game_hooks::SharedWorld,
     sim_world: &mut ee_sim::World,
 ) {
     let (player, wall_type) = gate.get(|g| (g.player, g.wall_type));
     crate::ui_host::ui14a_direct::pl_gate_unhighlight(owner, player, wall_type, sim_world);
-    let _ghosts = session.ghost_units.section.lock();
+    let _ghosts = owner.ghost_section.lock();
     crate::gamecpp::world::clear_ghosts(owner, sim_world);
 }
 
@@ -168,10 +167,9 @@ pub fn ee_screens_gate_initialize(
 pub fn ee_screens_gate_terminate(
     gate: &Placement<EeScreensBuildGateFields>,
     owner: &crate::sim_world::WorldCell,
-    session: &ee_sim::world::game_hooks::SharedWorld,
     sim_world: &mut ee_sim::World,
 ) {
-    ee_screens_gate_clear_ghosts(gate, owner, session, sim_world);
+    ee_screens_gate_clear_ghosts(gate, owner, sim_world);
     crate::ui_host::ui14a_direct::pl_unlock_cursor();
     let (player, unit_class) = gate.get(|g| (g.player, g.unit_class));
     pl_gate_media(owner, player, unit_class, false, sim_world);

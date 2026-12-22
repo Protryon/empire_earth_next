@@ -232,8 +232,7 @@ pub(crate) fn find_in_data_path(name: &CStr, file: &mut FileHandle, sim_world: &
 /// indexes that resolved their cross-references, without a world borrow.
 pub(super) fn capture_ai_names(session: &ee_sim::ai::Session) {
     with_content(br"db\", |content| {
-        ee_sim::ai::names_db::capture(session, content, b"dbobjects");
-        ee_sim::ai::names_db::capture(session, content, b"dbtechtree");
+        ee_sim::ai::names_db::capture(session, content);
     });
 }
 

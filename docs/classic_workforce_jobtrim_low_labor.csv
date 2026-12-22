@@ -1,0 +1,5 @@
+seed,seat,policy,from_ms,through_ms,since_ms,until_ms,orders,under_30,cancels,short_steps,short_orders,unpaid_trimmed,delete_steps,workers_deleted,room_above_50,targets,excess_wood,last_target
+506,1,jobtrim,0,,0,,133,84,0,2,2,32,0,0,0,145,8,78
+508,1,jobtrim,0,,0,,156,53,0,1,1,17,0,0,0,145,39,150
+511,2,jobtrim,0,,0,,182,36,0,3,4,7,0,0,0,130,22,27
+517,2,jobtrim,0,,0,,186,64,0,7,8,21,0,0,0,145,53,91

@@ -168,3 +168,46 @@ covercrew - army@180185c136 civ@180185c136 +
 bankwatch - units@180185c136 +
 heldguard - units@180185c136 +
 backupgrain - build@ab0824fb50 econ@ab0824fb50
+byminute - units@180185c136 +
+onefromrate - units@180185c136 +
+duedate onefromrate +
+quietmetal - units@180185c136 +
+minuterest onefromrate +
+sync onefromrate +
+syncmean sync +
+keepmetal - units@180185c136 +
+syncmetal syncmean +
+syncanchor syncmean +
+pace syncanchor +
+paceguard pace +
+syncpay - units@180185c136 +
+standrate syncpay +
+firstdate syncpay +
+grossrate syncpay +
+afterbronze syncpay +
+clearplots backupgrain +
+routelog - militia@e895f9c1fa +
+rushout routelog +
+holdclear routelog +
+keepheading routelog +
+woodpause - units@e895f9c1fa +
+bankcrew woodpause +
+mealcrew bankcrew +
+jobcrew - units@e895f9c1fa resource@9fce4d05ec +
+jobhalf jobcrew +
+jobtrim jobcrew +
+jobtrim24 jobtrim +
+jobwood jobtrim +
+jobsteady jobwood +
+jobfresh jobwood +
+armyspace - army@09c3311c51 +
+freshsteady jobsteady +jobfresh
+fieldgun - militia@e895f9c1fa +
+jobmeal freshsteady econ@ab0824fb50 +
+jobfixed freshsteady +
+jobrate freshsteady +
+fixedmeal jobfixed econ@ab0824fb50 +jobmeal
+ratecrew jobrate econ@ab0824fb50 +jobmeal
+freshmeal jobfresh econ@ab0824fb50 +jobmeal
+jobplan - army@94f63669da econ@27006e662e resource@27006e662e units@27006e662e
+jobspend jobplan +
