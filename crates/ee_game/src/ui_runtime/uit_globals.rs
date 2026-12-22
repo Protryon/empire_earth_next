@@ -1,5 +1,5 @@
 //! The UI thread's shims over the game's globals and Rust exports, answered in Rust (LLE/UI round 12):
-//! `EEUserInterface.cpp`'s one-statement shims that read a global the Rust stores (gamecpp globals.rs) or call an
+//! `EEUserInterface.cpp`'s one-statement shims that read a session's value or call an
 //! export of another Rust module (the ghosts, the tech tree, the button objects, the physics' clock, the computer
 //! players). Each is the shim's statement; the logic over [`Cpp`](crate::ui_host::game_cpp::Cpp) is unchanged.
 

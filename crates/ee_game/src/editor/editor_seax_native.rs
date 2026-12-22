@@ -359,7 +359,7 @@ pub(crate) fn native(
             crate::gamecpp::map::prepare_save(owner?, sim_world);
             0
         }
-        DEFAULT_TERRAIN => crate::gamecpp::globals::get!(gDefaultTerrain) as isize,
+        DEFAULT_TERRAIN => crate::gamecpp::db_media::default_terrain() as isize,
         EE_SCREENS_SEAX_FOLLOW_529066 => {
             sim_world.shared.camera.set_scene_current(false);
             0

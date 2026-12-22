@@ -179,7 +179,6 @@ mod texture_pack_scan_tests;
 // ---- round 12, fork D: the Empire Earth directory (EECore11OpB)
 //
 /// cbindgen:ignore
-pub mod globals;
 pub mod posix_main;
 pub mod teams;
 /// cbindgen:ignore
