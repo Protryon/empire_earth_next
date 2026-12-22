@@ -3,7 +3,7 @@
 //! before a callback can run another effect.
 use super::run_state::EeScenarioRunState;
 use super::unit_change::UnitMutation;
-use crate::ids::UnitClassHandle;
+use crate::ids::{PlayerHandle, UnitClassHandle};
 use crate::scenario::fields::EeScenarioObjectFields;
 use crate::units::atc::Airport;
 use ee_base::math::types::{Ge2DPoint, GeTransformation, GeVector};
@@ -277,12 +277,12 @@ impl<'a> CreationView<'a> {
         }
     }
 
-    pub(super) fn is_wall(&self, owner: u64, class: Option<UnitClassHandle>) -> bool {
+    pub(super) fn is_wall(&self, owner: PlayerHandle, class: Option<UnitClassHandle>) -> bool {
         use crate::units::player::PlayerQuery;
         let world = self.0;
         let tech = world.unit_classes().by_handle(class).map_or(0, |k| k.fields.mTechnology);
         crate::tech::nodes::PlayerTechnology(tech)
-            .read(world, owner)
+            .read(world, owner.raw_u64())
             .and_then(|n| world.tech().node_data(n))
             .is_some_and(|d| d.fields.mKind == 6)
     }
@@ -750,7 +750,7 @@ mod live {
         scene: views::ScenarioContext<'_>,
         run: &mut EeScenarioRun,
         class: Option<UnitClassHandle>,
-        owner: u64,
+        owner: PlayerHandle,
         sim_world: &mut crate::World,
     ) -> u64 {
         let point = &mut run.state.mCreateLocation;
@@ -759,7 +759,7 @@ mod live {
         units::uu_ffi::plan_wall_in(
             scene.owner(),
             ([point.x, point.y], [point.x, point.y]),
-            (class, owner),
+            (class, owner.raw_u64()),
             units::uu_world::WallPlacement::Complete(&mut |u, sim_world| finish_building(scene.owner(), u, sim_world)),
             true,
             &mut run.wall_pieces,
@@ -797,9 +797,9 @@ mod live {
     enum SpawnAction {
         Generate(u32, crate::scenario::fields::EeScenarioObjectFields),
         Search(Request, Option<UnitClassHandle>, crate::scenario::placement::Search),
-        Create(Request, Option<UnitClassHandle>, Option<u64>),
+        Create(Request, Option<UnitClassHandle>, Option<PlayerHandle>),
         Prepare(Request, u64, Preparation),
-        Publish(crate::ids::ScenarioElementId, u64, u64),
+        Publish(crate::ids::ScenarioElementId, u64, Option<PlayerHandle>),
         Change(u64, PendingChange),
         Done(CreatedUnit),
     }
@@ -847,11 +847,7 @@ mod live {
                 }
                 Self::Prepare(request, unit, stage) => match phase.unit(unit.into(), stage) {
                     Some(action) => SpawnAction::Prepare(request, unit, action),
-                    None => SpawnAction::Publish(
-                        request.object,
-                        unit,
-                        phase.roster_slot(request.player as usize).unwrap_or_default(),
-                    ),
+                    None => SpawnAction::Publish(request.object, unit, phase.roster_slot(request.player as usize)),
                 },
                 Self::Ground(object, unit) => match phase.unit(unit.into(), GroundCreated(object)) {
                     Ok(created) => SpawnAction::Done(created),
@@ -944,7 +940,13 @@ mod live {
                     Spawn::Prepare(request, unit, Creation::Oriented)
                 }
                 SpawnAction::Publish(object, unit, recipient) => {
-                    units::player_units::add_pending_units(scene.owner(), recipient, false, true, sim_world);
+                    units::player_units::add_pending_units(
+                        scene.owner(),
+                        PlayerHandle::opt_u64(recipient),
+                        false,
+                        true,
+                        sim_world,
+                    );
                     units::placement::flush_in(scene.owner(), sim_world);
                     Spawn::Ground(object, unit)
                 }
@@ -1241,7 +1243,7 @@ mod tests {
             let creation = CreationView::new(world);
             let class = creation.class(&search, 0, None);
             assert_ne!(class, None);
-            assert!(!creation.is_wall(0, class));
+            assert!(!creation.is_wall(PlayerHandle::fixture(1), class));
             assert!(matches!(
                 CreationView::new(world).placed_unit(handle, Some(object)),
                 Err(PendingChange { target, change, maximum: 42, random: true })

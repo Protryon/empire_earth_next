@@ -80,8 +80,8 @@ impl StormTarget {
             return None;
         }
         let complex = world.units().get(part.unit.mComplexUnit?)?;
-        let owner = world.player_handle(complex.rts.mPlayer?);
-        let player = world.player_handle(target.rts.mPlayer?);
+        let owner = world.player_key(complex.rts.mPlayer?);
+        let player = world.player_key(target.rts.mPlayer?);
         if owner == player {
             return None;
         }
@@ -95,7 +95,7 @@ impl StormTarget {
         Some(Self {
             id: target.rts.mUnitID,
             complex: complex.as_handle(),
-            nature: player == Roster::Slot(0).resolve(world),
+            nature: player == Roster::Slot(0).resolve_key(world),
         })
     }
 

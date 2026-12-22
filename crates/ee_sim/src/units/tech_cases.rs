@@ -339,7 +339,7 @@ impl PreloadPost {
 
 enum ResearchUnload {
     Deferred(PreloadPost),
-    Immediate(to::MediaUnload, usize),
+    Immediate(to::MediaUnload, Option<crate::ids::PlayerHandle>),
 }
 
 /// Production completion clears the effect before resetting the timer.
@@ -448,7 +448,10 @@ impl ResearchChange {
                 if let Some(current) = current {
                     let node = current.node.expect("a live tech node");
                     if let Some(media) = to::MediaUnload::read(step.world.tech(), node) {
-                        return Continue(ResearchUnload::Immediate(media, current.player as usize));
+                        return Continue(ResearchUnload::Immediate(
+                            media,
+                            crate::ids::PlayerHandle::from_u64(current.player),
+                        ));
                     }
                 }
             }

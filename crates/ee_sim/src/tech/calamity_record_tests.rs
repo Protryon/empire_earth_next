@@ -436,7 +436,7 @@ fn cast_holds_the_caster_before_media_and_samples_the_live_target_afterwards() {
     let start = admission.pending.expect("warp starts in simulation");
     assert!(w.take_outputs().is_none());
     let media = start.begin(&mut w).unwrap();
-    assert_eq!((media.head.links.mClass, media.player), (17, Some(w.player_handle(seat))));
+    assert_eq!((media.head.links.mClass, media.player), (17, Some(w.player_key(seat))));
     assert_eq!((w.units().holders(caster), w.units().holders(target)), (Some(2), Some(1)));
     let unit = w.units_mut().get_mut(target).unwrap();
     unit.rts.mTileX = 5;
@@ -507,7 +507,7 @@ fn sound_unload_selects_caster_before_the_consumer_can_transfer_it() {
     let first = PlayerId::new(1).unwrap();
     world.set_player(first, Box::new(Player::new()));
     world.set_player(PlayerId::new(2).unwrap(), Box::new(Player::new()));
-    let player = world.player_handle(first);
+    let player = world.player_key(first).unwrap();
     let (caster, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     world.units_mut().get_mut(caster).unwrap().rts.mPlayer = Some(first);
     let sample = Arc::new(SoundRecord::new(Default::default()));
@@ -516,13 +516,13 @@ fn sound_unload_selects_caster_before_the_consumer_can_transfer_it() {
     let class = ClassSnapshot { kind: kind::HURRICANE, unit_class: 4, sounds: [7, 0], ..Default::default() };
     (&owner as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| class.unload_assets(&owner, handle, sim_world));
-    assert_ne!(owner.store.inspect(|world| media_player(world, handle)), player);
+    assert_ne!(owner.store.inspect(|world| media_player(world, handle)), Some(player));
     assert_eq!(
         owner.events.into_inner().unwrap(),
         [
             Output::SoundMedia { handle: 7, load: false },
-            Output::UpgradeMedia(UpgradeRequest::slot(player, 4, Request::Unload)),
-            Output::UpgradeMedia(UpgradeRequest::slot(player, 4, Request::UnloadButtons))
+            Output::UpgradeMedia(UpgradeRequest::slot(player.raw_u64(), 4, Request::Unload)),
+            Output::UpgradeMedia(UpgradeRequest::slot(player.raw_u64(), 4, Request::UnloadButtons))
         ]
     );
 }

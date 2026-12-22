@@ -5,6 +5,7 @@ use super::events::{
     EE_CP_FAVORITE_SEA as SEA, EE_CP_FAVORITE_SPACE as SPACE,
 };
 use super::{player_ops as ops, Selection};
+use crate::ids::PlayerHandle;
 use crate::units::player::PlayerMutation;
 use std::collections::BTreeMap;
 
@@ -91,7 +92,7 @@ fn screen(w: &crate::World, player: &crate::world::Player, domain_kind: i32) -> 
             let scope = super::place_capture::placement_in(
                 w,
                 &player.ai_session().recording,
-                player.as_handle(),
+                player.handle(),
                 ops::plce::COUNT_OWN,
             );
             let placements = owned.get_or_insert_with(|| super::place_world::owned_placements_in(w, player));
@@ -124,7 +125,7 @@ impl Favorites {
     pub(super) fn advance(
         &mut self,
         world: &mut crate::World,
-        player: u64,
+        player: PlayerHandle,
         mut selected: Option<u32>,
     ) -> Option<Lines> {
         let order = if self.restore { [AIR, LAND, SEA, SPACE] } else { [LAND, SEA, AIR, SPACE] };
@@ -192,7 +193,7 @@ mod tests {
         f.mFavoriteLandType = 11;
         f.mFavoriteSeaType = 12;
         f.mFavoriteSpaceType = 13;
-        let player = world.register_unplaced_player(owner);
+        let player = crate::ids::PlayerHandle::from_u64(world.register_unplaced_player(owner)).unwrap();
         let mut pass = Favorites::new(false);
         assert!(pass.advance(&mut world, player, Some(25)).is_none());
         assert!(pass.advance(&mut world, player, None).is_none());
@@ -211,7 +212,7 @@ mod tests {
         f.mFavoriteLandType = 11;
         f.mFavoriteSeaType = 12;
         f.mFavoriteSpaceType = 13;
-        let player = world.register_unplaced_player(owner);
+        let player = crate::ids::PlayerHandle::from_u64(world.register_unplaced_player(owner)).unwrap();
         world.unit_classes_mut().insert(crate::ids::ClassId::new(12), crate::world::UnitClass::new());
         assert!(Favorites::new(true).advance(&mut world, player, None).is_none());
         let f = &world.player_by_handle(player).unwrap().computer().unwrap().fields;

@@ -304,7 +304,7 @@ impl EditorClassMedia {
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum GoalFinish {
-    Computer(u64),
+    Computer(crate::ids::PlayerHandle),
     Done,
     Leave(crate::ids::GroupId),
 }
@@ -315,9 +315,8 @@ impl super::step::UnitStep<'_> {
     pub(super) fn finish_goal(&mut self) -> GoalFinish {
         let Some(id) = self.key else { return GoalFinish::Done };
         let player = self.world.units().get(id).and_then(|u| u.rts.mPlayer);
-        let owner = super::rec::player_handle_in(self.world, player);
-        if self.world.player_by_handle(owner).is_some_and(crate::world::Player::is_computer) {
-            return GoalFinish::Computer(owner);
+        if let Some(owner) = player.and_then(|id| self.world.player(id)).filter(|p| p.is_computer()) {
+            return GoalFinish::Computer(owner.handle());
         }
         let Some(u) = self.world.units_mut().get_mut(id) else { return GoalFinish::Done };
         u.complex.mIsDetachedFromAI = false;

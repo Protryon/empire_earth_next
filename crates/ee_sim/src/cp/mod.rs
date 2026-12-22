@@ -70,13 +70,14 @@ pub mod town_game;
 mod town_tests;
 pub mod town_world;
 
+use crate::ids::PlayerHandle;
 use crate::units::player::PlayerMutation;
 
 /// Loading and save capture resolve slots in the installed roster only.
 /// Direct player handles (e.g. herd save) may also refer to a staged player.
 pub(crate) enum Owner {
-    Player(u64),
-    Installed(u64),
+    Player(PlayerHandle),
+    Installed(PlayerHandle),
     Slot(u32),
 }
 
@@ -121,7 +122,7 @@ impl Selection for Owner {
     fn select_in(self, world: &crate::World) -> Option<&crate::world::Player> {
         match self {
             Self::Player(handle) => world.player_by_handle(handle),
-            Self::Installed(handle) => world.player(world.player_id_of_addr(handle as usize)?),
+            Self::Installed(handle) => world.player(world.player_id_of_addr(handle)?),
             Self::Slot(index) => world.player(crate::ids::PlayerId::from_index(index as usize)?),
         }
     }
@@ -217,15 +218,16 @@ mod access_tests {
     #[test]
     fn saves_can_read_unplaced_owners_but_rosters_and_captures_cannot() {
         let mut world = crate::World::new();
-        let player = world.register_unplaced_player(Box::new(Player::new()));
+        let player =
+            crate::ids::PlayerHandle::from_u64(world.register_unplaced_player(Box::new(Player::new()))).unwrap();
         let slot = crate::ids::PlayerId::from_index(2).unwrap();
-        world.stage_player(slot, player as usize);
-        assert_eq!(Owner::Player(player).select_in(&world).unwrap().as_handle(), player);
+        world.stage_player(slot, player.raw());
+        assert_eq!(Owner::Player(player).select_in(&world).unwrap().handle(), player);
         assert!(Owner::Slot(2).select_in(&world).is_none());
         assert!(Owner::Installed(player).select_in(&world).is_none());
-        world.install_player_from_handle(slot, player);
-        assert_eq!(Owner::Slot(2).select_in(&world).unwrap().as_handle(), player);
-        assert_eq!(Owner::Installed(player).select_in(&world).unwrap().as_handle(), player);
+        world.install_player_from_handle(slot, player.raw_u64());
+        assert_eq!(Owner::Slot(2).select_in(&world).unwrap().handle(), player);
+        assert_eq!(Owner::Installed(player).select_in(&world).unwrap().handle(), player);
     }
 
     #[test]
@@ -282,9 +284,9 @@ mod access_tests {
             let mut cp = Box::new(crate::world::player::ComputerPlayer::new());
             cp.fields.mPopulationCap = cap;
             player.computer = Some(cp);
-            let player_handle = world.register_unplaced_player(player);
+            let player_handle = crate::ids::PlayerHandle::from_u64(world.register_unplaced_player(player)).unwrap();
             let slot = crate::ids::PlayerId::from_index(1).unwrap();
-            world.install_player_from_handle(slot, player_handle);
+            world.install_player_from_handle(slot, player_handle.raw_u64());
 
             let mut unit = Box::new(Unit::new(true));
             unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
@@ -301,7 +303,7 @@ mod access_tests {
         assert_eq!(previous, Some((50, 12)));
 
         let (selected_a, matched_uid_a) = (Owner::Slot(1), UnitKey::Id(unit_id_a)).select_in(&world_a).unwrap();
-        assert_eq!(selected_a.as_handle(), player_a);
+        assert_eq!(selected_a.handle(), player_a);
         assert_eq!(selected_a.computer().unwrap().fields.mPopulationCap, 125);
         assert!(selected_a.computer().unwrap().fields.mActive);
         assert_eq!(
@@ -310,7 +312,7 @@ mod access_tests {
         );
 
         let (selected_b, matched_uid_b) = (Owner::Slot(1), UnitKey::Id(unit_id_b)).select_in(&world_b).unwrap();
-        assert_eq!(selected_b.as_handle(), player_b);
+        assert_eq!(selected_b.handle(), player_b);
         assert_eq!(selected_b.computer().unwrap().fields.mPopulationCap, 200);
         assert!(!selected_b.computer().unwrap().fields.mActive);
         assert_eq!(
@@ -335,8 +337,8 @@ mod access_tests {
             let mut cp = Box::new(crate::world::player::ComputerPlayer::new());
             cp.fields.mPopulationCap = cap;
             player.computer = Some(cp);
-            let player_handle = world.register_unplaced_player(player);
-            world.install_player_from_handle(slot, player_handle);
+            let player_handle = crate::ids::PlayerHandle::from_u64(world.register_unplaced_player(player)).unwrap();
+            world.install_player_from_handle(slot, player_handle.raw_u64());
 
             let mut unit = Box::new(Unit::new(true));
             unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
@@ -356,7 +358,7 @@ mod access_tests {
             (Owner::Slot(1), LiveUnit(UnitKey::Id(uid))).read_in(world, |_, (player, view)| {
                 let cap = player.computer().unwrap().fields.mPopulationCap;
                 (
-                    player.as_handle(),
+                    player.handle(),
                     cap,
                     view.rts_fields().mTileX,
                     view.rts_fields().mTileY,
@@ -371,12 +373,12 @@ mod access_tests {
         // Handle-based Selection::read_in resolves only in the owning World.
         assert_eq!(
             (Owner::Installed(player_a), UnitKey::Handle(unit_handle_a))
-                .read_in(&world_a, |w, (p, id)| { (p.as_handle(), w.units().get(id).unwrap().unit.mHitPoints) }),
+                .read_in(&world_a, |w, (p, id)| { (p.handle(), w.units().get(id).unwrap().unit.mHitPoints) }),
             Some((player_a, 150)),
         );
         assert_eq!(
             (Owner::Installed(player_b), UnitKey::Handle(unit_handle_b))
-                .read_in(&world_b, |w, (p, id)| { (p.as_handle(), w.units().get(id).unwrap().unit.mHitPoints) }),
+                .read_in(&world_b, |w, (p, id)| { (p.handle(), w.units().get(id).unwrap().unit.mHitPoints) }),
             Some((player_b, 420)),
         );
         assert!((Owner::Player(player_a), UnitKey::Id(unit_id_b)).read_in(&world_b, |_, _| ()).is_none());

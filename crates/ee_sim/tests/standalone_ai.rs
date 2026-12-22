@@ -860,7 +860,7 @@ fn unstarted_seat(scenario: bool) -> (Arc<WorldStore>, PlayerHandle) {
         cp.fields.mIsStarted = false;
         cp.fields.mExtraResources = 7;
         cp.fields.mLists = Some(Box::default());
-        cp.objects.placement = Some(Arc::new(EeCpPlacementObj::new(player.raw_u64())));
+        cp.objects.placement = Some(Arc::new(EeCpPlacementObj::new(player)));
         assert!(schedule::start_installed_players(world).is_err());
         world.population_rules = Some(PopulationRules { lobby_difficulty: 1, ..POPULATION });
         world.standalone_options = Some(EeAppOptionsFields {
@@ -880,7 +880,7 @@ fn restored_inactive_seat_defers_only_its_first_start_until_activation() {
     for started in [false, true] {
         let (store, player) = unstarted_seat(true);
         store.update(|world| {
-            set_active_in(world, player.raw_u64(), false);
+            set_active_in(world, player, false);
             let cp = world.player_mut(slot).unwrap().computer_mut().unwrap();
             cp.fields.mIsStarted = started;
             let placement = cp.objects.placement.take();
@@ -898,7 +898,7 @@ fn restored_inactive_seat_defers_only_its_first_start_until_activation() {
             });
         }
         assert_eq!(store.inspect(schedule::snapshot).next_time, 2500);
-        store.update(|world| set_active_in(world, player.raw_u64(), true));
+        store.update(|world| set_active_in(world, player, true));
         for tick in 4..=7 {
             play(&store, tick, &mut ReplyReplay::default());
             store.inspect(|world| {
@@ -1003,7 +1003,8 @@ fn restored_strategy_uses_installed_resources_and_commits_the_same_actions() {
             cp.fields.mLists = Some(Box::default());
             cp.fields.mPopulationCap = 0;
             cp.fields.mNextPopulationTime = 0;
-            cp.objects.placement = Some(Arc::new(EeCpPlacementObj::new(handle)));
+            cp.objects.placement =
+                Some(Arc::new(EeCpPlacementObj::new(ee_sim::ids::PlayerHandle::from_u64(handle).unwrap())));
         });
     }
     live.update(schedule::collect_computer_players);
@@ -1473,7 +1474,7 @@ fn installed_placement_uses_the_worker_footprint_and_remembered_threats() {
         let (store, player, worker) = citizen_session(14, false);
         store.update(|world| {
             let p = world.player_by_handle_mut(player).unwrap();
-            let mut sites = EeCpPlacementObj::new(player.raw_u64());
+            let mut sites = EeCpPlacementObj::new(player);
             sites.town = [7, 7];
             p.computer_mut().unwrap().objects.placement = Some(Arc::new(sites));
             world.units_mut().get_by_handle_mut(worker).unwrap().rts.mTile = Some(ee_sim::ids::TilePos::new(2, 2));
@@ -2827,7 +2828,7 @@ fn installed_warship_hit_orders_a_retreat_and_respects_the_match_clock() {
         let defender = world.player_by_handle_mut(player).unwrap();
         defender.kind.mKind = EeUnitsPlayerKindTag::Computer;
         defender.saved.mEnemies[5] = 1;
-        let mut placement = EeCpPlacementObj::new(player.raw_u64());
+        let mut placement = EeCpPlacementObj::new(player);
         placement.town = [5, 4];
         defender.computer_mut().unwrap().objects.placement = Some(Arc::new(placement));
         let mut class = UnitClass::new();

@@ -347,8 +347,8 @@ fn relation_in(world: &crate::World, player: i32, other: i32) -> i32 {
     let at = |i: i32| super::area_manager::player_at(world, i as usize);
     let p = at(player);
     let q = at(other);
-    let a = p.map_or(0, |v| v.handle());
-    let b = q.map_or(0, |v| v.handle());
+    let a = p.map(|v| v.key());
+    let b = q.map(|v| v.key());
     let mut bits = if a == b { ae::EE_AREA_EFFECT_SAME | ae::EE_AREA_EFFECT_ALLIED } else { 0 };
     if a != b && world.player_by_handle(a).zip(world.player_by_handle(b)).is_some_and(|(p, q)| p.is_allied_with(q)) {
         bits |= ae::EE_AREA_EFFECT_ALLIED;

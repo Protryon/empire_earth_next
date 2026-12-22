@@ -1,5 +1,6 @@
 //! The town over a fake world: buildings by address, the tile set and hull as a list.
 
+use crate::ids::PlayerHandle;
 use std::collections::BTreeMap;
 
 use super::town::*;
@@ -25,7 +26,7 @@ impl World {
             unit_type: unit_type as _,
             area_x: x as _,
             area_y: y as _,
-            player: PLAYER,
+            player: PlayerHandle::from_u64(PLAYER),
             ..Default::default()
         };
         self.units.insert(p, u);

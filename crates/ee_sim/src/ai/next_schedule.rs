@@ -197,7 +197,7 @@ impl Micro {
             return None;
         }
         if let Some(&player) = s.players.get(s.cursor.next_player as usize) {
-            if let Some(seat) = ScheduledPlayer::active_in(w, player.0.raw_u64()) {
+            if let Some(seat) = ScheduledPlayer::active_in(w, player.0) {
                 return Some(Work::Strategy(player, seat));
             }
         }

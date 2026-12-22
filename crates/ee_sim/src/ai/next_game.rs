@@ -1188,7 +1188,7 @@ impl ViewInputs {
                 }
                 site.room = (site.capacity - site.workers).max(0);
             } else {
-                let t = crate::cp::place_game::strategy_center(world, g.me_handle.0.raw_u64(), k);
+                let t = crate::cp::place_game::strategy_center(world, g.me_handle.0, k);
                 site.x = t[0];
                 site.y = t[1];
             }

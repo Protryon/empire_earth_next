@@ -100,8 +100,8 @@ impl<'a> Document<'a> {
             TextSlot::NewName => &mut elem.as_effect_mut()?.mNewName,
         })
     }
-    fn player_handle(&self, index: u32) -> Option<u64> {
-        self.view?.player_handle(index as usize)
+    fn player_handle(&self, index: u32) -> Option<crate::ids::PlayerHandle> {
+        self.view?.player_key(index as usize)
     }
 }
 

@@ -65,15 +65,19 @@ The four left are not unit classes. `ag.rs` and two in `commands.rs` carry the c
 
 ## Players, slice by slice
 
-`player: u64` becomes `PlayerHandle`, or `Option<PlayerHandle>` where the old code could pass 0. The order is the network session, the network commands, `ai/`, `cp/`, `scenario/` with `tech/` and `combat/`, and `units/` last.
+`player: u64` becomes `PlayerHandle`, or `Option<PlayerHandle>` where the old code could pass 0. The order is the network session, the network commands, `ai/`, then `cp/`, `scenario/` and `tech/` together, and `units/` last. `combat/` goes with the path search.
 
 - Typed getters stand beside the integer ones until the last integer caller is gone: `Player::handle` beside `as_handle`, `World::player_key` beside `player_handle`, `PlayerView::key` beside `handle`, `WorldView::player_key` beside `player_handle`, `Roster::resolve_key` beside `resolve`. Changing an integer getter in place spread one slice over 153 files.
 - `PlayerKey` (`ids.rs`) lets a lookup take a `PlayerHandle`, an `Option<PlayerHandle>` or, for now, an integer. Deleting its integer forms at the end finds every caller that is left.
 - List what 0 means in a function before you type its argument. `Some(0)` and `None` were sometimes two answers: `conversion_owner` in `scenario/event.rs` uses `Some(0)` for "the published slot is empty", which becomes `Some(None)`.
 - An improvement for a unit whose owner slot holds no player no longer asks `can_buy`, so it writes no decision trace line. Asking on behalf of player 0 was an accident of the zero handle.
 - `CpHandle`, a computer player's seat, holds a `PlayerHandle` and has no default. A script host without a seat has no bindings either, so the two are one `Option` in its `Config`.
+- In `cp/` the computer player's context (`EeCpPlaceCtx`) and the capture scopes hold a `PlayerHandle`, so no function checks it again.
+- `PlayerQuery::read` in `units/player.rs` still takes a `u64`. The eight queries in `scenario/` and `tech/` that implement it convert at that edge until `units/` is done.
+- `register_unplaced_player` and `name_player` still return a `u64`, because their callers are mostly the tests of `units/`. The tests converted here wrap the result.
+- A file import in `tech/civ_session.rs` takes `impl Into<Roster>`: the campaign may call it without a player.
 
-Counts of `grep -rnE "\bplayer: u64" crates/ee_sim/src`: 1,096 at `306193242a`, 1057 with the network commands and `ai/` done.
+Counts of `grep -rnE "\bplayer: u64" crates/ee_sim/src`: 1,096 at `306193242a`, 1,057 with the network commands and `ai/` done, 909 with `cp/`, `scenario/` and `tech/`.
 
 ## Traps
 

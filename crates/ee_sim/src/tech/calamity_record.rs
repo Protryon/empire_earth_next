@@ -74,6 +74,7 @@ pub struct EeCalamityTail {
     pub mTilePlaceHolder1: EeCalamityTile,
 }
 
+use crate::ids::PlayerHandle;
 use crate::world::heads::CalamityHead;
 
 impl CalamityHead {
@@ -182,13 +183,13 @@ impl Destruction {
     }
 }
 
-pub fn media_player(world: &crate::World, caster: u64) -> u64 {
+pub fn media_player(world: &crate::World, caster: u64) -> Option<PlayerHandle> {
     let player = if caster == 0 {
         crate::ids::PlayerId::new(0)
     } else {
         world.units().get_by_handle(caster).and_then(|unit| unit.rts.mPlayer)
     };
-    player.map_or(0, |id| world.player_handle(id))
+    player.and_then(|id| world.player_key(id))
 }
 
 /// Database and unit IDs as received from a goal or scenario command.
@@ -496,10 +497,11 @@ impl ClassSnapshot {
         &self,
         owner: &dyn GameWorld,
         shared: &crate::world::game_hooks::SharedWorld,
-        player: u64,
+        player: Option<PlayerHandle>,
         phase: AssetPhase,
         sim_world: &mut crate::World,
     ) {
+        let player = PlayerHandle::opt_u64(player);
         use crate::units::upgrade_media::{Request, UpgradeRequest, EE_UNITS_UPGRADE_MEDIA_LOAD};
         use cc::ClassAsset;
         for asset in self.assets() {
@@ -557,7 +559,7 @@ impl ClassSnapshot {
         let mut player = None;
         // A missing row cannot call back. Sample the player only when the
         // first delivery is committed, before control returns to the game.
-        let mut deliver = |request: MediaRequest, player: &mut Option<u64>| {
+        let mut deliver = |request: MediaRequest, player: &mut Option<Option<PlayerHandle>>| {
             let caster = (needs_player && player.is_none()).then_some(caster);
             if let Some(selected) = request.submit_with_caster(owner, caster, sim_world) {
                 *player = Some(selected);
@@ -584,9 +586,11 @@ impl ClassSnapshot {
                     };
                     let index = index as u32 as usize;
                     if let Some(player) = player {
-                        UpgradeRequest::slot(player, index, Request::Unload).submit(owner, sim_world);
+                        UpgradeRequest::slot(PlayerHandle::opt_u64(player), index, Request::Unload)
+                            .submit(owner, sim_world);
                         if buttons {
-                            UpgradeRequest::slot(player, index, Request::UnloadButtons).submit(owner, sim_world);
+                            UpgradeRequest::slot(PlayerHandle::opt_u64(player), index, Request::UnloadButtons)
+                                .submit(owner, sim_world);
                         }
                     } else {
                         UpgradeRequest::unload_cast(caster, index, buttons).submit(owner, sim_world);
@@ -865,7 +869,8 @@ enum TargetBinding<'a> {
 struct CastMedia<'a> {
     target: TargetBinding<'a>,
     class: &'a ClassSnapshot,
-    player: Option<u64>,
+    /// Whose assets to load; the outer level is `None` when nothing is to be loaded.
+    player: Option<Option<PlayerHandle>>,
     head: Box<CalamityHead>,
 }
 
@@ -924,7 +929,7 @@ impl<'a> CastBinding<'a> {
             // Published Gaia may precede installation of the saved players.
             Some(
                 crate::world::WorldView::from_world(world)
-                    .map_or_else(|| media_player(world, 0), |view| view.player(0).map_or(0, |player| player.handle())),
+                    .map_or_else(|| media_player(world, 0), |view| view.player(0).map(|player| player.key())),
             )
         } else {
             None
@@ -2145,11 +2150,13 @@ impl RepairedCasts {
     fn retain_saved(world: &mut crate::World, id: u32) -> u64 {
         let slot = (id >> 24) as usize;
         let player = match crate::world::WorldView::from_world(world) {
-            Some(view) if slot < view.num_players() as usize => view.player(slot).map_or(0, |player| player.handle()),
+            Some(view) if slot < view.num_players() as usize => view.player(slot).map(|player| player.key()),
             Some(_) => return 0,
-            None => crate::ids::PlayerId::from_index(slot).map_or(0, |player| world.player_handle(player)),
+            None => crate::ids::PlayerId::from_index(slot).and_then(|player| world.player_key(player)),
         };
-        let Some(unit) = crate::units::player_units::player_unit_in(world, player, id) else { return 0 };
+        let Some(unit) = crate::units::player_units::player_unit_in(world, PlayerHandle::opt_u64(player), id) else {
+            return 0;
+        };
         let handle = unit.as_handle();
         let key = world.units().id_of_handle(handle).expect("live saved unit");
         world.units_mut().add_holder(key).expect("saved unit holder");

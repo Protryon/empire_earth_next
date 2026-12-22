@@ -699,6 +699,12 @@ impl From<Option<PlayerHandle>> for Roster {
     }
 }
 
+impl From<PlayerHandle> for Roster {
+    fn from(player: PlayerHandle) -> Self {
+        Self::Player(player.raw_u64())
+    }
+}
+
 impl From<u64> for Roster {
     fn from(player: u64) -> Self {
         Self::Player(player)

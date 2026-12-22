@@ -51,7 +51,7 @@ impl CaptureFiles for Files {
         let object = match target {
             CaptureSave::Element(_, id) => id.to_raw(),
             CaptureSave::Manager(id) => id.to_raw(),
-            CaptureSave::Groups(player) => player,
+            CaptureSave::Groups(player) => player.raw_u64(),
         };
         let _ = file.state_mut().write(&object.to_le_bytes());
         if let Some((manager, next)) = self.replace_next.take() {
@@ -683,7 +683,7 @@ fn effect_roster_preserves_empty_slots_and_pending_then_running_group_counts() {
     });
     let handle = world.register_unplaced_player(player);
     let mut record = Record::payload(tag(b"SMEW"));
-    effect_players(&mut record, &world, &[0, handle]);
+    effect_players(&mut record, &world, &[None, crate::ids::PlayerHandle::from_u64(handle)]);
     let values = words(&record);
     assert_eq!(&values[..3], &[2, 0, 1]);
     // Player result and flags, then one enemy word per slot precede the counts.
@@ -762,7 +762,7 @@ fn player_attribute_uses_the_retained_slot_and_saves_groups_before_pending() {
     let (handle, manager, pending) = write_world(|world| {
         let mut player = Box::new(crate::world::Player::new());
         player.saved.mResourceCaps[0] = 72;
-        let handle = world.register_unplaced_player(player);
+        let handle = crate::ids::PlayerHandle::from_u64(world.register_unplaced_player(player)).unwrap();
         let store = world.scenario_mut();
         let manager = store.new_manager();
         let pending = store.new_element(ScenarioElementKind::Effects);
@@ -770,7 +770,7 @@ fn player_attribute_uses_the_retained_slot_and_saves_groups_before_pending() {
         (handle, manager, pending)
     });
     let mut header = Box::<crate::world::view_tests::FakeWorld>::default();
-    header.rts.mPlayers[2] = handle as usize;
+    header.rts.mPlayers[2] = handle.raw();
     let mut table = Table { manager: manager.to_raw(), seed: 91, header: Some(header), ..Default::default() };
     crate::scenario::world_views::fixture_scene(None)
         .owner()
@@ -786,7 +786,7 @@ fn player_attribute_uses_the_retained_slot_and_saves_groups_before_pending() {
     ));
     drop(table);
     write_world(|world| {
-        world.take_player_by_addr(handle as usize);
+        world.take_player_by_addr(handle.raw());
         world.scenario_mut().remove_manager(manager);
         world.scenario_mut().remove_element(pending);
     });

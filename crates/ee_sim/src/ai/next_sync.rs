@@ -114,7 +114,8 @@ fn installed_checksum_follows_owned_computer_records_without_live_links() {
     let mut p = Box::new(crate::world::Player::new_computer());
     p.rts.mPlayerID = 2;
     p.saved.mResourceCaps[6] = 5;
-    let mut place = crate::cp::placement::EeCpPlacementObj::new(w.name_player(&mut p));
+    let mut place =
+        crate::cp::placement::EeCpPlacementObj::new(crate::ids::PlayerHandle::from_u64(w.name_player(&mut p)).unwrap());
     place.town = [2, 3];
     p.computer_mut().unwrap().fields.mPopulationCap = 12;
     w.set_player(id, p);

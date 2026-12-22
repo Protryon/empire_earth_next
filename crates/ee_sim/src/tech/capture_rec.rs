@@ -5,6 +5,7 @@
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use crate::app::capture;
+use crate::ids::PlayerHandle;
 use crate::tech::civ::{self, CivRecord, EeTechCivEntry, EeTechCivPower, EeTechCivUpgrade};
 use crate::tech::nodes::{EeTechNodeDataFields, EeTechNodeFields, EeTechTreeFields};
 
@@ -149,30 +150,35 @@ pub(super) struct UpgradeRecord {
 
 impl UpgradeRecord {
     pub(super) fn begin(world: &crate::World, upgrade: u32, player: i32, types: &[u32]) -> Self {
-        let handle = crate::units::player_units::Roster::Slot(player as usize).resolve(world);
-        let types = if handle == 0 { &[] } else { types };
+        let handle = crate::units::player_units::Roster::Slot(player as usize).resolve_key(world);
+        let types = if handle.is_none() { &[] } else { types };
         let mut record = Bytes::default();
         record.u32(upgrade).i32(player.into());
-        record.0.extend(civilization_upgrades(world, handle as usize, types, UpgradePhase::Before));
+        record.0.extend(civilization_upgrades(world, handle, types, UpgradePhase::Before));
         Self { record, upgrade, types: types.to_vec() }
     }
 
-    pub(super) fn finish(mut self, world: &crate::World, handle: u64, result: bool) -> Vec<u8> {
+    pub(super) fn finish(mut self, world: &crate::World, handle: Option<PlayerHandle>, result: bool) -> Vec<u8> {
         self.record.u32(u32::from(result));
         let phase = if civ::is_power_level(&world.data.rules, self.upgrade & civ::LEVEL_MASK) {
             UpgradePhase::AfterPower
         } else {
             UpgradePhase::After
         };
-        self.record.0.extend(civilization_upgrades(world, handle as usize, &self.types, phase));
+        self.record.0.extend(civilization_upgrades(world, handle, &self.types, phase));
         self.record.0
     }
 }
 
 /// CVAP. The first half includes the class count and IDs. The second
 /// reuses those exact IDs even if the upgrade changed their slots.
-pub fn civilization_upgrades(world: &crate::World, player: usize, types: &[u32], phase: UpgradePhase) -> Vec<u8> {
-    let p = world.player_by_handle(player as u64);
+pub fn civilization_upgrades(
+    world: &crate::World,
+    player: Option<PlayerHandle>,
+    types: &[u32],
+    phase: UpgradePhase,
+) -> Vec<u8> {
+    let p = world.player_by_handle(player);
     let mut r = Bytes(civilization_fields(p).0);
     if phase == UpgradePhase::Before {
         r.u32(types.len() as u32);
@@ -206,7 +212,7 @@ pub fn civilization_upgrades(world: &crate::World, player: usize, types: &[u32],
 }
 
 /// CVAP preserves both the per-epoch keys and missing catalogue entries.
-fn civilization_tree(world: &crate::World, player: usize) -> Vec<u8> {
+fn civilization_tree(world: &crate::World, player: Option<PlayerHandle>) -> Vec<u8> {
     let Some(tree) =
         world.player_id_of_addr(player).and_then(|id| world.player(id)).and_then(|p| p.objects.mTechnologies)
     else {
@@ -502,7 +508,7 @@ mod tests {
     fn the_apply_halves_of_a_player_outside_the_table() {
         let world = crate::World::new();
         let before = UpgradeRecord::begin(&world, 0x10002, 20, &[2, 3]);
-        let bytes = before.finish(&world, 0, true);
+        let bytes = before.finish(&world, None, true);
         assert_eq!(bytes, [2, 0, 1, 0, 20, 0, 0, 0, 255, 255, 255, 255, 0, 0, 0, 0, 1, 0, 0, 0, 255, 255, 255, 255]);
     }
 
@@ -536,13 +542,13 @@ mod tests {
         p.saved.mCivUpgradesPurchased = true;
         p.fields.mMiningLimit = 9;
         assert!(civilization_fields(Some(&p)).1);
-        let player = world.register_unplaced_player(Box::new(p)) as usize;
+        let player = PlayerHandle::from_u64(world.register_unplaced_player(Box::new(p)));
         let before = words(&civilization_upgrades(&world, player, &[1, u32::MAX], UpgradePhase::Before));
         assert_eq!(before[0], 4);
         assert_eq!(&before[7..], &[9, 2, 1, 0, -1, 0]);
         let after = words(&civilization_upgrades(&world, player, &[1, u32::MAX], UpgradePhase::After));
         assert_eq!(&after[7..], &[9, 0, 0]);
-        assert_eq!(words(&civilization_upgrades(&world, 0, &[1], UpgradePhase::After)), [-1, 0]);
+        assert_eq!(words(&civilization_upgrades(&world, None, &[1], UpgradePhase::After)), [-1, 0]);
     }
 
     #[test]
@@ -550,7 +556,7 @@ mod tests {
         let mut world = crate::World::new();
         let slot = crate::ids::PlayerId::new(1).unwrap();
         world.set_player(slot, Box::new(crate::world::Player::new()));
-        let player = world.player_handle(slot) as usize;
+        let player = world.player_key(slot);
         assert!(civilization_tree(&world, player).is_empty());
         let s = world.tech_mut();
         let tree = s.new_tree();

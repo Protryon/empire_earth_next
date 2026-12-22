@@ -323,7 +323,7 @@ impl PlayersHost for Host {
     fn set_ai_flags(&mut self, player: u32, flags: [bool; EE_SCREENS_SEPL_AI_COUNT], sim_world: &mut ee_sim::World) {
         let [active, ..] = flags;
         if let Some(cp) = computer(player, sim_world) {
-            ee_sim::cp::player_ops::set_active_in(sim_world, cp.player_handle().raw_u64(), active);
+            ee_sim::cp::player_ops::set_active_in(sim_world, cp.player_handle(), active);
         }
         // The trace has the first flag as a read.
         let args = [player as i32, EE_SCREENS_SEPL_PV_AI, 0, i32::from(active)];
@@ -342,11 +342,7 @@ impl PlayersHost for Host {
 
     fn set_citizens(&mut self, player: u32, percent: i32, sim_world: &mut ee_sim::World) {
         if let Some(cp) = computer(player, sim_world) {
-            ee_sim::cp::player_game::set_citizen_percentage_in(
-                sim_world,
-                cp.player_handle().raw_u64(),
-                percent as f32 * 0.01,
-            );
+            ee_sim::cp::player_game::set_citizen_percentage_in(sim_world, cp.player_handle(), percent as f32 * 0.01);
         }
         // Another read in the trace.
         let args = [player as i32, EE_SCREENS_SEPL_PV_CITIZENS, 0, percent];

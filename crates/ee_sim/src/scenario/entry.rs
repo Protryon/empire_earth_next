@@ -787,7 +787,7 @@ pub mod game {
     #[must_use]
     pub enum StartupStep {
         Choose(lists::CreateMedia),
-        Load { player: u64, media: crate::scenario::manager::EeScenarioUnitClassMedia },
+        Load { player: Option<crate::ids::PlayerHandle>, media: crate::scenario::manager::EeScenarioUnitClassMedia },
         Apply(Box<mc::ScheduledEffect>),
     }
 
@@ -864,7 +864,7 @@ pub mod game {
                 StartupStep::Load { player, media } => {
                     crate::units::host_fwd::player_class_media(
                         self.scene.owner(),
-                        player,
+                        crate::ids::PlayerHandle::opt_u64(player),
                         media.mUnitClass,
                         crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
                         sim_world,
@@ -889,7 +889,7 @@ pub mod game {
             let shared = owner.tick_session().ok_or(RoundError::MissingSession)?;
             let manager = self.victory.manager;
             enum SavedWork {
-                Unload { player: u64, class: i32 },
+                Unload { player: Option<crate::ids::PlayerHandle>, class: i32 },
                 Media(StartupStep),
                 Replay(Option<Box<crate::scenario::effect::EffectCall>>),
             }
@@ -928,7 +928,7 @@ pub mod game {
                     }
                     if let Some(cursor) = &mut release {
                         if let Some(media) = cursor.resume(world.scenario_mut()) {
-                            let player = v::roster_player(world, None, media.mPlayer).map_or(0, |p| p.handle());
+                            let player = v::roster_player(world, None, media.mPlayer).map(|p| p.key());
                             return Ok(Continue(SavedWork::Unload { player, class: media.mUnitClass }));
                         }
                         release = None;
@@ -962,7 +962,7 @@ pub mod game {
                     Break(()) => return Ok(()),
                     Continue(SavedWork::Unload { player, class }) => crate::units::host_fwd::player_class_media(
                         owner,
-                        player,
+                        crate::ids::PlayerHandle::opt_u64(player),
                         class,
                         crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
                         sim_world,

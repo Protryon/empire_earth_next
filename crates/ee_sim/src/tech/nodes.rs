@@ -19,7 +19,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::{TechDataId, TechNodeId, TechTreeId};
+use crate::ids::{PlayerHandle, TechDataId, TechNodeId, TechTreeId};
 use crate::tech::store;
 use crate::tech::tree::{
     self, EeTechEpochCounter, EeTechMakeObsolete, EeTechNode, EeTechTreeState, EeTechUnlockAction,
@@ -206,7 +206,7 @@ impl TechRefresh {
         #[cfg(not(test))]
         if self == Self::Prerequisite {
             let player = crate::tech::tree_objects::tree_owner_in(world, tree);
-            crate::units::player_stats::series(player, 0x16).raise_in(world, 1);
+            crate::units::player_stats::series(PlayerHandle::opt_u64(player), 0x16).raise_in(world, 1);
         }
         world.update_tech_interface(tree, self == Self::CurrentEpoch);
     }
@@ -2054,8 +2054,8 @@ fn later_effects(table: &UnitClassTable, id: i32, unit_type: i32, kind: i32) -> 
 
 /// This lookup uses only players in the active table. A staged player
 /// is not an eligible recipient of scenario technology effects.
-pub fn active_tree(world: &crate::World, player: u64) -> Option<TechTreeId> {
-    let slot = world.player_id_of_addr(player as usize)?;
+pub fn active_tree(world: &crate::World, player: impl crate::ids::PlayerKey) -> Option<TechTreeId> {
+    let slot = world.player_id_of_addr(player)?;
     world.player(slot)?.objects.mTechnologies
 }
 
@@ -2142,10 +2142,7 @@ impl<'a> TreeMutation<'a> {
     /// changes. Other players can finish the update in this borrow.
     #[cfg(not(test))]
     fn research_recipient(&mut self, id: i32) -> Option<crate::cp::player_game::EpochReached> {
-        let player = crate::tech::tree_objects::tree_owner_in(self.world, self.id);
-        if player == 0 {
-            return None;
-        }
+        let player = crate::tech::tree_objects::tree_owner_in(self.world, self.id)?;
         if let Some(event) = crate::cp::player_game::EpochReached::begin(self.world, player, id) {
             return Some(event);
         }
@@ -2154,8 +2151,8 @@ impl<'a> TreeMutation<'a> {
     }
 
     #[cfg(not(test))]
-    fn record_research(&mut self, player: u64) {
-        crate::units::player_stats::series(player, 0x13).raise_in(self.world, 1);
+    fn record_research(&mut self, player: PlayerHandle) {
+        crate::units::player_stats::series(player.raw_u64(), 0x13).raise_in(self.world, 1);
     }
 
     fn record_progress(self, change: EpochProgress) {
@@ -2166,7 +2163,7 @@ impl<'a> TreeMutation<'a> {
             let world = self.world;
             // A published roster slot alone cannot receive a staged tree's statistics.
             let player = crate::tech::tree_objects::attached_player_in(world, self.id);
-            let series = crate::units::player_stats::series(player, 0xc);
+            let series = crate::units::player_stats::series(PlayerHandle::opt_u64(player), 0xc);
             match change {
                 EpochProgress::Researched => series.raise_in(world, 1),
                 EpochProgress::Set(0) => (),
@@ -2184,7 +2181,7 @@ impl<'a> TreeMutation<'a> {
             return None;
         }
         let player = crate::tech::tree_objects::tree_owner_in(world, self.id);
-        Some(UpgradeRequest::slot(player, class as u32 as usize, Request::Unload))
+        Some(UpgradeRequest::slot(PlayerHandle::opt_u64(player), class as u32 as usize, Request::Unload))
     }
 }
 

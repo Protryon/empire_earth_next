@@ -1,6 +1,7 @@
 //! Player trees own epoch and node records, but share class data and buttons
 //! with the database. Never hold the tech store over a media callback.
 use super::*;
+use crate::ids::PlayerHandle;
 use crate::tech::store::TechStore;
 
 pub const PREHISTORIC_AGE: i32 = 30145;
@@ -106,7 +107,7 @@ impl crate::World {
         self.tech_mut().delete_data(node);
         let fields = self.tech().fields(node);
         if fields.mIsUnitMediaLoaded {
-            assert_eq!(TreeOwner(fields.mTree.expect("player tree")).read(self, 0), 0, "loaded unit technology");
+            assert_eq!(TreeOwner(fields.mTree.expect("player tree")).read(self, 0), None, "loaded unit technology");
         }
         self.tech_mut().remove_node(node);
     }
@@ -158,7 +159,7 @@ enum Step {
 }
 
 enum Release {
-    Class { player: u64, class: i32 },
+    Class { player: PlayerHandle, class: i32 },
     Button(ButtonSwap),
 }
 
@@ -208,8 +209,7 @@ impl TreeLifecycle {
                     self.work.push(Step::Buttons(id, ClassButtons::default()));
                     let node = world.tech().fields(id);
                     if node.mIsUnitMediaLoaded {
-                        let player = tree_owner_in(world, node.mTree.expect("player tree"));
-                        if player != 0 {
+                        if let Some(player) = tree_owner_in(world, node.mTree.expect("player tree")) {
                             let class = world.tech().node_data(id).expect("loaded unit technology").fields.mUnitClass;
                             return Some(Release::Class { player, class });
                         }
@@ -233,7 +233,7 @@ impl TreeLifecycle {
             match release {
                 Release::Class { player, class } => crate::units::host_fwd::player_class_media(
                     owner,
-                    player,
+                    player.raw_u64(),
                     class,
                     crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
                     sim_world,
@@ -288,7 +288,7 @@ mod tests {
         for (expected_player, expected_class) in [(7, 1), (9, 2), (9, 3)] {
             match owner.update(|world| release.advance(world)) {
                 Some(Release::Class { player, class }) => {
-                    assert_eq!((player, class), (expected_player, expected_class))
+                    assert_eq!((player.raw(), class), (expected_player, expected_class))
                 }
                 Some(Release::Button(swap)) => panic!("unexpected button release {:?}", swap.asset),
                 None => panic!("missing media release"),

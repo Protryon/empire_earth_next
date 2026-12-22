@@ -110,7 +110,7 @@ pub struct Sweep {
 }
 
 impl Sweep {
-    pub fn prepare(world: &World, player: usize, slot: i32) -> Option<(Self, TreeChecksum)> {
+    pub fn prepare(world: &World, player: impl crate::ids::PlayerKey, slot: i32) -> Option<(Self, TreeChecksum)> {
         let tree = world.player(world.player_id_of_addr(player)?)?.objects.mTechnologies?;
         let s = world.tech();
         let fields = s.tree_fields(tree);

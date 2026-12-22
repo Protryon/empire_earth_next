@@ -11,6 +11,7 @@
 // `c_ulong` is 32 bits on Windows and 64 elsewhere: the casts of the favourites are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ids::PlayerHandle;
 use std::collections::BTreeMap;
 
 use ee_base::random::float_to_long;
@@ -71,7 +72,7 @@ pub const EE_CP_FAVORITE_SPACE: i32 = 3;
 pub enum PopulationPolicy {
     KeepCap,
     OwnLimit(i32),
-    Humans { own: i32, players: Vec<u64> },
+    Humans { own: i32, players: Vec<PlayerHandle> },
 }
 
 impl PopulationPolicy {
@@ -80,7 +81,7 @@ impl PopulationPolicy {
         own: i32,
         deathmatch: bool,
         rival_has_wonders: impl FnOnce() -> bool,
-        humans: impl FnOnce() -> Vec<u64>,
+        humans: impl FnOnce() -> Vec<PlayerHandle>,
     ) -> Self {
         if fields.mIgnoreOthers {
             Self::KeepCap
@@ -121,7 +122,7 @@ pub(super) fn population_cap(
     policy: PopulationPolicy,
     fields: &EeCpFields,
     [other_weight, own_weight]: [f32; 2],
-    mut population: impl FnMut(u64) -> i32,
+    mut population: impl FnMut(PlayerHandle) -> i32,
     band: impl FnOnce() -> bool,
 ) -> Option<i32> {
     let (own, players) = match policy {
@@ -357,7 +358,7 @@ pub(super) fn apply_favorite(fields: &mut EeCpFields, domain: i32, selected: Opt
 /// Random draws precede this commit. Sample the current epoch for history,
 /// even if the screener found no replacement for the existing favourite.
 pub(super) struct FavoriteChoice {
-    pub player: u64,
+    pub player: PlayerHandle,
     pub domain: i32,
     pub selected: Option<u32>,
 }
@@ -464,7 +465,7 @@ pub fn choose_civilization(
 /// Select every living, obsolete target after the final favorite choice.
 /// A kill can change the roster, so the caller receives an owned list and
 /// executes the kills in reverse order after releasing the world.
-pub(super) fn retirement_targets(world: &crate::World, player: u64, seat: u32) -> Vec<u64> {
+pub(super) fn retirement_targets(world: &crate::World, player: PlayerHandle, seat: u32) -> Vec<u64> {
     let Some(player) = world.player_by_handle(player) else { return Vec::new() };
     let (count, difficulty) = match crate::world::WorldView::from_world(world) {
         None if world.native_restore => return Vec::new(),
@@ -490,14 +491,14 @@ pub(super) fn retirement_targets(world: &crate::World, player: u64, seat: u32) -
             .then(|| (complex.handle(), class.unit_type() as i32))
     });
     unseen_retirements(&humans, candidates, |unit, viewer| {
-        crate::combat::leaves::seen_by_in(world, unit, Some(viewer), true)
+        crate::combat::leaves::seen_by_in(world, unit, Some(viewer.raw_u64()), true)
     })
 }
 
 pub(super) fn unseen_retirements(
-    humans: &[u64],
+    humans: &[PlayerHandle],
     candidates: impl Iterator<Item = (u64, i32)>,
-    mut seen: impl FnMut(u64, u64) -> bool,
+    mut seen: impl FnMut(u64, PlayerHandle) -> bool,
 ) -> Vec<u64> {
     if humans.is_empty() {
         return Vec::new();

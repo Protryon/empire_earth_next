@@ -156,7 +156,7 @@ pub fn prepare_local_ai(
     use ee_sim::tech::civ_file::{self, Civilization, RequestRules, UpgradeRequest};
     use ee_sim::tech::civ_session::GrantRules;
     let id = ee_sim::ids::PlayerId::from_index(view.current_player_index() as usize).ok_or("invalid local seat")?;
-    let player = view.current_player_handle().ok_or("missing local seat")?;
+    let player = view.current_player_key().ok_or("missing local seat")?;
     let seat = world.player_by_handle(player).ok_or("missing local player")?;
     if seat.computer().is_none() {
         return Err("local seat has no AI controller".into());
@@ -188,7 +188,7 @@ pub fn prepare_local_ai(
             lobby_custom: custom,
         };
         UpgradeRequest { name: &choice.name, upgrades: &choice.upgrades }
-            .validate(world, player, player, rules)
+            .validate(world, Some(player), Some(player), rules)
             .map_err(|_| {
                 format!("local civilization refused with {} points available", seat.civilization.mAvailablePoints)
             })?;

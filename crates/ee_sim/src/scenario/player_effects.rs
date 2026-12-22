@@ -83,7 +83,11 @@ fn apply_trigger(fields: &mut EeScenarioTriggerFields, change: TriggerChange) {
     }
 }
 
-fn finish_player(won: bool, commit: impl FnOnce(i32) -> Option<u64>, notify: impl FnOnce(u64)) {
+fn finish_player(
+    won: bool,
+    commit: impl FnOnce(i32) -> Option<crate::ids::PlayerHandle>,
+    notify: impl FnOnce(crate::ids::PlayerHandle),
+) {
     if let Some(handle) = commit(if won { 1 } else { 2 }) {
         notify(handle);
     }
@@ -204,7 +208,7 @@ impl PlayerEffects for super::host::EeScenarioHost<'_> {
         );
         if let Some(handle) = departure {
             super::cinematic::end_cinematic(&mut self.scene.round(), sim_world);
-            if self.scene.view.and_then(|view| view.current_player_handle()) == Some(handle) {
+            if self.scene.view.and_then(|view| view.current_player_key()) == Some(handle) {
                 use crate::world::outputs::{MediaRequest, ScenarioNotice};
                 MediaRequest::scenario_notice(ScenarioNotice::LocalPlayerOut).submit(self.scene.owner(), sim_world);
             }
@@ -216,7 +220,8 @@ impl PlayerEffects for super::host::EeScenarioHost<'_> {
             .scene
             .view
             .and_then(|view| view.in_arena(sim_world).player(player as u32 as usize))
-            .map_or(0, |p| p.computer_player_handle());
+            .and_then(|p| p.computer_player_key())
+            .expect("a computer player's seat");
         self.scene.edit(|mut edit| edit.activate_computer(computer, active), sim_world);
     }
 
@@ -397,11 +402,11 @@ mod tests {
                 won,
                 |value| {
                     result.set(Some(value));
-                    Some(23)
+                    Some(crate::ids::PlayerHandle::fixture(23))
                 },
                 |handle| {
                     assert_eq!(result.get(), Some(expected));
-                    assert_eq!(handle, 23);
+                    assert_eq!(handle.raw(), 23);
                     removed.set(true);
                 },
             );
