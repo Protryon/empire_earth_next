@@ -95,28 +95,11 @@ impl RwGate {
     }
 
     fn enter_read(&self) {
-        self.enter_read_unless(|| false);
-    }
-
-    /// Wait to read, but not once `stop` answers true: whoever makes it true calls [`Self::wake`]. Whether this thread
-    /// has entered.
-    fn enter_read_unless(&self, stop: impl Fn() -> bool) -> bool {
         let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         while st.writer_active || (st.writers_waiting > 0 && st.readers == 0) {
-            if stop() {
-                return false;
-            }
             st = self.cvar.wait(st).unwrap_or_else(|e| e.into_inner());
         }
         st.readers += 1;
-        true
-    }
-
-    /// Have the waiting threads ask again whether to stop. The lock keeps this from falling between a thread's
-    /// question and its wait.
-    fn wake(&self) {
-        drop(self.state.lock().unwrap_or_else(|e| e.into_inner()));
-        self.cvar.notify_all();
     }
 
     fn try_enter_read(&self) -> bool {
@@ -138,25 +121,13 @@ impl RwGate {
     }
 
     fn enter_write(&self) {
-        self.enter_write_unless(|| false);
-    }
-
-    /// [`Self::enter_read_unless`], to write.
-    fn enter_write_unless(&self, stop: impl Fn() -> bool) -> bool {
         let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         st.writers_waiting += 1;
         while st.writer_active || st.readers > 0 {
-            if stop() {
-                st.writers_waiting -= 1;
-                // The next readers may have waited for this writer only.
-                self.cvar.notify_all();
-                return false;
-            }
             st = self.cvar.wait(st).unwrap_or_else(|e| e.into_inner());
         }
         st.writers_waiting -= 1;
         st.writer_active = true;
-        true
     }
 
     fn try_enter_write(&self) -> bool {
@@ -584,33 +555,6 @@ enum AccessMode {
     Writer,
 }
 
-impl AccessMode {
-    /// For a thread that has no guard yet.
-    fn enter_unless(write: bool, stop: &AtomicBool) -> Option<Self> {
-        let stop = || stop.load(Ordering::SeqCst);
-        let entered = if write { GATE.enter_write_unless(stop) } else { GATE.enter_read_unless(stop) };
-        entered.then(|| {
-            COUNTS.with(|slot| slot.set(LockCounts { reads: u32::from(!write), writing: write }));
-            if write {
-                Self::Writer
-            } else {
-                Self::Reader
-            }
-        })
-    }
-}
-
-/// The wait of [`WorldScope::guard_unless`] for a test, where the gate is not in use by default.
-#[cfg(test)]
-pub(crate) fn wait_for_the_gate_unless(write: bool, stop: &AtomicBool) -> bool {
-    AccessMode::enter_unless(write, stop).is_some()
-}
-
-/// Have the threads in [`WorldScope::guard_unless`] ask again whether to stop.
-pub(crate) fn wake_waiting() {
-    GATE.wake();
-}
-
 impl Drop for AccessMode {
     fn drop(&mut self) {
         match self {
@@ -686,17 +630,6 @@ impl WorldScope<'static> {
         COUNTS.with(|slot| slot.set(LockCounts { reads: 0, writing: true }));
         let guard = Some(AccessMode::Writer);
         Some(Self { owner: None, token: ee_sim::world::WorldRead::unpublished(), _guard: guard })
-    }
-
-    /// The gate for a thread that another one may stop and wait for, perhaps with the World in hand. None once `stop`
-    /// is set and the World is not free. The one that sets it calls [`wake_waiting`] before it waits.
-    pub(crate) fn guard_unless(write: bool, stop: &AtomicBool) -> Option<Self> {
-        let _guard = if !is_lock_ready() || is_locked_on_current_thread() {
-            None
-        } else {
-            Some(AccessMode::enter_unless(write, stop)?)
-        };
-        Some(Self { owner: None, token: ee_sim::world::WorldRead::unpublished(), _guard })
     }
 
     pub(crate) fn read_session(owner: &'static WorldCell) -> Self {
@@ -1726,36 +1659,6 @@ mod tests {
         t_r1.join().unwrap();
         t_w.join().unwrap();
         assert!(w_done.load(Ordering::Acquire));
-    }
-
-    #[test]
-    fn a_stopped_thread_gives_up_its_wait_for_the_gate() {
-        for write in [true, false] {
-            let gate = Arc::new(RwGate::new());
-            let stop = Arc::new(AtomicBool::new(false));
-            let (done, finished) = std::sync::mpsc::channel();
-            gate.enter_write();
-            let waiting = {
-                let (gate, stop) = (gate.clone(), stop.clone());
-                std::thread::spawn(move || {
-                    let stop = || stop.load(Ordering::SeqCst);
-                    done.send(if write { gate.enter_write_unless(stop) } else { gate.enter_read_unless(stop) })
-                })
-            };
-            assert!(finished.recv_timeout(std::time::Duration::from_millis(50)).is_err());
-            gate.wake();
-            assert!(finished.recv_timeout(std::time::Duration::from_millis(50)).is_err(), "nobody has stopped it");
-            stop.store(true, Ordering::SeqCst);
-            gate.wake();
-            assert_eq!(finished.recv_timeout(std::time::Duration::from_secs(10)), Ok(false));
-            waiting.join().unwrap().unwrap();
-            gate.leave_write();
-            // The gate is as before: free, and a stop does not matter when there is no wait.
-            assert!(gate.enter_read_unless(|| true));
-            gate.leave_read();
-            assert!(gate.enter_write_unless(|| true));
-            gate.leave_write();
-        }
     }
 
     #[test]
