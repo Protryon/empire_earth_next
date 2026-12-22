@@ -384,7 +384,7 @@ pub(crate) fn call<C: Cpp + ?Sized>(
         EE_SCREENS_MF_OP_CALAMITY_SET => {
             c.mf_calamity_set(rec, a as i32);
             c.mf_calamity_set_caster(rec, sim_world);
-            c.mf_calamity_target_kind(rec)
+            c.mf_calamity_target_kind(rec, sim_world)
         }
         EE_SCREENS_MF_OP_MOUSE_RESET => {
             c.mouse_shift_off();
@@ -578,7 +578,7 @@ pub(crate) fn call<C: Cpp + ?Sized>(
         EE_SCREENS_MF_OP_SELECTED_COUNT => c.mf_selected_count(sim_world),
         EE_SCREENS_MF_OP_NODE_CALAMITY => c.mf_node_calamity(rec, sim_world),
         EE_SCREENS_MF_OP_CALAMITY_CLASS => {
-            c.mf_calamity_load(rec, a);
+            c.mf_calamity_load(rec, a, sim_world);
             c.mf_has_calamity(rec) as i64
         }
         EE_SCREENS_MF_OP_CALAMITY_CAST => {

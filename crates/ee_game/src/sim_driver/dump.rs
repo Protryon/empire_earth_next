@@ -587,7 +587,7 @@ fn dump_unit(o: &mut Out, owner: &crate::sim_world::WorldCell, u: usize, sim_wor
 
 /// the active calamities, in order: their checksum's fields (EECalamity::GetOutOfSynchChecksum) and their units
 fn dump_calamities(world: &ee_sim::World) -> String {
-    let db = &world.shared.environment.calamities;
+    let db = &world.calamity_classes;
     let mut text = String::new();
     if !db.loaded() {
         return text;

@@ -853,22 +853,13 @@ pub(crate) fn mf_can_produce(rec: &mut FormCallHead, technology: i64, sim_world:
     rec.text.with_wide(|text| can_produce(owner, technology as i32, class, 1, Some(text), sim_world)) as i64
 }
 /// `calamity->GetCost()` (an `EECalamityClass*`).
-pub(crate) fn sbt_calamity_cost(calamity: usize) -> i64 {
-    crate::ui_runtime::ui_objects::ui()
-        .and_then(|ui| {
-            crate::gamecpp::calamity_objects::calamity_class_fields(&ui.session.environment.calamities, calamity as u64)
-        })
+pub(crate) fn sbt_calamity_cost(calamity: usize, sim_world: &ee_sim::World) -> i64 {
+    crate::gamecpp::calamity_objects::calamity_class_fields(&sim_world.calamity_classes, calamity as u64)
         .map_or(0, |class| class.mCost as i64)
 }
-pub(crate) fn mf_calamity_target_kind(rec: &FormCallHead) -> i64 {
+pub(crate) fn mf_calamity_target_kind(rec: &FormCallHead, sim_world: &ee_sim::World) -> i64 {
     let Some(calamity) = rec.o.mCalamity else { return 0 };
-    crate::ui_runtime::ui_objects::ui()
-        .and_then(|ui| {
-            crate::gamecpp::calamity_objects::calamity_class_fields(
-                &ui.session.environment.calamities,
-                calamity.get() as u64,
-            )
-        })
+    crate::gamecpp::calamity_objects::calamity_class_fields(&sim_world.calamity_classes, calamity.get() as u64)
         .map_or(0, |class| ee_sim::tech::calamity_class::target_kind(class.mClassEnum as i32) as i32 as i64)
 }
 pub(crate) fn sbt_trade_price(resource: i64, buy: bool, sim_world: &ee_sim::World) -> i64 {

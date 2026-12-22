@@ -850,8 +850,8 @@ pub(super) fn capture_five_minutes(
         .and_then(|view| crate::gamecpp::persist_parts::calamity_owner(view.fields().get().mCalamityHelper as usize));
     let sweep = {
         let world = &*sim_world;
-        if let Some(env) = environment.as_ref() {
-            ee_sim::tech::calamity_cast_world::capture_sweep(world, &env.calamities);
+        if environment.is_some() {
+            ee_sim::tech::calamity_cast_world::capture_sweep(world);
         }
         ee_sim::netmsg::decisions::UnitSweep::read(world)
     };

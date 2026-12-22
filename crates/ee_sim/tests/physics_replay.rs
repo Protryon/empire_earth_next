@@ -786,9 +786,8 @@ fn post_unit_callbacks_can_change_the_cast_queue_and_the_log_clock() {
     assert_eq!(sampled.game_clock, before.mGameClock);
     set_fixture_clock(&store, |clock| *clock = before);
 
-    let db = &shared.environment.calamities;
     let sight = ClassSnapshot { handle: 1, kind: 25, lifetime: 500., ..Default::default() };
-    db.replace_classes(vec![Some(sight)]);
+    store.update(|world| world.calamity_classes.replace_classes(vec![Some(sight)]));
     let activate = |age| {
         let mut head = Box::new(CalamityHead::empty());
         head.links.mClass = sight.handle as usize;
@@ -827,9 +826,8 @@ fn replay_retires_a_restored_conscription_before_the_log_phase() {
 
     for connected in [false, true] {
         let mut driver = Driver::new(123);
-        let db = driver.store.shared().environment.calamities.clone();
         let class = ClassSnapshot { handle: 1, kind: 20, ..Default::default() };
-        db.replace_classes(vec![Some(class)]);
+        driver.store.update(|world| world.calamity_classes.replace_classes(vec![Some(class)]));
         let mut record = Box::new(CalamityHead::empty());
         record.links.mClass = class.handle as usize;
         driver.store.update(|w| w.active_casts.activate_order(record, &class));

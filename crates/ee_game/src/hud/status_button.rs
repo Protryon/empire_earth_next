@@ -739,7 +739,7 @@ mod live {
                         game::research_node(self.call, r.technology, sim_world),
                         sim_world,
                     );
-                    return if calamity == 0 { 0 } else { game::sbt_calamity_cost(calamity) };
+                    return if calamity == 0 { 0 } else { game::sbt_calamity_cost(calamity, sim_world) };
                 }
                 (EE_SCREENS_SB_OP_CAN_PRODUCE, Research(r)) => {
                     return i64::from(game::can_produce_research(self.call, r, a, sim_world))

@@ -461,7 +461,7 @@ fn calamity<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_world: &mu
         kind = h.read(ScenarioRead::Random(1, 0x21), sim_world) as u32;
     }
     let kind = super::calamity_effects::CalamityIndex(kind);
-    let Some(ty) = h.select_calamity(kind) else { return };
+    let Some(ty) = h.select_calamity(kind, sim_world) else { return };
     let object = e.mPlaceObject;
     let mut object_exists = |h: &mut H| h.read(ScenarioRead::ObjectExists(object as i32), sim_world) != 0;
     match ty {

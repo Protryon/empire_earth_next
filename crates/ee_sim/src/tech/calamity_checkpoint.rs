@@ -79,9 +79,7 @@ impl CalamityCheckpoint {
         if !world.contagions.calamity_indexes.is_empty() {
             return Err(Error::PendingRepair);
         }
-        let db = &world.shared.environment.calamities;
-        let classes = db.classes.read().unwrap();
-        let rows = classes.as_deref().map(Vec::as_slice).unwrap_or_default();
+        let rows = world.calamity_classes.rows();
         let active = &world.active_casts.active;
         let ids = UnitsById::read(world);
         let link = |handle: usize| (handle != 0).then(|| ids.saved(world, handle as u64)).transpose();
@@ -164,9 +162,8 @@ impl CalamityCheckpoint {
     /// Resolve every link before acquiring any holders. An occupied world
     /// must release its existing casts through normal retirement first.
     pub fn restore(&self, world: &mut World) -> Result<(), Error> {
-        let db = world.shared.environment.calamities.clone();
-        let classes = db.classes.read().unwrap();
-        let rows = classes.as_deref().map(Vec::as_slice).unwrap_or_default();
+        let classes = world.calamity_classes.clone();
+        let rows = classes.rows();
         if !world.active_casts.active.is_empty()
             || world.contagions.helpers().next().is_some()
             || !world.contagions.calamity_indexes.is_empty()

@@ -84,7 +84,7 @@ pub trait DetailHost {
     fn player_count(&mut self) -> i32 {
         0
     }
-    fn calamities(&mut self) -> Vec<(u32, u32)> {
+    fn calamities(&mut self, _world: &ee_sim::World) -> Vec<(u32, u32)> {
         Vec::new()
     }
     fn behavior_count(&self) -> usize {

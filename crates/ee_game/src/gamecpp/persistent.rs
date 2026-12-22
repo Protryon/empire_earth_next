@@ -496,15 +496,7 @@ impl SaveChunk {
                 status
             }
             Self::Multiplayer(_) => parts::pmh_load(major, minor, Pf(file), destination, world),
-            Self::Calamities(_) => parts::pch_load(
-                destination.owner,
-                &destination.session.environment.calamities,
-                p,
-                major,
-                minor,
-                Pf(file),
-                world,
-            ),
+            Self::Calamities(_) => parts::pch_load(destination.owner, p, major, minor, Pf(file), world),
             Self::Object(chunk) => {
                 let object = chunk.object;
                 match chunk.kind {

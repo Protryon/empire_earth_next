@@ -68,12 +68,11 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, class_enum: i64, offset:
     owner.command(|sim_world| {
         let scope = crate::sim_world::WorldScope::outputs(sim_world);
         let Some(world) = scope.view() else { return };
-        let Some(env) = crate::gamecpp::persist_parts::calamity_owner(world.fields().get().mCalamityHelper) else {
+        if crate::gamecpp::persist_parts::calamity_owner(world.fields().get().mCalamityHelper).is_none() {
             return;
-        };
-        let db = &env.calamities;
-        for row in 0..db.class_count() {
-            let Some(class) = db.class(ClassKey::Index(row)) else { continue };
+        }
+        for row in 0..sim_world.calamity_classes.class_count() {
+            let Some(class) = sim_world.calamity_classes.class(ClassKey::Index(row)) else { continue };
             if i64::from(class.kind as u32) != class_enum {
                 continue;
             }
@@ -119,8 +118,7 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, class_enum: i64, offset:
                 let _guard = crate::sim_world::WorldScope::read_guard();
                 owner.inspect(std::panic::Location::caller(), |world| {
                     world.active_casts.iter().rev().find_map(|cast| {
-                        let class =
-                            world.shared.environment.calamities.class(ClassKey::Handle(cast.links.mClass as u64))?;
+                        let class = world.calamity_classes.class(ClassKey::Handle(cast.links.mClass as u64))?;
                         (class.kind == class_enum as i32).then_some(cast.fields.mTimeAlive as i32)
                     })
                 })

@@ -21,7 +21,7 @@ const ERROR_OK: i32 = 0;
 
 /// The I/O context of one calamity's Load or Save.
 struct CalamityIoCtx<'a> {
-    db: &'a ee_sim::tech::calamity_record::Calamities,
+    classes: &'a ee_sim::tech::calamity_record::CalamityClasses,
     calamity: &'a mut CalamityHead,
     file: Pf,
     loading: bool,
@@ -88,7 +88,7 @@ impl CalamityFile for CalamityIoCtx<'_> {
         effect_generations(self.calamity, self.file, self.loading)
     }
     fn class(&mut self) -> i32 {
-        ee_gamecpp_calamity_io_class(self.db, self.calamity, self.file.0, self.loading)
+        ee_gamecpp_calamity_io_class(self.classes, self.calamity, self.file.0, self.loading)
     }
     fn tile_x(&mut self) -> i32 {
         ee_gamecpp_calamity_io_tile(self.calamity, self.file.0, self.loading, false)
@@ -153,14 +153,13 @@ fn effect_generations(c: &mut CalamityHead, f: Pf, loading: bool) -> i32 {
 /// EECalamity::Load (`loading`) or Save: the calamity's record read from or written to the saved game (the class by
 /// id; target and caster as ids, -1 if none); the first error.
 pub fn ee_gamecpp_calamity_io(
-    db: &ee_sim::tech::calamity_record::Calamities,
     calamity: &mut CalamityHead,
     file: ee_base::fs::FileHandle,
     loading: bool,
     sim_world: &ee_sim::World,
 ) -> i32 {
     let fields = calamity.fields;
-    let mut io = CalamityIoCtx { db, calamity, file: Pf(file), loading };
+    let mut io = CalamityIoCtx { classes: &sim_world.calamity_classes, calamity, file: Pf(file), loading };
     if loading {
         let mut f = fields;
         let result = ee_sim::tech::calamity_record::load(&mut io, &mut f);

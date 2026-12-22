@@ -743,11 +743,11 @@ impl PlayerInput {
         })
     }
 
-    fn resolve(&mut self, db: &crate::tech::calamity_record::Calamities) {
+    fn resolve(&mut self, classes: &crate::tech::calamity_record::CalamityClasses) {
         use crate::tech::calamity_class::ClassKey;
         let mut slots = [NONE; 3];
         for &(tech, index) in &self.calamity_indices {
-            let Some(class) = db.class(ClassKey::Index(index)).filter(|c| c.handle != 0) else { continue };
+            let Some(class) = classes.class(ClassKey::Index(index)).filter(|c| c.handle != 0) else { continue };
             let slot = if class.kind == CALAMITY_GROUP_CAST {
                 0
             } else if class.cast_by_all {
@@ -769,7 +769,7 @@ impl PlayerInput {
 /// Snapshot the group command sweep together with the decision and selection sweeps.
 pub(crate) struct GroupSweep {
     inputs: super::dry::SweepInputs,
-    calamities: std::sync::Arc<crate::tech::calamity_record::Calamities>,
+    classes: crate::tech::calamity_record::CalamityClasses,
     facts: WorldFacts,
     players: Vec<PlayerInput>,
 }
@@ -785,12 +785,7 @@ impl GroupSweep {
         let players: Vec<_> = (0..n).filter_map(|i| PlayerInput::read(world, view, i, n)).collect();
         let inputs =
             super::dry::SweepInputs::read(world, players.iter().flat_map(|p| p.facts.own.iter().map(|u| u.id)));
-        Self {
-            inputs,
-            calamities: world.shared.environment.calamities.clone(),
-            facts: WorldFacts { resource, map_size },
-            players,
-        }
+        Self { inputs, classes: world.calamity_classes.clone(), facts: WorldFacts { resource, map_size }, players }
     }
 
     /// Resolve the calamity database and issue cases only after the World borrow ends.
@@ -799,7 +794,7 @@ impl GroupSweep {
         mut issue: impl FnMut(u64, u32, &SweepCase, &[u32]) -> Result<(), Divergence>,
     ) -> Result<(), Divergence> {
         for mut input in self.players {
-            input.resolve(&self.calamities);
+            input.resolve(&self.classes);
             let p = &input.facts;
 
             player_cases(

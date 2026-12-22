@@ -25,9 +25,9 @@ fn classes(base: u64) -> [ClassSnapshot; 2] {
 }
 
 fn setup(base: u64) -> World {
-    let world = World::new();
+    let mut world = World::new();
     let [storm, infection] = classes(base);
-    world.shared.environment.calamities.replace_classes(vec![None, Some(storm), Some(infection)]);
+    world.calamity_classes.replace_classes(vec![None, Some(storm), Some(infection)]);
     world
 }
 
@@ -145,7 +145,7 @@ fn camera_projection_does_not_enter_an_earthquake_checkpoint() {
     let session = |factor, at| {
         let mut world = World::new();
         let db = &world.shared.environment.calamities;
-        db.replace_classes(vec![Some(class)]);
+        world.calamity_classes.replace_classes(vec![Some(class)]);
         let mut head = Box::new(CalamityHead::empty());
         head.links.mClass = 101;
         head.fields.mEpicenterFactor = factor;
@@ -163,7 +163,7 @@ fn camera_projection_does_not_enter_an_earthquake_checkpoint() {
     assert_eq!(fields.mEpicenterFactor, 0.2);
     assert_eq!(links.mShakeLocation, camera);
     let mut restored = World::new();
-    restored.shared.environment.calamities.replace_classes(vec![Some(class)]);
+    restored.calamity_classes.replace_classes(vec![Some(class)]);
     saved.restore(&mut restored).unwrap();
     let (_, _, fields, links) = restored.active_casts.order(0).unwrap();
     assert_eq!(fields.mEpicenterFactor, 1.);

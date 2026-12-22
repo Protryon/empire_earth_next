@@ -202,7 +202,7 @@ impl<'a> Update<'a> {
         let timed = !matches!(order, UnitOrder::Infection | UnitOrder::Special(_));
         let infection = matches!(order, UnitOrder::Infection);
         let class = if timed || infection || capture {
-            db.class(ClassKey::Handle(links.mClass as u64)).expect("live order class")
+            world.calamity_classes.class(ClassKey::Handle(links.mClass as u64)).expect("live order class")
         } else {
             ClassSnapshot::default()
         };

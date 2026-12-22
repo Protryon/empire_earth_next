@@ -29,9 +29,8 @@ impl World {
     pub fn install_native_calamity_templates(&mut self, classes: &[u8], effects: &[u8]) -> Result<(), &'static str> {
         use crate::{tech::calamity_class as cc, world::graphic_effects::EffectRow};
         use ee_data::tables::{graphic_effect_fields, DbGraphicEffect};
-        let db = &self.shared.environment.calamities;
         let table = &self.shared.graphic_effects;
-        if db.loaded() || table.count() != 0 {
+        if self.calamity_classes.loaded() || table.count() != 0 {
             return Err("occupied native calamity tables");
         }
         let classes = rows(classes, std::mem::size_of::<cc::EeCalamityData>())?;
@@ -82,7 +81,7 @@ impl World {
                 Some(class)
             })
             .collect();
-        db.replace_classes(classes);
+        self.calamity_classes.replace_classes(classes);
         Ok(())
     }
 
@@ -182,7 +181,7 @@ fn native_calamity_timing_uses_graphic_rows_without_a_renderer() {
     graphics.extend(effect.to_bytes());
     assert!(world.install_native_calamity_templates(&bytes, &graphics[1..]).is_err());
     world.install_native_calamity_templates(&bytes, &graphics).unwrap();
-    let db = &world.shared.environment.calamities;
+    let db = &world.calamity_classes;
     assert!(db.class(ClassKey::Index(0)).is_none());
     let class = db.class(ClassKey::Index(1)).unwrap();
     assert_eq!(class.area_delay, 728);

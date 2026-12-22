@@ -1370,7 +1370,7 @@ fn load_database(
     k += 3;
     load_table(
         k,
-        |f, _sim_world| super::calamity_objects::calamity_load_classes(cell, &shared.environment, f),
+        |f, sim_world| super::calamity_objects::calamity_load_classes(cell, &shared.environment, f, sim_world),
         1090,
         sim_world,
     );
@@ -1501,8 +1501,7 @@ fn delete_database(
         let world = &mut *sim_world;
         ee_sim::combat::damage_table::DamageTables::default().apply_in(world)
     });
-    let calamities = &env.calamities;
-    if calamities.loaded() {
+    if sim_world.calamity_classes.loaded() {
         crate::gamecpp::calamity_objects::calamity_destroy_classes(cell, env, sim_world);
     }
     super::db_media::button_unload();

@@ -504,7 +504,7 @@ fn place<H: DetailHost + ?Sized>(
             );
             let mut lines = Vec::new();
             list.clear();
-            let entries = if graphic { c.graphic_effects() } else { c.h.calamities() };
+            let entries = if graphic { c.graphic_effects() } else { c.h.calamities(sim_world) };
             for (id, name) in entries {
                 list.push(id as i32);
                 lines.push(c.string(name, sim_world));

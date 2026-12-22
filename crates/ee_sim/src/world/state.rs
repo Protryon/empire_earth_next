@@ -146,6 +146,8 @@ pub struct World {
     /// Test-run policy survives map clear until the driver begins its next game.
     pub defeat_guard: crate::units::player_rest::DefeatGuard,
     pub active_casts: crate::tech::calamity_record::ActiveCasts,
+    /// The loaded calamity classes. Clearing the world for another game keeps them.
+    pub calamity_classes: crate::tech::calamity_record::CalamityClasses,
     /// Installed contagions. A staged load has a separate manager until the world switches.
     pub contagions: crate::tech::contagion_store::EeContagionManager,
 
@@ -337,6 +339,7 @@ impl World {
             scenario: ScenarioStore::new(),
             defeat_guard: Default::default(),
             active_casts: Default::default(),
+            calamity_classes: Default::default(),
             contagions: Default::default(),
             tick_count: 0,
             active_lists: crate::app::active::ActiveLists::new(),

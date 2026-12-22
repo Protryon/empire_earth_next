@@ -995,7 +995,7 @@ shims! {
     fn mf_has_caster(rec: &FormCallHead) -> bool = uit_direct::mf_has_caster;
     fn mf_calamity_set(rec: &FormCallHead, calamity: i32) = ui14a_direct::mf_calamity_set;
     @sim_world: &ee_sim::World; fn mf_calamity_set_caster(rec: &FormCallHead) = ui14a_direct::mf_calamity_set_caster;
-    fn mf_calamity_target_kind(rec: &FormCallHead) -> i64 = ui14a_direct::mf_calamity_target_kind;
+    @sim_world: &ee_sim::World; fn mf_calamity_target_kind(rec: &FormCallHead) -> i64 = ui14a_direct::mf_calamity_target_kind;
     fn mouse_shift_off() = uit_direct::mouse_shift_off;
     fn mouse_set_pointer(pointer: i32) = uit_direct::mouse_set_pointer;
     fn mouse_set_bounds(left: f32, top: f32, right: f32, bottom: f32) = tk_direct::mouse_set_bounds;
@@ -1100,8 +1100,8 @@ shims! {
     fn sbt_string_load(id: i64) = str_direct::sbt_string_load;
     fn sbt_chat_add_string() = tk_direct::sbt_chat_add_string;
     fn sbt_shift() -> bool = obj_direct::sbt_shift;
-    fn sbt_calamity_class(calamity: i64) -> usize = ui15a_direct::sbt_calamity_class;
-    fn sbt_calamity_cost(calamity: usize) -> i64 = ui14a_direct::sbt_calamity_cost;
+    @sim_world: &ee_sim::World; fn sbt_calamity_class(calamity: i64) -> usize = ui15a_direct::sbt_calamity_class;
+    @sim_world: &ee_sim::World; fn sbt_calamity_cost(calamity: usize) -> i64 = ui14a_direct::sbt_calamity_cost;
     @sim_world: &ee_sim::World; fn sbt_class(rec: &FormCallHead, index: i64) -> usize = ui14a_direct::sbt_class;
     @sim_world: &ee_sim::World; fn sbt_class_is_land_building(class: usize) -> bool = ui14a_direct::sbt_class_is_land_building;
     @sim_world: &ee_sim::World; fn sbt_class_naval_building(rec: &FormCallHead, index: i64) -> bool = uit_direct::sbt_class_naval_building;
@@ -1583,7 +1583,7 @@ shims! {
     fn mf_chat_log_error(rec: &FormCallHead) = tk_direct::mf_chat_log_error;
     @sim_world: &ee_sim::World; fn mf_selected_count() -> i64 = uit_world::mf_selected_count;
     @sim_world: &ee_sim::World; fn mf_node_calamity(rec: &FormCallHead) -> i64 = uit_direct::mf_node_calamity;
-    fn mf_calamity_load(rec: &mut FormCallHead, calamity: i64) = ui15a_direct::mf_calamity_load;
+    @sim_world: &ee_sim::World; fn mf_calamity_load(rec: &mut FormCallHead, calamity: i64) = ui15a_direct::mf_calamity_load;
     fn mf_has_calamity(rec: &FormCallHead) -> bool = uit_direct::mf_has_calamity;
     @sim_world: &mut ee_sim::World; fn mf_calamity_cast(rec: &FormCallHead) = ui14a_direct::mf_calamity_cast;
     @sim_world: &ee_sim::World; fn mf_user_paused() -> bool = uit_direct::mf_user_paused;

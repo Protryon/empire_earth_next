@@ -204,9 +204,7 @@ impl super::player::PlayerQuery for Caster {
         let price = |class| {
             let power = saved.map_or(0, |u| u.complex.mPower);
             let cost = world
-                .shared
-                .environment
-                .calamities
+                .calamity_classes
                 .class(crate::tech::calamity_class::ClassKey::Handle(class))
                 .map_or(0, |c| c.cost);
             (power, cost)
@@ -573,7 +571,7 @@ fn technology_orders_distinguish_the_saved_caster_and_live_split_target() {
     world.units_mut().register_saved_id(crate::ids::SavedUnitId::new(22), id);
     let (_, replacement) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     world.unit_ids.register(22, replacement as usize);
-    world.shared.environment.calamities.replace_classes(vec![Some(crate::tech::calamity_class::ClassSnapshot {
+    world.calamity_classes.replace_classes(vec![Some(crate::tech::calamity_class::ClassSnapshot {
         handle: 5,
         cost: 12,
         ..Default::default()

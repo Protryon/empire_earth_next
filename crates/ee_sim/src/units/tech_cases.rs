@@ -601,7 +601,7 @@ impl PlayerQuery for TechnologyCalamity {
     fn read(self, world: &crate::World, player: u64) -> Self::Output {
         let node = crate::tech::nodes::PlayerTechnology(self.0).read(world, player)?;
         let index = world.tech().node_data(node).map_or(0, |data| data.fields.mCalamity);
-        let class = world.shared.environment.calamities.class(crate::tech::calamity_class::ClassKey::Index(index));
+        let class = world.calamity_classes.class(crate::tech::calamity_class::ClassKey::Index(index));
         Some((index, class))
     }
 }

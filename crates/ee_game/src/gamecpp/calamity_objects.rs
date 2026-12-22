@@ -181,7 +181,7 @@ pub fn calamity_set_sound(c: P, node: P, secondary: bool) {
 
 // ---- EECalamityManager
 
-use ee_sim::tech::calamity_record::Calamities;
+use ee_sim::tech::calamity_record::CalamityClasses;
 use std::sync::Arc;
 
 /// Unique owner of the registered class and its media. Simulation
@@ -208,11 +208,11 @@ impl Drop for GameClass {
 }
 
 /// `GetCalamityClass`: the class of the enum, NULL out of range.
-pub fn ee_gamecpp_calamity_class_of(index: &Calamities, class_enum: u32) -> usize {
+pub fn ee_gamecpp_calamity_class_of(index: &CalamityClasses, class_enum: u32) -> usize {
     index.class(cc::ClassKey::Index(class_enum)).map_or(0, |row| row.handle as usize)
 }
 
-pub fn calamity_class_fields(index: &Calamities, kl: u64) -> Option<EeCalamityClassFields> {
+pub fn calamity_class_fields(index: &CalamityClasses, kl: u64) -> Option<EeCalamityClassFields> {
     let row = index.class(cc::ClassKey::Handle(kl))?;
     Some(crate::gamecpp::records::calamity_class(row.handle as P))
 }
@@ -232,10 +232,11 @@ pub fn calamity_load_classes(
     owner: &crate::sim_world::WorldCell,
     env: &ee_sim::world::environment::Environment,
     file: ee_base::fs::FileHandle,
+    sim_world: &mut ee_sim::World,
 ) -> i32 {
     assert!(std::ptr::eq(owner.shared().environment.as_ref(), env));
-    if !env.calamities.loaded() {
-        owner.calamity_classes.install(&env.calamities, Vec::new());
+    if !sim_world.calamity_classes.loaded() {
+        owner.calamity_classes.install(Vec::new(), sim_world);
     }
     let mut count: u32 = 0;
     let _ = super::db_text::file_open_read(file);
@@ -251,7 +252,7 @@ pub fn calamity_load_classes(
             let supported = data.mID >= 0 && cc::target_kind(data.mClassEnum) != cc::EE_CALAMITY_TARGET_NONE;
             rows.push(supported.then(|| GameClass::load(&data, Arc::clone(env.graphic_effects()))));
         }
-        owner.calamity_classes.install(&env.calamities, rows);
+        owner.calamity_classes.install(rows, sim_world);
     }
     let _ = super::db_text::file_close(file);
     result
@@ -272,12 +273,12 @@ pub(super) fn install_test_class(
     let env = &shared.environment;
     let handle = super::global_objects::CLASSES.insert(fields);
     let row = GameClass { handle, table: env.graphic_effects().clone() };
-    owner.calamity_classes.install(&env.calamities, vec![Some(row)]);
+    owner.update(std::panic::Location::caller(), |world| owner.calamity_classes.install(vec![Some(row)], world));
     cc::ClassSnapshot::read(handle as u64, &super::records::calamity_class(handle))
 }
 
 impl ClassResources {
-    fn install(&self, db: &Calamities, rows: Vec<Option<GameClass>>) {
+    fn install(&self, rows: Vec<Option<GameClass>>, sim_world: &mut ee_sim::World) {
         let snapshots = rows
             .iter()
             .map(|row| {
@@ -288,7 +289,7 @@ impl ClassResources {
             .collect();
         let old = {
             let mut resources = self.0.lock().unwrap();
-            db.replace_classes(snapshots);
+            sim_world.calamity_classes.replace_classes(snapshots);
             std::mem::replace(&mut *resources, rows)
         };
         for class in old {
@@ -296,10 +297,10 @@ impl ClassResources {
         }
     }
 
-    fn unload(&self, db: &Calamities) -> u32 {
+    fn unload(&self, sim_world: &mut ee_sim::World) -> u32 {
         let old = {
             let mut resources = self.0.lock().unwrap();
-            let n = db.unload();
+            let n = sim_world.calamity_classes.unload();
             assert_eq!(n as usize, resources.len());
             std::mem::take(&mut *resources)
         };
@@ -394,7 +395,7 @@ pub fn calamity_dump_all(world: &ee_sim::World) -> String {
     let mut text = String::from(
         "OUT OF SYNCH DUMP:  ************************** CALAMITY MANAGER DUMP **************************\n\n",
     );
-    let classes = &world.shared.environment.calamities;
+    let classes = &world.calamity_classes;
     for cast in world.active_casts.iter() {
         let class = classes.class(cc::ClassKey::Handle(cast.links.mClass as u64)).expect("active calamity class");
         let tile = cast.tail.mTilePlaceHolder1;
@@ -417,10 +418,9 @@ pub fn calamity_destroy_classes(
     sim_world: &mut ee_sim::World,
 ) {
     assert!(std::ptr::eq(owner.shared().environment.as_ref(), env));
-    let index = &env.calamities;
-    let n = index.class_count();
+    let n = sim_world.calamity_classes.class_count();
     calamity_destroy_all(owner, env, sim_world);
-    let released = owner.calamity_classes.unload(index);
+    let released = owner.calamity_classes.unload(sim_world);
     crate::gamecpp::gameops_direct::verify(released == n, 690);
 }
 
@@ -683,7 +683,7 @@ mod tests {
         class.mClassEnum = 26;
         let handle = crate::gamecpp::global_objects::CLASSES.insert(*class);
         let row = GameClass { handle, table: env.graphic_effects().clone() };
-        owner.calamity_classes.install(db, vec![Some(row)]);
+        owner.update(std::panic::Location::caller(), |world| owner.calamity_classes.install(vec![Some(row)], world));
         let c = owner.update(std::panic::Location::caller(), |world| {
             let mut map = Box::new(ee_sim::world::Map::new(1.0));
             map.rts.mSize = 1;
@@ -704,7 +704,7 @@ mod tests {
         assert_eq!(target_location(c).x, 0.5);
         (&owner as &dyn ee_sim::world::game_hooks::GameWorld).update(|sim_world| db.destroy_orders(&owner, sim_world));
         assert_eq!(owner.inspect(std::panic::Location::caller(), |world| world.active_casts.active_count()), 0);
-        assert_eq!(owner.calamity_classes.unload(db), 1);
+        assert_eq!(owner.update(std::panic::Location::caller(), |world| owner.calamity_classes.unload(world)), 1);
     }
 
     #[test]
@@ -787,9 +787,9 @@ mod tests {
             record.links.mClass = handle;
             list.push(Some(record));
         }
-        owner.calamity_classes.install(db, rows);
+        owner.update(std::panic::Location::caller(), |world| owner.calamity_classes.install(rows, world));
         let mut list = (&owner as &dyn ee_sim::world::game_hooks::GameWorld)
-            .update(|sim_world| ee_sim::tech::calamity_record::RepairedCasts::repair(&owner, &shared, list, sim_world));
+            .update(|sim_world| ee_sim::tech::calamity_record::RepairedCasts::repair(&owner, list, sim_world));
         let expected: Vec<_> = list.handles().into_iter().map(|handle| handle as usize).collect();
         (&owner as &dyn ee_sim::world::game_hooks::GameWorld).update(|sim_world| list.install(&owner, db, sim_world));
         assert_eq!(list.handles(), [0; 4]);
@@ -803,7 +803,7 @@ mod tests {
         for handle in expected {
             assert!(std::panic::catch_unwind(|| super::super::records::calamity_fields(handle)).is_err());
         }
-        assert_eq!(owner.calamity_classes.unload(db), 4);
+        assert_eq!(owner.update(std::panic::Location::caller(), |world| owner.calamity_classes.unload(world)), 4);
     }
 
     #[test]
@@ -815,14 +815,18 @@ mod tests {
         let mut class = Box::<EeCalamityClassFields>::default();
         class.mClassEnum = 20;
         let handle = crate::gamecpp::global_objects::CLASSES.insert(*class);
-        owner.calamity_classes.install(db, vec![Some(GameClass { handle, table: env.graphic_effects().clone() })]);
+        owner.update(std::panic::Location::caller(), |world| {
+            owner
+                .calamity_classes
+                .install(vec![Some(GameClass { handle, table: env.graphic_effects().clone() })], world)
+        });
         let make = || {
             let mut record = ee_sim::world::heads::CalamityHead::empty();
             record.links.mClass = handle;
             Some(record)
         };
         let mut list = (&owner as &dyn ee_sim::world::game_hooks::GameWorld).update(|sim_world| {
-            ee_sim::tech::calamity_record::RepairedCasts::repair(&owner, &shared, vec![make(), None, make()], sim_world)
+            ee_sim::tech::calamity_record::RepairedCasts::repair(&owner, vec![make(), None, make()], sim_world)
         });
         let ids = list.handles();
         assert_eq!(ids[1], 0);
@@ -836,7 +840,7 @@ mod tests {
         let mut tick = ee_sim::tech::calamity_record::CalamityTick::begin(db, 10.);
         (&owner as &dyn ee_sim::world::game_hooks::GameWorld).update(|sim_world| tick.advance(&owner, sim_world));
         assert_eq!(owner.inspect(std::panic::Location::caller(), |world| world.active_casts.active_count()), 0);
-        assert_eq!(owner.calamity_classes.unload(db), 1);
+        assert_eq!(owner.update(std::panic::Location::caller(), |world| owner.calamity_classes.unload(world)), 1);
     }
 
     #[test]
@@ -848,19 +852,24 @@ mod tests {
             let env = &shared.environment;
             let handle = crate::gamecpp::global_objects::CLASSES.insert(Default::default());
             let row = GameClass { handle, table: env.graphic_effects().clone() };
-            owner.calamity_classes.install(&env.calamities, vec![None, Some(row)]);
+            owner.update(std::panic::Location::caller(), |world| {
+                owner.calamity_classes.install(vec![None, Some(row)], world)
+            });
             handle
         };
         let a = install(&first);
         let b = install(&second);
         assert_ne!(a, b);
-        let first_db = first.shared().environment.calamities.clone();
-        let second_db = second.shared().environment.calamities.clone();
-        assert_eq!(first_db.class_index(a as u64), Some(1));
-        assert_eq!(first.calamity_classes.unload(&first_db), 2);
-        assert!(!first_db.loaded());
-        assert_eq!(second_db.class_index(b as u64), Some(1));
-        assert_eq!(second.calamity_classes.unload(&second_db), 2);
+        let caller = std::panic::Location::caller();
+        let unload = |owner: &crate::sim_world::WorldCell, handle: usize| {
+            owner.update(caller, |world| {
+                assert_eq!(world.calamity_classes.class_index(handle as u64), Some(1));
+                assert_eq!(owner.calamity_classes.unload(world), 2);
+                assert!(!world.calamity_classes.loaded());
+            })
+        };
+        unload(&first, a);
+        unload(&second, b);
     }
 
     #[test]

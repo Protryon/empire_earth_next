@@ -219,7 +219,7 @@ fn task<H: DetailHost + ?Sized>(
                 lines.push(c.string(id, sim_world));
                 actions.push(id.wrapping_sub(TASK_ACTION_BASE) as i32);
             }
-            for (id, name) in c.h.calamities() {
+            for (id, name) in c.h.calamities(sim_world) {
                 actions.push(id.wrapping_add(6) as i32);
                 lines.push(c.string(name, sim_world));
             }

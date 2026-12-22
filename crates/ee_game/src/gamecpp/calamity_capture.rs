@@ -270,15 +270,15 @@ fn class_record(table: &ee_sim::world::graphic_effects::GraphicEffects, r: &mut 
 }
 
 /// CALI: every calamity class's members (EECalamityCaptureClasses).
-pub fn ee_gamecpp_capture_calamity_classes(env: &ee_sim::world::environment::Environment) {
+pub fn ee_gamecpp_capture_calamity_classes(env: &ee_sim::world::environment::Environment, sim_world: &ee_sim::World) {
     if !env.calamities.recording.active() {
         return;
     }
-    let db = &env.calamities;
+    let db = &sim_world.calamity_classes;
     if !db.loaded() {
         return;
     }
-    let n = env.calamities.class_count();
+    let n = db.class_count();
     for i in 0..n {
         let kl = super::calamity_objects::ee_gamecpp_calamity_class_of(db, i);
         let mut r = Record::default();
@@ -382,12 +382,12 @@ pub fn ee_gamecpp_capture_calamity_save(
     let memory = super::persistent::MemFile::new_with(1000, true, 1);
     let file = memory.handle();
     // SAFETY: the live calamity and memory file
-    r.i32(super::calamity_io_call(db, k, file, false, sim_world));
+    r.i32(super::calamity_io_call(k, file, false, sim_world));
     file_bytes(&mut r, file);
     super::mem_file_rewind(file);
     let copy = super::calamity_objects::blank_calamity();
     // SAFETY: as above
-    r.i32(super::calamity_io_call(db, copy, file, true, sim_world));
+    r.i32(super::calamity_io_call(copy, file, true, sim_world));
     loaded_state(&mut r, copy);
     r.u32(super::calamity_objects::ee_gamecpp_calamity_checksum(copy) as u32);
     // SAFETY: the copy's record
@@ -462,7 +462,7 @@ pub fn ee_gamecpp_capture_calamity_saves(
     if !db.recording.active() {
         return;
     }
-    if !db.loaded() {
+    if !sim_world.calamity_classes.loaded() {
         return;
     }
     let list = sim_world.active_casts.active_handles();
@@ -876,10 +876,10 @@ pub(crate) fn observe_cast(
         let class = crate::gamecpp::records::calamity_links(k).mClass;
         let record = begin_start(owner, env, class, k, false, sim_world);
         finish_start(owner, env, k, record, true, sim_world);
-        cast.record_start(db, &crate::gamecpp::records::calamity_fields(k));
+        cast.record_start(sim_world, &crate::gamecpp::records::calamity_fields(k));
         ee_gamecpp_capture_calamity_save(owner, db, k, slot, sim_world);
     }
-    cast.finish(db);
+    cast.finish(sim_world);
 }
 
 /// The helper is detached during the update. Read its ordered unit handles
@@ -949,15 +949,15 @@ pub fn ee_gamecpp_capture_cast_calamities(
     sim_world: &mut ee_sim::World,
 ) {
     if call == 0 {
-        ee_gamecpp_capture_calamity_classes(env); // CALI (ee/EECalamityCapture.h)
+        ee_gamecpp_capture_calamity_classes(env, sim_world); // CALI (ee/EECalamityCapture.h)
     }
     let db = &env.calamities;
     ee_gamecpp_capture_calamity_saves(owner, db, sim_world); // CALK
-    if !db.loaded() {
+    if !sim_world.calamity_classes.loaded() {
         return;
     }
     let mut orders = ee_sim::tech::calamity_cast_world::CastSweep::new(call);
-    while let Some(admission) = orders.advance(sim_world, db) {
+    while let Some(admission) = orders.advance(sim_world) {
         let _ = admission.finish(owner, sim_world);
     }
 }

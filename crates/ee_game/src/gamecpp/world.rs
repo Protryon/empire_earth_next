@@ -363,7 +363,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mut ee_sim
     super::app_direct_ops::w_delete_scenario(owner, sim_world);
     crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| r.mScenarioManager = 0);
     ee_sim::app::teams_ffi::clear_in(sim_world);
-    if session.environment.calamities.loaded() {
+    if sim_world.calamity_classes.loaded() {
         super::calamity_objects::calamity_destroy_all(owner, &session.environment, sim_world);
     }
     let n = num_players(sim_world);
@@ -1365,7 +1365,7 @@ pub fn reset(world: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World)
         crate::gamecpp::records::world_fields(&sim_world.shared).mCalamityHelper as P,
     );
     if let Some(env) = &owner {
-        if env.calamities.loaded() {
+        if sim_world.calamity_classes.loaded() {
             super::calamity_objects::calamity_destroy_all(world, env, sim_world);
         }
     }

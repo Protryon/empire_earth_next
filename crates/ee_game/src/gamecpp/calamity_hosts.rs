@@ -5,7 +5,7 @@ use ee_sim::world::heads::CalamityHead;
 
 /// The class saved by id, or read by id and looked up.
 pub fn ee_gamecpp_calamity_io_class(
-    manager: &ee_sim::tech::calamity_record::Calamities,
+    classes: &ee_sim::tech::calamity_record::CalamityClasses,
     c: &mut CalamityHead,
     file: ee_base::fs::FileHandle,
     loading: bool,
@@ -17,7 +17,7 @@ pub fn ee_gamecpp_calamity_io_class(
     }
     let mut id: i32 = 0;
     let result = Pf(f).read_long(&mut id) as i32;
-    let class = super::calamity_objects::ee_gamecpp_calamity_class_of(manager, id as u32);
+    let class = super::calamity_objects::ee_gamecpp_calamity_class_of(classes, id as u32);
     c.links.mClass = class;
     result
 }

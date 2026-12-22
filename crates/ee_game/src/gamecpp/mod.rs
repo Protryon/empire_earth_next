@@ -392,7 +392,6 @@ pub(crate) fn time_of_day() -> ee_base::time::TimeOfDay {
 
 /// Saves or loads a calamity (`ee_gamecpp_calamity_io`).
 pub(crate) fn calamity_io_call(
-    db: &ee_sim::tech::calamity_record::Calamities,
     calamity: P,
     file: ee_base::fs::FileHandle,
     loading: bool,
@@ -400,7 +399,7 @@ pub(crate) fn calamity_io_call(
 ) -> i32 {
     // File callbacks also read the class registry. Keep the record guard out of them.
     let mut record = records::with_calamity(calamity, Clone::clone);
-    let result = calamity_io::ee_gamecpp_calamity_io(db, &mut record, file, loading, sim_world);
+    let result = calamity_io::ee_gamecpp_calamity_io(&mut record, file, loading, sim_world);
     if loading {
         records::edit_calamity(calamity, |head| *head = record);
     }

@@ -55,8 +55,8 @@ pub(crate) fn call(
                 as i64;
         }
         EE_SCREENS_SB_OP_CALAMITY_CLASS_COST => {
-            let calamity = c.sbt_calamity_class(a);
-            return c.sbt_calamity_cost(calamity);
+            let calamity = c.sbt_calamity_class(a, sim_world);
+            return c.sbt_calamity_cost(calamity, sim_world);
         }
         EE_SCREENS_SB_OP_IN_FANATIC_SET => return c.sbt_in_fanatic_set(rec, a, sim_world) as i64,
         EE_SCREENS_SB_OP_UNIT_CLOAKED => {

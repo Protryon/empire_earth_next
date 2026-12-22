@@ -61,7 +61,7 @@ impl DetailHost for Mock {
     fn behavior(&self, index: usize) -> ee_data::tables::EeDataCpBehavior {
         self.behaviors[index]
     }
-    fn calamities(&mut self) -> Vec<(u32, u32)> {
+    fn calamities(&mut self, _: &ee_sim::World) -> Vec<(u32, u32)> {
         vec![(10, 900), (12, 902)]
     }
 }
