@@ -193,6 +193,86 @@ mod tests {
         assert!(others.iter().all(|&other| other != one && other != 0));
     }
 
+    /// The game's search path over folders of the disk, the first in front.
+    fn search_path(folders: &[&std::path::Path]) -> std::sync::Mutex<ee_base::fs::path_obj::FsPath> {
+        let mut path = ee_base::fs::path_obj::FsPath::default();
+        for folder in folders {
+            let native = format!("{}{}", folder.display(), std::path::MAIN_SEPARATOR);
+            let name = if cfg!(windows) { native } else { format!("C:{}", native.replace('/', "\\")) };
+            let (volume, directory) = name.as_bytes().split_at(2);
+            let mut spec = ee_base::fs::spec::TempSpec::new();
+            spec.0.volume.assign_bytes(volume);
+            spec.0.directory.assign_bytes(directory);
+            path.add_directory(&spec.0, true);
+        }
+        std::sync::Mutex::new(path)
+    }
+
+    /// A unit whose model a mod replaces is hit where it is drawn: the catalog the simulation reads takes the same file
+    /// as the renderer's load.
+    #[test]
+    fn the_model_catalog_has_the_model_a_mod_replaces() {
+        use ee_render::openformats::find::{FsPathHost, GraphicDefinitions};
+        let id = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("ee_mod_models_{}_{id}", std::process::id()));
+        // a triangle with one corner at the height given
+        let put = |models: PathBuf, name: &str, height: f32| {
+            std::fs::create_dir_all(&models).unwrap();
+            let points = [0.0, 0.0, height, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0].map(f32::to_le_bytes);
+            std::fs::write(models.join(format!("{name}.bin")), [points.as_flattened(), &[0, 1, 2]].concat()).unwrap();
+            let gltf = r#"{"asset":{"version":"2.0"},"nodes":[{"name":"NAME","mesh":0}],
+                "meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1}]}],
+                "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},
+                    {"bufferView":1,"componentType":5121,"count":3,"type":"SCALAR"}],
+                "bufferViews":[{"buffer":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":3}],
+                "buffers":[{"byteLength":39,"uri":"NAME.bin"}]}"#;
+            std::fs::write(models.join(format!("{name}.gltf")), gltf.replace("NAME", name)).unwrap();
+        };
+        let data = root.join("Data");
+        put(data.join("Models"), "bear", 1.0);
+        put(data.join("Models"), "wolf", 2.0);
+        put(root.join("Mods/one/Data/Models"), "bear", 5.0);
+        std::fs::write(root.join("Mods/one/mod.ini"), "[Mod]\nid=one\nversion=1\nDefaultOn=1\n").unwrap();
+        std::fs::write(root.join("Mods/one/main.lua"), "").unwrap();
+        let db = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/db");
+        let base: ee_mods::Source = Rc::new(move |name| {
+            ["yaml", "csv"].iter().find_map(|end| std::fs::read(db.join(format!("{name}.{end}"))).ok())
+        });
+        let options = ee_mods::Options {
+            mods: root.join("Mods"),
+            order: Vec::new(),
+            language: ee_mods::strings::ENGLISH,
+            game_text: Rc::new(|_| None),
+            media: Some(root.join("Mods").join(IMPORTED)),
+            skip_unsupported: false,
+        };
+        let mods = ActiveMods::of(ee_mods::load(&base, &options).unwrap());
+        assert!(mods.problems.is_empty(), "{:?}", mods.problems);
+        assert_ne!(mods.checksum, 0, "a player without the mod's model is refused");
+
+        let mut fields = ee_data::tables::graphic_object_default();
+        fields.mMediaIndex = 1;
+        let names = [&br"models\bear"[..], br"models\wolf"];
+        let heights = |folders: &[&std::path::Path]| {
+            let path = search_path(folders);
+            let mut definitions = GraphicDefinitions::with_catalog(FsPathHost(Some(&path)));
+            for (index, name) in names.into_iter().enumerate() {
+                definitions.for_row(index, name, Default::default(), &fields);
+            }
+            let catalog = definitions.finish_catalog();
+            let (cache, store) = (ee_render::model_cache::ModelCache::new(), Default::default());
+            [0, 1].map(|index| {
+                let hit = catalog.model(catalog.row(index).unwrap().shared.unwrap()).collision.as_ref().unwrap();
+                let drawn = cache.load(&store, Some(&path), names[index], &[]).unwrap();
+                store.with_model(cache.collision_id(drawn), |drawn| assert_eq!(drawn, hit)).unwrap();
+                hit.vertex_arrays[0].iter().map(|point| point.z).fold(0.0, f32::max)
+            })
+        };
+        assert_eq!(heights(&[&data]), [1.0, 2.0]);
+        assert_eq!(heights(&[&mods.media[0], &data]), [5.0, 2.0]);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn a_later_mods_media_go_in_front() {
         let folder = |name: &str| PathBuf::from("root").join("Mods").join(IMPORTED).join(name).join("Data");
