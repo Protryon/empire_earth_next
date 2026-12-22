@@ -379,9 +379,18 @@ impl GraphicLibrary {
     }
 
     pub fn fields(&self, handle: u64) -> Option<ee_data::tables::EeDataGraphicObjectFields> {
+        self.with_fields(handle, |fields| *fields)
+    }
+
+    /// Read a few of the fields in place: the whole record is several hundred bytes, most of them tables by state.
+    pub fn with_fields<R>(
+        &self,
+        handle: u64,
+        read: impl FnOnce(&ee_data::tables::EeDataGraphicObjectFields) -> R,
+    ) -> Option<R> {
         let row = self.lookup(handle as usize)?;
         let storage = row.storage.lock().unwrap();
-        Some(storage.record.fields)
+        Some(read(&storage.record.fields))
     }
 
     pub fn model(&self, handle: u64, animation: usize) -> Option<ModelHandle> {

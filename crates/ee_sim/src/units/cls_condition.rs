@@ -298,7 +298,11 @@ impl TriggerState {
             let animation_finished = u.complex.mIsAnimationPaused || {
                 let class = u.unit.mUnitClass.and_then(|id| world.class(id));
                 let handle = super::uu_body::linked_graphic(world, u, class).raw() as u64;
-                world.shared.graphics.fields(handle).is_some_and(|g| g.mFrameCounts[u.complex.mAnimation as usize] == 1)
+                world
+                    .shared
+                    .graphics
+                    .with_fields(handle, |g| g.mFrameCounts[u.complex.mAnimation as usize] == 1)
+                    .unwrap_or(false)
             };
             return Self { animation_finished, ..Default::default() };
         }
