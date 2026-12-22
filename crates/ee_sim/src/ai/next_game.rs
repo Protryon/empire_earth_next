@@ -553,13 +553,24 @@ pub(super) struct Assignments(BTreeMap<u64, i32>);
 
 impl Assignments {
     pub(super) fn collect(world: &crate::World, me: PlayerView<'_>) -> Self {
+        Self::collect_for(world, me, |_| true)
+    }
+
+    /// What [`Self::count`] and [`Self::has_room`] of this one resource need: a forage bush shares its patch's room.
+    pub(super) fn for_resource(world: &crate::World, me: PlayerView<'_>, resource: u64) -> Self {
+        let class = UnitView::from_world_handle(world, resource).and_then(|u| u.class_in(world));
+        let bush = class.is_some_and(|k| k.unit_type() == TYPE_FORAGE_BUSH);
+        Self::collect_for(world, me, |target| bush || target == resource)
+    }
+
+    fn collect_for(world: &crate::World, me: PlayerView<'_>, wanted: impl Fn(u64) -> bool) -> Self {
         let mut counts = Self::default();
         for (u, c) in living(world, me) {
             if u.class_in(world).is_some_and(|k| k.category() == CAT_LAND_CITIZEN)
                 && c.active_goal_in(world).is_some_and(|(kind, _)| kind == GOAL_GATHER)
             {
                 let resource = crate::units::gather::resource_of_in(world, c.active_goal_id());
-                if world.units().get_by_handle(resource).is_some() {
+                if wanted(resource) && world.units().get_by_handle(resource).is_some() {
                     counts.add(resource);
                 }
             }
