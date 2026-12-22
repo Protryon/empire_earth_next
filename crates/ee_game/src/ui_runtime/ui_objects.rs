@@ -18,11 +18,6 @@ ee_data::issued_keys! {
     pub ManagerKey = UiManager;
 }
 
-fn manager_key() -> ManagerKey {
-    static KEYS: Mutex<KeyIssuer<ManagerKey>> = Mutex::new(KeyIssuer::new());
-    KEYS.lock().unwrap_or_else(|e| e.into_inner()).issue()
-}
-
 /// `EEUIManager`'s own members (ee/EEUIManager.h), in the class's order (the original's +0x12c..+0x13d).
 #[repr(C)]
 pub struct EeScreensUiManagerFields {
@@ -196,7 +191,14 @@ impl EeScreensUserInterfaceFields {
     }
 }
 
-static MANAGER: UiRegistry<EeScreensUiManagerFields> = UiRegistry(RwLock::new(None));
+static MANAGER: ManagerRegistry = ManagerRegistry::new();
+
+/// The live game UI manager, and the keys of all there have been.
+struct ManagerRegistry {
+    live: UiRegistry<EeScreensUiManagerFields>,
+    keys: Mutex<KeyIssuer<ManagerKey>>,
+}
+
 /// A producer retaining an owner may finish its operation after unregistration.
 /// Neither callbacks nor the event destructor run under the registry lock.
 pub(crate) struct UiRegistry<T = EeScreensUserInterfaceFields>(RwLock<Option<Arc<T>>>);
@@ -227,7 +229,7 @@ impl<T> UiRegistry<T> {
 
 /// The live manager's record (None before the manager is made and after it is destroyed).
 pub(crate) fn manager() -> Option<Arc<EeScreensUiManagerFields>> {
-    MANAGER.owner()
+    MANAGER.live.owner()
 }
 
 pub(crate) fn manager_for(key: ManagerKey) -> Option<Arc<EeScreensUiManagerFields>> {
@@ -346,9 +348,13 @@ pub(crate) fn in_scenario_editor() -> bool {
 }
 
 impl EeScreensUiManagerFields {
-    fn new(owner: &'static crate::sim_world::WorldCell, session: Arc<ee_sim::world::game_hooks::SharedWorld>) -> Self {
+    fn new(
+        key: ManagerKey,
+        owner: &'static crate::sim_world::WorldCell,
+        session: Arc<ee_sim::world::game_hooks::SharedWorld>,
+    ) -> Self {
         Self {
-            key: manager_key(),
+            key,
             mMainGameForm: Default::default(),
             mScenarioEditorForm: Default::default(),
             mU134: 0,
@@ -362,15 +368,20 @@ impl EeScreensUiManagerFields {
         }
     }
 }
-impl UiRegistry<EeScreensUiManagerFields> {
-    fn keyed(&self, key: ManagerKey) -> Option<Arc<EeScreensUiManagerFields>> {
-        self.owner().filter(|owner| owner.key == key)
+impl ManagerRegistry {
+    const fn new() -> Self {
+        Self { live: UiRegistry(RwLock::new(None)), keys: Mutex::new(KeyIssuer::new()) }
     }
 
-    fn install_manager(&self, manager: EeScreensUiManagerFields) -> Arc<EeScreensUiManagerFields> {
-        let owner = Arc::new(manager);
+    fn keyed(&self, key: ManagerKey) -> Option<Arc<EeScreensUiManagerFields>> {
+        self.live.owner().filter(|owner| owner.key == key)
+    }
+
+    fn install(&self, make: impl FnOnce(ManagerKey) -> EeScreensUiManagerFields) -> Arc<EeScreensUiManagerFields> {
+        let key = self.keys.lock().unwrap_or_else(|e| e.into_inner()).issue();
+        let owner = Arc::new(make(key));
         let old = {
-            let mut manager = self.0.write().unwrap_or_else(|e| e.into_inner());
+            let mut manager = self.live.0.write().unwrap_or_else(|e| e.into_inner());
             owner.session.editor.mode.register(&owner.mInScenarioEditor);
             manager.replace(owner.clone())
         };
@@ -378,9 +389,9 @@ impl UiRegistry<EeScreensUiManagerFields> {
         owner
     }
 
-    fn detach_manager(&self, rec: &EeScreensUiManagerFields) {
+    fn detach(&self, rec: &EeScreensUiManagerFields) {
         rec.session.editor.mode.unregister(&rec.mInScenarioEditor);
-        self.forget(rec);
+        self.live.forget(rec);
     }
 }
 
@@ -389,7 +400,7 @@ pub(super) fn new_manager(
     owner: &'static crate::sim_world::WorldCell,
     session: Arc<ee_sim::world::game_hooks::SharedWorld>,
 ) -> Arc<EeScreensUiManagerFields> {
-    MANAGER.install_manager(EeScreensUiManagerFields::new(owner, session))
+    MANAGER.install(|key| EeScreensUiManagerFields::new(key, owner, session))
 }
 
 /// The game keeps its own reference until form teardown returns. Reentrant
@@ -398,7 +409,7 @@ pub(super) fn new_manager(
 pub(super) fn forget_manager(rec: &EeScreensUiManagerFields) {
     rec.mMainGameForm.store(0, Ordering::Release);
     crate::iced_ui::drop_form_managers();
-    MANAGER.detach_manager(rec);
+    MANAGER.detach(rec);
 }
 
 pub(crate) fn set_forms(rec: &EeScreensUiManagerFields, main_game: Option<FormKey>) {
@@ -570,10 +581,10 @@ mod tests {
 
     #[test]
     fn manager_forms_and_registry() {
-        let registry = UiRegistry(RwLock::new(None));
-        let m = registry.install_manager(EeScreensUiManagerFields {
+        let registry = ManagerRegistry::new();
+        let m = registry.install(|key| EeScreensUiManagerFields {
             mU138: 7,
-            ..EeScreensUiManagerFields::new(crate::sim_world::cell(), Default::default())
+            ..EeScreensUiManagerFields::new(key, crate::sim_world::cell(), Default::default())
         });
         assert!(std::ptr::eq(m.owner, crate::sim_world::cell()));
         m.set_in_editor(true);
@@ -587,13 +598,13 @@ mod tests {
         m.set_in_editor(true);
         assert!(m.session.editor.in_editor());
         let replacement =
-            registry.install_manager(EeScreensUiManagerFields::new(crate::sim_world::cell(), Default::default()));
+            registry.install(|key| EeScreensUiManagerFields::new(key, crate::sim_world::cell(), Default::default()));
         replacement.set_in_editor(true);
-        registry.detach_manager(&m);
+        registry.detach(&m);
         assert!(!m.session.editor.in_editor());
         assert!(replacement.session.editor.in_editor());
-        assert!(registry.matching(&m).is_none());
-        assert!(registry.matching(&replacement).is_some());
+        assert!(registry.live.matching(&m).is_none());
+        assert!(registry.live.matching(&replacement).is_some());
         assert!(registry.keyed(m.key()).is_none());
         assert!(registry.keyed(replacement.key()).is_some());
         assert_eq!(m.mU138, 7);
