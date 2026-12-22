@@ -1,0 +1,7 @@
+seed,seat,policy,from_ms,through_ms,since_ms,field_responses,field_targets,withdrawals,selections,distinct,focused,considered,selected,repeated,redirected,turns,turned,identified,home,home_moving,home_withdrawing,home_militia,home_turned_before_contact,middle,middle_field_kills,stone_thrower,ballista,field_kills
+506,1,syncpay,0,,0,0,0,25,223,123,8,422,91,55,3,0,0,52,0,0,0,0,0,19,0,2,0,2
+506,1,fieldsync,0,,0,0,0,25,223,123,8,422,91,55,3,0,0,52,0,0,0,0,0,19,0,2,0,2
+517,2,syncpay,0,,0,0,0,74,2265,346,41,3916,1954,1138,364,29,29,167,7,6,6,6,0,85,40,52,26,78
+517,2,fieldsync,0,,0,0,0,74,2265,346,41,3916,1954,1138,364,29,29,167,7,6,6,6,0,85,40,52,26,78
+519,2,syncpay,0,,0,0,0,28,274,82,6,222,59,122,19,0,0,22,0,0,0,0,0,5,0,0,0,0
+519,2,fieldsync,0,,0,0,0,28,274,82,6,222,59,122,19,0,0,22,0,0,0,0,0,5,0,0,0,0

@@ -467,4 +467,27 @@ blocked[24], threat = nil, false
 patrol(1, 46, 16)
 view.epoch = 1
 patrol(1, 46)
-print("Classic militia, resource patrols and siege response checks passed")
+
+-- Six workers are one above the share for a ten-slot game. Keep
+-- the idle worker until the army actually needs the population slot.
+visited = {}
+local make_room = assert(find(army.step, "kill_for_military"))
+local staff = {t={behavior={citizen_percentage_k=450}, personality={demand_split=true}}}
+local town = {time=0, population=9, population_cap=10}
+local removed
+function ai.units(q)
+    if q.category == "boat" then return {} end
+    assert(q.category == "citizen")
+    return ids(6)
+end
+function ai.get()
+    return {action={"gather", "gather", "idle", "gather", "gather", "gather"},
+            gathers={}, waiting={}, inside={}}
+end
+function ai.delete(list) removed = list end
+make_room(town, staff)
+assert(removed == nil, "deleted a worker while a free slot remained")
+town.time, town.population = 30000, 10
+make_room(town, staff)
+assert(#removed == 1 and removed[1] == 3, "full town should free only the idle worker")
+print("Classic militia, resource patrols, army space and siege response checks passed")

@@ -1,0 +1,5 @@
+seed,seat,policy,from_ms,through_ms,since_ms,until_ms,orders,under_30,cancels,short_steps,short_orders,unpaid_trimmed,delete_steps,workers_deleted,room_above_50,targets,excess_wood,last_target
+506,1,jobfresh,0,,0,,298,75,0,19,22,59,0,0,0,145,37,216
+508,1,jobfresh,0,,0,,230,53,4,1,1,19,0,0,0,145,58,167
+511,2,jobfresh,0,,0,,251,39,0,2,3,15,0,0,0,136,37,36
+517,2,jobfresh,0,,0,,192,62,2,3,6,14,0,0,0,145,49,58
