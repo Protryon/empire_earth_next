@@ -41,10 +41,6 @@ in the code, not tried, unless it says so.
 128 MiB. It ended the process before safety1; now it is refused with "bad allocation" when memory runs out.
 - Where: `ee_data/src/content.rs` `compile`. Unlisted rows are filled up to the largest row number, 2^24 by design.
 
-**`png-dimensions`** (`png`). Confirmed: 41 bytes that declare 16384 x 16384 allocate 1 GiB before any pixel is read.
-- Where: `ee_base/src/png.rs` `decode`. The limits are deliberate (2^24 a side, 1 GiB of pixels) but far above any
-  texture. Lower ones, or `try_reserve`, would do.
-
 **`recording-size`**, **`recording-truncated`** (`recording`). Confirmed: `00*8 ff*4`; an empty file, `00*8`,
 `00*8 01 00 00 00`.
 - Where: `ee_net/src/net/recplay.rs` `playback_thread`: `vec![0u8; size]` from the file, and verifies 142, 180 and 185
@@ -87,6 +83,8 @@ Later, on the same branch:
   host makes the one and only a client the other, and neither ever queues them as inputs.
 - `civ-name-length` (`civ_file`): the older binary form's name length, up to 4 GiB, was allocated before the name was
   read. The name is taken from the file's bytes now. One that is not all there is still not set.
+- `png-dimensions` (`png`): 41 bytes that declared 16384 x 16384 pixels allocated 1 GiB. Deflate expands a byte to at
+  most 1,032, so a picture larger than that many times its file is refused as one that ends early, which it does.
 
 By this lane, in `ee_sim`'s save readers. Their tests are beside the readers.
 

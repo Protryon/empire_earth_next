@@ -42,15 +42,6 @@ pub const KNOWN: &[Known] = &[
         inputs: || vec![long_member()],
     },
     Known {
-        id: "png-dimensions",
-        targets: &["png"],
-        shows: Shows::Skip(png_dimensions),
-        // 16384 x 16384, 8-bit RGBA, no pixels
-        inputs: || {
-            vec![b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\x40\0\0\0\x40\0\x08\x06\0\0\0\0\0\0\0\0\0\0\x10IDAT".to_vec()]
-        },
-    },
-    Known {
         id: "table-row-number",
         targets: &["db_tables"],
         shows: Shows::Skip(row_number),
@@ -119,6 +110,14 @@ pub const FIXED: &[Fixed] = &[
         inputs: || vec![(0..1500).fold(tick_of(b"", 0), |inner, _| tick_of(&inner, 1))],
     },
     Fixed { id: "civ-name-length", target: "civ_file", inputs: || vec![b"\xff\xff\xff\xff".to_vec()] },
+    Fixed {
+        id: "png-dimensions",
+        target: "png",
+        // 16384 x 16384, 8-bit RGBA, no pixels
+        inputs: || {
+            vec![b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\x40\0\0\0\x40\0\x08\x06\0\0\0\0\0\0\0\0\0\0\x10IDAT".to_vec()]
+        },
+    },
 ];
 
 /// The open finding whose inputs must not be run, if `data` is one.
@@ -227,14 +226,6 @@ fn long_member() -> Vec<u8> {
 /// A length that is allocated before the read finds the file too short; a small one does no harm.
 fn too_long(length: usize) -> bool {
     length > BASE_ALLOCATION / 2
-}
-
-/// Pixels that take more than the runner allows, whatever the file holds.
-fn png_dimensions(data: &[u8]) -> bool {
-    let side = |at: usize| Some(u64::from(u32::from_be_bytes(*data.get(at..)?.first_chunk()?)));
-    let (Some(width), Some(height)) = (side(16), side(20)) else { return false };
-    // the raw samples (up to 8 bytes) and the result (4), for the texture and for the picture
-    width.saturating_mul(height).saturating_mul(24) > BASE_ALLOCATION as u64
 }
 
 /// The dbterrain table's seed, its one row at four million (the reader takes up to 16,777,215, but a child of 1 GiB

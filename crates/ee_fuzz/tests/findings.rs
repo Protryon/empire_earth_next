@@ -71,7 +71,6 @@ open_findings! {
     recording_size = "recording-size",
     recording_truncated = "recording-truncated",
     archive_offset_overflow = "archive-offset-overflow",
-    png_dimensions = "png-dimensions",
     table_row_number = "table-row-number",
     quoted_delete = "quoted-delete",
 }
@@ -100,6 +99,7 @@ fixed_findings! {
     gltf_cycle_check = "gltf-cycle-check",
     nested_ticks = "nested-ticks",
     civ_name_length = "civ-name-length",
+    png_dimensions = "png-dimensions",
 }
 
 /// Every open finding has its test and is in the document, and the runner recognizes its inputs.
