@@ -499,7 +499,7 @@ impl ConversionEffects {
         let owner = source.view()?.player_in(world)?;
         let other = crate::world::UnitView::from_world_handle(world, attack.target)?.player_in(world)?;
         (owner.handle() != other.handle() && owner.enemy(other.id() as usize) != 0)
-            .then(|| (attack.target, Self::read(world, Some(priest))))
+            .then(|| (crate::ids::UnitHandle::opt_u64(attack.target), Self::read(world, Some(priest))))
     }
 }
 

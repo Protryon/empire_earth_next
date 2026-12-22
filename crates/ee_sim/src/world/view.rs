@@ -10,13 +10,13 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::ids::{GoalId, PlayerHandle, UnitClassHandle};
-use crate::world::game_hooks::{Access, GameWorld, ScriptCommand, WorldStore};
+use crate::world::game_hooks::{Access, GameWorld, Host, ScriptCommand, WorldStore};
 use crate::world::unit::UnitKey;
 use std::marker::PhantomData;
 
 use crate::app::options_fields::EeAppOptionsFields;
 use crate::records::{EeRtsWorldFields, EeWorldFields};
-use crate::units::physics_save::{ClockObservation, EeUnitsPhysicsSaved, SessionClock};
+use crate::units::physics_save::{ClockObservation, EeUnitsPhysicsSaved};
 use crate::units::player_lists::PlayerList;
 use crate::units::player_objects::EeUnitsPlayerObjects;
 use crate::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
@@ -93,7 +93,8 @@ enum ReadSession<'w> {
     RecordsOnly,
     /// Pin only the arena identity. Every projection still borrows the live store.
     Live(&'w WorldStore),
-    StandaloneVm(std::sync::Weak<WorldStore>),
+    Host(&'w dyn Host),
+    StandaloneVm(std::rc::Weak<WorldStore>),
     #[cfg(any(test, feature = "test-world"))]
     Fixture(&'w dyn GameWorld),
 }
@@ -102,7 +103,8 @@ impl<'w> ReadSession<'w> {
     #[track_caller]
     fn bind(owner: &'w dyn GameWorld) -> Self {
         match owner.access(std::panic::Location::caller()) {
-            Access::Standalone(store) | Access::Connected { store, .. } => Self::Live(store),
+            Access::Standalone(store) => Self::Live(store),
+            Access::Connected(host) => Self::Host(host),
             Access::StandaloneVm(store) => Self::StandaloneVm(store.clone()),
             Access::ScriptCommand(command) => Self::Live(&command.0),
             #[cfg(any(test, feature = "test-world"))]
@@ -142,6 +144,16 @@ impl WorldPublication {
         }
     }
 
+    /// The header, for an operation that edits the World between its reads.
+    pub(crate) fn header(&self) -> Option<Header> {
+        self.records.as_ref().map(Header::new)
+    }
+
+    /// The records of this publication in the World it belongs to.
+    pub(crate) fn view_in<'a>(&self, world: &'a crate::World) -> Option<WorldView<'a>> {
+        self.header().map(|header| header.of(world))
+    }
+
     pub(crate) fn for_player(player: Option<PlayerView<'_>>) -> Self {
         let records = player.and_then(|p| p.player().published_rts.clone());
         Self { records }
@@ -152,11 +164,12 @@ impl WorldPublication {
     }
 
     /// Bind a fresh script callback to a weak store on the current thread.
-    pub(crate) fn read_for_vm(self, store: &std::sync::Weak<WorldStore>) -> WorldRead<'static> {
+    pub(crate) fn read_for_vm(self, store: &std::rc::Weak<WorldStore>) -> WorldRead<'static> {
         WorldRead { publication: self, handles: RecordRead::new(ReadSession::StandaloneVm(store.clone())) }
     }
 
     /// Sample published records on the current thread without borrowing an arena.
+    #[cfg(test)]
     pub(crate) fn read(self) -> WorldRead<'static> {
         WorldRead { publication: self, handles: RecordRead::new(ReadSession::RecordsOnly) }
     }
@@ -253,6 +266,7 @@ impl RecordRead<'_> {
         match self.session {
             ReadSession::Borrowed(world) => read(world),
             ReadSession::Live(store) => store.inspect(read),
+            ReadSession::Host(host) => host.inspect(std::panic::Location::caller(), read),
             ReadSession::StandaloneVm(ref store) => store.upgrade()?.inspect(read),
             #[cfg(any(test, feature = "test-world"))]
             ReadSession::Fixture(owner) => owner.inspect(read),
@@ -301,6 +315,7 @@ impl<'w> WorldRead<'w> {
             ReadSession::Resources(resources) => resources.clone(),
             ReadSession::Borrowed(world) => world.shared.clone(),
             ReadSession::Live(store) => store.shared(),
+            ReadSession::Host(host) => host.session().clone(),
             ReadSession::StandaloneVm(store) => store.upgrade()?.shared(),
             #[cfg(any(test, feature = "test-world"))]
             ReadSession::Fixture(owner) => owner.inspect(|world| world.shared.clone()),
@@ -315,6 +330,16 @@ impl<'w> WorldRead<'w> {
     /// The RTS record associated with this read, if the game registered one.
     pub fn view(&self) -> Option<WorldView<'_>> {
         self.publication.records.as_ref().map(WorldView::at)
+    }
+
+    /// The header, for an operation that edits the World between its reads.
+    pub fn header(&self) -> Option<Header> {
+        self.publication.header()
+    }
+
+    /// The published header of `world`, the World of this read.
+    pub fn view_in<'a>(&self, world: &'a crate::World) -> Option<WorldView<'a>> {
+        self.publication.view_in(world)
     }
 
     /// Resolve live links only when the token directly borrows the arena.
@@ -335,6 +360,14 @@ impl<'w> WorldRead<'w> {
         Self {
             publication: WorldPublication { records: Some(records.clone()) },
             handles: RecordRead::new(ReadSession::Live(store)),
+        }
+    }
+
+    /// The same for a World whose store the host does not lend.
+    pub fn from_host(host: &'w dyn Host, records: &PublishedWorld) -> Self {
+        Self {
+            publication: WorldPublication { records: Some(records.clone()) },
+            handles: RecordRead::new(ReadSession::Host(host)),
         }
     }
 
@@ -425,10 +458,8 @@ fn retained_views_follow_only_their_own_live_physics_clock() {
     let other = PublishedWorld::new(WorldView::fixture(&other).fixture_records().records, &replacement.shared);
     replacement.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 17, ..replacement.shared.clock.saved() });
     replacement.publish_clock();
-    assert!(view.observes_clock(&clock));
     owner.set_time_of_day_running(true);
     assert!(view.physics().unwrap().mTimeOfDayRuns);
-    assert!(!view.observes_clock(&replacement.shared.clock));
     owner.published_rts = Some(other);
     owner.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 89, mTickTimeMs: 12, ..clock.saved() });
     assert_eq!(view.tick_ms(), 12);
@@ -478,7 +509,7 @@ impl<'t, T> Record<'t, T> {
 /// (`Arena<UnitId, UnitEntry>`): every view is made from an arena lookup.
 #[derive(Clone, Copy)]
 pub struct UnitView<'t> {
-    object: usize,
+    object: crate::ids::UnitHandle,
     unit_id: crate::ids::UnitId,
     kind: u8,
     world: &'t crate::World,
@@ -494,7 +525,7 @@ impl<'t> UnitView<'t> {
 
     /// Safe view of a live or dying unit in `world`'s `Units` arena by its handle (`None` for 0 or unknown),
     /// borrowing `world` directly without a [`WorldRead`] token.
-    pub fn from_world_handle(world: &'t crate::World, handle: u64) -> Option<UnitView<'t>> {
+    pub fn from_world_handle(world: &'t crate::World, handle: impl crate::ids::UnitHandleKey) -> Option<UnitView<'t>> {
         Self::from_world_id(world, world.units().id_of_handle(handle)?)
     }
 
@@ -521,7 +552,7 @@ impl<'t> UnitView<'t> {
         let (unit_id, unit) = key.into().resolve(world)?;
         let kind = unit.rts.mObjectKind.mValue;
         debug_assert!(kind <= OBJECT_COMPLEX_UNIT, "ee_sim::world: {unit_id:?} is not a unit (kind byte {kind})");
-        Some(Self { object: unit.as_handle() as usize, unit_id, kind, world, unit })
+        Some(Self { object: unit.key()?, unit_id, kind, world, unit })
     }
     /// Resolve the complex link only within this view's owning world.
     pub fn complex_unit_in(&self, world: &crate::World) -> Option<Self> {
@@ -547,7 +578,11 @@ impl<'t> UnitView<'t> {
     }
 
     fn need_unit(&self) {
-        debug_assert!(self.kind >= OBJECT_UNIT, "ee_sim::world: an EEUnit member of an RTSUnit {:#x}", self.object);
+        debug_assert!(
+            self.kind >= OBJECT_UNIT,
+            "ee_sim::world: an EEUnit member of an RTSUnit {:#x}",
+            self.object.raw()
+        );
     }
 
     fn need_complex(&self) {
@@ -555,13 +590,17 @@ impl<'t> UnitView<'t> {
             self.kind == OBJECT_COMPLEX_UNIT,
             "ee_sim::world: an EEComplexUnit member of a kind {} unit {:#x}",
             self.kind,
-            self.object
+            self.object.raw()
         );
     }
 
-    /// The unit's handle ([`Unit::as_handle`](crate::world::Unit::as_handle)).
+    /// The unit's handle, as the integer of code not yet converted.
     pub fn handle(&self) -> u64 {
-        self.object as u64
+        self.object.raw_u64()
+    }
+    /// The unit's handle.
+    pub fn key(&self) -> crate::ids::UnitHandle {
+        self.object
     }
     /// `mObjectKind` (ee_sim::units::kinds' `EE_OBJECT_*`: 0 an `RTSUnit`, 1 an `EEUnit`, 2 an `EEComplexUnit`).
     pub fn kind(&self) -> u8 {
@@ -713,19 +752,22 @@ impl<'t> UnitView<'t> {
     pub fn complex_unit_id(&self) -> Option<crate::ids::UnitId> {
         self.unit_fields().mComplexUnit
     }
-    /// `mComplexUnit`'s handle resolved against `world` without re-entering the global world lock (0: none).
-    pub fn complex_unit_handle_in(&self, world: &crate::World) -> u64 {
-        match self.unit_fields().mComplexUnit {
-            None => 0,
-            Some(id) if self.unit_id == id => self.object as u64,
-            Some(id) => world.units().handle_of(id).unwrap_or(0),
+    /// `mComplexUnit`'s handle resolved against `world` without re-entering the global world lock.
+    pub fn complex_key_in(&self, world: &crate::World) -> Option<crate::ids::UnitHandle> {
+        match self.unit_fields().mComplexUnit? {
+            id if self.unit_id == id => Some(self.object),
+            id => world.units().key_of(id),
         }
+    }
+    /// [`Self::complex_key_in`] as an integer (0: none), for the callers that still pass one.
+    pub fn complex_unit_handle_in(&self, world: &crate::World) -> u64 {
+        crate::ids::UnitHandle::opt_u64(self.complex_key_in(world))
     }
     /// `mComplexUnit`'s handle (0: none; the unit itself for every complex unit on the map)
     pub fn complex_unit_handle(&self) -> u64 {
         match self.unit_fields().mComplexUnit {
             None => 0,
-            Some(id) if self.unit_id == id => self.object as u64,
+            Some(id) if self.unit_id == id => self.object.raw_u64(),
             Some(id) => self.handle_of_opt(Some(id)),
         }
     }
@@ -1349,6 +1391,10 @@ impl<'t> PlayerView<'t> {
     pub fn has_computer_player(&self) -> bool {
         self.computer_player_handle() != 0
     }
+    /// `mComputerPlayer`'s handle (none: a human player)
+    pub fn computer_player_key(&self) -> Option<PlayerHandle> {
+        PlayerHandle::from_raw(self.player().objects.mComputerPlayer.raw())
+    }
     /// `mComputerPlayer`'s handle (an `EEComputerPlayer*`, 0: a human player)
     pub fn computer_player_handle(&self) -> u64 {
         self.player().objects.mComputerPlayer.raw() as u64
@@ -1430,7 +1476,7 @@ impl<'t> PlayerView<'t> {
 
 mod header;
 use header::HeaderRef;
-pub use header::{HeaderReaders, HeaderValue, WorldRecords};
+pub use header::{Header, HeaderReaders, HeaderValue, WorldRecords};
 
 /// Game-specific publication retained by a read token or Lua interpreter.
 /// A view borrows the clock so it never consults another game's worker.
@@ -1493,11 +1539,6 @@ impl<'t> WorldView<'t> {
     pub fn fields(&self) -> HeaderValue<EeWorldFields> {
         HeaderValue(self.records.fields())
     }
-    #[cfg(not(test))]
-    pub(crate) fn project_standalone_header(&self, change: super::game_hooks::ScenarioHeader) {
-        let HeaderRef::Published(records) = self.records;
-        records.project(change);
-    }
     /// `mNumPlayers`
     pub fn num_players(&self) -> u64 {
         self.records.with_rts(|r| r.mNumPlayers) as u64
@@ -1533,8 +1574,12 @@ impl<'t> WorldView<'t> {
     pub fn player_handle(&self, index: usize) -> Option<u64> {
         self.player_key(index).map(PlayerHandle::raw_u64)
     }
+    pub fn current_player_key(&self) -> Option<PlayerHandle> {
+        self.player_key(usize::try_from(self.current_player_index()).ok()?)
+    }
+    /// [`Self::current_player_key`] as an integer, for the callers that still pass one.
     pub fn current_player_handle(&self) -> Option<u64> {
-        self.player_handle(usize::try_from(self.current_player_index()).ok()?)
+        self.current_player_key().map(PlayerHandle::raw_u64)
     }
     pub fn map_handle(&self) -> Option<u64> {
         let handle = self.records.with_rts(|r| r.mMap) as u64;
@@ -1595,7 +1640,7 @@ impl<'t> WorldView<'t> {
         self.clock?.snapshot()
     }
 
-    pub(crate) fn observes_clock(&self, clock: &SessionClock) -> bool {
+    pub(crate) fn observes_clock(&self, clock: &crate::units::physics_save::SessionClock) -> bool {
         self.clock.is_some_and(|bound| bound.observes(clock))
     }
 

@@ -5,7 +5,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::astar::cm_query::PathRegion;
-use crate::ids::UnitClassHandle;
+use crate::ids::{AreaHandle, UnitClassHandle};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::units::cls_air::{self as air, FlightHost};
@@ -139,7 +139,7 @@ impl tr::TransportMap for TransportView<'_> {
     }
     fn continent_at(&mut self, x: i32, y: i32) -> u64 {
         let id = self.continent_id(x, y);
-        self.manager.map_or(0, |r| r.continent_of_id(id))
+        AreaHandle::opt_u64(self.manager.and_then(|r| r.continent_of_id(id)))
     }
     fn continent_number(&mut self, continent: u64) -> u16 {
         crate::astar::objects::inspect_continent_in(self.world, continent, |c| c.id).unwrap_or(0)
@@ -148,7 +148,8 @@ impl tr::TransportMap for TransportView<'_> {
         crate::astar::objects::inspect_continent_in(self.world, continent, |c| c.category).unwrap_or(0)
     }
     fn continent_by_id(&mut self, id: u16) -> u64 {
-        self.manager.map_or(0, |r| r.table_at(crate::astar::cm::EeAStarCmTable::Continents, id as usize))
+        let table = crate::astar::cm::EeAStarCmTable::Continents;
+        AreaHandle::opt_u64(self.manager.and_then(|r| r.table_at(table, id as usize)))
     }
     fn continent_of(&mut self, [x, y]: Tile, kind: PathRegion) -> u16 {
         self.manager.map_or(0, |r| r.region_id_in(self.world, crate::astar::continent_grid::TilePoint { x, y }, kind))
@@ -166,7 +167,7 @@ impl tr::TransportMap for TransportView<'_> {
         crate::astar::area_shore::continent_shore_in_regions_in(
             self.world,
             self.manager.expect("transport terrain"),
-            continent,
+            AreaHandle::from_u64(continent),
             &[id],
             kind,
         )
@@ -175,7 +176,7 @@ impl tr::TransportMap for TransportView<'_> {
         .collect()
     }
     fn shore_next_to(&mut self, continent: u64, id: u16) -> Vec<Tile> {
-        crate::astar::area_shore::continent_shore_next_to(self.world, self.manager, continent, id)
+        crate::astar::area_shore::continent_shore_next_to(self.world, self.manager, AreaHandle::from_u64(continent), id)
             .into_iter()
             .map(|(x, y)| [x, y])
             .collect()
@@ -505,13 +506,16 @@ impl ConditionAction {
 }
 
 impl CondHost for ClsGame<'_> {
-    type TriggerRecords<'w> = &'w crate::World;
+    type TriggerRecords<'w> = cond::Records<'w>;
     fn assess<R>(&mut self, decision: impl FnOnce(&mut Self::TriggerRecords<'_>) -> R, sim_world: &crate::World) -> R {
-        super::uu_cases::read_records_in(self.owner, |view| decision(&mut view.0), sim_world)
+        super::uu_cases::read_records_in(self.owner, |view| decision(&mut cond::Records::new(view.0)), sim_world)
     }
 
-    fn invoke_goal(&mut self, unit: u64, event: u32, active: cond::TriggerState, sim_world: &mut crate::World) -> bool {
-        active.evaluation.expect("prepared active goal").invoke_in(self.owner, (unit, u64::from(event)), sim_world) != 0
+    fn invoke_goal(&mut self, unit: u64, event: u32, active: cond::ActiveGoal, sim_world: &mut crate::World) -> bool {
+        match active.trigger {
+            cond::GoalTrigger::Answered(answer) => answer,
+            cond::GoalTrigger::Call(call) => call.invoke_in(self.owner, (unit, u64::from(event)), sim_world) != 0,
+        }
     }
     fn waypoint_step(&mut self, unit: u64, check: WaypointCheck, sim_world: &mut crate::World) -> bool {
         crate::units::waypoints::waypoint_step(self.owner, unit, check, sim_world)
@@ -526,7 +530,12 @@ impl CondHost for ClsGame<'_> {
         )
     }
     fn can_reach(&mut self, unit: u64, target: u64, sim_world: &mut crate::World) -> bool {
-        crate::combat::cg_query::can_reach_unit(self.owner, unit, target, sim_world)
+        crate::combat::cg_query::can_reach_unit(
+            self.owner,
+            crate::ids::UnitHandle::from_u64(unit),
+            crate::ids::UnitHandle::from_u64(target),
+            sim_world,
+        )
     }
     fn condition_target(&mut self, unit: u64, sim_world: &mut crate::World) -> u64 {
         crate::units::cu_world::condition_target(
@@ -542,10 +551,16 @@ impl CondHost for ClsGame<'_> {
         crate::units::uc_host_fwd::conversion_cost_and_trace(self.owner, unit, sim_world).0
     }
     fn hit_distance(&mut self, unit: u64, target: u64, sim_world: &mut crate::World) -> f32 {
-        crate::combat::cg_query::hit_distance_squared_for(self.owner, unit, target, (-10000.0, -10000.0), sim_world)
+        crate::combat::cg_query::hit_distance_squared_for(
+            self.owner,
+            crate::ids::UnitHandle::from_u64(unit),
+            crate::ids::UnitHandle::from_u64(target),
+            (-10000.0, -10000.0),
+            sim_world,
+        )
     }
     fn enemy_in_range(&mut self, unit: u64, sim_world: &crate::World) -> bool {
-        crate::combat::cg_query::enemy_within_range_for(self.owner, unit, sim_world)
+        crate::combat::cg_query::enemy_within_range_for(self.owner, crate::ids::UnitHandle::from_u64(unit), sim_world)
     }
     fn can_convert(&mut self, unit: u64, target: u64, sim_world: &mut crate::World) -> bool {
         crate::units::ucp_people::game::conversion(self.owner, unit, target, sim_world).0
@@ -612,7 +627,13 @@ pub fn ee_units_cls_condition(
     };
     crate::combat::cg_goal::game::condition_for_owner(
         owner,
-        crate::combat::cg_goal::game::GoalConditionCall { kind, unit, event, goal: None, class },
+        crate::combat::cg_goal::game::GoalConditionCall {
+            kind,
+            unit: crate::ids::UnitHandle::from_u64(unit),
+            event,
+            goal: None,
+            class,
+        },
         sim_world,
     )
 }

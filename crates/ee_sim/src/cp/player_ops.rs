@@ -11,6 +11,7 @@
 
 use super::place_capture;
 use crate::app::capture::Recording;
+use crate::ids::PlayerHandle;
 use std::sync::Arc;
 
 /// After path cancellation, the event's unit ID and the retained kill-list
@@ -21,12 +22,13 @@ pub(crate) fn unit_stranded(world: &mut crate::World, unit: u64) {
         player::PlayerMutation,
         player_kind::{Recipient, Stranded},
     };
-    let Some((player, Some(controller))) = Recipient::Unit(unit).select_in(world) else { return };
+    let Some((_, Some(controller))) = Recipient::Unit(unit).select_in(world) else { return };
+    let player = controller.handle();
     let mut scope = place_capture::event_in(world, &controller.ai_session().recording, player, cpev::UNIT_STRANDED);
     if let Some(note) = scope.as_mut() {
         note.word(super::LiveUnit(unit.into()).select_in(world).map_or(0xffff_fffe, |u| u.id()));
     }
-    Stranded { player, unit }.apply_in(world);
+    Stranded { player: player, unit }.apply_in(world);
     if let Some(note) = scope {
         note.finish_event(world);
     }
@@ -34,7 +36,7 @@ pub(crate) fn unit_stranded(world: &mut crate::World, unit: u64) {
 
 /// UnitAdded has no gameplay callbacks. Capture the input and the updated
 /// placement from the same borrow, even for an absent placement or unit.
-pub(super) fn unit_added(world: &mut crate::World, player: u64, unit: u64, recording: &Arc<Recording>) {
+pub(super) fn unit_added(world: &mut crate::World, player: PlayerHandle, unit: u64, recording: &Arc<Recording>) {
     use super::Selection;
     let mut scope = place_capture::placement_in(world, recording, player, plce::UNIT_ADDED);
     let view = super::LiveUnit(unit.into()).select_in(world);
@@ -62,7 +64,7 @@ pub(super) fn unit_added(world: &mut crate::World, player: u64, unit: u64, recor
 
 /// Snapshot only a single building's recipients. A centre callback can
 /// change the order and contents of the lists before the next building.
-pub(super) fn building_centers(world: &crate::World, player: u64) -> Vec<u64> {
+pub(super) fn building_centers(world: &crate::World, player: PlayerHandle) -> Vec<u64> {
     let p = world.player_by_handle(player).expect("registered player");
     p.computer().expect("computer player").fields.lists().handles().collect()
 }
@@ -71,7 +73,7 @@ pub(super) fn building_centers(world: &crate::World, player: u64) -> Vec<u64> {
 /// or reclassify a later unit in the original swap list.
 pub(super) fn next_drop_site(
     world: &crate::World,
-    player: u64,
+    player: PlayerHandle,
     pairs: &[(u64, u64)],
     remaining: &mut std::ops::Range<usize>,
 ) -> Option<(u64, Vec<u64>)> {
@@ -85,7 +87,7 @@ pub(super) fn next_drop_site(
 
 /// The replay only edits placement, so the roster cannot change between
 /// units. Keep its order and publish mActive after the last PLCE record.
-pub fn set_active_in(world: &mut crate::World, player: u64, active: bool) {
+pub fn set_active_in(world: &mut crate::World, player: PlayerHandle, active: bool) {
     let owner = world.player_by_handle(player).expect("registered player");
     let recording = &owner.ai_session().recording;
     let mut scope = place_capture::event_in(world, recording, player, cpev::SET_ACTIVE);
@@ -110,7 +112,7 @@ pub fn set_active_in(world: &mut crate::World, player: u64, active: bool) {
 }
 
 pub(super) struct ClearAfterCenters<'a> {
-    pub player: u64,
+    pub player: PlayerHandle,
     pub recording: &'a Arc<Recording>,
 }
 
@@ -297,7 +299,7 @@ pub(crate) struct CivilizationMap {
 }
 
 impl CivilizationMap {
-    pub fn for_new_game(world: &crate::World, player: u64) -> Option<Self> {
+    pub fn for_new_game(world: &crate::World, player: PlayerHandle) -> Option<Self> {
         let map = match crate::world::WorldView::from_world(world) {
             Some(header) => {
                 if header.lobby_options().get().mLoadType != 0 {
@@ -335,7 +337,7 @@ impl CivilizationMap {
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum TurnAction {
-    Civilization(&'static [u8]),
+    Civilization(super::events::CivilizationFile),
     Regroup,
     Engine { population: bool },
     Kill(u64),
@@ -348,7 +350,7 @@ impl TurnCursor {
     pub fn begin_in<'w>(
         &mut self,
         world: &'w mut crate::World,
-        player: u64,
+        player: PlayerHandle,
         bonus: Option<bool>,
     ) -> Option<&'w mut crate::world::Player> {
         if !matches!(self, Self::Start) {
@@ -373,7 +375,7 @@ impl TurnCursor {
         *self = Self::Kills;
     }
 
-    pub fn next_in(&mut self, world: &mut crate::World, player: u64, time: u32) -> Option<TurnAction> {
+    pub fn next_in(&mut self, world: &mut crate::World, player: PlayerHandle, time: u32) -> Option<TurnAction> {
         if matches!(self, Self::Engine) {
             return Some(TurnAction::Engine { population: false });
         }
@@ -747,9 +749,12 @@ pub(crate) fn pay_kind(epoch: bool, class: Option<(u32, bool, bool)>) -> i32 {
 }
 
 /// `RestoreManagers`' stranded unit: placed, complex, on a cliff tile, no path point, no flier or ship, no projectile
-/// and unable to move on cliffs (`can_move` asked last, as the original's `&&` chain).
+/// and unable to move on cliffs (`can_move` asked last, as the original's `&&` chain). A load used to change tiles to
+/// cliffs under the units. A save with the tiles' types does not, and what stands on a cliff there, such as a volcano,
+/// stood on it in the saved game.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn stranded(
+    version: (u32, u32),
     tile_x: i32,
     complex: bool,
     terrain: Option<i64>,
@@ -758,7 +763,8 @@ pub(crate) fn stranded(
     projectile: bool,
     can_move: impl FnOnce() -> bool,
 ) -> bool {
-    tile_x != -10000
+    !crate::save_versions::EESaveHasTileTypes(version.0, version.1)
+        && tile_x != -10000
         && complex
         && terrain == Some(TERRAIN_CLIFF)
         && unit_type != PL_TYPE_PATH_POINT
@@ -819,7 +825,7 @@ mod tests {
         let mut world = crate::World::new();
         let id = crate::ids::PlayerId::new(1).unwrap();
         world.set_player(id, Box::new(crate::world::Player::new_computer()));
-        let p = world.player_handle(id);
+        let p = world.player_key(id).unwrap();
         world.player_by_handle_mut(p).unwrap().saved.mCivilizationLocked = true;
         assert!(CivilizationMap::for_new_game(&world, p).is_some());
         world.player_by_handle_mut(p).unwrap().saved.mCivUpgradesPurchased = true;
@@ -873,7 +879,8 @@ mod tests {
         computer.fields.mLists = Some(Box::default());
         computer.fields.mRegroupPending = true;
         computer.fields.mNextPopulationTime = 25;
-        computer.objects.placement = Some(std::sync::Arc::new(super::super::placement::EeCpPlacementObj::new(0)));
+        computer.objects.placement =
+            Some(std::sync::Arc::new(super::super::placement::EeCpPlacementObj::new(PlayerHandle::fixture(1))));
         p.objects.mTechnologies = Some(crate::ids::TechTreeId::from_parts(0, 1));
         let (_, unit) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         p.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(unit as usize);
@@ -1083,7 +1090,7 @@ mod tests {
         let cp = p.computer_mut().unwrap();
         cp.fields.mLists = Some(Box::default());
         cp.fields.mIsStarted = true;
-        let mut placement = super::super::placement::EeCpPlacementObj::new(0);
+        let mut placement = super::super::placement::EeCpPlacementObj::new(PlayerHandle::fixture(1));
         placement.town = [1, 2];
         let snapshot = Arc::new(placement);
         cp.objects.placement = Some(snapshot.clone());
@@ -1208,14 +1215,21 @@ mod tests {
     #[test]
     fn the_stranded_test_asks_the_terrain_last() {
         let mut asked = false;
-        assert!(stranded(3, true, Some(9), 1, 0, false, || {
+        let old = (0, 282);
+        assert!(stranded(old, 3, true, Some(9), 1, 0, false, || {
             asked = true;
             false
         }));
         assert!(asked);
-        assert!(!stranded(-10000, true, Some(9), 1, 0, false, || unreachable!()));
-        assert!(!stranded(3, true, Some(9), 1, MOVEMENT_SEA, false, || unreachable!()));
-        assert!(!stranded(3, true, Some(2), 1, 0, false, || unreachable!()));
+        assert!(!stranded(old, -10000, true, Some(9), 1, 0, false, || unreachable!()));
+        assert!(!stranded(old, 3, true, Some(9), 1, MOVEMENT_SEA, false, || unreachable!()));
+        assert!(!stranded(old, 3, true, Some(2), 1, 0, false, || unreachable!()));
+    }
+
+    /// A volcano that broke out on a cliff was killed by the load of its game.
+    #[test]
+    fn a_unit_on_a_saved_cliff_tile_is_not_stranded() {
+        assert!(!stranded((0, 283), 3, true, Some(9), 1, 0, false, || unreachable!()));
     }
 
     #[test]

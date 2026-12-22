@@ -9408,11 +9408,12 @@ and creates and destroys effects; drawn only: `Queue`, `PrepareQueue`, `DrawPass
   main goes on with the game); the exe started as `ee-sim` (the link `xbuild.py sim`/`game` makes) does the same.
   For a bench machine without display or GPU (2026-11-11, branch linux-sim; README "Benches on a Linux machine"):
   - Linux: the sim sets `SDL_VIDEO_DRIVER=dummy` (the hidden window needs no display; the primary surface has no
-    native window, so GX presents nothing) and `LP_NUM_THREADS=1` unless the environment sets them. macOS keeps
+    native window, so GX presents nothing) unless the environment sets it. macOS keeps
     Cocoa: its windows carry `SDL_WINDOW_METAL`, which the dummy driver refuses at window creation.
-  - The renderer still creates its wgpu device (GX has no device-less path; ~90 wgpu calls). On a machine without a
-    GPU that is Mesa's lavapipe (`mesa-vulkan-drivers`), the Linux counterpart of WARP. Lavapipe starts one
-    rasterizer thread per core per process by default: hence the one thread.
+  - Since 2026-12-22 the renderer's device is wgpu's empty (`noop`) backend, on every platform. Before, each headless
+    game made a real one (WARP, lavapipe): 380 of its 530 MB of committed memory, of which it touched 2 MB (wgpu
+    reserves 256 MB of device and 64 MB of upload memory at once), and about 0.1 s of processor time.
+    `EE_WGPU_BACKEND` still picks a real one.
   - Message boxes go to stderr in the sim (as on Windows), never to the window layer's box.
   - A fault prints `EE-SIM FAULT signal N` and the frames (`backtrace_symbols_fd`: `ee-sim(+0xOFFSET)`, for
     `addr2line`), then the default action; not in sanitizer builds, whose own report is better.
@@ -48724,3 +48725,135 @@ first, its stack walk can fault again before ASan can resolve the original acces
   as active, so the citizen went on gathering. Save version 0.295 holds the mark (`GoalBase::inactive`).
 - A flag that lives for one step still matters when the save falls on that step. When a new goal field is set after
   the goal is made, it belongs in `base_save`, or needs a reason why not.
+
+## What a save leaves out, found by reading (2026-12-22, rust-saves1)
+
+- A pending event of the kinds `attack_player`, `defend_player` and `flare` was saved, but the reader's limit was still
+  the last kind that existed when it was written. The whole save then failed to load. A limit that names the last
+  constant of a list belongs beside the list, and a test must go through every kind.
+- The scripts' records from `ai.class` were called static data. They hold the player's improvements, so a record kept
+  since the first look differs from one read after a load. `lib/classes.lua` keeps the values of the first look in the
+  memory.
+- A step's cache outlives its step: the micro turns between two steps read it. A micro turn starts with an empty one
+  now, in the played game and in the loaded one.
+- `EE_AI_RELOAD=1` makes one game do a load's worth of forgetting at every turn, which finds such state without having
+  to save at the right moment.
+- A load killed a volcano that had broken out on a cliff, and the town around it came out different. The computer
+  player's load removes units on cliff tiles, because loads once changed tiles to cliffs under the units. Since 0.283 a
+  save holds the tiles' types, so a unit on a cliff stood there in the saved game too. When a cause is fixed, look for
+  the repairs made for it.
+- A storm or a volcano is bound to its unit before the unit has an id, so the running calamity names no target. Its save
+  must write the unit's id to find the unit again, and the load kept that id in the calamity, where the out-of-synch
+  checksum counts it. The load now clears it for these kinds. A field that a save fills in for its own use must not
+  reach the loaded world.
+- A field that a load works out again from the civilization and the technologies loses what else had changed it: a
+  scenario trigger's population bonus and gatherer limit, and the instant building cheat. For each such field, look for
+  every writer, not only for the one that the load repeats.
+- A set named "committed this step" was only ever filled in one of the three scripts that use it. The soldiers of a
+  finished recovery ignored their guard's orders for the rest of the game, and a load freed them. State outside
+  `memory` that a load clears can be the bug itself: then the played game is wrong, not the loaded one.
+- A branch's save version is free only until the branch lands. 0.297 went out with a first part, so the next field of
+  the same branch needed 0.298, or saves written in between would be read wrongly.
+- A calamity goes on after its caster has died, and holds the dead unit. The save listed the dead units that living
+  units hold, but not those of the casts, so the load found no caster and dropped the calamity. Whoever holds a unit
+  that can die belongs in `gather_ghosts`.
+- A load replays the research from the list of researched technologies. The replay gives the state after research, not
+  the state in between: an epoch that is paid for but not finished lost its lock, and the next epoch's technologies
+  had the epoch's prerequisite before it began. State that depends on the order of events must be saved as it is.
+- The shore tiles for docks were collected only by a load, since the manager that collected them in play was removed.
+  So a search found sites after a load and none before. When code goes, look for who else counted on its side effects,
+  and when a load fills something in, ask who fills it in play.
+- In a test, `StormTerrain`'s continents are only for sampling the weather: a tile's own continent is 0, as off the map.
+  A test that asks where a tile lies installs `support/graph.rs`.
+- A citizen carries its load home after the resource is used up, and the drop site's bonus depends on that resource. It
+  is one more holder of a dead unit that `gather_ghosts` did not list.
+- Groups share a formation by reference, and an order that places its group turns the formation for all of them. The save
+  wrote the right values into every group, so the loaded game looked equal and parted only at a later order. Two holders
+  of one mutable record are state themselves: save who shares, not only the values.
+- Three saves of a long run parted for no reason in the code: a merge had brought new scripts into the checkout between
+  the played game and the loaded ones, and every game takes its scripts from the checkout when it starts. The oracle
+  now fails a run whose `data/ai` or `data/db` changed under it. Don't merge while games are queued.
+- `EE_AI_RELOAD=1` never ran a micro step, so games that must match passed without testing it: the first deadline was
+  kept only while a script host stood. Before trusting a comparison, look in the trace for the thing it should test.
+
+## A unit's own technology is not always the one that makes it (2026-12-22)
+
+- A mod's trait can put a unit in the place of another: the old unit's technology then makes the new unit. Code that
+  went from a class to `mTechnology` to the player's tree found the new unit's own technology, which is hidden. The
+  computer players lost the unit from their list without any error, and four whole games looked healthy.
+- Ask `World::technology_of(player, class)` whenever the answer is about what a player can make. The class's own
+  `mTechnology` is right only for the technology's kind and price.
+- What showed it was a test mod that replaces a unit the computers train in every game, not the mod that was the goal:
+  its units are rare enough that none in four games proved nothing.
+
+## A new string without a key takes a game string's number (2026-12-22)
+
+- Strings are found by key, and a mod's new ones get numbers after the last keyed one. Four of the game's own strings
+  had no key, so a mod's first strings would have replaced them. Every string has a key now.
+
+## Code that already holds the World cannot be put in the right lock order (2026-12-22)
+
+- The server's send thread holds the tick lock for a whole tick and takes the World to deliver the tick to the host. A
+  player's removal runs inside a physics tick, with the World held, and took the tick lock to unregister the player's
+  slot. One player leaving while a tick was delivered could stop the host's game for good.
+- The connect path was cured by taking the tick lock first. The removal cannot do that: its caller's caller has the
+  World. It takes no tick lock now. What the lock had covered was one count (`num_clients`) changed a step after the
+  slot was gone; it changes in the same step now (`MsgMgr::unregister_slot`).
+- Before taking a lock out, list what it protected: here a tick sent to a slot half gone, a slot number given to
+  another client (the transport never reuses one), and the same player removed twice (the slot is found only once).
+
+## Never wait for a thread with the World held (2026-12-22)
+
+- Shift+F4 during a game hung it for good: the UI thread took the load message inside a World edit and waited there for
+  the physics' last tick, which waits for the World. Restart did the same.
+- A function that waits for another thread takes a `ReleasedWorld` (`ee_game::sim_world`). A World edit borrows it for
+  as long as it lasts, so the wait does not compile inside one. Do the waiting between two edits.
+
+## An aborted task still owns its socket (2026-12-22)
+
+- A restart stood at "Loading Complete." for ever. The old server's `close` aborted the accept task, which owned the
+  listener. A tokio task drops what it owns only when a worker gets to it, and the new server bound the same port first:
+  "address in use", a server without threads, and nobody to answer the loaded game.
+- The socket now lies in a slot shared with the task (`Watcher` in `tokio_host.rs`). Closing takes it out and drops it
+  on the caller's own thread, so no worker is waited for.
+
+## A screen over the HUD is not on the HUD's stack (2026-12-22)
+
+- **Seen:** a restart whose load failed stopped the game: first in the terrain pass (no map), then in the HUD's refresh
+  ("player handle not in World").
+- **Why:** the original had one stack of forms. Here the HUD and the editor are on the world stack, and the menus, boxes
+  and the loading screen on the screen stack over it. "Is the current form the game's?" (`NOT_MAIN`) looks at the world
+  stack alone, so with the pause menu open the swap replaced the menu, and the HUD stayed below the loading screen
+  after its game was gone. A load that works hid it.
+- **Fix:** a swap that leaves the game first closes the screens over the HUD without activating it
+  (`nav_pop_swapped`), then swaps the HUD itself. And a frame without a map draws only the user interface.
+- **How to find the next one:** make the load fail (another process on the game's port) and read the log's
+  `pushed (screen stack, over forms [..])` lines: a screen that replaces the game must name no form 11.
+
+## The end of a network session waits for threads that want the World (2026-12-22)
+
+- **Seen:** by reading (docs/progress/rust-game1.md, hang 2), then in a test. Deleting a session waits without a time
+  limit for its threads, mostly with the World held: a load, a restart, a cancelled join, a failed launch, a host that
+  becomes a client. A thread that had just got a message waited for the World to handle it, so neither went on.
+- **Fix:** the threads give way, not the callers, because most callers start the next session in the same edit and it
+  needs the old one's port. A session has a `Closing`. Its callbacks enter the World with `WorldCell::command_until` and
+  `inspect_until`, which wait at the frame gate, and `Closing::close` wakes them there: they return without an edit.
+  Whoever closes under the World knows that no message of the old session is handled after that.
+- **For a new callback of ee_net:** never plain `command` or `WorldScope::read_guard` on a network thread. The message
+  decoder was one of these too (a transfer's file, made on the receive thread).
+- The gate is taken before the World's own mutex, so the wait is at the gate. A caller that holds only the mutex, with the
+  gate let go, is not covered.
+
+## Leaving a multiplayer match entered the World twice on one thread (2026-12-22)
+
+- **Seen:** `lan_game.py --share-file saved` and `internet_game.py`: "nested World access on same thread", with
+  `ui_game.rs`'s interface update as the outer access. The queued actions ran inside that one edit.
+- **The host leaves (or boots a player):** the server looks up where to send, and asked the World for each player's slot.
+  A finished edict vote broadcasts the same way. `rts/roster.rs` now publishes the send slots beside the mask of the
+  players present, at the end of every edit.
+- **A client loses its host:** the migration first plays the ticks still owed, and each tick takes the World.
+  `Actions::process` now stops a batch before such an action, lets the World go, prepares the action and goes on.
+  `run_owed_ticks` takes a `ReleasedWorld`, so a call from inside an edit does not compile.
+- **The other callbacks of ee_net's server and client** that take the World run on a network thread, or come from a call
+  that `net::before_local_delivery` holds back until the edit is over. A new call into the server from an edit needs one
+  of the two: a published answer or the queue.

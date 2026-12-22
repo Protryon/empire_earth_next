@@ -7,6 +7,7 @@ use super::place_host::Tile;
 use super::placement::{CP_TYPE_GRANARY, CP_TYPE_HOUSE, CP_TYPE_SETTLEMENT};
 use super::placement_tests::Fake;
 use super::resource_center::*;
+use crate::ids::PlayerHandle;
 
 fn center(h: &mut Fake, units: &[u64], main: u64, active: bool) -> u64 {
     let ids = units.iter().map(|&u| h.units[u as usize - 1].id).collect();
@@ -69,14 +70,14 @@ fn drop_site_adoption_and_resource_units() {
     h.units[gold as usize - 1].resource_type = 5;
     let c = center(&mut h, &[gold], 0, true);
     let camp = h.add(0x30, [12, 12], true);
-    h.units[camp as usize - 1].player = 0x77;
+    h.units[camp as usize - 1].player = Some(PlayerHandle::fixture(0x77));
     h.units[camp as usize - 1].drop_site = 1;
     assert!(adopt_drop_site(&mut h, c, camp));
     // not a granary, not someone else's
     h.units[camp as usize - 1].unit_type = CP_TYPE_GRANARY;
     assert!(!adopt_drop_site(&mut h, c, camp));
     h.units[camp as usize - 1].unit_type = 0x30;
-    h.units[camp as usize - 1].player = 0x78;
+    h.units[camp as usize - 1].player = Some(PlayerHandle::fixture(0x78));
     assert!(!adopt_drop_site(&mut h, c, camp));
     assert_eq!(find_resource_unit(&mut h, c, 5), gold);
     assert_eq!(find_resource_unit(&mut h, c, 6), 0);

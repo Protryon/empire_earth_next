@@ -122,7 +122,7 @@ mod tests {
         assert!(std::ptr::eq(objects, &player.computer().unwrap().objects));
         assert!(a.select_in(&second).is_none());
         assert!(b.select_in(&first).is_none());
-        assert!(CpHandle::default().select_in(&first).is_none());
+        assert!(CpHandle(crate::ids::PlayerHandle::fixture(0xdead_beef)).select_in(&first).is_none());
     }
 
     #[test]

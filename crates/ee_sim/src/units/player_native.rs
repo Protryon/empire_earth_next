@@ -4,7 +4,11 @@
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
 /// `EEPlayer::RestartTowns` of player `p` in `owner`: every town's `UpdateNearWater`, the last first.
-pub fn restart_towns_in(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, sim_world: &mut crate::World) {
+pub fn restart_towns_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    p: PlayerHandle,
+    sim_world: &mut crate::World,
+) {
     OwnedPlayerAreas { owner, player: p }.roster(
         |roster| {
             super::town_split::restart(roster.world, roster.player);
@@ -22,8 +26,9 @@ use super::player_areas::{
     AreaRoster, Areas, Membership, Reservation,
 };
 use super::player_lists::PlayerList;
+use crate::astar::objects::AreaKey;
 use crate::cp::{herd_game, town_game};
-use crate::ids::GoalId;
+use crate::ids::{AreaRef, GoalId, HerdHandle, PlayerHandle, TownHandle};
 
 fn contains_tile(world: &crate::World, town: u64, (x, y): (i32, i32)) -> bool {
     crate::astar::cm_host::contains_in(world, town, crate::astar::continent_grid::TilePoint { x, y })
@@ -51,7 +56,7 @@ impl AreaKind {
 /// Player area operations bound to an explicit simulation [`GameWorld`](crate::world::game_hooks::GameWorld).
 pub struct OwnedPlayerAreas<'a> {
     pub owner: &'a dyn crate::world::game_hooks::GameWorld,
-    pub player: u64,
+    pub player: PlayerHandle,
 }
 
 use super::player::PlayerEdit;
@@ -67,7 +72,13 @@ impl AreaRoster for PlayerEdit<'_> {
     }
     fn erase(&mut self, kind: AreaKind, area: u64, index: Option<usize>) -> bool {
         let w = &mut *self.world;
-        crate::astar::cm_passes::unregister_player_area(w, area);
+        let listed = match kind {
+            Town => TownHandle::from_u64(area).map(AreaRef::Town),
+            Herd => HerdHandle::from_u64(area).map(AreaRef::Herd),
+        };
+        if let Some(listed) = listed {
+            crate::astar::cm_passes::unregister_player_area(w, listed);
+        }
         let player = w.player_by_handle_mut(self.player).expect("area owner");
         let list = &mut player.lists.as_deref_mut().expect("live player for mLists")[kind.list()];
         let Some(slot) = index.or_else(|| list.iter().position(|&a| a == area)) else { return false };
@@ -84,6 +95,7 @@ impl AreaRoster for PlayerEdit<'_> {
         }
     }
     fn publish(&mut self, area: u64) {
+        let area = area.find(self.world.areas(), self.world.towns()).expect("live town or herd");
         crate::astar::cm_passes::register_player_area(self.world, area);
     }
     fn take_last_or_retain(&mut self, group: u64) -> Option<u64> {
@@ -254,7 +266,8 @@ impl Areas for OwnedPlayerAreas<'_> {
         }
     }
     fn create_herd(&mut self, animal: i32, id: u16, sim_world: &mut crate::World) -> u64 {
-        herd_game::new_herd_in(self.owner, self.player, (animal, id), sim_world)
+        let player = Some(self.player).expect("registered player");
+        herd_game::new_herd_in(self.owner, player, (animal, id), sim_world)
     }
     fn delete(&mut self, kind: AreaKind, area: u64, sim_world: &mut crate::World) {
         match kind {

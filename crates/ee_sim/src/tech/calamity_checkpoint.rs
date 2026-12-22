@@ -159,6 +159,11 @@ impl CalamityCheckpoint {
         Ok(())
     }
 
+    /// The units that the casts themselves hold, dead ones included.
+    pub(crate) fn held_units(&self) -> impl Iterator<Item = SavedUnitId> + '_ {
+        self.orders.iter().flat_map(|order| order.caster.into_iter().chain(order.target))
+    }
+
     /// Resolve every link before acquiring any holders. An occupied world
     /// must release its existing casts through normal retirement first.
     pub fn restore(&self, world: &mut World) -> Result<(), Error> {

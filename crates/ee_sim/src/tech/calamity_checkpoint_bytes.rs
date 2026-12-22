@@ -254,7 +254,9 @@ impl CalamityCheckpoint {
             let Some(player) = id.player() else {
                 return false;
             };
-            crate::units::player_units::player_unit_in(world, world.player_handle(player), id.raw()).is_some()
+            world
+                .player_key(player)
+                .is_some_and(|player| crate::units::player_units::player_unit_in(world, player, id.raw()).is_some())
         };
         let mut slots = Vec::new();
         for _ in 0..stream.count(0)? {
@@ -277,10 +279,13 @@ impl CalamityCheckpoint {
             row.kind = class.kind;
             row.fields = fields;
             row.target = fields.mHasTargetUnit.then(|| SavedUnitId::new(fields.mTargetUnitID));
+            row.fields.mTargetUnitID = class.named_target(fields.mTargetUnitID);
             row.caster = (fields.mOriginatingUnitID != u32::MAX).then(|| SavedUnitId::new(fields.mOriginatingUnitID));
+            // A cast may hold dead units, which the save lists as ghosts.
             // Native repair deletes casts whose references disappeared. Do
             // not shift later contagion indices when a record is discarded.
-            if row.caster.into_iter().chain(row.target).any(|id| !live(id)) {
+            let held = |id: SavedUnitId| live(id) || crate::units::world_save::has_ghost_record(world, id.raw());
+            if row.caster.into_iter().chain(row.target).any(|id| !held(id)) {
                 slots.push(None);
                 continue;
             }

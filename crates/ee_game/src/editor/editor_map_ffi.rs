@@ -41,7 +41,8 @@ pub(super) fn mount_map(form: usize, index: &mut u32) -> Arc<MapTab> {
     let tab = MapTab::from_tables(model.clone(), rows);
     let catalog = crate::ui_runtime::ui_objects::map_generators();
     let styles = (0..catalog.count()).map(|i| catalog.text(i, true).to_string_lossy().into_owned()).collect();
-    let sizes = ee_data::ffi::game_rules().game_options.map_sizes.iter().map(|s| s.name_id as u32).collect();
+    let sizes =
+        crate::gamecpp::database::data().rules.game_options.map_sizes.iter().map(|s| s.name_id as u32).collect();
     {
         let mut model = model.lock();
         let draft = model.map_mut();

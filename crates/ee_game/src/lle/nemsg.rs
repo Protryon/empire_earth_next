@@ -139,11 +139,11 @@ pub fn counts_towards_throttle(m: usize) -> bool {
 }
 
 /// `GetSendToAllAndWaitMessageID(out)`.
-pub fn s2aw_id(m: usize, out: &mut u32) -> bool {
+pub fn s2aw_id(m: usize) -> Option<u32> {
     match kind(m) {
-        EE_NETMSG_KIND_ENGINE => super::netrecord::s2aw_id(m, out),
-        EE_NETMSG_KIND_GAME => crate::gamecpp::mrecord::wait_id(m, out),
-        _ => false,
+        EE_NETMSG_KIND_ENGINE => super::netrecord::s2aw_id(m),
+        EE_NETMSG_KIND_GAME => crate::gamecpp::mrecord::wait_id(m),
+        _ => None,
     }
 }
 
@@ -238,8 +238,8 @@ pub(crate) fn value(m: usize, i: u32) -> usize {
     super::netrecord::value(m, i)
 }
 
-/// `AddPlayerInput(input)`.
-pub(crate) fn add_input(m: usize, input: usize) -> i32 {
+/// `AddPlayerInput(input)`: whether it had room.
+pub(crate) fn add_input(m: usize, input: usize) -> bool {
     super::netrecord::add_player_input(m, input)
 }
 
@@ -252,6 +252,7 @@ pub(crate) fn xfer_export_size() -> u32 {
 pub(crate) fn message_io(
     owner: &'static crate::sim_world::WorldCell,
     recording: std::sync::Arc<ee_sim::app::capture::Recording>,
+    closing: crate::sim_world::Closing,
 ) -> MessageIo {
     MessageIo {
         export: export_msg_bytes,
@@ -263,7 +264,8 @@ pub(crate) fn message_io(
         transfer_data,
         set_transfer_data: copy_xfer_block,
         create_transfer_file: Box::new(move |name, size| {
-            owner.command(|world| crate::gamecpp::server::create_transfer_file(name, size, world))
+            let create = |world: &mut ee_sim::World| crate::gamecpp::server::create_transfer_file(name, size, world);
+            owner.command_until(&closing, create).flatten()
         }),
         file_name: |file| {
             let name = file.file_name();
@@ -375,7 +377,10 @@ mod tests {
     use ee_net::net::qhost::QHost;
 
     fn queue() -> QueueAdapter {
-        QueueAdapter { services: Box::new(GameQueue), io: message_io(crate::sim_world::cell(), Default::default()) }
+        QueueAdapter {
+            services: Box::new(GameQueue),
+            io: message_io(crate::sim_world::cell(), Default::default(), Default::default()),
+        }
     }
 
     #[test]
@@ -384,7 +389,7 @@ mod tests {
         let session = Arc::new(ee_sim::world::game_hooks::SharedWorld::default());
         let recording = Arc::downgrade(&session.recording);
         let retired = Arc::downgrade(&session);
-        let io = message_io(crate::sim_world::cell(), session.recording.clone());
+        let io = message_io(crate::sim_world::cell(), session.recording.clone(), Default::default());
         drop(session);
         assert!(retired.upgrade().is_none());
         assert!(recording.upgrade().is_some());
@@ -436,9 +441,7 @@ mod tests {
         assert_eq!((q.io.file_write)(file.handle(), &data[..n]), Ok(3));
         assert_eq!(file.handle().length(), Ok(7));
         crate::gamecpp::mem_file_rewind(file.handle());
-        let mut number = 0;
-        assert_eq!(q.file_read_u32(file.handle(), &mut number), Ok(()));
-        assert_eq!(number, 0x12345678);
+        assert_eq!(q.file_read_u32(file.handle()), Ok(0x12345678));
         let mut out = [0; 3];
         assert_eq!(q.file_read(file.handle(), &mut out), Ok(out.len()));
         assert_eq!(&out, b"abc");

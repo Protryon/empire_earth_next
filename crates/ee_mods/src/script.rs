@@ -8,6 +8,7 @@
 //! operation therefore runs to its end in `Op::run` over owned values, and only its result, copied into the state's
 //! arena, crosses back (`answer`).
 
+use crate::civilizations::{Premade, TagTrait};
 use crate::kinds::{KindId, KINDS};
 use crate::manifest::{find_file, find_inside, Mod, OptionKind, AOC};
 use crate::table::{FieldId, Serial, Value};
@@ -33,15 +34,11 @@ const MAIN_SCRIPT: &str = "main.lua";
 
 /// What OpenEE64 has in `ee` and this game has not.
 const NOT_YET: &[&str] = &[
-    "add_civilization",
     "camera_shape",
     "civ_builder",
-    "civilization",
-    "civilization_tag",
     "command",
     "editor_actions",
     "game",
-    "has_civilization",
     "machine",
     "map_size",
     "net",
@@ -52,9 +49,7 @@ const NOT_YET: &[&str] = &[
     "sound",
     "store",
     "texture_layer",
-    "trait",
     "ui",
-    "upgrade_line",
 ];
 
 /// What the scripts of a run of mods share.
@@ -114,6 +109,8 @@ enum Handle {
     Row(RowRef),
     /// A field of several values.
     List(RowRef, FieldId),
+    Civilization(Premade),
+    CivilizationTag(TagTrait),
 }
 
 impl Handle {
@@ -124,6 +121,8 @@ impl Handle {
             Handle::Unmade(kind, name) => [pack(1, kind, 0), name as u64],
             Handle::Row(row) => [pack(2, row.kind, 0), row.serial.0],
             Handle::List(row, field) => [pack(3, row.kind, field.0), row.serial.0],
+            Handle::Civilization(Premade(at)) => [4, at as u64],
+            Handle::CivilizationTag(TagTrait(at)) => [5, at as u64],
         }
     }
 
@@ -134,7 +133,9 @@ impl Handle {
             0 => Handle::Kind(kind),
             1 => Handle::Unmade(kind, b as usize),
             2 => Handle::Row(row),
-            _ => Handle::List(row, FieldId((a >> 32) as usize)),
+            3 => Handle::List(row, FieldId((a >> 32) as usize)),
+            4 => Handle::Civilization(Premade(b as usize)),
+            _ => Handle::CivilizationTag(TagTrait(b as usize)),
         }
     }
 
@@ -145,6 +146,8 @@ impl Handle {
             Handle::Unmade(..) => c"ee.unmade",
             Handle::Row(_) => c"ee.row",
             Handle::List(..) => c"ee.list",
+            Handle::Civilization(_) => c"ee.civilization",
+            Handle::CivilizationTag(_) => c"ee.civilization_tag",
         }
     }
 }
@@ -174,8 +177,8 @@ enum Flat<'a> {
 
 struct Args(Vec<(Option<Handle>, Arg)>);
 
-/// How deep a table's tables are read: a block's lists.
-const DEEPEST_TABLE: usize = 2;
+/// How deep a table's tables are read: a trait's looks, each with its list of epochs.
+const DEEPEST_TABLE: usize = 4;
 
 fn read_arg(l: Context<'_>, at: i32, depth: usize) -> Arg {
     match l.type_of(at) {
@@ -243,6 +246,13 @@ impl Args {
         match self.handle(0) {
             Some(Handle::List(row, field)) => Ok((row, field)),
             _ => Err("a function of a list is called on it with a colon, as list:append(value)".to_string()),
+        }
+    }
+
+    fn civilization_tag(&self) -> Done<TagTrait> {
+        match self.handle(0) {
+            Some(Handle::CivilizationTag(tag)) => Ok(tag),
+            _ => Err("a tag's function is called on it with a colon, as tag:replace_unit(old, new)".to_string()),
         }
     }
 
@@ -448,8 +458,55 @@ ops! {
     EpochBefore(s, a) { place_epoch(s, a, false) }
     EpochRemove(s, a) { s.things.db.unlink_epoch(a.row()?.serial).map(|()| Out::Nil) }
 
+    // ---- civilizations
+
+    Civilization(s, a) {
+        let file = a.text(0, "a premade civilization's file")?;
+        let m = s.running().clone();
+        s.things.civilization(&m, &file).map(|c| Out::Handle(Handle::Civilization(c)))
+    }
+    HasCivilization(s, a) { s.things.has_civilization(&a.text(0, "a premade civilization's file")?).map(Out::Bool) }
+    AddCivilization(s, a) {
+        let file = a.text(0, "a civilization's file")?;
+        let m = s.running().clone();
+        let made = s.things.add_civilization(&m, &file, a.value(1), &mut s.log);
+        made.map(|c| Out::Handle(Handle::Civilization(c)))
+    }
+    /// `civilization:tag("england")`
+    CivilizationTagged(s, a) {
+        let Some(Handle::Civilization(c)) = a.handle(0) else {
+            return Err("a civilization's function is called on it with a colon, as civilization:tag(tag)".to_string());
+        };
+        s.things.add_tag(c, a.value(1)).map(|()| Out::Handle(Handle::Civilization(c)))
+    }
+    CivilizationTag(s, a) {
+        let m = s.running().clone();
+        s.things.tag_trait(&m, a.value(0)).map(|t| Out::Handle(Handle::CivilizationTag(t)))
+    }
+    TagReplaceUnit(s, a) {
+        let tag = a.civilization_tag()?;
+        s.things.tag_replace(tag, a.value(1), a.value(2)).map(|()| Out::Handle(Handle::CivilizationTag(tag)))
+    }
+    TagLookOf(s, a) {
+        let tag = a.civilization_tag()?;
+        let done = s.things.tag_look(tag, a.value(1), a.value(2), a.value(3));
+        done.map(|()| Out::Handle(Handle::CivilizationTag(tag)))
+    }
+    Trait(s, a) {
+        let name = a.text(0, "a trait's name")?;
+        let m = s.running().clone();
+        s.things.add_trait(&m, &name, a.value(1)).map(|()| Out::Nil)
+    }
+
     // ---- ee
 
+    UpgradeLine(s, a) {
+        let folder = s.running().folder.clone();
+        let mut said = Vec::new();
+        let made = s.things.upgrade_line(a.value(0), a.value(1), a.value(2), &mut said);
+        s.log.extend(said.iter().map(|line| format!("{folder}: {line}")));
+        made.map(|row| Out::Handle(Handle::Row(row)))
+    }
     Text(s, a) {
         let key = a.text(0, "ee.text: a string's key (\"next_graph\")")?;
         let text = a.text(1, "ee.text: a string's text")?;
@@ -708,7 +765,7 @@ fn set_up(l: Context<'_>) {
     }
     let call = c"__call";
     let (get, set) = (c"__index", c"__newindex");
-    let metatables: [(&CStr, &[(&CStr, Function)]); 4] = [
+    let metatables: [(&CStr, &[(&CStr, Function)]); 6] = [
         (c"ee.kind", &[(call, function::<KindCall>()), (get, Function::new::<KindGet>())]),
         (
             c"ee.unmade",
@@ -719,11 +776,21 @@ fn set_up(l: Context<'_>) {
             c"ee.list",
             &[(get, Function::new::<ListMember>()), (set, function::<ListSet>()), (c"__len", function::<ListLen>())],
         ),
+        (c"ee.civilization", &[(c"tag", function::<CivilizationTagged>())]),
+        (
+            c"ee.civilization_tag",
+            &[(c"replace_unit", function::<TagReplaceUnit>()), (c"look_of", function::<TagLookOf>())],
+        ),
     ];
     for (name, functions) in metatables {
         l.new_table();
         for (key, f) in functions {
             set_function(l, key, *f);
+        }
+        // (a handle whose functions are its metatable's own)
+        if matches!(name.to_bytes(), b"ee.civilization" | b"ee.civilization_tag") {
+            l.push_value(-1);
+            l.set_field(-2, get);
         }
         l.push_boolean(false);
         l.set_field(-2, c"__metatable");
@@ -753,6 +820,12 @@ fn set_up(l: Context<'_>) {
     set_function(l, c"include", Function::new::<Include>());
     set_function(l, c"text", function::<Text>());
     set_function(l, c"setting", function::<Setting>());
+    set_function(l, c"upgrade_line", function::<UpgradeLine>());
+    set_function(l, c"civilization", function::<Civilization>());
+    set_function(l, c"has_civilization", function::<HasCivilization>());
+    set_function(l, c"add_civilization", function::<AddCivilization>());
+    set_function(l, c"civilization_tag", function::<CivilizationTag>());
+    set_function(l, c"trait", function::<Trait>());
     l.new_table();
     for (key, part) in [(c"id", 0), (c"name", 1), (c"version", 2), (c"folder", 3)] {
         let text = answer(l, |s| {

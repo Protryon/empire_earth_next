@@ -10,8 +10,6 @@
 //! module adds nothing to them. A factor set later rebases the clocks, so they never jump: each clock goes on from the
 //! value it had at the change. Wall-clock time (`local_time`, `PlatTimeWallClock100ns`) is never scaled.
 
-#![deny(unsafe_op_in_unsafe_fn)]
-
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::RwLock;
 

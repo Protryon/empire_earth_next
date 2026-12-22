@@ -8,7 +8,7 @@ use super::{
     ucb_gate::GatePart,
     unit_queries::UnitQueries,
 };
-use crate::ids::UnitClassHandle;
+use crate::ids::{PlayerHandle, UnitClassHandle};
 use crate::units::ucbd_note::Note;
 use crate::world::game_hooks::GameWorld;
 
@@ -388,7 +388,7 @@ pub(super) fn has_room_in(world: &mut crate::World, class: Option<UnitClassHandl
         |world, player| {
             super::player_econ::game::population_in(
                 world,
-                player,
+                PlayerHandle::from_u64(player),
                 super::player_views::TotalPopulation { pending: false, garrisoned: false },
             )
         },
@@ -690,7 +690,7 @@ impl<'a> ResourceCursor<'a> {
                 // Each reach query (including any planet assignment) ends
                 // before ranking its candidate against the edited world.
                 while let Some(candidate) = search.candidate(&mut Arena(&*world)) {
-                    if can_get_to_in(world, unit, candidate.destination()) {
+                    if can_get_to_in(world, crate::ids::UnitHandle::from_u64(unit), candidate.destination()) {
                         search.rank(&mut Arena(&*world), candidate);
                     }
                 }
@@ -708,8 +708,9 @@ impl<'a> ResourceCursor<'a> {
                         .map(|(u, c)| ResourceOrigin::read(world, u, c))
                         .unwrap_or_default();
                     let reachable = origin.storage != 0 && {
-                        let (_, x, y) = crate::astar::cm_queries::unit_facts_in(world, unit);
-                        can_get_to_in(world, origin.storage, (x, y))
+                        let (_, x, y) =
+                            crate::astar::cm_queries::unit_facts_in(world, crate::ids::UnitHandle::from_u64(unit));
+                        can_get_to_in(world, crate::ids::UnitHandle::from_u64(origin.storage), (x, y))
                     };
                     let (center, retry) = origin.centers(unit, reachable);
                     let result = (origin.class, origin.category, center, origin.range);
@@ -1115,5 +1116,5 @@ pub(super) fn gate_part(world: &crate::World, UnitQueries { class, unit: gate }:
 /// `FireShot(unit)`: the world plan's shot (ee_combat world.rs fire_shot over the world host), then its CBXA record
 /// with the shot's target.
 pub(crate) fn fire_shot(owner: &dyn GameWorld, UnitQueries { class, unit }: UnitQueries, sim_world: &mut crate::World) {
-    crate::combat::world::ShotTrigger::Direct { class }.run(owner, unit, sim_world);
+    crate::combat::world::ShotTrigger::Direct { class }.run(owner, crate::ids::UnitHandle::from_u64(unit), sim_world);
 }

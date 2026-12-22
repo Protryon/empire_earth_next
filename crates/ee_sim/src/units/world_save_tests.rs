@@ -663,8 +663,8 @@ fn tile_order_and_terrain_use_the_saved_grid_even_with_a_newer_map_installed() {
     tile.add_unit_raw(first);
     map.init_unit_regions(2, 1);
     let table = map.unit_regions_mut().unwrap();
-    table.add(0, 0, first);
-    table.add(0, 0, second);
+    table.add(0, 0, crate::ids::UnitHandle::from_u64(first));
+    table.add(0, 0, crate::ids::UnitHandle::from_u64(second));
     let saved = world.install_map(Box::new(map));
     let other = world.install_map(Box::new(Map::new(1.0)));
     restore_terrain(&mut world, saved, &[3, 3, 7, 4]);
@@ -685,7 +685,7 @@ fn tile_order_and_terrain_use_the_saved_grid_even_with_a_newer_map_installed() {
     assert!(Pending::RegionOrder(vec![(0, vec![12, 11]), (4, vec![]), (0, vec![11, 12])]).apply(&mut world).is_none());
     assert_eq!(
         world.map_by_handle(saved).unwrap().unit_regions_ref().unwrap().at(0).unwrap().as_slice(),
-        [second, first]
+        [second, first].map(crate::ids::UnitHandle::from_u64)
     );
     assert_eq!(TileLists::save(&world, saved), [(1, vec![12, 11])]);
     world.remove_map(other);
@@ -693,7 +693,7 @@ fn tile_order_and_terrain_use_the_saved_grid_even_with_a_newer_map_installed() {
     assert_eq!(terrain_runs(&world, saved), (0, Vec::new()));
 }
 
-fn forest_fixture() -> (crate::World, crate::astar::cm::EeAStarCmRecord, u64) {
+fn forest_fixture() -> (crate::World, crate::astar::cm::EeAStarCmRecord, crate::ids::AreaHandle) {
     use crate::astar::{
         cm::{EeAStarCmRecord, EeAStarCmTable as Table},
         continent::EeAStarContinentList,
@@ -709,8 +709,8 @@ fn forest_fixture() -> (crate::World, crate::astar::cm::EeAStarCmRecord, u64) {
     manager.width = 4;
     manager.height = 4;
     manager.continent_ids = Some(Box::new([1; 16]));
-    manager.tables_mut().tables[Table::Continents as usize] = vec![0, continent];
-    manager.tables_mut().tables[Table::Forests as usize] = vec![0, forest];
+    manager.tables_mut().tables[Table::Continents as usize] = vec![None, Some(continent)];
+    manager.tables_mut().tables[Table::Forests as usize] = vec![None, Some(forest)];
     (world, manager, forest)
 }
 
@@ -742,7 +742,7 @@ fn saved_forest_requires_one_exact_tile_set() {
     let continent = manager.table_at(Table::Continents, 1);
     let other = world.areas_mut().alloc(Table::Forests).1;
     world.areas_mut().continent_mut(continent).unwrap().rec.lists_mut().add_id(EeAStarContinentList::Forests, 2);
-    manager.tables_mut().tables[Table::Forests as usize].push(other);
+    manager.tables_mut().tables[Table::Forests as usize].push(Some(other));
     let points = [(0, 0), (0, 1), (0, 2), (0, 3), (1, 0)].map(|(x, y)| TilePoint { x, y });
     crate::astar::cm_host::area_create_in(&mut world, other, &points);
     assert!(!restore_forests(
@@ -774,18 +774,135 @@ fn saved_deadline_controls_standalone_regrowth_and_tile_removal() {
     tree.rts.mTileY = 2;
     let (id, tree) = world.units_mut().insert(tree, false);
     world.restore_gameplay_seed(1);
-    assert_eq!(cm_queries::forest_at_in(&world, TilePoint { x: 2, y: 2 }), forest);
+    assert_eq!(cm_queries::forest_at_in(&world, TilePoint { x: 2, y: 2 }), Some(forest));
     for time in [87, 88] {
         world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
             mGameTime: time,
             ..world.shared.clock.saved()
         });
-        assert_eq!(Regrowth::begin(&mut world, tree, 0).is_some(), time == 88);
+        assert_eq!(Regrowth::begin(&mut world, crate::ids::UnitHandle::from_u64(tree), None).is_some(), time == 88);
         assert_eq!(world.gameplay_seed() == 1, time == 87);
     }
-    cm_passes::remove_player_forest_tile(&mut world, tree);
-    assert_eq!(cm_queries::forest_at_in(&world, TilePoint { x: 2, y: 2 }), 0);
+    cm_passes::remove_player_forest_tile(&mut world, crate::ids::UnitHandle::from_u64(tree));
+    assert_eq!(cm_queries::forest_at_in(&world, TilePoint { x: 2, y: 2 }), None);
     assert_eq!(cm_io::area_tile_count_in(&world, forest), 4);
     assert_eq!(crate::astar::cm_host::ai_value(&world, 2, 2), 10);
     assert_eq!(world.units().holders(id), Some(1));
+}
+
+/// A scenario trigger's population bonus and gatherer limit, and the instant building cheat, went back to the
+/// civilization's values when a game was loaded.
+#[test]
+fn a_players_changed_rules_return_after_the_loads_own_passes() {
+    use crate::{ids::PlayerId, world::Player};
+    let mut w = crate::World::new();
+    for (slot, rules) in [(1, (12, 9, true)), (3, (-4, 2, false))] {
+        let mut player = Box::new(Player::new());
+        (player.fields.mShareBonus, player.fields.mMiningLimit, player.fields.mInstantBuild) = rules;
+        w.set_player(PlayerId::from_index(slot).unwrap(), player);
+    }
+    let rules = |w: &crate::World, slot| {
+        let f = &w.player(PlayerId::from_index(slot).unwrap()).unwrap().fields;
+        (f.mShareBonus, f.mMiningLimit, f.mInstantBuild)
+    };
+    // An epoch under research is locked, and a technology of the next epoch still lacks the epoch.
+    let store = w.tech_mut();
+    let tree = store.new_tree();
+    let epoch = store.prepare_epoch(tree, 0);
+    let node = store.prepare_node(epoch);
+    store.node_data_mut(node).unwrap().fields.mID = 1000;
+    store.index_database_node(epoch, 0, node);
+    w.player_mut(PlayerId::from_index(3).unwrap()).unwrap().objects.mTechnologies = Some(tree);
+    let set = |w: &mut crate::World, states: [(bool, bool, u8); 2]| {
+        for (id, state) in [epoch, node].into_iter().zip(states) {
+            let f = w.tech_mut().fields_mut(id);
+            (f.mIsAllowed, f.mIsAvailable, f.mPrerequisiteFlags) = state;
+        }
+    };
+    let techs = |w: &crate::World| {
+        [epoch, node].map(|id| {
+            let f = w.tech().fields(id);
+            (f.mIsAllowed, f.mIsAvailable, f.mPrerequisiteFlags)
+        })
+    };
+    let (played, loaded) = ([(false, true, 0), (true, false, 30)], [(true, true, 0), (true, true, 31)]);
+    set(&mut w, played);
+    for (feature, kept) in [(SaveFeature::GhostScale, false), (SaveFeature::PlayerRules, true)] {
+        let mut file = sample();
+        file.has_upto = Some(feature);
+        save_live(&mut file, &mut w);
+        load_live(&mut file, &mut w);
+        assert!(file.file.is_empty());
+        for slot in [1, 3] {
+            let f = &mut w.player_mut(PlayerId::from_index(slot).unwrap()).unwrap().fields;
+            (f.mShareBonus, f.mMiningLimit, f.mInstantBuild) = (7, 6, false);
+        }
+        set(&mut w, loaded);
+        for pending in file.after.drain(..).filter(|p| matches!(p, Pending::PlayerRules(_))) {
+            assert!(pending.apply(&mut w).is_none());
+        }
+        let expected = if kept { [(12, 9, true), (-4, 2, false)] } else { [(7, 6, false); 2] };
+        assert_eq!([rules(&w, 1), rules(&w, 3)], expected);
+        assert_eq!(techs(&w), if kept { played } else { loaded });
+        set(&mut w, played);
+        // the next round saves the triggers' values again
+        for (slot, value) in [(1, (12, 9, true)), (3, (-4, 2, false))] {
+            let f = &mut w.player_mut(PlayerId::from_index(slot).unwrap()).unwrap().fields;
+            (f.mShareBonus, f.mMiningLimit, f.mInstantBuild) = value;
+        }
+    }
+}
+
+/// The groups of a player's orders share the selection's formation, so an order turns it for the paths of the others.
+/// A load gave each group a copy.
+#[test]
+fn groups_that_shared_a_formation_share_it_after_a_load() {
+    use crate::formations::units::{formation_fields_in, formation_fields_mut_in, replace_group_in, FormationSource};
+    use crate::units::group_obj::EeUnitsPlayerGroups;
+    use crate::{ids::PlayerId, world::group::GroupKind, world::Group, world::Player};
+    let seat = PlayerId::from_index(2).unwrap();
+    // The selection, a hot-key group, two running groups and a pending one. The load gives each its own formation.
+    let build = || {
+        let mut w = crate::World::new();
+        let mut player = Box::new(Player::new());
+        let ids: [_; 5] = std::array::from_fn(|i| {
+            let kind = [GroupKind::Selected, GroupKind::Saved, GroupKind::Active][i.min(2)];
+            let id = w.groups_mut().alloc(Group { kind, ..Default::default() });
+            replace_group_in(&mut w, id, FormationSource::New(3));
+            id
+        });
+        player.objects.mActiveGroup = Some(ids[0]);
+        player.objects.mGroups[4] = Some(ids[1]);
+        player.group_lists =
+            Some(EeUnitsPlayerGroups { running: vec![ids[2], ids[3]], pending: vec![ids[4]], ..Default::default() });
+        w.set_player(seat, player);
+        (w, ids)
+    };
+    let formation = |w: &crate::World, id| w.groups().get(id).unwrap().formation;
+    for (feature, kept) in [(SaveFeature::PlayerRules, false), (SaveFeature::SharedFormations, true)] {
+        let (mut played, ids) = build();
+        let shared = formation(&played, ids[0]);
+        for id in [ids[2], ids[4]] {
+            replace_group_in(&mut played, id, FormationSource::Shared(shared));
+        }
+        let fields = formation_fields_mut_in(&mut played, shared);
+        (fields.mCenter, fields.mHeading, fields.mMinRadius) = ([77.5, 37.5, 0.25], 1.5, 2.);
+        fields.mOrientation[0][1] = -0.5;
+        let fields = *fields;
+        let mut file = sample();
+        file.has_upto = Some(feature);
+        save_live(&mut file, &mut played);
+        let (mut loaded, ids) = build();
+        load_live(&mut file, &mut loaded);
+        assert!(file.file.is_empty());
+        for pending in file.after.drain(..).filter(|p| matches!(p, Pending::SharedFormations(_))) {
+            assert!(pending.apply(&mut loaded).is_none());
+        }
+        let shared = formation(&loaded, ids[0]);
+        assert_eq!([ids[2], ids[4]].map(|id| formation(&loaded, id) == shared), [kept; 2]);
+        assert!([ids[1], ids[3]].iter().all(|&id| formation(&loaded, id) != shared));
+        assert_eq!(*formation_fields_in(&loaded, shared) == fields, kept);
+        // The groups hold the only references.
+        assert_eq!(loaded.formations.snapshot(shared).unwrap().1, if kept { 3 } else { 1 });
+    }
 }

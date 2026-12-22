@@ -72,14 +72,14 @@ pub fn entry_byte_sum(sum: u32, bytes: &[u8]) -> u32 {
 /// excluded name is case-insensitive. A missing directory contributes zero.
 pub(crate) fn directory_checksum(mut directory: FsFileMut<'_>, pattern: &CStr) -> u32 {
     let mut found = TempSpec::startup();
-    if directory.first_file(pattern, &mut found.0, &startup_path(false), &startup_path(true)).is_err() {
+    if directory.first_file(pattern, &mut found.0, startup_path(false), startup_path(true)).is_err() {
         return 0;
     }
     let excluded = entry_excluded_name();
     let mut files = Vec::new();
     loop {
         let name = found.0.file.bytes();
-        if ee_base::plat_core::utf8::compare_folded(name, excluded.as_bytes()) != 0 {
+        if ee_base::plat_core::utf8::compare_folded(name, excluded.as_bytes()).is_ne() {
             files.push(TempSpec::clone_from(&found.0));
         }
         if directory.next_file(&mut found.0).is_err() {
@@ -178,16 +178,26 @@ impl BuildIdentity {
 /// computer players' AIs, the mods and the archives' timestamps), its low 13 bits appended to the game version. The executable
 /// is not summed. The session keeps the result (`WorldCell::build_identity`).
 pub fn ee_gamecpp_entry_initialize_network(net_handle: ee_net::runtime::NetHandle, cell: &crate::sim_world::WorldCell) {
-    let result = i64::from(ee_net::net::ffi_protocol::initialize_with_runtime(net_handle));
-    crate::gamecpp::gameops_direct::verify(result == ENTRY_OK, 1578);
+    let started = ee_net::net::protocol::initialize(net_handle);
+    crate::gamecpp::gameops_direct::verify(started.is_ok(), 1578);
     ee_base::util::system::register_shutdown(empty_shutdown);
     ee_base::time::current_time();
     // The original summed the executable (and, before that, the engine DLLs). Those bytes differ by
     // architecture and by link, so that sum cannot be a LAN check between machines. The build's commit is
-    // the same on every platform. The data files below are what still have to match.
+    // the same on every platform. The data files are what still have to match, but not in the headless
+    // simulation, which meets only its own server: reading them all takes a third of a second.
     let mut checksum = entry_lobby_code(ENTRY_COMMIT);
+    if !ee_base::plat_core::sim::SIM_MODE.get() {
+        checksum = checksum.wrapping_add(data_checksum());
+    }
+    ee_base::time::current_time();
+    cell.set_build_identity(BuildIdentity::summed(checksum));
+}
+
+/// The data's part of the lobby checksum.
+fn data_checksum() -> u32 {
     // the db tables, which the game reads only as text (EEDbFindFile; the original summed the .dat files here)
-    checksum = checksum.wrapping_add(folder_checksum(NET_DB, c"*.csv"));
+    let mut checksum = folder_checksum(NET_DB, c"*.csv");
     checksum = checksum.wrapping_add(folder_checksum(NET_DB, c"*.yaml"));
     checksum = checksum.wrapping_add(folder_checksum(NET_TAI, c"*.tai"));
     // the models (glTF only since D9: GEFindModelFile)
@@ -209,8 +219,7 @@ pub fn ee_gamecpp_entry_initialize_network(net_handle: ee_net::runtime::NetHandl
         }
     })
     .expect("the data path is made at startup");
-    ee_base::time::current_time();
-    cell.set_build_identity(BuildIdentity::summed(checksum));
+    checksum
 }
 
 /// What an Internet game's players must share (MODERNIZATION_PLAN G7/G8): the build's commit and the lobby checksum
@@ -228,18 +237,8 @@ pub fn entry_is_command(argument: &[u8], command: &[u8]) -> bool {
 
 /// The tokens of `text` between `separators` as byte strings (UString::Tokenize; NestedTokenize with `"` quotes).
 pub fn entry_tokens(text: &[u8], separators: &[u8], quoted: bool) -> Vec<Vec<u8>> {
-    let pairs = if quoted { nested_tokenize(text, separators, b'"', b'"') } else { tokenize(text, separators) };
-    pairs
-        .into_iter()
-        .map(|(first, last)| {
-            let (first, end) = (first as usize, (last as usize).wrapping_add(1));
-            if first < end && end <= text.len() {
-                text[first..end].to_vec()
-            } else {
-                Vec::new()
-            }
-        })
-        .collect()
+    let tokens = if quoted { nested_tokenize(text, separators, b'"', b'"') } else { tokenize(text, separators) };
+    tokens.into_iter().map(<[u8]>::to_vec).collect()
 }
 
 /// What the command line asks (EEParseCommandLine's matches, in order).
@@ -328,12 +327,14 @@ fn host_or_join(
     push_main_menu(sim_world);
     // the main menu's Multiplayer (its screen has no form: the menus' event over a host without one)
     #[cfg(not(test))]
-    crate::menu::menus::execute(
-        &mut crate::menu::menus_ffi::Form::model(),
-        &crate::menu::menus_ffi::MENUS,
-        crate::menu::menus::MenuCommand::Multiplayer,
-        sim_world,
-    );
+    crate::menu::menus_ffi::MENUS.with(|state| {
+        crate::menu::menus::execute(
+            &mut crate::menu::menus_ffi::Form::model(),
+            state,
+            crate::menu::menus::MenuCommand::Multiplayer,
+            sim_world,
+        )
+    });
     let action = {
         #[cfg(not(test))]
         {
@@ -518,7 +519,7 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
             world.command(|sim_world| crate::fixture::ffi::ee_fixture_configure(world, sim_world));
         }
         let mut splash = super::start_screen::StartScreen::new();
-        let sim = ee_base::plat_core::sim::SIM_MODE.get() != 0;
+        let sim = ee_base::plat_core::sim::SIM_MODE.get();
         // the simulation: any number of copies at once
         if sim || EECreateInstanceMutex() {
             // the window system: the window class "Empire Earth Expansion" with the game's icon, its events pumped by
@@ -536,17 +537,14 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
             ee_base::util::fp::set_precision(ee_base::lle_enums::FloatPrecision::Bits53 as u32);
             // (the original's UMFastMath::BuildSqrtTable here was empty: the square root table was not built)
             // (the original's first command-line pass here only chose whether to play the intro movies)
-            ee_base::error::initialize();
             // the game's directory is the data root (the executable's directory, or EE_DATA_ROOT), wherever it was
             // started from: its Data, Users and config.yaml are found relative to it (the original used the current
             // directory)
             let _ = enter_data_root();
             crate::cp_engine::load_manifest(&session.shared.log);
             session.ai.configure_modules(crate::cp_engine::lua_modules());
-            let (mut volume, mut directory) = (startup_path(false), startup_path(true));
-            ee_base::fs::spec::ee_fs_initialize(b"", &mut volume, &mut directory);
-            ee_base::ustring::set_startup_path(false, volume);
-            ee_base::ustring::set_startup_path(true, directory);
+            let (volume, directory) = ee_base::fs::spec::current_startup_paths();
+            ee_base::ustring::set_startup_paths(volume, directory);
             super::preferences::init_defaults();
             let loaded = world.command(|sim_world| {
                 super::preferences::load_g_prefs(world, &session.shared.graphic_effects, sim_world)

@@ -81,9 +81,18 @@ local TOWER_CLASSES = {"b_guard_tower_paleo", "b_guard_tower_copper", "b_guard_t
                        "b_guard_tower_imperial", "b_guard_tower_ww1", "b_guard_tower_info", "b_guard_tower_space"}
 -- its finished docks and the sea each stands on (dock_seas, a look every 10 s: the fishing and the fleet's training)
 local scan_docks = {}
+
+-- a loaded game: the docks and the fleet's scan it was saved with
+function M.bind(memory)
+    local mem = memory.navy or {}
+    scan_docks = mem.scan_docks or scan_docks
+    F.bind(mem.fleet or {})
+end
+
 -- the docks' seas (fleet.c fl_sea_docks' first half): the sea of the water by each finished dock
-local function dock_seas()
+local function dock_seas(mem)
     scan_docks = {}
+    mem.scan_docks = scan_docks
     local ids = ai.units{type = "b_dock", built = true}
     if #ids == 0 then
         return
@@ -504,7 +513,7 @@ local function fl_build(view, mem, budget)
     -- [sea_fleet, the seas] trained at a dock on the fleet's sea, or not at all (fleet.c fl_build's fl_sea_docks)
     if S.sea_fleet ~= nil and S.sea_fleet > 0 and (mem.fleet or {}).ocean ~= nil then
         if #scan_docks == 0 then
-            dock_seas()
+            dock_seas(mem)
         end
         local on_sea = {}
         for _, dk in ipairs(scan_docks) do
@@ -689,7 +698,7 @@ local function fishing(view, mem, budget, more)
     local sea, sea_food = nil, 0
     local max = strength(view, mem) > 0 and S.fishing_boats_max_water or S.fishing_boats_max
     local wanted
-    dock_seas()
+    dock_seas(mem)
     if S.sea_fishing ~= false then
         sea, sea_food = sea_fishing_sea()
         local target = (budget ~= nil and budget.target and budget.target.food) or 0

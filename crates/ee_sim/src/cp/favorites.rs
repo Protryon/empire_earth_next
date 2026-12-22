@@ -5,6 +5,7 @@ use super::events::{
     EE_CP_FAVORITE_SEA as SEA, EE_CP_FAVORITE_SPACE as SPACE,
 };
 use super::{player_ops as ops, Selection};
+use crate::ids::PlayerHandle;
 use crate::units::player::PlayerMutation;
 use std::collections::BTreeMap;
 
@@ -68,12 +69,12 @@ fn screen(w: &crate::World, player: &crate::world::Player, domain_kind: i32) -> 
         if domain_kind != kind {
             continue;
         }
-        let Some(node) = tech.tree_get(tree, f.mTechnology) else { continue };
+        let Some(node) = tech.tree_get(tree, w.technology_of(Some(player), class)) else { continue };
         let first = tech.node_data(node).map_or(0, |data| data.unit_class(0));
         let builder = usize::try_from(first)
             .ok()
             .and_then(|index| w.unit_classes().at(index))
-            .and_then(|b| tech.tree_get(tree, b.fields.mTechnology))
+            .and_then(|b| tech.tree_get(tree, w.technology_of(Some(player), b)))
             .map(|id| tech.is_obsolete(id) || tech.fields(id).mScenEditorObsoleted);
         let eligible = ops::is_favorite(&facts, domain, |set| {
             let set = set as i32 as usize;
@@ -91,7 +92,7 @@ fn screen(w: &crate::World, player: &crate::world::Player, domain_kind: i32) -> 
             let scope = super::place_capture::placement_in(
                 w,
                 &player.ai_session().recording,
-                player.as_handle(),
+                player.handle(),
                 ops::plce::COUNT_OWN,
             );
             let placements = owned.get_or_insert_with(|| super::place_world::owned_placements_in(w, player));
@@ -124,7 +125,7 @@ impl Favorites {
     pub(super) fn advance(
         &mut self,
         world: &mut crate::World,
-        player: u64,
+        player: PlayerHandle,
         mut selected: Option<u32>,
     ) -> Option<Lines> {
         let order = if self.restore { [AIR, LAND, SEA, SPACE] } else { [LAND, SEA, AIR, SPACE] };

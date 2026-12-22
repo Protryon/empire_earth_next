@@ -50,11 +50,13 @@ struct PwCtx<'a> {
     major: u32,
     minor: u32,
     tile_types: Option<Vec<i32>>,
+    /// A scenario file has these records too, but its players start with the rules of the civilizations chosen for them.
+    saved_game: bool,
 }
 
 impl<'a> PwCtx<'a> {
     fn new(file: FileHandle, major: u32, minor: u32, owner: &'a crate::sim_world::WorldCell) -> Self {
-        Self { file, major, minor, owner, tile_types: None }
+        Self { file, major, minor, owner, tile_types: None, saved_game: true }
     }
 }
 
@@ -135,6 +137,7 @@ pub(super) fn load(
     load_fields(&mut saved.fields, major, minor, file);
     if EESaveHasLiveState(major, minor) {
         let mut ctx = PwCtx::new(file.0, major, minor, destination.owner);
+        ctx.saved_game = matches!(destination.source, ee_sim::save_versions::LoadSource::SavedGame);
         saved.pending_replants = match read_replants(&mut ctx, (major, minor)) {
             Ok(ids) => ids,
             Err(error) => return error,
@@ -142,7 +145,7 @@ pub(super) fn load(
         load_live(&mut ctx, sim_world);
         saved.tile_types = ctx.tile_types;
     }
-    chat_log_io(file, false);
+    chat_log_io(destination.owner, file, false);
     main_form_io(file, major, minor, false)
 }
 
@@ -184,12 +187,12 @@ fn load_fields(f: &mut EePWorldHelperFields, major: u32, minor: u32, file: Pf) {
 }
 
 #[cfg(not(test))]
-fn chat_log_io(file: Pf, save: bool) {
-    crate::menu::chat_log_ffi::chat_log_io(file, save);
+fn chat_log_io(owner: &crate::sim_world::WorldCell, file: Pf, save: bool) {
+    crate::menu::chat_log_ffi::chat_log_io(owner, file, save);
 }
 
 #[cfg(test)]
-fn chat_log_io(_file: Pf, _save: bool) {}
+fn chat_log_io(_owner: &crate::sim_world::WorldCell, _file: Pf, _save: bool) {}
 
 /// `gUIManager->GetMainGameForm()->Load` / `Save`: its two blinking flags (screens hud_more_ffi.rs).
 fn main_form_io(file: Pf, major: u32, minor: u32, save: bool) -> i32 {
@@ -245,7 +248,10 @@ pub(super) fn save(
         }
         save_live(&mut ctx, sim_world);
     }
-    chat_log_io(file, true);
+    let Some(source) = source else {
+        return super::persistent::PF_FAILED as i32;
+    };
+    chat_log_io(source, file, true);
     main_form_io(file, major, minor, true)
 }
 
@@ -293,6 +299,8 @@ fn predicate(feature: SaveFeature) -> fn(u32, u32) -> bool {
         SaveFeature::TechAllowed => EESaveHasTechAllowed,
         SaveFeature::TileTypes => EESaveHasTileTypes,
         SaveFeature::GhostScale => EESaveHasGhostScale,
+        SaveFeature::PlayerRules => EESaveHasPlayerRules,
+        SaveFeature::SharedFormations => EESaveHasSharedFormations,
     }
 }
 
@@ -511,6 +519,9 @@ impl WorldHost for PwCtx<'_> {
         part(self, false, section, false, sim_world);
     }
     fn after_load(&mut self, pending: Pending, sim_world: &mut ee_sim::World) {
+        if matches!(pending, Pending::PlayerRules(_)) && !self.saved_game {
+            return;
+        }
         ({
             let world = &mut *sim_world;
             world.fixups.restore_world(pending)
@@ -590,7 +601,8 @@ fn add_held_ghost(u: P, complex: &mut Vec<P>, simple: &mut Vec<P>, sim_world: &e
 }
 
 /// 0.262: the dead attackers the units hold, then (0.272, 0.275) the goals' resources, drop sites and attack targets
-/// out of the world: the complex ones first, then the simple ones.
+/// out of the world, then the dead casters and targets of the calamities under way: the complex ones first, then the
+/// simple ones. The list has no fixed length, so a new kind of holder needs no new save version.
 fn gather_ghosts(owner: &dyn ee_sim::world::game_hooks::GameWorld, sim_world: &ee_sim::World) -> (Vec<P>, Vec<P>) {
     let mut dead: Vec<P> = Vec::new();
     let mut simple: Vec<P> = Vec::new();
@@ -628,6 +640,9 @@ fn gather_ghosts(owner: &dyn ee_sim::world::game_hooks::GameWorld, sim_world: &e
             if cx != 0 {
                 let launcher = super::records::with_unit(cx, |rec| rec.complex.mOwner, sim_world);
                 add_held_ghost(super::records::unit_handle_opt(launcher, sim_world), &mut dead, &mut simple, sim_world);
+                // the exhausted resource whose load a citizen still carries home: the drop site's bonus asks for it
+                let last = super::records::with_unit(cx, |rec| rec.complex.mLastResource, sim_world);
+                add_held_ghost(super::records::unit_handle_opt(last, sim_world), &mut dead, &mut simple, sim_world);
             }
             let queues = if cx != 0 { crate::gamecpp::gameops_direct::cx_num_goal_queues(cx, sim_world) } else { 0 };
             for q in 0..queues {
@@ -637,7 +652,9 @@ fn gather_ghosts(owner: &dyn ee_sim::world::game_hooks::GameWorld, sim_world: &e
                     let attack = super::goal_cast(owner, goal, 2, sim_world);
                     if attack.is_some() {
                         add_held_ghost(
-                            ee_sim::combat::goal_attack::attack_of_for(owner, attack, sim_world).target as P,
+                            ee_sim::ids::UnitHandle::opt_raw(
+                                ee_sim::combat::goal_attack::attack_of_for(owner, attack, sim_world).target,
+                            ),
                             &mut dead,
                             &mut simple,
                             sim_world,
@@ -655,6 +672,10 @@ fn gather_ghosts(owner: &dyn ee_sim::world::game_hooks::GameWorld, sim_world: &e
             }
             u = crate::gamecpp::records::unit_next(u, sim_world);
         }
+    }
+    for cast in sim_world.active_casts.iter() {
+        add_held_ghost(cast.links.mCasterUnit as P, &mut dead, &mut simple, sim_world);
+        add_held_ghost(cast.links.mTargetUnit as P, &mut dead, &mut simple, sim_world);
     }
     (dead, simple)
 }
@@ -897,6 +918,8 @@ mod tests {
             (TechAllowed, 282),
             (TileTypes, 283),
             (GhostScale, 285),
+            (PlayerRules, 298),
+            (SharedFormations, 299),
         ] {
             let mut ctx = PwCtx::new(FileHandle::NULL, 0, minor - 1, crate::sim_world::cell());
             assert!(!ctx.has(feature), "{feature:?}");

@@ -587,14 +587,9 @@ local function flag(v, d)
 end
 
 -- a class by name, once a game (ai.class is a charge a call); an unknown name cached as false too
-local cls_cache = {}
+local read_class = require("lib.classes").reader("air", false)
 local function cls(t)
-    local c = cls_cache[t]
-    if c == nil then
-        c = ai.class(t) or false
-        cls_cache[t] = c
-    end
-    return c or nil
+    return read_class(t) or nil
 end
 
 local function is_wall(t)

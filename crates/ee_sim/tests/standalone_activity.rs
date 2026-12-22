@@ -1,5 +1,6 @@
 //! Use production registration and queue transfers. The temporary creator
 //! references are released before saving, leaving only roster and list holds.
+use ee_sim::ids::PlayerHandle;
 use ee_sim::{
     app::{
         active::{update_active_units, StepList},
@@ -62,7 +63,7 @@ fn registered_pair(mut world: World, first_class: ClassId) -> WorldStore {
         (key, handle)
     });
     let store = WorldStore::new(world);
-    let refs = refs_of(&store, owner).unwrap();
+    let refs = refs_of(&store, PlayerHandle::from_u64(owner)).unwrap();
     for (key, handle) in actors {
         with_ref(&refs, |p| store.update(|sim_world| p.add_unit(&store, handle, true, sim_world)));
         store.update(|world| assert_eq!(world.units_mut().release_holder(key), Some(2)));
@@ -442,7 +443,9 @@ fn finished_groups_retain_once_until_promoted_members_are_released() {
     source.update(|sim_world| update_active_units(&source, sim_world));
     issue_movement_groups(&source);
     let owner = source.inspect(|w| w.player_handle(slot()));
-    source.update(|sim_world| add_pending_units(&source, owner, false, false, sim_world));
+    source.update(|sim_world| {
+        add_pending_units(&source, ee_sim::ids::PlayerHandle::from_u64(owner).unwrap(), false, false, sim_world)
+    });
     let [first, second] = source.update(|w| {
         let lists = w.player(slot()).unwrap().group_lists.as_ref().unwrap();
         let [a, b] = [lists.running[0], lists.running[1]];
@@ -483,8 +486,12 @@ fn finished_groups_retain_once_until_promoted_members_are_released() {
             }
             (w.player_handle(slot()), [a, b])
         });
-        store.update(|sim_world| release_pending_units(store, owner, sim_world));
-        store.update(|sim_world| remove_killed_units(store, owner, sim_world));
+        store.update(|sim_world| {
+            release_pending_units(store, ee_sim::ids::PlayerHandle::from_u64(owner).unwrap(), sim_world)
+        });
+        store.update(|sim_world| {
+            remove_killed_units(store, ee_sim::ids::PlayerHandle::from_u64(owner).unwrap(), sim_world)
+        });
         store.inspect(|w| {
             let lists = w.player(slot()).unwrap().group_lists.as_ref().unwrap();
             assert!(lists.pending.is_empty() && lists.running.is_empty() && lists.finished.is_empty());
@@ -780,12 +787,12 @@ fn herd_territories_rebind_in_order_and_leader_and_prey_retain_independently() {
         herd.mTarget = A;
         for id in [A, B] {
             let key = world.units().id_by_saved(SavedUnitId::new(id)).unwrap();
-            world.units_mut().get_mut(key).unwrap().complex.mHerd = HerdHandle::from_u64(first);
+            world.units_mut().get_mut(key).unwrap().complex.mHerd = Some(first);
             world.units_mut().add_holder(key);
             world.units_mut().add_holder(key);
         }
         world.player_mut(slot()).unwrap().lists.get_or_insert_with(Default::default)[PlayerList::Herds] =
-            vec![first, other];
+            vec![first.raw_u64(), other.raw_u64()];
         cm_host::area_create_in(
             world,
             first,
@@ -797,7 +804,7 @@ fn herd_territories_rebind_in_order_and_leader_and_prey_retain_independently() {
         let manager = install_manager(world);
         manager.last_serial = 75;
         manager.tables_mut().add_area(75, first);
-        (first, territory)
+        (first.raw_u64(), territory)
     });
     let bytes = save(&source);
     assert_eq!(&bytes[..4], b"EEUK");
@@ -812,7 +819,7 @@ fn herd_territories_rebind_in_order_and_leader_and_prey_retain_independently() {
     assert!(wrong.units().is_empty());
     assert_eq!(wrong.areas().herd_count(), 0);
     let mut occupied = habitat(5);
-    install_manager(&mut occupied).tables_mut().add_area(75, 99);
+    install_manager(&mut occupied).tables_mut().add_area(75, ee_sim::ids::AreaHandle::from_raw(99).unwrap());
     assert!(archive.install(&mut occupied).is_err());
     assert!(occupied.units().is_empty());
     // Two worlds number their herds alike, so a destination leaves out the first serials.

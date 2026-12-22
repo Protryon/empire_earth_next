@@ -111,6 +111,7 @@ pub mod game {
     use crate::scenario::stream::{manager_load_in, manager_save_in};
     use crate::scenario::{cinematic, objeval, placement};
     use crate::units::game_over::{BeforeScenario, VictoryCheck};
+    use crate::world::view::Header;
     use std::ops::ControlFlow::{self, Break, Continue};
 
     /// Presentation commands use the same arena and shared records as their scenario.
@@ -121,37 +122,37 @@ pub mod game {
     }
 
     impl<'w> v::ScenarioContext<'w> {
-        pub(crate) fn round(self) -> EeScenarioRoundHost<'w> {
-            EeScenarioRoundHost::new(self.manager().expect("live manager"), None, self)
+        pub(crate) fn round(self, world: &crate::World) -> EeScenarioRoundHost<'w> {
+            EeScenarioRoundHost::new(self.manager(world).expect("live manager"), None, self)
         }
     }
-    /// Retain only the caller's published view over callbacks. Resolve the current
+    /// Retain only the caller's published header over callbacks. Resolve the current
     /// manager anew even when a preceding operation used the same world.
     pub fn end_current_cinematic(
         owner: &dyn crate::world::game_hooks::GameWorld,
-        view: crate::world::WorldView<'_>,
+        header: Header,
         sim_world: &mut crate::World,
     ) {
-        let scene = v::ScenarioContext { owner: Some(owner), ..v::ScenarioContext::from(view) };
-        cinematic::end_cinematic(&mut scene.round(), sim_world);
+        let scene = v::ScenarioContext { owner: Some(owner), ..v::ScenarioContext::from(header) };
+        cinematic::end_cinematic(&mut scene.round(sim_world), sim_world);
     }
     use crate::scenario::{cinematic::Cinematic, manager_compose as mc, round, world_views as v};
     impl Cinematic for EeScenarioRoundHost<'_> {
-        fn in_cinematic(&mut self) -> bool {
-            self.world().in_cinematic()
+        fn in_cinematic(&mut self, sim_world: &crate::World) -> bool {
+            self.view(sim_world).in_cinematic()
         }
-        fn set_in_cinematic(&mut self, enabled: bool) {
-            self.scene.project_header(crate::world::game_hooks::ScenarioHeader::Cinematic(enabled));
+        fn set_in_cinematic(&mut self, enabled: bool, sim_world: &mut crate::World) {
+            sim_world.project_header(crate::world::game_hooks::ScenarioHeader::Cinematic(enabled));
         }
         fn transition<R>(
             &mut self,
-            step: impl FnOnce(&mut cinematic::Transition<'_, '_>) -> R,
+            step: impl FnOnce(&mut cinematic::Transition<'_>) -> R,
             sim_world: &mut crate::World,
         ) -> R {
             self.scene.edit(|edit| step(&mut edit.transition(self.manager)), sim_world)
         }
-        fn num_players(&mut self) -> u32 {
-            self.world().num_players() as u32
+        fn num_players(&mut self, sim_world: &crate::World) -> u32 {
+            self.view(sim_world).num_players() as u32
         }
         fn restore_camera(&mut self, sim_world: &mut crate::World) {
             use crate::world::outputs::{Output, ScenarioCamera};
@@ -160,20 +161,22 @@ pub mod game {
                 .deliver_immediate(Output::ScenarioCamera(ScenarioCamera::Restore(self.manager)), sim_world);
         }
         fn restore_game_speed(&mut self, sim_world: &mut crate::World) {
-            let speed = self.world().fields().get().mSavedGameSpeed;
+            let speed = self.view(sim_world).fields().get().mSavedGameSpeed;
             self.scene.change_speed(speed, sim_world);
         }
-        fn save_game_speed(&mut self) {
-            self.scene.project_header(crate::world::game_hooks::ScenarioHeader::SavedSpeed(self.world().game_speed()));
+        fn save_game_speed(&mut self, sim_world: &mut crate::World) {
+            let speed = self.view(sim_world).game_speed();
+            sim_world.project_header(crate::world::game_hooks::ScenarioHeader::SavedSpeed(speed));
         }
         fn save_camera(&mut self, sim_world: &mut crate::World) {
             use crate::world::outputs::{Output, ScenarioCamera};
             self.scene.owner().deliver_immediate(Output::ScenarioCamera(ScenarioCamera::Save(self.manager)), sim_world);
         }
         fn unselect(&mut self, index: u32, sim_world: &mut crate::World) {
+            let Some(player) = self.view(sim_world).player_key(index as usize) else { return };
             crate::units::player_body::unselect_all_units(
                 &mut crate::units::group_host::GameGroups::for_owner(self.scene.owner()),
-                self.world().player_handle(index as usize).unwrap_or(0),
+                player,
                 sim_world,
             );
         }
@@ -468,14 +471,14 @@ pub mod game {
             let scene = self.host.scene;
             // Sample once, before the first dialog, camera or effect. Ending
             // a cinematic can expose a result already set on entry.
-            self.before.get_or_insert_with(|| BeforeScenario::read(world, self.host.manager, scene.cinematic()));
+            self.before.get_or_insert_with(|| BeforeScenario::read(world, self.host.manager, scene.cinematic(world)));
             let (work, trigger) = self.host.resume(world, &mut self.schedule);
             let mut capture = if matches!(work, round::Work::CompletedRound) && scene.capturing() {
                 sm_capture::round_in(
                     world,
                     &mut cap::Files,
                     self.host.manager,
-                    scene.view,
+                    scene.header,
                     crate::save_versions::CURRENT,
                 )
             } else {
@@ -498,10 +501,10 @@ pub mod game {
             }
         }
 
-        fn result(&mut self) -> VictoryCheck {
-            let manager = self.host.scene.manager().or(self.offline_manager).expect("live scenario manager");
+        fn result(&mut self, sim_world: &crate::World) -> VictoryCheck {
+            let manager = self.host.scene.manager(sim_world).or(self.offline_manager).expect("live scenario manager");
             let before = self.before.take().expect("one result check per round");
-            before.after(manager, self.host.world().into())
+            before.after(manager, self.host.view(sim_world).into())
         }
 
         fn drive(&mut self, sim_world: &mut crate::World) -> Boundary {
@@ -511,11 +514,11 @@ pub mod game {
             loop {
                 // An exit callback can replace the manager or expose a hidden result.
                 if !offline && self.schedule.finished() {
-                    return Boundary::Check(self.result());
+                    return Boundary::Check(self.result(sim_world));
                 }
                 let work = (|world: &mut crate::World| loop {
                     if self.schedule.finished() {
-                        return Break(self.result().resolve_offline(world));
+                        return Break(self.result(world).resolve_offline(world));
                     }
                     let (work, capture) = self.advance(world);
                     // Idle ticks and offline camera steps have no callback. Keep
@@ -568,7 +571,7 @@ pub mod game {
         use crate::scenario::player::{Plan, SetAttribute};
         let SetAttribute { attribute, mode, amount } = request;
         let seed = scene.capturing().then(|| scene.seed(sim_world));
-        let mut run = || match request.plan(sim_world, scene.view, player) {
+        let mut run = || match request.plan(sim_world, scene.view(sim_world), player) {
             Plan::Skip => {}
             Plan::RandomResource => {
                 let attribute = scene.draw(2, 6, sim_world) as u32;
@@ -716,13 +719,13 @@ pub mod game {
     pub fn begin_round<'w>(
         manager: crate::ids::ScenarioManagerId,
         difficulty: i32,
-        view: crate::world::WorldView<'w>,
+        header: Header,
         owner: &'w dyn crate::world::game_hooks::GameWorld,
         shared: &'w crate::world::game_hooks::SharedWorld,
         speed: f32,
         tick_seconds: f32,
     ) -> Round<'w> {
-        let scene = v::ScenarioContext::live(view, owner, shared);
+        let scene = v::ScenarioContext::live(header, owner, shared);
         Round {
             host: EeScenarioRoundHost::new(manager, Some(difficulty), scene),
             schedule: round::Schedule::new(speed, tick_seconds),
@@ -740,14 +743,14 @@ pub mod game {
     pub fn run_offline_round<'w>(
         manager: crate::ids::ScenarioManagerId,
         difficulty: i32,
-        view: crate::world::WorldView<'w>,
+        header: Header,
         owner: &'w dyn crate::world::game_hooks::GameWorld,
         shared: &'w crate::world::game_hooks::SharedWorld,
         speed: f32,
         tick_seconds: f32,
         sim_world: &mut crate::World,
     ) -> i64 {
-        let scene = v::ScenarioContext::live(view, owner, shared);
+        let scene = v::ScenarioContext::live(header, owner, shared);
         let mut round = Round {
             host: EeScenarioRoundHost::new(manager, Some(difficulty), scene),
             schedule: round::Schedule::offline(speed, tick_seconds),
@@ -769,7 +772,7 @@ pub mod game {
         id
     }
 
-    /// A startup retains the published view and the owning session. Media
+    /// A startup retains the published header and the owning session. Media
     /// preparation is optional and may change the manager before replay.
     pub struct Startup<'w> {
         scene: v::ScenarioContext<'w>,
@@ -787,17 +790,17 @@ pub mod game {
     #[must_use]
     pub enum StartupStep {
         Choose(lists::CreateMedia),
-        Load { player: u64, media: crate::scenario::manager::EeScenarioUnitClassMedia },
+        Load { player: Option<crate::ids::PlayerHandle>, media: crate::scenario::manager::EeScenarioUnitClassMedia },
         Apply(Box<mc::ScheduledEffect>),
     }
 
     impl<'w> Startup<'w> {
         pub fn new(
-            view: crate::world::WorldView<'w>,
+            header: Header,
             owner: &'w dyn crate::world::game_hooks::GameWorld,
             shared: &'w crate::world::game_hooks::SharedWorld,
         ) -> Self {
-            Self { scene: v::ScenarioContext::live(view, owner, shared), media: None, replay: None }
+            Self { scene: v::ScenarioContext::live(header, owner, shared), media: None, replay: None }
         }
 
         /// Pending effects use the same prefix as ordinary scenario rounds.
@@ -812,8 +815,8 @@ pub mod game {
             self
         }
         /// Pin the original manager before releasing its previous media.
-        pub fn prepare_media(&mut self) -> mc::MediaRelease {
-            let manager = self.scene.manager().expect("live manager");
+        pub fn prepare_media(&mut self, world: &crate::World) -> mc::MediaRelease {
+            let manager = self.scene.manager(world).expect("live manager");
             self.media = Some(MediaPreparation { manager, cursor: Default::default(), chosen: None, loaded: None });
             mc::MediaRelease::prepare(manager)
         }
@@ -825,8 +828,9 @@ pub mod game {
             if let Some(step) = self.next_media(world) {
                 return Some(step);
             }
-            let replay =
-                self.replay.get_or_insert_with(|| mc::PendingReplay::new(self.scene.manager().expect("live manager")));
+            let replay = self
+                .replay
+                .get_or_insert_with(|| mc::PendingReplay::new(self.scene.manager(world).expect("live manager")));
             replay.resume(world.scenario_mut()).map(|effect| StartupStep::Apply(Box::new(effect)))
         }
 
@@ -864,7 +868,7 @@ pub mod game {
                 StartupStep::Load { player, media } => {
                     crate::units::host_fwd::player_class_media(
                         self.scene.owner(),
-                        player,
+                        crate::ids::PlayerHandle::opt_u64(player),
                         media.mUnitClass,
                         crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
                         sim_world,
@@ -889,7 +893,7 @@ pub mod game {
             let shared = owner.tick_session().ok_or(RoundError::MissingSession)?;
             let manager = self.victory.manager;
             enum SavedWork {
-                Unload { player: u64, class: i32 },
+                Unload { player: Option<crate::ids::PlayerHandle>, class: i32 },
                 Media(StartupStep),
                 Replay(Option<Box<crate::scenario::effect::EffectCall>>),
             }
@@ -910,7 +914,7 @@ pub mod game {
             };
             let mut startup = Startup { scene, media: None, replay: None };
             let mut starting = true;
-            let mut release = Some(startup.prepare_media());
+            let mut release = Some(startup.prepare_media(sim_world));
             let mut replay = mc::PendingReplay::new(manager);
             let mut pending = None;
             loop {
@@ -928,7 +932,7 @@ pub mod game {
                     }
                     if let Some(cursor) = &mut release {
                         if let Some(media) = cursor.resume(world.scenario_mut()) {
-                            let player = v::roster_player(world, None, media.mPlayer).map_or(0, |p| p.handle());
+                            let player = v::roster_player(world, None, media.mPlayer).map(|p| p.key());
                             return Ok(Continue(SavedWork::Unload { player, class: media.mUnitClass }));
                         }
                         release = None;
@@ -962,7 +966,7 @@ pub mod game {
                     Break(()) => return Ok(()),
                     Continue(SavedWork::Unload { player, class }) => crate::units::host_fwd::player_class_media(
                         owner,
-                        player,
+                        crate::ids::PlayerHandle::opt_u64(player),
                         class,
                         crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
                         sim_world,

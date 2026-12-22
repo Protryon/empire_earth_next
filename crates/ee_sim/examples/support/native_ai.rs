@@ -116,7 +116,6 @@ fn saved_micro_loads_nested_modules_before_restoring_the_seat_rng() {
         },
         world::game_hooks::WorldStore,
     };
-    use std::sync::Arc;
 
     let root = std::env::temp_dir().join(format!("ee_native_ai_{}", std::process::id()));
     fs::create_dir(&root).unwrap();
@@ -165,10 +164,10 @@ fn saved_micro_loads_nested_modules_before_restoring_the_seat_rng() {
     world.set_standalone_rate(2, 1.);
     let later = SavedSchedule { next_player: 0, next_time: 10000 };
     schedule::restore_installed_players(&mut world, later).unwrap();
-    let player = world.player_handle(id);
+    let player = world.player_key(id).unwrap();
     let cp = CpHandle::from(player);
     assert!(units_bind::units_load(&mut world, cp, &units_save::encode(&Default::default())));
-    let store = Arc::new(WorldStore::new(world));
+    let store = std::rc::Rc::new(WorldStore::new(world));
     store.update(|sim_world| next_game::next_state_set_ai(store.as_ref(), cp, b"probe", sim_world));
     let mut memory = b"EELM\x01".to_vec();
     memory.extend(17u64.to_le_bytes());

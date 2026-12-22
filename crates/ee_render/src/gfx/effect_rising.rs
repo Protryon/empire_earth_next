@@ -445,7 +445,9 @@ pub trait Effect3DHost {
     {
         unreachable!("farm operation requires a farm host")
     }
-    fn install_farm(&mut self, _volumes: Option<ee_sim::world::unit::ModelVolumes>) {}
+    fn install_farm(&mut self, _built: Option<ee_sim::world::unit::BuiltModel>) {}
+    /// The farm's geometry gone, and its mesh from the unit.
+    fn end_farm(&mut self) {}
     fn ground_point(&mut self, point: &Ge3DPoint) -> Ge3DPoint {
         *point
     }
@@ -715,8 +717,13 @@ impl Effect3DHost for EeGfxEffect3DHost<'_> {
     ) -> R {
         f(&mut self.call.farm.borrow_mut(), self.unit.token.session)
     }
-    fn install_farm(&mut self, volumes: Option<ee_sim::world::unit::ModelVolumes>) {
-        ee_sim::geom::farm::install(self.call.owner, self.unit.handle, volumes, self.world);
+    fn install_farm(&mut self, built: Option<ee_sim::world::unit::BuiltModel>) {
+        ee_sim::geom::farm::install(self.call.owner, self.unit.handle, built, self.world);
+    }
+    fn end_farm(&mut self) {
+        if let Some(farm) = self.call.farm.borrow_mut().take() {
+            farm.end(ee_sim::ids::UnitHandle::from_u64(self.unit.handle), self.world);
+        }
     }
     fn ground_point(&mut self, point: &Ge3DPoint) -> Ge3DPoint {
         (self.ground_point)(self.world, point)

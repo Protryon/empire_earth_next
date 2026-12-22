@@ -13,31 +13,27 @@ struct FakeScenarioHost {
     difficulty: u32,
 }
 
-impl ScenarioHost for FakeScenarioHost {
-    fn call(&mut self, _form: u32, op: u32, _a: u32, _b: u32, _c: u32, _d: u32, _sim_world: &mut ee_sim::World) -> u32 {
-        match op {
-            EE_SCREENS_GAME_DIFFICULTY => self.difficulty,
-            _ => 0,
-        }
-    }
-
-    fn text(&mut self, _form: u32, which: u32, _arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
-        match which {
-            EE_SCREENS_TEXT_CS_DESCRIPTION => self.description.as_bytes().to_vec(),
-            _ => Vec::new(),
-        }
-    }
-
-    fn put_text(&mut self, _form: u32, _which: u32, _arg: u32, _text: &[u8], _sim_world: &mut ee_sim::World) -> u32 {
-        0
-    }
-
-    fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
+impl CampaignView for FakeScenarioHost {
+    fn string(&mut self, id: u32, _: &mut ee_sim::World) -> Vec<u8> {
         format!("S{id}").into_bytes()
     }
-
-    fn combo_selection(&mut self, _form: u32, _control: u32) -> u32 {
+    fn difficulty(&mut self, _: &ee_sim::World) -> u32 {
         self.difficulty
+    }
+    fn all_open(&mut self, _: &ee_sim::World) -> bool {
+        false
+    }
+    fn scenarios(&mut self, _: &mut ee_sim::World) -> Vec<Vec<u8>> {
+        Vec::new()
+    }
+    fn completed(&mut self, _: &mut ee_sim::World) -> Vec<Vec<u8>> {
+        Vec::new()
+    }
+    fn progress(&mut self, _: usize, _: usize) -> Vec<u8> {
+        Vec::new()
+    }
+    fn description(&mut self, _: &mut ee_sim::World) -> Vec<u8> {
+        self.description.as_bytes().to_vec()
     }
 }
 

@@ -50,10 +50,7 @@ pub struct UpgradeBudget {
 }
 
 impl UpgradeBudget {
-    pub fn snapshot_in(world: &crate::World, player: u64) -> Option<Self> {
-        if player == 0 {
-            return None;
-        }
+    pub fn snapshot_in(world: &crate::World, player: crate::ids::PlayerHandle) -> Option<Self> {
         let civ = &world.player_by_handle(player)?.civilization;
         Some(UpgradeBudget {
             tables: world.tech().civ.clone(),

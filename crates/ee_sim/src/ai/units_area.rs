@@ -8,6 +8,7 @@ use crate::astar::continent::EeAStarContinentList as List;
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::hull::EeHullPoint;
 use crate::astar::{area_ops, cm_queries, objects};
+use crate::ids::AreaHandle;
 
 pub(super) struct Areas<'w> {
     world: &'w crate::World,
@@ -142,11 +143,11 @@ impl<'w> Areas<'w> {
         None
     }
 
-    fn continent(&self, id: i64) -> u64 {
+    fn continent(&self, id: i64) -> Option<AreaHandle> {
         lookup(self.cm.table(Table::Continents), id)
     }
 
-    fn at(&self, x: i32, y: i32) -> u64 {
+    fn at(&self, x: i32, y: i32) -> Option<AreaHandle> {
         self.continent(i64::from(self.cm.continent_id_at_in(self.world, TilePoint { x, y })))
     }
 
@@ -158,10 +159,8 @@ impl<'w> Areas<'w> {
         self.describe(self.at(x, y))
     }
 
-    fn describe(&self, area: u64) -> Option<AreaInfo> {
-        if area == 0 {
-            return None;
-        }
+    fn describe(&self, area: Option<AreaHandle>) -> Option<AreaInfo> {
+        let area = area?;
         let (id, category) =
             objects::inspect_continent_in(self.world, area, |c| (c.id, c.category)).unwrap_or_default();
         let tiles = objects::inspect_area_in(self.world, area, |_, t| t.set.size()).unwrap_or(0);
@@ -171,7 +170,7 @@ impl<'w> Areas<'w> {
     /// A missing land mass behaves as water. The forest query emits its CNTQ
     /// record even on a tile which later fails the continent test.
     pub fn blocks_wall(&self, x: i32, y: i32) -> bool {
-        self.cm.area_at_in(self.world, cm_queries::CmArea::Forest, TilePoint { x, y }) != 0
+        self.cm.area_at_in(self.world, cm_queries::CmArea::Forest, TilePoint { x, y }).is_some()
             || self.info_at(x, y).is_none_or(|a| matches!(a.category, 2..=4))
     }
 
@@ -179,7 +178,7 @@ impl<'w> Areas<'w> {
         self.random_point(self.continent(id), seed)
     }
 
-    fn random_point(&self, area: u64, seed: i64) -> Option<(i32, i32)> {
+    fn random_point(&self, area: Option<AreaHandle>, seed: i64) -> Option<(i32, i32)> {
         let tiles = &objects::area_ref_in(self.world.areas(), self.world.towns(), area)?.tiles.set;
         if tiles.size() == 0 {
             return None;
@@ -198,10 +197,7 @@ impl<'w> Areas<'w> {
         radius: i32,
         Selection { index, seed }: Selection,
     ) -> Option<Pick> {
-        let land = self.at(x, y);
-        if land == 0 {
-            return None;
-        }
+        let land = self.at(x, y)?;
         let mut candidates = Vec::new();
         let total = match kind {
             Feature::Forest | Feature::Hill => {
@@ -267,7 +263,7 @@ impl<'w> Areas<'w> {
         let water_id = self.cm.largest_continent_in(self.world, WATER);
         let water = self.continent(i64::from(water_id));
         let land = self.at(x, y);
-        if water == 0 || land == 0 {
+        if water.is_none() || land.is_none() {
             return None;
         }
         let id = objects::inspect_continent_in(self.world, land, |c| c.id)?;
@@ -331,11 +327,9 @@ impl<'w> Areas<'w> {
 
 /// Entry zero is reserved. A Lua integer must fit the index type before
 /// conversion so a large invalid id cannot alias a valid area.
-pub(super) fn lookup(entries: &[u64], id: i64) -> u64 {
-    if id <= 0 {
-        return 0;
-    }
-    usize::try_from(id).ok().and_then(|index| entries.get(index)).copied().unwrap_or(0)
+pub(super) fn lookup(entries: &[Option<AreaHandle>], id: i64) -> Option<AreaHandle> {
+    let index = usize::try_from(id).ok().filter(|&index| index != 0)?;
+    *entries.get(index)?
 }
 
 #[cfg(test)]
@@ -344,21 +338,21 @@ mod tests {
 
     #[test]
     fn reserved_and_invalid_ids_are_not_continents() {
-        let areas = [111, 222, 333];
+        let areas = [111, 222, 333].map(AreaHandle::from_raw);
         for id in [i64::MIN, -1, 0, 3, (1i64 << 32) + 1, i64::MAX] {
-            assert_eq!(lookup(&areas, id), 0);
+            assert_eq!(lookup(&areas, id), None);
         }
-        assert_eq!(lookup(&[], 1), 0);
+        assert_eq!(lookup(&[], 1), None);
     }
 
     #[test]
     fn continent_handles_are_not_truncated() {
-        let areas = [0, 12, u64::MAX];
-        assert_eq!(lookup(&areas, 1), 12);
-        assert_eq!(lookup(&areas, 2), u64::MAX);
+        let areas = [0, 12, usize::MAX].map(AreaHandle::from_raw);
+        assert_eq!(lookup(&areas, 1), AreaHandle::from_raw(12));
+        assert_eq!(lookup(&areas, 2), AreaHandle::from_raw(usize::MAX));
     }
-    const LAND: u64 = 0x8500;
-    const SEA: u64 = 0x8501;
+    const LAND: AreaHandle = AreaHandle::fixture(0x8500);
+    const SEA: AreaHandle = AreaHandle::fixture(0x8501);
 
     fn fixture(x: i32) -> (crate::World, EeAStarCmRecord) {
         let mut world = crate::World::new();
@@ -370,7 +364,7 @@ mod tests {
         let mut flags = Box::new([false; 9]);
         flags[7] = true;
         cm.tile_flags = Some(flags);
-        cm.tables_mut().tables[Table::Continents as usize] = vec![0, LAND, SEA];
+        cm.tables_mut().tables[Table::Continents as usize] = vec![None, Some(LAND), Some(SEA)];
         let mut land = Box::<objects::EeAStarContinentObj>::default();
         land.rec.id = 1;
         land.rec.category = 1;
@@ -389,9 +383,10 @@ mod tests {
         world.areas_mut().insert_continent_for_test(SEA, water);
         // Only the sparse tiles are used to rank chokes. Use two equally
         // distant areas on opposite sides of the origin.
-        cm.tables_mut().tables[Table::ChokePoints as usize] = vec![0, 0x8511, 0x8512];
-        for (handle, point) in [(0x8511, TilePoint { x: 0, y: 1 }), (0x8512, TilePoint { x: 1, y: 0 })] {
-            world.areas_mut().insert_herd_for_test(handle, 9);
+        cm.tables_mut().tables[Table::ChokePoints as usize] = vec![None];
+        for point in [TilePoint { x: 0, y: 1 }, TilePoint { x: 1, y: 0 }] {
+            let (_, handle) = world.areas_mut().alloc(Table::ChokePoints);
+            cm.tables_mut().tables[Table::ChokePoints as usize].push(Some(handle));
             objects::with_area_in(&mut world, handle, |_, tiles| tiles.set.create(&[point])).unwrap();
         }
         (world, cm)
@@ -443,8 +438,8 @@ mod tests {
             terrain.height = 8;
             terrain.sub_sector_ids = Some(vec![1; 64].into());
             let tables = &mut terrain.tables_mut().tables;
-            tables[Table::PathSubSectors as usize] = vec![0, sub];
-            tables[Table::PathAreas as usize] = vec![0, area];
+            tables[Table::PathSubSectors as usize] = vec![None, Some(sub)];
+            tables[Table::PathAreas as usize] = vec![None, Some(area)];
             crate::astar::pm::install_standalone(&mut world, terrain);
             world
         }
@@ -471,8 +466,8 @@ mod tests {
         terrain.height = 2;
         terrain.sub_sector_ids = Some(Box::new([1, 0, 2, 0]));
         let tables = &mut terrain.tables_mut().tables;
-        tables[Table::PathSubSectors as usize].push(0);
-        tables[Table::PathAreas as usize].push(0);
+        tables[Table::PathSubSectors as usize].push(None);
+        tables[Table::PathAreas as usize].push(None);
         for (x, land, sea) in [(0, 4, 0), (1, 0, 9)] {
             let (tile, _) = map.take_next_tile(0.).unwrap();
             map.set_grid_slot(x, 0, Some(tile));
@@ -484,8 +479,8 @@ mod tests {
             let record = &mut world.areas_mut().sub_mut(sub).unwrap().rec;
             record.path_area_id = x as u16 + 1;
             record.is_stale = false;
-            tables[Table::PathSubSectors as usize].push(sub);
-            tables[Table::PathAreas as usize].push(area);
+            tables[Table::PathSubSectors as usize].push(Some(sub));
+            tables[Table::PathAreas as usize].push(Some(area));
         }
         world.install_map(map);
         crate::astar::pm::install_standalone(&mut world, terrain);

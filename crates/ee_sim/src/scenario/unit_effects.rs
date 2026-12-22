@@ -56,7 +56,7 @@ impl UnitMutation for DetachTask {
     type Output = u64;
     fn apply(self, world: &mut crate::World, part: u64) -> u64 {
         let Some(unit) = world.units().get_by_handle(part) else { return 0 };
-        let owner = crate::units::rec::player_handle_in(world, unit.rts.mPlayer);
+        let owner = unit.rts.mPlayer.and_then(|id| world.player_key(id));
         let complex = world.units().handle_of_opt(unit.unit.mComplexUnit);
         crate::units::player_kind::detach_in(world, owner, complex);
         complex
@@ -602,7 +602,7 @@ mod live {
             self.plan_group(GroupTask::Explore, sim_world);
         }
         fn set_member_stance(&mut self, object: u32, stance: Stance, sim_world: &mut crate::World) {
-            if (self.scene.view.is_none() && self.scene.offline.is_none())
+            if (self.scene.header.is_none() && self.scene.offline.is_none())
                 || (matches!(stance, Stance::Behavior(_)) && self.ctx.run_mut().is_none())
             {
                 return;
@@ -632,7 +632,7 @@ mod live {
             change: AttributeChange,
             sim_world: &mut crate::World,
         ) {
-            if self.scene.offline.is_none() && self.scene.view.is_none() {
+            if self.scene.offline.is_none() && self.scene.header.is_none() {
                 return;
             }
             crate::scenario::entry::apply_attributes(self.scene, targets, change, sim_world);
@@ -868,7 +868,7 @@ fn member_callbacks_recheck_live_ids_for_freeze_and_the_held_unit_for_kill() {
 
     use super::lists::ScenarioElementKind::Objects;
     use crate::units::player_lists::{EeUnitsPlayerLists, PlayerList};
-    use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, WorldView};
+    use crate::world::view_tests::FakeWorld;
     let mut header = FakeWorld::default();
     let slot = crate::ids::PlayerId::new(1).unwrap();
     let saved = 0x0100_0007;
@@ -891,7 +891,7 @@ fn member_callbacks_recheck_live_ids_for_freeze_and_the_held_unit_for_kill() {
         owner.buckets[7].first = held as usize;
         owner.buckets[7].count = 1;
         header.rts.mNumPlayers = 2;
-        header.rts.mPlayers[1] = world.name_player(&mut owner) as usize;
+        header.rts.mPlayers[1] = world.name_player(&mut owner).raw();
         world.set_player(slot, owner);
         let store = world.scenario_mut();
         let manager = store.new_manager();
@@ -899,7 +899,7 @@ fn member_callbacks_recheck_live_ids_for_freeze_and_the_held_unit_for_kill() {
         store.manager_mut(manager).unwrap().lists.list_mut(Objects).push(object);
         store.element_mut(object).unwrap().as_object_mut().unwrap().mUnits.items.extend([0, saved, saved]);
         header.fields.mScenarioManager = manager.to_raw() as usize;
-        GameSession::publish(world, WorldView::fixture(&header).fixture_records());
+        header.publish_in(world);
         (id, held, object)
     });
     arena.update(|sim_world| check_attribute_members(scene, &arena, id, saved, sim_world));
@@ -983,7 +983,7 @@ fn names_graphics_and_casts_resolve_only_current_members() {
     use super::calamity_effects::{CalamityIndex, CastScan, CastStep, MemberTarget};
     use super::lists::ScenarioElementKind::{Effects, Objects};
     use super::world_views::{ScenarioContext, TestOwner};
-    use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, WorldView};
+    use crate::world::view_tests::FakeWorld;
     let mut header = FakeWorld::default();
     let owner = TestOwner::new();
     let saved = 0x0100_0007;
@@ -1005,7 +1005,7 @@ fn names_graphics_and_casts_resolve_only_current_members() {
         player.buckets[7].first = handle as usize;
         player.buckets[7].count = 1;
         header.rts.mNumPlayers = 2;
-        header.rts.mPlayers[1] = world.name_player(&mut player) as usize;
+        header.rts.mPlayers[1] = world.name_player(&mut player).raw();
         world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
 
         let store = world.scenario_mut();
@@ -1016,10 +1016,10 @@ fn names_graphics_and_casts_resolve_only_current_members() {
         store.manager_mut(manager).unwrap().lists.list_mut(Objects).push(object);
         store.element_mut(object).unwrap().as_object_mut().unwrap().mUnits.items.extend([0, saved, saved]);
         header.fields.mScenarioManager = manager.to_raw() as usize;
-        GameSession::publish(world, WorldView::fixture(&header).fixture_records());
+        header.publish_in(world);
         (effect, object, id, upgrade)
     });
-    let scene = ScenarioContext { view: Some(WorldView::fixture(&header)), ..owner.scene() };
+    let scene = ScenarioContext { header: owner.inspect(|world| world.published()), ..owner.scene() };
     owner.update(|sim_world| {
         scene.records(
             |records| {
@@ -1055,12 +1055,19 @@ fn names_graphics_and_casts_resolve_only_current_members() {
     owner.inspect(|world| {
         let obj = world.scenario().element(object).unwrap().as_object().unwrap();
         assert_eq!(
-            super::world_views::matching_parent_units(world, scene.view, &obj.mFields, &obj.mUnits.items, &[0], world),
+            super::world_views::matching_parent_units(
+                world,
+                scene.view(world),
+                &obj.mFields,
+                &obj.mUnits.items,
+                &[0],
+                world
+            ),
             [saved, saved]
         );
         assert!(super::world_views::matching_parent_units(
             world,
-            scene.view,
+            scene.view(world),
             &obj.mFields,
             &obj.mUnits.items,
             &[1],

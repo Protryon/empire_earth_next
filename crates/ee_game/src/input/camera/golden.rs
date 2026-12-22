@@ -232,7 +232,7 @@ fn golden_camera() {
         cases.last_mut().unwrap().push(line);
     }
     assert_eq!(cases.len(), 2000);
-    let grabs = Mutex::new(CameraGrabs::default());
+    let grabs = RefCell::new(CameraGrabs::default());
     let mut w = World { buttons: [(18, 19); 9], ..Default::default() };
     // the forms' mouse move events (names of the driver's; "null" none)
     let rest = start[1..].join(" ");

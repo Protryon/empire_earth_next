@@ -116,35 +116,25 @@ impl HotKeyHost for World {
                     return r;
                 }
                 let c = &us[u.complex as usize];
-                r.flags |= EE_SCREENS_HK_F_COMPLEX;
-                if u.hp > 0 {
-                    r.flags |= EE_SCREENS_HK_F_ALIVE;
-                }
-                if u.tile {
-                    r.flags |= EE_SCREENS_HK_F_ON_TILE;
-                }
+                r.has_complex = true;
+                r.alive = u.hp > 0;
+                r.on_tile = u.tile;
                 if u.hp > 0 && u.tile {
                     r.complex_id = c.id;
                     r.unit_type = u.unit_type;
                     r.category = u.category;
                     r.command = c.command.max(0) as u32;
-                    r.max_velocity = u.velocity;
+                    r.max_velocity = f32::from_bits(u.velocity);
                 }
-                if c.selected {
-                    r.flags |= EE_SCREENS_HK_F_SELECTED;
-                }
+                r.selected = c.selected;
                 r.c_category = c.category;
                 r.c_hit_points = c.hp;
-                let flag = |b: bool, f: u32| if b { f } else { 0 };
-                r.flags |= flag(c.commandable, EE_SCREENS_HK_F_C_COMMANDABLE)
-                    | flag(c.tile_x != -10000, EE_SCREENS_HK_F_C_TILE)
-                    | flag(c.container >= 0, EE_SCREENS_HK_F_C_CONTAINER)
-                    | flag(c.disabled, EE_SCREENS_HK_F_C_DISABLED)
-                    | flag(c.previous >= 0, EE_SCREENS_HK_F_C_PREVIOUS_PART)
-                    | flag(c.goal, EE_SCREENS_HK_F_C_GOAL);
-                if c.goal {
-                    r.c_goal_kind = c.goal_kind;
-                }
+                r.c_commandable = c.commandable;
+                r.c_on_tile = c.tile_x != -10000;
+                r.c_contained = c.container >= 0;
+                r.c_disabled = c.disabled;
+                r.c_has_previous_part = c.previous >= 0;
+                r.c_goal_kind = c.goal.then_some(c.goal_kind);
                 r.c_family = c.family;
                 r.c_ammo = c.ammo;
                 r.c_type = c.unit_type;
@@ -154,7 +144,7 @@ impl HotKeyHost for World {
                     let dx = f32::from_bits(at[0]) - tx;
                     let dy = f32::from_bits(at[1]) - ty;
                     let dz = 0.0f32; // (both points at z 0, as the host sets them)
-                    r.distance = (dx * dx + dy * dy + dz * dz).to_bits();
+                    r.distance = dx * dx + dy * dy + dz * dz;
                 }
                 r
             })

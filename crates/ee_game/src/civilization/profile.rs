@@ -74,17 +74,17 @@ mod tests {
         player.civilization.mName = ee_sim::wide_text::WideText::new();
         player.civilization.mPurchasedUpgrades.push(12);
         let handle = sim_world.register_unplaced_player(player);
-        Change::Name(b"player").apply(handle, sim_world);
-        Change::File(b"player.civ").apply(handle, sim_world);
-        Change::Civilization(b"civilization").apply(handle, sim_world);
-        assert_eq!(Text::Name.read(handle, sim_world), b"player");
-        assert_eq!(Text::File.read(handle, sim_world), b"player.civ");
-        assert_eq!(Text::Civilization.read(handle, sim_world), b"civilization");
-        let player = sim_world.take_player_by_addr(handle as usize).unwrap();
-        Change::File(b"").apply(handle, sim_world);
-        Change::Name(b"absent").apply(handle, sim_world);
+        Change::Name(b"player").apply(handle.raw_u64(), sim_world);
+        Change::File(b"player.civ").apply(handle.raw_u64(), sim_world);
+        Change::Civilization(b"civilization").apply(handle.raw_u64(), sim_world);
+        assert_eq!(Text::Name.read(handle.raw_u64(), sim_world), b"player");
+        assert_eq!(Text::File.read(handle.raw_u64(), sim_world), b"player.civ");
+        assert_eq!(Text::Civilization.read(handle.raw_u64(), sim_world), b"civilization");
+        let player = sim_world.take_player_by_addr(handle.raw()).unwrap();
+        Change::File(b"").apply(handle.raw_u64(), sim_world);
+        Change::Name(b"absent").apply(handle.raw_u64(), sim_world);
         for text in [Text::Name, Text::File, Text::Human, Text::Civilization] {
-            assert!(text.read(handle, sim_world).is_empty());
+            assert!(text.read(handle.raw_u64(), sim_world).is_empty());
         }
         assert_eq!(player.civilization.mPurchasedUpgrades.as_slice(), [12]);
     }

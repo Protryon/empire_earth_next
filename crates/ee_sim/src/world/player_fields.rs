@@ -8,6 +8,7 @@
 
 #![allow(non_snake_case)]
 
+use crate::ids::PlayerHandle;
 use std::collections::BTreeMap;
 
 /// The directed enemy flag and bilateral alliance are separate. A player
@@ -19,10 +20,10 @@ pub struct Relation {
     pub shared_sight: bool,
 }
 
-struct Toward(u64);
+struct Toward(Option<PlayerHandle>);
 impl crate::units::player::PlayerQuery for Toward {
     type Output = Relation;
-    fn read(self, w: &crate::World, player: u64) -> Relation {
+    fn read(self, w: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Relation {
         let Some((a, b)) = w.player_by_handle(player).zip(w.player_by_handle(self.0)) else {
             return Relation { allied: player == self.0, ..Relation::default() };
         };
@@ -35,9 +36,13 @@ impl crate::units::player::PlayerQuery for Toward {
     }
 }
 
-pub fn relation(world: &crate::World, player: u64, other: u64) -> Relation {
+pub fn relation(
+    world: &crate::World,
+    player: impl Into<Option<PlayerHandle>>,
+    other: impl Into<Option<PlayerHandle>>,
+) -> Relation {
     use crate::units::player::PlayerQuery;
-    Toward(other).read(world, player)
+    Toward(other.into()).read(world, player.into())
 }
 
 /// `RTSPlayer`'s plain members, in the class's order.
@@ -212,8 +217,8 @@ mod tests {
             old.rts.mPlayerID = 1;
             old.saved.mEnemies[2] = 1;
             w.set_player(one, old);
-            w.stage_player(one, a as usize);
-            w.stage_player(two, b as usize);
+            w.stage_player(one, a.raw());
+            w.stage_player(two, b.raw());
         }
         assert!(relation(&w, b, a).allied);
         {
@@ -225,7 +230,7 @@ mod tests {
         assert!(!relation(&w, a, b).allied);
         assert!(!relation(&w, a, b).enemy);
         assert!(relation(&w, b, a).enemy);
-        assert!(relation(&w, 0, 0).allied);
+        assert!(relation(&w, None, None).allied);
         {
             w.player_mut(two).unwrap().saved.mEnemies[1] = 0;
             w.player_mut(two).unwrap().saved.mSharedLOS = true;

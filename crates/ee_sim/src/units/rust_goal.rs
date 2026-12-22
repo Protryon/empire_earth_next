@@ -320,7 +320,7 @@ pub struct GoalBase {
     pub inactive: bool,
 }
 
-/// `kGoalHealUnit`: its Save and Load write and read no base record (`EEUGHealUnit`'s own)
+/// `kGoalHealUnit`: before save version 0.297 its Save and Load wrote and read no base record (`EEUGHealUnit`'s own)
 pub const GOAL_HEAL_UNIT: u8 = 15;
 
 /// `EEUnitGoal::Load` (0x23c6d1): the action, then by version the flags, the id (0 before minor 100 or after a
@@ -693,8 +693,9 @@ pub(super) fn work_site_in(world: &crate::World, target: &crate::world::UnitView
     WorkSite { outer: outer.handle(), max_hit_points, can_work }
 }
 
-pub(super) fn building_technology_in(world: &crate::World, class: &crate::world::unit_class::UnitClass) -> i32 {
-    world.unit_classes().at(class.fields.mUnitType as usize).map_or(TECH_NONE, |t| t.fields.mTechnology)
+pub(super) fn building_technology_in(world: &crate::World, player: u64, class: &crate::world::UnitClass) -> i32 {
+    let player = world.player_by_handle(player);
+    world.unit_classes().at(class.fields.mUnitType as usize).map_or(TECH_NONE, |t| world.technology_of(player, t))
 }
 pub(super) fn building_node_in(world: &crate::World, player: u64, technology: i32) -> Option<crate::ids::TechNodeId> {
     world
@@ -714,7 +715,7 @@ pub(super) fn build_unit_in(world: &crate::World, u: &crate::world::UnitView, ba
         f.unit_type = c.unit_type() as i32;
         f.tile_size = c.tile_size() as i32;
         f.category = c.category() as i32;
-        f.table_technology = building_technology_in(world, c.unit_class());
+        f.table_technology = building_technology_in(world, f.player, c.unit_class());
     }
     let (x, y) = u.tile_xy();
     f.tile_x = x as i32;
@@ -2069,8 +2070,8 @@ impl BuildHost for OpHost<'_> {
             super::unit_queries::UnitQueries { unit, class: None }.inspect_link_for(
                 self.owner,
                 |world, record| {
-                    let player = super::rec::player_handle_in(world, record.and_then(|u| u.rts.mPlayer));
-                    super::player_body::nearest_construction_site(world, player, unit)
+                    let player = record.and_then(|u| world.player_key(u.rts.mPlayer?));
+                    player.map_or(0, |player| super::player_body::nearest_construction_site(world, player, unit))
                 },
                 sim_world,
             )
@@ -2559,8 +2560,7 @@ pub(super) fn run_goal_in(
     sim_world: &mut crate::World,
 ) -> i64 {
     let h = OpHost::with_owner(host, owner);
-    let (op, kind) = dispatch;
-    if matches!(op, GoalAction::Save | GoalAction::Load) && kind != GOAL_HEAL_UNIT {
+    if matches!(dispatch.0, GoalAction::Save | GoalAction::Load) {
         let base = goal_obj::GoalOrder::read_for(owner, goal, sim_world).base.map(GoalBase::from).unwrap_or_default();
         return run_record_in(h, dispatch, goal, targets, io, base, sim_world);
     }
@@ -2580,6 +2580,9 @@ pub(super) fn run_record_in(
 ) -> i64 {
     let owner = h.owner;
     let version = (targets.0 as u32, targets.1 as u32);
+    if dispatch.1 == GOAL_HEAL_UNIT && !crate::save_versions::EESaveHasHealGoals(version.0, version.1) {
+        return run_kind_in(h, dispatch, goal, targets, io, sim_world);
+    }
     if dispatch.0 == GoalAction::Save {
         let result = base_save(&mut h, version.0, version.1, &base);
         if result != 0 {
@@ -2917,14 +2920,13 @@ mod work_site_tests {
 
     #[test]
     fn installed_exploration_draws_twice() {
-        use std::sync::Arc;
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         let (key, handle) = world.units_mut().insert(unit, false);
         world.restore_gameplay_seed(27);
         world.observe_draws(move |_, world| assert!(world.units().get(key).is_some()));
-        let store = Arc::new(crate::world::game_hooks::WorldStore::new(world));
+        let store = std::rc::Rc::new(crate::world::game_hooks::WorldStore::new(world));
         let table = EeUnitsGoalHost::default();
         let mut host = OpHost::with_owner(&table, store.as_ref());
         assert_eq!(
@@ -3052,7 +3054,7 @@ mod work_site_tests {
         cp.objects.mActiveGroup = Some(group);
         let mut player = Box::new(crate::world::Player::new());
         player.kind.mKind = EeUnitsPlayerKindTag::Computer;
-        player.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(world.name_player(&mut cp) as usize);
+        player.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(world.name_player(&mut cp).raw());
         world.set_player(owner, player);
         world.set_player(cp_id, cp);
         let mut worker = Box::new(crate::world::Unit::new(true));
@@ -3298,7 +3300,7 @@ mod work_site_tests {
         let mut human = Box::new(crate::world::Player::new());
         human.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Human;
         let owner_handle = world.name_player(&mut human);
-        world.stage_player(owner, owner_handle as usize);
+        world.stage_player(owner, owner_handle.raw());
         let (first, first_handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let (second, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         for id in [first, second] {
@@ -3343,6 +3345,68 @@ mod archive_tests {
     use super::*;
     use crate::units::location::EeUnitsLocationGoal;
     use crate::world::{goal::Goals, GoalKind};
+
+    /// A priest walks to the point it was sent to, and an order of the player keeps it from fleeing: a loaded heal goal
+    /// must be the saved one, not a fresh order to (0, 0).
+    #[test]
+    fn a_heal_goal_is_the_same_order_after_a_save() {
+        use crate::combat::goal_heal::EeCombatHealGoal;
+        use ee_base::fs::{spec::MemoryFile, FileHandle, MemoryBuffer};
+        for target in [true, false] {
+            for (minor, whole) in [(296, false), (297, true)] {
+                let mut world = crate::World::new();
+                world.goals_mut().enable_fixture_orders();
+                let mut unit = Box::new(crate::world::Unit::new(true));
+                unit.rts.mUnitID = 41;
+                let (_, patient) = world.units_mut().insert(unit, true);
+                let heal = EeCombatHealGoal {
+                    target: if target { crate::ids::UnitHandle::from_u64(patient) } else { None },
+                    saved: None,
+                    elapsed: 640,
+                    location: [3f32, 4., 5.].map(f32::to_bits),
+                };
+                let saved = world.goals_mut().alloc(GOAL_HEAL_UNIT, true, 900);
+                world.goals_mut().set_kind_state(saved, GoalKind::Heal(heal));
+                let base = GoalBase {
+                    action: 16002,
+                    b1c: true,
+                    id: 77,
+                    b1d: true,
+                    start_time: 1000,
+                    creation_time: 900,
+                    path_attempts: 2,
+                    inactive: true,
+                };
+                GoalUpdate::Restore(base).apply_in(world.goals_mut(), saved);
+                let loaded = world.goals_mut().alloc(GOAL_HEAL_UNIT, false, 0);
+                let fresh = GoalBase::from(goal_obj::goal_base_in(&world, loaded).unwrap());
+                world.goals_mut().set_kind_state(loaded, GoalKind::Heal(EeCombatHealGoal::default()));
+                let mut file = MemoryFile::new(MemoryBuffer::new(256, true, 1));
+                FileHandle::lend_memory(&mut file, |file| {
+                    for (goal, action) in [(saved, GoalAction::Save), (loaded, GoalAction::Load)] {
+                        file.set_position(0, 0, false).unwrap();
+                        let (kind, call) = goal_obj::GoalCall::queue_entry(TEST_GOAL_OWNER, goal, action, &world);
+                        assert_eq!(kind, GOAL_HEAL_UNIT);
+                        assert_eq!(call.archive_in(TEST_GOAL_OWNER, file, (0, minor), &mut world), 0);
+                    }
+                    let end = file.length().unwrap();
+                    assert_eq!(file.position().unwrap() as u32, end, "the load reads what the save wrote");
+                });
+                let goal = world.goals().get(loaded).unwrap();
+                let GoalKind::Heal(state) = goal.state else { panic!() };
+                assert_eq!(
+                    goal_obj::goal_base_in(&world, loaded).map(GoalBase::from),
+                    Some(if whole { base } else { fresh })
+                );
+                let (id, elapsed) = if target { (41, 640) } else { (0, 0) };
+                let location = if whole { heal.location } else { [0; 3] };
+                assert_eq!(
+                    state,
+                    EeCombatHealGoal { target: None, saved: std::num::NonZeroU32::new(id), elapsed, location }
+                );
+            }
+        }
+    }
 
     #[test]
     fn body_load_starts_from_the_live_state_after_base_field_callbacks() {

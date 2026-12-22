@@ -4,7 +4,7 @@
 
 use std::fmt;
 use std::num::NonZeroUsize;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
@@ -69,7 +69,6 @@ struct Snapshot {
 
 static WINDOW: Mutex<Option<Snapshot>> = Mutex::new(None);
 static NEXT_ID: AtomicUsize = AtomicUsize::new(1);
-static HAS_DEFERRED_VISIBLE: AtomicBool = AtomicBool::new(false);
 
 fn snapshot() -> std::sync::MutexGuard<'static, Option<Snapshot>> {
     WINDOW.lock().unwrap_or_else(|e| e.into_inner())
@@ -80,21 +79,11 @@ fn next_id() -> NonZeroUsize {
 }
 
 pub(super) fn reset() {
-    HAS_DEFERRED_VISIBLE.store(false, Ordering::Release);
     *snapshot() = None;
 }
 
 fn take_deferred_visible(id: NonZeroUsize) -> bool {
-    if !HAS_DEFERRED_VISIBLE.load(Ordering::Acquire) {
-        return false;
-    }
-    let mut current = snapshot();
-    let reveal =
-        current.as_mut().filter(|info| info.id == id).is_some_and(|info| std::mem::take(&mut info.deferred_visible));
-    if reveal {
-        HAS_DEFERRED_VISIBLE.store(false, Ordering::Release);
-    }
-    reveal
+    snapshot().as_mut().filter(|info| info.id == id).is_some_and(|info| std::mem::take(&mut info.deferred_visible))
 }
 
 /// Publishes where the client area is. The event thread calls it when the window moves, resizes or changes its scale,
@@ -187,7 +176,7 @@ fn attributes(
     #[cfg(windows)]
     let taskbar = icon.clone();
     let mut attrs = Window::default_attributes()
-        .with_title(if title.is_empty() { services::app_name() } else { title })
+        .with_title(if title.is_empty() { services::app_name().to_owned() } else { title })
         .with_inner_size(size)
         .with_decorations(!options.borderless)
         .with_resizable(options.resizable)
@@ -304,7 +293,6 @@ impl GameWindow {
             #[cfg(windows)]
             super::native::attach(&window);
             let native = read_native(&window);
-            HAS_DEFERRED_VISIBLE.store(deferred_visible, Ordering::Release);
             *snapshot() = Some(Snapshot {
                 id,
                 size: window.inner_size(),
@@ -544,7 +532,7 @@ mod tests {
         use crate::plat_core::sim::{SIM_DISPLAY_SIZE, SIM_MODE};
 
         let _guard = crate::plat_core::test_globals();
-        SIM_MODE.set(1);
+        SIM_MODE.set(true);
         let window =
             GameWindow::create("", None, (800, 600), WindowOptions { hidden: true, ..Default::default() }).unwrap();
         assert_eq!(GameWindow::current(), Some(window));
@@ -581,7 +569,7 @@ mod tests {
         assert!(window.surface_window().is_none());
         next.destroy();
         assert!(GameWindow::current().is_none());
-        SIM_MODE.set(0);
+        SIM_MODE.set(false);
     }
 
     #[test]
@@ -589,32 +577,23 @@ mod tests {
         use crate::plat_core::sim::SIM_MODE;
 
         let _guard = crate::plat_core::test_globals();
-        SIM_MODE.set(1);
+        SIM_MODE.set(true);
         let first = GameWindow::create("", None, (640, 480), WindowOptions::default()).unwrap();
         let stale = first;
-        if let Some(info) = snapshot().as_mut() {
-            info.deferred_visible = true;
-            HAS_DEFERRED_VISIBLE.store(true, Ordering::Release);
-        }
+        snapshot().as_mut().unwrap().deferred_visible = true;
         assert!(take_deferred_visible(first.0));
         assert!(!take_deferred_visible(first.0));
 
         // Reset clears deferred visibility for a later handle.
-        if let Some(info) = snapshot().as_mut() {
-            info.deferred_visible = true;
-            HAS_DEFERRED_VISIBLE.store(true, Ordering::Release);
-        }
+        snapshot().as_mut().unwrap().deferred_visible = true;
         first.destroy();
-        assert!(!HAS_DEFERRED_VISIBLE.load(Ordering::Acquire));
+        assert!(!take_deferred_visible(first.0));
 
         let second = GameWindow::create("", None, (640, 480), WindowOptions::default()).unwrap();
-        if let Some(info) = snapshot().as_mut() {
-            info.deferred_visible = true;
-            HAS_DEFERRED_VISIBLE.store(true, Ordering::Release);
-        }
+        snapshot().as_mut().unwrap().deferred_visible = true;
         assert!(!take_deferred_visible(stale.0));
         assert!(take_deferred_visible(second.0));
         second.destroy();
-        SIM_MODE.set(0);
+        SIM_MODE.set(false);
     }
 }

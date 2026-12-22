@@ -182,7 +182,13 @@ pub(crate) fn is_in_reach<H: CuHost + ?Sized>(
 ) -> bool {
     #[cfg(not(test))]
     {
-        crate::combat::cg_query::cgq_in_reach(h.world_owner(), unit, target, scope, sim_world)
+        crate::combat::cg_query::cgq_in_reach(
+            h.world_owner(),
+            crate::ids::UnitHandle::from_u64(unit),
+            crate::ids::UnitHandle::from_u64(target),
+            scope,
+            sim_world,
+        )
     }
     #[cfg(test)]
     {

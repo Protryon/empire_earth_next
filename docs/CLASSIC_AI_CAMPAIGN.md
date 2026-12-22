@@ -1,5 +1,163 @@
 # Classic AI campaign
 
+## Repair assignments
+
+[Tracking distant helpers](CLASSIC_REPAIR_WALKS.md) saved
+204 worker combat deaths in ten selected situations. On
+16 fresh maps the same policy lost an extra town. Both
+narrower rules saved workers in the earlier problem areas.
+The next candidate only defers a second long walk while
+the building is still under construction.
+
+[One farm](CLASSIC_FARM_HELPERS.md) received 56 orders to
+build. On 49 of those orders the town lacked enough wood
+for a new plot. Waiting for the first builder cut 190 orders
+across six follow-up games with little change to staffing.
+Food delivered fell by 989. We kept the current farm rule.
+
+## Town attacks
+
+On 32 full maps the [second attack rule](CLASSIC_TOWN_ATTACKS.md)
+sent 39 parties against towns instead of 27. The enemy lost
+131 more land citizens and we lost 131 more troops. We extended
+eight changed games from 150 to 210 minutes and checked all
+earlier ticks. On 767 Classic won 41 minutes sooner. On 783
+and 790 it gave up two wins. Keep the current attack rule.
+
+[Attack rosters](CLASSIC_ATTACK_ROSTERS.md) now link each party
+to its own hits and losses. Three early attacks got 76 workers
+on 767. On 792 two earlier parties got one worker between them
+and the ordinary attack got 19. All twelve instrumented replays
+matched their original ticks.
+
+[Waiting for 48 departing troops](CLASSIC_FULL_ATTACKS.md)
+kept both wins and saved 40 minutes on 767 and 19 on 779.
+On 792 the first party left about three minutes earlier
+and the victory came 34 minutes later. We tested
+waiting for Dark there and got the original victory back.
+
+## Copper defense and missing miners
+
+On 745 the town spent 1,235 of its 1,241 gold when the
+miners left. [Holding both metals](CLASSIC_COPPER_GAPS.md)
+advanced Bronze by 22 minutes. On a second map a longer
+blockade made that policy costly. We also tested replacing
+soldiers from the reserve. It saved 37 land citizens across
+four early windows, then lost a town in the longer follow-up.
+Both spending rules remain experimental.
+
+The [same test with more maps](CLASSIC_COPPER_GAPS.md#who-paid-for-the-reserve)
+found a player with no army trying to pay for 13 Spearmen.
+Holding the iron for Bronze cost 59 extra combat deaths.
+In the 745 case the temple alone accounted for 1,075 gold.
+
+## Temple units
+
+Across 64 starts, Classic paid for [177 Prophets](CLASSIC_TEMPLE_CREWS.md)
+and issued no spell commands. Limiting the explicit allocation
+missed a second way the army requests them. On six towns,
+blocking both temple classes as automatic counters saved 59
+combat deaths among land citizens, with 48 fewer military
+units left. One idle Prophet kept 763 going at least 22
+minutes after P1 lost the rest of the town.
+
+## Warships and army composition
+
+The [naval records](CLASSIC_FLEET_REQUESTS.md) distinguish a
+position in a plan, an accepted order and an active warship.
+Evidence from the human games led to tests of financing,
+assembly and calls for help. Sending waiting ships saved fishing
+boats on one coast. The later land battle there cost 52 more
+citizens.
+
+The [army vacancy checks](CLASSIC_ARMY_VACANCIES.md) found
+ships waiting for companions that had become obsolete. Ending
+the wait early put two ships to work five minutes sooner in
+one replay. In a second set of 16 games it also turned two
+wins into time limits. Keep production cleanup separate from
+the army's deadline.
+
+## Raid targets and losses
+
+Classic logs the soldiers in each party from Copper onward.
+The [raid report](CLASSIC_RAID_TARGETS.md) links those members
+to combat hits and individual deaths. Seven groups
+in the first 14 replays targeted unreachable water. Requiring a
+walkable destination increased citizen kills by raiders from 53
+to 59 in the first four tests and from 202 to 214 in another six.
+Favoring metal sites found more workers in the second set, but
+the raids killed fewer known miners than with reachability alone.
+
+Regular land parties now use that reachability check from
+Copper. In [32 full pairs](CLASSIC_RAID_TARGETS.md#full-games-and-the-default)
+they finished with 137 fewer land citizens lost and 133 more
+enemy land deaths overall. The outcome remained six wins,
+four losses and 22 time limits. On 750 the raiders themselves
+killed 83 fewer citizens. We count the party's kills separately
+from losses across the whole battlefield.
+
+## Obsolete orders and blocked sites
+
+Classic now [releases unpaid costs](CLASSIC_QUEUE_ACCOUNTING.md)
+when an advance removes an order. A replacement for a blocked
+building counts once, after a successful cancellation. In four
+saved games the AI removed 135 units from its queues without
+previously removing them from the waiting count. Clearing those
+entries preserved the simulation ticks.
+
+## Hospitals between raids
+
+Classic sends a [wounded home guard](CLASSIC_GUARD_CARE.md)
+to a nearby hospital when the town is quiet. A guard on a visit
+can still answer a defense call. In five matched encounters the
+first patients had a combined 607 HP two minutes later against
+250 without the visit. Across two sets of 16 games Classic lost
+132 fewer soldiers and 22 fewer boats, with two more land
+citizens lost. One map got substantially worse. The tests cover
+using a hospital the AI already built.
+
+## Settlement construction
+
+Classic now [checks the full foundation](CLASSIC_FOUNDATIONS.md)
+against a resource patch, including orders that waited in a queue.
+On 16 fresh maps, unfinished settlements lost at 1 HP fell from 113
+to one. Deliveries rose 4.4% and land citizen losses fell from
+1,301 to 1,062. One map accounted for 141 of those 239 lives.
+Soldier losses rose by 49, with worse military exchange value.
+
+## Upgraded soldiers
+
+Classic now [updates group membership](CLASSIC_ARMY_IDS.md) while old
+IDs still resolve. The change reduced land citizen losses from 1,072
+to 980, soldiers lost from 2,834 to 2,667 and buildings lost from
+757 to 596 across 16 openings. Individual outcomes stayed the same.
+One fewer town reached Middle. The [independent repair and recall
+tests](CLASSIC_SECOND_TOWER.md#fresh-maps-681696) on these openings
+did not earn a change to the default.
+
+[A live Priest conversion](CLASSIC_ARMY_IDS.md#when-an-id-changes-sides)
+revealed that a group of two soldiers still counted both after
+one switched sides. The group now drops that soldier even if
+the other can still see him.
+
+## Retreat destinations and repairs
+
+On [665–680](CLASSIC_SECOND_TOWER.md#new-openings-665680), a second
+tower sometimes saved members of the first retreating group. The
+rest of town took more losses over the next 15 minutes. Keep the
+current withdrawal. Avoiding repairs near uncovered land attacks
+reduced early deaths again. A late collapse on 672 accounted for
+the overall increase in combat deaths. Retest that rule separately.
+
+## Repair crews and metal storage
+
+On [649–664](CLASSIC_REPAIRS_AND_STORAGE.md#fresh-maps-649664),
+keeping helpers away from uncovered land attacks reduced deaths
+following repairs at recently hit sites from 132 to 43. Two more
+towns reached Bronze, three fewer reached Middle. Retest this
+rule alongside the next withdrawal change. Neither change to the
+gold search earned a place in the default.
+
 ## Buildings under attack
 
 From Copper onward, Classic skips threatened sites as it searches
@@ -8,8 +166,9 @@ In [16 new pairs](CLASSIC_BUILDING_PRESSURE.md#fresh-placement-check-on-617632)
 it lost 9 new foundations near recent losses against 30 previously.
 Military losses fell from 2,978 to 2,720 with flat deposits. Two
 towns missed Bronze. Both ordered several Prophets in a single pass
-after losing their iron crew. The tests separate the building choice,
-repair orders, and what happened to those towns' savings.
+after losing their iron crew. [Five queue limits](CLASSIC_BRONZE_QUEUES.md)
+show why protecting gold alone can still leave the town short of iron.
+The normal queue policy stays in place.
 
 ## Guard towers
 

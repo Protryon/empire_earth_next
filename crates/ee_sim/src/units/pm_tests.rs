@@ -671,7 +671,10 @@ fn motion_goal_keeps_the_linked_targets_position_and_facing_from_one_generation(
     patient.physical_model.location.m[2][3] = 5.;
     let (patient, target) = world.units_mut().insert(patient, false);
     let id = world.goals_mut().alloc(GOAL_HEAL_UNIT, false, 0);
-    world.goals_mut().set_kind_state(id, GoalKind::Heal(EeCombatHealGoal { target, ..Default::default() }));
+    world.goals_mut().set_kind_state(
+        id,
+        GoalKind::Heal(EeCombatHealGoal { target: crate::ids::UnitHandle::from_u64(target), ..Default::default() }),
+    );
     let mut actor = Box::new(crate::world::Unit::new(true));
     actor.complex.mGoalState = Some(id);
     actor.complex.mVelocity = 2.25;
@@ -1284,6 +1287,31 @@ fn contact_push_filters_workers_and_gates_but_direct_pushes_keep_the_selected_pa
     world.units_mut().get_mut(peer_key).unwrap().unit.mUnitClass = Some(gate_id);
     assert!(!allowed(&world, PushSource::Contact));
     assert!(allowed(&world, PushSource::Direct));
+}
+
+#[test]
+fn a_walk_skips_small_units_out_of_reach_until_the_next_contact() {
+    let mut world = crate::World::new();
+    let mut add = |x: f32, radius: f32| {
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.complex.mCollisionRadius = radius;
+        unit.physical_model.location.m[0][3] = x;
+        world.units_mut().insert(unit, true)
+    };
+    let (own, _) = add(5., 0.5);
+    let [(_, small), (moved, far), (gone, removed), (_, large)] =
+        [add(5.4, 0.5), add(6., 0.5), add(9., 0.5), add(9., 1.)];
+    let after = |world: &crate::World, contacts: &[u64]| {
+        PushInputs::after_near_misses(world, world.units().get(own).unwrap(), contacts).to_vec()
+    };
+    assert_eq!(after(&world, &[far, removed, small, far]), [small, far]);
+    assert_eq!(after(&world, &[far, large]), [large]);
+    assert!(after(&world, &[far, far]).is_empty());
+    // A pair that is gone, or that has come closer, is a contact again.
+    world.units_mut().remove(gone);
+    assert_eq!(after(&world, &[far, removed]), [removed]);
+    world.units_mut().get_mut(moved).unwrap().physical_model.location.m[0][3] = 5.5;
+    assert_eq!(after(&world, &[far]), [far]);
 }
 
 #[test]

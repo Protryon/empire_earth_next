@@ -59,17 +59,19 @@ pub(crate) fn enemy(
     let publication = crate::world::view::WorldPublication::for_player(Some(PlayerView::from_player(owner)));
     match roster {
         Roster::Published(_) => {
-            publication.clone().read().view()?;
+            publication.view_in(world)?;
         }
         Roster::Installed(_) => {
             // A micro-only installation may omit the computer's danger lists.
-            if owner.computer()?.fields.mLists.is_none() || roster.player(owner.raw_id() as usize)?.handle() != me.0 {
+            if owner.computer()?.fields.mLists.is_none()
+                || roster.player(owner.raw_id() as usize)?.handle() != me.0.raw_u64()
+            {
                 return None;
             }
         }
     }
     let other = roster.player(attacker as usize)?;
-    if other.handle() == me.0 || PlayerView::from_player(owner).enemy(other.id() as usize) == 0 {
+    if other.handle() == me.0.raw_u64() || PlayerView::from_player(owner).enemy(other.id() as usize) == 0 {
         return None;
     }
     Some((publication, other.player().is_human()))
@@ -107,7 +109,7 @@ impl PlayerMutation for CitizenHit<'_> {
     fn apply_in(self, world: &mut crate::World) -> Self::Output {
         let Self { t, me, citizen: handle, attacker, militia } = self;
         let g = &G::for_seat(t, me, world)?;
-        if attacker == 0 || attacker as u64 >= g.players() {
+        if attacker == 0 || attacker as u64 >= g.players(world) {
             return None;
         }
         let settings = g.session.switches_for(world.data().clone());
@@ -117,8 +119,7 @@ impl PlayerMutation for CitizenHit<'_> {
         if militia {
             let mut enemies = Scan::new(&foe);
             let now = g.game_time_in(world);
-            let id = g.id();
-            if world.reflexes.too_soon(id, true, now, MILITIA_MS) {
+            if LiveNext::for_player(world, me).1.apply(|s| s.reflexes.too_soon(true, now, MILITIA_MS)) {
                 return None;
             }
             let g = &G::for_seat(t, me, world)?;
@@ -428,7 +429,7 @@ fn militia(cp: &Cp<'_>, t: &WorldRead<'_>, me: CpHandle, plan: Militia, sim_worl
         }
         if !citizens.is_empty() {
             cp.notify(
-                Retreat { me, tile: [x, y], published_time: t.view().map(|view| view.game_time() as u32) },
+                Retreat { me, tile: [x, y], published_time: t.view_in(sim_world).map(|view| view.game_time() as u32) },
                 sim_world,
             );
         }
@@ -511,7 +512,7 @@ pub(crate) fn naval_flight_in(
         return None;
     }
     let (ax, ay) = xy(&attacker);
-    if world.reflexes.too_soon(id, false, time, NAVAL_FLEE_MS) {
+    if LiveNext::for_player(world, me).1.apply(|s| s.reflexes.too_soon(false, time, NAVAL_FLEE_MS)) {
         return None;
     }
     let docks = boat.then(|| {
@@ -606,7 +607,7 @@ pub(crate) fn ee_ai_next_naval_flee(
             NavalRetreat {
                 cursor: &mut cursor,
                 me,
-                time: t.view().map(|v| v.game_time() as u32),
+                time: t.view_in(sim_world).map(|v| v.game_time() as u32),
                 origin: (x, y),
                 boat,
                 moved: count != 0,

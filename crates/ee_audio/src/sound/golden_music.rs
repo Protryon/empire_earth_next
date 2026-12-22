@@ -8,15 +8,15 @@
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
-use crate::sound::conductor::{ConductorError, Score};
-use crate::sound::music::{self, Host, Song};
+use crate::sound::conductor::{ConductorError, Embellishment};
+use crate::sound::music::{self, Host, Song, State, Wake};
 
 struct Fake<'g> {
     golden: Vec<&'g str>,
     out: Vec<String>,
     music: Option<Song>,
     score_id: i32,
-    state: i32,
+    state: State,
     intensity_delay: u32,
     intensity: u32,
     time_to_next_song: u32,
@@ -28,6 +28,9 @@ struct Fake<'g> {
     player: bool,
     song_ids: BTreeMap<usize, i32>,
 }
+
+/// A score, by its id.
+struct Score(i32);
 
 fn song_label(s: Option<Song>) -> usize {
     s.map_or(0, |s| s.0)
@@ -55,6 +58,7 @@ impl<'g> Fake<'g> {
 }
 
 impl Host for Fake<'_> {
+    type Score = Score;
     fn music(&self) -> Option<Song> {
         self.music
     }
@@ -67,10 +71,10 @@ impl Host for Fake<'_> {
     fn set_score_id(&mut self, id: i32) {
         self.score_id = id;
     }
-    fn state(&self) -> i32 {
+    fn state(&self) -> State {
         self.state
     }
-    fn set_state(&mut self, s: i32) {
+    fn set_state(&mut self, s: State) {
         self.state = s;
     }
     fn intensity_delay(&self) -> u32 {
@@ -102,9 +106,6 @@ impl Host for Fake<'_> {
     }
     fn request_stop(&mut self) {
         self.print("set stop".into());
-    }
-    fn last_error(&mut self) {
-        self.print("last_error".into());
     }
     fn current_epoch(&mut self) -> Option<i32> {
         (self.player && self.techs).then_some(self.epoch)
@@ -151,13 +152,13 @@ impl Host for Fake<'_> {
     }
     fn score(&mut self, id: i32) -> Option<Score> {
         match self.answer(&format!("get_score {id}")).as_str() {
-            "S" => Some(Score((id as isize + 1) as usize)),
+            "S" => Some(Score(id)),
             "none" => None,
             a => panic!("get_score {a}"),
         }
     }
     fn set_repeat_count(&mut self, s: Score, count: u32) {
-        self.print(format!("repeat S{} {count}", s.0 as isize - 1));
+        self.print(format!("repeat S{} {count}", s.0));
     }
     fn conductor_set_intensity(&mut self, intensity: u32, immediate: bool) {
         self.print(format!("intensity {intensity} {}", immediate as i32));
@@ -174,8 +175,10 @@ impl Host for Fake<'_> {
     fn play(&mut self, id: i32) {
         self.print(format!("play {id}"));
     }
-    fn transition_to(&mut self, id: i32, command: u32, flags: u32) {
-        self.print(format!("transition {id} {command} {flags}"));
+    fn transition_to(&mut self, id: i32, pattern: Embellishment) {
+        // (the C++ gave the groove's command, 0, and no composer flags)
+        assert_eq!(pattern, Embellishment::Groove);
+        self.print(format!("transition {id} 0 0"));
     }
     fn global_set_intensity(&mut self, intensity: u32, immediate: bool) {
         self.conductor_set_intensity(intensity, immediate);
@@ -214,7 +217,11 @@ fn thread(h: &mut Fake) {
         let now = time(h);
         let elapsed = now.wrapping_sub(last);
         last = now;
-        if music::step(h, wait, elapsed) {
+        // -1: the wait timed out, -2: it failed (the C++ read the last error then; the waits here cannot fail)
+        if wait == -2 {
+            music::count_down(h, elapsed);
+            h.print("last_error".into());
+        } else if music::step(h, usize::try_from(wait).ok().map(|i| Wake::ALL[i]), elapsed) {
             break;
         }
     }
@@ -231,7 +238,7 @@ fn music_manager_equals_the_cpp() {
         out: Vec::new(),
         music: None,
         score_id: 0,
-        state: 0,
+        state: State::Stopped,
         intensity_delay: 0,
         intensity: 0,
         time_to_next_song: 600000,
@@ -249,7 +256,7 @@ fn music_manager_equals_the_cpp() {
         f.print(line.to_string());
         f.music = None;
         f.score_id = 0;
-        f.state = 0;
+        f.state = State::Stopped;
         f.intensity_delay = 0;
         f.intensity = 0;
         f.time_to_next_song = 600000;
@@ -265,7 +272,7 @@ fn music_manager_equals_the_cpp() {
         write!(
             s,
             "= state {} music M{} score {} delay {} int {} next {} req {}",
-            f.state,
+            f.state as i32,
             song_label(f.music),
             f.score_id,
             f.intensity_delay,
@@ -294,7 +301,7 @@ fn a_song_missing_for_the_epoch_stops_instead_of_crashing() {
         out: Vec::new(),
         music: None,
         score_id: 0,
-        state: 0,
+        state: State::Stopped,
         intensity_delay: 0,
         intensity: 0,
         time_to_next_song: 600000,
@@ -308,6 +315,7 @@ fn a_song_missing_for_the_epoch_stops_instead_of_crashing() {
     };
     // a host whose epoch has no songs: DoStart silences and asks to stop
     impl Host for NoSong<'_> {
+        type Score = Score;
         fn music(&self) -> Option<Song> {
             self.0.music()
         }
@@ -320,10 +328,10 @@ fn a_song_missing_for_the_epoch_stops_instead_of_crashing() {
         fn set_score_id(&mut self, id: i32) {
             self.0.set_score_id(id)
         }
-        fn state(&self) -> i32 {
+        fn state(&self) -> State {
             self.0.state()
         }
-        fn set_state(&mut self, s: i32) {
+        fn set_state(&mut self, s: State) {
             self.0.set_state(s)
         }
         fn intensity_delay(&self) -> u32 {
@@ -356,7 +364,6 @@ fn a_song_missing_for_the_epoch_stops_instead_of_crashing() {
         fn request_stop(&mut self) {
             self.0.request_stop()
         }
-        fn last_error(&mut self) {}
         fn current_epoch(&mut self) -> Option<i32> {
             Some(7)
         }
@@ -395,19 +402,19 @@ fn a_song_missing_for_the_epoch_stops_instead_of_crashing() {
         fn conductor_set_intensity(&mut self, _: u32, _: bool) {}
         fn set_reverb_style(&mut self, _: [f32; 4]) {}
         fn play(&mut self, _: i32) {}
-        fn transition_to(&mut self, _: i32, _: u32, _: u32) {}
+        fn transition_to(&mut self, _: i32, _: Embellishment) {}
         fn global_set_intensity(&mut self, _: u32, _: bool) {}
     }
     f.out.clear();
     let mut h = NoSong(f);
     music::do_start(&mut h);
     assert_eq!(h.0.out, ["volume 00000000", "set stop"]);
-    assert_eq!(h.0.state, music::STOPPED);
+    assert_eq!(h.0.state, State::Stopped);
     assert_eq!(h.0.music, None);
     // NextSong when neither draw gives a song (the same "none" twice): only the time is drawn
     h.0.out.clear();
-    h.0.state = music::PLAYING;
+    h.0.state = State::Playing;
     music::next_song(&mut h);
-    assert_eq!(h.0.state, music::PLAYING);
+    assert_eq!(h.0.state, State::Playing);
     assert_eq!(h.0.time_to_next_song, 360000);
 }

@@ -268,6 +268,8 @@ fn build_ground<H: Effect3DHost>(
         surface.restore_heights(&heights.ground, &mut place, &mut mesh);
     }
     let radius = surface.radius() * size;
+    // The unit has no field from here until the next one is installed.
+    h.end_farm();
     h.with_farm(|farm, _| *farm = Some(Box::new(farm::FarmGeometry::new(surface))));
     x.store_mesh(a.ground, &v, &t);
     x.store_mesh(a.ground_copy, &v, &t);
@@ -496,15 +498,15 @@ pub fn farm_effect<H: Effect3DHost>(
             // Restore the existing pose without advancing the clock.
             let a = f(r);
             a.pending_heights = None;
-            let volumes = h.with_farm(|geometry, session| {
+            let field_model = h.with_farm(|geometry, session| {
                 let geometry = geometry.as_mut()?;
                 if built && a.sway.frame.is_some() {
                     let circle = session.farm_sway.get_or_init(|| farm::SwayCircle::new(size, g.param3));
                     geometry.apply_sway(circle, &a.sway, &field(a, &u));
                 }
-                Some(geometry.volumes(&session.collision))
+                Some(geometry.model())
             });
-            h.install_farm(volumes);
+            h.install_farm(field_model);
             result
         }
         // 0x4f02e7: the draw copies refreshed, queue 0, the draw's reads of the unit
@@ -609,15 +611,15 @@ pub fn farm_effect<H: Effect3DHost>(
             let animate = a.has_crops && !h.farm_loops(crop_frame(&u));
             let a = f(r);
             let field = field(a, &u);
-            let volumes = h.with_farm(|geometry, session| {
+            let field_model = h.with_farm(|geometry, session| {
                 let geometry = geometry.as_mut()?;
                 if animate {
                     let circle = session.farm_sway.get().expect("initialized on first step");
                     geometry.sway(circle, &mut a.sway, g.tick_time / g.param2, &field);
                 }
-                Some(geometry.volumes(&session.collision))
+                Some(geometry.model())
             });
-            h.install_farm(volumes);
+            h.install_farm(field_model);
             OK
         }
         _ => 0,

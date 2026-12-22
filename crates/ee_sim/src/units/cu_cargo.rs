@@ -642,14 +642,14 @@ impl ProductionQueue {
         let offer = super::tech_cases::ResearchOffer(technology).resolve(step.world, unit);
         let query = AffordQuery { node: offer.node, unit_type: offer.kind, count: 1 };
         let purchase = Purchase { query, base: false };
-        if offer.player == 0 || !purchase.read(step.world, offer.player) {
+        if offer.player == 0 || !purchase.read(step.world, crate::ids::PlayerHandle::from_u64(offer.player)) {
             return None;
         }
         match ResearchAdmission(offer.node).resolve(step.world, unit) {
             Eligibility::Disallowed => return None,
             Eligibility::CheckHeroes(limit) => {
                 let heroes = Heroes(HeroTotal { living: true, orders: true });
-                if heroes.read(step.world, offer.player) >= limit {
+                if heroes.read(step.world, crate::ids::PlayerHandle::from_u64(offer.player)) >= limit {
                     return None;
                 }
             }
@@ -661,7 +661,9 @@ impl ProductionQueue {
         Change::Field(edit).apply(step.world, unit);
         let notice = ProductionNotice::new();
         HeroSlot::Reserve.apply_node(&mut step, offer.node);
-        crate::cp::player_game::pay_in(step.world, offer.player, offer.node, offer.kind, 1.);
+        if let Some(player) = crate::ids::PlayerHandle::from_u64(offer.player) {
+            crate::cp::player_game::pay_in(step.world, player, offer.node, offer.kind, 1.);
+        }
         let node = super::tech_cases::nd(offer.node).expect("live node");
         finish_paid_research(step.world, node).then_some(notice)
     }
@@ -2147,8 +2149,8 @@ impl Manifest {
                 Some(EventBatch::unit(world, unit, UnitAlert::Text(text)))
             }
             Self::NoPower([x, y]) => {
-                let slot = super::rec::unit_in(world, unit).and_then(|u| u.rts.mPlayer);
-                Some(EventBatch::message(super::rec::player_handle_in(world, slot), (x, y), 0x274e))
+                let player = world.player_key(super::rec::unit_in(world, unit)?.rts.mPlayer?)?;
+                Some(EventBatch::message(player, (x, y), 0x274e))
             }
             _ => None,
         }

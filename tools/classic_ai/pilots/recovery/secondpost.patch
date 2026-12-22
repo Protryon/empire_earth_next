@@ -1,0 +1,49 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -194,4 +194,33 @@
+     end
+     return hx, hy
++end
++
++-- The nearest tower can be the site of the attack. Before running
++-- across town, look for another one on the workers' side of the fight.
++local function spare_tower(memory, workers, raiders, victim, hx, hy)
++    local n, m = #workers, #raiders
++    local x, y = victim.x, victim.y
++    local cx, cy, rx, ry = 0, 0, 0, 0
++    for _, c in ipairs(workers) do cx, cy = cx + c.x, cy + c.y end
++    for _, r in ipairs(raiders) do rx, ry = rx + r.x, ry + r.y end
++    local dx, dy = cx * m - rx * n, cy * m - ry * n
++    local function leaving(a, b)
++        return (a * n - cx) * dx + (b * n - cy) * dy > 0
++    end
++    if leaving(hx, hy) and ai.reach(x, y, hx, hy) then return end
++    local checked = 0
++    for _, id in ipairs(ai.units{category = "building", built = true, near = {x, y, DEFEND_RANGE}}) do
++        local u = ai.unit(id)
++        if u and (u.hp or 0) > 0 and (u.attack or 0) > 0 and u.type:find("tower")
++                and leaving(u.x, u.y) then
++            checked = checked + 1
++            if shelter(memory, u, victim, raiders) and ai.reach(x, y, u.x, u.y)
++                    and not R.danger_at(memory, u.x, u.y) and not R.tower_risk(memory, victim, u, true)
++                    and #ai.seen{enemy = true, armed = true, near = {u.x, u.y, FLEE_RANGE}, limit = 1} == 0 then
++                return u
++            end
++            if checked == 6 then break end
++        end
++    end
+ end
+
+@@ -404,4 +433,12 @@
+             if fallback and #citizens >= LARGE_GROUP then hx, hy = away(citizens, raiders, x, y, hx, hy, memory) end
+             print(string.format("classic_lua militia.focus at=%d,%d nearby=%d pulled=%d", x, y, nearby, #citizens))
++        end
++        if tower and hx and #citizens > 0 and #raiders <= 64 and targeted_retreat(memory) then
++            local next_tower = spare_tower(memory, citizens, raiders, victim, hx, hy)
++            if next_tower then
++                print(string.format("classic_lua militia.refuge n=%d hit=%d,%d from=%d,%d to=%d,%d id=%d",
++                    #citizens, x, y, hx, hy, next_tower.x, next_tower.y, next_tower.id))
++                hx, hy = next_tower.x, next_tower.y
++            end
+         end
+         print(string.format("classic_lua militia run citizens=%d soldiers=%d raiders=%d odds=%.2f tower=%d", hx ~= nil and #citizens or 0,

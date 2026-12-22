@@ -14,8 +14,9 @@ use crate::ai::next_game::{
     trace, ScriptInputs,
 };
 use crate::tech::civ_file::Civilization;
-use crate::world::game_hooks::{Access, WorldStore};
-use std::{collections::BTreeMap, sync::Arc};
+use crate::world::game_hooks::{Access, TickHost, WorldStore};
+use std::collections::BTreeMap;
+use std::rc::Rc;
 
 #[must_use]
 pub struct AiTick<'w> {
@@ -42,7 +43,7 @@ impl<'w> TickLog<'w> {
     /// in the same edit. The publication token lives until dispatch ends.
     pub(super) fn advance_ai(
         self,
-        store: &Arc<WorldStore>,
+        store: &Rc<WorldStore>,
         processed: i32,
         scripts: Option<Scripts<'_>>,
         victory: Option<crate::units::game_over::OfflineVictory>,
@@ -82,13 +83,13 @@ impl<'w> AiTick<'w> {
     /// Commands that need game-only services still require publication.
     pub fn replay(
         self,
-        store: &Arc<WorldStore>,
+        store: &Rc<WorldStore>,
         catalog: &[Entry],
         civilizations: &BTreeMap<Vec<u8>, Civilization>,
         replies: &mut ReplyReplay,
     ) -> Result<(), &'static str> {
         check_store(self.owner, store)?;
-        let input = TurnInput::Replay { store, catalog, replies, victory: None };
+        let input = TurnInput::Replay { catalog, replies, victory: None };
         let world = self.tick.publication.clone().read_for(store.as_ref());
         let scripts = ScriptInputs::standalone(store, &world, catalog);
         let pending = Decisions { owner: self.owner, run: Some(self.tick.start(scripts)) };
@@ -130,7 +131,7 @@ fn check_store(owner: &dyn GameWorld, store: &WorldStore) -> Result<(), &'static
 enum Start<'s, 'store: 's> {
     Prepared(TurnInput<'s>),
     Offline {
-        store: &'store Arc<WorldStore>,
+        store: &'store Rc<WorldStore>,
         publication: &'s mut Option<crate::world::WorldRead<'store>>,
         time: u32,
         processed: i32,
@@ -168,7 +169,7 @@ impl<'w, 's> Decisions<'w, 's> {
                         let Scripts { catalog, replies, .. } = scripts.ok_or(Error::MissingScripts)?;
                         let token = publication.insert(tick.publication.clone().read_for(store.as_ref()));
                         self.run = Some(tick.start(ScriptInputs::standalone(store, token, catalog)));
-                        TurnInput::Replay { store, catalog, replies, victory }
+                        TurnInput::Replay { catalog, replies, victory }
                     }
                 };
                 self.run.as_ref().expect("sampled turn").admit_in(world, input).map_err(Error::Ai)?;
@@ -183,7 +184,7 @@ impl<'w, 's> Decisions<'w, 's> {
                 Request::StartProfile => {}
                 Request::EndProfile => store.update(|world| self.report_profile(0, world)),
                 Request::Civilization { player, path } => {
-                    if let Some(choice) = civilizations.get(path) {
+                    if let Some(choice) = civilizations.get(path.as_ref()) {
                         store.update(|world| choice.apply(store, player, world));
                     }
                 }
@@ -193,12 +194,12 @@ impl<'w, 's> Decisions<'w, 's> {
 
     /// Run through all internal decisions. Resume only after an external
     /// request returns, including a failed civilization file application.
-    pub fn run(&mut self, store: &crate::world::game_hooks::WorldStore) -> Option<Request> {
+    pub fn run(&mut self, host: &dyn TickHost) -> Option<Request> {
         loop {
-            if let std::ops::ControlFlow::Break(request) = self.run.as_mut().expect("admitted turn").dispatch(store) {
+            if let std::ops::ControlFlow::Break(request) = self.run.as_mut().expect("admitted turn").dispatch(host) {
                 return request;
             }
-            match store.update(|world| self.advance(None, world)).expect("already admitted") {
+            match host.edit(|world| self.advance(None, world)).expect("already admitted") {
                 Advance::Work => {}
                 Advance::Done => return None,
                 Advance::Profile { .. } => unreachable!("profile requires an external clock sample"),

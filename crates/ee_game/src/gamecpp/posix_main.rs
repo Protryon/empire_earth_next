@@ -140,7 +140,7 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, args: &[String]) -> i32 
         Err(code) => return code,
     };
     let result = super::entry::run(owner, &line);
-    if ee_base::plat_core::sim::SIM_MODE.get() != 0 {
+    if ee_base::plat_core::sim::SIM_MODE.get() {
         crate::sim_driver::ffi::ee_sim_driver_game_ended(result); // (does not return)
     }
     result

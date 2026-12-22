@@ -6,6 +6,8 @@ use crate::ui_host::game_cpp::{Cpp, EeScreensShimOut, EeScreensShimText};
 use crate::ui_runtime::ui_ids::EEFormID;
 use crate::ui_runtime::ui_manager::*;
 use crate::ui_runtime::ui_objects::ManagerKey;
+use ee_data::world_constants::EEWorldConstant;
+use ee_sim::World;
 
 /// Only gameplay loads its world input layout from the forms file.
 pub(crate) const EE_SCREENS_UMC_FORM_MAIN_GAME: u32 = EEFormID::kFormMainGame as u32;
@@ -44,71 +46,85 @@ pub const EE_SCREENS_UMC_WON_ROOMS_BOX: u32 = 0x3fa;
 pub const EE_SCREENS_UMC_WON_GAMES_BOX: u32 = 0x3fb;
 
 /// One synchronous manager operation owns both localized editor player names.
-pub(crate) struct ManagerCall {
+pub(crate) struct ManagerCall<'a, C: Cpp> {
+    c: &'a mut C,
     manager: ManagerKey,
     owner: &'static crate::sim_world::WorldCell,
     names: [Vec<u8>; 2],
 }
 
-impl ManagerCall {
-    pub(crate) fn new(manager: ManagerKey, owner: &'static crate::sim_world::WorldCell) -> Self {
-        Self { manager, owner, names: Default::default() }
+impl<'a, C: Cpp> ManagerCall<'a, C> {
+    pub(crate) fn new(c: &'a mut C, manager: ManagerKey, owner: &'static crate::sim_world::WorldCell) -> Self {
+        Self { c, manager, owner, names: Default::default() }
     }
+}
 
-    pub(crate) fn dispatch(&mut self, c: &mut impl Cpp, op: u32, a: i64, sim_world: &mut ee_sim::World) -> Option<i64> {
-        match op {
-            EE_SCREENS_UM_OP_LOAD_DATABASE => c.um_load_database(self.manager, sim_world),
-            EE_SCREENS_UM_OP_LOBBY_LOCK => {
-                if a != 0 {
-                    c.lobby_options_write_lock(sim_world)
-                } else {
-                    c.lobby_options_write_unlock(sim_world)
-                }
-            }
-            EE_SCREENS_UM_OP_EDITOR_ON => {
-                c.um_set_in_editor(self.manager, sim_world);
-                c.um_clear_multiplayer();
-            }
-            EE_SCREENS_UM_OP_NEW_SERVER => {
-                if c.comms_present() {
-                    c.comms_delete();
-                }
-                c.um_new_server(self.owner);
-                c.server_start_threads();
-                c.server_clear_load_responses();
-            }
-            EE_SCREENS_UM_OP_LOBBY_DEFAULTS => {
-                c.lobby_set_map_size(1, sim_world);
-                c.lobby_set_load_type(3, sim_world);
-                c.lobby_set_epoch_prehistoric(sim_world);
-                c.lobby_set_variant(0, sim_world);
-            }
-            EE_SCREENS_UM_OP_NAME => {
-                let index = usize::from(a != 0);
-                let id = [20552, 30241][index];
-                let name = &mut self.names[index];
-                name.clear();
-                c.um_player_name(id, EeScreensShimOut::of(name));
-            }
-            EE_SCREENS_UM_OP_SERVER_LOAD => {
-                c.server_stop_ping();
-                c.server_set_load_state(true);
-                c.comms_start_loading();
-            }
-            _ => return None,
+impl<C: Cpp> ManagerHost for ManagerCall<'_, C> {
+    fn load_database(&mut self, world: &mut World) {
+        self.c.um_load_database(self.manager, world);
+    }
+    fn attach_forms(&mut self, world: &mut World) {
+        self.c.um_attach_forms(world);
+    }
+    fn set_music_volume(&mut self) {
+        self.c.um_music();
+    }
+}
+
+impl<C: Cpp> EditorHost for ManagerCall<'_, C> {
+    fn lock_options(&mut self, world: &mut World) {
+        self.c.lobby_options_write_lock(world);
+    }
+    fn unlock_options(&mut self, world: &mut World) {
+        self.c.lobby_options_write_unlock(world);
+    }
+    fn enter_editor(&mut self, world: &mut World) {
+        self.c.um_set_in_editor(self.manager, world);
+        self.c.um_clear_multiplayer();
+    }
+    fn replace_server(&mut self) {
+        if self.c.comms_present() {
+            self.c.comms_delete();
         }
-        Some(0)
+        self.c.um_new_server(self.owner);
+        self.c.server_start_threads();
+        self.c.server_clear_load_responses();
     }
-
-    pub(crate) fn install_player(&self, c: &mut impl Cpp, p: EditorPlayer, sim_world: &ee_sim::World) {
-        c.lobby_player_reset(p.slot, sim_world);
-        c.lobby_player_set_type(p.slot, p.kind, sim_world);
-        c.lobby_player_set_name(p.slot, EeScreensShimText::of(&self.names[p.name]), sim_world);
-        c.lobby_player_set_slot(p.slot, p.slot, sim_world);
-        c.lobby_player_set_color(p.slot, p.color, sim_world);
-        c.lobby_player_set_citizens(p.slot, p.starting_citizens, sim_world);
-        c.lobby_player_set_local(p.slot, p.is_local, sim_world);
-        c.lobby_player_set_ready(p.slot, p.is_ready, sim_world);
+    fn set_default_options(&mut self, world: &mut World) {
+        self.c.lobby_set_map_size(1, world);
+        self.c.lobby_set_load_type(3, world);
+        self.c.lobby_set_epoch_prehistoric(world);
+        self.c.lobby_set_variant(0, world);
+    }
+    fn load_name(&mut self, name: EditorName) {
+        // IDS_SE_HUMAN, IDS_COMPUTER
+        let id = match name {
+            EditorName::Human => 20552,
+            EditorName::Computer => 30241,
+        };
+        let text = &mut self.names[name as usize];
+        text.clear();
+        self.c.um_player_name(id, EeScreensShimOut::of(text));
+    }
+    fn starting_citizens(&mut self) -> u32 {
+        self.c.sbt_world_long(EEWorldConstant::kWorldStartingCitizensDefault as i64) as u32
+    }
+    fn set_player(&mut self, player: EditorPlayer, world: &World) {
+        let EditorPlayer { slot, human, starting_citizens } = player;
+        let name = if human { EditorName::Human } else { EditorName::Computer };
+        self.c.lobby_player_reset(slot, world);
+        self.c.lobby_player_set_type(slot, human.into(), world);
+        self.c.lobby_player_set_name(slot, EeScreensShimText::of(&self.names[name as usize]), world);
+        self.c.lobby_player_set_slot(slot, slot, world);
+        self.c.lobby_player_set_color(slot, slot, world);
+        self.c.lobby_player_set_citizens(slot, starting_citizens, world);
+        self.c.lobby_player_set_local(slot, human, world);
+        self.c.lobby_player_set_ready(slot, true, world);
+    }
+    fn start_loading(&mut self) {
+        self.c.server_stop_ping();
+        self.c.server_set_load_state(true);
+        self.c.comms_start_loading();
     }
 }
 

@@ -788,14 +788,14 @@ fn archive_resolves_replaced_technology_tree_after_copy() {
         assert_eq!(ArchiveTree::BeforeDelete { player, goal_counter }.resolve(&mut world), Some(old));
         assert_eq!(world.goal_counter(), 0x8fff_ffff);
     }
-    let saved = SavedTree.read(&world, player);
+    let saved = SavedTree.read(&world, Some(player));
     let p = world.player_by_handle_mut(player).unwrap();
     p.objects.mTechnologies = Some(new);
     p.rts.mPlayerID = 12;
     assert_eq!(ArchiveTree::AfterCopy { player }.resolve(&mut world), Some(new));
     assert_eq!(saved, (0x8fff_ffff, Some(old)));
-    assert_eq!(SavedTree.read(&world, player), (0x8fff_ffff, Some(new)));
-    assert_eq!(SavedTree.read(&world, 0), (0x8fff_ffff, None));
+    assert_eq!(SavedTree.read(&world, Some(player)), (0x8fff_ffff, Some(new)));
+    assert_eq!(SavedTree.read(&world, None), (0x8fff_ffff, None));
     assert_eq!(world.tech().tree_fields(new).mPlayerIndex, 12);
     assert_ne!(world.tech().tree_fields(old).mPlayerIndex, 12);
 }
@@ -813,7 +813,7 @@ fn patrol_records_stay_with_the_saved_player_after_the_arena_changes() {
     owner.lists = Some(Box::default());
     owner.lists.as_mut().unwrap()[PlayerList::Patrols].extend([second, 0, first, second]);
     let player = world.register_unplaced_player(owner);
-    let records = SavedPatrols.read(&world, player);
+    let records = SavedPatrols.read(&world, Some(player));
     world.patrol_groups_mut().clear();
     assert_eq!(records.iter().map(|route| route.fields.id).collect::<Vec<_>>(), [1, 0, 1]);
     assert!(records.iter().all(|route| route.next_id == 2 && route.ids.is_empty()));

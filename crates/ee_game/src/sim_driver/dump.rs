@@ -316,9 +316,9 @@ fn unit_hex(u: &ee_sim::world::unit::Unit, complex: bool) -> String {
             model.collision_model.generation,
             model.scale,
             model.frame,
-            u8::from(model.built_volumes.is_some())
+            u8::from(model.built.is_some())
         );
-        if let Some(v) = model.built_volumes {
+        if let Some(v) = model.built_volumes() {
             for point in [v.center, v.bbox.bottom_left_front, v.bbox.top_right_back] {
                 put!(point.x, point.y, point.z);
             }
@@ -340,8 +340,15 @@ fn f(op: O, p: usize, a: &[i64], sim_world: &ee_sim::World) -> String {
 
 /// --dump-at / --dump-load (TEST ONLY, the save/load fidelity hunt): the state the checksum line sums, item by item.
 /// Reads only (the goals' own out-of-synch checksums are read, as the checksum's flag 0x20 would).
+/// A path ending in `.world` gets every field of the World instead, as its Debug text (`xtask world-diff` compares two).
 pub fn dump_state(owner: &crate::sim_world::WorldCell, path: &str, sim_world: &mut ee_sim::World) {
     let Ok(file) = std::fs::File::create(path) else { return };
+    if path.ends_with(".world") {
+        use std::io::Write;
+        let mut file = std::io::BufWriter::with_capacity(1 << 20, file);
+        let _ = write!(file, "{sim_world:?}").and_then(|()| file.flush());
+        return;
+    }
     let mut o = Out(std::io::BufWriter::with_capacity(1 << 16, file));
     let Some(Checksum { text, game_clock, tick_random, ticks_to_process }) = checksum(owner, sim_world) else { return };
     o.push("STATE ");
@@ -412,7 +419,7 @@ fn player_dump(world: &ee_sim::World, slots: &[u64]) -> String {
             s.push_str(&hexf(f64::from(amount)));
         }
         s.push('\n');
-        let snapshot = ee_sim::units::player_lists::player_area_snapshot(world, handle);
+        let snapshot = ee_sim::units::player_lists::player_area_snapshot(world, p.handle());
         for town in snapshot.towns {
             s.push_str(&format!(
                 "TOWN {i} {} units={} patrol={} hull=",
@@ -538,9 +545,15 @@ fn dump_unit(o: &mut Out, owner: &crate::sim_world::WorldCell, u: usize, sim_wor
             let Some(queue) = unit.owned_goal_queue(q) else { continue };
             for &goal in &queue.goals {
                 let (kind, sum) = ee_sim::units::goal_obj::checksum_entry(world, goal);
-                s.push_str(&format!(" g{q}:k{kind}:{}", x8(i64::from(sum))));
+                let attempts = ee_sim::units::goal_obj::goal_path_attempts_in(world, goal);
+                s.push_str(&format!(" g{q}:k{kind}:{}:a{attempts}", x8(i64::from(sum))));
             }
         }
+        // the current goal decides when the unit gives up on its path
+        let current = unit.complex.mGoalState;
+        let attempts = ee_sim::units::goal_obj::goal_path_attempts_in(world, current);
+        let kind = world.goals().get(current).map_or(-1, |goal| i32::from(goal.kind));
+        s.push_str(&format!(" current:k{kind}:a{attempts}"));
     })(sim_world);
     // what the raw bytes hold only as pointers: the contacts, the last attacker, the area effects
     s.push_str("\n  refs contacts=");
@@ -679,13 +692,13 @@ mod tests {
         let first = world.register_unplaced_player(p);
         world.install_player_from_handle(ee_sim::ids::PlayerId::new(1).unwrap(), first);
         let last = world.register_unplaced_player(Box::new(ee_sim::world::Player::new()));
-        let text = player_dump(&world, &[0, first, 0, last]);
+        let text = player_dump(&world, &[0, first.raw_u64(), 0, last.raw_u64()]);
         assert!(text.starts_with("P 1 pop=2 eog=3 epoch=4 res=0x1.0000000000000p+0,"));
         let lines: Vec<_> = text.lines().collect();
         assert_eq!(lines.len(), 4);
         assert!(lines[1].starts_with("P 3 pop=0 eog=0 epoch=-1 res="));
         assert_eq!(lines[2..], ["PLAYERUNITS 1: 4294967295", "PLAYERUNITS 3:"]);
-        let snapshot = roster_dump(&world, &[0, first, 0, last]);
+        let snapshot = roster_dump(&world, &[0, first.raw_u64(), 0, last.raw_u64()]);
         assert_eq!(snapshot, format!("UPDATE 0:\nACTIVATE 0:\nDEACTIVATE 0:\n{text}\n"));
     }
 

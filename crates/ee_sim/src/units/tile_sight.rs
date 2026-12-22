@@ -5,9 +5,10 @@
 //! Two players share a visibility word. The count uses the low byte of the
 //! player's 16-bit half, but increment and decrement operate on the word.
 
+use crate::ids::PlayerHandle;
 use crate::units::load::um_floor;
 use crate::units::physics::lrintf;
-use crate::world::{PlayerView, WorldView};
+use crate::world::{view::Header, PlayerView, WorldView};
 use crate::World;
 
 /// Tile visibility is tested against the published player, which can still
@@ -21,7 +22,7 @@ fn above(tile: &crate::world::map::Tile, player: &crate::world::Player, threshol
 
 impl crate::units::player::PlayerQuery for VisibleTile {
     type Output = bool;
-    fn read(self, world: &crate::World, player: u64) -> bool {
+    fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> bool {
         let Some(player) = world.player_by_handle(player) else {
             return false;
         };
@@ -34,7 +35,7 @@ impl VisibleTile {
     pub(super) fn for_owner(self, world: &crate::World, unit: u64) -> bool {
         use crate::units::{player::PlayerQuery, rec};
         let owner = rec::unit_in(world, unit).and_then(|u| u.rts.mPlayer);
-        self.read(world, rec::player_handle_in(world, owner))
+        self.read(world, PlayerHandle::from_u64(rec::player_handle_in(world, owner)))
     }
 }
 
@@ -215,8 +216,8 @@ impl SweepView {
         Self { player, visible: None }
     }
 
-    pub fn visible(&mut self, w: &World, view: Option<WorldView<'_>>) -> bool {
-        *self.visible.get_or_insert_with(|| shows(w, local_player(w, view), self.player))
+    pub fn visible(&mut self, w: &World, header: Option<Header>) -> bool {
+        *self.visible.get_or_insert_with(|| shows(w, local_player(w, header.map(|header| header.of(w))), self.player))
     }
 }
 
@@ -245,8 +246,8 @@ impl Change {
 
     /// Advance to the next doppelganger callback, skipping nonsharing allies.
     /// Sample the original alliance count only after the owner's callback.
-    pub fn advance(&mut self, w: &mut World, view: Option<WorldView<'_>>) -> Option<(u64, u64)> {
-        self.advance_count(w, view, true)
+    pub fn advance(&mut self, w: &mut World, header: Option<Header>) -> Option<(u64, u64)> {
+        self.advance_count(w, header, true)
     }
 
     /// Loading already restored the exploration statistics. Rebuild the
@@ -255,8 +256,8 @@ impl Change {
         self.advance_count(world, None, false)
     }
 
-    fn advance_count(&mut self, w: &mut World, view: Option<WorldView<'_>>, track_first: bool) -> Option<(u64, u64)> {
-        let tile = *self.tile.get_or_insert_with(|| tile_at(w, view, self.at));
+    fn advance_count(&mut self, w: &mut World, header: Option<Header>, track_first: bool) -> Option<(u64, u64)> {
+        let tile = *self.tile.get_or_insert_with(|| tile_at(w, header.map(|header| header.of(w)), self.at));
         if tile == 0 {
             return None;
         }
@@ -309,9 +310,9 @@ pub(super) enum MapPass {
 impl MapPass {
     /// No callbacks occur while walking the grid, so all player indices
     /// and the active grid stay valid for the full pass.
-    pub fn run(self, w: &mut World, view: Option<WorldView<'_>>) {
+    pub fn run(self, w: &mut World, header: Option<Header>) {
         let Some(map) = w.map() else { return };
-        if view.is_some_and(|v| v.map_handle().unwrap_or(0) != map.as_handle()) {
+        if header.is_some_and(|header| header.of(w).map_handle().unwrap_or(0) != map.as_handle()) {
             return;
         }
         let size = map.size();
@@ -332,8 +333,8 @@ impl MapPass {
             Self::PrepareSave => {
                 let ids: Vec<_> = (1..map.player_count() as usize)
                     .map(|i| {
-                        let player = match view {
-                            Some(view) => view.player_handle(i).unwrap_or(0),
+                        let player = match header {
+                            Some(header) => header.of(w).player_handle(i).unwrap_or(0),
                             None => crate::ids::PlayerId::from_index(i).map_or(0, |id| w.player_handle(id)),
                         };
                         player_id(w, player)

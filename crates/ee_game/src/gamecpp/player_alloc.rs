@@ -12,7 +12,7 @@ use std::ops::ControlFlow::{Break, Continue};
 fn construct(owner: &crate::sim_world::WorldCell, mut step: Construction, sim_world: &mut ee_sim::World) -> P {
     loop {
         step = match step.advance(sim_world) {
-            Break(player) => return player.report() as P,
+            Break(player) => return player.report().raw(),
             Continue(pause) => pause.resume(owner, sim_world),
         };
     }
@@ -73,10 +73,8 @@ mod game {
     /// `EEPlayer::Delete`: tears down computer-player state (if any), runs the destructor body, detaches from
     /// `World`, releases owned member resources and drops the `Box<Player>`.
     pub fn delete(owner: &crate::sim_world::WorldCell, p: P, sim_world: &mut ee_sim::World) {
-        if p == 0 {
-            return;
-        }
-        let Some(mut pl) = super::retire(owner, super::PlayerRetirement::destroy(p as u64), sim_world) else {
+        let Some(player) = ee_sim::ids::PlayerHandle::from_raw(p) else { return };
+        let Some(mut pl) = super::retire(owner, super::PlayerRetirement::destroy(player), sim_world) else {
             return;
         };
         ee_sim::units::player_civ::ee_civ_free(&mut pl.civilization);
@@ -110,25 +108,30 @@ fn script_reset_keeps_the_staged_player_and_controller_registered() {
         let world = &*sim_world;
         assert!(world.player_by_handle(player).unwrap().computer().is_some())
     });
-    assert!(retire(&owner, PlayerRetirement::destroy(0), sim_world).is_none());
+    let removed = sim_world.register_unplaced_player(Box::new(ee_sim::world::Player::new()));
+    drop(sim_world.take_player_by_addr(removed).unwrap());
+    assert!(retire(&owner, PlayerRetirement::destroy(removed), sim_world).is_none());
 }
 
 #[test]
 fn create_and_destroy_publish_the_same_allocation() {
     let sim_world = &mut ee_sim::World::new();
     let owner = crate::sim_world::WorldCell::isolated();
-    let player =
-        construct(&owner, Construction::new(Box::new(ee_sim::world::Player::new()), NewKind::Human, true), sim_world)
-            as u64;
+    let player = ee_sim::ids::PlayerHandle::from_raw(construct(
+        &owner,
+        Construction::new(Box::new(ee_sim::world::Player::new()), NewKind::Human, true),
+        sim_world,
+    ))
+    .unwrap();
     ({
         let world = &*sim_world;
         let p = world.player_by_handle(player).unwrap();
         assert!(p.is_human());
         let tree = p.objects.mTechnologies.unwrap();
-        assert_eq!(world.tech().tree_fields(tree).mPlayer.raw(), player as usize);
+        assert_eq!(world.tech().tree_fields(tree).mPlayer.raw(), player.raw());
     });
     let released = retire(&owner, PlayerRetirement::destroy(player), sim_world).unwrap();
-    assert_eq!(released.as_handle(), player);
+    assert_eq!(released.handle(), player);
     ({
         let world = &*sim_world;
         assert!(world.player_by_handle(player).is_none())

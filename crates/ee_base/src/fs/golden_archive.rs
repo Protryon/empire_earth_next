@@ -56,8 +56,7 @@ struct Replay {
     root: String,
     volume: Str,
     directory: Str,
-    #[allow(clippy::vec_box)] // (boxed: records the archives point into stay put)
-    archives: Vec<Box<ArchiveFile>>,
+    archives: Vec<ArchiveFile>,
 }
 
 impl Replay {
@@ -90,10 +89,10 @@ impl Replay {
         s
     }
 
-    fn archive_named(&self, file: &str) -> Box<ArchiveFile> {
+    fn archive_named(&self, file: &str) -> ArchiveFile {
         let mut spec = self.dir("");
         spec.0.file.assign_bytes(file.as_bytes());
-        Box::new(ArchiveFile::new(Some(&spec.0)))
+        ArchiveFile::new(Some(&spec.0))
     }
 
     fn wipe(&self) {
@@ -300,10 +299,10 @@ fn line_of(r: &mut Replay, w: &[&str]) -> String {
             if j != k {
                 let (dst, src) = if k < j {
                     let (lo, hi) = r.archives.split_at_mut(j);
-                    (&mut lo[k], &*hi[0])
+                    (&mut lo[k], &hi[0])
                 } else {
                     let (lo, hi) = r.archives.split_at_mut(k);
-                    (&mut hi[0], &*lo[j])
+                    (&mut hi[0], &lo[j])
                 };
                 dst.assign(src);
             }

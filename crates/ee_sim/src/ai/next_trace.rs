@@ -81,11 +81,9 @@ fn with_stats<R>(world: &crate::World, f: impl FnOnce(&mut Stats) -> R) -> R {
 
 /// `EECPNewGame` (EEWorld::StartGame, before its players are made): the computer players' per-game statics cleared as
 /// at the process's start, so a game plays and traces the same after another game in the process (EE-SIM --games) as
-/// alone: the trace's counters and next sim hash time, the loss incidents (`EECPNextArmyNewGame`) and the reflexes'
-/// cool-downs (`EECPReflexesNewGame`)
+/// alone: the trace's counters and next sim hash time and the loss incidents (`EECPNextArmyNewGame`)
 pub fn ee_ai_new_game(world: &mut crate::World) {
     with_stats(world, Stats::reset);
-    world.reflexes = Default::default();
 }
 
 pub(super) fn with_losses<R>(world: &crate::World, id: usize, now: i32, f: impl FnOnce(&mut Losses) -> R) -> R {
@@ -242,10 +240,14 @@ fn soldier_lost(
     }
     let name = u.class_in(world).map_or(Vec::new(), |k| class_name(session, k.unit_type() as i32));
     let kname = if kc >= 0 { String::from_utf8_lossy(&class_name(session, kc)).into_owned() } else { "-".to_string() };
+    // A crowded tile can contain several identical soldiers dying on the
+    // same tick. Match the combat hit by both IDs before crediting a raid.
+    let last = killer.as_ref().map_or(0, |a| a.id());
     format!(
         "unit={} x={x} y={y} d={from_town} goal={goal} killer={kp}:{kname}:{kind} kd={kd} kgoal={kgoal}:{ktarget} \
-             sub=-1:-1:-1:-1:-1 grp=-1:-1",
-        String::from_utf8_lossy(&name)
+             sub=-1:-1:-1:-1:-1 grp=-1:-1 id={} last={last}",
+        String::from_utf8_lossy(&name),
+        u.id()
     )
 }
 
@@ -636,7 +638,7 @@ impl Activity {
 impl Activity {
     pub(super) fn sample(world: &crate::World, player: &crate::world::Player, time: u32) -> Option<Self> {
         let player = PlayerView::from_player(player);
-        crate::world::view::WorldPublication::for_player(Some(player)).read().view()?;
+        crate::world::view::WorldPublication::for_player(Some(player)).view_in(world)?;
         let id = player.id();
         if id as usize >= MAX_TRACED {
             return None;
@@ -651,12 +653,12 @@ impl Activity {
             c.next_stats = time.wrapping_add(30000);
             true
         });
-        due.then(|| Self::read(world, player, CpHandle(player.handle())))
+        due.then(|| Self::read(world, player, CpHandle(player.key())))
     }
 
-    pub(super) fn write_losses(&self, store: &WorldStore, me: CpHandle) {
+    pub(super) fn write_losses(&self, host: &dyn TickHost, me: CpHandle) {
         let id = self.id;
-        let (lost, lost_near, lost_by) = store.inspect(|world| {
+        let (lost, lost_near, lost_by) = host.edit(|world| {
             counters(world, id, |n| {
                 let v = (n.lost, n.lost_near, n.lost_by);
                 n.lost = [0; 3];
@@ -666,7 +668,7 @@ impl Activity {
             })
         });
         trace_line(
-            sample(store, me),
+            sample(host, me),
             None,
             "losses",
             format!(
@@ -676,7 +678,7 @@ impl Activity {
             .as_bytes(),
         );
     }
-    pub(super) fn write(self, store: &WorldStore, me: CpHandle, population: i64) {
+    pub(super) fn write(self, host: &dyn TickHost, me: CpHandle, population: i64) {
         let Activity {
             trace_spending,
             id,
@@ -709,7 +711,7 @@ impl Activity {
             other_health,
         } = self;
         trace_line(
-            sample(store, me),
+            sample(host, me),
             None,
             "stats",
             format!(
@@ -724,7 +726,7 @@ impl Activity {
             .as_bytes(),
         );
         trace_line(
-            sample(store, me),
+            sample(host, me),
             None,
             "sites",
             format!(
@@ -734,7 +736,7 @@ impl Activity {
             .as_bytes(),
         );
         trace_line(
-            sample(store, me),
+            sample(host, me),
             None,
             "trips",
             format!(
@@ -750,7 +752,7 @@ impl Activity {
             .as_bytes(),
         );
         trace_line(
-            sample(store, me),
+            sample(host, me),
             None,
             "gatheract",
             format!(
@@ -759,9 +761,9 @@ impl Activity {
             )
             .as_bytes(),
         );
-        let income = store.inspect(|world| counters(world, id, |n| n.income));
+        let income = host.edit(|world| counters(world, id, |n| n.income));
         trace_line(
-            sample(store, me),
+            sample(host, me),
             None,
             "income",
             format!("got={} gatherers={}", five(&income[2..7]), five(&trips[2..7])).as_bytes(),
@@ -770,7 +772,7 @@ impl Activity {
             // TEST ONLY: what was bought since the last line
             const KINDS: [&str; 8] =
                 ["citizens", "soldiers", "buildings", "techs", "epochs", "boats", "improve", "other"];
-            let spend = store.inspect(|world| counters(world, id, |n| std::mem::take(&mut n.spend)));
+            let spend = host.edit(|world| counters(world, id, |n| std::mem::take(&mut n.spend)));
             let mut line = String::new();
             for k in 0..8 {
                 if line.len() >= 900 {
@@ -779,11 +781,11 @@ impl Activity {
                 line.push_str(&format!("{}{}={}", if k > 0 { " " } else { "" }, KINDS[k], five(&spend[k])));
             }
             truncate(&mut line, 1023);
-            trace_line(sample(store, me), None, "spend", line.as_bytes());
+            trace_line(sample(host, me), None, "spend", line.as_bytes());
         }
-        store.inspect(|world| counters(world, id, |n| n.income = [0; RESOURCE_IRON + 1]));
+        host.edit(|world| counters(world, id, |n| n.income = [0; RESOURCE_IRON + 1]));
         trace_line(
-            sample(store, me),
+            sample(host, me),
             None,
             "food",
             format!(
@@ -793,7 +795,7 @@ impl Activity {
             .as_bytes(),
         );
         trace_line(
-            sample(store, me),
+            sample(host, me),
             None,
             "builders",
             format!(
@@ -896,9 +898,7 @@ mod tests {
             l.incidents.push(Incident::default());
             l.hits.insert(1, LossHit::default());
         });
-        assert!(!world.reflexes.too_soon(5, true, 5000, 4000));
         ee_ai_new_game(&mut world);
-        assert!(!world.reflexes.too_soon(5, true, 5001, 4000));
         counters(&world, 5, |c| {
             assert_eq!(c.spend, [[0; 5]; 8]);
             assert_eq!((c.lost, c.income[2], c.next_stats, c.profile_sum), ([0; 3], 0, 0, 0));

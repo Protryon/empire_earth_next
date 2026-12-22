@@ -25,6 +25,7 @@ pub(crate) fn inputs() -> ee_sim::ai::Inputs {
             .map_or_else(Vec::new, |v| v.split([',', '/']).map(str::to_owned).collect()),
         test_spawn: flag("EE_AI_TEST_SPAWN"),
         save_check: flag("EE_AI_SAVE_CHECK"),
+        reload: flag("EE_AI_RELOAD"),
         trace: read("EE_AI_TRACE").is_some_and(|v| !v.is_empty() && v != "0"),
         path_trace: std::env::var_os("EE_PATH_TRACE").is_some(),
         binding_trace: read("EE_AI_BINDING_TRACE"),

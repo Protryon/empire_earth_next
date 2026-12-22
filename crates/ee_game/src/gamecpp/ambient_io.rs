@@ -264,7 +264,11 @@ fn count_unit(c: &mut EeAppAmbientCounts, u: P, sim_world: &ee_sim::World) {
         super::records::UnitKey::Handle(u),
         |world, unit| {
             let point = ee_sim::astar::hull::EeHullPoint::new(unit.rts.mTileX, unit.rts.mTileY);
-            Some(ee_sim::units::player_lists::town_contains_in(world, local as u64, point))
+            Some(ee_sim::units::player_lists::town_contains_in(
+                world,
+                ee_sim::ids::PlayerHandle::from_raw(local)?,
+                point,
+            ))
         },
         sim_world,
     )
@@ -284,8 +288,7 @@ fn count_tree(_owner: &crate::sim_world::WorldCell, c: &mut EeAppAmbientCounts, 
                 c.mNumTrees += 1;
                 if c.mForestType == 0 {
                     let point = ee_sim::astar::continent_grid::TilePoint { x: unit.rts.mTileX, y: unit.rts.mTileY };
-                    let forest = ee_sim::astar::cm_queries::forest_at_in(world, point);
-                    if forest != 0 {
+                    if let Some(forest) = ee_sim::astar::cm_queries::forest_at_in(world, point) {
                         c.mForestType = ee_sim::astar::cm_io::forest_resource_kind_in(world, forest);
                     }
                 }

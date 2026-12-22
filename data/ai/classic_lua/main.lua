@@ -587,6 +587,7 @@ function M.micro(info, memory)
     end
     R.bind_classes(memory)
     U.bind_tree(memory)
+    R.begin_step(info)   -- (not the last step's records: a loaded game has none)
     memory.hits = memory.hits or {}
     local list = ai.events()
     local now = ai.time()

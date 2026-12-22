@@ -165,14 +165,14 @@ local function blocks_on()
     return S.alliance_blocks and S.ai_diplomacy
 end
 
--- the classes seen as soldiers (ai.memory's records carry no category and ai.class none either: the types of the
--- soldiers in sight, own and others', fill this cache - a cache per Lua state, not a memory)
-local SOLDIER_TYPE = {}
-local function note_soldiers(ids)   -- the hit points of these soldiers (their types remembered)
+-- the hit points of these soldiers. Their classes are remembered (M.soldier_types: ai.memory's records carry no
+-- category and ai.class none either: the types of the soldiers seen so far, own and others')
+local function note_soldiers(M, ids)
+    M.soldier_types = M.soldier_types or {}
     local cols = ai.get(ids, {"hp", "type"})
     local hp = 0
     for k = 1, #ids do
-        if cols and cols.type and cols.type[k] ~= nil then SOLDIER_TYPE[cols.type[k]] = true end
+        if cols and cols.type and cols.type[k] ~= nil then M.soldier_types[cols.type[k]] = true end
         hp = hp + ((cols and cols.hp and cols.hp[k]) or 0)
     end
     return hp
@@ -187,7 +187,7 @@ local function world_scan(M, view, P, now)
     if ws.t ~= 0 and now - ws.t < 10000 then return end
     ws.t = now
     local ids = ai.units{category = "soldier"}
-    local pw = note_soldiers(ids)
+    local pw = note_soldiers(M, ids)
     local bld = 0
     for _, b in ipairs(view.buildings) do
         bld = bld + b.finished
@@ -207,13 +207,13 @@ local function world_scan(M, view, P, now)
         if p.alive then
             if p.mine == 0 then   -- an ally's units are in sight
                 local sids = ai.seen{player = j, category = "soldier"}
-                power = note_soldiers(sids)
+                power = note_soldiers(M, sids)
                 soldiers = #sids
                 if count_bld then ws.buildings[j] = #ai.seen{player = j, category = "building"} end
             else   -- the soldiers in sight name their types; the memory's mobile records of those types count
-                note_soldiers(ai.seen{player = j, category = "soldier"})
+                note_soldiers(M, ai.seen{player = j, category = "soldier"})
                 for _, r in ipairs(ai.memory{player = j, buildings = false}) do
-                    if SOLDIER_TYPE[r.type] then
+                    if M.soldier_types[r.type] then
                         power = power + (r.hp or 0)
                         soldiers = soldiers + 1
                     end

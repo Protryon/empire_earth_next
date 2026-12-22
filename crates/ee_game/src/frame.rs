@@ -74,6 +74,10 @@ pub fn take_redraw() -> bool {
     REDRAW.swap(false, Ordering::Acquire)
 }
 
+/// Held by the tests that check whether another thread can enter the process's one frame lock.
+#[cfg(test)]
+pub(crate) static LOCK_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -96,6 +100,7 @@ mod tests {
 
     #[test]
     fn frame_actions_and_nonblocking_reads_share_one_recursive_lock() {
+        let _alone = LOCK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
         enter();
         let action = FrameGuard::hold();
         assert!(FrameGuard::try_hold().is_some());

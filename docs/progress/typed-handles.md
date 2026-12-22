@@ -63,6 +63,107 @@ Counts from `grep -rnE "class: u64" crates/ee_sim/src --include=*.rs | wc -l`, 
 
 The four left are not unit classes. `ag.rs` and two in `commands.rs` carry the class of a calamity (see "Traps"), and one in the test host `uc_mock.rs` is a graphic effect.
 
+## Units: `UnitHandle`
+
+The path search (`astar/`) was the pilot for units (lane `rust-paths1`, base `d4fec742cd`). `combat/` followed. The form is the same for the rest of `ee_sim`:
+
+- `UnitHandle` where a unit is certain, `Option<UnitHandle>` where none is allowed. A handle can be stale: no number is issued twice, so a late handle finds nothing. `UnitId`, the arena's key, stays a different type.
+- The arena's lookups (`id_of_handle`, `get_by_handle`, `get_by_handle_mut`, `get2_by_handle_mut`) and `UnitView::from_world_handle` take `impl UnitHandleKey`: a `UnitHandle`, an `Option<UnitHandle>`, or still a `u64`.
+- `Units::key_of(id)` and `UnitView::key()` give a unit's handle. `handle_of` and `UnitView::handle()` still give the `u64`.
+- An active group is `Option<GroupId>`, not the number of its handle.
+- At a border to code that still uses `u64`, convert in the call: `UnitHandle::from_u64(x)` on the way in, `.raw_u64()` or `UnitHandle::opt_u64(x)` on the way out. Do not give the other side a second version of its function.
+- `UnitHandle` sorts as the `u64` did, and `None` before every handle, as 0 did (`unit_handles_sort_as_their_numbers` in `ids.rs`). A sort or a `BTreeMap` keyed on a unit may change its type.
+- Tests take a handle from `units_mut().insert_unit(..)`, or an unissued one from `UnitHandle::fixture(n)`.
+
+To delete at the end:
+
+| What | Where | Goes when |
+| --- | --- | --- |
+| `impl UnitHandleKey for u64` | `ids.rs` | this count is 0 (3,968 now): `git grep -nP '\b(\w+_)?(unit\|target\|handle)s?\d?: *(u64\|usize)\b' -- crates/ee_sim/src/{units,combat,cp,scenario,tech,app,ai}` |
+
+The easiest way to find what still leans on it is to delete the impl and read the compiler's errors.
+
+## Areas, towns and herds
+
+An `EEAIArea*` could be a pathing area (continent, path sector, path sub sector, path area, forest, hill, choke point, rectangle), a computer player's herd or a town. They live in three tables and have three handles in `ids.rs`: `AreaHandle`, `HerdHandle` and `TownHandle`. The path search uses them throughout:
+
+- `AreaRef` is the enum of the three. It is for the places that take any of them: the map's list of areas by serial number, and the functions over the record they share (`contains_in`, `area_bytes`, `AreaSample::at`). A list that holds only pathing areas is a `Vec<Option<AreaHandle>>`. Its entry 0 is always `None`, and a freed id leaves a `None` behind.
+- The neighbour lists of continents, sectors and sub sectors also hold `Option<AreaHandle>`. A damaged save can file a neighbour that does not exist, and the bytes written back must be the same.
+- A lookup in one table takes `impl HandleKey<AreaHandle>` (or `HerdHandle`, `TownHandle`): the handle, an `Option` of it, or still a `u64`. A function over the shared record takes `impl AreaKey`: any of the handles, their `Option`s, `AreaRef`, or still a `u64`. A `u64` is looked up in the towns, then the pathing areas, then the herds, as before.
+- An `AreaRef` can be stale like any handle. Its kind says where to look, not that the object is there: `area_ref_in` answers that.
+
+To delete at the end:
+
+| What | Where | Goes when |
+| --- | --- | --- |
+| `impl HandleKey<_> for u64` | `ids.rs` | this count is 0 (125 now): `git grep -hP '\b(\w+_)?(area\|town\|herd\|forest\|continent\|sector\|sub)s?\d?: *&?(mut )?(\[\|Vec<\|Option<\|&\[)*(u64\|usize)\b' -- crates/ee_sim/src/{units,cp,scenario}` |
+| `impl AreaKey for u64` | `astar/objects.rs` | the same |
+
+## Players, slice by slice
+
+`player: u64` becomes `PlayerHandle`, or `Option<PlayerHandle>` where the old code could pass 0. The order is the network session, the network commands, `ai/`, then `cp/`, `scenario/` and `tech/` together, and `units/` last. `combat/` goes with the path search.
+
+- Typed getters stand beside the integer ones until the last integer caller is gone: `Player::handle` beside `as_handle`, `World::player_key` beside `player_handle`, `PlayerView::key` beside `handle`, `WorldView::player_key` beside `player_handle`, `Roster::resolve_key` beside `resolve`. Changing an integer getter in place spread one slice over 153 files.
+- `PlayerKey` (`ids.rs`) lets a lookup take a `PlayerHandle`, an `Option<PlayerHandle>` or, for now, an integer. Deleting its integer forms at the end finds every caller that is left.
+- List what 0 means in a function before you type its argument. `Some(0)` and `None` were sometimes two answers: `conversion_owner` in `scenario/event.rs` uses `Some(0)` for "the published slot is empty", which becomes `Some(None)`.
+- An improvement for a unit whose owner slot holds no player no longer asks `can_buy`, so it writes no decision trace line. Asking on behalf of player 0 was an accident of the zero handle.
+- `CpHandle`, a computer player's seat, holds a `PlayerHandle` and has no default. A script host without a seat has no bindings either, so the two are one `Option` in its `Config`.
+- In `cp/` the computer player's context (`EeCpPlaceCtx`) and the capture scopes hold a `PlayerHandle`, so no function checks it again.
+- `PlayerQuery::read` takes an `Option<PlayerHandle>`, because many callers read the player from an object that may have none. An edit (`PlayerEdit`), a live player (`EeUnitsPlayerRefs`) and the save code hold a `PlayerHandle`.
+- `register_unplaced_player` and `name_player` return the `PlayerHandle`: a registered player always has one.
+- `Relations` in `units/player_diplomacy.rs` takes an `Option` where 0 meant "the player of this edit", in `view`, `ally` and `sight`.
+- The stored player lists (`EeUnitsPlayerLists`, the allies and the sight sharers) still hold `u64` keys, because saves and tests write 0 and stale entries into them. They convert at the edge.
+- A file import in `tech/civ_session.rs` takes `impl Into<Roster>`: the campaign may call it without a player.
+
+Counts of `grep -rnE "\bplayer: u64" crates/ee_sim/src`: 1,096 at `306193242a`, 1,066 on `d03c25206b` with the network commands and `ai/` done, 911 with `cp/`, `scenario/` and `tech/`, 519 with the player files of `units/`.
+
+### Declared changes: calls without a player
+
+A handle cannot be 0, so a call that could pass player 0 now decides before the call. This list says what the old code did with 0, read from `0237d13ab2`. The tests do not reach most of these cases.
+
+The scenario:
+
+| Case | Before | Now |
+|---|---|---|
+| A stance order whose sender slot is empty | Panicked ("live player") | Does nothing |
+| A stance order whose target slot is empty | Changed the sender's stance toward itself, because 0 meant "this player" | Does nothing |
+| A game result for an empty slot | Panicked ("game result player") | Ends that step without a result |
+
+`ee_game`, where the old call did something:
+
+| Call | Before | Now |
+|---|---|---|
+| `server.rs` `execute_selection` without a local player | Ran the message, with no selection to swap | The same. The first conversion dropped the message; `LocalSelection::server` fixes that and has a test |
+| `world.rs` and `app_direct.rs` `set_stance` (also `gaia_stances`) toward an empty slot | Changed the first player's stance toward itself | Does nothing |
+| `editor_selt_ffi.rs` `reload_tech` for an empty slot | Took the shared wonder bonus from every player, found no tree to reload, then panicked in `remove_killed_units` | Does nothing |
+| `state.rs` `store_player` with 0 and no starting resources | Cleared the staged slot | Leaves the slot. Its three callers pass a new or a loaded player, never 0 |
+
+`ee_game`, where the old call panicked:
+
+| Call | Before | Now |
+|---|---|---|
+| `world.rs` `set_stance` by an empty slot | "live player" | Does nothing |
+| `world.rs` `set_player_game_result` (it has no caller) | "game result player" | Does nothing |
+| `world.rs` `world_add_computers`, the resources of a new computer player | "resource owner" | Skipped. The player was made just before |
+| `world.rs` `world_replace_player`, the allies of an empty slot | "live player" | Skips the slot |
+| `world.rs` `world_create_players`, an empty staged slot | "installed technology tree" | Panics earlier, "loaded player" |
+| `state.rs` `create_loaded`, claiming a slot | "loaded scenario player" | Skipped. `scenario_seats` picks only slots with a player |
+| `editor_selt_ffi.rs` `all_media`, unloading | "live player for mLists" | Does nothing |
+| `editor_selt_ffi.rs` `remove_killed_units` | "unit owner" | Does nothing |
+| `editor_whole_ffi.rs` `plan_wall` | "the tree's tech node" | The same panic, before the new `expect` |
+| `rts/world.rs` `player_checksum` | "checksum player" | Does nothing. Its caller skips empty slots |
+
+`ee_game`, where the old call did nothing or answered "no", as now:
+
+- `can_produce` (`game_actions_ffi.rs`, `ui14a_direct.rs`): false.
+- `add_pending_units`, `release_pending_units` and `all_media` when loading (`editor_selt_ffi.rs`, `app_direct_ops.rs`, `world.rs`, `sim_host.rs`, `unit_sweep.rs`): an empty walk.
+- `player_unit_in` (`hud_views.rs`, `editor_actions_ffi.rs`, `rts/world.rs`, `records.rs`): no unit.
+- `town_contains_in` (`ambient_io.rs`) and `has_human_ally` (`state.rs`): false.
+- `register_areas`, `assign_herds`, `assign_towns` (`ui14a_direct.rs`) and `refresh_town_groups_in` (`ui_game_calls.rs`): no areas.
+- `EventBatch::flare` (`message.rs`) and `EventBatch::message` (`ui15a_direct.rs`): no player with an event list.
+- `refresh_terrain_visibility` (`world.rs`, twice), `remove_ally` (`persist_save.rs`) and `Departure::record` (`world.rs`): nothing to change.
+- `player_clear`, `flare` (`sim_host.rs`), `notify_loaded`, `kill_all`, `restart_towns_in`, `restore_patrols`, `kill_stranded_units`, `player_alloc::delete`, `load_player`, `add_pending` (`editor_whole_ffi.rs`) and `update_population_limit`: the old code already tested for 0 before the call.
+
 ## Traps
 
 - **The name does not decide the type.** Several integers called `goal` or something like it are not goals: the position in a queue, the index of a goal in a dry run, `goal_map` in the path search, a patrol group's key. `goal_target` and `attack_target` return units. `Gather` carries the resource unit.

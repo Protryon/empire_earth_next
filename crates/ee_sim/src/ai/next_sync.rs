@@ -148,7 +148,7 @@ fn sync_dump_uses_rts_slot_order_and_computer_only_fields() {
     cp.fields.lists_mut().centers.push(center);
     cp.fields.mIsStarted = true;
     let a = world.name_player(&mut ai);
-    ai.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(a as usize);
+    ai.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(a.raw());
     world.set_player(crate::ids::PlayerId::new(3).unwrap(), ai);
     let mut human = Box::new(Player::new());
     human.rts.mPlayerID = 1;
@@ -157,20 +157,20 @@ fn sync_dump_uses_rts_slot_order_and_computer_only_fields() {
     let mut dump = Vec::new();
     let mut published = crate::world::view_tests::FakeWorld::default();
     published.rts.mNumPlayers = 3;
-    published.rts.mPlayers[0] = a as usize;
-    published.rts.mPlayers[2] = b as usize;
+    published.rts.mPlayers[0] = a.raw();
+    published.rts.mPlayers[2] = b.raw();
     published.rts.mPlayers[3] = published.rts.mPlayers[0];
     let view = crate::world::WorldView::fixture(&published).in_arena(&world);
     assert_eq!(computer_players(Some(view)), [super::CpHandle(a)]);
     assert!(computer_players(None).is_empty());
     let slots: Vec<_> = view.published_players().map(|p| p.handle()).collect();
-    assert_eq!(slots, [a, b]);
+    assert_eq!(slots, [a.raw_u64(), b.raw_u64()]);
     let expected = ((-31i32 + 12) * 31 * 4 + 5 * 2) as u32;
     assert_eq!(checksum(&world), 0);
     assert_eq!(sync_state_in(&world, slots.iter().copied(), Some(&mut dump)), expected);
     assert_eq!(sync_state_in(&world, slots.into_iter(), None), expected);
     // A stale controller link must never redirect an AI turn to another seat.
-    world.player_by_handle_mut(a).unwrap().objects.mComputerPlayer = ComputerPlayerHandle::from_raw(b as usize);
+    world.player_by_handle_mut(a).unwrap().objects.mComputerPlayer = ComputerPlayerHandle::from_raw(b.raw());
     let view = crate::world::WorldView::fixture(&published).in_arena(&world);
     assert!(computer_players(Some(view)).is_empty());
     assert_eq!(dump, b"AI 3 res=0,0,0,0,-1 popcap=12 danger=0 rc=0:1:0 started=1\nAI 1 res=0,0,0,0,5\n");

@@ -38,7 +38,7 @@ fn standalone_physics_commits_only_the_issuing_worlds_pending_groups() {
         let (_, unit) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let holder = world.name_player(&mut player);
         let group = world.groups_mut().alloc(Group {
-            player: holder,
+            player: holder.raw_u64(),
             kind: GroupKind::Active,
             references: 1,
             units: vec![unit],
@@ -285,7 +285,7 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
     use ee_sim::units::player_lists::{EeUnitsPlayerLists, PlayerList};
     first.update(|w| {
         let mut lists = Box::<EeUnitsPlayerLists>::default();
-        lists[PlayerList::Allies].push(player_a);
+        lists[PlayerList::Allies].push(player_a.raw_u64());
         w.player_by_handle_mut(player_a).unwrap().lists = Some(lists);
     });
     assert_eq!(first.update(|w| notify_flare(w, player_a, (1, 1))), 1);
@@ -304,8 +304,10 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
 
     let mut groups_a = GameGroups::for_owner(&first);
     let mut groups_b = GameGroups::for_owner(&second);
-    let group_a = first.update(|sim_world| group_obj::new(&mut groups_a, GroupKind::Active, player_a, 0, sim_world));
-    let group_b = second.update(|sim_world| group_obj::new(&mut groups_b, GroupKind::Active, player_b, 0, sim_world));
+    let group_a =
+        first.update(|sim_world| group_obj::new(&mut groups_a, GroupKind::Active, player_a.raw_u64(), 0, sim_world));
+    let group_b =
+        second.update(|sim_world| group_obj::new(&mut groups_b, GroupKind::Active, player_b.raw_u64(), 0, sim_world));
     assert_eq!(first.inspect(|w| group_obj::len(w, group_a)), 0);
     assert_eq!(second.inspect(|w| group_obj::len(w, group_b)), 0);
     first.update(|sim_world| group_obj::add(&mut groups_a, group_a, unit_a, sim_world));
@@ -652,7 +654,7 @@ fn effect_holders_survive_handle_reuse_without_releasing_the_replacement() {
 #[test]
 fn connected_store_commits_before_delivery_and_can_reenter_without_holding_the_lock() {
     use ee_sim::world::effects::EffectHandle;
-    use ee_sim::world::game_hooks::{Access, OutputBatch, OutputSink};
+    use ee_sim::world::game_hooks::{Access, LocalHost};
     use ee_sim::world::outputs::Output;
     use std::sync::Mutex;
 
@@ -664,14 +666,17 @@ fn connected_store_commits_before_delivery_and_can_reenter_without_holding_the_l
 
     impl GameWorld for Session {
         fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
-            Access::Connected { store: &self.store, sink: self }
+            Access::Connected(self)
         }
     }
 
-    impl OutputSink for Session {
-        fn deliver(&self, batch: OutputBatch<'_>) {
-            assert_eq!(batch.records().len(), 1);
-            let records = batch.into_records();
+    impl LocalHost for Session {
+        fn store(&self) -> &WorldStore {
+            &self.store
+        }
+        fn deliver(&self, batch: Vec<Output>) {
+            assert_eq!(batch.len(), 1);
+            let records = batch;
             let [Output::DestroyEffect(EffectHandle(id))] = records.as_slice() else { panic!("unexpected batch") };
             let owner: &dyn GameWorld = self;
             let tick = support_session::inspect(owner, World::tick_count);
@@ -697,7 +702,7 @@ fn connected_store_commits_before_delivery_and_can_reenter_without_holding_the_l
 
 #[test]
 fn restored_tick_and_ordered_outputs_match_between_connected_and_standalone_stores() {
-    use ee_sim::world::game_hooks::{Access, OutputBatch, OutputSink};
+    use ee_sim::world::game_hooks::{Access, LocalHost};
     use ee_sim::world::outputs::Output;
     use std::sync::Mutex;
 
@@ -709,13 +714,16 @@ fn restored_tick_and_ordered_outputs_match_between_connected_and_standalone_stor
 
     impl GameWorld for Connected {
         fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
-            Access::Connected { store: &self.store, sink: self }
+            Access::Connected(self)
         }
     }
 
-    impl OutputSink for Connected {
-        fn deliver(&self, batch: OutputBatch<'_>) {
-            self.events.lock().unwrap().extend(batch.into_records());
+    impl LocalHost for Connected {
+        fn store(&self) -> &WorldStore {
+            &self.store
+        }
+        fn deliver(&self, batch: Vec<Output>) {
+            self.events.lock().unwrap().extend(batch);
         }
     }
 
@@ -855,7 +863,7 @@ fn pending_granary(store: &WorldStore) -> (ee_sim::ids::PlayerId, ee_sim::ids::S
         player.buckets[7].count = 1;
         let holder = world.name_player(&mut player);
         let group = world.groups_mut().alloc(Group {
-            player: holder,
+            player: holder.raw_u64(),
             kind: GroupKind::Active,
             references: 1,
             units: vec![handle],
@@ -887,15 +895,15 @@ fn connected_replant_commits_only_after_the_read_only_admission() {
     impl GameWorld for Session {
         fn access(&self, _: &'static std::panic::Location<'static>) -> game_hooks::Access<'_> {
             self.acquisitions.fetch_add(1, Ordering::Relaxed);
-            game_hooks::Access::Connected { store: &self.store, sink: self }
+            game_hooks::Access::Connected(self)
         }
     }
-    impl game_hooks::OutputSink for Session {
-        fn deliver(&self, batch: game_hooks::OutputBatch<'_>) {
-            self.store.update(|w| self.deliver_in(batch, w))
+    impl game_hooks::LocalHost for Session {
+        fn store(&self) -> &game_hooks::WorldStore {
+            &self.store
         }
-        fn deliver_in(&self, batch: game_hooks::OutputBatch<'_>, world: &mut World) {
-            assert!(matches!(batch.records(), [Output::ProposeReplant { .. }, Output::ProposeReplant { .. }]));
+        fn deliver_in(&self, batch: Vec<Output>, world: &mut World) {
+            assert!(matches!(&batch[..], [Output::ProposeReplant { .. }, Output::ProposeReplant { .. }]));
             self.delivered_at.store(self.acquisitions.load(Ordering::Relaxed), Ordering::Relaxed);
             // The decision has released its records before the callback.
             assert!(world.take_outputs().is_none());

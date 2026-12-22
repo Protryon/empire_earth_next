@@ -5,7 +5,7 @@
 #![cfg(not(test))]
 
 use crate::astar::cm_query::PathRegion;
-use crate::ids::UnitClassHandle;
+use crate::ids::{AreaHandle, UnitClassHandle};
 use crate::units::uu_world_ops;
 
 use ee_base::math::types::GeTransformation;
@@ -101,7 +101,8 @@ impl super::uu::SearchTerrain for super::uu_cases::View<'_> {
             .then(|| (region, crate::astar::objects::inspect_continent_in(self.0, region, |c| c.category).unwrap_or(0)))
     }
     fn citizen_flags(&mut self, player: u64) -> i32 {
-        super::player_body::citizen_passability_in(self.0, player)
+        crate::ids::PlayerHandle::from_u64(player)
+            .map_or(0, |player| super::player_body::citizen_passability_in(self.0, player))
     }
     fn surface(&mut self, tile: u64) -> i32 {
         rec::TileSource::Handle(tile).in_world(self.0).map_or(0, |t| TileView::from_tile(t).terrain_type() as i32)
@@ -139,13 +140,19 @@ impl super::uu::SearchTerrain for super::uu_cases::View<'_> {
     fn tile_continent(&mut self, [x, y]: Tile) -> u64 {
         let Some(r) = rec::order_terrain(self.0) else { return 0 };
         let id = r.continent_id_at_in(self.0, crate::astar::continent_grid::TilePoint { x, y });
-        r.continent_of_id(id)
+        AreaHandle::opt_u64(r.continent_of_id(id))
     }
     fn connected_for(&mut self, unit: u64, pair: [u64; 2]) -> bool {
-        crate::astar::cm_unit::connected_for_unit_in(self.0, unit, pair[0], pair[1])
+        let [from, to] = pair.map(AreaHandle::from_u64);
+        crate::astar::cm_unit::connected_for_unit_in(self.0, crate::ids::UnitHandle::from_u64(unit), from, to)
     }
     fn connected(&mut self, pair: [u64; 2], flags: i32) -> bool {
-        crate::astar::cm_queries::are_connected(self.0, pair[0], pair[1], flags)
+        crate::astar::cm_queries::are_connected(
+            self.0,
+            AreaHandle::from_u64(pair[0]),
+            AreaHandle::from_u64(pair[1]),
+            flags,
+        )
     }
     fn drop_point(&mut self, target: u64) -> [f32; 3] {
         uu_world_ops::drop_point(self, target)
@@ -295,8 +302,8 @@ impl UuHost for Session<'_> {
 
 /// Preserve slot zero for GetContinentByID. GetContinentAt treats zero as no continent.
 fn continent_by_id(manager: Option<&crate::astar::cm::EeAStarCmRecord>, id: u16) -> u64 {
-    use crate::astar::cm::EeAStarCmTable;
-    manager.map_or(0, |r| r.tables().tables[EeAStarCmTable::Continents as usize].get(id as usize).copied().unwrap_or(0))
+    let table = crate::astar::cm::EeAStarCmTable::Continents;
+    AreaHandle::opt_u64(manager.and_then(|r| r.table_at(table, id as usize)))
 }
 
 impl super::uu_world::WorldSearch for super::uu_cases::View<'_> {
@@ -346,7 +353,7 @@ impl super::uu_world::WorldSearch for super::uu_cases::View<'_> {
         let regions = map.unit_regions_ref().expect("published unit regions");
         super::uu_world::spacing_candidates([x, y], regions.size(), |rx, ry, units| {
             if let Some(region) = regions.region(rx as u32, ry as u32) {
-                units.extend_from_slice(region);
+                units.extend(region.iter().map(|&unit| crate::ids::UnitHandle::opt_u64(unit)));
             }
         })
     }
@@ -392,7 +399,7 @@ impl UuWorld for Session<'_> {
         let path = {
             crate::astar::pm_entry::find_path(
                 self.0,
-                unit,
+                crate::ids::UnitHandle::from_u64(unit),
                 map,
                 (from[0], from[1]),
                 (to[0], to[1]),

@@ -152,7 +152,7 @@ impl ae::AreaEffectHost for ModifierOwner<'_> {
 }
 
 /// Shared media resources only. The session owns all live effects.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct AreaRecords {
     pub(crate) graphics: std::sync::Arc<crate::geom::graphic_store::GraphicLibrary>,
     pub(crate) graphic_effects: std::sync::Arc<crate::world::graphic_effects::GraphicEffects>,
@@ -165,24 +165,13 @@ pub struct AreaEffects {
     pub effects: EffectRecords,
 }
 
-impl std::fmt::Debug for AreaRecords {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("AreaRecords").finish_non_exhaustive()
-    }
-}
-
 /// Each record keeps its key until its final owner releases it.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct EffectRecords {
     objects: BTreeMap<AreaEffectHandle, AreaEffectHead>,
     pub(crate) keys: crate::ids::KeyIssuer<AreaEffectHandle>,
 }
 
-impl std::fmt::Debug for EffectRecords {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("EffectRecords").field("len", &self.objects.len()).finish()
-    }
-}
 impl EffectRecords {
     pub fn insert(&mut self, object: AreaEffectHead) -> AreaEffectHandle {
         let id = self.keys.issue();
@@ -347,8 +336,8 @@ fn relation_in(world: &crate::World, player: i32, other: i32) -> i32 {
     let at = |i: i32| super::area_manager::player_at(world, i as usize);
     let p = at(player);
     let q = at(other);
-    let a = p.map_or(0, |v| v.handle());
-    let b = q.map_or(0, |v| v.handle());
+    let a = p.map(|v| v.key());
+    let b = q.map(|v| v.key());
     let mut bits = if a == b { ae::EE_AREA_EFFECT_SAME | ae::EE_AREA_EFFECT_ALLIED } else { 0 };
     if a != b && world.player_by_handle(a).zip(world.player_by_handle(b)).is_some_and(|(p, q)| p.is_allied_with(q)) {
         bits |= ae::EE_AREA_EFFECT_ALLIED;
@@ -1250,8 +1239,8 @@ mod tests {
         terrain.height = 2;
         terrain.sub_sector_ids = Some(vec![1, 2, 0, 0].into());
         let tables = &mut terrain.tables_mut().tables;
-        tables[Table::PathAreas as usize] = vec![0];
-        tables[Table::PathSubSectors as usize] = vec![0];
+        tables[Table::PathAreas as usize] = vec![None];
+        tables[Table::PathSubSectors as usize] = vec![None];
         for y in 0..2 {
             let (index, _) = map.take_next_tile(0.).unwrap();
             map.set_grid_slot(0, y, Some(index));
@@ -1264,8 +1253,8 @@ mod tests {
             let record = &mut world.areas_mut().sub_mut(sub).unwrap().rec;
             record.is_stale = false;
             record.path_area_id = region;
-            tables[Table::PathAreas as usize].push(area);
-            tables[Table::PathSubSectors as usize].push(sub);
+            tables[Table::PathAreas as usize].push(Some(area));
+            tables[Table::PathSubSectors as usize].push(Some(sub));
         }
         world.install_map(map);
         crate::astar::pm::install_standalone(&mut world, terrain);
@@ -1394,7 +1383,7 @@ mod tests {
     fn silent_areas_release_together_after_any_queued_observer_sees_the_first_owner() {
         use crate::world::{
             effects::EffectHandle,
-            game_hooks::{Access, OutputBatch, OutputSink, WorldStore},
+            game_hooks::{Access, LocalHost, WorldStore},
         };
         use std::sync::atomic::{AtomicUsize, Ordering};
         struct Probe {
@@ -1407,15 +1396,15 @@ mod tests {
         impl GameWorld for Probe {
             fn access(&self, _: &'static Location<'static>) -> Access<'_> {
                 self.edits.fetch_add(1, Ordering::SeqCst);
-                Access::Connected { store: &self.store, sink: self }
+                Access::Connected(self)
             }
         }
-        impl OutputSink for Probe {
-            fn deliver(&self, batch: OutputBatch<'_>) {
-                self.store.update(|world| self.deliver_in(batch, world));
+        impl LocalHost for Probe {
+            fn store(&self) -> &WorldStore {
+                &self.store
             }
-            fn deliver_in(&self, batch: OutputBatch<'_>, sim_world: &mut crate::World) {
-                assert_eq!(batch.into_records().len(), 1);
+            fn deliver_in(&self, batch: Vec<crate::world::outputs::Output>, sim_world: &mut crate::World) {
+                assert_eq!(batch.len(), 1);
                 self.callbacks.fetch_add(1, Ordering::SeqCst);
                 {
                     let w = &mut *sim_world;
@@ -1621,8 +1610,8 @@ mod tests {
             owner.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(unit as usize);
             world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
             let player = world.register_unplaced_player(owner);
-            crate::units::uu_body::mark_generated(world, player);
-            world.take_player_by_addr(player as usize).unwrap();
+            crate::units::uu_body::mark_generated(world, player.raw_u64());
+            world.take_player_by_addr(player.raw()).unwrap();
         });
         session.inspect(|w| assert_eq!(w.units().get(id).unwrap().complex.mAreaEffects.items, [morale, healing]));
         session.inspect(|w| {

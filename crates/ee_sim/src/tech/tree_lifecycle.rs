@@ -1,6 +1,7 @@
 //! Player trees own epoch and node records, but share class data and buttons
 //! with the database. Never hold the tech store over a media callback.
 use super::*;
+use crate::ids::PlayerHandle;
 use crate::tech::store::TechStore;
 
 pub const PREHISTORIC_AGE: i32 = 30145;
@@ -91,8 +92,11 @@ impl TechStore {
     }
 
     fn retire_node(&mut self, id: TechNodeId) {
-        // ClearClassCosts also clears the table shared with the master tree.
-        if let Some(data) = self.node_data_mut(id) {
+        if self.node_data(id).is_some_and(|data| data.own) {
+            let data = self.fields(id).mData.expect("node data");
+            self.remove_data(data);
+        } else if let Some(data) = self.node_data_mut(id) {
+            // ClearClassCosts also clears the table shared with the master tree.
             data.classes.costs.clear();
         }
         self.remove_node(id);
@@ -106,7 +110,7 @@ impl crate::World {
         self.tech_mut().delete_data(node);
         let fields = self.tech().fields(node);
         if fields.mIsUnitMediaLoaded {
-            assert_eq!(TreeOwner(fields.mTree.expect("player tree")).read(self, 0), 0, "loaded unit technology");
+            assert_eq!(TreeOwner(fields.mTree.expect("player tree")).read(self, None), None, "loaded unit technology");
         }
         self.tech_mut().remove_node(node);
     }
@@ -158,7 +162,7 @@ enum Step {
 }
 
 enum Release {
-    Class { player: u64, class: i32 },
+    Class { player: PlayerHandle, class: i32 },
     Button(ButtonSwap),
 }
 
@@ -208,8 +212,7 @@ impl TreeLifecycle {
                     self.work.push(Step::Buttons(id, ClassButtons::default()));
                     let node = world.tech().fields(id);
                     if node.mIsUnitMediaLoaded {
-                        let player = tree_owner_in(world, node.mTree.expect("player tree"));
-                        if player != 0 {
+                        if let Some(player) = tree_owner_in(world, node.mTree.expect("player tree")) {
                             let class = world.tech().node_data(id).expect("loaded unit technology").fields.mUnitClass;
                             return Some(Release::Class { player, class });
                         }
@@ -233,7 +236,7 @@ impl TreeLifecycle {
             match release {
                 Release::Class { player, class } => crate::units::host_fwd::player_class_media(
                     owner,
-                    player,
+                    player.raw_u64(),
                     class,
                     crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
                     sim_world,
@@ -288,7 +291,7 @@ mod tests {
         for (expected_player, expected_class) in [(7, 1), (9, 2), (9, 3)] {
             match owner.update(|world| release.advance(world)) {
                 Some(Release::Class { player, class }) => {
-                    assert_eq!((player, class), (expected_player, expected_class))
+                    assert_eq!((player.raw(), class), (expected_player, expected_class))
                 }
                 Some(Release::Button(swap)) => panic!("unexpected button release {:?}", swap.asset),
                 None => panic!("missing media release"),
@@ -410,5 +413,23 @@ mod tests {
         assert!(s.node(copy).is_none());
         assert!(s.node_data(id).unwrap().classes.costs.is_empty());
         assert_eq!(s.data_count(), 1);
+    }
+
+    #[test]
+    fn a_node_s_own_data_goes_with_it_and_leaves_the_shared_costs() {
+        let mut s = TechStore::default();
+        let shared = s.new_data();
+        s.data_mut(shared).unwrap().classes.costs.push((17, [3; 7]));
+        let node = s.new_node(false);
+        s.fields_mut(node).mData = Some(shared);
+        s.own_data(node).fields.mUnitClass = 5;
+        let own = s.fields(node).mData.unwrap();
+        assert_ne!(own, shared);
+        s.own_data(node).fields.mNameID = 6;
+        assert_eq!((s.fields(node).mData, s.data_count()), (Some(own), 2));
+        s.retire_node(node);
+        assert!(s.data(own).is_none());
+        let shared = s.data(shared).unwrap();
+        assert_eq!((shared.fields.mUnitClass, shared.classes.costs.len()), (0, 1));
     }
 }

@@ -40,14 +40,14 @@ impl Log {
     }
 }
 impl Cinematic for Log {
-    fn in_cinematic(&mut self) -> bool {
+    fn in_cinematic(&mut self, _: &crate::World) -> bool {
         self.log.push(Check);
         self.cinematic
     }
-    fn set_in_cinematic(&mut self, enabled: bool) {
+    fn set_in_cinematic(&mut self, enabled: bool, _: &mut crate::World) {
         self.cinematic = enabled
     }
-    fn transition<R>(&mut self, step: impl FnOnce(&mut Transition<'_, '_>) -> R, _sim_world: &mut crate::World) -> R {
+    fn transition<R>(&mut self, step: impl FnOnce(&mut Transition<'_>) -> R, _sim_world: &mut crate::World) -> R {
         let result = step(
             &mut crate::scenario::world_views::ScenarioEdit::new(&mut self.fixture.world, None)
                 .transition(self.fixture.id),
@@ -72,7 +72,7 @@ impl Cinematic for Log {
         }
         result
     }
-    fn num_players(&mut self) -> u32 {
+    fn num_players(&mut self, _: &crate::World) -> u32 {
         self.players
     }
     fn restore_camera(&mut self, _sim_world: &mut crate::World) {
@@ -80,7 +80,7 @@ impl Cinematic for Log {
         self.log.push(Restore(f.mSavedCameraMode, f.mSavedZoom))
     }
     fn restore_game_speed(&mut self, _sim_world: &mut crate::World) {}
-    fn save_game_speed(&mut self) {}
+    fn save_game_speed(&mut self, _: &mut crate::World) {}
     fn save_camera(&mut self, _sim_world: &mut crate::World) {
         let mode = self.mode;
         self.manager().fields.mSavedCameraMode = mode
@@ -229,7 +229,7 @@ fn published_player(
     player: &mut crate::world::Player,
 ) -> crate::world::view_tests::FakeWorld {
     let mut scene = crate::world::view_tests::FakeWorld::default();
-    scene.rts.mPlayers[1] = world.name_player(player) as usize;
+    scene.rts.mPlayers[1] = world.name_player(player).raw();
     scene.rts.mNumPlayers = 2;
     scene
 }
@@ -284,8 +284,8 @@ fn cinematic_cleanup_uses_published_wonders_and_preserves_other_messages() {
     m.fields.mCinematicStartTime = 50.;
     m.messages.resize(2);
     m.messages.items[1].mFields.mIsCinematic = true;
-    let view = crate::world::WorldView::fixture(&scene);
-    crate::scenario::world_views::ScenarioEdit::new(world, Some(view)).transition(fixture.id).finish_messages(13);
+    let header = scene.publish_in(world);
+    crate::scenario::world_views::ScenarioEdit::new(world, Some(header)).transition(fixture.id).finish_messages(13);
     let m = world.scenario().manager(fixture.id).unwrap();
     assert_eq!(m.fields.mCinematicStartTime, 0.);
     assert_eq!(m.messages.items.len(), 1);

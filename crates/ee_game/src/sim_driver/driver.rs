@@ -132,11 +132,15 @@ struct Out {
     load_failure: String,
     /// --games: the process's stderr while a game's own is in place
     process_stderr: Option<super::stdio::SavedStderr>,
+    /// --games: the game's number in the batch.
+    game: usize,
 }
 
 #[derive(Default)]
 struct Run {
     finished: bool,
+    /// The lobby's settings as set.
+    chosen: Vec<Chosen>,
     outcome: String,
     samples: Vec<Sample>,
     defeats: Vec<Defeat>,
@@ -168,6 +172,8 @@ struct Ticks {
     checksum_lines: u32,
     checksum_last_pt: u32,
     next_tick_dump: usize,
+    /// The log has the line that every tick is checked for non-finite values.
+    finite_noted: bool,
 }
 
 struct Times {
@@ -195,9 +201,6 @@ pub struct Driver {
     observe_ticks: std::sync::atomic::AtomicBool,
     ticks: Mutex<Ticks>,
     times: Mutex<Times>,
-    chosen: Mutex<Vec<Chosen>>,
-    left_game: Mutex<bool>,
-    game_index: Mutex<usize>,
 }
 
 static DRIVER: OnceLock<Driver> = OnceLock::new();
@@ -240,6 +243,7 @@ pub fn install(
         preamble_log: Vec::new(),
         load_failure: String::new(),
         process_stderr: None,
+        game: 0,
     };
     if !batch && !options.trace.is_empty() {
         out.trace = Some(open(&options.trace).map_err(|_| format!("cannot write {}", options.trace))?);
@@ -291,11 +295,9 @@ pub fn install(
             checksum_lines: 0,
             checksum_last_pt: 0,
             next_tick_dump: 0,
+            finite_noted: false,
         }),
         times: Mutex::new(Times { start, phase: start, game: None, phases: Vec::new() }),
-        chosen: Mutex::new(Vec::new()),
-        left_game: Mutex::new(false),
-        game_index: Mutex::new(0),
     };
     DRIVER.set(d).map_err(|_| "the driver is installed twice".to_string())?;
     Ok(DRIVER.get().expect("set"))
@@ -424,7 +426,6 @@ impl Driver {
     /// The report to --report (through a temporary file) or stdout.
     pub fn write_report(&self, code: i32, error: &str) {
         let options = self.opt().clone();
-        let chosen = lock(&self.chosen).clone();
         let (wall, wall_game, phases) = {
             let t = lock(&self.times);
             (t.start.elapsed().as_secs_f64(), t.game.map(|g| g.elapsed().as_secs_f64()), t.phases.clone())
@@ -434,7 +435,7 @@ impl Driver {
             let run = lock(&self.run);
             report::report(&ReportInput {
                 options: &options,
-                chosen: &chosen,
+                chosen: &run.chosen,
                 outcome: &run.outcome,
                 error,
                 wall_seconds: wall,
@@ -473,7 +474,7 @@ impl Driver {
 
     /// The world's sample (under the world lock: the physics thread's, or the driver's read lock).
     fn take_sample(&self, owner: &crate::sim_world::WorldCell, sim_world: &ee_sim::World) -> Sample {
-        let p = self.game.physics(owner);
+        let p = self.game.physics(owner, sim_world);
         let wall = lock(&self.times).game.map_or(0.0, |g| g.elapsed().as_secs_f64());
         let mut s = Sample { game_ms: p.game_ms, pt: p.pt, wall, players: Vec::new() };
         let Some(w) = ee_sim::world::WorldView::from_world(sim_world) else { return s };
@@ -570,11 +571,10 @@ impl Driver {
 
     /// --dump-tick: the state dumps after the first physics tick at or after their game ms; --assert-finite's check.
     pub fn tick_dump(&self, owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-        let p = self.game.physics(owner);
+        let p = self.game.physics(owner, sim_world);
         let ms = p.game_ms;
         if self.assert_finite() {
-            static FIRST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
-            if FIRST.swap(false, std::sync::atomic::Ordering::Relaxed) {
+            if !std::mem::replace(&mut lock(&self.ticks).finite_noted, true) {
                 self.note(&format!("FINITE checking every physics tick from game ms {ms}"));
             }
             if let Some(what) = self.game.first_non_finite(sim_world) {
@@ -608,7 +608,7 @@ impl Driver {
         sim_world: &mut ee_sim::World,
     ) {
         self.game.close_scenario_dialog(owner, sim_world);
-        let physics = self.game.physics(owner);
+        let physics = self.game.physics(owner, sim_world);
         self.checksum_line(owner, physics.pt, sim_world);
         let time = physics.game_ms;
         let options = self.opt().clone();
@@ -819,7 +819,7 @@ impl Driver {
             }
         }
         // the end of the run (tools/harness/ai_game.py's rules)
-        if self.game.physics(owner).game_over {
+        if self.game.physics(owner, sim_world).game_over {
             self.finish_game(owner, scope.token(), shared, "game-end", sim_world);
             return;
         }
@@ -882,7 +882,7 @@ impl Driver {
                 let class = self.game.top_form_class();
                 self.fail(&format!("timed out waiting for {what} (top form {top} {class})"));
             }
-            sleep_ms(50);
+            sleep_ms(5);
         }
     }
 
@@ -923,9 +923,8 @@ impl Driver {
             self.wait_for(&format!("{label} to stick"), 20.0, || {
                 self.game.combo_lines(control).is_some_and(|(_, s)| s == index as i32)
             });
-            sleep_ms(200); // the lobby's update round trip through the local server
         }
-        lock(&self.chosen).push(Chosen {
+        lock(&self.run).chosen.push(Chosen {
             control,
             label: label.to_string(),
             value: value.to_string(),
@@ -950,10 +949,11 @@ impl Driver {
         let n = options.computers;
         let filled = |c: i32| self.game.combo_lines(c).is_some_and(|(l, _)| !l.is_empty());
         self.wait_for("the lobby's combos", 60.0, || {
-            // each combo there and filled: the slots' lines come with the local server's first lobby update
-            (0..VISIBLE_SLOTS).all(|k| filled(PLAYER_TYPE + k)) && [177, 179, 207].iter().all(|&c| filled(c))
+            // set up by the local server's updates, each combo there and filled
+            self.game.lobby_ready()
+                && (0..VISIBLE_SLOTS).all(|k| filled(PLAYER_TYPE + k))
+                && [177, 179, 207].iter().all(|&c| filled(c))
         });
-        sleep_ms(1500); // the local server's readiness and queued lobby updates (the harness waits 3 s)
         let mut choice = |name: &str| {
             let k = self.game.engine_choice(name);
             if k >= 0 {
@@ -983,8 +983,7 @@ impl Driver {
         for (control, value) in &list {
             self.select(*control, value, &format!("control {control}"), session_cell);
         }
-        sleep_ms(1000);
-        let chosen = lock(&self.chosen).clone();
+        let chosen = lock(&self.run).chosen.clone();
         for c in &chosen {
             if !self.game.combo_lines(c.control).is_some_and(|(_, s)| s == c.index) {
                 self.fail(&format!("lobby selection of control {} changed after setting it", c.control));
@@ -1068,10 +1067,10 @@ impl Driver {
         self.wait_form(FORM_LOBBY, 120.0);
         self.note("UI lobby (scenario)");
         self.wait_for("the lobby's game type box", 60.0, || {
-            self.game.combo_lines(175).is_some_and(|(l, _)| l.len() > 2)
+            self.game.lobby_ready()
+                && self.game.combo_lines(175).is_some_and(|(l, _)| l.len() > 2)
                 && self.game.combo_lines(207).is_some_and(|(l, _)| !l.is_empty())
         });
-        sleep_ms(1500);
         if !session_cell.command(|sim_world| self.game.combo_select(175, 2, sim_world)) {
             self.fail("--scenario: no game type box on the lobby");
         }
@@ -1180,11 +1179,11 @@ impl Driver {
                 self.note(&format!("UI form {top}"));
             }
             last = top;
-            let p = self.game.physics(session_cell);
+            let p = self.game.physics_seen(session_cell);
             if top == FORM_GAME && p.present && p.timer_running {
                 self.game.set_run(true);
             }
-            self.game.editor_up(&session_cell.shared())
+            self.game.editor_up(session_cell)
         });
         self.game.set_run(false);
         sleep_ms(2000); // the editor's own posted work before the script's first step
@@ -1222,14 +1221,13 @@ impl Driver {
     fn reset_run(&self) {
         *lock(&self.run) = new_run();
         lock(&self.out).load_failure.clear();
-        lock(&self.chosen).clear();
         self.observe_ticks.store(false, std::sync::atomic::Ordering::Release);
         lock(&self.times).game = None;
     }
 
     /// --games: the next game's options, files and stderr in place.
     fn begin_game(&self, index: usize, game: &Options, after_game: bool, session_cell: &crate::sim_world::WorldCell) {
-        *lock(&self.game_index) = index;
+        lock(&self.out).game = index;
         *self.opt() = game.clone();
         self.reset_run();
         session_cell.command(|sim_world| {
@@ -1301,7 +1299,7 @@ impl Driver {
             }
         }
         let outcome = lock(&self.run).outcome.clone();
-        let index = *lock(&self.game_index);
+        let index = lock(&self.out).game;
         let what = if code == 2 {
             "error".to_string()
         } else if outcome.is_empty() {
@@ -1318,8 +1316,7 @@ impl Driver {
     fn switches(&self) -> EeSimDriverSwitches {
         let o = self.opt();
         EeSimDriverSwitches {
-            seed_set: i32::from(o.load_save.is_empty()),
-            seed: o.seed as u32,
+            seed: o.load_save.is_empty().then_some(o.seed as u32),
             port_offset: if o.port_offset >= 0 { o.port_offset as i32 } else { -1 },
             scenario_dialogs: !o.scenario.is_empty() || !o.campaign.is_empty(),
         }
@@ -1334,10 +1331,9 @@ impl Driver {
     }
 
     /// The main menu to the end of the game, then the report -> the exit code (0, 3 at the wall timeout, 5 a save
-    /// not copied).
-    fn play_game(&self, session_cell: &'static crate::sim_world::WorldCell) -> i32 {
+    /// not copied). `left`: another game was left for this one.
+    fn play_game(&self, left: bool, session_cell: &'static crate::sim_world::WorldCell) -> i32 {
         let mut code = 0;
-        let left = std::mem::replace(&mut *lock(&self.left_game), false);
         self.phase(if left { "leave" } else { "startup" });
         let options = self.opt().clone();
         for k in 0..options.saves.len() {
@@ -1376,13 +1372,17 @@ impl Driver {
             if !failure.is_empty() {
                 self.fail(&format!("load failed: {failure}"));
             }
-            let p = self.game.physics(session_cell);
+            let p = self.game.physics_seen(session_cell);
             self.game.top_form() == FORM_GAME
                 && p.present
                 && p.timer_running
                 && self.world_ready(session_cell, loaded, expected)
         });
-        sleep_ms(500);
+        if loaded {
+            sleep_ms(500);
+        } else {
+            self.wait_for("the loading's threads", 60.0, || self.game.loading_settled(session_cell));
+        }
         let scope = crate::sim_world::WorldScope::write_session(session_cell);
         let (count, current) = {
             let w = scope.view();
@@ -1410,7 +1410,7 @@ impl Driver {
                     session_cell.command(|world| super::sim_host::restore_local_seat(local, &mut self.opt(), world));
                 }
             }
-            let p = self.game.physics(session_cell);
+            let p = self.game.physics_seen(session_cell);
             let what = if !options.campaign.is_empty() {
                 &options.campaign
             } else if scenario {
@@ -1474,7 +1474,7 @@ impl Driver {
         }
         self.game.set_run(false);
         sleep_ms(50);
-        if self.game.physics(session_cell).present {
+        if self.game.physics_seen(session_cell).present {
             // the final state (the physics thread has stopped between two communications ticks)
             let s = session_cell.command(|sim_world| self.take_sample(session_cell, sim_world));
             let mut run = lock(&self.run);
@@ -1518,7 +1518,6 @@ impl Driver {
     /// --games: the game left as a player leaves it, then the post-game summary's exit, back to the single player
     /// menu, settled.
     fn leave_game(&self, session_cell: &crate::sim_world::WorldCell) {
-        *lock(&self.left_game) = true;
         self.game.cancel_game();
         let mut last = 0;
         let mut exited = false; // (the summary's exit once: a second close, still queued, would close the next form)
@@ -1539,16 +1538,9 @@ impl Driver {
             }
             (top == FORM_SINGLE || top == FORM_MAIN) && exited
         });
-        // (the menu settled: the form on top for 300 ms; a click into a form still opening was lost)
-        let mut since = Instant::now();
-        let mut top = self.game.top_form();
+        // (what leaving posted to the interface handled; a click into a form still opening was lost)
         self.wait_for("the single player menu to settle", 30.0, || {
-            let now = self.game.top_form();
-            if now != top {
-                top = now;
-                since = Instant::now();
-            }
-            (top == FORM_SINGLE || top == FORM_MAIN) && since.elapsed() > Duration::from_millis(300)
+            self.game.interface_idle() && matches!(self.game.top_form(), FORM_SINGLE | FORM_MAIN)
         });
     }
 
@@ -1588,7 +1580,7 @@ impl Driver {
         }
         self.wait_form(FORM_MAIN, 300.0);
         if !self.batch {
-            let code = self.play_game(session_cell);
+            let code = self.play_game(false, session_cell);
             self.quit(code);
         }
         let mut played = false; // a game ran and was not left yet
@@ -1598,12 +1590,12 @@ impl Driver {
                 Err(e) => self.marker(&format!("EE-SIM GAME {k} END 64 bad-options {e}")),
                 Ok(game) => {
                     self.begin_game(k, &game, played, session_cell);
-                    if played {
+                    let left = std::mem::replace(&mut played, true);
+                    if left {
                         self.leave_game(session_cell); // (a failure here is this game's: its report has the error)
                     }
-                    played = true;
                     self.start_game_output();
-                    let code = self.play_game(session_cell);
+                    let code = self.play_game(left, session_cell);
                     let code = self.end_game_output(code);
                     if code != 0 {
                         self.quit(code); // a wall timeout leaves a game running: the rest in a new process

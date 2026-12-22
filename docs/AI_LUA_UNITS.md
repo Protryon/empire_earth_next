@@ -225,6 +225,7 @@ C++ summary if its cost says so (§8, L4).
 | `id`, `type` (class id), `player`, `category` | yes | yes | |
 | `x`, `y` (tile), `px`, `py` (centi-tiles) | yes | yes | |
 | `hp`, `hp_max` | yes | yes | a human sees an enemy's health bar |
+| `power`, `power_max` | own | no | Current and maximum power in game points. Both are absent on units with no positive maximum. An accepted `ai.cast` order can still fail to spend power. |
 | `built` (buildings), `progress_pct` (going up) | yes | `built` only | |
 | `action` (`idle`, `move`, `attack`, `gather`, `build`, `repair`, `garrisoned`, `carried`, `produce`, `heal`, `convert`, `flee`) | yes | `move`, `attack`, `idle` only (what the animation shows) | |
 | `goal` (the goal kind), `target` (id), `tx`, `ty` (its place) | yes | no | an enemy's target is what Age of AI's counterfire read (counterfire.c:71-75), and a human cannot see it |
@@ -545,8 +546,11 @@ open question: is rebuilding enough?
 - `idle` `{unit}` (from UnitGoalDone, EEComputerPlayer.cpp:5853, when the last goal ends);
 - `built` `{unit, type}` (UnitCompleted :562);
 - `trained` `{unit, type, at}`;
-- `swapped` `{old, new}` (UnitsSwapped :5016);
-- `converted` `{unit, to}` (a unit lost to a priest; a unit gained is `trained` with `at = 0`);
+- `swapped` carries `unit` (the old ID), `new` and `type`. Upgrades and priest conversions can both
+  deliver this event. For conversions the receiving side also sees `created`. An old ID may resolve
+  to a visible enemy via `ai.unit`. Check `player` before retaining a unit in a group.
+- `converted` carries `unit`, optionally `killer` and `type` when a removal observes a living unit
+  with a different owner. A priest conversion via `swapped` can occur without this event.
 - `enemy_seen` `{player, x, y, count}` (the first sight of a player's units in a 20 s window);
 - `flare` `{player, x, y}` (an ally's flare, EEComputerPlayer::FlareReceived; the classic's CombatManager::Attack at the
   tile);
@@ -910,6 +914,12 @@ took (`memory.hits`) for the raid answer.
 
 **The EENU save check (2026-11-09):** with `EE_AI_SAVE_CHECK=1` every save of the units block decodes into a fresh
 state and encodes it again; `next.savecheck units=same|DIFFERENT bytes= held= events= memory= trades=` in the trace.
+
+**What a script keeps outside `memory` (2026-12-22):** a loaded game has the memory and nothing else. With
+`EE_AI_RELOAD=1` every turn runs in a new script host restored from the memory, as after a load, so a script that
+decides on a module local plays another game. Play a seed with and without it (`tools/sim.py --checksum-trace FILE`):
+the first line that differs is the turn that read the local. `ai.class` answers with the player's improvements, so its
+records are no constants either: read them through `lib/classes.lua` when they are kept.
 
 **Foundations and fields (2026-11-09):** `ai.build`'s foundation lives in the player's pending list until a builder
 reaches it (not in the world's unit lookup): `ai.unit(id)` now finds it there (the record says `pending = true`,

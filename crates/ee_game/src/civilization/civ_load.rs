@@ -30,8 +30,15 @@ pub(crate) fn load_civilization<C: Cpp + ?Sized>(
     c.civl_directory(user, EeScreensShimOut::of(&mut d));
     let mut file_name = n.to_vec();
     file_name.extend_from_slice(CIV_KEY);
+    let added = files.mods().file(n).filter(|_| !user);
     let mut path = d.clone();
     path.extend_from_slice(&file_name);
+    if let Some(bytes) = added {
+        let read = ee_sim::tech::civ_file::read_file(files.tables(), files.rules(), bytes, &file_name);
+        let result = finish(c, read, out_name, upgrades);
+        c.civl_capture(EeScreensShimText::of(n), user, result, out_name, upgrades, files.recording());
+        return result;
+    }
     let mut file = ee_base::fs::FileHandle::NULL;
     c.civl_global_close();
     if c.civl_find(EeScreensShimText::of(&path), EeScreensShimFileOut::of(&mut file)).is_err() {
@@ -51,19 +58,46 @@ pub(crate) fn load_civilization<C: Cpp + ?Sized>(
             }
         }
         let read = ee_sim::tech::civ_file::read_file(files.tables(), files.rules(), &bytes, &file_name);
-        result = read.result as i32;
-        if let Some(text) = &read.name {
-            c.civl_set_name(out_name, EeScreensShimText::of(text));
-        }
-        upgrades.extend_from_slice(&read.upgrades);
-        if let Some(error) = read.error.as_ref().filter(|e| !e.is_empty()) {
-            c.civl_message(EeScreensShimText::of(error));
-        }
+        result = finish(c, read, out_name, upgrades);
     }
     c.civl_close(file);
     c.civl_delete(file);
     c.civl_capture(EeScreensShimText::of(n), user, result, out_name, upgrades, files.recording());
     result
+}
+
+/// What was read given to the caller, a parse error shown -> the read's result.
+fn finish<C: Cpp + ?Sized>(
+    c: &mut C,
+    read: ee_sim::tech::civ_file::CivFile,
+    out_name: usize,
+    upgrades: &mut Vec<u32>,
+) -> i32 {
+    if let Some(text) = &read.name {
+        c.civl_set_name(out_name, EeScreensShimText::of(text));
+    }
+    upgrades.extend_from_slice(&read.upgrades);
+    if let Some(error) = read.error.as_ref().filter(|e| !e.is_empty()) {
+        c.civl_message(EeScreensShimText::of(error));
+    }
+    read.result
+}
+
+/// Each premade civilization's file name and its upgrades, sorted, for `CivilizationMods::premades`. One whose file
+/// cannot be read is not there.
+pub(crate) fn premades(files: &ee_sim::tech::capture_rec::CivilizationFiles) -> Vec<(String, Vec<u32>)> {
+    let read = |entry: &ee_sim::tech::civ::EeTechCivEntry| {
+        let name = ee_sim::tech::civ::c_bytes(&entry.mFileName);
+        let file = [name.as_slice(), CIV_KEY].concat();
+        let bytes = match files.mods().file(&name) {
+            Some(bytes) => bytes.to_vec(),
+            None => crate::gamecpp::db_text::read_data_file(&[b"Civilizations\\", file.as_slice()].concat())?,
+        };
+        let mut read = ee_sim::tech::civ_file::read_file(files.tables(), files.rules(), &bytes, &file);
+        read.upgrades.sort_unstable();
+        (read.result == 0).then(|| (String::from_utf8_lossy(&name).into_owned(), read.upgrades))
+    };
+    files.tables().premade_civilizations().iter().filter_map(read).collect()
 }
 
 /// Try the game directory first. Both loads share their outputs because a
@@ -139,6 +173,30 @@ mod tests {
             ),
             "{calls}"
         );
+    }
+
+    #[test]
+    fn a_mod_s_civilization_needs_no_file() {
+        let mut world = ee_sim::World::new();
+        let declared = ee_data::traits::DeclaredCivilization {
+            file: "Napaj".into(),
+            text: [0u32, 1, 9].map(u32::to_le_bytes).concat(),
+            computers: None,
+        };
+        let mods = ee_data::traits::CivilizationMods { declared: vec![declared], ..Default::default() };
+        world.install_data(std::sync::Arc::new(ee_data::tables::SimulationData {
+            civilizations: mods.into(),
+            ..Default::default()
+        }));
+        let files = ee_sim::tech::capture_rec::CivilizationFiles::from_world(&world);
+        let mut upgrades = Vec::new();
+        let mut fake = Fake::default();
+        assert_eq!(load_civilization(&mut fake, &files, b"napaj", false, 3, &mut upgrades), 0);
+        assert_eq!(upgrades, [9]);
+        assert!(!fake.calls().contains("civl_open"));
+        // the player's own folder has only what is in it
+        load_civilization(&mut fake, &files, b"napaj", true, 3, &mut upgrades);
+        assert!(fake.calls().contains("civl_open"));
     }
 
     #[test]

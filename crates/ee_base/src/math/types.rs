@@ -3,8 +3,7 @@
 //! They are `#[repr(C)]` because their layout is load-bearing: they sit inside `#[repr(C)]` records whose byte
 //! offsets are asserted and read by offset (`ee_sim::records`' world, game state and environment fields,
 //! `GeViewport` and its word-for-word golden in `ee_render::ge::golden_visible`, `ee_game`'s terrain and camera
-//! records), and `quantized_table_index` finds a vector by its byte offset in the table. Nothing uploads them to
-//! the GPU as bytes: the renderer converts them to its own vertex types.
+//! records). Nothing uploads them to the GPU as bytes: the renderer converts them to its own vertex types.
 
 /// `GE2DPoint` (sizeof 8).
 #[repr(C)]
@@ -102,14 +101,6 @@ pub struct GeColor {
     pub red: f32,
     pub green: f32,
     pub blue: f32,
-}
-
-/// `U2DPoint<long>` (x, y; `long` is 32-bit on Windows, 64-bit on LP64), declared as such in a records header.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct U2DPointLong {
-    pub x: i32,
-    pub y: i32,
 }
 
 /// `U2DPoint<float>` (x, y), declared as such in a records header.

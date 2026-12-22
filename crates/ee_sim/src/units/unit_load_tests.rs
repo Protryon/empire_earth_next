@@ -307,6 +307,23 @@ fn collision_push_deadline_round_trips_only_in_new_saves() {
 }
 
 #[test]
+fn the_roll_pack_and_shift_marks_round_trip_only_in_new_saves() {
+    for (minor, kept) in [(296, false), (297, true)] {
+        let input = EeUnitsUnitSaveIn { minor, ..NOW };
+        let (_, _, mut cx) = records();
+        (cx.mRoll, cx.mIsPacked, cx.mHasShiftQueuedBuild) = (-0.15, true, true);
+        let mut file = File::default();
+        assert_eq!(complex_save_rest(&mut file, &cx, &input), 0);
+        let mut loaded = EeUnitsComplexUnitFields::default();
+        let mut world = crate::World::new();
+        assert_eq!(complex_load_rest(&mut file, &mut loaded, &input, 0, None, &mut world), 0);
+        let expected = if kept { (-0.15, true, true) } else { (0.0, false, false) };
+        assert_eq!((loaded.mRoll, loaded.mIsPacked, loaded.mHasShiftQueuedBuild), expected);
+        assert!(file.data.is_empty());
+    }
+}
+
+#[test]
 fn a_blocking_unit_is_deferred_until_rosters_are_available() {
     for minor in [290, 291] {
         let input = EeUnitsUnitSaveIn { minor, ..NOW };
