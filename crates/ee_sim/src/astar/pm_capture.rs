@@ -61,7 +61,29 @@ pub(crate) struct Scope<'a> {
     kind: u32,
     rec: Record,
     before: Vec<Entry>,
-    abandoned: Arc<std::sync::Mutex<Vec<u64>>>,
+    pins: Arc<()>,
+}
+
+/// The requests that open scopes keep alive, with a mark each scope holds. A
+/// scope dropped before it released them (an unwinding edit) leaves its entry
+/// here for the next operation. Replacing the manager drops the whole list,
+/// so a stale entry never touches a reused request index.
+#[derive(Debug, Default)]
+pub(super) struct Captured(Vec<(Weak<()>, Vec<u64>)>);
+
+impl Captured {
+    fn pin(&mut self, requests: Vec<u64>) -> Arc<()> {
+        let scope = Arc::new(());
+        if !requests.is_empty() {
+            self.0.push((Arc::downgrade(&scope), requests));
+        }
+        scope
+    }
+
+    /// The requests whose scope is gone, to release now.
+    pub(super) fn abandoned(&mut self) -> Vec<u64> {
+        self.0.extract_if(.., |(scope, _)| scope.strong_count() == 0).flat_map(|(_, requests)| requests).collect()
+    }
 }
 
 impl Scope<'_> {
@@ -70,23 +92,21 @@ impl Scope<'_> {
             for request in self.take_requests() {
                 request::release_in(world, request);
             }
+            self.settle(world);
+        }
+    }
+
+    /// The caller has released this scope's requests.
+    pub(super) fn settle(&self, world: &mut crate::World) {
+        if let Some(installed) = &mut world.path_manager {
+            installed.captured.0.retain(|(scope, _)| !std::ptr::eq(scope.as_ptr(), Arc::as_ptr(&self.pins)));
         }
     }
 
     /// Transfer the held queue references to the caller's final edit.
-    /// Unwinding before transfer still releases them in Drop.
+    /// An unwinding edit leaves them to [`Captured::abandoned`].
     pub(super) fn take_requests(&mut self) -> impl Iterator<Item = u64> + 'static {
         std::mem::take(&mut self.before).into_iter().map(|e| e.request)
-    }
-}
-
-impl Drop for Scope<'_> {
-    fn drop(&mut self) {
-        // Replacement worlds can reuse every arena index. Their requests
-        // never held these references.
-        if self.installation.strong_count() != 0 && !self.before.is_empty() {
-            self.abandoned.lock().unwrap().extend(self.before.iter().map(|e| e.request).filter(|&id| id != 0));
-        }
     }
 }
 
@@ -169,19 +189,18 @@ fn open<'a>(
     let installed = world.path_manager.as_mut()?;
     let (active, recording) = installed.begin_capture()?;
     let installation = installed.generation();
-    let abandoned = installed.abandoned_requests.clone();
     let mut rec = Record::for_recording(TAG, recording);
     rec.u32(kind);
     // Capture inputs and retain the same queue generation until the closing
     // snapshot. No capture output or host callback runs during this borrow.
     let before = entries(world, m);
     inputs(world, &mut rec);
-    for e in &before {
-        if e.request != 0 {
-            request::reference_in(world, e.request);
-        }
+    let requests: Vec<u64> = before.iter().map(|e| e.request).filter(|&request| request != 0).collect();
+    for &request in &requests {
+        request::reference_in(world, request);
     }
-    Some(Scope { installation, abandoned, owner, active: Some(active), emit: false, kind, rec, before })
+    let pins = world.path_manager.as_mut()?.captured.pin(requests);
+    Some(Scope { installation, pins, owner, active: Some(active), emit: false, kind, rec, before })
 }
 
 pub(super) fn open_update<'a>(
