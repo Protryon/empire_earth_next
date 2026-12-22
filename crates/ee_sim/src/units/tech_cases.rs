@@ -139,7 +139,7 @@ impl Completion {
                 let worker = ResearchOwner::read(world, unit)?;
                 let technology = rec::unit_in(world, building)
                     .and_then(|u| world.class(u.unit.mUnitClass?))
-                    .map(|c| c.fields.mTechnology as i32);
+                    .map(|c| world.technology_of(world.player_by_handle(worker.player), c));
                 (worker, technology, None, None)
             }
         };
@@ -620,7 +620,8 @@ pub(crate) fn garrison_upgrade(world: &crate::World, unit: u64, technology: i32)
     let available = class_slot(world, upgrade)
         .flatten()
         .and_then(|handle| crate::world::ClassView::from_world_handle(world, handle))
-        .and_then(|class| owner.technology(world, class.technology() as i32))
+        .map(|class| world.technology_of(world.player_by_handle(owner.player), class.unit_class()))
+        .and_then(|technology| owner.technology(world, technology))
         .is_some_and(|id| world.tech().is_available(id));
     Some((upgrade, available))
 }

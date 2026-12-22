@@ -208,9 +208,10 @@ fn resource_scan_preserves_deposit_order_and_skips_unneeded_path_lookups() {
 
 #[test]
 fn civilizations_by_epoch() {
-    assert_eq!(named_civilization("Byzantine Rome"), Some(b"Byzantine Rome".as_slice()));
-    assert_eq!(named_civilization("byzantine rome"), Some(b"Byzantine Rome".as_slice()));
-    assert_eq!(named_civilization("../Rome"), None);
+    let mods = ee_data::traits::CivilizationMods::default();
+    assert_eq!(named_civilization("Byzantine Rome", &mods), Some(b"Byzantine Rome".into()));
+    assert_eq!(named_civilization("byzantine rome", &mods), Some(b"Byzantine Rome".into()));
+    assert_eq!(named_civilization("../Rome", &mods), None);
     assert_eq!(civilizations(era(0), false, false), vec![0, 1, 2, 3, 4, 5]);
     assert_eq!(civilizations(era(0), true, false), vec![0, 3, 4, 5]);
     assert_eq!(civilizations(era(8), false, false), vec![6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
@@ -219,11 +220,29 @@ fn civilizations_by_epoch() {
     let mut world = crate::World::new();
     let mut expected = ee_base::random::RandomStream::default();
     let file = CP_CIVILIZATIONS[expected.generate_int(0, 5) as usize].trim_end_matches('\0');
-    assert_eq!(choose_civilization(&mut world, era(0), false, false), Some(file.as_bytes()));
-    assert_eq!(choose_civilization(&mut world, era(CP_TECH_NONE), false, false), None);
-    assert_eq!(choose_civilization(&mut world, era(15), false, false), None);
+    assert_eq!(choose_civilization(&mut world, 0, false, false), Some(file.as_bytes().into()));
+    assert_eq!(choose_civilization(&mut world, CP_TECH_NONE, false, false), None);
+    assert_eq!(choose_civilization(&mut world, 15, false, false), None);
     assert_eq!(world.gameplay_seed(), expected.seed());
     assert_eq!(CP_CIVILIZATIONS[21], "Japan\0");
+}
+
+#[test]
+fn a_computer_may_have_a_mod_s_civilization_in_its_epochs() {
+    use ee_data::traits::{CivilizationMods, DeclaredCivilization};
+    let moors = DeclaredCivilization { file: "moors".into(), computers: Some((4, 7)), ..Default::default() };
+    let hidden = DeclaredCivilization { file: "hidden".into(), computers: None, ..Default::default() };
+    let mods = CivilizationMods { declared: vec![hidden, moors], ..Default::default() };
+    assert_eq!(named_civilization("Moors", &mods), Some(b"moors".into()));
+    let mut world = crate::World::new();
+    world.install_data(ee_data::tables::SimulationData { civilizations: mods.into(), ..Default::default() }.into());
+    let mut drawn = |epoch| -> std::collections::BTreeSet<_> {
+        (0..400).filter_map(|_| choose_civilization(&mut world, epoch, false, false)).collect()
+    };
+    let (in_them, before) = (drawn(5), drawn(3));
+    assert!(in_them.contains(&b"moors"[..]) && in_them.len() == civilizations(era(5), false, false).len() + 1);
+    assert_eq!(before.len(), civilizations(era(3), false, false).len());
+    assert!(!in_them.contains(&b"hidden"[..]) && !before.contains(&b"moors"[..]));
 }
 
 #[test]

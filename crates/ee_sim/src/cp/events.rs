@@ -437,29 +437,36 @@ pub fn civilizations(era: Option<Era>, waterless: bool, space: bool) -> Vec<usiz
     out
 }
 
-/// Resolve only built-in computer choices, never an arbitrary file name.
-pub fn named_civilization(name: &str) -> Option<&'static [u8]> {
-    CP_CIVILIZATIONS
-        .iter()
-        .map(|file| file.trim_end_matches('\0'))
-        .find(|file| file.eq_ignore_ascii_case(name))
-        .map(str::as_bytes)
+/// The file name of a civilization that a computer player takes: one of the game's, or one a mod added.
+pub type CivilizationFile = std::borrow::Cow<'static, [u8]>;
+
+/// Resolve only built-in and added computer choices, never an arbitrary file name.
+pub fn named_civilization(name: &str, mods: &ee_data::traits::CivilizationMods) -> Option<CivilizationFile> {
+    let own = CP_CIVILIZATIONS.iter().map(|file| file.trim_end_matches('\0'));
+    let added = || mods.declared.iter().find(|c| c.file.eq_ignore_ascii_case(name));
+    let mut own = own.filter(|file| file.eq_ignore_ascii_case(name)).map(|file| file.as_bytes().into());
+    own.next().or_else(|| Some(added()?.file.clone().into_bytes().into()))
 }
 
 /// `ChooseCivilization`'s pick: a random fitting civilization (None: none, or no epoch).
 pub fn choose_civilization(
     world: &mut crate::World,
-    era: Option<Era>,
+    epoch: i32,
     waterless: bool,
     space: bool,
-) -> Option<&'static [u8]> {
-    let list = civilizations(era, waterless, space);
-    if list.is_empty() {
+) -> Option<CivilizationFile> {
+    let list = civilizations(world.tech().era(epoch), waterless, space);
+    let mods = world.data().civilizations.clone();
+    let count = list.len() + mods.for_computers(epoch).count();
+    if count == 0 {
         return None;
     }
-    let index = world.draw_int(0, list.len() as i32 - 1);
-    let bytes = CP_CIVILIZATIONS[list[index as usize]].as_bytes();
-    Some(bytes.strip_suffix(&[0]).unwrap_or(bytes))
+    let index = world.draw_int(0, count as i32 - 1) as usize;
+    if let Some(&own) = list.get(index) {
+        return Some(CP_CIVILIZATIONS[own].trim_end_matches('\0').as_bytes().into());
+    }
+    let added = mods.for_computers(epoch).nth(index - list.len());
+    added.map(|file| file.as_bytes().to_vec().into())
 }
 
 /// Select every living, obsolete target after the final favorite choice.
@@ -484,9 +491,10 @@ pub(super) fn retirement_targets(world: &crate::World, player: PlayerHandle, sea
     let humans = super::place_world::human_players_in(world, count);
     let candidates = crate::world::PlayerView::from_player(player).units_in(world).filter_map(|u| {
         let complex = u.complex_unit_in(world)?;
-        let tree = complex.player_in(world)?.player().objects.mTechnologies?;
+        let owner = complex.player_in(world)?.player();
+        let tree = owner.objects.mTechnologies?;
         let class = complex.class_in(world)?;
-        let node = world.tech().tree_get(tree, class.unit_class().fields.mTechnology)?;
+        let node = world.tech().tree_get(tree, world.technology_of(Some(owner), class.unit_class()))?;
         (world.tech().is_obsolete(node) && complex.hit_points() > 0)
             .then(|| (complex.handle(), class.unit_type() as i32))
     });

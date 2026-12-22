@@ -319,6 +319,8 @@ pub trait TechHost: TreeRecords {
         sim_world: &mut crate::World,
     ) -> i32;
     fn set_prerequisite(&mut self, n: TechNodeId, id: i32, sim_world: &mut crate::World);
+    /// What the player's civilization looks like in the epoch it has reached (`traits`).
+    fn show_epoch(&mut self, _epoch: i32, _sim_world: &mut crate::World) {}
     fn add_sol(&mut self, e: TechNodeId, sim_world: &mut crate::World);
     fn update_availability(&mut self, e: TechNodeId, sim_world: &mut crate::World);
     fn walk_begin(&mut self);
@@ -1074,6 +1076,7 @@ pub(super) fn apply_research<H: TechHost + ?Sized>(
     h.update_tree(|f| f.mCurrentEpoch = id, sim_world);
     tree_obsolete_outdated(h, t, sim_world);
     h.finish_research(id, None, sim_world);
+    h.show_epoch(id, sim_world);
     tree::RESULT_RESEARCHED
 }
 
@@ -2326,6 +2329,12 @@ impl TechHost for TreeWalk<'_> {
         let _ = pending;
         result
     }
+    #[cfg(not(test))]
+    fn show_epoch(&mut self, epoch: i32, sim_world: &mut crate::World) {
+        if let Some(player) = crate::tech::tree_objects::attached_player_in(sim_world, self.t.0) {
+            crate::tech::traits::show_epoch(self.owner, player, epoch, sim_world);
+        }
+    }
     fn refresh(&mut self, change: TechRefresh, sim_world: &mut crate::World) {
         self.commit_node(|_| ((), NodeNotice::Refresh(change)), sim_world);
     }
@@ -2588,6 +2597,12 @@ impl TreeWalk<'_> {
     }
     pub fn apply_saved_state(mut self, apply_obsoleted: bool, apply_research: bool, sim_world: &mut crate::World) {
         let t = self.t;
+        #[cfg(not(test))]
+        {
+            if let Some(player) = crate::tech::tree_objects::attached_player_in(sim_world, t.0) {
+                crate::tech::traits::restore(self.owner, player, sim_world);
+            }
+        }
         tree_apply_saved_state(&mut self, t, apply_obsoleted, apply_research, sim_world);
     }
     #[cfg(not(test))]

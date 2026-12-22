@@ -44,6 +44,9 @@ pub(super) fn capture(world: &World) -> Result<Vec<u8>, &'static str> {
         }
         check_lists(civ)?;
         check_catalog(world, civ)?;
+        if !civ.mReplacedUnits.is_empty() {
+            return Err("units replaced by a mod are not in a portable match");
+        }
         if seats == 0 {
             out.extend(MAGIC);
             out.extend(0u32.to_le_bytes());

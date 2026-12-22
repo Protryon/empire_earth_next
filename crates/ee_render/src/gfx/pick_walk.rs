@@ -8,22 +8,25 @@
 //! entry directly, including its temporary hit-test scale, and collects the chosen IDs.
 
 use crate::ge::viewport::GeViewport;
-use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPlane, Ge3DPoint, GeTransformation, GeVector};
-use ee_sim::geom::collision::{CollisionModelId, CollisionStore};
-use ee_sim::geom::physical_walk::{line_walk, GePhysicalMaterial, Models, TriangleKey};
+use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPlane, GeTransformation, GeVector};
+use ee_sim::geom::collision::{CollisionModelId, CollisionStore, WalkModel, WalkModels};
+use ee_sim::geom::farm::FieldMesh;
+use ee_sim::geom::physical_walk::{line_walk, Models, TriangleKey};
 use ee_sim::world::unit::ModelVolumes;
 
 use crate::gfx::pick::{self, EeGfxPickHit, EeGfxPickQuestion, EeGfxPickUnit};
 
 /// `EEUnitPickerEntry`: its `GEPhysicalModel` (`location`, `model`, `collision_model`, `scale`, `frame`) and the
 /// unit's id.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct EeGfxPickEntry {
     pub location: GeTransformation,
     /// the loaded model (referenced while the entry holds it; `PlacedPixelSize` reads its record)
     pub model: Option<ee_sim::geom::model_handle::ModelHandle>,
     /// a built model's bounding volumes instead of `model` (the farm's ground: its unit's physical model's)
     pub volumes: Option<ModelVolumes>,
+    /// that farm's ground and crops as the frame shows them
+    pub field: Option<std::sync::Arc<FieldMesh>>,
     /// Generational handle in `World::collision`
     pub collision_model: CollisionModelId,
     pub scale: f32,
@@ -32,9 +35,24 @@ pub struct EeGfxPickEntry {
 }
 
 impl EeGfxPickEntry {
-    /// A farm's ground and crops share a generated, single-frame model. Its ordinary model slot is empty.
-    fn collision_frame(&self) -> (CollisionModelId, u32) {
-        self.volumes.map_or((self.collision_model, self.frame), |v| (v.collision_model, 0))
+    /// The model to test and its frame. A farm's ground and crops share a generated, single-frame model; its
+    /// ordinary model slot is empty.
+    fn collision_frame(&self) -> (WalkModel, u32) {
+        match self.volumes {
+            Some(_) => (WalkModel::Ground, 0),
+            None => (WalkModel::Loaded(self.collision_model), self.frame),
+        }
+    }
+
+    /// The models of a walk over this entry.
+    fn models<'a>(&'a self, loaded: &'a CollisionStore) -> WalkModels<'a> {
+        debug_assert!(
+            self.model.is_none() || !self.collision_model.is_null(),
+            "pick entry for unit {} has a loaded model ({:?}) without a registered CollisionModelId",
+            self.unit_id,
+            self.model
+        );
+        WalkModels { loaded, field: self.field.as_deref() }
     }
 }
 
@@ -85,85 +103,33 @@ pub trait PickHost {
     fn push(&mut self, id: u32);
 }
 
-/// What the walks read of the models: the line test (`GEPhysicalModel::Intersects(line, lod, distance, false)`: the
-/// hit's distance, None for a miss) and the frustum test's model accessors.
-pub trait PickModels: Sized {
+/// What the walks ask of an entry's model.
+pub trait PickModels {
+    /// `GEPhysicalModel::Intersects(line, lod, distance, false)`: the hit's distance, None for a miss.
     fn intersects(&self, entry: &EeGfxPickEntry, line: &Ge3DLine, lod: u32) -> Option<f32>;
-    fn has_parent(&self, m: CollisionModelId) -> bool;
-    fn internal_transform(&self, m: CollisionModelId, frame: u32) -> GeTransformation;
-    fn center(&self, m: CollisionModelId) -> Ge3DPoint;
-    fn radius(&self, m: CollisionModelId, frame: u32) -> f32;
-    fn lod_count(&self, m: CollisionModelId) -> u32;
-    fn material_count(&self, m: CollisionModelId) -> u32;
-    fn material(&self, m: CollisionModelId, index: u32, lod: u32) -> GePhysicalMaterial;
-    fn triangle(&self, m: CollisionModelId, key: TriangleKey) -> [Ge3DPoint; 3];
-    fn sub_model_count(&self, m: CollisionModelId) -> u32;
-    fn sub_model(&self, m: CollisionModelId, index: u32) -> CollisionModelId;
-    fn entry_in_view(&self, entry: &EeGfxPickEntry, planes: &[Ge3DPlane; 4]) -> bool {
-        entry_in_view(self, entry, planes)
-    }
+    /// `GetIsEntryInView`.
+    fn entry_in_view(&self, entry: &EeGfxPickEntry, planes: &[Ge3DPlane; 4]) -> bool;
 }
 
-/// Direct access to sim-owned collision models via [`CollisionStore`].
 impl PickModels for CollisionStore {
     fn intersects(&self, entry: &EeGfxPickEntry, line: &Ge3DLine, lod: u32) -> Option<f32> {
-        debug_assert!(
-            entry.model.is_none() || !entry.collision_model.is_null(),
-            "pick entry for unit {} has a loaded model ({:?}) without a registered CollisionModelId",
-            entry.unit_id,
-            entry.model
-        );
+        let models = entry.models(self);
         let (model, frame) = entry.collision_frame();
         let mut distance = 0.0f32;
-        line_walk(self, entry.scale, &entry.location, model, frame, line, lod, &mut distance, false).then_some(distance)
-    }
-    fn has_parent(&self, m: CollisionModelId) -> bool {
-        Models::has_parent(self, m)
-    }
-    fn internal_transform(&self, m: CollisionModelId, frame: u32) -> GeTransformation {
-        Models::internal_transform(self, m, frame)
-    }
-    fn center(&self, m: CollisionModelId) -> Ge3DPoint {
-        Models::center(self, m)
-    }
-    fn radius(&self, m: CollisionModelId, frame: u32) -> f32 {
-        Models::radius(self, m, frame)
-    }
-    fn lod_count(&self, m: CollisionModelId) -> u32 {
-        Models::lod_count(self, m)
-    }
-    fn material_count(&self, m: CollisionModelId) -> u32 {
-        Models::material_count(self, m)
-    }
-    fn material(&self, m: CollisionModelId, index: u32, lod: u32) -> GePhysicalMaterial {
-        Models::material(self, m, index, lod)
-    }
-    fn triangle(&self, m: CollisionModelId, key: TriangleKey) -> [Ge3DPoint; 3] {
-        Models::triangle(self, m, key)
-    }
-    fn sub_model_count(&self, m: CollisionModelId) -> u32 {
-        Models::sub_model_count(self, m)
-    }
-    fn sub_model(&self, m: CollisionModelId, index: u32) -> CollisionModelId {
-        Models::sub_model(self, m, index)
+        line_walk(&models, entry.scale, &entry.location, model, frame, line, lod, &mut distance, false)
+            .then_some(distance)
     }
     fn entry_in_view(&self, entry: &EeGfxPickEntry, planes: &[Ge3DPlane; 4]) -> bool {
-        debug_assert!(
-            entry.model.is_none() || !entry.collision_model.is_null(),
-            "pick entry for unit {} has a loaded model ({:?}) without a registered CollisionModelId",
-            entry.unit_id,
-            entry.model
-        );
-        entry_in_view(self, entry, planes)
+        entry_in_view(&entry.models(self), entry.collision_frame(), entry, planes)
     }
 }
 
 /// `GetIsModelInView`: a vertex of the model at `lod` (the polygons' corners in order, the materials in order) on or
 /// above every side plane, else one of its sub-models'; a sub-model's transformation is its parent's with its
 /// internal transform.
-fn model_in_view<M: PickModels>(
-    a: &M,
-    model: CollisionModelId,
+fn model_in_view<A: Models>(
+    a: &A,
+    model: A::M,
     transformation: &GeTransformation,
     frame: u32,
     lod: u32,
@@ -206,8 +172,12 @@ fn model_in_view<M: PickModels>(
 
 /// `GetIsEntryInView`: whether an entry's model lies inside the side planes 2..5 of a selection frustum: its bounding
 /// sphere's centre above them all, or the sphere reaching every plane it is below and a vertex inside.
-pub fn entry_in_view<M: PickModels>(a: &M, entry: &EeGfxPickEntry, planes: &[Ge3DPlane; 4]) -> bool {
-    let (model, frame) = entry.collision_frame();
+fn entry_in_view<A: Models>(
+    a: &A,
+    (model, frame): (A::M, u32),
+    entry: &EeGfxPickEntry,
+    planes: &[Ge3DPlane; 4],
+) -> bool {
     let t = pick::entry_transform(&entry.location, &a.internal_transform(model, frame), entry.scale);
     let center = t.apply_point(a.center(model));
     let below = pick::sphere_below(center, planes);
@@ -427,48 +397,68 @@ pub fn pick_units_in_rectangle<H: PickHost, M: PickModels>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ee_base::math::types::{Ge3DPoint, GeBoundingBox};
+    use ee_sim::geom::physical_walk::GePhysicalMaterial;
 
     /// one-triangle models: model n's triangle at x = n, its centre at its triangle's first corner
-    struct Models {
+    struct Triangles {
         radius: f32,
         hit: Vec<(u32, bool)>,
     }
 
-    impl PickModels for Models {
+    impl PickModels for Triangles {
         fn intersects(&self, entry: &EeGfxPickEntry, _line: &Ge3DLine, lod: u32) -> Option<f32> {
             (self.hit.iter().any(|(l, yes)| *l == lod && *yes) && entry.collision_model.index != 99)
                 .then_some(entry.location.m[0][3] + entry.scale)
         }
-        fn has_parent(&self, m: CollisionModelId) -> bool {
-            m.index >= 100
+        fn entry_in_view(&self, entry: &EeGfxPickEntry, planes: &[Ge3DPlane; 4]) -> bool {
+            entry_in_view(self, (entry.collision_model.index, entry.frame), entry, planes)
         }
-        fn internal_transform(&self, _m: CollisionModelId, _frame: u32) -> GeTransformation {
+    }
+
+    impl Models for Triangles {
+        type M = u32;
+        fn is_null(&self, _m: u32) -> bool {
+            false
+        }
+        fn has_parent(&self, m: u32) -> bool {
+            m >= 100
+        }
+        fn internal_transform(&self, _m: u32, _frame: u32) -> GeTransformation {
             GeTransformation::IDENTITY
         }
-        fn center(&self, _m: CollisionModelId) -> Ge3DPoint {
+        fn center(&self, _m: u32) -> Ge3DPoint {
             Ge3DPoint::default()
         }
-        fn radius(&self, _m: CollisionModelId, _frame: u32) -> f32 {
+        fn radius(&self, _m: u32, _frame: u32) -> f32 {
             self.radius
         }
-        fn lod_count(&self, _m: CollisionModelId) -> u32 {
+        fn bbox(&self, _m: u32, _frame: u32) -> GeBoundingBox {
+            unreachable!("the view test reads no box")
+        }
+        fn lod_count(&self, _m: u32) -> u32 {
             4
         }
-        fn material_count(&self, _m: CollisionModelId) -> u32 {
+        fn material_count(&self, _m: u32) -> u32 {
             1
         }
-        fn material(&self, _m: CollisionModelId, _index: u32, _lod: u32) -> GePhysicalMaterial {
+        fn material(&self, _m: u32, _index: u32, _lod: u32) -> GePhysicalMaterial {
             GePhysicalMaterial { vertex_start: 0, polygon_start: 0, polygon_length: 1 }
         }
-        fn triangle(&self, m: CollisionModelId, _key: TriangleKey) -> [Ge3DPoint; 3] {
-            let x = (m.index % 100) as f32;
-            [Ge3DPoint { x, y: 0.0, z: 0.0 }; 3]
+        fn triangle(&self, m: u32, _key: TriangleKey) -> [Ge3DPoint; 3] {
+            [Ge3DPoint { x: (m % 100) as f32, y: 0.0, z: 0.0 }; 3]
         }
-        fn sub_model_count(&self, m: CollisionModelId) -> u32 {
-            (m.index == 5) as u32
+        fn sub_model_count(&self, m: u32) -> u32 {
+            u32::from(m == 5)
         }
-        fn sub_model(&self, _m: CollisionModelId, _index: u32) -> CollisionModelId {
-            CollisionModelId { index: 100, generation: 1 }
+        fn sub_model(&self, _m: u32, _index: u32) -> u32 {
+            100
+        }
+        fn polygon_count(&self, _m: u32, _lod: u32) -> u32 {
+            1
+        }
+        fn retry_line(&self, _: &GeTransformation, _: u32, _: u32, _: f32, _: &Ge3DLine, _: u32) -> bool {
+            unreachable!("the view test asks no line")
         }
     }
 
@@ -488,6 +478,7 @@ mod tests {
             location,
             model: None,
             volumes: None,
+            field: None,
             collision_model: CollisionModelId { index: model, generation: 1 },
             scale: 1.0,
             frame: 0,
@@ -508,7 +499,9 @@ mod tests {
         let mut farm = FarmGeometry::new(ground);
         let mut plot = entry(42, 0.5);
         plot.collision_model = CollisionModelId::NULL;
-        plot.volumes = Some(farm.volumes(&store));
+        let model = farm.model();
+        plot.volumes = Some(model.volumes);
+        plot.field = model.mesh;
         plot.scale = field.tile_size;
         let ray = |x| Ge3DLine { start: Ge3DPoint::new(x, 0.25, 4.0), direction: GeVector::new(0.0, 0.0, -8.0) };
         for lod in [1, 2] {
@@ -517,24 +510,25 @@ mod tests {
         }
         // The plot's near edge crosses the selection plane even though the centre lies outside it.
         assert!(store.entry_in_view(&plot, &planes()));
-        drop(farm);
+        // A farm that ended before the frame has no mesh to pick.
+        plot.field = None;
         assert!(store.intersects(&plot, &ray(1.25), 2).is_none());
     }
 
     #[test]
     fn the_view_test_takes_the_sphere_then_the_vertices_then_the_sub_models() {
-        let a = Models { radius: 0.5, hit: vec![] };
+        let a = Triangles { radius: 0.5, hit: vec![] };
         let p = planes();
         // the centre at x 3: inside
-        assert!(entry_in_view(&a, &entry(0, 3.0), &p));
+        assert!(a.entry_in_view(&entry(0, 3.0), &p));
         // the centre at x 0, the sphere short of the plane: outside
-        assert!(!entry_in_view(&a, &entry(2, 0.0), &p));
+        assert!(!a.entry_in_view(&entry(2, 0.0), &p));
         // the sphere reaching it: model 2's vertex at x 2 is inside; model 0's at 0 is not
-        let a = Models { radius: 1.5, hit: vec![] };
-        assert!(entry_in_view(&a, &entry(2, 0.0), &p));
-        assert!(!entry_in_view(&a, &entry(0, 0.0), &p));
+        let a = Triangles { radius: 1.5, hit: vec![] };
+        assert!(a.entry_in_view(&entry(2, 0.0), &p));
+        assert!(!a.entry_in_view(&entry(0, 0.0), &p));
         // model 5 is inside on its own vertices; sub-model 100 (vertex at 0) would not be
-        assert!(entry_in_view(&a, &entry(5, 0.0), &p));
+        assert!(a.entry_in_view(&entry(5, 0.0), &p));
     }
 
     #[derive(Default)]
@@ -616,7 +610,7 @@ mod tests {
     #[test]
     fn the_box_puts_units_before_buildings_and_one_building_alone() {
         let sim_world = &mut ee_sim::World::new();
-        let a = Models { radius: 0.5, hit: vec![] };
+        let a = Triangles { radius: 0.5, hit: vec![] };
         let p = planes();
         let entries = [entry(0, 3.0), entry(0, 4.0), entry(0, 0.0), entry(0, 5.0)];
         let mut h = Host {
@@ -663,14 +657,14 @@ mod tests {
         let mut h =
             Host { facts: vec![unit, unit, EeGfxPickFindUnit { tile_x: -10000, ..unit }], ..Default::default() };
         let mut entries = [entry(1, 3.0), entry(99, 1.0), entry(1, 0.5)];
-        let a = Models { radius: 1.0, hit: vec![(1, true), (2, true)] };
+        let a = Triangles { radius: 1.0, hit: vec![(1, true), (2, true)] };
         let got = find_unit(&mut h, &a, &mut entries, &view(), Ge2DPoint::default(), false, sim_world);
         // entry 1 (model 99) never hits, entry 2 is off the map: entry 0's unit (1), its carrier 10
         assert_eq!(got, Some(10));
         assert_eq!(h.seen, [(2, 1), (1, 99), (0, 1)]);
         assert!(entries.iter().all(|e| e.scale == 1.0));
         // no exact hit, and the bounding hit large: nothing
-        let a = Models { radius: 1.0, hit: vec![(1, true)] };
+        let a = Triangles { radius: 1.0, hit: vec![(1, true)] };
         h.pixels = 1000.0;
         assert!(find_unit(&mut h, &a, &mut entries, &view(), Ge2DPoint::default(), false, sim_world).is_none());
         h.pixels = 1.0;
@@ -681,7 +675,6 @@ mod tests {
     #[test]
     fn collision_store_pick_models_never_holds_lock_across_callbacks() {
         let sim_world = &mut ee_sim::World::new();
-        use ee_base::math::types::GeBoundingBox;
         use ee_sim::geom::collision::{CollisionFrame, CollisionMaterial, CollisionModel};
 
         let store = std::sync::Arc::new(CollisionStore::new());
@@ -713,6 +706,7 @@ mod tests {
             location: loc,
             model: None,
             volumes: None,
+            field: None,
             collision_model: id,
             scale: 1.0,
             frame: 0,

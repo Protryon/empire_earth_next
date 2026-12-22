@@ -337,7 +337,7 @@ impl CivilizationMap {
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum TurnAction {
-    Civilization(&'static [u8]),
+    Civilization(super::events::CivilizationFile),
     Regroup,
     Engine { population: bool },
     Kill(u64),

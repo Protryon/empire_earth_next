@@ -186,7 +186,7 @@ impl EventRoster for Fake {
     fn button_asset(&self, _index: u32) -> Option<NonZeroUsize> {
         NonZeroUsize::new(self.button)
     }
-    fn attribute_classes(&self, e: &EeScenarioEvEffect) -> Vec<Option<UnitClassHandle>> {
+    fn attribute_classes(&self, _: PlayerHandle, e: &EeScenarioEvEffect) -> Vec<Option<UnitClassHandle>> {
         if e.mUnitClass != -1 {
             vec![Some(CLASS)]
         } else {
@@ -1178,7 +1178,7 @@ fn class_edit_records_both_upgrade_snapshots_from_the_staged_player() {
     player.objects.upgrades = vec![stats];
     let player = PlayerHandle::from_u64(world.register_unplaced_player(player)).unwrap();
     let effect = EeScenarioEvEffect { mUnitClass: 0, mOffset: 3., ..effect(2, 1) };
-    assert_eq!(world.attribute_classes(&effect), [Some(handle)]);
+    assert_eq!(world.attribute_classes(PlayerHandle::fixture(1), &effect), [Some(handle)]);
     let mut record = Record::for_recording(tag(b"EVAT"), Default::default());
     let mut result = 0;
     let values = EeTechEffectValues { value: 0., offset: effect.mOffset, factor: 0. };

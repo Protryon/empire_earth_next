@@ -81,8 +81,6 @@ pub const EE_SCREENS_UI_OP_BACKGROUND_MEDIA: u32 = 23;
 pub const EE_SCREENS_UI_OP_SET_UPDATING: u32 = 24;
 /// `this->mIsQuitting = true`.
 pub const EE_SCREENS_UI_OP_SET_QUITTING: u32 = 25;
-/// `this->LoadSavedGame(a)`.
-pub const EE_SCREENS_UI_OP_LOAD_SAVED_GAME: u32 = 26;
 /// Consume the posted event identified by queue key a and dispatch it with entity b.
 pub const EE_SCREENS_UI_OP_PROCESS_EVENT: u32 = 27;
 /// `gGraphics->PostPause() == kErrorOK`.
@@ -107,12 +105,6 @@ pub const EE_SCREENS_UI_OP_RESET_GFX_VALUES: u32 = 35;
 pub const EE_SCREENS_UI_OP_SCREEN_CAPTURE: u32 = 36;
 /// `EEPostGraphicsAll()`.
 pub const EE_SCREENS_UI_OP_POST_GFX_ALL: u32 = 37;
-/// `this->CloseScenarioEditor()`.
-pub const EE_SCREENS_UI_OP_CLOSE_EDITOR: u32 = 38;
-/// `this->EnterScenarioEditor(a != 0)`.
-pub const EE_SCREENS_UI_OP_ENTER_EDITOR: u32 = 39;
-/// `this->CancelGame()`.
-pub const EE_SCREENS_UI_OP_CANCEL_GAME: u32 = 40;
 /// `this->StartLoadingFromEditor()`.
 pub const EE_SCREENS_UI_OP_LOAD_FROM_EDITOR: u32 = 41;
 /// `this->TestScenario()`.
@@ -151,8 +143,6 @@ pub const EE_SCREENS_UI_OP_POST_EVENT: u32 = 67;
 pub const EE_SCREENS_UI_OP_HIDE_MESSAGES: u32 = 68;
 /// The scenario editor form's `SelectTab((unsigned char)a, b)`.
 pub const EE_SCREENS_UI_OP_SELECT_TAB: u32 = 69;
-/// `this->RestartGame()`.
-pub const EE_SCREENS_UI_OP_RESTART: u32 = 70;
 /// The main game form's control a (an `EEUIBSavedGroup`): `Refresh()`.
 pub const EE_SCREENS_UI_OP_SAVED_GROUP: u32 = 71;
 /// `this->OpenSelectServer()`.
@@ -256,7 +246,9 @@ impl<H: UiHost> Ops<'_, H> {
     }
 }
 
-/// `EEUserInterface::HandleMessage(message, p1, p2)`: one UI thread message.
+/// `EEUserInterface::HandleMessage(message, p1, p2)`: one UI thread message, inside a World edit. The messages that stop
+/// the running game (0x408, 0x410, 0x411, 0x412, 0x428) never come here: the loop takes them with the World released
+/// (`ui_game::run`).
 pub fn handle_message(host: &mut impl UiHost, message: u32, p1: i64, p2: i64, sim_world: &mut ee_sim::World) {
     let mut h = Ops(host);
     match message {
@@ -296,9 +288,6 @@ pub fn handle_message(host: &mut impl UiHost, message: u32, p1: i64, p2: i64, si
         // WM_QUIT, kThreadMessageQuit
         0x12 | 0x401 => {
             h.o(EE_SCREENS_UI_OP_SET_QUITTING, sim_world);
-        }
-        0x408 => {
-            h.a(EE_SCREENS_UI_OP_LOAD_SAVED_GAME, p1, sim_world);
         }
         0x40e => {
             h.o(EE_SCREENS_UI_OP_PAUSE, sim_world);
@@ -349,15 +338,6 @@ pub fn handle_message(host: &mut impl UiHost, message: u32, p1: i64, p2: i64, si
                 h.o(EE_SCREENS_UI_OP_POST_GFX_ALL, sim_world);
             }
             h.o(EE_SCREENS_UI_OP_REDRAW, sim_world);
-        }
-        0x410 => {
-            h.o(EE_SCREENS_UI_OP_CLOSE_EDITOR, sim_world);
-        }
-        0x411 => {
-            h.a(EE_SCREENS_UI_OP_ENTER_EDITOR, (p1 > 0) as i64, sim_world);
-        }
-        0x412 => {
-            h.o(EE_SCREENS_UI_OP_CANCEL_GAME, sim_world);
         }
         0x413 => {
             h.o(EE_SCREENS_UI_OP_LOAD_FROM_EDITOR, sim_world);
@@ -502,9 +482,6 @@ pub fn handle_message(host: &mut impl UiHost, message: u32, p1: i64, p2: i64, si
             // the main game form's FnE123D (an empty body) when it is the current form
             h.lock(SCREENS_UI_LOCK_UI, sim_world);
             h.unlock(SCREENS_UI_LOCK_UI, sim_world);
-        }
-        0x428 => {
-            h.o(EE_SCREENS_UI_OP_RESTART, sim_world);
         }
         0x435 => {
             if !h.has_main(sim_world) {
