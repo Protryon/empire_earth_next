@@ -3,55 +3,31 @@
 //! locks, the terrains' records, the elevation file's spec.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-use crate::editor::editor_actions as a;
 use crate::editor::editor_calls as calls;
 use crate::editor::editor_form::*;
 use crate::editor::editor_seax::*;
 use crate::editor::editor_whole as w;
 
 /// The statements answered here; None for the C++ host's.
-pub(crate) fn more(op: u32, p: usize, q: usize, i: &[i32], sim_world: &mut ee_sim::World) -> Option<isize> {
+pub(crate) fn more(op: u32, p: usize, i: &[i32], sim_world: &mut ee_sim::World) -> Option<isize> {
     use crate::editor::editor_unit_ffi::{send_to_unit_tab, UnitEvent};
     use crate::input::input_direct::{world_write_lock, world_write_unlock};
     const SEW: u32 = EE_SCREENS_SEAX_SEW;
-    const SEU: u32 = EE_SCREENS_SEAX_SEU;
     const SEW_POST: u32 = SEW + w::EE_SCREENS_SEW_OP_POST;
     const EXIT_EDITOR: u32 = SEW + w::EE_SCREENS_SEW_OP_EXIT_EDITOR;
     const REFRESH_GROUP: u32 = SEW + w::EE_SCREENS_SEW_OP_REFRESH_GROUP;
     const TERRAIN_AMBIENT: u32 = SEW + w::EE_SCREENS_SEW_OP_TERRAIN_AMBIENT;
     const SELECT_UNIT_TYPE: u32 = SEW + w::EE_SCREENS_SEW_OP_SELECT_UNIT_TYPE;
-    const SELECTED_COUNT: u32 = SEU + a::EE_SCREENS_SEU_SELECTED_COUNT;
-    const SELECTED: u32 = SEU + a::EE_SCREENS_SEU_SELECTED;
-    const FIRST_SELECTED: u32 = SEU + a::EE_SCREENS_SEU_FIRST_SELECTED;
-    const CLEAR: u32 = SEU + a::EE_SCREENS_SEU_CLEAR;
-    const DESELECT_FIRST: u32 = SEU + a::EE_SCREENS_SEU_DESELECT_FIRST;
-    const SELECT: u32 = SEU + a::EE_SCREENS_SEU_SELECT;
-    const DESELECT: u32 = SEU + a::EE_SCREENS_SEU_DESELECT;
-    const UPDATE_SELECTION: u32 = SEU + a::EE_SCREENS_SEU_UPDATE_SELECTION;
-    const SEU_POST: u32 = SEU + a::EE_SCREENS_SEU_POST;
     let n = |k: usize| i[k];
-    // the selection's unit `index` (`GetSelectedUnit`: the registry's unit of its id)
-    let selected = |index: u32, sim_world: &mut ee_sim::World| {
-        crate::editor::editor_form_ffi::selected_unit(index, sim_world) as isize
-    };
     Some(match op {
         // ---- the actions posted (`gUserInterface->PostAction`)
-        SEW_POST | SEU_POST | EE_SCREENS_SEAX_POST_ACTION => {
+        SEW_POST | EE_SCREENS_SEAX_POST_ACTION => {
             crate::commands::runtime::post(p);
             0
         }
         // ---- the terrains
-        TERRAIN_AMBIENT
-        | EE_SCREENS_SEAX_TERRAIN_AMBIENTS_ONLY
-        | EE_SCREENS_SEAX_TERRAIN_NUM_CLASSES
-        | EE_SCREENS_SEAX_TERRAIN_CHANCE => {
-            let Some(terrain) = crate::gamecpp::db_media::editor_terrain(n(0)) else { return Some(0) };
-            match op {
-                TERRAIN_AMBIENT => (terrain.chance > 0) as isize,
-                EE_SCREENS_SEAX_TERRAIN_AMBIENTS_ONLY => terrain.ambients_only as isize,
-                EE_SCREENS_SEAX_TERRAIN_NUM_CLASSES => terrain.classes.len() as isize,
-                _ => terrain.chance as isize,
-            }
+        TERRAIN_AMBIENT => {
+            crate::gamecpp::db_media::editor_terrain(n(0)).is_some_and(|terrain| terrain.chance > 0) as isize
         }
         // ---- the editor form and its unit tab
         EXIT_EDITOR => {
@@ -64,35 +40,6 @@ pub(crate) fn more(op: u32, p: usize, q: usize, i: &[i32], sim_world: &mut ee_si
         }
         SELECT_UNIT_TYPE => {
             send_to_unit_tab(UnitEvent::Select, sim_world);
-            0
-        }
-        SELECTED_COUNT => calls::sefm_selected_count() as isize,
-        SELECTED => selected(q as u32, sim_world),
-        FIRST_SELECTED => {
-            if calls::sefm_selected_count() == 0 {
-                0
-            } else {
-                selected(0, sim_world)
-            }
-        }
-        CLEAR => {
-            calls::run_form_command(FormCommand::ClearSelection, sim_world);
-            0
-        }
-        DESELECT_FIRST => {
-            calls::run_form_command(FormCommand::DeselectFirst, sim_world);
-            0
-        }
-        SELECT => {
-            calls::run_form_command(FormCommand::Select(p), sim_world);
-            0
-        }
-        DESELECT => {
-            calls::run_form_command(FormCommand::Deselect(p), sim_world);
-            0
-        }
-        UPDATE_SELECTION => {
-            send_to_unit_tab(UnitEvent::UpdateSelection, sim_world);
             0
         }
         EE_SCREENS_SEAX_TECH_FILL => {

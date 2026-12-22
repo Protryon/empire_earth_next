@@ -1,19 +1,15 @@
 //! Recorded statement streams of the composed host cases (`editor_seax.rs`).
 
 use super::*;
-use crate::editor::editor_actions::EE_SCREENS_SEU_SELECT;
-use crate::editor::editor_elevation::ElevationTool;
 use crate::editor::editor_whole::EE_SCREENS_SEW_OP_POST;
 
 type Answer = Box<dyn FnMut(u32, &mut SeaxArgs) -> isize>;
 
 /// Records every statement (op, p, q, the first integers) and answers it from the closure.
 struct Rec {
-    units: Vec<u64>,
     pending: Vec<usize>,
     pending_reads: Vec<usize>,
     queued: Vec<usize>,
-    tool: ElevationTool,
     calls: Vec<(u32, usize, usize, [i32; 5])>,
     answer: Answer,
     files: Vec<(usize, Vec<u8>)>,
@@ -23,11 +19,9 @@ struct Rec {
 impl Rec {
     fn new(answer: impl FnMut(u32, &mut SeaxArgs) -> isize + 'static) -> Self {
         Rec {
-            units: Vec::new(),
             pending: Vec::new(),
             pending_reads: Vec::new(),
             queued: Vec::new(),
-            tool: ElevationTool::Hills,
             calls: Vec::new(),
             answer: Box::new(answer),
             files: Vec::new(),
@@ -54,15 +48,6 @@ impl SeaxHost for Rec {
             self.pending.push(21);
         }
     }
-    fn snapshot_units(&mut self, x: i32, y: i32, _world: &ee_sim::World) -> Vec<u64> {
-        assert_eq!((x, y), (3, 4));
-        self.units.clone()
-    }
-
-    fn elevation_tool(&self) -> ElevationTool {
-        self.tool
-    }
-
     // The spec ops are recorded as statements on the spec's number (the answer to `_SPEC_NEW` numbers it).
     fn new_spec(&mut self) -> FileHandle {
         let sim_world = &mut ee_sim::World::new();
@@ -106,121 +91,6 @@ impl SeaxHost for Rec {
         self.calls.push((op, a.p, a.q, [a.i[0], a.i[1], a.i[2], a.i[3], a.i[4]]));
         (self.answer)(op, a)
     }
-}
-
-#[test]
-fn painting_stops_only_its_camera_between_the_follow_flags() {
-    let sim_world = &mut ee_sim::World::new();
-    let camera = std::sync::Arc::new(ee_sim::world::camera_targets::CameraTargets::default());
-    let other = ee_sim::world::camera_targets::CameraTargets::default();
-    camera.set_following(true);
-    other.set_following(true);
-    let observed = camera.clone();
-    let mut h = Rec::new(move |op, _| {
-        assert_eq!(observed.following(), op == EE_SCREENS_SEAX_FOLLOW_529066);
-        0
-    });
-    stop_following(&mut h, &camera, sim_world);
-    assert_eq!(h.ops(), [EE_SCREENS_SEAX_FOLLOW_529066, EE_SCREENS_SEAX_FOLLOW_529068]);
-    assert!(!camera.following());
-    assert!(other.following());
-}
-
-#[test]
-fn sea_point_terrain_and_plant() {
-    let sim_world = &mut ee_sim::World::new();
-    let mut h = Rec::new(|op, a| match op {
-        EE_SCREENS_SEAX_MESH_VALID_POINT => isize::from(a.i[0] == 1),
-        EE_SCREENS_SEAX_MESH_Z => {
-            a.f[0] = 2.5;
-            0
-        }
-        EE_SCREENS_SEAX_TERRAIN_AMBIENTS_ONLY => 1,
-        EE_SCREENS_SEAX_TERRAIN_NUM_CLASSES => 4,
-        EE_SCREENS_SEAX_TERRAIN_CHANCE => 30,
-        EE_SCREENS_SEAX_PLANT_CAN_PLACE => 0,
-        _ => 0,
-    });
-    assert_eq!(point_height(&mut h, [0, 0], sim_world), None);
-    assert_eq!(h.ops(), [EE_SCREENS_SEAX_MESH_VALID_POINT]);
-    assert_eq!(point_height(&mut h, [1, 0], sim_world), Some(2.5));
-    h.calls.clear();
-    assert_eq!(ambient(&mut h, 7, sim_world), AmbientUnits { chance: 30, classes: 4, only: true });
-    h.calls.clear();
-    plant(&mut h, 5, [6, 7], sim_world);
-    assert_eq!(h.calls, [(EE_SCREENS_SEAX_PLANT_CAN_PLACE, 0, 0, [5, 6, 7, 0, 0])]);
-}
-
-#[test]
-fn sea_elevation_mode_and_raise_through_the_longs() {
-    let sim_world = &mut ee_sim::World::new();
-    let mut longs = [0i64; 4];
-    let mut h = Rec::new(move |op, a| match op {
-        EE_SCREENS_SEAX_LONG_SET => {
-            longs[a.i[0] as usize] = i64::from(a.i[1]);
-            0
-        }
-        EE_SCREENS_SEAX_RAISE => {
-            assert_eq!((a.f, a.i[0]), ([1.0, 2.0, 3.0, 4.0], 1));
-            longs = [longs[0] - 1, longs[1] + 1, longs[2] - 2, longs[3] + 2];
-            0
-        }
-        EE_SCREENS_SEAX_LONG_GET => longs[a.i[0] as usize] as isize,
-        _ => 0,
-    });
-    for tool in ElevationTool::ALL {
-        h.tool = tool;
-        assert_eq!(h.elevation_tool(), tool);
-    }
-    assert!(h.calls.is_empty());
-    let result = raise(
-        &mut h,
-        SeaRect { left: 10, right: 20, top: 30, bottom: 40 },
-        ElevationChange { raise: true, height: 1., plateau: 2., slope: 3., roughness: 4. },
-        sim_world,
-    );
-    assert_eq!(result, SeaRect { left: 9, right: 21, top: 28, bottom: 42 });
-}
-
-#[test]
-fn tile_units_climb_to_the_first_part_and_reference_each() {
-    let sim_world = &mut ee_sim::World::new();
-    // Only unit 11 is on a tile, so climb its parts to 13.
-    let mut h = Rec::new(|op, a| match (op, a.p) {
-        (EE_SCREENS_SEAX_UNIT_ON_TILE, 11) => 1,
-        (EE_SCREENS_SEAX_UNIT_PREVIOUS_PART, 11) => 12,
-        (EE_SCREENS_SEAX_UNIT_PREVIOUS_PART, 12) => 13,
-        (EE_SCREENS_SEAX_UNIT_PATH_POINT, 21) => 1,
-        _ => 0,
-    });
-    h.units = vec![11, 21];
-    assert_eq!(tile_units(&mut h, 3, 4, sim_world), [(13, false), (21, true)]);
-    let refs: Vec<usize> = h.calls.iter().filter(|c| c.0 == EE_SCREENS_SEAX_UNIT_REFERENCE).map(|c| c.1).collect();
-    assert_eq!(refs, [13, 21]);
-    // off the map: nothing
-    let mut none = Rec::new(|_, _| 0);
-    assert!(tile_units(&mut none, 3, 4, sim_world).is_empty());
-    assert!(none.ops().is_empty());
-}
-
-#[test]
-fn removal_empties_a_resource_first_and_releases_last() {
-    let sim_world = &mut ee_sim::World::new();
-    let mut h = Rec::new(|op, _| isize::from(op == EE_SCREENS_SEAX_UNIT_RESOURCE));
-    remove_unit(&mut h, 9, sim_world);
-    assert_eq!(
-        h.ops(),
-        [
-            EE_SCREENS_SEAX_UNIT_RESOURCE,
-            EE_SCREENS_SEAX_UNIT_EMPTY,
-            EE_SCREENS_SEAX_UNIT_KILL,
-            EE_SCREENS_SEAX_UNIT_PLAYER_KILL,
-            EE_SCREENS_SEAX_UNIT_DEREFERENCE
-        ]
-    );
-    let mut h = Rec::new(|_, _| 0);
-    assert_eq!(seu(&mut h, EE_SCREENS_SEU_REMOVE_SIMPLE, 9, 0, 0.0, sim_world), Some(0));
-    assert_eq!(h.ops(), [EE_SCREENS_SEAX_UNIT_RESOURCE, EE_SCREENS_SEAX_UNIT_KILL, EE_SCREENS_SEAX_UNIT_PLAYER_KILL]);
 }
 
 #[test]
@@ -401,65 +271,6 @@ fn elevation_reads_the_pair_and_frees_both_specs() {
     assert!(elevation(&mut none, None).is_none());
     assert!(none.ops().is_empty());
     assert!(none.files.is_empty());
-}
-
-#[test]
-fn seu_rotation_kill_and_unload() {
-    let sim_world = &mut ee_sim::World::new();
-    let mut h = Rec::new(|op, a| match op {
-        EE_SCREENS_SEAX_T_YPR => {
-            assert_eq!(a.f[0], 1.5);
-            0
-        }
-        _ => 0,
-    });
-    seu(&mut h, EE_SCREENS_SEU_ROTATE, 8, 0, 1.5, sim_world);
-    assert_eq!(h.ops(), [EE_SCREENS_SEAX_T_FROM_LOCATION, EE_SCREENS_SEAX_T_YPR, EE_SCREENS_SEAX_T_APPLY]);
-    h.calls.clear();
-    seu(&mut h, EE_SCREENS_SEU_KILL_PART, 8, 9, 0.0, sim_world);
-    assert_eq!(
-        h.calls,
-        [(EE_SCREENS_SEAX_COMPLEX_KILL, 8, 0, [0; 5]), (EE_SCREENS_SEAX_PLAYER_KILL_COMPLEX, 9, 8, [0; 5])]
-    );
-    h.calls.clear();
-    seu(&mut h, EE_SCREENS_SEU_UNLOAD, 8, 3, 0.0, sim_world);
-    assert_eq!(h.calls, [(EE_SCREENS_SEAX_COMPLEX_UNLOAD, 8, 3, [0; 5])]);
-    h.calls.clear();
-    seu(&mut h, EE_SCREENS_SEU_LEAVE_AIR_TRAFFIC, 8, 0, 0.0, sim_world);
-    assert_eq!(h.ops(), [EE_SCREENS_SEAX_COMPLEX_ATC_AIRPORT]);
-    assert_eq!(seu(&mut h, EE_SCREENS_SEU_SELECT, 8, 0, 0.0, sim_world), None);
-}
-
-/// A C++ enumerator's value (`NAME = value,`) in the header `path` (from the repository's root).
-fn cpp_enumerator(path: &str, name: &str) -> i64 {
-    let path = format!("{}/../../{path}", env!("CARGO_MANIFEST_DIR"));
-    let text = std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
-    for line in String::from_utf8_lossy(&text).lines() {
-        if let [n, "=", v, ..] = line.split_whitespace().collect::<Vec<_>>().as_slice() {
-            if *n == name {
-                let v = v.trim_end_matches(',');
-                return match v.strip_prefix("0x") {
-                    Some(h) => i64::from_str_radix(h, 16).unwrap(),
-                    None => v.parse().unwrap(),
-                };
-            }
-        }
-    }
-    panic!("{name} not in {path}")
-}
-
-#[test]
-fn the_message_ids_equal_the_cpp_enumerators() {
-    // (once EESEARust.cpp's static_asserts)
-    use crate::editor::editor_actions::*;
-    let m = |n| cpp_enumerator("crates/ee_sim/src/message_ids.rs", n);
-    assert_eq!(m("kMessageSelectUnit"), EE_SCREENS_SEU_MSG_SELECT_UNIT as i64);
-    assert_eq!(m("kMessageAddUnitToSelectedGroup"), EE_SCREENS_SEU_MSG_ADD_UNIT as i64);
-    assert_eq!(m("kMessageAlwaysAddUnitToSelectedGroup"), EE_SCREENS_SEU_MSG_ALWAYS_ADD_UNIT as i64);
-    assert_eq!(m("kMessageUnselectAllUnits"), EE_SCREENS_SEU_MSG_UNSELECT_ALL as i64);
-    assert_eq!(m("kMessageSelectUnits"), EE_SCREENS_SEU_MSG_SELECT_UNITS as i64);
-    assert_eq!(m("kMessageAddUnitsToSelectedGroup"), EE_SCREENS_SEU_MSG_ADD_UNITS as i64);
-    assert_eq!(m("kMessageAddAndRemoveUnitsFromSelectedGroup"), EE_SCREENS_SEU_MSG_ADD_REMOVE_UNITS as i64);
 }
 
 #[test]

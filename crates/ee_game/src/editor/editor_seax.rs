@@ -2,10 +2,6 @@
 
 use ee_base::fs::FileHandle;
 
-use crate::editor::editor_actions::{
-    AmbientUnits, ElevationChange, SeaRect, EE_SCREENS_SEU_KILL_PART, EE_SCREENS_SEU_LEAVE_AIR_TRAFFIC,
-    EE_SCREENS_SEU_REMOVE_SIMPLE, EE_SCREENS_SEU_ROTATE, EE_SCREENS_SEU_UNLOAD,
-};
 use crate::editor::editor_ids::{EE_SCREENS_SE_RB_UNIT_TYPES_OTHER_TECH_LIST, EE_SCREENS_SE_RB_UNIT_TYPES_TECH_LIST};
 use crate::editor::editor_whole::{
     SewElevation, EE_SCREENS_SEW_OP_ADD_PENDING, EE_SCREENS_SEW_OP_BUILD_GATE, EE_SCREENS_SEW_OP_MAP_DIMENSIONS,
@@ -22,34 +18,8 @@ use crate::editor::editor_whole::{
 pub const EE_SCREENS_SEAX_POST_ACTION: u32 = 3000;
 /// The action p released.
 pub const EE_SCREENS_SEAX_DEREFERENCE_ACTION: u32 = 3001;
-/// `gB529066 = false`, `gCameraFollowing = false`, `gB529068 = false` (each its own statement).
-pub const EE_SCREENS_SEAX_FOLLOW_529066: u32 = 3002;
-pub const EE_SCREENS_SEAX_FOLLOW_529068: u32 = 3004;
-/// -> whether the mesh point (i0, i1) is valid; its height -> f0.
-pub const EE_SCREENS_SEAX_MESH_VALID_POINT: u32 = 3005;
-pub const EE_SCREENS_SEAX_MESH_Z: u32 = 3006;
-/// The terrain i0's table entry: -> ambients only, its unit class count, its ambient unit chance.
-pub const EE_SCREENS_SEAX_TERRAIN_AMBIENTS_ONLY: u32 = 3007;
-pub const EE_SCREENS_SEAX_TERRAIN_NUM_CLASSES: u32 = 3008;
-pub const EE_SCREENS_SEAX_TERRAIN_CHANCE: u32 = 3009;
-/// -> whether the world player may place the class i0 on the tile (i1, i2); the unit made there.
-pub const EE_SCREENS_SEAX_PLANT_CAN_PLACE: u32 = 3010;
-pub const EE_SCREENS_SEAX_PLANT_CREATE: u32 = 3011;
-/// The statics' longs (`sSeaxLong[i0] = i1`, -> `sSeaxLong[i0]`) and `EEMap::Raise` over them (f0..f3, i0 != 0).
-pub const EE_SCREENS_SEAX_LONG_SET: u32 = 3013;
+/// -> the kept dimension i0.
 pub const EE_SCREENS_SEAX_LONG_GET: u32 = 3014;
-pub const EE_SCREENS_SEAX_RAISE: u32 = 3015;
-/// The unit p (`EEUnit*`): -> on a tile's list; -> its complex unit's previous part (an `EEUnit*`); referenced;
-/// -> a path point; -> a resource; emptied; killed; taken from its player; released.
-pub const EE_SCREENS_SEAX_UNIT_ON_TILE: u32 = 3020;
-pub const EE_SCREENS_SEAX_UNIT_PREVIOUS_PART: u32 = 3021;
-pub const EE_SCREENS_SEAX_UNIT_REFERENCE: u32 = 3022;
-pub const EE_SCREENS_SEAX_UNIT_PATH_POINT: u32 = 3023;
-pub const EE_SCREENS_SEAX_UNIT_RESOURCE: u32 = 3024;
-pub const EE_SCREENS_SEAX_UNIT_EMPTY: u32 = 3025;
-pub const EE_SCREENS_SEAX_UNIT_KILL: u32 = 3026;
-pub const EE_SCREENS_SEAX_UNIT_PLAYER_KILL: u32 = 3027;
-pub const EE_SCREENS_SEAX_UNIT_DEREFERENCE: u32 = 3028;
 /// -> the screen event i0 (`EECreateScreenEvent`); the event p posted; released.
 pub const EE_SCREENS_SEAX_SCREEN_EVENT_NEW: u32 = 3030;
 pub const EE_SCREENS_SEAX_EVENT_POST: u32 = 3031;
@@ -125,19 +95,6 @@ pub const EE_SCREENS_SEAX_SPEC_OPEN: u32 = 3100;
 
 pub const EE_SCREENS_SEAX_SPEC_CLOSE: u32 = 3103;
 pub const EE_SCREENS_SEAX_SPEC_DELETE: u32 = 3104;
-/// The rotation: the unit p's complex unit's location into the statics' transformation; its orientation the yaw f0;
-/// set as the complex unit's.
-pub const EE_SCREENS_SEAX_T_FROM_LOCATION: u32 = 3170;
-pub const EE_SCREENS_SEAX_T_YPR: u32 = 3171;
-pub const EE_SCREENS_SEAX_T_APPLY: u32 = 3172;
-/// -> the complex unit p is an air traffic building; it leaves its player's air traffic list.
-pub const EE_SCREENS_SEAX_COMPLEX_ATC_AIRPORT: u32 = 3173;
-pub const EE_SCREENS_SEAX_ATC_REMOVE: u32 = 3174;
-/// The complex unit p killed; the player p takes the complex unit q off.
-pub const EE_SCREENS_SEAX_COMPLEX_KILL: u32 = 3175;
-pub const EE_SCREENS_SEAX_PLAYER_KILL_COMPLEX: u32 = 3176;
-/// The complex unit p's cargo q (an index) unloaded at a copy of its location.
-pub const EE_SCREENS_SEAX_COMPLEX_UNLOAD: u32 = 3177;
 /// Configure the save once, before the editor or the action queue can reference it.
 pub(crate) fn prepare_quick_save(fields: &mut crate::commands::game_actions::EeScreensGaFields) {
     fields.mIsLoad = false;
@@ -146,7 +103,6 @@ pub(crate) fn prepare_quick_save(fields: &mut crate::commands::game_actions::EeS
 
 // Remaining action, placement and selection host ranges.
 pub const EE_SCREENS_SEAX_SEW: u32 = 4400;
-pub const EE_SCREENS_SEAX_SEU: u32 = 4800;
 
 /// One statement's arguments: two objects, integers and floats (in and out).
 #[derive(Clone, Debug, PartialEq)]
@@ -170,8 +126,6 @@ impl SeaxArgs {
 pub trait SeaxHost {
     fn pending_unit(&mut self, player: usize, index: usize, sim_world: &ee_sim::World) -> Option<usize>;
     fn queue_pending(&mut self, player: usize, index: usize, sim_world: &mut ee_sim::World);
-    fn snapshot_units(&mut self, x: i32, y: i32, world: &ee_sim::World) -> Vec<u64>;
-    fn elevation_tool(&self) -> crate::editor::editor_elevation::ElevationTool;
     /// The elevation files: a new spec (`_SPEC_NEW`) in the elevation maps' directory (`_SPEC_DIRECTORY`), its
     /// complete file name, its open for reading (`_SPEC_OPEN`), reads, close (`_SPEC_CLOSE`) and deletion
     /// (`_SPEC_DELETE`).
@@ -209,109 +163,6 @@ fn cf<H: SeaxHost + ?Sized>(
     let mut a = SeaxArgs::new(p, 0, ints, floats);
     let r = h.x(op, &mut a, sim_world);
     (r, a)
-}
-
-/// A unit removed as the bulldozer and the deletion remove it (a resource emptied first, killed, taken from its
-/// player); not released.
-fn remove<H: SeaxHost + ?Sized>(h: &mut H, unit: usize, sim_world: &mut ee_sim::World) {
-    if c(h, EE_SCREENS_SEAX_UNIT_RESOURCE, unit, 0, &[], sim_world) != 0 {
-        c(h, EE_SCREENS_SEAX_UNIT_EMPTY, unit, 0, &[], sim_world);
-    }
-    c(h, EE_SCREENS_SEAX_UNIT_KILL, unit, 0, &[], sim_world);
-    c(h, EE_SCREENS_SEAX_UNIT_PLAYER_KILL, unit, 0, &[], sim_world);
-}
-
-// ---- the paint actions' host (`ee_screenscpp_sea`)
-
-/// The camera flag is written between the two legacy follow flags.
-pub(crate) fn stop_following(
-    h: &mut (impl SeaxHost + ?Sized),
-    camera: &ee_sim::world::camera_targets::CameraTargets,
-    sim_world: &mut ee_sim::World,
-) {
-    c(h, EE_SCREENS_SEAX_FOLLOW_529066, 0, 0, &[], sim_world);
-    camera.set_following(false);
-    c(h, EE_SCREENS_SEAX_FOLLOW_529068, 0, 0, &[], sim_world);
-}
-
-pub fn point_height<H: SeaxHost + ?Sized>(h: &mut H, point: [i32; 2], world: &mut ee_sim::World) -> Option<f32> {
-    if c(h, EE_SCREENS_SEAX_MESH_VALID_POINT, 0, 0, &point, world) == 0 {
-        return None;
-    }
-    Some(cf(h, EE_SCREENS_SEAX_MESH_Z, 0, &point, &[], world).1.f[0])
-}
-
-pub fn ambient<H: SeaxHost + ?Sized>(h: &mut H, terrain: i32, world: &mut ee_sim::World) -> AmbientUnits {
-    AmbientUnits {
-        only: c(h, EE_SCREENS_SEAX_TERRAIN_AMBIENTS_ONLY, 0, 0, &[terrain], world) != 0,
-        classes: c(h, EE_SCREENS_SEAX_TERRAIN_NUM_CLASSES, 0, 0, &[terrain], world) as i32,
-        chance: c(h, EE_SCREENS_SEAX_TERRAIN_CHANCE, 0, 0, &[terrain], world) as i32,
-    }
-}
-
-pub fn plant<H: SeaxHost + ?Sized>(h: &mut H, class: i32, [x, y]: [i32; 2], world: &mut ee_sim::World) {
-    let args = [class, x, y];
-    if c(h, EE_SCREENS_SEAX_PLANT_CAN_PLACE, 0, 0, &args, world) != 0 {
-        c(h, EE_SCREENS_SEAX_PLANT_CREATE, 0, 0, &args, world);
-    }
-}
-
-pub fn raise<H: SeaxHost + ?Sized>(
-    h: &mut H,
-    r: SeaRect,
-    change: ElevationChange,
-    world: &mut ee_sim::World,
-) -> SeaRect {
-    let mut bounds = [r.left, r.right, r.top, r.bottom];
-    for (k, v) in bounds.iter().enumerate() {
-        c(h, EE_SCREENS_SEAX_LONG_SET, 0, 0, &[k as i32, *v], world);
-    }
-    cf(
-        h,
-        EE_SCREENS_SEAX_RAISE,
-        0,
-        &[i32::from(change.raise)],
-        &[change.height, change.plateau, change.slope, change.roughness],
-        world,
-    );
-    for (k, v) in bounds.iter_mut().enumerate() {
-        *v = c(h, EE_SCREENS_SEAX_LONG_GET, 0, 0, &[k as i32], world) as i32;
-    }
-    let [left, right, top, bottom] = bounds;
-    SeaRect { left, right, top, bottom }
-}
-
-/// The units on the tile (x, y), each the first part of its unit and referenced, with whether it is a path point,
-/// in the tile's list order (the original `ee_screenscpp_sea_units`).
-pub fn tile_units<H: SeaxHost + ?Sized>(
-    h: &mut H,
-    x: i32,
-    y: i32,
-    sim_world: &mut ee_sim::World,
-) -> Vec<(usize, bool)> {
-    let mut out = Vec::new();
-    for handle in h.snapshot_units(x, y, sim_world) {
-        let mut unit = handle as usize;
-        if c(h, EE_SCREENS_SEAX_UNIT_ON_TILE, unit, 0, &[], sim_world) != 0 {
-            loop {
-                let previous = c(h, EE_SCREENS_SEAX_UNIT_PREVIOUS_PART, unit, 0, &[], sim_world) as usize;
-                if previous == 0 {
-                    break;
-                }
-                unit = previous;
-            }
-        }
-        c(h, EE_SCREENS_SEAX_UNIT_REFERENCE, unit, 0, &[], sim_world);
-        let path = c(h, EE_SCREENS_SEAX_UNIT_PATH_POINT, unit, 0, &[], sim_world) != 0;
-        out.push((unit, path));
-    }
-    out
-}
-
-/// A unit removed as the bulldozer removes it, its reference released (the original `ee_screenscpp_sea_remove`).
-pub fn remove_unit<H: SeaxHost + ?Sized>(h: &mut H, unit: usize, sim_world: &mut ee_sim::World) {
-    remove(h, unit, sim_world);
-    c(h, EE_SCREENS_SEAX_UNIT_DEREFERENCE, unit, 0, &[], sim_world);
 }
 
 // ---- the whole actions' host (`ee_screenscpp_sew`)
@@ -554,41 +405,6 @@ pub(crate) fn elevation<H: SeaxHost + ?Sized>(
     h.delete_spec(info);
     h.delete_spec(map);
     result
-}
-
-// ---- the selection's host (`ee_screenscpp_seu`)
-
-/// The `ee_screenscpp_seu` op answered by its statements, `None` for the C++'s own.
-pub fn seu<H: SeaxHost + ?Sized>(
-    h: &mut H,
-    op: u32,
-    unit: usize,
-    a: isize,
-    yaw: f32,
-    sim_world: &mut ee_sim::World,
-) -> Option<usize> {
-    match op {
-        EE_SCREENS_SEU_ROTATE => {
-            c(h, EE_SCREENS_SEAX_T_FROM_LOCATION, unit, 0, &[], sim_world);
-            cf(h, EE_SCREENS_SEAX_T_YPR, 0, &[], &[yaw], sim_world);
-            c(h, EE_SCREENS_SEAX_T_APPLY, unit, 0, &[], sim_world);
-        }
-        EE_SCREENS_SEU_REMOVE_SIMPLE => remove(h, unit, sim_world),
-        EE_SCREENS_SEU_LEAVE_AIR_TRAFFIC => {
-            if c(h, EE_SCREENS_SEAX_COMPLEX_ATC_AIRPORT, unit, 0, &[], sim_world) != 0 {
-                c(h, EE_SCREENS_SEAX_ATC_REMOVE, unit, 0, &[], sim_world);
-            }
-        }
-        EE_SCREENS_SEU_KILL_PART => {
-            c(h, EE_SCREENS_SEAX_COMPLEX_KILL, unit, 0, &[], sim_world);
-            c(h, EE_SCREENS_SEAX_PLAYER_KILL_COMPLEX, a as usize, unit, &[], sim_world);
-        }
-        EE_SCREENS_SEU_UNLOAD => {
-            c(h, EE_SCREENS_SEAX_COMPLEX_UNLOAD, unit, a as usize, &[], sim_world);
-        }
-        _ => return None,
-    }
-    Some(0)
 }
 
 #[cfg(test)]

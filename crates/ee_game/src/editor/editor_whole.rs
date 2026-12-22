@@ -509,7 +509,10 @@ impl SewAction {
             SewKind::MoveUnit(moving) => moving.run(h, sim_world),
             SewKind::DeleteUnit { id, player, group } => {
                 let what = if *id != u32::MAX {
-                    SeuDelete::Unit { player: *player, id: *id }
+                    SeuDelete::Unit {
+                        player: PlayerId::from_index(*player as usize).expect("a player slot"),
+                        id: SavedUnitId::new(*id),
+                    }
                 } else {
                     SeuDelete::Selection { group: *group }
                 };
@@ -1054,7 +1057,10 @@ mod tests {
             [
                 "unit 7".to_string(),
                 format!("{post} p256 [0, 0, 0, 0, 0] [0.0, 0.0, 0.0]"),
-                "delete Unit { player: 3, id: 7 }".to_string(),
+                format!(
+                    "delete {:?}",
+                    SeuDelete::Unit { player: PlayerId::from_index(3).unwrap(), id: SavedUnitId::new(7) }
+                ),
                 "unit 8".to_string(),
             ]
         );

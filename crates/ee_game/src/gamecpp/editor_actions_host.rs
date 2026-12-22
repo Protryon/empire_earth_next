@@ -5,8 +5,6 @@
 use core::cell::RefCell;
 use core::ffi::c_void;
 
-use ee_base::math::types::GeTransformation;
-
 use crate::gamecpp::records::{self as rec};
 use crate::gamecpp::P;
 
@@ -14,7 +12,6 @@ use crate::gamecpp::P;
 struct SeaxScratch {
     longs: [i32; 4],
     walls: Vec<u64>,
-    t: GeTransformation,
 }
 
 thread_local! {
@@ -58,6 +55,16 @@ pub(crate) fn sea_new_with_payload(
     (action, payload)
 }
 
+/// The unit under the mouse, referenced.
+pub(crate) fn pick_at_mouse(
+    owner: &crate::sim_world::WorldCell,
+    sim_world: &mut ee_sim::World,
+) -> Option<ee_sim::ids::UnitId> {
+    let mouse = crate::gamecpp::msg_direct::mouse_position();
+    let unit = crate::gamecpp::picker::pick_default_at(owner, [mouse.x, mouse.y], 0, true, sim_world);
+    sim_world.units().id_of_handle(unit as u64)
+}
+
 /// `ee_screenscpp_seax` (was `EESEARust.cpp`).
 /// cbindgen:ignore
 #[allow(unused_variables)]
@@ -66,12 +73,11 @@ pub(crate) fn seax(
     op: u32,
     p: *mut c_void,
     q: *mut c_void,
-    t: Option<&mut GeTransformation>,
     i: &[i32],
     f: &[f32],
     sim_world: &mut ee_sim::World,
 ) -> isize {
-    use crate::editor::editor_actions::*;
+    use crate::editor::editor_actions::{PaintRef, SePaintKind};
     use crate::editor::editor_seax::*;
     use crate::editor::editor_whole::*;
     let iv = |idx: usize| i[idx];
@@ -181,79 +187,7 @@ pub(crate) fn seax(
             crate::gamecpp::world_set_map(map_owner, rec::world_handle(&sim_world.shared), p as usize, sim_world);
             0
         }
-        x if x == EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_MESSAGE_TYPE => crate::lle::nemsg::message_type(p as P) as isize,
-        x if x == EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_MESSAGE_UNIT => {
-            crate::gamecpp::mrecord::word(p as P, 1) as usize as isize
-        }
-        x if x == EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_MESSAGE_RELEASE => {
-            crate::lle::nemsg::release(p as P);
-            0
-        }
-        x if x == EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_MESSAGE_UNIT_TYPE => {
-            crate::gamecpp::mrecord::word(p as P, 4) as i32 as isize
-        }
-        x if x == EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_PICK_AT_MOUSE => {
-            let Some(owner) = owner else { return 0 };
-            let mouse = crate::gamecpp::msg_direct::mouse_position();
-            let pt = [mouse.x, mouse.y];
-            crate::gamecpp::picker::pick_default_at(owner, pt, 0, true, sim_world) as isize
-        }
-        x if x == EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_UNIT_RELEASE => {
-            crate::gamecpp::unit_dereference(
-                owner.expect("editor unit operation requires a world"),
-                p as usize,
-                sim_world,
-            );
-            0
-        }
-        x if x == EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_NEW_TOGGLE => {
-            let uid = rec::with_unit_in(p as usize, |unit| unit.rts.mUnitID, sim_world);
-            crate::gamecpp::mrecord::new_record(
-                ee_sim::message_ids::EEMessageID::kMessageAddUnitToSelectedGroup as u8,
-                &[crate::gamecpp::mrecord::EeGamecppMrValue::integer(uid as i64)],
-            ) as isize
-        }
-        x if x == EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_NEW_UNSELECT_ALL => {
-            crate::gamecpp::mrecord::new_record(ee_sim::message_ids::EEMessageID::kMessageUnselectAllUnits as u8, &[])
-                as isize
-        }
-        EE_SCREENS_SEAX_LONG_SET => {
-            SEAX.with(|s| s.borrow_mut().longs[iv(0) as usize] = iv(1) as i32);
-            0
-        }
         EE_SCREENS_SEAX_LONG_GET => kept_long(iv(0) as usize) as isize,
-        EE_SCREENS_SEAX_RAISE => {
-            let mut l = SEAX.with(|s| s.borrow().longs);
-            crate::gamecpp::map_more::raise(
-                match owner {
-                    Some(owner) => owner,
-                    None => return 0,
-                },
-                crate::gamecpp::records::world_rts(&sim_world.shared).mMap as usize,
-                &mut l,
-                [fv(0), fv(1), fv(2), fv(3)],
-                iv(0) != 0,
-                sim_world,
-            );
-            SEAX.with(|s| s.borrow_mut().longs = l);
-            0
-        }
-        EE_SCREENS_SEAX_UNIT_REFERENCE => {
-            crate::gamecpp::unit_reference(
-                owner.expect("editor unit operation requires a world"),
-                p as usize,
-                sim_world,
-            );
-            0
-        }
-        EE_SCREENS_SEAX_UNIT_DEREFERENCE => {
-            crate::gamecpp::unit_dereference(
-                owner.expect("editor unit operation requires a world"),
-                p as usize,
-                sim_world,
-            );
-            0
-        }
         EE_SCREENS_SEAX_OPTIONS_DIMENSIONS => {
             let (w, h) = crate::gamecpp::options::map_dimensions(iv(0) as u32);
             SEAX.with(|s| {
@@ -309,53 +243,6 @@ pub(crate) fn seax(
                     sim_world,
                 );
                 SEAX.with(|s| s.borrow_mut().walls = walls);
-            }
-            0
-        }
-        EE_SCREENS_SEAX_T_FROM_LOCATION => {
-            let loc = rec::complex_location_in(p as usize, sim_world);
-            SEAX.with(|s| s.borrow_mut().t = loc);
-            0
-        }
-        EE_SCREENS_SEAX_T_YPR => {
-            SEAX.with(|s| {
-                let mut b = s.borrow_mut();
-                b.t.set_orientation(ee_base::math::transform::RotationOrder::Ypr, fv(0), 0.0, 0.0);
-            });
-            0
-        }
-        EE_SCREENS_SEAX_T_APPLY => {
-            #[cfg(not(test))]
-            {
-                let cx = rec::complex_of_in(p as usize, sim_world);
-                let tr = SEAX.with(|s| s.borrow().t);
-                ee_sim::units::u12a_small::game::set_transformation_of(
-                    match owner {
-                        Some(owner) => owner,
-                        None => return 0,
-                    },
-                    cx as u64,
-                    &tr.m,
-                    true,
-                    sim_world,
-                );
-            }
-            0
-        }
-        EE_SCREENS_SEAX_COMPLEX_UNLOAD => {
-            #[cfg(not(test))]
-            {
-                let loc = rec::with_unit_in(p as usize, |u| u.physical_model.location, sim_world);
-                ee_sim::units::cu_body::game::unload_cargo_at_matrix(
-                    match owner {
-                        Some(owner) => owner,
-                        None => return 0,
-                    },
-                    p as usize as u64,
-                    q as usize as u32 as i64,
-                    &loc.m,
-                    sim_world,
-                );
             }
             0
         }
