@@ -3,6 +3,7 @@
 
 use crate::plat_core::{config, path};
 use std::collections::BTreeMap;
+use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -22,6 +23,44 @@ struct Metadata {
     langid: u16,
 }
 
+/// Why the game text cannot be loaded.
+#[derive(Debug)]
+pub enum LanguageError {
+    /// The folder of the game's files is not known.
+    DataRoot(std::io::Error),
+    /// This file or folder cannot be read.
+    Read(PathBuf, std::io::Error),
+    /// This file is not a CSV table of strings.
+    Table(PathBuf, csv::Error),
+    /// The folder has no English pack, the one every other falls back to.
+    NoEnglish(PathBuf),
+    /// The table's columns are not `id` and `text`.
+    Header(PathBuf),
+    /// This string is empty, has a NUL, or is there twice.
+    String(PathBuf, u16),
+    /// The table has no strings.
+    Empty(PathBuf),
+    /// The language was chosen before.
+    AlreadyInitialized,
+}
+
+impl fmt::Display for LanguageError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            LanguageError::DataRoot(e) => e.fmt(f),
+            LanguageError::Read(at, e) => write!(f, "{}: {e}", at.display()),
+            LanguageError::Table(at, e) => write!(f, "{}: {e}", at.display()),
+            LanguageError::NoEnglish(at) => write!(f, "Missing English language pack in {}", at.display()),
+            LanguageError::Header(at) => write!(f, "{}: expected id,text", at.display()),
+            LanguageError::String(at, id) => write!(f, "{}: invalid or duplicate string {id}", at.display()),
+            LanguageError::Empty(at) => write!(f, "{}: empty catalog", at.display()),
+            LanguageError::AlreadyInitialized => f.write_str("Language already initialized"),
+        }
+    }
+}
+
+impl std::error::Error for LanguageError {}
+
 struct Catalog {
     root: PathBuf,
     languages: Vec<Language>,
@@ -29,10 +68,11 @@ struct Catalog {
     strings: BTreeMap<u16, String>,
 }
 
-fn discover(root: &Path) -> Result<Vec<Language>, String> {
+fn discover(root: &Path) -> Result<Vec<Language>, LanguageError> {
     let mut languages = Vec::new();
-    for entry in fs::read_dir(root).map_err(|e| format!("{}: {e}", root.display()))? {
-        let entry = entry.map_err(|e| e.to_string())?;
+    let unread = |e| LanguageError::Read(root.to_path_buf(), e);
+    for entry in fs::read_dir(root).map_err(unread)? {
+        let entry = entry.map_err(unread)?;
         let Ok(tag) = entry.file_name().into_string() else { continue };
         if tag.len() >= 64
             || !tag.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
@@ -41,11 +81,8 @@ fn discover(root: &Path) -> Result<Vec<Language>, String> {
             continue;
         }
         let file = entry.path().join("language.yaml");
-        let meta = fs::read(&file)
-            .map_err(|e| e.to_string())
-            .and_then(|bytes| crate::yaml::from_slice::<Metadata>(&bytes).map_err(|e| e.to_string()));
-        match meta {
-            Ok(Metadata { name, english_name, langid }) if !name.trim().is_empty() && langid != 0 => {
+        match fs::read(&file).ok().and_then(|bytes| crate::yaml::from_slice(&bytes).ok()) {
+            Some(Metadata { name, english_name, langid }) if !name.trim().is_empty() && langid != 0 => {
                 languages.push(Language { tag, name, english_name, langid })
             }
             _ => eprintln!("Ignoring invalid language metadata in {}", file.display()),
@@ -53,33 +90,34 @@ fn discover(root: &Path) -> Result<Vec<Language>, String> {
     }
     languages.sort_by(|a, b| (a.tag != "en", &a.tag).cmp(&(b.tag != "en", &b.tag)));
     if languages.first().is_none_or(|l| l.tag != "en") {
-        return Err(format!("Missing English language pack in {}", root.display()));
+        return Err(LanguageError::NoEnglish(root.to_path_buf()));
     }
     Ok(languages)
 }
 
 /// Read one pack without fallback. Invalid packs are rejected as a whole.
-pub fn read_language_strings(dir: &Path) -> Result<BTreeMap<u16, String>, String> {
+pub fn read_language_strings(dir: &Path) -> Result<BTreeMap<u16, String>, LanguageError> {
     let file = dir.join("strings.csv");
-    let mut reader = csv::Reader::from_path(&file).map_err(|e| format!("{}: {e}", file.display()))?;
-    if reader.headers().map_err(|e| e.to_string())?.iter().ne(["id", "text"]) {
-        return Err(format!("{}: expected id,text", file.display()));
+    let unread = |e| LanguageError::Table(file.clone(), e);
+    let mut reader = csv::Reader::from_path(&file).map_err(unread)?;
+    if reader.headers().map_err(unread)?.iter().ne(["id", "text"]) {
+        return Err(LanguageError::Header(file));
     }
     let mut rows = BTreeMap::new();
     for row in reader.deserialize::<(u16, String)>() {
-        let (id, text) = row.map_err(|e| format!("{}: {e}", file.display()))?;
+        let (id, text) = row.map_err(unread)?;
         if text.is_empty() || text.contains('\0') || rows.insert(id, text).is_some() {
-            return Err(format!("{}: invalid or duplicate string {id}", file.display()));
+            return Err(LanguageError::String(file, id));
         }
     }
     if rows.is_empty() {
-        return Err(format!("{}: empty catalog", file.display()));
+        return Err(LanguageError::Empty(file));
     }
     Ok(rows)
 }
 
 impl Catalog {
-    fn load(root: PathBuf, requested: &str) -> Result<Self, String> {
+    fn load(root: PathBuf, requested: &str) -> Result<Self, LanguageError> {
         let languages = discover(&root)?;
         let mut strings = read_language_strings(&root.join("en"))?;
         let mut active = 0;
@@ -105,10 +143,10 @@ fn preference() -> String {
 }
 
 /// Run before creating the UI, including its locale, fonts and cached lobby text.
-pub fn initialize_language() -> Result<(), String> {
-    let root = path::native_data_root().map_err(|e| e.to_string())?.join("Data/lang");
+pub fn initialize_language() -> Result<(), LanguageError> {
+    let root = path::native_data_root().map_err(LanguageError::DataRoot)?.join("Data/lang");
     let catalog = Catalog::load(root, &preference())?;
-    CATALOG.set(catalog).map_err(|_| "Language already initialized".to_owned())
+    CATALOG.set(catalog).map_err(|_| LanguageError::AlreadyInitialized)
 }
 
 fn catalog() -> &'static Catalog {
