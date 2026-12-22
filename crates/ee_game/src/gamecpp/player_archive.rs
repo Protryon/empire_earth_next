@@ -37,13 +37,15 @@ pub(super) fn load_base(owner: &WorldCell, player: u64, file: SaveFile, sim_worl
 /// Resolve the controller before the base transfer, and append its block even
 /// on a partial transfer so the computer loader sees the original status.
 pub(super) fn save_player(owner: &WorldCell, player: u64, file: SaveFile, sim_world: &mut ee_sim::World) -> i32 {
-    let computer = ComputerArchive::capture(owner, player, file, sim_world);
+    let computer = ee_sim::ids::PlayerHandle::from_u64(player)
+        .and_then(|player| ComputerArchive::capture(owner, player, file, sim_world));
     let status = save_base(owner, player, file, sim_world);
     computer.map_or(status, |block| block.save(status, sim_world))
 }
 
 pub(super) fn load_player(owner: &WorldCell, player: u64, file: SaveFile, sim_world: &mut ee_sim::World) -> i32 {
-    let computer = ComputerArchive::capture(owner, player, file, sim_world);
+    let computer = ee_sim::ids::PlayerHandle::from_u64(player)
+        .and_then(|player| ComputerArchive::capture(owner, player, file, sim_world));
     let status = load_base(owner, player, file, sim_world);
     computer.map_or(status, |block| block.load(status, sim_world))
 }

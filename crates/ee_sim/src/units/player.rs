@@ -1046,6 +1046,18 @@ impl From<u64> for PlayerLookup {
     }
 }
 
+impl From<crate::ids::PlayerHandle> for PlayerLookup {
+    fn from(handle: crate::ids::PlayerHandle) -> Self {
+        Self::Handle(handle.raw_u64())
+    }
+}
+
+impl From<Option<crate::ids::PlayerHandle>> for PlayerLookup {
+    fn from(handle: Option<crate::ids::PlayerHandle>) -> Self {
+        Self::Handle(crate::ids::PlayerHandle::opt_u64(handle))
+    }
+}
+
 impl PlayerLookup {
     fn missing(self) -> bool {
         matches!(self, Self::Handle(0) | Self::SlotOf(0))

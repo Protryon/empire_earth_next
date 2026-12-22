@@ -9,6 +9,8 @@
 // `c_long`/`c_ulong` are 32 bits on Windows and 64 elsewhere
 #![allow(clippy::unnecessary_cast, clippy::useless_conversion)]
 
+use crate::ids::PlayerHandle;
+
 /// `EETown`'s counters, continent, reach and flags (+0x70 .. +0x99 in the original), then its owner and patrol group
 /// (+0x68, +0x6c in the original; player/tech lane round 6: the class's last plain members). The constructor
 /// value-initializes the record (null pointers) and sets the owner; the patrol group's holders write it in place.
@@ -126,7 +128,7 @@ pub struct EeTownUnit {
     pub area_x: i32,
     pub area_y: i32,
     /// `mPlayer`
-    pub player: u64,
+    pub player: Option<PlayerHandle>,
 }
 
 const CONTINENT_WATER: i64 = 2;
@@ -397,7 +399,7 @@ impl<'h, H: TownHost + ?Sized> Town<'h, H> {
         let mut result = false;
         let player = self.f.mPlayer.raw() as u64;
         let u = self.h.unit(unit);
-        if u.player == player && self.h.is_town_unit(unit) {
+        if u.player == PlayerHandle::from_u64(player) && self.h.is_town_unit(unit) {
             result = !self.h.has_tiles();
             if !result {
                 let t = (u.area_x, u.area_y);

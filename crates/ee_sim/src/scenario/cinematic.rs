@@ -28,7 +28,7 @@ impl<'a> Transition<'a> {
     /// allocation still belongs to this world before following group links.
     pub(super) fn selection(&self, index: usize) -> Option<[Option<crate::ids::GroupId>; 2]> {
         let player = match self.view() {
-            Some(view) => self.world.player_by_handle(view.player_handle(index)?)?,
+            Some(view) => self.world.player_by_handle(view.player_key(index)?)?,
             None => self.world.player(crate::ids::PlayerId::from_index(index)?)?,
         };
         Some([player.objects.mSelectedGroup, player.objects.mActiveGroup])
@@ -98,13 +98,11 @@ impl<'a> Transition<'a> {
         let slots = self.view().map_or(PlayerId::MAX_SLOTS, |view| view.num_players() as usize);
         for slot in 0..slots {
             let handle = match self.view() {
-                Some(view) => view.player_handle(slot),
-                None => {
-                    PlayerId::from_index(slot).and_then(|id| self.world.player(id)).map(|player| player.as_handle())
-                }
+                Some(view) => view.player_key(slot),
+                None => PlayerId::from_index(slot).and_then(|id| self.world.player(id)).map(|player| player.handle()),
             };
             if let Some(handle) = handle {
-                crate::units::player_rest::WonderChange::Delay(elapsed).update(self.world, handle);
+                crate::units::player_rest::WonderChange::Delay(elapsed).update(self.world, handle.raw_u64());
             }
         }
         self.manager().fields.mCinematicStartTime = 0.;

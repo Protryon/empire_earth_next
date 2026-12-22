@@ -184,7 +184,7 @@ impl<'w, 's> Decisions<'w, 's> {
                 Request::EndProfile => store.update(|world| self.report_profile(0, world)),
                 Request::Civilization { player, path } => {
                     if let Some(choice) = civilizations.get(path.as_ref()) {
-                        store.update(|world| choice.apply(store, player.raw_u64(), world));
+                        store.update(|world| choice.apply(store, player, world));
                     }
                 }
             }

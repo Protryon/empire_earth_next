@@ -13,7 +13,7 @@ const NAME: i32 = 700;
 
 /// A player with the upgrades of the premade civilization `England`, whose tag replaces swords by guards and draws
 /// bows as guards in the epochs 2 and 3.
-fn world() -> (crate::World, u64, TechTreeId) {
+fn world() -> (crate::World, crate::ids::PlayerHandle, TechTreeId) {
     let mut world = crate::World::new();
     for unit_type in 0..4 {
         let mut class = UnitClass::new();
@@ -82,7 +82,7 @@ fn world() -> (crate::World, u64, TechTreeId) {
     player.civilization.mPurchasedUpgrades.push(9);
     player.civilization.mPurchasedUpgrades.push(5);
     world.set_player(slot, player);
-    let handle = world.player_handle(slot);
+    let handle = world.player_key(slot).unwrap();
     (world, handle, tree)
 }
 
@@ -185,7 +185,7 @@ fn a_look_gives_its_model_and_size_in_its_epochs() {
 fn the_computers_may_train_the_new_unit_by_the_old_technology_and_pay_it_once() {
     let (mut world, player, tree) = world();
     world.tech_mut().tree_fields_mut(tree).mPlayer =
-        crate::units::player_objects::HumanPlayerHandle::from_raw(player as usize);
+        crate::units::player_objects::HumanPlayerHandle::from_raw(player.raw());
     let maker = |world: &crate::World, unit_type| world.tech().tree_get(tree, MAKES + unit_type).unwrap();
     for unit_type in [SWORD, GUARD] {
         let node = maker(&world, unit_type);

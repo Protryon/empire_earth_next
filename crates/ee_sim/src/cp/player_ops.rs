@@ -11,6 +11,7 @@
 
 use super::place_capture;
 use crate::app::capture::Recording;
+use crate::ids::PlayerHandle;
 use std::sync::Arc;
 
 /// After path cancellation, the event's unit ID and the retained kill-list
@@ -21,12 +22,13 @@ pub(crate) fn unit_stranded(world: &mut crate::World, unit: u64) {
         player::PlayerMutation,
         player_kind::{Recipient, Stranded},
     };
-    let Some((player, Some(controller))) = Recipient::Unit(unit).select_in(world) else { return };
+    let Some((_, Some(controller))) = Recipient::Unit(unit).select_in(world) else { return };
+    let player = controller.handle();
     let mut scope = place_capture::event_in(world, &controller.ai_session().recording, player, cpev::UNIT_STRANDED);
     if let Some(note) = scope.as_mut() {
         note.word(super::LiveUnit(unit.into()).select_in(world).map_or(0xffff_fffe, |u| u.id()));
     }
-    Stranded { player, unit }.apply_in(world);
+    Stranded { player: player.raw_u64(), unit }.apply_in(world);
     if let Some(note) = scope {
         note.finish_event(world);
     }
@@ -34,7 +36,7 @@ pub(crate) fn unit_stranded(world: &mut crate::World, unit: u64) {
 
 /// UnitAdded has no gameplay callbacks. Capture the input and the updated
 /// placement from the same borrow, even for an absent placement or unit.
-pub(super) fn unit_added(world: &mut crate::World, player: u64, unit: u64, recording: &Arc<Recording>) {
+pub(super) fn unit_added(world: &mut crate::World, player: PlayerHandle, unit: u64, recording: &Arc<Recording>) {
     use super::Selection;
     let mut scope = place_capture::placement_in(world, recording, player, plce::UNIT_ADDED);
     let view = super::LiveUnit(unit.into()).select_in(world);
@@ -62,7 +64,7 @@ pub(super) fn unit_added(world: &mut crate::World, player: u64, unit: u64, recor
 
 /// Snapshot only a single building's recipients. A centre callback can
 /// change the order and contents of the lists before the next building.
-pub(super) fn building_centers(world: &crate::World, player: u64) -> Vec<u64> {
+pub(super) fn building_centers(world: &crate::World, player: PlayerHandle) -> Vec<u64> {
     let p = world.player_by_handle(player).expect("registered player");
     p.computer().expect("computer player").fields.lists().handles().collect()
 }
@@ -71,7 +73,7 @@ pub(super) fn building_centers(world: &crate::World, player: u64) -> Vec<u64> {
 /// or reclassify a later unit in the original swap list.
 pub(super) fn next_drop_site(
     world: &crate::World,
-    player: u64,
+    player: PlayerHandle,
     pairs: &[(u64, u64)],
     remaining: &mut std::ops::Range<usize>,
 ) -> Option<(u64, Vec<u64>)> {
@@ -85,7 +87,7 @@ pub(super) fn next_drop_site(
 
 /// The replay only edits placement, so the roster cannot change between
 /// units. Keep its order and publish mActive after the last PLCE record.
-pub fn set_active_in(world: &mut crate::World, player: u64, active: bool) {
+pub fn set_active_in(world: &mut crate::World, player: PlayerHandle, active: bool) {
     let owner = world.player_by_handle(player).expect("registered player");
     let recording = &owner.ai_session().recording;
     let mut scope = place_capture::event_in(world, recording, player, cpev::SET_ACTIVE);
@@ -110,7 +112,7 @@ pub fn set_active_in(world: &mut crate::World, player: u64, active: bool) {
 }
 
 pub(super) struct ClearAfterCenters<'a> {
-    pub player: u64,
+    pub player: PlayerHandle,
     pub recording: &'a Arc<Recording>,
 }
 
@@ -297,7 +299,7 @@ pub(crate) struct CivilizationMap {
 }
 
 impl CivilizationMap {
-    pub fn for_new_game(world: &crate::World, player: u64) -> Option<Self> {
+    pub fn for_new_game(world: &crate::World, player: PlayerHandle) -> Option<Self> {
         let map = match crate::world::WorldView::from_world(world) {
             Some(header) => {
                 if header.lobby_options().get().mLoadType != 0 {
@@ -348,7 +350,7 @@ impl TurnCursor {
     pub fn begin_in<'w>(
         &mut self,
         world: &'w mut crate::World,
-        player: u64,
+        player: PlayerHandle,
         bonus: Option<bool>,
     ) -> Option<&'w mut crate::world::Player> {
         if !matches!(self, Self::Start) {
@@ -373,7 +375,7 @@ impl TurnCursor {
         *self = Self::Kills;
     }
 
-    pub fn next_in(&mut self, world: &mut crate::World, player: u64, time: u32) -> Option<TurnAction> {
+    pub fn next_in(&mut self, world: &mut crate::World, player: PlayerHandle, time: u32) -> Option<TurnAction> {
         if matches!(self, Self::Engine) {
             return Some(TurnAction::Engine { population: false });
         }
@@ -823,7 +825,7 @@ mod tests {
         let mut world = crate::World::new();
         let id = crate::ids::PlayerId::new(1).unwrap();
         world.set_player(id, Box::new(crate::world::Player::new_computer()));
-        let p = world.player_handle(id);
+        let p = world.player_key(id).unwrap();
         world.player_by_handle_mut(p).unwrap().saved.mCivilizationLocked = true;
         assert!(CivilizationMap::for_new_game(&world, p).is_some());
         world.player_by_handle_mut(p).unwrap().saved.mCivUpgradesPurchased = true;
@@ -877,11 +879,12 @@ mod tests {
         computer.fields.mLists = Some(Box::default());
         computer.fields.mRegroupPending = true;
         computer.fields.mNextPopulationTime = 25;
-        computer.objects.placement = Some(std::sync::Arc::new(super::super::placement::EeCpPlacementObj::new(0)));
+        computer.objects.placement =
+            Some(std::sync::Arc::new(super::super::placement::EeCpPlacementObj::new(PlayerHandle::fixture(1))));
         p.objects.mTechnologies = Some(crate::ids::TechTreeId::from_parts(0, 1));
         let (_, unit) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         p.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(unit as usize);
-        let player = w.register_unplaced_player(p);
+        let player = crate::ids::PlayerHandle::from_u64(w.register_unplaced_player(p)).unwrap();
         let mut cursor = TurnCursor::default();
         assert!(cursor.begin_in(&mut w, player, Some(false)).unwrap().computer().unwrap().fields.mIsStarted);
         assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Regroup));
@@ -912,7 +915,7 @@ mod tests {
         p.computer_mut().unwrap().fields.mLists = Some(Box::default());
         let (_, unit) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         p.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(unit as usize);
-        let player = w.register_unplaced_player(p);
+        let player = crate::ids::PlayerHandle::from_u64(w.register_unplaced_player(p)).unwrap();
         let mut cursor = TurnCursor::default();
         assert!(cursor.begin_in(&mut w, player, None).is_some());
         w.player_by_handle_mut(player).unwrap().computer_mut().unwrap().fields.lists_mut().kill.extend([1, 2]);
@@ -1016,7 +1019,7 @@ mod tests {
         lists.list_center(crate::cp::lists::new_center(), false);
         let first = lists.handle_at(0);
         cp.computer_mut().unwrap().fields.mLists = Some(lists);
-        let player = w.register_unplaced_player(cp);
+        let player = crate::ids::PlayerHandle::from_u64(w.register_unplaced_player(cp)).unwrap();
         let mut remaining = 0..pairs.len();
         assert_eq!(next_drop_site(&w, player, &pairs, &mut remaining), Some((a, vec![first])));
         w.units_mut().get_mut(id).unwrap().unit.mUnitClass = None;
@@ -1046,7 +1049,7 @@ mod tests {
         let mut p = Box::new(crate::world::Player::new_computer());
         p.computer_mut().unwrap().fields.mActive = false;
         p.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(handle as usize);
-        let player = world.register_unplaced_player(p);
+        let player = crate::ids::PlayerHandle::from_u64(world.register_unplaced_player(p)).unwrap();
         let active = |w: &crate::World| w.player_by_handle(player).unwrap().computer().unwrap().fields.mActive;
         #[derive(Clone, Default)]
         struct Sink(Arc<std::sync::Mutex<Vec<u8>>>);
@@ -1087,11 +1090,11 @@ mod tests {
         let cp = p.computer_mut().unwrap();
         cp.fields.mLists = Some(Box::default());
         cp.fields.mIsStarted = true;
-        let mut placement = super::super::placement::EeCpPlacementObj::new(0);
+        let mut placement = super::super::placement::EeCpPlacementObj::new(PlayerHandle::fixture(1));
         placement.town = [1, 2];
         let snapshot = Arc::new(placement);
         cp.objects.placement = Some(snapshot.clone());
-        let player = world.register_unplaced_player(p);
+        let player = crate::ids::PlayerHandle::from_u64(world.register_unplaced_player(p)).unwrap();
         ClearAfterCenters { player, recording: &Arc::default() }.apply_in(&mut world);
         let cp = world.player_by_handle(player).unwrap().computer().unwrap();
         assert!(!cp.fields.mIsStarted);

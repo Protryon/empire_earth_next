@@ -7,7 +7,7 @@
 #![allow(non_snake_case)]
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-use crate::ids::{TechNodeId, TechTreeId};
+use crate::ids::{PlayerHandle, TechNodeId, TechTreeId};
 use crate::tech::nodes::EeTechTreeFields;
 use crate::tech::store;
 use crate::units::{player::PlayerQuery, player_units::Roster, upgrade_media::ButtonAsset};
@@ -58,33 +58,29 @@ pub fn tree_raw(tree: Option<TechTreeId>) -> usize {
 /// Staged live trees carry an explicit player. A standalone tree can
 /// instead be linked by slot, provided the player points back to this
 /// tree. This needs neither terrain nor a published roster.
-pub(crate) fn attached_player_in(world: &crate::World, id: TechTreeId) -> u64 {
+pub(crate) fn attached_player_in(world: &crate::World, id: TechTreeId) -> Option<PlayerHandle> {
     let tree = world.tech().tree_fields(id);
-    let handle = tree.mPlayer.raw() as u64;
-    if handle != 0 || !world.standalone_match() {
+    let handle = PlayerHandle::from_raw(tree.mPlayer.raw());
+    if handle.is_some() || !world.standalone_match() {
         return handle;
     }
     crate::ids::PlayerId::from_index(tree.mPlayerIndex as usize)
         .and_then(|slot| world.player(slot))
         .filter(|p| p.objects.mTechnologies == Some(id))
-        .map_or(0, |p| p.as_handle())
+        .map(|p| p.handle())
 }
 
 /// Queries which also permit lookup through the active roster.
-pub fn tree_owner_in(world: &crate::World, id: TechTreeId) -> u64 {
-    let handle = attached_player_in(world, id);
-    if handle != 0 {
-        handle
-    } else {
-        Roster::Slot(world.tech().tree_fields(id).mPlayerIndex as usize).resolve(world)
-    }
+pub fn tree_owner_in(world: &crate::World, id: TechTreeId) -> Option<PlayerHandle> {
+    attached_player_in(world, id)
+        .or_else(|| Roster::Slot(world.tech().tree_fields(id).mPlayerIndex as usize).resolve_key(world))
 }
 
 pub(crate) struct TreeOwner(pub(crate) TechTreeId);
 
 impl PlayerQuery for TreeOwner {
-    type Output = u64;
-    fn read(self, world: &crate::World, _: u64) -> u64 {
+    type Output = Option<PlayerHandle>;
+    fn read(self, world: &crate::World, _: u64) -> Option<PlayerHandle> {
         tree_owner_in(world, self.0)
     }
 }
@@ -170,10 +166,10 @@ impl ClassButtons {
         for class in classes {
             let node = store.fields(id);
             let player = match replacement {
-                Some(_) => node.mTree.map_or(0, |tree| tree_owner_in(world, tree)),
+                Some(_) => node.mTree.and_then(|tree| tree_owner_in(world, tree)),
                 None => tree_owner_in(world, node.mTree.expect("player tree")),
             };
-            if !crate::units::player_body::has_loaded_buttons(world, player, class) {
+            if !crate::units::player_body::has_loaded_buttons(world, PlayerHandle::opt_u64(player), class) {
                 continue;
             }
             let new = replacement
@@ -219,7 +215,12 @@ impl MediaUnload {
     }
 
     #[cfg(not(test))]
-    pub fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld, player: usize, sim_world: &mut crate::World) {
+    pub fn apply(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        player: Option<PlayerHandle>,
+        sim_world: &mut crate::World,
+    ) {
         use super::node_media::MediaWalk;
         let walk = match self {
             Self::Node(media) => MediaWalk::Ready(media),
@@ -227,7 +228,7 @@ impl MediaUnload {
                 for class in classes {
                     crate::units::host_fwd::player_class_media(
                         owner,
-                        player as u64,
+                        PlayerHandle::opt_u64(player),
                         class,
                         crate::units::upgrade_media::Request::Unload,
                         sim_world,
@@ -398,10 +399,10 @@ mod tests {
         let fields = w.tech_mut().fields_mut(epoch);
         fields.mTree = Some(t);
         fields.mData = Some(data);
-        assert_eq!(TreeOwner(t).read(&w, 0), h);
+        assert_eq!(TreeOwner(t).read(&w, 0), PlayerHandle::from_u64(h));
         assert_eq!(build_time(&w, epoch), 321);
         w.tech_mut().tree_mut(t).unwrap().mPlayer = HumanPlayerHandle::NONE;
-        assert_eq!(TreeOwner(t).read(&w, 0), 0);
+        assert_eq!(TreeOwner(t).read(&w, 0), None);
         assert_eq!(build_time(&w, epoch), 160);
     }
 
