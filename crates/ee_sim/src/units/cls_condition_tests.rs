@@ -142,8 +142,8 @@ impl TriggerRecords for Mock {
         assert_eq!((source.class, source.unit), (Some(CLASS), UNIT));
         self.landing
     }
-    fn class_fields(&mut self, class: Option<UnitClassHandle>) -> EeUnitsUnitClassFields {
-        **self.classes.get(&class.unwrap()).unwrap()
+    fn class_facts(&mut self, class: Option<UnitClassHandle>) -> ClassFacts {
+        ClassFacts::from(&**self.classes.get(&class.unwrap()).unwrap())
     }
     fn altitude(&mut self, unit: u64) -> f32 {
         self.units[&unit].location[2]
@@ -169,7 +169,7 @@ impl TriggerRecords for Mock {
             ..Default::default()
         };
         match focus {
-            Focus::CurrentGoal | Focus::ActiveGoal | Focus::Evaluate(_) | Focus::GoalClock(_) => {
+            Focus::CurrentGoal | Focus::ActiveGoal | Focus::GoalClock(_) => {
                 unreachable!("mock supplies goal answers directly")
             }
             Focus::DeathAnimation => {
@@ -255,18 +255,13 @@ impl TriggerRecords for Mock {
     }
 
     /// Citizens ask only for a match. The base path needs goal flags as well.
-    fn active(&mut self, unit: u64, _event: u32, flags: bool) -> TriggerState {
+    fn active(&mut self, unit: u64, _event: u32, flags: bool) -> Option<ActiveGoal> {
         let goal = if flags {
             self.goal_info(unit, false)
         } else {
             GoalId::tagged(self.answer(Trace::Goal, unit, 0, 0) as u64).map(|active| Goal::from_record(active, None))
         };
-        TriggerState {
-            goal,
-            last_attacker: self.answers.get(&(Trace::LastAttacker, unit, 0, 0)).copied().unwrap_or_default() as u64,
-            cargo: self.answers.get(&(Trace::Cargo, unit, 0, 0)).copied().unwrap_or_default() as usize,
-            ..Default::default()
-        }
+        Some(ActiveGoal { goal: goal?, trigger: GoalTrigger::Mock })
     }
     fn combatant(&mut self, unit: u64) -> Combatant {
         let u = &self.units[&unit];
@@ -311,14 +306,14 @@ impl CondHost for Mock {
         self.reads += 1;
         decision(self)
     }
-    fn invoke_goal(&mut self, unit: u64, event: u32, active: TriggerState, _sim_world: &mut crate::World) -> bool {
+    fn invoke_goal(&mut self, unit: u64, event: u32, active: ActiveGoal, _sim_world: &mut crate::World) -> bool {
         if let Some(power) = self.power_on_callback.take() {
             self.units.get_mut(&unit).unwrap().cx.mPower = power;
         }
         if let Some(timer) = self.reload_on_callback.take() {
             self.units.get_mut(&unit).unwrap().cx.mReloadTimer = timer;
         }
-        self.answer(Trace::GoalCondition, unit, GoalId::tag(active.goal.unwrap().obj), i64::from(event)) != 0
+        self.answer(Trace::GoalCondition, unit, GoalId::tag(active.goal.obj), i64::from(event)) != 0
     }
     fn waypoint_step(&mut self, unit: u64, check: WaypointCheck, _sim_world: &mut crate::World) -> bool {
         let key = (Trace::WaypointStep, unit, 0, check as i64);
@@ -1037,18 +1032,16 @@ fn evaluation_captures_the_active_goal_and_initial_attacker_before_callbacks() {
     let (foe, attacker) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     world.units_mut().get_mut(key).unwrap().complex.mLastAttacker = Some(foe);
     world.units_mut().get_mut(key).unwrap().complex.mPower = -17;
-    let idle = TriggerState::read(&world, world.units().get_by_handle(handle), Focus::Evaluate(0));
-    assert!(idle.goal.is_none() && idle.evaluation.is_none());
+    assert!(ActiveGoal::read(&world, world.units().get_by_handle(handle), 0).is_none());
+    let idle = TriggerState::read(&world, world.units().get_by_handle(handle), Focus::Unit);
     assert_eq!(idle.last_attacker, attacker);
     assert_eq!(idle.power, -17);
     let active = world.goals_mut().alloc(GOAL_ATTACK_UNIT as u8, true, 0);
     world.units_mut().get_mut(key).unwrap().complex.mActiveGoal = Some(active);
-    let ready = TriggerState::read(&world, world.units().get_by_handle(handle), Focus::Evaluate(0));
-    assert!(ready.evaluation.is_some());
-    assert_eq!(ready.goal.unwrap().kind, GOAL_ATTACK_UNIT);
+    let ready = ActiveGoal::read(&world, world.units().get_by_handle(handle), 0).unwrap();
+    assert_eq!(ready.goal.kind, GOAL_ATTACK_UNIT);
     assert!(TriggerState::read(&world, world.units().get_by_handle(handle), Focus::CurrentGoal).goal.is_none());
     let info = TriggerState::read(&world, world.units().get_by_handle(handle), Focus::ActiveGoal);
-    assert!(info.evaluation.is_none());
     assert_eq!(info.goal.unwrap().obj, active);
     world.units_mut().remove(foe);
     assert_eq!(TriggerState::read(&world, world.units().get_by_handle(handle), Focus::Unit).last_attacker, 0);

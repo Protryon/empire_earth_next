@@ -515,8 +515,11 @@ impl CondHost for ClsGame<'_> {
         super::uu_cases::read_records_in(self.owner, |view| decision(&mut view.0), sim_world)
     }
 
-    fn invoke_goal(&mut self, unit: u64, event: u32, active: cond::TriggerState, sim_world: &mut crate::World) -> bool {
-        active.evaluation.expect("prepared active goal").invoke_in(self.owner, (unit, u64::from(event)), sim_world) != 0
+    fn invoke_goal(&mut self, unit: u64, event: u32, active: cond::ActiveGoal, sim_world: &mut crate::World) -> bool {
+        match active.trigger {
+            cond::GoalTrigger::Answered(answer) => answer,
+            cond::GoalTrigger::Call(call) => call.invoke_in(self.owner, (unit, u64::from(event)), sim_world) != 0,
+        }
     }
     fn waypoint_step(&mut self, unit: u64, check: WaypointCheck, sim_world: &mut crate::World) -> bool {
         crate::units::waypoints::waypoint_step(self.owner, unit, check, sim_world)
