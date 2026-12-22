@@ -60,8 +60,7 @@ pub(crate) fn present_camera(
     sim_world: &mut ee_sim::World,
 ) {
     use ee_sim::world::outputs::ScenarioCamera;
-    let shared = owner.shared();
-    let Some(camera) = camera_io::scenario_controls(ScenarioSession { owner, shared: &shared }) else { return };
+    let Some(camera) = camera_io::scenario_controls(owner) else { return };
     match command {
         ScenarioCamera::Save(manager) => camera.save_camera(manager, sim_world),
         ScenarioCamera::Restore(manager) => camera.restore_camera(manager, sim_world),
@@ -77,7 +76,7 @@ pub(crate) fn present_camera(
                     let world = &*sim_world;
                     ee_sim::units::uu_cases::world_unit_in(world, unit.raw())
                 }) as usize;
-                let offset = shared.camera.edit_fields(|fields| fields.mEndOffset);
+                let offset = owner.camera.edit_fields(|fields| fields.mEndOffset);
                 let focus = super::camera_host::unit_point_in(owner, super::records::UnitKey::Handle(unit), sim_world);
                 let key = ee_sim::scenario::media_effects::camera_key(
                     offset,
@@ -86,6 +85,7 @@ pub(crate) fn present_camera(
                     duration,
                 );
                 camera_io::add_key(
+                    owner,
                     crate::app::camera::EeAppCameraKey {
                         mT00: key.view_turn,
                         mT40: key.offset_turn,
@@ -95,7 +95,6 @@ pub(crate) fn present_camera(
                         mRate: key.rate,
                         mChanged: key.changed,
                     },
-                    sim_world,
                 );
             }
             camera_io::start_path(sim_world, owner);
@@ -137,12 +136,10 @@ fn window_size(height: bool) -> u32 {
     }
 }
 
-use ee_sim::scenario::entry::ScenarioSession;
 /// Append the two live viewer fields without feeding them back into simulation.
 pub(crate) fn capture_effect(owner: &crate::sim_world::WorldCell, mut payload: Vec<u8>) {
     let shared = owner.shared();
-    let (keys, path) = camera_io::scenario_controls(ScenarioSession { owner, shared: &shared })
-        .map_or((0, 0), |camera| camera.path_progress());
+    let (keys, path) = camera_io::scenario_controls(owner).map_or((0, 0), |camera| camera.path_progress());
     payload.extend(keys.to_le_bytes());
     payload.extend(path.to_le_bytes());
     shared.recording.commit(u32::from_le_bytes(*b"SMEW"), &payload);
@@ -215,7 +212,7 @@ pub(crate) fn show_dialog(
         if let Some(tape) = crate::sim_driver::input_tape::current() {
             tape.completed(ee_sim::scenario::round::DialogCompletion { id, paused: dialog_paused() });
         }
-        present_dialog(owner, &owner.shared(), view, manager, sim_world);
+        present_dialog(owner, view, manager, sim_world);
     }
 }
 
@@ -226,7 +223,6 @@ fn dialog_paused() -> bool {
 
 fn present_dialog(
     owner: &crate::sim_world::WorldCell,
-    shared: &ee_sim::world::game_hooks::SharedWorld,
     view: ee_sim::world::WorldView<'_>,
     manager: ee_sim::ids::ScenarioManagerId,
     sim_world: &mut ee_sim::World,
@@ -251,7 +247,7 @@ fn present_dialog(
             Stop => present_cinematic(CinematicCue::StopOneShots, sim_world),
             Post(message) => key = crate::ui_runtime::ui_objects::post_dialog(owner, message),
             ClearCamera => {
-                if let Some(camera) = camera_io::scenario_controls(ScenarioSession { owner, shared }) {
+                if let Some(camera) = camera_io::scenario_controls(owner) {
                     camera.clear_dialog_camera(sim_world)
                 }
             }
@@ -268,12 +264,11 @@ fn present_dialog(
 
 fn move_camera_to_start(
     owner: &crate::sim_world::WorldCell,
-    shared: &ee_sim::world::game_hooks::SharedWorld,
     manager: ee_sim::ids::ScenarioManagerId,
     sim_world: &mut ee_sim::World,
 ) {
     let start = crate::gamecpp::records::world_rts(&sim_world.shared).mLine.start;
-    let zoom = camera_io::scenario_controls(ScenarioSession { owner, shared }).map_or(0., |camera| camera.zoom());
+    let zoom = camera_io::scenario_controls(owner).map_or(0., |camera| camera.zoom());
     let speed = gobj::with_settings(|p| p.mSideScrollSpeed);
     let moved = {
         let world = &mut *sim_world;
@@ -284,7 +279,7 @@ fn move_camera_to_start(
         let mut location = crate::gamecpp::records::world_rts(&sim_world.shared).mLine.start;
         location.x = x;
         location.y = y;
-        camera_io::CameraIoHost::new(sim_world.shared.clone(), owner, &shared.camera)
+        camera_io::CameraIoHost::new(sim_world.shared.clone(), owner, &owner.camera)
             .set_location(location, false, true, sim_world);
     }
 }
@@ -315,8 +310,8 @@ pub(crate) fn update_manager(
     .with_sound_prefix(&prefix);
     loop {
         match round.run(sim_world) {
-            Continue(Dialog) => present_dialog(owner, shared, view, manager, sim_world),
-            Continue(Camera) => move_camera_to_start(owner, shared, manager, sim_world),
+            Continue(Dialog) => present_dialog(owner, view, manager, sim_world),
+            Continue(Camera) => move_camera_to_start(owner, manager, sim_world),
             Break(check) => return check,
         }
     }

@@ -172,15 +172,12 @@ the render lanes' `uc`/`stats` readers.
   `state_options(st)`, `lobby_options()`; writes `edit_options`, `edit_options_player`,
   `edit_world_options`, `edit_state_options`, `edit_lobby_options`. `opt_mut`,
   `opt_player_mut`, `world_options_mut` and `g_state_options` are gone.
-- Calamities (an active calamity's head, a calamity class record): one `CALAMITIES`
-  `RecordLock`. Copies `calamity_fields`, `calamity_links`, `calamity_class`; `with_calamity`,
-  `edit_calamity`, `edit_calamity_class`. `cal_mut`, `kl_mut`, `cal_tail`, `cal_links` are gone.
-  The contagion runtime's `timers()` (two `&mut` out of the host) became `update_timers()`, so
-  the host borrows both records for the arithmetic alone. ee_sim's `Calamities` keeps its own
-  locks for the same heads; **into World later**, with the options.
+- Calamity classes and their contagion functors: one `CALAMITIES` `RecordLock`. Copies
+  `calamity_class`, `contagion_functor`; writes `edit_calamity_class`, `edit_contagion_functor`.
+  The casts belong to the World (`active_casts.head`, `head_mut`; docs/progress/sim-no-locks.md).
 - Both families share one audited pair, `read_record`/`edit_record` in global_objects, with one
   SAFETY note. Tests: `options_records_are_borrowed_one_writer_at_a_time`,
-  `calamity_records_are_borrowed_one_writer_at_a_time`.
+  `calamity_classes_and_functors_are_borrowed_one_writer_at_a_time`.
 
 | revision | lifetimes | raw | blocks | `fn ee_` |
 | --- | --- | --- | --- | --- |
@@ -318,8 +315,7 @@ behavior and test cancellation, disconnect, reconnect and late completions.
   transfer's id or `XferRefused`, and `detected_game` the game or the plug-in's code.
   `status_code` gives the code back to the op dispatch that passes it on, and the game's
   `input_status` keeps the OK an input without a session has always answered there. Tests
-  cover never-made and freed handles and the codes. [Texture operations](../crates/ee_render/src/ge/texobj.rs) still
-  use the op-plus-`usize` convention.
+  cover never-made and freed handles and the codes.
 - Move mutable globals to the owner that controls their lifetime. Verify initialization,
   repeated teardown and independent instances. Keep thread-local state where thread affinity
   is an actual requirement.

@@ -175,12 +175,12 @@ pub(crate) const EE_SCENARIO_K_CATEGORY_AIRPLANE: i64 = 3;
 pub(crate) const EE_SCENARIO_K_CATEGORY_GATE: i64 = 0x19;
 pub(crate) const EE_SCENARIO_K_CATEGORY_NAVAL_CITIZEN: i64 = 0x16;
 pub(crate) const EE_SCENARIO_K_CATEGORY_PLANET_SPACESHIP: i64 = 0x22;
-pub(crate) const EE_SCENARIO_K_TYPE_FARM: i64 = 0x2a;
-pub(crate) const EE_SCENARIO_K_TYPE_CAMERA_OBJECT: i64 = 0x167;
-pub(crate) const EE_SCENARIO_K_TYPE_AIRPORT: i64 = 0x42;
-pub(crate) const EE_SCENARIO_K_TYPE_DOCK: i64 = 0x24;
-pub(crate) const EE_SCENARIO_K_TYPE_NAVY_YARD: i64 = 0x41;
-pub(crate) const EE_SCENARIO_K_TYPE_PATH_POINT: i64 = 0xdf;
+pub(crate) const EE_SCENARIO_K_TYPE_FARM: i64 = ee_data::known::unit::B_FARM as i64;
+pub(crate) const EE_SCENARIO_K_TYPE_CAMERA_OBJECT: i64 = ee_data::known::unit::X_CAMERA_OBJECT as i64;
+pub(crate) const EE_SCENARIO_K_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
+pub(crate) const EE_SCENARIO_K_TYPE_DOCK: i64 = ee_data::known::unit::B_DOCK as i64;
+pub(crate) const EE_SCENARIO_K_TYPE_NAVY_YARD: i64 = ee_data::known::unit::B_NAVY_YARD as i64;
+pub(crate) const EE_SCENARIO_K_TYPE_PATH_POINT: i64 = ee_data::known::unit::PATHPOINT as i64;
 
 /// `kSMUnitAttributeShockArmorPlus`: the first class attribute.
 const ATTRIBUTE_CLASS_FIRST: u32 = 20;
@@ -461,7 +461,7 @@ fn calamity<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_world: &mu
         kind = h.read(ScenarioRead::Random(1, 0x21), sim_world) as u32;
     }
     let kind = super::calamity_effects::CalamityIndex(kind);
-    let Some(ty) = h.select_calamity(kind) else { return };
+    let Some(ty) = h.select_calamity(kind, sim_world) else { return };
     let object = e.mPlaceObject;
     let mut object_exists = |h: &mut H| h.read(ScenarioRead::ObjectExists(object as i32), sim_world) != 0;
     match ty {

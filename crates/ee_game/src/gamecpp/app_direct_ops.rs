@@ -54,13 +54,8 @@ mod stubs {
     pub(crate) fn window_client_origin(_sim_world: &mut ee_sim::World) -> ee_base::math::types::Ge2DPoint {
         Default::default()
     }
-    pub(crate) fn new_data_preloading(
-        _: &'static crate::sim_world::WorldCell,
-        _: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
-        _sim_world: &mut ee_sim::World,
-    ) {
-    }
-    pub(crate) fn preload_delete(_: &ee_sim::world::preload::PreloadQueue, _sim_world: &mut ee_sim::World) {}
+    pub(crate) fn new_data_preloading(_: &'static crate::sim_world::WorldCell, _sim_world: &mut ee_sim::World) {}
+    pub(crate) fn preload_delete(_: &crate::preload_queue::PreloadQueue, _sim_world: &mut ee_sim::World) {}
     pub(crate) fn new_user_interface(
         _: &'static crate::sim_world::WorldCell,
         _: ee_sim::rmap::object::GeneratorCatalog,
@@ -88,7 +83,7 @@ mod stubs {
     pub(crate) fn screen_release_window(_: &ee_render::renderer::system::Graphics, _sim_world: &mut ee_sim::World) {}
     pub(crate) fn st_delete_scenario(_: &crate::sim_world::WorldCell, _: P, _sim_world: &mut ee_sim::World) {}
     pub(crate) fn w_delete_scenario(_: &crate::sim_world::WorldCell, _sim_world: &mut ee_sim::World) {}
-    pub(crate) fn w_create_minimap(_: &ee_sim::app::minimap_state::MiniMap, _sim_world: &mut ee_sim::World) {}
+    pub(crate) fn w_create_minimap(_: &crate::rts::minimap::Published, _sim_world: &mut ee_sim::World) {}
     pub(crate) fn ge_initialize(_: &ee_render::renderer::system::Graphics, _sim_world: &mut ee_sim::World) -> i64 {
         0
     }
@@ -142,7 +137,7 @@ mod imp {
 
         MouseSetWindowBounds,
         WindowClientOrigin(&'a mut ee_base::math::types::Ge2DPoint),
-        PreloadDelete(&'a ee_sim::world::preload::PreloadQueue),
+        PreloadDelete(&'a crate::preload_queue::PreloadQueue),
         StDeleteEffects(P),
         WSetEffectManager(P),
         PrefSetRasterizerName,
@@ -150,7 +145,7 @@ mod imp {
         RastActivateScreen(&'a ee_render::renderer::system::Graphics, bool, ee_render::gestate::PixelFormatId),
         ScreenCapture(&'a ee_render::renderer::system::Graphics),
         ScreenReleaseWindow(&'a ee_render::renderer::system::Graphics, u32),
-        WCreateMiniMap(&'a ee_sim::app::minimap_state::MiniMap),
+        WCreateMiniMap(&'a crate::rts::minimap::Published),
         GeInitialize(&'a ee_render::renderer::system::Graphics),
         CreateGameWindow(f32, f32, u32, u32, u32),
         DeleteGameWindow,
@@ -256,14 +251,10 @@ mod imp {
             AppCmd::RastActivateScreen(graphics, full, format) => {
                 let window = made_game_window();
                 let (sid, mode) = gobj::with_settings(|p| (p.mScreenID as u32, p.mScreenMode as u32));
-                let Some(manager) = crate::gamecpp::texture_manager::current() else {
-                    return ee_base::fs::Error::NotFound.code() as i64;
-                };
-                let manager = manager.shell();
                 graphics.with_gx(|gx| {
                     rast_on(sid).with_pair(|base, dx7| {
                         let (width, height) = super::super::published_window_size().expect("the game window");
-                        dx7.activate_screen(gx, base, sid, manager, window, width, height, mode, full, format)
+                        dx7.activate_screen(gx, base, sid, window, width, height, mode, full, format)
                     })
                 }) as i64
             }
@@ -298,8 +289,8 @@ mod imp {
             }
             AppCmd::WCreateMiniMap(minimap) => {
                 let map = rec::world_rts(&sim_world.shared).mMap;
-                crate::rts::minimap::install(minimap);
-                super::super::minimap::ee_gamecpp_minimap_set_map(map as P, sim_world);
+                crate::rts::minimap::install(minimap, sim_world);
+                super::super::minimap::ee_gamecpp_minimap_set_map(minimap, map as P, sim_world);
                 0
             }
             AppCmd::GeInitialize(graphics) => graphics.with_gx(|gx| ee_render::ge::startup::initialize_game(gx)) as i64,
@@ -394,14 +385,10 @@ mod imp {
         exec(AppCmd::WindowClientOrigin(&mut origin), sim_world);
         origin
     }
-    pub(crate) fn new_data_preloading(
-        owner: &'static crate::sim_world::WorldCell,
-        shared: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
-        sim_world: &mut ee_sim::World,
-    ) {
-        crate::preload::ee_preload_construct(owner, shared, ee_base::ts::ThreadPriority::Normal, sim_world);
+    pub(crate) fn new_data_preloading(owner: &'static crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
+        crate::preload::ee_preload_construct(owner, ee_base::ts::ThreadPriority::Normal, sim_world);
     }
-    pub(crate) fn preload_delete(preload: &ee_sim::world::preload::PreloadQueue, sim_world: &mut ee_sim::World) {
+    pub(crate) fn preload_delete(preload: &crate::preload_queue::PreloadQueue, sim_world: &mut ee_sim::World) {
         exec(AppCmd::PreloadDelete(preload), sim_world);
     }
     pub(crate) fn new_user_interface(
@@ -467,7 +454,7 @@ mod imp {
     pub(crate) fn w_delete_scenario(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
         st_delete_scenario(owner, crate::gamecpp::records::world_fields(&sim_world.shared).mScenarioManager, sim_world);
     }
-    pub(crate) fn w_create_minimap(minimap: &ee_sim::app::minimap_state::MiniMap, sim_world: &mut ee_sim::World) {
+    pub(crate) fn w_create_minimap(minimap: &crate::rts::minimap::Published, sim_world: &mut ee_sim::World) {
         exec(AppCmd::WCreateMiniMap(minimap), sim_world);
     }
     pub(crate) fn ge_initialize(

@@ -282,7 +282,7 @@ impl Records for View<'_> {
         self.complex_record(unit).is_some_and(|u| u.complex.mIsBuilt)
     }
     fn unit_under_mouse(&mut self) -> i32 {
-        self.0.shared.editor.unit_under_mouse() as i32
+        self.0.editor.unit_under_mouse
     }
     fn world_unit(&mut self, id: i32) -> u64 {
         world_unit_in(self.0, id as u32)

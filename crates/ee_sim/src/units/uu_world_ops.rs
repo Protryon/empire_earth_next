@@ -6,13 +6,13 @@ use crate::ids::UnitClassHandle;
 const EVENT_BUILD_TARGET: i32 = 1;
 const EVENT_RESTART: i32 = 2;
 /// `kUnitTypePathPoint`
-const TYPE_PATH_POINT: i32 = 0xdf;
+const TYPE_PATH_POINT: i32 = ee_data::known::unit::PATHPOINT;
 /// `kUnitCategoryGate`
 const CATEGORY_GATE: i32 = 0x19;
 /// a gate's rise
 const GATE_RISE_Z: f32 = 1.2;
 /// `kUnitTypeWallSpace`
-const TYPE_WALL_SPACE: i32 = 0x2fe;
+const TYPE_WALL_SPACE: i32 = ee_data::known::unit::B_WALL_SPACE;
 
 /// Read-only unit data for one uninterrupted part of an operation.
 /// Calls that may change the world are unavailable until this borrow ends.

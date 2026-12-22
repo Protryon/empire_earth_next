@@ -1,5 +1,6 @@
 //! Game effects for network messages, invoked between simulation reads.
 use super::mrecord::Framing;
+use ee_sim::ids::PlayerHandle;
 use ee_sim::netmsg::batch::{FastSelection, SelectionStep};
 use ee_sim::netmsg::bodies::*;
 
@@ -91,17 +92,17 @@ impl MsgHost for Network<'_> {
     fn humans(&mut self) -> u8 {
         super::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::NumHumanPlayers) as u8
     }
-    fn sender(&mut self, message: u64, sim_world: &ee_sim::World) -> u64 {
-        player_by_slot(i64::from(crate::lle::nemsg::originating_slot(message as P)), sim_world) as u64
+    fn sender(&mut self, message: u64, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
+        PlayerHandle::from_raw(player_by_slot(i64::from(crate::lle::nemsg::originating_slot(message as P)), sim_world))
     }
-    fn player(&mut self, index: i64) -> u64 {
-        crate::gamecpp::records::player_at(self.shared, index as usize) as u64
+    fn player(&mut self, index: i64) -> Option<PlayerHandle> {
+        PlayerHandle::from_raw(crate::gamecpp::records::player_at(self.shared, index as usize))
     }
-    fn current(&mut self, sim_world: &ee_sim::World) -> u64 {
-        crate::gamecpp::map::local_player(sim_world) as u64
+    fn current(&mut self, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
+        PlayerHandle::from_raw(crate::gamecpp::map::local_player(sim_world))
     }
-    fn group(&mut self, player: u64, sim_world: &ee_sim::World) -> u64 {
-        super::records::with_player(player as P, |p| p.objects.mActiveGroup, sim_world)
+    fn group(&mut self, player: Option<PlayerHandle>, sim_world: &ee_sim::World) -> u64 {
+        super::records::with_player(player, |p| p.objects.mActiveGroup, sim_world)
             .map_or(0, ee_sim::ids::GroupId::to_raw)
     }
     fn chat_text(&mut self, text: ChatText, unless_empty: bool) {
@@ -113,8 +114,8 @@ impl MsgHost for Network<'_> {
     fn game_message(&mut self, message: u64, body: GameMessage, sim_world: &mut ee_sim::World) {
         msg_body(self.owner, body, message as P, self.shared, sim_world);
     }
-    fn player_command(&mut self, player: u64, command: PlayerCommand, sim_world: &mut ee_sim::World) {
-        msg_player_act(self.owner, command, player as P, sim_world);
+    fn player_command(&mut self, player: Option<PlayerHandle>, command: PlayerCommand, sim_world: &mut ee_sim::World) {
+        msg_player_act(self.owner, command, PlayerHandle::opt_raw(player), sim_world);
     }
     fn world_command(&mut self, message: u64, command: WorldCommand, sim_world: &mut ee_sim::World) {
         msg_world_act(message as P, command, self.shared, self.owner, sim_world);
@@ -143,14 +144,11 @@ impl Network<'_> {
         if framing == Framing::Raw {
             return self.apply(frame, sim_world);
         }
-        let sender = self.sender(frame.message, sim_world);
-        if sender == 0 {
-            return;
-        }
+        let Some(sender) = self.sender(frame.message, sim_world) else { return };
         let server = self.is_server();
         let local = framing == Framing::Selection && {
             let current = self.current(sim_world);
-            self.inspect(|v| v.player_id(sender) == v.player_id(current), sim_world)
+            self.inspect(|v| v.player_id(Some(sender)) == v.player_id(current), sim_world)
         };
         let mut sequence = FastSelection::new(framing, frame.kind, frame.fast, server, local);
         let mut frame = Some(frame);
@@ -162,11 +160,11 @@ impl Network<'_> {
                 SelectionStep::Decision(decision) => decision.record(&self.shared.recording),
                 SelectionStep::CurrentId => sequence.provide_id(with_selection_ids(|current, _| current)),
                 SelectionStep::LastId => {
-                    let index = super::records::player_id(sender as P, sim_world) as u8 as usize;
+                    let index = super::records::player_id(sender, sim_world) as u8 as usize;
                     sequence.provide_id(with_selection_ids(|_, ids| ids[index]));
                 }
                 SelectionStep::Remember(id) => {
-                    let index = super::records::player_id(sender as P, sim_world) as u8 as usize;
+                    let index = super::records::player_id(sender, sim_world) as u8 as usize;
                     with_selection_ids(|_, ids| ids[index] = id);
                 }
                 SelectionStep::Run { mark_local } => {
@@ -211,11 +209,7 @@ impl Network<'_> {
                     Some(PlayerStep::Notice(notice)) => notice.deliver(self, sim_world),
                     Some(PlayerStep::Stance(order)) => {
                         let sender = order.sender;
-                        order.finish(
-                            self.owner,
-                            |_, world| super::minimap::ee_gamecpp_minimap_redraw(world),
-                            sim_world,
-                        );
+                        order.finish(self.owner, super::minimap::ee_gamecpp_minimap_redraw, sim_world);
                         announce_stance(sender as P, message as P, sim_world);
                     }
                     Some(PlayerStep::Epoch(epoch)) => epoch.finish(self.owner, sim_world),
@@ -247,6 +241,7 @@ impl Network<'_> {
                         super::world::publish_departure(owner, id, player, sim_world);
                     }
                     let (player, loss) = result.result();
+                    let player = PlayerHandle::from_u64(player);
                     super::world::finish_result(self.owner, loss, sim_world);
                     if player != self.current(sim_world) {
                         self.world_command(message, WorldCommand::ResignText { player }, sim_world);

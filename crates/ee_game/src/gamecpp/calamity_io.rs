@@ -21,7 +21,7 @@ const ERROR_OK: i32 = 0;
 
 /// The I/O context of one calamity's Load or Save.
 struct CalamityIoCtx<'a> {
-    db: &'a ee_sim::tech::calamity_record::Calamities,
+    classes: &'a ee_sim::tech::calamity_record::CalamityClasses,
     calamity: &'a mut CalamityHead,
     file: Pf,
     loading: bool,
@@ -88,7 +88,7 @@ impl CalamityFile for CalamityIoCtx<'_> {
         effect_generations(self.calamity, self.file, self.loading)
     }
     fn class(&mut self) -> i32 {
-        ee_gamecpp_calamity_io_class(self.db, self.calamity, self.file.0, self.loading)
+        ee_gamecpp_calamity_io_class(self.classes, self.calamity, self.file.0, self.loading)
     }
     fn tile_x(&mut self) -> i32 {
         ee_gamecpp_calamity_io_tile(self.calamity, self.file.0, self.loading, false)
@@ -153,14 +153,13 @@ fn effect_generations(c: &mut CalamityHead, f: Pf, loading: bool) -> i32 {
 /// EECalamity::Load (`loading`) or Save: the calamity's record read from or written to the saved game (the class by
 /// id; target and caster as ids, -1 if none); the first error.
 pub fn ee_gamecpp_calamity_io(
-    db: &ee_sim::tech::calamity_record::Calamities,
     calamity: &mut CalamityHead,
     file: ee_base::fs::FileHandle,
     loading: bool,
     sim_world: &ee_sim::World,
 ) -> i32 {
     let fields = calamity.fields;
-    let mut io = CalamityIoCtx { db, calamity, file: Pf(file), loading };
+    let mut io = CalamityIoCtx { classes: &sim_world.calamity_classes, calamity, file: Pf(file), loading };
     if loading {
         let mut f = fields;
         let result = ee_sim::tech::calamity_record::load(&mut io, &mut f);
@@ -181,32 +180,22 @@ pub(crate) fn contagion(owner: &dyn ee_sim::world::game_hooks::GameWorld) -> Con
 }
 
 impl ContagionRuntime for GameContagion {
-    fn class_flags(&mut self, calamity: u64) -> u32 {
-        let class = crate::gamecpp::records::calamity_links(calamity as P).mClass;
-        crate::gamecpp::records::calamity_class(class).mClassFlags
-    }
-
     fn functor(&self, id: u64) -> ContagionFunctor {
         super::records::contagion_functor(id as P)
     }
-    fn cast(&self, calamity: u64) -> Cast {
-        super::calamity_objects::cast(calamity as P)
+    fn cast(&self, calamity: u64, sim_world: &ee_sim::World) -> Cast {
+        super::calamity_objects::cast(calamity as P, sim_world)
     }
-    fn update_timers(&mut self, functor: u64, calamity: u64, elapsed: f32) {
-        // One lock covers both records: update a copy of the functor, then store it.
+    fn update_timers(&mut self, functor: u64, calamity: u64, elapsed: f32, sim_world: &mut ee_sim::World) {
         let mut class = super::records::contagion_functor(functor as P);
-        super::records::edit_calamity(calamity as P, |h| class.update(elapsed, &mut h.fields));
+        class.update(elapsed, &mut sim_world.active_casts.head_mut(calamity as usize).fields);
         super::records::edit_contagion_functor(functor as P, |f| *f = class);
     }
 }
 
 impl ContagionIo for GameContagion {
-    fn calamity_checksum(&mut self, calamity: u64) -> i32 {
-        super::calamity_objects::ee_gamecpp_calamity_checksum(calamity as usize)
-    }
-    fn calamity_functor(&mut self, calamity: u64) -> u64 {
-        let class = crate::gamecpp::records::calamity_links(calamity as P).mClass;
-        crate::gamecpp::records::calamity_class(class).mFunctor as P as u64
+    fn calamity_checksum(&mut self, calamity: u64, sim_world: &ee_sim::World) -> i32 {
+        super::calamity_objects::ee_gamecpp_calamity_checksum(super::records::calamity(calamity as P, sim_world))
     }
     fn calamity_dump(&mut self, calamity: u64, file: FileHandle, sim_world: &mut ee_sim::World) {
         super::calamity_objects::calamity_dump(calamity as P, file, sim_world);

@@ -89,14 +89,14 @@ pub struct ContagionEvent {
 /// Live spell records. Unit access goes through the session world.
 pub trait ContagionRuntime {
     /// Class flags are fixed at creation or pointer repair, before live swaps.
+    #[cfg(test)]
     fn class_flags(&mut self, calamity: u64) -> u32;
     fn functor(&self, id: u64) -> super::contagion_functor::ContagionFunctor;
     #[cfg(not(test))]
-    fn cast(&self, calamity: u64) -> super::contagion_functor::Cast;
+    fn cast(&self, calamity: u64, sim_world: &crate::World) -> super::contagion_functor::Cast;
     /// The class timer and the individual cast timer are updated together.
     #[cfg(not(test))]
-    /// The owner borrows both records for the update alone.
-    fn update_timers(&mut self, functor: u64, calamity: u64, elapsed: f32);
+    fn update_timers(&mut self, functor: u64, calamity: u64, elapsed: f32, sim_world: &mut crate::World);
     /// Publish cast timers before damage or conversion can reenter gameplay.
     /// Archive-backed records already expose their timer changes in place.
     fn timers_updated(&mut self, _elapsed: f32, _sim_world: &mut crate::World) {}
@@ -108,9 +108,7 @@ pub trait ContagionRuntime {
 /// the current helpers first, which also requires live cure operations.
 pub trait ContagionIo: ContagionRuntime {
     /// The calamity's `GetOutOfSynchChecksum`.
-    fn calamity_checksum(&mut self, calamity: u64) -> i32;
-    /// The calamity's class's contagion functor.
-    fn calamity_functor(&mut self, calamity: u64) -> u64;
+    fn calamity_checksum(&mut self, calamity: u64, sim_world: &crate::World) -> i32;
     /// The calamity's `DumpOutOfSynch` to the file.
     fn calamity_dump(&mut self, calamity: u64, file: FileHandle, sim_world: &mut crate::World);
     /// The text written to the out-of-sync dump file.
@@ -131,13 +129,13 @@ pub struct ContagionSession<'a, W> {
 #[cfg(not(test))]
 impl<W: ContagionRuntime> ContagionSession<'_, W> {
     pub(super) fn infect(&self, functor: u64, unit: u64, calamity: u64, sim_world: &mut crate::World) {
-        self.io.functor(functor).infect(self.owner, unit, self.io.cast(calamity), sim_world);
+        self.io.functor(functor).infect(self.owner, unit, self.io.cast(calamity, sim_world), sim_world);
     }
     fn cure(&self, helper: &EeContagionHelper, unit: u64, flags: u32, sim_world: &mut crate::World) {
         self.io.functor(helper.functor).cure_marked(self.owner, unit, flags, sim_world);
     }
-    fn functor_update(&mut self, functor: u64, calamity: u64, elapsed: f32) {
-        self.io.update_timers(functor, calamity, elapsed);
+    fn functor_update(&mut self, functor: u64, calamity: u64, elapsed: f32, sim_world: &mut crate::World) {
+        self.io.update_timers(functor, calamity, elapsed, sim_world);
     }
 }
 
@@ -628,7 +626,7 @@ impl EeContagionHelper {
         } else {
             since_update += elapsed;
         }
-        w.functor_update(self.functor, self.calamity, elapsed);
+        w.functor_update(self.functor, self.calamity, elapsed, sim_world);
         w.io.timers_updated(elapsed, sim_world);
 
         // Apply can kill another held unit. Recheck each one after the last
@@ -637,7 +635,7 @@ impl EeContagionHelper {
         while index < self.units.len() {
             let functor = w.io.functor(self.functor);
             #[cfg(not(test))]
-            let cast = w.io.cast(self.calamity);
+            let cast = w.io.cast(self.calamity, sim_world);
             let Some((_unit, alive, tick)) = self.advance_held(sim_world, w, functor, &mut index) else {
                 break;
             };
@@ -730,6 +728,14 @@ impl EeContagionHelper {
     }
 }
 
+/// The cast a loaded helper belongs to, with what it keeps of the cast's class.
+#[derive(Clone, Copy, Debug)]
+pub struct HelperSource {
+    pub calamity: u64,
+    pub functor: u64,
+    pub class_flags: u32,
+}
+
 /// An ordered list of saved IDs, independent of the unit arena and its holders.
 pub struct HelperArchive {
     fields: EeContagionHelperFields,
@@ -739,9 +745,9 @@ pub struct HelperArchive {
 
 impl HelperArchive {
     /// `GetOutOfSynchChecksum`.
-    pub fn checksum<W: ContagionIo>(&self, io: &mut W) -> i32 {
+    pub fn checksum<W: ContagionIo>(&self, io: &mut W, sim_world: &crate::World) -> i32 {
         let ids = self.ids.iter().copied().fold(0i32, |sum, id| sum.wrapping_add(id as i32));
-        let calamity = io.calamity_checksum(self.calamity);
+        let calamity = io.calamity_checksum(self.calamity, sim_world);
         helper_checksum(&self.fields, ids, calamity)
     }
 
@@ -988,16 +994,15 @@ impl EeContagionManager {
     pub fn restore<W: ContagionIo>(
         &mut self,
         w: &mut ContagionSession<'_, W>,
-        calamities: &[u64],
+        calamities: &[Option<HelperSource>],
         sim_world: &mut crate::World,
     ) {
         let mut dead = Vec::new();
         for (h, &index) in self.helpers.iter_mut().zip(&self.calamity_indexes) {
-            let calamity = calamities.get(index as usize).copied().unwrap_or(0);
-            if calamity != 0 {
-                h.calamity = calamity;
-                h.functor = w.io.calamity_functor(calamity);
-                h.class_flags = w.io.class_flags(calamity);
+            if let Some(source) = calamities.get(index as usize).copied().flatten() {
+                h.calamity = source.calamity;
+                h.functor = source.functor;
+                h.class_flags = source.class_flags;
                 h.restore_units(sim_world);
                 self.next_id = self.next_id.max(h.fields.mHelperID);
             } else {
@@ -1023,8 +1028,8 @@ impl ContagionArchive {
     }
 
     /// `GetOutOfSynchChecksum`: the helpers' checksums plus the last id.
-    pub fn checksum<W: ContagionIo>(&self, io: &mut W) -> i32 {
-        let sum = self.helpers().fold(0, |sum: i32, h| sum.wrapping_add(h.checksum(io)));
+    pub fn checksum<W: ContagionIo>(&self, io: &mut W, sim_world: &crate::World) -> i32 {
+        let sum = self.helpers().fold(0, |sum: i32, h| sum.wrapping_add(h.checksum(io, sim_world)));
         self.next_id.wrapping_add(sum)
     }
 

@@ -70,6 +70,9 @@ mod tests {
     /// an integer expression: literals (decimal, hex, `_`), names, `|`, `+`, unary `-`, `<<`, parentheses
     fn eval(expr: &str, names: &dyn Fn(&str) -> Option<i64>) -> Option<i64> {
         let e = expr.trim();
+        if e.starts_with("ee_data::known::") {
+            return names(e);
+        }
         let e = e.trim_end_matches(['L', 'u', 'U']);
         if e.starts_with('(') && e.ends_with(')') {
             // only when the outer parentheses match each other
@@ -183,7 +186,10 @@ mod tests {
             return Vec::new();
         }
         let Some(exprs) = defs.get(name) else { return Vec::new() };
-        exprs.iter().filter_map(|e| eval(e, &|n| header_value(defs, n, depth + 1).first().copied())).collect()
+        exprs
+            .iter()
+            .filter_map(|e| eval(e, &|n| known_row(n).or_else(|| header_value(defs, n, depth + 1).first().copied())))
+            .collect()
     }
 
     /// every `const NAME: T = expr;` of this crate's sources: (file, name, the Rust expression)
@@ -207,12 +213,15 @@ mod tests {
         for path in files {
             let text = std::fs::read_to_string(&path).expect("source");
             let file = path.strip_prefix(&dir).unwrap().display().to_string();
-            for line in text.lines() {
+            let mut lines = text.lines();
+            while let Some(line) = lines.next() {
                 let l = line.trim_start();
                 let l = l.strip_prefix("pub(crate) ").or_else(|| l.strip_prefix("pub ")).unwrap_or(l);
                 let Some(l) = l.strip_prefix("const ") else { continue };
                 let Some((name, rest)) = l.split_once(':') else { continue };
                 let Some((_, value)) = rest.split_once('=') else { continue };
+                // (rustfmt puts a long value on the next line)
+                let value = if value.trim().is_empty() { lines.next().unwrap_or("") } else { value };
                 let Some(value) = value.split(';').next() else { continue };
                 out.push((file.clone(), name.trim().to_string(), value.trim().to_string()));
             }
@@ -253,7 +262,12 @@ mod tests {
             let value = *header_value(defs, name, 0).first()?;
             return i32::try_from(value).ok().map(i64::from);
         }
-        eval(expr, &|_| None)
+        eval(expr, &known_row)
+    }
+
+    /// `ee_data::known::unit::NAME`, also with a cast: the row's number
+    fn known_row(expr: &str) -> Option<i64> {
+        ee_data::known::number_of_path(expr.split(" as ").next()?)
     }
 
     #[test]

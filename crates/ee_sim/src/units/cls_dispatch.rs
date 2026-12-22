@@ -5,12 +5,13 @@ use crate::units::kinds::*;
 /// Ordinary clicks ignore ambient objects. Group selection may include a path point.
 pub fn pickable(category: usize, unit_type: u32, flare: bool) -> bool {
     let kinds = EE_UNIT_CLASS_KINDS.get(category).copied().unwrap_or(0);
-    kinds & EE_CLASS_KIND_AMBIENT == 0 && (kinds & EE_CLASS_KIND_BUILDING == 0 || (!flare && unit_type != 0x16e))
+    kinds & EE_CLASS_KIND_AMBIENT == 0
+        && (kinds & EE_CLASS_KIND_BUILDING == 0 || (!flare && unit_type as i32 != ee_data::known::unit::VOLCANO))
 }
 
 pub fn selectable(category: usize, unit_type: u32, flare: bool) -> bool {
     if EE_UNIT_CLASS_KINDS.get(category).is_some_and(|k| k & EE_CLASS_KIND_AMBIENT != 0) {
-        unit_type == 0xdf
+        unit_type as i32 == ee_data::known::unit::PATHPOINT
     } else {
         pickable(category, unit_type, flare)
     }

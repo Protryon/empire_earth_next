@@ -280,6 +280,28 @@ pub fn order_line(ty: u8, m: &dyn OrderRecord, w: &mut dyn OrderWorld, time: u64
             verb = "improve";
             group = false;
             target(&mut rest, w, m.i32(1));
+            // The same tower can receive different orders. Record the wire
+            // index even for a kind with no name in EEImprovementKind.
+            let index = m.i32(2);
+            let stat = match index {
+                0 => "area_effect",
+                1 => "attack",
+                2 => "arrow_armor",
+                3 => "gun_armor",
+                4 => "laser_armor",
+                5 => "missile_armor",
+                6 => "pierce_armor",
+                7 => "shock_armor",
+                8 => "flight_time_or_power",
+                9 => "hit_points",
+                10 => "leadership",
+                11 => "range",
+                12 => "repair",
+                14 => "speed",
+                15 => "transport",
+                _ => "unknown",
+            };
+            rest.push_str(&format!(" improvement={index} stat={stat}"));
         }
         MSG_PACK_UNPACK => verb = if m.bool(1) { "pack" } else { "unpack" },
         MSG_GO_FANATIC => verb = "fanatic",

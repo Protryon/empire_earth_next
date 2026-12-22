@@ -64,8 +64,8 @@ impl EditorFormHost for Host {
     fn release_action(&mut self, action: usize, sim_world: &mut ee_sim::World) {
         Ffi.action_dereference(action, sim_world);
     }
-    fn delete_tab_group(&mut self, group: usize) {
-        editor_groups_ffi::remove(group);
+    fn delete_tab_group(&mut self, group: usize, sim_world: &mut ee_sim::World) {
+        editor_groups_ffi::remove(group, sim_world);
     }
     fn player_changed(&mut self, sim_world: &mut ee_sim::World) {
         crate::editor::editor_form_ffi::player_changed(sim_world);
@@ -135,8 +135,8 @@ impl EditorFormHost for Host {
             let mut turn = GeTransformation::IDENTITY;
             turn.set_orientation(RotationOrder::Ypr, EDITOR_YAW, EDITOR_PITCH, 0.0);
             crate::gamecpp::camera_io::set_offset_turn(&turn, false, sim_world, owner);
+            crate::gamecpp::camera_io::set_changed(owner);
         }
-        crate::gamecpp::camera_io::set_changed(sim_world);
     }
     fn open_form(&mut self, shell: usize, sim_world: &mut ee_sim::World) {
         if let Some(manager) = current_manager(sim_world).and_then(|id| sim_world.scenario_mut().manager_mut(id)) {
@@ -349,17 +349,16 @@ impl EditorStage for Stage {
         camera.set_lists_current(false);
     }
     fn refresh_minimap(&mut self, sim_world: &mut ee_sim::World) {
-        if sim_world.shared.minimap.installed() {
-            crate::gamecpp::minimap::refresh_view(sim_world);
+        if let Some(owner) = owner_or_ui() {
+            crate::hud::mini_map_calls::ffi::ee_screens_mm_update(&owner.minimap, sim_world);
         }
-        crate::hud::mini_map_calls::ffi::ee_screens_mm_update(sim_world);
     }
     fn restore_camera(&mut self, sim_world: &mut ee_sim::World) {
         let mode = crate::gamecpp::records::with_settings(|s| s.mZoomStyle);
         if let Some(owner) = editor_owner(0) {
             crate::gamecpp::camera_io::set_mode(mode, sim_world, owner);
+            crate::gamecpp::camera_io::set_changed(owner);
         }
-        crate::gamecpp::camera_io::set_changed(sim_world);
     }
     fn base_render_list(&mut self) {
         render_objects::post_clear();

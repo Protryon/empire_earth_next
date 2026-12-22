@@ -58,8 +58,8 @@ const TRIGGER_CONTAINER_HAS_NO_MORE_WAYPOINTS: i64 = 12016;
 /// alive and carrying the unit"
 const EVENT_CARRIED: i64 = 0x2ee7;
 
-const UNIT_TYPE_CAPITOL: i64 = 0x29;
-const UNIT_TYPE_GRANARY_IMPROVED: i64 = 0x2ba;
+const UNIT_TYPE_CAPITOL: i64 = ee_data::known::unit::B_CAPITOL as i64;
+const UNIT_TYPE_GRANARY_IMPROVED: i64 = ee_data::known::unit::B_GRANARY_IMPROVED as i64;
 /// `kSoundGarrison`, `kSoundTransportLoad`
 const SOUND_GARRISON: i64 = 0x86;
 const SOUND_TRANSPORT_LOAD: i64 = 0x183;

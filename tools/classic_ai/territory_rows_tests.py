@@ -118,7 +118,7 @@ class TerritoryRowTests(unittest.TestCase):
             f"EE-AI 1000 {flee}",
             f"EE-AI 1100 {fish.replace('ok', 'refused')}",
             f"EE-AI 16000 {fish}",
-            f"EE-AI 17000 {flee}",
+            "EE-AI 17000 p3 - next.print classic_lua sea.withdraw boat=11",
             f"EE-AI 18000 {fish}",
             "EE-AI 19000 p3 - deposit unit=11 cls=109 res=2 carried=20 amount=23",
             "EE-AI 20000 p3 - deposit unit=14 cls=32 res=2 carried=15 amount=15",

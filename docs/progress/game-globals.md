@@ -57,12 +57,12 @@ The pattern also counts locks, id counters and tables whose type name it knows. 
 | --- | --- | --- | --- |
 | `gCommunications` | The current network session | Main and UI; UI, physics, net, preloader | `session_objs::current()`, a `SessionId` kept in the session table |
 | `gUserInterface`, `gUIManager` | The interface thread's record and the UI manager | Main; UI, physics, preloader | `ui_objects::ui()` and `ready_manager()` (lane ptr1's design) |
-| `gDataPreLoading` | The preloader's worker | Main; UI, physics | The session's `PreloadQueue::current()` (lane ptr1's design) |
+| `gDataPreLoading` | The preloader's worker | Main; UI, physics | `WorldCell::preload`, its `current()` (lane ptr1's design) |
 | `gCheatCodes` | The cheat codes | Main; UI parses, physics applies | `WorldCell::cheats` |
 | `gBinaryChecksum` | The sum of the build and its data that the LAN and the lobby compare | Main at the network's start; net, UI | `WorldCell::build_identity()`, written once, together with the game version |
 | `gCameraMaxZoom` | The farthest zoom | Settings; UI, physics | `CameraTargets::max_zoom()` |
 | `gLocalPlayerOut` | The local player is out or only watches, so its orders are held back | Physics, net, UI; net | `SharedWorld::local_player_out` |
-| `gB4C3220` | The editor's trigger tab writes its controls back (false while it fills them) | UI; test fixture | `SharedWorld::editor.showing_trigger`, with the sense turned round |
+| `gB4C3220` | The editor's trigger tab writes its controls back (false while it fills them) | UI; test fixture | `WorldCell::ui.showing_trigger`, with the sense turned round |
 
 ### Frame and drawing
 
@@ -76,7 +76,7 @@ The pattern also counts locks, id counters and tables whose type name it knows. 
 
 ### Test hook
 
-`gScenarioSimDialogs` says that the simulation driver answers the scenario dialogs, so none is shown. It is `SharedWorld::ui.dialogs_answered`. The fixture writes it, physics and the simulation driver read it.
+`gScenarioSimDialogs` says that the simulation driver answers the scenario dialogs, so none is shown. It is `WorldCell::ui.dialogs_answered`. The fixture writes it, physics and the simulation driver read it.
 
 ## Other statics that moved
 

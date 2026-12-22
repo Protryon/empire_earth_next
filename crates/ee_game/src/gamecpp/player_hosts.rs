@@ -120,6 +120,7 @@ mod game {
     use super::{AlertChannels, AlertSounds};
     use ee_audio::sound::managerobj::{Node, SoundManagerId};
     use ee_audio::sound::objects::{node_dereference, node_reference};
+    use ee_sim::app::minimap::Change;
     use ee_sim::world::outputs::PlayerAlert;
     use ee_sim::world::unit_class_fields::SoundObjectHandle;
 
@@ -133,7 +134,7 @@ mod game {
     }
 
     impl AlertChannels {
-        pub(crate) fn deliver(&self, alert: PlayerAlert, minimap: &ee_sim::app::minimap_state::MiniMap) {
+        pub(crate) fn deliver(&self, alert: PlayerAlert, minimap: &mut ee_sim::app::minimap::Changes) {
             let retired = match alert {
                 PlayerAlert::Open(channel) => {
                     let sounds = AlertSounds::load(crate::preload_media::sound_get, |sound| {
@@ -162,15 +163,11 @@ mod game {
                     );
                 }),
                 PlayerAlert::Ping { x, y } => {
-                    minimap.visit(|map| {
-                        map.mU1216C.x = x as f32;
-                        map.mU1216C.y = y as f32;
-                        map.mB12185 = true;
-                    });
+                    minimap.push(Change::Flare(Some([x as f32, y as f32])));
                     None
                 }
                 PlayerAlert::StopPing => {
-                    minimap.visit(|map| map.mB12185 = false);
+                    minimap.push(Change::Flare(None));
                     None
                 }
                 PlayerAlert::Text(id) => {

@@ -1,5 +1,13 @@
 # Classic AI campaign
 
+## Guard towers
+
+The [tower range tests](CLASSIC_TOWER_RANGE.md) separate the cost of
+the improvement from the effect of spacing towers farther apart.
+Classic protects the first three sites, lifts that limit in Copper
+or at minute 30, and keeps the original placement distances. Its
+log records the purchase and the actual range after promotion.
+
 ## Third playtest
 
 [The third game against the player](CLASSIC_GAME_3.md) reached
@@ -44,6 +52,19 @@ The [recruits under attack](CLASSIC_RECRUITS_UNDER_FIRE.md)
 study follows the same town to the first sighting of a raider.
 On 549, 96 of 98 recruits linked to a withdrawal before contact
 were already within estimated weapon range at the order.
+On [16 more maps](CLASSIC_RECRUITS_UNDER_FIRE.md#sixteen-fresh-games-with-the-evacuation-radius),
+offering a nearby tree when the ordinary walk crossed
+a recent fight got 13 of the first 22 workers to return
+wood before reassignment, up from seven. On 567 the
+two cutters fared better but their town lost 26 more
+citizens in combat in five minutes. The [short replays](CLASSIC_RECRUITS_UNDER_FIRE.md#keeping-the-new-trees-inside-town)
+test whether to restrict these assignments to the home
+area and separate fishing losses from land casualties.
+Across [all 32 Low starts](CLASSIC_RECRUITS_UNDER_FIRE.md#all-32-low-starts),
+15 of 30 first workers returned wood before another order,
+up from seven. The towns lost 34 additional land citizens
+and collected 0.84% less outside wood. The rule remains
+available for experiments.
 
 The [supply trace](CLASSIC_SUPPLY.md) compares the resource plan
 with actual jobs and shows which fields and mines were available.

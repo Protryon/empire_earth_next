@@ -1,6 +1,7 @@
 //! AI commands use game messages or an immediate stance update. Keep values on the stack so a Lua
 //! budget error never skips a destructor.
 
+use crate::ids::PlayerHandle;
 use crate::message_ids::EEMessageID;
 use crate::netmsg::bodies::Record;
 
@@ -43,7 +44,7 @@ pub(super) enum CommandStep {
     Complete(Option<crate::ids::GroupId>),
     /// Release the world before an order can reenter. Keep the resolved sender
     /// and restore any temporary slot only after dispatch returns.
-    Dispatch { sender: Option<u64>, restore: Option<RestoreSlot> },
+    Dispatch { sender: Option<PlayerHandle>, restore: Option<RestoreSlot> },
 }
 
 impl<'t> CommandSlot<'t> {
@@ -61,11 +62,12 @@ impl<'t> CommandSlot<'t> {
                 slot,
                 (1..header.num_players())
                     .filter_map(|i| header.in_arena(world).player(i as usize))
-                    .map(|p| (p.handle(), p.slot())),
+                    .map(|p| (p.key(), p.slot())),
             ),
-            None => crate::netmsg::bodies::command_sender(world, slot).map(|p| p.as_handle()),
+            None => crate::netmsg::bodies::command_sender(world, slot).map(|p| p.handle()),
         };
-        let rejected = matches!(mode, Execution::Selection | Execution::BorrowedChecked) && sender != Some(self.player);
+        let rejected = matches!(mode, Execution::Selection | Execution::BorrowedChecked)
+            && sender.map(PlayerHandle::raw_u64) != Some(self.player);
         if rejected || record.apply_local(world, sender) {
             CommandStep::Complete(restore.and_then(|slot| slot.restore_in(world)))
         } else {
@@ -164,7 +166,7 @@ mod tests {
         else {
             panic!("installed player should resolve")
         };
-        assert_eq!(sender, player);
+        assert_eq!(sender.raw_u64(), player);
         assert!(restore.restore_in(&mut world).is_none());
         assert_eq!(world.player(id).unwrap().rts.mSlot, 5);
         let order = message(EEMessageID::kMessageExchangeResources, Execution::Selection, &[]);

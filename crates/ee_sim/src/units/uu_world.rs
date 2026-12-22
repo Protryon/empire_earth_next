@@ -47,12 +47,12 @@ pub enum WallPlacement<'a> {
 /// The values the bodies test (the C++ enums').
 /// cbindgen:ignore
 pub mod k2 {
-    pub const UU_TYPE_FARM: u32 = 0x2a;
-    pub const UU_TYPE_TOWN_CENTER: i32 = 0x23;
-    pub const UU_TYPE_CAPITOL: i32 = 0x29;
-    pub const UU_TYPE_SETTLEMENT: i32 = 0x2b;
-    pub const UU_TYPE_GRANARY: i32 = 0x34;
-    pub const UU_TYPE_GRANARY_IMPROVED: i32 = 0x2ba;
+    pub const UU_TYPE_FARM: u32 = ee_data::known::unit::B_FARM as u32;
+    pub const UU_TYPE_TOWN_CENTER: i32 = ee_data::known::unit::B_TOWN_CENTER;
+    pub const UU_TYPE_CAPITOL: i32 = ee_data::known::unit::B_CAPITOL;
+    pub const UU_TYPE_SETTLEMENT: i32 = ee_data::known::unit::B_SETTLEMENT;
+    pub const UU_TYPE_GRANARY: i32 = ee_data::known::unit::B_GRANARY;
+    pub const UU_TYPE_GRANARY_IMPROVED: i32 = ee_data::known::unit::B_GRANARY_IMPROVED;
     pub const UU_CATEGORY_NAVAL_BUILDING: u32 = 0x15;
     pub const UU_CATEGORY_SPACE_BUILDING: u32 = 0x20;
     pub const UU_CATEGORY_GATE: u32 = 0x19;
@@ -1118,7 +1118,7 @@ pub(super) fn editor_can_place<R: WorldSearch>(
     sim_world: &crate::World,
 ) -> bool {
     let PlacementSite { position: [x, y], unit_type, class: c, map, tile } = site;
-    if unit_type != 0x167 {
+    if unit_type as i32 != ee_data::known::unit::X_CAMERA_OBJECT {
         if tile == 0 {
             return false;
         }
@@ -1419,13 +1419,17 @@ pub struct SoundProjection {
 
 /// Use the frame's inverse transform and scales, but the live game
 /// clipping plane, projection mode and camera zoom.
-pub fn project_sound(camera: &crate::world::camera_targets::CameraTargets, at: [f32; 3]) -> SoundProjection {
-    let frame = camera.frame.snapshot();
-    let point = frame.camera_inverse.apply_point(vec3(at));
-    let (y_clip, orthographic) = camera.clipping_and_mode();
-    let (p, depth) = frame.normalize_camera_point(point, !orthographic);
+pub fn project_sound(view: &crate::world::camera_targets::CameraView, at: [f32; 3]) -> SoundProjection {
+    let point = view.frame.camera_inverse.apply_point(vec3(at));
+    let (game, orthographic) = &view.game;
+    let (p, depth) = view.frame.normalize_camera_point(point, !orthographic);
     let scale = if depth != 0.0 { 1.0 / depth } else { 1.0 };
-    SoundProjection { screen: [p.x * scale, p.y * scale, p.z * scale], depth, y_clip, zoom: camera.zoom() }
+    SoundProjection {
+        screen: [p.x * scale, p.y * scale, p.z * scale],
+        depth,
+        y_clip: game.y_clipping_plane,
+        zoom: view.zoom,
+    }
 }
 
 /// Project only sources on a tile the player can see.

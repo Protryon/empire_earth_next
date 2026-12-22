@@ -96,12 +96,12 @@ fn entry_points_register_effects_that_the_queue_or_their_step_ends() {
     assert!(std::sync::Arc::ptr_eq(session.effect_resources(), &m.session()));
     assert_eq!(std::sync::Arc::strong_count(&session), baseline);
     // a kind the unit entry does not make: refused, nothing made
-    token.graphic(g.id()).set_kind(ee_sim::world::graphic_effects::GraphicKind(0x50));
+    token.graphic(g.id()).lend_kind(Some(ee_sim::world::graphic_effects::GraphicKind(0x50)));
     let args = EeGfxEffectArgs { graphic_effect: g.id(), ..EeGfxEffectArgs::default() };
     assert_eq!(m.create_in(token, &args, None, sim_world), (10, None));
     assert_eq!(m.count(false), 0);
     // the explosion (4) on no unit: made, set up and registered under handles 1 and 2, newest first
-    token.graphic(g.id()).set_kind(ee_sim::world::graphic_effects::GraphicKind(4));
+    token.graphic(g.id()).lend_kind(Some(ee_sim::world::graphic_effects::GraphicKind(4)));
     assert_eq!(m.create_in(token, &args, None, sim_world), (0, Some(1)));
     assert_eq!(m.create_in(token, &args, None, sim_world), (0, Some(2)));
     let (first, second) = (m.find(1).unwrap(), m.find(2).unwrap());

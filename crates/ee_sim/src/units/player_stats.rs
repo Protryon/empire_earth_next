@@ -384,9 +384,7 @@ impl super::player::PlayerMutation for Record {
         if player == 0 {
             return;
         }
-        // Endpoint::current releases its registration lock before the atomic read.
-        // No UI callback runs inside the player mutation.
-        let editor = world.shared.editor.in_editor();
+        let editor = world.editor.active;
         let state = crate::world::WorldView::from_world(world);
         let flags = RecordContext {
             shutdown: world.shared.shutting_down(),

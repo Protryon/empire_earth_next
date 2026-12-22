@@ -13,7 +13,7 @@ use crate::gfx::effect_vent::EeGfxVentUnit;
 use crate::gfx::effects::EeGfxColor;
 
 const EE_GFX_FILL_ACTION_DEAD: u32 = 6003;
-const EE_GFX_FILL_TYPE_MARKET_CP: u64 = 0x321;
+const EE_GFX_FILL_TYPE_MARKET_CP: u64 = ee_data::known::unit::B_MARKET_CP as u64;
 
 fn the(unit: Option<UnitView<'_>>) -> UnitView<'_> {
     unit.expect("the effect's unit")

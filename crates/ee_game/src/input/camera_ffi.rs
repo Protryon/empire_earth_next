@@ -29,8 +29,8 @@ pub(crate) fn dispatch(event: u32, sim_world: &mut ee_sim::World) -> Option<i32>
     }
     let Some(owner) = crate::ui_runtime::ui_objects::manager() else { return Some(0) };
     let camera =
-        crate::gamecpp::camera_io::CameraIoHost::new(sim_world.shared.clone(), owner.owner, &owner.session.camera);
-    crate::input::camera::dispatch(&mut Input { targets: &owner.session.camera, camera }, &GRABS, event, sim_world)
+        crate::gamecpp::camera_io::CameraIoHost::new(sim_world.shared.clone(), owner.owner, &owner.owner.camera);
+    crate::input::camera::dispatch(&mut Input { targets: &owner.owner.camera, camera }, &GRABS, event, sim_world)
 }
 
 /// Route wheel and middle-button input for the active world view.
@@ -52,7 +52,7 @@ pub(crate) fn pointer(view: View, sim_world: &mut ee_sim::World) {
 
 /// Retain one manager's camera across a gesture, including any reentrant form calls.
 struct Input<'a> {
-    targets: &'a ee_sim::world::camera_targets::CameraTargets,
+    targets: &'a ee_render::camera::GameCamera,
     camera: crate::gamecpp::camera_io::CameraIoHost<'a>,
 }
 
@@ -109,8 +109,8 @@ impl CameraHost for Input<'_> {
     fn cinematic(&self, world: &ee_sim::World) -> bool {
         ee_sim::world::WorldView::from_world(world).is_some_and(|view| view.fields().get().mInCinematic)
     }
-    fn mode(&self, world: &ee_sim::World) -> u32 {
-        Ffi.gv_camera_mode(world) as u32
+    fn mode(&self, _: &ee_sim::World) -> u32 {
+        self.targets.snapshot().map_or(0, |s| s.mode) as u32
     }
     fn reset_mode(&mut self, world: &mut ee_sim::World) {
         self.camera.set_mode(0, world);

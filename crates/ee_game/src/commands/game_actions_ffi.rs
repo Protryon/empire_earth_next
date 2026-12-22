@@ -49,7 +49,7 @@ impl CommandContext<'_> {
     }
 
     fn action_camera(&self, sim_world: &ee_sim::World) -> CameraIoHost<'_> {
-        CameraIoHost::new(sim_world.shared.clone(), self.action_owner(), &self.action_session().camera)
+        CameraIoHost::new(sim_world.shared.clone(), self.action_owner(), &self.action_owner().camera)
     }
 }
 
@@ -473,8 +473,8 @@ fn tech(key: u32, i: &[i64; 8], sim_world: &ee_sim::World) -> Option<i64> {
     })(sim_world))
 }
 
-fn minimap_matrix(session: &SharedWorld) -> [f32; 6] {
-    let m = session.minimap.pixel_to_map().m;
+fn minimap_matrix(owner: &crate::sim_world::WorldCell) -> [f32; 6] {
+    let m = owner.minimap.pixel_to_map().m;
     [m[0][0], m[0][1], m[0][3], m[1][0], m[1][1], m[1][3]]
 }
 
@@ -487,7 +487,7 @@ impl GaHost for CommandContext<'_> {
                 self.action_camera(world).set_location(at, false, true, world);
             }
             ViewCommand::PreserveZoom => {
-                let zoom = self.action_session().camera.zoom();
+                let zoom = self.action_owner().camera.zoom();
                 self.action_camera(world).set_zoom(zoom, world);
             }
             ViewCommand::MarkChanged => self.action_camera(world).set_changed(),
@@ -508,20 +508,17 @@ impl GaHost for CommandContext<'_> {
                 }
             }
             ViewCommand::Scroll { dx, dy } => self.action_camera(world).scroll(dx, dy, world),
-            ViewCommand::StopFollowing => self.action_session().camera.set_following(false),
-            ViewCommand::RefreshMinimap => {
-                crate::gamecpp::minimap::ee_gamecpp_minimap_refresh(world);
-            }
+            ViewCommand::StopFollowing => self.action_owner().camera.set_following(false),
         }
     }
 
     fn camera_zoom(&mut self, _: &mut ee_sim::World) -> f32 {
-        self.action_session().camera.zoom()
+        self.action_owner().camera.zoom()
     }
 
-    fn minimap_point(&mut self, action: &mut EeScreensGaFields, sim_world: &mut ee_sim::World) -> (f32, f32) {
+    fn minimap_point(&mut self, action: &mut EeScreensGaFields, _: &mut ee_sim::World) -> (f32, f32) {
         let p = action.data.point;
-        let [x, y] = crate::hud::mini_map::apply(&minimap_matrix(&sim_world.shared), [p.x, p.y]);
+        let [x, y] = crate::hud::mini_map::apply(&minimap_matrix(self.action_owner()), [p.x, p.y]);
         (x, y)
     }
 
@@ -561,7 +558,7 @@ impl GaHost for CommandContext<'_> {
             GaEditorCall::LassoInRectangle { action, rectangle } => {
                 Selection(self.action_owner()).deselect_in(rectangle, action, sim_world)
             }
-            GaEditorCall::PaintRun(paint) => paint.run(self.action_owner(), &self.action_session().camera, sim_world),
+            GaEditorCall::PaintRun(paint) => paint.run(self.action_owner(), &self.action_owner().camera, sim_world),
             GaEditorCall::PaintSetArea(paint, area) => return i64::from(paint.queue_area(area, sim_world)),
             GaEditorCall::PaintFree(paint) => paint.clear(),
             GaEditorCall::WholeRun(action) => action.run(self.owner.expect("editor action world"), sim_world),
@@ -601,7 +598,7 @@ pub(crate) fn run_minimap(
     session: &SharedWorld,
     sim_world: &mut ee_sim::World,
 ) {
-    let matrix = minimap_matrix(session);
+    let matrix = minimap_matrix(owner);
     dispatch_queued(owner, crate::sim_world::WorldScope::outputs(sim_world), session, |h| {
         Ga::hud_minimap(h, action, matrix, sim_world)
     });

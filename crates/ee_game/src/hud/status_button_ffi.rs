@@ -96,12 +96,12 @@ impl ButtonHost for LiveHost<'_, '_> {
         if calamity == 0 {
             0
         } else {
-            game::sbt_calamity_cost(calamity)
+            game::sbt_calamity_cost(calamity, world)
         }
     }
-    fn calamity_cost(&mut self, calamity: u32) -> i32 {
-        let class = Ffi.sbt_calamity_class(calamity.into());
-        Ffi.sbt_calamity_cost(class) as i32
+    fn calamity_cost(&mut self, calamity: u32, world: &World) -> i32 {
+        let class = Ffi.sbt_calamity_class(calamity.into(), world);
+        Ffi.sbt_calamity_cost(class, world) as i32
     }
 
     fn class_present(&mut self, class: i64, world: &World) -> bool {

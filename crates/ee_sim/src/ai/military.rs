@@ -10,7 +10,7 @@ const MILITARY: [u64; 21] = [
 const CAT_LAND_CITIZEN: u64 = 6;
 const CAT_NAVAL_CITIZEN: u64 = 0x16;
 /// `kUnitTypeS10NavalMine`
-const TYPE_NAVAL_MINE: u64 = 0x182;
+const TYPE_NAVAL_MINE: u64 = ee_data::known::unit::S10_NAVAL_MINE as u64;
 
 /// `IsMilitaryType`: the class's category is a military one
 pub fn military_category(category: u64) -> bool {

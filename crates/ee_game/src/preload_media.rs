@@ -1215,7 +1215,7 @@ pub(crate) fn media_load_inner(handle: P, load: bool) -> i32 {
         return graphic_request(&graphics, row, load);
     }
     if let Some(effects) = rows.effects.upgrade() {
-        for row in effects.media_rows(&graphics, handle, load, false) {
+        for row in effects.media_rows(&graphics, handle, false) {
             effect_graphic(&graphics, row, load);
         }
     }
@@ -1234,7 +1234,7 @@ pub(crate) fn effect_batch(environment: &Environment, indices: impl IntoIterator
 
 pub(crate) fn effect_media(environment: &Environment, effect: P, loading: bool) {
     let graphics = environment.graphics();
-    for row in environment.graphic_effects().media_rows(graphics, effect, loading, false) {
+    for row in environment.graphic_effects().media_rows(graphics, effect, false) {
         effect_graphic(graphics, row, loading);
     }
 }

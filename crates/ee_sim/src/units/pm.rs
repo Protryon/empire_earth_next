@@ -947,9 +947,9 @@ pub(crate) const CATEGORY_SEA_ANIMAL: u32 = 0x1b;
 pub(crate) const CATEGORY_GATE: u32 = 0x19;
 pub(crate) const CATEGORY_PLANET_SPACESHIP: u32 = 0x22;
 pub(crate) const TERRAIN_SPACE: i32 = 12;
-pub(crate) const UNIT_TYPE_AIRPORT: u32 = 0x42;
-pub(crate) const UNIT_TYPE_SP15_CAPITAL_SHIP: u32 = 0x2da;
-pub(crate) const UNIT_TYPE_CAPITAL_SHIP_YAMATO: u32 = 0x33c;
+pub(crate) const UNIT_TYPE_AIRPORT: u32 = ee_data::known::unit::B_AIRPORT as u32;
+pub(crate) const UNIT_TYPE_SP15_CAPITAL_SHIP: u32 = ee_data::known::unit::SP15_CAPITAL_SHIP as u32;
+pub(crate) const UNIT_TYPE_CAPITAL_SHIP_YAMATO: u32 = ee_data::known::unit::X_CAPITAL_SHIP_YAMATO as u32;
 
 /// The USST kinds of the arithmetic leaves (ee/EEUnitStore.h `EEUnitStateKind`).
 const NOTE_ROLL: u32 = 3;

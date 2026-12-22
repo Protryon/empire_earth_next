@@ -756,7 +756,7 @@ fn typed_from_world_views_and_no_raw_unit_fallback() {
     assert!(t.with_unit(orphan_handle, |_| ()).is_none());
     assert!(UnitView::from_world_handle(&world, orphan_handle).is_none());
     assert!(ClassView::from_world_handle(&world, Some(crate::ids::UnitClassHandle::fixture(0xdead_beef))).is_none());
-    assert!(PlayerView::from_world_handle(&world, 0xdead_beef).is_none());
+    assert!(PlayerView::from_world_handle(&world, crate::ids::PlayerHandle::fixture(0xdead_beef)).is_none());
     assert!(TileView::from_world_handle(&world, 0xdead_beef).is_none());
     assert!(MapView::from_world_handle(&world, 0xdead_beef).is_none());
 }
@@ -914,7 +914,7 @@ fn simultaneous_world_views_keep_their_own_records_and_options() {
 fn player_view_validates_staged_slots_before_install() {
     let mut world = crate::World::new();
     let slot = crate::ids::PlayerId::new(1).unwrap();
-    world.stage_player(slot, 1);
+    world.stage_player(slot, crate::ids::PlayerHandle::fixture(1));
     assert!(PlayerView::from_slot_in(&world, slot).is_none());
     let addr = world.register_unplaced_player(Box::new(crate::world::player::Player::new()));
     world.stage_player(slot, addr as usize);

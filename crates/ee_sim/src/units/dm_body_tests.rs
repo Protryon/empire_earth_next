@@ -49,10 +49,10 @@ impl ImageManager for World {
         self.dispose(image, sim_world);
         next.advance(self);
     }
-    fn add_marker(&mut self, image: u64, unit: u64, wall: bool, _sim_world: &crate::World) {
+    fn add_marker(&mut self, image: u64, unit: u64, wall: bool, _sim_world: &mut crate::World) {
         self.added.push((image, unit, wall));
     }
-    fn remove_marker(&mut self, image: u64, at: [i32; 2], wall: bool, _sim_world: &crate::World) {
+    fn remove_marker(&mut self, image: u64, at: [i32; 2], wall: bool, _sim_world: &mut crate::World) {
         self.removed.push((image, at, wall));
     }
 }

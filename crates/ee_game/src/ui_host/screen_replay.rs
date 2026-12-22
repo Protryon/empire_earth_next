@@ -212,7 +212,7 @@ pub(crate) fn call(
             0
         }
         EE_SCREENS_GAME_MG_ZOOM_STYLE => {
-            mg_zoom_style(c, sim_world);
+            mg_zoom_style(c, world_cell);
             0
         }
         EE_SCREENS_GAME_PGS_SET_PAGE => {
@@ -287,10 +287,6 @@ pub(crate) fn call(
         }
         EE_SCREENS_GAME_PAUSE => {
             pause(c);
-            0
-        }
-        EE_SCREENS_GAME_MIP_FILTER => {
-            mip_filter(c, a);
             0
         }
         EE_SCREENS_GAME_TEXTURE_RESOLUTION => {
@@ -506,7 +502,6 @@ mod tests {
             EE_SCREENS_GAME_MOUSE_SENSITIVITY,
             EE_SCREENS_GAME_LEFT_HANDED,
             EE_SCREENS_GAME_PAUSE,
-            EE_SCREENS_GAME_MIP_FILTER,
             EE_SCREENS_GAME_TEXTURE_RESOLUTION,
             EE_SCREENS_GAME_AMBIENT,
             EE_SCREENS_GAME_SAVE,
