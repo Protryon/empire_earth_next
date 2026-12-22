@@ -195,7 +195,7 @@ pub(super) fn site_free(
         }
         let r = h.site_unit(u, sim_world);
         if (r.unit_type == UNIT_TYPE_AIRPORT_RUNWAY
-            && unit_type as i32 == ee_data::known::unit::B_AIRPORT
+            && unit_type == ee_data::known::unit::B_AIRPORT
             && r.player == player)
             || linked.contains(&u)
         {
