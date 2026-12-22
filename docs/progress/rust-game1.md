@@ -9,8 +9,8 @@ Everything about hangs below was found by reading. None of them was reproduced.
 
 | | lock | atomic | set once | thread local |
 |---|---|---|---|---|
-| All of ee_game | 140 | 59 | 25 | 48 |
-| This lane's directories | 34 | 22 | 6 | 19 |
+| All of ee_game | 140 | 56 | 25 | 48 |
+| This lane's directories | 34 | 19 | 6 | 19 |
 
 This lane's directories: `commands`, `sim_driver`, `rts`, `app`, `lobby` (not `launch.rs`), `iced_ui`, `ui_host`.
 
@@ -89,10 +89,9 @@ UI = the UI thread, G = the graphics thread, P = the physics thread, F = the fix
 | `RECORDS` | `rts/graphics.rs` | G, few reads by UI | nothing | owned by G's loop, what others read published |
 | `REDRAW` | `rts/graphics.rs` | main, G | - | stays: one flag |
 | `ON_GRAPHICS_THREAD` | `rts/graphics.rs` | thread local | - | stays: guards a wait of G for itself |
-| `GRID_MODE` | `rts/render_objects.rs` | UI, G | - | a field of the renderer's settings |
+| `GRID_MODE` | `rts/render_objects.rs` | UI, G | - | stays: one flag from the editor to the renderer |
 | `MOUSE` | `rts/ge_direct.rs` | UI, G | nothing (the `Arc` is cloned out) | set once |
-| `MIN_X`, `MIN_Y` | `rts/mouse.rs` | UI, G | - | fields of the mouse |
-| `TILE_SIZE` | `rts/map.rs` | P, UI | - | read from the map |
+| `MIN_X`, `MIN_Y`, `TILE_SIZE` | `rts/mouse.rs`, `rts/map.rs` | - | - | done: fields of the mouse and of the map |
 | `REPORTED` | `rts/units.rs` | P | - | stays: one log line |
 | `AFTER_TICK` | `rts/physics.rs` | P | - | stays: set once by EE-SIM |
 | `ACTIONS` | `commands/runtime.rs` | all | one push or pop | the posted queue stays (a message queue); undo and redo are UI state |
@@ -151,6 +150,6 @@ The verdicts here come from the types and the callers' names, not from every cal
 
 1. Done: `lobby_launch.rs`, no lock across network calls, the launch owned by the UI.
 2. Done: `protocol_live.rs`, `lan_protocol_live.rs`, `shell.rs`, no file read or second lock under theirs. `LAUNCHER` is gone.
-3. `rts/graphics.rs` `RECORDS`, `GRID_MODE`, the mouse's two, `TILE_SIZE`.
+3. `rts/graphics.rs` `RECORDS`, after rust-ops2's change to the graphics thread is in. The mouse's two and `TILE_SIZE` are done.
 4. The UI-only ones: `ui_host/scratch`, `ui15a_direct.rs`, the scroll velocity.
 5. In `gamecpp`, once it is free: the record locks, the actions' table.
