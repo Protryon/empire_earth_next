@@ -1,0 +1,13 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4201,4 +4201,10 @@
+     g.route, g.route_avoid = true, RAID_ROUTE_AVOID   -- (lib.groups: the legs by ai.route round the known towers)
+     g.raid_n, g.raid_sent = #ids, view.time
++    if view.era >= ERA.copper then
++        for k = 1, #g.units, 20 do
++            print(string.format("classic_lua party.sent id=%d n=%d phase=%d members=%s",
++                g.id, #g.units, view.epoch, table.concat(g.units, ",", k, math.min(k + 19, #g.units))))
++        end
++    end
+     if warning then
+         warning.answered, g.same_land = true, true

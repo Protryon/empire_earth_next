@@ -4,7 +4,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::lobby::setup::Command;
-use std::sync::Mutex;
+use std::cell::RefCell;
 
 use crate::lobby::lobby_form::*;
 use crate::lobby::setup_model::{check_label, ControlOp, LobbyAct, LobbyPage};
@@ -13,8 +13,16 @@ use crate::menu::menus_ffi::Form;
 
 use crate::ui_host::{game_calls, game_cpp::Ffi};
 
-/// The lobby's state (the UI thread's; locked only around its own reads and writes).
-static LOBBY: Mutex<LobbyForm> = Mutex::new(LobbyForm::new());
+// The lobby's state, the UI thread's: a handler borrows it only around its own reads and writes, because the calls it
+// makes may run another handler.
+thread_local! {
+    static LOBBY: RefCell<LobbyForm> = const { RefCell::new(LobbyForm::new()) };
+}
+
+fn with_form<R>(f: impl FnOnce(&RefCell<LobbyForm>) -> R) -> R {
+    crate::ui_runtime::ui_objects::check_ui_thread("the lobby form's state");
+    LOBBY.with(f)
+}
 
 /// The form's events' runs at most a call (a fired event may fire another).
 const FIRED_LIMIT: usize = 256;
@@ -29,7 +37,7 @@ fn on_model<R>(
     for _ in 0..FIRED_LIMIT {
         let Some((event, control)) = crate::iced_ui::with_lobby(|m| m.fired.pop_front()) else { break };
         let mut h = LobbyFormHost::new(control);
-        crate::lobby::lobby_form::dispatch(&mut h, &LOBBY, event, sim_world);
+        with_form(|s| crate::lobby::lobby_form::dispatch(&mut h, s, event, sim_world));
     }
     r
 }
@@ -44,7 +52,7 @@ pub(crate) fn answer_boot(player: LobbyPlayer, accepted: bool, sim_world: &mut e
     let mut host = LobbyFormHost::new(0);
     host.boot = Some(player);
     host.page = LobbyPage::for_event(event);
-    on_model(host, |h, sim_world| crate::lobby::lobby_form::dispatch(h, &LOBBY, event, sim_world), sim_world);
+    on_model(host, |h, sim_world| with_form(|s| crate::lobby::lobby_form::dispatch(h, s, event, sim_world)), sim_world);
 }
 
 /// A control event names its screen by event type and the control by index.
@@ -58,7 +66,7 @@ fn dispatch_on(event: u32, entity: u32, sim_world: &mut ee_sim::World) -> bool {
     }
     let mut host = LobbyFormHost::new(entity);
     host.page = LobbyPage::for_event(event);
-    on_model(host, |h, sim_world| crate::lobby::lobby_form::dispatch(h, &LOBBY, event, sim_world), sim_world)
+    on_model(host, |h, sim_world| with_form(|s| crate::lobby::lobby_form::dispatch(h, s, event, sim_world)), sim_world)
 }
 
 /// The form's open event set (`SetEvent`).
@@ -113,7 +121,7 @@ pub(crate) fn act(control: u32, act: LobbyAct, sim_world: &mut ee_sim::World) {
 /// may queue subsequent triggers for `on_model` to drain.
 pub(crate) fn run_setup(command: Command, sim_world: &mut ee_sim::World) {
     if crate::iced_ui::with_lobby(|model| model.accept(command)) {
-        on_model(LobbyFormHost::new(0), |h, world| apply_setup(h, &LOBBY, command, world), sim_world);
+        on_model(LobbyFormHost::new(0), |h, world| with_form(|s| apply_setup(h, s, command, world)), sim_world);
     }
 }
 
@@ -237,7 +245,11 @@ impl LobbyHost for LobbyFormHost {
 
 /// `LobbyUpdatePlayer`: the given parts (`LobbyShowPlayer`'s flags) of one slot's row.
 pub fn ee_screens_lobby_update_player(slot: i32, flags: i32, sim_world: &mut ee_sim::World) {
-    on_model(LobbyFormHost::new(0), |h, sim_world| update_player(h, &LOBBY, slot, flags, sim_world), sim_world);
+    on_model(
+        LobbyFormHost::new(0),
+        |h, sim_world| with_form(|s| update_player(h, s, slot, flags, sim_world)),
+        sim_world,
+    );
 }
 
 /// `LobbyUpdateGameOptions`: the lobby's game options redrawn.
@@ -247,7 +259,7 @@ pub fn ee_screens_lobby_update_game_options(sim_world: &mut ee_sim::World) {
 
 /// `LobbyUpdateForm`: the lobby's end epoch, its events and its controls enabled.
 pub fn ee_screens_lobby_update_form(sim_world: &mut ee_sim::World) {
-    on_model(LobbyFormHost::new(0), |h, sim_world| update_form(h, &LOBBY, sim_world), sim_world);
+    on_model(LobbyFormHost::new(0), |h, sim_world| with_form(|s| update_form(h, s, sim_world)), sim_world);
 }
 
 /// `LobbyShowTransferProgress`: a client's file transfer on its row.
