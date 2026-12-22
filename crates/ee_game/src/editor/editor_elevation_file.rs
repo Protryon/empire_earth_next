@@ -98,6 +98,11 @@ mod live {
             }
             Some(Self(spec))
         }
+
+        /// Reads go through the owner: a closure that named the handle alone would copy it out and let the file close.
+        fn read(&mut self, buf: &mut [u8]) -> usize {
+            self.0.with(|f| f.as_file_mut().read(buf)).unwrap_or_default()
+        }
     }
 
     impl Drop for OpenFile {
@@ -109,8 +114,8 @@ mod live {
 
     pub(crate) fn read(input: MapElevation) -> Option<SewElevation> {
         read_pair(input, |name| {
-            let file = OpenFile::open(name)?;
-            Some(move |buf: &mut [u8]| file.0.with(|f| f.as_file_mut().read(buf)).unwrap_or_default())
+            let mut file = OpenFile::open(name)?;
+            Some(move |buf: &mut [u8]| file.read(buf))
         })
     }
 }
