@@ -35,7 +35,6 @@ LOCK = re.compile(
     r'|Condvar|Barrier|Semaphore|Spin[Ll]ock|ArcSwap\w*|arc_swap)\b')
 
 ALLOWED = {
-    'ai/names_db.rs': 3,
     'ai/next_state.rs': 1,
     'ai/trace_line.rs': 3,
     'app/capture.rs': 3,
