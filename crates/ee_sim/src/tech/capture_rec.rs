@@ -482,6 +482,9 @@ impl CivilizationFiles {
     pub fn rules(&self) -> &ee_data::rules::Rules {
         &self.data.rules
     }
+    pub fn mods(&self) -> &ee_data::traits::CivilizationMods {
+        &self.data.civilizations
+    }
     pub fn tables(&self) -> &civ::CivTables {
         &self.tables
     }

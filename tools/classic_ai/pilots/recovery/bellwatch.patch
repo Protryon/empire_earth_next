@@ -1,0 +1,12 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -938,9 +938,4 @@
+         print(string.format("classic_lua militia.warning enemy=%d x=%d y=%d first=%d n=%d tower=%d to=%d,%d",
+             leader.id, x, y, ids[1], #ids, tower.id, tower.x, tower.y))
+-        memory.militia = mi
+-        mi.bell = now
+-        print(string.format("classic_lua militia run citizens=%d soldiers=0 raiders=%d tower=1 early=1",
+-            #ids, #raiders))
+-        retreat(memory, ids, tower.x, tower.y, now, "militia")
+     end
+ end
