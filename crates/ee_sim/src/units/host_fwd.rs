@@ -352,10 +352,10 @@ impl ModelTarget {
 pub fn place_farm(
     owner: &dyn crate::world::game_hooks::GameWorld,
     unit: u64,
-    volumes: Option<crate::world::unit::ModelVolumes>,
+    built: Option<crate::world::unit::BuiltModel>,
     sim_world: &mut crate::World,
 ) {
-    ModelSource::Farm.place(owner, unit, ModelChange::Farm(volumes), sim_world);
+    ModelSource::Farm.place(owner, unit, ModelChange::Farm(built), sim_world);
 }
 
 /// Placement reads the player's upgrade for the class's actual unit type.
