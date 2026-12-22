@@ -83,7 +83,6 @@ macro_rules! fixed_findings {
 
 fixed_findings! {
     undefined_message_type = "undefined-message-type",
-    transfer_stream_closed = "transfer-stream-closed",
     chunk_declared_size = "chunk-declared-size",
     archive_declared_size = "archive-declared-size",
     gltf_node_depth = "gltf-node-depth",

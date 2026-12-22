@@ -1,12 +1,11 @@
 //! The wgpu renderer (docs/progress/renderer-simplification-plan.md R2â€“R4): draws all 3D passes (sky, terrain,
 //! water, ground shadows, models, effects), in-world 2D, minimap GPU texture, and pointer sprite.
 //!
-//! - [`Renderer`] holds the current frame, pass GPU objects, model/mesh/texture tables, and stats. It shares GX's
-//!   device (the graphics [`system`] owns both) until `iced` Phase 3 retires the old UI 2D back buffer.
+//! - [`Renderer`] holds the current frame, pass GPU objects, model/mesh/texture tables, and stats. The
+//!   graphics [`system`] owns it with the [`display`] (the device and the frame) and the presenter ([`present`]).
 //! - [`frame::FrameDesc`] is what one frame draws, built on the CPU and tested with no device: typed lists, one per
 //!   pass, no render states.
-//! - [`targets::FrameTargets`] are the frame's colour and depth targets on the device (shared with GX's old-UI 2D
-//!   back buffer until `iced` Phase 3).
+//! - [`targets::FrameTargets`] are the frame's colour and depth targets on the device.
 //! - Each pass has its own pipelines and WGSL and the few states it needs ([`quad::QuadPass`] is the template):
 //!   [`sky`], [`terrain`] / [`terrain_pass`] (including [`water`]), [`models`] / [`model_pass`] (including
 //!   [`shadows`]), [`effects`] / [`effect_pass`], [`world2d`] / [`world2d_pass`], [`minimap`], and [`pointer`].
@@ -17,26 +16,30 @@
 
 pub mod built_models;
 pub mod capture;
+pub mod display;
 pub mod effect_pass;
 pub mod effects;
+pub mod filter;
 pub mod frame;
 pub mod gltf_mesh;
 pub mod gpu;
 pub mod ids;
 pub mod lights;
+pub mod log;
 pub mod minimap;
 pub mod model_pass;
 pub mod model_store;
 pub mod models;
+pub mod modes;
 pub mod plan;
 pub mod pointer;
 pub mod present;
 pub mod quad;
 pub mod scene_state;
+pub mod settings;
 pub mod shadows;
 pub mod sky;
 pub mod stats;
-#[cfg(not(test))]
 pub mod system;
 pub mod targets;
 pub mod terrain;
@@ -368,8 +371,8 @@ impl Renderer {
         true
     }
 
-    /// Whether this scene draws the 3D world: false between the null 3D device's key scenes (`EE_GX_NULL3D`), as
-    /// GX's device skipped its draws and clears there before the 3D world moved to the renderer.
+    /// Whether this scene draws the 3D world: false between the null 3D device's key scenes (`EE_GX_NULL3D`). The
+    /// display skips its clears there too.
     pub fn set_world_drawn(&mut self, drawn: bool) {
         self.world_skipped = !drawn;
     }

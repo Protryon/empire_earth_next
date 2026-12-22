@@ -19,16 +19,6 @@ pub(crate) fn start_graphics<C: Cpp + ?Sized>(c: &mut C) {
     c.gfx_post_resume();
 }
 
-/// The FPU's 53 bits of precision and its rounding to nearest, put back when something changed them.
-pub(crate) fn restore_fpu<C: Cpp + ?Sized>(c: &mut C) {
-    if !c.fpu_precision_is_53() {
-        c.fpu_set_precision_53();
-    }
-    if c.fpu_rounding_mode() != 0 {
-        c.fpu_round_to_nearest();
-    }
-}
-
 /// `EEUserInterface::ResizeGameScreen`: the game screen resized (unless the size is unchanged and not forced), the
 /// forms laid out again and the mini map redrawn.
 pub(crate) fn resize_game_screen<C: Cpp + ?Sized>(
@@ -52,26 +42,8 @@ pub(crate) fn resize_game_screen<C: Cpp + ?Sized>(
     c.world_write_unlock();
 }
 
-/// `EEUserInterface::ChangeRasterizer`: the screens released, the old rasterizer deactivated, the new one set and
-/// the game screen at the menus' size.
-pub(crate) fn change_rasterizer<C: Cpp + ?Sized>(
-    c: &mut C,
-    owner: &crate::sim_world::WorldCell,
-    rasterizer: i32,
-    screen: i32,
-    sim_world: &mut ee_sim::World,
-) {
-    c.game_window_client_origin(sim_world);
-    let mut i = 0;
-    while i < c.rasterizer_screen_count() {
-        c.rasterizer_release_screen(owner, i, sim_world);
-        i += 1;
-    }
-    c.delete_effect_batch_buffers();
-    let r = c.rasterizer_deactivate(owner);
-    c.verify_rasterizer_deactivated(r);
-    c.rasterizer_select(rasterizer);
-    c.gfx_post_set_rasterizer(screen);
+/// `EEUserInterface::ChangeRasterizer`: the display opened again with the game screen at the menus' size.
+pub(crate) fn change_rasterizer<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) {
     let (w, h) = (c.menu_width(), c.menu_height());
     resize_game_screen(c, w, h, true, false, sim_world);
 }

@@ -1,6 +1,6 @@
 //! The GPU the game draws with: the wgpu instance, adapter, device and queue, chosen once from the `EE_WGPU_*`
 //! switches (DX12, else Vulkan, on Windows; WARP or the platform's software adapter when no GPU answers or
-//! `EE_WGPU_FALLBACK` asks for it). GX's display draws with a clone until it is gone (R4).
+//! `EE_WGPU_FALLBACK` asks for it).
 
 use wgpu::{
     Adapter, Backend, BackendOptions, Backends, DeviceDescriptor, DeviceType, Dx12BackendOptions, Dx12Compiler,
@@ -31,7 +31,7 @@ impl GpuConfig {
             _ => Backends::DX12 | Backends::VULKAN | Backends::METAL,
         };
         let flags = env("EE_WGPU_FLAGS")
-            .map_or(InstanceFlags::empty(), |text| instance_flags(crate::gx::cformat::strtoul_0(&text)));
+            .map_or(InstanceFlags::empty(), |text| instance_flags(crate::cformat::strtoul_0(&text)));
         GpuConfig {
             backends,
             flags,
@@ -149,6 +149,34 @@ impl Gpu {
             device_type: device_type_number(info.device_type),
         }
     }
+}
+
+/// How long a wait for the GPU polls before it gives up.
+pub(crate) const GPU_WAIT_MS: u64 = 10_000;
+
+/// Polls the device until `done`; false after [`GPU_WAIT_MS`]. A blocking device poll never returned in an x64 session
+/// on DX12/WARP. The time is real time, not the game's clock: a sped-up session's clock does not speed the GPU up (at
+/// 32 x the wait was shorter than WARP's first frames).
+pub(crate) fn poll_until(gpu: &Gpu, done: impl Fn() -> bool) -> bool {
+    let start = std::time::Instant::now();
+    let mut spin = 0u32;
+    while !done() {
+        let _ = gpu.device.poll(wgpu::PollType::Poll);
+        gpu.instance.poll_all(false);
+        if done() {
+            break;
+        }
+        if start.elapsed() > std::time::Duration::from_millis(GPU_WAIT_MS) {
+            return false;
+        }
+        if spin > 1000 {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        } else if spin > 64 {
+            std::thread::yield_now();
+        }
+        spin += 1;
+    }
+    true
 }
 
 /// Runs a wgpu future to its end on this thread (they finish without an executor).

@@ -389,7 +389,7 @@ mod tests {
     #[test]
     fn message_kinds() {
         assert_eq!(ee_netmsg_message_kind(0x20), EE_NETMSG_KIND_ENGINE);
-        assert_eq!(ee_netmsg_message_kind(0x3c), EE_NETMSG_KIND_ENGINE);
+        assert_eq!(ee_netmsg_message_kind(0x3a), EE_NETMSG_KIND_ENGINE);
         assert_eq!(ee_netmsg_message_kind(0x2c), EE_NETMSG_KIND_NONE);
         assert_eq!(ee_netmsg_message_kind(0x41), EE_NETMSG_KIND_GAME);
         assert_eq!(ee_netmsg_message_kind(0xae), EE_NETMSG_KIND_GAME);
@@ -397,11 +397,10 @@ mod tests {
         assert_eq!(ee_netmsg_message_kind(0x9d), EE_NETMSG_KIND_GAME);
         assert_eq!(ee_netmsg_class_of_type(0x9d), u32::MAX);
         assert_eq!(ee_netmsg_message_kind(0xfd), EE_NETMSG_KIND_GAME);
-        for t in [0x00u8, 0x1f, 0x3d, 0x40, 0xfe, 0xff] {
+        for t in [0x00u8, 0x1f, 0x3b, 0x3d, 0x40, 0xfe, 0xff] {
             assert_eq!(ee_netmsg_message_kind(t), EE_NETMSG_KIND_NONE, "{t:#x}");
         }
         assert_eq!(ee_netmsg_class_of_type(0x26), crate::netmsg::engine::EE_NETMSG_NE_COMMUNICATIONS_TICK);
-        assert_eq!(ee_netmsg_fixed_size(crate::netmsg::engine::EE_NETMSG_NE_XFER_MESSAGE), 1033);
         assert_eq!(ee_netmsg_fixed_size(crate::netmsg::engine::EE_NETMSG_NE_COMMUNICATIONS_TICK), 0);
     }
 

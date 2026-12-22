@@ -43,9 +43,7 @@ pub(super) struct ResearchOptions(pub i32);
 impl super::player::PlayerQuery for ResearchOptions {
     type Output = Option<ResearchProperties>;
     fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
-        if player.is_none() {
-            return None;
-        }
+        player?;
         let node = super::player::PlayerQuery::read(crate::tech::nodes::PlayerTechnology(self.0), world, player)?;
         let mut properties = ResearchProperties::from_node(world, node);
         properties.epoch = world.tech().is_epoch_id(self.0);

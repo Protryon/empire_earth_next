@@ -4,7 +4,6 @@ use std::sync::atomic::Ordering;
 
 use crate::sim_world::{ReleasedWorld, WorldCell};
 use crate::ui_host::game_cpp::{Cpp, Ffi};
-use crate::ui_host::tk_direct;
 use crate::ui_runtime::ui_game::{lag_status, publish_lag_status, run, LoopHost};
 use crate::ui_runtime::ui_game_calls::GameHost;
 use crate::ui_runtime::ui_objects::{self, EeScreensUserInterfaceFields, UI};
@@ -66,11 +65,8 @@ impl LoopHost for GameHost<'_, Ffi> {
     fn start_graphics(&mut self) {
         crate::ui_host::ui_calls::start_graphics(self.c);
     }
-    fn set_fpu_precision(&mut self) {
-        tk_direct::fpu_set_precision_53();
-    }
-    fn restore_fpu(&mut self) {
-        crate::ui_host::ui_calls::restore_fpu(self.c);
+    fn round_to_nearest(&mut self) {
+        ee_base::util::fp::round_to_nearest();
     }
     fn time(&mut self) -> u32 {
         ee_base::time::current_time() as u32

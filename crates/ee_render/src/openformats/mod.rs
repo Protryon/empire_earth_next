@@ -3,7 +3,7 @@
 
 pub mod find;
 pub mod model_info;
-pub mod surface_file;
+pub mod screenshot;
 
 pub use ee_base::png::{png_to_picture, png_to_texture, Picture, PngFrame, PngTexture};
 pub use ee_models::{gltf_to_model, Resolver};

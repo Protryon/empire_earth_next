@@ -17,7 +17,6 @@ use crate::editor::editor_tscreen::TriggerCommand;
 use crate::editor::editor_tscreen_ffi::TriggerPages;
 use crate::editor::editor_unit::UnitTab;
 use crate::editor::editor_unit_ffi::*;
-use crate::input::mouse_modes::UnitPartsOwner;
 
 enum TabObj {
     Map(Arc<MapTab>),
@@ -33,8 +32,6 @@ struct GroupState {
     tab: u32,
     // Registration precedes construction. Reentrant reads during setup see no tab.
     obj: OnceLock<TabObj>,
-    // Drop after the tab itself, outside the GROUPS lock.
-    parts: Option<UnitPartsOwner>,
 }
 
 const TAB_COUNT: usize = 7;
@@ -107,17 +104,13 @@ pub(crate) fn trigger_tab(g: usize) -> Option<Arc<TriggerPages>> {
 }
 
 /// Register a tab, then construct its model without retaining the registry lock.
-pub(crate) fn create(tab: u32, form: usize, parts: usize, index: &mut u32, sim_world: &mut ee_sim::World) -> usize {
+pub(crate) fn create(tab: u32, form: usize, index: &mut u32, sim_world: &mut ee_sim::World) -> usize {
     let idx = tab as usize;
     if idx >= TAB_COUNT {
         return 0;
     }
     let id = idx + 1;
-    let group = Arc::new(GroupState {
-        tab,
-        obj: OnceLock::new(),
-        parts: (tab == TAB_UNITS).then(|| UnitPartsOwner::take(parts)),
-    });
+    let group = Arc::new(GroupState { tab, obj: OnceLock::new() });
     // Dropping the previous group's trigger pages can call back into the registry.
     let previous = GROUPS.lock().unwrap_or_else(|e| e.into_inner())[idx].replace(group.clone());
     if let Some(TabObj::Units(_)) = previous.as_ref().and_then(|old| old.obj.get()) {
@@ -129,7 +122,7 @@ pub(crate) fn create(tab: u32, form: usize, parts: usize, index: &mut u32, sim_w
         TAB_MAP => TabObj::Map(mount_map(form, index)),
         TAB_ELEVATION => TabObj::Elevation(mount_elevation(form, index)),
         TAB_TERRAIN => TabObj::Terrain(mount_terrain(form, index, sim_world)),
-        TAB_UNITS => TabObj::Units(ee_screens_seun_new(parts, form, index, sim_world)),
+        TAB_UNITS => TabObj::Units(ee_screens_seun_new(form, index, sim_world)),
         TAB_TRIGGERS => TabObj::Triggers(Arc::new(TriggerPages::new(form, index, sim_world))),
         TAB_PLAYERS => TabObj::Players(editor_players_ffi::create(form, index, sim_world)),
         TAB_INSTRUCTIONS => TabObj::Instructions(editor_instructions_ffi::create(form, index)),
@@ -147,7 +140,7 @@ pub(crate) fn create(tab: u32, form: usize, parts: usize, index: &mut u32, sim_w
     id
 }
 
-/// Unregister before callbacks. The last GroupState owner releases the tools.
+/// Unregister before callbacks.
 pub(crate) fn remove(g: usize, sim_world: &mut ee_sim::World) {
     let Some(idx) = group_slot(g) else { return };
     let group = GROUPS.lock().unwrap_or_else(|e| e.into_inner())[idx].take();
@@ -171,11 +164,6 @@ pub(crate) fn initialized(g: usize) -> usize {
     } else {
         0
     }
-}
-
-/// The Units placement tools for the scripted editor.
-pub(crate) fn unit_parts(g: usize) -> usize {
-    get_group(g).and_then(|group| group.parts.as_ref().map(UnitPartsOwner::id)).unwrap_or_default()
 }
 
 pub(crate) fn dispatch(g: usize, call: GroupCall, sim_world: &mut ee_sim::World) {

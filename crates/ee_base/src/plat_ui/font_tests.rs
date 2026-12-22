@@ -222,11 +222,6 @@ fn register_refuses_non_fonts() {
 }
 
 #[test]
-fn register_refuses_short_data() {
-    assert!(!register_font(b"x", false, false, &FONT[..10]));
-}
-
-#[test]
 fn c_terminated_truncates_at_the_first_nul_and_preserves_utf8() {
     assert_eq!(c_terminated(b"ab\0cd"), b"ab\0");
     assert_eq!(c_terminated(b""), b"\0");

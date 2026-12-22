@@ -32,7 +32,6 @@ struct World {
     next_ts: i32,
     wait_script: Vec<i32>,
     last_thread: Option<Arc<dyn Fn() + Send + Sync + 'static>>,
-    precision: u32,
     events: Vec<Option<TsEvent>>,
     threads: Vec<Option<TsThread>>,
     /// The files found, by [`FileSpec`].
@@ -133,10 +132,10 @@ fn next_ts() -> i32 {
 /// The fakes `sound::sys` hands to the objects under `cfg(test)`.
 pub(crate) mod fakes {
     pub(crate) use super::{
-        ee_soundcpp_fp_check, ee_soundcpp_fp_precision53, ee_soundcpp_verify, ee_util_register_shutdown, event_clear,
-        event_free, event_new, event_set, event_wait, event_wait_any, first_module, general_midi_set, load_plugin,
-        module_unload, next_module, pool_used, read_file, read_plat_file, sleep, thread_free, thread_set_name,
-        thread_spawn, Event, Loader, Lock, Performance, Segment, Thread,
+        ee_soundcpp_verify, ee_util_register_shutdown, event_clear, event_free, event_new, event_set, event_wait,
+        event_wait_any, first_module, general_midi_set, load_plugin, module_unload, next_module, pool_used, read_file,
+        read_plat_file, round_to_nearest, sleep, thread_free, thread_set_name, thread_spawn, Event, Loader, Lock,
+        Performance, Segment, Thread,
     };
 }
 
@@ -287,15 +286,7 @@ pub(crate) fn read_plat_file(path: &[u8]) -> Option<Vec<u8>> {
 pub(crate) fn ee_soundcpp_verify(_expression: &str, line: u32) {
     t(format!("VERIFY {line}"));
 }
-pub(crate) fn ee_soundcpp_fp_precision53() {
-    t("fpp=10000".into());
-    w(|w| w.precision = 0x10000);
-}
-pub(crate) fn ee_soundcpp_fp_check() {
-    if w(|w| w.precision) != 0x10000 {
-        ee_soundcpp_fp_precision53();
-    }
-}
+pub(crate) fn round_to_nearest() {}
 fn find_file(name: &str) -> Option<FileSpec> {
     t(format!("find:{name}"));
     w(|w| w.finds += 1);

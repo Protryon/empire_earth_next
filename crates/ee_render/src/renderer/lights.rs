@@ -1,6 +1,6 @@
 //! The scene's lights: the eight light slots the original kept on its Direct3D device (`DX7Rasterizer::AddLight`,
 //! `UpdateLight`, `RemoveAllLights`), kept by the renderer for the model and terrain passes (R4 step 5: no light
-//! goes through DX7 or GX any more).
+//! goes through DX7 any more).
 
 use crate::renderer::models::ModelLight;
 use crate::renderer::terrain::LIGHT_DIRECTIONAL;

@@ -4,7 +4,6 @@ use std::fmt;
 use std::sync::{Arc, Weak};
 
 use ee_base::fs::{self, FileHandle};
-use ee_net_tcp::host::SocketKind;
 use ee_net_tcp::plugin::{Connection, ProtocolError};
 
 use crate::net::client::*;
@@ -24,12 +23,10 @@ pub enum EeNetClMsgFlag {
     IsAvailableToSend = 2,
 }
 
-/// What the game serves the lock-step client: its messages' members and flags, the received transfer file, and the
-/// game's `EEClient` members. The transport (the protocol, its connections and the game search), the clock, the events
+/// What the game serves the lock-step client: its messages' members and flags, and the game's `EEClient`
+/// members. The transport (the protocol, its connections and the game search), the clock, the events
 /// and the threads are the engine's own.
 pub trait ClientServices: Send + Sync {
-    /// `NEMRecord::XferExportSize`: the transfer message's exported size
-    fn xfer_export_size(&self) -> u32;
     /// `GetType()`
     fn msg_type(&self, m: Msg) -> u8;
     /// One of the message's virtual flags
@@ -40,18 +37,10 @@ pub trait ClientServices: Send + Sync {
     fn msg_get(&self, m: Msg, i: u32) -> usize;
     /// `NEMCommunicationsTickResponse::AddPlayerInput(input)`
     fn msg_add_input(&self, response: Msg, input: Msg) -> bool;
-    /// The received file's `Close()`
-    fn file_close(&self, f: FileHandle);
-    /// The received file's `Delete()`
-    fn file_delete(&self, f: FileHandle);
-    /// `delete` of the received file
-    fn file_free(&self, f: FileHandle);
     /// `IsPlaybackRecordingSession()` (the game: a server migration in progress)
     fn is_playback_recording_session(&self) -> bool;
     /// `GetConnectTimeout()` (the game: its network adapter preference)
     fn connect_timeout(&self) -> u32;
-    /// `GetClientSlot()`: 0xff until the server accepts the client
-    fn client_slot(&self) -> u8;
     /// `IgnoreConnectionTimeout()`: set once booted
     fn ignore_connection_timeout(&self) -> bool;
     /// `SetConnectionState(state)`
@@ -91,11 +80,8 @@ impl QHost for ClFfiHost {
     fn verify(&self, unit: u32, line: u32) {
         self.q.verify(unit, line)
     }
-    fn fpu_start(&self) {
-        self.q.fpu_start()
-    }
-    fn fpu_check(&self) {
-        self.q.fpu_check()
+    fn round_to_nearest(&self) {
+        self.q.round_to_nearest()
     }
     fn event_new(&self) -> native::Event {
         self.q.event_new()
@@ -191,10 +177,7 @@ impl ClientHost for ClFfiHost {
         event: &native::Event,
         timeout: u32,
     ) -> Result<Connection, ProtocolError> {
-        self.plugin.connect(name, host, address, SocketKind::Datagram, event, timeout)
-    }
-    fn connect_for_xfer(&self, connection: Connection, event: &native::Event) -> Result<Connection, ProtocolError> {
-        self.plugin.connect_for_xfer(&connection, event)
+        self.plugin.connect(name, host, address, event, timeout)
     }
     fn conn_close(&self, connection: Connection) -> Result<(), ProtocolError> {
         self.plugin.close_connection(connection)
@@ -215,12 +198,6 @@ impl ClientHost for ClFfiHost {
     fn search_for_game(&self, start: bool) -> Result<(), ProtocolError> {
         self.plugin.search_for_game(SERVICE, start)
     }
-    fn xfer_receive(&self, buf: &mut [u8]) -> Result<usize, ProtocolError> {
-        self.plugin.xfer_receive(buf)
-    }
-    fn xfer_export_size(&self) -> u32 {
-        self.services.xfer_export_size()
-    }
     fn msg_type(&self, m: Msg) -> u8 {
         self.services.msg_type(m)
     }
@@ -239,41 +216,17 @@ impl ClientHost for ClFfiHost {
     fn msg_new(&self, message_type: u8, values: &[u32]) -> Msg {
         (self.q.io.make_fixed)(message_type, values)
     }
-    fn msg_import(&self, data: &[u8]) -> Msg {
-        (self.q.io.import_transfer)(data)
-    }
     fn msg_add_input(&self, response: Msg, input: Msg) -> bool {
         self.services.msg_add_input(response, input)
     }
     fn msg_export_bytes(&self, m: Msg) -> Vec<u8> {
         (self.q.io.export)(m)
     }
-    fn msg_xfer_data(&self, m: Msg) -> Vec<u8> {
-        (self.q.io.transfer_data)(m)
-    }
-    fn fsfile_write(&self, f: FileHandle, data: &[u8]) -> fs::Result<usize> {
-        (self.q.io.file_write)(f, data)
-    }
-    fn fsfile_close(&self, f: FileHandle) {
-        self.services.file_close(f)
-    }
-    fn fsfile_delete(&self, f: FileHandle) {
-        self.services.file_delete(f)
-    }
-    fn fsfile_free(&self, f: FileHandle) {
-        self.services.file_free(f)
-    }
-    fn create_xfer_file(&self, name: &[u8], size: u32) -> Option<FileHandle> {
-        (self.q.io.create_transfer_file)(name, size)
-    }
     fn is_playback_recording_session(&self) -> bool {
         self.services.is_playback_recording_session()
     }
     fn connect_timeout(&self) -> u32 {
         self.services.connect_timeout()
-    }
-    fn client_slot(&self) -> u8 {
-        self.services.client_slot()
     }
     fn ignore_connection_timeout(&self) -> bool {
         self.services.ignore_connection_timeout()
@@ -442,18 +395,13 @@ mod tests {
     /// One typed call the client made on the game.
     #[derive(Clone, Debug, PartialEq, Eq)]
     enum Call {
-        ExportSize,
         Type(Msg),
         Flag(Msg, MsgFlag),
         SetSlot(Msg, bool, u8),
         Get(Msg, u32),
         AddInput(Msg, Msg),
-        Close(FileHandle),
-        Delete(FileHandle),
-        Free(FileHandle),
         Migrating,
         ConnectTimeout,
-        Slot,
         IgnoreTimeout,
         State(ConnectionState),
         Message(Msg),
@@ -475,10 +423,6 @@ mod tests {
     }
 
     impl ClientServices for Arc<Log> {
-        fn xfer_export_size(&self) -> u32 {
-            self.push(Call::ExportSize);
-            0x40c
-        }
         fn msg_type(&self, m: Msg) -> u8 {
             self.push(Call::Type(m));
             m as u8 + 1
@@ -498,15 +442,6 @@ mod tests {
             self.push(Call::AddInput(response, input));
             input == 9
         }
-        fn file_close(&self, f: FileHandle) {
-            self.push(Call::Close(f));
-        }
-        fn file_delete(&self, f: FileHandle) {
-            self.push(Call::Delete(f));
-        }
-        fn file_free(&self, f: FileHandle) {
-            self.push(Call::Free(f));
-        }
         fn is_playback_recording_session(&self) -> bool {
             self.push(Call::Migrating);
             true
@@ -514,10 +449,6 @@ mod tests {
         fn connect_timeout(&self) -> u32 {
             self.push(Call::ConnectTimeout);
             7
-        }
-        fn client_slot(&self) -> u8 {
-            self.push(Call::Slot);
-            0xff
         }
         fn ignore_connection_timeout(&self) -> bool {
             self.push(Call::IgnoreTimeout);
@@ -589,7 +520,6 @@ mod tests {
     #[test]
     fn game_calls_keep_their_order_arguments_and_answers() {
         let (h, log, queue) = host();
-        assert_eq!(h.xfer_export_size(), 0x40c);
         assert_eq!(h.msg_type(4), 5);
         assert!(h.msg_flag(4, MsgFlag::CanSendWhilePaused));
         assert!(!h.msg_flag(4, MsgFlag::IsAvailableToSend));
@@ -599,13 +529,8 @@ mod tests {
         assert_eq!(h.msg_get(4, 2), 402);
         assert!(h.msg_add_input(4, 9));
         assert!(!h.msg_add_input(4, 8));
-        let eleven = crate::net::ffi::tests::file();
-        h.fsfile_close(eleven);
-        h.fsfile_delete(eleven);
-        h.fsfile_free(eleven);
         assert!(h.is_playback_recording_session());
         assert_eq!(h.connect_timeout(), 7);
-        assert_eq!(h.client_slot(), 0xff);
         assert!(!h.ignore_connection_timeout());
         h.set_connection_state(ConnectionState::Connecting);
         h.set_connection_state(ConnectionState::Failed);
@@ -619,7 +544,6 @@ mod tests {
         assert_eq!(
             *log.0.lock().unwrap(),
             [
-                ExportSize,
                 Type(4),
                 Flag(4, MsgFlag::CanSendWhilePaused),
                 Flag(4, MsgFlag::IsAvailableToSend),
@@ -629,12 +553,8 @@ mod tests {
                 Get(4, 2),
                 AddInput(4, 9),
                 AddInput(4, 8),
-                Close(eleven),
-                Delete(eleven),
-                Free(eleven),
                 Migrating,
                 ConnectTimeout,
-                Slot,
                 IgnoreTimeout,
                 State(ConnectionState::Connecting),
                 State(ConnectionState::Failed),
@@ -647,20 +567,16 @@ mod tests {
             ]
         );
         assert!(queue.calls.lock().unwrap().is_empty());
-        eleven.free();
     }
 
-    /// The client makes its local inputs itself and the message I/O answers the export and the received file's
-    /// writes: none of them reaches the game's client services.
+    /// The client makes its local inputs itself and the message I/O answers the export: neither reaches the game's
+    /// client services.
     #[test]
     fn engine_calls_stay_with_the_engine() {
         let (h, log, _) = host();
         assert!(h.native());
         assert_eq!(h.process_local_user_input(5, 1), Ok(()));
         assert_eq!(h.msg_export_bytes(5), [5, 5, 5]);
-        let two = crate::net::ffi::tests::file();
-        assert_eq!(h.fsfile_write(two, b"abcd"), Ok(4));
-        two.free();
         assert!(log.0.lock().unwrap().is_empty());
     }
 }
