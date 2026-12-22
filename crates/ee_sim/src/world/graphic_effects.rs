@@ -4,8 +4,8 @@ use super::appended::Appended;
 use crate::geom::graphic_store::GraphicTable;
 use crate::ids::{IssuedKey, KeyIssuer, KeyKind};
 use ee_data::tables::EeDataGraphicEffectFields;
-use std::collections::{BTreeMap, BTreeSet};
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering};
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicI64, AtomicU32, Ordering};
 use std::sync::OnceLock;
 
 pub const KINDS: usize = 0x48;
@@ -71,8 +71,6 @@ struct Row {
     record: GraphicEffectRecord,
     /// The kind the graphics sweep lends this row, one of `GraphicKind` or `OWN_KIND`.
     lent_kind: AtomicI64,
-    /// Used before its media was loaded: the row is in the dump of `ids`.
-    missed: AtomicBool,
 }
 
 impl Row {
@@ -80,7 +78,6 @@ impl Row {
         Self {
             record: GraphicEffectRecord { fields: row.fields, object: row.object, linked: [0; 3] },
             lent_kind: AtomicI64::new(OWN_KIND),
-            missed: Default::default(),
         }
     }
 
@@ -255,36 +252,11 @@ impl GraphicEffects {
         let Some(index) = kind.media_index() else { return Vec::new() };
         self.by_kind.iter().flatten().filter(|&&(_, kind)| kind == index).map(|&(handle, _)| handle).collect()
     }
-    /// The database IDs of the rows used before their media was loaded.
-    pub fn ids(&self) -> Vec<u32> {
-        let rows = self.rows.iter().flat_map(|rows| rows.records.values());
-        let missed = rows.filter(|row| row.missed.load(Ordering::Relaxed));
-        missed.map(|row| row.record.fields.mID).collect::<BTreeSet<_>>().into_iter().collect()
-    }
-
-    /// Visit this row and then its three links in order. The object registry
-    /// is not locked while media is loaded or released.
-    pub fn load(
-        &self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        handle: usize,
-        loading: bool,
-        on_demand: bool,
-        sim_world: &mut crate::World,
-    ) {
-        let graphics = sim_world.graphics().clone();
-        for row in self.media_rows(&graphics, handle, on_demand) {
-            row.load_media(owner, loading, sim_world);
-        }
-    }
-
-    /// Consume in order. Each step releases the object registry before yielding
-    /// the row. A load can replace its rows before the next lookup.
+    /// The graphics of this row and then of its three links in order.
     pub fn media_rows<'a>(
         &'a self,
         graphics: &'a GraphicTable,
         handle: usize,
-        on_demand: bool,
     ) -> impl Iterator<Item = std::sync::Arc<crate::geom::graphic_store::GraphicRow>> + 'a {
         let mut first = Some(handle);
         let mut links: Vec<(usize, std::array::IntoIter<usize, 3>)> = Vec::new();
@@ -316,9 +288,6 @@ impl GraphicEffects {
             if object == 0 {
                 objects = self.kind_list(kind).into_iter();
             } else if let Some(row) = graphics.lookup(object) {
-                if on_demand && row.media().is_none_or(|media| !media.in_use()) {
-                    entry.missed.store(true, Ordering::Relaxed);
-                }
                 return Some(row.clone());
             }
         })

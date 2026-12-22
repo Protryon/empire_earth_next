@@ -234,7 +234,6 @@ pub(crate) fn clear(owner: &crate::sim_world::WorldCell, state: StagedGame, sim_
         crate::gamecpp::records::edit_state(st, |r| r.mMap = value)
     };
     super::app_direct_ops::st_delete_scenario(
-        owner,
         crate::gamecpp::records::state_record(st).mScenarioManager as P,
         sim_world,
     );
@@ -272,7 +271,6 @@ pub(crate) fn clear(owner: &crate::sim_world::WorldCell, state: StagedGame, sim_
 
 /// EEGameState::RepairRestorables: every restorable repairs its pointers with the loaded save's versions.
 pub fn ee_gamecpp_state_repair_restorables(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-    let shared = owner.shared();
     // Read one entry per iteration. Repairs can append to this same queue
     // and must be able to borrow the receiving World before returning.
     let mut repairs = ee_sim::units::dop_calls::RepairWalk::default();
@@ -296,11 +294,9 @@ pub fn ee_gamecpp_state_repair_restorables(owner: &crate::sim_world::WorldCell, 
             Restorable::Doppelganger(r) => {
                 if let Some(repair) = r.deliver(owner, sim_world) {
                     let handle = repair.handle();
-                    let frames = sim_world.graphics().lookup(handle).and_then(|row| {
-                        let status = crate::preload_media::graphic_request(&shared.graphics, row.clone(), true);
-                        let graphics = sim_world.graphics();
-                        (status == 0).then(|| graphics.models().frame(graphics.main(handle as u64), 0).count)
-                    });
+                    let graphics = sim_world.graphics();
+                    let frames =
+                        graphics.lookup(handle).map(|_| graphics.models().frame(graphics.main(handle as u64), 0).count);
                     repairs.model_loaded(repair, frames);
                 }
             }

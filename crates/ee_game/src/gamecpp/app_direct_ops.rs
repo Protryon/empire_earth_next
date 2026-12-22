@@ -81,8 +81,8 @@ mod stubs {
         0
     }
     pub(crate) fn screen_release_window(_: &ee_render::renderer::system::Graphics, _sim_world: &mut ee_sim::World) {}
-    pub(crate) fn st_delete_scenario(_: &crate::sim_world::WorldCell, _: P, _sim_world: &mut ee_sim::World) {}
-    pub(crate) fn w_delete_scenario(_: &crate::sim_world::WorldCell, _sim_world: &mut ee_sim::World) {}
+    pub(crate) fn st_delete_scenario(_: P, _sim_world: &mut ee_sim::World) {}
+    pub(crate) fn w_delete_scenario(_sim_world: &mut ee_sim::World) {}
     pub(crate) fn w_create_minimap(_: &crate::rts::minimap::Published, _sim_world: &mut ee_sim::World) {}
     pub(crate) fn ge_initialize(_: &ee_render::renderer::system::Graphics, _sim_world: &mut ee_sim::World) -> i64 {
         0
@@ -442,17 +442,13 @@ mod imp {
     ) {
         exec(AppCmd::ScreenReleaseWindow(graphics, screen), sim_world);
     }
-    pub(crate) fn st_delete_scenario(owner: &crate::sim_world::WorldCell, p: P, sim_world: &mut ee_sim::World) {
+    pub(crate) fn st_delete_scenario(p: P, sim_world: &mut ee_sim::World) {
         if let Some(id) = ee_sim::ids::ScenarioManagerId::from_raw(p as u64) {
-            crate::gamecpp::scenario_host::release_media(
-                owner,
-                ee_sim::scenario::manager_compose::MediaRelease::retire(id),
-                sim_world,
-            );
+            ee_sim::scenario::manager_compose::retire(sim_world.scenario_mut(), id);
         }
     }
-    pub(crate) fn w_delete_scenario(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-        st_delete_scenario(owner, crate::gamecpp::records::world_fields(&sim_world.shared).mScenarioManager, sim_world);
+    pub(crate) fn w_delete_scenario(sim_world: &mut ee_sim::World) {
+        st_delete_scenario(crate::gamecpp::records::world_fields(&sim_world.shared).mScenarioManager, sim_world);
     }
     pub(crate) fn w_create_minimap(minimap: &crate::rts::minimap::Published, sim_world: &mut ee_sim::World) {
         exec(AppCmd::WCreateMiniMap(minimap), sim_world);

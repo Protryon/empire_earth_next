@@ -8,14 +8,11 @@
 use super::store::ScenarioStore;
 use crate::ids::{ScenarioElementId, ScenarioManagerId};
 
-#[cfg(not(test))]
 use crate::scenario::fields::{
     self, EeScenarioConditionFields, EeScenarioEffectFields, EeScenarioObjectFields, EE_SCENARIO_RENUMBER_AREAS,
     EE_SCENARIO_RENUMBER_OBJECTS, EE_SCENARIO_RENUMBER_TRIGGERS,
 };
-#[cfg(not(test))]
-use crate::scenario::host::Host;
-use crate::scenario::manager::{EeScenarioManagerFields, EeScenarioTimedQueue, EeScenarioUnitClassMedia};
+use crate::scenario::manager::{EeScenarioManagerFields, EeScenarioTimedQueue};
 
 /// Manager list slots shared by the editor, replay fixtures and save stream.
 /// Pending effects occupy the sixth slot and are not normally editable.
@@ -937,102 +934,6 @@ fn reset_lists(
     store.manager_mut(manager).unwrap().lists.list_mut(Pending).clear();
 }
 
-/// `kSMEffectObject`, `kSMObjectActionCreate`.
-const EFFECT_OBJECT: u32 = 1;
-const OBJECT_ACTION_CREATE: u32 = 0;
-
-/// Freeze the number of triggers at entry and each trigger's length when
-/// reached. Each subsequent effect still comes from its live wrapper.
-#[derive(Default)]
-pub struct MediaCursor {
-    triggers: Option<std::ops::Range<usize>>,
-    trigger: Option<ScenarioElementId>,
-    entries: std::ops::Range<usize>,
-}
-
-pub struct CreateMedia {
-    owner: i32,
-    class: i32,
-}
-
-impl CreateMedia {
-    fn selected(self, players: &[i32]) -> Option<EeScenarioUnitClassMedia> {
-        let &[player] = players else { return None };
-        (self.class != 0).then_some(EeScenarioUnitClassMedia { mPlayer: player, mUnitClass: self.class })
-    }
-
-    /// What to load before the start. The player of a random choice is not known yet: only the effect draws one.
-    pub(super) fn prepare(
-        self,
-        world: &crate::World,
-        scene: super::world_views::ScenarioContext<'_>,
-    ) -> Option<EeScenarioUnitClassMedia> {
-        let players = scene.player_choice(self.owner.into(), world).fixed().ok()?;
-        self.selected(&players)
-    }
-}
-
-impl EeScenarioUnitClassMedia {
-    /// Resolve both records after the player choice, which can reenter
-    /// gameplay. A missing seat keeps the original load without a player.
-    pub(super) fn bind(
-        self,
-        world: &crate::World,
-        scene: super::world_views::ScenarioContext<'_>,
-    ) -> Option<Option<crate::ids::PlayerHandle>> {
-        world.unit_classes().at(usize::try_from(self.mUnitClass).ok()?)?;
-        Some(scene.roster_slot(self.mPlayer as u32 as usize, world).and_then(|slot| slot.resolve(world)))
-    }
-}
-
-impl MediaCursor {
-    /// Keep each completed load before advancing. A media callback may have
-    /// changed an object, replaced an effect or retired the whole manager.
-    pub fn resume(
-        &mut self,
-        store: &mut ScenarioStore,
-        manager: ScenarioManagerId,
-        loaded: Option<EeScenarioUnitClassMedia>,
-    ) -> Option<CreateMedia> {
-        use ScenarioElementKind::*;
-        let m = store.manager_mut(manager)?;
-        if let Some(loaded) = loaded {
-            m.data.mUnitClassMedia.items.push(loaded);
-        }
-        let triggers = self.triggers.get_or_insert_with(|| 0..m.lists.list(Triggers).len());
-        let lists = super::store::ScenarioLists::new(store, Some(manager));
-        loop {
-            if let Some(index) = self.entries.next() {
-                let Some(trigger) = self.trigger.and_then(|id| store.element(id)).and_then(|e| e.as_trigger()) else {
-                    continue;
-                };
-                let Some(&entry) = trigger.mEffects.items.get(index) else {
-                    continue;
-                };
-                let effect = store.eff_entry(entry).map_or(0, |e| e.mEffectIndex as usize);
-                let Some(e) = lists.element(Effects, effect).and_then(|e| e.as_effect()) else {
-                    continue;
-                };
-                let e = &e.mFields;
-                if e.mType != EFFECT_OBJECT || e.mObjectAction != OBJECT_ACTION_CREATE {
-                    continue;
-                }
-                let Some(object) = lists.object(e.mObject as usize) else {
-                    continue;
-                };
-                let fields = &object.mFields;
-                if !fields.mIsSelectOnMap {
-                    return Some(CreateMedia { owner: fields.mOwner as i32, class: fields.mClass as i32 });
-                }
-            } else {
-                let index = triggers.next()?;
-                self.trigger = lists.list(Triggers).get(index).copied();
-                self.entries = 0..lists.trigger(index).map_or(0, |t| t.mEffects.items.len());
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1247,97 +1148,6 @@ mod tests {
         m.add(E, "Do Nothing");
         m.add(O, "None");
         m
-    }
-
-    #[test]
-    fn media_choice_leaves_random_owners_and_rechecks_the_roster_and_catalog_afterwards() {
-        use crate::scenario::{trigger_members::OfflineTrigger, world_views::ScenarioContext};
-        let mut world = crate::World::new();
-        let slot = crate::ids::PlayerId::new(1).unwrap();
-        world.set_player(slot, Box::new(crate::world::Player::new()));
-        world.unit_classes_mut().insert(crate::ids::ClassId::new(3), crate::world::UnitClass::new());
-        let manager = world.scenario_mut().new_manager();
-        let scene = ScenarioContext {
-            offline: Some(OfflineTrigger { manager, difficulty: 0, time_of_day: 0., cinematic: false }),
-            ..Default::default()
-        };
-        let fixed = || CreateMedia { owner: 7, class: 3 };
-        let selected = fixed().prepare(&world, scene).unwrap();
-        assert_eq!(selected.bind(&world, scene), Some(world.player_key(slot)));
-        for random in [5, 6] {
-            assert!(CreateMedia { owner: random, class: 3 }.prepare(&world, scene).is_none());
-        }
-        crate::app::capture::tests::recorded_as("scenario-media-choice", |recording| {
-            let captured = ScenarioContext { recording: Some(recording), ..scene };
-            assert_eq!(fixed().prepare(&world, captured).map(|m| (m.mPlayer, m.mUnitClass)), Some((1, 3)));
-        });
-
-        let retired = world.take_player(slot).unwrap();
-        assert_eq!(selected.bind(&world, scene), Some(None));
-        world.set_player(slot, Box::new(crate::world::Player::new()));
-        assert_ne!(world.player_key(slot), Some(retired.handle()));
-        assert_eq!(selected.bind(&world, scene), Some(world.player_key(slot)));
-        world.unit_classes_mut().clear();
-        assert!(selected.bind(&world, scene).is_none());
-    }
-
-    #[test]
-    fn prepare_loads_the_media_of_one_player_creates() {
-        let mut m = base();
-        // effects: 0 Do Nothing; 1 create of object 1 (player 3, class 30); 2 create of object 2 (on the map);
-        // 3 create of object 3 (class 60, no such class)
-        let o1 = m.add(O, "o1");
-        m.objects[o1].mOwner = 9;
-        m.objects[o1].mClass = 30;
-        let o2 = m.add(O, "o2");
-        m.objects[o2].mOwner = 9;
-        m.objects[o2].mClass = 31;
-        m.objects[o2].mIsSelectOnMap = true;
-        let o3 = m.add(O, "o3");
-        m.objects[o3].mOwner = 9;
-        m.objects[o3].mClass = 60;
-        for object in 1..4 {
-            let e = m.add(E, "create");
-            m.effects[e].mType = EFFECT_OBJECT;
-            m.effects[e].mObjectAction = OBJECT_ACTION_CREATE;
-            m.effects[e].mObject = object;
-        }
-        let t = m.add(T, "t");
-        m.entries[t][1] = vec![0, 1, 2, 3, 1];
-        let mut store = ScenarioStore::default();
-        let manager = m.populate(&mut store);
-        let mut world = crate::World::new();
-        let slot = crate::ids::PlayerId::new(3).unwrap();
-        world.set_player(slot, Box::new(crate::world::Player::new()));
-        for id in [30, 32] {
-            world.unit_classes_mut().insert(crate::ids::ClassId::new(id), crate::world::UnitClass::new());
-        }
-        let scene = super::super::world_views::ScenarioContext {
-            offline: Some(super::super::trigger_members::OfflineTrigger {
-                manager,
-                difficulty: 0,
-                time_of_day: 0.,
-                cinematic: false,
-            }),
-            ..Default::default()
-        };
-        let mut cursor = MediaCursor::default();
-        let mut loaded = None;
-        let mut choices = 0;
-        while let Some(candidate) = cursor.resume(&mut store, manager, loaded.take()) {
-            choices += 1;
-            loaded = candidate.prepare(&world, scene).filter(|m| m.bind(&world, scene).is_some());
-            if choices == 1 {
-                // The first load changes the last effect's source before it is visited.
-                let object = store.manager(manager).unwrap().lists.list(O)[1];
-                store.element_mut(object).unwrap().as_object_mut().unwrap().mFields.mClass = 32;
-            }
-        }
-        let media = &store.manager(manager).unwrap().data.mUnitClassMedia.items;
-        assert_eq!(choices, 3);
-        assert_eq!(media.iter().map(|m| (m.mPlayer, m.mUnitClass)).collect::<Vec<_>>(), [(3, 30), (3, 32)]);
-        store.remove_manager(manager);
-        assert!(cursor.resume(&mut store, manager, None).is_none());
     }
 
     #[test]

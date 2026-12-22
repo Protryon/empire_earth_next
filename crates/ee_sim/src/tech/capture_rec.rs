@@ -199,8 +199,6 @@ pub fn civilization_upgrades(
         }
     }
     if let Some(p) = p.filter(|_| phase == UpgradePhase::AfterPower) {
-        let lists = p.lists.as_deref().expect("live player for mLists");
-        r.u32(lists[crate::units::player_lists::PlayerList::Media].len() as u32);
         let purchased = p.civilization.mPurchasedUpgrades.as_slice();
         // Flaming Arrows through the two IDs after Just In Time Manufacturing.
         for id in 0x26..=0x3c + 2 {

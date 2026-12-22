@@ -19,7 +19,9 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::{PlayerHandle, TechDataId, TechNodeId, TechTreeId};
+#[cfg(not(test))]
+use crate::ids::PlayerHandle;
+use crate::ids::{TechDataId, TechNodeId, TechTreeId};
 use crate::tech::store;
 use crate::tech::tree::{
     self, EeTechEpochCounter, EeTechMakeObsolete, EeTechNode, EeTechTreeState, EeTechUnlockAction,
@@ -72,7 +74,6 @@ pub struct EeTechNodeFields {
     pub mPrerequisiteFlags: u8,
     pub mIsAllowed: bool,
     pub mScenEditorObsoleted: bool,
-    pub mIsUnitMediaLoaded: bool,
     /// an epoch's: off between a saved game's load and its applied state
     pub mIsCountingSOL: bool,
     /// the epoch it belongs to
@@ -104,7 +105,6 @@ impl Default for EeTechNodeFields {
             mPrerequisiteFlags: 0,
             mIsAllowed: false,
             mScenEditorObsoleted: false,
-            mIsUnitMediaLoaded: false,
             mIsCountingSOL: false,
             mEpoch: 0,
             mObsoleteEpoch: 0,
@@ -179,7 +179,6 @@ pub const EVENT_HOOK_EPOCH_AVAILABLE: i32 = -0x7d2;
 const OK: i32 = 0;
 
 use crate::tech::nodes_capture as cap;
-use crate::units::upgrade_media::{Request, UpgradeRequest};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EpochChange {
@@ -363,8 +362,8 @@ pub trait TechHost: TreeRecords {
             sim_world,
         )
     }
-    /// Refresh, then recheck the live media flag. Clear it only after unload.
-    fn finish_obsolete(&mut self, node: TechNodeId, check_media: bool, sim_world: &mut crate::World) -> bool;
+    /// Refresh the interface after a node's obsolete event.
+    fn finish_obsolete(&mut self, sim_world: &mut crate::World);
 }
 
 /// The tree's id in the world's tech store.
@@ -616,37 +615,28 @@ pub fn node_set_editor_obsoleted<H: TechHost + ?Sized>(
     h.write_store(|s| s.mark_editor_nodes(tree.0, n, value, recurse), sim_world);
 }
 
-/// `EETechTreeNode::SetObsolete`: obsoleting fires the obsolete event, refreshes the interface and (unless the media
-/// are kept) unloads the unit media it loaded; clearing only clears the flag.
-pub fn node_set_obsolete<H: TechHost + ?Sized>(
-    h: &mut H,
-    n: TechNodeId,
-    value: bool,
-    keep_media: bool,
-    sim_world: &mut crate::World,
-) {
+/// `EETechTreeNode::SetObsolete`: obsoleting fires the obsolete event and refreshes the interface; clearing only clears the flag.
+pub fn node_set_obsolete<H: TechHost + ?Sized>(h: &mut H, n: TechNodeId, value: bool, sim_world: &mut crate::World) {
     h.walk_begin();
     let mut action = if value { 0 } else { 4 };
-    let unload = h.commit_node(
+    let fires = h.commit_node(
         |s| {
             let fields = s.fields_mut(n);
-            let decision = tree::set_obsolete(value, keep_media, fields.mIsObsolete);
-            fields.mIsObsolete = decision.obsolete;
-            if !decision.fires {
-                return (None, NodeNotice::None);
+            let fires = value && !fields.mIsObsolete;
+            fields.mIsObsolete = value;
+            if !fires {
+                return (false, NodeNotice::None);
             }
             let data = &s.node_data(n).expect("loaded technology").fields;
-            (Some(decision.check_media), NodeNotice::Event { event: data.mObsoleteEvent, id: data.mID, unit: None })
+            (true, NodeNotice::Event { event: data.mObsoleteEvent, id: data.mID, unit: None })
         },
         sim_world,
     );
-    if let Some(check_media) = unload {
+    if fires {
         action |= 1;
-        if h.finish_obsolete(n, check_media, sim_world) {
-            action |= 2;
-        }
+        h.finish_obsolete(sim_world);
     }
-    h.walk(5, true, Some(n), i32::from(value), i32::from(keep_media), action, sim_world);
+    h.walk(5, true, Some(n), i32::from(value), 0, action, sim_world);
 }
 
 struct Prerequisites<'a> {
@@ -792,7 +782,7 @@ pub fn epoch_make_obsolete<H: TechHost + ?Sized>(
     let action = match change {
         Change::Node(None) => 0,
         Change::Node(Some(node)) => {
-            node_set_obsolete(h, node, true, false, sim_world);
+            node_set_obsolete(h, node, true, sim_world);
             1
         }
         Change::Epoch => {
@@ -893,7 +883,7 @@ impl EpochPass {
             let Some((n, id, action)) = next else { break };
             h.walk_step(id, action.trace());
             match action {
-                MemberAction::Obsolete => node_set_obsolete(h, n, true, false, sim_world),
+                MemberAction::Obsolete => node_set_obsolete(h, n, true, sim_world),
                 MemberAction::MakeAvailable => node_make_available(h, n, sim_world),
                 MemberAction::SetPrerequisite => h.set_prerequisite(n, epoch, sim_world),
                 MemberAction::Research => {
@@ -1573,7 +1563,7 @@ pub fn tree_apply_saved_research<H: TechHost + ?Sized>(h: &mut H, _t: Tree, sim_
             sim_world,
         );
         let Some(node) = next else { break };
-        node_set_obsolete(h, node, true, true, sim_world);
+        node_set_obsolete(h, node, true, sim_world);
         if obsolete.as_ref().is_some_and(|ids| ids.as_slice().is_empty()) {
             break;
         }
@@ -2175,18 +2165,6 @@ impl<'a> TreeMutation<'a> {
             }
         }
     }
-
-    /// Re-read the media flag and owner after the obsolete event and
-    /// interface refresh. The caller clears the flag after delivery.
-    fn unload_obsolete_media(self, node: TechNodeId) -> Option<UpgradeRequest> {
-        let world = self.world;
-        let class = crate::tech::tree_objects::needed_unit_media(world, node)?;
-        if !world.tech().fields(node).mIsUnitMediaLoaded {
-            return None;
-        }
-        let player = crate::tech::tree_objects::tree_owner_in(world, self.id);
-        Some(UpgradeRequest::slot(PlayerHandle::opt_u64(player), class as u32 as usize, Request::Unload))
-    }
 }
 
 pub struct TreeWalk<'a> {
@@ -2390,46 +2368,9 @@ impl TechHost for TreeWalk<'_> {
             }
         }
     }
-    fn finish_obsolete(&mut self, node: TechNodeId, check_media: bool, sim_world: &mut crate::World) -> bool {
-        use std::ops::ControlFlow::{Break, Continue};
-        enum Phase {
-            Refresh,
-            Check,
-            Clear,
-        }
-        let mut phase = Phase::Refresh;
-        loop {
-            let next = (|world: &mut crate::World| {
-                let tree = TreeMutation::new(world, self.t.0);
-                match phase {
-                    Phase::Refresh => {
-                        TechRefresh::Group.apply(tree.world, tree.id);
-                        if !check_media {
-                            return Break(false);
-                        }
-                        if tree.world.has_outputs() {
-                            return Continue(None);
-                        }
-                    }
-                    Phase::Check => {}
-                    Phase::Clear => {
-                        tree.world.tech_mut().fields_mut(node).mIsUnitMediaLoaded = false;
-                        return Break(true);
-                    }
-                }
-                tree.unload_obsolete_media(node).map_or(Break(false), |request| Continue(Some(request)))
-            })(sim_world);
-            self.owner.flush_outputs_in(sim_world);
-            phase = match next {
-                Break(unloaded) => return unloaded,
-                Continue(None) => Phase::Check,
-                Continue(Some(request)) => {
-                    request.submit(self.owner, sim_world);
-                    self.owner.flush_outputs_in(sim_world);
-                    Phase::Clear
-                }
-            }
-        }
+    fn finish_obsolete(&mut self, sim_world: &mut crate::World) {
+        TechRefresh::Group.apply(sim_world, self.t.0);
+        self.owner.flush_outputs_in(sim_world);
     }
 }
 /// The concrete player archive transfers only file primitives through
@@ -2570,7 +2511,7 @@ impl TreeWalk<'_> {
         node_set_editor_obsoleted(&mut self, node, value, recurse, sim_world);
     }
     pub fn set_obsolete(mut self, node: TechNodeId, value: bool, sim_world: &mut crate::World) {
-        node_set_obsolete(&mut self, node, value, false, sim_world);
+        node_set_obsolete(&mut self, node, value, sim_world);
     }
     #[cfg(test)]
     pub(crate) fn make_available(mut self, node: TechNodeId, sim_world: &mut crate::World) {
@@ -2620,7 +2561,7 @@ impl TreeWalk<'_> {
 }
 
 /// `EETechTreeNode::operator=` (0x5cfde2, `epoch` false) and `EETechTreeEpoch::operator=` (0x5ceb26, `epoch` true):
-/// the record fields each copies (a node its flags, epochs, prerequisites, media flag, editor flag and delay; an epoch
+/// the record fields each copies (a node its flags, epochs, prerequisites, editor flag and delay; an epoch
 /// its flags, epochs, counters and prerequisites, its counting off). The C++ copies the pointers (the shared data, the
 /// button) and an epoch's nodes.
 pub fn assign(dst: &mut EeTechNodeFields, src: &EeTechNodeFields, epoch: bool) {
@@ -2638,7 +2579,6 @@ pub fn assign(dst: &mut EeTechNodeFields, src: &EeTechNodeFields, epoch: bool) {
         dst.mNextEpoch = src.mNextEpoch;
         dst.mIsCountingSOL = false;
     } else {
-        dst.mIsUnitMediaLoaded = src.mIsUnitMediaLoaded;
         dst.mScenEditorObsoleted = src.mScenEditorObsoleted;
         dst.mResearchDelay = src.mResearchDelay;
     }

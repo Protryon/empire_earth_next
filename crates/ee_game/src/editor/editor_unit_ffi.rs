@@ -196,7 +196,7 @@ impl UnitHost for Host<'_> {
         drop(removed);
     }
 
-    fn place_wall(&mut self, action: usize, player: i32, sim_world: &mut ee_sim::World) {
+    fn place_wall(&mut self, action: usize, player: i32) {
         let tool = unit_wall(self.shell).snapshot();
         let wall = SewWall {
             start: (tool.start.x, tool.start.y),
@@ -204,7 +204,7 @@ impl UnitHost for Host<'_> {
             player,
             technology: tool.technology,
         };
-        payload(action, |payload| payload.place_wall(wall, sim_world));
+        payload(action, |payload| payload.place_wall(wall));
     }
 
     fn place_gate(&mut self, action: usize, player: i32, sim_world: &mut ee_sim::World) {
@@ -256,7 +256,7 @@ impl UnitHost for Host<'_> {
                 BuildTool::Wall => {
                     let wall = unit_wall(self.shell);
                     wall.set(|wall| wall.technology = technology);
-                    ee_screens_wall_initialize(self.owner, &wall, player_id, world);
+                    ee_screens_wall_initialize(&wall, player_id);
                 }
                 BuildTool::Gate => {
                     let gate = unit_gate(self.shell);
@@ -318,28 +318,6 @@ impl UnitHost for Host<'_> {
             let player = crate::editor::editor_tech::owner_id(unit, world);
             crate::input::placement_ffi::ee_screens_gate_initialize(self.owner, &gate, player, world);
         });
-    }
-
-    fn build_player(&mut self, tool: BuildTool, handle: usize, sim_world: &ee_sim::World) -> usize {
-        let slot = match tool {
-            BuildTool::Wall => unit_wall(handle).snapshot().player,
-            BuildTool::Gate => unit_gate(handle).snapshot().player,
-        };
-        player_at(&sim_world.shared, slot as u32 as usize) as usize
-    }
-
-    fn unload_build_media(&mut self, tool: BuildTool, handle: usize, player: usize, sim_world: &mut ee_sim::World) {
-        use crate::tech_tree::objects::{class_type, get, nd, player_tree};
-        let class = match tool {
-            BuildTool::Wall => {
-                let technology = unit_wall(handle).snapshot().technology;
-                let node = get(player_tree(player, sim_world), technology, sim_world).expect("the tree's tech node");
-                nd(node, sim_world).mUnitClass
-            }
-            BuildTool::Gate => class_type(unit_gate(handle).snapshot().unit_class, sim_world) as i32,
-        };
-        let unload = ee_sim::units::upgrade_media::Request::Unload;
-        crate::gamecpp::player_class_media(self.owner, player, class, unload, sim_world);
     }
 
     fn clear_gate_highlights(&mut self, sim_world: &mut ee_sim::World) {
@@ -607,8 +585,8 @@ pub(crate) enum UnitEvent {
     ShowCargo(bool),
     MouseMove([f32; 2]),
     ShowUnit(usize),
-    CancelGate(usize),
-    CancelWall(usize),
+    CancelGate,
+    CancelWall,
 }
 
 /// The units tab of the open editor.
@@ -648,7 +626,7 @@ pub(crate) fn dispatch_unit(u: &UnitTab, event: UnitEvent, sim_world: &mut ee_si
             u.update_keys(h, sim_world);
             rotation_keys(u.form, sim_world);
         }
-        UnitEvent::PlaceWall => u.place_wall(h, sim_world),
+        UnitEvent::PlaceWall => u.place_wall(h),
         UnitEvent::PlaceGate => u.place_gate(h, sim_world),
         UnitEvent::Reselect => u.reselect_unit_type(h, sim_world),
         UnitEvent::Select => u.select_unit_type(h, sim_world),
@@ -657,8 +635,8 @@ pub(crate) fn dispatch_unit(u: &UnitTab, event: UnitEvent, sim_world: &mut ee_si
         UnitEvent::ShowCargo(show) => u.show_cargo(show),
         UnitEvent::MouseMove([x, y]) => u.mouse_move(h, x, y, sim_world),
         UnitEvent::ShowUnit(target) => u.show_unit_status(h, target, sim_world),
-        UnitEvent::CancelGate(target) => u.cancel_gate(h, target, sim_world),
-        UnitEvent::CancelWall(target) => u.cancel_wall(h, target, sim_world),
+        UnitEvent::CancelGate => u.end_gate(h, sim_world),
+        UnitEvent::CancelWall => u.end_wall(h, sim_world),
     }
 }
 

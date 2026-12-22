@@ -71,12 +71,8 @@ fn base_create_unit_faces_pi_and_lists_the_shot() {
     assert_eq!(h.projections[0][..2], [3.5, 4.5]);
     assert_eq!(h.orientation(80).yaw, YAW_PI);
     assert_eq!(h.planet_units, [80]);
-    assert!(h.notices.windows(3).any(|events| events
-        == [
-            CreationEvent::ComplexCreated(80),
-            CreationEvent::ClassMedia { player: 0, buttons: false },
-            CreationEvent::UnitMedia { unit: 80, foundation: false },
-        ]));
+    assert!(h.notices.windows(2).any(|events| events
+        == [CreationEvent::ComplexCreated(80), CreationEvent::UnitMedia { unit: 80, foundation: false },]));
     assert!(h.notices.contains(&CreationEvent::Publish(Publication::Place {
         unit: 80,
         complex: 80,
@@ -99,11 +95,7 @@ fn base_create_unit_at_floors_the_point_and_keeps_the_foundation_unloaded() {
     let mut h = Mock::default().complex(0).allocating(70);
     base_create_unit_at(&mut h, Some(UnitClassHandle::fixture(1)), m, 2, true, 0, sim_world);
     assert_eq!(h.allocations[0].2, Placement::Tile { tile: [-1, 7], initialize: true });
-    assert!(!h.notices.iter().any(|e| matches!(
-        e,
-        CreationEvent::ClassMedia { buttons: false, .. }
-            | CreationEvent::Publish(Publication::Count { unlisted: Some(_) })
-    )));
+    assert!(!h.notices.iter().any(|e| matches!(e, CreationEvent::Publish(Publication::Count { unlisted: Some(_) }))));
     assert!(h.notices.contains(&CreationEvent::UnitMedia { unit: 70, foundation: true }));
 }
 

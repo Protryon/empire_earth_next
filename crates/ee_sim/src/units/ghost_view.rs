@@ -47,8 +47,6 @@ impl Placement {
             player_id: owner.map(|p| p.raw_id()),
             free_camera: w.shared.camera.free(),
             placeable: f.mCanPlace,
-            no_media: f.mNoMedia,
-            upgrade,
             model: upgrade.and_then(|h| w.upgrade(h)).map(|u| u.model_handle()),
         }
     }
@@ -242,7 +240,6 @@ mod tests {
         g.fields.mHeights[143] = 42.0;
         g.fields.mFootprint[11][11] = true;
         g.fields.mCanPlace = true;
-        g.fields.mNoMedia = true;
         g.reset();
         assert_eq!(g, expected);
     }
@@ -272,7 +269,6 @@ mod tests {
         let p = Placement::read(&world, ghost).unwrap();
         assert_eq!(p.model, Some(47));
         assert_eq!(p.player_id, Some(12));
-        assert_eq!(p.upgrade, Some(stats));
         assert_eq!(p.player, handle);
         assert_eq!(p.class.kind, 1);
         world.remove_upgrade(stats).unwrap();

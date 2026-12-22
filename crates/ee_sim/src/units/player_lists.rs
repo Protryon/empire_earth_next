@@ -47,8 +47,6 @@ pub enum PlayerList {
     LoadedIds,
     SiteIds,
     WonderIds,
-    SoundClasses,
-    Media,
     Towns,
     Herds,
     Allies,
@@ -96,8 +94,6 @@ impl ListReferences for Vec<RefChange> {
 pub struct EeUnitsPlayerLists {
     lists: [Vec<u64>; LISTS],
     pub off_map: Vec<EeUnitsOffMapInfo>,
-    /// `mMediaWarnings` (`DumpMedia`'s lines)
-    pub warnings: Vec<std::ffi::CString>,
 }
 
 impl std::ops::Index<PlayerList> for EeUnitsPlayerLists {
@@ -156,14 +152,11 @@ fn release_entry(h: &mut dyn ListReferences, list: PlayerList, value: u64) {
 }
 
 impl EeUnitsPlayerLists {
-    /// `AddStrandedUnit`, `AddUnitToRepatrol` (once, referenced), `AddLoadedMedia` (not 0), the ids' push_back.
+    /// `AddStrandedUnit`, `AddUnitToRepatrol` (once, referenced), the ids' push_back.
     /// The construction sites', wonders' and patrol groups' `Add` (referenced, pushed), the other lists' push_back.
     pub fn add(&mut self, h: &mut dyn ListReferences, list: PlayerList, value: u64) -> bool {
         let l = &mut self[list];
         if (list == PlayerList::Stranded || list == PlayerList::Repatrol) && l.contains(&value) {
-            return false;
-        }
-        if list == PlayerList::Media && value == 0 {
             return false;
         }
         retain(h, list, value);
@@ -207,7 +200,7 @@ impl EeUnitsPlayerLists {
             ListOp::Add(_) | ListOp::Clear(_) => 0,
         }
     }
-    /// The first `value` out (`RemoveLoadedMedia`'s erase): whether it was there.
+    /// The first `value` out: whether it was there.
     pub fn remove(&mut self, list: PlayerList, value: u64) -> bool {
         let l = &mut self[list];
         match l.iter().position(|&v| v == value) {

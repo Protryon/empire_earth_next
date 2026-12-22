@@ -492,8 +492,7 @@ impl<H: EditorHost> Ga<'_, H> {
         self.r.mPaint.clone().is_some_and(|paint| self.h.paint_area(&paint, area, world))
     }
 
-    /// `EEAResetAllPlayerInfo`: each listed player's civilization reloaded and its epochs loaded, then the refresh
-    /// requests, then the epochs again.
+    /// `EEAResetAllPlayerInfo`: each listed player's civilization reloaded, then the refresh requests.
     fn reset_players(&mut self, world: &mut World) {
         let players = self.r.data.players.clone();
         for &player in &players {
@@ -501,9 +500,6 @@ impl<H: EditorHost> Ga<'_, H> {
         }
         for &player in &players {
             self.h.reload_technologies(player, world);
-        }
-        for &player in &players {
-            self.h.unload_epochs(player, world);
         }
     }
 }

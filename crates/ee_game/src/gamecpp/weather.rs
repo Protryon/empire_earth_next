@@ -320,14 +320,10 @@ pub(super) fn set_weather(
 }
 
 pub(crate) fn project_weather(change: ee_sim::world::environment::WeatherProjection, sim_world: &mut ee_sim::World) {
-    let environment = crate::gamecpp::records::edit_environment(change.manager, |e| {
-        e.mIsEnabled = change.enabled;
-        e.environment.clone()
-    });
+    crate::gamecpp::records::edit_environment(change.manager, |e| e.mIsEnabled = change.enabled);
     for handle in change.removed {
         StormVisual::release(handle, sim_world);
     }
-    crate::preload_media::effect_batch(&environment, [EFFECT_RAIN, EFFECT_SNOW], change.enabled);
 }
 
 /// `DeleteStorms`: every storm released and deleted, the list emptied (and freed: the manager's destructor calls

@@ -2,7 +2,7 @@
 //! preview entry and only run when the simulation reaches the corresponding pick.
 
 use ee_base::math::types::Ge2DPoint;
-use ee_sim::app::ghosts::{GhostPreview, MediaStep};
+use ee_sim::app::ghosts::{self, GhostPreview};
 use ee_sim::units::ghost_body::{fill_square, Class, GhostHost, Placement};
 #[cfg(not(test))]
 use ee_sim::units::ghost_body::{preview_gate, preview_placement};
@@ -30,23 +30,6 @@ struct Preview<'a> {
     preview: &'a GhostPreview,
 }
 
-/// Keep the preview section held while callbacks run without an arena borrow.
-/// A callback can replace or append another ghost before we remove this one.
-pub(super) fn clear_locked(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-    let mut finished = None;
-    loop {
-        let step = MediaStep::DestroyNext { finished };
-        let Some(media) = ({
-            let world = &mut *sim_world;
-            step.prepare(world)
-        }) else {
-            break;
-        };
-        finished = Some(media.id);
-        media.unload(owner, sim_world);
-    }
-}
-
 impl GhostHost for Preview<'_> {
     type Records = World;
     fn read_ghosts<R>(&self, read: impl FnOnce(&World) -> R, sim_world: &ee_sim::World) -> R {
@@ -64,16 +47,13 @@ impl GhostHost for Preview<'_> {
     }
     fn clear(&mut self, sim_world: &mut ee_sim::World) {
         // Creation holds the preview section across clearing and publication.
-        clear_locked(self.owner, sim_world);
+        ghosts::clear_in(sim_world);
     }
-    fn create(&mut self, class: Class, player: u64, no_media: bool, sim_world: &mut ee_sim::World) -> u64 {
+    fn create(&mut self, class: Class, player: u64, sim_world: &mut ee_sim::World) -> u64 {
         if class.handle.is_none() {
             return 0;
         }
-        let step = MediaStep::Create { kind: class.kind as u32 as usize, player };
-        self.edit_ghosts(|world| step.prepare(world), sim_world)
-            .expect("newly registered placement")
-            .load(self.owner, class, player, no_media, sim_world)
+        ghosts::create_in(sim_world, class.kind as u32 as usize, player).to_raw()
     }
     fn wall_piece(&mut self, index: i32) -> (usize, bool) {
         let (part, corner) = ee_sim::units::ucb_release::wall_piece_part(i64::from(index));

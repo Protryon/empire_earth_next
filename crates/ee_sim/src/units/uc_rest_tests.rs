@@ -510,6 +510,11 @@ fn upgrade_cursor_keeps_the_initial_bound_but_rechecks_reloaded_slots() {
     assert!(cursor.advance(5, &reloaded).is_none());
 }
 
+const MEDIA_SLOTS: [crate::units::upgrade_media::MediaSlot; 8] = {
+    use crate::units::upgrade_media::MediaSlot::*;
+    [Button, Model, Creation, Death, AcknowledgeFirst, AcknowledgeSecond, SelectionFirst, SelectionSecond]
+};
+
 #[test]
 fn an_upgrade_copies_its_class_then_reapplies() {
     use crate::world::unit_class_fields::{GraphicObjectHandle, SoundObjectHandle};
@@ -536,35 +541,23 @@ fn an_upgrade_copies_its_class_then_reapplies() {
         assert_eq!(u.links.mCreationSound.raw(), 23);
         assert_eq!(u.links.mDeathSound.raw(), 24);
         assert_eq!(u.links.mSelectionSounds.map(|s| s.raw()), [25, 26]);
-        assert_eq!((u.fields.mMediaCount, u.fields.mButtonLoadCount), (0, 0));
         let fields = u.fields;
         let mut p = Box::new(crate::world::Player::new());
         p.objects.upgrades = vec![0, handle];
         (w.register_unplaced_player(p), handle, fields)
     });
-    let mut media = Vec::new();
     owner.update(|world| {
         let u = world.upgrade_mut(upgrade).unwrap();
+        MEDIA_SLOTS.into_iter().for_each(|slot| u.links.set_media_slot(slot, 90));
         u.total_cost = 79;
         u.fields.mMaxHitPoints = 42;
     });
-    use crate::units::selection::{UpgradeAction, UpgradeRefresh};
+    use crate::units::selection::UpgradeRefresh;
     let mut refresh = UpgradeRefresh::default();
-    let Some(UpgradeAction::Media(handle, slots)) = owner.update(|world| refresh.advance(world, player)) else {
-        panic!("media must be delivered before resetting stats");
-    };
-    assert_eq!(owner.inspect(|w| w.upgrade(upgrade).unwrap().fields.mMaxHitPoints), 42);
-    for (slot, value) in slots {
-        assert!(owner.inspect(|w| w.is_live_upgrade(handle.raw_u64())));
-        media.push((handle.raw_u64(), slot as i64, value as u64));
-    }
     assert!(owner.update(|world| refresh.advance(world, player)).is_none());
     owner.update(|w| drop(w.take_player_by_addr(player as usize)));
-    assert_eq!(
-        media,
-        [(1, 20), (4, 21), (5, 22), (2, 23), (3, 24), (6, 25), (7, 26)].map(|(slot, value)| (upgrade, slot, value))
-    );
     let u = owner.update(|w| w.remove_upgrade(upgrade)).unwrap();
+    assert_eq!(MEDIA_SLOTS.map(|slot| u.links.media_slot(slot)), [19, 20, 23, 24, 21, 22, 25, 26]);
     assert_eq!(u.total_cost, 0);
     assert_eq!(u.fields, initial);
     assert_eq!((u.fields.mRange, u.fields.mScale), (11.0, 1.5));

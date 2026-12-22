@@ -771,24 +771,10 @@ pub mod game {
         id
     }
 
-    /// A startup retains the published header and the owning session. Media
-    /// preparation is optional and may change the manager before replay.
+    /// A startup retains the published header and the owning session.
     pub struct Startup<'w> {
         scene: v::ScenarioContext<'w>,
-        media: Option<MediaPreparation>,
         replay: Option<mc::PendingReplay>,
-    }
-
-    struct MediaPreparation {
-        manager: crate::ids::ScenarioManagerId,
-        cursor: lists::MediaCursor,
-        loaded: Option<crate::scenario::manager::EeScenarioUnitClassMedia>,
-    }
-
-    #[must_use]
-    pub enum StartupStep {
-        Load { player: Option<crate::ids::PlayerHandle>, media: crate::scenario::manager::EeScenarioUnitClassMedia },
-        Apply(Box<mc::ScheduledEffect>),
     }
 
     impl<'w> Startup<'w> {
@@ -797,7 +783,7 @@ pub mod game {
             owner: &'w dyn crate::world::game_hooks::GameWorld,
             shared: &'w crate::world::game_hooks::SharedWorld,
         ) -> Self {
-            Self { scene: v::ScenarioContext::live(header, owner, shared), media: None, replay: None }
+            Self { scene: v::ScenarioContext::live(header, owner, shared), replay: None }
         }
 
         /// Pending effects use the same prefix as ordinary scenario rounds.
@@ -811,57 +797,17 @@ pub mod game {
             self.scene.physics = Some(physics);
             self
         }
-        /// Pin the original manager before releasing its previous media.
-        pub fn prepare_media(&mut self, world: &crate::World) -> mc::MediaRelease {
-            let manager = self.scene.manager(world).expect("live manager");
-            self.media = Some(MediaPreparation { manager, cursor: Default::default(), loaded: None });
-            mc::MediaRelease::prepare(manager)
-        }
-
-        /// Commit the previous load and continue straight into replay when
-        /// preparation finishes. Re-resolve the manager at that transition:
-        /// a load can replace it, and each effect can replace a later slot.
-        pub fn resume(&mut self, world: &mut crate::World) -> Option<StartupStep> {
-            if let Some(step) = self.next_media(world) {
-                return Some(step);
-            }
+        /// The next pending effect. Each effect can replace a later slot.
+        pub fn resume(&mut self, world: &mut crate::World) -> Option<Box<mc::ScheduledEffect>> {
             let replay = self
                 .replay
                 .get_or_insert_with(|| mc::PendingReplay::new(self.scene.manager(world).expect("live manager")));
-            replay.resume(world.scenario_mut()).map(|effect| StartupStep::Apply(Box::new(effect)))
+            replay.resume(world.scenario_mut()).map(Box::new)
         }
 
-        fn next_media(&mut self, world: &mut crate::World) -> Option<StartupStep> {
-            let media = self.media.as_mut()?;
-            loop {
-                let Some(candidate) = media.cursor.resume(world.scenario_mut(), media.manager, media.loaded.take())
-                else {
-                    self.media = None;
-                    return None;
-                };
-                let Some(selected) = candidate.prepare(world, self.scene) else { continue };
-                if let Some(player) = selected.bind(world, self.scene) {
-                    return Some(StartupStep::Load { player, media: selected });
-                }
-            }
-        }
-
-        /// Loads and effects may reenter
-        /// the store, so perform both after releasing the startup borrow.
-        pub fn apply(&mut self, step: StartupStep, sim_world: &mut crate::World) {
-            match step {
-                StartupStep::Load { player, media } => {
-                    crate::units::host_fwd::player_class_media(
-                        self.scene.owner(),
-                        crate::ids::PlayerHandle::opt_u64(player),
-                        media.mUnitClass,
-                        crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
-                        sim_world,
-                    );
-                    self.media.as_mut().expect("active media preparation").loaded = Some(media);
-                }
-                StartupStep::Apply(effect) => execute_effect(self.scene, *effect, false, sim_world),
-            }
+        /// An effect may reenter the store, so perform it after releasing the startup borrow.
+        pub fn apply(&mut self, effect: Box<mc::ScheduledEffect>, sim_world: &mut crate::World) {
+            execute_effect(self.scene, *effect, false, sim_world);
         }
     }
     impl round::OfflineRound {
@@ -874,37 +820,14 @@ pub mod game {
             mut inputs: round::OfflineInputs<'_>,
             sim_world: &mut crate::World,
         ) -> Result<(), round::RoundError> {
-            use crate::scenario::{effect::TimedEffect, round::RoundError, trigger_members::OfflineTrigger};
+            use crate::scenario::{effect::TimedEffect, round::RoundError};
             let shared = owner.tick_session().ok_or(RoundError::MissingSession)?;
             let manager = self.victory.manager;
-            enum SavedWork {
-                Unload { player: Option<crate::ids::PlayerHandle>, class: i32 },
-                Media(StartupStep),
-                Replay(Option<Box<crate::scenario::effect::EffectCall>>),
-            }
-            let scene = v::ScenarioContext {
-                inputs,
-                offline: Some(OfflineTrigger {
-                    manager,
-                    difficulty: self.difficulty,
-                    time_of_day: self.time_of_day,
-                    cinematic: self.victory.cinematic,
-                }),
-                offline_speed: Some(self.speed),
-                offline_local: self.victory.local,
-                owner: Some(owner),
-                shared: Some(shared),
-                recording: Some(&shared.recording),
-                ..Default::default()
-            };
-            let mut startup = Startup { scene, media: None, replay: None };
             let mut starting = true;
-            let mut release = Some(startup.prepare_media(sim_world));
             let mut replay = mc::PendingReplay::new(manager);
             let mut pending = None;
             loop {
-                // Empty media passes lead directly into pending replay. Only
-                // release the world for a player draw, media, effect or output.
+                // Only release the world for an effect or output.
                 let call = (|world: &mut crate::World| -> Result<_, RoundError> {
                     let state = world.scenario().manager(manager).ok_or(RoundError::MissingManager)?;
                     if starting {
@@ -913,17 +836,6 @@ pub mod game {
                         }
                         starting = false;
                         inputs.population = inputs.population.or(world.population_rules);
-                        startup.scene.inputs = inputs;
-                    }
-                    if let Some(cursor) = &mut release {
-                        if let Some(media) = cursor.resume(world.scenario_mut()) {
-                            let player = v::roster_player(world, None, media.mPlayer).map(|p| p.key());
-                            return Ok(Continue(SavedWork::Unload { player, class: media.mUnitClass }));
-                        }
-                        release = None;
-                    }
-                    if let Some(step) = startup.next_media(world) {
-                        return Ok(Continue(SavedWork::Media(step)));
                     }
                     loop {
                         world.bind_offline_round(Some(self.victory));
@@ -940,7 +852,7 @@ pub mod game {
                             )
                             .map_err(RoundError::Effect)?;
                         if next.is_some() || world.has_outputs() {
-                            return Ok(Continue(SavedWork::Replay(next.map(Box::new))));
+                            return Ok(Continue(next.map(Box::new)));
                         }
                     }
                 })(sim_world)?;
@@ -949,18 +861,8 @@ pub mod game {
                 }
                 match call {
                     Break(()) => return Ok(()),
-                    Continue(SavedWork::Unload { player, class }) => crate::units::host_fwd::player_class_media(
-                        owner,
-                        crate::ids::PlayerHandle::opt_u64(player),
-                        class,
-                        crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
-                        sim_world,
-                    ),
-                    Continue(SavedWork::Media(step)) => startup.apply(step, sim_world),
-                    Continue(SavedWork::Replay(None)) => {}
-                    Continue(SavedWork::Replay(Some(boundary))) => {
-                        pending = boundary.run(owner, shared, inputs, sim_world)
-                    }
+                    Continue(None) => {}
+                    Continue(Some(boundary)) => pending = boundary.run(owner, shared, inputs, sim_world),
                 }
             }
         }

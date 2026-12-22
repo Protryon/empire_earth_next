@@ -150,10 +150,14 @@ impl Gobj {
     }
     /// What is loaded of it, or nothing. A drawing that finds nothing asks for the load.
     pub(super) fn read<R>(&self, f: impl FnOnce(&LoadedGraphic) -> R) -> R {
-        match GraphicMedia::of(&self.row) {
-            Some(media) => f(&media.drawn(&self.row)),
-            None => f(&LoadedGraphic::default()),
+        match GraphicMedia::of(&self.row).map(|media| media.drawn(&self.row)).as_deref() {
+            Some(Some(loaded)) => f(loaded),
+            _ => f(&LoadedGraphic::default()),
         }
+    }
+    /// Whether it can be drawn. The first one to find that it cannot asks for the load.
+    pub fn is_loaded(&self) -> bool {
+        GraphicMedia::of(&self.row).is_some_and(|media| media.drawn(&self.row).is_some())
     }
     /// `mModels[i]`
     pub fn model(&self, i: usize) -> Option<ModelHandle> {

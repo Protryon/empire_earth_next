@@ -14,7 +14,6 @@ use crate::scenario::fields::{
 };
 #[cfg(test)]
 use crate::scenario::lists::ScenarioElementKind;
-use crate::scenario::manager::EeScenarioUnitClassMedia;
 use crate::wide_text::WideText;
 use crate::world::unit_arrays::VecMember;
 
@@ -387,15 +386,6 @@ impl EeScenarioMessages {
     }
 }
 
-/// The manager's unit classes whose media the scenario loaded (`std::vector<EESMUnitClassMedia>` until scenario/RTS
-/// round 4): a Rust-owned array.
-#[derive(Debug)]
-pub struct EeScenarioMediaList {
-    pub items: Vec<EeScenarioUnitClassMedia>,
-}
-
-crate::vec_member!(EeScenarioMediaList, EeScenarioUnitClassMedia);
-
 /// A list of strings (`std::vector<UWideString>` until scenario/RTS round 4): a Rust-owned array of Rust-made
 /// string handles.
 #[derive(Debug)]
@@ -432,7 +422,7 @@ impl EeScenarioStrings {
 
 /// The scenario manager's strings and lists (were `EEScenarioManager`'s members until scenario/RTS round 4): the
 /// export file name and the last chat line (C++-made `UWideString`s: the manager's member constructs and destroys
-/// them), the unit classes whose media `Prepare` loaded, the trigger text import's errors (Rust arrays, freed by
+/// them), the trigger text import's errors (Rust arrays, freed by
 /// [`EeScenarioManagerData::free`]).
 #[derive(Debug)]
 pub struct EeScenarioManagerData {
@@ -440,14 +430,12 @@ pub struct EeScenarioManagerData {
     pub mExportFileName: WideText,
     /// the last chat line (the Chat Contains condition's; the manager's save, string 1)
     pub mLastChatText: WideText,
-    pub mUnitClassMedia: EeScenarioMediaList,
     pub mImportErrors: EeScenarioStrings,
 }
 
 impl EeScenarioManagerData {
-    /// The two Rust arrays freed (the strings are owned by the manager).
+    /// The Rust array freed (the strings are owned by the manager).
     pub fn free(&mut self) {
-        self.mUnitClassMedia.free();
         self.mImportErrors.free();
     }
 }
@@ -671,18 +659,16 @@ mod tests {
         let mut d = EeScenarioManagerData {
             mExportFileName: wide(),
             mLastChatText: wide(),
-            mUnitClassMedia: EeScenarioMediaList { items: Vec::new() },
             mImportErrors: EeScenarioStrings { items: Vec::new() },
         };
         d.mImportErrors.push(b"bad line");
-        d.mUnitClassMedia.push(EeScenarioUnitClassMedia { mPlayer: 2, mUnitClass: 7 });
         assert_eq!(d.mImportErrors.as_slice()[0].bytes_vec(), b"bad line");
         d.mImportErrors.clear();
-        assert_eq!((d.mImportErrors.len(), d.mUnitClassMedia.len()), (0, 1));
+        assert_eq!(d.mImportErrors.len(), 0);
         d.free();
         free_wide(&mut d.mExportFileName);
         free_wide(&mut d.mLastChatText);
-        assert!(d.mUnitClassMedia.items.capacity() == 0 && d.mImportErrors.items.capacity() == 0);
+        assert_eq!(d.mImportErrors.items.capacity(), 0);
     }
 
     #[test]

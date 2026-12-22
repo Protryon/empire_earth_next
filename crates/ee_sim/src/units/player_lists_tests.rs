@@ -101,21 +101,17 @@ fn the_unit_lists_add_once_with_a_reference_and_release_from_the_last() {
 }
 
 #[test]
-fn the_id_and_media_lists_push_find_and_remove() {
+fn the_id_lists_push_find_and_remove() {
     let mut h = Units::default();
     let mut l = EeUnitsPlayerLists::default();
     assert!(l.add(&mut h, PlayerList::LoadedIds, 7));
     assert!(l.add(&mut h, PlayerList::LoadedIds, 7));
     assert_eq!(l[PlayerList::LoadedIds], vec![7, 7]);
     assert!(l.has(PlayerList::LoadedIds, 7) && !l.has(PlayerList::LoadedIds, 8));
-    assert!(!l.add(&mut h, PlayerList::Media, 0));
-    assert!(l.add(&mut h, PlayerList::Media, 0x50));
-    assert!(l.add(&mut h, PlayerList::Media, 0x60));
-    assert!(l.remove(PlayerList::Media, 0x50));
-    assert!(!l.remove(PlayerList::Media, 0x50));
-    assert_eq!(l[PlayerList::Media], vec![0x60]);
+    assert!(l.remove(PlayerList::LoadedIds, 7));
+    assert_eq!(l[PlayerList::LoadedIds], vec![7]);
     // Only declared slots can be selected. An out-of-range entry still returns zero.
-    assert_eq!(l.apply(&mut h, PlayerList::Media, ListOp::At(99)), 0);
+    assert_eq!(l.apply(&mut h, PlayerList::LoadedIds, ListOp::At(99)), 0);
     assert!(h.calls.is_empty());
 }
 

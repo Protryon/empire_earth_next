@@ -446,8 +446,6 @@ pub trait UnitActions {
     fn show_on_minimap(&mut self, unit: u64, sim_world: &mut crate::World);
     #[cfg(test)]
     fn start_gathering(&mut self, unit: u64, resource: u64, sim_world: &mut crate::World);
-    fn unload_buttons(&mut self, unit: u64, sim_world: &mut crate::World);
-    fn load_buttons(&mut self, unit: u64, sim_world: &mut crate::World);
     fn set_animation_model(&mut self, unit: u64, frame: u32, sim_world: &mut crate::World);
     #[cfg(test)]
     fn set_part_model(
@@ -1495,39 +1493,7 @@ pub fn invalidate<H: CuHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crat
         }
     }
     h.unit_remove(unit, sim_world);
-    if h.read_record(unit, UnloadButtons, sim_world) {
-        h.unload_buttons(unit, sim_world);
-    }
     h.write_record(unit, Change::Field(Field::Foundation(false)), sim_world);
-}
-
-#[derive(Clone, Copy)]
-struct UnloadButtons;
-
-impl RecordQuery for UnloadButtons {
-    type Value = bool;
-    fn resolve(self, world: &crate::World, unit: u64) -> bool {
-        let building = super::rec::unit_and_class_in(world, unit)
-            .and_then(|(_, class)| class)
-            .is_some_and(|class| super::cls_dispatch::is_land_building(class.fields.mCategory as usize));
-        !building
-            || Query::Built.get(world, unit) != 0
-            || ((Query::WorldClearing.get(world, unit) != 0 || world.shared.shutting_down())
-                && Query::Foundation.get(world, unit) != 0)
-    }
-
-    #[cfg(test)]
-    fn recorded(
-        self,
-        peer: Option<u64>,
-        mut read: impl FnMut(crate::units::cu_records::Trace, u64, i64) -> i64,
-    ) -> bool {
-        use super::cu_records::Trace;
-        read(Trace::IsLandBuilding, 0, 0) == 0
-            || Query::Built.recorded(peer, &mut read) != 0
-            || ((Query::WorldClearing.recorded(peer, &mut read) != 0 || read(Trace::ShuttingDown, 0, 0) != 0)
-                && Query::Foundation.recorded(peer, read) != 0)
-    }
 }
 
 /// Admission reads no callbacks. Resolve the aircraft capacity and citizen
@@ -1867,7 +1833,7 @@ enum PartAction {
         #[cfg(not(test))]
         computer: Option<crate::cp::place_game::EeCpPlaceCtx>,
     },
-    Refresh,
+    Publish,
     #[cfg(not(test))]
     Site(super::goal_view::SitePhase),
     Done,
@@ -1877,7 +1843,6 @@ struct Completion {
     part: u64,
     phase: PartPhase,
     update_sight: bool,
-    load_buttons: bool,
 }
 
 impl Completion {
@@ -1957,9 +1922,6 @@ impl Completion {
                         };
                     }
                     self.phase = PartPhase::Pay;
-                    if self.load_buttons {
-                        return PartAction::Refresh;
-                    }
                     continue;
                 }
                 PartPhase::Completed => {
@@ -1967,10 +1929,7 @@ impl Completion {
                     let kind = Query::Class(ClassField::UnitType).get(step.world, self.part);
                     if matches!(kind, UNIT_TYPE_GRANARY_IMPROVED | UNIT_TYPE_GRANARY) {
                         step.world.request_replant(step.id);
-                        return PartAction::Refresh;
-                    }
-                    if self.load_buttons {
-                        return PartAction::Refresh;
+                        return PartAction::Publish;
                     }
                     continue;
                 }
@@ -2004,14 +1963,10 @@ impl Completion {
     fn advance_site(
         &mut self,
         world: &mut crate::World,
-        media: Option<(u64, i32)>,
         site: Option<(u64, u64)>,
         phase: super::goal_view::SitePhase,
     ) -> PartAction {
         let step = super::step::UnitStep::for_tick(world, self.part);
-        if let Some((player, target_type)) = media {
-            super::player_rest::media_check(step.world, player, target_type, true);
-        }
         // The last payment and site inspection share a borrow.
         // A wall callback or queued cue returns to Finished without
         // repaying parts or repeating the class notifications.
@@ -2024,15 +1979,15 @@ impl Completion {
     fn run(
         mut self,
         owner: &dyn crate::world::game_hooks::GameWorld,
-        mut media: Option<(u64, i32)>,
+        player: Option<u64>,
         sim_world: &mut crate::World,
     ) {
         use super::goal_view::SitePhase;
         let building = self.part;
-        let site = media.map(|(player, _)| (player, building));
+        let site = player.map(|player| (player, building));
         let mut phase = SitePhase::Start;
         loop {
-            let action = self.advance_site(sim_world, media.take(), site, phase);
+            let action = self.advance_site(sim_world, site, phase);
             match action {
                 PartAction::Site(next) => {
                     if matches!(next, SitePhase::AfterWall) {
@@ -2050,16 +2005,7 @@ impl Completion {
                     Some(ctx) => crate::cp::player_game::unit_completed_in(owner, ctx, self.part, sim_world),
                     None => super::player_kind::own_unit_completed(owner, player, self.part, sim_world),
                 },
-                PartAction::Refresh => {
-                    if self.load_buttons {
-                        super::upgrade_media::game::unit_class_media(
-                            owner,
-                            self.part,
-                            super::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS,
-                            sim_world,
-                        );
-                    }
-                }
+                PartAction::Publish => owner.flush_outputs_in(sim_world),
                 PartAction::Done => return,
             }
         }
@@ -3039,10 +2985,9 @@ pub mod game {
         crate::units::cu_world::unload_cargo_by_id(&mut Game { owner }, unit, id, location, sim_world)
     }
 
-    /// Removing the built flag does not update sight, load buttons or send local input.
+    /// Removing the built flag does not update sight or send local input.
     pub fn clear_built(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
-        Completion { part: unit, phase: PartPhase::Clear, update_sight: false, load_buttons: false }
-            .run(owner, None, sim_world);
+        Completion { part: unit, phase: PartPhase::Clear, update_sight: false }.run(owner, None, sim_world);
     }
 
     /// The creation or launch visual can replace the complex link. Resolve
@@ -3052,32 +2997,29 @@ pub mod game {
         unit: u64,
         sim_world: &mut crate::World,
     ) {
-        Completion { part: unit, phase: PartPhase::ResolveComplex, update_sight: false, load_buttons: true }
-            .run(owner, None, sim_world);
+        Completion { part: unit, phase: PartPhase::ResolveComplex, update_sight: false }.run(owner, None, sim_world);
     }
 
     pub(crate) fn complete_building(
         owner: &dyn crate::world::game_hooks::GameWorld,
         unit: u64,
         update_sight: bool,
-        load_buttons: bool,
         sim_world: &mut crate::World,
     ) {
-        Completion { part: unit, phase: PartPhase::Inspect, update_sight, load_buttons }.run(owner, None, sim_world);
+        Completion { part: unit, phase: PartPhase::Inspect, update_sight }.run(owner, None, sim_world);
     }
 
-    /// Research may change the unit. Check media and start the completed
+    /// Research may change the unit. Start the completed
     /// parts walk against the live building after research has returned.
     pub(in crate::units) fn complete_researched(
         owner: &dyn crate::world::game_hooks::GameWorld,
         site: (u64, u64),
-        target_type: i32,
         sim_world: &mut crate::World,
     ) {
         let (player, building) = site;
-        Completion { part: building, phase: PartPhase::Inspect, update_sight: true, load_buttons: true }.run(
+        Completion { part: building, phase: PartPhase::Inspect, update_sight: true }.run(
             owner,
-            Some((player, target_type)),
+            Some(player),
             sim_world,
         );
     }
@@ -3087,11 +3029,10 @@ pub mod game {
         unit: u64,
         built: bool,
         update_sight: bool,
-        load_buttons: bool,
         sim_world: &mut crate::World,
     ) {
         if built {
-            complete_building(owner, unit, update_sight, load_buttons, sim_world);
+            complete_building(owner, unit, update_sight, sim_world);
         } else {
             clear_built(owner, unit, sim_world);
         }

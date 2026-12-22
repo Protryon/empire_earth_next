@@ -22,6 +22,10 @@ const ATTRIBUTE_AREA_EFFECT: i32 = 0x28;
 /// An airport's rally flags.
 const RALLY_FLAGS: [u32; 4] = [0xd4, 0xd5, 0xd6, 0xf5];
 
+/// The marks of orders and selections, rain and snow, and the three effects that every player had loaded: any match
+/// can show them.
+const SHARED_EFFECTS: [u32; 13] = [0xb8, 0xb9, 0xba, 0xbc, 0x56, 0x60, 0x62, 0xd2, 0x54, 0xac, 271, 274, 275];
+
 /// Collects graphics, each once, in the order found.
 pub struct GraphicsNeeded<'w> {
     world: &'w World,
@@ -43,6 +47,10 @@ impl<'w> GraphicsNeeded<'w> {
     /// Everything on the map, and everything the players can build in their present epoch.
     pub fn match_start(&mut self) {
         let world = self.world;
+        SHARED_EFFECTS.into_iter().for_each(|effect| self.effect_id(effect));
+        for (_, media) in &world.data().animals {
+            self.media(*media);
+        }
         for (_, unit) in world.units().iter() {
             let Some(owner) = unit.rts.mPlayer else { continue };
             let Some(class) = unit.unit.mUnitClass.and_then(|class| world.class(class)) else { continue };
@@ -50,11 +58,27 @@ impl<'w> GraphicsNeeded<'w> {
             self.object(super::uu_body::linked_graphic(world, unit, Some(class)).raw());
         }
         for (id, player) in world.players() {
+            self.civilization(player);
             let Some(tree) = player.objects.mTechnologies else { continue };
             let fields = world.tech().tree_fields(tree);
             for epoch in fields.mStartEpoch..=fields.mCurrentEpoch {
                 if let Some(epoch) = world.tech().tree(tree).and_then(|tree| tree.epoch(i64::from(epoch))) {
                     self.epoch(id, epoch);
+                }
+            }
+        }
+    }
+
+    /// What the powers of the player's civilization show.
+    fn civilization(&mut self, player: &Player) {
+        use crate::tech::civ::{find_power_rule, level_powers, LEVEL_MASK, POWER_FIRST};
+        let rules = &self.world.data().rules;
+        for upgrade in player.civilization.mPurchasedUpgrades.as_slice() {
+            for power in level_powers(rules, upgrade & LEVEL_MASK) {
+                for effect in find_power_rule(rules, power - POWER_FIRST).into_iter().flat_map(|rule| &rule.effects) {
+                    if effect.action == ee_data::generated::rules_gen::K_POWER_LOAD_EFFECT {
+                        self.effect_id(effect.effect as u32);
+                    }
                 }
             }
         }
@@ -164,9 +188,14 @@ impl<'w> GraphicsNeeded<'w> {
             self.effect(effect.raw());
         }
         if let Some(media) = links.mMedia {
-            self.object(media.raw());
-            self.effect(media.raw());
+            self.media(media.raw());
         }
+    }
+
+    /// A graphic or a graphic effect.
+    fn media(&mut self, handle: usize) {
+        self.object(handle);
+        self.effect(handle);
     }
 
     /// A graphic effect by its number in the database, with the effects linked to it.
@@ -179,7 +208,7 @@ impl<'w> GraphicsNeeded<'w> {
             return;
         }
         let world = self.world;
-        for row in world.shared.graphic_effects.media_rows(world.graphics(), effect, false) {
+        for row in world.shared.graphic_effects.media_rows(world.graphics(), effect) {
             self.row(row);
         }
     }

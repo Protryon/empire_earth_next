@@ -292,7 +292,7 @@ pub struct World<'a> {
 impl World<'_> {
     fn complete_building(&self, unit: usize, sim_world: &mut crate::World) {
         #[cfg(not(test))]
-        crate::units::cu_body::game::complete_building(self.owner, unit as u64, false, false, sim_world);
+        crate::units::cu_body::game::complete_building(self.owner, unit as u64, false, sim_world);
         #[cfg(test)]
         unreachable!("no live buildings in map tests: {unit}");
     }

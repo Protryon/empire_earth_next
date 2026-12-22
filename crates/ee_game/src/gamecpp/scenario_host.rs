@@ -8,7 +8,6 @@ use super::fx_world::EffectSite;
 use crate::app::camera::{EeAppCameraMove, EE_APP_CAMERA_NO_UNIT};
 use crate::gamecpp::camera_io;
 use crate::gamecpp::global_objects as gobj;
-use crate::gamecpp::records::player_at;
 use crate::gamecpp::wstr;
 
 pub(crate) fn camera_move_to(
@@ -316,27 +315,6 @@ pub(crate) fn update_manager(
     }
 }
 
-/// Preserve the original manager through media callbacks. Resource unloading
-/// uses the live game player, including when retiring a detached manager.
-pub(crate) fn release_media(
-    owner: &crate::sim_world::WorldCell,
-    mut release: ee_sim::scenario::manager_compose::MediaRelease,
-    sim_world: &mut ee_sim::World,
-) {
-    while let Some(media) = {
-        let world = &mut *sim_world;
-        release.resume(world.scenario_mut())
-    } {
-        crate::gamecpp::player_class_media(
-            owner,
-            player_at(&sim_world.shared, media.mPlayer as u32 as usize),
-            media.mUnitClass,
-            ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
-            sim_world,
-        );
-    }
-}
-
 fn scenario_physics(owner: &crate::sim_world::WorldCell) -> ee_sim::scenario::entry::ScenarioPhysics {
     let Some(physics) = owner.try_physics() else {
         return Default::default();
@@ -348,10 +326,9 @@ fn scenario_physics(owner: &crate::sim_world::WorldCell) -> ee_sim::scenario::en
     }
 }
 
-pub(crate) fn prepare_and_apply_pending(
+pub(crate) fn apply_pending(
     owner: &crate::sim_world::WorldCell,
     shared: &ee_sim::world::game_hooks::SharedWorld,
-    prepare: bool,
     sim_world: &mut ee_sim::World,
 ) {
     let header = sim_world.published().expect("live scenario world");
@@ -359,9 +336,6 @@ pub(crate) fn prepare_and_apply_pending(
     let mut startup = ee_sim::scenario::entry::Startup::new(header, owner, shared)
         .with_physics(scenario_physics(owner))
         .with_sound_prefix(&prefix);
-    if prepare {
-        release_media(owner, startup.prepare_media(sim_world), sim_world);
-    }
     while let Some(step) = {
         let world = &mut *sim_world;
         startup.resume(world)
@@ -380,15 +354,9 @@ fn sound_prefix(view: ee_sim::world::WorldView<'_>, shared: &ee_sim::world::game
     }
 }
 
-pub(crate) fn present_graphic(
-    environment: &ee_sim::world::environment::Environment,
-    action: ee_sim::world::outputs::ScenarioGraphic,
-    sim_world: &mut ee_sim::World,
-) {
+pub(crate) fn present_graphic(action: ee_sim::world::outputs::ScenarioGraphic, sim_world: &mut ee_sim::World) {
     use ee_sim::world::outputs::ScenarioGraphic::*;
     let (graphic, site) = match action {
-        Load(id) => return crate::preload_media::effect_media(environment, id.handle(), true),
-        Unload(id) => return crate::preload_media::effect_media(environment, id.handle(), false),
         Weather(id, ref tiles) => (id, EffectSite::Weather(tiles)),
         Placed(id, point) => (id, EffectSite::Placed(point)),
         Between(id, [from, to]) => (id, EffectSite::BetweenUnits { from, to }),

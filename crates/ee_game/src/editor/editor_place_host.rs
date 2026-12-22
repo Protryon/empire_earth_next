@@ -8,9 +8,6 @@ use ee_sim::units::cls_level::LevelSite;
 use ee_sim::units::cu_body::game::Game;
 use ee_sim::units::ffi::resolve_unit_in;
 use ee_sim::units::player_rest::CloakChange;
-use ee_sim::units::upgrade_media::{
-    Request, EE_UNITS_UPGRADE_MEDIA_LOAD as LOAD, EE_UNITS_UPGRADE_MEDIA_UNLOAD as UNLOAD,
-};
 use ee_sim::World;
 
 use crate::editor::editor_form::FormCommand;
@@ -29,11 +26,6 @@ fn handle(id: SavedUnitId, world: &World) -> usize {
 /// The handle of the unit's complex unit; 0 for a simple unit and for one that is gone.
 fn complex_handle(id: SavedUnitId, world: &World) -> usize {
     crate::gamecpp::records::complex_of_in(handle(id, world), world)
-}
-
-fn class_media(owner: &WorldCell, player: PlayerId, class: ClassId, request: Request, world: &mut World) {
-    let player = player_at(&world.shared, player.index());
-    crate::gamecpp::player_class_media(owner, player, class.raw().into(), request, world);
 }
 
 /// Load a unit into a transport, both by handle, then select the transport and release it.
@@ -145,12 +137,6 @@ impl PlacementHost for Host<'_> {
         Some(self.hold(transport, world))
     }
 
-    fn load_class_media(&mut self, player: PlayerId, class: ClassId, world: &mut World) {
-        if let Some(owner) = self.world() {
-            class_media(owner, player, class, LOAD, world);
-        }
-    }
-
     fn create(&mut self, placed: SepPlaced, world: &mut World) {
         let Some(owner) = self.world() else { return };
         let SepPlaced { container, mut t, player, class: id, animation } = placed;
@@ -166,11 +152,10 @@ impl PlacementHost for Host<'_> {
             }
             create_at(owner, class, player, t.m, world)
         } as usize;
-        class_media(owner, player, id, UNLOAD, world);
         let on_tile = |world: &World| with_unit_in(unit, |unit| unit.rts.mTileNode.is_some(), world);
         if on_tile(world) && class_is_land_building(class, world) {
             let complex = crate::gamecpp::records::complex_of_in(unit, world) as u64;
-            ee_sim::units::cu_body::game::set_built(owner, complex, true, false, true, world);
+            ee_sim::units::cu_body::game::set_built(owner, complex, true, false, world);
             let game = &mut Game::for_owner(owner);
             ee_sim::units::cu_body::set_animation(game, complex, animation.into(), -1, false, world);
         }

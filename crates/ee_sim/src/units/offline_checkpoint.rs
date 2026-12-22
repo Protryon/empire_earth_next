@@ -184,7 +184,7 @@ impl Server {
         if !input.0.is_empty() {
             return Err("invalid weather configuration");
         }
-        let loads = store.update(|world| -> Result<_, &'static str> {
+        store.update(|world| -> Result<_, &'static str> {
             if let Some(archive) = saved {
                 archive.check_installed(world)?;
             }
@@ -203,7 +203,6 @@ impl Server {
             areas.restore(world).map_err(|_| "invalid area links")
         })?;
         store.update(|sim_world| {
-            loads.deliver(store, sim_world);
             let weather = if let Some((manager, limit)) = weather {
                 let schedule = if let Some(groups) = groups {
                     StormSchedule::restore_with_groups(store, manager, limit, routes, groups, sim_world)

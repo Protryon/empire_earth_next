@@ -837,13 +837,6 @@ fn editor_tab(tab: i64) -> usize {
     editor_form_ffi::active_handle(editor_form::EE_SCREENS_SEFM_GROUP + tab as u32)
 }
 
-/// How many epochs player `index` starts with.
-fn starting_epochs(index: u32, world: &World) -> u32 {
-    use crate::tech_tree::objects::{player_tree, with_tree};
-    let tree = player_tree(player_in_slot(index as usize, world), world);
-    with_tree(tree, |tree| tree.mStartEpoch as u32, world)
-}
-
 impl EditorHost for CommandContext<'_> {
     fn game_paused(&mut self) -> bool {
         net::global().get(EeNetCommsField::IsGamePaused) != 0
@@ -931,15 +924,9 @@ impl EditorHost for CommandContext<'_> {
     fn apply_civilization(&mut self, player: u32, world: &mut World) {
         let record = player_in_slot(player as usize, world);
         crate::civilization::civ_whole_ffi::apply_player_civilization(self.action_owner(), record, world);
-        let count = starting_epochs(player, world);
-        editor_selt_direct::post_editor(LoadJob::LoadEpochs { player, count }, world);
     }
     fn reload_technologies(&mut self, player: u32, world: &mut World) {
         editor_selt_direct::post_editor(LoadJob::ReloadTech { player, full: false }, world);
-    }
-    fn unload_epochs(&mut self, player: u32, world: &mut World) {
-        let count = starting_epochs(player, world);
-        editor_selt_direct::post_editor(LoadJob::UnloadEpochs { player, count }, world);
     }
 
     fn editor_click(&mut self, message: MessageRef, world: &mut World) {

@@ -6,7 +6,7 @@ use ee_sim::tech::pricing::PreparedCost;
 use super::load;
 use super::objects as ob;
 use crate::gamecpp::P;
-use ee_sim::tech::node_media::cost_string;
+use ee_sim::tech::cost_text::cost_string;
 
 /// `kErrorOK`.
 const TK_OK: i64 = 0;
@@ -90,27 +90,4 @@ pub(crate) fn write_tech_cost(
 /// [`ee_gamecpp_tech_node_ids`] of every epoch.
 pub fn node_ids(tree: P, sim_world: &ee_sim::World) -> Vec<i32> {
     ee_gamecpp_tech_node_ids(tree, true, 0, sim_world)
-}
-
-/// EETechTreeEpoch::LoadMedia: the media of every unit class the epoch's buildings make (kept in its loaded list),
-/// then the epoch's own.
-pub(super) fn ee_gamecpp_tech_epoch_load_media(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    epoch: TechNodeId,
-    player: P,
-    nodes: Vec<TechNodeId>,
-    sim_world: &mut ee_sim::World,
-) {
-    for node in nodes {
-        if let Some(unit_class) = ee_sim::tech::tree_objects::needed_unit_media(sim_world, node) {
-            crate::preload::set_unit_class_media(owner, player, unit_class as i64, sim_world);
-            sim_world.tech_mut().lists_mut(epoch).expect("an epoch's lists").loaded.push(unit_class);
-        }
-    }
-    let media = {
-        let world = &*sim_world;
-        world.tech().fields(epoch).mTree.expect("a live tech tree");
-        ee_sim::tech::node_media::NodeMedia::read(world.tech(), epoch)
-    };
-    media.apply(owner, ee_sim::ids::PlayerHandle::from_raw(player), true, sim_world);
 }

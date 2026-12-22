@@ -233,7 +233,8 @@ impl Effect2DHost for EeGfxEffect2DHost<'_> {
         crate::gfx::effect_obj::a_queue(self.unit.token, self.call, index)
     }
     fn load_media(&mut self) -> i32 {
-        crate::gfx::effect_obj::a_own_media(self.unit.token, self.call)
+        crate::gfx::effect_obj::a_own_media(self.unit.token, self.call);
+        0
     }
     fn frames(&mut self, index: u32) -> EeGfxFrames {
         self.ask().frames(index)

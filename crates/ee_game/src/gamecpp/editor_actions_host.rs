@@ -55,7 +55,7 @@ pub(crate) fn renew_managers(owner: &crate::sim_world::WorldCell, sim_world: &mu
     let manager = crate::gamecpp::new_scenario_manager(owner, sim_world);
     rec::with_world_fields_mut(&sim_world.shared, |f| f.mScenarioManager = manager);
     if old != 0 {
-        crate::gamecpp::app_direct_ops::st_delete_scenario(owner, old, sim_world);
+        crate::gamecpp::app_direct_ops::st_delete_scenario(old, sim_world);
     }
     let Some(effects) = super::fx_world::current(sim_world) else { return };
     let environment = effects.environment();

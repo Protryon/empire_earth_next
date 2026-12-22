@@ -1,13 +1,12 @@
 //! EEWorld's ghost units (game core lane, round 15; was the C++'s `EEWorld::mGhostUnits`, a
 //! `std::vector<EEGhostUnit*>` at +0x9c0 whose standard-library size moved every later member of the world): the
 //! placement ghosts of the build gate and the scenario editor, in the order they were added. The ghosts are the
-//! world's (`World::ghost`); the list holds their ids. The game holds its own section around a walk whose media
-//! callbacks run between two borrows of the world (`mGhostUnitsLock`, `WorldCell::ghost_section`).
+//! world's (`World::ghost`); the list holds their ids. The game holds its own section
+//! while it replaces the placement (`mGhostUnitsLock`, `WorldCell::ghost_section`).
 
 use crate::ids::GhostId;
 use crate::units::ghost_body::Placement;
 use crate::units::obj_fields::{GhostKey, GhostSnapshot};
-use crate::world::game_hooks::Shutdown;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -33,7 +32,7 @@ pub fn count_in(w: &crate::World) -> usize {
     w.app_ghosts.len()
 }
 
-/// Freeze the slot count before the first media callback. A later callback
+/// Freeze the slot count before the first draw callback. A later callback
 /// may replace or remove any remaining placement, so retain only indices.
 pub struct DrawCursor(std::ops::Range<usize>);
 
@@ -180,60 +179,20 @@ pub fn pop_in(w: &mut crate::World) -> Option<GhostId> {
     w.app_ghosts.pop()
 }
 
-/// A ghost is registered before its first media callback and removed after
-/// its last one. Both boundaries need the current player, class and camera.
-#[derive(Clone, Copy)]
-pub enum MediaStep {
-    Create { kind: usize, player: u64 },
-    DestroyNext { finished: Option<GhostId> },
+/// Register a placement ghost of the class at `kind`. It joins the list when its creator publishes it.
+pub fn create_in(w: &mut crate::World, kind: usize, player: u64) -> GhostId {
+    let mut obj = crate::units::obj_fields::GhostObj { preview_owned: true, ..Default::default() };
+    obj.reset();
+    obj.fields.mUnitClass = w.unit_classes().handle_at(kind).and_then(|h| w.unit_classes().id_of_handle(h));
+    obj.fields.mPlayer = crate::units::player_objects::HumanPlayerHandle::from_raw(player as usize);
+    w.register_ghost(obj)
 }
 
-/// A callback may reenter the game, so this holds no world borrow.
-pub struct GhostMedia {
-    pub id: GhostId,
-    pub(crate) placement: Placement,
-    pub(crate) shutdown: Arc<Shutdown>,
-}
-
-impl MediaStep {
-    pub fn prepare(self, w: &mut crate::World) -> Option<GhostMedia> {
-        let mut id = match self {
-            Self::Create { kind, player } => {
-                let mut obj = crate::units::obj_fields::GhostObj { preview_owned: true, ..Default::default() };
-                obj.reset();
-                obj.fields.mUnitClass = w.unit_classes().handle_at(kind).and_then(|h| w.unit_classes().id_of_handle(h));
-                obj.fields.mPlayer = crate::units::player_objects::HumanPlayerHandle::from_raw(player as usize);
-                w.register_ghost(obj)
-            }
-            Self::DestroyNext { finished } => {
-                if let Some(id) = finished {
-                    w.remove_ghost(id);
-                }
-                pop_in(w)?
-            }
-        };
-        // A destructor can reenter, remove a ghost, or append another one.
-        // A newly registered ghost is always live and is not yet on the list.
-        loop {
-            if !w.ghost(id).is_some_and(|ghost| ghost.preview_owned) {
-                id = pop_in(w)?;
-                continue;
-            }
-            if let Some(p) = Placement::read(w, id.to_raw()) {
-                // The preload check only appends warnings to the player. Run it
-                // during registration, before handing off to reentrant media.
-                #[cfg(not(test))]
-                if let Self::Create { kind, player } = self {
-                    if p.free_camera {
-                        crate::units::player_rest::media_check(w, player, kind as i32, false);
-                    }
-                }
-                return Some(GhostMedia { id, placement: p, shutdown: w.shared.shutdown.clone() });
-            }
-            if matches!(self, Self::Create { .. }) {
-                return None;
-            }
-            id = pop_in(w)?;
+/// Empty the list. Only the ghosts that the preview created are removed with it.
+pub fn clear_in(w: &mut crate::World) {
+    while let Some(id) = pop_in(w) {
+        if w.ghost(id).is_some_and(|ghost| ghost.preview_owned) {
+            w.remove_ghost(id);
         }
     }
 }
@@ -244,10 +203,7 @@ mod tests {
     use crate::world::game_hooks::{with_world, with_world_mut};
 
     fn clear() {
-        let mut finished = None;
-        while let Some(media) = with_world_mut(|w| MediaStep::DestroyNext { finished }.prepare(w)) {
-            finished = Some(media.id);
-        }
+        with_world_mut(clear_in);
     }
 
     fn count() -> usize {
@@ -398,7 +354,7 @@ mod tests {
     #[test]
     fn clearing_a_mixed_preview_does_not_delete_borrowed_ghosts() {
         let (owned, borrowed) = with_world_mut(|world| {
-            let owned = MediaStep::Create { kind: 0, player: 0 }.prepare(world).unwrap().id;
+            let owned = create_in(world, 0, 0);
             let borrowed = world.register_ghost(Default::default());
             push_in(world, owned);
             push_in(world, borrowed);
@@ -413,59 +369,32 @@ mod tests {
     }
 
     #[test]
-    fn creation_captures_the_staged_owner_before_publication() {
+    fn a_created_ghost_knows_its_owner_and_is_published_later() {
         let mut w = crate::World::new();
         let mut owner = Box::new(crate::world::Player::new());
         owner.rts.mPlayerID = 9;
         let player = w.register_unplaced_player(owner);
-        let GhostMedia { id, placement: snapshot, shutdown } =
-            MediaStep::Create { kind: 1, player }.prepare(&mut w).unwrap();
-        let session = Arc::downgrade(&w.shared);
-        assert!(!shutdown.started());
-        assert_eq!(snapshot.player_id, Some(9));
-        assert_eq!(snapshot.player, player);
-        assert!(w.ghost(id).is_some());
+        let id = create_in(&mut w, 1, player);
+        let placement = Placement::read(&w, id.to_raw()).unwrap();
+        assert_eq!((placement.player_id, placement.player), (Some(9), player));
         assert_eq!(count_in(&w), 0);
         push_in(&mut w, id);
-        let GhostMedia { id: last, placement, shutdown: pending } =
-            MediaStep::DestroyNext { finished: None }.prepare(&mut w).unwrap();
-        assert_eq!(last, id);
-        assert_eq!(placement.player_id, Some(9));
-        assert!(MediaStep::DestroyNext { finished: Some(last) }.prepare(&mut w).is_none());
+        clear_in(&mut w);
+        assert_eq!(count_in(&w), 0);
         assert!(w.ghost(id).is_none());
-        assert!(!pending.started());
-        w.shared.begin_shutdown();
-        drop(w);
-        assert!(session.upgrade().is_none());
-        assert!(pending.started());
-        assert!(shutdown.started());
     }
 
     #[test]
-    fn destruction_skips_stale_ids_and_visits_a_reentrant_placement_first() {
+    fn clearing_skips_stale_and_repeated_ids() {
         let mut w = crate::World::new();
-        let first = MediaStep::Create { kind: 0, player: 0 }.prepare(&mut w).unwrap().id;
-        let last = MediaStep::Create { kind: 0, player: 0 }.prepare(&mut w).unwrap().id;
-        push_in(&mut w, first);
-        push_in(&mut w, last);
-        push_in(&mut w, last);
-        w.ghost_mut(last).unwrap().fields.mNoMedia = true;
-        let next_live = |w: &mut crate::World, finished| {
-            MediaStep::DestroyNext { finished }.prepare(w).map(|m| (m.id, m.placement))
-        };
-        let (removed, snapshot) = next_live(&mut w, None).unwrap();
-        assert_eq!(removed, last);
-        assert!(w.remove_ghost(last).is_some());
-        let extra = MediaStep::Create { kind: 0, player: 0 }.prepare(&mut w).unwrap().id;
-        push_in(&mut w, extra);
-        assert!(snapshot.no_media);
-        assert!(!w.ghost(extra).unwrap().fields.mNoMedia);
-        assert_eq!(next_live(&mut w, Some(last)).map(|(id, _)| id), Some(extra));
-        assert!(w.ghost(extra).is_some());
-        assert_eq!(next_live(&mut w, Some(extra)).map(|(id, _)| id), Some(first));
-        assert!(w.ghost(extra).is_none());
-        assert_eq!(next_live(&mut w, Some(first)).map(|(id, _)| id), None);
-        assert!(w.ghost(first).is_none());
+        let [first, stale, last] = [0; 3].map(|kind| create_in(&mut w, kind, 0));
+        for id in [first, stale, last, last] {
+            push_in(&mut w, id);
+        }
+        assert!(w.remove_ghost(stale).is_some());
+        clear_in(&mut w);
+        assert_eq!(count_in(&w), 0);
+        assert!(w.ghost(first).is_none() && w.ghost(last).is_none());
     }
 
     #[test]

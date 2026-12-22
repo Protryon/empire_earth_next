@@ -10,8 +10,6 @@ use crate::world::graphic_effects::GraphicEffectId;
 /// Deliver each synchronously before the script resolves its next target.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ScenarioGraphic {
-    Load(GraphicEffectId),
-    Unload(GraphicEffectId),
     Weather(GraphicEffectId, Vec<[i32; 2]>),
     Placed(GraphicEffectId, ee_base::math::types::Ge3DPoint),
     Between(GraphicEffectId, [u64; 2]),
@@ -165,7 +163,6 @@ pub enum Output {
     GroupMarker(GroupMarker),
     ImprovementRejected(Vec<u8>),
     ShowEpochName,
-    TechMedia(crate::tech::node_media::Media),
     ScenarioSound(std::num::NonZeroUsize),
     /// One-shot file request. No sample or device instance is returned.
     ScenarioSoundFile(Vec<u8>),
@@ -195,15 +192,8 @@ pub enum Output {
     },
     /// A message for the player's interface.
     Ui(super::ui_posts::UiPost),
-    /// A message for the background media loader.
+    /// A technology whose graphics the host can load while it is researched.
     Preload(super::preload::PreloadPost),
-    #[cfg(test)]
-    UpgradeMedia(crate::units::upgrade_media::UpgradeRequest),
-    GraphicMedia(crate::geom::graphic_store::GraphicRequest),
-    SoundMedia {
-        handle: usize,
-        load: bool,
-    },
     #[cfg(test)]
     Researched(i32),
 }
@@ -237,11 +227,6 @@ impl MediaRequest {
     #[cfg(not(test))]
     pub(crate) fn insurance(colour: [f32; 3], resource: i64, shown: i32) -> Self {
         Self(Output::Insurance { colour, resource, shown })
-    }
-
-    #[cfg(test)]
-    pub(crate) fn upgrade(request: crate::units::upgrade_media::UpgradeRequest) -> Self {
-        Self(Output::UpgradeMedia(request))
     }
 
     #[cfg(not(test))]
@@ -288,35 +273,10 @@ impl MediaRequest {
         Self(Output::Effect { request, reserved: None })
     }
 
-    pub(crate) fn graphic(request: crate::geom::graphic_store::GraphicRequest) -> Self {
-        Self(Output::GraphicMedia(request))
-    }
-
-    pub(crate) fn sound(handle: usize, load: bool) -> Self {
-        Self(Output::SoundMedia { handle, load })
-    }
-
     #[track_caller]
     pub(crate) fn submit(self, owner: &dyn super::game_hooks::GameWorld, sim_world: &mut crate::World) {
-        let _ = self.submit_with_caster(owner, None, sim_world);
-    }
-
-    /// If this is the first unload request, sample the caster before the
-    /// consumer can transfer it. Later requests use the selected player.
-    #[track_caller]
-    pub(crate) fn submit_with_caster(
-        self,
-        owner: &dyn super::game_hooks::GameWorld,
-        caster: Option<u64>,
-        sim_world: &mut crate::World,
-    ) -> Option<Option<crate::ids::PlayerHandle>> {
-        {
-            let world = &mut *sim_world;
-            let player = caster.map(|caster| crate::tech::calamity_record::media_player(world, caster));
-            self.queue(world);
-            owner.flush_outputs_in(world);
-            player
-        }
+        self.queue(sim_world);
+        owner.flush_outputs_in(sim_world);
     }
 
     pub(crate) fn queue(self, world: &mut crate::World) {
@@ -369,10 +329,6 @@ impl crate::World {
         MediaRequest::audio(request).queue(self);
     }
 
-    pub(crate) fn sound_media(&mut self, handle: usize, load: bool) {
-        MediaRequest::sound(handle, load).queue(self);
-    }
-
     pub(crate) fn request_llm(&mut self, request: crate::ai::llm::LlmRequest) {
         self.outputs.push(Output::Llm(request));
     }
@@ -397,10 +353,6 @@ impl crate::World {
 
     pub(crate) fn observe_calamity(&mut self, cast: crate::tech::calamity_record::CastObservation) {
         self.outputs.push(Output::ObserveCalamity(cast));
-    }
-
-    pub(crate) fn tech_media(&mut self, request: crate::tech::node_media::Media) {
-        self.outputs.push(Output::TechMedia(request));
     }
 
     pub(crate) fn scenario_sound(&mut self, sound: std::num::NonZeroUsize) {

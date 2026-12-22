@@ -191,15 +191,9 @@ fn new_spec() -> ee_base::fs::spec::TempSpec {
 }
 
 /// `EEGameState::SetScenarioManager`: the old manager deleted, the new one stored.
-pub(super) fn set_scenario(
-    owner: &crate::sim_world::WorldCell,
-    state: StagedGame,
-    manager: P,
-    sim_world: &mut ee_sim::World,
-) {
+pub(super) fn set_scenario(state: StagedGame, manager: P, sim_world: &mut ee_sim::World) {
     let st = state.address();
     super::app_direct_ops::st_delete_scenario(
-        owner,
         crate::gamecpp::records::state_record(st).mScenarioManager as P,
         sim_world,
     );
@@ -992,7 +986,7 @@ fn restore_persistents(
                 launch.teams = super::persist_world::restore_world(world, state);
             }
             Some(ChunkKind::Object(ObjectKind::Scenario)) => {
-                set_scenario(owner, state, super::persistent::chunk_object(c), sim_world);
+                set_scenario(state, super::persistent::chunk_object(c), sim_world);
                 super::persistent::chunk_unown(c);
             }
             Some(ChunkKind::Calamities) => {

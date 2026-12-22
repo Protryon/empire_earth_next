@@ -180,7 +180,6 @@ fn load_media_copies_the_models_orbitals_and_wheels() {
     h.record.mNumOrbitals = 1;
     h.record.mOrbitals.push(EeUnitsOrbital { angle: 1.5, ..Default::default() });
     finish_media(&mut h, 1, false, sim_world);
-    assert_eq!(h.count(Trace::LoadButtons), 0, "a land building loads no buttons here");
     assert_eq!(h.record.mTurretAngles, [0.0, 0.0]);
     assert_eq!((h.record.mNumOrbitals, h.record.mNumWheels), (2, 1));
     assert_eq!((h.record.mOrbitals[0].angle, h.record.mOrbitals[1].speed), (0.25, 1.0));

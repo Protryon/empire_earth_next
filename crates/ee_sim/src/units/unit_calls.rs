@@ -140,7 +140,7 @@ pub mod game {
             if self.complex {
                 cu_body::invalidate(&mut Complex::for_owner(owner), self.handle, sim_world)
             } else {
-                eu_more::remove(&mut eu_more::Game::for_owner(owner), self.handle, false, sim_world)
+                eu_more::remove(&mut eu_more::Game::for_owner(owner), self.handle, sim_world)
             }
         }
 
@@ -188,25 +188,14 @@ pub mod game {
             sim_world,
         );
     }
+    /// Copy what the unit's model carries: its turning parts and its size.
     pub fn load_media(owner: &dyn GameWorld, unit: u64, foundation: bool, sim_world: &mut crate::World) {
-        use crate::units::upgrade_media;
-        use crate::world::preload::PreloadPost;
         let source = crate::units::unit_queries::UnitQueries { unit, class: None };
-        let (complex, background) = source.inspect_link_for(
+        let complex = source.inspect_link_for(
             owner,
-            |world, row| {
-                (
-                    row.is_some_and(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT),
-                    foundation.then(|| PreloadPost::class(world, unit, true)),
-                )
-            },
+            |_, row| row.is_some_and(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT),
             sim_world,
         );
-        if let Some(post) = background {
-            post.post(sim_world);
-        } else if !foundation {
-            upgrade_media::game::unit_class_media(owner, unit, upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD, sim_world);
-        }
         if complex {
             cu_misc::finish_media(&mut Complex::for_owner(owner), unit, foundation, sim_world);
         }

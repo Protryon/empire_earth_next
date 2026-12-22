@@ -11,7 +11,6 @@
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::field_reassign_with_default)]
 
 use crate::ids::PlayerHandle;
-use std::collections::BTreeMap;
 
 use ee_base::math::types::Ge3DPoint;
 use ee_data::tables::EeDataAnimalFields;
@@ -53,16 +52,15 @@ impl EeHerdPoint {
     }
 }
 
-/// The herd's lists (Rust's): the units (`mUnits`, unit handles in the original's order), the looks by unit id
-/// (`mMedia`, `EEMedia*`), a loaded game's area tiles (from Load to RepairPointers; the original's side table).
+/// The herd's lists (Rust's): the units (`mUnits`, unit handles in the original's order) and a loaded game's area tiles (from Load to
+/// RepairPointers; the original's side table).
 #[derive(Default, Debug, Clone, PartialEq)]
 pub struct EeHerdLists {
     pub units: Vec<u32>,
-    pub(crate) media: BTreeMap<u32, u64>,
     pub(crate) loaded_tiles: Option<Vec<EeHerdPoint>>,
 }
 
-/// `EEHerd`'s members (+0x68 .. +0xf9 in the original; the media map is in [`EeHerdLists`]).
+/// `EEHerd`'s members (+0x68 .. +0xf9 in the original).
 #[derive(Debug, Clone, PartialEq)]
 pub struct EeHerdFields {
     /// +0x84 the territory
@@ -414,8 +412,6 @@ pub struct EeHerdUnit {
     /// `mPlayer`
     pub player: Option<PlayerHandle>,
     pub last_attacker: u64,
-    /// `mStats->mModel` (its `EEMedia`)
-    pub model: u64,
     /// the class's `mAttack`, `mAmmoType`, `mAnimalID`
     pub attack: i32,
     pub ammo_type: i32,
@@ -426,7 +422,6 @@ pub struct EeHerdUnit {
     /// `GetGoal() != NULL`
     pub has_goal: bool,
     pub regrowing: bool,
-    pub b34f: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -562,7 +557,7 @@ pub(super) fn nearest_herd(herds: &[u64], mut distance: impl FnMut(u64) -> f32) 
     chosen
 }
 
-/// Use explicit tiles for new territories and the post-media roster for a loaded one.
+/// Use explicit tiles for new territories and the live roster for a loaded one.
 pub enum HerdTerritory<'a> {
     Tiles(&'a [EeHerdPoint]),
     Restore { fields: &'a mut EeHerdFields, keep_continent: bool },
@@ -574,7 +569,7 @@ pub enum GrazeTimers<'a> {
 }
 
 /// Facts available directly on a saved member. Re-resolve after a goal,
-/// media or reference-release callback instead of keeping a roster snapshot.
+/// reference-release callback instead of keeping a roster snapshot.
 #[derive(Clone, Copy, Default)]
 pub struct Member {
     pub handle: u64,
@@ -614,7 +609,7 @@ pub trait HerdHost {
     fn reference(&mut self, u: u64, sim_world: &mut crate::World);
     fn dereference(&mut self, u: u64, sim_world: &mut crate::World);
     fn set_herd(&mut self, u: u64, herd: u64, sim_world: &mut crate::World);
-    /// Joined animals also need the live roster and media after the draw.
+    /// Joined animals also need the live roster after the draw.
     fn set_graze(
         &mut self,
         timers: GrazeTimers<'_>,
@@ -627,9 +622,7 @@ pub trait HerdHost {
     fn targets(&mut self, query: TargetQuery, fields: &EeHerdFields, sim_world: &mut crate::World) -> Targets;
     fn area_create(&mut self, territory: HerdTerritory<'_>, sim_world: &mut crate::World) -> EeHerdRect;
     fn stand(&mut self, u: u64, x: i32, y: i32, members: &[u32], sim_world: &crate::World) -> bool;
-    fn media(&mut self, media: u64, load: bool, sim_world: &mut crate::World);
     fn animal(&mut self, index: i32) -> u64;
-    fn animal_media(&mut self, animal: u64) -> u64;
     fn flee(&mut self, u: u64, sim_world: &mut crate::World);
     fn can_damage(&mut self, unit: u64, ammo: i32, sim_world: &crate::World) -> bool;
     fn clear_attacker(&mut self, u: u64, sim_world: &mut crate::World);
@@ -883,7 +876,6 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
             self.h.dereference(u.handle, sim_world);
         }
         self.lists().units.clear();
-        self.lists().media.clear();
     }
 
     /// `AddUnit`: an animal joins (unchecked once the herd has tiles, else if `CanTake` accepts it); the area is made
@@ -908,7 +900,6 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
             .h
             .set_graze(GrazeTimers::Joined { unit, time, ids: &self.f.mLists.units }, sim_world)
             .expect("joining roster");
-        self.set_unit_media(u.model, u.unit_id, sim_world);
         let b = self.f().mBounds2;
         if u.growth == 1.0 || (b.mRight.wrapping_sub(b.mLeft) <= 4 && b.mBottom.wrapping_sub(b.mTop) <= 4) {
             self.create(&tiles, sim_world);
@@ -1061,16 +1052,6 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         let leader = self.h.member(leader, sim_world).handle;
         if best == 0 || best == leader {
             return;
-        }
-        let animal = self.f().mAnimal;
-        let media = self.h.animal_media(animal);
-        if media != 0 {
-            let id = self.h.unit(best, sim_world).unit_id;
-            self.set_unit_media(media, id, sim_world);
-        }
-        if leader != 0 {
-            let l = self.h.unit(leader, sim_world);
-            self.set_unit_media(l.model, l.unit_id, sim_world);
         }
         self.release_leader(sim_world);
         self.f().mLeader = self.h.unit(best, sim_world).handle;
@@ -1263,7 +1244,6 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         if u.herd == this && u.herd != 0 {
             self.h.set_herd(unit, 0, sim_world);
         }
-        self.remove_unit_media(u.unit_id, sim_world);
         let (_, clearing) = self.h.flags();
         if !clearing && tiles.is_empty() {
             self.create(&tiles, sim_world);
@@ -1298,31 +1278,6 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         }
         if !units.is_empty() {
             self.h.set_graze(GrazeTimers::Set { units: &units, time: 0 }, sim_world);
-        }
-    }
-
-    /// `SetUnitMedia`: the look kept for a unit id, loaded (the one it replaces unloaded).
-    fn set_unit_media(&mut self, media: u64, key: u32, sim_world: &mut crate::World) {
-        match self.lists().media.get(&key).copied() {
-            Some(old) => {
-                if media != old {
-                    self.h.media(old, false, sim_world);
-                    self.lists().media.insert(key, media);
-                    self.h.media(media, true, sim_world);
-                }
-            }
-            None => {
-                self.h.media(media, true, sim_world);
-                self.lists().media.insert(key, media);
-            }
-        }
-    }
-
-    /// `RemoveUnitMedia`.
-    fn remove_unit_media(&mut self, key: u32, sim_world: &mut crate::World) {
-        if let Some(old) = self.lists().media.get(&key).copied() {
-            self.h.media(old, false, sim_world);
-            self.lists().media.remove(&key);
         }
     }
 
@@ -1552,20 +1507,10 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         self.f().load_saved(major, minor, file)
     }
 
-    /// Rebuild looks after restoring the roster. Media callbacks can change
-    /// the target or member positions, so restore the territory afterwards.
+    /// Restore the leader and the territory after the roster.
     pub fn finish_repair(&mut self, major: u32, minor: u32, sim_world: &mut crate::World) -> i32 {
         let animal = self.f().mAnimal;
         if animal != 0 {
-            for j in (0..self.unit_count()).rev() {
-                let p = self.unit_at(j, sim_world).handle;
-                let u = self.h.unit(p, sim_world);
-                self.set_unit_media(u.model, u.unit_id, sim_world);
-                let media = self.h.animal_media(animal);
-                if u.b34f && media != 0 {
-                    self.set_unit_media(media, u.unit_id, sim_world);
-                }
-            }
             let leader = self.f().mLeader;
             if self.h.member(leader, sim_world).handle == 0 && self.h.animal_fields(animal).mHasLeader {
                 self.pick_leader(sim_world);

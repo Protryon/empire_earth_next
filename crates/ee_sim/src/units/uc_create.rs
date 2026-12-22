@@ -102,12 +102,6 @@ pub enum CreationEvent {
     Settle {
         complex: u64,
         orientation: Option<GeOrientation>,
-        check_player: Option<u64>,
-    },
-    #[cfg(test)]
-    ClassMedia {
-        player: u64,
-        buttons: bool,
     },
     UnitMedia {
         unit: u64,
@@ -221,22 +215,10 @@ impl CreationEvent {
                     host.attach_effect(unit, effect, keep, sim_world);
                 }
             }
-            Self::Settle { complex, orientation, check_player } => {
-                records.records(
-                    |world| {
-                        // UnitCreated can replace the class. Re-read it before assigning
-                        // the planet, applying tile orientation and checking preload.
-                        if complex != 0 {
-                            settle_complex(world, class, complex, orientation);
-                        }
-                        if let Some(player) = check_player {
-                            let Some(source) = world.unit_classes().by_handle(class) else { return };
-                            let unit_type = source.fields.mUnitType as i32;
-                            crate::units::player_rest::media_check(world, player, unit_type, false);
-                        }
-                    },
-                    sim_world,
-                );
+            // UnitCreated can replace the class. Re-read it before assigning
+            // the planet and applying tile orientation.
+            Self::Settle { complex, orientation } => {
+                records.records(|world| settle_complex(world, class, complex, orientation), sim_world)
             }
             Self::UnitMedia { unit, foundation } => {
                 crate::units::unit_calls::game::load_media(records.owner, unit, foundation, sim_world)
@@ -500,12 +482,8 @@ fn add_created<H: PlacementHost + ?Sized>(
         CreatedAt::Matrix => (None, true),
         CreatedAt::Tile(angles) => (Some(angles), false),
     };
-    if complex != 0 || !foundation {
-        h.created(
-            class,
-            CreationEvent::Settle { complex, orientation, check_player: (!foundation).then_some(player) },
-            sim_world,
-        );
+    if complex != 0 {
+        h.created(class, CreationEvent::Settle { complex, orientation }, sim_world);
     }
     h.created(class, CreationEvent::UnitMedia { unit, foundation }, sim_world);
     h.created(

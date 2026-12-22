@@ -65,21 +65,8 @@ impl MockEffectOwner for MockUnits {
         }
     }
 }
-fn media_load(o: u64) -> i32 {
-    log(format!("media load {o:x}"));
-    0
-}
-fn media_unload(o: u64) {
-    log(format!("media unload {o:x}"));
-}
 fn sound_release(n: u64) {
     log(format!("sound- {n:x}"));
-}
-fn sound_object_unload(id: u32) {
-    log(format!("sound object unload {id}"));
-}
-fn loading(_: &ee_sim::World) -> bool {
-    false
 }
 fn regions() -> Option<EffectRegionsId> {
     *REGIONS.lock()
@@ -110,13 +97,7 @@ fn world_once() {
     ONCE.call_once(|| {
         register();
         let w = Box::leak(Box::new(EeGfxEffectWorld {
-            effect_graphic: |_, _, load| log(format!("load {load}")),
-            media_load,
-            media_unload,
             sound_release,
-            sound_object_unload,
-            sound_object_load: |_| never(),
-            loading_saved_game: loading,
             regions: |_| regions(),
             tile_seen,
             doppelganger,
@@ -268,7 +249,7 @@ fn an_effect_is_made_attached_and_destroyed_on_its_last_reference() {
     assert_eq!(fx(e, |o| o.head.unit.id()), Some(UnitId::from_parts(0x77, 3)));
     let handle = g.0;
     drop(session);
-    assert_eq!(take(), ["unit+ 77", "load true"]);
+    assert_eq!(take(), ["unit+ 77"]);
     assert!(table.read(handle, |_| ()).is_some());
     assert_eq!(
         (fx(e, |o| o.record.kind), fx(e, |o| o.record.keeps_unit), fx(e, |o| o.head.is_2d)),
@@ -280,7 +261,7 @@ fn an_effect_is_made_attached_and_destroyed_on_its_last_reference() {
     assert!(take().is_empty(), "one reference left");
     // SAFETY: the last reference
     e.release(sim_world);
-    assert_eq!(take(), ["load false", "unit- 77"]);
+    assert_eq!(take(), ["unit- 77"]);
     assert!(graphics.upgrade().is_none());
 }
 
@@ -294,8 +275,6 @@ fn the_rain_releases_its_sounds_and_storm_model_in_the_original_order() {
     e.begin(kind::RAIN);
     fx(e, |o| o.head.sound = 0x51);
     fx(e, |o| o.head.rumble = 0x52);
-    fx(e, |o| o.head.graphic_object = 0x60);
-    fx(e, |o| o.record.storm.sounds = [1, 2, 3]);
     // the storm's model: a loaded one the effect holds a reference to (the cache holds the other)
     let storm = cache
         .store(&ee_sim::geom::graphic::ModelKey::unshared(b"storm"), &crate::model_cache::tests::hierarchy())
@@ -305,17 +284,7 @@ fn the_rain_releases_its_sounds_and_storm_model_in_the_original_order() {
     // SAFETY: the last reference
     e.release(sim_world);
     assert!(!cache.is_live(storm), "the storm's model released (the cache's reference with it)");
-    assert_eq!(
-        take(),
-        vec![
-            "sound- 51",
-            "sound- 52",
-            "sound object unload 1",
-            "sound object unload 2",
-            "sound object unload 3",
-            "media unload 60",
-        ]
-    );
+    assert_eq!(take(), ["sound- 51", "sound- 52"]);
 }
 
 /// The stand-in graphics owner panics when it is locked, as the simulation would wait for the frame being drawn.
@@ -503,14 +472,14 @@ fn repeated_icon_frames_keep_the_loaded_texture_and_physics_seed() {
     e.begin(EffectKind(0x24));
     with_ask(e, EeGfxEffect3DOp::SetUp, |ask, _| {
         ask.head().graphic_effect = GraphicEffectId::from_handle(fallback);
-        assert_eq!(a_reload_media(token, ask, sim_world), 0);
+        assert_eq!(a_media(token, ask, sim_world), 0);
         assert_eq!(ask.head().graphic_object, handle as u64);
     });
     let seed = sim_world.gameplay_seed();
     for op in [EeGfxEffect3DOp::Step, EeGfxEffect3DOp::Save, EeGfxEffect3DOp::Queue, EeGfxEffect3DOp::DrawPass6] {
         with_ask(e, op, |ask, _| {
             assert!(ask.media_setup(token).is_none());
-            assert_eq!(a_reload_media(token, ask, sim_world), 10);
+            assert_eq!(a_media(token, ask, sim_world), 10);
             assert_eq!(ask.head().graphic_object, handle as u64);
         });
     }
@@ -930,8 +899,7 @@ fn a_2d_effect_saves_and_loads_its_parts() {
         (p.position, p.object, p.tag, p.frame, p.draw_frame, p.time, p.done),
         (Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 }, addr(&*o), 10000, 4, 0, 0.5, true)
     );
-    let log = take();
-    assert!(log.contains(&format!("media load {:x}", addr(&*o))), "{log:?}");
+    take();
     for x in [e, copy] {
         fx(x, |o| o.head.unit = EffectUnitSlot::Empty);
         // SAFETY: the last reference

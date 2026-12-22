@@ -2,10 +2,6 @@
 
 use ee_sim::ids::{PlayerId, SavedUnitId};
 use ee_sim::units::map_save::GridHeader;
-use ee_sim::units::upgrade_media::{
-    Request, EE_UNITS_UPGRADE_MEDIA_LOAD as LOAD, EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS as LOAD_BUTTONS,
-    EE_UNITS_UPGRADE_MEDIA_UNLOAD as UNLOAD,
-};
 use ee_sim::World;
 
 use crate::editor::editor_actions::{PaintRef, SePaintKind, SeuDelete};
@@ -35,34 +31,6 @@ impl Host<'_> {
         let own = self.0.as_ref().map(|placement| placement.world).or(self.1);
         own.or_else(|| crate::editor::editor_form_ffi::editor_owner(0))
     }
-}
-
-impl Host<'_> {
-    /// Load or unload the media of the class that a technology of the database tree builds.
-    fn technology_media(&self, player: i32, technology: i32, request: Request, world: &mut World) {
-        use crate::tech_tree::objects::{get, global_tree, nd};
-        let Some(owner) = self.world() else { return };
-        let player = player_at(&world.shared, player as usize);
-        let node = get(global_tree(world), technology, world).expect("the database tree's node");
-        crate::gamecpp::player_class_media(owner, player, nd(node, world).mUnitClass, request, world);
-    }
-}
-
-/// Load a pending unit's media; the type of its class when it is a built land building.
-fn load_pending(owner: &WorldCell, handle: u64, world: &mut World) {
-    let unit = world.units().get_by_handle(handle).expect("live editor unit");
-    let complex = unit.rts.mObjectKind.mValue == ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    let foundation = complex && unit.complex.mIsFoundation;
-    ee_sim::units::unit_calls::game::load_media(owner, handle, foundation, world);
-}
-
-/// The class of a built land building, whose buttons its player loads.
-fn button_class(world: &World, handle: u64) -> Option<i32> {
-    let unit = world.units().get_by_handle(handle)?;
-    let class = world.class(unit.unit.mUnitClass?)?;
-    let land = ee_sim::units::cls_dispatch::class_is_land_building(Some(class.as_handle()), world);
-    let built = land && world.units().get(unit.unit.mComplexUnit?)?.complex.mIsBuilt;
-    built.then_some(class.fields.mUnitType as i32)
 }
 
 impl ActionHost for Host<'_> {
@@ -280,29 +248,18 @@ impl ActionHost for Host<'_> {
     }
     fn add_pending(&mut self, slot: usize, world: &mut World) {
         use ee_sim::units::player_units::{pending_unit, EditorPending};
-        let owner = self.live_world();
         let player = player_at(&world.shared, slot);
         if player == 0 {
             return;
         }
         // Queuing a unit can add units to the list.
         let mut index = 0;
-        while let Some(unit) = pending_unit(world, player as u64, index) {
-            load_pending(owner, unit, world);
+        while pending_unit(world, player as u64, index).is_some() {
             EditorPending { player: player as u64, index }.queue_in(world);
-            if let Some(class) = button_class(world, unit) {
-                crate::gamecpp::player_class_media(owner, player, class, LOAD_BUTTONS, world);
-            }
             index += 1;
         }
     }
 
-    fn load_technology_media(&mut self, player: i32, technology: i32, world: &mut World) {
-        self.technology_media(player, technology, LOAD, world);
-    }
-    fn unload_technology_media(&mut self, player: i32, technology: i32, world: &mut World) {
-        self.technology_media(player, technology, UNLOAD, world);
-    }
     fn plan_wall(&mut self, wall: SewWall, world: &mut World) {
         use crate::tech_tree::objects::{get, nd, player_tree};
         use ee_sim::units::uu_world::WallPlacement;
@@ -315,7 +272,7 @@ impl ActionHost for Host<'_> {
             (wall.start.into(), wall.end.into()),
             (ee_sim::ids::UnitClassHandle::from_raw(class), player as u64),
             WallPlacement::Complete(&mut |unit, world| {
-                ee_sim::units::cu_body::game::set_built(owner, unit, true, false, true, world);
+                ee_sim::units::cu_body::game::set_built(owner, unit, true, false, world);
             }),
             true,
             &mut Vec::new(),
@@ -358,8 +315,8 @@ impl SewActionRef {
     pub(crate) fn area_corner(&self, [x, y]: [i32; 2]) {
         self.with(|a| a.area_corner(&mut Host::default(), x, y));
     }
-    pub(crate) fn place_wall(&self, wall: SewWall, world: &mut World) {
-        self.with(|a| a.place_wall(&mut Host::default(), wall, world));
+    pub(crate) fn place_wall(&self, wall: SewWall) {
+        self.with(|a| a.place_wall(&mut Host::default(), wall));
     }
     pub(crate) fn place_gate(&self, gate: SewGate, placement: PlacementOwner, world: &mut World) -> bool {
         self.with(|a| a.place_gate(&mut Host(Some(placement), None), gate, world)).unwrap_or(false)

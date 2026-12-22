@@ -1,0 +1,37 @@
+# What a match shows is loaded when it is first drawn
+
+The simulation used to say what the renderer loads: each player counted the media of its units, buttons, effects and
+sounds, and a tick could wait for a load. The simulation's models come from the catalog now
+([sim-models-no-locks.md](sim-models-no-locks.md)), so the renderer decides alone.
+
+## How it works
+
+- **A graphic** (`ee_render::gfx::gobj_media::GraphicMedia`) is loaded once, by the first who asks, and stays until its
+  table is replaced and nothing holds its row.
+  - A drawing asks and never waits: a unit, an object or an effect that is not loaded appears whole in the first frame
+    after its load. The thread "graphic media" loads it, and holds neither the World nor a lock that a tick takes. An
+    effect asks for all its graphics when it is made.
+  - The preloader loads directly, one row after the other.
+- **What the preloader loads.** `ee_sim::units::graphics_needed` lists it, reading the World and changing nothing: on
+  the loading screen what is on the map, what each player can build now and the shared effects; later what a technology
+  brings, while it is researched.
+- **A graphic the list should have named** is loaded at its first drawing, and the game log has a line for it:
+  `graphic media: NAME loaded at its first drawing in N ms`.
+- **Sounds**: a thread loads every sample after the sound table.
+- **EE-SIM** loads a graphic when it is drawn, in the capture that draws it: a picture must not depend on a thread.
+
+## What is gone
+
+The use counts of units, buttons, effects and animals, the media requests of a tick and their queues, and the wait for
+a load. Nothing the simulation does depends on what is loaded.
+
+Changes to the results, each a commit of its own:
+
+- A scenario's start drew a player for each created unit with a random owner only to load its media. The effect drew
+  again. Such a match gets other random numbers.
+- An event that swaps a class's model restarts the animation of its units, also of a class that had no media loaded.
+
+Changes for the player and the developer:
+
+- Ctrl+D's media dump lists the graphics that are loaded, without use counts, and nothing for each player or button.
+- The scenario editor no longer loads the media of an epoch or a terrain when it is chosen, so it has no line for it.

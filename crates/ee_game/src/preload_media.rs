@@ -16,11 +16,10 @@ use ee_data::keys::KeyIssuer;
 use ee_data::media::MediaUse;
 use ee_sim::ids::SoundInstanceHandle;
 use ee_sim::units::audio::{Audio, SoundRecord, Sounds, VoiceAction};
-use ee_sim::world::environment::Environment;
 use ee_sim::world::unit_class_fields::SoundObjectHandle;
 
 use ee_data::tables::EeDataSoundFields;
-use ee_render::gfx::gobj_media::{self, GraphicMedia, GraphicMediaLoader};
+use ee_render::gfx::gobj_media::{self, GraphicMedia, GraphicMediaLoader, LoadedGraphic};
 
 use ee_base::fs::ResultCode as _;
 #[cfg(test)]
@@ -40,143 +39,29 @@ pub(crate) struct EeGameMusicObject {
     score_id: AtomicI32,
 }
 
-fn graphic_media(row: &GraphicRow) -> &GraphicMedia {
-    GraphicMedia::of(row).expect("game graphic without its media")
-}
-
-fn load_graphic(row: &GraphicRow) -> Result<(), i32> {
-    match graphic_media(row).loader().load(row) {
-        0 => Ok(()),
-        status => Err(status),
-    }
-}
-
-/// Media I/O lives entirely on the game side. The row is pinned through the
-/// entire operation, including callbacks which replace the active table.
-fn use_graphic(row: &GraphicRow, load: bool) -> i32 {
-    let media = graphic_media(row);
-    if load {
-        ee_data::media::acquire(&media.usage, &MEDIA_LOCK, || load_graphic(row), || {}, false).err().unwrap_or(0)
-    } else {
-        ee_data::media::release(&media.usage, &MEDIA_LOCK, || media.loader().unload(row));
-        0
-    }
-}
-
 /// Release what the rows of earlier tables still have loaded, once nothing else holds them.
 pub(crate) fn release_retired(graphics: &GraphicLibrary) {
     for row in graphics.unreachable_rows() {
-        let Some(media) = GraphicMedia::of(row) else { continue };
-        // Two threads can find the same row.
-        let _releasing = MEDIA_LOCK.lock();
-        if media.is_broken() {
-            continue;
-        }
-        if media.usage.count() != 0 {
-            media.usage.set_count(1);
-            use_graphic(row, false);
-        }
-        media.retire();
-    }
-}
-
-thread_local! {
-    // Only the preloader's edit and the output callbacks it invokes on this thread can add to this batch.
-    // Other threads use the ordinary acquire, including its wait for a first load in progress.
-    static PENDING_GRAPHICS: std::cell::RefCell<Option<Vec<Arc<GraphicRow>>>> = const { std::cell::RefCell::new(None) };
-}
-
-/// Reserve graphic uses during a world edit, then load their models and textures in request order
-/// once the writer is released. Nested edits share the outer batch.
-pub(crate) fn with_graphic_loads_deferred<R>(graphics: &GraphicLibrary, edit: impl FnOnce() -> R) -> R {
-    if PENDING_GRAPHICS.with_borrow(Option::is_some) {
-        return edit();
-    }
-    // Complete the reservations even if the edit unwinds. Take the batch out before calling any loaders.
-    struct Finish<'a>(&'a GraphicLibrary);
-    impl Drop for Finish<'_> {
-        fn drop(&mut self) {
-            for row in PENDING_GRAPHICS.take().expect("active preload batch") {
-                finish_graphic(&row);
-            }
-            release_retired(self.0);
+        if let Some(media) = GraphicMedia::of(row) {
+            media.retire(row);
         }
     }
-    PENDING_GRAPHICS.set(Some(Vec::new()));
-    let _finish = Finish(graphics);
-    edit()
 }
 
-fn finish_graphic(row: &GraphicRow) {
-    // Preload requests have no synchronous error consumer. Like the ordinary graphic load, keep
-    // the counted use on failure so that the matching release still balances it.
-    let _ = ee_data::media::finish_acquire(&graphic_media(row).usage, &MEDIA_LOCK, load_graphic(row), || {}, false);
-}
-
-// A release in the edit that reserved this row must
-// complete its own load. Never run the loader inside the batch borrow.
-fn finish_pending(row: &Arc<GraphicRow>) {
-    let pending = PENDING_GRAPHICS.with_borrow_mut(|batch| {
-        let rows = batch.as_mut()?;
-        let index = rows.iter().position(|r| Arc::ptr_eq(r, row))?;
-        Some(rows.remove(index))
-    });
-    if let Some(pending) = pending {
-        finish_graphic(&pending);
+/// Load a graphic that is about to be seen, unless someone asked for it already.
+pub(crate) fn load_ahead(graphics: &GraphicLibrary, row: Arc<GraphicRow>) {
+    if let Some(media) = GraphicMedia::of(&row).filter(|media| media.first_request()) {
+        media.load(&row);
+        drop(row);
+        release_retired(graphics);
     }
 }
 
-fn request_graphic(row: &Arc<GraphicRow>, load: bool) -> i32 {
-    use ee_data::media::{begin_acquire, wait_loaded, Acquired};
-    if !PENDING_GRAPHICS.with_borrow(Option::is_some) {
-        return use_graphic(row, load);
-    }
-    if !load {
-        finish_pending(row);
-        return use_graphic(row, false);
-    }
-    let usage = &graphic_media(row).usage;
-    match begin_acquire(usage, &MEDIA_LOCK) {
-        Acquired::First => PENDING_GRAPHICS.with_borrow_mut(|batch| {
-            batch.as_mut().expect("active preload batch").push(row.clone());
-        }),
-        Acquired::Later => {
-            let ours = usage.is_loading()
-                && PENDING_GRAPHICS
-                    .with_borrow(|batch| batch.as_ref().is_some_and(|rows| rows.iter().any(|r| Arc::ptr_eq(r, row))));
-            if !ours {
-                wait_loaded(usage, &MEDIA_LOCK);
-            }
-        }
-    }
-    0
-}
-
-pub(crate) fn graphic_request(graphics: &GraphicLibrary, row: Arc<GraphicRow>, load: bool) -> i32 {
-    let result = request_graphic(&row, load);
-    drop(row);
-    release_retired(graphics);
-    result
-}
-
-/// Effect references do not propagate individual media errors.
-pub(crate) fn effect_graphic(graphics: &GraphicLibrary, row: Arc<GraphicRow>, load: bool) {
-    graphic_request(graphics, row, load);
-}
-
-// Legacy media callbacks only carry a row key. Its catalog tells which
-// session issued it, even if a different session has loaded its own table.
-// Hold neither the index lock nor a world borrow during a media callback.
-#[derive(Clone)]
-struct MediaRows {
-    graphics: std::sync::Weak<GraphicLibrary>,
-    effects: std::sync::Weak<ee_sim::world::graphic_effects::GraphicEffects>,
-}
-
-/// The sessions with media rows by the catalog their keys are numbered in. Catalog 0 belongs to unregistered tables.
+/// The graphic libraries by the catalog their keys are numbered in: a key alone tells which session issued it. Catalog
+/// 0 belongs to unregistered tables.
 struct MediaCatalogs {
     last: u16,
-    owners: BTreeMap<u16, MediaRows>,
+    owners: BTreeMap<u16, std::sync::Weak<GraphicLibrary>>,
 }
 
 static MEDIA_CATALOGS: Mutex<MediaCatalogs> = Mutex::new(MediaCatalogs { last: 0, owners: BTreeMap::new() });
@@ -185,26 +70,16 @@ static MEDIA_CATALOGS: Mutex<MediaCatalogs> = Mutex::new(MediaCatalogs { last: 0
 fn register_catalog(session: &ee_sim::world::game_hooks::SharedWorld) {
     let mut catalogs = MEDIA_CATALOGS.lock().unwrap();
     let catalogs = &mut *catalogs;
-    catalogs.owners.retain(|_, entry| entry.graphics.strong_count() != 0 || entry.effects.strong_count() != 0);
+    catalogs.owners.retain(|_, graphics| graphics.strong_count() != 0);
     let next = catalogs.last.checked_add(1).expect("media catalogs exhausted");
-    for used in [session.graphics.enter_catalog(next), session.graphic_effects.enter_catalog(next)] {
-        catalogs.last = catalogs.last.max(used);
-        catalogs.owners.insert(
-            used,
-            MediaRows {
-                graphics: Arc::downgrade(&session.graphics),
-                effects: Arc::downgrade(&session.graphic_effects),
-            },
-        );
-    }
-}
-
-fn media_rows(handle: usize) -> Option<MediaRows> {
-    MEDIA_CATALOGS.lock().unwrap().owners.get(&ee_data::keys::catalog_of(handle)).cloned()
+    let graphics = session.graphics.enter_catalog(next);
+    catalogs.last = catalogs.last.max(graphics).max(session.graphic_effects.enter_catalog(next));
+    catalogs.owners.insert(graphics, Arc::downgrade(&session.graphics));
 }
 
 fn graphic_row(handle: usize) -> Option<Arc<GraphicRow>> {
-    media_rows(handle)?.graphics.upgrade()?.active().lookup(handle).cloned()
+    let graphics = MEDIA_CATALOGS.lock().unwrap().owners.get(&ee_data::keys::catalog_of(handle)).cloned();
+    graphics?.upgrade()?.active().lookup(handle).cloned()
 }
 
 /// Give the World its graphic table. The media index follows it.
@@ -341,7 +216,11 @@ impl Loader {
                     let Some(graphics) = graphics.upgrade() else { break };
                     let start = std::time::Instant::now();
                     let name = String::from_utf8_lossy(&row.definition.names[0]).into_owned();
-                    graphic_request(&graphics, row, true);
+                    if let Some(media) = GraphicMedia::of(&row) {
+                        media.load(&row);
+                    }
+                    drop(row);
+                    release_retired(&graphics);
                     // Each line is a graphic that the preloader should have asked for.
                     ee_render::gx::ffi::log_line(&format!(
                         "graphic media: {name} loaded at its first drawing in {} ms",
@@ -358,12 +237,6 @@ impl Loader {
     fn host(&self) -> gobj_media::EeGfxGobjHost<'_> {
         gobj_media::EeGfxGobjHost {
             textures: &self.media.textures,
-            sound_load: |sound| {
-                let _ = sound_load_media(SoundObjectHandle::from_raw(sound));
-            },
-            sound_unload: |sound| {
-                sound_unload_media(SoundObjectHandle::from_raw(sound));
-            },
             load_texture: crate::gamecpp::ro_models::load_animated,
             release_texture: crate::gamecpp::ro_models::release_loaded,
         }
@@ -372,11 +245,18 @@ impl Loader {
 
 impl GraphicMediaLoader for Loader {
     fn want(&self, row: Arc<GraphicRow>) {
+        // A headless capture must not depend on when a thread runs.
+        if ee_base::plat_core::sim::SIM_MODE.get() {
+            if let Some(media) = GraphicMedia::of(&row) {
+                media.load(&row);
+            }
+            return;
+        }
         // Without the thread nothing is drawn, as for a file that is not there.
         let _ = self.wanted.send(row);
     }
 
-    fn load(&self, object: &GraphicRow) -> i32 {
+    fn load(&self, object: &GraphicRow) -> LoadedGraphic {
         #[cfg(not(test))]
         {
             let data_path = crate::gamecpp::startup::data_path();
@@ -389,11 +269,7 @@ impl GraphicMediaLoader for Loader {
                 host: &host,
                 models: &self.media.models,
             });
-            // Drawings read the row's lock while they hold the World: load outside it.
-            let mut loaded = gobj_media::LoadedGraphic::default();
-            let status = loaded.load(&object.definition, &load);
-            *graphic_media(object).loaded() = loaded;
-            status
+            LoadedGraphic::load(&object.definition, &load)
         }
         #[cfg(test)]
         {
@@ -402,10 +278,8 @@ impl GraphicMediaLoader for Loader {
         }
     }
 
-    fn unload(&self, object: &GraphicRow) -> bool {
-        let mut loaded = std::mem::take(&mut *graphic_media(object).loaded());
+    fn unload(&self, object: &GraphicRow, loaded: LoadedGraphic) {
         loaded.unload(&object.definition, &self.host(), &self.media.models);
-        true
     }
 }
 
@@ -428,11 +302,6 @@ pub(crate) fn media_count() -> u64 {
 /// `EEMedia::Get(index)`: the media table's entry, NULL past its end.
 pub(crate) fn media_get(index: u64) -> P {
     usize::try_from(index).map_or(0, |index| database::data().media_handle(index))
-}
-
-/// `media->LoadMedia()` (`load`) or `UnloadMedia()`: the kind's body.
-pub(crate) fn media_load(media: P, load: bool) {
-    media_load_inner(media, load);
 }
 
 /// `fprintf` of one line the Rust side formatted.
@@ -604,19 +473,18 @@ fn unload_sample(id: u32) {
     }
 }
 
-/// Serializes use counts for graphics, samples and songs. Media callbacks can reenter.
+/// Serializes use counts for samples and songs. Media callbacks can reenter.
 static MEDIA_LOCK: parking_lot::ReentrantMutex<()> = parking_lot::const_reentrant_mutex(());
 
 // ---- EEGraphicObject
 
-/// `EEDumpGraphicObjectTable`: each graphic object still loaded, with its file name and use count.
+/// `EEDumpGraphicObjectTable`: each graphic object that is loaded, with its file name.
 pub fn dump_graphic_objects(file: FileHandle) {
     print(file, b"\n\n**********Graphic Object Table*********\n\n");
     for &object in &database::data().media {
         if let Some(row) = graphic_row(object) {
-            let count = graphic_media(&row).usage.count() as i32;
-            if count > 0 {
-                print(file, &media_count_line(&row.definition.names[0], b" (filename)", count));
+            if GraphicMedia::of(&row).is_some_and(|media| media.loaded().is_some()) {
+                print(file, &[b"\t", &row.definition.names[0][..], b" (filename) is loaded\n"].concat());
             }
         }
     }
@@ -634,24 +502,6 @@ pub(crate) fn delete_media_table(sim_world: &mut ee_sim::World) {
 }
 
 // ---- EEGraphicEffect
-
-/// `DumpIDs`: each effect used without being preloaded (its recorded id read as a table index, as the original).
-pub fn dump_effect_ids(file: FileHandle, effects: &ee_sim::world::graphic_effects::GraphicEffects) {
-    let ids = effects.ids();
-    print(file, b"\n\nMEDIA DUMP OF ALL GRAPHIC EFFECTS THAT WERE NOT LOADED CORRECTLY\n\n");
-    for id in ids {
-        let Some(fields) = effects.fields(id) else { continue };
-        let id = fields.mID as i32;
-        print(
-            file,
-            format!(
-                "The Graphic Effect {id} (name not available in release) was used without being preloaded, notify a \
-                 programmer about this.\n"
-            )
-            .as_bytes(),
-        );
-    }
-}
 
 pub(crate) fn unload_effects(session: &ee_sim::world::game_hooks::SharedWorld) {
     session.graphic_effects.replace(Vec::new());
@@ -771,22 +621,6 @@ impl<T> VoicePool<T> {
 
 #[derive(Default)]
 pub(crate) struct Voices(VoicePool<Playing>);
-
-/// Resolve through the issuing session before touching native media.
-/// An unavailable sound fails its load as a missing file does; its unload does nothing.
-pub(crate) fn sound_media(catalog: &Sounds, handle: SoundObjectHandle, load: bool) -> Result<(), NoSample> {
-    let record = catalog.record(handle.raw());
-    let sound = record.and_then(|record| sound_obj(handle).filter(|sound| Arc::ptr_eq(&sound.record, &record)));
-    match (sound, load) {
-        (Some(sound), true) => sound.load_with(load_sample),
-        (Some(sound), false) => {
-            sound.unload_with(unload_sample);
-            Ok(())
-        }
-        (None, true) => Err(NoSample),
-        (None, false) => Ok(()),
-    }
-}
 
 /// A sound without a sample: it has no file name, is not in the session, or its sample did not load (the media
 /// table's status [`NoSample::STATUS`]).
@@ -1200,46 +1034,35 @@ pub(crate) fn sound_sample_id(sound: SoundObjectHandle) -> u32 {
     sound_obj(sound).map_or(0, |row| row.sample())
 }
 
-/// Load or unload a graphic object, or every graphic of a graphic effect. The handle names its own catalog,
-/// and one that is no longer registered does nothing.
-pub(crate) fn media_load_inner(handle: P, load: bool) -> i32 {
-    if handle == 0 {
-        return 0;
-    }
-    let Some(rows) = media_rows(handle) else { return 0 };
-    let Some(graphics) = rows.graphics.upgrade() else { return 0 };
-    if let Some(row) = graphics.active().lookup(handle) {
-        return graphic_request(&graphics, row.clone(), load);
-    }
-    if let Some(effects) = rows.effects.upgrade() {
-        for row in effects.media_rows(graphics.active(), handle, false) {
-            effect_graphic(&graphics, row, load);
-        }
-    }
-    0
-}
-
-/// Resolve every index after the previous load or release has completed.
-pub(crate) fn effect_batch(environment: &Environment, indices: impl IntoIterator<Item = i64>, loading: bool) {
-    for i in indices {
-        let handle = environment.graphic_effects().get(i as u32);
-        if handle != 0 {
-            effect_media(environment, handle, loading);
-        }
-    }
-}
-
-pub(crate) fn effect_media(environment: &Environment, effect: P, loading: bool) {
-    let graphics = environment.graphics();
-    for row in environment.graphic_effects().media_rows(graphics.active(), effect, false) {
-        effect_graphic(graphics, row, loading);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ee_sim::geom::model_handle::ModelHandle;
+
+    /// Counts what it loads and unloads.
+    #[derive(Default)]
+    struct Counting {
+        loads: AtomicU32,
+        unloads: AtomicU32,
+    }
+
+    impl Counting {
+        fn counts(&self) -> (u32, u32) {
+            (self.loads.load(Ordering::Relaxed), self.unloads.load(Ordering::Relaxed))
+        }
+    }
+
+    impl GraphicMediaLoader for Counting {
+        fn want(&self, _: Arc<GraphicRow>) {
+            panic!("nothing is drawn")
+        }
+        fn load(&self, _: &GraphicRow) -> LoadedGraphic {
+            self.loads.fetch_add(1, Ordering::Relaxed);
+            LoadedGraphic::default()
+        }
+        fn unload(&self, _: &GraphicRow, _: LoadedGraphic) {
+            self.unloads.fetch_add(1, Ordering::Relaxed);
+        }
+    }
 
     fn push_media(table: &mut GraphicTable, index: i32, loader: Arc<dyn GraphicMediaLoader>) -> usize {
         let mut row = GraphicDefinition::default();
@@ -1401,65 +1224,25 @@ mod tests {
     }
 
     #[test]
-    fn effect_batches_resolve_the_originating_environment() {
-        use ee_sim::world::graphic_effects::EffectRow;
-        let mut world = ee_sim::World::new();
-        let env = world.shared.environment.clone();
-        let mut table = GraphicTable::default();
-        let object = push_media(&mut table, 1, Arc::new(Loader::new(Default::default(), &Default::default())));
-        world.install_graphics(table);
-        let graphic = graphic_media(world.graphics().lookup(object).unwrap());
-        // An existing reference avoids device I/O on both transitions.
-        graphic.usage.set_count(1);
-        env.graphic_effects()
-            .replace(vec![None, Some(EffectRow { fields: Default::default(), object, linked: [0; 3] })]);
-        effect_batch(&env, [1], true);
-        assert_eq!(graphic.usage.count(), 2);
-        effect_batch(&Environment::default(), [1], false);
-        assert_eq!(graphic.usage.count(), 2);
-        effect_batch(&env, [1], false);
-        assert_eq!(graphic.usage.count(), 1);
-        graphic.usage.set_count(0);
-    }
-
-    #[test]
-    fn legacy_media_handles_keep_their_own_catalog_without_retaining_the_match() {
-        fn install() -> (ee_sim::World, usize, usize) {
-            use ee_sim::world::graphic_effects::EffectRow;
+    fn a_graphic_key_finds_its_own_session_without_keeping_the_match() {
+        fn install(index: i32) -> (ee_sim::World, usize) {
             let mut world = ee_sim::World::new();
             register_catalog(&world.shared);
             let mut table = world.shared.graphics.next_table();
-            let object = push_media(&mut table, 1, Arc::new(Loader::new(Default::default(), &Default::default())));
+            let row = push_media(&mut table, index, Arc::new(Loader::new(Default::default(), &Default::default())));
             world.install_graphics(table);
-            graphic_media(world.graphics().lookup(object).unwrap()).usage.set_count(1);
-            let session = &world.shared;
-            session
-                .graphic_effects
-                .replace(vec![None, Some(EffectRow { fields: Default::default(), object, linked: [0; 3] })]);
-            let effect = session.graphic_effects.get(1);
-            (world, object, effect)
+            (world, row)
         }
-
-        let (a, first, effect) = install();
-        let (b, second, _) = install();
+        let (a, first) = install(1);
+        let (_b, second) = install(2);
+        let index = |handle| graphic_row(handle).map(|row| row.definition.fields.mMediaIndex);
+        assert_eq!((index(first), index(second)), (Some(1), Some(2)));
         let released = Arc::downgrade(&a.shared.graphics);
-        media_load_inner(effect, true);
-        let uses = |handle| graphic_media(&graphic_row(handle).unwrap()).usage.count();
-        assert_eq!((uses(first), uses(second)), (2, 1));
-        media_load_inner(first, false);
-        assert_eq!(uses(first), 1);
         drop(a);
         assert!(released.upgrade().is_none());
-        assert!(graphic_row(first).is_none());
-        media_load_inner(effect, false);
-        assert_eq!(graphic_media(b.graphics().lookup(second).unwrap()).usage.count(), 1);
-    }
-
-    #[test]
-    fn stale_media_handles_do_not_read_unallocated_kind_words() {
-        for handle in [0, 1, usize::MAX] {
-            assert_eq!(media_load_inner(handle, true), 0);
-            assert_eq!(media_load_inner(handle, false), 0);
+        assert_eq!((index(first), index(second)), (None, Some(2)));
+        for unknown in [0, 1, usize::MAX] {
+            assert_eq!(index(unknown), None);
         }
     }
 
@@ -1546,7 +1329,7 @@ mod tests {
 
     #[test]
     fn graphic_handles_expire_without_invalidating_an_in_flight_reader() {
-        let loader: Arc<dyn GraphicMediaLoader> = Arc::new(Loader::new(Default::default(), &Default::default()));
+        let loader = Arc::new(Counting::default());
         let mut table = GraphicTable::default();
         push_media(&mut table, 0, loader.clone());
         assert_eq!(table.row_count(), 1);
@@ -1562,33 +1345,27 @@ mod tests {
         world.install_graphics(table);
         let reader = world.graphics().lookup(handle).unwrap().clone();
         assert_eq!(reader.definition.fields.mMediaIndex, 7);
-        let media = graphic_media(&reader);
-        media.usage.set_count(2);
-        for i in 0..128 {
-            media.loaded().parts.orbitals.push(ModelHandle::new(i, std::num::NonZeroU32::MIN));
+        for _ in 0..2 {
+            load_ahead(&library, reader.clone());
         }
+        assert_eq!(loader.counts(), (1, 0), "a row loads once, whoever asks");
         world.install_graphics(GraphicTable::default());
         assert!(world.graphics().lookup(handle).is_none());
         // Every other row can be released, not the one still read.
         assert_eq!(library.unreachable_rows().count(), 32);
         release_retired(&library);
-        assert_eq!(media.loaded().parts.orbitals[127].index(), 127);
-        assert_eq!(use_graphic(&reader, false), 0);
-        assert_eq!(media.usage.count(), 1);
-        assert_eq!(use_graphic(&reader, true), 0);
-        assert_eq!(media.usage.count(), 2);
+        assert!(GraphicMedia::of(&reader).unwrap().loaded().is_some());
+        assert_eq!(loader.counts(), (1, 0));
         drop(reader);
-        let row = library.unreachable_rows().find(|row| row.definition.fields.mMediaIndex == 7).unwrap();
-        assert_eq!(graphic_media(row).usage.count(), 2);
         release_retired(&library);
-        assert_eq!(graphic_media(row).usage.count(), 0);
-        assert!(graphic_media(row).loaded().parts.orbitals.is_empty());
+        release_retired(&library);
+        assert_eq!(loader.counts(), (1, 1));
         let mut next = library.next_table();
         assert_ne!(push_media(&mut next, 7, loader), handle);
     }
 
     #[test]
-    fn a_final_media_request_collects_a_row_retired_while_it_was_in_flight() {
+    fn a_retired_row_lets_go_of_the_renderers_caches_once_its_last_reader_is_done() {
         let mut world = ee_sim::World::new();
         let library = world.shared.graphics.clone();
         let media = ee_render::media::GameMedia::new();
@@ -1597,33 +1374,19 @@ mod tests {
         let handle = push_media(&mut table, 1, Arc::new(Loader::new(media, &library)));
         world.install_graphics(table);
         let request = world.graphics().lookup(handle).unwrap().clone();
-        graphic_media(&request).usage.set_count(3);
         world.install_graphics(GraphicTable::default());
         release_retired(&library);
         assert!(retained.upgrade().is_some());
-        assert_eq!(graphic_request(&library, request, false), 0);
+        drop(request);
+        release_retired(&library);
         assert!(retained.upgrade().is_none());
     }
 
-    /// The simulation's models do not depend on the media: they are there before the first load and after the last
-    /// release, and a placement neither waits for a pending load nor runs it.
+    /// The simulation's models do not depend on the media: they are there before the load, and a
+    /// placement does not load it.
     #[test]
-    fn a_graphic_has_its_models_whether_or_not_its_media_is_loaded() {
+    fn a_graphic_has_its_models_before_its_media_is_loaded() {
         use ee_sim::geom::{catalog::CatalogBuilder, graphic::ModelKey, model_store::CemModel, model_tree::ModelTree};
-        #[derive(Default)]
-        struct Counting(AtomicU32);
-        impl GraphicMediaLoader for Counting {
-            fn want(&self, _: Arc<GraphicRow>) {
-                panic!("nothing is drawn")
-            }
-            fn load(&self, _: &GraphicRow) -> i32 {
-                self.0.fetch_add(1, Ordering::Relaxed);
-                0
-            }
-            fn unload(&self, _: &GraphicRow) -> bool {
-                true
-            }
-        }
         let loader = Arc::new(Counting::default());
         let mut models = CatalogBuilder::default();
         models.add_model(ModelKey::unshared(b"tower"), ModelTree::from_cem(&CemModel::refused(), &[]));
@@ -1636,84 +1399,13 @@ mod tests {
         world.install_graphics(table);
         let graphics = world.graphics();
         let row = graphics.lookup(handle).unwrap();
-        let usage = &graphic_media(row).usage;
         let handle = handle as u64;
         let model = graphics.main(handle);
         assert!(model.is_some());
-        with_graphic_loads_deferred(&library, || {
-            graphic_request(&library, row.clone(), true);
-            let placed = std::thread::scope(|scope| scope.spawn(|| graphics.model(handle, 7)).join().unwrap());
-            assert_eq!(placed, model);
-            assert!(usage.is_loading());
-            assert_eq!(loader.0.load(Ordering::Relaxed), 0);
-        });
-        assert_eq!((usage.count(), loader.0.load(Ordering::Relaxed)), (1, 1));
-        graphic_request(&library, row.clone(), false);
-        assert_eq!((usage.count(), graphics.main(handle)), (0, model));
-    }
-
-    #[test]
-    fn deferred_graphic_loads_are_counted_at_once_and_loaded_after_the_edit() {
-        #[derive(Default)]
-        struct Counting {
-            loads: AtomicU32,
-            unloads: AtomicU32,
-        }
-        impl GraphicMediaLoader for Counting {
-            fn want(&self, _: Arc<GraphicRow>) {
-                panic!("nothing is drawn")
-            }
-            fn load(&self, _: &GraphicRow) -> i32 {
-                self.loads.fetch_add(1, Ordering::Relaxed);
-                0
-            }
-            fn unload(&self, _: &GraphicRow) -> bool {
-                self.unloads.fetch_add(1, Ordering::Relaxed);
-                true
-            }
-        }
-        let counting = Arc::new(Counting::default());
-        let mut table = GraphicTable::default();
-        let handles = [1, 2].map(|index| push_media(&mut table, index, counting.clone()));
-        let mut world = ee_sim::World::new();
-        let library = world.shared.graphics.clone();
-        world.install_graphics(table);
-        let [a, b] = handles.map(|handle| world.graphics().lookup(handle).unwrap().clone());
-        fn usage(row: &GraphicRow) -> &MediaUse {
-            &graphic_media(row).usage
-        }
-        let loads = || counting.loads.load(Ordering::Relaxed);
-        let unloads = || counting.unloads.load(Ordering::Relaxed);
-        with_graphic_loads_deferred(&library, || {
-            assert_eq!(graphic_request(&library, a.clone(), true), 0);
-            assert_eq!((usage(&a).count(), usage(&a).is_loading(), loads()), (1, true, 0));
-            // a second use of a row still to load here neither loads nor waits for itself
-            assert_eq!(graphic_request(&library, a.clone(), true), 0);
-            assert_eq!((usage(&a).count(), loads()), (2, 0));
-            // a nested scope is the outer one's
-            with_graphic_loads_deferred(&library, || graphic_request(&library, b.clone(), true));
-            assert_eq!((usage(&b).count(), usage(&b).is_loading(), loads()), (1, true, 0));
-            // a release of a row still to load here: loaded first, then released as at once
-            graphic_request(&library, b.clone(), false);
-            assert_eq!((usage(&b).count(), usage(&b).is_loading(), loads(), unloads()), (0, false, 1, 1));
-        });
-        assert_eq!((usage(&a).count(), usage(&a).is_loading(), loads(), unloads()), (2, false, 2, 1));
-        // outside a scope the first use loads at once
-        graphic_request(&library, b.clone(), true);
-        assert_eq!((usage(&b).count(), usage(&b).is_loading(), loads()), (1, false, 3));
-
-        // If the table changes before the first load finishes, the batch is the last reader.
-        graphic_request(&library, b.clone(), false);
-        with_graphic_loads_deferred(&library, || {
-            graphic_request(&library, b, true);
-            world.install_graphics(GraphicTable::default());
-            release_retired(&library);
-            assert_eq!((loads(), unloads()), (3, 2));
-        });
-        assert_eq!((loads(), unloads()), (4, 3));
-        drop(a);
-        release_retired(&library);
-        assert_eq!(unloads(), 4);
+        let placed = std::thread::scope(|scope| scope.spawn(|| graphics.model(handle, 7)).join().unwrap());
+        assert_eq!((placed, loader.counts()), (model, (0, 0)));
+        load_ahead(&library, row.clone());
+        assert_eq!((graphics.main(handle), loader.counts()), (model, (1, 0)));
     }
 
     #[test]

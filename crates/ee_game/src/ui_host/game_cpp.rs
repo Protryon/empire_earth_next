@@ -1083,8 +1083,6 @@ shims! {
     fn mf_main_group_clear_l20(rec: &FormCallHead) = ui14a_direct::mf_main_group_clear_l20;
     fn post_graphics_all() = gfx_direct::post_graphics_all;
     fn gfx_fade_in(value: u32) = gfx_direct::fade_in;
-    fn mf_media_load(rec: &FormCallHead) = ui14a_direct::mf_media_load;
-    fn mf_old_media_unload(rec: &FormCallHead) = ui14a_direct::mf_old_media_unload;
     fn mf_fps(rec: &FormCallHead) -> f32 = ui15a_direct::mf_fps;
     // EEUIShell.cpp's (shell_calls.rs)
     fn sound_unload_media(sound: SoundObjectHandle) = ui14a_direct::sound_unload_media;

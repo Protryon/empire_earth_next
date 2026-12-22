@@ -114,14 +114,11 @@ fn the_part_scan_walks_depth_first_under_the_combined_transformations() {
 }
 
 #[test]
-fn graphic_media_unload_releases_shared_texture_once() {
+fn an_unload_releases_a_shared_texture_once() {
     use std::sync::Mutex;
-    static SOUNDS: Mutex<Vec<i32>> = Mutex::new(Vec::new());
     static TEXTURES: Mutex<Vec<u64>> = Mutex::new(Vec::new());
     let host = EeGfxGobjHost {
         textures: &Default::default(),
-        sound_load: |s| SOUNDS.lock().unwrap().push(s as i32),
-        sound_unload: |s| SOUNDS.lock().unwrap().push(-(s as i32)),
         load_texture: |_, name, _| {
             AnimatedTextureId::from_raw(match name {
                 "shared" => 1,
@@ -141,20 +138,14 @@ fn graphic_media_unload_releases_shared_texture_once() {
         models: &crate::model_cache::ModelCache::new(),
     };
     let mut row = GraphicDefinition::default();
-    row.sounds[0][0] = 5;
-    row.sounds[1][0] = 7;
-    row.sounds[0][3] = 6;
     row.names[1] = b"shared".as_slice().into();
     row.names[31] = b"shadow".as_slice().into();
     row.names[2 + 2 * 3] = b"own".as_slice().into();
-    let mut obj = LoadedGraphic::default();
-    assert_eq!(obj.load(&row, &load), 0);
+    let obj = LoadedGraphic::load(&row, &load);
     assert_eq!(obj.mTextures[3].unwrap().to_raw(), 3);
     assert_eq!(obj.mTextures[4].unwrap().to_raw(), 1);
     obj.unload(&row, &host, load.models);
-    assert!(obj.mTextures.iter().all(Option::is_none));
     assert_eq!(*TEXTURES.lock().unwrap(), [3, 1, 2]);
-    assert_eq!(*SOUNDS.lock().unwrap(), [5, 7, 6, -5, -7, -6]);
 }
 
 #[test]

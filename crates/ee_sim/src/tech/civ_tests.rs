@@ -355,8 +355,6 @@ enum Event {
     Research(i64),
     Check(i64),
     Node(i64),
-    Sound(i64),
-    Effect(i64),
     Pulse(i64, f32),
     Mining(i32),
     Camouflage,
@@ -481,7 +479,6 @@ impl CivHost for World {
     fn change_player(&mut self, player: i32, change: PlayerChange, _sim_world: &mut crate::World) {
         assert_eq!(player, 1);
         match change {
-            PlayerChange::Media(_) => unreachable!("mock media loads are recorded directly"),
             PlayerChange::MiningLimit(value) => self.log.push(Event::Mining(value)),
             PlayerChange::Technology { technology, allow } => self.log.push(Event::Allow(i64::from(technology), allow)),
         }
@@ -496,14 +493,6 @@ impl CivHost for World {
         if self.researched {
             self.log.push(Event::Node(i64::from(tech)));
         }
-    }
-    fn load_sound(&mut self, player: i32, id: i64, _sim_world: &mut crate::World) {
-        assert_eq!(player, 1);
-        self.log.push(Event::Sound(id))
-    }
-    fn load_effect(&mut self, player: i32, id: i64, _sim_world: &mut crate::World) {
-        assert_eq!(player, 1);
-        self.log.push(Event::Effect(id))
     }
     fn pulse_sight(&mut self, player: i32, unit: i64, radius: f32, _sim_world: &mut crate::World) {
         assert_eq!(player, 1);

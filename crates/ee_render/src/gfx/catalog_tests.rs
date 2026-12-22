@@ -26,13 +26,8 @@ struct Live<'a> {
 }
 
 fn load<'a>(row: &Row, path: Option<&Mutex<FsPath>>, cache: &'a ModelCache) -> Live<'a> {
-    let host = EeGfxGobjHost {
-        textures: &Default::default(),
-        sound_load: |_| {},
-        sound_unload: |_| {},
-        load_texture: |_, _, _| None,
-        release_texture: |_, _| {},
-    };
+    let host =
+        EeGfxGobjHost { textures: &Default::default(), load_texture: |_, _, _| None, release_texture: |_, _| {} };
     let load = EeGfxGobjLoad {
         data_path: path,
         pixel_depth: 32,
@@ -46,8 +41,7 @@ fn load<'a>(row: &Row, path: Option<&Mutex<FsPath>>, cache: &'a ModelCache) -> L
     for (part, name) in row.parts.iter().enumerate() {
         definition.names[3 + 2 * part] = name[..].into();
     }
-    let mut loaded = LoadedGraphic::default();
-    loaded.load(&definition, &load);
+    let loaded = LoadedGraphic::load(&definition, &load);
     Live { cache, model: loaded.mModel, models: loaded.mModels }
 }
 

@@ -148,7 +148,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         );
     }
     fn unit_remove(&mut self, unit: u64, sim_world: &mut crate::World) {
-        eu_more::remove(&mut Simple::for_owner(self.world_owner()), unit, true, sim_world);
+        eu_more::remove(&mut Simple::for_owner(self.world_owner()), unit, sim_world);
     }
     fn random_point_ahead(&mut self, unit: u64, point: &mut [f32; 4], sim_world: &mut crate::World) -> bool {
         let mut out = [0.0f32; 2];

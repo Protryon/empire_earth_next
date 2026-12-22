@@ -630,7 +630,7 @@ pub mod game {
             uck_kinds::game::action_for_owner(self.0, class, unit, sim_world);
         }
         fn complete_space(&mut self, unit: u64, sim_world: &mut crate::World) {
-            cu_body::game::complete_building(self.0, unit, false, true, sim_world);
+            cu_body::game::complete_building(self.0, unit, false, sim_world);
         }
         fn posts(&mut self, pieces: [u64; 2], sim_world: &crate::World) -> [([f32; 3], f32); 2] {
             rec::MapSource::Order

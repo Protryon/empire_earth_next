@@ -675,8 +675,8 @@ pub(crate) fn mf_wall_initialize(rec: &FormCallHead, sim_world: &mut ee_sim::Wor
     let player = ee_sim::world::WorldView::from_world(sim_world)
         .and_then(|w| w.current_player())
         .map_or(0, |player| player.id() as i32);
-    if let Some(owner) = rec.owner.or(rec.scope.owner) {
-        placement::ee_screens_wall_initialize(owner, &form_wall(call_form(rec)), player, sim_world)
+    if rec.owner.or(rec.scope.owner).is_some() {
+        placement::ee_screens_wall_initialize(&form_wall(call_form(rec)), player)
     }
 }
 #[cfg(not(test))]
@@ -689,9 +689,9 @@ pub(crate) fn mf_gate_initialize(rec: &FormCallHead, sim_world: &mut ee_sim::Wor
     }
 }
 #[cfg(not(test))]
-pub(crate) fn mf_wall_terminate(rec: &FormCallHead, sim_world: &mut ee_sim::World) {
-    if let Some(owner) = rec.owner.or(rec.scope.owner) {
-        placement::ee_screens_wall_terminate(owner, &form_wall(call_form(rec)), sim_world)
+pub(crate) fn mf_wall_terminate(rec: &FormCallHead, _: &mut ee_sim::World) {
+    if rec.owner.or(rec.scope.owner).is_some() {
+        placement::ee_screens_wall_terminate()
     }
 }
 #[cfg(not(test))]

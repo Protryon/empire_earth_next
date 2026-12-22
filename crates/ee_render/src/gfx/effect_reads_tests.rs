@@ -300,9 +300,9 @@ fn the_kept_objects_members_and_records() {
     // An effect copies the orbiting parts when it is made, which can be before the graphic is loaded.
     let graphics = w.session.graphics.active();
     let media = GraphicMedia::of(graphics.lookup(w.graphic).unwrap()).unwrap();
-    let parts = std::mem::take(&mut media.loaded().parts);
+    let loaded = media.loaded().take();
     assert_eq!((a.orbital_count(), a.orbital_model(0)), (1, EeGfxModel::NULL));
-    media.loaded().parts = parts;
+    *media.loaded() = loaded;
     let graphic = Gobj::of(graphics, w.graphic).unwrap();
     let (catalog, models) = (graphic.row().catalog(), graphic.row().models().unwrap());
     let on = |model| {
@@ -593,10 +593,10 @@ fn the_first_drawing_of_an_unloaded_graphic_asks_for_its_media_once_and_does_not
         fn want(&self, row: std::sync::Arc<GraphicRow>) {
             self.0.lock().unwrap().push(row);
         }
-        fn load(&self, _: &GraphicRow) -> i32 {
-            panic!("a drawing does not load")
+        fn load(&self, _: &GraphicRow) -> LoadedGraphic {
+            LoadedGraphic { mModel: h(0x7300), ..Default::default() }
         }
-        fn unload(&self, _: &GraphicRow) -> bool {
+        fn unload(&self, _: &GraphicRow, _: LoadedGraphic) {
             panic!("a drawing does not unload")
         }
     }
@@ -606,14 +606,14 @@ fn the_first_drawing_of_an_unloaded_graphic_asks_for_its_media_once_and_does_not
     row.fields.mMediaIndex = 1;
     let handle = table.push_with_media(row, Default::default(), Some(Box::new(GraphicMedia::new(loader.clone()))));
     let graphic = Gobj::of(&table, handle).unwrap();
+    assert!(!graphic.is_loaded());
     assert_eq!(graphic.shared_model(), None);
     assert_eq!(graphic.texture(0), None);
     let asked = std::mem::take(&mut *loader.0.lock().unwrap());
     assert_eq!(asked.len(), 1);
     // What the loading thread does with the row.
-    let media = GraphicMedia::of(&asked[0]).unwrap();
-    media.usage.set_count(1);
-    media.loaded().mModel = h(0x7300);
+    GraphicMedia::of(&asked[0]).unwrap().load(&asked[0]);
+    assert!(graphic.is_loaded());
     assert_eq!(graphic.shared_model(), h(0x7300));
     assert!(loader.0.lock().unwrap().is_empty());
 }

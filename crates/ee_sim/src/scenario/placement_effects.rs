@@ -743,7 +743,7 @@ mod live {
     }
 
     fn finish_building(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
-        units::cu_body::game::complete_building(owner, unit, false, true, sim_world);
+        units::cu_body::game::complete_building(owner, unit, false, sim_world);
     }
 
     fn create_wall(

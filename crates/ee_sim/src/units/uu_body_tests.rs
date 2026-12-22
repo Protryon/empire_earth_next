@@ -4,7 +4,6 @@ use std::collections::BTreeMap;
 
 #[derive(Debug, PartialEq)]
 enum Event {
-    Media(u64, i32, MediaRequest),
     Create,
     Remove(u64, Removal),
     Place(u64),
@@ -358,9 +357,6 @@ impl UbHost for Mock {
             }
         }
     }
-    fn class_media(&mut self, player: u64, unit_type: i32, request: MediaRequest, _sim_world: &mut crate::World) {
-        self.log.push(Event::Media(player, unit_type, request))
-    }
     fn swap_queues(
         &mut self,
         unit: u64,
@@ -413,17 +409,7 @@ fn a_flaming_archer_converts_to_the_plain_class_without_the_power() {
     assert_eq!(h.created[0].class, Some(UnitClassHandle::fixture(31)));
     assert_eq!(*h.visited.borrow(), (0..20).collect::<Vec<_>>());
     assert!(h.stats.is_empty());
-    // Conversion passed a unit handle to the media class lookup, selecting
-    // index zero despite the unit's nonzero class. Check both ordering and slot.
-    assert_eq!(
-        h.log,
-        [
-            Event::Media(PLAYER, 0, MediaRequest::Load(0x7f)),
-            Event::Create,
-            Event::Media(PLAYER, 0, MediaRequest::Unload),
-            Event::Remove(UNIT, Removal::Converted)
-        ]
-    );
+    assert_eq!(h.log, [Event::Create, Event::Remove(UNIT, Removal::Converted)]);
 }
 
 #[test]

@@ -710,10 +710,7 @@ fn with_command(
             let a = sea_new(SewKind::PlaceWall { walls: Vec::new() }, sim_world);
             #[cfg(not(test))]
             if let Some(action) = x::action_ref(a) {
-                action.place_wall(
-                    SewWall { start: (f(3), f(4)), end: (f(5), f(6)), player: l(1), technology: l(2) },
-                    sim_world,
-                );
+                action.place_wall(SewWall { start: (f(3), f(4)), end: (f(5), f(6)), player: l(1), technology: l(2) });
             }
             x::deref(a, sim_world);
         }),

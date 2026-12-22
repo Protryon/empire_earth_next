@@ -2452,12 +2452,8 @@ fn area_graphics_use_the_same_draws_and_cache_with_or_without_presentation() {
     assert_eq!(
         *sink.seen.lock().unwrap(),
         [
-            Load(2),
             Weather(2, vec![[1, 2], [1, 3], [2, 2], [2, 3], [3, 2], [3, 3]]),
-            Unload(2),
-            Load(1),
             Placed(1, [x as f32 + 0.5, y as f32 + 0.5, 2.]),
-            Unload(1),
         ]
     );
 }
@@ -2510,8 +2506,6 @@ fn continent_graphics_refresh_the_area_from_the_explicit_round_input() {
 
 #[derive(Debug, PartialEq)]
 enum GraphicEvent {
-    Load(u32),
-    Unload(u32),
     Weather(u32, Vec<[i32; 2]>),
     Placed(u32, [f32; 3]),
     Between(u32, [u32; 2]),
@@ -2548,8 +2542,6 @@ impl ee_sim::world::game_hooks::OutputSink for Graphics<'_> {
             let index = |id: GraphicEffectId| self.store.shared().graphic_effects.index_of(id.handle());
             let saved = |handle| world.units().get_by_handle(handle).unwrap().rts.mUnitID;
             let event = match request {
-                Load(handle) => GraphicEvent::Load(index(handle)),
-                Unload(handle) => GraphicEvent::Unload(index(handle)),
                 Placed(handle, p) => GraphicEvent::Placed(index(handle), [p.x, p.y, p.z]),
                 Weather(handle, tiles) => GraphicEvent::Weather(index(handle), tiles),
                 Unit(handle, u) => GraphicEvent::Unit(index(handle), saved(u)),
@@ -2601,10 +2593,9 @@ fn graphic_pairs_recheck_the_selection_after_each_delivery() {
         world.scenario_mut().element_mut(s.object).unwrap().as_object_mut().unwrap().mFields.mNearCheck = 0
     });
     s.owner.update(|sim_world| apply_offline(&sink, &mut s.round.victory, pair, false, &mut 0., sim_world).unwrap());
-    use GraphicEvent::{Between, Load, Unload};
     assert_eq!(
         *sink.seen.lock().unwrap(),
-        [Load(3), Between(3, [s.saved, other]), GraphicEvent::Unit(3, s.saved), Unload(3)]
+        [GraphicEvent::Between(3, [s.saved, other]), GraphicEvent::Unit(3, s.saved)]
     );
 }
 

@@ -742,13 +742,6 @@ pub(super) fn sound_release(node: u64) {
     node_dereference(node as P);
 }
 
-pub(super) fn sound_media(id: u32, load: bool) {
-    let sound = crate::preload_media::sound_get(id);
-    if !sound.is_null() {
-        crate::preload_media::sound_use(sound, load);
-    }
-}
-
 /// A missing tile is distinct from a hidden tile when the camera is free.
 pub(super) fn tile_seen([x, y]: [i64; 2], world: &ee_sim::World) -> Option<bool> {
     let view = ee_sim::world::WorldView::from_world(world)?;

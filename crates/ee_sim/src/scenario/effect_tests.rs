@@ -122,15 +122,12 @@ impl Host for World {
     fn object(&mut self, index: i32) -> Option<EeScenarioObjectFields> {
         self.objects.get(&index).map(|o| o.0)
     }
-    fn load_graphic(&mut self, index: u32, _sim_world: &mut crate::World) -> Option<(GraphicEffectId, GraphicKind)> {
-        self.log.push(format!("load {index}"));
+    fn graphic_kind(&mut self, index: u32) -> Option<(GraphicEffectId, GraphicKind)> {
+        self.log.push(format!("graphic {index}"));
         (index != 0).then_some((GraphicEffectId::from_handle(43).unwrap(), GraphicKind::Weather))
     }
     fn weather(&mut self, graphic: GraphicEffectId, tiles: &[[i32; 2]], _sim_world: &mut crate::World) {
         self.log.push(format!("weather {} {tiles:?}", graphic.handle()));
-    }
-    fn unload_graphic(&mut self, graphic: GraphicEffectId, _sim_world: &mut crate::World) {
-        self.log.push(format!("unload {}", graphic.handle()));
     }
     fn area_state(&mut self, index: u32) -> Option<(bool, bool)> {
         self.log.push(if index == 0 { "6".into() } else { format!("6 {index}") });
@@ -407,11 +404,11 @@ fn weather_uses_area_order_and_releases_the_loaded_effect_after_creation() {
     e.mUsesPlaceArea = true;
     e.mPlaceArea = 6;
     execute(&mut w, &e, false, sim_world);
-    assert_eq!(w.calls(), ["load 4", "6 6", "tiles 6", "weather 43 [[7, 4], [1, 9], [7, 4]]", "unload 43"]);
+    assert_eq!(w.calls(), ["graphic 4", "6 6", "tiles 6", "weather 43 [[7, 4], [1, 9], [7, 4]]"]);
     w.log.clear();
     e.mPlacedEffect = 0;
     execute(&mut w, &e, false, sim_world);
-    assert_eq!(w.calls(), ["load 0"]);
+    assert_eq!(w.calls(), ["graphic 0"]);
     assert_eq!(GraphicKind::from_id(0x21), GraphicKind::Pair);
     assert_eq!(GraphicKind::from_id(0x2d), GraphicKind::Marching);
 }

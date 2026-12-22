@@ -471,7 +471,6 @@ pub trait Effect3DHost {
         0.0
     }
     fn storm_ripple(&mut self, _x: f32, _y: f32) {}
-    fn rain_media(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) {}
     fn rain_sounds(&mut self, _r: &crate::gfx::effect_state::EeGfxEffectRecord, _start: bool, _rumble: i32) {}
     /// the particles' world (the tests' hosts that make none: the clock at 0, flat ground everywhere)
     fn particle_tick(&mut self, position: &Ge3DPoint) -> EeGfxParticleTick {
@@ -565,7 +564,8 @@ impl Effect3DHost for EeGfxEffect3DHost<'_> {
         self.ask().complex_position(self.world)
     }
     fn unit_model_media(&mut self) -> i32 {
-        crate::gfx::effect_obj::a_unit_model_media(self.call, self.world)
+        crate::gfx::effect_obj::a_unit_model_media(self.call, self.world);
+        0
     }
     fn unit_scale(&mut self) -> f32 {
         self.unit.with_views(self.world, |v| effect_views::unit_scale(v.source()))
@@ -658,7 +658,7 @@ impl Effect3DHost for EeGfxEffect3DHost<'_> {
         self.unit.with_views(self.world, |v| effect_views::unit_class_scale(v.world, v.source()))
     }
     fn reload_media(&mut self) -> i32 {
-        crate::gfx::effect_obj::a_reload_media(self.unit.token, self.call, self.world)
+        crate::gfx::effect_obj::a_media(self.unit.token, self.call, self.world)
     }
     fn unit_raised_position(&mut self) -> Ge3DPoint {
         self.ask().unit_raised_position(self.world)
@@ -753,9 +753,6 @@ impl Effect3DHost for EeGfxEffect3DHost<'_> {
         let token = self.unit.token;
         let ripple = token.session.graphic_effects.id(13);
         crate::gfx::effect_obj::place(token, ripple, Ge3DPoint::new(x, y, 0.0), self.world);
-    }
-    fn rain_media(&mut self, r: &mut crate::gfx::effect_state::EeGfxEffectRecord) {
-        crate::gfx::effect_obj::a_rain_media(r.storm.sounds)
     }
     fn rain_sounds(&mut self, r: &crate::gfx::effect_state::EeGfxEffectRecord, start: bool, rumble: i32) {
         (self.rain_sounds)(self.call, r, start, rumble, self.world)

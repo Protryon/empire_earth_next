@@ -71,9 +71,6 @@ impl Effect3DHost for Host {
     fn storm_ripple(&mut self, x: f32, y: f32) {
         self.calls.push(format!("ripple {x} {y}"));
     }
-    fn rain_media(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) {
-        self.calls.push("rain media".into());
-    }
     fn rain_sounds(&mut self, _r: &crate::gfx::effect_state::EeGfxEffectRecord, start: bool, rumble: i32) {
         self.calls.push(format!("sounds {start} {rumble}"));
     }

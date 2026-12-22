@@ -295,19 +295,6 @@ pub(crate) fn release_surface(
     crate::rts::graphics::release(graphics, surface);
 }
 
-/// Loads or unloads an `EEMedia` handle (an `EEGraphicObject` or `EEGraphicEffect`).
-pub(crate) fn media_load(p: P, load: bool) -> i32 {
-    crate::preload_media::media_load_inner(p, load)
-}
-
-/// Loads or unloads a sound object by sound-table index.
-pub(crate) fn sound_object_load(id: i32, load: bool) {
-    let s = crate::preload_media::sound_get(id as u32);
-    if !s.is_null() {
-        crate::preload_media::sound_use(s, load);
-    }
-}
-
 /// Only the initialized part of the file can be read, and only during this call.
 pub(crate) fn with_mem_bytes<R>(p: FileHandle, read: impl FnOnce(&[u8]) -> R) -> R {
     p.with(|file| read(file.as_memory().expect("a memory file").state().contents()))
@@ -336,12 +323,6 @@ pub(crate) fn brush_highlight_shown() -> bool {
     }
     #[cfg(test)]
     false
-}
-
-/// Whether unit `u` is a complex unit currently marked as a foundation.
-pub(crate) fn is_foundation(u: P, sim_world: &ee_sim::World) -> bool {
-    let cx = records::complex_of(u, sim_world);
-    cx != 0 && crate::gamecpp::records::with_unit(cx, |rec| rec.complex.mIsFoundation, sim_world)
 }
 
 /// Sets player `pl`'s color and shade color from the player color table at `color_index`.
@@ -456,18 +437,6 @@ pub(crate) fn str_new() -> P {
 /// Frees a text registered by `str_new`.
 pub(crate) fn str_free(p: P) {
     global_objects::WIDE.remove(p);
-}
-
-/// Loads or unloads a player's class media/buttons.
-pub(crate) fn player_class_media(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    pl: P,
-    class_id: i32,
-    op: ee_sim::units::upgrade_media::Request,
-    sim_world: &mut ee_sim::World,
-) {
-    ee_sim::units::upgrade_media::UpgradeRequest::slot(pl as u64, class_id as u32 as usize, op)
-        .submit(owner, sim_world);
 }
 
 /// Sets `gMouse`'s position and clamps to its bounds.
@@ -610,20 +579,6 @@ pub(crate) fn rast_clear(
     }
     #[cfg(test)]
     let _ = (graphics, secondary, screen, rect);
-}
-
-/// Loads or unloads a player's unit-class upgrade media.
-pub(crate) fn pl_upgrade_media(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    pl: P,
-    idx: usize,
-    load: bool,
-    on_demand: i32,
-    sim_world: &mut ee_sim::World,
-) {
-    use ee_sim::units::upgrade_media::Request;
-    let request = if load { Request::Load(on_demand) } else { Request::Unload };
-    ee_sim::units::upgrade_media::UpgradeRequest::slot(pl as u64, idx, request).submit(owner, sim_world);
 }
 
 /// OS window actions on the game window: 0=hide, 1=raise, 2=set_fixed_size, 3=text_input_start.

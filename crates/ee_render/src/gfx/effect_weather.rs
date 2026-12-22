@@ -73,9 +73,9 @@ fn place<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H, p: Ge3DPoint) {
     h.move_to_transformation(r);
 }
 
-/// `Virtual64`: the graphic effect's fall speed, spawn height, density and duration; the rain's sound ids and their
-/// media; the drop or flake model on first use.
-fn settings<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H, x: &mut DrawList) {
+/// `Virtual64`: the graphic effect's fall speed, spawn height, density and duration; the rain's sound ids; the
+/// drop or flake model on first use.
+fn settings(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, x: &mut DrawList) {
     let s = &mut r.storm;
     s.fall_speed = g.param1;
     s.spawn_height = g.param2;
@@ -84,7 +84,6 @@ fn settings<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h
     let rain = r.kind == EE_GFX_EFFECT_KIND_RAIN;
     if rain {
         s.sounds = [g.int_param1 as u32, g.int_param2 as u32, g.int_param3 as u32];
-        h.rain_media(r);
     }
     if r.storm.model.is_null() {
         r.storm.model = if rain { rain_model(x) } else { snow_model(x) };
@@ -227,14 +226,14 @@ pub fn weather<H: Effect3DHost>(
         }
         // 0x4fa291: the settings, then the storm at its tiles' mean with its radius
         EeGfxEffect3DOp::SetUp => {
-            settings(r, g, h, x);
+            settings(r, g, x);
             let p = with_storm(r, |r, l| effect_storm::storm_set_up(r, l, &mut Weather(h)));
             place(r, h, p);
             OK
         }
         // 0x4f7d0f / 0x4fa5f3 after the base's: the settings again, the saved drops respawned
         EeGfxEffect3DOp::Repair => {
-            settings(r, g, h, x);
+            settings(r, g, x);
             let rng = h.effect_random();
             with_storm(r, |r, l| effect_storm::storm_repair(&rng, r, l, &mut Weather(h)));
             OK

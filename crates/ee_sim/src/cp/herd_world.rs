@@ -379,7 +379,6 @@ fn unit_record(w: &crate::World, u: crate::world::UnitView<'_>, r: &mut super::h
     r.herd_animal = w.areas().herd_fields(r.herd).map(|h| h.mAnimal);
     r.player = u.player_in(w).map(|p| p.key());
     r.last_attacker = w.units().handle_of_opt(c.mLastAttacker);
-    r.model = stats.map_or(0, |s| s.model_handle());
     if let Some(k) = u.class_in(w) {
         let f = &k.unit_class().fields;
         r.attack = f.mAttack;
@@ -390,7 +389,6 @@ fn unit_record(w: &crate::World, u: crate::world::UnitView<'_>, r: &mut super::h
     r.initialized = stats.is_some_and(|s| s.fields.mIsInitialized);
     r.has_goal = c.mGoalState.is_some();
     r.regrowing = c.mIsRegrowing;
-    r.b34f = c.mB34F;
 }
 
 /// Retaining a unit is just an arena count. Bind it and read the timers
@@ -549,7 +547,7 @@ pub(crate) fn stage_native(world: &mut crate::World, saved: &super::herd::EeHerd
     Ok(handle)
 }
 
-/// The staged world cannot run a media callback. Restore the same distinct
+/// Restore the same distinct
 /// holders as RepairPointers, including the separate leader and prey links.
 pub(crate) fn link_native(world: &mut crate::World, handle: u64) -> Result<(), &'static str> {
     let mut fields = std::mem::take(world.areas_mut().herd_fields_mut(handle).ok_or("missing native herd")?);
@@ -1265,14 +1263,8 @@ pub mod game {
         fn stand(&mut self, u: u64, x: i32, y: i32, members: &[u32], sim_world: &crate::World) -> bool {
             Self::stand(self, u, EeHerdPoint { mX: x, mY: y }, members, sim_world)
         }
-        fn media(&mut self, media: u64, load: bool, sim_world: &mut crate::World) {
-            self.ctx.assets.areas.object_media(self.owner, media as usize, load, sim_world);
-        }
         fn animal(&mut self, index: i32) -> u64 {
             self.ctx.data.animal_handle(index)
-        }
-        fn animal_media(&mut self, animal: u64) -> u64 {
-            self.ctx.data.animal_media(animal).unwrap_or(0) as u64
         }
         fn flee(&mut self, u: u64, sim_world: &mut crate::World) {
             let class = self.with_unit(u, |w, _| crate::units::rec::unit_class_handle_in(w, u), sim_world).flatten();

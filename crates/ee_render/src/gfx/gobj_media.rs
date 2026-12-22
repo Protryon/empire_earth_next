@@ -11,7 +11,6 @@ use ee_data::tables::GraphicFramePart;
 pub use ee_sim::geom::graphic::frame_maps;
 
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
-use ee_data::media::MediaUse;
 use ee_data::tables::EE_DATA_GRAPHIC_STATES;
 
 use crate::gestate::StageOperation;
@@ -64,7 +63,7 @@ fn player_materials(models: &ModelCache, model: ModelHandle, found: &mut Vec<Pla
     }
 }
 
-/// What the first use of a graphic loads.
+/// What the renderer loads for a graphic.
 #[allow(non_snake_case)]
 #[derive(Default)]
 pub struct LoadedGraphic {
@@ -81,47 +80,33 @@ pub struct LoadedGraphic {
 
 /// Loads and releases a row's media. The game supplies it with the table.
 pub trait GraphicMediaLoader: Send + Sync {
-    /// Load the row on another thread and keep it. Never waits: the caller may hold the World.
+    /// Have [`GraphicMedia::load`] called for the row. Never waits: the caller may hold the World.
     fn want(&self, row: Arc<GraphicRow>);
-    fn load(&self, row: &GraphicRow) -> i32;
-    fn unload(&self, row: &GraphicRow) -> bool;
+    fn load(&self, row: &GraphicRow) -> LoadedGraphic;
+    fn unload(&self, row: &GraphicRow, loaded: LoadedGraphic);
 }
 
-/// The renderer's side of a graphic row.
+/// The renderer's side of a graphic row. Its media is loaded once, by the first one who asks, and stays until the row's
+/// table is replaced and nothing holds the row any more.
 pub struct GraphicMedia {
-    pub usage: MediaUse,
-    /// None once the row is retired and its media released: the loader keeps the renderer's caches alive.
+    /// None once the row is retired: the loader keeps the renderer's caches alive.
     loader: Mutex<Option<Arc<dyn GraphicMediaLoader>>>,
-    loaded: Mutex<LoadedGraphic>,
-    /// Set by the first drawing that found nothing loaded.
-    wanted: AtomicBool,
+    /// None until the load is done.
+    loaded: Mutex<Option<LoadedGraphic>>,
+    asked: AtomicBool,
 }
 
-impl RowMedia for GraphicMedia {
-    fn in_use(&self) -> bool {
-        self.usage.count() != 0
-    }
-}
+impl RowMedia for GraphicMedia {}
 
 impl GraphicMedia {
     pub fn new(loader: Arc<dyn GraphicMediaLoader>) -> Self {
-        Self {
-            usage: Default::default(),
-            loader: Mutex::new(Some(loader)),
-            loaded: Default::default(),
-            wanted: Default::default(),
-        }
+        Self { loader: Mutex::new(Some(loader)), loaded: Default::default(), asked: Default::default() }
     }
 
     /// Media that is loaded already and has no loader.
     #[cfg(test)]
     pub fn with_loaded(loaded: LoadedGraphic) -> Box<dyn RowMedia> {
-        Box::new(Self {
-            usage: Default::default(),
-            loader: Default::default(),
-            loaded: Mutex::new(loaded),
-            wanted: Default::default(),
-        })
+        Box::new(Self { loader: Default::default(), loaded: Mutex::new(Some(loaded)), asked: Default::default() })
     }
 
     /// The media of `row`, in a table the game made.
@@ -130,43 +115,61 @@ impl GraphicMedia {
         media.downcast_ref()
     }
 
-    /// Held only to copy or replace what is loaded, never during a load.
-    pub fn loaded(&self) -> MutexGuard<'_, LoadedGraphic> {
-        self.loaded.lock().unwrap()
+    /// Whether nothing asked for the row before. The one who did sees that it loads.
+    pub fn first_request(&self) -> bool {
+        !self.asked.swap(true, Ordering::Relaxed)
     }
 
-    /// What is loaded, for a drawing. The first drawing of a row that nothing has loaded asks for it and gets nothing
-    /// yet: the row appears in the first frame after its load.
-    pub fn drawn(&self, row: &Arc<GraphicRow>) -> MutexGuard<'_, LoadedGraphic> {
-        if !self.in_use() && !self.wanted.swap(true, Ordering::Relaxed) {
+    /// Have the row loaded, unless someone asked before.
+    pub fn ask(&self, row: &Arc<GraphicRow>) {
+        if self.first_request() {
             let loader = self.loader.lock().unwrap().clone();
             if let Some(loader) = loader {
                 loader.want(row.clone());
             }
         }
+    }
+
+    /// Load the row on this thread, after its first request. The caller holds the row, so that nobody retires it.
+    pub fn load(&self, row: &GraphicRow) {
+        let loader = self.loader.lock().unwrap().clone();
+        if let Some(loader) = loader {
+            // Drawings read `loaded` while they hold the World: load outside it.
+            let loaded = loader.load(row);
+            *self.loaded() = Some(loaded);
+        }
+    }
+
+    /// Held only to read or to replace what is loaded, never during a load.
+    pub fn loaded(&self) -> MutexGuard<'_, Option<LoadedGraphic>> {
+        self.loaded.lock().unwrap()
+    }
+
+    /// What is loaded, for a drawing. The first drawing of a row that nobody asked for asks for it and gets nothing yet:
+    /// the row appears in the first frame after its load.
+    pub fn drawn(&self, row: &Arc<GraphicRow>) -> MutexGuard<'_, Option<LoadedGraphic>> {
+        let loaded = self.loaded();
+        if loaded.is_some() {
+            return loaded;
+        }
+        drop(loaded);
+        self.ask(row);
         self.loaded()
     }
 
-    /// Whether a load or a release panicked. Its handles are not safe to give back.
-    pub fn is_broken(&self) -> bool {
-        self.loaded.is_poisoned()
-    }
-
-    pub fn loader(&self) -> Arc<dyn GraphicMediaLoader> {
-        self.loader.lock().unwrap().clone().expect("a retired graphic is not used again")
-    }
-
-    /// After the last release of a row that nothing can reach any more.
-    pub fn retire(&self) {
-        *self.loader.lock().unwrap() = None;
+    /// Release what a row has loaded that nothing can reach any more.
+    pub fn retire(&self, row: &GraphicRow) {
+        let Some(loader) = self.loader.lock().unwrap().take() else { return };
+        let loaded = self.loaded().take();
+        if let Some(loaded) = loaded {
+            loader.unload(row, loaded);
+        }
     }
 }
 
 #[derive(Clone, Copy)]
 pub struct EeGfxGobjHost<'a> {
     pub textures: &'a crate::renderer::textures::TextureLibrary,
-    pub sound_load: fn(usize),
-    pub sound_unload: fn(usize),
     /// The renderer's texture `name` loaded as `load` asks (`gTextureManager->LoadTexture` and the stage settings
     /// made on it): one use of it; None when its file is not found
     pub load_texture: fn(
@@ -305,16 +308,6 @@ fn texture_load(load: &EeGfxGobjLoad<'_>, has_alpha: bool, mip_maps: bool, drop:
 /// `kMipFilterLinear`.
 const MIP_FILTER_LINEAR: u32 = 2;
 
-fn visit_sounds(row: &GraphicDefinition, visit: fn(usize)) {
-    for part in 0..PARTS {
-        for sounds in row.sounds {
-            if sounds[part] != 0 {
-                visit(sounds[part]);
-            }
-        }
-    }
-}
-
 // The files of a row: the shared model and texture, a texture and a model for each animation, the shadow's two.
 const SHADOW_MODEL: usize = 30;
 const SHADOW_TEXTURE: usize = 31;
@@ -328,62 +321,54 @@ fn model_names(row: &GraphicDefinition) -> [&[u8]; PARTS] {
 }
 
 impl LoadedGraphic {
-    /// Load the shared resources, per-animation resources, sounds and parts.
-    pub fn load(&mut self, row: &GraphicDefinition, load: &EeGfxGobjLoad<'_>) -> i32 {
+    /// Load the shared resources, per-animation resources and parts. A file that is not found leaves its place empty.
+    pub fn load(row: &GraphicDefinition, load: &EeGfxGobjLoad<'_>) -> Self {
+        let mut new = Self::default();
         let host = load.host;
         let f = &row.fields;
-        let mut result = 0;
-        let model_names = model_names(row);
-        let (shared, named) = row_models(&row.names[0], model_names, f);
-        if self.mModel.is_none() && !row.names[0].is_empty() {
-            self.mModel = load_model(load, &shared);
+        let (shared, named) = row_models(&row.names[0], model_names(row), f);
+        if !row.names[0].is_empty() {
+            new.mModel = load_model(load, &shared);
         }
-        if self.mShadowModel.is_none() && !row.names[SHADOW_MODEL].is_empty() {
-            self.mShadowModel = load_model(load, &ModelKey::unshared(&row.names[SHADOW_MODEL]));
-            if self.mShadowModel.is_none() {
-                result = 9;
-            }
+        if !row.names[SHADOW_MODEL].is_empty() {
+            new.mShadowModel = load_model(load, &ModelKey::unshared(&row.names[SHADOW_MODEL]));
         }
         let bias = f.mMipMapBias;
         let drop = mip_levels_to_drop(f.mNumMipLevelsToDrop, load.mip_levels_to_drop, f.mMaxMipLevelsToDrop);
         let d = texture_load(load, f.mHasAlpha, f.mCreateMipMaps, drop, bias);
         let shadow = texture_load(load, true, true, 0, bias);
-        load_texture(host, &mut self.mTexture, &row.names[1], &d);
-        load_texture(host, &mut self.mShadowTexture, &row.names[SHADOW_TEXTURE], &shadow);
+        load_texture(host, &mut new.mTexture, &row.names[1], &d);
+        load_texture(host, &mut new.mShadowTexture, &row.names[SHADOW_TEXTURE], &shadow);
         let identity = GeTransformation::IDENTITY;
         for (part, own) in named.iter().enumerate() {
             let texture = texture_name(row, part);
             if !texture.is_empty() {
-                load_texture(host, &mut self.mTextures[part], texture, &d);
-            } else if self.mTexture.is_some() {
-                self.mTextures[part] = self.mTexture;
+                load_texture(host, &mut new.mTextures[part], texture, &d);
+            } else if new.mTexture.is_some() {
+                new.mTextures[part] = new.mTexture;
             }
-            self.mModels[part] = match own {
+            new.mModels[part] = match own {
                 Some(key) => load_model(load, key),
                 None => {
-                    if let Some(shared_model) = self.mModel {
+                    if let Some(shared_model) = new.mModel {
                         load.models.reference(shared_model);
                     }
-                    self.mModel
+                    new.mModel
                 }
             };
-            if self.mModels[part].is_none() && !model_names[part].is_empty() {
-                result = 9;
-            }
-            if let Some(model) = self.mModels[part] {
-                player_materials(load.models, model, &mut self.colors[part]);
+            if let Some(model) = new.mModels[part] {
+                player_materials(load.models, model, &mut new.colors[part]);
             }
         }
-        visit_sounds(row, host.sound_load);
-        if let Some(shared_model) = self.mModel {
+        if let Some(shared_model) = new.mModel {
             let models = CacheParts(load.models);
-            collect_parts(&models, |m| models.info(m), &mut self.parts, shared_model, &identity);
+            collect_parts(&models, |m| models.info(m), &mut new.parts, shared_model, &identity);
         }
-        result
+        new
     }
 
-    /// Give back every model, texture and sound the load took.
-    pub fn unload(&mut self, row: &GraphicDefinition, host: &EeGfxGobjHost, models: &ModelCache) {
+    /// Give back every model and texture the load took.
+    pub fn unload(mut self, row: &GraphicDefinition, host: &EeGfxGobjHost, models: &ModelCache) {
         if let Some(shadow) = self.mShadowModel.take() {
             models.dereference(shadow);
         }
@@ -403,9 +388,6 @@ impl LoadedGraphic {
         for texture in [self.mTexture.take(), self.mShadowTexture.take()].into_iter().flatten() {
             (host.release_texture)(host.textures, texture);
         }
-        visit_sounds(row, host.sound_unload);
-        self.parts = GraphicParts::default();
-        self.colors = Default::default();
     }
 
     /// `SetGroupColor(color, part)`: the player's colour for the model of animation `part`.
