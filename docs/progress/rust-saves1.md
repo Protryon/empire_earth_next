@@ -14,6 +14,7 @@ looked for more by reading every record that `ee_sim`'s `World` reaches.
 | A player's population bonus and gatherer limit set by a scenario trigger, and the instant building cheat | 0.298 |
 | The lock on an epoch under research (`ai.tech_allowed`), and the next epoch's technologies came out as available | 0.298 |
 | A calamity whose caster or target had died was dropped | saves written since the fix, no new version |
+| The exhausted resource whose load a citizen still carries, which decides the drop site's bonus | saves written since the fix, no new version |
 | The AI's last scan: home resources, enemy buildings, the order of the sorted forests | AI block 7 |
 | The militia and naval flight intervals of the AI's reflexes | AI block 7 |
 | The first deadline of the AI's micro step, in a game saved before it was set | all saves |
@@ -25,12 +26,16 @@ Older saves load as before. In a save of 0.283 or later the two calamity fixes a
 
 ## Declared changes of the played game
 
-These two change a game that is never saved. Both are intended.
+These three change a game that is never saved. All are intended.
 
 - A micro turn starts with an empty step cache (`6785d7c4d6`). It used to read what the last full step had cached, which
   a loaded game does not have.
 - Boom's soldiers follow their guard again after a recovery operation. They used to ignore its orders for the rest of
   the game.
+- `ai.place` finds sites for docks, naval yards and the space buildings in its "classic" mode. The original collected
+  the shore tiles in the build manager's first turn. After that manager was removed only a load collected them, so the
+  mode found no such site in a game that was never loaded. They are now collected at the first search. Of the scripts,
+  only `verbs.build` asks this way, and not for docks.
 
 ## Census: fields that need an argument
 
