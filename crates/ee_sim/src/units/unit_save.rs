@@ -337,6 +337,13 @@ fn save_final_fields<H: Writer>(w: &mut W<'_, H>, cx: &EeUnitsComplexUnitFields,
         let blocker = w.host.id(SavedId::BlockingUnit);
         r = w.ulong(blocker);
     }
+    if r == 0 && crate::save_versions::EESaveHasUnitRoll(inp.major, inp.minor) {
+        r = chain!(
+            w.float(get!(cx, mRoll)),
+            w.bool(flag!(cx, mIsPacked)),
+            w.bool(flag!(cx, mHasShiftQueuedBuild)),
+        );
+    }
     if r == 0 && inp.live_state != 0 {
         r = chain!(
             w.float(get!(cx, mAnimationFraction)),

@@ -461,6 +461,13 @@ pub(super) fn complex_load_rest<H: Loader, C: RecordAccess<EeUnitsComplexUnitFie
             rd.host.link(Link::BlockingUnit, rd.value as u32, sim_world);
         }
     }
+    if r == 0 && crate::save_versions::EESaveHasUnitRoll(major, minor) {
+        r = chain!(
+            rd_float!(sim_world, rd, cx, mRoll),
+            rd_bool!(sim_world, rd, cx, mIsPacked),
+            rd_bool!(sim_world, rd, cx, mHasShiftQueuedBuild),
+        );
+    }
     r
 }
 
