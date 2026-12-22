@@ -882,7 +882,9 @@ mod tests {
     #[test]
     fn new_game_clears_the_per_game_statics() {
         let mut world = crate::World::new();
+        trace_spend(&world, 5, 6, &[0, 0, 175, 0, 0]);
         counters(&world, 5, |c| {
+            assert_eq!(c.spend[6], [0, 0, 175, 0, 0]);
             c.lost[0] = 3;
             c.income[2] = 7;
             c.next_stats = 30000;
@@ -898,6 +900,7 @@ mod tests {
         ee_ai_new_game(&mut world);
         assert!(!world.reflexes.too_soon(5, true, 5001, 4000));
         counters(&world, 5, |c| {
+            assert_eq!(c.spend, [[0; 5]; 8]);
             assert_eq!((c.lost, c.income[2], c.next_stats, c.profile_sum), ([0; 3], 0, 0, 0));
         });
         assert_eq!(with_stats(&world, |s| s.next_hash), 0);

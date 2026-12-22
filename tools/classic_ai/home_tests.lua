@@ -1,5 +1,7 @@
 -- Run from the repository root with Lua. Exercise Classic's managers
 -- directly, with a small town and the engine orders recorded below.
+package.path = "data/ai/?.lua;" .. package.path
+local ERA = require("lib.era")
 local root = "data/ai/classic_lua/"
 local function load_classic(module)
     local value = dofile(root .. module .. ".lua")
@@ -27,9 +29,9 @@ local V = load_classic("civ")
 local dog = "domestic_wolf"
 local units, records, tech, crew = {}, {}, {}, {}
 local started, unfinished
-local view = {time=1, epoch=0, town_x=10, town_y=10, stock={food=800, wood=600, gold=0, iron=0, stone=0}}
+local view = {time=1, epoch=0, era=ERA.prehistoric, town_x=10, town_y=10, stock={food=800, wood=600, gold=0, iron=0, stone=0}}
 local function fresh()
-    return {spears={}, cp={explore_enabled=false}, t={difficulty=1, personality={}, behavior={
+    return {spears={}, cp={explore_enabled=false}, t={epoch_count=ERA.space + 1, difficulty=1, personality={}, behavior={
         drop_off_distance=6, units_per_temple=1, temple_max=5, num_land_explorers=1}}}
 end
 ai = {}
@@ -110,10 +112,10 @@ assert(trained == 3, "train the first affordable dog while still in Prehistoric"
 view.time = view.time + 180000
 scout(m)
 assert(trained == 3, "do not replace a dead dog")
-m, view.epoch = fresh(), 1
+m, view.epoch, view.era = fresh(), 1, ERA.stone
 scout(m)
 assert(trained == 3, "do not place a new opening scout order after Stone")
-view.time, view.stock.food, view.epoch = saved_time, saved_stock, 0
+view.time, view.stock.food, view.epoch, view.era = saved_time, saved_stock, 0, ERA.prehistoric
 records[9] = nil
 
 -- On islands a town can train citizens for its own garrison.
@@ -169,7 +171,7 @@ mine(11, 0)
 threatened, unfinished = false, true
 mine(11, 0)
 unfinished = false
-view.epoch = 1
+view.epoch, view.era = 1, ERA.stone
 mine(1, 1) -- the usual long-distance drop still works
 local fits = helper(settle, "storage_fits")
 assert(fits(C.settlement, records[90], 12, 10, 6, true, false), "a blocked edge still allows ordinary storage")
@@ -192,7 +194,7 @@ do
     local function pending(existing, deathmatch, expected)
         local town = fresh()
         town.t.deathmatch = deathmatch
-        local v = {epoch=2, time=1}
+        local v = {epoch=2, era=ERA.copper, time=1}
         units[C.temple], records[5] = {5}, busy
         R.begin_step(v)
         R.add_costs(town, {wood=10, stone=5}, 1)
@@ -253,7 +255,7 @@ function B.queue(_, _, k)
     orders = orders + 1
 end
 m, orders = fresh(), 0
-view.epoch, view.town_x, view.time = 2, -1, 125000
+view.epoch, view.era, view.town_x, view.time = 2, ERA.copper, -1, 125000
 m.t.personality.demand_split = true
 m.t.personality.floor_k = {food=0, wood=0, stone=0, gold=0, iron=0}
 local rm = R.state(m)
@@ -340,7 +342,7 @@ function R.class_of(name) return classes[name] end
 function R.drop_near() return true end
 function R.gatherers() return 0 end
 function R.enemy_near() return false end
-view.epoch, view.town_x, view.town_y = 0, 20, 20
+view.epoch, view.era, view.town_x, view.town_y = 0, ERA.prehistoric, 20, 20
 m = fresh()
 records[201] = {id=201, type="hippo", x=21, y=20, amount=290}
 records[202] = {id=202, type="elephant", x=22, y=20, amount=290}
@@ -388,7 +390,7 @@ do
     end
     function ai.stop() error("a farmer was stopped to cover the iron shortage") end
     for _, time in ipairs({4602581, 4612841}) do
-        local now = {time=time, epoch=2, town_x=35, town_y=70}
+        local now = {time=time, epoch=2, era=ERA.copper, town_x=35, town_y=70}
         R.begin_step(now)
         assign(now, state)
     end
@@ -405,7 +407,7 @@ do
     local assign = helper(E.update, "assign_gatherers")
     local release = helper(assign, "rebalance")
     local fallback = helper(assign, "assign_idle_gatherers")
-    local now, state = {time=4912410, epoch=3}, fresh()
+    local now, state = {time=4912410, epoch=3, era=ERA.bronze}, fresh()
     R.begin_step(now)
     state.t.personality.moves_per_cycle = 1
     local jobs = R.state(state)
@@ -436,7 +438,7 @@ print("Classic fallback trace checks passed")
 -- batch of miners went to a tree during the wood demand pass.
 do
     local assign = helper(E.update, "assign_gatherers")
-    local now, state = {time=3711574, epoch=2}, fresh()
+    local now, state = {time=3711574, epoch=2, era=ERA.copper}, fresh()
     R.begin_step(now)
     state.t.personality.moves_per_cycle = 3
     local jobs = R.state(state)

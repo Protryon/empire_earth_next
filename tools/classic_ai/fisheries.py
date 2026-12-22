@@ -72,7 +72,7 @@ def summary(lines, seat, end=None, *, start=0):
                 if result["first_sunk_ms"] is None:
                     result["first_sunk_ms"] = ms
                 result["last_sunk_ms"] = ms
-        elif msg.startswith("next next.print classic_lua sea.withdraw "):
+        elif msg.startswith(("next next.print classic_lua sea.withdraw ", "- next.print classic_lua sea.withdraw ")):
             boat = game_log.kv(msg)["boat"]
             result["boat_withdrawals"] += 1
             last = returned.pop(boat, None)

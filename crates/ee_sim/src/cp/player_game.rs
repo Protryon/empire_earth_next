@@ -996,19 +996,63 @@ impl DamageTaken {
     }
 }
 
+/// Keep only the balances when spending traces are enabled. The actual
+/// debits include cost scaling and payments made with the other metal.
+struct Spending {
+    owner: super::Owner,
+    before: [i32; 7],
+}
+
+impl Spending {
+    fn start(world: &crate::World, buyer: &crate::world::Player) -> Option<Self> {
+        let id = buyer.raw_id();
+        let session = buyer.ai_session();
+        (id < 64
+            && crate::ai::personality::trace_on(session)
+            && session.switches_for(world.data().clone()).experiment(u64::from(id), "spending"))
+        .then(|| Self { owner: super::Owner::Player(buyer.as_handle()), before: buyer.saved.mResourceCaps })
+    }
+
+    fn finish(self, world: &crate::World, kind: i32) {
+        let buyer = self.owner.select_in(world).expect("payment owner");
+        let after = buyer.saved.mResourceCaps;
+        let cost = std::array::from_fn(|r| self.before[r + 2].wrapping_sub(after[r + 2]));
+        crate::ai::next_game::trace::trace_spend(world, buyer.raw_id(), kind, &cost);
+    }
+}
+
 /// The payment notification closes before the purchased improvement is queued.
+/// Event capture and the game log can each be enabled independently.
+pub(crate) struct ImprovementPayment {
+    capture: Option<EeCpPlaceScope>,
+    spending: Option<Spending>,
+}
+
+impl ImprovementPayment {
+    pub(crate) fn finish_event(self, world: &crate::World) {
+        if let Some(spending) = self.spending {
+            spending.finish(world, 6); // improve in the spending report
+        }
+        if let Some(capture) = self.capture {
+            capture.finish_event(world);
+        }
+    }
+}
+
 pub(crate) fn improvement_scope(
     world: &crate::World,
     player: u64,
     class: UnitClassHandle,
     index: i32,
-) -> Option<EeCpPlaceScope> {
+) -> Option<ImprovementPayment> {
     let buyer = world.player_by_handle(player).filter(|p| p.is_computer())?;
-    let mut scope = pc::event_in(world, &buyer.ai_session().recording, player, cpev::PAY_IMPROVEMENT)?;
-    let unit_type = ClassView::from_world_handle(world, class).map_or(-1, |c| c.unit_type() as i32);
-    scope.word(unit_type as u32);
-    scope.word(index as u32);
-    Some(scope)
+    let mut capture = pc::event_in(world, &buyer.ai_session().recording, player, cpev::PAY_IMPROVEMENT);
+    if let Some(scope) = &mut capture {
+        let unit_type = ClassView::from_world_handle(world, class).map_or(-1, |c| c.unit_type() as i32);
+        scope.word(unit_type as u32);
+        scope.word(index as u32);
+    }
+    Some(ImprovementPayment { capture, spending: Spending::start(world, buyer) })
 }
 
 /// A payment cannot invoke a controller callback. Resolve the override,
@@ -1030,18 +1074,12 @@ pub(crate) fn pay_in(world: &mut crate::World, player: u64, tech: u64, unit_type
         {
             return;
         }
-        (id < 64
-            && crate::ai::personality::trace_on(session)
-            && session.switches_for(world.data().clone()).experiment(u64::from(id), "spending"))
-        .then_some((id, epoch, buyer.saved.mResourceCaps))
+        Spending::start(world, buyer).map(|payment| (payment, epoch))
     } else {
         None
     };
     crate::units::player_econ::game::pay_in(world, player, tech, unit_type, fraction);
-    let Some((id, epoch, before)) = trace else { return };
-    let buyer = world.player_by_handle(player).expect("payment owner");
-    let after = buyer.saved.mResourceCaps;
-    let cost = std::array::from_fn(|r| before[r + 2].wrapping_sub(after[r + 2]));
+    let Some((payment, epoch)) = trace else { return };
     let facts = crate::tech::tree_objects::from_handle(tech as i64)
         .and_then(|id| world.tech().node_data(id))
         .map(|data| data.fields.mUnitClass)
@@ -1052,7 +1090,7 @@ pub(crate) fn pay_in(world: &mut crate::World, player: u64, tech: u64, unit_type
             let military = f.mIsAttackUnit || f.mIsDefenseUnit;
             (f.mCategory, super::player_world::building(f.mCategory), military)
         });
-    crate::ai::next_game::trace::trace_spend(world, id, ops::pay_kind(epoch, facts), &cost);
+    payment.finish(world, ops::pay_kind(epoch, facts));
 }
 
 // ---------------------------------------------------------------------------------------------------------------
