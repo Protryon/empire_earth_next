@@ -4,6 +4,7 @@
 #![allow(non_camel_case_types)]
 mod allocator;
 mod ffi;
+pub mod sort;
 mod stack;
 
 use allocator::lua_allocate;
