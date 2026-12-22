@@ -548,7 +548,7 @@ impl EffectId {
         enum Retirement {
             Live,
             Destroy,
-            Queued(&'static EffectOwner, EeGfxEffectHead),
+            Queued(&'static EffectOwner, EeGfxEffectHead, Option<Box<ee_sim::geom::farm::FarmGeometry>>),
         }
         let retirement = arena::with(self, |fx| {
             fx.head.references -= 1;
@@ -572,12 +572,16 @@ impl EffectId {
                 to_unit: std::mem::take(&mut h.to_unit),
                 ..Default::default()
             };
-            Retirement::Queued(fx.units, links)
+            Retirement::Queued(fx.units, links, fx.farm.take())
         });
         // A last unit dereference may reenter the manager. Never hold the effect
         // borrow or the queue lock while invoking those callbacks.
         match retirement {
-            Retirement::Queued(units, links) => {
+            Retirement::Queued(units, links, farm) => {
+                // The simulation is done with the field now, not when the renderer has drawn it.
+                if let Some(farm) = farm {
+                    farm.end(links.unit.handle(), sim_world);
+                }
                 release_targets(units, &links, sim_world);
                 release_attachment(units, &links, sim_world);
             }
@@ -619,7 +623,9 @@ fn destroy(e: EffectId, fx: &mut Effect, mut system: Option<&mut System>, sim_wo
         models[0] = fx.record.storm.model;
     }
     if k == kind::FARM {
-        drop(fx.farm.take());
+        if let Some(farm) = fx.farm.take() {
+            farm.end(fx.head.unit.handle(), sim_world);
+        }
         models[1] = fx.record.farm.ground;
         models[2] = fx.record.farm.ground_copy;
         models[3] = fx.record.farm.crops_copy;

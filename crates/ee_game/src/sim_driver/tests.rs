@@ -104,10 +104,12 @@ fn a_local_ai_keeps_real_opponents_and_requires_a_new_game() {
     let (result, game, _) = parse(&["--opponent-civ", "Byzantine Rome", "--local-ai", "classic", "--ai", "1"]);
     assert_eq!(result, Command::Run);
     assert_eq!(game.opponent_civ, "Byzantine Rome");
+    // a name that the game does not know may be a mod's: the start of the game tells (`sim_host`)
+    let (result, ..) = parse(&["--opponent-civ", "unlisted", "--local-ai", "classic", "--ai", "1"]);
+    assert_eq!(result, Command::Run);
     for bad in [
         &["--opponent-civ", "Byzantine Rome", "--ai", "1"][..],
         &["--opponent-civ", "Byzantine Rome", "--local-ai", "classic", "--ai", "2"],
-        &["--opponent-civ", "unlisted", "--local-ai", "classic", "--ai", "1"],
     ] {
         assert!(matches!(parse(bad).0, Command::Bad(_, 64)));
     }

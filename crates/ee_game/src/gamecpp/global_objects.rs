@@ -116,6 +116,7 @@ pub const gU52A280: &[u8] = b"een1ve1s_";
 /// Version 293 preserves existing farm surfaces when the terrain changes.
 /// Version 294 holds the ids of the rows whose numbers the file uses.
 /// Version 295 retains whether a goal is inactive.
+/// Version 296 holds the units that a player's civilization has in the place of others.
 pub static kSaveGameMajorVersion: u32 = ee_sim::save_versions::CURRENT.0;
 /// See [`kSaveGameMajorVersion`].
 pub static kSaveGameMinorVersion: u32 = ee_sim::save_versions::CURRENT.1;
@@ -1212,7 +1213,7 @@ mod tests {
             assert!(*offset < *size * EE_GAME_STORAGE_FACTOR, "{name} exceeds {object}");
         }
 
-        assert_eq!(kSaveGameMinorVersion, 295);
+        assert_eq!(kSaveGameMinorVersion, 296);
     }
 
     type Layout = std::collections::HashMap<String, (u64, std::collections::HashMap<String, u64>)>;

@@ -1290,7 +1290,7 @@ impl ViewInputs {
         let first = first.and_then(price);
         let second = second.and_then(price);
         let mut candidates = Vec::new();
-        for (c, node) in available_units(world, tr) {
+        for (c, node) in world.available_units(player, tr) {
             let Some(class) = crate::ai::names_db::class_at(world, c) else { continue };
             let Some(data) = store.node_data(node) else { continue };
             let cf = &class.unit_class().fields;
@@ -2199,33 +2199,6 @@ fn run_orders(store: &WorldStore, session: &Session, me: CpHandle, orders: &Valu
             edit_state(store, me, |s| s.results.extend(results));
         }
     }
-}
-
-/// The classes `tree` can make now with the node that makes each, by class. A class's node is the one the tree has
-/// for its technology. The walk starts from the nodes: few of them pass, and a class is only looked at then.
-fn available_units(world: &crate::World, tree: crate::ids::TechTreeId) -> Vec<(i32, crate::ids::TechNodeId)> {
-    let store = world.tech();
-    let mut units = Vec::new();
-    for &epoch in store.tree_fields(tree).epochs() {
-        let nodes = store.lists(epoch).into_iter().flat_map(|lists| lists.nodes.values());
-        for &node in std::iter::once(&epoch).chain(nodes) {
-            // most nodes fail on their own flag, before their data is read
-            if !store.node(node).is_some_and(|n| n.fields.mIsAvailable) {
-                continue;
-            }
-            let Some(data) = store.node_data(node).map(|d| &d.fields).filter(|d| d.mMakesUnit) else { continue };
-            if !store.is_available(node) || store.is_obsolete(node) {
-                continue;
-            }
-            let class = crate::ai::names_db::class_at(world, data.mUnitClass);
-            if class.is_some_and(|c| store.tree_get(tree, c.technology() as i32) == Some(node)) {
-                units.push((data.mUnitClass, node));
-            }
-        }
-    }
-    units.sort_by_key(|&(class, _)| class);
-    units.dedup();
-    units
 }
 
 /// Owned inputs for one strategy step. A VM can invoke arbitrary bindings

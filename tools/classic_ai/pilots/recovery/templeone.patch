@@ -1,0 +1,9 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -602,5 +602,5 @@
+         if u.queue == 0 then free = free + 1 end
+     end
+-    local places = free
++    local places = free == #units and 1 or 0
+     if places >= count then return count end
+     local share, reserve = M.reserve_share(view, memory)

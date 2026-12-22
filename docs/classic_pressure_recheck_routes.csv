@@ -1,0 +1,10 @@
+seed,seat,orders,assignments_start,assignments_crossing,assignments_destination,assignments_clear,before_contact_start,before_contact_crossing,before_contact_destination,before_contact_clear,toward_or_sideways,group_toward_or_sideways,final_militia
+647,2,46,1730,101,0,135,11,0,0,1,4,3,22
+649,1,10,149,21,0,54,7,0,0,0,1,0,8
+653,2,30,464,22,0,147,44,0,0,11,10,9,62
+655,2,41,184,43,17,123,36,2,0,3,30,23,53
+657,1,15,124,4,0,69,5,0,0,0,4,4,13
+658,1,21,216,11,4,16,17,2,0,2,10,7,31
+659,2,76,414,47,0,268,25,4,0,4,17,14,57
+660,2,13,64,0,0,72,11,0,0,2,1,0,16
+657,2,1,7,0,0,0,5,0,0,0,0,0,6

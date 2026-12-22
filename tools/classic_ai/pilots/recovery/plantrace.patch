@@ -1,0 +1,21 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -219,7 +219,9 @@
+ -- Place storage against the resource. A diagonal corner still makes
+ -- some of the six gatherers walk between deliveries.
+-local function drop_site(view, memory, class, target, radius)
++local function drop_site(view, memory, class, target, radius, planned)
+     local align = B().patch_drop(memory, class)
+-    local metal = target.kind == "iron" or target.kind == "gold"
++    -- Only the periodic search reconsiders a stalled gold site. The
++    -- gatherer working a distant patch can still build beside it.
++    local metal = target.kind == "iron" or (planned and target.kind == "gold")
+     local blocked = align and metal and B().blocked_tiles(view, memory, class) or nil
+     local function inspect(x, y)
+@@ -298,5 +300,5 @@
+         return
+     end
+-    local x, y = drop_site(view, memory, storage, best, 5)
++    local x, y = drop_site(view, memory, storage, best, 5, true)
+     if x == nil then
+         R.claim_expand(view, memory)
