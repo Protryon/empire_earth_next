@@ -943,7 +943,7 @@ fn owned_order_addresses_and_slot_order_survive_growth_and_removal() {
     assert_eq!((handle, kind), (address, kind::SPECIAL_ATTACK));
     assert_eq!((fields.mPlayerNumber, links.mTargetUnit), (4, 103));
     let active = &db.active;
-    assert_eq!(Arc::as_ptr(&active[0].owned.data).addr(), address);
+    assert_eq!(active[0].owned.handle, address);
     db.clear_active();
     assert_eq!(db.active_count(), 0);
 }
