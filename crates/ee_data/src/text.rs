@@ -23,6 +23,14 @@ impl Failure {
     }
 }
 
+impl std::fmt::Display for Failure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&String::from_utf8_lossy(&self.text))
+    }
+}
+
+impl std::error::Error for Failure {}
+
 pub type Res<T> = Result<T, Failure>;
 
 #[macro_export]
@@ -122,9 +130,27 @@ pub struct Csv {
     pub row_lines: Vec<i64>,
 }
 
+/// How a CSV record breaks RFC 4180's quoting.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum QuotingError {
+    Unterminated,
+    TextAfterQuote,
+}
+
+impl std::fmt::Display for QuotingError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            QuotingError::Unterminated => "unterminated quoted field",
+            QuotingError::TextAfterQuote => "text after a closing quote",
+        })
+    }
+}
+
+impl std::error::Error for QuotingError {}
+
 /// A record's quoting as RFC 4180 has it (the `csv` crate reads past these): a quoted field closes, and only a
-/// comma or the line's end follows its closing quote. `raw` is the record's text; its errors are "what".
-fn check_quoting(raw: &[u8]) -> Result<(), &'static str> {
+/// comma or the line's end follows its closing quote. `raw` is the record's text.
+fn check_quoting(raw: &[u8]) -> Result<(), QuotingError> {
     let mut i = 0;
     let mut field_start = true;
     while i < raw.len() {
@@ -132,7 +158,7 @@ fn check_quoting(raw: &[u8]) -> Result<(), &'static str> {
             i += 1;
             loop {
                 match raw.get(i) {
-                    None => return Err("unterminated quoted field"),
+                    None => return Err(QuotingError::Unterminated),
                     Some(b'"') if raw.get(i + 1) == Some(&b'"') => i += 2,
                     Some(b'"') => break,
                     Some(_) => i += 1,
@@ -140,7 +166,7 @@ fn check_quoting(raw: &[u8]) -> Result<(), &'static str> {
             }
             i += 1;
             if !matches!(raw.get(i), None | Some(b',' | b'\r' | b'\n')) {
-                return Err("text after a closing quote");
+                return Err(QuotingError::TextAfterQuote);
             }
             continue;
         }
@@ -200,7 +226,7 @@ pub fn parse_csv(text: &[u8]) -> Res<Csv> {
         line += body[counted..at].iter().filter(|&&c| c == b'\n').count() as i64;
         counted = at;
         if let Err(what) = check_quoting(&body[at..end]) {
-            fail!("line ", line, ": ", what);
+            fail!("line ", line, ": ", what.to_string());
         }
         cells.extend_from_slice(record.as_slice());
         rows.push(
@@ -431,7 +457,7 @@ pub fn quote_text(bytes: &[u8]) -> Vec<u8> {
     out
 }
 
-/// An id: a lowercase letter, then a-z, 0-9 or _ (tools/eedata/ids.py ID_RE).
+/// An id: a lowercase letter, then a-z, 0-9 or _ (tools/eedata/tables.py ID_RE).
 pub fn is_id(s: &[u8]) -> bool {
     !s.is_empty()
         && s[0].is_ascii_lowercase()

@@ -82,6 +82,31 @@ pub trait FsFile {
     }
 }
 
+/// Reads the `length` bytes a file claims to have into `out`, which is emptied first and grows only as they arrive: a
+/// length from a damaged file must not reserve memory for bytes that are not there. At least one read, also of
+/// nothing. `read` is the file's byte or text read; `short` the error of a file that ends before.
+pub(crate) fn read_claimed(
+    out: &mut Vec<u8>,
+    length: usize,
+    short: Error,
+    mut read: impl FnMut(&mut [u8]) -> Result<usize>,
+) -> Result<()> {
+    const STEP: usize = 64 * 1024;
+    out.clear();
+    loop {
+        let start = out.len();
+        let n = (length - start).min(STEP);
+        out.try_reserve(n).map_err(|_| Error::Failed)?;
+        out.resize(start + n, 0);
+        if read(&mut out[start..])? != n {
+            return Err(short);
+        }
+        if out.len() == length {
+            return Ok(());
+        }
+    }
+}
+
 /// The writing half of `FsFile`.
 pub trait FsWrite {
     /// Writes the bytes; how many were written.

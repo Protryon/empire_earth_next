@@ -1,0 +1,68 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -623,6 +623,22 @@
+     end
+ end
+
++-- A ring under attack has no safe work left. Once per blocked
++-- foundation, try a smaller Granary near town without adding builders
++-- to the dangerous site. Normal queues, staff and vacancy checks apply.
++local function blocked_ring(view, memory, rm, farm)
++    if memory.t.deathmatch or view.stock.food >= 2 * (U().cost(C.citizen).food or 0)
++        or view.stock.wood < 2 * (U().cost(C.granary).wood or 0) then return end
++    local fields = ai.units{type = farm, built = false, limit = 12}
++    if #fields < 4 or #fields >= 12 or rm.relief_field == fields[1] or #R.farms(memory, false, 1) > 0 then return end
++    local request = B().queue(view, memory, C.granary, true, false)
++    if request then
++        request.relief_field = fields[1]
++        rm.relief_field, rm.granary_more_t = fields[1], view.time
++        print(string.format("classic_lua granary.blocked id=%d fields=%d", fields[1], #fields))
++    end
++end
++
+ -- EECPRMSplitByDemand: half the personality's floors first, the rest by the shortfall (demand less stock) plus a
+ -- quarter of the demand, capped by the capacity; what the caps leave goes to the heaviest with room
+ local function split_by_demand(view, memory)
+@@ -713,7 +729,9 @@
+             more = "building"
+             backup_granary(view, memory, rm)
+         elseif view.time - (rm.granary_more_t or -60000) < 60000 then more = "cooldown"
+-        elseif #ai.units{type = farm, built = false, limit = 4} >= 4 then more = "unfinished"
++        elseif #ai.units{type = farm, built = false, limit = 4} >= 4 then
++            more = "unfinished"
++            blocked_ring(view, memory, rm, farm)
+         else
+             more = "request"
+             rm.granary_more_t = view.time
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -837,7 +837,14 @@
+         return false
+     end
+     local x, y, fid = req.x, req.y, nil
+-    if req.backup_of then
++    if req.relief_field then
++        local field = R.unit(req.relief_field)
++        if not field or field.built or #R.farms(memory, false, 1) > 0 or #R.farms(memory, true, 1) > 0 then
++            print("classic_lua granary.skip id=" .. req.relief_field .. " reason=reopened")
++            return true
++        end
++        x, y = find_granary_site(view, memory, true)
++    elseif req.backup_of then
+         local original = R.unit(req.backup_of)
+         if original and (original.built or original.hp > 1) then return true end
+         x, y = find_granary_site(view, memory, true)
+@@ -858,11 +865,11 @@
+         if class == C.granary and epoch_queue > 0 and R.site_budget_spent() and not memory.bm.granary_retry then
+             memory.bm.granary_first = epoch_queue
+         end
+-        if req.backup_of then
++        if req.backup_of or req.relief_field then
+             -- Retry a search interrupted by the budget. A completed
+             -- search with no local site must not expand the claim.
+             if R.site_budget_spent() then return false end
+-            print("classic_lua granary.skip id=" .. req.backup_of .. " reason=no_home_site")
++            print("classic_lua granary.skip id=" .. (req.backup_of or req.relief_field) .. " reason=no_home_site")
+             return true
+         end
+         -- no site: with the claim range a farm, granary or settlement claims more land

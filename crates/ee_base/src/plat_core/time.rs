@@ -97,7 +97,7 @@ pub fn time_factor() -> (u32, u32) {
 /// Asks for a system timer resolution of `milliseconds` (Windows; nothing elsewhere). Pair with [`end_period`].
 pub fn begin_period(milliseconds: u32) {
     #[cfg(windows)]
-    // SAFETY: no pointers.
+    // SAFETY: a plain integer; a period out of range is refused
     unsafe {
         windows_sys::Win32::Media::timeBeginPeriod(milliseconds);
     }
@@ -108,7 +108,7 @@ pub fn begin_period(milliseconds: u32) {
 /// Ends a [`begin_period`].
 pub fn end_period(milliseconds: u32) {
     #[cfg(windows)]
-    // SAFETY: no pointers.
+    // SAFETY: a plain integer; a period out of range is refused
     unsafe {
         windows_sys::Win32::Media::timeEndPeriod(milliseconds);
     }
@@ -121,7 +121,7 @@ pub fn end_period(milliseconds: u32) {
 pub fn local_time() -> DateTime {
     use windows_sys::Win32::Foundation::SYSTEMTIME;
     let mut time = std::mem::MaybeUninit::<SYSTEMTIME>::uninit();
-    // SAFETY: `time` is written by `GetLocalTime`.
+    // SAFETY: `GetLocalTime` always writes the whole `SYSTEMTIME` it is given
     let time = unsafe {
         windows_sys::Win32::System::SystemInformation::GetLocalTime(time.as_mut_ptr());
         time.assume_init()
@@ -143,7 +143,7 @@ pub fn local_time() -> DateTime {
 pub fn local_time() -> DateTime {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
     let seconds = now.as_secs() as libc::time_t;
-    // SAFETY: `local` is stack-allocated and writable; `seconds` is readable.
+    // SAFETY: `tm` is plain data (zero is valid, and stays when the call fails); both pointers are to locals
     let local = unsafe {
         let mut local: libc::tm = std::mem::zeroed();
         libc::localtime_r(&seconds, &mut local);

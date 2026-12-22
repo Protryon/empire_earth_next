@@ -1,0 +1,15 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -522,6 +522,12 @@
+     end
+     local um = U().state(memory)
+     local missing = U().wanted_citizens(view, memory) - U().workers(view, memory)
++    -- Budget food for replacements even when all jobs are filled.
++    -- The unit manager still places orders only against actual openings.
++    local t = memory.t
++    if t.personality.demand_split and not t.deathmatch and not t.island and not t.planets then
++        missing = PRIORITY_CITIZENS
++    end
+     add(1, U().cost(C.citizen), math.min(missing, PRIORITY_CITIZENS))
+     local fav = memory.cp.favorite_land
+     if fav ~= nil then

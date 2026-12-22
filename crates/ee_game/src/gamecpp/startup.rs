@@ -272,7 +272,7 @@ pub fn configure_thread_precision() {
         fp::set_precision(PRECISION_53);
     }
     if fp::rounding() != 0 {
-        fp::set_rounding(0);
+        fp::round_to_nearest();
     }
 }
 
@@ -794,7 +794,7 @@ pub fn change_screen(
     super::db_media::button_reload();
     fp::set_precision(precision);
     if fp::rounding() != 0 {
-        fp::set_rounding(0);
+        fp::round_to_nearest();
     }
 }
 

@@ -898,7 +898,7 @@ impl GraphicsPlat for Plat {
             ee_base::util::fp::set_precision(FP_PRECISION_24);
         }
         if ee_base::util::fp::rounding() != 0 {
-            ee_base::util::fp::set_rounding(0);
+            ee_base::util::fp::round_to_nearest();
         }
     }
     fn verify(&mut self, ok: bool, line: u32, expression: &'static [u8]) {

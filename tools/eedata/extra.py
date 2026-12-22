@@ -19,7 +19,7 @@ rows the original fixed tables had no room for.
 * --rules-demo: modded rules for the behaviour checks: combat minimum damage 5, map size small 50 tiles, positive
   morale 0.5 (combat.yaml, gameoptions.yaml).
 
-The input and output are text tables (eedata.py export); the output folder must be outside the repository.
+The input (data/db) and the output are text tables; the output folder must be outside the repository.
 """
 import csv
 import io

@@ -207,14 +207,17 @@ fn sections(bytes: &[u8], version: (u32, u32), tags: &[i32]) -> Result<BTreeMap<
         let (body, rest) = input.0.split_at_checked(size).ok_or("truncated native section")?;
         input.0 = rest;
         let payload = if compression::is_compressed(body) {
-            let (_, expected) = compression::decompressed_size(body);
+            let expected = compression::decompressed_size(body).unwrap_or(0);
             // A DCL copy token uses at least a byte and expands to at
             // most 518 bytes. Reject impossible lengths before allocating.
-            if expected == 0 || expected > i32::MAX as u32 || expected as usize > size.saturating_mul(518) {
+            if expected == 0
+                || expected > i32::MAX as u32
+                || expected as usize > size.saturating_mul(compression::MAX_EXPANSION)
+            {
                 return Err("invalid native expanded length");
             }
             let mut data = vec![0; expected as usize];
-            if compression::decompress(body, &mut data) != (compression::CODE_OK, expected) {
+            if compression::decompress(body, &mut data) != Ok(expected) {
                 return Err("invalid compressed native section");
             }
             data

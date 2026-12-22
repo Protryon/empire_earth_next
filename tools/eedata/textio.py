@@ -28,72 +28,6 @@ class Scalar(str):
         return s
 
 
-# ---------------------------------------------------------------- YAML emit
-
-PLAIN_KEY = re.compile(r'^[A-Za-z_][A-Za-z0-9_~.\[\]-]*$')
-
-
-def quote(s):
-    out = ['"']
-    for c in s:
-        o = ord(c)
-        if c == '"':
-            out.append('\\"')
-        elif c == '\\':
-            out.append('\\\\')
-        elif o < 0x20 or o == 0x7f or 0x80 <= o < 0xa0:
-            out.append({'\n': '\\n', '\t': '\\t', '\r': '\\r', '\0': '\\0'}.get(c, f'\\x{o:02x}'))
-        else:
-            out.append(c)
-    out.append('"')
-    return ''.join(out)
-
-
-class Text(str):
-    """A value the emitter writes quoted (strings, hex)."""
-
-
-def emit_scalar(v):
-    if isinstance(v, Text):
-        return quote(v)
-    if isinstance(v, list):
-        return '[' + ', '.join(emit_scalar(x) for x in v) + ']'
-    return str(v)
-
-
-def emit_key(k):
-    return k if PLAIN_KEY.match(k) else quote(k)
-
-
-def emit_yaml(node, indent=0, out=None):
-    """node: dict / list / scalar (int, str, Text, flow list). Lists of scalars are written as flow sequences;
-    lists of dicts as block sequences."""
-    top = out is None
-    out = [] if top else out
-    pad = ' ' * indent
-    if isinstance(node, dict):
-        for k, v in node.items():
-            if isinstance(v, dict) and v:
-                out.append(f'{pad}{emit_key(k)}:')
-                emit_yaml(v, indent + 2, out)
-            elif isinstance(v, list) and v and all(isinstance(x, dict) for x in v):
-                out.append(f'{pad}{emit_key(k)}:')
-                emit_yaml(v, indent + 2, out)
-            elif isinstance(v, dict):
-                out.append(f'{pad}{emit_key(k)}: {{}}')
-            else:
-                out.append(f'{pad}{emit_key(k)}: {emit_scalar(v)}')
-    else:
-        for item in node:
-            sub = []
-            emit_yaml(item, indent + 2, sub)
-            sub[0] = pad + '- ' + sub[0][indent + 2:]
-            out.extend(sub)
-    if top:
-        return '\n'.join(out) + '\n'
-    return out
-
-
 # ---------------------------------------------------------------- YAML parse
 
 _ESC = {'\\': '\\', '"': '"', '/': '/', '0': '\0', 'a': '\a', 'b': '\b', 't': '\t', 'n': '\n', 'v': '\v',
@@ -346,18 +280,6 @@ def _parse_seq(items, i, indent):
 
 
 # ---------------------------------------------------------------- CSV
-
-def emit_csv(directives, header, rows):
-    """directives: [(name, value)]; rows: lists of str."""
-    buf = io.StringIO()
-    for k, v in directives:
-        buf.write(f'#{k} {v}\n')
-    w = csv.writer(buf, lineterminator='\n')
-    w.writerow(header)
-    for r in rows:
-        w.writerow(r)
-    return buf.getvalue()
-
 
 def parse_csv(text):
     """-> (directives {name: value}, header [str], rows [[str]], the line number each row starts on)."""

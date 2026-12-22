@@ -1,0 +1,13 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -361,6 +361,10 @@
+                 if ms > delay then delay, slow = ms, r end
+             end
+         end
++        -- Respect the earlier of expected payment and the scheduled
++        -- advance. A bad minute on one mine cannot buy an hour of spending.
++        local when = memory.civ.next_advance or view.time
++        delay = math.min(delay, math.max(0, when - view.time))
+         plan = {epoch = view.epoch, at = view.time + delay, rate = recent.rate}
+         um.epoch_plan = plan
+         print(string.format("classic_lua budget.target from=%d due=%d slow=%s wait=%d rates=%d/%d/%d cost=%d/%d/%d",

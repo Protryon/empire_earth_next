@@ -16,11 +16,63 @@
 #![allow(clippy::needless_range_loop)]
 
 use std::borrow::Cow;
+use std::fmt;
 
 use gj::validation::Checked;
 use gltf::json as gj;
 
-type R<T> = Result<T, ()>;
+/// Why a document is refused.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum GltfError {
+    /// A `.glb` whose header or chunks do not fit the file.
+    Container,
+    /// Not JSON, or not the glTF schema's.
+    Json,
+    /// A glTF 1 document.
+    Version,
+    /// A reference past the end of what it names.
+    Reference,
+    /// A node with two parents, a scene's root with one, or a circle of nodes.
+    NodeTree,
+    /// A buffer without its bytes: a short binary chunk, a bad data URI, an external file that was not resolved.
+    Buffer,
+    /// An accessor of no known type, or one that does not fit its view.
+    Accessor,
+    /// A view that does not fit its buffer.
+    View,
+    /// A read past the end of a buffer.
+    OutOfBounds,
+    /// A primitive whose attributes, targets or indices do not match.
+    Primitive,
+    /// An animation channel whose sampler does not match its target.
+    Animation,
+}
+
+impl fmt::Display for GltfError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Container => "the .glb's chunks do not fit the file",
+            Self::Json => "not a glTF JSON document",
+            Self::Version => "a glTF 1 document",
+            Self::Reference => "a reference out of range",
+            Self::NodeTree => "the nodes are not a tree",
+            Self::Buffer => "a buffer without its bytes",
+            Self::Accessor => "an accessor that does not fit its view",
+            Self::View => "a view that does not fit its buffer",
+            Self::OutOfBounds => "a read past the end of a buffer",
+            Self::Primitive => "a primitive's accessors do not match",
+            Self::Animation => "an animation that does not match its target",
+        })
+    }
+}
+
+impl std::error::Error for GltfError {}
+
+type R<T> = Result<T, GltfError>;
+
+/// The most elements an accessor is read as (2^28: a gigabyte of floats). One without a view has no bytes to bound
+/// its count: it reads as that many zeros.
+const MAX_ELEMENTS: u64 = 1 << 28;
 
 /// A reference: 0 none, else index + 1.
 pub(crate) type Ref = u64;
@@ -509,7 +561,7 @@ fn records(root: gj::Root, bin: Option<&[u8]>) -> Data<'_> {
 
 fn fix(r: Ref, size: usize) -> R<()> {
     if r != 0 && r > size as u64 {
-        Err(())
+        Err(GltfError::Reference)
     } else {
         Ok(())
     }
@@ -517,7 +569,7 @@ fn fix(r: Ref, size: usize) -> R<()> {
 
 fn fix_req(r: Ref, size: usize) -> R<()> {
     if r == 0 || r > size as u64 {
-        Err(())
+        Err(GltfError::Reference)
     } else {
         Ok(())
     }
@@ -595,7 +647,7 @@ fn fixup(d: &mut Data) -> R<()> {
             fix_req(child, nnode)?;
             let c = child as usize - 1;
             if d.nodes[c].parent.is_some() {
-                return Err(());
+                return Err(GltfError::NodeTree);
             }
             d.nodes[c].parent = Some(i);
         }
@@ -608,7 +660,7 @@ fn fixup(d: &mut Data) -> R<()> {
         for n in &s.nodes {
             fix_req(*n, nnode)?;
             if d.nodes[*n as usize - 1].parent.is_some() {
-                return Err(());
+                return Err(GltfError::NodeTree);
             }
         }
     }
@@ -631,9 +683,9 @@ pub(crate) fn parse(data: &[u8]) -> R<Data<'_>> {
     let (json, bin) = if data.starts_with(b"glTF") {
         // (the crate subtracts the header's size from the length it reads)
         if data.len() < 12 || u32::from_le_bytes([data[8], data[9], data[10], data[11]]) < 12 {
-            return Err(());
+            return Err(GltfError::Container);
         }
-        match gltf::Glb::from_slice(data).map_err(|_| ())? {
+        match gltf::Glb::from_slice(data).map_err(|_| GltfError::Container)? {
             gltf::Glb { json: Cow::Borrowed(json), bin, .. } => (
                 json,
                 match bin {
@@ -641,14 +693,14 @@ pub(crate) fn parse(data: &[u8]) -> R<Data<'_>> {
                     _ => None,
                 },
             ),
-            _ => return Err(()),
+            _ => return Err(GltfError::Container),
         }
     } else {
         (data, None)
     };
-    let root = gj::Root::from_slice(json).map_err(|_| ())?;
+    let root = gj::Root::from_slice(json).map_err(|_| GltfError::Json)?;
     if root.asset.version.trim().parse::<f32>().is_ok_and(|v| v < 2.0) {
-        return Err(());
+        return Err(GltfError::Version);
     }
     let mut d = records(root, bin);
     fixup(&mut d)?;
@@ -662,7 +714,7 @@ pub(crate) fn load_buffers(d: &mut Data) -> R<()> {
     if !d.buffers.is_empty() && d.buffers[0].data.is_none() && d.buffers[0].uri.is_none() {
         if let Some(bin) = d.bin {
             if (bin.len() as u64) < d.buffers[0].size {
-                return Err(());
+                return Err(GltfError::Buffer);
             }
             d.buffers[0].data = Some(Cow::Borrowed(bin));
         }
@@ -673,14 +725,14 @@ pub(crate) fn load_buffers(d: &mut Data) -> R<()> {
         }
         let Some(uri) = b.uri.as_deref() else { continue };
         if uri.starts_with(b"data:") {
-            let comma = uri.iter().position(|&c| c == b',').ok_or(())?;
+            let comma = uri.iter().position(|&c| c == b',').ok_or(GltfError::Buffer)?;
             if comma >= 7 && &uri[comma - 7..comma] == b";base64" {
                 b.data = Some(Cow::Owned(decode_base64(&uri[comma + 1..], b.size)?));
             } else {
-                return Err(());
+                return Err(GltfError::Buffer);
             }
         } else {
-            return Err(()); // an external file that came up empty; no base path
+            return Err(GltfError::Buffer); // an external file that came up empty; no base path
         }
     }
     Ok(())
@@ -688,12 +740,12 @@ pub(crate) fn load_buffers(d: &mut Data) -> R<()> {
 
 fn decode_base64(mut s: &[u8], size: u64) -> R<Vec<u8>> {
     let mut out = Vec::new();
-    out.try_reserve_exact(size as usize).map_err(|_| ())?;
+    out.try_reserve_exact(size as usize).map_err(|_| GltfError::Buffer)?;
     let mut buffer = 0u32;
     let mut bits = 0u32;
     for _ in 0..size {
         while bits < 8 {
-            let ch = *s.first().ok_or(())?;
+            let ch = *s.first().ok_or(GltfError::Buffer)?;
             s = &s[1..];
             let index = match ch {
                 b'A'..=b'Z' => (ch - b'A') as u32,
@@ -701,7 +753,7 @@ fn decode_base64(mut s: &[u8], size: u64) -> R<Vec<u8>> {
                 b'0'..=b'9' => (ch - b'0') as u32 + 52,
                 b'+' => 62,
                 b'/' => 63,
-                _ => return Err(()),
+                _ => return Err(GltfError::Buffer),
             };
             buffer = (buffer << 6) | index;
             bits += 6;
@@ -747,13 +799,13 @@ pub(crate) fn decode_uri(uri: &[u8]) -> Vec<u8> {
 
 fn index_bound(d: &Data, view: &BufferView, offset: u64, component: ComponentType, count: u64) -> R<u64> {
     let buffer = &d.buffers[view.buffer as usize - 1];
-    let data = buffer.data.as_deref().ok_or(())?;
-    let start = view.offset.checked_add(offset).ok_or(())?;
+    let data = buffer.data.as_deref().ok_or(GltfError::OutOfBounds)?;
+    let start = view.offset.checked_add(offset).ok_or(GltfError::OutOfBounds)?;
     let size = component_size(component);
     let mut bound = 0;
     for i in 0..count {
-        let p = start.checked_add(i.checked_mul(size).ok_or(())?).ok_or(())?;
-        bound = bound.max(read_index_at(data, p, component).ok_or(())?);
+        let p = start.checked_add(i.checked_mul(size).ok_or(GltfError::OutOfBounds)?).ok_or(GltfError::OutOfBounds)?;
+        bound = bound.max(read_index_at(data, p, component).ok_or(GltfError::OutOfBounds)?);
     }
     Ok(bound)
 }
@@ -762,8 +814,8 @@ fn read_index_at(data: &[u8], p: u64, component: ComponentType) -> Option<u64> {
     let p = usize::try_from(p).ok()?;
     match component {
         ComponentType::U8 => data.get(p).map(|&v| v as u64),
-        ComponentType::U16 => data.get(p..p + 2).map(|b| u16::from_le_bytes([b[0], b[1]]) as u64),
-        ComponentType::U32 => data.get(p..p + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as u64),
+        ComponentType::U16 => data.get(p..)?.first_chunk().map(|&b| u16::from_le_bytes(b) as u64),
+        ComponentType::U32 => data.get(p..)?.first_chunk().map(|&b| u32::from_le_bytes(b) as u64),
         _ => Some(0),
     }
 }
@@ -772,14 +824,14 @@ fn read_index_at(data: &[u8], p: u64, component: ComponentType) -> Option<u64> {
 pub(crate) fn validate(d: &Data) -> R<()> {
     for a in &d.accessors {
         if a.component == ComponentType::Invalid || a.ty == ValueType::Invalid {
-            return Err(());
+            return Err(GltfError::Accessor);
         }
         let element_size = calc_size(a.ty, a.component);
         if a.view != 0 {
             // the C arithmetic wraps for count 0
             let req = a.offset.wrapping_add(a.stride.wrapping_mul(a.count.wrapping_sub(1))).wrapping_add(element_size);
             if d.views[a.view as usize - 1].size < req {
-                return Err(());
+                return Err(GltfError::Accessor);
             }
         }
         if a.is_sparse {
@@ -790,15 +842,15 @@ pub(crate) fn validate(d: &Data) -> R<()> {
             let iv = &d.views[s.indices_view as usize - 1];
             let vv = &d.views[s.values_view as usize - 1];
             if iv.size < ind_req || vv.size < val_req {
-                return Err(());
+                return Err(GltfError::Accessor);
             }
             if !matches!(s.indices_component, ComponentType::U8 | ComponentType::U16 | ComponentType::U32) {
-                return Err(());
+                return Err(GltfError::Accessor);
             }
             if d.buffers[iv.buffer as usize - 1].data.is_some() {
                 let bound = index_bound(d, iv, s.indices_offset, s.indices_component, s.count)?;
                 if bound >= a.count {
-                    return Err(());
+                    return Err(GltfError::Accessor);
                 }
             }
         }
@@ -806,58 +858,58 @@ pub(crate) fn validate(d: &Data) -> R<()> {
     for v in &d.views {
         let req = v.offset.wrapping_add(v.size);
         if d.buffers[v.buffer as usize - 1].size < req {
-            return Err(());
+            return Err(GltfError::View);
         }
     }
     for m in &d.meshes {
         if let Some(w) = m.weights {
             if !m.primitives.is_empty() && m.primitives[0].targets.len() as u64 != w {
-                return Err(());
+                return Err(GltfError::Primitive);
             }
         }
         for p in &m.primitives {
             if p.kind == PrimitiveKind::Invalid {
-                return Err(());
+                return Err(GltfError::Primitive);
             }
             if p.targets.len() != m.primitives[0].targets.len() {
-                return Err(());
+                return Err(GltfError::Primitive);
             }
             if p.attributes.is_empty() {
-                return Err(());
+                return Err(GltfError::Primitive);
             }
             let first = &d.accessors[p.attributes[0].accessor as usize - 1];
             if first.count == 0 {
-                return Err(());
+                return Err(GltfError::Primitive);
             }
             for a in &p.attributes {
                 if d.accessors[a.accessor as usize - 1].count != first.count {
-                    return Err(());
+                    return Err(GltfError::Primitive);
                 }
             }
             for t in &p.targets {
                 for a in t {
                     if d.accessors[a.accessor as usize - 1].count != first.count {
-                        return Err(());
+                        return Err(GltfError::Primitive);
                     }
                 }
             }
             if p.indices != 0 {
                 let ind = &d.accessors[p.indices as usize - 1];
                 if !matches!(ind.component, ComponentType::U8 | ComponentType::U16 | ComponentType::U32) {
-                    return Err(());
+                    return Err(GltfError::Primitive);
                 }
                 if ind.ty != ValueType::Scalar {
-                    return Err(());
+                    return Err(GltfError::Primitive);
                 }
                 if ind.stride != component_size(ind.component) {
-                    return Err(());
+                    return Err(GltfError::Primitive);
                 }
                 if ind.view != 0 {
                     let v = &d.views[ind.view as usize - 1];
                     if d.buffers[v.buffer as usize - 1].data.is_some() {
                         let bound = index_bound(d, v, ind.offset, ind.component, ind.count)?;
                         if bound >= first.count {
-                            return Err(());
+                            return Err(GltfError::Primitive);
                         }
                     }
                 }
@@ -869,7 +921,7 @@ pub(crate) fn validate(d: &Data) -> R<()> {
             if n.mesh != 0 {
                 let m = &d.meshes[n.mesh as usize - 1];
                 if !m.primitives.is_empty() && m.primitives[0].targets.len() as u64 != w {
-                    return Err(());
+                    return Err(GltfError::Primitive);
                 }
             }
         }
@@ -880,7 +932,7 @@ pub(crate) fn validate(d: &Data) -> R<()> {
         let mut p2 = p1.and_then(|p| d.nodes[p].parent);
         while let (Some(a), Some(b)) = (p1, p2) {
             if a == b {
-                return Err(());
+                return Err(GltfError::NodeTree);
             }
             p1 = d.nodes[a].parent;
             p2 = d.nodes[b].parent.and_then(|q| d.nodes[q].parent);
@@ -889,7 +941,7 @@ pub(crate) fn validate(d: &Data) -> R<()> {
     for s in &d.scenes {
         for n in &s.nodes {
             if d.nodes[*n as usize - 1].parent.is_some() {
-                return Err(());
+                return Err(GltfError::NodeTree);
             }
         }
     }
@@ -902,11 +954,11 @@ pub(crate) fn validate(d: &Data) -> R<()> {
             if ch.target_path == TargetPath::Weights {
                 let node = &d.nodes[ch.target_node as usize - 1];
                 if node.mesh == 0 {
-                    return Err(());
+                    return Err(GltfError::Animation);
                 }
                 let mesh = &d.meshes[node.mesh as usize - 1];
                 if mesh.primitives.is_empty() {
-                    return Err(());
+                    return Err(GltfError::Animation);
                 }
                 components = mesh.primitives[0].targets.len() as u64;
             }
@@ -915,7 +967,7 @@ pub(crate) fn validate(d: &Data) -> R<()> {
             let input = &d.accessors[sampler.input as usize - 1];
             let output = &d.accessors[sampler.output as usize - 1];
             if input.count.wrapping_mul(components).wrapping_mul(values) != output.count {
-                return Err(());
+                return Err(GltfError::Animation);
             }
         }
     }
@@ -925,8 +977,8 @@ pub(crate) fn validate(d: &Data) -> R<()> {
 // --------------------------------------------------------------------------------------------------- accessors --
 
 fn read_float_component(p: &[u8], at: u64, c: ComponentType, normalized: bool) -> R<f32> {
-    let p = usize::try_from(at).ok().and_then(|a| p.get(a..)).ok_or(())?;
-    let get = |n: usize| -> R<&[u8]> { p.get(..n).ok_or(()) };
+    let p = usize::try_from(at).ok().and_then(|a| p.get(a..)).ok_or(GltfError::OutOfBounds)?;
+    let get = |n: usize| -> R<&[u8]> { p.get(..n).ok_or(GltfError::OutOfBounds) };
     if c == ComponentType::F32 {
         let b = get(4)?;
         return Ok(f32::from_le_bytes([b[0], b[1], b[2], b[3]]));
@@ -1003,7 +1055,7 @@ impl<'a> Data<'a> {
     /// `cgltf_accessor_unpack_floats` over the whole accessor: `None` when it cannot be read (the C function's 0).
     pub(crate) fn floats(&self, a: &Accessor) -> Option<Vec<f32>> {
         let per_element = num_components(a.ty);
-        let count = a.count.checked_mul(per_element)?;
+        let count = a.count.checked_mul(per_element).filter(|&n| n <= MAX_ELEMENTS)?;
         let n = usize::try_from(count).ok()?;
         if n == 0 {
             return Some(Vec::new());
@@ -1059,7 +1111,7 @@ impl<'a> Data<'a> {
     /// `cgltf_accessor_read_index` over the whole accessor (a sparse or view-less accessor reads as zeros). A read
     /// past the buffer's end is reported as an error, not read.
     pub(crate) fn index_values(&self, a: &Accessor) -> Option<Vec<u64>> {
-        let n = usize::try_from(a.count).ok()?;
+        let n = usize::try_from(a.count).ok().filter(|&n| n as u64 <= MAX_ELEMENTS)?;
         let mut out = Vec::new();
         out.try_reserve_exact(n).ok()?;
         if a.is_sparse || a.view == 0 {
@@ -1109,7 +1161,7 @@ mod tests {
         ))
     }
 
-    fn parse_str(s: &[u8]) -> Result<(), ()> {
+    fn parse_str(s: &[u8]) -> R<()> {
         parse(s).map(|_| ())
     }
 
@@ -1121,38 +1173,41 @@ mod tests {
         // with no data the sparse/bound checks are skipped, the size checks are not
         assert_eq!(validate(&d), Ok(()));
         d.accessors[0].count = 4;
-        assert_eq!(validate(&d), Err(()));
+        assert_eq!(validate(&d), Err(GltfError::Accessor));
     }
 
     #[test]
     fn duplicates_and_type_errors_refuse_the_file() {
-        assert_eq!(parse_str(&doc(r#""accessors":[],"accessors":[]"#)), Err(()));
-        assert_eq!(parse_str(&doc(r#""meshes":[{"primitives":[],"name":"a","name":"b"}]"#)), Err(()));
-        assert_eq!(parse_str(&doc(r#""nodes":[{"translation":[1,2]}]"#)), Err(()));
-        assert_eq!(parse_str(&doc(r#""nodes":[{"mesh":"x"}]"#)), Err(()));
-        assert_eq!(parse_str(&doc(r#""meshes":[{"primitives":[{"attributes":[]}]}]"#)), Err(()));
-        assert_eq!(parse_str(&doc(r#""meshes":[{"primitives":[{"attributes":{"POSITION":{}}}]}]"#)), Err(()));
-        assert_eq!(parse_str(br#"{"asset":{"version":"2.0"},}"#), Err(()));
-        assert_eq!(parse_str(b"not JSON"), Err(()));
+        assert_eq!(parse_str(&doc(r#""accessors":[],"accessors":[]"#)), Err(GltfError::Json));
+        assert_eq!(parse_str(&doc(r#""meshes":[{"primitives":[],"name":"a","name":"b"}]"#)), Err(GltfError::Json));
+        assert_eq!(parse_str(&doc(r#""nodes":[{"translation":[1,2]}]"#)), Err(GltfError::Json));
+        assert_eq!(parse_str(&doc(r#""nodes":[{"mesh":"x"}]"#)), Err(GltfError::Json));
+        assert_eq!(parse_str(&doc(r#""meshes":[{"primitives":[{"attributes":[]}]}]"#)), Err(GltfError::Json));
+        assert_eq!(
+            parse_str(&doc(r#""meshes":[{"primitives":[{"attributes":{"POSITION":{}}}]}]"#)),
+            Err(GltfError::Json)
+        );
+        assert_eq!(parse_str(br#"{"asset":{"version":"2.0"},}"#), Err(GltfError::Json));
+        assert_eq!(parse_str(b"not JSON"), Err(GltfError::Json));
     }
 
     #[test]
     fn a_document_needs_its_asset_and_version_2() {
-        assert_eq!(parse_str(br#"{"asset":{"version":"1.0"}}"#), Err(()));
+        assert_eq!(parse_str(br#"{"asset":{"version":"1.0"}}"#), Err(GltfError::Version));
         assert_eq!(parse_str(br#"{"asset":{"version":"2.0"}}"#), Ok(()));
-        assert_eq!(parse_str(br#"{"nodes":[]}"#), Err(()));
+        assert_eq!(parse_str(br#"{"nodes":[]}"#), Err(GltfError::Json));
     }
 
     #[test]
     fn references_are_range_checked_in_fixup() {
-        assert_eq!(parse_str(&doc(r#""nodes":[{"mesh":0}]"#)), Err(()));
+        assert_eq!(parse_str(&doc(r#""nodes":[{"mesh":0}]"#)), Err(GltfError::Reference));
         let cycle = doc(r#""nodes":[{"children":[0]}]"#);
-        assert_eq!(validate(&parse(&cycle).unwrap()), Err(())); // a parent cycle
+        assert_eq!(validate(&parse(&cycle).unwrap()), Err(GltfError::NodeTree)); // a parent cycle
         assert_eq!(parse_str(&doc(r#""nodes":[{"children":[1]},{"children":[2]},{}]"#)), Ok(()));
-        assert_eq!(parse_str(&doc(r#""scene":0"#)), Err(()));
-        assert_eq!(parse_str(&doc(r#""scenes":[{"nodes":[0]}],"nodes":[{}],"scene":1"#)), Err(()));
+        assert_eq!(parse_str(&doc(r#""scene":0"#)), Err(GltfError::Reference));
+        assert_eq!(parse_str(&doc(r#""scenes":[{"nodes":[0]}],"nodes":[{}],"scene":1"#)), Err(GltfError::Reference));
         assert_eq!(parse_str(&doc(r#""nodes":[{"name":"a"}],"scenes":[{"nodes":[0]}],"scene":0"#)), Ok(()));
-        assert_eq!(parse_str(&doc(r#""materials":[{"normalTexture":{"index":0}}]"#)), Err(()));
+        assert_eq!(parse_str(&doc(r#""materials":[{"normalTexture":{"index":0}}]"#)), Err(GltfError::Reference));
     }
 
     #[test]
@@ -1197,10 +1252,10 @@ mod tests {
         // a wrong chunk magic, a length past the file, a length under the header's
         let mut bad = good.clone();
         bad[16] = b'X';
-        assert_eq!(parse_str(&bad), Err(()));
-        assert_eq!(parse_str(&glb(json, 1000)), Err(()));
-        assert_eq!(parse_str(&glb(json, 3)), Err(()));
-        assert_eq!(parse_str(b"glTF\x02\0\0"), Err(()));
+        assert_eq!(parse_str(&bad), Err(GltfError::Container));
+        assert_eq!(parse_str(&glb(json, 1000)), Err(GltfError::Container));
+        assert_eq!(parse_str(&glb(json, 3)), Err(GltfError::Container));
+        assert_eq!(parse_str(b"glTF\x02\0\0"), Err(GltfError::Container));
     }
 
     #[test]
@@ -1232,7 +1287,7 @@ mod tests {
         assert_eq!(decode_uri(b"a%20b%zz"), b"a b%zz".to_vec());
         assert_eq!(decode_uri(b"a%00b"), b"a".to_vec());
         assert_eq!(decode_base64(b"AQID", 3), Ok(vec![1, 2, 3]));
-        assert_eq!(decode_base64(b"AQ", 3), Err(()));
+        assert_eq!(decode_base64(b"AQ", 3), Err(GltfError::Buffer));
     }
 
     #[test]
@@ -1243,7 +1298,7 @@ mod tests {
         assert_eq!(d.buffers[0].data.as_deref(), Some(&[1u8, 2, 3][..]));
         let text = doc(r#""buffers":[{"byteLength":3,"uri":"file.bin"}]"#);
         let mut d2 = parse(&text).unwrap();
-        assert_eq!(load_buffers(&mut d2), Err(()));
+        assert_eq!(load_buffers(&mut d2), Err(GltfError::Buffer));
     }
 
     #[test]
@@ -1252,7 +1307,34 @@ mod tests {
         let mut d = parse(&text).unwrap();
         d.nodes[0].parent = Some(1);
         d.nodes[1].parent = Some(0);
-        assert_eq!(validate(&d), Err(()));
+        assert_eq!(validate(&d), Err(GltfError::NodeTree));
+    }
+
+    /// An accessor without a view reads as zeros, as many as it claims: a short file must not ask for terabytes.
+    #[test]
+    fn an_accessor_of_too_many_zeros_is_refused() {
+        let text =
+            |count: &str| doc(&format!(r#""accessors":[{{"componentType":5125,"count":{count},"type":"SCALAR"}}]"#));
+        let few = text("3");
+        let d = parse(&few).unwrap();
+        assert_eq!(d.floats(&d.accessors[0]), Some(vec![0.0; 3]));
+        assert_eq!(d.index_values(&d.accessors[0]), Some(vec![0; 3]));
+        for count in ["268435457", "4294967296", "9223372036854775807"] {
+            let many = text(count);
+            let d = parse(&many).unwrap();
+            assert_eq!(validate(&d), Ok(()));
+            assert_eq!(d.floats(&d.accessors[0]), None, "{count}");
+            assert_eq!(d.index_values(&d.accessors[0]), None, "{count}");
+        }
+    }
+
+    /// An offset at the end of the address space: the end of the read must not wrap round to a valid one.
+    #[test]
+    fn an_index_read_at_the_last_offset_is_refused() {
+        for component in [ComponentType::U8, ComponentType::U16, ComponentType::U32] {
+            assert_eq!(read_index_at(&[1, 2, 3, 4], u64::MAX, component), None);
+            assert_eq!(read_index_at(&[1, 2, 3, 4], 0, component).map(|v| v & 0xff), Some(1));
+        }
     }
 
     #[test]

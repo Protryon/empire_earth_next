@@ -42,7 +42,7 @@ impl ui_game::UiQueue for GameHost<'_> {
                     fp::fpu_set_precision_53();
                 }
                 if a != 0 && fp::fpu_rounding_mode() != 0 {
-                    fp::fpu_set_rounding_mode(0);
+                    fp::fpu_round_to_nearest();
                 }
                 0
             }

@@ -301,7 +301,7 @@ fn ee_preload_main(dispatch: Dispatch<'_>) {
                 fp::set_precision(FP_PRECISION_53);
             }
             if fp::rounding() != 0 {
-                fp::set_rounding(0);
+                fp::round_to_nearest();
             }
             if result == 0 {
                 if state().queueing {
