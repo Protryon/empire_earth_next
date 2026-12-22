@@ -437,7 +437,7 @@ local function fill_garrison(view, memory, id)
         -- (island and planets maps: a town centre hires its garrison - the citizens trained for the free room,
         -- at once when affordable, else requested; they fill it as they come out)
         if U.can_afford(view, memory, U.cost(C.citizen), room, C.citizen) then
-            ai.train(id, C.citizen, math.min(room, 5))
+            if ai.train(id, C.citizen, math.min(room, 5)) == "ok" then R.touch(id) end
         elseif not U.is_requested(memory, C.citizen) then
             U.request(view, memory, C.citizen, room)
         end

@@ -540,6 +540,7 @@ local function reinforce(view, memory, target, ranged)
     local count = not ranged and U.can_afford(view, memory, U.cost(best), 2, best) and 2 or 1
     local code, _, n = ai.train(producer, best, count)
     if code == "ok" and (n or 0) > 0 then
+        R.touch(producer)
         memory[timer] = view.time + 90000
         print(string.format("classic_lua siege.relief type=%s sent=%d", best, n))
     end

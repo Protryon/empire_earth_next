@@ -363,6 +363,11 @@ assert(respond(m, 48000) == "" and respond(m, 51000) == "4>11")
 -- Only an affordable, idle local producer can help. Never queue another
 -- pair just because the target changed or the first soldiers died.
 local queue, trained, affordable = 1, {}, true
+local touch, updates = R.touch, 0
+function R.touch(id)
+    if id == 22 then updates = updates + 1 end
+    touch(id)
+end
 view.costs = {{type="sword", military=true}, {type="horse", military=true}}
 function U.class_tech() return {producible=true} end
 function U.cost() return {} end
@@ -378,13 +383,14 @@ respond(m, 0)
 assert(#trained == 0)
 queue, affordable = 0, false
 respond(m, 6000)
-assert(#trained == 0)
+assert(#trained == 0 and updates == 0)
 affordable = true
 respond(m, 12000)
 respond(m, 26000)
 assert(#trained == 1)
 respond(m, 102000)
-assert(#trained == 2)
+assert(#trained == 2 and updates == 2)
+R.touch = touch
 
 -- Give the other guns priority when a rider has failed to make contact.
 -- For the last screened gun, switch to an archer instead of resending it.

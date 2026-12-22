@@ -57,12 +57,15 @@ local trained, taken, explored = 0, 0, 0
 function ai.train(ids, k, n)
     assert(ids[1] == 9 and k == dog and n == 1)
     trained = trained + 1
+    records[9] = {id=9, queue=1}
     return "ok", nil, 1
 end
 function ai.take(ids) taken = ids[1] end
 function ai.explore(ids) explored = ids[1] end
 local function scout(m)
     R.begin_step(view)
+    records[9] = {id=9, queue=0}
+    assert(R.unit(9).queue == 0)
     X.step(view, m)
     view.time = view.time + 30000
 end
@@ -70,6 +73,7 @@ local m = fresh()
 tech[dog] = {producible=true}
 scout(m)
 assert(trained == 1, "a food-funded opening can scout before having metal")
+assert(R.unit(9).queue == 1)
 scout(m)
 assert(trained == 1)
 units[dog] = {4}
@@ -110,6 +114,26 @@ m, view.epoch = fresh(), 1
 scout(m)
 assert(trained == 3, "do not place a new opening scout order after Stone")
 view.time, view.stock.food, view.epoch = saved_time, saved_stock, 0
+records[9] = nil
+
+-- On islands a town can train citizens for its own garrison.
+do
+    local fill = helper(V.update, "fill_garrison")
+    local train, class_of, citizens = ai.train, R.class_of, crew
+    crew = {}
+    function R.class_of() return {garrison=8} end
+    function ai.train(id, kind, n)
+        assert(id == 300 and kind == C.citizen and n == 5)
+        records[id] = {id=id, type=C.town_center, queue=n}
+        return "ok", nil, n
+    end
+    records[300] = {id=300, type=C.town_center, queue=0}
+    R.begin_step(view)
+    fill(view, {t={island=true}}, 300)
+    assert(R.unit(300).queue == 5)
+    records[300] = nil
+    ai.train, R.class_of, crew = train, class_of, citizens
+end
 
 local settle = helper(E.update, "settlement_for")
 function ai.get() return {gathers={"iron"}, target={90}} end

@@ -587,6 +587,8 @@ local function start_production(view, memory, q, count)
         if code ~= "ok" then
             break
         end
+        -- The next request can use this same building in this step.
+        R.touch(units[j].id)
         made = made + 1
         j = j + 1
         if j > #units then

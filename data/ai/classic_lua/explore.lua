@@ -110,6 +110,7 @@ local function canine(view, memory, ex)
     if #towns == 0 then return false end
     local code, _, n = ai.train(towns, dog, 1)
     if code == "ok" and (n or 0) > 0 then
+        R.touch(towns[1])
         ex.dog_time = view.time
         print("classic_lua scout.train domestic_wolf")
         return true
