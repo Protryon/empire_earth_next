@@ -9,7 +9,7 @@
 //! `dump`, `end`.
 
 use crate::sound::fake::{hex, signed, Fake};
-use crate::sound::manager::{result_code, Host, Node, SoundManager, NONE, OK};
+use crate::sound::manager::{result_code, Host, Node, Place, SoundManager, NONE, OK};
 
 struct Run {
     h: Fake,
@@ -32,13 +32,18 @@ fn u(t: &[&str], i: usize) -> u32 {
 impl Run {
     fn node_text(&self, n: Node) -> String {
         let d = self.h.node(n);
+        let channel = match d.place {
+            Place::Off => -1,
+            Place::On(channel) => i64::from(channel),
+            Place::Paused => -2,
+        };
         let s = d.sample.map_or("-".to_string(), Fake::label);
         format!(
             "{}.{}.{}.{}.{}.{}.{}.{}.{}.{}.{}",
             signed(d.instance_id),
             signed(d.sample_id),
-            signed(d.instance_index),
-            signed(d.channel),
+            d.instance_index.map_or(-1, |i| i as i64),
+            channel,
             signed(d.category),
             d.max_instances,
             s,
