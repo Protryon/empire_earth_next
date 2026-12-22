@@ -1,0 +1,3 @@
+seed,seat,policy,first_sample_ms,last_sample_ms,changed_ms,pauses,first_pause_ms,naval_calls,empty,selected,choices,boats,tower_destinations,held,released,released_under_tower,first_ms,first_id,first_delay_ms,first_lost_5m,first_paid_5m,max_delay_ms,observed_1m,lost_1m,delivered_1m,food_1m,observed_5m,lost_5m,delivered_5m,food_5m,lost_boats,boats_ordered,fishing_food,lost_without_delivery,lost_30s_from_first_gather,lost_near_previous_2m,ordered_after_first_loss,most_at_one_dock
+1323416794,2,control,56,5400011,1658189,0,,110,110,0,0,0,0,0,0,0,,,,,,,0,0,0,0,0,0,0,0,32,42,3240,4,0,24,30,28
+1323416794,2,breakwater,56,5400011,1658189,0,,17,16,1,10,4,10,0,10,10,1657677,33554517,0,0,0,227,4,0,1,20,4,0,3,100,0,22,7454,0,0,0,0,0
