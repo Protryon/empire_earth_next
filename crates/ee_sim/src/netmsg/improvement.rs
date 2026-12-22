@@ -1,5 +1,6 @@
 //! Resolve an accepted improvement against the session that executes it.
 use super::{accepted, t, Record};
+use crate::ids::PlayerHandle;
 
 /// Wire fields only. A unit can change hands between receipt and execution.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,13 +20,13 @@ impl AcceptedImprovement {
         if unit.unit.mHitPoints <= 0 {
             return None;
         }
-        let buyer = world.player_handle(unit.rts.mPlayer?);
+        let buyer = world.player_key(unit.rts.mPlayer?);
         let ty = world.class(unit.unit.mUnitClass?)?.fields.mUnitType;
         Some(Improvement {
             buyer,
             ty,
             kind: self.kind,
-            local: crate::units::player_units::Roster::Current.resolve(world) == buyer,
+            local: crate::units::player_units::Roster::Current.resolve_key(world) == buyer,
         })
     }
 
@@ -40,8 +41,9 @@ impl AcceptedImprovement {
         let order = self.resolve(world)?;
         let request = ImprovementOrder { unit_type: order.ty, index: order.kind };
         let mut reason = ee_base::ustring::ByteText::new();
-        if order.buyer != 0 && can_buy_in(world, order.buyer, request, &mut reason) {
-            queue_in(world, order.buyer, request);
+        let buyer = order.buyer.filter(|&buyer| can_buy_in(world, buyer.raw_u64(), request, &mut reason));
+        if let Some(buyer) = buyer {
+            queue_in(world, buyer.raw_u64(), request);
         } else if order.local {
             world.improvement_rejected(reason.bytes().to_vec());
         } else {
@@ -54,7 +56,7 @@ impl AcceptedImprovement {
 /// The current owner pays, even when no player sent the record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Improvement {
-    pub(crate) buyer: u64,
+    pub(crate) buyer: Option<PlayerHandle>,
     pub(crate) ty: u32,
     pub(crate) kind: i32,
     pub(crate) local: bool,

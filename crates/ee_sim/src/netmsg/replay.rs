@@ -5,6 +5,7 @@
 mod checkpoint;
 use super::{accepted_edit, command_sender, decode_order, AcceptedCommand, AcceptedEdit, OrderRoute, Record};
 use super::{t, DaylightCommand, PlayerOrder, PlayerStep, View};
+use crate::ids::PlayerHandle;
 use crate::netmsg::{
     batch::{FastSelection, Framing, Input, Removal, SelectionStep, Step, TickHeader},
     records::EE_NETMSG_RECORD_BYTES,
@@ -248,7 +249,7 @@ struct Execution<'a, 'data> {
     frame: Framing,
     message: &'a mut Message<'data>,
     sequence: FastSelection,
-    actor: Option<(u64, usize)>,
+    actor: Option<(PlayerHandle, usize)>,
 }
 
 impl<'a, 'data> Execution<'a, 'data> {
@@ -267,7 +268,7 @@ impl<'a, 'data> Execution<'a, 'data> {
             if id >= SEATS {
                 return Err(Error::InvalidPlayer { index, slot });
             }
-            Some((sender.as_handle(), id))
+            Some((sender.handle(), id))
         };
         let sequence = FastSelection::new(frame, message.kind, message.fast, true, false);
         Ok(Some(Self { index, frame, message, sequence, actor }))
@@ -314,21 +315,21 @@ impl<'a, 'data> Execution<'a, 'data> {
     }
 }
 
-fn local_handle(world: &crate::World, local: Option<crate::ids::PlayerId>) -> Option<u64> {
+fn local_handle(world: &crate::World, local: Option<crate::ids::PlayerId>) -> Option<PlayerHandle> {
     match crate::world::WorldView::from_world(world) {
-        Some(view) => Some(view.current_player()?.handle()),
-        None => Some(world.player(local?)?.as_handle()),
+        Some(view) => Some(view.current_player()?.key()),
+        None => Some(world.player(local?)?.handle()),
     }
 }
 
 /// Only operations that can reenter the world leave the admission edit.
 enum Work {
-    Reset(u64),
+    Reset(PlayerHandle),
     Player(PlayerStep),
     Unit(super::UnitWork),
     Cheat(crate::app::cheats::CheatPlan),
     Grant(crate::ids::PlayerId, Civilization, GrantRules),
-    Group(u64, u64, super::Order),
+    Group(Option<PlayerHandle>, u64, super::Order),
 }
 
 impl Work {
@@ -363,7 +364,8 @@ impl Work {
             }
             Self::Group(player, group, order) => {
                 let mut record = Record::new(message.kind, &mut message.fields);
-                crate::units::ffi::unit_order(store, player, group, order, sim_world).write_back(&mut record);
+                crate::units::ffi::unit_order(store, PlayerHandle::opt_u64(player), group, order, sim_world)
+                    .write_back(&mut record);
             }
         }
         None
@@ -453,10 +455,10 @@ impl Message<'_> {
 impl OrderRoute {
     /// Published players take precedence during load. Copy the handles
     /// before the order can run scripts or change selection membership.
-    fn resolve(self, world: &crate::World, slot: u8) -> Option<(u64, u64)> {
+    fn resolve(self, world: &crate::World, slot: u8) -> Option<(Option<PlayerHandle>, u64)> {
         let player = match self {
-            Self::Independent => return Some((0, 0)),
-            Self::Sender => return Some((command_sender(world, slot)?.as_handle(), 0)),
+            Self::Independent => return Some((None, 0)),
+            Self::Sender => return Some((Some(command_sender(world, slot)?.handle()), 0)),
             Self::SenderGroup => command_sender(world, slot)?,
             Self::NamedGroup(index) => {
                 let index = usize::try_from(index).ok()?;
@@ -467,7 +469,7 @@ impl OrderRoute {
                 }
             }
         };
-        Some((player.as_handle(), player.objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw)))
+        Some((Some(player.handle()), player.objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw)))
     }
 }
 
@@ -486,8 +488,8 @@ fn apply_local(
             // Countdown warnings are local audio and text only.
             if record.u8(1) == 0 {
                 let Some(local) = local_handle(world, local) else { return false };
-                if super::civ_timer_active(&mut View(world), local) {
-                    let _ = PlayerOrder::LockCivilizations { local }.apply_in(world, record);
+                if super::civ_timer_active(&mut View(world), Some(local)) {
+                    let _ = PlayerOrder::LockCivilizations { local: Some(local) }.apply_in(world, record);
                 }
             }
         }
@@ -518,7 +520,7 @@ fn apply_player(
     record: &Record<'_>,
     extra: Supplement<'_>,
 ) -> Result<Option<Work>, ()> {
-    let Some((sender, group)) = OrderRoute::SenderGroup.resolve(world, slot) else { return Ok(None) };
+    let Some((Some(sender), group)) = OrderRoute::SenderGroup.resolve(world, slot) else { return Ok(None) };
     let order = match record.message_type {
         t::PAY_TRIBUTE => {
             let amounts = super::tribute_amounts(record);
@@ -526,7 +528,7 @@ fn apply_player(
                 return Ok(None);
             };
             let order = crate::netmsg::execute::tribute_order(&amounts, false);
-            PlayerOrder::Tribute { message: 0, from: sender, to, amounts, order }
+            PlayerOrder::Tribute { message: 0, from: Some(sender), to, amounts, order }
         }
         t::SELECT_CUSTOM_PLAYER_FOR_CHAT => PlayerOrder::ChatTarget { sender },
         t::SELECT_PLAYER_CHAT_TYPE => PlayerOrder::ChatType { sender },

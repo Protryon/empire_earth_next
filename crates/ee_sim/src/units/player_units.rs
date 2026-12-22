@@ -28,6 +28,7 @@
 #[path = "player_wonders.rs"]
 pub(crate) mod wonders;
 
+use crate::ids::PlayerHandle;
 use crate::units::player::PlayerMutation;
 pub use crate::world::player_fields::EeUnitsPlayerWonders;
 
@@ -690,6 +691,12 @@ impl super::player::PlayerQuery for UnitList {
     }
 }
 
+impl From<Option<PlayerHandle>> for Roster {
+    fn from(player: Option<PlayerHandle>) -> Self {
+        Self::Player(PlayerHandle::opt_u64(player))
+    }
+}
+
 impl From<u64> for Roster {
     fn from(player: u64) -> Self {
         Self::Player(player)
@@ -697,6 +704,11 @@ impl From<u64> for Roster {
 }
 
 impl Roster {
+    /// [`Self::resolve`] by the player's own type.
+    pub(crate) fn resolve_key(self, world: &crate::World) -> Option<PlayerHandle> {
+        PlayerHandle::from_u64(self.resolve(world))
+    }
+
     /// Resolve the published header first. A staged player can occupy the
     /// header slot while the installed arena still refers to another player.
     pub(crate) fn resolve(self, world: &crate::World) -> u64 {
