@@ -50,12 +50,40 @@ Ordered by what to take next. "Threads" is who really touches it.
 | `units/upgrade_media.rs` | two recursive sections, and a wait for a load another thread began | simulation, preloader, editor load | the sections and the wait in `ee_game`. The World keeps the pending flags |
 | `world/game_hooks.rs` `rts_record`, `world_record`; `world/view/header.rs` | plain copies of world settings | simulation, UI, network, graphics | World fields, published to `ee_game` once a tick |
 | `units/physics_save.rs` `SessionClock` | the published clock (`arc_swap`) | the simulation writes, others read outside the World | `ee_game` publishes the clock after each edit. The daylight input arrives with the tick |
-| `app/minimap_state.rs` | the map's layers, taken out by one visitor at a time | physics, graphics, UI | the owner in `ee_game`. Pings and redraw requests become world outputs |
+| `app/minimap_state.rs` | the map's layers, taken out by one visitor at a time | physics, graphics, UI | published snapshots: \"The minimap\" below |
 | `world/preload.rs` | the preloader's worker slot | simulation posts, UI posts, the worker | the queue in `ee_game`, posts as world outputs in their present order |
 | `world/ui_posts.rs` | the UI's queue endpoints and pending chat | simulation posts, UI | as above |
 | `world/camera_targets.rs` | camera records and projections | UI, graphics, physics | `ee_game` owns them. The tick gets an input snapshot and returns camera commands |
 | `world/graphic_effects.rs`, `units/audio.rs` | effect and sound tables | loaders write, simulation and graphics read | immutable tables per db load, handed to the World |
 | `geom/collision.rs`, `geom/graphic_store.rs`, `geom/model_library.rs` | models loaded on demand | the graphics thread and loaders write, the simulation reads | the libraries in `ee_render`. The World holds an immutable snapshot, replaced at a tick boundary. A load has to reach the simulation at the same tick as now |
+
+Defaults for the shared state in this table (the coordinator's suggestion, not a decision of the user's; a lock that
+needs a real trade-off is reported first):
+
+- The simulation produces and others display (the clock, the world records): a published snapshot.
+- Others produce and the simulation uses (camera, input): copied in at the start of a tick.
+- Loaded once (sound and effect tables): immutable shared tables.
+- Models loaded on demand: the lock in `ee_game` or `ee_render`. New models reach the simulation at a fixed tick.
+
+## The minimap
+
+Decided by the user (2026-12-22): published snapshots, not the same lock moved to `ee_game`. Not started.
+
+- `ee_sim` keeps no minimap owner. The simulation emits pings and redraw requests as world outputs, in their present
+  order.
+- `ee_game`'s physics thread owns the working map (layers, battle flags) as plain state, without a lock.
+- When a redraw or another visible change finishes, that thread publishes a complete, immutable snapshot (an `Arc`). A
+  small mutex in `ee_game` may guard only the swap of the `Arc`, never drawing, copying pixels or a call out.
+- Graphics (`rts/frame.rs`) and the UI (`iced_ui/bridge`) read the latest snapshot. They never wait for a tick or make
+  one wait. A map one redraw old is acceptable.
+- What the UI and the editor change through `visit` today (corners, flare, `has_map`, `mB12185`, recolour, install and
+  remove) goes to the owner as requests, or stays UI state if only the UI uses it. Check each caller of `visit`: a
+  nested visit on one thread returns None today, and a caller may depend on it.
+- The layers are copied no more often than the map changes. Report how large a snapshot is and how often a real game
+  publishes one.
+- The map must also update where no ticks run: the scenario editor, a paused game, loading and world replacement. A
+  snapshot of a closed world must not appear in the next one.
+- Checks: the windowed tour and an editor check, besides the usual ones.
 
 ## WorldStore
 
