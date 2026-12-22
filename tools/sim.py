@@ -30,6 +30,7 @@ another open tree. Every stage gets this checkout's data/db, data/lang and data/
 (RUST_PLAN D9): there is no binary tree.
 """
 import argparse
+import functools
 import json
 import os
 import pathlib
@@ -53,6 +54,13 @@ WRITABLE = {"saved games", "scenarios"}   # Data folders the game writes into: c
 CHECKOUT_FOLDERS = {"ai", "db", "lang"}   # Data folders a stage takes from this checkout's data/, not from the tree
 
 
+@functools.lru_cache
+def main_checkout():
+    """(asked once: git takes up to a second to list the worktrees, and a bench prepares a stage for every game)"""
+    return pathlib.Path(subprocess.run(["git", "-C", str(ROOT), "worktree", "list", "--porcelain"],
+                                   capture_output=True, text=True).stdout.split("\n")[0].split(" ", 1)[1])
+
+
 def data_tree(kind):
     """The data tree: 'open' (build/open_data/tree) or a directory. The main
     checkout's trees are used when this checkout has none (a worktree; they are only read); 'open' is last the
@@ -66,8 +74,7 @@ def data_tree(kind):
         name = "tree"
         tree = OPEN_DATA / name
         if not (tree / "Data").is_dir():
-            main = pathlib.Path(subprocess.run(["git", "-C", str(ROOT), "worktree", "list", "--porcelain"],
-                                               capture_output=True, text=True).stdout.split("\n")[0].split(" ", 1)[1])
+            main = main_checkout()
             tree = main / "build" / "open_data" / name
             if not (tree / "Data").is_dir():
                 sys.path.insert(0, str(ROOT / "tools"))
