@@ -51,6 +51,7 @@ pub struct EffectRow {
     pub linked: [u32; 3],
 }
 
+#[derive(Default)]
 pub struct GraphicEffectRecord {
     pub fields: EeDataGraphicEffectFields,
     pub object: usize,
