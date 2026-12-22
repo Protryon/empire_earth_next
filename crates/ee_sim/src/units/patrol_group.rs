@@ -666,7 +666,7 @@ impl<'a> Ffi<'a> {
             sim_world,
         )
         .unwrap_or_else(|| {
-            crate::units::uck_dispatch::game::create_unit(owner, 0, 0, tile, player as i32, false, sim_world)
+            crate::units::uck_dispatch::game::create_unit(owner, None, 0, tile, player as i32, false, sim_world)
         }) as u64
     }
 }

@@ -2,7 +2,7 @@
 //! records, waypoints and goals), each checked against the C++ body's statements worked by hand.
 
 use super::*;
-use crate::ids::GoalId;
+use crate::ids::{GoalId, UnitClassHandle};
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields};
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 pub(crate) struct MockUnit {
     pub(crate) rts: Box<EeUnitsRtsUnitFields>,
     pub(crate) cx: Box<EeUnitsComplexUnitFields>,
-    pub(crate) class: u64,
+    pub(crate) class: Option<UnitClassHandle>,
     pub(crate) location: [f32; 3],
     pub(crate) player_id: i32,
     pub(crate) max_velocity: f32,
@@ -76,7 +76,7 @@ impl Mock {
             return EeUnitsUnitClassFields::default();
         }
         let class = self.u(obj).class;
-        *self.classes[(class - CLASS) as usize]
+        *self.classes[(UnitClassHandle::opt_u64(class) - CLASS) as usize]
     }
 
     pub(crate) fn map(w: i32, h: i32) -> Mock {
@@ -88,14 +88,14 @@ impl Mock {
         }
         m
     }
-    pub(crate) fn class(&mut self, f: impl FnOnce(&mut EeUnitsUnitClassFields)) -> u64 {
+    pub(crate) fn class(&mut self, f: impl FnOnce(&mut EeUnitsUnitClassFields)) -> Option<UnitClassHandle> {
         let mut c =
             EeUnitsUnitClassFields { mInnerCollisionSphere: 0.5, mDomains: MV_MOVEMENT_LAND, ..Default::default() };
         f(&mut c);
         self.classes.push(Box::new(c));
-        CLASS + self.classes.len() as u64 - 1
+        UnitClassHandle::from_u64(CLASS + self.classes.len() as u64 - 1)
     }
-    pub(crate) fn add(&mut self, x: f32, y: f32, class: u64) -> u64 {
+    pub(crate) fn add(&mut self, x: f32, y: f32, class: Option<UnitClassHandle>) -> u64 {
         self.units.push(MockUnit {
             rts: Box::new(EeUnitsRtsUnitFields { mTileX: floor(x) as _, mTileY: floor(y) as _, ..Default::default() }),
             cx: Box::default(),
@@ -145,7 +145,7 @@ impl MoveHost for Mock {
             return EeUnitsUuUnit::default();
         }
         let class = self.u(obj).class;
-        let fields = *self.classes[(class - CLASS) as usize];
+        let fields = *self.classes[(UnitClassHandle::opt_u64(class) - CLASS) as usize];
         let u = self.u(obj);
         EeUnitsUuUnit {
             obj,
@@ -159,8 +159,14 @@ impl MoveHost for Mock {
             ..Default::default()
         }
     }
-    fn route<R>(&mut self, class: u64, unit: u64, read: impl FnOnce(Route<'_>) -> R, _sim_world: &crate::World) -> R {
-        let domains = self.classes[(class - CLASS) as usize].mDomains;
+    fn route<R>(
+        &mut self,
+        class: Option<UnitClassHandle>,
+        unit: u64,
+        read: impl FnOnce(Route<'_>) -> R,
+        _sim_world: &crate::World,
+    ) -> R {
+        let domains = self.classes[(UnitClassHandle::opt_u64(class) - CLASS) as usize].mDomains;
         let unit_domains = self.unit_class_fields(unit).mDomains;
         let u = self.u(unit);
         let mut path = super::super::waypoints::EeUnitsWaypoints::default();
@@ -263,7 +269,7 @@ impl MoveHost for Mock {
     }
     fn detour(
         &mut self,
-        (class, unit): (u64, u64),
+        (class, unit): (Option<UnitClassHandle>, u64),
         count: i32,
         sim_world: &crate::World,
     ) -> (i32, Option<Obstacle>, crate::units::uu_line::CombatCapture) {
@@ -288,7 +294,7 @@ impl MoveHost for Mock {
     }
     fn begin_route(
         &mut self,
-        (class, unit): (u64, u64),
+        (class, unit): (Option<UnitClassHandle>, u64),
         attack: Option<GoalId>,
         sim_world: &mut crate::World,
     ) -> (i32, Option<Ge3DPoint>) {
@@ -415,12 +421,13 @@ impl MoveHost for Mock {
     fn start_action(&mut self, _unit: u64, action: i32, _sim_world: &mut crate::World) {
         self.say(format!("action {action}"));
     }
-    fn action_changed(&mut self, class: u64, _unit: u64, _sim_world: &mut crate::World) {
+    fn action_changed(&mut self, class: Option<UnitClassHandle>, _unit: u64, _sim_world: &mut crate::World) {
+        let class = UnitClassHandle::opt_u64(class);
         self.say(format!("changed {class:#x}"));
     }
     fn route_to_goal(
         &mut self,
-        (class, unit): (u64, u64),
+        (class, unit): (Option<UnitClassHandle>, u64),
         goal: Option<GoalId>,
         point: Ge3DPoint,
         sim_world: &mut crate::World,
@@ -589,7 +596,10 @@ fn find_path_without_a_path_waits_then_idles() {
     assert_eq!(m.u(u).cx.mCollisionState, 0);
     assert_eq!(m.u(u).cx.mCurrentPhysicsAction, 6);
     let tail: Vec<_> = m.log.iter().rev().take(4).rev().cloned().collect();
-    assert_eq!(tail, ["blocking 0", "velocity 0", "action 5000", format!("changed {c:#x}").as_str()]);
+    assert_eq!(
+        tail,
+        ["blocking 0", "velocity 0", "action 5000", format!("changed {:#x}", UnitClassHandle::opt_u64(c)).as_str()]
+    );
 }
 
 #[test]
@@ -808,9 +818,9 @@ fn stationary_sea_path_checks_depth_and_finishes_against_the_post_request_waypoi
     u.complex.mWaterState = 7;
     u.complex.mCurrentPhysicsAction = 12;
     let (key, unit) = world.units_mut().insert(u, false);
-    assert!(UnitStep::for_tick(&mut world, unit).path_start_location(0).is_none());
+    assert!(UnitStep::for_tick(&mut world, unit).path_start_location(None).is_none());
     assert_eq!(world.units().get(key).unwrap().complex.mWaterState, 7);
-    assert!(UnitStep::for_tick(&mut world, unit).path_start_location(class).is_none());
+    assert!(UnitStep::for_tick(&mut world, unit).path_start_location(Some(class)).is_none());
     assert_eq!(world.units().get(key).unwrap().complex.mWaterState, 2);
     let mut path = crate::units::waypoints::EeUnitsWaypoints::default();
     path.push_back(Default::default());
@@ -963,7 +973,7 @@ fn flee_runs_or_idles() {
     let c = m.class(|_| {});
     let u = m.add(5.5, 5.5, c);
     flee(&mut m, c, u, sim_world);
-    assert_eq!(m.log, ["action 5000".to_string(), format!("changed {c:#x}")]);
+    assert_eq!(m.log, ["action 5000".to_string(), format!("changed {:#x}", UnitClassHandle::opt_u64(c))]);
     let e = m.add(6.5, 5.5, c);
     m.pursuer = e;
     m.log.clear();
@@ -975,7 +985,7 @@ fn flee_runs_or_idles() {
             "turn_away 6 true".to_string(),
             "flee 13.5 5.5 false".to_string(),
             "action 8000".to_string(),
-            format!("changed {c:#x}")
+            format!("changed {:#x}", UnitClassHandle::opt_u64(c))
         ]
     );
     // a computer animal (player 0) draws its distance first
@@ -1054,7 +1064,7 @@ fn starting_a_route_does_not_reset_an_unrelated_goal() {
     let mut world = crate::World::new();
     let explore = world.goals_mut().alloc(MV_GOAL_EXPLORE as u8, true, 0);
     let step = crate::units::step::UnitStep::for_tick(&mut world, 0);
-    let (count, first) = step.begin_route(0, Some(explore));
+    let (count, first) = step.begin_route(None, Some(explore));
     assert_eq!(count, 0);
     assert!(first.is_none());
     assert!(matches!(&world.goals().get(explore).unwrap().state, crate::world::GoalKind::Empty));

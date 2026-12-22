@@ -9,7 +9,7 @@
 // `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::GoalId;
+use crate::ids::{GoalId, UnitClassHandle};
 use crate::world::game_hooks::{Access, GameWorld, ScriptCommand, WorldStore};
 use crate::world::unit::UnitKey;
 use std::marker::PhantomData;
@@ -1084,12 +1084,12 @@ impl<'t> ClassView<'t> {
     pub fn from_world(world: &'t crate::World, id: crate::ids::ClassId) -> Option<Self> {
         world.class(id).map(Self::from_class)
     }
-    /// Safe view of a unit class in `world` by its handle (`None` for 0 or an unknown handle).
-    pub fn from_world_handle(world: &'t crate::World, handle: u64) -> Option<Self> {
+    /// Safe view of a unit class in `world` by its handle (`None` for an unknown handle).
+    pub fn from_world_handle(world: &'t crate::World, handle: impl Into<Option<UnitClassHandle>>) -> Option<Self> {
         world.unit_classes().by_handle(handle).map(Self::from_class)
     }
-    pub fn handle(&self) -> u64 {
-        self.cls.as_handle() as u64
+    pub fn handle(&self) -> UnitClassHandle {
+        self.cls.as_handle()
     }
     /// The underlying [`UnitClass`](crate::world::unit_class::UnitClass).
     pub fn unit_class(&self) -> &'t crate::world::unit_class::UnitClass {

@@ -104,7 +104,7 @@ fn unit_header(h: &mut impl PlayerRecordIo, major: u32, minor: u32) -> ee_base::
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum UnitPlan {
-    Class(u64),
+    Class(Option<crate::ids::UnitClassHandle>),
     ComplexStandIn,
     SimpleStandIn(u64),
 }

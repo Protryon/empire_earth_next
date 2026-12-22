@@ -16,6 +16,7 @@ mod k {
     pub(super) const ACTION_INITIAL_ATTACK_STATE: i64 = 2016;
     pub(super) const ACTION_PREPARE_TO_MOVE: i64 = 8000;
 }
+use crate::ids::UnitClassHandle;
 use k::*;
 
 /// What the herd's unit filter reads of a unit.
@@ -712,7 +713,7 @@ struct Birth {
     animal: u64,
 }
 struct BirthPlan {
-    class: u64,
+    class: Option<UnitClassHandle>,
     tile: [i32; 2],
     player: i32,
     growth: f32,
@@ -724,7 +725,7 @@ impl Selection for Birth {
         let fields = w.data.animal_fields(self.animal)?;
         let u = w.units().get_by_handle(self.parent)?;
         Some(BirthPlan {
-            class: w.unit_classes().handle_at(fields.mUnitType as usize).unwrap_or(0),
+            class: w.unit_classes().handle_at(fields.mUnitType as usize),
             tile: [u.rts.mTileX, u.rts.mTileY],
             player: u.rts.mPlayer.and_then(|id| w.player(id)).map_or(0, |p| p.raw_id() as i32),
             growth: fields.mNewbornGrowth,
@@ -742,7 +743,7 @@ fn newborn_handle(handle: u64, unit: &crate::world::Unit) -> u64 {
 }
 
 struct Newborn {
-    class: u64,
+    class: Option<UnitClassHandle>,
     created: u64,
     growth: f32,
     now: u32,
@@ -1272,7 +1273,7 @@ pub mod game {
             self.ctx.data.animal_media(animal).unwrap_or(0) as u64
         }
         fn flee(&mut self, u: u64, sim_world: &mut crate::World) {
-            let class = self.with_unit(u, |w, _| crate::units::rec::unit_class_handle_in(w, u), sim_world).unwrap_or(0);
+            let class = self.with_unit(u, |w, _| crate::units::rec::unit_class_handle_in(w, u), sim_world).flatten();
             crate::units::cls_move_host::ee_units_mv_flee(self.owner, class, u, sim_world);
         }
         fn can_damage(&mut self, unit: u64, ammo: i32, sim_world: &crate::World) -> bool {
@@ -1898,7 +1899,7 @@ mod tests {
         let (id, parent) = w.units_mut().insert(mother, false);
         assert!(Birth { parent, animal: 0 }.select_in(&w).is_none());
         let plan = Birth { parent, animal: 1 }.select_in(&w).unwrap();
-        assert_eq!((plan.class, plan.tile, plan.player, plan.growth), (class, [8, 4], 0, 0.25));
+        assert_eq!((plan.class, plan.tile, plan.player, plan.growth), (Some(class), [8, 4], 0, 0.25));
         let mut child = Box::new(crate::world::Unit::new(true));
         child.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
         assert_eq!(newborn_handle(11, &child), 0);
@@ -1908,7 +1909,8 @@ mod tests {
         let (child, young) = w.units_mut().insert(child, false);
         assert_eq!(newborn_handle(young, w.units().get(child).unwrap()), young);
         w.unit_classes_mut().by_handle_mut(class).unwrap().fields.mTargetSearchInterval = 37;
-        let initialized = Newborn { class, created: young, growth: plan.growth, now: u32::MAX }.apply_in(&mut w);
+        let initialized =
+            Newborn { class: Some(class), created: young, growth: plan.growth, now: u32::MAX }.apply_in(&mut w);
         assert_eq!(initialized, young);
         let fields = &w.units().get(child).unwrap().complex;
         assert_eq!((fields.mGrowTime, fields.mTargetSearchTimer), (3999, 37));

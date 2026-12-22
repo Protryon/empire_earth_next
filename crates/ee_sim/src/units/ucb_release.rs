@@ -8,7 +8,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::GoalId;
+use crate::ids::{GoalId, UnitClassHandle};
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use ee_base::math::transform::RotationOrder;
@@ -84,7 +84,7 @@ pub trait BuildingActions: UcbRust + TickHost {
     fn return_to_base(&mut self, unit: u64, cargo: u64, sim_world: &mut crate::World);
     /// Returns whether regeneration should run after any healing work.
     #[cfg(test)]
-    fn update_healing(&mut self, class: u64, unit: u64) -> bool;
+    fn update_healing(&mut self, class: Option<UnitClassHandle>, unit: u64) -> bool;
 }
 
 pub trait UcbRust {
@@ -113,20 +113,26 @@ pub trait UcbRust {
     ) -> (u64, ReleaseOrders);
     fn set_home(&mut self, cargo: u64, base: u64, sim_world: &mut crate::World);
     fn clear_built(&mut self, unit: u64, sim_world: &mut crate::World);
-    fn finish_building(&mut self, class: u64, unit: u64, sim_world: &mut crate::World);
+    fn finish_building(&mut self, class: Option<UnitClassHandle>, unit: u64, sim_world: &mut crate::World);
     #[cfg(test)]
     fn quarter(&mut self, at: [i32; 2]) -> i32;
     #[cfg(test)]
     fn runway(&mut self, unit: u64) -> ([i32; 2], i32);
     #[cfg(test)]
-    fn base_surrounding(&mut self, objects: (u64, u64), tiles: &mut Vec<[i32; 2]>, corners: i64, append: bool);
+    fn base_surrounding(
+        &mut self,
+        objects: (Option<UnitClassHandle>, u64),
+        tiles: &mut Vec<[i32; 2]>,
+        corners: i64,
+        append: bool,
+    );
     #[cfg(test)]
     fn disabled(&mut self, unit: u64) -> bool;
     #[cfg(test)]
     fn moving(&mut self, unit: u64) -> bool;
     fn turn_turrets(&mut self, unit: u64, sim_world: &mut crate::World);
     fn converting(&mut self, unit: u64, sim_world: &crate::World) -> bool;
-    fn end_conversion(&mut self, class: u64, unit: u64, sim_world: &mut crate::World);
+    fn end_conversion(&mut self, class: Option<UnitClassHandle>, unit: u64, sim_world: &mut crate::World);
 
     /// `ee_units_uu_block_ring(corners, x, y, width, height, tiles, append, 0)`
     #[cfg(test)]
@@ -321,7 +327,7 @@ pub(super) fn finish_selection<H: UcHost + UcbRust + ?Sized>(
 #[cfg(test)]
 pub fn select_to_release<H: UcHost + UcbRust + ?Sized>(
     h: &mut H,
-    _class: u64,
+    _class: Option<UnitClassHandle>,
     unit: u64,
     sim_world: &mut crate::World,
 ) -> bool {
@@ -331,7 +337,7 @@ pub fn select_to_release<H: UcHost + UcbRust + ?Sized>(
 #[cfg(test)]
 pub fn naval_select_to_release<H: UcHost + UcbRust + ?Sized>(
     h: &mut H,
-    _class: u64,
+    _class: Option<UnitClassHandle>,
     unit: u64,
     sim_world: &mut crate::World,
 ) -> bool {
@@ -526,7 +532,7 @@ impl PassengerExit {
 /// rally goals or its own (else loaded back) and sent off from this home base.
 pub fn release_unit<H: UcCreateRust + BuildingActions + ?Sized>(
     h: &mut H,
-    class: u64,
+    class: Option<UnitClassHandle>,
     unit: u64,
     sim_world: &mut crate::World,
 ) {
@@ -655,7 +661,12 @@ pub fn release_unit<H: UcCreateRust + BuildingActions + ?Sized>(
 
 /// `BuildingUnitCreated(unit)`: a new building set up (built, its resource stock, regeneration); an airport turned
 /// to its map quarter, a navy yard's facing, a space dock's yaw.
-pub fn unit_created<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u64, sim_world: &mut crate::World) {
+pub fn unit_created<H: UcHost + UcbRust + ?Sized>(
+    h: &mut H,
+    class: Option<UnitClassHandle>,
+    unit: u64,
+    sim_world: &mut crate::World,
+) {
     h.clear_built(unit, sim_world);
     crate::units::uc_create::base_unit_created(h, class, unit, sim_world);
     h.finish_building(class, unit, sim_world);
@@ -665,7 +676,7 @@ pub fn unit_created<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u
 /// The airport and dock keep the translation produced by the creation action.
 fn finish_building<S>(
     site: &mut S,
-    class: u64,
+    class: Option<UnitClassHandle>,
     unit: u64,
     mut edit: impl FnMut(&mut S, u64, UnitEdit),
     facing: impl FnOnce(&mut S) -> BuildingFacing,
@@ -705,7 +716,12 @@ fn is_firing_command(command: u32, track: bool) -> bool {
 
 /// `UpdateArmed(unit)`: an armed building's tick (physics, turrets, timers, animation, sound), its fire on the
 /// attack frame; disabled ones and standing foundations skipped.
-pub fn update_armed<H: TickHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u64, sim_world: &mut crate::World) {
+pub fn update_armed<H: TickHost + UcbRust + ?Sized>(
+    h: &mut H,
+    class: Option<UnitClassHandle>,
+    unit: u64,
+    sim_world: &mut crate::World,
+) {
     #[cfg(not(test))]
     let Some((frame, physics)) = h.start_tick(class, unit, TickStart::Armed, sim_world) else {
         return;
@@ -740,7 +756,7 @@ pub fn update_armed<H: TickHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit:
 /// Return true when the final operation is a conversion. No cleanup follows it.
 pub fn priest_update<H: BuildingActions + ?Sized>(
     h: &mut H,
-    class: u64,
+    class: Option<UnitClassHandle>,
     unit: u64,
     sim_world: &mut crate::World,
 ) -> bool {
@@ -780,7 +796,7 @@ pub fn priest_update<H: BuildingActions + ?Sized>(
 /// just above it.
 pub fn create_unit_at<H: PlacementHost + ?Sized>(
     h: &mut H,
-    class: u64,
+    class: Option<UnitClassHandle>,
     m: [[f32; 4]; 4],
     player: i64,
     foundation: bool,
@@ -822,7 +838,7 @@ pub(super) fn building_site(
 #[allow(clippy::too_many_arguments)]
 pub fn create_unit<H: PlacementHost + ?Sized>(
     h: &mut H,
-    class: u64,
+    class: Option<UnitClassHandle>,
     x: i64,
     y: i64,
     player: i64,
@@ -867,7 +883,7 @@ fn mine_deposit(world: &crate::World, mine: u64, origin: [i32; 2], size: i32) ->
 /// gather.
 pub fn mining_create_unit_at<H: PlacementHost + BuildingActions + ?Sized>(
     h: &mut H,
-    class: u64,
+    class: Option<UnitClassHandle>,
     m: [[f32; 4]; 4],
     player: i64,
     foundation: bool,
@@ -880,7 +896,7 @@ pub fn mining_create_unit_at<H: PlacementHost + BuildingActions + ?Sized>(
 
 fn create_mine<H: PlacementHost + BuildingActions + ?Sized>(
     h: &mut H,
-    class: u64,
+    class: Option<UnitClassHandle>,
     t: GeTransformation,
     placement: PlacementWorld,
     foundation: bool,
@@ -907,7 +923,7 @@ fn create_mine<H: PlacementHost + BuildingActions + ?Sized>(
 #[allow(clippy::too_many_arguments)]
 pub fn mining_create_unit<H: PlacementHost + BuildingActions + ?Sized>(
     h: &mut H,
-    class: u64,
+    class: Option<UnitClassHandle>,
     x: i64,
     y: i64,
     player: i64,
@@ -927,7 +943,7 @@ pub fn mining_create_unit<H: PlacementHost + BuildingActions + ?Sized>(
 /// altitude.
 pub fn space_create_unit<H: PlacementHost + ?Sized>(
     h: &mut H,
-    class: u64,
+    class: Option<UnitClassHandle>,
     t: &mut GeTransformation,
     player: i64,
     foundation: bool,
@@ -944,7 +960,7 @@ pub fn space_create_unit<H: PlacementHost + ?Sized>(
 #[cfg(test)]
 pub fn surrounding_tiles<H: UcHost + UcbRust + ?Sized>(
     h: &mut H,
-    class: u64,
+    class: Option<UnitClassHandle>,
     unit: u64,
     tiles: &mut Vec<[i32; 2]>,
     corners: i64,
@@ -1071,7 +1087,7 @@ pub(crate) mod game {
         fn clear_built(&mut self, unit: u64, sim_world: &mut crate::World) {
             cu_body::game::clear_built(self.records.owner, unit, sim_world);
         }
-        fn finish_building(&mut self, class: u64, unit: u64, sim_world: &mut crate::World) {
+        fn finish_building(&mut self, class: Option<UnitClassHandle>, unit: u64, sim_world: &mut crate::World) {
             use crate::units::eu_more::UnitRecords;
             self.records.records(
                 |world| {
@@ -1120,7 +1136,7 @@ pub(crate) mod game {
             rec::with_unit_in(self.records.owner, unit, |u| u.complex.mConversionStartTime != 0, sim_world)
                 .unwrap_or(false)
         }
-        fn end_conversion(&mut self, class: u64, unit: u64, sim_world: &mut crate::World) {
+        fn end_conversion(&mut self, class: Option<UnitClassHandle>, unit: u64, sim_world: &mut crate::World) {
             cu_world::release_conversion_effect(
                 &mut cu_body::game::Game::for_owner(self.records.owner),
                 unit,
@@ -1132,7 +1148,7 @@ pub(crate) mod game {
 
     pub(crate) fn collect_surrounding(
         world: &crate::World,
-        objects: (u64, u64),
+        objects: (Option<UnitClassHandle>, u64),
         corners: i32,
         append: bool,
         tiles: &mut Vec<[i32; 2]>,

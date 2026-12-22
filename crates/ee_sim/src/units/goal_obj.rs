@@ -904,7 +904,7 @@ impl GoalCall {
         action: GoalAction,
         sim_world: &crate::World,
     ) -> Self {
-        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_link_for(
+        super::unit_queries::UnitQueries { unit, class: None }.inspect_link_for(
             owner,
             |world, unit| {
                 let goal = unit.and_then(|u| u.owned_goal_queue(queue)).and_then(|q| q.goal(index)).unwrap_or(None);

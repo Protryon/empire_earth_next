@@ -12,7 +12,7 @@
 
 #[cfg(test)]
 use crate::combat::damage::EeCombatDamageCall;
-use crate::ids::GoalId;
+use crate::ids::{GoalId, UnitClassHandle};
 
 /// A query call's context: the call's unit, goal and class, Attacked's goal and its helper's clone,
 /// ApplyHit's unit effect, Attacked's reach tile, FireShot's drop point, Attacked's units near, and
@@ -103,7 +103,13 @@ pub trait Queries {
     #[cfg(test)]
     fn attack_reachable(&mut self, unit: u64, target: u64) -> (bool, Option<(i32, i32)>);
     #[cfg(test)]
-    fn compute_damage(&mut self, unit: u64, target: u64, class: u64, call: &mut EeCombatDamageCall) -> bool;
+    fn compute_damage(
+        &mut self,
+        unit: u64,
+        target: u64,
+        class: Option<UnitClassHandle>,
+        call: &mut EeCombatDamageCall,
+    ) -> bool;
     fn find_drop_location(&mut self, unit: u64, target: u64, point: &mut [f32; 3], sim_world: &mut crate::World)
         -> u64;
     fn hit_distance_squared(&mut self, unit: u64, target: u64, x: f32, y: f32, sim_world: &mut crate::World) -> f32;
@@ -129,7 +135,7 @@ const GOAL_ATTACK_UNIT: u8 = 2;
 /// What `EECombatFacesPoint` reads of the class, the unit and the C++.
 pub trait Facing {
     /// the class's `mFiringArc`, `mFacingOffset`, `mFiresBroadside`
-    fn class_arc(&mut self, class: u64) -> (f32, f32, bool);
+    fn class_arc(&mut self, class: Option<UnitClassHandle>) -> (f32, f32, bool);
     /// the unit's location (`mMatrix` rows), its class's unit type, `mIsSpecialAttack`
     fn unit_facts(&mut self, unit: u64) -> ([[f32; 4]; 4], i32, bool);
     fn model_parts(&mut self, unit: u64) -> i32;
@@ -139,7 +145,14 @@ pub trait Facing {
 
 /// `EECombatFacesPoint(class, unit, location, useTolerance)`: ee_combat's facing test over the class's arc, the
 /// unit's location and turrets (the scale read only with turrets).
-pub fn faces_point<F: Facing + ?Sized>(f: &mut F, class: u64, unit: u64, x: f32, y: f32, use_tolerance: bool) -> bool {
+pub fn faces_point<F: Facing + ?Sized>(
+    f: &mut F,
+    class: Option<UnitClassHandle>,
+    unit: u64,
+    x: f32,
+    y: f32,
+    use_tolerance: bool,
+) -> bool {
     let (location, unit_type, special) = f.unit_facts(unit);
     let (firing_arc, facing_offset, broadside) = f.class_arc(class);
     let mut i = crate::combat::reads::EeCombatFacingIn {
@@ -281,7 +294,7 @@ pub fn compute_damage<Q: Queries + ?Sized>(
     form: i32,
     unit: u64,
     target: u64,
-    class: u64,
+    class: Option<UnitClassHandle>,
     attack: f32,
     ammo: i32,
     weapon: i32,
@@ -329,7 +342,7 @@ pub fn is_attack_reachable<Q: Queries + ?Sized>(q: &mut Q, unit: u64, target: u6
 /// independently locked graphic parts only after releasing the unit arena.
 #[cfg(not(test))]
 pub(crate) struct Aim {
-    source: (u64, u64),
+    source: (Option<UnitClassHandle>, u64),
     xy: [f32; 2],
     sample: Option<crate::combat::capture_units::game::ReadSample>,
     arc: (f32, f32, bool),
@@ -356,7 +369,12 @@ pub(crate) enum AimAt {
 
 #[cfg(not(test))]
 impl Aim {
-    pub(crate) fn read(w: &crate::World, source: (u64, u64), u: &crate::world::Unit, at: AimAt) -> Self {
+    pub(crate) fn read(
+        w: &crate::World,
+        source: (Option<UnitClassHandle>, u64),
+        u: &crate::world::Unit,
+        at: AimAt,
+    ) -> Self {
         use crate::combat::capture_units::game::{ReadCapture, ReadSample};
         let (class, _) = source;
         let unit_type = u.unit.mUnitClass.and_then(|id| w.class(id)).expect("a unit's class").fields.mUnitType;
@@ -381,7 +399,7 @@ impl Aim {
 
 #[cfg(not(test))]
 impl Facing for Aim {
-    fn class_arc(&mut self, _: u64) -> (f32, f32, bool) {
+    fn class_arc(&mut self, _: Option<UnitClassHandle>) -> (f32, f32, bool) {
         self.arc
     }
     fn unit_facts(&mut self, _: u64) -> ([[f32; 4]; 4], i32, bool) {
@@ -447,7 +465,7 @@ mod game {
             point: &mut [f32; 3],
             sim_world: &mut crate::World,
         ) -> u64 {
-            with(self.world, (unit, None), 0, |h| {
+            with(self.world, (unit, None), None, |h| {
                 crate::combat::leaves::host_find_drop_location(unit, target, h, point, sim_world)
             })
         }
@@ -459,12 +477,12 @@ mod game {
             y: f32,
             sim_world: &mut crate::World,
         ) -> f32 {
-            with(self.world, (unit, None), 0, |h| {
+            with(self.world, (unit, None), None, |h| {
                 crate::combat::leaves::host_hit_distance_squared(unit, target, x, y, h, sim_world)
             })
         }
         fn is_seen_by(&mut self, unit: u64, player: Option<u64>, explored: bool, sim_world: &crate::World) -> bool {
-            with(self.world, (0, None), 0, |h| {
+            with(self.world, (0, None), None, |h| {
                 crate::combat::leaves::host_is_seen_by(unit, player, explored, h, sim_world)
             })
         }
@@ -524,7 +542,7 @@ pub(crate) fn cgq_in_reach(
     scope: CaptureScope,
     sim_world: &mut crate::World,
 ) -> bool {
-    super::cg_context::with_stored_query_for(owner, unit, 0, |h| {
+    super::cg_context::with_stored_query_for(owner, unit, None, |h| {
         let weapon = h.read_records(|w| super::reads::WeaponReach::read(w, unit, target), sim_world);
         weapon.resolve(h, unit, target, scope, sim_world)
     })
@@ -744,7 +762,14 @@ mod tests {
             self.log.push(format!("reachable {unit} {target}"));
             (self.answer, self.tile_out)
         }
-        fn compute_damage(&mut self, unit: u64, target: u64, class: u64, call: &mut EeCombatDamageCall) -> bool {
+        fn compute_damage(
+            &mut self,
+            unit: u64,
+            target: u64,
+            class: Option<UnitClassHandle>,
+            call: &mut EeCombatDamageCall,
+        ) -> bool {
+            let class = UnitClassHandle::opt_u64(class);
             self.log.push(format!("damage {unit} {target} {class} {} {} {}", call.form, call.ammo, call.weapon));
             match self.damage {
                 Some(a) => {
@@ -794,10 +819,10 @@ mod tests {
     fn the_damage_amount_is_written_only_on_true() {
         let mut out: i32 = -1;
         let mut m = Mock::default();
-        assert!(!compute_damage(&mut m, 1, 2, 3, 4, 5.0, 6, 7, 0.5, &mut out));
+        assert!(!compute_damage(&mut m, 1, 2, 3, Some(UnitClassHandle::fixture(4)), 5.0, 6, 7, 0.5, &mut out));
         assert_eq!(out, -1);
         let mut m = Mock { damage: Some(42), ..Default::default() };
-        assert!(compute_damage(&mut m, 1, 2, 3, 4, 5.0, 6, 7, 0.5, &mut out));
+        assert!(compute_damage(&mut m, 1, 2, 3, Some(UnitClassHandle::fixture(4)), 5.0, 6, 7, 0.5, &mut out));
         assert_eq!(out, 42);
         assert_eq!(m.log, ["damage 2 3 4 1 6 7"]);
     }
@@ -966,7 +991,8 @@ mod tests {
     }
 
     impl Facing for FacingMock {
-        fn class_arc(&mut self, class: u64) -> (f32, f32, bool) {
+        fn class_arc(&mut self, class: Option<UnitClassHandle>) -> (f32, f32, bool) {
+            let class = UnitClassHandle::opt_u64(class);
             self.log.push(format!("class {class}"));
             (1.0, 0.5, true)
         }
@@ -991,10 +1017,10 @@ mod tests {
     #[test]
     fn facing_reads_the_scale_only_with_turrets() {
         let mut m = FacingMock { log: Vec::new(), parts: 0 };
-        let _ = faces_point(&mut m, 1, 2, 3.0, 4.0, true);
+        let _ = faces_point(&mut m, Some(UnitClassHandle::fixture(1)), 2, 3.0, 4.0, true);
         assert_eq!(m.log, ["unit 2", "class 1", "parts 2"]);
         let mut m = FacingMock { log: Vec::new(), parts: 1 };
-        let _ = faces_point(&mut m, 1, 2, 3.0, 4.0, true);
+        let _ = faces_point(&mut m, Some(UnitClassHandle::fixture(1)), 2, 3.0, 4.0, true);
         assert_eq!(&m.log[..4], ["unit 2", "class 1", "parts 2", "scale 2"]);
     }
 

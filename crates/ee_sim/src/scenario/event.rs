@@ -11,7 +11,7 @@
 // the C++ member names; c_long/c_ulong are 32 bits on Windows
 #![allow(non_snake_case, clippy::unnecessary_cast)]
 
-use crate::ids::{StatsHandle, TechNodeId};
+use crate::ids::{StatsHandle, TechNodeId, UnitClassHandle};
 use std::num::NonZeroUsize;
 use std::os::raw::c_uchar;
 use std::sync::{
@@ -119,7 +119,7 @@ impl EeScenarioEvEffect {
 #[derive(Default)]
 pub struct EventUnit {
     pub id: u32,
-    pub class: u64,
+    pub class: Option<UnitClassHandle>,
     pub complex: u64,
     pub next: u64,
     pub view: EeTechUnitView,
@@ -149,7 +149,7 @@ impl EventUnit {
         }
         Self {
             id: unit.id(),
-            class: class.as_ref().map_or(0, |c| c.handle()),
+            class: class.as_ref().map(|c| c.handle()),
             complex,
             next: w.units().handle_of_opt(unit.next_id()),
             view: EeTechUnitView {
@@ -166,7 +166,7 @@ impl EventUnit {
 /// so subsequent effects can freely mutate the world.
 #[derive(Clone, Copy)]
 pub struct EventClass {
-    pub handle: u64,
+    pub handle: UnitClassHandle,
     pub unit_type: u32,
 }
 
@@ -276,7 +276,7 @@ pub(super) fn prepare_conversion(
     source: ClassTarget,
     to: u32,
     mode: effects::EeTechConversion,
-) -> u64 {
+) -> Option<UnitClassHandle> {
     let target = world.unit_classes().at(to as usize).map(|class| (class.as_handle(), class.fields.mTechnology));
     if mode.delay_new_class {
         if let Some((_, tech)) = target {
@@ -292,7 +292,7 @@ pub(super) fn prepare_conversion(
             player.fields.mQueued.move_improvements(source.unit_type, to);
         }
     }
-    target.map_or(0, |t| t.0)
+    target.map(|t| t.0)
 }
 
 pub(super) fn change_max_hp(
@@ -313,7 +313,7 @@ pub(super) fn change_max_hp(
 /// pending writes here so each callback completes before sampling the next unit.
 pub struct ConversionWalk {
     pub(super) start: Option<(ClassTarget, u32, effects::EeTechConversion)>,
-    pub(super) class: u64,
+    pub(super) class: Option<UnitClassHandle>,
     pub(super) restore: Option<u64>,
     pub(super) units: std::vec::IntoIter<u64>,
 }
@@ -330,7 +330,7 @@ impl ConversionWalk {
 /// A read-only borrow of the roster, including its class and upgrade links.
 /// The cursor keeps handles and indices across calls, never borrowed records.
 pub trait EventRoster {
-    fn attribute_classes(&self, e: &EeScenarioEvEffect) -> Vec<u64>;
+    fn attribute_classes(&self, e: &EeScenarioEvEffect) -> Vec<Option<UnitClassHandle>>;
     fn event_context(&self, player: u64, index: i32) -> EventContext;
     fn conversion_owner(&self, index: i32, attached: u64, published: Option<u64>) -> Option<u64>;
     fn button_asset(&self, index: u32) -> Option<NonZeroUsize>;
@@ -344,14 +344,14 @@ pub trait EventRoster {
     fn first_unit(&self, player: u64) -> u64;
     fn unit_handles(&self, player: u64) -> Vec<u64>;
     fn pending(&self, player: u64, index: usize) -> Option<u64>;
-    fn model_progress(&self, unit: u64, class: u64, upgrade: StatsHandle) -> Option<AnimationProgress>;
+    fn model_progress(&self, unit: u64, class: UnitClassHandle, upgrade: StatsHandle) -> Option<AnimationProgress>;
     fn group_starts_with(&self, target: GroupClass, index: usize) -> bool;
 }
 
 #[derive(Clone, Copy)]
 pub struct GroupClass {
     pub player: u64,
-    pub class: u64,
+    pub class: UnitClassHandle,
 }
 
 impl EventRoster for crate::World {
@@ -361,18 +361,18 @@ impl EventRoster for crate::World {
         }
         NonZeroUsize::new(self.data.button_handle(index as usize))
     }
-    fn attribute_classes(&self, e: &EeScenarioEvEffect) -> Vec<u64> {
+    fn attribute_classes(&self, e: &EeScenarioEvEffect) -> Vec<Option<UnitClassHandle>> {
         // An absent explicit class still has a null entry unless a set replaces it.
-        let class = (e.mUnitClass != -1)
-            .then(|| self.unit_classes().at(e.mUnitClass as u32 as usize).map_or(0, |c| c.as_handle()));
-        if class.unwrap_or_default() == 0 && e.mUnitSet != -1 {
+        let class =
+            (e.mUnitClass != -1).then(|| self.unit_classes().at(e.mUnitClass as u32 as usize).map(|c| c.as_handle()));
+        if class.flatten().is_none() && e.mUnitSet != -1 {
             return self
                 .unit_classes()
                 .iter()
                 .filter(|(_, c)| {
                     crate::app::unit_sets::contains_in(self, e.mUnitSet as u32 as usize, c.fields.mUnitType)
                 })
-                .map(|(_, c)| c.as_handle())
+                .map(|(_, c)| Some(c.as_handle()))
                 .collect();
         }
         class.into_iter().collect()
@@ -428,8 +428,8 @@ impl EventRoster for crate::World {
         let p = crate::world::PlayerView::from_player(self.player_by_handle(player)?);
         (index < p.pending_units_len()).then(|| p.pending_unit_handle(index))
     }
-    fn model_progress(&self, unit: u64, class: u64, upgrade: StatsHandle) -> Option<AnimationProgress> {
-        let progress = AnimationProgress::read(self, unit, class)?;
+    fn model_progress(&self, unit: u64, class: UnitClassHandle, upgrade: StatsHandle) -> Option<AnimationProgress> {
+        let progress = AnimationProgress::read(self, unit, Some(class))?;
         (self.upgrade(upgrade.raw_u64())?.fields.mMediaCount as u32 > 0).then_some(progress)
     }
     fn group_starts_with(&self, target: GroupClass, index: usize) -> bool {
@@ -505,7 +505,7 @@ impl RosterWalk {
     fn next_model(
         &mut self,
         records: &impl EventRoster,
-        class: u64,
+        class: UnitClassHandle,
         upgrade: StatsHandle,
     ) -> Option<AnimationProgress> {
         self.next_work(records, |unit| {
@@ -545,7 +545,12 @@ impl<'a, R: EventRoster> EventTargets<'a, R> {
         groups.find(|&i| self.0.group_starts_with(target, i))
     }
 
-    fn next_model(self, walk: &mut RosterWalk, class: u64, upgrade: StatsHandle) -> Option<AnimationProgress> {
+    fn next_model(
+        self,
+        walk: &mut RosterWalk,
+        class: UnitClassHandle,
+        upgrade: StatsHandle,
+    ) -> Option<AnimationProgress> {
         walk.next_model(self.0, class, upgrade)
     }
 
@@ -602,7 +607,13 @@ pub trait EventEffects {
     );
     fn obsolete(&mut self, target: TreeTarget<i32>, sim_world: &mut crate::World);
     fn prerequisite(&mut self, target: TreeTarget<i32>, id: i32, sim_world: &mut crate::World);
-    fn replace_queued(&mut self, player: u64, class: u64, technology: i32, sim_world: &mut crate::World);
+    fn replace_queued(
+        &mut self,
+        player: u64,
+        class: Option<UnitClassHandle>,
+        technology: i32,
+        sim_world: &mut crate::World,
+    );
     fn replace_unit(&mut self, request: crate::units::uu_body::Replacement, sim_world: &mut crate::World) -> u64;
 }
 
@@ -649,7 +660,7 @@ pub struct EventContext {
 
 enum AttributeTargets {
     Player(EeTechAttributeOp),
-    Classes(Vec<u64>),
+    Classes(Vec<Option<UnitClassHandle>>),
 }
 
 enum EventAction {
@@ -751,7 +762,7 @@ struct ConversionPlan {
     from: u32,
     in_set: bool,
     conversion: effects::EeTechConversion,
-    queued: Option<(u64, i32)>,
+    queued: Option<(Option<UnitClassHandle>, i32)>,
 }
 
 /// One event operation on borrowed tables. Only owned results and capture
@@ -883,10 +894,14 @@ pub trait EventEdits {
     fn set_tree_media(&mut self, player: u64, media: i32);
     fn conversion_source(&self, player: u64, source: ConversionSource) -> Option<(u32, bool)>;
     fn player_number(&self, player: u64) -> u32;
-    fn class_data(&mut self, player: u64, class: u64) -> (EeUnitsUnitClassFields, Option<StatsHandle>);
+    fn class_data(
+        &mut self,
+        player: u64,
+        class: Option<UnitClassHandle>,
+    ) -> (EeUnitsUnitClassFields, Option<StatsHandle>);
     fn change_max_hp(&mut self, upgrade: Option<StatsHandle>, base: i32, values: &EeTechEffectValues) -> (u32, i32);
     fn player_fields(&mut self, player: u64) -> Option<&mut EeUnitsPlayerFields>;
-    fn convert_levels(&mut self, source: ClassTarget, to: u32) -> (u64, i32);
+    fn convert_levels(&mut self, source: ClassTarget, to: u32) -> (Option<UnitClassHandle>, i32);
     fn advance_conversion(&mut self, walk: &mut ConversionWalk) -> Option<(u64, EventUnit)>;
     fn fields(&mut self, upgrade: Option<StatsHandle>) -> Option<&mut EeUnitsUnitClassUpgradeFields>;
     fn class_upgrade(&mut self, target: ClassTarget) -> Option<StatsHandle>;
@@ -941,7 +956,11 @@ impl EventEdits for crate::World {
     fn player_number(&self, player: u64) -> u32 {
         self.player_by_handle(player).map_or(0, |p| p.raw_id())
     }
-    fn class_data(&mut self, player: u64, class: u64) -> (EeUnitsUnitClassFields, Option<StatsHandle>) {
+    fn class_data(
+        &mut self,
+        player: u64,
+        class: Option<UnitClassHandle>,
+    ) -> (EeUnitsUnitClassFields, Option<StatsHandle>) {
         let fields = self.unit_classes().by_handle(class).map(|c| c.fields).unwrap_or_default();
         let slot =
             self.player_by_handle(player).and_then(|p| p.objects.upgrades.get(fields.mUnitType as usize)).copied();
@@ -966,8 +985,8 @@ impl EventEdits for crate::World {
     /// Snapshot the source levels before touching the destination. Both slots may
     /// reference the same upgrade, and either class may be missing from an old save.
     /// The caller replaces queued technology only after releasing the world borrow.
-    fn convert_levels(&mut self, source: ClassTarget, to: u32) -> (u64, i32) {
-        let Some(player) = self.player_by_handle(source.player) else { return (0, 0) };
+    fn convert_levels(&mut self, source: ClassTarget, to: u32) -> (Option<UnitClassHandle>, i32) {
+        let Some(player) = self.player_by_handle(source.player) else { return (None, 0) };
         let slot = |i: u32| player.objects.upgrades.get(i as usize).copied().unwrap_or_default();
         let target = slot(to);
         let origin = slot(source.unit_type);
@@ -980,7 +999,7 @@ impl EventEdits for crate::World {
             }
         }
         let class = |handle| self.upgrade(handle)?.class_id().and_then(|id| self.class(id));
-        (class(origin).map_or(0, crate::world::UnitClass::as_handle), class(target).map_or(0, |c| c.fields.mTechnology))
+        (class(origin).map(crate::world::UnitClass::as_handle), class(target).map_or(0, |c| c.fields.mTechnology))
     }
 
     fn advance_conversion(&mut self, walk: &mut ConversionWalk) -> Option<(u64, EventUnit)> {
@@ -1226,7 +1245,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         if !units.is_empty() {
             let mut walk = ConversionWalk {
                 start: Some((ClassTarget { player: p, unit_type: from }, to, conversion)),
-                class: 0,
+                class: None,
                 restore: None,
                 units: units.into_iter(),
             };
@@ -1468,7 +1487,7 @@ enum UnitWork {
 }
 
 struct ClassTargetInput<'a> {
-    class: u64,
+    class: Option<UnitClassHandle>,
     player: u64,
     effect: &'a EeScenarioEvEffect,
     key: i32,
@@ -1513,7 +1532,7 @@ fn apply_class(
         }
         AreaEffectTemplate => {
             *result = 0;
-            if class != 0 {
+            if class.is_some() {
                 if let Some(u) = records.fields(upgrade) {
                     u.mAreaEffectTemplates[0] = e.mAreaEffect as i32;
                 }

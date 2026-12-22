@@ -3,7 +3,7 @@
 //! original sort order. A callback can change the next member or its goals.
 
 use super::goals::QueueEntry;
-use crate::ids::GoalId;
+use crate::ids::{GoalId, UnitClassHandle};
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um;
 
@@ -70,7 +70,7 @@ const FLT_MAX: f32 = 3.402_823_5e38;
 pub struct EeUnitsAgUnit {
     pub obj: u64,
     /// `mUnitClass`, `mComplexUnit`, `mPlayer`, `mGoalState` (complex units), `mContainer` (complex units)
-    pub class_obj: u64,
+    pub class_obj: Option<UnitClassHandle>,
     pub complex: u64,
     pub player: u64,
     pub goal_state: Option<GoalId>,
@@ -279,7 +279,7 @@ pub trait AgRecords {
     fn has_tile(&self, x: i32, y: i32) -> bool;
     /// the tile at the point (`UMFloorUnsigned` of x and y): its height and terrain, None for none
     fn tile_at(&self, p: [f32; 3]) -> Option<(f32, i32)>;
-    fn can_attack_class(&self, u: u64, class: u64) -> bool;
+    fn can_attack_class(&self, u: u64, class: Option<UnitClassHandle>) -> bool;
     /// `GetComplexUnit()->GetNumCargoUnits()`
     fn num_cargo(&self, u: u64) -> u32;
     /// the units on tile (x, y) (its `mUnits` chain; empty for no tile)
@@ -296,7 +296,7 @@ pub trait AgRecords {
     fn gather_targets(&self, goal: Option<GoalId>) -> Option<(u64, u64)>;
     /// `GetPatrolTarget()`, else `GetPatrolGroup()->GetLast()`
     fn patrol_point(&self, goal: Option<GoalId>) -> u64;
-    fn has_action(&self, class: u64, action: i32) -> bool;
+    fn has_action(&self, class: Option<UnitClassHandle>, action: i32) -> bool;
 }
 
 /// A failed heal still marks the patient as the move target. A split
@@ -811,7 +811,7 @@ pub fn spread_around_unit<H: AgHost + ?Sized>(
 /// membership after removal, in the same edit that admits the unit.
 pub enum SplitRoute {
     Move,
-    Animal(u64),
+    Animal(Option<UnitClassHandle>),
     Tile { tile: (i32, i32), on_map: bool },
     Attacker,
 }
@@ -1069,7 +1069,7 @@ enum MemberOrder {
 /// can change. If the callback leaves no order, scan the next member in place.
 enum AfterCheck {
     Reachable { unit: u64, resource: u64, current_goal: Option<GoalId> },
-    Conversion { unit: u64, class: u64, behind: bool, converts: bool },
+    Conversion { unit: u64, class: Option<UnitClassHandle>, behind: bool, converts: bool },
 }
 
 impl AfterCheck {
@@ -1429,7 +1429,7 @@ enum AttackPlan {
     Takeoff,
     Carrier { append: bool },
     Ordinary,
-    Priest { complex: u64, class: u64, crusader: bool },
+    Priest { complex: u64, class: Option<UnitClassHandle>, crusader: bool },
     Convert,
     PriestAttack,
 }

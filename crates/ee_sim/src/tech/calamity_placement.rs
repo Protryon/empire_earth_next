@@ -16,7 +16,7 @@ pub(super) fn search(
     Some(FindPlacement {
         point: [0.; 3],
         unit: unit.as_handle(),
-        class: 0,
+        class: None,
         x,
         y,
         size,
@@ -87,7 +87,7 @@ mod tests {
         assert_eq!((request.unit, request.size, request.rings), (unit, 3, 8));
         assert_eq!([request.x, request.y], tile);
         assert_eq!(request.flags, [true, true, false, false]);
-        assert_eq!((request.class, request.target, request.point), (0, 0, [0.; 3]));
+        assert_eq!((request.class, request.target, request.point), (None, 0, [0.; 3]));
     }
 
     #[test]

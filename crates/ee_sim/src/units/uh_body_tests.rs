@@ -697,7 +697,7 @@ fn order_targets_follow_live_registry_replacements_but_explicit_queries_keep_the
     first.rts.mUnitID = 23;
     let (_, original) = world.units_mut().insert(first, true);
     world.unit_ids.register(23, original as usize);
-    let direct = UnitQueries { unit: original, class: 0 };
+    let direct = UnitQueries { unit: original, class: None };
     let order = UnitQueries::order(23);
     assert_eq!(order.resolve(&world).handle, original);
     world.unit_ids.unregister(23, original as usize);

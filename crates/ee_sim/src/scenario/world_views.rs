@@ -4,6 +4,7 @@
 // the records keep the C++ member names; c_long/c_ulong are 32 bits on Windows
 #![allow(non_snake_case, clippy::unnecessary_cast)]
 
+use crate::ids::UnitClassHandle;
 use crate::scenario::host::ScenarioRead;
 use crate::world::graphic_effects::GraphicEffectId;
 
@@ -1178,7 +1179,7 @@ impl<'a> ScenarioRecords<'a> {
     }
 
     #[cfg(not(test))]
-    pub(super) fn wall_owner(&self, slot: i32, class: u64) -> Option<u64> {
+    pub(super) fn wall_owner(&self, slot: i32, class: Option<UnitClassHandle>) -> Option<u64> {
         if self.offline.is_none() && self.view.is_none() {
             return None;
         }

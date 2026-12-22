@@ -3,7 +3,7 @@
 
 use super::shots::{AttackTarget, Flight, FlightTimer, IgnitionRoll, Impact, ImpactEffect, ShotAnimation, ShotEnd};
 use crate::combat::world_views::stats_in;
-use crate::ids::GoalId;
+use crate::ids::{GoalId, UnitClassHandle};
 use crate::units::{
     audio::{self, Playback},
     step::UnitStep,
@@ -22,7 +22,7 @@ pub(super) struct Shot<'a> {
     #[cfg_attr(test, allow(dead_code))]
     pub capture: crate::combat::cg_query::CaptureScope,
     pub unit: u64,
-    pub class: u64,
+    pub class: Option<UnitClassHandle>,
 }
 
 fn attack_target(world: &crate::World, goal: Option<GoalId>) -> u64 {
@@ -60,7 +60,12 @@ enum AnimationStage {
 }
 
 impl AnimationStage {
-    fn advance(self, step: UnitStep<'_>, class: u64, animation: ShotAnimation) -> std::ops::ControlFlow<Flight, Self> {
+    fn advance(
+        self,
+        step: UnitStep<'_>,
+        class: Option<UnitClassHandle>,
+        animation: ShotAnimation,
+    ) -> std::ops::ControlFlow<Flight, Self> {
         use std::ops::ControlFlow::{Break, Continue};
         let unit = step.handle;
         if let AnimationStage::Impact(effect) = self {
@@ -207,7 +212,7 @@ impl Shot<'_> {
         }
     }
 
-    fn impact_physics(step: UnitStep<'_>, class: u64) {
+    fn impact_physics(step: UnitStep<'_>, class: Option<UnitClassHandle>) {
         let world = &mut *step.world;
         let sound = step
             .key
@@ -215,8 +220,12 @@ impl Shot<'_> {
             .and_then(|view| stats_in(world, &view))
             .map_or(0, |stats| stats.links().mDeathSound.raw() as u64);
         if sound != 0 {
-            let at = crate::units::uck_dispatch::SpatialSound::read(world, step.handle, Some(class))
-                .parameters(world, sound);
+            let at = crate::units::uck_dispatch::SpatialSound::read(
+                world,
+                step.handle,
+                crate::units::unit_queries::DispatchClass::Given(class),
+            )
+            .parameters(world, sound);
             audio::Cue::new(world, sound).queue(world, Playback::Spatial(at));
         }
         if let Some(u) = step.combat_unit() {
@@ -569,7 +578,7 @@ mod tests {
         shot_handle: u64,
         target_handle: u64,
         container_handle: u64,
-        class_handle: u64,
+        class_handle: UnitClassHandle,
         goal_id: GoalId,
     }
 
@@ -582,8 +591,8 @@ mod tests {
             w.unit_classes_mut().assign_slots(2);
             let class_handle = w.unit_classes_mut().alloc_pending();
             let remains_handle = w.unit_classes_mut().alloc_pending();
-            w.unit_classes_mut().set_slot(class_id, class_handle);
-            w.unit_classes_mut().set_slot(remains_id, remains_handle);
+            w.unit_classes_mut().set_slot(class_id, Some(class_handle));
+            w.unit_classes_mut().set_slot(remains_id, Some(remains_handle));
             {
                 let mut cls = UnitClass::new();
                 cls.fields.mUnitType = 0x2d5;
@@ -704,8 +713,12 @@ mod tests {
         let (session, ids) = build_world(0, false);
         session.0.lock().unwrap().units_mut().get_mut(ids.shot_id).unwrap().complex.mCurrentPhysicsAction = 1;
         let owner = Observe { session, id: ids.shot_id, physics: Mutex::default() };
-        let shot =
-            Shot { owner: &owner, capture: CaptureScope::default(), unit: ids.shot_handle, class: ids.class_handle };
+        let shot = Shot {
+            owner: &owner,
+            capture: CaptureScope::default(),
+            unit: ids.shot_handle,
+            class: Some(ids.class_handle),
+        };
         shot.owner.update(|sim_world| {
             shot.animate(
                 ShotAnimation::Impact(Some(ImpactEffect::Death { graphic: 200, at: [3., 4., 5.5], project: false })),
@@ -719,7 +732,8 @@ mod tests {
     fn remains_use_the_class_and_position_after_the_action_callback() {
         let (world, ids) = build_world(0, false);
         let owner: &dyn GameWorld = &world;
-        let shot = Shot { owner, capture: CaptureScope::default(), unit: ids.shot_handle, class: ids.class_handle };
+        let shot =
+            Shot { owner, capture: CaptureScope::default(), unit: ids.shot_handle, class: Some(ids.class_handle) };
         let remains = shot.remains();
         assert_eq!(owner.inspect(|w| remains.placement(w)).unwrap().1.m[2][3], 9.);
         let ordinary = crate::units::uc_create::RemainsSource::Dying(ids.shot_handle);
@@ -739,7 +753,8 @@ mod tests {
     fn missing_sound_stats_do_not_skip_impact_physics() {
         let (world, ids) = build_world(0, false);
         let owner: &dyn GameWorld = &world;
-        let shot = Shot { owner, capture: CaptureScope::default(), unit: ids.shot_handle, class: ids.class_handle };
+        let shot =
+            Shot { owner, capture: CaptureScope::default(), unit: ids.shot_handle, class: Some(ids.class_handle) };
         owner.update(|w| w.units_mut().get_mut(ids.shot_id).unwrap().unit.mStats = None);
         shot.owner.update(|sim_world| shot.animate(ShotAnimation::Impact(None), sim_world));
         owner.inspect(|w| assert_eq!(w.units().get(ids.shot_id).unwrap().complex.mCurrentPhysicsAction, 2));
@@ -749,7 +764,8 @@ mod tests {
     fn projectile_and_missile_timers_use_only_a_published_or_standalone_clock() {
         let (world, ids) = build_world(0, false);
         let owner: &dyn GameWorld = &world;
-        let shot = Shot { owner, capture: CaptureScope::default(), unit: ids.shot_handle, class: ids.class_handle };
+        let shot =
+            Shot { owner, capture: CaptureScope::default(), unit: ids.shot_handle, class: Some(ids.class_handle) };
         owner.update(|w| w.set_physics_rate(16, 1.));
         // Live load has a clock but has not published an RTS header.
         assert!(shot
@@ -790,7 +806,8 @@ mod tests {
         let header = crate::world::view_tests::FakeWorld::default();
         let (world, ids) = build_world(0, false);
         let owner: &dyn GameWorld = &world;
-        let shot = Shot { owner, capture: CaptureScope::default(), unit: ids.shot_handle, class: ids.class_handle };
+        let shot =
+            Shot { owner, capture: CaptureScope::default(), unit: ids.shot_handle, class: Some(ids.class_handle) };
         let mut live = crate::World::new();
         let records = crate::world::WorldView::fixture(&header).fixture_records().records;
         let published = crate::world::view::PublishedWorld::new(records, &live.shared);
@@ -824,8 +841,12 @@ mod tests {
     #[test]
     fn final_capture_uses_committed_timers_and_population_but_waits_for_water_placement() {
         let (world, ids) = build_world(0, false);
-        let shot =
-            Shot { owner: &world, capture: CaptureScope::default(), unit: ids.shot_handle, class: ids.class_handle };
+        let shot = Shot {
+            owner: &world,
+            capture: CaptureScope::default(),
+            unit: ids.shot_handle,
+            class: Some(ids.class_handle),
+        };
         let motion = shot.owner.update(|sim_world| shot.finish(ShotEnd::Motion(FlightTimer::Missile), true, sim_world));
         let facts = motion.facts.unwrap();
         assert_eq!((facts.flight_time, facts.cloaked, facts.population), (14, 6, 50));
@@ -842,7 +863,8 @@ mod tests {
     fn torpedo_finishes_both_timers_before_the_water_plane_callback() {
         let (world, ids) = build_world(0, false);
         let owner: &dyn GameWorld = &world;
-        let shot = Shot { owner, capture: CaptureScope::default(), unit: ids.shot_handle, class: ids.class_handle };
+        let shot =
+            Shot { owner, capture: CaptureScope::default(), unit: ids.shot_handle, class: Some(ids.class_handle) };
         let m = shot
             .owner
             .update(|sim_world| shot.finish(ShotEnd::Motion(FlightTimer::Torpedo), false, sim_world))
@@ -885,8 +907,12 @@ mod tests {
             random.set_trace_in(move |_, _, w: &mut crate::World| {
                 w.units_mut().get_mut(key).unwrap().complex.mGoalState = None;
             });
-            let shot =
-                Shot { owner: world, capture: CaptureScope::default(), unit: ids.shot_handle, class: ids.class_handle };
+            let shot = Shot {
+                owner: world,
+                capture: CaptureScope::default(),
+                unit: ids.shot_handle,
+                class: Some(ids.class_handle),
+            };
             let result = shot.owner.update(|sim_world| shot.settle_projectile(sim_world));
             random.set_trace(None);
             assert_eq!(result, -1);
@@ -898,7 +924,8 @@ mod tests {
     fn each_callback_resumes_at_the_live_projectile_and_goal() {
         let (world, ids) = build_world(0, false);
         let owner: &dyn GameWorld = &world;
-        let shot = Shot { owner, capture: CaptureScope::default(), unit: ids.shot_handle, class: ids.class_handle };
+        let shot =
+            Shot { owner, capture: CaptureScope::default(), unit: ids.shot_handle, class: Some(ids.class_handle) };
         owner.update(|w| w.units_mut().get_mut(ids.shot_id).unwrap().complex.mCollisionResolutionCount = 3.);
         assert_eq!(shot.owner.update(|sim_world| shot.animate(ShotAnimation::Impact(None), sim_world)).health, 10);
         owner.update(|w| {
@@ -919,7 +946,8 @@ mod tests {
     fn post_fire_uses_the_live_target_and_handles_a_retired_projectile() {
         let (world, ids) = build_world(0, false);
         let owner: &dyn GameWorld = &world;
-        let shot = Shot { owner, capture: CaptureScope::default(), unit: ids.shot_handle, class: ids.class_handle };
+        let shot =
+            Shot { owner, capture: CaptureScope::default(), unit: ids.shot_handle, class: Some(ids.class_handle) };
         owner.update(|w| {
             w.unit_classes_mut().by_handle_mut(ids.class_handle).unwrap().fields.mUnitType =
                 super::super::shots::TYPE_BOMB_FOR_SAS as u32;
@@ -955,9 +983,9 @@ mod tests {
         let owner_b: &dyn GameWorld = &world_b;
 
         let shot_a =
-            Shot { owner: owner_a, capture: CaptureScope::default(), unit: a.shot_handle, class: a.class_handle };
+            Shot { owner: owner_a, capture: CaptureScope::default(), unit: a.shot_handle, class: Some(a.class_handle) };
         let shot_b =
-            Shot { owner: owner_b, capture: CaptureScope::default(), unit: b.shot_handle, class: b.class_handle };
+            Shot { owner: owner_b, capture: CaptureScope::default(), unit: b.shot_handle, class: Some(b.class_handle) };
 
         assert_eq!(shot_a.owner.update(|sim_world| shot_a.flight(sim_world)).flight_time, 15);
         assert_eq!(shot_b.owner.update(|sim_world| shot_b.flight(sim_world)).flight_time, 35);
@@ -1086,8 +1114,8 @@ mod tests {
         let (nested_scope, nested_outer) = outer_scope.shot(true);
         assert!(!nested_outer);
         assert!(nested_scope != CaptureScope::default());
-        let nested_a = Shot { owner: owner_a, capture: nested_scope, unit: a.shot_handle, class: a.class_handle };
-        let nested_b = Shot { owner: owner_b, capture: nested_scope, unit: b.shot_handle, class: b.class_handle };
+        let nested_a = Shot { owner: owner_a, capture: nested_scope, unit: a.shot_handle, class: Some(a.class_handle) };
+        let nested_b = Shot { owner: owner_b, capture: nested_scope, unit: b.shot_handle, class: Some(b.class_handle) };
         assert!(nested_a
             .owner
             .update(|sim_world| nested_a.finish(ShotEnd::Motion(FlightTimer::Projectile), false, sim_world))

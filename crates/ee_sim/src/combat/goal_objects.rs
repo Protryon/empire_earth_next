@@ -135,7 +135,7 @@ pub trait GoalHost {
         #[cfg(not(test))]
         {
             use crate::combat::cg_goal::game::{condition_for_owner, GoalConditionCall};
-            condition_for_owner(self.session(), GoalConditionCall { kind, unit, event, goal, class: 0 }, sim_world)
+            condition_for_owner(self.session(), GoalConditionCall { kind, unit, event, goal, class: None }, sim_world)
         }
         #[cfg(test)]
         panic!("unexpected condition {kind:?} {unit} {event} {goal:?}")

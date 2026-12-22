@@ -2,6 +2,7 @@
 //! The meteor and the dropped part both start flight after goal binding.
 
 use super::calamity_record::EeCalamityLinks;
+use crate::ids::UnitClassHandle;
 use crate::units::{
     cu_inline,
     goals::CombatOrder,
@@ -85,13 +86,13 @@ impl ProjectileOrder {
 pub(super) enum Launch {
     Meteor {
         part: u64,
-        class: u64,
+        class: Option<UnitClassHandle>,
         point: Ge3DPoint,
         retained: Option<crate::ids::UnitId>,
     },
     Drop {
         unit: u64,
-        class: u64,
+        class: Option<UnitClassHandle>,
         target: u64,
     },
     Install(ProjectileOrder),
@@ -280,8 +281,8 @@ mod tests {
         crate::units::goals::grow_unit_goal_queues(world.units_mut().get_mut(second).unwrap(), 1);
         let owner: &dyn GameWorld = &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let at = Ge3DPoint::new(1., 2., 3.);
-        let rebound =
-            owner.update(|sim_world| Launch::Drop { unit: handle_part, class: 0, target: 0 }.run(owner, at, sim_world));
+        let rebound = owner
+            .update(|sim_world| Launch::Drop { unit: handle_part, class: None, target: 0 }.run(owner, at, sim_world));
         assert!(matches!(rebound,Some(ProjectileOrder::Drop{part:key,..}) if key==part));
         owner.update(|sim_world| Launch::Install(attack).run(owner, at, sim_world)).unwrap();
         owner.inspect(|world| {

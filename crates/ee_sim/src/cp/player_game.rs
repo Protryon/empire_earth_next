@@ -14,7 +14,7 @@
 #[cfg(not(test))]
 use crate::ai::trace_line::scope;
 use crate::cp::Selection;
-use crate::ids::GoalId;
+use crate::ids::{GoalId, UnitClassHandle};
 use crate::units::player_econ::PopulationRules;
 use crate::units::player_views::TotalPopulation;
 
@@ -998,7 +998,12 @@ impl DamageTaken {
 }
 
 /// The payment notification closes before the purchased improvement is queued.
-pub(crate) fn improvement_scope(world: &crate::World, player: u64, class: u64, index: i32) -> Option<EeCpPlaceScope> {
+pub(crate) fn improvement_scope(
+    world: &crate::World,
+    player: u64,
+    class: UnitClassHandle,
+    index: i32,
+) -> Option<EeCpPlaceScope> {
     let buyer = world.player_by_handle(player).filter(|p| p.is_computer())?;
     let mut scope = pc::event_in(world, &buyer.ai_session().recording, player, cpev::PAY_IMPROVEMENT)?;
     let unit_type = ClassView::from_world_handle(world, class).map_or(-1, |c| c.unit_type() as i32);
@@ -1219,7 +1224,7 @@ fn nearest_base(world: &mut crate::World, slot: i32, uid: crate::ids::UnitId) ->
     });
     // The berth and its placement must refer to the same roster. Only
     // assigning the goal owner can call back into unit logic.
-    let berth = (class.handle(), sorted[0].handle);
+    let berth = (Some(class.handle()), sorted[0].handle);
     let mut m = [[0.0f32; 4]; 4];
     for (i, row) in m.iter_mut().enumerate() {
         row[i] = 1.0;

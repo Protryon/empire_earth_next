@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::GoalId;
+use crate::ids::{GoalId, UnitClassHandle};
 use std::collections::BTreeMap;
 
 /// Test-only observation tags. Production calls typed methods directly.
@@ -217,20 +217,20 @@ impl UaiHost for Mock {
         assert_eq!(unit, 7);
         self.log.push((Step::StartAction, 0, i64::from(action), 0));
     }
-    fn select_to_release(&mut self, unit: u64, class: u64, _sim_world: &mut crate::World) -> bool {
+    fn select_to_release(&mut self, unit: u64, class: Option<UnitClassHandle>, _sim_world: &mut crate::World) -> bool {
         assert_eq!(unit, 7);
-        self.log.push((Step::SelectToRelease, class, 0, 0));
-        self.answers.get(&(Step::SelectToRelease, class)).copied().unwrap_or(0) != 0
+        self.log.push((Step::SelectToRelease, UnitClassHandle::opt_u64(class), 0, 0));
+        self.answers.get(&(Step::SelectToRelease, UnitClassHandle::opt_u64(class))).copied().unwrap_or(0) != 0
     }
-    fn erupt_volcano(&mut self, unit: u64, class: u64, _sim_world: &mut crate::World) -> bool {
+    fn erupt_volcano(&mut self, unit: u64, class: Option<UnitClassHandle>, _sim_world: &mut crate::World) -> bool {
         assert_eq!(unit, 7);
-        self.log.push((Step::EruptVolcano, class, 0, 0));
-        self.answers.get(&(Step::EruptVolcano, class)).copied().unwrap_or(0) != 0
+        self.log.push((Step::EruptVolcano, UnitClassHandle::opt_u64(class), 0, 0));
+        self.answers.get(&(Step::EruptVolcano, UnitClassHandle::opt_u64(class))).copied().unwrap_or(0) != 0
     }
-    fn has_sunk(&mut self, unit: u64, class: u64, _sim_world: &crate::World) -> bool {
+    fn has_sunk(&mut self, unit: u64, class: Option<UnitClassHandle>, _sim_world: &crate::World) -> bool {
         assert_eq!(unit, 7);
-        self.log.push((Step::HasSunk, class, 0, 0));
-        self.answers.get(&(Step::HasSunk, class)).copied().unwrap_or(0) != 0
+        self.log.push((Step::HasSunk, UnitClassHandle::opt_u64(class), 0, 0));
+        self.answers.get(&(Step::HasSunk, UnitClassHandle::opt_u64(class))).copied().unwrap_or(0) != 0
     }
 }
 
@@ -424,7 +424,7 @@ fn owner_and_ranges() {
     let computer = OwnerState { flags: Owner { human: false, computer: true }, range: 0. };
     assert_eq!(computer.response(|| panic!("computer without a brain uses zero")), 0.);
     let mut h = Mock::default().answer(Step::HasSunk, 4, 1);
-    assert!(member(&mut h, 7, 4, Member::HasSunk, sim_world));
+    assert!(member(&mut h, 7, Some(UnitClassHandle::fixture(4)), Member::HasSunk, sim_world));
 }
 
 #[test]

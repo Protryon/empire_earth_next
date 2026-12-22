@@ -2,6 +2,7 @@
 //! its goal or its command, so no unit or World borrow survives a callback.
 //! Trigger times use wrapping 32-bit arithmetic.
 
+use crate::ids::UnitClassHandle;
 use crate::units::eu_more::record::UnitEdit;
 use crate::units::rec::UnitRef;
 use crate::units::script::{self, Trigger};
@@ -139,11 +140,11 @@ struct EeUnitsAIStepOut {
 }
 
 impl UnitStep<'_> {
-    fn script_class(&self) -> u64 {
+    fn script_class(&self) -> Option<UnitClassHandle> {
         self.key
             .and_then(|id| self.world.units().get(id))
             .and_then(|u| self.world.class(u.unit.mUnitClass?))
-            .map_or(0, |c| c.as_handle())
+            .map(|c| c.as_handle())
     }
     fn change_command(&mut self, action: u64) -> ActionChange {
         let unit = self.unit();
@@ -245,7 +246,7 @@ impl ScriptCursor {
 #[cfg_attr(test, derive(Debug, PartialEq, Eq))]
 pub(super) enum Effect {
     Check {
-        class: u64,
+        class: Option<UnitClassHandle>,
         trigger: u32,
     },
     Start(u32),
@@ -581,13 +582,16 @@ mod tests {
         let mut ai = AiStep::new();
         assert_eq!(
             ai.advance(UnitStep::new(&mut w, handle, true), None),
-            Some(Effect::Check { class: 0, trigger: 10 })
+            Some(Effect::Check { class: None, trigger: 10 })
         );
         let key = crate::ids::ClassId::new(2);
         let class = w.unit_classes_mut().insert(key, crate::world::UnitClass::new());
         w.units_mut().get_mut(id).unwrap().unit.mUnitClass = Some(key);
         let answer = Some(Answer { trigger: 10, event: 1 });
-        assert_eq!(ai.advance(UnitStep::new(&mut w, handle, true), answer), Some(Effect::Check { class, trigger: 11 }));
+        assert_eq!(
+            ai.advance(UnitStep::new(&mut w, handle, true), answer),
+            Some(Effect::Check { class: Some(class), trigger: 11 })
+        );
         let answer = Some(Answer { trigger: 11, event: 1 });
         assert_eq!(ai.advance(UnitStep::new(&mut w, handle, true), answer), Some(Effect::Camouflage(idle)));
         assert_eq!(crate::world::UnitView::from_world_id(&w, id).unwrap().command_handle(), command);
@@ -613,13 +617,19 @@ mod tests {
         let replacement = action(&mut w, EEUnitActionID::kActionFly, vec![triggered(&[13], 0)]);
         let (id, handle) = add_unit(&mut w, command);
         let mut ai = AiStep::new();
-        assert_eq!(ai.advance(UnitStep::for_tick(&mut w, handle), None), Some(Effect::Check { class: 0, trigger: 12 }));
+        assert_eq!(
+            ai.advance(UnitStep::for_tick(&mut w, handle), None),
+            Some(Effect::Check { class: None, trigger: 12 })
+        );
         let answer = Some(Answer { trigger: 12, event: 2 });
         assert_eq!(ai.advance(UnitStep::for_tick(&mut w, handle), answer), Some(Effect::DropGoals));
         let goal = w.goals_mut().alloc(6, false, 0);
         w.units_mut().get_mut(id).unwrap().complex.mGoalState = Some(goal);
         UnitEdit::Command(replacement).apply_in(&mut w, handle);
-        assert_eq!(ai.advance(UnitStep::for_tick(&mut w, handle), None), Some(Effect::Check { class: 0, trigger: 13 }));
+        assert_eq!(
+            ai.advance(UnitStep::for_tick(&mut w, handle), None),
+            Some(Effect::Check { class: None, trigger: 13 })
+        );
         let answer = Some(Answer { trigger: 13, event: 2 });
         assert_eq!(ai.advance(UnitStep::for_tick(&mut w, handle), answer), None);
         assert_eq!((ai.out.first, ai.out.second), (2, 2));
@@ -633,7 +643,10 @@ mod tests {
         let replacement = action(&mut w, EEUnitActionID::kActionFly, vec![triggered(&[], idle)]);
         let (id, handle) = add_unit(&mut w, command);
         let mut ai = AiStep::new();
-        assert_eq!(ai.advance(UnitStep::for_tick(&mut w, handle), None), Some(Effect::Check { class: 0, trigger: 12 }));
+        assert_eq!(
+            ai.advance(UnitStep::for_tick(&mut w, handle), None),
+            Some(Effect::Check { class: None, trigger: 12 })
+        );
         let answer = Some(Answer { trigger: 12, event: 2 });
         assert_eq!(ai.advance(UnitStep::for_tick(&mut w, handle), answer), Some(Effect::DropGoals));
         let goal = w.goals_mut().alloc(6, false, 0);
@@ -658,7 +671,10 @@ mod tests {
         let idle = action(&mut w, EEUnitActionID::kActionIdle, vec![]);
         let (id, handle) = add_unit(&mut w, command);
         let mut ai = AiStep::new();
-        assert_eq!(ai.advance(UnitStep::for_tick(&mut w, handle), None), Some(Effect::Check { class: 0, trigger: 12 }));
+        assert_eq!(
+            ai.advance(UnitStep::for_tick(&mut w, handle), None),
+            Some(Effect::Check { class: None, trigger: 12 })
+        );
         let answer = Some(Answer { trigger: 12, event: 2 });
         assert_eq!(ai.advance(UnitStep::for_tick(&mut w, handle), answer), Some(Effect::DropGoals));
         assert_eq!(ai.advance(UnitStep::for_tick(&mut w, handle), None), Some(Effect::Start(5000)));

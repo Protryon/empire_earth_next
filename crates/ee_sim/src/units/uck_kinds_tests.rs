@@ -94,7 +94,7 @@ fn arrival_and_room_use_the_most_specific_transport() {
         let mut c = UnitClass::new();
         c.fields.mCategory = category;
         let class = world.unit_classes_mut().insert(ClassId::new(category as u16), c);
-        Room::read(world, UnitQueries { unit: 0, class }, cargo)
+        Room::read(world, UnitQueries { unit: 0, class: Some(class) }, cargo)
     };
     assert!(read(&mut world, 0x10).fits(&mut world, |_, _| unreachable!(), |_, _| unreachable!()));
     let fortress = read(&mut world, 0x1d);
@@ -239,10 +239,10 @@ fn shot_selection_respects_explicit_dispatch_and_current_class() {
     let mut actor = Box::new(crate::world::Unit::new(true));
     actor.unit.mUnitClass = Some(class_id);
     let (_, unit) = world.units_mut().insert(actor, false);
-    let explicit_base = ActionChange::read(UnitQueries { unit, class: 0 }.resolve(&world));
+    let explicit_base = ActionChange::read(UnitQueries { unit, class: None }.resolve(&world));
     let current = ActionChange::for_unit(&world, unit);
-    assert_eq!((explicit_base.class, explicit_base.action), (0, action_for(0)));
-    assert_eq!((current.class, current.action), (class, Action::Projectile));
+    assert_eq!((explicit_base.class, explicit_base.action), (None, action_for(0)));
+    assert_eq!((current.class, current.action), (Some(class), Action::Projectile));
     let update = ClassUpdate::for_unit(&mut world, unit).unwrap();
     assert!(update.shot.is_some());
 }

@@ -2,7 +2,7 @@
 //! statements the C++ bodies made).
 
 use super::*;
-use crate::ids::GoalId;
+use crate::ids::{GoalId, UnitClassHandle};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Default)]
@@ -67,7 +67,7 @@ impl Mock {
         let u = self.obj();
         let s = EeUnitsAgUnit {
             obj: u,
-            class_obj: 500,
+            class_obj: Some(UnitClassHandle::fixture(500)),
             hit_points: 10,
             commandable: 1,
             is_built: 1,
@@ -147,7 +147,7 @@ impl AgRecords for Mock {
     fn tile_at(&self, _p: [f32; 3]) -> Option<(f32, i32)> {
         self.tile
     }
-    fn can_attack_class(&self, _u: u64, _c: u64) -> bool {
+    fn can_attack_class(&self, _u: u64, _c: Option<UnitClassHandle>) -> bool {
         self.can_attack
     }
     fn num_cargo(&self, _u: u64) -> u32 {
@@ -181,8 +181,8 @@ impl AgRecords for Mock {
         let record = self.goals.get(&goal?)?;
         (record.kind == GOAL_GATHER).then_some((record.resource, record.storage))
     }
-    fn has_action(&self, class: u64, action: i32) -> bool {
-        class == 99 && action == ACTION_GET_NEXT_PATROL_POINT
+    fn has_action(&self, class: Option<UnitClassHandle>, action: i32) -> bool {
+        class == Some(UnitClassHandle::fixture(99)) && action == ACTION_GET_NEXT_PATROL_POINT
     }
     fn patrol_point(&self, goal: Option<GoalId>) -> u64 {
         self.goals[&goal.unwrap()].target
@@ -986,7 +986,7 @@ fn plan_explore_and_patrol() {
     assert!(m.has(&format!("act {walker} {ACTION_PREPARE_TO_MOVE}")));
     m.set(walker, |u| {
         u.detached = 1;
-        u.class_obj = 99;
+        u.class_obj = Some(UnitClassHandle::fixture(99));
     });
     m.log.clear();
     plan(&mut m, g, sim_world);

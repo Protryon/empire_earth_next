@@ -299,7 +299,7 @@ pub fn fill_unit_fields<H: FillHost>(
     let category = class.category();
     let food = unit.resource_type() == EE_GFX_FILL_RESOURCE_FOOD && unit.resource_amount() > 0;
     let fogged = owned_food(food, complex.is_some(), category as u32 as i32, owner.id() as i32);
-    out.head.info = class.handle();
+    out.head.info = class.handle().raw_u64();
     out.head.grid_size = tile_size(class);
     out.head.player_color = owner.color();
     out.head.category = category as i32;
@@ -365,7 +365,7 @@ pub fn fill_unit_fields<H: FillHost>(
             || (frame.free_camera && editor_selected)
             || picked(frame, unit.id());
         if selected {
-            if !host.land_building(class.handle()) || unit.hit_points() != 0 {
+            if !host.land_building(class.handle().raw_u64()) || unit.hit_points() != 0 {
                 out.head.selection_size = class_fields.mSelectionSize;
                 bars(world, unit, c, current, out);
                 host.select();
@@ -460,7 +460,7 @@ pub fn fill_unit_fields<H: FillHost>(
                 }
             }
         }
-        point = host.ground_location(class.handle(), point);
+        point = host.ground_location(class.handle().raw_u64(), point);
         if path_marker && tile.expect("a unit's tile").height() < frame.sea_level {
             point[2] = frame.sea_level;
         }

@@ -67,7 +67,7 @@ impl GhostHost for Preview<'_> {
         clear_locked(self.owner, sim_world);
     }
     fn create(&mut self, class: Class, player: u64, no_media: bool, sim_world: &mut ee_sim::World) -> u64 {
-        if class.handle == 0 {
+        if class.handle.is_none() {
             return 0;
         }
         let step = MediaStep::Create { kind: class.kind as u32 as usize, player };

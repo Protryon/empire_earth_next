@@ -275,7 +275,7 @@ pub mod game {
     /// `EEComplexUnit::Create(class, transformation, player, goal queue count)`: the new unit.
     pub fn cu_create_init(
         owner: &dyn crate::world::game_hooks::GameWorld,
-        class: u64,
+        class: Option<crate::ids::UnitClassHandle>,
         transformation: &[[f32; 4]; 4],
         player: u64,
         goal_queues: u32,

@@ -4,7 +4,7 @@
 //! Determinism: the obstacle wait's `UMFloatToLong` is `lrintf` over the original's `float` products; the random
 //! draw is the host's one `GetRandom(0.75f, 1.25f)`.
 
-use crate::ids::GoalId;
+use crate::ids::{GoalId, UnitClassHandle};
 use crate::units::cls_condition::{Member, Owner};
 use ee_base::math::um::{floor, lrintf};
 
@@ -290,9 +290,9 @@ pub trait UaiHost {
     fn pop_build_target(&mut self, unit: u64, sim_world: &mut crate::World) -> u64;
     fn new_build_repair(&mut self, unit: u64, site: u64, sim_world: &mut crate::World) -> GoalId;
     fn start_action(&mut self, unit: u64, action: i32, sim_world: &mut crate::World);
-    fn select_to_release(&mut self, unit: u64, class: u64, sim_world: &mut crate::World) -> bool;
-    fn erupt_volcano(&mut self, unit: u64, class: u64, sim_world: &mut crate::World) -> bool;
-    fn has_sunk(&mut self, unit: u64, class: u64, sim_world: &crate::World) -> bool;
+    fn select_to_release(&mut self, unit: u64, class: Option<UnitClassHandle>, sim_world: &mut crate::World) -> bool;
+    fn erupt_volcano(&mut self, unit: u64, class: Option<UnitClassHandle>, sim_world: &mut crate::World) -> bool;
+    fn has_sunk(&mut self, unit: u64, class: Option<UnitClassHandle>, sim_world: &crate::World) -> bool;
 }
 
 /// `EEUnitClass::AttackNearby(unit, goal)`: when the search timer ran out or the unit attack-moves, a target near
@@ -337,7 +337,7 @@ pub(super) fn obstacle(
 ) -> bool {
     use super::step::UnitStep;
     use crate::world::game_hooks::DrawStep::{Done, Probe, Read};
-    let query = super::unit_queries::UnitQueries { unit, class: 0 };
+    let query = super::unit_queries::UnitQueries { unit, class: None };
     owner.draw_phase(
         |world, resumed| {
             let (goal, draw) = match resumed {
@@ -495,7 +495,7 @@ pub(super) fn start_next_build<H: UaiHost + ?Sized>(h: &mut H, unit: u64, sim_wo
 pub(super) fn member<H: UaiHost + ?Sized>(
     h: &mut H,
     unit: u64,
-    class: u64,
+    class: Option<UnitClassHandle>,
     member: Member,
     sim_world: &mut crate::World,
 ) -> bool {

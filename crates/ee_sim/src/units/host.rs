@@ -1799,7 +1799,7 @@ pub mod game {
             if building == 0 {
                 return EE_UNIT_ID_NONE;
             }
-            UnitQueries { unit: building, class: 0 }.inspect_target_for(
+            UnitQueries { unit: building, class: None }.inspect_target_for(
                 self.owner,
                 |target| target.unit().map_or(0, |u| u.rts.mUnitID),
                 sim_world,

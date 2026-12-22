@@ -311,7 +311,7 @@ fn a_location_order_snaps_during_delivery_and_only_notifies_for_a_taken_route() 
         UnitStep::for_tick(&mut world, handle).publish_path(PathDelivery::AfterReset),
         Snap::Ready(Some(_))
     ));
-    let target = UnitQueries { unit: handle, class: 0 }.resolve(&world);
+    let target = UnitQueries { unit: handle, class: None }.resolve(&world);
     let (sample, call) = MotionGoal::read(target, MotionAim::Turn { with_tile: true, calamity: false });
     assert!(call.is_none());
     assert_eq!([sample.location.x, sample.location.y, sample.location.z], at);

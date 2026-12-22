@@ -30,7 +30,9 @@ impl NativeOrder {
             {
                 Ok(())
             }
-            Self::Build(b) if matches!(b.target, Held::Saved(_)) && b.player == 0 && b.class == 0 && b.node == 0 => {
+            Self::Build(b)
+                if matches!(b.target, Held::Saved(_)) && b.player == 0 && b.class.is_none() && b.node == 0 =>
+            {
                 Ok(())
             }
             Self::Gather(g) if matches!((g.resource, g.storage), (Held::Saved(_), Held::Saved(_))) => Ok(()),

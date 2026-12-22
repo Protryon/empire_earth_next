@@ -7,7 +7,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::{BehaviorId, GoalId};
+use crate::ids::{BehaviorId, GoalId, UnitClassHandle};
 use crate::units::cu_body::*;
 #[cfg(test)]
 use crate::units::cu_records::Field;
@@ -856,7 +856,7 @@ use crate::tech::{area_effect::UnitEffectList, area_records::AreaLinks};
 /// be read afterwards because a recording callback may replace them.
 enum ResetStage {
     Complete,
-    Start { identity: Option<(u64, u64)> },
+    Start { identity: Option<(Option<UnitClassHandle>, u64)> },
     Effects { released: Option<UnitEffectList> },
     Record { has_class: bool, has_stats: bool, heading: f32 },
     Appearance(PendingModelRelease, super::cu_small::ModelPlacement),
@@ -1011,7 +1011,7 @@ impl UnitReset {
         mut self,
         owner: &dyn crate::world::game_hooks::GameWorld,
         mut handle: Option<u64>,
-        identity: Option<(u64, u64)>,
+        identity: Option<(Option<UnitClassHandle>, u64)>,
         sim_world: &mut crate::World,
     ) -> u64 {
         use super::{eu_more::UnitRecords, goals::ScopedGoals};
@@ -1138,7 +1138,7 @@ pub fn reset<H: CuHost + ?Sized>(
 pub fn init<H: CuHost + ?Sized>(
     h: &mut H,
     unit: u64,
-    class: u64,
+    class: Option<UnitClassHandle>,
     placement: [[f32; 4]; 4],
     player: u64,
     goal_queues: i64,
@@ -1184,7 +1184,7 @@ pub fn init<H: CuHost + ?Sized>(
 /// The initial placement has no callbacks until the first template's media.
 /// Later slots must see the then-current class and player upgrade.
 pub(super) struct InitialPlacement {
-    class: u64,
+    class: Option<UnitClassHandle>,
     placement: [[f32; 4]; 4],
     player: u64,
 }
@@ -1251,9 +1251,9 @@ pub(super) fn citizen_category(category: u32) -> bool {
     matches!(i64::from(category), CATEGORY_LAND_CITIZEN | CATEGORY_NAVAL_CITIZEN)
 }
 
-fn initialize_collision(step: &mut super::step::UnitStep<'_>, class: u64) {
+fn initialize_collision(step: &mut super::step::UnitStep<'_>, class: Option<UnitClassHandle>) {
     let Some(id) = step.key else { return };
-    let class = if class == 0 {
+    let class = if class.is_none() {
         step.world.units().get(id).and_then(|u| step.world.class(u.unit.mUnitClass?))
     } else {
         step.world.unit_classes().by_handle(class)
@@ -1287,9 +1287,9 @@ pub struct AnimationProgress {
 }
 
 impl AnimationProgress {
-    pub(crate) fn read(world: &crate::World, unit: u64, class: u64) -> Option<Self> {
+    pub(crate) fn read(world: &crate::World, unit: u64, class: Option<UnitClassHandle>) -> Option<Self> {
         let record = world.units().get_by_handle(unit);
-        let current = record.and_then(|u| world.class(u.unit.mUnitClass?)).map_or(0, |c| c.as_handle());
+        let current = record.and_then(|u| world.class(u.unit.mUnitClass?)).map(|c| c.as_handle());
         (current == class).then(|| Self {
             unit,
             state: record.map_or(0, |u| u.complex.mAnimation),
@@ -1452,7 +1452,13 @@ trait AsideRecords {
     fn query<Q: super::cu_records::RecordQuery>(&mut self, query: Q, sim_world: &crate::World) -> Q::Value;
     fn gather(&mut self, _world: &crate::World) -> Option<Self::Gather>;
 
-    fn plan(&mut self, player: u64, class: u64, force: bool, sim_world: &crate::World) -> Option<Aside<Self::Gather>> {
+    fn plan(
+        &mut self,
+        player: u64,
+        class: Option<UnitClassHandle>,
+        force: bool,
+        sim_world: &crate::World,
+    ) -> Option<Aside<Self::Gather>> {
         let command = i64::from(self.query(CurrentCommand::ForMovement, sim_world));
         let unarmed = self.query(Query::Class(ClassField::Family), sim_world) == FAMILY_ANIMAL
             && self.query(FloatField::Attack, sim_world) == 0.0;
@@ -1532,14 +1538,14 @@ pub fn step_aside<H: CuHost + ?Sized>(
     h: &mut H,
     unit: u64,
     player: u64,
-    class: u64,
+    class: Option<UnitClassHandle>,
     x: i64,
     y: i64,
     force: bool,
     sim_world: &mut crate::World,
 ) -> bool {
     #[cfg(not(test))]
-    let (plan, shuffle) = super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(
+    let (plan, shuffle) = super::unit_queries::UnitQueries { unit, class: None }.inspect_target_for(
         h.world_owner(),
         |mut target| {
             let plan = target.plan(player, class, force, sim_world);
@@ -2042,7 +2048,7 @@ pub(crate) mod game {
     pub fn ee_units_cu_step_aside(
         owner: &dyn crate::world::game_hooks::GameWorld,
         unit: u64,
-        actors: (u64, u64),
+        actors: (u64, Option<UnitClassHandle>),
         tile: (i64, i64),
         force: bool,
         sim_world: &mut crate::World,

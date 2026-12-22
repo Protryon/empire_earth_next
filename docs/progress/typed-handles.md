@@ -39,24 +39,37 @@ Saves never held the packed key. They write each goal's kind and fields.
 6. **Return new values in a typed field.** Cloning a goal used to return its key as the `i64` result of the numbered dispatch. It now fills `EeUnitsGoalIo::goal`.
 7. **Convert the tests in the same commit.** They are most of the work. See "Tests" below.
 
-## Units, players and classes are addresses
+## Units, players and classes are issued keys
 
-A goal key was already a number issued by an arena. The handles of the other three are not:
+They used to be the addresses of the boxed records. They are now numbers that a table issues (`crates/ee_data/src/keys.rs`) and never issues twice, so a late handle finds nothing instead of the record that took its place. `crates/ee_sim/src/ids.rs` has a type for each: `UnitClassHandle`, `PlayerHandle` and `UnitHandle`. Each holds a number that is not zero, and "none" is an `Option`.
 
-- `Unit::as_handle`, `Player::as_handle` and `UnitClass::as_handle` return the address of the boxed record. The class upgrade handle in `world/view.rs` is an address as well.
-- `UnitId::from_raw(handle)` on a unit handle is therefore wrong, and nothing at compile time says so. Convert with `units().id_of_handle(handle)`, and back with `handle_of(id)`.
-- An address can be reused after the record is freed. A stale `u64` can then find a different unit, while a stale `UnitId` finds nothing. Changing the type can change behaviour wherever a handle outlives its unit. Check each stored handle for that, and do not assume the goal result carries over.
+Classes are done. `UnitClass::as_handle`, the class table's lookups, `ClassRef::Handle`, and the parameters, fields and locals that carry a class all use `UnitClassHandle`. It sorts as the old integer did.
+
+For players and units:
+
+- `UnitId` and `PlayerId` are other names for the same records, not the handle in another form. `UnitId::from_raw(handle)` is wrong. Convert with `units().id_of_handle(handle)`, and back with `handle_of(id)`.
 - `UnitView::retained_in` takes a handle and an ID, and falls back to the handle after a repair. Decide what that fallback means before removing the handle.
-- Some unit-like `u64`s hold a `GhostId` or a `DoppelgangerId` in packed form (`units/obj_fields.rs`, `app/ghosts.rs`, `units/dm_body.rs`). A field that can hold any of the three needs an enum, not a `UnitId`.
-- A player exists before it has a slot. `player_by_handle` also searches the unplaced players, and `player_handle` can return the address of a staged one. `PlayerId` names a slot, so it cannot name an unplaced player.
-- `ClassId` is a 16-bit number for the database class. Check whether it is unique for the records a caller needs before using it in place of the address.
+- Some unit-like `u64`s hold a `GhostId` or a `DoppelgangerId` in packed form (`units/obj_fields.rs`, `app/ghosts.rs`, `units/dm_body.rs`). A field that can hold any of the three needs an enum, not a `UnitHandle`.
+- A player exists before it has a slot. `player_by_handle` also searches the unplaced players, and `player_handle` can return the handle of a staged one. `PlayerId` names a slot, so it cannot name an unplaced player. `PlayerHandle` can.
+- `HumanPlayerHandle` and the other wrappers in `units/player_objects.rs` hold an integer that may be 0. The loaded image of a unit keeps a saved player number in one until its links are repaired.
 
-For scale, `grep -rnE "\bunit: u64" crates/ee_sim/src --include=*.rs | wc -l` prints 3,930. `player: u64` gives 1,097 and `class: u64` gives 545. Take units one module at a time, starting with one that stores no handles.
+Counts from `grep -rnE "class: u64" crates/ee_sim/src --include=*.rs | wc -l`, and the same for the other names:
+
+| Name | Before (`6fbcf56c75`) | After the class step |
+| --- | ---: | ---: |
+| `class: u64` | 545 | 4 |
+| `player: u64` | 1,097 | 1,097 |
+| `unit: u64` | 3,930 | 3,931 |
+
+The four left are not unit classes. `ag.rs` and two in `commands.rs` carry the class of a calamity (see "Traps"), and one in the test host `uc_mock.rs` is a graphic effect.
 
 ## Traps
 
 - **The name does not decide the type.** Several integers called `goal` or something like it are not goals: the position in a queue, the index of a goal in a dry run, `goal_map` in the path search, a patrol group's key. `goal_target` and `attack_target` return units. `Gather` carries the resource unit.
 - **Null and absent can differ.** A queue can hold an entry that is null. `goal(i)` returns `Option<Option<GoalId>>`: `None` is past the end, `Some(None)` is a null entry. Flattening it changes which orders a unit skips.
+- **A class can be absent in two ways.** Several functions take "use the unit's own class", "no class" or a class. `DispatchClass` in `units/unit_queries.rs` names the three. Elsewhere it is `Option<Option<UnitClassHandle>>`, for example a research slot that makes a unit of a missing class.
+- **Calamity classes are not unit classes.** A cast order's `class` is the key of a calamity class (`tech/calamity_class.rs`). It has the same name and stays a `u64`.
+- **A handle of the wrong kind.** `uu_body.rs` looked a class up by a unit's handle, which found nothing. It now passes `None`, with the same result.
 - **Zero in dispatch.** A numbered call with goal 0 still ran and did nothing. The typed version must take the `Option` and do nothing for `None`, not unwrap it.
 - **Order.** `GoalId` sorts by index, then generation. The packed `u64` sorts by generation, then index. Nothing in the simulation sorts goals or keys a map by them, apart from tables in the tests. Look again for units: a `BTreeMap` or a sort keyed on the handle changes order with the type.
 - **Mixed comparisons.** `goal != 0` becomes `is_some()`. `a == b` on two zero goals was true, and `None == None` still is.
@@ -72,13 +85,15 @@ Many test hosts invented goal numbers and used them in their logs. Three test-on
 
 They exist only in the `ee_sim` unit tests. Integration tests and other crates allocate a real goal.
 
+The key types have `fixture(n)` as well. The recorder in `cu_recorder.rs` and the trace logs still hold plain integers: convert with `opt_u64` where a handle is written to one.
+
 Watch for mocks that returned 0 by default from a function that always creates a goal. The typed function cannot return "none", so the test has to supply a key. Two tests needed that. One more read a clone's key from the old return value.
 
 ## What remains
 
 - Convert `new_goal` in `goal_spec.rs` once its other signature change has landed.
 - `goal_queues_buf` in `world/unit.rs` still holds the addresses of a unit's queues. These are queue handles, not goals.
-- Unit, player and class handles, as above.
+- Unit and player handles, as above. Class handles still pass through integers at the edges: the callers in `ee_game` and `ee_render`, and the recorder.
 
 ## Validation
 

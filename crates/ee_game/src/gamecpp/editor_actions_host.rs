@@ -353,7 +353,7 @@ pub(crate) fn seax(
                 ee_sim::units::uu_ffi::plan_wall_in(
                     owner,
                     ([fv(0), fv(1)], [fv(2), fv(3)]),
-                    (cls as u64, pl as u64),
+                    (ee_sim::ids::UnitClassHandle::from_raw(cls), pl as u64),
                     ee_sim::units::uu_world::WallPlacement::Complete(&mut |unit, sim_world| {
                         ee_sim::units::cu_body::game::set_built(owner, unit, true, false, true, sim_world);
                     }),

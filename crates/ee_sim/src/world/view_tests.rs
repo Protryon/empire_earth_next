@@ -94,7 +94,7 @@ pub(crate) fn fixture_with_category(category: u32, sim_world: &mut crate::World)
     class.fields.mTechnology = 12;
     class.fields.mIsWall = true;
     let (class_guard, class_handles) = crate::world::unit_class::install_test_classes(vec![Some(class)]);
-    let class_addr = class_handles[0] as usize;
+    let class_addr = crate::ids::UnitClassHandle::opt_u64(class_handles[0]) as usize;
 
     let mut map = Box::new(crate::world::Map::new(1.0));
     // the map: 2 x 2, tile (1, 0) missing
@@ -372,7 +372,11 @@ fn a_unit_view_reads_its_records_and_pointer_members() {
         assert!({ UnitView::from_world_key(t.arena().unwrap(), 0) }.is_none());
         // the class and stats views of their own handles
         // SAFETY: the fixture's
-        assert_eq!({ ClassView::from_world_handle(arena, f.class_addr as u64) }.map(|c| c.family()), Some(9));
+        assert_eq!(
+            { ClassView::from_world_handle(arena, crate::ids::UnitClassHandle::from_raw(f.class_addr)) }
+                .map(|c| c.family()),
+            Some(9)
+        );
     });
 }
 
@@ -630,9 +634,9 @@ fn the_world_by_address_the_class_table_and_the_lane_s_members() {
     crate::world::game_hooks::with_world(|arena| {
         let table = arena.unit_classes();
         assert_eq!(table.len(), 3);
-        assert_eq!(table.handle_at(0), Some(classes[0]));
+        assert_eq!(table.handle_at(0), classes[0]);
         assert!(table.at(1).is_none());
-        assert_eq!(table.handle_at(2), Some(classes[2]));
+        assert_eq!(table.handle_at(2), classes[2]);
         assert!(table.at(3).is_none());
     });
     // no registered table: an empty one
@@ -751,7 +755,7 @@ fn typed_from_world_views_and_no_raw_unit_fallback() {
     let t = read_token();
     assert!(t.with_unit(orphan_handle, |_| ()).is_none());
     assert!(UnitView::from_world_handle(&world, orphan_handle).is_none());
-    assert!(ClassView::from_world_handle(&world, 0xdead_beef).is_none());
+    assert!(ClassView::from_world_handle(&world, Some(crate::ids::UnitClassHandle::fixture(0xdead_beef))).is_none());
     assert!(PlayerView::from_world_handle(&world, 0xdead_beef).is_none());
     assert!(TileView::from_world_handle(&world, 0xdead_beef).is_none());
     assert!(MapView::from_world_handle(&world, 0xdead_beef).is_none());

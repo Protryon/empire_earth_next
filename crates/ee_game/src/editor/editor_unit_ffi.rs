@@ -156,7 +156,7 @@ impl Host<'_> {
         ee_sim::units::ghost_make::create_gate(
             &mut crate::gamecpp::ghost_preview::footprint(self.owner, &self.session.ghost_units),
             0.0,
-            gate.unit_class as u64,
+            ee_sim::ids::UnitClassHandle::from_u64(gate.unit_class as u64),
             player as u64,
             sim_world,
         );
@@ -248,7 +248,7 @@ impl UnitHost for Host<'_> {
         traced(sim_world, EE_SCREENS_SEUN_OP_START_BUILD, [player, line as i32, gate, 0], |world| {
             use crate::input::placement_ffi::{ee_screens_gate_initialize, ee_screens_wall_initialize};
             let Choice { player_id, class, node, .. } = self.choice(player, line, world);
-            let class = class.map_or(0, |c| c.as_handle() as usize);
+            let class = class.map_or(0, |c| c.as_handle().raw());
             let node = node.expect("a live tech node");
             let technology = crate::tech_tree::objects::nd(node, world).mID as i32;
             match tool {

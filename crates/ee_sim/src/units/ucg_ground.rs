@@ -6,6 +6,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ids::UnitClassHandle;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use ee_base::math::transform::RotationOrder;
@@ -35,7 +36,13 @@ pub struct Hull {
 }
 
 pub trait ParatroopHost: UcHost + PathToward {
-    fn create_plane(&mut self, class: u64, creator: u64, t: &GeTransformation, sim_world: &mut crate::World) -> u64;
+    fn create_plane(
+        &mut self,
+        class: Option<UnitClassHandle>,
+        creator: u64,
+        t: &GeTransformation,
+        sim_world: &mut crate::World,
+    ) -> u64;
     fn unload_goal(&mut self, plane: u64, tile: [i32; 2], sim_world: &mut crate::World) -> crate::ids::GoalId;
 }
 #[cfg(test)]
@@ -78,7 +85,13 @@ fn footprint<H: TileHost + ?Sized>(h: &mut H, unit: u64, add: bool, size: i32, [
 /// `AmbientAddToTile(unit)` (`add`) / `AmbientRemoveFromTile(unit)`: the unit on (off) every map tile of its
 /// footprint, its own tile first.
 #[cfg(test)]
-pub fn ambient_tiles<H: TileHost + ?Sized>(h: &mut H, class: u64, unit: u64, add: bool, sim_world: &mut crate::World) {
+pub fn ambient_tiles<H: TileHost + ?Sized>(
+    h: &mut H,
+    class: Option<UnitClassHandle>,
+    unit: u64,
+    add: bool,
+    sim_world: &mut crate::World,
+) {
     let size = h.class_profile(class, sim_world).tile_size;
     let (tile, _) = h.tile_status(unit);
     footprint(h, unit, add, size, tile);
@@ -87,7 +100,12 @@ pub fn ambient_tiles<H: TileHost + ?Sized>(h: &mut H, class: u64, unit: u64, add
 /// `ResourceAddToTile(unit)`: the resource on every tile of its footprint (its own tile first), unless it is queued
 /// for deletion.
 #[cfg(test)]
-pub fn resource_add<H: TileHost + ?Sized>(h: &mut H, class: u64, unit: u64, sim_world: &mut crate::World) {
+pub fn resource_add<H: TileHost + ?Sized>(
+    h: &mut H,
+    class: Option<UnitClassHandle>,
+    unit: u64,
+    sim_world: &mut crate::World,
+) {
     let size = h.class_profile(class, sim_world).tile_size;
     let (tile, queued) = h.tile_status(unit);
     if !queued {
@@ -97,13 +115,23 @@ pub fn resource_add<H: TileHost + ?Sized>(h: &mut H, class: u64, unit: u64, sim_
 
 /// `ResourceSimpleUnitCreated(unit)`: a new resource unit with the class's resource type and amount.
 #[cfg(test)]
-pub fn resource_created<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64, unit: u64, sim_world: &mut crate::World) {
+pub fn resource_created<H: UcHost + UcgRust + ?Sized>(
+    h: &mut H,
+    class: Option<UnitClassHandle>,
+    unit: u64,
+    sim_world: &mut crate::World,
+) {
     UcgRust::initialize_health(h, unit);
     h.edit_unit(unit, UnitEdit::ResourceFrom(class), sim_world);
 }
 
 /// `LandUnitCreated(unit)`: a new land unit with its class's resource; the radio man's power.
-pub fn land_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, sim_world: &mut crate::World) {
+pub fn land_created<H: UcHost + ?Sized>(
+    h: &mut H,
+    class: Option<UnitClassHandle>,
+    unit: u64,
+    sim_world: &mut crate::World,
+) {
     base_unit_created(&mut *h, class, unit, sim_world);
     #[cfg(not(test))]
     h.edit_unit(unit, UnitEdit::LandResources(class), sim_world);
@@ -128,7 +156,7 @@ pub(crate) fn approach_tile([x, mut y]: [i32; 2], mut exists: impl FnMut(i32, i3
 /// unit's goal location to unload its cargo.
 pub fn call_paratroop_plane<H: ParatroopHost + ?Sized>(
     h: &mut H,
-    _class: u64,
+    _class: Option<UnitClassHandle>,
     unit: u64,
     [x, y]: [i32; 2],
     sim_world: &mut crate::World,
@@ -160,7 +188,7 @@ pub fn call_paratroop_plane<H: ParatroopHost + ?Sized>(
 /// `NavalUnitCreated(unit)`: a new ship at sea level (z 0), with the class's resource type and amount.
 pub fn naval_created<H: UcHost + ?Sized>(
     h: &mut H,
-    class: u64,
+    class: Option<UnitClassHandle>,
     unit: u64,
     mut t: GeTransformation,
     sim_world: &mut crate::World,
@@ -178,7 +206,7 @@ pub fn naval_created<H: UcHost + ?Sized>(
 #[cfg(test)]
 pub fn naval_arrived<H: UcHost + UcgRust + ?Sized>(
     h: &mut H,
-    _class: u64,
+    _class: Option<UnitClassHandle>,
     unit: u64,
     value: f32,
     sim_world: &mut crate::World,
@@ -202,7 +230,12 @@ pub fn naval_arrived<H: UcHost + UcgRust + ?Sized>(
 }
 
 /// `UpdateResourceUnit(unit)`: a fish's orbitals; its resources rot, or a rotting unit counts its time down.
-pub fn update_resource_unit<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64, sim_world: &mut crate::World) {
+pub fn update_resource_unit<H: UcHost + ?Sized>(
+    h: &mut H,
+    _class: Option<UnitClassHandle>,
+    unit: u64,
+    sim_world: &mut crate::World,
+) {
     h.advance_orbitals(unit, sim_world);
     h.finish_tick(unit.into(), None, Some(CommandTick::BodyOrResources), sim_world);
 }
@@ -217,7 +250,7 @@ pub(crate) mod game {
     impl ParatroopHost for crate::units::uc_body::game::SessionGame<'_> {
         fn create_plane(
             &mut self,
-            class: u64,
+            class: Option<UnitClassHandle>,
             creator: u64,
             t: &GeTransformation,
             sim_world: &mut crate::World,

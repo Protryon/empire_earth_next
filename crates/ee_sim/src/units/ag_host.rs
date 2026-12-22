@@ -3,7 +3,7 @@
 #![cfg(not(test))]
 
 use super::goals::QueueEntry;
-use crate::ids::GoalId;
+use crate::ids::{GoalId, UnitClassHandle};
 use crate::units::uc_body::{EditTarget, UnitEdit};
 use crate::world::game_hooks::GameWorld;
 
@@ -80,7 +80,7 @@ impl ag::AgRecords for crate::World {
         let tile = map.tile(i64::from(x), i64::from(y))?;
         Some((tile.height(), tile.terrain_type()))
     }
-    fn can_attack_class(&self, u: u64, class: u64) -> bool {
+    fn can_attack_class(&self, u: u64, class: Option<UnitClassHandle>) -> bool {
         attack_class(self, u, class)
     }
     fn num_cargo(&self, u: u64) -> u32 {
@@ -136,7 +136,7 @@ impl ag::AgRecords for crate::World {
             _ => (0, 0),
         })
     }
-    fn has_action(&self, class: u64, action: i32) -> bool {
+    fn has_action(&self, class: Option<UnitClassHandle>, action: i32) -> bool {
         self.unit_classes().by_handle(class).is_some_and(|c| super::script::class_action(self, c, action) != 0)
     }
     fn patrol_point(&self, goal: Option<GoalId>) -> u64 {
@@ -397,7 +397,12 @@ impl AgHost for AgGame<'_> {
         super::cu_life::clear_goals(&mut ComplexUnitGame::for_owner(self.owner), u, i64::from(q as i32), sim_world);
     }
     fn queue_goal(&mut self, u: u64, entry: QueueEntry, sim_world: &mut crate::World) {
-        goals::queue_and_refresh(self.owner, super::unit_queries::UnitQueries { unit: u, class: 0 }, entry, sim_world);
+        goals::queue_and_refresh(
+            self.owner,
+            super::unit_queries::UnitQueries { unit: u, class: None },
+            entry,
+            sim_world,
+        );
     }
     fn set_flight_goal(&mut self, unit: u64, goal: GoalId, sim_world: &mut crate::World) -> i32 {
         goals::QueuePass::flight(goal).run(self.owner, unit, sim_world).command() as i32
@@ -584,7 +589,7 @@ fn ag_unit_fields(world: &crate::World, unit: u64) -> EeUnitsAgUnit {
     let (x, y) = u.tile_xy();
     let mut o = EeUnitsAgUnit {
         obj: u.handle(),
-        class_obj: class.map_or(0, |c| c.handle()),
+        class_obj: class.map(|c| c.handle()),
         complex: u.complex_unit_handle_in(world),
         player: u.player_in(world).map_or(0, |p| p.handle()),
         tile_x: x as i32,

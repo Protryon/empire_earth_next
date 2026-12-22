@@ -306,7 +306,7 @@ fn the_reach_of_a_ranged_unit_is_its_range_on_its_continent() {
     // a ballistic unit needs its pitch
     let mut h = Mock::default()
         .answer(Trace::Read(Query::ProjectileClass), 0, 0, 80)
-        .answer(Trace::Read(Query::SelectedClass(0, ClassField::Category)), 80, 0, CATEGORY_BOMB)
+        .answer(Trace::Read(Query::SelectedClass(None, ClassField::Category)), 80, 0, CATEGORY_BOMB)
         .answer(Trace::BallisticPitch, 0, 0, 1);
     assert!(can_reach_tile(&mut h, U, 4, 4, sim_world));
     assert!(h.log.iter().any(|e| e.0 == Trace::LineBlocked && e.2 == 4 && e.3 == 4));
@@ -1258,7 +1258,7 @@ fn tile_reach_uses_the_current_class_and_tile_before_attachment() {
     unit.physical_model.location.m[0][3] = 3.;
     unit.physical_model.location.m[1][3] = 4.;
     let (_, unit) = world.units_mut().insert(unit, true);
-    let actor = crate::units::unit_queries::UnitQueries { unit, class: 0 };
+    let actor = crate::units::unit_queries::UnitQueries { unit, class: None };
     for at in [[0, 0], [2, 1], [2, 2]] {
         assert_eq!(TileReach::read(&actor.resolve(&world), at), TileReach::Melee(true));
     }

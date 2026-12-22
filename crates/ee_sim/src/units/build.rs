@@ -5,7 +5,7 @@
 //! Determinism (RUST_PLAN 2.1): the amounts are the original's `f32` expressions, `UMCeil` and `UMFloatToLong` over
 //! `lrintf`; the visible-site test is `GE3DPoint::DistanceToSquared` (ee_ge's).
 
-use crate::ids::GoalId;
+use crate::ids::{GoalId, UnitClassHandle};
 use crate::units::rust_goal::GoalAction;
 use ee_base::math::types::Ge3DPoint;
 
@@ -69,7 +69,7 @@ pub struct Build {
     pub(super) center: [f32; 3],
     pub(super) player: u64,
     pub(super) target: Held,
-    pub(super) class: u64,
+    pub(super) class: Option<UnitClassHandle>,
     pub(super) node: u64,
     pub(super) technology: i32,
     pub(super) target_type: i32,
@@ -92,7 +92,7 @@ impl Build {
             center: [0.0; 3],
             player: 0,
             target: Held::None,
-            class: 0,
+            class: None,
             node: 0,
             technology: TECH_NONE,
             target_type: 0,
@@ -157,7 +157,10 @@ fn get(goal: GoalId, sim_world: &crate::World) -> Build {
 }
 
 /// `GetBuildTargetType()` and `GetBuildTargetClass()` (its handle) of a build/repair goal (zeros for another goal)
-pub fn target_type_and_class_in(world: &crate::World, goal: impl Into<Option<GoalId>>) -> (i32, u64) {
+pub fn target_type_and_class_in(
+    world: &crate::World,
+    goal: impl Into<Option<GoalId>>,
+) -> (i32, Option<UnitClassHandle>) {
     let s = state_in(world, goal);
     (s.target_type, s.class)
 }
@@ -740,7 +743,7 @@ trait Construction {
     fn refund(&mut self, refund: FoundationRefund) -> BuildAction;
     fn attack_part(&self, worker: u64, complex: u64) -> u64;
     fn in_work_reach(&self, worker: u64, part: u64) -> bool;
-    fn beside(&mut self, worker: u64, site: (u64, u64)) -> bool;
+    fn beside(&mut self, worker: u64, site: (Option<UnitClassHandle>, u64)) -> bool;
     fn gate_side_part(&self, target: u64) -> bool;
     fn footprint_clear(&self, site: &Build) -> bool;
     fn site_free(&self, site: &Build) -> bool;
@@ -791,14 +794,14 @@ impl Construction for crate::World {
         crate::combat::cg_query::cgq_in_work_reach(self, worker, part)
     }
     #[cfg(not(test))]
-    fn beside(&mut self, worker: u64, site: (u64, u64)) -> bool {
+    fn beside(&mut self, worker: u64, site: (Option<UnitClassHandle>, u64)) -> bool {
         let mut tiles = Vec::new();
         super::ucn_noted::surrounding_tiles_in(self, site, &mut tiles, 1, false);
         let worker = self.units().get_by_handle(worker).expect("a live worker");
         tiles.contains(&[worker.rts.mTileX, worker.rts.mTileY])
     }
     #[cfg(test)]
-    fn beside(&mut self, _worker: u64, _site: (u64, u64)) -> bool {
+    fn beside(&mut self, _worker: u64, _site: (Option<UnitClassHandle>, u64)) -> bool {
         false
     }
     fn gate_side_part(&self, target: u64) -> bool {
@@ -1805,7 +1808,7 @@ impl BuildRead {
                 io.i[0] = i64::from(s.target_type);
                 io.i[1] = i64::from(s.technology);
                 io.i[2] = s.node as i64;
-                io.i[3] = s.class as i64;
+                io.i[3] = UnitClassHandle::opt_u64(s.class) as i64;
                 return s.target.object() as i64;
             }
         }
@@ -1895,7 +1898,7 @@ pub(crate) mod tests {
 
     pub(crate) const P: u64 = 0x50;
     pub(crate) const NODE: u64 = 0x60;
-    pub(crate) const CLASS: u64 = 0x70;
+    pub(crate) const CLASS: UnitClassHandle = UnitClassHandle::fixture(0x70);
     pub(crate) const B: u64 = 0x100;
     pub(crate) const W: u64 = 0x200;
 
@@ -2036,7 +2039,7 @@ pub(crate) mod tests {
         fn in_work_reach(&self, _worker: u64, _part: u64) -> bool {
             self.host.work_reach
         }
-        fn beside(&mut self, worker: u64, _site: (u64, u64)) -> bool {
+        fn beside(&mut self, worker: u64, _site: (Option<UnitClassHandle>, u64)) -> bool {
             let worker = *self.host.unit(worker);
             self.host.surrounding.contains(&(worker.tile_x, worker.tile_y))
         }
@@ -2187,7 +2190,7 @@ pub(crate) mod tests {
                 state,
                 player: if state.player == P { 2 } else { 0 },
                 target,
-                class_type: if state.class == CLASS { 11 } else { 0 },
+                class_type: if state.class == Some(CLASS) { 11 } else { 0 },
                 node: self.technology(state.node).0,
             }
         }
@@ -2285,7 +2288,7 @@ pub(crate) mod tests {
         let mut w = World { work_reach: true, afford: true, friendly: true, ..Default::default() };
         *w.unit(B) = EeUnitsBuildUnit {
             complex: B,
-            unit_class: CLASS,
+            unit_class: Some(CLASS),
             player: P,
             first: B,
             unit_type: 11,

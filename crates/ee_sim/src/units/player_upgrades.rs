@@ -10,7 +10,7 @@ pub fn at(world: &crate::World, player: u64, i: usize) -> u64 {
 /// player's upgrade, while class presence gates media and definition reads.
 pub(super) struct ClassSlot {
     pub count: usize,
-    pub handle: u64,
+    pub handle: Option<UnitClassHandle>,
     pub details: Option<(u32, i32)>,
     pub(super) upgrade: u64,
 }
@@ -31,7 +31,7 @@ impl PlayerQuery for SlotAt {
         };
         ClassSlot {
             count,
-            handle: class.map_or(0, crate::world::UnitClass::as_handle),
+            handle: class.map(crate::world::UnitClass::as_handle),
             details: class.map(|c| (c.fields.mUnitType, c.fields.mIsComplex)),
             upgrade,
         }
@@ -39,13 +39,14 @@ impl PlayerQuery for SlotAt {
 }
 
 use super::player::{Class, Improvement, PlayerQuery};
+use crate::ids::UnitClassHandle;
 
 /// ResearchAll skips empty class slots, but still drops queued improvements
 /// for classes without a player upgrade. Resolve both from the same world.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ResearchClass {
     pub index: usize,
-    pub class: u64,
+    pub class: UnitClassHandle,
     pub upgrade: u64,
 }
 
@@ -92,7 +93,7 @@ pub fn next_upgrade(world: &crate::World, player: u64, start: usize) -> Option<H
 pub struct LoadedClass {
     pub index: usize,
     pub stats: u64,
-    pub class: u64,
+    pub class: Option<UnitClassHandle>,
 }
 
 /// Finish the previous media callback before deciding which class is next.
@@ -130,7 +131,7 @@ impl PlayerQuery for LoadedMedia {
             if upgrade.fields.mMediaCount == 0 {
                 return None;
             }
-            let class = upgrade.class_id().and_then(|id| w.class(id)).map_or(0, crate::world::UnitClass::as_handle);
+            let class = upgrade.class_id().and_then(|id| w.class(id)).map(crate::world::UnitClass::as_handle);
             Some(LoadedClass { index: self.0 + i, stats, class })
         })
     }
@@ -173,7 +174,7 @@ impl PlayerQuery for ClassAt {
         let class = w.class(crate::ids::ClassId::new(self.0.try_into().ok()?))?;
         let f = &class.fields;
         Some(Class {
-            handle: class.as_handle(),
+            handle: Some(class.as_handle()),
             tech: f.mTechnology,
             weight: f.mWeight as i64,
             population: f.mWeight,
@@ -260,9 +261,9 @@ impl Improvement {
 /// Copy both classes and the current complex link from its live generation.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Production {
-    pub producer_class: u64,
+    pub producer_class: UnitClassHandle,
     pub producer: u64,
-    pub product_class: u64,
+    pub product_class: Option<UnitClassHandle>,
 }
 impl super::unit_queries::Target<'_> {
     pub(super) fn production(&self, made: usize) -> Option<Production> {
@@ -270,7 +271,7 @@ impl super::unit_queries::Target<'_> {
         Some(Production {
             producer_class: self.world.class(unit.unit.mUnitClass?)?.as_handle(),
             producer: self.world.units().handle_of_opt(unit.unit.mComplexUnit),
-            product_class: self.world.unit_classes().handle_at(made).unwrap_or(0),
+            product_class: self.world.unit_classes().handle_at(made),
         })
     }
 }

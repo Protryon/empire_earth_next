@@ -2,7 +2,7 @@ use super::*;
 use crate::units::uc_mock::Mock;
 use crate::units::ucs_shots::fixture::Event;
 
-fn shot(category: u32, height: f32) -> (crate::World, u64, u64) {
+fn shot(category: u32, height: f32) -> (crate::World, Option<UnitClassHandle>, u64) {
     use crate::world::{Map, Unit, UnitClass};
     let mut world = crate::World::new();
     let mut map = Box::new(Map::new(1.));
@@ -24,7 +24,7 @@ fn shot(category: u32, height: f32) -> (crate::World, u64, u64) {
     u.physical_model.location.m[1][3] = 5.5;
     u.physical_model.location.m[2][3] = height;
     let (_, unit) = world.units_mut().insert(u, true);
-    (world, class, unit)
+    (world, Some(class), unit)
 }
 
 #[test]

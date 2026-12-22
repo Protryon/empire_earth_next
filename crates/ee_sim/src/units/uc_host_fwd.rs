@@ -32,7 +32,7 @@ pub(super) fn conversion_cost_and_trace(
     unit: u64,
     sim_world: &crate::World,
 ) -> (i32, FormulaTrace) {
-    (crate::units::unit_queries::UnitQueries { unit, class: 0 }).inspect_target_for(
+    (crate::units::unit_queries::UnitQueries { unit, class: None }).inspect_target_for(
         owner,
         |t| conversion_cost_in(&t),
         sim_world,

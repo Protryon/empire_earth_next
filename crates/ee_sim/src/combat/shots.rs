@@ -362,7 +362,7 @@ pub(crate) mod game {
             self,
             owner: &dyn GameWorld,
             scope: CaptureScope,
-            class: u64,
+            class: Option<crate::ids::UnitClassHandle>,
             unit: u64,
             entry: &ActionEntry,
             kind: Action,
@@ -385,7 +385,7 @@ pub(crate) mod game {
         pub(crate) fn run(
             self,
             owner: &dyn GameWorld,
-            class: u64,
+            class: Option<crate::ids::UnitClassHandle>,
             unit: u64,
             recording: Option<&crate::app::capture::Recording>,
             timer: FlightTimer,

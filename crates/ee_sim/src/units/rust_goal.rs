@@ -4,7 +4,7 @@
 // `c_long` and `c_ulong` are 32 bits on Windows and 64 elsewhere: the views' casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::GoalId;
+use crate::ids::{GoalId, UnitClassHandle};
 use crate::units::uc_body::UnitEdit;
 use crate::units::{
     goal_obj::{self, GoalFile},
@@ -211,7 +211,7 @@ impl GoalPhase {
                                     0,
                                     sim_world,
                                 )
-                                .unwrap_or_else(|| create_unit(owner, 0, 0, tree.tile, 0, false, sim_world))
+                                .unwrap_or_else(|| create_unit(owner, None, 0, tree.tile, 0, false, sim_world))
                                     as u64
                             };
                             #[cfg(test)]
@@ -543,7 +543,7 @@ pub struct EeUnitsBuildUnit {
     /// `mComplexUnit`, `mUnitClass`, `mPlayer`; the first of the complex unit's linked parts (`mPreviousPart`
     /// walked), its `mNextPart`
     pub complex: u64,
-    pub unit_class: u64,
+    pub unit_class: Option<UnitClassHandle>,
     pub player: u64,
     pub first: u64,
     pub next: u64,
@@ -699,7 +699,7 @@ pub(super) fn build_unit_in(world: &crate::World, u: &crate::world::UnitView, ba
     let class = u.class_in(world);
     let player = u.player_in(world);
     f.complex = u.complex_unit_handle_in(world);
-    f.unit_class = class.map_or(0, |c| c.handle());
+    f.unit_class = class.map(|c| c.handle());
     f.player = player.map_or(0, |p| p.handle());
     if let Some(c) = class {
         f.unit_type = c.unit_type() as i32;
@@ -960,7 +960,7 @@ pub(super) fn replacement_for(world: &crate::World, unit: u64, index: i32) -> Op
         .and_then(|u| u.rts.mPlayer)
         .and_then(|id| world.player_by_handle(world.player_handle(id)))
         .map_or(0, |p| i64::from(p.rts.mPlayerID));
-    Some(super::uu_body::Replacement { unit, class, player })
+    Some(super::uu_body::Replacement { unit, class: Some(class), player })
 }
 
 const ACTION_FIND_STORAGE: u32 = 4021;
@@ -969,7 +969,7 @@ const ACTION_FIND_NEW_STORAGE: u32 = 4007;
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum StorageAction {
     Clear(crate::ids::GroupId),
-    Search(u64, bool),
+    Search(Option<UnitClassHandle>, bool),
 }
 
 /// Which class and order to use at entry to FindStorage. A dispatched
@@ -977,7 +977,7 @@ pub(super) enum StorageAction {
 /// under the same borrow as the search.
 #[derive(Clone, Copy)]
 pub(super) enum StorageRequest {
-    Dispatched { class: u64, any: bool },
+    Dispatched { class: Option<UnitClassHandle>, any: bool },
     Worker { any: bool },
     Released { command: u32 },
     Cleared,
@@ -1016,8 +1016,8 @@ impl StorageAction {
         Self::Search(class, renew)
     }
 
-    fn search(world: &crate::World, u: &crate::world::UnitView) -> (u64, bool) {
-        (u.class_in(world).map_or(0, |c| c.handle()), u.command_type() == ACTION_FIND_NEW_STORAGE)
+    fn search(world: &crate::World, u: &crate::world::UnitView) -> (Option<UnitClassHandle>, bool) {
+        (u.class_in(world).map(|c| c.handle()), u.command_type() == ACTION_FIND_NEW_STORAGE)
     }
 }
 
@@ -1369,7 +1369,7 @@ impl goal_obj::GoalMutation for StartNavalSearch {
 impl crate::units::world::GatheringHost for OpHost<'_> {
     fn harvest(&mut self, unit: u64, resource: u64, sim_world: &crate::World) -> super::world::Harvest {
         use super::world::Harvest;
-        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(
+        super::unit_queries::UnitQueries { unit, class: None }.inspect_target_for(
             self.owner,
             |worker| {
                 let world = worker.world;
@@ -1471,7 +1471,7 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
 impl OpHost<'_> {
     /// The class predicate for CanLoad and CanUnloadAt is distinct from
     /// the kind mask used by the rendezvous and unload methods.
-    fn transport_class(&self, unit: u64, sim_world: &crate::World) -> Option<u64> {
+    fn transport_class(&self, unit: u64, sim_world: &crate::World) -> Option<UnitClassHandle> {
         super::rec::with_unit_and_class_in(
             self.owner,
             unit,
@@ -1498,7 +1498,7 @@ pub(super) fn carrier_in(world: &crate::World, unit: u64, u: &crate::world::Unit
     let (x, y) = u.tile_xy();
     Carrier {
         unit,
-        class: class.as_ref().map_or(0, |c| c.handle()),
+        class: class.as_ref().map(|c| c.handle()),
         kind: transport_kind(class.as_ref()),
         unloading: super::ucx_transports::UnloadPlan::read(u, class.as_ref()),
         teleporter: class.as_ref().is_some_and(|c| c.unit_type() as i64 == UNIT_TYPE_TELEPORTER),
@@ -1543,7 +1543,7 @@ impl UnloadHost for OpHost<'_> {
         return match self.transport_class(unit, sim_world) {
             Some(class) => super::ucn_noted::can_unload_at(
                 self.owner,
-                crate::units::unit_queries::UnitQueries { class, unit },
+                crate::units::unit_queries::UnitQueries { class: Some(class), unit },
                 tile.into(),
                 sim_world,
             ),
@@ -1700,7 +1700,7 @@ impl LoadHost for OpHost<'_> {
         return self.transport_class(container, sim_world).is_some_and(|class| {
             super::ucn_noted::can_load(
                 self.owner,
-                crate::units::unit_queries::UnitQueries { class, unit: container },
+                crate::units::unit_queries::UnitQueries { class: Some(class), unit: container },
                 unit,
                 sim_world,
             )
@@ -1751,7 +1751,7 @@ impl LoadHost for OpHost<'_> {
                 |_, _, class| {
                     class
                         .filter(|c| class_kinds_of(c.fields.mCategory) & EE_CLASS_KIND_TRANSPORT != 0)
-                        .map_or(0, |c| c.as_handle())
+                        .map(|c| c.as_handle())
                 },
                 sim_world,
             )
@@ -2057,7 +2057,7 @@ impl BuildHost for OpHost<'_> {
     fn nearest_site(&mut self, unit: u64, sim_world: &crate::World) -> u64 {
         #[cfg(not(test))]
         {
-            super::unit_queries::UnitQueries { unit, class: 0 }.inspect_link_for(
+            super::unit_queries::UnitQueries { unit, class: None }.inspect_link_for(
                 self.owner,
                 |world, record| {
                     let player = super::rec::player_handle_in(world, record.and_then(|u| u.rts.mPlayer));
@@ -3040,7 +3040,7 @@ mod work_site_tests {
         let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(5), crate::world::UnitClass::new());
         assert!(replacement_for(&world, unit, -1).is_none());
         let request = replacement_for(&world, unit, 5).unwrap();
-        assert_eq!((request.unit, request.class, request.player), (unit, class, 3));
+        assert_eq!((request.unit, request.class, request.player), (unit, Some(class), 3));
     }
 
     #[test]
@@ -3064,19 +3064,19 @@ mod work_site_tests {
         worker.complex.mCommand = Some(crate::units::script::fixture_command(&mut world, ACTION_FIND_NEW_STORAGE));
         let (_, unit) = world.units_mut().insert(worker, true);
         let next = |world: &crate::World, command| StorageRequest::Released { command }.resolve(world, unit);
-        assert_eq!(StorageRequest::Worker { any: false }.resolve(&world, unit), StorageAction::Search(0, false));
+        assert_eq!(StorageRequest::Worker { any: false }.resolve(&world, unit), StorageAction::Search(None, false));
         assert_eq!(
-            StorageRequest::Dispatched { class: 73, any: true }.resolve(&world, unit),
-            StorageAction::Search(73, true)
+            StorageRequest::Dispatched { class: Some(UnitClassHandle::fixture(73)), any: true }.resolve(&world, unit),
+            StorageAction::Search(Some(UnitClassHandle::fixture(73)), true)
         );
-        assert_eq!(next(&world, ACTION_FIND_STORAGE), StorageAction::Search(0, true));
+        assert_eq!(next(&world, ACTION_FIND_STORAGE), StorageAction::Search(None, true));
         world.groups_mut().get_mut(group).unwrap().units.push(unit);
         assert_eq!(next(&world, ACTION_FIND_STORAGE), StorageAction::Clear(group));
         // A group callback may reselect units. Never clear the group twice.
-        assert_eq!(StorageRequest::Cleared.resolve(&world, unit), StorageAction::Search(0, true));
-        assert_eq!(next(&world, 0), StorageAction::Search(0, true));
+        assert_eq!(StorageRequest::Cleared.resolve(&world, unit), StorageAction::Search(None, true));
+        assert_eq!(next(&world, 0), StorageAction::Search(None, true));
         world.player_mut(owner).unwrap().kind.mKind = EeUnitsPlayerKindTag::Human;
-        assert_eq!(next(&world, ACTION_FIND_NEW_STORAGE), StorageAction::Search(0, true));
+        assert_eq!(next(&world, ACTION_FIND_NEW_STORAGE), StorageAction::Search(None, true));
     }
 
     #[test]
@@ -3254,7 +3254,7 @@ mod work_site_tests {
         assert_eq!(host.owner.update(|sim_world| host.transport_class(unit, sim_world)), Some(ship_class));
         let before = host.owner.update(|sim_world| host.carrier(unit, sim_world));
         assert_eq!(before.unloading, super::super::ucx_transports::UnloadPlan::Transport { tower: false });
-        assert_eq!((before.unit, before.class, before.first, before.count), (unit, ship_class, passenger, 1));
+        assert_eq!((before.unit, before.class, before.first, before.count), (unit, Some(ship_class), passenger, 1));
         assert_eq!(
             (before.range, before.kind, before.teleporter),
             (3.25, super::super::unload::TRANSPORT_CLASS, false)

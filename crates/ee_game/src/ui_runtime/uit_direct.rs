@@ -139,7 +139,7 @@ fn form_node_class(rec: &FormCallHead, sim_world: &ee_sim::World) -> Option<usiz
     (|w: &ee_sim::World| {
         let index = w.tech().node_data(node)?.fields.mUnitClass;
         let id = ee_sim::ids::ClassId::new(u16::try_from(index).ok()?);
-        Some(w.class(id)?.as_handle() as usize)
+        Some(w.class(id)?.as_handle().raw())
     })(sim_world)
 }
 

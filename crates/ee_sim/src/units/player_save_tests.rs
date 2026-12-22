@@ -723,8 +723,18 @@ fn a_path_point_is_saved_as_its_type_only_before_the_live_state() {
 
 #[test]
 fn upgrade_fallback_uses_the_first_live_class_and_only_its_error_propagates() {
-    assert_eq!(first_class(|i| [0, 0, 42, 45].get(i).copied()), Some(42));
-    assert_eq!(first_class(|i| [0, 0].get(i).copied()), None);
+    assert_eq!(
+        first_class(|i| [
+            None,
+            None,
+            Some(crate::ids::UnitClassHandle::fixture(42)),
+            Some(crate::ids::UnitClassHandle::fixture(45))
+        ]
+        .get(i)
+        .copied()),
+        Some(crate::ids::UnitClassHandle::fixture(42))
+    );
+    assert_eq!(first_class(|i| [None, None].get(i).copied()), None);
     assert_eq!(
         read_upgrade(8, 42, |id| {
             assert_eq!(id, 8);

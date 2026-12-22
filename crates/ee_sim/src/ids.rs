@@ -343,6 +343,13 @@ macro_rules! define_opaque_handle {
                     self.0.get() as u64
                 }
 
+                /// The handle a test's own number stands for. No table need have issued it.
+                #[cfg(test)]
+                #[allow(dead_code)]
+                pub(crate) const fn fixture(tag: usize) -> Self {
+                    Self::from_raw(tag).expect("0 is no handle")
+                }
+
                 /// Unwraps an optional handle to its `usize` value (`0` for `None`).
                 #[inline]
                 pub const fn opt_raw(opt: Option<Self>) -> usize {

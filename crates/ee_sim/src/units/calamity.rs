@@ -419,7 +419,7 @@ impl CastCondition {
                         AimAt::Point([x, y])
                     }
                 };
-                return Self::Facing(Box::new(Aim::read(world, (class, unit), caster, at)));
+                return Self::Facing(Box::new(Aim::read(world, (Some(class), unit), caster, at)));
             }
             #[cfg(test)]
             CastTrigger::ValidTarget | CastTrigger::Facing => false,

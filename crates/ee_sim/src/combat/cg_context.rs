@@ -4,7 +4,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::GoalId;
+use crate::ids::{GoalId, UnitClassHandle};
 use crate::units::rust_goal::GoalAction;
 use std::cell::RefCell;
 
@@ -69,7 +69,7 @@ fn start_action(owner: &dyn GameWorld, help_goal: Option<GoalId>, sim_world: &mu
 pub(super) fn with_context_for<R>(
     owner: &dyn GameWorld,
     (unit, goal): (u64, Option<GoalId>),
-    class: u64,
+    class: Option<UnitClassHandle>,
     body: impl FnOnce(&mut EeCombatWorldHost<'_>) -> R,
 ) -> R {
     let c = RefCell::new(QueryContext { unit, goal });
@@ -80,7 +80,7 @@ pub(super) fn with_context_for<R>(
 pub(crate) fn with_stored_query_for<R>(
     owner: &dyn GameWorld,
     unit: u64,
-    class: u64,
+    class: Option<UnitClassHandle>,
     body: impl FnOnce(&mut Stored<'_, EeCombatWorldHost<'_>>) -> R,
 ) -> R {
     with_context_for(owner, (unit, None), class, |host| body(&mut Stored::new(host)))
