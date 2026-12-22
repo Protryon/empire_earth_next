@@ -536,14 +536,7 @@ pub const PACK_SCALE: u32 = 4;
 /// (docs/DATA_FORMATS.md "Texture packs").
 pub fn texture_from_root(root: &Path, name: &str, texture_resolution: i32) -> Result<Rgba, String> {
     let (path, from_4x) = resolve_texture_path(root, name, texture_resolution);
-    let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let png = ee_base::png::png_to_texture(&[&bytes])
-        .map_err(|e| format!("{}: {}", path.display(), String::from_utf8_lossy(&e.0)))?;
-    let frame = png.frames.first().ok_or_else(|| format!("{}: no frame", path.display()))?;
-    let rgba = match frame.channels {
-        4 => Rgba { width: frame.width, height: frame.height, pixels: frame.pixels.clone(), scale: 1 },
-        _ => Rgba::from_rgb(frame.width, frame.height, &frame.pixels),
-    };
+    let rgba = texture_from_file(&path)?;
     if !from_4x {
         return Ok(rgba);
     }
@@ -555,6 +548,18 @@ pub fn texture_from_root(root: &Path, name: &str, texture_resolution: i32) -> Re
     }
 }
 
+/// A picture file at its own size.
+fn texture_from_file(path: &Path) -> Result<Rgba, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let png = ee_base::png::png_to_texture(&[&bytes])
+        .map_err(|e| format!("{}: {}", path.display(), String::from_utf8_lossy(&e.0)))?;
+    let frame = png.frames.first().ok_or_else(|| format!("{}: no frame", path.display()))?;
+    Ok(match frame.channels {
+        4 => Rgba { width: frame.width, height: frame.height, pixels: frame.pixels.clone(), scale: 1 },
+        _ => Rgba::from_rgb(frame.width, frame.height, &frame.pixels),
+    })
+}
+
 /// Loads `Data/Textures/<name>.png` (or `Data/Textures-4x/<name>.png` when the game's
 /// `mTextureResolution` setting is 2 or 4 and the 4x file exists, falling back cleanly).
 pub fn texture(name: &str) -> Result<Rgba, String> {
@@ -562,6 +567,9 @@ pub fn texture(name: &str) -> Result<Rgba, String> {
     let resolution = crate::gamecpp::records::with_settings(|s| s.mTextureResolution);
     #[cfg(test)]
     let resolution = 0;
+    if let Some(file) = crate::mods::active().picture_file(name) {
+        return texture_from_file(&file);
+    }
     texture_from_root(Path::new("."), name, resolution)
 }
 
