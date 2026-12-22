@@ -224,13 +224,13 @@ impl super::step::UnitStep<'_> {
                 SlopeAxis::Pitch => ClassField::Pitches,
                 SlopeAxis::Roll => ClassField::Rolls,
             };
-            if Query::Class(field).get(self.world, self.handle) == 0 {
+            if Query::Class(field).get(self.world, self.unit()) == 0 {
                 return 0.;
             }
             let (slope, stream) = sample_tilt(self.world, super::rec::MapSource::Active(0), t, axis);
             record_tilt(stream, slope, t, axis)
         });
-        super::uc_body::UnitEdit::Transform(pose.m).apply_in(self.world, self.handle);
+        super::uc_body::UnitEdit::Transform(pose.m).apply_in(self.world, self.unit());
     }
 }
 

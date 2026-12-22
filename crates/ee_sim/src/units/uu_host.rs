@@ -149,6 +149,10 @@ impl super::uu::SearchTerrain for super::uu_cases::View<'_> {
     fn drop_point(&mut self, target: u64) -> [f32; 3] {
         uu_world_ops::drop_point(self, target)
     }
+    fn unit_tile(&mut self, obj: u64) -> (bool, Tile) {
+        crate::world::UnitView::from_world_handle(self.0, obj)
+            .map_or_else(Default::default, |u| (u.has_tile_node(), [u.rts_fields().mTileX, u.rts_fields().mTileY]))
+    }
     fn unit_point(&mut self, obj: u64) -> [f32; 3] {
         crate::units::unit_geom::position_of_in(self.0, obj)
     }

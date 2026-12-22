@@ -729,6 +729,11 @@ pub trait SearchTerrain: PlacementReader {
     /// where a unit dropped onto the target stands: a dead complex unit's model top point (scaled, in its frame),
     /// else `GetPosition`
     fn drop_point(&mut self, target: u64) -> [f32; 3];
+    /// The unit's tile, and whether it stands on the map there.
+    fn unit_tile(&mut self, obj: u64) -> (bool, Tile) {
+        let unit = self.record(obj);
+        (unit.on_map(), [unit.tile_x(), unit.tile_y()])
+    }
     fn unit_point(&mut self, obj: u64) -> [f32; 3];
     fn crosses_trees(&mut self, actor: super::unit_queries::UnitQueries) -> bool;
 }
