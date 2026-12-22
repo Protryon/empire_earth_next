@@ -144,6 +144,7 @@ function M.drop_obsolete(view, memory, epoch)
         for k = #list, 1, -1 do
             local t = U().class_tech(view, list[k].class)
             if t ~= nil and t.obsolete_epoch < epoch then
+                R.remove_costs(memory, U().ledger_cost(list[k].class), 1)
                 table.remove(list, k)
             end
         end
@@ -1009,7 +1010,7 @@ local function cancel_stalled(view, memory)
         if cols.stalled[k] and target ~= nil and not done[target] then
             done[target] = true
             local b = R.unit(target)
-            if b ~= nil then
+            if b ~= nil and ai.delete({target}) == "ok" then
                 -- Patch orders need a fresh site. A generic request
                 -- would build the replacement back in town.
                 if not M.patch_drop(memory, b.type) then
@@ -1017,8 +1018,10 @@ local function cancel_stalled(view, memory)
                     local e = t ~= nil and (t.epoch or 0) + 1 or 1
                     bm.q[e] = bm.q[e] or {}
                     table.insert(bm.q[e], 1, {class = b.type, x = 0, y = 0})
+                    -- Starting the old site already removed its cost. This
+                    -- replacement has its own unpaid request.
+                    R.add_costs(memory, U().ledger_cost(b.type), 1)
                 end
-                ai.delete({target})
                 local tx, ty = R.town(view)
                 if tx ~= nil then
                     ai.move({ids[k]}, tx, ty)
@@ -1090,7 +1093,7 @@ function M.update(view, memory)
             local req = table.remove(list, e == 0 and index or 1)
             local t = U().class_tech(view, req.class)
             if t ~= nil and t.obsolete then
-                -- dropped
+                R.remove_costs(memory, U().ledger_cost(req.class), 1)
             elseif req.class == C.temple and not M.temple_needed(memory) then
                 R.remove_costs(memory, U().ledger_cost(req.class), 1)
             elseif M.patch_drop(memory, req.class) and (req.x ~= 0 or req.y ~= 0)
