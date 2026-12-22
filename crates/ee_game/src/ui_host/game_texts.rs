@@ -4,7 +4,7 @@
 //! [`text`] and [`put`] before the C++ host; a text that is not here goes on to it.
 
 use crate::civilization::civ_choice::EE_SCREENS_TEXT_PDCS_LOAD;
-use crate::hud::main_game::EE_SCREENS_TEXT_MG_QUICK_LOAD;
+use crate::hud::main_game::QuickSave;
 use crate::lobby::lobby_calls::{lobby_load, options_of, LobbyLoad};
 use crate::lobby::lobby_form::{
     EE_SCREENS_TEXT_LE_CHECK_LOAD, EE_SCREENS_TEXT_LE_MAP_DISPLAY, EE_SCREENS_TEXT_LE_OPEN_HEADER,
@@ -84,6 +84,24 @@ pub(crate) fn text<C: Cpp + ?Sized>(
     })
 }
 
+/// Loads the last quick save, or the auto save; `not_found` is shown when its file is missing.
+pub(crate) fn quick_load<C: Cpp + ?Sized>(c: &mut C, save: QuickSave, not_found: &[u8]) {
+    let name = match save {
+        QuickSave::Last => out_text(|o| c.last_quick_save(o)),
+        QuickSave::Auto => out_text(|o| c.last_auto_save(o)),
+    };
+    let mut file = c.spec_new();
+    if c.open_save_game_file(Text::of(&name), Text::of(b"Saved Games\\"), OutFile::of(&mut file)).is_ok() {
+        c.spec_set_file(file, Text::of(&name));
+        c.post_load_saved_game(file);
+    } else {
+        c.display_message(Text::of(not_found), true);
+    }
+    if !file.is_null() {
+        c.spec_delete(file);
+    }
+}
+
 /// The texts `text` into `which` (its argument `arg`): its answer, `None` for a text that is not here.
 pub(crate) fn put<C: Cpp + ?Sized>(
     c: &mut C,
@@ -149,21 +167,6 @@ pub(crate) fn put<C: Cpp + ?Sized>(
             c.parse_cheat(t, OutL::of(&mut code), OutL::of(&mut parameter), sim_world, world_cell);
             if let Some(code) = std::num::NonZeroI32::new(code) {
                 c.send_cheat(code, parameter);
-            }
-            0
-        }
-        EE_SCREENS_TEXT_MG_QUICK_LOAD => {
-            // the last quick save's (the auto save's when arg) load; the text shown when its file is not found
-            let name = if arg != 0 { out_text(|o| c.last_auto_save(o)) } else { out_text(|o| c.last_quick_save(o)) };
-            let mut file = c.spec_new();
-            if c.open_save_game_file(Text::of(&name), Text::of(b"Saved Games\\"), OutFile::of(&mut file)).is_ok() {
-                c.spec_set_file(file, Text::of(&name));
-                c.post_load_saved_game(file);
-            } else {
-                c.display_message(t, true);
-            }
-            if !file.is_null() {
-                c.spec_delete(file);
             }
             0
         }

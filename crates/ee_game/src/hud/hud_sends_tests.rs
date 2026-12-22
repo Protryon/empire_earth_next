@@ -36,16 +36,29 @@ fn shortcut_records_preserve_group_flags_and_unsigned_unit_ids() {
 
 #[test]
 fn the_screens_sends() {
-    let m = screens(EE_SCREENS_GAME_MG_ATTACK, 4, 0, 0, 0, || 2).unwrap();
+    use crate::hud::main_game::RallyTimer;
+    use crate::hud::main_group::Behavior;
+    let m = main_game(MainGameMessage::AttackPlayers { allies: true }, 2);
     assert_eq!((m.kind, ints(&m)), (MSG_ATTACK_PLAYERS, vec![2, 1]));
-    let m = screens(EE_SCREENS_GAME_MG_SEND_SPEED, 1.5f32.to_bits(), 0, 0, 0, || 0).unwrap();
-    assert_eq!(m.values[0], ActionValue::Float(1.5));
-    let m = screens(EE_SCREENS_GAME_DS_RESOURCES, 1, 2, 3, 0x104, || 0).unwrap();
+    let m = main_game(MainGameMessage::GameSpeed(1.5), 2);
+    assert_eq!((m.kind, m.values), (MSG_GAME_SPEED, vec![ActionValue::Float(1.5)]));
+    let m = main_game(MainGameMessage::KillUnits { all: false }, 2);
+    assert_eq!((m.kind, ints(&m)), (MSG_KILL_UNIT, vec![0]));
+    for (timer, number) in [(RallyTimer::Fighter, 1), (RallyTimer::Bomber, 2), (RallyTimer::Atomic, 3)] {
+        let m = main_game(MainGameMessage::IncrementRallyTimer(timer), 2);
+        assert_eq!((m.kind, ints(&m)), (MSG_INCREMENT_RALLY_TIMER, vec![number]));
+    }
+    for (behavior, number) in
+        [(Behavior::Scout, 0), (Behavior::StandGround, 1), (Behavior::Guard, 2), (Behavior::Aggressive, 5)]
+    {
+        let m = main_game(MainGameMessage::SetBehavior(behavior), 2);
+        assert_eq!((m.kind, ints(&m)), (MSG_SET_UNIT_BEHAVIOR, vec![number]));
+    }
+    let m = screens(EE_SCREENS_GAME_DS_RESOURCES, 1, 2, 3, 0x104).unwrap();
     assert_eq!(ints(&m), vec![3, 1, 2, 4]);
-    assert_eq!(screens(EE_SCREENS_GAME_GO_RESIGN, 0, 0, 0, 0, || 0).unwrap().values, vec![]);
-    assert!(screens_answers(EE_SCREENS_GAME_MG_KILL) && !screens_answers(EE_SCREENS_GAME_MG_RALLY));
-    // the C++'s own ops are not sends
-    assert!(screens(EE_SCREENS_GAME_MG_SET_CLOCK, 0, 0, 0, 0, || 0).is_none());
+    assert_eq!(screens(EE_SCREENS_GAME_GO_RESIGN, 0, 0, 0, 0).unwrap().values, vec![]);
+    // the other operations are not messages
+    assert!(screens(crate::menu::menus::EE_SCREENS_OP_SHOW, 0, 0, 0, 0).is_none());
 }
 
 #[test]
