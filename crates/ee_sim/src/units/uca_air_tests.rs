@@ -72,7 +72,8 @@ impl UcHost for Flight {
         self.base.class_action_changed(c, u, sim_world)
     }
 
-    fn edit_unit(&mut self, unit: u64, edit: UnitEdit, sim_world: &mut crate::World) {
+    fn edit_unit(&mut self, unit: impl Into<crate::units::rec::UnitRef>, edit: UnitEdit, sim_world: &mut crate::World) {
+        let unit = unit.into().handle;
         match &edit {
             UnitEdit::Commandable(v) => self.events.push(Commandable(*v)),
             UnitEdit::Orientation(_) => self.events.push(Orientation),
@@ -615,7 +616,7 @@ fn an_airport_slot_uses_the_current_container_after_each_home_change() {
     let (a, first) = insert();
     let (b, second) = insert();
     let (plane, aircraft) = insert();
-    let slots = [first, second].map(|base| atc::Slot::new(std::ptr::with_exposed_provenance_mut(base as usize)));
+    let slots = [a, b].map(atc::Slot::new);
     let control = world.atcs_mut().insert(atc::EeUnitsAtc { slots: slots.into(), ..Default::default() });
     world.units_mut().get_mut(plane).unwrap().complex.mContainer = Some(a);
     assert_eq!(atc::airport_slot(&world, control, 0, aircraft), Some((first, first)));

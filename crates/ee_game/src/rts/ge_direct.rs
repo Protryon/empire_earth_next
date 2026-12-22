@@ -141,11 +141,15 @@ pub fn surf_copy(
     checked(from).copy_to(gx, checked(to), source, destination)
 }
 
-// ---- the mouse (`gMouse`: its record and input lock, made and deleted here)
+// ---- the mouse (its record and input lock, made and deleted here)
 
-static MICE: crate::gamecpp::slots::Slots<MouseOwner> = crate::gamecpp::slots::Slots::new();
+static MOUSE: std::sync::Mutex<Option<std::sync::Arc<MouseOwner>>> = std::sync::Mutex::new(None);
+fn mouse_slot() -> std::sync::MutexGuard<'static, Option<std::sync::Arc<MouseOwner>>> {
+    MOUSE.lock().unwrap_or_else(|e| e.into_inner())
+}
+/// A caller keeps the mouse it found: deleting the mouse cannot free it under a held input lock.
 fn live_mouse_owner() -> Option<std::sync::Arc<MouseOwner>> {
-    MICE.get(crate::gamecpp::globals::get!(gMouse) as usize)
+    mouse_slot().clone()
 }
 pub(crate) fn mouse_signals() -> Option<std::sync::Arc<ee_render::gfx::input_views::MouseSignals>> {
     live_mouse_owner().map(|m| m.fields.signals.clone())
@@ -252,11 +256,10 @@ struct MouseOwner {
 pub(crate) fn mouse_new() {
     use ee_base::ts::ReentrantMutex;
     let desktop = ee_base::plat_winit::primary_display_size().unwrap_or_default();
-    let owner = MICE.insert(MouseOwner { fields: super::mouse::initial_fields(desktop), input: ReentrantMutex::new() });
-    crate::gamecpp::globals::set!(gMouse, core::ptr::without_provenance_mut(owner));
+    let owner = MouseOwner { fields: super::mouse::initial_fields(desktop), input: ReentrantMutex::new() };
+    *mouse_slot() = Some(std::sync::Arc::new(owner));
 }
 
 pub(crate) fn mouse_delete() {
-    let key = crate::gamecpp::globals::swap!(gMouse, core::ptr::null_mut());
-    MICE.remove(key as usize);
+    mouse_slot().take();
 }

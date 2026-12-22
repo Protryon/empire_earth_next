@@ -1,9 +1,11 @@
 //! Entry points for class updates and action changes. Callers snapshot the unit
 //! identity before entering either sequence. Only the update may defer a conversion.
 /// The unit identity copied before dispatch. Updates and notes can re-enter the World.
+use super::rec::UnitRef;
+
 #[derive(Clone, Copy)]
 pub struct UpdateTarget {
-    pub unit: u64,
+    pub unit: UnitRef,
     pub id: u32,
     /// The physical model frame before the first update operation.
     pub frame: u32,
@@ -11,7 +13,7 @@ pub struct UpdateTarget {
 
 impl UpdateTarget {
     pub(crate) fn from_unit(unit: &crate::world::Unit) -> Self {
-        Self { unit: unit.as_handle(), id: unit.rts.mUnitID, frame: unit.physical_model.frame }
+        Self { unit: unit.as_handle().into(), id: unit.rts.mUnitID, frame: unit.physical_model.frame }
     }
 }
 
@@ -43,7 +45,7 @@ impl ActionEntry {
         sim_world: &mut crate::World,
     ) {
         let target = self.target.expect("a live unit");
-        let host = crate::units::unit_queries::ActionQueries { unit: target.unit, class, owner };
+        let host = crate::units::unit_queries::ActionQueries { unit: target.unit.handle, class, owner };
         let Some(session) = self.session.upgrade() else { return };
         let capture = &self.capture;
         action_scope(
@@ -53,8 +55,8 @@ impl ActionEntry {
                     owner.unit_notes().action_begin(id);
                 }
             },
-            |target| {
-                sequence.run(host, owner, &session, capture.as_deref(), target.id, sim_world);
+            |_| {
+                sequence.run(host, owner, &session, capture.as_deref(), sim_world);
             },
             || {
                 if let Some(owner) = capture {
@@ -90,18 +92,18 @@ mod tests {
         unit.rts.mUnitID = 88;
         unit.physical_model.frame = 7;
         assert_eq!(target.id, 33);
-        assert_eq!(target.unit, unit.as_handle());
+        assert_eq!(target.unit.handle, unit.as_handle());
         assert_eq!(target.frame, u32::MAX);
     }
     #[test]
     fn action_changed_is_bracketed_by_its_notes() {
         let events = std::cell::RefCell::new(Vec::new());
-        let target = UpdateTarget { unit: 32, id: 33, frame: 17 };
+        let target = UpdateTarget { unit: 32.into(), id: 33, frame: 17 };
         let handled = action_scope(
             target,
             |id| events.borrow_mut().push(format!("begin {id}")),
             |UpdateTarget { id, unit, .. }| {
-                events.borrow_mut().push(format!("action {id} {unit}"));
+                events.borrow_mut().push(format!("action {id} {}", unit.handle));
                 false
             },
             || events.borrow_mut().push("end".to_owned()),

@@ -112,7 +112,7 @@ pub struct EeAppMiniMap {
     pub width: i32,
     pub height: i32,
     /// R5G6B5 terrain pixels, in row order.
-    terrain: std::sync::Mutex<Box<[u16; 128 * 128]>>,
+    terrain: std::cell::RefCell<Box<[u16; 128 * 128]>>,
     /// A4R4G4B4 unit/fog pixels in the same column order as counts and dots.
     pub cell_pixels: Box<[u16; CELLS]>,
 }
@@ -130,7 +130,7 @@ impl Default for EeAppMiniMap {
             pixel_height: 0,
             width: 0,
             height: 0,
-            terrain: std::sync::Mutex::new(Box::new([0; 128 * 128])),
+            terrain: std::cell::RefCell::new(Box::new([0; 128 * 128])),
             cell_pixels: Box::new([0xf000; CELLS]),
         }
     }
@@ -447,7 +447,7 @@ impl EeAppMiniMap {
         if ![left, right, bottom, top].into_iter().all(|edge| (0..=128).contains(&edge)) {
             return;
         }
-        let mut terrain = self.terrain.lock().unwrap_or_else(|e| e.into_inner());
+        let mut terrain = self.terrain.borrow_mut();
         for y in bottom..top {
             for x in left..right {
                 let c = self.pixel_color(h, light, x, y);
@@ -460,7 +460,7 @@ impl EeAppMiniMap {
 
     /// Composite terrain and unit/fog cells into the RGBA image used by both HUD render paths.
     pub fn composite_rgba(&self) -> Vec<u8> {
-        let terrain = self.terrain.lock().unwrap_or_else(|e| e.into_inner());
+        let terrain = self.terrain.borrow();
         let min_side = self.width.min(self.height);
         let cell_extent = if min_side > 0 && min_side < SIDE { min_side as f32 } else { SIDE as f32 };
         let mut out = vec![0u8; 128 * 128 * 4];

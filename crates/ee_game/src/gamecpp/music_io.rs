@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use ee_audio::sound::conductor::Score;
 use ee_audio::sound::conductorobj::{ConductorError, ConductorId};
-use ee_audio::sound::mixerobj::MixerId;
+use ee_audio::sound::mixerobj::active_conductor;
 use ee_audio::sound::music::{self, Host, Song};
 use ee_base::random::LcgRandom;
 use ee_base::ts::{Event, MessageThread, SCHEDULER};
@@ -242,7 +242,7 @@ impl Host for MusicHost {
         self.with_conductor(|c| c.transition_to(id, command));
     }
     fn global_set_intensity(&mut self, intensity: u32, immediate: bool) {
-        if let Some(c) = global_conductor() {
+        if let Some(c) = active_conductor() {
             // (the music manager does not look at the result)
             let _ = c.set_intensity(intensity, immediate);
         }
@@ -256,11 +256,6 @@ impl MusicHost {
             let _ = f(c);
         }
     }
-}
-
-/// `&gConductor->GetConductor()`.
-fn global_conductor() -> Option<ConductorId> {
-    MixerId::from_raw(super::globals::get!(gConductor) as usize).and_then(MixerId::conductor)
 }
 
 struct Manager {
@@ -315,7 +310,7 @@ fn run(mut host: MusicHost) {
             ee_base::util::fp::set_precision(PRECISION_53);
         }
         if ee_base::util::fp::rounding() != 0 {
-            ee_base::util::fp::set_rounding(0);
+            ee_base::util::fp::round_to_nearest();
         }
         let result = Event::wait_any(&events, host.time_to_next_song()).map_or(-1, |i| i as i32);
         let now = ee_base::time::current_time();
@@ -332,7 +327,7 @@ fn run(mut host: MusicHost) {
 static MANAGER: Mutex<Option<Manager>> = Mutex::new(None);
 
 pub(crate) fn create(owner: &'static crate::sim_world::WorldCell) {
-    let manager = Manager::spawn(owner, global_conductor(), ee_base::ts::ThreadPriority::Normal);
+    let manager = Manager::spawn(owner, active_conductor(), ee_base::ts::ThreadPriority::Normal);
     let previous = MANAGER.lock().unwrap().replace(manager);
     drop(previous);
 }

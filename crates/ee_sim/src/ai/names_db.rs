@@ -1,40 +1,33 @@
 //! Class and technology names follow the world's loaded database. Startup publishes
 //! both indexes after the class and technology tables have compiled.
 
-use std::sync::RwLock;
+use std::sync::OnceLock;
 
 use super::names::Names;
 use crate::world::ClassView;
 
 /// The two tables: 0 dbobjects (the classes), 1 dbtechtree (the techs).
-const TABLES: [(&[u8], &[u8]); 2] = [(b"dbobjects", b"dbobjects_"), (b"dbtechtree", b"dbtechtree_")];
+const TABLES: [(&str, &[u8]); 2] = [("dbobjects", b"dbobjects_"), ("dbtechtree", b"dbtechtree_")];
 
-#[derive(Debug)]
-pub(super) struct Tables(RwLock<[Names; 2]>);
+/// Set once, when startup has compiled both tables. The names never change in a session.
+#[derive(Debug, Default)]
+pub(super) struct Tables(OnceLock<[Names; 2]>);
 
-impl Default for Tables {
-    fn default() -> Self {
-        Self(RwLock::new(TABLES.map(|(_, prefix)| Names::new([], prefix))))
+fn lookup<R>(session: &super::Session, table: usize, f: impl FnOnce(&Names) -> R) -> R {
+    match session.names.0.get() {
+        Some(tables) => f(&tables[table]),
+        None => f(&Names::new([], TABLES[table].1)),
     }
 }
 
-fn table_index(name: &[u8]) -> Option<usize> {
-    TABLES.iter().position(|(t, _)| *t == name)
-}
-
-fn lookup<R>(session: &super::Session, table: usize, f: impl FnOnce(&Names) -> R) -> R {
-    let tables = session.names.0.read().unwrap_or_else(|e| e.into_inner());
-    f(&tables[table])
-}
-
-/// Resolve IDs before taking the table lock. Database loading may invoke other callbacks.
-pub fn capture(session: &super::Session, content: &mut ee_data::content::Content, name: &[u8]) {
-    let Some(k) = table_index(name) else { return };
-    let Ok(table_name) = std::str::from_utf8(name) else { return };
-    let ids = content.ids(table_name).ok();
-    let rows = ids.iter().flat_map(|table| table.ids.iter()).map(|(&key, id)| (i64::from(key as i32), id.to_vec()));
-    let index = Names::new(rows, TABLES[k].1);
-    session.names.0.write().unwrap_or_else(|e| e.into_inner())[k] = index;
+/// Publish the ids of both tables. A second call keeps the names the session already uses.
+pub fn capture(session: &super::Session, content: &mut ee_data::content::Content) {
+    let tables = TABLES.map(|(name, prefix)| {
+        let ids = content.ids(name).ok();
+        let rows = ids.iter().flat_map(|table| table.ids.iter()).map(|(&key, id)| (i64::from(key as i32), id.to_vec()));
+        Names::new(rows, prefix)
+    });
+    let _ = session.names.0.set(tables);
 }
 
 /// `EECPNextClassName`: a class's data id ("dbobjects_<n>" without one).
@@ -66,17 +59,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tables_by_name() {
-        assert_eq!(table_index(b"dbobjects"), Some(0));
-        assert_eq!(table_index(b"dbtechtree"), Some(1));
-        assert_eq!(table_index(b"dbworld"), None);
-    }
-
-    #[test]
     fn names_survive_map_reset_but_are_local_to_a_world() {
         let mut a = crate::World::new();
         let b = crate::World::new();
-        a.ai_session.names.0.write().unwrap()[0] = Names::new([(1, b"worker".to_vec())], TABLES[0].1);
+        let names = [Names::new([(1, b"worker".to_vec())], TABLES[0].1), Names::new([], TABLES[1].1)];
+        a.ai_session.names.0.set(names).unwrap();
         a.clear();
         assert_eq!(class_name(&a.ai_session, 1), b"worker");
         assert_eq!(class_name(&b.ai_session, 1), b"dbobjects_1");

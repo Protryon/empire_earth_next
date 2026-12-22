@@ -11,6 +11,8 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere
 #![allow(clippy::unnecessary_cast)]
 
+#[cfg(not(test))]
+use crate::ai::trace_line::scope;
 use crate::cp::Selection;
 use crate::units::player_econ::PopulationRules;
 use crate::units::player_views::TotalPopulation;
@@ -36,10 +38,6 @@ fn is_node_epoch(world: &crate::World, node: u64) -> bool {
     crate::ids::TechNodeId::from_raw(node)
         .and_then(|n| world.tech().node_data(n))
         .is_some_and(|d| (0..world.tech().epoch_count()).contains(&d.fields.mID))
-}
-
-fn ptr_mut<T>(h: u64) -> *mut T {
-    std::ptr::with_exposed_provenance_mut(h as usize)
 }
 
 /// Only the current call's context crosses a reentry point. A placement
@@ -282,7 +280,7 @@ pub(crate) fn construct_at_difficulty(
     computer.objects.placement = Some(std::sync::Arc::new(super::placement::EeCpPlacementObj::new(player)));
     pl.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
     pl.computer = Some(computer);
-    pl.objects.mComputerPlayer = crate::units::player_objects::ComputerPlayerHandle::from_ptr(ptr_mut(player));
+    pl.objects.mComputerPlayer = crate::units::player_objects::ComputerPlayerHandle::from_raw(player as usize);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -303,10 +301,10 @@ pub use crate::app::options_fields::is_deathmatch;
 
 /// The caller has already credited the stock and the game log. Both AI
 /// counters are local to this player and require no placement context.
-pub(crate) fn record_income(player: &crate::world::Player, index: i32, amount: i32) {
+pub(crate) fn record_income(world: &crate::World, player: &crate::world::Player, index: i32, amount: i32) {
     let session = player.ai_session();
     if crate::ai::personality::trace_on(session) {
-        crate::ai::next_game::trace::ee_ai_trace_income(session, player.raw_id(), index, amount);
+        crate::ai::next_game::trace::ee_ai_trace_income(world, player.raw_id(), index, amount);
     }
     crate::ai::next_game::next_income_in(player, index - ops::RESOURCE_FOOD, amount);
 }
@@ -1049,7 +1047,7 @@ pub(crate) fn pay_in(world: &mut crate::World, player: u64, tech: u64, unit_type
             let military = f.mIsAttackUnit || f.mIsDefenseUnit;
             (f.mCategory, super::player_world::building(f.mCategory), military)
         });
-    crate::ai::next_game::trace::trace_spend(buyer.ai_session(), id, ops::pay_kind(epoch, facts), &cost);
+    crate::ai::next_game::trace::trace_spend(world, id, ops::pay_kind(epoch, facts), &cost);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1421,10 +1419,6 @@ struct CivilizationChoice<'t> {
 // ---------------------------------------------------------------------------------------------------------------
 // The tick
 
-fn trace_manager(cp: &Cp<'_>, name: &'static str) -> &'static str {
-    crate::ai::trace_line::scope(cp.session(), name)
-}
-
 /// The start's trace line (the trace on): the difficulty, the personality, the cheats, the engine.
 fn trace_start(
     world: &crate::World,
@@ -1463,7 +1457,7 @@ fn trace_start(
     text.extend_from_slice(fills.as_bytes());
     let view = Some(PlayerView::from_player(player));
     let time = clock(world);
-    crate::ai::trace_line::TraceSample::from_player(time, view).write(None, b"start", &text);
+    crate::ai::trace_line::TraceSample::from_player(world, time, view).write(None, b"start", &text);
 }
 
 /// Owned facts captured when the schedule selects an active seat.
@@ -1510,11 +1504,15 @@ pub(crate) enum TurnPause {
 }
 
 impl<'t> Update<'t> {
-    pub(crate) fn prepare(seat: ScheduledPlayer, scripts: crate::ai::next_game::ScriptInputs<'t>) -> Self {
+    pub(crate) fn prepare(
+        seat: ScheduledPlayer,
+        scripts: crate::ai::next_game::ScriptInputs<'t>,
+        store: &crate::world::game_hooks::WorldStore,
+    ) -> Self {
         let ScheduledPlayer { mut ctx, starting, .. } = seat;
         ctx.capture = ctx.session.recording.active();
         let cp = Cp { owner: scripts.owner, ctx };
-        let saved = trace_manager(&cp, "cp");
+        let saved = store.inspect(|world| scope(world, "cp"));
         pc::ee_cp_capture_thread(&cp.ctx.session.recording);
         Self {
             cp,
@@ -1582,8 +1580,8 @@ impl<'t> Update<'t> {
         }
         let bonus = self.start.take_bonus().then(|| cheat(world, ops::CHEAT_EXTRA));
         if let Some(p) = self.cursor.begin_in(world, player, bonus) {
-            self.strategy_scope = Some(trace_manager(&self.cp, "next"));
             crate::ai::next_game::ensure_next_state(p);
+            self.strategy_scope = Some(scope(world, "next"));
         }
         let action = loop {
             match self.cursor.next_in(world, player, time) {
@@ -1606,7 +1604,7 @@ impl<'t> Update<'t> {
         } else {
             // A missing placement or technology tree skips the engine entirely.
             if let Some(outer) = self.strategy_scope.take() {
-                trace_manager(&self.cp, outer);
+                scope(world, outer);
             }
         }
         action
@@ -1632,9 +1630,9 @@ impl<'t> Update<'t> {
                     if crate::ai::personality::trace_on(cp.session()) {
                         return Some(TurnPause::Activity { saved });
                     }
-                    trace_manager(cp, saved);
+                    store.inspect(|world| scope(world, saved));
                 }
-                self.finish_engine();
+                store.inspect(|world| self.finish_engine(world));
             }
             ops::TurnAction::Kill(unit) => store.update(|world| {
                 crate::units::unit_calls::game::kill_for(scripts.owner, unit, true, false, false, world)
@@ -1646,13 +1644,13 @@ impl<'t> Update<'t> {
         None
     }
 
-    pub(crate) fn finish_engine(&mut self) {
+    pub(crate) fn finish_engine(&mut self, world: &crate::World) {
         self.cursor.finish_engine();
-        trace_manager(&self.cp, self.strategy_scope.take().expect("strategy scope"));
+        scope(world, self.strategy_scope.take().expect("strategy scope"));
     }
 
-    pub(crate) fn finish(self) {
-        trace_manager(&self.cp, self.saved);
+    pub(crate) fn finish(self, world: &crate::World) {
+        scope(world, self.saved);
     }
 }
 

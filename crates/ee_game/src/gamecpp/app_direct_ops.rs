@@ -106,14 +106,12 @@ mod stubs {
 
 #[cfg(not(test))]
 mod imp {
-    use core::ffi::c_void;
 
     use ee_base::fs::FileHandle;
     use ee_base::ustring::{startup_path, UString};
     use ee_render::dx7::gx::RawHost;
 
     use super::super::global_objects as gobj;
-    use super::super::globals as g;
     use super::super::rast::rast_on;
     use super::super::records as rec;
     use super::super::{wstr, P};
@@ -231,8 +229,7 @@ mod imp {
                 0
             }
             AppCmd::PreloadDelete(preload) => {
-                let ptr = g::swap!(gDataPreLoading, core::ptr::null_mut());
-                crate::preload::ee_preload_destruct(preload, ptr);
+                crate::preload::ee_preload_destruct(preload);
                 0
             }
             AppCmd::StDeleteEffects(p) => {
@@ -412,10 +409,7 @@ mod imp {
         shared: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
         sim_world: &mut ee_sim::World,
     ) {
-        g::set!(
-            gDataPreLoading,
-            crate::preload::ee_preload_construct(owner, shared, ee_base::ts::ThreadPriority::Normal, sim_world)
-        );
+        crate::preload::ee_preload_construct(owner, shared, ee_base::ts::ThreadPriority::Normal, sim_world);
     }
     pub(crate) fn preload_delete(preload: &ee_sim::world::preload::PreloadQueue, sim_world: &mut ee_sim::World) {
         exec(AppCmd::PreloadDelete(preload), sim_world);
@@ -425,13 +419,11 @@ mod imp {
         generators: ee_sim::rmap::object::GeneratorCatalog,
         session: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     ) {
-        let ptr = sys::ee_screens_ui_construct(owner, generators, session);
-        g::set!(gUserInterface, ptr.cast());
+        sys::ee_screens_ui_construct(owner, generators, session);
     }
     pub(crate) fn user_interface_delete(sim_world: &mut ee_sim::World) {
-        let ptr = g::swap!(gUserInterface, core::ptr::null_mut());
-        if !ptr.is_null() {
-            sys::ee_screens_ui_destroy(ptr.cast(), sim_world);
+        if let Some(ui) = crate::ui_runtime::ui_objects::ui() {
+            sys::ee_screens_ui_destroy(&ui, sim_world);
         }
     }
     pub(crate) fn st_delete_effects(p: P, sim_world: &mut ee_sim::World) {
@@ -515,17 +507,14 @@ mod imp {
             obj,
             crate::gamecpp::rast::current(),
             sid,
-            g::get!(gMouse) as usize,
             ee_base::ts::ThreadPriority::Normal,
         );
-        g::set!(gGraphics, core::ptr::without_provenance_mut(obj.raw()));
     }
 
     pub(crate) fn scenario_manager_new(
         _owner: &crate::sim_world::WorldCell,
         sim_world: &mut ee_sim::World,
-    ) -> *mut c_void {
-        let id = ee_sim::scenario::entry::create_manager(sim_world);
-        id.to_raw() as usize as *mut c_void
+    ) -> ee_sim::ids::ScenarioManagerId {
+        ee_sim::scenario::entry::create_manager(sim_world)
     }
 }

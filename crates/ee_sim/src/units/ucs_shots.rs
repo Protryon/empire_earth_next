@@ -328,7 +328,7 @@ impl ProjectileEffects {
             update_trail(h, class, unit, sim_world);
         }
         // A trail emission may have changed the unit or its ripple timer.
-        if let Some(step) = h.ripple_step(class, unit, true, sim_world) {
+        if let Some(step) = h.ripple_step(class, unit.into(), true, sim_world) {
             step.advance(h, class, unit, sim_world);
         }
     }

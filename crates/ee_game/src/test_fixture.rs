@@ -23,16 +23,6 @@ mod sys {
     pub(crate) use ee_sim::units::pm::ee_units_pm_step0;
 }
 
-#[inline]
-fn ptr<T>(h: usize) -> *mut T {
-    core::ptr::with_exposed_provenance_mut(h)
-}
-
-#[inline]
-fn cptr<T>(h: usize) -> *const T {
-    core::ptr::with_exposed_provenance(h)
-}
-
 /// Direct Rust answers for [`EeFixtureOp`] cases that previously bounced through `EETestFixture.cpp`'s
 /// `EEFixtureHost`. Returns `None` for operations still handled by C++.
 pub fn fixture_direct(
@@ -77,14 +67,14 @@ pub fn fixture_direct(
         }
         Op::FxMouseLock => {
             #[cfg(not(test))]
-            if !gc::globals::get!(gMouse).is_null() {
+            if crate::rts::mouse::present() {
                 crate::rts::ge_direct::mouse_input_enter();
             }
             0
         }
         Op::FxMouseUnlock => {
             #[cfg(not(test))]
-            if !gc::globals::get!(gMouse).is_null() {
+            if crate::rts::mouse::present() {
                 crate::rts::ge_direct::mouse_input_leave();
             }
             0
@@ -313,11 +303,11 @@ pub(super) fn ally(
     other: usize,
     sim_world: &mut ee_sim::World,
 ) {
-    if player == 0 || other == 0 {
+    if other == 0 {
         return;
     }
+    let Some(refs) = ee_sim::units::player::refs_of(owner, player as u64) else { return };
     let has_map = gc::records::world_rts(&sim_world.shared).mMap != 0;
-    let refs = ee_sim::units::player::ee_units_player_refs(owner, cptr(player));
     ee_sim::units::player_diplomacy::set_stance(
         owner,
         &refs,
@@ -337,9 +327,9 @@ pub(super) fn class_step(
     if class == 0 || unit == 0 {
         return;
     }
-    let model = gc::records::with_class(class, |rec| rec.links.mPhysicsModel, sim_world).raw();
-    if let Some(kind) = ee_sim::units::pm::model_kind_of_raw(model) {
-        sys::ee_units_pm_step0(owner, kind, ptr(unit), sim_world);
+    let kind = gc::records::with_class(class, |rec| rec.links.mPhysicsModel, sim_world);
+    if let Some((kind, unit)) = kind.zip(sim_world.units().id_of_handle(unit as u64)) {
+        sys::ee_units_pm_step0(owner, kind, unit, sim_world);
     }
 }
 
@@ -381,7 +371,7 @@ pub fn sim_direct(
             }
         }
         O::SetScenarioDialogs => {
-            gc::globals::set!(gScenarioSimDialogs, a[0] != 0);
+            sim_world.shared.ui.dialogs_answered.store(a[0] != 0, std::sync::atomic::Ordering::Release);
             0
         }
         O::DmCxWpCount => {
@@ -493,7 +483,9 @@ pub fn sed_direct(
     let _ = s;
 
     let r = match op {
-        O::TriggerStoring => i64::from(gc::globals::get!(gB4C3220)),
+        O::TriggerStoring => {
+            i64::from(!sim_world.shared.editor.showing_trigger.load(std::sync::atomic::Ordering::Acquire))
+        }
         O::ClickSetMessage => {
             gc::game_actions_cpp_host::with_fields(p, |r| r.mMessage = core::num::NonZeroUsize::new(a[0] as usize));
             0
@@ -517,7 +509,7 @@ pub fn sed_direct(
         #[cfg(test)]
         O::PostAction => 0,
         O::MouseSetPosition => {
-            if !gc::globals::get!(gMouse).is_null() {
+            if crate::rts::mouse::present() {
                 crate::rts::mouse::with(|m| m.restore_position(Ge2DPoint { x: f[0], y: f[1] }));
             }
             0

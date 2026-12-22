@@ -96,13 +96,13 @@ fn production_uses_list_order_and_rechecks_the_current_arena() {
 #[test]
 fn production_resumes_after_callbacks_and_rechecks_the_producer() {
     use crate::ids::{ClassId, SavedUnitId, TileNodeHandle};
-    use crate::world::{unit::Unit, unit_class::UnitClass, unit_class_fields::PhysicsModelHandle};
+    use crate::world::{unit::Unit, unit_class::UnitClass};
     let mut world = crate::World::new();
     for index in [2, 4] {
         let mut class = UnitClass::new();
         class.fields.mAirTrafficType = 1;
         class.fields.mCategory = 3;
-        class.links.mPhysicsModel = PhysicsModelHandle::from_ptr(crate::units::pm::ee_units_pm_model(1).cast());
+        class.links.mPhysicsModel = Some(crate::units::pm::Kind::Airplane);
         world.unit_classes_mut().insert(ClassId::new(index), class);
     }
     let mut airport = Box::new(Unit::new(true));

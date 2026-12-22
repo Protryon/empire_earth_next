@@ -34,6 +34,11 @@ pub fn signals() -> Option<Arc<MouseSignals>> {
     None
 }
 
+/// Whether the game's mouse is made.
+pub fn present() -> bool {
+    signals().is_some()
+}
+
 /// `f` on the live mouse's cursor state (None: no mouse).
 pub fn with<T>(f: impl FnOnce(&MouseSignals) -> T) -> Option<T> {
     signals().as_deref().map(f)

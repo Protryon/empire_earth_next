@@ -594,10 +594,11 @@ fn effects_and_volcanoes_advance_only_their_own_session() {
     let mut reference = ee_base::random::URandom::new(1);
     let initial = reference.generate();
     assert_eq!(a.effect_random.random(), initial);
-    assert_eq!(a.effect_random.jitter().generate(), initial);
+    a.effect_random.set_jitter_seed(7);
     assert_eq!(b.effect_random.random_seed(), 1);
-    assert_eq!(b.effect_random.jitter().seed, 1);
+    assert_eq!(b.effect_random.jitter_seed(), 1);
     first.update(World::clear);
+    assert_eq!(first.shared().effect_random.jitter_seed(), 7);
     assert_eq!(first.shared().effect_random.random(), reference.generate());
     assert_eq!(b.effect_random.random(), initial);
     assert_eq!(a.random.seed(), physics);

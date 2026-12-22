@@ -67,7 +67,7 @@ fn seated_players_keep_their_slots_and_the_rest_fill_the_free_ones_in_order() {
 #[test]
 fn a_seated_player_missing_from_the_saved_game_refuses_it() {
     let players = [saved(1, "Host", 1, 2), saved(1, "Ann", 2, 3)];
-    assert_eq!(seat_patches(&players, &room()), Err("Bea".to_owned()));
+    assert_eq!(seat_patches(&players, &room()), Err(SeatError::NotInGame("Bea".to_owned())));
 }
 
 #[test]
@@ -85,12 +85,12 @@ fn a_scenario_takes_the_rooms_people_up_to_its_players_and_closes_the_open_slots
     assert_eq!(scenario_patches(3, &room()), Ok(Vec::new()));
     let closed = SlotPatch { kind: Some(SlotKind::Closed), ..SlotPatch::default() };
     assert_eq!(scenario_patches(2, &room()), Ok(vec![(3, closed.clone())]));
-    assert_eq!(scenario_patches(1, &room()), Err(1), "more people than players");
+    assert_eq!(scenario_patches(1, &room()), Err(SeatError::TooMany(1)), "more people than players");
     // a seated observer is one of the scenario's people too (the game maps observers to its players)
     let mut watched = room();
     watched.slots.push(
         serde_json::from_value(json!({"index": 8, "kind": "observer", "user": user("user_obs", "Obs")})).unwrap(),
     );
-    assert_eq!(scenario_patches(2, &watched), Err(2));
+    assert_eq!(scenario_patches(2, &watched), Err(SeatError::TooMany(2)));
     assert_eq!(scenario_patches(3, &watched), Ok(vec![(3, closed)]));
 }

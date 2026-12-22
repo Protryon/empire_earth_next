@@ -7,6 +7,7 @@ See [../PORTING.md](../PORTING.md) for how rounds work.
 
 | File | What |
 |---|---|
+| [modernization-passes.md](modernization-passes.md) | Modernization passes, December 2026: the waves and their lanes |
 | [units.md](units.md) | Units lane |
 | [player.md](player.md) | Player/tech lane |
 | [scenario-rts.md](scenario-rts.md) | Scenario/RTS lane |
@@ -16,6 +17,7 @@ See [../PORTING.md](../PORTING.md) for how rounds work.
 | [deps.md](deps.md) | Dependencies lane (MODERNIZATION_PLAN) |
 | [headers.md](headers.md) | The records pass and its recipe ("How to add a record") |
 | [crate-restructure.md](crate-restructure.md) | The nine-crate layout |
+| [sim-no-locks.md](sim-no-locks.md) | No locks in `ee_sim`: each lock, who touches it, its replacement, what remains |
 | [render-r4-handoff.md](render-r4-handoff.md) | Render R4 lanes: state at handoff, open work, how batches were run (start here) |
 | [renderer-simplification-plan.md](renderer-simplification-plan.md) | Idiomatic renderer: design notes and every R4 round |
 

@@ -9,19 +9,6 @@
 #![allow(non_snake_case)]
 
 use std::collections::BTreeMap;
-use std::mem::offset_of;
-
-/// Player `p`'s records in place (`p` an `EEPlayer*` address, as a [`crate::world::PlayerView`]'s handle), through
-/// its head ([`EePlayerHead`]): the Rust callers that write a player's plain members, or read them outside a view,
-/// take these (no host case, no bridge, no registered offset).
-pub fn rts_of(p: u64) -> *mut EeUnitsRtsPlayerFields {
-    std::ptr::with_exposed_provenance_mut((p as usize).wrapping_add(offset_of!(EePlayerHead, rts)))
-}
-
-pub fn saved_of(p: u64) -> *mut EeUnitsPlayerSaved {
-    std::ptr::with_exposed_provenance_mut((p as usize).wrapping_add(offset_of!(EePlayerHead, saved)))
-}
-pub use crate::units::player_objects::{objects_of, EePlayerHead};
 
 /// The directed enemy flag and bilateral alliance are separate. A player
 /// may see shared terrain only when both players have enabled it.

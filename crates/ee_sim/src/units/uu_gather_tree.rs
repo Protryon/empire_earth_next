@@ -184,7 +184,6 @@ pub(crate) mod game {
     use crate::units::{rec, unit_geom, uu_cases::View};
     struct Game<'a> {
         owner: &'a dyn crate::world::game_hooks::GameWorld,
-        history: Option<std::sync::Arc<std::sync::Mutex<[f32; 3]>>>,
     }
 
     impl GatherMap for View<'_> {
@@ -253,8 +252,6 @@ pub(crate) mod game {
                 resource,
                 |step| {
                     if !after_search && prepare_load(step.world, step.handle, resource) == RESOURCE_WOOD {
-                        self.history =
-                            Some(step.world.unit_diagnostics.gather_spot.get_or_init(Default::default).clone());
                         return Err(Load::Wood);
                     }
                     if View(step.world).animal(resource) {
@@ -267,10 +264,9 @@ pub(crate) mod game {
             .map_or_else(|state| state, |_| Load::Done)
         }
         fn free_spot(&mut self, unit: u64, tree: u64, sim_world: &crate::World) -> bool {
-            crate::units::uu_note::gather_spot(
-                self.history.as_deref().expect("tree load precedes the search"),
-                |spot| crate::units::uu_ffi::find_resource_spot_in(self.owner, unit, tree, spot, sim_world),
-            )
+            crate::units::uu_note::gather_spot(&sim_world.unit_diagnostics.gather_spot, |spot| {
+                crate::units::uu_ffi::find_resource_spot_in(self.owner, unit, tree, spot, sim_world)
+            })
         }
         fn has_gather_point(&mut self, unit: u64, probe: Probe, sim_world: &crate::World) -> bool {
             crate::units::ucn_noted::has_gather_point(
@@ -287,7 +283,7 @@ pub(crate) mod game {
         resource: u64,
         sim_world: &mut crate::World,
     ) -> u64 {
-        gather_next_tree(&mut Game { owner, history: None }, unit, resource, sim_world)
+        gather_next_tree(&mut Game { owner }, unit, resource, sim_world)
     }
 }
 

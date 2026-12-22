@@ -2979,7 +2979,6 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
         }
     };
     let install_script = |w: &mut World, class: ClassId| {
-        use ee_sim::world::unit_class_fields::PhysicsModelHandle;
         let mut movement = Box::<script::Script>::default();
         for (name, event, next, otherwise) in [
             (b"PrepareToMove".as_slice(), b"MovePreparationComplete".as_slice(), b"Advance".as_slice(), b"".as_slice()),
@@ -2988,7 +2987,7 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
         ] {
             let id = script::action_id(name);
             let mut action = script::Action::new(id as u32);
-            action.triggers.push(script::Trigger {
+            action.push_trigger(script::Trigger {
                 conditions: vec![i64::from(script::trigger_id(event))],
                 any_of: true,
                 true_id: script::action_id(next),
@@ -3004,7 +3003,7 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
         let links = &mut w.class_mut(class).unwrap().links;
         links.mAIScript = installed;
         let kind = if naval { pm::Kind::Naval } else { pm::Kind::Land };
-        links.mPhysicsModel = PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(kind as i32).cast());
+        links.mPhysicsModel = Some(kind);
     };
     let class = ClassId::new(if naval { 123 } else { 31 });
     let mut s = assert_created_unit(class.raw(), category);

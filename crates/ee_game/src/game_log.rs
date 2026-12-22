@@ -1,18 +1,105 @@
 //! Format the EE-GAME events parsed by tools/game_log.py. The first physics tick
-//! and a clock rewind open a game file if settings permit it. Each tick holds
-//! the session writer across its header, epoch changes and 30-second samples.
-//! Simulation counters accumulate independently. AI, order and chat lines use
-//! the same writer to preserve their position relative to the samples.
+//! and a clock rewind open a game file if settings permit it. Each tick sends its
+//! header, epoch changes and 30-second samples as one block. Simulation counters
+//! accumulate independently. AI, order and chat lines use the same queue, which
+//! preserves their position relative to the samples. A thread of its own writes the
+//! file ([`write_records`]), so nothing in a tick waits for the disk.
 
 pub use ee_sim::world::game_log::Kind;
 use ee_sim::world::game_log::EE_GAME_LOG_CATEGORY_NAVAL_CITIZEN;
-use ee_sim::world::game_log::{GameLog, Writer, MAX_PLAYERS as EE_GAME_LOG_MAX_PLAYERS};
+use ee_sim::world::game_log::{GameLog, LogRecord, Schedule, MAX_PLAYERS as EE_GAME_LOG_MAX_PLAYERS};
 #[cfg(test)]
 use ee_sim::world::game_log::{EE_GAME_LOG_CATEGORY_LAND_CITIZEN, EE_GAME_LOG_CATEGORY_RESOURCE};
 use ee_sim::world::{PlayerView, WorldView};
 
+use std::io::Write;
+use std::sync::Arc;
+
 use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::P;
+
+/// Match C text mode for the game file only. On Windows every LF is
+/// expanded, including an LF preceded by an explicit CR.
+struct GameText<W> {
+    output: W,
+    crlf: bool,
+}
+
+impl<W: Write> GameText<W> {
+    /// The lines, flushed: a crash must not lose what came before it.
+    fn write(&mut self, text: &str) -> std::io::Result<()> {
+        if self.crlf {
+            self.output.write_all(text.replace('\n', "\r\n").as_bytes())?;
+        } else {
+            self.output.write_all(text.as_bytes())?;
+        }
+        self.output.flush()
+    }
+}
+
+/// The writer thread: it owns the file and ends with the session's queue.
+fn write_records(records: std::sync::mpsc::Receiver<LogRecord>) {
+    let mut output = None;
+    for record in records {
+        match record {
+            LogRecord::Open(file) => output = Some(GameText { output: file, crlf: cfg!(windows) }),
+            LogRecord::Line(text) => {
+                if let Some(output) = output.as_mut() {
+                    let _ = output.write(&text);
+                }
+            }
+            LogRecord::Close => output = None,
+            LogRecord::Sync(done) => {
+                let _ = done.send(());
+            }
+        }
+    }
+}
+
+/// The log whose lines [`finish`] waits for: a process plays one session.
+static PLAYED: std::sync::OnceLock<std::sync::Weak<GameLog>> = std::sync::OnceLock::new();
+
+/// Before the process ends: every line sent is in the file.
+pub(crate) fn finish() {
+    if let Some(log) = PLAYED.get().and_then(std::sync::Weak::upgrade) {
+        log.sync();
+    }
+}
+
+/// Send the session's lines to `file` from here on. The first file starts the writer.
+pub(crate) fn start(log: &Arc<GameLog>, file: std::fs::File) {
+    PLAYED.get_or_init(|| Arc::downgrade(log));
+    if let Some(records) = log.connect() {
+        std::thread::Builder::new()
+            .name("game log".into())
+            .spawn(move || write_records(records))
+            .expect("game log thread");
+    }
+    log.open(file);
+}
+
+/// One tick's lines and the schedule they advance.
+struct Writer<'a> {
+    log: &'a Arc<GameLog>,
+    state: &'a mut Schedule,
+    lines: String,
+}
+
+impl Writer<'_> {
+    fn write(&mut self, line: &str) {
+        self.lines.push_str(line);
+    }
+
+    fn send(&mut self) {
+        self.log.write(std::mem::take(&mut self.lines));
+    }
+}
+
+impl Drop for Writer<'_> {
+    fn drop(&mut self) {
+        self.send();
+    }
+}
 
 /// A `UWideString` member's text (its UTF-8 bytes).
 fn wide_text(member: P) -> String {
@@ -55,12 +142,13 @@ pub fn narrow(text: &str) -> String {
 }
 
 fn close(l: &mut Writer<'_>) {
-    if l.is_open() {
+    if l.log.is_open() {
         if !l.state.ended {
             let last_time = l.state.last_time;
             l.write(&format!("EE-GAME {last_time} p0 end\n"));
         }
-        l.close();
+        l.send();
+        l.log.close();
     }
 }
 
@@ -114,7 +202,8 @@ fn open(l: &mut Writer<'_>) {
     if let Some(driver) = crate::sim_driver::driver::driver() {
         if let Some(path) = driver.game_log() {
             let file = std::fs::File::create(path).unwrap_or_else(|e| driver.fail(&format!("--game-log {path}: {e}")));
-            l.open(file);
+            start(l.log, file);
+            l.state.restart();
         }
         return;
     }
@@ -138,7 +227,8 @@ fn open(l: &mut Writer<'_>) {
         }
     };
     crate::fixture::host::stderr(&format!("EE-GAME: the game log is {path}\n"));
-    l.open(file);
+    start(l.log, file);
+    l.state.restart();
 }
 
 fn write_header(
@@ -378,7 +468,7 @@ fn sample(
         let result = p.player().saved.mGameResult;
         let s: [i32; 7] = p.player().saved.mResourceCaps;
         let population: i32 = p.player().saved.mPopulationCount;
-        let ee_sim::world::game_log::Sample { income: got, lost, lost_by: by } = l.take(i);
+        let ee_sim::world::game_log::Sample { income: got, lost, lost_by: by } = l.log.take(i);
         let g = c.gather;
         l.write(&format!(
             "EE-GAME {time} p{i} sample epoch={} pop={population} citizens={} boats={} idle={} gather={}/{}/{}/{}/{} build={} army={} \
@@ -429,13 +519,14 @@ fn sample(
 /// `EEGameLogTick`: every physics tick (EEArtificialIntelligence::Update).
 pub fn ee_game_log_tick(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    log: &GameLog,
+    log: &Arc<GameLog>,
     tick: &ee_sim::units::tick_driver::TickLog<'_>,
     world: &WorldView<'_>,
+    schedule: &mut Schedule,
     sim_world: &ee_sim::World,
 ) {
     let time = u64::from(tick.time());
-    let mut l = log.writer();
+    let mut l = Writer { log, state: schedule, lines: String::new() };
     let starting = !l.state.started || time + 1000 < l.state.last_time;
     if starting {
         // the first game, or a new one (the clock went back)
@@ -443,7 +534,7 @@ pub fn ee_game_log_tick(
         l.state.started = true;
     }
     l.state.last_time = time;
-    if !l.is_open() {
+    if !log.is_open() {
         return;
     }
     if starting {
@@ -495,13 +586,12 @@ pub(crate) fn playtest_note(world: &ee_sim::World, bytes: &[u8]) {
 }
 
 fn message(shared: &ee_sim::world::game_hooks::SharedWorld, player: u32, kind: &str, bytes: &[u8]) {
-    let mut l = shared.log.writer();
-    if !l.is_open() {
+    if !shared.log.is_open() {
         return;
     }
     let text = chat_text(bytes);
     let time = crate::gamecpp::records::PhysicsStatus::sample(&shared.clock).game_ms as u32;
-    l.write(&format!("EE-GAME {time} p{player} {kind} text={text}\n"));
+    shared.log.write(format!("EE-GAME {time} p{player} {kind} text={text}\n"));
 }
 
 #[cfg(test)]
@@ -522,6 +612,15 @@ mod tests {
     }
 
     #[test]
+    fn game_files_expand_each_lf_only_in_windows_text_mode() {
+        for (crlf, expected) in [(false, b"a\nb\r\nc\0d\n".as_slice()), (true, b"a\r\nb\r\r\nc\0d\r\n".as_slice())] {
+            let mut text = GameText { output: Vec::new(), crlf };
+            text.write("a\nb\r\nc\0d\n").unwrap();
+            assert_eq!(text.output, expected);
+        }
+    }
+
+    #[test]
     fn chat_uses_the_clock_of_the_session_writing_the_line() {
         use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
         let mut first = ee_sim::World::new();
@@ -530,10 +629,11 @@ mod tests {
         other.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 456, ..Default::default() });
         let path = std::env::temp_dir().join(format!("ee-chat-{}.log", std::process::id()));
         let file = std::fs::File::create_new(&path).unwrap();
-        first.shared.log.writer().open(file);
+        start(&first.shared.log, file);
         ee_game_log_chat(&other.shared, 1, b"elsewhere");
         ee_game_log_chat(&first.shared, 2, b"here");
-        first.shared.log.writer().close();
+        first.shared.log.close();
+        first.shared.log.sync();
         let line = std::fs::read_to_string(&path).unwrap();
         std::fs::remove_file(path).unwrap();
         assert_eq!(line.lines().collect::<Vec<_>>(), ["EE-GAME 123 p2 chat text=here"]);

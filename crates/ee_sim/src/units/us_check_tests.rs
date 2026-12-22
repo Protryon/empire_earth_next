@@ -7,7 +7,7 @@ struct Mock {
     filled: Vec<(u64, u32, u64)>,
     records: Vec<Record>,
     off_map: u32,
-    store_flags: (u64, u64),
+    store_flags: [u32; 2],
 }
 
 impl UsHost for Mock {
@@ -16,10 +16,14 @@ impl UsHost for Mock {
         enemies[0] = 9;
         (slot == 1).then_some(Roster { player: 104, owner: 1, first: 11, enemies })
     }
-    fn live_record(&mut self, unit: u64, list: Option<(u32, u64)>) -> (EeUnitRecord, u64) {
-        let (owner, player) = list.unwrap();
-        self.filled.push((unit, owner, player));
-        (EeUnitRecord { id: unit as u32, ..Default::default() }, if unit == 11 { 12 } else { 0 })
+    fn listing(&mut self, object: u64, list: Option<(u32, u64)>) -> Option<(u32, Listing, u64)> {
+        if object == 0 {
+            return None;
+        }
+        let unit = crate::ids::UnitId::from_parts(object as u32, 1);
+        let (owner, player) = list?;
+        self.filled.push((object, owner, player));
+        Some((object as u32, Listing { unit, object, owner, player }, if object == 11 { 12 } else { 0 }))
     }
     fn chain_first(&mut self) -> u64 {
         11
@@ -30,17 +34,17 @@ impl UsHost for Mock {
     fn update_order(&mut self) -> Vec<u32> {
         vec![11, 12]
     }
-    fn store_check(&mut self, objects: &[EeUnitRecord]) -> (EeUnitStoreCheck, Vec<u64>) {
+    fn store_check(&mut self, objects: &[(u32, Listing)]) -> (EeUnitStoreCheck, Vec<u64>) {
         (EeUnitStoreCheck { compared: objects.len() as u32, ..Default::default() }, vec![])
     }
-    fn store_check_unlisted(&mut self, _objects: &[EeUnitRecord], _check: &mut EeUnitStoreCheck) -> u32 {
+    fn store_check_unlisted(&mut self, _objects: &[Listing]) -> u32 {
         0
     }
     fn store_check_on_map(&mut self, chain: &[(u32, u64)]) -> u32 {
         assert_eq!(chain, &[(11, 11), (12, 12)]);
         self.off_map
     }
-    fn store_checksum_flags(&mut self) -> (u64, u64) {
+    fn store_checksum_flags(&mut self) -> [u32; 2] {
         self.store_flags
     }
     fn player_check(&mut self, players: &[(u64, PlayerRecord)]) -> u32 {
@@ -73,7 +77,7 @@ fn the_usck_tag_is_the_combat_tags_order() {
 
 #[test]
 fn a_consistent_world_records_usck_and_goes_on() {
-    let mut h = Mock { store_flags: (6, 6), ..Default::default() };
+    let mut h = Mock { store_flags: [6, 6], ..Default::default() };
     assert_eq!(inspect(&mut h).publish(&mut h, 7), Ok(2));
     assert_eq!(h.filled, vec![(11, 1, 104), (12, 1, 104)]);
     assert_eq!(h.records.len(), 1);
@@ -83,7 +87,7 @@ fn a_consistent_world_records_usck_and_goes_on() {
 
 #[test]
 fn a_checksum_difference_is_returned_after_recording() {
-    let mut h = Mock { store_flags: (6, 5), ..Default::default() };
+    let mut h = Mock { store_flags: [6, 5], ..Default::default() };
     assert_eq!(inspect(&mut h).publish(&mut h, 1), Err(Divergence::UnitStore));
     assert_eq!(h.records[0].data[8], 1);
     assert_eq!(h.records.len(), 1);

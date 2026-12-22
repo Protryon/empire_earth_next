@@ -88,9 +88,7 @@ impl ScriptsData {
         for (name, bytes) in &self.modules {
             modules.insert(name.clone(), Some(bytes.clone()));
         }
-        for table in AI_TABLES {
-            names_db::capture(world.ai_session(), &mut self.names.borrow_mut(), table.as_bytes());
-        }
+        names_db::capture(world.ai_session(), &mut self.names.borrow_mut());
         world.set_ai_seed(seed);
         world.ai_session().configure(Inputs::default());
         world.ai_session().configure_modules(modules);

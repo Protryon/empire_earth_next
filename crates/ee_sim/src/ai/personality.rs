@@ -40,22 +40,22 @@ impl TraceFlags {
 /// settings. Earlier probes during player setup must leave it unset.
 #[cfg(not(test))]
 pub(crate) fn initialize_trace(session: &super::Session) {
-    session.traces.flags.initialize(|| session.inputs().trace);
+    session.trace.initialize(|| session.inputs().trace);
 }
 
 #[cfg(not(test))]
 pub(crate) fn trace_on(session: &super::Session) -> bool {
-    session.traces.flags.decisions()
+    session.trace.decisions()
 }
 
 #[cfg(not(test))]
 pub(super) fn trace_hash_on(session: &super::Session) -> bool {
-    session.traces.flags.hashes()
+    session.trace.hashes()
 }
 
 #[cfg(not(test))]
 pub(super) fn set_trace_on(session: &super::Session) {
-    session.traces.flags.game_log.store(true, Ordering::Relaxed);
+    session.trace.game_log.store(true, Ordering::Relaxed);
 }
 
 /// A personality's position in the rules (-1: none): EE_AI_PERSONALITY's names.
@@ -314,7 +314,7 @@ mod tests {
     #[test]
     fn logging_enables_decisions_without_sim_hashes() {
         let session = crate::ai::Session::default();
-        let flags = &session.traces.flags;
+        let flags = &session.trace;
         flags.game_log.store(true, Ordering::Relaxed);
         flags.initialize(|| false);
         assert!(flags.decisions());

@@ -6,8 +6,6 @@ use crate::netmsg::bodies::{Order, OrderResult};
 #[cfg(not(test))]
 use crate::units::host::{GameHost, GroupRef, PlayerRef};
 use std::collections::HashMap;
-#[cfg(test)]
-use std::ffi::c_void;
 
 /// Addresses are opaque identities. Each registration and its deferred references are
 /// updated under the same World borrow. Reload may temporarily install a second
@@ -71,11 +69,6 @@ impl UnitIds {
         }
         self.dying.iter().rev().find(|&&(key, _)| key == id).map_or(0, |&(_, unit)| unit)
     }
-}
-
-#[cfg(test)]
-pub fn ee_units_register(id: u32, unit: *mut c_void) {
-    crate::world::game_hooks::with_world_mut(|w| w.unit_ids.register(id, unit as usize));
 }
 
 /// During reload, old holders release the oldest live unit, not the incoming generation.
@@ -289,7 +282,7 @@ pub fn unit_order(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::units::store::{live_record, EeUnitRecord};
+    use crate::units::store::{stage, EeUnitRecord};
     use crate::world::game_hooks::with_world_mut;
 
     fn clear_player(player: u64) -> u32 {
@@ -516,32 +509,8 @@ mod tests {
         });
     }
 
-    #[test]
-    fn the_store_round_trips_through_the_abi() {
-        // ids and a player no other test of this crate uses
-        let rec = EeUnitRecord {
-            id: 0xfc00_0007,
-            owner: 0xfc,
-            object: 0x4000,
-            player: 0xfc00,
-            goal_kind: -1,
-            ..Default::default()
-        };
-        with_world_mut(|w| {
-            w.with_unit_store_ctx(|s, _| s.insert(rec));
-            assert!(w.unit_store.set_on_map(rec.id, 0x4000, true));
-        });
-        assert_eq!(live_record(rec.id).unwrap().on_map, 1);
-        with_world_mut(|w| {
-            w.with_unit_store_ctx(|s, _| {
-                assert!(!s.is_empty());
-                assert!(!s.remove(rec.id, 0x4001));
-                assert!(s.remove(rec.id, 0x4000));
-            })
-        });
-        assert!(live_record(rec.id).is_none());
-        with_world_mut(|w| w.with_unit_store_ctx(|s, _| s.insert(rec)));
-        assert_eq!(clear_player(0xfc00), 1);
+    fn live_record(id: u32) -> Option<EeUnitRecord> {
+        with_world_mut(|w| w.unit_record(id))
     }
 
     #[test]
@@ -550,18 +519,18 @@ mod tests {
         let mut rec = EeUnitRecord {
             id: 27,
             player: 1,
-            object: 3,
+            object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
             valid: 1,
             hit_points: 5,
             domains: crate::units::group::EE_MOVEMENT_LAND,
             ..Default::default()
         };
-        world.with_unit_store_ctx(|s, _| s.insert(rec));
+        stage(&mut world, rec);
         let read = |world: &crate::World| Selection::Fill { player: None, slot: 2 }.read(world, &[9, 27, 27]);
         let first = read(&world);
         assert!(first.capture.is_none());
         rec.hit_points = 0;
-        world.with_unit_store_ctx(|s, _| s.insert(rec));
+        stage(&mut world, rec);
         assert!(read(&world).finish().is_empty());
         assert_eq!(first.finish(), [1, 2]);
     }
@@ -573,7 +542,6 @@ mod tests {
         let mut world = crate::World::new();
         let unit = EeUnitRecord {
             id: 15,
-            object: 5,
             player: 0x55,
             object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
             complex: crate::units::store::EE_UNIT_COMPLEX_SELF,
@@ -582,13 +550,13 @@ mod tests {
             goal_kind: -1,
             ..Default::default()
         };
-        world.with_unit_store_ctx(|s, _| s.insert(unit));
+        stage(&mut world, unit);
         let ids = [15, 8, 15];
         let pick = |world: &crate::World, ids: &[u32]| Selection::Pick(0x55).read(world, ids).into_unrecorded();
         assert!(matches!(pick(&world,&ids),Ok(result) if result==[15]));
         let bytes = recorded_on("pick", world.shared.recording.clone(), |_| {
             let recorded = pick(&world, &ids).unwrap_err();
-            world.with_unit_store_ctx(|s, _| s.insert(EeUnitRecord { built: 0, ..unit }));
+            stage(&mut world, EeUnitRecord { built: 0, ..unit });
             assert_eq!(recorded.finish(), [15]);
             assert!(pick(&world, &[]).unwrap_err().finish().is_empty());
         });
@@ -603,7 +571,6 @@ mod tests {
         let rec = |id: u32| EeUnitRecord {
             id,
             owner: 0xfb,
-            object: 0x7000 + id as u64,
             player: 0xfb00,
             object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
             complex: crate::units::store::EE_UNIT_COMPLEX_SELF,
@@ -613,7 +580,7 @@ mod tests {
             ..Default::default()
         };
         for id in [0xfb00_0001, 0xfb00_0002] {
-            with_world_mut(|w| w.with_unit_store_ctx(|s, _| s.insert(rec(id))));
+            with_world_mut(|w| stage(w, rec(id)));
         }
         let ids = [0xfb00_0002u32, 0xfb00_0009, 0xfb00_0001, 0xfb00_0002];
         assert_eq!(Selection::Pick(0xfb00).collect(&ids), &[0xfb00_0002, 0xfb00_0001]);
@@ -627,13 +594,14 @@ mod tests {
         let rec = |id: u32, hit_points: i64| EeUnitRecord {
             id,
             player: 0xfa00,
+            object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
             valid: 1,
             hit_points,
             domains: crate::units::group::EE_MOVEMENT_LAND,
             ..Default::default()
         };
         for (id, hp) in [(0xfa00_0001, 5), (0xfa00_0002, 0)] {
-            with_world_mut(|w| w.with_unit_store_ctx(|s, _| s.insert(rec(id, hp))));
+            with_world_mut(|w| stage(w, rec(id, hp)));
         }
         let ids = [0xfa00_0002u32, 0xfa00_0009, 0xfa00_0001];
         assert_eq!(fill_members(&ids, 2), &[2]);
@@ -647,8 +615,14 @@ mod tests {
     #[test]
     fn the_ground_attackers_test_reads_the_process_store() {
         // an id and a player no other test of this crate uses
-        let rec = EeUnitRecord { id: 0xf900_0001, player: 0xf900, can_attack_ground: 1, ..Default::default() };
-        with_world_mut(|w| w.with_unit_store_ctx(|s, _| s.insert(rec)));
+        let rec = EeUnitRecord {
+            id: 0xf900_0001,
+            player: 0xf900,
+            object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
+            can_attack_ground: 1,
+            ..Default::default()
+        };
+        with_world_mut(|w| stage(w, rec));
         let keeps = |id| crate::units::group::keeps_ground_attacker(live_record(id).as_ref());
         assert!(keeps(0xf900_0001));
         assert!(!keeps(0xf900_0002));

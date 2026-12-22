@@ -3,26 +3,15 @@
 //! C++ statement; game core round 24). Network code: only a LAN game runs most of it.
 #![cfg_attr(test, allow(dead_code))]
 
-use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Mutex, MutexGuard};
 
 use ee_base::fs::FileHandle;
 use ee_base::ustring::startup_path;
 
-#[cfg(not(test))]
-use super::globals::get;
 use super::wstr;
 use super::P;
 use crate::editor::editor_selt::{c_format, EeScreensSeltArg as Arg};
 use crate::ui_runtime::{world_form::FormKey, world_stack};
-
-/// `gGameVersion`'s text.
-pub(crate) fn game_version() -> Vec<u8> {
-    let mut out = Vec::new();
-    crate::ui_host::str_direct::gt_game_version(crate::ui_host::game_cpp::EeScreensShimOut::of(&mut out));
-    out
-}
 
 // PlatMbsCmp and PlatMbsICmp operate on the text up to the first NUL.
 // Use the same platform comparisons on bounded slices.
@@ -50,62 +39,46 @@ pub(crate) fn player_name_copy(to: P, from: P) {
 
 // ---- the messages (NEMRecord, EEMRecord)
 
-/// The firewall flag, version, player name and checksum travel in wire order.
+/// The current session asks its host for a seat. The firewall flag, version, player name and checksum travel in
+/// wire order.
 #[cfg(not(test))]
 pub(crate) fn connection_request(behind_firewall: bool, name: &[u8]) -> P {
+    let build = super::session_objs::current_build_identity();
     crate::lle::netrecord::new_filled(
         ee_net::msgid::NEMessageID::kNetMessageClientConnectionRequest as u8,
-        &[i64::from(behind_firewall), i64::from(get!(gBinaryChecksum))],
-        &[&game_version(), name],
+        &[i64::from(behind_firewall), i64::from(build.checksum)],
+        &[&build.version, name],
     )
 }
 
 /// `new NEMRecord(kNetMessageClientConnectionRequestResponse, {error, second, first, the current CT},
 /// {gGameVersion})` (the members' order the C++ case had: its a2 before its a1).
-pub(crate) fn new_connection_response(server: P, error: i64, first: i64, second: i64) -> P {
+pub(crate) fn new_connection_response(
+    server: super::session_objs::SessionId,
+    error: i64,
+    first: i64,
+    second: i64,
+) -> P {
     let ct = super::session_objs::handles(server).current_ct();
     crate::lle::netrecord::new_filled(
         ee_net::msgid::NEMessageID::kNetMessageClientConnectionRequestResponse as u8,
         &[i64::from(error as u32), i64::from(second as u8), i64::from(first as u8), i64::from(ct)],
-        &[&game_version()],
+        &[&super::session_objs::build_identity(server).version],
     )
 }
 
-/// The firewall flags of the clients' slots (were EEServer's `mBehindFirewall`, a `std::map<unsigned char, bool>`:
-/// an insert keeps a key's first value, a read of a missing key adds it as false). One server at a time: its
-/// constructor and destructor clear it.
-static BEHIND_FIREWALL: Mutex<BTreeMap<u8, bool>> = Mutex::new(BTreeMap::new());
-
-fn firewall() -> MutexGuard<'static, BTreeMap<u8, bool>> {
-    BEHIND_FIREWALL.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// The firewall flags forgotten (the server made or deleted).
-pub(crate) fn firewall_clear() {
-    firewall().clear();
-}
-
-/// `mBehindFirewall.insert(slot, flag)`.
-pub(crate) fn firewall_insert(slot: u8, flag: bool) {
-    firewall().entry(slot).or_insert(flag);
-}
-
-/// `mBehindFirewall[slot]`.
-pub(crate) fn firewall_of(slot: u8) -> bool {
-    *firewall().entry(slot).or_insert(false)
-}
-
 /// `new EEMRecord(kMessagePlayerSlotInfo, {player, slot, the slot's firewall flag, address})`.
-pub(crate) fn new_slot_info(player: u8, slot: u8, address: P) -> P {
+pub(crate) fn new_slot_info(server: super::session_objs::SessionId, player: u8, slot: u8, address: P) -> P {
     use super::mrecord::{new_record, EeGamecppMrValue as V};
     let address = wstr::bytes(address);
+    let firewalled = super::session_objs::with_seats(server, |seats| seats.firewalled(slot)).unwrap_or(false);
     let values =
-        [V::integer(player as i64), V::integer(slot as i64), V::integer(firewall_of(slot) as i64), V::string(&address)];
+        [V::integer(player as i64), V::integer(slot as i64), V::integer(i64::from(firewalled)), V::string(&address)];
     new_record(ee_sim::message_ids::EEMessageID::kMessagePlayerSlotInfo as u8, &values)
 }
 
 /// `server->GetClientAddress(slot, out)`.
-pub(crate) fn client_address(server: P, slot: u8, out: P) {
+pub(crate) fn client_address(server: super::session_objs::SessionId, slot: u8, out: P) {
     // No live server: no client has an address.
     let Some(engine) = super::session_objs::handles(server).server else {
         return;
@@ -260,14 +233,14 @@ pub(crate) fn server_sound_load(out_of_synch: bool) -> u32 {
     let raw = sound_name(out_of_synch);
     let name = raw.strip_suffix(b"\0").unwrap_or(raw);
     // (none: u32::MAX, as the C++ kept it)
-    let s = super::globals::sound_manager().and_then(|sm| sm.load(name, 0x31, 1)).unwrap_or(u32::MAX);
+    let s = ee_audio::sound::managerobj::current().and_then(|sm| sm.load(name, 0x31, 1)).unwrap_or(u32::MAX);
     SAMPLE.store(s, Ordering::Relaxed);
     s
 }
 
 /// `gSoundManager->Play(sSample, 1, 0, 1, false, NULL)`.
 pub(crate) fn server_sound_play() {
-    if let Some(sm) = super::globals::sound_manager() {
+    if let Some(sm) = ee_audio::sound::managerobj::current() {
         sm.play(SAMPLE.load(Ordering::Relaxed), 1.0, 0.0, 1.0, false);
     }
 }

@@ -10,7 +10,7 @@ use crate::codec::compression;
 use crate::plat_core::utf8;
 
 use crate::fs::error::{Error, Result};
-use crate::fs::file::{FsFile, FsWrite};
+use crate::fs::file::{read_claimed, FsFile, FsWrite};
 use crate::fs::memfile::MemoryBuffer;
 
 /// cbindgen:ignore
@@ -92,10 +92,8 @@ fn write_tag<F: FsWrite + ?Sized>(file: &mut F, key: &TagKey) -> Result<()> {
 /// `UWideString::Load`: a size, then that many bytes, kept up to the first NUL.
 fn read_tag<F: FsFile + ?Sized>(file: &mut F) -> Result<Vec<u8>> {
     let size = file.read_u32()?;
-    let mut bytes = vec![0u8; size as usize];
-    if file.read_bytes(&mut bytes)? != size as usize {
-        return Err(Error::Failed);
-    }
+    let mut bytes = Vec::new();
+    read_claimed(&mut bytes, size as usize, Error::Failed, |out| file.read_bytes(out))?;
     let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
     bytes.truncate(end);
     Ok(bytes)
@@ -107,10 +105,8 @@ fn read_ustring<F: FsFile + ?Sized>(file: &mut F) -> Result<Vec<u8>> {
     if length == 0 {
         return Ok(Vec::new());
     }
-    let mut bytes = vec![0u8; length as usize];
-    if file.read_bytes(&mut bytes)? != length as usize {
-        return Err(Error::Failed);
-    }
+    let mut bytes = Vec::new();
+    read_claimed(&mut bytes, length as usize, Error::Failed, |out| file.read_bytes(out))?;
     let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
     bytes.truncate(end);
     Ok(bytes)
@@ -333,10 +329,13 @@ impl Archive {
             return (MemoryBuffer::over(Vec::new().into_boxed_slice(), 1000, true), Err(Error::Failed));
         };
         let (result, buffer) = if compression::is_compressed(data) {
-            let (_, size) = compression::decompressed_size(data);
-            let mut buffer = vec![0u8; size as usize].into_boxed_slice();
-            let (code, _) = compression::decompress(data, &mut buffer);
-            (Error::check(code), buffer)
+            match compression::output_buffer(data) {
+                Ok(mut buffer) => {
+                    let result = compression::decompress(data, &mut buffer);
+                    (result.map(drop).map_err(Error::from), buffer.into_boxed_slice())
+                }
+                Err(error) => (Err(error.into()), Box::default()),
+            }
         } else {
             (Ok(()), data.to_vec().into_boxed_slice())
         };
@@ -579,5 +578,36 @@ mod tests {
         let b = a.clone();
         a.clear_fat();
         assert_eq!(b.fat_len(), 1);
+    }
+
+    /// A name or tag length of 4 GB in a file of a few bytes: refused at the first missing byte, no more allocated
+    /// than one step.
+    #[test]
+    fn a_claimed_length_past_the_end_is_refused() {
+        for read in [read_ustring::<MemoryBuffer>, read_tag::<MemoryBuffer>] {
+            for length in [9u32, 0x7fff_ffff, u32::MAX] {
+                let mut data = length.to_le_bytes().to_vec();
+                data.extend(b"abc");
+                let mut file = MemoryBuffer::over(data.into_boxed_slice(), 16, false);
+                assert_eq!(read(&mut file), Err(Error::EndOfFile), "{length:#x}");
+            }
+        }
+        // the table and the tags stop there
+        let mut file = MemoryBuffer::over(Box::new([0xff; 12]), 16, false);
+        assert_eq!(Archive::new().read_fat(&mut file), Err(Error::EndOfFile));
+        let mut file = MemoryBuffer::over(Box::new([0xff; 12]), 16, false);
+        assert_eq!(Archive::new().read_tags(&mut file), Err(Error::EndOfFile));
+    }
+
+    /// A member whose header claims more than its bytes can expand to is an empty file and an error.
+    #[test]
+    fn a_member_with_an_impossible_size_is_refused() {
+        let mut view = b"PK01\xff\xff\xff\xff\0\0\0\0".to_vec();
+        view.extend([0, 6, 0, 0, 0]);
+        let entry = FatEntry { start: 0, end: 0, length: view.len() as i32 };
+        let (file, result) = Archive::read_member(&view, entry);
+        assert_eq!((file.length(), result), (0, Err(Error::Compression)));
+        let mut block = MemoryBuffer::over(view.into_boxed_slice(), 16, false);
+        assert_eq!(block.decompress(), Err(Error::Compression));
     }
 }

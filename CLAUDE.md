@@ -160,11 +160,11 @@ The game reads one loose `Data` folder next to the exe:
 - models as glTF, textures and the other pictures (pointers, palettes, volcano) as PNG.
 
 These open forms are all the game reads (docs/RUST_PLAN.md D9): no `.dat` db file, `.cem` model or `.sst`/`.tga`
-texture, and no fallback to one; a missing text table stops the game with its name. The converters below still read
-the binary forms of the two retail installs: that is where the open tree comes from.
+texture, and no fallback to one; a missing text table stops the game with its name. The media converters below still
+read the binary forms of the two retail installs; nothing reads the retail db tables any more.
 
 `Data/db`, `Data/lang` and `Data/ai` are in git: the repository's `data/db` is the game's `Data/db` (text only),
-`data/lang` is `Data/lang` and `data/ai` is `Data/ai`. Edit them there. The rest of `Data` (the media) is built from
+`data/lang` is `Data/lang` and `data/ai` is `Data/ai`. They are the source: edit them there. The rest of `Data` (the media) is built from
 the retail installs or fetched from the releases.
 
 There is no `data.ssa` and no registry. Settings live in `config.yaml` next to the exe (`EE_CONFIG` overrides it).
@@ -172,34 +172,29 @@ There is no `data.ssa` and no registry. Settings live in `config.yaml` next to t
 ```
 python -I tools/open_data.py build build/open_data/tree [--force]  # from the two installs (read only), ~4 min
 python -I tools/open_data.py sync build/open_data/tree             # Data/db, Data/lang, Data/ai from data/ (seconds)
-python -I tools/open_data.py db-regen                              # data/db converted again from retail
 python -I tools/open_data.py pack build/ee_open_media-<sha>.zip --part media   # release part: all but db, lang, ai
 python -I tools/fetch_data.py [--without textures-4x]            # the media releases into data/ (+ build/data-root)
 python -I tools/open_data.py check build/open_data/tree        # also: no binary form in the tree
 python -I tools/make_play_dir.py C:\EE-play [--data TREE|ZIP|DIR ...]   # exe + data
 ```
 
-The db converter is `tools/eedata/eedata.py`. Run `-h` for the full list.
-- `check`: **the data gate**:
-  - a text -> db -> text round trip of every table;
-  - every value the game reads equals retail;
+The table tool is `tools/eedata/eedata.py`. Run `-h` for the full list.
+- `check`: **the data gate**, over `data/db` itself (seconds; needs no retail install):
+  - every table and rules document is there, and nothing else;
+  - every table compiles (known fields, values in range, references that name a row) and every rules document validates;
   - record sizes;
-  - `specs.json` and the generated Rust current;
-  - the committed `data/db` equals a fresh conversion of retail, file for file (every difference is listed).
-- `cppgate`: the game's text compiler (`crates/ee_data`, its `ee_data_gate` program) over every table, against the
-  Python importer and the digests recorded from the C++ compiler, plus content-dump parity.
+  - `specs.json` and the generated Rust current.
+- `cppgate`: the game's text compiler (`crates/ee_data`, its `ee_data_gate` program) against the Python one
+  (`tables.py`): every table and 146 edited texts byte for byte, the whole tree through the game's loader, and which
+  edited rules documents it accepts (`tools/eedata/cppgate/golden.json`).
 - `specs` / `cppgen` / `rustgen` / `rulesgen`: regenerate `specs.json` and the generated Rust in `crates/ee_data/src`:
   `world_constants.rs`, `generated/specs_gen.rs` and `generated/rules_gen.rs` (`--check` only compares).
 - `extra TEXTDIR OUT [--units N --effects --epoch --options --civ --rules-demo]`: test content past the old caps.
-- `export` / `import` / `install`: binary <-> text conversion (`open_data.py db-regen` writes `data/db`).
 - `doc epochs TEXTDIR`: a readable epochs table.
 
-The rules documents are written by `tools/eedata/rules.py` from the same schema (`tools/eedata/rules_schema.json`) as
-the game's defaults (`crates/ee_data/src/generated/rules_gen.rs`, read by `rules.rs`). After changing a rule default on
-either side, rerun `check` and `cppgate`.
-
-After a converter or format change: `open_data.py db-regen`, then commit `data/db` with the change (`check` fails
-until they agree).
+The game's defaults for a key a rules document leaves out come from `tools/eedata/rules_schema.json`
+(`crates/ee_data/src/generated/rules_gen.rs`, read by `rules.rs`). After changing the schema, run `rulesgen`, `check`
+and `cppgate`.
 
 `open_data.json` in a tree records a hash of the converter code and of `data/db`, `data/lang` and `data/ai`. The
 harness rebuilds a tree whose converter code changed, and refreshes `Data/db`, `Data/lang` and `Data/ai` in place when

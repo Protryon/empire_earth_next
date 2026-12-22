@@ -354,7 +354,7 @@ impl<'t> PhysicsFrame<'t> {
 
 /// The client's `mHasLeftGame` (gCommunications an `EEClient`).
 fn client_has_left() -> bool {
-    gc::session_objs::with_client_tail(gc::globals::get!(gCommunications) as usize, |t| t.mHasLeftGame)
+    gc::session_objs::with_current_client(|t| t.mHasLeftGame)
 }
 
 /// The host's auto-save request to every client and itself (`SendToAllAndWait(new EEMRecord(kMessageLoadOrSaveGame,
@@ -641,7 +641,7 @@ fn present_outcome(frame: PhysicsFrame<'_>, mut check: VictoryCheck, sim_world: 
                 frame.owner.announce_result(won, name);
             }
             VictoryEvent::BeginEnd => {
-                gc::globals::set!(gB529065, true);
+                sim_world.shared.camera.set_counts_own_frames(true);
             }
             VictoryEvent::LocalResult => show_local_result(frame, sim_world),
             VictoryEvent::PauseServer => {
@@ -973,7 +973,8 @@ impl Physics {
             WorkerMessage::Dialog(key) => p.owner.command(|sim_world| {
                 WorldScope::outputs(sim_world).apply(|scope| {
                     if let Some(view) = scope.view().filter(|view| {
-                        view.fields().get().mScenarioManager != 0 && !gc::globals::get!(gScenarioSimDialogs)
+                        view.fields().get().mScenarioManager != 0
+                            && !p.shared.ui.dialogs_answered.load(std::sync::atomic::Ordering::Acquire)
                     }) {
                         let owner = p.owner;
                         if let Some(id) = owner.dialog_for(key) {
@@ -1146,7 +1147,10 @@ fn finish_tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>, tick_log: TickLog<'
     // The log can open on this tick. Sample its state after advancing it.
     let game_log = p.shared.log.clone();
     frame.owner.update(std::panic::Location::caller(), |sim_world| {
-        crate::game_log::ee_game_log_tick(frame.owner, &game_log, &tick_log, &view, sim_world)
+        // The schedule leaves the world while the tick reads the rest of it.
+        let mut schedule = std::mem::take(&mut sim_world.game_log);
+        crate::game_log::ee_game_log_tick(frame.owner, &game_log, &tick_log, &view, &mut schedule, sim_world);
+        sim_world.game_log = schedule;
     });
     let (completion, ai_tick) = frame.owner.inspect(std::panic::Location::caller(), |sim_world| {
         tick_log.after_log(game_log.is_open(), &p.members.mInputMessagesProcessed.get(), sim_world)
@@ -1252,7 +1256,7 @@ fn physics_log(
     message: usize,
     time: i32,
     select: u8,
-    sim_world: &ee_sim::World,
+    sim_world: &mut ee_sim::World,
 ) {
     if !log.is_open() {
         return;
@@ -1266,11 +1270,8 @@ fn physics_log(
     let kind = crate::lle::nemsg::message_type(message);
     let record = crate::lle::nemsg::is_game(message).then(|| gc::mrecord::fixed_fields(message));
     let bytes = record.as_ref().map_or(&[][..], |bytes| bytes.as_slice());
-    let entry = {
-        let world = sim_world;
-        ee_sim::units::order_log::ee_units_order_log(world, player, kind, bytes, time as u32, select)
-    };
-    if let Some(line) = entry.and_then(|entry| entry.finish(log)) {
+    let entry = ee_sim::units::order_log::ee_units_order_log(sim_world, player, kind, bytes, time as u32, select);
+    if let Some(line) = entry.and_then(|entry| entry.finish(sim_world)) {
         log.line(line.split('\0').next().unwrap_or_default().as_bytes());
     }
 }

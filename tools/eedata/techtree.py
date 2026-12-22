@@ -18,103 +18,14 @@ The count of epochs is the number of entries (the game has no 15 any more).
 """
 import binfmt
 from binfmt import Epoch, Table
-from textio import Scalar, TextError, emit_yaml, parse_yaml
+from textio import Scalar, TextError, parse_yaml
 
 TEXT_ONLY = ('music', 'citizen', 'slots')   # epochs.yaml keys the compiler takes (slots) or leaves to others (media)
-
-# the original's per-epoch citizen rules by epoch position (EERules.cpp EEDefaultEpochMedia; rows of dbgfxeffects and
-# dbsounds): nano age and later: the high-tech tools; a unit removed by a research: effects, sound, thunder
-_LIGHTNING_UNIT, _DUST, _DISINTEGRATION, _SOUND_LIGHTNING, _SOUND_THUNDER = 0x15, 0xab, 0xec, 0x176, 0x1ba
-
-
-def citizen_media(k):
-    """epoch position -> the citizen block's values (integers for the references)."""
-    if k <= 3:   # prehistoric .. bronze
-        effects, every, pitch = [_LIGHTNING_UNIT, _DUST, _DUST, _DUST], 2, 0.0
-    elif k <= 8:   # dark .. industrial
-        effects, every, pitch = [_DISINTEGRATION, _DUST], 3, 0.0
-    elif k <= 11:   # the atomic ages
-        effects, every, pitch = [_DISINTEGRATION, _DUST], 0, -0.2
-    else:
-        effects, every, pitch = [_DISINTEGRATION, _DUST], 0, 0.0
-    return dict(high_tech_tools=k >= 13, removal_effects=effects, removal_sound=_SOUND_LIGHTNING,
-                removal_pitch_offset=pitch, removal_thunder=_SOUND_THUNDER, removal_thunder_every=every)
-
-
-def _f32(x):
-    import struct
-    import scalars
-    return scalars.format_f32(struct.unpack('<I', struct.pack('<f', x))[0])
-
-
-def citizen_text(k, ids):
-    m = citizen_media(k)
-    return {'high_tech_tools': '1' if m['high_tech_tools'] else '0',
-            'removal_effects': [ids['dbgfxeffects'][e] for e in m['removal_effects']],
-            'removal_sound': ids['dbsounds'][m['removal_sound']],
-            'removal_pitch_offset': _f32(m['removal_pitch_offset']),
-            'removal_thunder': ids['dbsounds'][m['removal_thunder']],
-            'removal_thunder_every': str(m['removal_thunder_every'])}
-
-
-def epoch_music(music, spec, ids, k):
-    """The ids of the songs that play in epoch position k: dbmusic's flag k (the last flag for the epochs past the
-    flags: the original's space age plays the nano age's songs)."""
-    if music is None:
-        return []
-    fn, _ = spec['tables']['dbmusic']['epoch_flags']
-    f = next(x for x in spec['structs'][spec['tables']['dbmusic']['struct']]['fields'] if x['name'] == fn)
-    if k > f['count']:
-        return []
-    slot = min(k, f['count'] - 1)
-    return [ids['dbmusic'][i] for i, r in enumerate(music.rows) if r is not None and r.rec[f['off'] + slot]]
 
 
 def derived(spec, index):
     """{field: value} of an epoch record's fields that follow from its position."""
     return {f: a * index + b for f, (a, b) in spec['tables']['epochs'].get('derived', {}).items()}
-
-
-def export_texts(t, spec, ids, tables, music=None):
-    """The parsed dbtechtree Table -> (dbtechtree text, epochs text); music: the parsed dbmusic Table (each epoch's
-    songs)."""
-    tt, ep = spec['tables']['dbtechtree'], spec['tables']['epochs']
-    fields = spec['structs'][tt['struct']]['fields']
-    keyf = next(f for f in fields if f['name'] == 'mID')
-    mine = ids['dbtechtree']
-    epochs, rows = [], []
-    for k, e in enumerate(t.epochs):
-        eid = mine[binfmt.field_value(keyf, e.epoch.rec)]
-        items = tables.row_items(ep, fields, e.epoch, True, ids, None, eid)
-        der = derived(spec, k)
-        m = {'id': eid}
-        byname = {f['name']: f for f in fields}
-        for key, v in items:
-            if key == 'id':
-                continue
-            if key in der and binfmt.field_value(byname[key], e.epoch.rec) == der[key]:
-                continue
-            if key == 'mTitleID' and str(v) == '0':
-                v = str(30145 + k)   # the original's title rule, written out
-            m[key] = v
-            if key == 'label':
-                m['slots'] = str(len(e.nodes))
-                m['music'] = epoch_music(music, spec, ids, k)
-                m['citizen'] = citizen_text(k, ids)
-        epochs.append(m)
-        for i, r in enumerate(e.nodes):
-            if r is None:
-                continue
-            rows.append([('epoch', eid)] + tables.row_items(tt, fields, r, False, ids, None,
-                                                            mine[binfmt.field_value(keyf, r.rec)], pos=i))
-    ep_banner = ('# epochs: Empire Earth: The Art of Conquest: every epoch, in order (tools/eedata/techtree.py; it '
-                 'compiles with dbtechtree.csv into db\\dbtechtree.dat). `music`: the epoch\'s songs (dbmusic ids);\n'
-                 '# `citizen`: its citizen media (high-tech tools from the nano age; the effects, sound and thunder of a unit a\n'
-                 '# research removes).\n')
-    ep_doc = {'eedata': 'epochs', 'format': str(spec['format']), 'records': epochs}
-    head = [('eedata', 'dbtechtree'), ('format', str(spec['format']))]
-    return (tables.csv_text(tt, fields, head, rows, lead_cols=['epoch']),
-            (ep_banner + emit_yaml(ep_doc)).encode('utf-8'))
 
 
 def _records(name, text, spec, tables):

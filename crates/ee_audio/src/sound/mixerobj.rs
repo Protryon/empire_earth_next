@@ -188,6 +188,11 @@ pub fn active() -> Option<MixerId> {
     mixers().active
 }
 
+/// The active mixer's conductor.
+pub fn active_conductor() -> Option<ConductorId> {
+    active().and_then(MixerId::conductor)
+}
+
 /// The mixer's entry points (all `None` for no mixer or a deleted one).
 pub(crate) fn spim(m: Option<MixerId>) -> Spim {
     mixers().spim(m)

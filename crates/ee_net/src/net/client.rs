@@ -777,8 +777,10 @@ impl<H: ClientHost> Client<H> {
                     let want = size.wrapping_sub(xfer_received);
                     let from = (xfer_received as usize).min(xfer_buffer.len());
                     let to = from.saturating_add(want as usize).min(xfer_buffer.len());
-                    self.host.xfer_receive(&mut xfer_buffer[from..to], &mut received);
-                    xfer_received = xfer_received.wrapping_add(received);
+                    // (a failed read and a closed peer leave `received` at the read before: those bytes were
+                    // counted already)
+                    let result = self.host.xfer_receive(&mut xfer_buffer[from..to], &mut received);
+                    xfer_received = xfer_received.wrapping_add(if result == ERROR_OK { received } else { 0 });
                     if xfer_received > size {
                         self.host.verify(UNIT, 1038);
                     } else if xfer_received == size {

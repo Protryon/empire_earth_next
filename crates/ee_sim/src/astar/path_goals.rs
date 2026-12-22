@@ -3,16 +3,17 @@
 //! because its modifier can move the destination between calls.
 
 use super::modifier_obj::TileModifier;
-use crate::astar::modifiers::{contains, tile_in_direction, ModView, Skip, Unit};
+use crate::astar::modifiers::{contains, tile_in_direction, ModView, Skip};
 use crate::astar::storage::AStarRect;
+use crate::ids::UnitId;
 
 /// The path goals' further view queries (`ee/EEAIAStarView.h`).
 pub trait PathView: ModView {
     /// `GetCrowdCost`: +50 per idle or attacking collidable unit (+150 for a big one when the walker is small)
-    fn crowd_cost(&mut self, walker: Unit, x: i32, y: i32) -> i32;
-    fn is_wide(&mut self, walker: Unit) -> bool;
-    fn ignores_formation(&mut self, walker: Unit) -> bool;
-    fn rank_probe_blocked(&mut self, walker: Unit, continent_id: u16, x: i32, y: i32) -> bool;
+    fn crowd_cost(&mut self, walker: Option<UnitId>, x: i32, y: i32) -> i32;
+    fn is_wide(&mut self, walker: Option<UnitId>) -> bool;
+    fn ignores_formation(&mut self, walker: Option<UnitId>) -> bool;
+    fn rank_probe_blocked(&mut self, walker: Option<UnitId>, continent_id: u16, x: i32, y: i32) -> bool;
     /// the modifier's `CanEnter` (one noted query)
     fn can_enter(&mut self, modifier: TileModifier, x: i32, y: i32, at_goal: bool) -> bool;
     /// the modifier's `GetCost` (one noted query; the parent -10000, -10000 when there is none)
@@ -41,7 +42,7 @@ pub struct EeAStarPathGoal {
     pub goal_x: i32,
     pub goal_y: i32,
     /// `mUnit`
-    pub walker: Unit,
+    pub walker: Option<UnitId>,
     /// `mModifier` (absent for default tests and costs)
     pub modifier: Option<TileModifier>,
     /// `mContinentID`

@@ -57,7 +57,7 @@ impl GhostHost for Preview<'_> {
     }
     type Guard = ee_base::ts::ReentrantArcGuard;
     fn lock(&self) -> Self::Guard {
-        self.preview.section.lock_arc()
+        self.owner.ghost_section.lock_arc()
     }
     fn changed(&mut self, on: bool) {
         self.preview.set_visible(on);

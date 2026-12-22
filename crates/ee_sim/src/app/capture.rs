@@ -17,7 +17,6 @@ use std::thread::{current, ThreadId};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Divergence {
     UnitStore,
-    UnitStep,
     GroupCommand,
 }
 

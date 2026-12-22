@@ -79,7 +79,7 @@ pub(crate) fn mf_build_tech(rec: &FormCallHead) -> i64 {
         .unwrap_or_default()
 }
 pub(crate) fn uim_icon_bar_posted_clear(ui: usize) {
-    if let Some(rec) = crate::ui_runtime::ui_objects::UI.matching(core::ptr::with_exposed_provenance(ui)) {
+    if let Some(rec) = crate::ui_runtime::ui_objects::ui_for(ui) {
         rec.posts.acknowledge_icon_bar();
     }
 }
@@ -88,7 +88,7 @@ pub(crate) fn status_box_unit(call: &BoxCallHead, sim_world: &ee_sim::World) -> 
     crate::gamecpp::records::unit_handle_opt_in(call.o.mUnit, sim_world) as i64
 }
 // ---- the engine's subsystems' records (graphics, mouse and simulation: each class's plain members, a base the
-// RTS class's shim `ee_rts*cpp_fields` upcasts to; the globals are Rust's, gamecpp globals.rs)
+// RTS class's shim `ee_rts*cpp_fields` upcasts to; the globals are their owners')
 
 use crate::rts::graphics::is_paused as graphics_paused;
 
@@ -657,8 +657,8 @@ pub(crate) fn mf_gate_build(rec: &FormCallHead, x: f32, y: f32, direction: i32, 
 }
 #[cfg(not(test))]
 pub(crate) fn md_gate_clear(rec: &FormCallHead, sim_world: &mut ee_sim::World) {
-    if let (Some(owner), Some(session)) = (rec.owner, rec.session.as_deref()) {
-        placement::ee_screens_gate_clear_ghosts(&call_gate(rec), owner, session, sim_world);
+    if let Some(owner) = rec.owner {
+        placement::ee_screens_gate_clear_ghosts(&call_gate(rec), owner, sim_world);
     }
 }
 
@@ -713,8 +713,8 @@ pub(crate) fn mf_wall_terminate(rec: &FormCallHead, sim_world: &mut ee_sim::Worl
 }
 #[cfg(not(test))]
 pub(crate) fn mf_gate_terminate(rec: &FormCallHead, sim_world: &mut ee_sim::World) {
-    if let (Some(owner), Some(session)) = (rec.owner, rec.session.as_deref()) {
-        placement::ee_screens_gate_terminate(&form_gate(call_form(rec)), owner, session, sim_world);
+    if let Some(owner) = rec.owner {
+        placement::ee_screens_gate_terminate(&form_gate(call_form(rec)), owner, sim_world);
     }
 }
 /// `(int64_t)mBuildGate.mDirection`.
@@ -736,7 +736,7 @@ pub(crate) fn mf_set_wall_state(rec: &FormCallHead, value: i64) {
 pub(crate) fn sc_mg_clear_gate_ghosts(form: usize, sim_world: &mut ee_sim::World) {
     let Some(state) = crate::ui_runtime::world_form::get_by_key(form) else { return };
     let Some(hud) = state.hud.as_ref() else { return };
-    placement::ee_screens_gate_clear_ghosts(&hud.gate, hud.owner, &hud.session, sim_world)
+    placement::ee_screens_gate_clear_ghosts(&hud.gate, hud.owner, sim_world)
 }
 
 /// Retain the dispatching HUD through the clear, including the first ghost count.
@@ -744,7 +744,7 @@ pub(crate) fn sc_mg_clear_gate_ghosts(form: usize, sim_world: &mut ee_sim::World
 pub(crate) fn sc_mg_clear_ghosts(form: usize, sim_world: &mut ee_sim::World) {
     let Some(state) = crate::ui_runtime::world_form::get_by_key(form) else { return };
     let Some(hud) = state.hud.as_ref() else { return };
-    let _ghosts = hud.session.ghost_units.section.lock();
+    let _ghosts = hud.owner.ghost_section.lock();
     crate::gamecpp::world::clear_ghosts(hud.owner, sim_world);
 }
 

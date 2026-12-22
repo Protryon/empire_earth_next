@@ -8,7 +8,9 @@ use ee_audio::sound::managerobj::{self, SoundManagerId};
 
 use crate::lobby::lobby_form::EE_SCREENS_LE_SOURCE_LOBBY;
 use crate::menu::menus_ffi::Form;
-use crate::ui_host::game_view::{EeScreensGameView, Sound, ViewHost, EE_SCREENS_VIEW_PLAYER, EE_SCREENS_VIEW_WORLD};
+use crate::ui_host::game_view::{
+    EeScreensGameView, Sound, ViewHost, EE_SCREENS_VIEW_PLAYER, EE_SCREENS_VIEW_SETTINGS, EE_SCREENS_VIEW_WORLD,
+};
 
 impl ViewHost for Form {
     fn free_camera(&mut self) -> bool {
@@ -16,7 +18,11 @@ impl ViewHost for Form {
     }
     fn view(&mut self, group: u32, arg: u32, sim_world: &ee_sim::World) -> EeScreensGameView {
         // the C++ reads (game_view_calls.rs over EEScreens.cpp's shims)
-        let manager = if group == EE_SCREENS_VIEW_WORLD { crate::ui_runtime::ui_objects::manager() } else { None };
+        let manager = if group == EE_SCREENS_VIEW_WORLD || group == EE_SCREENS_VIEW_SETTINGS {
+            crate::ui_runtime::ui_objects::manager()
+        } else {
+            None
+        };
         let mut v = crate::ui_host::game_view_calls::view(
             sim_world,
             &mut crate::ui_host::game_cpp::Ffi,

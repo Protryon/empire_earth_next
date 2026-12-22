@@ -66,10 +66,11 @@ pub fn executable_module() -> usize {
 
 #[cfg(feature = "test_profile")]
 pub fn load_test_presentation() {
-    // SAFETY: the test harness stages its trusted bridge beside the executable.
     let Ok(exe) = std::env::current_exe() else { return };
     use std::os::windows::ffi::OsStrExt;
     let path: Vec<_> = exe.with_file_name("TestPresentation.dll").as_os_str().encode_wide().chain([0]).collect();
+    // SAFETY: a NUL-ended path that lives through the call. The library's start code is trusted: the test harness
+    // stages its bridge beside the executable, and only the test profile loads it.
     unsafe {
         windows_sys::Win32::System::LibraryLoader::LoadLibraryW(path.as_ptr());
     }
@@ -80,4 +81,19 @@ pub fn load_test_presentation() {
 pub fn frame_sleep() {
     // SAFETY: Sleep accepts any millisecond count.
     unsafe { Sleep(1) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_claimed_name_is_refused_until_it_is_released() {
+        let name = std::ffi::CString::new(format!("ee_game_platform_test_{}", std::process::id())).unwrap();
+        assert!(claim_instance(&name));
+        assert!(!claim_instance(&name));
+        release_instance();
+        assert!(claim_instance(&name));
+        release_instance();
+    }
 }

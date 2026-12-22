@@ -7,7 +7,6 @@
 use std::mem::offset_of;
 
 use crate::ids::ClassId;
-use crate::units::stats::{stats_from_fields, EeUnitStatsRecord};
 use crate::units::upgrade_media::PendingLoad;
 use crate::wide_text::WideText;
 use crate::world::heads::UnitClassUpgradeHead;
@@ -71,11 +70,6 @@ impl UnitClassUpgrade {
         &mut self.name
     }
 
-    /// Reads the compact [`EeUnitStatsRecord`] snapshot from `self.fields`.
-    pub fn stats_record(&self) -> EeUnitStatsRecord {
-        stats_from_fields(&self.fields)
-    }
-
     /// Typed class id of the owning `UnitClass` (`mUnitClass`).
     #[inline]
     pub fn class_id(&self) -> Option<ClassId> {
@@ -122,15 +116,10 @@ mod tests {
 
     #[test]
     fn upgrade_allocates_initializes_levels_and_drops_cleanly() {
-        let mut upg = UnitClassUpgrade::new(None);
+        let upg = UnitClassUpgrade::new(None);
         assert_eq!(upg.levels, [1; 16]);
         assert_eq!(upg.total_cost, 0);
         assert!(!upg.name().is_null());
-        upg.fields.mMaxHitPoints = 250;
-        upg.fields.mCanFireOverWalls = true;
-        let rec = upg.stats_record();
-        assert_eq!(rec.max_hit_points, 250);
-        assert_eq!(rec.can_fire_over_walls, 1);
     }
 
     #[test]

@@ -6,16 +6,15 @@
 //! write lock, the UI and graphics threads under its read lock) and written by whichever thread inserts a unit or
 //! runs its last `Dereference`, so it is lock-free: see `registry`.
 //!
-//! The unit store (`store`, RUST_PLAN R5b.4 leaf 5): each unit's plain state as a record by id while the unit is in
-//! a player's list, kept current by the C++ members' write-through holders (`include/ee/EEUnitStore.h`). The world
+//! The unit store (`store`, RUST_PLAN R5b.4 leaf 5): the units in the players' lists, by id. The world
 //! calls a decision makes (a group's units as ids, goals as handles) are `host`'s; the box selection's pick over the
 //! store is `select`, the active groups' Fill test and the group commands `group` and `commands`. The units stepped
 //! every tick, in their order, are `order`; the smallest leaves of a unit's step (the
-//! countdowns, the power's regeneration, the camouflage) over the store are `step`, its AI step and the AI script's
-//! decision `ai`, the physics models' arithmetic over the store's velocities `motion` and their per-action step
+//! countdowns, the power's regeneration, the camouflage) are `step`, its AI step and the AI script's
+//! decision `ai`, the physics models' push and roll arithmetic `motion` and their per-action step
 //! arithmetic (the turn, the speed, the pitch) `physics`; the physics tick's unit loop
 //! over the stepped units' list `tick`; the classes' `Update`s as sequences of those leaves and host calls `update`,
-//! their `ActionChanged`s as decisions over the store and host operations `actions`.
+//! their `ActionChanged`s as decisions over the unit and host operations `actions`.
 //! The players' diplomacy tables (by player object) are `players`, the player's saved state and its Load/Save
 //! `player_save`, its tick and reset over that record `player_tick`, its
 //! economy, improvements and other members `player`, its statistics `player_stats` and events `player_events`; the turrets' turn `turret`. The goal classes moved whole (one C++ class,
@@ -171,7 +170,6 @@ pub mod pm_note;
 mod pm_tests;
 pub mod rally;
 pub mod rec;
-pub mod registry;
 pub mod research;
 pub mod rts_player_save;
 pub mod rust_goal;
@@ -274,5 +272,3 @@ mod uu_world_tests;
 pub mod waypoints;
 pub mod world;
 pub mod world_save;
-
-pub use registry::Registry;

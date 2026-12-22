@@ -422,7 +422,7 @@ pub fn volcano_boulders(sim_world: &mut ee_sim::World) -> Vec<u32> {
 
 /// A rules override (EE-SIM --set; was EERulesAddOverride): Ok, else the problem.
 pub fn rules_add(text: &str) -> Result<(), String> {
-    ee_data::rules::add_override(text.as_bytes()).map_err(|e| String::from_utf8_lossy(&e).into_owned())
+    ee_data::rules::add_override(text.as_bytes()).map_err(|e| e.to_string())
 }
 
 /// The overrides that changed nothing, each with the reason (was EERulesOverrideProblems).
@@ -883,7 +883,7 @@ pub(super) fn capture_minute(sim_world: &mut ee_sim::World, shared: &ee_sim::wor
 /// One automatic dismissal per communications tick, using the same ordered
 /// acceptance as the HUD without needing a UI queue or timer.
 pub(super) fn close_scenario_dialog(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-    if !gc::globals::get!(gScenarioSimDialogs) {
+    if !sim_world.shared.ui.dialogs_answered.load(std::sync::atomic::Ordering::Acquire) {
         return;
     }
     crate::sim_world::WorldScope::outputs(sim_world).apply(|scope| {

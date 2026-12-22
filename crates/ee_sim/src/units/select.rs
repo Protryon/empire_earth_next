@@ -48,7 +48,6 @@ mod tests {
         EeUnitRecord {
             id,
             owner: id >> 24,
-            object: 0x1000 + id as u64,
             player: P,
             object_kind: EE_OBJECT_COMPLEX_UNIT,
             complex: EE_UNIT_COMPLEX_SELF,

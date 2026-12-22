@@ -19,6 +19,9 @@ pub use ee_sim::app::options_fields::{EeAppOptionsFields, EeAppOptionsPlayerFiel
 pub const DEFAULT_UNIT_LIMIT: u32 = 2_000;
 pub const MAX_UNIT_LIMIT: u32 = 5_000;
 
+/// The colour each lobby slot starts with. Colour 9 appears twice, as in the original's table.
+pub const DEFAULT_PLAYER_COLORS: [i32; 16] = [0, 1, 4, 9, 2, 15, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15];
+
 /// The limits and defaults the bodies check against (gameoptions.yaml's lists and numbers, the tables' sizes).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeAppOptionsLimits {

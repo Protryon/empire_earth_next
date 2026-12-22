@@ -48,13 +48,26 @@ fn pack(input: &[u8], mode: u32, dict: u32) -> (u32, Vec<u8>, usize) {
         out.extend_from_slice(p);
         pieces += 1;
     });
-    (r, out, pieces)
+    (dcl_code(r), out, pieces)
 }
 
 fn unpack(input: &[u8]) -> (u32, Vec<u8>) {
     let mut out = Vec::new();
     let r = dcl::explode(input, &mut |p: &[u8]| out.extend_from_slice(p));
-    (r, out)
+    (dcl_code(r), out)
+}
+
+fn dcl_code(result: Result<(), dcl::DclError>) -> u32 {
+    result.map_or_else(dcl::DclError::code, |()| 0)
+}
+
+/// The class's `(code, length)`.
+fn pair(result: Result<u32, compression::CompressionError>) -> (i32, u32) {
+    result.map_or_else(|error| (error.code(), 0), |length| (0, length))
+}
+
+fn size_pair(input: &[u8]) -> (i32, u32) {
+    pair(compression::decompressed_size(input).ok_or(compression::CompressionError::NotCompressed))
 }
 
 fn cases(tag: &str) -> Vec<Vec<&'static str>> {
@@ -87,7 +100,7 @@ fn implode_output_is_byte_identical_to_the_c_encoder() {
         if out.len() > 4 {
             assert_eq!((r, &back), (0, &input), "{t:?}");
         } else {
-            assert_eq!(r, dcl::PK_BAD_DATA, "{t:?}");
+            assert_eq!(r, dcl::DclError::BadData.code(), "{t:?}");
         }
     }
 }
@@ -159,55 +172,59 @@ fn compression_wrapper_matches_c() {
     for t in rows("compress") {
         let input = gen(int(t[1]), 11, int(t[2]));
         let mut out = vec![0u8; input.len() + 8192 + 64];
-        let (code, len) = compression::compress(&input, &mut out, 0x1000);
+        let (code, len) = pair(compression::compress(&input, &mut out, 0x1000));
         assert_eq!((code, len), (int(t[3]), int(t[4])), "{t:?}");
         assert_eq!(format!("{:016x}", fnv(&out[..len as usize])), t[5], "{t:?}");
     }
     for t in rows("decompress") {
         let input = gen(int(t[1]), 11, int(t[2]));
         let mut out = vec![0u8; input.len() + 8192 + 64];
-        let (_, len) = compression::compress(&input, &mut out, 0x1000);
+        let (_, len) = pair(compression::compress(&input, &mut out, 0x1000));
         let mut back = vec![0u8; input.len() + 16];
-        let (code, dl) = compression::decompress(&out[..len as usize], &mut back);
+        let (code, dl) = pair(compression::decompress(&out[..len as usize], &mut back));
         assert_eq!((code, dl), (int(t[3]), int(t[4])), "{t:?}");
         assert_eq!(format!("{:016x}", fnv(&back[..dl as usize])), t[5], "{t:?}");
     }
     for t in rows("getsize") {
         let input = gen(int(t[1]), 11, int(t[2]));
         let mut out = vec![0u8; input.len() + 8192 + 64];
-        let (_, len) = compression::compress(&input, &mut out, 0x1000);
-        assert_eq!(compression::decompressed_size(&out[..len as usize]), (int(t[3]), int(t[4])), "{t:?}");
+        let (_, len) = pair(compression::compress(&input, &mut out, 0x1000));
+        assert_eq!(size_pair(&out[..len as usize]), (int(t[3]), int(t[4])), "{t:?}");
         assert_eq!(compression::is_compressed(&out[..len as usize]), t[5] == "1", "{t:?}");
     }
     for t in rows("decompress-small") {
         let input = gen(int(t[1]), 11, int(t[2]));
         let mut out = vec![0u8; input.len() + 8192 + 64];
-        let (_, len) = compression::compress(&input, &mut out, 0x1000);
+        let (_, len) = pair(compression::compress(&input, &mut out, 0x1000));
         let mut back = vec![0u8; input.len() / 2];
-        assert_eq!(compression::decompress(&out[..len as usize], &mut back), (int(t[3]), int(t[4])), "{t:?}");
+        assert_eq!(pair(compression::decompress(&out[..len as usize], &mut back)), (int(t[3]), int(t[4])), "{t:?}");
     }
     for t in rows("compress-small") {
         let input = gen(int(t[1]), 11, int(t[2]));
         let mut tiny = [0u8; 40];
-        assert_eq!(compression::compress(&input, &mut tiny, 0x1000), (int(t[3]), int(t[4])), "{t:?}");
+        assert_eq!(pair(compression::compress(&input, &mut tiny, 0x1000)), (int(t[3]), int(t[4])), "{t:?}");
     }
     for t in rows("compress-already") {
         let input = gen(int(t[1]), 11, int(t[2]));
         let mut out = vec![0u8; input.len() + 8192 + 64];
-        let (_, len) = compression::compress(&input, &mut out, 0x1000);
+        let (_, len) = pair(compression::compress(&input, &mut out, 0x1000));
         let mut tiny = [0u8; 40];
-        assert_eq!(compression::compress(&out[..len as usize], &mut tiny, 0x1000), (int(t[3]), int(t[4])), "{t:?}");
+        assert_eq!(
+            pair(compression::compress(&out[..len as usize], &mut tiny, 0x1000)),
+            (int(t[3]), int(t[4])),
+            "{t:?}"
+        );
     }
     for t in rows("compress-badlevel") {
         let input = gen(int(t[1]), 11, int(t[2]));
         let mut out = vec![0u8; input.len() + 8192 + 64];
-        assert_eq!(compression::compress(&input, &mut out, 512), (int(t[3]), int(t[4])), "{t:?}");
+        assert_eq!(pair(compression::compress(&input, &mut out, 512)), (int(t[3]), int(t[4])), "{t:?}");
     }
     for t in rows("is-compressed") {
         assert_eq!(compression::is_compressed(t[1].as_bytes()), t[2] == "1", "{t:?}");
-        assert_eq!(compression::decompressed_size(t[1].as_bytes()), (int(t[3]), int(t[4])), "{t:?}");
+        assert_eq!(size_pair(t[1].as_bytes()), (int(t[3]), int(t[4])), "{t:?}");
     }
-    assert_eq!(compression::decompress(b"hello", &mut [0u8; 20]), (0x13, 0));
+    assert_eq!(pair(compression::decompress(b"hello", &mut [0u8; 20])), (0x13, 0));
     let mut junk = [0u8; 16];
     junk[..4].copy_from_slice(b"PK01");
     junk[4] = 9;
@@ -215,7 +232,7 @@ fn compression_wrapper_matches_c() {
     junk[14] = 0xff;
     junk[15] = 0xff;
     let t = &cases("decompress-badbody")[0];
-    assert_eq!(compression::decompress(&junk, &mut [0u8; 20]), (int(t[1]), int(t[2])));
+    assert_eq!(pair(compression::decompress(&junk, &mut [0u8; 20])), (int(t[1]), int(t[2])));
 }
 
 #[test]

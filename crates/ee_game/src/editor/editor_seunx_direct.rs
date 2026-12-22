@@ -143,10 +143,10 @@ pub(crate) fn seunx(
             slot(sea_new(SewKind::delete_selection(i[1], i[0] != 0), sim_world));
         }
         EE_SCREENS_SEUNX_LOCK_ENTER => {
-            session.ghost_units.section.enter();
+            owner.ghost_section.enter();
         }
         EE_SCREENS_SEUNX_LOCK_LEAVE => {
-            session.ghost_units.section.leave();
+            owner.ghost_section.leave();
         }
         EE_SCREENS_SEUNX_PREVIEW_PLACEMENT => sys::preview_at(owner, session, mouse(), sim_world),
         EE_SCREENS_SEUNX_PREVIEW_GATE => sys::preview_gate_at(owner, session, mouse(), &mut i[2], sim_world),
