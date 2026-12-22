@@ -490,7 +490,7 @@ pub use sweep::{UnitPhase, UnitUpdates};
 
 #[cfg(not(test))]
 mod sweep {
-    use super::{PlayerAction, PlayerResume, PlayerSweep, PlayerTick};
+    use super::{PlayerAction, PlayerResume, PlayerSweep};
     use crate::app::capture::Recording;
     use crate::units::{
         ai, notes,
@@ -510,9 +510,13 @@ mod sweep {
     }
 
     impl ActiveAi {
-        fn advance(mut self, world: &mut crate::World, answer: Option<ai::Answer>) -> Work {
+        fn begin(id: u32, unit: UnitRef) -> Self {
+            Self { id, unit, step: ai::AiStep::new() }
+        }
+
+        fn advance(&mut self, world: &mut crate::World, answer: Option<ai::Answer>) -> Work {
             match self.step.tick(world, self.unit, answer) {
-                ControlFlow::Continue(effect) => Work::Effect(self, effect),
+                ControlFlow::Continue(effect) => Work::Effect(effect),
                 ControlFlow::Break(class) => Work::Class(self.id, class),
             }
         }
@@ -520,16 +524,16 @@ mod sweep {
 
     enum Work {
         Begin,
-        Player(PlayerTick, u64, PlayerAction),
+        Player(u64, PlayerAction),
         Unit(u32, UnitRef, UnitTurn),
-        Effect(ActiveAi, ai::Effect),
+        Effect(ai::Effect),
         Class(u32, Option<uck_kinds::ClassUpdate>),
         Sequence(u32, Sequence, ClassAction),
     }
 
     enum Resume {
         Player(PlayerResume),
-        Ai(ActiveAi, Option<ai::Answer>),
+        Ai(Option<ai::Answer>),
         Sequence(u32, Sequence, Read),
         NextUnit,
     }
@@ -538,6 +542,8 @@ mod sweep {
         roster: Option<crate::world::WorldView<'a>>,
         players: Option<PlayerSweep<'a>>,
         units: UnitSweep,
+        /// The unit whose AI is running. It stays here between the phases.
+        ai: Option<ActiveAi>,
         recording: &'a Recording,
         trace: Option<ee_base::random::UnitTrace>,
         work: Option<Work>,
@@ -566,11 +572,12 @@ mod sweep {
                         PlayerSweep::new(world.saved_physics().player_tick(), sweep.roster.take())
                     });
                     if let Some((player, action)) = players.advance(world, state) {
-                        sweep.work = Some(Work::Player(players.tick, player, action));
+                        sweep.work = Some(Work::Player(player, action));
                         return;
                     }
                 }
-                Resume::Ai(active, answer) => {
+                Resume::Ai(answer) => {
+                    let active = sweep.ai.as_mut().expect("a unit thinking");
                     sweep.work = Some(active.advance(world, answer));
                     return;
                 }
@@ -590,7 +597,7 @@ mod sweep {
                     if let Some(trace) = &sweep.trace {
                         trace.set_unit(id);
                     }
-                    ActiveAi { id, unit, step: ai::AiStep::new() }.advance(world, None)
+                    sweep.ai.insert(ActiveAi::begin(id, unit)).advance(world, None)
                 }
                 _ => Work::Unit(id, unit, turn),
             });
@@ -599,7 +606,15 @@ mod sweep {
 
     impl<'a> UnitUpdates<'a> {
         pub fn new(roster: Option<crate::world::WorldView<'a>>, recording: &'a Recording) -> Self {
-            Self { roster, players: None, units: UnitSweep::default(), recording, trace: None, work: Some(Work::Begin) }
+            Self {
+                roster,
+                players: None,
+                units: UnitSweep::default(),
+                ai: None,
+                recording,
+                trace: None,
+                work: Some(Work::Begin),
+            }
         }
 
         /// Release the arena before every callback, including between a
@@ -607,19 +622,25 @@ mod sweep {
         pub fn run(&mut self, owner: &dyn GameWorld, sim_world: &mut crate::World) -> Option<UnitPhase<'_, 'a>> {
             let resume = match self.work.take()? {
                 Work::Begin => Resume::Player(PlayerResume::Start),
-                Work::Player(tick, player, action) => Resume::Player(tick.run_action(owner, player, action, sim_world)),
+                Work::Player(player, action) => {
+                    let tick = self.players.as_ref().expect("a started sweep").tick;
+                    Resume::Player(tick.run_action(owner, player, action, sim_world))
+                }
                 Work::Unit(id, unit, turn) => {
                     if let Some(trace) = &self.trace {
                         trace.set_unit(if unit.handle == 0 { 0 } else { id });
                     }
                     match turn {
-                        UnitTurn::Ai => Resume::Ai(ActiveAi { id, unit, step: ai::AiStep::new() }, None),
+                        UnitTurn::Ai => {
+                            self.ai = Some(ActiveAi::begin(id, unit));
+                            Resume::Ai(None)
+                        }
                         UnitTurn::Class(class) => self.start_class(owner, id, class, sim_world)?,
                     }
                 }
-                Work::Effect(active, effect) => {
-                    let answer = effect.deliver(owner, active.unit.handle, sim_world);
-                    Resume::Ai(active, answer)
+                Work::Effect(effect) => {
+                    let unit = self.ai.as_ref().expect("a unit thinking").unit.handle;
+                    Resume::Ai(effect.deliver(owner, unit, sim_world))
                 }
                 Work::Class(id, class) => self.start_class(owner, id, class, sim_world)?,
                 Work::Sequence(id, sequence, action) => match sequence.run(owner, action, sim_world) {
