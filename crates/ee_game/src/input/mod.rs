@@ -21,6 +21,7 @@ pub(crate) mod command_units_ops;
 #[cfg(not(test))]
 pub(crate) mod cu_direct;
 pub mod cursor;
+pub(crate) mod cursor_calls;
 #[cfg(not(test))]
 pub(crate) mod cursor_ffi;
 #[cfg(not(test))]

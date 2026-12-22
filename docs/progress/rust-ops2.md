@@ -51,9 +51,16 @@ the sources, then by hand). None is unanswered: the ones without a plain arm are
 
 ## Test changes
 
-- Cursor: `cursor_calls.rs` and `hud_direct::cursor` had their own tests. Both sets moved to `input/cursor_ffi.rs`.
-  Two assertions are gone, because they can no longer be written: an unknown code answers `None`, and a function passes
-  another function's code on.
+- Cursor: `cursor_calls.rs` and `hud_direct::cursor` had their own tests. They are now one set in
+  `input/cursor_calls.rs`, beside the live host they test. (They first went to `cursor_ffi.rs`, which test builds leave
+  out, so for one commit none of the five ran.) Two assertions are gone, because they can no longer be written: an
+  unknown code answers `None`, and a function passes another function's code on.
 - Main panel group: the same kind of assertion went from the tests of `hud_views`, `hud_direct` and `main_group_calls`,
   and with them two that checked the dispatch of a single direct call (the icon bar, the queued status box).
 - Both golden files are unchanged and still compared in full.
+- `ee_game`'s unit tests: 2,461 at the base and 2,460 now, not counting 3 ignored ones. The two slices removed six tests
+  and wrote five. The gate does not notice a test that stops running, so each slice compares this number.
+
+A module under `#[cfg(not(test))]` (most `*_ffi.rs` files) takes its tests out of the build with it. A family's live host
+therefore goes into a module that test builds compile, and only the entry points that need the running game stay behind
+the `cfg`.
