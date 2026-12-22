@@ -77,10 +77,10 @@ pub fn signed(v: u32) -> i32 {
 }
 
 /// The plug-in's answer `code` (0: done).
-fn code(code: i32) -> Result<(), MixerCode> {
-    match code {
+fn mixer_result(value: i32) -> Result<(), MixerCode> {
+    match value {
         0 => Ok(()),
-        code => Err(MixerCode(code)),
+        value => Err(MixerCode(value)),
     }
 }
 
@@ -344,7 +344,7 @@ impl Host for Fake {
             0
         };
         self.log.push(format!("setch:{}:{}={}", signed(channel), Self::label(s), result));
-        code(result)
+        mixer_result(result)
     }
 
     fn play_channel(&mut self, channel: u32) {
