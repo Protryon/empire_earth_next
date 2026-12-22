@@ -561,7 +561,8 @@ pub fn render<C: GraphicsCpp>(
     }
     #[cfg(all(feature = "test_profile", not(test)))]
     let before_graphics = std::time::Instant::now();
-    let mut leftovers = None;
+    // Dropped at the end, after the system: gesture destruction may acquire it.
+    let mut _leftovers = None;
     frame_access(graphics, |system| {
         #[cfg(all(feature = "test_profile", not(test)))]
         let entered = std::time::Instant::now();
@@ -590,7 +591,7 @@ pub fn render<C: GraphicsCpp>(
         let after_scene = std::time::Instant::now();
         if drawn {
             if interface {
-                leftovers = c.draw_interface(system);
+                _leftovers = c.draw_interface(system);
             }
             // the pointer as a sprite over the frame (renderer::pointer: R3.9)
             #[cfg(not(test))]
@@ -634,8 +635,6 @@ pub fn render<C: GraphicsCpp>(
         #[cfg(not(test))]
         super::frame::end(system);
     });
-    // Gesture destruction may acquire the system.
-    drop(leftovers);
     true
 }
 
