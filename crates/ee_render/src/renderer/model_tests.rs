@@ -1390,7 +1390,7 @@ fn model_store_record_model_and_shadow_render_on_gpu() {
     let shadow_data = static_shadow_mesh();
     let shadow_key =
         MeshKey { name: b"shadow_quad".to_vec(), vertices: 4, frames: 1, polygons: 2, ..MeshKey::default() };
-    let (meshes, _, _) = ren.models_parts();
+    let meshes = ren.meshes();
     let shadow_mesh = meshes.id(shadow_key.clone(), || shadow_data);
     let shadow_model = LoadedModel {
         root: LoadedNode {
@@ -1904,7 +1904,7 @@ fn clear_dynamic_meshes_retains_static_models_and_drops_dynamic() {
     assert!(!ren.model_store().is_dynamic(dyn_id), "dynamic model must be cleared on map teardown");
     assert!(ren.model_store().get(dyn_id).is_none());
     {
-        let (meshes, _, _) = ren.models_parts();
+        let meshes = ren.meshes();
         assert!(meshes.get(static_root_mesh).is_some(), "static root mesh retained");
         assert!(meshes.get(static_sub_mesh).is_some(), "static sub-model mesh retained");
         assert!(meshes.contains_key(&static_root_key));
@@ -2042,14 +2042,14 @@ fn lazy_static_registration_and_unregister_lifecycle() {
     // Static model survives map teardown (`clear_dynamic_meshes`).
     ren.clear_dynamic_meshes();
     assert!(ren.model_store().is_static(id));
-    assert!(ren.models_parts().0.get(mesh).is_some());
+    assert!(ren.meshes().get(mesh).is_some());
 
     // Unregistering removes the ModelStore slot cleanly; next clear_dynamic_meshes reclaims its mesh.
     assert!(ren.unregister_model(id));
     assert!(!ren.unregister_model(id), "second unregister is a no-op");
     assert!(ren.model_store().get(id).is_none());
     ren.clear_dynamic_meshes();
-    assert!(ren.models_parts().0.get(mesh).is_none(), "unregistered mesh reclaimed on next teardown");
+    assert!(ren.meshes().get(mesh).is_none(), "unregistered mesh reclaimed on next teardown");
 }
 
 #[test]

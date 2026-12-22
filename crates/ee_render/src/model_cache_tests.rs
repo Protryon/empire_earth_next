@@ -252,7 +252,7 @@ fn a_lazy_static_registration_equals_the_eager_one() {
         }
     }
     let (e, l) = (eager.model_store().get(eager_id).unwrap().clone(), lazy.model_store().get(lazy_id).unwrap().clone());
-    same(&e.root, &l.root, eager.models_parts().0, lazy.models_parts().0);
+    same(&e.root, &l.root, eager.meshes(), lazy.meshes());
 }
 
 /// Each node holds its node of the record; the walks find the parent, the sub-models and a setter's root and path.

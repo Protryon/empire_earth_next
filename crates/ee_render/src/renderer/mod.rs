@@ -557,11 +557,10 @@ impl Renderer {
         self.recording
     }
 
-    /// The models' meshes and textures, and the frame being built (a recording adds its pieces with both).
-    pub fn models_parts(
-        &mut self,
-    ) -> (&mut models::MeshTable, textures::TexturesHeld<'_, textures::Textures>, Option<&mut FrameDesc>) {
-        (&mut self.meshes, self.media.textures.textures(), self.frame.as_mut())
+    /// The models' meshes.
+    #[cfg(test)]
+    pub(crate) fn meshes(&mut self) -> &mut models::MeshTable {
+        &mut self.meshes
     }
 
     /// The terrain's lights (the classic `Light` gathered them now).
