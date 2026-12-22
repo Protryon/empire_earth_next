@@ -72,7 +72,8 @@ impl UcHost for Flight {
         self.base.class_action_changed(c, u, sim_world)
     }
 
-    fn edit_unit(&mut self, unit: u64, edit: UnitEdit, sim_world: &mut crate::World) {
+    fn edit_unit(&mut self, unit: impl Into<crate::units::rec::UnitRef>, edit: UnitEdit, sim_world: &mut crate::World) {
+        let unit = unit.into().handle;
         match &edit {
             UnitEdit::Commandable(v) => self.events.push(Commandable(*v)),
             UnitEdit::Orientation(_) => self.events.push(Orientation),

@@ -2,6 +2,7 @@
 //! before unit steps. The count freezes at the first step and each slot is
 //! resolved in reverse order after the preceding step returns.
 
+use super::rec::UnitRef;
 use crate::World;
 
 /// The collision budget is sampled once before the player sweep. Movement
@@ -130,16 +131,17 @@ fn disabled_units_skip_ai_but_still_receive_their_class_update() {
 }
 
 /// Resolve one slot and its current registration together. Callbacks can replace the
-/// registration of a later unit, so only the current step may use this address.
-fn step_target(world: &mut World, index: usize) -> (u32, usize, UnitTurn) {
+/// registration of a later unit, so only the current step may use this unit.
+fn step_target(world: &mut World, index: usize) -> (u32, UnitRef, UnitTurn) {
     let id = world.update_order.ids().get(index).copied().unwrap_or(u32::MAX);
-    let address = world.unit_ids.resolve(id, crate::units::ffi::UnitLookup::Live);
-    let turn = match world.units().get_by_handle(address as u64) {
-        Some(unit) if !unit.complex.mIsDisabled => UnitTurn::Ai,
-        Some(_) => UnitTurn::Class(super::uck_kinds::ClassUpdate::for_unit(world, address as u64)),
+    let handle = world.unit_ids.resolve(id, crate::units::ffi::UnitLookup::Live) as u64;
+    let unit = UnitRef { handle, id: world.units().id_of_handle(handle) };
+    let turn = match unit.id.and_then(|id| world.units().get(id)) {
+        Some(row) if !row.complex.mIsDisabled => UnitTurn::Ai,
+        Some(_) => UnitTurn::Class(super::uck_kinds::ClassUpdate::for_unit(world, unit)),
         None => UnitTurn::Class(None),
     };
-    (id, address, turn)
+    (id, unit, turn)
 }
 
 /// The player sweep supplies the first borrow after its last callback. Only
@@ -154,7 +156,7 @@ impl UnitSweep {
         self.remaining == Some(0)
     }
 
-    pub(super) fn next(&mut self, world: &mut World) -> Option<(u32, usize, UnitTurn)> {
+    pub(super) fn next(&mut self, world: &mut World) -> Option<(u32, UnitRef, UnitTurn)> {
         let remaining = self.remaining.get_or_insert_with(|| world.update_order.len());
         *remaining = remaining.checked_sub(1)?;
         Some(step_target(world, *remaining))
@@ -183,8 +185,8 @@ mod tests {
         owner.0.try_lock().unwrap().update_order.reset(&[first, second]);
         let mut sweep = UnitSweep::default();
         while !sweep.finished() {
-            let (id, address, _) = sweep.next(&mut owner.0.try_lock().unwrap()).unwrap();
-            seen.push((id, address));
+            let (id, unit, _) = sweep.next(&mut owner.0.try_lock().unwrap()).unwrap();
+            seen.push((id, unit.handle as usize));
             if id == second {
                 let mut world = owner.0.try_lock().unwrap();
                 world.unit_ids.register(first, replacement);

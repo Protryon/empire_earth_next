@@ -199,7 +199,7 @@ pub struct World {
     /// Mock combat records belong to the specific fixture passed to a query.
     #[cfg(test)]
     pub(crate) combat_records: crate::combat::store::tests::Records,
-    /// Unit plain-state store (moved from `units::store::STORE`).
+    /// The units in the players' lists, by saved id.
     pub(crate) unit_store: crate::units::store::Store,
     pub(crate) unit_diagnostics: crate::units::notes::Diagnostics,
     /// Live and deferred unit IDs, including overlapping generations during reload.
@@ -1084,27 +1084,6 @@ impl World {
     /// Mutable access to the owned scenario store.
     pub fn scenario_mut(&mut self) -> &mut ScenarioStore {
         &mut self.scenario
-    }
-
-    /// Runs `f` on `unit_store` with disjoint borrows of `goals` and `units` so store
-    /// refreshes and saved-id syncs never re-enter `with_world`.
-    pub(crate) fn with_unit_store_ctx<R>(
-        &mut self,
-        f: impl FnOnce(&mut crate::units::store::StoreCtx<'_>, &crate::app::capture::Recording) -> R,
-    ) -> R {
-        let (mut ctx, recording) = self.unit_store_parts();
-        f(&mut ctx, recording)
-    }
-
-    pub(crate) fn unit_store_parts(&mut self) -> (crate::units::store::StoreCtx<'_>, &crate::app::capture::Recording) {
-        let ctx = crate::units::store::StoreCtx::new(
-            &mut self.unit_store,
-            &self.goals,
-            &mut self.units,
-            &self.unit_classes,
-            &self.scripts,
-        );
-        (ctx, &self.shared.recording)
     }
 }
 

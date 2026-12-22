@@ -503,7 +503,7 @@ fn the_kinds_are_the_singletons_order() {
 }
 
 #[test]
-fn live_motion_reads_the_owner_and_records_unmirrored_members() {
+fn live_motion_reads_the_owner() {
     use crate::units::step::UnitStep;
     let mut world = crate::World::new();
     let mut unit = Box::new(crate::world::Unit::new(true));
@@ -522,7 +522,6 @@ fn live_motion_reads_the_owner_and_records_unmirrored_members() {
     let roll = UnitStep::new(&mut world, handle, false).level_roll(0.25, tick.tick_seconds);
     assert_eq!(roll, crate::units::motion::roll_decay(0.25, tick.tick_seconds));
     assert_eq!(world.units().get(id).unwrap().complex.mRoll, roll);
-    assert_eq!(world.shared.recording.unit_notes().reads.unrecorded, 2);
     let seed = world.shared.random.seed();
     let (input, _) = UnitStep::new(&mut world, handle, false).push_motion(PushLimit::Maximum, &tick);
     assert_eq!(input.max_velocity, 0.);
@@ -1758,7 +1757,9 @@ fn ships_resume_after_a_blocker_with_the_current_motion_and_queued_outputs() {
     let Continue(edit) = pair.prepare(ContactStage::Yield(next), |_| panic!("retried contact")) else {
         panic!("missing yield")
     };
-    assert!(matches!(pair.apply(&mut world, edit), ContactResult::Done(true)));
+    let units = [u, o].map(|unit| crate::units::rec::UnitRef { id: world.units().id_of_handle(unit), handle: unit });
+    let mut contact = ContactUnits { world: &mut world, pair: units };
+    assert!(matches!(pair.apply(&mut contact, edit), ContactResult::Done(true)));
     let cx = &world.units().get(key).unwrap().complex;
     assert_eq!((cx.mPushVelocityX, cx.mPushVelocityY, cx.mPushImmuneUntil), (TURN_EPSILON, TURN_EPSILON, 5040));
     assert!(world.has_outputs());

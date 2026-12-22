@@ -15,6 +15,9 @@
 //! name tables keep the first registration of a name and of an id (`std::map::insert`): two triggers share 12007.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use crate::world::addr_map::AddrMap;
 
 include!("script_names.rs");
 
@@ -54,16 +57,22 @@ pub struct Trigger {
 
 pub(super) const DEPARTURE: u32 = crate::unit_ids::EEUnitActionID::kActionSendParatrooperPlaneOffMap as u32;
 
-/// A script action and its triggers. No external layout is required.
+/// A script action and its triggers. The triggers never change once the script is linked, so an evaluation
+/// shares them while its conditions run game code.
 #[derive(Debug)]
 pub struct Action {
     pub kind: u32,
-    pub triggers: Vec<Trigger>,
+    pub triggers: Arc<Vec<Trigger>>,
 }
 
 impl Action {
     pub fn new(kind: u32) -> Self {
-        Self { kind, triggers: Vec::new() }
+        Self { kind, triggers: Arc::default() }
+    }
+
+    /// Append a trigger while the script is being made.
+    pub fn push_trigger(&mut self, trigger: Trigger) {
+        Arc::make_mut(&mut self.triggers).push(trigger);
     }
 }
 fn new_action(kind: i32) -> Box<Action> {
@@ -79,7 +88,15 @@ pub struct Script {
 #[derive(Debug, Default)]
 pub(crate) struct Scripts {
     by_name: BTreeMap<Vec<u8>, Box<Script>>,
-    by_action: BTreeMap<u64, (Vec<u8>, i32)>,
+    by_action: AddrMap<Registered>,
+}
+
+/// What a command handle names: an action of a script.
+#[derive(Debug)]
+struct Registered {
+    script: Vec<u8>,
+    id: i32,
+    triggers: Arc<Vec<Trigger>>,
 }
 
 /// `EEStripScript`: the comments (a slash to the line's end) out, white space folded into single blanks (none
@@ -285,7 +302,7 @@ fn parse<E>(
                         trigger.false_id = action_id(&action_name);
                     } else if find(&t, b"remove()") >= t.len() {
                         if let Some(act) = script.actions.get_mut(&current_action) {
-                            add_trigger(&mut act.triggers, std::mem::take(&mut trigger));
+                            add_trigger(Arc::make_mut(&mut act.triggers), std::mem::take(&mut trigger));
                         }
                         if t[0] == b'}' {
                             state = 0;
@@ -307,7 +324,7 @@ fn parse<E>(
 pub fn link(script: &mut Script) {
     let mut needed = Vec::new();
     for act in script.actions.values() {
-        for t in &act.triggers {
+        for t in act.triggers.iter() {
             if t.true_id != 0 {
                 needed.push(t.true_id);
             }
@@ -321,7 +338,7 @@ pub fn link(script: &mut Script) {
     }
     let addrs: BTreeMap<i32, u64> = script.actions.iter().map(|(&id, a)| (id, action_addr(a))).collect();
     for act in script.actions.values_mut() {
-        for t in &mut act.triggers {
+        for t in Arc::make_mut(&mut act.triggers) {
             if t.true_id != 0 {
                 t.true_action = addrs[&t.true_id];
             }
@@ -414,7 +431,8 @@ impl Scripts {
         };
         let entry = self.by_name.entry(name.to_vec()).or_insert_with(|| {
             for (&id, act) in &script.actions {
-                self.by_action.insert(action_addr(act), (name.to_vec(), id));
+                let entry = Registered { script: name.to_vec(), id, triggers: act.triggers.clone() };
+                self.by_action.insert(action_addr(act), entry);
             }
             script
         });
@@ -475,7 +493,7 @@ pub(super) fn command_signature(
     kind: u32,
 ) -> Option<(crate::ids::ActionHandle, u64)> {
     let handle = class_action(world, class, kind as i32);
-    let (name, id) = world.scripts.by_action.get(&handle)?;
+    let Registered { script: name, id, .. } = world.scripts.by_action.get(handle)?;
     let script = world.scripts.by_name.get(name)?;
     if name.is_empty() || *id != kind as i32 {
         return None;
@@ -489,7 +507,7 @@ pub(super) fn command_signature(
         }
         hash.i32(id);
         hash.u32(u32::try_from(action.triggers.len()).ok()?);
-        for trigger in &action.triggers {
+        for trigger in action.triggers.iter() {
             hash.u8(trigger.any_of.into());
             hash.u8(trigger.all_of.into());
             hash.u32(u32::try_from(trigger.conditions.len()).ok()?);
@@ -519,7 +537,7 @@ pub(super) fn leaf_command<'w>(
 ) -> Option<(&'w [u8], crate::ids::ActionHandle)> {
     let scripts = &world.scripts;
     let handle = class_action(world, class, kind as i32);
-    let (name, id) = scripts.by_action.get(&handle)?;
+    let Registered { script: name, id, .. } = scripts.by_action.get(handle)?;
     let action = scripts.by_name.get(name)?.actions.get(id)?;
     if action.kind != kind || !action.triggers.is_empty() || action.kind == DEPARTURE {
         return None;
@@ -532,7 +550,7 @@ pub(crate) fn action_kind_in(scripts: &Scripts, action: u64) -> Option<u32> {
     if action == 0 {
         return None;
     }
-    scripts.by_action.get(&action).map(|(_, id)| *id as u32)
+    scripts.by_action.get(action).map(|a| a.id as u32)
 }
 
 /// The registered action, distinguishing an unknown command from action zero.
@@ -545,13 +563,10 @@ pub fn command_kind(world: &crate::World, command: Option<crate::ids::ActionHand
     registered_command(world, command).unwrap_or(0)
 }
 
-/// Copy just one trigger. Evaluating its conditions can run arbitrary game code,
-/// so the next trigger must be looked up again after those callbacks.
-pub(super) fn trigger_view(world: &crate::World, action: u64, index: usize) -> Option<Trigger> {
-    let scripts = &world.scripts;
-    let (name, id) = scripts.by_action.get(&action)?;
-    let a = scripts.by_name.get(name)?.actions.get(id)?;
-    a.triggers.get(index).cloned()
+/// The triggers of a registered action. Evaluating their conditions can run arbitrary game code, so the caller
+/// shares them instead of borrowing the world.
+pub(super) fn action_triggers(world: &crate::World, action: u64) -> Option<Arc<Vec<Trigger>>> {
+    world.scripts.by_action.get(action).map(|a| a.triggers.clone())
 }
 
 /// `EEUnitAction::DeleteScripts`: every script and its actions freed.
@@ -617,7 +632,7 @@ mod tests {
     }
 
     fn triggers(script: &Script, id: i32) -> Vec<Trigger> {
-        script.actions[&id].triggers.clone()
+        script.actions[&id].triggers.to_vec()
     }
 
     fn free(script: Script) {
@@ -715,7 +730,7 @@ mod tests {
         crate::world::game_hooks::with_world(|world| {
             assert_ne!(action_kind_in(&world.scripts, idle), Some(DEPARTURE));
             assert_eq!(action_kind_in(&world.scripts, 0), None);
-            assert_eq!(trigger_view(world, idle, 0).unwrap().true_action, depart);
+            assert_eq!(action_triggers(world, idle).unwrap()[0].true_action, depart);
             assert_eq!(action_kind_in(&world.scripts, depart), Some(DEPARTURE));
             assert_eq!(action_kind_in(&Scripts::default(), depart), None);
         });
@@ -727,10 +742,12 @@ mod tests {
         let name = b"recursive script";
         let first = prepare_script(name, &mut Files(vec![]));
         let second = prepare_script(name, &mut Files(vec![("recursive script", "GetNextPatrolPoint\n{\n}\n")]));
+        let discarded: Vec<u64> = second.actions.values().map(|a| action_addr(a)).collect();
         let registered = std::ptr::from_ref(scripts.get_or_publish(name, Some(first)).unwrap());
         assert_eq!(std::ptr::from_ref(scripts.get_or_publish(name, Some(second)).unwrap()), registered);
-        assert_eq!(scripts.by_action.len(), 1);
-        assert_ne!(find_action_in(&scripts, registered as u64, ACTION_IDLE), 0);
+        let idle = find_action_in(&scripts, registered as u64, ACTION_IDLE);
+        assert_eq!(action_kind_in(&scripts, idle), Some(ACTION_IDLE as u32));
+        assert!(discarded.into_iter().all(|action| action_kind_in(&scripts, action).is_none()));
     }
 
     #[test]
@@ -755,7 +772,9 @@ mod tests {
         ensure_action(&mut script, ACTION_IDLE);
         let handle = std::ptr::from_ref(script.as_ref()) as u64;
         let action = action_addr(&script.actions[&ACTION_IDLE]);
-        scripts.by_action.insert(action, (name.clone(), ACTION_IDLE));
+        scripts
+            .by_action
+            .insert(action, Registered { script: name.clone(), id: ACTION_IDLE, triggers: Arc::default() });
         scripts.by_name.insert(name, script);
         assert_eq!(find_action_in(&scripts, handle, ACTION_IDLE), action);
         delete_all(&mut scripts);
@@ -775,9 +794,11 @@ mod tests {
             assert_eq!(registered_command(world, crate::ids::ActionHandle::from_u64(1)), None);
             assert_eq!(command_kind(world, crate::ids::ActionHandle::from_u64(idle)), 5000);
             assert_eq!(command_kind(world, None), 0);
-            let view = trigger_view(world, idle, 0).unwrap();
-            assert_eq!((view.true_action, view.any_of, view.conditions.len()), (idle, true, 1));
-            assert!(trigger_view(world, idle, 1).is_none());
+            let triggers = action_triggers(world, idle).unwrap();
+            assert_eq!(triggers.len(), 1);
+            let first = &triggers[0];
+            assert_eq!((first.true_action, first.any_of, first.conditions.len()), (idle, true, 1));
+            assert!(action_triggers(world, 1).is_none());
         });
         assert_eq!(find_action(h, 1), 0);
         // a missing file: only the idle action

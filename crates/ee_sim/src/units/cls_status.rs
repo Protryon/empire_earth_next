@@ -275,10 +275,9 @@ impl UnitStep<'_> {
         }
     }
 
-    /// The store may override the unit members. Apply its result to the
-    /// original arena generation, then capture the actual post-write values.
+    /// Apply the result to the original arena generation, then capture the actual post-write values.
     pub(super) fn power(self, class: u64, clock: Clock, interval: i64) {
-        let UnitStep { world, handle, key, id, capture } = self;
+        let UnitStep { world, key, id, capture, .. } = self;
         let unit = key.and_then(|key| world.units().get(key));
         let s = unit
             .and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)))
@@ -312,15 +311,12 @@ impl UnitStep<'_> {
             interval,
             tick_ms: clock.tick_ms,
         };
-        let member = crate::units::store::EeUnitRecord {
+        let member = step::EeUnitsPowerUnit {
             power: i64::from(status.power),
-            power_regen_timer: i64::from(status.regen_timer),
-            built: u8::from(status.built),
-            land_building: u8::from(land),
-            ..Default::default()
+            regen_timer: i64::from(status.regen_timer),
+            unbuilt: land && !status.built,
         };
-        let out =
-            world.with_unit_store_ctx(|s, d| step::step_power(s, &mut d.unit_notes().reads, id, handle, &member, &inp));
+        let out = step::regenerate_power(&member, &inp);
         if out.write != 0 {
             if let Some(u) = key.and_then(|key| world.units_mut().get_mut(key)) {
                 let cx = &mut u.complex;
@@ -782,7 +778,6 @@ mod tests {
         let unit = world.units().get(id).unwrap();
         assert_eq!(unit.complex.mPower, 6);
         assert_eq!(unit.complex.mPowerRegenTimer, 5000);
-        assert_eq!(world.shared.recording.unit_notes().reads.unrecorded, 1);
         expected.step(STEP_POWER, 13, &[2, 10, 0, 1, 1, 4, 100, 125, 5000, 1, 1, 6, 5000]);
         assert_eq!(world.shared.recording.unit_notes().commit(2), expected.commit(2));
     }

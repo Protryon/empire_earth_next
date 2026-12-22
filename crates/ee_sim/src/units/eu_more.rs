@@ -80,7 +80,7 @@ pub(super) fn release_node(
     if key != u32::MAX {
         w.unit_ids.unregister(key, unit as usize);
     }
-    w.with_unit_store_ctx(|s, _| s.remove_stored_unit(unit));
+    w.remove_stored_unit(unit);
     let u = w.units_mut().get_mut(id).expect("live unit");
     u.tile_node = None;
     u.rts.mTileNode = None;
@@ -165,7 +165,7 @@ fn finish_complex(h: &mut impl Lifecycle, unit: u64, sim_world: &mut crate::Worl
 /// Return the entry to let its owned fields drop outside the world borrow.
 fn detach(w: &mut crate::World, id: crate::ids::UnitId) -> Option<crate::world::unit::UnitEntry> {
     let unit = w.units().handle_of(id)?;
-    w.with_unit_store_ctx(|store, _| store.remove_stored_unit(unit));
+    w.remove_stored_unit(unit);
     unlink_unit(w.units_mut(), id)
 }
 

@@ -278,8 +278,59 @@ pub(super) fn active_resource_in(world: &crate::World, goal: u64) -> u64 {
     }
 }
 
+/// The fields of a worker, resource or storage that the gather triggers read.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct GatherUnit {
+    pub valid: bool,
+    pub disabled: bool,
+    pub unit_type: i32,
+    pub hit_points: i32,
+    pub resource_type: i32,
+    pub resource_amount: i32,
+    pub carry_amount: i32,
+    pub tile_x: i32,
+    pub tile_y: i32,
+}
+
+impl From<super::rust_goal::EeUnitsBuildUnit> for GatherUnit {
+    fn from(u: super::rust_goal::EeUnitsBuildUnit) -> Self {
+        Self {
+            valid: u.valid,
+            disabled: u.disabled,
+            unit_type: u.unit_type,
+            hit_points: u.hit_points,
+            resource_type: u.resource_type,
+            resource_amount: u.resource_amount,
+            carry_amount: u.carry_amount,
+            tile_x: u.tile_x,
+            tile_y: u.tile_y,
+        }
+    }
+}
+
+impl GatherUnit {
+    pub(super) fn read(world: &crate::World, u: &crate::world::UnitView<'_>) -> Self {
+        let (x, y) = u.tile_xy();
+        Self {
+            valid: u.valid(),
+            disabled: u.is_complex() && u.complex_fields().mIsDisabled,
+            unit_type: u.class_in(world).map_or(0, |c| c.unit_type() as i32),
+            hit_points: u.hit_points() as i32,
+            resource_type: u.resource_type() as i32,
+            resource_amount: u.resource_amount() as i32,
+            carry_amount: u.stats().map_or(0, |s| s.upgrade().fields.mCarryAmount as i32),
+            tile_x: x as i32,
+            tile_y: y as i32,
+        }
+    }
+}
+
 /// What the gatherer's search results and world calls are (the FFI adapter; the tests' mock).
 pub trait GatherHost: BuildHost {
+    /// What the triggers read of a unit (zeros for 0).
+    fn gather_unit(&mut self, unit: u64, sim_world: &crate::World) -> GatherUnit {
+        self.build_unit(unit, sim_world).into()
+    }
     fn change_link(&mut self, goal: u64, link: GatherLink, unit: u64, sim_world: &mut crate::World) {
         use super::goal_obj::GoalMutation;
         let mut change = ChangeLink { goal, link, unit, resumed: false };
@@ -825,30 +876,30 @@ fn evaluate_state(g: Gather, unit: u64, event: i64, host: &mut dyn GatherHost, s
             }
         }
         TRIGGER_RESOURCE_CAPACITY_FILLED => {
-            let u = host.build_unit(unit, sim_world);
+            let u = host.gather_unit(unit, sim_world);
             u.resource_amount >= u.carry_amount
         }
-        TRIGGER_RESOURCE_CAPACITY_EMPTY => host.build_unit(unit, sim_world).resource_amount == 0,
+        TRIGGER_RESOURCE_CAPACITY_EMPTY => host.gather_unit(unit, sim_world).resource_amount == 0,
         TRIGGER_NEW_RESOURCE_FOUND => r != 0,
         TRIGGER_RESOURCE_DEPLETED => {
             if r == 0 {
                 return true;
             }
-            let u = host.build_unit(r, sim_world);
+            let u = host.gather_unit(r, sim_world);
             !u.valid || u.resource_amount == 0
         }
         TRIGGER_RESOURCE_IN_RANGE => {
-            r != 0 && host.build_unit(r, sim_world).valid && host.at_resource(unit, r, sim_world)
+            r != 0 && host.gather_unit(r, sim_world).valid && host.at_resource(unit, r, sim_world)
         }
         TRIGGER_STORAGE_IN_RANGE => {
-            s != 0 && host.build_unit(s, sim_world).valid && host.at_storage(unit, s, sim_world)
+            s != 0 && host.gather_unit(s, sim_world).valid && host.at_storage(unit, s, sim_world)
         }
         TRIGGER_STORAGE_FOUND => s != 0,
         TRIGGER_STORAGE_DESTROYED => {
             if s == 0 {
                 return true;
             }
-            let u = host.build_unit(s, sim_world);
+            let u = host.gather_unit(s, sim_world);
             !u.valid || u.hit_points == 0 || u.disabled
         }
         TRIGGER_RESOURCE_ACCESSIBLE => host.accessible(unit, r, sim_world),
@@ -856,9 +907,9 @@ fn evaluate_state(g: Gather, unit: u64, event: i64, host: &mut dyn GatherHost, s
             let (x, y) = host.unit_tile(unit, sim_world);
             x == i64::from(um_floor(g.waiting_area[0])) && y == i64::from(um_floor(g.waiting_area[1]))
         }
-        TRIGGER_RESOURCE_TARGET_IS_TREE => r != 0 && host.build_unit(r, sim_world).resource_type == RESOURCE_WOOD,
+        TRIGGER_RESOURCE_TARGET_IS_TREE => r != 0 && host.gather_unit(r, sim_world).resource_type == RESOURCE_WOOD,
         TRIGGER_OPEN_POSITION_AVAILABLE => host.gather_room(unit, r, None, sim_world),
-        TRIGGER_IM_A_FARMER => r != 0 && host.build_unit(r, sim_world).unit_type == UNIT_TYPE_FARM,
+        TRIGGER_IM_A_FARMER => r != 0 && host.gather_unit(r, sim_world).unit_type == UNIT_TYPE_FARM,
         TRIGGER_FARM_NOT_FOUND => true,
         TRIGGER_CAN_USE_THIS_TILE_AS_WAITING_AREA => host.at_resource_spot(unit, r, sim_world),
         TRIGGER_GOAL_IS_RESOURCE => g.gathering,
@@ -866,10 +917,10 @@ fn evaluate_state(g: Gather, unit: u64, event: i64, host: &mut dyn GatherHost, s
         TRIGGER_GOAL_IS_WAITING_AREA => g.waiting,
         TRIGGER_CANNOT_PATH_TO_TARGET => {
             let tile = if g.gathering && r != 0 {
-                let u = host.build_unit(r, sim_world);
+                let u = host.gather_unit(r, sim_world);
                 (u.tile_x, u.tile_y)
             } else if !g.gathering && s != 0 {
-                let u = host.build_unit(s, sim_world);
+                let u = host.gather_unit(s, sim_world);
                 (u.tile_x, u.tile_y)
             } else if g.waiting {
                 (um_floor(g.waiting_area[0]), um_floor(g.waiting_area[1]))

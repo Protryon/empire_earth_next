@@ -23,7 +23,7 @@ fn definitions(name: &[u8], kind: u32, trigger: bool) -> World {
     let mut script = Box::<script::Script>::default();
     let mut action = Box::new(script::Action::new(kind));
     if trigger {
-        action.triggers.push(Default::default());
+        action.push_trigger(Default::default());
     }
     script.actions.insert(kind as i32, action);
     let mut class = UnitClass::new();
@@ -137,7 +137,7 @@ fn linked_class_commands_rebind_pose_and_reject_changed_branches() {
         let configure = |world: &mut World, condition: i64| {
             let mut commands = Box::<script::Script>::default();
             let mut current = script::Action::new(kind);
-            current.triggers.push(script::Trigger {
+            current.push_trigger(script::Trigger {
                 conditions: vec![condition],
                 any_of: true,
                 true_id: IDLE as i32,

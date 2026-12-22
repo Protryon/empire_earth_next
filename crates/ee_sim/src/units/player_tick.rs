@@ -490,10 +490,11 @@ pub use sweep::{UnitPhase, UnitUpdates};
 
 #[cfg(not(test))]
 mod sweep {
-    use super::{PlayerAction, PlayerResume, PlayerSweep, PlayerTick};
+    use super::{PlayerAction, PlayerResume, PlayerSweep};
     use crate::app::capture::Recording;
     use crate::units::{
         ai, notes,
+        rec::UnitRef,
         tick::{UnitSweep, UnitTurn},
         uck_kinds,
         update::Read,
@@ -504,14 +505,18 @@ mod sweep {
 
     struct ActiveAi {
         id: u32,
-        unit: u64,
+        unit: UnitRef,
         step: ai::AiStep,
     }
 
     impl ActiveAi {
-        fn advance(mut self, world: &mut crate::World, answer: Option<ai::Answer>) -> Work {
+        fn begin(id: u32, unit: UnitRef) -> Self {
+            Self { id, unit, step: ai::AiStep::new() }
+        }
+
+        fn advance(&mut self, world: &mut crate::World, answer: Option<ai::Answer>) -> Work {
             match self.step.tick(world, self.unit, answer) {
-                ControlFlow::Continue(effect) => Work::Effect(self, effect),
+                ControlFlow::Continue(effect) => Work::Effect(effect),
                 ControlFlow::Break(class) => Work::Class(self.id, class),
             }
         }
@@ -519,17 +524,17 @@ mod sweep {
 
     enum Work {
         Begin,
-        Player(PlayerTick, u64, PlayerAction),
-        Unit(u32, u64, UnitTurn),
-        Effect(ActiveAi, ai::Effect),
+        Player(u64, Box<PlayerAction>),
+        Unit(u32, UnitRef, UnitTurn),
+        Effect(ai::Effect),
         Class(u32, Option<uck_kinds::ClassUpdate>),
-        Sequence(u32, Sequence, ClassAction),
+        Sequence(ClassAction),
     }
 
     enum Resume {
         Player(PlayerResume),
-        Ai(ActiveAi, Option<ai::Answer>),
-        Sequence(u32, Sequence, Read),
+        Ai(Option<ai::Answer>),
+        Sequence(Read),
         NextUnit,
     }
 
@@ -537,9 +542,14 @@ mod sweep {
         roster: Option<crate::world::WorldView<'a>>,
         players: Option<PlayerSweep<'a>>,
         units: UnitSweep,
+        /// The unit whose AI is running. It stays here between the phases.
+        ai: Option<ActiveAi>,
+        /// The unit whose class update is running, kept the same way.
+        class: Option<(u32, Sequence)>,
         recording: &'a Recording,
         trace: Option<ee_base::random::UnitTrace>,
         work: Option<Work>,
+        resume: Resume,
     }
 
     /// The driver supplies one exclusive world borrow per phase. The only
@@ -547,17 +557,16 @@ mod sweep {
     #[must_use]
     pub struct UnitPhase<'s, 'a> {
         sweep: &'s mut UnitUpdates<'a>,
-        resume: Resume,
     }
 
     impl UnitPhase<'_, '_> {
         pub fn prepare(self, world: &mut crate::World) {
             let sweep = self.sweep;
             assert!(std::ptr::eq(sweep.recording, world.shared.recording.as_ref()), "foreign unit recording");
-            if matches!(self.resume, Resume::Player(PlayerResume::Start)) {
+            if matches!(sweep.resume, Resume::Player(PlayerResume::Start)) {
                 sweep.trace = world.shared.random.trace_units();
             }
-            match self.resume {
+            match std::mem::replace(&mut sweep.resume, Resume::NextUnit) {
                 Resume::Player(state) => {
                     // Sample timing and the roster in the first edit, after any
                     // shift notification. Keep both through later player callbacks.
@@ -565,23 +574,23 @@ mod sweep {
                         PlayerSweep::new(world.saved_physics().player_tick(), sweep.roster.take())
                     });
                     if let Some((player, action)) = players.advance(world, state) {
-                        sweep.work = Some(Work::Player(players.tick, player, action));
+                        sweep.work = Some(Work::Player(player, Box::new(action)));
                         return;
                     }
                 }
-                Resume::Ai(active, answer) => {
+                Resume::Ai(answer) => {
+                    let active = sweep.ai.as_mut().expect("a unit thinking");
                     sweep.work = Some(active.advance(world, answer));
                     return;
                 }
-                Resume::Sequence(id, sequence, read) => {
-                    let action = sequence.prepare(world, read);
-                    sweep.work = Some(Work::Sequence(id, sequence, action));
+                Resume::Sequence(read) => {
+                    let (_, sequence) = sweep.class.as_ref().expect("a unit updating");
+                    sweep.work = Some(Work::Sequence(sequence.prepare(world, read)));
                     return;
                 }
                 Resume::NextUnit => {}
             }
-            let Some((id, address, turn)) = sweep.units.next(world) else { return };
-            let unit = address as u64;
+            let Some((id, unit, turn)) = sweep.units.next(world) else { return };
             // A pending player notification can replace this registration.
             // Keep the sampled handle across delivery in that case. Otherwise
             // begin AI while the world that resolved this slot is still borrowed.
@@ -590,7 +599,7 @@ mod sweep {
                     if let Some(trace) = &sweep.trace {
                         trace.set_unit(id);
                     }
-                    ActiveAi { id, unit, step: ai::AiStep::new() }.advance(world, None)
+                    sweep.ai.insert(ActiveAi::begin(id, unit)).advance(world, None)
                 }
                 _ => Work::Unit(id, unit, turn),
             });
@@ -599,46 +608,70 @@ mod sweep {
 
     impl<'a> UnitUpdates<'a> {
         pub fn new(roster: Option<crate::world::WorldView<'a>>, recording: &'a Recording) -> Self {
-            Self { roster, players: None, units: UnitSweep::default(), recording, trace: None, work: Some(Work::Begin) }
+            Self {
+                roster,
+                players: None,
+                units: UnitSweep::default(),
+                ai: None,
+                class: None,
+                resume: Resume::NextUnit,
+                recording,
+                trace: None,
+                work: Some(Work::Begin),
+            }
         }
 
         /// Release the arena before every callback, including between a
         /// condition and the next evaluation of the live script.
         pub fn run(&mut self, owner: &dyn GameWorld, sim_world: &mut crate::World) -> Option<UnitPhase<'_, 'a>> {
-            let resume = match self.work.take()? {
+            self.resume = match self.work.take()? {
                 Work::Begin => Resume::Player(PlayerResume::Start),
-                Work::Player(tick, player, action) => Resume::Player(tick.run_action(owner, player, action, sim_world)),
+                Work::Player(player, action) => {
+                    let tick = self.players.as_ref().expect("a started sweep").tick;
+                    Resume::Player(tick.run_action(owner, player, *action, sim_world))
+                }
                 Work::Unit(id, unit, turn) => {
                     if let Some(trace) = &self.trace {
-                        trace.set_unit(if unit == 0 { 0 } else { id });
+                        trace.set_unit(if unit.handle == 0 { 0 } else { id });
                     }
                     match turn {
-                        UnitTurn::Ai => Resume::Ai(ActiveAi { id, unit, step: ai::AiStep::new() }, None),
+                        UnitTurn::Ai => {
+                            self.ai = Some(ActiveAi::begin(id, unit));
+                            Resume::Ai(None)
+                        }
                         UnitTurn::Class(class) => self.start_class(owner, id, class, sim_world)?,
                     }
                 }
-                Work::Effect(active, effect) => {
-                    let answer = effect.deliver(owner, active.unit, sim_world);
-                    Resume::Ai(active, answer)
+                Work::Effect(effect) => {
+                    let unit = self.ai.as_ref().expect("a unit thinking").unit.handle;
+                    Resume::Ai(effect.deliver(owner, unit, sim_world))
                 }
                 Work::Class(id, class) => self.start_class(owner, id, class, sim_world)?,
-                Work::Sequence(id, sequence, action) => match sequence.run(owner, action, sim_world) {
-                    Some(read) => Resume::Sequence(id, sequence, read),
-                    None => self.commit_unit(id)?,
-                },
+                Work::Sequence(action) => {
+                    let (id, sequence) = self.class.as_ref().expect("a unit updating");
+                    match sequence.run(owner, action, sim_world) {
+                        Some(read) => Resume::Sequence(read),
+                        None => {
+                            let id = *id;
+                            self.class = None;
+                            self.commit_unit(id)?
+                        }
+                    }
+                }
             };
-            Some(UnitPhase { sweep: self, resume })
+            Some(UnitPhase { sweep: self })
         }
 
         fn start_class(
-            &self,
+            &mut self,
             owner: &dyn GameWorld,
             id: u32,
             class: Option<uck_kinds::ClassUpdate>,
             sim_world: &mut crate::World,
         ) -> Option<Resume> {
             if let Some(sequence) = class.and_then(|update| uck_kinds::game::run_update(owner, update, sim_world)) {
-                return Some(Resume::Sequence(id, sequence, Read::Begin));
+                self.class = Some((id, sequence));
+                return Some(Resume::Sequence(Read::Begin));
             }
             self.commit_unit(id)
         }
@@ -652,7 +685,8 @@ mod sweep {
         /// session may have saved ticks even before publishing its clock.
         pub fn finish(mut self, ticks: u32) -> Result<(), crate::app::capture::Divergence> {
             drop(self.trace.take());
-            notes::ee_units_note_step_commit(ticks, self.recording)
+            notes::ee_units_note_step_commit(ticks, self.recording);
+            Ok(())
         }
     }
 }
