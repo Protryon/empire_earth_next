@@ -238,8 +238,8 @@ version-1 conversion, `GETexture`'s `.sst`/`.tga` reading and `Save`).
   MIP levels, dropped levels, frame formats and pixel packing). The stem and cache key is the name as given, or
   without its last extension when it contains `.sst` (`textures\x` and `textures\x.sst` are one texture, as they
   were one cached `textures\x.sst` before); the texture pack maps the stem (`textures-4x\x`).
-* The pictures read around the texture manager are PNG files read by `GESurface::LoadPNG` (`ee_openformats` `surface_file.rs`,
-  the same decoder as the textures'); `GESurface::LoadTGA` and `GEFindTargaFile` are gone.
+* The two pictures read as data (`ColorPalette.png`, `Volcano.png`) are decoded into pixels by `find_data_picture`
+  (`find.rs`), by the same decoder as the textures'; `GESurface::LoadTGA`, `LoadPNG` and `GEFindTargaFile` are gone.
 * A file that does not convert stops the game with its message (`ESVerify`). Nothing in a saved game names a model or
   texture file: the keys changed without a save format change.
 

@@ -1046,3 +1046,58 @@ fn gltf_differential_collision_retail_models_when_data_root_present() {
     assert_eq!(tested, sample_names.len(), "all retail sample models must be verified");
     eprintln!("RETAIL_GLTF_DIFF: PASS ({tested} models)");
 }
+
+/// An RGBA PNG of any size (one stored deflate block).
+fn rgba_png(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
+    fn crc(data: &[u8]) -> u32 {
+        let mut c = 0xffff_ffffu32;
+        for &b in data {
+            c ^= u32::from(b);
+            for _ in 0..8 {
+                c = (c >> 1) ^ (0xedb8_8320 & 0u32.wrapping_sub(c & 1));
+            }
+        }
+        !c
+    }
+    fn chunk(out: &mut Vec<u8>, kind: &[u8], data: &[u8]) {
+        out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        let mut body = kind.to_vec();
+        body.extend_from_slice(data);
+        out.extend_from_slice(&body);
+        out.extend_from_slice(&crc(&body).to_be_bytes());
+    }
+    let mut out = vec![0x89, b'P', b'N', b'G', 13, 10, 26, 10];
+    let mut ihdr = width.to_be_bytes().to_vec();
+    ihdr.extend_from_slice(&height.to_be_bytes());
+    ihdr.extend_from_slice(&[8, 6, 0, 0, 0]);
+    chunk(&mut out, b"IHDR", &ihdr);
+    let mut raw = Vec::new();
+    for row in rgba.chunks(width as usize * 4) {
+        raw.push(0);
+        raw.extend_from_slice(row);
+    }
+    let mut z = vec![0x78, 0x01, 1];
+    z.extend_from_slice(&(raw.len() as u16).to_le_bytes());
+    z.extend_from_slice(&(!(raw.len() as u16)).to_le_bytes());
+    z.extend_from_slice(&raw);
+    let (mut a, mut b) = (1u32, 0u32);
+    for &c in &raw {
+        a = (a + u32::from(c)) % 65521;
+        b = (b + a) % 65521;
+    }
+    z.extend_from_slice(&((b << 16) | a).to_be_bytes());
+    chunk(&mut out, b"IDAT", &z);
+    chunk(&mut out, b"IEND", &[]);
+    out
+}
+
+#[test]
+fn a_data_picture_lands_in_the_top_left_corner_and_a_larger_one_is_refused() {
+    let host = |data: Vec<u8>| TestHost::new(&[("textures\\p.png", &data)]);
+    let two = host(rgba_png(2, 1, &[10, 20, 30, 40, 50, 60, 70, 80]));
+    assert_eq!(find_data_picture(&two, b"textures\\p.png", 3), Ok(vec![0x280a_141e, 0x5032_3c46, 0, 0, 0, 0, 0, 0, 0]));
+    assert!(matches!(find_data_picture(&two, b"textures\\p.png", 1), Err(FindError::Invalid { .. })));
+    assert_eq!(find_data_picture(&two, b"textures\\q.png", 3), Err(FindError::NotFound));
+    let broken = host(b"not a png".to_vec());
+    assert!(matches!(find_data_picture(&broken, b"textures\\p.png", 3), Err(FindError::Invalid { .. })));
+}

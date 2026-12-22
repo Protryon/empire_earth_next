@@ -920,9 +920,11 @@ a change of destination. In the six `sidewood` pairs the
 first changed tick followed that order by 795 to 2,850 ms
 in the five changed games. Checking that the first differing
 orders match avoids assuming a fixed delay.
-When fewer than five minutes remain after the first order
-the batch size is still known and the follow-up fields
-are empty. This applies on 550 with `zonewood`.
+When fewer than five minutes remain after the first order,
+the five-minute wood fields are empty. This applies on 550
+with `zonewood`. The `group_` and `town_` columns cover the
+available time, reported as `follow_ms`. They include later
+jobs. The first-minute count needs at least one full minute.
 
 ```bash
 score_wood() {
@@ -990,5 +992,231 @@ import copper
 root, trials = map(Path, sys.argv[1:])
 assert copper.compare(root / "zonewood/543", trials / "sidelog/543") == 1835
 assert copper.compare(root / "zonewood/546", trials / "sidelog/546") == 5614
+PY
+```
+
+## Fresh maps and the High rematch
+
+Keep the scripts and simulator from the six games for
+the next 16 Low starts. Set up the High game as in the
+[earlier rematch](CLASSIC_SUPPLY_TESTS.md#comparing-one-changed-module-from-prehistoric)
+so both versions face the same previous Classic.
+
+```bash
+for seed in {552..567}
+do
+    new_start selfplan "$seed" || exit 1
+    new_start zonewood "$seed" || exit 1
+done
+cp -R "$labor/whole-jobplan" "$labor/whole-zonewood" || exit 1
+cp "$moves/zonewood/classic_lua/econ.lua" "$labor/whole-zonewood/" || exit 1
+python3 -I "$runner/local_duel.py" "$labor/rematch/zonewood" --exe "$simLiving" --seed 1323416794 \
+    --seconds 7200 --incumbent "$danger/old" --candidate "$labor/whole-zonewood" --candidate-seat 2 \
+    --resources high --opponent-civ "Byzantine Rome" --local-player-limits || exit 1
+```
+
+The paired scores stop at the earlier sample even if the
+changed game lasts longer. The job audit uses each complete
+trial.
+
+```bash
+score_wood zonewood zoneheld --zone {552..567} || exit 1
+high="$labor/rematch/zonewood"
+pairs=(--pair "$labor/rematch/jobplan" "$high")
+out="$labor/zonehigh"
+python3 -I "$recipes/granary_pairs.py" --balances --label zonewood --module econ.lua "${pairs[@]}" \
+    --positions "$out.csv" --sites "$out-sites.csv" || exit 1
+python3 -I "$recipes/labor.py" --check-jobs --game zonewood "$high" > "${out}_labor.csv" || exit 1
+python3 -I "$recipes/matched_spending.py" --label zonewood --module econ.lua "${pairs[@]}" \
+    > "${out}_spend.csv" || exit 1
+python3 -I "$recipes/tree_choices.py" --zone "${pairs[@]}" > "${out}_trips.csv" || exit 1
+for suffix in "" _labor _trips _spend
+do
+    cmp "docs/classic_workforce_zonehigh$suffix.csv" "$out$suffix.csv" || exit 1
+done
+```
+
+## Twenty minutes around the first order
+
+Use a release build of `ee-sim` at `792216986e` as
+`simLua`. It includes the updated Lua code after the
+previous speed comparison. Keep the older executable
+for the two saves made on that build. Every trial uses
+the identical executable and data as its save.
+
+The five new saves are from the ordinary rule. Repeat
+549 and 560 with the diversion active from Prehistoric
+as a separate check of both full games and continuations.
+These two saves do not supply the short trials.
+
+```bash
+repeat_timber() {
+    local exe=$1 root=$2 tag=$3 seed=$4 at=$5 extra=()
+    if [[ $tag != selfplan ]]; then
+        extra+=(--candidate "$labor/$tag-seat" --candidate-seat "$((1 + seed % 2))")
+    fi
+    python3 -I "$runner/local_duel.py" "$root/$tag/$seed" --exe "$exe" --seed "$seed" \
+        --seconds 9000 --random-civ --incumbent "$labor/whole-jobplan" \
+        --verify-save-at-ms "$at" "${extra[@]}"
+}
+repeats="$labor/repeats"
+early="$labor/timber"
+repeat_timber "$simLua" "$repeats" zonewood 549 4440000 || exit 1
+repeat_timber "$simLua" "$repeats" zonewood 560 2820000 || exit 1
+for tag in zonemark homewood
+do
+    lua "$recipes/cutter_tests.lua" "$moves/$tag/classic_lua/econ.lua" "$tag" || exit 1
+done
+for seed in 543 546 549 555 560 563 567
+do
+    seat=$((1 + seed % 2))
+    case "$seed" in
+        543) at=6600000; seat=1 ;;
+        546) at=4200000; seat=2 ;;
+        549|567) at=4440000 ;;
+        555) at=4260000 ;;
+        560) at=2820000 ;;
+        563) at=4140000 ;;
+    esac
+    if (( seed <= 546 )); then
+        exe="$simLatest"
+        src="$latest/checkpoint/$seed"
+    else
+        exe="$simLua"
+        repeat_timber "$exe" "$repeats" selfplan "$seed" "$at" || exit 1
+        src="$repeats/selfplan/$seed"
+    fi
+    cmp "$latest/selfplan/$seed/ticks" "$src/ticks" || exit 1
+    for tag in zonemark zonewood homewood
+    do
+        python3 -I "$runner/local_trial.py" "$early/$tag/$seed" --exe "$exe" \
+            --incumbent "$labor/whole-jobplan" --source "$src" --candidate-seat "$seat" \
+            --at-ms "$at" --until-seconds "$((at / 1000 + 1200))" \
+            --candidate "$moves/$tag/classic_lua" || exit 1
+    done
+done
+```
+
+Check the repeated full games against the originals,
+excluding elapsed machine time and save notifications.
+The original games did not write a checkpoint. Then
+verify the short observer and the short `zonewood`
+against the full games, including the last tick of
+each interval. Orient the positions to the selected
+seat. `zonemark` only reports alternative sites.
+
+```bash
+verify_timber() {
+    python3 -I - "$latest" "$@" <<'PY'
+from pathlib import Path
+from itertools import zip_longest
+import sys,json
+sys.path.insert(0,'tools/classic_ai')
+import copper
+old,new=map(Path,sys.argv[1:3])
+for spec in sys.argv[3:]:
+    before,after=old/spec,new/spec
+    for f in ("scripts/sources.json","ticks","economy.csv"):
+        assert (before/f).read_bytes()==(after/f).read_bytes(),(spec,f)
+    def game(folder):
+        report=json.loads((folder/'report.json').read_text())
+        for row in report["samples"]:
+            del row["wall"]
+        return {k:v for k,v in report.items() if not k.startswith("wall_")}
+    assert game(before)==game(after),spec
+    def events(folder):
+        with (folder/"game.log").open() as lines:
+            yield from (l for l in lines if " next.save " not in l)
+    count=0
+    for a,b in zip_longest(events(before),events(after)):
+        assert a==b,(spec,count,str(a)[:120],str(b)[:120])
+        count+=1
+    length=len((before/'ticks').read_text().splitlines())
+    for resume in sorted(after.glob('resume-*')):
+        record=json.loads((resume/'verified.json').read_text())
+        match=copper.compare(before,resume)
+        assert match==record['ticks']
+        print(spec,length,count,record['at_ms'],match)
+PY
+}
+repeats="$labor/repeats"
+early="$labor/timber"
+verify_timber "$repeats" zonewood/{549,560} selfplan/{549,555,560,563,567} || exit 1
+seeds=(543 546 549 555 560 563 567)
+trials=()
+for seed in "${seeds[@]}"
+do
+    for tag in zonewood homewood
+    do
+        trials+=(--trial "$tag" "$early/$tag/$seed")
+    done
+done
+python3 -I "$recipes/timber_windows.py" "$early" "$latest" "${seeds[@]}" > "$labor/woodwindows.csv" || exit 1
+python3 -I tools/classic_ai/territory_rows.py --deposits --withdrawals --metal --fishing --supply \
+    "${trials[@]}" > "$labor/woodtowns.csv" || exit 1
+cmp docs/classic_workforce_woodwindows.csv "$labor/woodwindows.csv" || exit 1
+cmp docs/classic_workforce_woodtowns.csv "$labor/woodtowns.csv" || exit 1
+```
+
+## Completing the 32 wood comparisons
+
+Use the ordinary `selfplan` runs from 536 through 551.
+Of the six earlier pilots, four used the scheduled seat. Repeat
+543 and 546 in the opposite seats to the pilots. Keep those
+two pilots out of the 32. Set `simHandles` to a separate
+release build at `2e1867c3c2`. The three saves below check
+that build against the original full games.
+
+```bash
+(
+    original="$latest"
+    latest="$labor/second"
+    mkdir -p "$latest/zonewood" || exit 1
+    ln -s "$original/selfplan" "$latest/selfplan" || exit 1
+    for seed in 542 545 549 550
+    do
+        ln -s "$original/zonewood/$seed" "$latest/zonewood/$seed" || exit 1
+    done
+    for seed in 536 537 538 539 540 541 543 544 546 547 548 551
+    do
+        new_start zonewood "$seed" || exit 1
+    done
+) || exit 1
+handles="$labor/handles"
+repeat_timber "$simHandles" "$handles" zonewood 549 4440000 || exit 1
+repeat_timber "$simHandles" "$handles" zonewood 555 4260000 || exit 1
+repeat_timber "$simHandles" "$handles" zonewood 560 2820000 || exit 1
+```
+
+Use `score_wood` and `verify_timber` from above. Check the
+combined counts at the common cutoff for each pair.
+
+```bash
+( latest="$labor/second"; score_wood zonewood zoneother --zone {536..551} ) || exit 1
+verify_timber "$labor/handles" zonewood/{549,555,560} || exit 1
+python3 -I - "$labor" <<'PY' || exit 1
+import csv, sys
+from pathlib import Path
+def sheets(suffix):
+    groups = {"control": [], "zonewood": []}
+    for tag in ("zoneother", "zoneheld"):
+        with (Path(sys.argv[1]) / f"{tag}{suffix}.csv").open() as f:
+            for r in csv.DictReader(f):
+                assert int(r["seat"]) == 1 + int(r["seed"]) % 2
+                groups[r["policy"]].append(r)
+    for rows in groups.values():
+        assert [int(r["seed"]) for r in rows] == list(range(536, 568))
+    return list(groups.values())
+def sums(groups, field):
+    return [sum(int(row[field] or 0) for row in rows) for rows in groups]
+positions, trips = sheets(""), sheets("_trips")
+assert sums(trips, "first_batch") == [30, 30]
+assert sums(trips, "returned") == [7, 15]
+assert sums(trips, "outside") == [0, 0]
+assert sums(trips, "town_combat") == [53, 101]
+assert sums(positions, "lost_land") == [3498, 3532]
+for rows in positions:
+    print({key: sum(int(r[key]) for r in rows)
+           for key in ("deposited", "deposited_wood", "lost_boats", "army", "military_exchange")})
 PY
 ```
