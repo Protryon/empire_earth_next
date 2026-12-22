@@ -220,3 +220,21 @@ timberjobs - econ@27006e662e resource@27006e662e +
 exitwatch - units@27006e662e +
 exitpost - units@27006e662e +
 exitpair exitpost +
+handwatch - main@27006e662e +
+handlane handwatch +
+slotclear handwatch units@27006e662e +
+exitloss handwatch units@27006e662e +
+homeward handwatch units@27006e662e +
+roadwatch handwatch units@27006e662e +
+splitlog handwatch econ@27006e662e +
+evacbirth - units@27006e662e +
+evaclook handwatch units@27006e662e +evacbirth
+splitwood - econ@27006e662e +splitlog
+evacchain evaclook +
+shelterjobs evacbirth +evacchain
+exitodds evacchain +
+hireodds shelterjobs +exitodds
+exitcore evacchain +
+corehire shelterjobs +exitcore
+openexit exitcore +
+exitsolo exitcore +
