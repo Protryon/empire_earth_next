@@ -248,7 +248,9 @@ pub fn ee_screens_lobby_update_game_options(sim_world: &mut ee_sim::World) {
 /// `LobbyUpdateForm`: the lobby's end epoch, its events and its controls enabled.
 pub fn ee_screens_lobby_update_form(sim_world: &mut ee_sim::World) {
     on_model(LobbyFormHost::new(0), |h, sim_world| update_form(h, &LOBBY, sim_world), sim_world);
-    crate::iced_ui::with_lobby(|m| m.updated = true);
+    if crate::iced_ui::nav_top_form() == Some(LE_FORM_LOBBY) {
+        crate::iced_ui::with_lobby(|m| m.updated = true); // (update_form leaves a lobby that is not on top alone)
+    }
 }
 
 /// `LobbyShowTransferProgress`: a client's file transfer on its row.

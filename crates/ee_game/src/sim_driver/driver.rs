@@ -1064,10 +1064,10 @@ impl Driver {
         self.wait_form(FORM_LOBBY, 120.0);
         self.note("UI lobby (scenario)");
         self.wait_for("the lobby's game type box", 60.0, || {
-            self.game.combo_lines(175).is_some_and(|(l, _)| l.len() > 2)
+            self.game.lobby_ready()
+                && self.game.combo_lines(175).is_some_and(|(l, _)| l.len() > 2)
                 && self.game.combo_lines(207).is_some_and(|(l, _)| !l.is_empty())
         });
-        sleep_ms(1500);
         if !session_cell.command(|sim_world| self.game.combo_select(175, 2, sim_world)) {
             self.fail("--scenario: no game type box on the lobby");
         }
