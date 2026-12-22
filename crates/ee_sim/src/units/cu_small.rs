@@ -95,6 +95,19 @@ impl ModelChange {
     }
 }
 
+/// The model of the unit's animation, at `frame`. Placing it can end the previous model, which touches no unit.
+#[cfg(not(test))]
+pub(super) fn place_animation_frame(world: &mut crate::World, id: UnitId, frame: u32) {
+    let Some(unit) = world.units().get(id) else { return };
+    let class = unit.unit.mUnitClass.and_then(|class| world.class(class));
+    let graphic = super::uu_body::linked_graphic(world, unit, class).raw() as u64;
+    let model = world.shared.graphics.model(graphic, unit.complex.mAnimation as usize);
+    let placement = ModelPlacement::replace(&world.shared.models, unit.physical_model.model, model);
+    let Some(unit) = world.units_mut().get_mut(id) else { return };
+    placement.install(unit);
+    unit.physical_model.frame = frame;
+}
+
 impl ModelPlacement {
     #[cfg(test)]
     pub(super) fn cleared() -> Self {
