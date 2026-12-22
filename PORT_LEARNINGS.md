@@ -48741,3 +48741,7 @@ first, its stack walk can fault again before ASan can resolve the original acces
   player's load removes units on cliff tiles, because loads once changed tiles to cliffs under the units. Since 0.283 a
   save holds the tiles' types, so a unit on a cliff stood there in the saved game too. When a cause is fixed, look for
   the repairs made for it.
+- A storm or a volcano is bound to its unit before the unit has an id, so the running calamity names no target. Its save
+  must write the unit's id to find the unit again, and the load kept that id in the calamity, where the out-of-synch
+  checksum counts it. The load now clears it for these kinds. A field that a save fills in for its own use must not
+  reach the loaded world.

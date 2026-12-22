@@ -277,6 +277,7 @@ impl CalamityCheckpoint {
             row.kind = class.kind;
             row.fields = fields;
             row.target = fields.mHasTargetUnit.then(|| SavedUnitId::new(fields.mTargetUnitID));
+            row.fields.mTargetUnitID = record::named_target(row.kind, fields.mTargetUnitID);
             row.caster = (fields.mOriginatingUnitID != u32::MAX).then(|| SavedUnitId::new(fields.mOriginatingUnitID));
             // Native repair deletes casts whose references disappeared. Do
             // not shift later contagion indices when a record is discarded.
