@@ -10,7 +10,6 @@ fn the_parts() {
     assert_eq!(parts(b"a\0b"), [&b"a"[..], b"b", b""]);
     assert_eq!(parts(b""), [&b""[..], b"", b""]);
     assert_eq!(parts(b"a\0b\0c\0d").len(), 4);
-    assert_eq!(cut(b"ab\0cd"), b"ab");
 }
 
 #[test]

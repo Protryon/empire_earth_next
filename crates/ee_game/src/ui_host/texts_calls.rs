@@ -103,7 +103,7 @@ pub(crate) fn text<C: Cpp + ?Sized>(
     _form: usize,
     which: u32,
     arg: u32,
-    sim_world: &mut ee_sim::World,
+    _sim_world: &mut ee_sim::World,
 ) -> Option<Option<Vec<u8>>> {
     Some(Some(match which {
         // the loading screen's (splash.rs): the decrypted lines
@@ -143,7 +143,7 @@ pub(crate) fn text<C: Cpp + ?Sized>(
 /// The text `text` into `which` (its argument `arg`): its answer, `None` for a text that is not here.
 pub(crate) fn put<C: Cpp + ?Sized>(
     c: &mut C,
-    form: usize,
+    _form: usize,
     which: u32,
     arg: u32,
     text: &[u8],

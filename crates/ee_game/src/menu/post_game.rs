@@ -307,7 +307,7 @@ impl GameReport {
 
 /// Only the server slot of a finished game with at least two humans reports the match.
 /// Record zero is Gaia. The screen reads its own rows separately.
-fn report_match(h: &mut impl PostGameHost, history: &EeScreensPgsHistory, sim_world: &mut ee_sim::World) {
+fn report_match(h: &mut impl PostGameHost, history: &EeScreensPgsHistory) {
     if !history.victory_enabled || history.current_slot != 0xfe || history.records <= 2 {
         return;
     }
@@ -374,7 +374,7 @@ pub(crate) fn dispatch_model(h: &mut impl PostGameHost, event: u32, sim_world: &
     match event {
         EE_SCREENS_PGS_OPEN => {
             let history = h.history(sim_world);
-            report_match(h, &history, sim_world);
+            report_match(h, &history);
             let page = history.summary_page(h.page());
             h.set_page(page);
             h.clear_scenario();

@@ -26,8 +26,14 @@ pub(super) fn ee_screens_ui_message(
     posted: ee_base::ts::Posted,
     sim_world: &mut ee_sim::World,
 ) {
-    let host = &mut Messages::new(&mut Ffi, ui);
-    handle_message(host, posted.message, posted.first as i64, posted.second as i64, sim_world);
+    let mut game = Ffi;
+    handle_message(
+        &mut Messages::new(&mut game, ui),
+        posted.message,
+        posted.first as i64,
+        posted.second as i64,
+        sim_world,
+    );
 }
 
 static WINDOW_STATE: WindowState = WindowState::new();
