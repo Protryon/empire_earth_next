@@ -493,7 +493,7 @@ pub(super) fn retirement_targets(world: &crate::World, player: u64, seat: u32) -
         let owner = complex.player_in(world)?.player();
         let tree = owner.objects.mTechnologies?;
         let class = complex.class_in(world)?;
-        let node = world.tech().tree_get(tree, class.unit_class().fields.mTechnology)?;
+        let node = world.tech().tree_get(tree, world.technology_of(Some(owner), class.unit_class()))?;
         (world.tech().is_obsolete(node) && complex.hit_points() > 0)
             .then(|| (complex.handle(), class.unit_type() as i32))
     });

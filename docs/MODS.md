@@ -4,9 +4,9 @@ Mods use [OpenEE64](https://github.com/Empire-Unearthed/OpenEE64)'s format, with
 mod folder and its Lua mean the same in both games. The code is ours (`crates/ee_mods`). Why, and the stages ahead:
 [OPENEE64_MODS_RESEARCH.md](OPENEE64_MODS_RESEARCH.md).
 
-**State: stage 3.** The game loads mods that change tables, epochs and texts, and that bring models, pictures and
-sounds. Traits, civilizations and events are still to come: a mod that uses them does not run, and the game says so at
-its start.
+**State: stage 4.** The game loads mods that change tables, epochs and texts, bring models, pictures and sounds, and
+declare upgrade lines, civilizations and their traits. Events are still to come: a mod that uses them does not run, and
+the game says so at its start.
 
 ## Playing with mods
 
@@ -72,10 +72,46 @@ for u in unit:rows() do if u.epoch == nil then ee.log(u.mName) end end
   own: `u.mName` for a unit.
 - Mistakes are errors: an unknown field, thing, epoch, string key or global stops the mod. A mod that fails leaves no
   trace, and the mods that require it do not run either.
-- `ee` has `text`, `log`, `include`, `setting`, `mod`, `mods.active` and `epochs`. Everything else OpenEE64 has there
-  (events, traits, civilizations, forms, sockets) is refused by name. So are a unit's `roles`.
+- `ee` has `text`, `log`, `include`, `setting`, `mod`, `mods.active` and `epochs`, and what the next section names.
+  Everything else OpenEE64 has there (events, forms, sockets) is refused by name. So are a unit's `roles`.
 - *The Art of Conquest* is built in: `ee.mods.active("unearthed.aoc")` is true.
 - An epoch can be added or moved, not left out.
+
+## Upgrade lines, civilizations and traits
+
+```lua
+ee.upgrade_line("Old Trooper", "New Trooper", { epoch = ee.epochs.nano, cost = { food = 115, gold = 115 } })
+
+ee.add_civilization("Moors", {                    -- a premade civilization, unless there is one of that name
+    name = "moors", era = "prehistoric_to_dark_ages",   -- string keys
+    upgrades = { { "Civ - Economy", "farming" }, { "Cavalry - Sword", "civ_bonus_speed" } },   -- or file = "x.civ"
+    computers = { from = ee.epochs.dark, to = ee.epochs.renaissance },   -- when computer players may take it
+})
+ee.civilization("Japan"):tag("asian")
+ee.trait("Samurai", { tags = { "japan" }, replace_unit = { "Inf06 - LongSword", "x06 Samurai" } })
+ee.trait("Asian Houses", {
+    tags = { "asian" },
+    look_of = { "b  House", "x House - Asian", from = ee.epochs.middle },
+})
+ee.civilization_tag("japan"):replace_unit("Inf07 - Arquebus", "x07 Ashikagu Arquebus")
+```
+
+- **A tag** belongs to a premade civilization. Its file's name is one (`great_britain`). A player has a premade
+  civilization when the upgrades are exactly that one's, whatever its name: a custom civilization with the same
+  upgrades has the same traits.
+- **`replace_unit`**: the old unit's technology makes the new unit, at the new one's price and under its name and
+  picture, in the old one's place on the panel. The new unit's own technology is hidden. When the player gets the
+  civilization, the units there are turned into the new ones. What improves, upgrades or converts the old unit does it
+  to the new one. Of two traits that replace a unit, the first declared one does.
+- **`look_of`**: the unit has the other's model, size and picture in those epochs (`from`, `to`, or `ages = { ... }`),
+  and stays itself in everything else. After the last of them it keeps the look until an epoch gives it a new model.
+- A saved game holds the replacements that were made. A scenario that is loaded, or tested from the editor, gets the
+  traits of its players' civilizations, but its units stay as they were placed. The editor itself shows none.
+- Computer players see the new unit where the old one was, made by the old one's technology
+  (`World::technology_of`). A script that names the old unit does not find it.
+
+In the code: `ee_mods::civilizations` reads the declarations (`ee_data::traits`), and `ee_sim::tech::traits` applies
+them, through the event engine of the game's own technologies.
 
 ## Models, pictures and sounds
 

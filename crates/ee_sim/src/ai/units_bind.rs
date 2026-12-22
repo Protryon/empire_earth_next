@@ -2590,9 +2590,9 @@ fn lua_build(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             s.command().state().owner,
             g.me_handle.0,
             |edit| {
-                let tech = class_at(edit.world, unit_type)
-                    .filter(|c| is_building(c) || host_ops::land_building(c))?
-                    .technology();
+                let class = class_at(edit.world, unit_type).filter(|c| is_building(c) || host_ops::land_building(c))?;
+                let player = edit.world.player_by_handle(g.me_handle.0);
+                let tech = edit.world.technology_of(player, class.unit_class());
                 let approved = crate::units::player_econ::game::approved_production(
                     edit.world,
                     g.me_handle.0,
@@ -2623,7 +2623,7 @@ fn lua_build(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         &message(
             EEMessageID::kMessageBuildUnit,
             Execution::Selection,
-            &[V::P(x as f32, y as f32), V::I(tech), V::I(queue as i64)],
+            &[V::P(x as f32, y as f32), V::I(tech.into()), V::I(queue as i64)],
         ),
         true,
     );
@@ -2784,7 +2784,10 @@ fn queue(l: LuaCtx<'_>, input: BindingWorld<'_>, train: bool) -> i32 {
     let mut tech: i32 = -1;
     if train {
         let ty = class_arg(l, s, 2);
-        tech = s.read(|w, _| class_at(w, ty).map_or(-1, |c| c.technology() as i32));
+        tech = s.read(|w, _| {
+            let player = w.player_by_handle(g.me_handle.0);
+            class_at(w, ty).map_or(-1, |c| w.technology_of(player, c.unit_class()))
+        });
     } else if l.type_of(2) == LUA_TSTRING {
         tech = tech_by_name(l, 2);
     } else if is_int(l, 2) {
@@ -2970,7 +2973,9 @@ fn lua_cancel(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     };
     let class = (l.type_of(2) == LUA_TSTRING).then(|| class_arg(l, s, 2));
     let (first, selected) = s.read(|world, state| {
-        let tech = class.and_then(|ty| class_at(world, ty)).map(|c| c.technology() as i32);
+        let player = world.player_by_handle(g.me_handle.0);
+        let class = class.and_then(|ty| class_at(world, ty));
+        let tech = class.map(|c| world.technology_of(player, c.unit_class()));
         (i64::from(state.ids2[0]), tech)
     });
     let tech = if class.is_some() {
@@ -3280,7 +3285,8 @@ fn lua_wall(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let tiles = (3..=6).all(|i| is_int(l, i)).then(|| [(int_at(l, 3), int_at(l, 4)), (int_at(l, 5), int_at(l, 6))]);
     let plan = s.read(|world, _| {
         let unit_type = explicit.unwrap_or_else(|| world_ops::epoch_class(world, &g, world_ops::Fortification::Wall));
-        let tech = class_at(world, unit_type).filter(|c| c.wall())?.technology();
+        let class = class_at(world, unit_type).filter(|c| c.wall())?;
+        let tech = world.technology_of(world.player_by_handle(g.me_handle.0), class.unit_class());
         let tiles = tiles?;
         order_tiles(world, &g, &tiles)?;
         // EEPlanWall pays for individual pieces. A wall technology does
@@ -3313,7 +3319,7 @@ fn lua_wall(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let m = message(
         EEMessageID::kMessageBuildWall,
         Execution::Selection,
-        &[V::P(x1 as f32, y1 as f32), V::P(x2 as f32, y2 as f32), V::I(tech), V::I(me_id)],
+        &[V::P(x1 as f32, y1 as f32), V::P(x2 as f32, y2 as f32), V::I(tech.into()), V::I(me_id)],
     );
     run(&g, s, &m, true);
     done(l, &g, s, "wall", unit_type, x1 * 10000 + y1)
