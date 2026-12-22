@@ -10,7 +10,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_ulong and c_long are u64 and i64 on LP64
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::Write;
 use std::sync::{Mutex, OnceLock};
 
@@ -21,7 +21,6 @@ use crate::gfx::fill::{EeGfxFillObject, EeGfxFillUnit};
 use ee_sim::geom::graphic_store::{EeGameGraphicObject, GraphicLibrary};
 use ee_sim::geom::model_handle::ModelHandle;
 
-use crate::renderer::terrain_state::texture_key;
 use crate::renderer::textures::AnimatedTextureId;
 
 /// The record's tag ('RFIL').
@@ -309,13 +308,13 @@ pub fn pool_index(entry: Option<impl PoolSlot>, count: usize) -> i32 {
 /// by id, which differs between runs: a texture is named by its lowest pool index among its entries, and the textures
 /// are written in that order (a stable sort: each texture's entries keep the map's order).
 pub fn texture_map<S: PoolSlot>(w: &mut Writer, entries: &[EeGfxRfilPair<S>], count: usize) {
-    let mut names: BTreeMap<usize, i32> = BTreeMap::new();
+    let mut names: HashMap<_, i32> = HashMap::new();
     let indices: Vec<i32> = entries.iter().map(|p| pool_index(Some(p.slot), count)).collect();
     for (pair, &index) in entries.iter().zip(&indices) {
-        names.entry(texture_key(pair.texture)).and_modify(|n| *n = (*n).min(index)).or_insert(index);
+        names.entry(pair.texture).and_modify(|n| *n = (*n).min(index)).or_insert(index);
     }
     let mut out: Vec<(i32, i32)> =
-        entries.iter().zip(&indices).map(|(pair, &index)| (names[&texture_key(pair.texture)], index)).collect();
+        entries.iter().zip(&indices).map(|(pair, &index)| (names[&pair.texture], index)).collect();
     out.sort_by_key(|e| e.0);
     w.u32(out.len() as u32);
     for (name, index) in out {

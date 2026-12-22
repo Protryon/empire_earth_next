@@ -214,7 +214,13 @@ fn facts(
 }
 
 /// The effect queued on queue `index` under `texture` (as its queue operation would).
-fn queue_push(token: EffectScope<'_>, index: u32, texture: u64, e: EffectRef<'_>, sim_world: &ee_sim::World) {
+fn queue_push(
+    token: EffectScope<'_>,
+    index: u32,
+    texture: Option<AnimatedTextureId>,
+    e: EffectRef<'_>,
+    sim_world: &ee_sim::World,
+) {
     let g = facts(token, e, EeGfxEffect3DOp::Queue, sim_world);
     fx(e, |o| queue_snapshot(token, e, o, g, vec![(index, texture)], sim_world));
 }
@@ -450,7 +456,7 @@ fn queued_effect_and_group_color_hold_retired_rows_until_last_replay() {
         world: &ee_sim::world::WorldRead::unpublished_for(&owner),
         session: session.effect_resources(),
     };
-    loaded.mTextures[0] = crate::renderer::textures::AnimatedTextureId::from_raw(0x7100);
+    loaded.mTextures[0] = AnimatedTextureId::from_raw(0x7100);
     let mut rows = ee_sim::geom::graphic_store::GraphicTable::default();
     let handle = rows.push(crate::gfx::effect_reads::tests::graphic_allocation(*loaded), &session.collision);
     session.graphics.retire(session.graphics.replace(rows, |_| {}));
@@ -461,7 +467,10 @@ fn queued_effect_and_group_color_hold_retired_rows_until_last_replay() {
         o.head.graphic_object = handle as u64;
         o.head.unit_model = handle as u64;
         o.parts.push(Part { object: handle as u64, ..Default::default() });
-        queue.push(0x7100, Arc::new(QueuedEffect::snapshot(token, e, o, Default::default(), sim_world)));
+        queue.push(
+            AnimatedTextureId::from_raw(0x7100),
+            Arc::new(QueuedEffect::snapshot(token, e, o, Default::default(), sim_world)),
+        );
         o.head.graphic_object = 0;
         o.head.unit_model = 0;
         o.parts.clear();
@@ -476,13 +485,13 @@ fn queued_effect_and_group_color_hold_retired_rows_until_last_replay() {
     assert!(session.graphics.take_retired().is_empty());
     fx(e, |o| {
         o.head.graphic_object = handle as u64;
-        queue_snapshot(token, e, o, Default::default(), vec![(4, 0x7100)], sim_world);
+        queue_snapshot(token, e, o, Default::default(), vec![(4, AnimatedTextureId::from_raw(0x7100))], sim_world);
         assert_eq!(o.queued_draws, 0, "a stale lookup cannot enqueue another draw");
         o.head.graphic_object = 0;
     });
     let snapshot = &queue.groups[0].1[0];
     for pin in [&snapshot.graphic_object, &snapshot.unit_model, &snapshot.parts[0].1] {
-        assert_eq!(pin.as_ref().unwrap().texture(0), crate::renderer::textures::AnimatedTextureId::from_raw(0x7100));
+        assert_eq!(pin.as_ref().unwrap().texture(0), AnimatedTextureId::from_raw(0x7100));
     }
     effects(graphics).queues.lock()[4] = queue;
     effects(graphics).reset_queues();
@@ -507,7 +516,7 @@ fn repeated_icon_frames_keep_the_loaded_texture_and_physics_seed() {
         world: &ee_sim::world::WorldRead::unpublished_for(&owner),
         session: session.effect_resources(),
     };
-    loaded.mTextures[0] = crate::renderer::textures::AnimatedTextureId::from_raw(0x7100);
+    loaded.mTextures[0] = AnimatedTextureId::from_raw(0x7100);
     let mut rows = ee_sim::geom::graphic_store::GraphicTable::default();
     let handle = rows.push(crate::gfx::effect_reads::tests::graphic_allocation(*loaded), &session.collision);
     session.graphics.retire(session.graphics.replace(rows, |_| {}));
@@ -533,7 +542,7 @@ fn repeated_icon_frames_keep_the_loaded_texture_and_physics_seed() {
     for _ in 0..3 {
         with_ask(e, EeGfxEffect3DOp::Queue, |ask, _| {
             a_queue_screen(token, ask, 4);
-            assert_eq!(ask.pending_queues.take(), [(4, 0x7100)]);
+            assert_eq!(ask.pending_queues.take(), [(4, AnimatedTextureId::from_raw(0x7100))]);
         });
         assert_eq!(sim_world.gameplay_seed(), seed);
     }
@@ -979,17 +988,23 @@ fn the_render_queues_keep_queue_order_not_texture_address_order_and_release_thei
     for x in [e, f] {
         x.begin(EffectKind(0x24));
     }
-    queue_push(token, 1, 0x300, e, sim_world);
-    queue_push(token, 1, 0x100, f, sim_world);
-    queue_push(token, 1, 0x300, f, sim_world);
+    queue_push(token, 1, AnimatedTextureId::from_raw(0x300), e, sim_world);
+    queue_push(token, 1, AnimatedTextureId::from_raw(0x100), f, sim_world);
+    queue_push(token, 1, AnimatedTextureId::from_raw(0x300), f, sim_world);
     assert_eq!((fx(e, |o| o.queued_draws), fx(f, |o| o.queued_draws)), (1, 2));
-    let order: Vec<(u64, Vec<EffectId>)> = effects(graphics).queues.lock()[1]
+    let order: Vec<(Option<AnimatedTextureId>, Vec<EffectId>)> = effects(graphics).queues.lock()[1]
         .groups
         .iter()
         .map(|(t, d)| (*t, d.iter().map(|q| q.effect).collect()))
         .collect();
     // the first-queued texture's group first, though its address is the higher (address order lost the crater glow)
-    assert_eq!(order, vec![(0x300, vec![e.id(), f.id()]), (0x100, vec![f.id()])]);
+    assert_eq!(
+        order,
+        vec![
+            (AnimatedTextureId::from_raw(0x300), vec![e.id(), f.id()]),
+            (AnimatedTextureId::from_raw(0x100), vec![f.id()])
+        ]
+    );
     // SAFETY: the queued effects' references
     effects(graphics).clear_queues(None, sim_world);
     assert_eq!((fx(e, |o| o.head.references), fx(f, |o| o.head.references)), (1, 1));
@@ -1027,7 +1042,7 @@ fn queued_effects_snapshot_record_and_parts_so_post_queue_mutations_do_not_race_
             done: false,
         })
     });
-    queue_push(token, 4, 0x500, e, sim_world);
+    queue_push(token, 4, AnimatedTextureId::from_raw(0x500), e, sim_world);
 
     // Mutate live effect state as physics `Step` does concurrently with Pass 2/3 draw.
     fx(e, |o| o.record.position = Ge3DPoint { x: 99.0, y: 99.0, z: 99.0 });
@@ -1070,8 +1085,8 @@ fn skipped_immediate_and_delayed_frames_retire_units_in_the_same_order() {
         e.join_list(regions(), 1, 1);
         assert_eq!(region(graphics, 1, 1), [e.id()]);
         if queued {
-            queue_push(token, 1, 0x300, e, sim_world);
-            queue_push(token, 2, 0x300, e, sim_world);
+            queue_push(token, 1, AnimatedTextureId::from_raw(0x300), e, sim_world);
+            queue_push(token, 2, AnimatedTextureId::from_raw(0x300), e, sim_world);
             if !delayed {
                 effects(graphics).clear_queues(None, sim_world);
             }

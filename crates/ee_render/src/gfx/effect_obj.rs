@@ -242,7 +242,7 @@ pub struct EeGfxEffectAsk<'e> {
     pub(crate) tick: Option<EeGfxEffectTick>,
     /// Sampled during aim, placed only after the parent releases its arena borrow.
     pub(crate) impact_at: std::cell::Cell<Option<Ge3DPoint>>,
-    pub(crate) pending_queues: RefCell<Vec<(u32, u64)>>,
+    pub(crate) pending_queues: RefCell<Vec<(u32, Option<AnimatedTextureId>)>>,
     pub(crate) head: RefCell<EeGfxEffectHead>,
     pub(crate) parts: RefCell<Vec<Part>>,
     pub(crate) farm: RefCell<Option<Box<ee_sim::geom::farm::FarmGeometry>>>,
@@ -1547,14 +1547,14 @@ pub(super) fn a_effect_queue(
 pub(super) fn a_queue(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index: u32) {
     let g = ask.head().graphic_effect;
     let object = token.graphic(g).object();
-    let texture = object.and_then(|o| o.texture((ask.effect.world().screen)(false) as usize)).map_or(0, |t| t.to_raw());
+    let texture = object.and_then(|o| o.texture((ask.effect.world().screen)(false) as usize));
     ask.pending_queues.borrow_mut().push((index, texture));
 }
 /// Icon setup already selected and loaded the object. Drawing another
 /// frame must neither reroll its material nor advance the physics stream.
 pub(super) fn a_queue_screen(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index: u32) {
     let object = Gobj::of(&token.session.graphics, ask.head().graphic_object as usize);
-    let texture = object.and_then(|o| o.texture((ask.effect.world().screen)(true) as usize)).map_or(0, |t| t.to_raw());
+    let texture = object.and_then(|o| o.texture((ask.effect.world().screen)(true) as usize));
     ask.pending_queues.borrow_mut().push((index, texture));
 }
 /// the graphic object is `GetGraphicObject()`; its `LoadMedia`
@@ -1770,23 +1770,13 @@ pub(crate) fn decal_host(token: EffectScope<'_>) -> crate::gfx::effect_placement
     crate::gfx::effect_placement::EeGfxDecalHost { token }
 }
 
-/// The game's manager's effect after the one under store key `key` (0: its first), 0 past its last.
-pub(crate) fn current_next(token: EffectScope<'_>, key: usize) -> usize {
-    let Some(m) = crate::gfx::manager_obj::current(token) else { return 0 };
-    let next = match EffectId::from_key(key) {
+/// The game's manager's effect after `effect` (none: its first), none past its last.
+pub(crate) fn current_next(token: EffectScope<'_>, effect: Option<EffectId>) -> Option<EffectId> {
+    let m = crate::gfx::manager_obj::current(token)?;
+    match effect {
         None => m.first(),
         Some(e) => m.next(e),
-    };
-    next.map_or(0, EffectId::key)
-}
-
-/// `f` over the record of the effect under store key `key` (`None`: no such effect).
-pub(crate) fn with_key_record<R>(
-    token: EffectScope<'_>,
-    key: usize,
-    f: impl FnOnce(&mut EeGfxEffectRecord) -> R,
-) -> Option<R> {
-    with_record(token.effects().at(EffectId::from_key(key)?), f)
+    }
 }
 
 /// the rain's three sound objects' media (`EEE3DRain::Virtual64`)
@@ -1959,7 +1949,7 @@ fn lend<'e>(
 }
 
 /// The lent members back in the effect; the render queues the operation asked for.
-fn restore(fx: &mut Effect, ask: EeGfxEffectAsk) -> Vec<(u32, u64)> {
+fn restore(fx: &mut Effect, ask: EeGfxEffectAsk) -> Vec<(u32, Option<AnimatedTextureId>)> {
     fx.head = ask.head.into_inner();
     fx.parts = ask.parts.into_inner();
     fx.farm = ask.farm.into_inner();
@@ -2170,11 +2160,11 @@ fn draw_copy(r: &mut EeGfxEffectRecord) -> EeGfxEffectRecord {
 /// order their texture was first queued and each group's effects in queue order.
 #[derive(Debug, Default)]
 pub(crate) struct RenderQueue {
-    groups: Vec<(u64, VecDeque<Arc<QueuedEffect>>)>,
+    groups: Vec<(Option<AnimatedTextureId>, VecDeque<Arc<QueuedEffect>>)>,
 }
 
 impl RenderQueue {
-    fn push(&mut self, texture: u64, entry: Arc<QueuedEffect>) {
+    fn push(&mut self, texture: Option<AnimatedTextureId>, entry: Arc<QueuedEffect>) {
         match self.groups.iter_mut().find(|(t, _)| *t == texture) {
             Some((_, effects)) => effects.push_back(entry),
             None => self.groups.push((texture, VecDeque::from([entry]))),
@@ -2201,7 +2191,7 @@ fn queue_snapshot(
     e: EffectRef<'_>,
     fx: &mut Effect,
     g: EeGfxGraphicFacts,
-    pending: Vec<(u32, u64)>,
+    pending: Vec<(u32, Option<AnimatedTextureId>)>,
     sim_world: &ee_sim::World,
 ) {
     let snapshot = QueuedEffect::snapshot(token, e, fx, g, sim_world);
@@ -2481,12 +2471,12 @@ pub fn queues_draw(system: &mut System, pass: u32) {
         _ => EeGfxEffect3DOp::DrawPass6,
     };
     let effects = system.renderer().media().effects.clone();
-    let entries: Vec<(u64, Vec<Arc<QueuedEffect>>)> =
+    let entries: Vec<(Option<AnimatedTextureId>, Vec<Arc<QueuedEffect>>)> =
         effects.queues.lock()[index].groups.iter().map(|(t, d)| (*t, d.iter().cloned().collect())).collect();
     let world = effects.world();
     for (texture, queued_effects) in entries {
         if pass != 3 {
-            let texture = resolve_texture(AnimatedTextureId::from_raw(texture));
+            let texture = resolve_texture(texture);
             system.renderer().effect_batches_mut().begin(texture);
         }
         for queued in &queued_effects {

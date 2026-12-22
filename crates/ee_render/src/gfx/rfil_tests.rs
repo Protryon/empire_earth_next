@@ -1,5 +1,5 @@
 use super::*;
-use crate::renderer::terrain_state::texture_of_key;
+use crate::renderer::textures::AnimatedTextureId;
 
 #[test]
 fn fnv_and_names() {
@@ -50,7 +50,7 @@ fn pool_indices() {
 #[test]
 fn texture_maps_name_keys_by_their_lowest_entry() {
     // key 0x9 (entries 3, 1) and key 0x5 (entry 2), in the map's (id) order: 0x5 first
-    let entry = |key, slot| EeGfxRfilPair { texture: texture_of_key(key), slot: UnitSlot(slot) };
+    let entry = |key, slot| EeGfxRfilPair { texture: AnimatedTextureId::from_raw(key), slot: UnitSlot(slot) };
     let entries = [entry(0x5, 2), entry(0x9, 3), entry(0x9, 1)];
     let mut w = Writer::default();
     texture_map(&mut w, &entries, 4);
@@ -78,7 +78,7 @@ fn a_frame_of_objects_writes_its_keys_pools_and_lists() {
         gap: [0; 3],
     };
     let shadows = [shadow];
-    let map = [EeGfxRfilPair { texture: texture_of_key(0x77), slot: ObjectSlot(0) }];
+    let map = [EeGfxRfilPair { texture: AnimatedTextureId::from_raw(0x77), slot: ObjectSlot(0) }];
     let selected = [ObjectSlot(0)];
     let ids: [u32; 2] = [5, 9];
     let mut object_maps: [EeGfxRfilPairs<ObjectSlot>; 3] = Default::default();
