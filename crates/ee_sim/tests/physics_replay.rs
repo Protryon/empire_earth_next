@@ -5,7 +5,7 @@ pub mod climate;
 #[path = "../examples/support/physics.rs"]
 mod physics;
 use ee_base::random::RandomStream;
-use ee_sim::app::{active::StepList, active_ffi::active_set_list_in};
+use ee_sim::app::{active::StepList, active_ffi::active_set_list_in, capture::Writer};
 use ee_sim::ids::PlayerId;
 use ee_sim::units::physics_tick::CivNotice;
 use ee_sim::units::tick_driver::{CivilizationInputs, TickDriver, WeatherManager};
@@ -258,12 +258,14 @@ fn restored_units_step_backwards_through_the_saved_order() {
     // timers would end with the same values in either traversal direction.
     let tag = u32::from_le_bytes(*b"USTM");
     let shared = restored.store.shared();
-    shared.recording.attach(BufWriter::new(file), &[]).unwrap();
+    let records = shared.recording.connect().unwrap();
+    let writer = std::thread::spawn(move || Writer::new(BufWriter::new(file), &[]).run(records));
     shared.recording.only(&[tag]);
     let frame = restored.step(false);
     shared.recording.flush().unwrap();
     drop(shared);
     drop(restored);
+    writer.join().unwrap();
     let bytes = fs::read(&trace.0).unwrap();
 
     // The rotting leaf records kind, unit ID, previous time, tick and new time.

@@ -64,6 +64,8 @@ pub struct World {
     /// Non-owning addresses of players staged in `EEGameState` during map generation or save loading,
     /// before `set_player` transfers ownership into `players`.
     staging_players: [usize; PlayerId::MAX_SLOTS],
+    /// The capture's open scopes. They span games with the recording.
+    pub(crate) capture_scopes: crate::app::capture::Scopes,
     /// Computer-player experiment timers and resource-claim state (moved from `cp::timers::STATE`).
     pub cp_timers: crate::cp::timers::State,
 
@@ -311,6 +313,7 @@ impl World {
             area_templates: Default::default(),
             tech: crate::tech::store::TechStore::default(),
             doppelgangers: Arena::new(),
+            capture_scopes: Default::default(),
             restorables: Default::default(),
             ghosts: Arena::new(),
             atcs: Arena::new(),

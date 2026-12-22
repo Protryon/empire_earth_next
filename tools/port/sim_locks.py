@@ -40,9 +40,8 @@ LOCK = re.compile(
     r'|Condvar|Barrier|Semaphore|Spin[Ll]ock|ArcSwap\w*|arc_swap)\b')
 
 ALLOWED = {
-    'app/capture.rs': 3,
+    'app/capture.rs': 1,
     'app/minimap_state.rs': 7,
-    'app/sight_capture.rs': 2,
     'geom/collision.rs': 3,
     'geom/graphic_store.rs': 8,
     'geom/model_library.rs': 8,

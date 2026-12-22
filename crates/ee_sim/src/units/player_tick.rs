@@ -254,7 +254,7 @@ impl super::player::PlayerQuery for ViewedUnits {
     fn read(self, world: &crate::World, player: u64) -> Self::Output {
         let player = world.player_by_handle(player);
         if let Self::Begin(time) = self {
-            crate::app::player_capture::capture_player_state(&world.shared.recording, player, time);
+            crate::app::player_capture::capture_player_state(world, player, time);
         }
         let Some(p) = player else { return (false, false) };
         let alone = |unit: usize| {

@@ -32,6 +32,15 @@ pub(crate) fn check_capture(
     }
 }
 
+/// Start the thread that writes the session's capture. It ends with the recording.
+fn write_capture(recording: &ee_sim::app::capture::Recording, file: std::fs::File, full_tags: Vec<u32>) {
+    let records = recording.connect().expect("a new session's recording");
+    std::thread::Builder::new()
+        .name("capture".into())
+        .spawn(move || ee_sim::app::capture::Writer::new(std::io::BufWriter::new(file), &full_tags).run(records))
+        .expect("capture thread");
+}
+
 fn owned_world(graphics: &ee_render::renderer::system::Graphics) -> WorldStore {
     // Install the renderer's cache before loading any model definitions.
     let media = graphics.media();
@@ -48,10 +57,9 @@ fn owned_world(graphics: &ee_render::renderer::system::Graphics) -> WorldStore {
                 std::env::var_os(format!("EE_SIM_CAPTURE_{name}_FULL")).map(|_| u32::from_le_bytes(*tag))
             })
             .collect();
-        let result = std::fs::File::create(&path)
-            .and_then(|file| world.shared.recording.attach(std::io::BufWriter::new(file), &full_tags));
-        if let Err(error) = result {
-            eprintln!("Could not open simulation capture {path:?}: {error}");
+        match std::fs::File::create(&path) {
+            Ok(file) => write_capture(&world.shared.recording, file, full_tags),
+            Err(error) => eprintln!("Could not open simulation capture {path:?}: {error}"),
         }
     }
     let heap = pool_off(std::env::var_os("EE_UNIT_POOL").as_ref().map(|v| v.as_encoded_bytes()));

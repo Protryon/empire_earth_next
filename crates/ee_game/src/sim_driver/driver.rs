@@ -378,7 +378,7 @@ impl Driver {
     }
 
     /// Flush the driver files before the recording and host streams. The
-    /// recording has its own stream lock, so release the output lock first.
+    /// recording waits for its writer, so release the output lock first.
     fn flush_outputs(&self, mut exit_status: i32) -> i32 {
         if let Some(tape) = &self.input_tape {
             exit_status = trace_status(exit_status, "input tape", tape.flush());

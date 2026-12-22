@@ -3,8 +3,8 @@
 //! EECPPlaceCapture.cpp).
 //!
 //! Every entry point of EECPPlacement, EECPResourceCenter and their free functions opens a PLCE scope; every
-//! EEComputerPlayer event a CPEV scope. Each recording tracks open scopes by kind and thread: only the outermost scope of a
-//! thread records. When it closes, one record holds the method, the player id, the words the call added (inputs,
+//! EEComputerPlayer event a CPEV scope. The World tracks open scopes by kind: only the outermost scope
+//! records. When it closes, one record holds the method, the player id, the words the call added (inputs,
 //! outputs, the placement's state, the centres' digest) and, for CPEV, the computer player's state. CPEV records only
 //! on the thread that runs the computer players' Update (noted at its first call); the interface thread asks some of
 //! them too, at its own times. Off (no capture file), no scope is allocated.
@@ -13,7 +13,6 @@
 
 use crate::app::capture::Recording;
 use crate::cp::Selection;
-use std::collections::HashSet;
 use std::sync::Arc;
 use std::thread::ThreadId;
 
@@ -23,21 +22,35 @@ use super::placement::placement_digest;
 use crate::app::capture_record::{self, FNV_BASIS};
 use crate::world::player::Player;
 
-/// Only the outer scope owns an entry. Nested calls receive None and leave it untouched.
-#[derive(Default)]
+/// Only the outer scope of a kind is open. Nested calls receive None and leave it untouched.
+#[derive(Debug, Default)]
 pub(crate) struct Scopes {
     event_thread: Option<ThreadId>,
-    open: HashSet<(ThreadId, bool)>,
+    placement: bool,
+    event: bool,
 }
 
 impl Scopes {
-    fn enter(&mut self, events: bool, thread: ThreadId) -> bool {
-        (!events || self.event_thread == Some(thread)) && self.open.insert((thread, events))
+    fn open(&mut self, events: bool) -> &mut bool {
+        if events {
+            &mut self.event
+        } else {
+            &mut self.placement
+        }
     }
 
-    fn leave(&mut self, events: bool, thread: ThreadId) {
-        self.open.remove(&(thread, events));
+    fn enter(&mut self, events: bool, thread: ThreadId) -> bool {
+        (!events || self.event_thread == Some(thread)) && !std::mem::replace(self.open(events), true)
     }
+
+    fn leave(&mut self, events: bool) {
+        *self.open(events) = false;
+    }
+}
+
+/// A scope's record is complete: the next outermost call opens its own.
+fn leave(world: &crate::World, events: bool) {
+    world.capture_scopes.placement.borrow_mut().leave(events);
 }
 
 /// `EECaptureTag`: the four characters as a little-endian word.
@@ -45,7 +58,7 @@ const fn tag(name: &[u8; 4]) -> u32 {
     u32::from_le_bytes(*name)
 }
 
-/// An open scope that records (one exists only while the capture is on and the scope is its thread's outermost).
+/// An open scope that records (one exists only while the capture is on and the scope is its kind's outermost).
 pub struct EeCpPlaceScope {
     owner: Arc<Recording>,
     player: u64,
@@ -138,7 +151,7 @@ pub(crate) fn scope_begin_in(
     sim_world: &crate::World,
 ) -> Option<EeCpPlaceScope> {
     let mut unit_id = None;
-    let mut scope = begin(owner, player, method, events, || {
+    let mut scope = begin(sim_world, owner, player, method, events, || {
         with_player_in(
             world,
             player,
@@ -157,13 +170,14 @@ pub(crate) fn scope_begin_in(
 }
 
 fn begin(
+    world: &crate::World,
     owner: &Arc<Recording>,
     player: u64,
     method: u32,
     events: bool,
     player_id: impl FnOnce() -> Option<u32>,
 ) -> Option<EeCpPlaceScope> {
-    if !owner.with_placement(|scopes| scopes.enter(events, std::thread::current().id()))? {
+    if !owner.active() || !world.capture_scopes.placement.borrow_mut().enter(events, std::thread::current().id()) {
         return None;
     }
     Some(EeCpPlaceScope {
@@ -184,7 +198,9 @@ pub(crate) fn placement_in(
     player: u64,
     method: u32,
 ) -> Option<EeCpPlaceScope> {
-    begin(recording, player, method, false, || super::Owner::Installed(player).select_in(world).map(Player::raw_id))
+    begin(world, recording, player, method, false, || {
+        super::Owner::Installed(player).select_in(world).map(Player::raw_id)
+    })
 }
 
 /// Open on the issuing world. Keep the scope until the final event edit.
@@ -194,7 +210,9 @@ pub(super) fn event_in(
     player: u64,
     method: u32,
 ) -> Option<EeCpPlaceScope> {
-    begin(recording, player, method, true, || super::Owner::Installed(player).select_in(world).map(Player::raw_id))
+    begin(world, recording, player, method, true, || {
+        super::Owner::Installed(player).select_in(world).map(Player::raw_id)
+    })
 }
 
 pub(crate) fn scope_end_in(
@@ -205,7 +223,7 @@ pub(crate) fn scope_end_in(
 ) {
     let Some(mut s) = scope else { return };
     debug_assert_eq!(events, s.events);
-    s.owner.with_placement(|scopes| scopes.leave(s.events, std::thread::current().id()));
+    leave(sim_world, s.events);
     if s.events {
         with_player_in(
             world,
@@ -222,23 +240,18 @@ pub(crate) fn scope_end_in(
 }
 
 impl EeCpPlaceScope {
-    pub(super) fn cancel(self) {
-        self.owner.with_placement(|scopes| scopes.leave(self.events, std::thread::current().id()));
-    }
-
     pub(crate) fn finish_event(mut self, world: &crate::World) {
         debug_assert!(self.events);
-        self.owner.with_placement(|scopes| scopes.leave(true, std::thread::current().id()));
+        leave(world, true);
         if let Some(player) = super::Owner::Installed(self.player).select_in(world) {
             self.player_state(player);
         }
         record(self).commit();
     }
 
-    pub(crate) fn finish_placement(mut self, placement: Option<&super::placement::EeCpPlacementObj>) {
+    pub(crate) fn finish_placement(self, world: &crate::World) {
         debug_assert!(!self.events);
-        self.state(placement);
-        self.owner.with_placement(|scopes| scopes.leave(false, std::thread::current().id()));
+        leave(world, false);
         record(self).commit();
     }
 
@@ -267,10 +280,10 @@ impl EeCpPlaceScope {
 
 /// Notes the thread that runs the computer players' Update (CPEV records only there): its first call while the
 /// capture is on.
-pub fn ee_cp_capture_thread(owner: &Recording) {
-    owner.with_placement(|scopes| {
-        scopes.event_thread.get_or_insert_with(|| std::thread::current().id());
-    });
+pub fn ee_cp_capture_thread(world: &crate::World) {
+    if world.shared.recording.active() {
+        world.capture_scopes.placement.borrow_mut().event_thread.get_or_insert_with(|| std::thread::current().id());
+    }
 }
 
 #[cfg(test)]
@@ -294,11 +307,12 @@ mod tests {
         assert!(!scopes.enter(false, thread));
         assert!(scopes.enter(true, thread));
         assert!(!scopes.enter(true, other));
+        scopes.leave(false);
         assert!(scopes.enter(false, other));
-        scopes.leave(false, thread);
-        assert!(scopes.enter(false, thread));
         assert!(!scopes.enter(true, thread));
-        assert!(!scopes.enter(false, other));
+        scopes.leave(true);
+        assert!(!scopes.enter(true, other));
+        assert!(scopes.enter(true, thread));
     }
 
     #[test]
@@ -328,10 +342,10 @@ mod tests {
     #[test]
     fn nested_borrowed_events_keep_the_outer_capture_only() {
         let world = crate::World::new();
-        let recording = Arc::new(Recording::default());
+        let recording = world.shared.recording.clone();
         recording.attach(std::io::sink(), &[]).unwrap();
         assert!(event_in(&world, &recording, 0, 1).is_none());
-        ee_cp_capture_thread(&recording);
+        ee_cp_capture_thread(&world);
         let outer = event_in(&world, &recording, 0, 1).unwrap();
         assert!(event_in(&world, &recording, 0, 2).is_none());
         outer.finish_event(&world);
@@ -347,8 +361,8 @@ mod tests {
         assert_eq!(outer.player_id, u32::MAX);
         assert!(placement_in(&world, &recording, 0, 3).is_none());
         assert!(placement_in(&world, &recording, 0, 4).is_none());
-        outer.finish_placement(None);
-        placement_in(&world, &recording, 0, 5).unwrap().finish_placement(None);
+        outer.finish_placement(&world);
+        placement_in(&world, &recording, 0, 5).unwrap().finish_placement(&world);
     }
 
     #[test]

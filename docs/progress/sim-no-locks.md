@@ -25,6 +25,8 @@ still name a lock, and its numbers only go down. `--list` prints every site. At 
 | `app/minimap.rs` | terrain pixels of a map already taken out by its visitor | a cell of the map |
 | `app/ghosts.rs` | a section around walks over the placement ghosts | `WorldCell::ghost_section` in `ee_game`, its only user |
 | `tech/calamity_record.rs` classes | the calamity classes, replaced at a db load | `World::calamity_classes`, which `World::clear` keeps |
+| `app/capture.rs` stream | the capture's file, filters and folded batches | `Recording` sends each record in order through a bounded channel. `capture::Writer` applies the filters, folds the batches and writes, on a thread `ee_game` starts (`sim_world::write_capture`). `Recording::flush` waits for it before a divergence or the end of a run exits |
+| `app/capture.rs` scopes, `app/sight_capture.rs` | which outermost sight, placement and economy operations are open, by thread | `World::capture_scopes`, closed with the World in hand. One World runs one operation at a time, so only the threads that own a tick are still told apart |
 | `tech/calamity_record.rs` cast heads | one cast's record, published to `ee_game` under an opaque key | `World::active_casts` owns the active and the starting casts. A handle names one cast in its World, and `ee_game` finds the record in the World it is passed. A load's repaired casts stay in `RepairedCasts` until they are installed |
 
 The effect seeds are atomics because `SharedWorld` is behind an `Arc`. Each is one value stepped in one operation and
@@ -43,7 +45,7 @@ Ordered by what to take next. "Threads" is who really touches it.
 | Where | What it guards | Threads | Replacement |
 |---|---|---|---|
 | `ee_base::random::RandomStream` (`SharedWorld::random`) | the gameplay random state and its trace. The mutex is in `ee_base`; the check counts it with the types `ee_sim` takes from lower crates (`LOWER` in `sim_locks.py`). Every gameplay draw takes it | simulation only | the generator as a field of `World`, draws through `&mut World`. About 140 sites, many in `units/`. The trace becomes an output |
-| `app/capture.rs`, `app/sight_capture.rs`, `units/notes/stream.rs`, `units/uu_note.rs` | the capture stream, per-thread scopes and digests | simulation | digests and scopes in World cells, whole records to a writer in `ee_game` through a channel, as the game log does. `unit_notes()` is used all over `units/` |
+| `app/capture.rs` `unit_notes`, `units/notes/stream.rs`, `units/uu_note.rs` | the unit step's digests, and the outermost utility call of each thread | simulation | `Notes` and the open utility call in the World, the utility digest on the capture's writer. The callers are all over `units/`, so after the unit lanes |
 | `world/game_hooks.rs` `WorldStore::arena` | the World between its host's threads | all | below |
 | `units/upgrade_media.rs` | two recursive sections, and a wait for a load another thread began | simulation, preloader, editor load | the sections and the wait in `ee_game`. The World keeps the pending flags |
 | `world/game_hooks.rs` `rts_record`, `world_record`; `world/view/header.rs` | plain copies of world settings | simulation, UI, network, graphics | World fields, published to `ee_game` once a tick |
