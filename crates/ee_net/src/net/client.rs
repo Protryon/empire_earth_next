@@ -462,10 +462,6 @@ impl<H: ClientHost> Client<H> {
         self.host.msg_reference(m);
     }
 
-    pub fn send_end_connect_message(&self) {
-        self.host.event_set(self.ev(EV_MAIN_END_CONNECT));
-    }
-
     /// `SendExitMessage` and `StopThreads`: the receive thread, then the main thread, told to exit and waited for.
     pub fn stop_threads(&self) {
         self.host.event_set(self.ev(EV_RECEIVE_EXIT));

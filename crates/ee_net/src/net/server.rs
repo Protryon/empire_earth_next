@@ -49,7 +49,7 @@ pub const THREAD_SV_PLAYBACK: u32 = 6;
 pub const THREAD_SV_MAIN: u32 = 7;
 pub const THREAD_SV_SEND: u32 = 8;
 
-// the game states (NEServerGameState)
+// the game states
 pub const STATE_OPEN: u8 = 0;
 pub const STATE_CLOSED: u8 = 1;
 pub const STATE_RUNNING: u8 = 3;
@@ -910,13 +910,6 @@ impl<H: ServerHost> Server<H> {
         self.wait_for_reconnects_time.store(time, SeqCst);
         self.signal(EV_WAIT_FOR_RECONNECTS);
     }
-    /// SendExitMessage: the send thread, then the main thread told to end and waited for
-    pub fn send_exit_message(&self) {
-        self.signal(EV_SEND_EXIT);
-        self.wait_event(EV_SEND_FINISHED, WAIT_INFINITE);
-        self.signal(EV_MAIN_EXIT);
-        self.wait_event(EV_MAIN_FINISHED, WAIT_INFINITE);
-    }
     /// Local connection requests enter the same world callback as remote
     /// requests. Take the reentrant tick lock first on both paths.
     pub(crate) fn with_communications_tick<R>(&self, apply: impl FnOnce() -> R) -> R {
@@ -1673,24 +1666,6 @@ impl<H: ServerHost> Server<H> {
                 _ => {}
             }
         }
-    }
-
-    /// The checksums' state (the tests): "tick:checksum/slot,...;..." then the out-of-sync slots
-    pub fn checks_state(&self) -> String {
-        let c = self.checks();
-        let mut s = String::new();
-        for (t, list) in &c.responses {
-            s += &format!("{t}:");
-            for (i, e) in list.iter().enumerate() {
-                s += &format!("{}{}/{}", if i > 0 { "," } else { "" }, e.0, e.1);
-            }
-            s += ";";
-        }
-        s += " oos";
-        for o in &c.oos_slots {
-            s += &format!(" {o}");
-        }
-        s
     }
 
     /// `f` while another thread holds `s2aw_lock`, as a tick does: it must not wait for it.

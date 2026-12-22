@@ -99,32 +99,6 @@ pub enum NESlot {
     kSlotNone = 0xff,
 }
 
-/// The recorder's mode (ee_net recplay.rs, NERecordPlayback whole in Rust; the game only ever passes)
-/// cbindgen:enum-class=false
-#[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NERecordPlaybackMode {
-    /// messages go straight to the callback
-    kRecordModePassing = 1,
-    kRecordModeRecording = 2,
-    kRecordModePlaying = 3,
-}
-
-/// NESynchronousServer's game state (GetGameState); 2 is compared by EEServer only and stays unnamed
-/// cbindgen:enum-class=false
-#[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NEServerGameState {
-    /// setrilo ne_synchronous.h gameState_ (0 lobby, 1 closed, 3 running, 4 paused); AllowNewPlayers(true); Main start
-    kServerStateOpen = 0,
-    /// setrilo ne_synchronous.h gameState_ (0 lobby, 1 closed, 3 running, 4 paused); AllowNewPlayers(false)
-    kServerStateClosed = 1,
-    /// setrilo ne_synchronous.h gameState_ (0 lobby, 1 closed, 3 running, 4 paused); Main: mStartGameEvent
-    kServerStateRunning = 3,
-    /// setrilo ne_synchronous.h gameState_ (0 lobby, 1 closed, 3 running, 4 paused); Main: mPauseGameEvent
-    kServerStatePaused = 4,
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -137,8 +111,6 @@ mod tests {
             (NEConnectionResult::kConnectionGameInProgressAsSent as u32, 0x2751),
             (NESlot::kSlotServer as u32, 0xfe),
             (NESlot::kSlotNone as u32, 0xff),
-            (NERecordPlaybackMode::kRecordModePlaying as u32, 3),
-            (NEServerGameState::kServerStatePaused as u32, 4),
         ] {
             assert_eq!(value, original);
         }

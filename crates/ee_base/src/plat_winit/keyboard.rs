@@ -5,7 +5,7 @@ use winit::event::{ElementState, Ime, WindowEvent};
 use winit::keyboard::{Key, KeyCode, ModifiersState, PhysicalKey};
 
 use crate::plat_ui::event::{Event, KeyEvent, Modifiers};
-use crate::plat_ui::keys::{find_scan_code, virtual_key_of, VK_CAPITAL, VK_NUMLOCK, VK_SCROLL};
+use crate::plat_ui::keys::{find_scan_code, virtual_key_of, VK_CAPITAL, VK_NUMLOCK};
 
 // USB keyboard usages used by the game's platform key table. Winit's KeyCode
 // discriminants are private to winit and don't encode the usage numbers.
