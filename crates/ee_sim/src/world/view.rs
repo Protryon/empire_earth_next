@@ -142,6 +142,16 @@ impl WorldPublication {
         }
     }
 
+    /// The header, for an operation that edits the World between its reads.
+    pub(crate) fn header(&self) -> Option<Header> {
+        self.records.as_ref().map(Header::new)
+    }
+
+    /// The records of this publication in the World it belongs to.
+    pub(crate) fn view_in<'a>(&self, world: &'a crate::World) -> Option<WorldView<'a>> {
+        self.header().map(|header| header.of(world))
+    }
+
     pub(crate) fn for_player(player: Option<PlayerView<'_>>) -> Self {
         let records = player.and_then(|p| p.player().published_rts.clone());
         Self { records }
@@ -319,7 +329,12 @@ impl<'w> WorldRead<'w> {
 
     /// The header, for an operation that edits the World between its reads.
     pub fn header(&self) -> Option<Header> {
-        self.publication.records.as_ref().map(Header::new)
+        self.publication.header()
+    }
+
+    /// The published header of `world`, the World of this read.
+    pub fn view_in<'a>(&self, world: &'a crate::World) -> Option<WorldView<'a>> {
+        self.publication.view_in(world)
     }
 
     /// Resolve live links only when the token directly borrows the arena.
