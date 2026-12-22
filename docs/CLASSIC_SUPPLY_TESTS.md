@@ -2588,3 +2588,65 @@ do
 done
 workforce_full armyspace low 508 || exit 1
 ```
+
+## Answering field weapons
+
+Use the spending controls from [the income tests](#spending-during-training).
+Only `militia.lua` changes in the tested seat. The first
+High comparison starts at a verified save. The others start
+in Prehistoric.
+
+```bash
+guns="$income/guns"
+mkdir -p "$guns"
+python3 -I "$runner/local_trial.py" "$guns/replay" --exe "$simLiving" \
+    --source "$income/rematch/syncpay" --incumbent "$danger/old" --candidate-seat 2 \
+    --control "$income/whole-syncpay" --candidate "$moves/fieldgun/classic_lua" \
+    --at-ms 3960000 --until-seconds 7200 || exit 1
+score_income field_saved --trial fieldgun "$guns/replay" || exit 1
+python3 -I "$recipes/defense_window.py" --trial fieldgun "$guns/replay" \
+    > "$guns/field_saved_deaths.csv" || exit 1
+cmp docs/classic_income_field_saved_deaths.csv "$guns/field_saved_deaths.csv" || exit 1
+rg ' (5815313|5824262|5854130) .*16780680| 5854130 p1 cp unit.death unit=gun_spear04_stone_thrower' "$guns/replay/game.log"
+
+field_pairs() {
+    local tag=$1
+    shift
+    python3 -I "$recipes/granary_pairs.py" --label "$tag" --module militia.lua "$@" \
+        --positions "$guns/$tag.csv" --sites "$guns/$tag-sites.csv" || return 1
+    cmp "docs/classic_income_$tag.csv" "$guns/$tag.csv"
+}
+contacts=()
+for row in 'standrate fieldstand' 'firstdate fielddate'
+do
+    read -r gun_base tag <<< "$row"
+    cp -R "$income/whole-$gun_base" "$guns/whole-$tag" || exit 1
+    cp "$moves/fieldgun/classic_lua/militia.lua" "$guns/whole-$tag/" || exit 1
+    python3 -I "$runner/local_duel.py" "$guns/$tag" --exe "$simLiving" \
+        --incumbent "$danger/old" --candidate "$guns/whole-$tag" --seed 1323416794 --seconds 7200 \
+        --candidate-seat 2 --resources high --opponent-civ "Byzantine Rome" --local-player-limits || exit 1
+    field_pairs "$tag" --pair "$income/rematch/$gun_base" "$guns/$tag" || exit 1
+    contacts+=(--game "$gun_base" "$income/rematch/$gun_base" --game "$tag" "$guns/$tag")
+done
+for tag in regularfield fieldsync
+do
+    if [[ $tag == regularfield ]]; then
+        gun_root="$backup/low"; gun_base=backupgrain; seeds=(508 510 517); table=field_contacts
+    else
+        gun_root="$income"; gun_base=syncpay; seeds=(506 517 519); table=field_contacts_low
+        contacts=()
+    fi
+    cp -R "$gun_root/$gun_base-seat" "$guns/$tag-seat" || exit 1
+    cp "$moves/fieldgun/classic_lua/militia.lua" "$guns/$tag-seat/" || exit 1
+    pairs=()
+    for seed in "${seeds[@]}"
+    do
+        low_start "$tag" "$seed" "$guns" "" || exit 1
+        pairs+=(--pair "$gun_root/$gun_base/$seed" "$guns/$tag/$seed")
+        contacts+=(--game "$gun_base" "$gun_root/$gun_base/$seed" --game "$tag" "$guns/$tag/$seed")
+    done
+    field_pairs "$tag" "${pairs[@]}" || exit 1
+    python3 -I "$recipes/defense_window.py" "${contacts[@]}" > "$guns/$table.csv" || exit 1
+    cmp "docs/classic_income_$table.csv" "$guns/$table.csv" || exit 1
+done
+```
