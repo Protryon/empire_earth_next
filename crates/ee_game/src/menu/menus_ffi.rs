@@ -324,6 +324,10 @@ impl Form {
         }
         Some(r)
     }
+    /// A yes or no read of the shared view.
+    pub(crate) fn view_flag(&mut self, op: u32, a: u32, sim_world: &ee_sim::World) -> bool {
+        self.view(op, a, 0, sim_world).is_some_and(|answer| answer != 0)
+    }
     /// A text, `None` when the host says it is missing (`usize::MAX`).
     pub(crate) fn get_checked(&mut self, which: u32, arg: u32, sim_world: &mut ee_sim::World) -> Option<Vec<u8>> {
         // no form: a model-backed screen's edit box (the chat input's line)
@@ -368,9 +372,7 @@ impl Form {
         self.get_checked(which, arg, sim_world).unwrap_or_default()
     }
     pub(crate) fn put(&mut self, which: u32, arg: u32, text: &[u8], sim_world: &mut ee_sim::World) -> u32 {
-        use crate::menu::save_load::{
-            EE_SCREENS_TEXT_FILE_LIST, EE_SCREENS_TEXT_FORM_EDIT, EE_SCREENS_TEXT_QUESTION_DELETE,
-        };
+        use crate::menu::save_load::EE_SCREENS_TEXT_FILE_LIST;
         if self.0.is_none() && which == EE_SCREENS_TEXT_LABEL {
             if let Some(form) = crate::iced_ui::nav_top_form() {
                 return control_call(form, arg, ControlCall::SetLabel(text)).value();
@@ -380,17 +382,13 @@ impl Form {
             let call = match which {
                 crate::menu::custom_campaign::EE_SCREENS_TEXT_FORM_LIST_APPEND => Some(ControlCall::ListAppend(text)),
                 EE_SCREENS_TEXT_LABEL_LINES => Some(ControlCall::SetLabel(text)),
-                EE_SCREENS_TEXT_FORM_EDIT => Some(ControlCall::SetEdit(text)),
                 // (extension\0directory\0name: the files listed, the name chosen)
                 EE_SCREENS_TEXT_FILE_LIST => {
                     let mut parts = text.split(|&b| b == 0);
                     let (extension, directory) = (parts.next().unwrap_or_default(), parts.next().unwrap_or_default());
-                    let source = crate::iced_ui::nav::FileSource {
-                        directory: directory.to_vec(),
-                        extension: extension.to_vec(),
-                    };
-                    let lines = crate::menu::save_load_ffi::file_lines(&source);
-                    Some(ControlCall::FillFiles { lines, source, select: parts.next().unwrap_or_default() })
+                    let name = parts.next().unwrap_or_default();
+                    crate::menu::save_load_ffi::fill_files(arg >> 16, arg & 0xffff, directory, extension, name);
+                    return 0;
                 }
                 _ => None,
             };
@@ -399,14 +397,9 @@ impl Form {
             }
         }
         if let Some(form) = event_form(self).filter(|&f| model_backed(f)) {
-            // the event's form's label (the lobby's load screen titles form 4) and its file list's delete question
-            match which {
-                EE_SCREENS_TEXT_LABEL => return control_call(form, arg, ControlCall::SetLabel(text)).value(),
-                EE_SCREENS_TEXT_QUESTION_DELETE => {
-                    crate::menu::save_load_ffi::ask_delete(form, arg, text);
-                    return 0;
-                }
-                _ => {}
+            // the event's form's label (the lobby's load screen titles form 4)
+            if which == EE_SCREENS_TEXT_LABEL {
+                return control_call(form, arg, ControlCall::SetLabel(text)).value();
             }
         }
         if let Some(r) = crate::ui_host::game_texts::put(

@@ -16,10 +16,7 @@ use crate::menu::menus::{
     EE_SCREENS_TEXT_CAMPAIGN_DESCRIPTION, EE_SCREENS_TEXT_CAMPAIGN_FIRST, EE_SCREENS_TEXT_CAMPAIGN_NAME,
     EE_SCREENS_TEXT_MESSAGE, EE_SCREENS_TEXT_PLAYER,
 };
-use crate::menu::save_load::{
-    EE_SCREENS_TEXT_LOAD_SAVED_NAME, EE_SCREENS_TEXT_LOAD_SCENARIO_NAME, EE_SCREENS_TEXT_SAVE_ACTION,
-    EE_SCREENS_TEXT_SAVE_MESSAGE, EE_SCREENS_TEXT_SAVE_QUESTION,
-};
+use crate::menu::save_load::{EE_SCREENS_TEXT_LOAD_SAVED_NAME, EE_SCREENS_TEXT_LOAD_SCENARIO_NAME};
 use crate::menu::scenario_screens::{
     EE_SCREENS_TEXT_CS_COMPLETED, EE_SCREENS_TEXT_CS_PROGRESS, EE_SCREENS_TEXT_CS_SCENARIOS,
     EE_SCREENS_TEXT_CS_SCENARIO_NAME, EE_SCREENS_TEXT_MESSAGE_CLOSE_CAMPAIGN,
@@ -217,20 +214,6 @@ pub(crate) fn put<C: Cpp + ?Sized>(
             c.tp_load_scenario_name(Text::of(parts(text)[0]));
             0
         }
-        EE_SCREENS_TEXT_SAVE_MESSAGE => {
-            c.tp_save_message(t);
-            0
-        }
-        EE_SCREENS_TEXT_SAVE_ACTION => {
-            let p = parts(text);
-            c.tp_save_action(Text::of(p[0]), Text::of(p[1]));
-            0
-        }
-        EE_SCREENS_TEXT_SAVE_QUESTION => {
-            // yes: a scenario's save posted (arg), else a game's sent
-            c.tp_save_question((arg != 0) as u32, t);
-            0
-        }
         // the lobby's (lobby_form.rs)
         EE_SCREENS_TEXT_LE_MAP_TYPE => {
             c.tp_le_map_type(t, sim_world);
@@ -334,12 +317,8 @@ mod tests {
     }
 
     #[test]
-    fn the_puts_split_their_parts_and_lines() {
+    fn each_put_is_one_call() {
         let sim_world = &mut ee_sim::World::new();
-        let mut f = Fake::default();
-        put(&mut f, 0x10, EE_SCREENS_TEXT_SAVE_ACTION, 0, b"a\0b", sim_world);
-        put(&mut f, 0x10, EE_SCREENS_TEXT_SAVE_QUESTION, 5, b"s", sim_world);
-        assert_eq!(f.calls(), "tp_save_action(\"a\", \"b\")\ntp_save_question(1, \"s\")");
         for which in [
             EE_SCREENS_TEXT_PLAYER,
             EE_SCREENS_TEXT_RASTERIZER_SETTING,
@@ -356,7 +335,6 @@ mod tests {
             EE_SCREENS_TEXT_CAMPAIGN_FIRST,
             EE_SCREENS_TEXT_LOAD_SAVED_NAME,
             EE_SCREENS_TEXT_LOAD_SCENARIO_NAME,
-            EE_SCREENS_TEXT_SAVE_MESSAGE,
             EE_SCREENS_TEXT_LE_MAP_TYPE,
             EE_SCREENS_TEXT_LE_SEND_MAP_TYPE,
             EE_SCREENS_TEXT_CE_TRANSLATE,

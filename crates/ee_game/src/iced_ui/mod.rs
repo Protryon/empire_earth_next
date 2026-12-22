@@ -829,7 +829,7 @@ pub(crate) fn nav_pop(sim_world: &mut ee_sim::World) -> bool {
     pop_screen(true, sim_world)
 }
 
-/// [`nav_pop`] for a swap (`EE_SCREENS_OP_SWAP_FORM`, the UI thread's swap): the screen below is not activated, as
+/// [`nav_pop`] for a swap (a screen's or the UI thread's): the screen below is not activated, as
 /// the toolkit's `SwapForm` left the form below alone (the main game form's activation would resume the game the
 /// screen's opening paused, between the two screens).
 pub(crate) fn nav_pop_swapped(sim_world: &mut ee_sim::World) -> bool {

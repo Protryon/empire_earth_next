@@ -32,11 +32,6 @@ pub(crate) fn opened(sim_world: &mut ee_sim::World) {
     dispatch(&mut Form::model(), EE_SCREENS_GO_OPEN, sim_world);
 }
 
-/// A yes or no read of the screens' shared view, which the world trace records.
-fn view(form: &mut Form, op: u32, a: u32, world: &ee_sim::World) -> bool {
-    form.view(op, a, 0, world).is_some_and(|answer| answer != 0)
-}
-
 impl OptionsHost for Form {
     fn pause(&mut self) {
         game_calls::pause(&mut Ffi);
@@ -94,16 +89,16 @@ impl OptionsHost for Form {
         ui_objects::in_scenario_editor()
     }
     fn user_paused(&mut self, world: &ee_sim::World) -> bool {
-        view(self, EE_SCREENS_GAME_GO_USER_PAUSED, 0, world)
+        self.view_flag(EE_SCREENS_GAME_GO_USER_PAUSED, 0, world)
     }
     fn resign_hidden(&mut self, world: &ee_sim::World) -> bool {
-        view(self, EE_SCREENS_GAME_GO_HIDE_RESIGN, 0, world)
+        self.view_flag(EE_SCREENS_GAME_GO_HIDE_RESIGN, 0, world)
     }
     fn cannot_exit(&mut self, world: &ee_sim::World) -> bool {
-        view(self, EE_SCREENS_GAME_GO_CANNOT_EXIT, 0, world)
+        self.view_flag(EE_SCREENS_GAME_GO_CANNOT_EXIT, 0, world)
     }
     fn has_briefing_screen(&mut self, world: &ee_sim::World) -> bool {
-        view(self, EE_SCREENS_GAME_GO_FORM_EXISTS, crate::iced_ui::FORM_SCENARIO_INTRO, world)
+        self.view_flag(EE_SCREENS_GAME_GO_FORM_EXISTS, crate::iced_ui::FORM_SCENARIO_INTRO, world)
     }
 
     fn stop_options_blinking(&mut self) {

@@ -2,7 +2,7 @@
 //! Individual controls and their triggers are owned by the screen models.
 
 use crate::menu::menus::*;
-use crate::menu::save_load::{EE_SCREENS_OP_CURRENT_FORM_IS, EE_SCREENS_OP_SWAP_FORM};
+use crate::menu::save_load::EE_SCREENS_OP_CURRENT_FORM_IS;
 
 fn event_group(op: u32, a: u32, b: u32) -> Option<u32> {
     match op {
@@ -28,8 +28,8 @@ pub(crate) fn op(op: u32, a: u32, b: u32, sim_world: &mut ee_sim::World) -> Opti
         return Some(r);
     }
     let r = match op {
-        EE_SCREENS_OP_PUSH | EE_SCREENS_OP_SWAP_FORM => {
-            crate::iced_ui::navigate(a, op == EE_SCREENS_OP_SWAP_FORM, sim_world);
+        EE_SCREENS_OP_PUSH => {
+            crate::iced_ui::navigate(a, false, sim_world);
             0
         }
         EE_SCREENS_OP_POP => {

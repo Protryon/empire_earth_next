@@ -115,18 +115,7 @@ fn the_loads() {
     // the single player load
     let mut f = Fake::default();
     f.out("open_save_game_file", 9).answer("validate_save_game", &[1]);
-    assert_eq!(
-        put(
-            &mut f,
-            FORM,
-            EE_SCREENS_TEXT_LOAD_SAVED_GAME,
-            0,
-            b"g.sav\0Saved Games\\",
-            sim_world,
-            crate::sim_world::cell()
-        ),
-        Some(1)
-    );
+    assert!(load_saved_game(&mut f, b"g.sav", b"Saved Games\\", sim_world, crate::sim_world::cell()));
     assert_eq!(
         f.calls(),
         "open_save_game_file(\"g.sav\", \"Saved Games\\\\\", out)\nspec_open_read(FileHandle(9))\nshim_message_reset()\n\
@@ -139,10 +128,7 @@ fn the_loads() {
     // an invalid one: its reason shown
     let mut f = Fake::default();
     f.out("open_save_game_file", 9);
-    assert_eq!(
-        put(&mut f, FORM, EE_SCREENS_TEXT_LOAD_SAVED_GAME, 0, b"g.sav\0d", sim_world, crate::sim_world::cell()),
-        Some(0)
-    );
+    assert!(!load_saved_game(&mut f, b"g.sav", b"d", sim_world, crate::sim_world::cell()));
     assert_eq!(
         f.log[3..],
         ["validate_save_game(FileHandle(9))", "display_shim_message()", "spec_delete(FileHandle(9))"]
@@ -150,10 +136,7 @@ fn the_loads() {
     // not opened
     let mut f = Fake::default();
     f.out("open_save_game_file", 9).answer("spec_open_read", &[1]);
-    assert_eq!(
-        put(&mut f, FORM, EE_SCREENS_TEXT_LOAD_SAVED_GAME, 0, b"g.sav\0d", sim_world, crate::sim_world::cell()),
-        Some(0)
-    );
+    assert!(!load_saved_game(&mut f, b"g.sav", b"d", sim_world, crate::sim_world::cell()));
     assert_eq!(f.log[2], "spec_delete(FileHandle(9))");
 }
 
@@ -162,18 +145,7 @@ fn the_scenario_intro() {
     let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
     f.answer("header_new", &[5]).out("open_save_game_file", 9);
-    assert_eq!(
-        put(
-            &mut f,
-            FORM,
-            EE_SCREENS_TEXT_SCENARIO_INTRO,
-            0,
-            b"s.scn\0Scenarios\\",
-            sim_world,
-            crate::sim_world::cell()
-        ),
-        Some(2)
-    );
+    assert!(load_intro(&mut f, b"s.scn", b"Scenarios\\", sim_world));
     assert_eq!(
         f.calls(),
         "header_new()\nopen_save_game_file(\"s.scn\", \"Scenarios\\\\\", out)\nheader_set_major(5)\nheader_set_minor(5)\n\
@@ -182,21 +154,14 @@ fn the_scenario_intro() {
     );
     let mut f = Fake::default();
     f.answer("open_save_game_file", &[1]);
-    assert_eq!(
-        put(&mut f, FORM, EE_SCREENS_TEXT_SCENARIO_INTRO, 0, b"s", sim_world, crate::sim_world::cell()),
-        Some(0)
-    );
+    assert!(!load_intro(&mut f, b"s", b"", sim_world));
 }
 
 #[test]
 fn the_file_checks() {
-    let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
     f.answer("spec_new", &[61]);
-    assert_eq!(
-        put(&mut f, FORM, EE_SCREENS_TEXT_FILE_EXISTS, 0, b"a\0b", sim_world, crate::sim_world::cell()),
-        Some(1)
-    );
+    assert!(file_exists(&mut f, b"a", b"b"));
     assert_eq!(
         f.calls(),
         "spec_new()\nspec_set_file(FileHandle(61), \"a\")\nspec_set_directory_startup(FileHandle(61), \"b\")\nspec_open_read(FileHandle(61))\n\
@@ -204,7 +169,7 @@ fn the_file_checks() {
     );
     let mut f = Fake::default();
     f.answer("open_save_game_file", &[1]);
-    assert_eq!(put(&mut f, FORM, EE_SCREENS_TEXT_LOAD_POST, 0, b"a\0b", sim_world, crate::sim_world::cell()), Some(0));
+    assert!(!post_load(&mut f, b"a", b"b"));
 }
 
 #[test]
