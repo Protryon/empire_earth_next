@@ -100,7 +100,7 @@ UI = the UI thread, G = the graphics thread, P = the physics thread, F = the fix
 | `SHELL` | `lobby/shell.rs` | UI, F | nothing | UI state |
 | `LOCK` | `lobby/shell.rs` | UI, G | the game's scene, or its showing | keeps the lobby from opening in the middle of a scene; G can read `SHOWN` once a frame instead. Goes with `RECORDS`: both are in `render()` |
 | `WIDTH`, `HEIGHT` | `lobby/shell.rs` | UI | - | fields of the shell |
-| `LOBBY` | `lobby/lobby_form_ffi.rs` | UI | nothing | UI state |
+| `LOBBY` | `lobby/lobby_form_ffi.rs` | thread local, UI | - | done: no lock |
 | `STRINGS` | `lobby/strings.rs` | any | - | stays: set once |
 | `DRIVER`, `FIRST`, `CLOCK` | `sim_driver` | driver, UI, P | - | `DRIVER` stays (set once); the other two become its fields |
 | `ROTATE`, `MOVE`, `PLACE` | `sim_driver/sed_steps.rs` | UI | - | stay: numbers of the test driver, no lock |
