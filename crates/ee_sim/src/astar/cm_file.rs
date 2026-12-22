@@ -114,7 +114,7 @@ mod tests {
     #[test]
     fn a_block_of_several_pieces_reads_back() {
         for size in [PIECE - 1, PIECE, PIECE + 1, 2 * PIECE + 7] {
-            let bytes: Vec<u8> = (0..size).map(|i| (i * 31 >> 3) as u8).collect();
+            let bytes: Vec<u8> = (0..size).map(|i| ((i * 31) >> 3) as u8).collect();
             let mut m = Mem { data: Vec::new(), at: 0 };
             save(&mut m, &bytes).unwrap();
             m.data.push(0xee);
