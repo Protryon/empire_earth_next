@@ -202,3 +202,10 @@ jobsteady jobwood +
 jobfresh jobwood +
 armyspace - army@09c3311c51 +
 freshsteady jobsteady +jobfresh
+fieldgun - militia@e895f9c1fa +
+jobmeal freshsteady econ@ab0824fb50 +
+jobfixed freshsteady +
+jobrate freshsteady +
+fixedmeal jobfixed econ@ab0824fb50 +jobmeal
+ratecrew jobrate econ@ab0824fb50 +jobmeal
+freshmeal jobfresh econ@ab0824fb50 +jobmeal
