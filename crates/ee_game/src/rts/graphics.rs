@@ -191,6 +191,8 @@ pub struct GraphicsWorker {
     /// the render objects' kinds in draw order ([`super::render_objects`]; were a `std::vector<RTSRenderObject*>`,
     /// changed by the messages 0x404..0x406)
     pub mRenderObjects: Vec<u8>,
+    /// what the frame being drawn reads of the world, copied at its start
+    pub(crate) frame: crate::gamecpp::ro_views::Snapshot,
 }
 
 /// The most render objects drawn; a further one is ignored.
@@ -227,11 +229,11 @@ fn frame_access<R>(signals: &GraphicsSignals, f: impl FnOnce(&mut FrameSystem) -
 ee_base::seam! {
     trait GraphicsCpp;
     fn handle_message(worker: &mut GraphicsWorker, message: u32, first: usize) = rust::game_handle_message;
-    fn render(worker: &GraphicsWorker, draw_mouse: bool, show_scene: bool) = rust::render;
-    fn frame_starting(system: &mut FrameSystem, worker: &GraphicsWorker) = rust::game_frame_starting;
-    fn scene_starting(system: &mut FrameSystem, worker: &GraphicsWorker) = rust::scene_starting;
-    fn render_scene(system: &mut FrameSystem, worker: &GraphicsWorker) = rust::render_scene;
-    fn frame_done(system: &mut FrameSystem, worker: &GraphicsWorker) = rust::game_frame_done;
+    fn render(worker: &mut GraphicsWorker, draw_mouse: bool, show_scene: bool) = rust::render;
+    fn frame_starting(system: &mut FrameSystem, worker: &mut GraphicsWorker) = rust::game_frame_starting;
+    fn scene_starting(system: &mut FrameSystem, worker: &mut GraphicsWorker) = rust::scene_starting;
+    fn render_scene(system: &mut FrameSystem, worker: &mut GraphicsWorker) = rust::render_scene;
+    fn frame_done(system: &mut FrameSystem, worker: &mut GraphicsWorker) = rust::game_frame_done;
     fn sim_mode() -> bool = crate::rts::ge_direct::sim_mode;
     fn mouse_input_enter() = crate::rts::ge_direct::mouse_input_enter;
     fn mouse_input_leave() = crate::rts::ge_direct::mouse_input_leave;
@@ -261,24 +263,24 @@ mod rust {
         let (owner, session) = worker.session.clone().expect("graphics session");
         game::ee_gamecpp_gfx_handle_message(owner, &session, worker, message, first)
     }
-    pub fn render(worker: &GraphicsWorker, draw_mouse: bool, show_scene: bool) {
+    pub fn render(worker: &mut GraphicsWorker, draw_mouse: bool, show_scene: bool) {
         super::render(&mut Ffi, worker, draw_mouse, show_scene, true);
     }
     /// An iced screen into the frame, under the pointer (docs/progress/iced-migration-plan.md).
     pub fn draw_interface(system: &mut FrameSystem) -> Option<crate::iced_ui::FrameLeftovers> {
         Some(crate::iced_ui::draw_frame(system))
     }
-    pub fn game_frame_starting(system: &mut FrameSystem, worker: &GraphicsWorker) {
+    pub fn game_frame_starting(system: &mut FrameSystem, worker: &mut GraphicsWorker) {
         let owner = worker.session.as_ref().expect("graphics session").0;
         game::ee_gamecpp_gfx_frame_starting(owner, system, worker)
     }
-    pub fn scene_starting(system: &mut FrameSystem, worker: &GraphicsWorker) {
+    pub fn scene_starting(system: &mut FrameSystem, worker: &mut GraphicsWorker) {
         objects_pass_direct(system, worker, RenderPass::SceneStarting)
     }
-    pub fn render_scene(system: &mut FrameSystem, worker: &GraphicsWorker) {
+    pub fn render_scene(system: &mut FrameSystem, worker: &mut GraphicsWorker) {
         objects_pass_direct(system, worker, RenderPass::RenderScene)
     }
-    pub fn game_frame_done(system: &mut FrameSystem, worker: &GraphicsWorker) {
+    pub fn game_frame_done(system: &mut FrameSystem, worker: &mut GraphicsWorker) {
         game::ee_gamecpp_gfx_frame_done(system, worker)
     }
 }
@@ -426,7 +428,7 @@ pub fn handle_message(worker: &mut GraphicsWorker, message: u32, first: usize) {
 /// False without a frame: another thread has the World or the frame's lock.
 pub fn render<C: GraphicsCpp>(
     c: &mut C,
-    worker: &GraphicsWorker,
+    worker: &mut GraphicsWorker,
     draw_mouse: bool,
     show_scene: bool,
     interface: bool,
@@ -445,7 +447,8 @@ pub fn render<C: GraphicsCpp>(
     let before_graphics = std::time::Instant::now();
     // Dropped at the end, after the system: gesture destruction may acquire it.
     let mut _leftovers = None;
-    frame_access(&worker.signals, |system| {
+    let signals = Arc::clone(&worker.signals);
+    frame_access(&signals, |system| {
         #[cfg(all(feature = "test_profile", not(test)))]
         let entered = std::time::Instant::now();
         #[cfg(not(test))]
@@ -523,7 +526,7 @@ pub fn render<C: GraphicsCpp>(
 fn objects_pass<C: GraphicsCpp>(
     system: &mut FrameSystem,
     c: &mut C,
-    worker: &GraphicsWorker,
+    objects: &[u8],
     has_map: bool,
     which: RenderPass,
     mut visit: impl FnMut(&mut FrameSystem, RenderObject, RenderPass),
@@ -531,7 +534,7 @@ fn objects_pass<C: GraphicsCpp>(
     if which == RenderPass::RenderScene {
         c.reset_alpha_reference(system);
     }
-    for object in worker.mRenderObjects.iter().filter_map(|&kind| RenderObject::from_u8(kind)) {
+    for object in objects.iter().filter_map(|&kind| RenderObject::from_u8(kind)) {
         if has_map || object == RenderObject::UserInterface {
             visit(system, object, which);
         }
@@ -623,6 +626,7 @@ pub fn construct_direct(
         signals: Arc::clone(&state),
         session: Some((owner, shared)),
         mRenderObjects: Vec::new(),
+        frame: Default::default(),
     };
     // The scheduler makes the thread's queue before it starts the thread.
     let (queue, own_queue) = std::sync::mpsc::channel();
@@ -669,17 +673,17 @@ pub(crate) fn post_direct(
 
 /// `RTSGraphics::Render`.
 #[cfg(not(test))]
-pub fn render_direct(worker: &GraphicsWorker, draw_mouse: bool, show_scene: bool, interface: bool) -> bool {
+pub fn render_direct(worker: &mut GraphicsWorker, draw_mouse: bool, show_scene: bool, interface: bool) -> bool {
     render(&mut Ffi, worker, draw_mouse, show_scene, interface)
 }
 
 /// The render objects' passes.
 #[cfg(not(test))]
-pub fn objects_pass_direct(system: &mut FrameSystem, worker: &GraphicsWorker, which: RenderPass) {
-    let (owner, session) = worker.session.as_ref().expect("graphics session");
-    let has_map = crate::gamecpp::ro_views::snapshot().map != 0;
-    objects_pass(system, &mut Ffi, worker, has_map, which, |g, kind, pass| {
-        crate::rts::render_objects::pass(g, owner, session, kind, pass)
+pub fn objects_pass_direct(system: &mut FrameSystem, worker: &mut GraphicsWorker, which: RenderPass) {
+    let GraphicsWorker { session, mRenderObjects: objects, frame, .. } = worker;
+    let (owner, session) = session.as_ref().expect("graphics session");
+    objects_pass(system, &mut Ffi, objects, frame.map != 0, which, |g, kind, pass| {
+        crate::rts::render_objects::pass(g, frame, owner, session, kind, pass)
     })
 }
 
@@ -706,6 +710,7 @@ mod tests {
             mIsSlowPlayback: false,
             lock_mode: 0,
             mRenderObjects: Vec::new(),
+            frame: Default::default(),
         }
     }
 
@@ -820,9 +825,9 @@ mod tests {
 
     #[test]
     fn a_frame_draws_the_scene_and_shows() {
-        let (f, mut c) = (worker(), Fake::default());
+        let (mut f, mut c) = (worker(), Fake::default());
         c.answer("begin_scene", &[1]);
-        render(&mut c, &f, true, true, true);
+        render(&mut c, &mut f, true, true, true);
         let order: Vec<&str> = c.log.iter().map(|l| l.split('(').next().unwrap()).collect();
         assert_eq!(
             order,
@@ -840,24 +845,24 @@ mod tests {
         );
         // no frame to draw into: nothing drawn or shown
         let mut c = Fake::default();
-        render(&mut c, &f, true, true, true);
+        render(&mut c, &mut f, true, true, true);
         assert_eq!((c.count("begin_scene"), c.count("render_scene"), c.count("show_frame")), (1, 0, 0));
         assert_eq!(c.count("frame_done"), 1);
     }
 
     #[test]
     fn a_lobby_that_opens_during_a_frame_keeps_the_frame_off_the_window() {
-        let (f, mut c) = (worker(), Fake::default());
+        let (mut f, mut c) = (worker(), Fake::default());
         c.answer("lobby_shown", &[0, 1]).answer("begin_scene", &[1]);
-        render(&mut c, &f, true, true, true);
+        render(&mut c, &mut f, true, true, true);
         assert_eq!((c.count("render_scene"), c.count("show_frame")), (1, 0));
     }
 
     #[test]
     fn a_capture_draws_the_scene_without_showing_it() {
-        let (f, mut c) = (worker(), Fake::default());
+        let (mut f, mut c) = (worker(), Fake::default());
         c.answer("begin_scene", &[1]);
-        render(&mut c, &f, false, false, true);
+        render(&mut c, &mut f, false, false, true);
         assert_eq!(c.count("render_scene"), 1);
         assert_eq!(c.count("frame_done"), 1);
         assert_eq!(c.count("draw_interface"), 1);
@@ -866,12 +871,12 @@ mod tests {
 
     #[test]
     fn only_the_captures_own_frame_leaves_the_interface_out() {
-        let (f, mut c) = (worker(), Fake::default());
+        let (mut f, mut c) = (worker(), Fake::default());
         c.answer("begin_scene", &[1, 1]);
-        render(&mut c, &f, false, false, false);
+        render(&mut c, &mut f, false, false, false);
         assert_eq!((c.count("render_scene"), c.count("draw_interface")), (1, 0));
         // the next frame of the screen has it again
-        render(&mut c, &f, true, true, true);
+        render(&mut c, &mut f, true, true, true);
         assert_eq!((c.count("render_scene"), c.count("draw_interface")), (2, 1));
     }
 
@@ -918,7 +923,7 @@ mod tests {
         // (200 names no object)
         f.mRenderObjects = vec![4, 200, 5];
         let mut passes = Vec::new();
-        objects_pass(&mut FrameSystem, &mut c, &f, true, RenderPass::RenderScene, |_, kind, pass| {
+        objects_pass(&mut FrameSystem, &mut c, &f.mRenderObjects, true, RenderPass::RenderScene, |_, kind, pass| {
             passes.push((kind, pass))
         });
         assert_eq!(c.calls(), "reset_alpha_reference(FrameSystem)");
@@ -939,7 +944,7 @@ mod tests {
             let mut c = Fake::default();
             f.mRenderObjects = RenderObject::ALL.map(|object| object as u8).to_vec();
             let mut drawn = Vec::new();
-            objects_pass(&mut FrameSystem, &mut c, &f, false, pass, |_, kind, _| drawn.push(kind));
+            objects_pass(&mut FrameSystem, &mut c, &f.mRenderObjects, false, pass, |_, kind, _| drawn.push(kind));
             assert_eq!(drawn, [RenderObject::UserInterface]);
         }
     }

@@ -14,7 +14,7 @@ use crate::rts::render_objects::RenderPass;
 use ee_render::renderer::system::System;
 
 /// The engine's render objects' pass `which` (RTSGraphics::FrameStarting, FrameDone).
-fn engine_pass(system: &mut System, g: &GraphicsWorker, which: RenderPass) {
+fn engine_pass(system: &mut System, g: &mut GraphicsWorker, which: RenderPass) {
     #[cfg(not(test))]
     crate::rts::graphics::objects_pass_direct(system, g, which);
     #[cfg(test)]
@@ -43,13 +43,15 @@ pub fn try_lock_frame(g: &GraphicsWorker) -> bool {
 pub fn ee_gamecpp_gfx_frame_starting(
     owner: &'static crate::sim_world::WorldCell,
     system: &mut System,
-    g: &GraphicsWorker,
+    g: &mut GraphicsWorker,
 ) {
     let camera = owner.shared().camera.clone();
     camera.set_scene_current(false);
     camera.set_lists_current(false);
     owner.inspect(std::panic::Location::caller(), |sim_world| {
         super::ro_views::take_render_snapshot(
+            system,
+            &mut g.frame,
             crate::sim_world::WorldScope::session(owner).view().expect("graphics world"),
             sim_world,
         )
@@ -65,7 +67,7 @@ pub fn ee_gamecpp_gfx_frame_starting(
 }
 
 /// EEGraphics::FrameDone: the frame finished and the lock kept since FrameStarting released (modes 1 and 3).
-pub fn ee_gamecpp_gfx_frame_done(system: &mut System, g: &GraphicsWorker) {
+pub fn ee_gamecpp_gfx_frame_done(system: &mut System, g: &mut GraphicsWorker) {
     engine_pass(system, g, RenderPass::FrameDone);
     let mode = g.lock_mode;
     if mode == 1 {
@@ -126,7 +128,7 @@ pub fn ee_gamecpp_gfx_handle_message(
 /// frame's start reads it.
 fn screenshot(
     owner: &crate::sim_world::WorldCell,
-    g: &GraphicsWorker,
+    g: &mut GraphicsWorker,
     id: usize,
     session: &ee_sim::world::game_hooks::SharedWorld,
 ) {

@@ -198,7 +198,7 @@ pub fn post_queue_barrier_and_wait(g: Option<GraphicsId>) {
 
 /// `Render(false, false)`: one frame without the mouse pointer or the flip, with or without the `interface`, tried
 /// again while another thread has the World or the frame's lock.
-pub(crate) fn render_frame(g: &GraphicsWorker, interface: bool) {
+pub(crate) fn render_frame(g: &mut GraphicsWorker, interface: bool) {
     #[cfg(not(test))]
     while !crate::rts::graphics::render_direct(g, false, false, interface) {
         std::thread::sleep(std::time::Duration::from_millis(1));

@@ -6,7 +6,7 @@
 //! old UI's 2D draws only (iced Phase 3 deletes them).
 
 use crate::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
-use ee_base::math::types::GeRectangle;
+use ee_base::math::types::{GeRectangle, GeTransformation};
 
 use crate::renderer::lights::SceneLights;
 use crate::renderer::models::{Blend, Compare, Depth, Lighting, ModelState};
@@ -22,6 +22,20 @@ pub struct FogAttributes {
     pub end: f32,
     /// `1 / (end - start)`: the linear fade a unit of distance
     pub scale: f32,
+}
+
+/// The world's camera as the frame has it: what the effects' billboards and sprites turn to.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SceneCamera {
+    pub transformation: GeTransformation,
+    pub yaw: f32,
+    pub pitch: f32,
+}
+
+impl Default for SceneCamera {
+    fn default() -> Self {
+        SceneCamera { transformation: GeTransformation::IDENTITY, yaw: 0.0, pitch: 0.0 }
+    }
 }
 
 /// The 3D scene's render states (GE's values: `kZBuffer*`, `kCompare*`, `kBlend*`, `kCull*`; 0 off, 1 on).
@@ -53,6 +67,8 @@ pub struct SceneState {
     water_time: f32,
     /// the terrains' water animation clock (`sWaterLastTime`), shared by every map's terrain
     pub terrain_water: crate::renderer::terrain_state::WaterClock,
+    /// the frame's camera, set at the frame's start
+    pub camera: SceneCamera,
 }
 
 impl Default for SceneState {
@@ -81,6 +97,7 @@ impl Default for SceneState {
             ripple: Ripple::default(),
             water_time: 0.0,
             terrain_water: Default::default(),
+            camera: SceneCamera::default(),
         }
     }
 }

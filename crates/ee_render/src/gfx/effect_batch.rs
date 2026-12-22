@@ -204,9 +204,12 @@ impl<'a> BatchRecorder<'a> {
         }
     }
     /// The camera's yaw and pitch (the camera-facing sprites').
-    fn yaw_pitch(&self) -> (f32, f32) {
-        match &self.target {
-            Target::Live { table, .. } => ((table.camera_yaw)(), (table.camera_pitch)()),
+    fn yaw_pitch(&mut self) -> (f32, f32) {
+        match &mut self.target {
+            Target::Live { system, .. } => {
+                let camera = system.renderer().scene_state().camera;
+                (camera.yaw, camera.pitch)
+            }
             #[cfg(test)]
             Target::Log(..) => (0.25, 0.0),
         }
@@ -282,7 +285,7 @@ impl<'a> BatchRecorder<'a> {
     }
 
     /// One quad into a batch: drawn first when full, its alpha reference kept when smaller, its four vertices set.
-    fn add(&mut self, kind: EffectBatchKind, alpha_ref: f32, quad: impl FnOnce(&Self) -> EeGfxEffectQuad) {
+    fn add(&mut self, kind: EffectBatchKind, alpha_ref: f32, quad: impl FnOnce(&mut Self) -> EeGfxEffectQuad) {
         let mut index = get(kind).count;
         if index == EE_GFX_BATCH_VERTICES {
             self.flush(kind);

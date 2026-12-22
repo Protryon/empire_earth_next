@@ -60,11 +60,8 @@ pub enum ScreenAnswer {
 pub struct SceneReads {
     /// the 3D scene's draw state (the renderer's)
     pub state: SceneState,
-    /// the render snapshot's camera, its yaw and pitch; the main viewport's camera inverse
-    pub camera: GeTransformation,
+    /// the main viewport's camera inverse
     pub camera_inverse: GeTransformation,
-    pub camera_yaw: f32,
-    pub camera_pitch: f32,
     /// the standing plane model (`effect_batch::plane_model(true)`)
     pub standing_plane: EeGfxModel,
     /// what the lighting set-ups read (the environment's colours and intensities, the light fade, the sun ...)
@@ -822,16 +819,16 @@ impl DrawList<'_> {
     // ---- the camera
 
     pub fn camera(&mut self) -> GeTransformation {
-        self.reads().camera
+        self.reads().state.camera.transformation
     }
     pub fn camera_inverse(&mut self) -> GeTransformation {
         self.reads().camera_inverse
     }
     pub fn camera_yaw(&mut self) -> f32 {
-        self.reads().camera_yaw
+        self.reads().state.camera.yaw
     }
     pub fn camera_pitch(&mut self) -> f32 {
-        self.reads().camera_pitch
+        self.reads().state.camera.pitch
     }
     pub fn standing_plane(&mut self) -> EeGfxModel {
         self.reads().standing_plane
