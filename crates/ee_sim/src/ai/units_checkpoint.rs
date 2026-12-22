@@ -23,7 +23,7 @@ fn game_dimensions(world: &World) -> (i32, i32) {
     dimensions(super::checked_danger_size(world, (side, side)))
 }
 
-/// Empty layers retain the ordinary EENU encoding, including no-map matches.
+/// Seats without layers or a wall planner counter retain the ordinary EENU encoding.
 pub fn save(world: &World, slot: PlayerId) -> Option<Vec<u8>> {
     let player = world.player(slot).filter(|p| p.raw_id() == u32::from(slot.raw()))?;
     let state = player.computer()?.objects.units_state(world)?;

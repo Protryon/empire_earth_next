@@ -1011,7 +1011,9 @@ from data, so that a script can make its decisions with the same numbers:
   tiles `{{x, y}, ...}` when done (empty: no way), false for a handle not held: the classic wall planner's way from
   the enemy's centre to the own town, the path manager's request on its coarse graph with the wall planner modifier
   (the enemy's influence costs) and a citizen's terrain (EECPWallManager::StartNextWall). Asynchronous: the request
-  runs over the next game ticks. One at a time per player; not saved (a loaded game forgets it).
+  runs over the next game ticks. Each player can hold one request. Reading a finished route consumes it.
+  A save keeps the Lua request number and any unread result. An unfinished search is reattached to its path
+  manager request on load. Older saves omit the request, so an old handle can return `false` after loading.
 - `ai.wall_line(x1, y1, x2, y2)` -> `{{x, y}, ...}`: the tiles a wall from (x1, y1) to (x2, y2) lays, in order
   (EEGetWallLine).
 - `ai.wall_stretches(x1, y1, x2, y2)` -> blocked, `{{ax, ay, bx, by, len, level}, ...}`: the classic wall planner's

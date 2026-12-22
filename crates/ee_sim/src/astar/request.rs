@@ -446,6 +446,50 @@ mod tests {
     use super::*;
 
     #[test]
+    fn restored_wall_requests_follow_their_original_owner() {
+        let mut world = crate::World::new();
+        let state = world.ai_units_states_mut().insert(crate::ai::units_state::UnitsState::default());
+        let make_pending = |world: &mut crate::World| {
+            let placeholder = from_record_in(world, RequestRecord::default());
+            world.ai_units_states_mut().get_mut(state).unwrap().routes.insert(3, placeholder);
+            register(world, 7, Attach::Wall { state, handle: 3, placeholder });
+            assert!(has_waiter(world, 7));
+            let attach = begin_resolve(world).remove(&7).unwrap();
+            assert!(!has_waiter(world, 7));
+            (placeholder, attach)
+        };
+
+        let (placeholder, waiting) = make_pending(&mut world);
+        let live = from_record_in(&mut world, RequestRecord::default());
+        assert!(waiting.resolve_in(&mut world, live).is_none());
+        assert!(get_in(&world, placeholder).is_none());
+        let handle = world.ai_units_states_mut().get_mut(state).unwrap().routes.remove(&3).unwrap();
+        assert_eq!(handle, live);
+        set_path_in(&mut world, live, &[(1, 2), (3, 4)], 3);
+        assert_eq!(take_completed(&mut world, handle), Some(vec![[1, 2], [3, 4]]));
+        assert!(get_in(&world, live).is_none());
+
+        // A failed search must not leave Lua waiting on an orphan.
+        let (placeholder, waiting) = make_pending(&mut world);
+        assert!(waiting.resolve_in(&mut world, 0).is_none());
+        assert!(get_in(&world, placeholder).is_none());
+        assert!(world.ai_units_states().get(state).unwrap().routes.is_empty());
+
+        // A newly loaded plan can reuse the Lua number before a stale
+        // attachment resolves. Its request must survive that callback.
+        let (abandoned, waiting) = make_pending(&mut world);
+        release_in(&mut world, abandoned);
+        let (replacement, current) = make_pending(&mut world);
+        let stale = from_record_in(&mut world, RequestRecord::default());
+        assert!(waiting.resolve_in(&mut world, stale).is_none());
+        assert!(get_in(&world, stale).is_none());
+        assert_eq!(world.ai_units_states().get(state).unwrap().routes[&3], replacement);
+        assert_eq!(get_in(&world, replacement).unwrap().refs, 1);
+        assert!(current.resolve_in(&mut world, 0).is_none());
+        assert!(get_in(&world, replacement).is_none());
+    }
+
+    #[test]
     fn restoring_a_walker_only_exchanges_requests_for_a_live_handle() {
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
