@@ -20,6 +20,18 @@ sounds, and a tick could wait for a load. The simulation's models come from the 
 - **Sounds**: a thread loads every sample after the sound table.
 - **EE-SIM** loads a graphic when it is drawn, in the capture that draws it: a picture must not depend on a thread.
 
+## A tick waits for no table of the renderer
+
+The graphics thread keeps the texture tables locked while it draws, and a tick holds the World. A tick that needed a
+texture for an area effect once stopped a whole game for 109 s with a software driver.
+
+- The physics thread marks its tick (`ee_render::media::Ticking`), except in EE-SIM, where nothing else draws.
+- The texture tables, the model table, a graphic's media and the graphics system look at the mark before they lock. In a
+  debug build, so in every test, a tick that takes one panics. In the game the log has, once for each table,
+  `a simulation tick waits for ...` and where it was.
+- An effect that ends in a tick only queues the release of its model (`renderer::built_models::BuiltCounts`).
+- The mark covers the tick's own thread, not another thread that holds the World and waits for a table.
+
 ## What is gone
 
 The use counts of units, buttons, effects and animals, the media requests of a tick and their queues, and the wait for
