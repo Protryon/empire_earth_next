@@ -1,9 +1,7 @@
 //! Unit tests (Levels 1–3) for the iced Scenario Intro / Briefing / Hints dialog (form 19).
 
 use super::*;
-use crate::menu::scenario_screens::{
-    scenario_intro_event_for, EE_SCREENS_GAME_SI_OPEN_MAP, EE_SCREENS_GAME_SI_OPEN_SOUND,
-};
+use crate::menu::scenario_screens::{scenario_intro_event_for, IntroFlags};
 use iced_core::{Settings, Theme};
 use iced_test::simulator::Simulator;
 
@@ -20,35 +18,25 @@ struct FakeScenarioHost {
     in_game: bool,
 }
 
-impl ScenarioHost for FakeScenarioHost {
-    fn call(&mut self, _form: u32, op: u32, _a: u32, _b: u32, _c: u32, _d: u32, _sim_world: &mut ee_sim::World) -> u32 {
-        match op {
-            EE_SCREENS_GAME_SI_OPEN_MAP => self.has_map as u32,
-            EE_SCREENS_GAME_SI_OPEN_SOUND => self.has_sound as u32,
-            EE_SCREENS_GAME_SI_FLAGS if self.in_game => EE_SCREENS_SI_FLAG_IN_GAME,
-            _ => 0,
-        }
-    }
-
-    fn text(&mut self, _form: u32, which: u32, _arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
-        match which {
-            EE_SCREENS_TEXT_SI_BRIEFING => self.briefing.as_bytes().to_vec(),
-            EE_SCREENS_TEXT_SI_HISTORY => self.history.as_bytes().to_vec(),
-            EE_SCREENS_TEXT_SI_HINTS => self.hints.as_bytes().to_vec(),
-            _ => Vec::new(),
-        }
-    }
-
-    fn put_text(&mut self, _form: u32, _which: u32, _arg: u32, _text: &[u8], _sim_world: &mut ee_sim::World) -> u32 {
-        0
-    }
-
-    fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
+impl IntroView for FakeScenarioHost {
+    fn string(&mut self, id: u32, _: &mut ee_sim::World) -> Vec<u8> {
         format!("S{id}").into_bytes()
     }
-
-    fn combo_selection(&mut self, _form: u32, _control: u32) -> u32 {
-        0
+    fn text(&mut self, page: IntroPage, _: &mut ee_sim::World) -> Vec<u8> {
+        match page {
+            IntroPage::Briefing => self.briefing.as_bytes().to_vec(),
+            IntroPage::History => self.history.as_bytes().to_vec(),
+            IntroPage::Hints => self.hints.as_bytes().to_vec(),
+        }
+    }
+    fn flags(&mut self, _: &ee_sim::World) -> IntroFlags {
+        IntroFlags { in_game: self.in_game, ..Default::default() }
+    }
+    fn open_map(&mut self) -> bool {
+        self.has_map
+    }
+    fn open_sound(&mut self) -> bool {
+        self.has_sound
     }
 }
 

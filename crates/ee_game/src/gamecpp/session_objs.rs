@@ -107,6 +107,8 @@ enum Role {
 pub(crate) enum FarmTransport {
     Server(Weak<ee_net::net::server::Server<ee_net::net::ffi_server::SvFfiHost>>),
     Client(Weak<ee_net::net::client::Client<ee_net::net::ffi_client::ClFfiHost>>),
+    #[cfg(test)]
+    Probe(Arc<dyn Fn(ee_sim::ids::SavedUnitId) + Send + Sync>),
 }
 
 fn replant_message(unit_id: ee_sim::ids::SavedUnitId) -> usize {
@@ -135,6 +137,8 @@ impl FarmTransport {
                     client.process_user_input(message(), 0xff, false).ok();
                 }
             }
+            #[cfg(test)]
+            Self::Probe(probe) => probe(unit_id),
         }
     }
 }
@@ -167,7 +171,7 @@ impl FarmRoute {
         ids
     }
 
-    fn publish(&self, transport: &Arc<FarmTransport>) {
+    pub(crate) fn publish(&self, transport: &Arc<FarmTransport>) {
         *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Arc::downgrade(transport);
     }
 

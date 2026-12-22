@@ -1,5 +1,15 @@
 # Classic AI campaign
 
+## Copper defense and missing miners
+
+On 745 the town spent 1,235 of its 1,241 gold when the
+miners left. [Holding both metals](CLASSIC_COPPER_GAPS.md)
+advanced Bronze by 22 minutes. On a second map a longer
+blockade made that policy costly. We also tested replacing
+soldiers from the reserve. It saved 37 land citizens across
+four early windows, then lost a town in the longer follow-up.
+Both spending rules remain experimental.
+
 ## Warships and army composition
 
 The [naval records](CLASSIC_FLEET_REQUESTS.md) distinguish a
@@ -26,6 +36,14 @@ walkable destination increased citizen kills by raiders from 53
 to 59 in the first four tests and from 202 to 214 in another six.
 Favoring metal sites found more workers in the second set, but
 the raids killed fewer known miners than with reachability alone.
+
+Regular land parties now use that reachability check from
+Copper. In [32 full pairs](CLASSIC_RAID_TARGETS.md#full-games-and-the-default)
+they finished with 137 fewer land citizens lost and 133 more
+enemy land deaths overall. The outcome remained six wins,
+four losses and 22 time limits. On 750 the raiders themselves
+killed 83 fewer citizens. We count the party's kills separately
+from losses across the whole battlefield.
 
 ## Obsolete orders and blocked sites
 

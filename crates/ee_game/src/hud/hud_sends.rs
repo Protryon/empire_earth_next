@@ -17,11 +17,6 @@ use crate::hud::portrait::Cancellation;
 use crate::hud::status_button::ButtonMessage;
 use crate::input::hot_keys::{GroupAction, Selection};
 use crate::input::mouse_modes::AirportCommand;
-use crate::menu::chat::EE_SCREENS_GAME_CH_CHAT_TYPE;
-use crate::menu::diplomacy::{
-    EE_SCREENS_GAME_DS_CHAT, EE_SCREENS_GAME_DS_COMPUTER, EE_SCREENS_GAME_DS_RESOURCES, EE_SCREENS_GAME_DS_STANCE,
-};
-use crate::menu::main_game_options::EE_SCREENS_GAME_GO_RESIGN;
 
 /// The message kinds (`kMessage*`, ee/EEMessageID.h; private: not the C interface's).
 const MSG_PAY_TRIBUTE: u8 = 0x44;
@@ -70,10 +65,6 @@ pub(crate) struct Msg {
     pub values: Vec<ActionValue>,
 }
 
-fn msg(kind: u8, values: &[ActionValue]) -> Option<Msg> {
-    Some(Msg { kind, values: values.to_vec() })
-}
-
 /// An integer member (`long long`).
 pub(crate) fn int(v: i64) -> ActionValue {
     ActionValue::Int(v)
@@ -120,18 +111,35 @@ pub(crate) fn shortcut(selection: Selection) -> Msg {
     Msg { kind, values }
 }
 
-/// The messages of the chat, diplomacy and options screens, by their operation; the arguments are unsigned 32-bit.
-pub(crate) fn screens(op: u32, a: u32, b: u32, c: u32, d: u32) -> Option<Msg> {
-    let (a, b, c, d) = (a as i64, b as i64, c as i64, d as i64);
-    match op {
-        EE_SCREENS_GAME_CH_CHAT_TYPE => msg(MSG_SELECT_PLAYER_CHAT_TYPE, &[long(a)]),
-        EE_SCREENS_GAME_DS_RESOURCES => msg(MSG_ADD_REMOVE_RESOURCES, &[int(c), int(a), long(b), byte(d)]),
-        EE_SCREENS_GAME_DS_STANCE => msg(MSG_SET_DIPLOMATIC_STANCE, &[long(a), long(b)]),
-        EE_SCREENS_GAME_DS_CHAT => msg(MSG_SELECT_CUSTOM_PLAYER_FOR_CHAT, &[long(a), flag(b)]),
-        EE_SCREENS_GAME_DS_COMPUTER => msg(MSG_COMPUTER_AI, &[long(a), long(b), long(c)]),
-        EE_SCREENS_GAME_GO_RESIGN => msg(MSG_RESIGN, &[]),
-        _ => None,
-    }
+/// The local player's resignation.
+pub(crate) fn resign() -> Msg {
+    Msg { kind: MSG_RESIGN, values: Vec::new() }
+}
+
+/// Whom the local player's chat reaches.
+pub(crate) fn chat_type(recipient: u32) -> Msg {
+    Msg { kind: MSG_SELECT_PLAYER_CHAT_TYPE, values: vec![long(recipient.into())] }
+}
+
+/// `amount` of `resource` added to `player`'s store or taken from it.
+pub(crate) fn change_resource(player: u32, resource: u32, amount: u32, add: bool) -> Msg {
+    let values = vec![int(amount.into()), int(player.into()), long(resource.into()), byte(add.into())];
+    Msg { kind: MSG_ADD_REMOVE_RESOURCES, values }
+}
+
+/// The local player's stance towards `player`.
+pub(crate) fn stance(player: u32, hostile: bool) -> Msg {
+    Msg { kind: MSG_SET_DIPLOMATIC_STANCE, values: vec![long(player.into()), long(hostile.into())] }
+}
+
+/// Whether `player` gets the local player's custom chat.
+pub(crate) fn custom_chat(player: u32, selected: bool) -> Msg {
+    Msg { kind: MSG_SELECT_CUSTOM_PLAYER_FOR_CHAT, values: vec![long(player.into()), flag(selected.into())] }
+}
+
+/// port: computer `player`'s new AI and difficulty.
+pub(crate) fn computer_ai(player: u32, engine: u8, difficulty: u8) -> Msg {
+    Msg { kind: MSG_COMPUTER_AI, values: vec![long(player.into()), long(engine.into()), long(difficulty.into())] }
 }
 
 /// The main game's events' messages; `player` is the current one.
@@ -182,23 +190,26 @@ pub(crate) fn portrait(unit: ee_sim::ids::SavedUnitId, action: Cancellation) -> 
 
 /// The command buttons' messages; `None` for those that read the first unit or the button's technology.
 pub(crate) fn status_button(message: ButtonMessage) -> Option<Msg> {
-    match message {
-        ButtonMessage::Stop => msg(MSG_STOP_ACTIVE_GROUP, &[]),
-        ButtonMessage::Disband => msg(MSG_DISBAND, &[]),
-        ButtonMessage::SelfDestruct => msg(MSG_SELF_DESTRUCT, &[]),
-        ButtonMessage::Patrol => msg(MSG_PATROL, &[int(-1)]),
-        ButtonMessage::ReplantFarms => msg(MSG_REPLANT_FARMS, &[int(-1)]),
-        ButtonMessage::ClearAirport => msg(MSG_CLEAR_AIRPORT_COMMANDS, &[]),
-        ButtonMessage::Explore => msg(MSG_EXPLORE, &[]),
-        ButtonMessage::Lock(lock) => msg(MSG_LOCK_UNLOCK, &[flag(lock.into())]),
-        ButtonMessage::Pack(pack) => msg(MSG_PACK_UNPACK, &[flag(pack.into())]),
-        ButtonMessage::GoFanatic => msg(MSG_GO_FANATIC, &[]),
-        ButtonMessage::JustInTime => msg(MSG_JIT_MANUFACTURING, &[]),
+    let (kind, values) = match message {
+        ButtonMessage::Stop => (MSG_STOP_ACTIVE_GROUP, vec![]),
+        ButtonMessage::Disband => (MSG_DISBAND, vec![]),
+        ButtonMessage::SelfDestruct => (MSG_SELF_DESTRUCT, vec![]),
+        ButtonMessage::Patrol => (MSG_PATROL, vec![int(-1)]),
+        ButtonMessage::ReplantFarms => (MSG_REPLANT_FARMS, vec![int(-1)]),
+        ButtonMessage::ClearAirport => (MSG_CLEAR_AIRPORT_COMMANDS, vec![]),
+        ButtonMessage::Explore => (MSG_EXPLORE, vec![]),
+        ButtonMessage::Lock(lock) => (MSG_LOCK_UNLOCK, vec![flag(lock.into())]),
+        ButtonMessage::Pack(pack) => (MSG_PACK_UNPACK, vec![flag(pack.into())]),
+        ButtonMessage::GoFanatic => (MSG_GO_FANATIC, vec![]),
+        ButtonMessage::JustInTime => (MSG_JIT_MANUFACTURING, vec![]),
         ButtonMessage::Exchange { trade, shift } => {
-            msg(MSG_EXCHANGE_RESOURCES, &[flag(trade.sell.into()), long(trade.resource), flag(shift.into())])
+            (MSG_EXCHANGE_RESOURCES, vec![flag(trade.sell.into()), long(trade.resource), flag(shift.into())])
         }
-        ButtonMessage::Unload | ButtonMessage::Research { .. } | ButtonMessage::CancelResearch { .. } => None,
-    }
+        ButtonMessage::Unload | ButtonMessage::Research { .. } | ButtonMessage::CancelResearch { .. } => {
+            return None;
+        }
+    };
+    Some(Msg { kind, values })
 }
 
 /// The mouse modes' airport order: the command at the point, its target unit (-1 for none), queued or not.

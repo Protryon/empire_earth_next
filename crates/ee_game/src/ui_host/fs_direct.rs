@@ -146,12 +146,14 @@ thread_local! {
 
 /// Keeps `header` as the lobby's save, for its options and its slots.
 pub(crate) fn lobby_keep_save(header: Header) {
+    crate::ui_runtime::ui_objects::check_ui_thread("the lobby's save");
     let replaced = LOBBY_SAVE.replace(Some(header));
     drop(replaced);
 }
 
 /// `f` on the lobby's save; `None` without one.
 fn with_lobby_save<R>(f: impl FnOnce(&Header) -> R) -> Option<R> {
+    crate::ui_runtime::ui_objects::check_ui_thread("the lobby's save");
     LOBBY_SAVE.with_borrow(|save| save.as_ref().map(f))
 }
 

@@ -2,8 +2,8 @@
 //! [`ProtocolLobby`], and their dialogs and staging room too. WON's Internet stack is not reached from here; the LAN
 //! and Direct Connect pages stay the lobby's.
 
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Mutex, MutexGuard};
+use std::cell::RefCell;
+use std::mem::ManuallyDrop;
 
 use ee_lobby_api::GameMode;
 
@@ -15,15 +15,23 @@ use super::protocol::{DialogCommand, ProtocolLobby, StagingCommand};
 
 type Session = ProtocolLobby<Box<dyn LobbyBackend + Send>>;
 
-fn session() -> MutexGuard<'static, Option<Session>> {
-    static SESSION: Mutex<Option<Session>> = Mutex::new(None);
-    SESSION.lock().unwrap_or_else(|e| e.into_inner())
+/// The lobby service behind the Internet page, and its launches of this run.
+struct Service {
+    lobby: Session,
+    launched: u32,
 }
 
-/// The lobby service the screens talk to; without one the screens show no server.
-pub fn install_backend(backend: Box<dyn LobbyBackend + Send>) {
-    let lookup = |r: &str, n: &str| strings::strings().get(r, n).map(str::to_owned);
-    *session() = Some(ProtocolLobby::new(backend, lookup));
+impl Service {
+    fn new(backend: Box<dyn LobbyBackend + Send>) -> ManuallyDrop<Self> {
+        let lookup = |r: &str, n: &str| strings::strings().get(r, n).map(str::to_owned);
+        ManuallyDrop::new(Self { lobby: ProtocolLobby::new(backend, lookup), launched: 0 })
+    }
+}
+
+// The UI thread's. Never dropped: the service lives as long as the program, so that nothing of it is torn down while
+// the thread ends.
+thread_local! {
+    static SERVICE: RefCell<Option<ManuallyDrop<Service>>> = const { RefCell::new(None) };
 }
 
 /// Makes the lobby service (`config.yaml`'s `lobby` block; an empty `server`: LAN only, the screens show no
@@ -40,7 +48,8 @@ pub fn start_service(handle: &ee_net::runtime::NetHandle, build: &crate::gamecpp
     let remember = ee_net::lobby::RememberStore::in_profile(profile);
     let service = ee_net::lobby::LobbyService::from_config(&version, handle, remember);
     let identity = crate::gamecpp::entry::lobby_identity(build);
-    install_backend(Box::new(super::service_backend::ServiceBackend::new(service, Some(identity))));
+    let backend = Box::new(super::service_backend::ServiceBackend::new(service, Some(identity)));
+    SERVICE.set(Some(Service::new(backend)));
     // the LAN page's service (`lan.protocol: lobby`)
     super::lan_protocol_live::start(handle, &version, build);
 }
@@ -50,29 +59,26 @@ pub(in super::super) fn active() -> bool {
     crate::lobby::shell::on_internet_page()
 }
 
-/// Runs `f` on the session (made on first use, with no service when none was installed). `f` reads no file and takes
-/// no other lock: the fixture's thread waits here with the World held.
-pub(in super::super) fn with<T>(f: impl FnOnce(&mut Session) -> T) -> T {
-    let mut guard = session();
-    let lobby = guard.get_or_insert_with(|| {
-        let lookup = |r: &str, n: &str| strings::strings().get(r, n).map(str::to_owned);
-        ProtocolLobby::new(Box::new(NoService::default()), lookup)
-    });
-    f(lobby)
+/// Runs `f` on the service (made on first use, without a server when none was started). `f` must not come back here.
+fn with_service<T>(f: impl FnOnce(&mut Service) -> T) -> T {
+    crate::ui_runtime::ui_objects::check_ui_thread("the Internet lobby");
+    SERVICE.with_borrow_mut(|service| f(service.get_or_insert_with(|| Service::new(Box::new(NoService::default())))))
 }
 
-/// The launches that arrived this run (the fixture's `lobbynet ... launched`).
-static LAUNCHED: AtomicU32 = AtomicU32::new(0);
+/// Runs `f` on the Internet lobby. `f` must not come back here.
+pub(in super::super) fn with<T>(f: impl FnOnce(&mut Session) -> T) -> T {
+    with_service(|service| f(&mut service.lobby))
+}
 
 /// Once a pump: the service's notices.
 pub(in super::super) fn poll() {
-    let (launches, staging, me, file) = with(|l| {
-        let launches = l.poll();
-        let state = l.state();
+    let (launches, staging, me, file) = with_service(|service| {
+        let launches = service.lobby.poll();
+        service.launched += launches.len() as u32;
+        let state = service.lobby.state();
         (launches, state.staging.clone(), state.me().cloned(), state.game_file.clone())
     });
     for launch in launches {
-        LAUNCHED.fetch_add(1, Ordering::AcqRel);
         super::lobby_launch::begin(launch, staging.as_ref(), me.as_ref(), file.as_ref());
     }
 }
@@ -82,8 +88,8 @@ pub(in super::super) fn poll() {
 /// are ready, the launches received, the room's members the server shows in a game (staging or playing), the
 /// staging room's file held and how many of its people hold it.
 pub fn lobbynet_line() -> String {
-    with(|l| {
-        let state = l.state();
+    with_service(|service| {
+        let state = service.lobby.state();
         let humans: Vec<_> = state
             .staging
             .iter()
@@ -100,7 +106,7 @@ pub fn lobbynet_line() -> String {
             state.games.len(),
             humans.len(),
             humans.iter().filter(|slot| slot.ready).count(),
-            LAUNCHED.load(Ordering::Acquire),
+            service.launched,
             state.room.iter().flat_map(|room| room.members.iter()).filter(|member| in_game(member.presence)).count(),
             u8::from(state.game_file.is_some()),
             holders,

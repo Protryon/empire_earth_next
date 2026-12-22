@@ -4194,6 +4194,9 @@ local function raid_step(view, memory)
     g = G.create(a, {task = o.task, role = "raid", target = e.player, x = x or -1, y = y or -1, home_x = view.town_x,
                      home_y = view.town_y})
     G.add(a, g, ids)
+    -- A land raid has no transports. Use the same reachability
+    -- check as a party that has already landed on an island.
+    if view.era >= ERA.copper then g.same_land = true end
     if x then
         g.same_land = true
         print(string.format("classic_lua spear.party n=%d x=%d y=%d", n, x, y))
