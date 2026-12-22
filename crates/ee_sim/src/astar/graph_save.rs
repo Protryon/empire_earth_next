@@ -114,10 +114,7 @@ impl GraphStorage {
             match tag {
                 OBJ_NONE | OBJ_FREE => {}
                 OBJ_LIVE => {
-                    n.object = object_of(n.index);
-                    if n.object.is_none() {
-                        return None;
-                    }
+                    n.object = Some(object_of(n.index)?);
                 }
                 _ => return None,
             }

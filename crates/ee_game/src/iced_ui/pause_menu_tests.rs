@@ -1,6 +1,7 @@
 //! Unit tests (Levels 1–3) for the iced in-game pause/options menu (form 28, `in_game_options_form`).
 
 use super::*;
+use crate::menu::main_game_options::Button;
 use iced_core::{Point, Rectangle, Settings, Theme};
 use iced_test::simulator::Simulator;
 
@@ -38,7 +39,7 @@ struct FakeOptionsHost {
 impl FakeOptionsHost {
     /// The menu's open run, then its texts read from the model.
     fn opened(mut self, sim_world: &mut ee_sim::World) -> (Texts, Model) {
-        let state = std::sync::Mutex::new(crate::menu::main_game_options::MainGameOptions::new());
+        let state = std::cell::RefCell::new(crate::menu::main_game_options::MainGameOptions::new());
         let open = crate::menu::main_game_options::EE_SCREENS_GO_OPEN;
         assert_eq!(crate::menu::main_game_options::dispatch(&mut self, &state, open, sim_world), Some(0));
         assert!(self.paused_on_open);
@@ -73,34 +74,72 @@ impl OptionsHost for FakeOptionsHost {
         unreachable!("opening the options form cannot invoke post_event");
     }
 
-    fn call(&mut self, op: u32, a: u32, b: u32, c: u32, _sim_world: &mut ee_sim::World) -> u32 {
-        use crate::iced_ui::nav::HotKey;
-        use crate::menu::main_game_options::*;
-        let m = &mut self.model;
-        match op {
-            crate::menu::menus::EE_SCREENS_OP_SHOW => m.set_display_mode(a, b),
-            crate::menu::settings_form::EE_SCREENS_OP_TRIGGER_HERE => {
-                m.set_trigger(a, crate::iced_ui::nav::Trigger::of(b).expect("a trigger"), c)
-            }
-            EE_SCREENS_OP_GO_STRING_ID => m.set_string_id(a, b),
-            EE_SCREENS_OP_GO_HOT_KEY => m.add_hot_key(HotKey { key: a, modifier: HotKey::NO_MODIFIER, event: b }),
-            EE_SCREENS_OP_GO_REMOVE_HOT_KEYS => m.clear_hot_keys(),
-            _ => {}
-        }
-        match op {
-            EE_SCREENS_GAME_GO_USER_PAUSED => self.user_paused as u32,
-            crate::menu::settings_form::EE_SCREENS_GAME_IS_SERVER => self.is_server as u32,
-            crate::menu::save_load::EE_SCREENS_GAME_MULTIPLAYER_SESSION => self.multiplayer as u32,
-            crate::menu::save_load::EE_SCREENS_GAME_IN_EDITOR => self.in_editor as u32,
-            EE_SCREENS_GAME_GO_HIDE_RESIGN => self.hide_resign as u32,
-            _ => 0,
-        }
+    fn resign(&mut self) {
+        unreachable!("opening the options form cannot invoke resign");
+    }
+    fn restart(&mut self) {
+        unreachable!("opening the options form cannot invoke restart");
+    }
+    fn open_screen(&mut self, _id: u32, _world: &mut ee_sim::World) -> i32 {
+        unreachable!("opening the options form cannot invoke open_screen");
+    }
+    fn close_screen(&mut self, _world: &mut ee_sim::World) -> i32 {
+        unreachable!("opening the options form cannot invoke close_screen");
+    }
+    fn set_settings_open_event(&mut self, _event: u32) {
+        unreachable!("opening the options form cannot invoke set_settings_open_event");
+    }
+    fn ask(&mut self, _text: &[u8], _yes: u32) {
+        unreachable!("opening the options form cannot invoke ask");
+    }
+    fn message(&mut self, _text: &[u8]) {
+        unreachable!("opening the options form cannot invoke message");
+    }
+    fn ticks_processed(&mut self, _world: &ee_sim::World) -> u32 {
+        unreachable!("opening the options form cannot invoke ticks_processed");
+    }
+    fn cannot_exit(&mut self, _world: &ee_sim::World) -> bool {
+        unreachable!("opening the options form cannot invoke cannot_exit");
+    }
+    fn has_briefing_screen(&mut self, _world: &ee_sim::World) -> bool {
+        unreachable!("opening the options form cannot invoke has_briefing_screen");
     }
 
-    fn put_text(&mut self, which: u32, arg: u32, text: &[u8], _sim_world: &mut ee_sim::World) {
-        if which == crate::menu::main_game_options::EE_SCREENS_TEXT_GO_BUTTON {
-            self.model.set_label(arg, text);
-        }
+    fn is_server(&mut self, _world: &ee_sim::World) -> bool {
+        self.is_server
+    }
+    fn is_multiplayer(&mut self, _world: &ee_sim::World) -> bool {
+        self.multiplayer
+    }
+    fn in_editor(&mut self) -> bool {
+        self.in_editor
+    }
+    fn user_paused(&mut self, _world: &ee_sim::World) -> bool {
+        self.user_paused
+    }
+    fn resign_hidden(&mut self, _world: &ee_sim::World) -> bool {
+        self.hide_resign
+    }
+
+    fn stop_options_blinking(&mut self) {}
+    fn clear_hot_keys(&mut self) {
+        self.model.clear_hot_keys();
+    }
+    fn add_hot_key(&mut self, key: u32, event: u32) {
+        use crate::iced_ui::nav::HotKey;
+        self.model.add_hot_key(HotKey { key, modifier: HotKey::NO_MODIFIER, event });
+    }
+    fn set_button_event(&mut self, button: Button, event: u32) {
+        self.model.set_trigger(button.control(), crate::iced_ui::nav::Trigger::ButtonUp, event);
+    }
+    fn show_button(&mut self, button: Button, shown: bool) {
+        self.model.set_display_mode(button.control(), shown.into());
+    }
+    fn set_button_text(&mut self, button: Button, text: &[u8]) {
+        self.model.set_label(button.control(), text);
+    }
+    fn set_button_help(&mut self, button: Button, id: u32) {
+        self.model.set_string_id(button.control(), id);
     }
 
     fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {

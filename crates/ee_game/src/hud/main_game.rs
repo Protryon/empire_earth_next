@@ -59,14 +59,23 @@ pub fn is_main_game_event(event: u32) -> bool {
 
 // The reads of the screens' shared view (`ui_host/game_view.rs`), by the numbers the world trace writes.
 
+#[cfg(test)]
 pub const EE_SCREENS_GAME_MG_GHOSTS: u32 = 0x211;
+#[cfg(test)]
 pub const EE_SCREENS_GAME_MG_HAS_PLAYER: u32 = 0x21e;
+#[cfg(test)]
 pub const EE_SCREENS_GAME_MG_AIRPORT_SELECTED: u32 = 0x220;
+#[cfg(test)]
 pub const EE_SCREENS_GAME_MG_HOT_KEY_MODE: u32 = 0x222;
+#[cfg(test)]
 pub const EE_SCREENS_GAME_MG_HIDDEN_MODE: u32 = 0x22b;
+#[cfg(test)]
 pub const EE_SCREENS_GAME_MG_CAMERA_MODE: u32 = 0x22f;
+#[cfg(test)]
 pub const EE_SCREENS_GAME_MG_LOCK_SPEED: u32 = 0x232;
+#[cfg(test)]
 pub const EE_SCREENS_GAME_MG_GAME_SPEED: u32 = 0x233; // (float bits)
+#[cfg(test)]
 pub const EE_SCREENS_GAME_MG_SPEED_TABLE: u32 = 0x234; // (0 step, 1 lowest, 2 highest) -> float bits
 
 // the controls (ee/EEUIManager.h), forms and strings (ee/EEStringIDs.h)
@@ -231,11 +240,8 @@ fn change_speed<H: MainGameHost + ?Sized>(h: &mut H, faster: bool, sim_world: &m
     }
 }
 
-// SGVW compares the exact historic command index and the three unused operands.
-const SELECTED_COMMAND_TRACE_ID: u32 = 0x236;
-
 pub(super) fn selected_command_record(index: u32, command: u32) -> String {
-    format!("C {SELECTED_COMMAND_TRACE_ID} {index} 0 0 0 -> {command}")
+    format!("C selected_command {index} -> {command}")
 }
 
 /// Commands must be read before the action can change the selected unit.
@@ -477,7 +483,7 @@ mod tests {
         expected.push((EE_SCREENS_GAME_MG_SET_FORMATION, 7, 0));
         expected.push((EE_SCREENS_GAME_MG_COPY_BITMAPS, MG_COMMAND_BUTTONS + 2, MG_FORMATION_BUTTONS + 7));
         assert_eq!(selection.0, expected);
-        assert_eq!(selected_command_record(2, MG_COMMAND_FORMATION), "C 566 2 0 0 0 -> 30");
+        assert_eq!(selected_command_record(2, MG_COMMAND_FORMATION), "C selected_command 2 -> 30");
     }
 
     #[test]

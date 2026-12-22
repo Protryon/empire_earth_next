@@ -112,7 +112,7 @@ fn dialog_key() -> usize {
 }
 
 /// The receiving HUD can outlive the simulation that published its dialog.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub(crate) struct QueuedDialog {
     pub message: Arc<EESMDialogMessage>,
     pub worker: std::sync::Weak<crate::physics::EePhysicsObject>,
@@ -263,6 +263,23 @@ pub(crate) fn copy_forms(sim_world: &mut ee_sim::World) {
 /// Clone the owner under the registry lock. Never post or invoke callbacks under it.
 pub(crate) fn ui() -> Option<Arc<EeScreensUserInterfaceFields>> {
     UI.owner()
+}
+
+/// Says in the game's log that `what`, which only the UI thread has, was used on another thread: that thread finds
+/// it empty.
+pub(crate) fn check_ui_thread(what: &str) {
+    if let Some(thread) = ui().and_then(|ui| ui.mThread.clone()).filter(|thread| !thread.is_current()) {
+        let current = std::thread::current();
+        let line = wrong_thread(what, current.name(), thread.id());
+        ee_base::error::debug_out_str(&line);
+        eprintln!("{line}");
+        debug_assert!(false, "{what} belongs to the UI thread");
+    }
+}
+
+fn wrong_thread(what: &str, name: Option<&str>, ui: Option<std::thread::ThreadId>) -> String {
+    let id = std::thread::current().id();
+    format!("ERROR: {what} was used on thread {} ({id:?}), not on the UI thread ({ui:?})", name.unwrap_or("unnamed"))
 }
 
 /// Before game objects are initialized and after UI teardown there are
@@ -509,6 +526,16 @@ mod tests {
         assert_eq!(core::mem::offset_of!(EeScreensUserInterfaceFields, mLocalPlayer), 2 * p + l);
         assert_eq!(core::mem::offset_of!(EeScreensUserInterfaceFields, _reserved_icon), 2 * p + 2 * l + 2);
         assert_eq!(core::mem::offset_of!(EeScreensUserInterfaceFields, mIsQuitting), 2 * p + 2 * l + 3);
+    }
+
+    #[test]
+    fn a_wrong_thread_is_named_in_the_log() {
+        let ui = std::thread::current().id();
+        let spawned = std::thread::Builder::new().name("net".into());
+        let line = spawned.spawn(move || wrong_thread("the save", std::thread::current().name(), Some(ui)));
+        let line = line.unwrap().join().unwrap();
+        assert!(line.starts_with("ERROR: the save was used on thread net ("), "{line}");
+        assert!(line.contains(&format!("{ui:?}")), "{line}");
     }
 
     #[test]

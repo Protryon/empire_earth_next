@@ -1,5 +1,286 @@
 use super::*;
 
+/// The numbers the replays were recorded with. The host is asked by name; only the records keep these.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Op {
+    Pause = 1,
+    Resume = 2,
+    Lock = 3,
+    Unlock = 4,
+    HasManager = 5,
+    MainForm = 6,
+    EditorForm = 7,
+    CurrentForm = 8,
+    FormById = 9,
+    Swap = 10,
+    Push = 11,
+    Pop = 12,
+    PopTo = 13,
+    OnStack = 14,
+    Visible = 15,
+    Redraw = 16,
+    StatusValue = 17,
+    ResizeGame = 18,
+    ResizeMenu = 19,
+    ScreenActive = 20,
+    PostLoadGame = 21,
+    ShowEpochName = 22,
+    BackgroundMedia = 23,
+    SetQuitting = 25,
+    ProcessEvent = 27,
+    GfxPostPause = 28,
+    GfxPaused = 29,
+    Sleep = 30,
+    GfxPostResume = 31,
+    QuickLoad = 32,
+    LoadingText = 33,
+    SaveAndTest = 34,
+    LoadFromEditor = 41,
+    TestScenario = 42,
+    RefreshGroup = 43,
+    ErrorHasCallback = 44,
+    ErrorCallback = 45,
+    DeleteForm = 46,
+    DeleteErrorData = 47,
+    ShowChat = 48,
+    ChatType = 49,
+    LogChat = 50,
+    DeleteChat = 51,
+    ShowInformation = 59,
+    DialogLog = 60,
+    DeleteDialog = 61,
+    HostGone = 62,
+    UpdateIconBar = 63,
+    ChangeRasterizer = 64,
+    Information = 65,
+    CivBuilder = 66,
+    HideMessages = 68,
+    SelectTab = 69,
+    SavedGroup = 71,
+    Lobby = 75,
+    Lag = 76,
+    QueueDone = 77,
+    ScreenRequest = 78,
+    CurrentFormIs = 79,
+    SwapId = 80,
+    PushId = 81,
+    VisibleId = 82,
+    StatusValueId = 83,
+}
+
+/// A host that knows the calls by the records' numbers.
+pub(crate) trait RecordHost {
+    fn record(&mut self, op: Op, args: [i64; 3]) -> i64;
+    fn chat(&mut self, _key: usize) -> Option<ChatLogEntry> {
+        None
+    }
+    fn shown(&mut self, _line: &ChatLogEntry) {}
+    fn logged(&mut self, _line: ChatLogEntry) {}
+
+    /// `record` with the arguments the call has, the others 0.
+    fn ask(&mut self, op: Op, args: &[i64]) -> i64 {
+        let mut all = [0; 3];
+        all[..args.len()].copy_from_slice(args);
+        self.record(op, all)
+    }
+}
+
+fn word(form: Option<FormKey>) -> i64 {
+    FormKey::word(form) as i64
+}
+
+impl<R: RecordHost> MessageHost for R {
+    fn lock(&mut self, lock: UiLock) {
+        self.ask(Op::Lock, &[lock as i64]);
+    }
+    fn unlock(&mut self, lock: UiLock) {
+        self.ask(Op::Unlock, &[lock as i64]);
+    }
+    fn pause_graphics(&mut self) {
+        self.ask(Op::Pause, &[]);
+    }
+    fn resume_graphics(&mut self) {
+        self.ask(Op::Resume, &[]);
+    }
+    fn post_graphics_pause(&mut self) -> bool {
+        self.ask(Op::GfxPostPause, &[]) != 0
+    }
+    fn post_graphics_resume(&mut self) {
+        self.ask(Op::GfxPostResume, &[]);
+    }
+    fn graphics_paused(&mut self) -> bool {
+        self.ask(Op::GfxPaused, &[]) != 0
+    }
+    fn sleep(&mut self) {
+        self.ask(Op::Sleep, &[]);
+    }
+    fn change_rasterizer(&mut self, rasterizer: i32, screen: i32, _: &mut World) {
+        self.ask(Op::ChangeRasterizer, &[rasterizer.into(), screen.into()]);
+    }
+    fn has_manager(&mut self) -> bool {
+        self.ask(Op::HasManager, &[]) != 0
+    }
+    fn has_main_form(&mut self) -> bool {
+        self.ask(Op::MainForm, &[]) != 0
+    }
+    fn has_editor_form(&mut self) -> bool {
+        self.ask(Op::EditorForm, &[]) != 0
+    }
+    /// Recorded as the form's lookup, then its visibility.
+    fn main_form_visible(&mut self) -> bool {
+        let main = self.ask(Op::MainForm, &[]);
+        self.ask(Op::Visible, &[main]) != 0
+    }
+    fn current_form_is(&mut self, id: u32) -> bool {
+        self.ask(Op::CurrentFormIs, &[id.into()]) != 0
+    }
+    fn screen_visible(&mut self, id: u32) -> bool {
+        self.ask(Op::VisibleId, &[id.into()]) != 0
+    }
+    fn swap_screen(&mut self, id: u32, _: &mut World) {
+        self.ask(Op::SwapId, &[id.into()]);
+    }
+    fn push_screen(&mut self, id: u32, _: &mut World) {
+        self.ask(Op::PushId, &[id.into()]);
+    }
+    fn run_screen_request(&mut self, _: &mut World) {
+        self.ask(Op::ScreenRequest, &[]);
+    }
+    fn swap_form(&mut self, form: Option<FormKey>, _: &mut World) {
+        self.ask(Op::Swap, &[word(form)]);
+    }
+    fn push_form(&mut self, form: Option<FormKey>, _: &mut World) {
+        self.ask(Op::Push, &[word(form)]);
+    }
+    fn pop(&mut self, _: &mut World) {
+        self.ask(Op::Pop, &[]);
+    }
+    fn pop_to(&mut self, form: FormKey, _: &mut World) {
+        self.ask(Op::PopTo, &[word(Some(form))]);
+    }
+    fn on_stack(&mut self, form: Option<FormKey>) -> bool {
+        self.ask(Op::OnStack, &[word(form)]) != 0
+    }
+    fn delete_form(&mut self, form: FormKey, _: &mut World) {
+        self.ask(Op::DeleteForm, &[word(Some(form))]);
+    }
+    fn redraw(&mut self) {
+        self.ask(Op::Redraw, &[]);
+    }
+    fn resize_to_game(&mut self, _: &mut World) {
+        self.ask(Op::ResizeGame, &[]);
+    }
+    fn resize_to_menu(&mut self, _: &mut World) {
+        self.ask(Op::ResizeMenu, &[]);
+    }
+    fn activate_game_screen(&mut self, _: &mut World) {
+        self.ask(Op::ScreenActive, &[]);
+    }
+    fn set_bar(&mut self, id: u32, bar: u32, value: i32) {
+        self.ask(Op::StatusValueId, &[id.into(), bar.into(), value.into()]);
+    }
+    fn show_loading_text(&mut self, text: i64) {
+        self.ask(Op::LoadingText, &[text]);
+    }
+    fn select_editor_tab(&mut self, tab: u8, page: i64, _: &mut World) {
+        self.ask(Op::SelectTab, &[tab.into(), page]);
+    }
+    fn show_epoch_name(&mut self, _: &mut World) {
+        self.ask(Op::ShowEpochName, &[]);
+    }
+    fn update_background_media(&mut self, _: &mut World) {
+        self.ask(Op::BackgroundMedia, &[]);
+    }
+    fn refresh_group(&mut self) {
+        self.ask(Op::RefreshGroup, &[]);
+    }
+    fn update_icon_bar(&mut self, _: &mut World) {
+        self.ask(Op::UpdateIconBar, &[]);
+    }
+    fn hide_messages(&mut self, _: &mut World) {
+        self.ask(Op::HideMessages, &[]);
+    }
+    fn pause_information(&mut self, paused: bool, _: &mut World) {
+        self.ask(Op::Information, &[paused.into()]);
+    }
+    fn refresh_saved_group(&mut self, control: u32, _: &mut World) {
+        self.ask(Op::SavedGroup, &[control.into()]);
+    }
+    fn show_information(&mut self, key: usize, _: &mut World) {
+        self.ask(Op::ShowInformation, &[key as i64]);
+    }
+    fn log_dialog(&mut self, key: usize) {
+        self.ask(Op::DialogLog, &[key as i64]);
+    }
+    fn delete_dialog(&mut self, key: usize) {
+        self.ask(Op::DeleteDialog, &[key as i64]);
+    }
+    fn has_error_callback(&mut self, key: usize) -> bool {
+        self.ask(Op::ErrorHasCallback, &[key as i64]) != 0
+    }
+    fn call_error_callback(&mut self, key: usize, _: &mut World) {
+        self.ask(Op::ErrorCallback, &[key as i64]);
+    }
+    fn delete_error_data(&mut self, key: usize) {
+        self.ask(Op::DeleteErrorData, &[key as i64]);
+    }
+    fn take_chat(&mut self, key: usize) -> Option<ChatLogEntry> {
+        self.chat(key)
+    }
+    fn show_chat(&mut self, line: &ChatLogEntry) {
+        self.shown(line);
+    }
+    fn log_chat(&mut self, line: ChatLogEntry) {
+        self.logged(line);
+    }
+    fn process_event(&mut self, key: usize, _: &mut World) {
+        self.ask(Op::ProcessEvent, &[key as i64]);
+    }
+    fn quick_load(&mut self, key: usize, _: &mut World) {
+        self.ask(Op::QuickLoad, &[key as i64]);
+    }
+    fn quit(&mut self) {
+        self.ask(Op::SetQuitting, &[]);
+    }
+    fn queue_done(&mut self) {
+        self.ask(Op::QueueDone, &[]);
+    }
+    fn post_load(&mut self) {
+        self.ask(Op::PostLoadGame, &[]);
+    }
+    fn save_and_test_scenario(&mut self, _: &mut World) {
+        self.ask(Op::SaveAndTest, &[]);
+    }
+    fn test_scenario(&mut self, _: &mut World) {
+        self.ask(Op::TestScenario, &[]);
+    }
+    fn load_from_editor(&mut self, _: &mut World) {
+        self.ask(Op::LoadFromEditor, &[]);
+    }
+    fn host_gone(&mut self, _: &mut World) {
+        self.ask(Op::HostGone, &[]);
+    }
+    fn show_civilization_builder(&mut self, request: BuilderRequest, _: &mut World) {
+        let args = match request {
+            BuilderRequest::Player => [0, 0, 1],
+            BuilderRequest::Civilization { civ, editor } => [civ as i64, editor.into(), 0],
+        };
+        self.ask(Op::CivBuilder, &args);
+    }
+    fn update_lobby(&mut self, update: LobbyUpdate, _: &mut World) {
+        let args = match update {
+            LobbyUpdate::Player { slot, flags } => [0, slot.into(), flags.into()],
+            LobbyUpdate::Options => [1, 0, 0],
+            LobbyUpdate::TransferProgress { slot, progress } => [2, slot.into(), progress.into()],
+            LobbyUpdate::Form => [3, 0, 0],
+        };
+        self.ask(Op::Lobby, &args);
+    }
+    fn show_lag_status(&mut self, player: u32, lagging: bool, _: &mut World) {
+        self.ask(Op::Lag, &[player.into(), lagging.into()]);
+    }
+}
+
 /// The host's recorded ops of one golden line: each `(op, a, b, c)` must come in order, answered with its result.
 struct Replay {
     ops: Vec<[i64; 5]>,
@@ -8,35 +289,59 @@ struct Replay {
     chat_key: Option<i64>,
 }
 
-impl UiHost for Replay {
-    fn take_chat(&mut self, key: usize) -> Option<ChatLogEntry> {
-        // Delivery now owns one line. Recover its type (49) and verify the
-        // matching delete (51). Keep lock, display, unlock and log in order.
+/// A recorded call's words as wide as the original read them, which its typed call is now. An event's entity was
+/// never read and is not carried.
+fn typed([op, a, b, c]: [i64; 4]) -> [i64; 4] {
+    let is = |of: Op| op == of as i64;
+    let [a, b, c] = if is(Op::ChangeRasterizer) {
+        [i64::from(a as i32), i64::from(b as i32), c]
+    } else if is(Op::StatusValueId) {
+        [a, i64::from(b as u32), i64::from(c as i32)]
+    } else if is(Op::SelectTab) {
+        [i64::from(a as u8), b, c]
+    } else if is(Op::SavedGroup) {
+        [i64::from(a as u32), b, c]
+    } else if is(Op::CivBuilder) {
+        [a, i64::from(b as u8 != 0), c]
+    } else if is(Op::Lobby) && a == 0 {
+        [a, i64::from(b as i32), i64::from(c as i32)]
+    } else if is(Op::ProcessEvent) {
+        [a, 0, c]
+    } else {
+        [a, b, c]
+    };
+    [op, a, b, c]
+}
+
+impl RecordHost for Replay {
+    fn record(&mut self, op: Op, [a, b, c]: [i64; 3]) -> i64 {
+        let [o, x, y, z, answer] =
+            self.ops.get(self.at).copied().unwrap_or_else(|| panic!("line {}: extra op {op:?}", self.line));
+        assert_eq!([op as i64, a, b, c], typed([o, x, y, z]), "line {}: op {}", self.line, self.at);
+        self.at += 1;
+        answer
+    }
+
+    fn chat(&mut self, key: usize) -> Option<ChatLogEntry> {
+        // Delivery now owns one line. Recover its type and verify the
+        // matching delete. Keep lock, display, unlock and log in order.
         let key = key as i64;
         assert!(self.chat_key.replace(key).is_none());
         if self.at == self.ops.len() {
             return None;
         }
         let [op, entry, b, c, kind] = self.ops.remove(self.at + 3);
-        assert_eq!([op, entry, b, c], [49, key, 0, 0], "line {}", self.line);
-        assert_eq!(self.ops.pop(), Some([51, key, 0, 0, 0]), "line {}", self.line);
+        assert_eq!([op, entry, b, c], [Op::ChatType as i64, key, 0, 0], "line {}", self.line);
+        assert_eq!(self.ops.pop(), Some([Op::DeleteChat as i64, key, 0, 0, 0]), "line {}", self.line);
         Some(ChatLogEntry { kind: kind.try_into().unwrap(), ..Default::default() })
     }
 
-    fn show_chat(&mut self, _: &ChatLogEntry, sim_world: &mut ee_sim::World) {
-        self.op(48, self.chat_key.unwrap(), 0, 0, sim_world);
+    fn shown(&mut self, _: &ChatLogEntry) {
+        self.ask(Op::ShowChat, &[self.chat_key.unwrap()]);
     }
 
-    fn log_chat(&mut self, _: ChatLogEntry) {
-        let sim_world = &mut ee_sim::World::new();
-        self.op(50, self.chat_key.unwrap(), 0, 0, sim_world);
-    }
-
-    fn op(&mut self, op: u32, a: i64, b: i64, c: i64, _sim_world: &mut ee_sim::World) -> i64 {
-        let want = self.ops.get(self.at).copied().unwrap_or_else(|| panic!("line {}: extra op {op}", self.line));
-        assert_eq!([op as i64, a, b, c], want[..4], "line {}: op {}", self.line, self.at);
-        self.at += 1;
-        want[4]
+    fn logged(&mut self, _: ChatLogEntry) {
+        self.ask(Op::LogChat, &[self.chat_key.unwrap()]);
     }
 }
 
@@ -61,12 +366,12 @@ fn current_form_compares(recorded: Vec<[i64; 5]>) -> Vec<[i64; 5]> {
     recorded
         .into_iter()
         .filter_map(|o| match o {
-            [op, ..] if op == EE_SCREENS_UI_OP_CURRENT_FORM as i64 && current.is_none() => {
+            [op, ..] if op == Op::CurrentForm as i64 && current.is_none() => {
                 current = Some(o[4]);
                 None
             }
-            [op, id, _, _, form] if op == EE_SCREENS_UI_OP_FORM_BY_ID as i64 && matches!(id, 26 | 13 | 19) => {
-                Some([EE_SCREENS_UI_OP_CURRENT_FORM_IS as i64, id, 0, 0, (current == Some(form)) as i64])
+            [op, id, _, _, form] if op == Op::FormById as i64 && matches!(id, 26 | 13 | 19) => {
+                Some([Op::CurrentFormIs as i64, id, 0, 0, (current == Some(form)) as i64])
             }
             o => Some(o),
         })
@@ -79,23 +384,26 @@ fn current_form_compares(recorded: Vec<[i64; 5]>) -> Vec<[i64; 5]> {
 /// recorded; the loading screen is a screen of the screen stack, no form.
 fn splash_by_id(recorded: Vec<[i64; 5]>) -> Vec<[i64; 5]> {
     const SPLASH: i64 = 23;
-    let by_id = |op: i64| match op as u32 {
-        EE_SCREENS_UI_OP_SWAP => Some(EE_SCREENS_UI_OP_SWAP_ID),
-        EE_SCREENS_UI_OP_PUSH => Some(EE_SCREENS_UI_OP_PUSH_ID),
-        EE_SCREENS_UI_OP_VISIBLE => Some(EE_SCREENS_UI_OP_VISIBLE_ID),
-        EE_SCREENS_UI_OP_STATUS_VALUE => Some(EE_SCREENS_UI_OP_STATUS_VALUE_ID),
-        _ => None,
+    let by_id = |op: i64| {
+        [
+            (Op::Swap, Op::SwapId),
+            (Op::Push, Op::PushId),
+            (Op::Visible, Op::VisibleId),
+            (Op::StatusValue, Op::StatusValueId),
+        ]
+        .into_iter()
+        .find_map(|(form, id)| (form as i64 == op).then_some(id))
     };
-    let is_splash = |o: &[i64; 5]| o[0] == EE_SCREENS_UI_OP_FORM_BY_ID as i64 && o[1] == SPLASH;
+    let is_splash = |o: &[i64; 5]| o[0] == Op::FormById as i64 && o[1] == SPLASH;
     let mut out: Vec<[i64; 5]> = Vec::new();
     let mut splash = None;
     for o in recorded {
         if is_splash(&o) {
             // 0x40a: the current form compared with the loading screen's
             if let Some(&[op, .., current]) = out.last() {
-                if op == EE_SCREENS_UI_OP_CURRENT_FORM as i64 {
+                if op == Op::CurrentForm as i64 {
                     out.pop();
-                    out.push([EE_SCREENS_UI_OP_CURRENT_FORM_IS as i64, SPLASH, 0, 0, (current == o[4]) as i64]);
+                    out.push([Op::CurrentFormIs as i64, SPLASH, 0, 0, (current == o[4]) as i64]);
                     continue;
                 }
             }
@@ -111,9 +419,8 @@ fn splash_by_id(recorded: Vec<[i64; 5]>) -> Vec<[i64; 5]> {
     out
 }
 
-/// Messages the original answered and nothing posts: the updating flag, the queue's end alone, the message of the day,
-/// the server picker.
-const RETIRED: [u32; 4] = [0x402, 0x431, 0x440, 0x441];
+/// Messages the original answered and nothing posts: the updating flag, the message of the day, the server picker.
+const RETIRED: [u32; 3] = [0x402, 0x440, 0x441];
 
 /// The screen capture's recorded ops (35 the graphics values reset, 36 the capture itself, 37 the values posted again,
 /// 16 the redraw) as `take_capture` makes them now.
@@ -184,8 +491,8 @@ fn golden_reaches_every_message() {
     }
     for m in [
         0x12, 0x401, 0x403, 0x404, 0x407, 0x40a, 0x40b, 0x40c, 0x40d, 0x40e, 0x40f, 0x413, 0x414, 0x415, 0x416, 0x417,
-        0x418, 0x419, 0x41b, 0x41e, 0x41f, 0x420, 0x421, 0x422, 0x424, 0x426, 0x427, 0x429, 0x430, 0x432, 0x435, 0x436,
-        0x437, 0x438, 0x439, 0x442, 0x443,
+        0x418, 0x419, 0x41b, 0x41e, 0x41f, 0x420, 0x421, 0x422, 0x424, 0x426, 0x427, 0x429, 0x430, 0x431, 0x432, 0x435,
+        0x436, 0x437, 0x438, 0x439, 0x442, 0x443,
     ] {
         assert!(seen.contains(&m), "message {m:#x} never in the golden");
     }
@@ -193,10 +500,10 @@ fn golden_reaches_every_message() {
 
 /// Every op and answer in order; answers from the queue, then 0.
 #[derive(Default)]
-struct Log(Vec<(u32, i64, i64, i64)>, Vec<i64>);
+struct Log(Vec<(Op, i64, i64, i64)>, Vec<i64>);
 
-impl UiHost for Log {
-    fn op(&mut self, op: u32, a: i64, b: i64, c: i64, _sim_world: &mut ee_sim::World) -> i64 {
+impl RecordHost for Log {
+    fn record(&mut self, op: Op, [a, b, c]: [i64; 3]) -> i64 {
         self.0.push((op, a, b, c));
         if self.1.is_empty() {
             0
@@ -213,10 +520,10 @@ fn lag_status_falls_through_to_the_splash_bar_and_the_queue() {
     let mut h = Log(Vec::new(), vec![0, 0, 1]);
     handle_message(&mut h, 0x442, 0x1_0003, 0x1_0000_0000, sim_world);
     // (unsigned short) player, (unsigned long) lagging > 0: the high bits are dropped
-    assert_eq!(h.0[0], (EE_SCREENS_UI_OP_LAG, 3, 0, 0));
-    assert_eq!(h.0[2], (EE_SCREENS_UI_OP_VISIBLE_ID, 23, 0, 0));
-    assert_eq!(h.0[3], (EE_SCREENS_UI_OP_STATUS_VALUE_ID, 23, 0x1_0017, 0x1_0000_0000));
-    assert_eq!(h.0.last().unwrap().0, EE_SCREENS_UI_OP_QUEUE_DONE);
+    assert_eq!(h.0[0], (Op::Lag, 3, 0, 0));
+    assert_eq!(h.0[2], (Op::VisibleId, 23, 0, 0));
+    assert_eq!(h.0[3], (Op::StatusValueId, 23, 0x1_0017, 0));
+    assert_eq!(h.0.last().unwrap().0, Op::QueueDone);
 }
 
 #[test]
@@ -226,17 +533,17 @@ fn a_model_backed_screens_request_runs_as_the_form_messages_did() {
     // on the screen stack's queue)
     let mut h = Log::default();
     handle_message(&mut h, EE_SCREENS_UI_MSG_SCREEN_REQUEST, 0, 0, sim_world);
-    let ops: Vec<(u32, i64)> = h.0.iter().map(|&(op, a, _, _)| (op, a)).collect();
+    let ops: Vec<(Op, i64)> = h.0.iter().map(|&(op, a, _, _)| (op, a)).collect();
     assert_eq!(
         ops,
         [
-            (EE_SCREENS_UI_OP_PAUSE, 0),
-            (EE_SCREENS_UI_OP_LOCK, 0),
-            (EE_SCREENS_UI_OP_LOCK, 1),
-            (EE_SCREENS_UI_OP_SCREEN_REQUEST, 0),
-            (EE_SCREENS_UI_OP_UNLOCK, 1),
-            (EE_SCREENS_UI_OP_UNLOCK, 0),
-            (EE_SCREENS_UI_OP_RESUME, 0),
+            (Op::Pause, 0),
+            (Op::Lock, 0),
+            (Op::Lock, 1),
+            (Op::ScreenRequest, 0),
+            (Op::Unlock, 1),
+            (Op::Unlock, 0),
+            (Op::Resume, 0),
         ]
     );
 }

@@ -792,21 +792,6 @@ impl WorldStore {
         self.arena.read(caller, f)
     }
 
-    /// Queue a synchronous host callback that needs to borrow this store
-    /// again. It runs before the edit returns, with the World free.
-    pub fn after_edit(&self, callback: impl FnOnce() + Send + 'static) {
-        if self.arena.world.try_borrow().is_ok() {
-            callback();
-        } else {
-            self.arena.after_edit.borrow_mut().push(Box::new(callback));
-        }
-    }
-
-    /// Whether an edit has ended and its callbacks run now.
-    pub fn runs_callbacks(&self) -> bool {
-        self.arena.runs_callbacks.get()
-    }
-
     pub fn write_at<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&mut crate::World) -> R) -> R {
         self.arena.write(caller, f)
     }
@@ -854,8 +839,6 @@ pub struct WorldAccess {
     shared: Arc<SharedWorld>,
     world: RefCell<crate::World>,
     phases: RefCell<Vec<Deferred>>,
-    after_edit: RefCell<Vec<Box<dyn FnOnce() + Send>>>,
-    runs_callbacks: Cell<bool>,
     caller: Cell<&'static Location<'static>>,
 }
 
@@ -866,8 +849,6 @@ impl WorldAccess {
             shared: Arc::clone(&world.shared),
             world: RefCell::new(world),
             phases: RefCell::default(),
-            after_edit: RefCell::default(),
-            runs_callbacks: Cell::default(),
             caller: Cell::new(Location::caller()),
         }
     }
@@ -947,30 +928,20 @@ impl WorldAccess {
         struct Edit<'a> {
             world: RefMut<'a, crate::World>,
             before: Option<usize>,
-            access: &'a WorldAccess,
         }
         impl Drop for Edit<'_> {
             fn drop(&mut self) {
                 if let Some(before) = self.before {
                     self.world.outputs.truncate(before);
-                    self.access.after_edit.borrow_mut().clear();
                 }
             }
         }
         let world = self.borrow(caller);
         let before = Some(world.outputs.len());
-        let mut edit = Edit { world, before, access: self };
+        let mut edit = Edit { world, before };
         let result = f(&mut edit.world);
         edit.before = None;
         drop(edit);
-        let callbacks = self.after_edit.take();
-        if !callbacks.is_empty() {
-            self.runs_callbacks.set(true);
-            for callback in callbacks {
-                callback();
-            }
-            self.runs_callbacks.set(false);
-        }
         result
     }
 }
@@ -1271,36 +1242,6 @@ mod phase_tests {
         assert_eq!(seen, [notice(1), notice(2), notice(3)]);
         assert_eq!(*other.delivered.lock().unwrap(), [vec![notice(9)]]);
         assert!(session.delivered.lock().unwrap().is_empty());
-    }
-
-    #[test]
-    fn callbacks_reenter_after_the_edit_in_order_and_unwinding_discards_them() {
-        thread_local! {
-            static STORE: WorldStore = WorldStore::default();
-        }
-        STORE.with(|store| {
-            let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                store.update(|_| {
-                    store.after_edit(|| panic!("abandoned callback"));
-                    panic!("abandon edit");
-                });
-            }));
-            assert!(failed.is_err());
-            store.update(|world| {
-                for unit in [1, 2] {
-                    store.after_edit(move || {
-                        STORE.with(|store| {
-                            assert!(store.runs_callbacks());
-                            store.update(|world| world.request_replant(unit))
-                        })
-                    });
-                }
-                assert!(!world.has_outputs());
-            });
-            assert!(!store.runs_callbacks());
-            let expected = [1, 2].map(|id| Output::ProposeReplant { unit_id: crate::ids::SavedUnitId::new(id) });
-            assert_eq!(store.update(|world| world.take_outputs()).unwrap(), expected);
-        });
     }
 
     #[test]

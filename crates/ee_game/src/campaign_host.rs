@@ -90,7 +90,9 @@ pub(crate) fn answer(op: O<'_>, output: &mut Vec<u8>, sim_world: &mut ee_sim::Wo
             0
         }
         O::ArchiveStatus(name, archived) => {
-            with_data_path(|path| path.archive_status(name.to_bytes(), archived));
+            if let Some(found) = with_data_path(|path| path.is_archived(name.to_bytes())).flatten() {
+                *archived = found;
+            }
             0
         }
         O::BuiltInName(index) => {

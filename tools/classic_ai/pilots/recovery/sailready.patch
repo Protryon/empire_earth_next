@@ -1,0 +1,12 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -1586,4 +1586,9 @@
+                 and view.time - g.phase_t >= 180000 and g.state ~= "fighting" and view.town_x >= 0
+                 and #ai.seen{enemy = true, armed = true, near = {view.town_x, view.town_y, GUARD_RADIUS}} == 0
++            if not release and not expired and view.era >= ERA.copper and g.role == "army"
++                    and g.sea and not g.spaceship and g.phase == "wait" and #g.units >= 2
++                    and view.time - g.phase_t >= 120000 and g.state ~= "fighting" and U.hire_for_jobs(memory) then
++                release = true
++            end
+             if release then
+                 print(string.format("classic_lua army.release id=%d filled=%d cancelled=%d", g.id, #g.units, #g.slots))

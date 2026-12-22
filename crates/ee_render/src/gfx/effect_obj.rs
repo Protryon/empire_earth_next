@@ -1487,45 +1487,48 @@ fn facts_at(
     }
     if g.is_some() {
         let ge = token.graphic(g);
-        let r = ge.fields();
-        // Detail filters only a visible projection. It must never suppress
-        // retirement or change which unit owns the saved counter.
-        if f.icon == ee_sim::world::effect_store::IconFrame::Visible
-            && r.mDetailLevel as u32 > token.session.graphic_effects.detail()
-        {
-            f.icon = ee_sim::world::effect_store::IconFrame::Hidden;
-        }
-        let object = ge.object();
-        f.size = r.mSize;
-        f.start_size = r.mStartSize;
-        f.param1 = r.mParam1;
-        f.param2 = r.mParam2;
-        f.param3 = r.mParam3;
-        f.param4 = r.mParam4;
-        f.param5 = r.mParam5;
-        f.param6 = r.mParam6;
-        f.flag1 = r.mFlag1;
-        f.flag2 = r.mFlag2;
-        f.param7 = r.mParam7;
-        f.param8 = r.mParam8;
-        f.duration = r.mDuration as u32;
+        let object = ge.read(|row| {
+            let r = &row.fields;
+            // Detail filters only a visible projection. It must never suppress
+            // retirement or change which unit owns the saved counter.
+            if f.icon == ee_sim::world::effect_store::IconFrame::Visible
+                && r.mDetailLevel as u32 > token.session.graphic_effects.detail()
+            {
+                f.icon = ee_sim::world::effect_store::IconFrame::Hidden;
+            }
+            f.size = r.mSize;
+            f.start_size = r.mStartSize;
+            f.param1 = r.mParam1;
+            f.param2 = r.mParam2;
+            f.param3 = r.mParam3;
+            f.param4 = r.mParam4;
+            f.param5 = r.mParam5;
+            f.param6 = r.mParam6;
+            f.flag1 = r.mFlag1;
+            f.flag2 = r.mFlag2;
+            f.param7 = r.mParam7;
+            f.param8 = r.mParam8;
+            f.duration = r.mDuration as u32;
+            f.int_param1 = r.mIntParam1 as i32;
+            f.int_param2 = r.mIntParam2 as i32;
+            f.int_param3 = r.mIntParam3 as i32;
+            f.has_linked1 = row.linked[0] != 0;
+            f.has_linked3 = row.linked[2] != 0;
+            f.alpha = r.mAlpha;
+            f.param9 = r.mParam9;
+            f.param10 = r.mParam10;
+            f.param11 = r.mParam11;
+            f.has_effect = true;
+            f.time1 = r.mTime1 as u32;
+            f.time2 = r.mTime2 as i32;
+            f.ends_with_unit = r.mEndsWithUnitOrDuration;
+            f.emit_spread = r.mEmitPositionSpread;
+            f.emit_flat = r.mIsEmitFlat;
+            row.object
+        });
+        let object = ge.object_at(object);
         f.has_object = object.is_some();
         f.alpha_ref = object.map_or(0.0, |o| o.alpha_reference());
-        f.int_param1 = r.mIntParam1 as i32;
-        f.int_param2 = r.mIntParam2 as i32;
-        f.int_param3 = r.mIntParam3 as i32;
-        f.has_linked1 = ge.linked(0).is_some();
-        f.has_linked3 = ge.linked(2).is_some();
-        f.alpha = r.mAlpha;
-        f.param9 = r.mParam9;
-        f.param10 = r.mParam10;
-        f.param11 = r.mParam11;
-        f.has_effect = true;
-        f.time1 = r.mTime1 as u32;
-        f.time2 = r.mTime2 as i32;
-        f.ends_with_unit = r.mEndsWithUnitOrDuration;
-        f.emit_spread = r.mEmitPositionSpread;
-        f.emit_flat = r.mIsEmitFlat;
     }
     f
 }

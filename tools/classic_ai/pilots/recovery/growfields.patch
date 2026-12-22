@@ -1,0 +1,25 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -591,4 +591,15 @@
+ end
+
++-- Farmers who can be hired against existing jobs can move to
++-- the next ring as soon as the builders finish the granary.
++local function can_staff(view, memory, spare)
++    if spare >= 10 then return true end
++    if not U().hire_for_jobs(memory) then return false end
++    local food = U().cost(C.citizen).food or 0
++    local room = math.min(U().wanted_citizens(view, memory) - U().workers(view, memory),
++        view.population_cap - view.population)
++    return room + spare >= 10 and view.stock.food >= (10 - spare) * food
++end
++
+ -- A raid can leave an entire ring of finished fields unstaffed.
+ -- Wait for a better site only if we can feed the next batch of
+@@ -729,5 +740,5 @@
+         end
+         if vacancies > 0 then more = "vacancies"
+-        elseif gatherers - placed < 10 then more = "labor"
++        elseif not can_staff(view, memory, gatherers - placed) then more = "labor"
+         elseif wanted.food < M.gather_capacity(view, memory, "food") then more = "capacity"
+         elseif B().is_queued(memory, C.granary) then more = "queued"

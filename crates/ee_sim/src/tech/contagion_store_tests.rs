@@ -642,10 +642,8 @@ fn a_missing_functor_set_rejects_candidates_before_the_draw() {
 
 #[test]
 fn a_spread_observer_can_move_the_target_before_the_distance_check() {
-    use std::sync::Arc;
     let (arena, u) = world();
-    let arena = Arc::new(arena);
-    let mut w = ContagionSession::new(arena.as_ref(), Log::default());
+    let mut w = ContagionSession::new(&arena, Log::default());
     let mut helper = EeContagionHelper::new(50, 9);
     assert!(arena.update(|sim_world| helper.add_unit(&mut w, u[0], false, sim_world)));
     helper.fields.mTimeSinceLastUpdate = 1000.;

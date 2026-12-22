@@ -1,0 +1,16 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -558,5 +558,12 @@
+         for _, q in ipairs(um.req[e]) do
+             if q.class ~= C.citizen then
+-                add(3, U().cost(q.class), q.n)
++                local n = q.n
++                if n > 2 and view.era >= ERA.copper and U().hire_for_jobs(memory) then
++                    local c = R.class_of(q.class)
++                    if c.domain == "sea" and U().is_military_class(q.class) then
++                        n = math.min(n, 2 * math.max(1, #ai.units{type = C.dock, built = true}))
++                    end
++                end
++                add(3, U().cost(q.class), n)
+             end
+         end

@@ -36,6 +36,8 @@ What changed beside the statics:
   lock of the engine is held across a call into a mixer, a conductor or a manager.
 - **A free node cannot be freed twice**: a reference too many given back put the node into the pool twice, and two sounds
   then shared it.
+- **States are types.** Whether the conductor runs, its reverb and its playing score; the music thread's state and the
+  event that woke it; where a sound instance is (off, on a channel, paused) were numbers with values set aside for none.
 
 The goldens (`golden_*.txt`, `mixer/golden.txt`) are unchanged. Events only the C++ had (the pool's own lock, the dead
 plug-in entries) are printed by the replay itself and marked "gone" there. The test of the reentrant section went with
@@ -43,6 +45,58 @@ the section: the manager's state is a plain lock now, and a call from inside wou
 
 Left: a load still finds, reads and decodes its file under the manager's lock, as the original did, so a play waits for
 it.
+
+## ee_net and ee_net_tcp
+
+14 mutable statics before (outside tests), 2 after. `ee_net_tcp` has none.
+
+| Static | Written by | Threads | Verdict |
+|---|---|---|---|
+| `ffi_protocol.rs` `PROTOCOL_TABLE`, `PROTOCOLS`; `tokio_host.rs` `TCP`, `NEXT_HOST`, `REGISTERED_HANDLE`, `CHOSEN_HOST_ACTIVE`, `FALLBACK_RUNTIME` | the engine's start, the lobby's launch, a session's start and end | UI, launch, the engine's threads | one `Protocol` with its plug-in, the host chosen for the next session and its runtime; `begin_session` answers the plug-in the session keeps |
+| `tokio_host.rs` `CONNS`, `SERVERS` | connect, publish, accept, close | UI, the engine's threads | gone: a `Connection` and a published server are owned by the session's client or server |
+| `ffi_comms.rs` `COMMS` | a session's start and end | UI, physics, the engine's threads | gone: `Arc<Comms>`, shared by the session and its server or client |
+| `ffi_server.rs` `SERVERS`; `ffi_client.rs` `CLIENTS` | a session's start and end | the same | gone: a `ServerHandle` or `ClientHandle` shares the slot its object lives in; a freed one is empty for every copy |
+| `protocol.rs` `PROTOCOL` (new) | the engine's start and shutdown | UI, launch, LLM calls | stays: the shutdown list, the lobby's launch and the LLM calls reach it without a session |
+| `relay_host.rs` `INSTALLED` | the lobby's launch, `admit_peers` | launch, UI | stays: the host's launch installs the relay before the game has a session, the game admits the peers later from another place; it goes when the launch hands the relay to the session |
+| `relay_host.rs` and `tokio_host.rs` `LAST_ERROR` | a failed socket call | its own | gone: a `Host`'s calls answer their error |
+
+`HTTP` and `FALLBACK_RUNTIME` in `llm.rs` and `REAL_EPOCH` in `native.rs` are `OnceLock`s.
+
+What changed beside the statics:
+
+- **No table lock across a wait.** A file transfer's send waited for room in the socket's buffer while it held the
+  process's table of servers, so every other send and receive waited with it. The plug-in's own lock went too: a slow client's file transfer kept the
+  host's network thread from accepting the next one.
+- **Statuses are `Result`s.** The plug-in answers `ProtocolError`, which carries the socket's error, the client's and
+  server's calls `NetError`; the numbers of the original engine are only made where a screen or a record wants one.
+- **No numbers for "none".** A server's sockets, the transfer listener and the transfer connection are `Option`s where
+  they were -1 and two flags; a socket's kind is an enum. A client's `disconnect` closed socket -1 and always reported a
+  failure, which every caller ignored; without a listener it now succeeds.
+- **Out parameters and numbered states are gone from the calls out.** A message's number, a tick's input, a file's
+  number come back as `Option` or `Result`; a client's connection has a `ConnectionState`; a sent message's number no
+  longer shares its `u32` with the error of a failed send. The numbers stay only in the replays, and in `status_code` for
+  the game's input calls, which pass them on.
+- **A single player game opens no socket.** Its server took the LAN game's ports although nobody can join it; a server
+  is now made with `Some(NetworkGame)` or, for a local game, `None`. A taken port cannot stop it any more.
+- **Threads run closures.** A thread was started with a kind and a number, and looked its object up in a table; now it
+  is given its body, which holds the object. The replays run the same bodies.
+- **A failed `Connect` keeps the connection there was**, as the recorded original does.
+- **A failed `publish` closes what it opened.** When the transfer listener did not open, the game's sockets stayed open
+  and the port stayed busy until the program ended.
+- A closed port is free when `close` returns (`a_closed_port_is_free_at_once`).
+- **Nobody can start the engine's file transfer any more: a candidate for deletion.** A lobby's saved game or scenario
+  goes through the lobby (uploaded to the host's pocket lobby or the Internet's, fetched by each joiner) before the
+  engine's server exists. Found by reading the callers. `NESynchronousServer::xfer_file_to_client` has two:
+  - `gamecpp::server::xfer_game_file`, when a client joins (`ee_sim::netmsg::session`): it sends only if the options are
+    not multiplayer, and every server with sockets (`lobby/launch.rs`, the command line's `hostgame`, the host
+    migration) belongs to a multiplayer game;
+  - `ui15a_direct::server_xfer_lobby_file`, from the lobby form's Load (`LobbyCall::Xfer`): the form is the single
+    player Random Map screen now, whose other slots hold no human.
+
+  With them would go `create_transfer_file`, `abort_xfer`, `reset_xfer`, the transfer threads and their state in the
+  message manager, the plug-in's transfer listener and connection (the game's second port), and the transfer replays.
+
+The goldens and the bytes sent are unchanged.
 
 ## ee_data
 
@@ -65,8 +119,7 @@ the one static left, in `ee_game`; it goes when the session hands its tables to 
 
 ## ee_base
 
-37 statics with a lock or an atomic before (outside tests), 25 after, and 24 once `ee_net` stops recording its socket
-errors here.
+37 statics with a lock or an atomic before (outside tests), 24 after.
 
 Gone or changed:
 
@@ -75,7 +128,7 @@ Gone or changed:
 | `input/system.rs`, six: both devices, their buffered events, the double press delay, the window flag | start, window events, settings | UI, physics | one `SYSTEM`: a device and its events change together under one lock |
 | `time/mod.rs` `TIME` | start, shutdown | all | gone: `current_time()` reads the monotonic counter; a `TimePoll` is a value |
 | `error/mod.rs` `FILTERS` | start, shutdown | all | `OnceLock`, read by the first message |
-| `error/mod.rs` `NATIVE_ERROR` | file, socket and COM failures | all | goes with `ee_net`'s change: an error carries its own code |
+| `error/mod.rs` `NATIVE_ERROR` | file, socket and COM failures | all | gone: an error carries its own code |
 | `ustring/startup.rs` `STARTUP_PATHS` (two locks) | start | all | one `OnceLock` |
 | `plat_core/path.rs` `VOLUMES` | only tests | all | gone: every volume is the root |
 | `plat_core/sim.rs` `SIM_SEED_SET`, `SIM_SEED` | EE-SIM's start | start, simulation | one `Option<u32>` |
@@ -108,6 +161,8 @@ Beside the statics:
   gone; the UCRT's golden rows run on `utf8.rs`.
 - **Code nobody called is gone**: the UTF-16, UTF-32 and to-1252 conversions, FILETIME, the quantized vector's index,
   `retry_replace`, the volume map and others.
+- **The `unsafe` left** (27 blocks and one `Send`) are calls of the operating system that neither `std` nor a crate in use
+  offers, most of them on Windows only. Each has its SAFETY note.
 
 Left, in other lanes' files: `util::fp::set_precision` does nothing on the systems we build for and has about 20
 callers; `fs::effect_file::EffectFile` has integer statuses and out parameters, with its users in about 50 files of

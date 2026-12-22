@@ -35,6 +35,16 @@ class EmergencyOrders(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "producer"):
             self.count(self.blocked.replace("free=1", "free=0"))
 
+    def test_replenishment_can_replace_losses(self):
+        line = self.bought.replace("guard", "line").replace("n=2", "n=12").replace("army=2", "army=7")
+        self.assertEqual(self.count(self.order, line)["trained"], "bow")
+        for wrong in (line.replace("army=7", "army=8"), line.replace("n=12", "n=0"),
+                      line.replace("line", "guard").replace("army=7", "army=2")):
+            with self.assertRaisesRegex(ValueError, "emergency training"):
+                self.count(self.order, wrong)
+        with self.assertRaisesRegex(ValueError, "emergency training"):
+            self.count(line)
+
     def test_full_change_attribution(self):
         granary_pairs.check_change(None, "", 12)
         granary_pairs.check_change(50, "50", 12)
