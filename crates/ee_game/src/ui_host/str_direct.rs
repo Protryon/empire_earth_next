@@ -646,7 +646,7 @@ pub(crate) fn c_print(format: &[u8], args: &[PrintArg]) -> Vec<u8> {
 }
 
 /// The server's message of the day: the lobby service's Internet page shows its own, so nothing reads this one.
-pub(crate) fn uim_motd(_ui: usize, _game: usize, _system: usize) {}
+pub(crate) fn uim_motd(_game: usize, _system: usize) {}
 
 fn formatted_text(fmt: &[u8], args: &[PrintArg]) -> Vec<u8> {
     let mut bytes = c_print(fmt, args);

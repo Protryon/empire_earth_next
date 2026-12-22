@@ -1689,7 +1689,7 @@ pub(crate) fn um_music() {
 }
 
 /// Install the gameplay form before loading the hotkeys it receives.
-pub(crate) fn um_load_database(manager: usize, sim_world: &mut ee_sim::World) {
+pub(crate) fn um_load_database(manager: crate::ui_runtime::ui_objects::ManagerKey, sim_world: &mut ee_sim::World) {
     use crate::gamecpp::db_text;
     use crate::ui_runtime::ui_manager_calls::{database, EE_SCREENS_UMC_FORM_MAIN_GAME};
     database::load(

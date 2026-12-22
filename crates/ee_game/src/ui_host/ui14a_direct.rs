@@ -681,17 +681,17 @@ pub(crate) fn pl_gate_unhighlight(
     )
 }
 
-// ---- the UI object's members (`EEUserInterface`'s: each a Rust export; the `ui` argument is `gUserInterface`)
+// ---- the UI object's members (`EEUserInterface`'s: each a Rust export)
 
 use crate::ui_host::ui_calls_ffi as uic;
 
-pub(crate) fn uim_pause(_ui: usize) {
+pub(crate) fn uim_pause() {
     uic::ee_screens_ui_pause_graphics()
 }
-pub(crate) fn uim_resume(_ui: usize) {
+pub(crate) fn uim_resume() {
     crate::ui_runtime::ui_objects_ffi::ee_screens_ui_resume_graphics()
 }
-pub(crate) fn ui_resume_graphics(_ui: usize) {
+pub(crate) fn ui_resume_graphics() {
     crate::ui_runtime::ui_objects_ffi::ee_screens_ui_resume_graphics()
 }
 /// `gUserInterface->OpenForm(form)`.
@@ -708,17 +708,17 @@ fn resize_game(a: bool, b: bool, sim_world: &mut ee_sim::World) {
     let s = r::settings_snapshot();
     uic::ee_screens_ui_resize_game_screen(s.mGameWindowWidth as u32, s.mGameWindowHeight as u32, a, b, sim_world)
 }
-pub(crate) fn uim_resize_game(_ui: usize, sim_world: &mut ee_sim::World) {
+pub(crate) fn uim_resize_game(sim_world: &mut ee_sim::World) {
     resize_game(true, true, sim_world)
 }
-pub(crate) fn ug_resize_game(_ui: usize, a: bool, b: bool, sim_world: &mut ee_sim::World) {
+pub(crate) fn ug_resize_game(a: bool, b: bool, sim_world: &mut ee_sim::World) {
     resize_game(a, b, sim_world)
 }
-pub(crate) fn uim_resize_menu(_ui: usize, sim_world: &mut ee_sim::World) {
+pub(crate) fn uim_resize_menu(sim_world: &mut ee_sim::World) {
     es_direct::rc_resize_menu(sim_world)
 }
 /// `ResizeGameScreen(ee_gamecpp_menu_width(gGameWindowWidth, gGameWindowHeight), EEMenuHeight(), a, b)`.
-pub(crate) fn ug_resize_menu(_ui: usize, a: bool, b: bool, sim_world: &mut ee_sim::World) {
+pub(crate) fn ug_resize_menu(a: bool, b: bool, sim_world: &mut ee_sim::World) {
     let s = r::settings_snapshot();
     let width = crate::gamecpp::posix_main::ee_gamecpp_menu_width(s.mGameWindowWidth, s.mGameWindowHeight);
     uic::ee_screens_ui_resize_game_screen(width as u32, menu_height(), a, b, sim_world)

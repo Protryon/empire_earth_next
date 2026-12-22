@@ -38,12 +38,12 @@ pub(crate) fn portrait_unit_alive(unit: usize, sim_world: &ee_sim::World) -> boo
     .unwrap_or(false)
 }
 
-pub(crate) fn um_set_in_editor(manager: usize) {
+pub(crate) fn um_set_in_editor(manager: crate::ui_runtime::ui_objects::ManagerKey) {
     if let Some(fields) = crate::ui_runtime::ui_objects::manager_for(manager) {
         fields.set_in_editor(true);
     }
 }
-pub(crate) fn um_clear_editor(manager: usize) {
+pub(crate) fn um_clear_editor(manager: crate::ui_runtime::ui_objects::ManagerKey) {
     if let Some(fields) = crate::ui_runtime::ui_objects::manager_for(manager) {
         fields.set_editor_form(None);
     }
@@ -77,11 +77,6 @@ pub(crate) fn mf_caster_clear(rec: &mut FormCallHead) {
 pub(crate) fn mf_build_tech(rec: &FormCallHead) -> i64 {
     with_objects(call_form(rec), |r| if r.mBuild.handle() == 0 { 0 } else { r.mBuild.fields().mTechnology as i64 })
         .unwrap_or_default()
-}
-pub(crate) fn uim_icon_bar_posted_clear(ui: usize) {
-    if let Some(rec) = crate::ui_runtime::ui_objects::ui_for(ui) {
-        rec.posts.acknowledge_icon_bar();
-    }
 }
 /// The status box call's unit (`(int64_t)mUnit`).
 pub(crate) fn status_box_unit(call: &BoxCallHead, sim_world: &ee_sim::World) -> i64 {

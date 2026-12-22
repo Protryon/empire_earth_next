@@ -180,7 +180,6 @@ impl UiHost for GameHost<'_> {
             crate::gamecpp::sim_calls::game_state_clear(self.0.owner, sim_world);
             return 0;
         }
-        let ui = core::ptr::from_ref(self.0) as usize;
         if let Some(r) = crate::ui_runtime::ui_objects_ffi::ui_game(self.0, op, a, sim_world) {
             return r;
         }
@@ -188,19 +187,11 @@ impl UiHost for GameHost<'_> {
             return r;
         }
         if let Some(r) =
-            crate::ui_host::ui_calls::ui_game(&mut crate::ui_host::game_cpp::Ffi, ui, op, a, b, sim_world, self.0.owner)
+            crate::ui_host::ui_calls::ui_game(&mut crate::ui_host::game_cpp::Ffi, op, a, b, sim_world, self.0.owner)
         {
             return r;
         }
-        crate::ui_runtime::ui_game_calls::ui_game(
-            &mut crate::ui_host::game_cpp::Ffi,
-            ui,
-            op,
-            a,
-            b,
-            sim_world,
-            self.0.owner,
-        )
+        crate::ui_runtime::ui_game_calls::ui_game(&mut crate::ui_host::game_cpp::Ffi, op, a, b, sim_world, self.0.owner)
     }
 }
 

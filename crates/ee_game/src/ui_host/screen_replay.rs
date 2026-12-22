@@ -308,8 +308,9 @@ pub(crate) fn call(
             0
         }
         EE_SCREENS_GAME_DELETE_EDITOR => {
-            let manager = c.tp_ui_manager();
-            c.rc_delete_editor(manager, sim_world);
+            if let Some(manager) = c.tp_ui_manager() {
+                c.rc_delete_editor(manager, sim_world);
+            }
             0
         }
         EE_SCREENS_GAME_CREATE_EDITOR => {
@@ -484,7 +485,10 @@ mod tests {
         f.answer("tp_ui_manager", &[0x40, 0x40]);
         call(&mut f, 0x10, EE_SCREENS_GAME_CREATE_EDITOR, 0, 0, 0, 0, sim_world, crate::sim_world::cell());
         call(&mut f, 0, EE_SCREENS_GAME_START_EDITOR, 0, 0, 0, 0, sim_world, crate::sim_world::cell());
-        assert_eq!(f.calls(), "tp_ui_manager()\nrc_create_editor(64)\ntp_ui_manager()\nrc_start_editor(64)");
+        assert_eq!(
+            f.calls(),
+            "tp_ui_manager()\nrc_create_editor(ManagerKey(64))\ntp_ui_manager()\nrc_start_editor(ManagerKey(64))"
+        );
         let mut f = Fake::default();
         f.answer("rc_display_rasterizers", &[2, 2]).answer("rc_display_screens", &[3]);
         assert_eq!(run(&mut f, EE_SCREENS_GAME_SCREEN_COUNT, 1, 0, 0, sim_world), Some(3));

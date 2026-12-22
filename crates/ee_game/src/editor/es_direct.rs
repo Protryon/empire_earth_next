@@ -1382,8 +1382,8 @@ pub fn tp_le_send_map_type(value: u32, text: EeScreensShimText) {
 }
 
 /// `(UIManager*)gUIManager`.
-pub fn tp_ui_manager() -> usize {
-    crate::ui_runtime::ui_objects::manager().map_or(0, |manager| std::sync::Arc::as_ptr(&manager) as usize)
+pub fn tp_ui_manager() -> Option<crate::ui_runtime::ui_objects::ManagerKey> {
+    crate::ui_runtime::ui_objects::manager().map(|manager| manager.key())
 }
 
 /// The post-game summary's campaign name `EqualsIgnoreCase(name)` (`PlatMbsICmp`).

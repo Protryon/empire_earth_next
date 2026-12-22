@@ -72,7 +72,7 @@ pub(crate) fn new_hud(
 }
 
 /// Allocates an `EEUIFScenarioEditor` and stores it in `manager->mScenarioEditorForm`.
-pub(crate) fn um_new_editor(manager: usize, sim_world: &mut ee_sim::World) {
+pub(crate) fn um_new_editor(manager: crate::ui_runtime::ui_objects::ManagerKey, sim_world: &mut ee_sim::World) {
     let Some(owner) = crate::ui_runtime::ui_objects::manager_for(manager) else { return };
     let mut editor = crate::civilization::EeGameCivFields::default();
     crate::civilization::ee_gamecpp_civ_init(&mut editor);
@@ -87,7 +87,7 @@ pub(crate) fn um_new_editor(manager: usize, sim_world: &mut ee_sim::World) {
 }
 
 /// Deletes `manager->GetScenarioEditorForm()`.
-pub(crate) fn um_delete_editor(manager: usize, sim_world: &mut ee_sim::World) {
+pub(crate) fn um_delete_editor(manager: crate::ui_runtime::ui_objects::ManagerKey, sim_world: &mut ee_sim::World) {
     drop_form(crate::ui_host::obj_direct::um_editor_form(manager), sim_world);
 }
 
@@ -106,7 +106,7 @@ pub(crate) fn ui_manager_delete(
     manager: &crate::ui_runtime::ui_objects::EeScreensUiManagerFields,
     sim_world: &mut ee_sim::World,
 ) {
-    um_delete_editor(manager.identity(), sim_world);
+    um_delete_editor(manager.key(), sim_world);
     crate::ui_runtime::ui_objects::forget_manager(manager);
     if let Some(m) = ee_audio::sound::managerobj::current() {
         ee_audio::sound::menu_music::release(m);

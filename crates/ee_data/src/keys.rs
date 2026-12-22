@@ -32,6 +32,7 @@ pub enum KeyKind {
     UnitClass,
     UiEvent,
     HotKey,
+    UiManager,
     Archive,
     Campaign,
 }

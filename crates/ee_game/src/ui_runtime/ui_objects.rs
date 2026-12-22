@@ -1,20 +1,32 @@
 //! The UI manager and the UI thread. The shared record stays alive while a
 //! producer is posting, even if the game unregisters it at the same time.
-//! Legacy hosts still pass the record address as an opaque identity.
+//! Hosts name the manager by its key.
 
 #![allow(non_snake_case)]
 
 use super::world_form::FormKey;
 use crate::menu::dialog::request::Answer;
 use ee_base::ts::{Event, MessageThread};
+use ee_data::keys::KeyIssuer;
 use ee_sim::scenario::elements::EESMDialogMessage;
 use ee_sim::world::ui_posts::UiPosts;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
+ee_data::issued_keys! {
+    /// A game UI manager. A later manager never answers to the key of an earlier one.
+    pub ManagerKey = UiManager;
+}
+
+fn manager_key() -> ManagerKey {
+    static KEYS: Mutex<KeyIssuer<ManagerKey>> = Mutex::new(KeyIssuer::new());
+    KEYS.lock().unwrap_or_else(|e| e.into_inner()).issue()
+}
+
 /// `EEUIManager`'s own members (ee/EEUIManager.h), in the class's order (the original's +0x12c..+0x13d).
 #[repr(C)]
 pub struct EeScreensUiManagerFields {
+    key: ManagerKey,
     /// Main game form key initialized from database ID 11.
     mMainGameForm: AtomicUsize,
     /// Editor key, cleared when the editor is destroyed.
@@ -33,9 +45,8 @@ pub struct EeScreensUiManagerFields {
 }
 
 impl EeScreensUiManagerFields {
-    /// The word legacy hosts name this manager by.
-    pub(crate) fn identity(&self) -> usize {
-        std::ptr::from_ref(self) as usize
+    pub(crate) fn key(&self) -> ManagerKey {
+        self.key
     }
 
     pub(crate) fn set_ready(&self) {
@@ -212,11 +223,6 @@ impl<T> UiRegistry<T> {
     pub(crate) fn matching(&self, rec: &T) -> Option<Arc<T>> {
         self.owner().filter(|owner| std::ptr::eq(owner.as_ref(), rec))
     }
-
-    /// The owner a legacy host names by word.
-    fn named(&self, identity: usize) -> Option<Arc<T>> {
-        self.owner().filter(|owner| std::ptr::from_ref(owner.as_ref()) as usize == identity)
-    }
 }
 
 /// The live manager's record (None before the manager is made and after it is destroyed).
@@ -224,8 +230,8 @@ pub(crate) fn manager() -> Option<Arc<EeScreensUiManagerFields>> {
     MANAGER.owner()
 }
 
-pub(crate) fn manager_for(identity: usize) -> Option<Arc<EeScreensUiManagerFields>> {
-    MANAGER.named(identity)
+pub(crate) fn manager_for(key: ManagerKey) -> Option<Arc<EeScreensUiManagerFields>> {
+    MANAGER.keyed(key)
 }
 
 /// The manager once its constructor has run, until its teardown starts.
@@ -254,10 +260,6 @@ pub(crate) fn copy_forms(sim_world: &mut ee_sim::World) {
 /// Clone the owner under the registry lock. Never post or invoke callbacks under it.
 pub(crate) fn ui() -> Option<Arc<EeScreensUserInterfaceFields>> {
     UI.owner()
-}
-
-pub(crate) fn ui_for(identity: usize) -> Option<Arc<EeScreensUserInterfaceFields>> {
-    UI.named(identity)
 }
 
 /// Before game objects are initialized and after UI teardown there are
@@ -346,6 +348,7 @@ pub(crate) fn in_scenario_editor() -> bool {
 impl EeScreensUiManagerFields {
     fn new(owner: &'static crate::sim_world::WorldCell, session: Arc<ee_sim::world::game_hooks::SharedWorld>) -> Self {
         Self {
+            key: manager_key(),
             mMainGameForm: Default::default(),
             mScenarioEditorForm: Default::default(),
             mU134: 0,
@@ -360,6 +363,10 @@ impl EeScreensUiManagerFields {
     }
 }
 impl UiRegistry<EeScreensUiManagerFields> {
+    fn keyed(&self, key: ManagerKey) -> Option<Arc<EeScreensUiManagerFields>> {
+        self.owner().filter(|owner| owner.key == key)
+    }
+
     fn install_manager(&self, manager: EeScreensUiManagerFields) -> Arc<EeScreensUiManagerFields> {
         let owner = Arc::new(manager);
         let old = {
@@ -587,8 +594,8 @@ mod tests {
         assert!(replacement.session.editor.in_editor());
         assert!(registry.matching(&m).is_none());
         assert!(registry.matching(&replacement).is_some());
-        assert!(registry.named(m.identity()).is_none());
-        assert!(registry.named(replacement.identity()).is_some());
+        assert!(registry.keyed(m.key()).is_none());
+        assert!(registry.keyed(replacement.key()).is_some());
         assert_eq!(m.mU138, 7);
     }
 
