@@ -2,17 +2,7 @@
 //! `ee_sim::world::Map` owned by `ee_sim::World`): the construction and teardown and `Create` (the
 //! tile grid's diamond of tiles and the flat mesh). Simulation code (the oracle and the editor).
 
-use core::sync::atomic::{AtomicU32, Ordering};
-
 use ee_sim::world::Map;
-
-/// `gMapTileSize` (0x52988c: set from `mF1955F4` by the map's ctor, read by EETile::SetTerrainType).
-static TILE_SIZE: AtomicU32 = AtomicU32::new(0);
-
-/// The map's tile size (`gMapTileSize`).
-pub fn tile_size() -> f32 {
-    f32::from_bits(TILE_SIZE.load(Ordering::Relaxed))
-}
 
 pub(crate) fn read_terrain<R>(
     handle: usize,
@@ -21,13 +11,6 @@ pub(crate) fn read_terrain<R>(
 ) -> R {
     crate::gamecpp::global_objects::with_map(handle, |map| read(&map.terrain), sim_world)
 }
-/// Initialize the map and publish the tile size used by terrain edits.
-pub fn new_map(scale: f32) -> Box<Map> {
-    let map = Box::new(Map::new(scale));
-    TILE_SIZE.store(map.rts.mF1955F4.to_bits(), Ordering::Relaxed);
-    map
-}
-
 /// Create the tile diamond and flat mesh under one exclusive map borrow.
 pub fn create(m: &mut Map, width: i32, height: i32, players: u32, create_tiles: bool) {
     let mut right = height;
@@ -78,7 +61,7 @@ mod tests {
 
     #[test]
     fn create_makes_the_diamond_of_tiles() {
-        let mut m = new_map(1.0);
+        let mut m = Map::new(1.0);
         ee_sim::World::new().name_map(&mut m);
         create(&mut m, 2, 3, 4, true);
         assert_eq!(m.rts.mSize, 5);
@@ -109,6 +92,5 @@ mod tests {
         assert_eq!(m.grid_len(), 4);
         m.clear_tiles();
         assert_eq!(m.grid_len(), 0);
-        assert_eq!(tile_size(), 1.0);
     }
 }
