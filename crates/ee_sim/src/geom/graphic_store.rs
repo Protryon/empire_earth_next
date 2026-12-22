@@ -1,9 +1,9 @@
 //! Shared graphic records. The preloader publishes a complete table and
 //! retains renderer resources through the last in-flight row reader.
+use super::catalog::{CatalogRow, ModelCatalog, ModelId};
 use super::graphic::{GraphicGeometry, GraphicPart, Tags, TurretLayout, TurretPart};
 use super::model_handle::ModelHandle;
 use crate::world::handle_map::HandleMap;
-use crate::world::unit_fields::EeUnitsWheel;
 use ee_base::render_ids::AnimatedTextureId;
 use ee_data::keys::KeyIssuer;
 use ee_data::media::MediaUse;
@@ -11,11 +11,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 pub const GRAPHIC_NAMES: usize = 32;
+/// The parts of the loaded shared model, as the renderer turns them.
 #[derive(Default)]
 pub struct GraphicParts {
     pub turrets: Vec<EeTurretPart>,
     pub orbitals: Vec<EeOrbital>,
-    pub wheels: Vec<EeUnitsWheel>,
+    pub wheels: Vec<ModelHandle>,
 }
 
 /// A graphic row's record with the names and parts it owns.
@@ -23,36 +24,6 @@ pub struct GraphicAllocation {
     pub record: EeGameGraphicObject,
     pub names: Box<[Box<[u8]>; GRAPHIC_NAMES]>,
     pub parts: GraphicParts,
-}
-
-impl GraphicAllocation {
-    /// Scan the resolved part models in animation order, after the caller
-    /// has assigned the shared model to each unnamed part. A missing named
-    /// part stays empty. Native model records live for the whole session.
-    pub fn collect_model_tags(&mut self, models: &super::model_library::ModelReader) {
-        use super::tags::{EeGfxGraphicTags, InstalledModels, ScanPoints};
-        let source = InstalledModels(models);
-        let row = &mut self.record;
-        let mut tags = Box::<EeGfxGraphicTags>::default();
-        let mut points = ScanPoints::default();
-        for (part, &model) in row.mModels.iter().enumerate() {
-            if let Some(model) = model {
-                tags.collect(
-                    &source,
-                    part,
-                    model,
-                    &ee_base::math::types::GeTransformation::IDENTITY,
-                    row.mModels[0],
-                    row.fields.mLastFrames[5],
-                    &mut points,
-                );
-            }
-        }
-        row.mTags = Some(tags);
-        row.mDefaultPoint = points.default_point;
-        row.mTopPoint = points.top;
-        row.mBar = points.bar;
-    }
 }
 
 /// `EETurretPart` (ee/EEGraphicObject.h).
@@ -119,8 +90,6 @@ impl Default for EeGameGraphicObject {
 pub trait GraphicMediaLoader: Send + Sync {
     fn load(&self, row: &GraphicRow) -> i32;
     fn unload(&self, row: &GraphicRow) -> bool;
-    /// Finish an existing reservation without taking another media reference.
-    fn wait_loaded(&self, row: &Arc<GraphicRow>);
 }
 
 pub struct GraphicRow {
@@ -128,24 +97,17 @@ pub struct GraphicRow {
     /// Fixed for the lifetime of this row, independent of renderer residency.
     geometry: GraphicGeometry,
     targets: super::graphic::TargetPoints,
-    /// The model registry belongs to the session that published this row.
-    pub collision: super::collision::CollisionStore,
+    /// The table's models, and this row's position in the table.
+    catalog: Arc<ModelCatalog>,
+    index: usize,
     pub usage: MediaUse,
     pub storage: Box<Mutex<GraphicAllocation>>,
 }
 
 impl GraphicRow {
-    /// An upgrade can already own the graphic while its first load is still
-    /// queued. A placement that reads an empty slot now would keep missing
-    /// collision geometry for the lifetime of the unit. Wait before locking
-    /// storage, which the loader needs to publish the models.
-    fn loaded(self: &Arc<Self>) -> std::sync::MutexGuard<'_, GraphicAllocation> {
-        if self.usage.is_loading() {
-            if let Some(media) = &self.media {
-                media.wait_loaded(self);
-            }
-        }
-        self.storage.lock().unwrap()
+    /// A row whose media nobody uses has no models. A row of a world without media always has them.
+    pub fn models(&self) -> Option<&CatalogRow> {
+        self.catalog.row(self.index).filter(|_| self.media.is_none() || self.usage.count() != 0)
     }
 
     /// Mounts are immutable for this row even if the active catalog changes.
@@ -211,6 +173,7 @@ pub struct GraphicTable {
     row_keys: Vec<usize>,
     indices: HandleMap<usize>,
     keys: KeyIssuer<GraphicKey>,
+    models: Arc<ModelCatalog>,
 }
 
 impl GraphicTable {
@@ -219,7 +182,7 @@ impl GraphicTable {
     }
 
     /// Snapshot a definition supplied with its parts already populated.
-    pub fn push(&mut self, owner: GraphicAllocation, collision: &super::collision::CollisionStore) -> usize {
+    pub fn push(&mut self, owner: GraphicAllocation) -> usize {
         let mounts = owner
             .parts
             .turrets
@@ -229,28 +192,18 @@ impl GraphicTable {
                 TurretPart { position: [p.x, p.y, p.z], transform: part.mTransformation.m }
             })
             .collect();
-        self.push_with_layout(owner, collision, TurretLayout(mounts))
+        self.push_with_layout(owner, TurretLayout(mounts))
     }
 
-    pub fn push_with_layout(
-        &mut self,
-        owner: GraphicAllocation,
-        collision: &super::collision::CollisionStore,
-        layout: TurretLayout,
-    ) -> usize {
+    pub fn push_with_layout(&mut self, owner: GraphicAllocation, layout: TurretLayout) -> usize {
         let weapon_counts =
             std::array::from_fn(|part| owner.record.mTags.as_ref()?.weapon(part).map(|list| list.len() as u32));
-        self.push_with_geometry(owner, collision, GraphicGeometry { layout, weapon_counts, ..Default::default() })
+        self.push_with_geometry(owner, GraphicGeometry { layout, weapon_counts, ..Default::default() })
     }
 
     /// Install geometry alongside the graphic definition, before any output
     /// consumer runs.
-    pub fn push_with_geometry(
-        &mut self,
-        owner: GraphicAllocation,
-        collision: &super::collision::CollisionStore,
-        geometry: GraphicGeometry,
-    ) -> usize {
+    pub fn push_with_geometry(&mut self, owner: GraphicAllocation, geometry: GraphicGeometry) -> usize {
         if owner.record.fields.mMediaIndex == 0 {
             self.rows.push(None);
             self.row_keys.push(0);
@@ -262,13 +215,22 @@ impl GraphicTable {
             geometry,
             usage: MediaUse::default(),
             storage: Box::new(Mutex::new(owner)),
-            collision: collision.shared(),
+            catalog: Default::default(),
+            index: self.rows.len(),
         });
         let handle = self.keys.issue().raw();
         self.indices.insert(handle as u64, self.rows.len());
         self.rows.push(Some(row));
         self.row_keys.push(handle);
         handle
+    }
+
+    /// Give the table the models its rows name, once all rows are in it.
+    pub fn install_models(&mut self, models: Arc<ModelCatalog>) {
+        for row in self.rows.iter_mut().flatten() {
+            Arc::get_mut(row).expect("a table under construction").catalog = models.clone();
+        }
+        self.models = models;
     }
 
     /// The rows' keys in table order, 0 for each empty row.
@@ -303,7 +265,7 @@ impl std::fmt::Debug for GraphicLibrary {
 }
 
 impl GraphicLibrary {
-    pub const fn new() -> Self {
+    pub fn new() -> Self {
         Self {
             active: Mutex::new(GraphicTable {
                 media: None,
@@ -311,6 +273,7 @@ impl GraphicLibrary {
                 row_keys: Vec::new(),
                 indices: HandleMap::new(),
                 keys: KeyIssuer::new(),
+                models: Default::default(),
             }),
             retired: Mutex::new(Vec::new()),
             pending: AtomicBool::new(false),
@@ -380,6 +343,11 @@ impl GraphicLibrary {
         ready
     }
 
+    /// The models of the active table.
+    pub fn models(&self) -> Arc<ModelCatalog> {
+        self.active.lock().unwrap().models.clone()
+    }
+
     pub fn fields(&self, handle: u64) -> Option<ee_data::tables::EeDataGraphicObjectFields> {
         self.with_fields(handle, |fields| *fields)
     }
@@ -395,16 +363,12 @@ impl GraphicLibrary {
         Some(read(&storage.record.fields))
     }
 
-    pub fn model(&self, handle: u64, animation: usize) -> Option<ModelHandle> {
-        let row = self.lookup(handle as usize)?;
-        let storage = row.loaded();
-        storage.record.mModels.get(animation).copied().flatten()
+    pub fn model(&self, handle: u64, animation: usize) -> Option<ModelId> {
+        self.lookup(handle as usize)?.models()?.models.get(animation).copied().flatten()
     }
 
-    pub fn main(&self, handle: u64) -> Option<ModelHandle> {
-        let row = self.lookup(handle as usize)?;
-        let storage = row.loaded();
-        storage.record.mModel
+    pub fn main(&self, handle: u64) -> Option<ModelId> {
+        self.lookup(handle as usize)?.models()?.shared
     }
 
     pub fn top_point(&self, handle: u64) -> Option<[f32; 3]> {
@@ -441,20 +405,11 @@ impl GraphicLibrary {
 
     pub fn components(&self, handle: u64) -> crate::units::cu_life::GraphicComponents {
         let Some(row) = self.lookup(handle as usize) else { return Default::default() };
-        let storage = row.loaded();
-        let parts = &storage.parts;
+        let models = row.models();
         crate::units::cu_life::GraphicComponents {
             turrets: row.turret_mounts().len(),
-            orbitals: parts
-                .orbitals
-                .iter()
-                .map(|src| crate::world::unit_fields::EeUnitsOrbital {
-                    model: src.mModel,
-                    speed: src.mSpeed,
-                    angle: src.mAngle,
-                })
-                .collect(),
-            wheels: parts.wheels.clone(),
+            orbitals: models.map_or_else(Vec::new, |models| models.orbitals.clone()),
+            wheels: models.map_or_else(Vec::new, |models| models.wheels.clone()),
         }
     }
 
@@ -465,38 +420,43 @@ impl GraphicLibrary {
 
     pub fn part(&self, handle: u64, animation: usize, tags: Tags) -> GraphicPart {
         let Some(row) = self.lookup(handle as usize) else { return GraphicPart::default() };
-        let storage = row.loaded();
-        part_snapshot(&storage, animation, tags, &row.geometry)
+        part_snapshot(&row, animation, tags)
     }
 }
 
-fn part_snapshot(storage: &GraphicAllocation, animation: usize, tags: Tags, geometry: &GraphicGeometry) -> GraphicPart {
+fn part_snapshot(row: &GraphicRow, animation: usize, tags: Tags) -> GraphicPart {
+    let geometry = &row.geometry;
     let turrets = geometry.layout.mounts().len();
-    let r = &storage.record;
-    let model = r.mModels.get(animation).copied().flatten();
-    let list = r.mTags.as_ref().and_then(|lists| match tags {
+    let models = row.models();
+    let model = models.and_then(|models| models.models.get(animation).copied().flatten());
+    let list = models.and_then(|models| match tags {
         Tags::Count => None,
-        Tags::Weapon | Tags::WeaponWithTurrets => lists.weapon(animation),
-        Tags::Kind(kind) => lists.find(model?, kind),
+        Tags::Weapon | Tags::WeaponWithTurrets => models.tags.weapon(animation),
+        Tags::Kind(kind) => models.tags.find(model?, kind),
     });
+    let scan = models.map(|models| models.points).unwrap_or_default();
+    let sounds = {
+        let record = &row.storage.lock().unwrap().record;
+        [&record.mSounds1, &record.mSounds2].map(|v| v.get(animation).copied().unwrap_or_default() as u64)
+    };
     let points = match (tags, list) {
         (Tags::Count, _) | (_, None) => Vec::new(),
         (_, Some(list)) => list.points().iter().map(|p| (p.model, p.index)).collect(),
     };
     let point = |p: ee_base::math::types::Ge3DPoint| [p.x, p.y, p.z];
     GraphicPart {
-        main: r.mModel,
+        main: models.and_then(|models| models.shared),
         model,
-        sounds: [&r.mSounds1, &r.mSounds2].map(|v| v.get(animation).copied().unwrap_or_default() as u64),
-        top: point(r.mTopPoint),
-        default_point: point(r.mDefaultPoint),
+        sounds,
+        top: point(scan.top),
+        default_point: point(scan.default_point),
         turrets,
         tag_count: match tags {
             Tags::Count => geometry.weapon_counts.get(animation).copied().flatten().map(|n| n as usize),
             _ => list.map(|v| v.len()),
         },
         turret_models: if matches!(tags, Tags::WeaponWithTurrets) {
-            storage.parts.turrets.iter().take(turrets).map(|p| p.mModel).collect()
+            models.into_iter().flat_map(|models| &models.turrets).take(turrets).map(|&model| Some(model)).collect()
         } else {
             Vec::new()
         },
@@ -521,56 +481,57 @@ mod tests {
         }
     }
 
+    /// The sample model as the shared model of two graphics, the second with an animation whose model was not found.
     #[test]
-    fn installed_models_share_kind_lists_but_keep_per_animation_mounts() {
-        use crate::geom::{
-            model_info::{self, ModelInfo},
-            model_library::{ModelLibrary, ModelNode},
-        };
+    fn the_rows_of_a_table_share_its_models_and_keep_their_own_parts() {
+        use crate::geom::{catalog::CatalogBuilder, graphic::row_models, model_info, model_tree::ModelTree};
         use ee_base::math::types::Ge3DPoint;
-        let models = ModelLibrary::new();
-        let (model, shared) = model_info::tests::sample();
-        let info = ModelInfo::from_cem(&model, &shared);
-        let child_info = info.sub_models[0].as_ref().unwrap().clone();
-        let (root, child) = {
-            let mut table = models.write();
-            let root = table.insert(ModelNode { info, parent: None, subs: vec![], references: 1, collision: None });
-            let child = table.insert(ModelNode {
-                info: child_info,
-                parent: Some(root),
-                subs: vec![],
-                references: 1,
-                collision: None,
-            });
-            table.get_mut(root).unwrap().subs = vec![Some(child), None];
-            (root, child)
+        let (mut model, shared) = model_info::tests::sample();
+        model.sub_models[0].name = b"turret_a".to_vec();
+        let mut definition = allocation();
+        definition.record.fields.mLastFrames[5] = 2;
+        let fields = definition.record.fields;
+        let mut parts = [b"".as_slice(); ee_data::tables::EE_DATA_GRAPHIC_STATES];
+        let mut builder = CatalogBuilder::default();
+        builder.add_model(row_models(b"body", parts, &fields).0, ModelTree::from_cem(&model, &shared));
+        builder.add_row(0, b"body", parts, &fields);
+        parts[1] = b"gone";
+        builder.add_row(2, b"body", parts, &fields);
+        let catalog = Arc::new(builder.finish());
+        let layout = TurretLayout::from_model(&model_info::ModelInfo::from_cem(&model, &shared));
+        let graphics = GraphicLibrary::new();
+        let mut table = GraphicTable::default();
+        let mut push = |media| {
+            let mut row = allocation();
+            row.record.fields.mMediaIndex = media;
+            table.push_with_layout(row, layout.clone())
         };
-        let mut graphic = allocation();
-        graphic.record.mModel = Some(root);
-        graphic.record.mModels[0] = Some(root);
-        graphic.record.mModels[3] = Some(root);
-        graphic.record.fields.mLastFrames[5] = 2;
-        for _ in 0..2 {
-            graphic.collect_model_tags(models.owner());
-            let row = &graphic.record;
-            assert_eq!(row.mDefaultPoint, Ge3DPoint::new(1.5, 0., 0.));
-            assert_eq!(row.mTopPoint, Ge3DPoint::new(7.5, 0., 0.));
-            assert_eq!(row.mBar, Ge3DPoint::new(0.5, 0., 2.));
-            let tags = row.mTags.as_ref().unwrap();
-            assert_eq!(tags.attacks(), &[row.mDefaultPoint; 2]);
-            assert_eq!(tags.find(root, 9).unwrap().len(), 1);
-            assert!(tags.weapon(1).is_none());
-            for part in [0, 3] {
-                let point = tags.weapon(part).unwrap().point(0);
-                assert_eq!((point.model, point.index), (child, 0));
-            }
+        let [all, _, other] = [7, 0, 7].map(&mut push);
+        table.install_models(catalog);
+        drop(graphics.replace(table, |_| {}));
+        let (all, other) = (all as u64, other as u64);
+
+        let models = graphics.models();
+        let root = graphics.main(all).unwrap();
+        let child = models.model(root).subs[0].unwrap();
+        assert_eq!(graphics.main(other), Some(root));
+        assert_eq!((graphics.model(all, 1), graphics.model(other, 1)), (Some(root), None));
+        for part in [0, 3] {
+            let part = graphics.part(all, part, Tags::WeaponWithTurrets);
+            assert_eq!((part.main, part.model), (Some(root), Some(root)));
+            assert_eq!((part.points, part.turret_models), (vec![(child, 0)], vec![Some(child)]));
+            assert_eq!((part.default_point, part.top), ([1.5, 0., 0.], [7.5, 0., 0.]));
         }
-        assert_eq!(models.read().get(child).unwrap().references, 1);
+        assert!(graphics.part(all, 1, Tags::Weapon).tag_count.is_none());
+        assert_eq!(graphics.part(all, 0, Tags::Kind(9)).tag_count, Some(1));
+        let row = graphics.lookup(all as usize).unwrap();
+        assert_eq!(row.models().unwrap().points.bar, Ge3DPoint::new(0.5, 0., 2.));
+        assert_eq!(row.models().unwrap().tags.attacks(), [Ge3DPoint::new(1.5, 0., 0.); 2]);
     }
 
     fn row() -> Arc<GraphicRow> {
         let mut table = GraphicTable::default();
-        let handle = table.push(allocation(), &super::super::collision::CollisionStore::new());
+        let handle = table.push(allocation());
         table.lookup(handle).unwrap()
     }
 
@@ -588,7 +549,7 @@ mod tests {
         alloc.record.fields.mLastFrames[5] = 2;
         let graphics = GraphicLibrary::new();
         let mut table = GraphicTable::default();
-        let id = table.push_with_geometry(alloc, &super::super::collision::CollisionStore::new(), geometry);
+        let id = table.push_with_geometry(alloc, geometry);
         drop(graphics.replace(table, |_| {}));
         let row = graphics.lookup(id).unwrap();
         let handle = id as u64;
@@ -626,10 +587,9 @@ mod tests {
         model.sub_models.push(child);
         let layout = TurretLayout::from_model(&ModelInfo::from_cem(&model, &shared));
         let graphics = GraphicLibrary::new();
-        let collision = super::super::collision::CollisionStore::new();
         let mut table = GraphicTable::default();
-        let id = table.push_with_layout(allocation(), &collision, layout);
-        let empty = table.push_with_layout(allocation(), &collision, TurretLayout::default());
+        let id = table.push_with_layout(allocation(), layout);
+        let empty = table.push_with_layout(allocation(), TurretLayout::default());
         drop(graphics.replace(table, |_| {}));
         let check = || {
             let handle = id as u64;

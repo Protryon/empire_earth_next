@@ -40,9 +40,7 @@ LOCK = re.compile(
     r'|Condvar|Barrier|Semaphore|Spin[Ll]ock|ArcSwap\w*|arc_swap)\b')
 
 ALLOWED = {
-    'geom/collision.rs': 3,
-    'geom/graphic_store.rs': 8,
-    'geom/model_library.rs': 8,
+    'geom/graphic_store.rs': 7,
     'units/physics_save.rs': 2,
     "world/game_hooks.rs": 5,
     'world/view/header.rs': 4,

@@ -744,7 +744,7 @@ fn shot_rotation_uses_the_installed_animation_even_with_no_renderer_tags() {
     };
     row.record.fields.mMediaIndex = 1;
     let mut table = GraphicTable::default();
-    let handle = table.push_with_geometry(row, &world.shared.collision, geometry);
+    let handle = table.push_with_geometry(row, geometry);
     drop(world.shared.graphics.replace(table, |_| {}));
     let class = crate::ids::ClassId::new(1);
     world.unit_classes_mut().insert(class, crate::world::UnitClass::new());

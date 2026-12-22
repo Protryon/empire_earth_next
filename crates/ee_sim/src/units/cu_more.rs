@@ -91,7 +91,7 @@ pub fn add_center_offset<H: CuMoreHost + ?Sized>(
 /// Read the graphic library only after releasing the arena borrow.
 pub(crate) struct EffectHeight {
     graphics: std::sync::Arc<crate::geom::graphic_store::GraphicLibrary>,
-    models: crate::geom::model_library::ModelReader,
+    models: std::sync::Arc<crate::geom::catalog::ModelCatalog>,
     graphic: u64,
     animation: usize,
     frame: u32,
@@ -115,7 +115,7 @@ impl EffectHeight {
         });
         Self {
             graphics: world.shared.graphics.clone(),
-            models: world.shared.models.clone(),
+            models: world.shared.graphics.models(),
             graphic,
             animation: record.map_or(0, |u| u.complex.mAnimation as usize),
             frame: record.map_or(0, |u| u.physical_model.frame),

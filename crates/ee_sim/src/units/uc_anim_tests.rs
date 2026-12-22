@@ -89,7 +89,7 @@ fn turret_location_callback_rechecks_the_installed_graphic_before_applying_angle
     };
     row.record.fields.mMediaIndex = 7;
     let mut table = GraphicTable::default();
-    let handle = table.push_with_layout(row, &world.shared.collision, layout);
+    let handle = table.push_with_layout(row, layout);
     drop(world.shared.graphics.replace(table, |_| {}));
     let goal = world.goals_mut().alloc(GOAL_HEAL_UNIT, false, 0);
     let mut unit = Box::new(Unit::new(true));

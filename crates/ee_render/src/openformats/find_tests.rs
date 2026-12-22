@@ -3,6 +3,8 @@
 
 use super::*;
 use ee_base::math::types::Ge3DPoint;
+use ee_sim::geom::catalog::{ModelCatalog, ModelId};
+use ee_sim::geom::graphic::ModelKey;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
@@ -115,7 +117,6 @@ fn the_directory_is_the_names_part_up_to_its_last_separator() {
 #[test]
 fn cem_to_collision_model_preserves_lods_shared_frames_and_walks() {
     use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
-    use ee_sim::geom::collision::CollisionStore;
     use ee_sim::geom::model_store::{CemFrame, CemMaterial, CemPolygons, Counts};
     use ee_sim::geom::physical_walk::{line_walk, Models, TriangleKey};
 
@@ -173,9 +174,9 @@ fn cem_to_collision_model_preserves_lods_shared_frames_and_walks() {
         sub_models: vec![],
     };
 
-    let cm = cem_to_collision_model(&cem, &[(1, -1)], false, vec![]).expect("valid collision model");
-    let store = CollisionStore::new();
-    let id = store.insert(cm);
+    let cm = cem_to_collision_model(&cem, &[(1, -1)], false).expect("valid collision model");
+    let store = ModelCatalog::of_nodes(vec![(None, cm)]);
+    let id = ModelId::from_raw(1);
 
     assert_eq!(store.lod_count(id), 2);
     assert_eq!(store.polygon_count(id, 0), 2);
@@ -546,7 +547,7 @@ fn installed_weapon_geometry_retail_timing() {
 }
 
 /// Reference `Models` implementation reading directly from decoded `CemModel` arrays (matching the model cache's store
-/// vertex, polygon, transform, bounding-box, and LOD storage) for differential testing against `CollisionStore`.
+/// vertex, polygon, transform, bounding-box, and LOD storage) for differential testing against the catalog.
 struct CemReferenceModels {
     nodes: Vec<(CemModel, bool, Vec<usize>)>,
 }
@@ -684,23 +685,20 @@ impl ee_sim::geom::physical_walk::Models for CemReferenceModels {
     }
 }
 
-fn insert_cem_collision_tree(
-    store: &mut ee_sim::geom::collision::CollisionStore,
-    model: &CemModel,
-    shared: &[(u32, i32)],
-    has_parent: bool,
-) -> ee_sim::geom::collision::CollisionModelId {
-    let mut sub_ids = Vec::with_capacity(model.sub_models.len());
-    for sub in &model.sub_models {
-        sub_ids.push(insert_cem_collision_tree(store, sub, shared, true));
-    }
-    let cm = cem_to_collision_model(model, shared, has_parent, sub_ids).expect("valid CemModel");
-    store.insert(cm)
+/// A catalog of one graphic, whose shared model is `model`.
+fn catalog_of(model: &CemModel) -> ModelCatalog {
+    let mut fields = ee_data::tables::graphic_object_default();
+    fields.mMediaIndex = 1;
+    let mut catalog = ee_sim::geom::catalog::CatalogBuilder::default();
+    let tree = ee_sim::geom::model_tree::ModelTree::from_cem(model, &[]);
+    catalog.add_model(ModelKey::unshared(b"model"), tree);
+    catalog.add_row(0, b"model", Default::default(), &fields);
+    catalog.finish()
 }
 
 fn verify_differential_against<R: ee_sim::geom::physical_walk::Models>(
-    store: &ee_sim::geom::collision::CollisionStore,
-    cid: ee_sim::geom::collision::CollisionModelId,
+    store: &ModelCatalog,
+    cid: Option<ModelId>,
     reference: &R,
     rid: R::M,
     node_frames: impl Fn(&R, R::M) -> u32,
@@ -828,10 +826,8 @@ where
 }
 
 fn verify_differential_collision(model: &CemModel, label: &str) -> (usize, usize) {
-    use ee_sim::geom::collision::CollisionStore;
-
-    let mut store = CollisionStore::new();
-    let cid = insert_cem_collision_tree(&mut store, model, &[], false);
+    let store = catalog_of(model);
+    let cid = store.row(0).unwrap().shared;
 
     let mut reference = CemReferenceModels { nodes: Vec::new() };
     let rid = reference.insert_tree(model, false) + 1;
@@ -847,8 +843,8 @@ fn verify_differential_collision(model: &CemModel, label: &str) -> (usize, usize
 }
 
 /// Reference `Models` implementation reading the model cache's stored model (its meshes and sub-models, and its
-/// record's materials, bounding boxes, radii and internal transforms) to differentially verify the store ->
-/// `World::collision` against what the load stored.
+/// record's materials, bounding boxes, radii and internal transforms) to verify the catalog's triangles against what
+/// the load stored.
 struct CacheReferenceModels<'a>(&'a crate::model_cache::ModelCache);
 
 type CacheModel = Option<ee_sim::geom::model_handle::ModelHandle>;
@@ -966,20 +962,15 @@ impl ee_sim::geom::physical_walk::Models for CacheReferenceModels<'_> {
     }
 }
 
-/// Exercises the model cache's store end-to-end, comparing the `World::collision` (`CollisionStore`) entry it
-/// inserts directly against the meshes it stored.
+/// The catalog's model against the meshes the model cache stores of the same file.
 fn verify_store_loaded_differential_collision(model: &CemModel, label: &str) -> (usize, usize) {
     let cache = crate::model_cache::ModelCache::new();
-    let owner = ee_sim::World::new();
-    let root = cache
-        .store(&owner.shared.collision, &ee_sim::geom::graphic::ModelKey::unshared(&model.name), model)
-        .expect("stored");
-    let cid = cache.collision_id(root);
-    assert!(!cid.is_null(), "{label}: the store must populate World::collision");
+    let root = cache.store(&ModelKey::unshared(&model.name), model).expect("stored");
+    let catalog = catalog_of(model);
     let reference = CacheReferenceModels(&cache);
     let hits = verify_differential_against(
-        owner.collision(),
-        cid,
+        &catalog,
+        catalog.row(0).unwrap().shared,
         &reference,
         Some(root),
         |r, h| r.info(h).frame_count(),
@@ -1010,8 +1001,8 @@ fn gltf_differential_collision_multi_node_multi_lod_multi_material() {
 }
 
 /// Differential collision verification on real decoded retail glTF models:
-/// 1. `gltf_to_model` -> `cem_to_collision_model` -> `CollisionStore` vs `CemReferenceModels`
-/// 2. the model cache's store -> `World::collision` (`CollisionStore`) vs the cache's stored meshes
+/// 1. `gltf_to_model` -> `cem_to_collision_model` -> `ModelCatalog` vs `CemReferenceModels`
+/// 2. the catalog vs the cache's stored meshes
 ///
 /// Emits `RETAIL_GLTF_DIFF: PASS (3 models)` or `RETAIL_GLTF_DIFF: SKIP (no data root)`.
 #[test]

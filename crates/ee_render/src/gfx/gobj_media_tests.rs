@@ -38,15 +38,6 @@ fn mip_levels_are_the_sum_below_the_maximum() {
     assert_eq!(mip_levels_to_drop(-1, 1, 3), 0);
 }
 
-#[test]
-fn part_kinds_by_name() {
-    assert_eq!(part_kind(b"turret_main"), PartKind::Turret);
-    assert_eq!(part_kind(b"Turret_main"), PartKind::Other);
-    assert_eq!(part_kind(b"orbital_cw_90_x"), PartKind::Orbital);
-    assert_eq!(part_kind(b"ORBITAL_CCW_45_x"), PartKind::Orbital);
-    assert_eq!(part_kind(b"wheel_1"), PartKind::Other);
-}
-
 struct Models;
 
 fn translation(x: f32, y: f32, z: f32) -> GeTransformation {
@@ -62,7 +53,7 @@ fn h(n: u32) -> ModelHandle {
     ModelHandle::new(n, std::num::NonZeroU32::MIN)
 }
 
-impl PartModels for Models {
+impl PartModels<ModelHandle> for Models {
     fn name(&self, model: ModelHandle) -> Vec<u8> {
         match model.index() {
             1 => b"body".to_vec(),
@@ -142,7 +133,6 @@ fn graphic_media_unload_releases_shared_texture_once_and_clears_tag_views() {
         release_texture: |_, id| TEXTURES.lock().unwrap().push(id.to_raw()),
     };
     let load = EeGfxGobjLoad {
-        collision: &ee_sim::geom::collision::CollisionStore::new(),
         data_path: None,
         pixel_depth: 32,
         mip_levels_to_drop: 0,

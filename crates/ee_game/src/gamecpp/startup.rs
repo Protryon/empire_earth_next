@@ -1564,7 +1564,7 @@ mod tests {
             };
             row.record.fields.mMediaIndex = index;
             row.record.fields.mKind = 7;
-            table.push(row, &session.shared.collision);
+            table.push(row);
         }
         let handles: Vec<_> = table.handles().collect();
         drop(session.shared.graphics.replace(table, |_| {}));

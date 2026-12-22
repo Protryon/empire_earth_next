@@ -404,7 +404,7 @@ mod tests {
                 parts: Default::default(),
             };
             allocation.record.fields.mMediaIndex = index;
-            graphics.push(allocation, &shared.collision)
+            graphics.push(allocation)
         });
         drop(shared.graphics.replace(graphics, |_| {}));
         let effect = |object| Some(EffectRow { fields: Default::default(), object, linked: [0; 3] });

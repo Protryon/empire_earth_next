@@ -16,7 +16,6 @@ use std::collections::BTreeMap;
 use ee_base::math::types::{Ge3DPoint, GeBoundingBox, GeTransformation};
 
 use crate::arena::Arena;
-use crate::geom::collision::CollisionModelId;
 use crate::ids::{KeyIssuer, SavedUnitId, UnitHandle, UnitId};
 use crate::records::EeAreaEffectList;
 use crate::world::handle_map::HandleMap;
@@ -179,12 +178,11 @@ pub struct BuiltModel {
     pub mesh: Option<std::sync::Arc<crate::geom::farm::FieldMesh>>,
 }
 
-/// `GEPhysicalModel` embedded in a complex unit (`location`, `model`, `collision_model`, `scale`, `frame`).
+/// `GEPhysicalModel` embedded in a complex unit (`location`, `model`, `scale`, `frame`).
 #[derive(Debug)]
 pub struct UnitPhysicalModel {
     pub location: GeTransformation,
-    pub model: Option<crate::geom::model_handle::ModelHandle>,
-    pub collision_model: CollisionModelId,
+    pub model: Option<crate::geom::catalog::ModelId>,
     pub scale: f32,
     pub frame: u32,
     /// a built model instead of `model` (then 0): the farm's ground (`SetScaledModel`); setting a GE model (or none)
@@ -201,14 +199,7 @@ impl Default for UnitPhysicalModel {
 impl UnitPhysicalModel {
     /// Identity transformation, no model, scale `1.0`, frame `0`.
     pub const fn new() -> Self {
-        Self {
-            location: GeTransformation::IDENTITY,
-            model: None,
-            collision_model: CollisionModelId::NULL,
-            scale: 1.0,
-            frame: 0,
-            built: None,
-        }
+        Self { location: GeTransformation::IDENTITY, model: None, scale: 1.0, frame: 0, built: None }
     }
 
     /// The built model's bounding volumes.

@@ -1,15 +1,9 @@
-//! A physical placement owns one model reference. Only the first database
-//! row and slot naming the root cross the wire, never registry handles.
+//! Of a unit's model only the first database row and slot naming the root cross the wire, never a catalog's id.
 //! The digest checks the destination's decoded geometry once per used root.
 use super::{BTreeMap, FsFile, FsWrite, MemoryBuffer, Row, SavedUnitId, World};
 use crate::{
     app::capture_record::Fnv,
-    geom::{
-        collision::{CollisionModelId, CollisionStore},
-        model_handle::ModelHandle,
-        model_info::ModelInfo,
-        model_library::ModelReader,
-    },
+    geom::catalog::{ModelCatalog, ModelId},
     world::{unit::UnitPhysicalModel, Unit},
 };
 use ee_base::{fs, math::types::Ge3DPoint};
@@ -24,21 +18,19 @@ pub(super) struct Key {
 
 #[derive(Default)]
 pub(super) struct Catalog {
-    slots: Option<BTreeMap<ModelHandle, Key>>,
-    verified: BTreeMap<ModelHandle, (Key, CollisionModelId)>,
+    slots: Option<BTreeMap<ModelId, Key>>,
+    verified: BTreeMap<ModelId, Key>,
 }
 
 impl Catalog {
-    fn index(world: &World) -> BTreeMap<ModelHandle, Key> {
+    fn index(world: &World) -> BTreeMap<ModelId, Key> {
         let mut slots = BTreeMap::new();
         for (index, &handle) in world.data().media.iter().enumerate() {
             let Some(row) = world.shared.graphics.lookup(handle) else { continue };
-            if !row.collision.shares_storage(world.collision()) {
-                continue;
-            }
+            let Some(models) = row.models() else { continue };
             let data = row.storage.lock().unwrap();
             let record = &data.record;
-            for (slot, model) in std::iter::once(record.mModel).chain(record.mModels).enumerate() {
+            for (slot, model) in std::iter::once(models.shared).chain(models.models).enumerate() {
                 let Some(model) = model else { continue };
                 slots.entry(model).or_insert_with(|| {
                     let mut hash = Fnv::default();
@@ -54,19 +46,17 @@ impl Catalog {
         slots
     }
 
-    fn identity(&mut self, world: &World, model: ModelHandle) -> Result<(Key, CollisionModelId), &'static str> {
-        if let Some(&pair) = self.verified.get(&model) {
-            return Ok(pair);
+    fn identity(&mut self, world: &World, model: ModelId) -> Result<Key, &'static str> {
+        if let Some(&key) = self.verified.get(&model) {
+            return Ok(key);
         }
         let slots = self.slots.get_or_insert_with(|| Self::index(world));
         let mut key = *slots.get(&model).ok_or("unit model missing from graphics")?;
-        let (info, collision) =
-            world.shared.models.standalone_root(model, world.collision()).ok_or("unsupported unit model")?;
         let mut hash = Fnv(key.digest);
-        geometry(&mut hash, &info, world.collision(), collision).ok_or("incomplete unit geometry")?;
+        geometry(&mut hash, &world.shared.graphics.models(), model).ok_or("incomplete unit geometry")?;
         key.digest = hash.0;
-        self.verified.insert(model, (key, collision));
-        Ok((key, collision))
+        self.verified.insert(model, key);
+        Ok(key)
     }
 
     pub(super) fn capture(
@@ -77,23 +67,12 @@ impl Catalog {
         if placement.built.is_some() {
             return Err("unsupported unit model");
         }
-        let (key, collision) = match placement.model {
-            Some(handle) => {
-                let (key, collision) = self.identity(world, handle)?;
-                (Some(key), collision)
-            }
-            None => (None, CollisionModelId::NULL),
-        };
-        if collision != placement.collision_model {
-            return Err("unsupported unit model");
-        }
-        Ok(key)
+        placement.model.map(|model| self.identity(world, model)).transpose()
     }
 }
 
 pub(super) struct Plan {
-    reader: ModelReader,
-    bindings: BTreeMap<SavedUnitId, ModelHandle>,
+    bindings: BTreeMap<SavedUnitId, ModelId>,
 }
 
 impl Plan {
@@ -108,20 +87,16 @@ impl Plan {
                 slot => world.shared.graphics.model(graphic, usize::from(slot - 1)),
             }
             .ok_or("missing unit model")?;
-            if catalog.identity(world, model)?.0 != key {
+            if catalog.identity(world, model)? != key {
                 return Err("unit model mismatch");
             }
             bindings.insert(id, model);
         }
-        Ok(Self { reader: world.shared.models.clone(), bindings })
+        Ok(Self { bindings })
     }
 
     pub(super) fn apply(&self, id: SavedUnitId, unit: &mut Unit) {
-        let placement = &mut unit.physical_model;
-        let next = self.bindings.get(&id).copied();
-        if placement.model != next {
-            placement.collision_model = self.reader.set_placed_model(&mut placement.model, next);
-        }
+        unit.physical_model.model = self.bindings.get(&id).copied();
     }
 }
 
@@ -138,7 +113,9 @@ fn point(hash: &mut Fnv, p: Ge3DPoint) {
 
 // ModelInfo supplies the transforms, bounds and tag points. Collision adds
 // shared frame aliases and the actual mesh. Follow child slots in file order.
-fn geometry(hash: &mut Fnv, info: &ModelInfo, store: &CollisionStore, id: CollisionModelId) -> Option<()> {
+fn geometry(hash: &mut Fnv, models: &ModelCatalog, id: ModelId) -> Option<()> {
+    let node = models.get(id)?;
+    let info = &node.info;
     name(hash, &info.name);
     point(hash, info.center);
     hash.u32(info.polygon_count as u32);
@@ -164,15 +141,8 @@ fn geometry(hash: &mut Fnv, info: &ModelInfo, store: &CollisionStore, id: Collis
             }
         }
     }
-    hash.u8(!id.is_null() as u8);
-    if id.is_null() {
-        return info.sub_models.is_empty().then_some(());
-    }
-    // Clone the shared arrays so recursive visits hold no registry lock.
-    let mesh = store.with_model(id, Clone::clone)?;
-    if mesh.sub_models.len() != info.sub_models.len() {
-        return None;
-    }
+    hash.u8(node.collision.is_some() as u8);
+    let Some(mesh) = &node.collision else { return node.subs.is_empty().then_some(()) };
     hash.u32(mesh.materials.len() as u32);
     for material in mesh.materials.iter() {
         hash.u32(material.vertex_start);
@@ -200,13 +170,11 @@ fn geometry(hash: &mut Fnv, info: &ModelInfo, store: &CollisionStore, id: Collis
             point(hash, p);
         }
     }
-    hash.u32(info.sub_models.len() as u32);
-    for (child, id) in info.sub_models.iter().zip(mesh.sub_models) {
+    hash.u32(node.subs.len() as u32);
+    for &child in &node.subs {
         hash.u8(child.is_some() as u8);
         if let Some(child) = child {
-            geometry(hash, child, store, id)?;
-        } else if !id.is_null() {
-            return None;
+            geometry(hash, models, child)?;
         }
     }
     Some(())

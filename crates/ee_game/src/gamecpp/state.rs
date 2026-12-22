@@ -298,7 +298,8 @@ pub fn ee_gamecpp_state_repair_restorables(owner: &crate::sim_world::WorldCell, 
                     let handle = repair.handle();
                     let frames = shared.graphics.lookup(handle).and_then(|row| {
                         let status = crate::preload_media::graphic_request(&shared.graphics, row, true);
-                        (status == 0).then(|| shared.models.frame(shared.graphics.main(handle as u64), 0).count)
+                        (status == 0)
+                            .then(|| shared.graphics.models().frame(shared.graphics.main(handle as u64), 0).count)
                     });
                     repairs.model_loaded(repair, frames);
                 }

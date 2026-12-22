@@ -1745,14 +1745,11 @@ fn restored_assets_are_synchronous_and_use_the_casters_current_player_on_release
     let mut graphics = GraphicTable::default();
     let mut record = EeGameGraphicObject::default();
     record.fields.mMediaIndex = 7;
-    let object = graphics.push(
-        GraphicAllocation {
-            record,
-            names: Box::new(std::array::from_fn(|_| Box::default())),
-            parts: Default::default(),
-        },
-        &shared.collision,
-    );
+    let object = graphics.push(GraphicAllocation {
+        record,
+        names: Box::new(std::array::from_fn(|_| Box::default())),
+        parts: Default::default(),
+    });
     let row = graphics.lookup(object).unwrap();
     let old = shared.graphics.replace(graphics, |_| {});
     shared.graphics.retire(old);

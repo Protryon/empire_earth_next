@@ -4,7 +4,7 @@
 //! `IsOnTileBorderingTarget`) and PayInsurance's chat line.
 //! Each CBXR record immediately follows the world call it records.
 
-use crate::geom::{collision::CollisionModelId, model_handle::ModelHandle};
+use crate::geom::catalog::ModelId;
 use crate::ids::UnitId;
 use crate::tech::area_effect::UnitEffectList;
 use crate::units::cu_body::CuHost;
@@ -42,11 +42,9 @@ fn last_dereference(
     Destruction::parts(pending.key).run(h, unit, &mut UnitLifecycle, sim_world);
 }
 
-/// Changing the placed model can destroy a collision entry. Do this outside
-/// the unit arena, and install the result only after revalidating the unit.
+/// The model a unit gets next (None: none). It replaces a farm's own model too.
 pub(super) struct ModelPlacement {
-    model: Option<ModelHandle>,
-    collision: CollisionModelId,
+    pub(super) model: Option<ModelId>,
 }
 
 /// Frame and animation state that become visible with the replacement model.
@@ -96,18 +94,8 @@ impl ModelChange {
 }
 
 impl ModelPlacement {
-    #[cfg(test)]
     pub(super) fn cleared() -> Self {
-        Self { model: None, collision: CollisionModelId::NULL }
-    }
-
-    pub(super) fn replace(
-        models: &crate::geom::model_library::ModelReader,
-        mut model: Option<ModelHandle>,
-        next: Option<ModelHandle>,
-    ) -> Self {
-        let collision = models.set_placed_model(&mut model, next);
-        Self { model, collision }
+        Self { model: None }
     }
 
     /// Match pointer repair before a shot or turn can index a mount.
@@ -121,7 +109,6 @@ impl ModelPlacement {
 
     pub(super) fn install(self, unit: &mut crate::world::Unit) {
         unit.physical_model.model = self.model;
-        unit.physical_model.collision_model = self.collision;
         unit.physical_model.built = None;
     }
 }
@@ -273,11 +260,7 @@ impl<F> ReleaseStep<F> {
             };
             self = Self::Destroy(match work {
                 Boundary::Model(target, model) => {
-                    #[cfg(not(test))]
-                    let edit = NodeEdit::clear(model);
-                    #[cfg(test)]
-                    let edit = NodeEdit::Cleared(model, ModelPlacement::cleared());
-                    Destruction::Node(target, edit)
+                    Destruction::Node(target, NodeEdit::Cleared(model, ModelPlacement::cleared()))
                 }
                 Boundary::Verify(target, key) => {
                     super::eu_more::verify_invalid_node();
@@ -290,16 +273,10 @@ impl<F> ReleaseStep<F> {
                     assert!(items.items.is_empty(), "a fixture with live effects needs an effect manager");
                     Destruction::Parts { id, effects, placement: None }
                 }
-                Boundary::Parts(id, effects, Detached::Model(model, models)) => {
-                    #[cfg(not(test))]
-                    let empty = ModelPlacement::replace(&models, model, None);
+                Boundary::Parts(id, effects, Detached::Model) => {
                     #[cfg(test)]
-                    let empty = {
-                        let _ = (model, models);
-                        h.clear_model(unit, sim_world);
-                        ModelPlacement::cleared()
-                    };
-                    Destruction::Parts { id, effects, placement: Some(empty) }
+                    h.clear_model(unit, sim_world);
+                    Destruction::Parts { id, effects, placement: Some(ModelPlacement::cleared()) }
                 }
                 Boundary::Parts(id, _, Detached::Queues(queues)) => {
                     // Each goal can release other units. Keep the actor
@@ -329,7 +306,7 @@ impl<F> ReleaseStep<F> {
 enum Detached {
     Base(BaseDestruction),
     Effects(crate::tech::area_records::AreaLinks),
-    Model(Option<ModelHandle>, crate::geom::model_library::ModelReader),
+    Model,
     Queues(std::vec::IntoIter<Box<crate::units::goals::EeUnitsGoalQueue>>),
 }
 
@@ -365,7 +342,7 @@ fn detach(
     }
     crate::world::unit_arrays::free(&mut u.complex);
     u.waypoints = None;
-    Some(Detached::Model(u.physical_model.model, world.shared.models.clone()))
+    Some(Detached::Model)
 }
 
 /// `ReleaseSound()`: the playing sound released.
@@ -569,7 +546,7 @@ pub mod game {
         model: crate::units::cu_life::PendingModelRelease,
         sim_world: &mut crate::World,
     ) {
-        Destruction::Node(NodeTarget::Complex(model.key), NodeEdit::clear(model))
+        Destruction::Node(NodeTarget::Complex(model.key), NodeEdit::Cleared(model, ModelPlacement::cleared()))
             .run(&mut super::super::eu_more::Game::for_owner(owner), sim_world);
     }
 }
@@ -581,63 +558,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn restored_placement_keeps_the_saved_pose_and_collision_through_an_animation_change() {
-        use crate::geom::{
-            collision::CollisionModel,
-            model_info::ModelInfo,
-            model_library::{ModelCollision, ModelLibrary, ModelNode},
-        };
+    fn a_new_placement_keeps_the_pose_until_an_animation_change() {
         use crate::units::step::UnitStep;
-        let models = ModelLibrary::new();
-        let mut world = crate::World::with_models(models.reader());
-        let collision = ModelCollision::insert(
-            &world.shared.collision,
-            CollisionModel {
-                has_parent: false,
-                center: Default::default(),
-                lod_count: 0,
-                materials: Default::default(),
-                lod_indices: Default::default(),
-                vertex_arrays: Default::default(),
-                frames: Default::default(),
-                sub_models: Default::default(),
-            },
-        );
-        let id = collision.id();
-        let model = {
-            let mut table = models.write();
-            let model = table.insert(ModelNode {
-                info: ModelInfo::constructed(),
-                parent: None,
-                subs: vec![],
-                references: 2, // registry and graphic
-                collision: Some(collision),
-            });
-            table.roots.insert(crate::geom::graphic::ModelKey::unshared(b"unit"), model);
-            model
-        };
+        let mut world = crate::World::new();
+        let model = ModelId::from_raw(4);
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.physical_model.scale = 1.25;
         unit.physical_model.frame = 7;
         unit.complex.mAnimationTime = 32;
-        ModelPlacement::replace(&world.shared.models, None, Some(model)).install(&mut unit);
-        assert_eq!(unit.physical_model.collision_model, id);
+        ModelPlacement { model }.install(&mut unit);
         assert_eq!((unit.physical_model.frame, unit.complex.mAnimationTime), (7, 32));
 
-        let previous = unit.physical_model.model;
         let (key, handle) = world.units_mut().insert(unit, true);
-        let placement = ModelPlacement::replace(&world.shared.models, previous, Some(model));
         ModelChange::Animation { frame: 13, paused: false }.install(
             &mut UnitStep::new(&mut world, handle, false),
             key,
-            placement,
+            ModelPlacement { model },
         );
         let unit = world.units().get(key).unwrap();
         assert_eq!((unit.physical_model.frame, unit.complex.mAnimationTime), (13, 0));
-        assert_eq!(unit.physical_model.model, Some(model));
-        assert_eq!(unit.physical_model.collision_model, id);
+        assert_eq!(unit.physical_model.model, model);
         assert_eq!(unit.physical_model.scale, 1.25);
-        assert_eq!(models.read().get(model).unwrap().references, 3);
     }
 
     #[test]
@@ -784,7 +725,7 @@ mod tests {
         };
         assert_eq!(links.items.len(), 1);
         let next = Destruction::Parts { id: key, effects, placement: None };
-        let Some(Boundary::Parts(_, effects, Detached::Model(..))) = next.advance(&mut world, &mut order) else {
+        let Some(Boundary::Parts(_, effects, Detached::Model)) = next.advance(&mut world, &mut order) else {
             panic!("clear the model after effects");
         };
         let next = Destruction::Parts { id: key, effects, placement: Some(ModelPlacement::cleared()) };
@@ -935,7 +876,7 @@ mod tests {
         cx.mAreaEffects.items.push(a);
         assert!(matches!(detach(&mut world,id,&mut effects,None),Some(Detached::Effects(items)) if items.items==[b,a]));
         assert_eq!(world.units().get(id).unwrap().complex.mBuildQueue.len(), 1);
-        let old = ModelHandle::from_raw(1 << 32 | 4);
+        let old = ModelId::from_raw(4);
         let u = world.units_mut().get_mut(id).unwrap();
         u.physical_model.model = old;
         u.add_contact_head(7);
@@ -943,7 +884,8 @@ mod tests {
             goals: vec![Some(crate::ids::GoalId::fixture(7))],
             ..Default::default()
         }));
-        assert!(matches!(detach(&mut world, id, &mut effects, None), Some(Detached::Model(m,_)) if m == old));
+        assert!(matches!(detach(&mut world, id, &mut effects, None), Some(Detached::Model)));
+        assert_eq!(world.units().get(id).unwrap().physical_model.model, old);
         assert_eq!(world.units().get(id).unwrap().contacts(), &[7]);
         let cleared = || Some(ModelPlacement::cleared());
         assert!(matches!(detach(&mut world, id, &mut effects, cleared()),Some(Detached::Queues(q)) if q.len()==1));

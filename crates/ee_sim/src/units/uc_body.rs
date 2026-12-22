@@ -712,10 +712,10 @@ pub(super) fn launch_tile_in(world: &crate::World, tile: [i32; 2], point: [f32; 
 
 /// Snapshot the physical frame only on ticks requiring a visibility test.
 struct SoundView {
-    models: crate::geom::model_library::ModelReader,
+    models: std::sync::Arc<crate::geom::catalog::ModelCatalog>,
     location: ee_base::math::types::GeTransformation,
     scale: f32,
-    model: Option<crate::geom::model_handle::ModelHandle>,
+    model: Option<crate::geom::catalog::ModelId>,
     frame: u32,
     built: Option<crate::world::unit::ModelVolumes>,
 }
@@ -723,7 +723,7 @@ struct SoundView {
 impl SoundView {
     fn read(world: &crate::World, model: &crate::world::UnitPhysicalModel) -> Self {
         Self {
-            models: world.shared.models.clone(),
+            models: world.shared.graphics.models(),
             location: model.location,
             scale: model.scale,
             model: model.model,
@@ -739,7 +739,7 @@ impl SoundView {
             None => self
                 .model
                 .and_then(|id| self.models.info(id))
-                .is_some_and(|info| frame_visible(&self.location, self.scale, &info, self.frame, viewport, *ortho)),
+                .is_some_and(|info| frame_visible(&self.location, self.scale, info, self.frame, viewport, *ortho)),
         }
     }
 }

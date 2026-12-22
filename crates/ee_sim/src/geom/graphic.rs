@@ -1,11 +1,13 @@
 //! An owned view of one graphic animation. No pointer into a media table survives a host call.
 mod frames;
-use super::model_handle::ModelHandle;
+mod parts;
+use super::catalog::ModelId;
 use super::model_info::ModelInfo;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 pub use frames::{frame_maps, row_models, ModelKey};
+pub use parts::{is_orbital_name, orbital_speed, part_kind, wheel_radius, PartKind};
 
-pub type Tag = (ModelHandle, u32);
+pub type Tag = (ModelId, u32);
 
 pub struct ModelFrame {
     pub bounds: ee_base::math::types::GeBoundingBox,
@@ -24,8 +26,8 @@ pub enum Tags {
 
 #[derive(Default)]
 pub struct GraphicPart {
-    pub main: Option<ModelHandle>,
-    pub model: Option<ModelHandle>,
+    pub main: Option<ModelId>,
+    pub model: Option<ModelId>,
     pub sounds: [u64; 2],
     pub top: [f32; 3],
     pub default_point: [f32; 3],
@@ -33,7 +35,7 @@ pub struct GraphicPart {
     /// A missing list and a present empty list differ for carrier and launch decisions.
     pub tag_count: Option<usize>,
     pub points: Vec<Tag>,
-    pub turret_models: Vec<Option<ModelHandle>>,
+    pub turret_models: Vec<Option<ModelId>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -45,7 +47,7 @@ pub struct TurretPart {
 /// Static parts use the shared model's frame zero, in depth-first order.
 /// The renderer also uses this scan to associate its model handles with the
 /// same angles that the simulation saves and restores.
-pub trait PartModels<M: Copy = ModelHandle> {
+pub trait PartModels<M: Copy> {
     fn name(&self, model: M) -> Vec<u8>;
     fn internal0(&self, model: M) -> GeTransformation;
     fn sub_models(&self, model: M) -> Vec<M>;
@@ -165,7 +167,7 @@ mod tests {
 
     #[test]
     fn turret_lookup_matches_first_model_including_missing_tags() {
-        let model = ModelHandle::new(3, std::num::NonZeroU32::MIN);
+        let model = ModelId::from_raw(4).unwrap();
         let part = GraphicPart {
             points: vec![(model, 9)],
             turret_models: vec![None, Some(model), Some(model)],

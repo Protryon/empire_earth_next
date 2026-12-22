@@ -674,8 +674,9 @@ fn create_ripples<H: UnitActionHost + ?Sized>(
             {
                 let world = &mut *sim_world;
                 let frame = world.units().get_by_handle(unit).map_or(0, |u| u.physical_model.frame);
+                let models = world.shared.graphics.models();
                 for tag in remaining.by_ref() {
-                    let location = model.apply_point(world.shared.models.tag_chain(tag, frame).offset());
+                    let location = model.apply_point(models.tag_chain(tag, frame).offset());
                     let xy = [floor(location.x) as i32, floor(location.y) as i32];
                     let ground = super::uc_body::placement_tile(world, xy).map_or(0., |(_, tile)| tile.height());
                     let Some(at) = ripple(location, ground) else { continue };

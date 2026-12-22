@@ -10,7 +10,6 @@ use ee_render::renderer::Pass;
 /// while persistent static (glTF/CEM) models stay cached.
 pub fn begin(g: &mut System) {
     let models = g.renderer().media().models.clone();
-    models.release_retired();
     let released = g.settings().take_map_released();
     let r = g.renderer();
     models.release_entries(r);

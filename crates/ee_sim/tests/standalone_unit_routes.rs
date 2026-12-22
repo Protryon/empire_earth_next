@@ -1980,7 +1980,7 @@ fn turret_angles_follow_installed_mounts_and_keep_the_native_file_count() {
         let mut table = GraphicTable::default();
         let graphic =
             GraphicAllocation { record: Default::default(), names: Box::default(), parts: Default::default() };
-        let handle = table.push_with_layout(graphic, world.collision(), TurretLayout::from_model(&model));
+        let handle = table.push_with_layout(graphic, TurretLayout::from_model(&model));
         drop(world.shared.graphics.replace(table, |_| {}));
         let mut stats = UnitClassUpgrade::new(Some(ClassId::new(18)));
         stats.links.mModel = GraphicObjectHandle::from_raw(handle);

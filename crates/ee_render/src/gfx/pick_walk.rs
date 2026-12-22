@@ -9,26 +9,24 @@
 
 use crate::ge::viewport::GeViewport;
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPlane, GeTransformation, GeVector};
-use ee_sim::geom::collision::{CollisionModelId, CollisionStore, WalkModel, WalkModels};
+use ee_sim::geom::catalog::{ModelCatalog, ModelId};
+use ee_sim::geom::collision::{WalkModel, WalkModels};
 use ee_sim::geom::farm::FieldMesh;
 use ee_sim::geom::physical_walk::{line_walk, Models, TriangleKey};
 use ee_sim::world::unit::ModelVolumes;
 
 use crate::gfx::pick::{self, EeGfxPickHit, EeGfxPickQuestion, EeGfxPickUnit};
 
-/// `EEUnitPickerEntry`: its `GEPhysicalModel` (`location`, `model`, `collision_model`, `scale`, `frame`) and the
+/// `EEUnitPickerEntry`: its `GEPhysicalModel` (`location`, `model`, `scale`, `frame`) and the
 /// unit's id.
 #[derive(Clone, Debug)]
 pub struct EeGfxPickEntry {
     pub location: GeTransformation,
-    /// the loaded model (referenced while the entry holds it; `PlacedPixelSize` reads its record)
-    pub model: Option<ee_sim::geom::model_handle::ModelHandle>,
+    pub model: Option<ModelId>,
     /// a built model's bounding volumes instead of `model` (the farm's ground: its unit's physical model's)
     pub volumes: Option<ModelVolumes>,
     /// that farm's ground and crops as the frame shows them
     pub field: Option<std::sync::Arc<FieldMesh>>,
-    /// Generational handle in `World::collision`
-    pub collision_model: CollisionModelId,
     pub scale: f32,
     pub frame: u32,
     pub unit_id: u32,
@@ -40,18 +38,12 @@ impl EeGfxPickEntry {
     fn collision_frame(&self) -> (WalkModel, u32) {
         match self.volumes {
             Some(_) => (WalkModel::Ground, 0),
-            None => (WalkModel::Loaded(self.collision_model), self.frame),
+            None => (WalkModel::Loaded(self.model), self.frame),
         }
     }
 
     /// The models of a walk over this entry.
-    fn models<'a>(&'a self, loaded: &'a CollisionStore) -> WalkModels<'a> {
-        debug_assert!(
-            self.model.is_none() || !self.collision_model.is_null(),
-            "pick entry for unit {} has a loaded model ({:?}) without a registered CollisionModelId",
-            self.unit_id,
-            self.model
-        );
+    fn models<'a>(&'a self, loaded: &'a ModelCatalog) -> WalkModels<'a> {
         WalkModels { loaded, field: self.field.as_deref() }
     }
 }
@@ -111,7 +103,7 @@ pub trait PickModels {
     fn entry_in_view(&self, entry: &EeGfxPickEntry, planes: &[Ge3DPlane; 4]) -> bool;
 }
 
-impl PickModels for CollisionStore {
+impl PickModels for ModelCatalog {
     fn intersects(&self, entry: &EeGfxPickEntry, line: &Ge3DLine, lod: u32) -> Option<f32> {
         let models = entry.models(self);
         let (model, frame) = entry.collision_frame();
@@ -408,11 +400,11 @@ mod tests {
 
     impl PickModels for Triangles {
         fn intersects(&self, entry: &EeGfxPickEntry, _line: &Ge3DLine, lod: u32) -> Option<f32> {
-            (self.hit.iter().any(|(l, yes)| *l == lod && *yes) && entry.collision_model.index != 99)
+            (self.hit.iter().any(|(l, yes)| *l == lod && *yes) && number(entry) != 99)
                 .then_some(entry.location.m[0][3] + entry.scale)
         }
         fn entry_in_view(&self, entry: &EeGfxPickEntry, planes: &[Ge3DPlane; 4]) -> bool {
-            entry_in_view(self, (entry.collision_model.index, entry.frame), entry, planes)
+            entry_in_view(self, (number(entry), entry.frame), entry, planes)
         }
     }
 
@@ -462,6 +454,11 @@ mod tests {
         }
     }
 
+    /// The number of the model [`entry`] was given.
+    fn number(entry: &EeGfxPickEntry) -> u32 {
+        entry.model.map_or(0, |id| id.to_raw() as u32 - 1)
+    }
+
     /// planes keeping x >= 1 (the others always pass)
     fn planes() -> [Ge3DPlane; 4] {
         let wall =
@@ -476,10 +473,9 @@ mod tests {
         location.m[0][3] = x;
         EeGfxPickEntry {
             location,
-            model: None,
+            model: ModelId::from_raw(u64::from(model) + 1),
             volumes: None,
             field: None,
-            collision_model: CollisionModelId { index: model, generation: 1 },
             scale: 1.0,
             frame: 0,
             unit_id: model,
@@ -489,7 +485,7 @@ mod tests {
     #[test]
     fn a_new_farm_plot_is_pickable_across_its_ground_without_a_loaded_model() {
         use ee_sim::geom::farm::{EeGfxFarmField, FarmGeometry, Surface};
-        let store = CollisionStore::new();
+        let store = ModelCatalog::default();
         let mut terrain = ee_sim::terrain::TerrainField::new(42);
         terrain.create_flat_mesh(32, 32);
         let mid = (terrain.tile_row_count() / 2) as f32;
@@ -498,7 +494,7 @@ mod tests {
         let (ground, _) = Surface::ground(&field, &terrain, None);
         let mut farm = FarmGeometry::new(ground);
         let mut plot = entry(42, 0.5);
-        plot.collision_model = CollisionModelId::NULL;
+        plot.model = None;
         let model = farm.model();
         plot.volumes = Some(model.volumes);
         plot.field = model.mesh;
@@ -538,27 +534,6 @@ mod tests {
         pixels: f32,
         seen: Vec<(u32, u32)>,
         pushed: Vec<u32>,
-        insert_into_store: Option<std::sync::Arc<CollisionStore>>,
-        inserted_models: Vec<CollisionModelId>,
-    }
-
-    impl Host {
-        fn visit(&mut self, index: u32, id: u32) {
-            self.seen.push((index, id));
-            if let Some(store) = &self.insert_into_store {
-                let extra = store.insert(ee_sim::geom::collision::CollisionModel {
-                    has_parent: false,
-                    center: Ge3DPoint::default(),
-                    lod_count: 1,
-                    materials: vec![].into(),
-                    lod_indices: vec![].into(),
-                    vertex_arrays: vec![].into(),
-                    frames: vec![].into(),
-                    sub_models: vec![],
-                });
-                self.inserted_models.push(extra);
-            }
-        }
     }
 
     impl PickHost for Host {
@@ -570,7 +545,7 @@ mod tests {
             id: u32,
             _sim_world: &ee_sim::World,
         ) -> Option<(Self::Candidate, EeGfxPickFindUnit)> {
-            self.visit(index, id);
+            self.seen.push((index, id));
             Some((index as usize + 1, *self.facts.get(index as usize)?))
         }
         fn ask(&mut self, _unit: Self::Candidate, question: EeGfxPickQuestion) -> bool {
@@ -586,7 +561,7 @@ mod tests {
             Some(unit * 10)
         }
         fn box_unit(&mut self, index: u32, id: u32, _sim_world: &ee_sim::World) -> Option<EeGfxPickBoxUnit> {
-            self.visit(index, id);
+            self.seen.push((index, id));
             *self.units.get(index as usize)?
         }
         fn push(&mut self, id: u32) {
@@ -673,12 +648,11 @@ mod tests {
     }
 
     #[test]
-    fn collision_store_pick_models_never_holds_lock_across_callbacks() {
+    fn a_unit_is_picked_by_its_model_of_the_catalog() {
         let sim_world = &mut ee_sim::World::new();
         use ee_sim::geom::collision::{CollisionFrame, CollisionMaterial, CollisionModel};
 
-        let store = std::sync::Arc::new(CollisionStore::new());
-        let id = store.insert(CollisionModel {
+        let triangle = CollisionModel {
             has_parent: false,
             center: Ge3DPoint::new(0.0, 0.0, 0.0),
             lod_count: 1,
@@ -697,17 +671,16 @@ mod tests {
                 vertex_slot: Some(0),
             }]
             .into(),
-            sub_models: vec![],
-        });
+        };
+        let catalog = ModelCatalog::of_nodes(vec![(None, triangle)]);
 
         let mut loc = GeTransformation::IDENTITY;
         loc.m[0][3] = 3.0;
         let mut entries = [EeGfxPickEntry {
             location: loc,
-            model: None,
+            model: ModelId::from_raw(1),
             volumes: None,
             field: None,
-            collision_model: id,
             scale: 1.0,
             frame: 0,
             unit_id: 42,
@@ -719,12 +692,10 @@ mod tests {
                 tile_x: 1,
             }],
             pixels: 1.0,
-            insert_into_store: Some(std::sync::Arc::clone(&store)),
             ..Default::default()
         };
-        let _ = find_unit(&mut h, store.as_ref(), &mut entries, &view(), Ge2DPoint::default(), false, sim_world);
-        pick_units(&mut h, store.as_ref(), &entries, Some(&planes()), None, None, sim_world);
+        let _ = find_unit(&mut h, &catalog, &mut entries, &view(), Ge2DPoint::default(), false, sim_world);
+        pick_units(&mut h, &catalog, &entries, Some(&planes()), None, None, sim_world);
         assert_eq!(h.pushed, [42]);
-        assert_eq!(h.inserted_models.len(), 2);
     }
 }

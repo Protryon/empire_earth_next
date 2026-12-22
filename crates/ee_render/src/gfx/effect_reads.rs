@@ -154,6 +154,9 @@ impl Gobj {
     pub fn of(graphics: &GraphicLibrary, handle: usize) -> Option<Self> {
         graphics.lookup(handle).map(|row| Self { handle, row })
     }
+    pub fn row(&self) -> &GraphicRow {
+        &self.row
+    }
     pub(super) fn read<R>(&self, f: impl FnOnce(&EeGameGraphicObject) -> R) -> R {
         f(&self.row.storage.lock().unwrap().record)
     }

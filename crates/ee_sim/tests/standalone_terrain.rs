@@ -518,7 +518,7 @@ fn terrain_images_rebind_observed_graphics_by_slot_and_media_id() {
             GraphicAllocation { record: Default::default(), names: Box::default(), parts: Default::default() };
         row.record.fields.mMediaIndex = media;
         let mut table = world.shared.graphics.next_table(None);
-        let handle = table.push(row, world.collision());
+        let handle = table.push(row);
         drop(world.shared.graphics.replace(table, |_| {}));
         let mut data = (**world.data()).clone();
         data.media = vec![0, handle];

@@ -25,10 +25,6 @@ use ee_render::gfx::gobj_media::{self, GraphicMedia};
 use ee_base::fs::ResultCode as _;
 #[cfg(test)]
 use ee_sim::geom::graphic::Tags;
-#[cfg(test)]
-use ee_sim::geom::model_handle::ModelHandle;
-#[cfg(test)]
-use ee_sim::world::unit_fields::EeUnitsWheel;
 
 type P = usize;
 
@@ -36,7 +32,7 @@ type P = usize;
 
 pub use ee_sim::geom::graphic_store::EeGameGraphicObject;
 #[cfg(test)]
-use ee_sim::geom::graphic_store::{EeOrbital, EeTurretPart};
+use ee_sim::geom::graphic_store::EeOrbital;
 use ee_sim::geom::graphic_store::{
     GraphicAllocation, GraphicLibrary, GraphicMediaLoader, GraphicParts, GraphicRow, GraphicTable, GRAPHIC_NAMES,
 };
@@ -48,8 +44,6 @@ pub(crate) struct EeGameMusicObject {
     filename: Box<[u8]>,
     score_id: AtomicI32,
 }
-
-use ee_sim::geom::collision::CollisionStore;
 
 fn load_graphic(row: &GraphicRow) -> Result<(), i32> {
     let loader = row.media.as_ref().expect("game graphic without a media loader");
@@ -113,7 +107,7 @@ fn finish_graphic(row: &GraphicRow) {
     let _ = ee_data::media::finish_acquire(&row.usage, &MEDIA_LOCK, load_graphic(row), || {}, false);
 }
 
-// A release or a model read in the edit that reserved this row must
+// A release in the edit that reserved this row must
 // complete its own load. Never run the loader inside the batch borrow.
 fn finish_pending(row: &Arc<GraphicRow>) {
     let pending = PENDING_GRAPHICS.with_borrow_mut(|batch| {
@@ -124,11 +118,6 @@ fn finish_pending(row: &Arc<GraphicRow>) {
     if let Some(pending) = pending {
         finish_graphic(&pending);
     }
-}
-
-fn wait_for_graphic(row: &Arc<GraphicRow>) {
-    finish_pending(row);
-    ee_data::media::wait_loaded(&row.usage, &MEDIA_LOCK);
 }
 
 fn request_graphic(row: &Arc<GraphicRow>, load: bool) -> i32 {
@@ -217,7 +206,7 @@ fn replace_graphics(
 ) -> i32 {
     register_catalog(session);
     let (result, table) = match file {
-        Some((file, media)) => read_graphics(file, &session.graphics, &session.collision, media),
+        Some((file, media)) => read_graphics(file, &session.graphics, media),
         None => (0, Some(GraphicTable::default())),
     };
     let Some(table) = table else { return result };
@@ -389,18 +378,12 @@ impl Loader {
 }
 
 impl GraphicMediaLoader for Loader {
-    fn wait_loaded(&self, row: &Arc<GraphicRow>) {
-        wait_for_graphic(row);
-    }
-
     fn load(&self, object: &GraphicRow) -> i32 {
         #[cfg(not(test))]
         {
             let data_path = crate::gamecpp::startup::data_path();
             let host = self.host();
-            let collision = &object.collision;
             let load = crate::gamecpp::global_objects::with_settings(|p| gobj_media::EeGfxGobjLoad {
-                collision,
                 data_path: data_path.as_deref(),
                 pixel_depth: p.mTextureBitDepth as u32,
                 mip_levels_to_drop: p.mMIPLevelsToDrop as u32,
@@ -1019,16 +1002,15 @@ pub(crate) fn load_graphic_objects(
     replace_graphics(session, Some((file, media)))
 }
 
-// Keep the registry that owns this table's model IDs through deferred loads.
+/// The graphic table, with every row's models for the simulation. Their textures and meshes load at a row's first use.
 fn read_graphics(
     file: FileHandle,
     graphics: &GraphicLibrary,
-    collision: &CollisionStore,
     media: ee_render::media::GameMedia,
 ) -> (i32, Option<GraphicTable>) {
     use ee_render::openformats::find::{FsPathHost, GraphicDefinitions};
     let path = crate::gamecpp::startup::data_path();
-    let mut definitions = GraphicDefinitions::new(FsPathHost(path.as_deref()));
+    let mut definitions = GraphicDefinitions::with_catalog(FsPathHost(path.as_deref()));
     let mut next = graphics.next_table(Some(Arc::new(Loader(media))));
     let mut started = false;
     let result = read_table(
@@ -1058,18 +1040,16 @@ fn read_graphics(
             }
             // Install shared turrets, animation weapon counts and part zero's
             // radius. Skip unused rows, textures and shadow models.
-            let geometry = if obj.fields.mMediaIndex == 0 {
-                Default::default()
-            } else {
-                definitions.for_graphic(
-                    &owner.names[0],
-                    std::array::from_fn(|i| &owner.names[3 + 2 * i][..]),
-                    &obj.fields,
-                )
-            };
-            next.push_with_geometry(owner, collision, geometry);
+            let geometry = definitions.for_row(
+                next.row_count(),
+                &owner.names[0],
+                std::array::from_fn(|i| &owner.names[3 + 2 * i][..]),
+                &obj.fields,
+            );
+            next.push_with_geometry(owner, geometry);
         },
     );
+    next.install_models(Arc::new(definitions.finish_catalog()));
     (result, started.then_some(next))
 }
 
@@ -1406,7 +1386,7 @@ mod tests {
         let env = Environment::default();
         let mut table = GraphicTable::with_media(Arc::new(Loader(Default::default())));
         let row = graphic_new(Box::new(std::array::from_fn(|_| Box::<[u8]>::default())));
-        let object = table.push(row, &CollisionStore::new());
+        let object = table.push(row);
         drop(env.graphics().replace(table, |_| {}));
         let graphic = env.graphics().lookup(object).unwrap();
         // An existing reference avoids device I/O on both transitions.
@@ -1430,7 +1410,7 @@ mod tests {
             let session = &world.shared;
             register_catalog(session);
             let mut table = session.graphics.next_table(Some(Arc::new(Loader(Default::default()))));
-            let object = table.push(graphic_new(Box::default()), &session.collision);
+            let object = table.push(graphic_new(Box::default()));
             drop(session.graphics.replace(table, |_| {}));
             session.graphics.lookup(object).unwrap().usage.set_count(1);
             session
@@ -1533,34 +1513,17 @@ mod tests {
     #[test]
     fn graphic_part_reads_one_animation_and_survives_teardown() {
         let mut row = graphic_new(Box::new(std::array::from_fn(|_| Box::<[u8]>::default())));
-        let model = ModelHandle::new(2, std::num::NonZeroU32::MIN);
-        row.record.mModel = Some(model);
-        row.record.mModels[3] = Some(model);
         row.record.mSounds1[3] = 15;
         row.record.mSounds2[3] = 32;
-        row.record.mTopPoint.z = 4.0;
-        row.parts.turrets.push(EeTurretPart {
-            mPosition: Default::default(),
-            mTransformation: Default::default(),
-            mModel: Some(model),
-        });
+        row.record.fields.mMediaIndex = 1;
         let graphics = GraphicLibrary::new();
         let mut table = GraphicTable::with_media(Arc::new(Loader(Default::default())));
-        row.record.fields.mMediaIndex = 1;
-        let handle = table.push(row, &CollisionStore::new()) as u64;
+        let handle = table.push(row) as u64;
         drop(graphics.replace(table, |_| {}));
-        let missing = graphics.part(handle, usize::MAX, Tags::Count);
-        assert_eq!(missing.model, None);
-        assert_eq!(missing.main, Some(model));
-        assert_eq!(missing.sounds, [0, 0]);
-        assert_eq!(missing.turrets, 1);
-        assert!(missing.turret_models.is_empty());
+        assert_eq!(graphics.part(handle, usize::MAX, Tags::Count).sounds, [0, 0]);
         let part = graphics.part(handle, 3, Tags::WeaponWithTurrets);
         drop(graphics);
-        assert_eq!(part.model, Some(model));
         assert_eq!(part.sounds, [15, 32]);
-        assert_eq!(part.top[2], 4.0);
-        assert_eq!(part.turret_models, [Some(model)]);
         assert_eq!(part.tag_count, None);
         assert!(part.points.is_empty());
     }
@@ -1568,20 +1531,19 @@ mod tests {
     #[test]
     fn graphic_handles_expire_without_invalidating_an_in_flight_reader() {
         let mut table = GraphicTable::with_media(Arc::new(Loader(Default::default())));
-        let registry = CollisionStore::new();
         let make = || graphic_new(Box::new(std::array::from_fn(|_| Box::<[u8]>::default())));
         let mut skipped = make();
         skipped.record.fields.mMediaIndex = 0;
-        table.push(skipped, &registry);
+        table.push(skipped);
         assert_eq!(table.row_count(), 1);
         assert_eq!(table.handles().count(), 0);
         assert!(table.lookup(0).is_none());
         let mut owner = make();
         owner.record.fields.mMediaIndex = 7;
-        table.push(owner, &registry);
+        table.push(owner);
         let handle = table.handles().next().unwrap();
         for _ in 0..32 {
-            table.push(make(), &registry);
+            table.push(make());
         }
         let library = ee_sim::geom::graphic_store::GraphicLibrary::new();
         drop(library.replace(table, |_| {}));
@@ -1589,22 +1551,16 @@ mod tests {
         let weak = Arc::downgrade(&reader);
         assert_eq!(reader.storage.lock().unwrap().record.fields.mMediaIndex, 7);
         assert_eq!(reader.storage.lock().unwrap().record.file_name_hash, ee_render::gfx::rfil::text32(Some(b"")));
-        edit_graphic(&reader, |_, parts| {
-            parts.wheels.push(EeUnitsWheel { model: None, radius: 4.0, angle: 1.0 });
-        });
         reader.usage.set_count(2);
         edit_graphic(&reader, |_, parts| {
             for i in 0..128 {
                 parts.orbitals.push(EeOrbital { mModel: None, mSpeed: i as f32, mAngle: 0.0 });
             }
         });
-        assert_eq!(library.components(handle as u64).wheels[0].radius, 4.0);
-        assert_eq!(library.components(handle as u64).orbitals[127].speed, 127.0);
         library.retire(library.replace(GraphicTable::default(), |_| {}));
         assert!(library.take_retired().iter().all(|row| row.usage.count() == 0));
         assert!(library.lookup(handle).is_none());
-        assert!(library.components(handle as u64).orbitals.is_empty());
-        assert_eq!(reader.storage.lock().unwrap().parts.wheels[0].radius, 4.0);
+        assert_eq!(reader.storage.lock().unwrap().parts.orbitals[127].mSpeed, 127.0);
         assert_eq!(use_graphic(&reader, false), 0);
         assert_eq!(reader.usage.count(), 1);
         assert_eq!(use_graphic(&reader, true), 0);
@@ -1615,8 +1571,7 @@ mod tests {
         assert_eq!(retired[0].usage.count(), 2);
         assert_eq!(retired[0].storage.lock().unwrap().record.fields.mMediaIndex, 7);
         let mut next = library.next_table(None);
-        assert_ne!(next.push(make(), &registry), handle);
-        assert!(retired[0].collision.shares_storage(&registry));
+        assert_ne!(next.push(make()), handle);
         assert!(library.take_retired().is_empty());
         assert!(weak.upgrade().is_none());
     }
@@ -1629,85 +1584,58 @@ mod tests {
         let mut table = GraphicTable::with_media(Arc::new(Loader(media)));
         let mut object = graphic_new(Box::new(std::array::from_fn(|_| Box::default())));
         object.record.fields.mMediaIndex = 1;
-        let registry = CollisionStore::new();
-        let weak = registry.downgrade();
-        let handle = table.push(object, &registry);
-        drop(registry);
+        let handle = table.push(object);
         drop(library.replace(table, |_| {}));
         let request = library.lookup(handle).unwrap();
         request.usage.set_count(3);
         library.retire(library.replace(GraphicTable::default(), |_| {}));
         release_retired(&library);
-        assert!(weak.upgrade().is_some());
         assert!(retained.upgrade().is_some());
         assert_eq!(graphic_request(&library, request, false), 0);
         assert!(retained.upgrade().is_none());
-        assert!(weak.upgrade().is_none());
         assert!(library.take_retired().is_empty());
     }
 
+    /// The simulation's models are there from the start: a placement neither waits for a pending load nor runs it.
     #[test]
-    fn placement_waits_for_a_reserved_model_without_acquiring_another_use() {
-        use std::sync::mpsc;
-        use std::time::Duration;
-
-        struct Deferred {
-            reading: mpsc::Sender<()>,
-            model: ModelHandle,
-        }
-        impl GraphicMediaLoader for Deferred {
-            fn wait_loaded(&self, row: &Arc<GraphicRow>) {
-                self.reading.send(()).unwrap();
-                wait_for_graphic(row);
-            }
-            fn load(&self, row: &GraphicRow) -> i32 {
-                let mut storage = row.storage.lock().unwrap();
-                storage.record.mModel = Some(self.model);
-                storage.record.mModels[7] = Some(self.model);
+    fn a_reserved_graphic_has_its_models_before_its_media_load() {
+        use ee_sim::geom::{catalog::CatalogBuilder, graphic::ModelKey, model_store::CemModel, model_tree::ModelTree};
+        #[derive(Default)]
+        struct Counting(AtomicU32);
+        impl GraphicMediaLoader for Counting {
+            fn load(&self, _: &GraphicRow) -> i32 {
+                self.0.fetch_add(1, Ordering::Relaxed);
                 0
             }
-            fn unload(&self, row: &GraphicRow) -> bool {
-                let mut storage = row.storage.lock().unwrap();
-                storage.record.mModel = None;
-                storage.record.mModels[7] = None;
+            fn unload(&self, _: &GraphicRow) -> bool {
                 true
             }
         }
-        let model = ModelHandle::new(2, std::num::NonZeroU32::MIN);
-        let (reading, started) = mpsc::channel();
-        let mut table = GraphicTable::with_media(Arc::new(Deferred { reading, model }));
+        let loader = Arc::new(Counting::default());
         let mut object = graphic_new(Box::new(std::array::from_fn(|_| Box::default())));
         object.record.fields.mMediaIndex = 1;
-        let handle = table.push(object, &CollisionStore::new());
+        let mut models = CatalogBuilder::default();
+        models.add_model(ModelKey::unshared(b"tower"), ModelTree::from_cem(&CemModel::refused(), &[]));
+        models.add_row(0, b"tower", Default::default(), &object.record.fields);
+        let mut table = GraphicTable::with_media(loader.clone());
+        let handle = table.push(object);
+        table.install_models(Arc::new(models.finish()));
         let library = GraphicLibrary::new();
         drop(library.replace(table, |_| {}));
         let row = library.lookup(handle).unwrap();
-
-        // Simulate the window after the epoch preload releases the world
-        // but before it publishes the replacement tower's animation.
-        std::thread::scope(|scope| {
-            let reader = with_graphic_loads_deferred(&library, || {
-                graphic_request(&library, row.clone(), true);
-                let reader = scope.spawn(|| library.model(handle as u64, 7));
-                started.recv_timeout(Duration::from_secs(5)).expect("reader encountered the pending load");
-                assert!(row.usage.is_loading());
-                reader
-            });
-            assert_eq!(reader.join().unwrap(), Some(model));
-        });
-        assert_eq!(row.usage.count(), 1);
-        graphic_request(&library, row.clone(), false);
-        assert_eq!(library.main(handle as u64), None);
-
-        // A nested read by the preloader itself must not wait on its own batch.
+        let handle = handle as u64;
+        assert_eq!(library.main(handle), None);
         with_graphic_loads_deferred(&library, || {
             graphic_request(&library, row.clone(), true);
-            assert_eq!(library.main(handle as u64), Some(model));
-            assert!(!row.usage.is_loading());
+            let model = std::thread::scope(|scope| scope.spawn(|| library.model(handle, 7)).join().unwrap());
+            assert!(model.is_some());
+            assert_eq!(library.main(handle), model);
+            assert!(row.usage.is_loading());
+            assert_eq!(loader.0.load(Ordering::Relaxed), 0);
         });
-        assert_eq!(row.usage.count(), 1);
+        assert_eq!((row.usage.count(), loader.0.load(Ordering::Relaxed)), (1, 1));
         graphic_request(&library, row.clone(), false);
-        assert_eq!(row.usage.count(), 0);
+        assert_eq!(library.main(handle), None);
     }
 
     #[test]
@@ -1718,10 +1646,6 @@ mod tests {
             unloads: AtomicU32,
         }
         impl GraphicMediaLoader for Counting {
-            fn wait_loaded(&self, row: &Arc<GraphicRow>) {
-                wait_for_graphic(row);
-            }
-
             fn load(&self, _: &GraphicRow) -> i32 {
                 self.loads.fetch_add(1, Ordering::Relaxed);
                 0
@@ -1733,12 +1657,11 @@ mod tests {
         }
         let counting = Arc::new(Counting::default());
         let mut table = GraphicTable::with_media(counting.clone());
-        let registry = CollisionStore::new();
         let mut handles = Vec::new();
         for index in 1..=2 {
             let mut object = graphic_new(Box::new(std::array::from_fn(|_| Box::default())));
             object.record.fields.mMediaIndex = index;
-            handles.push(table.push(object, &registry));
+            handles.push(table.push(object));
         }
         let library = GraphicLibrary::new();
         drop(library.replace(table, |_| {}));

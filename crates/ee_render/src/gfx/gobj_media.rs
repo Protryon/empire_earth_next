@@ -15,17 +15,15 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_data::tables::{EeDataGraphicObjectFields, EE_DATA_GRAPHIC_STATES};
 
 use crate::gestate::StageOperation;
-use crate::gfx::effect_orbit::is_orbital_name;
 use crate::gfx::raster::{EeGfxTextureLoad, ADDRESSING_WRAP, MIP_FILTER_POINT};
 use crate::gfx::tags::{CacheModels, EeGfxGraphicTags, ScanPoints};
 use crate::model_cache::ModelCache;
 use crate::openformats::model_info::ModelInfo;
 use crate::renderer::textures::AnimatedTextureId;
 pub use ee_sim::geom::graphic::PartModels;
-use ee_sim::geom::graphic::{is_turret_name, row_models, scan_parts, ModelKey};
+use ee_sim::geom::graphic::{orbital_speed, part_kind, row_models, scan_parts, wheel_radius, ModelKey, PartKind};
 use ee_sim::geom::graphic_store::{EeOrbital, EeTurretPart, GraphicParts};
 use ee_sim::geom::model_handle::ModelHandle;
-use ee_sim::world::unit_fields::EeUnitsWheel;
 use std::sync::Arc;
 
 /// The parts of a graphic object (`EEGraphicObject::mModels`, `mTextures`, the names, the sounds).
@@ -87,7 +85,6 @@ pub struct EeGfxGobjHost<'a> {
 /// (`gTexturePixelDepth`, `gTextureMipLevelsToDrop`, `gTrilinearFilter`) and the host.
 #[derive(Clone, Copy)]
 pub struct EeGfxGobjLoad<'a> {
-    pub collision: &'a ee_sim::geom::collision::CollisionStore,
     pub data_path: Option<&'a std::sync::Mutex<ee_base::fs::path_obj::FsPath>>,
     pub pixel_depth: u32,
     pub mip_levels_to_drop: u32,
@@ -107,25 +104,6 @@ pub fn mip_levels_to_drop(record: i32, settings: u32, maximum: u32) -> i32 {
         sum as i32
     } else {
         maximum as i32
-    }
-}
-
-/// What a model of the part scan is, by its name: a turret part ("turret_", case kept), an orbital ("orbital_cw_"
-/// or "orbital_ccw_", any case), else possibly a wheel (the host's `EEIsWheelModel`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PartKind {
-    Turret,
-    Orbital,
-    Other,
-}
-
-pub fn part_kind(name: &[u8]) -> PartKind {
-    if is_turret_name(name) {
-        PartKind::Turret
-    } else if is_orbital_name(name) {
-        PartKind::Orbital
-    } else {
-        PartKind::Other
     }
 }
 
@@ -149,23 +127,21 @@ impl PartSink for GraphicParts {
     }
 
     fn orbital(&mut self, model: ModelHandle, info: &ModelInfo) {
-        let speed = crate::gfx::effect_orbit::orbital_speed(&info.name);
+        let speed = orbital_speed(&info.name);
         self.orbitals.push(EeOrbital { mModel: Some(model), mSpeed: speed, mAngle: 0.0 });
     }
 
     fn maybe_wheel(&mut self, model: ModelHandle, info: &ModelInfo) {
-        if info.name.len() < 5 || !info.name[..5].eq_ignore_ascii_case(b"wheel") {
-            return;
+        if wheel_radius(info).is_some() {
+            self.wheels.push(model);
         }
-        let radius = info.bounding_box(0).unwrap_or_default().height * 0.5;
-        self.wheels.push(EeUnitsWheel { model: Some(model), radius, angle: 0.0 });
     }
 }
 
 /// `CollectParts(model, parent)` (0xd76a1): the model under the parent's transformation, then its sub-models under
 /// that one, depth first (`info`: a model's record).
 pub fn collect_parts(
-    models: &impl PartModels,
+    models: &impl PartModels<ModelHandle>,
     info: impl Fn(ModelHandle) -> Arc<ModelInfo>,
     sink: &mut impl PartSink,
     model: ModelHandle,
@@ -190,7 +166,7 @@ impl CacheParts<'_> {
     }
 }
 
-impl PartModels for CacheParts<'_> {
+impl PartModels<ModelHandle> for CacheParts<'_> {
     fn name(&self, model: ModelHandle) -> Vec<u8> {
         self.info(model).name.clone()
     }
@@ -203,7 +179,7 @@ impl PartModels for CacheParts<'_> {
 }
 
 fn load_model(load: &EeGfxGobjLoad<'_>, key: &ModelKey) -> Option<ModelHandle> {
-    let model = load.models.load(load.collision, load.data_path, key).ok()?;
+    let model = load.models.load(load.data_path, key).ok()?;
     load.models.reference(model);
     Some(model)
 }

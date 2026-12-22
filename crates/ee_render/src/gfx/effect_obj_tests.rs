@@ -257,7 +257,7 @@ fn an_effect_is_made_attached_and_destroyed_on_its_last_reference() {
         names: Box::new(std::array::from_fn(|_| Box::default())),
     };
     owner.record.fields.mMediaIndex = 1;
-    let object = rows.push(owner, &session.collision);
+    let object = rows.push(owner);
     drop(session.graphics.replace(rows, |_| {}));
     let g = TestEffect::new(&table, Default::default(), object);
     let e = EffectId::new(regions(), &MockUnits, Default::default());
@@ -298,13 +298,8 @@ fn the_rain_releases_its_sounds_and_storm_model_in_the_original_order() {
     fx(e, |o| o.head.graphic_object = 0x60);
     fx(e, |o| o.record.storm.sounds = [1, 2, 3]);
     // the storm's model: a loaded one the effect holds a reference to (the cache holds the other)
-    let owner = ee_sim::World::new();
     let storm = cache
-        .store(
-            owner.collision(),
-            &ee_sim::geom::graphic::ModelKey::unshared(b"storm"),
-            &crate::model_cache::tests::hierarchy(),
-        )
+        .store(&ee_sim::geom::graphic::ModelKey::unshared(b"storm"), &crate::model_cache::tests::hierarchy())
         .expect("stored");
     cache.reference(storm);
     fx(e, |o| o.record.storm.model = crate::gfx::raster::EeGfxModel::Loaded(storm));
@@ -445,7 +440,7 @@ fn queued_effect_and_group_color_hold_retired_rows_until_last_replay() {
     };
     loaded.mTextures[0] = crate::renderer::textures::AnimatedTextureId::from_raw(0x7100);
     let mut rows = ee_sim::geom::graphic_store::GraphicTable::default();
-    let handle = rows.push(crate::gfx::effect_reads::tests::graphic_allocation(*loaded), &session.collision);
+    let handle = rows.push(crate::gfx::effect_reads::tests::graphic_allocation(*loaded));
     session.graphics.retire(session.graphics.replace(rows, |_| {}));
     let e = EffectId::new(regions(), &MockUnits, Default::default());
     e.begin(EffectKind(0x24));
@@ -501,7 +496,7 @@ fn repeated_icon_frames_keep_the_loaded_texture_and_physics_seed() {
     };
     loaded.mTextures[0] = crate::renderer::textures::AnimatedTextureId::from_raw(0x7100);
     let mut rows = ee_sim::geom::graphic_store::GraphicTable::default();
-    let handle = rows.push(crate::gfx::effect_reads::tests::graphic_allocation(*loaded), &session.collision);
+    let handle = rows.push(crate::gfx::effect_reads::tests::graphic_allocation(*loaded));
     session.graphics.retire(session.graphics.replace(rows, |_| {}));
     let table = &session.graphic_effects;
     let fallback = table.fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: 4, ..Default::default() }, 0);
@@ -986,6 +981,7 @@ fn the_render_queues_keep_queue_order_not_texture_address_order_and_release_thei
 /// its frame prolongs it, so a shot does not depend on what the renderer has got to.
 #[test]
 fn a_farm_that_ends_leaves_a_shot_no_triangles_while_a_draw_and_the_picker_still_hold_it() {
+    use ee_sim::geom::catalog::{ModelCatalog, ModelId};
     use ee_sim::geom::collision::{units_scaled_walk, CollisionFrame, CollisionMaterial, CollisionModel};
     use ee_sim::geom::farm::{EeGfxFarmField, FarmGeometry, Surface};
     use ee_sim::world::Unit;
@@ -1019,10 +1015,10 @@ fn a_farm_that_ends_leaves_a_shot_no_triangles_while_a_draw_and_the_picker_still
                 vertex_slot: Some(0),
             }]
             .into(),
-            sub_models: vec![],
         };
+        let models = ModelCatalog::of_nodes(vec![(None, shell)]);
         let mut shot = Unit::new(true);
-        shot.physical_model.collision_model = sim_world.collision().insert(shell);
+        shot.physical_model.model = ModelId::from_raw(1);
         shot.physical_model.location.m[2][3] = 4.0;
         let (id, handle) = sim_world.units_mut().insert(Box::new(Unit::new(true)), true);
         let mut farm = FarmGeometry::new(Surface::ground(&area, &terrain, None).0);
@@ -1032,7 +1028,7 @@ fn a_farm_that_ends_leaves_a_shot_no_triangles_while_a_draw_and_the_picker_still
         field.physical_model.built = Some(farm.model());
         let hits = |world: &ee_sim::World| {
             let path = [0.25, 0.25, 4.0, 0.0, 0.0, -8.0];
-            units_scaled_walk(world.collision(), &shot, world.units().get(id).unwrap(), Some(&path), 2, 1.0)
+            units_scaled_walk(&models, &shot, world.units().get(id).unwrap(), Some(&path), 2, 1.0)
         };
         assert!(hits(sim_world));
 

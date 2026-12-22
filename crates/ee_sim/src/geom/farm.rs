@@ -386,7 +386,6 @@ impl Surface {
                     vertex_slot: Some(0),
                 }]
                 .into(),
-                sub_models: vec![],
             };
             (ModelVolumes { center, bbox, radius }, model)
         })

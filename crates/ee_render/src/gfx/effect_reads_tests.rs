@@ -153,15 +153,13 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: EffectKind) ->
         ..Default::default()
     };
     let mut table = GraphicTable::default();
-    table.push(
-        GraphicAllocation { record: graphic, parts, names: Box::new(std::array::from_fn(|_| Box::<[u8]>::default())) },
-        &ee_sim::world::game_hooks::test_shared().collision,
-    );
+    table.push(GraphicAllocation {
+        record: graphic,
+        parts,
+        names: Box::new(std::array::from_fn(|_| Box::<[u8]>::default())),
+    });
     let graphic = table.handles().next().unwrap();
-    let effect_object = table.push(
-        graphic_allocation(FGobj { mModel: h(0x7400), ..Default::default() }),
-        &ee_sim::world::game_hooks::test_shared().collision,
-    );
+    let effect_object = table.push(graphic_allocation(FGobj { mModel: h(0x7400), ..Default::default() }));
     let saved_table = ee_sim::world::game_hooks::test_shared().graphics.replace(table, |_| {});
     stats.links.mModel = ee_sim::world::unit_class_fields::GraphicObjectHandle::from_raw(graphic);
     let effect = TestEffect::new(

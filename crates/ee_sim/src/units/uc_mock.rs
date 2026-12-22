@@ -459,7 +459,7 @@ impl crate::units::uc_body::UnitActionHost for Mock {
         }
         let mut model = ee_base::math::types::GeTransformation::IDENTITY;
         self.read_transform(unit, &mut model.m, sim_world);
-        let handle = crate::geom::model_handle::ModelHandle::new(0, std::num::NonZeroU32::MIN);
+        let handle = crate::geom::catalog::ModelId::from_raw(1).unwrap();
         let tags = (0..self.ripple_points.len()).map(|idx| (handle, idx as u32)).collect();
         Some(super::uc_anim::RippleSource { model, tags })
     }

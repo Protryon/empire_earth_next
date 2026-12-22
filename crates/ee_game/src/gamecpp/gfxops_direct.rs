@@ -62,7 +62,6 @@ mod imp {
     use super::super::{rast, P};
     use crate::rts::ge_direct as ge;
     use ee_base::math::types::GeRectangle;
-    use ee_render::gfx::effect_reads::Gobj;
 
     fn rasterizer() -> Option<ee_render::ge::rastobj::RasterizerId> {
         crate::gamecpp::rast::current()
@@ -106,11 +105,7 @@ mod imp {
         crate::gamecpp::published_window_size().map_or(0, |(w, h)| if height { h } else { w })
     }
     pub(crate) fn gobj_frame_count(session: &ee_sim::world::game_hooks::SharedWorld, gobj: P, idx: usize) -> u32 {
-        Gobj::of(&session.graphics, gobj)
-            .and_then(|g| g.model(idx))
-            .and_then(|id| session.models.info(id))
-            .unwrap_or_else(ee_sim::geom::model_info::ModelInfo::constructed)
-            .frame_count()
+        session.graphics.models().frame(session.graphics.model(gobj as u64, idx), 0).count
     }
     pub(crate) fn dx7_screen_info(
         rasterizer: rast::Rast,

@@ -160,7 +160,7 @@ mod tests {
                 parts: Default::default(),
             };
             row.record.fields.mMediaIndex = 1;
-            let handle = table.push_with_geometry(row, &world.shared.collision, definition);
+            let handle = table.push_with_geometry(row, definition);
             drop(world.shared.graphics.replace(table, |_| {}));
             assert!(world.shared.graphics.model(handle as u64, 0).is_none());
             let mut stats = UnitClassUpgrade::new(None);

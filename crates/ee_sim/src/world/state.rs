@@ -15,7 +15,6 @@
 use crate::ai::units_state::{UnitsState, UnitsStateId};
 use crate::arena::Arena;
 use crate::astar::objects::{Area, AreaTable, TownTable};
-use crate::geom::collision::CollisionStore;
 use crate::ids::{
     AreaId, AtcId, ClassId, DoppelgangerId, GhostId, GoalId, GroupId, PlayerHandle, PlayerId, PlayerKey, SavedUnitId,
     UnitId,
@@ -250,7 +249,7 @@ pub struct World {
 
 impl Default for World {
     fn default() -> Self {
-        Self::with_models(Default::default())
+        Self::with_resources(Default::default())
     }
 }
 
@@ -279,18 +278,10 @@ impl World {
         self.standalone_variant = index;
     }
 
-    /// Install the renderer's model table on the world. AI retains only the output endpoints.
-    pub fn with_models(models: crate::geom::model_library::ModelReader) -> Self {
-        Self::with_resources(super::game_hooks::SharedWorld { models, ..Default::default() })
-    }
-
-    /// The renderer supplies its models and camera. Keep the environment,
+    /// The renderer supplies its camera. Keep the environment,
     /// graphics, effects and audio catalogs together as constructed by SharedWorld.
-    pub fn with_render_resources(
-        models: crate::geom::model_library::ModelReader,
-        camera: std::sync::Arc<super::camera_targets::CameraTargets>,
-    ) -> Self {
-        Self::with_resources(super::game_hooks::SharedWorld { models, camera, ..Default::default() })
+    pub fn with_render_resources(camera: std::sync::Arc<super::camera_targets::CameraTargets>) -> Self {
+        Self::with_resources(super::game_hooks::SharedWorld { camera, ..Default::default() })
     }
 
     fn with_resources(resources: super::game_hooks::SharedWorld) -> Self {
@@ -504,8 +495,6 @@ impl World {
         self.unit_store.clear();
         let _ = self.units.drain_all();
         self.unit_ids = Default::default();
-        // Persistent `EeGeModel`s outlive a single game; `CollisionStore` entries are freed individually
-        // via `CollisionStore::remove` in `EeGeModel::destroy` rather than cleared here.
         self.unit_diagnostics = Default::default();
         self.logged_selections.clear();
         self.tick_count = 0;
@@ -523,11 +512,6 @@ impl World {
     /// The tech trees' nodes, epochs, node data and event tables, mutably.
     pub fn tech_mut(&mut self) -> &mut crate::tech::store::TechStore {
         &mut self.tech
-    }
-
-    /// Shared access to the world-owned [`CollisionStore`].
-    pub fn collision(&self) -> &CollisionStore {
-        &self.shared.collision
     }
 
     /// Returns whether this world currently has at least one team (`!mTeams.is_empty()`).
@@ -1140,6 +1124,21 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_retained_ai_session_shares_diagnostics_but_releases_the_world() {
+        use std::sync::Arc;
+        let mut world = World::new();
+        let ai = world.ai_session().clone();
+        let session = Arc::downgrade(&world.shared);
+        let recording = Arc::downgrade(&world.shared.recording);
+        let log = Arc::downgrade(&world.shared.log);
+        world.clear();
+        drop(world);
+        assert!(session.upgrade().is_none());
+        assert!(Arc::ptr_eq(&recording.upgrade().unwrap(), &ai.recording));
+        assert!(Arc::ptr_eq(&log.upgrade().unwrap(), &ai.log));
+    }
 
     #[test]
     fn a_new_map_keeps_the_ones_installed_before_until_each_is_removed() {

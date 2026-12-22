@@ -43,7 +43,7 @@ fn fixture(recycle: bool) -> (World, [(UnitId, u64); 2]) {
     };
     model.record.fields.mMediaIndex = 1;
     model.record.mDefaultPoint = Ge3DPoint::new(1., 0., 2.);
-    let handle = table.push(model, &world.shared.collision);
+    let handle = table.push(model);
     drop(world.shared.graphics.replace(table, |_| {}));
     let mut stats = UnitClassUpgrade::new(None);
     stats.links.mModel = GraphicObjectHandle::from_raw(handle);

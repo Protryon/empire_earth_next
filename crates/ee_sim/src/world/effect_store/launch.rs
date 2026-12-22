@@ -107,7 +107,7 @@ mod tests {
             parts: Default::default(),
         };
         row.record.fields.mMediaIndex = 1;
-        let handle = table.push_with_geometry(row, &world.shared.collision, geometry);
+        let handle = table.push_with_geometry(row, geometry);
         drop(world.shared.graphics.replace(table, |_| {}));
         let mut stats = UnitClassUpgrade::new(None);
         stats.links.mModel = GraphicObjectHandle::from_raw(handle);
@@ -200,7 +200,7 @@ mod tests {
         };
         graphic.record.fields.mMediaIndex = 1;
         graphic.record.mDefaultPoint = Ge3DPoint::new(1., 0., 2.);
-        let handle = table.push(graphic, &world.shared.collision);
+        let handle = table.push(graphic);
         drop(world.shared.graphics.replace(table, |_| {}));
         let row = world.shared.graphics.lookup(handle).unwrap();
         row.storage.lock().unwrap().record.mDefaultPoint = Ge3DPoint::new(90., 90., 90.);

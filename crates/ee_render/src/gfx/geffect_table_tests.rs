@@ -32,7 +32,7 @@ fn linked_graphics_and_detached_rows_share_their_last_reference() {
             names: Box::new(std::array::from_fn(|_| Box::default())),
         };
         owner.record.fields.mMediaIndex = id;
-        let handle = graphics.push(owner, &world.collision);
+        let handle = graphics.push(owner);
         if id == 22 {
             graphics.lookup(handle).unwrap().usage.set_count(1);
         }

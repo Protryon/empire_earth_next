@@ -209,17 +209,14 @@ fn graphics(world: &mut World, spare: usize, media: [i32; 2]) -> [u64; 2] {
     let mut data = (**world.data()).clone();
     data.media.push(0);
     for _ in 0..spare {
-        table.push(
-            GraphicAllocation { record: Default::default(), names: Box::default(), parts: Default::default() },
-            world.collision(),
-        );
+        table.push(GraphicAllocation { record: Default::default(), names: Box::default(), parts: Default::default() });
     }
     for (id, frame_time) in media.into_iter().zip([40, 120]) {
         let mut row =
             GraphicAllocation { record: Default::default(), names: Box::default(), parts: Default::default() };
         row.record.fields.mMediaIndex = id;
         row.record.fields.mFrameTimes[0] = frame_time;
-        data.media.push(table.push(row, world.collision()));
+        data.media.push(table.push(row));
     }
     let handles = [data.media[1] as u64, data.media[2] as u64];
     drop(world.shared.graphics.replace(table, |_| {}));
