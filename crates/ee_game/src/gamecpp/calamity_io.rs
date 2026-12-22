@@ -180,32 +180,22 @@ pub(crate) fn contagion(owner: &dyn ee_sim::world::game_hooks::GameWorld) -> Con
 }
 
 impl ContagionRuntime for GameContagion {
-    fn class_flags(&mut self, calamity: u64) -> u32 {
-        let class = crate::gamecpp::records::calamity_links(calamity as P).mClass;
-        crate::gamecpp::records::calamity_class(class).mClassFlags
-    }
-
     fn functor(&self, id: u64) -> ContagionFunctor {
         super::records::contagion_functor(id as P)
     }
-    fn cast(&self, calamity: u64) -> Cast {
-        super::calamity_objects::cast(calamity as P)
+    fn cast(&self, calamity: u64, sim_world: &ee_sim::World) -> Cast {
+        super::calamity_objects::cast(calamity as P, sim_world)
     }
-    fn update_timers(&mut self, functor: u64, calamity: u64, elapsed: f32) {
-        // One lock covers both records: update a copy of the functor, then store it.
+    fn update_timers(&mut self, functor: u64, calamity: u64, elapsed: f32, sim_world: &mut ee_sim::World) {
         let mut class = super::records::contagion_functor(functor as P);
-        super::records::edit_calamity(calamity as P, |h| class.update(elapsed, &mut h.fields));
+        class.update(elapsed, &mut sim_world.active_casts.head_mut(calamity as usize).fields);
         super::records::edit_contagion_functor(functor as P, |f| *f = class);
     }
 }
 
 impl ContagionIo for GameContagion {
-    fn calamity_checksum(&mut self, calamity: u64) -> i32 {
-        super::calamity_objects::ee_gamecpp_calamity_checksum(calamity as usize)
-    }
-    fn calamity_functor(&mut self, calamity: u64) -> u64 {
-        let class = crate::gamecpp::records::calamity_links(calamity as P).mClass;
-        crate::gamecpp::records::calamity_class(class).mFunctor as P as u64
+    fn calamity_checksum(&mut self, calamity: u64, sim_world: &ee_sim::World) -> i32 {
+        super::calamity_objects::ee_gamecpp_calamity_checksum(super::records::calamity(calamity as P, sim_world))
     }
     fn calamity_dump(&mut self, calamity: u64, file: FileHandle, sim_world: &mut ee_sim::World) {
         super::calamity_objects::calamity_dump(calamity as P, file, sim_world);

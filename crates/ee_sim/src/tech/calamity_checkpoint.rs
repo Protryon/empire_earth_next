@@ -2,7 +2,7 @@
 //! matching class data and the already restored units, including gameplay
 //! changes such as sight bonuses. No Start, payment or media is replayed.
 
-use super::{ActiveRecord, CalamityHead, EeCalamityFields, EeCalamityTile, INFECTIONS};
+use super::{ActiveRecord, CalamityHead, CastRecord, EeCalamityFields, EeCalamityTile, INFECTIONS};
 use crate::ids::SavedUnitId;
 #[cfg(test)]
 use crate::ids::UnitId;
@@ -86,7 +86,7 @@ impl CalamityCheckpoint {
         let mut checkpoint = Self { next_helper_id: world.contagions.next_id, ..Self::default() };
         let mut slots = BTreeMap::new();
         for record in active.iter() {
-            let head = record.owned.read();
+            let head = &record.head;
             let links = &head.links;
             let index = rows
                 .iter()
@@ -171,6 +171,7 @@ impl CalamityCheckpoint {
             return Err(Error::DestinationOccupied);
         }
         self.validate()?;
+        let handles = world.active_casts.issue_handles(self.orders.len());
         let ids = UnitsById::read(world);
         let mut holders = Vec::new();
         let mut link = |id: SavedUnitId| {
@@ -179,7 +180,7 @@ impl CalamityCheckpoint {
             Ok::<_, Error>(world.units().handle_of(key).expect("resolved unit"))
         };
         let mut pending = Vec::with_capacity(self.orders.len());
-        for order in &self.orders {
+        for (handle, order) in handles.zip(&self.orders) {
             let class = rows
                 .get(order.class_index as usize)
                 .and_then(Option::as_ref)
@@ -197,7 +198,7 @@ impl CalamityCheckpoint {
             head.links.mTargetLocation = order.location;
             head.tail.mTilePlaceHolder1 = order.tile;
             head.tail.mEffectGeneration.clone_from(&order.generations);
-            pending.push(ActiveRecord::new(world.active_casts.stage(head), class, false));
+            pending.push(ActiveRecord::new(CastRecord { handle, head }, class, false));
         }
         let mut manager = EeContagionManager::default();
         manager.next_id = self.next_helper_id;

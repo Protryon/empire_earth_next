@@ -870,12 +870,12 @@ pub fn pch_repair(owner: &dyn ee_sim::world::game_hooks::GameWorld, helper: P, s
     let Some(staged) = with_pch(helper, |c| c.staged.take()) else {
         return 0;
     };
-    let mut list = RepairedCasts::repair(owner, staged, sim_world);
-    let ids = list.handles();
+    let list = RepairedCasts::repair(owner, staged, sim_world);
+    let sources = list.sources(&sim_world.calamity_classes);
     // the chunk's contagion manager (EEContagionManager::RestorePointers)
     with_pch(helper, |c| {
         c.calamities = Some(list);
-        c.contagion_manager().restore(&mut crate::gamecpp::calamity_io::contagion(owner), &ids, sim_world);
+        c.contagion_manager().restore(&mut crate::gamecpp::calamity_io::contagion(owner), &sources, sim_world);
     });
     0
 }
@@ -913,7 +913,7 @@ fn save_active_calamities(list: &[P], file: Pf, sim_world: &ee_sim::World) {
     for &calamity in list {
         let found = sim_world
             .calamity_classes
-            .class_index(crate::gamecpp::records::calamity_links(calamity).mClass as u64)
+            .class_index(super::records::calamity(calamity, sim_world).links.mClass as u64)
             .is_some();
         verify(
             found,
@@ -921,7 +921,7 @@ fn save_active_calamities(list: &[P], file: Pf, sim_world: &ee_sim::World) {
             c"EECalamityManager::Instance()->GetCalamityClassOffsetToSave(theCurrentCalamityClass, theCurrentClassOffset)",
         );
         // SAFETY: a live calamity and the open file (EECalamity::Save)
-        super::calamity_io_call(calamity, file.0, false, sim_world);
+        super::calamity_save(calamity, file.0, sim_world);
     }
 }
 
@@ -1222,8 +1222,10 @@ mod tests {
         let handles = world.update(caller, |world| world.active_casts.active_handles());
         assert_eq!(handles, [handle]);
         world.command(|sim_world| save_active_calamities(&handles, file, sim_world));
-        assert_eq!(crate::gamecpp::records::calamity_fields(handle).mTargetUnitID, u32::MAX);
-        assert_eq!(world.update(caller, |world| world.active_casts.sync_checksum()), checksum);
+        world.inspect(caller, |world| {
+            assert_eq!(world.active_casts.head(handle).fields.mTargetUnitID, u32::MAX);
+            assert_eq!(world.active_casts.sync_checksum(), checksum);
+        });
 
         crate::gamecpp::mem_file_rewind(file.0);
         let mut count = 0;

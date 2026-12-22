@@ -36,6 +36,7 @@ impl Infection<'_, '_> {
 }
 
 impl ContagionRuntime for Infection<'_, '_> {
+    #[cfg(test)]
     fn class_flags(&mut self, _: u64) -> u32 {
         self.flags
     }
@@ -45,12 +46,12 @@ impl ContagionRuntime for Infection<'_, '_> {
     }
 
     #[cfg(not(test))]
-    fn cast(&self, _: u64) -> super::contagion_functor::Cast {
+    fn cast(&self, _: u64, _: &crate::World) -> super::contagion_functor::Cast {
         self.cast
     }
 
     #[cfg(not(test))]
-    fn update_timers(&mut self, _: u64, _: u64, elapsed: f32) {
+    fn update_timers(&mut self, _: u64, _: u64, elapsed: f32, _: &mut crate::World) {
         self.functor.update(elapsed, &mut self.updating.as_deref_mut().expect("helper update").fields);
     }
 

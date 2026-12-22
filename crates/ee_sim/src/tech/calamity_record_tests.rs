@@ -444,17 +444,18 @@ fn cast_holds_the_caster_before_media_and_samples_the_live_target_afterwards() {
     unit.unit.mHitPoints = 12;
     unit.unit.mComplexUnit = Some(target);
     let cast = media.bind_target(&mut w);
-    assert_eq!((cast.head.read().tail.mTilePlaceHolder1.mX, cast.head.read().tail.mTilePlaceHolder1.mY), (5, 6));
-    assert_eq!((cast.head.read().links.mTargetLocation.x, cast.head.read().links.mTargetLocation.y), (5., 6.));
+    let head = w.active_casts.head(cast.handle);
+    assert_eq!((head.tail.mTilePlaceHolder1.mX, head.tail.mTilePlaceHolder1.mY), (5, 6));
+    assert_eq!((head.links.mTargetLocation.x, head.links.mTargetLocation.y), (5., 6.));
     assert_eq!(w.units().holders(target), Some(2));
     assert!(!cast.create_helper);
-    let fields = cast.head.read().fields;
+    let fields = w.active_casts.head(cast.handle).fields;
     assert_eq!((fields.mOriginatingUnitID, fields.mTargetUnitID), (order.caster, 0x0100_0002));
     assert!(fields.mHasTargetUnit);
     assert_eq!(fields.mPlayerNumber, 0);
-    cast.head.write().fields.mPlayerNumber = start.order.player;
+    w.active_casts.head_mut(cast.handle).fields.mPlayerNumber = start.order.player;
     activate_fixture(&mut w.active_casts, kind::LEPROSY, 71);
-    let (handle, slot) = w.active_casts.activate_record(cast.head, cast.class);
+    let (handle, slot) = w.active_casts.activate(cast.handle, cast.class);
     assert_eq!(slot, 1);
     assert_eq!(w.active_casts.last_active(kind::TIME_WARP), Some(handle));
     assert_eq!(w.active_casts.order(slot as usize).unwrap().2.mPlayerNumber, 4);
@@ -578,21 +579,21 @@ fn fire_reserves_in_target_binding_and_publishes_only_after_infection() {
             cast: Some(ResolvedCast { caster: None, player: 4, target: Destination::Unit(key) }),
         };
         let owner = Probe { edits: CountEdits(std::sync::Mutex::new((world, 0))) };
-        let (_, BoundCast::Prepared(mut cast)) = (&owner as &dyn crate::world::game_hooks::GameWorld)
+        let (_, BoundCast::Prepared(cast)) = (&owner as &dyn crate::world::game_hooks::GameWorld)
             .update(|sim_world| CastBinding::New(&start).acquire(&owner, sim_world))
             .unwrap()
         else {
             panic!("expected a pending launch")
         };
-        assert_eq!(cast.head.read().fields.mPlayerNumber, 4);
-        assert_eq!(cast.head.read().fields.mIntPlaceHolder1, 1);
+        let fields = (&owner as &dyn GameWorld).inspect(|w| w.active_casts.head(cast.handle).fields);
+        assert_eq!((fields.mPlayerNumber, fields.mIntPlaceHolder1), (4, 1));
         assert!(matches!(
             cast.launch,
             Some(CastLaunch::Infection(super::super::calamity_disease_fx::Launch::Targeted(true)))
         ));
         let state = owner.edits.0.lock().unwrap();
         let helper = state.0.contagions.helper(1).unwrap();
-        assert_eq!(helper.calamity, cast.handle() as u64);
+        assert_eq!(helper.calamity, cast.handle as u64);
         assert_eq!(state.1, 1);
         if hp > 0 {
             assert_eq!(helper.units, [target]);
@@ -633,7 +634,8 @@ fn location_binding_needs_no_live_target_after_loading_media() {
     else {
         panic!("expected a pending launch")
     };
-    assert_eq!(cast.head.read().links.mTargetLocation, Ge3DPoint::new(0.5, 0.5, 3.25));
+    let links = (&owner as &dyn GameWorld).inspect(|w| w.active_casts.head(cast.handle).links);
+    assert_eq!(links.mTargetLocation, Ge3DPoint::new(0.5, 0.5, 3.25));
     assert!(cast.launch.is_none(), "a casterless quake has no origin to sample");
     // One acquisition and the sound delivery, without a third target edit.
     assert_eq!(owner.0.lock().unwrap().1, 1);
@@ -670,7 +672,7 @@ fn assetless_repair_holds_both_links_in_one_edit_of_the_issuing_session() {
     let owner = CountEdits(std::sync::Mutex::new((world, 0)));
     let repaired = (&owner as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| RepairedCasts::repair(&owner, saved(), sim_world));
-    let head = repaired.0[0].as_ref().unwrap().read();
+    let head = &repaired.0[0].as_ref().unwrap().head;
     let state = owner.0.lock().unwrap();
     assert_eq!(state.1, 1);
     assert_eq!(head.fields.mTimeAlive, 91.);
@@ -940,8 +942,8 @@ fn owned_order_addresses_and_slot_order_survive_growth_and_removal() {
     let (handle, kind, fields, links) = db.order(0).unwrap();
     assert_eq!((handle, kind), (address, kind::SPECIAL_ATTACK));
     assert_eq!((fields.mPlayerNumber, links.mTargetUnit), (4, 103));
-    let active = &db.active;
-    assert_eq!(Arc::as_ptr(&active[0].owned.data).addr(), address);
+    assert_eq!(db.head(address).links.mTargetUnit, 103);
+    assert!(db.get(first).is_none());
     db.clear_active();
     assert_eq!(db.active_count(), 0);
 }
@@ -1140,7 +1142,7 @@ fn targeted_launch_uses_bound_units_without_another_edit_or_read() {
         else {
             panic!("expected a pending launch")
         };
-        assert_eq!(cast.head.read().fields.mPlayerNumber, 7);
+        assert_eq!((&owner as &dyn GameWorld).inspect(|w| w.active_casts.head(cast.handle).fields.mPlayerNumber), 7);
         assert!(matches!(
             (kind, cast.launch),
             (kind::LOGIC_BOMB, Some(CastLaunch::Bomb(Some(_))))
@@ -1533,7 +1535,7 @@ fn releasing_a_prefix_preserves_casts_appended_during_teardown() {
     classes.replace_classes(vec![Some(class)]);
     let mut head = Box::new(CalamityHead::empty());
     head.links.mClass = 14;
-    let mut restored = RepairedCasts(vec![None, Some(ActiveCasts::default().stage(head))]);
+    let mut restored = RepairedCasts(vec![None, Some(casts.issue(head))]);
     let next = restored.handles()[1] as usize;
     let mut replace = ReleaseScope::Replace { count: 0, restored: Some(&mut restored) };
     let mut pass = replace.begin(&casts).unwrap();
