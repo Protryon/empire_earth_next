@@ -289,7 +289,7 @@ fn note_bool(v: &mut EeAStarWorldView, q: i32, x: i32, y: i32, answer: bool, arg
 /// A search sees the map currently published by the RTS world, even when
 /// another map has been staged for loading. Validate it against the owner.
 pub(crate) fn published_map(world: &crate::World) -> Option<&Map> {
-    let handle = WorldView::from_world(world)?.rts().get().mMap as usize as u64;
+    let handle = WorldView::from_world(world)?.map_handle()?;
     world.map_by_handle(handle)
 }
 
