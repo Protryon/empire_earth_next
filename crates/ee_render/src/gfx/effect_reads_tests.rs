@@ -117,28 +117,34 @@ pub(crate) fn push_loaded(table: &mut GraphicTable, mut row: GraphicDefinition, 
     table.push_with_media(row, Default::default(), Some(GraphicMedia::with_loaded(loaded)))
 }
 
-/// Row 0's model: an attack point and two turrets.
-fn turret_models(fields: &EeDataGraphicObjectFields) -> std::sync::Arc<ee_sim::geom::catalog::ModelCatalog> {
-    use ee_sim::geom::catalog::CatalogBuilder;
-    use ee_sim::geom::graphic::ModelKey;
+/// The default point of the shown graphic.
+const DEFAULT_POINT: Ge3DPoint = Ge3DPoint { x: 0.0, y: 0.0, z: 2.0 };
+
+/// The shown graphic's model: an attack point and two turrets.
+fn turret_body() -> ee_sim::geom::model_store::CemModel {
     use ee_sim::geom::model_store::{CemFrame, CemModel, Counts};
-    use ee_sim::geom::model_tree::ModelTree;
+    let frame = |tag_points| CemFrame { tag_points, transform: GeTransformation::IDENTITY, ..Default::default() };
     let turret = |name: &str| CemModel {
         name: name.into(),
         counts: Some(Counts { frame: 1, ..Default::default() }),
-        frames: vec![Default::default()],
+        frames: vec![frame(Vec::new())],
         ..Default::default()
     };
-    let body = CemModel {
+    CemModel {
         name: b"body".to_vec(),
         counts: Some(Counts { frame: 1, tag_point: 1, sub_model: 2, ..Default::default() }),
         tag_point_names: vec![b"attack".to_vec()],
-        frames: vec![CemFrame { tag_points: vec![Ge3DPoint { x: 0.0, y: 0.0, z: 2.0 }], ..Default::default() }],
+        frames: vec![frame(vec![DEFAULT_POINT])],
         sub_models: vec![turret("turret_a"), turret("turret_b")],
         ..Default::default()
-    };
+    }
+}
+
+/// [`turret_body`] as the catalog's row 0.
+fn turret_models(fields: &EeDataGraphicObjectFields) -> std::sync::Arc<ee_sim::geom::catalog::ModelCatalog> {
+    use ee_sim::geom::{catalog::CatalogBuilder, graphic::ModelKey, model_tree::ModelTree};
     let mut models = CatalogBuilder::default();
-    models.add_model(ModelKey::unshared(b"body"), ModelTree::from_cem(&body, &[]));
+    models.add_model(ModelKey::unshared(b"body"), ModelTree::from_cem(&turret_body(), &[]));
     models.add_row(0, b"body", [b""; 14], fields);
     std::sync::Arc::new(models.finish())
 }
@@ -175,8 +181,14 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: EffectKind) ->
         ..Default::default()
     };
     let mut table = ee_sim::world::game_hooks::test_shared().graphics.next_table();
-    let graphic_fields = EeDataGraphicObjectFields { mMediaIndex: 1, ..graphic.fields };
-    let graphic = push_loaded(&mut table, graphic, loaded);
+    graphic.fields.mMediaIndex = 1;
+    let graphic_fields = graphic.fields;
+    let geometry = ee_sim::geom::graphic::GraphicGeometry::from_model(&ee_sim::geom::model_info::ModelInfo::from_cem(
+        &turret_body(),
+        &[],
+    ));
+    let media: Box<dyn ee_sim::geom::graphic_store::RowMedia> = GraphicMedia::with_loaded(loaded);
+    let graphic = table.push_with_media(graphic, geometry, Some(media));
     let plane = LoadedGraphic { mModel: h(0x7400), ..Default::default() };
     let effect_object = push_loaded(&mut table, Default::default(), plane);
     table.install_models(turret_models(&graphic_fields));
