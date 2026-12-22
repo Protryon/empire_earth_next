@@ -10,8 +10,8 @@ fn session() -> impl GameWorld {
 #[test]
 fn attackable_modifiers_hold_both_units_until_the_search_returns() {
     let owner: &dyn GameWorld = &session();
-    let [(a, unit), (b, target), (c, other)] =
-        owner.update(|w| std::array::from_fn(|_| w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false)));
+    let [(a, unit), (b, target), (c, other)] = owner
+        .update(|w| std::array::from_fn(|_| w.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false)));
     let holders = |w: &crate::World| [a, b, c].map(|id| w.units().holders(id).unwrap());
     owner.update(|w| {
         AttackModifier::retain(w, unit, target).search(owner, w, |plan, w| {
@@ -27,7 +27,7 @@ fn attackable_modifiers_hold_both_units_until_the_search_returns() {
 #[test]
 fn attackable_search_releases_both_units_on_unwind() {
     let owner: &dyn GameWorld = &session();
-    let (id, unit) = owner.update(|w| w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false));
+    let (id, unit) = owner.update(|w| w.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false));
     let result = owner.update(|w| {
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             AttackModifier::retain(w, unit, unit).search(owner, w, |_, _| panic!("interrupted search"))
@@ -48,19 +48,22 @@ fn machine_policies_take_walker_and_bounds_from_each_expansion() {
         (0x10, true, Kind::BoundedSpace),
     ] {
         let plan = new_for_machine(machine, bounded).unwrap();
-        goal.unit = 11;
+        goal.unit = Some(UnitHandle::fixture(11));
         goal.is_bounded = bounded;
         goal.avoid_units = true;
         goal.goal_bounds.left = 5;
         let first = plan.inputs(&goal);
-        goal.unit = 12;
+        goal.unit = Some(UnitHandle::fixture(12));
         goal.avoid_units = false;
         goal.goal_bounds.left = 9;
         let second = plan.inputs(&goal);
         assert_eq!(first.kind, kind);
         assert_eq!(first.is_bounded, bounded);
-        assert_eq!((first.unit, first.avoid_units, first.goal_bounds.left), (11, true, 5));
-        assert_eq!((second.unit, second.avoid_units, second.goal_bounds.left), (12, false, 9));
+        assert_eq!((first.unit, first.avoid_units, first.goal_bounds.left), (Some(UnitHandle::fixture(11)), true, 5));
+        assert_eq!(
+            (second.unit, second.avoid_units, second.goal_bounds.left),
+            (Some(UnitHandle::fixture(12)), false, 9)
+        );
     }
 }
 
@@ -69,7 +72,7 @@ fn the_flat_costs() {
     let world = crate::World::new();
     let goal = EeAStarPathGoalRec::new();
     let query = |kind| TilePlan(kind).inputs(&goal).query(&world);
-    let a = query(Kind::Attackable { unit: 0, range_squared: 0.0 });
+    let a = query(Kind::Attackable { unit: UnitHandle::fixture(1), range_squared: 0.0 });
     let w = query(Kind::WallsDoNotBlock);
     let p = query(Kind::WallPather);
     assert_eq!(a.cost(0, 0, 1, 1, 0, 0), 10);
@@ -91,7 +94,7 @@ fn the_attackable_modifier_moves_only_the_goal_it_borrows() {
     goal.destination = TilePoint { x: 10, y: 10 };
     goal.goal = goal.destination;
     let other = goal;
-    let m = TilePlan(Kind::Attackable { unit: 0, range_squared: 9.0 });
+    let m = TilePlan(Kind::Attackable { unit: UnitHandle::fixture(1), range_squared: 9.0 });
     assert!(m.check_node(&mut goal, None));
     assert!(!m.check_node(&mut goal, Some((14, 10))), "16 is out of range");
     assert_eq!(goal.destination, TilePoint { x: 10, y: 10 });
@@ -254,7 +257,7 @@ fn attack_search_retains_the_initial_weapon_range_across_callbacks() {
         stats.fields.mRange = 3.;
         let mut actor = Box::new(crate::world::Unit::new(true));
         actor.unit.mStats = crate::ids::StatsHandle::from_u64(w.register_upgrade(stats));
-        let (id, unit) = w.units_mut().insert(actor, false);
+        let (id, unit) = w.units_mut().insert_unit(actor, false);
         let modifier = AttackModifier::retain(w, unit, unit);
         assert_eq!(w.units().holders(id), Some(3));
         w.units_mut().get_mut(id).unwrap().unit.mStats = None;

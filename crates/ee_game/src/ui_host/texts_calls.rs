@@ -31,33 +31,26 @@ pub(crate) fn out_text(f: impl FnOnce(Out)) -> Vec<u8> {
     t
 }
 
-/// The names in the shims' list.
-fn listed<C: Cpp + ?Sized>(c: &mut C) -> Vec<Vec<u8>> {
-    (0..c.tt_list_count()).map(|i| out_text(|o| c.tt_list_item(i, o))).collect()
+/// The names of a shim's list, each ended by a 0 byte in its out text.
+fn names(text: Vec<u8>) -> Vec<Vec<u8>> {
+    let mut names: Vec<Vec<u8>> = text.split(|&byte| byte == 0).map(<[u8]>::to_vec).collect();
+    names.pop();
+    names
 }
 
 /// The current campaign's scenarios.
 pub(crate) fn campaign_scenarios<C: Cpp + ?Sized>(c: &mut C) -> Vec<Vec<u8>> {
-    c.tt_cs_scenarios();
-    listed(c)
+    names(out_text(|o| c.tt_cs_scenarios(o)))
 }
 
 /// The scenarios of the current campaign the default user has completed, none when the progress does not load.
 pub(crate) fn completed_scenarios<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) -> Vec<Vec<u8>> {
-    c.tt_list_clear();
-    c.tt_cs_progress_new();
-    if c.tt_cs_progress_load(sim_world) == 0 {
-        c.tt_cs_progress_completed();
-    }
-    c.tt_cs_progress_delete();
-    listed(c)
+    names(out_text(|o| c.tt_cs_completed(o, sim_world)))
 }
 
 /// The campaign's progress line.
 pub(crate) fn campaign_progress<C: Cpp + ?Sized>(c: &mut C, completed: usize, scenarios: usize) -> Vec<u8> {
-    c.tt_cs_progress_format();
-    c.tt_cs_progress_print(completed as u32, scenarios as u32);
-    out_text(|o| c.tt_text_out(o))
+    out_text(|o| c.tt_cs_progress(completed as u32, scenarios as u32, o))
 }
 
 /// The files of data\Campaigns with the campaign extension.
@@ -84,13 +77,7 @@ pub(crate) fn copyright_line() -> Vec<u8> {
 
 /// The network adapters' names.
 pub(crate) fn network_adapters<C: Cpp + ?Sized>(c: &mut C) -> Vec<Vec<u8>> {
-    c.tt_list_clear();
-    c.tt_adapters_protocol_clear();
-    c.tt_adapters_protocol();
-    if c.tt_adapters_has_protocol() {
-        c.tt_adapters_enumerate();
-    }
-    listed(c)
+    names(out_text(|o| c.tt_adapters(o)))
 }
 
 /// The audio output devices' names, at most 16.
@@ -146,10 +133,9 @@ mod tests {
     fn the_lists_and_the_campaigns_progress() {
         let sim_world = &mut ee_sim::World::new();
         let mut f = Fake::default();
-        f.answer("tt_adapters_has_protocol", &[1]).answer("tt_list_count", &[2]);
-        f.text("tt_list_item", b"a").text("tt_list_item", b"bc");
+        f.text("tt_adapters", b"a\0bc\0");
         assert_eq!(network_adapters(&mut f), [b"a".to_vec(), b"bc".to_vec()]);
-        assert!(f.calls().contains("tt_adapters_protocol()\ntt_adapters_has_protocol()\ntt_adapters_enumerate()"));
+        assert!(network_adapters(&mut f).is_empty());
         let mut f = Fake::default();
         f.answer("tt_output_devices", &[20]);
         f.text("tt_output_device", b"Speakers");
@@ -159,14 +145,15 @@ mod tests {
         f.answer("tt_lines_count", &[1]).text("tt_line", b"x.eec");
         assert_eq!(campaign_files(&mut f), [b"x.eec"]);
         let mut f = Fake::default();
-        f.answer("tt_cs_progress_load", &[1]);
+        // (an empty name keeps its place)
+        f.text("tt_cs_completed", b"First\0\0");
+        assert_eq!(completed_scenarios(&mut f, sim_world), [b"First".to_vec(), Vec::new()]);
         assert!(completed_scenarios(&mut f, sim_world).is_empty());
-        assert!(!f.calls().contains("tt_cs_progress_completed"));
         let mut f = Fake::default();
-        f.answer("tt_list_count", &[2]).text("tt_list_item", b"a").text("tt_list_item", b"bc");
+        f.text("tt_cs_scenarios", b"a\0bc\0").text("tt_cs_progress", b"2 of 5");
         assert_eq!(campaign_scenarios(&mut f), [b"a".to_vec(), b"bc".to_vec()]);
-        campaign_progress(&mut f, 2, 5);
-        assert!(f.calls().contains("tt_cs_progress_print(2, 5)\ntt_text_out(out)"));
+        assert_eq!(campaign_progress(&mut f, 2, 5), b"2 of 5");
+        assert!(f.calls().ends_with("tt_cs_progress(2, 5, out)"));
     }
 
     #[test]

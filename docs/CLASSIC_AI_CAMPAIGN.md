@@ -1,5 +1,14 @@
 # Classic AI campaign
 
+## Retreat destinations and repairs
+
+On [665–680](CLASSIC_SECOND_TOWER.md#new-openings-665680), a second
+tower sometimes saved members of the first retreating group. The
+rest of town took more losses over the next 15 minutes. Keep the
+current withdrawal. Avoiding repairs near uncovered land attacks
+reduced early deaths again. A late collapse on 672 accounted for
+the overall increase in combat deaths. Retest that rule separately.
+
 ## Repair crews and metal storage
 
 On [649–664](CLASSIC_REPAIRS_AND_STORAGE.md#fresh-maps-649664),

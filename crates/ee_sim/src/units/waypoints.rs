@@ -455,7 +455,7 @@ impl UnitStep<'_> {
     pub(super) fn fly_check_path(&mut self) {
         let Some(mut next) = self.flight_target() else { return };
         let tile = (next[0] as i32, next[1] as i32);
-        if !crate::astar::cm_unit::can_get_to_in(self.world, self.handle, tile) {
+        if !crate::astar::cm_unit::can_get_to_in(self.world, crate::ids::UnitHandle::from_u64(self.handle), tile) {
             self.drop_path();
             self.landing_point(&mut next);
             self.append_waypoint(next, false);
@@ -1148,12 +1148,17 @@ impl UnitStep<'_> {
                 }
                 match WaypointProbe::Advance.check(&mut self) {
                     Some(ready) => Answer(ready && can_advance(self.world, self.handle)),
-                    None => Wait(PathCall::IsPathDone { unit: self.handle }, AfterPath::CheckAuto),
+                    None => Wait(
+                        PathCall::IsPathDone { unit: crate::ids::UnitHandle::from_u64(self.handle) },
+                        AfterPath::CheckAuto,
+                    ),
                 }
             }
             WaypointCheck::Empty if self.waypoint_count() == 0 => match WaypointProbe::Empty.check(&mut self) {
                 Some(ready) => AfterPath::Done.resume(self, ready),
-                None => Wait(PathCall::HasAutoPath { unit: self.handle }, AfterPath::Auto),
+                None => {
+                    Wait(PathCall::HasAutoPath { unit: crate::ids::UnitHandle::from_u64(self.handle) }, AfterPath::Auto)
+                }
             },
             WaypointCheck::Last if self.waypoint_count() == 1 => {
                 WaypointProbe::Last.check(&mut self).map_or(Last, Answer)
@@ -1188,7 +1193,10 @@ impl Refresh {
 
     fn after_group(self, step: UnitStep<'_>) -> WaypointResult {
         if step.waypoint_count() <= 2 {
-            WaypointResult::Wait(PathCall::CompletePath { unit: step.handle }, AfterPath::Unit(self))
+            WaypointResult::Wait(
+                PathCall::CompletePath { unit: crate::ids::UnitHandle::from_u64(step.handle) },
+                AfterPath::Unit(self),
+            )
         } else {
             self.finish(step)
         }
@@ -1207,12 +1215,16 @@ impl AfterPath {
         match self {
             // A recorded probe may replace the waypoint list. Only sample
             // the final route after both path replies have been published.
-            Self::CheckAuto if flag => {
-                WaypointResult::Wait(PathCall::HasAutoPath { unit: step.handle }, Self::CheckRoute)
-            }
+            Self::CheckAuto if flag => WaypointResult::Wait(
+                PathCall::HasAutoPath { unit: crate::ids::UnitHandle::from_u64(step.handle) },
+                Self::CheckRoute,
+            ),
             Self::CheckAuto => WaypointResult::Answer(false),
             Self::CheckRoute => WaypointResult::Answer(!flag && can_advance(step.world, step.handle)),
-            Self::Auto if flag => WaypointResult::Wait(PathCall::IsPathDone { unit: step.handle }, Self::Done),
+            Self::Auto if flag => WaypointResult::Wait(
+                PathCall::IsPathDone { unit: crate::ids::UnitHandle::from_u64(step.handle) },
+                Self::Done,
+            ),
             Self::Done if flag => WaypointResult::Answer(
                 step.edit_path(PathEdit::ClearCollision(CollisionReset::Empty { refreshed: false })),
             ),
@@ -1262,7 +1274,14 @@ pub fn waypoint_step(
         );
         match result {
             WaypointResult::Answer(value) => return value,
-            WaypointResult::Last => return pm::call(owner, PathCall::IsPathDone { unit }, sim_world).flag(),
+            WaypointResult::Last => {
+                return pm::call(
+                    owner,
+                    PathCall::IsPathDone { unit: crate::ids::UnitHandle::from_u64(unit) },
+                    sim_world,
+                )
+                .flag()
+            }
             wait @ WaypointResult::Wait(..) => pending = Some(wait),
         }
     }
@@ -1275,7 +1294,11 @@ mod game {
     use crate::units::dop_records::RecordUpdate;
 
     pub fn cancel_paths(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
-        pm::call(owner, PathCall::CancelPaths { unit, auto_paths: true }, sim_world);
+        pm::call(
+            owner,
+            PathCall::CancelPaths { unit: crate::ids::UnitHandle::from_u64(unit), auto_paths: true },
+            sim_world,
+        );
     }
 
     /// `SetGroupPathGoals(path)`: a group path given to the unit as auto-waypoint location goals (replacing its
@@ -1317,7 +1340,7 @@ mod game {
     pub fn cancel_and_drop(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
         pm::call_then(
             owner,
-            |_| (PathCall::CancelPaths { unit, auto_paths: true }, ()),
+            |_| (PathCall::CancelPaths { unit: crate::ids::UnitHandle::from_u64(unit), auto_paths: true }, ()),
             |world, _| drop_path(world, unit),
             sim_world,
         );

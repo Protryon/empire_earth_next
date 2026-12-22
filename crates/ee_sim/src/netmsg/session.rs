@@ -737,10 +737,9 @@ pub fn server_remove<H: SessHost + ?Sized>(
         let p = s.h.player(player as usize);
         s.h.chat_player(text, p, sim_world);
         if !booted {
-            let send_tick = s.h.acquire(Lock::CommunicationsTick);
+            // Not under the tick lock: the server takes that before the World, and this runs with the World held.
             let send_slot = s.h.player_send_to(player as u8, sim_world);
             s.h.unregister(send_slot);
-            drop(send_tick);
         }
         s.h.remove_player(player as u32, sim_world);
     }
@@ -1491,6 +1490,9 @@ mod tests {
         responses: Vec<ConnectionReply>,
         sent_players: Vec<(LobbyPlayer, u8)>,
         registered: Option<u8>,
+        unregistered: Option<u8>,
+        /// The server's real tick lock, for a test with a second thread.
+        tick_lock: Option<std::sync::Arc<std::sync::Mutex<()>>>,
         saved_player: Option<(usize, LobbyPlayer)>,
         slots: [u8; 16],
         open_slot: Option<usize>,
@@ -1525,6 +1527,9 @@ mod tests {
         type Guard = RecordedGuard;
 
         fn acquire(&mut self, lock: Lock) -> RecordedGuard {
+            if let Some(tick) = self.tick_lock.as_ref().filter(|_| lock == Lock::CommunicationsTick) {
+                drop(tick.lock().unwrap());
+            }
             self.locks.borrow_mut().push((lock, true));
             RecordedGuard(self.locks.clone(), lock)
         }
@@ -1729,7 +1734,9 @@ mod tests {
         fn register(&mut self, slot: u8) {
             self.registered = Some(slot);
         }
-        fn unregister(&mut self, _: u8) {}
+        fn unregister(&mut self, slot: u8) {
+            self.unregistered = Some(slot);
+        }
         fn clear_slots(&mut self) {}
         fn insert_slot(&mut self, lobby: u8, slot: u8) {
             self.slots[lobby as usize] = slot;
@@ -1782,6 +1789,8 @@ mod tests {
             responses: Vec::new(),
             sent_players: Vec::new(),
             registered: None,
+            unregistered: None,
+            tick_lock: None,
             saved_player: None,
             slots: [0xff; 16],
             open_slot: None,
@@ -1936,6 +1945,41 @@ mod tests {
         let mut h = script();
         h.message_type = NE_DISCONNECTION;
         assert!(filter_input(&mut Session::new(&mut h, true), 77, |_| panic!("unexpected world edit")));
+    }
+
+    /// The server's send thread delivers a tick to the host under the tick lock and needs the World for it. The physics
+    /// thread executes a player's removal with the World held, so it must not ask for the tick lock.
+    #[test]
+    fn a_player_leaves_while_the_server_delivers_a_tick() {
+        use std::sync::{mpsc, Arc, Mutex};
+        let (tick, world) = (Arc::new(Mutex::new(())), Arc::new(Mutex::new(())));
+        let (done, finished) = mpsc::channel();
+        let (held, world_held) = mpsc::channel();
+        let (delivering, tick_held) = mpsc::channel();
+        let physics = (tick.clone(), world.clone(), done.clone());
+        std::thread::spawn(move || {
+            let (tick, world, done) = physics;
+            let _world = world.lock().unwrap();
+            held.send(()).unwrap();
+            tick_held.recv().unwrap();
+            let mut h = script();
+            h.tick_lock = Some(tick);
+            server_remove(&mut Session::new(&mut h, true), 2, false, false, false, &mut crate::World::new());
+            assert_eq!(h.unregistered, Some(0));
+            done.send("removal").unwrap();
+        });
+        std::thread::spawn(move || {
+            world_held.recv().unwrap();
+            let _tick = tick.lock().unwrap();
+            delivering.send(()).unwrap();
+            let _world = world.lock().unwrap();
+            done.send("tick").unwrap();
+        });
+        for _ in 0..2 {
+            finished
+                .recv_timeout(std::time::Duration::from_secs(10))
+                .expect("the removal and the tick wait for each other");
+        }
     }
 
     #[test]

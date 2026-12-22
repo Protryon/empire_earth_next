@@ -331,7 +331,6 @@ pub(crate) fn le_lobby_rejoin<C: Cpp + ?Sized>(c: &mut C) -> u32 {
 pub(crate) fn le_start_server<C: Cpp + ?Sized>(c: &mut C, humans: u8, players: u8) {
     // Start: the server closed to new players (WON's game told the humans and players), its transfers reset
     c.lobby_info_reset();
-    c.lobby_start_time_now();
     c.server_allow_new_players(false);
     c.server_set_game_state(2);
     c.server_set_load_responses(false);
@@ -453,9 +452,7 @@ pub(crate) fn mg_to_editor<C: Cpp + ?Sized>(
 ) -> u32 {
     // back from a test game to the scenario editor: the ghosts cleared, the player to the editor slot, the
     // simulation stopped, the editor switch and the pause posted
-    c.protocol_clear();
     c.sc_mg_clear_ghosts(form, sim_world);
-    c.protocol_load();
     c.world_move_player_to_editor(sim_world);
     c.physics_post(0x402, world_cell);
     let r = c.post_enter_scenario_editor();

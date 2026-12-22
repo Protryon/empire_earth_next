@@ -280,7 +280,7 @@ impl EeScenarioHost<'_> {
 impl Host for EeScenarioHost<'_> {
     fn map_size(&mut self, sim_world: &crate::World) -> (i32, i32) {
         self.scene
-            .view
+            .view(sim_world)
             .and_then(|view| view.in_arena(sim_world).map())
             .map(crate::scenario::world_views::map_size)
             .unwrap_or_default()

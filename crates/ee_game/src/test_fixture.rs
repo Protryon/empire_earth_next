@@ -44,7 +44,12 @@ pub fn fixture_direct(
             }
             {
                 let world: &mut ee_sim::World = sim_world;
-                i64::from(ee_sim::astar::cm_unit::can_get_to_unit(world, c.h, i[0] as i32, i[1] as i32))
+                i64::from(ee_sim::astar::cm_unit::can_get_to_unit(
+                    world,
+                    ee_sim::ids::UnitHandle::from_u64(c.h),
+                    i[0] as i32,
+                    i[1] as i32,
+                ))
             }
         }
         Op::FxMessageType => {

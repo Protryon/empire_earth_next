@@ -161,9 +161,8 @@ fn publish_stance(world: &mut crate::World, player: u64, (target, stance): (usiz
     if let StancePhase::Finish { other } = phase {
         let records = crate::world::view::WorldPublication::for_player(
             world.player_by_handle(player).map(crate::world::PlayerView::from_player),
-        )
-        .read();
-        let local = records.view().and_then(|view| view.current_player_handle());
+        );
+        let local = records.view_in(world).and_then(|view| view.current_player_handle());
         if let Some(local) = local.filter(|&p| p == player || p == other) {
             super::player_body::refresh_terrain_visibility(world, local);
         }

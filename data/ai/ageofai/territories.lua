@@ -153,6 +153,11 @@ M.TC_CELL, M.TC_SEED = TC_CELL, TC_SEED
 -- the model of the step under way (the AI's own, as econ.lua's cur_memory: one Lua state per seat)
 local cur = nil
 
+-- a loaded game: the territories before their first step
+function M.bind(memory)
+    cur = memory.territories
+end
+
 local function say(fmt, ...)
     print("territories " .. string.format(fmt, ...))
 end

@@ -24,12 +24,12 @@ pub(crate) fn stats_server<C: Cpp + ?Sized>(c: &mut C) -> Option<StatsServer> {
         c.spec_delete(spec);
         return None;
     }
-    c.tt_spec_scan_server(spec);
+    let address = out_text(|out| c.tt_server_address(spec, out));
     c.spec_close(spec);
     c.spec_delete(spec);
-    let host = out_text(|out| c.tt_server_host(out));
-    let port = out_text(|out| c.tt_server_port(out));
-    Some(StatsServer::new(&host, &port))
+    // `host\0port`
+    let split = address.iter().position(|&byte| byte == 0)?;
+    Some(StatsServer::new(&address[..split], &address[split + 1..]))
 }
 
 /// The summary displays only the first NUL-terminated field.
@@ -105,11 +105,11 @@ mod tests {
         assert!(f.calls().ends_with("tt_spec_fopen_read(FileHandle(9))\nspec_delete(FileHandle(9))"));
         let mut f = Fake::default();
         f.answer("spec_new", &[9]).answer("gv_comms", &[1]);
-        f.text("tt_server_host", b"h").text("tt_server_port", b"80");
+        f.text("tt_server_address", b"h\x0080");
         assert_eq!(stats_server(&mut f), Some(StatsServer { host: b"h".to_vec(), port: 80 }));
         assert!(f
             .calls()
-            .contains("tt_spec_scan_server(FileHandle(9))\nspec_close(FileHandle(9))\nspec_delete(FileHandle(9))"));
+            .contains("tt_server_address(FileHandle(9), out)\nspec_close(FileHandle(9))\nspec_delete(FileHandle(9))"));
         assert!(!decrypted(REPORT_FILE).is_empty());
     }
 

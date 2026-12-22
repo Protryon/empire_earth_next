@@ -37,6 +37,18 @@ class Redirects(unittest.TestCase):
             with self.subTest(before=before), self.assertRaises(ValueError):
                 moves.roster([s.replace(before, after) for s in self.log], 1, 20, 5, "10,11")
 
+    def test_single_worker_fleeing_with_defenders(self):
+        digest = retreat_audit.fingerprint([7])
+        prefix = "EE-AI 20 p1 next "
+        records = [prefix + "next.print classic_lua militia run citizens=1 soldiers=4 raiders=3",
+                   prefix + f"next.cmd move n=1 a=10 b=11 ids={digest} first=7 result=ok"]
+        self.assertEqual(moves.roster(records, 1, 20, 1, "10,11", outnumbered=False), [7])
+        with self.assertRaisesRegex(ValueError, "wrong withdrawal"):
+            moves.roster(records, 1, 20, 1, "10,11")
+        for old, new in (("first=7", "first=1"), ("ok", "failed"), ("n=1", "n=2")):
+            with self.subTest(old=old), self.assertRaises(ValueError):
+                moves.roster([s.replace(old, new) for s in records], 1, 20, 1, "10,11", outnumbered=False)
+
     def test_count_people_and_deliveries_through_cutoff(self):
         events = ["EE-AI 20 p1 - deposit unit=4 amount=15",
                   "EE-AI 21 p1 - deposit unit=4 amount=15",

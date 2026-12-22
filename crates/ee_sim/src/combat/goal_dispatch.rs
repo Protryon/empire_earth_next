@@ -145,7 +145,7 @@ impl CombatRead {
                 suit.capture.commit(h);
                 return i64::from(suit.result);
             }
-            Delivery::SavePatient(x, id) => return i64::from(heal::save_patient(h, (x, id))),
+            Delivery::SavePatient(x, id) => return i64::from(heal::save_patient(h, (x, id), version)),
             Delivery::SaveAttack(state) => {
                 return i64::from(attack::save_snapshot(h, state, live(), version.0 > 0 || version.1 >= 275))
             }
@@ -167,7 +167,7 @@ impl CombatRead {
             },
             Delivery::Patient(state) => match op {
                 GoalAction::Destroy => heal::destroy_patient(h, goal, state, sim_world),
-                GoalAction::Load => return i64::from(heal::load_patient(h, goal, state, sim_world)),
+                GoalAction::Load => return i64::from(heal::load_patient(h, goal, state, version, sim_world)),
                 _ => heal_text(op, state, &mut TextHost { host: h, append: text }, sim_world),
             },
         }
@@ -210,8 +210,8 @@ pub(crate) fn prepare_read(
     if !matches!(kind, GOAL_ATTACK_UNIT | GOAL_ATTACK_GROUND | GOAL_HEAL_UNIT) || !needs_snapshot(kind, action) {
         return None;
     }
-    // The base stream may change the goal. Only heal lacks a base stream.
-    if matches!(action, GoalAction::Save | GoalAction::Load) && kind != GOAL_HEAL_UNIT {
+    // The base stream may change the goal.
+    if matches!(action, GoalAction::Save | GoalAction::Load) {
         return None;
     }
     let actor = if matches!(action, GoalAction::Suits | GoalAction::Destination) { targets?.0 } else { 0 };

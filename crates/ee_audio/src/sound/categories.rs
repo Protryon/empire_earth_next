@@ -71,7 +71,7 @@ mod tests {
     /// Loads `name` (`ms` long at 22,050 Hz) in `category` with `instances` instances.
     fn load(m: &mut SoundManager, h: &mut Fake, name: &str, ms: u32, category: u32, instances: u32) -> u32 {
         h.add_file(name, ms * 22_050 / 1000, 22_050);
-        m.load(h, name.as_bytes(), category, instances)
+        m.load(h, name.as_bytes(), category, instances).expect("a free sample id")
     }
 
     fn playing_in(m: &SoundManager, h: &Fake, sample_id: u32) -> usize {

@@ -5,11 +5,11 @@
 //! (`music`: `EEMusicManager`'s song changes, fades, intensity rules and timers); and the mixers' registry and the
 //! Sound Engine's start and shutdown decisions (`mixers`).
 //!
-//! The objects are whole in Rust too (LLE lane round 6): the instance nodes and their pool, the samples and the
-//! scores (`objects`), the mixers with their plug-in entry points and registry (`mixerobj`), the conductor on the music
-//! engine (`conductorobj`) and the sound manager with its scavenger thread (`managerobj`); the C++ classes are data-less
-//! forwarders. What they reach outside the crate (the Thread System, the music engine's seam, the platform, the plug-in module and the
-//! sound path) is in `sys`. The decisions see the objects through [`manager::Host`] and [`conductor::Host`].
+//! The objects: the instance nodes and their pool, and the scores (`objects`), the mixers with their plug-ins
+//! (`mixerobj`), the conductor on the music engine (`conductorobj`) and the sound manager with its scavenger thread
+//! (`managerobj`). The process has one [`engine`]: the directory that turns the game's handles into these objects,
+//! which own everything else. What they reach outside the crate (threads, files, the clock) is in `sys`. The
+//! decisions see the objects through [`manager::Host`] and [`conductor::Host`].
 //!
 //! `golden_sound.txt` holds the C++ implementation's behaviour (scenario scripts over a fake mixer, and MSVC
 //! `std::sort` permutations), dumped by a throwaway driver before the C++ was replaced.
@@ -17,6 +17,7 @@
 pub mod categories;
 pub mod conductor;
 pub mod conductorobj;
+pub mod engine;
 pub mod manager;
 pub mod managerobj;
 pub mod menu_music;
