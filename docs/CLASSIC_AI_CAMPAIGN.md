@@ -1,13 +1,33 @@
 # Classic AI campaign
 
+## Sixteen more towns
+
+The [fresh games on 793–808](CLASSIC_TOWN_DEFENSE.md)
+tested four ideas from earlier replays. Delaying a second
+distant helper on unfinished buildings cut land combat
+deaths from 747 to 639. Deaths after a distant repair order
+fell from 113 to 51. The towns lost 21 fewer completed
+buildings overall but 13 more completed wall pieces or gates.
+Food deposits and military strength fell. Check what happens
+if only walls and gates get one helper at a time.
+
+Removing Prophet requests saved 79 land combat deaths but
+left 291 fewer troops and lost the win at the 150-minute
+limit. Keep training while testing how to use those units.
+
+An [extra attack from Dark](CLASSIC_TOWN_DEFENSE.md#playing-803-to-victory)
+slowed two wins and brought a third forward by 36 minutes
+48 seconds. On 803 five extra parties lost more military
+value than they killed, yet took out 37 workers and 67
+completed buildings before the final attack.
+
 ## Repair assignments
 
 [Tracking distant helpers](CLASSIC_REPAIR_WALKS.md) saved
 204 worker combat deaths in ten selected situations. On
 16 fresh maps the same policy lost an extra town. Both
 narrower rules saved workers in the earlier problem areas.
-The next candidate only defers a second long walk while
-the building is still under construction.
+That led to the test on unfinished buildings above.
 
 [One farm](CLASSIC_FARM_HELPERS.md) received 56 orders to
 build. On 49 of those orders the town lacked enough wood
