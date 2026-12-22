@@ -184,7 +184,38 @@ it for a whole tick. Nothing needs that, and it would add waits.) The steps:
    `has_teams` becomes an atomic of `WorldCell` (the server asks while it holds its send lock) and `GameWorld` drops
    `Sync`. About 15 test fixtures build `Access::Connected` by hand and change with it.
 
-`after_edit` callbacks (farm replanting) run with the mutex held and call into the network. That stays as it is.
+### Calls into the network with the mutex held
+
+These stay as they are in the four steps and are the next thing to remove, because a deadlock would come back this way:
+
+- `after_edit` has one user: farm replanting (`Output::ProposeReplant` in `sim_world.rs`), which calls
+  `FarmTransport::propose_replant`. The server's or client's code runs before the edit returns.
+
+### Waits for another thread with the World borrowed
+
+Found by reading the callers of every sleep, event, join and barrier in `ee_game`. None of the hangs was reproduced.
+
+These can hang, because the other thread may itself need the World:
+
+| Where | Waits for | Note |
+|---|---|---|
+| `ui_runtime/ui_game.rs` `stop_physics`, from `load_saved_game`, `restart_game`, `cancel_game` and `close_scenario_editor` | the physics thread to stop its timer | a tick that waits for the World never reaches the message. `dispatch_queued` stops physics outside the World for 0x410, 0x411 and 0x412 only. The lane `rust-ops3` is fixing the load |
+| `gamecpp/startup.rs` `clear_game`, at the end of the program | the same | the physics thread stops only here if the UI loop ended during a game |
+| `gamecpp/startup.rs` `clear_game`, `gamecpp/persist_save.rs` `reload_saved_game`, `ui_game.rs` `leave_map_to` and `finish_exit` | the preloader's queue | `ee_preload_wait_for_queue` lets go of the frame gate but not of the store's mutex, so a queued load that needs the World waits for this thread |
+| `gamecpp/persist_save.rs` `unmute` | one rendered frame (`wait_render_now`) | the frame needs the World's facts first. Known, and left alone on request |
+
+These end by themselves, and hold up every other user of the World until then:
+
+| Where | Waits for |
+|---|---|
+| `ui_host/ui_calls.rs` `pause_graphics`, `ui_objects_ffi.rs` `ee_screens_ui_resume_graphics`, `message.rs` `load_main_screen`, `startup.rs` `pause_graphics`, `editor_whole_ffi.rs` `pause` | the graphics thread to pause or go on. It only tries for the frame lock and still reads its messages |
+| `ui_calls.rs` `EE_SCREENS_UG_OP_RELEASE_SCENE`, `startup.rs` `clear_game` | the graphics queue (`post_queue_barrier_and_wait`) |
+| `server.rs` `start_physics` | the physics thread to start its timer. The timer is off, so no tick is running |
+| `game_actions_ffi.rs` `reconnect` | 7 seconds, before it connects to the new host |
+| `persist_save.rs` `mute` | 642 ms, for the sound to fade |
+| `editor_selt_ffi.rs` `LoadHost::sleep` | 1 ms in each pass of the editor's loader |
+
+`send_to_all_and_wait` only queues its message.
 
 ## Checks of the unit notes (2026-12-22)
 
