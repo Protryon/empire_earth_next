@@ -84,9 +84,7 @@ use ee_base::math::types as m;
 pub struct EeRtsWorldFields {
     /// the players by index (`mNumPlayers` used; the rest 0)
     pub mPlayers: [usize; 17],
-    /// made by the constructor (`CreateReadWriteLock`)
-    pub mLock: usize,
-    /// deleted through its vtable by the destructor
+    /// the installed map's handle (0: none)
     pub mMap: usize,
     /// 1.0 (EEPWorldHelper's "TheGameSpeed")
     pub mGameSpeed: f32,
@@ -337,11 +335,10 @@ impl Default for EeGameStateFields {
 }
 
 impl Default for EeRtsWorldFields {
-    /// All zero (no players, no map, no lock).
+    /// All zero (no players, no map).
     fn default() -> Self {
         Self {
             mPlayers: [0; 17],
-            mLock: 0,
             mMap: 0,
             mGameSpeed: 0.0,
             mCameraYaw: 0.0,
@@ -410,7 +407,7 @@ mod tests {
     #[test]
     fn the_records_are_plain_c_layouts() {
         // the pointers first, then the 32-bit members (as the C++ compiles them on Windows: `long` is 32-bit)
-        assert_eq!(std::mem::offset_of!(EeRtsWorldFields, mLock), 17 * std::mem::size_of::<usize>());
+        assert_eq!(std::mem::offset_of!(EeRtsWorldFields, mMap), 17 * std::mem::size_of::<usize>());
         assert_eq!(std::mem::offset_of!(EeWorldFields, mUB30), 6 * std::mem::size_of::<usize>());
         let l = std::mem::size_of::<i32>();
         assert_eq!(std::mem::offset_of!(EeWorldFields, mSavedGameSpeed), 6 * std::mem::size_of::<usize>() + 13 * l);
