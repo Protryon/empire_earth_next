@@ -3,6 +3,7 @@
 
 use core::fmt;
 use ee_base::fs::FileHandle;
+use ee_base::math::types::Ge2DPoint;
 
 use crate::input::hotkeyobj::HotKey;
 use crate::menu::file_archive::ArchiveKey;
@@ -407,6 +408,13 @@ impl ShimRet for HotKey {
     }
 }
 
+/// (none for 0, else the point (v, v))
+#[cfg(test)]
+impl ShimRet for Option<Ge2DPoint> {
+    fn from_fake(v: i64) -> Self {
+        (v != 0).then_some(Ge2DPoint { x: v as f32, y: v as f32 })
+    }
+}
 impl ShimRet for bool {
     fn from_fake(v: i64) -> Self {
         v != 0
@@ -458,7 +466,6 @@ impl Fake {
 #[cfg(test)]
 macro_rules! recorded_calls {
     ($(fn $name:ident($($arg:ident: $ty:ty),*) $(-> $ret:ty)?;)*) => {
-        #[expect(clippy::too_many_arguments, reason = "the test recorder mirrors the eight arguments of cu_execute")]
         impl Fake {
             $(pub(crate) fn $name(&mut self $(, $arg: $ty)*) $(-> $ret)? {
                 let args: Vec<String> = vec![$(format!("{:?}", $arg)),*];
@@ -502,21 +509,6 @@ recorded_calls! {
     fn cu_listener_dereference(cu: usize);
     fn cu_model_dereference(cu: usize);
     fn cu_texture_dereference(cu: usize);
-    fn su_pick() -> usize;
-    fn su_lasso_type(ctl: usize, unit: usize, mode: i64);
-    fn su_unit_release(unit: usize);
-    fn su_lasso_box(ctl: usize, left: f32, top: f32, right: f32, bottom: f32, mode: i64);
-    fn su_click(ctl: usize, mode: u32);
-    fn su_point_at(ctl: usize);
-    fn su_lasso_in_rect(ctl: usize, left: f32, top: f32, right: f32, bottom: f32, mode: i64);
-    fn su_click_execute(ctl: usize, x: f32, y: f32);
-    fn su_left_down(ctl: usize) -> i64;
-    fn cu_bounds_reset();
-    fn cu_group_bounds();
-    fn cu_bounds_center();
-    fn cu_center_x() -> f32;
-    fn cu_center_y() -> f32;
-    fn cu_execute(ctl: usize, x: f32, y: f32, hit: bool, modifiers: u64, facing: bool, angle: f32, dragged: bool);
 
 }
 
@@ -541,7 +533,6 @@ use crate::hud::mm_direct;
 #[cfg(not(test))]
 use crate::iced_ui::hud_model;
 #[cfg(not(test))]
-use crate::input::cu_direct;
 #[cfg(not(test))]
 use crate::input::input_direct;
 #[cfg(not(test))]
@@ -1710,11 +1701,7 @@ shims! {
     // EEUIFMainGame.cpp's unit hack (unit_hack_calls.rs)
     fn uh_control_value() -> i32 = input_direct::uh_control_value;
     fn uh_send_place(unit_type: i32, x: f32, y: f32, flag: i32) = ui14a_direct::uh_send_place;
-    @sim_world: &ee_sim::World; fn uh_point(x: f32, y: f32) -> bool = ui15a_direct::uh_point;
-    fn uh_point_x() -> f32 = obj_direct::uh_point_x;
-    fn uh_point_y() -> f32 = obj_direct::uh_point_y;
-    fn uh_point_reset() = obj_direct::uh_point_reset;
-    // the select control's ops (select_units_ops.rs; EEUICSelectUnits::RustOp until UI lane round 16)
+    @sim_world: &ee_sim::World; fn uh_point(x: f32, y: f32) -> Option<Ge2DPoint> = ui15a_direct::uh_point;
     @sim_world: &ee_sim::World; fn uh_tile(x: f32, y: f32) -> bool = ui14a_direct::uh_tile;
     @sim_world: &ee_sim::World; fn uh_player_skipped(player: i32) -> bool = uit_world::uh_player_skipped;
     fn uh_send_load(unit_type: i32) = ui14a_direct::uh_send_load;
@@ -1827,12 +1814,6 @@ shims! {
     @sim_world: &mut ee_sim::World; fn cbh_action_release(action: usize) = civ_direct2::cbh_action_release;
     fn cbh_string_clear() = str_direct::cbh_string_clear;
     fn cbh_string_at() -> usize = str_direct::cbh_string_at;
-    // EEUICCommandUnits.cpp's (command_units_ops.rs)
-    fn cu_target_x() -> f32 = cu_direct::cu_target_x;
-    fn cu_target_y() -> f32 = cu_direct::cu_target_y;
-    fn cu_target_z() -> f32 = cu_direct::cu_target_z;
-    fn cu_point_set(x: f32, y: f32, z: f32) = cu_direct::cu_point_set;
-    @sim_world: &ee_sim::World; fn cu_point_at(x: f32, y: f32) -> bool = cu_direct::cu_point_at;
     // EEUIShell.cpp's icon bar (icon_bar_ops.rs)
     @sim_world: &ee_sim::World; fn ib_class_transport(unit: usize) -> bool = ui14a_direct::ib_class_transport;
     @sim_world: &ee_sim::World; fn ib_class_air_base(unit: usize) -> bool = ui14a_direct::ib_class_air_base;

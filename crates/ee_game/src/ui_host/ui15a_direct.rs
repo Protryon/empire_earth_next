@@ -934,14 +934,10 @@ pub(super) fn select_visible_type(
     crate::commands::game_actions_ffi::select_units(owner, lasso, &rect, mode as i32, unit_type, unit_id, sim_world);
 }
 
-pub(crate) fn selection_point(p: Ge2DPoint, sim_world: &ee_sim::World) {
-    geometry::UNIT_POINT.set(crate::gamecpp::utilities::point_unit_or_tile(p, false, sim_world).position);
-}
-
-pub(crate) fn uh_point(x: f32, y: f32, sim_world: &ee_sim::World) -> bool {
+/// The unit or tile (water too) under the screen point: its map point, `None` on a miss.
+pub(crate) fn uh_point(x: f32, y: f32, sim_world: &ee_sim::World) -> Option<Ge2DPoint> {
     let pick = crate::gamecpp::utilities::point_unit_or_tile(Ge2DPoint { x, y }, true, sim_world);
-    geometry::UNIT_POINT.set(pick.position);
-    pick.hit
+    pick.hit.then_some(Ge2DPoint { x: pick.position.x, y: pick.position.y })
 }
 
 use crate::hud::hud_direct::{BoxCallHead, EeScreensCursorRead as CursorRead, FormCallHead};

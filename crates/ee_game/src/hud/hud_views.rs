@@ -474,20 +474,6 @@ pub(crate) fn own_live(handle: usize, sim_world: &ee_sim::World) -> bool {
     unit(t, handle as i64).is_some_and(|u| u.hit_points() > 0 && is_local(t, &u))
 }
 
-/// The box selection's reads (`EEUICSelectUnits::RustOp`): of the unit `a` (an `EEUnit*`).
-#[cfg(test)]
-pub(crate) fn select_units(op: u32, a: i64, sim_world: &ee_sim::World) -> Option<i64> {
-    use crate::input::select_units::{EE_SCREENS_SU_HAS_COMPLEX, EE_SCREENS_SU_OWN_LIVE};
-    let t = &WorldScope::borrowed(sim_world, None);
-    {
-        Some(match op {
-            EE_SCREENS_SU_OWN_LIVE => own_live(a as usize, sim_world) as i64,
-            EE_SCREENS_SU_HAS_COMPLEX => unit(t, a).is_some_and(|u| u.complex_unit_handle() != 0) as i64,
-            _ => return None,
-        })
-    }
-}
-
 pub(crate) fn selection_takes_facing(sim_world: &ee_sim::World) -> bool {
     {
         let t = &WorldScope::borrowed(sim_world, None);
@@ -500,23 +486,6 @@ pub(crate) fn selection_takes_facing(sim_world: &ee_sim::World) -> bool {
                     .any(|u| crate::input::command_units::FACING_CATEGORIES.contains(&(category(&u) as i64)))
             })
         }
-    }
-}
-
-/// The right-drag command's reads (`EEUICCommandUnits::RustOp`): the selection's count and its unit `a`'s class
-/// category.
-#[cfg(test)]
-pub(crate) fn command_units(op: u32, a: i64, sim_world: &ee_sim::World) -> Option<i64> {
-    use crate::input::command_units::{EE_SCREENS_CU_CATEGORY, EE_SCREENS_CU_GROUP_COUNT};
-    let t = &WorldScope::borrowed(sim_world, None);
-    {
-        Some(match op {
-            EE_SCREENS_CU_GROUP_COUNT => group(t).map_or(0, |g| g.len() as i64),
-            EE_SCREENS_CU_CATEGORY => {
-                group(t).and_then(|g| unit(t, g.unit_handle(a as usize) as i64)).map_or(0, |u| category(&u) as i64)
-            }
-            _ => return None,
-        })
     }
 }
 
@@ -571,16 +540,10 @@ pub(crate) fn hot_key_units(
                         out.push(r);
                         continue;
                     };
-                    r.flags |= EE_SCREENS_HK_F_COMPLEX;
-                    if u.unit.mHitPoints > 0 {
-                        r.flags |= EE_SCREENS_HK_F_ALIVE;
-                    }
-                    if u.rts.mTile.and_then(|pos| world.map()?.tile_at_pos(pos)).is_some() {
-                        r.flags |= EE_SCREENS_HK_F_ON_TILE;
-                    }
-                    if r.flags & (EE_SCREENS_HK_F_ALIVE | EE_SCREENS_HK_F_ON_TILE)
-                        == EE_SCREENS_HK_F_ALIVE | EE_SCREENS_HK_F_ON_TILE
-                    {
+                    r.has_complex = true;
+                    r.alive = u.unit.mHitPoints > 0;
+                    r.on_tile = u.rts.mTile.and_then(|pos| world.map()?.tile_at_pos(pos)).is_some();
+                    if r.alive && r.on_tile {
                         // the unit selection's fields
                         r.complex_id = c.id();
                         if let Some(class) = u.unit.mUnitClass.and_then(|id| world.class(id)) {
@@ -592,34 +555,19 @@ pub(crate) fn hot_key_units(
                             .unit
                             .mStats
                             .and_then(|id| world.upgrade(id.raw() as u64))
-                            .map_or(0, |s| s.fields.mMaxVelocity.to_bits());
+                            .map_or(0.0, |s| s.fields.mMaxVelocity);
                     }
-                    if selected.contains(&c.handle()) {
-                        r.flags |= EE_SCREENS_HK_F_SELECTED;
-                    }
+                    r.selected = selected.contains(&c.handle());
                     // the aircraft's fields (of the complex unit)
                     let cc = c.class();
                     r.c_category = cc.map_or(0, |k| k.category() as u32);
                     r.c_hit_points = c.hit_points() as i32;
-                    if c.commandable() {
-                        r.flags |= EE_SCREENS_HK_F_C_COMMANDABLE;
-                    }
-                    if c.tile_xy().0 != -10000 {
-                        r.flags |= EE_SCREENS_HK_F_C_TILE;
-                    }
-                    if c.container_id().is_some() {
-                        r.flags |= EE_SCREENS_HK_F_C_CONTAINER;
-                    }
-                    if c.complex_fields().mIsDisabled {
-                        r.flags |= EE_SCREENS_HK_F_C_DISABLED;
-                    }
-                    if c.previous_part_handle() != 0 {
-                        r.flags |= EE_SCREENS_HK_F_C_PREVIOUS_PART;
-                    }
-                    if let Some((kind, _)) = c.goal() {
-                        r.flags |= EE_SCREENS_HK_F_C_GOAL;
-                        r.c_goal_kind = kind as u32;
-                    }
+                    r.c_commandable = c.commandable();
+                    r.c_on_tile = c.tile_xy().0 != -10000;
+                    r.c_contained = c.container_id().is_some();
+                    r.c_disabled = c.complex_fields().mIsDisabled;
+                    r.c_has_previous_part = c.previous_part_handle() != 0;
+                    r.c_goal_kind = c.goal().map(|(kind, _)| kind as u32);
                     r.c_family = cc.map_or(0, |k| k.family() as u32);
                     r.c_ammo = cc.map_or(0, |k| k.unit_class().fields.mAmmoType as u32);
                     r.c_type = cc.map_or(0, |k| k.unit_type() as i32);
@@ -630,7 +578,7 @@ pub(crate) fn hot_key_units(
                         .map_or(0, |s| s.fields.mMaxHitPoints as i32);
                     if aircraft {
                         let at = c.container().unwrap_or(c).location();
-                        r.distance = Ge3DPoint { x: at[0], y: at[1], z: 0.0 }.distance_to_squared(target).to_bits();
+                        r.distance = Ge3DPoint { x: at[0], y: at[1], z: 0.0 }.distance_to_squared(target);
                     }
                     out.push(r);
                 }

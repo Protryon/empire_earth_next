@@ -8,7 +8,6 @@ use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeVector};
 const ORIGIN: Ge3DPoint = Ge3DPoint::new(0., 0., 0.);
 
 thread_local! {
-    pub(crate) static UNIT_POINT: Cell<Ge3DPoint> = const { Cell::new(ORIGIN) };
     pub(crate) static HOT_KEY_TARGET: Cell<Ge3DPoint> = const { Cell::new(ORIGIN) };
     pub(crate) static MOUSE_POINT: Cell<Ge3DPoint> = const { Cell::new(ORIGIN) };
     pub(crate) static MOUSE_IN_RANGE: Cell<bool> = const { Cell::new(false) };
