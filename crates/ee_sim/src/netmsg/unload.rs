@@ -1,7 +1,7 @@
 //! Immediate unload targets two saved IDs. The sender's current selection
 //! is irrelevant after the command passes the fast-selection check.
 use super::{accepted::linked_unit, t, Record};
-use crate::ids::UnitId;
+use crate::ids::{PlayerHandle, UnitId};
 use crate::netmsg::records::EE_NETMSG_RECORD_BYTES;
 use crate::units::cu_cargo::Passenger;
 use crate::World;
@@ -101,7 +101,7 @@ impl UnloadPass {
         // A denied room check reports immediately. A failed search re-reads
         // the original part only after the placement callback returned.
         let Failure { player, tile, text } = Failure::read(world, source)?;
-        let mut events = EventBatch::message(player, tile, text);
+        let mut events = EventBatch::message(PlayerHandle::opt_u64(player), tile, text);
         let next = events.advance(world)?;
         Some(UnloadStep::Notify(Box::new(events), next))
     }
@@ -129,7 +129,7 @@ impl UnloadStep {
 
 #[derive(Debug, PartialEq, Eq)]
 struct Failure {
-    player: u64,
+    player: Option<PlayerHandle>,
     tile: (i32, i32),
     text: i32,
 }
@@ -145,7 +145,7 @@ impl Failure {
             .and_then(|id| world.class(id))
             .filter(|class| class.fields.is_transport())
             .map_or(0, |class| crate::units::cls_dispatch::unload_message(class.fields.mCategory));
-        let player = crate::units::rec::player_handle_in(world, source.rts.mPlayer);
+        let player = source.rts.mPlayer.and_then(|id| world.player_key(id));
         Some(Failure { player, tile: (source.rts.mTileX, source.rts.mTileY), text })
     }
 }
@@ -198,7 +198,7 @@ mod tests {
         source.unit.mUnitClass = Some(class);
         assert_eq!(
             Failure::read(&world, unload.transport),
-            Some(Failure { player: world.player_handle(owner), tile: (3, 9), text: 0x7c39 })
+            Some(Failure { player: world.player_key(owner), tile: (3, 9), text: 0x7c39 })
         );
         world.units_mut().remove(transport).unwrap();
         world.units_mut().insert(Box::new(Unit::new(false)), false);
