@@ -347,6 +347,24 @@ class OrderTests(unittest.TestCase):
         self.assertNotIn("casualties", result)
         self.assertNotIn("accepted_commands", order_summary([DEATH], 1, per_death=True))
 
+    def test_earlier_job_survives_repeated_recalls_before_contact(self):
+        for action in ("repair", "move", "stop"):
+            with self.subTest(action=action):
+                row, = order_summary([
+                    command(50, "repair", 3, 200),
+                    command(55, action, 3, 201),
+                    event(100, "- next.print classic_lua militia run citizens=1 soldiers=0 raiders=5"),
+                    command(100, "move", 3, 42),
+                    command(200, "move", 3, 30),
+                    event(200, "next next.print classic_lua flee n=1 zones=3"),
+                    command(220, "gather", 3, 300, result="refused"),
+                    command(65000, "attack", 3, 101),
+                    DEATH.replace("hit=5000", "hit=5000 id=3"),
+                ], 1, per_death=True)["casualties"]
+                self.assertEqual(row["before_contact"]["withdrawal"], "danger_zone")
+                self.assertEqual(row["before_recall"], dict(ms=55, action=action, a=201, b=9, n=1))
+                self.assertEqual(row["before_death"]["action"], "attack")
+
     def test_split_militia_move_and_subsequent_danger_recall(self):
         result = order_summary([
             event(100, "- next.print classic_lua militia run citizens=3 soldiers=1 raiders=10"),
@@ -362,6 +380,7 @@ class OrderTests(unittest.TestCase):
             before_contact={"militia": 2}, before_death={"militia": 1, "danger_zone": 1},
             moving_at_death={"danger_zone": 1}))
         self.assertEqual(result["casualties"][0]["before_contact"]["withdrawal"], "militia")
+        self.assertIsNone(result["casualties"][0]["before_recall"])
         self.assertEqual(result["casualties"][0]["before_death"]["withdrawal"], "danger_zone")
 
     def test_evacuations_preserve_the_eligible_count_and_link_only_the_last_move(self):

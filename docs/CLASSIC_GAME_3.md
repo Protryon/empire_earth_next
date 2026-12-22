@@ -538,6 +538,33 @@ reached the bush, what they carried or whether going there caused
 a death. The [supply trace](CLASSIC_SUPPLY.md) now records a breakdown
 of fields and a reference route to each of the closest mines.
 
+### What was the job before the retreat?
+
+Across the **whole game**, 128 of the 157 victims had a
+withdrawal as their last accepted order before the recorded
+contact. This includes 124 militia moves, two recent danger
+recalls and two tower recalls. Looking back past those orders
+reveals 111 gathers, 12 repairs, three builds and two ordinary
+moves. We keep ordinary moves and stops in the history.
+
+The table uses all 157 victims. It counts each worker once,
+whether the assignment was followed by a retreat or went
+straight into contact. This differs from counting all trips
+after the Bronze payment or comparing orders with time of death.
+
+| Last order excluding recalls | Workers | Issued within 60 seconds before contact |
+| --- | ---: | ---: |
+| Gather at bush 309 at (46,53) | 46 | 36 |
+| Repair farm foundation 33555016 at (41,47) | 12 | 12 |
+| Gather at spruce 448 at (59,21) | 30 | 0 |
+
+The twelve farm orders were 21.575–44.725 seconds old at
+contact. Every order to tree 448 was over ten minutes old,
+enough time for a worker to do something else without a new
+AI order. This makes the forage and foundation trips better
+places to look for avoidable travel. The trace cannot identify
+how many deaths canceling those trips would have prevented.
+
 ## Classic in the player's place
 
 I ran Classic in both seats for 91 game minutes with the same map
@@ -694,6 +721,27 @@ movement receipt. A casualty's `before_contact.evacuation` and
 `before_death.evacuation` give zero-based indexes into this array
 when the command can be linked. A linked order is not proof of
 arrival. Count a group just once for each destination decision.
+
+For the [jobs before retreat](#what-was-the-job-before-the-retreat)
+use `before_recall` when available. It is the last known order
+before contact after excluding identified recalls. Otherwise use
+`before_contact` for workers whose last order was an ordinary job.
+
+```bash
+python3 -I - /tmp/classic-game3-orders.json <<'PY'
+import collections, json, sys
+with open(sys.argv[1]) as stream:
+    rows = json.load(stream)["casualties"]
+groups = collections.defaultdict(list)
+for row in rows:
+    job = row["before_recall"] or row["before_contact"]
+    if job and not job.get("withdrawal") and row["contact_ms"] is not None:
+        groups[job["action"], job["a"]].append(row["contact_ms"] - job["ms"])
+for key in (("gather", 309), ("repair", 33555016), ("gather", 448)):
+    delays = groups[key]
+    print(key, len(delays), sum(t <= 60000 for t in delays), min(delays), max(delays))
+PY
+```
 
 Read `target_trips` in order, including pre-Bronze assignments
 that ended during the fighting. For the bush, select patch 309

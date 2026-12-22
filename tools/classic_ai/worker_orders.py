@@ -43,8 +43,9 @@ class Command:
         return result
 
 
-def last_before(history, ms):
-    return next((item for time, item in reversed(history) if time < ms), None)
+def last_before(history, ms, *, skip_recalls=False):
+    return next((item for time, item in reversed(history)
+                 if time < ms and not (skip_recalls and item.withdrawal)), None)
 
 
 def job_site(order, struck, requests, losses):
@@ -597,11 +598,17 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
                 if initial and initial.withdrawal:
                     retreats["before_contact"][initial.withdrawal] += 1
             if per_death:
+                # Several consecutive militia retreats can hide the job that
+                # brought a worker here. Keep ordinary moves and stops intact.
+                prior = None
+                if initial and initial.withdrawal:
+                    prior = last_before(commands[victim], t - age, skip_recalls=True)
                 casualties.append(dict(ms=t, worker=victim, killer=death.get("killer"), now=now,
                                        doing=death.get("doing"),
                                        **{k: int(death[k]) for k in ("x", "y", "d", "inc", "tower", "own") if k in death},
                                        contact_ms=t - age if age >= 0 else None,
                                        site=job_site(initial, struck, requests, building_losses),
+                                       before_recall=prior.record() if prior else None,
                                        before_contact=initial.record() if initial else None,
                                        before_death=final.record() if final else None))
         elif witnesses:
