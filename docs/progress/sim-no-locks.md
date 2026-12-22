@@ -288,3 +288,16 @@ players under Xvfb and lavapipe:
   a normal exit from the match to the desktop.
 - Run 2 also found that a restart can lose the loaded clock: `ui_game.rs` `clear_map` posts the physics' `Init` and the
   load follows on another thread, so `Init` can come second. Not fixed here.
+- Run 3, on `00227cf62e` (with the records and the clock in the World), filtering at 1: a save, a quick load, F9, a restart
+  and a normal exit. One gap of 2.9 s in the ticks fell in ordinary play, on a machine with a load of about 30 on 12 cores.
+  Its cause is not known.
+
+## Checks of the records' step 4 and the clock (2026-12-22)
+
+On `00227cf62e`, against `c7c21f381d` (origin/rust): the oracle on seeds 2-3 is identical, with the same checksum at every
+communications tick.
+
+Thirteen tests failed on that commit, all in test code: a support function that read the store inside its own borrow, and
+five tests that relied on a clock or a header outliving its World. The next commit ports them.
+
+Not measured: how often a real game publishes the minimap's snapshot.
