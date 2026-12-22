@@ -6,7 +6,7 @@
 //! disjoint from even game message IDs. No message ID is a memory address.
 //! The last release destroys the record matching its type. Exported bytes stay in Rust vectors.
 
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 
 use ee_base::fs::{self, FileHandle, FsFile, FsWrite};
 use ee_net::msgid::{NEMessageID, NESlot};
@@ -182,7 +182,7 @@ fn with_outgoing<R>(m: usize, run: impl FnOnce(u32, &ee_sim::netmsg::ffi::Outgoi
 }
 
 /// `GetMessageLabel()`: the type's label (an engine record's or a game record's).
-pub fn label(m: usize) -> *const c_char {
+pub fn label(m: usize) -> &'static str {
     let t = message_type(m);
     match kind(m) {
         EE_NETMSG_KIND_ENGINE => ee_netmsg_ne_type(t).label,
