@@ -51,21 +51,25 @@ ai = {
         orders[#orders + 1] = {x=x,y=y}
         return status
     end,
-    get = function(ids)
-        assert(#ids == 1 and ids[1] == boat.id)
-        return {action={boat.action}, category={"boat"}, x={boat.x}, y={boat.y},
-                target={}, gathers={}, inside={}, waiting={}}
+    get = function(ids, fields)
+        local cols = {}
+        for _, field in ipairs(fields) do
+            cols[field] = {}
+            for i, id in ipairs(ids) do cols[field][i] = units[id][field] end
+        end
+        return cols
     end,
 }
 R.refresh_lists = function(m)
     local ids = units[1] and {1} or {}
+    if units[5] then ids[#ids + 1] = 5 end
     R.state(m).lists.idle = ids
     return ids
 end
 R.nearest_dock = function(b) return {id=9} end
 R.find_fish = function(m, dock) return {id=10} end
 R.send_to_gather = function(m, id, target)
-    assert(id == 1 and target.id == 10)
+    assert(units[id].category == "boat" and target.id == 10)
     sent[#sent + 1] = id
 end
 
@@ -88,6 +92,13 @@ assert(#orders == 1 and #sent == 0, "do not interrupt a boat already retreating"
 boat.x, boat.y = move.x, move.y
 step(21000)
 assert(not memory.boat_escape and #sent == 1, "resume fishing under cover")
+
+reset()
+units[5] = {id=5, category="boat", player=2, held="lua", x=20, y=6, action="idle"}
+hit()
+step(11000)
+assert(#orders == 1 and #sent == 1 and sent[1] == 5, "keep the other fishing boat working")
+assert(memory.boat_escape[1] and not memory.boat_escape[5])
 
 reset()
 hit()
@@ -140,6 +151,8 @@ for _, map in ipairs({"island","planets","deathmatch"}) do
 end
 stays("ally", function() memory.allies[ship.player] = true end)
 stays("neutral", function() ship.player = 0 end)
+stays("attacker out of sight", function() units[2] = nil end)
+stays("no finished tower", function() ready = {} end)
 stays("not our boat", function() boat.player = 4 end)
 stays("not a warship", function() ship.category = "boat" end)
 stays("not held", function() boat.held = nil end)

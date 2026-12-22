@@ -1,0 +1,29 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -936,4 +936,13 @@
+ end
+
++local function chased(boat)
++    for _, id in ipairs(ai.seen{enemy = true, category = "ship", armed = true, near = {boat.x, boat.y, 12}}) do
++        local u = ai.unit(id)
++        if u and R.d2(u.x, u.y, boat.x, boat.y) * 10000 <= ((u.range or 0) + 200)^2
++            and ai.can_hurt(u.type, boat.type) then return true end
++    end
++    return false
++end
++
+ -- Let the forced move finish before AssignIdleBoats sends the boat
+ -- back out. Lost towers and stalled moves must release the boat too.
+@@ -947,5 +956,11 @@
+         local range = protected and tower.range or 0
+         local safe = boat and range > 0 and R.d2(tower.x, tower.y, boat.x, boat.y) * 10000 <= range^2
+-        if not boat or range == 0 or safe or view.time >= escape.until_ms then
++        if safe and view.time < escape.until_ms and not escape.wait and chased(boat) then
++            active = true
++            if not escape.wait then
++                escape.wait = view.time
++                print(string.format("classic_lua sea.hold boat=%d tower=%d action=%s", id, tower.id, boat.action or "-"))
++            end
++        elseif not boat or range == 0 or safe or view.time >= escape.until_ms then
+             memory.boat_escape[id] = nil
+             if boat then
