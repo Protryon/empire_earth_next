@@ -1168,7 +1168,7 @@ fn finish_tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>, tick_log: TickLog<'
                             crate::civilization::civ_whole_ffi::apply_civilization_file(
                                 p.owner,
                                 path,
-                                player as usize,
+                                player.raw(),
                                 sim_world,
                             )
                         });
