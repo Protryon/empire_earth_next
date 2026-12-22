@@ -165,9 +165,13 @@ impl Placement {
         if let Some(table) = map.unit_regions_ref() {
             for i in 0..table.count() {
                 let Some(list) = table.at(i).filter(|list| !list.is_empty()) else { continue };
-                let units =
-                    list.iter()
-                        .map(|&h| if h == None { Ok(NO_COMPLEX) } else { saved(crate::ids::UnitHandle::opt_u64(h)) });
+                let units = list.iter().map(|&h| {
+                    if h.is_none() {
+                        Ok(NO_COMPLEX)
+                    } else {
+                        saved(crate::ids::UnitHandle::opt_u64(h))
+                    }
+                });
                 regions.insert(i, units.collect::<Result<_, _>>()?);
             }
         }

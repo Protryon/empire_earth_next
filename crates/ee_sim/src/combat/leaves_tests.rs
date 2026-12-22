@@ -561,7 +561,7 @@ const DROP_COMPLEX: Option<UnitHandle> = UnitHandle::from_raw(0x40);
 fn fixture_plan(w: &mut World, target: Option<UnitHandle>, sim_world: &mut crate::World) -> DropPlan {
     use crate::combat::query_views::QueryReads;
     let complex = w.complex_unit(target, sim_world);
-    let input = if let Some(offset) = w.model.filter(|_| complex != None) {
+    let input = if let Some(offset) = w.model.filter(|_| complex.is_some()) {
         w.log.push(Model);
         EeCombatDropIn {
             kind: DROP_KIND_MODEL,

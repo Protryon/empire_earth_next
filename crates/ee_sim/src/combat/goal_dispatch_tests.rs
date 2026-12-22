@@ -5,14 +5,19 @@ use crate::ids::GoalId;
 use crate::units::goal_obj::GoalFile;
 use crate::units::rust_goal::GoalAction;
 
+/// What a goal's step was called with: the kind, the unit, its goal and the target.
+pub(in crate::combat) type StepCall = (CombatGoal, Option<UnitHandle>, Option<GoalId>, Option<UnitHandle>);
+/// What a goal's condition was called with: the kind, the unit, the event, the target and the goal.
+pub(in crate::combat) type ConditionCall = (CombatGoal, Option<UnitHandle>, u32, Option<UnitHandle>, Option<GoalId>);
+
 /// A host that logs every operation and answers from a small table.
 #[derive(Default)]
 struct Log {
     session: std::sync::Arc<crate::world::game_hooks::TestOwner>,
     file: File<3>,
     capture: Option<(Option<UnitHandle>, Option<UnitHandle>, GoalCapture)>,
-    step: Option<(CombatGoal, Option<UnitHandle>, Option<GoalId>, Option<UnitHandle>)>,
-    condition: Option<(CombatGoal, Option<UnitHandle>, u32, Option<UnitHandle>, Option<GoalId>)>,
+    step: Option<StepCall>,
+    condition: Option<ConditionCall>,
     id: u32,
     hp: i32,
 }

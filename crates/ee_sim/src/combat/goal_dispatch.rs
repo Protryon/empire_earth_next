@@ -651,4 +651,4 @@ pub(crate) fn run_combat_goal(
 
 #[cfg(test)]
 #[path = "goal_dispatch_tests.rs"]
-mod tests;
+pub(super) mod tests;

@@ -6,6 +6,7 @@ use crate::ids::GoalId;
 use crate::units::goal_obj::GoalFile;
 
 use crate::combat::goal_dispatch::body;
+use crate::combat::goal_dispatch::tests::{ConditionCall, StepCall};
 use crate::units::rust_goal::GoalAction;
 use crate::units::FinalRelease;
 use std::collections::BTreeMap;
@@ -24,8 +25,8 @@ enum Event {
 struct World {
     session: std::sync::Arc<crate::world::game_hooks::TestOwner>,
     capture: Option<(usize, Option<UnitHandle>, Option<UnitHandle>, GoalCapture)>,
-    step: Option<(CombatGoal, Option<UnitHandle>, Option<GoalId>, Option<UnitHandle>)>,
-    condition: Option<(CombatGoal, Option<UnitHandle>, u32, Option<UnitHandle>, Option<GoalId>)>,
+    step: Option<StepCall>,
+    condition: Option<ConditionCall>,
     next_goal: u32,
     units: BTreeMap<Option<UnitHandle>, Unit>,
     actors: [Option<UnitHandle>; 2],
