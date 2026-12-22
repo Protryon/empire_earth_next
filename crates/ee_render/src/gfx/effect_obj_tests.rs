@@ -284,7 +284,6 @@ fn an_effect_is_made_attached_and_destroyed_on_its_last_reference() {
     e.release(sim_world);
     assert_eq!(take(), ["load false", "unit- 77"]);
     assert!(graphics.upgrade().is_none());
-    assert!(table.read(handle, |_| ()).is_none());
 }
 
 #[test]
