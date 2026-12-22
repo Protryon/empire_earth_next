@@ -492,7 +492,7 @@ impl SessHost for session_objs::Frame {
     fn reconnect(&mut self, index: usize, slot: u8, sim_world: &mut ee_sim::World) {
         let _world = super::WorldReadGuard::acquire();
         super::records::with_player_mut(
-            crate::gamecpp::records::player_at(&self.owner().expect("live session owner").shared(), index),
+            crate::gamecpp::records::player_at(&sim_world.shared, index),
             |p| p.rts.mSlot = slot,
             sim_world,
         );
