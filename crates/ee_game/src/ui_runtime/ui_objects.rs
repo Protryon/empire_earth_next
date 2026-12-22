@@ -21,7 +21,6 @@ ee_data::issued_keys! {
 /// `EEUIManager`'s own members (ee/EEUIManager.h), in the class's order (the original's +0x12c..+0x13d).
 #[repr(C)]
 pub struct EeScreensUiManagerFields {
-    key: ManagerKey,
     /// Main game form key initialized from database ID 11.
     mMainGameForm: AtomicUsize,
     /// Editor key, cleared when the editor is destroyed.
@@ -37,6 +36,7 @@ pub struct EeScreensUiManagerFields {
     pub(crate) session: Arc<ee_sim::world::game_hooks::SharedWorld>,
     /// Set from the end of construction to the start of teardown.
     ready: AtomicBool,
+    key: ManagerKey,
 }
 
 impl EeScreensUiManagerFields {
