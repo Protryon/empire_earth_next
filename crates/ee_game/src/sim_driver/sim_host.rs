@@ -46,7 +46,7 @@ pub fn top_form_class() -> String {
     ScreenId::from_form(top_form()).map_or_else(|| "none".to_owned(), |id| format!("{id:?}"))
 }
 
-/// The control's trigger fired: 0, 1 the form is not on top or has no such control, 2 the control has no trigger.
+/// UI thread. The control's trigger fired: 0, 1 the form is not on top or has no such control, 2 the control has no trigger.
 pub fn click(form: u32, index: u32, sim_world: &mut ee_sim::World) -> i32 {
     let _lock = UiLock::hold();
     // the model-backed lobby's button: released on its model, its event run
@@ -104,7 +104,7 @@ pub fn loading_settled(owner: &crate::sim_world::WorldCell) -> bool {
     tick_over && crate::preload::ee_preload_wait_for_queue(&owner.preload) == 0 && interface_idle()
 }
 
-/// Pick a line through the same model action as the rendered lobby.
+/// UI thread. Pick a line through the same model action as the rendered lobby.
 pub fn combo_select(index: i32, line: u32, sim_world: &mut ee_sim::World) -> bool {
     let _lock = UiLock::hold();
     let Ok(control) = u32::try_from(index) else { return false };

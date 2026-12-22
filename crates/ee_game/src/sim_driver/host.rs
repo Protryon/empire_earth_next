@@ -39,12 +39,17 @@ pub const EE_SIM_DRIVER_LIST_SCENARIO: i32 = 1;
 pub const EE_SIM_DRIVER_LIST_CAMPAIGN: i32 = 2;
 
 /// The game as the driver sees it.
+use crate::sim_world::ReleasedWorld;
+
 pub trait Game: Send + Sync {
     fn top_form(&self) -> u32;
     fn top_form_class(&self) -> String;
-    fn click(&self, form: u32, control: u32, sim_world: &mut ee_sim::World) -> i32;
+    /// The control's trigger fired on the UI thread: 0, 1 not on top or no such control, 2 no trigger. None: the UI
+    /// thread did not answer.
+    fn click(&self, form: u32, control: u32, released: &mut ReleasedWorld<'_>) -> Option<i32>;
     fn combo_lines(&self, control: i32) -> Option<(Vec<String>, i32)>;
-    fn combo_select(&self, control: i32, index: u32, sim_world: &mut ee_sim::World) -> bool;
+    /// A lobby combo's line picked on the UI thread; false when the lobby is not on top. None as for `click`.
+    fn combo_select(&self, control: i32, index: u32, released: &mut ReleasedWorld<'_>) -> Option<bool>;
     /// The lobby is on top and set up: a pick holds as soon as it is made.
     fn lobby_ready(&self) -> bool;
     /// The interface has handled everything posted to it, and what that posted in turn (waits for it).
@@ -170,14 +175,14 @@ impl Game for CppGame {
     fn top_form_class(&self) -> String {
         super::sim_host::top_form_class()
     }
-    fn click(&self, form: u32, control: u32, sim_world: &mut ee_sim::World) -> i32 {
-        super::sim_host::click(form, control, sim_world)
+    fn click(&self, form: u32, control: u32, released: &mut ReleasedWorld<'_>) -> Option<i32> {
+        super::sed_run::on_ui(released, move |sim_world| super::sim_host::click(form, control, sim_world))
     }
     fn combo_lines(&self, control: i32) -> Option<(Vec<String>, i32)> {
         super::sim_host::combo_lines(control)
     }
-    fn combo_select(&self, control: i32, index: u32, sim_world: &mut ee_sim::World) -> bool {
-        super::sim_host::combo_select(control, index, sim_world)
+    fn combo_select(&self, control: i32, index: u32, released: &mut ReleasedWorld<'_>) -> Option<bool> {
+        super::sed_run::on_ui(released, move |sim_world| super::sim_host::combo_select(control, index, sim_world))
     }
     fn lobby_ready(&self) -> bool {
         super::sim_host::lobby_ready()

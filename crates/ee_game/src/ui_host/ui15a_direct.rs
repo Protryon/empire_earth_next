@@ -356,7 +356,7 @@ fn new_options(sim_world: &ee_sim::World) -> usize {
 }
 pub(crate) fn lobby_copy_new(sim_world: &ee_sim::World) {
     let p = new_options(sim_world);
-    slots::LOBBY_COPY.set(p);
+    slots::keep(|k| k.lobby_copy = p);
 }
 
 pub(crate) fn lobby_copy_from_options(sim_world: &ee_sim::World) {
@@ -444,10 +444,11 @@ pub(crate) fn sc_unit_next(unit: usize, sim_world: &ee_sim::World) -> usize {
 }
 
 fn dsu_model_sound(second: bool, index: usize, sim_world: &ee_sim::World) {
-    let unit = slots::DSU_UNIT.get();
+    let unit = slots::kept().debug_unit;
     let model = r::try_with_unit_class(r::complex_of(unit, sim_world), |class| class.links.mModel.raw(), sim_world)
         .unwrap_or(0);
-    slots::DEBUG_SOUND.set(preload_media::graphic_sound(model, second, index));
+    let sound = preload_media::graphic_sound(model, second, index);
+    slots::keep(|k| k.debug_sound = sound);
 }
 
 pub(crate) fn sc_dsu_sound7(sim_world: &ee_sim::World) {
@@ -465,7 +466,7 @@ pub(crate) fn sc_dsu_sound10(sim_world: &ee_sim::World) {
 
 /// `EEScratch<EESoundObject*>(kScratchDebugSound)->SetVolume(volume)`.
 pub(crate) fn sc_dsu_volume(volume: f32) {
-    preload_media::sound_set_volume(slots::DEBUG_SOUND.get(), volume);
+    preload_media::sound_set_volume(slots::kept().debug_sound, volume);
 }
 
 /// Loads the campaign named `campaign` as the active one.
