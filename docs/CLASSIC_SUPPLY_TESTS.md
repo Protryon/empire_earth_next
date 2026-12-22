@@ -89,7 +89,7 @@ The [overlay recipes](../tools/classic_ai/pilots/recovery/overlays.txt)
 give the variant, its parent or `-`, and the steps in order.
 `module@revision` reads the committed file. `+` applies the
 patch for this variant and `+name` reuses another variant's patch.
-All 204 reconstructions matched the original script
+All 211 reconstructions matched the original script
 bytes. The tested seat inherits unchanged files from its control.
 The `game` saves use the 16-module template. The added module in
 the incumbent is inert, with no calls in its army or economy code.
@@ -2477,4 +2477,114 @@ cmp "$source_game/resume-8290000/ticks" "$flight/routelog/511.2.8290/ticks" || e
 score_income flight "${trials[@]}" || exit 1
 python3 -I "$recipes/defense_window.py" --since-ms 8400000 "${trials[@]}" > "$income/flight_deaths.csv" || exit 1
 cmp docs/classic_income_flight_deaths.csv "$income/flight_deaths.csv" || exit 1
+```
+
+## Measuring job-based hiring
+
+Use the same Low and High controls as in [the order audit](#auditing-worker-orders-and-blocked-fields).
+Each pilot changes just the candidate seat. For job counts
+use the modules in the named recipe. On the Low checkpoint
+tests, use the earlier builder controls. The full runs always
+start from the backup Granary scripts.
+
+```bash
+python3 -I "$recipes/workload_tests.py" || exit 1
+games=()
+for seed in {504..519}
+do
+    games+=(--game low "$backup/low/backupgrain/$seed")
+done
+python3 -I "$recipes/workload.py" "${games[@]}" --game high "$backup/backupgrain" > "$labor/load.csv" || exit 1
+cmp docs/classic_workforce_load.csv "$labor/load.csv" || exit 1
+python3 -I "$recipes/labor.py" --game backupgrain "$backup/backupgrain" > "$labor/original_high_labor.csv" || exit 1
+cmp docs/classic_workforce_original_high_labor.csv "$labor/original_high_labor.csv" || exit 1
+
+workforce_trials() {
+    local table=$1
+    shift
+    python3 -I tools/classic_ai/territory_rows.py --deposits --withdrawals --metal --fishing --supply \
+        "$@" > "$labor/$table.csv" || return 1
+    python3 -I "$recipes/labor.py" "$@" > "$labor/${table}_labor.csv" || return 1
+    cmp "docs/classic_workforce_$table.csv" "$labor/$table.csv" || return 1
+    cmp "docs/classic_workforce_${table}_labor.csv" "$labor/${table}_labor.csv"
+}
+trials=()
+for tag in woodpause mealcrew bankcrew jobhalf jobcrew jobtrim jobtrim24 jobsteady
+do
+    labor_high "$tag" || exit 1
+    trials+=(--trial "$tag" "$labor/high/$tag")
+done
+workforce_trials high "${trials[@]}" || exit 1
+trials=()
+for seed in 506 511
+do
+    for tag in jobcrew jobtrim jobtrim24 jobsteady
+    do
+        run="$labor/guards/$tag/$seed"
+        replay_110 "$tag" "$seed" "$helpdir/saves/$seed" "$plots/turn-seat" "$run" || exit 1
+        trials+=(--trial "$tag" "$run")
+    done
+done
+workforce_trials guards "${trials[@]}" || exit 1
+run="$labor/guards/jobwood/506"
+replay_110 jobwood 506 "$helpdir/saves/506" "$plots/turn-seat" "$run" || exit 1
+workforce_trials wood506 --trial jobwood "$run" || exit 1
+```
+
+The scorer checks the exact changed modules and pairs games
+through their last common sample. The accompanying `_labor`
+files count the changed seat's orders over its whole game.
+
+```bash
+workforce_full() {
+    local tag=$1 series=$2 seed at run base seat_dir
+    local table="${tag}_$series"
+    local pairs=() games=() options=() modules=()
+    shift 2
+    if [[ $series == high ]]; then
+        base="$backup/whole-backupgrain"
+        seat_dir="$labor/whole-$tag"
+    else
+        base="$backup/low/backupgrain-seat"
+        seat_dir="$labor/$tag-seat"
+    fi
+    cp -R "$base" "$seat_dir" || return 1
+    for file in "$moves/$tag/classic_lua/"*.lua
+    do
+        cp "$file" "$seat_dir/" || return 1
+        modules+=(--module "${file##*/}")
+    done
+    if [[ $series == high ]]; then
+        run="$labor/rematch/$tag"
+        if [[ $tag == jobtrim ]]; then options+=(--verify-save-at-ms 4860000); fi
+        python3 -I "$runner/local_duel.py" "$run" --exe "$simLiving" --seed 1323416794 --seconds 7200 \
+            --incumbent "$danger/old" --candidate "$seat_dir" --candidate-seat 2 --resources high \
+            --opponent-civ "Byzantine Rome" --local-player-limits "${options[@]}" || return 1
+        pairs+=(--pair "$backup/backupgrain" "$run")
+        games+=(--game "$tag" "$run")
+    else
+        for seed in "$@"
+        do
+            at=""
+            if [[ $tag == jobtrim && $seed == 508 ]]; then at=6600000; fi
+            low_start "$tag" "$seed" "$labor" "$at" || return 1
+            pairs+=(--pair "$backup/low/backupgrain/$seed" "$labor/$tag/$seed")
+            games+=(--game "$tag" "$labor/$tag/$seed")
+        done
+    fi
+    python3 -I "$recipes/granary_pairs.py" --balances --label "$tag" "${modules[@]}" "${pairs[@]}" \
+        --positions "$labor/$table.csv" --sites "$labor/$table-sites.csv" || return 1
+    python3 -I "$recipes/labor.py" "${games[@]}" > "$labor/${table}_labor.csv" || return 1
+    cmp "docs/classic_workforce_$table.csv" "$labor/$table.csv" || return 1
+    cmp "docs/classic_workforce_${table}_labor.csv" "$labor/${table}_labor.csv"
+}
+for tag in jobtrim jobtrim24 jobwood jobfresh freshsteady
+do
+    workforce_full "$tag" high || exit 1
+done
+for tag in jobtrim jobfresh freshsteady
+do
+    workforce_full "$tag" low 506 508 511 517 || exit 1
+done
+workforce_full armyspace low 508 || exit 1
 ```
